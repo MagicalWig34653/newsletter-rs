@@ -33,7 +33,8 @@ mailpit_start() {
 }
 
 container_weg() {
-  for n in "$@"; do docker rm -f "$n" >/dev/null 2>&1 || true; done
+  # -v: auch das anonyme Datenvolume des MariaDB-Abbilds, sonst füllt jeder Lauf die Docker-Platte.
+  for n in "$@"; do docker rm -fv "$n" >/dev/null 2>&1 || true; done
 }
 
 # playwright_bereit: installiert Playwright (ohne Browser-Download) nach scripts/node_modules.
