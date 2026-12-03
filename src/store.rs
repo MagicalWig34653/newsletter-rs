@@ -97,11 +97,25 @@ impl Store {
         Ok(s)
     }
 
+    /// Spielt die Migrationen unter einer benannten Sperre ein, damit mehrere gleichzeitig startende
+    /// Instanzen nicht kollidieren (die Sperre von sqlx wartet unter MariaDB nicht zuverlässig).
     async fn migrate(&self) -> Result<(), StoreError> {
-        sqlx::migrate!("./migrations")
-            .run(&self.pool)
-            .await
-            .map_err(|e| StoreError::Db(e.into()))
+        let mut conn = self.pool.acquire().await?;
+        let got: Option<i64> =
+            sqlx::query_scalar("SELECT GET_LOCK(CONCAT('migration:', DATABASE()), 120)")
+                .fetch_one(&mut *conn)
+                .await?;
+        if got != Some(1) {
+            return Err(StoreError::Db(sqlx::Error::Protocol(
+                "Sperre für die Migration nicht erhalten".into(),
+            )));
+        }
+        // Die Sperre hält diese Verbindung; die Migration läuft über eine zweite aus dem Pool.
+        let res = sqlx::migrate!("./migrations").run(&self.pool).await;
+        sqlx::query("DO RELEASE_LOCK(CONCAT('migration:', DATABASE()))")
+            .execute(&mut *conn)
+            .await?;
+        res.map_err(|e| StoreError::Db(e.into()))
     }
 
     pub fn pool(&self) -> &MySqlPool {
@@ -404,6 +418,22 @@ mod tests {
                 .is_err(),
             "ungültiger Status"
         );
+    }
+
+    #[tokio::test]
+    async fn gleichzeitige_migration_scheitert_nicht() {
+        for _ in 0..3 {
+            let url = testdb::fresh_url().await;
+            let starts: Vec<_> = (0..4)
+                .map(|_| {
+                    let url = url.clone();
+                    tokio::spawn(async move { Store::connect(&url).await })
+                })
+                .collect();
+            for s in starts {
+                s.await.unwrap().expect("Start mit Migration");
+            }
+        }
     }
 
     #[tokio::test]
