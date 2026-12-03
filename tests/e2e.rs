@@ -2298,3 +2298,45 @@ async fn v_freigabe_code_nach_fuenf_fehlversuchen_gesperrt() {
     };
     assert_eq!(app.cli(&["approve", &id.to_string(), &neu]), "1");
 }
+
+/// Befund aus einem echten Gespräch mit dem Assistenten: Er kennt die Prüfadresse nicht und fragte die
+/// Person danach; außerdem reicht der Client nur die strukturierte Antwort weiter, nicht den Text.
+#[tokio::test]
+async fn x_test_mail_ohne_adresse_und_meldung_in_der_strukturierten_antwort() {
+    let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
+    app.kontakt(&unique("xleser"), "subscribed").await;
+    let pruefer = unique("xpruefer");
+    let mut mcp = app.mcp(&[(
+        "NEWSLETTER_MCP_TEST_ADDRESSES",
+        &format!("{pruefer},zweite@example.test"),
+    )]);
+    let liste = mcp.anfrage("tools/list", json!({}));
+    let tm = liste["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "test_mail_senden")
+        .unwrap()
+        .clone();
+    assert_eq!(tm["inputSchema"]["required"], json!(["id"]), "{tm}");
+
+    let betreff = format!("Ohne Adresse {}", &pruefer[8..14]);
+    let (err, text, d) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": betreff, "text": "Guten Tag.\n"}),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(d["meldung"], json!(text), "{d}");
+    let id = d["id"].as_u64().unwrap();
+
+    // Ohne Adresse an die erste eingetragene Prüfadresse.
+    let (err, text, d) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
+    assert!(!err, "{text}");
+    assert!(text.contains(&pruefer), "{text}");
+    assert_eq!(d["meldung"], json!(text), "{d}");
+    app.mail_id(&pruefer, &format!("[Test] {betreff}")).await;
+
+    let (err, text, d) = mcp.werkzeug("bericht", json!({"id": id}));
+    assert!(!err, "{text}");
+    assert_eq!(d["meldung"], json!(text), "{d}");
+}

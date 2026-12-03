@@ -27,7 +27,7 @@ const ANLEITUNG: &str = "Newsletter verschicken: \
 1. entwurf_speichern (Betreff, Text, optional HTML). Fotos gehen nur als https-Link auf ein öffentlich \
 erreichbares Bild im HTML (<img src=\"https://…\">); Fotos aus dem Chat kannst du nicht hochladen – bitte \
 die Person um einen Link (z. B. aus der Mediathek der Website) oder lass das Foto weg und sag es ihr. \
-2. test_mail_senden an die Prüfadresse der Person. Die Antwort nennt die Zahl der Empfänger; sag sie der \
+2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
 Person. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
 3. freigeben erst, wenn die Person die Test-Mail gesehen hat, ausdrücklich den Versand an alle verlangt \
 und dir den Freigabe-Code aus der Test-Mail nennt. Jede Änderung braucht eine neue Test-Mail und damit \
@@ -123,10 +123,17 @@ impl Server {
                     _ => Err(format!("unbekanntes Werkzeug {name:?}")),
                 };
                 antwort(match r {
-                    Ok((text, daten)) => json!({
-                        "content": [{"type": "text", "text": text}],
-                        "structuredContent": daten,
-                    }),
+                    Ok((text, mut daten)) => {
+                        // Manche Clients geben dem Modell nur die strukturierte Antwort weiter; die
+                        // Meldung mit dem nächsten Schritt gehört deshalb auch dort hinein.
+                        if let Some(o) = daten.as_object_mut() {
+                            o.insert("meldung".into(), json!(text));
+                        }
+                        json!({
+                            "content": [{"type": "text", "text": text}],
+                            "structuredContent": daten,
+                        })
+                    }
                     Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
                 })
             }
@@ -164,10 +171,15 @@ impl Server {
 
     async fn test_mail(&self, a: &Value) -> Ergebnis {
         let id = nummer(a, "id")?;
-        let adresse = text(a, "adresse")?.trim();
         if self.pruefadressen.is_empty() {
             return Err("Keine Prüfadresse eingetragen (NEWSLETTER_MCP_TEST_ADDRESSES).".into());
         }
+        // Ohne Angabe die erste eingetragene Prüfadresse: Der Assistent kennt sie nicht und soll die
+        // Person nicht danach fragen müssen.
+        let adresse = match a.get("adresse").and_then(Value::as_str).map(str::trim) {
+            Some(x) if !x.is_empty() => x,
+            _ => self.pruefadressen[0].as_str(),
+        };
         if !self.pruefadressen.contains(&adresse.to_lowercase()) {
             return Err(format!(
                 "{adresse} ist keine eingetragene Prüfadresse. Test-Mails gehen nur an: {}",
@@ -497,8 +509,8 @@ fn werkzeuge() -> Value {
                             (nur dort). Geht nie an Abonnenten.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
-                "adresse": {"type": "string", "description": "Eingetragene Prüfadresse"}
-            }, "required": ["id", "adresse"]},
+                "adresse": {"type": "string", "description": "Eingetragene Prüfadresse; weglassen, dann geht die Test-Mail an die erste eingetragene"}
+            }, "required": ["id"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": true}
         },
         {
