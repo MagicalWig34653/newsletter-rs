@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Newsletter: Konzept für einen Einsatz</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: #1c2a33; font-size: 10.5pt; line-height: 1.45; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { width: 210mm; height: 297mm; padding: 16mm 17mm 14mm; position: relative; page-break-after: always; overflow: hidden; }
+  .page:last-child { page-break-after: auto; }
+  h1 { font-size: 23pt; margin: 0 0 2mm; letter-spacing: -0.3px; color: #0f4c5c; }
+  h2 { font-size: 13.5pt; margin: 8mm 0 3mm; color: #0f4c5c; }
+  p { margin: 0 0 2.5mm; }
+  .lead { font-size: 11.5pt; color: #3a4a54; max-width: 165mm; }
+  .tag { display: inline-block; font-size: 8.5pt; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: #0f4c5c; background: #e3f1f3; border-radius: 3mm; padding: 1mm 3mm; margin-bottom: 4mm; }
+  .foot { position: absolute; left: 17mm; right: 17mm; bottom: 8mm; font-size: 8pt; color: #55626b; display: flex; justify-content: space-between; border-top: .3mm solid #dfe6ea; padding-top: 2mm; }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; }
+  .step { display: flex; flex-direction: column; }
+  .num { display: inline-flex; width: 6.5mm; height: 6.5mm; border-radius: 50%; background: #0f4c5c; color: #fff; font-weight: 700; font-size: 9.5pt; align-items: center; justify-content: center; margin-right: 2mm; flex: none; }
+  .cap { display: flex; align-items: center; font-weight: 700; font-size: 10.5pt; margin-bottom: 2mm; }
+  .sub { font-size: 9.3pt; color: #46565f; margin-top: 2.5mm; }
+
+  /* Bild-Rahmen */
+  .shot { border: .35mm solid #c9d5db; border-radius: 3mm; background: #fff; overflow: hidden; box-shadow: 0 1mm 3mm rgba(15,76,92,.10); }
+  .bar { background: #eef3f5; border-bottom: .3mm solid #d7e0e5; padding: 1.6mm 2.5mm; display: flex; align-items: center; gap: 1.2mm; font-size: 7.5pt; color: #55626b; }
+  .dot { width: 2mm; height: 2mm; border-radius: 50%; background: #c5d0d6; }
+  .url { margin-left: 2mm; background: #fff; border-radius: 2mm; padding: .5mm 2.5mm; flex: 1; white-space: nowrap; overflow: hidden; }
+  .body { padding: 4mm; font-size: 8.8pt; }
+  .h { font-weight: 700; font-size: 10.5pt; color: #0f4c5c; margin-bottom: 1.5mm; }
+  .field { border: .3mm solid #b8c6cd; border-radius: 1.5mm; padding: 1.8mm 2.2mm; color: #55626b; margin: 2mm 0; background: #fbfdfd; }
+  .check { display: flex; gap: 1.5mm; font-size: 7.6pt; color: #46565f; margin: 2mm 0; align-items: flex-start; }
+  .box { width: 3mm; height: 3mm; border: .3mm solid #0f4c5c; border-radius: .6mm; flex: none; margin-top: .4mm; background: #0f4c5c; color: #fff; font-size: 6.5pt; line-height: 2.5mm; text-align: center; }
+  .btn { display: inline-block; background: #0f4c5c; color: #fff; font-weight: 600; border-radius: 1.5mm; padding: 1.8mm 4mm; font-size: 8.8pt; }
+  .mailhead { font-size: 7.6pt; color: #55626b; border-bottom: .3mm solid #e3e9ec; padding-bottom: 1.8mm; margin-bottom: 2.5mm; }
+  .mailhead b { color: #1c2a33; }
+  .small { font-size: 7.4pt; color: #55626b; }
+  .ok { width: 9mm; height: 9mm; border-radius: 50%; background: #e3f1f3; color: #0f4c5c; font-size: 14pt; font-weight: 700; display: flex; align-items: center; justify-content: center; margin: 1mm auto 2.5mm; }
+  .center { text-align: center; }
+
+  /* Chat */
+  .two { display: grid; grid-template-columns: 1.25fr 1fr; gap: 6mm; align-items: start; }
+  .chat { padding: 3.5mm; background: #f6f9fa; display: flex; flex-direction: column; gap: 2mm; font-size: 8.8pt; }
+  .msg { max-width: 82%; padding: 1.8mm 2.8mm; border-radius: 3mm; }
+  .me { align-self: flex-end; background: #0f4c5c; color: #fff; border-bottom-right-radius: .8mm; }
+  .bot { align-self: flex-start; background: #fff; border: .3mm solid #d7e0e5; border-bottom-left-radius: .8mm; }
+  .who { font-size: 7pt; color: #55626b; margin-bottom: -1mm; }
+  .who.r { align-self: flex-end; }
+  .hero { height: 15mm; border-radius: 1.5mm; background: linear-gradient(135deg, #0f4c5c, #5fa8b5); margin-bottom: 2.5mm; display: flex; align-items: flex-end; padding: 2mm 2.5mm; color: #fff; font-weight: 700; font-size: 10pt; }
+  .line { height: 1.6mm; background: #e3e9ec; border-radius: 1mm; margin: 1.5mm 0; }
+  .unsub { border-top: .3mm solid #e3e9ec; margin-top: 3mm; padding-top: 2mm; font-size: 7.4pt; color: #55626b; text-align: center; }
+  .unsub u { color: #0f4c5c; font-weight: 600; }
+
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 7mm; }
+  ul { margin: 0; padding-left: 4.5mm; }
+  li { margin-bottom: 1.6mm; }
+  table { border-collapse: collapse; width: 100%; font-size: 9.8pt; }
+  td { padding: 1.7mm 2mm; border-bottom: .3mm solid #e3e9ec; vertical-align: top; }
+  td:first-child { white-space: nowrap; font-weight: 700; color: #0f4c5c; width: 30mm; }
+  .note { background: #fff7e6; border: .3mm solid #f0d9a8; border-radius: 2.5mm; padding: 3mm 4mm; font-size: 9.8pt; margin-top: 4mm; }
+  .hint { font-size: 8.5pt; color: #55626b; margin-top: 3mm; }
+  .p2 { padding-top: 12mm; }
+  .p2 h2 { margin: 5mm 0 2.5mm; }
+  .p2 td { padding: 1.3mm 2mm; }
+  .p2 .note { margin-top: 3mm; padding: 2.5mm 4mm; }
+  .p2 .chat { gap: 1.4mm; padding: 3mm; }
+</style>
+</head>
+<body>
+
+<section class="page">
+  <span class="tag">Konzept · Beispiel für einen Einsatz</span>
+  <h1>Euer eigener Newsletter</h1>
+  <p class="lead">Der Newsletter der Beispielpraxis läuft künftig über ein eigenes kleines System statt über Mailchimp. Die Kontakte liegen dann bei uns und nicht mehr bei einem Anbieter in den USA. Für eure Leserinnen und Leser bleibt alles einfach, und ihr müsst kein neues Programm lernen.</p>
+
+  <h2>So sieht es für eure Leserinnen und Leser aus</h2>
+  <div class="steps">
+    <div class="step">
+      <div class="cap"><span class="num">1</span>Anmelden auf der Website</div>
+      <div class="shot">
+        <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">Website</span></div>
+        <div class="body">
+          <div class="h">Newsletter Anmeldung</div>
+          <div>Haben Sie Interesse an Informationen zu unseren Veranstaltungen? Dann tragen Sie sich hier ein:</div>
+          <div class="field">Ihre E-Mail-Adresse</div>
+          <div class="check"><span class="box">✓</span><span>Ich möchte den Newsletter per E-Mail erhalten. Die Abmeldung ist jederzeit möglich.</span></div>
+          <span class="btn">JA, eintragen...</span>
+        </div>
+      </div>
+      <div class="sub">Überschrift, Text und Knopf bleiben wie heute auf eurer Website. Neu ist nur das Häkchen für die Einwilligung.</div>
+    </div>
+
+    <div class="step">
+      <div class="cap"><span class="num">2</span>Anmeldung bestätigen</div>
+      <div class="shot">
+        <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">Posteingang</span></div>
+        <div class="body">
+          <div class="mailhead"><b>Beispielpraxis</b><br>Bitte bestätigen Sie Ihre Anmeldung</div>
+          <div>Schön, dass Sie unseren Newsletter lesen möchten. Bitte bestätigen Sie kurz, dass diese Adresse Ihnen gehört:</div>
+          <div style="margin: 3mm 0 2.5mm"><span class="btn">Anmeldung bestätigen</span></div>
+          <div class="small">Wenn Sie sich nicht angemeldet haben, müssen Sie nichts tun.</div>
+        </div>
+      </div>
+      <div class="sub">Erst nach diesem Klick ist jemand wirklich angemeldet. So kann niemand fremde Adressen eintragen, und die Einwilligung ist belegt.</div>
+    </div>
+
+    <div class="step">
+      <div class="cap"><span class="num">3</span>Jederzeit abmelden</div>
+      <div class="shot">
+        <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">Abmeldung</span></div>
+        <div class="body center">
+          <div class="ok">✓</div>
+          <div class="h">Sie sind abgemeldet</div>
+          <div>Sie erhalten ab sofort keinen Newsletter mehr von uns.</div>
+          <div class="small" style="margin-top: 2.5mm">Versehentlich geklickt? <u>Wieder anmelden</u></div>
+        </div>
+      </div>
+      <div class="sub">In jedem Newsletter steht unten ein Abmelde-Link. Ein Klick genügt, ohne Passwort. Auch der „Abmelden“-Knopf der Mail-Programme (z.&nbsp;B. Gmail) funktioniert.</div>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div>
+      <h2>Was mit den bisherigen Kontakten passiert</h2>
+      <ul>
+        <li>Wir übernehmen alle Kontakte aus Mailchimp, die angemeldet sind, samt dem Datum ihrer Anmeldung.</li>
+        <li>Wer sich bei Mailchimp abgemeldet hat, bleibt abgemeldet und bekommt nichts.</li>
+        <li>Niemand muss sich neu anmelden.</li>
+        <li>Mailchimp bleibt bestehen, bis der erste Versand über das neue System geklappt hat.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Was wir von euch brauchen</h2>
+      <ul>
+        <li><b>Die Kontaktliste aus Mailchimp</b> als Datei. Wir zeigen euch, wo der Knopf dafür ist.</li>
+        <li><b>Text und Bilder</b> für den ersten Newsletter.</li>
+        <li><b>Eine kleine Ergänzung der Datenschutzerklärung.</b> Den Textvorschlag liefern wir.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="hint">Die Bilder sind Entwürfe. Farben und Logo passen wir an die Website an. Eure Leserinnen und Leser sprechen wir wie auf der Website mit „Sie“ an.</div>
+  <div class="foot"><span>Newsletter · Konzept</span><span>Seite 1 von 2</span></div>
+</section>
+
+<section class="page p2">
+  <h2 style="margin-top: 0">So verschickt ihr einen Newsletter</h2>
+  <p style="max-width: 170mm">Ihr schreibt in den gemeinsamen Chat, also genau dort, wo ihr auch dieses PDF gefunden habt. Dort antwortet euch ein KI-Assistent, den wir für den Newsletter eingerichtet haben. Er baut aus eurem Text die fertige Mail. Wir lesen mit und helfen, wenn etwas hakt. Es geht nichts raus, bevor ihr die Test-Mail gesehen und freigegeben habt.</p>
+
+  <div class="two" style="margin-top: 4mm">
+    <div>
+      <div class="cap"><span class="num">4</span>Text schicken, Test ansehen, freigeben</div>
+      <div class="shot">
+        <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">Gemeinsamer Chat</span></div>
+        <div class="chat">
+          <div class="who r">Ihr</div>
+          <div class="msg me">Hier sind Text und zwei Fotos für den nächsten Newsletter. Bitte erst als Test an uns.</div>
+          <div class="who">KI-Assistent</div>
+          <div class="msg bot">Die Test-Mail ist unterwegs zu euch. Betreff: „Neues aus der Beispielpraxis“.</div>
+          <div class="who r">Ihr</div>
+          <div class="msg me">Sieht gut aus. Bitte im zweiten Absatz „ab Januar“ ergänzen, dann an alle senden.</div>
+          <div class="who">KI-Assistent</div>
+          <div class="msg bot">Erledigt und an alle angemeldeten Kontakte verschickt. Zwei Adressen waren nicht erreichbar, die habe ich euch aufgelistet.</div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="cap"><span class="num">5</span>So kommt er an</div>
+      <div class="shot">
+        <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">Posteingang</span></div>
+        <div class="body">
+          <div class="mailhead"><b>Beispielpraxis</b><br>Neues aus der Beispielpraxis</div>
+          <div class="hero">Neuigkeiten</div>
+          <div class="line"></div><div class="line" style="width: 92%"></div><div class="line" style="width: 96%"></div><div class="line" style="width: 60%"></div>
+          <div class="unsub">Sie erhalten diese Mail, weil Sie sich angemeldet haben.<br><u>Newsletter abbestellen</u></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>Was das System für euch erledigt</h2>
+  <div class="cols">
+    <ul>
+      <li>Es verschickt in kleinen Portionen über den Tag verteilt. So kommen die Mails zuverlässig an und landen nicht im Spam.</li>
+      <li>Abmeldungen werden sofort berücksichtigt.</li>
+    </ul>
+    <ul>
+      <li>Nach dem Versand bekommt ihr eine kurze Rückmeldung: wie viele Mails rausgingen und welche Adressen nicht erreichbar waren.</li>
+      <li>Wer sich auf der Website neu anmeldet und bestätigt, steht automatisch auf der Liste.</li>
+    </ul>
+  </div>
+  <p class="hint">Die erste Stufe ist bewusst schlank: ein festes, gut lesbares Layout. Einen Baukasten zum Selbstgestalten und Auswertungen können wir später ergänzen.</p>
+
+  <h2>Zeitplan</h2>
+  <table>
+    <tr><td>Zuerst</td><td>Wir bauen und testen das System. Dabei gehen nur Test-Mails an uns selbst.</td></tr>
+    <tr><td>Dann</td><td>Einrichtung und Test-Mail an euch. Ihr seht den Newsletter so, wie er ankommen wird.</td></tr>
+    <tr><td>Zum Schluss</td><td>Versand an alle, sobald ihr freigegeben habt.</td></tr>
+  </table>
+  <div class="note"><b>Falls es eng wird:</b> Ist bis zum vereinbarten Stichtag noch nicht alles geprüft, melden wir uns bei euch. Wir entscheiden dann zusammen mit euch, ob dieser eine Newsletter noch einmal über Mailchimp verschickt wird, so wie ihr es bisher macht. Das neue System startet dann mit dem nächsten Newsletter.</div>
+
+  <div class="foot"><span>Newsletter · Konzept</span><span>Seite 2 von 2</span></div>
+</section>
+
+</body>
+</html>
