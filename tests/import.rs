@@ -1,0 +1,426 @@
+//! Import aus Mailchimp gegen eine echte MariaDB (TEST_DATABASE_URL). Alle Daten sind erfunden.
+
+use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
+use chrono_tz::Tz;
+use newsletter::import::{self, Art, Bericht, Gelesen, Optionen};
+use newsletter::store::{Contact, SignupInput, Store, testdb};
+
+fn t0() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 12, 3, 10, 0, 0).unwrap()
+}
+
+fn ts(s: &str) -> Option<NaiveDateTime> {
+    Some(NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap())
+}
+
+const ANGEMELDET: &str =
+    "Email Address,First Name,OPTIN_TIME,OPTIN_IP,CONFIRM_TIME,CONFIRM_IP,TAGS";
+const ABGEMELDET: &str =
+    "Email Address,OPTIN_TIME,OPTIN_IP,CONFIRM_TIME,CONFIRM_IP,UNSUB_TIME,UNSUB_REASON";
+const BEREINIGT: &str = "Email Address,OPTIN_TIME,CONFIRM_TIME,CLEAN_TIME,CLEAN_CAMPAIGN_TITLE";
+
+fn datei(art: Art, kopf: &str, zeilen: &[&str]) -> Gelesen {
+    let mut s = format!("{kopf}\n");
+    for z in zeilen {
+        s.push_str(z);
+        s.push('\n');
+    }
+    import::lesen(art, &format!("{}.csv", art.name()), s.as_bytes(), Tz::UTC).unwrap()
+}
+
+fn opt(ausfuehren: bool) -> Optionen {
+    Optionen {
+        einwilligung_version: "mailchimp-import".into(),
+        ohne_bestaetigung_ueberspringen: false,
+        ausfuehren,
+    }
+}
+
+async fn lauf(st: &Store, d: Vec<Gelesen>) -> Bericht {
+    import::importieren(st, d, &opt(true), t0()).await.unwrap()
+}
+
+async fn k(st: &Store, email: &str) -> Contact {
+    st.contact_by_email(email).await.unwrap()
+}
+
+async fn anzahl(st: &Store) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM contacts")
+        .fetch_one(st.pool())
+        .await
+        .unwrap()
+}
+
+/// Angemeldet über das eigene Formular, bestätigt zum Zeitpunkt `bestaetigt`.
+async fn formular(st: &Store, email: &str, bestaetigt: Option<DateTime<Utc>>) -> Contact {
+    let tok = st
+        .signup(&SignupInput {
+            email: email.into(),
+            source: "website".into(),
+            consent_version: "2026-12".into(),
+            ip: "198.51.100.1".into(),
+            now: bestaetigt.unwrap_or_else(t0) - chrono::Duration::minutes(5),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    match bestaetigt {
+        Some(t) => st.confirm(&tok, t, "198.51.100.2").await.unwrap(),
+        None => k(st, email).await,
+    }
+}
+
+fn n(m: &std::collections::BTreeMap<String, u64>, k: &str) -> u64 {
+    m.get(k).copied().unwrap_or(0)
+}
+
+fn drei_dateien() -> Vec<Gelesen> {
+    vec![
+        datei(
+            Art::Angemeldet,
+            ANGEMELDET,
+            &[
+                "anna@example.test,Anna,2024-01-02 03:04:05,192.0.2.1,2024-01-02 03:10:00,192.0.2.2,",
+                "ohne-bestaetigung@example.test,Ohne,2024-02-01 08:00:00,192.0.2.3,,,",
+            ],
+        ),
+        datei(
+            Art::Abgemeldet,
+            ABGEMELDET,
+            &[
+                "bert@example.test,2023-01-01 00:00:00,192.0.2.4,2023-01-01 00:05:00,192.0.2.5,2025-03-04 05:06:07,",
+            ],
+        ),
+        datei(
+            Art::Bereinigt,
+            BEREINIGT,
+            &["clara@example.test,2022-01-01 00:00:00,2022-01-01 00:01:00,2025-06-07 08:09:10,"],
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn neue_kontakte_mit_nachweis_und_token() {
+    let st = testdb::fresh().await;
+    let b = lauf(&st, drei_dateien()).await;
+    assert!(b.gespeichert);
+    assert_eq!(
+        (
+            n(&b.neu, "subscribed"),
+            n(&b.neu, "unsubscribed"),
+            n(&b.neu, "cleaned")
+        ),
+        (2, 1, 1)
+    );
+    assert_eq!(b.ohne_bestaetigungszeit, 1);
+    assert_eq!((b.unveraendert, b.doppelte), (0, 0));
+    let a = k(&st, "anna@example.test").await;
+    assert_eq!(a.status, "subscribed");
+    assert_eq!(a.source, "mailchimp-import");
+    assert_eq!(a.consent_text_version.as_deref(), Some("mailchimp-import"));
+    assert_eq!(a.signup_at, ts("2024-01-02 03:04:05"));
+    assert_eq!(a.signup_ip.as_deref(), Some("192.0.2.1"));
+    assert_eq!(a.confirmed_at, ts("2024-01-02 03:10:00"));
+    assert_eq!(a.confirm_ip.as_deref(), Some("192.0.2.2"));
+    assert_eq!(a.unsubscribe_token.as_ref().map(String::len), Some(43));
+    let o = k(&st, "ohne-bestaetigung@example.test").await;
+    assert_eq!((o.status.as_str(), o.confirmed_at), ("subscribed", None));
+    let bert = k(&st, "bert@example.test").await;
+    assert_eq!(bert.status, "unsubscribed");
+    assert_eq!(bert.unsubscribed_at, ts("2025-03-04 05:06:07"));
+    assert_eq!(bert.confirmed_at, ts("2023-01-01 00:05:00"));
+    let c = k(&st, "clara@example.test").await;
+    assert_eq!(c.status, "cleaned");
+    assert_eq!(c.unsubscribed_at, ts("2025-06-07 08:09:10"));
+    for e in ["anna", "ohne-bestaetigung", "bert", "clara"] {
+        let c = k(&st, &format!("{e}@example.test")).await;
+        assert!(c.unsubscribe_token.is_some(), "{e}: Abmelde-Token");
+        assert_eq!(c.confirm_expires_at, None, "{e}: kein Bestätigungslink");
+    }
+    let confirm: Option<String> = sqlx::query_scalar("SELECT MAX(confirm_token) FROM contacts")
+        .fetch_one(st.pool())
+        .await
+        .unwrap();
+    assert_eq!(confirm, None);
+}
+
+#[tokio::test]
+async fn ohne_bestaetigung_ueberspringen() {
+    let st = testdb::fresh().await;
+    let mut o = opt(true);
+    o.ohne_bestaetigung_ueberspringen = true;
+    let b = import::importieren(&st, drei_dateien(), &o, t0())
+        .await
+        .unwrap();
+    assert_eq!(n(&b.neu, "subscribed"), 1);
+    assert_eq!(b.ohne_bestaetigungszeit, 1);
+    assert_eq!(b.uebersprungen.len(), 1);
+    assert_eq!(b.uebersprungen[0].adresse, "o…@example.test");
+    assert_eq!(b.uebersprungen[0].zeile, 3);
+    assert!(
+        st.contact_by_email("ohne-bestaetigung@example.test")
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn doppelte_ueber_dateien_hinweg_inaktiv_gewinnt() {
+    let st = testdb::fresh().await;
+    let b = lauf(
+        &st,
+        vec![
+            datei(
+                Art::Angemeldet,
+                ANGEMELDET,
+                &[
+                    "dora@example.test,D,2024-01-01 00:00:00,,2024-01-01 00:01:00,,",
+                    " DORA@example.test ,D,2023-01-01 00:00:00,,2023-01-01 00:01:00,,",
+                    "emil@example.test,E,2024-01-01 00:00:00,,2024-01-01 00:01:00,,",
+                ],
+            ),
+            datei(
+                Art::Bereinigt,
+                BEREINIGT,
+                &["Emil@Example.test,,,2025-01-01 00:00:00,"],
+            ),
+        ],
+    )
+    .await;
+    assert_eq!(b.doppelte, 2);
+    assert_eq!((n(&b.neu, "subscribed"), n(&b.neu, "cleaned")), (1, 1));
+    assert_eq!(
+        k(&st, "dora@example.test").await.signup_at,
+        ts("2023-01-01 00:00:00")
+    );
+    assert_eq!(k(&st, "emil@example.test").await.status, "cleaned");
+    assert_eq!(anzahl(&st).await, 2);
+}
+
+#[tokio::test]
+async fn in_der_datenbank_inaktiv_wird_nie_aktiv() {
+    let st = testdb::fresh().await;
+    let c = formular(&st, "weg@example.test", Some(t0())).await;
+    st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), t0())
+        .await
+        .unwrap();
+    let vorher = k(&st, "weg@example.test").await;
+    sqlx::query(
+        "INSERT INTO contacts (email, status, source, unsubscribe_token) VALUES ('kaputt@example.test', 'cleaned', 'test', 'tttttttttttttttttttttttttttttttttttttttttt1')",
+    )
+    .execute(st.pool())
+    .await
+    .unwrap();
+    let b = lauf(
+        &st,
+        vec![datei(
+            Art::Angemeldet,
+            ANGEMELDET,
+            &[
+                "weg@example.test,W,2027-01-01 00:00:00,,2027-01-01 00:01:00,,",
+                "kaputt@example.test,K,2027-01-01 00:00:00,,2027-01-01 00:01:00,,",
+            ],
+        )],
+    )
+    .await;
+    assert_eq!(b.unveraendert, 2);
+    assert!(b.geaendert.is_empty(), "{b:?}");
+    assert_eq!(k(&st, "weg@example.test").await, vorher);
+    assert_eq!(k(&st, "kaputt@example.test").await.status, "cleaned");
+}
+
+#[tokio::test]
+async fn aktiv_wird_inaktiv_ausser_nach_abmeldung_neu_bestaetigt() {
+    let st = testdb::fresh().await;
+    let frueh = Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap();
+    let spaet = Utc.with_ymd_and_hms(2025, 9, 1, 0, 0, 0).unwrap();
+    formular(&st, "frueh@example.test", Some(frueh)).await;
+    formular(&st, "spaet@example.test", Some(spaet)).await;
+    formular(&st, "wartet@example.test", None).await;
+    formular(&st, "frueh-bereinigt@example.test", Some(frueh)).await;
+    let b = lauf(
+        &st,
+        vec![
+            datei(
+                Art::Abgemeldet,
+                ABGEMELDET,
+                &[
+                    "frueh@example.test,,,,,2025-06-01 00:00:00,",
+                    "spaet@example.test,,,,,2025-06-01 00:00:00,",
+                    "wartet@example.test,,,,,2025-06-01 00:00:00,",
+                ],
+            ),
+            datei(
+                Art::Bereinigt,
+                BEREINIGT,
+                &["frueh-bereinigt@example.test,,,2025-06-01 00:00:00,"],
+            ),
+        ],
+    )
+    .await;
+    assert_eq!(k(&st, "frueh@example.test").await.status, "unsubscribed");
+    assert_eq!(
+        k(&st, "frueh@example.test").await.unsubscribed_at,
+        ts("2025-06-01 00:00:00")
+    );
+    assert_eq!(k(&st, "spaet@example.test").await.status, "subscribed");
+    assert_eq!(k(&st, "wartet@example.test").await.status, "unsubscribed");
+    assert_eq!(
+        k(&st, "frueh-bereinigt@example.test").await.status,
+        "cleaned"
+    );
+    assert_eq!(b.aktiv_geblieben, 1);
+    assert_eq!(n(&b.geaendert, "subscribed -> unsubscribed"), 1);
+    assert_eq!(n(&b.geaendert, "pending -> unsubscribed"), 1);
+    assert_eq!(n(&b.geaendert, "subscribed -> cleaned"), 1);
+    assert_eq!(b.unveraendert, 1);
+    // der Bestätigungslink des Wartenden ist ungültig
+    let w = k(&st, "wartet@example.test").await;
+    assert_eq!(w.confirm_expires_at, None);
+}
+
+#[tokio::test]
+async fn wartend_wird_angemeldet_angemeldet_behaelt_nachweis() {
+    let st = testdb::fresh().await;
+    formular(&st, "wartet@example.test", None).await;
+    let dabei = formular(&st, "dabei@example.test", Some(t0())).await;
+    let b = lauf(
+        &st,
+        vec![datei(
+            Art::Angemeldet,
+            ANGEMELDET,
+            &[
+                "wartet@example.test,W,2024-01-01 00:00:00,192.0.2.7,2024-01-01 00:01:00,192.0.2.8,",
+                "dabei@example.test,D,2024-01-01 00:00:00,192.0.2.7,2024-01-01 00:01:00,192.0.2.8,",
+            ],
+        )],
+    )
+    .await;
+    assert_eq!(n(&b.geaendert, "pending -> subscribed"), 1);
+    assert_eq!(b.unveraendert, 1);
+    let w = k(&st, "wartet@example.test").await;
+    assert_eq!(w.status, "subscribed");
+    assert_eq!(w.source, "mailchimp-import");
+    assert_eq!(w.confirmed_at, ts("2024-01-01 00:01:00"));
+    assert_eq!(w.confirm_ip.as_deref(), Some("192.0.2.8"));
+    assert_eq!(w.confirm_expires_at, None);
+    assert_eq!(k(&st, "dabei@example.test").await, dabei, "Nachweis bleibt");
+}
+
+#[tokio::test]
+async fn abgemeldet_wird_durch_bereinigt_bereinigt() {
+    let st = testdb::fresh().await;
+    let c = formular(&st, "weg@example.test", Some(t0())).await;
+    st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), t0())
+        .await
+        .unwrap();
+    let b = lauf(
+        &st,
+        vec![datei(
+            Art::Bereinigt,
+            BEREINIGT,
+            &["weg@example.test,,,2025-01-01 00:00:00,"],
+        )],
+    )
+    .await;
+    assert_eq!(n(&b.geaendert, "unsubscribed -> cleaned"), 1);
+    let w = k(&st, "weg@example.test").await;
+    assert_eq!(w.status, "cleaned");
+    assert_eq!(
+        w.unsubscribed_at,
+        c.unsubscribed_at.or(ts("2026-12-03 10:00:00"))
+    );
+}
+
+#[tokio::test]
+async fn zweiter_lauf_aendert_nichts() {
+    let st = testdb::fresh().await;
+    formular(
+        &st,
+        "spaet@example.test",
+        Some(Utc.with_ymd_and_hms(2025, 9, 1, 0, 0, 0).unwrap()),
+    )
+    .await;
+    let mut d = drei_dateien();
+    d.push(datei(
+        Art::Abgemeldet,
+        ABGEMELDET,
+        &["spaet@example.test,,,,,2025-06-01 00:00:00,"],
+    ));
+    lauf(&st, d.clone()).await;
+    let vorher: Vec<Contact> = alle(&st).await;
+    let b = lauf(&st, d).await;
+    assert!(b.neu.values().all(|&v| v == 0), "{b:?}");
+    assert!(b.geaendert.is_empty(), "{b:?}");
+    assert_eq!(b.unveraendert, 5);
+    assert_eq!(alle(&st).await, vorher);
+}
+
+async fn alle(st: &Store) -> Vec<Contact> {
+    let mut v = vec![];
+    let mails: Vec<String> = sqlx::query_scalar("SELECT email FROM contacts ORDER BY id")
+        .fetch_all(st.pool())
+        .await
+        .unwrap();
+    for m in mails {
+        v.push(k(st, &m).await);
+    }
+    v
+}
+
+#[tokio::test]
+async fn trockenlauf_schreibt_nichts_und_zaehlt_gleich() {
+    let st = testdb::fresh().await;
+    formular(&st, "wartet@example.test", None).await;
+    let mut d = drei_dateien();
+    d.push(datei(
+        Art::Angemeldet,
+        ANGEMELDET,
+        &["wartet@example.test,W,2024-01-01 00:00:00,,2024-01-01 00:01:00,,"],
+    ));
+    let vorher = alle(&st).await;
+    let mut tr = import::importieren(&st, d.clone(), &opt(false), t0())
+        .await
+        .unwrap();
+    assert!(!tr.gespeichert);
+    assert_eq!(alle(&st).await, vorher, "Trockenlauf ändert nichts");
+    let echt = lauf(&st, d).await;
+    tr.gespeichert = true;
+    assert_eq!(tr, echt);
+    assert!(tr.text().contains("gespeichert"));
+}
+
+#[tokio::test]
+async fn bericht_als_text() {
+    let st = testdb::fresh().await;
+    let b = import::importieren(&st, drei_dateien(), &opt(false), t0())
+        .await
+        .unwrap();
+    let t = b.text();
+    assert!(t.contains("Trockenlauf – nichts gespeichert"), "{t}");
+    assert!(
+        t.contains("angemeldet.csv") && t.contains("ohne Bestätigungszeit"),
+        "{t}"
+    );
+    let b = lauf(&st, drei_dateien()).await;
+    let t = b.text();
+    assert!(
+        !t.contains("Trockenlauf") && t.contains("Gespeichert"),
+        "{t}"
+    );
+}
+
+#[tokio::test]
+async fn fehler_mitten_im_lauf_speichert_nichts() {
+    let st = testdb::fresh().await;
+    let mut d = drei_dateien();
+    // Eine Adresse, die die Datenbank ablehnt (zu lang), nach mehreren gültigen Zeilen.
+    let lang = format!("{}@example.test", "x".repeat(300));
+    let z = import::Zeile {
+        email: lang,
+        ..d[2].zeilen[0].clone()
+    };
+    d[2].zeilen.push(z);
+    assert!(import::importieren(&st, d, &opt(true), t0()).await.is_err());
+    assert_eq!(anzahl(&st).await, 0, "alles oder nichts");
+}

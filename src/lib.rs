@@ -1,6 +1,7 @@
 //! Newsletter-System: Anmeldung mit Bestätigungs-Mail (Double-Opt-in) und Abmeldung.
 
 pub mod config;
+pub mod import;
 pub mod links;
 pub mod mailer;
 pub mod store;
