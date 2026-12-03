@@ -47,13 +47,14 @@ C() { docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml "$@";
 | `NEWSLETTER_IMAGE` | ja | das gebaute Abbild mit festem Tag |
 | `NEWSLETTER_PLATFORM` | ja | Plattform des Servers (`linux/amd64` oder `linux/arm64`) |
 | `NEWSLETTER_PORT` | | Port auf `127.0.0.1` für den Proxy |
+| `MAILPIT_UI_PORT`, `COMPOSE_PROJECT_NAME` | | nur bei Bedarf ändern: Port der Mailpit-Oberfläche, Name des Stacks (bestimmt auch den Netznamen) |
 | `MARIADB_DATABASE`, `MARIADB_USER` | | Datenbank und Nutzer |
 | `MARIADB_PASSWORD`, `MARIADB_ROOT_PASSWORD` | ja | nur Buchstaben und Ziffern |
 | `NEWSLETTER_PUBLIC_URL` | ja | öffentliche Adresse mit `https://`; nur Anfragen von diesem Ursprung werden angenommen |
 | `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_TOPIC`, `NEWSLETTER_CONSENT_VERSION` | | Name, Farbe, Texte, Stand des Einwilligungstexts |
 | `NEWSLETTER_TRUSTED_PROXIES` | | Adresse, von der der Proxy beim Programm ankommt (Schritt 4) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | | Postausgang; für den Probelauf Mailpit aus dem Stack lassen |
-| `SMTP_TLS` | | Probelauf mit Mailpit: `none`. Echtbetrieb: `required` (STARTTLS) oder `wrapper` (Port 465) |
+| `SMTP_TLS` | | Probelauf mit Mailpit: `none`. Echtbetrieb: `required` (STARTTLS) oder `wrapper` (Port 465; unbedingt eintragen, sonst gilt `required`) |
 | `SMTP_FROM` | ja | Absenderadresse |
 | `NEWSLETTER_SEND_PER_MINUTE`, `_PER_HOUR`, `_PER_DAY` | | Grenzen des Postausgangs |
 | `NEWSLETTER_REPORT_TO` | | Rückmeldung nach dem Versand; leer = keine Mail |
@@ -139,6 +140,7 @@ Exportdateien in einen Ordner außerhalb des Repos legen. Erst der Probelauf (sp
 ansehen, dann mit `--ausfuehren`. Vorher eine Sicherung ziehen.
 
 ```sh
+mkdir -p /srv/newsletter/import && chmod 755 /srv/newsletter/import   # Dateien hineinlegen, chmod 644
 C run --rm --no-deps -v /srv/newsletter/import:/import:ro app import mailchimp \
   --angemeldet /import/<datei> --abgemeldet /import/<datei> --bereinigt /import/<datei> \
   --zeitzone Europe/Berlin            # nach Prüfung zusätzlich: --ausfuehren
@@ -156,6 +158,17 @@ C exec -T db sh -c 'exec mariadb-dump --single-transaction -u"$MARIADB_USER" -p"
 Das läuft nicht von selbst: ab dem echten Import täglich einplanen (z. B. per cron).
 Enthält personenbezogene Daten: verschlüsselt und außerhalb des Servers aufbewahren.
 
+## 10. Späteres Update
+
+Erst sichern (Schritt 9), dann:
+
+```sh
+git pull --ff-only
+docker build -t newsletter-rs:$(git rev-parse --short HEAD) .
+# NEWSLETTER_IMAGE in deploy/.env auf den neuen Tag setzen
+C up -d app
+```
+
 ## Rückweg
 
 **Erste Einrichtung geht schief:** `C stop` (Daten bleiben erhalten) und im Proxy den Eintrag entfernen. Das
@@ -169,6 +182,8 @@ bisherige Verfahren läuft unverändert weiter.
 
 ```sh
 C stop app
+# erst leeren, sonst bleiben Tabellen aus neueren Versionen stehen und das nächste Update scheitert
+C exec -T db sh -c 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "DROP DATABASE \`$MARIADB_DATABASE\`; CREATE DATABASE \`$MARIADB_DATABASE\`"'
 gunzip -c /srv/newsletter/sicherung-<datum>.sql.gz \
   | C exec -T db sh -c 'exec mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"'
 # NEWSLETTER_IMAGE in deploy/.env auf den vorherigen Tag setzen, dann:
