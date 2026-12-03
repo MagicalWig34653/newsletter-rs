@@ -64,6 +64,10 @@ async fn env_with(proxies: &str, signup_limit: u32) -> Env {
 }
 
 async fn env_texts(proxies: &str, signup_limit: u32, texts: Texts) -> Env {
+    env_full(proxies, signup_limit, texts, 1000).await
+}
+
+async fn env_full(proxies: &str, signup_limit: u32, texts: Texts, mails_per_hour: u32) -> Env {
     let st = store::testdb::fresh().await;
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
@@ -80,6 +84,7 @@ async fn env_texts(proxies: &str, signup_limit: u32, texts: Texts) -> Env {
         texts,
         trusted_proxies: TrustedProxies::parse(proxies).unwrap(),
         signup_limit,
+        mail_limit_per_hour: mails_per_hour,
         clock: Arc::new(move || *n.lock().unwrap()),
     });
     Env { app, st, mail, now }
@@ -389,6 +394,15 @@ async fn gleiche_antwort_fuer_bekannte_adressen() {
     let e = env().await;
     let fresh = e.post_json("/api/anmelden", form("a@example.test")).await;
     let t1 = token_from(&e.sent().await[0].body);
+    // Sofort erneut: dieselbe Antwort, aber keine zweite Mail (Grenze je Empfänger, Audit F3).
+    let gleich = e.post_json("/api/anmelden", form("a@example.test")).await;
+    assert_eq!(
+        e.sent().await.len(),
+        1,
+        "innerhalb von 15 Minuten keine neue Mail"
+    );
+    assert_eq!((gleich.status, &gleich.body), (fresh.status, &fresh.body));
+    e.advance(Duration::minutes(16));
     let pending = e.post_json("/api/anmelden", form("a@example.test")).await;
     assert_eq!(e.sent().await.len(), 2, "wartend: neue Mail");
     let t2 = token_from(&e.sent().await[1].body);
@@ -1100,4 +1114,98 @@ async fn f1_antwort_verraet_keinen_abonnentenstatus() {
     let (s2, b2, _) = mal("/api/anmelden", "f1-neu@example.test").await;
     assert_eq!((s1, &b1), (s2, &b2));
     assert_eq!(s1, StatusCode::OK, "{b1}");
+}
+
+fn mails_an(sent: &[newsletter::mailer::Mail], to: &str) -> usize {
+    sent.iter().filter(|m| m.to == to).count()
+}
+
+/// F3: Je Empfänger höchstens eine Bestätigungs- bzw. Link-Mail je 15 Minuten und 5 je Tag,
+/// bei unveränderter Antwort; der Link der ersten Mail bleibt gültig.
+#[tokio::test]
+async fn f3_mailgrenze_je_empfaenger() {
+    let e = env().await;
+    let ziel = "f3-ziel@example.test";
+    for _ in 0..40 {
+        let r = e.post_json("/api/anmelden", form(ziel)).await;
+        assert_eq!(r.status, StatusCode::OK);
+        assert_eq!(r.json()["ergebnis"], "danke");
+    }
+    let sent = e.sent().await;
+    assert_eq!(mails_an(&sent, ziel), 1, "nur eine Mail im Zeitfenster");
+    let t1 = token_from(&sent[0].body);
+    e.st.check_confirm_token(&t1, e.now())
+        .await
+        .expect("erster Link gilt weiter");
+    e.advance(Duration::minutes(16));
+    e.post_json("/api/anmelden", form(ziel)).await;
+    assert_eq!(mails_an(&e.sent().await, ziel), 2, "nach 15 Minuten wieder");
+    for _ in 0..10 {
+        e.advance(Duration::minutes(16));
+        e.post_json("/api/anmelden", form(ziel)).await;
+    }
+    assert_eq!(mails_an(&e.sent().await, ziel), 5, "höchstens 5 je Tag");
+    e.advance(Duration::days(1));
+    e.post_json("/api/anmelden", form(ziel)).await;
+    assert_eq!(mails_an(&e.sent().await, ziel), 6, "am nächsten Tag wieder");
+
+    // Abmelde-Link an eine angemeldete Adresse: ebenso.
+    let abo = "f3-abo@example.test";
+    e.subscribed(abo).await;
+    let vorher = mails_an(&e.sent().await, abo);
+    for _ in 0..10 {
+        let r = e.post_json("/api/abmeldelink", linkform(abo)).await;
+        assert_eq!(r.status, StatusCode::OK);
+    }
+    assert_eq!(mails_an(&e.sent().await, abo), vorher + 1);
+}
+
+/// F3: Die Drossel je IP zählt IPv6-Adressen je /64 (ein Anschluss hat ein ganzes /64).
+#[tokio::test]
+async fn f3_drossel_ipv6_je_64() {
+    let e = env_with("192.0.2.1", 5).await;
+    let mut status = vec![];
+    for i in 1..=6 {
+        let r = e
+            .req(
+                "POST",
+                "/api/anmelden",
+                Some("application/json"),
+                &form(&format!("f3-v6-{i}@example.test")).to_string(),
+                Some(&format!("2001:db8:1:2::{i:x}")),
+            )
+            .await;
+        status.push(r.status.as_u16());
+    }
+    assert_eq!(status, [200, 200, 200, 200, 200, 429]);
+    let r = e
+        .req(
+            "POST",
+            "/api/anmelden",
+            Some("application/json"),
+            &form("f3-v6-anders@example.test").to_string(),
+            Some("2001:db8:1:3::1"),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "anderes /64");
+}
+
+/// F3: Gesamtgrenze für Bestätigungs- und Link-Mails je Stunde (bei unveränderter Antwort).
+#[tokio::test]
+async fn f3_gesamtgrenze_je_stunde() {
+    let e = env_full("", 1000, Texts::default(), 3).await;
+    for i in 0..5 {
+        let r = e
+            .post_json(
+                "/api/anmelden",
+                form(&format!("f3-gesamt-{i}@example.test")),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK);
+    }
+    assert_eq!(e.sent().await.len(), 3);
+    e.advance(Duration::minutes(61));
+    e.post_json("/api/anmelden", form("f3-gesamt-neu@example.test"))
+        .await;
+    assert_eq!(e.sent().await.len(), 4);
 }

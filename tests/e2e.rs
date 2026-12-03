@@ -1937,3 +1937,41 @@ async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
     assert!(ok, "{err}\n{out}");
     assert_eq!(app.contact(&email).await.status, "unsubscribed", "{out}");
 }
+
+/// F3 (Audit 03.12.): Keine Mailflut an eine fremde Adresse: je Empfänger eine Bestätigungs-Mail im
+/// Zeitfenster; die Drossel je IP zählt IPv6 je /64.
+#[tokio::test]
+async fn sec_f3_mailgrenze_je_empfaenger_und_ipv6_je_64() {
+    let app = start_with(None, None, &[("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1")]).await;
+    let ziel = unique("f3-ziel");
+    // Wechselnde Absender aus verschiedenen /64 (Drossel je IP greift nicht), dieselbe Zieladresse.
+    for i in 1..=10 {
+        let r = app
+            .http
+            .post(format!("{}/api/anmelden", app.base))
+            .header("x-forwarded-for", format!("2001:db8:{i:x}::1"))
+            .json(&json!({"email": ziel, "einwilligung": true}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+    }
+    app.mail_id(&ziel, "Bitte bestätigen Sie").await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(app.mail_count(&ziel).await, 1);
+
+    // Wechselnde Adressen aus einem /64: ab der sechsten Anfrage gedrosselt.
+    let mut status = vec![];
+    for i in 1..=6 {
+        let r = app
+            .http
+            .post(format!("{}/api/anmelden", app.base))
+            .header("x-forwarded-for", format!("2001:db8:ff:1::{i:x}"))
+            .json(&json!({"email": unique("f3-v6"), "einwilligung": true}))
+            .send()
+            .await
+            .unwrap();
+        status.push(r.status().as_u16());
+    }
+    assert_eq!(status, [200, 200, 200, 200, 200, 429]);
+}
