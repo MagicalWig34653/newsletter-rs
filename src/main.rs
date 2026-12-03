@@ -63,7 +63,7 @@ async fn run() -> Result<(), Fehler> {
         sender_name: cfg.sender_name.clone(),
         accent_color: cfg.accent_color.clone(),
         texts: cfg.texts.clone(),
-        trust_proxy: cfg.trust_proxy,
+        trusted_proxies: cfg.trusted_proxies.clone(),
         signup_limit: 5,
         clock: Arc::new(chrono::Utc::now),
     });

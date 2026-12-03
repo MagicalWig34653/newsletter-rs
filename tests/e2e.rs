@@ -1020,3 +1020,99 @@ async fn m_import_kaputte_datei_speichert_nichts() {
     let (ok, _, err) = app.import(&["--ausfuehren"]);
     assert!(!ok && err.contains("--angemeldet"), "{err}");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Echte Leser-IP hinter eigenen Proxys
+
+/// Startet das Programm mit ungültiger Konfiguration; erwartet Abbruch und liefert die Ausgabe.
+async fn start_scheitert(extra: &[(&str, &str)]) -> String {
+    let mut child = Proc(
+        Command::new(env!("CARGO_BIN_EXE_newsletter"))
+            .env_clear()
+            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{}", free_port()))
+            .env("DATABASE_URL", testdb::fresh_url().await)
+            .env("SMTP_FROM", "newsletter@example.test")
+            .envs(extra.iter().copied())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("Programm starten"),
+    );
+    let mut st = None;
+    for _ in 0..100 {
+        if let Some(s) = child.0.try_wait().unwrap() {
+            st = Some(s);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let st = st.unwrap_or_else(|| panic!("{extra:?}: Programm läuft weiter"));
+    assert!(!st.success(), "{extra:?}: Exit-Code {st}");
+    use std::io::Read;
+    let mut out = String::new();
+    child
+        .0
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    child
+        .0
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    out
+}
+
+impl App {
+    async fn anmelden_mit_xff(&self, email: &str, xff: &str) {
+        let r = self
+            .http
+            .post(format!("{}/api/anmelden", self.base))
+            .header("x-forwarded-for", xff)
+            .json(&json!({"email": email, "einwilligung": true}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+    }
+}
+
+#[tokio::test]
+async fn n_leser_ip_hinter_vertrauenswuerdigem_proxy() {
+    // Der Test verbindet sich von 127.0.0.1 und spielt damit den eigenen Proxy.
+    let app = start_with(
+        None,
+        None,
+        &[("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1, ::1, 10.0.0.0/8")],
+    )
+    .await;
+    let e = unique("proxy");
+    app.anmelden_mit_xff(&e, "203.0.113.200, 198.51.100.77, 10.1.2.3")
+        .await;
+    assert_eq!(
+        app.contact(&e).await.signup_ip.as_deref(),
+        Some("198.51.100.77")
+    );
+
+    // Dieselbe Anfrage ohne Liste: der Header zählt nicht, es gilt die Adresse der Verbindung.
+    let app = start().await;
+    let e = unique("ohneproxy");
+    app.anmelden_mit_xff(&e, "203.0.113.200, 198.51.100.77, 10.1.2.3")
+        .await;
+    assert_eq!(
+        app.contact(&e).await.signup_ip.as_deref(),
+        Some("127.0.0.1")
+    );
+}
+
+#[tokio::test]
+async fn o_alte_variable_oder_ungueltige_liste_verhindert_den_start() {
+    let out = start_scheitert(&[("NEWSLETTER_TRUST_PROXY", "1")]).await;
+    assert!(out.contains("NEWSLETTER_TRUSTED_PROXIES"), "{out}");
+    let out = start_scheitert(&[("NEWSLETTER_TRUSTED_PROXIES", "10.0.0.0/8, kein-netz")]).await;
+    assert!(out.contains("kein-netz"), "{out}");
+}

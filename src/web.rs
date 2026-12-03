@@ -30,7 +30,8 @@ pub struct Options {
     pub sender_name: String,
     pub accent_color: String,
     pub texts: Texts,
-    pub trust_proxy: bool,
+    /// Proxys, deren `X-Forwarded-For` zählt (Drosselung und Einwilligungsnachweis).
+    pub trusted_proxies: crate::proxy::TrustedProxies,
     /// Anmeldungen je IP und Minute.
     pub signup_limit: u32,
     pub clock: Clock,
@@ -245,20 +246,17 @@ pub fn valid_email(s: &str) -> bool {
     }
 }
 
-fn client_ip(headers: &HeaderMap, peer: SocketAddr, trust_proxy: bool) -> String {
-    if trust_proxy
-        && let Some(last) = headers.get_all("x-forwarded-for").iter().next_back()
-        && let Ok(v) = last.to_str()
-        && let Some(ip) = v
-            .rsplit(',')
-            .next()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-    {
-        // Der letzte Eintrag stammt vom eigenen Proxy.
-        return ip.to_string();
-    }
-    peer.ip().to_string()
+fn client_ip(
+    headers: &HeaderMap,
+    peer: SocketAddr,
+    proxies: &crate::proxy::TrustedProxies,
+) -> String {
+    let xff = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        // Eine nicht lesbare Kopfzeile macht die Kette ungültig.
+        .map(|v| v.to_str().unwrap_or("ungültig"));
+    proxies.client_ip(peer.ip(), xff).to_string()
 }
 
 impl App {
@@ -285,7 +283,7 @@ async fn signup(
     body: Bytes,
 ) -> Response {
     let now = (a.o.clock)();
-    let ip = client_ip(&headers, peer, a.o.trust_proxy);
+    let ip = client_ip(&headers, peer, &a.o.trusted_proxies);
     if !a.allow(&ip, now) {
         return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
     }
@@ -361,7 +359,10 @@ async fn unsubscribe_link(
     body: Bytes,
 ) -> Response {
     // Eigener Zähler mit derselben Grenze wie bei der Anmeldung.
-    let key = format!("abmeldelink {}", client_ip(&headers, peer, a.o.trust_proxy));
+    let key = format!(
+        "abmeldelink {}",
+        client_ip(&headers, peer, &a.o.trusted_proxies)
+    );
     if !a.allow(&key, (a.o.clock)()) {
         return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
     }
@@ -420,7 +421,7 @@ async fn confirm(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let ip = client_ip(&headers, peer, a.o.trust_proxy);
+    let ip = client_ip(&headers, peer, &a.o.trusted_proxies);
     let c = match a
         .o
         .store

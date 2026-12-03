@@ -33,10 +33,10 @@ neue_db "$DB_NAME" bilder
 # Zweite Instanz ohne erreichbaren Mailserver (Port 9 nimmt nichts an) für den Zustand „Störung“.
 SMTP_ECHT=$E2E_SMTP_ADDR
 E2E_SMTP_ADDR=127.0.0.1:9
-app_start "$ROOT/target/debug/newsletter" "$TMP/stoerung.log" NEWSLETTER_TRUST_PROXY=1
+app_start "$ROOT/target/debug/newsletter" "$TMP/stoerung.log" NEWSLETTER_TRUSTED_PROXIES=127.0.0.1,::1
 STOERUNG_PID=$APP_PID BASE_STOERUNG=$BASE
 E2E_SMTP_ADDR=$SMTP_ECHT
-app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_TRUST_PROXY=1
+app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_TRUSTED_PROXIES=127.0.0.1,::1
 echo "Screenshots nach $OUT …"
 BASE=$BASE BASE_STOERUNG=$BASE_STOERUNG MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT node "$ROOT/scripts/bilder.mjs"
 

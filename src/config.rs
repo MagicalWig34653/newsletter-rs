@@ -66,7 +66,8 @@ pub struct Config {
     pub sender_name: String,
     /// Akzentfarbe als `#rrggbb`.
     pub accent_color: String,
-    pub trust_proxy: bool,
+    /// Proxys, deren `X-Forwarded-For` zählt; leer = keinem Header trauen.
+    pub trusted_proxies: crate::proxy::TrustedProxies,
     pub texts: Texts,
     pub smtp: Smtp,
     pub sending: Sending,
@@ -175,6 +176,14 @@ impl Config {
             max_attempts: num("NEWSLETTER_SEND_MAX_ATTEMPTS", 4, 1, 20)? as u32,
             poll_ms: num("NEWSLETTER_SEND_POLL_MS", 5000, 50, 3_600_000)?,
         };
+        if get("NEWSLETTER_TRUST_PROXY").is_some() {
+            return Err("NEWSLETTER_TRUST_PROXY gibt es nicht mehr; bitte stattdessen NEWSLETTER_TRUSTED_PROXIES \
+                        mit den Adressen oder Netzen der eigenen Proxys setzen (z. B. 10.0.0.0/8)"
+                .into());
+        }
+        let trusted_proxies = crate::proxy::TrustedProxies::parse(
+            &get("NEWSLETTER_TRUSTED_PROXIES").unwrap_or_default(),
+        )?;
         let database_url = need("DATABASE_URL")?;
         let from = need("SMTP_FROM")?;
         if from.parse::<lettre::Address>().is_err() {
@@ -187,7 +196,7 @@ impl Config {
             consent_version: val("NEWSLETTER_CONSENT_VERSION", "2026-12"),
             sender_name,
             accent_color: accent,
-            trust_proxy: matches!(get("NEWSLETTER_TRUST_PROXY").as_deref(), Some("1" | "true")),
+            trusted_proxies,
             texts,
             sending,
             smtp: Smtp {
@@ -204,6 +213,7 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::proxy::TrustedProxies;
     use std::collections::HashMap;
 
     fn load(pairs: &[(&str, &str)]) -> Result<Config, String> {
@@ -228,7 +238,7 @@ mod tests {
         assert_eq!(c.consent_version, "2026-12");
         assert_eq!(c.sender_name, "Beispielpraxis");
         assert_eq!(c.accent_color, "#0054a3");
-        assert!(!c.trust_proxy);
+        assert_eq!(c.trusted_proxies, TrustedProxies::default());
         assert_eq!(c.smtp.host, "localhost");
         assert_eq!(c.smtp.port, 25);
         assert_eq!(c.smtp.from, "newsletter@example.test");
@@ -244,7 +254,7 @@ mod tests {
             ("NEWSLETTER_CONSENT_VERSION", "2027-01"),
             ("NEWSLETTER_SENDER_NAME", "Praxis am See"),
             ("NEWSLETTER_ACCENT_COLOR", "#AA3300"),
-            ("NEWSLETTER_TRUST_PROXY", "1"),
+            ("NEWSLETTER_TRUSTED_PROXIES", "10.0.0.0/8, ::1"),
             ("SMTP_HOST", "mail.example.test"),
             ("SMTP_PORT", "587"),
             ("SMTP_USER", "nutzer"),
@@ -257,7 +267,10 @@ mod tests {
         assert_eq!(c.consent_version, "2027-01");
         assert_eq!(c.sender_name, "Praxis am See");
         assert_eq!(c.accent_color, "#aa3300");
-        assert!(c.trust_proxy);
+        assert_eq!(
+            c.trusted_proxies,
+            TrustedProxies::parse("10.0.0.0/8,::1").unwrap()
+        );
         assert_eq!(c.smtp.host, "mail.example.test");
         assert_eq!(c.smtp.port, 587);
         assert_eq!(c.smtp.user, "nutzer");
@@ -423,5 +436,22 @@ mod tests {
             let e = load(&p).expect_err(&format!("{k}={v} akzeptiert"));
             assert!(e.contains(k), "{k}: {e}");
         }
+    }
+
+    #[test]
+    fn alte_proxy_variable_und_ungueltige_liste_brechen_ab() {
+        for v in ["1", "0", ""] {
+            let mut p = MIN.to_vec();
+            p.push(("NEWSLETTER_TRUST_PROXY", v));
+            let e = load(&p).unwrap_err();
+            assert!(
+                e.contains("NEWSLETTER_TRUST_PROXY") && e.contains("NEWSLETTER_TRUSTED_PROXIES"),
+                "{e}"
+            );
+        }
+        let mut p = MIN.to_vec();
+        p.push(("NEWSLETTER_TRUSTED_PROXIES", "10.0.0.0/8, 10.0.0.0/40"));
+        let e = load(&p).unwrap_err();
+        assert!(e.contains("10.0.0.0/40"), "{e}");
     }
 }

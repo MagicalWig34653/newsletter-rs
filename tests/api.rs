@@ -8,6 +8,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::config::Texts;
 use newsletter::mailer::{Mail, Mailer, SendError};
+use newsletter::proxy::TrustedProxies;
 use newsletter::store::{self, Store};
 use newsletter::web::{Options, router};
 use serde_json::{Value, json};
@@ -54,11 +55,11 @@ impl Resp {
     }
 }
 
-async fn env_with(trust_proxy: bool, signup_limit: u32) -> Env {
-    env_texts(trust_proxy, signup_limit, Texts::default()).await
+async fn env_with(proxies: &str, signup_limit: u32) -> Env {
+    env_texts(proxies, signup_limit, Texts::default()).await
 }
 
-async fn env_texts(trust_proxy: bool, signup_limit: u32, texts: Texts) -> Env {
+async fn env_texts(proxies: &str, signup_limit: u32, texts: Texts) -> Env {
     let st = store::testdb::fresh().await;
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
@@ -73,7 +74,7 @@ async fn env_texts(trust_proxy: bool, signup_limit: u32, texts: Texts) -> Env {
         sender_name: "Beispielpraxis".into(),
         accent_color: "#0054a3".into(),
         texts,
-        trust_proxy,
+        trusted_proxies: TrustedProxies::parse(proxies).unwrap(),
         signup_limit,
         clock: Arc::new(move || *n.lock().unwrap()),
     });
@@ -81,7 +82,7 @@ async fn env_texts(trust_proxy: bool, signup_limit: u32, texts: Texts) -> Env {
 }
 
 async fn env() -> Env {
-    env_with(false, 1000).await
+    env_with("", 1000).await
 }
 
 impl Env {
@@ -412,7 +413,7 @@ async fn anmeldung_mailfehler() {
 
 #[tokio::test]
 async fn drosselung_je_ip() {
-    let e = env_with(false, 5).await;
+    let e = env_with("", 5).await;
     for i in 0..5 {
         // ohne Vertrauen in den Proxy zählt X-Forwarded-For nicht
         let xff = format!("203.0.113.{i}");
@@ -441,7 +442,7 @@ async fn drosselung_je_ip() {
 
 #[tokio::test]
 async fn drosselung_hinter_proxy() {
-    let e = env_with(true, 5).await;
+    let e = env_with("192.0.2.1", 5).await;
     let post = |email: &str, xff: &str| {
         let body = form(email).to_string();
         let xff = xff.to_string();
@@ -493,7 +494,7 @@ fn vereinstexte() -> Texts {
 
 #[tokio::test]
 async fn einstellungen_liefern_konfigurierte_texte() {
-    let e = env_texts(false, 1000, vereinstexte()).await;
+    let e = env_texts("", 1000, vereinstexte()).await;
     let r = e.get("/api/einstellungen").await;
     assert_eq!(r.status, 200);
     let j = r.json();
@@ -508,7 +509,7 @@ async fn einstellungen_liefern_konfigurierte_texte() {
 
 #[tokio::test]
 async fn willkommens_mail_mit_konfiguriertem_thema() {
-    let e = env_texts(false, 1000, vereinstexte()).await;
+    let e = env_texts("", 1000, vereinstexte()).await;
     let tok = e.signup_token("thema@example.test").await;
     let r = e.post_json("/api/bestaetigen", json!({"token": tok})).await;
     assert_eq!(r.status, 200, "{}", r.body);
@@ -689,7 +690,7 @@ async fn einwilligungsnachweis_mit_ip() {
     assert_eq!(c.confirm_ip.as_deref(), Some("192.0.2.1"));
 
     // Hinter dem eigenen Proxy zählt der letzte Eintrag aus X-Forwarded-For.
-    let e = env_with(true, 1000).await;
+    let e = env_with("192.0.2.1", 1000).await;
     let r = e
         .req(
             "POST",
@@ -803,7 +804,7 @@ async fn abmeldelink_ungueltige_adresse() {
 
 #[tokio::test]
 async fn abmeldelink_gedrosselt() {
-    let e = env_with(false, 5).await;
+    let e = env_with("", 5).await;
     for i in 0..5 {
         let r = e
             .post_json("/api/abmeldelink", linkform(&format!("d{i}@example.test")))
@@ -848,5 +849,52 @@ async fn bereinigte_adresse_ohne_abmeldelink_und_neu_anmelden_mit_double_opt_in(
     assert_eq!(
         e.contact("bereinigt@example.test").await.status,
         "subscribed"
+    );
+}
+
+async fn anmelden(e: &Env, email: &str, xff: &str) {
+    let r = e
+        .req(
+            "POST",
+            "/api/anmelden",
+            Some("application/json"),
+            &form(email).to_string(),
+            Some(xff),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+}
+
+#[tokio::test]
+async fn proxy_liste_gefaelscht_und_zwei_stufen() {
+    // Verbindung (192.0.2.1) ist kein vertrauenswürdiger Proxy: Header gefälscht, zählt nicht.
+    let e = env_with("10.0.0.0/8", 1000).await;
+    anmelden(&e, "fremd@example.test", "198.51.100.9, 10.0.0.1").await;
+    assert_eq!(
+        e.contact("fremd@example.test").await.signup_ip.as_deref(),
+        Some("192.0.2.1")
+    );
+    // Zwei Stufen: Verbindung vom eigenen Proxy, davor ein weiterer eigener Proxy.
+    let e = env_with("192.0.2.1, 10.0.0.0/8", 1000).await;
+    anmelden(
+        &e,
+        "zwei@example.test",
+        "203.0.113.1, 198.51.100.9, 10.1.2.3",
+    )
+    .await;
+    assert_eq!(
+        e.contact("zwei@example.test").await.signup_ip.as_deref(),
+        Some("198.51.100.9")
+    );
+    // IPv6 und ungültige Kette
+    anmelden(&e, "sechs@example.test", "2001:db8::9").await;
+    assert_eq!(
+        e.contact("sechs@example.test").await.signup_ip.as_deref(),
+        Some("2001:db8::9")
+    );
+    anmelden(&e, "kaputt@example.test", "198.51.100.9, unbekannt").await;
+    assert_eq!(
+        e.contact("kaputt@example.test").await.signup_ip.as_deref(),
+        Some("192.0.2.1")
     );
 }
