@@ -42,6 +42,13 @@ async fn run() -> Result<(), Fehler> {
         // Braucht nur die Datenbank, keinen Mailserver: der Import verschickt nie Mails.
         return import(&args[1..]).await;
     }
+    if args.first().map(String::as_str) == Some("healthcheck") {
+        // Für Container-Healthchecks: braucht nur NEWSLETTER_LISTEN.
+        let listen = std::env::var("NEWSLETTER_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".into());
+        return newsletter::healthcheck::pruefen(&listen)
+            .await
+            .map_err(Into::into);
+    }
     let cfg = Config::from_env()?;
     if args.first().map(String::as_str) == Some("campaign") {
         return campaign(&cfg, &args[1..]).await;

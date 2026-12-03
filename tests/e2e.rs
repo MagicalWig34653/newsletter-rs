@@ -1399,3 +1399,26 @@ async fn q_assistent_import_mailchimp_mit_probelauf() {
     assert_eq!(app.contact(IMPORT_AKTIV[0]).await.status, "subscribed");
     assert_eq!(app.contact(IMPORT_INAKTIV[0]).await.status, "unsubscribed");
 }
+
+#[tokio::test]
+async fn r_healthcheck_unterkommando() {
+    // Für den Container-Healthcheck: das Abbild enthält weder Shell noch curl.
+    let app = start().await;
+    let listen = app.base.trim_start_matches("http://").to_string();
+    let lauf = |listen: String| {
+        Command::new(env!("CARGO_BIN_EXE_newsletter"))
+            .env_clear()
+            .env("NEWSLETTER_LISTEN", listen)
+            .arg("healthcheck")
+            .output()
+            .expect("healthcheck starten")
+    };
+    let gut = lauf(listen);
+    assert!(gut.status.success(), "{gut:?}");
+    // Platzhalter-Adresse wie im Container: geprüft wird über die Loopback-Adresse.
+    let port = app.base.rsplit(':').next().unwrap();
+    let gut = lauf(format!("0.0.0.0:{port}"));
+    assert!(gut.status.success(), "{gut:?}");
+    let schlecht = lauf(format!("127.0.0.1:{}", free_port()));
+    assert!(!schlecht.status.success(), "{schlecht:?}");
+}
