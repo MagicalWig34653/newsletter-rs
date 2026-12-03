@@ -287,6 +287,13 @@ pub mod testdb {
 
     /// Erwartet `TEST_DATABASE_URL` (Server-Adresse mit Rechten zum Anlegen von Datenbanken).
     pub async fn fresh() -> Store {
+        Store::connect(&fresh_url().await)
+            .await
+            .expect("Store öffnen")
+    }
+
+    /// Legt eine leere Datenbank an und liefert ihre Adresse.
+    pub async fn fresh_url() -> String {
         let base = std::env::var("TEST_DATABASE_URL")
             .expect("TEST_DATABASE_URL fehlt (z. B. mysql://root:pw@127.0.0.1:3306); make test startet eine MariaDB");
         let base = base.trim_end_matches('/').to_string();
@@ -304,9 +311,7 @@ pub mod testdb {
             .await
             .expect("Datenbank anlegen");
         pool.close().await;
-        Store::connect(&format!("{base}/{name}"))
-            .await
-            .expect("Store öffnen")
+        format!("{base}/{name}")
     }
 }
 
