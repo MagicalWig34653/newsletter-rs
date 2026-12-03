@@ -213,6 +213,46 @@ Bestätigungszeit, nach Abmeldung neu angemeldet und deshalb aktiv geblieben (z�
 **Echte Exportdateien gehören nie ins Repo.** Sie enthalten personenbezogene Daten; `.gitignore` schließt
 übliche Exportnamen aus. Testdaten liegen erfunden unter `tests/fixtures/mailchimp/`.
 
+## Bedienung durch den Assistenten (MCP)
+
+`newsletter mcp` ist ein MCP-Server (Model Context Protocol) über stdio: Ein KI-Assistent wie Claude startet
+das Programm als Kindprozess und bedient darüber Entwurf, Test-Mail, Freigabe, Bericht und den Import aus
+Mailchimp. Die Konfiguration ist dieselbe wie beim Unterkommando `campaign` (Datenbank, SMTP, Absender),
+dazu:
+
+| Variable | Bedeutung |
+|---|---|
+| `NEWSLETTER_MCP_TEST_ADDRESSES` | Prüfadressen, durch Komma getrennt. Test-Mails gehen nur an diese Adressen; ohne Eintrag gibt es keine Test-Mail und damit auch keine Freigabe. |
+| `NEWSLETTER_MCP_IMPORT_DIR` | Ordner mit den Mailchimp-Exportdateien. Importiert wird nur aus diesem Ordner (keine absoluten Pfade, kein `..`); ohne Eintrag ist der Import über den Assistenten aus. |
+
+Werkzeuge:
+
+| Werkzeug | Wirkung |
+|---|---|
+| `entwurf_speichern` | Entwurf anlegen (ohne `id`) oder ändern; verschickt nichts |
+| `test_mail_senden` | Test-Mail „[Test] …“ an eine Prüfadresse; liefert den **Freigabe-Code** genau dieser Fassung |
+| `freigeben` | Versand an alle Angemeldeten; nur mit dem Freigabe-Code der letzten Test-Mail |
+| `bericht` | gesendet, wartend, übersprungen, nicht erreichbare Adressen mit Grund |
+| `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
+
+**Schutz vor ungewolltem Versand:** Der Freigabe-Code hängt am Inhalt (SHA-256 über Betreff, Text und HTML,
+gespeichert beim Test in `campaigns.tested_hash`). Jede Änderung nach der Test-Mail macht den Code ungültig,
+es braucht dann eine neue Test-Mail. Eine zweite Freigabe ist ein Fehler. Werkzeugbeschreibungen und
+`instructions` verlangen, dass die Person die Test-Mail gesehen und den Versand an alle ausdrücklich verlangt
+hat; `freigeben` ist als folgenreich (`destructiveHint`) markiert, damit der Assistent vorher nachfragt. Der
+Import speichert nur mit dem Code eines Probelaufs mit genau denselben Dateien (Inhalt) und Einstellungen.
+
+**Zugang:** Es gibt keine Netzwerk-Schnittstelle. Wer den Server starten kann, braucht ohnehin die
+Zugangsdaten der Datenbank; die Rechte sind damit die des Unterkommandos `campaign`. Der eigentliche Versand
+läuft wie immer im Hintergrund des Hauptprogramms.
+
+Einbindung, z. B. in `.mcp.json` des Assistenten (Werte nur als Beispiel):
+
+```json
+{"mcpServers": {"newsletter": {"command": "newsletter", "args": ["mcp"],
+  "env": {"NEWSLETTER_MCP_TEST_ADDRESSES": "pruefer@example.test", "NEWSLETTER_MCP_IMPORT_DIR": "/daten/import"}}}}
+```
+
 ## Entwicklung und Tests
 
 Voraussetzungen: Rust (stable), Node 24, Docker.
