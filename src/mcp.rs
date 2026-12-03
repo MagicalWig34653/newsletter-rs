@@ -4,8 +4,10 @@
 //! je Zeile. Zugang hat, wer das Programm mit den Zugangsdaten der Datenbank starten darf; eine
 //! Netzwerk-Schnittstelle gibt es nicht. Schutz vor ungewolltem Versand:
 //! - Test-Mails nur an eingetragene Prüfadressen (`NEWSLETTER_MCP_TEST_ADDRESSES`).
-//! - Freigabe nur mit dem Code der letzten Test-Mail und nur, wenn sich der Inhalt seitdem nicht
-//!   geändert hat; eine zweite Freigabe ist ein Fehler.
+//! - Freigabe nur mit dem zufälligen Code, der allein in der letzten Test-Mail steht (der Assistent
+//!   bekommt ihn nicht), und nur, wenn sich der Inhalt seitdem nicht geändert hat; eine zweite
+//!   Freigabe ist ein Fehler, ein leerer Verteiler auch.
+//! - Fotos nur als https-Link im HTML (kein Hochladen, keine eingebetteten Bilder).
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
 
@@ -20,11 +22,19 @@ use std::sync::Arc;
 /// Protokollversionen, die dieser Server versteht; die erste ist die bevorzugte.
 const VERSIONEN: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
-const ANLEITUNG: &str = "Newsletter verschicken: 1. entwurf_speichern (Betreff, Text). \
-2. test_mail_senden an die Prüfadresse der Person und sie die Mail ansehen lassen. \
-3. Erst wenn die Person im Gespräch ausdrücklich „an alle senden“ o. ä. gesagt hat: freigeben mit dem \
-Freigabe-Code der letzten Test-Mail. Jede Änderung braucht eine neue Test-Mail. \
-4. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. \
+const ANLEITUNG: &str = "Newsletter verschicken: \
+1. entwurf_speichern (Betreff, Text, optional HTML). Fotos gehen nur als https-Link auf ein öffentlich \
+erreichbares Bild im HTML (<img src=\"https://…\">); Fotos aus dem Chat kannst du nicht hochladen – bitte \
+die Person um einen Link (z. B. aus der Mediathek der Website) oder lass das Foto weg und sag es ihr. \
+2. test_mail_senden an die Prüfadresse der Person. Die Antwort nennt die Zahl der Empfänger; sag sie der \
+Person. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
+3. freigeben erst, wenn die Person die Test-Mail gesehen hat, ausdrücklich den Versand an alle verlangt \
+und dir den Freigabe-Code aus der Test-Mail nennt. Jede Änderung braucht eine neue Test-Mail und damit \
+einen neuen Code. \
+4. Der Versand läuft in Portionen über Stunden; anhalten und fortsetzen steuern ihn. Bereits verschickte \
+Mails lassen sich nicht zurückholen. \
+5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ist der Versand \
+fertig, kommt automatisch eine Rückmeldung per Mail. Ohne Nummer hilft newsletter_liste. \
 Import aus Mailchimp: erst import_mailchimp ohne ausfuehren_code (Probelauf), Ergebnis der Person \
 zeigen, nach ihrer Zustimmung mit dem ausfuehren_code des Probelaufs wiederholen.";
 
@@ -39,8 +49,8 @@ pub struct Server {
     pub import_dir: Option<PathBuf>,
 }
 
-/// Liest eine Liste von Prüfadressen (durch Komma getrennt).
-pub fn pruefadressen(liste: &str) -> Vec<String> {
+/// Liest eine Liste von Adressen (durch Komma getrennt), klein geschrieben.
+pub fn adressliste(liste: &str) -> Vec<String> {
     liste
         .split(',')
         .map(|a| a.trim().to_lowercase())
@@ -104,7 +114,10 @@ impl Server {
                     "entwurf_speichern" => self.entwurf(&args).await,
                     "test_mail_senden" => self.test_mail(&args).await,
                     "freigeben" => self.freigeben(&args).await,
+                    "anhalten" => self.steuern(&args, true).await,
+                    "fortsetzen" => self.steuern(&args, false).await,
                     "bericht" => self.bericht(&args).await,
+                    "newsletter_liste" => self.liste().await,
                     "import_mailchimp" => self.import(&args).await,
                     _ => Err(format!("unbekanntes Werkzeug {name:?}")),
                 };
@@ -124,13 +137,16 @@ impl Server {
         let betreff = text(a, "betreff")?;
         let inhalt = text(a, "text")?;
         let html = a["html"].as_str();
+        if let Some(h) = html {
+            fotos_pruefen(h)?;
+        }
         let id = match a.get("id").filter(|v| !v.is_null()) {
             Some(v) => {
                 let id = v.as_u64().ok_or("id muss eine Zahl sein")?;
                 self.store
                     .update_campaign(id, betreff, inhalt, html)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| meldung(e, id))?;
                 id
             }
             None => self
@@ -157,19 +173,29 @@ impl Server {
                 self.pruefadressen.join(", ")
             ));
         }
-        let c = versand::send_test(&self.store, &*self.mailer, &self.settings, id, adresse).await?;
-        let code = self
-            .store
-            .mark_tested(&c)
+        let (c, n) = versand::send_test(&self.store, &*self.mailer, &self.settings, id, adresse)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| {
+                if e == "nicht gefunden" {
+                    nicht_da(id)
+                } else {
+                    e
+                }
+            })?;
+        let folge = if n == 0 {
+            "Achtung: Es gibt noch keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
+                .to_string()
+        } else {
+            format!("Bei Freigabe geht der Newsletter an {n} angemeldete Empfänger.")
+        };
         Ok((
             format!(
-                "Test-Mail „[Test] {}“ an {adresse} verschickt. Freigabe-Code dieser Fassung: {code}. \
-                 Freigeben erst, wenn die Person die Test-Mail gesehen und ausdrücklich freigegeben hat.",
+                "Test-Mail „[Test] {}“ an {adresse} verschickt. {folge} Oben in der Test-Mail steht der \
+                 Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an \
+                 alle ausdrücklich verlangt und dir den Code nennt.",
                 c.subject
             ),
-            json!({"id": id, "betreff": c.subject, "an": adresse, "freigabe_code": code}),
+            json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n}),
         ))
     }
 
@@ -180,39 +206,85 @@ impl Server {
             .store
             .approve_tested_campaign(id, code, chrono::Utc::now())
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| meldung(e, id))?;
         Ok((
             format!(
                 "Newsletter {id} freigegeben für {n} angemeldete Empfänger. Der Versand läuft in \
-                 Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht."
+                 Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, anhalten stoppt den \
+                 Rest. Ist alles verschickt, kommt automatisch eine Rückmeldung per Mail."
             ),
             json!({"id": id, "empfaenger": n}),
         ))
     }
 
+    async fn steuern(&self, a: &Value, anhalten: bool) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        let r = if anhalten {
+            self.store.pause_campaign(id).await
+        } else {
+            self.store.resume_campaign(id).await
+        };
+        r.map_err(|e| meldung(e, id))?;
+        let text = if anhalten {
+            format!(
+                "Versand von Newsletter {id} angehalten. Bereits verschickte Mails bleiben verschickt; \
+                 der Rest wartet, bis fortsetzen aufgerufen wird."
+            )
+        } else {
+            format!("Versand von Newsletter {id} läuft weiter.")
+        };
+        Ok((text, json!({"id": id, "angehalten": anhalten})))
+    }
+
     async fn bericht(&self, a: &Value) -> Ergebnis {
         let id = nummer(a, "id")?;
-        let r = self.store.report(id).await.map_err(|e| e.to_string())?;
-        let zustand = match r.status.as_str() {
-            "draft" => "Entwurf, noch nicht freigegeben",
-            "approved" | "sending" => "Versand läuft",
-            "paused" => "angehalten",
-            "done" => "fertig",
-            x => x,
-        };
+        let r = self.store.report(id).await.map_err(|e| meldung(e, id))?;
         let mut t = format!(
-            "Newsletter {id}: {zustand}. Gesendet: {} von {}, wartend {}, übersprungen (inzwischen \
-             abgemeldet) {}, nicht erreichbar {}.",
-            r.sent,
-            r.total,
-            r.pending,
-            r.skipped,
-            r.failed.len()
+            "Newsletter {id}: {}. {}",
+            versand::zustand(&r.status),
+            zahlen(&r)
         );
+        if r.status == "draft" {
+            let n = self
+                .store
+                .count_subscribed()
+                .await
+                .map_err(|e| e.to_string())?;
+            t.push_str(&format!(
+                " Bei Freigabe jetzt an {n} angemeldete Empfänger."
+            ));
+        }
         for f in &r.failed {
             t.push_str(&format!("\n- {}: {}", f.email, f.error));
         }
         Ok((t, serde_json::to_value(&r).map_err(|e| e.to_string())?))
+    }
+
+    async fn liste(&self) -> Ergebnis {
+        let mut t = String::from("Die letzten Newsletter, neueste zuerst:");
+        let mut v = vec![];
+        for c in self
+            .store
+            .list_campaigns(20)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            let r = self.store.report(c.id).await.map_err(|e| e.to_string())?;
+            t.push_str(&format!(
+                "\n- Nr. {}: „{}“ – {}, angelegt {}. {}",
+                c.id,
+                c.subject,
+                versand::zustand(&c.status),
+                c.created_at.format("%d.%m.%Y %H:%M"),
+                zahlen(&r)
+            ));
+            v.push(json!({"id": c.id, "betreff": c.subject, "status": c.status,
+                          "angelegt": c.created_at.to_string(), "gesendet": r.sent, "gesamt": r.total}));
+        }
+        if v.is_empty() {
+            t = "Es gibt noch keinen Newsletter.".into();
+        }
+        Ok((t, json!({"newsletter": v})))
     }
 
     async fn import(&self, a: &Value) -> Ergebnis {
@@ -304,6 +376,59 @@ fn sha(daten: &[u8]) -> String {
     versand::hex(&Sha256::digest(daten))
 }
 
+/// Zahlen eines Berichts in einem Satz.
+fn zahlen(r: &versand::Report) -> String {
+    if r.total == 0 {
+        return "Noch nichts verschickt.".into();
+    }
+    format!(
+        "Gesendet: {} von {}, wartend {}, übersprungen (inzwischen abgemeldet) {}, nicht erreichbar {}.",
+        r.sent,
+        r.total,
+        r.pending,
+        r.skipped,
+        r.failed.len()
+    )
+}
+
+fn nicht_da(id: u64) -> String {
+    format!("Newsletter {id} gibt es nicht. Die vorhandenen zeigt das Werkzeug newsletter_liste.")
+}
+
+/// Fehlertext der Datenbankschicht mit verständlichem „nicht gefunden“.
+fn meldung(e: crate::store::StoreError, id: u64) -> String {
+    match e {
+        crate::store::StoreError::NotFound => nicht_da(id),
+        e => e.to_string(),
+    }
+}
+
+/// Bilder im HTML nur als https-Link: eingebettete (data:), lokale oder unverschlüsselte Bilder
+/// zeigen Mail-Programme nicht oder nicht verlässlich an.
+fn fotos_pruefen(html: &str) -> Result<(), String> {
+    let klein = html.to_ascii_lowercase();
+    let mut rest = klein.as_str();
+    while let Some(i) = rest.find("<img") {
+        rest = &rest[i + 4..];
+        let ende = rest.find('>').unwrap_or(rest.len());
+        let tag = &rest[..ende];
+        let src = tag.find("src").map(|j| {
+            tag[j + 3..]
+                .trim_start()
+                .trim_start_matches('=')
+                .trim_start()
+                .trim_start_matches(['"', '\''])
+        });
+        if !src.is_some_and(|s| s.starts_with("https://")) {
+            return Err("Fotos gehen nur als Link auf ein öffentlich erreichbares Bild, das mit https:// \
+                        beginnt (z. B. aus der Mediathek der Website). Fotos aus dem Chat lassen sich nicht \
+                        hochladen; bitte um einen Link oder lass das Foto weg."
+                .into());
+        }
+    }
+    Ok(())
+}
+
 fn fehler(id: Value, code: i64, text: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": text}})
 }
@@ -331,15 +456,16 @@ fn werkzeuge() -> Value {
                 "id": id,
                 "betreff": {"type": "string", "description": "Betreff, eine Zeile"},
                 "text": {"type": "string", "description": "Inhalt als Text; die Abmelde-Fußzeile kommt automatisch dazu"},
-                "html": {"type": "string", "description": "Optional: Inhalt als HTML"}
+                "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild; Hochladen geht nicht"}
             }, "required": ["betreff", "text"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         },
         {
             "name": "test_mail_senden",
             "title": "Test-Mail senden",
-            "description": "Schickt den Entwurf als Test-Mail an eine eingetragene Prüfadresse und liefert den \
-                            Freigabe-Code genau dieser Fassung. Geht nie an Abonnenten.",
+            "description": "Schickt den Entwurf als Test-Mail an eine eingetragene Prüfadresse und nennt die Zahl \
+                            der Empfänger bei Freigabe. Oben in der Test-Mail steht der Freigabe-Code dieser Fassung \
+                            (nur dort). Geht nie an Abonnenten.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
                 "adresse": {"type": "string", "description": "Eingetragene Prüfadresse"}
@@ -349,19 +475,44 @@ fn werkzeuge() -> Value {
         {
             "name": "freigeben",
             "title": "Newsletter an alle freigeben",
-            "description": "Verschickt den Newsletter an ALLE angemeldeten Kontakte. Nicht rückgängig zu machen. \
-                            Nur aufrufen, wenn die Person die Test-Mail gesehen und im Gespräch ausdrücklich den \
-                            Versand an alle verlangt hat. Braucht den Freigabe-Code der letzten Test-Mail.",
+            "description": "Verschickt den Newsletter an ALLE angemeldeten Kontakte, in Portionen über Stunden. \
+                            Bereits verschickte Mails lassen sich nicht zurückholen; den Rest kann anhalten stoppen. \
+                            Nur aufrufen, wenn die Person die Test-Mail gesehen, den Versand an alle ausdrücklich \
+                            verlangt und den Freigabe-Code aus der Test-Mail genannt hat.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
-                "freigabe_code": {"type": "string", "description": "Code aus test_mail_senden für die aktuelle Fassung"}
+                "freigabe_code": {"type": "string", "description": "Code, den die Person aus der letzten Test-Mail nennt"}
             }, "required": ["id", "freigabe_code"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true}
         },
         {
+            "name": "anhalten",
+            "title": "Versand anhalten",
+            "description": "Hält den laufenden Versand eines freigegebenen Newsletters an. Bereits verschickte Mails \
+                            bleiben verschickt, der Rest wartet bis fortsetzen.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "fortsetzen",
+            "title": "Versand fortsetzen",
+            "description": "Setzt einen angehaltenen Versand fort; es gehen dann wieder Mails an die übrigen Empfänger.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true}
+        },
+        {
+            "name": "newsletter_liste",
+            "title": "Newsletter auflisten",
+            "description": "Die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Versandzahlen, neueste zuerst. \
+                            Hilft, wenn die Nummer nicht bekannt ist.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
             "name": "bericht",
             "title": "Versandbericht",
-            "description": "Stand des Versands: gesendet, wartend, übersprungen und nicht erreichbare Adressen mit Grund.",
+            "description": "Stand des Versands: gesendet, wartend, übersprungen und nicht erreichbare Adressen mit Grund; \
+                            bei einem Entwurf die Zahl der Empfänger bei Freigabe.",
             "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },

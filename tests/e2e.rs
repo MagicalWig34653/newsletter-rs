@@ -203,6 +203,15 @@ impl App {
     }
 }
 
+/// Freigabe-Code aus dem Text einer Test-Mail.
+fn code_aus(text: &str) -> String {
+    let i = text
+        .find("Freigabe-Code: ")
+        .unwrap_or_else(|| panic!("kein Freigabe-Code in\n{text}"))
+        + "Freigabe-Code: ".len();
+    text[i..].chars().take_while(char::is_ascii_digit).collect()
+}
+
 fn link(text: &str, path: &str) -> String {
     let i = text
         .find(&format!("{path}?token="))
@@ -451,7 +460,7 @@ async fn f_leere_texte_verhindern_den_start() {
 
 impl App {
     /// Ruft das interne Unterkommando `newsletter campaign …` mit derselben Konfiguration auf.
-    fn cli(&self, args: &[&str]) -> String {
+    fn cli_roh(&self, args: &[&str]) -> (bool, String, String) {
         let (h, p) = self.smtp.rsplit_once(':').unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
             .env_clear()
@@ -480,13 +489,17 @@ impl App {
             std::thread::sleep(Duration::from_millis(20));
         }
         let out = child.wait_with_output().unwrap();
-        let text = String::from_utf8_lossy(&out.stdout).to_string();
-        assert!(
+        (
             out.status.success(),
-            "campaign {args:?}: {}\n{text}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        text.trim().to_string()
+            String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        )
+    }
+
+    fn cli(&self, args: &[&str]) -> String {
+        let (ok, out, err) = self.cli_roh(args);
+        assert!(ok, "campaign {args:?}: {err}\n{out}");
+        out
     }
 
     /// Kontakt direkt in der Datenbank anlegen; liefert sein Abmelde-Token.
@@ -525,6 +538,16 @@ impl App {
         id
     }
 
+    /// Freigabe über das Unterkommando wie im Betrieb: Test-Mail an eine Prüfadresse, Code aus der
+    /// Mail lesen, damit freigeben. Liefert die Ausgabe von `approve` (Zahl der Sendungen).
+    async fn freigeben(&self, id: &str) -> String {
+        let pruefer = unique("cliprüfer").replace('ü', "ue");
+        self.cli(&["test", id, &pruefer]);
+        let mid = self.mail_id(&pruefer, "[Test]").await;
+        let code = code_aus(&self.mail_text(&mid).await);
+        self.cli(&["approve", id, &code])
+    }
+
     fn bericht(&self, id: &str) -> Value {
         serde_json::from_str(&self.cli(&["report", id])).unwrap()
     }
@@ -560,7 +583,16 @@ impl App {
 
 #[tokio::test]
 async fn g_versand_an_alle_bestaetigten() {
-    let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
+    let bericht_an = unique("versandbericht");
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+            ("NEWSLETTER_REPORT_TO", &bericht_an),
+        ],
+    )
+    .await;
     let mut an = vec![];
     for i in 0..3 {
         let e = unique(&format!("versand{i}"));
@@ -571,7 +603,7 @@ async fn g_versand_an_alle_bestaetigten() {
     app.kontakt(&weg, "unsubscribed").await;
     let betreff = format!("Neuigkeiten {}", &an[0].1[..6]);
     let id = app.newsletter(&betreff);
-    assert_eq!(app.cli(&["approve", &id]), "3");
+    assert_eq!(app.freigeben(&id).await, "3");
     let b = app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
     assert_eq!(
         (
@@ -603,6 +635,18 @@ async fn g_versand_an_alle_bestaetigten() {
         app.mails_an(&weg).await.is_empty(),
         "Mail an abgemeldeten Kontakt"
     );
+    // Rückmeldung ohne Nachfrage: eine Mail an die Berichtsadresse, sobald der Versand fertig ist.
+    let mid = app
+        .mail_id(&bericht_an, &format!("Versand abgeschlossen: {betreff}"))
+        .await;
+    let text = app.mail_text(&mid).await;
+    assert!(text.contains("3 von 3"), "{text}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        app.mails_an(&bericht_an).await.len(),
+        1,
+        "genau eine Rückmeldung"
+    );
 }
 
 #[tokio::test]
@@ -615,7 +659,7 @@ async fn h_drosselung_je_minute() {
         an.push(e);
     }
     let id = app.newsletter("Gedrosselt");
-    app.cli(&["approve", &id]);
+    app.freigeben(&id).await;
     app.warte_auf_bericht(&id, |b| b["sent"] == 2).await;
     // Mehrere weitere Durchläufe (alle 100 ms) dürfen in dieser Minute nichts mehr senden.
     tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -642,7 +686,7 @@ async fn i_neustart_mitten_im_versand_sendet_nicht_doppelt() {
         an.push(e);
     }
     let id = erst.newsletter("Neustart");
-    erst.cli(&["approve", &id]);
+    erst.freigeben(&id).await;
     erst.warte_auf_bericht(&id, |b| b["sent"] == 2).await;
     let db = erst.db.clone();
     drop(erst); // Programm hart beenden (SIGKILL)
@@ -697,7 +741,11 @@ async fn j_endgueltiger_fehler_im_bericht() {
     let e = unique("abgelehnt");
     app.kontakt(&e, "subscribed").await;
     let id = app.newsletter("Abgelehnt");
-    app.cli(&["approve", &id]);
+    // Dieser Mailserver lehnt auch die Test-Mail ab; hier geht es nur um den Bericht.
+    app.store
+        .approve_campaign(id.parse().unwrap(), chrono::Utc::now())
+        .await
+        .unwrap();
     let b = app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
     assert_eq!(b["sent"], 0, "{b}");
     assert_eq!(b["failed"][0]["email"], e.as_str(), "{b}");
@@ -734,6 +782,13 @@ async fn k_test_mail_nur_an_eine_adresse() {
         (Some("draft"), Some(0)),
         "{b}"
     );
+    // Auch über die Kommandozeile keine Freigabe ohne den Code der Test-Mail.
+    let (ok, _, err) = app.cli_roh(&["approve", &id]);
+    assert!(!ok && err.contains("Freigabe-Code"), "{err}");
+    let (ok, _, err) = app.cli_roh(&["approve", &id, "000000"]);
+    assert!(!ok && err.contains("Freigabe-Code"), "{err}");
+    let code = code_aus(&app.mail_text(&mid).await);
+    assert_eq!(app.cli(&["approve", &id, &code]), "1");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -989,7 +1044,7 @@ async fn l_import_aus_mailchimp_trockenlauf_lauf_wiederholung_und_versand() {
 
     // (d) Newsletter: Mails nur an die aktiven Kontakte.
     let id = app.newsletter("Neuigkeiten nach dem Import");
-    assert_eq!(app.cli(&["approve", &id]), "5");
+    assert_eq!(app.freigeben(&id).await, "5");
     let bericht = app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
     assert_eq!(bericht["sent"], 5, "{bericht}");
     for e in IMPORT_AKTIV {
@@ -1245,7 +1300,10 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         "entwurf_speichern",
         "test_mail_senden",
         "freigeben",
+        "anhalten",
+        "fortsetzen",
         "bericht",
+        "newsletter_liste",
         "import_mailchimp",
     ] {
         assert!(namen.contains(&n), "{n} fehlt: {namen:?}");
@@ -1255,12 +1313,9 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         freigeben["annotations"]["destructiveHint"], true,
         "{freigeben}"
     );
-    assert!(
-        freigeben["inputSchema"]["required"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("freigabe_code"))
-    );
+    let beschreibung = freigeben["description"].as_str().unwrap();
+    assert!(!beschreibung.contains("Nicht rückgängig"), "{beschreibung}");
+    assert!(beschreibung.contains("anhalten"), "{beschreibung}");
     assert_eq!(
         mcp.anfrage("gibt/es/nicht", json!({}))["error"]["code"],
         -32601
@@ -1275,15 +1330,20 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     let id = d["id"].as_u64().expect("ID");
 
     // Ohne Test-Mail keine Freigabe; Test-Mail nur an eingetragene Prüfadressen.
-    let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": "raten"}));
+    let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": "123456"}));
     assert!(err, "Freigabe ohne Test-Mail: {text}");
     let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": fremd}));
     assert!(err && text.contains("Prüfadresse"), "{text}");
     let (err, text, d) = mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": pruefer}));
     assert!(!err, "{text}");
-    let alter_code = d["freigabe_code"].as_str().expect("Code").to_string();
-    app.mail_id(&pruefer, &format!("[Test] {betreff} (Entwurf)"))
+    // Den Code kennt nur, wer die Test-Mail gelesen hat; der Assistent bekommt ihn nicht.
+    assert!(d.get("freigabe_code").is_none(), "{d}");
+    assert!(!text.contains("Freigabe-Code:"), "{text}");
+    assert!(text.contains("2 angemeldete Empfänger"), "{text}");
+    let mid = app
+        .mail_id(&pruefer, &format!("[Test] {betreff} (Entwurf)"))
         .await;
+    let alter_code = code_aus(&app.mail_text(&mid).await);
 
     // Änderung nach dem Test: der alte Code gilt nicht mehr.
     let (err, text, _) = mcp.werkzeug(
@@ -1293,12 +1353,25 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     assert!(!err, "{text}");
     let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": alter_code}));
     assert!(err && text.contains("Test-Mail"), "{text}");
-    let (err, text, d) = mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": pruefer}));
+    let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": pruefer}));
     assert!(!err, "{text}");
-    let code = d["freigabe_code"].as_str().unwrap().to_string();
-    assert_ne!(code, alter_code);
     let mid = app.mail_id(&pruefer, &format!("[Test] {betreff}")).await;
-    assert!(app.mail_text(&mid).await.contains("ab Januar"));
+    let test_text = app.mail_text(&mid).await;
+    assert!(test_text.contains("ab Januar"), "{test_text}");
+    assert!(
+        test_text.contains("an 2 angemeldete Empfänger"),
+        "{test_text}"
+    );
+    assert!(
+        !test_text.contains("token=test"),
+        "toter Abmelde-Link:\n{test_text}"
+    );
+    assert!(
+        test_text.contains("nur im echten Newsletter"),
+        "{test_text}"
+    );
+    let code = code_aus(&test_text);
+    assert_ne!(code, alter_code);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
         app.bericht(&id.to_string())["total"],
@@ -1313,12 +1386,25 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     }
     assert!(app.mails_an(&fremd).await.is_empty());
 
+    // Vor der Freigabe nennt der Bericht die Zahl der Empfänger.
+    let (err, text, _) = mcp.werkzeug("bericht", json!({"id": id}));
+    assert!(
+        !err && text.contains("Entwurf") && text.contains("2 angemeldete Empfänger"),
+        "{text}"
+    );
+
     // Freigabe mit dem Code der letzten Test-Mail: alle Angemeldeten, nicht die Abgemeldeten.
-    let (err, text, d) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": code}));
+    let (err, text, d) = mcp.werkzeug(
+        "freigeben",
+        json!({"id": id, "freigabe_code": format!(" {code} ")}),
+    );
     assert!(!err, "{text}");
     assert_eq!(d["empfaenger"], 2, "{d}");
     let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": code}));
-    assert!(err, "zweite Freigabe: {text}");
+    assert!(
+        err && text.contains("schon freigegeben") && !text.contains("\"sending\""),
+        "zweite Freigabe: {text}"
+    );
     let (err, text, _) = mcp.werkzeug(
         "entwurf_speichern",
         json!({"id": id, "betreff": betreff, "text": "zu spät"}),
@@ -1352,6 +1438,122 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         2,
         "nur die zwei Test-Mails"
     );
+
+    // Ein neues Gespräch findet den Newsletter ohne Nummer über die Liste.
+    let mut neu = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer)]);
+    let (err, text, d) = neu.werkzeug("newsletter_liste", json!({}));
+    assert!(!err, "{text}");
+    assert_eq!(d["newsletter"][0]["id"], id, "{d}");
+    assert_eq!(d["newsletter"][0]["betreff"], betreff.as_str(), "{d}");
+    assert!(
+        text.contains(&betreff) && text.contains("fertig") && text.contains("2 von 2"),
+        "{text}"
+    );
+    let (err, text, _) = neu.werkzeug("bericht", json!({"id": 999_999}));
+    assert!(
+        err && text.contains("gibt es nicht") && text.contains("newsletter_liste"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn r_assistent_leerer_verteiler_und_fotos() {
+    let app = start().await;
+    app.kontakt(&unique("leerweg"), "unsubscribed").await;
+    let pruefer = unique("leerpruefer");
+    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer)]);
+
+    // Fotos nur als https-Link; eingebettete oder lokale Bilder werden mit Erklärung abgelehnt.
+    for src in [
+        "data:image/png;base64,AAAA",
+        "foto.jpg",
+        "http://example.test/foto.jpg",
+    ] {
+        let (err, text, _) = mcp.werkzeug(
+            "entwurf_speichern",
+            json!({"betreff": "Mit Foto", "text": "Text", "html": format!("<p>Hallo</p><img src=\"{src}\" alt=\"Foto\">")}),
+        );
+        assert!(err && text.contains("https://"), "{src}: {text}");
+    }
+    let (err, text, d) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": "Leer", "text": "Text",
+               "html": "<p>Hallo</p><img src=\"https://example.test/foto.jpg\" alt=\"Foto\">"}),
+    );
+    assert!(!err, "{text}");
+    let id = d["id"].as_u64().unwrap();
+
+    let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": pruefer}));
+    assert!(
+        !err && text.contains("keine angemeldeten Kontakte"),
+        "{text}"
+    );
+    let mid = app.mail_id(&pruefer, "[Test] Leer").await;
+    let code = code_aus(&app.mail_text(&mid).await);
+    let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": code}));
+    assert!(
+        err && text.contains("keine angemeldeten Kontakte"),
+        "{text}"
+    );
+    // Der Newsletter ist nicht verbraucht: weiter Entwurf und änderbar.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(app.bericht(&id.to_string())["status"], "draft");
+    let (err, text, _) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"id": id, "betreff": "Leer, zweite Fassung", "text": "Text"}),
+    );
+    assert!(!err, "{text}");
+}
+
+#[tokio::test]
+async fn s_assistent_anhalten_und_fortsetzen() {
+    let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
+    let mut leser = vec![];
+    for i in 0..30 {
+        let e = unique(&format!("pause{i}"));
+        app.kontakt(&e, "subscribed").await;
+        leser.push(e);
+    }
+    let pruefer = unique("pausepruefer");
+    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer)]);
+    let (_, _, d) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": "Anhalten", "text": "Text"}),
+    );
+    let id = d["id"].as_u64().unwrap();
+    let (err, text, _) = mcp.werkzeug("anhalten", json!({"id": id}));
+    assert!(
+        err && text.contains("Entwurf"),
+        "Anhalten vor der Freigabe: {text}"
+    );
+    mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": pruefer}));
+    let mid = app.mail_id(&pruefer, "[Test] Anhalten").await;
+    let code = code_aus(&app.mail_text(&mid).await);
+    let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": code}));
+    assert!(!err, "{text}");
+    let (err, text, _) = mcp.werkzeug("anhalten", json!({"id": id}));
+    assert!(!err && text.contains("angehalten"), "{text}");
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let (_, text, b) = mcp.werkzeug("bericht", json!({"id": id}));
+    assert_eq!(b["status"], "paused", "{b}");
+    assert!(text.contains("angehalten"), "{text}");
+    let gesendet = b["sent"].as_u64().unwrap();
+    assert!(gesendet < 30, "Anhalten wirkt nicht: {b}");
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(
+        app.bericht(&id.to_string())["sent"].as_u64(),
+        Some(gesendet),
+        "Versand trotz Anhalten"
+    );
+
+    let (err, text, _) = mcp.werkzeug("fortsetzen", json!({"id": id}));
+    assert!(!err, "{text}");
+    let b = app
+        .warte_auf_bericht(&id.to_string(), |b| b["status"] == "done")
+        .await;
+    assert_eq!(b["sent"], 30, "{b}");
+    let (err, text, _) = mcp.werkzeug("fortsetzen", json!({"id": id}));
+    assert!(err && text.contains("fertig"), "{text}");
 }
 
 #[tokio::test]
