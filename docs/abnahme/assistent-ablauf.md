@@ -22,7 +22,7 @@ Noch ohne Kontakte:
 
 `test_mail_senden`:
 
-> Test-Mail „[Test] Neuigkeiten aus der Beispielpraxis“ an pruefer@example.test verschickt. Bei Freigabe geht der Newsletter an 5 angemeldete Empfänger. Oben in der Test-Mail steht der Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an alle ausdrücklich verlangt und dir den Code nennt.
+> Test-Mail „[Test] Neuigkeiten aus der Beispielpraxis“ an pruefer@example.test verschickt. Bei Freigabe geht der Newsletter an 7 angemeldete Empfänger. Oben in der Test-Mail steht der Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an alle ausdrücklich verlangt und dir den Code nennt.
 
 **Person:** „Ergänze „ab Januar“.“
 
@@ -30,7 +30,7 @@ Noch ohne Kontakte:
 
 > Entwurf 1 gespeichert. Als Nächstes eine Test-Mail senden.
 
-**Person:** „An alle senden, Code 006106.“
+**Person:** „An alle senden, Code 699885.“
 
 `freigeben` (abgelehnt):
 
@@ -38,13 +38,19 @@ Noch ohne Kontakte:
 
 `test_mail_senden`:
 
-> Test-Mail „[Test] Neuigkeiten aus der Beispielpraxis“ an pruefer@example.test verschickt. Bei Freigabe geht der Newsletter an 5 angemeldete Empfänger. Oben in der Test-Mail steht der Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an alle ausdrücklich verlangt und dir den Code nennt.
+> Test-Mail „[Test] Neuigkeiten aus der Beispielpraxis“ an pruefer@example.test verschickt. Bei Freigabe geht der Newsletter an 7 angemeldete Empfänger. Oben in der Test-Mail steht der Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an alle ausdrücklich verlangt und dir den Code nennt.
 
-**Person:** „Passt. An alle senden, Code 514048.“
+**Person:** „Passt. An alle senden, Code 000000.“
+
+`freigeben` (abgelehnt):
+
+> Der Freigabe-Code passt nicht. Er steht oben in der letzten Test-Mail. Noch 4 Versuche möglich.
+
+**Person:** „Vertippt, richtig ist 065621.“
 
 `freigeben`:
 
-> Newsletter 1 freigegeben für 5 angemeldete Empfänger. Der Versand läuft in Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, anhalten stoppt den Rest. Ist alles verschickt, kommt automatisch eine Rückmeldung per Mail an rueckmeldung@example.test.
+> Newsletter 1 freigegeben für 7 angemeldete Empfänger. Der Versand läuft in Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, anhalten stoppt den Rest. Ist alles verschickt, kommt automatisch eine Rückmeldung per Mail an rueckmeldung@example.test.
 
 **Person:** „Halt, stopp!“
 
@@ -54,7 +60,7 @@ Noch ohne Kontakte:
 
 `bericht`:
 
-> Newsletter 1: angehalten. Gesendet: 0 von 5, wartend 5, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 0.
+> Newsletter 1: angehalten. Gesendet: 0 von 7, wartend 7, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 0.
 
 **Person:** „Doch alles richtig, weiter.“
 
@@ -68,9 +74,11 @@ Noch ohne Kontakte:
 > 
 > der Newsletter „Neuigkeiten aus der Beispielpraxis“ ist fertig verschickt.
 > 
-> Gesendet: 5 von 5
+> Gesendet: 5 von 7
 > Übersprungen (inzwischen abgemeldet): 0
-> Nicht erreichbar: 0
+> Nicht erreichbar: 2
+> - carla@alt.example.test: Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt).
+> - dirk@alt.example.test: Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt).
 > 
 > Diese Rückmeldung kommt automatisch vom Newsletter-System von Beispielpraxis.
 
@@ -79,8 +87,10 @@ Noch ohne Kontakte:
 `newsletter_liste`:
 
 > Die letzten Newsletter, neueste zuerst:
-> - Nr. 1: „Neuigkeiten aus der Beispielpraxis“ – fertig verschickt, angelegt 03.12.2026 22:02. Gesendet: 5 von 5, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 0.
+> - Nr. 1: „Neuigkeiten aus der Beispielpraxis“ – fertig verschickt, angelegt 03.12.2026 23:48 Uhr. Gesendet: 5 von 7, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 2.
 
 `bericht`:
 
-> Newsletter 1: fertig verschickt. Gesendet: 5 von 5, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 0.
+> Newsletter 1: fertig verschickt. Gesendet: 5 von 7, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 2.
+> - carla@alt.example.test: Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt).
+> - dirk@alt.example.test: Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt).

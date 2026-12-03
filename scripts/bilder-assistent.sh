@@ -13,7 +13,9 @@ trap aufraeumen EXIT
 
 playwright_bereit
 mariadb_start "$DB_NAME"
-mailpit_start "$MP_NAME"
+# Wie ein echter Mailserver: Adressen unter alt.example.test gibt es nicht (Ablehnung beim Empfänger),
+# damit die Rückmeldung auch nicht erreichbare Adressen zeigt.
+mailpit_start "$MP_NAME" --smtp-allowed-recipients '^[^@]+@example\.test$'
 cargo build
 neue_db "$DB_NAME" assistent
 BIN=$ROOT/target/debug/newsletter DB_URL=$APP_DB_URL SMTP_ADDR=$E2E_SMTP_ADDR MAILPIT_API=$E2E_MAILPIT_API \

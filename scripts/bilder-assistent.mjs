@@ -2,7 +2,8 @@
 import { chromium } from './node_modules/playwright/index.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 
@@ -142,6 +143,11 @@ try {
   await werkzeug('test_mail_senden', { id, adresse: PRUEFER });
 
   execFileSync(BIN, ['import', 'mailchimp', '--angemeldet', join(ROOT, 'tests/fixtures/mailchimp/angemeldet.csv'), '--ausfuehren'], { env, stdio: 'ignore' });
+  // Zwei erfundene Adressen, deren Postfach es nicht gibt (Mailpit lehnt sie ab, siehe .sh).
+  const vorlage = readFileSync(join(ROOT, 'tests/fixtures/mailchimp/angemeldet.csv'), 'utf8').split(/\r?\n/);
+  const altCsv = join(mkdtempSync(join(tmpdir(), 'nl-bilder-')), 'alt.csv');
+  writeFileSync(altCsv, [vorlage[0], ...['carla', 'dirk'].map((n) => vorlage[1].replace('import-anna@example.test', `${n}@alt.example.test`))].join('\n') + '\n');
+  execFileSync(BIN, ['import', 'mailchimp', '--angemeldet', altCsv, '--ausfuehren'], { env, stdio: 'ignore' });
   protokoll.push('', '*(Dazwischen: Kontakte aus den erfundenen Testdateien importiert.)*');
   const code = async () => (await mail(PRUEFER, `[Test] ${betreff}`)).Text.match(/Freigabe-Code: (\d{6})/)[1];
   await werkzeug('test_mail_senden', { id, adresse: PRUEFER });
@@ -156,7 +162,10 @@ try {
     'Kasten oben mit Empfängerzahl und Freigabe-Code; unten statt Abmelde-Link ein Hinweis.');
 
   const neu = await code();
-  sagt(`Passt. An alle senden, Code ${neu}.`);
+  const vertippt = neu === '000000' ? '111111' : '000000';
+  sagt(`Passt. An alle senden, Code ${vertippt}.`);
+  await werkzeug('freigeben', { id, freigabe_code: vertippt }, true);
+  sagt(`Vertippt, richtig ist ${neu}.`);
   await werkzeug('freigeben', { id, freigabe_code: neu });
   sagt('Halt, stopp!');
   await werkzeug('anhalten', { id });
@@ -167,7 +176,7 @@ try {
 
   const r = await mail(RUECKMELDUNG, `Versand abgeschlossen: ${betreff}`);
   await bild(r, 'rueckmeldung', 'Rückmeldung per Mail nach dem Versand',
-    'Verstehst du ohne Erklärung, wie viele Mails raus sind und ob welche nicht ankamen?');
+    'Verstehst du ohne Erklärung, wie viele Mails raus sind, welche Adressen nicht erreichbar waren und warum?');
   protokoll.push('', '*(Nach dem Versand kommt von selbst diese Mail:)*', '', ...r.Text.trimEnd().split(/\r?\n/).map((z) => `> ${z}`));
 
   sagt('Wie lief der Versand? (neues Gespräch, ohne Nummer)');

@@ -19,10 +19,10 @@ mariadb_start() {
   export TEST_DATABASE_URL="mysql://root:$DB_ROOT_PW@127.0.0.1:$port"
 }
 
-# mailpit_start NAME -> setzt E2E_SMTP_ADDR und E2E_MAILPIT_API
+# mailpit_start NAME [MAILPIT-OPTIONEN …] -> setzt E2E_SMTP_ADDR und E2E_MAILPIT_API
 mailpit_start() {
   docker rm -f "$1" >/dev/null 2>&1 || true
-  docker run -d --name "$1" -p 127.0.0.1::1025 -p 127.0.0.1::8025 "$MAILPIT_IMAGE" >/dev/null
+  docker run -d --name "$1" -p 127.0.0.1::1025 -p 127.0.0.1::8025 "$MAILPIT_IMAGE" "${@:2}" >/dev/null
   export E2E_SMTP_ADDR
   E2E_SMTP_ADDR=$(docker port "$1" 1025/tcp | head -1)
   export E2E_MAILPIT_API
