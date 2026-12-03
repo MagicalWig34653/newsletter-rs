@@ -1,5 +1,6 @@
 //! HTTP: JSON-API für die Oberfläche, Auslieferung der Oberfläche, Ein-Klick-Abmeldung und Healthcheck.
 
+use crate::config::Texts;
 use crate::links;
 use crate::mailer::{self, Mailer};
 use crate::store::{SignupInput, Store, StoreError};
@@ -28,6 +29,7 @@ pub struct Options {
     pub consent_version: String,
     pub sender_name: String,
     pub accent_color: String,
+    pub texts: Texts,
     pub trust_proxy: bool,
     /// Anmeldungen je IP und Minute.
     pub signup_limit: u32,
@@ -198,7 +200,14 @@ async fn theme_css(State(a): St) -> Response {
 async fn settings(State(a): St) -> Response {
     api(
         StatusCode::OK,
-        json!({"absender": a.o.sender_name, "akzentfarbe": a.o.accent_color}),
+        json!({
+            "absender": a.o.sender_name,
+            "akzentfarbe": a.o.accent_color,
+            "ueberschrift": a.o.texts.heading,
+            "einleitung": a.o.texts.intro,
+            "knopf": a.o.texts.button,
+            "thema": a.o.texts.topic,
+        }),
     )
 }
 
@@ -421,7 +430,7 @@ async fn confirm(
         Ok(c) => c,
         Err(e) => return invalid_link("bestaetigen", e),
     };
-    let mail = mailer::welcome_mail(&a.o.sender_name, &c, &a.o.public_url);
+    let mail = mailer::welcome_mail(&a.o.sender_name, &a.o.texts.topic, &c, &a.o.public_url);
     match tokio::time::timeout(std::time::Duration::from_secs(30), a.o.mailer.send(mail)).await {
         Ok(Ok(())) => {}
         // Die Anmeldung gilt trotzdem; die Willkommens-Mail ist nur ein Gruß.
@@ -458,7 +467,7 @@ async fn one_click(State(a): St, Query(q): Query<TokenParam>) -> Response {
             "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
              <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title></head>\
-             <body><main><h1>{title}</h1><p>{text}</p><p><a href=\"/anmelden\">Zur Newsletter Anmeldung</a></p></main></body></html>"
+             <body><main><h1>{title}</h1><p>{text}</p><p><a href=\"/anmelden\">Zur Anmeldung</a></p></main></body></html>"
         );
         let mut r = (status, Html(html)).into_response();
         r.headers_mut()

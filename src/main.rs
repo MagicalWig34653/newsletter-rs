@@ -29,6 +29,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         consent_version: cfg.consent_version.clone(),
         sender_name: cfg.sender_name.clone(),
         accent_color: cfg.accent_color.clone(),
+        texts: cfg.texts.clone(),
         trust_proxy: cfg.trust_proxy,
         signup_limit: 5,
         clock: Arc::new(chrono::Utc::now),

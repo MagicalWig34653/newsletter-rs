@@ -6,6 +6,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Request, StatusCode};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
+use newsletter::config::Texts;
 use newsletter::mailer::{Mail, Mailer};
 use newsletter::store::{self, Store};
 use newsletter::web::{Options, router};
@@ -54,6 +55,10 @@ impl Resp {
 }
 
 async fn env_with(trust_proxy: bool, signup_limit: u32) -> Env {
+    env_texts(trust_proxy, signup_limit, Texts::default()).await
+}
+
+async fn env_texts(trust_proxy: bool, signup_limit: u32, texts: Texts) -> Env {
     let st = store::testdb::fresh().await;
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
@@ -67,6 +72,7 @@ async fn env_with(trust_proxy: bool, signup_limit: u32) -> Env {
         consent_version: "2026-12".into(),
         sender_name: "Beispielpraxis".into(),
         accent_color: "#0054a3".into(),
+        texts,
         trust_proxy,
         signup_limit,
         clock: Arc::new(move || *n.lock().unwrap()),
@@ -230,7 +236,14 @@ async fn einstellungen_und_farben() {
     assert_eq!(r.status, 200);
     assert_eq!(
         r.json(),
-        json!({"absender": "Beispielpraxis", "akzentfarbe": "#0054a3"})
+        json!({
+            "absender": "Beispielpraxis",
+            "akzentfarbe": "#0054a3",
+            "ueberschrift": "Newsletter",
+            "einleitung": "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.",
+            "knopf": "Anmelden",
+            "thema": "",
+        })
     );
     let r = e.get("/thema.css").await;
     assert_eq!(r.status, 200);
@@ -469,6 +482,45 @@ async fn bestaetigen_get_aendert_nichts() {
     assert_eq!(e.sent().len(), 1);
 }
 
+fn vereinstexte() -> Texts {
+    Texts {
+        heading: "Neues aus dem Verein".into(),
+        intro: "Bleiben Sie auf dem Laufenden <b>jetzt</b>.".into(),
+        button: "Eintragen".into(),
+        topic: "Neuigkeiten aus dem Verein".into(),
+    }
+}
+
+#[tokio::test]
+async fn einstellungen_liefern_konfigurierte_texte() {
+    let e = env_texts(false, 1000, vereinstexte()).await;
+    let r = e.get("/api/einstellungen").await;
+    assert_eq!(r.status, 200);
+    let j = r.json();
+    assert_eq!(j["ueberschrift"], "Neues aus dem Verein");
+    assert_eq!(
+        j["einleitung"],
+        "Bleiben Sie auf dem Laufenden <b>jetzt</b>."
+    );
+    assert_eq!(j["knopf"], "Eintragen");
+    assert_eq!(j["thema"], "Neuigkeiten aus dem Verein");
+}
+
+#[tokio::test]
+async fn willkommens_mail_mit_konfiguriertem_thema() {
+    let e = env_texts(false, 1000, vereinstexte()).await;
+    let tok = e.signup_token("thema@example.test").await;
+    let r = e.post_json("/api/bestaetigen", json!({"token": tok})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let w = e.sent().last().unwrap().clone();
+    assert!(
+        w.body
+            .contains("unseren Newsletter mit Neuigkeiten aus dem Verein."),
+        "{}",
+        w.body
+    );
+}
+
 #[tokio::test]
 async fn bestaetigen_post() {
     let e = env().await;
@@ -495,6 +547,12 @@ async fn bestaetigen_post() {
         "List-Unsubscribe=One-Click".into()
     )));
     assert!(w.body.contains(&link));
+    assert!(
+        w.body
+            .contains("Ab jetzt erhalten Sie unseren Newsletter.\n"),
+        "{}",
+        w.body
+    );
 
     let again = e.post_json("/api/bestaetigen", json!({"token": tok})).await;
     assert_eq!(again.status, 404);

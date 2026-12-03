@@ -25,6 +25,36 @@ impl fmt::Debug for Smtp {
     }
 }
 
+/// Texte der Anmeldeseite und der Willkommens-Mail; jeder Einsatz liefert seine eigenen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Texts {
+    /// Überschrift der Anmeldeseite.
+    pub heading: String,
+    /// Einleitungssatz der Anmeldeseite.
+    pub intro: String,
+    /// Beschriftung des Anmeldeknopfs.
+    pub button: String,
+    /// Worüber der Newsletter informiert („… unseren Newsletter mit {topic}.“); leer: ohne Zusatz.
+    pub topic: String,
+}
+
+impl Default for Texts {
+    fn default() -> Self {
+        Texts {
+            heading: "Newsletter".into(),
+            intro: "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein."
+                .into(),
+            button: "Anmelden".into(),
+            topic: String::new(),
+        }
+    }
+}
+
+/// Höchstlänge der Texte in Zeichen.
+pub const MAX_TEXT: usize = 200;
+/// Höchstlänge der Knopfbeschriftung in Zeichen.
+pub const MAX_BUTTON: usize = 40;
+
 /// Gesamte Konfiguration des Programms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -37,6 +67,7 @@ pub struct Config {
     /// Akzentfarbe als `#rrggbb`.
     pub accent_color: String,
     pub trust_proxy: bool,
+    pub texts: Texts,
     pub smtp: Smtp,
 }
 
@@ -81,6 +112,23 @@ impl Config {
         if sender_name.chars().any(char::is_control) {
             return Err("NEWSLETTER_SENDER_NAME enthält Steuerzeichen".into());
         }
+        let text = |k: &str, def: &str, max: usize| -> Result<String, String> {
+            let v = val(k, def).trim().to_string();
+            if v.chars().any(char::is_control) {
+                return Err(format!("{k} enthält Steuerzeichen oder Zeilenumbrüche"));
+            }
+            if v.chars().count() > max {
+                return Err(format!("{k} ist länger als {max} Zeichen"));
+            }
+            Ok(v)
+        };
+        let d = Texts::default();
+        let texts = Texts {
+            heading: text("NEWSLETTER_SIGNUP_HEADING", &d.heading, MAX_TEXT)?,
+            intro: text("NEWSLETTER_SIGNUP_INTRO", &d.intro, MAX_TEXT)?,
+            button: text("NEWSLETTER_SIGNUP_BUTTON", &d.button, MAX_BUTTON)?,
+            topic: text("NEWSLETTER_TOPIC", &d.topic, MAX_TEXT)?,
+        };
         let database_url = need("DATABASE_URL")?;
         let from = need("SMTP_FROM")?;
         if from.parse::<lettre::Address>().is_err() {
@@ -94,6 +142,7 @@ impl Config {
             sender_name,
             accent_color: accent,
             trust_proxy: matches!(get("NEWSLETTER_TRUST_PROXY").as_deref(), Some("1" | "true")),
+            texts,
             smtp: Smtp {
                 host: val("SMTP_HOST", "localhost"),
                 port,
@@ -170,6 +219,67 @@ mod tests {
             !format!("{c:?}").contains("geheim"),
             "Passwort im Debug-Text"
         );
+    }
+
+    #[test]
+    fn texte_standard() {
+        let t = load(&MIN).unwrap().texts;
+        assert_eq!(t.heading, "Newsletter");
+        assert_eq!(
+            t.intro,
+            "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein."
+        );
+        assert_eq!(t.button, "Anmelden");
+        assert_eq!(t.topic, "");
+        assert_eq!(t, Texts::default());
+    }
+
+    #[test]
+    fn texte_ueberschreiben() {
+        let mut p = MIN.to_vec();
+        p.extend([
+            ("NEWSLETTER_SIGNUP_HEADING", "Neues aus dem Verein"),
+            ("NEWSLETTER_SIGNUP_INTRO", "Bleiben Sie auf dem Laufenden."),
+            ("NEWSLETTER_SIGNUP_BUTTON", "Eintragen"),
+            ("NEWSLETTER_TOPIC", "Neuigkeiten aus dem Verein"),
+        ]);
+        let t = load(&p).unwrap().texts;
+        assert_eq!(t.heading, "Neues aus dem Verein");
+        assert_eq!(t.intro, "Bleiben Sie auf dem Laufenden.");
+        assert_eq!(t.button, "Eintragen");
+        assert_eq!(t.topic, "Neuigkeiten aus dem Verein");
+    }
+
+    #[test]
+    fn texte_begrenzt() {
+        let lang = "ä".repeat(201);
+        let knopf = "k".repeat(41);
+        for (k, v) in [
+            ("NEWSLETTER_SIGNUP_HEADING", lang.as_str()),
+            ("NEWSLETTER_SIGNUP_INTRO", lang.as_str()),
+            ("NEWSLETTER_TOPIC", lang.as_str()),
+            ("NEWSLETTER_SIGNUP_BUTTON", knopf.as_str()),
+            ("NEWSLETTER_SIGNUP_HEADING", "a\nb"),
+            ("NEWSLETTER_SIGNUP_INTRO", "a\rb"),
+            ("NEWSLETTER_SIGNUP_BUTTON", "a\tb"),
+            ("NEWSLETTER_TOPIC", "Bcc: x\r\nb"),
+        ] {
+            let mut p = MIN.to_vec();
+            p.push((k, v));
+            let e = load(&p).expect_err(&format!("{k}={v:?} akzeptiert"));
+            assert!(e.contains(k), "{k}: {e}");
+        }
+        // Genau an der Grenze ist erlaubt (Zeichen, nicht Bytes).
+        let ok200 = "ä".repeat(200);
+        let ok40 = "k".repeat(40);
+        let mut p = MIN.to_vec();
+        p.extend([
+            ("NEWSLETTER_SIGNUP_INTRO", ok200.as_str()),
+            ("NEWSLETTER_SIGNUP_BUTTON", ok40.as_str()),
+        ]);
+        let t = load(&p).unwrap().texts;
+        assert_eq!(t.intro.chars().count(), 200);
+        assert_eq!(t.button.len(), 40);
     }
 
     #[test]

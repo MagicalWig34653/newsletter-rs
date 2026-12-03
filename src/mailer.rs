@@ -40,18 +40,23 @@ pub fn confirm_mail(sender_name: &str, to: &str, link: &str) -> Mail {
 }
 
 /// Willkommens-Mail nach der Bestätigung, mit Abmelde-Link und List-Unsubscribe-Kopfzeilen.
-pub fn welcome_mail(sender_name: &str, contact: &Contact, public_url: &str) -> Mail {
+/// `topic` sagt, worüber der Newsletter informiert; leer ergibt einen Satz ohne Zusatz.
+pub fn welcome_mail(sender_name: &str, topic: &str, contact: &Contact, public_url: &str) -> Mail {
     let (link, headers) = crate::links::unsubscribe(
         public_url,
         contact.unsubscribe_token.as_deref().unwrap_or_default(),
     );
+    let topic = if topic.is_empty() {
+        String::new()
+    } else {
+        format!(" mit {topic}")
+    };
     Mail {
         to: contact.email.clone(),
         subject: format!("Willkommen beim Newsletter von {sender_name}"),
         body: format!(
             "Guten Tag,\n\n\
-             Ihre Anmeldung ist bestätigt. Ab jetzt erhalten Sie unseren Newsletter mit Informationen zu unseren \
-             Veranstaltungen.\n\n\
+             Ihre Anmeldung ist bestätigt. Ab jetzt erhalten Sie unseren Newsletter{topic}.\n\n\
              Sie können den Newsletter jederzeit hier abbestellen:\n\
              {link}\n\n\
              Freundliche Grüße\n\
@@ -221,7 +226,7 @@ mod tests {
             confirm_expires_at: None,
             unsubscribe_token: Some("abc".into()),
         };
-        let m = welcome_mail("Beispielpraxis", &c, "https://n.example.test");
+        let m = welcome_mail("Beispielpraxis", "", &c, "https://n.example.test");
         assert_eq!(m.to, "b@example.test");
         assert_eq!(m.subject, "Willkommen beim Newsletter von Beispielpraxis");
         assert!(
@@ -233,6 +238,55 @@ mod tests {
             m.headers,
             crate::links::unsubscribe("https://n.example.test", "abc").1
         );
+    }
+
+    fn kontakt() -> Contact {
+        Contact {
+            id: 2,
+            email: "t@example.test".into(),
+            status: "subscribed".into(),
+            source: "website".into(),
+            consent_text_version: None,
+            signup_at: None,
+            signup_ip: None,
+            confirmed_at: None,
+            confirm_ip: None,
+            unsubscribed_at: None,
+            confirm_expires_at: None,
+            unsubscribe_token: Some("t".into()),
+        }
+    }
+
+    #[test]
+    fn willkommens_mail_ohne_thema() {
+        let m = welcome_mail("Beispielpraxis", "", &kontakt(), "https://n.example.test");
+        assert!(
+            m.body
+                .contains("Ab jetzt erhalten Sie unseren Newsletter.\n"),
+            "{}",
+            m.body
+        );
+        assert!(!m.body.contains(" mit "), "{}", m.body);
+    }
+
+    #[test]
+    fn willkommens_mail_mit_thema() {
+        let m = welcome_mail(
+            "Beispielpraxis",
+            "Neuigkeiten aus dem Verein",
+            &kontakt(),
+            "https://n.example.test",
+        );
+        assert!(
+            m.body.contains(
+                "Ab jetzt erhalten Sie unseren Newsletter mit Neuigkeiten aus dem Verein.\n"
+            ),
+            "{}",
+            m.body
+        );
+        // Das Thema steht nur im Text, nicht im Betreff oder in Kopfzeilen.
+        assert!(!m.subject.contains("Verein"));
+        assert!(m.headers.iter().all(|(_, v)| !v.contains("Verein")));
     }
 
     #[test]
