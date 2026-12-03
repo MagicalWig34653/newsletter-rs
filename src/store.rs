@@ -144,20 +144,27 @@ impl Store {
     /// bereits angemeldet ist (dann ändert sich nichts). Bei einem bekannten Kontakt bleiben Status und
     /// Einwilligungsnachweis bis zur Bestätigung unverändert; die neue Anmeldung wird nur als offene
     /// Anfrage gespeichert (sonst könnte jeder, der die Adresse kennt, eine Abmeldung aufheben).
-    pub async fn signup(&self, input: &SignupInput) -> Result<Option<String>, StoreError> {
+    pub async fn signup(
+        &self,
+        input: &SignupInput,
+    ) -> Result<Option<(String, String)>, StoreError> {
         let confirm = crate::links::new_token();
         let unsub = crate::links::new_token();
         let now = millis(input.now);
         let exp = millis(input.now + confirm_ttl());
         let mut tx = self.pool.begin().await?;
-        let found: Option<(u64, String)> = sqlx::query_as(
-            "SELECT id, status FROM contacts WHERE email_norm = LOWER(?) FOR UPDATE",
+        let key = norm_key(&input.email);
+        let found: Option<(u64, String, String)> = sqlx::query_as(
+            "SELECT id, status, email FROM contacts WHERE email_norm = ? FOR UPDATE",
         )
-        .bind(&input.email)
+        .bind(&key)
         .fetch_optional(&mut *tx)
         .await?;
+        let stored = found
+            .as_ref()
+            .map_or_else(|| input.email.clone(), |f| f.2.clone());
         match found {
-            Some((_, status)) if status == STATUS_SUBSCRIBED => return Ok(None),
+            Some((_, status, _)) if status == STATUS_SUBSCRIBED => return Ok(None),
             None => {
                 sqlx::query(
                     "INSERT INTO contacts (email, status, source, consent_text_version, signup_at, signup_ip, \
@@ -184,7 +191,7 @@ impl Store {
                     .await?;
                 notify(&mut tx, id, "bestaetigen", input.now).await?;
             }
-            Some((id, _)) => {
+            Some((id, _, _)) => {
                 // Grenze je Empfänger: keine Mail und keine Änderung; der Link der letzten Mail gilt weiter.
                 if !notify(&mut tx, id, "bestaetigen", input.now).await? {
                     return Ok(None);
@@ -193,7 +200,7 @@ impl Store {
                 sqlx::query(
                     "UPDATE contacts SET request_source = ?, request_consent_version = ?, request_at = ?, \
                      request_ip = ?, confirm_token = ?, confirm_expires_at = ?, \
-                     unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE email_norm = LOWER(?)",
+                     unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE email_norm = ?",
                 )
                 .bind(&input.source)
                 .bind(&input.consent_version)
@@ -202,13 +209,13 @@ impl Store {
                 .bind(&confirm)
                 .bind(exp)
                 .bind(&unsub)
-                .bind(&input.email)
+                .bind(&key)
                 .execute(&mut *tx)
                 .await?;
             }
         }
         tx.commit().await?;
-        Ok(Some(confirm))
+        Ok(Some((confirm, stored)))
     }
 
     /// Prüft ein Bestätigungs-Token, ohne etwas zu ändern.
@@ -301,9 +308,9 @@ impl Store {
     ) -> Result<Contact, StoreError> {
         let mut tx = self.pool.begin().await?;
         let c = sqlx::query_as::<_, Contact>(select_contact!(
-            "email_norm = LOWER(?) AND status = 'subscribed' FOR UPDATE"
+            "email_norm = ? AND status = 'subscribed' FOR UPDATE"
         ))
-        .bind(email)
+        .bind(norm_key(email))
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(StoreError::NotFound)?;
@@ -316,22 +323,26 @@ impl Store {
 
     /// Kontakt einer angemeldeten Adresse; sonst `NotFound`.
     pub async fn subscribed_by_email(&self, email: &str) -> Result<Contact, StoreError> {
-        sqlx::query_as::<_, Contact>(select_contact!(
-            "email_norm = LOWER(?) AND status = 'subscribed'"
-        ))
-        .bind(email)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(StoreError::NotFound)
-    }
-
-    pub async fn contact_by_email(&self, email: &str) -> Result<Contact, StoreError> {
-        sqlx::query_as::<_, Contact>(select_contact!("email_norm = LOWER(?)"))
-            .bind(email)
+        sqlx::query_as::<_, Contact>(select_contact!("email_norm = ? AND status = 'subscribed'"))
+            .bind(norm_key(email))
             .fetch_optional(&self.pool)
             .await?
             .ok_or(StoreError::NotFound)
     }
+
+    pub async fn contact_by_email(&self, email: &str) -> Result<Contact, StoreError> {
+        sqlx::query_as::<_, Contact>(select_contact!("email_norm = ?"))
+            .bind(norm_key(email))
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(StoreError::NotFound)
+    }
+}
+
+/// Vergleichsschlüssel einer (normalisierten) Adresse, wie die Spalte `email_norm` ihn für ASCII bildet.
+/// Der Vergleich ist exakt (utf8mb4_bin): Zeichen außerhalb von ASCII werden nicht auf ASCII abgebildet.
+pub fn norm_key(email: &str) -> String {
+    email.to_ascii_lowercase()
 }
 
 /// Zeitpunkt in UTC, auf Millisekunden gekürzt (Genauigkeit der Spalten).
@@ -467,7 +478,11 @@ mod tests {
     }
 
     async fn signup(s: &Store, email: &str, now: DateTime<Utc>) -> String {
-        s.signup(&input(email, now)).await.unwrap().expect("Token")
+        s.signup(&input(email, now))
+            .await
+            .unwrap()
+            .expect("Token")
+            .0
     }
 
     async fn count(s: &Store) -> i64 {
@@ -715,7 +730,8 @@ mod tests {
             })
             .await
             .unwrap()
-            .expect("Token");
+            .expect("Token")
+            .0;
         // Bis zur Bestätigung bleibt die Abmeldung samt Nachweis stehen (Audit F2).
         let c = s.contact_by_email("zurueck@example.test").await.unwrap();
         assert_eq!(c.status, STATUS_UNSUBSCRIBED);
@@ -802,7 +818,7 @@ mod tests {
             ip: "198.51.100.66".into(),
             now: t0() + Duration::hours(2),
         };
-        let t2 = s.signup(&fremd).await.unwrap().expect("Token");
+        let t2 = s.signup(&fremd).await.unwrap().expect("Token").0;
         let nachher = s.contact_by_email("opfer@example.test").await.unwrap();
         assert_eq!(
             nachweis(&nachher),
@@ -859,7 +875,8 @@ mod tests {
             })
             .await
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .0;
         let nachher = s.contact_by_email("warte@example.test").await.unwrap();
         assert_eq!(
             (&nachher.signup_ip, &nachher.signup_at, &nachher.source),

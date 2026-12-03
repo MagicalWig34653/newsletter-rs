@@ -1209,3 +1209,57 @@ async fn f3_gesamtgrenze_je_stunde() {
         .await;
     assert_eq!(e.sent().await.len(), 4);
 }
+
+/// F5: Eindeutige Normalform der Adresse; eine ähnlich aussehende Adresse trifft keinen fremden Kontakt,
+/// und Mails gehen nur an die gespeicherte Adresse.
+#[tokio::test]
+async fn f5_normalform_und_versand_an_gespeicherte_adresse() {
+    let e = env().await;
+    let opfer = "victim@example.test";
+    let c = e.subscribed(opfer).await;
+    e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.now())
+        .await
+        .unwrap();
+    e.advance(Duration::hours(1));
+    let vorher = e.sent().await.len();
+    // Nicht-ASCII im lokalen Teil (İ U+0130, Kelvin-Zeichen U+212A): abgelehnt, nichts passiert.
+    for falsch in ["v\u{130}ctim@example.test", "victim\u{212A}@example.test"] {
+        let r = e.post_json("/api/anmelden", form(falsch)).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{falsch}: {}",
+            r.body
+        );
+        let r = e.post_json("/api/abmeldelink", linkform(falsch)).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{falsch}: {}",
+            r.body
+        );
+    }
+    assert_eq!(e.sent().await.len(), vorher, "keine Mail");
+    assert_eq!(e.contact(opfer).await.status, "unsubscribed");
+
+    // Groß/klein im ASCII-Teil ist dieselbe Adresse; die Mail geht an die gespeicherte Schreibweise.
+    let r = e
+        .post_json("/api/anmelden", form("VICTIM@Example.Test"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let sent = e.sent().await;
+    assert_eq!(sent.len(), vorher + 1);
+    assert_eq!(sent.last().unwrap().to, opfer);
+
+    // Internationalisierte Domain: gespeichert und angeschrieben in ASCII-Form (IDNA).
+    let r = e
+        .post_json("/api/anmelden", form("idn@B\u{dc}CHER.example.test"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let c = e.contact("idn@xn--bcher-kva.example.test").await;
+    assert_eq!(c.email, "idn@xn--bcher-kva.example.test");
+    assert_eq!(
+        e.sent().await.last().unwrap().to,
+        "idn@xn--bcher-kva.example.test"
+    );
+}

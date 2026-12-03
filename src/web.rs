@@ -320,8 +320,33 @@ fn clean_source(s: &str) -> String {
     s.trim().chars().take(MAX_SOURCE).collect()
 }
 
-/// Einfache, strenge Prüfung: genau eine Adresse ohne Namen, Domain mit Punkt.
+/// Einfache, strenge Prüfung: genau eine Adresse ohne Namen, Domain mit Punkt, in Normalform darstellbar.
 pub fn valid_email(s: &str) -> bool {
+    normalize_email(s).is_some()
+}
+
+/// Eindeutige Normalform einer Adresse: lokaler Teil nur ASCII (Schreibweise bleibt), Domain nach IDNA
+/// in ASCII und klein. `None` bei ungültiger Adresse. Gespeichert, verglichen und angeschrieben wird nur
+/// diese Form; so trifft eine ähnlich aussehende Adresse (z. B. mit `İ`) keinen fremden Kontakt.
+pub fn normalize_email(s: &str) -> Option<String> {
+    if !plausible_email(s) {
+        return None;
+    }
+    let at = s.rfind('@')?;
+    let (local, domain) = (&s[..at], &s[at + 1..]);
+    // Kein SMTPUTF8: Nicht-ASCII im lokalen Teil ablehnen; keine Domain-Literale wie [192.0.2.1].
+    if !local.is_ascii() || domain.starts_with('[') {
+        return None;
+    }
+    let domain = match url::Host::parse(domain) {
+        Ok(url::Host::Domain(d)) => d,
+        _ => return None,
+    };
+    let out = format!("{local}@{domain}");
+    plausible_email(&out).then_some(out)
+}
+
+fn plausible_email(s: &str) -> bool {
     if s.is_empty()
         || s.len() > 254
         || s.contains([' ', ',', ';', '<', '>', '"'])
@@ -422,13 +447,12 @@ async fn signup(
     if !b.website.is_empty() {
         return thanks();
     }
-    let email = b.email.trim().to_string();
-    if !valid_email(&email) {
+    let Some(email) = normalize_email(b.email.trim()) else {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": INVALID_EMAIL, "feld": "email"}),
         );
-    }
+    };
     if !b.einwilligung {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -453,11 +477,12 @@ async fn signup(
         Ok(t) => t,
         Err(e) => return failure("Anmeldung speichern", e),
     };
-    // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mail geht im Hintergrund raus.
-    if let Some(tok) = token {
+    // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mail geht im Hintergrund raus,
+    // immer an die gespeicherte Adresse des Kontakts.
+    if let Some((tok, stored)) = token {
         let mail = mailer::confirm_mail(
             &a.o.sender_name,
-            &email,
+            &stored,
             &links::confirm_link(&a.o.public_url, &tok),
         );
         a.outbox.send("Bestätigungs-Mail", mail);
@@ -494,17 +519,16 @@ async fn unsubscribe_link(
     if !b.website.is_empty() {
         return sent();
     }
-    let email = b.email.trim();
-    if !valid_email(email) {
+    let Some(email) = normalize_email(b.email.trim()) else {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": INVALID_EMAIL, "feld": "email"}),
         );
-    }
+    };
     if !a.allow_mail(now) {
         return sent();
     }
-    match a.o.store.unsubscribe_link_contact(email, now).await {
+    match a.o.store.unsubscribe_link_contact(&email, now).await {
         Ok(c) => {
             let mail = mailer::unsubscribe_link_mail(&a.o.sender_name, &c, &a.o.public_url);
             // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.

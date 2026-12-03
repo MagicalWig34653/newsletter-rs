@@ -11,7 +11,9 @@ direkt im Mail-Programm.
   Anmeldung, IP-Adresse, Herkunft und Version des Einwilligungstexts (siehe [Einwilligungsnachweis](#einwilligungsnachweis)). Neue, wartende und bereits angemeldete Adressen
   bekommen dieselbe Antwort. Höchstens 5 Anmeldungen je IP und Minute (IPv6 je /64). Je Empfänger geht
   höchstens eine Bestätigungs-Mail je 15 Minuten und höchstens 5 in 24 Stunden raus (in der Datenbank gezählt,
-  Tabelle `notify_log`); bis dahin gilt der Link der letzten Mail weiter. Insgesamt höchstens 200 Bestätigungs-
+  Tabelle `notify_log`); bis dahin gilt der Link der letzten Mail weiter. Adressen werden in einer eindeutigen
+  Normalform gespeichert, verglichen und angeschrieben: lokaler Teil nur ASCII (sonst abgelehnt), Domain nach
+  IDNA in ASCII und klein (`BÜCHER.example` → `xn--bcher-kva.example`); Mails gehen immer an die gespeicherte Adresse. Insgesamt höchstens 200 Bestätigungs-
   und Abmelde-Link-Mails je Stunde. Die Antwort ändert sich durch keine dieser Grenzen.
 - **Bestätigung** über den Link aus der Mail (`/bestaetigen?token=…`, 7 Tage gültig). Erst der Klick auf den
   Knopf bestätigt; das bloße Öffnen des Links (z. B. durch Link-Scanner) ändert nichts. Danach kommt eine

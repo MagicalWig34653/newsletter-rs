@@ -2076,3 +2076,60 @@ async fn sec_f4_smtp_verlangt_tls() {
     .await;
     assert!(fehler.contains("SMTP_TLS"), "{fehler}");
 }
+
+/// F5 (Audit 03.12.): Eine Anmeldung mit `vİctim@` (İ U+0130) ändert `victim@` nicht und schickt dessen
+/// Bestätigungs-Token nicht an die andere Adresse.
+#[tokio::test]
+async fn sec_f5_aehnliche_adresse_trifft_keinen_fremden_kontakt() {
+    let app = start().await;
+    let opfer = unique("f5-victim");
+    let welcome = app.subscribe(&opfer).await;
+    let lu = app.mail_headers(&welcome).await["List-Unsubscribe"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = app
+        .post_json(
+            "/api/abmelden",
+            json!({"token": token(lu.trim_matches(['<', '>']))}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let falsch = opfer.replacen('i', "\u{130}", 1);
+    assert_ne!(falsch, opfer);
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": falsch, "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 422);
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    // Die Suche von Mailpit faltet Zeichen; daher exakt nach Empfänger zählen.
+    let alle: Value = app
+        .http
+        .get(format!("{}/api/v1/messages?limit=1000", app.mailpit))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let an = |adr: &str| {
+        alle["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| {
+                m["To"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|t| t["Address"] == adr)
+            })
+            .count()
+    };
+    assert_eq!(an(&falsch), 0, "Mail an die ähnliche Adresse");
+    assert_eq!(an(&opfer), 2, "nur Bestätigung und Willkommen");
+    assert_eq!(app.contact(&opfer).await.status, "unsubscribed");
+}
