@@ -1,0 +1,79 @@
+# Newsletter
+
+Schlankes, quelloffenes Newsletter-System in Rust: Menschen melden sich auf einer Webseite an, bestätigen
+ihre Anmeldung per E-Mail (Double-Opt-in) und können sich jederzeit wieder abmelden – auch mit einem Klick
+direkt im Mail-Programm.
+
+## Funktionsumfang (Stufe 1)
+
+- **Anmeldung** unter `/anmelden`: E-Mail-Adresse, Pflicht-Häkchen zur Einwilligung, verstecktes Feld gegen
+  Spam-Programme, optionale Herkunft über `?quelle=…`. Gespeichert werden Status `pending`, Zeitpunkt der
+  Anmeldung, Herkunft und Version des Einwilligungstexts. Neue, wartende und bereits angemeldete Adressen
+  bekommen dieselbe Antwort. Höchstens 5 Anmeldungen je IP und Minute.
+- **Bestätigung** über den Link aus der Mail (`/bestaetigen?token=…`, 7 Tage gültig). Erst der Klick auf den
+  Knopf bestätigt; das bloße Öffnen des Links (z. B. durch Link-Scanner) ändert nichts. Danach kommt eine
+  Willkommens-Mail mit Abmelde-Link und den Kopfzeilen `List-Unsubscribe` und
+  `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
+- **Abmeldung** unter `/abmelden?token=…` mit Knopf, beliebig oft wiederholbar. Mail-Programme melden nach
+  RFC 8058 mit einem `POST` auf genau diesen Link ab (Body `List-Unsubscribe=One-Click`); das erledigt das
+  Programm selbst, ohne JavaScript. `newsletter::links::unsubscribe` liefert Link und Kopfzeilen für jede
+  künftige Mail.
+- **Oberfläche**: Svelte 5, Tailwind 4 und shadcn-svelte-Komponenten (bits-ui), als statische Seite ins
+  Programm eingebettet. Deutsch in Sie-Form, hell und dunkel, ab 320 px bedienbar, Kontrast mindestens 4,5:1.
+  Name und Akzentfarbe kommen aus der Konfiguration; die Farbe wird für beide Modi automatisch so angepasst,
+  dass der Kontrast reicht.
+- **Sicherheit**: strenge Content-Security-Policy ohne fremde Quellen, `nosniff`, `Referrer-Policy:
+  no-referrer`, `Cache-Control: no-store` auf allen API-Antworten.
+- `GET /healthz` prüft die Datenbankverbindung.
+
+Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
+
+## Routen
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/anmelden`, `/bestaetigen`, `/abmelden` | Oberfläche |
+| POST | `/abmelden?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
+| GET | `/thema.css` | Farben aus der Konfiguration |
+| GET | `/api/einstellungen` | Absendername und Akzentfarbe |
+| POST | `/api/anmelden` | Anmeldung (JSON) |
+| GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
+| GET/POST | `/api/abmelden` | Link prüfen / abmelden |
+| GET | `/healthz` | Healthcheck mit Datenbank-Ping |
+
+## Konfiguration
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `DATABASE_URL` | – (Pflicht) | MariaDB/MySQL, z. B. `mysql://nutzer:passwort@db:3306/newsletter` |
+| `SMTP_FROM` | – (Pflicht) | Absenderadresse |
+| `SMTP_HOST` / `SMTP_PORT` | `localhost` / `25` | SMTP-Server (STARTTLS, wenn angeboten) |
+| `SMTP_USER` / `SMTP_PASS` | leer | Anmeldung am SMTP-Server, falls nötig |
+| `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Adresse und Port |
+| `NEWSLETTER_PUBLIC_URL` | `http://localhost:8080` | Öffentliche Adresse für Links in Mails |
+| `NEWSLETTER_SENDER_NAME` | `Beispielpraxis` | Name in Mails und auf den Seiten |
+| `NEWSLETTER_ACCENT_COLOR` | `#0054a3` | Akzentfarbe (`#rrggbb`) |
+| `NEWSLETTER_CONSENT_VERSION` | `2026-12` | Version des Einwilligungstexts, wird je Anmeldung gespeichert |
+| `NEWSLETTER_TRUST_PROXY` | aus | `1`: Client-IP aus `X-Forwarded-For` (nur hinter eigenem Proxy) |
+
+Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
+
+## Entwicklung und Tests
+
+Voraussetzungen: Rust (stable), Node 24, Docker.
+
+```sh
+make test    # Oberfläche prüfen und bauen, cargo fmt/clippy, alle Rust-Tests gegen eine eigene MariaDB
+make e2e     # echte E2E-Tests: Programm als Prozess, MariaDB, Mailpit, dazu Browser-Tests (Playwright)
+make bilder  # Screenshots aller Seitenzustände nach docs/bilder/stufe1/
+make image   # Container-Abbild für linux/amd64 und linux/arm64 bauen (ohne Push)
+```
+
+Die Skripte starten nur eigene Container (Präfix `newsletter-rs-`) und entfernen sie danach wieder.
+Mails gehen in Tests ausschließlich an den Testmailserver Mailpit, Adressen nur unter `example.test`.
+
+Oberfläche lokal entwickeln: Programm auf Port 8080 starten, dann `cd frontend && npm run dev`.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).

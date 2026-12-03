@@ -1,0 +1,21 @@
+# Leitplanken für dieses Repo
+
+- **Öffentliches Repo.** Keine Kunden- oder Abonnentendaten, keine Geheimnisse, keine Kundennamen in Code,
+  Tests, Bildern, Doku oder Commit-Nachrichten. Alles Kundenspezifische ist Konfiguration. Beispielwerte:
+  Absender „Beispielpraxis“, Akzentfarbe `#0054a3`, Adressen nur unter `example.test`.
+- **Nur Mocks und Mailpit.** Entwicklung und Tests ausschließlich mit Mocks bzw. dem Testmailserver Mailpit.
+  Nie an echte Adressen senden.
+- **Kein Deploy, keine Eingriffe an Live-Systemen.**
+- **Test zuerst rot.** Erst den Test schreiben und scheitern sehen, dann umsetzen, dann grün.
+- **Jede Funktion mit echtem E2E-Test** (`tests/e2e.rs` mit Feature `e2e`: Programm als Prozess gegen
+  MariaDB und Mailpit; Browser-Tests in `e2e/browser.mjs`).
+- **Images immer linux/amd64 + linux/arm64** (ein Multi-Arch-Manifest); in der CI nur bauen, nicht pushen.
+- Commits gezielt mit `git add <pfade>`, nie `git add -A`.
+- Nur eigene Container (Präfix `newsletter-rs-`) starten und entfernen; keine fremden Prozesse beenden.
+
+## Befehle
+
+- `make test` – Oberfläche prüfen/bauen, `cargo fmt --check`, `clippy -D warnings`, alle Rust-Tests gegen eigene MariaDB
+- `make e2e` – E2E-Tests (Rust und Browser) mit eigenen Containern `newsletter-rs-e2e-*`
+- `make bilder` – Screenshots aller Seitenzustände nach `docs/bilder/stufe1/`
+- `make image` – Multi-Arch-Build ohne Push
