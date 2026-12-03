@@ -1,9 +1,11 @@
 # Befehle für Entwicklung und Tests. Container tragen das Präfix newsletter-rs-; entfernt werden nur diese.
 IMAGE      ?= newsletter-rs:dev
 PLATFORMS  ?= linux/amd64,linux/arm64
+PLATFORM   ?= linux/arm64
+SMOKE_IMAGE ?= newsletter-rs:abnahme
 TEST_DB    ?= newsletter-rs-test-mariadb
 
-.PHONY: frontend test e2e bilder image
+.PHONY: frontend test e2e bilder image image-lokal smoke image-aufraeumen
 
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run check && npm run build
@@ -24,3 +26,14 @@ bilder: frontend
 # Multi-Arch-Build ohne Push.
 image:
 	docker buildx build --platform $(PLATFORMS) -t $(IMAGE) .
+
+# Abnahme: beide Plattformen nacheinander bauen und als ein Multi-Arch-Abbild lokal laden (ohne Push),
+# dann je Plattform einen Smoke-Test fahren: make smoke PLATFORM=linux/arm64
+image-lokal:
+	scripts/image-lokal.sh bauen
+
+smoke:
+	scripts/smoke.sh $(PLATFORM) $(SMOKE_IMAGE)
+
+image-aufraeumen:
+	scripts/image-lokal.sh aufraeumen
