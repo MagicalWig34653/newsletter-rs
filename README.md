@@ -84,7 +84,8 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 |---|---|---|
 | `DATABASE_URL` | – (Pflicht) | MariaDB/MySQL, z. B. `mysql://nutzer:passwort@db:3306/newsletter` |
 | `SMTP_FROM` | – (Pflicht) | Absenderadresse |
-| `SMTP_HOST` / `SMTP_PORT` | `localhost` / `25` | SMTP-Server (STARTTLS, wenn angeboten) |
+| `SMTP_HOST` / `SMTP_PORT` | `localhost` / `25` | SMTP-Server |
+| `SMTP_TLS` | `required` (Port 465: `wrapper`) | `required`: STARTTLS ist Pflicht, ohne TLS gehen weder Zugangsdaten noch Mails raus; `wrapper`: TLS von Anfang an (Port 465); `none`: Klartext, nur ausdrücklich und nur ohne `SMTP_USER` (z. B. Mailpit), sonst startet das Programm nicht |
 | `SMTP_USER` / `SMTP_PASS` | leer | Anmeldung am SMTP-Server, falls nötig |
 | `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Adresse und Port |
 | `NEWSLETTER_PUBLIC_URL` | `http://localhost:8080` | Öffentliche Adresse für Links in Mails |
@@ -283,8 +284,9 @@ docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml up -d
 docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml ps   # alle Dienste "healthy"?
 ```
 
-Für den Echtbetrieb den Dienst `mailpit` entfernen und `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`
-auf den Postausgang des Einsatzes setzen. Das Programm lauscht nur auf `127.0.0.1:${NEWSLETTER_PORT}`; nach
+Für den Echtbetrieb den Dienst `mailpit` entfernen, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`
+auf den Postausgang des Einsatzes setzen und `SMTP_TLS` auf `required` (STARTTLS) bzw. `wrapper` (Port 465);
+`deploy/beispiel.env` steht für Mailpit auf `none`. Das Programm lauscht nur auf `127.0.0.1:${NEWSLETTER_PORT}`; nach
 außen geht es über den Reverse-Proxy (TLS).
 
 Variablen des Stacks (zusätzlich zu den Programmvariablen unter [Konfiguration](#konfiguration) und

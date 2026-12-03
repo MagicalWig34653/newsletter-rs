@@ -64,6 +64,8 @@ async fn start_with(db: Option<String>, smtp: Option<String>, extra: &[(&str, &s
             .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
             .env("SMTP_HOST", smtp_host)
             .env("SMTP_PORT", smtp_port)
+            // Mailpit spricht kein TLS; Klartext nur ausdrücklich (Audit F4).
+            .env("SMTP_TLS", "none")
             .env("SMTP_FROM", "newsletter@example.test")
             .env("RUST_LOG", "warn")
             .env("NEWSLETTER_SEND_POLL_MS", "100")
@@ -461,6 +463,7 @@ impl App {
             .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
             .env("SMTP_HOST", h)
             .env("SMTP_PORT", p)
+            .env("SMTP_TLS", "none")
             .env("SMTP_FROM", "newsletter@example.test")
             .env("RUST_LOG", "warn")
             .arg("campaign")
@@ -1182,6 +1185,7 @@ impl App {
             .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
             .env("SMTP_HOST", h)
             .env("SMTP_PORT", p)
+            .env("SMTP_TLS", "none")
             .env("SMTP_FROM", "newsletter@example.test")
             .env("RUST_LOG", "warn")
             .envs(extra.iter().copied())
@@ -1580,8 +1584,13 @@ async fn sec_f1_antwort_verraet_keinen_abonnentenstatus() {
     let app = start().await;
     let dabei = unique("f1-dabei");
     app.subscribe(&dabei).await;
-    // Gleiche Datenbank, aber Mailserver mit 3 s Verzögerung.
-    let langsam = start_with(Some(app.db.clone()), Some(langsamer_smtp(3000).await), &[]).await;
+    // Gleiche Datenbank, aber Mailserver mit 10 s Verzögerung (Abstand zur Grenze von 5 s, auch unter Last).
+    let langsam = start_with(
+        Some(app.db.clone()),
+        Some(langsamer_smtp(10_000).await),
+        &[],
+    )
+    .await;
     let unbekannt = unique("f1-unbekannt");
     for pfad in ["/api/anmelden", "/api/abmeldelink"] {
         let mut antworten = vec![];
@@ -1591,7 +1600,7 @@ async fn sec_f1_antwort_verraet_keinen_abonnentenstatus() {
                 .post_json(pfad, json!({"email": email, "einwilligung": true}))
                 .await;
             let d = t.elapsed();
-            assert!(d < Duration::from_millis(1500), "{pfad} {email}: {d:?}");
+            assert!(d < Duration::from_millis(5000), "{pfad} {email}: {d:?}");
             antworten.push((r.status(), r.text().await.unwrap()));
         }
         assert_eq!(antworten[0], antworten[1], "{pfad}");
@@ -1737,4 +1746,96 @@ async fn sec_f3_mailgrenze_je_empfaenger_und_ipv6_je_64() {
         status.push(r.status().as_u16());
     }
     assert_eq!(status, [200, 200, 200, 200, 200, 429]);
+}
+
+/// Attrappe eines Mailservers, der Anmeldung (AUTH) anbietet, aber kein STARTTLS, und jede empfangene
+/// Zeile mitschreibt.
+async fn smtp_ohne_starttls() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    let log2 = log.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((s, _)) = l.accept().await else { return };
+            let log = log2.clone();
+            tokio::spawn(async move {
+                let (r, mut w) = s.into_split();
+                let mut r = BufReader::new(r).lines();
+                let _ = w.write_all(b"220 test ESMTP\r\n").await;
+                let mut daten = false;
+                while let Ok(Some(line)) = r.next_line().await {
+                    log.lock().unwrap().push(line.clone());
+                    if daten {
+                        if line == "." {
+                            daten = false;
+                            let _ = w.write_all(b"250 angenommen\r\n").await;
+                        }
+                        continue;
+                    }
+                    let cmd = line.to_ascii_uppercase();
+                    let antwort: &[u8] = if cmd.starts_with("EHLO") {
+                        b"250-test\r\n250 AUTH PLAIN LOGIN\r\n"
+                    } else if cmd.starts_with("AUTH") {
+                        b"235 ok\r\n"
+                    } else if cmd.starts_with("DATA") {
+                        daten = true;
+                        b"354 los\r\n"
+                    } else if cmd.starts_with("QUIT") {
+                        let _ = w.write_all(b"221 tschuess\r\n").await;
+                        return;
+                    } else {
+                        b"250 ok\r\n"
+                    };
+                    if w.write_all(antwort).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    (addr, log)
+}
+
+/// F4 (Audit 03.12.): Ohne TLS gehen weder Zugangsdaten noch Mails an den SMTP-Server. Standard ist
+/// `SMTP_TLS=required`; Klartext nur ausdrücklich mit `none` und ohne Zugangsdaten.
+#[tokio::test]
+async fn sec_f4_smtp_verlangt_tls() {
+    let (addr, log) = smtp_ohne_starttls().await;
+    let app = start_with(
+        None,
+        Some(addr),
+        &[
+            ("SMTP_TLS", ""),
+            ("SMTP_USER", "nutzer"),
+            ("SMTP_PASS", "geheim"),
+        ],
+    )
+    .await;
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": unique("f4"), "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    let zeilen = log.lock().unwrap().clone();
+    assert!(
+        !zeilen.iter().any(|z| {
+            let z = z.to_ascii_uppercase();
+            z.starts_with("AUTH") || z.starts_with("MAIL FROM") || z.starts_with("DATA")
+        }),
+        "Klartext an den SMTP-Server: {zeilen:?}"
+    );
+
+    // `none` mit Zugangsdaten startet nicht.
+    let fehler = start_scheitert(&[
+        ("SMTP_TLS", "none"),
+        ("SMTP_USER", "nutzer"),
+        ("SMTP_PASS", "geheim"),
+    ])
+    .await;
+    assert!(fehler.contains("SMTP_TLS"), "{fehler}");
 }

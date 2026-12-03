@@ -55,7 +55,7 @@ app_start() {
     DATABASE_URL="$APP_DB_URL" \
     NEWSLETTER_PUBLIC_URL="$BASE" \
     NEWSLETTER_SENDER_NAME="${NEWSLETTER_SENDER_NAME:-Beispielpraxis}" \
-    SMTP_HOST="${E2E_SMTP_ADDR%:*}" SMTP_PORT="${E2E_SMTP_ADDR##*:}" SMTP_FROM=newsletter@example.test \
+    SMTP_HOST="${E2E_SMTP_ADDR%:*}" SMTP_PORT="${E2E_SMTP_ADDR##*:}" SMTP_TLS=none SMTP_FROM=newsletter@example.test \
     "$bin" >"$log" 2>&1 &
   APP_PID=$!
   for _ in $(seq 1 100); do curl -fs "$BASE/healthz" >/dev/null && return 0; sleep 0.1; done
