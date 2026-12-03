@@ -127,11 +127,23 @@ internes Unterkommando mit derselben Konfiguration wie das Programm:
 ```sh
 newsletter campaign create --subject "Betreff" --text text.txt [--html text.html]   # gibt die ID aus
 newsletter campaign update ID --subject "Betreff" --text text.txt [--html text.html] # nur Entwürfe
-newsletter campaign test ID pruefer@example.test   # Test-Mail an genau eine Adresse, ändert nichts
-newsletter campaign approve ID                     # freigeben, gibt die Zahl der Sendungen aus
+newsletter campaign test ID pruefer@example.test   # Test-Mail an genau eine Adresse; oben darin der Freigabe-Code
+newsletter campaign approve ID CODE                # freigeben mit dem Code der letzten Test-Mail, gibt die Zahl der Sendungen aus
 newsletter campaign pause ID | resume ID           # anhalten, fortsetzen
 newsletter campaign report ID                      # Bericht als JSON
 ```
+
+**Test-Mail und Freigabe:** Die Test-Mail („[Test] …“) beginnt mit einem Hinweiskasten: wie viele
+angemeldete Empfänger der Newsletter bei Freigabe bekäme und ein **Freigabe-Code** aus 6 Ziffern. Der Code
+ist zufällig, steht nur in der Test-Mail und gilt nur für genau diese Fassung (Betreff, Text, HTML): Jede
+Änderung braucht eine neue Test-Mail. Freigeben geht – über das Unterkommando wie über den Assistenten – nur
+mit diesem Code; eine zweite Freigabe ist ein Fehler. Gibt es keine angemeldeten Kontakte, lehnt die Freigabe
+ab und der Newsletter bleibt Entwurf. Der Abmelde-Link der Test-Mail ist durch einen Hinweis ersetzt („steht
+nur im echten Newsletter“), es gibt dort also keinen Link ins Leere.
+
+**Rückmeldung:** Ist ein Newsletter fertig verschickt, geht genau eine Mail „Versand abgeschlossen: Betreff“
+an die Adressen in `NEWSLETTER_REPORT_TO` – mit gesendet, übersprungen und den nicht erreichbaren Adressen
+samt Grund.
 
 Jeder Empfänger bekommt eine eigene Mail: Text (`text/plain`), mit HTML-Fassung als `multipart/alternative`.
 Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt `List-Unsubscribe` und
@@ -144,6 +156,7 @@ Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt
 | `NEWSLETTER_SEND_PER_DAY` | `500` | je 24 Stunden; `0` = keine Grenze |
 | `NEWSLETTER_SEND_MAX_ATTEMPTS` | `4` | Versuche je Empfänger bei vorübergehenden Fehlern |
 | `NEWSLETTER_SEND_POLL_MS` | `5000` | Abstand der Versanddurchläufe in Millisekunden |
+| `NEWSLETTER_REPORT_TO` | leer | Empfänger der Rückmeldung nach dem Versand, durch Komma getrennt; leer = keine Rückmeldung |
 
 Die Werte oben sind neutrale Beispiele; die passenden Grenzen hängen vom Postausgang des Einsatzes ab.
 
@@ -220,9 +233,9 @@ Bestätigungszeit, nach Abmeldung neu angemeldet und deshalb aktiv geblieben (z�
 ## Bedienung durch den Assistenten (MCP)
 
 `newsletter mcp` ist ein MCP-Server (Model Context Protocol) über stdio: Ein KI-Assistent wie Claude startet
-das Programm als Kindprozess und bedient darüber Entwurf, Test-Mail, Freigabe, Bericht und den Import aus
-Mailchimp. Die Konfiguration ist dieselbe wie beim Unterkommando `campaign` (Datenbank, SMTP, Absender),
-dazu:
+das Programm als Kindprozess und bedient darüber Entwurf, Test-Mail, Freigabe, Anhalten, Bericht und den
+Import aus Mailchimp. Die Konfiguration ist dieselbe wie beim Unterkommando `campaign` (Datenbank, SMTP,
+Absender), dazu:
 
 | Variable | Bedeutung |
 |---|---|
@@ -234,28 +247,53 @@ Werkzeuge:
 | Werkzeug | Wirkung |
 |---|---|
 | `entwurf_speichern` | Entwurf anlegen (ohne `id`) oder ändern; verschickt nichts |
-| `test_mail_senden` | Test-Mail „[Test] …“ an eine Prüfadresse; liefert den **Freigabe-Code** genau dieser Fassung |
-| `freigeben` | Versand an alle Angemeldeten; nur mit dem Freigabe-Code der letzten Test-Mail |
-| `bericht` | gesendet, wartend, übersprungen, nicht erreichbare Adressen mit Grund |
+| `test_mail_senden` | Test-Mail an eine Prüfadresse; nennt die Zahl der Empfänger bei Freigabe. Den Freigabe-Code bekommt der Assistent **nicht**, er steht nur in der Test-Mail |
+| `freigeben` | Versand an alle Angemeldeten; nur mit dem Freigabe-Code, den die Person aus der Test-Mail nennt |
+| `anhalten` / `fortsetzen` | Versand anhalten und wieder aufnehmen; verschickte Mails bleiben verschickt |
+| `bericht` | Zustand, gesendet, wartend, übersprungen, nicht erreichbare Adressen mit Grund; bei einem Entwurf die Zahl der Empfänger bei Freigabe |
+| `newsletter_liste` | die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
 | `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
 
-**Schutz vor ungewolltem Versand:** Der Freigabe-Code hängt am Inhalt (SHA-256 über Betreff, Text und HTML,
-gespeichert beim Test in `campaigns.tested_hash`). Jede Änderung nach der Test-Mail macht den Code ungültig,
-es braucht dann eine neue Test-Mail. Eine zweite Freigabe ist ein Fehler. Werkzeugbeschreibungen und
-`instructions` verlangen, dass die Person die Test-Mail gesehen und den Versand an alle ausdrücklich verlangt
-hat; `freigeben` ist als folgenreich (`destructiveHint`) markiert, damit der Assistent vorher nachfragt. Der
-Import speichert nur mit dem Code eines Probelaufs mit genau denselben Dateien (Inhalt) und Einstellungen.
+**Ablauf im Chat:** Die Person schickt Text, der Assistent speichert den Entwurf und schickt eine Test-Mail
+an ihre Prüfadresse. Er sagt ihr, an wie viele Empfänger der Newsletter ginge. Sie liest die Test-Mail, nennt
+den Freigabe-Code aus dem Hinweiskasten und sagt „an alle senden“. Merkt sie während des Versands einen Fehler,
+hält der Assistent an. Ist alles verschickt, kommt die Rückmeldung per Mail (`NEWSLETTER_REPORT_TO`).
 
-**Zugang:** Es gibt keine Netzwerk-Schnittstelle. Wer den Server starten kann, braucht ohnehin die
-Zugangsdaten der Datenbank; die Rechte sind damit die des Unterkommandos `campaign`. Der eigentliche Versand
-läuft wie immer im Hintergrund des Hauptprogramms.
+**Schutz vor ungewolltem Versand:** Freigeben kann nur, wer die Test-Mail gelesen hat: Der Code ist zufällig
+und steht nur dort, nicht in der Antwort an den Assistenten. Er gilt nur für die getestete Fassung
+(Fingerabdruck in `campaigns.tested_hash`); jede Änderung braucht eine neue Test-Mail. Das Unterkommando
+`campaign approve` verlangt denselben Code. Eine zweite Freigabe und eine Freigabe ohne angemeldete Kontakte
+sind Fehler; der Newsletter bleibt dann Entwurf. `freigeben` und `fortsetzen` sind als folgenreich
+(`destructiveHint`) markiert. Der Import speichert nur mit dem Code eines Probelaufs mit genau denselben
+Dateien (Inhalt) und Einstellungen.
 
-Einbindung, z. B. in `.mcp.json` des Assistenten (Werte nur als Beispiel):
+**Fotos – Grenze:** Fotos kommen nur als Link auf ein öffentlich erreichbares Bild in den HTML-Teil
+(`<img src="https://…">`, z. B. aus der Mediathek der Website). Bilder aus dem Chat kann der Assistent nicht
+hochladen, und eingebettete (`data:`), lokale oder `http://`-Bilder lehnt `entwurf_speichern` mit Erklärung
+ab, weil Mail-Programme sie nicht verlässlich zeigen. Der Assistent bittet dann um einen Link oder lässt das
+Foto weg und sagt es.
+
+**Zugang:** Es gibt keine Netzwerk-Schnittstelle. Wer den Server starten kann, braucht ohnehin Zugang zur
+Datenbank; die Rechte sind damit die des Unterkommandos `campaign`. Der eigentliche Versand läuft wie immer im
+Hintergrund des Hauptprogramms.
+
+**Anbindung im Betrieb (Stack):** Die Datenbank ist im Stack nur intern erreichbar. Der Assistent startet
+den MCP-Server deshalb **im laufenden App-Container** über SSH und `docker compose exec -T`; das Programm
+bekommt dort dieselben Variablen wie der Dienst (Datenbank, SMTP und die drei Variablen oben, siehe
+[`deploy/compose.beispiel.yml`](deploy/compose.beispiel.yml)). `-T` ist nötig, damit stdin/stdout als reine
+Datenströme durchgehen. Der SSH-Schlüssel des Assistenten sollte nur auf diesen einen Befehl beschränkt sein
+(`command="…"` in `authorized_keys`). Beispiel für `.mcp.json` (Host und Pfad sind Platzhalter):
 
 ```json
-{"mcpServers": {"newsletter": {"command": "newsletter", "args": ["mcp"],
-  "env": {"NEWSLETTER_MCP_TEST_ADDRESSES": "pruefer@example.test", "NEWSLETTER_MCP_IMPORT_DIR": "/daten/import"}}}}
+{"mcpServers": {"newsletter": {"command": "ssh",
+  "args": ["-T", "newsletter@server.example.test", "docker", "compose", "--env-file", "/srv/newsletter/.env",
+           "-f", "/srv/newsletter/compose.yml", "exec", "-T", "app", "/usr/local/bin/newsletter", "mcp"]}}}
 ```
+
+Für den Import über den Assistenten ein Verzeichnis des Servers schreibgeschützt in den App-Container
+einhängen (z. B. `- /srv/newsletter/import:/import:ro` unter `volumes:`) und `NEWSLETTER_MCP_IMPORT_DIR=/import`
+setzen. Lokal zum Ausprobieren geht auch `"command": "newsletter", "args": ["mcp"]` mit allen Variablen
+in `env`.
 
 ## Betrieb
 

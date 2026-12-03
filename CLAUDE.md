@@ -22,7 +22,8 @@
 - `newsletter campaign …` – internes Unterkommando für Newsletter (anlegen, testen, freigeben, Bericht); nur gegen
   Mailpit und Testdaten verwenden
 - `newsletter mcp` – Bedienung durch den Assistenten (MCP über stdio): Entwurf, Test-Mail nur an
-  `NEWSLETTER_MCP_TEST_ADDRESSES`, Freigabe nur mit Code der letzten Test-Mail, Bericht, Import mit Probelauf
+  `NEWSLETTER_MCP_TEST_ADDRESSES`, Freigabe nur mit dem Code aus der letzten Test-Mail, Anhalten/Fortsetzen,
+  Bericht, Liste, Import mit Probelauf
 - `newsletter import mailchimp --angemeldet CSV --abgemeldet CSV --bereinigt CSV [--zeitzone IANA] [--json]
   [--ausfuehren]` – Import aus dem Mailchimp-Export; ohne `--ausfuehren` Trockenlauf. Nur mit erfundenen
   Dateien (`tests/fixtures/mailchimp/`), echte Exporte nie ins Repo

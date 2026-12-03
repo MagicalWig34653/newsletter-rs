@@ -33,6 +33,10 @@ services:
       NEWSLETTER_SEND_PER_MINUTE: ${NEWSLETTER_SEND_PER_MINUTE:-10}
       NEWSLETTER_SEND_PER_HOUR: ${NEWSLETTER_SEND_PER_HOUR:-60}
       NEWSLETTER_SEND_PER_DAY: ${NEWSLETTER_SEND_PER_DAY:-500}
+      # Rückmeldung nach dem Versand und Bedienung durch den Assistenten (README, Abschnitt MCP)
+      NEWSLETTER_REPORT_TO: ${NEWSLETTER_REPORT_TO:-}
+      NEWSLETTER_MCP_TEST_ADDRESSES: ${NEWSLETTER_MCP_TEST_ADDRESSES:-}
+      NEWSLETTER_MCP_IMPORT_DIR: ${NEWSLETTER_MCP_IMPORT_DIR:-}
       RUST_LOG: ${RUST_LOG:-info}
     # Nur lokal erreichbar; nach außen über den Reverse-Proxy (siehe README, Leser-IP hinter Proxys).
     ports:
