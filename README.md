@@ -358,6 +358,9 @@ make smoke PLATFORM=linux/arm64
 make image-aufraeumen                   # nur die eigenen Abbilder und den eigenen Builder entfernen
 ```
 
+Das Programm wird immer auf der Plattform des Rechners gebaut, für die andere Plattform als Cross-Build
+(ohne Emulation, unter der Compiler und Linker abstürzen können). Belege der Abnahme: [`docs/abnahme/`](docs/abnahme/).
+
 Der Smoke-Test startet das Abbild mit eigener MariaDB und Mailpit (Container `newsletter-rs-smoke-*`) und
 prüft Start, Migrationen, `/healthz`, `newsletter healthcheck`, die Anmeldung bis zur Bestätigungs-Mail in
 Mailpit und die Bestätigung bis zur Willkommens-Mail. Danach entfernt er nur seine eigenen Container.

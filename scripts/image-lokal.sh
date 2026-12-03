@@ -25,6 +25,9 @@ case "${1:-}" in
     fi
     docker buildx inspect "$BUILDER" >/dev/null 2>&1 ||
       docker buildx create --name "$BUILDER" --driver docker-container >/dev/null
+    # Der erste Start des Builders scheitert gelegentlich („lease does not exist“); ein zweiter Versuch reicht.
+    docker buildx inspect "$BUILDER" --bootstrap >/dev/null 2>&1 ||
+      docker buildx inspect "$BUILDER" --bootstrap >/dev/null
     log "Builder $BUILDER, Plattformen: $PLATTFORMEN"
     for p in $PLATTFORMEN; do
       log "Baue $p …"

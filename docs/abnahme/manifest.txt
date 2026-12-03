@@ -1,0 +1,18 @@
+# Multi-Arch-Abbild newsletter-rs:abnahme (lokal gebaut, nicht gepusht)
+# Stand: 4ed10eb + Cross-Build-Dockerfile, 2026-12-03T16:44Z
+
+$ docker image ls --tree newsletter-rs:abnahme
+IMAGE                   ID             DISK USAGE   CONTENT SIZE   EXTRA
+newsletter-rs:abnahme   2912a6e4a540       73.3MB         25.5MB        
+├─ linux/amd64          632825eaad74       12.9MB         12.9MB        
+└─ linux/arm64          10825a7cf476       60.4MB         12.6MB        
+
+
+$ docker image inspect newsletter-rs:abnahme --format {{.Id}} (Index-Digest)
+sha256:2912a6e4a5405652290a9324307e3959f9416ebdd1da1d728baa2336793ce27e
+
+$ docker image inspect --platform linux/amd64 newsletter-rs:abnahme
+Os/Arch: linux/amd64  Größe: 12905800 Bytes  Entrypoint: ["/usr/local/bin/newsletter"]  User: nonroot:nonroot
+
+$ docker image inspect --platform linux/arm64 newsletter-rs:abnahme
+Os/Arch: linux/arm64  Größe: 12560631 Bytes  Entrypoint: ["/usr/local/bin/newsletter"]  User: nonroot:nonroot
