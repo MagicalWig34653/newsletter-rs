@@ -1275,6 +1275,9 @@ impl App {
         assert_eq!(v["result"]["protocolVersion"], "2025-06-18", "{v}");
         assert_eq!(v["result"]["serverInfo"]["name"], "newsletter", "{v}");
         assert!(v["result"]["capabilities"]["tools"].is_object(), "{v}");
+        // Die Anleitung sagt, wie Leser auf die Liste kommen, damit der Assistent keinen Weg erfindet.
+        let anl = v["result"]["instructions"].as_str().unwrap_or_default();
+        assert!(anl.contains("Anmeldung auf der Website"), "{anl}");
         m.senden(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
         m
     }
@@ -2249,6 +2252,8 @@ async fn u_rueckmeldung_nennt_gruende_verstaendlich() {
     let mut mcp = app.mcp(&[]);
     let (err, text, b) = mcp.werkzeug("bericht", json!({"id": id.parse::<u64>().unwrap()}));
     assert!(!err && text.contains("Postfach gibt es nicht"), "{text}");
+    // Was die Kundin mit den Adressen tun kann: nichts selbst eintragen, Leser melden sich selbst an.
+    assert!(text.contains("Anmeldung auf der Website"), "{text}");
     let alles = format!("{text}\n{b}");
     for roh in ["550", "5.1.1", "Recipient", "rejected", "SMTP", "error"] {
         assert!(!alles.contains(roh), "„{roh}“ beim Assistenten:\n{alles}");

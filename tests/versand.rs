@@ -703,6 +703,21 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
             "Newsletter-System",
         ),
         (
+            "umbruch@example.test",
+            "Empfänger ungültig: Zeilenumbruch in der Adresse",
+            "falsch geschrieben",
+        ),
+        (
+            "antwort@example.test",
+            "SMTP: response error: incomplete response",
+            "unverständlich",
+        ),
+        (
+            "intern@example.test",
+            "SMTP: internal client error: no recipient",
+            "Newsletter-System",
+        ),
+        (
             "spam@example.test",
             "SMTP: permanent error (554): 5.7.1 Message rejected as spam",
             "abgelehnt",
@@ -714,7 +729,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
         ),
     ];
     let r = versand::Report {
-        total: 10,
+        total: 13,
         sent: 2,
         failed: roh
             .iter()
@@ -734,8 +749,15 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
             .unwrap_or_else(|| panic!("{e} fehlt:\n{}", mail.body));
         assert!(zeile.contains(grund), "{zeile}");
         // Ein Ausfall des eigenen Postausgangs oder des Systems liegt nicht am Empfänger.
-        if ["Postausgang", "Newsletter-System"].contains(&grund) {
+        if ["Postausgang", "Newsletter-System", "unverständlich"].contains(&grund) {
             assert!(zeile.contains("nicht an der Adresse"), "{zeile}");
+        }
+        // Nur ein echter Verbindungsausfall heißt „nicht erreichbar“.
+        if grund != "Postausgang" {
+            assert!(
+                !zeile.contains("Postausgang war nicht erreichbar"),
+                "{zeile}"
+            );
         }
     }
     for roh in [

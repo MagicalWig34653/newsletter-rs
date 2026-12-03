@@ -161,7 +161,9 @@ an die Adressen in `NEWSLETTER_REPORT_TO` – mit gesendet, übersprungen und de
 samt Grund in einfacher Sprache (z. B. „Postfach gibt es nicht“, „Postfach ist voll“), ohne Codes des
 Mailservers. War der eigene Postausgang nicht erreichbar oder ließ sich die Mail nicht bauen, sagt die
 Rückmeldung das, statt es der Adresse zuzuschreiben. Der Rohtext bleibt nur im Bericht von `campaign report`;
-auch der Assistent bekommt ihn nicht.
+auch der Assistent bekommt ihn nicht. Waren Adressen nicht erreichbar, sagt `bericht` dem Assistenten zusätzlich, dass
+sich Adressen nicht von Hand eintragen lassen und Leser nur über die Anmeldung auf der Website dazukommen; die
+Anleitung des Servers sagt dasselbe, damit er der Person keinen anderen Weg vorschlägt.
 
 Jeder Empfänger bekommt eine eigene Mail: Text (`text/plain`), mit HTML-Fassung als `multipart/alternative`.
 Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt `List-Unsubscribe` und

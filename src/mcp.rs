@@ -36,8 +36,16 @@ einen neuen Code. \
 Mails lassen sich nicht zurückholen. \
 5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
 Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft newsletter_liste. \
+Nicht erreichbare Adressen nennst du nur mit Grund. Die Person kann keine Adressen eintragen oder ändern: Leser \
+kommen nur über die Anmeldung auf der Website dazu, wer eine neue Adresse hat, meldet sich dort damit an. Schlag \
+keinen anderen Weg vor und nenn keine Quellen oder Listen, die du nicht aus den Werkzeugen kennst. \
 Import aus Mailchimp: erst import_mailchimp ohne ausfuehren_code (Probelauf), Ergebnis der Person \
 zeigen, nach ihrer Zustimmung mit dem ausfuehren_code des Probelaufs wiederholen.";
+
+/// Hinweis im Bericht, wenn Adressen nicht erreichbar waren: was die Person tun kann.
+const NICHT_ERREICHBAR: &str = "Adressen lassen sich hier nicht eintragen oder ändern; Leser kommen nur über \
+die Anmeldung auf der Website dazu. Wer den Newsletter mit einer neuen Adresse bekommen möchte, meldet sich \
+dort damit an.";
 
 /// Der MCP-Server mit allem, was die Werkzeuge brauchen.
 pub struct Server {
@@ -282,6 +290,13 @@ impl Server {
                 f.email,
                 crate::versand::grund_einfach(&f.error)
             ));
+        }
+        // Was die Person mit Adressen tun kann, die es nicht (mehr) gibt: nichts selbst eintragen.
+        if r.failed
+            .iter()
+            .any(|f| !crate::versand::grund_einfach(&f.error).contains("nicht an der Adresse"))
+        {
+            t.push_str(&format!("\n{NICHT_ERREICHBAR}"));
         }
         // Dem Assistenten nur den einfachen Grund geben, nie den Rohtext des Mailservers.
         let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;

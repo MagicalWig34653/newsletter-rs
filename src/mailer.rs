@@ -176,8 +176,11 @@ fn has_crlf(s: &str) -> bool {
 /// Baut die Mail für den Versand; lehnt Kopfzeilen-Einschleusung ab.
 pub fn build(from: &Mailbox, mail: &Mail) -> Result<lettre::Message, String> {
     use lettre::message::header::{ContentType, HeaderName, HeaderValue};
-    if has_crlf(&mail.to) || has_crlf(&mail.subject) {
-        return Err("Zeilenumbruch in Empfänger oder Betreff".into());
+    if has_crlf(&mail.to) {
+        return Err("Empfänger ungültig: Zeilenumbruch in der Adresse".into());
+    }
+    if has_crlf(&mail.subject) {
+        return Err("Zeilenumbruch im Betreff".into());
     }
     let to: lettre::Address = mail
         .to
@@ -505,9 +508,12 @@ mod tests {
                 ..ok.clone()
             },
         ];
-        for m in cases {
-            assert!(build(&from(), &m).is_err(), "akzeptiert: {m:?}");
+        for m in &cases {
+            assert!(build(&from(), m).is_err(), "akzeptiert: {m:?}");
         }
         build(&from(), &ok).unwrap();
+        // Ein Umbruch in der Adresse liegt an der Adresse, nicht am System.
+        let e = build(&from(), &cases[0]).unwrap_err();
+        assert!(e.starts_with("Empfänger ungültig"), "{e}");
     }
 }

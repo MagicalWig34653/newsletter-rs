@@ -571,11 +571,28 @@ pub fn grund_einfach(roh: &str) -> &'static str {
         // Fehler beim Bauen der Mail (mailer::build): liegt am System, nicht am Empfänger.
         "Die Mail ließ sich nicht erstellen. Das liegt nicht an der Adresse, sondern am Newsletter-System; \
          bitte die technische Betreuung informieren."
-    } else if !antwort_endgueltig && !antwort_voruebergehend {
-        // Keine Antwort eines Mailservers (Verbindung, Zeitüberschreitung, Verschlüsselung):
-        // der eigene Postausgang war nicht erreichbar.
+    } else if r.contains("response error") {
+        // Der Postausgang hat geantwortet, aber unverständlich (lettre: Kind::Response).
+        "Der eigene Postausgang hat unverständlich geantwortet; ob die Mail rausgegangen ist, ist unklar. \
+         Sie wird nicht noch einmal geschickt. Das liegt nicht an der Adresse; bitte die technische Betreuung \
+         informieren."
+    } else if !antwort_endgueltig
+        && !antwort_voruebergehend
+        && hat(&[
+            "connection error",
+            "network error",
+            "tls",
+            "timed out",
+            "timeout",
+        ])
+    {
+        // Keine Verbindung zum eigenen Postausgang (Verbindung, Netz, Zeitüberschreitung, Verschlüsselung).
         "Der eigene Postausgang war nicht erreichbar, die Mail ist nicht rausgegangen. Das liegt nicht an der \
          Adresse; bitte die technische Betreuung informieren."
+    } else if !antwort_endgueltig && !antwort_voruebergehend {
+        // Sonstiger Fehler ohne Antwort eines Mailservers (z. B. lettre „internal client error“).
+        "Die Mail ließ sich nicht übergeben. Das liegt nicht an der Adresse, sondern am Newsletter-System; \
+         bitte die technische Betreuung informieren."
     } else if hat(&[
         "5.2.2",
         "(552)",
