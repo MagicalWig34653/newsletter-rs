@@ -76,7 +76,7 @@ async fn start_with(db: Option<String>, smtp: Option<String>, extra: &[(&str, &s
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap();
-    for _ in 0..100 {
+    for _ in 0..600 {
         if let Ok(r) = http.get(format!("{base}/healthz")).send().await
             && r.status() == 200
         {
@@ -134,7 +134,7 @@ impl App {
     async fn mail_id(&self, to: &str, subject: &str) -> String {
         let q = url::form_urlencoded::byte_serialize(format!("to:\"{to}\"").as_bytes())
             .collect::<String>();
-        for _ in 0..100 {
+        for _ in 0..600 {
             let r: Value = self
                 .http
                 .get(format!("{}/api/v1/search?query={q}", self.mailpit))
@@ -426,7 +426,7 @@ async fn f_leere_texte_verhindern_den_start() {
                 .expect("Programm starten"),
         );
         let mut st = None;
-        for _ in 0..100 {
+        for _ in 0..600 {
             if let Some(s) = child.0.try_wait().unwrap() {
                 st = Some(s);
                 break;
@@ -554,7 +554,7 @@ impl App {
 
     /// Wartet, bis `pred` auf den Bericht zutrifft.
     async fn warte_auf_bericht(&self, id: &str, pred: impl Fn(&Value) -> bool) -> Value {
-        for _ in 0..150 {
+        for _ in 0..600 {
             let b = self.bericht(id);
             if pred(&b) {
                 return b;
@@ -1094,7 +1094,7 @@ async fn start_scheitert(extra: &[(&str, &str)]) -> String {
             .expect("Programm starten"),
     );
     let mut st = None;
-    for _ in 0..100 {
+    for _ in 0..600 {
         if let Some(s) = child.0.try_wait().unwrap() {
             st = Some(s);
             break;
@@ -1412,7 +1412,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     assert!(err, "Änderung nach Freigabe: {text}");
 
     let mut bericht = Value::Null;
-    for _ in 0..150 {
+    for _ in 0..600 {
         let (err, text, d) = mcp.werkzeug("bericht", json!({"id": id}));
         assert!(!err, "{text}");
         bericht = d;

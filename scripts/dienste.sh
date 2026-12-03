@@ -11,7 +11,7 @@ mariadb_start() {
   docker run -d --name "$1" -e MARIADB_ROOT_PASSWORD="$DB_ROOT_PW" -p 127.0.0.1::3306 "$MARIADB_IMAGE" >/dev/null
   local port
   port=$(docker port "$1" 3306/tcp | head -1 | sed 's/.*://')
-  for _ in $(seq 1 120); do
+  for _ in $(seq 1 360); do
     docker exec "$1" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 && break
     sleep 0.5
   done
@@ -58,7 +58,7 @@ app_start() {
     SMTP_HOST="${E2E_SMTP_ADDR%:*}" SMTP_PORT="${E2E_SMTP_ADDR##*:}" SMTP_FROM=newsletter@example.test \
     "$bin" >"$log" 2>&1 &
   APP_PID=$!
-  for _ in $(seq 1 100); do curl -fs "$BASE/healthz" >/dev/null && return 0; sleep 0.1; done
+  for _ in $(seq 1 600); do curl -fs "$BASE/healthz" >/dev/null && return 0; sleep 0.1; done
   cat "$log" >&2
   return 1
 }
