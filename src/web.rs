@@ -51,8 +51,49 @@ const INVALID_EMAIL: &str =
 #[folder = "frontend/dist/"]
 struct Assets;
 
+/// Versand von Bestätigungs- und Abmelde-Link-Mails im Hintergrund: Die Antwort wartet nie auf den
+/// Mailserver, damit weder Antwortzeit noch Status verraten, ob eine Adresse bekannt ist. Die
+/// Warteschlange ist begrenzt; läuft sie über, wird die Mail verworfen und protokolliert.
+#[derive(Clone)]
+struct Outbox(tokio::sync::mpsc::Sender<(&'static str, mailer::Mail)>);
+
+const OUTBOX_LEN: usize = 1000;
+const OUTBOX_PARALLEL: usize = 4;
+
+impl Outbox {
+    fn start(m: Arc<dyn Mailer>) -> Self {
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<(&'static str, mailer::Mail)>(OUTBOX_LEN);
+        let sem = Arc::new(tokio::sync::Semaphore::new(OUTBOX_PARALLEL));
+        tokio::spawn(async move {
+            while let Some((what, mail)) = rx.recv().await {
+                let Ok(permit) = sem.clone().acquire_owned().await else {
+                    return;
+                };
+                let m = m.clone();
+                tokio::spawn(async move {
+                    let r = tokio::time::timeout(std::time::Duration::from_secs(30), m.send(mail));
+                    match r.await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => tracing::error!("{what} senden: {e}"),
+                        Err(e) => tracing::error!("{what} senden: {e}"),
+                    }
+                    drop(permit);
+                });
+            }
+        });
+        Outbox(tx)
+    }
+
+    fn send(&self, what: &'static str, mail: mailer::Mail) {
+        if self.0.try_send((what, mail)).is_err() {
+            tracing::error!("{what}: Warteschlange voll, Mail verworfen");
+        }
+    }
+}
+
 struct App {
     o: Options,
+    outbox: Outbox,
     /// Ursprung von `public_url` (z. B. `https://news.example.test`), wie Browser ihn in `Origin` senden.
     origin: String,
     limiter: Mutex<HashMap<String, (DateTime<Utc>, u32)>>,
@@ -65,9 +106,11 @@ pub fn router(o: Options) -> Router {
     let origin = url::Url::parse(&o.public_url)
         .map(|u| u.origin().ascii_serialization())
         .unwrap_or_default();
+    let outbox = Outbox::start(o.mailer.clone());
     let app = Arc::new(App {
         o,
         origin,
+        outbox,
         limiter: Mutex::new(HashMap::new()),
     });
     // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /abmelden (RFC 8058).
@@ -373,19 +416,14 @@ async fn signup(
         Ok(t) => t,
         Err(e) => return failure("Anmeldung speichern", e),
     };
-    // Bereits angemeldet: keine Mail, aber dieselbe Antwort.
+    // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mail geht im Hintergrund raus.
     if let Some(tok) = token {
         let mail = mailer::confirm_mail(
             &a.o.sender_name,
             &email,
             &links::confirm_link(&a.o.public_url, &tok),
         );
-        match tokio::time::timeout(std::time::Duration::from_secs(30), a.o.mailer.send(mail)).await
-        {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => return failure("Bestätigungs-Mail senden", e),
-            Err(e) => return failure("Bestätigungs-Mail senden", e),
-        }
+        a.outbox.send("Bestätigungs-Mail", mail);
     }
     thanks()
 }
@@ -428,14 +466,8 @@ async fn unsubscribe_link(
     match a.o.store.subscribed_by_email(email).await {
         Ok(c) => {
             let mail = mailer::unsubscribe_link_mail(&a.o.sender_name, &c, &a.o.public_url);
-            // Auch ein Fehler beim Versand ändert die Antwort nicht (sonst wäre die Adresse erkennbar).
-            match tokio::time::timeout(std::time::Duration::from_secs(30), a.o.mailer.send(mail))
-                .await
-            {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => tracing::error!("Abmelde-Link senden: {e}"),
-                Err(e) => tracing::error!("Abmelde-Link senden: {e}"),
-            }
+            // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.
+            a.outbox.send("Abmelde-Link", mail);
         }
         Err(StoreError::Db(e)) => return failure("Abmelde-Link", e),
         Err(_) => {}
