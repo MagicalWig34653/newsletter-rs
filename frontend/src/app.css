@@ -40,6 +40,8 @@
   --eingabe-rand: #6b7580;
   --fehler: #a4231b;
   --fehler-hg: #fdeceb;
+  /* Rahmen ungültiger Felder: deutlich rot, mindestens 3:1 gegen die Karte. */
+  --fehler-rand: #c4291f;
   --schatten: 0 1px 3px rgba(37, 45, 53, 0.08), 0 10px 30px rgba(37, 45, 53, 0.07);
 }
 
@@ -53,6 +55,7 @@
     --eingabe-rand: #8c97a3;
     --fehler: #ffb3ab;
     --fehler-hg: #3d1f1d;
+    --fehler-rand: #ff6b5e;
     --schatten: none;
   }
 }
@@ -94,6 +97,11 @@ body {
 
 input[aria-invalid='true'],
 [data-slot='checkbox'][aria-invalid='true']:not([data-state='checked']) {
-  border-color: var(--fehler);
+  border-color: var(--fehler-rand);
   border-width: 2px;
+}
+
+/* Ohne Fokus fester roter Rand statt des halbtransparenten Rings; mit Fokus bleibt der Fokusring sichtbar. */
+input[aria-invalid='true']:not(:focus-visible) {
+  box-shadow: 0 0 0 1px var(--fehler-rand);
 }
