@@ -448,6 +448,14 @@ pub async fn send_test(
     to.parse::<lettre::Address>()
         .map_err(|e| format!("Adresse ungültig: {e}"))?;
     let c = store.campaign(id).await.map_err(|e| e.to_string())?;
+    // Die Test-Mail sagt „noch nicht verschickt“ und trägt einen Freigabe-Code: nur für Entwürfe.
+    if c.status != "draft" {
+        return Err(format!(
+            "Newsletter {id} ist schon freigegeben ({}). Eine Test-Mail gibt es nur für Entwürfe; \
+             für einen neuen Newsletter einen neuen Entwurf anlegen.",
+            zustand(&c.status)
+        ));
+    }
     let empfaenger = store.count_subscribed().await.map_err(|e| e.to_string())?;
     let probe = Contact {
         id: 0,

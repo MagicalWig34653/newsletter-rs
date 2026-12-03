@@ -257,7 +257,7 @@ Werkzeuge:
 **Ablauf im Chat:** Die Person schickt Text, der Assistent speichert den Entwurf und schickt eine Test-Mail
 an ihre Prüfadresse. Er sagt ihr, an wie viele Empfänger der Newsletter ginge. Sie liest die Test-Mail, nennt
 den Freigabe-Code aus dem Hinweiskasten und sagt „an alle senden“. Merkt sie während des Versands einen Fehler,
-hält der Assistent an. Ist alles verschickt, kommt die Rückmeldung per Mail (`NEWSLETTER_REPORT_TO`).
+hält der Assistent an. Ist alles verschickt, kommt die Rückmeldung per Mail an `NEWSLETTER_REPORT_TO` (ohne Eintrag keine Mail; `freigeben` sagt das dann). Test-Mails gibt es nur für Entwürfe.
 
 **Schutz vor ungewolltem Versand:** Freigeben kann nur, wer die Test-Mail gelesen hat: Der Code ist zufällig
 und steht nur dort, nicht in der Antwort an den Assistenten. Er gilt nur für die getestete Fassung

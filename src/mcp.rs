@@ -33,8 +33,8 @@ und dir den Freigabe-Code aus der Test-Mail nennt. Jede Änderung braucht eine n
 einen neuen Code. \
 4. Der Versand läuft in Portionen über Stunden; anhalten und fortsetzen steuern ihn. Bereits verschickte \
 Mails lassen sich nicht zurückholen. \
-5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ist der Versand \
-fertig, kommt automatisch eine Rückmeldung per Mail. Ohne Nummer hilft newsletter_liste. \
+5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
+Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft newsletter_liste. \
 Import aus Mailchimp: erst import_mailchimp ohne ausfuehren_code (Probelauf), Ergebnis der Person \
 zeigen, nach ihrer Zustimmung mit dem ausfuehren_code des Probelaufs wiederholen.";
 
@@ -207,11 +207,20 @@ impl Server {
             .approve_tested_campaign(id, code, chrono::Utc::now())
             .await
             .map_err(|e| meldung(e, id))?;
+        let danach = if self.settings.report_to.is_empty() {
+            "Eine Rückmeldung per Mail ist nicht eingerichtet; ob alles raus ist, zeigt bericht."
+                .to_string()
+        } else {
+            format!(
+                "Ist alles verschickt, kommt automatisch eine Rückmeldung per Mail an {}.",
+                self.settings.report_to.join(", ")
+            )
+        };
         Ok((
             format!(
                 "Newsletter {id} freigegeben für {n} angemeldete Empfänger. Der Versand läuft in \
                  Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, anhalten stoppt den \
-                 Rest. Ist alles verschickt, kommt automatisch eine Rückmeldung per Mail."
+                 Rest. {danach}"
             ),
             json!({"id": id, "empfaenger": n}),
         ))
