@@ -76,7 +76,8 @@ async fn start_with(db: Option<String>, smtp: Option<String>, extra: &[(&str, &s
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap();
-    for _ in 0..100 {
+    // Bis 30 s: unter Last braucht das Einspielen der Migrationen spürbar länger.
+    for _ in 0..300 {
         if let Ok(r) = http.get(format!("{base}/healthz")).send().await
             && r.status() == 200
         {
@@ -1421,4 +1422,111 @@ async fn r_healthcheck_unterkommando() {
     assert!(gut.status.success(), "{gut:?}");
     let schlecht = lauf(format!("127.0.0.1:{}", free_port()));
     assert!(!schlecht.status.success(), "{schlecht:?}");
+}
+
+impl App {
+    /// Anzahl der Mails an `to` in Mailpit (ohne Warten).
+    async fn mail_count(&self, to: &str) -> u64 {
+        let q = url::form_urlencoded::byte_serialize(format!("to:\"{to}\"").as_bytes())
+            .collect::<String>();
+        let r: Value = self
+            .http
+            .get(format!("{}/api/v1/search?query={q}", self.mailpit))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        r["messages_count"].as_u64().unwrap()
+    }
+    async fn post_raw(
+        &self,
+        path: &str,
+        ctype: Option<&str>,
+        origin: Option<&str>,
+        body: String,
+    ) -> reqwest::Response {
+        let mut b = self.http.post(format!("{}{path}", self.base)).body(body);
+        if let Some(c) = ctype {
+            b = b.header("content-type", c);
+        }
+        if let Some(o) = origin {
+            b = b.header("origin", o);
+        }
+        b.send().await.unwrap()
+    }
+}
+
+/// F6 (Audit 03.12.): Anfragen fremder Webseiten (text/plain ohne Vorabfrage, fremder Origin) lösen
+/// weder Anmeldung noch Mail aus; eigene Oberfläche und Ein-Klick-Abmeldung gehen weiter.
+#[tokio::test]
+async fn sec_f6_keine_anfragen_fremder_webseiten() {
+    let app = start().await;
+    let abonniert = unique("f6-abo");
+    let welcome = app.subscribe(&abonniert).await;
+    let neu = unique("f6-neu");
+    let anmelden = json!({"email": neu, "einwilligung": true}).to_string();
+    let link = json!({"email": abonniert}).to_string();
+    for (pfad, body) in [("/api/anmelden", &anmelden), ("/api/abmeldelink", &link)] {
+        let r = app
+            .post_raw(
+                pfad,
+                Some("text/plain;charset=UTF-8"),
+                Some("http://fremd.example.test"),
+                body.clone(),
+            )
+            .await;
+        assert_eq!(r.status(), 415, "{pfad}");
+        let r = app
+            .post_raw(
+                pfad,
+                Some("application/json"),
+                Some("http://fremd.example.test"),
+                body.clone(),
+            )
+            .await;
+        assert_eq!(r.status(), 403, "{pfad}");
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        app.store.contact_by_email(&neu).await.is_err(),
+        "Kontakt angelegt"
+    );
+    assert_eq!(app.mail_count(&neu).await, 0);
+    // Nur Bestätigungs- und Willkommens-Mail, keine Abmelde-Link-Mail.
+    assert_eq!(app.mail_count(&abonniert).await, 2);
+
+    // Eigene Oberfläche: gleicher Ursprung mit JSON.
+    let r = app
+        .post_raw(
+            "/api/anmelden",
+            Some("application/json"),
+            Some(&app.base),
+            anmelden,
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    app.mail_id(&neu, "Bitte bestätigen Sie").await;
+
+    // Ein-Klick-Abmeldung aus dem Mail-Programm (Formular, ohne Prüfung) wirkt weiter.
+    let headers = app.mail_headers(&welcome).await;
+    let lu = headers["List-Unsubscribe"][0].as_str().unwrap();
+    let url = lu
+        .trim_start_matches('<')
+        .split('>')
+        .next()
+        .unwrap()
+        .to_string();
+    let r = app
+        .http
+        .post(&url)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("origin", "null")
+        .body("List-Unsubscribe=One-Click")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.contact(&abonniert).await.status, "unsubscribed");
 }

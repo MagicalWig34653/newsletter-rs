@@ -53,6 +53,8 @@ struct Assets;
 
 struct App {
     o: Options,
+    /// Ursprung von `public_url` (z. B. `https://news.example.test`), wie Browser ihn in `Origin` senden.
+    origin: String,
     limiter: Mutex<HashMap<String, (DateTime<Utc>, u32)>>,
 }
 
@@ -60,10 +62,25 @@ type St = State<Arc<App>>;
 
 /// Baut den Router.
 pub fn router(o: Options) -> Router {
+    let origin = url::Url::parse(&o.public_url)
+        .map(|u| u.origin().ascii_serialization())
+        .unwrap_or_default();
     let app = Arc::new(App {
         o,
+        origin,
         limiter: Mutex::new(HashMap::new()),
     });
+    // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /abmelden (RFC 8058).
+    let api_routes = Router::new()
+        .route("/api/einstellungen", get(settings))
+        .route("/api/anmelden", post(signup))
+        .route("/api/bestaetigen", get(check_confirm).post(confirm))
+        .route("/api/abmelden", get(check_unsubscribe).post(unsubscribe))
+        .route("/api/abmeldelink", post(unsubscribe_link))
+        .route_layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            same_origin_json,
+        ));
     Router::new()
         .route("/healthz", get(healthz))
         .route("/", get(|| async { Redirect::to("/anmelden") }))
@@ -73,15 +90,45 @@ pub fn router(o: Options) -> Router {
         .route("/abmelden", get(spa).post(one_click))
         .route("/assets/{*path}", get(asset))
         .route("/thema.css", get(theme_css))
-        .route("/api/einstellungen", get(settings))
-        .route("/api/anmelden", post(signup))
-        .route("/api/bestaetigen", get(check_confirm).post(confirm))
-        .route("/api/abmelden", get(check_unsubscribe).post(unsubscribe))
-        .route("/api/abmeldelink", post(unsubscribe_link))
+        .merge(api_routes)
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
         .with_state(app)
+}
+
+/// Schutz vor Anfragen fremder Webseiten (CSRF): POST auf die API nur als JSON (`415` sonst; ein fremder
+/// Ursprung braucht dafür eine Vorabfrage, die ohne CORS-Freigabe scheitert) und, falls der Browser einen
+/// `Origin` mitschickt, nur vom eigenen Ursprung (`403` sonst). Abgelehnte Anfragen ändern nichts.
+async fn same_origin_json(
+    State(a): St,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if req.method() == axum::http::Method::POST {
+        let h = req.headers();
+        let json = h
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+            .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"));
+        if !json {
+            return api(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                json!({"fehler": "Bitte versuchen Sie es noch einmal."}),
+            );
+        }
+        if let Some(o) = h.get(header::ORIGIN)
+            && o.as_bytes() != a.origin.as_bytes()
+        {
+            tracing::warn!("API-Anfrage von fremdem Ursprung abgelehnt: {o:?}");
+            return api(
+                StatusCode::FORBIDDEN,
+                json!({"fehler": "Bitte versuchen Sie es noch einmal."}),
+            );
+        }
+    }
+    next.run(req).await
 }
 
 async fn security_headers(mut res: Response) -> Response {

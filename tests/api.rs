@@ -898,3 +898,139 @@ async fn proxy_liste_gefaelscht_und_zwei_stufen() {
         Some("192.0.2.1")
     );
 }
+
+impl Env {
+    /// POST mit beliebigem Content-Type und optionalem `Origin` (wie ein Browser einer fremden Seite).
+    async fn post_raw(
+        &self,
+        uri: &str,
+        ctype: Option<&str>,
+        origin: Option<&str>,
+        body: &str,
+    ) -> Resp {
+        let mut b = Request::builder().method("POST").uri(uri);
+        if let Some(c) = ctype {
+            b = b.header("content-type", c);
+        }
+        if let Some(o) = origin {
+            b = b.header("origin", o);
+        }
+        let mut r = b.body(Body::from(body.to_string())).unwrap();
+        r.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 9], 40000))));
+        let res = self.app.clone().oneshot(r).await.unwrap();
+        let status = res.status();
+        let headers = res.headers().clone();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        Resp {
+            status,
+            headers,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        }
+    }
+}
+
+/// F6: Fremde Webseiten dürfen über den Browser ihrer Besucher nichts auslösen (CSRF).
+#[tokio::test]
+async fn api_nimmt_keine_anfragen_fremder_webseiten_an() {
+    let e = env().await;
+    let abonniert = "f6-abonniert@example.test";
+    e.subscribed(abonniert).await;
+    let vorher = e.sent().len();
+    let neu = "f6-neu@example.test";
+    let anmelden = json!({"email": neu, "einwilligung": true}).to_string();
+    let link = json!({"email": abonniert}).to_string();
+
+    // Ohne Vorabfrage sendet ein Browser text/plain (oder Formular-Typen): 415.
+    for ctype in [
+        Some("text/plain"),
+        Some("text/plain;charset=UTF-8"),
+        Some("application/x-www-form-urlencoded"),
+        Some("multipart/form-data; boundary=x"),
+        None,
+    ] {
+        for (pfad, body) in [("/api/anmelden", &anmelden), ("/api/abmeldelink", &link)] {
+            let r = e.post_raw(pfad, ctype, None, body).await;
+            assert_eq!(
+                r.status,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "{pfad} {ctype:?}: {}",
+                r.body
+            );
+        }
+    }
+    // Fremder Ursprung, auch mit JSON: 403.
+    for origin in [
+        "http://fremd.example.test",
+        "null",
+        "http://news.example.test:8080",
+        "https://news.example.test",
+    ] {
+        for (pfad, body) in [("/api/anmelden", &anmelden), ("/api/abmeldelink", &link)] {
+            let r = e
+                .post_raw(pfad, Some("application/json"), Some(origin), body)
+                .await;
+            assert_eq!(
+                r.status,
+                StatusCode::FORBIDDEN,
+                "{pfad} {origin}: {}",
+                r.body
+            );
+        }
+    }
+    // Nichts angelegt, nichts verschickt.
+    assert!(
+        e.st.contact_by_email(neu).await.is_err(),
+        "Kontakt angelegt"
+    );
+    assert_eq!(e.sent().len(), vorher, "Mail verschickt");
+
+    // Bestätigen und Abmelden über die API sind ebenso geschützt.
+    let t = e.signup_token("f6-wartend@example.test").await;
+    let r = e
+        .post_raw(
+            "/api/bestaetigen",
+            Some("text/plain"),
+            None,
+            &json!({"token": t}).to_string(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(e.contact("f6-wartend@example.test").await.status, "pending");
+    let c = e.contact(abonniert).await;
+    let r = e
+        .post_raw(
+            "/api/abmelden",
+            Some("application/json"),
+            Some("http://fremd.example.test"),
+            &json!({"token": c.unsubscribe_token}).to_string(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(e.contact(abonniert).await.status, "subscribed");
+
+    // Eigene Oberfläche (gleicher Ursprung, JSON, auch mit charset) geht weiter.
+    let r = e
+        .post_raw(
+            "/api/anmelden",
+            Some("application/json; charset=utf-8"),
+            Some(PUBLIC),
+            &anmelden,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(e.contact(neu).await.status, "pending");
+
+    // Ein-Klick-Abmeldung (RFC 8058) kommt als Formular, oft mit fremdem oder ohne Origin: weiter erlaubt.
+    let tok = c.unsubscribe_token.unwrap();
+    let r = e
+        .post_raw(
+            &format!("/abmelden?token={tok}"),
+            Some("application/x-www-form-urlencoded"),
+            Some("null"),
+            "List-Unsubscribe=One-Click",
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(e.contact(abonniert).await.status, "unsubscribed");
+}
