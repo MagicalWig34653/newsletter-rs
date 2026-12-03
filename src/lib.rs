@@ -2,5 +2,6 @@
 
 pub mod config;
 pub mod links;
+pub mod mailer;
 pub mod store;
 pub mod theme;
