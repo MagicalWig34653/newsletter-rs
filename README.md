@@ -84,7 +84,10 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | `NEWSLETTER_TOPIC` | leer | Worüber der Newsletter informiert, für „Ab jetzt erhalten Sie unseren Newsletter mit …“ auf der Seite nach der Bestätigung und in der Willkommens-Mail; leer: Satz ohne Zusatz (höchstens 200 Zeichen) |
 
 Die Texte erscheinen als reiner Text (kein HTML); Zeilenumbrüche und andere Steuerzeichen lehnt das Programm
-beim Start ab.
+beim Start ab. Eine nicht gesetzte Variable ergibt den Standardwert. Wird `NEWSLETTER_SENDER_NAME`,
+`NEWSLETTER_SIGNUP_HEADING`, `NEWSLETTER_SIGNUP_INTRO` oder `NEWSLETTER_SIGNUP_BUTTON` dagegen ausdrücklich leer
+(oder nur mit Leerzeichen) gesetzt, startet das Programm nicht und nennt die Variable in der Fehlermeldung.
+`NEWSLETTER_TOPIC` darf leer sein.
 
 Die Konfiguration eines Einsatzes (Name, Farbe, Texte, Adressen, Zugangsdaten) liegt außerhalb dieses Repos,
 z. B. in einer Umgebungsdatei auf dem Server; hier stehen nur neutrale Beispielwerte.

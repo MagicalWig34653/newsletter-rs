@@ -108,6 +108,21 @@ impl Config {
                 "NEWSLETTER_ACCENT_COLOR ungültig (erwartet #rrggbb): {accent:?}"
             ));
         }
+        // Ausdrücklich leer gesetzte Pflichttexte sind ein Konfigurationsfehler, kein Standardwert.
+        let not_blank = |k: &str| match get(k) {
+            Some(v) if v.trim().is_empty() => Err(format!(
+                "{k} ist leer gesetzt; bitte einen Text eintragen oder die Variable weglassen"
+            )),
+            _ => Ok(()),
+        };
+        for k in [
+            "NEWSLETTER_SENDER_NAME",
+            "NEWSLETTER_SIGNUP_HEADING",
+            "NEWSLETTER_SIGNUP_INTRO",
+            "NEWSLETTER_SIGNUP_BUTTON",
+        ] {
+            not_blank(k)?;
+        }
         let sender_name = val("NEWSLETTER_SENDER_NAME", "Beispielpraxis");
         if sender_name.chars().any(char::is_control) {
             return Err("NEWSLETTER_SENDER_NAME enthält Steuerzeichen".into());
@@ -280,6 +295,27 @@ mod tests {
         let t = load(&p).unwrap().texts;
         assert_eq!(t.intro.chars().count(), 200);
         assert_eq!(t.button.len(), 40);
+    }
+
+    #[test]
+    fn ausdruecklich_leere_texte_sind_ein_fehler() {
+        for k in [
+            "NEWSLETTER_SIGNUP_HEADING",
+            "NEWSLETTER_SIGNUP_INTRO",
+            "NEWSLETTER_SIGNUP_BUTTON",
+            "NEWSLETTER_SENDER_NAME",
+        ] {
+            for v in ["", "   "] {
+                let mut p = MIN.to_vec();
+                p.push((k, v));
+                let e = load(&p).expect_err(&format!("{k}={v:?} akzeptiert"));
+                assert!(e.contains(k) && e.contains("leer"), "{k}: {e}");
+            }
+        }
+        // Das Thema darf leer sein.
+        let mut p = MIN.to_vec();
+        p.push(("NEWSLETTER_TOPIC", " "));
+        assert_eq!(load(&p).unwrap().texts.topic, "");
     }
 
     #[test]

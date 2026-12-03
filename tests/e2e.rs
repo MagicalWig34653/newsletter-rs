@@ -381,3 +381,53 @@ async fn e_neuer_abmeldelink_per_mail() {
         .unwrap();
     assert_eq!(found["messages_count"], 0, "{found}");
 }
+
+#[tokio::test]
+async fn f_leere_texte_verhindern_den_start() {
+    for k in [
+        "NEWSLETTER_SIGNUP_HEADING",
+        "NEWSLETTER_SIGNUP_INTRO",
+        "NEWSLETTER_SIGNUP_BUTTON",
+        "NEWSLETTER_SENDER_NAME",
+    ] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_newsletter"));
+        cmd.env_clear()
+            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{}", free_port()))
+            .env("DATABASE_URL", "mysql://u:p@127.0.0.1:1/nl")
+            .env("SMTP_FROM", "newsletter@example.test")
+            .env(k, " ");
+        let mut child = Proc(
+            cmd.stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("Programm starten"),
+        );
+        let mut st = None;
+        for _ in 0..100 {
+            if let Some(s) = child.0.try_wait().unwrap() {
+                st = Some(s);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let st = st.unwrap_or_else(|| panic!("{k} leer: Programm läuft weiter"));
+        assert!(!st.success(), "{k} leer: Exit-Code {st}");
+        let mut out = String::new();
+        use std::io::Read;
+        child
+            .0
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut out)
+            .unwrap();
+        child
+            .0
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut out)
+            .unwrap();
+        assert!(out.contains(k) && out.contains("leer"), "{k}: {out}");
+    }
+}
