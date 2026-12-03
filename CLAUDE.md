@@ -19,3 +19,5 @@
 - `make e2e` – E2E-Tests (Rust und Browser) mit eigenen Containern `newsletter-rs-e2e-*`
 - `make bilder` – Screenshots aller Seitenzustände nach `docs/bilder/stufe1/`
 - `make image` – Multi-Arch-Build ohne Push
+- `newsletter campaign …` – internes Unterkommando für Newsletter (anlegen, testen, freigeben, Bericht); nur gegen
+  Mailpit und Testdaten verwenden

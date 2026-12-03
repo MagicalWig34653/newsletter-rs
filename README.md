@@ -94,6 +94,49 @@ z. B. in einer Umgebungsdatei auf dem Server; hier stehen nur neutrale Beispielw
 
 Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
 
+## Versand
+
+Ein Newsletter wird als Entwurf angelegt, kann als Test-Mail an eine einzelne Adresse gehen und wird dann
+freigegeben. Die Freigabe legt für jeden Kontakt mit Status `subscribed` genau eine Sendung an (eindeutig je
+Newsletter und Kontakt; ein zweiter Aufruf ändert nichts). Ein Hintergrund-Task im Programm arbeitet die
+wartenden Sendungen ab. Eine öffentliche HTTP-Schnittstelle dafür gibt es noch nicht; gesteuert wird über ein
+internes Unterkommando mit derselben Konfiguration wie das Programm:
+
+```sh
+newsletter campaign create --subject "Betreff" --text text.txt [--html text.html]   # gibt die ID aus
+newsletter campaign update ID --subject "Betreff" --text text.txt [--html text.html] # nur Entwürfe
+newsletter campaign test ID pruefer@example.test   # Test-Mail an genau eine Adresse, ändert nichts
+newsletter campaign approve ID                     # freigeben, gibt die Zahl der Sendungen aus
+newsletter campaign pause ID | resume ID           # anhalten, fortsetzen
+newsletter campaign report ID                      # Bericht als JSON
+```
+
+Jeder Empfänger bekommt eine eigene Mail: Text (`text/plain`), mit HTML-Fassung als `multipart/alternative`.
+Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt `List-Unsubscribe` und
+`List-Unsubscribe-Post`. Wer sich nach der Freigabe abmeldet, wird übersprungen (Status `skipped`).
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `NEWSLETTER_SEND_PER_MINUTE` | `10` | Höchstens so viele Mails je Minute; `0` = keine Grenze |
+| `NEWSLETTER_SEND_PER_HOUR` | `60` | je Stunde; `0` = keine Grenze |
+| `NEWSLETTER_SEND_PER_DAY` | `500` | je 24 Stunden; `0` = keine Grenze |
+| `NEWSLETTER_SEND_MAX_ATTEMPTS` | `4` | Versuche je Empfänger bei vorübergehenden Fehlern |
+| `NEWSLETTER_SEND_POLL_MS` | `5000` | Abstand der Versanddurchläufe in Millisekunden |
+
+Die Werte oben sind neutrale Beispiele; die passenden Grenzen hängen vom Postausgang des Einsatzes ab.
+
+- **Drosselung:** Die Grenzen werden aus den Sendezeiten in der Datenbank berechnet (gleitende Fenster über
+  alle Newsletter) und gelten daher auch über Neustarts hinweg.
+- **Fehler:** Vorübergehende Fehler (SMTP 4xx, Verbindungsfehler) werden nach 1, 5 und dann je 30 Minuten
+  wiederholt, bis `NEWSLETTER_SEND_MAX_ATTEMPTS` erreicht ist. Endgültige Fehler (5xx) gelten sofort als
+  fehlgeschlagen. Der Bericht nennt Adresse und Fehlertext.
+- **Kein Doppelversand:** Ein Durchlauf läuft je Datenbank immer nur einmal gleichzeitig (benannte Sperre).
+  Jede Sendung wird vor dem Aufruf des Mailservers in einer eigenen Transaktion als `sending` markiert
+  (`SELECT … FOR UPDATE SKIP LOCKED`). Bricht das Programm mitten im Senden ab, bleibt sie in diesem Zustand;
+  nach 10 Minuten wird sie als fehlgeschlagen gemeldet („Versand unterbrochen … Zustellung unklar“) und
+  **nicht** erneut gesendet. Lieber einmal nicht zugestellt und gemeldet als doppelt.
+- Sind alle Sendungen erledigt, wechselt der Newsletter in den Status `done`.
+
 ## Entwicklung und Tests
 
 Voraussetzungen: Rust (stable), Node 24, Docker.
