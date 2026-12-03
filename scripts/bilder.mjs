@@ -6,6 +6,8 @@ import { join } from 'node:path';
 
 const BASE = process.env.BASE;
 const API = process.env.MAILPIT_API;
+// Zweite Instanz, deren Mailserver nicht erreichbar ist (für den Zustand „Störung“).
+const BASE_STOERUNG = process.env.BASE_STOERUNG;
 const OUT = process.env.OUT;
 mkdirSync(OUT, { recursive: true });
 
@@ -31,7 +33,7 @@ async function bild(page, name, titel) {
   await page.locator('h1', { hasText: titel }).waitFor();
   await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   const file = join(OUT, `${name}.png`);
-  await page.screenshot({ path: file, fullPage: true });
+  await page.screenshot({ path: file, fullPage: true, animations: 'disabled' });
   console.log('  ' + file);
 }
 
@@ -95,16 +97,51 @@ for (const [label, scheme] of Object.entries(schemes)) {
   await p.click('button[type=submit]');
   await bild(p, `abgemeldet-${label}`, 'Sie sind abgemeldet');
 
+  await p.goto(`${BASE}/abmelden?token=gibtsnicht`);
+  await bild(p, `abmeldelink-ungueltig-${label}`, 'Dieser Link ist nicht mehr gültig');
+  await p.fill('#email', email);
+  await p.click('button[type=submit]');
+  await bild(p, `abmeldelink-danke-${label}`, 'Bitte prüfen Sie Ihr Postfach');
+
+  await p.goto(`${BASE}/gibtsnicht`);
+  await bild(p, `seite-unbekannt-${label}`, 'Seite nicht gefunden');
+
+  // Zu viele Versuche: die Grenze von dieser Absender-IP aus ausschöpfen, dann über die Seite anmelden.
+  const d = await neueSeite(scheme, DESKTOP);
+  for (let i = 0; i < 5; i++) {
+    await d.request.post(`${BASE}/api/anmelden`, { data: { email: addr('viel'), einwilligung: true } });
+  }
+  await d.goto(`${BASE}/anmelden`);
+  await d.fill('#email', addr('drosselung'));
+  await d.click('#einwilligung');
+  await d.click('button[type=submit]');
+  await bild(d, `drosselung-${label}`, 'Einen Moment bitte');
+
+  const s = await neueSeite(scheme, DESKTOP);
+  await s.goto(`${BASE_STOERUNG}/anmelden`);
+  await s.fill('#email', addr('stoerung'));
+  await s.click('#einwilligung');
+  await s.click('button[type=submit]');
+  await bild(s, `stoerung-${label}`, 'Das hat leider nicht geklappt');
+
   const h = await neueSeite(scheme, HANDY);
   await h.goto(`${BASE}/anmelden`);
   await bild(h, `anmelden-${label}-handy`, 'Newsletter Anmeldung');
+  await h.fill('#email', addr('danke'));
+  await h.click('#einwilligung');
+  await h.click('button[type=submit]');
+  await bild(h, `anmelden-danke-${label}-handy`, 'Bitte prüfen Sie Ihr Postfach');
   const b2 = await bestaetigungsLink(h);
   await h.goto(b2.url);
   await bild(h, `bestaetigen-${label}-handy`, 'Anmeldung bestätigen');
   await h.click('button[type=submit]');
-  await h.locator('h1', { hasText: 'Sie sind angemeldet' }).waitFor();
+  await bild(h, `bestaetigt-${label}-handy`, 'Sie sind angemeldet');
   await h.goto(link(await mail(b2.email, 'Willkommen'), '/abmelden'));
   await bild(h, `abmelden-${label}-handy`, 'Newsletter abbestellen');
+  await h.click('button[type=submit]');
+  await bild(h, `abgemeldet-${label}-handy`, 'Sie sind abgemeldet');
+  await h.goto(`${BASE}/abmelden?token=gibtsnicht`);
+  await bild(h, `abmeldelink-ungueltig-${label}-handy`, 'Dieser Link ist nicht mehr gültig');
 }
 
 await browser.close();
