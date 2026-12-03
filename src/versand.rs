@@ -64,6 +64,8 @@ pub struct Settings {
     pub max_attempts: u32,
     pub public_url: String,
     pub sender_name: String,
+    /// Empfänger der Rückmeldung, sobald ein Newsletter fertig verschickt ist.
+    pub report_to: Vec<String>,
 }
 
 /// Endgültig fehlgeschlagene Sendung.
@@ -161,20 +163,23 @@ impl Store {
         Ok(n)
     }
 
-    /// Merkt sich die Fassung, die eben als Test-Mail verschickt wurde, und liefert den Freigabe-Code.
+    /// Merkt sich die Fassung, die gleich als Test-Mail verschickt wird, mit einem neuen zufälligen
+    /// Freigabe-Code und liefert diesen.
     pub async fn mark_tested(&self, c: &Campaign) -> Result<String, StoreError> {
-        let h = fingerprint(c);
-        sqlx::query("UPDATE campaigns SET tested_hash = ? WHERE id = ?")
-            .bind(&h)
+        use rand::Rng;
+        let code = format!("{:06}", rand::rng().random_range(0..1_000_000));
+        sqlx::query("UPDATE campaigns SET tested_hash = ?, test_code = ? WHERE id = ?")
+            .bind(fingerprint(c))
+            .bind(&code)
             .bind(c.id)
             .execute(self.pool())
             .await?;
-        Ok(code(&h))
+        Ok(code)
     }
 
-    /// Freigabe nur für genau die zuletzt getestete Fassung: `freigabe_code` muss zum Code der letzten
-    /// Test-Mail passen, und der Inhalt darf sich seitdem nicht geändert haben. Liefert die Zahl der
-    /// Sendungen. Anders als [`Store::approve_campaign`] ist eine zweite Freigabe ein Fehler.
+    /// Freigabe nur für genau die zuletzt getestete Fassung: `freigabe_code` muss der Code aus der
+    /// letzten Test-Mail sein, und der Inhalt darf sich seitdem nicht geändert haben. Liefert die Zahl
+    /// der Sendungen. Anders als [`Store::approve_campaign`] ist eine zweite Freigabe ein Fehler.
     pub async fn approve_tested_campaign(
         &self,
         id: u64,
@@ -185,31 +190,53 @@ impl Store {
         let c = lock_campaign(&mut tx, id).await?;
         if c.status != "draft" {
             return Err(StoreError::State(format!(
-                "Newsletter {id} ist schon freigegeben (Zustand {:?})",
-                c.status
+                "Newsletter {id} ist schon freigegeben ({}).",
+                zustand(&c.status)
             )));
         }
-        let tested: Option<String> =
-            sqlx::query_scalar("SELECT tested_hash FROM campaigns WHERE id = ?")
+        let (tested, test_code): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT tested_hash, test_code FROM campaigns WHERE id = ?")
                 .bind(id)
                 .fetch_one(&mut *tx)
                 .await?;
-        let aktuell = fingerprint(&c);
-        if tested.as_deref() != Some(aktuell.as_str()) {
+        if tested.as_deref() != Some(fingerprint(&c).as_str()) {
             return Err(StoreError::State(
-                "Die aktuelle Fassung wurde noch nicht als Test-Mail verschickt. Erst eine Test-Mail senden \
-                 und von der Person ansehen und freigeben lassen."
+                "Die aktuelle Fassung wurde noch nicht als Test-Mail verschickt. Erst eine Test-Mail senden; \
+                 der Freigabe-Code steht in der Test-Mail."
                     .into(),
             ));
         }
-        if freigabe_code.trim() != code(&aktuell) {
+        let eingabe: String = freigabe_code
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        if test_code.as_deref() != Some(eingabe.as_str()) {
             return Err(StoreError::State(
-                "Der Freigabe-Code passt nicht zur letzten Test-Mail.".into(),
+                "Der Freigabe-Code passt nicht. Er steht oben in der letzten Test-Mail.".into(),
             ));
         }
         let n = approve_locked(&mut tx, id, now).await?;
         tx.commit().await?;
         Ok(n)
+    }
+
+    /// Zahl der angemeldeten Kontakte, also der Empfänger bei einer Freigabe jetzt.
+    pub async fn count_subscribed(&self) -> Result<u64, StoreError> {
+        let n: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE status = 'subscribed'")
+                .fetch_one(self.pool())
+                .await?;
+        Ok(n as u64)
+    }
+
+    /// Die letzten `limit` Newsletter, neueste zuerst.
+    pub async fn list_campaigns(&self, limit: u32) -> Result<Vec<Campaign>, StoreError> {
+        Ok(sqlx::query_as::<_, Campaign>(sqlx::AssertSqlSafe(
+            SELECT_CAMPAIGN.replace("WHERE id = ?", "ORDER BY id DESC LIMIT ?"),
+        ))
+        .bind(limit)
+        .fetch_all(self.pool())
+        .await?)
     }
 
     /// Hält den Versand an (nur freigegebene oder laufende Newsletter).
@@ -227,16 +254,27 @@ impl Store {
         let c = self.campaign(id).await?;
         if !from.contains(&c.status.as_str()) {
             return Err(StoreError::State(format!(
-                "nicht möglich im Zustand {:?}",
-                c.status
+                "Nicht möglich: Newsletter {id} ist {}.",
+                zustand(&c.status)
             )));
         }
-        sqlx::query("UPDATE campaigns SET status = ? WHERE id = ? AND status = ?")
+        // In einem Schritt gegen alle erlaubten Zustände: Wechselt der Versand gerade von
+        // „freigegeben“ auf „im Versand“, greift das Anhalten trotzdem.
+        // `from` hat ein oder zwei Einträge; beim einen steht er zweimal in der Liste.
+        let r = sqlx::query("UPDATE campaigns SET status = ? WHERE id = ? AND status IN (?, ?)")
             .bind(to)
             .bind(id)
-            .bind(&c.status)
+            .bind(from[0])
+            .bind(from[from.len() - 1])
             .execute(self.pool())
             .await?;
+        if r.rows_affected() == 0 {
+            let jetzt = self.campaign(id).await?;
+            return Err(StoreError::State(format!(
+                "Nicht möglich: Newsletter {id} ist {}.",
+                zustand(&jetzt.status)
+            )));
+        }
         Ok(())
     }
 
@@ -321,6 +359,17 @@ async fn approve_locked(
     id: u64,
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
+    let angemeldet: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE status = 'subscribed'")
+            .fetch_one(&mut **tx)
+            .await?;
+    if angemeldet == 0 {
+        return Err(StoreError::State(
+            "Es gibt noch keine angemeldeten Kontakte, an die der Newsletter gehen könnte. Er bleibt \
+             Entwurf; erst Kontakte importieren oder Anmeldungen abwarten."
+                .into(),
+        ));
+    }
     let n = sqlx::query(
         "INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) \
          SELECT ?, id, 'pending', ? FROM contacts WHERE status = 'subscribed' ORDER BY id",
@@ -359,9 +408,21 @@ pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// Kurzer, vorlesbarer Code aus einem Fingerabdruck.
+/// Kurzer Code aus einem Fingerabdruck.
 pub fn code(fingerprint: &str) -> String {
     fingerprint[..12].to_string()
+}
+
+/// Zustand eines Newsletters in Worten.
+pub fn zustand(status: &str) -> &str {
+    match status {
+        "draft" => "Entwurf",
+        "approved" => "freigegeben, Versand beginnt",
+        "sending" => "im Versand",
+        "paused" => "angehalten",
+        "done" => "fertig verschickt",
+        x => x,
+    }
 }
 
 fn check_subject(subject: &str) -> Result<(), StoreError> {
@@ -374,18 +435,20 @@ fn check_subject(subject: &str) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Sendet den Newsletter als Test an genau eine Adresse; ändert keinen Zustand. Liefert die
-/// verschickte Fassung.
+/// Sendet den Newsletter als Test an genau eine Adresse; legt keine Sendungen an. Oben in der Mail
+/// stehen ein neuer Freigabe-Code für genau diese Fassung und die Zahl der Empfänger bei Freigabe;
+/// der Abmelde-Link ist durch einen Hinweis ersetzt. Liefert die Fassung und die Empfängerzahl.
 pub async fn send_test(
     store: &Store,
     mailer: &dyn Mailer,
     s: &Settings,
     id: u64,
     to: &str,
-) -> Result<Campaign, String> {
+) -> Result<(Campaign, u64), String> {
     to.parse::<lettre::Address>()
         .map_err(|e| format!("Adresse ungültig: {e}"))?;
     let c = store.campaign(id).await.map_err(|e| e.to_string())?;
+    let empfaenger = store.count_subscribed().await.map_err(|e| e.to_string())?;
     let probe = Contact {
         id: 0,
         email: to.to_string(),
@@ -401,11 +464,81 @@ pub async fn send_test(
         unsubscribe_token: Some("test".into()),
     };
     let mut m = crate::mailer::campaign_mail(&s.sender_name, &c, &probe, &s.public_url);
+    let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
-    // Der Abmelde-Link der Test-Mail führt ins Leere; keine List-Unsubscribe-Kopfzeilen.
+    let folge = if empfaenger == 0 {
+        "Zurzeit gibt es keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
+            .to_string()
+    } else {
+        format!("Bei Freigabe geht dieser Newsletter an {empfaenger} angemeldete Empfänger.")
+    };
+    let hinweis = format!(
+        "TEST-MAIL – nur zur Prüfung, noch nicht verschickt.\n{folge}\n\
+         Freigabe-Code: {code} – zum Versand an alle diesen Code im Chat nennen. Er gilt nur für \
+         genau diese Fassung.\n\
+         Der Abmelde-Link unten steht nur im echten Newsletter."
+    );
+    // Statt eines Links, der ins Leere führt, ein Hinweis; keine List-Unsubscribe-Kopfzeilen.
+    let (link, _) = crate::links::unsubscribe(&s.public_url, "test");
+    let ersatz = "(persönlicher Abmelde-Link – steht nur im echten Newsletter)";
+    m.body = format!(
+        "{hinweis}\n{}\n\n{}",
+        "=".repeat(60),
+        m.body.replace(&link, ersatz)
+    );
+    m.html = m.html.map(|h| {
+        let h = h.replace(
+            &format!("<a href=\"{link}\">Newsletter abbestellen</a>"),
+            &format!("Newsletter abbestellen {ersatz}"),
+        );
+        let kasten = format!(
+            "<div style=\"border:2px solid #b45309;background:#fffbeb;color:#1f2937;padding:12px 16px;\
+             margin:0 0 24px;font-family:sans-serif;font-size:15px;line-height:1.5\">{}</div>",
+            hinweis
+                .lines()
+                .map(|l| l.replace('&', "&amp;").replace('<', "&lt;"))
+                .collect::<Vec<_>>()
+                .join("<br>")
+        );
+        match h.to_ascii_lowercase().find("<body") {
+            Some(i) => match h[i..].find('>') {
+                Some(e) => format!("{}{kasten}{}", &h[..i + e + 1], &h[i + e + 1..]),
+                None => format!("{kasten}{h}"),
+            },
+            None => format!("{kasten}{h}"),
+        }
+    });
     m.headers.clear();
     mailer.send(m).await.map_err(|e| e.to_string())?;
-    Ok(c)
+    Ok((c, empfaenger))
+}
+
+/// Rückmeldung nach dem Versand: Zahlen und nicht erreichbare Adressen mit Grund.
+pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> crate::mailer::Mail {
+    let mut body = format!(
+        "Guten Tag,\n\nder Newsletter „{}“ ist fertig verschickt.\n\n\
+         Gesendet: {} von {}\n\
+         Übersprungen (inzwischen abgemeldet): {}\n\
+         Nicht erreichbar: {}\n",
+        c.subject,
+        r.sent,
+        r.total,
+        r.skipped,
+        r.failed.len()
+    );
+    for f in &r.failed {
+        body.push_str(&format!("- {} ({})\n", f.email, f.error));
+    }
+    body.push_str(&format!(
+        "\nDiese Rückmeldung kommt automatisch vom Newsletter-System von {sender_name}.\n"
+    ));
+    crate::mailer::Mail {
+        to: to.to_string(),
+        subject: format!("Versand abgeschlossen: {}", c.subject),
+        body,
+        headers: vec![],
+        html: None,
+    }
 }
 
 /// Ein Durchlauf des Versands: arbeitet fällige Sendungen ab, bis nichts mehr fällig ist oder eine
@@ -533,15 +666,36 @@ async fn pass(
         q.bind(did).execute(pool).await?;
     }
 
-    // Newsletter ohne offene Sendungen sind erledigt.
-    sqlx::query(
-        "UPDATE campaigns c SET c.status = 'done', c.finished_at = ? \
-         WHERE c.status IN ('approved', 'sending') AND NOT EXISTS \
+    // Newsletter ohne offene Sendungen sind erledigt; jeder bekommt genau einmal eine Rückmeldung
+    // (der Durchlauf läuft unter der benannten Sperre, der Wechsel auf 'done' nur einmal).
+    let fertig: Vec<u64> = sqlx::query_scalar(
+        "SELECT c.id FROM campaigns c WHERE c.status IN ('approved', 'sending') AND NOT EXISTS \
          (SELECT 1 FROM deliveries d WHERE d.campaign_id = c.id AND d.status IN ('pending', 'sending'))",
     )
-    .bind(millis(now))
-    .execute(pool)
+    .fetch_all(pool)
     .await?;
+    for cid in fertig {
+        let r = sqlx::query(
+            "UPDATE campaigns SET status = 'done', finished_at = ? WHERE id = ? AND status IN ('approved', 'sending')",
+        )
+        .bind(millis(now))
+        .bind(cid)
+        .execute(pool)
+        .await?;
+        if r.rows_affected() == 0 {
+            continue;
+        }
+        let c = store.campaign(cid).await?;
+        let bericht = store.report(cid).await?;
+        for to in &s.report_to {
+            if let Err(e) = mailer
+                .send(report_mail(&s.sender_name, to, &c, &bericht))
+                .await
+            {
+                tracing::warn!("Rückmeldung zu Newsletter {cid} an {to}: {e}");
+            }
+        }
+    }
     Ok(sent)
 }
 

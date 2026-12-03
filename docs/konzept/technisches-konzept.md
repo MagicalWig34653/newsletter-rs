@@ -23,7 +23,7 @@ Umgebungsvariablen und liegt außerhalb des Repos.
 | Mailer | `src/mailer.rs` | Mails bauen, SMTP über lettre | gebaut |
 | Import | `src/import.rs` | Mailchimp-CSV lesen, zusammenführen, abgleichen | gebaut |
 | Oberfläche | `frontend/` | Svelte 5 + Tailwind, beim Build ins Programm eingebettet | gebaut |
-| MCP-Schnittstelle | – | Bedienung durch Claude (Import, Test-Mail, Freigabe, Bericht) | **geplant** |
+| MCP-Schnittstelle | `src/mcp.rs` | Bedienung durch Claude (Entwurf, Test-Mail, Freigabe, Anhalten, Bericht, Liste, Import), `newsletter mcp` über stdio | gebaut |
 | Mitarbeiter-Oberfläche | – | Mitarbeiter pflegen Empfänger-Adressen; Rechte über Benutzergruppen, Passwort-Reset | **geplant** (Abschnitt 2.3) |
 
 ### 1.1 Anmeldung und Double-Opt-in
@@ -40,8 +40,8 @@ Umgebungsvariablen und liegt außerhalb des Repos.
 ### 1.2 Versand
 
 1. `newsletter campaign create` legt einen Entwurf an (Text, optional HTML); `campaign test ID ADRESSE` schickt
-   genau eine Test-Mail und ändert nichts.
-2. `campaign approve ID` legt in einer Transaktion je Kontakt mit Status `subscribed` genau eine Sendung an
+   genau eine Test-Mail; oben darin stehen die Empfängerzahl und ein zufälliger Freigabe-Code für genau diese Fassung.
+2. `campaign approve ID CODE` (nur mit diesem Code, nicht bei leerem Verteiler) legt in einer Transaktion je Kontakt mit Status `subscribed` genau eine Sendung an
    (`src/versand.rs:153-180`); der eindeutige Schlüssel `deliveries_once` verhindert Doppelte
    (`migrations/0003_campaigns.sql:26`). Ein zweiter Aufruf ändert nichts.
 3. Der Versand-Task läuft alle `NEWSLETTER_SEND_POLL_MS` (`src/versand.rs:454-468`). Je Datenbank läuft nur ein

@@ -33,6 +33,9 @@ fn versand_settings(cfg: &Config) -> versand::Settings {
         max_attempts: cfg.sending.max_attempts,
         public_url: cfg.public_url.clone(),
         sender_name: cfg.sender_name.clone(),
+        report_to: newsletter::mcp::adressliste(
+            &std::env::var("NEWSLETTER_REPORT_TO").unwrap_or_default(),
+        ),
     }
 }
 
@@ -91,8 +94,8 @@ async fn run() -> Result<(), Fehler> {
 const HILFE: &str = "Aufruf:
   newsletter campaign create --subject BETREFF --text DATEI [--html DATEI]   Entwurf anlegen, gibt die ID aus
   newsletter campaign update ID --subject BETREFF --text DATEI [--html DATEI] Entwurf ändern
-  newsletter campaign test ID ADRESSE    Test-Mail an genau diese Adresse
-  newsletter campaign approve ID         Freigeben (legt die Sendungen an), gibt deren Zahl aus
+  newsletter campaign test ID ADRESSE    Test-Mail an genau diese Adresse; oben darin steht der Freigabe-Code
+  newsletter campaign approve ID CODE    Freigeben mit dem Code der letzten Test-Mail, gibt die Zahl der Sendungen aus
   newsletter campaign pause ID           Versand anhalten
   newsletter campaign resume ID          Versand fortsetzen
   newsletter campaign report ID          Bericht als JSON";
@@ -137,8 +140,17 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
             let to = args.get(2).ok_or(format!("Adresse fehlt\n{HILFE}"))?;
             let mailer = SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?;
             versand::send_test(&store, &mailer, &versand_settings(cfg), id(1)?, to).await?;
+            eprintln!("Test-Mail verschickt; der Freigabe-Code steht oben in der Test-Mail.");
         }
-        Some("approve") => println!("{}", store.approve_campaign(id(1)?, now).await?),
+        Some("approve") => {
+            let code = args.get(2).ok_or(format!(
+                "Freigabe-Code fehlt: er steht oben in der letzten Test-Mail\n{HILFE}"
+            ))?;
+            println!(
+                "{}",
+                store.approve_tested_campaign(id(1)?, code, now).await?
+            );
+        }
         Some("pause") => store.pause_campaign(id(1)?).await?,
         Some("resume") => store.resume_campaign(id(1)?).await?,
         Some("report") => println!("{}", serde_json::to_string(&store.report(id(1)?).await?)?),
@@ -153,7 +165,7 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
         store: Store::connect(&cfg.database_url).await?,
         mailer: Arc::new(SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?),
         settings: versand_settings(cfg),
-        pruefadressen: newsletter::mcp::pruefadressen(
+        pruefadressen: newsletter::mcp::adressliste(
             &std::env::var("NEWSLETTER_MCP_TEST_ADDRESSES").unwrap_or_default(),
         ),
         import_dir: std::env::var_os("NEWSLETTER_MCP_IMPORT_DIR")

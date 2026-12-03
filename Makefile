@@ -5,7 +5,7 @@ PLATFORM   ?= linux/arm64
 SMOKE_IMAGE ?= newsletter-rs:abnahme
 TEST_DB    ?= newsletter-rs-test-mariadb
 
-.PHONY: frontend test e2e bilder image image-lokal smoke image-aufraeumen
+.PHONY: frontend test e2e bilder bilder-assistent image image-lokal smoke image-aufraeumen
 
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run check && npm run build
@@ -22,6 +22,10 @@ e2e: frontend
 
 bilder: frontend
 	scripts/bilder.sh
+
+# Ablauf mit dem Assistenten: Bilder der echten Mails und Mitschnitt der Antworten.
+bilder-assistent: frontend
+	scripts/bilder-assistent.sh
 
 # Multi-Arch-Build ohne Push.
 image:

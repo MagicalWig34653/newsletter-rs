@@ -54,6 +54,7 @@ fn settings(limits: Limits) -> Settings {
         max_attempts: 4,
         public_url: PUBLIC.into(),
         sender_name: "Beispielpraxis".into(),
+        report_to: vec![],
     }
 }
 
@@ -207,6 +208,7 @@ async fn entwurf_aendern_nur_vor_der_freigabe() {
     assert_eq!(c.subject, "Neuer Betreff");
     assert_eq!(c.body_html.as_deref(), Some("<p>Text</p>"));
     assert_eq!(c.status, "draft");
+    kontakte(&st, 1).await;
     st.approve_campaign(id, t0()).await.unwrap();
     assert!(st.update_campaign(id, "x", "y", None).await.is_err());
 }
@@ -413,6 +415,37 @@ async fn anhalten_und_fortsetzen() {
 }
 
 #[tokio::test]
+async fn anhalten_gleichzeitig_mit_versandbeginn_haelt_wirklich_an() {
+    // Der Versand setzt „freigegeben“ auf „im Versand“, während das Anhalten läuft.
+    // Das Anhalten darf dann nicht still ins Leere gehen und trotzdem Erfolg melden.
+    let st = testdb::fresh().await;
+    kontakte(&st, 2).await;
+    let id = neuer_newsletter(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    let mut tx = st.pool().begin().await.unwrap();
+    sqlx::query("SELECT id FROM campaigns WHERE id = ? FOR UPDATE")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let st2 = st.clone();
+    let anhalten = tokio::spawn(async move { st2.pause_campaign(id).await });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    sqlx::query("UPDATE campaigns SET status = 'sending' WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let ergebnis = anhalten.await.unwrap();
+    let status = st.campaign(id).await.unwrap().status;
+    assert!(
+        ergebnis.is_ok() && status == "paused",
+        "Anhalten meldet {ergebnis:?}, Zustand ist {status}"
+    );
+}
+
+#[tokio::test]
 async fn abgebrochener_versand_wird_nicht_wiederholt() {
     let st = testdb::fresh().await;
     kontakte(&st, 2).await;
@@ -514,4 +547,96 @@ async fn bereinigte_bekommen_nie_einen_newsletter() {
     assert_eq!(m.an(), vec!["k0@example.test", "k1@example.test"]);
     let r = st.report(id).await.unwrap();
     assert_eq!((r.total, r.sent, r.skipped, r.pending), (3, 2, 1, 0));
+}
+
+#[tokio::test]
+async fn freigabe_ohne_angemeldete_wird_abgelehnt_und_bleibt_entwurf() {
+    let st = testdb::fresh().await;
+    kontakt(&st, "weg@example.test", "unsubscribed").await;
+    kontakt(&st, "wartend@example.test", "pending").await;
+    let id = neuer_newsletter(&st).await;
+    let e = st.approve_campaign(id, t0()).await.unwrap_err().to_string();
+    assert!(e.contains("keine angemeldeten Kontakte"), "{e}");
+    let m = MemMailer::default();
+    versand::run_once(&st, &m, &settings(ohne_grenze()), t0())
+        .await
+        .unwrap();
+    assert_eq!(st.campaign(id).await.unwrap().status, "draft");
+    assert!(status_der_sendungen(&st, id).await.is_empty());
+    // Sobald es Angemeldete gibt, klappt die Freigabe desselben Entwurfs.
+    kontakte(&st, 1).await;
+    assert_eq!(st.approve_campaign(id, t0()).await.unwrap(), 1);
+}
+
+/// Freigabe-Code aus dem Text einer Test-Mail.
+fn code_aus(text: &str) -> String {
+    let i = text.find("Freigabe-Code: ").expect("kein Freigabe-Code") + "Freigabe-Code: ".len();
+    text[i..].chars().take_while(char::is_ascii_digit).collect()
+}
+
+#[tokio::test]
+async fn test_mail_traegt_code_empfaengerzahl_und_keinen_toten_abmeldelink() {
+    let st = testdb::fresh().await;
+    kontakte(&st, 2).await;
+    kontakt(&st, "weg@example.test", "unsubscribed").await;
+    let id = neuer_newsletter(&st).await;
+    let m = MemMailer::default();
+    let s = settings(ohne_grenze());
+    let (_, empfaenger) = versand::send_test(&st, &m, &s, id, "pruefer@example.test")
+        .await
+        .unwrap();
+    assert_eq!(empfaenger, 2);
+    let mail = m.sent.lock().unwrap()[0].clone();
+    let code = code_aus(&mail.body);
+    assert_eq!(code.len(), 6, "{}", mail.body);
+    assert!(
+        mail.body.contains("an 2 angemeldete Empfänger"),
+        "{}",
+        mail.body
+    );
+    assert!(!mail.body.contains("token=test"), "{}", mail.body);
+    assert!(
+        mail.body.contains("nur im echten Newsletter"),
+        "{}",
+        mail.body
+    );
+    let e = st
+        .approve_tested_campaign(id, "000000", t0())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("Freigabe-Code"), "{e}");
+    assert_eq!(
+        st.approve_tested_campaign(id, &code, t0()).await.unwrap(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn rueckmeldung_nach_dem_versand_genau_einmal() {
+    let st = testdb::fresh().await;
+    kontakte(&st, 2).await;
+    let id = neuer_newsletter(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    let m = MemMailer::default();
+    let mut s = settings(ohne_grenze());
+    s.report_to = vec!["bericht@example.test".into()];
+    versand::run_once(&st, &m, &s, t0()).await.unwrap();
+    versand::run_once(&st, &m, &s, t0()).await.unwrap();
+    let berichte: Vec<Mail> = m
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|x| x.to == "bericht@example.test")
+        .cloned()
+        .collect();
+    assert_eq!(berichte.len(), 1, "{berichte:?}");
+    assert!(
+        berichte[0].subject.contains("Neuigkeiten"),
+        "{}",
+        berichte[0].subject
+    );
+    assert!(berichte[0].body.contains("2 von 2"), "{}", berichte[0].body);
+    assert!(berichte[0].headers.is_empty());
 }
