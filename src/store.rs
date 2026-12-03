@@ -244,6 +244,17 @@ impl Store {
         Ok(c)
     }
 
+    /// Kontakt einer angemeldeten Adresse (für einen neuen Abmelde-Link); sonst `NotFound`.
+    pub async fn subscribed_by_email(&self, email: &str) -> Result<Contact, StoreError> {
+        sqlx::query_as::<_, Contact>(select_contact!(
+            "email_norm = LOWER(?) AND status = 'subscribed'"
+        ))
+        .bind(email)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(StoreError::NotFound)
+    }
+
     pub async fn contact_by_email(&self, email: &str) -> Result<Contact, StoreError> {
         sqlx::query_as::<_, Contact>(select_contact!("email_norm = LOWER(?)"))
             .bind(email)

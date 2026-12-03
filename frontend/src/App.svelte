@@ -16,6 +16,8 @@
     | 'bestaetigt'
     | 'abmelden'
     | 'abgemeldet'
+    | 'abmeldelink'
+    | 'abmeldelink-danke'
     | 'link-ungueltig'
     | 'zuviele'
     | 'stoerung'
@@ -29,6 +31,8 @@
     bestaetigt: 'Sie sind angemeldet',
     abmelden: 'Newsletter abbestellen',
     abgemeldet: 'Sie sind abgemeldet',
+    abmeldelink: 'Newsletter abbestellen',
+    'abmeldelink-danke': 'Bitte prüfen Sie Ihr Postfach',
     'link-ungueltig': 'Dieser Link ist nicht mehr gültig',
     zuviele: 'Einen Moment bitte',
     stoerung: 'Das hat leider nicht geklappt',
@@ -80,6 +84,9 @@
     if (pfad === '/anmelden') {
       await einst;
       zeige('anmelden');
+    } else if (pfad === '/abmelden' && !token) {
+      await einst;
+      zeige('abmeldelink');
     } else if (pfad === '/bestaetigen' || pfad === '/abmelden') {
       const a = pfad === '/bestaetigen' ? 'bestaetigen' : 'abmelden';
       const [r] = await Promise.all([api('GET', `/api/${a}?token=${encodeURIComponent(token)}`), einst]);
@@ -105,12 +112,29 @@
     });
     sendet = false;
     if (r.status === 200) zeige('danke');
-    else if (r.status === 422 || r.status === 400) {
-      fehler = String(r.daten.fehler ?? 'Bitte versuchen Sie es noch einmal.');
-      fehlerFeld = String(r.daten.feld ?? 'email');
-      await tick();
-      document.getElementById('fehler')?.focus();
-    } else if (r.status === 429) zeige('zuviele');
+    else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
+    else if (r.status === 429) zeige('zuviele');
+    else zeige('stoerung');
+  }
+
+  async function fehlerZeigen(daten: Record<string, unknown>) {
+    fehler = String(daten.fehler ?? 'Bitte versuchen Sie es noch einmal.');
+    fehlerFeld = String(daten.feld ?? 'email');
+    await tick();
+    document.getElementById('fehler')?.focus();
+  }
+
+  async function linkAnfordern(e: SubmitEvent) {
+    e.preventDefault();
+    if (sendet) return;
+    sendet = true;
+    fehler = '';
+    fehlerFeld = '';
+    const r = await api('POST', '/api/abmeldelink', { email: email.trim(), website });
+    sendet = false;
+    if (r.status === 200) zeige('abmeldelink-danke');
+    else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
+    else if (r.status === 429) zeige('zuviele');
     else zeige('stoerung');
   }
 
@@ -142,6 +166,53 @@
   const newsletterVon = $derived(absender ? `den Newsletter von ${absender}` : 'unseren Newsletter');
 </script>
 
+{#snippet fehlerHinweis()}
+  {#if fehler}
+    <Alert
+      variant="destructive"
+      id="fehler"
+      tabindex={-1}
+      class="mb-5 rounded-md border-0 border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold"
+    >
+      <AlertDescription class="text-base font-semibold text-pretty text-destructive">{fehler}</AlertDescription>
+    </Alert>
+  {/if}
+{/snippet}
+
+{#snippet emailFeld()}
+  <div>
+    <Label for="email" class="mb-2 block text-[1.0625rem] leading-normal font-semibold">Ihre E-Mail-Adresse</Label>
+    <Input
+      type="email"
+      id="email"
+      name="email"
+      bind:value={email}
+      required
+      maxlength={254}
+      autocomplete="email"
+      spellcheck={false}
+      aria-invalid={fehlerFeld === 'email' ? 'true' : undefined}
+      aria-describedby={fehlerFeld === 'email' ? 'fehler' : undefined}
+      class="h-[52px] rounded-md border-[1.5px] border-input bg-card px-3.5 text-[1.0625rem] md:text-[1.0625rem] dark:bg-card aria-invalid:border-2 aria-invalid:border-destructive dark:aria-invalid:border-destructive"
+    />
+  </div>
+{/snippet}
+
+{#snippet linkFormular(neu: boolean)}
+  <p class={absatz}>
+    Geben Sie Ihre E-Mail-Adresse ein, dann schicken wir Ihnen einen {neu ? 'neuen ' : ''}Link zum Abbestellen.
+  </p>
+  {@render fehlerHinweis()}
+  <form method="post" class="mt-7" onsubmit={linkAnfordern}>
+    {@render emailFeld()}
+    <div class="versteckt" aria-hidden="true">
+      <label for="website">Dieses Feld bitte leer lassen</label>
+      <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
+    </div>
+    <Button type="submit" class={`${knopf} mt-7`} disabled={sendet}>Link zum Abbestellen senden</Button>
+  </form>
+{/snippet}
+
 <main class="flex min-h-screen justify-center px-4 py-[clamp(16px,6vh,72px)]">
   <Card
     class="h-fit w-full max-w-xl gap-0 rounded-xl border border-border p-[clamp(24px,6vw,48px)] text-[1.0625rem] shadow-(--schatten) ring-0 [&>:last-child]:mb-0"
@@ -166,33 +237,9 @@
       <p class={absatz}>
         Haben Sie Interesse an Informationen zu unseren Veranstaltungen? Dann tragen Sie sich hier ein.
       </p>
-      {#if fehler}
-        <Alert
-          variant="destructive"
-          id="fehler"
-          tabindex={-1}
-          class="mb-5 rounded-md border-0 border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold"
-        >
-          <AlertDescription class="text-base font-semibold text-pretty text-destructive">{fehler}</AlertDescription>
-        </Alert>
-      {/if}
+      {@render fehlerHinweis()}
       <form method="post" action="/anmelden" class="mt-7" onsubmit={anmelden}>
-        <div>
-          <Label for="email" class="mb-2 block text-[1.0625rem] leading-normal font-semibold">Ihre E-Mail-Adresse</Label>
-          <Input
-            type="email"
-            id="email"
-            name="email"
-            bind:value={email}
-            required
-            maxlength={254}
-            autocomplete="email"
-            spellcheck={false}
-            aria-invalid={fehlerFeld === 'email' ? 'true' : undefined}
-            aria-describedby={fehlerFeld === 'email' ? 'fehler' : undefined}
-            class="h-[52px] rounded-md border-[1.5px] border-input bg-card px-3.5 text-[1.0625rem] md:text-[1.0625rem] dark:bg-card aria-invalid:border-2 aria-invalid:border-destructive dark:aria-invalid:border-destructive"
-          />
-        </div>
+        {@render emailFeld()}
         <div class="mt-6 mb-7 grid grid-cols-[auto_1fr] items-start gap-3.5">
           <Checkbox
             id="einwilligung"
@@ -248,12 +295,18 @@
         Möchten Sie den Newsletter später wieder erhalten? Dann können Sie sich jederzeit
         <a class={link} href="/anmelden">neu anmelden</a>.
       </p>
+    {:else if ansicht === 'abmeldelink'}
+      {@render linkFormular(false)}
+    {:else if ansicht === 'abmeldelink-danke'}
+      <p class={absatz}>
+        Wenn diese Adresse für unseren Newsletter angemeldet ist, haben wir Ihnen eine E-Mail mit einem Link zum
+        Abbestellen geschickt. Bitte klicken Sie auf den Link darin.
+      </p>
+      <p class={leise}>Keine E-Mail bekommen? Bitte schauen Sie auch im Spam-Ordner nach.</p>
     {:else if ansicht === 'link-ungueltig'}
       {#if art === 'abmelden'}
-        <p class={absatz}>
-          Wir können diesen Link zum Abbestellen leider nicht zuordnen. Bitte verwenden Sie den Link aus einer unserer
-          neueren E-Mails.
-        </p>
+        <p class={absatz}>Wir können diesen Link zum Abbestellen leider nicht zuordnen.</p>
+        {@render linkFormular(true)}
       {:else}
         <p class={absatz}>
           Haben Sie Ihre Anmeldung bereits bestätigt? Dann ist alles erledigt und Sie müssen nichts weiter tun.
@@ -262,8 +315,8 @@
           Ansonsten ist der Link abgelaufen (er gilt 7 Tage) oder wurde durch eine neuere E-Mail ersetzt. Sie können sich
           einfach noch einmal anmelden.
         </p>
+        <p><Button href="/anmelden" class={knopf}>Zur Newsletter Anmeldung</Button></p>
       {/if}
-      <p><Button href="/anmelden" class={knopf}>Zur Newsletter Anmeldung</Button></p>
     {:else if ansicht === 'zuviele'}
       <p class={absatz}>
         Von Ihrem Internetanschluss kamen gerade sehr viele Anmeldungen. Bitte versuchen Sie es in einer Minute erneut.

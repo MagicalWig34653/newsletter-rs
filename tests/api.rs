@@ -190,6 +190,7 @@ async fn seiten_der_oberflaeche_und_sicherheits_kopfzeilen() {
         "/anmelden?quelle=flyer",
         "/bestaetigen?token=x",
         "/abmelden?token=x",
+        "/abmelden",
     ] {
         let r = e.get(p).await;
         assert_eq!(r.status, 200, "{p}");
@@ -309,12 +310,9 @@ async fn anmeldung_ungueltige_eingaben() {
     );
     let r = e.post_json("/api/anmelden", form("kaputt")).await;
     assert_eq!(r.json()["feld"], "email");
-    assert!(
-        r.json()["fehler"]
-            .as_str()
-            .unwrap()
-            .starts_with("Bitte geben Sie eine gültige E-Mail-Adresse ein")
-    );
+    assert!(r.json()["fehler"].as_str().unwrap().starts_with(
+        "Bitte geben Sie eine gültige E-Mail-Adresse ein, zum Beispiel name@example.org."
+    ));
     let r = e
         .req(
             "POST",
@@ -652,4 +650,112 @@ async fn einwilligungsnachweis_mit_ip() {
     let c = e.contact("proxy@example.test").await;
     assert_eq!(c.signup_ip.as_deref(), Some("198.51.100.4"));
     assert_eq!(c.confirm_ip.as_deref(), Some("2001:db8::5"));
+}
+
+fn linkform(email: &str) -> Value {
+    json!({"email": email, "website": ""})
+}
+
+#[tokio::test]
+async fn abmeldelink_fuer_angemeldete_adresse() {
+    let e = env().await;
+    let c = e.subscribed("vergessen@example.test").await;
+    let vorher = e.sent().len();
+    let r = e
+        .post_json("/api/abmeldelink", linkform(" Vergessen@example.test "))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json(), json!({"ergebnis": "gesendet"}));
+    assert_eq!(r.headers["cache-control"], "no-store");
+    let sent = e.sent();
+    assert_eq!(sent.len(), vorher + 1);
+    let m = sent.last().unwrap();
+    assert_eq!(m.to, "vergessen@example.test");
+    assert_eq!(m.subject, "Newsletter abbestellen");
+    let (link, headers) =
+        newsletter::links::unsubscribe(PUBLIC, c.unsubscribe_token.as_deref().unwrap());
+    assert!(m.body.contains(&link), "{}", m.body);
+    assert_eq!(m.headers, headers);
+    assert_eq!(
+        e.contact("vergessen@example.test").await.status,
+        "subscribed",
+        "Anfordern allein meldet nicht ab"
+    );
+}
+
+#[tokio::test]
+async fn abmeldelink_ohne_auskunft_ueber_adressen() {
+    let e = env().await;
+    let angemeldet = {
+        e.subscribed("da@example.test").await;
+        e.post_json("/api/abmeldelink", linkform("da@example.test"))
+            .await
+    };
+    let n = e.sent().len();
+    e.signup_token("wartet@example.test").await;
+    let c = e.subscribed("weg@example.test").await;
+    e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.now())
+        .await
+        .unwrap();
+    let n2 = e.sent().len();
+    assert!(n2 > n);
+    for addr in [
+        "unbekannt@example.test",
+        "wartet@example.test",
+        "weg@example.test",
+    ] {
+        let r = e.post_json("/api/abmeldelink", linkform(addr)).await;
+        assert_eq!(
+            (r.status, &r.body),
+            (angemeldet.status, &angemeldet.body),
+            "{addr}"
+        );
+    }
+    let mut bot = linkform("da@example.test");
+    bot["website"] = json!("http://spam.example.test");
+    let r = e.post_json("/api/abmeldelink", bot).await;
+    assert_eq!(
+        (r.status, &r.body),
+        (angemeldet.status, &angemeldet.body),
+        "Honeypot"
+    );
+    assert_eq!(e.sent().len(), n2, "keine Mail");
+}
+
+#[tokio::test]
+async fn abmeldelink_ungueltige_adresse() {
+    let e = env().await;
+    for bad in ["", "keine-adresse", "a@localhost"] {
+        let r = e.post_json("/api/abmeldelink", linkform(bad)).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad:?}");
+        assert_eq!(r.json()["feld"], "email");
+        assert_eq!(
+            r.json()["fehler"],
+            "Bitte geben Sie eine gültige E-Mail-Adresse ein, zum Beispiel name@example.org."
+        );
+    }
+    assert!(e.sent().is_empty());
+}
+
+#[tokio::test]
+async fn abmeldelink_gedrosselt() {
+    let e = env_with(false, 5).await;
+    for i in 0..5 {
+        let r = e
+            .post_json("/api/abmeldelink", linkform(&format!("d{i}@example.test")))
+            .await;
+        assert_eq!(r.status, 200);
+    }
+    let r = e
+        .post_json("/api/abmeldelink", linkform("d9@example.test"))
+        .await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(r.json()["fehler"], "zuviele");
+    // Eigener Zähler: die Anmeldung bleibt möglich.
+    assert_eq!(
+        e.post_json("/api/anmelden", form("neu@example.test"))
+            .await
+            .status,
+        200
+    );
 }

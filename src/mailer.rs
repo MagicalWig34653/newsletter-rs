@@ -61,6 +61,28 @@ pub fn welcome_mail(sender_name: &str, contact: &Contact, public_url: &str) -> M
     }
 }
 
+/// Neuer Abmelde-Link auf Anfrage, mit List-Unsubscribe-Kopfzeilen.
+pub fn unsubscribe_link_mail(sender_name: &str, contact: &Contact, public_url: &str) -> Mail {
+    let (link, headers) = crate::links::unsubscribe(
+        public_url,
+        contact.unsubscribe_token.as_deref().unwrap_or_default(),
+    );
+    Mail {
+        to: contact.email.clone(),
+        subject: "Newsletter abbestellen".into(),
+        body: format!(
+            "Guten Tag,\n\n\
+             Sie haben einen neuen Link zum Abbestellen unseres Newsletters angefordert.\n\n\
+             Hier können Sie den Newsletter abbestellen:\n\
+             {link}\n\n\
+             Wenn Sie den Newsletter weiter erhalten möchten, müssen Sie nichts tun.\n\n\
+             Freundliche Grüße\n\
+             Ihr Team von {sender_name}\n"
+        ),
+        headers,
+    }
+}
+
 /// Kopfzeilen, die der Mailer selbst setzt und die nicht überschrieben werden dürfen.
 const RESERVED: [&str; 8] = [
     "from",

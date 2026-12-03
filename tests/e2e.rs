@@ -330,3 +330,48 @@ async fn d_ungueltiger_link() {
             .contains("Dieser Link ist nicht mehr gültig")
     );
 }
+
+#[tokio::test]
+async fn e_neuer_abmeldelink_per_mail() {
+    let app = start().await;
+    let email = unique("neuerlink");
+    app.subscribe(&email).await;
+    let r = app
+        .post_json("/api/abmeldelink", json!({"email": email, "website": ""}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(
+        r.json::<Value>().await.unwrap(),
+        json!({"ergebnis": "gesendet"})
+    );
+    let id = app.mail_id(&email, "Newsletter abbestellen").await;
+    let h = app.mail_headers(&id).await;
+    assert_eq!(h["List-Unsubscribe-Post"][0], "List-Unsubscribe=One-Click");
+    let l = link(&app.mail_text(&id).await, "/abmelden");
+    assert_eq!(h["List-Unsubscribe"][0], format!("<{l}>"));
+    let r = app
+        .post_json("/api/abmelden", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.contact(&email).await.status, "unsubscribed");
+
+    // Unbekannte Adresse: dieselbe Antwort, aber keine Mail.
+    let fremd = unique("unbekannt");
+    let r = app
+        .post_json("/api/abmeldelink", json!({"email": fremd, "website": ""}))
+        .await;
+    assert_eq!(r.status(), 200);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let q = url::form_urlencoded::byte_serialize(format!("to:\"{fremd}\"").as_bytes())
+        .collect::<String>();
+    let found: Value = app
+        .http
+        .get(format!("{}/api/v1/search?query={q}", app.mailpit))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(found["messages_count"], 0, "{found}");
+}

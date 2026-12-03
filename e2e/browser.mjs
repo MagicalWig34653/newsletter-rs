@@ -102,6 +102,31 @@ async function anmeldenUndBestaetigen(p, email) {
   console.log('ok (d) ungültiger Link im Browser');
 }
 
+// (e) Neuer Abmelde-Link über die Seite eines ungültigen Links, auch ohne Token erreichbar
+{
+  const p = await neueSeite();
+  const email = addr('e');
+  await anmeldenUndBestaetigen(p, email);
+  await p.goto(`${BASE}/abmelden`);
+  await p.getByText('dann schicken wir Ihnen einen Link zum Abbestellen').waitFor();
+  await p.goto(`${BASE}/abmelden?token=gibtsnicht`);
+  await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
+  await p.getByText('dann schicken wir Ihnen einen neuen Link zum Abbestellen').waitFor();
+  await p.fill('#email', 'keine-adresse');
+  await p.$eval('form', (f) => (f.noValidate = true));
+  await p.click('button[type=submit]');
+  await p.locator('#fehler').filter({ hasText: 'name@example.org' }).waitFor();
+  assert.equal(await p.getAttribute('#email', 'aria-invalid'), 'true');
+  await p.fill('#email', email);
+  await p.click('button[type=submit]');
+  await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
+  await p.goto(link(await mail(email, 'Newsletter abbestellen'), '/abmelden'));
+  await h1(p).filter({ hasText: 'Newsletter abbestellen' }).waitFor();
+  await p.click('button[type=submit]');
+  await h1(p).filter({ hasText: 'Sie sind abgemeldet' }).waitFor();
+  console.log('ok (e) neuer Abmelde-Link im Browser');
+}
+
 await browser.close();
 // 404-Antworten der API meldet Chromium als Konsolenfehler ("Failed to load resource"); die sind erwartet.
 const echteFehler = fehler.filter((f) => !f.includes('Failed to load resource'));

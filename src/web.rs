@@ -40,6 +40,8 @@ pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; 
 
 const MAX_BODY: usize = 16 * 1024;
 const MAX_SOURCE: usize = 64;
+const INVALID_EMAIL: &str =
+    "Bitte geben Sie eine gültige E-Mail-Adresse ein, zum Beispiel name@example.org.";
 
 /// Gebaute Oberfläche (frontend/dist), im Release-Build eingebettet.
 #[derive(rust_embed::RustEmbed)]
@@ -72,6 +74,7 @@ pub fn router(o: Options) -> Router {
         .route("/api/anmelden", post(signup))
         .route("/api/bestaetigen", get(check_confirm).post(confirm))
         .route("/api/abmelden", get(check_unsubscribe).post(unsubscribe))
+        .route("/api/abmeldelink", post(unsubscribe_link))
         .fallback(|| async { (StatusCode::NOT_FOUND, "Nicht gefunden") })
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
@@ -279,7 +282,7 @@ async fn signup(
     if !valid_email(&email) {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"fehler": "Bitte geben Sie eine gültige E-Mail-Adresse ein, zum Beispiel name@beispiel.de.", "feld": "email"}),
+            json!({"fehler": INVALID_EMAIL, "feld": "email"}),
         );
     }
     if !b.einwilligung {
@@ -318,6 +321,56 @@ async fn signup(
         }
     }
     thanks()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct LinkBody {
+    email: String,
+    website: String,
+}
+
+/// Neuer Abmelde-Link per Mail. Antwortet für jede gültige Adresse gleich, damit niemand erfährt,
+/// ob eine Adresse bekannt ist; eine Mail geht nur an angemeldete Adressen.
+async fn unsubscribe_link(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    // Eigener Zähler mit derselben Grenze wie bei der Anmeldung.
+    let key = format!("abmeldelink {}", client_ip(&headers, peer, a.o.trust_proxy));
+    if !a.allow(&key, (a.o.clock)()) {
+        return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
+    }
+    let b = serde_json::from_slice::<LinkBody>(&body).unwrap_or_default();
+    let sent = || api(StatusCode::OK, json!({"ergebnis": "gesendet"}));
+    if !b.website.is_empty() {
+        return sent();
+    }
+    let email = b.email.trim();
+    if !valid_email(email) {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": INVALID_EMAIL, "feld": "email"}),
+        );
+    }
+    match a.o.store.subscribed_by_email(email).await {
+        Ok(c) => {
+            let mail = mailer::unsubscribe_link_mail(&a.o.sender_name, &c, &a.o.public_url);
+            // Auch ein Fehler beim Versand ändert die Antwort nicht (sonst wäre die Adresse erkennbar).
+            match tokio::time::timeout(std::time::Duration::from_secs(30), a.o.mailer.send(mail))
+                .await
+            {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::error!("Abmelde-Link senden: {e}"),
+                Err(e) => tracing::error!("Abmelde-Link senden: {e}"),
+            }
+        }
+        Err(StoreError::Db(e)) => return failure("Abmelde-Link", e),
+        Err(_) => {}
+    }
+    sent()
 }
 
 #[derive(Deserialize, Default)]
