@@ -26,7 +26,11 @@ pub const DARK_BG: [u8; 3] = [0x1d, 0x24, 0x2b];
 pub fn luminance(c: [u8; 3]) -> f64 {
     let lin = |v: u8| {
         let s = f64::from(v) / 255.0;
-        if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
     };
     0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
 }
@@ -48,7 +52,10 @@ fn to_hex(c: [u8; 3]) -> String {
 
 /// Mischt `c` schrittweise in Richtung `to`, bis alle Bedingungen erfüllt sind.
 fn shift_until(c: [u8; 3], to: [u8; 3], ok: impl Fn([u8; 3]) -> bool) -> [u8; 3] {
-    (0..=50).map(|i| mix(c, to, f64::from(i) / 50.0)).find(|&x| ok(x)).unwrap_or(to)
+    (0..=50)
+        .map(|i| mix(c, to, f64::from(i) / 50.0))
+        .find(|&x| ok(x))
+        .unwrap_or(to)
 }
 
 const BLACK: [u8; 3] = [0, 0, 0];
@@ -76,7 +83,12 @@ pub fn palette(accent: &str) -> Palette {
 /// Stylesheet mit den abgeleiteten Farben als CSS-Variablen.
 pub fn css(accent: &str) -> String {
     let p = palette(accent);
-    let vars = |s: &[String; 3]| format!("--akzent: {}; --akzent-hover: {}; --auf-akzent: {};", s[0], s[1], s[2]);
+    let vars = |s: &[String; 3]| {
+        format!(
+            "--akzent: {}; --akzent-hover: {}; --auf-akzent: {};",
+            s[0], s[1], s[2]
+        )
+    };
     format!(
         ":root {{ {} }}\n@media (prefers-color-scheme: dark) {{ :root {{ {} }} }}\n",
         vars(&p.light),
@@ -107,16 +119,35 @@ mod tests {
 
     #[test]
     fn alle_farben_haben_genug_kontrast() {
-        for a in ["#0054a3", "#ffff00", "#000000", "#ffffff", "#e30613", "#7ab6ff", "#00a650", "#808080"] {
+        for a in [
+            "#0054a3", "#ffff00", "#000000", "#ffffff", "#e30613", "#7ab6ff", "#00a650", "#808080",
+        ] {
             let p = palette(a);
             for (mode, set, bg) in [("hell", &p.light, LIGHT_BG), ("dunkel", &p.dark, DARK_BG)] {
                 let akz = hex(&set[0]);
                 let hov = hex(&set[1]);
                 let auf = hex(&set[2]);
-                assert!(contrast(akz, bg) >= 4.5, "{a} {mode}: Akzent {} auf Hintergrund", set[0]);
-                assert!(contrast(akz, auf) >= 4.5, "{a} {mode}: Schrift {} auf Akzent {}", set[2], set[0]);
-                assert!(contrast(hov, auf) >= 4.5, "{a} {mode}: Schrift auf Hover {}", set[1]);
-                assert!(contrast(hov, bg) >= 4.5, "{a} {mode}: Hover {} auf Hintergrund", set[1]);
+                assert!(
+                    contrast(akz, bg) >= 4.5,
+                    "{a} {mode}: Akzent {} auf Hintergrund",
+                    set[0]
+                );
+                assert!(
+                    contrast(akz, auf) >= 4.5,
+                    "{a} {mode}: Schrift {} auf Akzent {}",
+                    set[2],
+                    set[0]
+                );
+                assert!(
+                    contrast(hov, auf) >= 4.5,
+                    "{a} {mode}: Schrift auf Hover {}",
+                    set[1]
+                );
+                assert!(
+                    contrast(hov, bg) >= 4.5,
+                    "{a} {mode}: Hover {} auf Hintergrund",
+                    set[1]
+                );
             }
         }
     }

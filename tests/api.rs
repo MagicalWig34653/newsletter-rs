@@ -1,0 +1,616 @@
+//! Tests der HTTP-Schnittstelle gegen eine echte MariaDB (TEST_DATABASE_URL), Mails im Speicher.
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{HeaderMap, Request, StatusCode};
+use chrono::{DateTime, Duration, TimeZone, Utc};
+use http_body_util::BodyExt;
+use newsletter::mailer::{Mail, Mailer};
+use newsletter::store::{self, Store};
+use newsletter::web::{Options, router};
+use serde_json::{Value, json};
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use tower::ServiceExt;
+
+const PUBLIC: &str = "http://news.example.test";
+
+#[derive(Default)]
+struct MemMailer {
+    sent: Mutex<Vec<Mail>>,
+    fail: Mutex<bool>,
+}
+
+#[async_trait::async_trait]
+impl Mailer for MemMailer {
+    async fn send(&self, mail: Mail) -> Result<(), String> {
+        if *self.fail.lock().unwrap() {
+            return Err("SMTP weg".into());
+        }
+        self.sent.lock().unwrap().push(mail);
+        Ok(())
+    }
+}
+
+struct Env {
+    app: Router,
+    st: Store,
+    mail: Arc<MemMailer>,
+    now: Arc<Mutex<DateTime<Utc>>>,
+}
+
+struct Resp {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: String,
+}
+
+impl Resp {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body)
+            .unwrap_or_else(|e| panic!("kein JSON ({e}): {}", self.body))
+    }
+}
+
+async fn env_with(trust_proxy: bool, signup_limit: u32) -> Env {
+    let st = store::testdb::fresh().await;
+    let mail = Arc::new(MemMailer::default());
+    let now = Arc::new(Mutex::new(
+        Utc.with_ymd_and_hms(2026, 12, 3, 10, 0, 0).unwrap(),
+    ));
+    let n = now.clone();
+    let app = router(Options {
+        store: st.clone(),
+        mailer: mail.clone(),
+        public_url: PUBLIC.into(),
+        consent_version: "2026-12".into(),
+        sender_name: "Beispielpraxis".into(),
+        accent_color: "#0054a3".into(),
+        trust_proxy,
+        signup_limit,
+        clock: Arc::new(move || *n.lock().unwrap()),
+    });
+    Env { app, st, mail, now }
+}
+
+async fn env() -> Env {
+    env_with(false, 1000).await
+}
+
+impl Env {
+    async fn req(
+        &self,
+        method: &str,
+        uri: &str,
+        ctype: Option<&str>,
+        body: &str,
+        xff: Option<&str>,
+    ) -> Resp {
+        let mut b = Request::builder().method(method).uri(uri);
+        if let Some(c) = ctype {
+            b = b.header("content-type", c);
+        }
+        if let Some(x) = xff {
+            b = b.header("x-forwarded-for", x);
+        }
+        let mut r = b.body(Body::from(body.to_string())).unwrap();
+        r.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 1], 40000))));
+        let res = self.app.clone().oneshot(r).await.unwrap();
+        let status = res.status();
+        let headers = res.headers().clone();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        Resp {
+            status,
+            headers,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        }
+    }
+    async fn get(&self, uri: &str) -> Resp {
+        self.req("GET", uri, None, "", None).await
+    }
+    async fn post_json(&self, uri: &str, v: Value) -> Resp {
+        self.req("POST", uri, Some("application/json"), &v.to_string(), None)
+            .await
+    }
+    fn sent(&self) -> Vec<Mail> {
+        self.mail.sent.lock().unwrap().clone()
+    }
+    fn advance(&self, d: Duration) {
+        *self.now.lock().unwrap() += d;
+    }
+    fn now(&self) -> DateTime<Utc> {
+        *self.now.lock().unwrap()
+    }
+    async fn contact(&self, email: &str) -> store::Contact {
+        self.st.contact_by_email(email).await.expect("Kontakt")
+    }
+    async fn signup_token(&self, email: &str) -> String {
+        let r = self.post_json("/api/anmelden", form(email)).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        token_from(&self.sent().last().unwrap().body)
+    }
+    async fn subscribed(&self, email: &str) -> store::Contact {
+        let t = self.signup_token(email).await;
+        self.st.confirm(&t, self.now()).await.unwrap()
+    }
+}
+
+fn form(email: &str) -> Value {
+    json!({"email": email, "einwilligung": true, "website": "", "quelle": ""})
+}
+
+fn token_from(body: &str) -> String {
+    let i = body.find("/bestaetigen?token=").expect("Link in Mail") + "/bestaetigen?token=".len();
+    body[i..]
+        .split(|c: char| c.is_whitespace())
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+                   connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
+#[tokio::test]
+async fn healthz() {
+    let e = env().await;
+    let r = e.get("/healthz").await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.json()["status"], "ok");
+    let r = e.req("POST", "/healthz", None, "", None).await;
+    assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn healthz_ohne_datenbank() {
+    let e = env().await;
+    e.st.pool().close().await;
+    let r = e.get("/healthz").await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(r.json()["status"], "error");
+}
+
+#[tokio::test]
+async fn unbekannter_pfad_404_und_startseite_leitet_um() {
+    let e = env().await;
+    assert_eq!(e.get("/gibtsnicht").await.status, 404);
+    assert_eq!(e.get("/api/gibtsnicht").await.status, 404);
+    let r = e.get("/").await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(r.headers["location"], "/anmelden");
+}
+
+#[tokio::test]
+async fn seiten_der_oberflaeche_und_sicherheits_kopfzeilen() {
+    let e = env().await;
+    for p in [
+        "/anmelden",
+        "/anmelden?quelle=flyer",
+        "/bestaetigen?token=x",
+        "/abmelden?token=x",
+    ] {
+        let r = e.get(p).await;
+        assert_eq!(r.status, 200, "{p}");
+        assert!(
+            r.headers["content-type"]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html"),
+            "{p}"
+        );
+        assert!(r.body.contains("id=\"app\""), "{p}: {}", r.body);
+    }
+    for p in [
+        "/anmelden",
+        "/healthz",
+        "/api/einstellungen",
+        "/thema.css",
+        "/gibtsnicht",
+    ] {
+        let r = e.get(p).await;
+        assert_eq!(r.headers["content-security-policy"], CSP, "{p}");
+        assert_eq!(r.headers["x-content-type-options"], "nosniff", "{p}");
+        assert_eq!(r.headers["referrer-policy"], "no-referrer", "{p}");
+    }
+}
+
+#[tokio::test]
+async fn einstellungen_und_farben() {
+    let e = env().await;
+    let r = e.get("/api/einstellungen").await;
+    assert_eq!(r.status, 200);
+    assert_eq!(
+        r.json(),
+        json!({"absender": "Beispielpraxis", "akzentfarbe": "#0054a3"})
+    );
+    let r = e.get("/thema.css").await;
+    assert_eq!(r.status, 200);
+    assert!(
+        r.headers["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/css")
+    );
+    assert!(
+        r.body.contains("--akzent: #0054a3") && r.body.contains("prefers-color-scheme: dark"),
+        "{}",
+        r.body
+    );
+}
+
+#[tokio::test]
+async fn anmeldung_neue_adresse() {
+    let e = env().await;
+    let r = e.post_json("/api/anmelden", form("neu@example.test")).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["ergebnis"], "danke");
+    assert_eq!(r.headers["cache-control"], "no-store");
+    let c = e.contact("neu@example.test").await;
+    assert_eq!(c.status, "pending");
+    assert_eq!(c.source, "website");
+    assert_eq!(c.consent_text_version.as_deref(), Some("2026-12"));
+    let sent = e.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].to, "neu@example.test");
+    for s in [
+        &format!("{PUBLIC}/bestaetigen?token="),
+        "Guten Tag",
+        "Beispielpraxis",
+        "7 Tage",
+    ] {
+        assert!(sent[0].body.contains(s), "{s} fehlt");
+    }
+}
+
+#[tokio::test]
+async fn anmeldung_quelle() {
+    let e = env().await;
+    let mut f = form("q@example.test");
+    f["quelle"] = json!(format!("  flyer-{}  ", "x".repeat(100)));
+    assert_eq!(e.post_json("/api/anmelden", f).await.status, 200);
+    let c = e.contact("q@example.test").await;
+    assert_eq!(c.source.chars().count(), 64);
+    assert!(c.source.starts_with("flyer-x"));
+}
+
+#[tokio::test]
+async fn anmeldung_ungueltige_eingaben() {
+    let e = env().await;
+    let cases = [
+        ("leer", form("")),
+        ("kaputt", form("keine-adresse")),
+        ("mit Name", form("Max <max@example.test>")),
+        ("zwei Adressen", form("a@example.test, b@example.test")),
+        ("ohne Punkt", form("a@localhost")),
+        (
+            "ohne Häkchen",
+            json!({"email": "ok@example.test", "einwilligung": false}),
+        ),
+    ];
+    for (name, f) in cases {
+        let r = e.post_json("/api/anmelden", f).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{name}");
+        assert!(
+            r.json()["fehler"].as_str().is_some_and(|s| !s.is_empty()),
+            "{name}"
+        );
+    }
+    let r = e
+        .post_json("/api/anmelden", json!({"email": "ok@example.test"}))
+        .await;
+    assert_eq!(r.json()["feld"], "einwilligung");
+    assert!(
+        r.json()["fehler"]
+            .as_str()
+            .unwrap()
+            .starts_with("Bitte bestätigen Sie mit dem Häkchen")
+    );
+    let r = e.post_json("/api/anmelden", form("kaputt")).await;
+    assert_eq!(r.json()["feld"], "email");
+    assert!(
+        r.json()["fehler"]
+            .as_str()
+            .unwrap()
+            .starts_with("Bitte geben Sie eine gültige E-Mail-Adresse ein")
+    );
+    let r = e
+        .req(
+            "POST",
+            "/api/anmelden",
+            Some("application/json"),
+            "{kaputt",
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert_eq!(r.json()["fehler"], "Bitte versuchen Sie es noch einmal.");
+    let r = e
+        .req(
+            "POST",
+            "/api/anmelden",
+            Some("application/json"),
+            &"x".repeat(20_000),
+            None,
+        )
+        .await;
+    assert!(r.status.is_client_error(), "zu großer Body: {}", r.status);
+    assert!(e.sent().is_empty());
+    assert!(e.st.contact_by_email("ok@example.test").await.is_err());
+}
+
+#[tokio::test]
+async fn anmeldung_honeypot() {
+    let e = env().await;
+    let mut f = form("bot@example.test");
+    f["website"] = json!("http://spam.example.test");
+    let r = e.post_json("/api/anmelden", f).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.json()["ergebnis"], "danke");
+    assert!(e.st.contact_by_email("bot@example.test").await.is_err());
+    assert!(e.sent().is_empty());
+}
+
+#[tokio::test]
+async fn gleiche_antwort_fuer_bekannte_adressen() {
+    let e = env().await;
+    let fresh = e.post_json("/api/anmelden", form("a@example.test")).await;
+    let t1 = token_from(&e.sent()[0].body);
+    let pending = e.post_json("/api/anmelden", form("a@example.test")).await;
+    assert_eq!(e.sent().len(), 2, "wartend: neue Mail");
+    let t2 = token_from(&e.sent()[1].body);
+    assert_ne!(t1, t2);
+
+    let c = e.st.confirm(&t2, e.now()).await.unwrap();
+    e.advance(Duration::hours(1));
+    let subscribed = e.post_json("/api/anmelden", form("A@example.test")).await;
+    assert_eq!(e.sent().len(), 2, "angemeldet: keine Mail");
+    assert_eq!(e.contact("a@example.test").await, c);
+
+    e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.now())
+        .await
+        .unwrap();
+    let unsub = e.post_json("/api/anmelden", form("a@example.test")).await;
+    assert_eq!(e.sent().len(), 3, "abgemeldet: neue Mail");
+    assert_eq!(e.contact("a@example.test").await.status, "pending");
+
+    for (name, r) in [
+        ("wartend", pending),
+        ("angemeldet", subscribed),
+        ("abgemeldet", unsub),
+    ] {
+        assert_eq!((r.status, &r.body), (fresh.status, &fresh.body), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn anmeldung_mailfehler() {
+    let e = env().await;
+    *e.mail.fail.lock().unwrap() = true;
+    let r = e.post_json("/api/anmelden", form("x@example.test")).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(r.json()["fehler"], "stoerung");
+}
+
+#[tokio::test]
+async fn drosselung_je_ip() {
+    let e = env_with(false, 5).await;
+    for i in 0..5 {
+        // ohne Vertrauen in den Proxy zählt X-Forwarded-For nicht
+        let xff = format!("203.0.113.{i}");
+        let r = e
+            .req(
+                "POST",
+                "/api/anmelden",
+                Some("application/json"),
+                &form(&format!("r{i}@example.test")).to_string(),
+                Some(&xff),
+            )
+            .await;
+        assert_eq!(r.status, 200, "Anmeldung {}", i + 1);
+    }
+    let r = e.post_json("/api/anmelden", form("r6@example.test")).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(r.json()["fehler"], "zuviele");
+    e.advance(Duration::minutes(1));
+    assert_eq!(
+        e.post_json("/api/anmelden", form("spaeter@example.test"))
+            .await
+            .status,
+        200
+    );
+}
+
+#[tokio::test]
+async fn drosselung_hinter_proxy() {
+    let e = env_with(true, 5).await;
+    let post = |email: &str, xff: &str| {
+        let body = form(email).to_string();
+        let xff = xff.to_string();
+        let e = &e;
+        async move {
+            e.req(
+                "POST",
+                "/api/anmelden",
+                Some("application/json"),
+                &body,
+                Some(&xff),
+            )
+            .await
+            .status
+        }
+    };
+    assert_eq!(post("p1@example.test", "198.51.100.1").await, 200);
+    for i in 0..5 {
+        assert_eq!(
+            post(&format!("p{i}x@example.test"), "198.51.100.2").await,
+            200
+        );
+    }
+    assert_eq!(
+        post("p3@example.test", "10.0.0.1, 198.51.100.2").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[tokio::test]
+async fn bestaetigen_get_aendert_nichts() {
+    let e = env().await;
+    let tok = e.signup_token("scan@example.test").await;
+    let r = e.get(&format!("/api/bestaetigen?token={tok}")).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.headers["cache-control"], "no-store");
+    assert_eq!(e.contact("scan@example.test").await.status, "pending");
+    assert_eq!(e.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn bestaetigen_post() {
+    let e = env().await;
+    let tok = e.signup_token("ja@example.test").await;
+    e.advance(Duration::hours(1));
+    let r = e.post_json("/api/bestaetigen", json!({"token": tok})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["ergebnis"], "bestaetigt");
+    assert_eq!(r.headers["cache-control"], "no-store");
+    let c = e.contact("ja@example.test").await;
+    assert_eq!(c.status, "subscribed");
+    assert_eq!(c.confirmed_at.unwrap().to_string(), "2026-12-03 11:00:00");
+
+    let w = e.sent().last().unwrap().clone();
+    assert_eq!(w.to, "ja@example.test");
+    assert!(w.subject.contains("Willkommen"));
+    let link = format!("{PUBLIC}/abmelden?token={}", c.unsubscribe_token.unwrap());
+    assert!(
+        w.headers
+            .contains(&("List-Unsubscribe".into(), format!("<{link}>")))
+    );
+    assert!(w.headers.contains(&(
+        "List-Unsubscribe-Post".into(),
+        "List-Unsubscribe=One-Click".into()
+    )));
+    assert!(w.body.contains(&link));
+
+    let again = e.post_json("/api/bestaetigen", json!({"token": tok})).await;
+    assert_eq!(again.status, 404);
+    assert_eq!(
+        again.json(),
+        json!({"fehler": "link-ungueltig", "art": "bestaetigen"})
+    );
+}
+
+#[tokio::test]
+async fn bestaetigen_trotz_mailfehler() {
+    let e = env().await;
+    let tok = e.signup_token("trotzdem@example.test").await;
+    *e.mail.fail.lock().unwrap() = true;
+    let r = e.post_json("/api/bestaetigen", json!({"token": tok})).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(
+        e.contact("trotzdem@example.test").await.status,
+        "subscribed"
+    );
+}
+
+#[tokio::test]
+async fn bestaetigen_unbekannt_und_abgelaufen() {
+    let e = env().await;
+    let r = e.get("/api/bestaetigen?token=gibtsnicht").await;
+    assert_eq!(r.status, 404);
+    assert_eq!(
+        r.json(),
+        json!({"fehler": "link-ungueltig", "art": "bestaetigen"})
+    );
+    assert_eq!(
+        e.post_json("/api/bestaetigen", json!({"token": "gibtsnicht"}))
+            .await
+            .status,
+        404
+    );
+    assert_eq!(e.get("/api/bestaetigen").await.status, 404);
+
+    let tok = e.signup_token("alt@example.test").await;
+    e.advance(Duration::days(7) + Duration::minutes(1));
+    assert_eq!(
+        e.get(&format!("/api/bestaetigen?token={tok}")).await.status,
+        StatusCode::GONE
+    );
+    let r = e.post_json("/api/bestaetigen", json!({"token": tok})).await;
+    assert_eq!(r.status, StatusCode::GONE);
+    assert_eq!(r.json()["fehler"], "link-ungueltig");
+    assert_eq!(e.contact("alt@example.test").await.status, "pending");
+}
+
+#[tokio::test]
+async fn abmelden_ueber_die_seite() {
+    let e = env().await;
+    let c = e.subscribed("raus@example.test").await;
+    let tok = c.unsubscribe_token.unwrap();
+    let r = e.get(&format!("/api/abmelden?token={tok}")).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(
+        e.contact("raus@example.test").await.status,
+        "subscribed",
+        "GET ändert nichts"
+    );
+    for _ in 0..2 {
+        let r = e.post_json("/api/abmelden", json!({"token": tok})).await;
+        assert_eq!(r.status, 200);
+        assert_eq!(r.json()["ergebnis"], "abgemeldet");
+        assert_eq!(r.headers["cache-control"], "no-store");
+    }
+    let c = e.contact("raus@example.test").await;
+    assert_eq!(c.status, "unsubscribed");
+    assert!(c.unsubscribed_at.is_some());
+}
+
+#[tokio::test]
+async fn abmelden_ein_klick_nach_rfc8058() {
+    let e = env().await;
+    let c = e.subscribed("klick@example.test").await;
+    let (_, h) = newsletter::links::unsubscribe(PUBLIC, c.unsubscribe_token.as_deref().unwrap());
+    let url = h[0]
+        .1
+        .trim_matches(['<', '>'])
+        .strip_prefix(PUBLIC)
+        .unwrap()
+        .to_string();
+    let r = e
+        .req(
+            "POST",
+            &url,
+            Some("application/x-www-form-urlencoded"),
+            "List-Unsubscribe=One-Click",
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(e.contact("klick@example.test").await.status, "unsubscribed");
+    assert!(r.body.contains("Sie sind abgemeldet"));
+    let r = e
+        .req(
+            "POST",
+            "/abmelden?token=gibtsnicht",
+            Some("application/x-www-form-urlencoded"),
+            "List-Unsubscribe=One-Click",
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 404);
+    assert!(r.body.contains("nicht mehr gültig"));
+}
+
+#[tokio::test]
+async fn abmelden_unbekannt() {
+    let e = env().await;
+    assert_eq!(e.get("/api/abmelden?token=gibtsnicht").await.status, 404);
+    let r = e
+        .post_json("/api/abmelden", json!({"token": "gibtsnicht"}))
+        .await;
+    assert_eq!(r.status, 404);
+    assert_eq!(
+        r.json(),
+        json!({"fehler": "link-ungueltig", "art": "abmelden"})
+    );
+}

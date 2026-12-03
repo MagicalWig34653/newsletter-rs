@@ -48,10 +48,20 @@ impl Config {
 
     /// Liest die Konfiguration über eine Nachschlagefunktion (für Tests).
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let val = |k: &str, def: &str| get(k).filter(|v| !v.trim().is_empty()).unwrap_or_else(|| def.to_string());
-        let need = |k: &str| get(k).filter(|v| !v.trim().is_empty()).ok_or_else(|| format!("{k} fehlt"));
+        let val = |k: &str, def: &str| {
+            get(k)
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or_else(|| def.to_string())
+        };
+        let need = |k: &str| {
+            get(k)
+                .filter(|v| !v.trim().is_empty())
+                .ok_or_else(|| format!("{k} fehlt"))
+        };
 
-        let public_url = val("NEWSLETTER_PUBLIC_URL", "http://localhost:8080").trim_end_matches('/').to_string();
+        let public_url = val("NEWSLETTER_PUBLIC_URL", "http://localhost:8080")
+            .trim_end_matches('/')
+            .to_string();
         match url::Url::parse(&public_url) {
             Ok(u) if matches!(u.scheme(), "http" | "https") && u.host_str().is_some() => {}
             _ => return Err(format!("NEWSLETTER_PUBLIC_URL ungültig: {public_url:?}")),
@@ -63,7 +73,9 @@ impl Config {
         };
         let accent = val("NEWSLETTER_ACCENT_COLOR", "#0054a3").to_ascii_lowercase();
         if crate::theme::parse_hex(&accent).is_none() {
-            return Err(format!("NEWSLETTER_ACCENT_COLOR ungültig (erwartet #rrggbb): {accent:?}"));
+            return Err(format!(
+                "NEWSLETTER_ACCENT_COLOR ungültig (erwartet #rrggbb): {accent:?}"
+            ));
         }
         let sender_name = val("NEWSLETTER_SENDER_NAME", "Beispielpraxis");
         if sender_name.chars().any(char::is_control) {
@@ -99,7 +111,10 @@ mod tests {
     use std::collections::HashMap;
 
     fn load(pairs: &[(&str, &str)]) -> Result<Config, String> {
-        let m: HashMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let m: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         Config::from_lookup(|k| m.get(k).cloned())
     }
 
@@ -151,7 +166,10 @@ mod tests {
         assert_eq!(c.smtp.port, 587);
         assert_eq!(c.smtp.user, "nutzer");
         assert_eq!(c.smtp.pass, "geheim");
-        assert!(!format!("{c:?}").contains("geheim"), "Passwort im Debug-Text");
+        assert!(
+            !format!("{c:?}").contains("geheim"),
+            "Passwort im Debug-Text"
+        );
     }
 
     #[test]

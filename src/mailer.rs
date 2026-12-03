@@ -41,7 +41,10 @@ pub fn confirm_mail(sender_name: &str, to: &str, link: &str) -> Mail {
 
 /// Willkommens-Mail nach der Bestätigung, mit Abmelde-Link und List-Unsubscribe-Kopfzeilen.
 pub fn welcome_mail(sender_name: &str, contact: &Contact, public_url: &str) -> Mail {
-    let (link, headers) = crate::links::unsubscribe(public_url, contact.unsubscribe_token.as_deref().unwrap_or_default());
+    let (link, headers) = crate::links::unsubscribe(
+        public_url,
+        contact.unsubscribe_token.as_deref().unwrap_or_default(),
+    );
     Mail {
         to: contact.email.clone(),
         subject: format!("Willkommen beim Newsletter von {sender_name}"),
@@ -60,7 +63,14 @@ pub fn welcome_mail(sender_name: &str, contact: &Contact, public_url: &str) -> M
 
 /// Kopfzeilen, die der Mailer selbst setzt und die nicht überschrieben werden dürfen.
 const RESERVED: [&str; 8] = [
-    "from", "to", "subject", "date", "message-id", "mime-version", "content-type", "content-transfer-encoding",
+    "from",
+    "to",
+    "subject",
+    "date",
+    "message-id",
+    "mime-version",
+    "content-type",
+    "content-transfer-encoding",
 ];
 
 fn has_crlf(s: &str) -> bool {
@@ -73,7 +83,10 @@ pub fn build(from: &Mailbox, mail: &Mail) -> Result<lettre::Message, String> {
     if has_crlf(&mail.to) || has_crlf(&mail.subject) {
         return Err("Zeilenumbruch in Empfänger oder Betreff".into());
     }
-    let to: lettre::Address = mail.to.parse().map_err(|e| format!("Empfänger ungültig: {e}"))?;
+    let to: lettre::Address = mail
+        .to
+        .parse()
+        .map_err(|e| format!("Empfänger ungültig: {e}"))?;
     let mut b = lettre::Message::builder()
         .from(from.clone())
         .to(Mailbox::new(None, to))
@@ -87,10 +100,12 @@ pub fn build(from: &Mailbox, mail: &Mail) -> Result<lettre::Message, String> {
         if has_crlf(v) {
             return Err(format!("Zeilenumbruch in Kopfzeile {k:?}"));
         }
-        let name = HeaderName::new_from_ascii(k.clone()).map_err(|e| format!("Kopfzeile {k:?}: {e}"))?;
+        let name =
+            HeaderName::new_from_ascii(k.clone()).map_err(|e| format!("Kopfzeile {k:?}: {e}"))?;
         b = b.raw_header(HeaderValue::new(name, v.clone()));
     }
-    b.body(mail.body.clone()).map_err(|e| format!("Mail bauen: {e}"))
+    b.body(mail.body.clone())
+        .map_err(|e| format!("Mail bauen: {e}"))
 }
 
 /// Versand über einen SMTP-Server (STARTTLS, wenn angeboten; Anmeldung, wenn Benutzer gesetzt).
@@ -104,17 +119,21 @@ impl SmtpMailer {
         use lettre::transport::smtp::client::{Tls, TlsParameters};
         let addr: lettre::Address = cfg.from.parse().map_err(|e| format!("SMTP_FROM: {e}"))?;
         let tls = TlsParameters::new(cfg.host.clone()).map_err(|e| format!("TLS: {e}"))?;
-        let mut b = lettre::AsyncSmtpTransport::<lettre::Tokio1Executor>::builder_dangerous(&cfg.host)
-            .port(cfg.port)
-            .tls(Tls::Opportunistic(tls))
-            .timeout(Some(std::time::Duration::from_secs(30)));
+        let mut b =
+            lettre::AsyncSmtpTransport::<lettre::Tokio1Executor>::builder_dangerous(&cfg.host)
+                .port(cfg.port)
+                .tls(Tls::Opportunistic(tls))
+                .timeout(Some(std::time::Duration::from_secs(30)));
         if !cfg.user.is_empty() {
             b = b.credentials(lettre::transport::smtp::authentication::Credentials::new(
                 cfg.user.clone(),
                 cfg.pass.clone(),
             ));
         }
-        Ok(SmtpMailer { from: Mailbox::new(Some(sender_name.to_string()), addr), transport: b.build() })
+        Ok(SmtpMailer {
+            from: Mailbox::new(Some(sender_name.to_string()), addr),
+            transport: b.build(),
+        })
     }
 }
 
@@ -123,7 +142,11 @@ impl Mailer for SmtpMailer {
     async fn send(&self, mail: Mail) -> Result<(), String> {
         use lettre::AsyncTransport;
         let msg = build(&self.from, &mail)?;
-        self.transport.send(msg).await.map(|_| ()).map_err(|e| format!("SMTP: {e}"))
+        self.transport
+            .send(msg)
+            .await
+            .map(|_| ())
+            .map_err(|e| format!("SMTP: {e}"))
     }
 }
 
@@ -141,10 +164,20 @@ mod tests {
 
     #[test]
     fn bestaetigungs_mail() {
-        let m = confirm_mail("Praxis am See", "a@example.test", "http://x.example.test/bestaetigen?token=t");
+        let m = confirm_mail(
+            "Praxis am See",
+            "a@example.test",
+            "http://x.example.test/bestaetigen?token=t",
+        );
         assert_eq!(m.to, "a@example.test");
         assert_eq!(m.subject, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung");
-        for s in ["Guten Tag", "Newsletter von Praxis am See", "http://x.example.test/bestaetigen?token=t", "7 Tage", "Ihr Team von Praxis am See"] {
+        for s in [
+            "Guten Tag",
+            "Newsletter von Praxis am See",
+            "http://x.example.test/bestaetigen?token=t",
+            "7 Tage",
+            "Ihr Team von Praxis am See",
+        ] {
             assert!(m.body.contains(s), "{s:?} fehlt in\n{}", m.body);
         }
         assert!(m.headers.is_empty());
@@ -167,8 +200,15 @@ mod tests {
         let m = welcome_mail("Beispielpraxis", &c, "https://n.example.test");
         assert_eq!(m.to, "b@example.test");
         assert_eq!(m.subject, "Willkommen beim Newsletter von Beispielpraxis");
-        assert!(m.body.contains("https://n.example.test/abmelden?token=abc"), "{}", m.body);
-        assert_eq!(m.headers, crate::links::unsubscribe("https://n.example.test", "abc").1);
+        assert!(
+            m.body.contains("https://n.example.test/abmelden?token=abc"),
+            "{}",
+            m.body
+        );
+        assert_eq!(
+            m.headers,
+            crate::links::unsubscribe("https://n.example.test", "abc").1
+        );
     }
 
     #[test]
@@ -180,23 +220,52 @@ mod tests {
             body: "Hallo Welt äöü\n".into(),
             headers,
         });
-        assert!(r.contains("From: Beispielpraxis <newsletter@example.test>"), "{r}");
+        assert!(
+            r.contains("From: Beispielpraxis <newsletter@example.test>"),
+            "{r}"
+        );
         assert!(r.contains("To: c@example.test"), "{r}");
         assert!(r.contains("Subject: =?utf-8?"), "{r}");
-        assert!(r.contains("List-Unsubscribe: <https://n.example.test/abmelden?token=tok>\r\n"), "{r}");
-        assert!(r.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n"), "{r}");
+        assert!(
+            r.contains("List-Unsubscribe: <https://n.example.test/abmelden?token=tok>\r\n"),
+            "{r}"
+        );
+        assert!(
+            r.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n"),
+            "{r}"
+        );
         assert!(r.contains("Content-Type: text/plain; charset=utf-8"), "{r}");
     }
 
     #[test]
     fn einschleusung_wird_abgelehnt() {
-        let ok = Mail { to: "d@example.test".into(), subject: "s".into(), body: "b".into(), headers: vec![] };
+        let ok = Mail {
+            to: "d@example.test".into(),
+            subject: "s".into(),
+            body: "b".into(),
+            headers: vec![],
+        };
         let cases = [
-            Mail { to: "d@example.test\r\nBcc: x@example.test".into(), ..ok.clone() },
-            Mail { subject: "a\r\nBcc: x@example.test".into(), ..ok.clone() },
-            Mail { headers: vec![("X-A".into(), "v\r\nBcc: x@example.test".into())], ..ok.clone() },
-            Mail { headers: vec![("X A:".into(), "v".into())], ..ok.clone() },
-            Mail { headers: vec![("From".into(), "x@example.test".into())], ..ok.clone() },
+            Mail {
+                to: "d@example.test\r\nBcc: x@example.test".into(),
+                ..ok.clone()
+            },
+            Mail {
+                subject: "a\r\nBcc: x@example.test".into(),
+                ..ok.clone()
+            },
+            Mail {
+                headers: vec![("X-A".into(), "v\r\nBcc: x@example.test".into())],
+                ..ok.clone()
+            },
+            Mail {
+                headers: vec![("X A:".into(), "v".into())],
+                ..ok.clone()
+            },
+            Mail {
+                headers: vec![("From".into(), "x@example.test".into())],
+                ..ok.clone()
+            },
         ];
         for m in cases {
             assert!(build(&from(), &m).is_err(), "akzeptiert: {m:?}");

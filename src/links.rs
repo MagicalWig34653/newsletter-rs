@@ -23,7 +23,10 @@ pub fn unsubscribe(public_url: &str, token: &str) -> (String, Vec<(String, Strin
     let l = link(public_url, "/abmelden", token);
     let headers = vec![
         ("List-Unsubscribe".to_string(), format!("<{l}>")),
-        ("List-Unsubscribe-Post".to_string(), "List-Unsubscribe=One-Click".to_string()),
+        (
+            "List-Unsubscribe-Post".to_string(),
+            "List-Unsubscribe=One-Click".to_string(),
+        ),
     ];
     (l, headers)
 }
@@ -37,7 +40,9 @@ mod tests {
     fn token_ist_zufaellig_und_lang_genug() {
         let a = new_token();
         let b = new_token();
-        let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&a).expect("Base64");
+        let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(&a)
+            .expect("Base64");
         assert_eq!(raw.len(), 32);
         assert_ne!(a, b);
     }
@@ -49,8 +54,14 @@ mod tests {
         assert_eq!(
             h,
             vec![
-                ("List-Unsubscribe".to_string(), "<https://news.example.test/abmelden?token=abc-_123>".to_string()),
-                ("List-Unsubscribe-Post".to_string(), "List-Unsubscribe=One-Click".to_string()),
+                (
+                    "List-Unsubscribe".to_string(),
+                    "<https://news.example.test/abmelden?token=abc-_123>".to_string()
+                ),
+                (
+                    "List-Unsubscribe-Post".to_string(),
+                    "List-Unsubscribe=One-Click".to_string()
+                ),
             ]
         );
     }
@@ -63,6 +74,9 @@ mod tests {
 
     #[test]
     fn bestaetigungs_link() {
-        assert_eq!(confirm_link("http://localhost:8080", "xyz"), "http://localhost:8080/bestaetigen?token=xyz");
+        assert_eq!(
+            confirm_link("http://localhost:8080", "xyz"),
+            "http://localhost:8080/bestaetigen?token=xyz"
+        );
     }
 }

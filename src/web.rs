@@ -1,0 +1,409 @@
+//! HTTP: JSON-API für die Oberfläche, Auslieferung der Oberfläche, Ein-Klick-Abmeldung und Healthcheck.
+
+use crate::links;
+use crate::mailer::{self, Mailer};
+use crate::store::{SignupInput, Store, StoreError};
+use axum::body::Bytes;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+
+/// Uhr (für Tests austauschbar).
+pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
+
+/// Einstellungen des HTTP-Teils.
+#[derive(Clone)]
+pub struct Options {
+    pub store: Store,
+    pub mailer: Arc<dyn Mailer>,
+    pub public_url: String,
+    pub consent_version: String,
+    pub sender_name: String,
+    pub accent_color: String,
+    pub trust_proxy: bool,
+    /// Anmeldungen je IP und Minute.
+    pub signup_limit: u32,
+    pub clock: Clock,
+}
+
+/// Inhaltsrichtlinie: nur eigene Skripte, Stile und Abrufe; keine fremden Quellen.
+pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+                       connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
+const MAX_BODY: usize = 16 * 1024;
+const MAX_SOURCE: usize = 64;
+
+/// Gebaute Oberfläche (frontend/dist), im Release-Build eingebettet.
+#[derive(rust_embed::RustEmbed)]
+#[folder = "frontend/dist/"]
+struct Assets;
+
+struct App {
+    o: Options,
+    limiter: Mutex<HashMap<String, (DateTime<Utc>, u32)>>,
+}
+
+type St = State<Arc<App>>;
+
+/// Baut den Router.
+pub fn router(o: Options) -> Router {
+    let app = Arc::new(App {
+        o,
+        limiter: Mutex::new(HashMap::new()),
+    });
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/", get(|| async { Redirect::to("/anmelden") }))
+        .route("/anmelden", get(spa))
+        .route("/bestaetigen", get(spa))
+        // POST auf den Abmelde-Link: Ein-Klick-Abmeldung der Mail-Programme (RFC 8058), ohne JavaScript.
+        .route("/abmelden", get(spa).post(one_click))
+        .route("/assets/{*path}", get(asset))
+        .route("/thema.css", get(theme_css))
+        .route("/api/einstellungen", get(settings))
+        .route("/api/anmelden", post(signup))
+        .route("/api/bestaetigen", get(check_confirm).post(confirm))
+        .route("/api/abmelden", get(check_unsubscribe).post(unsubscribe))
+        .fallback(|| async { (StatusCode::NOT_FOUND, "Nicht gefunden") })
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .layer(axum::middleware::map_response(security_headers))
+        .with_state(app)
+}
+
+async fn security_headers(mut res: Response) -> Response {
+    let h = res.headers_mut();
+    h.insert("content-security-policy", HeaderValue::from_static(CSP));
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    res
+}
+
+/// JSON-Antwort der API; nie zwischenspeichern (Antworten können zu Tokens gehören).
+fn api(status: StatusCode, v: serde_json::Value) -> Response {
+    let mut r = (status, Json(v)).into_response();
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+fn failure(what: &str, err: impl std::fmt::Display) -> Response {
+    tracing::error!("{what}: {err}");
+    api(
+        StatusCode::SERVICE_UNAVAILABLE,
+        json!({"fehler": "stoerung"}),
+    )
+}
+
+fn invalid_link(kind: &str, err: StoreError) -> Response {
+    match err {
+        StoreError::NotFound => api(
+            StatusCode::NOT_FOUND,
+            json!({"fehler": "link-ungueltig", "art": kind}),
+        ),
+        StoreError::Expired => api(
+            StatusCode::GONE,
+            json!({"fehler": "link-ungueltig", "art": kind}),
+        ),
+        StoreError::Db(e) => failure(kind, e),
+    }
+}
+
+async fn healthz(State(a): St) -> Response {
+    let ok = tokio::time::timeout(std::time::Duration::from_secs(2), a.o.store.ping()).await;
+    match ok {
+        Ok(Ok(())) => (StatusCode::OK, Json(json!({"status": "ok"}))).into_response(),
+        _ => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"status": "error"})),
+        )
+            .into_response(),
+    }
+}
+
+async fn spa() -> Response {
+    match Assets::get("index.html") {
+        Some(f) => {
+            let mut r = Html(f.data.into_owned()).into_response();
+            r.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            r
+        }
+        None => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Oberfläche fehlt (frontend/dist nicht gebaut)",
+        )
+            .into_response(),
+    }
+}
+
+async fn asset(Path(path): Path<String>) -> Response {
+    match Assets::get(&format!("assets/{path}")) {
+        Some(f) => {
+            let mime = mime_guess::from_path(&path).first_or_octet_stream();
+            let mut r = f.data.into_owned().into_response();
+            let h = r.headers_mut();
+            h.insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_str(mime.as_ref()).unwrap(),
+            );
+            // Dateinamen enthalten einen Inhalts-Hash (Vite).
+            h.insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=31536000, immutable"),
+            );
+            r
+        }
+        None => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
+    }
+}
+
+async fn theme_css(State(a): St) -> Response {
+    let mut r = crate::theme::css(&a.o.accent_color).into_response();
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/css; charset=utf-8"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    r
+}
+
+async fn settings(State(a): St) -> Response {
+    api(
+        StatusCode::OK,
+        json!({"absender": a.o.sender_name, "akzentfarbe": a.o.accent_color}),
+    )
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct SignupBody {
+    email: String,
+    einwilligung: bool,
+    website: String,
+    quelle: String,
+}
+
+fn clean_source(s: &str) -> String {
+    s.trim().chars().take(MAX_SOURCE).collect()
+}
+
+/// Einfache, strenge Prüfung: genau eine Adresse ohne Namen, Domain mit Punkt.
+pub fn valid_email(s: &str) -> bool {
+    if s.is_empty()
+        || s.len() > 254
+        || s.contains([' ', ',', ';', '<', '>', '"'])
+        || s.chars().any(char::is_control)
+    {
+        return false;
+    }
+    if s.parse::<lettre::Address>().is_err() {
+        return false;
+    }
+    match s.rfind('@') {
+        Some(at) if at > 0 => {
+            let domain = &s[at + 1..];
+            domain.contains('.') && !domain.ends_with('.') && !domain.starts_with('.')
+        }
+        _ => false,
+    }
+}
+
+fn client_ip(headers: &HeaderMap, peer: SocketAddr, trust_proxy: bool) -> String {
+    if trust_proxy
+        && let Some(last) = headers.get_all("x-forwarded-for").iter().next_back()
+        && let Ok(v) = last.to_str()
+        && let Some(ip) = v
+            .rsplit(',')
+            .next()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
+        // Der letzte Eintrag stammt vom eigenen Proxy.
+        return ip.to_string();
+    }
+    peer.ip().to_string()
+}
+
+impl App {
+    /// Zählt eine Anmeldung je Schlüssel in festen Minutenfenstern.
+    fn allow(&self, key: &str, now: DateTime<Utc>) -> bool {
+        let window = chrono::Duration::minutes(1);
+        let mut m = self.limiter.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() > 10_000 {
+            m.retain(|_, (start, _)| now - *start < window);
+        }
+        let e = m.entry(key.to_string()).or_insert((now, 0));
+        if now - e.0 >= window {
+            *e = (now, 0);
+        }
+        e.1 += 1;
+        e.1 <= self.o.signup_limit
+    }
+}
+
+async fn signup(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let now = (a.o.clock)();
+    if !a.allow(&client_ip(&headers, peer, a.o.trust_proxy), now) {
+        return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
+    }
+    let Ok(b) = serde_json::from_slice::<SignupBody>(&body) else {
+        return api(
+            StatusCode::BAD_REQUEST,
+            json!({"fehler": "Bitte versuchen Sie es noch einmal.", "feld": "email"}),
+        );
+    };
+    let thanks = || api(StatusCode::OK, json!({"ergebnis": "danke"}));
+    // Honeypot: Programme füllen das versteckte Feld; sie sehen dieselbe Antwort, es passiert aber nichts.
+    if !b.website.is_empty() {
+        return thanks();
+    }
+    let email = b.email.trim().to_string();
+    if !valid_email(&email) {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "Bitte geben Sie eine gültige E-Mail-Adresse ein, zum Beispiel name@beispiel.de.", "feld": "email"}),
+        );
+    }
+    if !b.einwilligung {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "Bitte bestätigen Sie mit dem Häkchen, dass Sie den Newsletter erhalten möchten.", "feld": "einwilligung"}),
+        );
+    }
+    let mut source = clean_source(&b.quelle);
+    if source.is_empty() {
+        source = "website".into();
+    }
+    let input = SignupInput {
+        email: email.clone(),
+        source,
+        consent_version: a.o.consent_version.clone(),
+        now,
+    };
+    let token = match a.o.store.signup(&input).await {
+        Ok(t) => t,
+        Err(e) => return failure("Anmeldung speichern", e),
+    };
+    // Bereits angemeldet: keine Mail, aber dieselbe Antwort.
+    if let Some(tok) = token {
+        let mail = mailer::confirm_mail(
+            &a.o.sender_name,
+            &email,
+            &links::confirm_link(&a.o.public_url, &tok),
+        );
+        match tokio::time::timeout(std::time::Duration::from_secs(30), a.o.mailer.send(mail)).await
+        {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return failure("Bestätigungs-Mail senden", e),
+            Err(e) => return failure("Bestätigungs-Mail senden", e),
+        }
+    }
+    thanks()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TokenParam {
+    token: String,
+}
+
+fn token_body(body: &Bytes) -> String {
+    serde_json::from_slice::<TokenParam>(body)
+        .map(|t| t.token)
+        .unwrap_or_default()
+}
+
+async fn check_confirm(State(a): St, Query(q): Query<TokenParam>) -> Response {
+    match a.o.store.check_confirm_token(&q.token, (a.o.clock)()).await {
+        Ok(()) => api(StatusCode::OK, json!({"ok": true})),
+        Err(e) => invalid_link("bestaetigen", e),
+    }
+}
+
+async fn confirm(State(a): St, body: Bytes) -> Response {
+    let c = match a.o.store.confirm(&token_body(&body), (a.o.clock)()).await {
+        Ok(c) => c,
+        Err(e) => return invalid_link("bestaetigen", e),
+    };
+    let mail = mailer::welcome_mail(&a.o.sender_name, &c, &a.o.public_url);
+    match tokio::time::timeout(std::time::Duration::from_secs(30), a.o.mailer.send(mail)).await {
+        Ok(Ok(())) => {}
+        // Die Anmeldung gilt trotzdem; die Willkommens-Mail ist nur ein Gruß.
+        Ok(Err(e)) => tracing::error!("Willkommens-Mail senden: {e}"),
+        Err(e) => tracing::error!("Willkommens-Mail senden: {e}"),
+    }
+    api(StatusCode::OK, json!({"ergebnis": "bestaetigt"}))
+}
+
+async fn check_unsubscribe(State(a): St, Query(q): Query<TokenParam>) -> Response {
+    match a.o.store.check_unsubscribe_token(&q.token).await {
+        Ok(()) => api(StatusCode::OK, json!({"ok": true})),
+        Err(e) => invalid_link("abmelden", e),
+    }
+}
+
+async fn unsubscribe(State(a): St, body: Bytes) -> Response {
+    match a
+        .o
+        .store
+        .unsubscribe(&token_body(&body), (a.o.clock)())
+        .await
+    {
+        Ok(_) => api(StatusCode::OK, json!({"ergebnis": "abgemeldet"})),
+        Err(e) => invalid_link("abmelden", e),
+    }
+}
+
+/// Ein-Klick-Abmeldung (RFC 8058): POST auf den Link aus `List-Unsubscribe`, Token in der URL.
+/// Antwortet mit einer kleinen Seite ohne Skript, falls ein Mensch sie sieht.
+async fn one_click(State(a): St, Query(q): Query<TokenParam>) -> Response {
+    let page = |status: StatusCode, title: &str, text: &str| {
+        let html = format!(
+            "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
+             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+             <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title></head>\
+             <body><main><h1>{title}</h1><p>{text}</p><p><a href=\"/anmelden\">Zur Newsletter Anmeldung</a></p></main></body></html>"
+        );
+        let mut r = (status, Html(html)).into_response();
+        r.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        r
+    };
+    match a.o.store.unsubscribe(&q.token, (a.o.clock)()).await {
+        Ok(_) => page(
+            StatusCode::OK,
+            "Sie sind abgemeldet",
+            "Sie erhalten ab jetzt keinen Newsletter mehr von uns.",
+        ),
+        Err(StoreError::NotFound | StoreError::Expired) => page(
+            StatusCode::NOT_FOUND,
+            "Dieser Link ist nicht mehr gültig",
+            "Wir können diesen Link zum Abbestellen leider nicht zuordnen.",
+        ),
+        Err(StoreError::Db(e)) => {
+            tracing::error!("Ein-Klick-Abmeldung: {e}");
+            page(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Das hat leider nicht geklappt",
+                "Bitte versuchen Sie es später noch einmal.",
+            )
+        }
+    }
+}
