@@ -44,8 +44,8 @@ Zu jeder Adresse speichert das Programm in der Tabelle `contacts`:
 | Quelle der Anmeldung (`?quelle=…`, sonst `website`) | `source` |
 | Version des Einwilligungstexts | `consent_text_version` |
 
-Zeitpunkte in UTC. Die IP-Adresse wird wie bei der Drosselung ermittelt (mit `NEWSLETTER_TRUST_PROXY=1` aus
-`X-Forwarded-For`). Meldet sich eine wartende oder abgemeldete Adresse erneut an, überschreibt die neue
+Zeitpunkte in UTC. Die IP-Adresse wird wie bei der Drosselung ermittelt (siehe
+[Leser-IP hinter Proxys](#leser-ip-hinter-proxys)). Meldet sich eine wartende oder abgemeldete Adresse erneut an, überschreibt die neue
 Anmeldung diese Angaben; Zeitpunkt und IP der alten Bestätigung werden geleert.
 
 Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
@@ -77,7 +77,7 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | `NEWSLETTER_SENDER_NAME` | `Beispielpraxis` | Name in Mails und auf den Seiten |
 | `NEWSLETTER_ACCENT_COLOR` | `#0054a3` | Akzentfarbe (`#rrggbb`) |
 | `NEWSLETTER_CONSENT_VERSION` | `2026-12` | Version des Einwilligungstexts, wird je Anmeldung gespeichert |
-| `NEWSLETTER_TRUST_PROXY` | aus | `1`: Client-IP aus `X-Forwarded-For` (nur hinter eigenem Proxy) |
+| `NEWSLETTER_TRUSTED_PROXIES` | leer | Kommagetrennte Adressen/Netze der eigenen Proxys (z. B. `10.0.0.0/8, ::1`); siehe unten |
 | `NEWSLETTER_SIGNUP_HEADING` | `Newsletter` | Überschrift der Anmeldeseite (höchstens 200 Zeichen) |
 | `NEWSLETTER_SIGNUP_INTRO` | `Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.` | Einleitungssatz der Anmeldeseite (höchstens 200 Zeichen) |
 | `NEWSLETTER_SIGNUP_BUTTON` | `Anmelden` | Beschriftung des Anmeldeknopfs (höchstens 40 Zeichen) |
@@ -93,6 +93,24 @@ Die Konfiguration eines Einsatzes (Name, Farbe, Texte, Adressen, Zugangsdaten) l
 z. B. in einer Umgebungsdatei auf dem Server; hier stehen nur neutrale Beispielwerte.
 
 Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
+
+## Leser-IP hinter Proxys
+
+Drosselung und Einwilligungsnachweis brauchen die IP-Adresse des Lesers. Steht das Programm hinter eigenen
+Proxys (Reverse-Proxy, Load-Balancer), nennt `NEWSLETTER_TRUSTED_PROXIES` deren Adressen oder Netze
+(CIDR, IPv4 und IPv6, kommagetrennt):
+
+- **Leer (Standard):** keinem Header trauen; es gilt die Adresse der Verbindung.
+- **Verbindung von einem eingetragenen Proxy:** `X-Forwarded-For` wird von rechts nach links gelesen; es
+  zählt der erste Eintrag, der kein eingetragener Proxy ist. Ist die Kette leer oder enthält sie einen
+  ungültigen Eintrag, gilt die Adresse der Verbindung; besteht sie nur aus eingetragenen Proxys, der äußerste
+  Eintrag.
+- **Verbindung von einer anderen Adresse:** der Header wird ignoriert – so kann niemand eine fremde IP
+  vortäuschen.
+
+**Nur die eigenen Proxys eintragen**, nie ganze fremde Netze oder `0.0.0.0/0`: Jede eingetragene Adresse
+darf die Leser-IP bestimmen. Ein ungültiger Eintrag verhindert den Start. Die frühere Variable
+`NEWSLETTER_TRUST_PROXY` gibt es nicht mehr; ist sie noch gesetzt, bricht der Start mit einem Hinweis ab.
 
 ## Versand
 
