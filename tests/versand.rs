@@ -527,6 +527,31 @@ async fn test_mail_nur_an_eine_adresse_ohne_statusaenderung() {
 }
 
 #[tokio::test]
+async fn test_mail_fehlschlag_sagt_was_passiert_ist_und_was_zu_tun_ist() {
+    let st = testdb::fresh().await;
+    let id = neuer_newsletter(&st).await;
+    let m = MemMailer::default();
+    *m.antwort.lock().unwrap() = Some(|_| Err(SendError::Temporary("Connection refused".into())));
+    let e = versand::send_test(
+        &st,
+        &m,
+        &settings(ohne_grenze()),
+        id,
+        "pruefer@example.test",
+    )
+    .await
+    .unwrap_err();
+    for teil in [
+        "Test-Mail ist nicht rausgegangen",
+        "Connection refused",
+        "nichts an Abonnenten",
+        "erneut versuchen",
+    ] {
+        assert!(e.contains(teil), "{teil} fehlt: {e}");
+    }
+}
+
+#[tokio::test]
 async fn bereinigte_bekommen_nie_einen_newsletter() {
     let st = testdb::fresh().await;
     kontakte(&st, 2).await;
