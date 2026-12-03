@@ -1,0 +1,449 @@
+//! Datenbank (MariaDB/MySQL): Kontakte und ihre Zustandswechsel.
+
+use chrono::{DateTime, Duration, NaiveDateTime, Utc};
+use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
+
+macro_rules! select_contact {
+    ($where:literal) => {
+        concat!(
+            "SELECT id, email, status, source, consent_text_version, signup_at, confirmed_at, ",
+            "unsubscribed_at, confirm_expires_at, unsubscribe_token FROM contacts WHERE ",
+            $where
+        )
+    };
+}
+
+pub const STATUS_PENDING: &str = "pending";
+pub const STATUS_SUBSCRIBED: &str = "subscribed";
+pub const STATUS_UNSUBSCRIBED: &str = "unsubscribed";
+
+/// Gültigkeit eines Bestätigungslinks.
+pub fn confirm_ttl() -> Duration {
+    Duration::days(7)
+}
+
+/// Fehler der Datenbankschicht.
+#[derive(Debug)]
+pub enum StoreError {
+    NotFound,
+    Expired,
+    Db(sqlx::Error),
+}
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StoreError::NotFound => f.write_str("nicht gefunden"),
+            StoreError::Expired => f.write_str("abgelaufen"),
+            StoreError::Db(e) => write!(f, "Datenbank: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+impl From<sqlx::Error> for StoreError {
+    fn from(e: sqlx::Error) -> Self {
+        StoreError::Db(e)
+    }
+}
+
+/// Ein Kontakt, wie er in der Datenbank steht.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct Contact {
+    pub id: u64,
+    pub email: String,
+    pub status: String,
+    pub source: String,
+    pub consent_text_version: Option<String>,
+    pub signup_at: Option<NaiveDateTime>,
+    pub confirmed_at: Option<NaiveDateTime>,
+    pub unsubscribed_at: Option<NaiveDateTime>,
+    pub confirm_expires_at: Option<NaiveDateTime>,
+    pub unsubscribe_token: Option<String>,
+}
+
+/// Eingaben einer Anmeldung.
+#[derive(Debug, Clone)]
+pub struct SignupInput {
+    pub email: String,
+    pub source: String,
+    pub consent_version: String,
+    pub now: DateTime<Utc>,
+}
+
+/// Zugriff auf die Datenbank.
+#[derive(Clone)]
+pub struct Store {
+    pool: MySqlPool,
+}
+
+impl Store {
+    /// Verbindet sich und spielt die Migrationen ein.
+    pub async fn connect(url: &str) -> Result<Self, StoreError> {
+        let pool = MySqlPoolOptions::new()
+            .max_connections(10)
+            .acquire_timeout(std::time::Duration::from_secs(5))
+            .connect(url)
+            .await?;
+        let s = Store { pool };
+        s.migrate().await?;
+        Ok(s)
+    }
+
+    async fn migrate(&self) -> Result<(), StoreError> {
+        sqlx::migrate!("./migrations")
+            .run(&self.pool)
+            .await
+            .map_err(|e| StoreError::Db(e.into()))
+    }
+
+    pub fn pool(&self) -> &MySqlPool {
+        &self.pool
+    }
+
+    pub async fn ping(&self) -> Result<(), StoreError> {
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
+        Ok(())
+    }
+
+    /// Meldet eine Adresse an. Liefert das neue Bestätigungs-Token oder `None`, wenn die Adresse
+    /// bereits angemeldet ist (dann ändert sich nichts).
+    pub async fn signup(&self, input: &SignupInput) -> Result<Option<String>, StoreError> {
+        let confirm = crate::links::new_token();
+        let unsub = crate::links::new_token();
+        let now = millis(input.now);
+        let exp = millis(input.now + confirm_ttl());
+        let mut tx = self.pool.begin().await?;
+        let status: Option<String> = sqlx::query_scalar("SELECT status FROM contacts WHERE email_norm = LOWER(?) FOR UPDATE")
+            .bind(&input.email)
+            .fetch_optional(&mut *tx)
+            .await?;
+        match status.as_deref() {
+            Some(STATUS_SUBSCRIBED) => return Ok(None),
+            None => {
+                sqlx::query(
+                    "INSERT INTO contacts (email, status, source, consent_text_version, signup_at, confirm_token, \
+                     confirm_expires_at, unsubscribe_token) VALUES (?, 'pending', ?, ?, ?, ?, ?, ?)",
+                )
+                .bind(&input.email)
+                .bind(&input.source)
+                .bind(&input.consent_version)
+                .bind(now)
+                .bind(&confirm)
+                .bind(exp)
+                .bind(&unsub)
+                .execute(&mut *tx)
+                .await?;
+            }
+            Some(_) => {
+                // wartend oder abgemeldet: wieder wartend mit neuem Bestätigungs-Token
+                sqlx::query(
+                    "UPDATE contacts SET status = 'pending', source = ?, consent_text_version = ?, signup_at = ?, \
+                     confirmed_at = NULL, unsubscribed_at = NULL, confirm_token = ?, confirm_expires_at = ?, \
+                     unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE email_norm = LOWER(?)",
+                )
+                .bind(&input.source)
+                .bind(&input.consent_version)
+                .bind(now)
+                .bind(&confirm)
+                .bind(exp)
+                .bind(&unsub)
+                .bind(&input.email)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(Some(confirm))
+    }
+
+    /// Prüft ein Bestätigungs-Token, ohne etwas zu ändern.
+    pub async fn check_confirm_token(&self, token: &str, now: DateTime<Utc>) -> Result<(), StoreError> {
+        check_confirm(&self.pool, token, now, false).await.map(|_| ())
+    }
+
+    /// Bestätigt die Anmeldung.
+    pub async fn confirm(&self, token: &str, now: DateTime<Utc>) -> Result<Contact, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let id = check_confirm(&mut *tx, token, now, true).await?;
+        sqlx::query(
+            "UPDATE contacts SET status = 'subscribed', confirmed_at = ?, confirm_token = NULL, \
+             confirm_expires_at = NULL WHERE id = ?",
+        )
+        .bind(millis(now))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        let c = contact_by_id(&mut *tx, id).await?;
+        tx.commit().await?;
+        Ok(c)
+    }
+
+    /// Prüft ein Abmelde-Token, ohne etwas zu ändern.
+    pub async fn check_unsubscribe_token(&self, token: &str) -> Result<(), StoreError> {
+        if token.is_empty() {
+            return Err(StoreError::NotFound);
+        }
+        sqlx::query_scalar::<_, u64>("SELECT id FROM contacts WHERE unsubscribe_token = ?")
+            .bind(token)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(|_| ())
+            .ok_or(StoreError::NotFound)
+    }
+
+    /// Meldet ab; mehrfacher Aufruf ändert den Zeitpunkt der Abmeldung nicht.
+    pub async fn unsubscribe(&self, token: &str, now: DateTime<Utc>) -> Result<Contact, StoreError> {
+        if token.is_empty() {
+            return Err(StoreError::NotFound);
+        }
+        let mut tx = self.pool.begin().await?;
+        let id: u64 = sqlx::query_scalar("SELECT id FROM contacts WHERE unsubscribe_token = ? FOR UPDATE")
+            .bind(token)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(StoreError::NotFound)?;
+        sqlx::query(
+            "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
+             status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL WHERE id = ?",
+        )
+        .bind(millis(now))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        let c = contact_by_id(&mut *tx, id).await?;
+        tx.commit().await?;
+        Ok(c)
+    }
+
+    pub async fn contact_by_email(&self, email: &str) -> Result<Contact, StoreError> {
+        sqlx::query_as::<_, Contact>(select_contact!("email_norm = LOWER(?)"))
+            .bind(email)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(StoreError::NotFound)
+    }
+}
+
+
+/// Zeitpunkt in UTC, auf Millisekunden gekürzt (Genauigkeit der Spalten).
+fn millis(t: DateTime<Utc>) -> NaiveDateTime {
+    let n = t.naive_utc();
+    n - Duration::nanoseconds(i64::from(n.and_utc().timestamp_subsec_nanos() % 1_000_000))
+}
+
+async fn check_confirm<'e, E: sqlx::MySqlExecutor<'e>>(
+    ex: E,
+    token: &str,
+    now: DateTime<Utc>,
+    lock: bool,
+) -> Result<u64, StoreError> {
+    if token.is_empty() {
+        return Err(StoreError::NotFound);
+    }
+    let q = if lock {
+        "SELECT id, confirm_expires_at FROM contacts WHERE confirm_token = ? AND status = 'pending' FOR UPDATE"
+    } else {
+        "SELECT id, confirm_expires_at FROM contacts WHERE confirm_token = ? AND status = 'pending'"
+    };
+    let (id, exp): (u64, Option<NaiveDateTime>) =
+        sqlx::query_as(q).bind(token).fetch_optional(ex).await?.ok_or(StoreError::NotFound)?;
+    match exp {
+        Some(e) if millis(now) <= e => Ok(id),
+        _ => Err(StoreError::Expired),
+    }
+}
+
+async fn contact_by_id<'e, E: sqlx::MySqlExecutor<'e>>(ex: E, id: u64) -> Result<Contact, StoreError> {
+    Ok(sqlx::query_as::<_, Contact>(select_contact!("id = ?"))
+        .bind(id)
+        .fetch_one(ex)
+        .await?)
+}
+
+/// Hilfen für Tests mit echter Datenbank: je Test eine frische Datenbank.
+#[doc(hidden)]
+pub mod testdb {
+    use super::Store;
+
+    /// Erwartet `TEST_DATABASE_URL` (Server-Adresse mit Rechten zum Anlegen von Datenbanken).
+    pub async fn fresh() -> Store {
+        let base = std::env::var("TEST_DATABASE_URL")
+            .expect("TEST_DATABASE_URL fehlt (z. B. mysql://root:pw@127.0.0.1:3306); make test startet eine MariaDB");
+        let base = base.trim_end_matches('/').to_string();
+        let name = format!("t_{}", crate::links::new_token().replace(['-', '_'], "x")[..16].to_lowercase());
+        let pool = sqlx::mysql::MySqlPoolOptions::new().max_connections(1).connect(&base).await.expect("Verbindung zur Test-MariaDB");
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&pool).await.expect("Datenbank anlegen");
+        pool.close().await;
+        Store::connect(&format!("{base}/{name}")).await.expect("Store öffnen")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    fn t0() -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 12, 3, 10, 0, 0).unwrap()
+    }
+
+    fn ts(s: &str) -> Option<NaiveDateTime> {
+        Some(NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap())
+    }
+
+    fn input(email: &str, now: DateTime<Utc>) -> SignupInput {
+        SignupInput { email: email.into(), source: "website".into(), consent_version: "2026-12".into(), now }
+    }
+
+    async fn signup(s: &Store, email: &str, now: DateTime<Utc>) -> String {
+        s.signup(&input(email, now)).await.unwrap().expect("Token")
+    }
+
+    async fn count(s: &Store) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM contacts").fetch_one(s.pool()).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn migration_legt_tabelle_an_und_ist_wiederholbar() {
+        let s = testdb::fresh().await;
+        s.migrate().await.expect("zweite Migration");
+        s.ping().await.unwrap();
+        let q = "INSERT INTO contacts (email, status, source) VALUES (?, ?, 'test')";
+        sqlx::query(q).bind("b@example.test").bind("pending").execute(s.pool()).await.unwrap();
+        assert!(sqlx::query(q).bind("B@example.test").bind("pending").execute(s.pool()).await.is_err(), "doppelte E-Mail");
+        assert!(sqlx::query(q).bind("c@example.test").bind("kaputt").execute(s.pool()).await.is_err(), "ungültiger Status");
+    }
+
+    #[tokio::test]
+    async fn neue_anmeldung_ist_wartend() {
+        let s = testdb::fresh().await;
+        let tok = signup(&s, "neu@example.test", t0()).await;
+        let c = s.contact_by_email("neu@example.test").await.unwrap();
+        assert_eq!(c.status, STATUS_PENDING);
+        assert_eq!(c.source, "website");
+        assert_eq!(c.consent_text_version.as_deref(), Some("2026-12"));
+        assert_eq!(c.signup_at, ts("2026-12-03 10:00:00"));
+        assert_eq!(c.confirm_expires_at, ts("2026-12-10 10:00:00"));
+        let unsub = c.unsubscribe_token.clone().unwrap();
+        assert_eq!(unsub.len(), 43);
+        assert_ne!(unsub, tok);
+        assert_eq!(c.confirmed_at, None);
+        assert_eq!(c.unsubscribed_at, None);
+    }
+
+    #[tokio::test]
+    async fn erneute_anmeldung_wartend_erneuert_token() {
+        let s = testdb::fresh().await;
+        let t1 = signup(&s, "warte@example.test", t0()).await;
+        let unsub = s.contact_by_email("warte@example.test").await.unwrap().unsubscribe_token;
+        let t2 = signup(&s, "WARTE@example.test", t0() + Duration::hours(1)).await;
+        assert_ne!(t1, t2);
+        assert!(matches!(s.confirm(&t1, t0() + Duration::hours(2)).await, Err(StoreError::NotFound)));
+        let c = s.contact_by_email("warte@example.test").await.unwrap();
+        assert_eq!(c.unsubscribe_token, unsub, "Abmelde-Token darf sich nicht ändern");
+        assert_eq!(c.confirm_expires_at, ts("2026-12-10 11:00:00"));
+        assert_eq!(count(&s).await, 1);
+    }
+
+    #[tokio::test]
+    async fn bestaetigen() {
+        let s = testdb::fresh().await;
+        let tok = signup(&s, "ok@example.test", t0()).await;
+        s.check_confirm_token(&tok, t0() + Duration::hours(1)).await.unwrap();
+        assert_eq!(s.contact_by_email("ok@example.test").await.unwrap().status, STATUS_PENDING, "Prüfen ändert nichts");
+        let c = s.confirm(&tok, t0() + Duration::hours(1)).await.unwrap();
+        assert_eq!(c.status, STATUS_SUBSCRIBED);
+        assert_eq!(c.confirmed_at, ts("2026-12-03 11:00:00"));
+        assert_eq!(c.email, "ok@example.test");
+        assert!(c.unsubscribe_token.is_some());
+        let left: Option<String> = sqlx::query_scalar("SELECT confirm_token FROM contacts WHERE email = 'ok@example.test'")
+            .fetch_one(s.pool())
+            .await
+            .unwrap();
+        assert_eq!(left, None, "confirm_token nicht gelöscht");
+        assert!(matches!(s.confirm(&tok, t0() + Duration::hours(2)).await, Err(StoreError::NotFound)));
+    }
+
+    #[tokio::test]
+    async fn bestaetigen_abgelaufen() {
+        let s = testdb::fresh().await;
+        let tok = signup(&s, "spaet@example.test", t0()).await;
+        let late = t0() + confirm_ttl() + Duration::seconds(1);
+        assert!(matches!(s.check_confirm_token(&tok, late).await, Err(StoreError::Expired)));
+        assert!(matches!(s.confirm(&tok, late).await, Err(StoreError::Expired)));
+        assert_eq!(s.contact_by_email("spaet@example.test").await.unwrap().status, STATUS_PENDING);
+        assert!(matches!(s.check_confirm_token("unbekannt", t0()).await, Err(StoreError::NotFound)));
+        assert!(matches!(s.check_confirm_token("", t0()).await, Err(StoreError::NotFound)));
+    }
+
+    #[tokio::test]
+    async fn angemeldet_erneut_anmelden_aendert_nichts() {
+        let s = testdb::fresh().await;
+        let tok = signup(&s, "dabei@example.test", t0()).await;
+        s.confirm(&tok, t0()).await.unwrap();
+        let before = s.contact_by_email("dabei@example.test").await.unwrap();
+        let r = s.signup(&input("dabei@example.test", t0() + Duration::days(1))).await.unwrap();
+        assert_eq!(r, None);
+        assert_eq!(s.contact_by_email("dabei@example.test").await.unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn abmelden_ist_idempotent() {
+        let s = testdb::fresh().await;
+        let tok = signup(&s, "weg@example.test", t0()).await;
+        let c0 = s.confirm(&tok, t0()).await.unwrap();
+        let ut = c0.unsubscribe_token.unwrap();
+        s.check_unsubscribe_token(&ut).await.unwrap();
+        let c = s.unsubscribe(&ut, t0() + Duration::hours(1)).await.unwrap();
+        assert_eq!(c.status, STATUS_UNSUBSCRIBED);
+        assert_eq!(c.unsubscribed_at, ts("2026-12-03 11:00:00"));
+        let c2 = s.unsubscribe(&ut, t0() + Duration::hours(2)).await.unwrap();
+        assert_eq!(c2.unsubscribed_at, c.unsubscribed_at, "Zeitpunkt darf sich nicht ändern");
+        assert!(matches!(s.unsubscribe("unbekannt", t0()).await, Err(StoreError::NotFound)));
+        assert!(matches!(s.check_unsubscribe_token("").await, Err(StoreError::NotFound)));
+    }
+
+    #[tokio::test]
+    async fn abmelden_vor_bestaetigung_macht_link_ungueltig() {
+        let s = testdb::fresh().await;
+        let tok = signup(&s, "doch-nicht@example.test", t0()).await;
+        let ut = s.contact_by_email("doch-nicht@example.test").await.unwrap().unsubscribe_token.unwrap();
+        s.unsubscribe(&ut, t0()).await.unwrap();
+        assert!(matches!(s.confirm(&tok, t0()).await, Err(StoreError::NotFound)));
+    }
+
+    #[tokio::test]
+    async fn nach_abmeldung_wieder_anmelden() {
+        let s = testdb::fresh().await;
+        let tok = signup(&s, "zurueck@example.test", t0()).await;
+        let c0 = s.confirm(&tok, t0()).await.unwrap();
+        s.unsubscribe(c0.unsubscribe_token.as_deref().unwrap(), t0() + Duration::hours(1)).await.unwrap();
+        let r2 = s
+            .signup(&SignupInput {
+                email: "zurueck@example.test".into(),
+                source: "flyer".into(),
+                consent_version: "2027-01".into(),
+                now: t0() + Duration::hours(48),
+            })
+            .await
+            .unwrap()
+            .expect("Token");
+        let c = s.contact_by_email("zurueck@example.test").await.unwrap();
+        assert_eq!(c.status, STATUS_PENDING);
+        assert_eq!(c.source, "flyer");
+        assert_eq!(c.consent_text_version.as_deref(), Some("2027-01"));
+        assert_eq!(c.signup_at, ts("2026-12-05 10:00:00"));
+        assert_eq!(c.unsubscribed_at, None);
+        assert_eq!(c.confirmed_at, None);
+        assert_eq!(c.unsubscribe_token, c0.unsubscribe_token);
+        s.confirm(&r2, t0() + Duration::hours(49)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn unbekannte_adresse() {
+        let s = testdb::fresh().await;
+        assert!(matches!(s.contact_by_email("nie@example.test").await, Err(StoreError::NotFound)));
+    }
+}
