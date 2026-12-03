@@ -63,7 +63,8 @@ async fn formular(st: &Store, email: &str, bestaetigt: Option<DateTime<Utc>>) ->
         })
         .await
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .0;
     match bestaetigt {
         Some(t) => st.confirm(&tok, t, "198.51.100.2").await.unwrap(),
         None => k(st, email).await,

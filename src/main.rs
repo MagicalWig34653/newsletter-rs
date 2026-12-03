@@ -78,6 +78,7 @@ async fn run() -> Result<(), Fehler> {
         texts: cfg.texts.clone(),
         trusted_proxies: cfg.trusted_proxies.clone(),
         signup_limit: 5,
+        mail_limit_per_hour: 200,
         clock: Arc::new(chrono::Utc::now),
     });
     let listener = tokio::net::TcpListener::bind(&cfg.listen).await?;

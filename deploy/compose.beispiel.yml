@@ -27,6 +27,7 @@ services:
       NEWSLETTER_TOPIC: ${NEWSLETTER_TOPIC:-}
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_TLS: ${SMTP_TLS:-required}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:?SMTP_FROM fehlt}

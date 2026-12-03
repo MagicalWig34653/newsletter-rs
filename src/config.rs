@@ -2,11 +2,23 @@
 
 use std::fmt;
 
+/// Verschlüsselung zum SMTP-Server (`SMTP_TLS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmtpTls {
+    /// STARTTLS ist Pflicht; ohne TLS gehen weder Zugangsdaten noch Mails raus (Standard).
+    Required,
+    /// TLS von Anfang an (implizites TLS, Port 465; Standard bei diesem Port).
+    Wrapper,
+    /// Klartext, nur ausdrücklich und nur ohne Zugangsdaten (z. B. Mailpit zum Testen).
+    None,
+}
+
 /// Zugang zum SMTP-Server.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Smtp {
     pub host: String,
     pub port: u16,
+    pub tls: SmtpTls,
     pub user: String,
     pub pass: String,
     pub from: String,
@@ -18,6 +30,7 @@ impl fmt::Debug for Smtp {
         f.debug_struct("Smtp")
             .field("host", &self.host)
             .field("port", &self.port)
+            .field("tls", &self.tls)
             .field("user", &self.user)
             .field("pass", &if self.pass.is_empty() { "" } else { "***" })
             .field("from", &self.from)
@@ -117,6 +130,23 @@ impl Config {
             Ok(p) if p > 0 => p,
             _ => return Err(format!("SMTP_PORT ungültig: {port_raw:?}")),
         };
+        let smtp_user = get("SMTP_USER").unwrap_or_default();
+        let tls_raw = val("SMTP_TLS", if port == 465 { "wrapper" } else { "required" });
+        let tls = match tls_raw.trim().to_ascii_lowercase().as_str() {
+            "required" => SmtpTls::Required,
+            "wrapper" => SmtpTls::Wrapper,
+            "none" if smtp_user.is_empty() => SmtpTls::None,
+            "none" => {
+                return Err("SMTP_TLS=none ist mit SMTP_USER nicht erlaubt: Zugangsdaten gingen im \
+                            Klartext über das Netz; bitte required (STARTTLS) oder wrapper (Port 465) setzen"
+                    .into());
+            }
+            _ => {
+                return Err(format!(
+                    "SMTP_TLS ungültig (erwartet required, wrapper oder none): {tls_raw:?}"
+                ));
+            }
+        };
         let accent = val("NEWSLETTER_ACCENT_COLOR", "#0054a3").to_ascii_lowercase();
         if crate::theme::parse_hex(&accent).is_none() {
             return Err(format!(
@@ -202,7 +232,8 @@ impl Config {
             smtp: Smtp {
                 host: val("SMTP_HOST", "localhost"),
                 port,
-                user: get("SMTP_USER").unwrap_or_default(),
+                tls,
+                user: smtp_user,
                 pass: get("SMTP_PASS").unwrap_or_default(),
                 from,
             },
@@ -228,6 +259,48 @@ mod tests {
         ("DATABASE_URL", "mysql://u:p@127.0.0.1:3306/nl"),
         ("SMTP_FROM", "newsletter@example.test"),
     ];
+
+    /// F4 (Audit 03.12.): TLS ist Standard; Klartext nur ausdrücklich und ohne Zugangsdaten.
+    #[test]
+    fn smtp_tls() {
+        assert_eq!(load(&MIN).unwrap().smtp.tls, SmtpTls::Required);
+        let mit = |extra: &[(&'static str, &'static str)]| {
+            let mut v = MIN.to_vec();
+            v.extend_from_slice(extra);
+            load(&v)
+        };
+        assert_eq!(
+            mit(&[("SMTP_PORT", "465")]).unwrap().smtp.tls,
+            SmtpTls::Wrapper
+        );
+        assert_eq!(
+            mit(&[("SMTP_PORT", "587")]).unwrap().smtp.tls,
+            SmtpTls::Required
+        );
+        assert_eq!(
+            mit(&[("SMTP_TLS", "wrapper")]).unwrap().smtp.tls,
+            SmtpTls::Wrapper
+        );
+        assert_eq!(
+            mit(&[("SMTP_TLS", "REQUIRED")]).unwrap().smtp.tls,
+            SmtpTls::Required
+        );
+        assert_eq!(
+            mit(&[("SMTP_TLS", "none")]).unwrap().smtp.tls,
+            SmtpTls::None
+        );
+        let e = mit(&[
+            ("SMTP_TLS", "none"),
+            ("SMTP_USER", "nutzer"),
+            ("SMTP_PASS", "geheim"),
+        ])
+        .unwrap_err();
+        assert!(e.contains("SMTP_TLS") && e.contains("SMTP_USER"), "{e}");
+        assert!(!e.contains("geheim"), "{e}");
+        let e = mit(&[("SMTP_TLS", "opportunistic")]).unwrap_err();
+        assert!(e.contains("SMTP_TLS"), "{e}");
+        assert!(format!("{:?}", load(&MIN).unwrap().smtp).contains("Required"));
+    }
 
     #[test]
     fn standardwerte() {

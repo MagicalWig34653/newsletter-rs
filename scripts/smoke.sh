@@ -65,7 +65,7 @@ BASE=http://127.0.0.1:$PORT
 docker run -d --name "$APP" --platform "$PLATTFORM" --network "$NETZ" -p "127.0.0.1:$PORT:8080" \
   -e DATABASE_URL="mysql://newsletter:$DB_PW@db:3306/newsletter" \
   -e NEWSLETTER_PUBLIC_URL="$BASE" -e NEWSLETTER_SENDER_NAME=Beispielpraxis \
-  -e SMTP_HOST=mailpit -e SMTP_PORT=1025 -e SMTP_FROM=newsletter@example.test \
+  -e SMTP_HOST=mailpit -e SMTP_PORT=1025 -e SMTP_TLS=none -e SMTP_FROM=newsletter@example.test \
   "$ABBILD" >/dev/null
 # Unter Emulation (fremde Architektur) startet das Programm langsamer.
 for _ in $(seq 1 240); do

@@ -138,7 +138,8 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
             adresse: maskieren(email),
             grund,
         };
-        if !crate::web::valid_email(email) {
+        // Gespeichert wird die Normalform (Domain nach IDNA), wie bei der Anmeldung über die Seite.
+        let Some(email_n) = crate::web::normalize_email(email) else {
             let grund = if email.is_empty() {
                 "leere Adresse"
             } else {
@@ -146,7 +147,7 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
             };
             g.uebersprungen.push(hinweis(grund.into()));
             continue;
-        }
+        };
         let mut t = [None; 3];
         for (k, (name, i)) in zeiten.iter().enumerate() {
             let v = feld(*i);
@@ -177,7 +178,7 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
             art,
             datei: datei.to_string(),
             zeile,
-            email: email.to_string(),
+            email: email_n,
             optin_at: t[0],
             optin_ip,
             confirm_at: t[1],
@@ -214,7 +215,7 @@ pub fn zusammenfuehren(zeilen: Vec<Zeile>) -> (Vec<Zeile>, u64) {
     let mut reihe: Vec<Zeile> = vec![];
     let mut index: std::collections::HashMap<String, usize> = Default::default();
     for z in zeilen {
-        let key = z.email.to_lowercase();
+        let key = crate::store::norm_key(&z.email);
         match index.get(&key) {
             None => {
                 index.insert(key, reihe.len());
@@ -401,9 +402,9 @@ pub async fn importieren(
             }
         }
         let bestand: Option<Bestand> = sqlx::query_as(
-            "SELECT id, status, confirmed_at FROM contacts WHERE email_norm = LOWER(?) FOR UPDATE",
+            "SELECT id, status, confirmed_at FROM contacts WHERE email_norm = ? FOR UPDATE",
         )
-        .bind(&z.email)
+        .bind(crate::store::norm_key(&z.email))
         .fetch_optional(&mut *tx)
         .await?;
         let ziel = z.art.status();
@@ -463,7 +464,9 @@ pub async fn importieren(
             sqlx::query(
                 "UPDATE contacts SET status = 'subscribed', source = ?, consent_text_version = ?, signup_at = ?, \
                  signup_ip = ?, confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
-                 confirm_expires_at = NULL, unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
+                 confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
+                 request_at = NULL, request_ip = NULL, unsubscribe_token = COALESCE(unsubscribe_token, ?) \
+                 WHERE id = ?",
             )
             .bind(SOURCE)
             .bind(&opt.einwilligung_version)
@@ -522,7 +525,7 @@ LATITUDE,LONGITUDE,GMTOFF,DSTOFF,TIMEZONE,CC,REGION,LAST_CHANGED,LEID,EUID,NOTES
             "{g:?}"
         );
         let a = &g.zeilen[0];
-        assert_eq!(a.email, "Anna@Example.test");
+        assert_eq!(a.email, "Anna@example.test", "Domain in Normalform");
         assert_eq!(a.zeile, 2);
         assert_eq!(a.optin_at, ts("2024-01-02 03:04:05"));
         assert_eq!(a.optin_ip.as_deref(), Some("192.0.2.1"));

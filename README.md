@@ -9,7 +9,12 @@ direkt im Mail-Programm.
 - **Anmeldung** unter `/anmelden`: E-Mail-Adresse, Pflicht-Häkchen zur Einwilligung, verstecktes Feld gegen
   Spam-Programme, optionale Herkunft über `?quelle=…`. Gespeichert werden Status `pending`, Zeitpunkt der
   Anmeldung, IP-Adresse, Herkunft und Version des Einwilligungstexts (siehe [Einwilligungsnachweis](#einwilligungsnachweis)). Neue, wartende und bereits angemeldete Adressen
-  bekommen dieselbe Antwort. Höchstens 5 Anmeldungen je IP und Minute.
+  bekommen dieselbe Antwort. Höchstens 5 Anmeldungen je IP und Minute (IPv6 je /64). Je Empfänger geht
+  höchstens eine Bestätigungs-Mail je 15 Minuten und höchstens 5 in 24 Stunden raus (in der Datenbank gezählt,
+  Tabelle `notify_log`); bis dahin gilt der Link der letzten Mail weiter. Adressen werden in einer eindeutigen
+  Normalform gespeichert, verglichen und angeschrieben: lokaler Teil nur ASCII (sonst abgelehnt), Domain nach
+  IDNA in ASCII und klein (`BÜCHER.example` → `xn--bcher-kva.example`); Mails gehen immer an die gespeicherte Adresse. Insgesamt höchstens 200 Bestätigungs-
+  und Abmelde-Link-Mails je Stunde. Die Antwort ändert sich durch keine dieser Grenzen.
 - **Bestätigung** über den Link aus der Mail (`/bestaetigen?token=…`, 7 Tage gültig). Erst der Klick auf den
   Knopf bestätigt; das bloße Öffnen des Links (z. B. durch Link-Scanner) ändert nichts. Danach kommt eine
   Willkommens-Mail mit Abmelde-Link und den Kopfzeilen `List-Unsubscribe` und
@@ -22,7 +27,13 @@ direkt im Mail-Programm.
   seine E-Mail-Adresse eingeben und bekommt einen neuen Link per Mail („Newsletter abbestellen“, mit
   `List-Unsubscribe`). Mail nur an angemeldete Adressen; die Antwort ist für jede gültige Adresse gleich, damit
   niemand erfährt, ob eine Adresse bekannt ist. Verstecktes Feld gegen Spam-Programme, höchstens 5 Anfragen je
-  IP und Minute.
+  IP und Minute (IPv6 je /64); je Empfänger dieselbe Grenze wie bei der Bestätigungs-Mail.
+- **Schutz der Schnittstelle**: `POST /api/*` nimmt nur `Content-Type: application/json` an (sonst `415`) und,
+  wenn der Browser einen `Origin` mitschickt, nur den Ursprung von `NEWSLETTER_PUBLIC_URL` (sonst `403`). So
+  können fremde Webseiten über ihre Besucher keine Anmeldungen oder Link-Mails auslösen. `POST /abmelden`
+  (Ein-Klick-Abmeldung) ist davon ausgenommen. Bestätigungs- und Link-Mails gehen über eine begrenzte
+  Warteschlange im Hintergrund raus; die Antwort wartet nicht auf den Mailserver, und ein Versandfehler wird
+  nur protokolliert. So verraten weder Antwortzeit noch Status, ob eine Adresse angemeldet ist.
 - **Oberfläche**: Svelte 5, Tailwind 4 und shadcn-svelte-Komponenten (bits-ui), als statische Seite ins
   Programm eingebettet. Deutsch in Sie-Form, hell und dunkel, ab 320 px bedienbar, Kontrast mindestens 4,5:1.
   Name, Akzentfarbe und die Texte der Anmeldeseite kommen aus der Konfiguration; die Farbe wird für beide
@@ -45,8 +56,10 @@ Zu jeder Adresse speichert das Programm in der Tabelle `contacts`:
 | Version des Einwilligungstexts | `consent_text_version` |
 
 Zeitpunkte in UTC. Die IP-Adresse wird wie bei der Drosselung ermittelt (siehe
-[Leser-IP hinter Proxys](#leser-ip-hinter-proxys)). Meldet sich eine wartende oder abgemeldete Adresse erneut an, überschreibt die neue
-Anmeldung diese Angaben; Zeitpunkt und IP der alten Bestätigung werden geleert.
+[Leser-IP hinter Proxys](#leser-ip-hinter-proxys)). Meldet sich eine wartende, abgemeldete oder bereinigte Adresse
+erneut an, bleiben Status und Nachweis unverändert, bis der neue Link bestätigt ist; die neue Anmeldung steht so lange
+nur als offene Anfrage (`request_*`). Erst die Bestätigung übernimmt sie als Nachweis. Wer nur die Adresse kennt,
+kann so keine Abmeldung aufheben, und ein späterer Import macht den Kontakt nicht wieder aktiv.
 
 Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 
@@ -73,7 +86,8 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 |---|---|---|
 | `DATABASE_URL` | – (Pflicht) | MariaDB/MySQL, z. B. `mysql://nutzer:passwort@db:3306/newsletter` |
 | `SMTP_FROM` | – (Pflicht) | Absenderadresse |
-| `SMTP_HOST` / `SMTP_PORT` | `localhost` / `25` | SMTP-Server (STARTTLS, wenn angeboten) |
+| `SMTP_HOST` / `SMTP_PORT` | `localhost` / `25` | SMTP-Server |
+| `SMTP_TLS` | `required` (Port 465: `wrapper`) | `required`: STARTTLS ist Pflicht, ohne TLS gehen weder Zugangsdaten noch Mails raus; `wrapper`: TLS von Anfang an (Port 465); `none`: Klartext, nur ausdrücklich und nur ohne `SMTP_USER` (z. B. Mailpit), sonst startet das Programm nicht |
 | `SMTP_USER` / `SMTP_PASS` | leer | Anmeldung am SMTP-Server, falls nötig |
 | `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Adresse und Port |
 | `NEWSLETTER_PUBLIC_URL` | `http://localhost:8080` | Öffentliche Adresse für Links in Mails |
@@ -310,8 +324,9 @@ docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml up -d
 docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml ps   # alle Dienste "healthy"?
 ```
 
-Für den Echtbetrieb den Dienst `mailpit` entfernen und `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`
-auf den Postausgang des Einsatzes setzen. Das Programm lauscht nur auf `127.0.0.1:${NEWSLETTER_PORT}`; nach
+Für den Echtbetrieb den Dienst `mailpit` entfernen, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`
+auf den Postausgang des Einsatzes setzen und `SMTP_TLS` auf `required` (STARTTLS) bzw. `wrapper` (Port 465);
+`deploy/beispiel.env` steht für Mailpit auf `none`. Das Programm lauscht nur auf `127.0.0.1:${NEWSLETTER_PORT}`; nach
 außen geht es über den Reverse-Proxy (TLS).
 
 Variablen des Stacks (zusätzlich zu den Programmvariablen unter [Konfiguration](#konfiguration) und

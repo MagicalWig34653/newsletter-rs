@@ -64,6 +64,8 @@ async fn start_with(db: Option<String>, smtp: Option<String>, extra: &[(&str, &s
             .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
             .env("SMTP_HOST", smtp_host)
             .env("SMTP_PORT", smtp_port)
+            // Mailpit spricht kein TLS; Klartext nur ausdrücklich (Audit F4).
+            .env("SMTP_TLS", "none")
             .env("SMTP_FROM", "newsletter@example.test")
             .env("RUST_LOG", "warn")
             .env("NEWSLETTER_SEND_POLL_MS", "100")
@@ -469,6 +471,7 @@ impl App {
             .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
             .env("SMTP_HOST", h)
             .env("SMTP_PORT", p)
+            .env("SMTP_TLS", "none")
             .env("SMTP_FROM", "newsletter@example.test")
             .env("RUST_LOG", "warn")
             .arg("campaign")
@@ -1236,6 +1239,7 @@ impl App {
             .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
             .env("SMTP_HOST", h)
             .env("SMTP_PORT", p)
+            .env("SMTP_TLS", "none")
             .env("SMTP_FROM", "newsletter@example.test")
             .env("RUST_LOG", "warn")
             .envs(extra.iter().copied())
@@ -1659,4 +1663,473 @@ async fn r_healthcheck_unterkommando() {
     assert!(gut.status.success(), "{gut:?}");
     let schlecht = lauf(format!("127.0.0.1:{}", free_port()));
     assert!(!schlecht.status.success(), "{schlecht:?}");
+}
+
+impl App {
+    /// Anzahl der Mails an `to` in Mailpit (ohne Warten).
+    async fn mail_count(&self, to: &str) -> u64 {
+        let q = url::form_urlencoded::byte_serialize(format!("to:\"{to}\"").as_bytes())
+            .collect::<String>();
+        let r: Value = self
+            .http
+            .get(format!("{}/api/v1/search?query={q}", self.mailpit))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        r["messages_count"].as_u64().unwrap()
+    }
+    async fn post_raw(
+        &self,
+        path: &str,
+        ctype: Option<&str>,
+        origin: Option<&str>,
+        body: String,
+    ) -> reqwest::Response {
+        let mut b = self.http.post(format!("{}{path}", self.base)).body(body);
+        if let Some(c) = ctype {
+            b = b.header("content-type", c);
+        }
+        if let Some(o) = origin {
+            b = b.header("origin", o);
+        }
+        b.send().await.unwrap()
+    }
+}
+
+/// F6 (Audit 03.12.): Anfragen fremder Webseiten (text/plain ohne Vorabfrage, fremder Origin) lösen
+/// weder Anmeldung noch Mail aus; eigene Oberfläche und Ein-Klick-Abmeldung gehen weiter.
+#[tokio::test]
+async fn sec_f6_keine_anfragen_fremder_webseiten() {
+    let app = start().await;
+    let abonniert = unique("f6-abo");
+    let welcome = app.subscribe(&abonniert).await;
+    let neu = unique("f6-neu");
+    let anmelden = json!({"email": neu, "einwilligung": true}).to_string();
+    let link = json!({"email": abonniert}).to_string();
+    for (pfad, body) in [("/api/anmelden", &anmelden), ("/api/abmeldelink", &link)] {
+        let r = app
+            .post_raw(
+                pfad,
+                Some("text/plain;charset=UTF-8"),
+                Some("http://fremd.example.test"),
+                body.clone(),
+            )
+            .await;
+        assert_eq!(r.status(), 415, "{pfad}");
+        let r = app
+            .post_raw(
+                pfad,
+                Some("application/json"),
+                Some("http://fremd.example.test"),
+                body.clone(),
+            )
+            .await;
+        assert_eq!(r.status(), 403, "{pfad}");
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        app.store.contact_by_email(&neu).await.is_err(),
+        "Kontakt angelegt"
+    );
+    assert_eq!(app.mail_count(&neu).await, 0);
+    // Nur Bestätigungs- und Willkommens-Mail, keine Abmelde-Link-Mail.
+    assert_eq!(app.mail_count(&abonniert).await, 2);
+
+    // Eigene Oberfläche: gleicher Ursprung mit JSON.
+    let r = app
+        .post_raw(
+            "/api/anmelden",
+            Some("application/json"),
+            Some(&app.base),
+            anmelden,
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    app.mail_id(&neu, "Bitte bestätigen Sie").await;
+
+    // Ein-Klick-Abmeldung aus dem Mail-Programm (Formular, ohne Prüfung) wirkt weiter.
+    let headers = app.mail_headers(&welcome).await;
+    let lu = headers["List-Unsubscribe"][0].as_str().unwrap();
+    let url = lu
+        .trim_start_matches('<')
+        .split('>')
+        .next()
+        .unwrap()
+        .to_string();
+    let r = app
+        .http
+        .post(&url)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("origin", "null")
+        .body("List-Unsubscribe=One-Click")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.contact(&abonniert).await.status, "unsubscribed");
+}
+
+/// Attrappe eines Mailservers, der jede Mail annimmt, aber erst nach `ms` Millisekunden grüßt.
+async fn langsamer_smtp(ms: u64) -> String {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        loop {
+            let Ok((s, _)) = l.accept().await else { return };
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(ms)).await;
+                let (r, mut w) = s.into_split();
+                let mut r = BufReader::new(r).lines();
+                let _ = w.write_all(b"220 test ESMTP\r\n").await;
+                let mut daten = false;
+                while let Ok(Some(line)) = r.next_line().await {
+                    if daten {
+                        if line == "." {
+                            daten = false;
+                            let _ = w.write_all(b"250 angenommen\r\n").await;
+                        }
+                        continue;
+                    }
+                    let cmd = line.to_ascii_uppercase();
+                    let antwort: &[u8] = if cmd.starts_with("DATA") {
+                        daten = true;
+                        b"354 los\r\n"
+                    } else if cmd.starts_with("QUIT") {
+                        let _ = w.write_all(b"221 tschuess\r\n").await;
+                        return;
+                    } else {
+                        b"250 ok\r\n"
+                    };
+                    if w.write_all(antwort).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    addr
+}
+
+/// F1 (Audit 03.12.): Antwortzeit und Status verraten nicht, ob eine Adresse abonniert ist,
+/// auch nicht bei langsamem oder ausgefallenem Mailserver.
+#[tokio::test]
+async fn sec_f1_antwort_verraet_keinen_abonnentenstatus() {
+    let app = start().await;
+    let dabei = unique("f1-dabei");
+    app.subscribe(&dabei).await;
+    // Gleiche Datenbank, aber Mailserver mit 10 s Verzögerung (Abstand zur Grenze von 5 s, auch unter Last).
+    let langsam = start_with(
+        Some(app.db.clone()),
+        Some(langsamer_smtp(10_000).await),
+        &[],
+    )
+    .await;
+    let unbekannt = unique("f1-unbekannt");
+    for pfad in ["/api/anmelden", "/api/abmeldelink"] {
+        let mut antworten = vec![];
+        for email in [&dabei, &unbekannt] {
+            let t = std::time::Instant::now();
+            let r = langsam
+                .post_json(pfad, json!({"email": email, "einwilligung": true}))
+                .await;
+            let d = t.elapsed();
+            assert!(d < Duration::from_millis(5000), "{pfad} {email}: {d:?}");
+            antworten.push((r.status(), r.text().await.unwrap()));
+        }
+        assert_eq!(antworten[0], antworten[1], "{pfad}");
+        assert_eq!(antworten[0].0, 200, "{pfad}");
+    }
+    // Die Bestätigungs-Mail ist trotzdem verschickt worden (Kontakt wartet).
+    assert_eq!(langsam.contact(&unbekannt).await.status, "pending");
+
+    // Mailserver nicht erreichbar: dieselbe Antwort, kein 503.
+    let weg = start_with(
+        Some(app.db.clone()),
+        Some(format!("127.0.0.1:{}", free_port())),
+        &[],
+    )
+    .await;
+    let a = weg
+        .post_json(
+            "/api/anmelden",
+            json!({"email": dabei, "einwilligung": true}),
+        )
+        .await;
+    let b = weg
+        .post_json(
+            "/api/anmelden",
+            json!({"email": unique("f1-neu"), "einwilligung": true}),
+        )
+        .await;
+    let (a, b) = (
+        (a.status(), a.text().await.unwrap()),
+        (b.status(), b.text().await.unwrap()),
+    );
+    assert_eq!(a, b);
+    assert_eq!(a.0, 200);
+}
+
+/// F2 (Audit 03.12.): Wer nur die Adresse kennt, hebt mit einer Neuanmeldung weder die Abmeldung noch
+/// ihren Nachweis auf; ein späterer Import mit einer älteren Angemeldet-Datei macht den Kontakt nicht aktiv.
+#[tokio::test]
+async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
+    let app = start().await;
+    let email = unique("f2-opfer");
+    let welcome = app.subscribe(&email).await;
+    let lu = app.mail_headers(&welcome).await["List-Unsubscribe"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = app
+        .post_json(
+            "/api/abmelden",
+            json!({"token": token(lu.trim_matches(['<', '>']))}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let vorher = app.contact(&email).await;
+    assert_eq!(vorher.status, "unsubscribed");
+
+    // Fremde Neuanmeldung (ohne Zugriff aufs Postfach).
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": email, "einwilligung": true, "quelle": "fremd"}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let nachher = app.contact(&email).await;
+    assert_eq!(nachher.status, "unsubscribed");
+    assert_eq!(nachher.unsubscribed_at, vorher.unsubscribed_at);
+    assert_eq!(nachher.confirm_ip, vorher.confirm_ip);
+    assert_eq!(nachher.signup_ip, vorher.signup_ip);
+    assert_eq!(nachher.source, vorher.source);
+
+    // Import einer älteren Mailchimp-Datei, die die Adresse als angemeldet führt.
+    let dir = std::env::temp_dir().join(format!("newsletter-f2-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let kopf = |name: &str| {
+        std::fs::read_to_string(fixture(name))
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .to_string()
+    };
+    let an = dir.join("angemeldet.csv");
+    std::fs::write(
+        &an,
+        format!(
+            "{}\n{email},F,Zwei,2,2024-07-01 12:00:00,192.0.2.11,2024-07-01 12:05:00,192.0.2.12,,,,,,DE,,2025-01-01 00:00:00,1,abc,,\n",
+            kopf("angemeldet.csv")
+        ),
+    )
+    .unwrap();
+    let ab = dir.join("abgemeldet.csv");
+    std::fs::write(&ab, format!("{}\n", kopf("abgemeldet.csv"))).unwrap();
+    let be = dir.join("bereinigt.csv");
+    std::fs::write(&be, format!("{}\n", kopf("bereinigt.csv"))).unwrap();
+    let (ok, out, err) = app.import(&[
+        "--angemeldet",
+        an.to_str().unwrap(),
+        "--abgemeldet",
+        ab.to_str().unwrap(),
+        "--bereinigt",
+        be.to_str().unwrap(),
+        "--ausfuehren",
+    ]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(ok, "{err}\n{out}");
+    assert_eq!(app.contact(&email).await.status, "unsubscribed", "{out}");
+}
+
+/// F3 (Audit 03.12.): Keine Mailflut an eine fremde Adresse: je Empfänger eine Bestätigungs-Mail im
+/// Zeitfenster; die Drossel je IP zählt IPv6 je /64.
+#[tokio::test]
+async fn sec_f3_mailgrenze_je_empfaenger_und_ipv6_je_64() {
+    let app = start_with(None, None, &[("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1")]).await;
+    let ziel = unique("f3-ziel");
+    // Wechselnde Absender aus verschiedenen /64 (Drossel je IP greift nicht), dieselbe Zieladresse.
+    for i in 1..=10 {
+        let r = app
+            .http
+            .post(format!("{}/api/anmelden", app.base))
+            .header("x-forwarded-for", format!("2001:db8:{i:x}::1"))
+            .json(&json!({"email": ziel, "einwilligung": true}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+    }
+    app.mail_id(&ziel, "Bitte bestätigen Sie").await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(app.mail_count(&ziel).await, 1);
+
+    // Wechselnde Adressen aus einem /64: ab der sechsten Anfrage gedrosselt.
+    let mut status = vec![];
+    for i in 1..=6 {
+        let r = app
+            .http
+            .post(format!("{}/api/anmelden", app.base))
+            .header("x-forwarded-for", format!("2001:db8:ff:1::{i:x}"))
+            .json(&json!({"email": unique("f3-v6"), "einwilligung": true}))
+            .send()
+            .await
+            .unwrap();
+        status.push(r.status().as_u16());
+    }
+    assert_eq!(status, [200, 200, 200, 200, 200, 429]);
+}
+
+/// Attrappe eines Mailservers, der Anmeldung (AUTH) anbietet, aber kein STARTTLS, und jede empfangene
+/// Zeile mitschreibt.
+async fn smtp_ohne_starttls() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    let log2 = log.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((s, _)) = l.accept().await else { return };
+            let log = log2.clone();
+            tokio::spawn(async move {
+                let (r, mut w) = s.into_split();
+                let mut r = BufReader::new(r).lines();
+                let _ = w.write_all(b"220 test ESMTP\r\n").await;
+                let mut daten = false;
+                while let Ok(Some(line)) = r.next_line().await {
+                    log.lock().unwrap().push(line.clone());
+                    if daten {
+                        if line == "." {
+                            daten = false;
+                            let _ = w.write_all(b"250 angenommen\r\n").await;
+                        }
+                        continue;
+                    }
+                    let cmd = line.to_ascii_uppercase();
+                    let antwort: &[u8] = if cmd.starts_with("EHLO") {
+                        b"250-test\r\n250 AUTH PLAIN LOGIN\r\n"
+                    } else if cmd.starts_with("AUTH") {
+                        b"235 ok\r\n"
+                    } else if cmd.starts_with("DATA") {
+                        daten = true;
+                        b"354 los\r\n"
+                    } else if cmd.starts_with("QUIT") {
+                        let _ = w.write_all(b"221 tschuess\r\n").await;
+                        return;
+                    } else {
+                        b"250 ok\r\n"
+                    };
+                    if w.write_all(antwort).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    (addr, log)
+}
+
+/// F4 (Audit 03.12.): Ohne TLS gehen weder Zugangsdaten noch Mails an den SMTP-Server. Standard ist
+/// `SMTP_TLS=required`; Klartext nur ausdrücklich mit `none` und ohne Zugangsdaten.
+#[tokio::test]
+async fn sec_f4_smtp_verlangt_tls() {
+    let (addr, log) = smtp_ohne_starttls().await;
+    let app = start_with(
+        None,
+        Some(addr),
+        &[
+            ("SMTP_TLS", ""),
+            ("SMTP_USER", "nutzer"),
+            ("SMTP_PASS", "geheim"),
+        ],
+    )
+    .await;
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": unique("f4"), "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    let zeilen = log.lock().unwrap().clone();
+    assert!(
+        !zeilen.iter().any(|z| {
+            let z = z.to_ascii_uppercase();
+            z.starts_with("AUTH") || z.starts_with("MAIL FROM") || z.starts_with("DATA")
+        }),
+        "Klartext an den SMTP-Server: {zeilen:?}"
+    );
+
+    // `none` mit Zugangsdaten startet nicht.
+    let fehler = start_scheitert(&[
+        ("SMTP_TLS", "none"),
+        ("SMTP_USER", "nutzer"),
+        ("SMTP_PASS", "geheim"),
+    ])
+    .await;
+    assert!(fehler.contains("SMTP_TLS"), "{fehler}");
+}
+
+/// F5 (Audit 03.12.): Eine Anmeldung mit `vİctim@` (İ U+0130) ändert `victim@` nicht und schickt dessen
+/// Bestätigungs-Token nicht an die andere Adresse.
+#[tokio::test]
+async fn sec_f5_aehnliche_adresse_trifft_keinen_fremden_kontakt() {
+    let app = start().await;
+    let opfer = unique("f5-victim");
+    let welcome = app.subscribe(&opfer).await;
+    let lu = app.mail_headers(&welcome).await["List-Unsubscribe"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = app
+        .post_json(
+            "/api/abmelden",
+            json!({"token": token(lu.trim_matches(['<', '>']))}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let falsch = opfer.replacen('i', "\u{130}", 1);
+    assert_ne!(falsch, opfer);
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": falsch, "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 422);
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    // Die Suche von Mailpit faltet Zeichen; daher exakt nach Empfänger zählen.
+    let alle: Value = app
+        .http
+        .get(format!("{}/api/v1/messages?limit=1000", app.mailpit))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let an = |adr: &str| {
+        alle["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| {
+                m["To"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|t| t["Address"] == adr)
+            })
+            .count()
+    };
+    assert_eq!(an(&falsch), 0, "Mail an die ähnliche Adresse");
+    assert_eq!(an(&opfer), 2, "nur Bestätigung und Willkommen");
+    assert_eq!(app.contact(&opfer).await.status, "unsubscribed");
 }

@@ -34,6 +34,8 @@ pub struct Options {
     pub trusted_proxies: crate::proxy::TrustedProxies,
     /// Anmeldungen je IP und Minute.
     pub signup_limit: u32,
+    /// Bestätigungs- und Abmelde-Link-Mails insgesamt je Stunde (Schutz des Postausgangs).
+    pub mail_limit_per_hour: u32,
     pub clock: Clock,
 }
 
@@ -51,19 +53,82 @@ const INVALID_EMAIL: &str =
 #[folder = "frontend/dist/"]
 struct Assets;
 
+/// Versand von Bestätigungs- und Abmelde-Link-Mails im Hintergrund: Die Antwort wartet nie auf den
+/// Mailserver, damit weder Antwortzeit noch Status verraten, ob eine Adresse bekannt ist. Die
+/// Warteschlange ist begrenzt; läuft sie über, wird die Mail verworfen und protokolliert.
+#[derive(Clone)]
+struct Outbox(tokio::sync::mpsc::Sender<(&'static str, mailer::Mail)>);
+
+const OUTBOX_LEN: usize = 1000;
+const OUTBOX_PARALLEL: usize = 4;
+
+impl Outbox {
+    fn start(m: Arc<dyn Mailer>) -> Self {
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<(&'static str, mailer::Mail)>(OUTBOX_LEN);
+        let sem = Arc::new(tokio::sync::Semaphore::new(OUTBOX_PARALLEL));
+        tokio::spawn(async move {
+            while let Some((what, mail)) = rx.recv().await {
+                let Ok(permit) = sem.clone().acquire_owned().await else {
+                    return;
+                };
+                let m = m.clone();
+                tokio::spawn(async move {
+                    let r = tokio::time::timeout(std::time::Duration::from_secs(30), m.send(mail));
+                    match r.await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => tracing::error!("{what} senden: {e}"),
+                        Err(e) => tracing::error!("{what} senden: {e}"),
+                    }
+                    drop(permit);
+                });
+            }
+        });
+        Outbox(tx)
+    }
+
+    fn send(&self, what: &'static str, mail: mailer::Mail) {
+        if self.0.try_send((what, mail)).is_err() {
+            tracing::error!("{what}: Warteschlange voll, Mail verworfen");
+        }
+    }
+}
+
 struct App {
     o: Options,
+    outbox: Outbox,
+    /// Ursprung von `public_url` (z. B. `https://news.example.test`), wie Browser ihn in `Origin` senden.
+    origin: String,
     limiter: Mutex<HashMap<String, (DateTime<Utc>, u32)>>,
+    /// Beginn des aktuellen Stundenfensters und Zahl der Anfragen mit möglicher Mail darin.
+    mail_window: Mutex<(DateTime<Utc>, u32)>,
 }
 
 type St = State<Arc<App>>;
 
 /// Baut den Router.
 pub fn router(o: Options) -> Router {
+    let origin = url::Url::parse(&o.public_url)
+        .map(|u| u.origin().ascii_serialization())
+        .unwrap_or_default();
+    let outbox = Outbox::start(o.mailer.clone());
     let app = Arc::new(App {
         o,
+        origin,
+        outbox,
         limiter: Mutex::new(HashMap::new()),
+        mail_window: Mutex::new((DateTime::<Utc>::MIN_UTC, 0)),
     });
+    // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /abmelden (RFC 8058).
+    let api_routes = Router::new()
+        .route("/api/einstellungen", get(settings))
+        .route("/api/anmelden", post(signup))
+        .route("/api/bestaetigen", get(check_confirm).post(confirm))
+        .route("/api/abmelden", get(check_unsubscribe).post(unsubscribe))
+        .route("/api/abmeldelink", post(unsubscribe_link))
+        .route_layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            same_origin_json,
+        ));
     Router::new()
         .route("/healthz", get(healthz))
         .route("/", get(|| async { Redirect::to("/anmelden") }))
@@ -73,15 +138,45 @@ pub fn router(o: Options) -> Router {
         .route("/abmelden", get(spa).post(one_click))
         .route("/assets/{*path}", get(asset))
         .route("/thema.css", get(theme_css))
-        .route("/api/einstellungen", get(settings))
-        .route("/api/anmelden", post(signup))
-        .route("/api/bestaetigen", get(check_confirm).post(confirm))
-        .route("/api/abmelden", get(check_unsubscribe).post(unsubscribe))
-        .route("/api/abmeldelink", post(unsubscribe_link))
+        .merge(api_routes)
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
         .with_state(app)
+}
+
+/// Schutz vor Anfragen fremder Webseiten (CSRF): POST auf die API nur als JSON (`415` sonst; ein fremder
+/// Ursprung braucht dafür eine Vorabfrage, die ohne CORS-Freigabe scheitert) und, falls der Browser einen
+/// `Origin` mitschickt, nur vom eigenen Ursprung (`403` sonst). Abgelehnte Anfragen ändern nichts.
+async fn same_origin_json(
+    State(a): St,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if req.method() == axum::http::Method::POST {
+        let h = req.headers();
+        let json = h
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+            .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"));
+        if !json {
+            return api(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                json!({"fehler": "Bitte versuchen Sie es noch einmal."}),
+            );
+        }
+        if let Some(o) = h.get(header::ORIGIN)
+            && o.as_bytes() != a.origin.as_bytes()
+        {
+            tracing::warn!("API-Anfrage von fremdem Ursprung abgelehnt: {o:?}");
+            return api(
+                StatusCode::FORBIDDEN,
+                json!({"fehler": "Bitte versuchen Sie es noch einmal."}),
+            );
+        }
+    }
+    next.run(req).await
 }
 
 async fn security_headers(mut res: Response) -> Response {
@@ -225,8 +320,33 @@ fn clean_source(s: &str) -> String {
     s.trim().chars().take(MAX_SOURCE).collect()
 }
 
-/// Einfache, strenge Prüfung: genau eine Adresse ohne Namen, Domain mit Punkt.
+/// Einfache, strenge Prüfung: genau eine Adresse ohne Namen, Domain mit Punkt, in Normalform darstellbar.
 pub fn valid_email(s: &str) -> bool {
+    normalize_email(s).is_some()
+}
+
+/// Eindeutige Normalform einer Adresse: lokaler Teil nur ASCII (Schreibweise bleibt), Domain nach IDNA
+/// in ASCII und klein. `None` bei ungültiger Adresse. Gespeichert, verglichen und angeschrieben wird nur
+/// diese Form; so trifft eine ähnlich aussehende Adresse (z. B. mit `İ`) keinen fremden Kontakt.
+pub fn normalize_email(s: &str) -> Option<String> {
+    if !plausible_email(s) {
+        return None;
+    }
+    let at = s.rfind('@')?;
+    let (local, domain) = (&s[..at], &s[at + 1..]);
+    // Kein SMTPUTF8: Nicht-ASCII im lokalen Teil ablehnen; keine Domain-Literale wie [192.0.2.1].
+    if !local.is_ascii() || domain.starts_with('[') {
+        return None;
+    }
+    let domain = match url::Host::parse(domain) {
+        Ok(url::Host::Domain(d)) => d,
+        _ => return None,
+    };
+    let out = format!("{local}@{domain}");
+    plausible_email(&out).then_some(out)
+}
+
+fn plausible_email(s: &str) -> bool {
     if s.is_empty()
         || s.len() > 254
         || s.contains([' ', ',', ';', '<', '>', '"'])
@@ -259,6 +379,17 @@ fn client_ip(
     proxies.client_ip(peer.ip(), xff).to_string()
 }
 
+/// Schlüssel der Drossel: IPv4 je Adresse, IPv6 je /64 (ein Anschluss hat meist ein ganzes /64).
+fn limit_key(ip: &str) -> String {
+    match ip.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(v6)) => {
+            let s = v6.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+        _ => ip.to_string(),
+    }
+}
+
 impl App {
     /// Zählt eine Anmeldung je Schlüssel in festen Minutenfenstern.
     fn allow(&self, key: &str, now: DateTime<Utc>) -> bool {
@@ -274,6 +405,24 @@ impl App {
         e.1 += 1;
         e.1 <= self.o.signup_limit
     }
+
+    /// Gesamtgrenze für Bestätigungs- und Abmelde-Link-Mails je Stunde (feste Stundenfenster).
+    /// Gezählt wird jede gültige Anfrage, ob daraus eine Mail wird oder nicht; so bleibt die Antwort
+    /// für bekannte und unbekannte Adressen gleich.
+    fn allow_mail(&self, now: DateTime<Utc>) -> bool {
+        let mut w = self.mail_window.lock().unwrap_or_else(|e| e.into_inner());
+        if now - w.0 >= chrono::Duration::hours(1) {
+            *w = (now, 0);
+        }
+        w.1 += 1;
+        if w.1 == self.o.mail_limit_per_hour + 1 {
+            tracing::warn!(
+                "Gesamtgrenze von {} Bestätigungs-/Link-Mails je Stunde erreicht",
+                self.o.mail_limit_per_hour
+            );
+        }
+        w.1 <= self.o.mail_limit_per_hour
+    }
 }
 
 async fn signup(
@@ -284,7 +433,7 @@ async fn signup(
 ) -> Response {
     let now = (a.o.clock)();
     let ip = client_ip(&headers, peer, &a.o.trusted_proxies);
-    if !a.allow(&ip, now) {
+    if !a.allow(&limit_key(&ip), now) {
         return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
     }
     let Ok(b) = serde_json::from_slice::<SignupBody>(&body) else {
@@ -298,13 +447,12 @@ async fn signup(
     if !b.website.is_empty() {
         return thanks();
     }
-    let email = b.email.trim().to_string();
-    if !valid_email(&email) {
+    let Some(email) = normalize_email(b.email.trim()) else {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": INVALID_EMAIL, "feld": "email"}),
         );
-    }
+    };
     if !b.einwilligung {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -314,6 +462,9 @@ async fn signup(
     let mut source = clean_source(&b.quelle);
     if source.is_empty() {
         source = "website".into();
+    }
+    if !a.allow_mail(now) {
+        return thanks();
     }
     let input = SignupInput {
         email: email.clone(),
@@ -326,19 +477,15 @@ async fn signup(
         Ok(t) => t,
         Err(e) => return failure("Anmeldung speichern", e),
     };
-    // Bereits angemeldet: keine Mail, aber dieselbe Antwort.
-    if let Some(tok) = token {
+    // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mail geht im Hintergrund raus,
+    // immer an die gespeicherte Adresse des Kontakts.
+    if let Some((tok, stored)) = token {
         let mail = mailer::confirm_mail(
             &a.o.sender_name,
-            &email,
+            &stored,
             &links::confirm_link(&a.o.public_url, &tok),
         );
-        match tokio::time::timeout(std::time::Duration::from_secs(30), a.o.mailer.send(mail)).await
-        {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => return failure("Bestätigungs-Mail senden", e),
-            Err(e) => return failure("Bestätigungs-Mail senden", e),
-        }
+        a.outbox.send("Bestätigungs-Mail", mail);
     }
     thanks()
 }
@@ -359,11 +506,12 @@ async fn unsubscribe_link(
     body: Bytes,
 ) -> Response {
     // Eigener Zähler mit derselben Grenze wie bei der Anmeldung.
+    let now = (a.o.clock)();
     let key = format!(
         "abmeldelink {}",
-        client_ip(&headers, peer, &a.o.trusted_proxies)
+        limit_key(&client_ip(&headers, peer, &a.o.trusted_proxies))
     );
-    if !a.allow(&key, (a.o.clock)()) {
+    if !a.allow(&key, now) {
         return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
     }
     let b = serde_json::from_slice::<LinkBody>(&body).unwrap_or_default();
@@ -371,24 +519,20 @@ async fn unsubscribe_link(
     if !b.website.is_empty() {
         return sent();
     }
-    let email = b.email.trim();
-    if !valid_email(email) {
+    let Some(email) = normalize_email(b.email.trim()) else {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": INVALID_EMAIL, "feld": "email"}),
         );
+    };
+    if !a.allow_mail(now) {
+        return sent();
     }
-    match a.o.store.subscribed_by_email(email).await {
+    match a.o.store.unsubscribe_link_contact(&email, now).await {
         Ok(c) => {
             let mail = mailer::unsubscribe_link_mail(&a.o.sender_name, &c, &a.o.public_url);
-            // Auch ein Fehler beim Versand ändert die Antwort nicht (sonst wäre die Adresse erkennbar).
-            match tokio::time::timeout(std::time::Duration::from_secs(30), a.o.mailer.send(mail))
-                .await
-            {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => tracing::error!("Abmelde-Link senden: {e}"),
-                Err(e) => tracing::error!("Abmelde-Link senden: {e}"),
-            }
+            // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.
+            a.outbox.send("Abmelde-Link", mail);
         }
         Err(StoreError::Db(e)) => return failure("Abmelde-Link", e),
         Err(_) => {}

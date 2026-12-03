@@ -19,6 +19,14 @@ pub const STATUS_UNSUBSCRIBED: &str = "unsubscribed";
 /// Dauerhaft unzustellbar (z. B. aus einem Import); bekommt wie abgemeldet nie eine Mail.
 pub const STATUS_CLEANED: &str = "cleaned";
 
+/// Mindestabstand zweier Bestätigungs- bzw. Abmelde-Link-Mails an denselben Empfänger.
+pub fn notify_gap() -> Duration {
+    Duration::minutes(15)
+}
+
+/// Höchstzahl solcher Mails je Empfänger und Art in 24 Stunden.
+pub const NOTIFY_PER_DAY: i64 = 5;
+
 /// Gültigkeit eines Bestätigungslinks.
 pub fn confirm_ttl() -> Duration {
     Duration::days(7)
@@ -133,27 +141,42 @@ impl Store {
     }
 
     /// Meldet eine Adresse an. Liefert das neue Bestätigungs-Token oder `None`, wenn die Adresse
-    /// bereits angemeldet ist (dann ändert sich nichts).
-    pub async fn signup(&self, input: &SignupInput) -> Result<Option<String>, StoreError> {
+    /// bereits angemeldet ist (dann ändert sich nichts). Bei einem bekannten Kontakt bleiben Status und
+    /// Einwilligungsnachweis bis zur Bestätigung unverändert; die neue Anmeldung wird nur als offene
+    /// Anfrage gespeichert (sonst könnte jeder, der die Adresse kennt, eine Abmeldung aufheben).
+    pub async fn signup(
+        &self,
+        input: &SignupInput,
+    ) -> Result<Option<(String, String)>, StoreError> {
         let confirm = crate::links::new_token();
         let unsub = crate::links::new_token();
         let now = millis(input.now);
         let exp = millis(input.now + confirm_ttl());
         let mut tx = self.pool.begin().await?;
-        let status: Option<String> = sqlx::query_scalar(
-            "SELECT status FROM contacts WHERE email_norm = LOWER(?) FOR UPDATE",
+        let key = norm_key(&input.email);
+        let found: Option<(u64, String, String)> = sqlx::query_as(
+            "SELECT id, status, email FROM contacts WHERE email_norm = ? FOR UPDATE",
         )
-        .bind(&input.email)
+        .bind(&key)
         .fetch_optional(&mut *tx)
         .await?;
-        match status.as_deref() {
-            Some(STATUS_SUBSCRIBED) => return Ok(None),
+        let stored = found
+            .as_ref()
+            .map_or_else(|| input.email.clone(), |f| f.2.clone());
+        match found {
+            Some((_, status, _)) if status == STATUS_SUBSCRIBED => return Ok(None),
             None => {
                 sqlx::query(
                     "INSERT INTO contacts (email, status, source, consent_text_version, signup_at, signup_ip, \
-                     confirm_token, confirm_expires_at, unsubscribe_token) VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?)",
+                     request_source, request_consent_version, request_at, request_ip, \
+                     confirm_token, confirm_expires_at, unsubscribe_token) \
+                     VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(&input.email)
+                .bind(&input.source)
+                .bind(&input.consent_version)
+                .bind(now)
+                .bind(&input.ip)
                 .bind(&input.source)
                 .bind(&input.consent_version)
                 .bind(now)
@@ -163,13 +186,21 @@ impl Store {
                 .bind(&unsub)
                 .execute(&mut *tx)
                 .await?;
+                let id: u64 = sqlx::query_scalar("SELECT LAST_INSERT_ID()")
+                    .fetch_one(&mut *tx)
+                    .await?;
+                notify(&mut tx, id, "bestaetigen", input.now).await?;
             }
-            Some(_) => {
-                // wartend oder abgemeldet: wieder wartend mit neuem Bestätigungs-Token
+            Some((id, _, _)) => {
+                // Grenze je Empfänger: keine Mail und keine Änderung; der Link der letzten Mail gilt weiter.
+                if !notify(&mut tx, id, "bestaetigen", input.now).await? {
+                    return Ok(None);
+                }
+                // wartend, abgemeldet oder bereinigt: nur offene Anfrage mit neuem Bestätigungs-Token
                 sqlx::query(
-                    "UPDATE contacts SET status = 'pending', source = ?, consent_text_version = ?, signup_at = ?, \
-                     signup_ip = ?, confirmed_at = NULL, confirm_ip = NULL, unsubscribed_at = NULL, confirm_token = ?, confirm_expires_at = ?, \
-                     unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE email_norm = LOWER(?)",
+                    "UPDATE contacts SET request_source = ?, request_consent_version = ?, request_at = ?, \
+                     request_ip = ?, confirm_token = ?, confirm_expires_at = ?, \
+                     unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE email_norm = ?",
                 )
                 .bind(&input.source)
                 .bind(&input.consent_version)
@@ -178,13 +209,13 @@ impl Store {
                 .bind(&confirm)
                 .bind(exp)
                 .bind(&unsub)
-                .bind(&input.email)
+                .bind(&key)
                 .execute(&mut *tx)
                 .await?;
             }
         }
         tx.commit().await?;
-        Ok(Some(confirm))
+        Ok(Some((confirm, stored)))
     }
 
     /// Prüft ein Bestätigungs-Token, ohne etwas zu ändern.
@@ -207,9 +238,14 @@ impl Store {
     ) -> Result<Contact, StoreError> {
         let mut tx = self.pool.begin().await?;
         let id = check_confirm(&mut *tx, token, now, true).await?;
+        // Erst jetzt (Postfach nachgewiesen) wird die offene Anmeldung zum Nachweis.
         sqlx::query(
-            "UPDATE contacts SET status = 'subscribed', confirmed_at = ?, confirm_ip = ?, confirm_token = NULL, \
-             confirm_expires_at = NULL WHERE id = ?",
+            "UPDATE contacts SET status = 'subscribed', source = COALESCE(request_source, source), \
+             consent_text_version = COALESCE(request_consent_version, consent_text_version), \
+             signup_at = COALESCE(request_at, signup_at), signup_ip = COALESCE(request_ip, signup_ip), \
+             confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
+             confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
+             request_at = NULL, request_ip = NULL WHERE id = ?",
         )
         .bind(millis(now))
         .bind(ip)
@@ -263,30 +299,89 @@ impl Store {
         Ok(c)
     }
 
-    /// Kontakt einer angemeldeten Adresse (für einen neuen Abmelde-Link); sonst `NotFound`.
-    pub async fn subscribed_by_email(&self, email: &str) -> Result<Contact, StoreError> {
-        sqlx::query_as::<_, Contact>(select_contact!(
-            "email_norm = LOWER(?) AND status = 'subscribed'"
+    /// Kontakt einer angemeldeten Adresse für eine Mail mit neuem Abmelde-Link. `NotFound`, wenn die
+    /// Adresse nicht angemeldet ist oder die Grenze je Empfänger erreicht ist (dann keine Mail).
+    pub async fn unsubscribe_link_contact(
+        &self,
+        email: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Contact, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let c = sqlx::query_as::<_, Contact>(select_contact!(
+            "email_norm = ? AND status = 'subscribed' FOR UPDATE"
         ))
-        .bind(email)
-        .fetch_optional(&self.pool)
+        .bind(norm_key(email))
+        .fetch_optional(&mut *tx)
         .await?
-        .ok_or(StoreError::NotFound)
+        .ok_or(StoreError::NotFound)?;
+        if !notify(&mut tx, c.id, "abmeldelink", now).await? {
+            return Err(StoreError::NotFound);
+        }
+        tx.commit().await?;
+        Ok(c)
+    }
+
+    /// Kontakt einer angemeldeten Adresse; sonst `NotFound`.
+    pub async fn subscribed_by_email(&self, email: &str) -> Result<Contact, StoreError> {
+        sqlx::query_as::<_, Contact>(select_contact!("email_norm = ? AND status = 'subscribed'"))
+            .bind(norm_key(email))
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(StoreError::NotFound)
     }
 
     pub async fn contact_by_email(&self, email: &str) -> Result<Contact, StoreError> {
-        sqlx::query_as::<_, Contact>(select_contact!("email_norm = LOWER(?)"))
-            .bind(email)
+        sqlx::query_as::<_, Contact>(select_contact!("email_norm = ?"))
+            .bind(norm_key(email))
             .fetch_optional(&self.pool)
             .await?
             .ok_or(StoreError::NotFound)
     }
 }
 
+/// Vergleichsschlüssel einer (normalisierten) Adresse, wie die Spalte `email_norm` ihn für ASCII bildet.
+/// Der Vergleich ist exakt (utf8mb4_bin): Zeichen außerhalb von ASCII werden nicht auf ASCII abgebildet.
+pub fn norm_key(email: &str) -> String {
+    email.to_ascii_lowercase()
+}
+
 /// Zeitpunkt in UTC, auf Millisekunden gekürzt (Genauigkeit der Spalten).
 pub(crate) fn millis(t: DateTime<Utc>) -> NaiveDateTime {
     let n = t.naive_utc();
     n - Duration::nanoseconds(i64::from(n.and_utc().timestamp_subsec_nanos() % 1_000_000))
+}
+
+/// Grenze je Empfänger und Mailart: höchstens eine Mail je [`notify_gap`] und [`NOTIFY_PER_DAY`] in
+/// 24 Stunden. Liefert `true` und vermerkt die Mail, wenn sie raus darf. Erwartet die Zeile des Kontakts
+/// gesperrt (`FOR UPDATE`), damit gleichzeitige Anfragen nacheinander zählen.
+async fn notify(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    contact_id: u64,
+    kind: &str,
+    now: DateTime<Utc>,
+) -> Result<bool, StoreError> {
+    let (n, last): (i64, Option<NaiveDateTime>) = sqlx::query_as(
+        "SELECT COUNT(*), MAX(sent_at) FROM notify_log WHERE contact_id = ? AND kind = ? AND sent_at > ?",
+    )
+    .bind(contact_id)
+    .bind(kind)
+    .bind(millis(now - Duration::days(1)))
+    .fetch_one(&mut **tx)
+    .await?;
+    if n >= NOTIFY_PER_DAY || last.is_some_and(|l| millis(now) - l < notify_gap()) {
+        return Ok(false);
+    }
+    sqlx::query("DELETE FROM notify_log WHERE sent_at < ? LIMIT 100")
+        .bind(millis(now - Duration::days(2)))
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("INSERT INTO notify_log (contact_id, kind, sent_at) VALUES (?, ?, ?)")
+        .bind(contact_id)
+        .bind(kind)
+        .bind(millis(now))
+        .execute(&mut **tx)
+        .await?;
+    Ok(true)
 }
 
 async fn check_confirm<'e, E: sqlx::MySqlExecutor<'e>>(
@@ -299,9 +394,9 @@ async fn check_confirm<'e, E: sqlx::MySqlExecutor<'e>>(
         return Err(StoreError::NotFound);
     }
     let q = if lock {
-        "SELECT id, confirm_expires_at FROM contacts WHERE confirm_token = ? AND status = 'pending' FOR UPDATE"
+        "SELECT id, confirm_expires_at FROM contacts WHERE confirm_token = ? AND status <> 'subscribed' FOR UPDATE"
     } else {
-        "SELECT id, confirm_expires_at FROM contacts WHERE confirm_token = ? AND status = 'pending'"
+        "SELECT id, confirm_expires_at FROM contacts WHERE confirm_token = ? AND status <> 'subscribed'"
     };
     let (id, exp): (u64, Option<NaiveDateTime>) = sqlx::query_as(q)
         .bind(token)
@@ -383,7 +478,11 @@ mod tests {
     }
 
     async fn signup(s: &Store, email: &str, now: DateTime<Utc>) -> String {
-        s.signup(&input(email, now)).await.unwrap().expect("Token")
+        s.signup(&input(email, now))
+            .await
+            .unwrap()
+            .expect("Token")
+            .0
     }
 
     async fn count(s: &Store) -> i64 {
@@ -631,27 +730,31 @@ mod tests {
             })
             .await
             .unwrap()
-            .expect("Token");
+            .expect("Token")
+            .0;
+        // Bis zur Bestätigung bleibt die Abmeldung samt Nachweis stehen (Audit F2).
         let c = s.contact_by_email("zurueck@example.test").await.unwrap();
-        assert_eq!(c.status, STATUS_PENDING);
+        assert_eq!(c.status, STATUS_UNSUBSCRIBED);
+        assert_eq!(c.source, "website");
+        assert_eq!(c.unsubscribed_at, ts("2026-12-03 11:00:00"));
+        assert_eq!(c.confirm_ip.as_deref(), Some("192.0.2.20"));
+        let c = s
+            .confirm(&r2, t0() + Duration::hours(49), "192.0.2.21")
+            .await
+            .unwrap();
+        assert_eq!(c.status, STATUS_SUBSCRIBED);
         assert_eq!(c.source, "flyer");
         assert_eq!(c.consent_text_version.as_deref(), Some("2027-01"));
         assert_eq!(c.signup_at, ts("2026-12-05 10:00:00"));
         assert_eq!(c.unsubscribed_at, None);
-        assert_eq!(c.confirmed_at, None);
+        assert_eq!(c.confirmed_at, ts("2026-12-05 11:00:00"));
         assert_eq!(c.unsubscribe_token, c0.unsubscribe_token);
         assert_eq!(
             c.signup_ip.as_deref(),
             Some("198.51.100.7"),
-            "neue Anmeldung überschreibt"
+            "bestätigte neue Anmeldung ist der Nachweis"
         );
-        assert_eq!(
-            c.confirm_ip, None,
-            "Bestätigungs-IP der alten Anmeldung geleert"
-        );
-        s.confirm(&r2, t0() + Duration::hours(49), "192.0.2.20")
-            .await
-            .unwrap();
+        assert_eq!(c.confirm_ip.as_deref(), Some("192.0.2.21"));
     }
 
     #[tokio::test]
@@ -672,9 +775,118 @@ mod tests {
         ));
         let tok = signup(&s, "bereinigt@example.test", t0()).await;
         let c = s.contact_by_email("bereinigt@example.test").await.unwrap();
-        assert_eq!(c.status, STATUS_PENDING, "normales Double-Opt-in");
+        assert_eq!(
+            c.status, STATUS_CLEANED,
+            "bleibt bis zur Bestätigung (Double-Opt-in)"
+        );
         let c = s.confirm(&tok, t0(), "192.0.2.20").await.unwrap();
         assert_eq!(c.status, STATUS_SUBSCRIBED);
+    }
+
+    /// Status und Einwilligungsnachweis eines Kontakts.
+    fn nachweis(c: &Contact) -> impl PartialEq + std::fmt::Debug + use<> {
+        (
+            c.status.clone(),
+            c.source.clone(),
+            c.consent_text_version.clone(),
+            c.signup_at,
+            c.signup_ip.clone(),
+            c.confirmed_at,
+            c.confirm_ip.clone(),
+            c.unsubscribed_at,
+        )
+    }
+
+    /// F2 (Audit 03.12.): Eine Neuanmeldung ohne Bestätigung ändert weder Status noch Nachweis eines
+    /// abgemeldeten, bereinigten oder wartenden Kontakts. Erst die Bestätigung übernimmt die neue Anmeldung.
+    #[tokio::test]
+    async fn fremde_neuanmeldung_aendert_abmeldung_und_nachweis_nicht() {
+        let s = testdb::fresh().await;
+        let tok = signup(&s, "opfer@example.test", t0()).await;
+        let c0 = s.confirm(&tok, t0(), "192.0.2.20").await.unwrap();
+        s.unsubscribe(
+            c0.unsubscribe_token.as_deref().unwrap(),
+            t0() + Duration::hours(1),
+        )
+        .await
+        .unwrap();
+        let vorher = s.contact_by_email("opfer@example.test").await.unwrap();
+        let fremd = SignupInput {
+            email: "opfer@example.test".into(),
+            source: "fremd".into(),
+            consent_version: "2027-01".into(),
+            ip: "198.51.100.66".into(),
+            now: t0() + Duration::hours(2),
+        };
+        let t2 = s.signup(&fremd).await.unwrap().expect("Token").0;
+        let nachher = s.contact_by_email("opfer@example.test").await.unwrap();
+        assert_eq!(
+            nachweis(&nachher),
+            nachweis(&vorher),
+            "Abmeldung und Nachweis bleiben bis zur Bestätigung"
+        );
+        assert_eq!(nachher.status, STATUS_UNSUBSCRIBED);
+        assert_eq!(nachher.unsubscribed_at, ts("2026-12-03 11:00:00"));
+        assert_eq!(nachher.confirm_ip.as_deref(), Some("192.0.2.20"));
+        // Erst die Bestätigung (Nachweis des Postfachs) übernimmt die neue Anmeldung.
+        let c = s
+            .confirm(&t2, t0() + Duration::hours(3), "198.51.100.67")
+            .await
+            .unwrap();
+        assert_eq!(c.status, STATUS_SUBSCRIBED);
+        assert_eq!(c.source, "fremd");
+        assert_eq!(c.consent_text_version.as_deref(), Some("2027-01"));
+        assert_eq!(c.signup_at, ts("2026-12-03 12:00:00"));
+        assert_eq!(c.signup_ip.as_deref(), Some("198.51.100.66"));
+        assert_eq!(c.confirm_ip.as_deref(), Some("198.51.100.67"));
+        assert_eq!(c.confirmed_at, ts("2026-12-03 13:00:00"));
+        assert_eq!(c.unsubscribed_at, None);
+        assert_eq!(c.unsubscribe_token, c0.unsubscribe_token);
+
+        // Bereinigt: ebenso.
+        sqlx::query(
+            "INSERT INTO contacts (email, status, source, unsubscribe_token, unsubscribed_at) VALUES (?, ?, 'import', ?, ?)",
+        )
+        .bind("weg@example.test")
+        .bind(STATUS_CLEANED)
+        .bind(crate::links::new_token())
+        .bind(ts("2026-01-01 00:00:00"))
+        .execute(s.pool())
+        .await
+        .unwrap();
+        let vorher = s.contact_by_email("weg@example.test").await.unwrap();
+        let t3 = signup(&s, "weg@example.test", t0()).await;
+        assert_eq!(
+            nachweis(&s.contact_by_email("weg@example.test").await.unwrap()),
+            nachweis(&vorher)
+        );
+        assert_eq!(
+            s.confirm(&t3, t0(), "192.0.2.20").await.unwrap().status,
+            STATUS_SUBSCRIBED
+        );
+
+        // Wartend: die erste Anmeldung bleibt Nachweis, bis eine bestätigt wird.
+        signup(&s, "warte@example.test", t0()).await;
+        let vorher = s.contact_by_email("warte@example.test").await.unwrap();
+        let t4 = s
+            .signup(&SignupInput {
+                email: "warte@example.test".into(),
+                ..fremd.clone()
+            })
+            .await
+            .unwrap()
+            .unwrap()
+            .0;
+        let nachher = s.contact_by_email("warte@example.test").await.unwrap();
+        assert_eq!(
+            (&nachher.signup_ip, &nachher.signup_at, &nachher.source),
+            (&vorher.signup_ip, &vorher.signup_at, &vorher.source)
+        );
+        let c = s
+            .confirm(&t4, t0() + Duration::hours(3), "192.0.2.21")
+            .await
+            .unwrap();
+        assert_eq!(c.signup_ip.as_deref(), Some("198.51.100.66"));
     }
 
     #[tokio::test]

@@ -1,6 +1,6 @@
 //! Mails: Inhalte der Bestätigungs- und Willkommens-Mail sowie Versand per SMTP.
 
-use crate::config::Smtp;
+use crate::config::{Smtp, SmtpTls};
 use crate::store::Contact;
 use lettre::message::Mailbox;
 
@@ -209,7 +209,8 @@ pub fn build(from: &Mailbox, mail: &Mail) -> Result<lettre::Message, String> {
     .map_err(|e| format!("Mail bauen: {e}"))
 }
 
-/// Versand über einen SMTP-Server (STARTTLS, wenn angeboten; Anmeldung, wenn Benutzer gesetzt).
+/// Versand über einen SMTP-Server. TLS nach `SMTP_TLS`: STARTTLS als Pflicht (Standard), implizites TLS
+/// oder ausdrücklich Klartext; Anmeldung, wenn ein Benutzer gesetzt ist.
 pub struct SmtpMailer {
     from: Mailbox,
     transport: lettre::AsyncSmtpTransport<lettre::Tokio1Executor>,
@@ -219,11 +220,16 @@ impl SmtpMailer {
     pub fn new(cfg: &Smtp, sender_name: &str) -> Result<Self, String> {
         use lettre::transport::smtp::client::{Tls, TlsParameters};
         let addr: lettre::Address = cfg.from.parse().map_err(|e| format!("SMTP_FROM: {e}"))?;
-        let tls = TlsParameters::new(cfg.host.clone()).map_err(|e| format!("TLS: {e}"))?;
+        let params = || TlsParameters::new(cfg.host.clone()).map_err(|e| format!("TLS: {e}"));
+        let tls = match cfg.tls {
+            SmtpTls::Required => Tls::Required(params()?),
+            SmtpTls::Wrapper => Tls::Wrapper(params()?),
+            SmtpTls::None => Tls::None,
+        };
         let mut b =
             lettre::AsyncSmtpTransport::<lettre::Tokio1Executor>::builder_dangerous(&cfg.host)
                 .port(cfg.port)
-                .tls(Tls::Opportunistic(tls))
+                .tls(tls)
                 .timeout(Some(std::time::Duration::from_secs(30)));
         if !cfg.user.is_empty() {
             b = b.credentials(lettre::transport::smtp::authentication::Credentials::new(

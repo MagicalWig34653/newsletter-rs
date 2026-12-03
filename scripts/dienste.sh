@@ -33,7 +33,8 @@ mailpit_start() {
 }
 
 container_weg() {
-  for n in "$@"; do docker rm -f "$n" >/dev/null 2>&1 || true; done
+  # -v: auch das anonyme Datenvolume des MariaDB-Abbilds, sonst füllt jeder Lauf die Docker-Platte.
+  for n in "$@"; do docker rm -fv "$n" >/dev/null 2>&1 || true; done
 }
 
 # playwright_bereit: installiert Playwright (ohne Browser-Download) nach scripts/node_modules.
@@ -55,7 +56,7 @@ app_start() {
     DATABASE_URL="$APP_DB_URL" \
     NEWSLETTER_PUBLIC_URL="$BASE" \
     NEWSLETTER_SENDER_NAME="${NEWSLETTER_SENDER_NAME:-Beispielpraxis}" \
-    SMTP_HOST="${E2E_SMTP_ADDR%:*}" SMTP_PORT="${E2E_SMTP_ADDR##*:}" SMTP_FROM=newsletter@example.test \
+    SMTP_HOST="${E2E_SMTP_ADDR%:*}" SMTP_PORT="${E2E_SMTP_ADDR##*:}" SMTP_TLS=none SMTP_FROM=newsletter@example.test \
     "$bin" >"$log" 2>&1 &
   APP_PID=$!
   for _ in $(seq 1 600); do curl -fs "$BASE/healthz" >/dev/null && return 0; sleep 0.1; done
