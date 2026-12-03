@@ -509,7 +509,13 @@ pub async fn send_test(
         }
     });
     m.headers.clear();
-    mailer.send(m).await.map_err(|e| e.to_string())?;
+    mailer.send(m).await.map_err(|e| {
+        format!(
+            "Die Test-Mail ist nicht rausgegangen. Der Postausgang meldet: {e}. Es wurde nichts an \
+             Abonnenten geschickt. In ein paar Minuten erneut versuchen; bleibt es dabei, die \
+             Einstellungen des Postausgangs (SMTP) prüfen."
+        )
+    })?;
     Ok((c, empfaenger))
 }
 

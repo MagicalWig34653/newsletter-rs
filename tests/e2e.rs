@@ -1505,6 +1505,26 @@ async fn r_assistent_leerer_verteiler_und_fotos() {
     assert!(!err, "{text}");
 }
 
+// Mehrere Threads: der ablehnende SMTP-Server läuft im selben Prozess, während der Aufruf blockiert wartet.
+#[tokio::test(flavor = "multi_thread")]
+async fn t_assistent_test_mail_wenn_der_postausgang_ablehnt() {
+    let smtp = ablehnender_smtp().await;
+    let app = start_with(None, Some(smtp), &[]).await;
+    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", "pruefer@example.test")]);
+    let (err, text, d) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": "Neuigkeiten", "text": "Guten Tag"}),
+    );
+    assert!(!err, "{text}");
+    let (err, text, _) = mcp.werkzeug(
+        "test_mail_senden",
+        json!({"id": d["id"], "adresse": "pruefer@example.test"}),
+    );
+    assert!(err, "{text}");
+    assert!(text.contains("Test-Mail ist nicht rausgegangen"), "{text}");
+    assert!(text.contains("erneut versuchen"), "{text}");
+}
+
 #[tokio::test]
 async fn s_assistent_anhalten_und_fortsetzen() {
     let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
