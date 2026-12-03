@@ -1643,7 +1643,7 @@ async fn q_assistent_import_mailchimp_mit_probelauf() {
 }
 
 #[tokio::test]
-async fn r_healthcheck_unterkommando() {
+async fn t_healthcheck_unterkommando() {
     // Für den Container-Healthcheck: das Abbild enthält weder Shell noch curl.
     let app = start().await;
     let listen = app.base.trim_start_matches("http://").to_string();
@@ -2132,4 +2132,155 @@ async fn sec_f5_aehnliche_adresse_trifft_keinen_fremden_kontakt() {
     assert_eq!(an(&falsch), 0, "Mail an die ähnliche Adresse");
     assert_eq!(an(&opfer), 2, "nur Bestätigung und Willkommen");
     assert_eq!(app.contact(&opfer).await.status, "unsubscribed");
+}
+
+/// SMTP-Vermittler vor Mailpit: Empfänger mit „unbekannt“ in der Adresse lehnt er so ab, wie es ein
+/// echter Mailserver tut (550, englischer Text); alles andere reicht er unverändert an Mailpit weiter.
+async fn teils_ablehnender_smtp() -> String {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let ziel = env("E2E_SMTP_ADDR");
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        loop {
+            let Ok((s, _)) = l.accept().await else { return };
+            let ziel = ziel.clone();
+            tokio::spawn(async move {
+                let Ok(up) = tokio::net::TcpStream::connect(&ziel).await else {
+                    return;
+                };
+                let (ur, mut uw) = up.into_split();
+                let mut ur = BufReader::new(ur);
+                let (r, mut w) = s.into_split();
+                let mut r = BufReader::new(r);
+                // Eine (auch mehrzeilige) Antwort von Mailpit an den Client weiterreichen.
+                async fn antwort(
+                    ur: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
+                    w: &mut tokio::net::tcp::OwnedWriteHalf,
+                ) -> Option<String> {
+                    loop {
+                        let mut z = String::new();
+                        if ur.read_line(&mut z).await.ok()? == 0 {
+                            return None;
+                        }
+                        w.write_all(z.as_bytes()).await.ok()?;
+                        if z.as_bytes().get(3) != Some(&b'-') {
+                            return Some(z);
+                        }
+                    }
+                }
+                if antwort(&mut ur, &mut w).await.is_none() {
+                    return;
+                }
+                let mut daten = false;
+                loop {
+                    let mut z = String::new();
+                    if r.read_line(&mut z).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    if !daten
+                        && z.to_ascii_uppercase().starts_with("RCPT")
+                        && z.contains("unbekannt")
+                    {
+                        let _ = w
+                            .write_all(
+                                b"550 5.1.1 <unbekannt>: Recipient address rejected: User unknown in virtual mailbox table\r\n",
+                            )
+                            .await;
+                        continue;
+                    }
+                    if uw.write_all(z.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    if daten {
+                        if z == ".\r\n" {
+                            daten = false;
+                        } else {
+                            continue;
+                        }
+                    }
+                    let Some(a) = antwort(&mut ur, &mut w).await else {
+                        return;
+                    };
+                    if a.starts_with("354") {
+                        daten = true;
+                    }
+                }
+            });
+        }
+    });
+    addr
+}
+
+#[tokio::test]
+async fn u_rueckmeldung_nennt_gruende_verstaendlich() {
+    let smtp = teils_ablehnender_smtp().await;
+    let bericht_an = unique("rueckmeldung");
+    let app = start_with(
+        None,
+        Some(smtp),
+        &[
+            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+            ("NEWSLETTER_REPORT_TO", &bericht_an),
+        ],
+    )
+    .await;
+    let gut = unique("leser");
+    let weg = unique("unbekannt");
+    app.kontakt(&gut, "subscribed").await;
+    app.kontakt(&weg, "subscribed").await;
+    let id = app.newsletter("Mit Ablehnung");
+    app.store
+        .approve_campaign(id.parse().unwrap(), chrono::Utc::now())
+        .await
+        .unwrap();
+    let mid = app
+        .mail_id(&bericht_an, "Versand abgeschlossen: Mit Ablehnung")
+        .await;
+    let text = app.mail_text(&mid).await;
+    assert!(text.contains("Gesendet: 1 von 2"), "{text}");
+    let zeile = text.lines().find(|z| z.contains(&weg)).unwrap_or_default();
+    assert!(zeile.contains("Postfach gibt es nicht"), "{text}");
+    for roh in ["550", "5.1.1", "Recipient", "rejected", "SMTP", "error"] {
+        assert!(!text.contains(roh), "„{roh}“ in der Rückmeldung:\n{text}");
+    }
+    assert_eq!(app.mails_an(&gut).await.len(), 1);
+}
+
+#[tokio::test]
+async fn v_freigabe_code_nach_fuenf_fehlversuchen_gesperrt() {
+    let app = start().await;
+    app.kontakt(&unique("sperre"), "subscribed").await;
+    let pruefer = unique("sperrpruefer");
+    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer)]);
+    let (_, _, d) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": "Sperre", "text": "Text"}),
+    );
+    let id = d["id"].as_u64().unwrap();
+    mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": pruefer}));
+    let code = code_aus(
+        &app.mail_text(&app.mail_id(&pruefer, "[Test] Sperre").await)
+            .await,
+    );
+    let falsch = if code == "000000" { "111111" } else { "000000" };
+    // Vier Fehlversuche über den Assistenten, der fünfte über die Kommandozeile: beide zählen.
+    for noch in (1..=4).rev() {
+        let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": falsch}));
+        assert!(err && text.contains(&format!("Noch {noch} ")), "{text}");
+    }
+    let (ok, out, err) = app.cli_roh(&["approve", &id.to_string(), falsch]);
+    assert!(!ok && err.contains("neue Test-Mail"), "{out}\n{err}");
+    let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": code}));
+    assert!(err && text.contains("neue Test-Mail"), "{text}");
+    // Neue Test-Mail, neuer Code: jetzt geht die Freigabe über die Kommandozeile.
+    mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": pruefer}));
+    let neu = loop {
+        let mails = app.mails_an(&pruefer).await;
+        if mails.len() == 2 {
+            break code_aus(&app.mail_text(mails[0]["ID"].as_str().unwrap()).await);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert_eq!(app.cli(&["approve", &id.to_string(), &neu]), "1");
 }

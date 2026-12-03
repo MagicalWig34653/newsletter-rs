@@ -151,13 +151,15 @@ newsletter campaign report ID                      # Bericht als JSON
 angemeldete Empfänger der Newsletter bei Freigabe bekäme und ein **Freigabe-Code** aus 6 Ziffern. Der Code
 ist zufällig, steht nur in der Test-Mail und gilt nur für genau diese Fassung (Betreff, Text, HTML): Jede
 Änderung braucht eine neue Test-Mail. Freigeben geht – über das Unterkommando wie über den Assistenten – nur
-mit diesem Code; eine zweite Freigabe ist ein Fehler. Gibt es keine angemeldeten Kontakte, lehnt die Freigabe
+mit diesem Code; eine zweite Freigabe ist ein Fehler. Nach 5 falschen Eingaben gilt der Code nicht mehr, erst
+eine neue Test-Mail bringt einen neuen. Gibt es keine angemeldeten Kontakte, lehnt die Freigabe
 ab und der Newsletter bleibt Entwurf. Der Abmelde-Link der Test-Mail ist durch einen Hinweis ersetzt („steht
 nur im echten Newsletter“), es gibt dort also keinen Link ins Leere.
 
 **Rückmeldung:** Ist ein Newsletter fertig verschickt, geht genau eine Mail „Versand abgeschlossen: Betreff“
 an die Adressen in `NEWSLETTER_REPORT_TO` – mit gesendet, übersprungen und den nicht erreichbaren Adressen
-samt Grund.
+samt Grund in einfacher Sprache (z. B. „Postfach gibt es nicht“, „Postfach ist voll“), ohne Codes des
+Mailservers; der Rohtext bleibt im Bericht von `campaign report`.
 
 Jeder Empfänger bekommt eine eigene Mail: Text (`text/plain`), mit HTML-Fassung als `multipart/alternative`.
 Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt `List-Unsubscribe` und
@@ -254,6 +256,7 @@ Absender), dazu:
 | Variable | Bedeutung |
 |---|---|
 | `NEWSLETTER_MCP_TEST_ADDRESSES` | Prüfadressen, durch Komma getrennt. Test-Mails gehen nur an diese Adressen; ohne Eintrag gibt es keine Test-Mail und damit auch keine Freigabe. |
+| `NEWSLETTER_REPORT_TO` | Adressen für die Rückmeldung nach dem Versand, durch Komma getrennt (gilt auch ohne Assistent). |
 | `NEWSLETTER_MCP_IMPORT_DIR` | Ordner mit den Mailchimp-Exportdateien. Importiert wird nur aus diesem Ordner (keine absoluten Pfade, kein `..`); ohne Eintrag ist der Import über den Assistenten aus. |
 
 Werkzeuge:
@@ -276,7 +279,9 @@ hält der Assistent an. Ist alles verschickt, kommt die Rückmeldung per Mail an
 **Schutz vor ungewolltem Versand:** Freigeben kann nur, wer die Test-Mail gelesen hat: Der Code ist zufällig
 und steht nur dort, nicht in der Antwort an den Assistenten. Er gilt nur für die getestete Fassung
 (Fingerabdruck in `campaigns.tested_hash`); jede Änderung braucht eine neue Test-Mail. Das Unterkommando
-`campaign approve` verlangt denselben Code. Eine zweite Freigabe und eine Freigabe ohne angemeldete Kontakte
+`campaign approve` verlangt denselben Code. Nach 5 falschen Codes (über beide Wege zusammen) gilt der Code
+nicht mehr; die Antwort sagt dann, dass eine neue Test-Mail nötig ist. So lässt sich der Code nicht
+durchprobieren. Eine zweite Freigabe und eine Freigabe ohne angemeldete Kontakte
 sind Fehler; der Newsletter bleibt dann Entwurf. `freigeben` und `fortsetzen` sind als folgenreich
 (`destructiveHint`) markiert. Der Import speichert nur mit dem Code eines Probelaufs mit genau denselben
 Dateien (Inhalt) und Einstellungen.

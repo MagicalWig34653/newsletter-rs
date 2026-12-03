@@ -665,3 +665,121 @@ async fn rueckmeldung_nach_dem_versand_genau_einmal() {
     assert!(berichte[0].body.contains("2 von 2"), "{}", berichte[0].body);
     assert!(berichte[0].headers.is_empty());
 }
+
+#[tokio::test]
+async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
+    let st = testdb::fresh().await;
+    let id = neuer_newsletter(&st).await;
+    let c = st.campaign(id).await.unwrap();
+    let roh = [
+        (
+            "unbekannt@example.test",
+            "SMTP: permanent error (550): 5.1.1 <unbekannt@example.test>: Recipient address rejected: User unknown in virtual mailbox table",
+            "Postfach gibt es nicht",
+        ),
+        (
+            "voll@example.test",
+            "SMTP: permanent error (552): 5.2.2 Mailbox full",
+            "Postfach ist voll",
+        ),
+        (
+            "spaeter@example.test",
+            "SMTP: transient error (451): 4.7.1 Try again later",
+            "vorübergehend nicht erreichbar",
+        ),
+        (
+            "aus@example.test",
+            "SMTP: Connection refused (os error 61)",
+            "vorübergehend nicht erreichbar",
+        ),
+        (
+            "spam@example.test",
+            "SMTP: permanent error (554): 5.7.1 Message rejected as spam",
+            "abgelehnt",
+        ),
+        (
+            "unklar@example.test",
+            "Versand unterbrochen (Programm beendet); Zustellung unklar, nicht erneut gesendet",
+            "unterbrochen",
+        ),
+    ];
+    let r = versand::Report {
+        total: 8,
+        sent: 2,
+        failed: roh
+            .iter()
+            .map(|(e, f, _)| versand::FailedDelivery {
+                email: e.to_string(),
+                error: f.to_string(),
+            })
+            .collect(),
+        ..versand::Report::default()
+    };
+    let mail = versand::report_mail("Beispielpraxis", "bericht@example.test", &c, &r);
+    for (e, _, grund) in roh {
+        let zeile = mail
+            .body
+            .lines()
+            .find(|z| z.contains(e))
+            .unwrap_or_else(|| panic!("{e} fehlt:\n{}", mail.body));
+        assert!(zeile.contains(grund), "{zeile}");
+    }
+    for roh in [
+        "SMTP",
+        "550",
+        "552",
+        "451",
+        "5.1.1",
+        "error",
+        "Recipient",
+        "rejected",
+        "refused",
+    ] {
+        assert!(!mail.body.contains(roh), "„{roh}“ in:\n{}", mail.body);
+    }
+}
+
+#[tokio::test]
+async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
+    let st = testdb::fresh().await;
+    kontakte(&st, 1).await;
+    let id = neuer_newsletter(&st).await;
+    let m = MemMailer::default();
+    let s = settings(ohne_grenze());
+    versand::send_test(&st, &m, &s, id, "pruefer@example.test")
+        .await
+        .unwrap();
+    let code = code_aus(&m.sent.lock().unwrap()[0].body);
+    let falsch = if code == "000000" { "111111" } else { "000000" };
+    for noch in (1..=4).rev() {
+        let e = st
+            .approve_tested_campaign(id, falsch, t0())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("passt nicht") && e.contains(&format!("Noch {noch} ")),
+            "{e}"
+        );
+    }
+    let e = st
+        .approve_tested_campaign(id, falsch, t0())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("neue Test-Mail"), "{e}");
+    // Auch der richtige Code gilt jetzt nicht mehr.
+    let e = st
+        .approve_tested_campaign(id, &code, t0())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("neue Test-Mail"), "{e}");
+    assert_eq!(st.campaign(id).await.unwrap().status, "draft");
+    // Eine neue Test-Mail bringt einen neuen Code mit frischen Versuchen.
+    versand::send_test(&st, &m, &s, id, "pruefer@example.test")
+        .await
+        .unwrap();
+    let neu = code_aus(&m.sent.lock().unwrap()[1].body);
+    assert_eq!(st.approve_tested_campaign(id, &neu, t0()).await.unwrap(), 1);
+}

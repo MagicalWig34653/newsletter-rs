@@ -6,7 +6,8 @@
 //! - Test-Mails nur an eingetragene Prüfadressen (`NEWSLETTER_MCP_TEST_ADDRESSES`).
 //! - Freigabe nur mit dem zufälligen Code, der allein in der letzten Test-Mail steht (der Assistent
 //!   bekommt ihn nicht), und nur, wenn sich der Inhalt seitdem nicht geändert hat; eine zweite
-//!   Freigabe ist ein Fehler, ein leerer Verteiler auch.
+//!   Freigabe ist ein Fehler, ein leerer Verteiler auch. Nach fünf falschen Codes gilt der Code nicht
+//!   mehr; erst eine neue Test-Mail bringt einen neuen.
 //! - Fotos nur als https-Link im HTML (kein Hochladen, keine eingebetteten Bilder).
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
@@ -264,7 +265,11 @@ impl Server {
             ));
         }
         for f in &r.failed {
-            t.push_str(&format!("\n- {}: {}", f.email, f.error));
+            t.push_str(&format!(
+                "\n- {}: {}",
+                f.email,
+                crate::versand::grund_einfach(&f.error)
+            ));
         }
         Ok((t, serde_json::to_value(&r).map_err(|e| e.to_string())?))
     }
@@ -284,7 +289,7 @@ impl Server {
                 c.id,
                 c.subject,
                 versand::zustand(&c.status),
-                c.created_at.format("%d.%m.%Y %H:%M"),
+                zeit_de(c.created_at),
                 zahlen(&r)
             ));
             v.push(json!({"id": c.id, "betreff": c.subject, "status": c.status,
@@ -383,6 +388,14 @@ fn im_ordner(ordner: &Path, name: &str) -> Result<PathBuf, String> {
 fn sha(daten: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     versand::hex(&Sha256::digest(daten))
+}
+
+/// Zeitpunkt aus der Datenbank (UTC) in deutscher Zeit, wie ihn die Person erwartet.
+fn zeit_de(utc: chrono::NaiveDateTime) -> String {
+    utc.and_utc()
+        .with_timezone(&chrono_tz::Europe::Berlin)
+        .format("%d.%m.%Y %H:%M Uhr")
+        .to_string()
 }
 
 /// Zahlen eines Berichts in einem Satz.
@@ -543,4 +556,20 @@ fn werkzeuge() -> Value {
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn zeit_in_deutscher_zeit_mit_sommer_und_winterzeit() {
+        let t = |s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
+        assert_eq!(
+            super::zeit_de(t("2026-12-03 22:02")),
+            "03.12.2026 23:02 Uhr"
+        );
+        assert_eq!(
+            super::zeit_de(t("2026-07-01 10:00")),
+            "01.07.2026 12:00 Uhr"
+        );
+    }
 }

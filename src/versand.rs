@@ -91,6 +91,11 @@ pub struct Report {
 const SELECT_CAMPAIGN: &str = "SELECT id, subject, body_text, body_html, status, created_at, approved_at, finished_at \
                                FROM campaigns WHERE id = ?";
 
+/// Nach so vielen falschen Freigabe-Codes gilt der Code nicht mehr.
+pub const MAX_CODE_FEHLVERSUCHE: u32 = 5;
+const CODE_VERBRAUCHT: &str = "Der Freigabe-Code wurde zu oft falsch eingegeben und gilt nicht mehr. \
+     Bitte eine neue Test-Mail senden; sie enthält einen neuen Code.";
+
 fn short(e: &str) -> String {
     e.chars().take(1000).collect()
 }
@@ -168,12 +173,14 @@ impl Store {
     pub async fn mark_tested(&self, c: &Campaign) -> Result<String, StoreError> {
         use rand::Rng;
         let code = format!("{:06}", rand::rng().random_range(0..1_000_000));
-        sqlx::query("UPDATE campaigns SET tested_hash = ?, test_code = ? WHERE id = ?")
-            .bind(fingerprint(c))
-            .bind(&code)
-            .bind(c.id)
-            .execute(self.pool())
-            .await?;
+        sqlx::query(
+            "UPDATE campaigns SET tested_hash = ?, test_code = ?, test_code_fails = 0 WHERE id = ?",
+        )
+        .bind(fingerprint(c))
+        .bind(&code)
+        .bind(c.id)
+        .execute(self.pool())
+        .await?;
         Ok(code)
     }
 
@@ -194,11 +201,12 @@ impl Store {
                 zustand(&c.status)
             )));
         }
-        let (tested, test_code): (Option<String>, Option<String>) =
-            sqlx::query_as("SELECT tested_hash, test_code FROM campaigns WHERE id = ?")
-                .bind(id)
-                .fetch_one(&mut *tx)
-                .await?;
+        let (tested, test_code, fails): (Option<String>, Option<String>, u32) = sqlx::query_as(
+            "SELECT tested_hash, test_code, test_code_fails FROM campaigns WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
         if tested.as_deref() != Some(fingerprint(&c).as_str()) {
             return Err(StoreError::State(
                 "Die aktuelle Fassung wurde noch nicht als Test-Mail verschickt. Erst eine Test-Mail senden; \
@@ -210,10 +218,29 @@ impl Store {
             .chars()
             .filter(|c| !c.is_whitespace())
             .collect();
-        if test_code.as_deref() != Some(eingabe.as_str()) {
-            return Err(StoreError::State(
-                "Der Freigabe-Code passt nicht. Er steht oben in der letzten Test-Mail.".into(),
-            ));
+        let Some(test_code) = test_code.filter(|_| fails < MAX_CODE_FEHLVERSUCHE) else {
+            return Err(StoreError::State(CODE_VERBRAUCHT.into()));
+        };
+        if test_code != eingabe {
+            // Fehlversuch festschreiben, auch wenn die Freigabe scheitert: sonst ließe sich der
+            // sechsstellige Code ohne Bremse durchprobieren.
+            let fails = fails + 1;
+            sqlx::query("UPDATE campaigns SET test_code_fails = ? WHERE id = ?")
+                .bind(fails)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            let noch = MAX_CODE_FEHLVERSUCHE - fails;
+            return Err(StoreError::State(if noch == 0 {
+                CODE_VERBRAUCHT.into()
+            } else {
+                format!(
+                    "Der Freigabe-Code passt nicht. Er steht oben in der letzten Test-Mail. \
+                     Noch {noch} {} möglich.",
+                    if noch == 1 { "Versuch" } else { "Versuche" }
+                )
+            }));
         }
         let n = approve_locked(&mut tx, id, now).await?;
         tx.commit().await?;
@@ -527,6 +554,51 @@ pub async fn send_test(
     Ok((c, empfaenger))
 }
 
+/// Übersetzt den gespeicherten Fehler einer Sendung (oft der rohe, englische Text des
+/// Mailservers) in einen kurzen Grund in einfacher Sprache, ohne Servercodes.
+pub fn grund_einfach(roh: &str) -> &'static str {
+    let r = roh.to_ascii_lowercase();
+    let hat = |w: &[&str]| w.iter().any(|x| r.contains(x));
+    if r.contains("versand unterbrochen") {
+        "Versand wurde unterbrochen; ob die Mail angekommen ist, ist unklar. Sie wird nicht noch einmal geschickt."
+    } else if hat(&[
+        "5.2.2",
+        "(552)",
+        "mailbox full",
+        "quota",
+        "over quota",
+        "insufficient storage",
+    ]) {
+        "Postfach ist voll."
+    } else if hat(&[
+        "5.1.1",
+        "5.1.0",
+        "user unknown",
+        "unknown user",
+        "no such user",
+        "does not exist",
+        "mailbox unavailable",
+        "recipient address rejected",
+        "invalid recipient",
+        "postfach unbekannt",
+    ]) {
+        "Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt)."
+    } else if hat(&[
+        "5.1.2",
+        "5.4.4",
+        "host not found",
+        "domain not found",
+        "no mx",
+        "name or service",
+    ]) {
+        "Die Adresse gibt es nicht (unbekannter Mailanbieter)."
+    } else if hat(&["permanent", "5.7."]) {
+        "Der Mailanbieter des Empfängers hat die Mail abgelehnt."
+    } else {
+        "War vorübergehend nicht erreichbar; auch weitere Versuche sind gescheitert."
+    }
+}
+
 /// Rückmeldung nach dem Versand: Zahlen und nicht erreichbare Adressen mit Grund.
 pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> crate::mailer::Mail {
     let mut body = format!(
@@ -541,7 +613,7 @@ pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> cra
         r.failed.len()
     );
     for f in &r.failed {
-        body.push_str(&format!("- {} ({})\n", f.email, f.error));
+        body.push_str(&format!("- {}: {}\n", f.email, grund_einfach(&f.error)));
     }
     body.push_str(&format!(
         "\nDiese Rückmeldung kommt automatisch vom Newsletter-System von {sender_name}.\n"
