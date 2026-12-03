@@ -463,7 +463,9 @@ pub async fn importieren(
             sqlx::query(
                 "UPDATE contacts SET status = 'subscribed', source = ?, consent_text_version = ?, signup_at = ?, \
                  signup_ip = ?, confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
-                 confirm_expires_at = NULL, unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
+                 confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
+                 request_at = NULL, request_ip = NULL, unsubscribe_token = COALESCE(unsubscribe_token, ?) \
+                 WHERE id = ?",
             )
             .bind(SOURCE)
             .bind(&opt.einwilligung_version)

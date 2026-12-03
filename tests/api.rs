@@ -405,7 +405,8 @@ async fn gleiche_antwort_fuer_bekannte_adressen() {
         .unwrap();
     let unsub = e.post_json("/api/anmelden", form("a@example.test")).await;
     assert_eq!(e.sent().await.len(), 3, "abgemeldet: neue Mail");
-    assert_eq!(e.contact("a@example.test").await.status, "pending");
+    // Bis zur Bestätigung bleibt die Abmeldung stehen (Audit F2).
+    assert_eq!(e.contact("a@example.test").await.status, "unsubscribed");
 
     for (name, r) in [
         ("wartend", pending),
@@ -862,7 +863,7 @@ async fn bereinigte_adresse_ohne_abmeldelink_und_neu_anmelden_mit_double_opt_in(
     );
     let tok = e.signup_token("bereinigt@example.test").await;
     assert_eq!(e.sent().await.len(), 1, "nur die Bestätigungs-Mail");
-    assert_eq!(e.contact("bereinigt@example.test").await.status, "pending");
+    assert_eq!(e.contact("bereinigt@example.test").await.status, "cleaned");
     let r = e.post_json("/api/bestaetigen", json!({"token": tok})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(

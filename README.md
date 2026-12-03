@@ -51,8 +51,10 @@ Zu jeder Adresse speichert das Programm in der Tabelle `contacts`:
 | Version des Einwilligungstexts | `consent_text_version` |
 
 Zeitpunkte in UTC. Die IP-Adresse wird wie bei der Drosselung ermittelt (siehe
-[Leser-IP hinter Proxys](#leser-ip-hinter-proxys)). Meldet sich eine wartende oder abgemeldete Adresse erneut an, überschreibt die neue
-Anmeldung diese Angaben; Zeitpunkt und IP der alten Bestätigung werden geleert.
+[Leser-IP hinter Proxys](#leser-ip-hinter-proxys)). Meldet sich eine wartende, abgemeldete oder bereinigte Adresse
+erneut an, bleiben Status und Nachweis unverändert, bis der neue Link bestätigt ist; die neue Anmeldung steht so lange
+nur als offene Anfrage (`request_*`). Erst die Bestätigung übernimmt sie als Nachweis. Wer nur die Adresse kennt,
+kann so keine Abmeldung aufheben, und ein späterer Import macht den Kontakt nicht wieder aktiv.
 
 Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 

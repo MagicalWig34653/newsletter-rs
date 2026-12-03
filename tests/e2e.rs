@@ -1626,3 +1626,77 @@ async fn sec_f1_antwort_verraet_keinen_abonnentenstatus() {
     assert_eq!(a, b);
     assert_eq!(a.0, 200);
 }
+
+/// F2 (Audit 03.12.): Wer nur die Adresse kennt, hebt mit einer Neuanmeldung weder die Abmeldung noch
+/// ihren Nachweis auf; ein späterer Import mit einer älteren Angemeldet-Datei macht den Kontakt nicht aktiv.
+#[tokio::test]
+async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
+    let app = start().await;
+    let email = unique("f2-opfer");
+    let welcome = app.subscribe(&email).await;
+    let lu = app.mail_headers(&welcome).await["List-Unsubscribe"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = app
+        .post_json(
+            "/api/abmelden",
+            json!({"token": token(lu.trim_matches(['<', '>']))}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let vorher = app.contact(&email).await;
+    assert_eq!(vorher.status, "unsubscribed");
+
+    // Fremde Neuanmeldung (ohne Zugriff aufs Postfach).
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": email, "einwilligung": true, "quelle": "fremd"}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let nachher = app.contact(&email).await;
+    assert_eq!(nachher.status, "unsubscribed");
+    assert_eq!(nachher.unsubscribed_at, vorher.unsubscribed_at);
+    assert_eq!(nachher.confirm_ip, vorher.confirm_ip);
+    assert_eq!(nachher.signup_ip, vorher.signup_ip);
+    assert_eq!(nachher.source, vorher.source);
+
+    // Import einer älteren Mailchimp-Datei, die die Adresse als angemeldet führt.
+    let dir = std::env::temp_dir().join(format!("newsletter-f2-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let kopf = |name: &str| {
+        std::fs::read_to_string(fixture(name))
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .to_string()
+    };
+    let an = dir.join("angemeldet.csv");
+    std::fs::write(
+        &an,
+        format!(
+            "{}\n{email},F,Zwei,2,2024-07-01 12:00:00,192.0.2.11,2024-07-01 12:05:00,192.0.2.12,,,,,,DE,,2025-01-01 00:00:00,1,abc,,\n",
+            kopf("angemeldet.csv")
+        ),
+    )
+    .unwrap();
+    let ab = dir.join("abgemeldet.csv");
+    std::fs::write(&ab, format!("{}\n", kopf("abgemeldet.csv"))).unwrap();
+    let be = dir.join("bereinigt.csv");
+    std::fs::write(&be, format!("{}\n", kopf("bereinigt.csv"))).unwrap();
+    let (ok, out, err) = app.import(&[
+        "--angemeldet",
+        an.to_str().unwrap(),
+        "--abgemeldet",
+        ab.to_str().unwrap(),
+        "--bereinigt",
+        be.to_str().unwrap(),
+        "--ausfuehren",
+    ]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(ok, "{err}\n{out}");
+    assert_eq!(app.contact(&email).await.status, "unsubscribed", "{out}");
+}
