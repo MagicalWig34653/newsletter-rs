@@ -64,6 +64,9 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | POST | `/api/abmeldelink` | Neuen Abmelde-Link per Mail anfordern (JSON) |
 | GET | `/healthz` | Healthcheck mit Datenbank-Ping |
 
+Für Container-Healthchecks prüft `newsletter healthcheck` diese Route selbst (das Abbild enthält weder Shell
+noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
+
 ## Konfiguration
 
 | Variable | Standard | Bedeutung |
@@ -81,6 +84,7 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | `NEWSLETTER_SIGNUP_HEADING` | `Newsletter` | Überschrift der Anmeldeseite (höchstens 200 Zeichen) |
 | `NEWSLETTER_SIGNUP_INTRO` | `Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.` | Einleitungssatz der Anmeldeseite (höchstens 200 Zeichen) |
 | `NEWSLETTER_SIGNUP_BUTTON` | `Anmelden` | Beschriftung des Anmeldeknopfs (höchstens 40 Zeichen) |
+| `RUST_LOG` | `info` | Umfang des Protokolls (`warn`, `info`, `debug`); Protokoll geht nach stderr |
 | `NEWSLETTER_TOPIC` | leer | Worüber der Newsletter informiert, für „Ab jetzt erhalten Sie unseren Newsletter mit …“ auf der Seite nach der Bestätigung und in der Willkommens-Mail; leer: Satz ohne Zusatz (höchstens 200 Zeichen) |
 
 Die Texte erscheinen als reiner Text (kein HTML); Zeilenumbrüche und andere Steuerzeichen lehnt das Programm
@@ -252,6 +256,111 @@ Einbindung, z. B. in `.mcp.json` des Assistenten (Werte nur als Beispiel):
 {"mcpServers": {"newsletter": {"command": "newsletter", "args": ["mcp"],
   "env": {"NEWSLETTER_MCP_TEST_ADDRESSES": "pruefer@example.test", "NEWSLETTER_MCP_IMPORT_DIR": "/daten/import"}}}}
 ```
+
+## Betrieb
+
+### Stack aus Programm, MariaDB und Mailpit
+
+[`deploy/compose.beispiel.yml`](deploy/compose.beispiel.yml) startet das Programm mit einer MariaDB (Daten
+im Volume `db-daten`) und – **nur zum Testen** – Mailpit, das alle Mails abfängt und nichts zustellt.
+Alle Werte kommen aus einer Umgebungsdatei; die Vorlage [`deploy/beispiel.env`](deploy/beispiel.env) enthält
+nur Platzhalter.
+
+```sh
+cp deploy/beispiel.env deploy/.env        # Werte eintragen; deploy/.env steht in .gitignore
+docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml up -d
+docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml ps   # alle Dienste "healthy"?
+```
+
+Für den Echtbetrieb den Dienst `mailpit` entfernen und `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`
+auf den Postausgang des Einsatzes setzen. Das Programm lauscht nur auf `127.0.0.1:${NEWSLETTER_PORT}`; nach
+außen geht es über den Reverse-Proxy (TLS).
+
+Variablen des Stacks (zusätzlich zu den Programmvariablen unter [Konfiguration](#konfiguration) und
+[Versand](#versand), die der Stack an das Programm weiterreicht; die Variablen für den Assistenten stehen
+unter [Bedienung durch den Assistenten](#bedienung-durch-den-assistenten-mcp)):
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `NEWSLETTER_IMAGE` | `newsletter-rs:latest` | Abbild des Programms (Name und Tag) |
+| `NEWSLETTER_PLATFORM` | `linux/amd64` | Plattform des Servers: `linux/amd64` oder `linux/arm64` |
+| `NEWSLETTER_PORT` | `8080` | Port auf `127.0.0.1` für den Reverse-Proxy |
+| `MARIADB_DATABASE` / `MARIADB_USER` | `newsletter` | Datenbank und Nutzer; daraus entsteht `DATABASE_URL` |
+| `MARIADB_PASSWORD` | – (Pflicht) | Passwort des Nutzers; nur Buchstaben und Ziffern, da es in der URL steht |
+| `MARIADB_ROOT_PASSWORD` | – (Pflicht) | Root-Passwort der Datenbank |
+| `MAILPIT_UI_PORT` | `8025` | Oberfläche von Mailpit auf `127.0.0.1` (nur Test) |
+
+Pflicht sind außerdem `NEWSLETTER_PUBLIC_URL` und `SMTP_FROM`; fehlt eine Pflichtangabe, bricht
+`docker compose` mit ihrem Namen ab.
+
+### Reverse-Proxy und Leser-IP
+
+Ohne weitere Angabe sieht das Programm als Leser-IP die Adresse seines Gegenübers – hinter einem Proxy also
+die des Proxys. Damit Drosselung und Einwilligungsnachweis die echte Adresse des Lesers bekommen:
+
+1. Der Proxy setzt `X-Forwarded-For` (Caddy tut das von selbst; nginx:
+   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
+2. `NEWSLETTER_TRUSTED_PROXIES` nennt genau die Adresse, von der die Verbindungen des Proxys beim Programm
+   ankommen. Läuft der Proxy auf dem Server selbst und verbindet sich mit `127.0.0.1:${NEWSLETTER_PORT}`,
+   ist das meist das Gateway des Compose-Netzes, z. B. `172.18.0.1`:
+   `docker network inspect <projekt>_default --format '{{(index .IPAM.Config 0).Gateway}}'`.
+   Läuft der Proxy als Container im selben Netz, dessen Adresse in diesem Netz.
+3. Prüfen: einmal über die öffentliche Adresse anmelden und die gespeicherte Adresse ansehen –
+   `SELECT signup_ip FROM contacts ORDER BY id DESC LIMIT 1;` muss die eigene öffentliche IP zeigen, nicht
+   die des Proxys.
+
+Regeln und Grenzen: siehe [Leser-IP hinter Proxys](#leser-ip-hinter-proxys).
+
+### Sicherung und Wiederherstellung
+
+Alle Daten liegen in der MariaDB (das Programm selbst ist zustandslos). Sicherung als Dump, im laufenden
+Betrieb und ohne Sperre der Tabellen:
+
+```sh
+C() { docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml "$@"; }   # Abkürzung für die Befehle unten
+C exec -T db sh -c 'exec mariadb-dump --single-transaction -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"' \
+  | gzip > newsletter-$(date +%F).sql.gz
+```
+
+Die Sicherung enthält personenbezogene Daten (Adressen, IP-Adressen, Einwilligungen): verschlüsselt und
+außerhalb des Servers aufbewahren, alte Stände nach festem Plan löschen. Wiederherstellen (überschreibt
+die Tabellen der Datenbank):
+
+```sh
+C stop app
+gunzip -c newsletter-2026-12-07.sql.gz \
+  | C exec -T db sh -c 'exec mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"'
+C start app
+```
+
+Die Wiederherstellung regelmäßig probehalber in einen Test-Stack einspielen.
+
+### Update und Rückweg
+
+1. Sicherung ziehen (siehe oben) – sie ist der Rückweg.
+2. Neues Abbild in `NEWSLETTER_IMAGE` eintragen (festen Tag verwenden, nicht `latest`), dann
+   `C up -d app`. Beim Start spielt das Programm neue Migrationen aus `migrations/` selbst ein; mehrere
+   gleichzeitig startende Instanzen warten dabei aufeinander.
+3. Prüfen: `C ps` zeigt `app` als `healthy`, `C logs app` zeigt keine Fehler, die Anmeldeseite lädt.
+
+Rückweg: Migrationen gehen nur vorwärts. Ein älteres Abbild startet nicht gegen eine Datenbank, in der schon
+neuere Migrationen eingespielt sind. Hat das Update Migrationen mitgebracht, also: `app` stoppen, die
+Sicherung aus Schritt 1 wiederherstellen, das alte Abbild eintragen und `C up -d app`. Anmeldungen seit dem
+Update gehen dabei verloren. Ohne neue Migrationen genügt es, das alte Abbild einzutragen.
+
+### Abbild bauen und abnehmen
+
+```sh
+make image                              # Multi-Arch-Build linux/amd64 + linux/arm64, ohne Push (wie in der CI)
+make image-lokal                        # beide Plattformen nacheinander bauen, als newsletter-rs:abnahme laden
+make smoke PLATFORM=linux/amd64         # Smoke-Test je Plattform; SMOKE_LOG=datei.log speichert das Protokoll
+make smoke PLATFORM=linux/arm64
+make image-aufraeumen                   # nur die eigenen Abbilder und den eigenen Builder entfernen
+```
+
+Der Smoke-Test startet das Abbild mit eigener MariaDB und Mailpit (Container `newsletter-rs-smoke-*`) und
+prüft Start, Migrationen, `/healthz`, `newsletter healthcheck`, die Anmeldung bis zur Bestätigungs-Mail in
+Mailpit und die Bestätigung bis zur Willkommens-Mail. Danach entfernt er nur seine eigenen Container.
 
 ## Entwicklung und Tests
 
