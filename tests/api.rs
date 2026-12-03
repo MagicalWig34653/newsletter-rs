@@ -175,8 +175,14 @@ async fn healthz_ohne_datenbank() {
 #[tokio::test]
 async fn unbekannter_pfad_404_und_startseite_leitet_um() {
     let e = env().await;
-    assert_eq!(e.get("/gibtsnicht").await.status, 404);
-    assert_eq!(e.get("/api/gibtsnicht").await.status, 404);
+    // Unbekannte Seiten: Status 404, aber die Oberfläche zeigt eine verständliche Seite.
+    let r = e.get("/gibtsnicht").await;
+    assert_eq!(r.status, 404);
+    assert!(r.body.contains("id=\"app\""), "{}", r.body);
+    let r = e.get("/api/gibtsnicht").await;
+    assert_eq!(r.status, 404);
+    assert!(!r.body.contains("id=\"app\""));
+    assert_eq!(e.get("/assets/gibtsnicht.js").await.status, 404);
     let r = e.get("/").await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
     assert_eq!(r.headers["location"], "/anmelden");

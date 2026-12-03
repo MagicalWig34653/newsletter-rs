@@ -326,7 +326,10 @@
       <p class={absatz}>Gerade gibt es eine Störung bei uns. Bitte versuchen Sie es später noch einmal.</p>
       <p><Button href="/anmelden" class={knopf}>Zur Newsletter Anmeldung</Button></p>
     {:else if ansicht === 'unbekannt'}
-      <p class={absatz}>Diese Seite gibt es leider nicht.</p>
+      <p class={absatz}>
+        Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse oder melden Sie sich hier für unseren Newsletter
+        an.
+      </p>
       <p><Button href="/anmelden" class={knopf}>Zur Newsletter Anmeldung</Button></p>
     {/if}
   </Card>

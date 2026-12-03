@@ -99,7 +99,9 @@ async function anmeldenUndBestaetigen(p, email) {
   await p.getByText('Haben Sie Ihre Anmeldung bereits bestätigt?').waitFor();
   await p.goto(`${BASE}/abmelden?token=gibtsnicht`);
   await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
-  console.log('ok (d) ungültiger Link im Browser');
+  await p.goto(`${BASE}/gibtsnicht`);
+  await h1(p).filter({ hasText: 'Seite nicht gefunden' }).waitFor();
+  console.log('ok (d) ungültiger Link und unbekannte Seite im Browser');
 }
 
 // (e) Neuer Abmelde-Link über die Seite eines ungültigen Links, auch ohne Token erreichbar

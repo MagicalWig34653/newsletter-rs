@@ -75,7 +75,7 @@ pub fn router(o: Options) -> Router {
         .route("/api/bestaetigen", get(check_confirm).post(confirm))
         .route("/api/abmelden", get(check_unsubscribe).post(unsubscribe))
         .route("/api/abmeldelink", post(unsubscribe_link))
-        .fallback(|| async { (StatusCode::NOT_FOUND, "Nicht gefunden") })
+        .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
         .with_state(app)
@@ -148,6 +148,19 @@ async fn spa() -> Response {
         )
             .into_response(),
     }
+}
+
+/// Unbekannte Seiten: Status 404 mit der Oberfläche (sie zeigt „Seite nicht gefunden“);
+/// unbekannte API-Pfade bekommen nur den Status.
+async fn not_found(uri: axum::http::Uri) -> Response {
+    if uri.path().starts_with("/api/") {
+        return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
+    }
+    let mut r = spa().await;
+    if r.status() == StatusCode::OK {
+        *r.status_mut() = StatusCode::NOT_FOUND;
+    }
+    r
 }
 
 async fn asset(Path(path): Path<String>) -> Response {

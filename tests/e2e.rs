@@ -314,6 +314,12 @@ async fn d_ungueltiger_link() {
     );
     let r = app.get("/api/abmelden?token=gibtsnicht").await;
     assert_eq!(r.status(), 404);
+    let r = app.get("/gibtsnicht").await;
+    assert_eq!(r.status(), 404);
+    assert!(
+        r.text().await.unwrap().contains("id=\"app\""),
+        "Seite statt Klartext"
+    );
     let r = app
         .http
         .post(format!("{}/abmelden?token=gibtsnicht", app.base))
