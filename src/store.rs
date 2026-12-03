@@ -27,6 +27,8 @@ pub fn confirm_ttl() -> Duration {
 pub enum StoreError {
     NotFound,
     Expired,
+    /// Aktion im aktuellen Zustand nicht möglich (z. B. Newsletter schon freigegeben).
+    State(String),
     Db(sqlx::Error),
 }
 
@@ -35,6 +37,7 @@ impl std::fmt::Display for StoreError {
         match self {
             StoreError::NotFound => f.write_str("nicht gefunden"),
             StoreError::Expired => f.write_str("abgelaufen"),
+            StoreError::State(e) => f.write_str(e),
             StoreError::Db(e) => write!(f, "Datenbank: {e}"),
         }
     }
@@ -279,7 +282,7 @@ impl Store {
 }
 
 /// Zeitpunkt in UTC, auf Millisekunden gekürzt (Genauigkeit der Spalten).
-fn millis(t: DateTime<Utc>) -> NaiveDateTime {
+pub(crate) fn millis(t: DateTime<Utc>) -> NaiveDateTime {
     let n = t.naive_utc();
     n - Duration::nanoseconds(i64::from(n.and_utc().timestamp_subsec_nanos() % 1_000_000))
 }
@@ -309,7 +312,7 @@ async fn check_confirm<'e, E: sqlx::MySqlExecutor<'e>>(
     }
 }
 
-async fn contact_by_id<'e, E: sqlx::MySqlExecutor<'e>>(
+pub(crate) async fn contact_by_id<'e, E: sqlx::MySqlExecutor<'e>>(
     ex: E,
     id: u64,
 ) -> Result<Contact, StoreError> {

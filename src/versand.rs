@@ -1,0 +1,468 @@
+//! Newsletter-Versand: Entwürfe, Freigabe, gedrosselter Versand im Hintergrund und Bericht.
+
+use crate::mailer::{Mailer, SendError};
+use crate::store::{Contact, Store, StoreError, contact_by_id, millis};
+use chrono::{DateTime, Duration, NaiveDateTime, Utc};
+
+/// Ein Newsletter.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct Campaign {
+    pub id: u64,
+    pub subject: String,
+    pub body_text: String,
+    pub body_html: Option<String>,
+    pub status: String,
+    pub created_at: NaiveDateTime,
+    pub approved_at: Option<NaiveDateTime>,
+    pub finished_at: Option<NaiveDateTime>,
+}
+
+/// Höchstzahl gesendeter Mails je Minute, Stunde und Tag; 0 = keine Grenze.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    pub per_minute: u32,
+    pub per_hour: u32,
+    pub per_day: u32,
+}
+
+/// Gesendete (oder gerade gesendete) Mails im jeweiligen Zeitfenster.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SendCounts {
+    pub minute: u64,
+    pub hour: u64,
+    pub day: u64,
+}
+
+impl Limits {
+    /// Ob bei diesen Zählern noch eine Mail gesendet werden darf.
+    pub fn allows(&self, c: &SendCounts) -> bool {
+        let ok = |limit: u32, n: u64| limit == 0 || n < u64::from(limit);
+        ok(self.per_minute, c.minute) && ok(self.per_hour, c.hour) && ok(self.per_day, c.day)
+    }
+}
+
+/// Abstand bis zum nächsten Versuch nach dem `attempt`-ten fehlgeschlagenen Versuch.
+pub fn retry_delay(attempt: u32) -> Duration {
+    match attempt {
+        0 | 1 => Duration::minutes(1),
+        2 => Duration::minutes(5),
+        _ => Duration::minutes(30),
+    }
+}
+
+/// Nach dieser Zeit gilt eine Sendung im Zwischenstatus 'sending' als abgebrochen (Absturz während
+/// des Versands). Sie wird dann als fehlgeschlagen gemeldet und nie erneut gesendet.
+pub fn stale_after() -> Duration {
+    Duration::minutes(10)
+}
+
+/// Einstellungen des Versands.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    pub limits: Limits,
+    /// Höchstzahl der Versuche je Sendung bei vorübergehenden Fehlern.
+    pub max_attempts: u32,
+    pub public_url: String,
+    pub sender_name: String,
+}
+
+/// Endgültig fehlgeschlagene Sendung.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct FailedDelivery {
+    pub email: String,
+    pub error: String,
+}
+
+/// Bericht zu einem Newsletter.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, Default)]
+pub struct Report {
+    pub status: String,
+    pub total: u64,
+    pub sent: u64,
+    /// Noch wartend (einschließlich gerade in Arbeit).
+    pub pending: u64,
+    /// Übersprungen, weil der Kontakt inzwischen abgemeldet ist.
+    pub skipped: u64,
+    pub failed: Vec<FailedDelivery>,
+}
+
+const SELECT_CAMPAIGN: &str = "SELECT id, subject, body_text, body_html, status, created_at, approved_at, finished_at \
+                               FROM campaigns WHERE id = ?";
+
+fn short(e: &str) -> String {
+    e.chars().take(1000).collect()
+}
+
+impl Store {
+    /// Legt einen Newsletter-Entwurf an und liefert seine ID.
+    pub async fn create_campaign(
+        &self,
+        subject: &str,
+        text: &str,
+        html: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Result<u64, StoreError> {
+        check_subject(subject)?;
+        let r = sqlx::query(
+            "INSERT INTO campaigns (subject, body_text, body_html, status, created_at) VALUES (?, ?, ?, 'draft', ?)",
+        )
+        .bind(subject)
+        .bind(text)
+        .bind(html)
+        .bind(millis(now))
+        .execute(self.pool())
+        .await?;
+        Ok(r.last_insert_id())
+    }
+
+    /// Ändert einen Entwurf; nach der Freigabe nicht mehr möglich.
+    pub async fn update_campaign(
+        &self,
+        id: u64,
+        subject: &str,
+        text: &str,
+        html: Option<&str>,
+    ) -> Result<(), StoreError> {
+        check_subject(subject)?;
+        let r = sqlx::query(
+            "UPDATE campaigns SET subject = ?, body_text = ?, body_html = ? WHERE id = ? AND status = 'draft'",
+        )
+        .bind(subject)
+        .bind(text)
+        .bind(html)
+        .bind(id)
+        .execute(self.pool())
+        .await?;
+        if r.rows_affected() == 0 {
+            self.campaign(id).await?;
+            return Err(StoreError::State("nur Entwürfe lassen sich ändern".into()));
+        }
+        Ok(())
+    }
+
+    pub async fn campaign(&self, id: u64) -> Result<Campaign, StoreError> {
+        sqlx::query_as::<_, Campaign>(sqlx::AssertSqlSafe(SELECT_CAMPAIGN))
+            .bind(id)
+            .fetch_optional(self.pool())
+            .await?
+            .ok_or(StoreError::NotFound)
+    }
+
+    /// Gibt einen Entwurf frei: legt für jeden angemeldeten Kontakt genau eine Sendung an und liefert
+    /// deren Zahl. Ist der Newsletter schon freigegeben, ändert ein weiterer Aufruf nichts (0).
+    pub async fn approve_campaign(&self, id: u64, now: DateTime<Utc>) -> Result<u64, StoreError> {
+        let mut tx = self.pool().begin().await?;
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM campaigns WHERE id = ? FOR UPDATE")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(StoreError::NotFound)?;
+        if status != "draft" {
+            return Ok(0);
+        }
+        let n = sqlx::query(
+            "INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) \
+             SELECT ?, id, 'pending', ? FROM contacts WHERE status = 'subscribed' ORDER BY id",
+        )
+        .bind(id)
+        .bind(millis(now))
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        sqlx::query("UPDATE campaigns SET status = 'approved', approved_at = ? WHERE id = ?")
+            .bind(millis(now))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(n)
+    }
+
+    /// Hält den Versand an (nur freigegebene oder laufende Newsletter).
+    pub async fn pause_campaign(&self, id: u64) -> Result<(), StoreError> {
+        self.set_status(id, "paused", &["approved", "sending"])
+            .await
+    }
+
+    /// Setzt einen angehaltenen Versand fort.
+    pub async fn resume_campaign(&self, id: u64) -> Result<(), StoreError> {
+        self.set_status(id, "sending", &["paused"]).await
+    }
+
+    async fn set_status(&self, id: u64, to: &str, from: &[&str]) -> Result<(), StoreError> {
+        let c = self.campaign(id).await?;
+        if !from.contains(&c.status.as_str()) {
+            return Err(StoreError::State(format!(
+                "nicht möglich im Zustand {:?}",
+                c.status
+            )));
+        }
+        sqlx::query("UPDATE campaigns SET status = ? WHERE id = ? AND status = ?")
+            .bind(to)
+            .bind(id)
+            .bind(&c.status)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// Gesendete und gerade in Arbeit befindliche Mails der letzten Minute, Stunde und 24 Stunden
+    /// (über alle Newsletter). Grundlage der Drosselung; überlebt so jeden Neustart.
+    pub async fn send_counts(&self, now: DateTime<Utc>) -> Result<SendCounts, StoreError> {
+        let (minute, hour, day): (i64, i64, i64) = sqlx::query_as(
+            "SELECT \
+               CAST(COALESCE(SUM(status = 'sending' OR sent_at > ?), 0) AS SIGNED), \
+               CAST(COALESCE(SUM(status = 'sending' OR sent_at > ?), 0) AS SIGNED), \
+               CAST(COALESCE(SUM(status = 'sending' OR sent_at > ?), 0) AS SIGNED) \
+             FROM deliveries WHERE status = 'sending' OR sent_at > ?",
+        )
+        .bind(millis(now - Duration::minutes(1)))
+        .bind(millis(now - Duration::hours(1)))
+        .bind(millis(now - Duration::days(1)))
+        .bind(millis(now - Duration::days(1)))
+        .fetch_one(self.pool())
+        .await?;
+        Ok(SendCounts {
+            minute: minute as u64,
+            hour: hour as u64,
+            day: day as u64,
+        })
+    }
+
+    /// Bericht: Zahlen je Zustand und die endgültig fehlgeschlagenen Sendungen mit Fehlertext.
+    pub async fn report(&self, id: u64) -> Result<Report, StoreError> {
+        let c = self.campaign(id).await?;
+        let rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT status, COUNT(*) FROM deliveries WHERE campaign_id = ? GROUP BY status",
+        )
+        .bind(id)
+        .fetch_all(self.pool())
+        .await?;
+        let mut r = Report {
+            status: c.status,
+            ..Report::default()
+        };
+        for (st, n) in rows {
+            let n = n as u64;
+            r.total += n;
+            match st.as_str() {
+                "sent" => r.sent += n,
+                "pending" | "sending" => r.pending += n,
+                "skipped" => r.skipped += n,
+                _ => {}
+            }
+        }
+        let failed: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT c.email, d.last_error FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
+             WHERE d.campaign_id = ? AND d.status = 'failed' ORDER BY d.id",
+        )
+        .bind(id)
+        .fetch_all(self.pool())
+        .await?;
+        r.failed = failed
+            .into_iter()
+            .map(|(email, error)| FailedDelivery {
+                email,
+                error: error.unwrap_or_default(),
+            })
+            .collect();
+        Ok(r)
+    }
+}
+
+fn check_subject(subject: &str) -> Result<(), StoreError> {
+    if subject.trim().is_empty() || subject.contains(['\r', '\n']) || subject.chars().count() > 255
+    {
+        return Err(StoreError::State(
+            "Betreff fehlt, ist zu lang oder enthält Zeilenumbrüche".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Sendet den Newsletter als Test an genau eine Adresse; ändert keinen Zustand.
+pub async fn send_test(
+    store: &Store,
+    mailer: &dyn Mailer,
+    s: &Settings,
+    id: u64,
+    to: &str,
+) -> Result<(), String> {
+    to.parse::<lettre::Address>()
+        .map_err(|e| format!("Adresse ungültig: {e}"))?;
+    let c = store.campaign(id).await.map_err(|e| e.to_string())?;
+    let probe = Contact {
+        id: 0,
+        email: to.to_string(),
+        status: crate::store::STATUS_SUBSCRIBED.into(),
+        source: String::new(),
+        consent_text_version: None,
+        signup_at: None,
+        signup_ip: None,
+        confirmed_at: None,
+        confirm_ip: None,
+        unsubscribed_at: None,
+        confirm_expires_at: None,
+        unsubscribe_token: Some("test".into()),
+    };
+    let mut m = crate::mailer::campaign_mail(&s.sender_name, &c, &probe, &s.public_url);
+    m.subject = format!("[Test] {}", m.subject);
+    // Der Abmelde-Link der Test-Mail führt ins Leere; keine List-Unsubscribe-Kopfzeilen.
+    m.headers.clear();
+    mailer.send(m).await.map_err(|e| e.to_string())
+}
+
+/// Ein Durchlauf des Versands: arbeitet fällige Sendungen ab, bis nichts mehr fällig ist oder eine
+/// Drosselgrenze erreicht ist. Liefert die Zahl gesendeter Mails. Läuft je Datenbank immer nur
+/// einmal gleichzeitig (benannte Sperre); ein zweiter gleichzeitiger Aufruf kehrt sofort zurück.
+pub async fn run_once(
+    store: &Store,
+    mailer: &dyn Mailer,
+    s: &Settings,
+    now: DateTime<Utc>,
+) -> Result<usize, StoreError> {
+    let mut lock = store.pool().acquire().await?;
+    let got: Option<i64> = sqlx::query_scalar("SELECT GET_LOCK(CONCAT('versand:', DATABASE()), 0)")
+        .fetch_one(&mut *lock)
+        .await?;
+    if got != Some(1) {
+        return Ok(0);
+    }
+    let res = pass(store, mailer, s, now).await;
+    sqlx::query("DO RELEASE_LOCK(CONCAT('versand:', DATABASE()))")
+        .execute(&mut *lock)
+        .await?;
+    res
+}
+
+async fn pass(
+    store: &Store,
+    mailer: &dyn Mailer,
+    s: &Settings,
+    now: DateTime<Utc>,
+) -> Result<usize, StoreError> {
+    let pool = store.pool();
+    // Hängengebliebene Sendungen (Absturz zwischen Sperren und Ergebnis): Zustellung unklar,
+    // daher nicht erneut senden, sondern als fehlgeschlagen melden.
+    sqlx::query(
+        "UPDATE deliveries SET status = 'failed', locked_at = NULL, \
+         last_error = 'Versand unterbrochen (Programm beendet); Zustellung unklar, nicht erneut gesendet' \
+         WHERE status = 'sending' AND locked_at < ?",
+    )
+    .bind(millis(now - stale_after()))
+    .execute(pool)
+    .await?;
+
+    let mut campaigns: std::collections::HashMap<u64, Campaign> = Default::default();
+    let mut sent = 0;
+    loop {
+        if !s.limits.allows(&store.send_counts(now).await?) {
+            break;
+        }
+        let mut tx = pool.begin().await?;
+        let row: Option<(u64, u64, u64, u32)> = sqlx::query_as(
+            "SELECT d.id, d.campaign_id, d.contact_id, d.attempts FROM deliveries d \
+             JOIN campaigns c ON c.id = d.campaign_id \
+             WHERE d.status = 'pending' AND d.next_attempt_at <= ? AND c.status IN ('approved', 'sending') \
+             ORDER BY d.next_attempt_at, d.id LIMIT 1 FOR UPDATE SKIP LOCKED",
+        )
+        .bind(millis(now))
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((did, cid, kid, attempts)) = row else {
+            tx.commit().await?;
+            break;
+        };
+        let contact = contact_by_id(&mut *tx, kid).await?;
+        if contact.status != crate::store::STATUS_SUBSCRIBED {
+            sqlx::query(
+                "UPDATE deliveries SET status = 'skipped', last_error = 'abgemeldet' WHERE id = ?",
+            )
+            .bind(did)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            continue;
+        }
+        // Vor dem SMTP-Aufruf sperren und festschreiben: kein Neustart sendet diese Sendung erneut.
+        sqlx::query(
+            "UPDATE deliveries SET status = 'sending', locked_at = ?, attempts = attempts + 1 WHERE id = ?",
+        )
+        .bind(millis(now))
+        .bind(did)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE campaigns SET status = 'sending' WHERE id = ? AND status = 'approved'")
+            .bind(cid)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+
+        let campaign = match campaigns.get(&cid) {
+            Some(c) => c.clone(),
+            None => {
+                let c = store.campaign(cid).await?;
+                campaigns.insert(cid, c.clone());
+                c
+            }
+        };
+        let mail = crate::mailer::campaign_mail(&s.sender_name, &campaign, &contact, &s.public_url);
+        let attempt = attempts + 1;
+        let q = match mailer.send(mail).await {
+            Ok(()) => {
+                sent += 1;
+                sqlx::query(
+                    "UPDATE deliveries SET status = 'sent', sent_at = ?, locked_at = NULL, last_error = NULL \
+                     WHERE id = ?",
+                )
+                .bind(millis(now))
+            }
+            Err(SendError::Temporary(e)) if attempt < s.max_attempts => {
+                tracing::warn!("Versand an Kontakt {kid}, Versuch {attempt}: {e}");
+                sqlx::query(
+                    "UPDATE deliveries SET status = 'pending', locked_at = NULL, next_attempt_at = ?, \
+                     last_error = ? WHERE id = ?",
+                )
+                .bind(millis(now + retry_delay(attempt)))
+                .bind(short(&e))
+            }
+            Err(e) => {
+                tracing::warn!("Versand an Kontakt {kid} endgültig fehlgeschlagen: {e}");
+                sqlx::query(
+                    "UPDATE deliveries SET status = 'failed', locked_at = NULL, last_error = ? WHERE id = ?",
+                )
+                .bind(short(&e.to_string()))
+            }
+        };
+        q.bind(did).execute(pool).await?;
+    }
+
+    // Newsletter ohne offene Sendungen sind erledigt.
+    sqlx::query(
+        "UPDATE campaigns c SET c.status = 'done', c.finished_at = ? \
+         WHERE c.status IN ('approved', 'sending') AND NOT EXISTS \
+         (SELECT 1 FROM deliveries d WHERE d.campaign_id = c.id AND d.status IN ('pending', 'sending'))",
+    )
+    .bind(millis(now))
+    .execute(pool)
+    .await?;
+    Ok(sent)
+}
+
+/// Startet den Versand im Hintergrund: alle `poll` ein Durchlauf.
+pub fn spawn(
+    store: Store,
+    mailer: std::sync::Arc<dyn Mailer>,
+    s: Settings,
+    poll: std::time::Duration,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            if let Err(e) = run_once(&store, mailer.as_ref(), &s, Utc::now()).await {
+                tracing::error!("Versand: {e}");
+            }
+            tokio::time::sleep(poll).await;
+        }
+    })
+}

@@ -69,6 +69,20 @@ pub struct Config {
     pub trust_proxy: bool,
     pub texts: Texts,
     pub smtp: Smtp,
+    pub sending: Sending,
+}
+
+/// Einstellungen des Newsletter-Versands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sending {
+    /// Höchstzahl Mails je Minute, Stunde und Tag; 0 = keine Grenze.
+    pub per_minute: u32,
+    pub per_hour: u32,
+    pub per_day: u32,
+    /// Höchstzahl der Versuche je Empfänger bei vorübergehenden Fehlern.
+    pub max_attempts: u32,
+    /// Abstand der Versanddurchläufe in Millisekunden.
+    pub poll_ms: u64,
 }
 
 impl Config {
@@ -144,6 +158,23 @@ impl Config {
             button: text("NEWSLETTER_SIGNUP_BUTTON", &d.button, MAX_BUTTON)?,
             topic: text("NEWSLETTER_TOPIC", &d.topic, MAX_TEXT)?,
         };
+        let num = |k: &str, def: u64, min: u64, max: u64| -> Result<u64, String> {
+            let raw = val(k, &def.to_string());
+            match raw.trim().parse::<u64>() {
+                Ok(n) if (min..=max).contains(&n) => Ok(n),
+                _ => Err(format!(
+                    "{k} ungültig (erwartet eine ganze Zahl von {min} bis {max}): {raw:?}"
+                )),
+            }
+        };
+        let limit = |k: &str, def: u64| num(k, def, 0, 1_000_000).map(|n| n as u32);
+        let sending = Sending {
+            per_minute: limit("NEWSLETTER_SEND_PER_MINUTE", 10)?,
+            per_hour: limit("NEWSLETTER_SEND_PER_HOUR", 60)?,
+            per_day: limit("NEWSLETTER_SEND_PER_DAY", 500)?,
+            max_attempts: num("NEWSLETTER_SEND_MAX_ATTEMPTS", 4, 1, 20)? as u32,
+            poll_ms: num("NEWSLETTER_SEND_POLL_MS", 5000, 50, 3_600_000)?,
+        };
         let database_url = need("DATABASE_URL")?;
         let from = need("SMTP_FROM")?;
         if from.parse::<lettre::Address>().is_err() {
@@ -158,6 +189,7 @@ impl Config {
             accent_color: accent,
             trust_proxy: matches!(get("NEWSLETTER_TRUST_PROXY").as_deref(), Some("1" | "true")),
             texts,
+            sending,
             smtp: Smtp {
                 host: val("SMTP_HOST", "localhost"),
                 port,
@@ -316,6 +348,52 @@ mod tests {
         let mut p = MIN.to_vec();
         p.push(("NEWSLETTER_TOPIC", " "));
         assert_eq!(load(&p).unwrap().texts.topic, "");
+    }
+
+    #[test]
+    fn versand_standard_und_eigene_werte() {
+        let v = load(&MIN).unwrap().sending;
+        assert_eq!(
+            (
+                v.per_minute,
+                v.per_hour,
+                v.per_day,
+                v.max_attempts,
+                v.poll_ms
+            ),
+            (10, 60, 500, 4, 5000)
+        );
+        let mut p = MIN.to_vec();
+        p.extend([
+            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+            ("NEWSLETTER_SEND_PER_HOUR", "100"),
+            ("NEWSLETTER_SEND_PER_DAY", "0"),
+            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "2"),
+            ("NEWSLETTER_SEND_POLL_MS", "200"),
+        ]);
+        let v = load(&p).unwrap().sending;
+        assert_eq!(
+            (
+                v.per_minute,
+                v.per_hour,
+                v.per_day,
+                v.max_attempts,
+                v.poll_ms
+            ),
+            (0, 100, 0, 2, 200)
+        );
+        for (k, val) in [
+            ("NEWSLETTER_SEND_PER_MINUTE", "-1"),
+            ("NEWSLETTER_SEND_PER_HOUR", "viele"),
+            ("NEWSLETTER_SEND_PER_DAY", "1.5"),
+            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "0"),
+            ("NEWSLETTER_SEND_POLL_MS", "10"),
+        ] {
+            let mut p = MIN.to_vec();
+            p.push((k, val));
+            let e = load(&p).expect_err(&format!("{k}={val} akzeptiert"));
+            assert!(e.contains(k), "{k}: {e}");
+        }
     }
 
     #[test]

@@ -12,12 +12,31 @@ pub struct Mail {
     pub body: String,
     /// Zusätzliche Kopfzeilen, z. B. List-Unsubscribe.
     pub headers: Vec<(String, String)>,
+    /// HTML-Fassung; gesetzt ergibt das eine multipart/alternative-Mail.
+    pub html: Option<String>,
 }
+
+/// Fehler beim Versand: vorübergehend (erneut versuchen) oder endgültig.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SendError {
+    Temporary(String),
+    Permanent(String),
+}
+
+impl std::fmt::Display for SendError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SendError::Temporary(e) | SendError::Permanent(e) => f.write_str(e),
+        }
+    }
+}
+
+impl std::error::Error for SendError {}
 
 /// Versendet Mails.
 #[async_trait::async_trait]
 pub trait Mailer: Send + Sync {
-    async fn send(&self, mail: Mail) -> Result<(), String>;
+    async fn send(&self, mail: Mail) -> Result<(), SendError>;
 }
 
 /// Bestätigungs-Mail der Anmeldung.
@@ -36,6 +55,7 @@ pub fn confirm_mail(sender_name: &str, to: &str, link: &str) -> Mail {
              Ihr Team von {sender_name}\n"
         ),
         headers: vec![],
+        html: None,
     }
 }
 
@@ -63,6 +83,7 @@ pub fn welcome_mail(sender_name: &str, topic: &str, contact: &Contact, public_ur
              Ihr Team von {sender_name}\n"
         ),
         headers,
+        html: None,
     }
 }
 
@@ -85,7 +106,55 @@ pub fn unsubscribe_link_mail(sender_name: &str, contact: &Contact, public_url: &
              Ihr Team von {sender_name}\n"
         ),
         headers,
+        html: None,
     }
+}
+
+/// Newsletter-Mail an einen Kontakt: Betreff und Texte aus dem Newsletter, dazu eine Fußzeile mit
+/// persönlichem Abmelde-Link (Text und HTML) und die List-Unsubscribe-Kopfzeilen.
+pub fn campaign_mail(
+    sender_name: &str,
+    c: &crate::versand::Campaign,
+    contact: &Contact,
+    public_url: &str,
+) -> Mail {
+    let (link, headers) = crate::links::unsubscribe(
+        public_url,
+        contact.unsubscribe_token.as_deref().unwrap_or_default(),
+    );
+    let grund = format!(
+        "Sie erhalten diese E-Mail, weil Sie den Newsletter von {sender_name} abonniert haben."
+    );
+    let body = format!(
+        "{}\n\n-- \n{grund}\nNewsletter abbestellen: {link}\n",
+        c.body_text.trim_end()
+    );
+    let html = c.body_html.as_deref().map(|h| {
+        let fuss = format!(
+            "<hr style=\"border:none;border-top:1px solid #cccccc;margin:32px 0 16px\">\
+             <p style=\"font-size:13px;color:#666666\">{} <a href=\"{}\">Newsletter abbestellen</a></p>",
+            escape(&grund),
+            escape(&link)
+        );
+        match h.to_ascii_lowercase().rfind("</body>") {
+            Some(i) => format!("{}{fuss}{}", &h[..i], &h[i..]),
+            None => format!("{h}{fuss}"),
+        }
+    });
+    Mail {
+        to: contact.email.clone(),
+        subject: c.subject.clone(),
+        body,
+        headers,
+        html,
+    }
+}
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// Kopfzeilen, die der Mailer selbst setzt und die nicht überschrieben werden dürfen.
@@ -117,8 +186,7 @@ pub fn build(from: &Mailbox, mail: &Mail) -> Result<lettre::Message, String> {
     let mut b = lettre::Message::builder()
         .from(from.clone())
         .to(Mailbox::new(None, to))
-        .subject(mail.subject.clone())
-        .header(ContentType::TEXT_PLAIN);
+        .subject(mail.subject.clone());
     for (k, v) in &mail.headers {
         let valid = !k.is_empty() && k.bytes().all(|c| (33..=126).contains(&c) && c != b':');
         if !valid || RESERVED.contains(&k.to_ascii_lowercase().as_str()) {
@@ -131,8 +199,14 @@ pub fn build(from: &Mailbox, mail: &Mail) -> Result<lettre::Message, String> {
             HeaderName::new_from_ascii(k.clone()).map_err(|e| format!("Kopfzeile {k:?}: {e}"))?;
         b = b.raw_header(HeaderValue::new(name, v.clone()));
     }
-    b.body(mail.body.clone())
-        .map_err(|e| format!("Mail bauen: {e}"))
+    match &mail.html {
+        Some(html) => b.multipart(lettre::message::MultiPart::alternative_plain_html(
+            mail.body.clone(),
+            html.clone(),
+        )),
+        None => b.header(ContentType::TEXT_PLAIN).body(mail.body.clone()),
+    }
+    .map_err(|e| format!("Mail bauen: {e}"))
 }
 
 /// Versand über einen SMTP-Server (STARTTLS, wenn angeboten; Anmeldung, wenn Benutzer gesetzt).
@@ -166,14 +240,17 @@ impl SmtpMailer {
 
 #[async_trait::async_trait]
 impl Mailer for SmtpMailer {
-    async fn send(&self, mail: Mail) -> Result<(), String> {
+    async fn send(&self, mail: Mail) -> Result<(), SendError> {
         use lettre::AsyncTransport;
-        let msg = build(&self.from, &mail)?;
-        self.transport
-            .send(msg)
-            .await
-            .map(|_| ())
-            .map_err(|e| format!("SMTP: {e}"))
+        let msg = build(&self.from, &mail).map_err(SendError::Permanent)?;
+        self.transport.send(msg).await.map(|_| ()).map_err(|e| {
+            // 5xx: endgültig; 4xx, Verbindungs- und sonstige Fehler: vorübergehend.
+            if e.is_permanent() {
+                SendError::Permanent(format!("SMTP: {e}"))
+            } else {
+                SendError::Temporary(format!("SMTP: {e}"))
+            }
+        })
     }
 }
 
@@ -297,6 +374,7 @@ mod tests {
             subject: "Grüße".into(),
             body: "Hallo Welt äöü\n".into(),
             headers,
+            html: None,
         });
         assert!(
             r.contains("From: Beispielpraxis <newsletter@example.test>"),
@@ -315,6 +393,81 @@ mod tests {
         assert!(r.contains("Content-Type: text/plain; charset=utf-8"), "{r}");
     }
 
+    fn kampagne(html: Option<&str>) -> crate::versand::Campaign {
+        crate::versand::Campaign {
+            id: 7,
+            subject: "Neuigkeiten im Dezember".into(),
+            body_text: "Hallo,\n\nhier sind unsere Neuigkeiten.".into(),
+            body_html: html.map(str::to_string),
+            status: "approved".into(),
+            created_at: chrono::NaiveDateTime::default(),
+            approved_at: None,
+            finished_at: None,
+        }
+    }
+
+    #[test]
+    fn newsletter_nur_text_mit_fusszeile_und_kopfzeilen() {
+        let m = campaign_mail(
+            "Beispielpraxis",
+            &kampagne(None),
+            &kontakt(),
+            "https://n.example.test",
+        );
+        assert_eq!(m.to, "t@example.test");
+        assert_eq!(m.subject, "Neuigkeiten im Dezember");
+        assert!(
+            m.body
+                .starts_with("Hallo,\n\nhier sind unsere Neuigkeiten."),
+            "{}",
+            m.body
+        );
+        assert!(
+            m.body.contains("https://n.example.test/abmelden?token=t"),
+            "{}",
+            m.body
+        );
+        assert!(
+            m.body.contains("Newsletter von Beispielpraxis"),
+            "{}",
+            m.body
+        );
+        assert!(m.html.is_none());
+        assert_eq!(
+            m.headers,
+            crate::links::unsubscribe("https://n.example.test", "t").1
+        );
+        let r = raw(&m);
+        assert!(r.contains("Content-Type: text/plain; charset=utf-8"), "{r}");
+    }
+
+    #[test]
+    fn newsletter_mit_html_ist_multipart_alternative() {
+        let k = kampagne(Some(
+            "<html><body><p>Hallo &amp; willkommen</p></body></html>",
+        ));
+        let m = campaign_mail("Beispielpraxis", &k, &kontakt(), "https://n.example.test");
+        let html = m.html.as_deref().expect("HTML-Teil");
+        assert!(html.contains("<p>Hallo &amp; willkommen</p>"), "{html}");
+        assert!(
+            html.contains("href=\"https://n.example.test/abmelden?token=t\""),
+            "{html}"
+        );
+        let fuss = html.find("abmelden?token=t").unwrap();
+        assert!(
+            fuss < html.find("</body>").unwrap(),
+            "Fußzeile vor </body>: {html}"
+        );
+        let r = raw(&m);
+        assert!(r.contains("multipart/alternative"), "{r}");
+        assert!(r.contains("text/plain"), "{r}");
+        assert!(r.contains("text/html"), "{r}");
+        assert!(
+            r.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click"),
+            "{r}"
+        );
+    }
+
     #[test]
     fn einschleusung_wird_abgelehnt() {
         let ok = Mail {
@@ -322,6 +475,7 @@ mod tests {
             subject: "s".into(),
             body: "b".into(),
             headers: vec![],
+            html: None,
         };
         let cases = [
             Mail {

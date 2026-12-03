@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::config::Texts;
-use newsletter::mailer::{Mail, Mailer};
+use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::store::{self, Store};
 use newsletter::web::{Options, router};
 use serde_json::{Value, json};
@@ -25,9 +25,9 @@ struct MemMailer {
 
 #[async_trait::async_trait]
 impl Mailer for MemMailer {
-    async fn send(&self, mail: Mail) -> Result<(), String> {
+    async fn send(&self, mail: Mail) -> Result<(), SendError> {
         if *self.fail.lock().unwrap() {
-            return Err("SMTP weg".into());
+            return Err(SendError::Temporary("SMTP weg".into()));
         }
         self.sent.lock().unwrap().push(mail);
         Ok(())
