@@ -303,7 +303,8 @@ impl Bericht {
         }
         let neu: u64 = self.neu.values().sum();
         let _ = writeln!(t, "Neu angelegt: {neu}");
-        for (k, v) in &self.neu {
+        for k in [STATUS_SUBSCRIBED, STATUS_UNSUBSCRIBED, STATUS_CLEANED] {
+            let v = self.neu.get(k).copied().unwrap_or(0);
             let _ = writeln!(t, "  {}: {v}", status(k));
         }
         let geaendert: u64 = self.geaendert.values().sum();

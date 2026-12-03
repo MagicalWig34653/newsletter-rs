@@ -735,3 +735,288 @@ async fn k_test_mail_nur_an_eine_adresse() {
         "{b}"
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Import aus Mailchimp (erfundene Exportdateien unter tests/fixtures/mailchimp)
+
+fn fixture(name: &str) -> String {
+    format!(
+        "{}/tests/fixtures/mailchimp/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    )
+}
+
+impl App {
+    /// Ruft `newsletter import mailchimp …` auf; liefert Erfolg, Ausgabe und Fehlerausgabe.
+    fn import(&self, args: &[&str]) -> (bool, String, String) {
+        let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
+            .env_clear()
+            .env("DATABASE_URL", &self.db)
+            .env("RUST_LOG", "warn")
+            .args(["import", "mailchimp"])
+            .args(args)
+            .output()
+            .expect("Unterkommando starten");
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).to_string(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        )
+    }
+
+    fn import_json(&self, extra: &[&str]) -> Value {
+        let (a, b, c) = (
+            fixture("angemeldet.csv"),
+            fixture("abgemeldet.csv"),
+            fixture("bereinigt.csv"),
+        );
+        let mut args = vec![
+            "--angemeldet",
+            a.as_str(),
+            "--abgemeldet",
+            b.as_str(),
+            "--bereinigt",
+            c.as_str(),
+            "--zeitzone",
+            "Europe/Berlin",
+            "--json",
+        ];
+        args.extend_from_slice(extra);
+        let (ok, out, err) = self.import(&args);
+        assert!(ok, "import: {err}\n{out}");
+        serde_json::from_str(&out).unwrap_or_else(|e| panic!("kein JSON ({e}): {out}"))
+    }
+
+    /// Entfernt in Mailpit nur die Mails an diese Adressen (die Fixture-Adressen sind fest).
+    async fn mails_loeschen(&self, an: &[&str]) {
+        for to in an {
+            let q = url::form_urlencoded::byte_serialize(format!("to:\"{to}\"").as_bytes())
+                .collect::<String>();
+            self.http
+                .delete(format!("{}/api/v1/search?query={q}", self.mailpit))
+                .send()
+                .await
+                .unwrap();
+        }
+    }
+
+    async fn alle_kontakte(&self) -> Vec<Contact> {
+        let mails: Vec<String> = sqlx::query_scalar("SELECT email FROM contacts ORDER BY id")
+            .fetch_all(self.store.pool())
+            .await
+            .unwrap();
+        let mut v = vec![];
+        for m in mails {
+            v.push(self.contact(&m).await);
+        }
+        v
+    }
+}
+
+const IMPORT_AKTIV: [&str; 5] = [
+    "import-anna@example.test",
+    "import-bert@example.test",
+    "import-clara@example.test",
+    "import-hanna@example.test",
+    "import-gustav@example.test",
+];
+const IMPORT_INAKTIV: [&str; 3] = [
+    "import-dora@example.test",
+    "import-emil@example.test",
+    "import-frieda@example.test",
+];
+
+#[tokio::test]
+async fn l_import_aus_mailchimp_trockenlauf_lauf_wiederholung_und_versand() {
+    let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
+    app.mails_loeschen(&IMPORT_AKTIV).await;
+    app.mails_loeschen(&IMPORT_INAKTIV).await;
+    // Vorher: über das Formular angemeldet (nach der Abmeldung in Mailchimp) und ein wartender Kontakt.
+    sqlx::query(
+        "INSERT INTO contacts (email, status, source, signup_at, signup_ip, confirmed_at, confirm_ip, unsubscribe_token) \
+         VALUES ('import-gustav@example.test', 'subscribed', 'website', '2026-01-01 09:00:00', '198.51.100.1', \
+         '2026-01-01 09:05:00', '198.51.100.2', ?)",
+    )
+    .bind(newsletter::links::new_token())
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO contacts (email, status, source, signup_at, confirm_token, confirm_expires_at, unsubscribe_token) \
+         VALUES ('import-hanna@example.test', 'pending', 'website', '2026-11-30 09:00:00', ?, '2026-12-07 09:00:00', ?)",
+    )
+    .bind(newsletter::links::new_token())
+    .bind(newsletter::links::new_token())
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    let vorher = app.alle_kontakte().await;
+
+    // (a) Trockenlauf: nichts gespeichert, Bericht stimmt.
+    let (a, b, c) = (
+        fixture("angemeldet.csv"),
+        fixture("abgemeldet.csv"),
+        fixture("bereinigt.csv"),
+    );
+    let (ok, text, err) = app.import(&[
+        "--angemeldet",
+        &a,
+        "--abgemeldet",
+        &b,
+        "--bereinigt",
+        &c,
+        "--zeitzone",
+        "Europe/Berlin",
+    ]);
+    assert!(ok, "{err}");
+    assert!(text.contains("Trockenlauf – nichts gespeichert"), "{text}");
+    assert!(text.contains("angemeldet.csv Zeile 5: k…"), "{text}");
+    let tr = app.import_json(&[]);
+    assert_eq!(
+        app.alle_kontakte().await,
+        vorher,
+        "Trockenlauf schreibt nichts"
+    );
+    assert_eq!(tr["gespeichert"], false);
+    assert_eq!(
+        tr["dateien"],
+        json!([
+            {"art": "angemeldet", "datei": "angemeldet.csv", "zeilen": 7},
+            {"art": "abgemeldet", "datei": "abgemeldet.csv", "zeilen": 3},
+            {"art": "bereinigt", "datei": "bereinigt.csv", "zeilen": 1}
+        ])
+    );
+    assert_eq!(
+        tr["neu"],
+        json!({"subscribed": 3, "unsubscribed": 2, "cleaned": 1})
+    );
+    assert_eq!(tr["geaendert"], json!({"pending -> subscribed": 1}));
+    assert_eq!(tr["unveraendert"], 1);
+    assert_eq!(tr["doppelte"], 2);
+    assert_eq!(tr["ohne_bestaetigungszeit"], 1);
+    assert_eq!(tr["aktiv_geblieben"], 1);
+    assert_eq!(
+        tr["uebersprungen"],
+        json!([{"datei": "angemeldet.csv", "zeile": 5, "adresse": "k…", "grund": "ungültige Adresse"}])
+    );
+    assert_eq!(
+        tr["leer_gelassen"],
+        json!([{"datei": "angemeldet.csv", "zeile": 6, "adresse": "i…@example.test", "grund": "OPTIN_TIME nicht lesbar"}])
+    );
+
+    // (b) Echter Lauf: Zustände, Nachweis und Tokens stimmen; keine Mail.
+    let echt = app.import_json(&["--ausfuehren"]);
+    assert_eq!(echt["gespeichert"], true);
+    let mut tr2 = tr.clone();
+    tr2["gespeichert"] = json!(true);
+    assert_eq!(echt, tr2, "Trockenlauf und Lauf zählen gleich");
+    let anna = app.contact("import-anna@example.test").await;
+    assert_eq!(anna.email, "import-anna@example.test");
+    assert_eq!(anna.status, "subscribed");
+    assert_eq!(anna.source, "mailchimp-import");
+    assert_eq!(
+        anna.consent_text_version.as_deref(),
+        Some("mailchimp-import")
+    );
+    assert_eq!(
+        anna.signup_at.unwrap().to_string(),
+        "2024-07-01 10:00:00",
+        "Europe/Berlin → UTC"
+    );
+    assert_eq!(anna.signup_ip.as_deref(), Some("192.0.2.11"));
+    assert_eq!(
+        anna.confirmed_at.unwrap().to_string(),
+        "2024-07-01 10:05:00"
+    );
+    assert_eq!(anna.confirm_ip.as_deref(), Some("192.0.2.12"));
+    assert_eq!(
+        app.contact("import-bert@example.test").await.confirmed_at,
+        None
+    );
+    assert_eq!(
+        app.contact("import-clara@example.test").await.signup_at,
+        None
+    );
+    let gustav = app.contact("import-gustav@example.test").await;
+    assert_eq!(
+        (gustav.status.as_str(), gustav.source.as_str()),
+        ("subscribed", "website")
+    );
+    let hanna = app.contact("import-hanna@example.test").await;
+    assert_eq!(hanna.status, "subscribed");
+    assert_eq!(hanna.confirm_expires_at, None);
+    for (e, s) in [
+        ("import-dora@example.test", "unsubscribed"),
+        ("import-emil@example.test", "unsubscribed"),
+        ("import-frieda@example.test", "cleaned"),
+    ] {
+        assert_eq!(app.contact(e).await.status, s, "{e}");
+    }
+    assert_eq!(
+        app.contact("import-emil@example.test")
+            .await
+            .unsubscribed_at
+            .unwrap()
+            .to_string(),
+        "2025-03-01 09:00:00"
+    );
+    let alle = app.alle_kontakte().await;
+    assert_eq!(alle.len(), 8);
+    for k in &alle {
+        assert_eq!(
+            k.unsubscribe_token.as_ref().map(String::len),
+            Some(43),
+            "{}",
+            k.email
+        );
+    }
+    for e in IMPORT_AKTIV.iter().chain(IMPORT_INAKTIV.iter()) {
+        assert!(
+            app.mails_an(e).await.is_empty(),
+            "Import schickt keine Mail an {e}"
+        );
+    }
+
+    // (c) Zweiter Lauf: alles unverändert, Datenbank identisch.
+    let nochmal = app.import_json(&["--ausfuehren"]);
+    assert_eq!(
+        nochmal["neu"],
+        json!({"subscribed": 0, "unsubscribed": 0, "cleaned": 0})
+    );
+    assert_eq!(nochmal["geaendert"], json!({}));
+    assert_eq!(nochmal["unveraendert"], 8);
+    assert_eq!(app.alle_kontakte().await, alle);
+
+    // (d) Newsletter: Mails nur an die aktiven Kontakte.
+    let id = app.newsletter("Neuigkeiten nach dem Import");
+    assert_eq!(app.cli(&["approve", &id]), "5");
+    let bericht = app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
+    assert_eq!(bericht["sent"], 5, "{bericht}");
+    for e in IMPORT_AKTIV {
+        let m = app.mails_an(e).await;
+        assert_eq!(m.len(), 1, "{e}: {m:?}");
+        assert_eq!(m[0]["Subject"], "Neuigkeiten nach dem Import");
+    }
+    for e in IMPORT_INAKTIV {
+        assert!(
+            app.mails_an(e).await.is_empty(),
+            "Mail an inaktiven Kontakt {e}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn m_import_kaputte_datei_speichert_nichts() {
+    let app = start().await;
+    let (a, k) = (fixture("angemeldet.csv"), fixture("kaputt.csv"));
+    let (ok, out, err) = app.import(&["--angemeldet", &a, "--abgemeldet", &k, "--ausfuehren"]);
+    assert!(!ok, "Exit-Code ≠ 0 erwartet: {out}");
+    assert!(
+        err.contains("kaputt.csv") && err.contains("Zeile 3"),
+        "{err}"
+    );
+    assert!(app.alle_kontakte().await.is_empty(), "nichts gespeichert");
+    // Ohne Datei ist der Aufruf ein Fehler.
+    let (ok, _, err) = app.import(&["--ausfuehren"]);
+    assert!(!ok && err.contains("--angemeldet"), "{err}");
+}

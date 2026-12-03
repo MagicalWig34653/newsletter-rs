@@ -1,0 +1,9 @@
+﻿Email Address,First Name,Last Name,MEMBER_RATING,OPTIN_TIME,OPTIN_IP,CONFIRM_TIME,CONFIRM_IP,LATITUDE,LONGITUDE,GMTOFF,DSTOFF,TIMEZONE,CC,REGION,LAST_CHANGED,LEID,EUID,NOTES,TAGS
+import-anna@example.test,Anna,Beispiel,2,2024-07-01 12:00:00,192.0.2.11,2024-07-01 12:05:00,192.0.2.12,,,,,,DE,,2025-01-01 00:00:00,1,abc,,
+import-bert@example.test,Bert,Beispiel,2,2024-02-01 08:00:00,192.0.2.13,,,,,,,,DE,,2025-01-01 00:00:00,1,abc,,
+" IMPORT-Anna@Example.test ",Anna,Beispiel,2,2025-01-01 00:00:00,192.0.2.14,2025-01-01 00:01:00,192.0.2.15,,,,,,DE,,2025-01-01 00:00:00,1,abc,,
+kaputt-adresse,Kaputt,Beispiel,2,2024-01-01 00:00:00,,,,,,,,,DE,,2025-01-01 00:00:00,1,abc,,
+import-clara@example.test,"Clara, die Erste",Beispiel,2,gestern,,2024-03-01 09:00:00,192.0.2.16,,,,,,DE,,2025-01-01 00:00:00,1,abc,"Notiz mit, Komma
+und zweiter Zeile",
+import-dora@example.test,Dora,Beispiel,2,2023-05-01 10:00:00,,2023-05-01 10:01:00,,,,,,,DE,,2025-01-01 00:00:00,1,abc,,
+import-hanna@example.test,Hanna,Beispiel,2,2024-04-01 10:00:00,192.0.2.17,2024-04-01 10:02:00,192.0.2.18,,,,,,DE,,2025-01-01 00:00:00,1,abc,,

@@ -1,0 +1,2 @@
+# Testdateien byte-genau behalten (BOM, CRLF)
+tests/fixtures/** -text

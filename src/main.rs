@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 #[tokio::main]
 async fn main() {
+    // Protokoll nach stderr: stdout gehört den Ausgaben der Unterkommandos (z. B. JSON).
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
@@ -35,8 +37,12 @@ fn versand_settings(cfg: &Config) -> versand::Settings {
 }
 
 async fn run() -> Result<(), Fehler> {
-    let cfg = Config::from_env()?;
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("import") {
+        // Braucht nur die Datenbank, keinen Mailserver: der Import verschickt nie Mails.
+        return import(&args[1..]).await;
+    }
+    let cfg = Config::from_env()?;
     if args.first().map(String::as_str) == Some("campaign") {
         return campaign(&cfg, &args[1..]).await;
     }
@@ -127,6 +133,94 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         Some("resume") => store.resume_campaign(id(1)?).await?,
         Some("report") => println!("{}", serde_json::to_string(&store.report(id(1)?).await?)?),
         _ => return Err(HILFE.into()),
+    }
+    Ok(())
+}
+
+const IMPORT_HILFE: &str = "Aufruf:
+  newsletter import mailchimp [--angemeldet CSV] [--abgemeldet CSV] [--bereinigt CSV]
+      [--zeitzone IANA, Standard UTC] [--einwilligung-version TEXT, Standard mailchimp-import]
+      [--ohne-bestaetigung uebernehmen|ueberspringen] [--json] [--ausfuehren]
+  Mindestens eine Datei. Ohne --ausfuehren ist es ein Trockenlauf: nichts wird gespeichert.
+  Braucht nur DATABASE_URL; es werden keine Mails verschickt.";
+
+/// Unterkommando `import mailchimp`: liest die Exportdateien und gleicht sie mit der Datenbank ab.
+async fn import(args: &[String]) -> Result<(), Fehler> {
+    use newsletter::import::{self, Art, Optionen};
+    if args.first().map(String::as_str) != Some("mailchimp") {
+        return Err(IMPORT_HILFE.into());
+    }
+    let mut dateien: Vec<(Art, String)> = vec![];
+    let mut tz = chrono_tz::Tz::UTC;
+    let mut opt = Optionen {
+        einwilligung_version: import::SOURCE.into(),
+        ohne_bestaetigung_ueberspringen: false,
+        ausfuehren: false,
+    };
+    let mut json = false;
+    let mut it = args[1..].iter();
+    while let Some(a) = it.next() {
+        let mut wert = || {
+            it.next()
+                .cloned()
+                .ok_or_else(|| format!("{a}: Wert fehlt\n{IMPORT_HILFE}"))
+        };
+        match a.as_str() {
+            "--angemeldet" => dateien.push((Art::Angemeldet, wert()?)),
+            "--abgemeldet" => dateien.push((Art::Abgemeldet, wert()?)),
+            "--bereinigt" => dateien.push((Art::Bereinigt, wert()?)),
+            "--zeitzone" => {
+                let v = wert()?;
+                tz = v
+                    .parse()
+                    .map_err(|_| format!("--zeitzone: unbekannte Zeitzone {v:?}"))?;
+            }
+            "--einwilligung-version" => {
+                let v = wert()?.trim().to_string();
+                if v.is_empty() || v.chars().count() > 64 {
+                    return Err("--einwilligung-version: 1 bis 64 Zeichen".into());
+                }
+                opt.einwilligung_version = v;
+            }
+            "--ohne-bestaetigung" => {
+                opt.ohne_bestaetigung_ueberspringen = match wert()?.as_str() {
+                    "uebernehmen" => false,
+                    "ueberspringen" => true,
+                    v => {
+                        return Err(format!(
+                            "--ohne-bestaetigung: uebernehmen oder ueberspringen, nicht {v:?}"
+                        )
+                        .into());
+                    }
+                }
+            }
+            "--json" => json = true,
+            "--ausfuehren" => opt.ausfuehren = true,
+            _ => return Err(format!("unbekannte Angabe {a:?}\n{IMPORT_HILFE}").into()),
+        }
+    }
+    if dateien.is_empty() {
+        return Err(format!(
+            "mindestens eine Datei nötig (--angemeldet, --abgemeldet oder --bereinigt)\n{IMPORT_HILFE}"
+        )
+        .into());
+    }
+    // Erst alle Dateien vollständig lesen; ein Fehler bricht ab, bevor etwas gespeichert wird.
+    let mut gelesen = vec![];
+    for (art, pfad) in &dateien {
+        let daten = std::fs::read(pfad).map_err(|e| format!("{pfad}: {e}"))?;
+        let name = std::path::Path::new(pfad)
+            .file_name()
+            .map_or(pfad.clone(), |n| n.to_string_lossy().into_owned());
+        gelesen.push(import::lesen(*art, &name, &daten, tz)?);
+    }
+    let url = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL fehlt")?;
+    let store = Store::connect(&url).await?;
+    let bericht = import::importieren(&store, gelesen, &opt, chrono::Utc::now()).await?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&bericht)?);
+    } else {
+        print!("{}", bericht.text());
     }
     Ok(())
 }
