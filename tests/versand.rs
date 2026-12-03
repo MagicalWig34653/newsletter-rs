@@ -492,3 +492,26 @@ async fn test_mail_nur_an_eine_adresse_ohne_statusaenderung() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn bereinigte_bekommen_nie_einen_newsletter() {
+    let st = testdb::fresh().await;
+    kontakte(&st, 2).await;
+    kontakt(&st, "bereinigt@example.test", "cleaned").await;
+    kontakt(&st, "spaeter-bereinigt@example.test", "subscribed").await;
+    let id = neuer_newsletter(&st).await;
+    assert_eq!(st.approve_campaign(id, t0()).await.unwrap(), 3);
+    sqlx::query(
+        "UPDATE contacts SET status = 'cleaned' WHERE email = 'spaeter-bereinigt@example.test'",
+    )
+    .execute(st.pool())
+    .await
+    .unwrap();
+    let m = MemMailer::default();
+    versand::run_once(&st, &m, &settings(ohne_grenze()), t0())
+        .await
+        .unwrap();
+    assert_eq!(m.an(), vec!["k0@example.test", "k1@example.test"]);
+    let r = st.report(id).await.unwrap();
+    assert_eq!((r.total, r.sent, r.skipped, r.pending), (3, 2, 1, 0));
+}

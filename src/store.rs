@@ -16,6 +16,8 @@ macro_rules! select_contact {
 pub const STATUS_PENDING: &str = "pending";
 pub const STATUS_SUBSCRIBED: &str = "subscribed";
 pub const STATUS_UNSUBSCRIBED: &str = "unsubscribed";
+/// Dauerhaft unzustellbar (z. B. aus einem Import); bekommt wie abgemeldet nie eine Mail.
+pub const STATUS_CLEANED: &str = "cleaned";
 
 /// Gültigkeit eines Bestätigungslinks.
 pub fn confirm_ttl() -> Duration {
@@ -650,6 +652,29 @@ mod tests {
         s.confirm(&r2, t0() + Duration::hours(49), "192.0.2.20")
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn bereinigt_ist_gueltig_und_neuanmeldung_ist_wartend() {
+        let s = testdb::fresh().await;
+        sqlx::query(
+            "INSERT INTO contacts (email, status, source, unsubscribe_token) VALUES (?, ?, 'test', ?)",
+        )
+        .bind("bereinigt@example.test")
+        .bind(STATUS_CLEANED)
+        .bind(crate::links::new_token())
+        .execute(s.pool())
+        .await
+        .expect("Status cleaned erlaubt");
+        assert!(matches!(
+            s.subscribed_by_email("bereinigt@example.test").await,
+            Err(StoreError::NotFound)
+        ));
+        let tok = signup(&s, "bereinigt@example.test", t0()).await;
+        let c = s.contact_by_email("bereinigt@example.test").await.unwrap();
+        assert_eq!(c.status, STATUS_PENDING, "normales Double-Opt-in");
+        let c = s.confirm(&tok, t0(), "192.0.2.20").await.unwrap();
+        assert_eq!(c.status, STATUS_SUBSCRIBED);
     }
 
     #[tokio::test]

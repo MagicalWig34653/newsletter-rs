@@ -823,3 +823,30 @@ async fn abmeldelink_gedrosselt() {
         200
     );
 }
+
+#[tokio::test]
+async fn bereinigte_adresse_ohne_abmeldelink_und_neu_anmelden_mit_double_opt_in() {
+    let e = env().await;
+    sqlx::query(
+        "INSERT INTO contacts (email, status, source, unsubscribe_token) VALUES (?, 'cleaned', 'test', ?)",
+    )
+    .bind("bereinigt@example.test")
+    .bind(newsletter::links::new_token())
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    let r = e
+        .post_json("/api/abmeldelink", linkform("bereinigt@example.test"))
+        .await;
+    assert_eq!(r.status, 200);
+    assert!(e.sent().is_empty(), "keine Mail an bereinigte Adresse");
+    let tok = e.signup_token("bereinigt@example.test").await;
+    assert_eq!(e.sent().len(), 1, "nur die Bestätigungs-Mail");
+    assert_eq!(e.contact("bereinigt@example.test").await.status, "pending");
+    let r = e.post_json("/api/bestaetigen", json!({"token": tok})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(
+        e.contact("bereinigt@example.test").await.status,
+        "subscribed"
+    );
+}

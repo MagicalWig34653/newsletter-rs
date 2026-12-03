@@ -11,7 +11,7 @@ RUN npm run build
 # 2) Programm bauen (nativ für die Zielplattform; in der CI auf passenden Runnern)
 FROM rust:1-bookworm AS build
 WORKDIR /src
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
 COPY migrations ./migrations
 COPY --from=frontend /src/frontend/dist ./frontend/dist
