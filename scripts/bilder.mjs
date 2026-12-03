@@ -64,6 +64,41 @@ async function bestaetigungsLink(page) {
   return { email, url: link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen') };
 }
 
+// Unbekannte Seite, Drosselung (Anmeldung und Abmelde-Link) und Störung; jede Serie mit eigener Absender-IP.
+async function sonderfaelle(scheme, viewport, suffix) {
+  const u = await neueSeite(scheme, viewport);
+  await u.goto(`${BASE}/gibtsnicht`);
+  await bild(u, `seite-unbekannt-${suffix}`, 'Seite nicht gefunden');
+
+  // Zu viele Versuche: die Grenze von dieser Absender-IP aus ausschöpfen, dann über die Seite anmelden.
+  const d = await neueSeite(scheme, viewport);
+  for (let i = 0; i < 5; i++) {
+    await d.request.post(`${BASE}/api/anmelden`, { data: { email: addr('viel'), einwilligung: true } });
+  }
+  await d.goto(`${BASE}/anmelden`);
+  await d.fill('#email', addr('drosselung'));
+  await d.click('#einwilligung');
+  await d.click('button[type=submit]');
+  await bild(d, `drosselung-${suffix}`, 'Einen Moment bitte');
+
+  // Zu viele Anfragen nach einem neuen Abmelde-Link (eigener Zähler).
+  const da = await neueSeite(scheme, viewport);
+  for (let i = 0; i < 5; i++) {
+    await da.request.post(`${BASE}/api/abmeldelink`, { data: { email: addr('viel') } });
+  }
+  await da.goto(`${BASE}/abmelden`);
+  await da.fill('#email', addr('drosselung'));
+  await da.click('button[type=submit]');
+  await bild(da, `abmeldelink-drosselung-${suffix}`, 'Einen Moment bitte');
+
+  const s = await neueSeite(scheme, viewport);
+  await s.goto(`${BASE_STOERUNG}/anmelden`);
+  await s.fill('#email', addr('stoerung'));
+  await s.click('#einwilligung');
+  await s.click('button[type=submit]');
+  await bild(s, `stoerung-${suffix}`, 'Das hat leider nicht geklappt');
+}
+
 for (const [label, scheme] of Object.entries(schemes)) {
   console.log(`${label}:`);
   const p = await neueSeite(scheme, DESKTOP);
@@ -103,36 +138,8 @@ for (const [label, scheme] of Object.entries(schemes)) {
   await p.click('button[type=submit]');
   await bild(p, `abmeldelink-danke-${label}`, 'Bitte prüfen Sie Ihr Postfach');
 
-  await p.goto(`${BASE}/gibtsnicht`);
-  await bild(p, `seite-unbekannt-${label}`, 'Seite nicht gefunden');
-
-  // Zu viele Versuche: die Grenze von dieser Absender-IP aus ausschöpfen, dann über die Seite anmelden.
-  const d = await neueSeite(scheme, DESKTOP);
-  for (let i = 0; i < 5; i++) {
-    await d.request.post(`${BASE}/api/anmelden`, { data: { email: addr('viel'), einwilligung: true } });
-  }
-  await d.goto(`${BASE}/anmelden`);
-  await d.fill('#email', addr('drosselung'));
-  await d.click('#einwilligung');
-  await d.click('button[type=submit]');
-  await bild(d, `drosselung-${label}`, 'Einen Moment bitte');
-
-  // Zu viele Anfragen nach einem neuen Abmelde-Link (eigener Zähler).
-  const da = await neueSeite(scheme, DESKTOP);
-  for (let i = 0; i < 5; i++) {
-    await da.request.post(`${BASE}/api/abmeldelink`, { data: { email: addr('viel') } });
-  }
-  await da.goto(`${BASE}/abmelden`);
-  await da.fill('#email', addr('drosselung'));
-  await da.click('button[type=submit]');
-  await bild(da, `abmeldelink-drosselung-${label}`, 'Einen Moment bitte');
-
-  const s = await neueSeite(scheme, DESKTOP);
-  await s.goto(`${BASE_STOERUNG}/anmelden`);
-  await s.fill('#email', addr('stoerung'));
-  await s.click('#einwilligung');
-  await s.click('button[type=submit]');
-  await bild(s, `stoerung-${label}`, 'Das hat leider nicht geklappt');
+  await sonderfaelle(scheme, DESKTOP, label);
+  await sonderfaelle(scheme, HANDY, `${label}-handy`);
 
   const h = await neueSeite(scheme, HANDY);
   await h.goto(`${BASE}/anmelden`);

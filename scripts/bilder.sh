@@ -21,6 +21,8 @@ aufraeumen() {
   rm -rf "$TMP"
 }
 trap aufraeumen EXIT
+touch "$TMP/beginn"
+sleep 1
 
 playwright_bereit
 mariadb_start "$DB_NAME"
@@ -37,4 +39,16 @@ E2E_SMTP_ADDR=$SMTP_ECHT
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_TRUST_PROXY=1
 echo "Screenshots nach $OUT …"
 BASE=$BASE BASE_STOERUNG=$BASE_STOERUNG MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT node "$ROOT/scripts/bilder.mjs"
+
+# Prüfliste: jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein.
+DESKTOP="anmelden anmelden-fehler anmelden-danke bestaetigen bestaetigt link-ungueltig abmelden abgemeldet
+  abmeldelink-ungueltig abmeldelink-danke seite-unbekannt drosselung abmeldelink-drosselung stoerung"
+HANDY="anmelden anmelden-danke bestaetigen bestaetigt abmelden abgemeldet abmeldelink-ungueltig
+  drosselung stoerung seite-unbekannt abmeldelink-drosselung"
+fehlt=0
+for modus in hell dunkel; do
+  for n in $DESKTOP; do f=$OUT/$n-$modus.png; [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }; done
+  for n in $HANDY; do f=$OUT/$n-$modus-handy.png; [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }; done
+done
+[[ $fehlt == 0 ]] || { echo "Bilder fehlen." >&2; exit 1; }
 echo "fertig."
