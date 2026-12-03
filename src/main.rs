@@ -46,6 +46,9 @@ async fn run() -> Result<(), Fehler> {
     if args.first().map(String::as_str) == Some("campaign") {
         return campaign(&cfg, &args[1..]).await;
     }
+    if args.first().map(String::as_str) == Some("mcp") {
+        return mcp(&cfg).await;
+    }
     let store = Store::connect(&cfg.database_url).await?;
     let mailer: Arc<dyn newsletter::mailer::Mailer> =
         Arc::new(SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?);
@@ -134,6 +137,28 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         Some("report") => println!("{}", serde_json::to_string(&store.report(id(1)?).await?)?),
         _ => return Err(HILFE.into()),
     }
+    Ok(())
+}
+
+/// Unterkommando `mcp`: Bedienung durch den Assistenten über stdio (siehe `newsletter::mcp`).
+async fn mcp(cfg: &Config) -> Result<(), Fehler> {
+    let server = newsletter::mcp::Server {
+        store: Store::connect(&cfg.database_url).await?,
+        mailer: Arc::new(SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?),
+        settings: versand_settings(cfg),
+        pruefadressen: newsletter::mcp::pruefadressen(
+            &std::env::var("NEWSLETTER_MCP_TEST_ADDRESSES").unwrap_or_default(),
+        ),
+        import_dir: std::env::var_os("NEWSLETTER_MCP_IMPORT_DIR")
+            .filter(|v| !v.is_empty())
+            .map(Into::into),
+    };
+    server
+        .run(
+            tokio::io::BufReader::new(tokio::io::stdin()),
+            tokio::io::stdout(),
+        )
+        .await?;
     Ok(())
 }
 

@@ -4,6 +4,7 @@ pub mod config;
 pub mod import;
 pub mod links;
 pub mod mailer;
+pub mod mcp;
 pub mod proxy;
 pub mod store;
 pub mod theme;

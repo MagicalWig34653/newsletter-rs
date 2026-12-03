@@ -1116,3 +1116,286 @@ async fn o_alte_variable_oder_ungueltige_liste_verhindert_den_start() {
     let out = start_scheitert(&[("NEWSLETTER_TRUSTED_PROXIES", "10.0.0.0/8, kein-netz")]).await;
     assert!(out.contains("kein-netz"), "{out}");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Bedienung durch den Assistenten: MCP über stdio (`newsletter mcp`), JSON-RPC je Zeile
+
+/// Ein laufender MCP-Server als Kindprozess; Antworten kommen über einen Lesefaden.
+struct Mcp {
+    _child: Proc,
+    stdin: std::process::ChildStdin,
+    zeilen: std::sync::mpsc::Receiver<String>,
+    naechste_id: u64,
+}
+
+impl Mcp {
+    fn senden(&mut self, v: &Value) {
+        use std::io::Write;
+        writeln!(self.stdin, "{v}").unwrap();
+        self.stdin.flush().unwrap();
+    }
+
+    /// Anfrage senden und die Antwort mit derselben ID abwarten (höchstens 20 s).
+    fn anfrage(&mut self, method: &str, params: Value) -> Value {
+        self.naechste_id += 1;
+        let id = self.naechste_id;
+        self.senden(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        loop {
+            let z = self
+                .zeilen
+                .recv_timeout(Duration::from_secs(20))
+                .unwrap_or_else(|_| panic!("keine Antwort auf {method}"));
+            let v: Value =
+                serde_json::from_str(&z).unwrap_or_else(|e| panic!("kein JSON ({e}): {z}"));
+            assert_eq!(v["jsonrpc"], "2.0", "{v}");
+            if v["id"] == id {
+                return v;
+            }
+        }
+    }
+
+    /// Werkzeug aufrufen; liefert (Fehler?, Text, strukturierte Daten).
+    fn werkzeug(&mut self, name: &str, args: Value) -> (bool, String, Value) {
+        let v = self.anfrage("tools/call", json!({"name": name, "arguments": args}));
+        let r = &v["result"];
+        assert!(r.is_object(), "kein Ergebnis: {v}");
+        (
+            r["isError"].as_bool().unwrap_or(false),
+            r["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            r["structuredContent"].clone(),
+        )
+    }
+}
+
+impl App {
+    /// Startet `newsletter mcp` mit derselben Konfiguration und führt die Begrüßung durch.
+    fn mcp(&self, extra: &[(&str, &str)]) -> Mcp {
+        let (h, p) = self.smtp.rsplit_once(':').unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_newsletter"))
+            .env_clear()
+            .env("DATABASE_URL", &self.db)
+            .env("NEWSLETTER_PUBLIC_URL", &self.base)
+            .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
+            .env("SMTP_HOST", h)
+            .env("SMTP_PORT", p)
+            .env("SMTP_FROM", "newsletter@example.test")
+            .env("RUST_LOG", "warn")
+            .envs(extra.iter().copied())
+            .arg("mcp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("MCP-Server starten");
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (tx, zeilen) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for z in std::io::BufReader::new(stdout).lines() {
+                let Ok(z) = z else { return };
+                if tx.send(z).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut m = Mcp {
+            _child: Proc(child),
+            stdin,
+            zeilen,
+            naechste_id: 0,
+        };
+        let v = m.anfrage(
+            "initialize",
+            json!({"protocolVersion": "2025-06-18", "capabilities": {},
+                   "clientInfo": {"name": "e2e", "version": "1"}}),
+        );
+        assert_eq!(v["result"]["protocolVersion"], "2025-06-18", "{v}");
+        assert_eq!(v["result"]["serverInfo"]["name"], "newsletter", "{v}");
+        assert!(v["result"]["capabilities"]["tools"].is_object(), "{v}");
+        m.senden(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+        m
+    }
+}
+
+#[tokio::test]
+async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
+    let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
+    let leser: Vec<String> = (0..2).map(|i| unique(&format!("mcpleser{i}"))).collect();
+    for e in &leser {
+        app.kontakt(e, "subscribed").await;
+    }
+    let weg = unique("mcpweg");
+    app.kontakt(&weg, "unsubscribed").await;
+    let pruefer = unique("mcppruefer");
+    let fremd = unique("mcpfremd");
+    let mut mcp = app.mcp(&[(
+        "NEWSLETTER_MCP_TEST_ADDRESSES",
+        &format!(" {pruefer} ,andere@example.test"),
+    )]);
+
+    // Werkzeuge mit Beschreibung; die Freigabe ist als folgenreich markiert.
+    let liste = mcp.anfrage("tools/list", json!({}));
+    let tools = liste["result"]["tools"].as_array().expect("tools").clone();
+    let namen: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    for n in [
+        "entwurf_speichern",
+        "test_mail_senden",
+        "freigeben",
+        "bericht",
+        "import_mailchimp",
+    ] {
+        assert!(namen.contains(&n), "{n} fehlt: {namen:?}");
+    }
+    let freigeben = tools.iter().find(|t| t["name"] == "freigeben").unwrap();
+    assert_eq!(
+        freigeben["annotations"]["destructiveHint"], true,
+        "{freigeben}"
+    );
+    assert!(
+        freigeben["inputSchema"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("freigabe_code"))
+    );
+    assert_eq!(
+        mcp.anfrage("gibt/es/nicht", json!({}))["error"]["code"],
+        -32601
+    );
+
+    let betreff = format!("Neuigkeiten {}", &pruefer[8..14]);
+    let (err, text, d) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": format!("{betreff} (Entwurf)"), "text": "Guten Tag,\n\nerste Fassung.\n"}),
+    );
+    assert!(!err, "{text}");
+    let id = d["id"].as_u64().expect("ID");
+
+    // Ohne Test-Mail keine Freigabe; Test-Mail nur an eingetragene Prüfadressen.
+    let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": "raten"}));
+    assert!(err, "Freigabe ohne Test-Mail: {text}");
+    let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": fremd}));
+    assert!(err && text.contains("Prüfadresse"), "{text}");
+    let (err, text, d) = mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": pruefer}));
+    assert!(!err, "{text}");
+    let alter_code = d["freigabe_code"].as_str().expect("Code").to_string();
+    app.mail_id(&pruefer, &format!("[Test] {betreff} (Entwurf)"))
+        .await;
+
+    // Änderung nach dem Test: der alte Code gilt nicht mehr.
+    let (err, text, _) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"id": id, "betreff": betreff, "text": "Guten Tag,\n\nab Januar gilt Neues.\n"}),
+    );
+    assert!(!err, "{text}");
+    let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": alter_code}));
+    assert!(err && text.contains("Test-Mail"), "{text}");
+    let (err, text, d) = mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": pruefer}));
+    assert!(!err, "{text}");
+    let code = d["freigabe_code"].as_str().unwrap().to_string();
+    assert_ne!(code, alter_code);
+    let mid = app.mail_id(&pruefer, &format!("[Test] {betreff}")).await;
+    assert!(app.mail_text(&mid).await.contains("ab Januar"));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        app.bericht(&id.to_string())["total"],
+        0,
+        "vor der Freigabe keine Sendungen"
+    );
+    for e in &leser {
+        assert!(
+            app.mails_an(e).await.is_empty(),
+            "vor der Freigabe Mail an {e}"
+        );
+    }
+    assert!(app.mails_an(&fremd).await.is_empty());
+
+    // Freigabe mit dem Code der letzten Test-Mail: alle Angemeldeten, nicht die Abgemeldeten.
+    let (err, text, d) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": code}));
+    assert!(!err, "{text}");
+    assert_eq!(d["empfaenger"], 2, "{d}");
+    let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": code}));
+    assert!(err, "zweite Freigabe: {text}");
+    let (err, text, _) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"id": id, "betreff": betreff, "text": "zu spät"}),
+    );
+    assert!(err, "Änderung nach Freigabe: {text}");
+
+    let mut bericht = Value::Null;
+    for _ in 0..150 {
+        let (err, text, d) = mcp.werkzeug("bericht", json!({"id": id}));
+        assert!(!err, "{text}");
+        bericht = d;
+        if bericht["status"] == "done" {
+            assert!(text.contains("2 von 2"), "{text}");
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(
+        (bericht["sent"].as_u64(), bericht["failed"].clone()),
+        (Some(2), json!([])),
+        "{bericht}"
+    );
+    for e in &leser {
+        let m = app.mails_an(e).await;
+        assert_eq!(m.len(), 1, "{e}: {m:?}");
+        assert_eq!(m[0]["Subject"], betreff.as_str());
+    }
+    assert!(app.mails_an(&weg).await.is_empty(), "Mail an Abgemeldeten");
+    assert_eq!(
+        app.mails_an(&pruefer).await.len(),
+        2,
+        "nur die zwei Test-Mails"
+    );
+}
+
+#[tokio::test]
+async fn q_assistent_import_mailchimp_mit_probelauf() {
+    let app = start().await;
+    let ordner = format!("{}/tests/fixtures/mailchimp", env!("CARGO_MANIFEST_DIR"));
+    let mut ohne = app.mcp(&[]);
+    let (err, text, _) = ohne.werkzeug("import_mailchimp", json!({"angemeldet": "angemeldet.csv"}));
+    assert!(err && text.contains("NEWSLETTER_MCP_IMPORT_DIR"), "{text}");
+
+    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_IMPORT_DIR", &ordner)]);
+    for pfad in ["../../../Cargo.toml", "/etc/hosts", "fehlt.csv"] {
+        let (err, text, _) = mcp.werkzeug("import_mailchimp", json!({"angemeldet": pfad}));
+        assert!(err, "{pfad}: {text}");
+    }
+    let dateien = json!({"angemeldet": "angemeldet.csv", "abgemeldet": "abgemeldet.csv",
+                         "bereinigt": "bereinigt.csv", "zeitzone": "Europe/Berlin"});
+    let (err, text, d) = mcp.werkzeug("import_mailchimp", dateien.clone());
+    assert!(!err, "{text}");
+    assert!(text.contains("Trockenlauf"), "{text}");
+    assert_eq!(d["gespeichert"], false, "{d}");
+    let code = d["ausfuehren_code"].as_str().expect("Code").to_string();
+    assert!(
+        app.alle_kontakte().await.is_empty(),
+        "Probelauf hat gespeichert"
+    );
+
+    let mut falsch = dateien.clone();
+    falsch["ausfuehren_code"] = json!("falsch");
+    let (err, text, _) = mcp.werkzeug("import_mailchimp", falsch);
+    assert!(err, "{text}");
+    // Ein Code gilt nur für genau diese Dateien und Einstellungen.
+    let mut anders = dateien.clone();
+    anders["zeitzone"] = json!("UTC");
+    anders["ausfuehren_code"] = json!(code);
+    let (err, text, _) = mcp.werkzeug("import_mailchimp", anders);
+    assert!(err, "{text}");
+    assert!(app.alle_kontakte().await.is_empty());
+
+    let mut echt = dateien.clone();
+    echt["ausfuehren_code"] = json!(code);
+    let (err, text, d) = mcp.werkzeug("import_mailchimp", echt);
+    assert!(!err, "{text}");
+    assert_eq!(d["gespeichert"], true, "{d}");
+    assert_eq!(app.contact(IMPORT_AKTIV[0]).await.status, "subscribed");
+    assert_eq!(app.contact(IMPORT_INAKTIV[0]).await.status, "unsubscribed");
+}
