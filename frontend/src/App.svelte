@@ -183,8 +183,18 @@
   const absatz = 'mb-5';
   const leise = 'mb-5 text-[0.975rem] text-muted-foreground';
   const link = 'text-primary underline decoration-1 underline-offset-[0.18em] hover:text-primary-hover';
+  // Zerlegt Text so, dass Wörter wie „E-Mail“ als Ganzes (ohne Trennung am Bindestrich) ausgegeben werden.
+  function ohneTrennung(text: string): { text: string; fest: boolean }[] {
+    return text.split(/(E-Mail(?:-[\p{L}]+)?)/u).map((t, i) => ({ text: t, fest: i % 2 === 1 }));
+  }
   const newsletterVon = $derived(absender ? `den Newsletter von ${absender}` : 'unseren Newsletter');
 </script>
+
+<!-- Gibt Text aus, in dem „E-Mail“ (auch „E-Mail-Adresse“) nie am Bindestrich umbricht. -->
+{#snippet ungetrennt(text: string)}
+  {#each ohneTrennung(text) as teil, i (i)}{#if teil.fest}<span class="whitespace-nowrap">{teil.text}</span
+      >{:else}{teil.text}{/if}{/each}
+{/snippet}
 
 {#snippet fehlerHinweis()}
   {#if fehler}
@@ -194,14 +204,14 @@
       tabindex={-1}
       class="mb-5 rounded-md border-0 border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold"
     >
-      <AlertDescription class="text-base font-semibold text-pretty text-destructive">{fehler}</AlertDescription>
+      <AlertDescription class="text-base font-semibold text-pretty text-destructive">{@render ungetrennt(fehler)}</AlertDescription>
     </Alert>
   {/if}
 {/snippet}
 
 {#snippet emailFeld()}
   <div>
-    <Label for="email" class="mb-2 block text-[1.0625rem] leading-normal font-semibold">Ihre E-Mail-Adresse</Label>
+    <Label for="email" class="mb-2 block text-[1.0625rem] leading-normal font-semibold">Ihre <span class="whitespace-nowrap">E-Mail-Adresse</span></Label>
     <Input
       type="email"
       id="email"
@@ -220,7 +230,7 @@
 
 {#snippet linkFormular(neu: boolean)}
   <p class={absatz}>
-    Geben Sie Ihre E-Mail-Adresse ein, dann schicken wir Ihnen einen {neu ? 'neuen ' : ''}Link zum Abbestellen.
+    Geben Sie Ihre <span class="whitespace-nowrap">E-Mail-Adresse</span> ein, dann schicken wir Ihnen einen {neu ? 'neuen ' : ''}Link zum Abbestellen.
   </p>
   {@render fehlerHinweis()}
   <form method="post" class="mt-7" onsubmit={linkAnfordern}>
@@ -249,12 +259,12 @@
         tabindex="-1"
         class="mb-3 text-[clamp(1.5rem,5.5vw,2rem)] leading-tight font-bold break-words hyphens-auto outline-none"
       >
-        {kopf}
+        {@render ungetrennt(kopf)}
       </h1>
     {/if}
 
     {#if ansicht === 'anmelden'}
-      <p class={absatz} data-testid="einleitung">{texte.einleitung}</p>
+      <p class={absatz} data-testid="einleitung">{@render ungetrennt(texte.einleitung)}</p>
       {@render fehlerHinweis()}
       <form method="post" action="/anmelden" class="mt-7" onsubmit={anmelden}>
         {@render emailFeld()}
@@ -269,7 +279,7 @@
             class="mt-0.5 size-6 rounded-[5px] border-[1.5px] border-input bg-card dark:bg-card data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground dark:data-[state=checked]:bg-primary aria-invalid:border-destructive [&_[data-slot=checkbox-indicator]>svg]:size-5"
           />
           <Label for="einwilligung" class="block cursor-pointer text-[1.0625rem] leading-normal font-normal">
-            Ich möchte {newsletterVon} per E-Mail erhalten. Die Abmeldung ist jederzeit über den Link in jeder E-Mail
+            Ich möchte {newsletterVon} per <span class="whitespace-nowrap">E-Mail</span> erhalten. Die Abmeldung ist jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>
             möglich.
           </Label>
         </div>
@@ -277,28 +287,28 @@
           <label for="website">Dieses Feld bitte leer lassen</label>
           <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
         </div>
-        <Button type="submit" class={knopf} disabled={sendet}>{texte.knopf}</Button>
+        <Button type="submit" class={knopf} disabled={sendet}>{@render ungetrennt(texte.knopf)}</Button>
       </form>
     {:else if ansicht === 'danke'}
       <p class={absatz}>
-        Vielen Dank für Ihr Interesse! Wir haben Ihnen eine E-Mail geschickt. Bitte klicken Sie auf den Link darin, um
+        Vielen Dank für Ihr Interesse! Wir haben Ihnen eine <span class="whitespace-nowrap">E-Mail</span> geschickt. Bitte klicken Sie auf den Link darin, um
         Ihre Anmeldung zu bestätigen. Erst dann erhalten Sie unseren Newsletter.
       </p>
       <p class={leise}>
-        Keine E-Mail bekommen? Bitte schauen Sie auch im Spam-Ordner nach. Der Link ist 7 Tage gültig. Wenn Sie schon
-        angemeldet sind, schicken wir Ihnen keine weitere E-Mail.
+        Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach. Der Link ist 7 Tage gültig. Wenn Sie schon
+        angemeldet sind, schicken wir Ihnen keine weitere <span class="whitespace-nowrap">E-Mail</span>.
       </p>
     {:else if ansicht === 'bestaetigen'}
-      <p class={absatz}>Bitte bestätigen Sie mit einem Klick, dass Sie unseren Newsletter per E-Mail erhalten möchten.</p>
+      <p class={absatz}>Bitte bestätigen Sie mit einem Klick, dass Sie unseren Newsletter per <span class="whitespace-nowrap">E-Mail</span> erhalten möchten.</p>
       <form method="post" class="mt-7" onsubmit={bestaetigen}>
         <Button type="submit" class={knopf} disabled={sendet}>Anmeldung bestätigen</Button>
       </form>
     {:else if ansicht === 'bestaetigt'}
       <p class={absatz}>
-        Vielen Dank! Ab jetzt erhalten Sie unseren Newsletter{texte.thema ? ` mit ${texte.thema}` : ''}. Zur Begrüßung
-        haben wir Ihnen eine kurze E-Mail geschickt.
+        Vielen Dank! Ab jetzt erhalten Sie unseren Newsletter{texte.thema ? ' mit ' : ''}{@render ungetrennt(texte.thema)}. Zur Begrüßung
+        haben wir Ihnen eine kurze <span class="whitespace-nowrap">E-Mail</span> geschickt.
       </p>
-      <p class={leise}>Abbestellen können Sie den Newsletter jederzeit über den Link in jeder E-Mail.</p>
+      <p class={leise}>Abbestellen können Sie den Newsletter jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>.</p>
     {:else if ansicht === 'abmelden'}
       <p class={absatz}>
         Möchten Sie {newsletterVon} nicht mehr erhalten? Dann klicken Sie bitte auf den Knopf.
@@ -317,10 +327,10 @@
       {@render linkFormular(false)}
     {:else if ansicht === 'abmeldelink-danke'}
       <p class={absatz}>
-        Wenn diese Adresse für unseren Newsletter angemeldet ist, haben wir Ihnen eine E-Mail mit einem Link zum
+        Wenn diese Adresse für unseren Newsletter angemeldet ist, haben wir Ihnen eine <span class="whitespace-nowrap">E-Mail</span> mit einem Link zum
         Abbestellen geschickt. Bitte klicken Sie auf den Link darin.
       </p>
-      <p class={leise}>Keine E-Mail bekommen? Bitte schauen Sie auch im Spam-Ordner nach.</p>
+      <p class={leise}>Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach.</p>
     {:else if ansicht === 'link-ungueltig'}
       {#if art === 'abmelden'}
         <p class={absatz}>Wir können diesen Link zum Abbestellen leider nicht zuordnen.</p>
@@ -330,7 +340,7 @@
           Haben Sie Ihre Anmeldung bereits bestätigt? Dann ist alles erledigt und Sie müssen nichts weiter tun.
         </p>
         <p class={absatz}>
-          Ansonsten ist der Link abgelaufen (er gilt 7 Tage) oder wurde durch eine neuere E-Mail ersetzt. Sie können sich
+          Ansonsten ist der Link abgelaufen (er gilt 7 Tage) oder wurde durch eine neuere <span class="whitespace-nowrap">E-Mail</span> ersetzt. Sie können sich
           einfach noch einmal anmelden.
         </p>
         <p><Button href="/anmelden" class={knopf}>Zur Anmeldung</Button></p>

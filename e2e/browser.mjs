@@ -182,6 +182,59 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   console.log('ok (g) Drosselung beim neuen Abmelde-Link');
 }
 
+// (h) „E-Mail“ wird auf schmalen Bildschirmen nie am Bindestrich getrennt.
+{
+  // Prüft bei Breiten von 300 bis 440 Pixeln, dass jedes „E-Mail…“-Wort auf einer Zeile steht.
+  async function ungetrennt(p, seite) {
+    for (let w = 300; w <= 440; w += 2) {
+      await p.setViewportSize({ width: w, height: 844 });
+      const getrennt = await p.evaluate(() => {
+        const funde = [];
+        const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+          for (const m of n.data.matchAll(/E-Mail(-[A-Za-zÄÖÜäöüß]+)?/g)) {
+            const r = document.createRange();
+            r.setStart(n, m.index);
+            r.setEnd(n, m.index + m[0].length);
+            const zeilen = new Set([...r.getClientRects()].map((x) => Math.round(x.top)));
+            if (zeilen.size > 1) funde.push(n.data.slice(Math.max(0, m.index - 20), m.index + 20));
+          }
+        }
+        return funde;
+      });
+      assert.deepEqual(getrennt, [], `${seite} bei ${w} px: „E-Mail“ getrennt`);
+    }
+  }
+  const p = await neueSeite();
+  await p.goto(`${BASE}/anmelden`);
+  await h1(p).filter({ hasText: 'Newsletter' }).waitFor();
+  await ungetrennt(p, 'Anmeldung');
+  // Absenden über die zweite Instanz: die Anmeldegrenze der ersten ist durch die Tests oben fast erreicht.
+  await p.goto(`${BASE_TEXTE}/anmelden`);
+  await h1(p).filter({ hasText: 'Neues aus dem Verein' }).waitFor();
+  await p.fill('#email', 'keine-adresse');
+  await p.click('#einwilligung');
+  await p.$eval('form', (f) => (f.noValidate = true));
+  await p.click('button[type=submit]');
+  await p.locator('#fehler').waitFor();
+  await ungetrennt(p, 'Fehlermeldung');
+  await p.fill('#email', addr('h'));
+  await p.click('button[type=submit]');
+  await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
+  await ungetrennt(p, 'Danke');
+  await p.goto(`${BASE}/bestaetigen?token=gibtsnicht`);
+  await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
+  await ungetrennt(p, 'Link ungültig');
+  await p.goto(`${BASE}/abmelden`);
+  await h1(p).filter({ hasText: 'Newsletter abbestellen' }).waitFor();
+  await ungetrennt(p, 'Abmelde-Link anfordern');
+  await p.fill('#email', addr('h2'));
+  await p.click('button[type=submit]');
+  await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
+  await ungetrennt(p, 'Abmelde-Link angefordert');
+  console.log('ok (h) „E-Mail“ wird auf schmalen Bildschirmen nicht getrennt');
+}
+
 await browser.close();
 // 404-Antworten der API meldet Chromium als Konsolenfehler ("Failed to load resource"); die sind erwartet.
 const echteFehler = fehler.filter((f) => !f.includes('Failed to load resource'));
