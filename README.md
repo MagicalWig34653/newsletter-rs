@@ -25,8 +25,8 @@ direkt im Mail-Programm.
   IP und Minute.
 - **Oberfläche**: Svelte 5, Tailwind 4 und shadcn-svelte-Komponenten (bits-ui), als statische Seite ins
   Programm eingebettet. Deutsch in Sie-Form, hell und dunkel, ab 320 px bedienbar, Kontrast mindestens 4,5:1.
-  Name und Akzentfarbe kommen aus der Konfiguration; die Farbe wird für beide Modi automatisch so angepasst,
-  dass der Kontrast reicht.
+  Name, Akzentfarbe und die Texte der Anmeldeseite kommen aus der Konfiguration; die Farbe wird für beide
+  Modi automatisch so angepasst, dass der Kontrast reicht.
 - **Sicherheit**: strenge Content-Security-Policy ohne fremde Quellen, `nosniff`, `Referrer-Policy:
   no-referrer`, `Cache-Control: no-store` auf allen API-Antworten.
 - `GET /healthz` prüft die Datenbankverbindung.
@@ -57,7 +57,7 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | GET | `/anmelden`, `/bestaetigen`, `/abmelden` | Oberfläche |
 | POST | `/abmelden?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
 | GET | `/thema.css` | Farben aus der Konfiguration |
-| GET | `/api/einstellungen` | Absendername und Akzentfarbe |
+| GET | `/api/einstellungen` | Absendername, Akzentfarbe und Texte der Anmeldeseite |
 | POST | `/api/anmelden` | Anmeldung (JSON) |
 | GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
 | GET/POST | `/api/abmelden` | Link prüfen / abmelden |
@@ -78,6 +78,16 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | `NEWSLETTER_ACCENT_COLOR` | `#0054a3` | Akzentfarbe (`#rrggbb`) |
 | `NEWSLETTER_CONSENT_VERSION` | `2026-12` | Version des Einwilligungstexts, wird je Anmeldung gespeichert |
 | `NEWSLETTER_TRUST_PROXY` | aus | `1`: Client-IP aus `X-Forwarded-For` (nur hinter eigenem Proxy) |
+| `NEWSLETTER_SIGNUP_HEADING` | `Newsletter` | Überschrift der Anmeldeseite (höchstens 200 Zeichen) |
+| `NEWSLETTER_SIGNUP_INTRO` | `Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.` | Einleitungssatz der Anmeldeseite (höchstens 200 Zeichen) |
+| `NEWSLETTER_SIGNUP_BUTTON` | `Anmelden` | Beschriftung des Anmeldeknopfs (höchstens 40 Zeichen) |
+| `NEWSLETTER_TOPIC` | leer | Worüber der Newsletter informiert, für „Ab jetzt erhalten Sie unseren Newsletter mit …“ auf der Seite nach der Bestätigung und in der Willkommens-Mail; leer: Satz ohne Zusatz (höchstens 200 Zeichen) |
+
+Die Texte erscheinen als reiner Text (kein HTML); Zeilenumbrüche und andere Steuerzeichen lehnt das Programm
+beim Start ab.
+
+Die Konfiguration eines Einsatzes (Name, Farbe, Texte, Adressen, Zugangsdaten) liegt außerhalb dieses Repos,
+z. B. in einer Umgebungsdatei auf dem Server; hier stehen nur neutrale Beispielwerte.
 
 Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
 
