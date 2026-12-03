@@ -19,6 +19,14 @@ pub const STATUS_UNSUBSCRIBED: &str = "unsubscribed";
 /// Dauerhaft unzustellbar (z. B. aus einem Import); bekommt wie abgemeldet nie eine Mail.
 pub const STATUS_CLEANED: &str = "cleaned";
 
+/// Mindestabstand zweier Bestätigungs- bzw. Abmelde-Link-Mails an denselben Empfänger.
+pub fn notify_gap() -> Duration {
+    Duration::minutes(15)
+}
+
+/// Höchstzahl solcher Mails je Empfänger und Art in 24 Stunden.
+pub const NOTIFY_PER_DAY: i64 = 5;
+
 /// Gültigkeit eines Bestätigungslinks.
 pub fn confirm_ttl() -> Duration {
     Duration::days(7)
@@ -142,14 +150,14 @@ impl Store {
         let now = millis(input.now);
         let exp = millis(input.now + confirm_ttl());
         let mut tx = self.pool.begin().await?;
-        let status: Option<String> = sqlx::query_scalar(
-            "SELECT status FROM contacts WHERE email_norm = LOWER(?) FOR UPDATE",
+        let found: Option<(u64, String)> = sqlx::query_as(
+            "SELECT id, status FROM contacts WHERE email_norm = LOWER(?) FOR UPDATE",
         )
         .bind(&input.email)
         .fetch_optional(&mut *tx)
         .await?;
-        match status.as_deref() {
-            Some(STATUS_SUBSCRIBED) => return Ok(None),
+        match found {
+            Some((_, status)) if status == STATUS_SUBSCRIBED => return Ok(None),
             None => {
                 sqlx::query(
                     "INSERT INTO contacts (email, status, source, consent_text_version, signup_at, signup_ip, \
@@ -171,8 +179,16 @@ impl Store {
                 .bind(&unsub)
                 .execute(&mut *tx)
                 .await?;
+                let id: u64 = sqlx::query_scalar("SELECT LAST_INSERT_ID()")
+                    .fetch_one(&mut *tx)
+                    .await?;
+                notify(&mut tx, id, "bestaetigen", input.now).await?;
             }
-            Some(_) => {
+            Some((id, _)) => {
+                // Grenze je Empfänger: keine Mail und keine Änderung; der Link der letzten Mail gilt weiter.
+                if !notify(&mut tx, id, "bestaetigen", input.now).await? {
+                    return Ok(None);
+                }
                 // wartend, abgemeldet oder bereinigt: nur offene Anfrage mit neuem Bestätigungs-Token
                 sqlx::query(
                     "UPDATE contacts SET request_source = ?, request_consent_version = ?, request_at = ?, \
@@ -276,7 +292,29 @@ impl Store {
         Ok(c)
     }
 
-    /// Kontakt einer angemeldeten Adresse (für einen neuen Abmelde-Link); sonst `NotFound`.
+    /// Kontakt einer angemeldeten Adresse für eine Mail mit neuem Abmelde-Link. `NotFound`, wenn die
+    /// Adresse nicht angemeldet ist oder die Grenze je Empfänger erreicht ist (dann keine Mail).
+    pub async fn unsubscribe_link_contact(
+        &self,
+        email: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Contact, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let c = sqlx::query_as::<_, Contact>(select_contact!(
+            "email_norm = LOWER(?) AND status = 'subscribed' FOR UPDATE"
+        ))
+        .bind(email)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+        if !notify(&mut tx, c.id, "abmeldelink", now).await? {
+            return Err(StoreError::NotFound);
+        }
+        tx.commit().await?;
+        Ok(c)
+    }
+
+    /// Kontakt einer angemeldeten Adresse; sonst `NotFound`.
     pub async fn subscribed_by_email(&self, email: &str) -> Result<Contact, StoreError> {
         sqlx::query_as::<_, Contact>(select_contact!(
             "email_norm = LOWER(?) AND status = 'subscribed'"
@@ -300,6 +338,39 @@ impl Store {
 pub(crate) fn millis(t: DateTime<Utc>) -> NaiveDateTime {
     let n = t.naive_utc();
     n - Duration::nanoseconds(i64::from(n.and_utc().timestamp_subsec_nanos() % 1_000_000))
+}
+
+/// Grenze je Empfänger und Mailart: höchstens eine Mail je [`notify_gap`] und [`NOTIFY_PER_DAY`] in
+/// 24 Stunden. Liefert `true` und vermerkt die Mail, wenn sie raus darf. Erwartet die Zeile des Kontakts
+/// gesperrt (`FOR UPDATE`), damit gleichzeitige Anfragen nacheinander zählen.
+async fn notify(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    contact_id: u64,
+    kind: &str,
+    now: DateTime<Utc>,
+) -> Result<bool, StoreError> {
+    let (n, last): (i64, Option<NaiveDateTime>) = sqlx::query_as(
+        "SELECT COUNT(*), MAX(sent_at) FROM notify_log WHERE contact_id = ? AND kind = ? AND sent_at > ?",
+    )
+    .bind(contact_id)
+    .bind(kind)
+    .bind(millis(now - Duration::days(1)))
+    .fetch_one(&mut **tx)
+    .await?;
+    if n >= NOTIFY_PER_DAY || last.is_some_and(|l| millis(now) - l < notify_gap()) {
+        return Ok(false);
+    }
+    sqlx::query("DELETE FROM notify_log WHERE sent_at < ? LIMIT 100")
+        .bind(millis(now - Duration::days(2)))
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("INSERT INTO notify_log (contact_id, kind, sent_at) VALUES (?, ?, ?)")
+        .bind(contact_id)
+        .bind(kind)
+        .bind(millis(now))
+        .execute(&mut **tx)
+        .await?;
+    Ok(true)
 }
 
 async fn check_confirm<'e, E: sqlx::MySqlExecutor<'e>>(

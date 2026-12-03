@@ -34,6 +34,8 @@ pub struct Options {
     pub trusted_proxies: crate::proxy::TrustedProxies,
     /// Anmeldungen je IP und Minute.
     pub signup_limit: u32,
+    /// Bestätigungs- und Abmelde-Link-Mails insgesamt je Stunde (Schutz des Postausgangs).
+    pub mail_limit_per_hour: u32,
     pub clock: Clock,
 }
 
@@ -97,6 +99,8 @@ struct App {
     /// Ursprung von `public_url` (z. B. `https://news.example.test`), wie Browser ihn in `Origin` senden.
     origin: String,
     limiter: Mutex<HashMap<String, (DateTime<Utc>, u32)>>,
+    /// Beginn des aktuellen Stundenfensters und Zahl der Anfragen mit möglicher Mail darin.
+    mail_window: Mutex<(DateTime<Utc>, u32)>,
 }
 
 type St = State<Arc<App>>;
@@ -112,6 +116,7 @@ pub fn router(o: Options) -> Router {
         origin,
         outbox,
         limiter: Mutex::new(HashMap::new()),
+        mail_window: Mutex::new((DateTime::<Utc>::MIN_UTC, 0)),
     });
     // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /abmelden (RFC 8058).
     let api_routes = Router::new()
@@ -349,6 +354,17 @@ fn client_ip(
     proxies.client_ip(peer.ip(), xff).to_string()
 }
 
+/// Schlüssel der Drossel: IPv4 je Adresse, IPv6 je /64 (ein Anschluss hat meist ein ganzes /64).
+fn limit_key(ip: &str) -> String {
+    match ip.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(v6)) => {
+            let s = v6.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+        _ => ip.to_string(),
+    }
+}
+
 impl App {
     /// Zählt eine Anmeldung je Schlüssel in festen Minutenfenstern.
     fn allow(&self, key: &str, now: DateTime<Utc>) -> bool {
@@ -364,6 +380,24 @@ impl App {
         e.1 += 1;
         e.1 <= self.o.signup_limit
     }
+
+    /// Gesamtgrenze für Bestätigungs- und Abmelde-Link-Mails je Stunde (feste Stundenfenster).
+    /// Gezählt wird jede gültige Anfrage, ob daraus eine Mail wird oder nicht; so bleibt die Antwort
+    /// für bekannte und unbekannte Adressen gleich.
+    fn allow_mail(&self, now: DateTime<Utc>) -> bool {
+        let mut w = self.mail_window.lock().unwrap_or_else(|e| e.into_inner());
+        if now - w.0 >= chrono::Duration::hours(1) {
+            *w = (now, 0);
+        }
+        w.1 += 1;
+        if w.1 == self.o.mail_limit_per_hour + 1 {
+            tracing::warn!(
+                "Gesamtgrenze von {} Bestätigungs-/Link-Mails je Stunde erreicht",
+                self.o.mail_limit_per_hour
+            );
+        }
+        w.1 <= self.o.mail_limit_per_hour
+    }
 }
 
 async fn signup(
@@ -374,7 +408,7 @@ async fn signup(
 ) -> Response {
     let now = (a.o.clock)();
     let ip = client_ip(&headers, peer, &a.o.trusted_proxies);
-    if !a.allow(&ip, now) {
+    if !a.allow(&limit_key(&ip), now) {
         return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
     }
     let Ok(b) = serde_json::from_slice::<SignupBody>(&body) else {
@@ -404,6 +438,9 @@ async fn signup(
     let mut source = clean_source(&b.quelle);
     if source.is_empty() {
         source = "website".into();
+    }
+    if !a.allow_mail(now) {
+        return thanks();
     }
     let input = SignupInput {
         email: email.clone(),
@@ -444,11 +481,12 @@ async fn unsubscribe_link(
     body: Bytes,
 ) -> Response {
     // Eigener Zähler mit derselben Grenze wie bei der Anmeldung.
+    let now = (a.o.clock)();
     let key = format!(
         "abmeldelink {}",
-        client_ip(&headers, peer, &a.o.trusted_proxies)
+        limit_key(&client_ip(&headers, peer, &a.o.trusted_proxies))
     );
-    if !a.allow(&key, (a.o.clock)()) {
+    if !a.allow(&key, now) {
         return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
     }
     let b = serde_json::from_slice::<LinkBody>(&body).unwrap_or_default();
@@ -463,7 +501,10 @@ async fn unsubscribe_link(
             json!({"fehler": INVALID_EMAIL, "feld": "email"}),
         );
     }
-    match a.o.store.subscribed_by_email(email).await {
+    if !a.allow_mail(now) {
+        return sent();
+    }
+    match a.o.store.unsubscribe_link_contact(email, now).await {
         Ok(c) => {
             let mail = mailer::unsubscribe_link_mail(&a.o.sender_name, &c, &a.o.public_url);
             // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.
