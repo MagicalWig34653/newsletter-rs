@@ -1,6 +1,6 @@
 # Newsletter-System: Technisches Konzept
 
-Stand 3. Dezember 2026, geprüft gegen `main` (Commit `ad33f9f`). Angaben wie `src/store.rs:150` verweisen auf
+Stand 3. Dezember 2026, geprüft gegen `main` (Commit `ad33f9f`), 2. Fassung. Angaben wie `src/store.rs:150` verweisen auf
 Datei und Zeile in diesem Stand. Was noch nicht gebaut ist, steht ausdrücklich als **geplant** oder **offen** da.
 
 **Kurz:** Ein einzelnes Rust-Programm (axum, tokio, sqlx, lettre) mit MariaDB. Es liefert die Seiten für
@@ -24,7 +24,7 @@ Umgebungsvariablen und liegt außerhalb des Repos.
 | Import | `src/import.rs` | Mailchimp-CSV lesen, zusammenführen, abgleichen | gebaut |
 | Oberfläche | `frontend/` | Svelte 5 + Tailwind, beim Build ins Programm eingebettet | gebaut |
 | MCP-Schnittstelle | – | Bedienung durch Claude (Import, Test-Mail, Freigabe, Bericht) | **geplant** |
-| Mitarbeiter-Oberfläche | – | Anmeldung für Mitarbeiter, Gruppen pflegen | **geplant** (Abschnitt 2.3) |
+| Mitarbeiter-Oberfläche | – | Mitarbeiter pflegen Empfänger-Adressen; Rechte über Benutzergruppen, Passwort-Reset | **geplant** (Abschnitt 2.3) |
 
 ### 1.1 Anmeldung und Double-Opt-in
 
@@ -110,26 +110,53 @@ erst löschen, wenn seine Sendungen weg sind (wichtig für Löschfristen, Abschn
 - **Kein Ereignisprotokoll** in der Datenbank (wer hat wann freigegeben, importiert, abgemeldet).
 - **Keine Zuordnung zu Personen**: Freigaben laufen per Shell, ohne Benutzer.
 
-### 2.3 Geplant: Mitarbeiter-Benutzer und Nutzergruppen (nur Konzept)
+### 2.3 Geplant: Mitarbeiter-Benutzer und Benutzergruppen (nur Konzept)
 
-Nichts davon ist gebaut. Vorschlag für spätere Migrationen:
+Nichts davon ist gebaut und nichts davon ist für den ersten Versand nötig. **Zweck:** Mitarbeiter pflegen die
+**Empfänger-Adressen** (ansehen, suchen, anlegen, ändern, abmelden). Newsletter schreiben, testen und
+freigeben gehört nicht dazu; das bleibt beim Unterkommando `campaign` bzw. der späteren Bedienung. Was ein
+Mitarbeiter darf, bestimmt allein seine **Benutzergruppe**. Mitarbeiter mit dem passenden Recht legen
+weitere Benutzer selbst an; jeder Benutzer kann sein Passwort per Mail zurücksetzen.
 
 | Tabelle (geplant) | Spalten | Zweck |
 |---|---|---|
-| `users` | `id`, `email` (eindeutig), `name`, `role` (`redaktion`, `freigabe`, `admin`), `password_hash` *oder* `oidc_subject`, `created_at`, `disabled_at` | Mitarbeiter, die Newsletter schreiben oder freigeben |
-| `groups` | `id`, `slug` (eindeutig), `name`, `description`, `selectable` (bool) | Zielgruppen bzw. Themen |
-| `contact_groups` | `contact_id`, `group_id`, `added_at`, `source`, `consent_text_version`; PK aus beiden IDs | Zugehörigkeit eines Kontakts |
-| `campaign_groups` | `campaign_id`, `group_id` | Empfängerkreis eines Newsletters; keine Zeile = alle Angemeldeten |
-| `consent_events` | `id`, `contact_id`, `at`, `kind` (`signup`, `confirm`, `unsubscribe`, `import`, `clean`), `ip`, `source`, `consent_text_version`, `group_id` NULL | Verlauf statt Überschreiben (Lücke 2.2) |
-| `audit_log` | `id`, `at`, `user_id` NULL, `actor` (`web`, `cli`, `mcp`, `system`), `action`, `object_type`, `object_id`, `details` (JSON, ohne Adressen) | Protokoll der Bedienung |
+| `users` | `id`, `email` (eindeutig), `name`, `password_hash` (Argon2id, NULL bis zum ersten Setzen), `created_by` → `users.id`, `created_at`, `last_login_at`, `disabled_at` | Mitarbeiter-Zugang. Keine Rechte am Benutzer selbst. |
+| `user_groups` | `id`, `name` (eindeutig), `description` | Benutzergruppe, z. B. „Adresspflege“, „Verwaltung“ |
+| `user_group_members` | `user_id`, `group_id`; PK aus beiden | Zugehörigkeit; ein Benutzer kann in mehreren Gruppen sein |
+| `user_group_rights` | `group_id`, `right`; PK aus beiden | Rechte der Gruppe, siehe Liste unten |
+| `password_resets` | `id`, `user_id`, `token_hash` (eindeutig), `expires_at`, `used_at`, `requested_ip` | Passwort-Reset und erste Passwortvergabe |
+| `sessions` | `id`, `user_id`, `token_hash`, `created_at`, `expires_at`, `ip` | Anmeldung im Browser (Cookie `HttpOnly`, `Secure`, `SameSite=Strict`) |
+| `consent_events` | `id`, `contact_id`, `at`, `kind` (`signup`, `confirm`, `unsubscribe`, `import`, `clean`, `staff_add`, `staff_change`), `ip`, `source`, `consent_text_version`, `user_id` NULL, `note` | Verlauf des Nachweises statt Überschreiben (Lücke 2.2) |
+| `audit_log` | `id`, `at`, `user_id` NULL, `actor` (`web`, `cli`, `system`), `action`, `object_type`, `object_id`, `details` (JSON, ohne Adressen) | Protokoll: wer hat wann was geändert |
 
-Zusätzlich `campaigns.created_by` und `campaigns.approved_by` → `users.id`. Die Freigabe
-(`src/versand.rs:165-166`) würde dann über `campaign_groups` und `contact_groups` filtern. Der Status bleibt am
-Kontakt: Abmelden bedeutet weiterhin „keine Mail mehr“, unabhängig von Gruppen.
+**Rechte** (feste Liste im Programm, Zuordnung zur Gruppe in der Datenbank): `kontakte.lesen`,
+`kontakte.anlegen`, `kontakte.aendern`, `kontakte.abmelden`, `kontakte.export`, `benutzer.verwalten`
+(Benutzer anlegen, sperren, Gruppen zuweisen), `gruppen.verwalten`. Jede Route prüft genau ein Recht; ohne
+Gruppe darf ein Benutzer nichts. Der erste Benutzer entsteht über ein Unterkommando auf dem Server, damit es
+kein Standardpasswort gibt. Der letzte Benutzer mit `benutzer.verwalten` lässt sich nicht sperren.
 
-Entscheidend vor dem Bau: Sind Gruppen **intern** (Mitarbeiter sortieren Kontakte ein) oder **vom Leser
-wählbar** (Themen auf der Anmeldeseite)? Im zweiten Fall braucht jede Gruppe eine eigene Einwilligung mit
-Nachweis (`contact_groups.consent_text_version`, `consent_events.group_id`) und die Abmeldeseite eine Auswahl.
+**Benutzer anlegen:** Wer `benutzer.verwalten` hat, legt Name, Adresse und Gruppen fest. Das Programm
+vergibt kein Passwort, sondern schickt denselben einmaligen Link wie beim Reset; der neue Benutzer setzt sein
+Passwort selbst.
+
+**Passwort-Reset:** Formular „Passwort vergessen“ nimmt die Adresse und antwortet immer gleich (kein Hinweis,
+ob es den Benutzer gibt). Der Link enthält 32 Zufallsbytes, gespeichert wird nur der Hash, gültig 60 Minuten,
+einmal verwendbar. Nach dem Setzen enden alle Sitzungen des Benutzers. Drosselung je Adresse und IP wie bei
+der Anmeldung der Leser.
+
+**Adressen, die Mitarbeiter anlegen oder ändern:**
+
+- *Anlegen:* Vorschlag als Vorgabe: Der Kontakt entsteht als `pending` mit `source = "mitarbeiter"` und
+  bekommt die normale Bestätigungs-Mail. Aktiv wird er erst durch seine eigene Bestätigung, der Nachweis ist
+  dann derselbe wie bei der Formular-Anmeldung. Ein direktes Aktivsetzen ohne Bestätigung wäre nur mit Pflichtfeld
+  „Woher stammt die Einwilligung“ (`consent_events.note`) vertretbar, siehe Entscheidung 9.
+- *Adresse ändern:* gilt als neue Adresse, also neue Bestätigungs-Mail an die neue Adresse; bis dahin bleibt
+  die alte gültig.
+- *Abmelden:* sofort, ohne Rückfrage. Ein abgemeldeter oder bereinigter Kontakt lässt sich von Mitarbeitern
+  **nicht** wieder aktiv setzen; das geht nur über eine neue Anmeldung des Lesers.
+- Jede dieser Handlungen schreibt eine Zeile in `consent_events` (mit `user_id`) und in `audit_log`.
+
+Zielgruppen für Empfänger (Themen, Verteiler) sind davon unabhängig und nicht Teil dieses Abschnitts.
 
 ## 3. Betrieb
 
@@ -234,7 +261,7 @@ Heute wird nie etwas gelöscht. Vorschlag als täglicher Lauf im Versand-Task:
 | `deliveries` | nach 12 Monaten löschen oder auf Zahlen je Newsletter verdichten | Zustellnachweis nur begrenzt nötig |
 | Löschung auf Wunsch | Kontakt samt Sendungen löschen (FK ohne Cascade beachten) | Recht auf Löschung |
 
-Die Frist für die IP nach Abmeldung ist eine Entscheidung (Frage 4).
+Die Frist für die IP nach Abmeldung ist eine Entscheidung (Frage 8).
 
 ## 5. Tests und E2E
 
@@ -259,15 +286,19 @@ Wiederholung und anschließendem Versand (`tests/e2e.rs:830`), alte Proxy-Variab
 
 ## 6. Offene Entscheidungen für Lino
 
-| # | Frage | Hintergrund und Vorschlag |
-|---|---|---|
-| 1 | SMTP-Ausgang und seine Grenzen | Postfach beim Hoster oder Versanddienst? Davon hängen `NEWSLETTER_SEND_PER_*`, Versanddauer, TLS-Modus und SPF/DKIM ab. Ohne Zahlen bleibt es bei 10/60/500. |
-| 2 | Öffentliche Adresse des Systems | `NEWSLETTER_PUBLIC_URL` steht in jedem Bestätigungs- und Abmeldelink; nach dem ersten Versand nicht mehr ändern. |
-| 3 | Alter einsatzbezogener Satz in frühen öffentlichen Commits | Bleibt er in der Historie (nur Text, kein Secret) oder wird die Historie bereinigt? Bereinigen hieße Force-Push. |
-| 4 | Aufbewahrung der IP nach Abmeldung | Vorschlag: IP 3 Jahre nach Abmeldung leeren (Nachweisfrist), Adresse als Sperreintrag behalten. |
-| 5 | Vertrauenswürdige Proxys | `NEWSLETTER_TRUSTED_PROXIES` muss vor dem ersten Deploy auf das Netz des eigenen Proxys gesetzt werden. Eine noch gesetzte `NEWSLETTER_TRUST_PROXY` bricht den Start ab. |
-| 6 | Import: Ausnahme „nach Abmeldung neu angemeldet“ | Heute zählt nur `confirmed_at`. Soll bei wartenden Kontakten auch `signup_at` jünger als die Abmeldung reichen, damit eine frische, noch unbestätigte Anmeldung nicht durch den Import inaktiv wird? |
-| 7 | Einbindung in die Website | Link/iframe auf `/anmelden`, API über denselben Proxy oder serverseitig weiterreichen (Abschnitt 3.5)? |
-| 8 | Secrets im Swarm | `*_FILE`-Varianten ins Programm aufnehmen (Vorschlag) oder Umgebungsdatei auf dem Server. |
-| 9 | Gruppen intern oder vom Leser wählbar | Bestimmt, ob je Gruppe eine eigene Einwilligung nötig ist (Abschnitt 2.3). |
-| 10 | Löschfristen und Backups | Fristen aus Abschnitt 4.3 und Aufbewahrung der Sicherungen bestätigen. |
+Die Fristen gelten für den Plan „Einrichtung Mo 7.12., erster Versand Di 8.12. oder Mi 9.12.“. Ist bis
+Mo 7.12. 12:00 nichts abgenommen und eingerichtet, steht die Frage an, ob dieser eine Versand noch über
+den bisherigen Dienst geht.
+
+| # | Bis wann | Frage | Hintergrund und Vorschlag |
+|---|---|---|---|
+| 1 | **Sa 5.12.** | SMTP-Ausgang und seine Grenzen | Postfach beim Hoster oder Versanddienst? Davon hängen `NEWSLETTER_SEND_PER_*`, Versanddauer, TLS-Modus und SPF/DKIM ab. Ohne Zahlen bleibt es bei 10/60/500. Ohne Antwort kein Testversand am Montag. |
+| 2 | **So 6.12.** | Öffentliche Adresse des Systems | `NEWSLETTER_PUBLIC_URL` steht in jedem Bestätigungs- und Abmeldelink; nach dem ersten Versand nicht mehr ändern. Nötig für Proxy, Zertifikat und die Einrichtung am Montag. |
+| 3 | **So 6.12.** | Einbindung in die Website | Link/iframe auf `/anmelden`, API über denselben Proxy oder serverseitig weiterreichen (Abschnitt 3.5)? Vorschlag für den Start: Link auf `/anmelden`, das braucht keinen Umbau. |
+| 4 | **So 6.12.** | Secrets im Swarm | `*_FILE`-Varianten ins Programm aufnehmen (Vorschlag, etwa eine Stunde Arbeit) oder Umgebungsdatei auf dem Server. Muss vor dem Paket für den Server feststehen. |
+| 5 | **Mo 7.12., vor der Einrichtung** | Vertrauenswürdige Proxys | `NEWSLETTER_TRUSTED_PROXIES` auf das Netz des eigenen Proxys setzen. Eine noch gesetzte `NEWSLETTER_TRUST_PROXY` bricht den Start ab. |
+| 6 | **Mo 7.12., vor dem echten Import** | Import: Ausnahme „nach Abmeldung neu angemeldet“ | Heute zählt nur `confirmed_at`. Soll bei wartenden Kontakten auch `signup_at` jünger als die Abmeldung reichen? Vor dem ersten Versand gibt es kaum eigene Anmeldungen; der Probelauf zeigt, ob der Fall überhaupt vorkommt. |
+| 7 | **Mo 7.12., vor dem echten Import** | Angemeldete ohne Bestätigungszeit | Übernehmen (Vorgabe) oder mit `--ohne-bestaetigung ueberspringen` weglassen? Der Probelauf nennt die Zahl. |
+| 8 | bis Ende Dezember | Aufbewahrung der IP nach Abmeldung, Löschfristen, Backups | Vorschlag: IP 3 Jahre nach Abmeldung leeren (Nachweisfrist), Adresse als Sperreintrag behalten; Fristen aus Abschnitt 4.3 und Aufbewahrung der Sicherungen bestätigen. Eine tägliche Sicherung sollte ab dem echten Import laufen. |
+| 9 | vor dem Bau der Adresspflege (nicht vor dem 7.12.) | Dürfen Mitarbeiter Adressen ohne Bestätigungs-Mail aktiv setzen? | Vorschlag: nein, immer Bestätigungs-Mail (Abschnitt 2.3). Dazu: welche Benutzergruppen es zum Start gibt (Vorschlag „Adresspflege“ und „Verwaltung“) und ob der Reset-Link 60 Minuten gelten soll. |
+| 10 | ohne Frist | Alter einsatzbezogener Satz in frühen öffentlichen Commits | Bleibt er in der Historie (nur Text, kein Secret) oder wird die Historie bereinigt? Bereinigen hieße Force-Push. |
