@@ -1400,6 +1400,15 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     );
     assert!(!err, "{text}");
     assert_eq!(d["empfaenger"], 2, "{d}");
+    assert!(
+        !text.contains("kommt automatisch eine Rückmeldung") && text.contains("bericht"),
+        "ohne NEWSLETTER_REPORT_TO keine Rückmeldung versprechen: {text}"
+    );
+    let (err, text2, _) = mcp.werkzeug("test_mail_senden", json!({"id": id, "adresse": pruefer}));
+    assert!(
+        err && text2.contains("nur für Entwürfe"),
+        "Test-Mail nach der Freigabe: {text2}"
+    );
     let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": code}));
     assert!(
         err && text.contains("schon freigegeben") && !text.contains("\"sending\""),
@@ -1535,7 +1544,10 @@ async fn s_assistent_anhalten_und_fortsetzen() {
         leser.push(e);
     }
     let pruefer = unique("pausepruefer");
-    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer)]);
+    let mut mcp = app.mcp(&[
+        ("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer),
+        ("NEWSLETTER_REPORT_TO", "bericht@example.test"),
+    ]);
     let (_, _, d) = mcp.werkzeug(
         "entwurf_speichern",
         json!({"betreff": "Anhalten", "text": "Text"}),
@@ -1551,6 +1563,10 @@ async fn s_assistent_anhalten_und_fortsetzen() {
     let code = code_aus(&app.mail_text(&mid).await);
     let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": code}));
     assert!(!err, "{text}");
+    assert!(
+        text.contains("Rückmeldung per Mail an bericht@example.test"),
+        "{text}"
+    );
     let (err, text, _) = mcp.werkzeug("anhalten", json!({"id": id}));
     assert!(!err && text.contains("angehalten"), "{text}");
     tokio::time::sleep(Duration::from_millis(1000)).await;
