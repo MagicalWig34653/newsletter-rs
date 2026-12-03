@@ -69,14 +69,14 @@ for (const [label, scheme] of Object.entries(schemes)) {
   const p = await neueSeite(scheme, DESKTOP);
 
   await p.goto(`${BASE}/anmelden`);
-  await bild(p, `anmelden-${label}`, 'Newsletter Anmeldung');
+  await bild(p, `anmelden-${label}`, 'Newsletter');
 
   await p.fill('#email', 'keine-adresse');
   await p.click('#einwilligung');
   await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
   await p.locator('#fehler').waitFor();
-  await bild(p, `anmelden-fehler-${label}`, 'Newsletter Anmeldung');
+  await bild(p, `anmelden-fehler-${label}`, 'Newsletter');
 
   await p.fill('#email', addr('danke'));
   await p.click('button[type=submit]');
@@ -117,6 +117,16 @@ for (const [label, scheme] of Object.entries(schemes)) {
   await d.click('button[type=submit]');
   await bild(d, `drosselung-${label}`, 'Einen Moment bitte');
 
+  // Zu viele Anfragen nach einem neuen Abmelde-Link (eigener Zähler).
+  const da = await neueSeite(scheme, DESKTOP);
+  for (let i = 0; i < 5; i++) {
+    await da.request.post(`${BASE}/api/abmeldelink`, { data: { email: addr('viel') } });
+  }
+  await da.goto(`${BASE}/abmelden`);
+  await da.fill('#email', addr('drosselung'));
+  await da.click('button[type=submit]');
+  await bild(da, `abmeldelink-drosselung-${label}`, 'Einen Moment bitte');
+
   const s = await neueSeite(scheme, DESKTOP);
   await s.goto(`${BASE_STOERUNG}/anmelden`);
   await s.fill('#email', addr('stoerung'));
@@ -126,7 +136,7 @@ for (const [label, scheme] of Object.entries(schemes)) {
 
   const h = await neueSeite(scheme, HANDY);
   await h.goto(`${BASE}/anmelden`);
-  await bild(h, `anmelden-${label}-handy`, 'Newsletter Anmeldung');
+  await bild(h, `anmelden-${label}-handy`, 'Newsletter');
   await h.fill('#email', addr('danke'));
   await h.click('#einwilligung');
   await h.click('button[type=submit]');
