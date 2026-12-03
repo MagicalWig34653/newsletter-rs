@@ -8,7 +8,7 @@ direkt im Mail-Programm.
 
 - **Anmeldung** unter `/anmelden`: E-Mail-Adresse, Pflicht-Häkchen zur Einwilligung, verstecktes Feld gegen
   Spam-Programme, optionale Herkunft über `?quelle=…`. Gespeichert werden Status `pending`, Zeitpunkt der
-  Anmeldung, Herkunft und Version des Einwilligungstexts. Neue, wartende und bereits angemeldete Adressen
+  Anmeldung, IP-Adresse, Herkunft und Version des Einwilligungstexts (siehe [Einwilligungsnachweis](#einwilligungsnachweis)). Neue, wartende und bereits angemeldete Adressen
   bekommen dieselbe Antwort. Höchstens 5 Anmeldungen je IP und Minute.
 - **Bestätigung** über den Link aus der Mail (`/bestaetigen?token=…`, 7 Tage gültig). Erst der Klick auf den
   Knopf bestätigt; das bloße Öffnen des Links (z. B. durch Link-Scanner) ändert nichts. Danach kommt eine
@@ -25,6 +25,23 @@ direkt im Mail-Programm.
 - **Sicherheit**: strenge Content-Security-Policy ohne fremde Quellen, `nosniff`, `Referrer-Policy:
   no-referrer`, `Cache-Control: no-store` auf allen API-Antworten.
 - `GET /healthz` prüft die Datenbankverbindung.
+
+## Einwilligungsnachweis
+
+Zu jeder Adresse speichert das Programm in der Tabelle `contacts`:
+
+| Angabe | Spalte |
+|---|---|
+| Zeitpunkt der Anmeldung | `signup_at` |
+| IP-Adresse bei der Anmeldung | `signup_ip` |
+| Zeitpunkt der Bestätigung | `confirmed_at` |
+| IP-Adresse bei der Bestätigung | `confirm_ip` |
+| Quelle der Anmeldung (`?quelle=…`, sonst `website`) | `source` |
+| Version des Einwilligungstexts | `consent_text_version` |
+
+Zeitpunkte in UTC. Die IP-Adresse wird wie bei der Drosselung ermittelt (mit `NEWSLETTER_TRUST_PROXY=1` aus
+`X-Forwarded-For`). Meldet sich eine wartende oder abgemeldete Adresse erneut an, überschreibt die neue
+Anmeldung diese Angaben; Zeitpunkt und IP der alten Bestätigung werden geleert.
 
 Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 

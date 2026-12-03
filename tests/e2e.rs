@@ -232,6 +232,9 @@ async fn a_anmeldung_bestaetigungsmail_und_bestaetigen() {
     assert!(c.signup_at.is_some() && c.confirmed_at.is_some());
     assert_eq!(c.source, "e2e");
     assert_eq!(c.consent_text_version.as_deref(), Some("e2e-1"));
+    // Einwilligungsnachweis: IP bei Anmeldung und Bestätigung (Aufruf kommt von 127.0.0.1).
+    assert_eq!(c.signup_ip.as_deref(), Some("127.0.0.1"));
+    assert_eq!(c.confirm_ip.as_deref(), Some("127.0.0.1"));
 }
 
 #[tokio::test]

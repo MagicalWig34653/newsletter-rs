@@ -260,7 +260,8 @@ async fn signup(
     body: Bytes,
 ) -> Response {
     let now = (a.o.clock)();
-    if !a.allow(&client_ip(&headers, peer, a.o.trust_proxy), now) {
+    let ip = client_ip(&headers, peer, a.o.trust_proxy);
+    if !a.allow(&ip, now) {
         return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
     }
     let Ok(b) = serde_json::from_slice::<SignupBody>(&body) else {
@@ -295,6 +296,7 @@ async fn signup(
         email: email.clone(),
         source,
         consent_version: a.o.consent_version.clone(),
+        ip,
         now,
     };
     let token = match a.o.store.signup(&input).await {
@@ -337,8 +339,19 @@ async fn check_confirm(State(a): St, Query(q): Query<TokenParam>) -> Response {
     }
 }
 
-async fn confirm(State(a): St, body: Bytes) -> Response {
-    let c = match a.o.store.confirm(&token_body(&body), (a.o.clock)()).await {
+async fn confirm(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let ip = client_ip(&headers, peer, a.o.trust_proxy);
+    let c = match a
+        .o
+        .store
+        .confirm(&token_body(&body), (a.o.clock)(), &ip)
+        .await
+    {
         Ok(c) => c,
         Err(e) => return invalid_link("bestaetigen", e),
     };

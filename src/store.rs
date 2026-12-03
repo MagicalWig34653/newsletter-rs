@@ -6,7 +6,7 @@ use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
 macro_rules! select_contact {
     ($where:literal) => {
         concat!(
-            "SELECT id, email, status, source, consent_text_version, signup_at, confirmed_at, ",
+            "SELECT id, email, status, source, consent_text_version, signup_at, signup_ip, confirmed_at, confirm_ip, ",
             "unsubscribed_at, confirm_expires_at, unsubscribe_token FROM contacts WHERE ",
             $where
         )
@@ -57,7 +57,11 @@ pub struct Contact {
     pub source: String,
     pub consent_text_version: Option<String>,
     pub signup_at: Option<NaiveDateTime>,
+    /// IP-Adresse bei der Anmeldung (Einwilligungsnachweis).
+    pub signup_ip: Option<String>,
     pub confirmed_at: Option<NaiveDateTime>,
+    /// IP-Adresse bei der Bestätigung (Einwilligungsnachweis).
+    pub confirm_ip: Option<String>,
     pub unsubscribed_at: Option<NaiveDateTime>,
     pub confirm_expires_at: Option<NaiveDateTime>,
     pub unsubscribe_token: Option<String>,
@@ -69,6 +73,8 @@ pub struct SignupInput {
     pub email: String,
     pub source: String,
     pub consent_version: String,
+    /// IP-Adresse des Aufrufers.
+    pub ip: String,
     pub now: DateTime<Utc>,
 }
 
@@ -125,13 +131,14 @@ impl Store {
             Some(STATUS_SUBSCRIBED) => return Ok(None),
             None => {
                 sqlx::query(
-                    "INSERT INTO contacts (email, status, source, consent_text_version, signup_at, confirm_token, \
-                     confirm_expires_at, unsubscribe_token) VALUES (?, 'pending', ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO contacts (email, status, source, consent_text_version, signup_at, signup_ip, \
+                     confirm_token, confirm_expires_at, unsubscribe_token) VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(&input.email)
                 .bind(&input.source)
                 .bind(&input.consent_version)
                 .bind(now)
+                .bind(&input.ip)
                 .bind(&confirm)
                 .bind(exp)
                 .bind(&unsub)
@@ -142,12 +149,13 @@ impl Store {
                 // wartend oder abgemeldet: wieder wartend mit neuem Bestätigungs-Token
                 sqlx::query(
                     "UPDATE contacts SET status = 'pending', source = ?, consent_text_version = ?, signup_at = ?, \
-                     confirmed_at = NULL, unsubscribed_at = NULL, confirm_token = ?, confirm_expires_at = ?, \
+                     signup_ip = ?, confirmed_at = NULL, confirm_ip = NULL, unsubscribed_at = NULL, confirm_token = ?, confirm_expires_at = ?, \
                      unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE email_norm = LOWER(?)",
                 )
                 .bind(&input.source)
                 .bind(&input.consent_version)
                 .bind(now)
+                .bind(&input.ip)
                 .bind(&confirm)
                 .bind(exp)
                 .bind(&unsub)
@@ -171,15 +179,21 @@ impl Store {
             .map(|_| ())
     }
 
-    /// Bestätigt die Anmeldung.
-    pub async fn confirm(&self, token: &str, now: DateTime<Utc>) -> Result<Contact, StoreError> {
+    /// Bestätigt die Anmeldung und hält die IP-Adresse des Aufrufers fest.
+    pub async fn confirm(
+        &self,
+        token: &str,
+        now: DateTime<Utc>,
+        ip: &str,
+    ) -> Result<Contact, StoreError> {
         let mut tx = self.pool.begin().await?;
         let id = check_confirm(&mut *tx, token, now, true).await?;
         sqlx::query(
-            "UPDATE contacts SET status = 'subscribed', confirmed_at = ?, confirm_token = NULL, \
+            "UPDATE contacts SET status = 'subscribed', confirmed_at = ?, confirm_ip = ?, confirm_token = NULL, \
              confirm_expires_at = NULL WHERE id = ?",
         )
         .bind(millis(now))
+        .bind(ip)
         .bind(id)
         .execute(&mut *tx)
         .await?;
@@ -333,6 +347,7 @@ mod tests {
             email: email.into(),
             source: "website".into(),
             consent_version: "2026-12".into(),
+            ip: "192.0.2.10".into(),
             now,
         }
     }
@@ -395,6 +410,8 @@ mod tests {
         assert_ne!(unsub, tok);
         assert_eq!(c.confirmed_at, None);
         assert_eq!(c.unsubscribed_at, None);
+        assert_eq!(c.signup_ip.as_deref(), Some("192.0.2.10"));
+        assert_eq!(c.confirm_ip, None);
     }
 
     #[tokio::test]
@@ -409,7 +426,8 @@ mod tests {
         let t2 = signup(&s, "WARTE@example.test", t0() + Duration::hours(1)).await;
         assert_ne!(t1, t2);
         assert!(matches!(
-            s.confirm(&t1, t0() + Duration::hours(2)).await,
+            s.confirm(&t1, t0() + Duration::hours(2), "192.0.2.20")
+                .await,
             Err(StoreError::NotFound)
         ));
         let c = s.contact_by_email("warte@example.test").await.unwrap();
@@ -433,8 +451,13 @@ mod tests {
             STATUS_PENDING,
             "Prüfen ändert nichts"
         );
-        let c = s.confirm(&tok, t0() + Duration::hours(1)).await.unwrap();
+        let c = s
+            .confirm(&tok, t0() + Duration::hours(1), "2001:db8::1")
+            .await
+            .unwrap();
         assert_eq!(c.status, STATUS_SUBSCRIBED);
+        assert_eq!(c.signup_ip.as_deref(), Some("192.0.2.10"));
+        assert_eq!(c.confirm_ip.as_deref(), Some("2001:db8::1"));
         assert_eq!(c.confirmed_at, ts("2026-12-03 11:00:00"));
         assert_eq!(c.email, "ok@example.test");
         assert!(c.unsubscribe_token.is_some());
@@ -446,7 +469,8 @@ mod tests {
         .unwrap();
         assert_eq!(left, None, "confirm_token nicht gelöscht");
         assert!(matches!(
-            s.confirm(&tok, t0() + Duration::hours(2)).await,
+            s.confirm(&tok, t0() + Duration::hours(2), "192.0.2.20")
+                .await,
             Err(StoreError::NotFound)
         ));
     }
@@ -461,7 +485,7 @@ mod tests {
             Err(StoreError::Expired)
         ));
         assert!(matches!(
-            s.confirm(&tok, late).await,
+            s.confirm(&tok, late, "192.0.2.20").await,
             Err(StoreError::Expired)
         ));
         assert_eq!(
@@ -485,7 +509,7 @@ mod tests {
     async fn angemeldet_erneut_anmelden_aendert_nichts() {
         let s = testdb::fresh().await;
         let tok = signup(&s, "dabei@example.test", t0()).await;
-        s.confirm(&tok, t0()).await.unwrap();
+        s.confirm(&tok, t0(), "192.0.2.20").await.unwrap();
         let before = s.contact_by_email("dabei@example.test").await.unwrap();
         let r = s
             .signup(&input("dabei@example.test", t0() + Duration::days(1)))
@@ -502,7 +526,7 @@ mod tests {
     async fn abmelden_ist_idempotent() {
         let s = testdb::fresh().await;
         let tok = signup(&s, "weg@example.test", t0()).await;
-        let c0 = s.confirm(&tok, t0()).await.unwrap();
+        let c0 = s.confirm(&tok, t0(), "192.0.2.20").await.unwrap();
         let ut = c0.unsubscribe_token.unwrap();
         s.check_unsubscribe_token(&ut).await.unwrap();
         let c = s.unsubscribe(&ut, t0() + Duration::hours(1)).await.unwrap();
@@ -535,7 +559,7 @@ mod tests {
             .unwrap();
         s.unsubscribe(&ut, t0()).await.unwrap();
         assert!(matches!(
-            s.confirm(&tok, t0()).await,
+            s.confirm(&tok, t0(), "192.0.2.20").await,
             Err(StoreError::NotFound)
         ));
     }
@@ -544,7 +568,7 @@ mod tests {
     async fn nach_abmeldung_wieder_anmelden() {
         let s = testdb::fresh().await;
         let tok = signup(&s, "zurueck@example.test", t0()).await;
-        let c0 = s.confirm(&tok, t0()).await.unwrap();
+        let c0 = s.confirm(&tok, t0(), "192.0.2.20").await.unwrap();
         s.unsubscribe(
             c0.unsubscribe_token.as_deref().unwrap(),
             t0() + Duration::hours(1),
@@ -556,6 +580,7 @@ mod tests {
                 email: "zurueck@example.test".into(),
                 source: "flyer".into(),
                 consent_version: "2027-01".into(),
+                ip: "198.51.100.7".into(),
                 now: t0() + Duration::hours(48),
             })
             .await
@@ -569,7 +594,18 @@ mod tests {
         assert_eq!(c.unsubscribed_at, None);
         assert_eq!(c.confirmed_at, None);
         assert_eq!(c.unsubscribe_token, c0.unsubscribe_token);
-        s.confirm(&r2, t0() + Duration::hours(49)).await.unwrap();
+        assert_eq!(
+            c.signup_ip.as_deref(),
+            Some("198.51.100.7"),
+            "neue Anmeldung überschreibt"
+        );
+        assert_eq!(
+            c.confirm_ip, None,
+            "Bestätigungs-IP der alten Anmeldung geleert"
+        );
+        s.confirm(&r2, t0() + Duration::hours(49), "192.0.2.20")
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

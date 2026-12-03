@@ -133,7 +133,7 @@ impl Env {
     }
     async fn subscribed(&self, email: &str) -> store::Contact {
         let t = self.signup_token(email).await;
-        self.st.confirm(&t, self.now()).await.unwrap()
+        self.st.confirm(&t, self.now(), "192.0.2.1").await.unwrap()
     }
 }
 
@@ -362,7 +362,7 @@ async fn gleiche_antwort_fuer_bekannte_adressen() {
     let t2 = token_from(&e.sent()[1].body);
     assert_ne!(t1, t2);
 
-    let c = e.st.confirm(&t2, e.now()).await.unwrap();
+    let c = e.st.confirm(&t2, e.now(), "192.0.2.1").await.unwrap();
     e.advance(Duration::hours(1));
     let subscribed = e.post_json("/api/anmelden", form("A@example.test")).await;
     assert_eq!(e.sent().len(), 2, "angemeldet: keine Mail");
@@ -613,4 +613,43 @@ async fn abmelden_unbekannt() {
         r.json(),
         json!({"fehler": "link-ungueltig", "art": "abmelden"})
     );
+}
+
+#[tokio::test]
+async fn einwilligungsnachweis_mit_ip() {
+    let e = env().await;
+    let tok = e.signup_token("ip@example.test").await;
+    let c = e.contact("ip@example.test").await;
+    assert_eq!(c.signup_ip.as_deref(), Some("192.0.2.1"));
+    assert_eq!(c.confirm_ip, None);
+    e.post_json("/api/bestaetigen", json!({"token": tok})).await;
+    let c = e.contact("ip@example.test").await;
+    assert_eq!(c.confirm_ip.as_deref(), Some("192.0.2.1"));
+
+    // Hinter dem eigenen Proxy zählt der letzte Eintrag aus X-Forwarded-For.
+    let e = env_with(true, 1000).await;
+    let r = e
+        .req(
+            "POST",
+            "/api/anmelden",
+            Some("application/json"),
+            &form("proxy@example.test").to_string(),
+            Some("10.0.0.1, 198.51.100.4"),
+        )
+        .await;
+    assert_eq!(r.status, 200);
+    let tok = token_from(&e.sent()[0].body);
+    let r = e
+        .req(
+            "POST",
+            "/api/bestaetigen",
+            Some("application/json"),
+            &json!({"token": tok}).to_string(),
+            Some("2001:db8::5"),
+        )
+        .await;
+    assert_eq!(r.status, 200);
+    let c = e.contact("proxy@example.test").await;
+    assert_eq!(c.signup_ip.as_deref(), Some("198.51.100.4"));
+    assert_eq!(c.confirm_ip.as_deref(), Some("2001:db8::5"));
 }
