@@ -152,29 +152,62 @@ impl Store {
     /// deren Zahl. Ist der Newsletter schon freigegeben, ändert ein weiterer Aufruf nichts (0).
     pub async fn approve_campaign(&self, id: u64, now: DateTime<Utc>) -> Result<u64, StoreError> {
         let mut tx = self.pool().begin().await?;
-        let status: String =
-            sqlx::query_scalar("SELECT status FROM campaigns WHERE id = ? FOR UPDATE")
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or(StoreError::NotFound)?;
-        if status != "draft" {
+        let c = lock_campaign(&mut tx, id).await?;
+        if c.status != "draft" {
             return Ok(0);
         }
-        let n = sqlx::query(
-            "INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) \
-             SELECT ?, id, 'pending', ? FROM contacts WHERE status = 'subscribed' ORDER BY id",
-        )
-        .bind(id)
-        .bind(millis(now))
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        sqlx::query("UPDATE campaigns SET status = 'approved', approved_at = ? WHERE id = ?")
-            .bind(millis(now))
-            .bind(id)
-            .execute(&mut *tx)
+        let n = approve_locked(&mut tx, id, now).await?;
+        tx.commit().await?;
+        Ok(n)
+    }
+
+    /// Merkt sich die Fassung, die eben als Test-Mail verschickt wurde, und liefert den Freigabe-Code.
+    pub async fn mark_tested(&self, c: &Campaign) -> Result<String, StoreError> {
+        let h = fingerprint(c);
+        sqlx::query("UPDATE campaigns SET tested_hash = ? WHERE id = ?")
+            .bind(&h)
+            .bind(c.id)
+            .execute(self.pool())
             .await?;
+        Ok(code(&h))
+    }
+
+    /// Freigabe nur für genau die zuletzt getestete Fassung: `freigabe_code` muss zum Code der letzten
+    /// Test-Mail passen, und der Inhalt darf sich seitdem nicht geändert haben. Liefert die Zahl der
+    /// Sendungen. Anders als [`Store::approve_campaign`] ist eine zweite Freigabe ein Fehler.
+    pub async fn approve_tested_campaign(
+        &self,
+        id: u64,
+        freigabe_code: &str,
+        now: DateTime<Utc>,
+    ) -> Result<u64, StoreError> {
+        let mut tx = self.pool().begin().await?;
+        let c = lock_campaign(&mut tx, id).await?;
+        if c.status != "draft" {
+            return Err(StoreError::State(format!(
+                "Newsletter {id} ist schon freigegeben (Zustand {:?})",
+                c.status
+            )));
+        }
+        let tested: Option<String> =
+            sqlx::query_scalar("SELECT tested_hash FROM campaigns WHERE id = ?")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        let aktuell = fingerprint(&c);
+        if tested.as_deref() != Some(aktuell.as_str()) {
+            return Err(StoreError::State(
+                "Die aktuelle Fassung wurde noch nicht als Test-Mail verschickt. Erst eine Test-Mail senden \
+                 und von der Person ansehen und freigeben lassen."
+                    .into(),
+            ));
+        }
+        if freigabe_code.trim() != code(&aktuell) {
+            return Err(StoreError::State(
+                "Der Freigabe-Code passt nicht zur letzten Test-Mail.".into(),
+            ));
+        }
+        let n = approve_locked(&mut tx, id, now).await?;
         tx.commit().await?;
         Ok(n)
     }
@@ -271,6 +304,66 @@ impl Store {
     }
 }
 
+async fn lock_campaign(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    id: u64,
+) -> Result<Campaign, StoreError> {
+    sqlx::query_as::<_, Campaign>(sqlx::AssertSqlSafe(format!("{SELECT_CAMPAIGN} FOR UPDATE")))
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(StoreError::NotFound)
+}
+
+/// Legt die Sendungen an und setzt den Status; der Newsletter ist bereits gesperrt und ein Entwurf.
+async fn approve_locked(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    id: u64,
+    now: DateTime<Utc>,
+) -> Result<u64, StoreError> {
+    let n = sqlx::query(
+        "INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) \
+         SELECT ?, id, 'pending', ? FROM contacts WHERE status = 'subscribed' ORDER BY id",
+    )
+    .bind(id)
+    .bind(millis(now))
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    sqlx::query("UPDATE campaigns SET status = 'approved', approved_at = ? WHERE id = ?")
+        .bind(millis(now))
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(n)
+}
+
+/// SHA-256 über ID, Betreff, Text und HTML (je mit Längenangabe, damit Grenzen eindeutig sind).
+pub fn fingerprint(c: &Campaign) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for teil in [
+        c.id.to_string().as_str(),
+        &c.subject,
+        &c.body_text,
+        c.body_html.as_deref().unwrap_or("\u{0}keins"),
+    ] {
+        h.update((teil.len() as u64).to_be_bytes());
+        h.update(teil.as_bytes());
+    }
+    hex(&h.finalize())
+}
+
+/// Kleinbuchstaben-Hex.
+pub fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Kurzer, vorlesbarer Code aus einem Fingerabdruck.
+pub fn code(fingerprint: &str) -> String {
+    fingerprint[..12].to_string()
+}
+
 fn check_subject(subject: &str) -> Result<(), StoreError> {
     if subject.trim().is_empty() || subject.contains(['\r', '\n']) || subject.chars().count() > 255
     {
@@ -281,14 +374,15 @@ fn check_subject(subject: &str) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Sendet den Newsletter als Test an genau eine Adresse; ändert keinen Zustand.
+/// Sendet den Newsletter als Test an genau eine Adresse; ändert keinen Zustand. Liefert die
+/// verschickte Fassung.
 pub async fn send_test(
     store: &Store,
     mailer: &dyn Mailer,
     s: &Settings,
     id: u64,
     to: &str,
-) -> Result<(), String> {
+) -> Result<Campaign, String> {
     to.parse::<lettre::Address>()
         .map_err(|e| format!("Adresse ungültig: {e}"))?;
     let c = store.campaign(id).await.map_err(|e| e.to_string())?;
@@ -310,7 +404,8 @@ pub async fn send_test(
     m.subject = format!("[Test] {}", m.subject);
     // Der Abmelde-Link der Test-Mail führt ins Leere; keine List-Unsubscribe-Kopfzeilen.
     m.headers.clear();
-    mailer.send(m).await.map_err(|e| e.to_string())
+    mailer.send(m).await.map_err(|e| e.to_string())?;
+    Ok(c)
 }
 
 /// Ein Durchlauf des Versands: arbeitet fällige Sendungen ab, bis nichts mehr fällig ist oder eine
