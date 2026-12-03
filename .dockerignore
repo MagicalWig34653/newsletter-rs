@@ -1,0 +1,9 @@
+target
+.git
+.github
+docs
+e2e
+scripts
+frontend/node_modules
+frontend/dist
+**/node_modules
