@@ -8,20 +8,22 @@ use serde_json::{Value, json};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+/// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
+struct Proc(Child);
+
+impl Drop for Proc {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 struct App {
-    child: Child,
+    _child: Proc,
     base: String,
     store: Store,
     http: reqwest::Client,
     mailpit: String,
-}
-
-impl Drop for App {
-    fn drop(&mut self) {
-        // Nur der eigene Kindprozess wird beendet.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
 }
 
 fn env(k: &str) -> String {
@@ -42,38 +44,42 @@ async fn start() -> App {
     let (smtp_host, smtp_port) = smtp.rsplit_once(':').expect("E2E_SMTP_ADDR host:port");
     let port = free_port();
     let base = format!("http://127.0.0.1:{port}");
-    let child = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-        .env_clear()
-        .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
-        .env("DATABASE_URL", &db)
-        .env("NEWSLETTER_PUBLIC_URL", &base)
-        .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
-        .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
-        .env("SMTP_HOST", smtp_host)
-        .env("SMTP_PORT", smtp_port)
-        .env("SMTP_FROM", "newsletter@example.test")
-        .env("RUST_LOG", "warn")
-        .stdout(Stdio::null())
-        .spawn()
-        .expect("Programm starten");
+    let mut child = Proc(
+        Command::new(env!("CARGO_BIN_EXE_newsletter"))
+            .env_clear()
+            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
+            .env("DATABASE_URL", &db)
+            .env("NEWSLETTER_PUBLIC_URL", &base)
+            .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
+            .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
+            .env("SMTP_HOST", smtp_host)
+            .env("SMTP_PORT", smtp_port)
+            .env("SMTP_FROM", "newsletter@example.test")
+            .env("RUST_LOG", "warn")
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("Programm starten"),
+    );
     let http = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap();
-    let mut app = App {
-        child,
-        base,
-        store: Store::connect(&db).await.unwrap(),
-        http,
-        mailpit: env("E2E_MAILPIT_API"),
-    };
     for _ in 0..100 {
-        if let Ok(r) = app.http.get(format!("{}/healthz", app.base)).send().await
+        if let Ok(r) = http.get(format!("{base}/healthz")).send().await
             && r.status() == 200
         {
-            return app;
+            // Erst jetzt verbinden: das Programm hat die Migrationen bereits eingespielt.
+            let store = Store::connect(&db).await.unwrap();
+            let mailpit = env("E2E_MAILPIT_API");
+            return App {
+                _child: child,
+                base,
+                store,
+                http,
+                mailpit,
+            };
         }
-        if let Ok(Some(st)) = app.child.try_wait() {
+        if let Ok(Some(st)) = child.0.try_wait() {
             panic!("Programm beendet: {st}");
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -84,7 +90,7 @@ async fn start() -> App {
 fn unique(tag: &str) -> String {
     format!(
         "e2e-{tag}-{}@example.test",
-        &newsletter::links::new_token()[..10]
+        newsletter::links::new_token()[..10]
             .replace(['-', '_'], "x")
             .to_lowercase()
     )
@@ -179,8 +185,7 @@ impl App {
             .post_json("/api/bestaetigen", json!({"token": token(&l)}))
             .await;
         assert_eq!(r.status(), 200);
-        let id = self.mail_id(email, "Willkommen").await;
-        id
+        self.mail_id(email, "Willkommen").await
     }
 }
 
