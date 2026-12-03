@@ -1,0 +1,280 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { api } from '$lib/api';
+  import { Button } from '$lib/components/ui/button';
+  import { Input } from '$lib/components/ui/input';
+  import { Checkbox } from '$lib/components/ui/checkbox';
+  import { Label } from '$lib/components/ui/label';
+  import { Card } from '$lib/components/ui/card';
+  import { Alert, AlertDescription } from '$lib/components/ui/alert';
+
+  type Ansicht =
+    | 'laden'
+    | 'anmelden'
+    | 'danke'
+    | 'bestaetigen'
+    | 'bestaetigt'
+    | 'abmelden'
+    | 'abgemeldet'
+    | 'link-ungueltig'
+    | 'zuviele'
+    | 'stoerung'
+    | 'unbekannt';
+
+  const titel: Record<Ansicht, string> = {
+    laden: 'Newsletter',
+    anmelden: 'Newsletter Anmeldung',
+    danke: 'Bitte prüfen Sie Ihr Postfach',
+    bestaetigen: 'Anmeldung bestätigen',
+    bestaetigt: 'Sie sind angemeldet',
+    abmelden: 'Newsletter abbestellen',
+    abgemeldet: 'Sie sind abgemeldet',
+    'link-ungueltig': 'Dieser Link ist nicht mehr gültig',
+    zuviele: 'Einen Moment bitte',
+    stoerung: 'Das hat leider nicht geklappt',
+    unbekannt: 'Seite nicht gefunden',
+  };
+
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('token') ?? '';
+  const pfad = window.location.pathname.replace(/\/+$/, '') || '/';
+
+  let ansicht = $state<Ansicht>('laden');
+  let absender = $state('');
+  let art = $state<'bestaetigen' | 'abmelden'>('bestaetigen');
+  let email = $state('');
+  let einwilligung = $state(false);
+  let website = $state('');
+  let fehler = $state('');
+  let fehlerFeld = $state('');
+  let sendet = $state(false);
+  let ueberschrift = $state<HTMLElement | null>(null);
+
+  $effect(() => {
+    document.title = absender ? `${titel[ansicht]} – ${absender}` : titel[ansicht];
+  });
+
+  async function zeige(a: Ansicht) {
+    const wechsel = ansicht !== 'laden' && a !== ansicht;
+    ansicht = a;
+    // Nach einem Wechsel die neue Überschrift ansteuern (für Bildschirmleser und Tastatur).
+    if (wechsel) {
+      await tick();
+      ueberschrift?.focus();
+    }
+  }
+
+  function linkFehler(status: number, a: 'bestaetigen' | 'abmelden') {
+    if (status === 404 || status === 410) {
+      art = a;
+      zeige('link-ungueltig');
+    } else {
+      zeige('stoerung');
+    }
+  }
+
+  onMount(async () => {
+    const einst = api('GET', '/api/einstellungen').then((r) => {
+      if (typeof r.daten.absender === 'string') absender = r.daten.absender;
+    });
+    if (pfad === '/anmelden') {
+      await einst;
+      zeige('anmelden');
+    } else if (pfad === '/bestaetigen' || pfad === '/abmelden') {
+      const a = pfad === '/bestaetigen' ? 'bestaetigen' : 'abmelden';
+      const [r] = await Promise.all([api('GET', `/api/${a}?token=${encodeURIComponent(token)}`), einst]);
+      if (r.status === 200) zeige(a);
+      else linkFehler(r.status, a);
+    } else {
+      await einst;
+      zeige('unbekannt');
+    }
+  });
+
+  async function anmelden(e: SubmitEvent) {
+    e.preventDefault();
+    if (sendet) return;
+    sendet = true;
+    fehler = '';
+    fehlerFeld = '';
+    const r = await api('POST', '/api/anmelden', {
+      email: email.trim(),
+      einwilligung,
+      website,
+      quelle: params.get('quelle') ?? '',
+    });
+    sendet = false;
+    if (r.status === 200) zeige('danke');
+    else if (r.status === 422 || r.status === 400) {
+      fehler = String(r.daten.fehler ?? 'Bitte versuchen Sie es noch einmal.');
+      fehlerFeld = String(r.daten.feld ?? 'email');
+      await tick();
+      document.getElementById('fehler')?.focus();
+    } else if (r.status === 429) zeige('zuviele');
+    else zeige('stoerung');
+  }
+
+  async function bestaetigen(e: SubmitEvent) {
+    e.preventDefault();
+    if (sendet) return;
+    sendet = true;
+    const r = await api('POST', '/api/bestaetigen', { token });
+    sendet = false;
+    if (r.status === 200) zeige('bestaetigt');
+    else linkFehler(r.status, 'bestaetigen');
+  }
+
+  async function abmelden(e: SubmitEvent) {
+    e.preventDefault();
+    if (sendet) return;
+    sendet = true;
+    const r = await api('POST', '/api/abmelden', { token });
+    sendet = false;
+    if (r.status === 200) zeige('abgemeldet');
+    else linkFehler(r.status, 'abmelden');
+  }
+
+  const knopf =
+    'h-auto min-h-[54px] w-full rounded-md px-6 py-3 text-[1.0625rem] font-semibold leading-snug whitespace-normal hover:bg-primary-hover sm:w-auto sm:min-w-56';
+  const absatz = 'mb-5';
+  const leise = 'mb-5 text-[0.975rem] text-muted-foreground';
+  const link = 'text-primary underline decoration-1 underline-offset-[0.18em] hover:text-primary-hover';
+  const newsletterVon = $derived(absender ? `den Newsletter von ${absender}` : 'unseren Newsletter');
+</script>
+
+<main class="flex min-h-screen justify-center px-4 py-[clamp(16px,6vh,72px)]">
+  <Card
+    class="h-fit w-full max-w-xl gap-0 rounded-xl border border-border p-[clamp(24px,6vw,48px)] text-[1.0625rem] shadow-(--schatten) ring-0 [&>:last-child]:mb-0"
+  >
+    <p class="mb-7 border-b border-border pb-4 text-lg font-bold tracking-wide text-primary" data-testid="marke">
+      {absender || ' '}
+    </p>
+
+    {#if ansicht === 'laden'}
+      <p class="text-muted-foreground" aria-live="polite">Einen Moment bitte …</p>
+    {:else}
+      <h1
+        bind:this={ueberschrift}
+        tabindex="-1"
+        class="mb-3 text-[clamp(1.5rem,5.5vw,2rem)] leading-tight font-bold break-words hyphens-auto outline-none"
+      >
+        {titel[ansicht]}
+      </h1>
+    {/if}
+
+    {#if ansicht === 'anmelden'}
+      <p class={absatz}>
+        Haben Sie Interesse an Informationen zu unseren Veranstaltungen? Dann tragen Sie sich hier ein.
+      </p>
+      {#if fehler}
+        <Alert
+          variant="destructive"
+          id="fehler"
+          tabindex={-1}
+          class="mb-5 rounded-md border-0 border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold"
+        >
+          <AlertDescription class="text-destructive">{fehler}</AlertDescription>
+        </Alert>
+      {/if}
+      <form method="post" action="/anmelden" class="mt-7" onsubmit={anmelden}>
+        <div>
+          <Label for="email" class="mb-2 block text-[1.0625rem] leading-normal font-semibold">Ihre E-Mail-Adresse</Label>
+          <Input
+            type="email"
+            id="email"
+            name="email"
+            bind:value={email}
+            required
+            maxlength={254}
+            autocomplete="email"
+            spellcheck={false}
+            aria-invalid={fehlerFeld === 'email' ? 'true' : undefined}
+            aria-describedby={fehlerFeld === 'email' ? 'fehler' : undefined}
+            class="h-[52px] rounded-md border-[1.5px] border-input bg-card px-3.5 text-[1.0625rem] md:text-[1.0625rem] dark:bg-card aria-invalid:border-2"
+          />
+        </div>
+        <div class="mt-6 mb-7 grid grid-cols-[auto_1fr] items-start gap-3.5">
+          <Checkbox
+            id="einwilligung"
+            name="einwilligung"
+            value="ja"
+            bind:checked={einwilligung}
+            aria-invalid={fehlerFeld === 'einwilligung' ? 'true' : undefined}
+            aria-describedby={fehlerFeld === 'einwilligung' ? 'fehler' : undefined}
+            class="mt-0.5 size-6 rounded-[5px] border-[1.5px] border-input bg-card dark:bg-card [&_[data-slot=checkbox-indicator]>svg]:size-5"
+          />
+          <Label for="einwilligung" class="block cursor-pointer text-[1.0625rem] leading-normal font-normal">
+            Ich möchte {newsletterVon} per E-Mail erhalten. Die Abmeldung ist jederzeit über den Link in jeder E-Mail
+            möglich.
+          </Label>
+        </div>
+        <div class="versteckt" aria-hidden="true">
+          <label for="website">Dieses Feld bitte leer lassen</label>
+          <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
+        </div>
+        <Button type="submit" class={knopf} disabled={sendet}>Anmelden</Button>
+      </form>
+    {:else if ansicht === 'danke'}
+      <p class={absatz}>
+        Vielen Dank für Ihr Interesse! Wir haben Ihnen eine E-Mail geschickt. Bitte klicken Sie auf den Link darin, um
+        Ihre Anmeldung zu bestätigen. Erst dann erhalten Sie unseren Newsletter.
+      </p>
+      <p class={leise}>
+        Keine E-Mail bekommen? Bitte schauen Sie auch im Spam-Ordner nach. Der Link ist 7 Tage gültig. Wenn Sie schon
+        angemeldet sind, schicken wir Ihnen keine weitere E-Mail.
+      </p>
+    {:else if ansicht === 'bestaetigen'}
+      <p class={absatz}>Bitte bestätigen Sie mit einem Klick, dass Sie unseren Newsletter per E-Mail erhalten möchten.</p>
+      <form method="post" class="mt-7" onsubmit={bestaetigen}>
+        <Button type="submit" class={knopf} disabled={sendet}>Anmeldung bestätigen</Button>
+      </form>
+    {:else if ansicht === 'bestaetigt'}
+      <p class={absatz}>
+        Vielen Dank! Ab jetzt erhalten Sie unseren Newsletter mit Informationen zu unseren Veranstaltungen. Zur
+        Begrüßung haben wir Ihnen eine kurze E-Mail geschickt.
+      </p>
+      <p class={leise}>Abbestellen können Sie den Newsletter jederzeit über den Link in jeder E-Mail.</p>
+    {:else if ansicht === 'abmelden'}
+      <p class={absatz}>
+        Möchten Sie {newsletterVon} nicht mehr erhalten? Dann klicken Sie bitte auf den Knopf.
+      </p>
+      <!-- Ohne JavaScript schickt der Knopf das Formular direkt an den Abmelde-Link (wird im Programm verarbeitet). -->
+      <form method="post" action={`/abmelden?token=${encodeURIComponent(token)}`} class="mt-7" onsubmit={abmelden}>
+        <Button type="submit" class={knopf} disabled={sendet}>Newsletter abbestellen</Button>
+      </form>
+    {:else if ansicht === 'abgemeldet'}
+      <p class={absatz}>Sie erhalten ab jetzt keinen Newsletter mehr von uns.</p>
+      <p class={absatz}>
+        Möchten Sie den Newsletter später wieder erhalten? Dann können Sie sich jederzeit
+        <a class={link} href="/anmelden">neu anmelden</a>.
+      </p>
+    {:else if ansicht === 'link-ungueltig'}
+      {#if art === 'abmelden'}
+        <p class={absatz}>
+          Wir können diesen Link zum Abbestellen leider nicht zuordnen. Bitte verwenden Sie den Link aus einer unserer
+          neueren E-Mails.
+        </p>
+      {:else}
+        <p class={absatz}>
+          Haben Sie Ihre Anmeldung bereits bestätigt? Dann ist alles erledigt und Sie müssen nichts weiter tun.
+        </p>
+        <p class={absatz}>
+          Ansonsten ist der Link abgelaufen (er gilt 7 Tage) oder wurde durch eine neuere E-Mail ersetzt. Sie können sich
+          einfach noch einmal anmelden.
+        </p>
+      {/if}
+      <p><Button href="/anmelden" class={knopf}>Zur Newsletter Anmeldung</Button></p>
+    {:else if ansicht === 'zuviele'}
+      <p class={absatz}>
+        Von Ihrem Internetanschluss kamen gerade sehr viele Anmeldungen. Bitte versuchen Sie es in einer Minute erneut.
+      </p>
+      <p><Button href="/anmelden" class={knopf}>Zur Newsletter Anmeldung</Button></p>
+    {:else if ansicht === 'stoerung'}
+      <p class={absatz}>Gerade gibt es eine Störung bei uns. Bitte versuchen Sie es später noch einmal.</p>
+      <p><Button href="/anmelden" class={knopf}>Zur Newsletter Anmeldung</Button></p>
+    {:else if ansicht === 'unbekannt'}
+      <p class={absatz}>Diese Seite gibt es leider nicht.</p>
+      <p><Button href="/anmelden" class={knopf}>Zur Newsletter Anmeldung</Button></p>
+    {/if}
+  </Card>
+</main>

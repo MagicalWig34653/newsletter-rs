@@ -1,0 +1,86 @@
+/* Oberfläche: Tailwind, shadcn-svelte-Tokens und die Farben der Seiten. Keine externen Ressourcen.
+   Die Akzentfarbe kommt aus /thema.css (vom Programm aus der Konfiguration erzeugt). */
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (@media (prefers-color-scheme: dark));
+@custom-variant data-checked (&[data-state="checked"]);
+@custom-variant data-unchecked (&[data-state="unchecked"]);
+@custom-variant data-disabled (&[data-disabled]);
+
+@theme inline {
+  --color-background: var(--hintergrund);
+  --color-foreground: var(--text);
+  --color-card: var(--karte);
+  --color-card-foreground: var(--text);
+  --color-primary: var(--akzent, #0054a3);
+  --color-primary-foreground: var(--auf-akzent, #ffffff);
+  --color-primary-hover: var(--akzent-hover, #00427f);
+  --color-muted: var(--hintergrund);
+  --color-muted-foreground: var(--text-leise);
+  --color-border: var(--linie);
+  --color-input: var(--eingabe-rand);
+  --color-ring: var(--akzent, #0054a3);
+  --color-destructive: var(--fehler);
+  --color-destructive-bg: var(--fehler-hg);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-xl: 14px;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+
+:root {
+  color-scheme: light dark;
+  --text: #252d35;
+  --text-leise: #4d5761;
+  --hintergrund: #f5f5f7;
+  --karte: #ffffff;
+  --linie: #e1e4e8;
+  --eingabe-rand: #6b7580;
+  --fehler: #a4231b;
+  --fehler-hg: #fdeceb;
+  --schatten: 0 1px 3px rgba(37, 45, 53, 0.08), 0 10px 30px rgba(37, 45, 53, 0.07);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e9ecf0;
+    --text-leise: #b6bec8;
+    --hintergrund: #12171c;
+    --karte: #1d242b;
+    --linie: #333e49;
+    --eingabe-rand: #8c97a3;
+    --fehler: #ffb3ab;
+    --fehler-hg: #3d1f1d;
+    --schatten: none;
+  }
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--hintergrund);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+:focus-visible {
+  outline: 3px solid var(--akzent, #0054a3);
+  outline-offset: 3px;
+}
+
+/* Honeypot: für Menschen unsichtbar, für einfache Programme ein normales Feld. */
+.versteckt {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
