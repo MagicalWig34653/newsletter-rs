@@ -97,7 +97,7 @@ Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
 ## Versand
 
 Ein Newsletter wird als Entwurf angelegt, kann als Test-Mail an eine einzelne Adresse gehen und wird dann
-freigegeben. Die Freigabe legt für jeden Kontakt mit Status `subscribed` genau eine Sendung an (eindeutig je
+freigegeben. Die Freigabe legt für jeden Kontakt mit Status `subscribed` (nie für `unsubscribed` oder `cleaned`) genau eine Sendung an (eindeutig je
 Newsletter und Kontakt; ein zweiter Aufruf ändert nichts). Ein Hintergrund-Task im Programm arbeitet die
 wartenden Sendungen ab. Eine öffentliche HTTP-Schnittstelle dafür gibt es noch nicht; gesteuert wird über ein
 internes Unterkommando mit derselben Konfiguration wie das Programm:
@@ -113,7 +113,7 @@ newsletter campaign report ID                      # Bericht als JSON
 
 Jeder Empfänger bekommt eine eigene Mail: Text (`text/plain`), mit HTML-Fassung als `multipart/alternative`.
 Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt `List-Unsubscribe` und
-`List-Unsubscribe-Post`. Wer sich nach der Freigabe abmeldet, wird übersprungen (Status `skipped`).
+`List-Unsubscribe-Post`. Wer sich nach der Freigabe abmeldet oder bereinigt wird, wird übersprungen (Status `skipped`).
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
@@ -136,6 +136,64 @@ Die Werte oben sind neutrale Beispiele; die passenden Grenzen hängen vom Postau
   nach 10 Minuten wird sie als fehlgeschlagen gemeldet („Versand unterbrochen … Zustellung unklar“) und
   **nicht** erneut gesendet. Lieber einmal nicht zugestellt und gemeldet als doppelt.
 - Sind alle Sendungen erledigt, wechselt der Newsletter in den Status `done`.
+
+## Import aus Mailchimp
+
+Bestehende Kontakte lassen sich aus dem CSV-Export von Mailchimp übernehmen. Der Import verschickt **keine**
+Mails (weder Bestätigung noch Willkommen) und braucht nur `DATABASE_URL`.
+
+**Exportieren:** In Mailchimp unter *Audience → All contacts → Export Audience* den Export anfordern und das
+ZIP entpacken. Es enthält bis zu drei CSV-Dateien: angemeldete (subscribed), abgemeldete (unsubscribed) und
+bereinigte (cleaned, dauerhaft unzustellbare) Kontakte.
+
+```sh
+newsletter import mailchimp --angemeldet subscribed.csv --abgemeldet unsubscribed.csv --bereinigt cleaned.csv \
+  [--zeitzone Europe/Berlin] [--einwilligung-version mailchimp-import] \
+  [--ohne-bestaetigung uebernehmen|ueberspringen] [--json] [--ausfuehren]
+```
+
+Jede Datei ist optional, mindestens eine ist nötig. **Ohne `--ausfuehren` ist es ein Trockenlauf**: nichts wird
+gespeichert, es kommt nur der Bericht. Mit `--ausfuehren` läuft alles in einer Transaktion – alles oder
+nichts. Eine Datei, die sich nicht lesen lässt (z. B. falsche Spaltenzahl), bricht vor dem Speichern mit
+Datei und Zeilennummer und einem Exit-Code ≠ 0 ab.
+
+**Lesen:** Spalten werden über ihren Namen gefunden (Groß-/Kleinschreibung egal); Pflicht ist nur
+`Email Address`, fehlende und unbekannte Spalten sind in Ordnung. BOM, CRLF und Felder in Anführungszeichen
+mit Kommas oder Zeilenumbrüchen werden verarbeitet. Zeitangaben (`YYYY-MM-DD HH:MM:SS`) gelten in der Zeitzone
+aus `--zeitzone` (Standard UTC) und werden in UTC gespeichert.
+
+**Regeln:**
+
+- Die Datei bestimmt den Status: angemeldet → `subscribed`, abgemeldet → `unsubscribed`, bereinigt → `cleaned`.
+  Bereinigte Kontakte bekommen wie abgemeldete nie eine Mail. Meldet sich eine abgemeldete oder bereinigte
+  Adresse später selbst über das Formular an, läuft das normale Double-Opt-in.
+- Einwilligungsnachweis: `OPTIN_TIME` → `signup_at`, `OPTIN_IP` → `signup_ip`, `CONFIRM_TIME` →
+  `confirmed_at`, `CONFIRM_IP` → `confirm_ip`, `source` = `mailchimp-import`, `consent_text_version` aus
+  `--einwilligung-version`. `UNSUB_TIME` bzw. `CLEAN_TIME` → `unsubscribed_at` (bei bereinigten Kontakten der
+  Zeitpunkt der Bereinigung).
+- Angemeldete ohne `CONFIRM_TIME` werden übernommen (`confirmed_at` bleibt leer) und gezählt; mit
+  `--ohne-bestaetigung ueberspringen` werden sie nicht übernommen.
+- Doppelte Adressen (ohne Groß-/Kleinschreibung, ohne Leerzeichen am Rand) werden zusammengeführt, auch über
+  Dateien hinweg: inaktiv gewinnt (bereinigt vor abgemeldet vor angemeldet), bei gleichem Status die früheste
+  Anmeldung.
+- Abgleich mit der Datenbank: Ein hier abgemeldeter oder bereinigter Kontakt wird durch den Import **nie**
+  aktiv (ein abgemeldeter kann noch bereinigt werden). Ein aktiver Kontakt (wartend oder angemeldet) wird durch
+  eine Zeile aus der Abgemeldet- oder Bereinigt-Datei inaktiv – außer er hat sich hier nach dieser Abmeldung
+  neu bestätigt (`confirmed_at` jünger als `UNSUB_TIME`/`CLEAN_TIME`); dann bleibt er aktiv und wird eigens
+  gezählt. Ein wartender Kontakt wird durch eine Angemeldet-Zeile angemeldet und übernimmt den Nachweis aus
+  Mailchimp. Der Nachweis eines bereits angemeldeten Kontakts wird nie überschrieben.
+- Jeder neue Kontakt bekommt einen Abmelde-Token. Ein zweiter Lauf mit denselben Dateien ändert nichts.
+- Ungültige oder leere Adressen werden übersprungen, nicht lesbare Zeitangaben oder IP-Adressen bleiben leer;
+  beides nennt der Bericht mit Datei, Zeilennummer und gekürzter Adresse (`a…@example.test`).
+
+**Bericht** (Text auf Deutsch, mit `--json` maschinenlesbar): gelesene Zeilen je Datei, neu angelegt je
+Status, geändert je Art (z. B. `pending -> subscribed`), unverändert, zusammengeführte Doppelte, ohne
+Bestätigungszeit, nach Abmeldung neu angemeldet und deshalb aktiv geblieben (zählt auch als unverändert),
+übersprungene Zeilen und leer gelassene Angaben mit Grund – und ob gespeichert wurde
+(„Trockenlauf – nichts gespeichert“). Trockenlauf und echter Lauf liefern dieselben Zahlen.
+
+**Echte Exportdateien gehören nie ins Repo.** Sie enthalten personenbezogene Daten; `.gitignore` schließt
+übliche Exportnamen aus. Testdaten liegen erfunden unter `tests/fixtures/mailchimp/`.
 
 ## Entwicklung und Tests
 

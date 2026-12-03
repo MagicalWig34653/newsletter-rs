@@ -2,3 +2,9 @@
 /frontend/node_modules
 /frontend/dist
 /scripts/node_modules
+# Echte Exportdateien (z. B. aus Mailchimp) gehören nie ins Repo
+*members_export*
+*_export_*.csv
+subscribed_*.csv
+unsubscribed_*.csv
+cleaned_*.csv
