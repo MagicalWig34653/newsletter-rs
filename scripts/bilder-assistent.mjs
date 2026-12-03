@@ -28,6 +28,8 @@ const env = {
   NEWSLETTER_SENDER_NAME: 'Beispielpraxis',
   SMTP_HOST: smtpHost,
   SMTP_PORT: smtpPort,
+  // Mailpit spricht kein TLS; Klartext nur ausdrücklich (Audit F4).
+  SMTP_TLS: 'none',
   SMTP_FROM: 'newsletter@example.test',
   NEWSLETTER_MCP_TEST_ADDRESSES: PRUEFER,
   NEWSLETTER_REPORT_TO: RUECKMELDUNG,
