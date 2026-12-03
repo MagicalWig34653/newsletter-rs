@@ -415,6 +415,37 @@ async fn anhalten_und_fortsetzen() {
 }
 
 #[tokio::test]
+async fn anhalten_gleichzeitig_mit_versandbeginn_haelt_wirklich_an() {
+    // Der Versand setzt „freigegeben“ auf „im Versand“, während das Anhalten läuft.
+    // Das Anhalten darf dann nicht still ins Leere gehen und trotzdem Erfolg melden.
+    let st = testdb::fresh().await;
+    kontakte(&st, 2).await;
+    let id = neuer_newsletter(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    let mut tx = st.pool().begin().await.unwrap();
+    sqlx::query("SELECT id FROM campaigns WHERE id = ? FOR UPDATE")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let st2 = st.clone();
+    let anhalten = tokio::spawn(async move { st2.pause_campaign(id).await });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    sqlx::query("UPDATE campaigns SET status = 'sending' WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let ergebnis = anhalten.await.unwrap();
+    let status = st.campaign(id).await.unwrap().status;
+    assert!(
+        ergebnis.is_ok() && status == "paused",
+        "Anhalten meldet {ergebnis:?}, Zustand ist {status}"
+    );
+}
+
+#[tokio::test]
 async fn abgebrochener_versand_wird_nicht_wiederholt() {
     let st = testdb::fresh().await;
     kontakte(&st, 2).await;

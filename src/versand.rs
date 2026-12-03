@@ -258,12 +258,23 @@ impl Store {
                 zustand(&c.status)
             )));
         }
-        sqlx::query("UPDATE campaigns SET status = ? WHERE id = ? AND status = ?")
+        // In einem Schritt gegen alle erlaubten Zustände: Wechselt der Versand gerade von
+        // „freigegeben“ auf „im Versand“, greift das Anhalten trotzdem.
+        // `from` hat ein oder zwei Einträge; beim einen steht er zweimal in der Liste.
+        let r = sqlx::query("UPDATE campaigns SET status = ? WHERE id = ? AND status IN (?, ?)")
             .bind(to)
             .bind(id)
-            .bind(&c.status)
+            .bind(from[0])
+            .bind(from[from.len() - 1])
             .execute(self.pool())
             .await?;
+        if r.rows_affected() == 0 {
+            let jetzt = self.campaign(id).await?;
+            return Err(StoreError::State(format!(
+                "Nicht möglich: Newsletter {id} ist {}.",
+                zustand(&jetzt.status)
+            )));
+        }
         Ok(())
     }
 
