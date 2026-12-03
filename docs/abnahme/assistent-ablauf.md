@@ -30,7 +30,7 @@ Noch ohne Kontakte:
 
 > Entwurf 1 gespeichert. Als Nächstes eine Test-Mail senden.
 
-**Person:** „An alle senden, Code 839412.“
+**Person:** „An alle senden, Code 006106.“
 
 `freigeben` (abgelehnt):
 
@@ -40,11 +40,11 @@ Noch ohne Kontakte:
 
 > Test-Mail „[Test] Neuigkeiten aus der Beispielpraxis“ an pruefer@example.test verschickt. Bei Freigabe geht der Newsletter an 5 angemeldete Empfänger. Oben in der Test-Mail steht der Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an alle ausdrücklich verlangt und dir den Code nennt.
 
-**Person:** „Passt. An alle senden, Code 493589.“
+**Person:** „Passt. An alle senden, Code 514048.“
 
 `freigeben`:
 
-> Newsletter 1 freigegeben für 5 angemeldete Empfänger. Der Versand läuft in Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, anhalten stoppt den Rest. Ist alles verschickt, kommt automatisch eine Rückmeldung per Mail.
+> Newsletter 1 freigegeben für 5 angemeldete Empfänger. Der Versand läuft in Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, anhalten stoppt den Rest. Ist alles verschickt, kommt automatisch eine Rückmeldung per Mail an rueckmeldung@example.test.
 
 **Person:** „Halt, stopp!“
 
@@ -79,7 +79,7 @@ Noch ohne Kontakte:
 `newsletter_liste`:
 
 > Die letzten Newsletter, neueste zuerst:
-> - Nr. 1: „Neuigkeiten aus der Beispielpraxis“ – fertig verschickt, angelegt 03.12.2026 21:11. Gesendet: 5 von 5, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 0.
+> - Nr. 1: „Neuigkeiten aus der Beispielpraxis“ – fertig verschickt, angelegt 03.12.2026 22:02. Gesendet: 5 von 5, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 0.
 
 `bericht`:
 
