@@ -1530,3 +1530,99 @@ async fn sec_f6_keine_anfragen_fremder_webseiten() {
     assert_eq!(r.status(), 200);
     assert_eq!(app.contact(&abonniert).await.status, "unsubscribed");
 }
+
+/// Attrappe eines Mailservers, der jede Mail annimmt, aber erst nach `ms` Millisekunden grüßt.
+async fn langsamer_smtp(ms: u64) -> String {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        loop {
+            let Ok((s, _)) = l.accept().await else { return };
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(ms)).await;
+                let (r, mut w) = s.into_split();
+                let mut r = BufReader::new(r).lines();
+                let _ = w.write_all(b"220 test ESMTP\r\n").await;
+                let mut daten = false;
+                while let Ok(Some(line)) = r.next_line().await {
+                    if daten {
+                        if line == "." {
+                            daten = false;
+                            let _ = w.write_all(b"250 angenommen\r\n").await;
+                        }
+                        continue;
+                    }
+                    let cmd = line.to_ascii_uppercase();
+                    let antwort: &[u8] = if cmd.starts_with("DATA") {
+                        daten = true;
+                        b"354 los\r\n"
+                    } else if cmd.starts_with("QUIT") {
+                        let _ = w.write_all(b"221 tschuess\r\n").await;
+                        return;
+                    } else {
+                        b"250 ok\r\n"
+                    };
+                    if w.write_all(antwort).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    addr
+}
+
+/// F1 (Audit 03.12.): Antwortzeit und Status verraten nicht, ob eine Adresse abonniert ist,
+/// auch nicht bei langsamem oder ausgefallenem Mailserver.
+#[tokio::test]
+async fn sec_f1_antwort_verraet_keinen_abonnentenstatus() {
+    let app = start().await;
+    let dabei = unique("f1-dabei");
+    app.subscribe(&dabei).await;
+    // Gleiche Datenbank, aber Mailserver mit 3 s Verzögerung.
+    let langsam = start_with(Some(app.db.clone()), Some(langsamer_smtp(3000).await), &[]).await;
+    let unbekannt = unique("f1-unbekannt");
+    for pfad in ["/api/anmelden", "/api/abmeldelink"] {
+        let mut antworten = vec![];
+        for email in [&dabei, &unbekannt] {
+            let t = std::time::Instant::now();
+            let r = langsam
+                .post_json(pfad, json!({"email": email, "einwilligung": true}))
+                .await;
+            let d = t.elapsed();
+            assert!(d < Duration::from_millis(1500), "{pfad} {email}: {d:?}");
+            antworten.push((r.status(), r.text().await.unwrap()));
+        }
+        assert_eq!(antworten[0], antworten[1], "{pfad}");
+        assert_eq!(antworten[0].0, 200, "{pfad}");
+    }
+    // Die Bestätigungs-Mail ist trotzdem verschickt worden (Kontakt wartet).
+    assert_eq!(langsam.contact(&unbekannt).await.status, "pending");
+
+    // Mailserver nicht erreichbar: dieselbe Antwort, kein 503.
+    let weg = start_with(
+        Some(app.db.clone()),
+        Some(format!("127.0.0.1:{}", free_port())),
+        &[],
+    )
+    .await;
+    let a = weg
+        .post_json(
+            "/api/anmelden",
+            json!({"email": dabei, "einwilligung": true}),
+        )
+        .await;
+    let b = weg
+        .post_json(
+            "/api/anmelden",
+            json!({"email": unique("f1-neu"), "einwilligung": true}),
+        )
+        .await;
+    let (a, b) = (
+        (a.status(), a.text().await.unwrap()),
+        (b.status(), b.text().await.unwrap()),
+    );
+    assert_eq!(a, b);
+    assert_eq!(a.0, 200);
+}
