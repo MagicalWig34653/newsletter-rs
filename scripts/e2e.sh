@@ -10,9 +10,12 @@ DB_NAME=newsletter-rs-e2e-mariadb
 MP_NAME=newsletter-rs-e2e-mailpit
 TMP=$(mktemp -d)
 APP_PID=""
+TEXTE_PID=""
 
 aufraeumen() {
-  if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; fi
+  for p in "$APP_PID" "$TEXTE_PID"; do
+    if [[ -n "$p" ]]; then kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; fi
+  done
   if [[ -z "${E2E_EXTERN:-}" ]]; then container_weg "$DB_NAME" "$MP_NAME"; fi
   rm -rf "$TMP"
 }
@@ -34,6 +37,14 @@ cargo test --features e2e --test e2e -- --test-threads=2
 echo "Browser-E2E-Tests …"
 playwright_bereit
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB:-browser}"
+# Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was konfiguriert ist.
+app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" \
+  NEWSLETTER_SIGNUP_HEADING="Neues aus dem Verein" \
+  NEWSLETTER_SIGNUP_INTRO="Bleiben Sie auf dem Laufenden <b>jetzt</b>." \
+  NEWSLETTER_SIGNUP_BUTTON="Eintragen" \
+  NEWSLETTER_TOPIC="Neuigkeiten aus dem Verein"
+TEXTE_PID=$APP_PID BASE_TEXTE=$BASE
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log"
-BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/browser.mjs" || { cat "$TMP/app.log"; exit 1; }
+BASE=$BASE BASE_TEXTE=$BASE_TEXTE MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/browser.mjs" ||
+  { cat "$TMP/app.log" "$TMP/texte.log"; exit 1; }
 echo "E2E grün."

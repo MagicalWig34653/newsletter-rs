@@ -23,9 +23,16 @@
     | 'stoerung'
     | 'unbekannt';
 
-  const titel: Record<Ansicht, string> = {
+  // Texte der Anmeldeseite kommen aus der Konfiguration (/api/einstellungen); dies sind die Standardwerte.
+  let texte = $state({
+    ueberschrift: 'Newsletter',
+    einleitung: 'Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.',
+    knopf: 'Anmelden',
+    thema: '',
+  });
+
+  const titel: Record<Exclude<Ansicht, 'anmelden'>, string> = {
     laden: 'Newsletter',
-    anmelden: 'Newsletter Anmeldung',
     danke: 'Bitte prüfen Sie Ihr Postfach',
     bestaetigen: 'Anmeldung bestätigen',
     bestaetigt: 'Sie sind angemeldet',
@@ -53,9 +60,13 @@
   let fehlerFeld = $state('');
   let sendet = $state(false);
   let ueberschrift = $state<HTMLElement | null>(null);
+  // Woher die Drosselung kam: Anmeldung oder Anfrage eines neuen Abmelde-Links.
+  let zuvieleBei = $state<'anmelden' | 'abmeldelink'>('anmelden');
+
+  const kopf = $derived(ansicht === 'anmelden' ? texte.ueberschrift : titel[ansicht]);
 
   $effect(() => {
-    document.title = absender ? `${titel[ansicht]} – ${absender}` : titel[ansicht];
+    document.title = absender ? `${kopf} – ${absender}` : kopf;
   });
 
   async function zeige(a: Ansicht) {
@@ -80,6 +91,10 @@
   onMount(async () => {
     const einst = api('GET', '/api/einstellungen').then((r) => {
       if (typeof r.daten.absender === 'string') absender = r.daten.absender;
+      for (const k of ['ueberschrift', 'einleitung', 'knopf', 'thema'] as const) {
+        const v = r.daten[k];
+        if (typeof v === 'string' && (v || k === 'thema')) texte[k] = v;
+      }
     });
     if (pfad === '/anmelden') {
       await einst;
@@ -113,8 +128,10 @@
     sendet = false;
     if (r.status === 200) zeige('danke');
     else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
-    else if (r.status === 429) zeige('zuviele');
-    else zeige('stoerung');
+    else if (r.status === 429) {
+      zuvieleBei = 'anmelden';
+      zeige('zuviele');
+    } else zeige('stoerung');
   }
 
   async function fehlerZeigen(daten: Record<string, unknown>) {
@@ -134,7 +151,10 @@
     sendet = false;
     if (r.status === 200) zeige('abmeldelink-danke');
     else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
-    else if (r.status === 429) zeige('zuviele');
+    else if (r.status === 429) {
+      zuvieleBei = 'abmeldelink';
+      zeige('zuviele');
+    }
     else zeige('stoerung');
   }
 
@@ -229,14 +249,12 @@
         tabindex="-1"
         class="mb-3 text-[clamp(1.5rem,5.5vw,2rem)] leading-tight font-bold break-words hyphens-auto outline-none"
       >
-        {titel[ansicht]}
+        {kopf}
       </h1>
     {/if}
 
     {#if ansicht === 'anmelden'}
-      <p class={absatz}>
-        Haben Sie Interesse an Informationen zu unseren Veranstaltungen? Dann tragen Sie sich hier ein.
-      </p>
+      <p class={absatz} data-testid="einleitung">{texte.einleitung}</p>
       {@render fehlerHinweis()}
       <form method="post" action="/anmelden" class="mt-7" onsubmit={anmelden}>
         {@render emailFeld()}
@@ -259,7 +277,7 @@
           <label for="website">Dieses Feld bitte leer lassen</label>
           <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
         </div>
-        <Button type="submit" class={knopf} disabled={sendet}>Anmelden</Button>
+        <Button type="submit" class={knopf} disabled={sendet}>{texte.knopf}</Button>
       </form>
     {:else if ansicht === 'danke'}
       <p class={absatz}>
@@ -277,8 +295,8 @@
       </form>
     {:else if ansicht === 'bestaetigt'}
       <p class={absatz}>
-        Vielen Dank! Ab jetzt erhalten Sie unseren Newsletter mit Informationen zu unseren Veranstaltungen. Zur
-        Begrüßung haben wir Ihnen eine kurze E-Mail geschickt.
+        Vielen Dank! Ab jetzt erhalten Sie unseren Newsletter{texte.thema ? ` mit ${texte.thema}` : ''}. Zur Begrüßung
+        haben wir Ihnen eine kurze E-Mail geschickt.
       </p>
       <p class={leise}>Abbestellen können Sie den Newsletter jederzeit über den Link in jeder E-Mail.</p>
     {:else if ansicht === 'abmelden'}
@@ -315,22 +333,27 @@
           Ansonsten ist der Link abgelaufen (er gilt 7 Tage) oder wurde durch eine neuere E-Mail ersetzt. Sie können sich
           einfach noch einmal anmelden.
         </p>
-        <p><Button href="/anmelden" class={knopf}>Zur Newsletter Anmeldung</Button></p>
+        <p><Button href="/anmelden" class={knopf}>Zur Anmeldung</Button></p>
       {/if}
+    {:else if ansicht === 'zuviele' && zuvieleBei === 'abmeldelink'}
+      <p class={absatz}>
+        Von Ihrem Internetanschluss kamen gerade sehr viele Anfragen. Bitte versuchen Sie es in einer Minute erneut.
+      </p>
+      <p><Button href="/abmelden" class={knopf}>Zurück zum Formular</Button></p>
     {:else if ansicht === 'zuviele'}
       <p class={absatz}>
         Von Ihrem Internetanschluss kamen gerade sehr viele Anmeldungen. Bitte versuchen Sie es in einer Minute erneut.
       </p>
-      <p><Button href="/anmelden" class={knopf}>Zur Newsletter Anmeldung</Button></p>
+      <p><Button href="/anmelden" class={knopf}>Zur Anmeldung</Button></p>
     {:else if ansicht === 'stoerung'}
       <p class={absatz}>Gerade gibt es eine Störung bei uns. Bitte versuchen Sie es später noch einmal.</p>
-      <p><Button href="/anmelden" class={knopf}>Zur Newsletter Anmeldung</Button></p>
+      <p><Button href="/anmelden" class={knopf}>Zur Anmeldung</Button></p>
     {:else if ansicht === 'unbekannt'}
       <p class={absatz}>
         Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse oder melden Sie sich hier für unseren Newsletter
         an.
       </p>
-      <p><Button href="/anmelden" class={knopf}>Zur Newsletter Anmeldung</Button></p>
+      <p><Button href="/anmelden" class={knopf}>Zur Anmeldung</Button></p>
     {/if}
   </Card>
 </main>

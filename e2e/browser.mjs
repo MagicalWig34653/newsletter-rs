@@ -1,9 +1,11 @@
 // Browser-E2E: Anmeldung, Bestätigung, Abmeldung und ungültiger Link durch die echte Oberfläche.
-// Aufruf über scripts/e2e.sh (setzt BASE und MAILPIT_API).
+// Aufruf über scripts/e2e.sh (setzt BASE, BASE_TEXTE und MAILPIT_API).
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 
 const BASE = process.env.BASE;
+// Zweite Instanz mit eigenen Texten aus der Konfiguration (NEWSLETTER_SIGNUP_* und NEWSLETTER_TOPIC).
+const BASE_TEXTE = process.env.BASE_TEXTE;
 const API = process.env.MAILPIT_API;
 const browser = await chromium.launch();
 const fehler = [];
@@ -38,10 +40,29 @@ function link(text, path) {
 
 const h1 = (p) => p.locator('h1');
 
-async function anmeldenUndBestaetigen(p, email) {
-  await p.goto(`${BASE}/anmelden?quelle=browser`);
-  await assert.doesNotReject(h1(p).filter({ hasText: 'Newsletter Anmeldung' }).waitFor());
+const STANDARD = {
+  base: BASE,
+  ueberschrift: 'Newsletter',
+  einleitung: 'Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.',
+  knopf: 'Anmelden',
+  angemeldet: 'Ab jetzt erhalten Sie unseren Newsletter. Zur',
+};
+const VEREIN = {
+  base: BASE_TEXTE,
+  ueberschrift: 'Neues aus dem Verein',
+  // Konfigurierte Texte erscheinen als Text, nicht als HTML.
+  einleitung: 'Bleiben Sie auf dem Laufenden <b>jetzt</b>.',
+  knopf: 'Eintragen',
+  angemeldet: 'Ab jetzt erhalten Sie unseren Newsletter mit Neuigkeiten aus dem Verein.',
+};
+
+async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
+  await p.goto(`${t.base}/anmelden?quelle=browser`);
+  await p.getByRole('heading', { level: 1, name: t.ueberschrift, exact: true }).waitFor();
   assert.equal(await p.getByTestId('marke').innerText(), 'Beispielpraxis');
+  assert.equal(await p.getByTestId('einleitung').innerText(), t.einleitung);
+  assert.equal(await p.locator('form b').count(), 0, 'HTML aus der Konfiguration');
+  assert.equal((await p.locator('button[type=submit]').innerText()).trim(), t.knopf);
   await p.fill('#email', email);
   await p.click('#einwilligung');
   await p.click('button[type=submit]');
@@ -52,10 +73,11 @@ async function anmeldenUndBestaetigen(p, email) {
   await h1(p).filter({ hasText: 'Anmeldung bestätigen' }).waitFor();
   // Das Öffnen allein bestätigt nicht: der Link ist weiterhin gültig.
   const tok = new URL(l).searchParams.get('token');
-  assert.equal((await fetch(`${BASE}/api/bestaetigen?token=${tok}`)).status, 200);
+  assert.equal((await fetch(`${t.base}/api/bestaetigen?token=${tok}`)).status, 200);
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Sie sind angemeldet' }).waitFor();
-  assert.equal((await fetch(`${BASE}/api/bestaetigen?token=${tok}`)).status, 404, 'nach Bestätigung verbraucht');
+  assert.ok((await p.locator('main').innerText()).includes(t.angemeldet), 'Satz auf der Seite „Sie sind angemeldet“');
+  assert.equal((await fetch(`${t.base}/api/bestaetigen?token=${tok}`)).status, 404, 'nach Bestätigung verbraucht');
 }
 
 // (a) Anmeldung und Bestätigung
@@ -127,6 +149,37 @@ async function anmeldenUndBestaetigen(p, email) {
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Sie sind abgemeldet' }).waitFor();
   console.log('ok (e) neuer Abmelde-Link im Browser');
+}
+
+// (f) Konfigurierte Texte auf der Seite und in der Willkommens-Mail
+{
+  const p = await neueSeite();
+  const email = addr('f');
+  await anmeldenUndBestaetigen(p, email, VEREIN);
+  const w = await mail(email, 'Willkommen');
+  assert.ok(w.includes('unseren Newsletter mit Neuigkeiten aus dem Verein.'), w);
+  console.log('ok (f) konfigurierte Texte im Browser und in der Willkommens-Mail');
+}
+
+// (g) Drosselung beim Anfordern eines neuen Abmelde-Links (eigene Instanz, eigener Zähler)
+{
+  for (let i = 0; i < 5; i++) {
+    await fetch(`${BASE_TEXTE}/api/abmeldelink`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: addr('viel') }),
+    });
+  }
+  const p = await neueSeite();
+  await p.goto(`${BASE_TEXTE}/abmelden`);
+  await p.fill('#email', addr('g'));
+  await p.click('button[type=submit]');
+  await h1(p).filter({ hasText: 'Einen Moment bitte' }).waitFor();
+  await p.getByText('Von Ihrem Internetanschluss kamen gerade sehr viele Anfragen.').waitFor();
+  assert.equal(await p.getByText('Anmeldungen').count(), 0, 'Anmeldetext auf der Abmeldeseite');
+  await p.getByRole('link', { name: 'Zurück zum Formular' }).click();
+  await p.getByText('dann schicken wir Ihnen einen Link zum Abbestellen').waitFor();
+  console.log('ok (g) Drosselung beim neuen Abmelde-Link');
 }
 
 await browser.close();
