@@ -84,3 +84,16 @@ body {
   height: 1px;
   overflow: hidden;
 }
+
+/* Zustände bewusst außerhalb der Tailwind-Ebenen, damit sie in beiden Farbmodi sicher greifen. */
+[data-slot='checkbox'][data-state='checked'] {
+  border-color: var(--akzent, #0054a3);
+  background-color: var(--akzent, #0054a3);
+  color: var(--auf-akzent, #ffffff);
+}
+
+input[aria-invalid='true'],
+[data-slot='checkbox'][aria-invalid='true']:not([data-state='checked']) {
+  border-color: var(--fehler);
+  border-width: 2px;
+}

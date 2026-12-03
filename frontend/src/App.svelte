@@ -173,7 +173,7 @@
           tabindex={-1}
           class="mb-5 rounded-md border-0 border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold"
         >
-          <AlertDescription class="text-destructive">{fehler}</AlertDescription>
+          <AlertDescription class="text-base font-semibold text-pretty text-destructive">{fehler}</AlertDescription>
         </Alert>
       {/if}
       <form method="post" action="/anmelden" class="mt-7" onsubmit={anmelden}>
@@ -190,7 +190,7 @@
             spellcheck={false}
             aria-invalid={fehlerFeld === 'email' ? 'true' : undefined}
             aria-describedby={fehlerFeld === 'email' ? 'fehler' : undefined}
-            class="h-[52px] rounded-md border-[1.5px] border-input bg-card px-3.5 text-[1.0625rem] md:text-[1.0625rem] dark:bg-card aria-invalid:border-2"
+            class="h-[52px] rounded-md border-[1.5px] border-input bg-card px-3.5 text-[1.0625rem] md:text-[1.0625rem] dark:bg-card aria-invalid:border-2 aria-invalid:border-destructive dark:aria-invalid:border-destructive"
           />
         </div>
         <div class="mt-6 mb-7 grid grid-cols-[auto_1fr] items-start gap-3.5">
@@ -201,7 +201,7 @@
             bind:checked={einwilligung}
             aria-invalid={fehlerFeld === 'einwilligung' ? 'true' : undefined}
             aria-describedby={fehlerFeld === 'einwilligung' ? 'fehler' : undefined}
-            class="mt-0.5 size-6 rounded-[5px] border-[1.5px] border-input bg-card dark:bg-card [&_[data-slot=checkbox-indicator]>svg]:size-5"
+            class="mt-0.5 size-6 rounded-[5px] border-[1.5px] border-input bg-card dark:bg-card data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground dark:data-[state=checked]:bg-primary aria-invalid:border-destructive [&_[data-slot=checkbox-indicator]>svg]:size-5"
           />
           <Label for="einwilligung" class="block cursor-pointer text-[1.0625rem] leading-normal font-normal">
             Ich möchte {newsletterVon} per E-Mail erhalten. Die Abmeldung ist jederzeit über den Link in jeder E-Mail
