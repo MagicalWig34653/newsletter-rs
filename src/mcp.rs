@@ -271,7 +271,14 @@ impl Server {
                 crate::versand::grund_einfach(&f.error)
             ));
         }
-        Ok((t, serde_json::to_value(&r).map_err(|e| e.to_string())?))
+        // Dem Assistenten nur den einfachen Grund geben, nie den Rohtext des Mailservers.
+        let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;
+        v["failed"] = r
+            .failed
+            .iter()
+            .map(|f| json!({"email": f.email, "grund": crate::versand::grund_einfach(&f.error)}))
+            .collect();
+        Ok((t, v))
     }
 
     async fn liste(&self) -> Ergebnis {

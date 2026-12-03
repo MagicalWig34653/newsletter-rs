@@ -685,12 +685,22 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
         (
             "spaeter@example.test",
             "SMTP: transient error (451): 4.7.1 Try again later",
-            "vorübergehend nicht erreichbar",
+            "vorübergehend nicht angenommen",
         ),
         (
             "aus@example.test",
-            "SMTP: Connection refused (os error 61)",
-            "vorübergehend nicht erreichbar",
+            "SMTP: Connection error: Connection refused (os error 61)",
+            "Postausgang",
+        ),
+        (
+            "tippfehler@example.test",
+            "Empfänger ungültig: invalid email address",
+            "falsch geschrieben",
+        ),
+        (
+            "kaputt@example.test",
+            "Mail bauen: missing header",
+            "Newsletter-System",
         ),
         (
             "spam@example.test",
@@ -704,7 +714,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
         ),
     ];
     let r = versand::Report {
-        total: 8,
+        total: 10,
         sent: 2,
         failed: roh
             .iter()
@@ -723,6 +733,10 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
             .find(|z| z.contains(e))
             .unwrap_or_else(|| panic!("{e} fehlt:\n{}", mail.body));
         assert!(zeile.contains(grund), "{zeile}");
+        // Ein Ausfall des eigenen Postausgangs oder des Systems liegt nicht am Empfänger.
+        if ["Postausgang", "Newsletter-System"].contains(&grund) {
+            assert!(zeile.contains("nicht an der Adresse"), "{zeile}");
+        }
     }
     for roh in [
         "SMTP",
@@ -734,6 +748,9 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
         "Recipient",
         "rejected",
         "refused",
+        "invalid",
+        "missing",
+        "Connection",
     ] {
         assert!(!mail.body.contains(roh), "„{roh}“ in:\n{}", mail.body);
     }

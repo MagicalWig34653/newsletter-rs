@@ -159,7 +159,9 @@ nur im echten Newsletter“), es gibt dort also keinen Link ins Leere.
 **Rückmeldung:** Ist ein Newsletter fertig verschickt, geht genau eine Mail „Versand abgeschlossen: Betreff“
 an die Adressen in `NEWSLETTER_REPORT_TO` – mit gesendet, übersprungen und den nicht erreichbaren Adressen
 samt Grund in einfacher Sprache (z. B. „Postfach gibt es nicht“, „Postfach ist voll“), ohne Codes des
-Mailservers; der Rohtext bleibt im Bericht von `campaign report`.
+Mailservers. War der eigene Postausgang nicht erreichbar oder ließ sich die Mail nicht bauen, sagt die
+Rückmeldung das, statt es der Adresse zuzuschreiben. Der Rohtext bleibt nur im Bericht von `campaign report`;
+auch der Assistent bekommt ihn nicht.
 
 Jeder Empfänger bekommt eine eigene Mail: Text (`text/plain`), mit HTML-Fassung als `multipart/alternative`.
 Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt `List-Unsubscribe` und

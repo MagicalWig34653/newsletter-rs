@@ -1643,7 +1643,7 @@ async fn q_assistent_import_mailchimp_mit_probelauf() {
 }
 
 #[tokio::test]
-async fn t_healthcheck_unterkommando() {
+async fn w_healthcheck_unterkommando() {
     // Für den Container-Healthcheck: das Abbild enthält weder Shell noch curl.
     let app = start().await;
     let listen = app.base.trim_start_matches("http://").to_string();
@@ -2245,6 +2245,20 @@ async fn u_rueckmeldung_nennt_gruende_verstaendlich() {
         assert!(!text.contains(roh), "„{roh}“ in der Rückmeldung:\n{text}");
     }
     assert_eq!(app.mails_an(&gut).await.len(), 1);
+    // Auch der Assistent bekommt nur den einfachen Grund, nie den Rohtext des Mailservers.
+    let mut mcp = app.mcp(&[]);
+    let (err, text, b) = mcp.werkzeug("bericht", json!({"id": id.parse::<u64>().unwrap()}));
+    assert!(!err && text.contains("Postfach gibt es nicht"), "{text}");
+    let alles = format!("{text}\n{b}");
+    for roh in ["550", "5.1.1", "Recipient", "rejected", "SMTP", "error"] {
+        assert!(!alles.contains(roh), "„{roh}“ beim Assistenten:\n{alles}");
+    }
+    assert!(
+        b["failed"][0]["grund"]
+            .as_str()
+            .is_some_and(|g| g.contains("Postfach gibt es nicht")),
+        "{b}"
+    );
 }
 
 #[tokio::test]

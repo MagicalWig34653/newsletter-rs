@@ -559,14 +559,28 @@ pub async fn send_test(
 pub fn grund_einfach(roh: &str) -> &'static str {
     let r = roh.to_ascii_lowercase();
     let hat = |w: &[&str]| w.iter().any(|x| r.contains(x));
+    // Antworten eines Mailservers tragen einen Code: „permanent error (550): …“, „transient error (451): …“.
+    let antwort_endgueltig = r.contains("permanent error (");
+    let antwort_voruebergehend = r.contains("transient error (");
     if r.contains("versand unterbrochen") {
         "Versand wurde unterbrochen; ob die Mail angekommen ist, ist unklar. Sie wird nicht noch einmal geschickt."
+    } else if r.starts_with("empfänger ungültig") {
+        "Die Adresse ist falsch geschrieben (zum Beispiel fehlt das @ oder es steht ein Leerzeichen darin) \
+         und lässt sich so nicht verschicken."
+    } else if !antwort_endgueltig && !antwort_voruebergehend && !r.starts_with("smtp:") {
+        // Fehler beim Bauen der Mail (mailer::build): liegt am System, nicht am Empfänger.
+        "Die Mail ließ sich nicht erstellen. Das liegt nicht an der Adresse, sondern am Newsletter-System; \
+         bitte die technische Betreuung informieren."
+    } else if !antwort_endgueltig && !antwort_voruebergehend {
+        // Keine Antwort eines Mailservers (Verbindung, Zeitüberschreitung, Verschlüsselung):
+        // der eigene Postausgang war nicht erreichbar.
+        "Der eigene Postausgang war nicht erreichbar, die Mail ist nicht rausgegangen. Das liegt nicht an der \
+         Adresse; bitte die technische Betreuung informieren."
     } else if hat(&[
         "5.2.2",
         "(552)",
         "mailbox full",
         "quota",
-        "over quota",
         "insufficient storage",
     ]) {
         "Postfach ist voll."
@@ -583,19 +597,12 @@ pub fn grund_einfach(roh: &str) -> &'static str {
         "postfach unbekannt",
     ]) {
         "Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt)."
-    } else if hat(&[
-        "5.1.2",
-        "5.4.4",
-        "host not found",
-        "domain not found",
-        "no mx",
-        "name or service",
-    ]) {
+    } else if hat(&["5.1.2", "5.4.4", "domain not found", "no mx"]) {
         "Die Adresse gibt es nicht (unbekannter Mailanbieter)."
-    } else if hat(&["permanent", "5.7."]) {
-        "Der Mailanbieter des Empfängers hat die Mail abgelehnt."
+    } else if antwort_endgueltig {
+        "Der Mailserver hat die Mail endgültig abgelehnt."
     } else {
-        "War vorübergehend nicht erreichbar; auch weitere Versuche sind gescheitert."
+        "Die Mail wurde wiederholt nur vorübergehend nicht angenommen; auch weitere Versuche sind gescheitert."
     }
 }
 
