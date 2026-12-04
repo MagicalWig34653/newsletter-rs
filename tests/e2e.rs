@@ -2626,6 +2626,105 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     assert!(!err, "{text}");
 }
 
+/// Swarm-Betrieb (Regelwerk MIGRATION-JOB, SECRETS, HEALTH): Die Repliken migrieren nicht selbst
+/// (`NEWSLETTER_MIGRATE_ON_START=aus`), `/ready` meldet 503, bis der Einmal-Job `newsletter migrate`
+/// gelaufen ist; die Datenbank-Adresse kommt als Datei (`DATABASE_URL_FILE`, wie ein Swarm-Secret).
+#[tokio::test]
+async fn x_migration_als_job_und_geheimnis_aus_datei() {
+    let db = testdb::fresh_url().await;
+    let dir = std::env::temp_dir().join(format!("nl-e2e-x-{}", free_port()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let datei = dir.join("database_url");
+    std::fs::write(&datei, format!("{db}\n")).unwrap();
+    let smtp = env("E2E_SMTP_ADDR");
+    let (smtp_host, smtp_port) = smtp.rsplit_once(':').unwrap();
+    let port = free_port();
+    let base = format!("http://127.0.0.1:{port}");
+    let programm = || {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
+        c.env_clear()
+            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
+            .env("DATABASE_URL_FILE", &datei)
+            .env("NEWSLETTER_PUBLIC_URL", &base)
+            .env("SMTP_HOST", smtp_host)
+            .env("SMTP_PORT", smtp_port)
+            .env("SMTP_TLS", "none")
+            .env("SMTP_FROM", "newsletter@example.test")
+            .env("RUST_LOG", "warn");
+        c
+    };
+    let mut child = Proc(
+        programm()
+            .env("NEWSLETTER_MIGRATE_ON_START", "aus")
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("Programm starten"),
+    );
+    let http = reqwest::Client::new();
+    let status = |pfad: &'static str| {
+        let http = http.clone();
+        let url = format!("{base}{pfad}");
+        async move { http.get(url).send().await.map(|r| r.status().as_u16()).ok() }
+    };
+    let mut lebt = false;
+    for _ in 0..600 {
+        if status("/health").await == Some(200) {
+            lebt = true;
+            break;
+        }
+        if let Ok(Some(st)) = child.0.try_wait() {
+            panic!("Programm beendet: {st}");
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(lebt, "/health antwortet nicht");
+    assert_eq!(
+        status("/ready").await,
+        Some(503),
+        "Schema fehlt, /ready muss 503 melden"
+    );
+    assert_eq!(
+        status("/healthz").await,
+        Some(503),
+        "/healthz ist Alias von /ready"
+    );
+
+    let out = programm().arg("migrate").output().expect("migrate starten");
+    assert!(out.status.success(), "{out:?}");
+    // Ein zweiter Lauf findet nichts mehr zu tun und gelingt ebenso (Job darf wiederholt werden).
+    let out = programm().arg("migrate").output().expect("migrate starten");
+    assert!(out.status.success(), "{out:?}");
+
+    let mut bereit = false;
+    for _ in 0..100 {
+        if status("/ready").await == Some(200) {
+            bereit = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(bereit, "/ready nach der Migration nicht 200");
+    let hc = Command::new(env!("CARGO_BIN_EXE_newsletter"))
+        .env_clear()
+        .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
+        .arg("healthcheck")
+        .output()
+        .unwrap();
+    assert!(hc.status.success(), "{hc:?}");
+
+    let v = Command::new(env!("CARGO_BIN_EXE_newsletter"))
+        .env_clear()
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(v.status.success(), "{v:?}");
+    assert!(
+        String::from_utf8_lossy(&v.stdout).starts_with("newsletter "),
+        "{v:?}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Testfoto wie vom Handy: 2400×1600, im Exif „um 90° gedreht“ (Orientation 6) und mit einer
 /// Ortsangabe, die nach der Übernahme nicht mehr im Bild stehen darf.
 fn handyfoto() -> Vec<u8> {

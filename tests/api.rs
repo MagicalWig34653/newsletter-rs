@@ -211,6 +211,23 @@ async fn healthz_ohne_datenbank() {
     assert_eq!(r.json()["status"], "error");
 }
 
+/// Regelwerk HEALTH: /health nur Prozess (ohne Abhängigkeiten), /ready mit Datenbank und Schema.
+#[tokio::test]
+async fn health_und_ready() {
+    let e = env().await;
+    let r = e.get("/health").await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.json()["status"], "ok");
+    let r = e.get("/ready").await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.json()["status"], "ok");
+    e.st.pool().close().await;
+    assert_eq!(e.get("/health").await.status, 200);
+    let r = e.get("/ready").await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(r.json()["status"], "error");
+}
+
 #[tokio::test]
 async fn unbekannter_pfad_404_und_startseite_leitet_um() {
     let e = env().await;
