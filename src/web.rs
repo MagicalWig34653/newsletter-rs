@@ -176,6 +176,7 @@ pub fn router(o: Options) -> Router {
         // POST auf den Abmelde-Link: Ein-Klick-Abmeldung der Mail-Programme (RFC 8058), ohne JavaScript.
         .route("/abmelden", get(spa).post(one_click))
         .route("/assets/{*path}", get(asset))
+        .route("/fotos/{datei}", get(foto))
         .route("/thema.css", get(theme_css))
         .merge(api_routes)
         .merge(mcp_routes)
@@ -320,6 +321,31 @@ async fn asset(Path(path): Path<String>) -> Response {
             r
         }
         None => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
+    }
+}
+
+/// Foto aus dem Chat (siehe `crate::fotos`); der Name ist zufällig und ändert sich nie.
+async fn foto(State(a): St, Path(datei): Path<String>) -> Response {
+    let nicht_da = || (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
+    let Some(token) = datei.strip_suffix(".jpg").filter(|t| t.len() == 43) else {
+        return nicht_da();
+    };
+    match a.o.store.foto(token).await {
+        Ok(Some(jpeg)) => {
+            let mut r = jpeg.into_response();
+            let h = r.headers_mut();
+            h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+            h.insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=31536000, immutable"),
+            );
+            r
+        }
+        Ok(None) => nicht_da(),
+        Err(e) => {
+            tracing::error!("Foto laden: {e}");
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
     }
 }
 
