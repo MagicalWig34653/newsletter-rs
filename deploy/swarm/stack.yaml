@@ -1,0 +1,85 @@
+# Swarm-Stack des Newsletters (Regelwerk für Server-Projekte; Vorbild Todolino/Timetrack).
+# Nur über deploy/swarm/update.sh ausrollen: Backup -> migrate (Einmal-Job, hält die Sperre) -> app rollierend -> /ready.
+# Zustandslos: Daten nur in der externen MariaDB, kein Volume am App-Dienst. Variablen aus .env im Projektordner,
+# Geheimnisse als Swarm-Secrets <STACK>_database_url und <STACK>_smtp_pass (Deploy-Anleitung, Abschnitt Swarm).
+x-umgebung: &umgebung
+  DATABASE_URL_FILE: /run/secrets/database_url
+  NEWSLETTER_LISTEN: 0.0.0.0:8080
+  RUST_LOG: ${RUST_LOG:-info}
+
+services:
+  app:
+    image: ${NEWSLETTER_IMAGE:-ghcr.io/magicalwig34653/newsletter-rs}:${NEWSLETTER_IMAGE_TAG:?von update.sh gesetzt}
+    environment:
+      <<: *umgebung
+      NEWSLETTER_MIGRATE_ON_START: "aus"
+      NEWSLETTER_PUBLIC_URL: ${NEWSLETTER_PUBLIC_URL:?in .env setzen}
+      NEWSLETTER_SENDER_NAME: ${NEWSLETTER_SENDER_NAME:-Beispielpraxis}
+      NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-#0054a3}
+      NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-2026-12}
+      NEWSLETTER_TRUSTED_PROXIES: ${NEWSLETTER_TRUSTED_PROXIES:-}
+      NEWSLETTER_TOPIC: ${NEWSLETTER_TOPIC:-}
+      SMTP_HOST: ${SMTP_HOST:?in .env setzen}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_TLS: ${SMTP_TLS:-required}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS_FILE: /run/secrets/smtp_pass
+      SMTP_FROM: ${SMTP_FROM:?in .env setzen}
+      NEWSLETTER_SEND_PER_MINUTE: ${NEWSLETTER_SEND_PER_MINUTE:-10}
+      NEWSLETTER_SEND_PER_HOUR: ${NEWSLETTER_SEND_PER_HOUR:-60}
+      NEWSLETTER_SEND_PER_DAY: ${NEWSLETTER_SEND_PER_DAY:-500}
+      NEWSLETTER_REPORT_TO: ${NEWSLETTER_REPORT_TO:-}
+      NEWSLETTER_MCP_TEST_ADDRESSES: ${NEWSLETTER_MCP_TEST_ADDRESSES:-}
+      NEWSLETTER_MCP_IMPORT_DIR: ${NEWSLETTER_MCP_IMPORT_DIR:-}
+      NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-aus}
+    secrets:
+      - { source: database_url, target: database_url }
+      - { source: smtp_pass, target: smtp_pass }
+    networks: [intern, proxy]
+    healthcheck:
+      # Das Abbild hat weder Shell noch curl; das Programm prüft /ready selbst (DB erreichbar, Schema auf Stand).
+      test: ["CMD", "/usr/local/bin/newsletter", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      # Eine Replik (Drosselung der Anmeldungen im Prozessspeicher); der Versand ist per DB-Sperre gegen
+      # Doppelläufe geschützt, daher ist die kurze Überlappung bei start-first unschädlich.
+      replicas: ${NEWSLETTER_REPLICAS:-1}
+      update_config: { parallelism: 1, order: start-first, failure_action: rollback, monitor: 30s }
+      rollback_config: { parallelism: 1, order: start-first }
+      restart_policy: { condition: any, delay: 5s }
+      resources:
+        limits: { cpus: "${NEWSLETTER_CPU_LIMIT:-1.0}", memory: "${NEWSLETTER_MEMORY_LIMIT:-256M}" }
+        reservations: { memory: 64M }
+      labels:
+        # Der zentrale Proxy terminiert TLS 1.3 (X25519MLKEM768) und leitet auf Port 8080.
+        traefik.enable: "true"
+        traefik.http.services.newsletter.loadbalancer.server.port: "8080"
+
+  # Einmal-Job: update.sh startet ihn mit dem neuen Abbild (Replikas 1), er läuft bis zum Ende und hält dabei die
+  # Sperre GET_LOCK('migration:<db>'). Migrationen sind expand/contract: rückwärtskompatibel zur laufenden Version.
+  migrate:
+    image: ${NEWSLETTER_IMAGE:-ghcr.io/magicalwig34653/newsletter-rs}:${NEWSLETTER_IMAGE_TAG:?von update.sh gesetzt}
+    command: ["migrate"]
+    environment:
+      <<: *umgebung
+    secrets:
+      - { source: database_url, target: database_url }
+    networks: [intern]
+    healthcheck:
+      disable: true
+    deploy:
+      replicas: 0
+      restart_policy: { condition: none }
+      resources:
+        limits: { cpus: "1.0", memory: 256M }
+
+networks:
+  intern: { driver: overlay, attachable: false }
+  proxy: { external: true }
+
+secrets:
+  database_url: { external: true, name: "${STACK:-newsletter}_database_url" }
+  smtp_pass: { external: true, name: "${STACK:-newsletter}_smtp_pass" }

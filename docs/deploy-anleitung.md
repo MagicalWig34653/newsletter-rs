@@ -5,8 +5,16 @@ Mail raus), danach wird auf den echten Postausgang umgestellt. Hintergründe ste
 [README](../README.md#betrieb), offene Entscheidungen im
 [Konzept, Abschnitt 6](konzept/technisches-konzept.md).
 
-Diese Anleitung nutzt **Docker Compose auf einem Host** mit einer Umgebungsdatei (Rechte `600`). Einen
-Swarm-Stack und Swarm-Secrets gibt es noch nicht. Läuft der vorhandene Reverse-Proxy selbst als Container, erreicht
+Es gibt zwei Wege, beide lesen dieselbe Umgebungsdatei `.env` im Projektordner (Rechte `600`):
+
+- **Swarm** (Regelweg wie Todolino und Timetrack): Stack `deploy/swarm/stack.yaml`, Updates nur über
+  `deploy/swarm/update.sh`, Geheimnisse als Swarm-Secrets, externe MariaDB. Siehe [Abschnitt Swarm](#swarm).
+- **Docker Compose auf einem Host** ohne Swarm, mit eigener MariaDB und Mailpit: Schritte 1 bis 10 unten.
+
+Die Schritte 5 bis 8 (Durchklicken, Assistent, echter Postausgang, Import) gelten für beide Wege; im Swarm statt
+`C exec -T app …` den Befehl in der laufenden Replik ausführen (`docker exec $(docker ps -q -f name=newsletter_app) …`).
+
+Für Compose: Läuft der vorhandene Reverse-Proxy selbst als Container, erreicht
 er `127.0.0.1` des Hosts nicht: dann `app` in einer eigenen Override-Datei zusätzlich in das Netz des Proxys hängen
 und in `NEWSLETTER_TRUSTED_PROXIES` dieses Netz eintragen (nur, wenn darin außer dem Proxy niemand Fremdes ist).
 Es darf immer nur **eine Instanz** von `app` laufen.
@@ -21,30 +29,29 @@ Es darf immer nur **eine Instanz** von `app` laufen.
 | Adresse für Test-Mails und für die Rückmeldung | Assistent und Bericht nach dem Versand |
 | Reverse-Proxy auf dem Server | TLS und echte Leser-IP |
 
-## 1. Programm auf den Server bringen
+## 1. Betriebsdateien auf den Server bringen
 
-Es gibt noch kein veröffentlichtes Abbild; es wird auf dem Server aus dem Repo gebaut (Docker mit Compose).
+Das Abbild kommt fertig aus `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64 und linux/arm64). Auf den Server
+kommen nur die Betriebsdateien aus dem Branch `deploy`:
 
 ```sh
-git clone https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter/repo
-cd /srv/newsletter/repo
-git rev-parse --short HEAD                       # Stand merken, z. B. für den Rückweg
-docker build -t newsletter-rs:$(git rev-parse --short HEAD) .
+git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter
+cd /srv/newsletter
 ```
 
 ## 2. Umgebungsdatei anlegen
 
 ```sh
-cp deploy/beispiel.env deploy/.env && chmod 600 deploy/.env
+cp .env.example .env && chmod 600 .env
 openssl rand -hex 24                             # je einmal für die beiden Datenbank-Passwörter
-C() { docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml "$@"; }
+C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 ```
 
-`deploy/.env` bleibt auf dem Server (steht in `.gitignore`). Einzutragen:
+`.env` bleibt auf dem Server (steht in `.gitignore`). Einzutragen:
 
 | Variable | Pflicht | Bedeutung |
 |---|---|---|
-| `NEWSLETTER_IMAGE` | ja | das gebaute Abbild mit festem Tag |
+| `NEWSLETTER_IMAGE`, `NEWSLETTER_IMAGE_TAG` | ja | Abbild und fester Tag (`sha-<kurz>` oder `1.2.3`, nie `latest`) |
 | `NEWSLETTER_PLATFORM` | ja | Plattform des Servers (`linux/amd64` oder `linux/arm64`) |
 | `NEWSLETTER_PORT` | | Port auf `127.0.0.1` für den Proxy |
 | `MAILPIT_UI_PORT`, `COMPOSE_PROJECT_NAME` | | nur bei Bedarf ändern: Port der Mailpit-Oberfläche, Name des Stacks (bestimmt auch den Netznamen) |
@@ -53,7 +60,7 @@ C() { docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml "$@";
 | `NEWSLETTER_PUBLIC_URL` | ja | öffentliche Adresse mit `https://`; nur Anfragen von diesem Ursprung werden angenommen |
 | `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_TOPIC`, `NEWSLETTER_CONSENT_VERSION` | | Name, Farbe, Texte, Stand des Einwilligungstexts |
 | `NEWSLETTER_TRUSTED_PROXIES` | | Adresse, von der der Proxy beim Programm ankommt (Schritt 4) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | | Postausgang; für den Probelauf Mailpit aus dem Stack lassen |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | | Postausgang; für den Probelauf Mailpit aus dem Stack lassen (Swarm: `SMTP_PASS` als Secret) |
 | `SMTP_TLS` | | Probelauf mit Mailpit: `none`. Echtbetrieb: `required` (STARTTLS) oder `wrapper` (Port 465; unbedingt eintragen, sonst gilt `required`) |
 | `SMTP_FROM` | ja | Absenderadresse |
 | `NEWSLETTER_SEND_PER_MINUTE`, `_PER_HOUR`, `_PER_DAY` | | Grenzen des Postausgangs |
@@ -69,7 +76,7 @@ C() { docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml "$@";
 C up -d
 C ps                                             # app, db, mailpit: healthy
 C logs app                                       # keine Fehler
-curl -i http://127.0.0.1:<NEWSLETTER_PORT>/healthz   # 200
+curl -i http://127.0.0.1:<NEWSLETTER_PORT>/ready     # 200
 ```
 
 Beim Start legt das Programm seine Tabellen selbst an. Die Oberfläche von Mailpit ist nur lokal erreichbar:
@@ -113,7 +120,7 @@ nur, was ihre Benutzergruppe darf (`assistent.lesen`, `assistent.versenden`; die
 Versendet wird weiterhin nur mit dem Freigabe-Code aus der Test-Mail. Der Reverse-Proxy braucht keine eigene
 Regel: `/mcp`, `/oauth/…` und `/.well-known/…` gehen wie alle anderen Pfade an das Programm.
 
-1. In `deploy/.env` `NEWSLETTER_MCP_HTTP=an` setzen, dann `C up -d app`. Im Log steht
+1. In `.env` `NEWSLETTER_MCP_HTTP=an` setzen, dann `C up -d app`. Im Log steht
    `MCP-Endpunkt: https://…/mcp (OAuth)`.
 2. Benutzer anlegen (gibt einen einmaligen Link aus, über den die Person ihr Passwort selbst setzt):
    ```sh
@@ -150,7 +157,7 @@ vorgesehen.
 
 1. Probedaten verwerfen, solange noch keine echten Kontakte da sind. **Löscht die ganze Datenbank:**
    `C down -v`
-2. In `deploy/.env` `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_TLS`, `SMTP_FROM` und die
+2. In `.env` `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_TLS`, `SMTP_FROM` und die
    Mengengrenzen eintragen.
 3. Nur Programm und Datenbank starten (ohne Mailpit): `C up -d app db`
 4. Mit der eigenen Adresse anmelden, bestätigen, abmelden. Prüfen: Mail kommt an, nicht im Spam, in den
@@ -186,9 +193,8 @@ Enthält personenbezogene Daten: verschlüsselt und außerhalb des Servers aufbe
 Erst sichern (Schritt 9), dann:
 
 ```sh
-git pull --ff-only
-docker build -t newsletter-rs:$(git rev-parse --short HEAD) .
-# NEWSLETTER_IMAGE in deploy/.env auf den neuen Tag setzen
+git pull --ff-only                               # Betriebsdateien aus deploy
+# NEWSLETTER_IMAGE_TAG in .env auf den neuen Tag setzen (sha-<kurz> aus GHCR)
 C up -d app
 ```
 
@@ -197,7 +203,7 @@ C up -d app
 **Erste Einrichtung geht schief:** `C stop` (Daten bleiben erhalten) und im Proxy den Eintrag entfernen. Das
 bisherige Verfahren läuft unverändert weiter.
 
-**Assistenten-Zugang abschalten:** `NEWSLETTER_MCP_HTTP` in `deploy/.env` leeren oder auf `aus` setzen, dann
+**Assistenten-Zugang abschalten:** `NEWSLETTER_MCP_HTTP` in `.env` leeren oder auf `aus` setzen, dann
 `C up -d app`. `/mcp`, `/oauth/…` und die Metadaten antworten danach mit 404, bestehende Anmeldungen gelten
 nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht (Datenbankänderungen siehe unten).
 
@@ -213,9 +219,91 @@ C stop app
 C exec -T db sh -c 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "DROP DATABASE \`$MARIADB_DATABASE\`; CREATE DATABASE \`$MARIADB_DATABASE\`"'
 gunzip -c /srv/newsletter/sicherung-<datum>.sql.gz \
   | C exec -T db sh -c 'exec mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"'
-# NEWSLETTER_IMAGE in deploy/.env auf den vorherigen Tag setzen, dann:
+# NEWSLETTER_IMAGE_TAG in .env auf den vorherigen Tag setzen, dann:
 C up -d app
 ```
 
 Anmeldungen und Abmeldungen seit der Sicherung gehen dabei verloren; Abmeldungen aus diesem Zeitraum
 vor dem nächsten Versand von Hand nachtragen.
+
+## Swarm
+
+Regelweg wie bei Todolino und Timetrack (Regelwerk für Server-Projekte). Das Programm ist zustandslos: Daten nur in
+der externen MariaDB, Geheimnisse als Swarm-Secrets, Migrationen als Einmal-Job vor dem Ausrollen. Werte und
+Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
+
+### Vorher
+
+- Swarm-Knoten mit Overlay-Netz `proxy` (zentraler Proxy mit TLS, leitet auf Port 8080 des Dienstes
+  `newsletter_app`) und Zugriff auf `ghcr.io` (`docker login ghcr.io`, solange das Paket privat ist).
+- Externe MariaDB: Datenbank und Nutzer anlegen, z. B.
+  `CREATE DATABASE newsletter; CREATE USER 'newsletter'@'%' IDENTIFIED BY '<passwort>'; GRANT ALL ON newsletter.* TO 'newsletter'@'%';`
+- Die Punkte aus „Vorher klären“ oben (Adresse, Postausgang, Absender, Prüfadressen).
+
+### Erstinstallation
+
+```sh
+git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter
+cd /srv/newsletter
+cp .env.example .env && chmod 600 .env       # Werte setzen: NEWSLETTER_PUBLIC_URL, SMTP_*, Absender, Prüfadressen,
+                                             # NEWSLETTER_TRUSTED_PROXIES (Netz des Proxys), NEWSLETTER_BACKUP_COMMAND
+printf '%s' 'mysql://newsletter:<passwort>@<db-host>:3306/newsletter' | docker secret create newsletter_database_url -
+printf '%s' '<smtp-passwort>' | docker secret create newsletter_smtp_pass -
+deploy/swarm/update.sh --dry-run --tag sha-<kurz>   # zeigt alle Schritte, ändert nichts
+deploy/swarm/update.sh --tag sha-<kurz>             # Backup, Migrationsjob, Stack, wartet auf /ready
+```
+
+Für den Probelauf ohne echten Versand `SMTP_HOST` auf einen Mailpit zeigen lassen (`SMTP_PORT=1025`, `SMTP_TLS=none`)
+und erst nach Schritt 5 („Durchklicken“) auf den echten Postausgang umstellen (Schritt 7). Nach einer Änderung an
+`.env` denselben Stand neu ausrollen: `set -a; . ./.env; set +a; docker stack deploy --with-registry-auth -c
+deploy/swarm/stack.yaml newsletter`.
+
+Der Tag ist immer fest: `sha-<kurz>` (jeder Stand von `main`) oder ein Release `1.2.3`. Ohne `--tag` nimmt
+`update.sh` den Build hinter `latest` und schreibt dessen `sha-<kurz>` in `.env`.
+
+### Smoke nach dem Ausrollen
+
+```sh
+docker service ls --filter name=newsletter_         # newsletter_app 1/1, newsletter_migrate 0/0
+docker service logs --tail 50 newsletter_app        # keine Fehler
+curl -fsS https://<öffentliche Adresse>/ready      # {"status":"ok"}
+```
+
+Danach Schritt 5 („Durchklicken“) mit einer erfundenen Adresse. Vor dem Ausrollen prüft
+`scripts/swarm-smoke.sh` (`make smoke-swarm`) denselben Ablauf auf einem Wegwerf-Swarm: Trockenlauf,
+Erstinstallation, Anmeldung bis zur Mail in Mailpit, Update, Rückweg. Die CI fährt ihn bei jedem Push.
+
+### Update
+
+```sh
+cd /srv/newsletter && git pull --ff-only            # Betriebsdateien aus deploy
+deploy/swarm/update.sh --dry-run                    # Änderungsliste, Schritte
+deploy/swarm/update.sh                              # Backup -> Migration -> rollierend (start-first) -> /ready
+```
+
+Scheitert der Healthcheck des neuen Stands, rollt Swarm von selbst zurück (`failure_action: rollback`) und
+`update.sh` bricht mit Fehler ab.
+
+### Rückweg
+
+- **Update zurücknehmen:** `deploy/swarm/update.sh --rollback` setzt auf `NEWSLETTER_IMAGE_TAG_PREVIOUS` zurück,
+  ohne Migration. Das geht, weil Migrationen expand/contract sind und `/ready` neuere Migrationen duldet.
+- **Auf einen bestimmten Stand:** `deploy/swarm/update.sh --rollback --tag sha-<kurz>`.
+- **Daten kaputt:** Stack anhalten (`docker service scale newsletter_app=0`), Datenbank aus der Sicherung
+  zurückspielen (leere Datenbank, dann den Dump einspielen), danach `update.sh --rollback --tag <Stand der Sicherung>`.
+- **Swarm-Weg ganz zurücknehmen:** `docker stack rm newsletter` (die Datenbank bleibt), im Proxy den Eintrag
+  entfernen; das bisherige Verfahren läuft unverändert weiter.
+
+### Sicherung
+
+- `NEWSLETTER_BACKUP_COMMAND` in `.env` läuft vor jedem Update, z. B.
+  `mariadb-dump --single-transaction -h <db-host> -u newsletter -p"$(cat /root/newsletter-db-pw)" newsletter | gzip > /srv/newsletter/backups/vor-update-$(date +%F-%H%M).sql.gz`
+  (`backups/` ist im Branch `deploy` ignoriert). Ohne Eintrag fragt `update.sh` nach, ob von Hand gesichert wurde.
+- Zusätzlich täglich per cron; die Dumps enthalten Personendaten: verschlüsselt und außerhalb des Servers
+  aufbewahren. Wiederherstellung einmal je Quartal proben und in `docs/BETRIEB.md` eintragen.
+
+### Änderungen auf dem Server
+
+Nie im Checkout ändern: `update.sh` verweigert das Update bei lokalen Änderungen. Stattdessen auf einen Branch
+`server/<host>-<datum>` committen, pushen und als Pull Request gegen `main` öffnen; nach dem Merge kommt die
+Änderung über den Branch `deploy` zurück.
