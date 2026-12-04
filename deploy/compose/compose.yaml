@@ -1,0 +1,91 @@
+# Zweiter Weg ohne Swarm (Regelwerk COMPOSE): ein Host mit eigener MariaDB und – nur zum Testen – Mailpit.
+# Liest dieselbe .env im Projektordner wie deploy/swarm/update.sh. Aufruf aus dem Projektordner:
+#
+#   cp .env.example .env && chmod 600 .env    # Werte eintragen, Datei nie ins Repo
+#   docker compose --env-file .env -f deploy/compose/compose.yaml up -d
+#
+# Abbild wie im Swarm: NEWSLETTER_IMAGE und ein fester NEWSLETTER_IMAGE_TAG (sha-<kurz> oder 1.2.3).
+# Das Programm legt seine Tabellen beim Start selbst an (Migrationen, eine Instanz).
+
+name: ${COMPOSE_PROJECT_NAME:-newsletter}
+
+services:
+  app:
+    image: ${NEWSLETTER_IMAGE:-ghcr.io/magicalwig34653/newsletter-rs}:${NEWSLETTER_IMAGE_TAG:?NEWSLETTER_IMAGE_TAG fehlt (sha-<kurz>)}
+    platform: ${NEWSLETTER_PLATFORM:-linux/amd64}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: mysql://${MARIADB_USER:-newsletter}:${MARIADB_PASSWORD:?MARIADB_PASSWORD fehlt}@db:3306/${MARIADB_DATABASE:-newsletter}
+      NEWSLETTER_LISTEN: 0.0.0.0:8080
+      NEWSLETTER_PUBLIC_URL: ${NEWSLETTER_PUBLIC_URL:?NEWSLETTER_PUBLIC_URL fehlt}
+      NEWSLETTER_SENDER_NAME: ${NEWSLETTER_SENDER_NAME:-Beispielpraxis}
+      NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-#0054a3}
+      NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-2026-12}
+      NEWSLETTER_TRUSTED_PROXIES: ${NEWSLETTER_TRUSTED_PROXIES:-}
+      NEWSLETTER_TOPIC: ${NEWSLETTER_TOPIC:-}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_TLS: ${SMTP_TLS:-required}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:?SMTP_FROM fehlt}
+      NEWSLETTER_SEND_PER_MINUTE: ${NEWSLETTER_SEND_PER_MINUTE:-10}
+      NEWSLETTER_SEND_PER_HOUR: ${NEWSLETTER_SEND_PER_HOUR:-60}
+      NEWSLETTER_SEND_PER_DAY: ${NEWSLETTER_SEND_PER_DAY:-500}
+      # Rückmeldung nach dem Versand und Bedienung durch den Assistenten (README, Abschnitt MCP)
+      NEWSLETTER_REPORT_TO: ${NEWSLETTER_REPORT_TO:-}
+      NEWSLETTER_MCP_TEST_ADDRESSES: ${NEWSLETTER_MCP_TEST_ADDRESSES:-}
+      NEWSLETTER_MCP_IMPORT_DIR: ${NEWSLETTER_MCP_IMPORT_DIR:-}
+      NEWSLETTER_FOTO_QUELLEN: ${NEWSLETTER_FOTO_QUELLEN:-}
+      # an = öffentlicher Assistenten-Zugang /mcp mit OAuth (Deploy-Anleitung, Schritt 6)
+      NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-aus}
+      NEWSLETTER_PASSKEY_RP_ID: ${NEWSLETTER_PASSKEY_RP_ID:-}
+      NEWSLETTER_PASSKEY_ORIGIN: ${NEWSLETTER_PASSKEY_ORIGIN:-}
+      RUST_LOG: ${RUST_LOG:-info}
+    # Nur lokal erreichbar; nach außen über den Reverse-Proxy (siehe README, Leser-IP hinter Proxys).
+    ports:
+      - "127.0.0.1:${NEWSLETTER_PORT:-8080}:8080"
+    healthcheck:
+      # Das Abbild hat weder Shell noch curl; das Programm prüft /ready selbst.
+      test: ["CMD", "/usr/local/bin/newsletter", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  db:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${MARIADB_DATABASE:-newsletter}
+      MARIADB_USER: ${MARIADB_USER:-newsletter}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?MARIADB_PASSWORD fehlt}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?MARIADB_ROOT_PASSWORD fehlt}
+    volumes:
+      - db-daten:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # NUR ZUM TESTEN: Mailpit fängt alle Mails ab und stellt nichts zu (Oberfläche auf Port 8025).
+  # Im Betrieb diesen Dienst entfernen und SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS auf den
+  # echten Postausgang setzen.
+  mailpit:
+    image: axllent/mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  db-daten:
