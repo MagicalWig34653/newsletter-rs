@@ -1278,6 +1278,12 @@ impl App {
         // Die Anleitung sagt, wie Leser auf die Liste kommen, damit der Assistent keinen Weg erfindet.
         let anl = v["result"]["instructions"].as_str().unwrap_or_default();
         assert!(anl.contains("Anmeldung auf der Website"), "{anl}");
+        // Keine feste Dauer (kleine Listen sind in Minuten durch); der Import widerspricht nicht.
+        assert!(!anl.contains("über Stunden"), "{anl}");
+        assert!(
+            anl.contains("außer der einmaligen Übernahme aus Mailchimp"),
+            "{anl}"
+        );
         m.senden(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
         m
     }

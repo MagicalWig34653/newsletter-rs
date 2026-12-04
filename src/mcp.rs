@@ -32,20 +32,17 @@ Person. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht.
 3. freigeben erst, wenn die Person die Test-Mail gesehen hat, ausdrücklich den Versand an alle verlangt \
 und dir den Freigabe-Code aus der Test-Mail nennt. Jede Änderung braucht eine neue Test-Mail und damit \
 einen neuen Code. \
-4. Der Versand läuft in Portionen über Stunden; anhalten und fortsetzen steuern ihn. Bereits verschickte \
+4. Der Versand läuft in Portionen im Hintergrund, je nach Zahl der Empfänger Minuten bis Stunden; nenn \
+keine Dauer, den Stand zeigt bericht; anhalten und fortsetzen steuern ihn. Bereits verschickte \
 Mails lassen sich nicht zurückholen. \
 5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
 Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft newsletter_liste. \
-Nicht erreichbare Adressen nennst du nur mit Grund. Die Person kann keine Adressen eintragen oder ändern: Leser \
-kommen nur über die Anmeldung auf der Website dazu, wer eine neue Adresse hat, meldet sich dort damit an. Schlag \
+Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Die Person kann keine Adressen eintragen oder ändern: Leser \
+kommen über die Anmeldung auf der Website dazu (außer der einmaligen Übernahme aus Mailchimp über \
+import_mailchimp), wer eine neue Adresse hat, meldet sich dort damit an. Schlag \
 keinen anderen Weg vor und nenn keine Quellen oder Listen, die du nicht aus den Werkzeugen kennst. \
 Import aus Mailchimp: erst import_mailchimp ohne ausfuehren_code (Probelauf), Ergebnis der Person \
 zeigen, nach ihrer Zustimmung mit dem ausfuehren_code des Probelaufs wiederholen.";
-
-/// Hinweis im Bericht, wenn Adressen nicht erreichbar waren: was die Person tun kann.
-const NICHT_ERREICHBAR: &str = "Adressen lassen sich hier nicht eintragen oder ändern; Leser kommen nur über \
-die Anmeldung auf der Website dazu. Wer den Newsletter mit einer neuen Adresse bekommen möchte, meldet sich \
-dort damit an.";
 
 /// Der MCP-Server mit allem, was die Werkzeuge brauchen.
 pub struct Server {
@@ -291,12 +288,9 @@ impl Server {
                 crate::versand::grund_einfach(&f.error)
             ));
         }
-        // Was die Person mit Adressen tun kann, die es nicht (mehr) gibt: nichts selbst eintragen.
-        if r.failed
-            .iter()
-            .any(|f| !crate::versand::grund_einfach(&f.error).contains("nicht an der Adresse"))
-        {
-            t.push_str(&format!("\n{NICHT_ERREICHBAR}"));
+        // Was die Person mit Adressen tun kann: derselbe Hinweis wie in der Rückmeldungs-Mail.
+        if let Some(h) = crate::versand::hinweis_adressen(&r.failed) {
+            t.push_str(&format!("\n{h}"));
         }
         // Dem Assistenten nur den einfachen Grund geben, nie den Rohtext des Mailservers.
         let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;
@@ -531,7 +525,7 @@ fn werkzeuge() -> Value {
         {
             "name": "freigeben",
             "title": "Newsletter an alle freigeben",
-            "description": "Verschickt den Newsletter an ALLE angemeldeten Kontakte, in Portionen über Stunden. \
+            "description": "Verschickt den Newsletter an ALLE angemeldeten Kontakte, in Portionen im Hintergrund. \
                             Bereits verschickte Mails lassen sich nicht zurückholen; den Rest kann anhalten stoppen. \
                             Nur aufrufen, wenn die Person die Test-Mail gesehen, den Versand an alle ausdrücklich \
                             verlangt und den Freigabe-Code aus der Test-Mail genannt hat.",

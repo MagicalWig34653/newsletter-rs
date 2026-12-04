@@ -685,7 +685,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
         (
             "spaeter@example.test",
             "SMTP: transient error (451): 4.7.1 Try again later",
-            "vorübergehend nicht angenommen",
+            "vorübergehend",
         ),
         (
             "aus@example.test",
@@ -776,6 +776,13 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
     ] {
         assert!(!mail.body.contains(roh), "„{roh}“ in:\n{}", mail.body);
     }
+    // Dieselbe Auskunft wie der Assistent: Adressen nicht selbst änderbar, Anmeldung auf der Website.
+    assert_eq!(
+        mail.body.matches("Anmeldung auf der Website").count(),
+        1,
+        "{}",
+        mail.body
+    );
 }
 
 #[tokio::test]
@@ -821,4 +828,39 @@ async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
         .unwrap();
     let neu = code_aus(&m.sent.lock().unwrap()[1].body);
     assert_eq!(st.approve_tested_campaign(id, &neu, t0()).await.unwrap(), 1);
+}
+
+#[test]
+fn hinweis_zu_adressen_nur_wenn_er_passt() {
+    let f = |e: &str| versand::FailedDelivery {
+        email: "x@example.test".into(),
+        error: e.into(),
+    };
+    for roh in [
+        "SMTP: permanent error (550): 5.1.1 User unknown",
+        "SMTP: permanent error (550): 5.1.2 domain not found",
+        "Empfänger ungültig: invalid email address",
+    ] {
+        assert!(
+            versand::hinweis_adressen(&[f(roh)])
+                .is_some_and(|h| h.contains("Anmeldung auf der Website")),
+            "{roh}"
+        );
+    }
+    for roh in [
+        "SMTP: permanent error (552): 5.2.2 Mailbox full",
+        "SMTP: transient error (451): 4.7.1 Try again later",
+        "Versand unterbrochen (Programm beendet); Zustellung unklar, nicht erneut gesendet",
+        "SMTP: permanent error (554): 5.7.1 Message rejected as spam",
+        "SMTP: Connection error: Connection refused (os error 61)",
+        "Mail bauen: missing header",
+    ] {
+        assert!(versand::hinweis_adressen(&[f(roh)]).is_none(), "{roh}");
+    }
+    // Keine Doppelung im vorübergehenden Grund; die Ablehnung nennt einen nächsten Schritt.
+    let g = versand::grund_einfach("SMTP: transient error (451): 4.7.1 Try again later");
+    assert!(!g.contains("weitere Versuche"), "{g}");
+    assert!(g.contains("nächsten Newsletter"), "{g}");
+    let g = versand::grund_einfach("SMTP: permanent error (554): 5.7.1 Message rejected as spam");
+    assert!(g.contains("technische Betreuung"), "{g}");
 }

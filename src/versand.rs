@@ -565,8 +565,7 @@ pub fn grund_einfach(roh: &str) -> &'static str {
     if r.contains("versand unterbrochen") {
         "Versand wurde unterbrochen; ob die Mail angekommen ist, ist unklar. Sie wird nicht noch einmal geschickt."
     } else if r.starts_with("empfänger ungültig") {
-        "Die Adresse ist falsch geschrieben (zum Beispiel fehlt das @ oder es steht ein Leerzeichen darin) \
-         und lässt sich so nicht verschicken."
+        GRUND_FALSCH_GESCHRIEBEN
     } else if !antwort_endgueltig && !antwort_voruebergehend && !r.starts_with("smtp:") {
         // Fehler beim Bauen der Mail (mailer::build): liegt am System, nicht am Empfänger.
         "Die Mail ließ sich nicht erstellen. Das liegt nicht an der Adresse, sondern am Newsletter-System; \
@@ -613,14 +612,44 @@ pub fn grund_einfach(roh: &str) -> &'static str {
         "invalid recipient",
         "postfach unbekannt",
     ]) {
-        "Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt)."
+        GRUND_POSTFACH_FEHLT
     } else if hat(&["5.1.2", "5.4.4", "domain not found", "no mx"]) {
-        "Die Adresse gibt es nicht (unbekannter Mailanbieter)."
+        GRUND_ANBIETER_FEHLT
     } else if antwort_endgueltig {
-        "Der Mailserver hat die Mail endgültig abgelehnt."
+        "Der Mailserver des Empfängers hat die Mail abgelehnt (zum Beispiel als unerwünscht eingestuft). \
+         Passiert das bei vielen Adressen, bitte die technische Betreuung informieren."
     } else {
-        "Die Mail wurde wiederholt nur vorübergehend nicht angenommen; auch weitere Versuche sind gescheitert."
+        "Der Mailserver des Empfängers hat die Mail mehrmals nur vorübergehend abgelehnt; sie ist nicht \
+         angekommen. Beim nächsten Newsletter wird die Adresse wieder versucht."
     }
+}
+
+const GRUND_FALSCH_GESCHRIEBEN: &str = "Die Adresse ist falsch geschrieben (zum Beispiel fehlt das @ oder es \
+steht ein Leerzeichen darin) und lässt sich so nicht verschicken.";
+const GRUND_POSTFACH_FEHLT: &str =
+    "Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt).";
+const GRUND_ANBIETER_FEHLT: &str = "Die Adresse gibt es nicht (unbekannter Mailanbieter).";
+
+/// Was die Kundin mit Adressen tun kann, die es so nicht gibt. Gleicher Wortlaut in der Rückmeldungs-Mail
+/// und in der Antwort von `bericht` an den Assistenten.
+pub const HINWEIS_ADRESSEN: &str = "Was tun? Adressen lassen sich hier nicht von Hand eintragen oder ändern. \
+Leser kommen über die Anmeldung auf der Website dazu: Wer den Newsletter mit einer anderen Adresse bekommen \
+möchte, meldet sich dort damit an.";
+
+/// Der Hinweis zu Adressen, wenn mindestens eine Adresse falsch, veraltet oder unbekannt ist; bei vollem
+/// Postfach, Ablehnung, Unterbrechung oder Systemfehlern passt er nicht.
+pub fn hinweis_adressen(failed: &[FailedDelivery]) -> Option<&'static str> {
+    failed
+        .iter()
+        .any(|f| {
+            [
+                GRUND_FALSCH_GESCHRIEBEN,
+                GRUND_POSTFACH_FEHLT,
+                GRUND_ANBIETER_FEHLT,
+            ]
+            .contains(&grund_einfach(&f.error))
+        })
+        .then_some(HINWEIS_ADRESSEN)
 }
 
 /// Rückmeldung nach dem Versand: Zahlen und nicht erreichbare Adressen mit Grund.
@@ -638,6 +667,9 @@ pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> cra
     );
     for f in &r.failed {
         body.push_str(&format!("- {}: {}\n", f.email, grund_einfach(&f.error)));
+    }
+    if let Some(h) = hinweis_adressen(&r.failed) {
+        body.push_str(&format!("\n{h}\n"));
     }
     body.push_str(&format!(
         "\nDiese Rückmeldung kommt automatisch vom Newsletter-System von {sender_name}.\n"
