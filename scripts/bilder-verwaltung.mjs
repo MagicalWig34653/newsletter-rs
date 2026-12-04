@@ -165,6 +165,8 @@ async function bild(p, name, modus, geraet, voll = true) {
   await p.getByText('Wird geladen …').waitFor({ state: 'detached' });
   await p.waitForTimeout(150);
   await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  // Maus aus dem Bild: sonst zeigt der zuletzt geklickte Knopf seinen Hover-Zustand (wirkt im Dunkeln grau).
+  if (geraet !== 'handy') { const v = p.viewportSize(); await p.mouse.move(v.width - 2, v.height - 2); }
   const file = join(OUT, `${name}-${modus}${geraet === 'handy' ? '-handy' : ''}.png`);
   await p.screenshot({ path: file, fullPage: voll, animations: 'disabled' });
   fertig.push(file);
@@ -187,6 +189,10 @@ for (const modus of Object.keys(modi)) {
     await aus.getByRole('button', { name: 'Kein Passkey zur Hand?' }).click();
     await aus.getByRole('heading', { name: 'Kein Passkey zur Hand' }).waitFor();
     await bild(aus, 'kein-passkey', modus, geraet);
+    // Ohne Adresse abgeschickt: Die Seite sagt, was fehlt.
+    await aus.getByRole('button', { name: 'Link anfordern' }).click();
+    await aus.getByText('Bitte Ihre E-Mail-Adresse eintragen.').waitFor();
+    await bild(aus, 'link-adresse-fehlt', modus, geraet);
     // Bestätigung nach „Link anfordern“: immer dieselbe Antwort, auch für unbekannte Adressen (es geht keine Mail hinaus).
     await aus.getByLabel('E-Mail-Adresse').fill('niemand@example.test');
     await aus.getByRole('button', { name: 'Link anfordern' }).click();
