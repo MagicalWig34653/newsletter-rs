@@ -7,7 +7,7 @@ export type Benutzer = {
   gesperrt: boolean;
   letzte_anmeldung: string | null;
   angelegt: string;
-  passwort_gesetzt: boolean;
+  eingerichtet: boolean;
   gruppen: string[];
 };
 

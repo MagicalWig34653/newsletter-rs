@@ -2,12 +2,14 @@
 
 pub mod benutzer;
 pub mod config;
+pub mod fotos;
 pub mod healthcheck;
 pub mod import;
 pub mod links;
 pub mod mailer;
 pub mod mcp;
 pub mod oauth;
+pub mod passkey;
 pub mod proxy;
 pub mod store;
 pub mod theme;

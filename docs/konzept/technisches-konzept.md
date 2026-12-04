@@ -24,7 +24,7 @@ Umgebungsvariablen und liegt außerhalb des Repos.
 | Import | `src/import.rs` | Mailchimp-CSV lesen, zusammenführen, abgleichen | gebaut |
 | Oberfläche | `frontend/` | Svelte 5 + Tailwind, beim Build ins Programm eingebettet | gebaut |
 | MCP-Schnittstelle | `src/mcp.rs`, `src/oauth.rs` | Bedienung durch Claude (Entwurf, Test-Mail, Freigabe, Anhalten, Bericht, Liste, Import): öffentlich unter `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`), `newsletter mcp` über stdio nur für lokale Tests | gebaut |
-| Mitarbeiter-Oberfläche | – | Mitarbeiter pflegen Empfänger-Adressen; Rechte über Benutzergruppen, Passwort-Reset | **geplant** (Abschnitt 2.3) |
+| Mitarbeiter-Oberfläche | – | Mitarbeiter pflegen Empfänger-Adressen; Rechte über Benutzergruppen, Anmeldung per Passkey | **geplant** (Abschnitt 2.3) |
 
 ### 1.1 Anmeldung und Double-Opt-in
 
@@ -116,15 +116,18 @@ Nichts davon ist gebaut und nichts davon ist für den ersten Versand nötig. **Z
 **Empfänger-Adressen** (ansehen, suchen, anlegen, ändern, abmelden). Newsletter schreiben, testen und
 freigeben gehört nicht dazu; das bleibt beim Unterkommando `campaign` bzw. der späteren Bedienung. Was ein
 Mitarbeiter darf, bestimmt allein seine **Benutzergruppe**. Mitarbeiter mit dem passenden Recht legen
-weitere Benutzer selbst an; jeder Benutzer kann sein Passwort per Mail zurücksetzen.
+weitere Benutzer selbst an. Angemeldet wird nur per Passkey (WebAuthn), ein Passwort gibt es nicht (Stand
+4.12.2026, siehe `docs/entscheidungen.md`).
 
 | Tabelle (geplant) | Spalten | Zweck |
 |---|---|---|
-| `users` | `id`, `email` (eindeutig), `name`, `password_hash` (Argon2id, NULL bis zum ersten Setzen), `created_by` → `users.id`, `created_at`, `last_login_at`, `disabled_at` | Mitarbeiter-Zugang. Keine Rechte am Benutzer selbst. |
+| `users` | `id`, `email` (eindeutig), `name`, `webauthn_handle` (16 Zufallsbytes, eindeutig), `created_by` → `users.id`, `created_at`, `last_login_at`, `disabled_at` | Mitarbeiter-Zugang. Keine Rechte am Benutzer selbst. |
+| `passkeys` | `id`, `user_id`, `credential_id` (eindeutig), `public_key` (P-256, SEC1), `sign_count`, `name`, `created_at`, `last_used_at` | Mehrere Passkeys je Benutzer; der letzte lässt sich nicht entfernen |
+| `passkey_challenges` | `challenge_hash`, `purpose` (`anmelden`/`registrieren`), `user_id`, `link_id`, `expires_at` | Einmalige Challenge, 5 Minuten |
 | `user_groups` | `id`, `name` (eindeutig), `description` | Benutzergruppe, z. B. „Adresspflege“, „Verwaltung“ |
 | `user_group_members` | `user_id`, `group_id`; PK aus beiden | Zugehörigkeit; ein Benutzer kann in mehreren Gruppen sein |
 | `user_group_rights` | `group_id`, `right`; PK aus beiden | Rechte der Gruppe, siehe Liste unten |
-| `password_resets` | `id`, `user_id`, `token_hash` (eindeutig), `expires_at`, `used_at`, `requested_ip` | Passwort-Reset und erste Passwortvergabe |
+| `setup_links` | `id`, `user_id`, `token_hash` (eindeutig), `expires_at`, `used_at`, `requested_ip` | Einrichtungslink für den ersten oder einen neuen Passkey |
 | `sessions` | `id`, `user_id`, `token_hash`, `created_at`, `expires_at`, `ip` | Anmeldung im Browser (Cookie `HttpOnly`, `Secure`, `SameSite=Strict`) |
 | `consent_events` | `id`, `contact_id`, `at`, `kind` (`signup`, `confirm`, `unsubscribe`, `import`, `clean`, `staff_add`, `staff_change`), `ip`, `source`, `consent_text_version`, `user_id` NULL, `note` | Verlauf des Nachweises statt Überschreiben (Lücke 2.2) |
 | `audit_log` | `id`, `at`, `user_id` NULL, `actor` (`web`, `cli`, `system`), `action`, `object_type`, `object_id`, `details` (JSON, ohne Adressen) | Protokoll: wer hat wann was geändert |
@@ -132,16 +135,19 @@ weitere Benutzer selbst an; jeder Benutzer kann sein Passwort per Mail zurückse
 **Rechte** (feste Liste im Programm, Zuordnung zur Gruppe in der Datenbank): `kontakte.lesen`,
 `kontakte.anlegen`, `kontakte.aendern`, `kontakte.abmelden`, `kontakte.export`, `benutzer.verwalten`
 (Benutzer anlegen, sperren, Gruppen zuweisen), `gruppen.verwalten`. Jede Route prüft genau ein Recht; ohne
-Gruppe darf ein Benutzer nichts. Der erste Benutzer entsteht über ein Unterkommando auf dem Server, damit es
-kein Standardpasswort gibt. Der letzte Benutzer mit `benutzer.verwalten` lässt sich nicht sperren.
+Gruppe darf ein Benutzer nichts. Der erste Benutzer entsteht über ein Unterkommando auf dem Server, das einen
+einmaligen Einrichtungslink ausgibt; es gibt keinen Standardzugang. Der letzte Benutzer mit `benutzer.verwalten` lässt sich nicht sperren.
 
 **Benutzer anlegen:** Wer `benutzer.verwalten` hat, legt Name, Adresse und Gruppen fest. Das Programm
-vergibt kein Passwort, sondern schickt denselben einmaligen Link wie beim Reset; der neue Benutzer setzt sein
-Passwort selbst.
+schickt eine Einladung mit einmaligem Link (48 Stunden); der neue Benutzer richtet darüber seinen Passkey ein.
 
-**Passwort-Reset:** Formular „Passwort vergessen“ nimmt die Adresse und antwortet immer gleich (kein Hinweis,
-ob es den Benutzer gibt). Der Link enthält 32 Zufallsbytes, gespeichert wird nur der Hash, gültig 60 Minuten,
-einmal verwendbar. Nach dem Setzen enden alle Sitzungen des Benutzers. Drosselung je Adresse und IP wie bei
+**Passkey:** ES256 mit `residentKey` und `userVerification` „required“, ohne Attestierung. Die Challenge
+gilt 5 Minuten, einmal und nur für ihren Zweck; Ursprung, RP-ID, Benutzerprüfung und Signatur werden geprüft,
+ein zurückfallender Zähler wird abgelehnt. Nach außen gibt es für jeden Fehler dieselbe Antwort.
+
+**Neuer Passkey:** „Kein Passkey zur Hand?“ nimmt die Adresse und antwortet immer gleich (kein Hinweis, ob es
+den Benutzer gibt); alternativ schickt ein Verwalter den Link. Der Link enthält 32 Zufallsbytes, gespeichert
+wird nur der Hash, einmal verwendbar; selbst angefordert gilt er 60 Minuten, vom Verwalter geschickt 48 Stunden. Nach dem Einlösen enden alle Sitzungen des Benutzers. Drosselung je Adresse und IP wie bei
 der Anmeldung der Leser.
 
 **Adressen, die Mitarbeiter anlegen oder ändern:**

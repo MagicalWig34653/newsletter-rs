@@ -1,14 +1,40 @@
-//! Benutzer, Gruppen, Rechte, Sitzungen und Passwort-Reset gegen eine echte MariaDB.
+//! Benutzer, Gruppen, Rechte, Sitzungen, Einrichtungslinks und Passkeys gegen eine echte MariaDB.
+//! Das Gerät ist der virtuelle Authenticator `newsletter::passkey::testgeraet`.
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use newsletter::benutzer::{self, RECHTE};
-use newsletter::store::{StoreError, testdb};
+use newsletter::passkey::{self, Fehler, Rp, testgeraet};
+use newsletter::store::{Store, StoreError, testdb};
+use serde_json::Value;
 
 fn t0() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 4, 9, 0, 0).unwrap()
 }
 
-const PW: &str = "richtig-langes-passwort";
+fn rp() -> Rp {
+    Rp::neu(
+        "https://news.example.test",
+        None,
+        None,
+        "Beispielpraxis Newsletter",
+    )
+    .unwrap()
+}
+
+/// Benutzer ohne Passkey (Einladung offen).
+async fn person(st: &Store, email: &str, name: &str, gruppen: &[&str]) -> u64 {
+    benutzer::anlegen(st, email, name, gruppen, None, benutzer::link_ttl(), t0())
+        .await
+        .unwrap()
+        .0
+}
+
+fn abgelehnt<T: std::fmt::Debug>(r: Result<T, Fehler>) -> String {
+    match r {
+        Err(Fehler::Abgelehnt(g)) => g,
+        other => panic!("erwartet Ablehnung, bekam {other:?}"),
+    }
+}
 
 #[tokio::test]
 async fn standardgruppen_und_feste_rechte() {
@@ -34,36 +60,34 @@ async fn standardgruppen_und_feste_rechte() {
 }
 
 #[tokio::test]
-async fn passwort_pruefen_rechte_und_sperre() {
+async fn passkey_anmelden_rechte_und_sperre() {
     let st = testdb::fresh().await;
-    let id = benutzer::anlegen_mit_passwort(&st, "chef@example.test", "Chef", PW, &["Verwaltung"])
-        .await
-        .unwrap();
-    let pflege =
-        benutzer::anlegen_mit_passwort(&st, "pflege@example.test", "Pflege", PW, &["Adresspflege"])
+    let rp = rp();
+    let (id, mut chef) =
+        testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
+    let (pflege, mut pg) = testgeraet::person(
+        &st,
+        &rp,
+        "pflege@example.test",
+        "Pflege",
+        &["Adresspflege"],
+        t0(),
+    )
+    .await;
+    assert!(benutzer::benutzer(&st, id).await.unwrap().eingerichtet);
+    assert_eq!(
+        testgeraet::anmelden(&st, &rp, &mut chef, t0())
             .await
-            .unwrap();
-    let b = benutzer::pruefe_passwort(&st, "Chef@Example.test", PW)
-        .await
-        .unwrap()
-        .expect("richtiges Passwort");
-    assert_eq!(b.id, id);
-    assert!(
-        benutzer::pruefe_passwort(&st, "chef@example.test", "falsch-falsch-falsch")
-            .await
-            .unwrap()
-            .is_none()
+            .unwrap(),
+        id
     );
-    assert!(
-        benutzer::pruefe_passwort(&st, "niemand@example.test", PW)
-            .await
-            .unwrap()
-            .is_none()
+    assert_eq!(
+        testgeraet::anmelden(&st, &rp, &mut pg, t0()).await.unwrap(),
+        pflege
     );
     let r = benutzer::rechte(&st, pflege).await.unwrap();
     assert!(r.contains(&"kontakte.lesen".to_string()));
     assert!(!r.contains(&"benutzer.verwalten".to_string()));
-    assert!(benutzer::aktiv(&st, pflege).await.unwrap());
 
     benutzer::sperren(&st, pflege, Some(id), t0())
         .await
@@ -73,29 +97,288 @@ async fn passwort_pruefen_rechte_und_sperre() {
         benutzer::rechte(&st, pflege).await.unwrap().is_empty(),
         "gesperrt: keine Rechte"
     );
+    abgelehnt(testgeraet::anmelden(&st, &rp, &mut pg, t0()).await);
+    // Ein unbekanntes Gerät kommt nicht hinein.
+    let mut fremd = testgeraet::Geraet::neu(&rp.origin);
+    let o = passkey::registrierung_beginnen(&st, &rp, id, None, t0())
+        .await
+        .unwrap();
+    fremd.erzeugen(&o);
+    abgelehnt(testgeraet::anmelden(&st, &rp, &mut fremd, t0()).await);
+}
+
+/// Die fünf Regeln aus thermoctl: Challenge nur vom Server, immer verbraucht, an ihren Zweck gebunden,
+/// RP-ID und Ursprung aus der Konfiguration, zurückfallender Zähler endet die Anmeldung.
+#[tokio::test]
+async fn anmeldung_prueft_challenge_ursprung_signatur_und_zaehler() {
+    let st = testdb::fresh().await;
+    let rp = rp();
+    let (id, mut g) =
+        testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
+
+    // Selbst ausgedachte Challenge.
+    let mut o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
+    o["challenge"] = Value::from("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    let c = g.holen(&o);
+    abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
+
+    // Einmal verwendbar.
+    let o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
+    let c = g.holen(&o);
+    assert_eq!(
+        passkey::anmeldung_pruefen(&st, &rp, &c, t0())
+            .await
+            .unwrap(),
+        id
+    );
+    abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
+
+    // Abgelaufen nach 5 Minuten.
+    let o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
+    let c = g.holen(&o);
+    abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0() + Duration::minutes(6)).await);
+
+    // Fremder Ursprung: abgelehnt, und die Challenge ist danach verbraucht.
+    let o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
+    g.origin = "https://boese.example.test".into();
+    let c = g.holen(&o);
+    abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
+    g.origin = rp.origin.clone();
+    let c = g.holen(&o);
+    abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
+
+    // Andere RP-ID (Phishing-Seite mit eigenem Namen).
+    let mut o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
+    o["rpId"] = Value::from("boese.example.test");
+    let c = g.holen(&o);
+    abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
+
+    // Challenge einer Registrierung taugt nicht zur Anmeldung.
+    let o = passkey::registrierung_beginnen(&st, &rp, id, None, t0())
+        .await
+        .unwrap();
+    let c = g.holen(&serde_json::json!({"challenge": o["challenge"], "rpId": rp.id}));
+    abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
+
+    // Falsche Signatur.
+    let o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
+    let mut c = g.holen(&o);
+    let mut sig = c["response"]["signature"].as_str().unwrap().to_string();
+    sig.replace_range(10..12, if &sig[10..12] == "AA" { "BB" } else { "AA" });
+    c["response"]["signature"] = Value::from(sig);
+    abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
+
+    // Geklonter Schlüssel: Zähler fällt zurück.
+    assert!(testgeraet::anmelden(&st, &rp, &mut g, t0()).await.is_ok());
+    g.schluessel[0].zaehler = 1;
+    let grund = abgelehnt(testgeraet::anmelden(&st, &rp, &mut g, t0()).await);
+    assert!(grund.contains("Zähler"), "{grund}");
+}
+
+#[tokio::test]
+async fn einrichtungslink_einmal_gueltig_und_beendet_sitzungen() {
+    let st = testdb::fresh().await;
+    let rp = rp();
+    let (id, mut g) =
+        testgeraet::person(&st, &rp, "r@example.test", "R", &["Verwaltung"], t0()).await;
+    let (sitzung, _) = benutzer::sitzung_anlegen(&st, id, "192.0.2.1", t0())
+        .await
+        .unwrap();
     assert!(
-        benutzer::pruefe_passwort(&st, "pflege@example.test", PW)
+        benutzer::link_anfordern(&st, "niemand@example.test", "192.0.2.1", t0())
             .await
             .unwrap()
             .is_none()
+    );
+    let (b, token) = benutzer::link_anfordern(&st, "R@example.test", "192.0.2.1", t0())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(b.id, id);
+    // Abgelaufen nach 60 Minuten.
+    assert!(matches!(
+        benutzer::link_pruefen(&st, &token, t0() + Duration::minutes(61)).await,
+        Err(StoreError::Expired)
+    ));
+    // Neues Gerät über den Link: weiterer Passkey, alte Sitzungen enden, alter Passkey bleibt.
+    let mut neu = testgeraet::Geraet::neu(&rp.origin);
+    testgeraet::einrichten(&st, &rp, &mut neu, &token, t0() + Duration::minutes(59)).await;
+    assert!(
+        benutzer::sitzung(&st, &sitzung, t0() + Duration::minutes(59))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(passkey::liste(&st, id).await.unwrap().len(), 2);
+    assert_eq!(
+        testgeraet::anmelden(&st, &rp, &mut neu, t0())
+            .await
+            .unwrap(),
+        id
+    );
+    assert_eq!(
+        testgeraet::anmelden(&st, &rp, &mut g, t0()).await.unwrap(),
+        id
+    );
+    // Einmal verwendbar.
+    assert!(matches!(
+        benutzer::link_pruefen(&st, &token, t0()).await,
+        Err(StoreError::NotFound)
+    ));
+    // Challenge eines Links passt nicht zu einem anderen Link oder ohne Link.
+    let (_, t2) = benutzer::link_anfordern(&st, "r@example.test", "192.0.2.1", t0())
+        .await
+        .unwrap()
+        .unwrap();
+    let (l2, _) = benutzer::link_pruefen(&st, &t2, t0()).await.unwrap();
+    let o = passkey::registrierung_beginnen(&st, &rp, id, Some(l2), t0())
+        .await
+        .unwrap();
+    let c = neu.erzeugen(&o);
+    abgelehnt(passkey::registrierung_pruefen(&st, &rp, id, None, &c, t0()).await);
+    // Gesperrt: Link gilt nicht mehr.
+    let chef = person(&st, "chef@example.test", "Chef", &["Verwaltung"]).await;
+    benutzer::sperren(&st, id, Some(chef), t0()).await.unwrap();
+    assert!(benutzer::link_pruefen(&st, &t2, t0()).await.is_err());
+}
+
+#[tokio::test]
+async fn neuer_benutzer_richtet_passkey_ueber_einladung_ein() {
+    let st = testdb::fresh().await;
+    let rp = rp();
+    let chef = person(&st, "chef@example.test", "Chef", &["Verwaltung"]).await;
+    let (id, token) = benutzer::anlegen(
+        &st,
+        "neu@example.test",
+        "Neu",
+        &["Adresspflege"],
+        Some(chef),
+        benutzer::einladung_ttl(),
+        t0(),
+    )
+    .await
+    .unwrap();
+    let b = benutzer::benutzer(&st, id).await.unwrap();
+    assert!(!b.eingerichtet, "Einladung offen");
+    // Einladung gilt 48 Stunden.
+    assert!(
+        benutzer::link_pruefen(&st, &token, t0() + Duration::hours(47))
+            .await
+            .is_ok()
+    );
+    let mut g = testgeraet::Geraet::neu(&rp.origin);
+    testgeraet::einrichten(&st, &rp, &mut g, &token, t0()).await;
+    assert!(benutzer::benutzer(&st, id).await.unwrap().eingerichtet);
+    assert_eq!(
+        testgeraet::anmelden(&st, &rp, &mut g, t0()).await.unwrap(),
+        id
+    );
+    // Doppelte Adresse.
+    let e = benutzer::anlegen(
+        &st,
+        "NEU@example.test",
+        "X",
+        &[],
+        Some(chef),
+        benutzer::einladung_ttl(),
+        t0(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(e, StoreError::State(_)));
+    // Protokoll ohne Adressen.
+    let log = benutzer::protokoll(&st, 50).await.unwrap();
+    assert!(
+        log.iter()
+            .any(|z| z.action == "benutzer.anlegen" && z.user_id == Some(chef))
+    );
+    assert!(
+        log.iter()
+            .any(|z| z.action == "benutzer.einrichten" && z.user_id == Some(id))
+    );
+    assert!(log.iter().all(|z| !z.details.contains("@")));
+}
+
+#[tokio::test]
+async fn mehrere_passkeys_letzter_bleibt() {
+    let st = testdb::fresh().await;
+    let rp = rp();
+    let (id, mut g) =
+        testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
+    let (andere, _) =
+        testgeraet::person(&st, &rp, "b@example.test", "B", &["Verwaltung"], t0()).await;
+    // Zweiter Passkey aus der Sitzung (ohne Link).
+    let o = passkey::registrierung_beginnen(&st, &rp, id, None, t0())
+        .await
+        .unwrap();
+    assert_eq!(o["excludeCredentials"].as_array().unwrap().len(), 1);
+    assert_eq!(o["authenticatorSelection"]["userVerification"], "required");
+    let c = g.erzeugen(&o);
+    let neu = passkey::registrierung_pruefen(&st, &rp, id, None, &c, t0())
+        .await
+        .unwrap();
+    let zweiter = passkey::hinzufuegen(&st, &neu, "  Handy  ", t0())
+        .await
+        .unwrap();
+    // Derselbe Passkey nicht zweimal.
+    assert!(matches!(
+        passkey::hinzufuegen(&st, &neu, "nochmal", t0()).await,
+        Err(StoreError::State(_))
+    ));
+    let l = passkey::liste(&st, id).await.unwrap();
+    assert_eq!(
+        l.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+        ["Testgerät", "Handy"]
+    );
+    assert_eq!(
+        testgeraet::anmelden(&st, &rp, &mut g, t0()).await.unwrap(),
+        id
+    );
+    // Umbenennen: Länge geprüft, fremde Passkeys unerreichbar.
+    passkey::umbenennen(&st, id, zweiter, "Handy privat", t0())
+        .await
+        .unwrap();
+    assert!(matches!(
+        passkey::umbenennen(&st, id, zweiter, &"x".repeat(65), t0()).await,
+        Err(StoreError::State(_))
+    ));
+    assert!(matches!(
+        passkey::umbenennen(&st, andere, zweiter, "meins", t0()).await,
+        Err(StoreError::NotFound)
+    ));
+    assert!(matches!(
+        passkey::entfernen(&st, andere, zweiter, t0()).await,
+        Err(StoreError::NotFound)
+    ));
+    // Entfernen geht, bis einer übrig ist.
+    let erster = l[0].id;
+    passkey::entfernen(&st, id, erster, t0()).await.unwrap();
+    match passkey::entfernen(&st, id, zweiter, t0()).await {
+        Err(StoreError::State(t)) => assert_eq!(t, passkey::LETZTER),
+        other => panic!("letzter Passkey: {other:?}"),
+    }
+    assert_eq!(passkey::liste(&st, id).await.unwrap().len(), 1);
+    // Der entfernte Passkey meldet nicht mehr an, der verbliebene schon.
+    let o = passkey::anmeldung_beginnen(&st, &rp, t0()).await.unwrap();
+    let c = g.holen_mit(0, &o);
+    abgelehnt(passkey::anmeldung_pruefen(&st, &rp, &c, t0()).await);
+    assert_eq!(
+        testgeraet::anmelden(&st, &rp, &mut g, t0()).await.unwrap(),
+        id
     );
 }
 
 #[tokio::test]
 async fn ohne_gruppe_keine_rechte() {
     let st = testdb::fresh().await;
-    let id = benutzer::anlegen_mit_passwort(&st, "leer@example.test", "Leer", PW, &[])
-        .await
-        .unwrap();
+    let id = person(&st, "leer@example.test", "Leer", &[]).await;
     assert!(benutzer::rechte(&st, id).await.unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn letzter_verwalter_nicht_sperrbar() {
     let st = testdb::fresh().await;
-    let a = benutzer::anlegen_mit_passwort(&st, "a@example.test", "A", PW, &["Verwaltung"])
-        .await
-        .unwrap();
+    let a = person(&st, "a@example.test", "A", &["Verwaltung"]).await;
     let e = benutzer::sperren(&st, a, Some(a), t0()).await.unwrap_err();
     assert!(matches!(e, StoreError::State(_)), "{e}");
     assert!(benutzer::aktiv(&st, a).await.unwrap());
@@ -117,9 +400,7 @@ async fn letzter_verwalter_nicht_sperrbar() {
         .unwrap_err();
     assert!(matches!(e, StoreError::State(_)), "{e}");
 
-    let b = benutzer::anlegen_mit_passwort(&st, "b@example.test", "B", PW, &["Verwaltung"])
-        .await
-        .unwrap();
+    let b = person(&st, "b@example.test", "B", &["Verwaltung"]).await;
     benutzer::sperren(&st, a, Some(b), t0()).await.unwrap();
     assert!(!benutzer::aktiv(&st, a).await.unwrap());
     let e = benutzer::sperren(&st, b, Some(b), t0()).await.unwrap_err();
@@ -138,9 +419,7 @@ async fn unbekanntes_recht_abgelehnt() {
 #[tokio::test]
 async fn sitzung_laeuft_ab_und_endet() {
     let st = testdb::fresh().await;
-    let id = benutzer::anlegen_mit_passwort(&st, "s@example.test", "S", PW, &["Verwaltung"])
-        .await
-        .unwrap();
+    let id = person(&st, "s@example.test", "S", &["Verwaltung"]).await;
     let (token, csrf) = benutzer::sitzung_anlegen(&st, id, "192.0.2.1", t0())
         .await
         .unwrap();
@@ -190,120 +469,4 @@ async fn sitzung_laeuft_ab_und_endet() {
             .is_none()
     );
     assert!(benutzer::sitzung(&st, "", t0()).await.unwrap().is_none());
-}
-
-#[tokio::test]
-async fn reset_link_einmal_60_minuten_und_beendet_sitzungen() {
-    let st = testdb::fresh().await;
-    let id = benutzer::anlegen_mit_passwort(&st, "r@example.test", "R", PW, &["Verwaltung"])
-        .await
-        .unwrap();
-    let (sitzung, _) = benutzer::sitzung_anlegen(&st, id, "192.0.2.1", t0())
-        .await
-        .unwrap();
-    assert!(
-        benutzer::reset_anfordern(&st, "niemand@example.test", "192.0.2.1", t0())
-            .await
-            .unwrap()
-            .is_none()
-    );
-    let (b, token) = benutzer::reset_anfordern(&st, "R@example.test", "192.0.2.1", t0())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(b.id, id);
-    // Zu kurzes Passwort.
-    let e = benutzer::reset_einloesen(&st, &token, "kurz", t0())
-        .await
-        .unwrap_err();
-    assert!(matches!(e, StoreError::State(_)));
-    // Abgelaufen nach 60 Minuten.
-    let e = benutzer::reset_einloesen(
-        &st,
-        &token,
-        "neues-langes-passwort",
-        t0() + Duration::minutes(61),
-    )
-    .await
-    .unwrap_err();
-    assert!(matches!(e, StoreError::Expired));
-    let (_, token) = benutzer::reset_anfordern(&st, "r@example.test", "192.0.2.1", t0())
-        .await
-        .unwrap()
-        .unwrap();
-    benutzer::reset_einloesen(
-        &st,
-        &token,
-        "neues-langes-passwort",
-        t0() + Duration::minutes(59),
-    )
-    .await
-    .unwrap();
-    assert!(
-        benutzer::sitzung(&st, &sitzung, t0() + Duration::minutes(59))
-            .await
-            .unwrap()
-            .is_none()
-    );
-    assert!(
-        benutzer::pruefe_passwort(&st, "r@example.test", "neues-langes-passwort")
-            .await
-            .unwrap()
-            .is_some()
-    );
-    // Einmal verwendbar.
-    let e = benutzer::reset_einloesen(
-        &st,
-        &token,
-        "noch-ein-passwort-1",
-        t0() + Duration::minutes(59),
-    )
-    .await
-    .unwrap_err();
-    assert!(matches!(e, StoreError::NotFound));
-}
-
-#[tokio::test]
-async fn neuer_benutzer_ohne_passwort_bekommt_link() {
-    let st = testdb::fresh().await;
-    let chef =
-        benutzer::anlegen_mit_passwort(&st, "chef@example.test", "Chef", PW, &["Verwaltung"])
-            .await
-            .unwrap();
-    let (id, token) = benutzer::anlegen(
-        &st,
-        "neu@example.test",
-        "Neu",
-        &["Adresspflege"],
-        Some(chef),
-        t0(),
-    )
-    .await
-    .unwrap();
-    assert!(
-        benutzer::pruefe_passwort(&st, "neu@example.test", "")
-            .await
-            .unwrap()
-            .is_none()
-    );
-    benutzer::reset_einloesen(&st, &token, "mein-eigenes-passwort", t0())
-        .await
-        .unwrap();
-    let b = benutzer::pruefe_passwort(&st, "neu@example.test", "mein-eigenes-passwort")
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(b.id, id);
-    // Doppelte Adresse.
-    let e = benutzer::anlegen(&st, "NEU@example.test", "X", &[], Some(chef), t0())
-        .await
-        .unwrap_err();
-    assert!(matches!(e, StoreError::State(_)));
-    // Protokoll ohne Adressen.
-    let log = benutzer::protokoll(&st, 50).await.unwrap();
-    assert!(
-        log.iter()
-            .any(|z| z.action == "benutzer.anlegen" && z.user_id == Some(chef))
-    );
-    assert!(log.iter().all(|z| !z.details.contains("@")));
 }

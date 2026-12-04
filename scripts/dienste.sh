@@ -50,7 +50,8 @@ app_start() {
   shift 2
   local port
   port=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
-  BASE=http://127.0.0.1:$port
+  # localhost statt IP: Passkeys (WebAuthn) brauchen einen Namen.
+  BASE=http://localhost:$port
   env -i PATH="$PATH" "$@" \
     NEWSLETTER_LISTEN=127.0.0.1:$port \
     DATABASE_URL="$APP_DB_URL" \

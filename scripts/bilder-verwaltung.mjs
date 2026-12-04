@@ -15,7 +15,6 @@ mkdirSync(OUT, { recursive: true });
 const DESKTOP = { width: 1440, height: 900 };
 const HANDY = { width: 390, height: 844 };
 const CHEF = 'chef@example.test';
-const PW = 'ein-langes-bilder-passwort';
 const browser = await chromium.launch();
 
 async function mail(to, subject) {
@@ -36,15 +35,37 @@ function link(text, path) {
 }
 
 // ---------------------------------------------------------------- Testdaten
-const daten = await browser.newContext({ extraHTTPHeaders: { Origin: BASE } });
+/** Virtueller Authenticator (CDP WebAuthn) für eine Seite, wie ein Gerät mit Fingerabdruck. */
+async function authenticator(p, schluessel = [], geprueft = true) {
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: geprueft,
+      automaticPresenceSimulation: true,
+    },
+  });
+  for (const credential of schluessel) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+  return async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials;
+}
+
+// Erster Verwalter richtet über den Link vom Server seinen Passkey ein (wie auf dem Server).
+const daten = await browser.newContext();
+const ersteSeite = await daten.newPage();
+const chefSchluessel = await authenticator(ersteSeite);
+await ersteSeite.goto(VERWALTER_LINK);
+await ersteSeite.getByLabel('Name für dieses Gerät').fill('Büro-PC');
+await ersteSeite.getByRole('button', { name: 'Passkey einrichten' }).click();
+await ersteSeite.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+const CHEF_PASSKEY = await chefSchluessel();
 const rq = daten.request;
-const token = new URL(VERWALTER_LINK).searchParams.get('token');
-let r = await rq.post(`${BASE}/verwaltung/api/passwort`, { data: { token, passwort: PW } });
-if (!r.ok()) throw new Error(`Passwort setzen: ${r.status()}`);
-r = await rq.post(`${BASE}/verwaltung/api/anmelden`, { data: { email: CHEF, passwort: PW } });
-const { csrf } = await r.json();
+const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
 const post = async (pfad, data = {}) => {
-  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf } });
+  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE } });
   if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
   return a.json();
 };
@@ -55,10 +76,10 @@ for (const [i, n] of leser.entries()) {
   const email = `${n}@example.test`;
   await rq.post(`${BASE}/api/anmelden`, {
     data: { email, einwilligung: true, quelle: 'website' },
-    headers: { 'X-Forwarded-For': `198.51.100.${i + 10}` },
+    headers: { 'X-Forwarded-For': `198.51.100.${i + 10}`, Origin: BASE },
   });
   const l = new URL(link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen'));
-  await rq.post(`${BASE}/api/bestaetigen`, { data: { token: l.searchParams.get('token') }, headers: { 'X-Forwarded-For': `198.51.100.${i + 10}` } });
+  await rq.post(`${BASE}/api/bestaetigen`, { data: { token: l.searchParams.get('token') }, headers: { 'X-Forwarded-For': `198.51.100.${i + 10}`, Origin: BASE } });
 }
 // Mailchimp-Import (angemeldet, abgemeldet, bereinigt).
 const datei = (art, name) => ({ art, name, inhalt: readFileSync(join(FIXTURES, name), 'utf8') });
@@ -89,7 +110,35 @@ const v2 = await post('versaende', {
 });
 // Zweiter Benutzer mit offener Einladung.
 await post('benutzer', { name: 'Paula Pflege', email: 'paula.pflege@example.test', gruppen: ['Adresspflege'] });
+const PAULA_LINK = link(await mail('paula.pflege@example.test', 'Zugang'), '/verwaltung/einrichten');
+// Zweiter Passkey des Chefs (Sicherheitsschlüssel), damit die Konto-Seite eine Liste zeigt.
+const zweitSeite = await daten.newPage();
+await authenticator(zweitSeite);
+await zweitSeite.goto(`${BASE}/verwaltung/konto`);
+await zweitSeite.getByRole('button', { name: 'Passkey hinzufügen' }).click();
+await zweitSeite.getByRole('dialog').getByLabel('Name für dieses Gerät').fill('Sicherheitsschlüssel');
+await zweitSeite.getByRole('dialog').getByRole('button', { name: 'Passkey anlegen' }).click();
+await zweitSeite.getByText('Passkey „Sicherheitsschlüssel“ ist angelegt.').waitFor();
+await zweitSeite.close();
+await ersteSeite.close();
 const zustand = await daten.storageState();
+// Ein Assistent meldet sich an (wie Claude beim Eintragen der Connector-URL).
+const client = await (
+  await fetch(`${BASE}/oauth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_name: 'Claude', redirect_uris: ['https://claude.example.test/callback'] }),
+  })
+).json();
+const ASSISTENT_URL = `${BASE}/oauth/authorize?${new URLSearchParams({
+  response_type: 'code',
+  client_id: client.client_id,
+  redirect_uri: 'https://claude.example.test/callback',
+  code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+  code_challenge_method: 'S256',
+  resource: `${BASE}/mcp`,
+  state: 'bild',
+})}`;
 
 // ---------------------------------------------------------------- Bilder
 const geraete = { desktop: DESKTOP, handy: HANDY };
@@ -127,12 +176,36 @@ const h1 = (p, t) => p.locator('h1').filter({ hasText: t }).first().waitFor();
 for (const modus of Object.keys(modi)) {
   for (const geraet of Object.keys(geraete)) {
     const aus = await kontext(modus, geraet, false);
+    // Anmelden ohne Passwort; abgebrochene Prüfung am Gerät (Fingerabdruck nicht erkannt).
+    await authenticator(aus, CHEF_PASSKEY, false);
     await aus.goto(`${BASE}/verwaltung`);
     await aus.getByRole('heading', { name: 'Anmelden' }).waitFor();
     await bild(aus, 'anmelden', modus, geraet);
-    await aus.goto(`${BASE}/verwaltung/passwort?token=abgelaufen-oder-falsch`);
+    await aus.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
+    await aus.getByText('Der Vorgang wurde abgebrochen').waitFor();
+    await bild(aus, 'anmelden-abgebrochen', modus, geraet);
+    await aus.getByRole('button', { name: 'Kein Passkey zur Hand?' }).click();
+    await aus.getByRole('heading', { name: 'Kein Passkey zur Hand' }).waitFor();
+    await bild(aus, 'kein-passkey', modus, geraet);
+    // Bestätigung nach „Link anfordern“: immer dieselbe Antwort, auch für unbekannte Adressen (es geht keine Mail hinaus).
+    await aus.getByLabel('E-Mail-Adresse').fill('niemand@example.test');
+    await aus.getByRole('button', { name: 'Link anfordern' }).click();
+    await aus.getByText('Wenn die Adresse einen Zugang hat', { exact: false }).waitFor();
+    await bild(aus, 'link-angefordert', modus, geraet);
+    // Einladung öffnen (das Ansehen verbraucht den Link nicht) und ungültiger Link.
+    await aus.goto(PAULA_LINK);
+    await aus.getByRole('heading', { name: 'Willkommen, Paula Pflege' }).waitFor();
+    await bild(aus, 'einrichten', modus, geraet);
+    await aus.goto(`${BASE}/verwaltung/einrichten?token=abgelaufen-oder-falsch`);
     await aus.getByRole('heading', { name: 'Link nicht gültig' }).waitFor();
-    await bild(aus, 'passwort-link-ungueltig', modus, geraet);
+    await bild(aus, 'einrichten-link-ungueltig', modus, geraet);
+    // Anmeldeseite des Assistenten (OAuth), ebenfalls nur per Passkey.
+    await aus.goto(ASSISTENT_URL);
+    await aus.getByRole('heading', { name: 'Assistent verbinden' }).waitFor();
+    await bild(aus, 'assistent-verbinden', modus, geraet);
+    await aus.getByRole('button', { name: 'Mit Passkey anmelden und verbinden' }).click();
+    await aus.getByText('Der Vorgang wurde abgebrochen').waitFor();
+    await bild(aus, 'assistent-abgebrochen', modus, geraet);
     await aus.context().close();
 
     const p = await kontext(modus, geraet, true);
@@ -171,12 +244,55 @@ for (const modus of Object.keys(modi)) {
     await p.getByRole('dialog').waitFor();
     await bild(p, 'darstellung', modus, geraet, false);
     await p.keyboard.press('Escape');
+    await p.goto(`${BASE}/verwaltung/konto`);
+    await h1(p, 'Konto');
+    await p.getByRole('button', { name: 'Passkey hinzufügen' }).click();
+    await p.getByRole('dialog').waitFor();
+    await bild(p, 'passkey-hinzufuegen', modus, geraet, false);
+    await p.keyboard.press('Escape');
+    await p.getByRole('button', { name: 'Passkey Sicherheitsschlüssel entfernen' }).click();
+    await p.getByRole('dialog').waitFor();
+    await bild(p, 'passkey-entfernen', modus, geraet, false);
+    await p.keyboard.press('Escape');
     if (geraet === 'handy') {
       await p.getByRole('button', { name: 'Navigation öffnen' }).click();
       await p.getByRole('navigation', { name: 'Hauptnavigation' }).waitFor();
       await p.waitForTimeout(300);
       await bild(p, 'navigation', modus, geraet, false);
     }
+    await p.context().close();
+  }
+}
+
+// Neue Person richtet ihren Passkey ein: Erfolg und Konto mit genau einem Passkey (nicht entfernbar).
+// Je Ansicht eine eigene Einladung, weil ein Link nur einmal gilt; nach den Personen-Bildern angelegt.
+const neue = {
+  'hell-desktop': ['Paula Pflege', 'paula.pflege@example.test', PAULA_LINK],
+  'dunkel-desktop': ['Tom Theke', 'tom.theke@example.test'],
+  'hell-handy': ['Lea Labor', 'lea.labor@example.test'],
+  'dunkel-handy': ['Ben Empfang', 'ben.empfang@example.test'],
+};
+for (const modus of Object.keys(modi)) {
+  for (const geraet of Object.keys(geraete)) {
+    let [name, email, einladung] = neue[`${modus}-${geraet}`];
+    if (!einladung) {
+      await post('benutzer', { name, email, gruppen: ['Adresspflege'] });
+      einladung = link(await mail(email, 'Zugang'), '/verwaltung/einrichten');
+    }
+    const p = await kontext(modus, geraet, false);
+    await authenticator(p);
+    await p.goto(einladung);
+    await p.getByRole('heading', { name: `Willkommen, ${name}` }).waitFor();
+    await p.getByLabel('Name für dieses Gerät').fill(geraet === 'handy' ? 'iPhone' : 'Büro-PC');
+    await p.getByRole('button', { name: 'Passkey einrichten' }).click();
+    await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+    await bild(p, 'einrichten-erfolg', modus, geraet);
+    await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+    await p.locator('h1').first().waitFor();
+    await p.goto(`${BASE}/verwaltung/konto`);
+    await h1(p, 'Konto');
+    await p.getByText('Ihr einziger Passkey lässt sich nicht entfernen', { exact: false }).waitFor();
+    await bild(p, 'konto-einzeln', modus, geraet);
     await p.context().close();
   }
 }

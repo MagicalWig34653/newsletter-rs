@@ -2,6 +2,7 @@
 import { chromium } from './node_modules/playwright/index.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
+import { createServer as webServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
@@ -36,6 +37,15 @@ const env = {
   NEWSLETTER_REPORT_TO: RUECKMELDUNG,
   RUST_LOG: 'warn',
 };
+// Ablage eines Chats: liefert das Foto (CC0, Handyfoto mit Exif und GPS, siehe scripts/fixtures/LIESMICH.md)
+// unter einem Download-Link aus, wie ihn Chat-Plattformen für Anhänge vergeben.
+const ablage = webServer((req, res) => {
+  if (!req.url.startsWith('/anhang/wartebereich.jpg')) return res.writeHead(404).end();
+  res.writeHead(200, { 'content-type': 'image/jpeg' }).end(readFileSync(join(ROOT, 'scripts/fixtures/foto-wartebereich.jpg')));
+});
+await new Promise((r) => ablage.listen(0, '127.0.0.1', r));
+const ABLAGE = `http://127.0.0.1:${ablage.address().port}`;
+env.NEWSLETTER_FOTO_QUELLEN = ABLAGE;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Das Programm als Dienst; der Abstand zwischen zwei Versanddurchläufen steuert, wann gesendet wird.
@@ -183,9 +193,31 @@ try {
   await werkzeug('newsletter_liste', {});
   await werkzeug('bericht', { id });
 
+  // Stufe 2: Foto aus dem Chat in den nächsten Newsletter.
+  sagt('Hier ist ein Foto von unserem neuen Wartebereich (Foto im Chat). Mach bitte einen Newsletter damit und schick mir eine Test-Mail.');
+  protokoll.push('', '*(Das Foto liegt als Anhang im Chat; der Assistent gibt den Download-Link des Anhangs weiter.)*');
+  const foto = await werkzeug('foto_uebernehmen', {
+    link: `${ABLAGE}/anhang/wartebereich.jpg?gueltig=5min`,
+    beschreibung: 'Der neue Wartebereich mit gepolsterten Stühlen und Bildern an der Wand',
+  });
+  protokoll.push('', '*(Fehlerfall zum Vergleich: ein Link, der inzwischen abgelaufen ist.)*');
+  await werkzeug('foto_uebernehmen', { link: `${ABLAGE}/anhang/abgelaufen.jpg`, beschreibung: 'Wartebereich' }, true);
+  const fotoBetreff = 'Unser neuer Wartebereich';
+  const n = await werkzeug('entwurf_speichern', {
+    betreff: fotoBetreff,
+    text: 'Guten Tag,\n\nunser Wartebereich ist fertig. Wir freuen uns auf Ihren Besuch.\n\nHerzliche Grüße\nBeispielpraxis\n',
+    html: '<h1 style="font-size:22px;color:#0054a3">Unser neuer Wartebereich</h1><p>Guten Tag,</p>' +
+      `<p>unser Wartebereich ist fertig. Wir freuen uns auf Ihren Besuch.</p>${foto.html}` +
+      '<p>Herzliche Grüße<br>Beispielpraxis</p>',
+  });
+  await werkzeug('test_mail_senden', { id: n.id });
+  await bild(await mail(PRUEFER, `[Test] ${fotoBetreff}`), 'test-mail-foto', 'Test-Mail mit Foto aus dem Chat',
+    'Das Foto aus dem Chat steht im Newsletter: richtig herum, so breit wie der Text, gut erkennbar; auf dem Handy passt es in die Breite.');
+
   writeFileSync(join(ROOT, 'docs/abnahme/assistent-ablauf.md'), protokoll.join('\n') + '\n');
 } finally {
   mcp?.kill();
   dienst?.kill();
+  ablage.close();
   await browser.close();
 }

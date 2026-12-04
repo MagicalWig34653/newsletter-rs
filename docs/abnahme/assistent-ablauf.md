@@ -30,7 +30,7 @@ Noch ohne Kontakte:
 
 > Entwurf 1 gespeichert. Als Nächstes eine Test-Mail senden.
 
-**Person:** „An alle senden, Code 175180.“
+**Person:** „An alle senden, Code 232750.“
 
 `freigeben` (abgelehnt):
 
@@ -46,7 +46,7 @@ Noch ohne Kontakte:
 
 > Der Freigabe-Code passt nicht. Er steht oben in der letzten Test-Mail. Noch 4 Versuche möglich.
 
-**Person:** „Vertippt, richtig ist 698450.“
+**Person:** „Vertippt, richtig ist 391513.“
 
 `freigeben`:
 
@@ -89,7 +89,7 @@ Noch ohne Kontakte:
 `newsletter_liste`:
 
 > Die letzten Newsletter, neueste zuerst:
-> - Nr. 1: „Neuigkeiten aus der Beispielpraxis“ – fertig verschickt, angelegt 04.12.2026 07:39 Uhr. Gesendet: 5 von 7, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 2.
+> - Nr. 1: „Neuigkeiten aus der Beispielpraxis“ – fertig verschickt, angelegt 04.12.2026 17:49 Uhr. Gesendet: 5 von 7, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 2.
 
 `bericht`:
 
@@ -97,3 +97,25 @@ Noch ohne Kontakte:
 > - carla@alt.example.test: Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt).
 > - dirk@alt.example.test: Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt).
 > Was tun? Adressen lassen sich hier nicht von Hand eintragen oder ändern. Leser kommen über die Anmeldung auf der Website dazu: Wer den Newsletter mit einer anderen Adresse bekommen möchte, meldet sich dort damit an.
+
+**Person:** „Hier ist ein Foto von unserem neuen Wartebereich (Foto im Chat). Mach bitte einen Newsletter damit und schick mir eine Test-Mail.“
+
+*(Das Foto liegt als Anhang im Chat; der Assistent gibt den Download-Link des Anhangs weiter.)*
+
+`foto_uebernehmen`:
+
+> Foto übernommen (1200 × 675 Pixel, ohne Aufnahmeort und Gerätedaten). Setz dieses html an die passende Stelle im HTML-Teil und speichere mit entwurf_speichern; danach eine neue Test-Mail: <img src="http://127.0.0.1:50927/fotos/86rJ8v3FKMXrdIG97yEDH8iPab8a3_vM-7QQZRCeODI.jpg" alt="Der neue Wartebereich mit gepolsterten Stühlen und Bildern an der Wand" width="600" height="337" style="display:block;width:100%;max-width:600px;height:auto;border:0">
+
+*(Fehlerfall zum Vergleich: ein Link, der inzwischen abgelaufen ist.)*
+
+`foto_uebernehmen` (abgelehnt):
+
+> Der Link zum Foto ist abgelaufen oder ungültig. Hol dir aus dem Chat einen neuen Link zum Anhang und versuch es noch einmal.
+
+`entwurf_speichern`:
+
+> Entwurf 2 gespeichert. Als Nächstes eine Test-Mail senden.
+
+`test_mail_senden`:
+
+> Test-Mail „[Test] Unser neuer Wartebereich“ an pruefer@example.test verschickt. Bei Freigabe geht der Newsletter an 7 angemeldete Empfänger. Oben in der Test-Mail steht der Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an alle ausdrücklich verlangt und dir den Code nennt.

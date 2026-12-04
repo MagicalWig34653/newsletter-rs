@@ -1,5 +1,6 @@
-//! Benutzer der Verwalter-Oberfläche und des Remote-MCP: Gruppen, Rechte, Sitzungen, Passwort-Reset und
-//! Protokoll (Konzept 2.3). Gemeinsame Basis für Browser-Anmeldung und OAuth: ein Benutzer, ein Passwort.
+//! Benutzer der Verwalter-Oberfläche und des Remote-MCP: Gruppen, Rechte, Sitzungen, Einrichtungslinks und
+//! Protokoll (Konzept 2.3). Gemeinsame Basis für Browser-Anmeldung und OAuth: ein Benutzer, seine Passkeys
+//! (`crate::passkey`). Ein Passwort gibt es nicht (Entscheidung 4.12.).
 //!
 //! Rechte sind eine feste Liste im Programm ([`RECHTE`]); welche Gruppe welches Recht hat, steht in der
 //! Datenbank. Ohne Gruppe darf ein Benutzer nichts, ein gesperrter Benutzer ebenfalls nichts. Der letzte
@@ -51,12 +52,15 @@ pub const RECHTE: &[(&str, &str)] = &[
     ),
 ];
 
-/// Mindestlänge eines Passworts.
-pub const PASSWORT_MIN: usize = 12;
-
-/// Gültigkeit eines Reset- bzw. Einladungslinks.
-pub fn reset_ttl() -> Duration {
+/// Gültigkeit eines Einrichtungslinks vom Server (`newsletter benutzer anlegen`) und eines selbst
+/// angeforderten Wiederherstellungslinks.
+pub fn link_ttl() -> Duration {
     Duration::minutes(60)
+}
+
+/// Gültigkeit einer Einladung aus der Oberfläche (die Person liest die Mail vielleicht erst später).
+pub fn einladung_ttl() -> Duration {
+    Duration::hours(48)
 }
 
 /// Sitzung endet nach so langer Untätigkeit.
@@ -82,8 +86,8 @@ pub struct Benutzer {
     pub gesperrt: bool,
     pub letzte_anmeldung: Option<NaiveDateTime>,
     pub angelegt: NaiveDateTime,
-    /// Hat ein Passwort gesetzt (sonst wartet die Einladung).
-    pub passwort_gesetzt: bool,
+    /// Hat mindestens einen Passkey (sonst wartet die Einladung).
+    pub eingerichtet: bool,
     pub gruppen: Vec<String>,
 }
 
@@ -121,45 +125,8 @@ fn sha(token: &str) -> String {
     crate::versand::hex(&Sha256::digest(token.as_bytes()))
 }
 
-fn hash_passwort(pw: &str) -> Result<String, StoreError> {
-    use argon2::password_hash::{PasswordHasher, SaltString};
-    let salt_bytes: [u8; 16] = rand::random();
-    let salt = SaltString::encode_b64(&salt_bytes).map_err(|e| StoreError::State(e.to_string()))?;
-    argon2::Argon2::default()
-        .hash_password(pw.as_bytes(), &salt)
-        .map(|h| h.to_string())
-        .map_err(|e| StoreError::State(e.to_string()))
-}
-
-fn passwort_passt(pw: &str, hash: &str) -> bool {
-    use argon2::password_hash::{PasswordHash, PasswordVerifier};
-    PasswordHash::new(hash).is_ok_and(|h| {
-        argon2::Argon2::default()
-            .verify_password(pw.as_bytes(), &h)
-            .is_ok()
-    })
-}
-
-/// Hash zum Vergleichen, wenn es den Benutzer nicht gibt: gleiche Rechenzeit, verrät nichts.
-fn blind_hash() -> &'static str {
-    static H: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    H.get_or_init(|| hash_passwort("kein-benutzer-hat-dieses-passwort").unwrap_or_default())
-}
-
-fn passwort_regel(pw: &str) -> Result<(), StoreError> {
-    if pw.chars().count() < PASSWORT_MIN {
-        return Err(StoreError::State(format!(
-            "Das Passwort braucht mindestens {PASSWORT_MIN} Zeichen."
-        )));
-    }
-    if pw.len() > 256 {
-        return Err(StoreError::State("Das Passwort ist zu lang.".into()));
-    }
-    Ok(())
-}
-
 const SELECT_BENUTZER: &str = "SELECT u.id, u.email, u.name, u.disabled_at IS NOT NULL AS gesperrt, u.last_login_at, \
-     u.created_at, u.password_hash IS NOT NULL AS gesetzt, \
+     u.created_at, EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id) AS gesetzt, \
      COALESCE((SELECT GROUP_CONCAT(g.name ORDER BY g.name SEPARATOR '\\n') FROM user_group_members m \
        JOIN user_groups g ON g.id = m.group_id WHERE m.user_id = u.id), '') AS gruppen FROM users u";
 
@@ -172,7 +139,7 @@ fn benutzer_aus(r: &sqlx::mysql::MySqlRow) -> Benutzer {
         gesperrt: r.get::<i64, _>("gesperrt") != 0,
         letzte_anmeldung: r.get("last_login_at"),
         angelegt: r.get("created_at"),
-        passwort_gesetzt: r.get::<i64, _>("gesetzt") != 0,
+        eingerichtet: r.get::<i64, _>("gesetzt") != 0,
         gruppen: gruppen
             .split('\n')
             .filter(|s| !s.is_empty())
@@ -198,32 +165,6 @@ pub async fn benutzer(st: &Store, id: u64) -> Result<Benutzer, StoreError> {
         .await?
         .ok_or(StoreError::NotFound)?;
     Ok(benutzer_aus(&r))
-}
-
-/// Prüft Adresse und Passwort. Gesperrte, unbekannte und Benutzer ohne Passwort liefern `None`; für
-/// unbekannte Adressen wird trotzdem ein Hash geprüft, damit die Laufzeit nichts verrät.
-pub async fn pruefe_passwort(
-    st: &Store,
-    email: &str,
-    pw: &str,
-) -> Result<Option<Benutzer>, StoreError> {
-    let row: Option<(u64, Option<String>, Option<NaiveDateTime>)> =
-        sqlx::query_as("SELECT id, password_hash, disabled_at FROM users WHERE email_norm = ?")
-            .bind(crate::store::norm_key(email.trim()))
-            .fetch_optional(st.pool())
-            .await?;
-    let hash = row
-        .as_ref()
-        .and_then(|r| r.1.clone())
-        .unwrap_or_else(|| blind_hash().to_string());
-    let pw = pw.to_string();
-    let ok = tokio::task::spawn_blocking(move || passwort_passt(&pw, &hash))
-        .await
-        .unwrap_or(false);
-    match row {
-        Some((id, Some(_), None)) if ok => Ok(Some(benutzer(st, id).await?)),
-        _ => Ok(None),
-    }
 }
 
 /// Rechte eines Benutzers (leer, wenn gesperrt oder ohne Gruppe), sortiert.
@@ -371,32 +312,35 @@ fn doppelt(e: sqlx::Error) -> StoreError {
     }
 }
 
-async fn reset_eintragen(
+async fn link_eintragen(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     user_id: u64,
     ip: Option<&str>,
+    ttl: Duration,
     now: DateTime<Utc>,
 ) -> Result<String, StoreError> {
     let token = crate::links::new_token();
     sqlx::query(
-        "INSERT INTO password_resets (user_id, token_hash, expires_at, requested_ip) VALUES (?, ?, ?, ?)",
+        "INSERT INTO setup_links (user_id, token_hash, expires_at, requested_ip) VALUES (?, ?, ?, ?)",
     )
     .bind(user_id)
     .bind(sha(&token))
-    .bind(millis(now + reset_ttl()))
+    .bind(millis(now + ttl))
     .bind(ip)
     .execute(&mut **tx)
     .await?;
     Ok(token)
 }
 
-/// Legt einen Benutzer ohne Passwort an und liefert ID und Einladungslink-Token (gleich wie Reset).
+/// Legt einen Benutzer an und liefert ID und das Token seines Einrichtungslinks (`ttl`: [`link_ttl`]
+/// vom Server, [`einladung_ttl`] aus der Oberfläche). Über den Link registriert die Person ihren Passkey.
 pub async fn anlegen(
     st: &Store,
     email: &str,
     name: &str,
     gruppen: &[&str],
     von: Option<u64>,
+    ttl: Duration,
     now: DateTime<Utc>,
 ) -> Result<(u64, String), StoreError> {
     let email = crate::web::normalize_email(email)
@@ -420,12 +364,12 @@ pub async fn anlegen(
             .map_err(doppelt)?
             .last_insert_id();
     mitgliedschaft(&mut tx, id, gruppen).await?;
-    let token = reset_eintragen(&mut tx, id, None, now).await?;
+    let token = link_eintragen(&mut tx, id, None, ttl, now).await?;
     let det = format!("Gruppen: {}", gruppen.join(", "));
     protokollieren(
         &mut *tx,
         von,
-        "web",
+        if von.is_some() { "web" } else { "cli" },
         "benutzer.anlegen",
         ("user", Some(id)),
         &det,
@@ -434,42 +378,6 @@ pub async fn anlegen(
     .await?;
     tx.commit().await?;
     Ok((id, token))
-}
-
-/// Für Tests und das Unterkommando auf dem Server: Benutzer mit Passwort und Gruppen, ohne Mail.
-pub async fn anlegen_mit_passwort(
-    st: &Store,
-    email: &str,
-    name: &str,
-    pw: &str,
-    gruppen: &[&str],
-) -> Result<u64, StoreError> {
-    passwort_regel(pw)?;
-    let email = crate::web::normalize_email(email)
-        .ok_or_else(|| StoreError::State("Bitte eine gültige E-Mail-Adresse eingeben.".into()))?;
-    let hash = hash_passwort(pw)?;
-    let mut tx = st.pool().begin().await?;
-    let id = sqlx::query("INSERT INTO users (email, name, password_hash) VALUES (?, ?, ?)")
-        .bind(&email)
-        .bind(name.trim())
-        .bind(hash)
-        .execute(&mut *tx)
-        .await
-        .map_err(doppelt)?
-        .last_insert_id();
-    mitgliedschaft(&mut tx, id, gruppen).await?;
-    protokollieren(
-        &mut *tx,
-        None,
-        "cli",
-        "benutzer.anlegen",
-        ("user", Some(id)),
-        "",
-        Utc::now(),
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(id)
 }
 
 /// Sperrt einen Benutzer und beendet seine Sitzungen.
@@ -785,9 +693,38 @@ pub async fn sitzung_beenden(st: &Store, token: &str) -> Result<(), StoreError> 
     Ok(())
 }
 
-/// Fordert einen Reset-Link an. `None`, wenn es keinen aktiven Benutzer mit der Adresse gibt (die
-/// Oberfläche antwortet trotzdem gleich).
-pub async fn reset_anfordern(
+/// Neuer Einrichtungslink für einen aktiven Benutzer (Verwalter schickt ihn erneut, z. B. nach Geräteverlust).
+pub async fn link_neu(
+    st: &Store,
+    user_id: u64,
+    von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(Benutzer, String), StoreError> {
+    let b = benutzer(st, user_id).await?;
+    if b.gesperrt {
+        return Err(StoreError::State(
+            "Der Zugang ist gesperrt. Bitte erst entsperren.".into(),
+        ));
+    }
+    let mut tx = st.pool().begin().await?;
+    let token = link_eintragen(&mut tx, user_id, None, einladung_ttl(), now).await?;
+    protokollieren(
+        &mut *tx,
+        von,
+        "web",
+        "benutzer.link",
+        ("user", Some(user_id)),
+        "",
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((b, token))
+}
+
+/// Fordert selbst einen Wiederherstellungslink an. `None`, wenn es keinen aktiven Benutzer mit der Adresse
+/// gibt (die Oberfläche antwortet trotzdem gleich).
+pub async fn link_anfordern(
     st: &Store,
     email: &str,
     ip: &str,
@@ -800,43 +737,65 @@ pub async fn reset_anfordern(
             .await?;
     let Some(id) = id else { return Ok(None) };
     let mut tx = st.pool().begin().await?;
-    let token = reset_eintragen(&mut tx, id, Some(ip), now).await?;
+    let token = link_eintragen(&mut tx, id, Some(ip), link_ttl(), now).await?;
     tx.commit().await?;
     Ok(Some((benutzer(st, id).await?, token)))
 }
 
-/// Löst einen Reset- oder Einladungslink ein: setzt das Passwort, beendet alle Sitzungen.
-pub async fn reset_einloesen(
+/// Prüft einen Einrichtungslink, ohne ihn zu verbrauchen; liefert Link-ID und Benutzer.
+pub async fn link_pruefen(
     st: &Store,
     token: &str,
-    pw: &str,
+    now: DateTime<Utc>,
+) -> Result<(u64, Benutzer), StoreError> {
+    let row: Option<(u64, u64, NaiveDateTime)> = sqlx::query_as(
+        "SELECT l.id, l.user_id, l.expires_at FROM setup_links l JOIN users u ON u.id = l.user_id \
+         WHERE l.token_hash = ? AND l.used_at IS NULL AND u.disabled_at IS NULL",
+    )
+    .bind(sha(token))
+    .fetch_optional(st.pool())
+    .await?;
+    match row {
+        None => Err(StoreError::NotFound),
+        Some((_, _, e)) if millis(now) > e => Err(StoreError::Expired),
+        Some((lid, uid, _)) => Ok((lid, benutzer(st, uid).await?)),
+    }
+}
+
+/// Löst einen Einrichtungslink ein: speichert den geprüften Passkey, verbraucht den Link und beendet
+/// alle Sitzungen des Benutzers (wie früher beim Passwort-Reset). Liefert die Benutzer-ID.
+pub async fn einrichten(
+    st: &Store,
+    token: &str,
+    neu: &crate::passkey::Neu,
+    name: &str,
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
-    passwort_regel(pw)?;
     let mut tx = st.pool().begin().await?;
     let row: Option<(u64, u64, NaiveDateTime)> = sqlx::query_as(
-        "SELECT r.id, r.user_id, r.expires_at FROM password_resets r JOIN users u ON u.id = r.user_id \
-         WHERE r.token_hash = ? AND r.used_at IS NULL AND u.disabled_at IS NULL FOR UPDATE",
+        "SELECT l.id, l.user_id, l.expires_at FROM setup_links l JOIN users u ON u.id = l.user_id \
+         WHERE l.token_hash = ? AND l.used_at IS NULL AND u.disabled_at IS NULL FOR UPDATE",
     )
     .bind(sha(token))
     .fetch_optional(&mut *tx)
     .await?;
-    let (rid, uid, exp) = row.ok_or(StoreError::NotFound)?;
+    let (lid, uid, exp) = row.ok_or(StoreError::NotFound)?;
     if millis(now) > exp {
         return Err(StoreError::Expired);
     }
-    let pw = pw.to_string();
-    let hash = tokio::task::spawn_blocking(move || hash_passwort(&pw))
-        .await
-        .map_err(|e| StoreError::State(e.to_string()))??;
-    sqlx::query("UPDATE password_resets SET used_at = ? WHERE id = ?")
+    if uid != neu.user_id {
+        return Err(StoreError::NotFound);
+    }
+    sqlx::query("UPDATE setup_links SET used_at = ? WHERE id = ?")
         .bind(millis(now))
-        .bind(rid)
+        .bind(lid)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
-        .bind(hash)
-        .bind(uid)
+    let pid = crate::passkey::speichern(&mut tx, neu, name, now).await?;
+    // Einrichten meldet gleich an: Das ist die erste Benutzung dieses Passkeys.
+    sqlx::query("UPDATE passkeys SET last_used_at = ? WHERE id = ?")
+        .bind(millis(now))
+        .bind(pid)
         .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM sessions WHERE user_id = ?")
@@ -847,7 +806,7 @@ pub async fn reset_einloesen(
         &mut *tx,
         Some(uid),
         "web",
-        "benutzer.passwort",
+        "benutzer.einrichten",
         ("user", Some(uid)),
         "",
         now,
@@ -855,20 +814,4 @@ pub async fn reset_einloesen(
     .await?;
     tx.commit().await?;
     Ok(uid)
-}
-
-/// Prüft einen Reset-Link, ohne ihn zu verbrauchen.
-pub async fn reset_pruefen(st: &Store, token: &str, now: DateTime<Utc>) -> Result<(), StoreError> {
-    let exp: Option<NaiveDateTime> = sqlx::query_scalar(
-        "SELECT r.expires_at FROM password_resets r JOIN users u ON u.id = r.user_id \
-         WHERE r.token_hash = ? AND r.used_at IS NULL AND u.disabled_at IS NULL",
-    )
-    .bind(sha(token))
-    .fetch_optional(st.pool())
-    .await?;
-    match exp {
-        None => Err(StoreError::NotFound),
-        Some(e) if millis(now) > e => Err(StoreError::Expired),
-        Some(_) => Ok(()),
-    }
 }

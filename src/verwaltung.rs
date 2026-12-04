@@ -34,15 +34,33 @@ pub(crate) fn routes(app: Arc<App>) -> Router<Arc<App>> {
         .route("/verwaltung/thema.js", get(thema_js))
         .route("/verwaltung/{*rest}", get(spa))
         .route("/verwaltung/api/sitzung", get(sitzung))
+        .route("/verwaltung/api/passkey/optionen", post(passkey_optionen))
         .route("/verwaltung/api/anmelden", post(anmelden))
         .route("/verwaltung/api/abmelden", post(abmelden))
+        .route("/verwaltung/api/link-anfordern", post(link_anfordern))
         .route(
-            "/verwaltung/api/passwort-vergessen",
-            post(passwort_vergessen),
+            "/verwaltung/api/einrichten",
+            get(einrichten_pruefen).post(einrichten),
         )
         .route(
-            "/verwaltung/api/passwort",
-            get(passwort_pruefen).post(passwort_setzen),
+            "/verwaltung/api/einrichten/optionen",
+            post(einrichten_optionen),
+        )
+        .route(
+            "/verwaltung/api/konto/passkeys",
+            get(konto_passkeys).post(konto_passkey_anlegen),
+        )
+        .route(
+            "/verwaltung/api/konto/passkeys/optionen",
+            post(konto_passkey_optionen),
+        )
+        .route(
+            "/verwaltung/api/konto/passkeys/{id}/name",
+            post(konto_passkey_name),
+        )
+        .route(
+            "/verwaltung/api/konto/passkeys/{id}/entfernen",
+            post(konto_passkey_entfernen),
         )
         .route("/verwaltung/api/uebersicht", get(uebersicht))
         .route(
@@ -84,6 +102,7 @@ pub(crate) fn routes(app: Arc<App>) -> Router<Arc<App>> {
             "/verwaltung/api/benutzer",
             get(benutzer_liste).post(benutzer_anlegen),
         )
+        .route("/verwaltung/api/benutzer/{id}/link", post(benutzer_link))
         .route(
             "/verwaltung/api/benutzer/{id}/sperren",
             post(benutzer_sperren),
@@ -291,48 +310,62 @@ async fn sitzung(State(a): St, h: HeaderMap) -> Response {
     ok(sitzung_json(&a, &s))
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct Anmeldung {
-    email: String,
-    passwort: String,
+/// Gleiche Antwort für jede gescheiterte Anmeldung; der Grund steht nur im Log.
+const ABGELEHNT: &str = "Die Anmeldung hat nicht geklappt. Bitte noch einmal versuchen.";
+
+/// Passkey-Einstellungen oder `503`, wenn die öffentliche Adresse keine RP-ID hergibt.
+fn rp(a: &App) -> Result<&crate::passkey::Rp, Response> {
+    a.o.passkey.as_ref().ok_or_else(|| {
+        api(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"fehler": "Die Anmeldung mit Passkey ist auf diesem Server nicht eingerichtet. \
+                    Bitte die Verwaltung des Servers fragen (öffentliche Adresse mit https).",
+                   "passkeys": "aus"}),
+        )
+    })
 }
 
-async fn anmelden(
-    State(a): St,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    h: HeaderMap,
-    body: Bytes,
-) -> Response {
-    if let Err(r) = json_vom_eigenen_ursprung(&a, &h) {
-        return r;
-    }
+macro_rules! rp {
+    ($a:expr) => {
+        match rp(&$a) {
+            Ok(r) => r,
+            Err(r) => return r,
+        }
+    };
+}
+
+/// Anfragen der Anmeldung ohne Sitzung: eigener Ursprung, JSON, höchstens 10 je Minute und IP.
+fn anmeldetor(a: &App, peer: SocketAddr, h: &HeaderMap, wofuer: &str) -> Result<String, Response> {
+    json_vom_eigenen_ursprung(a, h)?;
     let now = (a.o.clock)();
-    let ip = client_ip(&h, peer, &a.o.trusted_proxies);
-    // Eigene Grenze für Anmeldungen: 10 Versuche je Minute und Adresse.
+    let ip = client_ip(h, peer, &a.o.trusted_proxies);
     if !a.allow_n(
-        &format!("anmelden:{}", limit_key(&ip)),
+        &format!("{wofuer}:{}", limit_key(&ip)),
         10,
         chrono::Duration::minutes(1),
         now,
     ) {
-        return fehler(
+        return Err(fehler(
             StatusCode::TOO_MANY_REQUESTS,
             "Zu viele Versuche. Bitte in einer Minute noch einmal versuchen.",
-        );
+        ));
     }
-    let b: Anmeldung = koerper!(body);
-    let b_ = match benutzer::pruefe_passwort(&a.o.store, &b.email, &b.passwort).await {
-        Ok(Some(b)) => b,
-        Ok(None) => {
-            return fehler(
-                StatusCode::UNAUTHORIZED,
-                "Adresse oder Passwort stimmen nicht.",
-            );
+    Ok(ip)
+}
+
+macro_rules! anmeldetor {
+    ($a:expr, $peer:expr, $h:expr, $wofuer:expr) => {
+        match anmeldetor(&$a, $peer, &$h, $wofuer) {
+            Ok(ip) => ip,
+            Err(r) => return r,
         }
-        Err(e) => return failure("Anmeldung prüfen", e),
     };
-    let (token, _) = match benutzer::sitzung_anlegen(&a.o.store, b_.id, &ip, now).await {
+}
+
+/// Neue Sitzung samt Cookie als Antwort.
+async fn mit_sitzung(a: &App, uid: u64, ip: &str) -> Response {
+    let now = (a.o.clock)();
+    let (token, _) = match benutzer::sitzung_anlegen(&a.o.store, uid, ip, now).await {
         Ok(t) => t,
         Err(e) => return failure("Sitzung anlegen", e),
     };
@@ -346,12 +379,50 @@ async fn anmelden(
     } else {
         ""
     };
-    let mut r = ok(sitzung_json(&a, &s));
+    let mut r = ok(sitzung_json(a, &s));
     let c = format!("{COOKIE}={token}; Path=/verwaltung; HttpOnly; SameSite=Strict{secure}");
     if let Ok(v) = HeaderValue::from_str(&c) {
         r.headers_mut().insert(header::SET_COOKIE, v);
     }
     r
+}
+
+async fn passkey_optionen(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+) -> Response {
+    let rp = rp!(a);
+    let _ip = anmeldetor!(a, peer, h, "anmelden-optionen");
+    match crate::passkey::anmeldung_beginnen(&a.o.store, rp, (a.o.clock)()).await {
+        Ok(o) => ok(o),
+        Err(e) => failure("Passkey-Anmeldung beginnen", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Anmeldung {
+    credential: Value,
+}
+
+async fn anmelden(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let rp = rp!(a);
+    let ip = anmeldetor!(a, peer, h, "anmelden");
+    let b: Anmeldung = koerper!(body);
+    match crate::passkey::anmeldung_pruefen(&a.o.store, rp, &b.credential, (a.o.clock)()).await {
+        Ok(uid) => mit_sitzung(&a, uid, &ip).await,
+        Err(crate::passkey::Fehler::Abgelehnt(grund)) => {
+            tracing::info!(event = "verwaltung.anmelden.abgelehnt", %grund);
+            fehler(StatusCode::UNAUTHORIZED, ABGELEHNT)
+        }
+        Err(crate::passkey::Fehler::Store(e)) => failure("Passkey prüfen", e),
+    }
 }
 
 async fn abmelden(State(a): St, h: HeaderMap) -> Response {
@@ -369,27 +440,46 @@ async fn abmelden(State(a): St, h: HeaderMap) -> Response {
     r
 }
 
-fn passwort_mail(sender: &str, to: &str, link: &str, einladung: bool) -> crate::mailer::Mail {
-    let (betreff, einleitung) = if einladung {
-        (
+/// Wofür ein Einrichtungslink verschickt wird.
+#[derive(Clone, Copy)]
+enum LinkArt {
+    /// Neuer Zugang aus der Oberfläche.
+    Einladung,
+    /// Ein Verwalter schickt einen neuen Link (z. B. nach Geräteverlust).
+    Erneut,
+    /// Die Person hat ihn auf der Anmeldeseite selbst angefordert.
+    Wiederherstellung,
+}
+
+fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> crate::mailer::Mail {
+    let (betreff, einleitung, dauer) = match art {
+        LinkArt::Einladung => (
             format!("Ihr Zugang zur Newsletter-Verwaltung von {sender}"),
-            "für Sie wurde ein Zugang zur Newsletter-Verwaltung angelegt. Bitte legen Sie über diesen Link \
-             Ihr Passwort fest:",
-        )
-    } else {
-        (
-            format!("Passwort für die Newsletter-Verwaltung von {sender}"),
-            "Sie (oder jemand mit Ihrer Adresse) haben ein neues Passwort für die Newsletter-Verwaltung \
-             angefordert. Über diesen Link legen Sie es fest:",
-        )
+            "für Sie wurde ein Zugang zur Newsletter-Verwaltung angelegt. Angemeldet wird mit einem Passkey \
+             (Fingerabdruck, Gesichtserkennung oder Geräte-PIN), ein Passwort brauchen Sie nicht. \
+             Über diesen Link richten Sie Ihren Passkey ein:",
+            "48 Stunden",
+        ),
+        LinkArt::Erneut => (
+            format!("Neuer Passkey für die Newsletter-Verwaltung von {sender}"),
+            "die Verwaltung hat Ihnen einen neuen Link geschickt. Über ihn richten Sie auf Ihrem Gerät einen \
+             Passkey ein:",
+            "48 Stunden",
+        ),
+        LinkArt::Wiederherstellung => (
+            format!("Passkey für die Newsletter-Verwaltung von {sender}"),
+            "Sie (oder jemand mit Ihrer Adresse) möchten einen neuen Passkey für die Newsletter-Verwaltung \
+             einrichten. Über diesen Link geht das:",
+            "60 Minuten",
+        ),
     };
     crate::mailer::Mail {
         to: to.to_string(),
         subject: betreff,
         body: format!(
             "Guten Tag,\n\n{einleitung}\n{link}\n\n\
-             Der Link ist 60 Minuten gültig und nur einmal verwendbar. Wenn Sie nichts angefordert haben, \
-             können Sie diese E-Mail ignorieren; Ihr bisheriges Passwort bleibt dann unverändert.\n\n\
+             Der Link ist {dauer} gültig und nur einmal verwendbar. Wenn Sie nichts angefordert haben, \
+             können Sie diese E-Mail ignorieren; Ihre bisherigen Passkeys bleiben dann unverändert.\n\n\
              Freundliche Grüße\n{sender}\n"
         ),
         headers: vec![],
@@ -403,7 +493,8 @@ struct NurEmail {
     email: String,
 }
 
-async fn passwort_vergessen(
+/// „Kein Passkey zur Hand?“: Wiederherstellungslink per Mail; antwortet immer gleich.
+async fn link_anfordern(
     State(a): St,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     h: HeaderMap,
@@ -415,20 +506,25 @@ async fn passwort_vergessen(
     let gleich = || ok(json!({"ergebnis": "gesendet"}));
     let now = (a.o.clock)();
     let ip = client_ip(&h, peer, &a.o.trusted_proxies);
-    if !a.allow(&format!("reset:{}", limit_key(&ip)), now) || !a.allow_mail(now) {
+    if !a.allow(&format!("link:{}", limit_key(&ip)), now) || !a.allow_mail(now) {
         return gleich();
     }
     let b: NurEmail = koerper!(body);
-    match benutzer::reset_anfordern(&a.o.store, &b.email, &ip, now).await {
+    match benutzer::link_anfordern(&a.o.store, &b.email, &ip, now).await {
         Ok(Some((u, token))) => {
-            let link = links::passwort_link(&a.o.public_url, &token);
+            let link = links::einrichten_link(&a.o.public_url, &token);
             a.outbox.send(
-                "Passwort-Mail",
-                passwort_mail(&a.o.sender_name, &u.email, &link, false),
+                "Passkey-Mail",
+                link_mail(
+                    &a.o.sender_name,
+                    &u.email,
+                    &link,
+                    LinkArt::Wiederherstellung,
+                ),
             );
         }
         Ok(None) => {}
-        Err(e) => tracing::error!("Passwort-Reset: {e}"),
+        Err(e) => tracing::error!("Wiederherstellungslink: {e}"),
     }
     gleich()
 }
@@ -439,29 +535,182 @@ struct TokenParam {
     token: String,
 }
 
-async fn passwort_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
-    match benutzer::reset_pruefen(&a.o.store, &q.token, (a.o.clock)()).await {
-        Ok(()) => ok(json!({"ergebnis": "gueltig"})),
-        Err(e) => store_fehler("Link prüfen", e),
+fn link_ungueltig(e: StoreError) -> Response {
+    match e {
+        StoreError::NotFound => fehler(StatusCode::NOT_FOUND, "Der Link ist nicht gültig."),
+        e => store_fehler("Link prüfen", e),
+    }
+}
+
+/// Prüft einen Einrichtungslink (ohne ihn zu verbrauchen) und nennt, für wen er ist.
+async fn einrichten_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
+    match benutzer::link_pruefen(&a.o.store, &q.token, (a.o.clock)()).await {
+        Ok((_, u)) => ok(json!({
+            "ergebnis": "gueltig",
+            "name": u.name,
+            "email": u.email,
+            "eingerichtet": u.eingerichtet,
+            "passkeys": a.o.passkey.is_some(),
+        })),
+        Err(e) => link_ungueltig(e),
     }
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct NeuesPasswort {
+struct Einrichtung {
     token: String,
-    passwort: String,
+    name: String,
+    credential: Value,
 }
 
-async fn passwort_setzen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
-    if let Err(r) = json_vom_eigenen_ursprung(&a, &h) {
-        return r;
+async fn einrichten_optionen(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let rp = rp!(a);
+    let _ip = anmeldetor!(a, peer, h, "einrichten-optionen");
+    let b: Einrichtung = koerper!(body);
+    let now = (a.o.clock)();
+    let (lid, u) = match benutzer::link_pruefen(&a.o.store, &b.token, now).await {
+        Ok(x) => x,
+        Err(e) => return link_ungueltig(e),
+    };
+    match crate::passkey::registrierung_beginnen(&a.o.store, rp, u.id, Some(lid), now).await {
+        Ok(o) => ok(o),
+        Err(e) => store_fehler("Passkey-Einrichtung beginnen", e),
     }
-    let b: NeuesPasswort = koerper!(body);
-    match benutzer::reset_einloesen(&a.o.store, &b.token, &b.passwort, (a.o.clock)()).await {
-        Ok(_) => ok(json!({"ergebnis": "gesetzt"})),
+}
+
+async fn einrichten(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let rp = rp!(a);
+    let ip = anmeldetor!(a, peer, h, "einrichten");
+    let b: Einrichtung = koerper!(body);
+    let now = (a.o.clock)();
+    let (lid, u) = match benutzer::link_pruefen(&a.o.store, &b.token, now).await {
+        Ok(x) => x,
+        Err(e) => return link_ungueltig(e),
+    };
+    let neu = match crate::passkey::registrierung_pruefen(
+        &a.o.store,
+        rp,
+        u.id,
+        Some(lid),
+        &b.credential,
+        now,
+    )
+    .await
+    {
+        Ok(n) => n,
+        Err(crate::passkey::Fehler::Abgelehnt(grund)) => {
+            tracing::info!(event = "verwaltung.einrichten.abgelehnt", %grund);
+            return fehler(
+                StatusCode::BAD_REQUEST,
+                "Der Passkey konnte nicht eingerichtet werden. Bitte noch einmal versuchen.",
+            );
+        }
+        Err(crate::passkey::Fehler::Store(e)) => return failure("Passkey prüfen", e),
+    };
+    match benutzer::einrichten(&a.o.store, &b.token, &neu, &b.name, now).await {
+        Ok(uid) => mit_sitzung(&a, uid, &ip).await,
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-        Err(e) => store_fehler("Passwort setzen", e),
+        Err(e) => link_ungueltig(e),
+    }
+}
+
+// ---------------------------------------------------------------- Konto: eigene Passkeys
+
+async fn konto_passkeys(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, None);
+    match crate::passkey::liste(&a.o.store, s.benutzer.id).await {
+        Ok(l) => ok(json!({"passkeys": l})),
+        Err(e) => failure("Passkeys lesen", e),
+    }
+}
+
+async fn konto_passkey_optionen(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, true, None);
+    let rp = rp!(a);
+    match crate::passkey::registrierung_beginnen(&a.o.store, rp, s.benutzer.id, None, (a.o.clock)())
+        .await
+    {
+        Ok(o) => ok(o),
+        Err(e) => failure("Passkey anlegen beginnen", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NeuerPasskey {
+    name: String,
+    credential: Value,
+}
+
+async fn konto_passkey_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, None);
+    let rp = rp!(a);
+    let b: NeuerPasskey = koerper!(body);
+    let now = (a.o.clock)();
+    let neu = match crate::passkey::registrierung_pruefen(
+        &a.o.store,
+        rp,
+        s.benutzer.id,
+        None,
+        &b.credential,
+        now,
+    )
+    .await
+    {
+        Ok(n) => n,
+        Err(crate::passkey::Fehler::Abgelehnt(grund)) => {
+            tracing::info!(event = "verwaltung.passkey.abgelehnt", %grund);
+            return fehler(
+                StatusCode::BAD_REQUEST,
+                "Der Passkey konnte nicht angelegt werden. Bitte noch einmal versuchen.",
+            );
+        }
+        Err(crate::passkey::Fehler::Store(e)) => return failure("Passkey prüfen", e),
+    };
+    match crate::passkey::hinzufuegen(&a.o.store, &neu, &b.name, now).await {
+        Ok(id) => ok(json!({"id": id})),
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => store_fehler("Passkey speichern", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NurName {
+    name: String,
+}
+
+async fn konto_passkey_name(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, None);
+    let b: NurName = koerper!(body);
+    match crate::passkey::umbenennen(&a.o.store, s.benutzer.id, id, &b.name, (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "umbenannt"})),
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => store_fehler("Passkey umbenennen", e),
+    }
+}
+
+async fn konto_passkey_entfernen(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, None);
+    match crate::passkey::entfernen(&a.o.store, s.benutzer.id, id, (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "entfernt"})),
+        Err(e) => store_fehler("Passkey entfernen", e),
     }
 }
 
@@ -1246,6 +1495,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         &b.name,
         &g,
         Some(s.benutzer.id),
+        benutzer::einladung_ttl(),
         (a.o.clock)(),
     )
     .await
@@ -1255,14 +1505,37 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 .await
                 .map(|u| u.email)
                 .unwrap_or_default();
-            let link = links::passwort_link(&a.o.public_url, &token);
+            let link = links::einrichten_link(&a.o.public_url, &token);
             a.outbox.send(
                 "Einladung",
-                passwort_mail(&a.o.sender_name, &to, &link, true),
+                link_mail(&a.o.sender_name, &to, &link, LinkArt::Einladung),
             );
             ok(json!({"id": id}))
         }
         Err(e) => store_fehler("Benutzer anlegen", e),
+    }
+}
+
+/// Schickt einer Person einen neuen Einrichtungslink (Einladung abgelaufen, Gerät verloren).
+async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    let now = (a.o.clock)();
+    if !a.allow_mail(now) {
+        return fehler(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Gerade gehen zu viele Mails hinaus. Bitte später noch einmal versuchen.",
+        );
+    }
+    match benutzer::link_neu(&a.o.store, id, Some(s.benutzer.id), now).await {
+        Ok((u, token)) => {
+            let link = links::einrichten_link(&a.o.public_url, &token);
+            a.outbox.send(
+                "Einrichtungslink",
+                link_mail(&a.o.sender_name, &u.email, &link, LinkArt::Erneut),
+            );
+            ok(json!({"ergebnis": "gesendet"}))
+        }
+        Err(e) => store_fehler("Link schicken", e),
     }
 }
 

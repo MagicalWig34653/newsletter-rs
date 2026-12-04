@@ -89,6 +89,9 @@ pub struct Config {
     /// Migrationen beim Start einspielen (`NEWSLETTER_MIGRATE_ON_START`, Standard `an`). Im Swarm `aus`:
     /// dort läuft `newsletter migrate` als Einmal-Job vor dem Ausrollen.
     pub migrate_on_start: bool,
+    /// Passkeys (einziger Anmeldeweg); `None`, wenn die öffentliche Adresse keine RP-ID hergibt
+    /// (IP-Adresse oder http außerhalb von localhost) und nichts Abweichendes eingetragen ist.
+    pub passkey: Option<crate::passkey::Rp>,
 }
 
 /// Einstellungen des Newsletter-Versands.
@@ -294,6 +297,20 @@ impl Config {
                 ));
             }
         };
+        let rp_id = get("NEWSLETTER_PASSKEY_RP_ID").filter(|v| !v.trim().is_empty());
+        let rp_origin = get("NEWSLETTER_PASSKEY_ORIGIN").filter(|v| !v.trim().is_empty());
+        let rp = crate::passkey::Rp::neu(
+            &public_url,
+            rp_id.as_deref(),
+            rp_origin.as_deref(),
+            &format!("{sender_name} Newsletter"),
+        );
+        let passkey = match rp {
+            Ok(rp) => Some(rp),
+            // Ausdrücklich eingetragen, aber falsch: nicht starten.
+            Err(e) if rp_id.is_some() || rp_origin.is_some() => return Err(e),
+            Err(_) => None,
+        };
         let database_url = need("DATABASE_URL")?;
         let from = need("SMTP_FROM")?;
         if from.parse::<lettre::Address>().is_err() {
@@ -311,6 +328,7 @@ impl Config {
             sending,
             mcp_http,
             migrate_on_start,
+            passkey,
             smtp: Smtp {
                 host: val("SMTP_HOST", "localhost"),
                 port,

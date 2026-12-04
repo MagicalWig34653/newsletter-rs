@@ -849,9 +849,18 @@ pub fn spawn(
     poll: std::time::Duration,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
+        // Unbenutzte Fotos aus dem Chat räumt derselbe Hintergrundlauf stündlich auf.
+        let mut aufgeraeumt = DateTime::<Utc>::MIN_UTC;
         loop {
-            if let Err(e) = run_once(&store, mailer.as_ref(), &s, Utc::now()).await {
+            let jetzt = Utc::now();
+            if let Err(e) = run_once(&store, mailer.as_ref(), &s, jetzt).await {
                 tracing::error!("Versand: {e}");
+            }
+            if jetzt - aufgeraeumt >= chrono::Duration::hours(1) {
+                aufgeraeumt = jetzt;
+                if let Err(e) = store.fotos_aufraeumen(jetzt - crate::fotos::frist()).await {
+                    tracing::error!("Fotos aufräumen: {e}");
+                }
             }
             tokio::time::sleep(poll).await;
         }
