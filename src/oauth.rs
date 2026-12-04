@@ -467,6 +467,9 @@ fn html_antwort(status: StatusCode, html: String) -> Response {
     let h = r.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    // Bei „no-referrer“ schicken Browser für das Formular `Origin: null` und die Prüfung in `authorize_post`
+    // lehnt ab. „same-origin“ nennt den Ursprung nur der eigenen Seite.
+    h.insert("referrer-policy", HeaderValue::from_static("same-origin"));
     r
 }
 

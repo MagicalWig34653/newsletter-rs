@@ -676,6 +676,9 @@ async fn anmeldeseite_und_falscher_passkey() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert!(r.header("content-type").starts_with("text/html"));
     assert_eq!(r.header("cache-control"), "no-store");
+    // Browser schicken bei „no-referrer“ für Formular-POSTs `Origin: null`; die Prüfung des Ursprungs
+    // beim Abschicken bräuchte dann eine Ausnahme. „same-origin“ verrät nach außen ebenfalls nichts.
+    assert_eq!(r.header("referrer-policy"), "same-origin");
     let csp = r.header("content-security-policy");
     assert!(csp.contains("frame-ancestors 'none'"));
     assert!(!csp.contains("unsafe-inline"), "{csp}");

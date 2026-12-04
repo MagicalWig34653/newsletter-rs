@@ -235,7 +235,11 @@ async fn security_headers(mut res: Response) -> Response {
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
     );
-    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    // Seiten dürfen eine eigene Richtlinie setzen (OAuth-Anmeldung: „same-origin“, sonst schicken Browser beim
+    // Abschicken des Formulars `Origin: null`).
+    if !h.contains_key("referrer-policy") {
+        h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    }
     res
 }
 
