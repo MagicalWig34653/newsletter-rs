@@ -2351,3 +2351,212 @@ async fn x_test_mail_ohne_adresse_und_meldung_in_der_strukturierten_antwort() {
     assert!(!err, "{text}");
     assert_eq!(d["meldung"], json!(text), "{d}");
 }
+
+/// Öffentlicher MCP-Endpunkt: echter OAuth-Ablauf mit Selbstanmeldung des Clients, Anmeldung eines
+/// Benutzers, PKCE-Tausch und Refresh, dann Entwurf, Test-Mail (Mailpit), Freigabe mit dem Code aus der
+/// Test-Mail und Versand an alle. Nur Testdaten.
+#[tokio::test]
+async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
+    use base64::Engine;
+    use sha2::Digest;
+    let pruefer = unique("rmcppruefer");
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+            ("NEWSLETTER_MCP_HTTP", "an"),
+            ("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer),
+        ],
+    )
+    .await;
+    let leser: Vec<String> = (0..2).map(|i| unique(&format!("rmcpleser{i}"))).collect();
+    for e in &leser {
+        app.kontakt(e, "subscribed").await;
+    }
+    let resource = format!("{}/mcp", app.base);
+    let mcp = |token: Option<&str>, msg: Value| {
+        let mut r = app
+            .http
+            .post(&resource)
+            .header("accept", "application/json, text/event-stream")
+            .json(&msg);
+        if let Some(t) = token {
+            r = r.bearer_auth(t);
+        }
+        r.send()
+    };
+
+    // Schnellprobe wie in der Deploy-Anleitung: 401 ohne Token, Metadaten erreichbar.
+    let r = mcp(None, json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
+    let w = r.headers()["www-authenticate"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(w.contains("resource_metadata="), "{w}");
+    let prm: Value = app
+        .get("/.well-known/oauth-protected-resource/mcp")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(prm["resource"], resource);
+    let asm: Value = app
+        .get("/.well-known/oauth-authorization-server")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(asm["issuer"], app.base);
+
+    // Benutzer der Gruppe „Verwaltung“ (hat beide Assistenten-Rechte).
+    let email = unique("rmcpleitung");
+    let pw = "ein-langes-e2e-passwort";
+    newsletter::benutzer::anlegen_mit_passwort(&app.store, &email, "Leitung", pw, &["Verwaltung"])
+        .await
+        .unwrap();
+
+    // Client meldet sich selbst an (wie Claude beim Eintragen der Connector-URL).
+    let redirect = "http://127.0.0.1:9/callback";
+    let reg: Value = app
+        .http
+        .post(asm["registration_endpoint"].as_str().unwrap())
+        .json(&json!({"client_name": "E2E-Client", "redirect_uris": [redirect]}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let client = reg["client_id"].as_str().unwrap().to_string();
+    let verifier = newsletter::links::new_token();
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(sha2::Sha256::digest(verifier.as_bytes()));
+    let params = [
+        ("response_type", "code"),
+        ("client_id", &client),
+        ("redirect_uri", redirect),
+        ("code_challenge", &challenge),
+        ("code_challenge_method", "S256"),
+        ("resource", &resource),
+        ("state", "e2e-state"),
+    ];
+    let seite = app
+        .http
+        .get(asm["authorization_endpoint"].as_str().unwrap())
+        .query(&params)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(seite.status(), 200);
+    let html = seite.text().await.unwrap();
+    assert!(
+        html.contains("E2E-Client") && html.contains("name=\"passwort\""),
+        "{html}"
+    );
+    let mut formular: Vec<(&str, &str)> = params.to_vec();
+    formular.extend([
+        ("email", email.as_str()),
+        ("passwort", pw),
+        ("entscheidung", "zulassen"),
+    ]);
+    let r = app
+        .http
+        .post(asm["authorization_endpoint"].as_str().unwrap())
+        .form(&formular)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 303);
+    let loc = url::Url::parse(r.headers()["location"].to_str().unwrap()).unwrap();
+    let q: std::collections::HashMap<_, _> = loc.query_pairs().into_owned().collect();
+    assert_eq!(q["state"], "e2e-state");
+    let tausch = |extra: Vec<(&'static str, String)>| {
+        let mut f = vec![("client_id", client.clone())];
+        f.extend(extra);
+        app.http
+            .post(asm["token_endpoint"].as_str().unwrap())
+            .form(&f)
+            .send()
+    };
+    let t: Value = tausch(vec![
+        ("grant_type", "authorization_code".into()),
+        ("code", q["code"].clone()),
+        ("redirect_uri", redirect.into()),
+        ("code_verifier", verifier.clone()),
+        ("resource", resource.clone()),
+    ])
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(t["scope"], "assistent.lesen assistent.versenden", "{t}");
+    // Erneuern liefert ein neues Paar; damit geht es weiter.
+    let t: Value = tausch(vec![
+        ("grant_type", "refresh_token".into()),
+        ("refresh_token", t["refresh_token"].as_str().unwrap().into()),
+    ])
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let access = t["access_token"]
+        .as_str()
+        .expect("access_token")
+        .to_string();
+
+    let mut nr = 0;
+    let mut werkzeug = async |name: &str, args: Value| -> (bool, String, Value) {
+        nr += 1;
+        let v: Value = mcp(
+            Some(&access),
+            json!({"jsonrpc": "2.0", "id": nr, "method": "tools/call",
+                   "params": {"name": name, "arguments": args}}),
+        )
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let r = &v["result"];
+        (
+            r["isError"].as_bool().unwrap_or(false),
+            r["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            r["structuredContent"].clone(),
+        )
+    };
+    let betreff = format!("Fernzugang {}", &pruefer[12..18]);
+    let (err, text, d) = werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": betreff, "text": "Guten Tag,\n\nüber den öffentlichen Endpunkt.\n"}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    let id = d["id"].as_u64().expect("ID");
+    let (err, text, _) = werkzeug("test_mail_senden", json!({"id": id})).await;
+    assert!(!err, "{text}");
+    assert!(!text.contains("Freigabe-Code:"), "{text}");
+    let mid = app.mail_id(&pruefer, &format!("[Test] {betreff}")).await;
+    let code = code_aus(&app.mail_text(&mid).await);
+    let (err, text, _) = werkzeug("freigeben", json!({"id": id, "freigabe_code": "000000"})).await;
+    assert!(err, "falscher Code: {text}");
+    let (err, text, d) = werkzeug("freigeben", json!({"id": id, "freigabe_code": code})).await;
+    assert!(!err, "{text}");
+    assert_eq!(d["empfaenger"], 2, "{d}");
+    app.warte_auf_bericht(&id.to_string(), |b| b["sent"] == 2)
+        .await;
+    for e in &leser {
+        let m = app.mails_an(e).await;
+        assert_eq!(m.len(), 1, "{e}: {m:?}");
+    }
+    let (err, text, _) = werkzeug("bericht", json!({"id": id})).await;
+    assert!(!err, "{text}");
+}

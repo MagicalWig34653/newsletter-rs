@@ -84,6 +84,8 @@ pub struct Config {
     pub texts: Texts,
     pub smtp: Smtp,
     pub sending: Sending,
+    /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`).
+    pub mcp_http: bool,
 }
 
 /// Einstellungen des Newsletter-Versands.
@@ -214,6 +216,35 @@ impl Config {
         let trusted_proxies = crate::proxy::TrustedProxies::parse(
             &get("NEWSLETTER_TRUSTED_PROXIES").unwrap_or_default(),
         )?;
+        let mcp_http = match val("NEWSLETTER_MCP_HTTP", "aus").trim() {
+            "an" => true,
+            "aus" => false,
+            v => {
+                return Err(format!(
+                    "NEWSLETTER_MCP_HTTP ungültig (erwartet an oder aus): {v:?}"
+                ));
+            }
+        };
+        if mcp_http {
+            // Tokens und Passwörter gehen über diese Adresse: nur https, http nur auf der eigenen Maschine.
+            let u = url::Url::parse(&public_url).expect("oben geprüft");
+            let lokal = matches!(
+                u.host(),
+                Some(url::Host::Domain("localhost"))
+                    | Some(url::Host::Ipv4(std::net::Ipv4Addr::LOCALHOST))
+                    | Some(url::Host::Ipv6(std::net::Ipv6Addr::LOCALHOST))
+            );
+            if u.scheme() != "https" && !lokal {
+                return Err(format!(
+                    "NEWSLETTER_MCP_HTTP=an braucht eine https-Adresse in NEWSLETTER_PUBLIC_URL: {public_url:?}"
+                ));
+            }
+            if u.path() != "/" || u.query().is_some() {
+                return Err(format!(
+                    "NEWSLETTER_MCP_HTTP=an braucht NEWSLETTER_PUBLIC_URL ohne Pfad: {public_url:?}"
+                ));
+            }
+        }
         let database_url = need("DATABASE_URL")?;
         let from = need("SMTP_FROM")?;
         if from.parse::<lettre::Address>().is_err() {
@@ -229,6 +260,7 @@ impl Config {
             trusted_proxies,
             texts,
             sending,
+            mcp_http,
             smtp: Smtp {
                 host: val("SMTP_HOST", "localhost"),
                 port,
@@ -261,6 +293,27 @@ mod tests {
     ];
 
     /// F4 (Audit 03.12.): TLS ist Standard; Klartext nur ausdrücklich und ohne Zugangsdaten.
+    #[test]
+    fn mcp_http_nur_mit_https_und_ohne_pfad() {
+        let mit = |url: &str, wert: &str| {
+            let mut p = MIN.to_vec();
+            p.push(("NEWSLETTER_PUBLIC_URL", url));
+            p.push(("NEWSLETTER_MCP_HTTP", wert));
+            load(&p)
+        };
+        assert!(!load(&MIN).unwrap().mcp_http);
+        assert!(mit("https://news.example.test", "an").unwrap().mcp_http);
+        assert!(mit("https://news.example.test/", "an").unwrap().mcp_http);
+        assert!(mit("http://localhost:8080", "an").unwrap().mcp_http);
+        assert!(!mit("http://news.example.test", "aus").unwrap().mcp_http);
+        let e = mit("http://news.example.test", "an").unwrap_err();
+        assert!(e.contains("https"), "{e}");
+        let e = mit("https://example.test/news", "an").unwrap_err();
+        assert!(e.contains("ohne Pfad"), "{e}");
+        let e = mit("https://news.example.test", "ja").unwrap_err();
+        assert!(e.contains("NEWSLETTER_MCP_HTTP"), "{e}");
+    }
+
     #[test]
     fn smtp_tls() {
         assert_eq!(load(&MIN).unwrap().smtp.tls, SmtpTls::Required);

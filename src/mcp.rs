@@ -1,8 +1,9 @@
-//! Bedienung durch den Assistenten: ein MCP-Server (Model Context Protocol) über stdio.
+//! Bedienung durch den Assistenten: ein MCP-Server (Model Context Protocol).
 //!
-//! Der Assistent startet `newsletter mcp` als Kindprozess und spricht JSON-RPC 2.0, eine Nachricht
-//! je Zeile. Zugang hat, wer das Programm mit den Zugangsdaten der Datenbank starten darf; eine
-//! Netzwerk-Schnittstelle gibt es nicht. Schutz vor ungewolltem Versand:
+//! Im Betrieb erreicht der Assistent ihn öffentlich unter `/mcp` (Streamable HTTP, geschützt mit OAuth,
+//! siehe `crate::oauth`). `newsletter mcp` spricht dieselben Werkzeuge über stdio (JSON-RPC 2.0, eine
+//! Nachricht je Zeile) und ist nur noch für lokale Tests gedacht: Zugang hat dort, wer das Programm mit
+//! den Zugangsdaten der Datenbank starten darf. Schutz vor ungewolltem Versand:
 //! - Test-Mails nur an eingetragene Prüfadressen (`NEWSLETTER_MCP_TEST_ADDRESSES`).
 //! - Freigabe nur mit dem zufälligen Code, der allein in der letzten Test-Mail steht (der Assistent
 //!   bekommt ihn nicht), und nur, wenn sich der Inhalt seitdem nicht geändert hat; eine zweite
@@ -53,6 +54,16 @@ pub struct Server {
     pub pruefadressen: Vec<String>,
     /// Ordner, aus dem importiert werden darf.
     pub import_dir: Option<PathBuf>,
+}
+
+/// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
+pub fn scope(werkzeug: &str) -> Option<&'static str> {
+    match werkzeug {
+        "bericht" | "newsletter_liste" => Some("assistent.lesen"),
+        "entwurf_speichern" | "test_mail_senden" | "freigeben" | "anhalten" | "fortsetzen"
+        | "import_mailchimp" => Some("assistent.versenden"),
+        _ => None,
+    }
 }
 
 /// Liest eine Liste von Adressen (durch Komma getrennt), klein geschrieben.

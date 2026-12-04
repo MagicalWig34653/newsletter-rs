@@ -37,6 +37,8 @@ pub struct Options {
     /// Bestätigungs- und Abmelde-Link-Mails insgesamt je Stunde (Schutz des Postausgangs).
     pub mail_limit_per_hour: u32,
     pub clock: Clock,
+    /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`); `None` = aus.
+    pub mcp: Option<Arc<crate::mcp::Server>>,
 }
 
 /// Inhaltsrichtlinie: nur eigene Skripte, Stile und Abrufe; keine fremden Quellen.
@@ -93,11 +95,13 @@ impl Outbox {
     }
 }
 
-struct App {
-    o: Options,
+pub(crate) struct App {
+    pub(crate) o: Options,
     outbox: Outbox,
     /// Ursprung von `public_url` (z. B. `https://news.example.test`), wie Browser ihn in `Origin` senden.
-    origin: String,
+    pub(crate) origin: String,
+    /// Adressen des MCP-Endpunkts und des OAuth-Servers.
+    pub(crate) adressen: crate::oauth::Adressen,
     limiter: Mutex<HashMap<String, (DateTime<Utc>, u32)>>,
     /// Beginn des aktuellen Stundenfensters und Zahl der Anfragen mit möglicher Mail darin.
     mail_window: Mutex<(DateTime<Utc>, u32)>,
@@ -112,6 +116,7 @@ pub fn router(o: Options) -> Router {
         .unwrap_or_default();
     let outbox = Outbox::start(o.mailer.clone());
     let app = Arc::new(App {
+        adressen: crate::oauth::Adressen::neu(&o.public_url),
         o,
         origin,
         outbox,
@@ -129,6 +134,38 @@ pub fn router(o: Options) -> Router {
             app.clone(),
             same_origin_json,
         ));
+    // Remote-MCP und OAuth; ohne NEWSLETTER_MCP_HTTP=an antworten alle Pfade mit 404.
+    let mcp_routes = Router::new()
+        .route(
+            "/mcp",
+            post(crate::oauth::mcp_post)
+                .get(crate::oauth::mcp_andere)
+                .delete(crate::oauth::mcp_andere)
+                .layer(DefaultBodyLimit::max(crate::oauth::MAX_MCP_BODY)),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(crate::oauth::resource_metadata),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource/mcp",
+            get(crate::oauth::resource_metadata),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(crate::oauth::server_metadata),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server/mcp",
+            get(crate::oauth::server_metadata),
+        )
+        .route("/oauth/register", post(crate::oauth::register))
+        .route(
+            "/oauth/authorize",
+            get(crate::oauth::authorize_get).post(crate::oauth::authorize_post),
+        )
+        .route("/oauth/token", post(crate::oauth::token))
+        .route("/oauth/revoke", post(crate::oauth::revoke));
     Router::new()
         .route("/healthz", get(healthz))
         .route("/", get(|| async { Redirect::to("/anmelden") }))
@@ -139,6 +176,7 @@ pub fn router(o: Options) -> Router {
         .route("/assets/{*path}", get(asset))
         .route("/thema.css", get(theme_css))
         .merge(api_routes)
+        .merge(mcp_routes)
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
@@ -366,7 +404,7 @@ fn plausible_email(s: &str) -> bool {
     }
 }
 
-fn client_ip(
+pub(crate) fn client_ip(
     headers: &HeaderMap,
     peer: SocketAddr,
     proxies: &crate::proxy::TrustedProxies,
@@ -393,17 +431,27 @@ fn limit_key(ip: &str) -> String {
 impl App {
     /// Zählt eine Anmeldung je Schlüssel in festen Minutenfenstern.
     fn allow(&self, key: &str, now: DateTime<Utc>) -> bool {
-        let window = chrono::Duration::minutes(1);
+        self.allow_n(key, self.o.signup_limit, chrono::Duration::minutes(1), now)
+    }
+
+    /// Zählt Anfragen je Schlüssel in festen Fenstern der Länge `window`, höchstens `limit` je Fenster.
+    pub(crate) fn allow_n(
+        &self,
+        key: &str,
+        limit: u32,
+        window: chrono::Duration,
+        now: DateTime<Utc>,
+    ) -> bool {
         let mut m = self.limiter.lock().unwrap_or_else(|e| e.into_inner());
         if m.len() > 10_000 {
-            m.retain(|_, (start, _)| now - *start < window);
+            m.retain(|_, (start, _)| now - *start < chrono::Duration::hours(1));
         }
         let e = m.entry(key.to_string()).or_insert((now, 0));
         if now - e.0 >= window {
             *e = (now, 0);
         }
         e.1 += 1;
-        e.1 <= self.o.signup_limit
+        e.1 <= limit
     }
 
     /// Gesamtgrenze für Bestätigungs- und Abmelde-Link-Mails je Stunde (feste Stundenfenster).

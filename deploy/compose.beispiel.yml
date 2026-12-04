@@ -38,6 +38,8 @@ services:
       NEWSLETTER_REPORT_TO: ${NEWSLETTER_REPORT_TO:-}
       NEWSLETTER_MCP_TEST_ADDRESSES: ${NEWSLETTER_MCP_TEST_ADDRESSES:-}
       NEWSLETTER_MCP_IMPORT_DIR: ${NEWSLETTER_MCP_IMPORT_DIR:-}
+      # an = öffentlicher Assistenten-Zugang /mcp mit OAuth (Deploy-Anleitung, Schritt 6)
+      NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-aus}
       RUST_LOG: ${RUST_LOG:-info}
     # Nur lokal erreichbar; nach außen über den Reverse-Proxy (siehe README, Leser-IP hinter Proxys).
     ports:

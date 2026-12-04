@@ -71,6 +71,12 @@ async fn run() -> Result<(), Fehler> {
         versand_settings(&cfg),
         std::time::Duration::from_millis(cfg.sending.poll_ms),
     );
+    let mcp = cfg
+        .mcp_http
+        .then(|| Arc::new(mcp_server(&cfg, store.clone(), mailer.clone())));
+    if mcp.is_some() {
+        tracing::info!("MCP-Endpunkt: {}/mcp (OAuth)", cfg.public_url);
+    }
     let app = router(Options {
         store,
         mailer,
@@ -83,6 +89,7 @@ async fn run() -> Result<(), Fehler> {
         signup_limit: 5,
         mail_limit_per_hour: 200,
         clock: Arc::new(chrono::Utc::now),
+        mcp,
     });
     let listener = tokio::net::TcpListener::bind(&cfg.listen).await?;
     tracing::info!("lausche auf {}", listener.local_addr()?);
@@ -203,11 +210,15 @@ async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
     Ok(())
 }
 
-/// Unterkommando `mcp`: Bedienung durch den Assistenten über stdio (siehe `newsletter::mcp`).
-async fn mcp(cfg: &Config) -> Result<(), Fehler> {
-    let server = newsletter::mcp::Server {
-        store: Store::connect(&cfg.database_url).await?,
-        mailer: Arc::new(SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?),
+/// Werkzeuge des Assistenten mit der Konfiguration aus der Umgebung.
+fn mcp_server(
+    cfg: &Config,
+    store: Store,
+    mailer: Arc<dyn newsletter::mailer::Mailer>,
+) -> newsletter::mcp::Server {
+    newsletter::mcp::Server {
+        store,
+        mailer,
         settings: versand_settings(cfg),
         pruefadressen: newsletter::mcp::adressliste(
             &std::env::var("NEWSLETTER_MCP_TEST_ADDRESSES").unwrap_or_default(),
@@ -215,7 +226,16 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
         import_dir: std::env::var_os("NEWSLETTER_MCP_IMPORT_DIR")
             .filter(|v| !v.is_empty())
             .map(Into::into),
-    };
+    }
+}
+
+/// Unterkommando `mcp`: dieselben Werkzeuge über stdio, nur für lokale Tests (im Betrieb `/mcp`).
+async fn mcp(cfg: &Config) -> Result<(), Fehler> {
+    let server = mcp_server(
+        cfg,
+        Store::connect(&cfg.database_url).await?,
+        Arc::new(SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?),
+    );
     server
         .run(
             tokio::io::BufReader::new(tokio::io::stdin()),

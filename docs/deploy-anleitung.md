@@ -60,6 +60,7 @@ C() { docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml "$@";
 | `NEWSLETTER_REPORT_TO` | | Rückmeldung nach dem Versand; leer = keine Mail |
 | `NEWSLETTER_MCP_TEST_ADDRESSES` | | Prüfadressen; ohne Eintrag keine Test-Mail und damit keine Freigabe |
 | `NEWSLETTER_MCP_IMPORT_DIR` | | Import-Ordner im Container; leer = Import über den Assistenten aus |
+| `NEWSLETTER_MCP_HTTP` | | `an` schaltet den öffentlichen Assistenten-Zugang `/mcp` mit OAuth ein (Schritt 6); leer oder `aus` = kein Zugang. Braucht `https://` in `NEWSLETTER_PUBLIC_URL` |
 | `RUST_LOG` | | Umfang des Protokolls |
 
 ## 3. Starten und prüfen (Probelauf mit Mailpit)
@@ -106,22 +107,44 @@ Mit einer erfundenen Adresse (`test1@example.test`), solange Mailpit eingestellt
 
 ## 6. Assistent anbinden
 
-Auf dem Rechner des Assistenten in `.mcp.json` (Zugang per SSH-Schlüssel, ohne Passwortabfrage):
+Der Assistent erreicht den Newsletter öffentlich über HTTPS unter `<öffentliche Adresse>/mcp`, geschützt mit
+OAuth (gleiche Bauart wie thermoctl). Jede Person meldet sich dabei mit ihrem eigenen Benutzer an; erlaubt ist
+nur, was ihre Benutzergruppe darf (`assistent.lesen`, `assistent.versenden`; die Gruppe „Verwaltung“ hat beide).
+Versendet wird weiterhin nur mit dem Freigabe-Code aus der Test-Mail. Der Reverse-Proxy braucht keine eigene
+Regel: `/mcp`, `/oauth/…` und `/.well-known/…` gehen wie alle anderen Pfade an das Programm.
 
-```json
-{"mcpServers": {"newsletter": {"command": "ssh", "args": [
-  "<server>", "docker", "compose", "--env-file", "/srv/newsletter/repo/deploy/.env",
-  "-f", "/srv/newsletter/repo/deploy/compose.beispiel.yml", "exec", "-T", "app",
-  "/usr/local/bin/newsletter", "mcp"]}}}
-```
+1. In `deploy/.env` `NEWSLETTER_MCP_HTTP=an` setzen, dann `C up -d app`. Im Log steht
+   `MCP-Endpunkt: https://…/mcp (OAuth)`.
+2. Benutzer anlegen (gibt einen einmaligen Link aus, über den die Person ihr Passwort selbst setzt):
+   ```sh
+   C exec -T app /usr/local/bin/newsletter benutzer anlegen --email <adresse> --name "<name>"
+   ```
+3. Schnellprobe vom eigenen Rechner:
+   ```sh
+   curl -i -X POST https://<öffentliche Adresse>/mcp -H 'content-type: application/json' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"ping"}'
+   # erwartet: 401, Kopfzeile WWW-Authenticate: Bearer resource_metadata="https://…/.well-known/oauth-protected-resource/mcp"
+   curl -s https://<öffentliche Adresse>/.well-known/oauth-protected-resource/mcp     # resource, authorization_servers
+   curl -s https://<öffentliche Adresse>/.well-known/oauth-authorization-server       # issuer, authorize, token, register
+   ```
+4. Connector eintragen:
+   - **Claude (claude.ai, Desktop, Handy):** Einstellungen → Connectors → eigenen Connector hinzufügen, URL
+     `https://<öffentliche Adresse>/mcp`, ohne Client-ID und Secret. Beim Verbinden öffnet sich die Seite
+     „Assistent verbinden“ des Newsletters.
+   - **Claude Code:** `claude mcp add --transport http newsletter https://<öffentliche Adresse>/mcp`, danach
+     `/mcp` aufrufen und `newsletter` anmelden.
+   - **Todolino:** Connector mit derselben URL eintragen; die Anmeldung läuft genauso.
+5. OAuth-Anmeldung: Auf der Seite „Assistent verbinden“ Adresse und Passwort des Benutzers eingeben und
+   „Anmelden und verbinden“ wählen. Danach zeigt der Client die Werkzeuge (Entwurf, Test-Mail, Freigabe,
+   Anhalten/Fortsetzen, Bericht, Liste, Import).
 
-Schnellprobe ohne Assistent (es muss eine Liste von Werkzeugen kommen):
+Eine Anmeldung gilt 30 Tage ab der letzten Nutzung (Zugriffs-Token 1 Stunde, wird automatisch erneuert).
+Wer gesperrt wird oder das Recht verliert, kommt mit dem nächsten Aufruf nicht mehr hinein. Einzelne
+Anmeldungen widerruft der Client über `/oauth/revoke`; ein wiederverwendetes Refresh-Token sperrt die
+Anmeldung von selbst.
 
-```sh
-echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | ssh <server> docker compose \
-  --env-file /srv/newsletter/repo/deploy/.env -f /srv/newsletter/repo/deploy/compose.beispiel.yml \
-  exec -T app /usr/local/bin/newsletter mcp
-```
+`newsletter mcp` (stdio) gibt es weiterhin, aber nur für lokale Tests; eine Anbindung per SSH ist nicht
+vorgesehen.
 
 ## 7. Auf den echten Postausgang umstellen
 
@@ -173,6 +196,10 @@ C up -d app
 
 **Erste Einrichtung geht schief:** `C stop` (Daten bleiben erhalten) und im Proxy den Eintrag entfernen. Das
 bisherige Verfahren läuft unverändert weiter.
+
+**Assistenten-Zugang abschalten:** `NEWSLETTER_MCP_HTTP` in `deploy/.env` leeren oder auf `aus` setzen, dann
+`C up -d app`. `/mcp`, `/oauth/…` und die Metadaten antworten danach mit 404, bestehende Anmeldungen gelten
+nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht (Datenbankänderungen siehe unten).
 
 **Laufender Versand mit Fehler:** im Chat „anhalten“, oder
 `C exec -T app /usr/local/bin/newsletter campaign pause <Nummer>`. Schon verschickte Mails bleiben verschickt.

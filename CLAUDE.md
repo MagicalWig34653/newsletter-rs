@@ -23,7 +23,9 @@
 - `make image` – Multi-Arch-Build ohne Push
 - `newsletter campaign …` – internes Unterkommando für Newsletter (anlegen, testen, freigeben, Bericht); nur gegen
   Mailpit und Testdaten verwenden
-- `newsletter mcp` – Bedienung durch den Assistenten (MCP über stdio): Entwurf, Test-Mail nur an
+- Öffentlicher MCP-Endpunkt `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`, `src/oauth.rs`, Vorbild thermoctl);
+  öffentliche MCPs immer per HTTPS mit OAuth, nie per SSH (Lino 4.12.)
+- `newsletter mcp` – dieselben Werkzeuge über stdio, nur für lokale Tests: Entwurf, Test-Mail nur an
   `NEWSLETTER_MCP_TEST_ADDRESSES`, Freigabe nur mit dem Code aus der letzten Test-Mail, Anhalten/Fortsetzen,
   Bericht, Liste, Import mit Probelauf
 - `newsletter import mailchimp --angemeldet CSV --abgemeldet CSV --bereinigt CSV [--zeitzone IANA] [--json]

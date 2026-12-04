@@ -253,16 +253,17 @@ Bestätigungszeit, nach Abmeldung neu angemeldet und deshalb aktiv geblieben (z�
 
 ## Bedienung durch den Assistenten (MCP)
 
-`newsletter mcp` ist ein MCP-Server (Model Context Protocol) über stdio: Ein KI-Assistent wie Claude startet
-das Programm als Kindprozess und bedient darüber Entwurf, Test-Mail, Freigabe, Anhalten, Bericht und den
-Import aus Mailchimp. Die Konfiguration ist dieselbe wie beim Unterkommando `campaign` (Datenbank, SMTP,
-Absender), dazu:
+Ein KI-Assistent wie Claude bedient über MCP (Model Context Protocol) Entwurf, Test-Mail, Freigabe, Anhalten,
+Bericht und den Import aus Mailchimp. Im Betrieb ist das ein **öffentlicher Endpunkt `/mcp`** (Streamable
+HTTP), geschützt mit OAuth; `newsletter mcp` spricht dieselben Werkzeuge über stdio und dient nur lokalen
+Tests. Die Konfiguration ist dieselbe wie beim Unterkommando `campaign` (Datenbank, SMTP, Absender), dazu:
 
 | Variable | Bedeutung |
 |---|---|
 | `NEWSLETTER_MCP_TEST_ADDRESSES` | Prüfadressen, durch Komma getrennt. Test-Mails gehen nur an diese Adressen; ohne Eintrag gibt es keine Test-Mail und damit auch keine Freigabe. |
 | `NEWSLETTER_REPORT_TO` | Adressen für die Rückmeldung nach dem Versand, durch Komma getrennt (gilt auch ohne Assistent). |
 | `NEWSLETTER_MCP_IMPORT_DIR` | Ordner mit den Mailchimp-Exportdateien. Importiert wird nur aus diesem Ordner (keine absoluten Pfade, kein `..`); ohne Eintrag ist der Import über den Assistenten aus. |
+| `NEWSLETTER_MCP_HTTP` | `an` schaltet `/mcp` mit OAuth ein; ohne Eintrag oder `aus` gibt es keinen Netzzugang. Verlangt `https://` in `NEWSLETTER_PUBLIC_URL` (außer `localhost`) und eine Adresse ohne Pfad. |
 
 Werkzeuge:
 
@@ -301,26 +302,32 @@ ab, weil Mail-Programme sie nicht verlässlich zeigen. Der Assistent bittet dann
 Foto weg und sagt es. Für den ersten Versand reicht das (entschieden 4.12.2026); Fotos direkt aus dem Chat
 sind für Stufe 2 vorgesehen.
 
-**Zugang:** Es gibt keine Netzwerk-Schnittstelle. Wer den Server starten kann, braucht ohnehin Zugang zur
-Datenbank; die Rechte sind damit die des Unterkommandos `campaign`. Der eigentliche Versand läuft wie immer im
-Hintergrund des Hauptprogramms.
+**Zugang (OAuth, Bauart wie thermoctl):** Der Assistent findet über `/.well-known/oauth-protected-resource`
+(auch mit `/mcp` dahinter) und `/.well-known/oauth-authorization-server` den eingebauten OAuth-Server. Er meldet
+sich unter `/oauth/register` selbst an (nur öffentliche Clients, Rücksprung `https://` oder
+`http://localhost`); das gibt ihm noch kein Recht. Unter `/oauth/authorize` meldet sich eine Person mit ihrem
+Benutzer (Konzept 2.3) an und stimmt zu; Code-Verfahren mit PKCE `S256`, `resource` ist Pflicht und muss
+`<öffentliche Adresse>/mcp` sein. `/oauth/token` tauscht den Code (5 Minuten, genau einmal) gegen ein
+Zugriffs-Token (1 Stunde) und ein Refresh-Token (30 Tage, bei jeder Erneuerung ersetzt). Ein zweimal
+vorgelegter Code oder ein wiederverwendetes Refresh-Token sperrt die ganze Anmeldung; `/oauth/revoke`
+widerruft sie (RFC 7009). Tokens stehen nur als SHA-256 in der Datenbank.
 
-**Anbindung im Betrieb (Stack):** Die Datenbank ist im Stack nur intern erreichbar. Der Assistent startet
-den MCP-Server deshalb **im laufenden App-Container** über SSH und `docker compose exec -T`; das Programm
-bekommt dort dieselben Variablen wie der Dienst (Datenbank, SMTP und die drei Variablen oben, siehe
-[`deploy/compose.beispiel.yml`](deploy/compose.beispiel.yml)). `-T` ist nötig, damit stdin/stdout als reine
-Datenströme durchgehen. Der SSH-Schlüssel des Assistenten sollte nur auf diesen einen Befehl beschränkt sein
-(`command="…"` in `authorized_keys`). Beispiel für `.mcp.json` (Host und Pfad sind Platzhalter):
+Scopes sind die Rechte der Benutzergruppen: `assistent.lesen` (`bericht`, `newsletter_liste`) und
+`assistent.versenden` (alle übrigen Werkzeuge). Ein Token trägt nur Rechte, die die Person selbst hat; jede
+Anfrage prüft Sperre und Rechte neu. `tools/list` zeigt nur erlaubte Werkzeuge, ein Aufruf ohne passenden
+Scope bekommt `403` mit `WWW-Authenticate: Bearer error="insufficient_scope"`. Ohne oder mit ungültigem Token
+antwortet `/mcp` mit `401` und verweist per `resource_metadata` auf die Metadaten. Ein fremder
+`Origin`-Header ergibt `403`; `GET /mcp` ergibt `405` (kein SSE-Strom, jede Antwort kommt als JSON). Der
+eigentliche Versand läuft wie immer im Hintergrund des Hauptprogramms.
 
-```json
-{"mcpServers": {"newsletter": {"command": "ssh",
-  "args": ["-T", "newsletter@server.example.test", "docker", "compose", "--env-file", "/srv/newsletter/.env",
-           "-f", "/srv/newsletter/compose.yml", "exec", "-T", "app", "/usr/local/bin/newsletter", "mcp"]}}}
-```
+**Anbindung im Betrieb:** Connector-URL `https://<öffentliche Adresse>/mcp` in Claude oder Todolino eintragen
+und anmelden; Schritte und Schnellprobe in der [Deploy-Anleitung, Schritt 6](docs/deploy-anleitung.md#6-assistent-anbinden).
+Benutzer legt `newsletter benutzer anlegen --email … --name …` an; die Person setzt ihr Passwort über den
+ausgegebenen Link selbst.
 
 Für den Import über den Assistenten ein Verzeichnis des Servers schreibgeschützt in den App-Container
 einhängen (z. B. `- /srv/newsletter/import:/import:ro` unter `volumes:`) und `NEWSLETTER_MCP_IMPORT_DIR=/import`
-setzen. Lokal zum Ausprobieren geht auch `"command": "newsletter", "args": ["mcp"]` mit allen Variablen
+setzen. Für lokale Tests geht auch `"command": "newsletter", "args": ["mcp"]` (stdio) mit allen Variablen
 in `env`.
 
 ## Betrieb

@@ -23,7 +23,7 @@ Umgebungsvariablen und liegt außerhalb des Repos.
 | Mailer | `src/mailer.rs` | Mails bauen, SMTP über lettre | gebaut |
 | Import | `src/import.rs` | Mailchimp-CSV lesen, zusammenführen, abgleichen | gebaut |
 | Oberfläche | `frontend/` | Svelte 5 + Tailwind, beim Build ins Programm eingebettet | gebaut |
-| MCP-Schnittstelle | `src/mcp.rs` | Bedienung durch Claude (Entwurf, Test-Mail, Freigabe, Anhalten, Bericht, Liste, Import), `newsletter mcp` über stdio | gebaut |
+| MCP-Schnittstelle | `src/mcp.rs`, `src/oauth.rs` | Bedienung durch Claude (Entwurf, Test-Mail, Freigabe, Anhalten, Bericht, Liste, Import): öffentlich unter `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`), `newsletter mcp` über stdio nur für lokale Tests | gebaut |
 | Mitarbeiter-Oberfläche | – | Mitarbeiter pflegen Empfänger-Adressen; Rechte über Benutzergruppen, Passwort-Reset | **geplant** (Abschnitt 2.3) |
 
 ### 1.1 Anmeldung und Double-Opt-in
@@ -108,7 +108,7 @@ erst löschen, wenn seine Sendungen weg sind (wichtig für Löschfristen, Abschn
   werden `signup_*` überschrieben und `confirmed_at`, `confirm_ip`, `unsubscribed_at` geleert
   (`src/store.rs:171`). Der Nachweis zeigt also immer nur die letzte Einwilligung.
 - **Kein Ereignisprotokoll** in der Datenbank (wer hat wann freigegeben, importiert, abgemeldet).
-- **Keine Zuordnung zu Personen**: Freigaben laufen per Shell, ohne Benutzer.
+- **Zuordnung zu Personen**: Über `/mcp` meldet sich jede Person mit ihrem Benutzer an (OAuth); Werkzeugaufrufe stehen mit Benutzer-ID im Protokoll (`event=mcp.tool`).
 
 ### 2.3 Geplant: Mitarbeiter-Benutzer und Benutzergruppen (nur Konzept)
 
