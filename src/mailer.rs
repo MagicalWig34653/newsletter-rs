@@ -478,6 +478,17 @@ mod tests {
     }
 
     #[test]
+    fn newsletter_fusszeile_maskiert_apostroph_im_absender() {
+        let k = kampagne(Some("<html><body><p>Hallo</p></body></html>"));
+        let m = campaign_mail("Praxis 'Am See'", &k, &kontakt(), "https://n.example.test");
+        let html = m.html.as_deref().expect("HTML-Teil");
+        assert!(
+            html.contains("Newsletter von Praxis &#39;Am See&#39; abonniert"),
+            "{html}"
+        );
+    }
+
+    #[test]
     fn einschleusung_wird_abgelehnt() {
         let ok = Mail {
             to: "d@example.test".into(),

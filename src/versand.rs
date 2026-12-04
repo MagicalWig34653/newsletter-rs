@@ -526,15 +526,7 @@ pub async fn send_test(
             &format!("<a href=\"{link}\">Newsletter abbestellen</a>"),
             &format!("Newsletter abbestellen {ersatz}"),
         );
-        let kasten = format!(
-            "<div style=\"border:2px solid #b45309;background:#fffbeb;color:#1f2937;padding:12px 16px;\
-             margin:0 0 24px;font-family:sans-serif;font-size:15px;line-height:1.5\">{}</div>",
-            hinweis
-                .lines()
-                .map(|l| l.replace('&', "&amp;").replace('<', "&lt;"))
-                .collect::<Vec<_>>()
-                .join("<br>")
-        );
+        let kasten = hinweis_kasten(&hinweis);
         match h.to_ascii_lowercase().find("<body") {
             Some(i) => match h[i..].find('>') {
                 Some(e) => format!("{}{kasten}{}", &h[..i + e + 1], &h[i + e + 1..]),
@@ -552,6 +544,19 @@ pub async fn send_test(
         )
     })?;
     Ok((c, empfaenger))
+}
+
+/// Hinweis-Kasten oben in der Test-Mail (HTML), Zeilen des Hinweises maskiert.
+fn hinweis_kasten(hinweis: &str) -> String {
+    format!(
+        "<div style=\"border:2px solid #b45309;background:#fffbeb;color:#1f2937;padding:12px 16px;\
+         margin:0 0 24px;font-family:sans-serif;font-size:15px;line-height:1.5\">{}</div>",
+        hinweis
+            .lines()
+            .map(|l| l.replace('&', "&amp;").replace('<', "&lt;"))
+            .collect::<Vec<_>>()
+            .join("<br>")
+    )
 }
 
 /// Übersetzt den gespeicherten Fehler einer Sendung (oft der rohe, englische Text des
@@ -865,4 +870,20 @@ pub fn spawn(
             tokio::time::sleep(poll).await;
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hinweis_kasten_maskiert_apostroph_und_sonderzeichen() {
+        let k = hinweis_kasten("Zeile mit 'Apostroph' & <Tag> \"x\"\nzweite Zeile");
+        assert!(
+            k.contains(
+                "Zeile mit &#39;Apostroph&#39; &amp; &lt;Tag&gt; &quot;x&quot;<br>zweite Zeile"
+            ),
+            "{k}"
+        );
+    }
 }
