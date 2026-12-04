@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Screenshots aller Seiten der Verwalter-Oberfläche nach docs/bilder/verwaltung/ (hell/dunkel, Desktop/Handy).
+# Startet das Programm mit eigener MariaDB und eigenem Mailpit (nur Testdaten unter example.test) und räumt
+# danach nur diese Container ab. Braucht Docker, Rust und Node; make bilder-verwaltung baut vorher die Oberfläche.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT=$(pwd)
+source scripts/dienste.sh
+DB_NAME=newsletter-rs-bilder-verw-mariadb
+MP_NAME=newsletter-rs-bilder-verw-mailpit
+OUT=${OUT:-$ROOT/docs/bilder/verwaltung}
+TMP=$(mktemp -d)
+APP_PID=""
+
+aufraeumen() {
+  if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; fi
+  container_weg "$DB_NAME" "$MP_NAME"
+  rm -rf "$TMP"
+}
+trap aufraeumen EXIT
+touch "$TMP/beginn"
+sleep 1
+
+playwright_bereit
+mariadb_start "$DB_NAME"
+mailpit_start "$MP_NAME"
+cargo build
+neue_db "$DB_NAME" bilder
+# Vertrauen in den Proxy: jede Test-Anmeldung bekommt eine eigene Absender-IP (Drosselung).
+app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_TRUSTED_PROXIES=127.0.0.1,::1 \
+  NEWSLETTER_SEND_PER_MINUTE=600
+VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+echo "Screenshots nach $OUT …"
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/scripts/bilder-verwaltung.mjs" ||
+  { tail -40 "$TMP/app.log"; exit 1; }
+
+# Prüfliste: jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein.
+SEITEN="anmelden passwort-link-ungueltig uebersicht empfaenger empfaenger-einzeln versaende versand-entwurf
+  versand-bericht import personen gruppen protokoll einstellungen konto empfaenger-hinzufuegen darstellung"
+fehlt=0
+for modus in hell dunkel; do
+  for n in $SEITEN; do
+    for f in "$OUT/$n-$modus.png" "$OUT/$n-$modus-handy.png"; do
+      [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }
+    done
+  done
+  f=$OUT/navigation-$modus-handy.png; [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }
+done
+[[ $fehlt == 0 ]] || { echo "Bilder fehlen." >&2; exit 1; }
+echo "fertig."
