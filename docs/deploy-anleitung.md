@@ -297,7 +297,8 @@ Scheitert der Healthcheck des neuen Stands, rollt Swarm von selbst zurück (`fai
 ### Sicherung
 
 - `NEWSLETTER_BACKUP_COMMAND` in `.env` läuft vor jedem Update, z. B.
-  `mariadb-dump --single-transaction -h <db-host> -u newsletter -p"$(cat /root/newsletter-db-pw)" newsletter | gzip > /srv/newsletter/backups/vor-update-$(date +%F-%H%M).sql.gz`
+  `NEWSLETTER_BACKUP_COMMAND='mariadb-dump --single-transaction -h <db-host> -u newsletter -p"$(cat /root/newsletter-db-pw)" newsletter | gzip > /srv/newsletter/backups/vor-update-$(date +%F-%H%M).sql.gz'`
+  (in einfachen Anführungszeichen, denn `update.sh` liest `.env` als Shell-Datei)
   (`backups/` ist im Branch `deploy` ignoriert). Ohne Eintrag fragt `update.sh` nach, ob von Hand gesichert wurde.
 - Zusätzlich täglich per cron; die Dumps enthalten Personendaten: verschlüsselt und außerhalb des Servers
   aufbewahren. Wiederherstellung einmal je Quartal proben und in `docs/BETRIEB.md` eintragen.

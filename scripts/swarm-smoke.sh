@@ -88,7 +88,7 @@ cp .env.example "$P/"
 cp deploy/swarm/stack.yaml deploy/swarm/update.sh "$P/deploy/swarm/"
 sed -e "s|^NEWSLETTER_PUBLIC_URL=.*|NEWSLETTER_PUBLIC_URL=http://newsletter.example.test|" \
   -e "s|^SMTP_HOST=.*|SMTP_HOST=$KNOTEN|" -e "s|^SMTP_PORT=.*|SMTP_PORT=1025|" -e "s|^SMTP_TLS=.*|SMTP_TLS=none|" \
-  -e "s|^NEWSLETTER_BACKUP_COMMAND=.*|NEWSLETTER_BACKUP_COMMAND=echo sicherung >> $TMP/sicherungen|" \
+  -e "s|^NEWSLETTER_BACKUP_COMMAND=.*|NEWSLETTER_BACKUP_COMMAND='echo sicherung >> $TMP/sicherungen'|" \
   -e "s|^NEWSLETTER_REPLICAS=.*|NEWSLETTER_REPLICAS=2|" \
   "$P/.env.example" >"$P/.env"
 U=$P/deploy/swarm/update.sh
