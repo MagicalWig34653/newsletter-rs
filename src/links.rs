@@ -17,6 +17,11 @@ pub fn confirm_link(public_url: &str, token: &str) -> String {
     link(public_url, "/bestaetigen", token)
 }
 
+/// Link zum Setzen des Passworts (Einladung und Reset) in der Verwalter-Oberfläche.
+pub fn passwort_link(public_url: &str, token: &str) -> String {
+    link(public_url, "/verwaltung/passwort", token)
+}
+
 /// Abmelde-Link und die Kopfzeilen `List-Unsubscribe` und `List-Unsubscribe-Post` (RFC 8058)
 /// für einen Kontakt. Für jede Mail an Abonnenten zu verwenden.
 pub fn unsubscribe(public_url: &str, token: &str) -> (String, Vec<(String, String)>) {

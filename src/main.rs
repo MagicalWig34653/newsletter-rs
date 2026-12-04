@@ -59,6 +59,9 @@ async fn run() -> Result<(), Fehler> {
     if args.first().map(String::as_str) == Some("mcp") {
         return mcp(&cfg).await;
     }
+    if args.first().map(String::as_str) == Some("benutzer") {
+        return benutzer(&cfg, &args[1..]).await;
+    }
     let store = Store::connect(&cfg.database_url).await?;
     let mailer: Arc<dyn newsletter::mailer::Mailer> =
         Arc::new(SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?);
@@ -157,6 +160,46 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         Some("report") => println!("{}", serde_json::to_string(&store.report(id(1)?).await?)?),
         _ => return Err(HILFE.into()),
     }
+    Ok(())
+}
+
+const BENUTZER_HILFE: &str = "Aufruf:
+  newsletter benutzer anlegen --email ADRESSE --name NAME [--gruppe GRUPPE …]
+      Legt einen Zugang ohne Passwort an (Standard-Gruppe: Verwaltung) und gibt einen einmaligen Link aus,
+      über den die Person ihr Passwort selbst setzt (60 Minuten gültig). Für den ersten Verwalter.";
+
+/// Unterkommando `benutzer`: ersten Verwalter auf dem Server anlegen (kein Standardpasswort).
+async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
+    if args.first().map(String::as_str) != Some("anlegen") {
+        return Err(BENUTZER_HILFE.into());
+    }
+    let (mut email, mut name, mut gruppen) = (None, None, vec![]);
+    let mut it = args[1..].iter();
+    while let Some(a) = it.next() {
+        let wert = it
+            .next()
+            .cloned()
+            .ok_or_else(|| format!("{a}: Wert fehlt\n{BENUTZER_HILFE}"))?;
+        match a.as_str() {
+            "--email" => email = Some(wert),
+            "--name" => name = Some(wert),
+            "--gruppe" => gruppen.push(wert),
+            _ => return Err(format!("unbekannte Angabe {a:?}\n{BENUTZER_HILFE}").into()),
+        }
+    }
+    let email = email.ok_or(format!("--email fehlt\n{BENUTZER_HILFE}"))?;
+    let name = name.ok_or(format!("--name fehlt\n{BENUTZER_HILFE}"))?;
+    if gruppen.is_empty() {
+        gruppen.push("Verwaltung".into());
+    }
+    let g: Vec<&str> = gruppen.iter().map(String::as_str).collect();
+    let store = Store::connect(&cfg.database_url).await?;
+    let (_, token) =
+        newsletter::benutzer::anlegen(&store, &email, &name, &g, None, chrono::Utc::now()).await?;
+    println!(
+        "{}",
+        newsletter::links::passwort_link(&cfg.public_url, &token)
+    );
     Ok(())
 }
 
