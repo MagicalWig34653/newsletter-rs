@@ -287,6 +287,9 @@ in dieses Netz kommt.
 Ein Formular auf einer fremden Domain kann also nicht direkt posten. Wege: (a) Link oder iframe auf die eigene
 Seite `/anmelden` (einfach, IP stimmt), (b) API auf derselben Domain über den Proxy einbinden, (c) die Website
 reicht serverseitig weiter – dann muss sie `X-Forwarded-For` setzen und als Proxy eingetragen sein.
+Weg (c) ist ohne eigene Technik abgedeckt und getestet: direkt, weitergereicht und gefälschte Angabe eines
+nicht eingetragenen Servers (E2E-Test `n2_weitergereichte_anmeldung_ueber_den_website_server`, README
+„Anmeldung über den Server der Website weiterreichen“, `docs/entscheidungen.md`).
 
 ## 4. Sicherheit und Datenschutz
 
