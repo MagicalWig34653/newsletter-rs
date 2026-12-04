@@ -700,6 +700,28 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert!(r.headers.get("set-cookie").is_some(), "gleich angemeldet");
     assert_eq!(r.json()["benutzer"]["eingerichtet"], true);
+    // Das Einrichten ist zugleich die erste Anmeldung mit diesem Passkey: Die Liste im Konto zeigt sie,
+    // passend zu „Letzte Anmeldung“ unter Personen.
+    let c = r.headers["set-cookie"].to_str().unwrap().to_string();
+    let paula = Wer {
+        token: c
+            .split(';')
+            .next()
+            .unwrap()
+            .split('=')
+            .nth(1)
+            .unwrap()
+            .into(),
+        csrf: r.json()["csrf"].as_str().unwrap().into(),
+    };
+    let l = e
+        .get(Some(&paula), "/verwaltung/api/konto/passkeys")
+        .await
+        .json();
+    assert!(
+        l["passkeys"][0]["zuletzt"].is_string(),
+        "zuletzt benutzt fehlt: {l}"
+    );
     // Der Link ist verbraucht.
     let r = e
         .post(

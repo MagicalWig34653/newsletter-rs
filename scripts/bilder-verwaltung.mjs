@@ -187,6 +187,11 @@ for (const modus of Object.keys(modi)) {
     await aus.getByRole('button', { name: 'Kein Passkey zur Hand?' }).click();
     await aus.getByRole('heading', { name: 'Kein Passkey zur Hand' }).waitFor();
     await bild(aus, 'kein-passkey', modus, geraet);
+    // Bestätigung nach „Link anfordern“: immer dieselbe Antwort, auch für unbekannte Adressen (es geht keine Mail hinaus).
+    await aus.getByLabel('E-Mail-Adresse').fill('niemand@example.test');
+    await aus.getByRole('button', { name: 'Link anfordern' }).click();
+    await aus.getByText('Wenn die Adresse einen Zugang hat', { exact: false }).waitFor();
+    await bild(aus, 'link-angefordert', modus, geraet);
     // Einladung öffnen (das Ansehen verbraucht den Link nicht) und ungültiger Link.
     await aus.goto(PAULA_LINK);
     await aus.getByRole('heading', { name: 'Willkommen, Paula Pflege' }).waitFor();
@@ -199,7 +204,7 @@ for (const modus of Object.keys(modi)) {
     await aus.getByRole('heading', { name: 'Assistent verbinden' }).waitFor();
     await bild(aus, 'assistent-verbinden', modus, geraet);
     await aus.getByRole('button', { name: 'Mit Passkey anmelden und verbinden' }).click();
-    await aus.getByText('Die Anmeldung wurde abgebrochen').waitFor();
+    await aus.getByText('Der Vorgang wurde abgebrochen').waitFor();
     await bild(aus, 'assistent-abgebrochen', modus, geraet);
     await aus.context().close();
 
@@ -255,6 +260,39 @@ for (const modus of Object.keys(modi)) {
       await p.waitForTimeout(300);
       await bild(p, 'navigation', modus, geraet, false);
     }
+    await p.context().close();
+  }
+}
+
+// Neue Person richtet ihren Passkey ein: Erfolg und Konto mit genau einem Passkey (nicht entfernbar).
+// Je Ansicht eine eigene Einladung, weil ein Link nur einmal gilt; nach den Personen-Bildern angelegt.
+const neue = {
+  'hell-desktop': ['Paula Pflege', 'paula.pflege@example.test', PAULA_LINK],
+  'dunkel-desktop': ['Tom Theke', 'tom.theke@example.test'],
+  'hell-handy': ['Lea Labor', 'lea.labor@example.test'],
+  'dunkel-handy': ['Ben Empfang', 'ben.empfang@example.test'],
+};
+for (const modus of Object.keys(modi)) {
+  for (const geraet of Object.keys(geraete)) {
+    let [name, email, einladung] = neue[`${modus}-${geraet}`];
+    if (!einladung) {
+      await post('benutzer', { name, email, gruppen: ['Adresspflege'] });
+      einladung = link(await mail(email, 'Zugang'), '/verwaltung/einrichten');
+    }
+    const p = await kontext(modus, geraet, false);
+    await authenticator(p);
+    await p.goto(einladung);
+    await p.getByRole('heading', { name: `Willkommen, ${name}` }).waitFor();
+    await p.getByLabel('Name für dieses Gerät').fill(geraet === 'handy' ? 'iPhone' : 'Büro-PC');
+    await p.getByRole('button', { name: 'Passkey einrichten' }).click();
+    await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+    await bild(p, 'einrichten-erfolg', modus, geraet);
+    await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+    await p.locator('h1').first().waitFor();
+    await p.goto(`${BASE}/verwaltung/konto`);
+    await h1(p, 'Konto');
+    await p.getByText('Ihr einziger Passkey lässt sich nicht entfernen', { exact: false }).waitFor();
+    await bild(p, 'konto-einzeln', modus, geraet);
     await p.context().close();
   }
 }

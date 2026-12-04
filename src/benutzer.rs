@@ -791,7 +791,13 @@ pub async fn einrichten(
         .bind(lid)
         .execute(&mut *tx)
         .await?;
-    crate::passkey::speichern(&mut tx, neu, name, now).await?;
+    let pid = crate::passkey::speichern(&mut tx, neu, name, now).await?;
+    // Einrichten meldet gleich an: Das ist die erste Benutzung dieses Passkeys.
+    sqlx::query("UPDATE passkeys SET last_used_at = ? WHERE id = ?")
+        .bind(millis(now))
+        .bind(pid)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM sessions WHERE user_id = ?")
         .bind(uid)
         .execute(&mut *tx)

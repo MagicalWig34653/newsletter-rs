@@ -37,7 +37,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK 
 # Prüfliste: jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein.
 SEITEN="anmelden anmelden-abgebrochen kein-passkey einrichten einrichten-link-ungueltig uebersicht empfaenger empfaenger-einzeln versaende versand-entwurf
   versand-bericht import personen gruppen protokoll einstellungen konto empfaenger-hinzufuegen darstellung
-  passkey-hinzufuegen passkey-entfernen assistent-verbinden assistent-abgebrochen"
+  passkey-hinzufuegen passkey-entfernen assistent-verbinden assistent-abgebrochen link-angefordert einrichten-erfolg konto-einzeln"
 fehlt=0
 for modus in hell dunkel; do
   for n in $SEITEN; do
