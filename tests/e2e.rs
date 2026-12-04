@@ -1188,6 +1188,53 @@ async fn n_leser_ip_hinter_vertrauenswuerdigem_proxy() {
     );
 }
 
+/// Einwilligungsnachweis mit echter Leser-IP, auch wenn der Server der Website die Anmeldung
+/// weiterreicht (Konzept 3.5 c). Der Test spielt den eigenen Reverse-Proxy (Verbindung von 127.0.0.1),
+/// der seinen Absender an `X-Forwarded-For` anhängt; `192.0.2.10` ist der eingetragene Website-Server.
+#[tokio::test]
+async fn n2_weitergereichte_anmeldung_ueber_den_website_server() {
+    let app = start_with(
+        None,
+        None,
+        &[("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1, ::1, 192.0.2.10")],
+    )
+    .await;
+
+    // Direkt: Der Leser kommt selbst über den Proxy; ein vorangestellter falscher Eintrag zählt nicht.
+    let e = unique("direkt");
+    app.anmelden_mit_xff(&e, "203.0.113.66, 198.51.100.20")
+        .await;
+    assert_eq!(
+        app.contact(&e).await.signup_ip.as_deref(),
+        Some("198.51.100.20")
+    );
+
+    // Weitergereicht: Der Website-Server setzt die Adresse des Lesers, der Proxy hängt den
+    // Website-Server an. Gespeichert wird der Leser, auch wenn dieser selbst einen Header mitschickt.
+    let e = unique("weitergereicht");
+    app.anmelden_mit_xff(&e, "198.51.100.30, 192.0.2.10").await;
+    assert_eq!(
+        app.contact(&e).await.signup_ip.as_deref(),
+        Some("198.51.100.30")
+    );
+    let e = unique("weitergereicht-mit-eigenem-header");
+    app.anmelden_mit_xff(&e, "203.0.113.66, 198.51.100.31, 192.0.2.10")
+        .await;
+    assert_eq!(
+        app.contact(&e).await.signup_ip.as_deref(),
+        Some("198.51.100.31")
+    );
+
+    // Gefälscht: Ein nicht eingetragener Server gibt sich als Weiterleitung aus. Seine Angabe wird
+    // abgewiesen, gespeichert wird seine eigene Adresse.
+    let e = unique("gefaelscht");
+    app.anmelden_mit_xff(&e, "198.51.100.40, 192.0.2.99").await;
+    assert_eq!(
+        app.contact(&e).await.signup_ip.as_deref(),
+        Some("192.0.2.99")
+    );
+}
+
 #[tokio::test]
 async fn o_alte_variable_oder_ungueltige_liste_verhindert_den_start() {
     let out = start_scheitert(&[("NEWSLETTER_TRUST_PROXY", "1")]).await;
@@ -2624,6 +2671,105 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     }
     let (err, text, _) = werkzeug("bericht", json!({"id": id})).await;
     assert!(!err, "{text}");
+}
+
+/// Swarm-Betrieb (Regelwerk MIGRATION-JOB, SECRETS, HEALTH): Die Repliken migrieren nicht selbst
+/// (`NEWSLETTER_MIGRATE_ON_START=aus`), `/ready` meldet 503, bis der Einmal-Job `newsletter migrate`
+/// gelaufen ist; die Datenbank-Adresse kommt als Datei (`DATABASE_URL_FILE`, wie ein Swarm-Secret).
+#[tokio::test]
+async fn x_migration_als_job_und_geheimnis_aus_datei() {
+    let db = testdb::fresh_url().await;
+    let dir = std::env::temp_dir().join(format!("nl-e2e-x-{}", free_port()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let datei = dir.join("database_url");
+    std::fs::write(&datei, format!("{db}\n")).unwrap();
+    let smtp = env("E2E_SMTP_ADDR");
+    let (smtp_host, smtp_port) = smtp.rsplit_once(':').unwrap();
+    let port = free_port();
+    let base = format!("http://127.0.0.1:{port}");
+    let programm = || {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
+        c.env_clear()
+            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
+            .env("DATABASE_URL_FILE", &datei)
+            .env("NEWSLETTER_PUBLIC_URL", &base)
+            .env("SMTP_HOST", smtp_host)
+            .env("SMTP_PORT", smtp_port)
+            .env("SMTP_TLS", "none")
+            .env("SMTP_FROM", "newsletter@example.test")
+            .env("RUST_LOG", "warn");
+        c
+    };
+    let mut child = Proc(
+        programm()
+            .env("NEWSLETTER_MIGRATE_ON_START", "aus")
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("Programm starten"),
+    );
+    let http = reqwest::Client::new();
+    let status = |pfad: &'static str| {
+        let http = http.clone();
+        let url = format!("{base}{pfad}");
+        async move { http.get(url).send().await.map(|r| r.status().as_u16()).ok() }
+    };
+    let mut lebt = false;
+    for _ in 0..600 {
+        if status("/health").await == Some(200) {
+            lebt = true;
+            break;
+        }
+        if let Ok(Some(st)) = child.0.try_wait() {
+            panic!("Programm beendet: {st}");
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(lebt, "/health antwortet nicht");
+    assert_eq!(
+        status("/ready").await,
+        Some(503),
+        "Schema fehlt, /ready muss 503 melden"
+    );
+    assert_eq!(
+        status("/healthz").await,
+        Some(503),
+        "/healthz ist Alias von /ready"
+    );
+
+    let out = programm().arg("migrate").output().expect("migrate starten");
+    assert!(out.status.success(), "{out:?}");
+    // Ein zweiter Lauf findet nichts mehr zu tun und gelingt ebenso (Job darf wiederholt werden).
+    let out = programm().arg("migrate").output().expect("migrate starten");
+    assert!(out.status.success(), "{out:?}");
+
+    let mut bereit = false;
+    for _ in 0..100 {
+        if status("/ready").await == Some(200) {
+            bereit = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(bereit, "/ready nach der Migration nicht 200");
+    let hc = Command::new(env!("CARGO_BIN_EXE_newsletter"))
+        .env_clear()
+        .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
+        .arg("healthcheck")
+        .output()
+        .unwrap();
+    assert!(hc.status.success(), "{hc:?}");
+
+    let v = Command::new(env!("CARGO_BIN_EXE_newsletter"))
+        .env_clear()
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(v.status.success(), "{v:?}");
+    assert!(
+        String::from_utf8_lossy(&v.stdout).starts_with("newsletter "),
+        "{v:?}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// Testfoto wie vom Handy: 2400×1600, im Exif „um 90° gedreht“ (Orientation 6) und mit einer

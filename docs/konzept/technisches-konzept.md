@@ -2,6 +2,8 @@
 
 Stand 3. Dezember 2026, geprüft gegen `main` (Commit `ad33f9f`), 2. Fassung. Angaben wie `src/store.rs:150` verweisen auf
 Datei und Zeile in diesem Stand. Was noch nicht gebaut ist, steht ausdrücklich als **geplant** oder **offen** da.
+Ergänzt am 4. Dezember 2026 um Stufe 2, Fotos aus dem Chat (Abschnitt 1.5 und die Tabelle `fotos` in 2.1). Diese
+Teile sind gegen Commit `186266d` geprüft, ihre Zeilenangaben beziehen sich auf diesen Stand.
 
 **Kurz:** Ein einzelnes Rust-Programm (axum, tokio, sqlx, lettre) mit MariaDB. Es liefert die Seiten für
 Anmeldung, Bestätigung und Abmeldung, verschickt Bestätigungs-, Willkommens- und Newsletter-Mails über SMTP und
@@ -22,6 +24,7 @@ Umgebungsvariablen und liegt außerhalb des Repos.
 | Versand | `src/versand.rs` | Newsletter, Sendungen, Drosselung, Wiederholungen | gebaut |
 | Mailer | `src/mailer.rs` | Mails bauen, SMTP über lettre | gebaut |
 | Import | `src/import.rs` | Mailchimp-CSV lesen, zusammenführen, abgleichen | gebaut |
+| Fotos aus dem Chat | `src/fotos.rs` | Foto über den Download-Link eines Chat-Anhangs laden, verkleinern, in der Datenbank ablegen, unter `/fotos/` ausliefern (Abschnitt 1.5) | gebaut (Stufe 2) |
 | Oberfläche | `frontend/` | Svelte 5 + Tailwind, beim Build ins Programm eingebettet | gebaut |
 | MCP-Schnittstelle | `src/mcp.rs`, `src/oauth.rs` | Bedienung durch Claude (Entwurf, Test-Mail, Freigabe, Anhalten, Bericht, Liste, Import): öffentlich unter `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`), `newsletter mcp` über stdio nur für lokale Tests | gebaut |
 | Mitarbeiter-Oberfläche | – | Mitarbeiter pflegen Empfänger-Adressen; Rechte über Benutzergruppen, Anmeldung per Passkey | **geplant** (Abschnitt 2.3) |
@@ -81,6 +84,46 @@ Jede Mail hat eine Fußzeile mit persönlichem Abmelde-Link sowie `List-Unsubscr
   Wartende haben kein `confirmed_at` und werden daher inaktiv (siehe offene Frage 6).
 - Neue Kontakte bekommen einen Abmelde-Token; ein zweiter Lauf ändert nichts.
 
+### 1.5 Fotos aus dem Chat (Stufe 2)
+
+Für den ersten Versand reichen Fotos als `https://`-Link im HTML. Stufe 2 übernimmt Fotos, die die Person dem
+Assistenten im Chat schickt (Entscheidungen vom 4.12. in `docs/entscheidungen.md`). Der Assistent gibt dafür
+nicht die Bilddaten weiter, sondern den Download-Link des Chat-Anhangs: Ein Handyfoto wären als Werkzeug-Argument
+Millionen Zeichen Base64, einen Link geben Chat-Plattformen für Anhänge her.
+
+| Schritt | Was passiert | Beleg |
+|---|---|---|
+| 1 | Werkzeug `foto_uebernehmen` mit `link` (Download-Link des Anhangs) und `beschreibung` (Alternativtext, Pflicht, 1 bis 300 Zeichen). Recht `assistent.versenden` wie beim Entwurf. Ist keine Quelle eingetragen, lehnt das Werkzeug mit Hinweis ab | `src/mcp.rs:69`, `src/mcp.rs:349-364`, `src/fotos.rs:20` |
+| 2 | **Quellen:** Der Link muss zu einem Ursprung aus `NEWSLETTER_FOTO_QUELLEN` gehören (Schema, Name und Port, durch Komma getrennt; leer = Übernahme aus). Links mit Benutzername werden abgelehnt | `src/fotos.rs:28-43`, `src/fotos.rs:62` |
+| 3 | **Laden:** ohne Umleitungen (eine Weiterleitung gilt als Fehler), 20 s Zeitlimit, höchstens **15 MB** (15 × 1024 × 1024 Byte): Abbruch schon bei zu großem `Content-Length`, sonst beim Mitzählen der Daten. 403, 404 und 410 melden „Link abgelaufen“ | `src/fotos.rs:13`, `:19`, `:66-67`, `:81-87`, `:100-112` |
+| 4 | **Verarbeiten:** nur JPEG, PNG und WebP (am Inhalt erkannt, nicht an der Endung); HEIC wird mit Hinweis abgelehnt. Kanten über 12 000 Pixel werden nicht entpackt. Exif-Drehung angewendet, breitere Bilder auf 1200 Pixel verkleinert (nie vergrößert), als JPEG mit Qualität 82 neu gespeichert. Das neue Speichern entfernt Exif-Daten wie Aufnahmeort und Gerät | `src/fotos.rs:118-158` |
+| 5 | **Ablegen:** in der Tabelle `fotos` (Abschnitt 2.1) mit zufälligem Token aus 32 Byte (43 Zeichen), damit sich Fotos nicht durchzählen lassen | `src/fotos.rs:187-191`, `src/links.rs:3-8` |
+| 6 | **Antwort:** öffentlicher Link `<NEWSLETTER_PUBLIC_URL>/fotos/<token>.jpg` und ein fertiges `<img>` (höchstens 600 Pixel breit, Höhe passend, Alternativtext maskiert), das der Assistent mit `entwurf_speichern` in den HTML-Teil setzt | `src/fotos.rs:161-174`, `src/mcp.rs:366-379` |
+| 7 | **Prüfung beim Entwurf:** `<img src>` nur mit `https://` oder auf die eigene Adresse `/fotos/`; eingebettete (`data:`), lokale und `http://`-Bilder lehnt `entwurf_speichern` mit Erklärung ab | `src/mcp.rs:171`, `src/mcp.rs:505-529` |
+
+**Route `GET /fotos/<token>.jpg`** (`src/web.rs:190`, `src/web.rs:361-383`): öffentlich und ohne Anmeldung, weil
+Mail-Programme die Bilder beim Öffnen laden. Nur Namen aus 43 Zeichen mit `.jpg` werden nachgeschlagen, alles
+andere und gelöschte Fotos ergeben 404, ein Datenbankfehler 503. Antwort `image/jpeg` mit
+`Cache-Control: public, max-age=31536000, immutable`, denn ein Foto ändert sich unter seinem Namen nie.
+
+**Löschung nach 7 Tagen** (`src/fotos.rs:23-25`, `src/fotos.rs:229-238`): Fotos, die älter als 7 Tage sind und
+in keinem Newsletter vorkommen (der Token steht in keinem `campaigns.body_html`, gleich welcher Status), löscht
+das Programm. Es räumt nach jedem neuen Foto auf (`src/fotos.rs:192`) und stündlich im Versand-Task, das erste
+Mal direkt nach dem Start (`src/versand.rs:852-864`). Fotos in Newslettern bleiben, solange der Newsletter da
+ist; ein Löschen von Newslettern gibt es heute nicht. Grund: Mail-Programme laden Bilder auch Wochen nach dem
+Versand. Folge: Nimmt der Assistent ein Foto aus dem Entwurf wieder heraus, verschwindet es 7 Tage nach der
+Übernahme; ein Foto, das erst später als 7 Tage nach der Übernahme in einen Entwurf käme, wäre schon weg.
+
+**Grenzen:** Die Quelle ist an die Chat-Plattform gebunden, die beim Einsatz läuft; ihren Ursprung trägt man in
+`NEWSLETTER_FOTO_QUELLEN` ein. Die Download-Links der Anhänge sind oft nur kurz gültig, abgelaufene Links meldet das
+Werkzeug verständlich. Transparenz (PNG, WebP) geht bei der Umwandlung in JPEG verloren.
+
+**Belege:** E2E-Test `y_assistent_foto_aus_dem_chat_in_der_test_mail` (`tests/e2e.rs:2800`) mit einer
+nachgebauten Chat-Ablage: aus ohne Quelle, Ablehnung fremder Quelle, Umleitung, Nicht-Bild, abgelaufener Link und
+fehlender Beschreibung; Hochkant-Foto gedreht und auf 1200 Pixel verkleinert, ohne Exif; Foto in Entwurf und
+Test-Mail; nach 8 Tagen bleibt das Foto im Newsletter, das unbenutzte ist weg (404). Zur Prüfung der
+`<img>`-Quellen: `r_assistent_leerer_verteiler_und_fotos` (`tests/e2e.rs:1503`).
+
 ## 2. Datenmodell
 
 ### 2.1 Vorhanden
@@ -95,6 +138,20 @@ Jede Mail hat eine Fußzeile mit persönlichem Abmelde-Link sowie `List-Unsubscr
 | `signup_at`, `signup_ip`, `confirmed_at`, `confirm_ip` | Einwilligungsnachweis (UTC, IPv6 bis 45 Zeichen) |
 | `unsubscribed_at` | Abmeldung bzw. Bereinigung |
 | `confirm_token`, `confirm_expires_at`, `unsubscribe_token` | je 43 Zeichen, eindeutig |
+
+**`fotos`** (`migrations/0012_fotos.sql`, Stufe 2, Abschnitt 1.5)
+
+| Spalte | Bedeutung |
+|---|---|
+| `id` | fortlaufend, nur intern |
+| `token` | 43 Zeichen, zufällig, eindeutig (`fotos_token`); Name in `/fotos/<token>.jpg` |
+| `breite`, `hoehe` | Pixel nach dem Verkleinern (Breite höchstens 1200) |
+| `daten` | JPEG ohne Exif-Daten (`MEDIUMBLOB`, bis 16 MB; nach dem Verkleinern meist 100 bis 300 KB) |
+| `created_at` | Zeitpunkt der Übernahme (UTC), Index `fotos_created` für die Löschung nach 7 Tagen |
+
+Keine Fremdschlüssel: Ob ein Foto gebraucht wird, ergibt sich daraus, ob sein Token im HTML eines Newsletters
+steht. Die Fotos liegen damit in der Datensicherung der Datenbank (Abschnitt 3.4), ein eigenes Volume braucht es
+nicht.
 
 **`campaigns`**: Betreff, `body_text`, `body_html`, Status `draft → approved → sending ⇄ paused → done`.
 **`deliveries`**: je Newsletter und Kontakt eine Zeile, Status `pending/sending/sent/failed/skipped`,
@@ -194,6 +251,7 @@ Alle Werte aus Umgebungsvariablen (`src/config.rs:96`), vollständige Liste im R
 | Erscheinung | `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_SIGNUP_*`, `NEWSLETTER_TOPIC` |
 | Nachweis, Proxy | `NEWSLETTER_CONSENT_VERSION`, `NEWSLETTER_TRUSTED_PROXIES` |
 | Versand | `NEWSLETTER_SEND_PER_MINUTE/_HOUR/_DAY` (Standard 10/60/500, `src/config.rs:173-175`), `NEWSLETTER_SEND_MAX_ATTEMPTS`, `NEWSLETTER_SEND_POLL_MS` |
+| Fotos aus dem Chat | `NEWSLETTER_FOTO_QUELLEN`: erlaubte Ursprünge der Chat-Anhänge, durch Komma getrennt; leer = aus. Ein ungültiger Eintrag verhindert den Start, sobald `/mcp` an ist (`src/main.rs:102`, `src/main.rs:279-281`) |
 
 ### 3.3 Secrets
 
@@ -229,6 +287,9 @@ in dieses Netz kommt.
 Ein Formular auf einer fremden Domain kann also nicht direkt posten. Wege: (a) Link oder iframe auf die eigene
 Seite `/anmelden` (einfach, IP stimmt), (b) API auf derselben Domain über den Proxy einbinden, (c) die Website
 reicht serverseitig weiter – dann muss sie `X-Forwarded-For` setzen und als Proxy eingetragen sein.
+Weg (c) ist ohne eigene Technik abgedeckt und getestet: direkt, weitergereicht und gefälschte Angabe eines
+nicht eingetragenen Servers (E2E-Test `n2_weitergereichte_anmeldung_ueber_den_website_server`, README
+„Anmeldung über den Server der Website weiterreichen“, `docs/entscheidungen.md`).
 
 ## 4. Sicherheit und Datenschutz
 
@@ -257,7 +318,8 @@ belegen, wer wann welchen Newsletter bekam. Ein dauerhaftes Protokoll der Bedien
 
 ### 4.3 Löschfristen (offen, nicht gebaut)
 
-Heute wird nie etwas gelöscht. Vorschlag als täglicher Lauf im Versand-Task:
+Heute wird außer unbenutzten Fotos aus dem Chat (7 Tage, Abschnitt 1.5) nichts gelöscht. Vorschlag als
+täglicher Lauf im Versand-Task:
 
 | Daten | Vorschlag | Begründung |
 |---|---|---|

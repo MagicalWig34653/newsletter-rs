@@ -41,6 +41,22 @@ fn versand_settings(cfg: &Config) -> versand::Settings {
 
 async fn run() -> Result<(), Fehler> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--version" | "version")
+    ) {
+        // Revision kommt beim Bau des Abbilds aus der CI (Docker-Argument REVISION).
+        let rev = option_env!("NEWSLETTER_REVISION").unwrap_or("lokal");
+        println!("newsletter {} ({rev})", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if args.first().map(String::as_str) == Some("migrate") {
+        // Einmal-Job im Swarm: braucht nur die Datenbank; die benannte Sperre verhindert Doppelläufe.
+        let store = Store::connect_ohne_migration(&database_url()?).await?;
+        store.migrate().await?;
+        tracing::info!("Migrationen eingespielt, Schema auf Stand");
+        return Ok(());
+    }
     if args.first().map(String::as_str) == Some("import") {
         // Braucht nur die Datenbank, keinen Mailserver: der Import verschickt nie Mails.
         return import(&args[1..]).await;
@@ -62,7 +78,17 @@ async fn run() -> Result<(), Fehler> {
     if args.first().map(String::as_str) == Some("benutzer") {
         return benutzer(&cfg, &args[1..]).await;
     }
-    let store = Store::connect(&cfg.database_url).await?;
+    let store = if cfg.migrate_on_start {
+        Store::connect(&cfg.database_url).await?
+    } else {
+        let s = Store::connect_ohne_migration(&cfg.database_url).await?;
+        if !s.schema_aktuell().await? {
+            tracing::warn!(
+                "Schema nicht auf Stand: /ready meldet 503 bis `newsletter migrate` lief"
+            );
+        }
+        s
+    };
     let mailer: Arc<dyn newsletter::mailer::Mailer> =
         Arc::new(SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?);
     versand::spawn(
@@ -362,8 +388,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         let (daten, name) = datei(pfad)?;
         gelesen.push(import::lesen(*art, &name, &daten, tz)?);
     }
-    let url = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL fehlt")?;
-    let store = Store::connect(&url).await?;
+    let store = Store::connect(&database_url()?).await?;
     let mut bericht = import::importieren(&store, gelesen, &opt, chrono::Utc::now()).await?;
     bericht.ausgelassen = ausgelassen;
     if json {
@@ -372,6 +397,12 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         print!("{}", bericht.text());
     }
     Ok(())
+}
+
+/// `DATABASE_URL` oder `DATABASE_URL_FILE` für Unterkommandos, die nur die Datenbank brauchen.
+fn database_url() -> Result<String, Fehler> {
+    newsletter::config::geheimnis(&|k| std::env::var(k).ok(), "DATABASE_URL")?
+        .ok_or_else(|| "DATABASE_URL fehlt (oder DATABASE_URL_FILE)".into())
 }
 
 async fn shutdown() {

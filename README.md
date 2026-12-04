@@ -40,7 +40,7 @@ direkt im Mail-Programm.
   Modi automatisch so angepasst, dass der Kontrast reicht.
 - **Sicherheit**: strenge Content-Security-Policy ohne fremde Quellen, `nosniff`, `Referrer-Policy:
   no-referrer`, `Cache-Control: no-store` auf allen API-Antworten.
-- `GET /healthz` prüft die Datenbankverbindung.
+- `GET /health` meldet, dass der Prozess lebt; `GET /ready` prüft Datenbank und Schema (`/healthz` ist ein Alias).
 
 ## Einwilligungsnachweis
 
@@ -75,9 +75,10 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
 | GET/POST | `/api/abmelden` | Link prüfen / abmelden |
 | POST | `/api/abmeldelink` | Neuen Abmelde-Link per Mail anfordern (JSON) |
-| GET | `/healthz` | Healthcheck mit Datenbank-Ping |
+| GET | `/health` | Prozess lebt (ohne Abhängigkeiten) |
+| GET | `/ready` | Bereit: Datenbank erreichbar, alle Migrationen eingespielt (`/healthz` ist ein Alias) |
 
-Für Container-Healthchecks prüft `newsletter healthcheck` diese Route selbst (das Abbild enthält weder Shell
+Für Container-Healthchecks prüft `newsletter healthcheck` `/ready` selbst (das Abbild enthält weder Shell
 noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 
 ## Konfiguration
@@ -130,6 +131,18 @@ Proxys (Reverse-Proxy, Load-Balancer), nennt `NEWSLETTER_TRUSTED_PROXIES` deren 
 **Nur die eigenen Proxys eintragen**, nie ganze fremde Netze oder `0.0.0.0/0`: Jede eingetragene Adresse
 darf die Leser-IP bestimmen. Ein ungültiger Eintrag verhindert den Start. Die frühere Variable
 `NEWSLETTER_TRUST_PROXY` gibt es nicht mehr; ist sie noch gesetzt, bricht der Start mit einem Hinweis ab.
+
+### Anmeldung über den Server der Website weiterreichen
+
+Schickt nicht der Browser, sondern der Server der Website die Anmeldung an `POST /api/anmelden`, ist er
+eine weitere Weiterleitung und gehört mit seiner festen ausgehenden Adresse in `NEWSLETTER_TRUSTED_PROXIES`
+(zusätzlich zum eigenen Reverse-Proxy, z. B. `10.0.0.0/8, 192.0.2.10`). Er sendet JSON
+(`Content-Type: application/json`), keinen `Origin`-Kopf, und setzt `X-Forwarded-For` auf die Adresse des
+Lesers (etwa `REMOTE_ADDR`; einen vom Leser mitgeschickten Kopf darf er anhängen, die Auswertung von rechts
+nimmt trotzdem den Leser). Kommt dieselbe Angabe von einem nicht eingetragenen Server, wird sie abgewiesen
+und dessen eigene Adresse gespeichert. Hat der Website-Server keine feste Adresse oder teilt er sie mit
+Fremden (geteiltes Hosting), diesen Weg nicht nutzen, sondern auf `/anmelden` verlinken. Beleg: E2E-Test
+`n2_weitergereichte_anmeldung_ueber_den_website_server`.
 
 ## Versand
 
@@ -351,22 +364,36 @@ in `env`.
 
 ## Betrieb
 
-### Stack aus Programm, MariaDB und Mailpit
+### Swarm (Regelweg)
 
-[`deploy/compose.beispiel.yml`](deploy/compose.beispiel.yml) startet das Programm mit einer MariaDB (Daten
+Stack [`deploy/swarm/stack.yaml`](deploy/swarm/stack.yaml), Updates nur über
+[`deploy/swarm/update.sh`](deploy/swarm/update.sh) (Trockenlauf, Backup, Migrationsjob `newsletter migrate`,
+rollierend, Rückweg), Abbild `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64 und linux/arm64, Tags
+`sha-<kurz>` und `latest`). Geheimnisse als Swarm-Secrets über `DATABASE_URL_FILE` und `SMTP_PASS_FILE`.
+Schritte: [Deploy-Anleitung, Abschnitt Swarm](docs/deploy-anleitung.md#swarm); Werte: [docs/BETRIEB.md](docs/BETRIEB.md);
+Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `DATABASE_URL_FILE`, `SMTP_PASS_FILE` | – | `DATABASE_URL` bzw. `SMTP_PASS` aus einer Datei (Swarm-Secret); nie beides zugleich |
+| `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: keine Migration beim Start, `/ready` meldet 503 bis `newsletter migrate` lief (im Stack gesetzt) |
+
+### Stack aus Programm, MariaDB und Mailpit (Compose, ein Host ohne Swarm)
+
+[`deploy/compose/compose.yaml`](deploy/compose/compose.yaml) startet das Programm mit einer MariaDB (Daten
 im Volume `db-daten`) und – **nur zum Testen** – Mailpit, das alle Mails abfängt und nichts zustellt.
-Alle Werte kommen aus einer Umgebungsdatei; die Vorlage [`deploy/beispiel.env`](deploy/beispiel.env) enthält
-nur Platzhalter.
+Alle Werte kommen aus `.env` im Projektordner; die Vorlage [`.env.example`](.env.example) enthält nur Beispiele
+und gilt auch für den Swarm.
 
 ```sh
-cp deploy/beispiel.env deploy/.env        # Werte eintragen; deploy/.env steht in .gitignore
-docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml up -d
-docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml ps   # alle Dienste "healthy"?
+cp .env.example .env                      # Werte eintragen; .env steht in .gitignore
+docker compose --env-file .env -f deploy/compose/compose.yaml up -d
+docker compose --env-file .env -f deploy/compose/compose.yaml ps   # alle Dienste "healthy"?
 ```
 
 Für den Echtbetrieb den Dienst `mailpit` entfernen, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`
 auf den Postausgang des Einsatzes setzen und `SMTP_TLS` auf `required` (STARTTLS) bzw. `wrapper` (Port 465);
-`deploy/beispiel.env` steht für Mailpit auf `none`. Das Programm lauscht nur auf `127.0.0.1:${NEWSLETTER_PORT}`; nach
+`.env.example` steht für Mailpit auf `none`. Das Programm lauscht nur auf `127.0.0.1:${NEWSLETTER_PORT}`; nach
 außen geht es über den Reverse-Proxy (TLS).
 
 Variablen des Stacks (zusätzlich zu den Programmvariablen unter [Konfiguration](#konfiguration) und
@@ -375,7 +402,7 @@ unter [Bedienung durch den Assistenten](#bedienung-durch-den-assistenten-mcp)):
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
-| `NEWSLETTER_IMAGE` | `newsletter-rs:latest` | Abbild des Programms (Name und Tag) |
+| `NEWSLETTER_IMAGE` / `NEWSLETTER_IMAGE_TAG` | `ghcr.io/magicalwig34653/newsletter-rs` / – (Pflicht) | Abbild und fester Tag (`sha-<kurz>` oder `1.2.3`) |
 | `NEWSLETTER_PLATFORM` | `linux/amd64` | Plattform des Servers: `linux/amd64` oder `linux/arm64` |
 | `NEWSLETTER_PORT` | `8080` | Port auf `127.0.0.1` für den Reverse-Proxy |
 | `MARIADB_DATABASE` / `MARIADB_USER` | `newsletter` | Datenbank und Nutzer; daraus entsteht `DATABASE_URL` |
@@ -410,7 +437,7 @@ Alle Daten liegen in der MariaDB (das Programm selbst ist zustandslos). Sicherun
 Betrieb und ohne Sperre der Tabellen:
 
 ```sh
-C() { docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml "$@"; }   # Abkürzung für die Befehle unten
+C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }   # Abkürzung für die Befehle unten
 C exec -T db sh -c 'exec mariadb-dump --single-transaction -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"' \
   | gzip > newsletter-$(date +%F).sql.gz
 ```
@@ -448,6 +475,7 @@ make image                              # Multi-Arch-Build linux/amd64 + linux/a
 make image-lokal                        # beide Plattformen nacheinander bauen, als newsletter-rs:abnahme laden
 make smoke PLATFORM=linux/amd64         # Smoke-Test je Plattform; SMOKE_LOG=datei.log speichert das Protokoll
 make smoke PLATFORM=linux/arm64
+make smoke-swarm                        # Swarm-Stack mit update.sh auf einem Wegwerf-Swarm (Docker in Docker)
 make image-aufraeumen                   # nur die eigenen Abbilder und den eigenen Builder entfernen
 ```
 
