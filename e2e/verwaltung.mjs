@@ -129,6 +129,14 @@ await p.goto(`${BASE}/verwaltung`);
 await h1(p, 'Übersicht');
 await p.getByRole('button', { name: 'Abmelden', exact: true }).click();
 await p.getByText('Sie sind abgemeldet.').waitFor();
+// „Kein Passkey zur Hand?“: Der Knopf ist sofort bedienbar, ohne Adresse sagt die Seite, was fehlt.
+await p.getByRole('button', { name: 'Kein Passkey zur Hand?' }).click();
+await p.getByRole('button', { name: 'Link anfordern' }).click();
+await p.getByText('Bitte Ihre E-Mail-Adresse eintragen.').waitFor();
+await p.getByLabel('E-Mail-Adresse').fill('chef@example.test');
+await p.getByRole('button', { name: 'Link anfordern' }).click();
+await p.getByText('Wenn die Adresse einen Zugang hat, ist eine E-Mail mit einem Link unterwegs.', { exact: false }).waitFor();
+await p.getByRole('link', { name: 'Zurück zur Anmeldung' }).click();
 await chefGeraet.pruefung(false);
 await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 await p.getByText('Der Vorgang wurde abgebrochen oder hat zu lange gedauert. Bitte noch einmal versuchen.').waitFor();
@@ -149,6 +157,8 @@ await p.getByRole('link', { name: 'Chef' }).first().click();
 await h1(p, 'Konto');
 const passkeyListe = p.getByRole('list', { name: 'Ihre Passkeys' });
 await passkeyListe.getByText('Büro-PC').waitFor();
+// Eingerichtet und angemeldet: „Zuletzt benutzt“ zeigt ein Datum, nicht „noch nie“.
+await passkeyListe.getByText(/Zuletzt benutzt \d{2}\.\d{2}\.\d{4}/).waitFor();
 await p.getByText('Ihr einziger Passkey lässt sich nicht entfernen').waitFor();
 assert.equal(await passkeyListe.getByRole('button', { name: /entfernen/ }).count(), 0, 'letzter ohne Entfernen');
 // Auf demselben Gerät gibt es schon einen: der Browser lehnt ab, die Seite sagt es verständlich.

@@ -56,14 +56,20 @@ p { margin: 0 0 12px; }
 ul { margin: 0 0 12px; padding-left: 20px; }
 li { margin-bottom: 4px; }
 .hinweis { color: var(--leise); font-size: 14px; }
+/* Wie die Meldungen der Verwaltung: Kasten mit Rand, Warnsymbol links, Text daneben. */
 .fehler {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 12px;
   color: var(--fehler);
   border: 1px solid var(--fehler-rand);
   border-radius: 8px;
-  padding: 10px 12px;
+  padding: 10px 14px;
   font-size: 14px;
 }
-.fehler:empty { display: none; }
+.fehler[hidden] { display: none; }
+.fehler-symbol { flex-shrink: 0; margin-top: 2px; }
 form { margin: 0; }
 button {
   width: 100%;

@@ -142,7 +142,7 @@
     <form class="grid gap-4" onsubmit={anlegen} novalidate>
       <Dialog.Header>
         <Dialog.Title>Benutzer einladen</Dialog.Title>
-        <Dialog.Description>Die Person bekommt eine E-Mail mit einem Link, über den sie ihren Passkey einrichtet (Fingerabdruck, Gesichtserkennung oder Geräte-PIN). Ein Passwort gibt es nicht.</Dialog.Description>
+        <Dialog.Description>Die Person bekommt eine E-Mail mit einem Link, über den sie ihren Passkey einrichtet (Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
       </Dialog.Header>
       <Feld id="neu-name" titel="Name" fehler={neuFehler.name}>
         <Input id="neu-name" autocomplete="off" bind:value={neuName} aria-invalid={neuFehler.name ? 'true' : undefined} />

@@ -147,7 +147,7 @@ ein zurückfallender Zähler wird abgelehnt. Nach außen gibt es für jeden Fehl
 
 **Neuer Passkey:** „Kein Passkey zur Hand?“ nimmt die Adresse und antwortet immer gleich (kein Hinweis, ob es
 den Benutzer gibt); alternativ schickt ein Verwalter den Link. Der Link enthält 32 Zufallsbytes, gespeichert
-wird nur der Hash, gültig 60 Minuten, einmal verwendbar. Nach dem Einlösen enden alle Sitzungen des Benutzers. Drosselung je Adresse und IP wie bei
+wird nur der Hash, einmal verwendbar; selbst angefordert gilt er 60 Minuten, vom Verwalter geschickt 48 Stunden. Nach dem Einlösen enden alle Sitzungen des Benutzers. Drosselung je Adresse und IP wie bei
 der Anmeldung der Leser.
 
 **Adressen, die Mitarbeiter anlegen oder ändern:**
