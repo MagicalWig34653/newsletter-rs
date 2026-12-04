@@ -117,8 +117,10 @@ await leser.click('button[type=submit]');
 await h1(leser, 'Sie sind angemeldet');
 await leser.context().close();
 await p.reload();
+await h1(p, 'Empfänger');
+await p.getByLabel('Suche').fill(anna);
 await p.locator('tr', { hasText: anna }).getByText('angemeldet', { exact: true }).waitFor();
-// Filter „Abgemeldet“ zeigt sie nicht.
+// Filter „Abgemeldet“ zeigt sie nicht (Suche bleibt auf ihre Adresse beschränkt; die DB ist mit browser.mjs geteilt).
 await p.getByLabel('Status').selectOption('abgemeldet');
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
 await p.getByLabel('Status').selectOption('alle');
