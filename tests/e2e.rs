@@ -2853,7 +2853,10 @@ async fn m_import_nimmt_das_zip_aus_mailchimp() {
     assert!(ok, "{err}\n{text}");
     assert!(text.contains("nichts gespeichert"), "{text}");
     assert!(text.contains("Nicht übernommen"), "{text}");
-    assert!(text.contains("nonsubscribed_email_audience_export_"), "{text}");
+    assert!(
+        text.contains("nonsubscribed_email_audience_export_"),
+        "{text}"
+    );
     assert!(app.alle_kontakte().await.is_empty());
     let (ok, text, err) = app.import(&[&args[..], &["--ausfuehren"]].concat());
     assert!(ok, "{err}\n{text}");
