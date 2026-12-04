@@ -10,46 +10,50 @@ use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use sqlx::Row;
 
-/// Feste Liste der Rechte mit Beschreibung für die Oberfläche.
+/// Feste Liste der Rechte mit dem Namen, den die Oberfläche zeigt (Alltagssprache, die einzige
+/// Quelle für diese Namen; Konto und „Gruppen und Rechte“ lesen sie vom Server).
 pub const RECHTE: &[(&str, &str)] = &[
     ("kontakte.lesen", "Empfänger und Übersicht ansehen"),
     (
         "kontakte.anlegen",
-        "Empfänger anlegen (mit Bestätigungs-Mail)",
+        "Empfänger hinzufügen (sie bekommen eine Bestätigungs-Mail)",
     ),
     (
         "kontakte.aendern",
         "Adresse eines Empfängers ändern (mit Bestätigungs-Mail)",
     ),
     ("kontakte.abmelden", "Empfänger abmelden"),
-    ("kontakte.export", "Empfänger als CSV exportieren"),
-    ("versand.lesen", "Versände und Berichte ansehen"),
+    (
+        "kontakte.export",
+        "Empfängerliste als Tabelle herunterladen",
+    ),
+    ("import.ausfuehren", "Adressen aus Mailchimp übernehmen"),
+    ("versand.lesen", "Newsletter und Berichte ansehen"),
     (
         "versand.bearbeiten",
-        "Entwürfe schreiben und Test-Mails schicken",
+        "Newsletter schreiben und Test-Mails an sich schicken",
     ),
     (
         "versand.freigeben",
-        "Versand freigeben, anhalten und fortsetzen",
+        "Newsletter freigeben, anhalten und fortsetzen",
     ),
-    (
-        "import.ausfuehren",
-        "Import aus Mailchimp (Probelauf und Ausführen)",
-    ),
-    (
-        "benutzer.verwalten",
-        "Benutzer anlegen, sperren und Gruppen zuweisen",
-    ),
-    ("gruppen.verwalten", "Gruppen und ihre Rechte bearbeiten"),
-    ("einstellungen.lesen", "Einstellungen ansehen"),
     (
         "assistent.lesen",
-        "Assistent: Berichte und Liste der Newsletter",
+        "Im Chat: Berichte und bisherige Newsletter abfragen",
     ),
     (
         "assistent.versenden",
-        "Assistent: Entwurf, Test-Mail, Freigabe, Anhalten, Import",
+        "Im Chat: Newsletter schreiben, testen, freigeben und anhalten, Adressen übernehmen",
     ),
+    (
+        "benutzer.verwalten",
+        "Personen einladen, sperren und Gruppen zuweisen",
+    ),
+    (
+        "gruppen.verwalten",
+        "Gruppen anlegen und ihre Rechte festlegen",
+    ),
+    ("einstellungen.lesen", "Einstellungen ansehen"),
 ];
 
 /// Gültigkeit eines Einrichtungslinks vom Server (`newsletter benutzer anlegen`) und eines selbst
@@ -117,6 +121,8 @@ pub struct Protokollzeile {
     pub action: String,
     pub object_type: String,
     pub object_id: Option<u64>,
+    /// Erkennbarer Name des Objekts (Name, Gruppe, Betreff); bei Empfängern nie die Adresse.
+    pub objekt: Option<String>,
     pub details: String,
 }
 
@@ -195,6 +201,18 @@ async fn verwalter_zahl(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Result<i
 }
 
 const LETZTER: &str = "Das geht nicht: Danach gäbe es niemanden mehr, der Benutzer verwalten darf.";
+const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
+
+/// Aktive Benutzer mit `benutzer.verwalten`, aufsteigend.
+pub async fn verwalter_ids(st: &Store) -> Result<Vec<u64>, StoreError> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT u.id FROM users u JOIN user_group_members m ON m.user_id = u.id \
+         JOIN user_group_rights r ON r.group_id = m.group_id \
+         WHERE u.disabled_at IS NULL AND r.`right` = 'benutzer.verwalten' ORDER BY u.id",
+    )
+    .fetch_all(st.pool())
+    .await?)
+}
 
 /// Sperrt Änderungen an Benutzern und Gruppen gegeneinander (eine Zeile reicht als Riegel).
 async fn riegel(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Result<(), StoreError> {
@@ -242,8 +260,13 @@ pub async fn protokollieren<'e, E: sqlx::MySqlExecutor<'e>>(
 /// Letzte Protokollzeilen, neueste zuerst.
 pub async fn protokoll(st: &Store, limit: u32) -> Result<Vec<Protokollzeile>, StoreError> {
     let rows = sqlx::query(
-        "SELECT a.at, a.user_id, u.name, a.actor, a.action, a.object_type, a.object_id, a.details \
-         FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT ?",
+        "SELECT a.at, a.user_id, u.name, a.actor, a.action, a.object_type, a.object_id, a.details, \
+         CASE a.object_type WHEN 'user' THEN ou.name WHEN 'group' THEN og.name WHEN 'campaign' THEN oc.subject END \
+         FROM audit_log a LEFT JOIN users u ON u.id = a.user_id \
+         LEFT JOIN users ou ON a.object_type = 'user' AND ou.id = a.object_id \
+         LEFT JOIN user_groups og ON a.object_type = 'group' AND og.id = a.object_id \
+         LEFT JOIN campaigns oc ON a.object_type = 'campaign' AND oc.id = a.object_id \
+         ORDER BY a.id DESC LIMIT ?",
     )
     .bind(limit)
     .fetch_all(st.pool())
@@ -258,6 +281,7 @@ pub async fn protokoll(st: &Store, limit: u32) -> Result<Vec<Protokollzeile>, St
             action: r.get(4),
             object_type: r.get(5),
             object_id: r.get(6),
+            objekt: r.get(8),
             details: r.get(7),
         })
         .collect())
@@ -382,6 +406,9 @@ pub async fn sperren(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    if von == Some(id) {
+        return Err(StoreError::State(SELBST.into()));
+    }
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
     let n = sqlx::query("UPDATE users SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL")
@@ -557,7 +584,7 @@ pub async fn gruppe_anlegen(
         })?
         .last_insert_id();
     rechte_schreiben(&mut tx, gid, rechte).await?;
-    let det = format!("Rechte: {}", rechte.join(", "));
+    let det = rechte_text(rechte);
     protokollieren(
         &mut *tx,
         von,
@@ -591,7 +618,7 @@ pub async fn gruppe_rechte_setzen(
         return Err(StoreError::NotFound);
     }
     rechte_schreiben(&mut tx, gid, rechte).await?;
-    let det = format!("Rechte: {}", rechte.join(", "));
+    let det = rechte_text(rechte);
     protokollieren(
         &mut *tx,
         von,
@@ -809,4 +836,90 @@ pub async fn einrichten(
     .await?;
     tx.commit().await?;
     Ok(uid)
+}
+
+/// Bereiche, nach denen die Oberfläche die Rechte gliedert (Reihenfolge der Anzeige).
+pub const BEREICHE: &[&str] = &["Empfänger", "Newsletter", "Assistent im Chat", "Verwaltung"];
+
+/// Bereich eines Rechts für die Gliederung in der Oberfläche.
+pub fn bereich(recht: &str) -> &'static str {
+    match recht.split('.').next().unwrap_or_default() {
+        "kontakte" | "import" => "Empfänger",
+        "versand" => "Newsletter",
+        "assistent" => "Assistent im Chat",
+        _ => "Verwaltung",
+    }
+}
+
+/// Name eines Rechts für die Oberfläche (unbekannte bleiben, wie sie sind).
+pub fn recht_name(recht: &str) -> &str {
+    RECHTE
+        .iter()
+        .find(|(r, _)| *r == recht)
+        .map_or(recht, |(_, b)| b)
+}
+
+/// Rechte als Text fürs Protokoll, mit den Namen der Oberfläche.
+fn rechte_text(rechte: &[&str]) -> String {
+    if rechte.is_empty() {
+        return "keine Rechte".into();
+    }
+    let namen: Vec<&str> = rechte.iter().map(|r| recht_name(r)).collect();
+    format!("Rechte: {}", namen.join("; "))
+}
+
+/// Rechte mit Namen und Bereich, wie die Oberfläche sie zeigt (in der Reihenfolge von [`RECHTE`]).
+pub fn rechte_namen(nur: Option<&[String]>) -> Vec<serde_json::Value> {
+    RECHTE
+        .iter()
+        .filter(|(r, _)| nur.is_none_or(|n| n.iter().any(|x| x == r)))
+        .map(|(r, b)| serde_json::json!({"recht": r, "beschreibung": b, "bereich": bereich(r)}))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jedes_recht_hat_einen_bereich_der_liste() {
+        for (r, _) in RECHTE {
+            let b = bereich(r);
+            assert!(
+                BEREICHE.contains(&b),
+                "{r}: Bereich „{b}“ fehlt in BEREICHE"
+            );
+        }
+        for b in BEREICHE {
+            assert!(
+                RECHTE.iter().any(|(r, _)| bereich(r) == *b),
+                "leerer Bereich {b}"
+            );
+        }
+    }
+
+    #[test]
+    fn protokoll_nennt_rechte_mit_namen() {
+        assert_eq!(
+            rechte_text(&["kontakte.lesen", "kontakte.abmelden"]),
+            "Rechte: Empfänger und Übersicht ansehen; Empfänger abmelden"
+        );
+        assert_eq!(rechte_text(&[]), "keine Rechte");
+    }
+
+    #[test]
+    fn rechte_namen_ohne_technische_begriffe() {
+        // Die Kundin sieht nur diese Texte; keine Kennungen, keine Fachwörter.
+        for (r, t) in RECHTE {
+            assert!(!t.contains('.'), "{r}: {t}");
+            for wort in [
+                "CSV",
+                "Probelauf",
+                "Liste der Newsletter",
+                "Entwurf, Test-Mail",
+            ] {
+                assert!(!t.contains(wort), "{r}: „{t}“ enthält „{wort}“");
+            }
+        }
+    }
 }

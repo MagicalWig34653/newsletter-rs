@@ -618,6 +618,70 @@ async fn letzter_verwalter_nicht_sperrbar() {
 }
 
 #[tokio::test]
+async fn sperren_nur_wo_es_geht_mit_grund() {
+    let e = env().await;
+    let (chef, w) = e.verwalter().await;
+    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    let ich = &l["benutzer"][0];
+    assert_eq!(ich["id"], chef);
+    assert_eq!(ich["sperrbar"], false);
+    assert!(
+        ich["sperr_grund"].as_str().unwrap().contains("selbst"),
+        "{ich}"
+    );
+    // Zweiter Verwalter: der eigene Eintrag bleibt gesperrt, der andere ist sperrbar.
+    let (b, _) = benutzer::anlegen(
+        &e.st,
+        "b@example.test",
+        "B",
+        &["Verwaltung"],
+        None,
+        benutzer::link_ttl(),
+        e.t(),
+    )
+    .await
+    .unwrap();
+    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    let zeile = |id: u64| {
+        l["benutzer"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(zeile(chef)["sperrbar"], false);
+    assert_eq!(zeile(b)["sperrbar"], true);
+    assert!(zeile(b)["sperr_grund"].is_null());
+    // Der Server lehnt die Selbst-Sperre auch bei zwei Verwaltern ab.
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/benutzer/{chef}/sperren"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert!(r.json()["fehler"].as_str().unwrap().contains("selbst"));
+    assert!(benutzer::aktiv(&e.st, chef).await.unwrap());
+}
+
+#[tokio::test]
+async fn rechte_namen_aus_einer_quelle() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let sitzung = e.get(Some(&w), "/verwaltung/api/sitzung").await.json();
+    let gruppen = e.get(Some(&w), "/verwaltung/api/gruppen").await.json();
+    // Konto (Sitzung) und „Gruppen und Rechte“ zeigen dieselben Namen mit Bereich.
+    assert_eq!(sitzung["rechte_namen"], gruppen["rechte"]);
+    let r = &gruppen["rechte"][0];
+    assert_eq!(r["recht"], "kontakte.lesen");
+    assert_eq!(r["bereich"], "Empfänger");
+    assert_eq!(r["beschreibung"], RECHTE[0].1);
+}
+
+#[tokio::test]
 async fn benutzer_einladen_passkey_einrichten_und_sperren() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
@@ -1034,6 +1098,23 @@ async fn empfaenger_suche_filter_einzelansicht_export() {
         .collect();
     assert!(arten.contains(&"anmeldung".to_string()), "{arten:?}");
     assert!(arten.contains(&"abmeldung".to_string()), "{arten:?}");
+    // Herkunft überall als derselbe Klartext, auch im Verlauf.
+    sqlx::query("UPDATE contacts SET source = 'website'")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let d = e
+        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{a}"))
+        .await
+        .json();
+    assert_eq!(d["kontakt"]["herkunft_text"], "Anmeldeseite");
+    let text = d["verlauf"].to_string();
+    assert!(
+        text.contains("Anmeldeseite") && !text.contains("website"),
+        "{text}"
+    );
+    let l = e.get(Some(&w), "/verwaltung/api/empfaenger").await.json();
+    assert_eq!(l["empfaenger"][0]["herkunft_text"], "Anmeldeseite");
     let csv = e
         .get(Some(&w), "/verwaltung/api/empfaenger.csv?status=alle")
         .await;
