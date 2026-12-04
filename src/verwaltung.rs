@@ -26,8 +26,7 @@ const COOKIE: &str = "nl_verwaltung";
 const MAX_IMPORT: usize = 20 * 1024 * 1024;
 const SEITE: u32 = 50;
 
-pub(crate) fn routes(app: Arc<App>) -> Router<Arc<App>> {
-    let _ = app;
+pub(crate) fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/verwaltung", get(spa))
         .route("/verwaltung/", get(spa))

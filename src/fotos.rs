@@ -166,11 +166,7 @@ pub fn link(public_url: &str, token: &str) -> String {
 pub fn html(url: &str, beschreibung: &str, breite: u32, hoehe: u32) -> String {
     let b = breite.min(BREITE / 2);
     let h = (u64::from(hoehe) * u64::from(b) / u64::from(breite.max(1))) as u32;
-    let alt = beschreibung
-        .replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
+    let alt = crate::hilfe::html_escape(beschreibung);
     format!(
         "<img src=\"{url}\" alt=\"{alt}\" width=\"{b}\" height=\"{h}\" \
          style=\"display:block;width:100%;max-width:{b}px;height:auto;border:0\">"

@@ -159,7 +159,8 @@ const passkeyListe = p.getByRole('list', { name: 'Ihre Passkeys' });
 await passkeyListe.getByText('Büro-PC').waitFor();
 // Eingerichtet und angemeldet: „Zuletzt benutzt“ zeigt ein Datum, nicht „noch nie“.
 await passkeyListe.getByText(/Zuletzt benutzt \d{2}\.\d{2}\.\d{4}/).waitFor();
-await p.getByText('Ihr einziger Passkey lässt sich nicht entfernen').waitFor();
+// Der Hinweis steht in der Zeile des Passkeys, dort, wo sonst „Entfernen“ wäre.
+await passkeyListe.getByRole('listitem').filter({ hasText: 'Büro-PC' }).getByText('Ihr einziger Passkey lässt sich nicht entfernen').waitFor();
 assert.equal(await passkeyListe.getByRole('button', { name: /entfernen/ }).count(), 0, 'letzter ohne Entfernen');
 // Auf demselben Gerät gibt es schon einen: der Browser lehnt ab, die Seite sagt es verständlich.
 await p.getByRole('button', { name: 'Passkey hinzufügen' }).click();
@@ -189,7 +190,7 @@ await mitSchluessel.context().close();
 await p.getByRole('button', { name: 'Passkey Schlüssel am Bund entfernen' }).click();
 await p.getByRole('dialog').getByRole('button', { name: 'Entfernen' }).click();
 await p.getByText('Passkey „Schlüssel am Bund“ ist entfernt.').waitFor();
-await p.getByText('Ihr einziger Passkey lässt sich nicht entfernen').waitFor();
+await passkeyListe.getByRole('listitem').filter({ hasText: 'Büro-PC' }).getByText('Ihr einziger Passkey lässt sich nicht entfernen').waitFor();
 await zweites.weg();
 await geraet(p, chefPasskey);
 
