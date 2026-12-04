@@ -6,6 +6,7 @@
 // Nur Adressen unter example.test. Kein Test öffnet mailto:, tel: oder sms: (die Seiten enthalten keine).
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 const BASE = process.env.BASE;
@@ -368,9 +369,16 @@ await tasten.keyboard.press('Tab');
 assert.equal(await tasten.evaluate(() => document.activeElement?.textContent?.trim()), 'Zum Inhalt');
 
 // ---------------------------------------------------------------- Assistent per OAuth: Passkey bis zum MCP-Aufruf
-// Der Client meldet sich selbst an (wie Claude beim Eintragen der Connector-URL); die Rücksprungadresse
-// fängt der Test ab, statt sie aufzurufen.
-const RUECK = 'http://localhost:9/callback';
+// Der Client meldet sich selbst an (wie Claude beim Eintragen der Connector-URL). Die Rücksprungadresse
+// ist ein kleiner eigener Server: page.route greift beim Ziel einer Weiterleitung nicht.
+let rueckruf = null;
+const assistent = http.createServer((req, res) => {
+  rueckruf = new URL(req.url, 'http://localhost').href;
+  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('zurück beim Assistenten');
+});
+await new Promise((ok) => assistent.listen(0, '127.0.0.1', ok));
+const RUECK = `http://localhost:${assistent.address().port}/callback`;
 const reg = await (
   await fetch(`${BASE}/oauth/register`, {
     method: 'POST',
@@ -381,11 +389,6 @@ const reg = await (
 const verifier = 'e2e-verifier-' + 'x'.repeat(40) + tag;
 const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))).toString('base64url');
 const oauth = await chefSeite();
-let rueckruf = null;
-await oauth.route(`${RUECK}**`, (r) => {
-  rueckruf = r.request().url();
-  return r.fulfill({ status: 200, contentType: 'text/plain', body: 'zurück beim Assistenten' });
-});
 const q = new URLSearchParams({
   response_type: 'code',
   client_id: reg.client_id,
@@ -398,9 +401,21 @@ const q = new URLSearchParams({
 await oauth.goto(`${BASE}/oauth/authorize?${q}`);
 await oauth.getByText('Browser-Assistent').first().waitFor();
 assert.equal(await oauth.locator('input[type=password]').count(), 0, 'kein Passwortfeld');
+const verlauf = [];
+oauth.on('console', (m) => verlauf.push(`Konsole: ${m.text()}`));
+oauth.on('requestfailed', (r) => verlauf.push(`fehlgeschlagen: ${r.url()} ${r.failure()?.errorText}`));
+oauth.on('response', (r) => verlauf.push(`${r.status()} ${r.request().method()} ${r.url()}`));
 await oauth.getByRole('button', { name: 'Mit Passkey anmelden und verbinden' }).click();
-await oauth.getByText('zurück beim Assistenten').waitFor();
+await oauth
+  .getByText('zurück beim Assistenten')
+  .waitFor()
+  .catch((e) => {
+    console.error(verlauf.join('\n'));
+    throw e;
+  });
+assistent.close();
 const cb = new URL(rueckruf);
+assert.equal(cb.pathname, '/callback');
 assert.equal(cb.searchParams.get('state'), 'browser-e2e');
 const tokenAntwort = await (
   await fetch(`${BASE}/oauth/token`, {
