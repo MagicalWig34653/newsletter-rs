@@ -169,7 +169,10 @@ pub fn router(o: Options) -> Router {
         .route("/oauth/token", post(crate::oauth::token))
         .route("/oauth/revoke", post(crate::oauth::revoke));
     Router::new()
-        .route("/healthz", get(healthz))
+        .route("/health", get(health))
+        .route("/ready", get(ready))
+        // Alias aus der Zeit vor dem Regelwerk, prüft wie /ready.
+        .route("/healthz", get(ready))
         .route("/", get(|| async { Redirect::to("/anmelden") }))
         .route("/anmelden", get(spa))
         .route("/bestaetigen", get(spa))
@@ -261,10 +264,25 @@ fn invalid_link(kind: &str, err: StoreError) -> Response {
     }
 }
 
-async fn healthz(State(a): St) -> Response {
-    let ok = tokio::time::timeout(std::time::Duration::from_secs(2), a.o.store.ping()).await;
+/// Prozess lebt; prüft bewusst keine Abhängigkeiten.
+async fn health() -> Response {
+    (StatusCode::OK, Json(json!({"status": "ok"}))).into_response()
+}
+
+/// Bereit: Datenbank erreichbar und alle Migrationen dieses Programms eingespielt.
+async fn ready(State(a): St) -> Response {
+    let pruefung = async {
+        a.o.store.ping().await?;
+        a.o.store.schema_aktuell().await
+    };
+    let ok = tokio::time::timeout(std::time::Duration::from_secs(2), pruefung).await;
     match ok {
-        Ok(Ok(())) => (StatusCode::OK, Json(json!({"status": "ok"}))).into_response(),
+        Ok(Ok(true)) => (StatusCode::OK, Json(json!({"status": "ok"}))).into_response(),
+        Ok(Ok(false)) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"status": "error", "schema": "veraltet"})),
+        )
+            .into_response(),
         _ => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"status": "error"})),

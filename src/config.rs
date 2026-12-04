@@ -86,6 +86,9 @@ pub struct Config {
     pub sending: Sending,
     /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`).
     pub mcp_http: bool,
+    /// Migrationen beim Start einspielen (`NEWSLETTER_MIGRATE_ON_START`, Standard `an`). Im Swarm `aus`:
+    /// dort läuft `newsletter migrate` als Einmal-Job vor dem Ausrollen.
+    pub migrate_on_start: bool,
 }
 
 /// Einstellungen des Newsletter-Versands.
@@ -101,10 +104,47 @@ pub struct Sending {
     pub poll_ms: u64,
 }
 
+/// Geheimnisse, die statt als Variable auch aus einer Datei kommen dürfen (`<NAME>_FILE`, z. B. ein
+/// Swarm-Secret unter `/run/secrets/…`).
+pub const GEHEIMNISSE: [&str; 2] = ["DATABASE_URL", "SMTP_PASS"];
+
+/// Liefert den Wert von `k` oder den Inhalt der Datei aus `k_FILE` (ohne Zeilenende am Schluss).
+/// Beides zugleich ist mehrdeutig und ein Fehler.
+pub fn geheimnis(get: &impl Fn(&str) -> Option<String>, k: &str) -> Result<Option<String>, String> {
+    let gesetzt = |n: &str| get(n).filter(|v| !v.trim().is_empty());
+    match (gesetzt(k), gesetzt(&format!("{k}_FILE"))) {
+        (Some(_), Some(_)) => Err(format!(
+            "{k} und {k}_FILE sind beide gesetzt; bitte nur eines"
+        )),
+        (Some(v), None) => Ok(Some(v)),
+        (None, Some(pfad)) => std::fs::read_to_string(&pfad)
+            .map(|v| Some(v.trim_end_matches(['\r', '\n']).to_string()))
+            .map_err(|e| format!("{k}_FILE {pfad:?} nicht lesbar: {e}")),
+        (None, None) => Ok(None),
+    }
+}
+
 impl Config {
     /// Liest die Konfiguration aus den Umgebungsvariablen des Prozesses.
     pub fn from_env() -> Result<Self, String> {
-        Self::from_lookup(|k| std::env::var(k).ok())
+        Self::from_lookup_mit_dateien(|k| std::env::var(k).ok())
+    }
+
+    /// Wie [`Config::from_lookup`], löst aber vorher die [`GEHEIMNISSE`] über `*_FILE` auf.
+    pub fn from_lookup_mit_dateien(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let mut werte = std::collections::HashMap::new();
+        for k in GEHEIMNISSE {
+            if let Some(v) = geheimnis(&get, k)? {
+                werte.insert(k, v);
+            }
+        }
+        Self::from_lookup(|k| {
+            if GEHEIMNISSE.contains(&k) {
+                werte.get(k).cloned()
+            } else {
+                get(k)
+            }
+        })
     }
 
     /// Liest die Konfiguration über eine Nachschlagefunktion (für Tests).
@@ -245,6 +285,15 @@ impl Config {
                 ));
             }
         }
+        let migrate_on_start = match val("NEWSLETTER_MIGRATE_ON_START", "an").trim() {
+            "an" => true,
+            "aus" => false,
+            v => {
+                return Err(format!(
+                    "NEWSLETTER_MIGRATE_ON_START ungültig (erwartet an oder aus): {v:?}"
+                ));
+            }
+        };
         let database_url = need("DATABASE_URL")?;
         let from = need("SMTP_FROM")?;
         if from.parse::<lettre::Address>().is_err() {
@@ -261,6 +310,7 @@ impl Config {
             texts,
             sending,
             mcp_http,
+            migrate_on_start,
             smtp: Smtp {
                 host: val("SMTP_HOST", "localhost"),
                 port,
@@ -278,6 +328,46 @@ mod tests {
     use super::*;
     use crate::proxy::TrustedProxies;
     use std::collections::HashMap;
+
+    /// Regelwerk SECRETS: Geheimnisse als Swarm-Secrets über `*_FILE`.
+    #[test]
+    fn geheimnisse_aus_dateien() {
+        let dir = std::env::temp_dir().join(format!("nl-cfg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("db");
+        let pw = dir.join("pw");
+        std::fs::write(&db, "mysql://u:p@db:3306/nl\n").unwrap();
+        std::fs::write(&pw, "geheim\n").unwrap();
+        let m: HashMap<String, String> = [
+            ("DATABASE_URL_FILE", db.to_str().unwrap()),
+            ("SMTP_PASS_FILE", pw.to_str().unwrap()),
+            ("SMTP_USER", "u"),
+            ("SMTP_FROM", "newsletter@example.test"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let c = Config::from_lookup_mit_dateien(|k| m.get(k).cloned()).unwrap();
+        assert_eq!(c.database_url, "mysql://u:p@db:3306/nl");
+        assert_eq!(c.smtp.pass, "geheim");
+
+        // Beides zugleich ist mehrdeutig, eine fehlende Datei ein klarer Fehler.
+        let mut beide = m.clone();
+        beide.insert("DATABASE_URL".into(), "mysql://x@y/z".into());
+        let e = Config::from_lookup_mit_dateien(|k| beide.get(k).cloned()).unwrap_err();
+        assert!(
+            e.contains("DATABASE_URL") && e.contains("DATABASE_URL_FILE"),
+            "{e}"
+        );
+        let mut weg = m.clone();
+        weg.insert(
+            "SMTP_PASS_FILE".into(),
+            dir.join("fehlt").to_str().unwrap().into(),
+        );
+        let e = Config::from_lookup_mit_dateien(|k| weg.get(k).cloned()).unwrap_err();
+        assert!(e.contains("SMTP_PASS_FILE"), "{e}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn load(pairs: &[(&str, &str)]) -> Result<Config, String> {
         let m: HashMap<String, String> = pairs
