@@ -431,14 +431,14 @@ async fn selbst_sperren_auch_mit_zwei_verwaltern_abgelehnt() {
 #[tokio::test]
 async fn protokoll_nennt_namen_statt_nummern() {
     let st = testdb::fresh().await;
-    let a =
-        person(&st, "a@example.test", "Anna Admin", &["Verwaltung"]).await;
+    let a = person(&st, "a@example.test", "Anna Admin", &["Verwaltung"]).await;
     benutzer::anlegen(
         &st,
         "p@example.test",
         "Paula Pflege",
         &["Adresspflege"],
         Some(a),
+        benutzer::link_ttl(),
         t0(),
     )
     .await
