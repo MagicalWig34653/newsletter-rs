@@ -1,16 +1,17 @@
-# Beispiel-Stack: Newsletter-Programm, MariaDB und – nur zum Testen – Mailpit.
+# Zweiter Weg ohne Swarm (Regelwerk COMPOSE): ein Host mit eigener MariaDB und – nur zum Testen – Mailpit.
+# Liest dieselbe .env im Projektordner wie deploy/swarm/update.sh. Aufruf aus dem Projektordner:
 #
-#   cp deploy/beispiel.env deploy/.env      # Werte eintragen, Datei nie ins Repo
-#   docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml up -d
+#   cp .env.example .env && chmod 600 .env    # Werte eintragen, Datei nie ins Repo
+#   docker compose --env-file .env -f deploy/compose/compose.yaml up -d
 #
-# Alle Werte kommen aus der Umgebungsdatei; hier stehen keine echten Zugangsdaten.
-# Das Programm legt seine Tabellen beim Start selbst an (Migrationen).
+# Abbild wie im Swarm: NEWSLETTER_IMAGE und ein fester NEWSLETTER_IMAGE_TAG (sha-<kurz> oder 1.2.3).
+# Das Programm legt seine Tabellen beim Start selbst an (Migrationen, eine Instanz).
 
 name: ${COMPOSE_PROJECT_NAME:-newsletter}
 
 services:
   app:
-    image: ${NEWSLETTER_IMAGE:-newsletter-rs:latest}
+    image: ${NEWSLETTER_IMAGE:-ghcr.io/magicalwig34653/newsletter-rs}:${NEWSLETTER_IMAGE_TAG:?NEWSLETTER_IMAGE_TAG fehlt (sha-<kurz>)}
     platform: ${NEWSLETTER_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
@@ -41,12 +42,14 @@ services:
       NEWSLETTER_FOTO_QUELLEN: ${NEWSLETTER_FOTO_QUELLEN:-}
       # an = öffentlicher Assistenten-Zugang /mcp mit OAuth (Deploy-Anleitung, Schritt 6)
       NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-aus}
+      NEWSLETTER_PASSKEY_RP_ID: ${NEWSLETTER_PASSKEY_RP_ID:-}
+      NEWSLETTER_PASSKEY_ORIGIN: ${NEWSLETTER_PASSKEY_ORIGIN:-}
       RUST_LOG: ${RUST_LOG:-info}
     # Nur lokal erreichbar; nach außen über den Reverse-Proxy (siehe README, Leser-IP hinter Proxys).
     ports:
       - "127.0.0.1:${NEWSLETTER_PORT:-8080}:8080"
     healthcheck:
-      # Das Abbild hat weder Shell noch curl; das Programm prüft /healthz selbst.
+      # Das Abbild hat weder Shell noch curl; das Programm prüft /ready selbst.
       test: ["CMD", "/usr/local/bin/newsletter", "healthcheck"]
       interval: 30s
       timeout: 10s

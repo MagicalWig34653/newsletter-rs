@@ -133,8 +133,8 @@ pub fn campaign_mail(
         let fuss = format!(
             "<hr style=\"border:none;border-top:1px solid #cccccc;margin:32px 0 16px\">\
              <p style=\"font-size:13px;color:#666666\">{} <a href=\"{}\">Newsletter abbestellen</a></p>",
-            escape(&grund),
-            escape(&link)
+            crate::hilfe::html_escape(&grund),
+            crate::hilfe::html_escape(&link)
         );
         match h.to_ascii_lowercase().rfind("</body>") {
             Some(i) => format!("{}{fuss}{}", &h[..i], &h[i..]),
@@ -148,13 +148,6 @@ pub fn campaign_mail(
         headers,
         html,
     }
-}
-
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 /// Kopfzeilen, die der Mailer selbst setzt und die nicht überschrieben werden dürfen.
@@ -474,6 +467,17 @@ mod tests {
         assert!(
             r.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click"),
             "{r}"
+        );
+    }
+
+    #[test]
+    fn newsletter_fusszeile_maskiert_apostroph_im_absender() {
+        let k = kampagne(Some("<html><body><p>Hallo</p></body></html>"));
+        let m = campaign_mail("Praxis 'Am See'", &k, &kontakt(), "https://n.example.test");
+        let html = m.html.as_deref().expect("HTML-Teil");
+        assert!(
+            html.contains("Newsletter von Praxis &#39;Am See&#39; abonniert"),
+            "{html}"
         );
     }
 
