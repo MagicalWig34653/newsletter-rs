@@ -87,6 +87,18 @@ impl Rp {
     }
 }
 
+/// Zeile aus `passkey_challenges`: id, Zweck, Benutzer, Link, Ablauf.
+type ChallengeZeile = (u64, String, Option<u64>, Option<u64>, NaiveDateTime);
+/// Passkey mit Benutzer: id, Benutzer, Schlüssel, Zähler, gesperrt seit, WebAuthn-Handle.
+type PasskeyZeile = (
+    u64,
+    u64,
+    Vec<u8>,
+    u32,
+    Option<NaiveDateTime>,
+    Option<String>,
+);
+
 /// Fehler einer Zeremonie. `Abgelehnt` trägt den Grund nur fürs Log.
 #[derive(Debug)]
 pub enum Fehler {
@@ -185,7 +197,7 @@ async fn challenge_einloesen(
 ) -> Result<(Option<u64>, Option<u64>), Fehler> {
     let h = sha_hex(challenge);
     let mut tx = st.pool().begin().await?;
-    let row: Option<(u64, String, Option<u64>, Option<u64>, NaiveDateTime)> = sqlx::query_as(
+    let row: Option<ChallengeZeile> = sqlx::query_as(
         "SELECT id, purpose, user_id, link_id, expires_at FROM passkey_challenges WHERE challenge_hash = ? FOR UPDATE",
     )
     .bind(&h)
@@ -361,14 +373,7 @@ pub async fn anmeldung_pruefen(
     eingeloest?;
     let raw_id = b64(cred, "rawId").or_else(|_| b64(cred, "id"))?;
     let cid = B64.encode(&raw_id);
-    let row: Option<(
-        u64,
-        u64,
-        Vec<u8>,
-        u32,
-        Option<NaiveDateTime>,
-        Option<String>,
-    )> = sqlx::query_as(
+    let row: Option<PasskeyZeile> = sqlx::query_as(
         "SELECT p.id, p.user_id, p.public_key, p.sign_count, u.disabled_at, u.webauthn_handle \
              FROM passkeys p JOIN users u ON u.id = p.user_id WHERE p.credential_id = ?",
     )

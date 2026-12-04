@@ -143,7 +143,8 @@ const keks = (await p.context().cookies()).find((c) => c.name === 'nl_verwaltung
 assert.ok(keks?.httpOnly && keks.sameSite === 'Strict', JSON.stringify(keks));
 
 // ---------------------------------------------------------------- Konto: mehrere Passkeys, der letzte bleibt
-await p.getByRole('link', { name: 'Konto' }).first().click();
+// Das Konto steht unten in der Navigation unter dem eigenen Namen.
+await p.getByRole('link', { name: 'Chef' }).first().click();
 await h1(p, 'Konto');
 const passkeyListe = p.getByRole('list', { name: 'Ihre Passkeys' });
 await passkeyListe.getByText('Büro-PC').waitFor();

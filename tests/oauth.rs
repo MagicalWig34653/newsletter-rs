@@ -710,15 +710,11 @@ async fn anmeldeseite_und_falscher_passkey() {
 
     // Ohne, mit kaputtem oder fremdem Passkey: gleiche Ablehnung.
     let mut fremd = Geraet::neu(PUBLIC);
-    let o = newsletter::passkey::registrierung_beginnen(
-        &e.st,
-        &rp(),
-        e.benutzer("x@example.test", ALLE).await,
-        None,
-        *e.now.lock().unwrap(),
-    )
-    .await
-    .unwrap();
+    let x = e.benutzer("x@example.test", ALLE).await;
+    let jetzt = *e.now.lock().unwrap();
+    let o = newsletter::passkey::registrierung_beginnen(&e.st, &rp(), x, None, jetzt)
+        .await
+        .unwrap();
     fremd.erzeugen(&o);
     let r = e
         .send(
