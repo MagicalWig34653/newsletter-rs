@@ -419,7 +419,8 @@ for (const modus of Object.keys(modi)) {
 // eigener Entwurf. Die Stundengrenze ist erreicht, der Versand wartet also mit 0 verschickten Mails.
 for (const modus of Object.keys(modi)) {
   for (const geraet of Object.keys(geraete)) {
-    const betreff = `Praxis am 2. Januar geschlossen (${modus}, ${geraet === 'handy' ? 'Handy' : 'Desktop'})`;
+    // Gleicher Betreff für alle vier Bilder; bekannte() unterscheidet die Test-Mails der Durchläufe.
+    const betreff = 'Praxis am 2. Januar geschlossen';
     const v = await post('versaende', { betreff, text: 'Guten Tag,\n\nam 2. Januar bleibt die Praxis geschlossen.\n\nFreundliche Grüße\nIhre Beispielpraxis' });
     const p = await kontext(modus, geraet, zustand);
     await geh(p, `/versaende/${v.id}`, betreff);

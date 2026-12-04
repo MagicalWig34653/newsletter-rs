@@ -87,8 +87,8 @@
       <h2 id="nachweis" class="text-base">Einwilligung</h2>
       <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
         <dt class="text-muted-foreground">Herkunft</dt><dd class="m-0">{k.herkunft_text}</dd>
-        <dt class="text-muted-foreground">Angemeldet</dt><dd class="m-0">{zeit(k.angemeldet_am)}{k.anmelde_ip ? ` · IP-Adresse ${k.anmelde_ip}` : ''}</dd>
-        <dt class="text-muted-foreground">Bestätigt</dt><dd class="m-0">{zeit(k.bestaetigt_am)}{k.bestaetigungs_ip ? ` · IP-Adresse ${k.bestaetigungs_ip}` : ''}</dd>
+        <dt class="text-muted-foreground">Angemeldet</dt><dd class="m-0">{zeit(k.angemeldet_am)}{k.anmelde_ip ? ` · IP‑Adresse ${k.anmelde_ip}` : ''}</dd>
+        <dt class="text-muted-foreground">Bestätigt</dt><dd class="m-0">{zeit(k.bestaetigt_am)}{k.bestaetigungs_ip ? ` · IP‑Adresse ${k.bestaetigungs_ip}` : ''}</dd>
         <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0">{fassung(k.einwilligung_version)}</dd>
         {#if k.abgemeldet_am}<dt class="text-muted-foreground">Abgemeldet</dt><dd class="m-0">{zeit(k.abgemeldet_am)}</dd>{/if}
       </dl>
@@ -103,7 +103,7 @@
             <li class="relative pb-4 last:pb-0">
               <span class="absolute top-2 -left-[25px] size-2.5 rounded-full {punkt[v.art] ?? 'bg-muted-foreground'}" aria-hidden="true"></span>
               <div class="text-sm">{v.text}</div>
-              <div class="text-xs text-muted-foreground">{zeit(v.zeit)}{v.ip ? ` · IP-Adresse ${v.ip}` : ''}</div>
+              <div class="text-xs text-muted-foreground">{zeit(v.zeit)}{v.ip ? ` · IP‑Adresse ${v.ip}` : ''}</div>
             </li>
           {/each}
         </ol>

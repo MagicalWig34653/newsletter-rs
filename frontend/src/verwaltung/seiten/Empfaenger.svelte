@@ -81,7 +81,7 @@
   {#snippet aktionen()}
     {#if app.darf('kontakte.export')}
       <Button variant="outline" href="{BASIS}/api/empfaenger.csv{parameter ? `?${parameter}` : ''}" download="empfaenger.csv">
-        <Download size={16} aria-hidden="true" />Export (CSV)
+        <Download size={16} aria-hidden="true" />Als Tabelle herunterladen
       </Button>
     {/if}
     {#if app.darf('kontakte.anlegen')}
@@ -113,7 +113,12 @@
 {:else}
   <p class="text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} {d.gesamt === 1 ? 'Empfänger' : 'Empfänger'}</p>
   {#if d.empfaenger.length === 0}
-    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Keine Empfänger für diese Auswahl.</div>
+    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+      <p class="m-0">Keine Empfänger für diese Auswahl.</p>
+      {#if parameter}
+        <Button variant="outline" class="mt-3" onclick={() => { suche = ''; status = 'alle'; seite = 1; }}>Suche und Filter zurücksetzen</Button>
+      {/if}
+    </div>
   {:else}
     <!-- Breit: Tabelle -->
     <div class="hidden overflow-hidden rounded-xl border md:block">

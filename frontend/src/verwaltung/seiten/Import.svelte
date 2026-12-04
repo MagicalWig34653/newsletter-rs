@@ -225,7 +225,11 @@
       {#if bericht.ohne_bestaetigungszeit}
         <p class="mt-4 mb-0 text-sm" data-testid="import-ohne-bestaetigung">
           {zahl(bericht.ohne_bestaetigungszeit)}
-          {bericht.ohne_bestaetigungszeit === 1 ? 'Angemeldete Person hat' : 'Angemeldete haben'} in Mailchimp keinen Nachweis der Bestätigung{ohneBestaetigung ? ' und wurden weggelassen (unter „Übersprungen“).' : '; sie sind oben mitgezählt und werden übernommen.'}
+          {#if bericht.ohne_bestaetigungszeit === 1}
+            angemeldete Person hat in Mailchimp keinen Nachweis der Bestätigung{ohneBestaetigung ? ' und wird weggelassen (unter „Übersprungen“).' : '; sie ist oben mitgezählt und wird übernommen.'}
+          {:else}
+            Angemeldete haben in Mailchimp keinen Nachweis der Bestätigung{ohneBestaetigung ? ' und werden weggelassen (unter „Übersprungen“).' : '; sie sind oben mitgezählt und werden übernommen.'}
+          {/if}
         </p>
       {/if}
       {#if bericht.aktiv_geblieben}<p class="mt-2 mb-0 text-sm">Hier neu angemeldet, deshalb aktiv geblieben: {zahl(bericht.aktiv_geblieben)}</p>{/if}

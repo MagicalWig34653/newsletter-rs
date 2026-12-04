@@ -249,7 +249,7 @@ await p.getByText('abgemeldet', { exact: true }).first().waitFor();
 
 // Export als CSV.
 await nav(p, 'Empfänger');
-const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('link', { name: 'Export (CSV)' }).click()]);
+const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('link', { name: 'Als Tabelle herunterladen' }).click()]);
 const csv = await (await download.createReadStream()).toArray();
 const csvText = Buffer.concat(csv).toString('utf8');
 assert.ok(csvText.startsWith('email;status;'), csvText.slice(0, 80));
@@ -281,6 +281,10 @@ assert.ok(!(await p.locator('main').innerText()).includes('import-anna@example.t
 await nav(p, 'Empfänger');
 await p.getByLabel('Suche').fill('import-');
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
+// Leerzustand bietet den nächsten Schritt: Suche und Filter zurücksetzen.
+await p.getByRole('button', { name: 'Suche und Filter zurücksetzen' }).click();
+await p.getByText('Keine Empfänger für diese Auswahl.').waitFor({ state: 'detached' });
+assert.equal(await p.getByLabel('Suche').inputValue(), '', 'Suche geleert');
 await nav(p, 'Import');
 await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
 await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(`${FIXTURES}angemeldet.csv`);
