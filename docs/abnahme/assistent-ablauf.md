@@ -30,7 +30,7 @@ Noch ohne Kontakte:
 
 > Entwurf 1 gespeichert. Als Nächstes eine Test-Mail senden.
 
-**Person:** „An alle senden, Code 206513.“
+**Person:** „An alle senden, Code 175180.“
 
 `freigeben` (abgelehnt):
 
@@ -46,7 +46,7 @@ Noch ohne Kontakte:
 
 > Der Freigabe-Code passt nicht. Er steht oben in der letzten Test-Mail. Noch 4 Versuche möglich.
 
-**Person:** „Vertippt, richtig ist 547028.“
+**Person:** „Vertippt, richtig ist 698450.“
 
 `freigeben`:
 
@@ -80,6 +80,8 @@ Noch ohne Kontakte:
 > - carla@alt.example.test: Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt).
 > - dirk@alt.example.test: Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt).
 > 
+> Was tun? Adressen lassen sich hier nicht von Hand eintragen oder ändern. Leser kommen über die Anmeldung auf der Website dazu: Wer den Newsletter mit einer anderen Adresse bekommen möchte, meldet sich dort damit an.
+> 
 > Diese Rückmeldung kommt automatisch vom Newsletter-System von Beispielpraxis.
 
 **Person:** „Wie lief der Versand? (neues Gespräch, ohne Nummer)“
@@ -87,11 +89,11 @@ Noch ohne Kontakte:
 `newsletter_liste`:
 
 > Die letzten Newsletter, neueste zuerst:
-> - Nr. 1: „Neuigkeiten aus der Beispielpraxis“ – fertig verschickt, angelegt 04.12.2026 00:47 Uhr. Gesendet: 5 von 7, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 2.
+> - Nr. 1: „Neuigkeiten aus der Beispielpraxis“ – fertig verschickt, angelegt 04.12.2026 07:39 Uhr. Gesendet: 5 von 7, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 2.
 
 `bericht`:
 
 > Newsletter 1: fertig verschickt. Gesendet: 5 von 7, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 2.
 > - carla@alt.example.test: Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt).
 > - dirk@alt.example.test: Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt).
-> Adressen lassen sich hier nicht eintragen oder ändern; Leser kommen nur über die Anmeldung auf der Website dazu. Wer den Newsletter mit einer neuen Adresse bekommen möchte, meldet sich dort damit an.
+> Was tun? Adressen lassen sich hier nicht von Hand eintragen oder ändern. Leser kommen über die Anmeldung auf der Website dazu: Wer den Newsletter mit einer anderen Adresse bekommen möchte, meldet sich dort damit an.

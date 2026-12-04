@@ -176,7 +176,7 @@ try {
 
   const r = await mail(RUECKMELDUNG, `Versand abgeschlossen: ${betreff}`);
   await bild(r, 'rueckmeldung', 'Rückmeldung per Mail nach dem Versand',
-    'Verstehst du ohne Erklärung, wie viele Mails raus sind, welche Adressen nicht erreichbar waren und warum?');
+    'Verstehst du ohne Erklärung, wie viele Mails raus sind, welche Adressen nicht erreichbar waren und warum? Unten „Was tun?“: derselbe Hinweis wie im Chat (Anmeldung auf der Website).');
   protokoll.push('', '*(Nach dem Versand kommt von selbst diese Mail:)*', '', ...r.Text.trimEnd().split(/\r?\n/).map((z) => `> ${z}`));
 
   sagt('Wie lief der Versand? (neues Gespräch, ohne Nummer)');

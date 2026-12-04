@@ -298,7 +298,8 @@ Dateien (Inhalt) und Einstellungen.
 (`<img src="https://…">`, z. B. aus der Mediathek der Website). Bilder aus dem Chat kann der Assistent nicht
 hochladen, und eingebettete (`data:`), lokale oder `http://`-Bilder lehnt `entwurf_speichern` mit Erklärung
 ab, weil Mail-Programme sie nicht verlässlich zeigen. Der Assistent bittet dann um einen Link oder lässt das
-Foto weg und sagt es.
+Foto weg und sagt es. Für den ersten Versand reicht das (entschieden 4.12.2026); Fotos direkt aus dem Chat
+sind für Stufe 2 vorgesehen.
 
 **Zugang:** Es gibt keine Netzwerk-Schnittstelle. Wer den Server starten kann, braucht ohnehin Zugang zur
 Datenbank; die Rechte sind damit die des Unterkommandos `campaign`. Der eigentliche Versand läuft wie immer im
