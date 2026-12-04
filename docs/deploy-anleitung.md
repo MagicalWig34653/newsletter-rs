@@ -60,6 +60,7 @@ C() { docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml "$@";
 | `NEWSLETTER_REPORT_TO` | | Rückmeldung nach dem Versand; leer = keine Mail |
 | `NEWSLETTER_MCP_TEST_ADDRESSES` | | Prüfadressen; ohne Eintrag keine Test-Mail und damit keine Freigabe |
 | `NEWSLETTER_MCP_IMPORT_DIR` | | Import-Ordner im Container; leer = Import über den Assistenten aus |
+| `NEWSLETTER_FOTO_QUELLEN` | | Ursprung der Download-Links von Chat-Anhängen (z. B. `https://chat.example.test`); leer = Fotos aus dem Chat aus |
 | `NEWSLETTER_MCP_HTTP` | | `an` schaltet den öffentlichen Assistenten-Zugang `/mcp` mit OAuth ein (Schritt 6); leer oder `aus` = kein Zugang. Braucht `https://` in `NEWSLETTER_PUBLIC_URL` |
 | `RUST_LOG` | | Umfang des Protokolls |
 
