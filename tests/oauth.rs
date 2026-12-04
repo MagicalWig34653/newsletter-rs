@@ -1,5 +1,5 @@
 //! Remote-MCP unter /mcp mit OAuth (Vorbild thermoctl): Metadaten, Selbstanmeldung der Clients,
-//! Anmeldung mit Zustimmung, Code-Tausch mit PKCE, Refresh-Rotation und die Prüfung am Endpunkt.
+//! Anmeldung per Passkey (virtueller Authenticator `passkey::testgeraet`) mit Zustimmung, Code-Tausch mit PKCE, Refresh-Rotation und die Prüfung am Endpunkt.
 //! Gegen eine echte MariaDB (TEST_DATABASE_URL), Mails im Speicher.
 
 use axum::Router;
@@ -11,6 +11,8 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::config::Texts;
 use newsletter::mailer::{Mail, Mailer, SendError};
+use newsletter::passkey::Rp;
+use newsletter::passkey::testgeraet::{self, Geraet};
 use newsletter::proxy::TrustedProxies;
 use newsletter::store::{self, Store};
 use newsletter::web::{Options, router};
@@ -24,7 +26,10 @@ const PUBLIC: &str = "https://news.example.test";
 const RESOURCE: &str = "https://news.example.test/mcp";
 const REDIRECT: &str = "https://claude.example.test/api/mcp/auth_callback";
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk_dBjftJeZ4CVP";
-const PASSWORT: &str = "ein-langes-testpasswort";
+
+fn rp() -> Rp {
+    Rp::neu(PUBLIC, None, None, "Beispielpraxis Newsletter").unwrap()
+}
 
 #[derive(Default)]
 struct MemMailer {
@@ -44,6 +49,8 @@ struct Env {
     st: Store,
     mail: Arc<MemMailer>,
     now: Arc<Mutex<DateTime<Utc>>>,
+    /// Virtuelle Geräte der Benutzer, nach Adresse.
+    geraete: Mutex<std::collections::HashMap<String, Geraet>>,
 }
 
 struct Resp {
@@ -107,8 +114,15 @@ async fn env_mit(mcp: bool) -> Env {
         clock: Arc::new(move || *n.lock().unwrap()),
         mcp: server,
         versand: settings,
+        passkey: Some(rp()),
     });
-    Env { app, st, mail, now }
+    Env {
+        app,
+        st,
+        mail,
+        now,
+        geraete: Mutex::default(),
+    }
 }
 
 async fn env() -> Env {
@@ -173,7 +187,8 @@ impl Env {
         .await
     }
 
-    /// Legt einen Benutzer mit Passwort an und gibt ihm eine eigene Gruppe mit genau diesen Rechten.
+    /// Legt einen Benutzer mit Passkey auf einem virtuellen Gerät an und gibt ihm eine eigene Gruppe mit
+    /// genau diesen Rechten.
     async fn benutzer(&self, email: &str, rechte: &[&str]) -> u64 {
         use newsletter::benutzer;
         let now = *self.now.lock().unwrap();
@@ -181,9 +196,26 @@ impl Env {
         benutzer::gruppe_anlegen(&self.st, &gruppe, "", rechte, None, now)
             .await
             .unwrap();
-        benutzer::anlegen_mit_passwort(&self.st, email, "Test", PASSWORT, &[&gruppe])
-            .await
-            .unwrap()
+        let (id, g) = testgeraet::person(&self.st, &rp(), email, "Test", &[&gruppe], now).await;
+        self.geraete.lock().unwrap().insert(email.to_string(), g);
+        id
+    }
+
+    /// Antwort des Geräts von `email` auf frische Optionen der Anmeldeseite (wie `passkey.js`).
+    async fn passkey(&self, email: &str) -> String {
+        let r = self
+            .send(
+                "POST",
+                "/oauth/passkey/optionen",
+                &[("content-type", "application/json"), ("origin", PUBLIC)],
+                "{}",
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let o = r.json();
+        let mut g = self.geraete.lock().unwrap();
+        let g = g.get_mut(email).expect("Gerät des Benutzers");
+        g.holen(&o).to_string()
     }
 
     async fn register(&self) -> String {
@@ -213,8 +245,13 @@ impl Env {
         q
     }
 
-    /// Anmeldung und Zustimmung im Formular; liefert die Antwort (bei Erfolg 303 zum Client).
-    async fn zustimmen(&self, client: &str, email: &str, pw: &str, scope: Option<&str>) -> Resp {
+    /// Anmeldung per Passkey und Zustimmung im Formular; liefert die Antwort (bei Erfolg 303 zum Client).
+    async fn zustimmen(&self, client: &str, email: &str, scope: Option<&str>) -> Resp {
+        let pk = self.passkey(email).await;
+        self.zustimmen_mit(client, &pk, scope).await
+    }
+
+    async fn zustimmen_mit(&self, client: &str, passkey: &str, scope: Option<&str>) -> Resp {
         let mut f = vec![
             ("response_type", "code"),
             ("client_id", client),
@@ -222,8 +259,7 @@ impl Env {
             ("code_challenge_method", "S256"),
             ("state", "xyz"),
             ("resource", RESOURCE),
-            ("email", email),
-            ("passwort", pw),
+            ("passkey", passkey),
             ("entscheidung", "zulassen"),
         ];
         let ch = challenge(VERIFIER);
@@ -235,7 +271,7 @@ impl Env {
     }
 
     async fn code(&self, client: &str, email: &str, scope: Option<&str>) -> String {
-        let r = self.zustimmen(client, email, PASSWORT, scope).await;
+        let r = self.zustimmen(client, email, scope).await;
         assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
         let q = query_of(&r.header("location"));
         assert_eq!(q["state"], "xyz");
@@ -572,9 +608,7 @@ async fn rechte_des_benutzers_begrenzen_den_scope() {
     // Ohne jedes Recht für den Assistenten keine Zustimmung.
     e.benutzer("ohne@example.test", &["kontakte.lesen"]).await;
     let client = e.register().await;
-    let r = e
-        .zustimmen(&client, "ohne@example.test", PASSWORT, None)
-        .await;
+    let r = e.zustimmen(&client, "ohne@example.test", None).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
     assert!(r.body.contains("keine Berechtigung"), "{}", r.body);
     // Unbekannter Scope: Fehler zurück an den Client.
@@ -629,7 +663,7 @@ async fn rechte_entzogen_oder_gesperrt_wirkt_sofort() {
 }
 
 #[tokio::test]
-async fn anmeldeseite_und_falsches_passwort() {
+async fn anmeldeseite_und_falscher_passkey() {
     let e = env().await;
     e.benutzer("p@example.test", ALLE).await;
     let client = e.register().await;
@@ -642,26 +676,106 @@ async fn anmeldeseite_und_falsches_passwort() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert!(r.header("content-type").starts_with("text/html"));
     assert_eq!(r.header("cache-control"), "no-store");
+    // Browser schicken bei „no-referrer“ für Formular-POSTs `Origin: null`; die Prüfung des Ursprungs
+    // beim Abschicken bräuchte dann eine Ausnahme. „same-origin“ verrät nach außen ebenfalls nichts.
+    assert_eq!(r.header("referrer-policy"), "same-origin");
+    let csp = r.header("content-security-policy");
+    assert!(csp.contains("frame-ancestors 'none'"));
+    assert!(!csp.contains("unsafe-inline"), "{csp}");
+    // Nach dem Abschicken leitet der Server zum Client weiter; Browser prüfen auch dieses Ziel gegen
+    // form-action. Erlaubt ist genau der Ursprung der Rücksprungadresse dieser Anfrage.
     assert!(
-        r.header("content-security-policy")
-            .contains("frame-ancestors 'none'")
+        csp.contains("form-action 'self' https://claude.example.test;"),
+        "{csp}"
     );
     assert!(r.body.contains("Claude"), "Name des Clients fehlt");
     assert!(r.body.contains("claude.example.test"), "Ziel fehlt");
-    assert!(r.body.contains("name=\"passwort\""));
-    let r = e
-        .zustimmen(&client, "p@example.test", "falsch-falsch-falsch", None)
-        .await;
-    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    // Nur Passkey: kein Feld für Adresse oder Passwort, das Skript kommt als eigene Datei.
+    assert!(r.body.contains("Mit Passkey anmelden"));
+    assert!(r.body.contains("name=\"passkey\""));
+    assert!(!r.body.contains("type=\"password\""));
+    assert!(!r.body.contains("name=\"passwort\""));
     assert!(
-        r.body.contains("Adresse oder Passwort stimmen nicht"),
-        "{}",
         r.body
+            .contains("<script src=\"/oauth/passkey.js\"></script>")
     );
+    let js = e.get("/oauth/passkey.js").await;
+    assert_eq!(js.status, StatusCode::OK);
+    assert!(js.header("content-type").starts_with("text/javascript"));
+    assert!(js.body.contains("navigator.credentials.get"));
+    // Gestaltet wie die Anmeldung der Verwaltung (Karte, Knöpfe, hell und dunkel); eigene Datei wegen CSP.
+    assert!(
+        r.body
+            .contains("<link rel=\"stylesheet\" href=\"/oauth/stil.css\">")
+    );
+    assert!(r.body.contains("class=\"karte\""), "Karte fehlt");
+    assert!(r.body.contains("class=\"primaer\""), "Hauptknopf fehlt");
+    let stil = e.get("/oauth/stil.css").await;
+    assert_eq!(stil.status, StatusCode::OK);
+    assert!(stil.header("content-type").starts_with("text/css"));
+    assert!(stil.body.contains("prefers-color-scheme: dark"));
+    assert!(stil.body.contains(".karte"));
+    // Optionen nur vom eigenen Ursprung.
     let r = e
-        .zustimmen(&client, "unbekannt@example.test", PASSWORT, None)
+        .send(
+            "POST",
+            "/oauth/passkey/optionen",
+            &[
+                ("content-type", "application/json"),
+                ("origin", "https://boese.example.test"),
+            ],
+            "{}",
+        )
         .await;
-    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+
+    // Ohne, mit kaputtem oder fremdem Passkey: gleiche Ablehnung.
+    let mut fremd = Geraet::neu(PUBLIC);
+    let x = e.benutzer("x@example.test", ALLE).await;
+    let jetzt = *e.now.lock().unwrap();
+    let o = newsletter::passkey::registrierung_beginnen(&e.st, &rp(), x, None, jetzt)
+        .await
+        .unwrap();
+    fremd.erzeugen(&o);
+    let r = e
+        .send(
+            "POST",
+            "/oauth/passkey/optionen",
+            &[("content-type", "application/json"), ("origin", PUBLIC)],
+            "{}",
+        )
+        .await;
+    let fremd_pk = fremd.holen(&r.json()).to_string();
+    let setze_ursprung = |o: &str| {
+        e.geraete
+            .lock()
+            .unwrap()
+            .get_mut("p@example.test")
+            .unwrap()
+            .origin = o.into();
+    };
+    setze_ursprung("https://boese.example.test");
+    let phishing = e.passkey("p@example.test").await;
+    setze_ursprung(PUBLIC);
+    for pk in ["", "{kaputt", fremd_pk.as_str(), phishing.as_str()] {
+        let r = e.zustimmen_mit(&client, pk, None).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{pk}");
+        assert!(
+            r.body.contains("Die Anmeldung hat nicht geklappt"),
+            "{}",
+            r.body
+        );
+    }
+    // Dieselbe Antwort zweimal: die Challenge ist verbraucht.
+    let pk = e.passkey("p@example.test").await;
+    assert_eq!(
+        e.zustimmen_mit(&client, &pk, None).await.status,
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        e.zustimmen_mit(&client, &pk, None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
     // Ablehnen schickt access_denied zurück.
     let ch = challenge(VERIFIER);
     let r = e

@@ -1,8 +1,12 @@
 // Browser-E2E der Verwalter-Oberfläche gegen das echte Programm, MariaDB und Mailpit.
 // Aufruf über scripts/e2e.sh (setzt BASE, MAILPIT_API und VERWALTER_LINK aus `newsletter benutzer anlegen`).
+// Anmeldung nur per Passkey: Chromium bekommt je Seite einen virtuellen Authenticator (CDP WebAuthn), der wie
+// ein Gerät mit Fingerabdruck antwortet. Zum Schluss verbindet sich ein Assistent per OAuth und ruft ein
+// MCP-Werkzeug auf.
 // Nur Adressen unter example.test. Kein Test öffnet mailto:, tel: oder sms: (die Seiten enthalten keine).
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 const BASE = process.env.BASE;
@@ -14,7 +18,6 @@ assert.ok(BASE && API && VERWALTER_LINK, 'BASE, MAILPIT_API und VERWALTER_LINK f
 const browser = await chromium.launch();
 const fehler = [];
 const CHEF = 'chef@example.test';
-const PW = 'ein-langes-test-passwort';
 const tag = Date.now().toString(36);
 
 async function neueSeite(opt = {}) {
@@ -57,44 +60,128 @@ async function nav(p, name) {
   await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name, exact: true }).click();
 }
 
-async function passwortSetzen(p, l, pw) {
-  await p.goto(l);
-  await p.getByRole('heading', { name: 'Neues Passwort' }).waitFor();
-  await p.getByLabel('Neues Passwort').fill('kurz');
-  await p.getByText('Bitte mindestens 12 Zeichen verwenden.').waitFor();
-  await p.getByLabel('Neues Passwort').fill(pw);
-  await p.getByLabel('Passwort wiederholen').fill(pw);
-  await p.getByRole('button', { name: 'Passwort festlegen' }).click();
-  await p.getByRole('heading', { name: 'Passwort festgelegt' }).waitFor();
+/** Virtueller Authenticator für diese Seite (Plattform-Authenticator mit Benutzerprüfung). */
+async function geraet(p, schluessel = []) {
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  for (const credential of schluessel) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+  return {
+    cdp,
+    id: authenticatorId,
+    schluessel: async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials,
+    weg: () => cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId }),
+    pruefung: (an) => cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: an }),
+  };
 }
 
-async function anmelden(p, email, pw) {
+// Chefs Passkey wandert von Seite zu Seite (wie ein synchronisierter Passkey). Immer der zuletzt benutzte
+// Stand, sonst fiele der Zähler zurück und der Server hielte den Schlüssel für geklont.
+let chefPasskey = [];
+
+async function passkeyEinrichten(p, l, name) {
+  await p.goto(l);
+  await p.getByRole('heading', { name: /^Willkommen/ }).waitFor();
+  await p.getByText('Ein Passwort gibt es nicht.').waitFor();
+  await p.getByLabel('Name für dieses Gerät').fill(name);
+  await p.getByRole('button', { name: 'Passkey einrichten' }).click();
+  await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+  await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+}
+
+async function anmelden(p) {
   await p.goto(`${BASE}/verwaltung`);
   await p.getByRole('heading', { name: 'Anmelden' }).waitFor();
-  await p.getByLabel('E-Mail-Adresse').fill(email);
-  await p.getByLabel('Passwort').fill(pw);
-  await p.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  assert.equal(await p.locator('input[type=password]').count(), 0, 'kein Passwortfeld');
+  await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
+}
+
+/** Neue Seite mit Chefs Passkey, angemeldet. */
+async function chefSeite(opt = {}) {
+  const s = await neueSeite(opt);
+  const g = await geraet(s, chefPasskey);
+  await anmelden(s);
+  await h1(s, 'Übersicht');
+  chefPasskey = await g.schluessel();
+  return s;
 }
 
 // ---------------------------------------------------------------- Erster Verwalter über den Link vom Server
 const p = await neueSeite();
-await passwortSetzen(p, VERWALTER_LINK, PW);
+const chefGeraet = await geraet(p);
+await passkeyEinrichten(p, VERWALTER_LINK, 'Büro-PC');
+await h1(p, 'Übersicht');
 // Der Link gilt nur einmal.
 await p.goto(VERWALTER_LINK);
 await p.getByText('Der Link wurde schon verwendet oder ist ungültig.').waitFor();
 
-// Falsches Passwort: neutrale Meldung.
-await anmelden(p, CHEF, 'falsches-passwort-123');
-await p.getByText('Adresse oder Passwort stimmen nicht.').waitFor();
-await p.getByLabel('Passwort').fill(PW);
-await p.getByRole('button', { name: 'Anmelden', exact: true }).click();
+// Abgebrochene Prüfung am Gerät: verständliche Meldung, keine Anmeldung.
+await p.goto(`${BASE}/verwaltung`);
 await h1(p, 'Übersicht');
+await p.getByRole('button', { name: 'Abmelden', exact: true }).click();
+await p.getByText('Sie sind abgemeldet.').waitFor();
+await chefGeraet.pruefung(false);
+await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
+await p.getByText('Der Vorgang wurde abgebrochen oder hat zu lange gedauert. Bitte noch einmal versuchen.').waitFor();
+await chefGeraet.pruefung(true);
+await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
+await h1(p, 'Übersicht');
+chefPasskey = await chefGeraet.schluessel();
 await p.getByText('Auf einen Blick').waitFor();
 assert.equal(await p.locator('html').getAttribute('lang'), 'de');
 await ohneKontaktLinks(p);
 // Sitzungs-Cookie ist HttpOnly und SameSite=Strict.
 const keks = (await p.context().cookies()).find((c) => c.name === 'nl_verwaltung');
 assert.ok(keks?.httpOnly && keks.sameSite === 'Strict', JSON.stringify(keks));
+
+// ---------------------------------------------------------------- Konto: mehrere Passkeys, der letzte bleibt
+// Das Konto steht unten in der Navigation unter dem eigenen Namen.
+await p.getByRole('link', { name: 'Chef' }).first().click();
+await h1(p, 'Konto');
+const passkeyListe = p.getByRole('list', { name: 'Ihre Passkeys' });
+await passkeyListe.getByText('Büro-PC').waitFor();
+await p.getByText('Ihr einziger Passkey lässt sich nicht entfernen').waitFor();
+assert.equal(await passkeyListe.getByRole('button', { name: /entfernen/ }).count(), 0, 'letzter ohne Entfernen');
+// Auf demselben Gerät gibt es schon einen: der Browser lehnt ab, die Seite sagt es verständlich.
+await p.getByRole('button', { name: 'Passkey hinzufügen' }).click();
+await p.getByRole('dialog').getByRole('button', { name: 'Passkey anlegen' }).click();
+await p.getByRole('dialog').getByText('Auf diesem Gerät gibt es schon einen Passkey für diesen Zugang.').waitFor();
+await p.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click();
+// Zweites Gerät (z. B. Sicherheitsschlüssel): eigener Authenticator statt des ersten.
+await chefGeraet.weg();
+const zweites = await geraet(p);
+await p.getByRole('button', { name: 'Passkey hinzufügen' }).click();
+await p.getByRole('dialog').getByLabel('Name für dieses Gerät').fill('Schlüssel');
+await p.getByRole('dialog').getByRole('button', { name: 'Passkey anlegen' }).click();
+await p.getByText('Passkey „Schlüssel“ ist angelegt.').waitFor();
+await passkeyListe.getByText('Schlüssel').waitFor();
+// Umbenennen.
+await p.getByRole('button', { name: 'Passkey Schlüssel umbenennen' }).click();
+await p.getByRole('dialog').getByLabel('Name').fill('Schlüssel am Bund');
+await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+await passkeyListe.getByText('Schlüssel am Bund').waitFor();
+// Mit dem zweiten Gerät anmelden geht.
+const mitSchluessel = await neueSeite();
+await geraet(mitSchluessel, await zweites.schluessel());
+await anmelden(mitSchluessel);
+await h1(mitSchluessel, 'Übersicht');
+await mitSchluessel.context().close();
+// Entfernen (mit Rückfrage); danach ist der Büro-PC wieder der einzige.
+await p.getByRole('button', { name: 'Passkey Schlüssel am Bund entfernen' }).click();
+await p.getByRole('dialog').getByRole('button', { name: 'Entfernen' }).click();
+await p.getByText('Passkey „Schlüssel am Bund“ ist entfernt.').waitFor();
+await p.getByText('Ihr einziger Passkey lässt sich nicht entfernen').waitFor();
+await zweites.weg();
+await geraet(p, chefPasskey);
 
 // ---------------------------------------------------------------- Empfänger
 await nav(p, 'Empfänger');
@@ -218,11 +305,14 @@ await dlg.getByRole('button', { name: 'Einladen' }).click();
 await p.getByText('Paula Pflege ist angelegt').waitFor();
 await p.getByText('Einladung offen').waitFor();
 const einladung = await mail(pflege, 'Zugang');
-assert.ok(einladung.includes('60 Minuten'), einladung);
+assert.ok(einladung.includes('48 Stunden') && einladung.includes('Passkey'), einladung);
 const pp = await neueSeite();
-await passwortSetzen(pp, link(einladung, '/verwaltung/passwort'), 'paulas-langes-passwort');
-await anmelden(pp, pflege, 'paulas-langes-passwort');
+await geraet(pp);
+await passkeyEinrichten(pp, link(einladung, '/verwaltung/einrichten'), 'Paulas Laptop');
 await h1(pp, 'Übersicht');
+await p.reload();
+await h1(p, 'Personen & Rechte');
+assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledigt');
 // Adresspflege: keine Versände in der Leiste, Direktaufruf zeigt „Nicht freigegeben“.
 const leiste = pp.getByRole('navigation', { name: 'Hauptnavigation' });
 assert.equal(await leiste.getByRole('link', { name: 'Versände' }).count(), 0);
@@ -263,9 +353,7 @@ await p.keyboard.press('Escape');
 await p.reload();
 assert.ok(await p.locator('html').evaluate((e) => e.classList.contains('dark')), 'Wahl bleibt nach Neuladen');
 
-const handy = await neueSeite({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-await anmelden(handy, CHEF, PW);
-await h1(handy, 'Übersicht');
+const handy = await chefSeite({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 const oeffnen = handy.getByRole('button', { name: 'Navigation öffnen' });
 await oeffnen.click();
 await handy.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Empfänger' }).waitFor();
@@ -276,11 +364,86 @@ await h1(handy, 'Empfänger');
 assert.equal(await handy.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, 'kein waagrechtes Scrollen');
 
 // Sprunglink „Zum Inhalt“ ist der erste Tab-Halt.
-const tasten = await neueSeite();
-await anmelden(tasten, CHEF, PW);
-await h1(tasten, 'Übersicht');
+const tasten = await chefSeite();
 await tasten.keyboard.press('Tab');
 assert.equal(await tasten.evaluate(() => document.activeElement?.textContent?.trim()), 'Zum Inhalt');
+
+// ---------------------------------------------------------------- Assistent per OAuth: Passkey bis zum MCP-Aufruf
+// Der Client meldet sich selbst an (wie Claude beim Eintragen der Connector-URL). Die Rücksprungadresse
+// ist ein kleiner eigener Server: page.route greift beim Ziel einer Weiterleitung nicht.
+let rueckruf = null;
+const assistent = http.createServer((req, res) => {
+  rueckruf = new URL(req.url, 'http://localhost').href;
+  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('zurück beim Assistenten');
+});
+await new Promise((ok) => assistent.listen(0, '127.0.0.1', ok));
+const RUECK = `http://localhost:${assistent.address().port}/callback`;
+const reg = await (
+  await fetch(`${BASE}/oauth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_name: 'Browser-Assistent', redirect_uris: [RUECK] }),
+  })
+).json();
+const verifier = 'e2e-verifier-' + 'x'.repeat(40) + tag;
+const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))).toString('base64url');
+const oauth = await chefSeite();
+const q = new URLSearchParams({
+  response_type: 'code',
+  client_id: reg.client_id,
+  redirect_uri: RUECK,
+  code_challenge: challenge,
+  code_challenge_method: 'S256',
+  resource: `${BASE}/mcp`,
+  state: 'browser-e2e',
+});
+await oauth.goto(`${BASE}/oauth/authorize?${q}`);
+await oauth.getByText('Browser-Assistent').first().waitFor();
+assert.equal(await oauth.locator('input[type=password]').count(), 0, 'kein Passwortfeld');
+const verlauf = [];
+oauth.on('console', (m) => verlauf.push(`Konsole: ${m.text()}`));
+oauth.on('requestfailed', (r) => verlauf.push(`fehlgeschlagen: ${r.url()} ${r.failure()?.errorText}`));
+oauth.on('response', (r) => verlauf.push(`${r.status()} ${r.request().method()} ${r.url()}`));
+await oauth.getByRole('button', { name: 'Mit Passkey anmelden und verbinden' }).click();
+await oauth
+  .getByText('zurück beim Assistenten')
+  .waitFor()
+  .catch((e) => {
+    console.error(verlauf.join('\n'));
+    throw e;
+  });
+assistent.close();
+const cb = new URL(rueckruf);
+assert.equal(cb.pathname, '/callback');
+assert.equal(cb.searchParams.get('state'), 'browser-e2e');
+const tokenAntwort = await (
+  await fetch(`${BASE}/oauth/token`, {
+    method: 'POST',
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: cb.searchParams.get('code'),
+      redirect_uri: RUECK,
+      client_id: reg.client_id,
+      code_verifier: verifier,
+      resource: `${BASE}/mcp`,
+    }),
+  })
+).json();
+assert.ok(tokenAntwort.access_token, JSON.stringify(tokenAntwort));
+const mcp = await (
+  await fetch(`${BASE}/mcp`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      Authorization: `Bearer ${tokenAntwort.access_token}`,
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'newsletter_liste', arguments: {} } }),
+  })
+).json();
+assert.ok(mcp.result && !mcp.result.isError, JSON.stringify(mcp));
+await oauth.context().close();
 
 // Abmelden.
 await p.getByRole('button', { name: 'Abmelden', exact: true }).click();

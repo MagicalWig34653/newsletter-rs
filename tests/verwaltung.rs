@@ -1,5 +1,6 @@
 //! HTTP-Schnittstelle der Verwalter-Oberfläche gegen eine echte MariaDB, Mails im Speicher:
-//! Anmeldung, genau ein Recht je Route, CSRF, Sitzungsablauf, letzter Verwalter und die Abläufe.
+//! Anmeldung per Passkey (virtueller Authenticator `passkey::testgeraet`), genau ein Recht je Route, CSRF,
+//! Sitzungsablauf, letzter Verwalter, eigene Passkeys und die Abläufe.
 
 use axum::Router;
 use axum::body::Body;
@@ -10,6 +11,8 @@ use http_body_util::BodyExt;
 use newsletter::benutzer::{self, RECHTE};
 use newsletter::config::Texts;
 use newsletter::mailer::{Mail, Mailer, SendError};
+use newsletter::passkey::Rp;
+use newsletter::passkey::testgeraet::{self, Geraet};
 use newsletter::proxy::TrustedProxies;
 use newsletter::store::{self, SignupInput, Store};
 use newsletter::versand::{Limits, Settings};
@@ -20,7 +23,14 @@ use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
 const PUBLIC: &str = "http://news.example.test";
-const PW: &str = "richtig-langes-passwort";
+
+fn rp() -> Rp {
+    Rp {
+        id: "news.example.test".into(),
+        origin: PUBLIC.into(),
+        name: "Beispielpraxis Newsletter".into(),
+    }
+}
 
 #[derive(Default)]
 struct MemMailer {
@@ -93,6 +103,7 @@ async fn env() -> Env {
             report_to: vec![],
         },
         mcp: None,
+        passkey: Some(rp()),
     });
     Env { app, st, mail, now }
 }
@@ -151,6 +162,7 @@ impl Env {
             name,
             &[name],
             None,
+            benutzer::link_ttl(),
             self.t(),
         )
         .await
@@ -162,19 +174,36 @@ impl Env {
     }
 
     async fn verwalter(&self) -> (u64, Wer) {
-        let id = benutzer::anlegen_mit_passwort(
+        let (id, w, _) = self.verwalter_mit_geraet().await;
+        (id, w)
+    }
+
+    /// Verwalter mit eingerichtetem Passkey auf einem virtuellen Gerät, angemeldet.
+    async fn verwalter_mit_geraet(&self) -> (u64, Wer, Geraet) {
+        let (id, g) = testgeraet::person(
             &self.st,
+            &rp(),
             "chef@example.test",
             "Chef",
-            PW,
             &["Verwaltung"],
+            self.t(),
         )
-        .await
-        .unwrap();
+        .await;
         let (token, csrf) = benutzer::sitzung_anlegen(&self.st, id, "192.0.2.1", self.t())
             .await
             .unwrap();
-        (id, Wer { token, csrf })
+        (id, Wer { token, csrf }, g)
+    }
+
+    /// Anmeldung wie im Browser: Optionen holen, Gerät antworten lassen, Antwort schicken.
+    async fn anmelden(&self, g: &mut Geraet) -> Resp {
+        let o = self
+            .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+            .await;
+        assert_eq!(o.status, StatusCode::OK, "{}", o.body);
+        let c = g.holen(&o.json());
+        self.post(None, "/verwaltung/api/anmelden", json!({"credential": c}))
+            .await
     }
 
     async fn kontakt(&self, email: &str) -> u64 {
@@ -208,14 +237,16 @@ impl Env {
 #[tokio::test]
 async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
     let e = env().await;
-    e.verwalter().await;
-    let r = e
-        .post(
-            None,
-            "/verwaltung/api/anmelden",
-            json!({"email": "chef@example.test", "passwort": PW}),
-        )
-        .await;
+    let (_, _, mut g) = e.verwalter_mit_geraet().await;
+    // Optionen: Benutzerprüfung am Gerät Pflicht, keine Liste der Passkeys (verrät keine Konten).
+    let o = e
+        .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+        .await
+        .json();
+    assert_eq!(o["rpId"], "news.example.test");
+    assert_eq!(o["userVerification"], "required");
+    assert_eq!(o["allowCredentials"], json!([]));
+    let r = e.anmelden(&mut g).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let c = r
         .headers
@@ -238,26 +269,54 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
             .iter()
             .any(|x| x == "benutzer.verwalten")
     );
-    assert!(j["benutzer"].get("password_hash").is_none());
+    // Das Cookie gilt.
+    let token = c.split(';').next().unwrap().split('=').nth(1).unwrap();
+    let w = Wer {
+        token: token.into(),
+        csrf: j["csrf"].as_str().unwrap().into(),
+    };
+    assert_eq!(
+        e.get(Some(&w), "/verwaltung/api/sitzung").await.status,
+        StatusCode::OK
+    );
 
+    // Unbekanntes Gerät, falsche Signatur und fremder Ursprung sehen gleich aus.
+    let mut fremd = Geraet::neu(PUBLIC);
+    let (andere, _) = e.mit_rechten("Andere", &["kontakte.lesen"]).await;
+    let o = newsletter::passkey::registrierung_beginnen(&e.st, &rp(), andere, None, e.t())
+        .await
+        .unwrap();
+    fremd.erzeugen(&o);
+    let unbekannt = e.anmelden(&mut fremd).await;
+    let o = e
+        .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+        .await
+        .json();
+    let mut c = g.holen(&o);
+    c["response"]["signature"] = json!(
+        "MEQCIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    );
     let falsch = e
+        .post(None, "/verwaltung/api/anmelden", json!({"credential": c}))
+        .await;
+    g.origin = "http://boese.example.test".into();
+    let phishing = e.anmelden(&mut g).await;
+    g.origin = PUBLIC.into();
+    for r in [&unbekannt, &falsch, &phishing] {
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+        assert_eq!(r.body, unbekannt.body);
+        assert!(r.headers.get("set-cookie").is_none());
+    }
+    // Ein Passwort gibt es nicht mehr.
+    let r = e
         .post(
             None,
             "/verwaltung/api/anmelden",
-            json!({"email": "chef@example.test", "passwort": "falsch-falsch-1"}),
+            json!({"email": "chef@example.test", "passwort": "irgendwas-langes"}),
         )
         .await;
-    let unbekannt = e
-        .post(
-            None,
-            "/verwaltung/api/anmelden",
-            json!({"email": "wer@example.test", "passwort": PW}),
-        )
-        .await;
-    assert_eq!(falsch.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(falsch.body, unbekannt.body);
-    assert_eq!(unbekannt.status, StatusCode::UNAUTHORIZED);
-    assert!(falsch.headers.get("set-cookie").is_none());
+    assert!(r.status.is_client_error(), "{}", r.status);
+    assert!(r.headers.get("set-cookie").is_none());
 }
 
 #[tokio::test]
@@ -271,7 +330,7 @@ async fn ohne_sitzung_401_und_sitzung_laeuft_ab() {
         e.get(None, "/verwaltung/api/sitzung").await.status,
         StatusCode::UNAUTHORIZED
     );
-    let (_, w) = e.verwalter().await;
+    let (w_id, w) = e.verwalter().await;
     assert_eq!(
         e.get(Some(&w), "/verwaltung/api/sitzung").await.status,
         StatusCode::OK
@@ -282,11 +341,7 @@ async fn ohne_sitzung_401_und_sitzung_laeuft_ab() {
     assert_eq!(r.json()["fehler"], "sitzung");
     // Abmelden beendet die Sitzung.
     let (_, w) = {
-        let id = benutzer::pruefe_passwort(&e.st, "chef@example.test", PW)
-            .await
-            .unwrap()
-            .unwrap()
-            .id;
+        let id = w_id;
         let (token, csrf) = benutzer::sitzung_anlegen(&e.st, id, "192.0.2.1", e.t())
             .await
             .unwrap();
@@ -399,6 +454,11 @@ async fn jede_route_genau_ein_recht() {
         (
             "POST",
             format!("/verwaltung/api/benutzer/{chef}/gruppen"),
+            "benutzer.verwalten",
+        ),
+        (
+            "POST",
+            format!("/verwaltung/api/benutzer/{chef}/link"),
             "benutzer.verwalten",
         ),
         (
@@ -557,7 +617,7 @@ async fn letzter_verwalter_nicht_sperrbar() {
 }
 
 #[tokio::test]
-async fn benutzer_einladen_link_setzen_und_sperren() {
+async fn benutzer_einladen_passkey_einrichten_und_sperren() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
     let r = e
@@ -575,42 +635,100 @@ async fn benutzer_einladen_link_setzen_und_sperren() {
         .find(|m| m.to == "pflege@example.test")
         .expect("Einladung");
     assert!(m.subject.contains("Zugang"), "{}", m.subject);
+    assert!(m.body.contains("Passkey") && m.body.contains("48 Stunden"));
+    assert!(!m.body.contains("Passwort festlegen"));
     let link = m
         .body
         .lines()
-        .find(|l| l.contains("/verwaltung/passwort?token="))
+        .find(|l| l.contains("/verwaltung/einrichten?token="))
         .unwrap()
         .trim()
         .to_string();
     assert!(link.starts_with(PUBLIC));
     let token = link.split("token=").nth(1).unwrap();
+    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    let p = l["benutzer"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["id"] == id)
+        .unwrap()
+        .clone();
+    assert_eq!(p["eingerichtet"], false, "Einladung offen");
+
+    let r = e
+        .get(None, &format!("/verwaltung/api/einrichten?token={token}"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["name"], "Pflege");
     assert_eq!(
-        e.get(None, &format!("/verwaltung/api/passwort?token={token}"))
+        e.get(None, "/verwaltung/api/einrichten?token=falsch")
             .await
             .status,
-        StatusCode::OK
+        StatusCode::NOT_FOUND
     );
-    let r = e
+    // Optionen nur mit gültigem Link.
+    let o = e
         .post(
             None,
-            "/verwaltung/api/passwort",
-            json!({"token": token, "passwort": "kurz"}),
+            "/verwaltung/api/einrichten/optionen",
+            json!({"token": "falsch"}),
         )
         .await;
-    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(o.status, StatusCode::NOT_FOUND);
+    let o = e
+        .post(
+            None,
+            "/verwaltung/api/einrichten/optionen",
+            json!({"token": token}),
+        )
+        .await;
+    assert_eq!(o.status, StatusCode::OK, "{}", o.body);
+    let o = o.json();
+    assert_eq!(o["rp"]["id"], "news.example.test");
+    assert_eq!(o["user"]["name"], "pflege@example.test");
+    assert_eq!(o["authenticatorSelection"]["residentKey"], "required");
+    let mut g = Geraet::neu(PUBLIC);
+    let c = g.erzeugen(&o);
     let r = e
         .post(
             None,
-            "/verwaltung/api/passwort",
-            json!({"token": token, "passwort": "pflege-passwort-123"}),
+            "/verwaltung/api/einrichten",
+            json!({"token": token, "name": "Büro-PC", "credential": c}),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.headers.get("set-cookie").is_some(), "gleich angemeldet");
+    assert_eq!(r.json()["benutzer"]["eingerichtet"], true);
+    // Der Link ist verbraucht.
+    let r = e
+        .post(
+            None,
+            "/verwaltung/api/einrichten",
+            json!({"token": token, "name": "nochmal", "credential": c}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    // Anmelden mit dem neuen Passkey.
+    let r = e.anmelden(&mut g).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["benutzer"]["id"], id);
+
+    // Neuer Link vom Verwalter (Gerät verloren).
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/benutzer/{id}/link"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let m = e.sent().await;
     assert!(
-        benutzer::pruefe_passwort(&e.st, "pflege@example.test", "pflege-passwort-123")
-            .await
-            .unwrap()
-            .is_some()
+        m.iter()
+            .filter(|m| m.to == "pflege@example.test")
+            .any(|m| m.body.contains("/verwaltung/einrichten?token=")
+                && m.subject.contains("Neuer Passkey"))
     );
 
     let r = e
@@ -649,20 +767,20 @@ async fn benutzer_einladen_link_setzen_und_sperren() {
 }
 
 #[tokio::test]
-async fn passwort_vergessen_antwortet_immer_gleich() {
+async fn kein_passkey_zur_hand_antwortet_immer_gleich() {
     let e = env().await;
     e.verwalter().await;
     let a = e
         .post(
             None,
-            "/verwaltung/api/passwort-vergessen",
+            "/verwaltung/api/link-anfordern",
             json!({"email": "chef@example.test"}),
         )
         .await;
     let b = e
         .post(
             None,
-            "/verwaltung/api/passwort-vergessen",
+            "/verwaltung/api/link-anfordern",
             json!({"email": "wer@example.test"}),
         )
         .await;
@@ -672,6 +790,144 @@ async fn passwort_vergessen_antwortet_immer_gleich() {
     assert_eq!(m.len(), 1);
     assert_eq!(m[0].to, "chef@example.test");
     assert!(m[0].body.contains("60 Minuten"));
+    assert!(m[0].body.contains("/verwaltung/einrichten?token="));
+    // Die alten Passwort-Routen gibt es nicht mehr.
+    for p in [
+        "/verwaltung/api/passwort-vergessen",
+        "/verwaltung/api/passwort",
+    ] {
+        let r = e.post(None, p, json!({"email": "chef@example.test"})).await;
+        assert!(
+            r.status == StatusCode::NOT_FOUND || r.status == StatusCode::METHOD_NOT_ALLOWED,
+            "{p}: {}",
+            r.status
+        );
+    }
+}
+
+#[tokio::test]
+async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
+    let e = env().await;
+    let (id, w, mut g) = e.verwalter_mit_geraet().await;
+    // Ohne Sitzung nichts.
+    assert_eq!(
+        e.get(None, "/verwaltung/api/konto/passkeys").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let l = e
+        .get(Some(&w), "/verwaltung/api/konto/passkeys")
+        .await
+        .json();
+    let erster = l["passkeys"][0]["id"].as_u64().unwrap();
+    assert_eq!(l["passkeys"].as_array().unwrap().len(), 1);
+    // Der letzte lässt sich nicht entfernen.
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/konto/passkeys/{erster}/entfernen"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert!(
+        r.json()["fehler"]
+            .as_str()
+            .unwrap()
+            .contains("letzter Passkey")
+    );
+    // Zweiter Passkey.
+    let o = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/konto/passkeys/optionen",
+            json!({}),
+        )
+        .await;
+    assert_eq!(o.status, StatusCode::OK, "{}", o.body);
+    let mut handy = Geraet::neu(PUBLIC);
+    let c = handy.erzeugen(&o.json());
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/konto/passkeys",
+            json!({"name": "Handy", "credential": c}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let zweiter = r.json()["id"].as_u64().unwrap();
+    // Dieselbe Antwort noch einmal: Challenge verbraucht.
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/konto/passkeys",
+            json!({"name": "Handy", "credential": c}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    // Umbenennen.
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/konto/passkeys/{zweiter}/name"),
+            json!({"name": "Handy privat"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/konto/passkeys/{zweiter}/name"),
+            json!({"name": "x".repeat(65)}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let l = e
+        .get(Some(&w), "/verwaltung/api/konto/passkeys")
+        .await
+        .json();
+    assert_eq!(l["passkeys"][1]["name"], "Handy privat");
+    // Beide melden an.
+    assert_eq!(e.anmelden(&mut handy).await.json()["benutzer"]["id"], id);
+    assert_eq!(e.anmelden(&mut g).await.json()["benutzer"]["id"], id);
+    // Ohne CSRF-Token wird nichts entfernt.
+    let b = Request::builder()
+        .method("POST")
+        .uri(format!("/verwaltung/api/konto/passkeys/{erster}/entfernen"))
+        .header("content-type", "application/json")
+        .header("origin", PUBLIC)
+        .header("cookie", format!("nl_verwaltung={}", w.token));
+    assert_eq!(e.send(b, "{}".into()).await.status, StatusCode::FORBIDDEN);
+    // Ersten entfernen: geht, danach meldet er nicht mehr an.
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/konto/passkeys/{erster}/entfernen"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(e.anmelden(&mut g).await.status, StatusCode::UNAUTHORIZED);
+    // Fremde Passkeys sind nicht erreichbar.
+    let (_, andere) = e.mit_rechten("Andere", &["kontakte.lesen"]).await;
+    let r = e
+        .post(
+            Some(&andere),
+            &format!("/verwaltung/api/konto/passkeys/{zweiter}/entfernen"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
+    for a in ["passkey.anlegen", "passkey.umbenennen", "passkey.entfernen"] {
+        assert!(
+            log["zeilen"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|z| z["action"] == a),
+            "{a}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -922,7 +1178,7 @@ async fn oberflaeche_unter_verwaltung() {
     for p in [
         "/verwaltung",
         "/verwaltung/empfaenger",
-        "/verwaltung/passwort",
+        "/verwaltung/einrichten",
     ] {
         let r = e.get(None, p).await;
         assert_eq!(r.status, StatusCode::OK, "{p}");
@@ -953,21 +1209,18 @@ async fn oberflaeche_unter_verwaltung() {
 #[tokio::test]
 async fn anmelden_gedrosselt() {
     let e = env().await;
-    e.verwalter().await;
-    let falsch = json!({"email": "chef@example.test", "passwort": "falsch-falsch-falsch"});
+    let (_, _, mut g) = e.verwalter_mit_geraet().await;
+    let falsch = json!({"credential": {"id": "AAAA", "response": {}}});
     for _ in 0..10 {
         let r = e
             .post(None, "/verwaltung/api/anmelden", falsch.clone())
             .await;
-        assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
     }
-    // Der elfte Versuch in derselben Minute wird abgewiesen, auch mit richtigem Passwort.
-    let r = e
-        .post(
-            None,
-            "/verwaltung/api/anmelden",
-            json!({"email": "chef@example.test", "passwort": "richtig-langes-passwort"}),
-        )
-        .await;
+    // Der elfte Versuch in derselben Minute wird abgewiesen, auch mit dem richtigen Passkey.
+    let r = e.anmelden(&mut g).await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    // Nach einer Minute geht es wieder.
+    *e.now.lock().unwrap() += Duration::minutes(2);
+    assert_eq!(e.anmelden(&mut g).await.status, StatusCode::OK);
 }

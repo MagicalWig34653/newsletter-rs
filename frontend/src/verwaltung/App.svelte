@@ -3,7 +3,7 @@
   import { app, sitzungLaden, teilpfad, verweiseAbfangen } from './api.svelte';
   import { bereichZu, sichtbar } from './navigation';
   import Anmelden from './Anmelden.svelte';
-  import Passwort from './Passwort.svelte';
+  import Einrichten from './Einrichten.svelte';
   import Shell from './Shell.svelte';
   import Laden from './Laden.svelte';
   import Uebersicht from './seiten/Uebersicht.svelte';
@@ -28,8 +28,8 @@
 
 <svelte:document onclick={verweiseAbfangen} />
 
-{#if teil === '/passwort'}
-  <Passwort />
+{#if teil === '/einrichten'}
+  <Einrichten />
 {:else if !app.geladen}
   <main class="grid min-h-screen place-items-center"><Laden /></main>
 {:else if !app.sitzung}

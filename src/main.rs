@@ -79,6 +79,13 @@ async fn run() -> Result<(), Fehler> {
     if mcp.is_some() {
         tracing::info!("MCP-Endpunkt: {}/mcp (OAuth)", cfg.public_url);
     }
+    match &cfg.passkey {
+        Some(rp) => tracing::info!("Passkeys für {} (Ursprung {})", rp.id, rp.origin),
+        None => tracing::warn!(
+            "Passkeys aus: NEWSLETTER_PUBLIC_URL braucht https und einen Namen (lokal http://localhost:PORT); \
+             ohne Passkeys kann sich niemand an der Verwaltung anmelden"
+        ),
+    }
     let app = router(Options {
         store,
         mailer,
@@ -93,6 +100,7 @@ async fn run() -> Result<(), Fehler> {
         clock: Arc::new(chrono::Utc::now),
         mcp,
         versand: versand_settings(&cfg),
+        passkey: cfg.passkey.clone(),
     });
     let listener = tokio::net::TcpListener::bind(&cfg.listen).await?;
     tracing::info!("lausche auf {}", listener.local_addr()?);
@@ -175,10 +183,10 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
 
 const BENUTZER_HILFE: &str = "Aufruf:
   newsletter benutzer anlegen --email ADRESSE --name NAME [--gruppe GRUPPE …]
-      Legt einen Zugang ohne Passwort an (Standard-Gruppe: Verwaltung) und gibt einen einmaligen Link aus,
-      über den die Person ihr Passwort selbst setzt (60 Minuten gültig). Für den ersten Verwalter.";
+      Legt einen Zugang an (Standard-Gruppe: Verwaltung) und gibt einen einmaligen Einrichtungslink aus,
+      über den die Person ihren Passkey registriert (60 Minuten gültig). Für den ersten Verwalter.";
 
-/// Unterkommando `benutzer`: ersten Verwalter auf dem Server anlegen (kein Standardpasswort).
+/// Unterkommando `benutzer`: ersten Verwalter auf dem Server anlegen (kein Passwort, nur Passkey).
 async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
     if args.first().map(String::as_str) != Some("anlegen") {
         return Err(BENUTZER_HILFE.into());
@@ -204,11 +212,24 @@ async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
     }
     let g: Vec<&str> = gruppen.iter().map(String::as_str).collect();
     let store = Store::connect(&cfg.database_url).await?;
-    let (_, token) =
-        newsletter::benutzer::anlegen(&store, &email, &name, &g, None, chrono::Utc::now()).await?;
+    let (_, token) = newsletter::benutzer::anlegen(
+        &store,
+        &email,
+        &name,
+        &g,
+        None,
+        newsletter::benutzer::link_ttl(),
+        chrono::Utc::now(),
+    )
+    .await?;
+    if cfg.passkey.is_none() {
+        eprintln!(
+            "Hinweis: Passkeys sind aus. NEWSLETTER_PUBLIC_URL braucht https und einen Namen (lokal http://localhost:PORT)."
+        );
+    }
     println!(
         "{}",
-        newsletter::links::passwort_link(&cfg.public_url, &token)
+        newsletter::links::einrichten_link(&cfg.public_url, &token)
     );
     Ok(())
 }

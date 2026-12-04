@@ -34,3 +34,28 @@ Grund: Ein Assistent kann die Bytes eines Chat-Bildes nicht verlässlich als Wer
   laden Bilder beim Öffnen, auch Wochen nach dem Versand.
 - **Alternativtext ist Pflicht** (`beschreibung`, höchstens 300 Zeichen). Grund: Barrierefreiheit und
   Anzeige, wenn ein Mail-Programm Bilder blockiert.
+
+## 2026-12-04 – Anmeldung nur per Passkey (Karte 37B8D811)
+
+- **Nur Passkey** (WebAuthn) für Verwaltung und OAuth-Anmeldung des Assistenten (`/mcp`); Passwort-Anmeldung,
+  `/verwaltung/passwort` und Argon2 sind entfernt. Grund: Auftrag; gleiche Bauart wie Todolino, thermoctl und
+  form-backend. Ohne Passwort gibt es nichts, was sich erraten, wiederverwenden oder abfischen lässt.
+- **Erster Verwalter** über `newsletter benutzer anlegen`, das einen einmaligen Einrichtungslink (60 Minuten)
+  ausgibt; weitere Personen per Einladung (48 Stunden). Grund: kein Standardzugang; Eingeladene öffnen die
+  Einladung oft nicht sofort.
+- **Mehrere Passkeys** je Konto, der letzte lässt sich nicht entfernen (`409`). Grund: sonst sperrt man sich mit
+  einem Klick aus.
+- **Neuer Passkey** über einen Link per Mail (60 Minuten, einmal): selbst angefordert über „Kein Passkey zur
+  Hand?“ (Antwort immer gleich) oder von einem Verwalter geschickt; das Einlösen beendet alle Sitzungen.
+  Grund: ersetzt den Passwort-Reset mit gleicher Sicherheit (Zugriff aufs Postfach); ohne ihn wäre ein
+  verlorenes Handy beim einzigen Verwalter ein Server-Eingriff.
+- **Prüfung im Programm** (ES256 mit `p256`, CBOR mit `ciborium`) statt `webauthn-rs`. Grund: `webauthn-rs`
+  braucht OpenSSL und bricht den Multi-Arch-Build; der Umfang (nur ES256, ohne Attestierung) ist klein und
+  vollständig getestet.
+- **Regeln:** auffindbare Schlüssel und Benutzerprüfung Pflicht, keine Attestierung; Challenge 5 Minuten,
+  einmal, an Zweck und Person bzw. Link gebunden; zurückfallender Zähler wird abgelehnt; nach außen gleiche
+  Antwort für jeden Fehler, der Grund steht nur im Log. Grund: übliche Mindestanforderungen; die gleiche
+  Antwort verrät nicht, ob es eine Adresse oder einen Schlüssel gibt.
+- **Domain und Ursprung** kommen aus `NEWSLETTER_PUBLIC_URL` (überschreibbar mit `NEWSLETTER_PASSKEY_RP_ID` und
+  `NEWSLETTER_PASSKEY_ORIGIN`). Ohne `https://` und Namen (außer `localhost`) sind Passkeys aus, das Programm
+  warnt beim Start. Grund: Browser lassen Passkeys nur so zu; Tests laufen deshalb unter `http://localhost`.

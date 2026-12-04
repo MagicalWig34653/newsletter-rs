@@ -11,9 +11,9 @@ Benutzer an. Es gibt also nur einen Zugang je Person.
 | Vorbild (thermoctl) | Übernommen | Abweichung |
 |---|---|---|
 | ![](../bilder/verwaltung/thermoctl/vorbild-uebersicht.png) | Seitenleiste links (256 px) mit Logo-Zeile, Gruppenüberschriften, Symbol je Eintrag, unten „Konto“, „Abmelden“; Kopfleiste mit Pfad („Newsletter › Empfänger“) und Knopf „Darstellung“ (Palette); große Überschrift mit einem Satz darunter; Kennzahl-Kacheln „Auf einen Blick“; Warnungen als gelbe Leiste | Keine Einstellungssuche und kein anpassbares Dashboard (zu wenig Seiten, um das zu brauchen) |
-| ![](../bilder/verwaltung/thermoctl/vorbild-benutzer.png) | „Personen & Rechte“ mit Reitern „Benutzer“ / „Gruppen und Rechte“, Karten je Benutzer mit „Angelegt … · Letzte Anmeldung …“, Gruppe wählen, „Sperren“ als zurückhaltender roter Knopf, Hinweis „Du“ am eigenen Eintrag | Kein „Passwort setzen“ durch andere: Neue Benutzer und Reset nur über den einmaligen Link per Mail (Konzept 2.3) |
+| ![](../bilder/verwaltung/thermoctl/vorbild-benutzer.png) | „Personen & Rechte“ mit Reitern „Benutzer“ / „Gruppen und Rechte“, Karten je Benutzer mit „Angelegt … · Letzte Anmeldung …“, Gruppe wählen, „Sperren“ als zurückhaltender roter Knopf, Hinweis „Du“ am eigenen Eintrag | Kein Zugang durch andere einrichten: Neue Benutzer und neuer Passkey nur über den einmaligen Link per Mail (Konzept 2.3) |
 | ![](../bilder/verwaltung/thermoctl/vorbild-dunkel-handy.png) | Dunkelmodus mit Zinc-Tönen (`oklch`, shadcn-svelte), Handy-Ansicht mit Schublade statt Leiste, Kacheln zweispaltig, Listen als Karten | – |
-| ![](../bilder/verwaltung/thermoctl/vorbild-anmeldung.png) | Schlichte Anmeldekarte mittig, Fehlermeldung unter dem Feld | Zusätzlich „Passwort vergessen?“ |
+| ![](../bilder/verwaltung/thermoctl/vorbild-anmeldung.png) | Schlichte Anmeldekarte mittig, Fehlermeldung unter dem Feld | Nur „Mit Passkey anmelden“, kein Adress- oder Passwortfeld; zusätzlich „Kein Passkey zur Hand?“ |
 
 Technisch dieselbe Grundlage wie thermoctl: Svelte 5, Tailwind 4, shadcn-svelte (bits-ui), Lucide-Symbole,
 Design-Tokens in `oklch`, Dunkelmodus über die Klasse `dark` am `<html>` (Wahl „System / Hell / Dunkel“ im
@@ -55,9 +55,9 @@ Einträge erscheinen nur, wenn der Benutzer das Recht dafür hat. Ein Direktaufr
 
 | Seite | Inhalt | Recht |
 |---|---|---|
-| **Anmelden** | Adresse, Passwort, „Passwort vergessen?“; gleiche Antwort für unbekannte Adressen | – |
-| **Passwort setzen** (`/verwaltung/passwort?token=…`) | Neues Passwort zweimal; gilt für Einladung und Reset, Link 60 min, einmal | – |
-| **Übersicht** | Kacheln: Angemeldete, Unbestätigte, letzter Versand (Betreff, Datum), Zustellquote und Abmeldequote des letzten Versands; Warnungen (Versand angehalten, Fehlschläge, Grenze des Mail-Anbieters erreicht, kein Verwalter mit Passwort) | `kontakte.lesen` |
+| **Anmelden** | „Mit Passkey anmelden“; „Kein Passkey zur Hand?“ fordert per Adresse einen Link an (immer gleiche Antwort) | – |
+| **Passkey einrichten** (`/verwaltung/einrichten?token=…`) | Begrüßung, Gerätename, „Passkey einrichten“; Einladung 48 h, Link vom Server oder für neuen Passkey 60 min, einmal; danach angemeldet | – |
+| **Übersicht** | Kacheln: Angemeldete, Unbestätigte, letzter Versand (Betreff, Datum), Zustellquote und Abmeldequote des letzten Versands; Warnungen (Versand angehalten, Fehlschläge, Grenze des Mail-Anbieters erreicht, kein Verwalter mit Passkey) | `kontakte.lesen` |
 | **Empfänger** | Suche (Teil der Adresse), Filter: angemeldet, unbestätigt, abgemeldet, bereinigt, unzustellbar; Liste seitenweise; „Empfänger hinzufügen“ (Bestätigungs-Mail, nie direkt aktiv) | `kontakte.lesen`, Anlegen `kontakte.anlegen` |
 | **Empfänger – Einzelansicht** | Status, Herkunft, Einwilligungsnachweis (Zeit, IP, Textfassung), Verlauf (Anmeldung, Bestätigung, Sendungen, Abmeldung, Änderungen durch Mitarbeiter); „Abmelden“ mit Rückfrage | `kontakte.lesen`, Abmelden `kontakte.abmelden` |
 | **Export** | CSV aller Empfänger im aktuellen Filter (Adresse, Status, Herkunft, Daten) | `kontakte.export` |
@@ -66,7 +66,7 @@ Einträge erscheinen nur, wenn der Benutzer das Recht dafür hat. Ein Direktaufr
 | **Import** | Mailchimp-Export (angemeldet, abgemeldet, bereinigt) hochladen, Zeitzone wählen; immer zuerst **Probelauf** mit Bericht (maskierte Adressen), danach „Import ausführen“ mit denselben Dateien | `import.ausfuehren` |
 | **Personen & Rechte** | Reiter „Benutzer“ (anlegen per Einladungslink, Gruppen zuweisen, sperren/entsperren; der letzte Verwalter ist nicht sperrbar), „Gruppen und Rechte“ (Rechte als Liste mit Beschreibung), „Protokoll“ (wer hat wann was geändert) | Benutzer/Protokoll `benutzer.verwalten`, Gruppen `gruppen.verwalten` |
 | **Einstellungen** | Nur anzeigen: Texte der Anmeldeseite, Absender, öffentliche Adresse, Akzentfarbe, Fassung des Einwilligungstextes, Mengengrenzen (pro Minute/Stunde/Tag). Keine Secrets (kein SMTP-Passwort, keine Datenbank-Adresse). Änderungen weiter über die Konfiguration | `einstellungen.lesen` |
-| **Konto** | Eigener Name, Adresse, Gruppen, Rechte; „Passwort ändern“ über Reset-Link | – (angemeldet) |
+| **Konto** | Eigener Name, Adresse, Gruppen, Rechte; Passkeys anlegen, umbenennen, entfernen (der letzte bleibt) | – (angemeldet) |
 
 „Unzustellbar“ heißt: Die letzte Sendung an den Empfänger ist endgültig fehlgeschlagen (Status bleibt
 angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `cleaned` aus dem Import.
@@ -82,9 +82,9 @@ angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `
   `/verwaltung`), nur der Hash liegt in der Datenbank; Ende nach 30 min ohne Nutzung, spätestens nach 12 h.
 - **CSRF:** Jede ändernde Anfrage ist JSON, kommt vom eigenen Ursprung und trägt das Sitzungs-Token
   `X-CSRF-Token`; sonst `403` ohne Änderung.
-- **Anmeldung:** Argon2id, gleiche Antwort und gleiche Rechenzeit für unbekannte Adressen, Drosselung je IP.
-  Der erste Verwalter entsteht auf dem Server: `newsletter benutzer anlegen --email … --name …` gibt einen
-  einmaligen Link aus; es gibt kein Standardpasswort.
+- **Anmeldung:** nur Passkey (WebAuthn, auffindbare Schlüssel, Benutzerprüfung Pflicht), gleiche Antwort für
+  jeden Fehler, Drosselung je IP. Der erste Verwalter entsteht auf dem Server: `newsletter benutzer anlegen
+  --email … --name …` gibt einen einmaligen Einrichtungslink aus; es gibt keinen Standardzugang.
 - **Letzter Verwalter:** Der letzte aktive Benutzer mit `benutzer.verwalten` lässt sich weder sperren noch
   aus seiner Gruppe nehmen, noch kann seiner Gruppe das Recht entzogen werden.
 - **Mitarbeiter setzen Adressen nie ohne Bestätigungs-Mail aktiv** (Entscheidung 9). Abgemeldete oder
@@ -98,7 +98,7 @@ angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `
 Hell und dunkel (System, Hell, Dunkel wählbar), Desktop und Handy (unter 1024 px Schublade), Kontrast
 mindestens 4,5:1 für Text, sichtbarer Fokus, jedes Feld mit Beschriftung, Fehlermeldungen mit `role="alert"`
 und am Feld verknüpft, Überschriften-Reihenfolge, nach Seitenwechsel Fokus auf den Inhalt. Wording auf
-Deutsch, knapp wie bei thermoctl und möglichst ohne Anrede („Empfänger hinzufügen“, „Passwort vergessen?“);
+Deutsch, knapp wie bei thermoctl und möglichst ohne Anrede („Empfänger hinzufügen“, „Kein Passkey zur Hand?“);
 wo eine Anrede nötig ist, „Sie“ wie auf den Leser-Seiten.
 
 ## 6. Tests

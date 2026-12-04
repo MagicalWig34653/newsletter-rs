@@ -6,8 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 source scripts/dienste.sh
-DB_NAME=newsletter-rs-bilder-verw-mariadb
-MP_NAME=newsletter-rs-bilder-verw-mailpit
+DB_NAME=${BILDER_DB_NAME:-newsletter-rs-bilder-verw-mariadb}
+MP_NAME=${BILDER_MP_NAME:-newsletter-rs-bilder-verw-mailpit}
 OUT=${OUT:-$ROOT/docs/bilder/verwaltung}
 TMP=$(mktemp -d)
 APP_PID=""
@@ -28,15 +28,16 @@ cargo build
 neue_db "$DB_NAME" bilder
 # Vertrauen in den Proxy: jede Test-Anmeldung bekommt eine eigene Absender-IP (Drosselung).
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_TRUSTED_PROXIES=127.0.0.1,::1 \
-  NEWSLETTER_SEND_PER_MINUTE=600
+  NEWSLETTER_SEND_PER_MINUTE=600 NEWSLETTER_MCP_HTTP=an
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
 echo "Screenshots nach $OUT …"
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/scripts/bilder-verwaltung.mjs" ||
   { tail -40 "$TMP/app.log"; exit 1; }
 
 # Prüfliste: jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein.
-SEITEN="anmelden passwort-link-ungueltig uebersicht empfaenger empfaenger-einzeln versaende versand-entwurf
-  versand-bericht import personen gruppen protokoll einstellungen konto empfaenger-hinzufuegen darstellung"
+SEITEN="anmelden anmelden-abgebrochen kein-passkey einrichten einrichten-link-ungueltig uebersicht empfaenger empfaenger-einzeln versaende versand-entwurf
+  versand-bericht import personen gruppen protokoll einstellungen konto empfaenger-hinzufuegen darstellung
+  passkey-hinzufuegen passkey-entfernen assistent-verbinden assistent-abgebrochen"
 fehlt=0
 for modus in hell dunkel; do
   for n in $SEITEN; do

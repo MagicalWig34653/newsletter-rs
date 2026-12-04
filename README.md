@@ -91,6 +91,7 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 | `SMTP_USER` / `SMTP_PASS` | leer | Anmeldung am SMTP-Server, falls nötig |
 | `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Adresse und Port |
 | `NEWSLETTER_PUBLIC_URL` | `http://localhost:8080` | Öffentliche Adresse für Links in Mails |
+| `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | aus `NEWSLETTER_PUBLIC_URL` | Nur falls die Verwaltung unter einer anderen Adresse läuft: Domain bzw. Ursprung der Passkeys. Passkeys gehen nur mit `https://` und einem Namen (lokal `http://localhost`), nicht mit einer IP-Adresse; sonst sind Verwaltung und Assistenten-Anmeldung aus. |
 | `NEWSLETTER_SENDER_NAME` | `Beispielpraxis` | Name in Mails und auf den Seiten |
 | `NEWSLETTER_ACCENT_COLOR` | `#0054a3` | Akzentfarbe (`#rrggbb`) |
 | `NEWSLETTER_CONSENT_VERSION` | `2026-12` | Version des Einwilligungstexts, wird je Anmeldung gespeichert |
@@ -332,8 +333,9 @@ eigentliche Versand läuft wie immer im Hintergrund des Hauptprogramms.
 
 **Anbindung im Betrieb:** Connector-URL `https://<öffentliche Adresse>/mcp` in Claude oder Todolino eintragen
 und anmelden; Schritte und Schnellprobe in der [Deploy-Anleitung, Schritt 6](docs/deploy-anleitung.md#6-assistent-anbinden).
-Benutzer legt `newsletter benutzer anlegen --email … --name …` an; die Person setzt ihr Passwort über den
-ausgegebenen Link selbst.
+Benutzer legt `newsletter benutzer anlegen --email … --name …` an; die Person richtet über den ausgegebenen
+Link (60 Minuten, einmal) ihren Passkey ein. Die Anmeldung auf der Seite „Assistent verbinden“ geht nur per
+Passkey, ein Passwort gibt es nicht.
 
 Für den Import über den Assistenten ein Verzeichnis des Servers schreibgeschützt in den App-Container
 einhängen (z. B. `- /srv/newsletter/import:/import:ro` unter `volumes:`) und `NEWSLETTER_MCP_IMPORT_DIR=/import`

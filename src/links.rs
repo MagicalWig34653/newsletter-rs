@@ -17,9 +17,10 @@ pub fn confirm_link(public_url: &str, token: &str) -> String {
     link(public_url, "/bestaetigen", token)
 }
 
-/// Link zum Setzen des Passworts (Einladung und Reset) in der Verwalter-Oberfläche.
-pub fn passwort_link(public_url: &str, token: &str) -> String {
-    link(public_url, "/verwaltung/passwort", token)
+/// Einrichtungslink der Verwalter-Oberfläche (erster Verwalter, Einladung, Wiederherstellung): Über ihn
+/// registriert die Person einen Passkey.
+pub fn einrichten_link(public_url: &str, token: &str) -> String {
+    link(public_url, "/verwaltung/einrichten", token)
 }
 
 /// Abmelde-Link und die Kopfzeilen `List-Unsubscribe` und `List-Unsubscribe-Post` (RFC 8058)
