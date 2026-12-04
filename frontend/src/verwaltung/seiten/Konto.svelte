@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { KeyRound, Plus } from '@lucide/svelte';
+  import { Info, KeyRound, Plus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -132,7 +132,7 @@
       <h2 id="passkeys" class="m-0 text-base">Passkeys</h2>
       <Button variant="outline" size="sm" disabled={!moeglich} onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Passkey hinzufügen</Button>
     </div>
-    <p class="text-sm text-muted-foreground">Mit einem Passkey melden Sie sich an, ein Passwort gibt es nicht. Legen Sie am besten für ein zweites Gerät (z. B. Ihr Handy) einen weiteren an, damit Sie bei Verlust nicht ausgesperrt sind.</p>
+    <p class="text-sm text-muted-foreground">Legen Sie am besten für ein zweites Gerät (z. B. Ihr Handy) einen weiteren Passkey an, damit Sie bei Verlust nicht ausgesperrt sind.</p>
     {#if !moeglich}<div class="mb-3"><Meldung art="warnung">Dieser Browser kann keine Passkeys anlegen. Bitte einen aktuellen Browser verwenden.</Meldung></div>{/if}
     {#if meldung}<div class="mb-3"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
     {#if ladeFehler}
@@ -147,7 +147,7 @@
               <KeyRound size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />
               <div class="min-w-0">
                 <div class="truncate text-sm font-medium">{p.name}</div>
-                <div class="text-xs text-muted-foreground">Angelegt {datum(p.angelegt)} · Zuletzt benutzt {p.zuletzt ? datum(p.zuletzt) : 'noch nie'}</div>
+                <div class="text-xs text-muted-foreground">Angelegt {datum(p.angelegt)} · {p.zuletzt ? `Zuletzt benutzt ${datum(p.zuletzt)}` : 'Noch nicht benutzt'}</div>
               </div>
             </div>
             <div class="flex gap-2">
@@ -156,12 +156,14 @@
                 <Button variant="destructive" size="sm" onclick={() => (entfernenFrage = p)} aria-label="Passkey {p.name} entfernen">Entfernen</Button>
               {/if}
             </div>
+            {#if passkeys.length === 1}
+              <p class="m-0 flex basis-full items-start gap-1.5 border-t pt-2 text-xs text-muted-foreground">
+                <Info size={14} class="mt-px shrink-0" aria-hidden="true" />Ihr einziger Passkey lässt sich nicht entfernen, sonst könnten Sie sich nicht mehr anmelden.
+              </p>
+            {/if}
           </li>
         {/each}
       </ul>
-      {#if passkeys.length === 1}
-        <p class="mt-3 mb-0 text-xs text-muted-foreground">Ihr einziger Passkey lässt sich nicht entfernen, sonst könnten Sie sich nicht mehr anmelden.</p>
-      {/if}
     {/if}
   </section>
 </div>

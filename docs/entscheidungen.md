@@ -45,8 +45,9 @@ Grund: Ein Assistent kann die Bytes eines Chat-Bildes nicht verlässlich als Wer
   Einladung oft nicht sofort.
 - **Mehrere Passkeys** je Konto, der letzte lässt sich nicht entfernen (`409`). Grund: sonst sperrt man sich mit
   einem Klick aus.
-- **Neuer Passkey** über einen Link per Mail (60 Minuten, einmal): selbst angefordert über „Kein Passkey zur
-  Hand?“ (Antwort immer gleich) oder von einem Verwalter geschickt; das Einlösen beendet alle Sitzungen.
+- **Neuer Passkey** über einen Link per Mail (einmal): selbst angefordert über „Kein Passkey zur Hand?“
+  (60 Minuten, Antwort immer gleich) oder von einem Verwalter geschickt (48 Stunden wie eine Einladung); das
+  Einlösen beendet alle Sitzungen.
   Grund: ersetzt den Passwort-Reset mit gleicher Sicherheit (Zugriff aufs Postfach); ohne ihn wäre ein
   verlorenes Handy beim einzigen Verwalter ein Server-Eingriff.
 - **Prüfung im Programm** (ES256 mit `p256`, CBOR mit `ciborium`) statt `webauthn-rs`. Grund: `webauthn-rs`

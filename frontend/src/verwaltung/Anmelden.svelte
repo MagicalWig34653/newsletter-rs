@@ -48,6 +48,10 @@
   async function anfordern(e: SubmitEvent) {
     e.preventDefault();
     if (laeuft) return;
+    if (!email.trim()) {
+      fehler = 'Bitte Ihre E-Mail-Adresse eintragen.';
+      return;
+    }
     laeuft = true;
     fehler = null;
     const r = await anfrage('POST', 'link-anfordern', { email: email.trim() });
@@ -91,7 +95,7 @@
           <Feld id="verloren-email" titel="E-Mail-Adresse" fehler={fehler}>
             <Input id="verloren-email" name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required bind:value={email} />
           </Feld>
-          <Button type="submit" class="mt-5 w-full" disabled={laeuft || !email}>{laeuft ? 'Wird gesendet …' : 'Link anfordern'}</Button>
+          <Button type="submit" class="mt-5 w-full" disabled={laeuft}>{laeuft ? 'Wird gesendet …' : 'Link anfordern'}</Button>
         {/if}
         <a class="mt-4 inline-block text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground" href={href('/')} onclick={(e) => { e.preventDefault(); verloren = false; gesendet = false; fehler = null; }}>Zurück zur Anmeldung</a>
       </form>

@@ -545,7 +545,7 @@ fn formular(a: &App, an: &Anfrage, p: &HashMap<String, String>, fehler: Option<&
     let fehler = fehler
         .map(|f| {
             format!(
-                "<p class=\"fehler\" role=\"alert\">{}</p>",
+                "<div class=\"fehler\" role=\"alert\">{WARNUNG}<span>{}</span></div>",
                 crate::hilfe::html_escape(f)
             )
         })
@@ -558,7 +558,7 @@ fn formular(a: &App, an: &Anfrage, p: &HashMap<String, String>, fehler: Option<&
              <p>Erlaubt wird nur, was Ihre Benutzergruppe darf:</p><ul>{rechte}</ul>\
              <p class=\"hinweis\">Den Namen der Anwendung hat sie selbst angegeben. Verbinden Sie nur, wenn \
              Sie das gerade selbst angestoßen haben.</p>{fehler}\
-             <p class=\"fehler\" role=\"alert\" id=\"passkey-meldung\"></p>\
+             <div class=\"fehler\" role=\"alert\" id=\"passkey-meldung\" hidden>{WARNUNG}<span></span></div>\
              <form method=\"post\" action=\"/oauth/authorize\" id=\"passkey-form\">{verborgen}\
              <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
              <input type=\"hidden\" name=\"passkey\" value=\"\">\
@@ -574,6 +574,7 @@ fn formular(a: &App, an: &Anfrage, p: &HashMap<String, String>, fehler: Option<&
             name = crate::hilfe::html_escape(&an.client.name),
             absender = crate::hilfe::html_escape(&a.o.sender_name),
             SCHLUESSEL = SCHLUESSEL,
+            WARNUNG = WARNUNG,
         ),
     )
 }
@@ -625,6 +626,12 @@ const SCHLUESSEL: &str = "<svg aria-hidden=\"true\" width=\"16\" height=\"16\" v
      1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/>\
      <circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/></svg>";
 
+/// Warnsymbol der Fehlermeldungen wie in der Verwaltung (Lucide „circle-alert“).
+const WARNUNG: &str = "<svg class=\"fehler-symbol\" aria-hidden=\"true\" width=\"16\" height=\"16\" \
+     viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" \
+     stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\"/>\
+     <line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\"/></svg>";
+
 /// Gestaltung der OAuth-Seiten wie die Anmeldung der Verwaltung (Karte, Knöpfe, hell und dunkel).
 /// Eigene Datei, weil die CSP eingebettete Stile verbietet.
 const STIL_CSS: &str = include_str!("oauth.css");
@@ -646,7 +653,9 @@ if(!f||!k)return;
 function bin(s){s=s.replace(/-/g,'+').replace(/_/g,'/');var r=atob(s),a=new Uint8Array(r.length);for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a.buffer}
 function txt(b){var a=new Uint8Array(b),s='';for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 k.addEventListener('click',async function(){
-m.textContent='';k.disabled=true;
+var t=m.querySelector('span');
+function zeige(x){t.textContent=x;m.hidden=!x}
+zeige('');k.disabled=true;
 try{
 if(!window.PublicKeyCredential)throw new Error('Dieser Browser kann keine Passkeys. Bitte einen aktuellen Browser verwenden.');
 var r=await fetch('/oauth/passkey/optionen',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
@@ -658,7 +667,7 @@ var x=c.response;
 f.elements.passkey.value=JSON.stringify({id:c.id,rawId:txt(c.rawId),type:c.type,response:{clientDataJSON:txt(x.clientDataJSON),authenticatorData:txt(x.authenticatorData),signature:txt(x.signature),userHandle:x.userHandle?txt(x.userHandle):null}});
 f.submit();
 }catch(e){
-m.textContent=(e&&e.name==='NotAllowedError')?'Die Anmeldung wurde abgebrochen oder hat zu lange gedauert. Bitte noch einmal versuchen.':((e&&e.name==='Error'&&e.message)||'Das hat nicht geklappt. Bitte noch einmal versuchen.');
+zeige((e&&e.name==='NotAllowedError')?'Der Vorgang wurde abgebrochen oder hat zu lange gedauert. Bitte noch einmal versuchen.':((e&&e.name==='Error'&&e.message)||'Das hat nicht geklappt. Bitte noch einmal versuchen.'));
 k.disabled=false;
 }});
 })();

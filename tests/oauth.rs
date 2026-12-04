@@ -715,6 +715,17 @@ async fn anmeldeseite_und_falscher_passkey() {
     assert!(stil.header("content-type").starts_with("text/css"));
     assert!(stil.body.contains("prefers-color-scheme: dark"));
     assert!(stil.body.contains(".karte"));
+    // Fehlermeldung wie in der Verwaltung: gleicher Kasten mit Symbol, gleicher Wortlaut beim Abbruch.
+    assert!(
+        r.body
+            .contains("<div class=\"fehler\" role=\"alert\" id=\"passkey-meldung\" hidden>"),
+        "Meldungskasten fehlt"
+    );
+    assert!(r.body.contains("class=\"fehler-symbol\""), "Symbol fehlt");
+    assert!(js.body.contains(
+        "Der Vorgang wurde abgebrochen oder hat zu lange gedauert. Bitte noch einmal versuchen."
+    ));
+    assert!(!js.body.contains("Die Anmeldung wurde abgebrochen"));
     // Optionen nur vom eigenen Ursprung.
     let r = e
         .send(
