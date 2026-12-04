@@ -7,7 +7,7 @@
 //! Refresh-Token oder ein zweimal getauschter Code sperrt die ganze Anmeldung (Familie).
 //!
 //! Die Registrierung gibt keinem Client ein Recht. Rechte entstehen erst, wenn sich ein Benutzer
-//! (Konzept 2.3, `crate::benutzer`) mit Adresse und Passwort anmeldet und zustimmt. Scopes sind die Rechte
+//! (Konzept 2.3, `crate::benutzer`) mit seinem Passkey (`crate::passkey`) anmeldet und zustimmt. Scopes sind die Rechte
 //! `assistent.lesen` (Bericht, Liste) und `assistent.versenden` (alles andere); ein Token trägt nur
 //! Rechte, die der Benutzer selbst hat, und jede Anfrage prüft Sperre und Rechte neu.
 //!
@@ -528,7 +528,6 @@ fn formular(a: &App, an: &Anfrage, p: &HashMap<String, String>, fehler: Option<&
     let fehler = fehler
         .map(|f| format!("<p class=\"fehler\" role=\"alert\">{}</p>", esc(f)))
         .unwrap_or_default();
-    let email = p.get("email").map(|e| esc(e)).unwrap_or_default();
     rahmen(
         "Assistent verbinden",
         &format!(
@@ -537,12 +536,17 @@ fn formular(a: &App, an: &Anfrage, p: &HashMap<String, String>, fehler: Option<&
              <p>Erlaubt wird nur, was Ihre Benutzergruppe darf:</p><ul>{rechte}</ul>\
              <p>Den Namen der Anwendung hat sie selbst angegeben. Verbinden Sie nur, wenn Sie das gerade \
              selbst angestoßen haben.</p>{fehler}\
+             <p class=\"fehler\" role=\"alert\" id=\"passkey-meldung\"></p>\
+             <form method=\"post\" action=\"/oauth/authorize\" id=\"passkey-form\">{verborgen}\
+             <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
+             <input type=\"hidden\" name=\"passkey\" value=\"\">\
+             <button type=\"button\" id=\"passkey-knopf\">Mit Passkey anmelden und verbinden</button>\
+             <noscript><p>Für die Anmeldung mit Passkey braucht diese Seite JavaScript.</p></noscript>\
+             </form>\
              <form method=\"post\" action=\"/oauth/authorize\">{verborgen}\
-             <label>E-Mail-Adresse<input type=\"email\" name=\"email\" autocomplete=\"username\" value=\"{email}\" required></label>\
-             <label>Passwort<input type=\"password\" name=\"passwort\" autocomplete=\"current-password\"></label>\
-             <button type=\"submit\" name=\"entscheidung\" value=\"zulassen\">Anmelden und verbinden</button>\
-             <button type=\"submit\" name=\"entscheidung\" value=\"ablehnen\" formnovalidate>Ablehnen</button>\
-             </form>",
+             <button type=\"submit\" name=\"entscheidung\" value=\"ablehnen\">Ablehnen</button>\
+             </form>\
+             <script src=\"/oauth/passkey.js\"></script>",
             name = esc(&an.client.name),
             absender = esc(&a.o.sender_name),
         ),
@@ -569,12 +573,102 @@ fn db(e: crate::store::StoreError) -> sqlx::Error {
     }
 }
 
-/// Benutzer aus Konzept 2.3 (`crate::benutzer`): aktiv, Passwort stimmt; liefert die ID.
-async fn anmelden(store: &Store, email: &str, pw: &str) -> Result<Option<u64>, sqlx::Error> {
-    Ok(crate::benutzer::pruefe_passwort(store, email, pw)
-        .await
-        .map_err(db)?
-        .map(|b| b.id))
+/// Benutzer aus Konzept 2.3 (`crate::benutzer`): aktiv, Passkey stimmt; liefert die ID. Der Grund einer
+/// Ablehnung geht nur ins Log.
+async fn anmelden(a: &App, passkey: &str, now: DateTime<Utc>) -> Result<Option<u64>, sqlx::Error> {
+    let Some(rp) = a.o.passkey.as_ref() else {
+        return Ok(None);
+    };
+    let Ok(cred) = serde_json::from_str::<Value>(passkey) else {
+        return Ok(None);
+    };
+    match crate::passkey::anmeldung_pruefen(&a.o.store, rp, &cred, now).await {
+        Ok(uid) => Ok(Some(uid)),
+        Err(crate::passkey::Fehler::Abgelehnt(grund)) => {
+            tracing::info!(event = "oauth.anmelden.abgelehnt", %grund);
+            Ok(None)
+        }
+        Err(crate::passkey::Fehler::Store(e)) => Err(db(e)),
+    }
+}
+
+/// Skript der Anmeldeseite (eigene Datei, weil die Inhaltsrichtlinie keine eingebetteten Skripte erlaubt).
+const PASSKEY_JS: &str = r#"(function(){
+var f=document.getElementById('passkey-form'),k=document.getElementById('passkey-knopf'),m=document.getElementById('passkey-meldung');
+if(!f||!k)return;
+function bin(s){s=s.replace(/-/g,'+').replace(/_/g,'/');var r=atob(s),a=new Uint8Array(r.length);for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a.buffer}
+function txt(b){var a=new Uint8Array(b),s='';for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+k.addEventListener('click',async function(){
+m.textContent='';k.disabled=true;
+try{
+if(!window.PublicKeyCredential)throw new Error('Dieser Browser kann keine Passkeys. Bitte einen aktuellen Browser verwenden.');
+var r=await fetch('/oauth/passkey/optionen',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+var o=await r.json();
+if(!r.ok)throw new Error(o.fehler||'Das hat nicht geklappt. Bitte noch einmal versuchen.');
+o.challenge=bin(o.challenge);
+var c=await navigator.credentials.get({publicKey:o});
+var x=c.response;
+f.elements.passkey.value=JSON.stringify({id:c.id,rawId:txt(c.rawId),type:c.type,response:{clientDataJSON:txt(x.clientDataJSON),authenticatorData:txt(x.authenticatorData),signature:txt(x.signature),userHandle:x.userHandle?txt(x.userHandle):null}});
+f.submit();
+}catch(e){
+m.textContent=(e&&e.name==='NotAllowedError')?'Die Anmeldung wurde abgebrochen oder hat zu lange gedauert. Bitte noch einmal versuchen.':((e&&e.name==='Error'&&e.message)||'Das hat nicht geklappt. Bitte noch einmal versuchen.');
+k.disabled=false;
+}});
+})();
+"#;
+
+pub(crate) async fn passkey_js() -> Response {
+    let mut r = PASSKEY_JS.into_response();
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/javascript; charset=utf-8"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    r
+}
+
+/// Argumente für `navigator.credentials.get()` auf der Anmeldeseite.
+pub(crate) async fn passkey_optionen(
+    State(a): St,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if !mcp_an(&a) {
+        return nicht_da();
+    }
+    if let Some(o) = headers.get(header::ORIGIN)
+        && o.as_bytes() != a.origin.as_bytes()
+    {
+        return json_no_store(
+            StatusCode::FORBIDDEN,
+            json!({"fehler": "Fremder Ursprung."}),
+        );
+    }
+    let Some(rp) = a.o.passkey.as_ref() else {
+        return json_no_store(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"fehler": "Die Anmeldung mit Passkey ist auf diesem Server nicht eingerichtet."}),
+        );
+    };
+    let now = (a.o.clock)();
+    let ip = crate::web::client_ip(&headers, peer, &a.o.trusted_proxies);
+    if !a.allow_n(&format!("oauth-login {ip}"), 10, Duration::minutes(1), now) {
+        return json_no_store(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"fehler": "Zu viele Versuche. Bitte eine Minute warten."}),
+        );
+    }
+    match crate::passkey::anmeldung_beginnen(&a.o.store, rp, now).await {
+        Ok(o) => json_no_store(StatusCode::OK, o),
+        Err(e) => {
+            tracing::error!("oauth.passkey: {e}");
+            json_no_store(
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"fehler": "Bitte später noch einmal versuchen."}),
+            )
+        }
+    }
 }
 
 /// Aktuelle Assistenten-Rechte eines aktiven Benutzers (leer, wenn gesperrt oder unbekannt).
@@ -647,10 +741,10 @@ pub(crate) async fn authorize_post(
     let get = |k: &str| p.get(k).map(String::as_str).unwrap_or_default();
     let store = &a.o.store;
     let res = async {
-        let Some(uid) = anmelden(store, get("email"), get("passwort")).await? else {
+        let Some(uid) = anmelden(&a, get("passkey"), now).await? else {
             return Ok(Err((
                 StatusCode::UNAUTHORIZED,
-                "Adresse oder Passwort stimmen nicht.",
+                "Die Anmeldung hat nicht geklappt. Bitte noch einmal versuchen.",
             )));
         };
         let scopes = gewaehrt(&an.scopes, &rechte(store, uid).await?);

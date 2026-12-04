@@ -44,7 +44,7 @@
     laeuft = false;
     if (r.status === 200) {
       neu = false;
-      meldung = { art: 'ok', text: `${neuName.trim()} ist angelegt und bekommt eine E-Mail mit einem Link zum Festlegen des Passworts (60 Minuten gültig).` };
+      meldung = { art: 'ok', text: `${neuName.trim()} ist angelegt und bekommt eine E-Mail mit einem Link zum Einrichten des Passkeys (48 Stunden gültig).` };
       neuName = '';
       neuEmail = '';
       await laden();
@@ -61,6 +61,16 @@
     bearbeiten = null;
     meldung = r.status === 200 ? { art: 'ok', text: `Gruppen von ${name} gespeichert.` } : { art: 'fehler', text: r.fehler ?? '' };
     await laden();
+  }
+
+  async function linkSchicken(b: Benutzer) {
+    laeuft = true;
+    const r = await anfrage('POST', `benutzer/${b.id}/link`);
+    laeuft = false;
+    meldung =
+      r.status === 200
+        ? { art: 'ok', text: `${b.name} bekommt eine E-Mail mit einem neuen Link für einen Passkey (48 Stunden gültig).` }
+        : { art: 'fehler', text: r.fehler ?? '' };
   }
 
   async function sperren(b: Benutzer, an: boolean) {
@@ -98,7 +108,7 @@
               <strong class="truncate">{b.name}</strong>
               {#if b.id === ich}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
               {#if b.gesperrt}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">gesperrt</span>{/if}
-              {#if !b.passwort_gesetzt}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>{/if}
+              {#if !b.eingerichtet}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>{/if}
             </div>
             <div class="truncate text-sm text-muted-foreground">{b.email}</div>
           </div>
@@ -113,6 +123,9 @@
         </div>
         <div class="mt-auto flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onclick={() => { bearbeiten = b; wahl = [...b.gruppen]; }} aria-label="Gruppen von {b.name} ändern">Gruppen ändern</Button>
+          {#if !b.gesperrt && b.id !== ich}
+            <Button variant="outline" size="sm" disabled={laeuft} onclick={() => linkSchicken(b)} aria-label="{b.name} einen neuen Einrichtungslink schicken">{b.eingerichtet ? 'Link für neuen Passkey' : 'Einladung erneut schicken'}</Button>
+          {/if}
           {#if b.gesperrt}
             <Button variant="outline" size="sm" disabled={laeuft} onclick={() => sperren(b, false)} aria-label="{b.name} entsperren">Entsperren</Button>
           {:else}
@@ -129,7 +142,7 @@
     <form class="grid gap-4" onsubmit={anlegen} novalidate>
       <Dialog.Header>
         <Dialog.Title>Benutzer einladen</Dialog.Title>
-        <Dialog.Description>Die Person bekommt eine E-Mail mit einem Link, über den sie ihr Passwort selbst festlegt.</Dialog.Description>
+        <Dialog.Description>Die Person bekommt eine E-Mail mit einem Link, über den sie ihren Passkey einrichtet (Fingerabdruck, Gesichtserkennung oder Geräte-PIN). Ein Passwort gibt es nicht.</Dialog.Description>
       </Dialog.Header>
       <Feld id="neu-name" titel="Name" fehler={neuFehler.name}>
         <Input id="neu-name" autocomplete="off" bind:value={neuName} aria-invalid={neuFehler.name ? 'true' : undefined} />

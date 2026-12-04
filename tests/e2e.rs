@@ -46,6 +46,21 @@ async fn start() -> App {
 
 /// Startet das Programm; ohne `db` mit frischer Datenbank, ohne `smtp` gegen Mailpit.
 async fn start_with(db: Option<String>, smtp: Option<String>, extra: &[(&str, &str)]) -> App {
+    start_auf(db, smtp, extra, "127.0.0.1").await
+}
+
+/// Wie [`start_with`], aber unter `http://localhost:PORT`: Passkeys brauchen einen Namen statt einer
+/// IP-Adresse (lokal ist `localhost` die einzige Ausnahme von https).
+async fn start_lokal(extra: &[(&str, &str)]) -> App {
+    start_auf(None, None, extra, "localhost").await
+}
+
+async fn start_auf(
+    db: Option<String>,
+    smtp: Option<String>,
+    extra: &[(&str, &str)],
+    host: &str,
+) -> App {
     let db = match db {
         Some(d) => d,
         None => testdb::fresh_url().await,
@@ -53,7 +68,7 @@ async fn start_with(db: Option<String>, smtp: Option<String>, extra: &[(&str, &s
     let smtp = smtp.unwrap_or_else(|| env("E2E_SMTP_ADDR"));
     let (smtp_host, smtp_port) = smtp.rsplit_once(':').expect("E2E_SMTP_ADDR host:port");
     let port = free_port();
-    let base = format!("http://127.0.0.1:{port}");
+    let base = format!("http://{host}:{port}");
     let mut child = Proc(
         Command::new(env!("CARGO_BIN_EXE_newsletter"))
             .env_clear()
@@ -463,6 +478,13 @@ async fn f_leere_texte_verhindern_den_start() {
 impl App {
     /// Ruft das interne Unterkommando `newsletter campaign …` mit derselben Konfiguration auf.
     fn cli_roh(&self, args: &[&str]) -> (bool, String, String) {
+        let mut a = vec!["campaign"];
+        a.extend_from_slice(args);
+        self.befehl(&a)
+    }
+
+    /// Ruft ein Unterkommando des Programms mit derselben Konfiguration auf (`benutzer anlegen …`).
+    fn befehl(&self, args: &[&str]) -> (bool, String, String) {
         let (h, p) = self.smtp.rsplit_once(':').unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
             .env_clear()
@@ -474,7 +496,6 @@ impl App {
             .env("SMTP_TLS", "none")
             .env("SMTP_FROM", "newsletter@example.test")
             .env("RUST_LOG", "warn")
-            .arg("campaign")
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -487,7 +508,7 @@ impl App {
             if start.elapsed() > Duration::from_secs(20) {
                 let _ = child.kill();
                 let _ = child.wait();
-                panic!("campaign {args:?} endet nicht");
+                panic!("{args:?} endet nicht");
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -2352,23 +2373,20 @@ async fn x_test_mail_ohne_adresse_und_meldung_in_der_strukturierten_antwort() {
     assert_eq!(d["meldung"], json!(text), "{d}");
 }
 
-/// Öffentlicher MCP-Endpunkt: echter OAuth-Ablauf mit Selbstanmeldung des Clients, Anmeldung eines
-/// Benutzers, PKCE-Tausch und Refresh, dann Entwurf, Test-Mail (Mailpit), Freigabe mit dem Code aus der
-/// Test-Mail und Versand an alle. Nur Testdaten.
+/// Öffentlicher MCP-Endpunkt: erster Verwalter über den Einrichtungslink aus `newsletter benutzer anlegen`,
+/// Passkey auf einem virtuellen Authenticator, echter OAuth-Ablauf mit Selbstanmeldung des Clients,
+/// Anmeldung per Passkey, PKCE-Tausch und Refresh, dann Entwurf, Test-Mail (Mailpit), Freigabe mit dem
+/// Code aus der Test-Mail und Versand an alle. Nur Testdaten.
 #[tokio::test]
 async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     use base64::Engine;
     use sha2::Digest;
     let pruefer = unique("rmcppruefer");
-    let app = start_with(
-        None,
-        None,
-        &[
-            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
-            ("NEWSLETTER_MCP_HTTP", "an"),
-            ("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer),
-        ],
-    )
+    let app = start_lokal(&[
+        ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+        ("NEWSLETTER_MCP_HTTP", "an"),
+        ("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer),
+    ])
     .await;
     let leser: Vec<String> = (0..2).map(|i| unique(&format!("rmcpleser{i}"))).collect();
     for e in &leser {
@@ -2412,12 +2430,49 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
         .unwrap();
     assert_eq!(asm["issuer"], app.base);
 
-    // Benutzer der Gruppe „Verwaltung“ (hat beide Assistenten-Rechte).
+    // Erster Verwalter wie auf dem Server: einmaliger Link aus `newsletter benutzer anlegen` (Gruppe
+    // „Verwaltung“ hat beide Assistenten-Rechte), Passkey über diesen Link auf einem virtuellen Gerät.
     let email = unique("rmcpleitung");
-    let pw = "ein-langes-e2e-passwort";
-    newsletter::benutzer::anlegen_mit_passwort(&app.store, &email, "Leitung", pw, &["Verwaltung"])
+    let (ok, link, err) = app.befehl(&[
+        "benutzer", "anlegen", "--email", &email, "--name", "Leitung",
+    ]);
+    assert!(ok, "{err}");
+    assert!(!err.contains("Passkeys sind aus"), "{err}");
+    let prefix = format!("{}/verwaltung/einrichten?token=", app.base);
+    let token = link
+        .strip_prefix(&prefix)
+        .unwrap_or_else(|| panic!("Link {link:?}"))
+        .to_string();
+    let mut geraet = newsletter::passkey::testgeraet::Geraet::neu(&app.base);
+    let api = |pfad: &str, v: Value| {
+        app.http
+            .post(format!("{}/verwaltung/api/{pfad}", app.base))
+            .header("origin", &app.base)
+            .json(&v)
+            .send()
+    };
+    let o: Value = api("einrichten/optionen", json!({"token": token}))
+        .await
+        .unwrap()
+        .json()
         .await
         .unwrap();
+    assert_eq!(o["rp"]["id"], "localhost", "{o}");
+    let r = api(
+        "einrichten",
+        json!({"token": token, "name": "E2E-Gerät", "credential": geraet.erzeugen(&o)}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.status(), 200, "{}", r.text().await.unwrap());
+    // Ein Passwort gibt es nirgends mehr.
+    let r = api(
+        "anmelden",
+        json!({"email": email, "passwort": "irgendein-langes-passwort"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.status(), 401);
 
     // Client meldet sich selbst an (wie Claude beim Eintragen der Connector-URL).
     let redirect = "http://127.0.0.1:9/callback";
@@ -2454,15 +2509,25 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     assert_eq!(seite.status(), 200);
     let html = seite.text().await.unwrap();
     assert!(
-        html.contains("E2E-Client") && html.contains("name=\"passwort\""),
+        html.contains("E2E-Client") && html.contains("Mit Passkey anmelden"),
         "{html}"
     );
+    assert!(!html.contains("type=\"password\""), "{html}");
+    // Wie /oauth/passkey.js: Optionen holen, das Gerät unterschreibt, das Formular geht ab.
+    let o: Value = app
+        .http
+        .post(format!("{}/oauth/passkey/optionen", app.base))
+        .header("origin", &app.base)
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let passkey = geraet.holen(&o).to_string();
     let mut formular: Vec<(&str, &str)> = params.to_vec();
-    formular.extend([
-        ("email", email.as_str()),
-        ("passwort", pw),
-        ("entscheidung", "zulassen"),
-    ]);
+    formular.extend([("passkey", passkey.as_str()), ("entscheidung", "zulassen")]);
     let r = app
         .http
         .post(asm["authorization_endpoint"].as_str().unwrap())
