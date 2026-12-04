@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { KeyRound, Plus } from '@lucide/svelte';
+  import { Info, KeyRound, Plus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -156,12 +156,14 @@
                 <Button variant="destructive" size="sm" onclick={() => (entfernenFrage = p)} aria-label="Passkey {p.name} entfernen">Entfernen</Button>
               {/if}
             </div>
+            {#if passkeys.length === 1}
+              <p class="m-0 flex basis-full items-start gap-1.5 border-t pt-2 text-xs text-muted-foreground">
+                <Info size={14} class="mt-px shrink-0" aria-hidden="true" />Ihr einziger Passkey lässt sich nicht entfernen, sonst könnten Sie sich nicht mehr anmelden.
+              </p>
+            {/if}
           </li>
         {/each}
       </ul>
-      {#if passkeys.length === 1}
-        <p class="mt-3 mb-0 text-xs text-muted-foreground">Ihr einziger Passkey lässt sich nicht entfernen, sonst könnten Sie sich nicht mehr anmelden.</p>
-      {/if}
     {/if}
   </section>
 </div>
