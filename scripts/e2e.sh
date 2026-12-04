@@ -6,8 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 source scripts/dienste.sh
-DB_NAME=${E2E_DB_NAME:-newsletter-rs-e2e-mariadb}
-MP_NAME=${E2E_MP_NAME:-newsletter-rs-e2e-mailpit}
+DB_NAME=${E2E_DB_NAME:-${CONTAINER_PRAEFIX:-newsletter-rs-e2e}-mariadb}
+MP_NAME=${E2E_MP_NAME:-${CONTAINER_PRAEFIX:-newsletter-rs-e2e}-mailpit}
 TMP=$(mktemp -d)
 APP_PID=""
 TEXTE_PID=""
