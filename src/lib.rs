@@ -12,4 +12,5 @@ pub mod proxy;
 pub mod store;
 pub mod theme;
 pub mod versand;
+pub mod verwaltung;
 pub mod web;

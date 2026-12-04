@@ -87,6 +87,17 @@ async fn env_full(proxies: &str, signup_limit: u32, texts: Texts, mails_per_hour
         mail_limit_per_hour: mails_per_hour,
         clock: Arc::new(move || *n.lock().unwrap()),
         mcp: None,
+        versand: newsletter::versand::Settings {
+            limits: newsletter::versand::Limits {
+                per_minute: 0,
+                per_hour: 0,
+                per_day: 0,
+            },
+            max_attempts: 3,
+            public_url: PUBLIC.into(),
+            sender_name: "Beispielpraxis".into(),
+            report_to: vec![],
+        },
     });
     Env { app, st, mail, now }
 }

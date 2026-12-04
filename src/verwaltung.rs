@@ -1,0 +1,1372 @@
+//! Verwalter-Oberfläche: JSON-API unter `/verwaltung/api/…` und Auslieferung der Oberfläche
+//! (`verwaltung.html`). Jede Route prüft genau ein Recht (siehe `docs/konzept/verwaltung.md`).
+//!
+//! Anmeldung über Cookie-Sitzung (`benutzer::sitzung`). Ändernde Anfragen müssen JSON sein, vom eigenen
+//! Ursprung kommen und das CSRF-Token der Sitzung im Kopf `X-CSRF-Token` tragen.
+
+use crate::benutzer::{self, RECHTE, Sitzung};
+use crate::store::{StoreError, millis};
+use crate::web::{App, Assets, St, api, client_ip, failure, limit_key};
+use crate::{import, links, versand};
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post};
+use chrono::NaiveDateTime;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::Row;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+const COOKIE: &str = "nl_verwaltung";
+/// Größe eines Imports (Mailchimp-Exporte als Text).
+const MAX_IMPORT: usize = 20 * 1024 * 1024;
+const SEITE: u32 = 50;
+
+pub(crate) fn routes(app: Arc<App>) -> Router<Arc<App>> {
+    let _ = app;
+    Router::new()
+        .route("/verwaltung", get(spa))
+        .route("/verwaltung/", get(spa))
+        .route("/verwaltung/{*rest}", get(spa))
+        .route("/verwaltung/api/sitzung", get(sitzung))
+        .route("/verwaltung/api/anmelden", post(anmelden))
+        .route("/verwaltung/api/abmelden", post(abmelden))
+        .route(
+            "/verwaltung/api/passwort-vergessen",
+            post(passwort_vergessen),
+        )
+        .route(
+            "/verwaltung/api/passwort",
+            get(passwort_pruefen).post(passwort_setzen),
+        )
+        .route("/verwaltung/api/uebersicht", get(uebersicht))
+        .route(
+            "/verwaltung/api/empfaenger",
+            get(empfaenger_liste).post(empfaenger_anlegen),
+        )
+        .route("/verwaltung/api/empfaenger.csv", get(empfaenger_csv))
+        .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
+        .route(
+            "/verwaltung/api/empfaenger/{id}/abmelden",
+            post(empfaenger_abmelden),
+        )
+        .route(
+            "/verwaltung/api/versaende",
+            get(versand_liste).post(versand_anlegen),
+        )
+        .route(
+            "/verwaltung/api/versaende/{id}",
+            get(versand_einzeln).post(versand_aendern),
+        )
+        .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
+        .route(
+            "/verwaltung/api/versaende/{id}/freigeben",
+            post(versand_freigeben),
+        )
+        .route(
+            "/verwaltung/api/versaende/{id}/anhalten",
+            post(versand_anhalten),
+        )
+        .route(
+            "/verwaltung/api/versaende/{id}/fortsetzen",
+            post(versand_fortsetzen),
+        )
+        .route(
+            "/verwaltung/api/import",
+            post(import_lauf).layer(DefaultBodyLimit::max(MAX_IMPORT)),
+        )
+        .route(
+            "/verwaltung/api/benutzer",
+            get(benutzer_liste).post(benutzer_anlegen),
+        )
+        .route(
+            "/verwaltung/api/benutzer/{id}/sperren",
+            post(benutzer_sperren),
+        )
+        .route(
+            "/verwaltung/api/benutzer/{id}/entsperren",
+            post(benutzer_entsperren),
+        )
+        .route(
+            "/verwaltung/api/benutzer/{id}/gruppen",
+            post(benutzer_gruppen),
+        )
+        .route("/verwaltung/api/protokoll", get(protokoll))
+        .route(
+            "/verwaltung/api/gruppen",
+            get(gruppen_liste).post(gruppe_anlegen),
+        )
+        .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
+        .route("/verwaltung/api/einstellungen", get(einstellungen))
+}
+
+async fn spa(uri: Uri) -> Response {
+    if uri.path().starts_with("/verwaltung/api/") {
+        return api(StatusCode::NOT_FOUND, json!({"fehler": "nicht gefunden"}));
+    }
+    match Assets::get("verwaltung.html") {
+        Some(f) => {
+            let mut r = Html(f.data.into_owned()).into_response();
+            r.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            r
+        }
+        None => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Oberfläche fehlt (frontend/dist nicht gebaut)",
+        )
+            .into_response(),
+    }
+}
+
+// ---------------------------------------------------------------- Tor: Sitzung, CSRF, Recht
+
+fn cookie_token(h: &HeaderMap) -> String {
+    h.get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|p| p.trim().split_once('='))
+        .find(|(k, _)| *k == COOKIE)
+        .map(|(_, v)| v.to_string())
+        .unwrap_or_default()
+}
+
+fn fehler(status: StatusCode, text: &str) -> Response {
+    api(status, json!({"fehler": text}))
+}
+
+/// Prüft eine ändernde Anfrage auf JSON und eigenen Ursprung (vor jeder Sitzungsprüfung).
+fn json_vom_eigenen_ursprung(a: &App, h: &HeaderMap) -> Result<(), Response> {
+    let json = h
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"));
+    if !json {
+        return Err(fehler(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json"));
+    }
+    if let Some(o) = h.get(header::ORIGIN)
+        && o.as_bytes() != a.origin.as_bytes()
+    {
+        tracing::warn!("Verwaltung: Anfrage von fremdem Ursprung abgelehnt: {o:?}");
+        return Err(fehler(StatusCode::FORBIDDEN, "csrf"));
+    }
+    Ok(())
+}
+
+/// Das Tor jeder geschützten Route: Sitzung (`401`), bei `aendert` JSON, Ursprung und CSRF-Token (`415`/`403`),
+/// danach genau ein Recht (`403`). `recht = None` nur für Routen, die jeder Angemeldete nutzt.
+async fn tor(
+    a: &App,
+    h: &HeaderMap,
+    aendert: bool,
+    recht: Option<&str>,
+) -> Result<Sitzung, Response> {
+    if aendert {
+        json_vom_eigenen_ursprung(a, h)?;
+    }
+    let s = match benutzer::sitzung(&a.o.store, &cookie_token(h), (a.o.clock)()).await {
+        Ok(Some(s)) => s,
+        Ok(None) => return Err(fehler(StatusCode::UNAUTHORIZED, "sitzung")),
+        Err(e) => return Err(failure("Sitzung lesen", e)),
+    };
+    if aendert {
+        let t = h
+            .get("x-csrf-token")
+            .map(|v| v.as_bytes())
+            .unwrap_or_default();
+        if t != s.csrf.as_bytes() {
+            return Err(fehler(StatusCode::FORBIDDEN, "csrf"));
+        }
+    }
+    if let Some(r) = recht
+        && !s.rechte.iter().any(|x| x == r)
+    {
+        return Err(api(
+            StatusCode::FORBIDDEN,
+            json!({"fehler": "recht", "recht": r}),
+        ));
+    }
+    Ok(s)
+}
+
+macro_rules! tor {
+    ($a:expr, $h:expr, $aendert:expr, $recht:expr) => {
+        match tor(&$a, &$h, $aendert, $recht).await {
+            Ok(s) => s,
+            Err(r) => return r,
+        }
+    };
+}
+
+/// Liest den JSON-Körper; fehlende Felder bekommen Standardwerte.
+fn koerper<T: serde::de::DeserializeOwned + Default>(b: &Bytes) -> Result<T, Response> {
+    if b.is_empty() {
+        return Ok(T::default());
+    }
+    serde_json::from_slice(b)
+        .map_err(|_| fehler(StatusCode::BAD_REQUEST, "Die Anfrage ist ungültig."))
+}
+
+macro_rules! koerper {
+    ($b:expr) => {
+        match koerper(&$b) {
+            Ok(v) => v,
+            Err(r) => return r,
+        }
+    };
+}
+
+/// Fehler der Datenbankschicht als Antwort.
+fn store_fehler(was: &str, e: StoreError) -> Response {
+    match e {
+        StoreError::NotFound => fehler(StatusCode::NOT_FOUND, "Nicht gefunden."),
+        StoreError::Expired => fehler(StatusCode::GONE, "Der Link ist abgelaufen."),
+        StoreError::State(t) => fehler(StatusCode::CONFLICT, &t),
+        e @ StoreError::Db(_) => {
+            if let StoreError::Db(sqlx::Error::RowNotFound) = e {
+                return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
+            }
+            failure(was, e)
+        }
+    }
+}
+
+fn ok(v: Value) -> Response {
+    api(StatusCode::OK, v)
+}
+
+async fn log(a: &App, s: &Sitzung, action: &str, object: (&str, Option<u64>), details: &str) {
+    if let Err(e) = benutzer::protokollieren(
+        a.o.store.pool(),
+        Some(s.benutzer.id),
+        "web",
+        action,
+        object,
+        details,
+        (a.o.clock)(),
+    )
+    .await
+    {
+        tracing::error!("Protokoll schreiben: {e}");
+    }
+}
+
+fn sitzung_json(a: &App, s: &Sitzung) -> Value {
+    json!({
+        "benutzer": s.benutzer,
+        "rechte": s.rechte,
+        "csrf": s.csrf,
+        "absender": a.o.sender_name,
+    })
+}
+
+// ---------------------------------------------------------------- Anmeldung
+
+async fn sitzung(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, None);
+    ok(sitzung_json(&a, &s))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Anmeldung {
+    email: String,
+    passwort: String,
+}
+
+async fn anmelden(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = json_vom_eigenen_ursprung(&a, &h) {
+        return r;
+    }
+    let now = (a.o.clock)();
+    let ip = client_ip(&h, peer, &a.o.trusted_proxies);
+    if !a.allow(&format!("anmelden:{}", limit_key(&ip)), now) {
+        return fehler(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Zu viele Versuche. Bitte in einer Minute noch einmal versuchen.",
+        );
+    }
+    let b: Anmeldung = koerper!(body);
+    let b_ = match benutzer::pruefe_passwort(&a.o.store, &b.email, &b.passwort).await {
+        Ok(Some(b)) => b,
+        Ok(None) => {
+            return fehler(
+                StatusCode::UNAUTHORIZED,
+                "Adresse oder Passwort stimmen nicht.",
+            );
+        }
+        Err(e) => return failure("Anmeldung prüfen", e),
+    };
+    let (token, _) = match benutzer::sitzung_anlegen(&a.o.store, b_.id, &ip, now).await {
+        Ok(t) => t,
+        Err(e) => return failure("Sitzung anlegen", e),
+    };
+    let s = match benutzer::sitzung(&a.o.store, &token, now).await {
+        Ok(Some(s)) => s,
+        Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
+        Err(e) => return failure("Sitzung lesen", e),
+    };
+    let secure = if a.o.public_url.starts_with("https://") {
+        "; Secure"
+    } else {
+        ""
+    };
+    let mut r = ok(sitzung_json(&a, &s));
+    let c = format!("{COOKIE}={token}; Path=/verwaltung; HttpOnly; SameSite=Strict{secure}");
+    if let Ok(v) = HeaderValue::from_str(&c) {
+        r.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    r
+}
+
+async fn abmelden(State(a): St, h: HeaderMap) -> Response {
+    let _s = tor!(a, h, true, None);
+    if let Err(e) = benutzer::sitzung_beenden(&a.o.store, &cookie_token(&h)).await {
+        return failure("Abmelden", e);
+    }
+    let mut r = ok(json!({"ergebnis": "abgemeldet"}));
+    r.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static(
+            "nl_verwaltung=; Path=/verwaltung; HttpOnly; SameSite=Strict; Max-Age=0",
+        ),
+    );
+    r
+}
+
+fn passwort_mail(sender: &str, to: &str, link: &str, einladung: bool) -> crate::mailer::Mail {
+    let (betreff, einleitung) = if einladung {
+        (
+            format!("Ihr Zugang zur Newsletter-Verwaltung von {sender}"),
+            "für Sie wurde ein Zugang zur Newsletter-Verwaltung angelegt. Bitte legen Sie über diesen Link \
+             Ihr Passwort fest:",
+        )
+    } else {
+        (
+            format!("Passwort für die Newsletter-Verwaltung von {sender}"),
+            "Sie (oder jemand mit Ihrer Adresse) haben ein neues Passwort für die Newsletter-Verwaltung \
+             angefordert. Über diesen Link legen Sie es fest:",
+        )
+    };
+    crate::mailer::Mail {
+        to: to.to_string(),
+        subject: betreff,
+        body: format!(
+            "Guten Tag,\n\n{einleitung}\n{link}\n\n\
+             Der Link ist 60 Minuten gültig und nur einmal verwendbar. Wenn Sie nichts angefordert haben, \
+             können Sie diese E-Mail ignorieren; Ihr bisheriges Passwort bleibt dann unverändert.\n\n\
+             Freundliche Grüße\n{sender}\n"
+        ),
+        headers: vec![],
+        html: None,
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NurEmail {
+    email: String,
+}
+
+async fn passwort_vergessen(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if let Err(r) = json_vom_eigenen_ursprung(&a, &h) {
+        return r;
+    }
+    let gleich = || ok(json!({"ergebnis": "gesendet"}));
+    let now = (a.o.clock)();
+    let ip = client_ip(&h, peer, &a.o.trusted_proxies);
+    if !a.allow(&format!("reset:{}", limit_key(&ip)), now) || !a.allow_mail(now) {
+        return gleich();
+    }
+    let b: NurEmail = koerper!(body);
+    match benutzer::reset_anfordern(&a.o.store, &b.email, &ip, now).await {
+        Ok(Some((u, token))) => {
+            let link = links::passwort_link(&a.o.public_url, &token);
+            a.outbox.send(
+                "Passwort-Mail",
+                passwort_mail(&a.o.sender_name, &u.email, &link, false),
+            );
+        }
+        Ok(None) => {}
+        Err(e) => tracing::error!("Passwort-Reset: {e}"),
+    }
+    gleich()
+}
+
+#[derive(Deserialize)]
+struct TokenParam {
+    #[serde(default)]
+    token: String,
+}
+
+async fn passwort_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
+    match benutzer::reset_pruefen(&a.o.store, &q.token, (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "gueltig"})),
+        Err(e) => store_fehler("Link prüfen", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NeuesPasswort {
+    token: String,
+    passwort: String,
+}
+
+async fn passwort_setzen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    if let Err(r) = json_vom_eigenen_ursprung(&a, &h) {
+        return r;
+    }
+    let b: NeuesPasswort = koerper!(body);
+    match benutzer::reset_einloesen(&a.o.store, &b.token, &b.passwort, (a.o.clock)()).await {
+        Ok(_) => ok(json!({"ergebnis": "gesetzt"})),
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => store_fehler("Passwort setzen", e),
+    }
+}
+
+// ---------------------------------------------------------------- Übersicht
+
+/// Bedingung „unzustellbar“: Die letzte abgeschlossene Sendung an den Kontakt ist endgültig gescheitert.
+const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM deliveries d WHERE d.contact_id = c.id \
+     AND d.status = 'failed' AND d.id = (SELECT MAX(d2.id) FROM deliveries d2 WHERE d2.contact_id = c.id \
+     AND d2.status IN ('sent', 'failed')))";
+
+async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
+    let _s = tor!(a, h, false, Some("kontakte.lesen"));
+    match uebersicht_daten(&a).await {
+        Ok(v) => ok(v),
+        Err(e) => failure("Übersicht", e),
+    }
+}
+
+/// id, Betreff, Status, Freigabe, Ende.
+type LetzterVersand = (
+    u64,
+    String,
+    String,
+    Option<NaiveDateTime>,
+    Option<NaiveDateTime>,
+);
+
+async fn uebersicht_daten(a: &App) -> Result<Value, StoreError> {
+    let st = &a.o.store;
+    let zahlen: Vec<(String, i64)> =
+        sqlx::query_as("SELECT status, COUNT(*) FROM contacts GROUP BY status")
+            .fetch_all(st.pool())
+            .await?;
+    let n = |s: &str| zahlen.iter().find(|(k, _)| k == s).map_or(0, |(_, v)| *v);
+    let unzustellbar: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*) FROM contacts c WHERE {UNZUSTELLBAR}"
+    )))
+    .fetch_one(st.pool())
+    .await?;
+    let mut warnungen: Vec<Value> = vec![];
+    let letzter: Option<LetzterVersand> = sqlx::query_as(
+        "SELECT id, subject, status, approved_at, finished_at FROM campaigns WHERE approved_at IS NOT NULL \
+         ORDER BY approved_at DESC, id DESC LIMIT 1",
+    )
+    .fetch_optional(st.pool())
+    .await?;
+    let letzter = match letzter {
+        Some((id, betreff, status, freigabe, fertig)) => {
+            let r = st.report(id).await?;
+            let abgemeldet: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
+                 WHERE d.campaign_id = ? AND d.status = 'sent' AND c.status = 'unsubscribed' \
+                 AND c.unsubscribed_at >= d.sent_at",
+            )
+            .bind(id)
+            .fetch_one(st.pool())
+            .await?;
+            let fehl = r.failed.len() as u64;
+            let zustell = if r.sent + fehl > 0 {
+                Some(r.sent as f64 / (r.sent + fehl) as f64)
+            } else {
+                None
+            };
+            let abmelde = if r.sent > 0 {
+                Some(abgemeldet as f64 / r.sent as f64)
+            } else {
+                None
+            };
+            if status == "paused" {
+                warnungen.push(json!({"art": "angehalten", "text": format!("Der Versand „{betreff}“ ist angehalten."), "versand": id}));
+            }
+            if fehl > 0 {
+                warnungen.push(json!({"art": "fehlschlaege", "text": format!("{fehl} Sendungen von „{betreff}“ sind endgültig gescheitert."), "versand": id}));
+            }
+            json!({
+                "id": id, "betreff": betreff, "status": status, "zustand": versand::zustand(&status),
+                "freigegeben": freigabe, "fertig": fertig, "gesendet": r.sent, "offen": r.pending,
+                "fehlgeschlagen": fehl, "zustellquote": zustell, "abmeldequote": abmelde,
+            })
+        }
+        None => Value::Null,
+    };
+    let lim = a.o.versand.limits;
+    let c = st.send_counts((a.o.clock)()).await?;
+    if (lim.per_day > 0 && c.day >= u64::from(lim.per_day))
+        || (lim.per_hour > 0 && c.hour >= u64::from(lim.per_hour))
+    {
+        warnungen.push(json!({"art": "grenze", "text": "Die Mengengrenze des Mail-Anbieters ist erreicht; der Versand läuft weiter, sobald sie es zulässt."}));
+    }
+    if unzustellbar > 0 {
+        warnungen.push(json!({"art": "unzustellbar", "text": format!("{unzustellbar} Empfänger sind zurzeit nicht erreichbar.")}));
+    }
+    Ok(json!({
+        "angemeldet": n("subscribed"),
+        "unbestaetigt": n("pending"),
+        "abgemeldet": n("unsubscribed"),
+        "bereinigt": n("cleaned"),
+        "unzustellbar": unzustellbar,
+        "letzter_versand": letzter,
+        "heute_gesendet": c.day,
+        "warnungen": warnungen,
+    }))
+}
+
+// ---------------------------------------------------------------- Empfänger
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Filter {
+    suche: String,
+    status: String,
+    seite: u32,
+}
+
+fn filter_sql(f: &Filter) -> Result<(String, Option<String>), Response> {
+    let mut wo = vec!["1 = 1".to_string()];
+    match f.status.as_str() {
+        "" | "alle" => {}
+        "angemeldet" => wo.push(format!("c.status = 'subscribed' AND NOT ({UNZUSTELLBAR})")),
+        "unbestaetigt" => wo.push("c.status = 'pending'".into()),
+        "abgemeldet" => wo.push("c.status = 'unsubscribed'".into()),
+        "bereinigt" => wo.push("c.status = 'cleaned'".into()),
+        "unzustellbar" => wo.push(UNZUSTELLBAR.into()),
+        _ => return Err(fehler(StatusCode::BAD_REQUEST, "Unbekannter Status.")),
+    }
+    let suche = f.suche.trim().to_ascii_lowercase();
+    let muster = if suche.is_empty() {
+        None
+    } else {
+        wo.push("c.email_norm LIKE ? ESCAPE '!'".into());
+        let e = suche
+            .replace('!', "!!")
+            .replace('%', "!%")
+            .replace('_', "!_");
+        Some(format!("%{}%", e.chars().take(254).collect::<String>()))
+    };
+    Ok((wo.join(" AND "), muster))
+}
+
+const EMPF_SPALTEN: &str =
+    "c.id, c.email, c.status, c.source, c.signup_at, c.confirmed_at, c.unsubscribed_at";
+
+fn empf_json(r: &sqlx::mysql::MySqlRow, unzustellbar: bool) -> Value {
+    json!({
+        "id": r.get::<u64, _>(0),
+        "email": r.get::<String, _>(1),
+        "status": r.get::<String, _>(2),
+        "herkunft": r.get::<String, _>(3),
+        "angemeldet_am": r.get::<Option<NaiveDateTime>, _>(4),
+        "bestaetigt_am": r.get::<Option<NaiveDateTime>, _>(5),
+        "abgemeldet_am": r.get::<Option<NaiveDateTime>, _>(6),
+        "unzustellbar": unzustellbar,
+    })
+}
+
+async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -> Response {
+    let _s = tor!(a, h, false, Some("kontakte.lesen"));
+    let (wo, muster) = match filter_sql(&f) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let seite = f.seite.max(1);
+    let q = format!(
+        "SELECT {EMPF_SPALTEN}, ({UNZUSTELLBAR}) AS u FROM contacts c WHERE {wo} ORDER BY c.id DESC LIMIT ? OFFSET ?"
+    );
+    let mut sel = sqlx::query(sqlx::AssertSqlSafe(q));
+    let zq = format!("SELECT COUNT(*) FROM contacts c WHERE {wo}");
+    let mut zaehl = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(zq));
+    if let Some(m) = &muster {
+        sel = sel.bind(m.clone());
+        zaehl = zaehl.bind(m.clone());
+    }
+    let rows = match sel
+        .bind(SEITE)
+        .bind((seite - 1) * SEITE)
+        .fetch_all(a.o.store.pool())
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => return failure("Empfänger lesen", e),
+    };
+    let gesamt = match zaehl.fetch_one(a.o.store.pool()).await {
+        Ok(n) => n,
+        Err(e) => return failure("Empfänger zählen", e),
+    };
+    let liste: Vec<Value> = rows
+        .iter()
+        .map(|r| empf_json(r, r.get::<i64, _>(7) != 0))
+        .collect();
+    ok(json!({"empfaenger": liste, "gesamt": gesamt, "seite": seite, "pro_seite": SEITE}))
+}
+
+/// Schutz vor Formeln beim Öffnen der CSV in einer Tabellenkalkulation.
+fn csv_feld(s: &str) -> String {
+    let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{s}")
+    } else {
+        s.to_string()
+    };
+    if s.contains([';', '"', '\n']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s
+    }
+}
+
+async fn empfaenger_csv(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -> Response {
+    let s = tor!(a, h, false, Some("kontakte.export"));
+    let (wo, muster) = match filter_sql(&f) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let q =
+        format!("SELECT {EMPF_SPALTEN}, ({UNZUSTELLBAR}) FROM contacts c WHERE {wo} ORDER BY c.id");
+    let mut sel = sqlx::query(sqlx::AssertSqlSafe(q));
+    if let Some(m) = muster {
+        sel = sel.bind(m);
+    }
+    let rows = match sel.fetch_all(a.o.store.pool()).await {
+        Ok(r) => r,
+        Err(e) => return failure("Export", e),
+    };
+    let zeit = |t: Option<NaiveDateTime>| {
+        t.map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string())
+            .unwrap_or_default()
+    };
+    let mut out = String::from(
+        "email;status;unzustellbar;herkunft;angemeldet_am;bestaetigt_am;abgemeldet_am\n",
+    );
+    for r in &rows {
+        out.push_str(
+            &[
+                csv_feld(&r.get::<String, _>(1)),
+                csv_feld(&r.get::<String, _>(2)),
+                if r.get::<i64, _>(7) != 0 {
+                    "ja".into()
+                } else {
+                    "nein".into()
+                },
+                csv_feld(&r.get::<String, _>(3)),
+                zeit(r.get(4)),
+                zeit(r.get(5)),
+                zeit(r.get(6)),
+            ]
+            .join(";"),
+        );
+        out.push('\n');
+    }
+    log(
+        &a,
+        &s,
+        "kontakt.export",
+        ("contact", None),
+        &format!("{} Zeilen", rows.len()),
+    )
+    .await;
+    let mut r = out.into_response();
+    let hd = r.headers_mut();
+    hd.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/csv; charset=utf-8"),
+    );
+    hd.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"empfaenger.csv\""),
+    );
+    hd.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+async fn empfaenger_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let _s = tor!(a, h, false, Some("kontakte.lesen"));
+    match empfaenger_daten(&a, id).await {
+        Ok(v) => ok(v),
+        Err(e) => store_fehler("Empfänger lesen", e),
+    }
+}
+
+async fn empfaenger_daten(a: &App, id: u64) -> Result<Value, StoreError> {
+    let p = a.o.store.pool();
+    let r = sqlx::query(
+        "SELECT email, status, source, consent_text_version, signup_at, signup_ip, confirmed_at, confirm_ip, \
+         unsubscribed_at, request_at, request_source, created_at FROM contacts WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(p)
+    .await?
+    .ok_or(StoreError::NotFound)?;
+    let unzustellbar: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {UNZUSTELLBAR}"
+    )))
+    .bind(id)
+    .fetch_one(p)
+    .await?;
+    let mut verlauf: Vec<(NaiveDateTime, Value)> = vec![];
+    let t = |i: usize| r.get::<Option<NaiveDateTime>, _>(i);
+    if let Some(at) = t(4) {
+        verlauf.push((at, json!({"art": "anmeldung", "text": format!("Angemeldet über „{}“", r.get::<String, _>(2)), "ip": r.get::<Option<String>, _>(5)})));
+    }
+    if let Some(at) = t(6) {
+        verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
+    }
+    if let Some(at) = t(9) {
+        verlauf.push((at, json!({"art": "anfrage", "text": format!("Neue Anmeldung angefragt über „{}“, wartet auf Bestätigung", r.get::<Option<String>, _>(10).unwrap_or_default())})));
+    }
+    if let Some(at) = t(8) {
+        verlauf.push((at, json!({"art": "abmeldung", "text": "Abgemeldet"})));
+    }
+    let sendungen = sqlx::query(
+        "SELECT d.status, d.sent_at, d.next_attempt_at, d.last_error, c.subject, c.id FROM deliveries d \
+         JOIN campaigns c ON c.id = d.campaign_id WHERE d.contact_id = ? ORDER BY d.id",
+    )
+    .bind(id)
+    .fetch_all(p)
+    .await?;
+    for s in &sendungen {
+        let status: String = s.get(0);
+        let at: NaiveDateTime = s
+            .get::<Option<NaiveDateTime>, _>(1)
+            .unwrap_or_else(|| s.get(2));
+        let betreff: String = s.get(4);
+        let text = match status.as_str() {
+            "sent" => format!("Newsletter „{betreff}“ zugestellt"),
+            "failed" => format!(
+                "Newsletter „{betreff}“ nicht zustellbar: {}",
+                versand::grund_einfach(&s.get::<Option<String>, _>(3).unwrap_or_default())
+            ),
+            "skipped" => format!("Newsletter „{betreff}“ übersprungen (abgemeldet)"),
+            _ => format!("Newsletter „{betreff}“ wartet auf Versand"),
+        };
+        verlauf.push((at, json!({"art": "sendung", "status": status, "text": text, "versand": s.get::<u64, _>(5)})));
+    }
+    let aenderungen = sqlx::query(
+        "SELECT a.at, a.action, u.name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id \
+         WHERE a.object_type = 'contact' AND a.object_id = ? ORDER BY a.id",
+    )
+    .bind(id)
+    .fetch_all(p)
+    .await?;
+    for z in &aenderungen {
+        let wer: String = z
+            .get::<Option<String>, _>(2)
+            .unwrap_or_else(|| "System".into());
+        let was = match z.get::<String, _>(1).as_str() {
+            "kontakt.anlegen" => "hinzugefügt, Bestätigungs-Mail verschickt",
+            "kontakt.abmelden" => "abgemeldet",
+            _ => "geändert",
+        };
+        verlauf.push((
+            z.get(0),
+            json!({"art": "mitarbeiter", "text": format!("Von {wer} {was}")}),
+        ));
+    }
+    verlauf.sort_by_key(|(t, _)| *t);
+    let verlauf: Vec<Value> = verlauf
+        .into_iter()
+        .map(|(t, mut v)| {
+            v["zeit"] = json!(t);
+            v
+        })
+        .collect();
+    Ok(json!({
+        "kontakt": {
+            "id": id,
+            "email": r.get::<String, _>(0),
+            "status": r.get::<String, _>(1),
+            "herkunft": r.get::<String, _>(2),
+            "einwilligung_version": r.get::<Option<String>, _>(3),
+            "angemeldet_am": t(4), "anmelde_ip": r.get::<Option<String>, _>(5),
+            "bestaetigt_am": t(6), "bestaetigungs_ip": r.get::<Option<String>, _>(7),
+            "abgemeldet_am": t(8),
+            "angelegt": r.get::<NaiveDateTime, _>(11),
+            "unzustellbar": unzustellbar > 0,
+        },
+        "verlauf": verlauf,
+    }))
+}
+
+async fn empfaenger_anlegen(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("kontakte.anlegen"));
+    let b: NurEmail = koerper!(body);
+    let Some(email) = crate::web::normalize_email(b.email.trim()) else {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "Bitte eine gültige E-Mail-Adresse eingeben, zum Beispiel name@example.org.", "feld": "email"}),
+        );
+    };
+    let now = (a.o.clock)();
+    // Nie direkt aktiv (Entscheidung 9): normaler Ablauf mit Bestätigungs-Mail, Herkunft „mitarbeiter“.
+    let input = crate::store::SignupInput {
+        email: email.clone(),
+        source: "mitarbeiter".into(),
+        consent_version: a.o.consent_version.clone(),
+        ip: client_ip(&h, peer, &a.o.trusted_proxies),
+        now,
+    };
+    let token = match a.o.store.signup(&input).await {
+        Ok(t) => t,
+        Err(e) => return failure("Empfänger anlegen", e),
+    };
+    let gesendet = token.is_some();
+    if let Some((tok, stored)) = token {
+        let mail = crate::mailer::confirm_mail(
+            &a.o.sender_name,
+            &stored,
+            &links::confirm_link(&a.o.public_url, &tok),
+        );
+        a.outbox.send("Bestätigungs-Mail", mail);
+    }
+    let id = match a.o.store.contact_by_email(&email).await {
+        Ok(c) => c.id,
+        Err(e) => return store_fehler("Empfänger lesen", e),
+    };
+    log(&a, &s, "kontakt.anlegen", ("contact", Some(id)), "").await;
+    ok(json!({"id": id, "bestaetigung_gesendet": gesendet}))
+}
+
+async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("kontakte.abmelden"));
+    let now = (a.o.clock)();
+    let r = sqlx::query(
+        "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
+         status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
+         request_ip = NULL, request_source = NULL, request_consent_version = NULL \
+         WHERE id = ? AND status <> 'cleaned'",
+    )
+    .bind(millis(now))
+    .bind(id)
+    .execute(a.o.store.pool())
+    .await;
+    match r {
+        Ok(r) if r.rows_affected() > 0 => {}
+        Ok(_) => {
+            return match a.o.store.pool().acquire().await {
+                Ok(mut c) => match crate::store::contact_by_id(&mut *c, id).await {
+                    Ok(_) => fehler(
+                        StatusCode::CONFLICT,
+                        "Dieser Empfänger ist bereinigt und bekommt ohnehin keine Mails.",
+                    ),
+                    Err(e) => store_fehler("Empfänger lesen", e),
+                },
+                Err(e) => failure("Empfänger lesen", e),
+            };
+        }
+        Err(e) => return failure("Empfänger abmelden", e),
+    }
+    log(&a, &s, "kontakt.abmelden", ("contact", Some(id)), "").await;
+    ok(json!({"ergebnis": "abgemeldet"}))
+}
+
+// ---------------------------------------------------------------- Versände
+
+fn versand_json(c: &versand::Campaign) -> Value {
+    json!({
+        "id": c.id,
+        "betreff": c.subject,
+        "status": c.status,
+        "zustand": versand::zustand(&c.status),
+        "angelegt": c.created_at,
+        "freigegeben": c.approved_at,
+        "fertig": c.finished_at,
+    })
+}
+
+async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
+    let _s = tor!(a, h, false, Some("versand.lesen"));
+    match a.o.store.list_campaigns(200).await {
+        Ok(l) => ok(json!({"versaende": l.iter().map(versand_json).collect::<Vec<_>>()})),
+        Err(e) => failure("Versände lesen", e),
+    }
+}
+
+async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let _s = tor!(a, h, false, Some("versand.lesen"));
+    let st = &a.o.store;
+    let c = match st.campaign(id).await {
+        Ok(c) => c,
+        Err(e) => return store_fehler("Versand lesen", e),
+    };
+    let bericht = match st.report(id).await {
+        Ok(r) => r,
+        Err(e) => return store_fehler("Bericht", e),
+    };
+    let getestet: Option<String> =
+        sqlx::query_scalar("SELECT tested_hash FROM campaigns WHERE id = ?")
+            .bind(id)
+            .fetch_one(st.pool())
+            .await
+            .unwrap_or(None);
+    let empfaenger = st.count_subscribed().await.unwrap_or(0);
+    let mut v = versand_json(&c);
+    v["text"] = json!(c.body_text);
+    v["html"] = json!(c.body_html);
+    v["getestet"] = json!(getestet.as_deref() == Some(versand::fingerprint(&c).as_str()));
+    let fehl: Vec<Value> = bericht
+        .failed
+        .iter()
+        .map(|f| json!({"email": f.email, "grund": versand::grund_einfach(&f.error)}))
+        .collect();
+    ok(json!({
+        "versand": v,
+        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl},
+        "hinweis": versand::hinweis_adressen(&bericht.failed),
+        "empfaenger_bei_freigabe": empfaenger,
+    }))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Entwurf {
+    betreff: String,
+    text: String,
+    html: Option<String>,
+}
+
+fn entwurf_pruefen(b: &Entwurf) -> Result<(), Response> {
+    if b.betreff.trim().is_empty() {
+        return Err(api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "Bitte einen Betreff eingeben.", "feld": "betreff"}),
+        ));
+    }
+    if b.text.trim().is_empty() {
+        return Err(api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "Bitte einen Text eingeben.", "feld": "text"}),
+        ));
+    }
+    Ok(())
+}
+
+async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("versand.bearbeiten"));
+    let b: Entwurf = koerper!(body);
+    if let Err(r) = entwurf_pruefen(&b) {
+        return r;
+    }
+    let html = b.html.as_deref().filter(|h| !h.trim().is_empty());
+    match a
+        .o
+        .store
+        .create_campaign(b.betreff.trim(), &b.text, html, (a.o.clock)())
+        .await
+    {
+        Ok(id) => {
+            log(&a, &s, "versand.anlegen", ("campaign", Some(id)), "").await;
+            ok(json!({"id": id}))
+        }
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => store_fehler("Entwurf anlegen", e),
+    }
+}
+
+async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("versand.bearbeiten"));
+    let b: Entwurf = koerper!(body);
+    if let Err(r) = entwurf_pruefen(&b) {
+        return r;
+    }
+    let html = b.html.as_deref().filter(|h| !h.trim().is_empty());
+    match a
+        .o
+        .store
+        .update_campaign(id, b.betreff.trim(), &b.text, html)
+        .await
+    {
+        Ok(()) => {
+            log(&a, &s, "versand.aendern", ("campaign", Some(id)), "").await;
+            ok(json!({"ergebnis": "gespeichert"}))
+        }
+        Err(e) => store_fehler("Entwurf ändern", e),
+    }
+}
+
+async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("versand.bearbeiten"));
+    // Test-Mails gehen nur an die eigene Adresse; eine Angabe im Körper wird nicht beachtet.
+    let an = s.benutzer.email.clone();
+    match versand::send_test(&a.o.store, a.o.mailer.as_ref(), &a.o.versand, id, &an).await {
+        Ok((_, empfaenger)) => {
+            log(&a, &s, "versand.test", ("campaign", Some(id)), "").await;
+            ok(json!({"an": an, "empfaenger_bei_freigabe": empfaenger}))
+        }
+        Err(t) if t == StoreError::NotFound.to_string() => {
+            fehler(StatusCode::NOT_FOUND, "Nicht gefunden.")
+        }
+        Err(t) => fehler(StatusCode::CONFLICT, &t),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Code {
+    code: String,
+}
+
+async fn versand_freigeben(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("versand.freigeben"));
+    let b: Code = koerper!(body);
+    match a
+        .o
+        .store
+        .approve_tested_campaign(id, b.code.trim(), (a.o.clock)())
+        .await
+    {
+        Ok(n) => {
+            log(
+                &a,
+                &s,
+                "versand.freigeben",
+                ("campaign", Some(id)),
+                &format!("{n} Sendungen"),
+            )
+            .await;
+            ok(json!({"sendungen": n}))
+        }
+        Err(e) => store_fehler("Freigeben", e),
+    }
+}
+
+async fn versand_anhalten(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("versand.freigeben"));
+    match a.o.store.pause_campaign(id).await {
+        Ok(()) => {
+            log(&a, &s, "versand.anhalten", ("campaign", Some(id)), "").await;
+            ok(json!({"ergebnis": "angehalten"}))
+        }
+        Err(e) => store_fehler("Anhalten", e),
+    }
+}
+
+async fn versand_fortsetzen(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("versand.freigeben"));
+    match a.o.store.resume_campaign(id).await {
+        Ok(()) => {
+            log(&a, &s, "versand.fortsetzen", ("campaign", Some(id)), "").await;
+            ok(json!({"ergebnis": "fortgesetzt"}))
+        }
+        Err(e) => store_fehler("Fortsetzen", e),
+    }
+}
+
+// ---------------------------------------------------------------- Import
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ImportDatei {
+    art: String,
+    name: String,
+    inhalt: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ImportAuftrag {
+    dateien: Vec<ImportDatei>,
+    zeitzone: String,
+    ohne_bestaetigung_ueberspringen: bool,
+    ausfuehren: bool,
+}
+
+async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("import.ausfuehren"));
+    let b: ImportAuftrag = koerper!(body);
+    if b.dateien.is_empty() {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Bitte mindestens eine Datei wählen.",
+        );
+    }
+    let tz: chrono_tz::Tz = if b.zeitzone.is_empty() {
+        chrono_tz::Europe::Berlin
+    } else {
+        match b.zeitzone.parse() {
+            Ok(t) => t,
+            Err(_) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Unbekannte Zeitzone."),
+        }
+    };
+    let mut gelesen = vec![];
+    for d in &b.dateien {
+        let art = match d.art.as_str() {
+            "angemeldet" => import::Art::Angemeldet,
+            "abgemeldet" => import::Art::Abgemeldet,
+            "bereinigt" => import::Art::Bereinigt,
+            _ => {
+                return fehler(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "Unbekannte Art der Datei.",
+                );
+            }
+        };
+        let name: String = d
+            .name
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(100)
+            .collect();
+        match import::lesen(art, &name, d.inhalt.as_bytes(), tz) {
+            Ok(g) => gelesen.push(g),
+            Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        }
+    }
+    let opt = import::Optionen {
+        einwilligung_version: import::SOURCE.into(),
+        ohne_bestaetigung_ueberspringen: b.ohne_bestaetigung_ueberspringen,
+        ausfuehren: b.ausfuehren,
+    };
+    match import::importieren(&a.o.store, gelesen, &opt, (a.o.clock)()).await {
+        Ok(bericht) => {
+            if b.ausfuehren {
+                let neu: u64 = bericht.neu.values().sum();
+                let ge: u64 = bericht.geaendert.values().sum();
+                log(
+                    &a,
+                    &s,
+                    "import.ausfuehren",
+                    ("import", None),
+                    &format!("neu {neu}, geändert {ge}"),
+                )
+                .await;
+            }
+            let mut v = serde_json::to_value(&bericht).unwrap_or(Value::Null);
+            v["text"] = json!(bericht.text());
+            ok(v)
+        }
+        Err(e) => store_fehler("Import", e),
+    }
+}
+
+// ---------------------------------------------------------------- Benutzer und Gruppen
+
+async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, Some("benutzer.verwalten"));
+    let liste = match benutzer::liste(&a.o.store).await {
+        Ok(l) => l,
+        Err(e) => return failure("Benutzer lesen", e),
+    };
+    let gruppen: Vec<String> = match benutzer::gruppen(&a.o.store).await {
+        Ok(g) => g.into_iter().map(|g| g.name).collect(),
+        Err(e) => return failure("Gruppen lesen", e),
+    };
+    ok(json!({"benutzer": liste, "gruppen": gruppen, "ich": s.benutzer.id}))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NeuerBenutzer {
+    email: String,
+    name: String,
+    gruppen: Vec<String>,
+}
+
+async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    let b: NeuerBenutzer = koerper!(body);
+    if crate::web::normalize_email(b.email.trim()).is_none() {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "Bitte eine gültige E-Mail-Adresse eingeben.", "feld": "email"}),
+        );
+    }
+    if b.name.trim().is_empty() {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "Bitte einen Namen eingeben.", "feld": "name"}),
+        );
+    }
+    let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
+    match benutzer::anlegen(
+        &a.o.store,
+        &b.email,
+        &b.name,
+        &g,
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok((id, token)) => {
+            let to = benutzer::benutzer(&a.o.store, id)
+                .await
+                .map(|u| u.email)
+                .unwrap_or_default();
+            let link = links::passwort_link(&a.o.public_url, &token);
+            a.outbox.send(
+                "Einladung",
+                passwort_mail(&a.o.sender_name, &to, &link, true),
+            );
+            ok(json!({"id": id}))
+        }
+        Err(e) => store_fehler("Benutzer anlegen", e),
+    }
+}
+
+async fn benutzer_sperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    match benutzer::sperren(&a.o.store, id, Some(s.benutzer.id), (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "gesperrt"})),
+        Err(e) => store_fehler("Sperren", e),
+    }
+}
+
+async fn benutzer_entsperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    match benutzer::entsperren(&a.o.store, id, Some(s.benutzer.id), (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "entsperrt"})),
+        Err(e) => store_fehler("Entsperren", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Gruppenwahl {
+    gruppen: Vec<String>,
+}
+
+async fn benutzer_gruppen(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    let b: Gruppenwahl = koerper!(body);
+    let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
+    match benutzer::gruppen_setzen(&a.o.store, id, &g, Some(s.benutzer.id), (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(e) => store_fehler("Gruppen setzen", e),
+    }
+}
+
+async fn protokoll(State(a): St, h: HeaderMap) -> Response {
+    let _s = tor!(a, h, false, Some("benutzer.verwalten"));
+    match benutzer::protokoll(&a.o.store, 200).await {
+        Ok(z) => ok(json!({"zeilen": z})),
+        Err(e) => failure("Protokoll lesen", e),
+    }
+}
+
+fn rechte_liste() -> Vec<Value> {
+    RECHTE
+        .iter()
+        .map(|(r, b)| json!({"recht": r, "beschreibung": b}))
+        .collect()
+}
+
+async fn gruppen_liste(State(a): St, h: HeaderMap) -> Response {
+    let _s = tor!(a, h, false, Some("gruppen.verwalten"));
+    match benutzer::gruppen(&a.o.store).await {
+        Ok(g) => ok(json!({"gruppen": g, "rechte": rechte_liste()})),
+        Err(e) => failure("Gruppen lesen", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NeueGruppe {
+    name: String,
+    beschreibung: String,
+    rechte: Vec<String>,
+}
+
+async fn gruppe_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("gruppen.verwalten"));
+    let b: NeueGruppe = koerper!(body);
+    let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
+    match benutzer::gruppe_anlegen(
+        &a.o.store,
+        &b.name,
+        &b.beschreibung,
+        &r,
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(id) => ok(json!({"id": id})),
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => store_fehler("Gruppe anlegen", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Rechtewahl {
+    rechte: Vec<String>,
+}
+
+async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("gruppen.verwalten"));
+    let b: Rechtewahl = koerper!(body);
+    let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
+    match benutzer::gruppe_rechte_setzen(&a.o.store, id, &r, Some(s.benutzer.id), (a.o.clock)())
+        .await
+    {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(e) => store_fehler("Rechte setzen", e),
+    }
+}
+
+// ---------------------------------------------------------------- Einstellungen
+
+async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
+    let _s = tor!(a, h, false, Some("einstellungen.lesen"));
+    let o = &a.o;
+    let l = o.versand.limits;
+    ok(json!({
+        "absender": o.sender_name,
+        "oeffentliche_adresse": o.public_url,
+        "akzentfarbe": o.accent_color,
+        "einwilligung_version": o.consent_version,
+        "texte": {
+            "ueberschrift": o.texts.heading,
+            "einleitung": o.texts.intro,
+            "knopf": o.texts.button,
+            "thema": o.texts.topic,
+        },
+        "grenzen": {"pro_minute": l.per_minute, "pro_stunde": l.per_hour, "pro_tag": l.per_day},
+        "versuche": o.versand.max_attempts,
+        "rueckmeldung_an": o.versand.report_to.len(),
+    }))
+}

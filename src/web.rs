@@ -39,6 +39,8 @@ pub struct Options {
     pub clock: Clock,
     /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`); `None` = aus.
     pub mcp: Option<Arc<crate::mcp::Server>>,
+    /// Versand-Einstellungen (Verwalter-Oberfläche: Test-Mail, Grenzen anzeigen).
+    pub versand: crate::versand::Settings,
 }
 
 /// Inhaltsrichtlinie: nur eigene Skripte, Stile und Abrufe; keine fremden Quellen.
@@ -53,13 +55,13 @@ const INVALID_EMAIL: &str =
 /// Gebaute Oberfläche (frontend/dist), im Release-Build eingebettet.
 #[derive(rust_embed::RustEmbed)]
 #[folder = "frontend/dist/"]
-struct Assets;
+pub(crate) struct Assets;
 
 /// Versand von Bestätigungs- und Abmelde-Link-Mails im Hintergrund: Die Antwort wartet nie auf den
 /// Mailserver, damit weder Antwortzeit noch Status verraten, ob eine Adresse bekannt ist. Die
 /// Warteschlange ist begrenzt; läuft sie über, wird die Mail verworfen und protokolliert.
 #[derive(Clone)]
-struct Outbox(tokio::sync::mpsc::Sender<(&'static str, mailer::Mail)>);
+pub(crate) struct Outbox(tokio::sync::mpsc::Sender<(&'static str, mailer::Mail)>);
 
 const OUTBOX_LEN: usize = 1000;
 const OUTBOX_PARALLEL: usize = 4;
@@ -88,7 +90,7 @@ impl Outbox {
         Outbox(tx)
     }
 
-    fn send(&self, what: &'static str, mail: mailer::Mail) {
+    pub(crate) fn send(&self, what: &'static str, mail: mailer::Mail) {
         if self.0.try_send((what, mail)).is_err() {
             tracing::error!("{what}: Warteschlange voll, Mail verworfen");
         }
@@ -97,7 +99,7 @@ impl Outbox {
 
 pub(crate) struct App {
     pub(crate) o: Options,
-    outbox: Outbox,
+    pub(crate) outbox: Outbox,
     /// Ursprung von `public_url` (z. B. `https://news.example.test`), wie Browser ihn in `Origin` senden.
     pub(crate) origin: String,
     /// Adressen des MCP-Endpunkts und des OAuth-Servers.
@@ -107,7 +109,7 @@ pub(crate) struct App {
     mail_window: Mutex<(DateTime<Utc>, u32)>,
 }
 
-type St = State<Arc<App>>;
+pub(crate) type St = State<Arc<App>>;
 
 /// Baut den Router.
 pub fn router(o: Options) -> Router {
@@ -177,6 +179,7 @@ pub fn router(o: Options) -> Router {
         .route("/thema.css", get(theme_css))
         .merge(api_routes)
         .merge(mcp_routes)
+        .merge(crate::verwaltung::routes(app.clone()))
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
@@ -229,14 +232,14 @@ async fn security_headers(mut res: Response) -> Response {
 }
 
 /// JSON-Antwort der API; nie zwischenspeichern (Antworten können zu Tokens gehören).
-fn api(status: StatusCode, v: serde_json::Value) -> Response {
+pub(crate) fn api(status: StatusCode, v: serde_json::Value) -> Response {
     let mut r = (status, Json(v)).into_response();
     r.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
 }
 
-fn failure(what: &str, err: impl std::fmt::Display) -> Response {
+pub(crate) fn failure(what: &str, err: impl std::fmt::Display) -> Response {
     tracing::error!("{what}: {err}");
     api(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -418,7 +421,7 @@ pub(crate) fn client_ip(
 }
 
 /// Schlüssel der Drossel: IPv4 je Adresse, IPv6 je /64 (ein Anschluss hat meist ein ganzes /64).
-fn limit_key(ip: &str) -> String {
+pub(crate) fn limit_key(ip: &str) -> String {
     match ip.parse::<std::net::IpAddr>() {
         Ok(std::net::IpAddr::V6(v6)) => {
             let s = v6.segments();
@@ -430,7 +433,7 @@ fn limit_key(ip: &str) -> String {
 
 impl App {
     /// Zählt eine Anmeldung je Schlüssel in festen Minutenfenstern.
-    fn allow(&self, key: &str, now: DateTime<Utc>) -> bool {
+    pub(crate) fn allow(&self, key: &str, now: DateTime<Utc>) -> bool {
         self.allow_n(key, self.o.signup_limit, chrono::Duration::minutes(1), now)
     }
 
@@ -457,7 +460,7 @@ impl App {
     /// Gesamtgrenze für Bestätigungs- und Abmelde-Link-Mails je Stunde (feste Stundenfenster).
     /// Gezählt wird jede gültige Anfrage, ob daraus eine Mail wird oder nicht; so bleibt die Antwort
     /// für bekannte und unbekannte Adressen gleich.
-    fn allow_mail(&self, now: DateTime<Utc>) -> bool {
+    pub(crate) fn allow_mail(&self, now: DateTime<Utc>) -> bool {
         let mut w = self.mail_window.lock().unwrap_or_else(|e| e.into_inner());
         if now - w.0 >= chrono::Duration::hours(1) {
             *w = (now, 0);

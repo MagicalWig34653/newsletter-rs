@@ -90,6 +90,7 @@ async fn run() -> Result<(), Fehler> {
         mail_limit_per_hour: 200,
         clock: Arc::new(chrono::Utc::now),
         mcp,
+        versand: versand_settings(&cfg),
     });
     let listener = tokio::net::TcpListener::bind(&cfg.listen).await?;
     tracing::info!("lausche auf {}", listener.local_addr()?);

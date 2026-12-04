@@ -13,8 +13,18 @@ export default defineConfig({
   server: {
     // Entwicklung: API und Farben kommen vom lokal laufenden Programm.
     proxy: Object.fromEntries(
-      ['/api', '/thema.css'].map((p) => [p, { target: process.env.NEWSLETTER_DEV_BACKEND ?? 'http://127.0.0.1:8080' }]),
+      ['/api', '/thema.css', '/verwaltung/api'].map((p) => [p, { target: process.env.NEWSLETTER_DEV_BACKEND ?? 'http://127.0.0.1:8080' }]),
     ),
   },
-  build: { outDir: 'dist', emptyOutDir: true },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    // Zwei Einstiege: die Seiten für Leser (index.html) und die Verwalter-Oberfläche (verwaltung.html).
+    rollupOptions: {
+      input: {
+        index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        verwaltung: fileURLToPath(new URL('./verwaltung.html', import.meta.url)),
+      },
+    },
+  },
 });

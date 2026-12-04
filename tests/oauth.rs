@@ -87,7 +87,7 @@ async fn env_mit(mcp: bool) -> Env {
         Arc::new(newsletter::mcp::Server {
             store: st.clone(),
             mailer: mail.clone(),
-            settings,
+            settings: settings.clone(),
             pruefadressen: vec!["pruefung@example.test".into()],
             import_dir: None,
         })
@@ -105,6 +105,7 @@ async fn env_mit(mcp: bool) -> Env {
         mail_limit_per_hour: 1000,
         clock: Arc::new(move || *n.lock().unwrap()),
         mcp: server,
+        versand: settings,
     });
     Env { app, st, mail, now }
 }
