@@ -405,6 +405,13 @@ async fn letzter_verwalter_nicht_sperrbar() {
     assert!(!benutzer::aktiv(&st, a).await.unwrap());
     let e = benutzer::sperren(&st, b, Some(b), t0()).await.unwrap_err();
     assert!(matches!(e, StoreError::State(_)));
+    // Ohne handelnde Person (z. B. Kommandozeile) greift die Regel „letzter Verwalter“.
+    let e = benutzer::sperren(&st, b, None, t0()).await.unwrap_err();
+    assert!(
+        matches!(&e, StoreError::State(t) if t.contains("niemanden mehr")),
+        "{e}"
+    );
+    assert!(benutzer::aktiv(&st, b).await.unwrap());
 }
 
 #[tokio::test]

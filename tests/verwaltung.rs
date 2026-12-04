@@ -595,13 +595,9 @@ async fn letzter_verwalter_nicht_sperrbar() {
             json!({}),
         )
         .await;
+    // Der letzte Verwalter ist zugleich er selbst: die Selbst-Sperre wird zuerst abgelehnt.
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
-    assert!(
-        r.json()["fehler"]
-            .as_str()
-            .unwrap()
-            .contains("niemanden mehr")
-    );
+    assert!(r.json()["fehler"].as_str().unwrap().contains("selbst"));
     let r = e
         .post(
             Some(&w),
@@ -610,6 +606,12 @@ async fn letzter_verwalter_nicht_sperrbar() {
         )
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT);
+    assert!(
+        r.json()["fehler"]
+            .as_str()
+            .unwrap()
+            .contains("niemanden mehr")
+    );
     assert!(benutzer::aktiv(&e.st, chef).await.unwrap());
     assert_eq!(
         e.get(Some(&w), "/verwaltung/api/sitzung").await.status,
