@@ -2625,3 +2625,221 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     let (err, text, _) = werkzeug("bericht", json!({"id": id})).await;
     assert!(!err, "{text}");
 }
+
+/// Testfoto wie vom Handy: 2400×1600, im Exif „um 90° gedreht“ (Orientation 6) und mit einer
+/// Ortsangabe, die nach der Übernahme nicht mehr im Bild stehen darf.
+fn handyfoto() -> Vec<u8> {
+    let img = image::RgbImage::from_fn(2400, 1600, |x, y| {
+        image::Rgb([(x / 10) as u8, (y / 7) as u8, 160])
+    });
+    let mut jpeg = vec![];
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85)
+        .encode_image(&img)
+        .unwrap();
+    // TIFF (little endian): Orientation = 6, ImageDescription = "GEHEIMORT".
+    let mut tiff = b"II\x2a\x00\x08\x00\x00\x00\x02\x00".to_vec();
+    tiff.extend([0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0]);
+    tiff.extend([0x0e, 0x01, 2, 0, 10, 0, 0, 0, 38, 0, 0, 0]);
+    tiff.extend([0, 0, 0, 0]);
+    tiff.extend(b"GEHEIMORT\0");
+    let mut app1 = vec![0xff, 0xe1];
+    app1.extend(((2 + 6 + tiff.len()) as u16).to_be_bytes());
+    app1.extend(b"Exif\0\0");
+    app1.extend(tiff);
+    jpeg.splice(2..2, app1);
+    jpeg
+}
+
+/// Kleiner Webserver als Ablage eines Chats: liefert Anhänge unter kurzlebigen Links aus.
+async fn chat_ablage() -> String {
+    let foto = std::sync::Arc::new(handyfoto());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        loop {
+            let Ok((mut s, _)) = l.accept().await else {
+                return;
+            };
+            let foto = foto.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 4096];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let anfrage = String::from_utf8_lossy(&buf[..n]).to_string();
+                let pfad = anfrage.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let (kopf, inhalt): (&str, Vec<u8>) = match pfad.split('?').next().unwrap() {
+                    "/anhang/foto.jpg" => ("200 OK\r\nContent-Type: image/jpeg", foto.to_vec()),
+                    "/anhang/notiz.txt" => {
+                        ("200 OK\r\nContent-Type: text/plain", b"kein Bild".to_vec())
+                    }
+                    "/anhang/weiter.jpg" => {
+                        ("302 Found\r\nLocation: http://127.0.0.1:9/foto.jpg", vec![])
+                    }
+                    _ => ("404 Not Found\r\nContent-Type: text/plain", b"weg".to_vec()),
+                };
+                let _ = s
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {kopf}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            inhalt.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
+                let _ = s.write_all(&inhalt).await;
+            });
+        }
+    });
+    origin
+}
+
+/// Stufe 2: Ein Foto aus dem Chat übernimmt der Assistent über den Download-Link des Anhangs. Das
+/// Programm lädt es nur von eingetragenen Quellen, dreht es richtig, verkleinert es auf Mailbreite,
+/// entfernt Exif-Daten (Ort) und legt es unter einem öffentlichen Link ab; die Test-Mail zeigt es.
+/// Nicht verwendete Fotos verschwinden nach 7 Tagen, Fotos in Newslettern bleiben.
+#[tokio::test(flavor = "multi_thread")]
+async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
+    let app = start().await;
+    let ablage = chat_ablage().await;
+    let pruefer = unique("fotopruefer");
+    let link = format!("{ablage}/anhang/foto.jpg?gueltig=5min");
+    let beschreibung = "Blick ins neue Wartezimmer";
+
+    // Ohne eingetragene Quelle ist die Übernahme aus.
+    let mut ohne = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer)]);
+    let (err, text, _) = ohne.werkzeug(
+        "foto_uebernehmen",
+        json!({"link": link, "beschreibung": beschreibung}),
+    );
+    assert!(err && text.contains("nicht eingerichtet"), "{text}");
+    drop(ohne);
+
+    let mut mcp = app.mcp(&[
+        ("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer),
+        ("NEWSLETTER_FOTO_QUELLEN", &ablage),
+    ]);
+    let liste = mcp.anfrage("tools/list", json!({}));
+    let fu = liste["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "foto_uebernehmen")
+        .expect("Werkzeug foto_uebernehmen")
+        .clone();
+    assert_eq!(
+        fu["inputSchema"]["required"],
+        json!(["link", "beschreibung"]),
+        "{fu}"
+    );
+
+    // Abgelehnt mit verständlichem Grund: fremde Quelle, Umleitung, kein Bild, abgelaufener Link,
+    // fehlende Beschreibung.
+    for (args, erwartet) in [
+        (
+            json!({"link": "https://example.test/foto.jpg", "beschreibung": "x"}),
+            "aus dem Chat",
+        ),
+        (
+            json!({"link": format!("{ablage}/anhang/weiter.jpg"), "beschreibung": "x"}),
+            "nicht laden",
+        ),
+        (
+            json!({"link": format!("{ablage}/anhang/notiz.txt"), "beschreibung": "x"}),
+            "JPEG, PNG oder WebP",
+        ),
+        (
+            json!({"link": format!("{ablage}/anhang/alt.jpg"), "beschreibung": "x"}),
+            "abgelaufen",
+        ),
+        (json!({"link": link, "beschreibung": "  "}), "beschreibung"),
+    ] {
+        let (err, text, _) = mcp.werkzeug("foto_uebernehmen", args.clone());
+        assert!(err && text.contains(erwartet), "{args}: {text}");
+    }
+
+    let (err, text, d) = mcp.werkzeug(
+        "foto_uebernehmen",
+        json!({"link": link, "beschreibung": beschreibung}),
+    );
+    assert!(!err, "{text}");
+    let url = d["url"].as_str().unwrap().to_string();
+    assert!(url.starts_with(&format!("{}/fotos/", app.base)), "{d}");
+    assert!(url.ends_with(".jpg"), "{d}");
+    // Hochkant (Exif-Drehung angewendet) und auf 1200 Pixel Breite verkleinert.
+    assert_eq!(
+        (d["breite"].as_u64(), d["hoehe"].as_u64()),
+        (Some(1200), Some(1800)),
+        "{d}"
+    );
+    let html = d["html"].as_str().unwrap().to_string();
+    assert!(html.contains(&format!("src=\"{url}\"")), "{html}");
+    assert!(html.contains(&format!("alt=\"{beschreibung}\"")), "{html}");
+    assert!(text.contains("entwurf_speichern"), "{text}");
+
+    let r = app.http.get(&url).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], "image/jpeg");
+    assert!(
+        r.headers()["cache-control"]
+            .to_str()
+            .unwrap()
+            .contains("max-age"),
+        "{:?}",
+        r.headers()
+    );
+    let bild = r.bytes().await.unwrap();
+    let dekodiert = image::load_from_memory(&bild).unwrap();
+    assert_eq!((dekodiert.width(), dekodiert.height()), (1200, 1800));
+    let roh = String::from_utf8_lossy(&bild);
+    assert!(
+        !roh.contains("Exif") && !roh.contains("GEHEIMORT"),
+        "Exif-Daten im Bild"
+    );
+
+    // In den Entwurf und in die Test-Mail.
+    let betreff = format!("Mit Foto {}", &pruefer[10..16]);
+    let (err, text, d) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": betreff, "text": "Unser Wartezimmer ist fertig.",
+               "html": format!("<p>Unser Wartezimmer ist fertig.</p>{html}")}),
+    );
+    assert!(!err, "{text}");
+    let id = d["id"].as_u64().unwrap();
+    let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
+    assert!(!err, "{text}");
+    let mid = app.mail_id(&pruefer, &format!("[Test] {betreff}")).await;
+    let m: Value = app
+        .http
+        .get(format!("{}/api/v1/message/{mid}", app.mailpit))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mail_html = m["HTML"].as_str().unwrap();
+    assert!(mail_html.contains(&url), "{mail_html}");
+    assert!(mail_html.contains(beschreibung), "{mail_html}");
+
+    // Löschfrist: ein zweites, nicht verwendetes Foto; beide 8 Tage alt. Beim nächsten Foto wird
+    // aufgeräumt: das Foto im Newsletter bleibt, das unbenutzte ist weg.
+    let (err, text, d) = mcp.werkzeug(
+        "foto_uebernehmen",
+        json!({"link": link, "beschreibung": "Nicht verwendet"}),
+    );
+    assert!(!err, "{text}");
+    let unbenutzt = d["url"].as_str().unwrap().to_string();
+    assert_ne!(unbenutzt, url);
+    sqlx::query("UPDATE fotos SET created_at = created_at - INTERVAL 8 DAY")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let (err, text, _) = mcp.werkzeug(
+        "foto_uebernehmen",
+        json!({"link": link, "beschreibung": "Noch eins"}),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(app.http.get(&url).send().await.unwrap().status(), 200);
+    assert_eq!(app.http.get(&unbenutzt).send().await.unwrap().status(), 404);
+    assert_eq!(app.get("/fotos/gibtesnicht.jpg").await.status(), 404);
+}

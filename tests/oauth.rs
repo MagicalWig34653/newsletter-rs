@@ -97,6 +97,7 @@ async fn env_mit(mcp: bool) -> Env {
             settings: settings.clone(),
             pruefadressen: vec!["pruefung@example.test".into()],
             import_dir: None,
+            foto_quellen: vec![],
         })
     });
     let app = router(Options {

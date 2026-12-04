@@ -73,7 +73,9 @@ async fn run() -> Result<(), Fehler> {
     );
     let mcp = cfg
         .mcp_http
-        .then(|| Arc::new(mcp_server(&cfg, store.clone(), mailer.clone())));
+        .then(|| mcp_server(&cfg, store.clone(), mailer.clone()))
+        .transpose()?
+        .map(Arc::new);
     if mcp.is_some() {
         tracing::info!("MCP-Endpunkt: {}/mcp (OAuth)", cfg.public_url);
     }
@@ -237,8 +239,8 @@ fn mcp_server(
     cfg: &Config,
     store: Store,
     mailer: Arc<dyn newsletter::mailer::Mailer>,
-) -> newsletter::mcp::Server {
-    newsletter::mcp::Server {
+) -> Result<newsletter::mcp::Server, Fehler> {
+    Ok(newsletter::mcp::Server {
         store,
         mailer,
         settings: versand_settings(cfg),
@@ -248,7 +250,10 @@ fn mcp_server(
         import_dir: std::env::var_os("NEWSLETTER_MCP_IMPORT_DIR")
             .filter(|v| !v.is_empty())
             .map(Into::into),
-    }
+        foto_quellen: newsletter::fotos::quellen(
+            &std::env::var("NEWSLETTER_FOTO_QUELLEN").unwrap_or_default(),
+        )?,
+    })
 }
 
 /// Unterkommando `mcp`: dieselben Werkzeuge über stdio, nur für lokale Tests (im Betrieb `/mcp`).
@@ -257,7 +262,7 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
         cfg,
         Store::connect(&cfg.database_url).await?,
         Arc::new(SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?),
-    );
+    )?;
     server
         .run(
             tokio::io::BufReader::new(tokio::io::stdin()),
