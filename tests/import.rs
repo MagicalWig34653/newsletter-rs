@@ -425,3 +425,87 @@ async fn fehler_mitten_im_lauf_speichert_nichts() {
     assert!(import::importieren(&st, d, &opt(true), t0()).await.is_err());
     assert_eq!(anzahl(&st).await, 0, "alles oder nichts");
 }
+
+// ---------------------------------------------------------------- Export, wie Mailchimp ihn liefert
+
+const EXPORT_ZIP: &[u8] = include_bytes!("fixtures/mailchimp/audience_export.zip");
+const BERLIN: Tz = chrono_tz::Europe::Berlin;
+
+#[test]
+fn zip_aus_mailchimp_wird_direkt_gelesen() {
+    let e = import::zip_lesen("export.zip", EXPORT_ZIP, BERLIN).unwrap();
+    let je: Vec<(Art, u64)> = e.dateien.iter().map(|g| (g.art, g.gelesen)).collect();
+    assert_eq!(
+        je,
+        [(Art::Angemeldet, 3), (Art::Abgemeldet, 1), (Art::Bereinigt, 1)]
+    );
+    assert_eq!(
+        e.dateien[0].datei,
+        "subscribed_email_audience_export_0a1b2c3d4e.csv"
+    );
+    let anna = &e.dateien[0].zeilen[0];
+    assert_eq!(anna.email, "zip-anna@example.test");
+    assert_eq!(anna.optin_at, ts("2024-07-01 10:00:00"));
+    assert_eq!(anna.confirm_ip.as_deref(), Some("192.0.2.32"));
+    assert_eq!(e.dateien[1].zeilen[0].inaktiv_at, ts("2025-02-01 09:00:00"));
+    assert_eq!(e.dateien[2].zeilen[0].inaktiv_at, ts("2025-05-01 08:00:00"));
+    // Nie angemeldete und SMS-Daten werden nicht übernommen, aber genannt.
+    let aus = e.ausgelassen.join("\n");
+    assert_eq!(e.ausgelassen.len(), 2, "{aus}");
+    assert!(aus.contains("nonsubscribed_email_audience_export_"), "{aus}");
+    assert!(aus.contains("SMS/"), "{aus}");
+}
+
+#[test]
+fn zip_unkomprimiert_mit_bom() {
+    let daten = include_bytes!("fixtures/mailchimp/audience_export_gespeichert.zip");
+    let e = import::zip_lesen("export.zip", daten, BERLIN).unwrap();
+    assert_eq!((e.dateien.len(), e.dateien[0].zeilen.len()), (1, 3));
+}
+
+#[test]
+fn zip_fehler_sind_verstaendlich() {
+    let f = import::zip_lesen("x.zip", b"Email Address\n", BERLIN).unwrap_err();
+    assert!(f.contains("x.zip") && f.contains("kein ZIP"), "{f}");
+    let unbekannt = include_bytes!("fixtures/mailchimp/audience_export_unbekannt.zip");
+    let f = import::zip_lesen("x.zip", unbekannt, BERLIN).unwrap_err();
+    assert!(f.contains("kontakte.csv"), "{f}");
+    // Beschädigter Inhalt und abgeschnittene Datei brechen ab.
+    let mut kaputt = EXPORT_ZIP.to_vec();
+    kaputt[120] ^= 0xff;
+    assert!(import::zip_lesen("x.zip", &kaputt, BERLIN).is_err());
+    for n in 0..EXPORT_ZIP.len() {
+        assert!(import::zip_lesen("x.zip", &EXPORT_ZIP[..n], BERLIN).is_err(), "{n}");
+    }
+}
+
+#[test]
+fn datei_im_falschen_feld_wird_abgelehnt() {
+    let ab = b"Email Address,UNSUB_TIME\nfalsch@example.test,2025-01-01 10:00:00\n";
+    let rein = b"Email Address,CLEAN_TIME\nfalsch@example.test,2025-01-01 10:00:00\n";
+    for (art, daten) in [
+        (Art::Angemeldet, &ab[..]),
+        (Art::Angemeldet, &rein[..]),
+        (Art::Abgemeldet, &rein[..]),
+        (Art::Bereinigt, &ab[..]),
+    ] {
+        let f = import::lesen(art, "d.csv", daten, BERLIN).unwrap_err();
+        assert!(f.contains("d.csv") && f.contains("_TIME"), "{art:?}: {f}");
+    }
+}
+
+#[test]
+fn kopfzeile_deutsch_und_fehlende_pflichtspalte() {
+    for name in ["E-Mail-Adresse", "E-Mail Address"] {
+        let daten = format!("{name},Vorname\ndeutsch@example.test,D\n");
+        let g = import::lesen(Art::Angemeldet, "d.csv", daten.as_bytes(), BERLIN).unwrap();
+        assert_eq!(g.zeilen.len(), 1, "{name}");
+    }
+    let daten = b"Mail;Vorname\nx@example.test;X\n";
+    let f = import::lesen(Art::Angemeldet, "d.csv", daten, BERLIN).unwrap_err();
+    assert!(f.contains("Email Address") && f.contains("Mail;Vorname"), "{f}");
+    // Ohne Kopfzeile steht oben eine Adresse: sie erscheint nicht in der Meldung.
+    let daten = b"geheim@example.test,X\n";
+    let f = import::lesen(Art::Angemeldet, "d.csv", daten, BERLIN).unwrap_err();
+    assert!(!f.contains("geheim"), "{f}");
+}

@@ -2843,3 +2843,28 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
     assert_eq!(app.http.get(&unbenutzt).send().await.unwrap().status(), 404);
     assert_eq!(app.get("/fotos/gibtesnicht.jpg").await.status(), 404);
 }
+
+#[tokio::test]
+async fn m_import_nimmt_das_zip_aus_mailchimp() {
+    let app = start().await;
+    let zip = fixture("audience_export.zip");
+    let args = ["--zip", zip.as_str(), "--zeitzone", "Europe/Berlin"];
+    let (ok, text, err) = app.import(&args);
+    assert!(ok, "{err}\n{text}");
+    assert!(text.contains("nichts gespeichert"), "{text}");
+    assert!(text.contains("Nicht übernommen"), "{text}");
+    assert!(text.contains("nonsubscribed_email_audience_export_"), "{text}");
+    assert!(app.alle_kontakte().await.is_empty());
+    let (ok, text, err) = app.import(&[&args[..], &["--ausfuehren"]].concat());
+    assert!(ok, "{err}\n{text}");
+    for (e, s) in [
+        ("zip-anna@example.test", "subscribed"),
+        ("zip-bert@example.test", "subscribed"),
+        ("zip-clara@example.test", "subscribed"),
+        ("zip-dora@example.test", "unsubscribed"),
+        ("zip-frieda@example.test", "cleaned"),
+    ] {
+        assert_eq!(app.contact(e).await.status, s, "{e}");
+    }
+    assert_eq!(app.alle_kontakte().await.len(), 5);
+}

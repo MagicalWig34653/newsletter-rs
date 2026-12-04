@@ -275,6 +275,20 @@ await nav(p, 'Empfänger');
 await p.getByLabel('Suche').fill('import-');
 await p.locator('table').getByText('import-anna@example.test').waitFor();
 
+// ZIP, wie Mailchimp es liefert: ohne Entpacken wählen.
+await nav(p, 'Import');
+await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles(`${FIXTURES}audience_export.zip`);
+await p.getByRole('button', { name: 'Probelauf' }).click();
+await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
+assert.equal(await p.getByTestId('import-neu').innerText(), '5');
+await p.getByRole('heading', { name: 'Nicht übernommen' }).waitFor();
+await p.getByText('nonsubscribed_email_audience_export_0a1b2c3d4e.csv').first().waitFor();
+await p.getByRole('button', { name: 'Import ausführen' }).click();
+await p.getByText('Import ausgeführt und gespeichert.').waitFor();
+await nav(p, 'Empfänger');
+await p.getByLabel('Suche').fill('zip-');
+await p.locator('table').getByText('zip-anna@example.test').waitFor();
+
 // ---------------------------------------------------------------- Versand: Entwurf, Test-Mail, Freigabe mit Code
 await nav(p, 'Versände');
 await h1(p, 'Versände');
