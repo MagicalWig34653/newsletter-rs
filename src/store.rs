@@ -100,19 +100,47 @@ pub struct Store {
 impl Store {
     /// Verbindet sich und spielt die Migrationen ein.
     pub async fn connect(url: &str) -> Result<Self, StoreError> {
+        let s = Self::connect_ohne_migration(url).await?;
+        s.migrate().await?;
+        Ok(s)
+    }
+
+    /// Verbindet sich, ohne Migrationen einzuspielen (Swarm: das erledigt der Einmal-Job
+    /// `newsletter migrate`; bis dahin meldet `/ready` 503).
+    pub async fn connect_ohne_migration(url: &str) -> Result<Self, StoreError> {
         let pool = MySqlPoolOptions::new()
             .max_connections(10)
             .acquire_timeout(std::time::Duration::from_secs(5))
             .connect(url)
             .await?;
-        let s = Store { pool };
-        s.migrate().await?;
-        Ok(s)
+        Ok(Store { pool })
+    }
+
+    /// Sind alle Migrationen dieses Programms eingespielt? Neuere aus einer späteren Version stören
+    /// nicht (expand/contract): so läuft auch der Rückweg auf das vorige Abbild.
+    pub async fn schema_aktuell(&self) -> Result<bool, StoreError> {
+        let da: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM information_schema.tables \
+             WHERE table_schema = DATABASE() AND table_name = '_sqlx_migrations'",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        if da == 0 {
+            return Ok(false);
+        }
+        let eingespielt: Vec<i64> =
+            sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1")
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(sqlx::migrate!("./migrations")
+            .iter()
+            .filter(|m| !m.migration_type.is_down_migration())
+            .all(|m| eingespielt.contains(&m.version)))
     }
 
     /// Spielt die Migrationen unter einer benannten Sperre ein, damit mehrere gleichzeitig startende
     /// Instanzen nicht kollidieren (die Sperre von sqlx wartet unter MariaDB nicht zuverlässig).
-    async fn migrate(&self) -> Result<(), StoreError> {
+    pub async fn migrate(&self) -> Result<(), StoreError> {
         let mut conn = self.pool.acquire().await?;
         let got: Option<i64> =
             sqlx::query_scalar("SELECT GET_LOCK(CONCAT('migration:', DATABASE()), 120)")

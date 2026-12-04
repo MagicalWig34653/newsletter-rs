@@ -40,7 +40,9 @@ frei() { python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)
 
 log "Smoke $PLATTFORM, Abbild $ABBILD"
 log "Docker $(docker version --format '{{.Server.Version}}'), Host $(uname -sm)"
-INFO=$(docker image inspect --platform "$PLATTFORM" "$ABBILD" --format '{{.Os}}/{{.Architecture}} {{.Id}}' 2>/dev/null) ||
+# Ohne containerd-Abbildspeicher (z. B. CI) kennt inspect kein --platform; dann ist das Abbild einarchitektonisch.
+INFO=$(docker image inspect --platform "$PLATTFORM" "$ABBILD" --format '{{.Os}}/{{.Architecture}} {{.Id}}' 2>/dev/null ||
+  docker image inspect "$ABBILD" --format '{{.Os}}/{{.Architecture}} {{.Id}}' 2>/dev/null) ||
   fehler "Abbild $ABBILD für $PLATTFORM fehlt (erst scripts/image-lokal.sh bauen)"
 [[ "$INFO" == "$PLATTFORM "* ]] || fehler "Abbild meldet ${INFO%% *}, erwartet $PLATTFORM"
 log "Abbild: $INFO"

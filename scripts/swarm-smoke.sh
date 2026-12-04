@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Smoke des Swarm-Stacks auf einem eigenen Wegwerf-Swarm (Docker in Docker, Container newsletter-rs-swarm-smoke):
+#   scripts/swarm-smoke.sh [ABBILD]        (Standard: newsletter-rs:abnahme, Plattform des Hosts)
+#
+# Der Projektordner wird wie ein Checkout des Branches deploy aufgebaut (.env.example, deploy/swarm/*), dann
+# läuft deploy/swarm/update.sh genau wie auf dem Server, nur mit DOCKER_HOST auf den Wegwerf-Swarm:
+#   1. --dry-run: zeigt alles, ändert nichts (.env bleibt gleich, kein Stack)
+#   2. Erstinstallation --tag sha-aaaaaaa: Backup-Befehl, Migrationsjob, Stack, /ready
+#   3. Anmeldung über das Programm bis zur Bestätigungs-Mail in Mailpit (nie echte Adressen)
+#   4. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
+# Entfernt am Ende nur den eigenen Container samt Volumes. Mit SMOKE_LOG=DATEI zusätzlich als Beleg in eine Datei.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ABBILD=${1:-newsletter-rs:abnahme}
+DIND_IMAGE=${DIND_IMAGE:-docker:29-dind}
+CURL_IMAGE=${CURL_IMAGE:-curlimages/curl:8.11.1}
+C=newsletter-rs-swarm-smoke
+REPO=ghcr.io/magicalwig34653/newsletter-rs
+TAG_A=sha-aaaaaaa
+TAG_B=sha-bbbbbbb
+STACK=newsletter
+ARCH=$(docker version --format '{{.Server.Arch}}')
+TMP=$(mktemp -d)
+
+if [[ -n "${SMOKE_LOG:-}" ]]; then exec > >(tee "$SMOKE_LOG") 2>&1; fi
+START=$(date +%s)
+log() { printf '[%s +%3ss] %s\n' "$(date -u +%H:%M:%S)" "$(($(date +%s) - START))" "$*"; }
+fehler() {
+  log "FEHLER: $*"
+  if [[ -n "${DOCKER_HOST:-}" ]]; then
+    docker service ls 2>/dev/null || true
+    docker service ps --no-trunc "${STACK}_app" "${STACK}_migrate" 2>/dev/null | head -20 || true
+    docker service logs --tail 30 "${STACK}_app" 2>/dev/null || true
+  fi
+  exit 1
+}
+aufraeumen() {
+  unset DOCKER_HOST
+  docker rm -fv "$C" >/dev/null 2>&1 || true
+  rm -rf "$TMP"
+}
+trap aufraeumen EXIT
+
+log "Swarm-Smoke, Abbild $ABBILD ($ARCH), Host $(uname -sm)"
+docker image inspect "$ABBILD" >/dev/null 2>&1 || fehler "Abbild $ABBILD fehlt (erst scripts/image-lokal.sh bauen)"
+
+# Wegwerf-Swarm: Docker-Daemon ohne TLS nur auf 127.0.0.1 des Hosts, Mailpit-Oberfläche ebenso.
+aufraeumen
+docker run -d --privileged --name "$C" -e DOCKER_TLS_CERTDIR= \
+  -p 127.0.0.1::2375 -p 127.0.0.1::8025 "$DIND_IMAGE" >/dev/null
+DOCKER_PORT=$(docker port "$C" 2375/tcp | head -1)
+MAILPIT=http://$(docker port "$C" 8025/tcp | head -1)
+for _ in $(seq 1 120); do DOCKER_HOST=tcp://$DOCKER_PORT docker info >/dev/null 2>&1 && break; sleep 0.5; done
+for bild in "$ABBILD" mariadb:11 axllent/mailpit:latest "$CURL_IMAGE"; do
+  docker image inspect "$bild" >/dev/null 2>&1 || docker pull -q --platform "linux/$ARCH" "$bild" >/dev/null
+  { docker save --platform "linux/$ARCH" "$bild" 2>/dev/null || docker save "$bild"; } |
+    DOCKER_HOST=tcp://$DOCKER_PORT docker load -q >/dev/null ||
+    fehler "$bild nicht in den Wegwerf-Swarm geladen"
+done
+export DOCKER_HOST=tcp://$DOCKER_PORT
+docker swarm init >/dev/null 2>&1 || docker swarm init --advertise-addr eth0 >/dev/null
+KNOTEN=$(docker info --format '{{.Swarm.NodeAddr}}')
+log "Swarm bereit (Knoten $KNOTEN, Docker $(docker version --format '{{.Server.Version}}'))"
+# Gleiches Abbild unter zwei festen Tags: genug für Update und Rückweg.
+docker tag "$ABBILD" "$REPO:$TAG_A"
+docker tag "$ABBILD" "$REPO:$TAG_B"
+
+docker network create -d overlay --attachable proxy >/dev/null
+docker stack deploy -c scripts/swarm-smoke-dienste.yaml newsletter-test >/dev/null 2>&1
+for _ in $(seq 1 120); do
+  [[ "$(docker service ls --filter name=newsletter-test_db --format '{{.Replicas}}')" == "1/1" ]] && break
+  sleep 2
+done
+[[ "$(docker service ls --filter name=newsletter-test_db --format '{{.Replicas}}')" == "1/1" ]] || fehler "Test-MariaDB startet nicht"
+for _ in $(seq 1 60); do curl -fs "$MAILPIT/api/v1/info" >/dev/null && break; sleep 1; done
+curl -fs "$MAILPIT/api/v1/info" >/dev/null || fehler "Mailpit nicht erreichbar"
+log "Test-MariaDB und Mailpit laufen (eigener Stack newsletter-test)"
+
+# Secrets wie auf dem Server: nie in .env.
+printf 'mysql://newsletter:nur-smoke-test@%s:3306/newsletter' "$KNOTEN" | docker secret create newsletter_database_url - >/dev/null
+printf 'unbenutzt' | docker secret create newsletter_smtp_pass - >/dev/null
+
+# Projektordner wie der Checkout von deploy (kein Git: update.sh prüft lokale Änderungen nur in einem Checkout).
+P=$TMP/srv/newsletter
+mkdir -p "$P/deploy/swarm"
+cp .env.example "$P/"
+cp deploy/swarm/stack.yaml deploy/swarm/update.sh "$P/deploy/swarm/"
+sed -e "s|^NEWSLETTER_PUBLIC_URL=.*|NEWSLETTER_PUBLIC_URL=http://newsletter.example.test|" \
+  -e "s|^SMTP_HOST=.*|SMTP_HOST=$KNOTEN|" -e "s|^SMTP_PORT=.*|SMTP_PORT=1025|" -e "s|^SMTP_TLS=.*|SMTP_TLS=none|" \
+  -e "s|^NEWSLETTER_BACKUP_COMMAND=.*|NEWSLETTER_BACKUP_COMMAND='echo sicherung >> $TMP/sicherungen'|" \
+  -e "s|^NEWSLETTER_REPLICAS=.*|NEWSLETTER_REPLICAS=2|" \
+  "$P/.env.example" >"$P/.env"
+U=$P/deploy/swarm/update.sh
+
+log "1. Trockenlauf"
+cp "$P/.env" "$TMP/env-vorher"
+"$U" --dry-run --tag "$TAG_A" || fehler "Trockenlauf scheitert"
+cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf hat .env geändert"
+[[ -z "$(docker stack ls --format '{{.Name}}' | grep -x "$STACK" || true)" ]] || fehler "Trockenlauf hat den Stack angelegt"
+[[ ! -e "$TMP/sicherungen" ]] || fehler "Trockenlauf hat gesichert"
+log "Trockenlauf ändert nichts"
+
+log "2. Erstinstallation $TAG_A"
+"$U" --tag "$TAG_A" --yes || fehler "Erstinstallation scheitert"
+grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env ohne NEWSLETTER_IMAGE_TAG=$TAG_A"
+[[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "Backup-Befehl lief nicht genau einmal"
+[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "2/2" ]] || fehler "nicht 2/2 Repliken bereit"
+log "Stack läuft: $(docker service ls --filter name=${STACK}_ --format '{{.Name}} {{.Replicas}} {{.Image}}' | tr '\n' ';')"
+
+log "3. /ready und Anmeldung bis zur Bestätigungs-Mail"
+h() { docker run --rm --network proxy "$CURL_IMAGE" -fsS "$@"; }
+h "http://${STACK}_app:8080/health" >/dev/null || fehler "/health antwortet nicht"
+h "http://${STACK}_app:8080/ready" >/dev/null || fehler "/ready antwortet nicht mit 200"
+ADRESSE="swarm-smoke-$(date +%s)@example.test"
+h -X POST -H 'content-type: application/json' -H 'origin: http://newsletter.example.test' \
+  -d "{\"email\":\"$ADRESSE\",\"einwilligung\":true}" "http://${STACK}_app:8080/api/anmelden" >/dev/null ||
+  fehler "Anmeldung abgelehnt"
+gefunden=0
+for _ in $(seq 1 60); do
+  n=$(curl -fs "$MAILPIT/api/v1/search?query=to:%22$ADRESSE%22" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["messages_count"])')
+  [[ "$n" -ge 1 ]] && { gefunden=1; break; }
+  sleep 1
+done
+[[ $gefunden == 1 ]] || fehler "keine Bestätigungs-Mail an $ADRESSE in Mailpit"
+log "Bestätigungs-Mail an $ADRESSE liegt in Mailpit"
+
+log "4. Update auf $TAG_B und Rückweg"
+"$U" --tag "$TAG_B" --yes || fehler "Update scheitert"
+grep -qx "NEWSLETTER_IMAGE_TAG_PREVIOUS=$TAG_A" "$P/.env" || fehler "Vorgänger nicht gemerkt"
+[[ "$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' ${STACK}_app)" == "$REPO:$TAG_B"* ]] ||
+  fehler "App läuft nicht auf $TAG_B"
+"$U" --rollback --yes || fehler "Rückweg scheitert"
+[[ "$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' ${STACK}_app)" == "$REPO:$TAG_A"* ]] ||
+  fehler "App nach dem Rückweg nicht auf $TAG_A"
+grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env nach dem Rückweg nicht auf $TAG_A"
+h "http://${STACK}_app:8080/ready" >/dev/null || fehler "/ready nach dem Rückweg nicht 200"
+[[ "$(wc -l <"$TMP/sicherungen")" -eq 2 ]] || fehler "Update ohne Backup"
+log "Update und Rückweg grün"
+log "SMOKE GRÜN ($ARCH)"

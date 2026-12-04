@@ -5,7 +5,7 @@ PLATFORM   ?= linux/arm64
 SMOKE_IMAGE ?= newsletter-rs:abnahme
 TEST_DB    ?= newsletter-rs-test-mariadb
 
-.PHONY: frontend test e2e bilder bilder-assistent bilder-verwaltung image image-lokal smoke image-aufraeumen
+.PHONY: frontend test e2e bilder bilder-assistent bilder-verwaltung image image-lokal smoke smoke-swarm image-aufraeumen
 
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run check && npm run build
@@ -42,6 +42,11 @@ image-lokal:
 
 smoke:
 	scripts/smoke.sh $(PLATFORM) $(SMOKE_IMAGE)
+
+# Swarm-Stack auf einem Wegwerf-Swarm (Container newsletter-rs-swarm-smoke): update.sh mit Trockenlauf,
+# Erstinstallation, Anmeldung bis zur Mail in Mailpit, Update und Rückweg.
+smoke-swarm:
+	scripts/swarm-smoke.sh $(SMOKE_IMAGE)
 
 image-aufraeumen:
 	scripts/image-lokal.sh aufraeumen
