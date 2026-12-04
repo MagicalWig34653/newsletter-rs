@@ -682,6 +682,12 @@ async fn anmeldeseite_und_falscher_passkey() {
     let csp = r.header("content-security-policy");
     assert!(csp.contains("frame-ancestors 'none'"));
     assert!(!csp.contains("unsafe-inline"), "{csp}");
+    // Nach dem Abschicken leitet der Server zum Client weiter; Browser prüfen auch dieses Ziel gegen
+    // form-action. Erlaubt ist genau der Ursprung der Rücksprungadresse dieser Anfrage.
+    assert!(
+        csp.contains("form-action 'self' https://claude.example.test;"),
+        "{csp}"
+    );
     assert!(r.body.contains("Claude"), "Name des Clients fehlt");
     assert!(r.body.contains("claude.example.test"), "Ziel fehlt");
     // Nur Passkey: kein Feld für Adresse oder Passwort, das Skript kommt als eigene Datei.

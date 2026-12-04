@@ -230,7 +230,10 @@ async fn same_origin_json(
 
 async fn security_headers(mut res: Response) -> Response {
     let h = res.headers_mut();
-    h.insert("content-security-policy", HeaderValue::from_static(CSP));
+    // Seiten dürfen eine eigene, engere oder angepasste Richtlinie setzen (OAuth-Anmeldung: form-action).
+    if !h.contains_key("content-security-policy") {
+        h.insert("content-security-policy", HeaderValue::from_static(CSP));
+    }
     h.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),

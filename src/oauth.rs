@@ -473,6 +473,28 @@ fn html_antwort(status: StatusCode, html: String) -> Response {
     r
 }
 
+/// Anmeldeseite mit Formular. Nach dem Abschicken leitet der Server zur Rücksprungadresse des Clients
+/// weiter, und Browser prüfen auch dieses Ziel gegen `form-action`; erlaubt wird deshalb zusätzlich genau
+/// deren Ursprung (geprüft in `redirect_ok`: https oder http://localhost).
+fn formular_antwort(status: StatusCode, html: String, an: &Anfrage) -> Response {
+    let mut r = html_antwort(status, html);
+    let ziel = url::Url::parse(&an.redirect_uri)
+        .map(|u| u.origin().ascii_serialization())
+        .unwrap_or_default();
+    let csp = if ziel.starts_with("http") {
+        crate::web::CSP.replace(
+            "form-action 'self';",
+            &format!("form-action 'self' {ziel};"),
+        )
+    } else {
+        crate::web::CSP.to_string()
+    };
+    if let Ok(v) = HeaderValue::from_str(&csp) {
+        r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
+    }
+    r
+}
+
 fn rahmen(title: &str, inhalt: &str) -> String {
     format!(
         "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
@@ -564,7 +586,7 @@ pub(crate) async fn authorize_get(
         return nicht_da();
     }
     match pruefe_anfrage(&a, &p).await {
-        Ok(an) => html_antwort(StatusCode::OK, formular(&a, &an, &p, None)),
+        Ok(an) => formular_antwort(StatusCode::OK, formular(&a, &an, &p, None), &an),
         Err(f) => fehler_zurueck(f, &a.adressen.issuer),
     }
 }
@@ -731,7 +753,7 @@ pub(crate) async fn authorize_post(
     let now = (a.o.clock)();
     let ip = crate::web::client_ip(&headers, peer, &a.o.trusted_proxies);
     if !a.allow_n(&format!("oauth-login {ip}"), 10, Duration::minutes(1), now) {
-        return html_antwort(
+        return formular_antwort(
             StatusCode::TOO_MANY_REQUESTS,
             formular(
                 &a,
@@ -739,6 +761,7 @@ pub(crate) async fn authorize_post(
                 &p,
                 Some("Zu viele Versuche. Bitte eine Minute warten."),
             ),
+            &an,
         );
     }
     let get = |k: &str| p.get(k).map(String::as_str).unwrap_or_default();
@@ -793,7 +816,7 @@ pub(crate) async fn authorize_post(
             q.extend(zurueck);
             weiter(&zurueck_url(&an.redirect_uri, &q))
         }
-        Ok(Err((status, text))) => html_antwort(status, formular(&a, &an, &p, Some(text))),
+        Ok(Err((status, text))) => formular_antwort(status, formular(&a, &an, &p, Some(text)), &an),
         Err(e) => fehler_zurueck(AnfrageFehler::Db(e), issuer),
     }
 }
