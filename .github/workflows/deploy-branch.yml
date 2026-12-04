@@ -26,8 +26,6 @@ jobs:
       - name: Dateien nach deploy übertragen
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           url="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           if git ls-remote --exit-code --heads "$url" deploy >/dev/null; then
             git clone --quiet --branch deploy "$url" ../deploy
@@ -44,6 +42,9 @@ jobs:
           cp deploy/branch/README.md ../deploy/README.md
           cp deploy/branch/gitignore ../deploy/.gitignore
           cd ../deploy
+          # Name im deploy-Checkout setzen (der Commit entsteht hier, nicht im Quell-Checkout).
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then echo "deploy ist aktuell"; exit 0; fi
           git commit --quiet -m "deploy: Stand von main ${GITHUB_SHA::7}"
