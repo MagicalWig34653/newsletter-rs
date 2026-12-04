@@ -89,7 +89,8 @@ angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `
   1. Mitarbeiter setzen Adressen nie ohne Bestätigungs-Mail aktiv.
   2. Gruppen „Verwaltung“ (alle Rechte) und „Adresspflege“ (`kontakte.lesen`, `.anlegen`, `.aendern`,
      `.abmelden`).
-  3. Der Link zum Festlegen bzw. Zurücksetzen des Passworts gilt 60 Minuten.
+  3. Der Link gilt 60 Minuten (entschieden für den Passwort-Link; seit der Umstellung auf Passkeys, Karte
+     37B8D811, gilt das für den Link vom Server und den Link für einen neuen Passkey).
 - **Sitzung:** Cookie `nl_verwaltung` (`HttpOnly`, `SameSite=Strict`, `Secure` bei https, Pfad
   `/verwaltung`), nur der Hash liegt in der Datenbank; Ende nach 30 min ohne Nutzung, spätestens nach 12 h.
 - **CSRF:** Jede ändernde Anfrage ist JSON, kommt vom eigenen Ursprung und trägt das Sitzungs-Token
@@ -141,4 +142,4 @@ wo eine Anrede nötig ist, „Sie“ wie auf den Leser-Seiten.
 ## 7. Nicht in diesem Schritt
 
 Adresse eines Empfängers ändern (Recht `kontakte.aendern` ist vorhanden, die Seite folgt), Einstellungen
-ändern, Zielgruppen/Verteiler, Passkeys, Löschung auf Wunsch (Konzept 4.3).
+ändern, Zielgruppen/Verteiler, Löschung auf Wunsch (Konzept 4.3).
