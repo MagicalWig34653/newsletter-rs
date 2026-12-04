@@ -11,6 +11,9 @@
 
   let { id }: { id: string } = $props();
   const neu = $derived(id === 'neu');
+  $effect(() => {
+    if (neu) app.detail = 'Neuer Entwurf';
+  });
 
   type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; getestet: boolean };
   type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[] };
@@ -31,6 +34,7 @@
     const r = await anfrage<Daten>('GET', `versaende/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       d = r.daten;
+      app.detail = d.versand.betreff;
       if (!geaendert) {
         betreff = d.versand.betreff;
         text = d.versand.text;
@@ -126,7 +130,8 @@
     {#if d}<p class="m-0 text-muted-foreground">{d.versand.zustand} · angelegt {zeit(d.versand.angelegt)}</p>{/if}
   </div>
 
-  {#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
+  <!-- Rückmeldungen zu Test und Freigabe stehen im Kasten „Test und Freigabe“ (auf dem Handy sonst außer Sicht). -->
+  {#if meldung && !(bearbeitbar && !neu && d)}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
   {#if bearbeitbar}
     <div class="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -154,6 +159,7 @@
       {#if !neu && d}
         <section class="flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="freigabe">
           <h2 id="freigabe" class="m-0 text-base">Test und Freigabe</h2>
+          {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
           <ol class="m-0 flex list-decimal flex-col gap-1 pl-5 text-sm text-muted-foreground">
             <li>Test-Mail an die eigene Adresse ({app.sitzung?.benutzer.email}) schicken und prüfen.</li>
             <li>Den sechsstelligen Code aus der Test-Mail hier eingeben.</li>

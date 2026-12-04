@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, datum } from '../api.svelte';
+  import { anfrage, app, datum, nachBereich } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Laden from '../Laden.svelte';
@@ -87,22 +87,6 @@
     await laden();
   }
 
-  const BESCHREIBUNG: Record<string, string> = {
-    'kontakte.lesen': 'Empfänger und Übersicht ansehen',
-    'kontakte.anlegen': 'Empfänger anlegen',
-    'kontakte.aendern': 'Adresse eines Empfängers ändern',
-    'kontakte.abmelden': 'Empfänger abmelden',
-    'kontakte.export': 'Empfänger exportieren',
-    'versand.lesen': 'Versände ansehen',
-    'versand.bearbeiten': 'Entwürfe bearbeiten und testen',
-    'versand.freigeben': 'Versand freigeben und anhalten',
-    'import.ausfuehren': 'Mailchimp-Import',
-    'benutzer.verwalten': 'Benutzer verwalten',
-    'gruppen.verwalten': 'Gruppen und Rechte verwalten',
-    'einstellungen.lesen': 'Einstellungen ansehen',
-    'assistent.lesen': 'Assistent: lesen',
-    'assistent.versenden': 'Assistent: Entwürfe und Versand',
-  };
 </script>
 
 <Kopf titel="Konto" text="Ihr Zugang zur Newsletter-Verwaltung." />
@@ -122,9 +106,12 @@
     {#if s.rechte.length === 0}
       <p class="text-sm text-muted-foreground">Keine. Eine Person mit Zugang zu „Personen & Rechte“ kann Ihnen eine Gruppe zuweisen.</p>
     {:else}
-      <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm">
-        {#each s.rechte as r (r)}<li>{BESCHREIBUNG[r] ?? r}</li>{/each}
-      </ul>
+      {#each nachBereich(s.rechte_namen) as [bereich, liste] (bereich)}
+        <h3 class="mt-4 mb-1 text-sm first-of-type:mt-0">{bereich}</h3>
+        <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm">
+          {#each liste as r (r.recht)}<li>{r.beschreibung}</li>{/each}
+        </ul>
+      {/each}
     {/if}
   </section>
   <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="passkeys">

@@ -9,9 +9,22 @@ export type Benutzer = {
   angelegt: string;
   eingerichtet: boolean;
   gruppen: string[];
+  /** Nur in der Benutzerliste: ob „Sperren“ angeboten wird, sonst der Grund. */
+  sperrbar?: boolean;
+  sperr_grund?: string | null;
 };
 
-export type Sitzung = { benutzer: Benutzer; rechte: string[]; csrf: string; absender: string };
+/** Ein Recht mit dem Namen, den die Oberfläche zeigt (einzige Quelle: der Server). */
+export type RechtName = { recht: string; beschreibung: string; bereich: string };
+
+/** Rechte nach Bereich gegliedert, Reihenfolge wie geliefert. */
+export function nachBereich(liste: RechtName[]): [string, RechtName[]][] {
+  const m = new Map<string, RechtName[]>();
+  for (const r of liste) m.set(r.bereich, [...(m.get(r.bereich) ?? []), r]);
+  return [...m.entries()];
+}
+
+export type Sitzung = { benutzer: Benutzer; rechte: string[]; rechte_namen: RechtName[]; csrf: string; absender: string };
 
 export type Antwort<T = Record<string, unknown>> = { status: number; daten: T; fehler: string | null };
 
@@ -23,6 +36,8 @@ class Zustand {
   hinweis = $state<string | null>(null);
   pfad = $state(location.pathname);
   suche = $state(location.search);
+  /** Name der geöffneten Einzelansicht (Betreff, Adresse) für den Pfad in der Kopfleiste. */
+  detail = $state<string | null>(null);
 
   darf(recht: string): boolean {
     return this.sitzung?.rechte.includes(recht) ?? false;
@@ -107,6 +122,7 @@ export function geheZu(p: string, ersetzen = false) {
   if (ersetzen) history.replaceState(null, '', ziel);
   else history.pushState(null, '', ziel);
   const u = new URL(ziel, location.origin);
+  if (u.pathname !== app.pfad) app.detail = null;
   app.pfad = u.pathname;
   app.suche = u.search;
   window.scrollTo({ top: 0 });
@@ -125,6 +141,7 @@ export function verweiseAbfangen(event: MouseEvent) {
 }
 
 window.addEventListener('popstate', () => {
+  if (location.pathname !== app.pfad) app.detail = null;
   app.pfad = location.pathname;
   app.suche = location.search;
 });
@@ -181,6 +198,20 @@ export function zeit(s: string | null | undefined): string {
 
 export function datum(s: string | null | undefined): string {
   return s ? nurDatum.format(alsDatum(s)) : '–';
+}
+
+const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+/** Fassung des Einwilligungstexts lesbar: „2026-12“ → „Stand Dezember 2026“. */
+export function fassung(f: string | null | undefined): string {
+  if (!f?.trim()) return '–';
+  const m = f.trim().match(/^(\d{4})-(\d{2})$/);
+  return m && +m[2] >= 1 && +m[2] <= 12 ? `Stand ${MONATE[+m[2] - 1]} ${m[1]}` : `Stand ${f.trim()}`;
+}
+
+/** Leerer Text als Strich. */
+export function oderStrich(t: string | null | undefined): string {
+  return t?.trim() ? t : '–';
 }
 
 export function zahl(n: number | null | undefined): string {

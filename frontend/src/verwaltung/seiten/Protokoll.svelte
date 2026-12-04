@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { anfrage, zeit } from '../api.svelte';
+  import { anfrage, app, href, zeit } from '../api.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
-  type Zeile = { at: string; benutzer: string | null; actor: string; action: string; object_type: string; object_id: number | null; details: string };
+  type Zeile = { at: string; benutzer: string | null; actor: string; action: string; object_type: string; object_id: number | null; objekt: string | null; details: string };
   let zeilen = $state<Zeile[] | null>(null);
   let fehler = $state<string | null>(null);
 
@@ -55,7 +55,10 @@
       <li class="flex flex-col gap-0.5 px-4 py-2.5 text-sm sm:flex-row sm:items-baseline sm:gap-4">
         <span class="shrink-0 text-xs text-muted-foreground sm:w-40">{zeit(z.at)}</span>
         <span class="min-w-0 flex-1">
-          <strong class="font-medium">{wer(z)}</strong>: {WAS[z.action] ?? z.action}{z.object_id ? ` (Nr. ${z.object_id})` : ''}{z.details ? ` – ${z.details}` : ''}
+          <strong class="font-medium">{wer(z)}</strong>: {WAS[z.action] ?? 'Sonstige Änderung'}{#if z.objekt}{z.object_type === 'campaign' ? `: „${z.objekt}“` : `: ${z.objekt}`}{/if}{z.details ? ` – ${z.details}` : ''}
+          {#if z.object_type === 'contact' && z.object_id && app.darf('kontakte.lesen')}
+            · <a class="text-brand underline-offset-2 hover:underline" href={href(`/empfaenger/${z.object_id}`)}>Empfänger ansehen</a>
+          {/if}
         </span>
       </li>
     {/each}

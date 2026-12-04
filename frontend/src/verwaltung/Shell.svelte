@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
-  import { ChevronRight, LogOut, Palette, PanelLeft, UserRound } from '@lucide/svelte';
+  import { ChevronRight, LogOut, Palette, PanelLeft, UserRound, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { abmelden, app, href, teilpfad } from './api.svelte';
   import { BEREICHE, bereichZu, sichtbar } from './navigation';
@@ -91,6 +91,12 @@
   inert={handy && !schublade}
   aria-label="Seitenleiste"
 >
+  {#if handy}
+    <!-- Sichtbares Schließen in der Schublade (Handy); die Kopfleiste liegt währenddessen unter der grauen Fläche. -->
+    <div class="mb-1 flex justify-end">
+      <Button variant="ghost" size="sm" onclick={() => (schublade = false)}><X size={18} aria-hidden="true" />Schließen</Button>
+    </div>
+  {/if}
   <a class="mb-3 flex items-center gap-2.5 rounded-lg border border-transparent px-2 py-2 hover:border-border hover:bg-muted" href={href('/')}>
     <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-brand text-sm font-semibold text-brand-foreground" aria-hidden="true">
       {name.slice(0, 1).toUpperCase()}
@@ -128,7 +134,7 @@
 </aside>
 
 {#if schublade}
-  <button type="button" class="fixed inset-x-0 top-[60px] bottom-0 z-30 bg-black/30 lg:hidden" aria-label="Navigation schließen" onclick={() => (schublade = false)}></button>
+  <button type="button" class="fixed inset-0 z-30 bg-black/40 lg:hidden" aria-label="Navigation schließen" tabindex="-1" onclick={() => (schublade = false)}></button>
 {/if}
 
 <div class="lg:ml-64" inert={handy && schublade}>
@@ -146,8 +152,14 @@
       >
       <nav class="flex min-w-0 items-center gap-1 text-sm text-muted-foreground" aria-label="Pfad">
         <span class="hidden sm:inline">Newsletter</span>
-        <ChevronRight size={14} class="hidden sm:inline" aria-hidden="true" />
-        <span class="truncate">{teil === '/konto' ? 'Konto' : (aktiv?.titel ?? titel)}</span>
+        <ChevronRight size={14} class="hidden shrink-0 sm:inline" aria-hidden="true" />
+        {#if app.detail && aktiv}
+          <a class="hidden shrink-0 hover:text-foreground sm:inline" href={href(aktiv.pfad)}>{aktiv.titel}</a>
+          <ChevronRight size={14} class="hidden shrink-0 sm:inline" aria-hidden="true" />
+          <span class="truncate text-foreground" aria-current="page">{app.detail}</span>
+        {:else}
+          <span class="truncate">{teil === '/konto' ? 'Konto' : (aktiv?.titel ?? titel)}</span>
+        {/if}
       </nav>
     </div>
     <Button variant="ghost" size="icon" aria-label="Darstellung ändern" onclick={() => (darstellung = true)}><Palette size={18} aria-hidden="true" /></Button>
