@@ -47,17 +47,6 @@ fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn hash(token: &str) -> String {
-    sha2::Sha256::digest(token.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
-fn naive(t: DateTime<Utc>) -> NaiveDateTime {
-    t.naive_utc()
-}
-
 /// Öffentliche Adressen, abgeleitet aus `NEWSLETTER_PUBLIC_URL`.
 pub(crate) struct Adressen {
     pub issuer: String,
@@ -241,7 +230,7 @@ pub(crate) async fn register(
     };
     let pool = a.o.store.pool();
     // Nie benutzte Clients nach einem Tag weg; danach eine feste Obergrenze.
-    let alt = naive(now - Duration::days(1));
+    let alt = (now - Duration::days(1)).naive_utc();
     let res = async {
         sqlx::query("DELETE FROM oauth_clients WHERE last_used_at IS NULL AND created_at < ?")
             .bind(alt)
@@ -260,7 +249,7 @@ pub(crate) async fn register(
         .bind(&id)
         .bind(&name)
         .bind(serde_json::to_string(&r.redirect_uris).unwrap_or_default())
-        .bind(naive(now))
+        .bind(now.naive_utc())
         .execute(pool)
         .await?;
         Ok::<_, sqlx::Error>(Some(id))
@@ -454,14 +443,6 @@ fn fehler_zurueck(f: AnfrageFehler, issuer: &str) -> Response {
     }
 }
 
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
-}
-
 fn html_antwort(status: StatusCode, html: String) -> Response {
     let mut r = (status, Html(html)).into_response();
     let h = r.headers_mut();
@@ -503,12 +484,18 @@ fn rahmen(title: &str, inhalt: &str) -> String {
          <link rel=\"stylesheet\" href=\"/oauth/stil.css\"></head>\
          <body><main class=\"oauth\"><p class=\"marke\">Newsletter-Verwaltung</p>\
          <section class=\"karte\"><h1>{t}</h1>{inhalt}</section></main></body></html>",
-        t = esc(title)
+        t = crate::hilfe::html_escape(title)
     )
 }
 
 fn seite(status: StatusCode, title: &str, text: &str) -> Response {
-    html_antwort(status, rahmen(title, &format!("<p>{}</p>", esc(text))))
+    html_antwort(
+        status,
+        rahmen(
+            title,
+            &format!("<p>{}</p>", crate::hilfe::html_escape(text)),
+        ),
+    )
 }
 
 fn scope_text(s: &str) -> &'static str {
@@ -533,7 +520,7 @@ fn formular(a: &App, an: &Anfrage, p: &HashMap<String, String>, fehler: Option<&
     };
     let rechte: String = gewuenscht
         .iter()
-        .map(|s| format!("<li>{}</li>", esc(scope_text(s))))
+        .map(|s| format!("<li>{}</li>", crate::hilfe::html_escape(scope_text(s))))
         .collect();
     let verborgen: String = [
         "response_type",
@@ -547,12 +534,21 @@ fn formular(a: &App, an: &Anfrage, p: &HashMap<String, String>, fehler: Option<&
     ]
     .iter()
     .filter_map(|k| {
-        p.get(*k)
-            .map(|v| format!("<input type=\"hidden\" name=\"{k}\" value=\"{}\">", esc(v)))
+        p.get(*k).map(|v| {
+            format!(
+                "<input type=\"hidden\" name=\"{k}\" value=\"{}\">",
+                crate::hilfe::html_escape(v)
+            )
+        })
     })
     .collect();
     let fehler = fehler
-        .map(|f| format!("<p class=\"fehler\" role=\"alert\">{}</p>", esc(f)))
+        .map(|f| {
+            format!(
+                "<p class=\"fehler\" role=\"alert\">{}</p>",
+                crate::hilfe::html_escape(f)
+            )
+        })
         .unwrap_or_default();
     rahmen(
         "Assistent verbinden",
@@ -575,8 +571,8 @@ fn formular(a: &App, an: &Anfrage, p: &HashMap<String, String>, fehler: Option<&
              Ablehnen</button>\
              </form>\
              <script src=\"/oauth/passkey.js\"></script>",
-            name = esc(&an.client.name),
-            absender = esc(&a.o.sender_name),
+            name = crate::hilfe::html_escape(&an.client.name),
+            absender = crate::hilfe::html_escape(&a.o.sender_name),
             SCHLUESSEL = SCHLUESSEL,
         ),
     )
@@ -809,14 +805,14 @@ pub(crate) async fn authorize_post(
         let code = crate::links::new_token();
         let pool = store.pool();
         sqlx::query("DELETE FROM oauth_codes WHERE expires_at < ?")
-            .bind(naive(now - Duration::days(1)))
+            .bind((now - Duration::days(1)).naive_utc())
             .execute(pool)
             .await?;
         sqlx::query(
             "INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, \
              resource, scope, family_id, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(hash(&code))
+        .bind(crate::hilfe::sha256_hex(code.as_bytes()))
         .bind(&an.client.id)
         .bind(uid)
         .bind(&an.redirect_uri)
@@ -824,11 +820,11 @@ pub(crate) async fn authorize_post(
         .bind(&a.adressen.resource)
         .bind(scopes.join(" "))
         .bind(crate::links::new_token())
-        .bind(naive(now + Duration::minutes(CODE_TTL_MIN)))
+        .bind((now + Duration::minutes(CODE_TTL_MIN)).naive_utc())
         .execute(pool)
         .await?;
         sqlx::query("UPDATE users SET last_login_at = ? WHERE id = ?")
-            .bind(naive(now))
+            .bind(now.naive_utc())
             .bind(uid)
             .execute(pool)
             .await?;
@@ -866,7 +862,7 @@ async fn familie_sperren(
     sqlx::query(
         "UPDATE oauth_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL",
     )
-    .bind(naive(now))
+    .bind(now.naive_utc())
     .bind(family)
     .execute(store.pool())
     .await?;
@@ -886,7 +882,7 @@ async fn ausstellen(
     let refresh = crate::links::new_token();
     let pool = a.o.store.pool();
     sqlx::query("DELETE FROM oauth_tokens WHERE expires_at < ?")
-        .bind(naive(now - Duration::days(1)))
+        .bind((now - Duration::days(1)).naive_utc())
         .execute(pool)
         .await?;
     for (t, kind, ende) in [
@@ -897,20 +893,20 @@ async fn ausstellen(
             "INSERT INTO oauth_tokens (token_hash, kind, family_id, client_id, user_id, resource, scope, \
              created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(hash(t))
+        .bind(crate::hilfe::sha256_hex(t.as_bytes()))
         .bind(kind)
         .bind(family)
         .bind(client)
         .bind(user)
         .bind(&a.adressen.resource)
         .bind(scope)
-        .bind(naive(now))
-        .bind(naive(ende))
+        .bind(now.naive_utc())
+        .bind(ende.naive_utc())
         .execute(pool)
         .await?;
     }
     sqlx::query("UPDATE oauth_clients SET last_used_at = ? WHERE id = ?")
-        .bind(naive(now))
+        .bind(now.naive_utc())
         .bind(client)
         .execute(pool)
         .await?;
@@ -968,7 +964,7 @@ async fn code_tausch(a: &App, p: &HashMap<String, String>, now: DateTime<Utc>) -
     let get = |k: &str| p.get(k).map(String::as_str).unwrap_or_default();
     let store = &a.o.store;
     let pool = store.pool();
-    let h = hash(get("code"));
+    let h = crate::hilfe::sha256_hex(get("code").as_bytes());
     let Some(row) = sqlx::query(
         "SELECT client_id, user_id, redirect_uri, code_challenge, resource, scope, family_id, \
          expires_at, used_at FROM oauth_codes WHERE code_hash = ?",
@@ -983,7 +979,7 @@ async fn code_tausch(a: &App, p: &HashMap<String, String>, now: DateTime<Utc>) -
     // Genau einmal verbrauchen; ein zweiter Tausch sperrt, was aus dem ersten entstanden ist.
     let n =
         sqlx::query("UPDATE oauth_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL")
-            .bind(naive(now))
+            .bind(now.naive_utc())
             .bind(&h)
             .execute(pool)
             .await?
@@ -1000,7 +996,7 @@ async fn code_tausch(a: &App, p: &HashMap<String, String>, now: DateTime<Utc>) -
     let challenge: String = row.get("code_challenge");
     let verifier = get("code_verifier");
     let resource = get("resource");
-    if expires < naive(now)
+    if expires < now.naive_utc()
         || row.get::<String, _>("client_id") != get("client_id")
         || row.get::<String, _>("redirect_uri") != get("redirect_uri")
         || (!resource.is_empty() && resource != row.get::<String, _>("resource"))
@@ -1036,7 +1032,7 @@ async fn erneuern(
 ) -> TokenErgebnis {
     let store = &a.o.store;
     let pool = store.pool();
-    let h = hash(token);
+    let h = crate::hilfe::sha256_hex(token.as_bytes());
     let Some(row) = sqlx::query(
         "SELECT family_id, client_id, user_id, scope, expires_at, used_at, revoked_at \
          FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh'",
@@ -1064,13 +1060,13 @@ async fn erneuern(
         );
         return Ok(Err(("invalid_grant", "Refresh-Token schon benutzt")));
     }
-    if row.get::<NaiveDateTime, _>("expires_at") < naive(now) {
+    if row.get::<NaiveDateTime, _>("expires_at") < now.naive_utc() {
         return Ok(Err(("invalid_grant", "Refresh-Token abgelaufen")));
     }
     let n = sqlx::query(
         "UPDATE oauth_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL",
     )
-    .bind(naive(now))
+    .bind(now.naive_utc())
     .bind(&h)
     .execute(pool)
     .await?
@@ -1110,7 +1106,7 @@ pub(crate) async fn revoke(State(a): St, body: Bytes) -> Response {
     let client = p.get("client_id").map(String::as_str).unwrap_or_default();
     let now = (a.o.clock)();
     let row = sqlx::query("SELECT family_id, client_id FROM oauth_tokens WHERE token_hash = ?")
-        .bind(hash(token))
+        .bind(crate::hilfe::sha256_hex(token.as_bytes()))
         .fetch_optional(a.o.store.pool())
         .await;
     match row {
@@ -1174,13 +1170,13 @@ async fn pruefe_token(
         "SELECT user_id, scope, resource, expires_at FROM oauth_tokens \
          WHERE token_hash = ? AND kind = 'access' AND revoked_at IS NULL",
     )
-    .bind(hash(t))
+    .bind(crate::hilfe::sha256_hex(t.as_bytes()))
     .fetch_optional(a.o.store.pool())
     .await?;
     let Some(row) = row else {
         return Ok(Err(true));
     };
-    if row.get::<NaiveDateTime, _>("expires_at") < naive(now)
+    if row.get::<NaiveDateTime, _>("expires_at") < now.naive_utc()
         || row.get::<String, _>("resource") != a.adressen.resource
     {
         return Ok(Err(true));

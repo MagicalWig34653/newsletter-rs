@@ -120,11 +120,6 @@ pub struct Protokollzeile {
     pub details: String,
 }
 
-fn sha(token: &str) -> String {
-    use sha2::{Digest, Sha256};
-    crate::versand::hex(&Sha256::digest(token.as_bytes()))
-}
-
 const SELECT_BENUTZER: &str = "SELECT u.id, u.email, u.name, u.disabled_at IS NOT NULL AS gesperrt, u.last_login_at, \
      u.created_at, EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id) AS gesetzt, \
      COALESCE((SELECT GROUP_CONCAT(g.name ORDER BY g.name SEPARATOR '\\n') FROM user_group_members m \
@@ -324,7 +319,7 @@ async fn link_eintragen(
         "INSERT INTO setup_links (user_id, token_hash, expires_at, requested_ip) VALUES (?, ?, ?, ?)",
     )
     .bind(user_id)
-    .bind(sha(&token))
+    .bind(crate::hilfe::sha256_hex(token.as_bytes()))
     .bind(millis(now + ttl))
     .bind(ip)
     .execute(&mut **tx)
@@ -629,7 +624,7 @@ pub async fn sitzung_anlegen(
         "INSERT INTO sessions (user_id, token_hash, csrf, created_at, last_seen, expires_at, ip) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(user_id)
-    .bind(sha(&token))
+    .bind(crate::hilfe::sha256_hex(token.as_bytes()))
     .bind(&csrf)
     .bind(millis(now))
     .bind(millis(now))
@@ -659,7 +654,7 @@ pub async fn sitzung(
         "SELECT s.id, s.user_id, s.csrf, s.last_seen, s.expires_at FROM sessions s \
          JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.disabled_at IS NULL",
     )
-    .bind(sha(token))
+    .bind(crate::hilfe::sha256_hex(token.as_bytes()))
     .fetch_optional(st.pool())
     .await?;
     let Some((sid, uid, csrf, last, exp)) = row else {
@@ -687,7 +682,7 @@ pub async fn sitzung(
 
 pub async fn sitzung_beenden(st: &Store, token: &str) -> Result<(), StoreError> {
     sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
-        .bind(sha(token))
+        .bind(crate::hilfe::sha256_hex(token.as_bytes()))
         .execute(st.pool())
         .await?;
     Ok(())
@@ -752,7 +747,7 @@ pub async fn link_pruefen(
         "SELECT l.id, l.user_id, l.expires_at FROM setup_links l JOIN users u ON u.id = l.user_id \
          WHERE l.token_hash = ? AND l.used_at IS NULL AND u.disabled_at IS NULL",
     )
-    .bind(sha(token))
+    .bind(crate::hilfe::sha256_hex(token.as_bytes()))
     .fetch_optional(st.pool())
     .await?;
     match row {
@@ -776,7 +771,7 @@ pub async fn einrichten(
         "SELECT l.id, l.user_id, l.expires_at FROM setup_links l JOIN users u ON u.id = l.user_id \
          WHERE l.token_hash = ? AND l.used_at IS NULL AND u.disabled_at IS NULL FOR UPDATE",
     )
-    .bind(sha(token))
+    .bind(crate::hilfe::sha256_hex(token.as_bytes()))
     .fetch_optional(&mut *tx)
     .await?;
     let (lid, uid, exp) = row.ok_or(StoreError::NotFound)?;

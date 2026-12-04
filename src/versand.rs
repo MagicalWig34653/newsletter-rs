@@ -427,12 +427,7 @@ pub fn fingerprint(c: &Campaign) -> String {
         h.update((teil.len() as u64).to_be_bytes());
         h.update(teil.as_bytes());
     }
-    hex(&h.finalize())
-}
-
-/// Kleinbuchstaben-Hex.
-pub fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
+    crate::hilfe::hex(&h.finalize())
 }
 
 /// Kurzer Code aus einem Fingerabdruck.
@@ -553,7 +548,7 @@ fn hinweis_kasten(hinweis: &str) -> String {
          margin:0 0 24px;font-family:sans-serif;font-size:15px;line-height:1.5\">{}</div>",
         hinweis
             .lines()
-            .map(|l| l.replace('&', "&amp;").replace('<', "&lt;"))
+            .map(crate::hilfe::html_escape)
             .collect::<Vec<_>>()
             .join("<br>")
     )

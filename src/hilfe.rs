@@ -7,13 +7,17 @@ pub fn hex(b: &[u8]) -> String {
 
 /// SHA-256 als Kleinbuchstaben-Hex.
 pub fn sha256_hex(daten: &[u8]) -> String {
-    let _ = daten;
-    todo!()
+    use sha2::{Digest, Sha256};
+    hex(&Sha256::digest(daten))
 }
 
 /// Maskiert Text für HTML (Inhalt und Attribute in `"` oder `'`).
 pub fn html_escape(s: &str) -> String {
-    s.to_string()
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 #[cfg(test)]

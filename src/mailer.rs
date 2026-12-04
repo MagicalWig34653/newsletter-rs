@@ -133,8 +133,8 @@ pub fn campaign_mail(
         let fuss = format!(
             "<hr style=\"border:none;border-top:1px solid #cccccc;margin:32px 0 16px\">\
              <p style=\"font-size:13px;color:#666666\">{} <a href=\"{}\">Newsletter abbestellen</a></p>",
-            escape(&grund),
-            escape(&link)
+            crate::hilfe::html_escape(&grund),
+            crate::hilfe::html_escape(&link)
         );
         match h.to_ascii_lowercase().rfind("</body>") {
             Some(i) => format!("{}{fuss}{}", &h[..i], &h[i..]),
@@ -148,13 +148,6 @@ pub fn campaign_mail(
         headers,
         html,
     }
-}
-
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 /// Kopfzeilen, die der Mailer selbst setzt und die nicht überschrieben werden dürfen.

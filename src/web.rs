@@ -188,7 +188,7 @@ pub fn router(o: Options) -> Router {
         .route("/thema.css", get(theme_css))
         .merge(api_routes)
         .merge(mcp_routes)
-        .merge(crate::verwaltung::routes(app.clone()))
+        .merge(crate::verwaltung::routes())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
