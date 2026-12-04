@@ -233,7 +233,7 @@ for (const modus of Object.keys(modi)) {
       await p.goto(`${BASE}/verwaltung${pfad === '/' ? '' : pfad}`);
       await h1(p, titel);
       if (name === 'import') {
-        await p.getByLabel('Angemeldete (subscribed)').setInputFiles(join(FIXTURES, 'angemeldet.csv'));
+        await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles(join(FIXTURES, 'audience_export.zip'));
         await p.getByRole('button', { name: 'Probelauf' }).click();
         await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
       }

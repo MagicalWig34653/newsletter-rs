@@ -437,7 +437,11 @@ fn zip_aus_mailchimp_wird_direkt_gelesen() {
     let je: Vec<(Art, u64)> = e.dateien.iter().map(|g| (g.art, g.gelesen)).collect();
     assert_eq!(
         je,
-        [(Art::Angemeldet, 3), (Art::Abgemeldet, 1), (Art::Bereinigt, 1)]
+        [
+            (Art::Angemeldet, 3),
+            (Art::Abgemeldet, 1),
+            (Art::Bereinigt, 1)
+        ]
     );
     assert_eq!(
         e.dateien[0].datei,
@@ -452,7 +456,10 @@ fn zip_aus_mailchimp_wird_direkt_gelesen() {
     // Nie angemeldete und SMS-Daten werden nicht übernommen, aber genannt.
     let aus = e.ausgelassen.join("\n");
     assert_eq!(e.ausgelassen.len(), 2, "{aus}");
-    assert!(aus.contains("nonsubscribed_email_audience_export_"), "{aus}");
+    assert!(
+        aus.contains("nonsubscribed_email_audience_export_"),
+        "{aus}"
+    );
     assert!(aus.contains("SMS/"), "{aus}");
 }
 
@@ -475,22 +482,19 @@ fn zip_fehler_sind_verstaendlich() {
     kaputt[120] ^= 0xff;
     assert!(import::zip_lesen("x.zip", &kaputt, BERLIN).is_err());
     for n in 0..EXPORT_ZIP.len() {
-        assert!(import::zip_lesen("x.zip", &EXPORT_ZIP[..n], BERLIN).is_err(), "{n}");
+        assert!(
+            import::zip_lesen("x.zip", &EXPORT_ZIP[..n], BERLIN).is_err(),
+            "{n}"
+        );
     }
 }
 
 #[test]
 fn datei_im_falschen_feld_wird_abgelehnt() {
-    let ab = b"Email Address,UNSUB_TIME\nfalsch@example.test,2025-01-01 10:00:00\n";
-    let rein = b"Email Address,CLEAN_TIME\nfalsch@example.test,2025-01-01 10:00:00\n";
-    for (art, daten) in [
-        (Art::Angemeldet, &ab[..]),
-        (Art::Angemeldet, &rein[..]),
-        (Art::Abgemeldet, &rein[..]),
-        (Art::Bereinigt, &ab[..]),
-    ] {
-        let f = import::lesen(art, "d.csv", daten, BERLIN).unwrap_err();
-        assert!(f.contains("d.csv") && f.contains("_TIME"), "{art:?}: {f}");
+    for spalte in ["UNSUB_TIME", "CLEAN_TIME"] {
+        let daten = format!("Email Address,{spalte}\nfalsch@example.test,2025-01-01 10:00:00\n");
+        let f = import::lesen(Art::Angemeldet, "d.csv", daten.as_bytes(), BERLIN).unwrap_err();
+        assert!(f.contains("d.csv") && f.contains(spalte), "{f}");
     }
 }
 
@@ -503,7 +507,10 @@ fn kopfzeile_deutsch_und_fehlende_pflichtspalte() {
     }
     let daten = b"Mail;Vorname\nx@example.test;X\n";
     let f = import::lesen(Art::Angemeldet, "d.csv", daten, BERLIN).unwrap_err();
-    assert!(f.contains("Email Address") && f.contains("Mail;Vorname"), "{f}");
+    assert!(
+        f.contains("Email Address") && f.contains("Mail;Vorname"),
+        "{f}"
+    );
     // Ohne Kopfzeile steht oben eine Adresse: sie erscheint nicht in der Meldung.
     let daten = b"geheim@example.test,X\n";
     let f = import::lesen(Art::Angemeldet, "d.csv", daten, BERLIN).unwrap_err();

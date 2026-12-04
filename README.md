@@ -199,15 +199,21 @@ Die Werte oben sind neutrale Beispiele; die passenden Grenzen hängen vom Postau
 Bestehende Kontakte lassen sich aus dem CSV-Export von Mailchimp übernehmen. Der Import verschickt **keine**
 Mails (weder Bestätigung noch Willkommen) und braucht nur `DATABASE_URL`.
 
-**Exportieren:** In Mailchimp unter *Audience → All contacts → Export Audience* den Export anfordern und das
-ZIP entpacken. Es enthält bis zu drei CSV-Dateien: angemeldete (subscribed), abgemeldete (unsubscribed) und
-bereinigte (cleaned, dauerhaft unzustellbare) Kontakte.
+**Exportieren:** In Mailchimp unter *Audience → Export audience → Export CSV* den Export anfordern. Heraus
+kommt ein ZIP mit je einer CSV-Datei pro Status: `subscribed_email_audience_export_….csv` (angemeldet),
+`unsubscribed_…` (abgemeldet), `cleaned_…` (bereinigt, dauerhaft unzustellbar) und gegebenenfalls
+`nonsubscribed_…`. Der Klickweg samt Probelauf steht in der
+[Deploy-Anleitung, Schritt 8](docs/deploy-anleitung.md#8-kontakte-aus-mailchimp-importieren).
 
 ```sh
-newsletter import mailchimp --angemeldet subscribed.csv --abgemeldet unsubscribed.csv --bereinigt cleaned.csv \
+newsletter import mailchimp --zip export.zip \
   [--zeitzone Europe/Berlin] [--einwilligung-version mailchimp-import] \
   [--ohne-bestaetigung uebernehmen|ueberspringen] [--json] [--ausfuehren]
 ```
+
+Das ZIP wird nicht entpackt; auch die Verwaltung (*Import*) nimmt es direkt an. `nonsubscribed_…` und SMS-Daten
+werden nicht übernommen und im Bericht genannt; ein CSV, das sich keiner Art zuordnen lässt, bricht ab. Statt
+des ZIPs gehen die entpackten Dateien einzeln: `--angemeldet CSV --abgemeldet CSV --bereinigt CSV`.
 
 Jede Datei ist optional, mindestens eine ist nötig. **Ohne `--ausfuehren` ist es ein Trockenlauf**: nichts wird
 gespeichert, es kommt nur der Bericht. Mit `--ausfuehren` läuft alles in einer Transaktion – alles oder
@@ -215,7 +221,8 @@ nichts. Eine Datei, die sich nicht lesen lässt (z. B. falsche Spaltenzahl), bri
 Datei und Zeilennummer und einem Exit-Code ≠ 0 ab.
 
 **Lesen:** Spalten werden über ihren Namen gefunden (Groß-/Kleinschreibung egal); Pflicht ist nur
-`Email Address`, fehlende und unbekannte Spalten sind in Ordnung. BOM, CRLF und Felder in Anführungszeichen
+`Email Address` (auch `E-Mail-Adresse`), fehlende und unbekannte Spalten sind in Ordnung. Eine Datei mit
+`UNSUB_TIME` oder `CLEAN_TIME` wird nicht als Angemeldete angenommen. BOM, CRLF und Felder in Anführungszeichen
 mit Kommas oder Zeilenumbrüchen werden verarbeitet. Zeitangaben (`YYYY-MM-DD HH:MM:SS`) gelten in der Zeitzone
 aus `--zeitzone` (Standard UTC) und werden in UTC gespeichert.
 

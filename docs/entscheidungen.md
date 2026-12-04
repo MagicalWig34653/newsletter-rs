@@ -60,3 +60,17 @@ Grund: Ein Assistent kann die Bytes eines Chat-Bildes nicht verlässlich als Wer
 - **Domain und Ursprung** kommen aus `NEWSLETTER_PUBLIC_URL` (überschreibbar mit `NEWSLETTER_PASSKEY_RP_ID` und
   `NEWSLETTER_PASSKEY_ORIGIN`). Ohne `https://` und Namen (außer `localhost`) sind Passkeys aus, das Programm
   warnt beim Start. Grund: Browser lassen Passkeys nur so zu; Tests laufen deshalb unter `http://localhost`.
+
+## 2026-12-04 – Mailchimp-Import nimmt das Export-ZIP direkt (Karte 8511A5E2)
+
+- **ZIP in derselben Importlösung** (`import::zip_lesen`, genutzt von `import mailchimp --zip` und der Seite
+  *Import*), die Art folgt aus dem Dateinamen. Grund: Der Export kommt als ZIP; Entpacken und Zuordnen von Hand
+  ist eine Fehlerquelle.
+- **Kleiner eigener ZIP-Leser mit `flate2`** (war schon im Abhängigkeitsbaum) statt des Crates `zip`. Grund:
+  `zip` bringt mehrere neue Crates mit; gebraucht werden nur Inhaltsverzeichnis, Deflate und Prüfsumme.
+- **Unbekanntes CSV im ZIP bricht ab**, `nonsubscribed_…` und SMS werden genannt, aber nicht übernommen.
+  Grund: Nichts fehlt unbemerkt, und niemand wird ohne Anmeldung angeschrieben.
+- **`UNSUB_TIME`/`CLEAN_TIME` im Feld der Angemeldeten wird abgelehnt.** Grund: Sonst würden Abgemeldete wieder
+  angeschrieben.
+- **Der Assistent (`import_mailchimp`) bleibt bei einzelnen CSV-Dateien.** Grund: Für den ersten Versand
+  genügen Verwaltung und Unterkommando.

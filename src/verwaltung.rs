@@ -14,6 +14,7 @@ use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
+use base64::Engine;
 use chrono::NaiveDateTime;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -1399,7 +1400,29 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         }
     };
     let mut gelesen = vec![];
+    let mut ausgelassen = vec![];
     for d in &b.dateien {
+        let name: String = d
+            .name
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(100)
+            .collect();
+        // Das ZIP ist binär und kommt deshalb als Base64.
+        if d.art == "zip" {
+            let export = base64::engine::general_purpose::STANDARD
+                .decode(&d.inhalt)
+                .map_err(|_| format!("{name}: Datei nicht lesbar"))
+                .and_then(|daten| import::zip_lesen(&name, &daten, tz));
+            match export {
+                Ok(e) => {
+                    gelesen.extend(e.dateien);
+                    ausgelassen.extend(e.ausgelassen);
+                }
+                Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+            }
+            continue;
+        }
         let art = match d.art.as_str() {
             "angemeldet" => import::Art::Angemeldet,
             "abgemeldet" => import::Art::Abgemeldet,
@@ -1411,12 +1434,6 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 );
             }
         };
-        let name: String = d
-            .name
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(100)
-            .collect();
         match import::lesen(art, &name, d.inhalt.as_bytes(), tz) {
             Ok(g) => gelesen.push(g),
             Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
@@ -1428,7 +1445,8 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         ausfuehren: b.ausfuehren,
     };
     match import::importieren(&a.o.store, gelesen, &opt, (a.o.clock)()).await {
-        Ok(bericht) => {
+        Ok(mut bericht) => {
+            bericht.ausgelassen = ausgelassen;
             if b.ausfuehren {
                 let neu: u64 = bericht.neu.values().sum();
                 let ge: u64 = bericht.geaendert.values().sum();

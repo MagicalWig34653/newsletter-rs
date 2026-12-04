@@ -4,8 +4,9 @@
   import Kopf from '../Kopf.svelte';
   import Meldung from '../Meldung.svelte';
 
-  type Art = 'angemeldet' | 'abgemeldet' | 'bereinigt';
+  type Art = 'zip' | 'angemeldet' | 'abgemeldet' | 'bereinigt';
   const ARTEN: { id: Art; titel: string; hinweis: string }[] = [
+    { id: 'zip', titel: 'ZIP-Datei aus Mailchimp', hinweis: 'Alle Kontakte auf einmal, nicht entpackt' },
     { id: 'angemeldet', titel: 'Angemeldete (subscribed)', hinweis: 'Datei „subscribed_…csv“ aus dem Mailchimp-Export' },
     { id: 'abgemeldet', titel: 'Abgemeldete (unsubscribed)', hinweis: 'Datei „unsubscribed_…csv“' },
     { id: 'bereinigt', titel: 'Bereinigte (cleaned)', hinweis: 'Datei „cleaned_…csv“' },
@@ -24,6 +25,7 @@
     aktiv_geblieben: number;
     uebersprungen: Hinweis[];
     leer_gelassen: Hinweis[];
+    ausgelassen: string[];
     text: string;
   };
 
@@ -42,13 +44,21 @@
     bericht = null;
   }
 
+  // Das ZIP ist binär: als Base64 schicken, in Stücken wegen der Argumentgrenze von fromCharCode.
+  async function base64(f: File) {
+    const b = new Uint8Array(await f.arrayBuffer());
+    let s = '';
+    for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+
   async function lauf(ausfuehren: boolean) {
     laeuft = true;
     fehler = null;
     const liste = await Promise.all(
       (Object.entries(dateien) as [Art, File | undefined][])
         .filter((e): e is [Art, File] => !!e[1])
-        .map(async ([art, f]) => ({ art, name: f.name, inhalt: await f.text() })),
+        .map(async ([art, f]) => ({ art, name: f.name, inhalt: art === 'zip' ? await base64(f) : await f.text() })),
     );
     const r = await anfrage<Bericht>('POST', 'import', { dateien: liste, zeitzone, ohne_bestaetigung_ueberspringen: ohneBestaetigung, ausfuehren });
     laeuft = false;
@@ -72,13 +82,14 @@
 <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
   <section class="flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="dateien">
     <h2 id="dateien" class="m-0 text-base">1. Dateien wählen</h2>
+    <p class="m-0 text-sm text-muted-foreground">Am einfachsten: das ZIP aus Mailchimp so wählen, wie es heruntergeladen wurde. Sonst die einzelnen CSV-Dateien.</p>
     {#each ARTEN as a (a.id)}
       <div class="flex flex-col gap-1.5">
         <label for="datei-{a.id}" class="text-sm font-medium">{a.titel}</label>
         <input
           id="datei-{a.id}"
           type="file"
-          accept=".csv,text/csv"
+          accept={a.id === 'zip' ? '.zip,application/zip' : '.csv,text/csv'}
           class="block w-full rounded-lg border border-input text-sm file:mr-3 file:h-10 file:border-0 file:border-r file:bg-muted file:px-3 file:text-sm file:font-medium"
           aria-describedby="datei-{a.id}-hinweis"
           onchange={(e) => gewaehlt(a.id, e)}
@@ -123,6 +134,12 @@
         <h3 class="mt-5 text-sm">Änderungen</h3>
         <ul class="m-0 mt-1 pl-5 text-sm">
           {#each Object.entries(bericht.geaendert) as [k, v] (k)}<li>{wechsel(k)}: {zahl(v)}</li>{/each}
+        </ul>
+      {/if}
+      {#if bericht.ausgelassen.length}
+        <h3 class="mt-5 text-sm">Nicht übernommen</h3>
+        <ul class="m-0 mt-1 pl-5 text-sm break-words">
+          {#each bericht.ausgelassen as d (d)}<li>{d}</li>{/each}
         </ul>
       {/if}
       {#if bericht.uebersprungen.length}
