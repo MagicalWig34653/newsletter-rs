@@ -703,6 +703,18 @@ async fn anmeldeseite_und_falscher_passkey() {
     assert_eq!(js.status, StatusCode::OK);
     assert!(js.header("content-type").starts_with("text/javascript"));
     assert!(js.body.contains("navigator.credentials.get"));
+    // Gestaltet wie die Anmeldung der Verwaltung (Karte, Knöpfe, hell und dunkel); eigene Datei wegen CSP.
+    assert!(
+        r.body
+            .contains("<link rel=\"stylesheet\" href=\"/oauth/stil.css\">")
+    );
+    assert!(r.body.contains("class=\"karte\""), "Karte fehlt");
+    assert!(r.body.contains("class=\"primaer\""), "Hauptknopf fehlt");
+    let stil = e.get("/oauth/stil.css").await;
+    assert_eq!(stil.status, StatusCode::OK);
+    assert!(stil.header("content-type").starts_with("text/css"));
+    assert!(stil.body.contains("prefers-color-scheme: dark"));
+    assert!(stil.body.contains(".karte"));
     // Optionen nur vom eigenen Ursprung.
     let r = e
         .send(

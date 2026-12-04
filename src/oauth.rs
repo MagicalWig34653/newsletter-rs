@@ -500,8 +500,9 @@ fn rahmen(title: &str, inhalt: &str) -> String {
         "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"color-scheme\" content=\"light dark\"><title>{t}</title>\
-         <link rel=\"stylesheet\" href=\"/thema.css\"></head>\
-         <body><main class=\"oauth\"><h1>{t}</h1>{inhalt}</main></body></html>",
+         <link rel=\"stylesheet\" href=\"/oauth/stil.css\"></head>\
+         <body><main class=\"oauth\"><p class=\"marke\">Newsletter-Verwaltung</p>\
+         <section class=\"karte\"><h1>{t}</h1>{inhalt}</section></main></body></html>",
         t = esc(title)
     )
 }
@@ -559,21 +560,24 @@ fn formular(a: &App, an: &Anfrage, p: &HashMap<String, String>, fehler: Option<&
             "<p><strong>{name}</strong> möchte im Newsletter von {absender} für Sie arbeiten. \
              Danach geht es zurück zu <strong>{ziel}</strong>.</p>\
              <p>Erlaubt wird nur, was Ihre Benutzergruppe darf:</p><ul>{rechte}</ul>\
-             <p>Den Namen der Anwendung hat sie selbst angegeben. Verbinden Sie nur, wenn Sie das gerade \
-             selbst angestoßen haben.</p>{fehler}\
+             <p class=\"hinweis\">Den Namen der Anwendung hat sie selbst angegeben. Verbinden Sie nur, wenn \
+             Sie das gerade selbst angestoßen haben.</p>{fehler}\
              <p class=\"fehler\" role=\"alert\" id=\"passkey-meldung\"></p>\
              <form method=\"post\" action=\"/oauth/authorize\" id=\"passkey-form\">{verborgen}\
              <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
              <input type=\"hidden\" name=\"passkey\" value=\"\">\
-             <button type=\"button\" id=\"passkey-knopf\">Mit Passkey anmelden und verbinden</button>\
+             <button type=\"button\" id=\"passkey-knopf\" class=\"primaer\">{SCHLUESSEL}\
+             Mit Passkey anmelden und verbinden</button>\
              <noscript><p>Für die Anmeldung mit Passkey braucht diese Seite JavaScript.</p></noscript>\
              </form>\
              <form method=\"post\" action=\"/oauth/authorize\">{verborgen}\
-             <button type=\"submit\" name=\"entscheidung\" value=\"ablehnen\">Ablehnen</button>\
+             <button type=\"submit\" name=\"entscheidung\" value=\"ablehnen\" class=\"zweitrangig\">\
+             Ablehnen</button>\
              </form>\
              <script src=\"/oauth/passkey.js\"></script>",
             name = esc(&an.client.name),
             absender = esc(&a.o.sender_name),
+            SCHLUESSEL = SCHLUESSEL,
         ),
     )
 }
@@ -618,6 +622,28 @@ async fn anmelden(a: &App, passkey: &str, now: DateTime<Utc>) -> Result<Option<u
 }
 
 /// Skript der Anmeldeseite (eigene Datei, weil die Inhaltsrichtlinie keine eingebetteten Skripte erlaubt).
+/// Schlüssel-Symbol wie auf der Anmeldeseite der Verwaltung (Lucide „key-round“).
+const SCHLUESSEL: &str = "<svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" \
+     fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\
+     <path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 \
+     1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/>\
+     <circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/></svg>";
+
+/// Gestaltung der OAuth-Seiten wie die Anmeldung der Verwaltung (Karte, Knöpfe, hell und dunkel).
+/// Eigene Datei, weil die CSP eingebettete Stile verbietet.
+const STIL_CSS: &str = include_str!("oauth.css");
+
+pub(crate) async fn stil_css() -> Response {
+    let mut r = STIL_CSS.into_response();
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/css; charset=utf-8"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    r
+}
+
 const PASSKEY_JS: &str = r#"(function(){
 var f=document.getElementById('passkey-form'),k=document.getElementById('passkey-knopf'),m=document.getElementById('passkey-meldung');
 if(!f||!k)return;
