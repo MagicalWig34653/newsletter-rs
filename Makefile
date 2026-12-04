@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung image image-lokal smoke smoke-swarm image-aufraeumen
+.PHONY: frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen
 
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run check && npm run build
@@ -38,6 +38,10 @@ bilder: frontend
 # Verwalter-Oberfläche: alle Seiten hell/dunkel, Desktop/Handy nach docs/bilder/verwaltung/.
 bilder-verwaltung: frontend
 	scripts/bilder-verwaltung.sh
+
+# Konzept der Verwalter-Oberfläche als PDF (docs/konzept/verwaltung.pdf), ohne Docker.
+konzept-pdf:
+	scripts/konzept-pdf.sh
 
 # Ablauf mit dem Assistenten: Bilder der echten Mails und Mitschnitt der Antworten.
 bilder-assistent: frontend

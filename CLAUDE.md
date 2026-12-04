@@ -20,6 +20,9 @@
 - `make bilder` – Screenshots aller Seitenzustände nach `docs/bilder/stufe1/`
 - `make bilder-assistent` – Mails des Assistenten-Ablaufs als Bilder (`docs/bilder/assistent/`) und Mitschnitt
   (`docs/abnahme/assistent-ablauf.md`)
+- `make bilder-verwaltung` – Bilder der Verwalter-Oberfläche samt Zuständen (`docs/bilder/verwaltung/`);
+  eigene Container-Namen mit `CONTAINER_PRAEFIX=newsletter-rs-…` (gilt auch für `make e2e`)
+- `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen
 - `make image` – Multi-Arch-Build ohne Push
 - `newsletter campaign …` – internes Unterkommando für Newsletter (anlegen, testen, freigeben, Bericht); nur gegen
   Mailpit und Testdaten verwenden
