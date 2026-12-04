@@ -1167,6 +1167,53 @@ async fn n_leser_ip_hinter_vertrauenswuerdigem_proxy() {
     );
 }
 
+/// Einwilligungsnachweis mit echter Leser-IP, auch wenn der Server der Website die Anmeldung
+/// weiterreicht (Konzept 3.5 c). Der Test spielt den eigenen Reverse-Proxy (Verbindung von 127.0.0.1),
+/// der seinen Absender an `X-Forwarded-For` anhängt; `192.0.2.10` ist der eingetragene Website-Server.
+#[tokio::test]
+async fn n2_weitergereichte_anmeldung_ueber_den_website_server() {
+    let app = start_with(
+        None,
+        None,
+        &[("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1, ::1, 192.0.2.10")],
+    )
+    .await;
+
+    // Direkt: Der Leser kommt selbst über den Proxy; ein vorangestellter falscher Eintrag zählt nicht.
+    let e = unique("direkt");
+    app.anmelden_mit_xff(&e, "203.0.113.66, 198.51.100.20")
+        .await;
+    assert_eq!(
+        app.contact(&e).await.signup_ip.as_deref(),
+        Some("198.51.100.20")
+    );
+
+    // Weitergereicht: Der Website-Server setzt die Adresse des Lesers, der Proxy hängt den
+    // Website-Server an. Gespeichert wird der Leser, auch wenn dieser selbst einen Header mitschickt.
+    let e = unique("weitergereicht");
+    app.anmelden_mit_xff(&e, "198.51.100.30, 192.0.2.10").await;
+    assert_eq!(
+        app.contact(&e).await.signup_ip.as_deref(),
+        Some("198.51.100.30")
+    );
+    let e = unique("weitergereicht-mit-eigenem-header");
+    app.anmelden_mit_xff(&e, "203.0.113.66, 198.51.100.31, 192.0.2.10")
+        .await;
+    assert_eq!(
+        app.contact(&e).await.signup_ip.as_deref(),
+        Some("198.51.100.31")
+    );
+
+    // Gefälscht: Ein nicht eingetragener Server gibt sich als Weiterleitung aus. Seine Angabe wird
+    // abgewiesen, gespeichert wird seine eigene Adresse.
+    let e = unique("gefaelscht");
+    app.anmelden_mit_xff(&e, "198.51.100.40, 192.0.2.99").await;
+    assert_eq!(
+        app.contact(&e).await.signup_ip.as_deref(),
+        Some("192.0.2.99")
+    );
+}
+
 #[tokio::test]
 async fn o_alte_variable_oder_ungueltige_liste_verhindert_den_start() {
     let out = start_scheitert(&[("NEWSLETTER_TRUST_PROXY", "1")]).await;

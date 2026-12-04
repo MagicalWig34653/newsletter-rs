@@ -130,6 +130,18 @@ Proxys (Reverse-Proxy, Load-Balancer), nennt `NEWSLETTER_TRUSTED_PROXIES` deren 
 darf die Leser-IP bestimmen. Ein ungültiger Eintrag verhindert den Start. Die frühere Variable
 `NEWSLETTER_TRUST_PROXY` gibt es nicht mehr; ist sie noch gesetzt, bricht der Start mit einem Hinweis ab.
 
+### Anmeldung über den Server der Website weiterreichen
+
+Schickt nicht der Browser, sondern der Server der Website die Anmeldung an `POST /api/anmelden`, ist er
+eine weitere Weiterleitung und gehört mit seiner festen ausgehenden Adresse in `NEWSLETTER_TRUSTED_PROXIES`
+(zusätzlich zum eigenen Reverse-Proxy, z. B. `10.0.0.0/8, 192.0.2.10`). Er sendet JSON
+(`Content-Type: application/json`), keinen `Origin`-Kopf, und setzt `X-Forwarded-For` auf die Adresse des
+Lesers (etwa `REMOTE_ADDR`; einen vom Leser mitgeschickten Kopf darf er anhängen, die Auswertung von rechts
+nimmt trotzdem den Leser). Kommt dieselbe Angabe von einem nicht eingetragenen Server, wird sie abgewiesen
+und dessen eigene Adresse gespeichert. Hat der Website-Server keine feste Adresse oder teilt er sie mit
+Fremden (geteiltes Hosting), diesen Weg nicht nutzen, sondern auf `/anmelden` verlinken. Beleg: E2E-Test
+`n2_weitergereichte_anmeldung_ueber_den_website_server`.
+
 ## Versand
 
 Ein Newsletter wird als Entwurf angelegt, kann als Test-Mail an eine einzelne Adresse gehen und wird dann
