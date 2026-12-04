@@ -33,10 +33,8 @@ const html = `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>
   tr { break-inside: avoid; }
   img { max-width: 100%; height: auto; border: .3mm solid #dfe6ea; border-radius: 1.5mm; }
   td img { max-height: 70mm; }
-  .fuss { margin-top: 8mm; font-size: 8pt; color: #55626b; border-top: .3mm solid #dfe6ea; padding-top: 2mm; }
 </style></head><body>
 ${marked.parse(md)}
-<p class="fuss">Erzeugt aus ${ein.split('/').slice(-3).join('/')} mit scripts/konzept-pdf.sh.</p>
 </body></html>`;
 
 const tmp = mkdtempSync(join(tmpdir(), 'nl-konzept-'));
@@ -50,7 +48,7 @@ const kaputt = await seite.evaluate(() => [...document.images].filter((i) => !i.
 if (kaputt.length) throw new Error(`Bilder nicht gefunden:\n${kaputt.join('\n')}`);
 await seite.pdf({ path: aus, format: 'A4', printBackground: true, displayHeaderFooter: true,
   headerTemplate: '<span></span>',
-  footerTemplate: `<div style="font-size:7pt;color:#55626b;width:100%;padding:0 15mm;display:flex;justify-content:space-between"><span>${titel}</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`,
+  footerTemplate: `<div style="font-family:-apple-system,Helvetica,Arial,sans-serif;font-size:7pt;color:#55626b;width:100%;padding:0 15mm;display:flex;justify-content:space-between"><span>${titel} · erzeugt aus ${ein.split('/').slice(-3).join('/')}</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`,
   margin: { top: '16mm', bottom: '16mm', left: '15mm', right: '15mm' } });
 await browser.close();
 rmSync(tmp, { recursive: true });
