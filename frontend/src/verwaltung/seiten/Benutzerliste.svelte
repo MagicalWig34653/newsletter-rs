@@ -1,0 +1,189 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { Plus } from '@lucide/svelte';
+  import { Button } from '$lib/components/ui/button';
+  import { Input } from '$lib/components/ui/input';
+  import * as Dialog from '$lib/components/ui/dialog';
+  import { anfrage, datum, type Benutzer } from '../api.svelte';
+  import Feld from '../Feld.svelte';
+  import Laden from '../Laden.svelte';
+  import Meldung from '../Meldung.svelte';
+
+  let benutzer = $state<Benutzer[] | null>(null);
+  let gruppen = $state<string[]>([]);
+  let ich = $state(0);
+  let fehler = $state<string | null>(null);
+  let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+
+  let neu = $state(false);
+  let neuName = $state('');
+  let neuEmail = $state('');
+  let neuGruppen = $state<string[]>(['Adresspflege']);
+  let neuFehler = $state<Record<string, string>>({});
+  let laeuft = $state(false);
+
+  let bearbeiten = $state<Benutzer | null>(null);
+  let wahl = $state<string[]>([]);
+  let sperrFrage = $state<Benutzer | null>(null);
+
+  async function laden() {
+    const r = await anfrage<{ benutzer: Benutzer[]; gruppen: string[]; ich: number }>('GET', 'benutzer');
+    if (r.status === 200) {
+      benutzer = r.daten.benutzer;
+      gruppen = r.daten.gruppen;
+      ich = r.daten.ich;
+    } else fehler = r.fehler;
+  }
+  onMount(laden);
+
+  async function anlegen(e: SubmitEvent) {
+    e.preventDefault();
+    laeuft = true;
+    neuFehler = {};
+    const r = await anfrage('POST', 'benutzer', { name: neuName.trim(), email: neuEmail.trim(), gruppen: neuGruppen });
+    laeuft = false;
+    if (r.status === 200) {
+      neu = false;
+      meldung = { art: 'ok', text: `${neuName.trim()} ist angelegt und bekommt eine E-Mail mit einem Link zum Festlegen des Passworts (60 Minuten gültig).` };
+      neuName = '';
+      neuEmail = '';
+      await laden();
+    } else if (typeof r.daten.feld === 'string') neuFehler = { [r.daten.feld]: r.fehler ?? '' };
+    else neuFehler = { allgemein: r.fehler ?? '' };
+  }
+
+  async function gruppenSpeichern() {
+    if (!bearbeiten) return;
+    laeuft = true;
+    const r = await anfrage('POST', `benutzer/${bearbeiten.id}/gruppen`, { gruppen: wahl });
+    laeuft = false;
+    const name = bearbeiten.name;
+    bearbeiten = null;
+    meldung = r.status === 200 ? { art: 'ok', text: `Gruppen von ${name} gespeichert.` } : { art: 'fehler', text: r.fehler ?? '' };
+    await laden();
+  }
+
+  async function sperren(b: Benutzer, an: boolean) {
+    laeuft = true;
+    const r = await anfrage('POST', `benutzer/${b.id}/${an ? 'sperren' : 'entsperren'}`);
+    laeuft = false;
+    sperrFrage = null;
+    meldung = r.status === 200 ? { art: 'ok', text: an ? `${b.name} ist gesperrt und sofort abgemeldet.` : `${b.name} ist entsperrt.` } : { art: 'fehler', text: r.fehler ?? '' };
+    await laden();
+  }
+
+  function umschalten(liste: string[], g: string, an: boolean) {
+    return an ? [...new Set([...liste, g])] : liste.filter((x) => x !== g);
+  }
+</script>
+
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <h2 class="m-0 text-base">Benutzer</h2>
+  <Button onclick={() => { neu = true; neuFehler = {}; }}><Plus size={16} aria-hidden="true" />Benutzer einladen</Button>
+</div>
+
+{#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
+
+{#if fehler}
+  <Meldung>{fehler}</Meldung>
+{:else if !benutzer}
+  <Laden />
+{:else}
+  <ul class="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+    {#each benutzer as b (b.id)}
+      <li class="flex flex-col gap-3 rounded-xl border p-4 {b.gesperrt ? 'opacity-75' : ''}">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <strong class="truncate">{b.name}</strong>
+              {#if b.id === ich}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
+              {#if b.gesperrt}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">gesperrt</span>{/if}
+              {#if !b.passwort_gesetzt}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>{/if}
+            </div>
+            <div class="truncate text-sm text-muted-foreground">{b.email}</div>
+          </div>
+        </div>
+        <div class="text-xs text-muted-foreground">Angelegt {datum(b.angelegt)} · Letzte Anmeldung {b.letzte_anmeldung ? datum(b.letzte_anmeldung) : 'noch nie'}</div>
+        <div class="flex flex-wrap items-center gap-1.5 text-sm">
+          {#if b.gruppen.length}
+            {#each b.gruppen as g (g)}<span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">{g}</span>{/each}
+          {:else}
+            <span class="text-xs text-muted-foreground">Keine Gruppe – darf nichts</span>
+          {/if}
+        </div>
+        <div class="mt-auto flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onclick={() => { bearbeiten = b; wahl = [...b.gruppen]; }} aria-label="Gruppen von {b.name} ändern">Gruppen ändern</Button>
+          {#if b.gesperrt}
+            <Button variant="outline" size="sm" disabled={laeuft} onclick={() => sperren(b, false)} aria-label="{b.name} entsperren">Entsperren</Button>
+          {:else}
+            <Button variant="destructive" size="sm" onclick={() => (sperrFrage = b)} aria-label="{b.name} sperren">Sperren</Button>
+          {/if}
+        </div>
+      </li>
+    {/each}
+  </ul>
+{/if}
+
+<Dialog.Root bind:open={neu}>
+  <Dialog.Content class="sm:max-w-md">
+    <form class="grid gap-4" onsubmit={anlegen} novalidate>
+      <Dialog.Header>
+        <Dialog.Title>Benutzer einladen</Dialog.Title>
+        <Dialog.Description>Die Person bekommt eine E-Mail mit einem Link, über den sie ihr Passwort selbst festlegt.</Dialog.Description>
+      </Dialog.Header>
+      <Feld id="neu-name" titel="Name" fehler={neuFehler.name}>
+        <Input id="neu-name" autocomplete="off" bind:value={neuName} aria-invalid={neuFehler.name ? 'true' : undefined} />
+      </Feld>
+      <Feld id="neu-benutzer-email" titel="E-Mail-Adresse" fehler={neuFehler.email}>
+        <Input id="neu-benutzer-email" type="email" autocomplete="off" bind:value={neuEmail} aria-invalid={neuFehler.email ? 'true' : undefined} />
+      </Feld>
+      <fieldset class="m-0 border-0 p-0">
+        <legend class="mb-2 text-sm font-medium">Gruppen</legend>
+        {#each gruppen as g (g)}
+          <label class="flex items-center gap-2.5 py-1 text-sm">
+            <input type="checkbox" class="size-4 accent-[var(--color-brand)]" checked={neuGruppen.includes(g)} onchange={(e) => (neuGruppen = umschalten(neuGruppen, g, e.currentTarget.checked))} />{g}
+          </label>
+        {/each}
+      </fieldset>
+      {#if neuFehler.allgemein}<Meldung>{neuFehler.allgemein}</Meldung>{/if}
+      <Dialog.Footer>
+        <Button type="button" variant="outline" onclick={() => (neu = false)}>Abbrechen</Button>
+        <Button type="submit" disabled={laeuft || !neuName.trim() || !neuEmail.trim()}>Einladen</Button>
+      </Dialog.Footer>
+    </form>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={bearbeiten !== null} onOpenChange={(o) => { if (!o) bearbeiten = null; }}>
+  <Dialog.Content class="sm:max-w-md">
+    <Dialog.Header>
+      <Dialog.Title>Gruppen von {bearbeiten?.name}</Dialog.Title>
+      <Dialog.Description>Die Rechte ergeben sich aus den Gruppen.</Dialog.Description>
+    </Dialog.Header>
+    <fieldset class="m-0 border-0 p-0">
+      <legend class="sr-only">Gruppen</legend>
+      {#each gruppen as g (g)}
+        <label class="flex items-center gap-2.5 py-1 text-sm">
+          <input type="checkbox" class="size-4 accent-[var(--color-brand)]" checked={wahl.includes(g)} onchange={(e) => (wahl = umschalten(wahl, g, e.currentTarget.checked))} />{g}
+        </label>
+      {/each}
+    </fieldset>
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (bearbeiten = null)}>Abbrechen</Button>
+      <Button disabled={laeuft} onclick={gruppenSpeichern}>Speichern</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={sperrFrage !== null} onOpenChange={(o) => { if (!o) sperrFrage = null; }}>
+  <Dialog.Content class="sm:max-w-md">
+    <Dialog.Header>
+      <Dialog.Title>{sperrFrage?.name} sperren?</Dialog.Title>
+      <Dialog.Description>Die Person wird sofort abgemeldet und kann sich nicht mehr anmelden, auch nicht über den Assistenten. Entsperren geht jederzeit.</Dialog.Description>
+    </Dialog.Header>
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (sperrFrage = null)}>Abbrechen</Button>
+      <Button variant="destructive" disabled={laeuft} onclick={() => sperrFrage && sperren(sperrFrage, true)}>Sperren</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>

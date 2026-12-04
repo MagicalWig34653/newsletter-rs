@@ -938,4 +938,36 @@ async fn oberflaeche_unter_verwaltung() {
         e.get(None, "/verwaltung/api/gibtsnicht").await.status,
         StatusCode::NOT_FOUND
     );
+    // Darstellung vor dem ersten Zeichnen: eigenes Skript (keine eingebetteten Skripte erlaubt).
+    let t = e.get(None, "/verwaltung/thema.js").await;
+    assert_eq!(t.status, StatusCode::OK);
+    assert!(
+        t.headers["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/javascript")
+    );
+    assert!(t.body.contains("classList.toggle('dark'"));
+}
+
+#[tokio::test]
+async fn anmelden_gedrosselt() {
+    let e = env().await;
+    e.verwalter().await;
+    let falsch = json!({"email": "chef@example.test", "passwort": "falsch-falsch-falsch"});
+    for _ in 0..10 {
+        let r = e
+            .post(None, "/verwaltung/api/anmelden", falsch.clone())
+            .await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    }
+    // Der elfte Versuch in derselben Minute wird abgewiesen, auch mit richtigem Passwort.
+    let r = e
+        .post(
+            None,
+            "/verwaltung/api/anmelden",
+            json!({"email": "chef@example.test", "passwort": "richtig-langes-passwort"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
 }

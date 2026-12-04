@@ -1,0 +1,192 @@
+// Schnittstelle zur Verwaltungs-API: Sitzung, CSRF-Token, einfache Navigation.
+
+export type Benutzer = {
+  id: number;
+  email: string;
+  name: string;
+  gesperrt: boolean;
+  letzte_anmeldung: string | null;
+  angelegt: string;
+  passwort_gesetzt: boolean;
+  gruppen: string[];
+};
+
+export type Sitzung = { benutzer: Benutzer; rechte: string[]; csrf: string; absender: string };
+
+export type Antwort<T = Record<string, unknown>> = { status: number; daten: T; fehler: string | null };
+
+export const BASIS = '/verwaltung';
+
+class Zustand {
+  sitzung = $state<Sitzung | null>(null);
+  geladen = $state(false);
+  hinweis = $state<string | null>(null);
+  pfad = $state(location.pathname);
+  suche = $state(location.search);
+
+  darf(recht: string): boolean {
+    return this.sitzung?.rechte.includes(recht) ?? false;
+  }
+}
+
+export const app = new Zustand();
+
+/** Fehlertext aus einer Antwort; technische Kürzel werden übersetzt. */
+function fehlertext(status: number, daten: Record<string, unknown>): string | null {
+  if (status >= 200 && status < 300) return null;
+  const f = typeof daten.fehler === 'string' ? daten.fehler : '';
+  if (status === 0) return 'Keine Verbindung zum Server. Bitte später noch einmal versuchen.';
+  if (f === 'recht') return 'Dafür fehlt Ihnen die Berechtigung.';
+  if (f === 'csrf') return 'Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte die Seite neu laden.';
+  if (f === 'sitzung') return 'Bitte neu anmelden.';
+  if (f === 'stoerung' || status >= 500) return 'Das hat nicht geklappt. Bitte später noch einmal versuchen.';
+  return f || 'Das hat nicht geklappt.';
+}
+
+export async function anfrage<T = Record<string, unknown>>(
+  methode: 'GET' | 'POST',
+  pfad: string,
+  inhalt?: unknown,
+): Promise<Antwort<T>> {
+  const kopf: Record<string, string> = {};
+  if (methode === 'POST') {
+    kopf['Content-Type'] = 'application/json';
+    if (app.sitzung) kopf['X-CSRF-Token'] = app.sitzung.csrf;
+  }
+  let status = 0;
+  let daten: Record<string, unknown> = {};
+  try {
+    const r = await fetch(`${BASIS}/api/${pfad}`, {
+      method: methode,
+      headers: kopf,
+      body: methode === 'POST' ? JSON.stringify(inhalt ?? {}) : undefined,
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    status = r.status;
+    try {
+      daten = await r.json();
+    } catch {
+      /* keine JSON-Antwort */
+    }
+  } catch {
+    status = 0;
+  }
+  if (status === 401 && daten.fehler === 'sitzung' && app.sitzung) {
+    app.sitzung = null;
+    app.hinweis = 'Die Sitzung ist abgelaufen. Bitte neu anmelden.';
+  }
+  return { status, daten: daten as T, fehler: fehlertext(status, daten) };
+}
+
+export async function sitzungLaden() {
+  const r = await anfrage<Sitzung>('GET', 'sitzung');
+  app.sitzung = r.status === 200 ? r.daten : null;
+  app.geladen = true;
+}
+
+export async function abmelden() {
+  await anfrage('POST', 'abmelden');
+  app.sitzung = null;
+  app.hinweis = 'Sie sind abgemeldet.';
+  geheZu('/');
+}
+
+/** Pfad innerhalb der Verwaltung, ohne `/verwaltung` und ohne Schrägstrich am Ende. */
+export function teilpfad(): string {
+  const p = app.pfad.startsWith(BASIS) ? app.pfad.slice(BASIS.length) : app.pfad;
+  return p.replace(/\/+$/, '') || '/';
+}
+
+export function href(p: string): string {
+  return p === '/' ? BASIS : `${BASIS}${p}`;
+}
+
+export function geheZu(p: string, ersetzen = false) {
+  const ziel = p.startsWith(BASIS) ? p : href(p);
+  if (ersetzen) history.replaceState(null, '', ziel);
+  else history.pushState(null, '', ziel);
+  const u = new URL(ziel, location.origin);
+  app.pfad = u.pathname;
+  app.suche = u.search;
+  window.scrollTo({ top: 0 });
+}
+
+/** Klicks auf eigene Verweise ohne Neuladen behandeln. */
+export function verweiseAbfangen(event: MouseEvent) {
+  if (event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const a = (event.target as Element).closest('a[href]') as HTMLAnchorElement | null;
+  if (!a || a.target || a.hasAttribute('download')) return;
+  const u = new URL(a.href, location.href);
+  if (u.origin !== location.origin || !u.pathname.startsWith(BASIS) || u.pathname.startsWith(`${BASIS}/api/`)) return;
+  event.preventDefault();
+  geheZu(u.pathname + u.search);
+}
+
+window.addEventListener('popstate', () => {
+  app.pfad = location.pathname;
+  app.suche = location.search;
+});
+
+// Darstellung: System, Hell oder Dunkel, nur in diesem Browser gespeichert.
+export type Darstellung = 'system' | 'hell' | 'dunkel';
+const SCHLUESSEL = 'nl-darstellung';
+
+class Thema {
+  wahl = $state<Darstellung>(lesen());
+
+  setzen(w: Darstellung) {
+    this.wahl = w;
+    try {
+      localStorage.setItem(SCHLUESSEL, w);
+    } catch {
+      /* ohne Speicher nur für diese Seite */
+    }
+    anwenden(w);
+  }
+}
+
+function lesen(): Darstellung {
+  try {
+    const w = localStorage.getItem(SCHLUESSEL);
+    if (w === 'hell' || w === 'dunkel') return w;
+  } catch {
+    /* kein Speicher */
+  }
+  return 'system';
+}
+
+const dunkelMedia = window.matchMedia('(prefers-color-scheme: dark)');
+function anwenden(w: Darstellung) {
+  const dunkel = w === 'dunkel' || (w === 'system' && dunkelMedia.matches);
+  document.documentElement.classList.toggle('dark', dunkel);
+}
+dunkelMedia.addEventListener('change', () => anwenden(thema.wahl));
+
+export const thema = new Thema();
+anwenden(thema.wahl);
+
+// Anzeige von Zeiten (Server liefert UTC ohne Zone).
+const datumZeit = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+const nurDatum = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' });
+
+function alsDatum(s: string): Date {
+  return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
+}
+
+export function zeit(s: string | null | undefined): string {
+  return s ? datumZeit.format(alsDatum(s)) : '–';
+}
+
+export function datum(s: string | null | undefined): string {
+  return s ? nurDatum.format(alsDatum(s)) : '–';
+}
+
+export function zahl(n: number | null | undefined): string {
+  return n == null ? '–' : n.toLocaleString('de-DE');
+}
+
+export function prozent(q: number | null | undefined): string {
+  return q == null ? '–' : `${(q * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %`;
+}

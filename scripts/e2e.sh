@@ -47,4 +47,10 @@ TEXTE_PID=$APP_PID BASE_TEXTE=$BASE
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log"
 BASE=$BASE BASE_TEXTE=$BASE_TEXTE MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/browser.mjs" ||
   { cat "$TMP/app.log" "$TMP/texte.log"; exit 1; }
+
+echo "Browser-E2E der Verwalter-Oberfläche …"
+# Erster Verwalter wie auf dem Server: einmaliger Link aus `newsletter benutzer anlegen`.
+VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef)
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/e2e/verwaltung.mjs" ||
+  { cat "$TMP/app.log"; exit 1; }
 echo "E2E grün."

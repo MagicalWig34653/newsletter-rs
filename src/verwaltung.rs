@@ -31,6 +31,7 @@ pub(crate) fn routes(app: Arc<App>) -> Router<Arc<App>> {
     Router::new()
         .route("/verwaltung", get(spa))
         .route("/verwaltung/", get(spa))
+        .route("/verwaltung/thema.js", get(thema_js))
         .route("/verwaltung/{*rest}", get(spa))
         .route("/verwaltung/api/sitzung", get(sitzung))
         .route("/verwaltung/api/anmelden", post(anmelden))
@@ -102,6 +103,23 @@ pub(crate) fn routes(app: Arc<App>) -> Router<Arc<App>> {
         )
         .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
         .route("/verwaltung/api/einstellungen", get(einstellungen))
+}
+
+/// Setzt die Darstellung (System, Hell, Dunkel) vor dem ersten Zeichnen, damit nichts aufblitzt.
+/// Als eigene Datei, weil die Inhaltsrichtlinie keine eingebetteten Skripte erlaubt.
+const THEMA_JS: &str = "(function(){var w='system';try{w=localStorage.getItem('nl-darstellung')||'system'}catch(e){}\
+var d=w==='dunkel'||(w==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);\
+document.documentElement.classList.toggle('dark',d)})();\n";
+
+async fn thema_js() -> Response {
+    let mut r = THEMA_JS.into_response();
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/javascript; charset=utf-8"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    r
 }
 
 async fn spa(uri: Uri) -> Response {
@@ -291,7 +309,13 @@ async fn anmelden(
     }
     let now = (a.o.clock)();
     let ip = client_ip(&h, peer, &a.o.trusted_proxies);
-    if !a.allow(&format!("anmelden:{}", limit_key(&ip)), now) {
+    // Eigene Grenze für Anmeldungen: 10 Versuche je Minute und Adresse.
+    if !a.allow_n(
+        &format!("anmelden:{}", limit_key(&ip)),
+        10,
+        chrono::Duration::minutes(1),
+        now,
+    ) {
         return fehler(
             StatusCode::TOO_MANY_REQUESTS,
             "Zu viele Versuche. Bitte in einer Minute noch einmal versuchen.",

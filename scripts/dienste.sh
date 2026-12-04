@@ -64,6 +64,19 @@ app_start() {
   return 1
 }
 
+# app_befehl BINARY ARGS… -> Unterbefehl des Programms mit derselben Umgebung wie app_start (nach app_start).
+# Beispiel: app_befehl target/debug/newsletter benutzer anlegen --email chef@example.test --name Chef
+app_befehl() {
+  local bin=$1
+  shift
+  env -i PATH="$PATH" \
+    DATABASE_URL="$APP_DB_URL" \
+    NEWSLETTER_PUBLIC_URL="$BASE" \
+    NEWSLETTER_SENDER_NAME="${NEWSLETTER_SENDER_NAME:-Beispielpraxis}" \
+    SMTP_HOST="${E2E_SMTP_ADDR%:*}" SMTP_PORT="${E2E_SMTP_ADDR##*:}" SMTP_TLS=none SMTP_FROM=newsletter@example.test \
+    "$bin" "$@"
+}
+
 # neue_db CONTAINER DBNAME -> legt in der eigenen MariaDB eine leere Datenbank an und setzt APP_DB_URL.
 # Ohne Container (CI-Dienst) wird die dort vorab angelegte Datenbank DBNAME verwendet.
 neue_db() {
