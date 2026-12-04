@@ -1,0 +1,92 @@
+/* OAuth-Seiten („Assistent verbinden“): gleiche Karte, Schrift und Knöpfe wie die Anmeldung der Verwaltung. */
+:root {
+  color-scheme: light dark;
+  --hg: #ffffff;
+  --karte: #ffffff;
+  --rand: #e4e4e7;
+  --text: #09090b;
+  --leise: #52525b;
+  --haupt: #18181b;
+  --haupt-text: #fafafa;
+  --haupt-hover: #27272a;
+  --zweit-hover: #f4f4f5;
+  --fehler: #b91c1c;
+  --fehler-rand: #fca5a5;
+  --fokus: #2563eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --hg: #09090b;
+    --karte: #09090b;
+    --rand: #27272a;
+    --text: #fafafa;
+    --leise: #a1a1aa;
+    --haupt: #e4e4e7;
+    --haupt-text: #18181b;
+    --haupt-hover: #d4d4d8;
+    --zweit-hover: #18181b;
+    --fehler: #f87171;
+    --fehler-rand: #7f1d1d;
+    --fokus: #60a5fa;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: var(--hg);
+  color: var(--text);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+.oauth { width: 100%; max-width: 420px; }
+.marke { margin: 0 0 16px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.karte {
+  border: 1px solid var(--rand);
+  border-radius: 14px;
+  background: var(--karte);
+  padding: 24px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.06);
+}
+h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+p { margin: 0 0 12px; }
+ul { margin: 0 0 12px; padding-left: 20px; }
+li { margin-bottom: 4px; }
+.hinweis { color: var(--leise); font-size: 14px; }
+/* Wie die Meldungen der Verwaltung: Kasten mit Rand, Warnsymbol links, Text daneben. */
+.fehler {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 12px;
+  color: var(--fehler);
+  border: 1px solid var(--fehler-rand);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.fehler[hidden] { display: none; }
+.fehler-symbol { flex-shrink: 0; margin-top: 2px; }
+form { margin: 0; }
+button {
+  width: 100%;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  margin-top: 8px;
+}
+button:focus-visible { outline: 2px solid var(--fokus); outline-offset: 2px; }
+button:disabled { opacity: 0.6; cursor: progress; }
+.primaer { margin-top: 16px; border: 1px solid var(--haupt); background: var(--haupt); color: var(--haupt-text); }
+.primaer:hover { background: var(--haupt-hover); }
+.zweitrangig { border: 1px solid var(--rand); background: transparent; color: var(--text); }
+.zweitrangig:hover { background: var(--zweit-hover); }

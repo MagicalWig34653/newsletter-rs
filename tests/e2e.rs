@@ -46,6 +46,21 @@ async fn start() -> App {
 
 /// Startet das Programm; ohne `db` mit frischer Datenbank, ohne `smtp` gegen Mailpit.
 async fn start_with(db: Option<String>, smtp: Option<String>, extra: &[(&str, &str)]) -> App {
+    start_auf(db, smtp, extra, "127.0.0.1").await
+}
+
+/// Wie [`start_with`], aber unter `http://localhost:PORT`: Passkeys brauchen einen Namen statt einer
+/// IP-Adresse (lokal ist `localhost` die einzige Ausnahme von https).
+async fn start_lokal(extra: &[(&str, &str)]) -> App {
+    start_auf(None, None, extra, "localhost").await
+}
+
+async fn start_auf(
+    db: Option<String>,
+    smtp: Option<String>,
+    extra: &[(&str, &str)],
+    host: &str,
+) -> App {
     let db = match db {
         Some(d) => d,
         None => testdb::fresh_url().await,
@@ -53,7 +68,7 @@ async fn start_with(db: Option<String>, smtp: Option<String>, extra: &[(&str, &s
     let smtp = smtp.unwrap_or_else(|| env("E2E_SMTP_ADDR"));
     let (smtp_host, smtp_port) = smtp.rsplit_once(':').expect("E2E_SMTP_ADDR host:port");
     let port = free_port();
-    let base = format!("http://127.0.0.1:{port}");
+    let base = format!("http://{host}:{port}");
     let mut child = Proc(
         Command::new(env!("CARGO_BIN_EXE_newsletter"))
             .env_clear()
@@ -463,6 +478,13 @@ async fn f_leere_texte_verhindern_den_start() {
 impl App {
     /// Ruft das interne Unterkommando `newsletter campaign …` mit derselben Konfiguration auf.
     fn cli_roh(&self, args: &[&str]) -> (bool, String, String) {
+        let mut a = vec!["campaign"];
+        a.extend_from_slice(args);
+        self.befehl(&a)
+    }
+
+    /// Ruft ein Unterkommando des Programms mit derselben Konfiguration auf (`benutzer anlegen …`).
+    fn befehl(&self, args: &[&str]) -> (bool, String, String) {
         let (h, p) = self.smtp.rsplit_once(':').unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
             .env_clear()
@@ -474,7 +496,6 @@ impl App {
             .env("SMTP_TLS", "none")
             .env("SMTP_FROM", "newsletter@example.test")
             .env("RUST_LOG", "warn")
-            .arg("campaign")
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -487,7 +508,7 @@ impl App {
             if start.elapsed() > Duration::from_secs(20) {
                 let _ = child.kill();
                 let _ = child.wait();
-                panic!("campaign {args:?} endet nicht");
+                panic!("{args:?} endet nicht");
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -2399,23 +2420,20 @@ async fn x_test_mail_ohne_adresse_und_meldung_in_der_strukturierten_antwort() {
     assert_eq!(d["meldung"], json!(text), "{d}");
 }
 
-/// Öffentlicher MCP-Endpunkt: echter OAuth-Ablauf mit Selbstanmeldung des Clients, Anmeldung eines
-/// Benutzers, PKCE-Tausch und Refresh, dann Entwurf, Test-Mail (Mailpit), Freigabe mit dem Code aus der
-/// Test-Mail und Versand an alle. Nur Testdaten.
+/// Öffentlicher MCP-Endpunkt: erster Verwalter über den Einrichtungslink aus `newsletter benutzer anlegen`,
+/// Passkey auf einem virtuellen Authenticator, echter OAuth-Ablauf mit Selbstanmeldung des Clients,
+/// Anmeldung per Passkey, PKCE-Tausch und Refresh, dann Entwurf, Test-Mail (Mailpit), Freigabe mit dem
+/// Code aus der Test-Mail und Versand an alle. Nur Testdaten.
 #[tokio::test]
 async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     use base64::Engine;
     use sha2::Digest;
     let pruefer = unique("rmcppruefer");
-    let app = start_with(
-        None,
-        None,
-        &[
-            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
-            ("NEWSLETTER_MCP_HTTP", "an"),
-            ("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer),
-        ],
-    )
+    let app = start_lokal(&[
+        ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+        ("NEWSLETTER_MCP_HTTP", "an"),
+        ("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer),
+    ])
     .await;
     let leser: Vec<String> = (0..2).map(|i| unique(&format!("rmcpleser{i}"))).collect();
     for e in &leser {
@@ -2459,12 +2477,49 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
         .unwrap();
     assert_eq!(asm["issuer"], app.base);
 
-    // Benutzer der Gruppe „Verwaltung“ (hat beide Assistenten-Rechte).
+    // Erster Verwalter wie auf dem Server: einmaliger Link aus `newsletter benutzer anlegen` (Gruppe
+    // „Verwaltung“ hat beide Assistenten-Rechte), Passkey über diesen Link auf einem virtuellen Gerät.
     let email = unique("rmcpleitung");
-    let pw = "ein-langes-e2e-passwort";
-    newsletter::benutzer::anlegen_mit_passwort(&app.store, &email, "Leitung", pw, &["Verwaltung"])
+    let (ok, link, err) = app.befehl(&[
+        "benutzer", "anlegen", "--email", &email, "--name", "Leitung",
+    ]);
+    assert!(ok, "{err}");
+    assert!(!err.contains("Passkeys sind aus"), "{err}");
+    let prefix = format!("{}/verwaltung/einrichten?token=", app.base);
+    let token = link
+        .strip_prefix(&prefix)
+        .unwrap_or_else(|| panic!("Link {link:?}"))
+        .to_string();
+    let mut geraet = newsletter::passkey::testgeraet::Geraet::neu(&app.base);
+    let api = |pfad: &str, v: Value| {
+        app.http
+            .post(format!("{}/verwaltung/api/{pfad}", app.base))
+            .header("origin", &app.base)
+            .json(&v)
+            .send()
+    };
+    let o: Value = api("einrichten/optionen", json!({"token": token}))
+        .await
+        .unwrap()
+        .json()
         .await
         .unwrap();
+    assert_eq!(o["rp"]["id"], "localhost", "{o}");
+    let r = api(
+        "einrichten",
+        json!({"token": token, "name": "E2E-Gerät", "credential": geraet.erzeugen(&o)}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.status(), 200, "{}", r.text().await.unwrap());
+    // Ein Passwort gibt es nirgends mehr.
+    let r = api(
+        "anmelden",
+        json!({"email": email, "passwort": "irgendein-langes-passwort"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.status(), 401);
 
     // Client meldet sich selbst an (wie Claude beim Eintragen der Connector-URL).
     let redirect = "http://127.0.0.1:9/callback";
@@ -2501,15 +2556,25 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     assert_eq!(seite.status(), 200);
     let html = seite.text().await.unwrap();
     assert!(
-        html.contains("E2E-Client") && html.contains("name=\"passwort\""),
+        html.contains("E2E-Client") && html.contains("Mit Passkey anmelden"),
         "{html}"
     );
+    assert!(!html.contains("type=\"password\""), "{html}");
+    // Wie /oauth/passkey.js: Optionen holen, das Gerät unterschreibt, das Formular geht ab.
+    let o: Value = app
+        .http
+        .post(format!("{}/oauth/passkey/optionen", app.base))
+        .header("origin", &app.base)
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let passkey = geraet.holen(&o).to_string();
     let mut formular: Vec<(&str, &str)> = params.to_vec();
-    formular.extend([
-        ("email", email.as_str()),
-        ("passwort", pw),
-        ("entscheidung", "zulassen"),
-    ]);
+    formular.extend([("passkey", passkey.as_str()), ("entscheidung", "zulassen")]);
     let r = app
         .http
         .post(asm["authorization_endpoint"].as_str().unwrap())
@@ -2606,4 +2671,222 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     }
     let (err, text, _) = werkzeug("bericht", json!({"id": id})).await;
     assert!(!err, "{text}");
+}
+
+/// Testfoto wie vom Handy: 2400×1600, im Exif „um 90° gedreht“ (Orientation 6) und mit einer
+/// Ortsangabe, die nach der Übernahme nicht mehr im Bild stehen darf.
+fn handyfoto() -> Vec<u8> {
+    let img = image::RgbImage::from_fn(2400, 1600, |x, y| {
+        image::Rgb([(x / 10) as u8, (y / 7) as u8, 160])
+    });
+    let mut jpeg = vec![];
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85)
+        .encode_image(&img)
+        .unwrap();
+    // TIFF (little endian): Orientation = 6, ImageDescription = "GEHEIMORT".
+    let mut tiff = b"II\x2a\x00\x08\x00\x00\x00\x02\x00".to_vec();
+    tiff.extend([0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0]);
+    tiff.extend([0x0e, 0x01, 2, 0, 10, 0, 0, 0, 38, 0, 0, 0]);
+    tiff.extend([0, 0, 0, 0]);
+    tiff.extend(b"GEHEIMORT\0");
+    let mut app1 = vec![0xff, 0xe1];
+    app1.extend(((2 + 6 + tiff.len()) as u16).to_be_bytes());
+    app1.extend(b"Exif\0\0");
+    app1.extend(tiff);
+    jpeg.splice(2..2, app1);
+    jpeg
+}
+
+/// Kleiner Webserver als Ablage eines Chats: liefert Anhänge unter kurzlebigen Links aus.
+async fn chat_ablage() -> String {
+    let foto = std::sync::Arc::new(handyfoto());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        loop {
+            let Ok((mut s, _)) = l.accept().await else {
+                return;
+            };
+            let foto = foto.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 4096];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let anfrage = String::from_utf8_lossy(&buf[..n]).to_string();
+                let pfad = anfrage.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let (kopf, inhalt): (&str, Vec<u8>) = match pfad.split('?').next().unwrap() {
+                    "/anhang/foto.jpg" => ("200 OK\r\nContent-Type: image/jpeg", foto.to_vec()),
+                    "/anhang/notiz.txt" => {
+                        ("200 OK\r\nContent-Type: text/plain", b"kein Bild".to_vec())
+                    }
+                    "/anhang/weiter.jpg" => {
+                        ("302 Found\r\nLocation: http://127.0.0.1:9/foto.jpg", vec![])
+                    }
+                    _ => ("404 Not Found\r\nContent-Type: text/plain", b"weg".to_vec()),
+                };
+                let _ = s
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {kopf}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            inhalt.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
+                let _ = s.write_all(&inhalt).await;
+            });
+        }
+    });
+    origin
+}
+
+/// Stufe 2: Ein Foto aus dem Chat übernimmt der Assistent über den Download-Link des Anhangs. Das
+/// Programm lädt es nur von eingetragenen Quellen, dreht es richtig, verkleinert es auf Mailbreite,
+/// entfernt Exif-Daten (Ort) und legt es unter einem öffentlichen Link ab; die Test-Mail zeigt es.
+/// Nicht verwendete Fotos verschwinden nach 7 Tagen, Fotos in Newslettern bleiben.
+#[tokio::test(flavor = "multi_thread")]
+async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
+    let app = start().await;
+    let ablage = chat_ablage().await;
+    let pruefer = unique("fotopruefer");
+    let link = format!("{ablage}/anhang/foto.jpg?gueltig=5min");
+    let beschreibung = "Blick ins neue Wartezimmer";
+
+    // Ohne eingetragene Quelle ist die Übernahme aus.
+    let mut ohne = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer)]);
+    let (err, text, _) = ohne.werkzeug(
+        "foto_uebernehmen",
+        json!({"link": link, "beschreibung": beschreibung}),
+    );
+    assert!(err && text.contains("nicht eingerichtet"), "{text}");
+    drop(ohne);
+
+    let mut mcp = app.mcp(&[
+        ("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer),
+        ("NEWSLETTER_FOTO_QUELLEN", &ablage),
+    ]);
+    let liste = mcp.anfrage("tools/list", json!({}));
+    let fu = liste["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "foto_uebernehmen")
+        .expect("Werkzeug foto_uebernehmen")
+        .clone();
+    assert_eq!(
+        fu["inputSchema"]["required"],
+        json!(["link", "beschreibung"]),
+        "{fu}"
+    );
+
+    // Abgelehnt mit verständlichem Grund: fremde Quelle, Umleitung, kein Bild, abgelaufener Link,
+    // fehlende Beschreibung.
+    for (args, erwartet) in [
+        (
+            json!({"link": "https://example.test/foto.jpg", "beschreibung": "x"}),
+            "aus dem Chat",
+        ),
+        (
+            json!({"link": format!("{ablage}/anhang/weiter.jpg"), "beschreibung": "x"}),
+            "nicht laden",
+        ),
+        (
+            json!({"link": format!("{ablage}/anhang/notiz.txt"), "beschreibung": "x"}),
+            "JPEG, PNG oder WebP",
+        ),
+        (
+            json!({"link": format!("{ablage}/anhang/alt.jpg"), "beschreibung": "x"}),
+            "abgelaufen",
+        ),
+        (json!({"link": link, "beschreibung": "  "}), "beschreibung"),
+    ] {
+        let (err, text, _) = mcp.werkzeug("foto_uebernehmen", args.clone());
+        assert!(err && text.contains(erwartet), "{args}: {text}");
+    }
+
+    let (err, text, d) = mcp.werkzeug(
+        "foto_uebernehmen",
+        json!({"link": link, "beschreibung": beschreibung}),
+    );
+    assert!(!err, "{text}");
+    let url = d["url"].as_str().unwrap().to_string();
+    assert!(url.starts_with(&format!("{}/fotos/", app.base)), "{d}");
+    assert!(url.ends_with(".jpg"), "{d}");
+    // Hochkant (Exif-Drehung angewendet) und auf 1200 Pixel Breite verkleinert.
+    assert_eq!(
+        (d["breite"].as_u64(), d["hoehe"].as_u64()),
+        (Some(1200), Some(1800)),
+        "{d}"
+    );
+    let html = d["html"].as_str().unwrap().to_string();
+    assert!(html.contains(&format!("src=\"{url}\"")), "{html}");
+    assert!(html.contains(&format!("alt=\"{beschreibung}\"")), "{html}");
+    assert!(text.contains("entwurf_speichern"), "{text}");
+
+    let r = app.http.get(&url).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], "image/jpeg");
+    assert!(
+        r.headers()["cache-control"]
+            .to_str()
+            .unwrap()
+            .contains("max-age"),
+        "{:?}",
+        r.headers()
+    );
+    let bild = r.bytes().await.unwrap();
+    let dekodiert = image::load_from_memory(&bild).unwrap();
+    assert_eq!((dekodiert.width(), dekodiert.height()), (1200, 1800));
+    let roh = String::from_utf8_lossy(&bild);
+    assert!(
+        !roh.contains("Exif") && !roh.contains("GEHEIMORT"),
+        "Exif-Daten im Bild"
+    );
+
+    // In den Entwurf und in die Test-Mail.
+    let betreff = format!("Mit Foto {}", &pruefer[10..16]);
+    let (err, text, d) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": betreff, "text": "Unser Wartezimmer ist fertig.",
+               "html": format!("<p>Unser Wartezimmer ist fertig.</p>{html}")}),
+    );
+    assert!(!err, "{text}");
+    let id = d["id"].as_u64().unwrap();
+    let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
+    assert!(!err, "{text}");
+    let mid = app.mail_id(&pruefer, &format!("[Test] {betreff}")).await;
+    let m: Value = app
+        .http
+        .get(format!("{}/api/v1/message/{mid}", app.mailpit))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mail_html = m["HTML"].as_str().unwrap();
+    assert!(mail_html.contains(&url), "{mail_html}");
+    assert!(mail_html.contains(beschreibung), "{mail_html}");
+
+    // Löschfrist: ein zweites, nicht verwendetes Foto; beide 8 Tage alt. Beim nächsten Foto wird
+    // aufgeräumt: das Foto im Newsletter bleibt, das unbenutzte ist weg.
+    let (err, text, d) = mcp.werkzeug(
+        "foto_uebernehmen",
+        json!({"link": link, "beschreibung": "Nicht verwendet"}),
+    );
+    assert!(!err, "{text}");
+    let unbenutzt = d["url"].as_str().unwrap().to_string();
+    assert_ne!(unbenutzt, url);
+    sqlx::query("UPDATE fotos SET created_at = created_at - INTERVAL 8 DAY")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let (err, text, _) = mcp.werkzeug(
+        "foto_uebernehmen",
+        json!({"link": link, "beschreibung": "Noch eins"}),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(app.http.get(&url).send().await.unwrap().status(), 200);
+    assert_eq!(app.http.get(&unbenutzt).send().await.unwrap().status(), 404);
+    assert_eq!(app.get("/fotos/gibtesnicht.jpg").await.status(), 404);
 }

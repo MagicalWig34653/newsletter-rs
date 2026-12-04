@@ -87,6 +87,7 @@ async fn env_full(proxies: &str, signup_limit: u32, texts: Texts, mails_per_hour
         mail_limit_per_hour: mails_per_hour,
         clock: Arc::new(move || *n.lock().unwrap()),
         mcp: None,
+        passkey: None,
         versand: newsletter::versand::Settings {
             limits: newsletter::versand::Limits {
                 per_minute: 0,

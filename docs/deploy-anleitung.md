@@ -60,7 +60,9 @@ C() { docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml "$@";
 | `NEWSLETTER_REPORT_TO` | | Rückmeldung nach dem Versand; leer = keine Mail |
 | `NEWSLETTER_MCP_TEST_ADDRESSES` | | Prüfadressen; ohne Eintrag keine Test-Mail und damit keine Freigabe |
 | `NEWSLETTER_MCP_IMPORT_DIR` | | Import-Ordner im Container; leer = Import über den Assistenten aus |
+| `NEWSLETTER_FOTO_QUELLEN` | | Ursprung der Download-Links von Chat-Anhängen (z. B. `https://chat.example.test`); leer = Fotos aus dem Chat aus |
 | `NEWSLETTER_MCP_HTTP` | | `an` schaltet den öffentlichen Assistenten-Zugang `/mcp` mit OAuth ein (Schritt 6); leer oder `aus` = kein Zugang. Braucht `https://` in `NEWSLETTER_PUBLIC_URL` |
+| `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | | Nur nötig, wenn die Verwaltung nicht unter `NEWSLETTER_PUBLIC_URL` läuft. Passkeys brauchen `https://` und einen Namen (keine IP-Adresse) |
 | `RUST_LOG` | | Umfang des Protokolls |
 
 ## 3. Starten und prüfen (Probelauf mit Mailpit)
@@ -115,7 +117,7 @@ Regel: `/mcp`, `/oauth/…` und `/.well-known/…` gehen wie alle anderen Pfade 
 
 1. In `deploy/.env` `NEWSLETTER_MCP_HTTP=an` setzen, dann `C up -d app`. Im Log steht
    `MCP-Endpunkt: https://…/mcp (OAuth)`.
-2. Benutzer anlegen (gibt einen einmaligen Link aus, über den die Person ihr Passwort selbst setzt):
+2. Benutzer anlegen, falls noch nicht geschehen (siehe [Verwaltung und Passkeys](#verwaltung-und-passkeys)):
    ```sh
    C exec -T app /usr/local/bin/newsletter benutzer anlegen --email <adresse> --name "<name>"
    ```
@@ -134,9 +136,9 @@ Regel: `/mcp`, `/oauth/…` und `/.well-known/…` gehen wie alle anderen Pfade 
    - **Claude Code:** `claude mcp add --transport http newsletter https://<öffentliche Adresse>/mcp`, danach
      `/mcp` aufrufen und `newsletter` anmelden.
    - **Todolino:** Connector mit derselben URL eintragen; die Anmeldung läuft genauso.
-5. OAuth-Anmeldung: Auf der Seite „Assistent verbinden“ Adresse und Passwort des Benutzers eingeben und
-   „Anmelden und verbinden“ wählen. Danach zeigt der Client die Werkzeuge (Entwurf, Test-Mail, Freigabe,
-   Anhalten/Fortsetzen, Bericht, Liste, Import).
+5. OAuth-Anmeldung: Auf der Seite „Assistent verbinden“ „Mit Passkey anmelden und verbinden“ wählen und den
+   Passkey bestätigen (Fingerabdruck, Gesicht oder Geräte-PIN). Es gibt kein Passwort. Danach zeigt der
+   Client die Werkzeuge (Entwurf, Test-Mail, Freigabe, Anhalten/Fortsetzen, Bericht, Liste, Import).
 
 Eine Anmeldung gilt 30 Tage ab der letzten Nutzung (Zugriffs-Token 1 Stunde, wird automatisch erneuert).
 Wer gesperrt wird oder das Recht verliert, kommt mit dem nächsten Aufruf nicht mehr hinein. Einzelne
@@ -145,6 +147,26 @@ Anmeldung von selbst.
 
 `newsletter mcp` (stdio) gibt es weiterhin, aber nur für lokale Tests; eine Anbindung per SSH ist nicht
 vorgesehen.
+
+### Verwaltung und Passkeys
+
+Verwaltung (`<öffentliche Adresse>/verwaltung`) und Assistenten-Anmeldung gehen nur per Passkey; ein Passwort
+gibt es nicht. Passkeys brauchen `https://` und einen Namen; bei einer IP-Adresse oder `http://` (außer
+`localhost`) meldet das Programm beim Start „Passkeys sind aus“, und niemand kann sich anmelden.
+
+1. Ersten Verwalter anlegen. Das Programm gibt einen Link aus, gültig 60 Minuten und nur einmal:
+   ```sh
+   C exec -T app /usr/local/bin/newsletter benutzer anlegen --email <adresse> --name "<name>"
+   ```
+2. Den Link auf dem Gerät öffnen, mit dem die Person sich künftig anmeldet, Gerätename eintragen und
+   „Passkey einrichten“ wählen. Danach ist sie angemeldet.
+3. Unter „Konto“ gleich einen zweiten Passkey anlegen (z. B. Handy oder Sicherheitsschlüssel). Der letzte
+   Passkey lässt sich nicht entfernen.
+4. Weitere Personen lädt man unter „Personen & Rechte“ ein; die Einladung gilt 48 Stunden. Hat jemand kein
+   Gerät mehr mit Passkey, schickt ein Verwalter mit „Link für neuen Passkey“ einen neuen Link (48 Stunden),
+   oder die Person fordert ihn auf der Anmeldeseite unter „Kein Passkey zur Hand?“ selbst an (60 Minuten).
+5. Sperrt man sich ganz aus (kein Verwalter hat mehr einen Passkey), legt Schritt 1 mit derselben Adresse
+   einen neuen Link an.
 
 ## 7. Auf den echten Postausgang umstellen
 

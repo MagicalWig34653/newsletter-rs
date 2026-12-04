@@ -9,7 +9,8 @@
 //!   bekommt ihn nicht), und nur, wenn sich der Inhalt seitdem nicht geändert hat; eine zweite
 //!   Freigabe ist ein Fehler, ein leerer Verteiler auch. Nach fünf falschen Codes gilt der Code nicht
 //!   mehr; erst eine neue Test-Mail bringt einen neuen.
-//! - Fotos nur als https-Link im HTML (kein Hochladen, keine eingebetteten Bilder).
+//! - Fotos nur als https-Link im HTML (keine eingebetteten Bilder). Fotos aus dem Chat übernimmt
+//!   `foto_uebernehmen` nur von eingetragenen Quellen (`NEWSLETTER_FOTO_QUELLEN`, siehe `crate::fotos`).
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
 
@@ -25,9 +26,11 @@ use std::sync::Arc;
 const VERSIONEN: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const ANLEITUNG: &str = "Newsletter verschicken: \
-1. entwurf_speichern (Betreff, Text, optional HTML). Fotos gehen nur als https-Link auf ein öffentlich \
-erreichbares Bild im HTML (<img src=\"https://…\">); Fotos aus dem Chat kannst du nicht hochladen – bitte \
-die Person um einen Link (z. B. aus der Mediathek der Website) oder lass das Foto weg und sag es ihr. \
+1. entwurf_speichern (Betreff, Text, optional HTML). Fotos stehen im HTML als <img src=\"https://…\">. \
+Schickt die Person ein Foto im Chat, gib foto_uebernehmen den Download-Link dieses Anhangs und eine kurze \
+Beschreibung dessen, was zu sehen ist; das zurückgegebene html setzt du an die passende Stelle des HTML-Teils. \
+Lässt sich das Foto nicht übernehmen, sag der Person den Grund aus der Antwort; sonst geht auch ein Link auf ein \
+öffentlich erreichbares Bild (z. B. aus der Mediathek der Website), oder du lässt das Foto weg und sagst es ihr. \
 2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
 Person. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
 3. freigeben erst, wenn die Person die Test-Mail gesehen hat, ausdrücklich den Versand an alle verlangt \
@@ -54,6 +57,8 @@ pub struct Server {
     pub pruefadressen: Vec<String>,
     /// Ordner, aus dem importiert werden darf.
     pub import_dir: Option<PathBuf>,
+    /// Ursprünge, von denen `foto_uebernehmen` Fotos laden darf (leer = aus).
+    pub foto_quellen: Vec<String>,
 }
 
 /// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
@@ -61,7 +66,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match werkzeug {
         "bericht" | "newsletter_liste" => Some("assistent.lesen"),
         "entwurf_speichern" | "test_mail_senden" | "freigeben" | "anhalten" | "fortsetzen"
-        | "import_mailchimp" => Some("assistent.versenden"),
+        | "import_mailchimp" | "foto_uebernehmen" => Some("assistent.versenden"),
         _ => None,
     }
 }
@@ -136,6 +141,7 @@ impl Server {
                     "bericht" => self.bericht(&args).await,
                     "newsletter_liste" => self.liste().await,
                     "import_mailchimp" => self.import(&args).await,
+                    "foto_uebernehmen" => self.foto(&args).await,
                     _ => Err(format!("unbekanntes Werkzeug {name:?}")),
                 };
                 antwort(match r {
@@ -162,7 +168,7 @@ impl Server {
         let inhalt = text(a, "text")?;
         let html = a["html"].as_str();
         if let Some(h) = html {
-            fotos_pruefen(h)?;
+            fotos_pruefen(h, &self.settings.public_url)?;
         }
         let id = match a.get("id").filter(|v| !v.is_null()) {
             Some(v) => {
@@ -340,6 +346,38 @@ impl Server {
         Ok((t, json!({"newsletter": v})))
     }
 
+    async fn foto(&self, a: &Value) -> Ergebnis {
+        if self.foto_quellen.is_empty() {
+            return Err("Fotos aus dem Chat zu übernehmen ist nicht eingerichtet. Bitte die Person um einen \
+                        Link auf ein öffentlich erreichbares Bild oder lass das Foto weg."
+                .into());
+        }
+        let link = text(a, "link")?;
+        let beschreibung = a["beschreibung"].as_str().unwrap_or_default().trim();
+        if beschreibung.is_empty() || beschreibung.chars().count() > crate::fotos::MAX_BESCHREIBUNG
+        {
+            return Err(format!(
+                "beschreibung fehlt oder ist zu lang: In einem Satz (höchstens {} Zeichen), was auf dem \
+                 Foto zu sehen ist; das lesen Menschen, deren Mail-Programm keine Bilder zeigt.",
+                crate::fotos::MAX_BESCHREIBUNG
+            ));
+        }
+        let (token, f) =
+            crate::fotos::uebernehmen(&self.store, link, &self.foto_quellen, chrono::Utc::now())
+                .await?;
+        let url = crate::fotos::link(&self.settings.public_url, &token);
+        let html = crate::fotos::html(&url, beschreibung, f.breite, f.hoehe);
+        Ok((
+            format!(
+                "Foto übernommen ({} × {} Pixel, ohne Aufnahmeort und Gerätedaten). Setz dieses html an die \
+                 passende Stelle im HTML-Teil und speichere mit entwurf_speichern; danach eine neue Test-Mail: \
+                 {html}",
+                f.breite, f.hoehe
+            ),
+            json!({"url": url, "html": html, "breite": f.breite, "hoehe": f.hoehe}),
+        ))
+    }
+
     async fn import(&self, a: &Value) -> Ergebnis {
         let ordner = self.import_dir.as_ref().ok_or(
             "Import über den Assistenten ist nicht eingerichtet (NEWSLETTER_MCP_IMPORT_DIR fehlt).",
@@ -369,7 +407,10 @@ impl Server {
             };
             let pfad = im_ordner(ordner, name)?;
             let daten = std::fs::read(&pfad).map_err(|e| format!("{name}: {e}"))?;
-            fingerabdruck.push_str(&format!("{feld}:{name}:{}\n", sha(&daten)));
+            fingerabdruck.push_str(&format!(
+                "{feld}:{name}:{}\n",
+                crate::hilfe::sha256_hex(&daten)
+            ));
             gelesen.push(import::lesen(art, name, &daten, tz)?);
         }
         if gelesen.is_empty() {
@@ -377,7 +418,7 @@ impl Server {
                 "mindestens eine Datei nötig (angemeldet, abgemeldet oder bereinigt)".into(),
             );
         }
-        let code = versand::code(&sha(fingerabdruck.as_bytes()));
+        let code = versand::code(&crate::hilfe::sha256_hex(fingerabdruck.as_bytes()));
         let ausfuehren = match a["ausfuehren_code"].as_str() {
             None => false,
             Some(c) if c.trim() == code => true,
@@ -424,11 +465,6 @@ fn im_ordner(ordner: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(pfad)
 }
 
-fn sha(daten: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    versand::hex(&Sha256::digest(daten))
-}
-
 /// Zeitpunkt aus der Datenbank (UTC) in deutscher Zeit, wie ihn die Person erwartet.
 fn zeit_de(utc: chrono::NaiveDateTime) -> String {
     utc.and_utc()
@@ -464,9 +500,11 @@ fn meldung(e: crate::store::StoreError, id: u64) -> String {
     }
 }
 
-/// Bilder im HTML nur als https-Link: eingebettete (data:), lokale oder unverschlüsselte Bilder
-/// zeigen Mail-Programme nicht oder nicht verlässlich an.
-fn fotos_pruefen(html: &str) -> Result<(), String> {
+/// Bilder im HTML nur als https-Link oder als eigenes Foto aus dem Chat: eingebettete (data:), lokale
+/// oder unverschlüsselte Bilder zeigen Mail-Programme nicht oder nicht verlässlich an.
+fn fotos_pruefen(html: &str, public_url: &str) -> Result<(), String> {
+    let eigene = crate::fotos::link(public_url, "").to_ascii_lowercase();
+    let eigene = eigene.trim_end_matches(".jpg");
     let klein = html.to_ascii_lowercase();
     let mut rest = klein.as_str();
     while let Some(i) = rest.find("<img") {
@@ -480,10 +518,10 @@ fn fotos_pruefen(html: &str) -> Result<(), String> {
                 .trim_start()
                 .trim_start_matches(['"', '\''])
         });
-        if !src.is_some_and(|s| s.starts_with("https://")) {
+        if !src.is_some_and(|s| s.starts_with("https://") || s.starts_with(eigene)) {
             return Err("Fotos gehen nur als Link auf ein öffentlich erreichbares Bild, das mit https:// \
-                        beginnt (z. B. aus der Mediathek der Website). Fotos aus dem Chat lassen sich nicht \
-                        hochladen; bitte um einen Link oder lass das Foto weg."
+                        beginnt (z. B. aus der Mediathek der Website). Ein Foto aus dem Chat übernimmt \
+                        foto_uebernehmen; sonst bitte um einen Link oder lass das Foto weg."
                 .into());
         }
     }
@@ -517,7 +555,7 @@ fn werkzeuge() -> Value {
                 "id": id,
                 "betreff": {"type": "string", "description": "Betreff, eine Zeile"},
                 "text": {"type": "string", "description": "Inhalt als Text; die Abmelde-Fußzeile kommt automatisch dazu"},
-                "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild; Hochladen geht nicht"}
+                "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen"}
             }, "required": ["betreff", "text"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         },
@@ -576,6 +614,19 @@ fn werkzeuge() -> Value {
                             bei einem Entwurf die Zahl der Empfänger bei Freigabe.",
             "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "foto_uebernehmen",
+            "title": "Foto aus dem Chat übernehmen",
+            "description": "Übernimmt ein Foto, das die Person im Chat geschickt hat, für den Newsletter: lädt es über \
+                            den Download-Link des Anhangs, dreht und verkleinert es auf Mailbreite, entfernt \
+                            Aufnahmeort und Gerätedaten und liefert ein fertiges <img> (html) für entwurf_speichern. \
+                            Verschickt nichts.",
+            "inputSchema": {"type": "object", "properties": {
+                "link": {"type": "string", "description": "Download-Link des Fotos aus dem Chat (Anhang)"},
+                "beschreibung": {"type": "string", "description": "Ein Satz, was auf dem Foto zu sehen ist (Alternativtext, höchstens 300 Zeichen)"}
+            }, "required": ["link", "beschreibung"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}
         },
         {
             "name": "import_mailchimp",

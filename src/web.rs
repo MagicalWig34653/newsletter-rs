@@ -41,6 +41,8 @@ pub struct Options {
     pub mcp: Option<Arc<crate::mcp::Server>>,
     /// Versand-Einstellungen (Verwalter-Oberfläche: Test-Mail, Grenzen anzeigen).
     pub versand: crate::versand::Settings,
+    /// Passkeys der Verwalter-Oberfläche und der OAuth-Anmeldung; `None` = nicht eingerichtet.
+    pub passkey: Option<crate::passkey::Rp>,
 }
 
 /// Inhaltsrichtlinie: nur eigene Skripte, Stile und Abrufe; keine fremden Quellen.
@@ -166,6 +168,12 @@ pub fn router(o: Options) -> Router {
             "/oauth/authorize",
             get(crate::oauth::authorize_get).post(crate::oauth::authorize_post),
         )
+        .route("/oauth/passkey.js", get(crate::oauth::passkey_js))
+        .route("/oauth/stil.css", get(crate::oauth::stil_css))
+        .route(
+            "/oauth/passkey/optionen",
+            post(crate::oauth::passkey_optionen),
+        )
         .route("/oauth/token", post(crate::oauth::token))
         .route("/oauth/revoke", post(crate::oauth::revoke));
     Router::new()
@@ -176,10 +184,11 @@ pub fn router(o: Options) -> Router {
         // POST auf den Abmelde-Link: Ein-Klick-Abmeldung der Mail-Programme (RFC 8058), ohne JavaScript.
         .route("/abmelden", get(spa).post(one_click))
         .route("/assets/{*path}", get(asset))
+        .route("/fotos/{datei}", get(foto))
         .route("/thema.css", get(theme_css))
         .merge(api_routes)
         .merge(mcp_routes)
-        .merge(crate::verwaltung::routes(app.clone()))
+        .merge(crate::verwaltung::routes())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
@@ -222,12 +231,19 @@ async fn same_origin_json(
 
 async fn security_headers(mut res: Response) -> Response {
     let h = res.headers_mut();
-    h.insert("content-security-policy", HeaderValue::from_static(CSP));
+    // Seiten dürfen eine eigene, engere oder angepasste Richtlinie setzen (OAuth-Anmeldung: form-action).
+    if !h.contains_key("content-security-policy") {
+        h.insert("content-security-policy", HeaderValue::from_static(CSP));
+    }
     h.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
     );
-    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    // Seiten dürfen eine eigene Richtlinie setzen (OAuth-Anmeldung: „same-origin“, sonst schicken Browser beim
+    // Abschicken des Formulars `Origin: null`).
+    if !h.contains_key("referrer-policy") {
+        h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    }
     res
 }
 
@@ -320,6 +336,31 @@ async fn asset(Path(path): Path<String>) -> Response {
             r
         }
         None => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
+    }
+}
+
+/// Foto aus dem Chat (siehe `crate::fotos`); der Name ist zufällig und ändert sich nie.
+async fn foto(State(a): St, Path(datei): Path<String>) -> Response {
+    let nicht_da = || (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
+    let Some(token) = datei.strip_suffix(".jpg").filter(|t| t.len() == 43) else {
+        return nicht_da();
+    };
+    match a.o.store.foto(token).await {
+        Ok(Some(jpeg)) => {
+            let mut r = jpeg.into_response();
+            let h = r.headers_mut();
+            h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+            h.insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=31536000, immutable"),
+            );
+            r
+        }
+        Ok(None) => nicht_da(),
+        Err(e) => {
+            tracing::error!("Foto laden: {e}");
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
     }
 }
 

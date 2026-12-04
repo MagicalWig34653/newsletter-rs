@@ -6,8 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 source scripts/dienste.sh
-DB_NAME=newsletter-rs-e2e-mariadb
-MP_NAME=newsletter-rs-e2e-mailpit
+DB_NAME=${E2E_DB_NAME:-newsletter-rs-e2e-mariadb}
+MP_NAME=${E2E_MP_NAME:-newsletter-rs-e2e-mailpit}
 TMP=$(mktemp -d)
 APP_PID=""
 TEXTE_PID=""
@@ -44,7 +44,7 @@ app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" \
   NEWSLETTER_SIGNUP_BUTTON="Eintragen" \
   NEWSLETTER_TOPIC="Neuigkeiten aus dem Verein"
 TEXTE_PID=$APP_PID BASE_TEXTE=$BASE
-app_start "$ROOT/target/debug/newsletter" "$TMP/app.log"
+app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_MCP_HTTP=an
 BASE=$BASE BASE_TEXTE=$BASE_TEXTE MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/browser.mjs" ||
   { cat "$TMP/app.log" "$TMP/texte.log"; exit 1; }
 

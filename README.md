@@ -91,6 +91,7 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 | `SMTP_USER` / `SMTP_PASS` | leer | Anmeldung am SMTP-Server, falls nötig |
 | `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Adresse und Port |
 | `NEWSLETTER_PUBLIC_URL` | `http://localhost:8080` | Öffentliche Adresse für Links in Mails |
+| `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | aus `NEWSLETTER_PUBLIC_URL` | Nur falls die Verwaltung unter einer anderen Adresse läuft: Domain bzw. Ursprung der Passkeys. Passkeys gehen nur mit `https://` und einem Namen (lokal `http://localhost`), nicht mit einer IP-Adresse; sonst sind Verwaltung und Assistenten-Anmeldung aus. |
 | `NEWSLETTER_SENDER_NAME` | `Beispielpraxis` | Name in Mails und auf den Seiten |
 | `NEWSLETTER_ACCENT_COLOR` | `#0054a3` | Akzentfarbe (`#rrggbb`) |
 | `NEWSLETTER_CONSENT_VERSION` | `2026-12` | Version des Einwilligungstexts, wird je Anmeldung gespeichert |
@@ -275,6 +276,7 @@ Tests. Die Konfiguration ist dieselbe wie beim Unterkommando `campaign` (Datenba
 | `NEWSLETTER_MCP_TEST_ADDRESSES` | Prüfadressen, durch Komma getrennt. Test-Mails gehen nur an diese Adressen; ohne Eintrag gibt es keine Test-Mail und damit auch keine Freigabe. |
 | `NEWSLETTER_REPORT_TO` | Adressen für die Rückmeldung nach dem Versand, durch Komma getrennt (gilt auch ohne Assistent). |
 | `NEWSLETTER_MCP_IMPORT_DIR` | Ordner mit den Mailchimp-Exportdateien. Importiert wird nur aus diesem Ordner (keine absoluten Pfade, kein `..`); ohne Eintrag ist der Import über den Assistenten aus. |
+| `NEWSLETTER_FOTO_QUELLEN` | Ursprünge, von denen `foto_uebernehmen` Fotos laden darf (z. B. `https://chat.example.test`), durch Komma getrennt. Nur die Download-Links der Chat-Anhänge; ohne Eintrag ist die Übernahme von Fotos aus dem Chat aus. |
 | `NEWSLETTER_MCP_HTTP` | `an` schaltet `/mcp` mit OAuth ein; ohne Eintrag oder `aus` gibt es keinen Netzzugang. Verlangt `https://` in `NEWSLETTER_PUBLIC_URL` (außer `localhost`) und eine Adresse ohne Pfad. |
 
 Werkzeuge:
@@ -288,6 +290,7 @@ Werkzeuge:
 | `bericht` | Zustand, gesendet, wartend, übersprungen, nicht erreichbare Adressen mit Grund; bei einem Entwurf die Zahl der Empfänger bei Freigabe |
 | `newsletter_liste` | die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
 | `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
+| `foto_uebernehmen` | Foto aus dem Chat über den Download-Link des Anhangs übernehmen; liefert ein fertiges `<img>` für `entwurf_speichern` |
 
 Jede Antwort kommt als Text und strukturiert; die strukturierte Fassung enthält den Text zusätzlich im Feld
 `meldung`, weil manche Clients dem Modell nur sie weitergeben.
@@ -307,12 +310,20 @@ sind Fehler; der Newsletter bleibt dann Entwurf. `freigeben` und `fortsetzen` si
 (`destructiveHint`) markiert. Der Import speichert nur mit dem Code eines Probelaufs mit genau denselben
 Dateien (Inhalt) und Einstellungen.
 
-**Fotos – Grenze:** Fotos kommen nur als Link auf ein öffentlich erreichbares Bild in den HTML-Teil
-(`<img src="https://…">`, z. B. aus der Mediathek der Website). Bilder aus dem Chat kann der Assistent nicht
-hochladen, und eingebettete (`data:`), lokale oder `http://`-Bilder lehnt `entwurf_speichern` mit Erklärung
-ab, weil Mail-Programme sie nicht verlässlich zeigen. Der Assistent bittet dann um einen Link oder lässt das
-Foto weg und sagt es. Für den ersten Versand reicht das (entschieden 4.12.2026); Fotos direkt aus dem Chat
-sind für Stufe 2 vorgesehen.
+**Fotos aus dem Chat (Stufe 2):** Schickt die Person im Chat ein Foto, gibt der Assistent `foto_uebernehmen`
+den Download-Link des Anhangs und einen Satz, was zu sehen ist (Alternativtext, Pflicht). Das Programm lädt das
+Foto nur von Ursprüngen aus `NEWSLETTER_FOTO_QUELLEN` (ohne Umleitungen, höchstens 15 MB, 20 s), nimmt JPEG,
+PNG und WebP an, dreht es nach der Exif-Angabe, verkleinert es auf 1200 Pixel Breite und speichert es als JPEG
+neu – ohne Exif-Daten wie Aufnahmeort und Gerät. Abgelegt wird es in der Datenbank (Tabelle `fotos`) und
+öffentlich unter `<öffentliche Adresse>/fotos/<zufall>.jpg` ausgeliefert. Die Antwort enthält ein fertiges
+`<img>` (600 Pixel breit, auf dem Handy so breit wie die Mail), das der Assistent in den HTML-Teil setzt;
+die Test-Mail zeigt das Foto. Fotos, die in keinem Newsletter vorkommen, löscht das Programm nach 7 Tagen;
+Fotos in Newslettern bleiben, weil Mail-Programme sie auch später beim Öffnen laden.
+
+Andere Bilder gehen weiter als Link auf ein öffentlich erreichbares Bild (`<img src="https://…">`, z. B. aus
+der Mediathek der Website). Eingebettete (`data:`), lokale oder `http://`-Bilder lehnt `entwurf_speichern` mit
+Erklärung ab, weil Mail-Programme sie nicht verlässlich zeigen. Gründe und Grenzen stehen in
+[docs/entscheidungen.md](docs/entscheidungen.md).
 
 **Zugang (OAuth, Bauart wie thermoctl):** Der Assistent findet über `/.well-known/oauth-protected-resource`
 (auch mit `/mcp` dahinter) und `/.well-known/oauth-authorization-server` den eingebauten OAuth-Server. Er meldet
@@ -334,8 +345,9 @@ eigentliche Versand läuft wie immer im Hintergrund des Hauptprogramms.
 
 **Anbindung im Betrieb:** Connector-URL `https://<öffentliche Adresse>/mcp` in Claude oder Todolino eintragen
 und anmelden; Schritte und Schnellprobe in der [Deploy-Anleitung, Schritt 6](docs/deploy-anleitung.md#6-assistent-anbinden).
-Benutzer legt `newsletter benutzer anlegen --email … --name …` an; die Person setzt ihr Passwort über den
-ausgegebenen Link selbst.
+Benutzer legt `newsletter benutzer anlegen --email … --name …` an; die Person richtet über den ausgegebenen
+Link (60 Minuten, einmal) ihren Passkey ein. Die Anmeldung auf der Seite „Assistent verbinden“ geht nur per
+Passkey, ein Passwort gibt es nicht.
 
 Für den Import über den Assistenten ein Verzeichnis des Servers schreibgeschützt in den App-Container
 einhängen (z. B. `- /srv/newsletter/import:/import:ro` unter `volumes:`) und `NEWSLETTER_MCP_IMPORT_DIR=/import`

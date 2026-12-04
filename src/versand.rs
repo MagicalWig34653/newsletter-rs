@@ -427,12 +427,7 @@ pub fn fingerprint(c: &Campaign) -> String {
         h.update((teil.len() as u64).to_be_bytes());
         h.update(teil.as_bytes());
     }
-    hex(&h.finalize())
-}
-
-/// Kleinbuchstaben-Hex.
-pub fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
+    crate::hilfe::hex(&h.finalize())
 }
 
 /// Kurzer Code aus einem Fingerabdruck.
@@ -526,15 +521,7 @@ pub async fn send_test(
             &format!("<a href=\"{link}\">Newsletter abbestellen</a>"),
             &format!("Newsletter abbestellen {ersatz}"),
         );
-        let kasten = format!(
-            "<div style=\"border:2px solid #b45309;background:#fffbeb;color:#1f2937;padding:12px 16px;\
-             margin:0 0 24px;font-family:sans-serif;font-size:15px;line-height:1.5\">{}</div>",
-            hinweis
-                .lines()
-                .map(|l| l.replace('&', "&amp;").replace('<', "&lt;"))
-                .collect::<Vec<_>>()
-                .join("<br>")
-        );
+        let kasten = hinweis_kasten(&hinweis);
         match h.to_ascii_lowercase().find("<body") {
             Some(i) => match h[i..].find('>') {
                 Some(e) => format!("{}{kasten}{}", &h[..i + e + 1], &h[i + e + 1..]),
@@ -552,6 +539,19 @@ pub async fn send_test(
         )
     })?;
     Ok((c, empfaenger))
+}
+
+/// Hinweis-Kasten oben in der Test-Mail (HTML), Zeilen des Hinweises maskiert.
+fn hinweis_kasten(hinweis: &str) -> String {
+    format!(
+        "<div style=\"border:2px solid #b45309;background:#fffbeb;color:#1f2937;padding:12px 16px;\
+         margin:0 0 24px;font-family:sans-serif;font-size:15px;line-height:1.5\">{}</div>",
+        hinweis
+            .lines()
+            .map(crate::hilfe::html_escape)
+            .collect::<Vec<_>>()
+            .join("<br>")
+    )
 }
 
 /// Übersetzt den gespeicherten Fehler einer Sendung (oft der rohe, englische Text des
@@ -849,11 +849,36 @@ pub fn spawn(
     poll: std::time::Duration,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
+        // Unbenutzte Fotos aus dem Chat räumt derselbe Hintergrundlauf stündlich auf.
+        let mut aufgeraeumt = DateTime::<Utc>::MIN_UTC;
         loop {
-            if let Err(e) = run_once(&store, mailer.as_ref(), &s, Utc::now()).await {
+            let jetzt = Utc::now();
+            if let Err(e) = run_once(&store, mailer.as_ref(), &s, jetzt).await {
                 tracing::error!("Versand: {e}");
+            }
+            if jetzt - aufgeraeumt >= chrono::Duration::hours(1) {
+                aufgeraeumt = jetzt;
+                if let Err(e) = store.fotos_aufraeumen(jetzt - crate::fotos::frist()).await {
+                    tracing::error!("Fotos aufräumen: {e}");
+                }
             }
             tokio::time::sleep(poll).await;
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hinweis_kasten_maskiert_apostroph_und_sonderzeichen() {
+        let k = hinweis_kasten("Zeile mit 'Apostroph' & <Tag> \"x\"\nzweite Zeile");
+        assert!(
+            k.contains(
+                "Zeile mit &#39;Apostroph&#39; &amp; &lt;Tag&gt; &quot;x&quot;<br>zweite Zeile"
+            ),
+            "{k}"
+        );
+    }
 }
