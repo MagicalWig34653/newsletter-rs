@@ -48,9 +48,13 @@ durchgespielt: [Gesamtprobe](gesamtprobe-stufe1.md) (Compose, Mailpit, mit Bilde
 
 **Einrichten**
 
-- [ ] Swarm: Abschnitt [Vorher](#vorher) und [Erstinstallation](#erstinstallation) (Betriebsdateien, `.env`, Secrets,
-      `update.sh --dry-run --tag sha-<kurz>`, dann ohne `--dry-run`); `newsletter_app 1/1`, `/ready` antwortet
-      ([Smoke](#smoke-nach-dem-ausrollen)). Compose stattdessen: Schritte 1 bis 4.
+- [ ] Swarm: Abschnitt [Vorher](#vorher) und [Erstinstallation](#erstinstallation): `deploy/swarm/setup.sh --dry-run
+      --tag sha-<kurz>`, dann ohne `--dry-run` (legt `.env` und Secrets an, rollt aus, mit `--admin-email` auch den
+      ersten Verwalter); `newsletter_app 1/1`, `/ready` antwortet ([Smoke](#smoke-nach-dem-ausrollen)). Compose
+      stattdessen: Schritte 1 bis 4.
+- [ ] Website-Anbindung (PHP-Bibliothek `sdk/php`): Schlüssel (`openssl rand -hex 32`) und geheimer Turnstile-Schlüssel
+      der Website liegen bereit und sind bei `setup.sh` angegeben (`--website-key-file`, `--turnstile-secret-file`);
+      ohne beide bleibt die Anbindung aus, die Seiten des Programms funktionieren trotzdem
 - [ ] Reverse-Proxy setzt `X-Forwarded-For`, `NEWSLETTER_TRUSTED_PROXIES` eingetragen (Schritt 4)
 - [ ] Schritt 5, Durchklicken mit einer erfundenen Adresse: Bestätigungs-Mail in Mailpit, Link zeigt auf die öffentliche
       Adresse, **Leser-IP in der Datenbank ist die eigene öffentliche IP, nicht die des Proxys**, Abmelden
