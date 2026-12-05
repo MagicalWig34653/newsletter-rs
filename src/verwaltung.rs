@@ -4,7 +4,7 @@
 //! Anmeldung über Cookie-Sitzung (`benutzer::sitzung`). Ändernde Anfragen müssen JSON sein, vom eigenen
 //! Ursprung kommen und das CSRF-Token der Sitzung im Kopf `X-CSRF-Token` tragen.
 
-use crate::benutzer::{self, RECHTE, Sitzung};
+use crate::benutzer::{self, Sitzung};
 use crate::store::{StoreError, millis};
 use crate::web::{App, Assets, St, api, client_ip, failure, limit_key};
 use crate::{import, links, versand};
@@ -298,6 +298,7 @@ fn sitzung_json(a: &App, s: &Sitzung) -> Value {
     json!({
         "benutzer": s.benutzer,
         "rechte": s.rechte,
+        "rechte_namen": benutzer::rechte_namen(Some(&s.rechte)),
         "csrf": s.csrf,
         "absender": a.o.sender_name,
     })
@@ -859,6 +860,7 @@ fn empf_json(r: &sqlx::mysql::MySqlRow, unzustellbar: bool) -> Value {
         "email": r.get::<String, _>(1),
         "status": r.get::<String, _>(2),
         "herkunft": r.get::<String, _>(3),
+        "herkunft_text": herkunft_text(&r.get::<String, _>(3)),
         "angemeldet_am": r.get::<Option<NaiveDateTime>, _>(4),
         "bestaetigt_am": r.get::<Option<NaiveDateTime>, _>(5),
         "abgemeldet_am": r.get::<Option<NaiveDateTime>, _>(6),
@@ -1008,13 +1010,13 @@ async fn empfaenger_daten(a: &App, id: u64) -> Result<Value, StoreError> {
     let mut verlauf: Vec<(NaiveDateTime, Value)> = vec![];
     let t = |i: usize| r.get::<Option<NaiveDateTime>, _>(i);
     if let Some(at) = t(4) {
-        verlauf.push((at, json!({"art": "anmeldung", "text": format!("Angemeldet über „{}“", r.get::<String, _>(2)), "ip": r.get::<Option<String>, _>(5)})));
+        verlauf.push((at, json!({"art": "anmeldung", "text": format!("Angemeldet (Herkunft: {})", herkunft_text(&r.get::<String, _>(2))), "ip": r.get::<Option<String>, _>(5)})));
     }
     if let Some(at) = t(6) {
         verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
     }
     if let Some(at) = t(9) {
-        verlauf.push((at, json!({"art": "anfrage", "text": format!("Neue Anmeldung angefragt über „{}“, wartet auf Bestätigung", r.get::<Option<String>, _>(10).unwrap_or_default())})));
+        verlauf.push((at, json!({"art": "anfrage", "text": format!("Neue Anmeldung angefragt (Herkunft: {}), wartet auf Bestätigung", herkunft_text(&r.get::<Option<String>, _>(10).unwrap_or_default()))})));
     }
     if let Some(at) = t(8) {
         verlauf.push((at, json!({"art": "abmeldung", "text": "Abgemeldet"})));
@@ -1078,6 +1080,7 @@ async fn empfaenger_daten(a: &App, id: u64) -> Result<Value, StoreError> {
             "email": r.get::<String, _>(0),
             "status": r.get::<String, _>(1),
             "herkunft": r.get::<String, _>(2),
+            "herkunft_text": herkunft_text(&r.get::<String, _>(2)),
             "einwilligung_version": r.get::<Option<String>, _>(3),
             "angemeldet_am": t(4), "anmelde_ip": r.get::<Option<String>, _>(5),
             "bestaetigt_am": t(6), "bestaetigungs_ip": r.get::<Option<String>, _>(7),
@@ -1455,7 +1458,7 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                     &s,
                     "import.ausfuehren",
                     ("import", None),
-                    &format!("neu {neu}, geändert {ge}"),
+                    &format!("{neu} neue Adressen, {ge} geändert"),
                 )
                 .await;
             }
@@ -1479,6 +1482,27 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(g) => g.into_iter().map(|g| g.name).collect(),
         Err(e) => return failure("Gruppen lesen", e),
     };
+    let verwalter = match benutzer::verwalter_ids(&a.o.store).await {
+        Ok(v) => v,
+        Err(e) => return failure("Benutzer lesen", e),
+    };
+    // Sperren nur anbieten, wo es geht; sonst steht der Grund daneben.
+    let liste: Vec<Value> = liste
+        .into_iter()
+        .map(|b| {
+            let grund = if b.id == s.benutzer.id {
+                Some("Sich selbst kann man nicht sperren.")
+            } else if verwalter == [b.id] {
+                Some("Einzige Person, die Benutzer verwalten darf.")
+            } else {
+                None
+            };
+            let mut v = json!(b);
+            v["sperrbar"] = json!(grund.is_none());
+            v["sperr_grund"] = json!(grund);
+            v
+        })
+        .collect();
     ok(json!({"benutzer": liste, "gruppen": gruppen, "ich": s.benutzer.id}))
 }
 
@@ -1602,10 +1626,7 @@ async fn protokoll(State(a): St, h: HeaderMap) -> Response {
 }
 
 fn rechte_liste() -> Vec<Value> {
-    RECHTE
-        .iter()
-        .map(|(r, b)| json!({"recht": r, "beschreibung": b}))
-        .collect()
+    benutzer::rechte_namen(None)
 }
 
 async fn gruppen_liste(State(a): St, h: HeaderMap) -> Response {
@@ -1683,4 +1704,30 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         "versuche": o.versand.max_attempts,
         "rueckmeldung_an": o.versand.report_to.len(),
     }))
+}
+
+/// Herkunft eines Kontakts als Klartext; eine Zuordnung für Liste, Einzelansicht und Verlauf.
+pub fn herkunft_text(source: &str) -> String {
+    match source.trim() {
+        "website" => "Anmeldeseite".into(),
+        "mitarbeiter" => "Von Mitarbeitern eingetragen".into(),
+        import::SOURCE => "Import aus Mailchimp".into(),
+        "" => "unbekannt".into(),
+        x => x.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::herkunft_text;
+
+    #[test]
+    fn herkunft_als_klartext() {
+        assert_eq!(herkunft_text("website"), "Anmeldeseite");
+        assert_eq!(herkunft_text("mitarbeiter"), "Von Mitarbeitern eingetragen");
+        assert_eq!(herkunft_text(crate::import::SOURCE), "Import aus Mailchimp");
+        assert_eq!(herkunft_text(""), "unbekannt");
+        // Eigene Quellen (z. B. ein Flyer) bleiben lesbar.
+        assert_eq!(herkunft_text("flyer"), "flyer");
+    }
 }

@@ -128,10 +128,15 @@
           {/if}
           {#if b.gesperrt}
             <Button variant="outline" size="sm" disabled={laeuft} onclick={() => sperren(b, false)} aria-label="{b.name} entsperren">Entsperren</Button>
+          {:else if b.sperrbar === false}
+            <Button variant="destructive" size="sm" disabled aria-label="{b.name} sperren" aria-describedby="sperr-grund-{b.id}">Sperren</Button>
           {:else}
             <Button variant="destructive" size="sm" onclick={() => (sperrFrage = b)} aria-label="{b.name} sperren">Sperren</Button>
           {/if}
         </div>
+        {#if !b.gesperrt && b.sperrbar === false && b.sperr_grund}
+          <p id="sperr-grund-{b.id}" class="m-0 text-xs text-muted-foreground">Sperren nicht möglich: {b.sperr_grund}</p>
+        {/if}
       </li>
     {/each}
   </ul>

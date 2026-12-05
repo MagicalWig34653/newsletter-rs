@@ -226,6 +226,11 @@ await p.locator('table').getByRole('link', { name: anna }).click();
 await h1(p, anna);
 await p.getByText('Anmeldung bestätigt').waitFor();
 await p.getByText(/Von Chef hinzugefügt/).waitFor();
+// Herkunft als Klartext, derselbe wie in der Liste; kein Rohwert, auch nicht im Verlauf.
+await p.locator('dd', { hasText: 'Von Mitarbeitern eingetragen' }).waitFor();
+assert.ok(!/„mitarbeiter“|\bmitarbeiter\b/.test(await p.locator('main').innerText()), 'Rohwert der Herkunft sichtbar');
+// Pfad in der Kopfleiste nennt die Adresse.
+await p.getByRole('navigation', { name: 'Pfad' }).getByText(anna).waitFor();
 await ohneKontaktLinks(p);
 
 // Zweite Adresse anlegen und abmelden.
@@ -244,7 +249,7 @@ await p.getByText('abgemeldet', { exact: true }).first().waitFor();
 
 // Export als CSV.
 await nav(p, 'Empfänger');
-const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('link', { name: 'Export (CSV)' }).click()]);
+const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('link', { name: 'Als Tabelle herunterladen' }).click()]);
 const csv = await (await download.createReadStream()).toArray();
 const csvText = Buffer.concat(csv).toString('utf8');
 assert.ok(csvText.startsWith('email;status;'), csvText.slice(0, 80));
@@ -255,21 +260,34 @@ await nav(p, 'Import');
 await h1(p, 'Import');
 await p.getByText('Zuerst eine Datei wählen.').waitFor();
 await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
-await p.getByLabel('Angemeldete (subscribed)').setInputFiles(`${FIXTURES}angemeldet.csv`);
-await p.getByLabel('Abgemeldete (unsubscribed)').setInputFiles(`${FIXTURES}abgemeldet.csv`);
-await p.getByLabel('Bereinigte (cleaned)').setInputFiles(`${FIXTURES}bereinigt.csv`);
+await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(`${FIXTURES}angemeldet.csv`);
+await p.getByLabel('Abgemeldete', { exact: true }).setInputFiles(`${FIXTURES}abgemeldet.csv`);
+await p.getByLabel('Nicht mehr erreichbare', { exact: true }).setInputFiles(`${FIXTURES}bereinigt.csv`);
+// Deutsche Dateiauswahl mit dem gewählten Namen.
+await p.getByText('bereinigt.csv').waitFor();
 assert.ok(await p.getByRole('button', { name: 'Import ausführen' }).isDisabled(), 'erst nach Probelauf');
 await p.getByRole('button', { name: 'Probelauf' }).click();
 await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
 const neu = Number((await p.getByTestId('import-neu').innerText()).replace(/\D/g, ''));
 assert.ok(neu > 0, 'Probelauf zählt neue Adressen');
+// Der Bericht geht auf: jede gelesene Zeile steht in genau einem Posten.
+const gelesen = Number((await p.getByTestId('import-gelesen').innerText()).replace(/\D/g, ''));
+const posten = await p.getByTestId('import-posten').locator('dd.text-xl').allInnerTexts();
+const summe = posten.reduce((a, t) => a + Number(t.replace(/\D/g, '')), 0);
+assert.equal(summe, gelesen, `Posten ${posten.join('+')} ergeben nicht ${gelesen}`);
+await p.getByTestId('import-ohne-bestaetigung').waitFor();
+assert.ok(!/\((un)?subscribed\)|\(cleaned\)|Europe\//.test(await p.locator('main').innerText()), 'englische Rohwerte im Import');
 assert.ok(!(await p.locator('main').innerText()).includes('import-anna@example.test'), 'Adressen nur gekürzt');
 await nav(p, 'Empfänger');
 await p.getByLabel('Suche').fill('import-');
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
+// Leerzustand bietet den nächsten Schritt: Suche und Filter zurücksetzen.
+await p.getByRole('button', { name: 'Suche und Filter zurücksetzen' }).click();
+await p.getByText('Keine Empfänger für diese Auswahl.').waitFor({ state: 'detached' });
+assert.equal(await p.getByLabel('Suche').inputValue(), '', 'Suche geleert');
 await nav(p, 'Import');
 await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
-await p.getByLabel('Angemeldete (subscribed)').setInputFiles(`${FIXTURES}angemeldet.csv`);
+await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(`${FIXTURES}angemeldet.csv`);
 await p.getByRole('button', { name: 'Probelauf' }).click();
 await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
 await p.getByRole('button', { name: 'Import ausführen' }).click();
@@ -285,10 +303,16 @@ await p.getByRole('button', { name: 'Probelauf' }).click();
 await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
 assert.equal(await p.getByTestId('import-neu').innerText(), '5');
 // Je Status ohne Aufklappen: in den Dateien, neu, geändert.
-for (const zeile of ['Angemeldet 3 3 0', 'Abgemeldet 1 1 0', 'Bereinigt 1 1 0']) {
+for (const zeile of ['Angemeldet 3 3 0', 'Abgemeldet 1 1 0', 'Nicht mehr erreichbar 1 1 0']) {
   await p.getByRole('row', { name: zeile }).waitFor({ timeout: 5000 });
 }
-await p.getByText('Angemeldet ohne Bestätigungszeit: 1', { exact: true }).waitFor();
+assert.match(await p.getByTestId('import-ohne-bestaetigung').innerText(), /^1 /);
+// Der Bericht geht auf: gelesen = Summe der Posten.
+{
+  const n = async (id) => Number((await p.getByTestId(id).innerText()).replace(/\D/g, ''));
+  const summe = (await Promise.all(['import-neu', 'import-geändert', 'import-unverändert', 'import-doppelt', 'import-übersprungen'].map(n))).reduce((a, b) => a + b, 0);
+  assert.equal(summe, await n('import-gelesen'), 'Posten ergeben gelesen (ZIP)');
+}
 await p.getByRole('heading', { name: 'Nicht übernommen' }).waitFor();
 await p.getByText('nonsubscribed_email_audience_export_0a1b2c3d4e.csv').first().waitFor();
 // Handybreite: lange Dateinamen brechen um, die Seite scrollt nicht quer.
@@ -312,6 +336,7 @@ await p.getByLabel('Betreff').fill(betreff);
 await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, betreff);
+await p.getByRole('navigation', { name: 'Pfad' }).getByText(betreff).waitFor();
 assert.ok(await p.getByRole('button', { name: 'Freigeben und versenden' }).isDisabled(), 'ohne Test keine Freigabe');
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
@@ -358,10 +383,9 @@ assert.equal(await leiste.getByRole('link', { name: 'Personen & Rechte' }).count
 await pp.goto(`${BASE}/verwaltung/versaende`);
 await h1(pp, 'Nicht freigegeben');
 
-// Der letzte Verwalter kann sich nicht selbst sperren.
-await p.getByRole('button', { name: 'Chef sperren' }).click();
-await p.getByRole('dialog').getByRole('button', { name: 'Sperren' }).click();
-await p.getByText(/niemanden mehr/).waitFor();
+// Am eigenen Eintrag wird „Sperren“ nicht angeboten; der Grund steht daneben.
+assert.ok(await p.getByRole('button', { name: 'Chef sperren' }).isDisabled(), 'Sperren am eigenen Eintrag');
+await p.getByText('Sperren nicht möglich: Sich selbst kann man nicht sperren.').waitFor();
 // Paula sperren: Sie ist sofort abgemeldet.
 await p.getByRole('button', { name: 'Paula Pflege sperren' }).click();
 await p.getByRole('dialog').getByRole('button', { name: 'Sperren' }).click();
@@ -373,9 +397,19 @@ await pp.context().close();
 // Gruppen und Protokoll.
 await p.getByRole('link', { name: 'Gruppen und Rechte' }).click();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
+// Rechte in Alltagssprache, nach Bereich gegliedert, ohne Kennungen.
+await p.getByText('Empfänger und Übersicht ansehen').first().waitFor();
+await p.locator('legend', { hasText: 'Newsletter' }).first().waitFor();
+assert.ok(!/kontakte\.|versand\.|benutzer\./.test(await p.locator('main').innerText()), 'technische Kennungen sichtbar');
 await p.getByRole('link', { name: 'Protokoll' }).click();
-await p.getByText('Benutzer gesperrt').first().waitFor();
-await p.getByText('Versand freigegeben').first().waitFor();
+await p.getByText('Benutzer gesperrt: Paula Pflege').first().waitFor();
+await p.getByText(`Versand freigegeben: „${betreff}“`).first().waitFor();
+assert.ok(!(await p.locator('main').innerText()).includes('(Nr.'), 'Protokoll mit internen Nummern');
+// Konto zeigt dieselben Namen der Rechte wie „Gruppen und Rechte“.
+await p.getByRole('link', { name: 'Chef', exact: true }).click();
+await h1(p, 'Konto');
+await p.getByText('Empfänger und Übersicht ansehen').waitFor();
+await p.getByText('Personen einladen, sperren und Gruppen zuweisen').waitFor();
 
 // Einstellungen ohne Zugangsdaten.
 await nav(p, 'Einstellungen');
@@ -393,6 +427,11 @@ assert.ok(await p.locator('html').evaluate((e) => e.classList.contains('dark')),
 
 const handy = await chefSeite({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 const oeffnen = handy.getByRole('button', { name: 'Navigation öffnen' });
+await oeffnen.click();
+await handy.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Empfänger' }).waitFor();
+// Sichtbarer Schließen-Knopf in der Schublade.
+await handy.getByRole('complementary').getByRole('button', { name: 'Schließen' }).click();
+await handy.getByRole('button', { name: 'Navigation öffnen' }).waitFor();
 await oeffnen.click();
 await handy.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Empfänger' }).waitFor();
 await handy.keyboard.press('Escape');

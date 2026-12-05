@@ -6,8 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 source scripts/dienste.sh
-DB_NAME=${BILDER_DB_NAME:-newsletter-rs-bilder-verw-mariadb}
-MP_NAME=${BILDER_MP_NAME:-newsletter-rs-bilder-verw-mailpit}
+DB_NAME=${BILDER_DB_NAME:-${CONTAINER_PRAEFIX:-newsletter-rs-bilder-verw}-mariadb}
+MP_NAME=${BILDER_MP_NAME:-${CONTAINER_PRAEFIX:-newsletter-rs-bilder-verw}-mailpit}
 OUT=${OUT:-$ROOT/docs/bilder/verwaltung}
 TMP=$(mktemp -d)
 APP_PID=""
@@ -23,12 +23,14 @@ sleep 1
 
 playwright_bereit
 mariadb_start "$DB_NAME"
-mailpit_start "$MP_NAME"
+# Wie ein echter Mailserver: Adressen unter alt.example.test gibt es nicht (Fehlschläge im Bericht).
+mailpit_start "$MP_NAME" --smtp-allowed-recipients '^[^@]+@example\.test$'
 cargo build
 neue_db "$DB_NAME" bilder
 # Vertrauen in den Proxy: jede Test-Anmeldung bekommt eine eigene Absender-IP (Drosselung).
+# Grenzen stimmig und klein: Der erste Versand (8 Mails) passt hinein, der zweite bleibt mitten im Lauf stehen.
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_TRUSTED_PROXIES=127.0.0.1,::1 \
-  NEWSLETTER_SEND_PER_MINUTE=600 NEWSLETTER_MCP_HTTP=an
+  NEWSLETTER_SEND_PER_MINUTE=12 NEWSLETTER_SEND_PER_HOUR=12 NEWSLETTER_SEND_PER_DAY=500 NEWSLETTER_MCP_HTTP=an
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
 # Das Mailchimp-ZIP der Testdateien je Durchlauf mit eigenen Adressen.
 python3 -I - tests/fixtures/mailchimp/audience_export.zip "$TMP/zips" <<'PY'
@@ -45,9 +47,13 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT ZIPS=$TMP/zips VERWALTER_LINK=$
   { tail -40 "$TMP/app.log"; exit 1; }
 
 # Prüfliste: jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein.
-SEITEN="anmelden anmelden-abgebrochen kein-passkey einrichten einrichten-link-ungueltig uebersicht empfaenger empfaenger-einzeln versaende versand-entwurf
-  versand-bericht import import-leer import-laden import-fehler import-erfolg personen gruppen protokoll einstellungen konto empfaenger-hinzufuegen darstellung
-  passkey-hinzufuegen passkey-entfernen assistent-verbinden assistent-abgebrochen link-adresse-fehlt link-angefordert einrichten-erfolg konto-einzeln"
+SEITEN="anmelden anmelden-abgebrochen kein-passkey einrichten einrichten-link-ungueltig uebersicht empfaenger
+  empfaenger-einzeln versaende versand-neu versand-entwurf versand-getestet versand-code-falsch versand-laeuft
+  versand-angehalten versand-bericht versand-freigegeben empfaenger-leer empfaenger-seite-2 import import-leer
+  import-laden import-fehler import-erfolg personen gruppen protokoll einstellungen konto empfaenger-hinzufuegen
+  dialog-abmelden dialog-einladen dialog-gruppen dialog-sperren darstellung passkey-hinzufuegen passkey-entfernen
+  assistent-verbinden assistent-abgebrochen link-adresse-fehlt link-angefordert einrichten-erfolg konto-einzeln
+  adresspflege-uebersicht nicht-freigegeben"
 fehlt=0
 for modus in hell dunkel; do
   for n in $SEITEN; do
@@ -55,7 +61,9 @@ for modus in hell dunkel; do
       [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }
     done
   done
-  f=$OUT/navigation-$modus-handy.png; [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }
+  for n in navigation adresspflege-navigation; do
+    f=$OUT/$n-$modus-handy.png; [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }
+  done
 done
 [[ $fehlt == 0 ]] || { echo "Bilder fehlen." >&2; exit 1; }
 echo "fertig."

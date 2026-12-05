@@ -6,13 +6,19 @@
   import Meldung from '../Meldung.svelte';
 
   type Art = 'zip' | 'angemeldet' | 'abgemeldet' | 'bereinigt';
+  // Mailchimp benennt die Dateien englisch; der Hinweis sagt, welche Datei wohin gehört.
   const ARTEN: { id: Art; titel: string; hinweis: string }[] = [
     { id: 'zip', titel: 'ZIP-Datei aus Mailchimp', hinweis: 'So wählen, wie sie heruntergeladen wurde (nicht entpacken). Enthält alle Kontakte.' },
-    { id: 'angemeldet', titel: 'Angemeldete (subscribed)', hinweis: 'Datei „subscribed_…csv“ aus dem Mailchimp-Export' },
-    { id: 'abgemeldet', titel: 'Abgemeldete (unsubscribed)', hinweis: 'Datei „unsubscribed_…csv“' },
-    { id: 'bereinigt', titel: 'Bereinigte (cleaned)', hinweis: 'Datei „cleaned_…csv“' },
+    { id: 'angemeldet', titel: 'Angemeldete', hinweis: 'Im Mailchimp-Export die Datei, deren Name mit „subscribed“ beginnt.' },
+    { id: 'abgemeldet', titel: 'Abgemeldete', hinweis: 'Die Datei, deren Name mit „unsubscribed“ beginnt.' },
+    { id: 'bereinigt', titel: 'Nicht mehr erreichbare', hinweis: 'Die Datei, deren Name mit „cleaned“ beginnt (Mailchimp hat diese Adressen aussortiert).' },
   ];
-  const ZONEN = ['Europe/Berlin', 'Europe/Vienna', 'Europe/Zurich', 'UTC'];
+  const ZONEN = [
+    { id: 'Europe/Berlin', titel: 'Deutschland' },
+    { id: 'Europe/Vienna', titel: 'Österreich' },
+    { id: 'Europe/Zurich', titel: 'Schweiz' },
+    { id: 'UTC', titel: 'Weltzeit (UTC)' },
+  ];
 
   type Hinweis = { datei: string; zeile: number; adresse: string; grund: string };
   type Bericht = {
@@ -77,11 +83,24 @@
   const summe = (m: Record<string, number>) => Object.values(m).reduce((a, b) => a + b, 0);
   const STATUS: Record<string, string> = { pending: 'wartend', subscribed: 'angemeldet', unsubscribed: 'abgemeldet', cleaned: 'bereinigt' };
   const wechsel = (k: string) => k.split(' -> ').map((s) => STATUS[s] ?? s).join(' → ');
+  const gelesen = $derived(bericht ? bericht.dateien.reduce((a, d) => a + d.zeilen, 0) : 0);
+  // Jede gelesene Zeile landet in genau einem Posten; die Summe ergibt „gelesen“.
+  const posten = $derived<[string, number, string][]>(
+    bericht
+      ? [
+          ['Neu', summe(bericht.neu), 'kommen hinzu'],
+          ['Geändert', summe(bericht.geaendert), 'Stand wird angepasst'],
+          ['Unverändert', bericht.unveraendert, 'schon so vorhanden'],
+          ['Doppelt', bericht.doppelte, 'dieselbe Adresse mehrmals, einmal gezählt'],
+          ['Übersprungen', bericht.uebersprungen.length, 'unten mit Grund'],
+        ]
+      : [],
+  );
   const etwas = $derived(Object.values(dateien).some(Boolean));
   const JE_STATUS = [
     { art: 'angemeldet', status: 'subscribed', titel: 'Angemeldet' },
     { art: 'abgemeldet', status: 'unsubscribed', titel: 'Abgemeldet' },
-    { art: 'bereinigt', status: 'cleaned', titel: 'Bereinigt' },
+    { art: 'bereinigt', status: 'cleaned', titel: 'Nicht mehr erreichbar' },
   ];
   const jeStatus = $derived(
     bericht
@@ -102,15 +121,25 @@
     <h2 id="dateien" class="m-0 text-base">1. Dateien wählen</h2>
     {#snippet feld(a: (typeof ARTEN)[number])}
       <div class="flex flex-col gap-1.5">
-        <label for="datei-{a.id}" class="text-sm font-medium">{a.titel}</label>
-        <input
-          id="datei-{a.id}"
-          type="file"
-          accept={a.id === 'zip' ? '.zip,application/zip' : '.csv,text/csv'}
-          class="block w-full rounded-lg border border-input text-sm file:mr-3 file:h-10 file:border-0 file:border-r file:bg-muted file:px-3 file:text-sm file:font-medium"
-          aria-describedby="datei-{a.id}-hinweis"
-          onchange={(e) => gewaehlt(a.id, e)}
-        />
+        <span id="datei-{a.id}-titel" class="text-sm font-medium">{a.titel}</span>
+        <!-- Eigene Schaltfläche statt der Browser-Beschriftung („Choose File“): immer deutsch. -->
+        <div class="flex min-w-0 items-center gap-3 rounded-lg border border-input p-1 pr-3">
+          <input
+            id="datei-{a.id}"
+            type="file"
+            accept={a.id === 'zip' ? '.zip,application/zip' : '.csv,text/csv'}
+            class="peer sr-only"
+            aria-labelledby="datei-{a.id}-titel"
+            aria-describedby="datei-{a.id}-name datei-{a.id}-hinweis"
+            onchange={(e) => gewaehlt(a.id, e)}
+          />
+          <label
+            for="datei-{a.id}"
+            class="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-md bg-muted px-3 text-sm font-medium hover:bg-secondary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
+            >Datei wählen</label
+          >
+          <span id="datei-{a.id}-name" class="min-w-0 truncate text-sm {dateien[a.id] ? '' : 'text-muted-foreground'}">{dateien[a.id]?.name ?? 'Keine Datei gewählt'}</span>
+        </div>
         <p id="datei-{a.id}-hinweis" class="m-0 text-xs text-muted-foreground">{a.hinweis}</p>
       </div>
     {/snippet}
@@ -123,17 +152,18 @@
       </div>
     </details>
     <div class="flex flex-col gap-1.5">
-      <label for="zeitzone" class="text-sm font-medium">Zeitzone der Zeitangaben</label>
-      <select id="zeitzone" class="feld-auswahl h-10 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={zeitzone} onchange={() => (probeOk = false)}>
-        {#each ZONEN as z (z)}<option value={z}>{z}</option>{/each}
+      <label for="zeitzone" class="text-sm font-medium">Uhrzeiten in den Dateien gelten für</label>
+      <select id="zeitzone" class="feld-auswahl h-10 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={zeitzone} onchange={() => (probeOk = false)} aria-describedby="zeitzone-hinweis">
+        {#each ZONEN as z (z.id)}<option value={z.id}>{z.titel}</option>{/each}
       </select>
+      <p id="zeitzone-hinweis" class="m-0 text-xs text-muted-foreground">Mailchimp schreibt die Uhrzeit der Anmeldung ohne Angabe des Landes. Für eine Praxis in Deutschland stimmt „Deutschland“.</p>
     </div>
     <label class="flex items-start gap-2.5 text-sm">
-      <input type="checkbox" class="mt-1 size-4 accent-[var(--color-brand)]" bind:checked={ohneBestaetigung} onchange={() => (probeOk = false)} />
-      <span
-        >Angemeldete ohne Bestätigungszeit überspringen
-        <span class="block text-xs text-muted-foreground">Bei ihnen fehlt der Zeitpunkt der Bestätigung als Nachweis. Ohne Häkchen werden sie übernommen; wie viele es sind, zeigt der Probelauf.</span></span
-      >
+      <input type="checkbox" class="mt-1 size-4 accent-[var(--color-brand)]" bind:checked={ohneBestaetigung} onchange={() => (probeOk = false)} aria-describedby="ohne-hinweis" />
+      <span>
+        Angemeldete ohne Nachweis der Bestätigung weglassen
+        <span id="ohne-hinweis" class="block text-xs text-muted-foreground">Bei manchen Angemeldeten fehlt in Mailchimp der Zeitpunkt, an dem sie ihre Anmeldung per E-Mail bestätigt haben. Ohne Haken werden sie trotzdem übernommen.</span>
+      </span>
     </label>
     <div class="flex flex-wrap gap-2">
       <Button variant={etwas && !probeOk ? 'default' : 'outline'} disabled={laeuft || !etwas} onclick={() => lauf(false)}>{laeuft && !echt ? 'Probelauf läuft …' : 'Probelauf'}</Button>
@@ -158,11 +188,17 @@
       <Meldung art={bericht.gespeichert ? 'ok' : 'info'}>
         {bericht.gespeichert ? 'Import ausgeführt und gespeichert.' : 'Probelauf: Es wurde nichts gespeichert.'}
       </Meldung>
-      <dl class="m-0 mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div><dt class="text-xs text-muted-foreground">Gelesen</dt><dd class="m-0 text-xl font-semibold">{zahl(bericht.dateien.reduce((a, d) => a + d.zeilen, 0))}</dd></div>
-        <div><dt class="text-xs text-muted-foreground">Neu</dt><dd class="m-0 text-xl font-semibold" data-testid="import-neu">{zahl(summe(bericht.neu))}</dd></div>
-        <div><dt class="text-xs text-muted-foreground">Geändert</dt><dd class="m-0 text-xl font-semibold">{zahl(summe(bericht.geaendert))}</dd></div>
-        <div><dt class="text-xs text-muted-foreground">Unverändert</dt><dd class="m-0 text-xl font-semibold">{zahl(bericht.unveraendert)}</dd></div>
+      <p class="mt-4 mb-2 text-sm">
+        <strong data-testid="import-gelesen">{zahl(gelesen)}</strong> Zeilen gelesen. Davon:
+      </p>
+      <dl class="m-0 grid grid-cols-2 gap-4 sm:grid-cols-3" data-testid="import-posten">
+        {#each posten as [titel, n, hinweis] (titel)}
+          <div>
+            <dt class="text-xs text-muted-foreground">{titel}</dt>
+            <dd class="m-0 text-xl font-semibold" data-testid="import-{titel.toLowerCase().replace(/\s+/g, '-')}">{zahl(n)}</dd>
+            <dd class="m-0 text-xs text-muted-foreground">{hinweis}</dd>
+          </div>
+        {/each}
       </dl>
       <h3 class="mt-5 text-sm">Je Status</h3>
       <table class="mt-1 w-full text-sm tabular-nums">
@@ -185,12 +221,18 @@
           {/each}
         </tbody>
       </table>
-      <p class="mt-2 text-xs text-muted-foreground">Newsletter bekommen nur Angemeldete. Abgemeldete und Bereinigte (unzustellbar) werden gespeichert, damit sie nicht wieder angeschrieben werden.</p>
-      <ul class="m-0 mt-2 pl-5 text-sm">
-        <li>Angemeldet ohne Bestätigungszeit: {zahl(bericht.ohne_bestaetigungszeit)}</li>
-        <li>Doppelte zusammengeführt: {zahl(bericht.doppelte)}</li>
-        {#if bericht.aktiv_geblieben}<li>Hier neu angemeldet, deshalb aktiv geblieben: {zahl(bericht.aktiv_geblieben)}</li>{/if}
-      </ul>
+      <p class="mt-2 text-xs text-muted-foreground">Newsletter bekommen nur Angemeldete. Abgemeldete und nicht mehr Erreichbare werden gespeichert, damit sie nicht wieder angeschrieben werden.</p>
+      {#if bericht.ohne_bestaetigungszeit}
+        <p class="mt-4 mb-0 text-sm" data-testid="import-ohne-bestaetigung">
+          {zahl(bericht.ohne_bestaetigungszeit)}
+          {#if bericht.ohne_bestaetigungszeit === 1}
+            angemeldete Person hat in Mailchimp keinen Nachweis der Bestätigung{ohneBestaetigung ? ' und wird weggelassen (unter „Übersprungen“).' : '; sie ist oben mitgezählt und wird übernommen.'}
+          {:else}
+            Angemeldete haben in Mailchimp keinen Nachweis der Bestätigung{ohneBestaetigung ? ' und werden weggelassen (unter „Übersprungen“).' : '; sie sind oben mitgezählt und werden übernommen.'}
+          {/if}
+        </p>
+      {/if}
+      {#if bericht.aktiv_geblieben}<p class="mt-2 mb-0 text-sm">Hier neu angemeldet, deshalb aktiv geblieben: {zahl(bericht.aktiv_geblieben)}</p>{/if}
       {#if Object.keys(bericht.geaendert).length}
         <h3 class="mt-5 text-sm">Änderungen</h3>
         <ul class="m-0 mt-1 pl-5 text-sm [overflow-wrap:anywhere]">
@@ -209,10 +251,6 @@
           {#each bericht.uebersprungen.slice(0, 50) as h, i (i)}<li>{h.datei}, Zeile {h.zeile}: {h.adresse} – {h.grund}</li>{/each}
         </ul>
       {/if}
-      <details class="mt-5">
-        <summary class="cursor-pointer text-sm font-medium">Bericht als Text</summary>
-        <pre class="mt-2 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">{bericht.text}</pre>
-      </details>
     {/if}
   </section>
 </div>

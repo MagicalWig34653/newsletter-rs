@@ -405,6 +405,55 @@ async fn letzter_verwalter_nicht_sperrbar() {
     assert!(!benutzer::aktiv(&st, a).await.unwrap());
     let e = benutzer::sperren(&st, b, Some(b), t0()).await.unwrap_err();
     assert!(matches!(e, StoreError::State(_)));
+    // Ohne handelnde Person (z. B. Kommandozeile) greift die Regel „letzter Verwalter“.
+    let e = benutzer::sperren(&st, b, None, t0()).await.unwrap_err();
+    assert!(
+        matches!(&e, StoreError::State(t) if t.contains("niemanden mehr")),
+        "{e}"
+    );
+    assert!(benutzer::aktiv(&st, b).await.unwrap());
+}
+
+#[tokio::test]
+async fn selbst_sperren_auch_mit_zwei_verwaltern_abgelehnt() {
+    let st = testdb::fresh().await;
+    let a = person(&st, "a@example.test", "A", &["Verwaltung"]).await;
+    let b = person(&st, "b@example.test", "B", &["Verwaltung"]).await;
+    assert_eq!(benutzer::verwalter_ids(&st).await.unwrap(), [a, b]);
+    let e = benutzer::sperren(&st, a, Some(a), t0()).await.unwrap_err();
+    assert!(
+        matches!(&e, StoreError::State(t) if t.contains("selbst")),
+        "{e}"
+    );
+    assert!(benutzer::aktiv(&st, a).await.unwrap());
+}
+
+#[tokio::test]
+async fn protokoll_nennt_namen_statt_nummern() {
+    let st = testdb::fresh().await;
+    let a = person(&st, "a@example.test", "Anna Admin", &["Verwaltung"]).await;
+    benutzer::anlegen(
+        &st,
+        "p@example.test",
+        "Paula Pflege",
+        &["Adresspflege"],
+        Some(a),
+        benutzer::link_ttl(),
+        t0(),
+    )
+    .await
+    .unwrap();
+    benutzer::gruppe_anlegen(&st, "Empfang", "", &[], Some(a), t0())
+        .await
+        .unwrap();
+    let z = benutzer::protokoll(&st, 10).await.unwrap();
+    let objekt = |action: &str| {
+        z.iter()
+            .find(|z| z.action == action)
+            .and_then(|z| z.objekt.clone())
+    };
+    assert_eq!(objekt("benutzer.anlegen").as_deref(), Some("Paula Pflege"));
+    assert_eq!(objekt("gruppe.anlegen").as_deref(), Some("Empfang"));
 }
 
 #[tokio::test]

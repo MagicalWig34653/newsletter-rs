@@ -10,7 +10,7 @@
   import Meldung from '../Meldung.svelte';
   import Status from '../Status.svelte';
 
-  type Zeile = { id: number; email: string; status: string; herkunft: string; angemeldet_am: string | null; bestaetigt_am: string | null; abgemeldet_am: string | null; unzustellbar: boolean };
+  type Zeile = { id: number; email: string; status: string; herkunft: string; herkunft_text: string; angemeldet_am: string | null; bestaetigt_am: string | null; abgemeldet_am: string | null; unzustellbar: boolean };
   type Daten = { empfaenger: Zeile[]; gesamt: number; seite: number; pro_seite: number };
 
   const FILTER = [
@@ -21,7 +21,6 @@
     { id: 'bereinigt', titel: 'Bereinigt' },
     { id: 'unzustellbar', titel: 'Unzustellbar' },
   ];
-  const HERKUNFT: Record<string, string> = { mitarbeiter: 'von Mitarbeitern', website: 'Anmeldeseite', 'mailchimp-import': 'Mailchimp-Import' };
 
   const q = new URLSearchParams(app.suche);
   let suche = $state(q.get('suche') ?? '');
@@ -82,7 +81,7 @@
   {#snippet aktionen()}
     {#if app.darf('kontakte.export')}
       <Button variant="outline" href="{BASIS}/api/empfaenger.csv{parameter ? `?${parameter}` : ''}" download="empfaenger.csv">
-        <Download size={16} aria-hidden="true" />Export (CSV)
+        <Download size={16} aria-hidden="true" />Als Tabelle herunterladen
       </Button>
     {/if}
     {#if app.darf('kontakte.anlegen')}
@@ -114,7 +113,12 @@
 {:else}
   <p class="text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} {d.gesamt === 1 ? 'Empfänger' : 'Empfänger'}</p>
   {#if d.empfaenger.length === 0}
-    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Keine Empfänger für diese Auswahl.</div>
+    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+      <p class="m-0">Keine Empfänger für diese Auswahl.</p>
+      {#if parameter}
+        <Button variant="outline" class="mt-3" onclick={() => { suche = ''; status = 'alle'; seite = 1; }}>Suche und Filter zurücksetzen</Button>
+      {/if}
+    </div>
   {:else}
     <!-- Breit: Tabelle -->
     <div class="hidden overflow-hidden rounded-xl border md:block">
@@ -132,7 +136,7 @@
             <tr class="border-t hover:bg-muted/40">
               <td class="px-4 py-2.5"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
               <td class="px-4 py-2.5"><Status status={e.status} unzustellbar={e.unzustellbar} /></td>
-              <td class="px-4 py-2.5 text-muted-foreground">{HERKUNFT[e.herkunft] ?? e.herkunft}</td>
+              <td class="px-4 py-2.5 text-muted-foreground">{e.herkunft_text}</td>
               <td class="px-4 py-2.5 text-muted-foreground">{datum(e.angemeldet_am)}</td>
             </tr>
           {/each}
@@ -146,7 +150,7 @@
           <a class="flex items-center justify-between gap-3 rounded-xl border p-3 hover:bg-muted" href={href(`/empfaenger/${e.id}`)}>
             <span class="min-w-0">
               <span class="block truncate font-medium">{e.email}</span>
-              <span class="block text-xs text-muted-foreground">{HERKUNFT[e.herkunft] ?? e.herkunft} · {datum(e.angemeldet_am)}</span>
+              <span class="block text-xs text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
             </span>
             <Status status={e.status} unzustellbar={e.unzustellbar} />
           </a>

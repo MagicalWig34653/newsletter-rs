@@ -30,7 +30,7 @@
   --color-sidebar: var(--sidebar);
   --color-brand: var(--akzent, #0054a3);
   --color-brand-foreground: var(--auf-akzent, #ffffff);
-  --color-brand-soft: color-mix(in oklch, var(--akzent, #0054a3) 12%, var(--background));
+  --color-brand-soft: color-mix(in oklab, var(--akzent, #0054a3) 12%, var(--background));
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
   --color-ok: var(--ok);
@@ -89,9 +89,9 @@
 
 /* In der dunklen Darstellung die Akzentfarbe für Text und Flächen aufhellen, damit der Kontrast reicht. */
 .dark {
-  --color-brand: color-mix(in oklch, var(--akzent, #0054a3) 55%, white);
+  --color-brand: color-mix(in oklab, var(--akzent, #0054a3) 55%, white);
   --color-brand-foreground: oklch(0.141 0.005 285.823);
-  --color-brand-soft: color-mix(in oklch, var(--akzent, #0054a3) 30%, var(--background));
+  --color-brand-soft: color-mix(in oklab, var(--akzent, #0054a3) 30%, var(--background));
 }
 
 @layer base {

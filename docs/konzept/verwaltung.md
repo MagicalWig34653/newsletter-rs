@@ -1,6 +1,6 @@
 # Verwalter-Oberfläche
 
-Stand 4.12.2026. Auftrag: eine Oberfläche für die Person, die den Newsletter betreut, angelehnt an die
+Stand 4.12.2026 (2. Fassung nach der Abnahme). Auftrag: eine Oberfläche für die Person, die den Newsletter betreut, angelehnt an die
 Weboberfläche von [thermoctl](https://github.com/MagicalWig34653/thermoctl). Sie ergänzt die Bedienung durch den
 Assistenten (MCP), ersetzt sie aber nicht. Beide nutzen **dieselben Benutzer, Gruppen und Rechte**
 (`src/benutzer.rs`, Migration `0010_benutzer.sql`); der Remote-MCP meldet sich über OAuth mit demselben
@@ -68,6 +68,14 @@ Einträge erscheinen nur, wenn der Benutzer das Recht dafür hat. Ein Direktaufr
 | **Einstellungen** | Nur anzeigen: Texte der Anmeldeseite, Absender, öffentliche Adresse, Akzentfarbe, Fassung des Einwilligungstextes, Mengengrenzen (pro Minute/Stunde/Tag). Keine Secrets (kein SMTP-Passwort, keine Datenbank-Adresse). Änderungen weiter über die Konfiguration | `einstellungen.lesen` |
 | **Konto** | Eigener Name, Adresse, Gruppen, Rechte; Passkeys anlegen, umbenennen, entfernen (der letzte bleibt) | – (angemeldet) |
 
+**Klartext statt Rohwerten.** Die Herkunft eines Empfängers heißt überall gleich (Liste, Einzelansicht,
+Verlauf): „Anmeldeseite“, „Von Mitarbeitern eingetragen“, „Import aus Mailchimp“; eine Zuordnung im
+Programm (`verwaltung::herkunft_text`). Die Fassung des Einwilligungstexts erscheint als „Stand Dezember
+2026“. Im Import heißen die Dateien „Angemeldete“, „Abgemeldete“, „Nicht mehr erreichbare“ (der
+englische Dateiname aus Mailchimp steht nur im Hinweis), die Zeitzone als Land („Deutschland“). Der
+Import-Bericht zerlegt die gelesenen Zeilen in Neu, Geändert, Unverändert, Doppelt und Übersprungen; die
+Summe ergibt immer „gelesen“. Angemeldete ohne Nachweis der Bestätigung werden eigens genannt.
+
 „Unzustellbar“ heißt: Die letzte Sendung an den Empfänger ist endgültig fehlgeschlagen (Status bleibt
 angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `cleaned` aus dem Import.
 
@@ -76,8 +84,13 @@ angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `
 - **Jede Route prüft genau ein Recht** (Tabelle oben). Ohne Gruppe darf ein Benutzer nichts; ein gesperrter
   Benutzer verliert sofort Sitzungen und Rechte. Rechte sind eine feste Liste im Programm
   (`benutzer::RECHTE`), die Zuordnung zu Gruppen steht in der Datenbank.
-- **Gruppen zum Start** (Entscheidung 9, Vorschlag als Standard, Frage an Lino auf Karte 54BF755E):
-  „Verwaltung“ (alle Rechte) und „Adresspflege“ (`kontakte.lesen`, `.anlegen`, `.aendern`, `.abmelden`).
+- **Gruppen zum Start – Entscheidung 9: entschieden** (Lino, 4.12.2026 11:24, Frage 9546432A auf Karte
+  54BF755E): Vorschläge übernommen.
+  1. Mitarbeiter setzen Adressen nie ohne Bestätigungs-Mail aktiv.
+  2. Gruppen „Verwaltung“ (alle Rechte) und „Adresspflege“ (`kontakte.lesen`, `.anlegen`, `.aendern`,
+     `.abmelden`).
+  3. Der Link gilt 60 Minuten (entschieden für den Passwort-Link; seit der Umstellung auf Passkeys, Karte
+     37B8D811, gilt das für den Link vom Server und den Link für einen neuen Passkey).
 - **Sitzung:** Cookie `nl_verwaltung` (`HttpOnly`, `SameSite=Strict`, `Secure` bei https, Pfad
   `/verwaltung`), nur der Hash liegt in der Datenbank; Ende nach 30 min ohne Nutzung, spätestens nach 12 h.
 - **CSRF:** Jede ändernde Anfrage ist JSON, kommt vom eigenen Ursprung und trägt das Sitzungs-Token
@@ -87,15 +100,25 @@ angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `
   --email … --name …` gibt einen einmaligen Einrichtungslink aus; es gibt keinen Standardzugang.
 - **Letzter Verwalter:** Der letzte aktive Benutzer mit `benutzer.verwalten` lässt sich weder sperren noch
   aus seiner Gruppe nehmen, noch kann seiner Gruppe das Recht entzogen werden.
+- **Sich selbst sperren** geht nie, auch wenn es weitere Verwalter gibt (Server lehnt ab). Die Oberfläche
+  bietet „Sperren“ am eigenen Eintrag und am letzten Verwalter gar nicht erst an; der Knopf ist
+  ausgegraut, darunter steht der Grund.
 - **Mitarbeiter setzen Adressen nie ohne Bestätigungs-Mail aktiv** (Entscheidung 9). Abgemeldete oder
   bereinigte Kontakte werden nicht wieder aktiv gesetzt; das geht nur durch eine neue Anmeldung des Lesers.
 - **Protokoll:** Anlegen, Sperren, Gruppen, Rechte, Abmelden durch Mitarbeiter, Freigabe, Anhalten und Import
-  schreiben eine Zeile in `audit_log` (ohne Adressen).
+  schreiben eine Zeile in `audit_log` (ohne Adressen). Angezeigt wird, was die Person wiedererkennt: Name des
+  Benutzers, Name der Gruppe, Betreff des Newsletters; bei Empfängern statt der Adresse ein Verweis
+  „Empfänger ansehen“. Interne Nummern erscheinen nicht.
+- **Namen der Rechte** stehen nur an einer Stelle im Programm (`benutzer::RECHTE`, Alltagssprache, je
+  Recht ein Bereich: Empfänger, Newsletter, Assistent im Chat, Verwaltung). „Konto“ und „Gruppen und
+  Rechte“ zeigen dieselben Namen; die technischen Kennungen (`kontakte.lesen` …) sieht nur dieses Konzept.
 - **Test-Mails** gehen nur an die eigene Adresse des angemeldeten Benutzers.
 
 ## 5. Barrierefreiheit und Darstellung
 
-Hell und dunkel (System, Hell, Dunkel wählbar), Desktop und Handy (unter 1024 px Schublade), Kontrast
+Hell und dunkel (System, Hell, Dunkel wählbar), Desktop und Handy (unter 1024 px Schublade mit eigenem
+Knopf „Schließen“; die graue Fläche deckt dann auch die Kopfleiste ab), Pfad in der Kopfleiste bis zur
+Einzelansicht („Newsletter › Versände › Sprechzeiten ab Januar“), Kontrast
 mindestens 4,5:1 für Text, sichtbarer Fokus, jedes Feld mit Beschriftung, Fehlermeldungen mit `role="alert"`
 und am Feld verknüpft, Überschriften-Reihenfolge, nach Seitenwechsel Fokus auf den Inhalt. Wording auf
 Deutsch, knapp wie bei thermoctl und möglichst ohne Anrede („Empfänger hinzufügen“, „Kein Passkey zur Hand?“);
@@ -110,9 +133,13 @@ wo eine Anrede nötig ist, „Sie“ wie auf den Leser-Seiten.
   Mailpit, Empfänger suchen/filtern/abmelden, Entwurf → Test-Mail → Freigabe mit Code → Bericht, Import mit
   Probelauf, Benutzer anlegen und sperren. Nur Adressen unter `example.test`; kein Test klickt `mailto:`,
   `tel:` oder `sms:` (die Seiten enthalten solche Links nicht, ein Test prüft das).
-- Bilder aller Seiten hell/dunkel, Desktop/Handy: `make bilder-verwaltung` nach `docs/bilder/verwaltung/`.
+- Bilder aller Seiten und der wichtigen Zustände (nach der Test-Mail, falscher Code, Versand läuft und
+  angehalten, Bericht mit Fehlschlägen, Warnungen, „Nicht freigegeben“, Adresspflege, Dialoge, Suche ohne
+  Treffer, mehrere Seiten, Import nach Ausführung) hell/dunkel, Desktop/Handy: `make bilder-verwaltung` nach
+  `docs/bilder/verwaltung/`.
+- PDF dieses Konzepts: `make konzept-pdf` (Chromium über Playwright) nach `docs/konzept/verwaltung.pdf`.
 
 ## 7. Nicht in diesem Schritt
 
 Adresse eines Empfängers ändern (Recht `kontakte.aendern` ist vorhanden, die Seite folgt), Einstellungen
-ändern, Zielgruppen/Verteiler, Passkeys, Löschung auf Wunsch (Konzept 4.3).
+ändern, Zielgruppen/Verteiler, Löschung auf Wunsch (Konzept 4.3).

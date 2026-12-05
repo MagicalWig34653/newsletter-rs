@@ -1,5 +1,7 @@
-// Screenshots aller Seiten der Verwalter-Oberfläche (hell/dunkel, Desktop/Handy) mit Testdaten.
-// Aufruf nur über scripts/bilder-verwaltung.sh (setzt BASE, MAILPIT_API, OUT, VERWALTER_LINK).
+// Screenshots aller Seiten und der wichtigen Zustände der Verwalter-Oberfläche (hell/dunkel, Desktop/Handy)
+// mit Testdaten. Aufruf nur über scripts/bilder-verwaltung.sh (setzt BASE, MAILPIT_API, OUT, VERWALTER_LINK).
+// Mailpit lehnt Adressen unter alt.example.test ab (wie ein echter Mailserver), damit der Bericht Fehlschläge zeigt.
+// Die Stundengrenze (NEWSLETTER_SEND_PER_HOUR=12, nach 8 Mails des ersten Versands) hält einen zweiten Versand mitten im Lauf an („läuft“).
 import { chromium } from './node_modules/playwright/index.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,23 +18,38 @@ mkdirSync(OUT, { recursive: true });
 const DESKTOP = { width: 1440, height: 900 };
 const HANDY = { width: 390, height: 844 };
 const CHEF = 'chef@example.test';
-const browser = await chromium.launch();
+const PAULA = 'paula.pflege@example.test';
+// Deutsche Browser-Oberfläche (Dateiwähler, Datumsfelder).
+const browser = await chromium.launch({ args: ['--lang=de-DE'] });
+const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function mail(to, subject) {
+async function mailListe(to, subject) {
   const q = encodeURIComponent(`to:"${to}"`);
+  const sr = await (await fetch(`${API}/api/v1/search?query=${q}`)).json();
+  return (sr.messages ?? []).filter((x) => x.Subject.includes(subject));
+}
+
+/** Neueste Mail an `to` mit `subject`; mit `nach` nur eine, die nach dieser ID kam. */
+async function mail(to, subject, nach = new Set()) {
   for (let i = 0; i < 200; i++) {
-    const sr = await (await fetch(`${API}/api/v1/search?query=${q}`)).json();
-    const m = sr.messages?.find((x) => x.Subject.includes(subject));
+    const m = (await mailListe(to, subject)).find((x) => !nach.has(x.ID));
     if (m) return (await (await fetch(`${API}/api/v1/message/${m.ID}`)).json()).Text;
-    await new Promise((r) => setTimeout(r, 100));
+    await warte(100);
   }
   throw new Error(`Mail „${subject}“ an ${to} nicht gefunden`);
 }
+const bekannte = async (to, subject) => new Set((await mailListe(to, subject)).map((x) => x.ID));
 
 function link(text, path) {
   const m = text.match(new RegExp(`https?://\\S+${path}\\?token=[A-Za-z0-9_%-]+`));
   if (!m) throw new Error(`kein Link ${path} in:\n${text}`);
   return m[0];
+}
+
+// Mailchimp-Datei aus der Vorlage mit anderen Adressen.
+function csv(vorlage, adressen, ersetze) {
+  const z = readFileSync(join(FIXTURES, vorlage), 'utf8').split(/\r?\n/);
+  return [z[0], ...adressen.map((a) => z[1].replace(ersetze, a))].join('\n') + '\n';
 }
 
 // ---------------------------------------------------------------- Testdaten
@@ -70,6 +87,21 @@ const post = async (pfad, data = {}) => {
   if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
   return a.json();
 };
+const get = async (pfad) => (await rq.get(`${BASE}/verwaltung/api/${pfad}`)).json();
+const versand = async (id) => (await get(`versaende/${id}`)).versand;
+async function bisStatus(id, ok, sek = 90) {
+  for (let i = 0; i < sek * 5; i++) {
+    const d = await get(`versaende/${id}`);
+    if (ok(d)) return d;
+    await warte(200);
+  }
+  throw new Error(`Versand ${id} erreicht den Zustand nicht: ${JSON.stringify((await get(`versaende/${id}`)).bericht)}`);
+}
+async function testCode(id, betreff) {
+  const alt = await bekannte(CHEF, betreff);
+  await post(`versaende/${id}/test`);
+  return (await mail(CHEF, betreff, alt)).match(/\b(\d{6})\b/)[1];
+}
 
 // Leser melden sich selbst an und bestätigen (eigene Absender-IP je Anmeldung wegen der Drosselung).
 const leser = ['anna.beispiel', 'bernd.muster', 'carla.test', 'dirk.probe', 'erika.demo'];
@@ -82,36 +114,63 @@ for (const [i, n] of leser.entries()) {
   const l = new URL(link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen'));
   await rq.post(`${BASE}/api/bestaetigen`, { data: { token: l.searchParams.get('token') }, headers: { 'X-Forwarded-For': `198.51.100.${i + 10}`, Origin: BASE } });
 }
-// Mailchimp-Import (angemeldet, abgemeldet, bereinigt).
-const datei = (art, name) => ({ art, name, inhalt: readFileSync(join(FIXTURES, name), 'utf8') });
+// Mailchimp-Import: Testdateien, dazu zwei Adressen, deren Postfach es nicht gibt (Mailpit lehnt sie ab),
+// und 50 früher Abgemeldete (die Liste hat dann mehrere Seiten, niemand davon bekommt Mails).
+const datei = (art, name, inhalt) => ({ art, name, inhalt: inhalt ?? readFileSync(join(FIXTURES, name), 'utf8') });
+const ehemals = Array.from({ length: 50 }, (_, i) => `ehemals.${String(i + 1).padStart(2, '0')}@example.test`);
 await post('import', {
-  dateien: [datei('angemeldet', 'angemeldet.csv'), datei('abgemeldet', 'abgemeldet.csv'), datei('bereinigt', 'bereinigt.csv')],
+  dateien: [
+    datei('angemeldet', 'angemeldet.csv'),
+    datei('abgemeldet', 'abgemeldet.csv'),
+    datei('bereinigt', 'bereinigt.csv'),
+    datei('angemeldet', 'angemeldet-alt.csv', csv('angemeldet.csv', ['carla.alt@alt.example.test', 'dirk.alt@alt.example.test'], 'import-anna@example.test')),
+    datei('abgemeldet', 'abgemeldet-ehemals.csv', csv('abgemeldet.csv', ehemals, 'import-dora@example.test')),
+  ],
   zeitzone: 'Europe/Berlin',
   ausfuehren: true,
 });
 // Von Mitarbeitern hinzugefügt (wartet auf Bestätigung) und eine Abmeldung.
 await post('empfaenger', { email: 'frank.neu@example.test' });
-const liste = await (await rq.get(`${BASE}/verwaltung/api/empfaenger?suche=dirk.probe`)).json();
-await post(`empfaenger/${liste.empfaenger[0].id}/abmelden`);
-const anna = (await (await rq.get(`${BASE}/verwaltung/api/empfaenger?suche=anna.beispiel`)).json()).empfaenger[0].id;
+const suche = async (s) => (await get(`empfaenger?suche=${encodeURIComponent(s)}`)).empfaenger[0].id;
+await post(`empfaenger/${await suche('dirk.probe')}/abmelden`);
+const anna = await suche('anna.beispiel');
 
-// Ein verschickter Newsletter und ein Entwurf.
+// 1) Verschickt, mit zwei Fehlschlägen (Bericht mit „Nicht zustellbar“).
 const v1 = await post('versaende', { betreff: 'Neuigkeiten im Dezember', text: 'Guten Tag,\n\ndie Praxis ist vom 24. bis 26. Dezember geschlossen.\n\nFreundliche Grüße\nIhre Beispielpraxis' });
-await post(`versaende/${v1.id}/test`);
-const code = (await mail(CHEF, 'Neuigkeiten im Dezember')).match(/\b(\d{6})\b/)[1];
-await post(`versaende/${v1.id}/freigeben`, { code });
-for (let i = 0; i < 300; i++) {
-  const d = await (await rq.get(`${BASE}/verwaltung/api/versaende/${v1.id}`)).json();
-  if (d.versand.status === 'done') break;
-  await new Promise((res) => setTimeout(res, 200));
-}
+await post(`versaende/${v1.id}/freigeben`, { code: await testCode(v1.id, 'Neuigkeiten im Dezember') });
+const b1 = await bisStatus(v1.id, (d) => d.versand.status === 'done', 120);
+console.log(`  Versand 1: ${b1.bericht.sent} zugestellt, ${b1.bericht.failed.length} gescheitert`);
+if (b1.bericht.failed.length === 0) throw new Error('Versand 1 ohne Fehlschlag: Mailpit lehnt alt.example.test nicht ab?');
+// 2) Läuft: die Stundengrenze hält ihn nach wenigen Mails an (Warnung „Mengengrenze“ in der Übersicht).
+const v3 = await post('versaende', { betreff: 'Grippeimpfung ab sofort', text: 'Guten Tag,\n\nab sofort impfen wir gegen Grippe, ohne Termin.\n\nFreundliche Grüße\nIhre Beispielpraxis' });
+await post(`versaende/${v3.id}/freigeben`, { code: await testCode(v3.id, 'Grippeimpfung ab sofort') });
+await bisStatus(v3.id, (d) => d.bericht.sent > 0);
+await warte(3000);
+const b3 = await get(`versaende/${v3.id}`);
+console.log(`  Versand 2 (läuft): ${b3.bericht.sent} von ${b3.bericht.total}`);
+if (b3.bericht.pending === 0) throw new Error('Versand 2 ist schon fertig; Stundengrenze greift nicht');
+// 3) Angehalten (zuletzt freigegeben: Warnung „angehalten“ in der Übersicht).
+const v4 = await post('versaende', { betreff: 'Urlaub im Februar', text: 'Guten Tag,\n\nvom 9. bis 13. Februar ist die Praxis geschlossen. Die Vertretung übernimmt die Praxis am Markt.\n\nFreundliche Grüße\nIhre Beispielpraxis' });
+await post(`versaende/${v4.id}/freigeben`, { code: await testCode(v4.id, 'Urlaub im Februar') });
+await post(`versaende/${v4.id}/anhalten`);
+// 4) Entwurf für den Hauptablauf.
 const v2 = await post('versaende', {
   betreff: 'Sprechzeiten ab Januar',
   text: 'Guten Tag,\n\nab dem 5. Januar gelten neue Sprechzeiten:\nMontag bis Freitag 8 bis 12 Uhr,\nDienstag und Donnerstag zusätzlich 15 bis 18 Uhr.\n\nFreundliche Grüße\nIhre Beispielpraxis',
 });
-// Zweiter Benutzer mit offener Einladung.
-await post('benutzer', { name: 'Paula Pflege', email: 'paula.pflege@example.test', gruppen: ['Adresspflege'] });
-const PAULA_LINK = link(await mail('paula.pflege@example.test', 'Zugang'), '/verwaltung/einrichten');
+// Zweite Person (Adresspflege) richtet ihren Passkey in einem eigenen Kontext ein; dritte mit offener Einladung.
+await post('benutzer', { name: 'Paula Pflege', email: PAULA, gruppen: ['Adresspflege'] });
+const pdaten = await browser.newContext();
+const paulaSeite = await pdaten.newPage();
+await authenticator(paulaSeite);
+await paulaSeite.goto(link(await mail(PAULA, 'Zugang'), '/verwaltung/einrichten'));
+await paulaSeite.getByLabel('Name für dieses Gerät').fill('Empfang');
+await paulaSeite.getByRole('button', { name: 'Passkey einrichten' }).click();
+await paulaSeite.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+await paulaSeite.close();
+const zustandPaula = await pdaten.storageState();
+await post('benutzer', { name: 'Tom Theke', email: 'tom.theke@example.test', gruppen: ['Adresspflege'] });
+const TOM_LINK = link(await mail('tom.theke@example.test', 'Zugang'), '/verwaltung/einrichten');
 // Zweiter Passkey des Chefs (Sicherheitsschlüssel), damit die Konto-Seite eine Liste zeigt.
 const zweitSeite = await daten.newPage();
 await authenticator(zweitSeite);
@@ -155,7 +214,7 @@ async function kontext(modus, geraet, angemeldet) {
     hasTouch: geraet === 'handy',
     locale: 'de-DE',
     timezoneId: 'Europe/Berlin',
-    storageState: angemeldet ? zustand : undefined,
+    storageState: angemeldet || undefined,
   });
   await ctx.addInitScript((m) => localStorage.setItem('nl-darstellung', m), modus);
   return ctx.newPage();
@@ -171,16 +230,30 @@ async function bild(p, name, modus, geraet, voll = true) {
   // Maus aus dem Bild: sonst zeigt der zuletzt geklickte Knopf seinen Hover-Zustand (wirkt im Dunkeln grau).
   if (geraet !== 'handy') { const v = p.viewportSize(); await p.mouse.move(v.width - 2, v.height - 2); }
   const file = join(OUT, `${name}-${modus}${geraet === 'handy' ? '-handy' : ''}.png`);
-  await p.screenshot({ path: file, fullPage: voll, animations: 'disabled' });
+  if (voll) {
+    // Ganze Seite: Fenster so hoch wie der Inhalt, damit feste Teile (Seitenleiste) bis unten reichen.
+    const vp = p.viewportSize();
+    const hoehe = await p.evaluate(() => document.documentElement.scrollHeight);
+    if (hoehe > vp.height) await p.setViewportSize({ width: vp.width, height: hoehe });
+    await p.waitForTimeout(150);
+    await p.screenshot({ path: file, animations: 'disabled' });
+    await p.setViewportSize(vp);
+  } else {
+    await p.screenshot({ path: file, animations: 'disabled' });
+  }
   fertig.push(file);
   console.log('  ' + file);
 }
 
 const h1 = (p, t) => p.locator('h1').filter({ hasText: t }).first().waitFor();
+const geh = async (p, pfad, titel) => {
+  await p.goto(`${BASE}/verwaltung${pfad === '/' ? '' : pfad}`);
+  await h1(p, titel);
+};
 
 for (const modus of Object.keys(modi)) {
   for (const geraet of Object.keys(geraete)) {
-    const aus = await kontext(modus, geraet, false);
+    const aus = await kontext(modus, geraet, null);
     // Anmelden ohne Passwort; abgebrochene Prüfung am Gerät (Fingerabdruck nicht erkannt).
     await authenticator(aus, CHEF_PASSKEY, false);
     await aus.goto(`${BASE}/verwaltung`);
@@ -202,8 +275,8 @@ for (const modus of Object.keys(modi)) {
     await aus.getByText('Wenn die Adresse einen Zugang hat', { exact: false }).waitFor();
     await bild(aus, 'link-angefordert', modus, geraet);
     // Einladung öffnen (das Ansehen verbraucht den Link nicht) und ungültiger Link.
-    await aus.goto(PAULA_LINK);
-    await aus.getByRole('heading', { name: 'Willkommen, Paula Pflege' }).waitFor();
+    await aus.goto(TOM_LINK);
+    await aus.getByRole('heading', { name: 'Willkommen, Tom Theke' }).waitFor();
     await bild(aus, 'einrichten', modus, geraet);
     await aus.goto(`${BASE}/verwaltung/einrichten?token=abgelaufen-oder-falsch`);
     await aus.getByRole('heading', { name: 'Link nicht gültig' }).waitFor();
@@ -217,13 +290,16 @@ for (const modus of Object.keys(modi)) {
     await bild(aus, 'assistent-abgebrochen', modus, geraet);
     await aus.context().close();
 
-    const p = await kontext(modus, geraet, true);
+    const p = await kontext(modus, geraet, zustand);
     const seiten = [
       ['uebersicht', '/', 'Übersicht'],
       ['empfaenger', '/empfaenger', 'Empfänger'],
       ['empfaenger-einzeln', `/empfaenger/${anna}`, 'anna.beispiel@example.test'],
       ['versaende', '/versaende', 'Versände'],
+      ['versand-neu', '/versaende/neu', 'Neuer Entwurf'],
       ['versand-entwurf', `/versaende/${v2.id}`, 'Sprechzeiten ab Januar'],
+      ['versand-laeuft', `/versaende/${v3.id}`, 'Grippeimpfung ab sofort'],
+      ['versand-angehalten', `/versaende/${v4.id}`, 'Urlaub im Februar'],
       ['versand-bericht', `/versaende/${v1.id}`, 'Neuigkeiten im Dezember'],
       ['import', '/import', 'Import'],
       ['personen', '/personen', 'Personen & Rechte'],
@@ -233,8 +309,7 @@ for (const modus of Object.keys(modi)) {
       ['konto', '/konto', 'Konto'],
     ];
     for (const [name, pfad, titel] of seiten) {
-      await p.goto(`${BASE}/verwaltung${pfad === '/' ? '' : pfad}`);
-      await h1(p, titel);
+      await geh(p, pfad, titel);
       // Import: ein Ablauf mit demselben ZIP – leer, Laden (Antwort verzögert), Probelauf, Erfolg.
       if (name === 'import') {
         await bild(p, 'import-leer', modus, geraet);
@@ -258,12 +333,50 @@ for (const modus of Object.keys(modi)) {
       }
       await bild(p, name, modus, geraet);
     }
-    // Dialoge und Schublade.
-    await p.goto(`${BASE}/verwaltung/empfaenger`);
-    await h1(p, 'Empfänger');
+
+    // Hauptablauf: nach der Test-Mail (Meldung, Code-Feld frei), dann ein falscher Code.
+    await geh(p, `/versaende/${v2.id}`, 'Sprechzeiten ab Januar');
+    await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+    await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
+    await bild(p, 'versand-getestet', modus, geraet);
+    await p.getByLabel('Code aus der Test-Mail').fill('000000');
+    await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
+    await p.getByRole('alert').first().waitFor();
+    await bild(p, 'versand-code-falsch', modus, geraet);
+
+    // Empfänger: Suche ohne Treffer, zweite Seite.
+    await geh(p, '/empfaenger', 'Empfänger');
+    await p.getByLabel('Suche').fill('gibt-es-nicht');
+    await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
+    await bild(p, 'empfaenger-leer', modus, geraet);
+    await geh(p, '/empfaenger?seite=2', 'Empfänger');
+    await p.getByText(/Seite 2 von \d+/).waitFor();
+    await bild(p, 'empfaenger-seite-2', modus, geraet);
+
+
+    // Dialoge.
+    await geh(p, '/empfaenger', 'Empfänger');
     await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
     await p.getByRole('dialog').waitFor();
     await bild(p, 'empfaenger-hinzufuegen', modus, geraet, false);
+    await p.keyboard.press('Escape');
+    await geh(p, `/empfaenger/${anna}`, 'anna.beispiel@example.test');
+    await p.getByRole('button', { name: 'Empfänger abmelden' }).click();
+    await p.getByRole('dialog').waitFor();
+    await bild(p, 'dialog-abmelden', modus, geraet, false);
+    await p.keyboard.press('Escape');
+    await geh(p, '/personen', 'Personen & Rechte');
+    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('dialog').waitFor();
+    await bild(p, 'dialog-einladen', modus, geraet, false);
+    await p.keyboard.press('Escape');
+    await p.getByRole('button', { name: 'Gruppen von Paula Pflege ändern' }).click();
+    await p.getByRole('dialog').waitFor();
+    await bild(p, 'dialog-gruppen', modus, geraet, false);
+    await p.keyboard.press('Escape');
+    await p.getByRole('button', { name: 'Paula Pflege sperren' }).click();
+    await p.getByRole('dialog').waitFor();
+    await bild(p, 'dialog-sperren', modus, geraet, false);
     await p.keyboard.press('Escape');
     await p.getByRole('button', { name: 'Darstellung ändern' }).click();
     await p.getByRole('dialog').waitFor();
@@ -286,14 +399,49 @@ for (const modus of Object.keys(modi)) {
       await bild(p, 'navigation', modus, geraet, false);
     }
     await p.context().close();
+
+    // Eingeschränkte Rechte (Adresspflege): weniger Einträge, Direktaufruf „Nicht freigegeben“.
+    const pp = await kontext(modus, geraet, zustandPaula);
+    await geh(pp, '/', 'Übersicht');
+    await bild(pp, 'adresspflege-uebersicht', modus, geraet);
+    await geh(pp, '/versaende', 'Nicht freigegeben');
+    await bild(pp, 'nicht-freigegeben', modus, geraet);
+    if (geraet === 'handy') {
+      await pp.getByRole('button', { name: 'Navigation öffnen' }).click();
+      await pp.getByRole('navigation', { name: 'Hauptnavigation' }).waitFor();
+      await pp.waitForTimeout(300);
+      await bild(pp, 'adresspflege-navigation', modus, geraet, false);
+    }
+    await pp.context().close();
+  }
+}
+
+// Zum Schluss (damit Listen und Übersicht oben unverändert bleiben): Freigabe im Browser, je Darstellung ein
+// eigener Entwurf. Die Stundengrenze ist erreicht, der Versand wartet also mit 0 verschickten Mails.
+for (const modus of Object.keys(modi)) {
+  for (const geraet of Object.keys(geraete)) {
+    // Gleicher Betreff für alle vier Bilder; bekannte() unterscheidet die Test-Mails der Durchläufe.
+    const betreff = 'Praxis am 2. Januar geschlossen';
+    const v = await post('versaende', { betreff, text: 'Guten Tag,\n\nam 2. Januar bleibt die Praxis geschlossen.\n\nFreundliche Grüße\nIhre Beispielpraxis' });
+    const p = await kontext(modus, geraet, zustand);
+    await geh(p, `/versaende/${v.id}`, betreff);
+    const alt = await bekannte(CHEF, betreff);
+    await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+    await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
+    const code = (await mail(CHEF, betreff, alt)).match(/\b(\d{6})\b/)[1];
+    await p.getByLabel('Code aus der Test-Mail').fill(code);
+    await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
+    await p.getByText(/Freigegeben\. .* Mails werden nach und nach verschickt\./).waitFor();
+    await bild(p, 'versand-freigegeben', modus, geraet);
+    await p.context().close();
   }
 }
 
 // Neue Person richtet ihren Passkey ein: Erfolg und Konto mit genau einem Passkey (nicht entfernbar).
 // Je Ansicht eine eigene Einladung, weil ein Link nur einmal gilt; nach den Personen-Bildern angelegt.
 const neue = {
-  'hell-desktop': ['Paula Pflege', 'paula.pflege@example.test', PAULA_LINK],
-  'dunkel-desktop': ['Tom Theke', 'tom.theke@example.test'],
+  'hell-desktop': ['Pia Post', 'pia.post@example.test'],
+  'dunkel-desktop': ['Tim Tresen', 'tim.tresen@example.test'],
   'hell-handy': ['Lea Labor', 'lea.labor@example.test'],
   'dunkel-handy': ['Ben Empfang', 'ben.empfang@example.test'],
 };
