@@ -185,7 +185,7 @@ validate() { # KEY WERT
   case "$base" in
     int)
       [[ $v =~ ^(0|[1-9][0-9]{0,11})$ ]] || { V_ERR="ganze Zahl erwartet"; return 1; }
-      [ "$v" -ge "${T_MIN[$k]}" ] && [ "$v" -le "${T_MAX[$k]}" ] || { V_ERR="muss zwischen ${T_MIN[$k]} und ${T_MAX[$k]} liegen"; return 1; } ;;
+      if [ "$v" -lt "${T_MIN[$k]}" ] || [ "$v" -gt "${T_MAX[$k]}" ]; then V_ERR="muss zwischen ${T_MIN[$k]} und ${T_MAX[$k]} liegen"; return 1; fi ;;
     number)
       [[ $v =~ ^[0-9]{1,6}(\.[0-9]{1,6})?$ ]] || { V_ERR="Zahl mit Dezimalpunkt erwartet, z. B. 1.0"; return 1; }
       awk -v v="$v" -v lo="${T_MIN[$k]}" -v hi="${T_MAX[$k]}" 'BEGIN { exit !(v + 0 >= lo + 0 && v + 0 <= hi + 0) }' ||

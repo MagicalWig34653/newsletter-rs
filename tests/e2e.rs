@@ -3046,21 +3046,23 @@ async fn turnstile_attrappe() -> (String, std::sync::Arc<std::sync::Mutex<Vec<St
     (url, gesehen)
 }
 
-/// Ruft die PHP-Bibliothek wie der Server der Website auf (`sdk/php/tests/e2e_anmelden.php`).
-fn php_anmelden(
+/// Ruft die PHP-Bibliothek wie der Server der Website auf (`sdk/php/tests/e2e_anmelden.php`), ohne die Laufzeit
+/// zu blockieren: Die Turnstile-Attrappe läuft im selben Test und muss währenddessen antworten.
+async fn php_anmelden(
     base: &str,
     schluessel_datei: &str,
     email: &str,
     remote_addr: &str,
     token: &str,
 ) -> Value {
-    let out = Command::new("php")
+    let out = tokio::process::Command::new("php")
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/sdk/php/tests/e2e_anmelden.php"
         ))
         .args([base, schluessel_datei, email, remote_addr, token])
         .output()
+        .await
         .expect("php starten");
     assert!(
         out.status.success(),
@@ -3097,7 +3099,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
 
     // Leser 198.51.100.70 meldet sich auf der Website an; der Website-Server (127.0.0.1) reicht weiter.
     let e = unique("php");
-    let r = php_anmelden(&app.base, datei, &e, "198.51.100.70", "gut");
+    let r = php_anmelden(&app.base, datei, &e, "198.51.100.70", "gut").await;
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(
         app.contact(&e).await.signup_ip.as_deref(),
@@ -3118,7 +3120,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
 
     // Turnstile nicht bestanden: Feld `turnstile`, nichts gespeichert
     let e2 = unique("php-turnstile");
-    let r = php_anmelden(&app.base, datei, &e2, "198.51.100.71", "schlecht");
+    let r = php_anmelden(&app.base, datei, &e2, "198.51.100.71", "schlecht").await;
     assert_eq!(r["ok"], false, "{r}");
     assert_eq!(r["feld"], "turnstile", "{r}");
     assert!(app.store.contact_by_email(&e2).await.is_err());
@@ -3135,7 +3137,8 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
         &e3,
         "198.51.100.72",
         "gut",
-    );
+    )
+    .await;
     assert_eq!(r["ausnahme"], "AbgelehntException", "{r}");
     assert_eq!(gesehen.lock().unwrap().len(), vorher);
     assert!(app.store.contact_by_email(&e3).await.is_err());

@@ -1,0 +1,4 @@
+# Falschmeldungen von gitleaks (generic-api-key): öffentlicher Testvektor der Signatur der Website-Anbindung
+# („beispiel-schluessel-…“, auch in src/website.rs und sdk/php/README.md beschrieben), kein Geheimnis.
+ea250c48c3a0b05b4261da96e0ee18b9cb132917:src/config.rs:generic-api-key:721
+ea250c48c3a0b05b4261da96e0ee18b9cb132917:sdk/php/tests/client_test.php:generic-api-key:50

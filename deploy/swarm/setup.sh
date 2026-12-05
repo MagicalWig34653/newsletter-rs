@@ -162,7 +162,7 @@ if [ -z "$DB_HOST" ]; then
   frage "$DB_TLS" "TLS zur Datenbank (an/aus)"; DB_TLS="$REPLY"
 fi
 validate_text "$DB_HOST" host || fail "--db-host $DB_HOST: $V_ERR"
-[[ $DB_PORT =~ ^[0-9]{1,5}$ ]] && [ "$DB_PORT" -ge 1 ] && [ "$DB_PORT" -le 65535 ] || fail "--db-port $DB_PORT: Port 1 bis 65535"
+if ! [[ $DB_PORT =~ ^[0-9]{1,5}$ ]] || [ "$DB_PORT" -lt 1 ] || [ "$DB_PORT" -gt 65535 ]; then fail "--db-port $DB_PORT: Port 1 bis 65535"; fi
 validate_text "$DB_NAME" dbident || fail "--db-name $DB_NAME: $V_ERR"
 [[ $DB_USER =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] || fail "--db-user $DB_USER: Buchstaben, Ziffern, _ . -"
 case "$DB_TLS" in an) DB_QUERY="?ssl-mode=required" ;; aus) DB_QUERY="" ;; *) fail "--db-tls $DB_TLS: an oder aus" ;; esac
