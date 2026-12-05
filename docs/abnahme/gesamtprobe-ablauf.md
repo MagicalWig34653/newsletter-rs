@@ -3,28 +3,28 @@
 Erzeugt mit `scripts/gesamtprobe.sh` gegen den Stack aus `deploy/compose/compose.yaml` (Programm, MariaDB, Mailpit).
 Nur erfundene Adressen unter `example.test`; es geht keine Mail hinaus. Zeit in Sekunden seit Start des Laufs.
 
-- `[+   0 s]` Stand: Abbild ghcr.io/magicalwig34653/newsletter-rs@sha256:2daa02c891cfd8de4aeca5f92548df51de4a8a8b872fd87e8a88747be8e74d12, Betriebsdateien und Skripte aus 39f6517 (enthält origin/main b7ae6f0)
+- `[+   0 s]` Stand: Abbild ghcr.io/magicalwig34653/newsletter-rs@sha256:1653c738472e10c35dfa83f435bf3a6c24a2943eeb62681d7946fec1ff186220, Betriebsdateien und Skripte aus d148abf (enthält origin/main 355aec3)
 - `[+   0 s]` Stack läuft: app=healthy, db=healthy, mailpit=healthy
 - `[+   0 s]` Programm meldet im Log den MCP-Endpunkt und keine Warnung zu Passkeys; /health und /ready 200.
 - `[+   1 s]` Erster Verwalter angelegt; Einrichtungslink ausgegeben (60 Minuten, einmalig).
 - `[+   2 s]` Passkey auf virtuellem Gerät eingerichtet, Verwaltung offen; zweites Öffnen des Links wird abgewiesen.
-- `[+   3 s]` Abmelden und erneute Anmeldung mit dem Passkey funktionieren.
+- `[+   2 s]` Abmelden und erneute Anmeldung mit dem Passkey funktionieren.
 - `[+   3 s]` Assistent per OAuth verbunden (Passkey bestätigt); Werkzeuge: entwurf_speichern, test_mail_senden, freigeben, anhalten, fortsetzen, newsletter_liste, bericht, foto_uebernehmen, import_mailchimp.
 - `[+   7 s]` Import über Verwaltung → Import (Weg A): ZIP nicht entpackt gewählt, Probelauf (nichts gespeichert, Seite zeigt je Status die Zahlen, „Nicht übernommen“ nennt nonsubscribed und SMS), danach gespeichert; ein ZIP mit unbekannter Datei bricht mit Meldung ab. Kontakte nach Status: cleaned=1, subscribed=9, unsubscribed=2
-- `[+   8 s]` Weg B (`C run … app import mailchimp --zip`): zweiter Probelauf nach dem Import meldet Trockenlauf, neu angelegt 0.
-- `[+  13 s]` 5 Leser angemeldet und bestätigt (3 über die Seite am Rechner hell, dunkel und auf dem Handy, 2 über /api/anmelden und /api/bestaetigen); Willkommens-Mails liegen in Mailpit.
-- `[+  13 s]` Leser-IP gespeichert wie vom Proxy gemeldet (Endpunkt-Anmeldungen); Anmeldungen ohne Proxy-Kopf tragen die Adresse des Docker-Gateways: web-lena@example.test=172.18.0.1, web-moritz@example.test=198.51.100.41, web-nora@example.test=198.51.100.42, web-oskar@example.test=172.18.0.1, web-paula@example.test=172.18.0.1
+- `[+   7 s]` Weg B (`C run … app import mailchimp --zip`): zweiter Probelauf nach dem Import meldet Trockenlauf, neu angelegt 0.
+- `[+  12 s]` 5 Leser angemeldet und bestätigt (3 über die Seite am Rechner hell, dunkel und auf dem Handy, 2 über /api/anmelden und /api/bestaetigen); Willkommens-Mails liegen in Mailpit.
+- `[+  12 s]` Leser-IP gespeichert wie vom Proxy gemeldet (Endpunkt-Anmeldungen); Anmeldungen ohne Proxy-Kopf tragen die Adresse des Docker-Gateways: web-lena@example.test=172.18.0.1, web-moritz@example.test=198.51.100.41, web-nora@example.test=198.51.100.42, web-oskar@example.test=172.18.0.1, web-paula@example.test=172.18.0.1
 - `[+  14 s]` Abmeldung per Link-Seite (web-moritz@example.test, web-paula@example.test) und per One-Click aus dem Mailkopf (web-nora@example.test) wirkt.
-- `[+  14 s]` Test-Mail an pruefer@example.test in Mailpit; Freigabe-Code 777958; nennt 11 Empfänger.
-- `[+ 139 s]` Versandverlauf (Sekunden nach Freigabe → Mails an Abonnenten): 0 s → 0; 2 s → 4; 62 s → 8; 124 s → 11
-- `[+ 139 s]` Grenze NEWSLETTER_SEND_PER_MINUTE=4: höchstens 4 Mails in 58 Sekunden; Versand insgesamt 121 s.
-- `[+ 139 s]` Empfänger stimmen: alle Abonnenten (Import und Website) bekommen ihn, Abgemeldete, Bereinigte und die Prüfadresse nicht.
-- `[+ 139 s]` Rückmeldung „Versand abgeschlossen: Neue Sprechzeiten ab Januar“ an rueckmeldung@example.test in Mailpit.
-- `[+ 141 s]` Newsletter in der Datenbank im Zustand „done“; Bericht des Assistenten siehe unten.
-- `[+ 141 s]` Zweite Freigabe derselben Fassung wird abgelehnt; keine Doppel-Mails.
-- `[+ 147 s]` Schutz in der Verwaltung: ohne Test-Mail ist „Freigeben und versenden“ gesperrt, mit falschem Code erscheint ein Hinweis; der Entwurf bleibt Entwurf, nichts geht an Abonnenten.
-- `[+ 165 s]` Bilder der Verwaltung (hell/dunkel, Desktop und Handy) und der Mailpit-Ansichten geschrieben.
-- `[+ 166 s]` Log des Programms: 2 Zeilen mit WARN/ERROR.
+- `[+  14 s]` Test-Mail an pruefer@example.test in Mailpit; Freigabe-Code 752118; nennt 11 Empfänger.
+- `[+ 137 s]` Versandverlauf (Sekunden nach Freigabe → Mails an Abonnenten): 0 s → 0; 2 s → 4; 62 s → 8; 122 s → 11
+- `[+ 137 s]` Grenze NEWSLETTER_SEND_PER_MINUTE=4: höchstens 4 Mails in 58 Sekunden; Versand insgesamt 120 s.
+- `[+ 137 s]` Empfänger stimmen: alle Abonnenten (Import und Website) bekommen ihn, Abgemeldete, Bereinigte und die Prüfadresse nicht.
+- `[+ 137 s]` Rückmeldung „Versand abgeschlossen: Neue Sprechzeiten ab Januar“ an rueckmeldung@example.test in Mailpit.
+- `[+ 137 s]` Newsletter in der Datenbank im Zustand „done“; Bericht des Assistenten siehe unten.
+- `[+ 137 s]` Zweite Freigabe derselben Fassung wird abgelehnt; keine Doppel-Mails.
+- `[+ 139 s]` Schutz in der Verwaltung: ohne Test-Mail ist „Freigeben und versenden“ gesperrt, mit falschem Code erscheint ein Hinweis; der Entwurf bleibt Entwurf, nichts geht an Abonnenten.
+- `[+ 152 s]` Bilder der Verwaltung (hell/dunkel, Desktop und Handy) und der Mailpit-Ansichten geschrieben.
+- `[+ 152 s]` Log des Programms: 0 Zeilen mit WARN/ERROR.
 
 ## Zahlen
 
@@ -49,19 +49,12 @@ Nur erfundene Adressen unter `example.test`; es geht keine Mail hinaus. Zeit in 
       8
     ],
     [
-      124,
+      122,
       11
     ]
   ],
   "spitze": 4
 }
-```
-
-## WARN/ERROR im Log des Programms
-
-```
-app-1  | [2m2026-12-05T09:06:39.369004Z[0m [33m WARN[0m [2msqlx::query[0m[2m:[0m slow statement: execution time exceeded alert threshold [3msummary[0m[2m=[0m"UPDATE deliveries SET status …" [3mdb.statement[0m[2m=[0m"\n\nUPDATE deliveries SET status = 'failed', locked_at = NULL, last_error = 'Versand unterbrochen (Programm beendet); Zustellung unklar, nicht erneut gesendet' WHERE status = 'sending' AND locked_at < ?\n" [3mrows_affected[0m[2m=[0m0 [3mrows_returned[0m[2m=[0m0 [3melapsed[0m[2m=[0m1.186171736s [3melapsed_secs[0m[2m=[0m1.186171736 [3mslow_threshold[0m[2m=[0m1s
-app-1  | [2m2026-12-05T09:07:36.822652Z[0m [33m WARN[0m [2msqlx::query[0m[2m:[0m slow statement: execution time exceeded alert threshold [3msummary[0m[2m=[0m"INSERT INTO passkey_challenges (challenge_hash, …" [3mdb.statement[0m[2m=[0m"\n\nINSERT INTO passkey_challenges (challenge_hash, purpose, user_id, link_id, expires_at) VALUES (?, ?, ?, ?, ?)\n" [3mrows_affected[0m[2m=[0m1 [3mrows_returned[0m[2m=[0m0 [3melapsed[0m[2m=[0m3.001611097s [3melapsed_secs[0m[2m=[0m3.001611097 [3mslow_threshold[0m[2m=[0m1s
 ```
 
 ## Gespräch mit dem Assistenten (Werkzeug-Antworten wörtlich)
@@ -82,7 +75,7 @@ app-1  | [2m2026-12-05T09:07:36.822652Z[0m [33m WARN[0m [2msqlx::query[0m
 
 > Test-Mail „[Test] Neue Sprechzeiten ab Januar“ an pruefer@example.test verschickt. Bei Freigabe geht der Newsletter an 11 angemeldete Empfänger. Oben in der Test-Mail steht der Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an alle ausdrücklich verlangt und dir den Code nennt.
 
-**Person:** „Passt. An alle senden, Code 777958.“
+**Person:** „Passt. An alle senden, Code 752118.“
 
 `freigeben`:
 
@@ -99,13 +92,13 @@ app-1  | [2m2026-12-05T09:07:36.822652Z[0m [33m WARN[0m [2msqlx::query[0m
 `newsletter_liste`:
 
 > Die letzten Newsletter, neueste zuerst:
-> - Nr. 1: „Neue Sprechzeiten ab Januar“ – fertig verschickt, angelegt 05.12.2026 10:05 Uhr. Gesendet: 11 von 11, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 0.
+> - Nr. 1: „Neue Sprechzeiten ab Januar“ – fertig verschickt, angelegt 05.12.2026 11:53 Uhr. Gesendet: 11 von 11, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 0.
 
 `bericht`:
 
 > Newsletter 1: fertig verschickt. Gesendet: 11 von 11, wartend 0, übersprungen (inzwischen abgemeldet) 0, nicht erreichbar 0.
 
-**Person:** „Noch mal an alle, Code 777958.“
+**Person:** „Noch mal an alle, Code 752118.“
 
 `freigeben` (abgelehnt):
 

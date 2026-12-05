@@ -11,11 +11,13 @@ Dieses Protokoll zeigt, dass die Schritte darin auf dem Stand von `main` funktio
 
 | | |
 |---|---|
-| Stand `main` | `b7ae6f0` (enthält PR #11 bis #19: ZIP-Import, Leser-IP, Swarm, Compose-Umzug) |
-| Abbild | `ghcr.io/magicalwig34653/newsletter-rs:sha-b7ae6f0`, aus GHCR geholt (von der CI gebaut), `linux/arm64`; Digest in `abnahme/gesamtprobe-ablauf.md` |
+| Stand `main` | `355aec3` (enthält PR #11 bis #19 und danach `setup.sh`/`settings.sh` und die PHP-Bibliothek für die Website) |
+| Abbild | `ghcr.io/magicalwig34653/newsletter-rs:sha-355aec3`, aus GHCR geholt (von der CI gebaut), `linux/arm64`; Digest in `abnahme/gesamtprobe-ablauf.md` |
 | Betriebsdateien | `deploy/compose/compose.yaml` und `.env` nach `.env.example`; abweichend nur Mailpit statt Postausgang, Versandtakt 4 je Minute, Docker-Netze als vertrauenswürdiger Proxy |
 | Mitschnitt | [`abnahme/gesamtprobe-ablauf.md`](abnahme/gesamtprobe-ablauf.md) (Zeiten, Zahlen, Assistenten-Gespräch wörtlich) |
 
+- **Website-Anbindung mit Schlüssel und Turnstile** (`sdk/php`, `NEWSLETTER_WEBSITE_KEY`) ist in dieser Probe aus (leer);
+  sie ist durch `tests/e2e.rs` und `sdk/php/tests` abgedeckt. Die Leserseiten des Programms selbst sind hier durchgespielt.
 - **Compose, nicht Swarm.** Der Regelweg am Montag ist laut Anleitung der Swarm. Der Stack ist hier nicht gelaufen
   (`make smoke-swarm` und die CI prüfen ihn). Programm, Umgebung, Import, Assistent und Versand sind in beiden Wegen
   dieselben; Unterschiede sind nur Secrets, Reverse-Proxy und `update.sh`.
