@@ -4,18 +4,25 @@ PLATFORMS  ?= linux/amd64,linux/arm64
 PLATFORM   ?= linux/arm64
 SMOKE_IMAGE ?= newsletter-rs:abnahme
 TEST_DB    ?= newsletter-rs-test-mariadb
+# Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
+BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: frontend test e2e bilder bilder-assistent bilder-verwaltung image image-lokal smoke smoke-swarm image-aufraeumen
+.PHONY: frontend test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung image image-lokal smoke smoke-swarm image-aufraeumen
 
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run check && npm run build
 
-# Format, Lints und alle Rust-Tests gegen eine eigene MariaDB.
-test: frontend
+# Format, Lints, Betriebsskripte und alle Rust-Tests gegen eine eigene MariaDB.
+test: frontend deploy-skripte
 	cargo fmt --check
 	cargo clippy --all-targets --features e2e -- -D warnings
 	@bash -c 'set -e; source scripts/dienste.sh; trap "container_weg $(TEST_DB)" EXIT; \
 	  mariadb_start $(TEST_DB); cargo test'
+
+# setup.sh, settings.sh und update.sh --redeploy ohne Docker (Stubs), dazu shellcheck.
+deploy-skripte:
+	shellcheck deploy/swarm/*.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh
+	$(BASH5) scripts/test-deploy-skripte.sh
 
 e2e: frontend
 	scripts/e2e.sh
