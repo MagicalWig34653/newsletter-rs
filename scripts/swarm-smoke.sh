@@ -4,9 +4,10 @@
 #
 # Der Projektordner wird wie ein Checkout des Branches deploy aufgebaut (.env.example, deploy/swarm/*), dann laufen
 # setup.sh, settings.sh und update.sh genau wie auf dem Server, nur mit DOCKER_HOST auf den Wegwerf-Swarm:
-#   1. setup.sh --dry-run: zeigt alles, ändert nichts (keine .env, keine Secrets, kein Stack)
-#   2. Erstinstallation mit setup.sh --yes --tag sha-aaaaaaa: .env (0600), Secrets, Backup-Befehl, Migrationsjob,
-#      Stack, /ready, erster Verwalter (Einrichtungslink)
+#   0. Netz proxy gibt es als Bridge-Netz: setup.sh bricht ab und legt nichts an
+#   1. setup.sh --dry-run ohne Netz proxy: zeigt alles, ändert nichts (keine .env, keine Secrets, kein Netz, kein Stack)
+#   2. Erstinstallation mit setup.sh --yes --tag sha-aaaaaaa: Overlay-Netz proxy (fehlt vorher), .env (0600), Secrets,
+#      Backup-Befehl, Migrationsjob, Stack, /ready, erster Verwalter (Einrichtungslink)
 #   3. Anmeldung über das Programm bis zur Bestätigungs-Mail in Mailpit (nie echte Adressen)
 #   4. settings.sh --set (Überschrift mit Leerzeichen, zwei Repliken), update.sh --redeploy: neue Werte laufen
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
@@ -68,7 +69,7 @@ log "Swarm bereit (Knoten $KNOTEN, Docker $(docker version --format '{{.Server.V
 docker tag "$ABBILD" "$REPO:$TAG_A"
 docker tag "$ABBILD" "$REPO:$TAG_B"
 
-docker network create -d overlay --attachable proxy >/dev/null
+# Das Overlay-Netz proxy legt erst setup.sh an (Schritt 2), wie auf einem Server ohne zentralen Proxy.
 docker stack deploy -c scripts/swarm-smoke-dienste.yaml newsletter-test >/dev/null 2>&1
 for _ in $(seq 1 120); do
   [[ "$(docker service ls --filter name=newsletter-test_db --format '{{.Replicas}}')" == "1/1" ]] && break
@@ -100,8 +101,20 @@ SETUP=("$P/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
   --website-key-file "$TMP/website-key" --turnstile-secret-file "$TMP/turnstile"
   --backup-command "echo sicherung >> $TMP/sicherungen")
 
-log "1. Trockenlauf der Erstinstallation (setup.sh --dry-run)"
-"${SETUP[@]}" --dry-run || fehler "Trockenlauf scheitert"
+log "0. Netz proxy als Bridge-Netz: setup.sh bricht ab"
+docker network create -d bridge proxy >/dev/null
+"${SETUP[@]}" >"$TMP/falsches-netz.out" 2>&1 && fehler "setup.sh hat ein Bridge-Netz proxy hingenommen"
+grep -q 'overlay' "$TMP/falsches-netz.out" || fehler "Meldung zum falschen Netz nennt overlay nicht"
+[[ ! -e "$P/.env" && -z "$(docker secret ls -q)" ]] || fehler "setup.sh hat trotz falschem Netz angelegt"
+docker network rm proxy >/dev/null
+log "falsches Netz proxy erkannt, nichts angelegt"
+
+log "1. Trockenlauf der Erstinstallation ohne Netz proxy (setup.sh --dry-run)"
+! docker network inspect proxy >/dev/null 2>&1 || fehler "Netz proxy gibt es vor setup.sh schon"
+"${SETUP[@]}" --dry-run | tee "$TMP/trocken.out" || fehler "Trockenlauf scheitert"
+grep -q 'docker network create --driver overlay --attachable proxy' "$TMP/trocken.out" ||
+  fehler "Trockenlauf zeigt nicht, dass proxy angelegt würde"
+! docker network inspect proxy >/dev/null 2>&1 || fehler "Trockenlauf hat das Netz proxy angelegt"
 [[ ! -e "$P/.env" ]] || fehler "Trockenlauf hat .env angelegt"
 [[ -z "$(docker secret ls -q)" ]] || fehler "Trockenlauf hat Secrets angelegt"
 [[ -z "$(docker stack ls --format '{{.Name}}' | grep -x "$STACK" || true)" ]] || fehler "Trockenlauf hat den Stack angelegt"
@@ -111,6 +124,9 @@ log "Trockenlauf ändert nichts"
 log "2. Erstinstallation $TAG_A (setup.sh --yes)"
 "${SETUP[@]}" --admin-email verwalter@example.test --admin-name "Verwalter Beispiel" | tee "$TMP/setup.out" ||
   fehler "Erstinstallation scheitert"
+[[ "$(docker network inspect proxy --format '{{.Driver}}/{{.Scope}}/{{.Attachable}}' 2>/dev/null)" == overlay/swarm/true ]] ||
+  fehler "setup.sh hat das Overlay-Netz proxy nicht angelegt"
+grep -q -- '--network-add proxy' "$TMP/setup.out" || fehler "setup.sh nennt den Anschluss des zentralen Proxys nicht"
 [[ "$(stat -c %a "$P/.env" 2>/dev/null || stat -f %Lp "$P/.env")" == 600 ]] || fehler ".env nicht mit Modus 600 angelegt"
 grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env ohne NEWSLETTER_IMAGE_TAG=$TAG_A"
 grep -qx "NEWSLETTER_SENDER_NAME='Praxis am Beispielweg'" "$P/.env" || fehler "Absender nicht quotiert in .env"
