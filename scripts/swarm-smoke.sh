@@ -114,8 +114,10 @@ log "Trockenlauf ändert nichts"
 log "2. Erstinstallation $TAG_A (setup.sh --yes)"
 "${SETUP[@]}" --admin-email verwalter@example.test --admin-name "Verwalter Beispiel" | tee "$TMP/setup.out" ||
   fehler "Erstinstallation scheitert"
-# Außer dem eigenen Netz des Stacks (und dem des Test-Stacks) entsteht keins; ein vorhandenes braucht es nicht.
-neu=$(comm -13 <(echo "$NETZE_VORHER") <(docker network ls --format '{{.Name}}' | sort) | grep -v -x -e "${STACK}_intern" -e newsletter-test_default || true)
+# Außer dem eigenen Netz des Stacks (dem des Test-Stacks und docker_gwbridge, das Docker beim ersten Dienst selbst
+# anlegt) entsteht keins; ein vorhandenes braucht es nicht.
+neu=$(comm -13 <(echo "$NETZE_VORHER") <(docker network ls --format '{{.Name}}' | sort) |
+  grep -v -x -e "${STACK}_intern" -e newsletter-test_default -e docker_gwbridge || true)
 [[ -z "$neu" ]] || fehler "unerwartete Netze: $neu"
 grep -qF "127.0.0.1:38090" "$TMP/setup.out" || fehler "setup.sh nennt das Ziel des TLS-Proxys nicht"
 [[ "$(stat -c %a "$P/.env" 2>/dev/null || stat -f %Lp "$P/.env")" == 600 ]] || fehler ".env nicht mit Modus 600 angelegt"
