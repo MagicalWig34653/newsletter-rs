@@ -9,6 +9,14 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 - MariaDB (extern, möglichst mit TLS), Datenbank und Benutzer angelegt.
 - Postausgang mit SPF und DKIM für die Absenderdomain.
 
+## Erstinstallation und Einstellungen
+
+- Erstinstallation: `deploy/swarm/setup.sh` (fragt die Werte ab, legt `.env` mit Modus 0600 und beide Secrets an,
+  rollt mit `update.sh` aus). Erst `--dry-run`; vorhandene `.env` oder Secrets bleiben unangetastet.
+- Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, prüfen mit `--check`. Vor
+  jedem Speichern entsteht `.env.bak.JJJJMMTT-HHMMSS`. Wirksam erst nach `deploy/swarm/update.sh --redeploy`
+  (gleicher Stand, ohne Migration). Typen, Grenzen und Defaults: `deploy/swarm/config-registry.tsv`.
+
 ## Secrets (nie in `.env`)
 
 | Secret | Inhalt |

@@ -4,14 +4,16 @@ PLATFORMS  ?= linux/amd64,linux/arm64
 PLATFORM   ?= linux/arm64
 SMOKE_IMAGE ?= newsletter-rs:abnahme
 TEST_DB    ?= newsletter-rs-test-mariadb
+# Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
+BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: frontend test php-test e2e bilder bilder-assistent bilder-verwaltung image image-lokal smoke smoke-swarm image-aufraeumen
+.PHONY: frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung image image-lokal smoke smoke-swarm image-aufraeumen
 
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run check && npm run build
 
-# Format, Lints und alle Rust-Tests gegen eine eigene MariaDB.
-test: frontend php-test
+# Format, Lints, Betriebsskripte, PHP-Bibliothek und alle Rust-Tests gegen eine eigene MariaDB.
+test: frontend deploy-skripte php-test
 	cargo fmt --check
 	cargo clippy --all-targets --features e2e -- -D warnings
 	@bash -c 'set -e; source scripts/dienste.sh; trap "container_weg $(TEST_DB)" EXIT; \
@@ -21,6 +23,11 @@ test: frontend php-test
 php-test:
 	@for f in sdk/php/src/*.php sdk/php/src/Exception/*.php sdk/php/tests/*.php; do php -l "$$f" >/dev/null || exit 1; done
 	php sdk/php/tests/client_test.php
+
+# setup.sh, settings.sh und update.sh --redeploy ohne Docker (Stubs), dazu shellcheck.
+deploy-skripte:
+	shellcheck deploy/swarm/*.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh
+	$(BASH5) scripts/test-deploy-skripte.sh
 
 e2e: frontend
 	scripts/e2e.sh

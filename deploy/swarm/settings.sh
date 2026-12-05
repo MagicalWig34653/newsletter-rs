@@ -1,0 +1,598 @@
+#!/usr/bin/env bash
+# Einstellungen der .env per Menü (whiptail oder dialog) oder per Kommandozeile ändern.
+#
+# Aufruf: deploy/swarm/settings.sh [Optionen]
+#   (ohne Aktion)     Menü starten (braucht whiptail oder dialog)
+#   --env DATEI       Env-Datei (Standard: .env im Projektordner, zwei Ebenen über diesem Skript)
+#   --list            alle Variablen mit Wert, Default und Quelle
+#   --get KEY         Wert einer Variablen ausgeben (Geheimnisse nie)
+#   --set KEY=WERT    Wert prüfen und speichern (mit Sicherung); mehrfach möglich, alle in einem Schritt
+#   --unset KEY       Variable aus der Datei nehmen (Zeile auskommentiert, danach gilt der Default); mehrfach möglich
+#   --info KEY        ausführliche Erklärung einer Variablen
+#   --check           gesamte Datei prüfen (Typ, Grenzen, Abhängigkeiten, unbekannte Variablen, Geheimnisse, Quotierung)
+#   -h, --help        diese Hilfe
+#
+# Metadaten: config-registry.tsv (Typ, Grenzen, Default) und config-help.tsv (Erklärungen) neben diesem Skript.
+# Geheimnisse (DATABASE_URL, SMTP_PASS, MariaDB-Passwörter) werden nie angezeigt und nie in die Datei geschrieben; im
+# Swarm sind sie Docker-Secrets (setup.sh legt sie an). Gespeichert wird atomar mit Modus 0600, vorher entsteht eine
+# Sicherung <Datei>.bak.JJJJMMTT-HHMMSS. Werte mit Leerzeichen oder Sonderzeichen stehen in Anführungszeichen, denn
+# update.sh liest die .env per Bash. Ausgerollt wird nur im Menü ("Anwenden") nach Bestätigung (update.sh --redeploy);
+# --set und --unset rollen nie aus.
+set -euo pipefail
+
+if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
+  echo "settings.sh braucht Bash 4.4 oder neuer (gefunden: ${BASH_VERSION}); auf dem Server (Linux) ist Bash 5 üblich." >&2
+  exit 1
+fi
+
+SETTINGS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SETTINGS_ROOT="$(cd "$SETTINGS_DIR/../.." && pwd)"
+TSV_REGISTRY="$SETTINGS_DIR/config-registry.tsv"
+TSV_HELP="$SETTINGS_DIR/config-help.tsv"
+ENV_FILE=""
+
+die() { echo "Fehler: $*" >&2; exit 1; }
+
+# ---------------------------------------------------------------- Tabelle
+declare -a KEYS=() GRUPPEN=()
+declare -A T_GROUP_SEEN=() T_GROUP=() T_TYPE=() T_DEF=() T_UNIT=() T_MIN=() T_MAX=() T_CHOICES=() T_APPLY=() T_SECRET=() T_SUM=() T_HELP=()
+
+load_tables() {
+  local k g ty d u mn mx ch ap se sm t
+  [ -r "$TSV_REGISTRY" ] || die "Tabelle fehlt: $TSV_REGISTRY"
+  # Unit Separator als Trenner: Tabulatoren würden leere Felder zusammenziehen.
+  while IFS=$'\x1f' read -r k g ty d u mn mx ch ap se sm; do
+    [ -n "$k" ] || continue
+    KEYS+=("$k")
+    [ -n "${T_GROUP_SEEN[$g]+x}" ] || { GRUPPEN+=("$g"); T_GROUP_SEEN[$g]=1; }
+    T_GROUP[$k]="$g"; T_TYPE[$k]="$ty"; T_DEF[$k]="$d"; T_UNIT[$k]="$u"; T_MIN[$k]="$mn"; T_MAX[$k]="$mx"
+    T_CHOICES[$k]="$ch"; T_APPLY[$k]="$ap"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"
+  done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 11 { $1 = $1; print }' "$TSV_REGISTRY")
+  [ -r "$TSV_HELP" ] || return 0
+  while IFS=$'\x1f' read -r k t; do
+    [ -n "$k" ] && T_HELP[$k]="${t//\\n/$'\n'}"
+  done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 2 { print $1, $2 }' "$TSV_HELP")
+}
+is_known() { [ -n "${T_GROUP[$1]+x}" ]; }
+is_secret() { # Tabelle entscheidet; unbekannte Namen mit PASS/SECRET/TOKEN/KEY gelten vorsichtshalber als Geheimnis
+  if is_known "$1"; then [ "${T_SECRET[$1]}" = 1 ]; return; fi
+  [[ ${1^^} == *PASS* || ${1^^} == *SECRET* || ${1^^} == *TOKEN* || ${1^^} == *KEY* || ${1^^} == *DATABASE_URL* ]]
+}
+is_readonly() { is_known "$1" && [ "${T_TYPE[$1]}" = readonly ]; }
+secret_hint() {
+  printf '%s ist ein Geheimnis und steht nie in der .env. Im Swarm ist es ein Docker-Secret (setup.sh legt es an; ändern: docs/BETRIEB.md, Abschnitt Secrets).' "$1"
+}
+
+# ---------------------------------------------------------------- Env-Datei lesen
+declare -a ENV_LINES=() ENV_BADLINES=()
+declare -A ENV_VAL=() ENV_COUNT=() ENV_QUOTEBAD=() PEND_SET=() PEND_UNSET=()
+ENV_EXISTS=0
+
+# Ein Wert ist so zu lesen, wie Bash ihn beim Einlesen (". .env") sieht. Nur drei Formen sind sicher und werden
+# geschrieben: ohne Anführungszeichen (nur unkritische Zeichen), in einfachen oder in doppelten Anführungszeichen.
+SAFE_BARE='^[A-Za-z0-9_./:@%+,=#-]*$'
+env_load() {
+  local line key raw value n=0
+  ENV_LINES=(); ENV_BADLINES=(); ENV_VAL=(); ENV_COUNT=(); ENV_QUOTEBAD=(); ENV_EXISTS=0
+  [ -f "$ENV_FILE" ] || return 0
+  ENV_EXISTS=1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"; n=$((n + 1))
+    ENV_LINES+=("$line")
+    [[ $line =~ ^[[:space:]]*(#.*)?$ ]] && continue
+    if ! [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then ENV_BADLINES+=("Zeile $n: KEY=WERT erwartet"); continue; fi
+    key="${BASH_REMATCH[1]}"; raw="${BASH_REMATCH[2]}"
+    ENV_COUNT[$key]=$(( ${ENV_COUNT[$key]:-0} + 1 ))
+    unset 'ENV_QUOTEBAD[$key]'
+    if [[ $raw =~ ^\'([^\']*)\'$ ]]; then value="${BASH_REMATCH[1]}"
+    elif [[ $raw =~ ^\"([^\"\$\`\\]*)\"$ ]]; then value="${BASH_REMATCH[1]}"
+    elif [[ $raw =~ $SAFE_BARE ]]; then value="$raw"
+    else
+      value="$raw"
+      case "$raw" in \"*\"|\'*\') value="${raw:1:${#raw}-2}" ;; esac
+      ENV_QUOTEBAD[$key]=1
+    fi
+    ENV_VAL[$key]="$value"
+  done < "$ENV_FILE"
+}
+
+# Wert so schreiben, dass Bash ihn unverändert liest. validate() lehnt ab, was hier nicht sicher ginge.
+quote_value() {
+  if [[ $1 =~ $SAFE_BARE ]]; then printf '%s' "$1"
+  elif [[ $1 != *"'"* ]]; then printf "'%s'" "$1"
+  else printf '"%s"' "$1"; fi
+}
+
+# ---------------------------------------------------------------- wirksamer Zustand (Datei + offene Änderungen)
+in_file() { [ -n "${ENV_COUNT[$1]+x}" ]; }
+eff_value() {
+  if [ -n "${PEND_UNSET[$1]+x}" ]; then printf '%s' "${T_DEF[$1]-}"
+  elif [ -n "${PEND_SET[$1]+x}" ]; then printf '%s' "${PEND_SET[$1]}"
+  elif in_file "$1"; then printf '%s' "${ENV_VAL[$1]}"
+  else printf '%s' "${T_DEF[$1]-}"; fi
+}
+queue_set() { unset 'PEND_UNSET[$1]'; PEND_SET[$1]="$2"; }
+queue_unset() { unset 'PEND_SET[$1]'; if in_file "$1"; then PEND_UNSET[$1]=1; fi; }
+pending_count() { echo $(( ${#PEND_SET[@]} + ${#PEND_UNSET[@]} )); }
+
+# ---------------------------------------------------------------- Prüfung eines Werts
+V_ERR=""
+cidr_ok() {
+  local c="$1" ip pre="" max=32 o
+  ip="${c%%/*}"
+  if [[ $c == */* ]]; then pre="${c#*/}"; [[ $pre =~ ^[0-9]{1,3}$ ]] || return 1; fi
+  if [[ $ip == *:* ]]; then [[ $ip =~ ^[0-9A-Fa-f:.]+$ && $ip != *:::* ]] || return 1; max=128
+  else
+    [[ $ip =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    for o in "${BASH_REMATCH[@]:1}"; do [ $((10#$o)) -le 255 ] || return 1; done
+  fi
+  [ -z "$pre" ] || [ $((10#$pre)) -le "$max" ]
+}
+mailbox_ok() {
+  [[ $1 =~ ^[A-Za-z0-9._%+!-]+@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,63}$ ]] &&
+    [[ ${1%@*} != .* && ${1%@*} != *. && $1 != *..* ]]
+}
+list_ok() { # Prüffunktion kommagetrennte Liste (Leerraum um Einträge erlaubt)
+  local fn="$1" item IFS=,
+  for item in $2; do
+    item="${item#"${item%%[![:space:]]*}"}"; item="${item%"${item##*[![:space:]]}"}"
+    [ -n "$item" ] && "$fn" "$item" || return 1
+  done
+}
+url_ok() { [[ $1 =~ ^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[^[:space:]]*)?$ ]]; }
+origin_ok() { [[ $1 =~ ^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$ ]]; }
+
+validate_text() { # WERT REGEL
+  local v="$1"
+  case "$2" in
+    text|command) ;;
+    stackname) [[ $v =~ ^[a-z][a-z0-9-]{0,30}$ ]] || { V_ERR="Kleinbuchstaben, Ziffern, Bindestrich; beginnt mit einem Buchstaben"; return 1; } ;;
+    imageref) [[ $v =~ ^[a-z0-9][a-z0-9._/-]*(:[0-9]+)?(/[a-z0-9._-]+)*$ && $v != *:*:* ]] || { V_ERR="Abbild ohne Tag, z. B. ghcr.io/magicalwig34653/newsletter-rs"; return 1; } ;;
+    memlimit) [[ $v =~ ^[0-9]+[KMG]?$ ]] || { V_ERR="Zahl mit Einheit K, M oder G, z. B. 256M"; return 1; } ;;
+    url) url_ok "$v" || { V_ERR="Adresse wie https://newsletter.example.test"; return 1; } ;;
+    origin) origin_ok "$v" || { V_ERR="Ursprung wie https://verwaltung.example.test (ohne Pfad)"; return 1; } ;;
+    urls) list_ok origin_ok "$v" || { V_ERR="kommagetrennte Ursprünge wie https://dateien.example.test"; return 1; } ;;
+    color) [[ $v =~ ^#[0-9A-Fa-f]{6}$ ]] || { V_ERR="Farbe als #rrggbb, z. B. #0054a3"; return 1; } ;;
+    token) [[ $v =~ ^[A-Za-z0-9_.,:=/@+-]+$ ]] || { V_ERR="ohne Leerzeichen und Sonderzeichen"; return 1; } ;;
+    host) [[ $v =~ ^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?$ ]] || { V_ERR="Hostname oder IP-Adresse ohne Schema und Port"; return 1; } ;;
+    cidrs) list_ok cidr_ok "$v" || { V_ERR="kommagetrennte Netze oder Adressen wie 10.0.0.0/8,192.0.2.1"; return 1; } ;;
+    mailbox) mailbox_ok "$v" || { V_ERR="E-Mail-Adresse erwartet, z. B. newsletter@example.test"; return 1; } ;;
+    mailboxes) list_ok mailbox_ok "$v" || { V_ERR="kommagetrennte E-Mail-Adressen erwartet"; return 1; } ;;
+    path) [[ $v == /* && $v != *..* && ! $v =~ [[:space:]] ]] || { V_ERR="absoluter Pfad ohne Leerzeichen und .."; return 1; } ;;
+    dbident) [[ $v =~ ^[A-Za-z][A-Za-z0-9_]{0,63}$ ]] || { V_ERR="Buchstabe am Anfang, dann Buchstaben, Ziffern, _"; return 1; } ;;
+    *) V_ERR="unbekannte Regel '$2' in der Tabelle"; return 1 ;;
+  esac
+}
+
+# Prüft einen Wert gegen die Tabelle; Rückgabe 0 = gültig, sonst Meldung in V_ERR.
+validate() { # KEY WERT
+  local k="$1" v="$2" type base rule="" opt=0
+  type="${T_TYPE[$k]}"; base="${type%%:*}"; [[ $type == *:* ]] && rule="${type#*:}"
+  if [[ $base == *\? ]]; then base="${base%\?}"; opt=1; fi
+  if [[ $rule == *\? ]]; then rule="${rule%\?}"; opt=1; fi
+  V_ERR=""
+  case "$base" in
+    secret) V_ERR="$(secret_hint "$k")"; return 1 ;;
+    readonly) V_ERR="wird von update.sh gesetzt (Update: update.sh --tag, Rückweg: update.sh --rollback)"; return 1 ;;
+  esac
+  if [[ $v =~ [[:cntrl:]] ]]; then V_ERR="Steuerzeichen und Zeilenumbrüche sind nicht erlaubt"; return 1; fi
+  if [ "$rule" != command ] && [[ $v == *[\$\`\\]* ]]; then V_ERR="\$, Backtick und Backslash sind nicht erlaubt"; return 1; fi
+  if [[ $v == *"'"* && $v == *[\$\`\\\"]* ]]; then V_ERR="Apostroph zusammen mit \$, Backtick, Backslash oder \" lässt sich nicht sicher schreiben"; return 1; fi
+  if [ -z "$v" ]; then
+    [ "$opt" = 1 ] && return 0
+    V_ERR="darf nicht leer sein${T_DEF[$k]:+ (Default: ${T_DEF[$k]}; zurücksetzen mit --unset $k)}"; return 1
+  fi
+  case "$base" in
+    int)
+      [[ $v =~ ^(0|[1-9][0-9]{0,11})$ ]] || { V_ERR="ganze Zahl erwartet"; return 1; }
+      [ "$v" -ge "${T_MIN[$k]}" ] && [ "$v" -le "${T_MAX[$k]}" ] || { V_ERR="muss zwischen ${T_MIN[$k]} und ${T_MAX[$k]} liegen"; return 1; } ;;
+    number)
+      [[ $v =~ ^[0-9]{1,6}(\.[0-9]{1,6})?$ ]] || { V_ERR="Zahl mit Dezimalpunkt erwartet, z. B. 1.0"; return 1; }
+      awk -v v="$v" -v lo="${T_MIN[$k]}" -v hi="${T_MAX[$k]}" 'BEGIN { exit !(v + 0 >= lo + 0 && v + 0 <= hi + 0) }' ||
+        { V_ERR="muss zwischen ${T_MIN[$k]} und ${T_MAX[$k]} liegen"; return 1; } ;;
+    choice) [[ "|${T_CHOICES[$k]}|" == *"|$v|"* ]] || { V_ERR="erlaubt: ${T_CHOICES[$k]//|/, }"; return 1; } ;;
+    text)
+      [ "${#v}" -le "${T_MAX[$k]}" ] || { V_ERR="höchstens ${T_MAX[$k]} Zeichen"; return 1; }
+      validate_text "$v" "$rule" || return 1 ;;
+    *) V_ERR="unbekannter Typ '$type' in der Tabelle"; return 1 ;;
+  esac
+}
+
+describe_type() {
+  local k="$1" t="${T_TYPE[$1]}" r="" opt=""
+  [[ $t == *:* ]] && r="${t#*:}"
+  [[ $t == *\? ]] && opt=", leer erlaubt"
+  case "${t%%:*}" in
+    int) echo "ganze Zahl ${T_MIN[$k]} bis ${T_MAX[$k]}${T_UNIT[$k]:+ ${T_UNIT[$k]}}" ;;
+    number) echo "Zahl ${T_MIN[$k]} bis ${T_MAX[$k]}${T_UNIT[$k]:+ ${T_UNIT[$k]}}" ;;
+    choice*) echo "Auswahl: ${T_CHOICES[$k]//|/, }$opt" ;;
+    secret) echo "Geheimnis (nie in der Datei)" ;;
+    readonly) echo "setzt update.sh" ;;
+    text) echo "Text (${r%\?}), höchstens ${T_MAX[$k]} Zeichen$opt" ;;
+    *) echo "$t" ;;
+  esac
+}
+effect_text() {
+  case "${T_APPLY[$1]}" in
+    rollout) echo "wirkt nach dem Ausrollen (Menü: Anwenden, oder update.sh --redeploy)" ;;
+    skript) echo "liest update.sh beim nächsten Aufruf" ;;
+    update) echo "setzt update.sh selbst" ;;
+    compose) echo "nur Docker Compose; im Swarm ohne Wirkung" ;;
+    *) echo "${T_APPLY[$1]}" ;;
+  esac
+}
+show_val() { # KEY WERT -> Anzeige (Geheimnisse nie)
+  if is_secret "$1"; then if [ -n "$2" ]; then printf '***'; else printf '(leer)'; fi
+  elif [ -z "$2" ]; then printf '(leer)'; else printf '%s' "$2"; fi
+}
+state_label() {
+  if [ -n "${PEND_UNSET[$1]+x}" ]; then echo zurück
+  elif [ -n "${PEND_SET[$1]+x}" ]; then echo neu
+  elif in_file "$1"; then echo Datei
+  else echo Default; fi
+}
+info_text() {
+  local k="$1" h="${T_HELP[$1]:-${T_SUM[$1]}}"
+  printf '%s\n\nTyp:      %s\nDefault:  %s\nAktuell:  %s (%s)\nWirkung:  %s' "$h" "$(describe_type "$k")" \
+    "$(show_val "$k" "${T_DEF[$k]}")" "$(show_val "$k" "$(eff_value "$k")")" "$(state_label "$k")" "$(effect_text "$k")"
+}
+
+# ---------------------------------------------------------------- Prüfung der gesamten Datei
+declare -a CHK_ERR=() CHK_WARN=()
+check_all() {
+  CHK_ERR=(); CHK_WARN=()
+  local k v m
+  if [ "$ENV_EXISTS" = 0 ]; then CHK_ERR+=("$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen."); return 0; fi
+  [ ! -L "$ENV_FILE" ] || CHK_ERR+=("Die .env darf kein Symlink sein.")
+  m="$(stat -c '%a' "$ENV_FILE" 2>/dev/null || stat -f '%Lp' "$ENV_FILE" 2>/dev/null || true)"
+  [ -z "$m" ] || [ "$m" = 600 ] || CHK_WARN+=("Dateimodus ist $m, erwartet 600 (chmod 600 $ENV_FILE; Speichern setzt 600).")
+  for m in ${ENV_BADLINES[@]+"${ENV_BADLINES[@]}"}; do CHK_ERR+=("$m"); done
+  for k in $(printf '%s\n' ${ENV_VAL[@]+"${!ENV_VAL[@]}"} | sort); do
+    [ -z "${PEND_UNSET[$k]+x}" ] || continue
+    v="${ENV_VAL[$k]}"
+    [ -z "${PEND_SET[$k]+x}" ] || v="${PEND_SET[$k]}"
+    if is_secret "$k"; then
+      [ -z "$v" ] || CHK_ERR+=("$k: Geheimnis in der Datei. Entfernen mit --unset $k; im Swarm ist es ein Docker-Secret.")
+      continue
+    fi
+    if ! is_known "$k"; then CHK_ERR+=("$k: unbekannte Variable (nicht in config-registry.tsv); Tippfehler?"); continue; fi
+    [ "${ENV_COUNT[$k]}" = 1 ] || CHK_WARN+=("$k steht ${ENV_COUNT[$k]}-mal in der Datei; der letzte Wert gilt.")
+    if [ -n "${ENV_QUOTEBAD[$k]+x}" ] && [ -z "${PEND_SET[$k]+x}" ]; then
+      CHK_ERR+=("$k: update.sh liest die .env per Bash; Werte mit Leerzeichen oder Sonderzeichen in Anführungszeichen setzen (settings.sh --set schreibt das richtig).")
+      continue
+    fi
+    is_readonly "$k" && continue
+    validate "$k" "$v" || CHK_ERR+=("$k=$v: $V_ERR")
+  done
+  # Abhängigkeiten, wie das Programm sie beim Start prüft
+  if [ "$(eff_value SMTP_TLS)" = none ] && [ -n "$(eff_value SMTP_USER)" ]; then
+    CHK_ERR+=("SMTP_TLS=none ist mit SMTP_USER nicht erlaubt (Zugangsdaten gingen im Klartext); SMTP_TLS=required oder wrapper setzen.")
+  fi
+  if [ "$(eff_value NEWSLETTER_MCP_HTTP)" = an ] && [[ $(eff_value NEWSLETTER_PUBLIC_URL) != https://* ]]; then
+    CHK_ERR+=("NEWSLETTER_MCP_HTTP=an braucht eine https-Adresse in NEWSLETTER_PUBLIC_URL.")
+  fi
+  v="$(eff_value NEWSLETTER_PUBLIC_URL)"
+  if [[ $v == http://* ]]; then CHK_WARN+=("NEWSLETTER_PUBLIC_URL=$v ohne https: Passkeys für die Verwaltung gehen dann nicht (nur für Probeläufe).") ; fi
+  v="$(eff_value NEWSLETTER_REPLICAS)"
+  if [[ $v =~ ^[0-9]+$ ]] && [ "$v" -gt 1 ]; then CHK_WARN+=("NEWSLETTER_REPLICAS=$v: die Drosselung der Anmeldungen zählt je Replik (empfohlen 1)."); fi
+  return 0
+}
+print_check() { # Rückgabe 1 bei Fehlern
+  local m
+  for m in ${CHK_ERR[@]+"${CHK_ERR[@]}"}; do echo "FEHLER   $m"; done
+  for m in ${CHK_WARN[@]+"${CHK_WARN[@]}"}; do echo "WARNUNG  $m"; done
+  echo "Ergebnis: ${#CHK_ERR[@]} Fehler, ${#CHK_WARN[@]} Warnungen."
+  [ "${#CHK_ERR[@]}" -eq 0 ]
+}
+
+# ---------------------------------------------------------------- Schreiben
+declare -a NEW_LINES=() TMPFILES=()
+cleanup() { local f; for f in ${TMPFILES[@]+"${TMPFILES[@]}"}; do rm -f "$f"; done; }
+
+build_new_lines() {
+  local k i last first
+  local -a kept=()
+  NEW_LINES=(${ENV_LINES[@]+"${ENV_LINES[@]}"})
+  for k in $(printf '%s\n' ${PEND_SET[@]+"${!PEND_SET[@]}"} | sort); do
+    is_secret "$k" && die "interner Schutz: $k ist ein Geheimnis und wird nie in die Datei geschrieben"
+    last=-1; first=-1
+    for i in "${!NEW_LINES[@]}"; do
+      if [[ ${NEW_LINES[$i]} == "$k="* ]]; then last=$i
+      elif [[ ${NEW_LINES[$i]} =~ ^#[[:space:]]*"$k"= ]] && [ "$first" = -1 ]; then first=$i; fi
+    done
+    [ "$last" != -1 ] || last=$first
+    if [ "$last" != -1 ]; then NEW_LINES[last]="$k=$(quote_value "${PEND_SET[$k]}")"
+    else NEW_LINES+=("$k=$(quote_value "${PEND_SET[$k]}")"); fi
+  done
+  for k in $(printf '%s\n' ${PEND_UNSET[@]+"${!PEND_UNSET[@]}"} | sort); do
+    for i in "${!NEW_LINES[@]}"; do
+      [[ ${NEW_LINES[$i]} == "$k="* ]] || continue
+      # Ein Geheimnis wird gelöscht, nicht auskommentiert: es soll nicht als Kommentar lesbar bleiben.
+      if is_secret "$k"; then NEW_LINES[i]=$'\x01'; else NEW_LINES[i]="# ${NEW_LINES[$i]}"; fi
+    done
+  done
+  for i in "${!NEW_LINES[@]}"; do [ "${NEW_LINES[$i]}" = $'\x01' ] || kept+=("${NEW_LINES[$i]}"); done
+  NEW_LINES=(${kept[@]+"${kept[@]}"})
+}
+
+# Schreibt NEW_LINES atomar mit Modus 0600 nach DATEI (temporäre Datei im selben Ordner, dann mv).
+write_atomic() { # DATEI
+  local tmp
+  tmp="$(umask 077; mktemp "$(dirname "$1")/.settings.XXXXXX")"
+  TMPFILES+=("$tmp")
+  if [ "${#NEW_LINES[@]}" -gt 0 ]; then printf '%s\n' "${NEW_LINES[@]}" > "$tmp"; else : > "$tmp"; fi
+  chmod 600 "$tmp"
+  [ ! -e "$1" ] || chown --reference="$1" "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$1"
+}
+
+BACKUP_PATH=""
+write_env() {
+  [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
+  [ ! -L "$ENV_FILE" ] || die "Die .env darf kein Symlink sein"
+  local ts bak n=1
+  build_new_lines
+  BACKUP_PATH=""
+  if [ "${NEW_LINES[*]-}" = "${ENV_LINES[*]-}" ] && [ "${#NEW_LINES[@]}" = "${#ENV_LINES[@]}" ]; then
+    PEND_SET=(); PEND_UNSET=(); return 0
+  fi
+  ts="$(date +%Y%m%d-%H%M%S)"; bak="$ENV_FILE.bak.$ts"
+  while [ -e "$bak" ]; do bak="$ENV_FILE.bak.$ts-$n"; n=$((n + 1)); done
+  ( umask 077; cp -p "$ENV_FILE" "$bak" ); chmod 600 "$bak"
+  BACKUP_PATH="$bak"
+  write_atomic "$ENV_FILE"
+  PEND_SET=(); PEND_UNSET=()
+  env_load
+}
+
+redact_line() { # Zeile ohne Geheimnis
+  if [[ $1 =~ ^#?[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.+)$ ]] && is_secret "${BASH_REMATCH[1]}"; then printf '%s=***' "${BASH_REMATCH[1]}"
+  else printf '%s' "$1"; fi
+}
+review_text() { # Änderungen, Diff und Prüfung (ohne Geheimnisse)
+  local k old new before after line
+  echo "ÄNDERUNGEN"
+  for k in $(printf '%s\n' ${PEND_SET[@]+"${!PEND_SET[@]}"} ${PEND_UNSET[@]+"${!PEND_UNSET[@]}"} | sort -u); do
+    if in_file "$k"; then old="$(show_val "$k" "${ENV_VAL[$k]}")"; else old="(Default: $(show_val "$k" "${T_DEF[$k]}"))"; fi
+    if [ -n "${PEND_SET[$k]+x}" ]; then new="$(show_val "$k" "${PEND_SET[$k]}")"; else new="(Default: $(show_val "$k" "${T_DEF[$k]}"), Zeile wird auskommentiert)"; fi
+    echo "  $k: $old  ->  $new"
+  done
+  echo; echo "Wirksam erst nach dem Ausrollen (Anwenden bzw. update.sh --redeploy)."
+  echo; echo "DIFF $ENV_FILE"
+  before="$(mktemp)"; after="$(mktemp)"; TMPFILES+=("$before" "$after")
+  printf '%s\n' ${ENV_LINES[@]+"${ENV_LINES[@]}"} > "$before"
+  build_new_lines
+  printf '%s\n' ${NEW_LINES[@]+"${NEW_LINES[@]}"} > "$after"
+  diff -U0 "$before" "$after" | tail -n +3 | while IFS= read -r line; do
+    case "$line" in [+-]*) printf '%s%s\n' "${line:0:1}" "$(redact_line "${line:1}")" ;; esac
+  done || true
+  check_all
+  echo; echo "PRÜFUNG"; print_check | sed 's/^/  /' || true
+}
+
+# ---------------------------------------------------------------- Menü
+UI=""; WT_OUT=""; H=22; W=76; LH=12
+ui_init() {
+  if command -v whiptail >/dev/null 2>&1; then UI=whiptail
+  elif command -v dialog >/dev/null 2>&1; then UI=dialog
+  else
+    echo "whiptail (oder dialog) fehlt; das Menü ist nicht verfügbar (apt install whiptail)." >&2
+    echo "Ohne Menü: --list, --get KEY, --set KEY=WERT, --unset KEY, --info KEY, --check" >&2
+    exit 1
+  fi
+}
+ui_size() {
+  local rows="${SETTINGS_ROWS:-}" cols="${SETTINGS_COLS:-}" sz
+  if [ -z "$rows" ] && sz="$(stty size 2>/dev/null </dev/tty)"; then rows="${sz% *}"; cols="${sz#* }"; fi
+  [[ $rows =~ ^[0-9]+$ ]] || rows=24; [[ $cols =~ ^[0-9]+$ ]] || cols=80
+  H=$((rows - 2)); [ "$H" -le 30 ] || H=30; [ "$H" -ge 14 ] || H=14
+  W=$((cols - 4)); [ "$W" -le 100 ] || W=100; [ "$W" -ge 50 ] || W=50
+  LH=$((H - 8))
+}
+wt() { # whiptail-Aufruf; Auswahl in WT_OUT, Rückgabe = Exit-Code
+  local rc=0 bt="Newsletter: Einstellungen | ${ENV_FILE##*/}"
+  [ "$(pending_count)" = 0 ] || bt+=" | $(pending_count) ungespeichert"
+  ui_size
+  WT_OUT="$("$UI" --backtitle "$bt" "$@" 3>&1 1>&2 2>&3)" || rc=$?
+  return "$rc"
+}
+ui_msg() { ui_size; wt --title "$1" --scrolltext --msgbox "$2" "$H" "$W" || true; }
+ui_yesno() { ui_size; wt --title "$1" ${3:+"$3"} --yesno "$2" "$H" "$W"; }
+
+edit_key() {
+  local k="$1" v opts=() c
+  if is_secret "$k"; then ui_msg "$k" "$(secret_hint "$k")"; return 0; fi
+  if is_readonly "$k"; then ui_msg "$k" "$(info_text "$k")"; return 0; fi
+  ui_size
+  if [[ ${T_TYPE[$k]} == choice* ]]; then
+    for c in ${T_CHOICES[$k]//|/ }; do opts+=("$c" ""); done
+    [[ ${T_TYPE[$k]} != *\? ]] || opts+=("leer" "")
+    opts+=("Default" "zurück auf ${T_DEF[$k]:-leer}")
+    wt --title "$k" --default-item "$(eff_value "$k")" --menu "$(info_text "$k")" "$H" "$W" 6 "${opts[@]}" || return 0
+    case "$WT_OUT" in Default) queue_unset "$k" ;; leer) queue_set "$k" "" ;; *) queue_set "$k" "$WT_OUT" ;; esac
+    return 0
+  fi
+  v="$(eff_value "$k")"
+  while :; do
+    wt --title "$k" --inputbox "$(info_text "$k")"$'\n\n'"Neuer Wert (leer = zurück auf den Default):" "$H" "$W" "$v" || return 0
+    v="$WT_OUT"
+    if [ -z "$v" ] && in_file "$k"; then queue_unset "$k"; return 0; fi
+    if validate "$k" "$v"; then queue_set "$k" "$v"; return 0; fi
+    ui_msg "Ungültiger Wert" "$k: $V_ERR"$'\n\n'"Erlaubt: $(describe_type "$k")"
+  done
+}
+group_menu() { # Gruppenname
+  local g="$1" k items=()
+  while :; do
+    items=()
+    for k in "${KEYS[@]}"; do
+      [ "${T_GROUP[$k]}" = "$g" ] || continue
+      if is_secret "$k"; then items+=("$k" "Geheimnis (nicht in der Datei)")
+      else items+=("$k" "$(show_val "$k" "$(eff_value "$k")" | cut -c1-40)  [$(state_label "$k")]"); fi
+    done
+    ui_size
+    wt --title "Einstellungen › $g" --menu "Enter: ändern, Esc: zurück" "$H" "$W" "$LH" "${items[@]}" || return 0
+    edit_key "$WT_OUT"
+  done
+}
+save_flow() {
+  local f
+  [ "$(pending_count)" -gt 0 ] || { ui_msg Speichern "Keine Änderungen."; return 1; }
+  f="$(mktemp)"; TMPFILES+=("$f")
+  review_text > "$f"
+  ui_size
+  wt --title "Änderungen prüfen" --scrolltext --textbox "$f" "$H" "$W" || true
+  check_all
+  if [ "${#CHK_ERR[@]}" -gt 0 ]; then
+    ui_msg Speichern "Die Prüfung meldet Fehler (siehe Übersicht); so würde update.sh oder das Programm abbrechen. Nicht gespeichert."
+    return 1
+  fi
+  ui_yesno Speichern "Änderungen in $ENV_FILE speichern? Vorher wird eine Sicherung angelegt." || return 1
+  write_env
+  ui_msg Gespeichert "Sicherung: ${BACKUP_PATH:-keine nötig}"$'\n'"Datei: $ENV_FILE"$'\n\n'"Die Dienste laufen noch mit den alten Werten; wirksam nach Anwenden (update.sh --redeploy)."
+}
+apply_now() {
+  local args=()
+  if [ "$(pending_count)" -gt 0 ]; then save_flow || return 0; fi
+  check_all
+  if [ "${#CHK_ERR[@]}" -gt 0 ]; then ui_msg Anwenden "Erst die Fehler beheben:"$'\n'"$(printf '%s\n' "${CHK_ERR[@]}")"; return 0; fi
+  ui_size
+  wt --title Anwenden --menu "Nichts wird ohne Bestätigung ausgerollt." "$H" "$W" 3 \
+    A "Einstellungen ausrollen (update.sh --redeploy, gleicher Stand)" \
+    D "Trockenlauf anzeigen (update.sh --redeploy --dry-run)" || return 0
+  case "$WT_OUT" in
+    A) ui_yesno "Ausrollen" "Den laufenden Stand mit den Werten aus $ENV_FILE neu ausrollen (rollierend, ohne Migration)?" --defaultno || return 0
+       args=(--yes) ;;
+    D) args=(--dry-run) ;;
+    *) return 0 ;;
+  esac
+  clear 2>/dev/null || true
+  "$BASH" "$SETTINGS_DIR/update.sh" --env-file "$ENV_FILE" --redeploy "${args[@]}" || echo "update.sh endete mit einem Fehler."
+  read -r -p "Enter zum Zurückkehren ... " _ || true
+}
+main_menu() {
+  local g k items n
+  while :; do
+    items=()
+    for g in "${GRUPPEN[@]}"; do
+      n=0; for k in "${KEYS[@]}"; do [ "${T_GROUP[$k]}" != "$g" ] || n=$((n + 1)); done
+      items+=("$g" "($n Einträge)")
+    done
+    items+=(Prüfen "gesamte Datei prüfen" Speichern "$(pending_count) Änderung(en) speichern" Anwenden "ausrollen (mit Bestätigung)")
+    ui_size
+    if wt --title Einstellungen --cancel-button Beenden --menu "Gruppe wählen (Enter), Esc beendet." "$H" "$W" "$LH" "${items[@]}"; then
+      case "$WT_OUT" in
+        Prüfen) check_all; ui_msg Prüfung "$(print_check || true)" ;;
+        Speichern) save_flow || true ;;
+        Anwenden) apply_now ;;
+        *) group_menu "$WT_OUT" ;;
+      esac
+    else
+      [ "$(pending_count)" -gt 0 ] || return 0
+      ui_yesno Beenden "$(pending_count) Änderung(en) sind nicht gespeichert. Verwerfen und beenden?" --defaultno && return 0
+    fi
+  done
+}
+
+# ---------------------------------------------------------------- Kommandozeile
+usage() { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+
+cli_list() {
+  local k v src
+  printf '%-32s %-34s %-14s %s\n' VARIABLE WERT DEFAULT QUELLE
+  for k in "${KEYS[@]}"; do
+    if is_secret "$k"; then
+      if in_file "$k" && [ -n "${ENV_VAL[$k]}" ]; then src="FEHLER: steht in der Datei"; else src="Docker-Secret"; fi
+      printf '%-32s %-34s %-14s %s\n' "$k" "(Geheimnis)" - "$src"; continue
+    fi
+    v="$(eff_value "$k")"
+    if in_file "$k"; then src=Datei; else src=Default; fi
+    printf '%-32s %-34s %-14s %s\n' "$k" "${v:-(leer)}" "${T_DEF[$k]:-(leer)}" "$src"
+  done
+  for k in $(printf '%s\n' ${ENV_VAL[@]+"${!ENV_VAL[@]}"} | sort); do
+    is_known "$k" && continue
+    if is_secret "$k"; then v='***'; else v="${ENV_VAL[$k]:-(leer)}"; fi
+    printf '%-32s %-34s %-14s %s\n' "$k" "$v" - "Datei (unbekannt)"
+  done
+}
+cli_get() {
+  if is_secret "$1"; then echo "$1 ist ein Geheimnis und wird nie ausgegeben." >&2; return 2; fi
+  if ! is_known "$1"; then echo "Unbekannte Variable: $1" >&2; return 2; fi
+  eff_value "$1"; echo
+}
+cli_set() { # KEY=WERT
+  local k="${1%%=*}" v="${1#*=}"
+  [[ $1 == ?*=* ]] || { echo "Format: --set KEY=WERT" >&2; return 64; }
+  if is_secret "$k"; then secret_hint "$k" >&2; echo >&2; return 2; fi
+  if ! is_known "$k"; then echo "Unbekannte Variable: $k (siehe --list)" >&2; return 2; fi
+  if is_readonly "$k"; then echo "$k wird von update.sh gesetzt (Update: update.sh --tag, Rückweg: update.sh --rollback)." >&2; return 2; fi
+  validate "$k" "$v" || { echo "Ungültiger Wert für $k: $V_ERR" >&2; return 3; }
+  queue_set "$k" "$v"
+  echo "$k = $(show_val "$k" "$v")"
+}
+cli_unset() {
+  if ! is_known "$1" && ! in_file "$1"; then echo "Unbekannte Variable: $1" >&2; return 2; fi
+  if is_readonly "$1"; then echo "$1 wird von update.sh gesetzt." >&2; return 2; fi
+  if ! in_file "$1"; then echo "$1 ist nicht gesetzt (Default)."; return 0; fi
+  queue_unset "$1"
+  if is_secret "$1"; then echo "$1 wird aus der Datei gelöscht."; else echo "$1 zurück auf den Default (Zeile auskommentiert)."; fi
+}
+
+main() {
+  local -a actions=()
+  local act rc=0 before after line new_err="" mutate=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --env|--env-file) ENV_FILE="${2:?--env braucht einen Pfad}"; shift 2 ;;
+      --list|--check) actions+=("${1#--}"); shift ;;
+      --get|--set|--unset|--info) actions+=("${1#--}:${2:?$1 braucht einen Wert}"); shift 2 ;;
+      -h|--help) usage; exit 0 ;;
+      *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
+    esac
+  done
+  ENV_FILE="${ENV_FILE:-$SETTINGS_ROOT/.env}"
+  [[ $ENV_FILE == /* ]] || ENV_FILE="$PWD/$ENV_FILE"
+  load_tables
+  env_load
+  trap cleanup EXIT
+
+  if [ "${#actions[@]}" = 0 ]; then
+    [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
+    ui_init; main_menu; return 0
+  fi
+  for act in "${actions[@]}"; do case "$act" in set:*|unset:*) mutate=1 ;; esac; done
+  if [ "$mutate" = 1 ]; then
+    [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
+    check_all; before="$(print_check || true)"
+  fi
+  for act in "${actions[@]}"; do
+    case "$act" in
+      list) cli_list ;;
+      check) check_all; print_check || rc=1 ;;
+      get:*) cli_get "${act#get:}" || rc=$? ;;
+      info:*) if is_known "${act#info:}"; then echo "${act#info:}"; info_text "${act#info:}"; echo; else echo "Unbekannte Variable: ${act#info:}" >&2; rc=2; fi ;;
+      set:*) cli_set "${act#set:}" || { rc=$?; break; } ;;
+      unset:*) cli_unset "${act#unset:}" || { rc=$?; break; } ;;
+    esac
+  done
+  [ "$rc" = 0 ] || return "$rc"
+  [ "$(pending_count)" -gt 0 ] || return 0
+  # Neue Fehler gegenüber vorher verhindern das Speichern (sonst bräche update.sh oder das Programm ab).
+  check_all; after="$(print_check || true)"
+  while IFS= read -r line; do
+    case "$line" in FEHLER*) [[ $before == *"$line"* ]] || new_err+="$line"$'\n' ;; esac
+  done <<< "$after"
+  if [ -n "$new_err" ]; then
+    printf '%s' "$new_err" >&2
+    echo "Nicht gespeichert. Zusammengehörige Werte in einem Aufruf setzen (mehrere --set)." >&2
+    return 3
+  fi
+  write_env
+  if [ -n "$BACKUP_PATH" ]; then
+    echo "Sicherung:   $BACKUP_PATH"
+    echo "Gespeichert: $ENV_FILE (wirksam nach dem Ausrollen: deploy/swarm/update.sh --redeploy)"
+  else echo "Unverändert: $ENV_FILE"; fi
+}
+
+# Beim Einbinden per source (setup.sh) wird nicht gestartet.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

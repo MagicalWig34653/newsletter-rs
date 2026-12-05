@@ -149,6 +149,20 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 - **Grund:** Der Anmeldetext ohne Anführungszeichen ließ den Swarm-Smoke scheitern (Image-Lauf 47488431213) und
   hätte `update.sh` auf dem Server ebenso abbrechen lassen.
 
+## 2026-12-05 Erstinstallation und Einstellungen per `setup.sh` und `settings.sh`
+
+- **Entscheidung:** `deploy/swarm/setup.sh` legt bei der Erstinstallation `.env` (Modus 0600, aus `.env.example`)
+  und die Secrets `<STACK>_database_url` und `<STACK>_smtp_pass` an und ruft dann `update.sh` auf (erst
+  `--dry-run`). `deploy/swarm/settings.sh` ändert Werte per Menü oder `--set`, geprüft gegen
+  `deploy/swarm/config-registry.tsv`. Ausgerollt wird nur über `update.sh`, neu dafür `update.sh --redeploy`
+  (gleicher Stand, neue Werte, ohne Migration). Beide schreiben Werte mit Leerzeichen in Anführungszeichen und
+  überschreiben nie still eine vorhandene `.env` oder ein Secret. Vorbild: Formular-Backend, ohne dessen
+  Server-Key, Start-Passwort, Mandanten, Compose-Sonderfälle und Registry-Abfragen.
+- **Grund:** Lino im Review: setup.sh und settings.sh fehlten im Deploy-Branch. Der Handweg (`cp .env.example`,
+  `sed`, `docker secret create`) war fehleranfällig (nicht quotierte Werte ließen `update.sh` scheitern), und nach
+  einer Änderung an `.env` gab es nur ein `docker stack deploy` von Hand. Eine Tabelle für Prüfung und Menü hält
+  beide Skripte gleich; `scripts/test-deploy-skripte.sh` (in `make test` und der CI) und der Swarm-Smoke prüfen sie.
+
 ## 2026-12-05 – Website-Anbindung über eine PHP-Bibliothek mit Schlüssel und Turnstile (Karte 3B2615AD)
 
 - **Entscheidung (Lino, Review BBE6748F):** Der Server der Website reicht Anmeldungen mit einer kleinen
