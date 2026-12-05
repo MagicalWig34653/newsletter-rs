@@ -399,6 +399,8 @@ async fn bericht_als_text() {
         .unwrap();
     let t = b.text();
     assert!(t.contains("Trockenlauf – nichts gespeichert"), "{t}");
+    // Den Text zeigen auch Verwaltung und Assistent: kein Schalter des Unterkommandos darin.
+    assert!(!t.contains("--"), "{t}");
     assert!(
         t.contains("angemeldet.csv") && t.contains("ohne Bestätigungszeit"),
         "{t}"

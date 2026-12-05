@@ -395,6 +395,9 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         println!("{}", serde_json::to_string_pretty(&bericht)?);
     } else {
         print!("{}", bericht.text());
+        if !bericht.gespeichert {
+            println!("Zum Speichern mit --ausfuehren wiederholen.");
+        }
     }
     Ok(())
 }

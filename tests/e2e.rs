@@ -2999,6 +2999,7 @@ async fn m_import_nimmt_das_zip_aus_mailchimp() {
     assert!(ok, "{err}\n{text}");
     assert!(text.contains("nichts gespeichert"), "{text}");
     assert!(text.contains("Nicht übernommen"), "{text}");
+    assert!(text.contains("mit --ausfuehren wiederholen"), "{text}");
     assert!(
         text.contains("nonsubscribed_email_audience_export_"),
         "{text}"

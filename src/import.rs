@@ -524,10 +524,7 @@ impl Bericht {
         if self.gespeichert {
             let _ = writeln!(t, "\nGespeichert.");
         } else {
-            let _ = writeln!(
-                t,
-                "\nTrockenlauf – nichts gespeichert. Zum Speichern mit --ausfuehren wiederholen."
-            );
+            let _ = writeln!(t, "\nTrockenlauf – nichts gespeichert.");
         }
         t
     }
