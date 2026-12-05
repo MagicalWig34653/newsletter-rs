@@ -283,6 +283,10 @@ assert.equal(sql('SELECT COUNT(*) FROM contacts'), '0', 'Probelauf speichert nic
   await bild(p, '31-import-probelauf', { fullPage: true });
   await p.getByRole('button', { name: 'Import ausführen' }).click();
   await p.getByText('Import ausgeführt und gespeichert.').waitFor();
+  // Nach dem Import ist „Import ausführen“ gesperrt; erst fotografieren, wenn der Knopf eingeschwungen ist.
+  await p.getByRole('button', { name: 'Import ausführen' }).and(p.locator(':disabled')).waitFor();
+  await p.mouse.move(1, 1);
+  await p.waitForTimeout(1000);
   await bild(p, '32-import-erfolg', { fullPage: true });
   await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles(UNBEKANNT);
   await p.getByRole('button', { name: 'Probelauf' }).click();

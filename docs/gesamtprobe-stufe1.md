@@ -32,7 +32,7 @@ Dieses Protokoll zeigt, dass die Schritte darin auf dem Stand von `main` funktio
 
 ## Ergebnis
 
-Alle Schritte grün (Lauf 05.12.2026 auf `74dc8c6`, 150 s). Mitschnitt: [`abnahme/gesamtprobe-ablauf.md`](abnahme/gesamtprobe-ablauf.md).
+Alle Schritte grün (Lauf 05.12.2026 auf `74dc8c6`, 161 s). Mitschnitt: [`abnahme/gesamtprobe-ablauf.md`](abnahme/gesamtprobe-ablauf.md).
 
 1. Stack gesund (`/health`, `/ready`), Log ohne Warnung zu Passkeys.
 2. Erster Verwalter per Einrichtungslink (60 Minuten, einmalig; zweites Öffnen wird abgewiesen), Passkey, Abmelden/Anmelden.
@@ -73,7 +73,7 @@ Passkey.
 Status die Zahlen (13 gelesen, 12 neu: 9 angemeldet, 2 abgemeldet, 1 „Nicht mehr erreichbar“; 1 doppelt, 0 übersprungen) sowie „Nicht übernommen“ (nonsubscribed,
 SMS); nach „Import ausführen“ steht „Import ausgeführt und gespeichert.“ in Grün. Die Zahlen müssen am Montag zu den
 Notizen aus Mailchimp passen. Nach dem Probelauf sind „Probelauf“ und „Import ausführen“ beide aktiv (Bild 31, auch Handy und dunkel); nach dem Import
-ist „Import ausführen“ abgedunkelt und ein Hinweis nennt, dass dafür ein neuer Probelauf nötig ist (Bild 32). Das ZIP mit unbekannter Datei bricht mit verständlicher Meldung ab.
+ist „Import ausführen“ sichtbar gesperrt (ausgegraut, „Probelauf“ hervorgehoben) und ein Hinweis nennt, dass dafür ein neuer Probelauf nötig ist (Bild 32). Das ZIP mit unbekannter Datei bricht mit verständlicher Meldung ab.
 
 ### Leserseiten (Desktop hell, dunkel, Handy)
 
