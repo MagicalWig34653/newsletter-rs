@@ -50,7 +50,14 @@ services:
       - { source: smtp_pass, target: smtp_pass }
       - { source: website_key, target: website_key }
       - { source: turnstile_secret, target: turnstile_secret }
-    networks: [intern, proxy]
+    networks: [intern]
+    # Wie Todolino: kein fremdes Netz. Der TLS-Proxy auf dem Host leitet auf 127.0.0.1:NEWSLETTER_SWARM_PORT
+    # (Routing Mesh). Swarm veröffentlicht auf allen Schnittstellen: den Port nach außen sperren (BETRIEB.md).
+    ports:
+      - target: 8080
+        published: ${NEWSLETTER_SWARM_PORT:-38090}
+        protocol: tcp
+        mode: ingress
     healthcheck:
       # Das Abbild hat weder Shell noch curl; das Programm prüft /ready selbst (DB erreichbar, Schema auf Stand).
       test: ["CMD", "/usr/local/bin/newsletter", "healthcheck"]
@@ -68,10 +75,6 @@ services:
       resources:
         limits: { cpus: "${NEWSLETTER_CPU_LIMIT:-1.0}", memory: "${NEWSLETTER_MEMORY_LIMIT:-256M}" }
         reservations: { memory: 64M }
-      labels:
-        # Der zentrale Proxy terminiert TLS 1.3 (X25519MLKEM768) und leitet auf Port 8080.
-        traefik.enable: "true"
-        traefik.http.services.newsletter.loadbalancer.server.port: "8080"
 
   # Einmal-Job: update.sh startet ihn mit dem neuen Abbild (Replikas 1), er läuft bis zum Ende und hält dabei die
   # Sperre GET_LOCK('migration:<db>'). Migrationen sind expand/contract: rückwärtskompatibel zur laufenden Version.
@@ -93,7 +96,6 @@ services:
 
 networks:
   intern: { driver: overlay, attachable: false }
-  proxy: { external: true }
 
 secrets:
   database_url: { external: true, name: "${STACK:-newsletter}_database_url" }

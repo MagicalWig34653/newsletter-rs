@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Erstinstallation des Newsletters auf einem Swarm-Manager: legt .env (Modus 0600) und die Docker-Secrets
 # <STACK>_database_url, <STACK>_smtp_pass, <STACK>_website_key und <STACK>_turnstile_secret an, zeigt den Trockenlauf von update.sh und rollt dann mit update.sh aus.
-# Fehlt das Overlay-Netz proxy des zentralen Proxys, legt es setup.sh mit an (overlay, attachable).
+# Kein vorhandenes Docker-Netz nötig (wie Todolino): der Stack bringt sein Netz mit und veröffentlicht die App auf
+# einem Host-Port; der TLS-Proxy des Servers leitet auf http://127.0.0.1:<Port>.
 # Fehlende Angaben fragt das Skript ab (Passwörter verdeckt); mit --yes läuft es ohne Rückfrage, dann müssen alle
 # Pflichtangaben als Option kommen. Eine vorhandene .env oder vorhandene Secrets werden nie überschrieben.
 # Später ändern: deploy/swarm/settings.sh (Werte), deploy/swarm/update.sh (Update, Rückweg).
@@ -17,7 +18,8 @@
 #   --smtp-password-file DATEI Passwort des Postausgangs (sonst verdeckte Abfrage; ohne Benutzer nicht nötig)
 #   --report-to ADRESSEN       Empfänger der Versandberichte (kommagetrennt)
 #   --test-addresses ADRESSEN  Prüfadressen für Test-Mails (kommagetrennt)
-#   --trusted-proxies NETZE    Netz des Reverse-Proxys (CIDR, kommagetrennt), z. B. 10.0.0.0/8
+#   --port PORT                Host-Port für den TLS-Proxy des Servers (Standard 38090)
+#   --trusted-proxies NETZE    Netz, aus dem der Proxy kommt (CIDR, kommagetrennt); im Swarm das Netz ingress
 #   --db-host HOST             MariaDB-Server                                                        (Pflicht)
 #   --db-port PORT             Standard 3306
 #   --db-name NAME             Standard newsletter
@@ -67,6 +69,7 @@ while [ $# -gt 0 ]; do
     --report-to) WERT[NEWSLETTER_REPORT_TO]="$wert" ;;
     --test-addresses) WERT[NEWSLETTER_MCP_TEST_ADDRESSES]="$wert" ;;
     --trusted-proxies) WERT[NEWSLETTER_TRUSTED_PROXIES]="$wert" ;;
+    --port) WERT[NEWSLETTER_SWARM_PORT]="$wert" ;;
     --backup-command) WERT[NEWSLETTER_BACKUP_COMMAND]="$wert" ;;
     --stack) STACK_NAME="$wert" ;;
     --smtp-password-file) SMTP_PW_FILE="$wert" ;;
@@ -108,18 +111,6 @@ command -v docker >/dev/null || fail "docker fehlt"
 [ ! -e "$ZIEL" ] || fail "$ZIEL gibt es schon; nichts überschrieben. Werte ändern: deploy/swarm/settings.sh, ausrollen: deploy/swarm/update.sh"
 [ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null || true)" = true ] ||
   fail "dieser Rechner ist kein Swarm-Manager (docker swarm init bzw. auf dem Manager ausführen)"
-# Overlay-Netz proxy: dort hängen der zentrale Proxy und der Dienst app (stack.yaml, external). Fehlt es, legt
-# setup.sh es mit den Secrets an (wie das Formular-Backend sein Netz); ein anderes Netz gleichen Namens bricht ab.
-PROXY_NETZ=proxy PROXY_NEU=0
-proxy_art="$(docker network inspect "$PROXY_NETZ" --format '{{.Driver}}/{{.Scope}}' 2>/dev/null || true)"
-case "$proxy_art" in
-  overlay/swarm) ;;
-  "") PROXY_NEU=1 ;;
-  *) fail "Netz $PROXY_NETZ gibt es schon, aber als $proxy_art statt overlay/swarm; nichts angelegt.
-  Der zentrale Proxy und der Newsletter brauchen ein Swarm-Overlay-Netz $PROXY_NETZ (Deploy-Anleitung, Abschnitt Swarm/Vorher).
-  Prüfen: docker network inspect $PROXY_NETZ. Wird es nicht mehr gebraucht: docker network rm $PROXY_NETZ, dann setup.sh erneut;
-  setup.sh legt es dann als Overlay-Netz an." ;;
-esac
 
 # ---------------------------------------------------------------- Angaben
 frage() { # VARIABLE Frage [verdeckt] -> REPLY
@@ -160,7 +151,8 @@ angabe SMTP_TLS "Verschlüsselung (required, wrapper, none)" 1 --smtp-tls
 angabe SMTP_USER "Benutzer am Postausgang (leer = ohne Anmeldung)" 0 --smtp-user
 angabe NEWSLETTER_REPORT_TO "Empfänger der Versandberichte (kommagetrennt, leer = keiner)" 0 --report-to
 angabe NEWSLETTER_MCP_TEST_ADDRESSES "Prüfadressen für Test-Mails (kommagetrennt)" 0 --test-addresses
-angabe NEWSLETTER_TRUSTED_PROXIES "Netz des Reverse-Proxys (CIDR, z. B. 10.0.0.0/8)" 0 --trusted-proxies
+angabe NEWSLETTER_SWARM_PORT "Host-Port für den TLS-Proxy (Standard 38090)" 1 --port
+angabe NEWSLETTER_TRUSTED_PROXIES "Netz, aus dem der Proxy kommt (im Swarm: Netz ingress, meist 10.0.0.0/24)" 0 --trusted-proxies
 angabe NEWSLETTER_BACKUP_COMMAND "Sicherungsbefehl vor jedem Update (leer = update.sh fragt nach)" 0 --backup-command
 
 # Datenbank (nur für das Secret, nichts davon steht in der .env)
@@ -251,25 +243,19 @@ PW=""
 step "Erstinstallation Stack $STACK_NAME in $ROOT"
 echo "    .env:        $ZIEL (Modus 0600)"
 for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_SENDER_NAME SMTP_FROM SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER \
-         NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_TRUSTED_PROXIES NEWSLETTER_BACKUP_COMMAND; do
+         NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_SWARM_PORT NEWSLETTER_TRUSTED_PROXIES \
+         NEWSLETTER_BACKUP_COMMAND; do
   printf '    %-30s %s\n' "$k" "$(show_val "$k" "${WERT[$k]}")"
 done
 for s in "${ALLE_SECRETS[@]}"; do
   if [ -n "${ANLEGEN[$s]+x}" ]; then echo "    Secret $s: wird angelegt"; else echo "    Secret $s: vorhanden, bleibt"; fi
 done
 if [ -n "$WEB_KEY_FILE" ]; then echo "    Website-Anbindung: an (Schlüssel und Turnstile)"; else echo "    Website-Anbindung: aus"; fi
-if [ "$PROXY_NEU" = 1 ]; then echo "    Netz $PROXY_NETZ: fehlt, wird als Overlay-Netz angelegt"; else echo "    Netz $PROXY_NETZ: vorhanden"; fi
 [ -z "${ANLEGEN[$DB_SECRET]+x}" ] || echo "    Datenbank:   mysql://$DB_USER:***@$DB_HOST:$DB_PORT/$DB_NAME$DB_QUERY"
 print_check | grep -v '^Ergebnis' | sed 's/^/    /' || true
 UPDATE=("$BASH" "$SETUP_DIR/update.sh")
 
-PROXY_ANLEGEN=(docker network create --driver overlay --attachable "$PROXY_NETZ")
-proxy_hinweis() {
-  echo "    Der zentrale Proxy muss ebenfalls am Netz $PROXY_NETZ hängen und auf ${STACK_NAME}_app:8080 leiten, z. B."
-  echo "      docker service update --network-add $PROXY_NETZ <Dienst des Proxys>"
-}
 if [ "$DRY" = 1 ]; then
-  if [ "$PROXY_NEU" = 1 ]; then echo "    [trocken] ${PROXY_ANLEGEN[*]}"; proxy_hinweis; fi
   for s in "${!ANLEGEN[@]}"; do echo "    [trocken] docker secret create $s - (Wert über stdin)"; done
   echo "    [trocken] $ZIEL schreiben (Modus 0600):"
   for line in "${NEW_LINES[@]}"; do [[ $line =~ ^[A-Z] ]] && echo "      $(redact_line "$line")"; done
@@ -281,16 +267,10 @@ if [ "$DRY" = 1 ]; then
 fi
 
 if [ "$YES" = 0 ]; then
-  was=".env und Secrets"; [ "$PROXY_NEU" = 0 ] || was+=" und Netz $PROXY_NETZ"
-  read -r -p "$was jetzt anlegen? [j/N] " a; [[ $a == [jJ] ]] || fail "abgebrochen"
+  read -r -p ".env und Secrets jetzt anlegen? [j/N] " a; [[ $a == [jJ] ]] || fail "abgebrochen"
 fi
 
 # ---------------------------------------------------------------- Anlegen
-if [ "$PROXY_NEU" = 1 ]; then
-  "${PROXY_ANLEGEN[@]}" >/dev/null || fail "Netz $PROXY_NETZ nicht angelegt (docker network create); nichts weiter angelegt"
-  echo "    Netz $PROXY_NETZ angelegt (overlay, attachable)"
-  proxy_hinweis
-fi
 for s in "${ALLE_SECRETS[@]}"; do
   [ -n "${ANLEGEN[$s]+x}" ] || continue
   case "$s" in
@@ -307,8 +287,13 @@ wert="" DB_URL="" SMTP_PW="" WEB_KEY="" TS_SECRET=""
 write_atomic "$ZIEL"
 echo "    $ZIEL angelegt (Modus 0600)"
 
-naechster_schritt() {
+proxy_ziel() {
   echo
+  echo "TLS-Proxy des Servers: auf http://127.0.0.1:${WERT[NEWSLETTER_SWARM_PORT]} leiten, X-Forwarded-For setzen"
+  echo "(nginx: proxy_set_header X-Forwarded-For \$remote_addr). Den Port von außen sperren (docs/BETRIEB.md)."
+}
+naechster_schritt() {
+  proxy_ziel
   echo "Nächster Schritt: ersten Verwalter anlegen (Einrichtungslink für einen Passkey, 60 Minuten gültig):"
   echo "  docker exec \$(docker ps -q -f label=com.docker.swarm.service.name=${STACK_NAME}_app | head -1) \\"
   echo "    /usr/local/bin/newsletter benutzer anlegen --email <adresse> --name \"<name>\""
@@ -337,6 +322,7 @@ if [ -n "$ADMIN_EMAIL" ]; then
     docker exec "$id" /usr/local/bin/newsletter benutzer anlegen --email "$ADMIN_EMAIL" --name "$ADMIN_NAME" ||
       fail "Verwalter nicht angelegt (docker service logs ${STACK_NAME}_app)"
     echo "    Den Link oben an $ADMIN_EMAIL geben: damit richtet die Person ihren Passkey ein (60 Minuten gültig)."
+    proxy_ziel
     exit 0
   fi
   echo "    Keine Replik auf diesem Knoten; auf dem Knoten mit ${STACK_NAME}_app ausführen:"

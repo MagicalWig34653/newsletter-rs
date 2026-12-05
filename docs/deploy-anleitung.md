@@ -326,15 +326,16 @@ Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
 ### Vorher
 
 - Swarm-Manager mit Zugriff auf `ghcr.io` (`docker login ghcr.io`, solange das Paket privat ist).
-- Overlay-Netz `proxy` für den zentralen Proxy (TLS, leitet auf Port 8080 des Dienstes `newsletter_app`).
-  Nachsehen: `docker network inspect proxy --format '{{.Driver}}/{{.Scope}}'` ergibt `overlay/swarm`.
-  - **Fehlt das Netz**, legt `setup.sh` es mit an (`docker network create --driver overlay --attachable proxy`;
-    der Trockenlauf zeigt das vorher). Danach den zentralen Proxy anschließen, sonst erreicht ihn der Newsletter
-    nicht: `docker service update --network-add proxy <Dienst des Proxys>` (läuft der Proxy mit Compose, das Netz
-    dort als `external` eintragen).
-  - **Gibt es ein Netz `proxy`, aber kein Overlay-Netz** (z. B. `bridge/local`), bricht `setup.sh` ab, ohne etwas
-    anzulegen. Prüfen, wer es benutzt (`docker network inspect proxy`). Wird es nicht gebraucht:
-    `docker network rm proxy` und `setup.sh` erneut aufrufen.
+- **Kein vorhandenes Docker-Netz nötig.** Wie Todolino (Port 38080): Der Stack bringt sein eigenes Netz `intern` mit
+  und veröffentlicht die App über das Routing Mesh auf dem Host-Port `NEWSLETTER_SWARM_PORT` (Standard `38090`,
+  `setup.sh --port`). Der TLS-Proxy des Servers (TLS 1.3) leitet die öffentliche Adresse auf
+  `http://127.0.0.1:38090` und setzt `X-Forwarded-For` (nginx: `proxy_set_header X-Forwarded-For $remote_addr;`).
+- **Leser-IP:** Über das Routing Mesh kommt der Proxy aus dem Netz `ingress` beim Programm an. Dieses Netz in
+  `NEWSLETTER_TRUSTED_PROXIES` eintragen (`setup.sh --trusted-proxies`):
+  `docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}'` (meist `10.0.0.0/24`).
+- **Port von außen sperren:** Swarm veröffentlicht auf allen Schnittstellen, und Docker umgeht `ufw`. Sonst kann
+  jemand den Port direkt aufrufen und eine fremde Leser-IP vortäuschen. Regel in der Kette `DOCKER-USER`, z. B.
+  `iptables -I DOCKER-USER -i <äußere Schnittstelle> -p tcp --dport 38090 -j DROP` (wie bei Todolino auf 38080).
 - Externe MariaDB: Datenbank und Nutzer anlegen, z. B.
   `CREATE DATABASE newsletter; CREATE USER 'newsletter'@'%' IDENTIFIED BY '<passwort>'; GRANT ALL ON newsletter.* TO 'newsletter'@'%';`
 - Die Punkte aus „Vorher klären“ oben (Adresse, Postausgang, Absender, Prüfadressen).
@@ -348,8 +349,8 @@ deploy/swarm/setup.sh --dry-run --tag sha-<kurz>   # fragt alles ab, zeigt .env,
 deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Secrets an, dann update.sh
 ```
 
-`setup.sh` fragt öffentliche Adresse, Absender, Postausgang, Prüfadressen, Netz des Proxys
-(`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank ab; Passwörter verdeckt. Daraus entstehen die
+`setup.sh` fragt öffentliche Adresse, Absender, Postausgang, Prüfadressen, Host-Port (`NEWSLETTER_SWARM_PORT`),
+Netz des Proxys (`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank ab; Passwörter verdeckt. Daraus entstehen die
 `.env` im Projektordner und die Secrets `newsletter_database_url` (Passwort URL-kodiert, `?ssl-mode=required` bei
 `--db-tls an`, Standard), `newsletter_smtp_pass` sowie `newsletter_website_key` und `newsletter_turnstile_secret`
 (Website-Anbindung über die PHP-Bibliothek: Schlüssel aus `--website-key-file`, z. B. `openssl rand -hex 32`, und
@@ -365,7 +366,7 @@ deploy/swarm/setup.sh --yes --tag sha-<kurz> \
   --public-url https://newsletter.example.test --sender-name "Beispielpraxis" \
   --smtp-from newsletter@example.test --smtp-host smtp.example.test --smtp-user newsletter@example.test \
   --smtp-password-file /root/newsletter-smtp-pw --report-to pruefer@example.test \
-  --test-addresses pruefer@example.test --trusted-proxies 10.0.0.0/8 \
+  --test-addresses pruefer@example.test --port 38090 --trusted-proxies 10.0.0.0/24 \
   --db-host db.example.test --db-password-file /root/newsletter-db-pw \
   --website-key-file /root/newsletter-website-key --turnstile-secret-file /root/newsletter-turnstile \
   --admin-email verwaltung@example.test --admin-name "Verwaltung"
@@ -377,7 +378,6 @@ Passkey, 60 Minuten gültig); ohne sie nennt `setup.sh` den Befehl als nächsten
 Handweg (gleiches Ergebnis, nur wenn `setup.sh` nicht passt):
 
 ```sh
-docker network inspect proxy >/dev/null 2>&1 || docker network create --driver overlay --attachable proxy
 cp .env.example .env && chmod 600 .env       # Werte setzen; Werte mit Leerzeichen in Anführungszeichen
 printf '%s' 'mysql://newsletter:<passwort>@<db-host>:3306/newsletter' | docker secret create newsletter_database_url -
 printf '%s' '<smtp-passwort>' | docker secret create newsletter_smtp_pass -
