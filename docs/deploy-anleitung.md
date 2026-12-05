@@ -234,24 +234,25 @@ C run --rm --no-deps -v /srv/newsletter-import:/import:ro app import mailchimp \
 
 ### Probelauf: diese Zahlen werden erwartet
 
-| Zeile im Bericht | Erwartet |
-|---|---|
-| letzte Zeile | „Trockenlauf – nichts gespeichert“ |
-| Gelesene Zeilen, angemeldet / abgemeldet / bereinigt | die in Mailchimp notierten Zahlen *Subscribed* / *Unsubscribed* / *Cleaned* |
-| Neu angelegt | Summe der drei, abzüglich Doppelte, Übersprungene und Adressen, die schon in der Datenbank stehen (eigene Testadresse aus Schritt 7) |
-| Geändert | 0, höchstens die eigenen Testadressen |
-| Nicht übernommen (Dateien im ZIP) | nur `nonsubscribed_…` (nie angemeldet) und SMS-Daten; fehlt die Zeile, ist auch gut |
-| Übersprungene Zeilen | 0; sonst jede Zeile ansehen |
-| Angemeldet ohne Bestätigungszeit | Anmeldungen ohne Double-Opt-in-Nachweis; bei vielen vor `--ausfuehren` klären |
+Die Verwaltung zeigt nach dem Probelauf alles ohne Aufklappen; das Unterkommando (Weg B) nennt dieselben Zahlen
+in den Zeilen seines Berichts.
+
+| In der Verwaltung | Im Bericht des Unterkommandos | Erwartet |
+|---|---|---|
+| „Probelauf: Es wurde nichts gespeichert.“ | „Trockenlauf – nichts gespeichert“ | |
+| *Je Status*, Spalte **In den Dateien**: Angemeldet / Abgemeldet / Bereinigt | Gelesene Zeilen | die in Mailchimp notierten Zahlen *Subscribed* / *Unsubscribed* / *Cleaned* |
+| *Je Status*, Spalte **Neu** | Neu angelegt, darunter je Status | wie „In den Dateien“, abzüglich Doppelte, Übersprungene und Adressen, die schon in der Datenbank stehen (eigene Testadresse aus Schritt 7). Abgemeldete und Bereinigte stehen in ihren Zeilen, nicht bei den Angemeldeten |
+| *Je Status*, Spalte **Geändert** | Geändert | 0, höchstens die eigenen Testadressen |
+| Nicht übernommen | Nicht übernommen (Dateien im ZIP) | nur `nonsubscribed_…` (nie angemeldet) und SMS-Daten; fehlt der Abschnitt, ist auch gut |
+| Übersprungene Zeilen | Übersprungene Zeilen | keine; sonst jede Zeile ansehen |
+| Angemeldet ohne Bestätigungszeit | Angemeldet ohne Bestätigungszeit | Anmeldungen ohne Bestätigungszeit als Nachweis; bei vielen vor dem Ausführen klären |
 
 Passt eine Zahl nicht, nicht ausführen. Bricht der Probelauf mit einer Meldung ab (fehlende Spalte,
 unbekannte Datei im ZIP), ist nichts gespeichert; die Meldung nennt die Datei.
 
-In der Verwaltung stehen dieselben Zahlen als Kacheln (Gelesen, Neu, Geändert, Unverändert) und vollständig
-unter **Bericht als Text**.
-
-Nach dem echten Lauf noch einen Probelauf: Neu 0 und Geändert 0. Danach das ZIP auf dem eigenen Rechner löschen,
-bei Weg B auch auf dem Server (`rm /srv/newsletter-import/mailchimp.zip`).
+Nach dem echten Lauf noch einen Probelauf: Neu 0 und Geändert 0 (Weg B: denselben Befehl ohne `--ausfuehren`).
+Danach das ZIP auf dem eigenen Rechner löschen, bei Weg B auch auf dem Server
+(`rm /srv/newsletter-import/mailchimp.zip`).
 
 **Zeitzone:** Die Zeitangaben im Export tragen keine Zeitzone, und Mailchimp dokumentiert sie nicht; nach
 Berichten Dritter ist es die im Mailchimp-Konto eingestellte. Steht dort etwas anderes als Berlin, diese
