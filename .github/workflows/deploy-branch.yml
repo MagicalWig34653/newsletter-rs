@@ -36,7 +36,8 @@ jobs:
           find ../deploy -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           mkdir -p ../deploy/deploy/swarm ../deploy/deploy/compose ../deploy/docs
           cp -p .env.example CHANGELOG.md ../deploy/
-          cp -p deploy/swarm/stack.yaml deploy/swarm/update.sh ../deploy/deploy/swarm/
+          cp -p deploy/swarm/stack.yaml deploy/swarm/update.sh deploy/swarm/setup.sh deploy/swarm/settings.sh \
+            deploy/swarm/config-registry.tsv deploy/swarm/config-help.tsv ../deploy/deploy/swarm/
           cp -p deploy/compose/compose.yaml ../deploy/deploy/compose/
           cp -p docs/BETRIEB.md docs/deploy-anleitung.md ../deploy/docs/
           cp deploy/branch/README.md ../deploy/README.md
