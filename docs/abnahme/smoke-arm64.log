@@ -1,13 +1,13 @@
-[18:20:51 +  0s] Smoke linux/arm64, Abbild newsletter-rs:abnahme
-[18:20:51 +  0s] Docker 29.5.2, Host Darwin arm64
-[18:20:51 +  0s] Abbild: linux/arm64 sha256:2ef6094a67d4bebdde6376df913fcd6578e119ea4ceb50183c0a3193749c58a8
-[18:21:06 + 15s] MariaDB und Mailpit (Test-Mailserver) bereit
-[18:21:07 + 16s] Programm gestartet, /healthz 200
-[18:21:07 + 16s] Unterkommando healthcheck im Container: gesund
-[18:21:07 + 16s] Migrationen: 11 von 11 eingespielt
-[18:21:07 + 16s] Anmeldeseite /anmelden: 200
-[18:21:07 + 16s] Anmeldung smoke-arm64-1796408467@example.test: 200
-[18:21:08 + 17s] Bestätigungs-Mail in Mailpit: Betreff "Bitte bestätigen Sie Ihre Newsletter-Anmeldung"
-[18:21:08 + 17s] Bestätigungs-Link zeigt auf http://127.0.0.1:60738/bestaetigen
-[18:21:08 + 17s] Bestätigt; Willkommens-Mail in Mailpit: Betreff "Willkommen beim Newsletter von Beispielpraxis"
-[18:21:08 + 17s] SMOKE GRÜN: linux/arm64
+[06:15:29 +  0s] Smoke linux/arm64, Abbild newsletter-rs:abnahme
+[06:15:29 +  0s] Docker 29.5.2, Host Darwin arm64
+[06:15:30 +  1s] Abbild: linux/arm64 sha256:7401e6db81dee821a67e0adc9a6e897bd95dc68579ea33661a7965e5b53370f8
+[06:15:37 +  8s] MariaDB und Mailpit (Test-Mailserver) bereit
+[06:15:39 + 10s] Programm gestartet, /healthz 200
+[06:15:39 + 10s] Unterkommando healthcheck im Container: gesund
+[06:15:39 + 10s] Migrationen: 13 von 13 eingespielt
+[06:15:39 + 10s] Anmeldeseite /anmelden: 200
+[06:15:39 + 10s] Anmeldung smoke-arm64-1796451339@example.test: 200
+[06:15:39 + 10s] Bestätigungs-Mail in Mailpit: Betreff "Bitte bestätigen Sie Ihre Newsletter-Anmeldung"
+[06:15:39 + 10s] Bestätigungs-Link zeigt auf http://127.0.0.1:62627/bestaetigen
+[06:15:39 + 10s] Bestätigt; Willkommens-Mail in Mailpit: Betreff "Willkommen beim Newsletter von Beispielpraxis"
+[06:15:39 + 10s] SMOKE GRÜN: linux/arm64
