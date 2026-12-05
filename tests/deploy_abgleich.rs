@@ -139,3 +139,28 @@ fn readme_erklaert_jede_variable_der_stacks() {
     );
     assert!(fehlt.is_empty(), "README erklärt nicht: {fehlt:?}");
 }
+
+/// update.sh liest `.env` mit `. "$ENV_FILE"` (Bash). Eine aus der Vorlage kopierte `.env` muss sich deshalb
+/// fehlerfrei einlesen lassen; Werte mit Leerzeichen gehören in Anführungszeichen.
+#[test]
+fn env_vorlage_laesst_sich_wie_in_update_sh_einlesen() {
+    let pfad = format!("{}/.env.example", env!("CARGO_MANIFEST_DIR"));
+    let aus = std::process::Command::new("bash")
+        .args([
+            "-c",
+            r#"set -eu; set -a; . "$1"; set +a; printf '%s' "$NEWSLETTER_SIGNUP_INTRO""#,
+            "bash",
+            &pfad,
+        ])
+        .output()
+        .expect("bash starten");
+    let fehler = String::from_utf8_lossy(&aus.stderr);
+    assert!(
+        aus.status.success() && fehler.is_empty(),
+        ".env.example lässt sich nicht einlesen: {fehler}"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&aus.stdout),
+        "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein."
+    );
+}
