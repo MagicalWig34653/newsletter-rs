@@ -440,7 +440,7 @@ for (const modus of Object.keys(modi)) {
 // Je Ansicht eine eigene Einladung, weil ein Link nur einmal gilt; nach den Personen-Bildern angelegt.
 const neue = {
   'hell-desktop': ['Pia Post', 'pia.post@example.test'],
-  'dunkel-desktop': ['Tom Theke', 'tom.theke@example.test'],
+  'dunkel-desktop': ['Tim Tresen', 'tim.tresen@example.test'],
   'hell-handy': ['Lea Labor', 'lea.labor@example.test'],
   'dunkel-handy': ['Ben Empfang', 'ben.empfang@example.test'],
 };
