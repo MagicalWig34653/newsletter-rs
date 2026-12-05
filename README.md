@@ -369,6 +369,8 @@ Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `DATABASE_URL_FILE`, `SMTP_PASS_FILE` | – | `DATABASE_URL` bzw. `SMTP_PASS` aus einer Datei (Swarm-Secret); nie beides zugleich |
+| `NEWSLETTER_REPLICAS` | `1` | Anzahl der Instanzen; bei 1 lassen, die Drosselung zählt im Prozessspeicher |
+| `NEWSLETTER_CPU_LIMIT` / `NEWSLETTER_MEMORY_LIMIT` | `1.0` / `256M` | Obergrenzen je Instanz |
 | `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: keine Migration beim Start, `/ready` meldet 503 bis `newsletter migrate` lief (im Stack gesetzt) |
 
 ### Stack aus Programm, MariaDB und Mailpit (Compose, ein Host ohne Swarm)
