@@ -54,7 +54,10 @@ services:
     # Wie Todolino: kein fremdes Netz. Der TLS-Proxy auf dem Host leitet auf 127.0.0.1:NEWSLETTER_SWARM_PORT
     # (Routing Mesh). Swarm veröffentlicht auf allen Schnittstellen: den Port nach außen sperren (BETRIEB.md).
     ports:
-      - { target: 8080, published: ${NEWSLETTER_SWARM_PORT:-38090}, protocol: tcp, mode: ingress }
+      - target: 8080
+        published: ${NEWSLETTER_SWARM_PORT:-38090}
+        protocol: tcp
+        mode: ingress
     healthcheck:
       # Das Abbild hat weder Shell noch curl; das Programm prüft /ready selbst (DB erreichbar, Schema auf Stand).
       test: ["CMD", "/usr/local/bin/newsletter", "healthcheck"]
