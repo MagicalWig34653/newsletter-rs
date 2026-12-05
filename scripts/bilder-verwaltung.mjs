@@ -439,7 +439,7 @@ for (const modus of Object.keys(modi)) {
 // Neue Person richtet ihren Passkey ein: Erfolg und Konto mit genau einem Passkey (nicht entfernbar).
 // Je Ansicht eine eigene Einladung, weil ein Link nur einmal gilt; nach den Personen-Bildern angelegt.
 const neue = {
-  'hell-desktop': ['Paula Pflege', 'paula.pflege@example.test', PAULA_LINK],
+  'hell-desktop': ['Pia Post', 'pia.post@example.test'],
   'dunkel-desktop': ['Tom Theke', 'tom.theke@example.test'],
   'hell-handy': ['Lea Labor', 'lea.labor@example.test'],
   'dunkel-handy': ['Ben Empfang', 'ben.empfang@example.test'],
