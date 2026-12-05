@@ -10,6 +10,7 @@
 #   --stack NAME      Stackname (Standard: STACK aus .env, sonst newsletter)
 #   --dry-run         nur zeigen, was passieren würde: keine Änderung an Docker, keine Dateiänderung
 #   --rollback        Rückweg: App auf NEWSLETTER_IMAGE_TAG_PREVIOUS zurück (ohne Migration, expand/contract)
+#   --redeploy        gleichen Stand mit den aktuellen Werten aus .env neu ausrollen (nach settings.sh; ohne Migration)
 #   --skip-backup     ohne Backup (nur wenn gerade gesichert; wird in der Ausgabe genannt)
 #   --yes             nicht nachfragen
 set -euo pipefail
@@ -17,7 +18,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ENV_FILE="$ROOT/.env"
-TAG="" STACK_ARG="" DRY=0 ROLLBACK=0 SKIP_BACKUP=0 YES=0
+TAG="" STACK_ARG="" DRY=0 ROLLBACK=0 REDEPLOY=0 SKIP_BACKUP=0 YES=0
 CHANGELOG_PFAD=/usr/share/newsletter/CHANGELOG.md
 
 fail() { echo "Fehler: $*" >&2; exit 1; }
@@ -31,6 +32,7 @@ while [[ $# -gt 0 ]]; do
     --stack) STACK_ARG="${2:?Wert fehlt für --stack}"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     --rollback) ROLLBACK=1; shift ;;
+    --redeploy) REDEPLOY=1; shift ;;
     --skip-backup) SKIP_BACKUP=1; shift ;;
     --yes) YES=1; shift ;;
     -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
@@ -121,6 +123,39 @@ migrieren() { # Einmal-Job mit dem Abbild aus NEWSLETTER_IMAGE_TAG
 
 # Wandernde Tags taugen nicht als Ziel: latest, edge und Semver ohne Patch (1.2 folgt dem neuesten 1.2.x).
 fest() { [[ -n "$1" && "$1" != latest && "$1" != edge && ! "$1" =~ ^v?[0-9]+(\.[0-9]+)?$ ]]; }
+
+if [[ $REDEPLOY == 1 ]]; then
+  # Nach einer Änderung an .env (settings.sh): gleiches Abbild, neue Werte. Ohne Migration und Backup, denn das Schema
+  # bleibt gleich; Swarm ersetzt die Repliken rollierend (start-first) und rollt bei Fehlern zurück.
+  [[ $ROLLBACK == 0 && -z "$TAG" ]] || fail "--redeploy nimmt weder --tag noch --rollback (Update: update.sh --tag)"
+  CUR="${NEWSLETTER_IMAGE_TAG:-}"
+  fest "$CUR" || fail "kein fester NEWSLETTER_IMAGE_TAG in $ENV_FILE: erst installieren (setup.sh bzw. update.sh --tag)"
+  step "Neu ausrollen: $IMAGE:$CUR mit den Werten aus $ENV_FILE (ohne Migration)"
+  confirm "Stack $STACK mit den aktuellen Werten neu ausrollen?"
+  if [[ $DRY == 1 ]]; then deploy_stack; step "fertig (Trockenlauf)"; exit 0; fi
+  dienst_da "${STACK}_app" || fail "${STACK}_app läuft nicht: erst installieren (setup.sh bzw. update.sh --tag)"
+  alt_vorlage="$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")"
+  alt_tasks="$(docker service ps --filter desired-state=running -q "${STACK}_app" | sort)"
+  run docker stack deploy --detach=true --with-registry-auth --prune -c "$SCRIPT_DIR/stack.yaml" "$STACK"
+  if [[ "$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")" != "$alt_vorlage" ]]; then
+    step "Warten, bis alle Repliken mit den neuen Werten laufen"
+    for _ in $(seq 1 120); do
+      state="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "${STACK}_app" 2>/dev/null || true)"
+      case "$state" in rollback_*|paused) fail "${STACK}_app: Update $state (Swarm hat zurückgerollt oder angehalten)" ;; esac
+      laufend="$(docker service ps --filter desired-state=running -q "${STACK}_app" | sort)"
+      [[ -n "$laufend" && -z "$(comm -12 <(echo "$alt_tasks") <(echo "$laufend"))" ]] && break
+      sleep 5
+    done
+    [[ -z "$(comm -12 <(echo "$alt_tasks") <(docker service ps --filter desired-state=running -q "${STACK}_app" | sort))" ]] ||
+      fail "${STACK}_app: nach 10 Minuten laufen noch Repliken mit den alten Werten (docker service ps ${STACK}_app)"
+  else
+    echo "    keine Änderung an den Diensten"
+  fi
+  step "Bereitschaft prüfen (/ready über den Healthcheck)"
+  wait_ready
+  step "fertig: $CUR mit den Werten aus $ENV_FILE"
+  exit 0
+fi
 
 if [[ $ROLLBACK == 1 ]]; then
   PREV="${TAG:-${NEWSLETTER_IMAGE_TAG_PREVIOUS:-}}"

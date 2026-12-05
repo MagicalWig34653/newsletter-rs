@@ -1,7 +1,8 @@
 # Swarm-Stack des Newsletters (Regelwerk für Server-Projekte; Vorbild Todolino/Timetrack).
 # Nur über deploy/swarm/update.sh ausrollen: Backup -> migrate (Einmal-Job, hält die Sperre) -> app rollierend -> /ready.
 # Zustandslos: Daten nur in der externen MariaDB, kein Volume am App-Dienst. Variablen aus .env im Projektordner,
-# Geheimnisse als Swarm-Secrets <STACK>_database_url und <STACK>_smtp_pass (Deploy-Anleitung, Abschnitt Swarm).
+# Geheimnisse als Swarm-Secrets <STACK>_database_url, <STACK>_smtp_pass, <STACK>_website_key und
+# <STACK>_turnstile_secret (Deploy-Anleitung, Abschnitt Swarm; die letzten beiden leer = Website-Anbindung aus).
 x-umgebung: &umgebung
   DATABASE_URL_FILE: /run/secrets/database_url
   NEWSLETTER_LISTEN: 0.0.0.0:8080
@@ -40,9 +41,15 @@ services:
       NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-aus}
       NEWSLETTER_PASSKEY_RP_ID: ${NEWSLETTER_PASSKEY_RP_ID:-}
       NEWSLETTER_PASSKEY_ORIGIN: ${NEWSLETTER_PASSKEY_ORIGIN:-}
+      # Anmeldung über den Server der Website (PHP-Bibliothek sdk/php): Schlüssel und Turnstile als Secrets
+      NEWSLETTER_WEBSITE_KEY_FILE: /run/secrets/website_key
+      NEWSLETTER_TURNSTILE_SECRET_FILE: /run/secrets/turnstile_secret
+      NEWSLETTER_TURNSTILE_VERIFY_URL: ${NEWSLETTER_TURNSTILE_VERIFY_URL:-https://challenges.cloudflare.com/turnstile/v0/siteverify}
     secrets:
       - { source: database_url, target: database_url }
       - { source: smtp_pass, target: smtp_pass }
+      - { source: website_key, target: website_key }
+      - { source: turnstile_secret, target: turnstile_secret }
     networks: [intern, proxy]
     healthcheck:
       # Das Abbild hat weder Shell noch curl; das Programm prüft /ready selbst (DB erreichbar, Schema auf Stand).
@@ -91,3 +98,5 @@ networks:
 secrets:
   database_url: { external: true, name: "${STACK:-newsletter}_database_url" }
   smtp_pass: { external: true, name: "${STACK:-newsletter}_smtp_pass" }
+  website_key: { external: true, name: "${STACK:-newsletter}_website_key" }
+  turnstile_secret: { external: true, name: "${STACK:-newsletter}_turnstile_secret" }

@@ -336,18 +336,51 @@ Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
 ```sh
 git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter
 cd /srv/newsletter
-cp .env.example .env && chmod 600 .env       # Werte setzen: NEWSLETTER_PUBLIC_URL, SMTP_*, Absender, Prüfadressen,
-                                             # NEWSLETTER_TRUSTED_PROXIES (Netz des Proxys), NEWSLETTER_BACKUP_COMMAND
-printf '%s' 'mysql://newsletter:<passwort>@<db-host>:3306/newsletter' | docker secret create newsletter_database_url -
-printf '%s' '<smtp-passwort>' | docker secret create newsletter_smtp_pass -
-deploy/swarm/update.sh --dry-run --tag sha-<kurz>   # zeigt alle Schritte, ändert nichts
-deploy/swarm/update.sh --tag sha-<kurz>             # Backup, Migrationsjob, Stack, wartet auf /ready
+deploy/swarm/setup.sh --dry-run --tag sha-<kurz>   # fragt alles ab, zeigt .env, Secrets und update.sh-Trockenlauf
+deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Secrets an, dann update.sh
 ```
 
-Für den Probelauf ohne echten Versand `SMTP_HOST` auf einen Mailpit zeigen lassen (`SMTP_PORT=1025`, `SMTP_TLS=none`)
-und erst nach Schritt 5 („Durchklicken“) auf den echten Postausgang umstellen (Schritt 7). Nach einer Änderung an
-`.env` denselben Stand neu ausrollen: `set -a; . ./.env; set +a; docker stack deploy --with-registry-auth -c
-deploy/swarm/stack.yaml newsletter`.
+`setup.sh` fragt öffentliche Adresse, Absender, Postausgang, Prüfadressen, Netz des Proxys
+(`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank ab; Passwörter verdeckt. Daraus entstehen die
+`.env` im Projektordner und die Secrets `newsletter_database_url` (Passwort URL-kodiert, `?ssl-mode=required` bei
+`--db-tls an`, Standard), `newsletter_smtp_pass` sowie `newsletter_website_key` und `newsletter_turnstile_secret`
+(Website-Anbindung über die PHP-Bibliothek: Schlüssel aus `--website-key-file`, z. B. `openssl rand -hex 32`, und
+der geheime Turnstile-Schlüssel der Website aus `--turnstile-secret-file`; ohne beide eine leere Zeile, die
+Anbindung ist dann aus). Passwörter stehen nie in der `.env`. Danach zeigt es den
+Trockenlauf von `update.sh` und rollt nach Rückfrage aus. Eine vorhandene `.env` oder vorhandene Secrets
+überschreibt es nie; bricht ein Lauf nach dem Anlegen der Secrets ab, geht es mit `--keep-secrets` weiter.
+
+Ohne Rückfrage (alle Angaben als Optionen, Passwörter aus Dateien mit Modus 600; `--help` listet alle):
+
+```sh
+deploy/swarm/setup.sh --yes --tag sha-<kurz> \
+  --public-url https://newsletter.example.test --sender-name "Beispielpraxis" \
+  --smtp-from newsletter@example.test --smtp-host smtp.example.test --smtp-user newsletter@example.test \
+  --smtp-password-file /root/newsletter-smtp-pw --report-to pruefer@example.test \
+  --test-addresses pruefer@example.test --trusted-proxies 10.0.0.0/8 \
+  --db-host db.example.test --db-password-file /root/newsletter-db-pw \
+  --website-key-file /root/newsletter-website-key --turnstile-secret-file /root/newsletter-turnstile \
+  --admin-email verwaltung@example.test --admin-name "Verwaltung"
+```
+
+`--admin-email`/`--admin-name` legen nach dem Ausrollen den ersten Verwalter an (Einrichtungslink für einen
+Passkey, 60 Minuten gültig); ohne sie nennt `setup.sh` den Befehl als nächsten Schritt.
+
+Handweg (gleiches Ergebnis, nur wenn `setup.sh` nicht passt):
+
+```sh
+cp .env.example .env && chmod 600 .env       # Werte setzen; Werte mit Leerzeichen in Anführungszeichen
+printf '%s' 'mysql://newsletter:<passwort>@<db-host>:3306/newsletter' | docker secret create newsletter_database_url -
+printf '%s' '<smtp-passwort>' | docker secret create newsletter_smtp_pass -
+docker secret create newsletter_website_key /root/newsletter-website-key        # ohne Website-Anbindung: printf '\n' | … -
+docker secret create newsletter_turnstile_secret /root/newsletter-turnstile     # ebenso
+deploy/swarm/settings.sh --check
+deploy/swarm/update.sh --dry-run --tag sha-<kurz> && deploy/swarm/update.sh --tag sha-<kurz>
+```
+
+Für den Probelauf ohne echten Versand den Postausgang auf einen Mailpit zeigen lassen (`--smtp-host <mailpit>
+--smtp-port 1025 --smtp-tls none`, ohne Benutzer) und erst nach Schritt 5 („Durchklicken“) auf den echten
+Postausgang umstellen (Schritt 7, Werte mit `settings.sh`, siehe „Einstellungen ändern“).
 
 Der Tag ist immer fest: `sha-<kurz>` (jeder Stand von `main`) oder ein Release `1.2.3`. Ohne `--tag` nimmt
 `update.sh` den Build hinter `latest` und schreibt dessen `sha-<kurz>` in `.env`.
@@ -361,8 +394,25 @@ curl -fsS https://<öffentliche Adresse>/ready      # {"status":"ok"}
 ```
 
 Danach Schritt 5 („Durchklicken“) mit einer erfundenen Adresse. Vor dem Ausrollen prüft
-`scripts/swarm-smoke.sh` (`make smoke-swarm`) denselben Ablauf auf einem Wegwerf-Swarm: Trockenlauf,
-Erstinstallation, Anmeldung bis zur Mail in Mailpit, Update, Rückweg. Die CI fährt ihn bei jedem Push.
+`scripts/swarm-smoke.sh` (`make smoke-swarm`) denselben Ablauf auf einem Wegwerf-Swarm: `setup.sh --dry-run`,
+Erstinstallation mit `setup.sh --yes` samt erstem Verwalter, Anmeldung bis zur Mail in Mailpit, `settings.sh --set`
+mit `update.sh --redeploy`, Update, Rückweg. Die CI fährt ihn bei jedem Push.
+
+### Einstellungen ändern
+
+```sh
+cd /srv/newsletter
+deploy/swarm/settings.sh                            # Menü (whiptail): Gruppen, Prüfen, Speichern, Anwenden
+deploy/swarm/settings.sh --set SMTP_HOST=smtp.example.test --set SMTP_TLS=required   # ohne Menü
+deploy/swarm/settings.sh --check                    # gesamte .env prüfen
+deploy/swarm/update.sh --redeploy --dry-run         # zeigt, was ausgerollt würde
+deploy/swarm/update.sh --redeploy                   # gleicher Stand, neue Werte, rollierend, ohne Migration
+```
+
+`settings.sh` prüft Typ und Grenzen (Tabelle `deploy/swarm/config-registry.tsv`, Erklärungen mit `--info KEY`),
+lehnt unbekannte Variablen und Geheimnisse ab, setzt Werte mit Leerzeichen in Anführungszeichen und speichert atomar
+mit Modus 0600; vorher entsteht `.env.bak.JJJJMMTT-HHMMSS`. `--set` rollt nie aus; im Menü rollt „Anwenden“ erst
+nach Bestätigung aus (`update.sh --redeploy`). Secrets ändern: [BETRIEB.md](BETRIEB.md#secrets-nie-in-env).
 
 ### Update
 
@@ -389,7 +439,8 @@ Scheitert der Healthcheck des neuen Stands, rollt Swarm von selbst zurück (`fai
 
 - `NEWSLETTER_BACKUP_COMMAND` in `.env` läuft vor jedem Update, z. B.
   `NEWSLETTER_BACKUP_COMMAND='mariadb-dump --single-transaction -h <db-host> -u newsletter -p"$(cat /root/newsletter-db-pw)" newsletter | gzip > /srv/newsletter/backups/vor-update-$(date +%F-%H%M).sql.gz'`
-  (in einfachen Anführungszeichen, denn `update.sh` liest `.env` als Shell-Datei)
+  (in einfachen Anführungszeichen, denn `update.sh` liest `.env` als Shell-Datei; `settings.sh --set` und
+  `setup.sh --backup-command` schreiben das so)
   (`backups/` ist im Branch `deploy` ignoriert). Ohne Eintrag fragt `update.sh` nach, ob von Hand gesichert wurde.
 - Zusätzlich täglich per cron; die Dumps enthalten Personendaten: verschlüsselt und außerhalb des Servers
   aufbewahren. Wiederherstellung einmal je Quartal proben und in `docs/BETRIEB.md` eintragen.
