@@ -288,7 +288,7 @@ assert.equal(await p.getByTestId('import-neu').innerText(), '5');
 for (const zeile of ['Angemeldet 3 3 0', 'Abgemeldet 1 1 0', 'Bereinigt 1 1 0']) {
   await p.getByRole('row', { name: zeile }).waitFor({ timeout: 5000 });
 }
-await p.getByText('Angemeldet ohne Bestätigungszeit: 1').waitFor();
+await p.getByText('Angemeldet ohne Bestätigungszeit: 1', { exact: true }).waitFor();
 await p.getByRole('heading', { name: 'Nicht übernommen' }).waitFor();
 await p.getByText('nonsubscribed_email_audience_export_0a1b2c3d4e.csv').first().waitFor();
 // Handybreite: lange Dateinamen brechen um, die Seite scrollt nicht quer.
