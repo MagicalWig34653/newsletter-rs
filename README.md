@@ -391,6 +391,7 @@ Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 |---|---|---|
 | `DATABASE_URL_FILE`, `SMTP_PASS_FILE` | – | `DATABASE_URL` bzw. `SMTP_PASS` aus einer Datei (Swarm-Secret); nie beides zugleich |
 | `NEWSLETTER_WEBSITE_KEY_FILE`, `NEWSLETTER_TURNSTILE_SECRET_FILE` | – | Schlüssel der Website-Anbindung bzw. Turnstile-Geheimnis aus einer Datei (Swarm-Secret); leere Datei = Website-Anbindung aus |
+| `NEWSLETTER_SWARM_PORT` | `38090` | Host-Port der App (Routing Mesh, wie Todolino 38080); der TLS-Proxy des Servers leitet auf `127.0.0.1:38090`. Kein fremdes Docker-Netz nötig; Port von außen sperren |
 | `NEWSLETTER_REPLICAS` | `1` | Anzahl der Instanzen; bei 1 lassen, die Drosselung zählt im Prozessspeicher |
 | `NEWSLETTER_CPU_LIMIT` / `NEWSLETTER_MEMORY_LIMIT` | `1.0` / `256M` | Obergrenzen je Instanz |
 | `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: keine Migration beim Start, `/ready` meldet 503 bis `newsletter migrate` lief (im Stack gesetzt) |
@@ -441,7 +442,9 @@ die des Proxys. Damit Drosselung und Einwilligungsnachweis die echte Adresse des
    ankommen. Läuft der Proxy auf dem Server selbst und verbindet sich mit `127.0.0.1:${NEWSLETTER_PORT}`,
    ist das meist das Gateway des Compose-Netzes, z. B. `172.18.0.1`:
    `docker network inspect <projekt>_default --format '{{(index .IPAM.Config 0).Gateway}}'`.
-   Läuft der Proxy als Container im selben Netz, dessen Adresse in diesem Netz.
+   Läuft der Proxy als Container im selben Netz, dessen Adresse in diesem Netz. Im Swarm (Proxy auf
+   `127.0.0.1:${NEWSLETTER_SWARM_PORT}`, Routing Mesh) ist es das Netz `ingress`:
+   `docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}'`.
 3. Prüfen: einmal über die öffentliche Adresse anmelden und die gespeicherte Adresse ansehen –
    `SELECT signup_ip FROM contacts ORDER BY id DESC LIMIT 1;` muss die eigene öffentliche IP zeigen, nicht
    die des Proxys.

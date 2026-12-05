@@ -21,7 +21,7 @@ case "$1 ${2:-}" in
   "info --format") echo "${STUB_MANAGER:-true}" ;;
   "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
-  "network inspect") [ "${STUB_PROXY:-ja}" = ja ] || exit 1; echo "${STUB_PROXY_ART:-overlay/swarm}" ;;
+  "ps -q") echo "${STUB_PS:-}" ;;
   *) exit 0 ;;
 esac
 EOF
@@ -187,7 +187,7 @@ EINGABE=(--public-url https://newsletter.example.test --sender-name "Praxis am B
   --trusted-proxies 10.0.0.0/8 --db-host db.example.test --db-user newsletter --db-name newsletter
   --db-password-file "$WORK/db-pw" --backup-command 'echo sicherung >> /srv/newsletter/backups/log'
   --website-key-file "$WORK/website-key" --turnstile-secret-file "$WORK/turnstile"
-  --tag sha-aaaaaaa --yes)
+  --port 38091 --tag sha-aaaaaaa --yes)
 printf 'smtp geheim 1\n' > "$WORK/smtp-pw"
 printf 'webschluessel-0123456789abcdef-0123456789\n' > "$WORK/website-key"
 printf 'turnstile geheim 1\n' > "$WORK/turnstile"
@@ -196,7 +196,7 @@ printf 'p@ss wort/1\n' > "$WORK/db-pw"
 
 H="$WORK/hilfe"; projekt "$H"
 pruefe "--help zeigt alle Optionen bis --yes" bash -c '"$1" "$2" --help | grep -qE -- "^ +--yes +nicht nachfragen"' _ "$B" "$H/deploy/swarm/setup.sh"
-pruefe "  und das Netz proxy" bash -c '"$1" "$2" --help | grep -q "Overlay-Netz proxy"' _ "$B" "$H/deploy/swarm/setup.sh"
+pruefe "  und den Host-Port" bash -c '"$1" "$2" --help | grep -qE -- "^ +--port PORT"' _ "$B" "$H/deploy/swarm/setup.sh"
 T="$WORK/trocken"; projekt "$T"; : > "$STUB_LOG"; find "$T" | sort > "$WORK/trocken.vorher"
 "$B" "$T/deploy/swarm/setup.sh" --dry-run "${EINGABE[@]}" > "$WORK/trocken.out" 2>&1; rc=$?
 pruefe "--dry-run: Exit 0" gleich "$rc" 0
@@ -240,7 +240,9 @@ pruefe "  Website-Schlüssel nie in .env oder Ausgabe" bash -c '! grep -q "websc
 pruefe "  update.sh erst als Trockenlauf" bash -c 'grep "^update.sh" "$1" | head -1 | grep -q -- "--dry-run.*--tag sha-aaaaaaa"' _ "$STUB_LOG"
 pruefe "  dann ausgerollt" bash -c 'grep "^update.sh" "$1" | sed -n 2p | grep -- "--tag sha-aaaaaaa" | grep -q -- "--yes"' _ "$STUB_LOG"
 pruefe "  nennt den nächsten Schritt (erster Verwalter)" enthaelt "$WORK/install.out" "benutzer anlegen"
-pruefe "  Netz proxy vorhanden: nicht neu angelegt" nicht grep -q 'network create' "$STUB_LOG"
+pruefe "  Host-Port für den TLS-Proxy" wert_ist "$I/.env" NEWSLETTER_SWARM_PORT 38091
+pruefe "  braucht kein Docker-Netz (fragt keins ab, legt keins an)" nicht grep -q 'docker network' "$STUB_LOG"
+pruefe "  nennt das Ziel des TLS-Proxys" enthaelt "$WORK/install.out" "127.0.0.1:38091"
 
 cp "$I/.env" "$WORK/env-install"; : > "$STUB_LOG"
 "$B" "$I/deploy/swarm/setup.sh" "${EINGABE[@]}" > "$WORK/nochmal.out" 2>&1; rc=$?
@@ -268,25 +270,19 @@ pruefe "  keine .env" nicht test -e "$M/.env"
 STUB_MANAGER=false "$B" "$M/deploy/swarm/setup.sh" "${EINGABE[@]}" > "$WORK/manager.out" 2>&1 </dev/null; rc=$?
 pruefe "kein Swarm-Manager: bricht ab" nicht gleich "$rc" 0
 
-# Overlay-Netz proxy (Deploy-Anleitung, Swarm/Vorher): fehlt es, legt setup.sh es an; ein falsches Netz gleichen
-# Namens bricht ab, bevor etwas angelegt wird.
-P="$WORK/ohne-proxy"; projekt "$P"; : > "$STUB_LOG"
-STUB_PROXY=nein "$B" "$P/deploy/swarm/setup.sh" --dry-run "${EINGABE[@]}" > "$WORK/proxy-trocken.out" 2>&1 </dev/null; rc=$?
-pruefe "ohne Netz proxy, --dry-run: Exit 0" gleich "$rc" 0
-pruefe "  zeigt, dass proxy angelegt würde" enthaelt "$WORK/proxy-trocken.out" "[trocken] docker network create --driver overlay --attachable proxy"
-pruefe "  legt nichts an" nicht grep -q 'network create\|secret create' "$STUB_LOG"
-cp "$I/deploy/swarm/update.sh" "$P/deploy/swarm/update.sh"; : > "$STUB_LOG"
-STUB_PROXY=nein "$B" "$P/deploy/swarm/setup.sh" "${EINGABE[@]}" > "$WORK/proxy-neu.out" 2>&1 </dev/null; rc=$?
-pruefe "ohne Netz proxy: Exit 0" gleich "$rc" 0
-pruefe "  legt proxy als Overlay-Netz an" grep -q '^docker network create --driver overlay --attachable proxy$' "$STUB_LOG"
-pruefe "  vor dem Ausrollen" bash -c 'grep -n "network create\|^update.sh" "$1" | head -1 | grep -q "network create"' _ "$STUB_LOG"
-pruefe "  sagt, dass der zentrale Proxy an proxy hängen muss" enthaelt "$WORK/proxy-neu.out" "--network-add proxy"
-pruefe "  .env angelegt" test -e "$P/.env"
-F="$WORK/proxy-falsch"; projekt "$F"; : > "$STUB_LOG"
-STUB_PROXY_ART=bridge/local "$B" "$F/deploy/swarm/setup.sh" "${EINGABE[@]}" > "$WORK/proxy-falsch.out" 2>&1 </dev/null; rc=$?
-pruefe "Netz proxy ist kein Overlay-Netz: bricht ab" nicht gleich "$rc" 0
-pruefe "  Meldung nennt overlay und die Anleitung" bash -c 'grep -q "overlay" "$1" && grep -q "Swarm/Vorher" "$1"' _ "$WORK/proxy-falsch.out"
-pruefe "  keine .env, kein Secret, kein Netz" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create\|network create\|network rm" "$2"' _ "$F" "$STUB_LOG"
+A="$WORK/verwalter"; projekt "$A"; cp "$I/deploy/swarm/update.sh" "$A/deploy/swarm/update.sh"; : > "$STUB_LOG"
+STUB_PS=c0ffee "$B" "$A/deploy/swarm/setup.sh" "${EINGABE[@]}" --admin-email verwalter@example.test --admin-name "Verwalter Beispiel" \
+  > "$WORK/verwalter.out" 2>&1 </dev/null; rc=$?
+pruefe "mit erstem Verwalter: Exit 0" gleich "$rc" 0
+pruefe "  legt ihn im Container an" grep -q 'docker exec c0ffee /usr/local/bin/newsletter benutzer anlegen --email verwalter@example.test' "$STUB_LOG"
+pruefe "  nennt auch dann das Ziel des TLS-Proxys" enthaelt "$WORK/verwalter.out" "127.0.0.1:38091"
+
+# Host-Port (wie Todolino: der TLS-Proxy auf dem Host leitet dorthin): Grenzen, Standard der Tabelle.
+X=("${EINGABE[@]}"); for i in "${!X[@]}"; do [ "${X[$i]}" != 38091 ] || X[i]=70000; done
+"$B" "$M/deploy/swarm/setup.sh" "${X[@]}" > "$WORK/port.out" 2>&1 </dev/null; rc=$?
+pruefe "Host-Port 70000: bricht ab" nicht gleich "$rc" 0
+pruefe "  Meldung nennt --port" enthaelt "$WORK/port.out" "--port"
+pruefe "  keine .env" nicht test -e "$M/.env"
 
 # Ohne SMTP-Benutzer (z. B. Mailpit im Probelauf) braucht es kein Passwort; das Secret bekommt einen Platzhalter.
 O="$WORK/ohne-smtp"; projekt "$O"; cp "$I/deploy/swarm/update.sh" "$O/deploy/swarm/update.sh"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
@@ -297,6 +293,7 @@ pruefe "ohne SMTP-Benutzer und --no-deploy: Exit 0" gleich "$rc" 0
 pruefe "  Platzhalter im Secret smtp_pass" test -s "$STUB_DIR/secret.newsletter_smtp_pass"
 pruefe "  DB ohne TLS" gleich "$(cat "$STUB_DIR/secret.newsletter_database_url" 2>/dev/null)" 'mysql://newsletter:p%40ss%20wort%2F1@db.example.test:3306/newsletter'
 pruefe "  nicht ausgerollt" nicht grep -q '^update.sh' "$STUB_LOG"
+pruefe "  ohne --port: Standard-Port 38090" wert_ist "$O/.env" NEWSLETTER_SWARM_PORT 38090
 pruefe "  ohne Website-Anbindung: Secret website_key leer (aus)" \
   bash -c '[ -e "$1" ] && [ -z "$(tr -d "\n" < "$1")" ]' _ "$STUB_DIR/secret.newsletter_website_key"
 pruefe "  ohne Website-Anbindung: Secret turnstile_secret leer (aus)" \
@@ -313,6 +310,16 @@ pruefe "Website-Schlüssel ohne Turnstile-Geheimnis: bricht ab" nicht gleich "$r
 pruefe "  Meldung nennt --turnstile-secret-file" enthaelt "$WORK/halb.out" "--turnstile-secret-file"
 pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create" "$2"' _ "$W" "$STUB_LOG"
 pruefe "  .env lesbar" wert_ist "$O/.env" SMTP_TLS none
+
+# ---------------------------------------------------------------- stack.yaml
+echo "== stack.yaml"
+SY="$QUELLE/deploy/swarm/stack.yaml"
+# Ein Fehler im YAML zeigt sich sonst erst beim docker stack deploy (Swarm-Smoke); Ruby ist auf macOS und den
+# GitHub-Runnern vorhanden.
+pruefe "gültiges YAML" ruby -ryaml -e 'YAML.parse_file(ARGV[0])' "$SY"
+pruefe "kein externes Netz (setup.sh braucht kein vorhandenes Netz)" bash -c '! sed -n "/^networks:/,/^[a-z]/p" "$1" | grep -q external' _ "$SY"
+pruefe "App veröffentlicht 8080 auf NEWSLETTER_SWARM_PORT (Standard 38090)" \
+  bash -c 'grep -A1 -- "- target: 8080" "$1" | grep -qF "published: \${NEWSLETTER_SWARM_PORT:-38090}"' _ "$SY"
 
 # ---------------------------------------------------------------- update.sh --redeploy
 echo "== update.sh --redeploy"

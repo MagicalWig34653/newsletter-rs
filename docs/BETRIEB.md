@@ -5,14 +5,17 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 
 ## Voraussetzungen
 
-- Docker Swarm mit Overlay-Netz `proxy` und zentralem Proxy (TLS 1.3, X25519MLKEM768), der auf Port 8080 leitet.
-  Fehlt `proxy`, legt `setup.sh` es an (overlay, attachable); der zentrale Proxy muss danach daran hängen.
+- Docker Swarm, kein vorhandenes Netz nötig (wie Todolino). Die App ist auf dem Host-Port `NEWSLETTER_SWARM_PORT`
+  (Standard 38090, Routing Mesh) veröffentlicht; der TLS-Proxy des Servers (TLS 1.3, X25519MLKEM768) leitet auf
+  `http://127.0.0.1:38090` und setzt `X-Forwarded-For`. `NEWSLETTER_TRUSTED_PROXIES` = Netz `ingress`
+  (`docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}'`). Den Port von außen sperren
+  (Kette `DOCKER-USER`, Docker umgeht `ufw`), sonst ließe sich die Leser-IP per direktem Aufruf vortäuschen.
 - MariaDB (extern, möglichst mit TLS), Datenbank und Benutzer angelegt.
 - Postausgang mit SPF und DKIM für die Absenderdomain.
 
 ## Erstinstallation und Einstellungen
 
-- Erstinstallation: `deploy/swarm/setup.sh` (fragt die Werte ab, legt `.env` mit Modus 0600, die Secrets und bei Bedarf das Netz `proxy` an,
+- Erstinstallation: `deploy/swarm/setup.sh` (fragt die Werte ab, legt `.env` mit Modus 0600, und die Secrets an,
   rollt mit `update.sh` aus). Erst `--dry-run`; vorhandene `.env` oder Secrets bleiben unangetastet.
 - Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, prüfen mit `--check`. Vor
   jedem Speichern entsteht `.env.bak.JJJJMMTT-HHMMSS`. Wirksam erst nach `deploy/swarm/update.sh --redeploy`
