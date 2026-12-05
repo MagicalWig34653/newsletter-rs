@@ -15,9 +15,10 @@ on:
       - ".github/workflows/deploy-branch.yml"
 permissions:
   contents: write
+# Ein neuer Lauf überträgt den ganzen Stand von main, ein älterer laufender ist damit überflüssig.
 concurrency:
   group: deploy-branch
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   sync:
     runs-on: ubuntu-24.04

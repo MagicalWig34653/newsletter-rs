@@ -1,11 +1,21 @@
+# CI-Lärm (Karte 5974F6C5): push nur auf main, Branches laufen über ihren Pull Request (kein Doppellauf).
+# Entwurfs-PRs bekommen nur test und gitleaks; e2e startet, sobald der PR bereit ist (ready_for_review).
+# Ein neuer Lauf für denselben PR bzw. Branch bricht den älteren ab. Von Hand: workflow_dispatch.
 name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -53,6 +63,7 @@ jobs:
       - run: php --version && make php-test
 
   e2e:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     services:
       mariadb:

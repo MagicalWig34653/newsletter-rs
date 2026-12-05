@@ -2,14 +2,17 @@
 # Vorbild Todolino: jede Plattform nativ bauen (kein QEMU), erst Smoke (scripts/smoke.sh: MariaDB, Mailpit, Anmeldung
 # bis zur Mail), dann per Digest pushen; der Merge-Job setzt die Tags als ein Manifest.
 # Tags (Regelwerk IMAGE-TAGS, Linos Antwort auf F1 vom 4.12.): bei jedem Push auf main :sha-<kurz> und :latest,
-# bei Releases (Tag v1.2.3) :1.2.3 und :1.2. Andere Branches und Pull Requests bauen und prüfen nur.
+# bei Releases (Tag v1.2.3) :1.2.3 und :1.2.
+# CI-Lärm (Karte 5974F6C5): der Multi-Arch-Build läuft nur für main und Release-Tags, nicht für Branches und
+# Pull Requests. Einen Branch prüft man bei Bedarf von Hand (workflow_dispatch: bauen und prüfen, kein Push).
+# Auf main wird kein laufender Build abgebrochen (jeder Stand bekommt sein :sha-<kurz>), sonst der ältere Lauf.
 name: Image
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
     tags: ['v*.*.*']
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
