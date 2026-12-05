@@ -1,16 +1,17 @@
-# Beispiel-Stack: Newsletter-Programm, MariaDB und – nur zum Testen – Mailpit.
+# Zweiter Weg ohne Swarm (Regelwerk COMPOSE): ein Host mit eigener MariaDB und – nur zum Testen – Mailpit.
+# Liest dieselbe .env im Projektordner wie deploy/swarm/update.sh. Aufruf aus dem Projektordner:
 #
-#   cp deploy/beispiel.env deploy/.env      # Werte eintragen, Datei nie ins Repo
-#   docker compose --env-file deploy/.env -f deploy/compose.beispiel.yml up -d
+#   cp .env.example .env && chmod 600 .env    # Werte eintragen, Datei nie ins Repo
+#   docker compose --env-file .env -f deploy/compose/compose.yaml up -d
 #
-# Alle Werte kommen aus der Umgebungsdatei; hier stehen keine echten Zugangsdaten.
-# Das Programm legt seine Tabellen beim Start selbst an (Migrationen).
+# Abbild wie im Swarm: NEWSLETTER_IMAGE und ein fester NEWSLETTER_IMAGE_TAG (sha-<kurz> oder 1.2.3).
+# Das Programm legt seine Tabellen beim Start selbst an (Migrationen, eine Instanz).
 
 name: ${COMPOSE_PROJECT_NAME:-newsletter}
 
 services:
   app:
-    image: ${NEWSLETTER_IMAGE:-newsletter-rs:latest}
+    image: ${NEWSLETTER_IMAGE:-ghcr.io/magicalwig34653/newsletter-rs}:${NEWSLETTER_IMAGE_TAG:?NEWSLETTER_IMAGE_TAG fehlt (sha-<kurz>)}
     platform: ${NEWSLETTER_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
@@ -25,6 +26,9 @@ services:
       NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-2026-12}
       NEWSLETTER_TRUSTED_PROXIES: ${NEWSLETTER_TRUSTED_PROXIES:-}
       NEWSLETTER_TOPIC: ${NEWSLETTER_TOPIC:-}
+      NEWSLETTER_SIGNUP_HEADING: ${NEWSLETTER_SIGNUP_HEADING:-Newsletter}
+      NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.}
+      NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-Anmelden}
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_TLS: ${SMTP_TLS:-required}
@@ -34,6 +38,8 @@ services:
       NEWSLETTER_SEND_PER_MINUTE: ${NEWSLETTER_SEND_PER_MINUTE:-10}
       NEWSLETTER_SEND_PER_HOUR: ${NEWSLETTER_SEND_PER_HOUR:-60}
       NEWSLETTER_SEND_PER_DAY: ${NEWSLETTER_SEND_PER_DAY:-500}
+      NEWSLETTER_SEND_MAX_ATTEMPTS: ${NEWSLETTER_SEND_MAX_ATTEMPTS:-4}
+      NEWSLETTER_SEND_POLL_MS: ${NEWSLETTER_SEND_POLL_MS:-5000}
       # Rückmeldung nach dem Versand und Bedienung durch den Assistenten (README, Abschnitt MCP)
       NEWSLETTER_REPORT_TO: ${NEWSLETTER_REPORT_TO:-}
       NEWSLETTER_MCP_TEST_ADDRESSES: ${NEWSLETTER_MCP_TEST_ADDRESSES:-}
@@ -41,12 +47,14 @@ services:
       NEWSLETTER_FOTO_QUELLEN: ${NEWSLETTER_FOTO_QUELLEN:-}
       # an = öffentlicher Assistenten-Zugang /mcp mit OAuth (Deploy-Anleitung, Schritt 6)
       NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-aus}
+      NEWSLETTER_PASSKEY_RP_ID: ${NEWSLETTER_PASSKEY_RP_ID:-}
+      NEWSLETTER_PASSKEY_ORIGIN: ${NEWSLETTER_PASSKEY_ORIGIN:-}
       RUST_LOG: ${RUST_LOG:-info}
     # Nur lokal erreichbar; nach außen über den Reverse-Proxy (siehe README, Leser-IP hinter Proxys).
     ports:
       - "127.0.0.1:${NEWSLETTER_PORT:-8080}:8080"
     healthcheck:
-      # Das Abbild hat weder Shell noch curl; das Programm prüft /healthz selbst.
+      # Das Abbild hat weder Shell noch curl; das Programm prüft /ready selbst.
       test: ["CMD", "/usr/local/bin/newsletter", "healthcheck"]
       interval: 30s
       timeout: 10s

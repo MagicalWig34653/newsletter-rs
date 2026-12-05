@@ -407,7 +407,10 @@ impl Server {
             };
             let pfad = im_ordner(ordner, name)?;
             let daten = std::fs::read(&pfad).map_err(|e| format!("{name}: {e}"))?;
-            fingerabdruck.push_str(&format!("{feld}:{name}:{}\n", sha(&daten)));
+            fingerabdruck.push_str(&format!(
+                "{feld}:{name}:{}\n",
+                crate::hilfe::sha256_hex(&daten)
+            ));
             gelesen.push(import::lesen(art, name, &daten, tz)?);
         }
         if gelesen.is_empty() {
@@ -415,7 +418,7 @@ impl Server {
                 "mindestens eine Datei nötig (angemeldet, abgemeldet oder bereinigt)".into(),
             );
         }
-        let code = versand::code(&sha(fingerabdruck.as_bytes()));
+        let code = versand::code(&crate::hilfe::sha256_hex(fingerabdruck.as_bytes()));
         let ausfuehren = match a["ausfuehren_code"].as_str() {
             None => false,
             Some(c) if c.trim() == code => true,
@@ -460,11 +463,6 @@ fn im_ordner(ordner: &Path, name: &str) -> Result<PathBuf, String> {
         return Err(format!("{name}: nur Dateien im Import-Ordner sind erlaubt"));
     }
     Ok(pfad)
-}
-
-fn sha(daten: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    versand::hex(&Sha256::digest(daten))
 }
 
 /// Zeitpunkt aus der Datenbank (UTC) in deutscher Zeit, wie ihn die Person erwartet.

@@ -30,13 +30,23 @@ neue_db "$DB_NAME" bilder
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_TRUSTED_PROXIES=127.0.0.1,::1 \
   NEWSLETTER_SEND_PER_MINUTE=600 NEWSLETTER_MCP_HTTP=an
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+# Das Mailchimp-ZIP der Testdateien je Durchlauf mit eigenen Adressen.
+python3 -I - tests/fixtures/mailchimp/audience_export.zip "$TMP/zips" <<'PY'
+import os, sys, zipfile
+quelle, ziel = sys.argv[1:]
+for lauf in ["hell-desktop", "hell-handy", "dunkel-desktop", "dunkel-handy"]:
+    os.makedirs(f"{ziel}/{lauf}")
+    with zipfile.ZipFile(quelle) as q, zipfile.ZipFile(f"{ziel}/{lauf}/audience_export.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        for e in q.infolist():
+            z.writestr(e.filename, q.read(e).replace(b"zip-", f"zip-{lauf}-".encode()))
+PY
 echo "Screenshots nach $OUT …"
-BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/scripts/bilder-verwaltung.mjs" ||
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT ZIPS=$TMP/zips VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/scripts/bilder-verwaltung.mjs" ||
   { tail -40 "$TMP/app.log"; exit 1; }
 
 # Prüfliste: jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein.
 SEITEN="anmelden anmelden-abgebrochen kein-passkey einrichten einrichten-link-ungueltig uebersicht empfaenger empfaenger-einzeln versaende versand-entwurf
-  versand-bericht import personen gruppen protokoll einstellungen konto empfaenger-hinzufuegen darstellung
+  versand-bericht import import-leer import-laden import-fehler import-erfolg personen gruppen protokoll einstellungen konto empfaenger-hinzufuegen darstellung
   passkey-hinzufuegen passkey-entfernen assistent-verbinden assistent-abgebrochen link-adresse-fehlt link-angefordert einrichten-erfolg konto-einzeln"
 fehlt=0
 for modus in hell dunkel; do

@@ -1,0 +1,39 @@
+# Betrieb
+
+Regelwerk: `docs/regelwerk-server-projekte.md` im Orchestrator. Schritt für Schritt (Erstinstallation, Smoke,
+Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier stehen nur die Werte des Projekts.
+
+## Voraussetzungen
+
+- Docker Swarm mit Overlay-Netz `proxy` und zentralem Proxy (TLS 1.3, X25519MLKEM768), der auf Port 8080 leitet.
+- MariaDB (extern, möglichst mit TLS), Datenbank und Benutzer angelegt.
+- Postausgang mit SPF und DKIM für die Absenderdomain.
+
+## Secrets (nie in `.env`)
+
+| Secret | Inhalt |
+|---|---|
+| `<STACK>_database_url` | `mysql://<nutzer>:<passwort>@<host>:3306/<datenbank>` (bei TLS `?ssl-mode=required` anhängen) |
+| `<STACK>_smtp_pass` | Passwort des Postausgangs (ohne Zugang ein beliebiger Platzhalter, er wird dann nicht benutzt) |
+
+Anlegen: `printf '%s' '<wert>' | docker secret create newsletter_database_url -`. Ändern (Secrets sind
+unveränderlich, kurze Pause): `docker stack rm newsletter`, Secret löschen und neu anlegen, dann im Projektordner
+`set -a; . ./.env; set +a; docker stack deploy --with-registry-auth -c deploy/swarm/stack.yaml newsletter`.
+
+## Abbild und Updates
+
+- Abbild `ghcr.io/magicalwig34653/newsletter-rs`, Tags `sha-<kurz>` und `latest` (jeder Push auf `main`), Releases
+  `1.2.3` und `1.2`. In `.env` steht immer ein fester Tag (`sha-<kurz>` oder `1.2.3`), gesetzt von `update.sh`.
+- Jedes Update: `deploy/swarm/update.sh --dry-run`, dann ohne. Rückweg: `deploy/swarm/update.sh --rollback`.
+- Eine Replik (Drosselung im Prozessspeicher, `docs/entscheidungen.md`).
+
+## Backup und Wiederherstellung
+
+- `NEWSLETTER_BACKUP_COMMAND` in `.env` erzeugt vor jedem Update einen Dump (z. B. `mariadb-dump` gegen die externe
+  MariaDB in eine verschlüsselte Datei außerhalb des Servers). Dazu täglich per cron; enthält Personendaten.
+- Wiederherstellung einmal je Quartal in eine leere Datenbank proben und das Datum hier eintragen: noch keine Probe.
+
+## Endpunkte
+
+- `/health`: Prozess lebt. `/ready`: Datenbank erreichbar, alle Migrationen des Abbilds eingespielt. `/healthz`:
+  Alias von `/ready`. Der Healthcheck im Stack ruft `newsletter healthcheck` (prüft `/ready`).

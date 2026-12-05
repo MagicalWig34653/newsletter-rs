@@ -92,29 +92,6 @@ jobs:
           echo "Mailpit nicht erreichbar"; exit 1
       - run: scripts/e2e.sh
 
-  image:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-24.04
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
-      - name: Image bauen (ohne Push)
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: ${{ matrix.platform }}
-          push: false
-          tags: newsletter-rs:ci
-          cache-from: type=gha,scope=${{ matrix.platform }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
-
   gitleaks:
     runs-on: ubuntu-24.04
     steps:

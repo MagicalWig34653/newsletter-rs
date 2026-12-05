@@ -61,6 +61,93 @@ Grund: Ein Assistent kann die Bytes eines Chat-Bildes nicht verlässlich als Wer
   `NEWSLETTER_PASSKEY_ORIGIN`). Ohne `https://` und Namen (außer `localhost`) sind Passkeys aus, das Programm
   warnt beim Start. Grund: Browser lassen Passkeys nur so zu; Tests laufen deshalb unter `http://localhost`.
 
+## 2026-12-04 Betrieb im Swarm wie Todolino/Timetrack
+
+- **Entscheidung:** Swarm-Stack `deploy/swarm/stack.yaml` mit `deploy/swarm/update.sh` (Trockenlauf, Backup,
+  Migrationsjob, rollierend, Rückweg) und Abbild `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64 + linux/arm64,
+  Tags `sha-<kurz>` und `latest` bei jedem Push auf `main`, Semver bei Releases `v1.2.3`).
+- **Grund:** Lino 4.12. ~18:10 „Mach dass es so läuft wie Timetrack oder Todolino“; damit ist auch das neue
+  GHCR-Paket `newsletter-rs` gewollt. Aufbau nach der Vorlage `vorlagen/server-projekt` des Regelwerks.
+
+## 2026-12-04 Eine `.env` im Wurzelordner für Swarm und Compose
+
+- **Entscheidung:** `.env.example` liegt im Wurzelordner und ersetzt `deploy/beispiel.env`. Compose zieht nach
+  `deploy/compose/compose.yaml` um und liest dieselbe `.env`; es behält eigene MariaDB und Mailpit für einen Host
+  ohne Swarm und hält die Passwörter weiter in `.env` (Regel COMPOSE ist „kann“).
+- **Grund:** Regeln ENV-WURZEL/ENV-ORT; keine zweite Env-Datei neben der neuen. Compose bleibt als zweiter Weg (F4).
+
+## 2026-12-04 Geheimnisse als `DATABASE_URL_FILE` und `SMTP_PASS_FILE`
+
+- **Entscheidung:** Das Programm liest `DATABASE_URL` und `SMTP_PASS` wahlweise aus einer Datei (`*_FILE`); beides
+  zugleich ist ein Fehler. Im Swarm sind das die Secrets `<STACK>_database_url` und `<STACK>_smtp_pass`.
+- **Grund:** Regel SECRETS. Die ganze Datenbank-URL als ein Secret statt Host/Nutzer/Passwort einzeln: kleinste
+  Änderung am Programm, Host und TLS-Optionen (`?ssl-mode=required`) stehen mit im Secret.
+
+## 2026-12-04 Migration als Einmal-Job, `/health` und `/ready`
+
+- **Entscheidung:** `newsletter migrate` spielt die Migrationen unter der bestehenden Sperre
+  `GET_LOCK('migration:<db>')` ein; im Swarm migrieren die Repliken nicht selbst (`NEWSLETTER_MIGRATE_ON_START=aus`).
+  `/health` prüft nur den Prozess, `/ready` Datenbank und Schema (alle Migrationen dieses Abbilds eingespielt, neuere
+  stören nicht). `/healthz` bleibt als Alias von `/ready`; `newsletter healthcheck` prüft `/ready`. Ohne Swarm
+  (Compose, Tests) bleibt das Einspielen beim Start der Standard.
+- **Grund:** Regeln MIGRATION-JOB und HEALTH. Weil `/ready` neuere Migrationen duldet, startet beim Rückweg das
+  vorige Abbild gegen das neuere Schema (expand/contract); vorher brach `sqlx` den Start dann ab.
+
+## 2026-12-04 Eine Replik
+
+- **Entscheidung:** `NEWSLETTER_REPLICAS=1` als Standard, `order: start-first` beim Update.
+- **Grund:** Die Drosselung der Anmeldungen zählt im Prozessspeicher (Konzept, Abschnitt 6); mehrere Repliken
+  hätten je eigene Zähler. Der Versand ist per `GET_LOCK('versand:<db>')` und `SKIP LOCKED` gegen Doppelläufe
+  geschützt, daher ist die kurze Überlappung zweier Instanzen beim Update unschädlich.
+
+## 2026-12-04 Entscheidungen in dieser Datei statt `docs/adr/`
+
+- **Entscheidung:** ADRs stehen hier in `docs/entscheidungen.md`.
+- **Grund:** Pflege-Takt des Orchestrators (Lino 4.12.) verlangt diese Datei; die Regel ADR ist „soll“.
+
+## 2026-12-03 – Leser-IP nur über eingetragene Proxys
+
+Entscheidung: `X-Forwarded-For` zählt nur, wenn die Verbindung von einer Adresse aus
+`NEWSLETTER_TRUSTED_PROXIES` kommt (CIDR, IPv4/IPv6), und wird von rechts gelesen (`src/proxy.rs`). Die alte
+Schaltvariable `NEWSLETTER_TRUST_PROXY` bricht den Start ab.
+Grund: Ein einfacher Schalter hätte jedem Absender erlaubt, eine fremde IP in Drosselung und
+Einwilligungsnachweis vorzutäuschen.
+
+## 2026-12-04 – Weitergereichte Anmeldung über den Website-Server: derselbe Weg (Karte 3B2615AD)
+
+Entscheidung: Reicht der Server der Website die Anmeldung weiter, wird er mit seiner festen Adresse in
+`NEWSLETTER_TRUSTED_PROXIES` eingetragen und setzt `X-Forwarded-For`. Kein zweiter Mechanismus (etwa ein
+gemeinsames Geheimnis oder signierter Kopf). Ohne feste, eigene Adresse des Website-Servers gilt der Link auf
+`/anmelden`.
+Grund: Die Proxy-Liste löst das Problem schon fälschungssicher (eine Angabe zählt nur von eingetragenen
+Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
+`n2_weitergereichte_anmeldung_ueber_den_website_server`.
+
+## 2026-12-04 – Mailchimp-Import nimmt das Export-ZIP direkt (Karte 8511A5E2)
+
+- **ZIP in derselben Importlösung** (`import::zip_lesen`, genutzt von `import mailchimp --zip` und der Seite
+  *Import*), die Art folgt aus dem Dateinamen. Grund: Der Export kommt als ZIP; Entpacken und Zuordnen von Hand
+  ist eine Fehlerquelle.
+- **Kleiner eigener ZIP-Leser mit `flate2`** (war schon im Abhängigkeitsbaum) statt des Crates `zip`. Grund:
+  `zip` bringt mehrere neue Crates mit; gebraucht werden nur Inhaltsverzeichnis, Deflate und Prüfsumme.
+- **Unbekanntes CSV im ZIP bricht ab**, `nonsubscribed_…` und SMS werden genannt, aber nicht übernommen.
+  Grund: Nichts fehlt unbemerkt, und niemand wird ohne Anmeldung angeschrieben.
+- **`UNSUB_TIME`/`CLEAN_TIME` im Feld der Angemeldeten wird abgelehnt.** Grund: Sonst würden Abgemeldete wieder
+  angeschrieben.
+- **Der Assistent (`import_mailchimp`) bleibt bei einzelnen CSV-Dateien.** Grund: Für den ersten Versand
+  genügen Verwaltung und Unterkommando.
+
+## 2026-12-05 Abbild nur über die CI, Werte in `.env` mit Leerzeichen quotiert
+
+- **Entscheidung:** Das Abbild für GHCR kommt weiter nur aus `.github/workflows/image.yml` (je Plattform nativ
+  gebaut, Smoke, Swarm-Smoke, dann Push per Digest; Tags `sha-<kurz>` und `latest`). Kein zweiter Push vom Mac,
+  auch wenn ein Auftrag `:<kurz>` ohne Präfix nennt.
+- **Grund:** Der Weg ist seit dem 4.12. entschieden (Eintrag „Betrieb im Swarm“, Linos Antwort auf F1); `update.sh`
+  und die Deploy-Anleitung erwarten `sha-<kurz>`. Ein zweiter Weg hätte abweichende Tags und Abbilder ohne Smoke.
+- **Entscheidung:** Werte mit Leerzeichen stehen in `.env.example` in Anführungszeichen; ein Test liest die
+  Vorlage wie `update.sh` mit Bash ein.
+- **Grund:** Der Anmeldetext ohne Anführungszeichen ließ den Swarm-Smoke scheitern (Image-Lauf 47488431213) und
+  hätte `update.sh` auf dem Server ebenso abbrechen lassen.
 ## 2026-12-05 – Gesamtprobe als wiederholbares Skript mit Docker Compose
 
 Entscheidung: `make gesamtprobe` (`scripts/gesamtprobe.sh` + `.mjs`) spielt den Ablauf der Deploy-Anleitung gegen den
