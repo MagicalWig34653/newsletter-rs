@@ -21,7 +21,7 @@ case "$1 ${2:-}" in
   "info --format") echo "${STUB_MANAGER:-true}" ;;
   "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
-  "network inspect") [ "${STUB_PROXY:-ja}" = ja ] ;;
+  "network inspect") [ "${STUB_PROXY:-ja}" = ja ] || exit 1; echo "${STUB_PROXY_ART:-overlay/swarm}" ;;
   *) exit 0 ;;
 esac
 EOF
@@ -194,6 +194,9 @@ printf 'turnstile geheim 1\n' > "$WORK/turnstile"
 printf 'zu-kurz\n' > "$WORK/website-key-kurz"
 printf 'p@ss wort/1\n' > "$WORK/db-pw"
 
+H="$WORK/hilfe"; projekt "$H"
+pruefe "--help zeigt alle Optionen bis --yes" bash -c '"$1" "$2" --help | grep -qE -- "^ +--yes +nicht nachfragen"' _ "$B" "$H/deploy/swarm/setup.sh"
+pruefe "  und das Netz proxy" bash -c '"$1" "$2" --help | grep -q "Overlay-Netz proxy"' _ "$B" "$H/deploy/swarm/setup.sh"
 T="$WORK/trocken"; projekt "$T"; : > "$STUB_LOG"; find "$T" | sort > "$WORK/trocken.vorher"
 "$B" "$T/deploy/swarm/setup.sh" --dry-run "${EINGABE[@]}" > "$WORK/trocken.out" 2>&1; rc=$?
 pruefe "--dry-run: Exit 0" gleich "$rc" 0
@@ -237,6 +240,7 @@ pruefe "  Website-Schlüssel nie in .env oder Ausgabe" bash -c '! grep -q "websc
 pruefe "  update.sh erst als Trockenlauf" bash -c 'grep "^update.sh" "$1" | head -1 | grep -q -- "--dry-run.*--tag sha-aaaaaaa"' _ "$STUB_LOG"
 pruefe "  dann ausgerollt" bash -c 'grep "^update.sh" "$1" | sed -n 2p | grep -- "--tag sha-aaaaaaa" | grep -q -- "--yes"' _ "$STUB_LOG"
 pruefe "  nennt den nächsten Schritt (erster Verwalter)" enthaelt "$WORK/install.out" "benutzer anlegen"
+pruefe "  Netz proxy vorhanden: nicht neu angelegt" nicht grep -q 'network create' "$STUB_LOG"
 
 cp "$I/.env" "$WORK/env-install"; : > "$STUB_LOG"
 "$B" "$I/deploy/swarm/setup.sh" "${EINGABE[@]}" > "$WORK/nochmal.out" 2>&1; rc=$?
@@ -263,6 +267,26 @@ pruefe "ungültiger Absender: bricht ab" nicht gleich "$rc" 0
 pruefe "  keine .env" nicht test -e "$M/.env"
 STUB_MANAGER=false "$B" "$M/deploy/swarm/setup.sh" "${EINGABE[@]}" > "$WORK/manager.out" 2>&1 </dev/null; rc=$?
 pruefe "kein Swarm-Manager: bricht ab" nicht gleich "$rc" 0
+
+# Overlay-Netz proxy (Deploy-Anleitung, Swarm/Vorher): fehlt es, legt setup.sh es an; ein falsches Netz gleichen
+# Namens bricht ab, bevor etwas angelegt wird.
+P="$WORK/ohne-proxy"; projekt "$P"; : > "$STUB_LOG"
+STUB_PROXY=nein "$B" "$P/deploy/swarm/setup.sh" --dry-run "${EINGABE[@]}" > "$WORK/proxy-trocken.out" 2>&1 </dev/null; rc=$?
+pruefe "ohne Netz proxy, --dry-run: Exit 0" gleich "$rc" 0
+pruefe "  zeigt, dass proxy angelegt würde" enthaelt "$WORK/proxy-trocken.out" "[trocken] docker network create --driver overlay --attachable proxy"
+pruefe "  legt nichts an" nicht grep -q 'network create\|secret create' "$STUB_LOG"
+cp "$I/deploy/swarm/update.sh" "$P/deploy/swarm/update.sh"; : > "$STUB_LOG"
+STUB_PROXY=nein "$B" "$P/deploy/swarm/setup.sh" "${EINGABE[@]}" > "$WORK/proxy-neu.out" 2>&1 </dev/null; rc=$?
+pruefe "ohne Netz proxy: Exit 0" gleich "$rc" 0
+pruefe "  legt proxy als Overlay-Netz an" grep -q '^docker network create --driver overlay --attachable proxy$' "$STUB_LOG"
+pruefe "  vor dem Ausrollen" bash -c 'grep -n "network create\|^update.sh" "$1" | head -1 | grep -q "network create"' _ "$STUB_LOG"
+pruefe "  sagt, dass der zentrale Proxy an proxy hängen muss" enthaelt "$WORK/proxy-neu.out" "--network-add proxy"
+pruefe "  .env angelegt" test -e "$P/.env"
+F="$WORK/proxy-falsch"; projekt "$F"; : > "$STUB_LOG"
+STUB_PROXY_ART=bridge/local "$B" "$F/deploy/swarm/setup.sh" "${EINGABE[@]}" > "$WORK/proxy-falsch.out" 2>&1 </dev/null; rc=$?
+pruefe "Netz proxy ist kein Overlay-Netz: bricht ab" nicht gleich "$rc" 0
+pruefe "  Meldung nennt overlay und die Anleitung" bash -c 'grep -q "overlay" "$1" && grep -q "Swarm/Vorher" "$1"' _ "$WORK/proxy-falsch.out"
+pruefe "  keine .env, kein Secret, kein Netz" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create\|network create\|network rm" "$2"' _ "$F" "$STUB_LOG"
 
 # Ohne SMTP-Benutzer (z. B. Mailpit im Probelauf) braucht es kein Passwort; das Secret bekommt einen Platzhalter.
 O="$WORK/ohne-smtp"; projekt "$O"; cp "$I/deploy/swarm/update.sh" "$O/deploy/swarm/update.sh"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
