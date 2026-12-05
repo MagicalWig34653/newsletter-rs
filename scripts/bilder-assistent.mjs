@@ -25,6 +25,8 @@ const [smtpHost, smtpPort] = SMTP_ADDR.split(':');
 const env = {
   PATH: process.env.PATH,
   DATABASE_URL: DB_URL,
+  // Fester Testschlüssel; SMTP_* legen beim ersten Start den Mailserver an (einmalige Übernahme).
+  NEWSLETTER_ENCRYPTION_KEY: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
   NEWSLETTER_LISTEN: `127.0.0.1:${port}`,
   NEWSLETTER_PUBLIC_URL: BASE,
   NEWSLETTER_SENDER_NAME: 'Beispielpraxis',

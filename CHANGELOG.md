@@ -5,7 +5,20 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Wichtig beim Update
+- Neu ist der Schlüssel `NEWSLETTER_ENCRYPTION_KEY` (Swarm: Secret `<STACK>_encryption_key`, legt `update.sh` an;
+  Compose: in `.env` eintragen, `openssl rand -base64 32`). Ohne ihn startet das Programm nicht.
+- Der erste Start übernimmt `SMTP_*`, Absender und Grenzen einmalig als Standard-Mailserver. Im Swarm danach das
+  Passwort des Postausgangs in der Verwaltung unter „Mailserver“ eintragen und „Test-Mail an mich“ schicken; erst
+  dann `<STACK>_smtp_pass` löschen.
+
 ### Neu
+- *Verwaltung → Mailserver*: mehrere Mailserver mit Absender, Antwortadresse und Versandgrenzen anlegen, ändern,
+  löschen, zum Standard machen und mit „Test-Mail an mich“ prüfen (Recht „Mailserver einrichten“). Das Passwort
+  steht verschlüsselt in der Datenbank und wird nie angezeigt.
+- Jeder Newsletter wählt seinen Mailserver (*Versände → Test und Freigabe*); Vorgabe ist der Standard.
+- Grundlage für mehrere Mandanten: Tabelle `mandanten`, `mandant_id` an Kontakten, Newslettern, Gruppen, Fotos und
+  Protokoll (vorerst nur Mandant 1).
 - Der Mailchimp-Import nimmt das Export-ZIP direkt an (*Verwaltung → Import* und `import mailchimp --zip`);
   `UNSUB_TIME`/`CLEAN_TIME` im Feld der Angemeldeten wird abgelehnt.
 - *Verwaltung → Import* zeigt nach dem Probelauf Angemeldet, Abgemeldet und Bereinigt je in den Dateien, neu und
@@ -20,6 +33,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - `newsletter --version` nennt Version und Commit.
 
 ### Geändert
+- `setup.sh` fragt nur noch die Technik ab (keine Absender- und Postausgangs-Optionen mehr); Versandgrenzen und
+  Absendername gelten je Mailserver statt aus `NEWSLETTER_SEND_PER_*` und `NEWSLETTER_SENDER_NAME`.
 - Umgebungsdatei: `.env.example` im Wurzelordner statt `deploy/beispiel.env`; Compose liegt unter
   `deploy/compose/compose.yaml` und liest dieselbe `.env`.
 

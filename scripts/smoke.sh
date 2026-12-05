@@ -64,9 +64,11 @@ log "MariaDB und Mailpit (Test-Mailserver) bereit"
 
 PORT=$(frei)
 BASE=http://127.0.0.1:$PORT
+# SMTP_* legen beim ersten Start einmalig den Mailserver an (Übernahme); danach gilt die Verwaltung.
 docker run -d --name "$APP" --platform "$PLATTFORM" --network "$NETZ" -p "127.0.0.1:$PORT:8080" \
   -e DATABASE_URL="mysql://newsletter:$DB_PW@db:3306/newsletter" \
   -e NEWSLETTER_PUBLIC_URL="$BASE" -e NEWSLETTER_SENDER_NAME=Beispielpraxis \
+  -e NEWSLETTER_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
   -e SMTP_HOST=mailpit -e SMTP_PORT=1025 -e SMTP_TLS=none -e SMTP_FROM=newsletter@example.test \
   "$ABBILD" >/dev/null
 # Unter Emulation (fremde Architektur) startet das Programm langsamer.

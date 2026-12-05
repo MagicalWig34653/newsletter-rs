@@ -95,6 +95,17 @@ wait_ready() { # bis alle Repliken mit dem Ziel-Abbild laufen und gesund sind (H
   fail "${STACK}_app: nach 10 Minuten nicht bereit (docker service ps ${STACK}_app)"
 }
 
+# Schlüssel der Mailserver-Passwörter: fehlt beim Update vom Stand ohne Mailserver-Verwaltung; einmal erzeugen.
+# Nie ersetzen: ein neuer Schlüssel macht die gespeicherten Passwörter unlesbar.
+schluessel_sicherstellen() {
+  local s="${STACK}_encryption_key"
+  docker secret inspect "$s" >/dev/null 2>&1 && return 0
+  step "Secret $s fehlt (Update vom alten Stand): wird einmal neu erzeugt (openssl rand -base64 32)"
+  if [[ $DRY == 1 ]]; then echo "    [trocken] docker secret create $s - (Wert über stdin)"; return; fi
+  command -v openssl >/dev/null || fail "openssl fehlt (für das Secret $s)"
+  openssl rand -base64 32 | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
+}
+
 deploy_stack() {
   run docker stack deploy --detach=true --with-registry-auth --prune -c "$SCRIPT_DIR/stack.yaml" "$STACK"
   step "Bereitschaft prüfen (/ready über den Healthcheck)"
@@ -132,6 +143,7 @@ if [[ $REDEPLOY == 1 ]]; then
   fest "$CUR" || fail "kein fester NEWSLETTER_IMAGE_TAG in $ENV_FILE: erst installieren (setup.sh bzw. update.sh --tag)"
   step "Neu ausrollen: $IMAGE:$CUR mit den Werten aus $ENV_FILE (ohne Migration)"
   confirm "Stack $STACK mit den aktuellen Werten neu ausrollen?"
+  schluessel_sicherstellen
   if [[ $DRY == 1 ]]; then deploy_stack; step "fertig (Trockenlauf)"; exit 0; fi
   dienst_da "${STACK}_app" || fail "${STACK}_app läuft nicht: erst installieren (setup.sh bzw. update.sh --tag)"
   alt_vorlage="$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")"
@@ -216,6 +228,7 @@ fi
 set_env NEWSLETTER_IMAGE_TAG "$TAG"
 export NEWSLETTER_IMAGE_TAG="$TAG"
 
+schluessel_sicherstellen
 if [[ $DRY == 0 ]] && ! dienst_da "${STACK}_migrate"; then
   # Erstinstallation: Dienste und Netz anlegen; die App meldet bis zur Migration nicht bereit.
   step "Erstinstallation: Stack $STACK anlegen"
