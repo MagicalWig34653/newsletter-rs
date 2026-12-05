@@ -11,9 +11,9 @@ Dieses Protokoll zeigt, dass die Schritte darin auf dem Stand von `main` funktio
 
 | | |
 |---|---|
-| Geprobtes Programm | `main` **`eb85393`** (enthält PR #11 bis #19, `setup.sh`/`settings.sh`, PHP-Bibliothek, Swarm-Host-Port). Alle Bilder in diesem Protokoll gehören zu diesem Lauf. Ältere Bilder (Stände `b7ae6f0`, `355aec3`) sind überholt |
-| Abbild | `ghcr.io/magicalwig34653/newsletter-rs:sha-eb85393` aus GHCR (von der CI gebaut), `linux/arm64`, Digest `sha256:f06190cfff08629d76ea6eaf1786e863ba45b9f21fdf10002e1d8e7e9dd67fdd` |
-| Skripte | Zweig `k5/gesamtprobe-stufe1` (enthält `main` `eb85393`, am Programm nichts geändert); `make gesamtprobe` ohne Angabe nimmt den Tag von `origin/main` |
+| Geprobtes Programm | `main` **`74dc8c6`** (enthält PR #11 bis #19, `setup.sh`/`settings.sh`, PHP-Bibliothek, Swarm-Host-Port und die überarbeitete Verwaltungsoberfläche). Alle Bilder in diesem Protokoll gehören zu diesem Lauf. Ältere Bilder (Stände `b7ae6f0`, `355aec3`, `eb85393`) sind überholt |
+| Abbild | `ghcr.io/magicalwig34653/newsletter-rs:sha-74dc8c6` aus GHCR (von der CI gebaut), `linux/arm64`, Digest `sha256:4c56875e9fee4f83f4af81204ace42318b8a175bbb7e94ecfbd4df66df3e7c50` |
+| Skripte | Zweig `k5/gesamtprobe-stufe1` (enthält `main` `74dc8c6`, am Programm nichts geändert); `make gesamtprobe` ohne Angabe nimmt den Tag von `origin/main` |
 | Betriebsdateien | `deploy/compose/compose.yaml` und `.env` nach `.env.example`; abweichend nur Mailpit statt Postausgang, Versandtakt 4 je Minute, Docker-Netze als vertrauenswürdiger Proxy |
 | Mitschnitt | [`abnahme/gesamtprobe-ablauf.md`](abnahme/gesamtprobe-ablauf.md) (Zeiten, Zahlen, Assistenten-Gespräch wörtlich) |
 
@@ -32,7 +32,7 @@ Dieses Protokoll zeigt, dass die Schritte darin auf dem Stand von `main` funktio
 
 ## Ergebnis
 
-Alle Schritte grün (Lauf 05.12.2026 auf `eb85393`, 156 s). Mitschnitt: [`abnahme/gesamtprobe-ablauf.md`](abnahme/gesamtprobe-ablauf.md).
+Alle Schritte grün (Lauf 05.12.2026 auf `74dc8c6`, 150 s). Mitschnitt: [`abnahme/gesamtprobe-ablauf.md`](abnahme/gesamtprobe-ablauf.md).
 
 1. Stack gesund (`/health`, `/ready`), Log ohne Warnung zu Passkeys.
 2. Erster Verwalter per Einrichtungslink (60 Minuten, einmalig; zweites Öffnen wird abgewiesen), Passkey, Abmelden/Anmelden.
@@ -70,10 +70,10 @@ Passkey.
 ![ZIP nicht erkannt](bilder/gesamtprobe/33-import-fehler.png)
 
 *30–33.* Hier prüfen: Das ZIP wird unentpackt gewählt; der Probelauf sagt „Es wurde nichts gespeichert“ und zeigt je
-Status die Zahlen (13 gelesen, 12 neu: 9 angemeldet, 2 abgemeldet, 1 bereinigt) sowie „Nicht übernommen“ (nonsubscribed,
+Status die Zahlen (13 gelesen, 12 neu: 9 angemeldet, 2 abgemeldet, 1 „Nicht mehr erreichbar“; 1 doppelt, 0 übersprungen) sowie „Nicht übernommen“ (nonsubscribed,
 SMS); nach „Import ausführen“ steht „Import ausgeführt und gespeichert.“ in Grün. Die Zahlen müssen am Montag zu den
-Notizen aus Mailchimp passen. Nach dem Probelauf sind „Probelauf“ und „Import ausführen“ beide aktiv (Bild 31, auch Handy und dunkel); erst nach dem Import
-sind beide gesperrt (Bild 32). Das ZIP mit unbekannter Datei bricht mit verständlicher Meldung ab.
+Notizen aus Mailchimp passen. Nach dem Probelauf sind „Probelauf“ und „Import ausführen“ beide aktiv (Bild 31, auch Handy und dunkel); nach dem Import
+ist „Import ausführen“ abgedunkelt und ein Hinweis nennt, dass dafür ein neuer Probelauf nötig ist (Bild 32). Das ZIP mit unbekannter Datei bricht mit verständlicher Meldung ab.
 
 ### Leserseiten (Desktop hell, dunkel, Handy)
 
