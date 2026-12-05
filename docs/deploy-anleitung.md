@@ -325,8 +325,16 @@ Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
 
 ### Vorher
 
-- Swarm-Knoten mit Overlay-Netz `proxy` (zentraler Proxy mit TLS, leitet auf Port 8080 des Dienstes
-  `newsletter_app`) und Zugriff auf `ghcr.io` (`docker login ghcr.io`, solange das Paket privat ist).
+- Swarm-Manager mit Zugriff auf `ghcr.io` (`docker login ghcr.io`, solange das Paket privat ist).
+- Overlay-Netz `proxy` für den zentralen Proxy (TLS, leitet auf Port 8080 des Dienstes `newsletter_app`).
+  Nachsehen: `docker network inspect proxy --format '{{.Driver}}/{{.Scope}}'` ergibt `overlay/swarm`.
+  - **Fehlt das Netz**, legt `setup.sh` es mit an (`docker network create --driver overlay --attachable proxy`;
+    der Trockenlauf zeigt das vorher). Danach den zentralen Proxy anschließen, sonst erreicht ihn der Newsletter
+    nicht: `docker service update --network-add proxy <Dienst des Proxys>` (läuft der Proxy mit Compose, das Netz
+    dort als `external` eintragen).
+  - **Gibt es ein Netz `proxy`, aber kein Overlay-Netz** (z. B. `bridge/local`), bricht `setup.sh` ab, ohne etwas
+    anzulegen. Prüfen, wer es benutzt (`docker network inspect proxy`). Wird es nicht gebraucht:
+    `docker network rm proxy` und `setup.sh` erneut aufrufen.
 - Externe MariaDB: Datenbank und Nutzer anlegen, z. B.
   `CREATE DATABASE newsletter; CREATE USER 'newsletter'@'%' IDENTIFIED BY '<passwort>'; GRANT ALL ON newsletter.* TO 'newsletter'@'%';`
 - Die Punkte aus „Vorher klären“ oben (Adresse, Postausgang, Absender, Prüfadressen).
@@ -369,6 +377,7 @@ Passkey, 60 Minuten gültig); ohne sie nennt `setup.sh` den Befehl als nächsten
 Handweg (gleiches Ergebnis, nur wenn `setup.sh` nicht passt):
 
 ```sh
+docker network inspect proxy >/dev/null 2>&1 || docker network create --driver overlay --attachable proxy
 cp .env.example .env && chmod 600 .env       # Werte setzen; Werte mit Leerzeichen in Anführungszeichen
 printf '%s' 'mysql://newsletter:<passwort>@<db-host>:3306/newsletter' | docker secret create newsletter_database_url -
 printf '%s' '<smtp-passwort>' | docker secret create newsletter_smtp_pass -

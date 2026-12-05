@@ -6,12 +6,13 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 ## Voraussetzungen
 
 - Docker Swarm mit Overlay-Netz `proxy` und zentralem Proxy (TLS 1.3, X25519MLKEM768), der auf Port 8080 leitet.
+  Fehlt `proxy`, legt `setup.sh` es an (overlay, attachable); der zentrale Proxy muss danach daran hängen.
 - MariaDB (extern, möglichst mit TLS), Datenbank und Benutzer angelegt.
 - Postausgang mit SPF und DKIM für die Absenderdomain.
 
 ## Erstinstallation und Einstellungen
 
-- Erstinstallation: `deploy/swarm/setup.sh` (fragt die Werte ab, legt `.env` mit Modus 0600 und beide Secrets an,
+- Erstinstallation: `deploy/swarm/setup.sh` (fragt die Werte ab, legt `.env` mit Modus 0600, die Secrets und bei Bedarf das Netz `proxy` an,
   rollt mit `update.sh` aus). Erst `--dry-run`; vorhandene `.env` oder Secrets bleiben unangetastet.
 - Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, prüfen mit `--check`. Vor
   jedem Speichern entsteht `.env.bak.JJJJMMTT-HHMMSS`. Wirksam erst nach `deploy/swarm/update.sh --redeploy`
