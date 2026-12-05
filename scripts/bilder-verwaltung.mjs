@@ -301,6 +301,7 @@ for (const modus of Object.keys(modi)) {
       ['versand-laeuft', `/versaende/${v3.id}`, 'Grippeimpfung ab sofort'],
       ['versand-angehalten', `/versaende/${v4.id}`, 'Urlaub im Februar'],
       ['versand-bericht', `/versaende/${v1.id}`, 'Neuigkeiten im Dezember'],
+      ['import', '/import', 'Import'],
       ['personen', '/personen', 'Personen & Rechte'],
       ['gruppen', '/personen/gruppen', 'Personen & Rechte'],
       ['protokoll', '/personen/protokoll', 'Personen & Rechte'],
