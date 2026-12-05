@@ -316,7 +316,7 @@ echo "== stack.yaml"
 SY="$QUELLE/deploy/swarm/stack.yaml"
 # Ein Fehler im YAML zeigt sich sonst erst beim docker stack deploy (Swarm-Smoke); Ruby ist auf macOS und den
 # GitHub-Runnern vorhanden.
-pruefe "gültiges YAML" ruby -ryaml -e 'YAML.load_file(ARGV[0])' "$SY"
+pruefe "gültiges YAML" ruby -ryaml -e 'YAML.parse_file(ARGV[0])' "$SY"
 pruefe "kein externes Netz (setup.sh braucht kein vorhandenes Netz)" bash -c '! sed -n "/^networks:/,/^[a-z]/p" "$1" | grep -q external' _ "$SY"
 pruefe "App veröffentlicht 8080 auf NEWSLETTER_SWARM_PORT (Standard 38090)" \
   bash -c 'grep -A1 -- "- target: 8080" "$1" | grep -qF "published: \${NEWSLETTER_SWARM_PORT:-38090}"' _ "$SY"
