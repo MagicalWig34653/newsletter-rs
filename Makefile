@@ -31,11 +31,12 @@ bilder-verwaltung: frontend
 bilder-assistent: frontend
 	scripts/bilder-assistent.sh
 
-# Gesamtprobe der ersten Stufe mit Docker Compose (Programm, MariaDB, Mailpit): Bilder nach
-# docs/bilder/gesamtprobe/, Mitschnitt nach docs/abnahme/gesamtprobe-ablauf.md. Baut vorher das Abbild für den Host.
+# Gesamtprobe der ersten Stufe mit Docker Compose (deploy/compose/compose.yaml, MariaDB, Mailpit) und dem CI-Abbild
+# aus GHCR: Bilder nach docs/bilder/gesamtprobe/, Mitschnitt nach docs/abnahme/gesamtprobe-ablauf.md.
+# Anderer Stand: make gesamtprobe GESAMTPROBE_TAG=sha-<kurz>
+GESAMTPROBE_TAG ?=
 gesamtprobe:
-	docker build -t newsletter-rs:gesamtprobe .
-	scripts/gesamtprobe.sh newsletter-rs:gesamtprobe
+	scripts/gesamtprobe.sh $(GESAMTPROBE_TAG)
 
 # Multi-Arch-Build ohne Push.
 image:

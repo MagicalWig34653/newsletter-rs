@@ -7,11 +7,12 @@ import { chromium } from './node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdirSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-const { BASE, MAILPIT_API: API, MAILPIT_UI: UI, IMPORT_DIR, COMPOSE_ENV, COMPOSE_OVERRIDE, COMPOSE_DATEI, ROOT } = process.env;
+const { BASE, MAILPIT_API: API, MAILPIT_UI: UI, IMPORT_DIR, COMPOSE_ENV, COMPOSE_DATEI, ROOT, STAND } = process.env;
 const BILDER = join(ROOT, 'docs/bilder/gesamtprobe');
+rmSync(BILDER, { recursive: true, force: true }); // keine Bilder älterer Läufe stehen lassen
 mkdirSync(BILDER, { recursive: true });
 const PRO_MINUTE = Number(process.env.GESAMTPROBE_PRO_MINUTE || 4);
 const PRUEFER = 'pruefer@example.test';
@@ -37,7 +38,7 @@ const log = (...z) => {
 const stand = {}; // Zahlen für das Protokoll
 
 // ---------------------------------------------------------------- Hilfen
-const C = (...a) => execFileSync('docker', ['compose', '--env-file', COMPOSE_ENV, '-f', COMPOSE_DATEI, '-f', COMPOSE_OVERRIDE, ...a], { encoding: 'utf8' });
+const C = (...a) => execFileSync('docker', ['compose', '--env-file', COMPOSE_ENV, '-f', COMPOSE_DATEI, ...a], { encoding: 'utf8' });
 const sql = (q) => C('exec', '-T', 'db', 'sh', '-c', `exec mariadb -N -B -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE" -e "${q}"`).trim();
 
 async function alleMails(abfrage) {
@@ -96,16 +97,19 @@ async function bild(p, name, opt = {}) {
   await p.screenshot({ path: join(BILDER, `${name}.png`), ...opt });
 }
 async function nav(p, name) {
+  const knopf = p.getByRole('button', { name: 'Navigation öffnen' });
+  if (await knopf.isVisible()) await knopf.click();
   await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name, exact: true }).click();
 }
 
 // ---------------------------------------------------------------- 0. Stack
+log(`Stand: ${STAND}`);
 log('Stack läuft:', C('ps', '--format', '{{.Service}}={{.Health}}').trim().split('\n').join(', '));
-assert.equal((await fetch(`${BASE}/healthz`)).status, 200);
+for (const pfad of ['/health', '/ready']) assert.equal((await fetch(`${BASE}${pfad}`)).status, 200, pfad);
 const start = C('logs', 'app');
 assert.ok(!start.includes('Passkeys sind aus'), 'Passkeys sind aus:\n' + start);
 assert.ok(start.includes('MCP-Endpunkt'), 'MCP-Endpunkt fehlt im Log:\n' + start);
-log('Programm meldet im Log den MCP-Endpunkt und keine Warnung zu Passkeys; /healthz 200.');
+log('Programm meldet im Log den MCP-Endpunkt und keine Warnung zu Passkeys; /health und /ready 200.');
 
 // ---------------------------------------------------------------- 1. Erster Verwalter
 const ausgabe = C('exec', '-T', 'app', '/usr/local/bin/newsletter', 'benutzer', 'anlegen', '--email', CHEF, '--name', 'Leitung').trim();
@@ -209,62 +213,130 @@ for (const n of ['entwurf_speichern', 'test_mail_senden', 'freigeben', 'anhalten
 }
 log(`Assistent per OAuth verbunden (Passkey bestätigt); Werkzeuge: ${werkzeuge.join(', ')}.`);
 
-// ---------------------------------------------------------------- 3. Import eines Mailchimp-Beispielexports
-const kopfAn = 'Email Address,First Name,Last Name,MEMBER_RATING,OPTIN_TIME,OPTIN_IP,CONFIRM_TIME,CONFIRM_IP,LATITUDE,LONGITUDE,GMTOFF,DSTOFF,TIMEZONE,CC,REGION,LAST_CHANGED,LEID,EUID,NOTES,TAGS';
+// ---------------------------------------------------------------- 3. Import des Mailchimp-Exports (ZIP) über die Verwaltung
+// Ein erfundener Export, so aufgebaut wie der von Mailchimp: ein ZIP mit je einer CSV je Status, nicht entpackt hochgeladen.
+const kopf = 'Email Address,Vorname,Nachname,Straße,Geburtstag,MEMBER_RATING,OPTIN_TIME,OPTIN_IP,CONFIRM_TIME,CONFIRM_IP,LATITUDE,LONGITUDE,GMTOFF,DSTOFF,TIMEZONE,CC,REGION,LAST_CHANGED';
+const hinten = 'LEID,EUID,NOTES,TAGS';
 const namen = ['anna', 'bert', 'clara', 'dieter', 'elke', 'florian', 'gerda', 'hannes'];
-const zeilenAn = namen.map((n, i) => `probe-${n}@example.test,${n[0].toUpperCase()}${n.slice(1)},Beispiel,2,2024-0${(i % 9) + 1}-01 12:00:00,192.0.2.${10 + i},2024-0${(i % 9) + 1}-01 12:05:00,192.0.2.${10 + i},,,,,,DE,,2025-01-01 00:00:00,${i},x${i},,`);
-zeilenAn.push(` PROBE-Anna@Example.test ,Anna,Beispiel,2,2025-01-01 00:00:00,192.0.2.30,2025-01-01 00:01:00,192.0.2.30,,,,,,DE,,2025-01-01 00:00:00,20,x20,,`); // Duplikat mit Leerzeichen und Großschreibung
-zeilenAn.push('probe-ohne-bestaetigung@example.test,Otto,Beispiel,2,2024-02-01 08:00:00,192.0.2.31,,,,,,,,DE,,2025-01-01 00:00:00,21,x21,,');
-const dateien = {
-  'angemeldet.csv': '﻿' + [kopfAn, ...zeilenAn].join('\n') + '\n',
-  'abgemeldet.csv': ['Email Address,First Name,OPTIN_TIME,OPTIN_IP,CONFIRM_TIME,CONFIRM_IP,LEID,EUID,NOTES,TAGS,UNSUB_TIME,UNSUB_CAMPAIGN_TITLE,UNSUB_CAMPAIGN_ID,UNSUB_REASON,UNSUB_REASON_OTHER',
-    'probe-abgemeldet1@example.test,Dora,2023-05-01 10:00:00,,2023-05-01 10:01:00,,30,d,,,2025-02-01 10:00:00,Neuigkeiten Februar,c1,NORMAL,',
-    'probe-abgemeldet2@example.test,Emil,2022-01-01 10:00:00,,2022-01-01 10:01:00,,31,e,,,2025-03-01 10:00:00,Neuigkeiten März,c2,OTHER,zu oft'].join('\n') + '\n',
-  'bereinigt.csv': ['Email Address,First Name,OPTIN_TIME,CONFIRM_TIME,LEID,EUID,CLEAN_TIME,CLEAN_CAMPAIGN_TITLE,CLEAN_CAMPAIGN_ID',
-    'probe-bereinigt@example.test,Frieda,2021-01-01 10:00:00,2021-01-01 10:01:00,32,f,2025-05-01 10:00:00,Neuigkeiten Mai,c4'].join('\n') + '\n',
+const reihe = (email, vor, opt, conf, ip, mitte = '') =>
+  `${email},${vor},Beispiel,,,2,${opt},${ip},${conf},${ip},,,,,,DE,,2026-01-05 08:00:00${mitte},1,abc123,,`;
+const angemeldet = namen.map((n, i) => reihe(`probe-${n}@example.test`, n[0].toUpperCase() + n.slice(1), `2024-0${(i % 9) + 1}-01 12:00:00`, `2024-0${(i % 9) + 1}-01 12:05:00`, `192.0.2.${10 + i}`));
+angemeldet.push(reihe(' PROBE-Anna@Example.test ', 'Anna', '2025-01-01 00:00:00', '2025-01-01 00:01:00', '192.0.2.30')); // Duplikat mit Leerzeichen und Großschreibung
+angemeldet.push(reihe('probe-ohne-bestaetigung@example.test', 'Otto', '2024-02-01 08:00:00', '', '192.0.2.31')); // Anmeldung ohne Bestätigungszeit
+const exportOrdner = join(IMPORT_DIR, 'export');
+mkdirSync(join(exportOrdner, 'SMS'), { recursive: true });
+const exportId = 'f1e2d3c4b5';
+const csv = {
+  [`subscribed_email_audience_export_${exportId}.csv`]: [`${kopf},${hinten}`, ...angemeldet],
+  [`unsubscribed_email_audience_export_${exportId}.csv`]: [`${kopf},UNSUB_TIME,UNSUB_CAMPAIGN_TITLE,UNSUB_CAMPAIGN_ID,UNSUB_REASON,UNSUB_REASON_OTHER,${hinten}`,
+    reihe('probe-abgemeldet1@example.test', 'Dora', '2023-05-01 10:00:00', '2023-05-01 10:01:00', '192.0.2.40', ',2025-02-01 10:00:00,,,NORMAL,'),
+    reihe('probe-abgemeldet2@example.test', 'Emil', '2022-01-01 10:00:00', '2022-01-01 10:01:00', '192.0.2.41', ',2025-03-01 10:00:00,,,OTHER,zu oft')],
+  [`cleaned_email_audience_export_${exportId}.csv`]: [`${kopf},CLEAN_TIME,CLEAN_CAMPAIGN_TITLE,CLEAN_CAMPAIGN_ID,${hinten}`,
+    reihe('probe-bereinigt@example.test', 'Frieda', '2021-01-01 10:00:00', '2021-01-01 10:01:00', '192.0.2.42', ',2025-05-01 10:00:00,,')],
+  [`nonsubscribed_email_audience_export_${exportId}.csv`]: [`${kopf},${hinten}`, reihe('probe-nie@example.test', 'Nie', '', '', '192.0.2.43')],
+  'SMS/sms_audience_export.csv': ['Source,SMS Phone Number'],
 };
-for (const [n, inhalt] of Object.entries(dateien)) {
-  writeFileSync(join(IMPORT_DIR, n), inhalt);
-  chmodSync(join(IMPORT_DIR, n), 0o644);
+for (const [n, z] of Object.entries(csv)) writeFileSync(join(exportOrdner, n), '﻿' + z.join('\n') + '\n');
+const ZIP = join(IMPORT_DIR, 'mailchimp.zip');
+execFileSync('zip', ['-q', '-r', ZIP, ...Object.keys(csv)], { cwd: exportOrdner });
+chmodSync(ZIP, 0o644);
+const UNBEKANNT = join(ROOT, 'tests/fixtures/mailchimp/audience_export_unbekannt.zip');
+
+async function importSeite(schema, breite, hoehe) {
+  const p = await chefSeite(schema, breite, hoehe);
+  await nav(p, 'Import');
+  await p.getByLabel('ZIP-Datei aus Mailchimp').waitFor();
+  return p;
 }
-sagt('Importiere bitte die Mailchimp-Dateien angemeldet.csv, abgemeldet.csv und bereinigt.csv (Zeitzone Europe/Berlin).');
-const dateiArgs = { angemeldet: 'angemeldet.csv', abgemeldet: 'abgemeldet.csv', bereinigt: 'bereinigt.csv', zeitzone: 'Europe/Berlin' };
-const probe = await werkzeug('import_mailchimp', dateiArgs);
+async function probelauf(p) {
+  await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles(ZIP);
+  await p.getByRole('button', { name: 'Probelauf' }).click();
+  await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
+}
+// Probelauf auf dem Handy und dunkel (speichert nichts), danach der volle Ablauf hell am Rechner.
+{
+  const p = await importSeite('light', 390, 844);
+  await probelauf(p);
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 390, 'Import am Handy ohne Querscrollen');
+  await bild(p, '31-import-probelauf-handy', { fullPage: true });
+  await p.sichern();
+  await p.context().close();
+}
+{
+  const p = await importSeite('dark', 1280, 900);
+  await probelauf(p);
+  await bild(p, '31-import-probelauf-dunkel', { fullPage: true });
+  await p.sichern();
+  await p.context().close();
+}
 assert.equal(sql('SELECT COUNT(*) FROM contacts'), '0', 'Probelauf speichert nichts');
-const code = probe?.ausfuehren_code ?? (gespraech.join('\n').match(/Code[^\d]{0,40}(\d{4,})/) ?? [])[1];
-assert.ok(code, 'kein Code im Probelauf: ' + JSON.stringify(probe));
-sagt('Das passt, bitte speichern.');
-await werkzeug('import_mailchimp', { ...dateiArgs, ausfuehren_code: String(code) });
+{
+  const p = await importSeite('light', 1280, 900);
+  await bild(p, '30-import-leer', { fullPage: true });
+  await probelauf(p);
+  stand.probelauf = await p.locator('main').innerText();
+  await bild(p, '31-import-probelauf', { fullPage: true });
+  await p.getByRole('button', { name: 'Import ausführen' }).click();
+  await p.getByText('Import ausgeführt und gespeichert.').waitFor();
+  await bild(p, '32-import-erfolg', { fullPage: true });
+  await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles(UNBEKANNT);
+  await p.getByRole('button', { name: 'Probelauf' }).click();
+  await p.getByText('keiner Art zuzuordnen').waitFor();
+  await bild(p, '33-import-fehler', { fullPage: true });
+  await p.sichern();
+  await p.context().close();
+}
 stand.importiert = sql('SELECT status, COUNT(*) FROM contacts GROUP BY status ORDER BY status').replace(/\t/g, '=').split('\n').join(', ');
-log('Import mit Probelauf (nichts gespeichert) und danach mit Code gespeichert. Kontakte nach Status:', stand.importiert);
-assert.equal(sql("SELECT COUNT(*) FROM contacts WHERE status='subscribed'"), String(namen.length + 1), 'angemeldet: 8 + 1 ohne Bestätigungszeit (Duplikat zählt einmal)');
+assert.equal(stand.importiert, 'cleaned=1, subscribed=9, unsubscribed=2');
+assert.match(stand.probelauf, /Nicht übernommen/);
+assert.match(stand.probelauf, /nonsubscribed_email_audience_export_f1e2d3c4b5\.csv/);
+log('Import über Verwaltung → Import (Weg A): ZIP nicht entpackt gewählt, Probelauf (nichts gespeichert, Seite zeigt je Status die Zahlen, „Nicht übernommen“ nennt nonsubscribed und SMS), danach gespeichert; ein ZIP mit unbekannter Datei bricht mit Meldung ab. Kontakte nach Status:', stand.importiert);
+// Weg B auf dem Server (nur Compose): Unterkommando im Container; der zweite Probelauf nach dem Import zeigt 0 neu, 0 geändert.
+const wegB = C('run', '--rm', '--no-deps', '-v', `${IMPORT_DIR}:/import:ro`, 'app', 'import', 'mailchimp', '--zip', '/import/mailchimp.zip', '--zeitzone', 'Europe/Berlin');
+stand.wegB = wegB.trim();
+assert.match(wegB, /Trockenlauf/);
+assert.match(wegB, /Neu angelegt:\s*0\b/);
+log('Weg B (`C run … app import mailchimp --zip`): zweiter Probelauf nach dem Import meldet Trockenlauf, neu angelegt 0.');
 
 // ---------------------------------------------------------------- 4. Anmeldung, Bestätigung, Abmeldung über die Website
-const leser = ['lena', 'moritz', 'nora', 'oskar'].map((n) => `web-${n}@example.test`);
+// Je Leser eigene Leser-IP (X-Forwarded-For vom Proxy, wie auf dem Server). Die Leserseiten werden am Rechner hell,
+// am Rechner dunkel und auf dem Handy (390 px) aufgenommen.
+const leser = ['lena', 'moritz', 'nora', 'oskar', 'paula'].map((n) => `web-${n}@example.test`);
 const ipVon = (i) => `198.51.100.${40 + i}`;
-{
-  const p = await neueSeite();
+async function anmeldenImBrowser(email, schema, breite, hoehe, name, mitAbmelden = false) {
+  const p = await neueSeite(schema, breite, hoehe);
   await p.goto(`${BASE}/anmelden?quelle=gesamtprobe`);
   await p.getByRole('heading', { level: 1, name: 'Newsletter', exact: true }).waitFor();
-  await p.fill('#email', leser[0]);
+  await p.fill('#email', email);
   await p.click('#einwilligung');
-  await bild(p, '04-anmelden-ausgefuellt');
+  await bild(p, `04-anmelden-ausgefuellt${name}`);
   await p.click('button[type=submit]');
   await p.locator('h1').filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
-  await bild(p, '05-anmelden-danke');
-  const l = link(await mail(leser[0], 'Bitte bestätigen Sie'), '/bestaetigen');
+  await bild(p, `05-anmelden-danke${name}`);
+  const l = link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen');
   assert.ok(l.startsWith(BASE), `Link zeigt nicht auf die öffentliche Adresse: ${l}`);
   await p.goto(l);
   await p.locator('h1').filter({ hasText: 'Anmeldung bestätigen' }).waitFor();
-  await bild(p, '06-bestaetigen');
+  await bild(p, `06-bestaetigen${name}`);
   await p.click('button[type=submit]');
   await p.locator('h1').filter({ hasText: 'Sie sind angemeldet' }).waitFor();
-  await bild(p, '07-bestaetigt');
+  await bild(p, `07-bestaetigt${name}`);
+  if (mitAbmelden) {
+    await p.goto(link(await mail(email, 'Willkommen'), '/abmelden'));
+    await p.locator('h1').filter({ hasText: 'Newsletter abbestellen' }).waitFor();
+    await bild(p, `08-abmelden${name}`);
+    await p.click('button[type=submit]');
+    await p.locator('h1').filter({ hasText: 'Sie sind abgemeldet' }).waitFor();
+    await bild(p, `09-abgemeldet${name}`);
+  }
   await p.context().close();
 }
-// Weitere Leser über die Endpunkte, jeder mit eigener Leser-IP (X-Forwarded-For vom Proxy).
-for (const [i, email] of leser.entries()) {
-  if (i === 0) continue;
+await anmeldenImBrowser(leser[0], 'light', 1280, 800, '');
+await anmeldenImBrowser(leser[3], 'dark', 1280, 800, '-dunkel');
+await anmeldenImBrowser(leser[4], 'light', 390, 844, '-handy', true);
+// Weitere Leser über die Endpunkte.
+for (const i of [1, 2]) {
+  const email = leser[i];
   const h = { 'content-type': 'application/json', origin: BASE, 'x-forwarded-for': ipVon(i) };
   const a = await fetch(`${BASE}/api/anmelden`, { method: 'POST', headers: h, body: JSON.stringify({ email, einwilligung: true, quelle: 'gesamtprobe' }) });
   assert.equal(a.status, 200, `anmelden ${email}: ${await a.text()}`);
@@ -273,18 +345,17 @@ for (const [i, email] of leser.entries()) {
   assert.equal(b.status, 200, `bestätigen ${email}: ${await b.text()}`);
 }
 for (const e of leser) await mail(e, 'Willkommen');
-log(`${leser.length} Leser über /api/anmelden und /api/bestaetigen angemeldet; Willkommens-Mails liegen in Mailpit.`);
-// Leser-IP (Deploy-Anleitung, Schritt 5.4): bei den Endpunkt-Anmeldungen steht die weitergegebene IP, nicht die des Proxys.
+log(`${leser.length} Leser angemeldet und bestätigt (3 über die Seite am Rechner hell, dunkel und auf dem Handy, 2 über /api/anmelden und /api/bestaetigen); Willkommens-Mails liegen in Mailpit.`);
+// Leser-IP (Anleitung, Schritt 5): bei den Endpunkt-Anmeldungen steht die weitergegebene IP, nicht die des Proxys.
 const ips = sql(`SELECT email, signup_ip FROM contacts WHERE email LIKE 'web-%' ORDER BY email`).split('\n').map((z) => z.split('\t'));
 stand.ips = ips.map(([e, ip]) => `${e}=${ip}`).join(', ');
-for (const [i, e] of leser.entries()) if (i > 0) assert.equal(ips.find(([x]) => x === e)[1], ipVon(i), `Leser-IP von ${e}`);
-log('Leser-IP gespeichert wie vom Proxy gemeldet:', stand.ips);
+for (const i of [1, 2]) assert.equal(ips.find(([x]) => x === leser[i])[1], ipVon(i), `Leser-IP von ${leser[i]}`);
+log('Leser-IP gespeichert wie vom Proxy gemeldet (Endpunkt-Anmeldungen); Anmeldungen ohne Proxy-Kopf tragen die Adresse des Docker-Gateways:', stand.ips);
 
 // Abmeldung über den Link in der Willkommens-Mail (Seite) und per One-Click (RFC 8058, Kopfzeile List-Unsubscribe-Post).
 {
   const p = await neueSeite();
-  const l = link(await mail(leser[1], 'Willkommen'), '/abmelden');
-  await p.goto(l);
+  await p.goto(link(await mail(leser[1], 'Willkommen'), '/abmelden'));
   await p.locator('h1').filter({ hasText: 'Newsletter abbestellen' }).waitFor();
   await bild(p, '08-abmelden');
   await p.click('button[type=submit]');
@@ -302,9 +373,8 @@ log('Leser-IP gespeichert wie vom Proxy gemeldet:', stand.ips);
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': ipVon(9) }, body: 'List-Unsubscribe=One-Click' });
   assert.equal(r.status, 200, `One-Click: ${r.status}`);
 }
-assert.equal(sql(`SELECT status FROM contacts WHERE email='${leser[1]}'`), 'unsubscribed');
-assert.equal(sql(`SELECT status FROM contacts WHERE email='${leser[2]}'`), 'unsubscribed');
-log(`Abmeldung per Link-Seite (${leser[1]}) und per One-Click aus dem Mailkopf (${leser[2]}) wirkt.`);
+for (const i of [1, 2, 4]) assert.equal(sql(`SELECT status FROM contacts WHERE email='${leser[i]}'`), 'unsubscribed');
+log(`Abmeldung per Link-Seite (${leser[1]}, ${leser[4]}) und per One-Click aus dem Mailkopf (${leser[2]}) wirkt.`);
 const erwartet = namen.length + 1 + 2; // Import (inkl. ohne Bestätigungszeit) + 2 verbliebene Leser
 assert.equal(sql("SELECT COUNT(*) FROM contacts WHERE status='subscribed'"), String(erwartet));
 stand.empfaenger = erwartet;
@@ -347,7 +417,6 @@ async function mailpitNachricht(name, schema, mid) {
 }
 const tm = (await alleMails(`to:"${PRUEFER}"`)).find((m) => m.Subject.includes('[Test]'));
 await mailpitNachricht('10-mailpit-test-mail-hell', 'light', tm.ID);
-await mailpitNachricht('10-mailpit-test-mail-dunkel', 'dark', tm.ID);
 
 // ---------------------------------------------------------------- 6. Freigabe und Versand in Portionen
 sagt(`Passt. An alle senden, Code ${freigabe}.`);
@@ -391,7 +460,7 @@ const empf = new Set(gesendet.flatMap((m) => m.To.map((t) => t.Address)));
 for (const n of namen) assert.ok(empf.has(`probe-${n}@example.test`), `probe-${n} fehlt`);
 assert.ok(empf.has('probe-ohne-bestaetigung@example.test'));
 assert.ok(empf.has(leser[0]) && empf.has(leser[3]));
-for (const nein of [leser[1], leser[2], 'probe-abgemeldet1@example.test', 'probe-abgemeldet2@example.test', 'probe-bereinigt@example.test', PRUEFER]) {
+for (const nein of [leser[1], leser[2], leser[4], 'probe-abgemeldet1@example.test', 'probe-abgemeldet2@example.test', 'probe-bereinigt@example.test', PRUEFER]) {
   assert.ok(!empf.has(nein), `${nein} darf den Newsletter nicht bekommen`);
 }
 log('Empfänger stimmen: alle Abonnenten (Import und Website) bekommen ihn, Abgemeldete, Bereinigte und die Prüfadresse nicht.');
@@ -415,16 +484,38 @@ await werkzeug('freigeben', { id, freigabe_code: freigabe }, true);
 assert.equal((await alleAn()).length, stand.empfaenger, 'kein Doppelversand');
 log('Zweite Freigabe derselben Fassung wird abgelehnt; keine Doppel-Mails.');
 
+// Schutzfunktionen aus Sicht der Person in der Verwaltung: ein neuer Entwurf lässt sich ohne Test-Mail nicht freigeben,
+// mit falschem Code auch nicht (nichts geht raus).
+sagt('Mach noch einen Entwurf „Erinnerung Grippeimpfung“.');
+const zweiter = await werkzeug('entwurf_speichern', { betreff: 'Erinnerung Grippeimpfung', text: 'Guten Tag,\n\ndie Grippeimpfung ist wieder möglich.\n\nHerzliche Grüße\nBeispielpraxis\n' });
+{
+  const p = await chefSeite('light', 1280, 900);
+  await p.goto(`${BASE}/verwaltung/versaende/${zweiter.id}`);
+  await p.getByRole('heading', { level: 1, name: 'Erinnerung Grippeimpfung' }).waitFor();
+  assert.ok(await p.getByRole('button', { name: 'Freigeben und versenden' }).isDisabled(), 'ohne Test keine Freigabe');
+  await bild(p, '40-schutz-ohne-test-mail', { fullPage: true });
+  await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+  await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
+  const code = (await mail(CHEF, 'Erinnerung Grippeimpfung')).match(/\b(\d{6})\b/)?.[1];
+  assert.ok(code);
+  await p.getByLabel('Code aus der Test-Mail').fill(code === '000000' ? '111111' : '000000');
+  await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
+  await p.getByRole('alert').waitFor();
+  await bild(p, '41-schutz-falscher-code', { fullPage: true });
+  await p.sichern();
+  await p.context().close();
+}
+assert.equal(sql(`SELECT status FROM campaigns WHERE id=${zweiter.id}`), 'draft', 'falscher Code gibt nichts frei');
+assert.equal((await alleMails('subject:"Erinnerung Grippeimpfung"')).filter((m) => m.Subject === 'Erinnerung Grippeimpfung' && !m.To.some((t) => t.Address === CHEF)).length, 0, 'nichts an Abonnenten');
+log('Schutz in der Verwaltung: ohne Test-Mail ist „Freigeben und versenden“ gesperrt, mit falschem Code erscheint ein Hinweis; der Entwurf bleibt Entwurf, nichts geht an Abonnenten.');
+
 // ---------------------------------------------------------------- 7. Bilder: Verwaltung und Mailpit
 const mailpitListe = async (name, schema) => mailpitBild(name, schema, '', '/');
 await mailpitListe('12-mailpit-postfach-hell', 'light');
-await mailpitListe('12-mailpit-postfach-dunkel', 'dark');
 const nl = (await alleAn())[0];
 await mailpitNachricht('13-mailpit-newsletter-hell', 'light', nl.ID);
-await mailpitNachricht('13-mailpit-newsletter-dunkel', 'dark', nl.ID);
 const rm = (await alleMails(`to:"${RUECKMELDUNG}"`))[0];
 await mailpitNachricht('14-mailpit-rueckmeldung-hell', 'light', rm.ID);
-await mailpitNachricht('14-mailpit-rueckmeldung-dunkel', 'dark', rm.ID);
 for (const schema of ['light', 'dark']) {
   const s = schema === 'light' ? 'hell' : 'dunkel';
   const p = await chefSeite(schema, 1280, 900);
@@ -438,9 +529,6 @@ for (const schema of ['light', 'dark']) {
   await p.getByText(betreff).first().click();
   await pause(1000);
   await bild(p, `23-verwaltung-versand-bericht-${s}`, { fullPage: true });
-  await nav(p, 'Import');
-  await pause(500);
-  await bild(p, `24-verwaltung-import-${s}`, { fullPage: true });
   await nav(p, 'Personen & Rechte');
   await pause(800);
   await bild(p, `25-verwaltung-personen-${s}`, { fullPage: true });
@@ -453,6 +541,10 @@ for (const schema of ['light', 'dark']) {
 {
   const p = await chefSeite('light', 390, 844);
   await bild(p, '27-verwaltung-uebersicht-handy');
+  await nav(p, 'Versände');
+  await p.getByText(betreff).first().click();
+  await pause(800);
+  await bild(p, '28-verwaltung-versand-handy', { fullPage: true });
   await p.sichern();
   await p.context().close();
 }
