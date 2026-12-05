@@ -186,8 +186,12 @@ EINGABE=(--public-url https://newsletter.example.test --sender-name "Praxis am B
   --report-to pruefer@example.test --test-addresses "pruefer@example.test,zweite@example.test"
   --trusted-proxies 10.0.0.0/8 --db-host db.example.test --db-user newsletter --db-name newsletter
   --db-password-file "$WORK/db-pw" --backup-command 'echo sicherung >> /srv/newsletter/backups/log'
+  --website-key-file "$WORK/website-key" --turnstile-secret-file "$WORK/turnstile"
   --tag sha-aaaaaaa --yes)
 printf 'smtp geheim 1\n' > "$WORK/smtp-pw"
+printf 'webschluessel-0123456789abcdef-0123456789\n' > "$WORK/website-key"
+printf 'turnstile geheim 1\n' > "$WORK/turnstile"
+printf 'zu-kurz\n' > "$WORK/website-key-kurz"
 printf 'p@ss wort/1\n' > "$WORK/db-pw"
 
 T="$WORK/trocken"; projekt "$T"; : > "$STUB_LOG"; find "$T" | sort > "$WORK/trocken.vorher"
@@ -198,7 +202,7 @@ pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
 pruefe "  nichts ausgerollt" nicht grep -q 'stack deploy\|service' "$STUB_LOG"
 pruefe "  zeigt den Trockenlauf von update.sh" enthaelt "$WORK/trocken.out" "[trocken]"
 pruefe "  zeigt die Werte der .env" enthaelt "$WORK/trocken.out" "Praxis am Beispielweg"
-pruefe "  zeigt nie ein Passwort" bash -c '! grep -q "p@ss\|p%40ss\|smtp geheim" "$1"' _ "$WORK/trocken.out"
+pruefe "  zeigt nie ein Passwort" bash -c '! grep -q "p@ss\|p%40ss\|smtp geheim\|webschluessel\|turnstile geheim" "$1"' _ "$WORK/trocken.out"
 pruefe "  keine Reste im Projektordner" bash -c 'find "$1" | sort | cmp -s - "$2"' _ "$T" "$WORK/trocken.vorher"
 
 I="$WORK/install"; projekt "$I"; : > "$STUB_LOG"
@@ -226,7 +230,10 @@ pruefe "  settings.sh --check: neue .env in Ordnung" "$B" "$I/deploy/swarm/setti
 pruefe "  Secret newsletter_database_url (Passwort URL-kodiert, TLS)" gleich "$(cat "$STUB_DIR/secret.newsletter_database_url" 2>/dev/null)" \
   'mysql://newsletter:p%40ss%20wort%2F1@db.example.test:3306/newsletter?ssl-mode=required'
 pruefe "  Secret newsletter_smtp_pass" gleich "$(cat "$STUB_DIR/secret.newsletter_smtp_pass" 2>/dev/null)" 'smtp geheim 1'
-pruefe "  Passwörter nie als Argument an docker" bash -c '! grep -q "p@ss\|p%40ss\|smtp geheim" "$1"' _ "$STUB_LOG"
+pruefe "  Passwörter nie als Argument an docker" bash -c '! grep -q "p@ss\|p%40ss\|smtp geheim\|webschluessel\|turnstile geheim" "$1"' _ "$STUB_LOG"
+pruefe "  Secret newsletter_website_key" gleich "$(cat "$STUB_DIR/secret.newsletter_website_key" 2>/dev/null)" 'webschluessel-0123456789abcdef-0123456789'
+pruefe "  Secret newsletter_turnstile_secret" gleich "$(cat "$STUB_DIR/secret.newsletter_turnstile_secret" 2>/dev/null)" 'turnstile geheim 1'
+pruefe "  Website-Schlüssel nie in .env oder Ausgabe" bash -c '! grep -q "webschluessel\|turnstile geheim" "$1" "$2"' _ "$I/.env" "$WORK/install.out"
 pruefe "  update.sh erst als Trockenlauf" bash -c 'grep "^update.sh" "$1" | head -1 | grep -q -- "--dry-run.*--tag sha-aaaaaaa"' _ "$STUB_LOG"
 pruefe "  dann ausgerollt" bash -c 'grep "^update.sh" "$1" | sed -n 2p | grep -- "--tag sha-aaaaaaa" | grep -q -- "--yes"' _ "$STUB_LOG"
 pruefe "  nennt den nächsten Schritt (erster Verwalter)" enthaelt "$WORK/install.out" "benutzer anlegen"
@@ -266,6 +273,21 @@ pruefe "ohne SMTP-Benutzer und --no-deploy: Exit 0" gleich "$rc" 0
 pruefe "  Platzhalter im Secret smtp_pass" test -s "$STUB_DIR/secret.newsletter_smtp_pass"
 pruefe "  DB ohne TLS" gleich "$(cat "$STUB_DIR/secret.newsletter_database_url" 2>/dev/null)" 'mysql://newsletter:p%40ss%20wort%2F1@db.example.test:3306/newsletter'
 pruefe "  nicht ausgerollt" nicht grep -q '^update.sh' "$STUB_LOG"
+pruefe "  ohne Website-Anbindung: Secret website_key leer (aus)" \
+  bash -c '[ -e "$1" ] && [ -z "$(tr -d "\n" < "$1")" ]' _ "$STUB_DIR/secret.newsletter_website_key"
+pruefe "  ohne Website-Anbindung: Secret turnstile_secret leer (aus)" \
+  bash -c '[ -e "$1" ] && [ -z "$(tr -d "\n" < "$1")" ]' _ "$STUB_DIR/secret.newsletter_turnstile_secret"
+
+W="$WORK/website"; projekt "$W"; : > "$STUB_LOG"
+X=("${EINGABE[@]}"); for i in "${!X[@]}"; do [ "${X[$i]}" != "$WORK/website-key" ] || X[i]="$WORK/website-key-kurz"; done
+"$B" "$W/deploy/swarm/setup.sh" "${X[@]}" > "$WORK/kurz.out" 2>&1 </dev/null; rc=$?
+pruefe "Website-Schlüssel unter 32 Zeichen: bricht ab" nicht gleich "$rc" 0
+pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create" "$2"' _ "$W" "$STUB_LOG"
+X=(); for a in "${EINGABE[@]}"; do [ "$a" = --turnstile-secret-file ] || [ "$a" = "$WORK/turnstile" ] || X+=("$a"); done
+"$B" "$W/deploy/swarm/setup.sh" "${X[@]}" > "$WORK/halb.out" 2>&1 </dev/null; rc=$?
+pruefe "Website-Schlüssel ohne Turnstile-Geheimnis: bricht ab" nicht gleich "$rc" 0
+pruefe "  Meldung nennt --turnstile-secret-file" enthaelt "$WORK/halb.out" "--turnstile-secret-file"
+pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create" "$2"' _ "$W" "$STUB_LOG"
 pruefe "  .env lesbar" wert_ist "$O/.env" SMTP_TLS none
 
 # ---------------------------------------------------------------- update.sh --redeploy

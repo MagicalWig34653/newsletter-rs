@@ -89,11 +89,15 @@ U=$P/deploy/swarm/update.sh
 S=$P/deploy/swarm/settings.sh
 # Passwort der Wegwerf-MariaDB aus scripts/swarm-smoke-dienste.yaml; Postausgang ist Mailpit ohne Benutzer.
 printf 'nur-smoke-test\n' >"$TMP/db-pw"
+# Website-Anbindung an: Schlüssel und Turnstile-Geheimnis kommen als Secret an und gelten (Prüfung in Schritt 3).
+openssl rand -hex 32 >"$TMP/website-key"
+printf 'nur-smoke-test\n' >"$TMP/turnstile"
 SETUP=("$P/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
   --public-url http://newsletter.example.test --sender-name "Praxis am Beispielweg"
   --smtp-from newsletter@example.test --smtp-host "$KNOTEN" --smtp-port 1025 --smtp-tls none
   --report-to pruefer@example.test --test-addresses pruefer@example.test --trusted-proxies 10.0.0.0/8
   --db-host "$KNOTEN" --db-tls aus --db-password-file "$TMP/db-pw"
+  --website-key-file "$TMP/website-key" --turnstile-secret-file "$TMP/turnstile"
   --backup-command "echo sicherung >> $TMP/sicherungen")
 
 log "1. Trockenlauf der Erstinstallation (setup.sh --dry-run)"
@@ -111,7 +115,7 @@ log "2. Erstinstallation $TAG_A (setup.sh --yes)"
 grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env ohne NEWSLETTER_IMAGE_TAG=$TAG_A"
 grep -qx "NEWSLETTER_SENDER_NAME='Praxis am Beispielweg'" "$P/.env" || fehler "Absender nicht quotiert in .env"
 ! grep -q 'nur-smoke-test' "$P/.env" || fehler "DB-Passwort steht in .env"
-for s in "${STACK}_database_url" "${STACK}_smtp_pass"; do
+for s in "${STACK}_database_url" "${STACK}_smtp_pass" "${STACK}_website_key" "${STACK}_turnstile_secret"; do
   docker secret inspect "$s" >/dev/null || fehler "Secret $s fehlt"
 done
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "Backup-Befehl lief nicht genau einmal"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Erstinstallation des Newsletters auf einem Swarm-Manager: legt .env (Modus 0600) und die Docker-Secrets
-# <STACK>_database_url und <STACK>_smtp_pass an, zeigt den Trockenlauf von update.sh und rollt dann mit update.sh aus.
+# <STACK>_database_url, <STACK>_smtp_pass, <STACK>_website_key und <STACK>_turnstile_secret an, zeigt den Trockenlauf von update.sh und rollt dann mit update.sh aus.
 # Fehlende Angaben fragt das Skript ab (Passwörter verdeckt); mit --yes läuft es ohne Rückfrage, dann müssen alle
 # Pflichtangaben als Option kommen. Eine vorhandene .env oder vorhandene Secrets werden nie überschrieben.
 # Später ändern: deploy/swarm/settings.sh (Werte), deploy/swarm/update.sh (Update, Rückweg).
@@ -23,6 +23,9 @@
 #   --db-user NAME             Standard newsletter
 #   --db-password-file DATEI   Passwort des DB-Benutzers (sonst verdeckte Abfrage)
 #   --db-tls an|aus            TLS zur Datenbank (Standard an: ?ssl-mode=required)
+#   --website-key-file DATEI   Schlüssel der Website-Anbindung (PHP-Bibliothek, mind. 32 Zeichen; openssl rand -hex 32)
+#   --turnstile-secret-file DATEI  geheimer Turnstile-Schlüssel der Website (nur zusammen mit --website-key-file;
+#                              ohne beide ist die Website-Anbindung aus)
 #   --backup-command BEFEHL    Sicherung vor jedem Update (NEWSLETTER_BACKUP_COMMAND)
 #   --stack NAME               Stackname (Standard newsletter)
 #   --tag TAG                  Stand für update.sh (sha-<kurz> oder 1.2.3; Standard: der Build hinter latest)
@@ -47,6 +50,7 @@ step() { echo "==> $*"; }
 declare -A WERT=()
 ZIEL="$ROOT/.env" STACK_NAME="" TAG="" DRY=0 YES=0 NO_DEPLOY=0 KEEP=0
 DB_HOST="" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter DB_TLS=an DB_PW_FILE="" SMTP_PW_FILE=""
+WEB_KEY_FILE="" TS_FILE=""
 ADMIN_EMAIL="" ADMIN_NAME=""
 
 while [ $# -gt 0 ]; do
@@ -71,6 +75,8 @@ while [ $# -gt 0 ]; do
     --db-user) DB_USER="$wert" ;;
     --db-tls) DB_TLS="$wert" ;;
     --db-password-file) DB_PW_FILE="$wert" ;;
+    --website-key-file) WEB_KEY_FILE="$wert" ;;
+    --turnstile-secret-file) TS_FILE="$wert" ;;
     --tag) TAG="$wert" ;;
     --admin-email) ADMIN_EMAIL="$wert" ;;
     --admin-name) ADMIN_NAME="$wert" ;;
@@ -165,6 +171,22 @@ if [ -n "$ADMIN_EMAIL" ]; then
   [ -n "$ADMIN_NAME" ] || fail "--admin-name fehlt (Name des ersten Verwalters)"
 fi
 
+# Website-Anbindung (PHP-Bibliothek): Schlüssel und Turnstile-Geheimnis nur zusammen; ohne beide aus.
+if [ -z "$WEB_KEY_FILE$TS_FILE" ] && [ "$YES" = 0 ]; then
+  frage "" "Datei mit dem Schlüssel der Website-Anbindung (leer = aus)"; WEB_KEY_FILE="$REPLY"
+  [ -z "$WEB_KEY_FILE" ] || { frage "" "Datei mit dem geheimen Turnstile-Schlüssel der Website"; TS_FILE="$REPLY"; }
+fi
+[ -n "$TS_FILE" ] || [ -z "$WEB_KEY_FILE" ] || fail "--website-key-file braucht auch --turnstile-secret-file (Turnstile der Website)"
+[ -n "$WEB_KEY_FILE" ] || [ -z "$TS_FILE" ] || fail "--turnstile-secret-file braucht auch --website-key-file"
+WEB_KEY=$'\n' TS_SECRET=$'\n' # eine Zeile ohne Inhalt: Website-Anbindung aus (Docker nimmt keine leeren Secrets)
+if [ -n "$WEB_KEY_FILE" ]; then
+  [ -r "$WEB_KEY_FILE" ] || fail "Schlüsseldatei $WEB_KEY_FILE nicht lesbar"
+  [ -r "$TS_FILE" ] || fail "Turnstile-Datei $TS_FILE nicht lesbar"
+  WEB_KEY="$(tr -d '\r\n' < "$WEB_KEY_FILE")" TS_SECRET="$(tr -d '\r\n' < "$TS_FILE")"
+  [ "${#WEB_KEY}" -ge 32 ] || fail "--website-key-file: Schlüssel zu kurz (mindestens 32 Zeichen, openssl rand -hex 32)"
+  [ -n "$TS_SECRET" ] || fail "--turnstile-secret-file: Datei ist leer"
+fi
+
 # ---------------------------------------------------------------- .env aus der Vorlage bauen und prüfen
 ENV_FILE="$TMPD/env"
 cp "$TEMPLATE" "$ENV_FILE"; chmod 600 "$ENV_FILE"
@@ -177,8 +199,10 @@ if [ "${#CHK_ERR[@]}" -gt 0 ]; then print_check >&2 || true; fail "die Angaben e
 
 # ---------------------------------------------------------------- Secrets
 DB_SECRET="${STACK_NAME}_database_url" SMTP_SECRET="${STACK_NAME}_smtp_pass"
+WEB_SECRET="${STACK_NAME}_website_key" TS_SECRET_NAME="${STACK_NAME}_turnstile_secret"
+ALLE_SECRETS=("$DB_SECRET" "$SMTP_SECRET" "$WEB_SECRET" "$TS_SECRET_NAME")
 declare -A ANLEGEN=()
-for s in "$DB_SECRET" "$SMTP_SECRET"; do
+for s in "${ALLE_SECRETS[@]}"; do
   if docker secret inspect "$s" >/dev/null 2>&1; then
     [ "$KEEP" = 1 ] || fail "Secret $s gibt es schon; nichts überschrieben. Benutzen mit --keep-secrets, ersetzen: docs/BETRIEB.md (Secrets)"
   else ANLEGEN[$s]=1; fi
@@ -219,9 +243,10 @@ for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_SENDER_NAME SMTP_FROM SMTP_HOST SMTP_P
          NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_TRUSTED_PROXIES NEWSLETTER_BACKUP_COMMAND; do
   printf '    %-30s %s\n' "$k" "$(show_val "$k" "${WERT[$k]}")"
 done
-for s in "$DB_SECRET" "$SMTP_SECRET"; do
+for s in "${ALLE_SECRETS[@]}"; do
   if [ -n "${ANLEGEN[$s]+x}" ]; then echo "    Secret $s: wird angelegt"; else echo "    Secret $s: vorhanden, bleibt"; fi
 done
+if [ -n "$WEB_KEY_FILE" ]; then echo "    Website-Anbindung: an (Schlüssel und Turnstile)"; else echo "    Website-Anbindung: aus"; fi
 [ -z "${ANLEGEN[$DB_SECRET]+x}" ] || echo "    Datenbank:   mysql://$DB_USER:***@$DB_HOST:$DB_PORT/$DB_NAME$DB_QUERY"
 print_check | grep -v '^Ergebnis' | sed 's/^/    /' || true
 UPDATE=("$BASH" "$SETUP_DIR/update.sh")
@@ -242,13 +267,18 @@ if [ "$YES" = 0 ]; then
 fi
 
 # ---------------------------------------------------------------- Anlegen
-for s in "$DB_SECRET" "$SMTP_SECRET"; do
+for s in "${ALLE_SECRETS[@]}"; do
   [ -n "${ANLEGEN[$s]+x}" ] || continue
-  if [ "$s" = "$DB_SECRET" ]; then wert="$DB_URL"; else wert="$SMTP_PW"; fi
+  case "$s" in
+    "$DB_SECRET") wert="$DB_URL" ;;
+    "$SMTP_SECRET") wert="$SMTP_PW" ;;
+    "$WEB_SECRET") wert="$WEB_KEY" ;;
+    *) wert="$TS_SECRET" ;;
+  esac
   printf '%s' "$wert" | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
   echo "    Secret $s angelegt"
 done
-wert="" DB_URL="" SMTP_PW=""
+wert="" DB_URL="" SMTP_PW="" WEB_KEY="" TS_SECRET=""
 [ ! -e "$ZIEL" ] || fail "$ZIEL ist inzwischen entstanden; nichts überschrieben (Secrets sind angelegt: erneut mit --keep-secrets)"
 write_atomic "$ZIEL"
 echo "    $ZIEL angelegt (Modus 0600)"

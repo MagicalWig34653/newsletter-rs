@@ -5,7 +5,8 @@ Vollständige Schritte: `docs/deploy-anleitung.md`, Abschnitt „Swarm“; Werte
 
 1. `git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter`
 2. `deploy/swarm/setup.sh --dry-run --tag sha-<kurz>`, danach ohne `--dry-run`: fragt die Werte ab, legt `.env`
-   (Modus 0600) und die Secrets `newsletter_database_url` und `newsletter_smtp_pass` an und rollt mit `update.sh` aus.
+   (Modus 0600) und die Secrets `newsletter_database_url`, `newsletter_smtp_pass`,
+   `newsletter_website_key` und `newsletter_turnstile_secret` (Website-Anbindung, leer = aus) an und rollt mit `update.sh` aus.
    Ohne Rückfrage: `--yes` und alle Angaben als Optionen (`setup.sh --help`). Handweg: Deploy-Anleitung.
 3. Erster Verwalter: `setup.sh` nennt den Befehl `newsletter benutzer anlegen` (oder gleich mit `--admin-email`).
 4. Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, dann

@@ -337,13 +337,16 @@ Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
 git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter
 cd /srv/newsletter
 deploy/swarm/setup.sh --dry-run --tag sha-<kurz>   # fragt alles ab, zeigt .env, Secrets und update.sh-Trockenlauf
-deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und beide Secrets an, dann update.sh
+deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Secrets an, dann update.sh
 ```
 
 `setup.sh` fragt öffentliche Adresse, Absender, Postausgang, Prüfadressen, Netz des Proxys
 (`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank ab; Passwörter verdeckt. Daraus entstehen die
 `.env` im Projektordner und die Secrets `newsletter_database_url` (Passwort URL-kodiert, `?ssl-mode=required` bei
-`--db-tls an`, Standard) und `newsletter_smtp_pass`. Passwörter stehen nie in der `.env`. Danach zeigt es den
+`--db-tls an`, Standard), `newsletter_smtp_pass` sowie `newsletter_website_key` und `newsletter_turnstile_secret`
+(Website-Anbindung über die PHP-Bibliothek: Schlüssel aus `--website-key-file`, z. B. `openssl rand -hex 32`, und
+der geheime Turnstile-Schlüssel der Website aus `--turnstile-secret-file`; ohne beide eine leere Zeile, die
+Anbindung ist dann aus). Passwörter stehen nie in der `.env`. Danach zeigt es den
 Trockenlauf von `update.sh` und rollt nach Rückfrage aus. Eine vorhandene `.env` oder vorhandene Secrets
 überschreibt es nie; bricht ein Lauf nach dem Anlegen der Secrets ab, geht es mit `--keep-secrets` weiter.
 
@@ -356,6 +359,7 @@ deploy/swarm/setup.sh --yes --tag sha-<kurz> \
   --smtp-password-file /root/newsletter-smtp-pw --report-to pruefer@example.test \
   --test-addresses pruefer@example.test --trusted-proxies 10.0.0.0/8 \
   --db-host db.example.test --db-password-file /root/newsletter-db-pw \
+  --website-key-file /root/newsletter-website-key --turnstile-secret-file /root/newsletter-turnstile \
   --admin-email verwaltung@example.test --admin-name "Verwaltung"
 ```
 
@@ -368,6 +372,8 @@ Handweg (gleiches Ergebnis, nur wenn `setup.sh` nicht passt):
 cp .env.example .env && chmod 600 .env       # Werte setzen; Werte mit Leerzeichen in Anführungszeichen
 printf '%s' 'mysql://newsletter:<passwort>@<db-host>:3306/newsletter' | docker secret create newsletter_database_url -
 printf '%s' '<smtp-passwort>' | docker secret create newsletter_smtp_pass -
+docker secret create newsletter_website_key /root/newsletter-website-key        # ohne Website-Anbindung: printf '\n' | … -
+docker secret create newsletter_turnstile_secret /root/newsletter-turnstile     # ebenso
 deploy/swarm/settings.sh --check
 deploy/swarm/update.sh --dry-run --tag sha-<kurz> && deploy/swarm/update.sh --tag sha-<kurz>
 ```
