@@ -55,8 +55,15 @@ durchgespielt: [Gesamtprobe](gesamtprobe-stufe1.md) (Compose, Mailpit, mit Bilde
 - [ ] Website-Anbindung (PHP-Bibliothek `sdk/php`): Schlüssel (`openssl rand -hex 32`) und geheimer Turnstile-Schlüssel
       der Website liegen bereit und sind bei `setup.sh` angegeben (`--website-key-file`, `--turnstile-secret-file`);
       ohne beide bleibt die Anbindung aus, die Seiten des Programms funktionieren trotzdem
-- [ ] Reverse-Proxy setzt `X-Forwarded-For`, `NEWSLETTER_TRUSTED_PROXIES` eingetragen (Schritt 4)
-- [ ] Schritt 5, Durchklicken mit einer erfundenen Adresse: Bestätigungs-Mail in Mailpit, Link zeigt auf die öffentliche
+- [ ] **Swarm: Proxy** ([Vorher](#vorher)): TLS-Proxy des Servers leitet auf `http://127.0.0.1:38090` und setzt
+      `X-Forwarded-For`; Netz `ingress` (`docker network inspect ingress …`, meist `10.0.0.0/24`) steht in
+      `NEWSLETTER_TRUSTED_PROXIES` (`setup.sh --trusted-proxies`)
+- [ ] **Swarm: Port 38090 von außen gesperrt** (Docker umgeht `ufw`; Regel in `DOCKER-USER`, siehe [Vorher](#vorher)).
+      Prüfen: von einem fremden Rechner antwortet `http://<Server-IP>:38090` nicht, nur die öffentliche Adresse mit TLS.
+      Sonst kann jemand den Port direkt aufrufen und eine fremde Leser-IP vortäuschen
+- [ ] Nur bei Compose statt Swarm: Reverse-Proxy auf `127.0.0.1:<NEWSLETTER_PORT>`, `NEWSLETTER_TRUSTED_PROXIES`
+      eingetragen (Schritt 4)
+- [ ] [Durchklicken](#5-durchklicken) (Schritt 5) mit einer erfundenen Adresse: Bestätigungs-Mail in Mailpit, Link zeigt auf die öffentliche
       Adresse, **Leser-IP in der Datenbank ist die eigene öffentliche IP, nicht die des Proxys**, Abmelden
 - [ ] Schritt 6, ersten Verwalter anlegen, Link binnen 60 Minuten öffnen, Passkey einrichten, unter „Konto“ einen zweiten
 - [ ] Schritt 6, Assistent anbinden; im Chat Entwurf und Test-Mail, noch **nicht** freigeben

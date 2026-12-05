@@ -11,35 +11,39 @@ Dieses Protokoll zeigt, dass die Schritte darin auf dem Stand von `main` funktio
 
 | | |
 |---|---|
-| Stand `main` | `355aec3` (enthält PR #11 bis #19 und danach `setup.sh`/`settings.sh` und die PHP-Bibliothek für die Website) |
-| Abbild | `ghcr.io/magicalwig34653/newsletter-rs:sha-355aec3`, aus GHCR geholt (von der CI gebaut), `linux/arm64`; Digest in `abnahme/gesamtprobe-ablauf.md` |
+| Geprobtes Programm | `main` **`eb85393`** (enthält PR #11 bis #19, `setup.sh`/`settings.sh`, PHP-Bibliothek, Swarm-Host-Port). Alle Bilder in diesem Protokoll gehören zu diesem Lauf. Ältere Bilder (Stände `b7ae6f0`, `355aec3`) sind überholt |
+| Abbild | `ghcr.io/magicalwig34653/newsletter-rs:sha-eb85393` aus GHCR (von der CI gebaut), `linux/arm64`, Digest `sha256:f06190cfff08629d76ea6eaf1786e863ba45b9f21fdf10002e1d8e7e9dd67fdd` |
+| Skripte | Zweig `k5/gesamtprobe-stufe1` (enthält `main` `eb85393`, am Programm nichts geändert); `make gesamtprobe` ohne Angabe nimmt den Tag von `origin/main` |
 | Betriebsdateien | `deploy/compose/compose.yaml` und `.env` nach `.env.example`; abweichend nur Mailpit statt Postausgang, Versandtakt 4 je Minute, Docker-Netze als vertrauenswürdiger Proxy |
 | Mitschnitt | [`abnahme/gesamtprobe-ablauf.md`](abnahme/gesamtprobe-ablauf.md) (Zeiten, Zahlen, Assistenten-Gespräch wörtlich) |
 
 - **Website-Anbindung mit Schlüssel und Turnstile** (`sdk/php`, `NEWSLETTER_WEBSITE_KEY`) ist in dieser Probe aus (leer);
   sie ist durch `tests/e2e.rs` und `sdk/php/tests` abgedeckt. Die Leserseiten des Programms selbst sind hier durchgespielt.
 - **Compose, nicht Swarm.** Der Regelweg am Montag ist laut Anleitung der Swarm. Der Stack ist hier nicht gelaufen
-  (`make smoke-swarm` und die CI prüfen ihn). Programm, Umgebung, Import, Assistent und Versand sind in beiden Wegen
+  (`make smoke-swarm` und die CI prüfen ihn). Ebenfalls nicht geprüft: Routing Mesh mit Netz `ingress` und die Sperre
+  des Ports 38090; beides hat eigene Haken in der Checkliste. Programm, Umgebung, Import, Assistent und Versand sind in beiden Wegen
   dieselben; Unterschiede sind nur Secrets, Reverse-Proxy und `update.sh`.
 - **Kein echter Postausgang, keine echte Domain.** Passkeys laufen mit einem virtuellen Authenticator auf `localhost`.
   SPF/DKIM, Zustellbarkeit, TLS und der echte Reverse-Proxy sind **nicht** geprüft; das bleibt in der Checkliste.
 - **Lücken auf diesem Stand:** keine bekannte Funktionslücke für die erste Stufe. Alles aus der Anleitung bis zum
   Versand ist durchlaufen; offen sind nur die oben genannten Dinge, die lokal nicht prüfbar sind.
-- **Log des Programms:** zwei WARN-Zeilen `slow statement` (1,2 s und 3,0 s) von sqlx beim Start und bei einer
-  Passkey-Abfrage, Docker-VM und MariaDB kalt. Keine Fehler.
+- **Log des Programms:** in diesem Lauf keine WARN- und keine ERROR-Zeile. (Ein früherer Lauf auf `355aec3` hatte zwei
+  sqlx-Warnungen „slow statement“ bei kalter Datenbank; sie traten nicht wieder auf.)
 
 ## Ergebnis
 
-Alle Schritte grün (Lauf 05.12.2026, 166 s). Mitschnitt: [`abnahme/gesamtprobe-ablauf.md`](abnahme/gesamtprobe-ablauf.md).
+Alle Schritte grün (Lauf 05.12.2026 auf `eb85393`, 156 s). Mitschnitt: [`abnahme/gesamtprobe-ablauf.md`](abnahme/gesamtprobe-ablauf.md).
 
 1. Stack gesund (`/health`, `/ready`), Log ohne Warnung zu Passkeys.
 2. Erster Verwalter per Einrichtungslink (60 Minuten, einmalig; zweites Öffnen wird abgewiesen), Passkey, Abmelden/Anmelden.
 3. Assistent per OAuth verbunden (Passkey bestätigt); alle Werkzeuge sichtbar.
 4. ZIP-Import über die Verwaltung: Probelauf (nichts gespeichert), Import, Fehlerfall; Weg B auf dem Server: zweiter Probelauf meldet 0 neu.
 5. Website: fünf Leser melden sich an, bestätigen, drei melden sich ab (Link-Seite und One-Click aus dem Mailkopf).
-   Die Leser-IP stimmt mit dem Proxy-Kopf überein.
+   Die Leser-IP stimmt mit dem Proxy-Kopf überein (Anmeldungen mit `X-Forwarded-For` tragen `198.51.100.41` und
+   `.42`). Anmeldungen ohne diesen Kopf, hier die drei aus dem Browser, tragen `172.18.0.1`, die Adresse des Docker-Gateways: so
+   verhält sich ein Zugriff ohne Proxy, deshalb ist der Proxy mit Kopf der Weg am Server (Checkliste, Durchklicken).
 6. Newsletter über den Assistenten, Test-Mail an die Prüfadresse, Freigabe nur mit dem Code daraus.
-7. Versand in Portionen: höchstens 4 Mails je Minute, 11 Empfänger in 121 s; Abgemeldete, Bereinigte und Prüfadresse bekommen nichts.
+7. Versand in Portionen: höchstens 4 Mails je Minute, 11 Empfänger in 120 s; Abgemeldete, Bereinigte und Prüfadresse bekommen nichts.
 8. Rückmeldung nach dem Versand; zweite Freigabe derselben Fassung wird abgelehnt.
 9. Schutz in der Verwaltung: ohne Test-Mail oder mit falschem Code geht nichts raus.
 
@@ -68,7 +72,8 @@ Passkey.
 *30–33.* Hier prüfen: Das ZIP wird unentpackt gewählt; der Probelauf sagt „Es wurde nichts gespeichert“ und zeigt je
 Status die Zahlen (13 gelesen, 12 neu: 9 angemeldet, 2 abgemeldet, 1 bereinigt) sowie „Nicht übernommen“ (nonsubscribed,
 SMS); nach „Import ausführen“ steht „Import ausgeführt und gespeichert.“ in Grün. Die Zahlen müssen am Montag zu den
-Notizen aus Mailchimp passen. Das ZIP mit unbekannter Datei bricht mit verständlicher Meldung ab.
+Notizen aus Mailchimp passen. Nach dem Probelauf sind „Probelauf“ und „Import ausführen“ beide aktiv (Bild 31, auch Handy und dunkel); erst nach dem Import
+sind beide gesperrt (Bild 32). Das ZIP mit unbekannter Datei bricht mit verständlicher Meldung ab.
 
 ### Leserseiten (Desktop hell, dunkel, Handy)
 

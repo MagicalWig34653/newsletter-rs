@@ -252,6 +252,11 @@ async function probelauf(p) {
   await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles(ZIP);
   await p.getByRole('button', { name: 'Probelauf' }).click();
   await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
+  // Erst fotografieren, wenn beide Knöpfe wieder aktiv sind und der Zeiger nicht auf einem liegt (sonst wirkt
+  // „Import ausführen“ auf dem Bild gesperrt).
+  await p.waitForFunction(() => [...document.querySelectorAll('button')].filter((b) => /^(Probelauf|Import ausführen)$/.test(b.textContent.trim())).every((b) => !b.disabled));
+  await p.mouse.move(1, 1);
+  await p.waitForTimeout(400);
 }
 // Probelauf auf dem Handy und dunkel (speichert nichts), danach der volle Ablauf hell am Rechner.
 {
