@@ -7,9 +7,8 @@ Vollständige Schritte: `docs/deploy-anleitung.md`, Abschnitt „Swarm“; Werte
 2. `deploy/swarm/setup.sh --dry-run --tag sha-<kurz>`, danach ohne `--dry-run`: fragt die Werte ab, legt `.env`
    (Modus 0600) und die Secrets `newsletter_database_url`, `newsletter_smtp_pass`,
    `newsletter_website_key` und `newsletter_turnstile_secret` (Website-Anbindung, leer = aus) an und rollt mit `update.sh` aus.
-   Fehlt das Overlay-Netz `proxy`, legt `setup.sh` es an; danach den zentralen Proxy anschließen
-   (`docker service update --network-add proxy <Dienst des Proxys>`). Ein Netz `proxy`, das kein Overlay-Netz ist,
-   führt zum Abbruch ohne Änderung (Deploy-Anleitung, Swarm/Vorher).
+   Kein vorhandenes Docker-Netz nötig: Die App läuft auf dem Host-Port `NEWSLETTER_SWARM_PORT` (Standard 38090), der
+   TLS-Proxy des Servers leitet auf `http://127.0.0.1:38090`. Port von außen sperren (Deploy-Anleitung, Swarm/Vorher).
    Ohne Rückfrage: `--yes` und alle Angaben als Optionen (`setup.sh --help`). Handweg: Deploy-Anleitung.
 3. Erster Verwalter: `setup.sh` nennt den Befehl `newsletter benutzer anlegen` (oder gleich mit `--admin-email`).
 4. Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, dann

@@ -181,6 +181,20 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   `<STACK>_turnstile_secret`); eine leere Datei schaltet die Website-Anbindung aus. Ohne beide zusammen oder mit
   einem Schlüssel unter 32 Zeichen startet das Programm nicht.
 
+## 2026-12-05 – Kein externes Netz `proxy`: Host-Port wie Todolino (Review D60DF04D an Karte E2CEA4FC)
+
+- **Entscheidung:** Der Stack hängt an keinem fremden Netz mehr. Er bringt sein Overlay-Netz `intern` mit und
+  veröffentlicht die App über das Routing Mesh auf `NEWSLETTER_SWARM_PORT` (Standard 38090; Todolino 38080). Der
+  TLS-Proxy des Servers leitet auf `127.0.0.1:38090`. `setup.sh` fragt den Port ab und braucht kein Docker-Netz.
+  Ersetzt den Eintrag darunter (setup.sh legt `proxy` an), noch vor jedem Deploy.
+- **Grund:** Lino: „Wozu überhaupt das Netz? Wie löst es z.b. Todolino?“ Todolino und das Formular-Backend kommen
+  ohne fremdes Netz aus; das Netz `proxy` war nur für einen Traefik im Swarm gedacht, den es auf dem Server nicht
+  braucht. Ein Host-Port ist dieselbe Einrichtung wie bei den anderen Diensten.
+- **Folge:** Über das Routing Mesh kommt der Proxy aus dem Netz `ingress` an; dieses Netz gehört in
+  `NEWSLETTER_TRUSTED_PROXIES`. Der Port ist auf allen Schnittstellen offen (Swarm kann nicht auf 127.0.0.1 binden)
+  und muss nach außen gesperrt sein (`DOCKER-USER`), sonst ließe sich die Leser-IP per direktem Aufruf vortäuschen.
+  Der Swarm-Smoke prüft die gespeicherte Leser-IP über diesen Weg.
+
 ## 2026-12-05 – `setup.sh` legt das fehlende Overlay-Netz `proxy` an (Review an Karte E2CEA4FC)
 
 - **Entscheidung:** Fehlt das Netz `proxy`, legt `setup.sh` es zusammen mit den Secrets an
