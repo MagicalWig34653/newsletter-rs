@@ -29,6 +29,66 @@ Es darf immer nur **eine Instanz** von `app` laufen.
 | Adresse für Test-Mails und für die Rückmeldung | Assistent und Bericht nach dem Versand |
 | Reverse-Proxy auf dem Server | TLS und echte Leser-IP |
 
+## Checkliste Mo 7.12.
+
+Die eine Checkliste für die Einrichtung am Montag; sie verweist auf die Schritte dieser Anleitung. Bis „Postausgang
+umstellen“ geht keine Mail hinaus (Mailpit). **Weg: Swarm** (Regelweg, Abschnitt [Swarm](#swarm)); die Compose-Schritte 1
+bis 4 gelten nur, wenn der Swarm nicht benutzt wird. Das Abbild kommt immer fertig aus GHCR (`sha-<kurz>`), nie vom
+Mac und nie auf dem Server gebaut. Der Ablauf dieser Schritte ist auf dem Stand von `main` einmal komplett
+durchgespielt: [Gesamtprobe](gesamtprobe-stufe1.md) (Compose, Mailpit, mit Bildern; der Swarm-Stack selbst wird von
+`make smoke-swarm` und der CI geprüft).
+
+**Vorher bereithalten**
+
+- [ ] Öffentliche Adresse mit DNS-Eintrag und TLS (`https://` mit Namen: Passkeys gehen nicht mit IP oder `http://`)
+- [ ] Postausgang (Host, Port, Zugang, TLS-Art, Mengengrenzen), SPF und DKIM der Absenderdomain; Absenderadresse und -name
+- [ ] Prüfadresse für Test-Mails, Adresse für die Rückmeldung nach dem Versand
+- [ ] Gerät mit Passkey für den ersten Verwalter und ein zweites als Reserve
+- [ ] In Mailchimp *Subscribed* / *Unsubscribed* / *Cleaned* notiert, Audience exportiert, ZIP heruntergeladen und **nicht entpackt**
+
+**Einrichten**
+
+- [ ] Swarm: Abschnitt [Vorher](#vorher) und [Erstinstallation](#erstinstallation): `deploy/swarm/setup.sh --dry-run
+      --tag sha-<kurz>`, dann ohne `--dry-run` (legt `.env` und Secrets an, rollt aus, mit `--admin-email` auch den
+      ersten Verwalter); `newsletter_app 1/1`, `/ready` antwortet ([Smoke](#smoke-nach-dem-ausrollen)). Compose
+      stattdessen: Schritte 1 bis 4.
+- [ ] Website-Anbindung (PHP-Bibliothek `sdk/php`): Schlüssel (`openssl rand -hex 32`) und geheimer Turnstile-Schlüssel
+      der Website liegen bereit und sind bei `setup.sh` angegeben (`--website-key-file`, `--turnstile-secret-file`);
+      ohne beide bleibt die Anbindung aus, die Seiten des Programms funktionieren trotzdem
+- [ ] **Swarm: Proxy** ([Vorher](#vorher)): TLS-Proxy des Servers leitet auf `http://127.0.0.1:38090` und setzt
+      `X-Forwarded-For`; Netz `ingress` (`docker network inspect ingress …`, meist `10.0.0.0/24`) steht in
+      `NEWSLETTER_TRUSTED_PROXIES` (`setup.sh --trusted-proxies`)
+- [ ] **Swarm: Port 38090 von außen gesperrt** (Docker umgeht `ufw`; Regel in `DOCKER-USER`, siehe [Vorher](#vorher)).
+      Prüfen: von einem fremden Rechner antwortet `http://<Server-IP>:38090` nicht, nur die öffentliche Adresse mit TLS.
+      Sonst kann jemand den Port direkt aufrufen und eine fremde Leser-IP vortäuschen
+- [ ] Nur bei Compose statt Swarm: Reverse-Proxy auf `127.0.0.1:<NEWSLETTER_PORT>`, `NEWSLETTER_TRUSTED_PROXIES`
+      eingetragen (Schritt 4)
+- [ ] [Durchklicken](#5-durchklicken) (Schritt 5) mit einer erfundenen Adresse: Bestätigungs-Mail in Mailpit, Link zeigt auf die öffentliche
+      Adresse, **Leser-IP in der Datenbank ist die eigene öffentliche IP, nicht die des Proxys**, Abmelden
+- [ ] Schritt 6, ersten Verwalter anlegen, Link binnen 60 Minuten öffnen, Passkey einrichten, unter „Konto“ einen zweiten
+- [ ] Schritt 6, Assistent anbinden; im Chat Entwurf und Test-Mail, noch **nicht** freigeben
+- [ ] Schritt 7, auf den echten Postausgang umstellen; Mail kommt an, nicht im Spam, SPF und DKIM „pass“; Test-Mail an
+      die Prüfadresse
+
+**Import** (Schritt 8, Weg A in der Verwaltung)
+
+- [ ] Server läuft mit einem Abbild, das den ZIP-Import enthält
+- [ ] Sicherung gezogen (Schritt 9 bzw. [Sicherung](#sicherung) bei Swarm)
+- [ ] Probelauf: Zahlen stimmen mit der Notiz aus Mailchimp überein, 0 übersprungene Zeilen
+- [ ] Import ausgeführt, zweiter Probelauf zeigt 0 neu und 0 geändert
+- [ ] ZIP auf dem Rechner (bei Weg B auch auf dem Server) gelöscht
+- [ ] In Mailchimp bis zum Versand nichts mehr ändern, sonst neu exportieren und noch einmal importieren
+
+**Vor dem ersten echten Versand**
+
+- [ ] Test-Mail gelesen (auch am Handy); Fotos nur als `https://`-Link (Stufe 1)
+- [ ] Mengengrenzen zum Postausgang passend (Voreinstellung 10 je Minute: 500 Mails brauchen rund 50 Minuten)
+- [ ] Freigabe nur mit dem Code aus der letzten Test-Mail; „Anhalten“ ist im Chat und in der Verwaltung möglich
+- [ ] Sicherung täglich eingeplant (Schritt 9 bzw. Swarm)
+- [ ] Nach dem Versand: Rückmeldung per Mail und Bericht prüfen, Abmeldungen und nicht erreichbare Adressen ansehen
+
+Rückweg: Abschnitt [Rückweg](#rückweg) (Compose) bzw. [Swarm, Rückweg](#rückweg-1).
+
 ## 1. Betriebsdateien auf den Server bringen
 
 Das Abbild kommt fertig aus `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64 und linux/arm64). Auf den Server
@@ -258,16 +318,7 @@ Danach das ZIP auf dem eigenen Rechner löschen, bei Weg B auch auf dem Server
 Berichten Dritter ist es die im Mailchimp-Konto eingestellte. Steht dort etwas anderes als Berlin, diese
 angeben. Eine falsche Wahl verschiebt nur die gespeicherten Nachweiszeiten um die Stundendifferenz.
 
-### Checkliste Mo 7.12.
-
-- [ ] Server läuft mit einem Abbild, das den ZIP-Import enthält
-- [ ] In Mailchimp Subscribed / Unsubscribed / Cleaned notiert
-- [ ] Audience exportiert, ZIP heruntergeladen, nicht entpackt
-- [ ] Sicherung gezogen
-- [ ] Probelauf: Zahlen stimmen mit der Notiz überein, 0 übersprungene Zeilen
-- [ ] Import ausgeführt, zweiter Probelauf zeigt 0 neu und 0 geändert
-- [ ] ZIP auf dem Rechner (bei Weg B auch auf dem Server) gelöscht
-- [ ] In Mailchimp bis zum Versand nichts mehr ändern, sonst neu exportieren und noch einmal importieren
+Die Checkliste für den Montag (mit den Haken zum Import) steht oben: [Checkliste Mo 7.12.](#checkliste-mo-712).
 
 ## 9. Sicherung
 
