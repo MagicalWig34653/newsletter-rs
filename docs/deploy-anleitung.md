@@ -188,17 +188,86 @@ gibt es nicht. Passkeys brauchen `https://` und einen Namen; bei einer IP-Adress
 
 ## 8. Kontakte aus Mailchimp importieren
 
-Exportdateien in einen Ordner außerhalb des Repos legen. Erst der Probelauf (speichert nichts), Zahlen
-ansehen, dann mit `--ausfuehren`. Vorher eine Sicherung ziehen.
+Der Import verschickt keine Mails. Erst der Probelauf (speichert nichts), Zahlen vergleichen, dann ausführen.
+Vorher eine Sicherung ziehen (Schritt 9, bei Swarm [Sicherung](#sicherung)). Der laufende Stand muss den
+ZIP-Import enthalten: Abbild `sha-<kurz>` ab dem Merge dieser Funktion (Schritt 10, bei Swarm
+[Update](#update)).
+
+### Export in Mailchimp
+
+1. **Zahlen notieren:** unter *Audience → All contacts* nach dem E-Mail-Status filtern und aufschreiben, wie
+   viele *Subscribed*, *Unsubscribed* und *Cleaned* es sind. Damit wird der Probelauf verglichen.
+2. *Audience* öffnen (bei mehreren Audiences oben die richtige wählen) → **Export audience** → im Fenster
+   „Export all contacts?“ **Export CSV**.
+3. Mailchimp meldet per Mail, wenn der Export fertig ist. Herunterladen unter *Audience → More options →
+   Export history* → **Download** (30 Tage lang abrufbar).
+
+Heraus kommt ein ZIP mit je einer CSV-Datei pro Status (`subscribed_…`, `unsubscribed_…`, `cleaned_…`,
+gegebenenfalls `nonsubscribed_…`). **Nicht entpacken, nicht in Excel öffnen** (Excel ändert Trennzeichen und
+Zeichensatz). Das ZIP nie ins Repo legen. Archivierte Kontakte exportiert Mailchimp getrennt; sie werden nicht
+gebraucht. Quelle: [Mailchimp-Hilfe „View or export contacts“](https://mailchimp.com/help/view-export-contacts/).
+
+### Weg A: in der Verwaltung hochladen (empfohlen, auch bei Swarm)
+
+Es kommt keine Datei auf den Server.
+
+*Verwaltung → Import* → bei **ZIP-Datei aus Mailchimp** das ZIP wählen → Zeitzone `Europe/Berlin` →
+**Probelauf** → Zahlen vergleichen → **Import ausführen**.
+
+### Weg B: auf dem Server (nur Docker Compose)
+
+Datei vom eigenen Rechner nach `/srv/newsletter-import/mailchimp.zip` kopieren. Der Ordner liegt bewusst neben
+`/srv/newsletter`: dort ist der Branch `deploy` ausgecheckt und bleibt unverändert.
 
 ```sh
-mkdir -p /srv/newsletter/import && chmod 755 /srv/newsletter/import   # Dateien hineinlegen, chmod 644
-C run --rm --no-deps -v /srv/newsletter/import:/import:ro app import mailchimp \
-  --angemeldet /import/<datei> --abgemeldet /import/<datei> --bereinigt /import/<datei> \
-  --zeitzone Europe/Berlin            # nach Prüfung zusätzlich: --ausfuehren
+ssh <server> 'mkdir -p /srv/newsletter-import && chmod 755 /srv/newsletter-import'
+scp ~/Downloads/<export>.zip <server>:/srv/newsletter-import/mailchimp.zip
+ssh <server> 'chmod 644 /srv/newsletter-import/mailchimp.zip'   # der Nutzer im Container muss lesen können
 ```
 
-Der Ordner muss für den Nutzer im Container lesbar sein. Nach dem Import die Dateien vom Server löschen.
+Dann auf dem Server, in `/srv/newsletter` und mit `C` aus Schritt 2:
+
+```sh
+C run --rm --no-deps -v /srv/newsletter-import:/import:ro app import mailchimp \
+  --zip /import/mailchimp.zip --zeitzone Europe/Berlin     # Probelauf; speichern: --ausfuehren anhängen
+```
+
+### Probelauf: diese Zahlen werden erwartet
+
+Die Verwaltung zeigt nach dem Probelauf alles ohne Aufklappen; das Unterkommando (Weg B) nennt dieselben Zahlen
+in den Zeilen seines Berichts.
+
+| In der Verwaltung | Im Bericht des Unterkommandos | Erwartet |
+|---|---|---|
+| „Probelauf: Es wurde nichts gespeichert.“ | „Trockenlauf – nichts gespeichert“ | |
+| *Je Status*, Spalte **In den Dateien**: Angemeldet / Abgemeldet / Bereinigt | Gelesene Zeilen | die in Mailchimp notierten Zahlen *Subscribed* / *Unsubscribed* / *Cleaned* |
+| *Je Status*, Spalte **Neu** | Neu angelegt, darunter je Status | wie „In den Dateien“, abzüglich Doppelte, Übersprungene und Adressen, die schon in der Datenbank stehen (eigene Testadresse aus Schritt 7). Abgemeldete und Bereinigte stehen in ihren Zeilen, nicht bei den Angemeldeten |
+| *Je Status*, Spalte **Geändert** | Geändert | 0, höchstens die eigenen Testadressen |
+| Nicht übernommen | Nicht übernommen (Dateien im ZIP) | nur `nonsubscribed_…` (nie angemeldet) und SMS-Daten; fehlt der Abschnitt, ist auch gut |
+| Übersprungene Zeilen | Übersprungene Zeilen | keine; sonst jede Zeile ansehen |
+| Angemeldet ohne Bestätigungszeit | Angemeldet ohne Bestätigungszeit | Anmeldungen ohne Bestätigungszeit als Nachweis; bei vielen vor dem Ausführen klären |
+
+Passt eine Zahl nicht, nicht ausführen. Bricht der Probelauf mit einer Meldung ab (fehlende Spalte,
+unbekannte Datei im ZIP), ist nichts gespeichert; die Meldung nennt die Datei.
+
+Nach dem echten Lauf noch einen Probelauf: Neu 0 und Geändert 0 (Weg B: denselben Befehl ohne `--ausfuehren`).
+Danach das ZIP auf dem eigenen Rechner löschen, bei Weg B auch auf dem Server
+(`rm /srv/newsletter-import/mailchimp.zip`).
+
+**Zeitzone:** Die Zeitangaben im Export tragen keine Zeitzone, und Mailchimp dokumentiert sie nicht; nach
+Berichten Dritter ist es die im Mailchimp-Konto eingestellte. Steht dort etwas anderes als Berlin, diese
+angeben. Eine falsche Wahl verschiebt nur die gespeicherten Nachweiszeiten um die Stundendifferenz.
+
+### Checkliste Mo 7.12.
+
+- [ ] Server läuft mit einem Abbild, das den ZIP-Import enthält
+- [ ] In Mailchimp Subscribed / Unsubscribed / Cleaned notiert
+- [ ] Audience exportiert, ZIP heruntergeladen, nicht entpackt
+- [ ] Sicherung gezogen
+- [ ] Probelauf: Zahlen stimmen mit der Notiz überein, 0 übersprungene Zeilen
+- [ ] Import ausgeführt, zweiter Probelauf zeigt 0 neu und 0 geändert
+- [ ] ZIP auf dem Rechner (bei Weg B auch auf dem Server) gelöscht
+- [ ] In Mailchimp bis zum Versand nichts mehr ändern, sonst neu exportieren und noch einmal importieren
 
 ## 9. Sicherung
 

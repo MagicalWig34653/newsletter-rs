@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 const BASE = process.env.BASE;
 const API = process.env.MAILPIT_API;
 const OUT = process.env.OUT;
+const ZIPS = process.env.ZIPS;
 const VERWALTER_LINK = process.env.VERWALTER_LINK;
 const FIXTURES = fileURLToPath(new URL('../tests/fixtures/mailchimp/', import.meta.url));
 mkdirSync(OUT, { recursive: true });
@@ -164,6 +165,8 @@ async function bild(p, name, modus, geraet, voll = true) {
   // Warten, bis keine Ladeanzeige mehr steht (kein networkidle: Schriften und Abfragen laufen nicht ewig).
   await p.getByText('Wird geladen …').waitFor({ state: 'detached' });
   await p.waitForTimeout(150);
+  // Ganzseitenbild von oben: sonst liegen Kopfzeile und Sprunglink mitten im Bild.
+  if (voll) await p.evaluate(() => window.scrollTo(0, 0));
   await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   // Maus aus dem Bild: sonst zeigt der zuletzt geklickte Knopf seinen Hover-Zustand (wirkt im Dunkeln grau).
   if (geraet !== 'handy') { const v = p.viewportSize(); await p.mouse.move(v.width - 2, v.height - 2); }
@@ -232,10 +235,26 @@ for (const modus of Object.keys(modi)) {
     for (const [name, pfad, titel] of seiten) {
       await p.goto(`${BASE}/verwaltung${pfad === '/' ? '' : pfad}`);
       await h1(p, titel);
+      // Import: ein Ablauf mit demselben ZIP – leer, Laden (Antwort verzögert), Probelauf, Erfolg.
       if (name === 'import') {
-        await p.getByLabel('Angemeldete (subscribed)').setInputFiles(join(FIXTURES, 'angemeldet.csv'));
+        await bild(p, 'import-leer', modus, geraet);
+        // Je Durchlauf eigene erfundene Adressen, damit Probelauf und Erfolg „neu“ zeigen.
+        await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles(join(ZIPS, `${modus}-${geraet}`, 'audience_export.zip'));
+        await p.route('**/verwaltung/api/import', async (r) => { await new Promise((f) => setTimeout(f, 3000)); await r.continue(); });
         await p.getByRole('button', { name: 'Probelauf' }).click();
+        await p.getByRole('button', { name: 'Probelauf läuft …' }).waitFor();
+        await bild(p, 'import-laden', modus, geraet);
         await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
+        await p.unroute('**/verwaltung/api/import');
+        await bild(p, name, modus, geraet);
+        await p.getByRole('button', { name: 'Import ausführen' }).click();
+        await p.getByText('Import ausgeführt und gespeichert.').waitFor();
+        await bild(p, 'import-erfolg', modus, geraet);
+        await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles(join(FIXTURES, 'audience_export_unbekannt.zip'));
+        await p.getByRole('button', { name: 'Probelauf' }).click();
+        await p.getByText('keiner Art zuzuordnen').waitFor();
+        await bild(p, 'import-fehler', modus, geraet);
+        continue;
       }
       await bild(p, name, modus, geraet);
     }

@@ -122,3 +122,17 @@ gemeinsames Geheimnis oder signierter Kopf). Ohne feste, eigene Adresse des Webs
 Grund: Die Proxy-Liste löst das Problem schon fälschungssicher (eine Angabe zählt nur von eingetragenen
 Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 `n2_weitergereichte_anmeldung_ueber_den_website_server`.
+
+## 2026-12-04 – Mailchimp-Import nimmt das Export-ZIP direkt (Karte 8511A5E2)
+
+- **ZIP in derselben Importlösung** (`import::zip_lesen`, genutzt von `import mailchimp --zip` und der Seite
+  *Import*), die Art folgt aus dem Dateinamen. Grund: Der Export kommt als ZIP; Entpacken und Zuordnen von Hand
+  ist eine Fehlerquelle.
+- **Kleiner eigener ZIP-Leser mit `flate2`** (war schon im Abhängigkeitsbaum) statt des Crates `zip`. Grund:
+  `zip` bringt mehrere neue Crates mit; gebraucht werden nur Inhaltsverzeichnis, Deflate und Prüfsumme.
+- **Unbekanntes CSV im ZIP bricht ab**, `nonsubscribed_…` und SMS werden genannt, aber nicht übernommen.
+  Grund: Nichts fehlt unbemerkt, und niemand wird ohne Anmeldung angeschrieben.
+- **`UNSUB_TIME`/`CLEAN_TIME` im Feld der Angemeldeten wird abgelehnt.** Grund: Sonst würden Abgemeldete wieder
+  angeschrieben.
+- **Der Assistent (`import_mailchimp`) bleibt bei einzelnen CSV-Dateien.** Grund: Für den ersten Versand
+  genügen Verwaltung und Unterkommando.

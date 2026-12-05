@@ -6,6 +6,7 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::io::Read;
 
 /// Herkunft importierter Kontakte.
 pub const SOURCE: &str = "mailchimp-import";
@@ -75,6 +76,149 @@ pub struct Gelesen {
     pub leer_gelassen: Vec<Hinweis>,
 }
 
+/// Der Inhalt eines Export-ZIPs.
+#[derive(Debug)]
+pub struct Export {
+    pub dateien: Vec<Gelesen>,
+    /// Dateien im ZIP, die nicht übernommen werden, mit Grund.
+    pub ausgelassen: Vec<String>,
+}
+
+/// Höchstgröße einer Datei im ZIP nach dem Entpacken.
+const MAX_ENTPACKT: u64 = 50 * 1024 * 1024;
+
+/// Liest das ZIP aus Mailchimp („Export audience“) ohne Entpacken. Der Dateiname sagt, welche
+/// Kontakte darin stehen (`subscribed_email_audience_export_….csv` usw.); ein CSV mit anderem
+/// Namen bricht ab, damit nichts unbemerkt fehlt.
+pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
+    let mut e = Export {
+        dateien: vec![],
+        ausgelassen: vec![],
+    };
+    for eintrag in zip_eintraege(daten).map_err(|f| format!("{name}: {f}"))? {
+        let pfad = eintrag.pfad.to_lowercase();
+        let datei = pfad.rsplit('/').next().unwrap_or("");
+        // Ordner, macOS-Beiwerk und alles, was kein CSV ist.
+        if !datei.ends_with(".csv") || datei.starts_with("._") || pfad.starts_with("__macosx/") {
+            continue;
+        }
+        let anzeige: String = eintrag.pfad.chars().filter(|c| !c.is_control()).collect();
+        let art = if pfad.starts_with("sms") {
+            e.ausgelassen.push(format!("{anzeige}: SMS-Daten"));
+            continue;
+        } else if datei.starts_with("subscribed") {
+            Art::Angemeldet
+        } else if datei.starts_with("unsubscribed") {
+            Art::Abgemeldet
+        } else if datei.starts_with("cleaned") {
+            Art::Bereinigt
+        } else if datei.starts_with("non") {
+            e.ausgelassen.push(format!(
+                "{anzeige}: nie für den Newsletter angemeldet (non-subscribed)"
+            ));
+            continue;
+        } else {
+            return Err(format!(
+                "{name}: {anzeige} ist keiner Art zuzuordnen (erwartet subscribed…, unsubscribed… \
+                 oder cleaned….csv). ZIP entpacken und die Dateien einzeln angeben."
+            ));
+        };
+        let inhalt = eintrag
+            .entpacken()
+            .map_err(|f| format!("{name}: {anzeige}: {f}"))?;
+        e.dateien.push(lesen(art, &anzeige, &inhalt, tz)?);
+    }
+    if e.dateien.is_empty() {
+        return Err(format!(
+            "{name}: keine Datei mit angemeldeten, abgemeldeten oder bereinigten Kontakten"
+        ));
+    }
+    Ok(e)
+}
+
+struct ZipEintrag<'a> {
+    pfad: String,
+    methode: u16,
+    crc: u32,
+    gepackt: &'a [u8],
+}
+
+impl ZipEintrag<'_> {
+    fn entpacken(&self) -> Result<Vec<u8>, String> {
+        let mut raus = vec![];
+        let gelesen = match self.methode {
+            0 => self.gepackt.take(MAX_ENTPACKT + 1).read_to_end(&mut raus),
+            8 => flate2::read::DeflateDecoder::new(self.gepackt)
+                .take(MAX_ENTPACKT + 1)
+                .read_to_end(&mut raus),
+            m => return Err(format!("Packverfahren {m} nicht unterstützt")),
+        };
+        gelesen.map_err(|e| format!("beschädigt ({e})"))?;
+        if raus.len() as u64 > MAX_ENTPACKT {
+            return Err("größer als 50 MB".into());
+        }
+        let mut crc = flate2::Crc::new();
+        crc.update(&raus);
+        if crc.sum() != self.crc {
+            return Err("beschädigt (Prüfsumme falsch)".into());
+        }
+        Ok(raus)
+    }
+}
+
+/// Liest das Inhaltsverzeichnis eines ZIPs (ohne ZIP64 und ohne Kennwort).
+// shortcut: Archive unter 4 GB mit höchstens 65534 Dateien, für Kontaktexporte weit genug.
+fn zip_eintraege(d: &[u8]) -> Result<Vec<ZipEintrag<'_>>, String> {
+    const KEIN_ZIP: &str =
+        "kein ZIP oder unvollständig (notfalls entpacken und die CSV-Dateien einzeln angeben)";
+    let stueck = |ab: usize, n: usize| d.get(ab..ab.checked_add(n)?);
+    let u16_bei = |ab| stueck(ab, 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let u32_bei = |ab| stueck(ab, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    // Das Schlussverzeichnis steht am Ende, dahinter höchstens ein Kommentar.
+    let ende = (0..d.len().saturating_sub(21))
+        .rev()
+        .take(1 << 16)
+        .find(|&i| {
+            stueck(i, 4) == Some(b"PK\x05\x06")
+                && u16_bei(i + 20).is_some_and(|k| i + 22 + usize::from(k) == d.len())
+        })
+        .ok_or(KEIN_ZIP)?;
+    let lies = || -> Option<Result<Vec<ZipEintrag<'_>>, String>> {
+        let anzahl = u16_bei(ende + 10)?;
+        let mut p = u32_bei(ende + 16)? as usize;
+        let mut v = vec![];
+        for _ in 0..anzahl {
+            if stueck(p, 4)? != b"PK\x01\x02" {
+                return None;
+            }
+            let flags = u16_bei(p + 8)?;
+            let (methode, crc) = (u16_bei(p + 10)?, u32_bei(p + 16)?);
+            let gross = u32_bei(p + 20)? as usize;
+            let n = usize::from(u16_bei(p + 28)?);
+            let rest = usize::from(u16_bei(p + 30)?) + usize::from(u16_bei(p + 32)?);
+            let lokal = u32_bei(p + 42)? as usize;
+            let pfad = String::from_utf8_lossy(stueck(p + 46, n)?).into_owned();
+            if flags & 1 != 0 {
+                return Some(Err("mit Kennwort geschützt".into()));
+            }
+            if stueck(lokal, 4)? != b"PK\x03\x04" {
+                return None;
+            }
+            let ab =
+                lokal + 30 + usize::from(u16_bei(lokal + 26)?) + usize::from(u16_bei(lokal + 28)?);
+            v.push(ZipEintrag {
+                pfad,
+                methode,
+                crc,
+                gepackt: stueck(ab, gross)?,
+            });
+            p += 46 + n + rest;
+        }
+        Some(Ok(v))
+    };
+    lies().unwrap_or_else(|| Err(KEIN_ZIP.into()))
+}
+
 /// Liest eine Export-Datei. Spalten werden über ihren Namen gefunden (Groß-/Kleinschreibung egal);
 /// nur „Email Address“ ist Pflicht. Ein Fehler im CSV-Aufbau bricht ab.
 pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, String> {
@@ -90,8 +234,35 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
                 .eq_ignore_ascii_case(name)
         })
     };
-    let email_i =
-        spalte("Email Address").ok_or_else(|| format!("{datei}: Spalte „Email Address“ fehlt"))?;
+    let Some(email_i) = ["Email Address", "E-Mail-Adresse", "E-Mail Address"]
+        .into_iter()
+        .find_map(spalte)
+    else {
+        // Gefundene Namen zeigen; ohne Kopfzeile stünde hier eine Adresse, die wird nicht gezeigt.
+        let gefunden: Vec<String> = kopf
+            .iter()
+            .take(8)
+            .map(|h| match h.trim_start_matches('\u{feff}').trim() {
+                h if h.contains('@') => maskieren(h).chars().take(1).chain(['…']).collect(),
+                h => h.chars().take(40).collect(),
+            })
+            .collect();
+        return Err(format!(
+            "{datei}: Spalte „Email Address“ fehlt. Erste Zeile enthält: {}. Erwartet wird die \
+             unveränderte CSV-Datei aus dem Mailchimp-Export (Trennzeichen Komma).",
+            gefunden.join(", ")
+        ));
+    };
+    // Abgemeldete im Feld der Angemeldeten würden wieder angeschrieben.
+    if art == Art::Angemeldet
+        && let Some(s) = ["UNSUB_TIME", "CLEAN_TIME"]
+            .into_iter()
+            .find(|s| spalte(s).is_some())
+    {
+        return Err(format!(
+            "{datei}: hat die Spalte {s}, enthält also keine angemeldeten Kontakte"
+        ));
+    }
     let inaktiv_name = match art {
         Art::Angemeldet => None,
         Art::Abgemeldet => Some("UNSUB_TIME"),
@@ -275,6 +446,8 @@ pub struct Bericht {
     pub aktiv_geblieben: u64,
     pub uebersprungen: Vec<Hinweis>,
     pub leer_gelassen: Vec<Hinweis>,
+    /// Dateien aus dem ZIP, die nicht übernommen wurden, mit Grund.
+    pub ausgelassen: Vec<String>,
 }
 
 impl Bericht {
@@ -336,15 +509,22 @@ impl Bericht {
                 );
             }
         };
+        if !self.ausgelassen.is_empty() {
+            let _ = writeln!(
+                t,
+                "Nicht übernommen (Dateien im ZIP): {}",
+                self.ausgelassen.len()
+            );
+            for d in &self.ausgelassen {
+                let _ = writeln!(t, "  {d}");
+            }
+        }
         liste(&mut t, "Übersprungene Zeilen", &self.uebersprungen);
         liste(&mut t, "Angaben leer gelassen", &self.leer_gelassen);
         if self.gespeichert {
             let _ = writeln!(t, "\nGespeichert.");
         } else {
-            let _ = writeln!(
-                t,
-                "\nTrockenlauf – nichts gespeichert. Zum Speichern mit --ausfuehren wiederholen."
-            );
+            let _ = writeln!(t, "\nTrockenlauf – nichts gespeichert.");
         }
         t
     }

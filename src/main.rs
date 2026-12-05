@@ -299,10 +299,10 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
 }
 
 const IMPORT_HILFE: &str = "Aufruf:
-  newsletter import mailchimp [--angemeldet CSV] [--abgemeldet CSV] [--bereinigt CSV]
+  newsletter import mailchimp [--zip ZIP] [--angemeldet CSV] [--abgemeldet CSV] [--bereinigt CSV]
       [--zeitzone IANA, Standard UTC] [--einwilligung-version TEXT, Standard mailchimp-import]
       [--ohne-bestaetigung uebernehmen|ueberspringen] [--json] [--ausfuehren]
-  Mindestens eine Datei. Ohne --ausfuehren ist es ein Trockenlauf: nichts wird gespeichert.
+  --zip nimmt das ZIP aus Mailchimp, wie es heruntergeladen wurde. Mindestens eine Datei. Ohne --ausfuehren ist es ein Trockenlauf: nichts wird gespeichert.
   Braucht nur DATABASE_URL; es werden keine Mails verschickt.";
 
 /// Unterkommando `import mailchimp`: liest die Exportdateien und gleicht sie mit der Datenbank ab.
@@ -318,6 +318,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         ohne_bestaetigung_ueberspringen: false,
         ausfuehren: false,
     };
+    let mut zips: Vec<String> = vec![];
     let mut json = false;
     let mut it = args[1..].iter();
     while let Some(a) = it.next() {
@@ -327,6 +328,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
                 .ok_or_else(|| format!("{a}: Wert fehlt\n{IMPORT_HILFE}"))
         };
         match a.as_str() {
+            "--zip" => zips.push(wert()?),
             "--angemeldet" => dateien.push((Art::Angemeldet, wert()?)),
             "--abgemeldet" => dateien.push((Art::Abgemeldet, wert()?)),
             "--bereinigt" => dateien.push((Art::Bereinigt, wert()?)),
@@ -360,27 +362,42 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
             _ => return Err(format!("unbekannte Angabe {a:?}\n{IMPORT_HILFE}").into()),
         }
     }
-    if dateien.is_empty() {
+    if dateien.is_empty() && zips.is_empty() {
         return Err(format!(
-            "mindestens eine Datei nötig (--angemeldet, --abgemeldet oder --bereinigt)\n{IMPORT_HILFE}"
+            "mindestens eine Datei nötig (--zip, --angemeldet, --abgemeldet oder --bereinigt)\n{IMPORT_HILFE}"
         )
         .into());
     }
     // Erst alle Dateien vollständig lesen; ein Fehler bricht ab, bevor etwas gespeichert wird.
-    let mut gelesen = vec![];
-    for (art, pfad) in &dateien {
+    let datei = |pfad: &String| -> Result<(Vec<u8>, String), String> {
         let daten = std::fs::read(pfad).map_err(|e| format!("{pfad}: {e}"))?;
         let name = std::path::Path::new(pfad)
             .file_name()
             .map_or(pfad.clone(), |n| n.to_string_lossy().into_owned());
+        Ok((daten, name))
+    };
+    let mut gelesen = vec![];
+    let mut ausgelassen = vec![];
+    for pfad in &zips {
+        let (daten, name) = datei(pfad)?;
+        let export = import::zip_lesen(&name, &daten, tz)?;
+        gelesen.extend(export.dateien);
+        ausgelassen.extend(export.ausgelassen);
+    }
+    for (art, pfad) in &dateien {
+        let (daten, name) = datei(pfad)?;
         gelesen.push(import::lesen(*art, &name, &daten, tz)?);
     }
     let store = Store::connect(&database_url()?).await?;
-    let bericht = import::importieren(&store, gelesen, &opt, chrono::Utc::now()).await?;
+    let mut bericht = import::importieren(&store, gelesen, &opt, chrono::Utc::now()).await?;
+    bericht.ausgelassen = ausgelassen;
     if json {
         println!("{}", serde_json::to_string_pretty(&bericht)?);
     } else {
         print!("{}", bericht.text());
+        if !bericht.gespeichert {
+            println!("Zum Speichern mit --ausfuehren wiederholen.");
+        }
     }
     Ok(())
 }

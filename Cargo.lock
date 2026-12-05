@@ -1308,6 +1308,7 @@ dependencies = [
  "chrono-tz",
  "ciborium",
  "csv",
+ "flate2",
  "http-body-util",
  "image",
  "lettre",
