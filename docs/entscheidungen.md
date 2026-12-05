@@ -136,3 +136,15 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   angeschrieben.
 - **Der Assistent (`import_mailchimp`) bleibt bei einzelnen CSV-Dateien.** Grund: Für den ersten Versand
   genügen Verwaltung und Unterkommando.
+
+## 2026-12-05 Abbild nur über die CI, Werte in `.env` mit Leerzeichen quotiert
+
+- **Entscheidung:** Das Abbild für GHCR kommt weiter nur aus `.github/workflows/image.yml` (je Plattform nativ
+  gebaut, Smoke, Swarm-Smoke, dann Push per Digest; Tags `sha-<kurz>` und `latest`). Kein zweiter Push vom Mac,
+  auch wenn ein Auftrag `:<kurz>` ohne Präfix nennt.
+- **Grund:** Der Weg ist seit dem 4.12. entschieden (Eintrag „Betrieb im Swarm“, Linos Antwort auf F1); `update.sh`
+  und die Deploy-Anleitung erwarten `sha-<kurz>`. Ein zweiter Weg hätte abweichende Tags und Abbilder ohne Smoke.
+- **Entscheidung:** Werte mit Leerzeichen stehen in `.env.example` in Anführungszeichen; ein Test liest die
+  Vorlage wie `update.sh` mit Bash ein.
+- **Grund:** Der Anmeldetext ohne Anführungszeichen ließ den Swarm-Smoke scheitern (Image-Lauf 47488431213) und
+  hätte `update.sh` auf dem Server ebenso abbrechen lassen.
