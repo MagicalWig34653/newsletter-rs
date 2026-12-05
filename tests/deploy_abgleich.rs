@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 use std::fs;
 
 fn lies(pfad: &str) -> String {
-    fs::read_to_string(format!("{}/{pfad}", env!("CARGO_MANIFEST_DIR"))).unwrap_or_else(|e| panic!("{pfad}: {e}"))
+    fs::read_to_string(format!("{}/{pfad}", env!("CARGO_MANIFEST_DIR")))
+        .unwrap_or_else(|e| panic!("{pfad}: {e}"))
 }
 
 fn ist_name(c: char) -> bool {
@@ -34,7 +35,14 @@ fn namen(text: &str, praefixe: &[&str]) -> BTreeSet<String> {
     aus
 }
 
-const PRAEFIXE: &[&str] = &["NEWSLETTER_", "SMTP_", "DATABASE_URL", "MARIADB_", "RUST_LOG", "MAILPIT_"];
+const PRAEFIXE: &[&str] = &[
+    "NEWSLETTER_",
+    "SMTP_",
+    "DATABASE_URL",
+    "MARIADB_",
+    "RUST_LOG",
+    "MAILPIT_",
+];
 
 /// Einstellungen, die das Programm im Betrieb liest (Quelltext ohne Testmodule).
 fn aus_dem_code() -> BTreeSet<String> {
@@ -71,9 +79,16 @@ fn compose_reicht_jede_einstellung_des_programms_durch() {
     let compose = namen(&lies("deploy/compose/compose.yaml"), PRAEFIXE);
     let mut ausnahmen = NICHT_FUER_DEN_EINSATZ.to_vec();
     // Compose migriert beim Start (Standard), Geheimnisse stehen in der URL bzw. in SMTP_PASS
-    ausnahmen.extend(["NEWSLETTER_MIGRATE_ON_START", "DATABASE_URL_FILE", "SMTP_PASS_FILE"]);
+    ausnahmen.extend([
+        "NEWSLETTER_MIGRATE_ON_START",
+        "DATABASE_URL_FILE",
+        "SMTP_PASS_FILE",
+    ]);
     let fehlt = fehlen(&code, &compose, &ausnahmen);
-    assert!(fehlt.is_empty(), "deploy/compose/compose.yaml reicht nicht durch: {fehlt:?}");
+    assert!(
+        fehlt.is_empty(),
+        "deploy/compose/compose.yaml reicht nicht durch: {fehlt:?}"
+    );
 }
 
 #[test]
@@ -84,7 +99,10 @@ fn swarm_stack_reicht_jede_einstellung_des_programms_durch() {
     // Im Swarm kommen die Geheimnisse als Datei (Secret)
     ausnahmen.extend(["DATABASE_URL", "SMTP_PASS"]);
     let fehlt = fehlen(&code, &stack, &ausnahmen);
-    assert!(fehlt.is_empty(), "deploy/swarm/stack.yaml reicht nicht durch: {fehlt:?}");
+    assert!(
+        fehlt.is_empty(),
+        "deploy/swarm/stack.yaml reicht nicht durch: {fehlt:?}"
+    );
 }
 
 #[test]
@@ -96,7 +114,13 @@ fn env_vorlage_nennt_jede_einstellung_der_stacks() {
     let fehlt = fehlen(
         &verlangt,
         &vorlage,
-        &["NEWSLETTER_LISTEN", "NEWSLETTER_MIGRATE_ON_START", "DATABASE_URL", "DATABASE_URL_FILE", "SMTP_PASS_FILE"],
+        &[
+            "NEWSLETTER_LISTEN",
+            "NEWSLETTER_MIGRATE_ON_START",
+            "DATABASE_URL",
+            "DATABASE_URL_FILE",
+            "SMTP_PASS_FILE",
+        ],
     );
     assert!(fehlt.is_empty(), ".env.example nennt nicht: {fehlt:?}");
 }
@@ -108,6 +132,10 @@ fn readme_erklaert_jede_variable_der_stacks() {
     verlangt.extend(namen(&lies("deploy/swarm/stack.yaml"), PRAEFIXE));
     verlangt.extend(namen(&lies(".env.example"), PRAEFIXE));
     // Vom Skript update.sh gesetzt bzw. nur dort genutzt: in der Deploy-Anleitung erklärt
-    let fehlt = fehlen(&verlangt, &readme, &["NEWSLETTER_IMAGE_TAG_PREVIOUS", "NEWSLETTER_BACKUP_COMMAND"]);
+    let fehlt = fehlen(
+        &verlangt,
+        &readme,
+        &["NEWSLETTER_IMAGE_TAG_PREVIOUS", "NEWSLETTER_BACKUP_COMMAND"],
+    );
     assert!(fehlt.is_empty(), "README erklärt nicht: {fehlt:?}");
 }
