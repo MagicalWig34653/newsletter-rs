@@ -5,6 +5,7 @@
 //! Ursprung kommen und das CSRF-Token der Sitzung im Kopf `X-CSRF-Token` tragen.
 
 use crate::benutzer::{self, Sitzung};
+use crate::mailserver::MANDANT;
 use crate::store::{StoreError, millis};
 use crate::web::{App, Assets, St, api, client_ip, failure, limit_key};
 use crate::{import, links, versand};
@@ -122,6 +123,27 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
         .route("/verwaltung/api/einstellungen", get(einstellungen))
+        .route(
+            "/verwaltung/api/mailserver",
+            get(mailserver_liste).post(mailserver_anlegen),
+        )
+        .route(
+            "/verwaltung/api/mailserver/auswahl",
+            get(mailserver_auswahl),
+        )
+        .route("/verwaltung/api/mailserver/{id}", post(mailserver_aendern))
+        .route(
+            "/verwaltung/api/mailserver/{id}/loeschen",
+            post(mailserver_loeschen),
+        )
+        .route(
+            "/verwaltung/api/mailserver/{id}/test",
+            post(mailserver_test),
+        )
+        .route(
+            "/verwaltung/api/versaende/{id}/mailserver",
+            post(versand_mailserver),
+        )
 }
 
 /// Setzt die Darstellung (System, Hell, Dunkel) vor dem ersten Zeichnen, damit nichts aufblitzt.
@@ -294,21 +316,37 @@ async fn log(a: &App, s: &Sitzung, action: &str, object: (&str, Option<u64>), de
     }
 }
 
-fn sitzung_json(a: &App, s: &Sitzung) -> Value {
+async fn sitzung_json(a: &App, s: &Sitzung) -> Value {
     json!({
         "benutzer": s.benutzer,
         "rechte": s.rechte,
         "rechte_namen": benutzer::rechte_namen(Some(&s.rechte)),
         "csrf": s.csrf,
-        "absender": a.o.sender_name,
+        "absender": a.absender_name().await,
     })
+}
+
+/// Antwort, wenn eine Mail rausgehen soll, aber noch kein Mailserver eingerichtet ist.
+fn kein_mailserver() -> Response {
+    fehler(StatusCode::CONFLICT, versand::KEIN_MAILSERVER)
+}
+
+/// Standard-Mailserver oder die fertige Fehlerantwort.
+macro_rules! standard_ms {
+    ($a:expr) => {
+        match $a.o.store.mailserver_standard(MANDANT).await {
+            Ok(Some(m)) => m,
+            Ok(None) => return kein_mailserver(),
+            Err(e) => return failure("Mailserver lesen", e),
+        }
+    };
 }
 
 // ---------------------------------------------------------------- Anmeldung
 
 async fn sitzung(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, None);
-    ok(sitzung_json(&a, &s))
+    ok(sitzung_json(&a, &s).await)
 }
 
 /// Gleiche Antwort für jede gescheiterte Anmeldung; der Grund steht nur im Log.
@@ -380,7 +418,7 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str) -> Response {
     } else {
         ""
     };
-    let mut r = ok(sitzung_json(a, &s));
+    let mut r = ok(sitzung_json(a, &s).await);
     let c = format!("{COOKIE}={token}; Path=/verwaltung; HttpOnly; SameSite=Strict{secure}");
     if let Ok(v) = HeaderValue::from_str(&c) {
         r.headers_mut().insert(header::SET_COOKIE, v);
@@ -514,15 +552,15 @@ async fn link_anfordern(
     match benutzer::link_anfordern(&a.o.store, &b.email, &ip, now).await {
         Ok(Some((u, token))) => {
             let link = links::einrichten_link(&a.o.public_url, &token);
-            a.outbox.send(
-                "Passkey-Mail",
-                link_mail(
-                    &a.o.sender_name,
+            if let Some(ms) = a.standard_mailserver("Passkey-Mail").await {
+                let mail = link_mail(
+                    &ms.absender_name,
                     &u.email,
                     &link,
                     LinkArt::Wiederherstellung,
-                ),
-            );
+                );
+                a.outbox.send("Passkey-Mail", ms, mail);
+            }
         }
         Ok(None) => {}
         Err(e) => tracing::error!("Wiederherstellungslink: {e}"),
@@ -794,13 +832,21 @@ async fn uebersicht_daten(a: &App) -> Result<Value, StoreError> {
         }
         None => Value::Null,
     };
-    let lim = a.o.versand.limits;
-    let c = st.send_counts((a.o.clock)()).await?;
-    if (lim.per_day > 0 && c.day >= u64::from(lim.per_day))
-        || (lim.per_hour > 0 && c.hour >= u64::from(lim.per_hour))
-    {
-        warnungen.push(json!({"art": "grenze", "text": "Die Mengengrenze des Mail-Anbieters ist erreicht; der Versand läuft weiter, sobald sie es zulässt."}));
+    let zaehler = st.send_counts_je_mailserver((a.o.clock)()).await?;
+    let server = st.mailserver_liste(MANDANT).await?;
+    if server.is_empty() {
+        warnungen.push(json!({"art": "mailserver", "text": versand::KEIN_MAILSERVER}));
     }
+    for m in &server {
+        let c = zaehler.get(&m.id).copied().unwrap_or_default();
+        let lim = m.grenzen;
+        if (lim.per_day > 0 && c.day >= u64::from(lim.per_day))
+            || (lim.per_hour > 0 && c.hour >= u64::from(lim.per_hour))
+        {
+            warnungen.push(json!({"art": "grenze", "text": format!("Beim Mailserver „{}“ ist die Mengengrenze erreicht; der Versand läuft weiter, sobald sie es zulässt.", m.bezeichnung)}));
+        }
+    }
+    let heute: u64 = zaehler.values().map(|c| c.day).sum();
     if unzustellbar > 0 {
         warnungen.push(json!({"art": "unzustellbar", "text": format!("{unzustellbar} Empfänger sind zurzeit nicht erreichbar.")}));
     }
@@ -811,7 +857,7 @@ async fn uebersicht_daten(a: &App) -> Result<Value, StoreError> {
         "bereinigt": n("cleaned"),
         "unzustellbar": unzustellbar,
         "letzter_versand": letzter,
-        "heute_gesendet": c.day,
+        "heute_gesendet": heute,
         "warnungen": warnungen,
     }))
 }
@@ -1115,6 +1161,7 @@ async fn empfaenger_anlegen(
         ip: client_ip(&h, peer, &a.o.trusted_proxies),
         now,
     };
+    let ms = standard_ms!(a);
     let token = match a.o.store.signup(&input).await {
         Ok(t) => t,
         Err(e) => return failure("Empfänger anlegen", e),
@@ -1122,11 +1169,11 @@ async fn empfaenger_anlegen(
     let gesendet = token.is_some();
     if let Some((tok, stored)) = token {
         let mail = crate::mailer::confirm_mail(
-            &a.o.sender_name,
+            &ms.absender_name,
             &stored,
             &links::confirm_link(&a.o.public_url, &tok),
         );
-        a.outbox.send("Bestätigungs-Mail", mail);
+        a.outbox.send("Bestätigungs-Mail", ms, mail);
     }
     let id = match a.o.store.contact_by_email(&email).await {
         Ok(c) => c.id,
@@ -1213,6 +1260,13 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     v["text"] = json!(c.body_text);
     v["html"] = json!(c.body_html);
     v["getestet"] = json!(getestet.as_deref() == Some(versand::fingerprint(&c).as_str()));
+    v["mailserver"] = match st.mailserver_fuer(c.mailserver_id).await {
+        Ok(Some(m)) => {
+            json!({"id": m.id, "bezeichnung": m.bezeichnung, "absender_name": m.absender_name,
+                              "absender_adresse": m.absender_adresse, "standard": m.standard})
+        }
+        _ => Value::Null,
+    };
     let fehl: Vec<Value> = bericht
         .failed
         .iter()
@@ -1530,6 +1584,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         );
     }
     let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
+    let ms = standard_ms!(a);
     match benutzer::anlegen(
         &a.o.store,
         &b.email,
@@ -1547,10 +1602,8 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 .map(|u| u.email)
                 .unwrap_or_default();
             let link = links::einrichten_link(&a.o.public_url, &token);
-            a.outbox.send(
-                "Einladung",
-                link_mail(&a.o.sender_name, &to, &link, LinkArt::Einladung),
-            );
+            let mail = link_mail(&ms.absender_name, &to, &link, LinkArt::Einladung);
+            a.outbox.send("Einladung", ms, mail);
             ok(json!({"id": id}))
         }
         Err(e) => store_fehler("Benutzer anlegen", e),
@@ -1567,13 +1620,12 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
             "Gerade gehen zu viele Mails hinaus. Bitte später noch einmal versuchen.",
         );
     }
+    let ms = standard_ms!(a);
     match benutzer::link_neu(&a.o.store, id, Some(s.benutzer.id), now).await {
         Ok((u, token)) => {
             let link = links::einrichten_link(&a.o.public_url, &token);
-            a.outbox.send(
-                "Einrichtungslink",
-                link_mail(&a.o.sender_name, &u.email, &link, LinkArt::Erneut),
-            );
+            let mail = link_mail(&ms.absender_name, &u.email, &link, LinkArt::Erneut);
+            a.outbox.send("Einrichtungslink", ms, mail);
             ok(json!({"ergebnis": "gesendet"}))
         }
         Err(e) => store_fehler("Link schicken", e),
@@ -1688,9 +1740,8 @@ async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: By
 async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
     let _s = tor!(a, h, false, Some("einstellungen.lesen"));
     let o = &a.o;
-    let l = o.versand.limits;
     ok(json!({
-        "absender": o.sender_name,
+        "absender": a.absender_name().await,
         "oeffentliche_adresse": o.public_url,
         "akzentfarbe": o.accent_color,
         "einwilligung_version": o.consent_version,
@@ -1700,7 +1751,6 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "knopf": o.texts.button,
             "thema": o.texts.topic,
         },
-        "grenzen": {"pro_minute": l.per_minute, "pro_stunde": l.per_hour, "pro_tag": l.per_day},
         "versuche": o.versand.max_attempts,
         "rueckmeldung_an": o.versand.report_to.len(),
     }))
@@ -1729,5 +1779,157 @@ mod tests {
         assert_eq!(herkunft_text(""), "unbekannt");
         // Eigene Quellen (z. B. ein Flyer) bleiben lesbar.
         assert_eq!(herkunft_text("flyer"), "flyer");
+    }
+}
+
+// ---------------------------------------------------------------- Mailserver
+
+async fn mailserver_liste(State(a): St, h: HeaderMap) -> Response {
+    let _s = tor!(a, h, false, Some("mailserver.verwalten"));
+    let st = &a.o.store;
+    let l = match st.mailserver_liste(MANDANT).await {
+        Ok(l) => l,
+        Err(e) => return failure("Mailserver lesen", e),
+    };
+    let mut aus = Vec::with_capacity(l.len());
+    for m in &l {
+        let n = st.mailserver_in_benutzung(m).await.unwrap_or(0);
+        aus.push(m.json(&a.o.schluessel, n));
+    }
+    ok(json!({"mailserver": aus}))
+}
+
+/// Auswahl für Newsletter: nur Bezeichnung und Absender, für alle, die Newsletter schreiben.
+async fn mailserver_auswahl(State(a): St, h: HeaderMap) -> Response {
+    let _s = tor!(a, h, false, Some("versand.bearbeiten"));
+    match a.o.store.mailserver_liste(MANDANT).await {
+        Ok(l) => ok(json!({"mailserver": l.iter().map(|m| json!({
+            "id": m.id, "bezeichnung": m.bezeichnung, "absender_name": m.absender_name,
+            "absender_adresse": m.absender_adresse, "standard": m.standard,
+        })).collect::<Vec<_>>()})),
+        Err(e) => failure("Mailserver lesen", e),
+    }
+}
+
+fn mailserver_fehler(was: &str, e: StoreError) -> Response {
+    match e {
+        StoreError::State(t) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        e => store_fehler(was, e),
+    }
+}
+
+async fn mailserver_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    let b: crate::mailserver::Eingabe = koerper!(body);
+    match a
+        .o
+        .store
+        .mailserver_anlegen(MANDANT, &b, &a.o.schluessel, (a.o.clock)())
+        .await
+    {
+        Ok(id) => {
+            log(&a, &s, "mailserver.anlegen", ("mailserver", Some(id)), "").await;
+            ok(json!({"ergebnis": "angelegt", "id": id}))
+        }
+        Err(e) => mailserver_fehler("Mailserver anlegen", e),
+    }
+}
+
+async fn mailserver_aendern(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    let b: crate::mailserver::Eingabe = koerper!(body);
+    match a
+        .o
+        .store
+        .mailserver_aendern(id, &b, &a.o.schluessel, (a.o.clock)())
+        .await
+    {
+        Ok(()) => {
+            log(&a, &s, "mailserver.aendern", ("mailserver", Some(id)), "").await;
+            ok(json!({"ergebnis": "gespeichert"}))
+        }
+        Err(e) => mailserver_fehler("Mailserver ändern", e),
+    }
+}
+
+async fn mailserver_loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    match a.o.store.mailserver_loeschen(id).await {
+        Ok(m) => {
+            log(
+                &a,
+                &s,
+                "mailserver.loeschen",
+                ("mailserver", Some(id)),
+                &m.bezeichnung,
+            )
+            .await;
+            ok(json!({"ergebnis": "geloescht"}))
+        }
+        Err(e) => store_fehler("Mailserver löschen", e),
+    }
+}
+
+/// Test-Mail über genau diesen Mailserver, immer an die angemeldete Person.
+async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    let m = match a.o.store.mailserver(id).await {
+        Ok(m) => m,
+        Err(e) => return store_fehler("Mailserver lesen", e),
+    };
+    let an = s.benutzer.email.clone();
+    match a
+        .o
+        .mailer
+        .send(&m, crate::mailserver::test_mail(&m, &an))
+        .await
+    {
+        Ok(()) => {
+            log(&a, &s, "mailserver.test", ("mailserver", Some(id)), "").await;
+            ok(json!({"ergebnis": "verschickt", "an": an}))
+        }
+        Err(e) => {
+            tracing::warn!("Test-Mail über Mailserver {id}: {e}");
+            log(
+                &a,
+                &s,
+                "mailserver.test",
+                ("mailserver", Some(id)),
+                "fehlgeschlagen",
+            )
+            .await;
+            api(
+                StatusCode::BAD_GATEWAY,
+                json!({"fehler": crate::mailserver::fehler_einfach(&e.to_string())}),
+            )
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct MailserverWahl {
+    mailserver: u64,
+}
+
+async fn versand_mailserver(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("versand.bearbeiten"));
+    let b: MailserverWahl = koerper!(body);
+    match a.o.store.campaign_mailserver_setzen(id, b.mailserver).await {
+        Ok(()) => {
+            log(&a, &s, "versand.mailserver", ("campaign", Some(id)), "").await;
+            ok(json!({"ergebnis": "gespeichert"}))
+        }
+        Err(e) => store_fehler("Mailserver wählen", e),
     }
 }

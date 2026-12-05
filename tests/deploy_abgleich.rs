@@ -83,6 +83,7 @@ fn compose_reicht_jede_einstellung_des_programms_durch() {
         "NEWSLETTER_MIGRATE_ON_START",
         "DATABASE_URL_FILE",
         "SMTP_PASS_FILE",
+        "NEWSLETTER_ENCRYPTION_KEY_FILE",
         "NEWSLETTER_WEBSITE_KEY_FILE",
         "NEWSLETTER_TURNSTILE_SECRET_FILE",
     ]);
@@ -98,10 +99,13 @@ fn swarm_stack_reicht_jede_einstellung_des_programms_durch() {
     let code = aus_dem_code();
     let stack = namen(&lies("deploy/swarm/stack.yaml"), PRAEFIXE);
     let mut ausnahmen = NICHT_FUER_DEN_EINSATZ.to_vec();
-    // Im Swarm kommen die Geheimnisse als Datei (Secret)
+    // Im Swarm kommen die Geheimnisse als Datei (Secret). Das alte Postausgangs-Passwort bindet der Stack nicht
+    // mehr ein: es wird nach der Übernahme einmal unter „Mailserver“ eingetragen (Konzept Mandanten, Abschnitt 4).
     ausnahmen.extend([
         "DATABASE_URL",
+        "NEWSLETTER_ENCRYPTION_KEY",
         "SMTP_PASS",
+        "SMTP_PASS_FILE",
         "NEWSLETTER_WEBSITE_KEY",
         "NEWSLETTER_TURNSTILE_SECRET",
     ]);
@@ -127,6 +131,7 @@ fn env_vorlage_nennt_jede_einstellung_der_stacks() {
             "DATABASE_URL",
             "DATABASE_URL_FILE",
             "SMTP_PASS_FILE",
+            "NEWSLETTER_ENCRYPTION_KEY_FILE",
             "NEWSLETTER_WEBSITE_KEY_FILE",
             "NEWSLETTER_TURNSTILE_SECRET_FILE",
         ],

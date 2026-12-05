@@ -417,6 +417,76 @@ await h1(p, 'Einstellungen');
 await p.getByText('Beispielpraxis').first().waitFor();
 assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerText()), 'keine Zugangsdaten');
 
+// ---------------------------------------------------------------- Mailserver: anlegen, Test-Mail, Wahl im Newsletter
+await nav(p, 'Mailserver');
+await h1(p, 'Mailserver');
+// Beim ersten Start aus der Umgebung übernommen (Bezeichnung = Host).
+const msListe = await p.evaluate(async () => (await (await fetch('/verwaltung/api/mailserver')).json()).mailserver);
+assert.equal(msListe.length, 1, 'genau ein übernommener Mailserver');
+const { host: msHost, port: msPort } = msListe[0];
+assert.ok(!JSON.stringify(msListe).includes('v1:'), 'Passwort (auch verschlüsselt) nie an die Oberfläche');
+await p.getByText('Standard', { exact: true }).first().waitFor();
+// Löschen des einzigen (Standard-)Mailservers ist gesperrt.
+assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} löschen` }).isDisabled(), 'Standard löschbar');
+
+await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
+let msDlg = p.getByRole('dialog');
+await msDlg.getByLabel('Bezeichnung').fill('Verein');
+await msDlg.getByLabel('Name', { exact: true }).fill('Verein am Beispielweg');
+await msDlg.getByLabel('E-Mail-Adresse').fill('verein@example.test');
+await msDlg.getByLabel('Server-Adresse').fill(msHost);
+await msDlg.getByLabel('Port').fill(String(msPort));
+await msDlg.getByLabel('Verschlüsselung').selectOption('none');
+await msDlg.getByRole('button', { name: 'Anlegen' }).click();
+await msDlg.waitFor({ state: 'hidden' });
+await p.getByRole('button', { name: 'Test-Mail über Verein an mich schicken' }).click();
+await p.getByText('Die Test-Mail über „Verein“ ist an').waitFor();
+const msMail = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test"`)}`)).json();
+assert.ok(msMail.messages?.length >= 1, 'Test-Mail über „Verein“ nicht in Mailpit');
+
+// Bearbeiten mit Passwort: es wird nie wieder angezeigt.
+await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
+msDlg = p.getByRole('dialog');
+await msDlg.getByLabel('Benutzername').fill('verein');
+await msDlg.getByLabel('Passwort').fill(`geheim-${tag}`);
+// Zugangsdaten nie im Klartext: ohne Verschlüsselung lehnt der Server ab, der Dialog sagt warum.
+await msDlg.getByRole('button', { name: 'Speichern' }).click();
+await msDlg.getByRole('alert').filter({ hasText: 'Ohne Verschlüsselung gingen Benutzer und Passwort lesbar' }).waitFor();
+await msDlg.getByLabel('Verschlüsselung').selectOption('required');
+await msDlg.getByRole('button', { name: 'Speichern' }).click();
+await msDlg.waitFor({ state: 'hidden' });
+await p.getByText('verein, Passwort gespeichert').waitFor();
+await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
+assert.equal(await p.getByRole('dialog').getByLabel('Passwort').inputValue(), '', 'Passwort im Formular');
+await p.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click();
+assert.ok(!(await p.content()).includes(`geheim-${tag}`), 'Passwort auf der Seite');
+// Mailpit braucht keine Anmeldung: ohne Benutzer wieder speichern.
+await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
+msDlg = p.getByRole('dialog');
+await msDlg.getByLabel('Benutzername').fill('');
+await msDlg.getByLabel('Verschlüsselung').selectOption('none');
+await msDlg.getByRole('button', { name: 'Speichern' }).click();
+await msDlg.waitFor({ state: 'hidden' });
+
+// Newsletter wählt den Mailserver; die Test-Mail kommt vom gewählten Absender.
+await nav(p, 'Versände');
+await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await h1(p, 'Neuer Entwurf');
+const msBetreff = `Vereinsnachrichten ${tag}`;
+await p.getByLabel('Betreff').fill(msBetreff);
+await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nNeues aus dem Verein.');
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.getByLabel('Versenden über').waitFor();
+const vereinId = (await p.evaluate(async () => (await (await fetch('/verwaltung/api/mailserver')).json()).mailserver))
+  .find((m) => m.bezeichnung === 'Verein').id;
+await p.getByLabel('Versenden über').selectOption(String(vereinId));
+await p.getByText('Mailserver gewählt.').waitFor();
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
+await mail(CHEF, msBetreff);
+const vonVerein = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test" subject:"${msBetreff}"`)}`)).json();
+assert.ok(vonVerein.messages?.length >= 1, 'Test-Mail des Newsletters nicht über „Verein“');
+
 // ---------------------------------------------------------------- Darstellung, Handy, Tastatur
 await p.getByRole('button', { name: 'Darstellung ändern' }).click();
 await p.getByRole('button', { name: 'Dunkel' }).click();
