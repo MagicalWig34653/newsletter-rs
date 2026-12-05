@@ -253,6 +253,8 @@ assert.ok(csvText.includes(anna));
 // ---------------------------------------------------------------- Import mit Probelauf
 await nav(p, 'Import');
 await h1(p, 'Import');
+await p.getByText('Zuerst eine Datei wählen.').waitFor();
+await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
 await p.getByLabel('Angemeldete (subscribed)').setInputFiles(`${FIXTURES}angemeldet.csv`);
 await p.getByLabel('Abgemeldete (unsubscribed)').setInputFiles(`${FIXTURES}abgemeldet.csv`);
 await p.getByLabel('Bereinigte (cleaned)').setInputFiles(`${FIXTURES}bereinigt.csv`);
@@ -266,6 +268,7 @@ await nav(p, 'Empfänger');
 await p.getByLabel('Suche').fill('import-');
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
 await nav(p, 'Import');
+await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
 await p.getByLabel('Angemeldete (subscribed)').setInputFiles(`${FIXTURES}angemeldet.csv`);
 await p.getByRole('button', { name: 'Probelauf' }).click();
 await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
@@ -281,6 +284,11 @@ await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles(`${FIXTURES}audience
 await p.getByRole('button', { name: 'Probelauf' }).click();
 await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
 assert.equal(await p.getByTestId('import-neu').innerText(), '5');
+// Je Status ohne Aufklappen: in den Dateien, neu, geändert.
+for (const zeile of ['Angemeldet 3 3 0', 'Abgemeldet 1 1 0', 'Bereinigt 1 1 0']) {
+  await p.getByRole('row', { name: zeile }).waitFor({ timeout: 5000 });
+}
+await p.getByText('Angemeldet ohne Bestätigungszeit: 1').waitFor();
 await p.getByRole('heading', { name: 'Nicht übernommen' }).waitFor();
 await p.getByText('nonsubscribed_email_audience_export_0a1b2c3d4e.csv').first().waitFor();
 // Handybreite: lange Dateinamen brechen um, die Seite scrollt nicht quer.
