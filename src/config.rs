@@ -92,6 +92,9 @@ pub struct Config {
     /// Passkeys (einziger Anmeldeweg); `None`, wenn die öffentliche Adresse keine RP-ID hergibt
     /// (IP-Adresse oder http außerhalb von localhost) und nichts Abweichendes eingetragen ist.
     pub passkey: Option<crate::passkey::Rp>,
+    /// Anmeldung über den Server der Website (`NEWSLETTER_WEBSITE_KEY` und `NEWSLETTER_TURNSTILE_SECRET`);
+    /// `None` = aus.
+    pub website: Option<crate::website::Zugang>,
 }
 
 /// Einstellungen des Newsletter-Versands.
@@ -109,7 +112,12 @@ pub struct Sending {
 
 /// Geheimnisse, die statt als Variable auch aus einer Datei kommen dürfen (`<NAME>_FILE`, z. B. ein
 /// Swarm-Secret unter `/run/secrets/…`).
-pub const GEHEIMNISSE: [&str; 2] = ["DATABASE_URL", "SMTP_PASS"];
+pub const GEHEIMNISSE: [&str; 4] = [
+    "DATABASE_URL",
+    "SMTP_PASS",
+    "NEWSLETTER_WEBSITE_KEY",
+    "NEWSLETTER_TURNSTILE_SECRET",
+];
 
 /// Liefert den Wert von `k` oder den Inhalt der Datei aus `k_FILE` (ohne Zeilenende am Schluss).
 /// Beides zugleich ist mehrdeutig und ein Fehler.
@@ -311,6 +319,39 @@ impl Config {
             Err(e) if rp_id.is_some() || rp_origin.is_some() => return Err(e),
             Err(_) => None,
         };
+        let gesetzt = |k: &str| get(k).filter(|v| !v.trim().is_empty());
+        let website = match (
+            gesetzt("NEWSLETTER_WEBSITE_KEY"),
+            gesetzt("NEWSLETTER_TURNSTILE_SECRET"),
+        ) {
+            (None, None) => None,
+            (Some(_), None) => {
+                return Err(
+                    "NEWSLETTER_WEBSITE_KEY braucht auch NEWSLETTER_TURNSTILE_SECRET".into(),
+                );
+            }
+            (None, Some(_)) => {
+                return Err(
+                    "NEWSLETTER_TURNSTILE_SECRET braucht auch NEWSLETTER_WEBSITE_KEY".into(),
+                );
+            }
+            (Some(k), Some(t)) => {
+                if k.chars().count() < crate::website::MIN_SCHLUESSEL {
+                    return Err(format!(
+                        "NEWSLETTER_WEBSITE_KEY ist zu kurz (mindestens {} Zeichen)",
+                        crate::website::MIN_SCHLUESSEL
+                    ));
+                }
+                Some(crate::website::Zugang {
+                    schluessel: k,
+                    turnstile_secret: t,
+                    turnstile_url: val(
+                        "NEWSLETTER_TURNSTILE_VERIFY_URL",
+                        crate::website::TURNSTILE_URL,
+                    ),
+                })
+            }
+        };
         let database_url = need("DATABASE_URL")?;
         let from = need("SMTP_FROM")?;
         if from.parse::<lettre::Address>().is_err() {
@@ -329,6 +370,7 @@ impl Config {
             mcp_http,
             migrate_on_start,
             passkey,
+            website,
             smtp: Smtp {
                 host: val("SMTP_HOST", "localhost"),
                 port,
@@ -670,6 +712,44 @@ mod tests {
             let e = load(&p).expect_err(&format!("{k}={v} akzeptiert"));
             assert!(e.contains(k), "{k}: {e}");
         }
+    }
+
+    /// Lino 5.12.: Anmeldung über den Server der Website nur mit Schlüssel und Turnstile zusammen.
+    #[test]
+    fn website_zugang_braucht_schluessel_und_turnstile() {
+        assert!(load(&MIN).unwrap().website.is_none());
+        let key = "beispiel-schluessel-0123456789abcdef";
+        let mut p = MIN.to_vec();
+        p.push(("NEWSLETTER_WEBSITE_KEY", key));
+        p.push(("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"));
+        let z = load(&p).unwrap().website.unwrap();
+        assert_eq!(z.schluessel, key);
+        assert_eq!(z.turnstile_secret, "turnstile-geheim");
+        assert_eq!(
+            z.turnstile_url,
+            "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+        );
+        let dbg = format!("{:?}", load(&p).unwrap());
+        assert!(
+            !dbg.contains(key) && !dbg.contains("turnstile-geheim"),
+            "{dbg}"
+        );
+        // nur eines von beiden, zu kurzer Schlüssel: nicht starten
+        let e = load(&[MIN[0], MIN[1], ("NEWSLETTER_WEBSITE_KEY", key)]).unwrap_err();
+        assert!(e.contains("NEWSLETTER_TURNSTILE_SECRET"), "{e}");
+        let e = load(&[MIN[0], MIN[1], ("NEWSLETTER_TURNSTILE_SECRET", "x")]).unwrap_err();
+        assert!(e.contains("NEWSLETTER_WEBSITE_KEY"), "{e}");
+        let e = load(&[
+            MIN[0],
+            MIN[1],
+            ("NEWSLETTER_WEBSITE_KEY", "zu-kurz"),
+            ("NEWSLETTER_TURNSTILE_SECRET", "x"),
+        ])
+        .unwrap_err();
+        assert!(e.contains("32"), "{e}");
+        // Geheimnisse auch als Datei
+        assert!(GEHEIMNISSE.contains(&"NEWSLETTER_WEBSITE_KEY"));
+        assert!(GEHEIMNISSE.contains(&"NEWSLETTER_TURNSTILE_SECRET"));
     }
 
     #[test]

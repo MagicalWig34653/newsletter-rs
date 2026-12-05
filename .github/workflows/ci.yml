@@ -42,9 +42,15 @@ jobs:
           npm ci --no-audit --no-fund
           npm run check
           npm run build
+      - name: Betriebsskripte (setup.sh, settings.sh, update.sh --redeploy)
+        run: |
+          shellcheck deploy/swarm/*.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh
+          scripts/test-deploy-skripte.sh
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --features e2e -- -D warnings
       - run: cargo test
+      # PHP-Bibliothek (sdk/php); PHP ist auf ubuntu-24.04 vorinstalliert
+      - run: php --version && make php-test
 
   e2e:
     runs-on: ubuntu-24.04

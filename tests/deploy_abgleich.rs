@@ -83,6 +83,8 @@ fn compose_reicht_jede_einstellung_des_programms_durch() {
         "NEWSLETTER_MIGRATE_ON_START",
         "DATABASE_URL_FILE",
         "SMTP_PASS_FILE",
+        "NEWSLETTER_WEBSITE_KEY_FILE",
+        "NEWSLETTER_TURNSTILE_SECRET_FILE",
     ]);
     let fehlt = fehlen(&code, &compose, &ausnahmen);
     assert!(
@@ -97,7 +99,12 @@ fn swarm_stack_reicht_jede_einstellung_des_programms_durch() {
     let stack = namen(&lies("deploy/swarm/stack.yaml"), PRAEFIXE);
     let mut ausnahmen = NICHT_FUER_DEN_EINSATZ.to_vec();
     // Im Swarm kommen die Geheimnisse als Datei (Secret)
-    ausnahmen.extend(["DATABASE_URL", "SMTP_PASS"]);
+    ausnahmen.extend([
+        "DATABASE_URL",
+        "SMTP_PASS",
+        "NEWSLETTER_WEBSITE_KEY",
+        "NEWSLETTER_TURNSTILE_SECRET",
+    ]);
     let fehlt = fehlen(&code, &stack, &ausnahmen);
     assert!(
         fehlt.is_empty(),
@@ -120,6 +127,8 @@ fn env_vorlage_nennt_jede_einstellung_der_stacks() {
             "DATABASE_URL",
             "DATABASE_URL_FILE",
             "SMTP_PASS_FILE",
+            "NEWSLETTER_WEBSITE_KEY_FILE",
+            "NEWSLETTER_TURNSTILE_SECRET_FILE",
         ],
     );
     assert!(fehlt.is_empty(), ".env.example nennt nicht: {fehlt:?}");

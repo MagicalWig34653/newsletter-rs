@@ -2,12 +2,14 @@
 # Smoke des Swarm-Stacks auf einem eigenen Wegwerf-Swarm (Docker in Docker, Container newsletter-rs-swarm-smoke):
 #   scripts/swarm-smoke.sh [ABBILD]        (Standard: newsletter-rs:abnahme, Plattform des Hosts)
 #
-# Der Projektordner wird wie ein Checkout des Branches deploy aufgebaut (.env.example, deploy/swarm/*), dann
-# läuft deploy/swarm/update.sh genau wie auf dem Server, nur mit DOCKER_HOST auf den Wegwerf-Swarm:
-#   1. --dry-run: zeigt alles, ändert nichts (.env bleibt gleich, kein Stack)
-#   2. Erstinstallation --tag sha-aaaaaaa: Backup-Befehl, Migrationsjob, Stack, /ready
+# Der Projektordner wird wie ein Checkout des Branches deploy aufgebaut (.env.example, deploy/swarm/*), dann laufen
+# setup.sh, settings.sh und update.sh genau wie auf dem Server, nur mit DOCKER_HOST auf den Wegwerf-Swarm:
+#   1. setup.sh --dry-run: zeigt alles, ändert nichts (keine .env, keine Secrets, kein Stack)
+#   2. Erstinstallation mit setup.sh --yes --tag sha-aaaaaaa: .env (0600), Secrets, Backup-Befehl, Migrationsjob,
+#      Stack, /ready, erster Verwalter (Einrichtungslink)
 #   3. Anmeldung über das Programm bis zur Bestätigungs-Mail in Mailpit (nie echte Adressen)
-#   4. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
+#   4. settings.sh --set (Überschrift mit Leerzeichen, zwei Repliken), update.sh --redeploy: neue Werte laufen
+#   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
 # Entfernt am Ende nur den eigenen Container samt Volumes. Mit SMOKE_LOG=DATEI zusätzlich als Beleg in eine Datei.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -77,35 +79,49 @@ for _ in $(seq 1 60); do curl -fs "$MAILPIT/api/v1/info" >/dev/null && break; sl
 curl -fs "$MAILPIT/api/v1/info" >/dev/null || fehler "Mailpit nicht erreichbar"
 log "Test-MariaDB und Mailpit laufen (eigener Stack newsletter-test)"
 
-# Secrets wie auf dem Server: nie in .env.
-printf 'mysql://newsletter:nur-smoke-test@%s:3306/newsletter' "$KNOTEN" | docker secret create newsletter_database_url - >/dev/null
-printf 'unbenutzt' | docker secret create newsletter_smtp_pass - >/dev/null
-
 # Projektordner wie der Checkout von deploy (kein Git: update.sh prüft lokale Änderungen nur in einem Checkout).
 P=$TMP/srv/newsletter
 mkdir -p "$P/deploy/swarm"
 cp .env.example "$P/"
-cp deploy/swarm/stack.yaml deploy/swarm/update.sh "$P/deploy/swarm/"
-sed -e "s|^NEWSLETTER_PUBLIC_URL=.*|NEWSLETTER_PUBLIC_URL=http://newsletter.example.test|" \
-  -e "s|^SMTP_HOST=.*|SMTP_HOST=$KNOTEN|" -e "s|^SMTP_PORT=.*|SMTP_PORT=1025|" -e "s|^SMTP_TLS=.*|SMTP_TLS=none|" \
-  -e "s|^NEWSLETTER_BACKUP_COMMAND=.*|NEWSLETTER_BACKUP_COMMAND='echo sicherung >> $TMP/sicherungen'|" \
-  -e "s|^NEWSLETTER_REPLICAS=.*|NEWSLETTER_REPLICAS=2|" \
-  "$P/.env.example" >"$P/.env"
+cp deploy/swarm/stack.yaml deploy/swarm/update.sh deploy/swarm/setup.sh deploy/swarm/settings.sh \
+  deploy/swarm/config-registry.tsv deploy/swarm/config-help.tsv "$P/deploy/swarm/"
 U=$P/deploy/swarm/update.sh
+S=$P/deploy/swarm/settings.sh
+# Passwort der Wegwerf-MariaDB aus scripts/swarm-smoke-dienste.yaml; Postausgang ist Mailpit ohne Benutzer.
+printf 'nur-smoke-test\n' >"$TMP/db-pw"
+# Website-Anbindung an: Schlüssel und Turnstile-Geheimnis kommen als Secret an und gelten (Prüfung in Schritt 3).
+openssl rand -hex 32 >"$TMP/website-key"
+printf 'nur-smoke-test\n' >"$TMP/turnstile"
+SETUP=("$P/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
+  --public-url http://newsletter.example.test --sender-name "Praxis am Beispielweg"
+  --smtp-from newsletter@example.test --smtp-host "$KNOTEN" --smtp-port 1025 --smtp-tls none
+  --report-to pruefer@example.test --test-addresses pruefer@example.test --trusted-proxies 10.0.0.0/8
+  --db-host "$KNOTEN" --db-tls aus --db-password-file "$TMP/db-pw"
+  --website-key-file "$TMP/website-key" --turnstile-secret-file "$TMP/turnstile"
+  --backup-command "echo sicherung >> $TMP/sicherungen")
 
-log "1. Trockenlauf"
-cp "$P/.env" "$TMP/env-vorher"
-"$U" --dry-run --tag "$TAG_A" || fehler "Trockenlauf scheitert"
-cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf hat .env geändert"
+log "1. Trockenlauf der Erstinstallation (setup.sh --dry-run)"
+"${SETUP[@]}" --dry-run || fehler "Trockenlauf scheitert"
+[[ ! -e "$P/.env" ]] || fehler "Trockenlauf hat .env angelegt"
+[[ -z "$(docker secret ls -q)" ]] || fehler "Trockenlauf hat Secrets angelegt"
 [[ -z "$(docker stack ls --format '{{.Name}}' | grep -x "$STACK" || true)" ]] || fehler "Trockenlauf hat den Stack angelegt"
 [[ ! -e "$TMP/sicherungen" ]] || fehler "Trockenlauf hat gesichert"
 log "Trockenlauf ändert nichts"
 
-log "2. Erstinstallation $TAG_A"
-"$U" --tag "$TAG_A" --yes || fehler "Erstinstallation scheitert"
+log "2. Erstinstallation $TAG_A (setup.sh --yes)"
+"${SETUP[@]}" --admin-email verwalter@example.test --admin-name "Verwalter Beispiel" | tee "$TMP/setup.out" ||
+  fehler "Erstinstallation scheitert"
+[[ "$(stat -c %a "$P/.env" 2>/dev/null || stat -f %Lp "$P/.env")" == 600 ]] || fehler ".env nicht mit Modus 600 angelegt"
 grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env ohne NEWSLETTER_IMAGE_TAG=$TAG_A"
+grep -qx "NEWSLETTER_SENDER_NAME='Praxis am Beispielweg'" "$P/.env" || fehler "Absender nicht quotiert in .env"
+! grep -q 'nur-smoke-test' "$P/.env" || fehler "DB-Passwort steht in .env"
+for s in "${STACK}_database_url" "${STACK}_smtp_pass" "${STACK}_website_key" "${STACK}_turnstile_secret"; do
+  docker secret inspect "$s" >/dev/null || fehler "Secret $s fehlt"
+done
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "Backup-Befehl lief nicht genau einmal"
-[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "2/2" ]] || fehler "nicht 2/2 Repliken bereit"
+[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Repliken bereit"
+grep -q '^http://newsletter.example.test/verwaltung/einrichten' "$TMP/setup.out" || fehler "kein Einrichtungslink für den ersten Verwalter"
+"${SETUP[@]}" >/dev/null 2>&1 && fehler "zweiter Lauf von setup.sh hat nicht abgebrochen"
 log "Stack läuft: $(docker service ls --filter name=${STACK}_ --format '{{.Name}} {{.Replicas}} {{.Image}}' | tr '\n' ';')"
 
 log "3. /ready und Anmeldung bis zur Bestätigungs-Mail"
@@ -124,8 +140,30 @@ for _ in $(seq 1 60); do
 done
 [[ $gefunden == 1 ]] || fehler "keine Bestätigungs-Mail an $ADRESSE in Mailpit"
 log "Bestätigungs-Mail an $ADRESSE liegt in Mailpit"
+# Website-Anbindung ist aus den Secrets an: ohne Signatur 401 (aus wäre 404).
+code=$(docker run --rm --network proxy "$CURL_IMAGE" -s -o /dev/null -w '%{http_code}' -X POST \
+  -H 'content-type: application/json' -d '{}' "http://${STACK}_app:8080/api/website/anmelden")
+[[ "$code" == 401 ]] || fehler "Website-Anmeldung ohne Signatur: $code statt 401"
+log "Website-Anbindung aktiv, ohne Signatur abgewiesen"
 
-log "4. Update auf $TAG_B und Rückweg"
+log "4. Einstellungen ändern (settings.sh --set) und neu ausrollen (update.sh --redeploy)"
+"$S" --set "NEWSLETTER_SIGNUP_HEADING=Neuigkeiten aus der Praxis" --set NEWSLETTER_REPLICAS=2 ||
+  fehler "settings.sh --set scheitert"
+grep -qx "NEWSLETTER_SIGNUP_HEADING='Neuigkeiten aus der Praxis'" "$P/.env" || fehler "Überschrift nicht quotiert in .env"
+compgen -G "$P/.env.bak.*" >/dev/null || fehler "settings.sh hat keine Sicherung angelegt"
+"$S" --check || fehler "settings.sh --check meldet Fehler"
+cp "$P/.env" "$TMP/env-vorher"
+"$U" --redeploy --dry-run || fehler "Trockenlauf von --redeploy scheitert"
+cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf von --redeploy hat .env geändert"
+"$U" --redeploy --yes || fehler "--redeploy scheitert"
+[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "2/2" ]] || fehler "nicht 2/2 Repliken nach --redeploy"
+for _ in 1 2 3 4; do # beide Repliken (Lastverteilung über die VIP) liefern die neue Überschrift
+  [[ "$(h "http://${STACK}_app:8080/api/einstellungen")" == *'"Neuigkeiten aus der Praxis"'* ]] || fehler "neue Überschrift nicht ausgerollt"
+done
+[[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "--redeploy hat gesichert (ohne Migration nicht nötig)"
+log "Neue Werte laufen auf 2/2 Repliken"
+
+log "5. Update auf $TAG_B und Rückweg"
 "$U" --tag "$TAG_B" --yes || fehler "Update scheitert"
 grep -qx "NEWSLETTER_IMAGE_TAG_PREVIOUS=$TAG_A" "$P/.env" || fehler "Vorgänger nicht gemerkt"
 [[ "$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' ${STACK}_app)" == "$REPO:$TAG_B"* ]] ||

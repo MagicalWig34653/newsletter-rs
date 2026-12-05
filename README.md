@@ -75,6 +75,7 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
 | GET/POST | `/api/abmelden` | Link prüfen / abmelden |
 | POST | `/api/abmeldelink` | Neuen Abmelde-Link per Mail anfordern (JSON) |
+| POST | `/api/website/anmelden` | Anmeldung über den Server der Website (signiert, mit Turnstile; [unten](#anmeldung-über-den-server-der-website-php-bibliothek)) |
 | GET | `/health` | Prozess lebt (ohne Abhängigkeiten) |
 | GET | `/ready` | Bereit: Datenbank erreichbar, alle Migrationen eingespielt (`/healthz` ist ein Alias) |
 
@@ -101,6 +102,9 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 | `NEWSLETTER_SIGNUP_INTRO` | `Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.` | Einleitungssatz der Anmeldeseite (höchstens 200 Zeichen) |
 | `NEWSLETTER_SIGNUP_BUTTON` | `Anmelden` | Beschriftung des Anmeldeknopfs (höchstens 40 Zeichen) |
 | `RUST_LOG` | `info` | Umfang des Protokolls (`warn`, `info`, `debug`); Protokoll geht nach stderr |
+| `NEWSLETTER_WEBSITE_KEY` | leer (aus) | Gemeinsamer Schlüssel mit dem Server der Website (mindestens 32 Zeichen, z. B. `openssl rand -hex 32`); schaltet `/api/website/anmelden` ein, nur zusammen mit `NEWSLETTER_TURNSTILE_SECRET` |
+| `NEWSLETTER_TURNSTILE_SECRET` | leer (aus) | Geheimer Schlüssel des Turnstile-Widgets der Website; das Programm prüft damit jede weitergereichte Anmeldung |
+| `NEWSLETTER_TURNSTILE_VERIFY_URL` | `https://challenges.cloudflare.com/turnstile/v0/siteverify` | Prüfadresse von Turnstile (nur für Tests ändern) |
 | `NEWSLETTER_TOPIC` | leer | Worüber der Newsletter informiert, für „Ab jetzt erhalten Sie unseren Newsletter mit …“ auf der Seite nach der Bestätigung und in der Willkommens-Mail; leer: Satz ohne Zusatz (höchstens 200 Zeichen) |
 
 Die Texte erscheinen als reiner Text (kein HTML); Zeilenumbrüche und andere Steuerzeichen lehnt das Programm
@@ -132,17 +136,26 @@ Proxys (Reverse-Proxy, Load-Balancer), nennt `NEWSLETTER_TRUSTED_PROXIES` deren 
 darf die Leser-IP bestimmen. Ein ungültiger Eintrag verhindert den Start. Die frühere Variable
 `NEWSLETTER_TRUST_PROXY` gibt es nicht mehr; ist sie noch gesetzt, bricht der Start mit einem Hinweis ab.
 
-### Anmeldung über den Server der Website weiterreichen
+### Anmeldung über den Server der Website (PHP-Bibliothek)
 
-Schickt nicht der Browser, sondern der Server der Website die Anmeldung an `POST /api/anmelden`, ist er
-eine weitere Weiterleitung und gehört mit seiner festen ausgehenden Adresse in `NEWSLETTER_TRUSTED_PROXIES`
-(zusätzlich zum eigenen Reverse-Proxy, z. B. `10.0.0.0/8, 192.0.2.10`). Er sendet JSON
-(`Content-Type: application/json`), keinen `Origin`-Kopf, und setzt `X-Forwarded-For` auf die Adresse des
-Lesers (etwa `REMOTE_ADDR`; einen vom Leser mitgeschickten Kopf darf er anhängen, die Auswertung von rechts
-nimmt trotzdem den Leser). Kommt dieselbe Angabe von einem nicht eingetragenen Server, wird sie abgewiesen
-und dessen eigene Adresse gespeichert. Hat der Website-Server keine feste Adresse oder teilt er sie mit
-Fremden (geteiltes Hosting), diesen Weg nicht nutzen, sondern auf `/anmelden` verlinken. Beleg: E2E-Test
-`n2_weitergereichte_anmeldung_ueber_den_website_server`.
+Damit die Adresse des Newsletter-Systems verborgen bleibt, nimmt der Server der Website das Formular entgegen
+und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /api/website/anmelden` weiter:
+
+- **Schlüssel:** Jede Anfrage ist mit `NEWSLETTER_WEBSITE_KEY` signiert (HMAC-SHA256 über Zeit und Inhalt,
+  Kopfzeilen `X-Newsletter-Zeit` und `X-Newsletter-Signatur`, höchstens 5 Minuten Abweichung). Ohne gültige
+  Signatur: `401`, es passiert nichts. Ohne Schlüssel ist der Weg aus (`404`).
+- **Leser-IP:** Die Bibliothek schickt die IP des Lesers als `leser_ip` mit (aus `REMOTE_ADDR`, hinter eigenen
+  Proxys der Website aus deren Kopfzeile). Gedrosselt, an Turnstile übergeben und als Einwilligungsnachweis
+  gespeichert wird diese IP, nicht die des Website-Servers. Der Website-Server gehört deshalb **nicht** in
+  `NEWSLETTER_TRUSTED_PROXIES`.
+- **Turnstile:** Das Formular der Website zeigt das Turnstile-Widget; dessen Antwort geht als `turnstile` mit.
+  Das Programm prüft sie mit `NEWSLETTER_TURNSTILE_SECRET` und der Leser-IP bei Cloudflare. Nicht bestanden:
+  `422` mit `feld: "turnstile"`; Turnstile nicht erreichbar: `503`, nichts gespeichert.
+- Danach wie `/api/anmelden`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail.
+
+Beleg: Rust-Tests `website_anmeldung_*` (`tests/api.rs`), PHP-Tests `sdk/php/tests/client_test.php` und E2E-Test
+`p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an` (PHP-Bibliothek als Prozess gegen das
+Programm, Turnstile als Attrappe, Mail in Mailpit).
 
 ## Versand
 
@@ -369,13 +382,15 @@ in `env`.
 Stack [`deploy/swarm/stack.yaml`](deploy/swarm/stack.yaml), Updates nur über
 [`deploy/swarm/update.sh`](deploy/swarm/update.sh) (Trockenlauf, Backup, Migrationsjob `newsletter migrate`,
 rollierend, Rückweg), Abbild `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64 und linux/arm64, Tags
-`sha-<kurz>` und `latest`). Geheimnisse als Swarm-Secrets über `DATABASE_URL_FILE` und `SMTP_PASS_FILE`.
+`sha-<kurz>` und `latest`). Geheimnisse als Swarm-Secrets über `DATABASE_URL_FILE`, `SMTP_PASS_FILE`, `NEWSLETTER_WEBSITE_KEY_FILE` und
+`NEWSLETTER_TURNSTILE_SECRET_FILE`.
 Schritte: [Deploy-Anleitung, Abschnitt Swarm](docs/deploy-anleitung.md#swarm); Werte: [docs/BETRIEB.md](docs/BETRIEB.md);
 Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `DATABASE_URL_FILE`, `SMTP_PASS_FILE` | – | `DATABASE_URL` bzw. `SMTP_PASS` aus einer Datei (Swarm-Secret); nie beides zugleich |
+| `NEWSLETTER_WEBSITE_KEY_FILE`, `NEWSLETTER_TURNSTILE_SECRET_FILE` | – | Schlüssel der Website-Anbindung bzw. Turnstile-Geheimnis aus einer Datei (Swarm-Secret); leere Datei = Website-Anbindung aus |
 | `NEWSLETTER_REPLICAS` | `1` | Anzahl der Instanzen; bei 1 lassen, die Drosselung zählt im Prozessspeicher |
 | `NEWSLETTER_CPU_LIMIT` / `NEWSLETTER_MEMORY_LIMIT` | `1.0` / `256M` | Obergrenzen je Instanz |
 | `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: keine Migration beim Start, `/ready` meldet 503 bis `newsletter migrate` lief (im Stack gesetzt) |
@@ -490,10 +505,10 @@ Mailpit und die Bestätigung bis zur Willkommens-Mail. Danach entfernt er nur se
 
 ## Entwicklung und Tests
 
-Voraussetzungen: Rust (stable), Node 24, Docker.
+Voraussetzungen: Rust (stable), Node 24, Docker, PHP ab 8.2 mit curl (PHP-Bibliothek).
 
 ```sh
-make test    # Oberfläche prüfen und bauen, cargo fmt/clippy, alle Rust-Tests gegen eine eigene MariaDB
+make test    # Oberfläche prüfen und bauen, cargo fmt/clippy, alle Rust-Tests gegen eine eigene MariaDB, PHP-Bibliothek
 make e2e     # echte E2E-Tests: Programm als Prozess, MariaDB, Mailpit, dazu Browser-Tests (Playwright)
 make bilder  # Screenshots aller Seitenzustände nach docs/bilder/stufe1/
 make image   # Container-Abbild für linux/amd64 und linux/arm64 bauen (ohne Push)

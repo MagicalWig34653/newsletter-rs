@@ -104,6 +104,7 @@ async fn env() -> Env {
         },
         mcp: None,
         passkey: Some(rp()),
+        website: None,
     });
     Env { app, st, mail, now }
 }

@@ -68,6 +68,16 @@ async fn env_texts(proxies: &str, signup_limit: u32, texts: Texts) -> Env {
 }
 
 async fn env_full(proxies: &str, signup_limit: u32, texts: Texts, mails_per_hour: u32) -> Env {
+    env_opts(proxies, signup_limit, texts, mails_per_hour, None).await
+}
+
+async fn env_opts(
+    proxies: &str,
+    signup_limit: u32,
+    texts: Texts,
+    mails_per_hour: u32,
+    website: Option<newsletter::website::Zugang>,
+) -> Env {
     let st = store::testdb::fresh().await;
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
@@ -88,6 +98,7 @@ async fn env_full(proxies: &str, signup_limit: u32, texts: Texts, mails_per_hour
         clock: Arc::new(move || *n.lock().unwrap()),
         mcp: None,
         passkey: None,
+        website,
         versand: newsletter::versand::Settings {
             limits: newsletter::versand::Limits {
                 per_minute: 0,
@@ -1292,4 +1303,227 @@ async fn f5_normalform_und_versand_an_gespeicherte_adresse() {
         e.sent().await.last().unwrap().to,
         "idn@xn--bcher-kva.example.test"
     );
+}
+
+// ---- Anmeldung über den Server der Website (PHP-Bibliothek, Schlüssel + Turnstile) ----
+
+const WEBSITE_KEY: &str = "beispiel-schluessel-0123456789abcdef";
+
+/// Nachgebildeter Turnstile-Dienst: Antwort `gut` gilt, `kaputt` ergibt 500. Merkt sich `remoteip`.
+async fn turnstile_attrappe() -> (String, Arc<Mutex<Vec<String>>>) {
+    use axum::extract::Form;
+    use std::collections::HashMap;
+    let gesehen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let g = gesehen.clone();
+    let app = axum::Router::new().route(
+        "/siteverify",
+        axum::routing::post(move |Form(f): Form<HashMap<String, String>>| {
+            let g = g.clone();
+            async move {
+                g.lock()
+                    .unwrap()
+                    .push(f.get("remoteip").cloned().unwrap_or_default());
+                let antwort = f.get("response").map(String::as_str).unwrap_or("");
+                if antwort == "kaputt" {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, "weg").into_response();
+                }
+                let ok = antwort == "gut"
+                    && f.get("secret").map(String::as_str) == Some("turnstile-geheim");
+                axum::Json(json!({"success": ok, "error-codes": if ok { json!([]) } else { json!(["invalid-input-response"]) }}))
+                    .into_response()
+            }
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/siteverify", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    (url, gesehen)
+}
+use axum::response::IntoResponse;
+
+async fn env_website(signup_limit: u32) -> (Env, Arc<Mutex<Vec<String>>>) {
+    let (url, gesehen) = turnstile_attrappe().await;
+    let z = newsletter::website::Zugang {
+        schluessel: WEBSITE_KEY.into(),
+        turnstile_secret: "turnstile-geheim".into(),
+        turnstile_url: url,
+    };
+    (
+        env_opts("", signup_limit, Texts::default(), 1000, Some(z)).await,
+        gesehen,
+    )
+}
+
+impl Env {
+    /// Signierte Anfrage wie die PHP-Bibliothek; `zeit_versatz` verschiebt den Zeitstempel (Sekunden).
+    async fn website(&self, v: Value, schluessel: &str, zeit_versatz: i64) -> Resp {
+        let body = v.to_string();
+        let zeit = self.now().timestamp() + zeit_versatz;
+        let sig = newsletter::website::signatur(schluessel, zeit, body.as_bytes());
+        let mut r = Request::builder()
+            .method("POST")
+            .uri("/api/website/anmelden")
+            .header("content-type", "application/json")
+            .header("x-newsletter-zeit", zeit.to_string())
+            .header("x-newsletter-signatur", sig)
+            .body(Body::from(body))
+            .unwrap();
+        // Die Verbindung kommt vom Server der Website (nicht in einer Proxy-Liste).
+        r.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 10], 40000))));
+        let res = self.app.clone().oneshot(r).await.unwrap();
+        let status = res.status();
+        let headers = res.headers().clone();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        Resp {
+            status,
+            headers,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        }
+    }
+}
+
+fn website_form(email: &str, leser_ip: &str, turnstile: &str) -> Value {
+    json!({"email": email, "einwilligung": true, "website": "", "quelle": "",
+           "leser_ip": leser_ip, "turnstile": turnstile})
+}
+
+#[tokio::test]
+async fn website_anmeldung_speichert_die_leser_ip_und_prueft_turnstile_mit_ihr() {
+    let (e, gesehen) = env_website(1000).await;
+    let r = e
+        .website(
+            website_form("w1@example.test", "198.51.100.50", "gut"),
+            WEBSITE_KEY,
+            0,
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["ergebnis"], "danke");
+    let c = e.contact("w1@example.test").await;
+    assert_eq!(c.signup_ip.as_deref(), Some("198.51.100.50"));
+    assert_eq!(c.source, "website");
+    assert_eq!(*gesehen.lock().unwrap(), vec!["198.51.100.50".to_string()]);
+    assert_eq!(e.sent().await.len(), 1, "Bestätigungs-Mail");
+}
+
+#[tokio::test]
+async fn website_anmeldung_ohne_gueltige_signatur_wird_abgewiesen() {
+    let (e, gesehen) = env_website(1000).await;
+    let f = website_form("w2@example.test", "198.51.100.51", "gut");
+    // falscher Schlüssel, Zeit zu alt, Zeit zu weit in der Zukunft
+    for (k, versatz) in [
+        ("falscher-schluessel-0123456789abcdef", 0),
+        (WEBSITE_KEY, -301),
+        (WEBSITE_KEY, 301),
+    ] {
+        let r = e.website(f.clone(), k, versatz).await;
+        assert_eq!(r.status, 401, "{k} {versatz}: {}", r.body);
+    }
+    // ohne Kopfzeilen
+    let r = e.post_json("/api/website/anmelden", f).await;
+    assert_eq!(r.status, 401, "{}", r.body);
+    assert!(e.st.contact_by_email("w2@example.test").await.is_err());
+    assert!(
+        gesehen.lock().unwrap().is_empty(),
+        "Turnstile erst nach der Signatur"
+    );
+    assert!(e.sent().await.is_empty());
+}
+
+#[tokio::test]
+async fn website_anmeldung_bei_turnstile_fehler() {
+    let (e, _) = env_website(1000).await;
+    // falsches und fehlendes Token: Leser kann es noch einmal versuchen
+    for t in ["schlecht", ""] {
+        let r = e
+            .website(
+                website_form("w3@example.test", "198.51.100.52", t),
+                WEBSITE_KEY,
+                0,
+            )
+            .await;
+        assert_eq!(r.status, 422, "{t:?}: {}", r.body);
+        assert_eq!(r.json()["feld"], "turnstile");
+    }
+    // Dienst nicht erreichbar: ablehnen (503), nichts speichern
+    let r = e
+        .website(
+            website_form("w3@example.test", "198.51.100.52", "kaputt"),
+            WEBSITE_KEY,
+            0,
+        )
+        .await;
+    assert_eq!(r.status, 503, "{}", r.body);
+    assert!(e.st.contact_by_email("w3@example.test").await.is_err());
+    assert!(e.sent().await.is_empty());
+}
+
+#[tokio::test]
+async fn website_anmeldung_prueft_eingaben_vor_turnstile() {
+    let (e, gesehen) = env_website(1000).await;
+    let mut f = website_form("keine-adresse", "198.51.100.53", "gut");
+    let r = e.website(f.clone(), WEBSITE_KEY, 0).await;
+    assert_eq!(r.status, 422);
+    assert_eq!(r.json()["feld"], "email");
+    f["email"] = json!("w4@example.test");
+    f["einwilligung"] = json!(false);
+    let r = e.website(f.clone(), WEBSITE_KEY, 0).await;
+    assert_eq!(r.json()["feld"], "einwilligung");
+    f["einwilligung"] = json!(true);
+    f["leser_ip"] = json!("kein-ip");
+    let r = e.website(f.clone(), WEBSITE_KEY, 0).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    // Honeypot: gleiche Antwort, nichts passiert
+    f["leser_ip"] = json!("198.51.100.53");
+    f["website"] = json!("http://spam.example.test");
+    let r = e.website(f, WEBSITE_KEY, 0).await;
+    assert_eq!(r.status, 200);
+    assert!(gesehen.lock().unwrap().is_empty());
+    assert!(e.sent().await.is_empty());
+}
+
+#[tokio::test]
+async fn website_anmeldung_drosselt_je_leser_ip() {
+    let (e, _) = env_website(2).await;
+    for i in 0..2 {
+        let r = e
+            .website(
+                website_form(&format!("d{i}@example.test"), "198.51.100.60", "gut"),
+                WEBSITE_KEY,
+                0,
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", r.body);
+    }
+    let r = e
+        .website(
+            website_form("d2@example.test", "198.51.100.60", "gut"),
+            WEBSITE_KEY,
+            0,
+        )
+        .await;
+    assert_eq!(r.status, 429);
+    // ein anderer Leser über denselben Website-Server ist nicht betroffen
+    let r = e
+        .website(
+            website_form("d3@example.test", "198.51.100.61", "gut"),
+            WEBSITE_KEY,
+            0,
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+}
+
+#[tokio::test]
+async fn website_anmeldung_ist_ohne_schluessel_aus() {
+    let e = env().await;
+    let r = e
+        .website(
+            website_form("w5@example.test", "198.51.100.54", "gut"),
+            WEBSITE_KEY,
+            0,
+        )
+        .await;
+    assert_eq!(r.status, 404, "{}", r.body);
 }

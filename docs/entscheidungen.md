@@ -148,6 +148,38 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   Vorlage wie `update.sh` mit Bash ein.
 - **Grund:** Der Anmeldetext ohne Anführungszeichen ließ den Swarm-Smoke scheitern (Image-Lauf 47488431213) und
   hätte `update.sh` auf dem Server ebenso abbrechen lassen.
+
+## 2026-12-05 Erstinstallation und Einstellungen per `setup.sh` und `settings.sh`
+
+- **Entscheidung:** `deploy/swarm/setup.sh` legt bei der Erstinstallation `.env` (Modus 0600, aus `.env.example`)
+  und die Secrets `<STACK>_database_url` und `<STACK>_smtp_pass` an und ruft dann `update.sh` auf (erst
+  `--dry-run`). `deploy/swarm/settings.sh` ändert Werte per Menü oder `--set`, geprüft gegen
+  `deploy/swarm/config-registry.tsv`. Ausgerollt wird nur über `update.sh`, neu dafür `update.sh --redeploy`
+  (gleicher Stand, neue Werte, ohne Migration). Beide schreiben Werte mit Leerzeichen in Anführungszeichen und
+  überschreiben nie still eine vorhandene `.env` oder ein Secret. Vorbild: Formular-Backend, ohne dessen
+  Server-Key, Start-Passwort, Mandanten, Compose-Sonderfälle und Registry-Abfragen.
+- **Grund:** Lino im Review: setup.sh und settings.sh fehlten im Deploy-Branch. Der Handweg (`cp .env.example`,
+  `sed`, `docker secret create`) war fehleranfällig (nicht quotierte Werte ließen `update.sh` scheitern), und nach
+  einer Änderung an `.env` gab es nur ein `docker stack deploy` von Hand. Eine Tabelle für Prüfung und Menü hält
+  beide Skripte gleich; `scripts/test-deploy-skripte.sh` (in `make test` und der CI) und der Swarm-Smoke prüfen sie.
+
+## 2026-12-05 – Website-Anbindung über eine PHP-Bibliothek mit Schlüssel und Turnstile (Karte 3B2615AD)
+
+- **Entscheidung (Lino, Review BBE6748F):** Der Server der Website reicht Anmeldungen mit einer kleinen
+  PHP-Bibliothek (`sdk/php`, nach dem Muster des Formular-Backend-SDK) an `POST /api/website/anmelden` weiter.
+  Sie weist sich mit einem gemeinsamen Schlüssel aus (HMAC-SHA256 über Zeit und Inhalt, ±5 Minuten) und schickt
+  die Leser-IP und die Turnstile-Antwort mit. Das ersetzt für die Website den Eintrag vom 4.12. (Website-Server in
+  `NEWSLETTER_TRUSTED_PROXIES`); der Proxy-Weg für `/api/anmelden` bleibt für andere Einsätze bestehen.
+- **Grund:** Der Schlüssel hängt nicht an einer festen ausgehenden Adresse des Website-Servers (geteiltes
+  Hosting); Turnstile schützt das Formular vor Programmen, bevor eine Bestätigungs-Mail rausgeht.
+- **Entscheidung:** Turnstile (Cloudflare), keine Alternative. Das Programm prüft die Antwort selbst (mit der
+  Leser-IP) und lehnt ab, wenn Turnstile nicht erreichbar ist (`503`, nichts gespeichert).
+- **Grund:** Die Formulare der Website nutzen Turnstile schon über das Formular-Backend; Widget und Schlüsselpaar
+  sind also vorhanden, der Leser sieht dieselbe Prüfung. Ohne Prüfung durchzulassen hieße, dass ein Ausfall den
+  Schutz abschaltet.
+- **Entscheidung:** Im Swarm sind Schlüssel und Turnstile-Geheimnis immer Secrets (`<STACK>_website_key`,
+  `<STACK>_turnstile_secret`); eine leere Datei schaltet die Website-Anbindung aus. Ohne beide zusammen oder mit
+  einem Schlüssel unter 32 Zeichen startet das Programm nicht.
 ## 2026-12-05 – Gesamtprobe als wiederholbares Skript mit Docker Compose
 
 Entscheidung: `make gesamtprobe` (`scripts/gesamtprobe.sh` + `.mjs`) spielt den Ablauf der Deploy-Anleitung gegen den
