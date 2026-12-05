@@ -132,19 +132,19 @@
       </dl>
       {#if Object.keys(bericht.geaendert).length}
         <h3 class="mt-5 text-sm">Änderungen</h3>
-        <ul class="m-0 mt-1 pl-5 text-sm">
+        <ul class="m-0 mt-1 pl-5 text-sm [overflow-wrap:anywhere]">
           {#each Object.entries(bericht.geaendert) as [k, v] (k)}<li>{wechsel(k)}: {zahl(v)}</li>{/each}
         </ul>
       {/if}
       {#if bericht.ausgelassen.length}
         <h3 class="mt-5 text-sm">Nicht übernommen</h3>
-        <ul class="m-0 mt-1 pl-5 text-sm break-words">
+        <ul class="m-0 mt-1 pl-5 text-sm [overflow-wrap:anywhere]">
           {#each bericht.ausgelassen as d (d)}<li>{d}</li>{/each}
         </ul>
       {/if}
       {#if bericht.uebersprungen.length}
         <h3 class="mt-5 text-sm">Übersprungene Zeilen ({bericht.uebersprungen.length})</h3>
-        <ul class="m-0 mt-1 pl-5 text-sm">
+        <ul class="m-0 mt-1 pl-5 text-sm [overflow-wrap:anywhere]">
           {#each bericht.uebersprungen.slice(0, 50) as h, i (i)}<li>{h.datei}, Zeile {h.zeile}: {h.adresse} – {h.grund}</li>{/each}
         </ul>
       {/if}

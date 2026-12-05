@@ -233,12 +233,38 @@ for (const modus of Object.keys(modi)) {
       await p.goto(`${BASE}/verwaltung${pfad === '/' ? '' : pfad}`);
       await h1(p, titel);
       if (name === 'import') {
+        await bild(p, 'import-leer', modus, geraet);
         await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles(join(FIXTURES, 'audience_export.zip'));
         await p.getByRole('button', { name: 'Probelauf' }).click();
         await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
       }
       await bild(p, name, modus, geraet);
     }
+    // Import: Laden (Antwort verzögert), Fehler (fremdes CSV im ZIP) und Erfolg nach „Import ausführen“.
+    await p.goto(`${BASE}/verwaltung/import`);
+    await h1(p, 'Import');
+    await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles(join(FIXTURES, 'audience_export_unbekannt.zip'));
+    await p.route('**/verwaltung/api/import', async (r) => { await new Promise((f) => setTimeout(f, 2500)); await r.continue(); });
+    await p.getByRole('button', { name: 'Probelauf' }).click();
+    await p.getByRole('button', { name: 'Probelauf läuft …' }).waitFor();
+    await bild(p, 'import-laden', modus, geraet);
+    await p.getByText('keiner Art zuzuordnen').waitFor();
+    await bild(p, 'import-fehler', modus, geraet);
+    await p.unroute('**/verwaltung/api/import');
+    // Je Durchlauf neue erfundene Adressen, damit der Erfolg „neu angelegt“ zeigt.
+    await p.reload();
+    await h1(p, 'Import');
+    const neue = ['eins', 'zwei', 'drei'].map((n) => `${n}-${modus}-${geraet}@example.test,2024-07-01 12:00:00`);
+    await p.getByLabel('Angemeldete (subscribed)').setInputFiles({
+      name: 'subscribed_email_audience_export_0a1b2c3d4e.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(['Email Address,CONFIRM_TIME', ...neue].join('\n')),
+    });
+    await p.getByRole('button', { name: 'Probelauf' }).click();
+    await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
+    await p.getByRole('button', { name: 'Import ausführen' }).click();
+    await p.getByText('Import ausgeführt und gespeichert.').waitFor();
+    await bild(p, 'import-erfolg', modus, geraet);
     // Dialoge und Schublade.
     await p.goto(`${BASE}/verwaltung/empfaenger`);
     await h1(p, 'Empfänger');
