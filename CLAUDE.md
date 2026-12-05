@@ -20,6 +20,8 @@
 - `make bilder` – Screenshots aller Seitenzustände nach `docs/bilder/stufe1/`
 - `make bilder-assistent` – Mails des Assistenten-Ablaufs als Bilder (`docs/bilder/assistent/`) und Mitschnitt
   (`docs/abnahme/assistent-ablauf.md`)
+- `make gesamtprobe` – ganzer Ablauf (Verwalter, Assistent, Import, Website, Versand) mit Docker Compose und Mailpit,
+  Bilder nach `docs/bilder/gesamtprobe/`, Protokoll `docs/gesamtprobe-stufe1.md`
 - `make image` – Multi-Arch-Build ohne Push
 - `newsletter campaign …` – internes Unterkommando für Newsletter (anlegen, testen, freigeben, Bericht); nur gegen
   Mailpit und Testdaten verwenden

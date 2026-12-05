@@ -60,3 +60,12 @@ Grund: Ein Assistent kann die Bytes eines Chat-Bildes nicht verlässlich als Wer
 - **Domain und Ursprung** kommen aus `NEWSLETTER_PUBLIC_URL` (überschreibbar mit `NEWSLETTER_PASSKEY_RP_ID` und
   `NEWSLETTER_PASSKEY_ORIGIN`). Ohne `https://` und Namen (außer `localhost`) sind Passkeys aus, das Programm
   warnt beim Start. Grund: Browser lassen Passkeys nur so zu; Tests laufen deshalb unter `http://localhost`.
+
+## 2026-12-05 – Gesamtprobe als wiederholbares Skript mit Docker Compose
+
+Entscheidung: `make gesamtprobe` (`scripts/gesamtprobe.sh` + `.mjs`) spielt den Ablauf der Deploy-Anleitung gegen den
+Beispiel-Stack aus `deploy/compose.beispiel.yml` durch (Verwalter mit Passkey, Assistent per OAuth, Import, Website,
+Versand in Portionen) und schreibt Bilder und Mitschnitt; Protokoll in `docs/gesamtprobe-stufe1.md`.
+Grund: Eine einmalige Handprobe ließe sich vor dem Mo 7.12. und nach Änderungen nicht wiederholen; das Skript prüft
+den echten Compose-Stack mit dem gebauten Abbild, den die bestehenden E2E-Tests (Programm als Prozess) nicht abdecken.
+Es ersetzt `make e2e` nicht und läuft nicht in der CI (baut ein Abbild, braucht Docker Compose und etwa 3 Minuten).

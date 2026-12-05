@@ -5,7 +5,7 @@ PLATFORM   ?= linux/arm64
 SMOKE_IMAGE ?= newsletter-rs:abnahme
 TEST_DB    ?= newsletter-rs-test-mariadb
 
-.PHONY: frontend test e2e bilder bilder-assistent bilder-verwaltung image image-lokal smoke image-aufraeumen
+.PHONY: frontend test e2e bilder bilder-assistent bilder-verwaltung gesamtprobe image image-lokal smoke image-aufraeumen
 
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run check && npm run build
@@ -30,6 +30,12 @@ bilder-verwaltung: frontend
 # Ablauf mit dem Assistenten: Bilder der echten Mails und Mitschnitt der Antworten.
 bilder-assistent: frontend
 	scripts/bilder-assistent.sh
+
+# Gesamtprobe der ersten Stufe mit Docker Compose (Programm, MariaDB, Mailpit): Bilder nach
+# docs/bilder/gesamtprobe/, Mitschnitt nach docs/abnahme/gesamtprobe-ablauf.md. Baut vorher das Abbild für den Host.
+gesamtprobe:
+	docker build -t newsletter-rs:gesamtprobe .
+	scripts/gesamtprobe.sh newsletter-rs:gesamtprobe
 
 # Multi-Arch-Build ohne Push.
 image:
