@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Erstinstallation des Newsletters auf einem Swarm-Manager: legt .env (Modus 0600) und die Docker-Secrets
 # <STACK>_database_url, <STACK>_smtp_pass, <STACK>_website_key und <STACK>_turnstile_secret an, zeigt den Trockenlauf von update.sh und rollt dann mit update.sh aus.
+# Fehlt das Overlay-Netz proxy des zentralen Proxys, legt es setup.sh mit an (overlay, attachable).
 # Fehlende Angaben fragt das Skript ab (Passwörter verdeckt); mit --yes läuft es ohne Rückfrage, dann müssen alle
 # Pflichtangaben als Option kommen. Eine vorhandene .env oder vorhandene Secrets werden nie überschrieben.
 # Später ändern: deploy/swarm/settings.sh (Werte), deploy/swarm/update.sh (Update, Rückweg).
@@ -89,7 +90,7 @@ while [ $# -gt 0 ]; do
     --no-deploy) NO_DEPLOY=1; shift ;;
     --dry-run) DRY=1; shift ;;
     --yes) YES=1; shift ;;
-    -h|--help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) [ $# -ge 2 ] || fail "Wert fehlt für $1"; shift 2 ;;
   esac
 done
@@ -107,8 +108,18 @@ command -v docker >/dev/null || fail "docker fehlt"
 [ ! -e "$ZIEL" ] || fail "$ZIEL gibt es schon; nichts überschrieben. Werte ändern: deploy/swarm/settings.sh, ausrollen: deploy/swarm/update.sh"
 [ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null || true)" = true ] ||
   fail "dieser Rechner ist kein Swarm-Manager (docker swarm init bzw. auf dem Manager ausführen)"
-docker network inspect proxy >/dev/null 2>&1 ||
-  fail "Overlay-Netz proxy fehlt (zentraler Proxy, Deploy-Anleitung Abschnitt Swarm/Vorher)"
+# Overlay-Netz proxy: dort hängen der zentrale Proxy und der Dienst app (stack.yaml, external). Fehlt es, legt
+# setup.sh es mit den Secrets an (wie das Formular-Backend sein Netz); ein anderes Netz gleichen Namens bricht ab.
+PROXY_NETZ=proxy PROXY_NEU=0
+proxy_art="$(docker network inspect "$PROXY_NETZ" --format '{{.Driver}}/{{.Scope}}' 2>/dev/null || true)"
+case "$proxy_art" in
+  overlay/swarm) ;;
+  "") PROXY_NEU=1 ;;
+  *) fail "Netz $PROXY_NETZ gibt es schon, aber als $proxy_art statt overlay/swarm; nichts angelegt.
+  Der zentrale Proxy und der Newsletter brauchen ein Swarm-Overlay-Netz $PROXY_NETZ (Deploy-Anleitung, Abschnitt Swarm/Vorher).
+  Prüfen: docker network inspect $PROXY_NETZ. Wird es nicht mehr gebraucht: docker network rm $PROXY_NETZ, dann setup.sh erneut;
+  setup.sh legt es dann als Overlay-Netz an." ;;
+esac
 
 # ---------------------------------------------------------------- Angaben
 frage() { # VARIABLE Frage [verdeckt] -> REPLY
@@ -247,11 +258,18 @@ for s in "${ALLE_SECRETS[@]}"; do
   if [ -n "${ANLEGEN[$s]+x}" ]; then echo "    Secret $s: wird angelegt"; else echo "    Secret $s: vorhanden, bleibt"; fi
 done
 if [ -n "$WEB_KEY_FILE" ]; then echo "    Website-Anbindung: an (Schlüssel und Turnstile)"; else echo "    Website-Anbindung: aus"; fi
+if [ "$PROXY_NEU" = 1 ]; then echo "    Netz $PROXY_NETZ: fehlt, wird als Overlay-Netz angelegt"; else echo "    Netz $PROXY_NETZ: vorhanden"; fi
 [ -z "${ANLEGEN[$DB_SECRET]+x}" ] || echo "    Datenbank:   mysql://$DB_USER:***@$DB_HOST:$DB_PORT/$DB_NAME$DB_QUERY"
 print_check | grep -v '^Ergebnis' | sed 's/^/    /' || true
 UPDATE=("$BASH" "$SETUP_DIR/update.sh")
 
+PROXY_ANLEGEN=(docker network create --driver overlay --attachable "$PROXY_NETZ")
+proxy_hinweis() {
+  echo "    Der zentrale Proxy muss ebenfalls am Netz $PROXY_NETZ hängen und auf ${STACK_NAME}_app:8080 leiten, z. B."
+  echo "      docker service update --network-add $PROXY_NETZ <Dienst des Proxys>"
+}
 if [ "$DRY" = 1 ]; then
+  if [ "$PROXY_NEU" = 1 ]; then echo "    [trocken] ${PROXY_ANLEGEN[*]}"; proxy_hinweis; fi
   for s in "${!ANLEGEN[@]}"; do echo "    [trocken] docker secret create $s - (Wert über stdin)"; done
   echo "    [trocken] $ZIEL schreiben (Modus 0600):"
   for line in "${NEW_LINES[@]}"; do [[ $line =~ ^[A-Z] ]] && echo "      $(redact_line "$line")"; done
@@ -263,10 +281,16 @@ if [ "$DRY" = 1 ]; then
 fi
 
 if [ "$YES" = 0 ]; then
-  read -r -p ".env und Secrets jetzt anlegen? [j/N] " a; [[ $a == [jJ] ]] || fail "abgebrochen"
+  was=".env und Secrets"; [ "$PROXY_NEU" = 0 ] || was+=" und Netz $PROXY_NETZ"
+  read -r -p "$was jetzt anlegen? [j/N] " a; [[ $a == [jJ] ]] || fail "abgebrochen"
 fi
 
 # ---------------------------------------------------------------- Anlegen
+if [ "$PROXY_NEU" = 1 ]; then
+  "${PROXY_ANLEGEN[@]}" >/dev/null || fail "Netz $PROXY_NETZ nicht angelegt (docker network create); nichts weiter angelegt"
+  echo "    Netz $PROXY_NETZ angelegt (overlay, attachable)"
+  proxy_hinweis
+fi
 for s in "${ALLE_SECRETS[@]}"; do
   [ -n "${ANLEGEN[$s]+x}" ] || continue
   case "$s" in

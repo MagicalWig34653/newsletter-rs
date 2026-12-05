@@ -180,6 +180,16 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 - **Entscheidung:** Im Swarm sind Schlüssel und Turnstile-Geheimnis immer Secrets (`<STACK>_website_key`,
   `<STACK>_turnstile_secret`); eine leere Datei schaltet die Website-Anbindung aus. Ohne beide zusammen oder mit
   einem Schlüssel unter 32 Zeichen startet das Programm nicht.
+
+## 2026-12-05 – `setup.sh` legt das fehlende Overlay-Netz `proxy` an (Review an Karte E2CEA4FC)
+
+- **Entscheidung:** Fehlt das Netz `proxy`, legt `setup.sh` es zusammen mit den Secrets an
+  (`docker network create --driver overlay --attachable proxy`); der Trockenlauf zeigt das, danach nennt es den
+  Anschluss des zentralen Proxys (`docker service update --network-add proxy …`). Gibt es `proxy`, aber nicht als
+  `overlay/swarm`, bricht `setup.sh` ab, bevor etwas angelegt ist.
+- **Grund:** Beim ersten Versuch brach `setup.sh` mit „Overlay-Netz proxy fehlt“ ab, ohne weiterzuhelfen. Das
+  Formular-Backend legt sein Netz ebenso selbst an. Ein fremdes Netz gleichen Namens wird nie entfernt oder
+  umgebaut, weil andere Dienste daran hängen können.
 ## 2026-12-05 – Gesamtprobe als wiederholbares Skript mit Docker Compose
 
 Entscheidung: `make gesamtprobe` (`scripts/gesamtprobe.sh` + `.mjs`) spielt den Ablauf der Deploy-Anleitung gegen den
