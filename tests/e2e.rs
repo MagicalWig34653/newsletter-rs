@@ -3018,3 +3018,126 @@ async fn m_import_nimmt_das_zip_aus_mailchimp() {
     }
     assert_eq!(app.alle_kontakte().await.len(), 5);
 }
+
+/// Nachgebildeter Turnstile-Dienst für das Programm als Prozess: Antwort `gut` gilt, merkt sich `remoteip`.
+async fn turnstile_attrappe() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use axum::extract::Form;
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    let gesehen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let g = gesehen.clone();
+    let app = axum::Router::new().route(
+        "/siteverify",
+        axum::routing::post(move |Form(f): Form<HashMap<String, String>>| {
+            let g = g.clone();
+            async move {
+                g.lock()
+                    .unwrap()
+                    .push(f.get("remoteip").cloned().unwrap_or_default());
+                let ok = f.get("response").map(String::as_str) == Some("gut")
+                    && f.get("secret").map(String::as_str) == Some("turnstile-geheim");
+                axum::Json(json!({"success": ok}))
+            }
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/siteverify", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    (url, gesehen)
+}
+
+/// Ruft die PHP-Bibliothek wie der Server der Website auf (`sdk/php/tests/e2e_anmelden.php`).
+fn php_anmelden(
+    base: &str,
+    schluessel_datei: &str,
+    email: &str,
+    remote_addr: &str,
+    token: &str,
+) -> Value {
+    let out = Command::new("php")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/sdk/php/tests/e2e_anmelden.php"
+        ))
+        .args([base, schluessel_datei, email, remote_addr, token])
+        .output()
+        .expect("php starten");
+    assert!(
+        out.status.success(),
+        "php: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Lino 5.12.: Die Website reicht Anmeldungen über eine kleine PHP-Bibliothek weiter, angemeldet per
+/// Schlüssel und geprüft mit Turnstile. Gespeichert wird die IP des Lesers, nicht die des Website-Servers.
+#[tokio::test]
+async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
+    let (turnstile, gesehen) = turnstile_attrappe().await;
+    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = "e2e-website-schluessel-0123456789abcdef";
+    let datei = dir.join("website-key");
+    std::fs::write(&datei, format!("{key}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&datei, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", key),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+        ],
+    )
+    .await;
+    let datei = datei.to_str().unwrap();
+
+    // Leser 198.51.100.70 meldet sich auf der Website an; der Website-Server (127.0.0.1) reicht weiter.
+    let e = unique("php");
+    let r = php_anmelden(&app.base, datei, &e, "198.51.100.70", "gut");
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(
+        app.contact(&e).await.signup_ip.as_deref(),
+        Some("198.51.100.70")
+    );
+    assert!(
+        gesehen
+            .lock()
+            .unwrap()
+            .contains(&"198.51.100.70".to_string())
+    );
+    app.mail_id(&e, "Bitte bestätigen Sie").await;
+    assert_eq!(
+        app.mails_an(&e).await.len(),
+        1,
+        "genau eine Bestätigungs-Mail"
+    );
+
+    // Turnstile nicht bestanden: Feld `turnstile`, nichts gespeichert
+    let e2 = unique("php-turnstile");
+    let r = php_anmelden(&app.base, datei, &e2, "198.51.100.71", "schlecht");
+    assert_eq!(r["ok"], false, "{r}");
+    assert_eq!(r["feld"], "turnstile", "{r}");
+    assert!(app.store.contact_by_email(&e2).await.is_err());
+
+    // Falscher Schlüssel: abgelehnt, bevor Turnstile gefragt wird
+    let falsch = dir.join("falscher-key");
+    std::fs::write(&falsch, "falscher-schluessel-0123456789abcdef").unwrap();
+    std::fs::set_permissions(&falsch, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let vorher = gesehen.lock().unwrap().len();
+    let e3 = unique("php-falsch");
+    let r = php_anmelden(
+        &app.base,
+        falsch.to_str().unwrap(),
+        &e3,
+        "198.51.100.72",
+        "gut",
+    );
+    assert_eq!(r["ausnahme"], "AbgelehntException", "{r}");
+    assert_eq!(gesehen.lock().unwrap().len(), vorher);
+    assert!(app.store.contact_by_email(&e3).await.is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}

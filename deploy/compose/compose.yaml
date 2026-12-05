@@ -49,6 +49,10 @@ services:
       NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-aus}
       NEWSLETTER_PASSKEY_RP_ID: ${NEWSLETTER_PASSKEY_RP_ID:-}
       NEWSLETTER_PASSKEY_ORIGIN: ${NEWSLETTER_PASSKEY_ORIGIN:-}
+      # Anmeldung über den Server der Website (PHP-Bibliothek sdk/php); beide leer = aus
+      NEWSLETTER_WEBSITE_KEY: ${NEWSLETTER_WEBSITE_KEY:-}
+      NEWSLETTER_TURNSTILE_SECRET: ${NEWSLETTER_TURNSTILE_SECRET:-}
+      NEWSLETTER_TURNSTILE_VERIFY_URL: ${NEWSLETTER_TURNSTILE_VERIFY_URL:-https://challenges.cloudflare.com/turnstile/v0/siteverify}
       RUST_LOG: ${RUST_LOG:-info}
     # Nur lokal erreichbar; nach außen über den Reverse-Proxy (siehe README, Leser-IP hinter Proxys).
     ports:

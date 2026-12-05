@@ -148,3 +148,21 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   Vorlage wie `update.sh` mit Bash ein.
 - **Grund:** Der Anmeldetext ohne Anführungszeichen ließ den Swarm-Smoke scheitern (Image-Lauf 47488431213) und
   hätte `update.sh` auf dem Server ebenso abbrechen lassen.
+
+## 2026-12-05 – Website-Anbindung über eine PHP-Bibliothek mit Schlüssel und Turnstile (Karte 3B2615AD)
+
+- **Entscheidung (Lino, Review BBE6748F):** Der Server der Website reicht Anmeldungen mit einer kleinen
+  PHP-Bibliothek (`sdk/php`, nach dem Muster des Formular-Backend-SDK) an `POST /api/website/anmelden` weiter.
+  Sie weist sich mit einem gemeinsamen Schlüssel aus (HMAC-SHA256 über Zeit und Inhalt, ±5 Minuten) und schickt
+  die Leser-IP und die Turnstile-Antwort mit. Das ersetzt für die Website den Eintrag vom 4.12. (Website-Server in
+  `NEWSLETTER_TRUSTED_PROXIES`); der Proxy-Weg für `/api/anmelden` bleibt für andere Einsätze bestehen.
+- **Grund:** Der Schlüssel hängt nicht an einer festen ausgehenden Adresse des Website-Servers (geteiltes
+  Hosting); Turnstile schützt das Formular vor Programmen, bevor eine Bestätigungs-Mail rausgeht.
+- **Entscheidung:** Turnstile (Cloudflare), keine Alternative. Das Programm prüft die Antwort selbst (mit der
+  Leser-IP) und lehnt ab, wenn Turnstile nicht erreichbar ist (`503`, nichts gespeichert).
+- **Grund:** Die Formulare der Website nutzen Turnstile schon über das Formular-Backend; Widget und Schlüsselpaar
+  sind also vorhanden, der Leser sieht dieselbe Prüfung. Ohne Prüfung durchzulassen hieße, dass ein Ausfall den
+  Schutz abschaltet.
+- **Entscheidung:** Im Swarm sind Schlüssel und Turnstile-Geheimnis immer Secrets (`<STACK>_website_key`,
+  `<STACK>_turnstile_secret`); eine leere Datei schaltet die Website-Anbindung aus. Ohne beide zusammen oder mit
+  einem Schlüssel unter 32 Zeichen startet das Programm nicht.

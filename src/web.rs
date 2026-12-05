@@ -43,6 +43,8 @@ pub struct Options {
     pub versand: crate::versand::Settings,
     /// Passkeys der Verwalter-Oberfläche und der OAuth-Anmeldung; `None` = nicht eingerichtet.
     pub passkey: Option<crate::passkey::Rp>,
+    /// Anmeldung über den Server der Website (Schlüssel + Turnstile); `None` = aus.
+    pub website: Option<crate::website::Zugang>,
 }
 
 /// Inhaltsrichtlinie: nur eigene Skripte, Stile und Abrufe; keine fremden Quellen.
@@ -189,6 +191,8 @@ pub fn router(o: Options) -> Router {
         .route("/assets/{*path}", get(asset))
         .route("/fotos/{datei}", get(foto))
         .route("/thema.css", get(theme_css))
+        // Server zu Server mit Signatur, daher ohne die Ursprungsprüfung der Browser-API.
+        .route("/api/website/anmelden", post(website_signup))
         .merge(api_routes)
         .merge(mcp_routes)
         .merge(crate::verwaltung::routes())
@@ -552,32 +556,55 @@ async fn signup(
             json!({"fehler": "Bitte versuchen Sie es noch einmal.", "feld": "email"}),
         );
     };
-    let thanks = || api(StatusCode::OK, json!({"ergebnis": "danke"}));
     // Honeypot: Programme füllen das versteckte Feld; sie sehen dieselbe Antwort, es passiert aber nichts.
     if !b.website.is_empty() {
         return thanks();
     }
+    let (email, source) = match check_signup(&b) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    store_signup(&a, email, source, ip, now).await
+}
+
+fn thanks() -> Response {
+    api(StatusCode::OK, json!({"ergebnis": "danke"}))
+}
+
+/// Prüft Adresse und Einwilligung; liefert Normalform der Adresse und Quelle.
+fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
     let Some(email) = normalize_email(b.email.trim()) else {
-        return api(
+        return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": INVALID_EMAIL, "feld": "email"}),
-        );
+        ));
     };
     if !b.einwilligung {
-        return api(
+        return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": "Bitte bestätigen Sie mit dem Häkchen, dass Sie den Newsletter erhalten möchten.", "feld": "einwilligung"}),
-        );
+        ));
     }
     let mut source = clean_source(&b.quelle);
     if source.is_empty() {
         source = "website".into();
     }
+    Ok((email, source))
+}
+
+/// Speichert die Anmeldung und verschickt die Bestätigungs-Mail im Hintergrund.
+async fn store_signup(
+    a: &App,
+    email: String,
+    source: String,
+    ip: String,
+    now: DateTime<Utc>,
+) -> Response {
     if !a.allow_mail(now) {
         return thanks();
     }
     let input = SignupInput {
-        email: email.clone(),
+        email,
         source,
         consent_version: a.o.consent_version.clone(),
         ip,
@@ -598,6 +625,73 @@ async fn signup(
         a.outbox.send("Bestätigungs-Mail", mail);
     }
     thanks()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct WebsiteBody {
+    #[serde(flatten)]
+    form: SignupBody,
+    leser_ip: String,
+    turnstile: String,
+}
+
+/// Anmeldung, die der Server der Website weiterreicht (siehe [`crate::website`]). Gedrosselt und
+/// gespeichert wird mit der IP des Lesers, nicht mit der des Website-Servers.
+async fn website_signup(
+    State(a): St,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(z) = a.o.website.as_ref() else {
+        return not_found(uri).await;
+    };
+    let now = (a.o.clock)();
+    let kopf = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
+    if !crate::website::pruefen(
+        &z.schluessel,
+        kopf("x-newsletter-zeit"),
+        kopf("x-newsletter-signatur"),
+        &body,
+        now.timestamp(),
+    ) {
+        tracing::warn!("Website-Anmeldung mit ungültiger Signatur abgewiesen");
+        return api(StatusCode::UNAUTHORIZED, json!({"fehler": "signatur"}));
+    }
+    let Ok(b) = serde_json::from_slice::<WebsiteBody>(&body) else {
+        return api(StatusCode::BAD_REQUEST, json!({"fehler": "inhalt"}));
+    };
+    let Ok(leser) = b.leser_ip.trim().parse::<std::net::IpAddr>() else {
+        return api(StatusCode::BAD_REQUEST, json!({"fehler": "leser_ip"}));
+    };
+    let ip = leser.to_string();
+    if !a.allow(&limit_key(&ip), now) {
+        return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
+    }
+    if !b.form.website.is_empty() {
+        return thanks();
+    }
+    let (email, source) = match check_signup(&b.form) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match crate::website::turnstile(z, b.turnstile.trim(), &ip).await {
+        crate::website::Turnstile::Bestanden => {}
+        crate::website::Turnstile::NichtBestanden => {
+            return api(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"fehler": "Die Sicherheitsprüfung hat nicht geklappt. Bitte versuchen Sie es noch einmal.", "feld": "turnstile"}),
+            );
+        }
+        crate::website::Turnstile::NichtErreichbar => {
+            return api(
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"fehler": "Die Anmeldung ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal."}),
+            );
+        }
+    }
+    store_signup(&a, email, source, ip, now).await
 }
 
 #[derive(Deserialize, Default)]

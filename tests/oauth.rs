@@ -115,6 +115,7 @@ async fn env_mit(mcp: bool) -> Env {
         mcp: server,
         versand: settings,
         passkey: Some(rp()),
+        website: None,
     });
     Env {
         app,

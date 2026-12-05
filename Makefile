@@ -5,17 +5,22 @@ PLATFORM   ?= linux/arm64
 SMOKE_IMAGE ?= newsletter-rs:abnahme
 TEST_DB    ?= newsletter-rs-test-mariadb
 
-.PHONY: frontend test e2e bilder bilder-assistent bilder-verwaltung image image-lokal smoke smoke-swarm image-aufraeumen
+.PHONY: frontend test php-test e2e bilder bilder-assistent bilder-verwaltung image image-lokal smoke smoke-swarm image-aufraeumen
 
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run check && npm run build
 
 # Format, Lints und alle Rust-Tests gegen eine eigene MariaDB.
-test: frontend
+test: frontend php-test
 	cargo fmt --check
 	cargo clippy --all-targets --features e2e -- -D warnings
 	@bash -c 'set -e; source scripts/dienste.sh; trap "container_weg $(TEST_DB)" EXIT; \
 	  mariadb_start $(TEST_DB); cargo test'
+
+# PHP-Bibliothek für den Server der Website: Syntax und Einheitentests ohne Netz
+php-test:
+	@for f in sdk/php/src/*.php sdk/php/src/Exception/*.php sdk/php/tests/*.php; do php -l "$$f" >/dev/null || exit 1; done
+	php sdk/php/tests/client_test.php
 
 e2e: frontend
 	scripts/e2e.sh

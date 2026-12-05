@@ -45,6 +45,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --features e2e -- -D warnings
       - run: cargo test
+      # PHP-Bibliothek (sdk/php); PHP ist auf ubuntu-24.04 vorinstalliert
+      - run: php --version && make php-test
 
   e2e:
     runs-on: ubuntu-24.04

@@ -1,0 +1,95 @@
+# PHP-Bibliothek: Newsletter-Anmeldung über den Server der Website
+
+Der Leser füllt das Newsletter-Formular auf der Website aus; der Server der Website reicht die Anmeldung an das
+Newsletter-System weiter. Der Leser sieht die Adresse des Newsletter-Systems nie.
+
+- **Schlüssel:** Jede Anfrage ist mit einem gemeinsamen Schlüssel signiert (HMAC-SHA256 über Zeit und Inhalt).
+- **Leser-IP:** Die IP des Lesers geht mit. Das Newsletter-System drosselt mit ihr und speichert sie als
+  Einwilligungsnachweis, nicht die des Website-Servers.
+- **Turnstile:** Das Formular zeigt das Turnstile-Widget; das Newsletter-System prüft die Antwort selbst.
+- Danach Double-Opt-in: Der Leser bekommt eine Mail mit Bestätigungs-Link.
+
+PHP ab 8.2 mit `curl`, `json` und `mbstring`; keine weiteren Abhängigkeiten.
+
+## Einrichten
+
+1. Im Newsletter-System `NEWSLETTER_WEBSITE_KEY` (z. B. `openssl rand -hex 32`) und
+   `NEWSLETTER_TURNSTILE_SECRET` (geheimer Schlüssel des Turnstile-Widgets) setzen, im Swarm als Secrets
+   `<STACK>_website_key` und `<STACK>_turnstile_secret`.
+2. Denselben Schlüssel auf dem Server der Website in eine Datei **außerhalb** des Web-Verzeichnisses legen,
+   nur für den Besitzer lesbar:
+
+   ```sh
+   install -m 600 /dev/null /pfad/ausserhalb/newsletter-key   # dann Schlüssel hineinschreiben
+   ```
+
+3. Den Ordner `sdk/php/src` auf den Server der Website kopieren (oder per Composer, Namensraum `Newsletter\`).
+
+## Verwenden
+
+```php
+<?php
+require __DIR__ . '/newsletter-sdk/src/autoload.php';
+
+use Newsletter\Client;
+use Newsletter\Exception\NewsletterException;
+use Newsletter\Schluessel;
+
+$client = new Client(
+    'https://newsletter.example.org',
+    Schluessel::ausDatei('/pfad/ausserhalb/newsletter-key'),
+    // Nur falls vor dem Website-Server ein eigener Reverse-Proxy steht, der die Leser-IP setzt:
+    // vertrauteProxys: ['10.0.0.0/8'], proxyKopf: 'X-Real-IP',
+);
+
+try {
+    $e = $client->anmelden(
+        (string)($_POST['email'] ?? ''),
+        isset($_POST['einwilligung']),
+        (string)($_POST['cf-turnstile-response'] ?? ''),
+        quelle: 'website',
+        honeypot: (string)($_POST['website'] ?? ''),   // verstecktes Feld; Programme füllen es aus
+    );
+    if ($e->ok) {
+        // „Fast geschafft: Bitte bestätigen Sie die Anmeldung über den Link in der E-Mail.“
+    } else {
+        // $e->meldung dem Leser zeigen; $e->feld nennt das Feld (email, einwilligung, turnstile)
+    }
+} catch (NewsletterException $x) {
+    error_log('Newsletter: ' . $x->getMessage());
+    // „Die Anmeldung ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.“
+}
+```
+
+Die IP des Lesers kommt ohne Angabe aus `$_SERVER['REMOTE_ADDR']`. Eine Kopfzeile wie `X-Forwarded-For` zählt
+nur, wenn `REMOTE_ADDR` in `vertrauteProxys` liegt; sonst könnte jeder Leser eine fremde IP vortäuschen.
+Mit `leserIp:` lässt sie sich auch direkt übergeben.
+
+## Ergebnisse und Fehler
+
+| Fall | Ergebnis |
+|---|---|
+| Angenommen (auch: Adresse schon angemeldet, Honeypot gefüllt) | `Ergebnis` mit `ok = true` |
+| Eingabe falsch oder Turnstile nicht bestanden | `ok = false`, `feld` und `meldung` für den Leser |
+| Zu viele Versuche, Turnstile oder Newsletter-System gerade gestört | `ok = false`, `meldung` für den Leser |
+| Schlüssel falsch, Uhr des Servers mehr als 5 Minuten daneben, Weg im Newsletter-System aus | `AbgelehntException` |
+| Adresse, Schlüssel oder Leser-IP falsch eingerichtet | `KonfigurationException` |
+| Newsletter-System nicht erreichbar | `TransportException` |
+
+Alle Ausnahmen erben von `NewsletterException`.
+
+## Protokoll
+
+`POST <Adresse>/api/website/anmelden` mit JSON
+`{"email", "einwilligung", "website", "quelle", "leser_ip", "turnstile"}` und den Kopfzeilen
+`X-Newsletter-Zeit: <Unix-Sekunden>` und `X-Newsletter-Signatur: v1=<hex>`, wobei `<hex>` HMAC-SHA256 mit dem
+Schlüssel über `"v1\n<Zeit>\n<Inhalt>"` ist.
+
+## Tests
+
+```sh
+php sdk/php/tests/client_test.php   # ohne Netz, Teil von make test
+```
+
+Der E2E-Test `p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an` (`make e2e`) ruft die
+Bibliothek als Prozess gegen das laufende Programm auf.

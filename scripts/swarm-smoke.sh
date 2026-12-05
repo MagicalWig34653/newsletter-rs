@@ -80,6 +80,9 @@ log "Test-MariaDB und Mailpit laufen (eigener Stack newsletter-test)"
 # Secrets wie auf dem Server: nie in .env.
 printf 'mysql://newsletter:nur-smoke-test@%s:3306/newsletter' "$KNOTEN" | docker secret create newsletter_database_url - >/dev/null
 printf 'unbenutzt' | docker secret create newsletter_smtp_pass - >/dev/null
+# Website-Anbindung an: prüft, dass Schlüssel und Turnstile-Geheimnis als Secret ankommen und gelten.
+openssl rand -hex 32 | docker secret create newsletter_website_key - >/dev/null
+printf 'nur-smoke-test' | docker secret create newsletter_turnstile_secret - >/dev/null
 
 # Projektordner wie der Checkout von deploy (kein Git: update.sh prüft lokale Änderungen nur in einem Checkout).
 P=$TMP/srv/newsletter
@@ -124,6 +127,11 @@ for _ in $(seq 1 60); do
 done
 [[ $gefunden == 1 ]] || fehler "keine Bestätigungs-Mail an $ADRESSE in Mailpit"
 log "Bestätigungs-Mail an $ADRESSE liegt in Mailpit"
+# Website-Anbindung ist aus den Secrets an: ohne Signatur 401 (aus wäre 404).
+code=$(docker run --rm --network proxy "$CURL_IMAGE" -s -o /dev/null -w '%{http_code}' -X POST \
+  -H 'content-type: application/json' -d '{}' "http://${STACK}_app:8080/api/website/anmelden")
+[[ "$code" == 401 ]] || fehler "Website-Anmeldung ohne Signatur: $code statt 401"
+log "Website-Anbindung aktiv, ohne Signatur abgewiesen"
 
 log "4. Update auf $TAG_B und Rückweg"
 "$U" --tag "$TAG_B" --yes || fehler "Update scheitert"

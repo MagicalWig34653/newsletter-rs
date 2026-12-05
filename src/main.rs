@@ -112,6 +112,9 @@ async fn run() -> Result<(), Fehler> {
              ohne Passkeys kann sich niemand an der Verwaltung anmelden"
         ),
     }
+    if cfg.website.is_some() {
+        tracing::info!("Anmeldung über den Server der Website: an (Schlüssel und Turnstile)");
+    }
     let app = router(Options {
         store,
         mailer,
@@ -127,6 +130,7 @@ async fn run() -> Result<(), Fehler> {
         mcp,
         versand: versand_settings(&cfg),
         passkey: cfg.passkey.clone(),
+        website: cfg.website.clone(),
     });
     let listener = tokio::net::TcpListener::bind(&cfg.listen).await?;
     tracing::info!("lausche auf {}", listener.local_addr()?);
