@@ -151,8 +151,12 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 ## 2026-12-05 – Gesamtprobe als wiederholbares Skript mit Docker Compose
 
 Entscheidung: `make gesamtprobe` (`scripts/gesamtprobe.sh` + `.mjs`) spielt den Ablauf der Deploy-Anleitung gegen den
-Beispiel-Stack aus `deploy/compose.beispiel.yml` durch (Verwalter mit Passkey, Assistent per OAuth, Import, Website,
-Versand in Portionen) und schreibt Bilder und Mitschnitt; Protokoll in `docs/gesamtprobe-stufe1.md`.
+Stack aus `deploy/compose/compose.yaml` durch (Verwalter mit Passkey, Assistent per OAuth, ZIP-Import über die
+Verwaltung, Website mit Leser-IP, Versand in Portionen, Schutzfunktionen) und schreibt Bilder und Mitschnitt; Protokoll
+in `docs/gesamtprobe-stufe1.md`. Es läuft das Abbild aus GHCR (`sha-<kurz>`, von der CI aus `main` gebaut), nicht ein
+lokal gebautes: so wird geprüft, was auf den Server kommt. Der Swarm-Stack ist damit nicht abgedeckt; ihn prüfen
+`make smoke-swarm` und die CI.
 Grund: Eine einmalige Handprobe ließe sich vor dem Mo 7.12. und nach Änderungen nicht wiederholen; das Skript prüft
-den echten Compose-Stack mit dem gebauten Abbild, den die bestehenden E2E-Tests (Programm als Prozess) nicht abdecken.
-Es ersetzt `make e2e` nicht und läuft nicht in der CI (baut ein Abbild, braucht Docker Compose und etwa 3 Minuten).
+den echten Compose-Stack, den die E2E-Tests (Programm als Prozess) nicht abdecken. Es ersetzt `make e2e` nicht und läuft
+nicht in der CI (braucht Docker Compose, Netz zu GHCR und etwa 3 Minuten). Die Checkliste für den Montag steht nur in
+`docs/deploy-anleitung.md`, nicht im Protokoll.

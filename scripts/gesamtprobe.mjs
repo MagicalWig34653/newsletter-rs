@@ -26,7 +26,7 @@ const sek = () => Math.round((Date.now() - START) / 1000);
 const protokoll = [
   '# Gesamtprobe erste Stufe (Mitschnitt)',
   '',
-  'Erzeugt mit `scripts/gesamtprobe.sh` gegen den Stack aus `deploy/compose.beispiel.yml` (Programm, MariaDB, Mailpit).',
+  'Erzeugt mit `scripts/gesamtprobe.sh` gegen den Stack aus `deploy/compose/compose.yaml` (Programm, MariaDB, Mailpit).',
   'Nur erfundene Adressen unter `example.test`; es geht keine Mail hinaus. Zeit in Sekunden seit Start des Laufs.',
   '',
 ];
