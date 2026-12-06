@@ -364,7 +364,7 @@ await ohneKontaktLinks(p);
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
 const absenderFeld = p.getByLabel('Absendername');
-assert.equal(await absenderFeld.inputValue(), 'Beispielpraxis');
+assert.equal(await absenderFeld.inputValue(), process.env.ABSENDER_START ?? 'Beispielpraxis');
 await absenderFeld.fill('   ');
 assert.ok(await p.getByRole('button', { name: 'Speichern' }).isDisabled(), 'leerer Name nicht speicherbar');
 await absenderFeld.fill('Praxis am See');
