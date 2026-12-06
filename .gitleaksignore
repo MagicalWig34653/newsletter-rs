@@ -2,3 +2,5 @@
 # („beispiel-schluessel-…“, auch in src/website.rs und sdk/php/README.md beschrieben), kein Geheimnis.
 ea250c48c3a0b05b4261da96e0ee18b9cb132917:src/config.rs:generic-api-key:721
 ea250c48c3a0b05b4261da96e0ee18b9cb132917:sdk/php/tests/client_test.php:generic-api-key:50
+# Fester Testschlüssel der Bilder-Skripte (Base64 von „0123456789abcdef“ ×2, wie TEST_SCHLUESSEL in scripts/dienste.sh), kein Geheimnis.
+d0c64c5558e41ede6ec154eabe931d882e3cf565:scripts/bilder-assistent.mjs:generic-api-key:29

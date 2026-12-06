@@ -11,3 +11,5 @@ Warum so: `docs/entscheidungen.md`, „Weniger CI-Läufe“ (Karte 5974F6C5).
 - Entwurfs-PRs bekommen nur `test` und `gitleaks`; `e2e` startet mit „Ready for review“.
 - Branches ohne PR lösen nichts aus. Zeitpläne (`schedule`) gibt es keine.
 - Vor dem Push von Workflow-Änderungen: `actionlint` (muss ohne Meldung durchlaufen).
+- `gitleaks` prüft die Historie aller Branches: ein Fund auf einem Branch färbt jeden PR rot. Falschmeldungen
+  stehen mit Begründung in `.gitleaksignore`.
