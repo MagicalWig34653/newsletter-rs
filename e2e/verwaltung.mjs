@@ -369,7 +369,7 @@ await absenderFeld.fill('   ');
 assert.ok(await p.getByRole('button', { name: 'Speichern' }).isDisabled(), 'leerer Name nicht speicherbar');
 await absenderFeld.fill('Praxis am See');
 await p.getByRole('button', { name: 'Speichern' }).click();
-await p.getByText('Gespeichert.').waitFor();
+await p.getByText('Gespeichert.', { exact: true }).waitFor();
 await p.reload();
 await h1(p, 'Einstellungen');
 await p.waitForFunction(() => document.querySelector('#absender-name')?.value === 'Praxis am See', null, { timeout: 10000 });
@@ -465,6 +465,8 @@ const tasten = await chefSeite();
 await tasten.keyboard.press('Tab');
 assert.equal(await tasten.evaluate(() => document.activeElement?.textContent?.trim()), 'Zum Inhalt');
 
+// E2E_OHNE_MCP=1: ohne den Assistenten-Teil (braucht https und NEWSLETTER_MCP_HTTP=an), z. B. gegen eine lokale Compose-Instanz.
+if (!process.env.E2E_OHNE_MCP) {
 // ---------------------------------------------------------------- Assistent per OAuth: Passkey bis zum MCP-Aufruf
 // Der Client meldet sich selbst an (wie Claude beim Eintragen der Connector-URL). Die Rücksprungadresse
 // ist ein kleiner eigener Server: page.route greift beim Ziel einer Weiterleitung nicht.
@@ -541,6 +543,8 @@ const mcp = await (
 ).json();
 assert.ok(mcp.result && !mcp.result.isError, JSON.stringify(mcp));
 await oauth.context().close();
+
+}
 
 // Abmelden.
 await p.getByRole('button', { name: 'Abmelden', exact: true }).click();

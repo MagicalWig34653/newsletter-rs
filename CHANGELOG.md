@@ -6,6 +6,15 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Betrieb auf Formular-Backend-Niveau: `deploy/swarm/lib.sh` gibt allen Skripten dieselbe Terminal-Oberfläche
+  (whiptail/dialog, sonst Zeilenmodus; `--yes`, `--no-tui`, `--no-color` für CI). `setup.sh` fragt nur noch Adresse,
+  Datenbank bzw. Postausgang und die erste Person mit Zugang (höchstens vier Fragen, Passwörter werden erzeugt),
+  `update.sh` zeigt „Was ist neu“ und fragt genau einmal.
+- Compose komplett: `deploy/compose/{setup,settings,update,admin,healthcheck,backup,restore}.sh`; Beispiel für den
+  TLS-Proxy in `deploy/proxy/nginx.conf.example`. `healthcheck.sh` nennt die laufende Version.
+- `/health` und `/ready` melden die Programmversion.
+- Der Absendername wird in der Verwaltung unter *Einstellungen* geändert (Recht `einstellungen.aendern`, gilt
+  sofort, wird gespeichert); `setup.sh` fragt ihn nicht mehr.
 - Der Mailchimp-Import nimmt das Export-ZIP direkt an (*Verwaltung → Import* und `import mailchimp --zip`);
   `UNSUB_TIME`/`CLEAN_TIME` im Feld der Angemeldeten wird abgelehnt.
 - *Verwaltung → Import* zeigt nach dem Probelauf Angemeldet, Abgemeldet und Bereinigt je in den Dateien, neu und

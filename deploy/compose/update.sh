@@ -12,6 +12,7 @@
 #   --rollback        Rückweg auf NEWSLETTER_IMAGE_TAG_PREVIOUS (das DB-Schema wird nicht zurückgesetzt)
 #   --redeploy        gleichen Stand mit den aktuellen Werten aus .env neu starten (nach settings.sh)
 #   --skip-backup     ohne Sicherung (nur wenn gerade gesichert)
+#   --no-pull         Abbild nicht ziehen (lokal gebautes Abbild; auch NEWSLETTER_NO_PULL=1)
 #   --yes             nicht nachfragen (für CI und Skripte)
 #   --no-tui          Rückfrage als Zeile statt als Dialog
 #   --no-color        ohne Farben (auch NO_COLOR=1)
@@ -19,7 +20,7 @@ set -euo pipefail
 BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=deploy/swarm/lib.sh
 source "$BASE/../swarm/lib.sh"
-TAG="" DRY=0 ROLLBACK=0 REDEPLOY=0 SKIP_BACKUP=0 YES=0 ENV_FILE=""
+TAG="" DRY=0 ROLLBACK=0 REDEPLOY=0 SKIP_BACKUP=0 YES=0 ENV_FILE="" NO_PULL="${NEWSLETTER_NO_PULL:-0}"
 CHANGELOG_PFAD=/usr/share/newsletter/CHANGELOG.md
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -29,10 +30,11 @@ while [ $# -gt 0 ]; do
     --rollback) ROLLBACK=1; shift ;;
     --redeploy) REDEPLOY=1; shift ;;
     --skip-backup) SKIP_BACKUP=1; shift ;;
+    --no-pull) NO_PULL=1; shift ;;
     --yes) YES=1; shift ;;
     --no-tui) NO_TUI=1; shift ;;
     --no-color) NO_COLOR=1; lib_farben; shift ;;
-    -h|--help) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "unbekannte Option $1 (--help)" ;;
   esac
 done
@@ -102,7 +104,7 @@ else set_env NEWSLETTER_IMAGE_TAG_PREVIOUS ""; RUECKWEG="kein Rückweg, erstes U
 set_env NEWSLETTER_IMAGE_TAG "$TAG"
 export NEWSLETTER_IMAGE_TAG="$TAG"
 step "Abbild ziehen und App ersetzen (kurze Unterbrechung)"
-run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull app
+[ "$NO_PULL" = 1 ] || run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull app
 run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d
 compose_bereit
 step "fertig: $TAG ($RUECKWEG)"

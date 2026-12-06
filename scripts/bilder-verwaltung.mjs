@@ -332,6 +332,16 @@ for (const modus of Object.keys(modi)) {
         continue;
       }
       await bild(p, name, modus, geraet);
+      // Einstellungen: Absendername ändern (gilt sofort), danach wieder der Ausgangswert für die übrigen Bilder.
+      if (name === 'einstellungen') {
+        await p.getByLabel('Absendername').fill('Praxis am See');
+        await p.getByRole('button', { name: 'Speichern' }).click();
+        await p.getByText('Gespeichert.', { exact: true }).waitFor();
+        await bild(p, 'einstellungen-absender-geaendert', modus, geraet);
+        await p.getByLabel('Absendername').fill('Beispielpraxis');
+        await p.getByRole('button', { name: 'Speichern' }).click();
+        await p.getByText('Gespeichert.', { exact: true }).waitFor();
+      }
     }
 
     // Hauptablauf: nach der Test-Mail (Meldung, Code-Feld frei), dann ein falscher Code.

@@ -49,6 +49,7 @@ SETUP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SETUP_DIR/lib.sh"
 # shellcheck source=deploy/swarm/settings.sh
 source "$SETUP_DIR/settings.sh"
+ui_backtitle() { echo "Newsletter einrichten"; }
 ROOT="$SETTINGS_ROOT"
 TEMPLATE="$ROOT/.env.example"
 

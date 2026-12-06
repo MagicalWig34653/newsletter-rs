@@ -469,6 +469,11 @@ pruefe "  zieht das Abbild und startet" bash -c 'grep -q "pull" "$1" && grep -q 
 pruefe "  genau eine Frage" gleich "$(grep -c '\[j/N\]' "$WORK/cupdate2.out")" 1
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --rollback --yes --skip-backup > "$WORK/crollback.out" 2>&1; rc=$?
 pruefe "compose update.sh --rollback: Exit 0, Tag zurück" bash -c '[ "$1" = 0 ] && grep -qx "NEWSLETTER_IMAGE_TAG=sha-aaaaaaa" "$2"' _ "$rc" "$CP/.env"
+: > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --tag sha-ccccccc --skip-backup --yes --no-pull > "$WORK/cnopull.out" 2>&1; rc=$?
+pruefe "compose update.sh --no-pull (lokales Abbild): Exit 0" gleich "$rc" 0
+pruefe "  zieht nicht, startet aber" bash -c '! grep -q "pull" "$1" && grep -q "up -d" "$1"' _ "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --rollback --yes --skip-backup --no-pull > /dev/null 2>&1
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/admin.sh" anlegen --email verwalter@example.test --name "Verwalter Beispiel" > "$WORK/cadmin.out" 2>&1; rc=$?
 pruefe "compose admin.sh anlegen: Exit 0" gleich "$rc" 0
 pruefe "  ruft benutzer anlegen im App-Container" grep -q 'exec.* app .*newsletter benutzer anlegen --email verwalter@example.test' "$STUB_LOG"
@@ -541,7 +546,14 @@ PATH="$BIN2:$PATH" "$B" "$CZ/deploy/compose/setup.sh" --yes --domain newsletter.
 pruefe "compose setup.sh mit Start und Verwalter: Exit 0" gleich "$rc" 0
 pruefe "  Tag gesetzt" wert_ist "$CZ/.env" NEWSLETTER_IMAGE_TAG sha-aaaaaaa
 pruefe "  startet mit up -d" grep -q 'up -d' "$STUB_LOG"
-pruefe "  legt den Verwalter an" grep -q 'benutzer anlegen --email verwalter@example.test --name verwalter' "$STUB_LOG"
+pruefe "  legt den Verwalter an" grep -q 'benutzer anlegen --email verwalter@example.test --name Verwalter' "$STUB_LOG"
+CM="$WORK/compose-mailpit"; projekt "$CM"; : > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CM/deploy/compose/setup.sh" --yes --domain newsletter.example.test --smtp-host mailpit --no-deploy > "$WORK/cm.out" 2>&1 </dev/null; rc=$?
+pruefe "compose setup.sh --smtp-host mailpit: Exit 0" gleich "$rc" 0
+pruefe "  Testmailserver: Port 1025, ohne TLS, ohne Anmeldung" bash -c 'grep -qx "SMTP_PORT=1025" "$1" && grep -qx "SMTP_TLS=none" "$1" && grep -qx "SMTP_USER=" "$1"' _ "$CM/.env"
+CL="$WORK/compose-zeile"; projekt "$CL"; : > "$STUB_LOG"
+printf 'newsletter.example.test\nmailpit\n\nj\n' | NEWSLETTER_UI=zeile PATH="$BIN2:$PATH" "$B" "$CL/deploy/compose/setup.sh" --no-deploy > "$WORK/cl.out" 2>&1; rc=$?
+pruefe "compose setup.sh Zeilenmodus mit mailpit: Exit 0, keine Zugangsfragen" bash -c '[ "$1" = 0 ] && ! grep -q "Benutzer am Postausgang" "$2" && grep -qx "SMTP_PORT=1025" "$3"' _ "$rc" "$WORK/cl.out" "$CL/.env"
 
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"

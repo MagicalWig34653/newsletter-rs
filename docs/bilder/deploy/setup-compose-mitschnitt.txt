@@ -1,0 +1,70 @@
+bash-5.3$ PS1="$ "; export NEWSLETTER_NO_PULL=1 TERM=xterm-256color PATH=/opt/homebrew/bin:$PATH
+$ clear
+deploy/compose/setup.sh --tag sha-aaaaaaa
+$ deploy/compose/setup.sh --tag sha-aaaaaaa
+==> Erstinstallation Compose in /tmp/newsletter.nS4xSI/projekt
+    .env:        /tmp/newsletter.nS4xSI/projekt/.env (Modus 0600)
+    NEWSLETTER_PUBLIC_URL          http://localhost:18080
+    NEWSLETTER_SENDER_NAME         Beispielpraxis
+    SMTP_FROM                      newsletter@example.test
+    SMTP_HOST                      mailpit
+    SMTP_PORT                      1025
+    SMTP_TLS                       none
+    SMTP_USER                      (leer)
+    NEWSLETTER_PORT                18080
+    Datenbank:   eigene MariaDB im Projekt, Passwörter werden erzeugt
+    ✓ /tmp/newsletter.nS4xSI/projekt/.env angelegt (Modus 0600)
+Projektordner: /tmp/newsletter.nS4xSI/projekt
+Env-Datei:     /tmp/newsletter.nS4xSI/projekt/.env
+==> Update newsletter-rs-lokal:? -> newsletter-rs-lokal:sha-aaaaaaa
+==> Was ist neu
+    ## [Unveröffentlicht]
+    
+    ### Neu
+    - Der Mailchimp-Import nimmt das Export-ZIP direkt an (*Verwaltung → 
+    Import* und `import mailchimp --zip`);
+      `UNSUB_TIME`/`CLEAN_TIME` im Feld der Angemeldeten wird abgelehnt.
+    - *Verwaltung → Import* zeigt nach dem Probelauf Angemeldet, Abgemeldet 
+    und Bereinigt je in den Dateien, neu und
+      geändert; die ZIP-Datei ist der erste Weg, einzelne CSV-Dateien 
+    liegen zugeklappt darunter.
+    - Swarm-Stack `deploy/swarm/stack.yaml` mit `update.sh` (Trockenlauf, 
+    Backup, Migrationsjob, Rückweg) nach dem
+      Regelwerk für Server-Projekte; Abbild 
+    `ghcr.io/magicalwig34653/newsletter-rs` für linux/amd64 und linux/arm64.
+    - `GET /health` (Prozess lebt) und `GET /ready` (Datenbank erreichbar, 
+    Schema auf Stand); `/healthz` bleibt als
+      Alias von `/ready`.
+    - `newsletter migrate` spielt die Migrationen als Einmal-Job ein; 
+    `NEWSLETTER_MIGRATE_ON_START=aus` schaltet das
+      Einspielen beim Start ab (im Swarm gesetzt).
+    - Geheimnisse aus Dateien: `DATABASE_URL_FILE` und `SMTP_PASS_FILE` 
+    (Swarm-Secrets).
+    - `newsletter --version` nennt Version und Commit.
+    
+    ### Geändert
+    - Umgebungsdatei: `.env.example` im Wurzelordner statt 
+    `deploy/beispiel.env`; Compose liegt unter
+      `deploy/compose/compose.yaml` und liest dieselbe `.env`.
+    
+    ## [0.1.0] – 2026-12-03
+    
+    - Anmeldung mit Double-Opt-in, Abmeldung, Versand mit Drosselung, 
+    Assistent (MCP), Mailchimp-Import,
+      Verwalter-Oberfläche.
+==> Sicherung: übersprungen (--skip-backup).
+==> Abbild ziehen und App ersetzen (kurze Unterbrechung)
+[+] up 5/5
+ ✔ Volume newsletter-rs-abnahme_db-daten     Created                                            0.0s
+ ✔ Network newsletter-rs-abnahme_default     Created                                            0.0s
+ ✔ Container newsletter-rs-abnahme-mailpit-1 Started                                            0.3s
+ ✔ Container newsletter-rs-abnahme-db-1      Healthy                                           10.9s
+ ✔ Container newsletter-rs-abnahme-app-1     Started                                           11.0s
+    ✓ app meldet bereit
+==> fertig: sha-aaaaaaa (kein Rückweg, erstes Update mit festem Tag)
+==> Verwalter chef@example.test anlegen (Compose)
+http://localhost:18080/verwaltung/einrichten?token=AmVWsBh9FJaeg--XIpEDqBqifGHRWcFsMYSY-kZxbgY
+    Den Link oben an chef@example.test geben: damit richtet die Person ihren Passkey ein (60 Minuten gültig).
+    TLS-Proxy des Servers: auf http://127.0.0.1:8080 leiten (deploy/proxy/nginx.conf.example).
+Prüfen: deploy/compose/healthcheck.sh   Sichern: deploy/compose/backup.sh   Werte: deploy/compose/settings.sh
+$ 

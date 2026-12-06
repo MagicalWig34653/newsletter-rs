@@ -29,6 +29,8 @@ source "$BASE/../swarm/lib.sh"
 export SETTINGS_MODE=compose
 # shellcheck source=deploy/swarm/settings.sh
 source "$BASE/../swarm/settings.sh"
+ui_backtitle() { echo "Newsletter einrichten"; }
+EINR_SMTP_TIPP="Zum Ausprobieren: mailpit (fängt alle Mails ab, stellt nichts zu)."
 ROOT="$SETTINGS_ROOT"
 TEMPLATE="$ROOT/.env.example"
 declare -A WERT=()

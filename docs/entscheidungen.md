@@ -218,3 +218,28 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 - **Grund:** Jeder Push auf einen Branch mit PR startete CI und Image doppelt (push und pull_request), je
   Iteration rund 2 × 6 Minuten Multi-Arch-Build auf zwei Runnern. Ein kaputtes Dockerfile fällt jetzt erst auf
   `main` auf; der Smoke vor dem Push verhindert dort ein schlechtes Abbild in GHCR.
+
+## 2026-12-06 – Deploy-Skripte auf Formular-Backend-Niveau (Karte 1EC18CA9)
+
+- **Entscheidung:** Alle Betriebsskripte (Swarm und Compose) laden `deploy/swarm/lib.sh`: Farben, Meldungen,
+  Terminal-Oberfläche (whiptail/dialog, sonst Zeilenmodus, ohne Terminal nur Optionen), gemeinsame Update-Hilfen. Die
+  Compose-Skripte sind dünne Hüllen oder eigene Skripte auf derselben Bibliothek; bestehende Pfade, Optionen und
+  `stack.yaml` bleiben unverändert (nur Ergänzungen).
+- **Grund:** Vorher gab es drei Kopien derselben Hilfen und für Compose nur eine Datei. Eine Bibliothek hält Bedienung
+  und Prüfungen gleich (221+ Skripttests, `shellcheck -x`).
+
+## 2026-12-06 – `setup.sh` fragt höchstens vier Dinge; der Absender gehört in die Verwaltung
+
+- **Entscheidung:** `setup.sh` fragt nur Adresse, Datenbank (Swarm), Postausgang und erste Person mit Zugang. Der
+  Absendername ist eine Einstellung der Verwaltung (`einstellungen.aendern`, Tabelle `settings`, wirkt sofort);
+  `NEWSLETTER_SENDER_NAME` bleibt der Standard. Die Absenderadresse bekommt den Standard `newsletter@<Adresse>`.
+- **Grund:** Lino am 6.12.: „Fragt auch noch nach Absender“ – das ist keine Serverfrage, und die Person am Server kennt
+  sie oft nicht. Liste der Fragen: `docs/deploy-fragen.md`.
+
+## 2026-12-06 – Compose: Passwörter in `.env`, Sicherung und Rückspielen mit eigenen Skripten
+
+- **Entscheidung:** Unter Compose erzeugt `setup.sh` die Datenbank-Passwörter und schreibt sie in `.env` (0600,
+  nie in Ausgaben); `settings.sh` meldet Geheimnisse dort nicht als Fehler. `backup.sh` sichert per `mariadb-dump`
+  im Container (Passwort bleibt dort), `restore.sh` verlangt eine Bestätigung. `/health` und `/ready` nennen die Version.
+- **Grund:** Compose hat keine Docker-Secrets; die Alternative wäre ein zweites Secret-System. Die Version in der
+  Antwort macht `healthcheck.sh` und die Prüfung nach einem Update eindeutig.

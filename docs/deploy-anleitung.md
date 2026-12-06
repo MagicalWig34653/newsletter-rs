@@ -19,13 +19,28 @@ er `127.0.0.1` des Hosts nicht: dann `app` in einer eigenen Override-Datei zusä
 und in `NEWSLETTER_TRUSTED_PROXIES` dieses Netz eintragen (nur, wenn darin außer dem Proxy niemand Fremdes ist).
 Es darf immer nur **eine Instanz** von `app` laufen.
 
+## Schnellweg: drei Befehle
+
+Compose (alles in einem) oder Swarm (externe MariaDB) – beide mit Terminal-Oberfläche, ohne Terminal mit Optionen:
+
+```sh
+git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
+deploy/compose/setup.sh        # oder deploy/swarm/setup.sh: drei bzw. vier Fragen, Passwörter werden erzeugt
+deploy/compose/healthcheck.sh  # Zustand und Version
+```
+
+Danach im Browser den Link für den Passkey öffnen und unter *Einstellungen* den Absendernamen eintragen. Die Fragen
+und ihre Begründung: `docs/deploy-fragen.md`; Bilder jeder Maske: `docs/bilder/deploy/`. Weitere Skripte:
+`update.sh` (Was ist neu, eine Bestätigung), `settings.sh`, `admin.sh`, nur Compose: `backup.sh`, `restore.sh`;
+TLS-Proxy-Beispiel `deploy/proxy/nginx.conf.example`. Die ausführlichen Schritte stehen unten.
+
 ## Vorher klären
 
 | Was | Wofür |
 |---|---|
 | Öffentliche Adresse mit DNS-Eintrag und TLS-Zertifikat | steht in jedem Bestätigungs- und Abmeldelink; nach dem ersten Versand nicht mehr ändern |
 | Postausgang: Host, Port, Zugang, Mengengrenzen, TLS-Art | Versand; dazu SPF und DKIM für die Absenderdomain |
-| Absenderadresse und Absendername | Kopf jeder Mail |
+| Absenderadresse (Standard `newsletter@<Adresse>`); den Absendernamen stellt man später in der Verwaltung ein | Kopf jeder Mail |
 | Adresse für Test-Mails und für die Rückmeldung | Assistent und Bericht nach dem Versand |
 | Reverse-Proxy auf dem Server | TLS und echte Leser-IP |
 

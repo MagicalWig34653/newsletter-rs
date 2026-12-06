@@ -50,7 +50,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT ZIPS=$TMP/zips VERWALTER_LINK=$
 SEITEN="anmelden anmelden-abgebrochen kein-passkey einrichten einrichten-link-ungueltig uebersicht empfaenger
   empfaenger-einzeln versaende versand-neu versand-entwurf versand-getestet versand-code-falsch versand-laeuft
   versand-angehalten versand-bericht versand-freigegeben empfaenger-leer empfaenger-seite-2 import import-leer
-  import-laden import-fehler import-erfolg personen gruppen protokoll einstellungen konto empfaenger-hinzufuegen
+  import-laden import-fehler import-erfolg personen gruppen protokoll einstellungen einstellungen-absender-geaendert konto empfaenger-hinzufuegen
   dialog-abmelden dialog-einladen dialog-gruppen dialog-sperren darstellung passkey-hinzufuegen passkey-entfernen
   assistent-verbinden assistent-abgebrochen link-adresse-fehlt link-angefordert einrichten-erfolg konto-einzeln
   adresspflege-uebersicht nicht-freigegeben"

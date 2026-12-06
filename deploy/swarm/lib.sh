@@ -30,7 +30,7 @@ hinweis() { printf '    %s%s%s\n' "$C_BLASS" "$*" "$C_AUS"; }
 trocken() { printf '    %s[trocken]%s %s\n' "$C_GELB" "$C_AUS" "$*"; }
 
 # ---------------------------------------------------------------- Terminal-Oberfläche
-UI_MODE="" UI_TOOL="" UI_OUT="" UI_H=22 UI_W=76 UI_LH=12
+UI_MODE="" UI_TOOL="" UI_OUT="" UI_HE=12 UI_H=22 UI_W=76 UI_LH=12
 ui_backtitle() { echo "Newsletter"; }
 
 ui_mode() { # setzt UI_MODE auf tui oder zeile (einmal je Lauf)
@@ -66,33 +66,40 @@ wt() { # Dialog-Aufruf; Auswahl in UI_OUT, Rückgabe = Exit-Code
   UI_OUT="$("$UI_TOOL" --backtitle "$(ui_backtitle)" "$@" 3>&1 1>&2 2>&3)" || rc=$?
   return "$rc"
 }
+ui_hoehe() { # TEXT EXTRA -> UI_HE: Höhe passend zum Text (umbrochen auf die Dialogbreite), höchstens UI_H
+  local n
+  ui_size
+  n="$(printf '%s\n' "$1" | fold -s -w $((UI_W - 6)) | wc -l | tr -d ' ')"
+  UI_HE=$((n + $2)); UI_LANG=""; [ "$UI_HE" -ge 8 ] || UI_HE=8
+  if [ "$UI_HE" -gt "$UI_H" ]; then UI_HE=$UI_H; UI_LANG=1; fi
+}
 zeile_lesen() { # Antwort in REPLY; ohne Eingabemöglichkeit klare Meldung statt Hängen
   IFS= read -r REPLY || fail "keine Eingabe möglich (ohne Terminal: --yes und alle Angaben als Optionen)"
 }
 
 ui_msg() { # TITEL TEXT
   ui_mode
-  if [ "$UI_MODE" = tui ]; then wt --title "$1" --scrolltext --msgbox "$2" "$UI_H" "$UI_W" || true
+  if [ "$UI_MODE" = tui ]; then ui_hoehe "$2" 8; wt --title "$1" ${UI_LANG:+--scrolltext} --msgbox "$2" "$UI_HE" "$UI_W" || true
   else printf '%s%s%s\n%s\n' "$C_FETT" "$1" "$C_AUS" "$2"; fi
 }
 ui_yesno() { # TITEL TEXT [--defaultno]; Rückgabe 0 = ja. Mit YES=1 ohne Rückfrage ja.
   [ "${YES:-0}" != 1 ] || return 0
   ui_mode
-  if [ "$UI_MODE" = tui ]; then wt --title "$1" ${3:+"$3"} --yesno "$2" "$UI_H" "$UI_W"; return; fi
+  if [ "$UI_MODE" = tui ]; then ui_hoehe "$2" 8; wt --title "$1" --yes-button Ja --no-button Nein ${3:+"$3"} --yesno "$2" "$UI_HE" "$UI_W"; return; fi
   printf '%s%s%s [j/N] ' "$C_FETT" "$2" "$C_AUS" >&2
   zeile_lesen
   [[ $REPLY == [jJ]* ]]
 }
 ui_input() { # TITEL FRAGE [VORGABE] -> UI_OUT (leere Eingabe = Vorgabe)
   ui_mode
-  if [ "$UI_MODE" = tui ]; then wt --title "$1" --inputbox "$2" "$UI_H" "$UI_W" "${3:-}" || return 1; return 0; fi
+  if [ "$UI_MODE" = tui ]; then ui_hoehe "$2" 9; wt --title "$1" --cancel-button Abbrechen --inputbox "$2" "$UI_HE" "$UI_W" "${3:-}" || return 1; return 0; fi
   printf '%s%s%s%s: ' "$C_FETT" "$2" "$C_AUS" "${3:+ [$3]}" >&2
   zeile_lesen
   UI_OUT="${REPLY:-${3:-}}"
 }
 ui_password() { # TITEL FRAGE -> UI_OUT (nie im Klartext angezeigt)
   ui_mode
-  if [ "$UI_MODE" = tui ]; then wt --title "$1" --passwordbox "$2" "$UI_H" "$UI_W" || return 1; return 0; fi
+  if [ "$UI_MODE" = tui ]; then ui_hoehe "$2" 9; wt --title "$1" --cancel-button Abbrechen --passwordbox "$2" "$UI_HE" "$UI_W" || return 1; return 0; fi
   printf '%s%s%s: ' "$C_FETT" "$2" "$C_AUS" >&2
   if [ -t 0 ]; then IFS= read -r -s UI_OUT || fail "keine Eingabe möglich"; echo >&2
   else IFS= read -r UI_OUT || fail "keine Eingabe möglich (ohne Terminal: Passwort per Datei, z. B. --db-password-file)"; fi
@@ -130,7 +137,7 @@ was_ist_neu() { # IMAGE TAG: Änderungsliste aus dem Abbild (CHANGELOG.md), nur 
   docker rm "$id" >/dev/null
   if [ -z "$txt" ]; then hinweis "(keine Änderungsliste im Abbild)"; return 0; fi
   # Einleitung weglassen, ab der ersten Version höchstens 30 Zeilen; Überschriften hervorheben.
-  printf '%s\n' "$txt" | awk '/^## /{s=1} s' | sed -n '1,30p' | while IFS= read -r z; do
+  printf '%s\n' "$txt" | awk '/^## /{s=1} s' | sed -n '1,30p' | fold -s -w "$(( $(tput cols 2>/dev/null || echo 80) - 8 ))" | while IFS= read -r z; do
     case "$z" in
       '## '*) printf '    %s%s%s\n' "$C_FETT" "$z" "$C_AUS" ;;
       '### '*) printf '    %s%s%s\n' "$C_GRUEN" "$z" "$C_AUS" ;;
@@ -214,13 +221,19 @@ einr_absenderadresse() { # Standard der Absenderadresse aus der öffentlichen Ad
 einr_smtp() { # Schritt: Postausgang; leer lassen = später (settings.sh)
   einr_schritt
   if [ -z "${WERT[SMTP_HOST]+x}" ] && [ "$YES" = 0 ]; then
-    frage "" "Postausgang (SMTP-Server)"$'\n'"Leer lassen = später mit settings.sh einrichten (dann gehen noch keine Mails raus)."
+    frage "" "Postausgang (SMTP-Server)"$'\n'"Leer lassen = später mit settings.sh einrichten (dann gehen noch keine Mails raus)."${EINR_SMTP_TIPP:+$'\n'"$EINR_SMTP_TIPP"}
     [ -z "$REPLY" ] || WERT[SMTP_HOST]="$REPLY"
   fi
   if [ -z "${WERT[SMTP_HOST]+x}" ]; then
     WERT[SMTP_HOST]=localhost WERT[SMTP_PORT]=25 WERT[SMTP_TLS]=none SMTP_SPAETER=1
     warn "Postausgang nicht eingerichtet: später deploy/swarm/settings.sh (Gruppe Postausgang) und update.sh --redeploy"
     return 0
+  fi
+  # Der mitgelieferte Testmailserver (Compose) nimmt Mails ohne Anmeldung und ohne TLS an und stellt nichts zu.
+  if [ "${SETTINGS_MODE:-}" = compose ] && [ "${WERT[SMTP_HOST]}" = mailpit ]; then
+    [ -n "${WERT[SMTP_PORT]+x}" ] || WERT[SMTP_PORT]=1025
+    [ -n "${WERT[SMTP_TLS]+x}" ] || WERT[SMTP_TLS]=none
+    [ -n "${WERT[SMTP_USER]+x}" ] || WERT[SMTP_USER]=""
   fi
   [ -n "${WERT[SMTP_PORT]+x}" ] || WERT[SMTP_PORT]="${T_DEF[SMTP_PORT]}"
   [ -n "${WERT[SMTP_TLS]+x}" ] || WERT[SMTP_TLS]="${T_DEF[SMTP_TLS]}"
@@ -240,7 +253,7 @@ einr_verwalter() { # Schritt: erster Verwalter (E-Mail); leer = später
   fi
   [ -n "$ADMIN_EMAIL" ] || return 0
   mailbox_ok "$ADMIN_EMAIL" || fail "--admin-email $ADMIN_EMAIL: E-Mail-Adresse erwartet"
-  [ -n "$ADMIN_NAME" ] || ADMIN_NAME="${ADMIN_EMAIL%@*}"
+  [ -n "$ADMIN_NAME" ] || { ADMIN_NAME="${ADMIN_EMAIL%@*}"; ADMIN_NAME="${ADMIN_NAME^}"; }
 }
 
 einr_flags_pruefen() { # Werte aus Optionen prüfen; Meldung nennt die Option
