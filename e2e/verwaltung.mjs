@@ -457,7 +457,8 @@ await p.getByText('Er ist der Standard. Machen Sie zuerst über „Zum Standard 
 await p.getByRole('button', { name: 'Verein zum Standard machen' }).click();
 await p.getByText('„Verein“ ist jetzt der Standard. Neue Newsletter und alle Bestätigungs-Mails gehen darüber.').waitFor();
 assert.ok(await p.getByRole('button', { name: 'Verein löschen' }).isDisabled(), 'neuer Standard löschbar');
-assert.ok(await p.getByRole('button', { name: `${msAlt} löschen` }).isEnabled(), 'alter Standard weiter gesperrt');
+// Der alte hat die Standard-Sperre verloren (aus anderem Grund, z. B. einem eingeplanten Newsletter, kann er trotzdem gesperrt sein).
+assert.equal(await p.getByText(/Löschen nicht möglich: Er ist der Standard\./).count(), 1, 'Standard-Sperre nur am neuen Standard');
 assert.equal(await p.getByRole('button', { name: 'Verein zum Standard machen' }).count(), 0, 'Knopf am Standard');
 await p.getByRole('button', { name: `${msAlt} zum Standard machen` }).focus();
 await p.keyboard.press('Enter');

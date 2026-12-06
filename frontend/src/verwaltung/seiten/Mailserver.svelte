@@ -278,7 +278,7 @@
           <Input id="ms-benutzer" autocomplete="off" bind:value={f.benutzer} aria-describedby="ms-benutzer-hinweis" />
         </Feld>
         <Feld id="ms-passwort" titel="Passwort" hinweis={bearbeitet?.passwort_gespeichert ? 'Ist gespeichert und wird nie angezeigt. Leer lassen, um es zu behalten.' : 'Wird verschlüsselt gespeichert und nie wieder angezeigt.'}>
-          <Input id="ms-passwort" type="password" autocomplete="new-password" bind:value={f.passwort} aria-describedby="ms-passwort-hinweis" />
+          <Input id="ms-passwort" type="password" autocomplete="new-password" placeholder={bearbeitet?.passwort_gespeichert ? '••••••••  gespeichert' : ''} bind:value={f.passwort} aria-describedby="ms-passwort-hinweis" />
         </Feld>
       </fieldset>
       <fieldset class="m-0 grid gap-2 border-0 p-0">
@@ -300,7 +300,7 @@
       {/if}
       {#if formFehler}<Meldung>{formFehler}</Meldung>{/if}
       <!-- Bleibt beim Scrollen unten sichtbar, damit „Speichern“ auch auf kleinen Bildschirmen erreichbar ist. -->
-      <Dialog.Footer class="sticky bottom-0 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
+      <Dialog.Footer class="sticky -bottom-4 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
         <Button type="button" variant="outline" onclick={() => (offen = false)}>Abbrechen</Button>
         <Button type="submit" disabled={laeuft}>{bearbeitet ? 'Speichern' : 'Anlegen'}</Button>
       </Dialog.Footer>
