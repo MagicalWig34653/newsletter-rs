@@ -65,11 +65,11 @@ fenster 24 "$D"
 taste "deploy/swarm/setup.sh --stack bildsmtp --no-deploy --tag sha-aaaaaaa --env-file smtp.env --db-tls aus" Enter
 warte "Vier kurze Fragen"; taste Enter
 warte "1 von 4"; tippe smtp.example.test; taste Enter
-warte "2 von 4 · Server"; tippe "$KNOTEN"; taste Enter
-warte "2 von 4 · Passwort"; tippe nur-smoke-test; taste Enter
-warte "3 von 4 · Server"; schuss swarm-smtp-01-server "deploy/swarm/setup.sh"; tippe smtp.example.test; taste Enter
-warte "3 von 4 · Benutzer"; schuss swarm-smtp-02-benutzer "deploy/swarm/setup.sh"; tippe zugang@example.test; taste Enter
-warte "3 von 4 · Passwort"; schuss swarm-smtp-03-passwort "deploy/swarm/setup.sh"; tippe beispiel-passwort; taste Enter
+warte "2 von 4) · Server"; tippe "$KNOTEN"; taste Enter
+warte "2 von 4) · Passwort"; tippe nur-smoke-test; taste Enter
+warte "3 von 4) · Server"; schuss swarm-smtp-01-server "deploy/swarm/setup.sh"; tippe smtp.example.test; taste Enter
+warte "3 von 4) · Benutzer"; schuss swarm-smtp-02-benutzer "deploy/swarm/setup.sh"; tippe zugang@example.test; taste Enter
+warte "3 von 4) · Passwort"; schuss swarm-smtp-03-passwort "deploy/swarm/setup.sh"; tippe beispiel-passwort; taste Enter
 warte "4 von 4"; tippe chef@example.test; taste Enter
 warte "Anlegen"; taste Enter
 warte "fertig" 60; sleep 1; schuss swarm-smtp-04-fertig "deploy/swarm/setup.sh" 40
@@ -80,13 +80,13 @@ fenster 24 "$D"
 taste "deploy/swarm/setup.sh --tag sha-aaaaaaa --db-tls aus --smtp-port 1025 --smtp-tls none --test-addresses chef@example.test" Enter
 warte "Vier kurze Fragen"; schuss swarm-01-willkommen "deploy/swarm/setup.sh"; taste Enter
 warte "1 von 4"; schuss swarm-02-adresse "deploy/swarm/setup.sh"; tippe "$PUB"; taste Enter
-warte "2 von 4 · Server"; schuss swarm-03-datenbank-host "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
-warte "2 von 4 · Passwort"; schuss swarm-04-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
+warte "2 von 4) · Server"; schuss swarm-03-datenbank-host "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
+warte "2 von 4) · Passwort"; schuss swarm-04-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
 warte "3 von 4"; schuss swarm-05-postausgang "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
-warte "3 von 4 · Benutzer"; taste Enter   # ohne Anmeldung (Mailpit)
+warte "3 von 4) · Benutzer"; taste Enter   # ohne Anmeldung (Mailpit)
 warte "4 von 4"; schuss swarm-06-verwalter "deploy/swarm/setup.sh"; tippe chef@example.test; taste Enter
 warte "Anlegen" 20; schuss swarm-07-bestaetigung "deploy/swarm/setup.sh"; taste Enter
-warte "Einrichtungslink" 600 || warte "Nächster Schritt" 60
+warte "Den Port von außen sperren" 600
 warte "TLS-Proxy" 120; sleep 2
 schuss swarm-08-fertig "deploy/swarm/setup.sh" 60
 tmux capture-pane -p -J -S - -t "$SESSION" > "$TMP/setup.txt"

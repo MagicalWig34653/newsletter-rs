@@ -56,7 +56,6 @@ warte "1 von 3"; schuss compose-02-adresse "deploy/compose/setup.sh"; tippe "htt
 warte "2 von 3"; schuss compose-03-postausgang "deploy/compose/setup.sh"; tippe mailpit; taste Enter
 warte "3 von 3"; schuss compose-04-verwalter "deploy/compose/setup.sh"; tippe chef@example.test; taste Enter
 warte "Anlegen"; schuss compose-05-bestaetigung "deploy/compose/setup.sh"; taste Enter
-warte "Einrichtungslink" 300
 warte "Prüfen:" 300
 sleep 2
 # Ende der Ausgabe samt Einrichtungslink und Proxy-Hinweis (die letzten 45 Zeilen, nicht nur das 24-Zeilen-Fenster)
@@ -101,7 +100,7 @@ fenster 24
 taste 'deploy/compose/update.sh --tag sha-bbbbbbb' Enter
 warte "<Ja>" 60
 schuss compose-09-update-dialog "deploy/compose/update.sh"
-taste Enter   # Ja
+taste Tab; sleep 0.3; taste Enter   # Ja (Tab springt von der Liste auf die Knöpfe)
 warte "fertig: sha-bbbbbbb" 300; sleep 1
 schuss compose-10-update-fertig "deploy/compose/update.sh" 30
 

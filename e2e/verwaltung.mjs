@@ -385,7 +385,7 @@ await dlg.getByLabel('Name').fill('Paula Pflege');
 await dlg.getByLabel('E-Mail-Adresse').fill(pflege);
 await dlg.getByRole('button', { name: 'Einladen' }).click();
 await p.getByText('Paula Pflege ist angelegt').waitFor();
-await p.getByText('Einladung offen').waitFor();
+await p.getByText('Einladung offen').first().waitFor();
 const einladung = await mail(pflege, 'Zugang');
 assert.ok(einladung.includes('48 Stunden') && einladung.includes('Passkey'), einladung);
 assert.equal(letzterAbsender, 'Praxis am See', 'neuer Absendername gilt sofort in der nächsten Mail');

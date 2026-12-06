@@ -243,3 +243,11 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   im Container (Passwort bleibt dort), `restore.sh` verlangt eine Bestätigung. `/health` und `/ready` nennen die Version.
 - **Grund:** Compose hat keine Docker-Secrets; die Alternative wäre ein zweites Secret-System. Die Version in der
   Antwort macht `healthcheck.sh` und die Prüfung nach einem Update eindeutig.
+
+## 2026-12-06 – Nachbesserung Abnahme: Bilder aus echtem Swarm, kein Merge vor dem Versand
+
+- **Entscheidung:** Die Bilder des Swarm-Weges entstehen in einem echten Wegwerf-Swarm (`scripts/bilder-swarm.sh`),
+  nicht mehr mit Docker-Attrappe. Die Änderungsliste steht im Bestätigungsdialog selbst (blätterbar), nur Neues seit dem
+  laufenden Stand. k6/deploy-niveau wird erst nach Linos Review und nach dem Versand vom 7.12. nach `main` gemerged.
+- **Grund:** Abnahme f-8eada36c (Befunde 1–3, 9): Entscheidung ohne sichtbare Änderungen und nie echt gelaufener Swarm;
+  der Branch `deploy` speist den Kubus-Server.

@@ -1,0 +1,80 @@
+bash-5.3$ PS1="$ "; export NEWSLETTER_NO_PULL=1 TERM=xterm-256color PATH=/opt/homebrew/bin:$PATH
+$ export DOCKER_HOST=tcp://127.0.0.1:32989
+$ clear
+deploy/swarm/setup.sh --tag sha-aaaaaaa --db-tls aus --smtp-port 1025 --smtp-tls none --test-addresses chef@example.test
+$ deploy/swarm/setup.sh --tag sha-aaaaaaa --db-tls aus --smtp-port 1025 --smtp-tls none --test-addresses chef@example.test
+==> Erstinstallation Stack newsletter in /tmp/newsletter.gYQihT/srv/newsletter
+    .env:        /tmp/newsletter.gYQihT/srv/newsletter/.env (Modus 0600)
+    NEWSLETTER_PUBLIC_URL          http://localhost:32991
+    NEWSLETTER_SENDER_NAME         (leer)
+    SMTP_FROM                      newsletter@example.test
+    SMTP_HOST                      172.17.0.4
+    SMTP_PORT                      1025
+    SMTP_TLS                       none
+    SMTP_USER                      (leer)
+    NEWSLETTER_REPORT_TO           (leer)
+    NEWSLETTER_MCP_TEST_ADDRESSES  chef@example.test
+    NEWSLETTER_SWARM_PORT          (leer)
+    NEWSLETTER_TRUSTED_PROXIES     (leer)
+    NEWSLETTER_BACKUP_COMMAND      (leer)
+    Secret newsletter_database_url: wird angelegt
+    Secret newsletter_smtp_pass: wird angelegt (Platzhalter: ohne Benutzer am Postausgang wird es nicht gelesen)
+    Secret newsletter_website_key: wird angelegt (leerer Platzhalter: Website-Anbindung aus, der Stack verlangt das Secret trotzdem)
+    Secret newsletter_turnstile_secret: wird angelegt (leerer Platzhalter: Website-Anbindung aus, der Stack verlangt das Secret trotzdem)
+    Website-Anbindung: aus (nur nötig, wenn eine Website per PHP-Bibliothek anmeldet; später: docs/BETRIEB.md)
+    Datenbank:   mysql://newsletter:***@172.17.0.4:3306/newsletter
+    WARNUNG  NEWSLETTER_PUBLIC_URL=http://localhost:32991 ohne https: Passkeys für die Verwaltung gehen dann nicht (nur für Probeläufe).
+    Secret newsletter_database_url angelegt
+    Secret newsletter_smtp_pass angelegt (Platzhalter: ohne Benutzer am Postausgang wird es nicht gelesen)
+    Secret newsletter_website_key angelegt (leerer Platzhalter: Website-Anbindung aus, der Stack verlangt das Secret trotzdem)
+    Secret newsletter_turnstile_secret angelegt (leerer Platzhalter: Website-Anbindung aus, der Stack verlangt das Secret trotzdem)
+    /tmp/newsletter.gYQihT/srv/newsletter/.env angelegt (Modus 0600)
+==> Trockenlauf von update.sh
+Projektordner: /tmp/newsletter.gYQihT/srv/newsletter
+Env-Datei:     /tmp/newsletter.gYQihT/srv/newsletter/.env
+Stack:         newsletter
+==> Installation: ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa
+==> Kein NEWSLETTER_BACKUP_COMMAND eingetragen: die Datenbank muss von Hand gesichert vorliegen.
+    [trocken] /tmp/newsletter.gYQihT/srv/newsletter/.env: NEWSLETTER_IMAGE_TAG_PREVIOUS=
+    [trocken] /tmp/newsletter.gYQihT/srv/newsletter/.env: NEWSLETTER_IMAGE_TAG=sha-aaaaaaa
+==> Migrationsjob newsletter_migrate mit sha-aaaaaaa (DB-Sperre)
+    [trocken] newsletter_migrate einmal laufen lassen und auf Abschluss warten
+==> Stack rollierend aktualisieren (start-first, Swarm rollt bei Fehler zurück)
+    [trocken] docker stack deploy --detach=true --with-registry-auth --prune -c /tmp/newsletter.gYQihT/srv/newsletter/deploy/swarm/stack.yaml newsletter
+==> Bereitschaft prüfen (/ready über den Healthcheck)
+    [trocken] warten, bis newsletter_app alle Repliken mit dem neuen Abbild bereit meldet
+==> fertig: sha-aaaaaaa (Installation)
+Projektordner: /tmp/newsletter.gYQihT/srv/newsletter
+Env-Datei:     /tmp/newsletter.gYQihT/srv/newsletter/.env
+Stack:         newsletter
+==> Installation: ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa
+==> Kein NEWSLETTER_BACKUP_COMMAND eingetragen: die Datenbank muss von Hand gesichert vorliegen.
+==> Erstinstallation: Stack newsletter anlegen
+Creating network newsletter_intern
+Creating service newsletter_app
+Creating service newsletter_migrate
+==> Migrationsjob newsletter_migrate mit sha-aaaaaaa (DB-Sperre)
+    Migration abgeschlossen
+==> Stack rollierend aktualisieren (start-first, Swarm rollt bei Fehler zurück)
+Updating service newsletter_app (id: s9wxach7y6fxg8wyf369jm6pw)
+image ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa could not be accessed on a registry to record
+its digest. Each node will access ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa independently,
+possibly leading to different nodes running different
+versions of the image.
+
+Updating service newsletter_migrate (id: eg8sgvcf2ltj3kb8zzp9ypya5)
+image ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa could not be accessed on a registry to record
+its digest. Each node will access ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa independently,
+possibly leading to different nodes running different
+versions of the image.
+
+==> Bereitschaft prüfen (/ready über den Healthcheck)
+    bereit: 1/1 Repliken auf sha-aaaaaaa
+==> fertig: sha-aaaaaaa (Installation)
+==> Erste Person mit Zugang chef@example.test anlegen
+http://localhost:32991/verwaltung/einrichten?token=-utY8hTSPLb404Bx8i-U0QD0EZ3pJr4MMltBiM-9y7w
+    Den Link oben an chef@example.test geben: damit richtet die Person ihren Passkey ein (60 Minuten gültig).
+
+TLS-Proxy des Servers: auf http://127.0.0.1:38090 leiten, X-Forwarded-For setzen
+(nginx: proxy_set_header X-Forwarded-For $remote_addr). Den Port von außen sperren (docs/BETRIEB.md).
+$ 
