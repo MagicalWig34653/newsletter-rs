@@ -444,6 +444,23 @@ await p.getByText('Die Test-Mail über „Verein“ ist an').waitFor();
 const msMail = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test"`)}`)).json();
 assert.ok(msMail.messages?.length >= 1, 'Test-Mail über „Verein“ nicht in Mailpit');
 
+// Ein Mailserver, der nicht antwortet: die Test-Mail sagt verständlich warum; danach löschen.
+await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
+msDlg = p.getByRole('dialog');
+await msDlg.getByLabel('Bezeichnung').fill('Kaputt');
+await msDlg.getByLabel('Name', { exact: true }).fill('Kaputt');
+await msDlg.getByLabel('E-Mail-Adresse').fill('kaputt@example.test');
+await msDlg.getByLabel('Server-Adresse').fill('127.0.0.1');
+await msDlg.getByLabel('Port').fill('1');
+await msDlg.getByLabel('Verschlüsselung').selectOption('none');
+await msDlg.getByRole('button', { name: 'Anlegen' }).click();
+await msDlg.waitFor({ state: 'hidden' });
+await p.getByRole('button', { name: 'Test-Mail über Kaputt an mich schicken' }).click();
+await p.getByRole('alert').filter({ hasText: 'Test-Mail über „Kaputt“ hat nicht geklappt: Der Mailserver ist nicht erreichbar' }).waitFor();
+await p.getByRole('button', { name: 'Kaputt löschen' }).click();
+await p.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+await p.getByRole('button', { name: 'Kaputt löschen' }).waitFor({ state: 'detached' });
+
 // Bearbeiten mit Passwort: es wird nie wieder angezeigt.
 await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
 msDlg = p.getByRole('dialog');

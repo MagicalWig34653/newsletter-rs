@@ -195,10 +195,10 @@
           <Meldung art="warnung">{m.passwort_problem}</Meldung>
         {/if}
         <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt class="text-muted-foreground">Server</dt><dd class="m-0 break-all">{m.host}, Port {m.port}</dd>
+          <dt class="text-muted-foreground">Server</dt><dd class="m-0 min-w-0 break-words">{m.host}, Port {m.port}</dd>
           <dt class="text-muted-foreground">Verschlüsselung</dt><dd class="m-0">{VERSCHLUESSELUNG[m.tls]}</dd>
-          <dt class="text-muted-foreground">Anmeldung</dt><dd class="m-0 break-all">{m.benutzer ? `${m.benutzer}, Passwort ${m.passwort_gespeichert ? 'gespeichert' : 'fehlt'}` : 'ohne Anmeldung'}</dd>
-          {#if m.antwort_an}<dt class="text-muted-foreground">Antworten an</dt><dd class="m-0 break-all">{m.antwort_an}</dd>{/if}
+          <dt class="text-muted-foreground">Anmeldung</dt><dd class="m-0 min-w-0 break-words">{m.benutzer ? `${m.benutzer}, Passwort ${m.passwort_gespeichert ? 'gespeichert' : 'fehlt'}` : 'ohne Anmeldung'}</dd>
+          {#if m.antwort_an}<dt class="text-muted-foreground">Antworten an</dt><dd class="m-0 min-w-0 break-words">{m.antwort_an}</dd>{/if}
           <dt class="text-muted-foreground">Höchstens</dt><dd class="m-0">{grenze(m.pro_minute)} pro Minute, {grenze(m.pro_stunde)} pro Stunde, {grenze(m.pro_tag)} pro Tag</dd>
         </dl>
         <div class="mt-auto flex flex-wrap gap-2">

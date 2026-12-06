@@ -49,7 +49,8 @@
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
 
-  const msText = (m: MsKurz) => `${m.bezeichnung} – ${m.absender_name} <${m.absender_adresse}>${m.standard ? ' (Standard)' : ''}`;
+  // Kurz, damit die Auswahl auch auf dem Handy nicht abgeschnitten wird; der Absender steht im Hinweis darunter.
+  const msText = (m: MsKurz) => `${m.bezeichnung}${m.standard ? ' (Standard)' : ''}`;
 
   async function laden() {
     const r = await anfrage<Daten>('GET', `versaende/${encodeURIComponent(id)}`);
@@ -183,7 +184,7 @@
           <h2 id="freigabe" class="m-0 text-base">Test und Freigabe</h2>
           {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
           {#if auswahl.length > 1}
-            <Feld id="mailserver" titel="Versenden über" hinweis="Bestimmt Absender und Postfach dieses Newsletters.">
+            <Feld id="mailserver" titel="Versenden über" hinweis={d.versand.mailserver ? `Absender: ${d.versand.mailserver.absender_name} <${d.versand.mailserver.absender_adresse}>` : 'Bestimmt Absender und Postfach dieses Newsletters.'}>
               <select id="mailserver" class="h-9 rounded-md border bg-background px-3 text-sm" value={d.versand.mailserver?.id ?? ''} onchange={mailserverWaehlen} disabled={laeuft} aria-describedby="mailserver-hinweis">
                 {#each auswahl as m (m.id)}<option value={m.id}>{msText(m)}</option>{/each}
               </select>
