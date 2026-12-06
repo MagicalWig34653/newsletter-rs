@@ -11,6 +11,7 @@ QUELLE="$(cd "$(dirname "$0")/.." && pwd)"
 B="${BASH:-bash}"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
+unset NO_COLOR NEWSLETTER_FARBE NEWSLETTER_UI NO_TUI # die Prüfungen setzen sie selbst
 export STUB_LOG="$WORK/stub.log" STUB_DIR="$WORK/stub"
 mkdir -p "$STUB_DIR"
 
@@ -363,16 +364,19 @@ pruefe "--no-tui schaltet auf Zeile (kein whiptail-Aufruf)" \
 # ---------------------------------------------------------------- update.sh: Was ist neu, eine Bestätigung
 echo "== update.sh (Was ist neu, genau eine Bestätigung)"
 BIN2="$WORK/bin2"; mkdir -p "$BIN2" "$STUB_DIR/cl"
-printf '## [1.2.3]\n### Neu\n- Beispieländerung für die Prüfung\n' > "$STUB_DIR/cl/CHANGELOG.md"
+mkdir -p "$STUB_DIR/cl-alt"
+printf '## [Unveröffentlicht]\n### Breaking\n- Das Mail-Format ändert sich, Vorlagen müssen angepasst werden, sonst\n  gehen Mails mit leerem Text hinaus.\n### Handgriffe\n- Vor dem Update einmal `NEWSLETTER_BEISPIEL` setzen.\n### Neu\n- Beispieländerung für die Prüfung\n\n## [0.1.0]\n### Neu\n- Schon Laufendes aus der alten Fassung\n' > "$STUB_DIR/cl/CHANGELOG.md"
+printf '## [0.1.0]\n### Neu\n- Schon Laufendes aus der alten Fassung\n' > "$STUB_DIR/cl-alt/CHANGELOG.md"
 cat > "$BIN2/docker" <<'EOF'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
   "info --format") echo true ;;
   "image inspect") exit 0 ;;
-  "create "*) echo cid ;;
+  "create "*) case "$2" in *sha-aaaaaaa) echo cid-alt ;; *) echo cid ;; esac ;;
   "cp cid:"*) tar -c -f - -C "$STUB_DIR/cl" CHANGELOG.md ;;
-  "rm cid") ;;
+  "cp cid-alt:"*) tar -c -f - -C "$STUB_DIR/cl-alt" CHANGELOG.md ;;
+  "rm cid"*) ;;
   "service inspect")
     case "$*" in
       *UpdateStatus*) echo completed ;;
@@ -397,12 +401,35 @@ pruefe "update ohne Backup-Befehl, eine Bestätigung: Exit 0" gleich "$rc" 0
 pruefe "  zeigt den Abschnitt Was ist neu" enthaelt "$WORK/update.out" "Was ist neu"
 pruefe "  zeigt den Text der Änderungsliste" enthaelt "$WORK/update.out" "Beispieländerung für die Prüfung"
 pruefe "  fragt genau einmal" gleich "$(grep -c '\[j/N\]' "$WORK/update.out")" 1
+pruefe "  zeigt den Breaking-Eintrag samt Folgezeile" bash -c 'grep -q "Das Mail-Format" "$1" && grep -q "gehen Mails mit leerem Text" "$1"' _ "$WORK/update.out"
+pruefe "  zeigt nicht, was schon läuft" nicht enthaelt "$WORK/update.out" "Schon Laufendes"
+pruefe "  bricht keine Wörter mitten im Wort um" bash -c '! grep -E "^ +[a-z]{1,2}$" "$1" | grep -q .' _ "$WORK/update.out"
 pruefe "  Tag in .env gesetzt" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG sha-bbbbbbb
 pruefe "  Vorgänger gemerkt" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG_PREVIOUS sha-aaaaaaa
 pruefe "  keine Farbcodes ohne Terminal" bash -c '! grep -q "$(printf "\033")" "$1"' _ "$WORK/update.out"
 cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
 printf 'j\n' | NEWSLETTER_FARBE=an PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb > "$WORK/update-farbe.out" 2>&1
 pruefe "  mit NEWSLETTER_FARBE=an Farbcodes" bash -c 'grep -q "$(printf "\033\[")" "$1"' _ "$WORK/update-farbe.out"
+pruefe "  Breaking rot" bash -c 'grep -q "$(printf "\033\[31m\033\[1m")    *\|$(printf "\033\[31m")" "$1" && grep "Das Mail-Format" "$1" | grep -q "$(printf "\033\[31m")"' _ "$WORK/update-farbe.out"
+pruefe "  Handgriffe gelb" bash -c 'grep "NEWSLETTER_BEISPIEL" "$1" | grep -q "$(printf "\033\[33m")"' _ "$WORK/update-farbe.out"
+pruefe "  Neues grün" bash -c 'grep "Beispieländerung" "$1" | grep -q "$(printf "\033\[32m")"' _ "$WORK/update-farbe.out"
+# Dialog: die Liste steht im selben (einzigen) Bestätigungsdialog, nicht davor
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '0|\n' > "$STUB_DIR/wt.skript"
+NEWSLETTER_UI=tui SETTINGS_ROWS=16 SETTINGS_COLS=80 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup > "$WORK/update-tui.out" 2>&1 </dev/null; rc=$?
+pruefe "update im Dialog: Exit 0" gleich "$rc" 0
+pruefe "  genau ein Dialog" gleich "$(grep -c '^#[0-9]*:' "$STUB_LOG.wt")" 1
+pruefe "  der Dialog enthält die Liste (Breaking) und die Frage" bash -c 'grep -q "Das Mail-Format" "$1" && grep -q "Update ghcr.io/example/newsletter:sha-aaaaaaa -> sha-bbbbbbb" "$1"' _ "$STUB_LOG.wt"
+pruefe "  Liste blätterbar (--scrolltext), wenn sie nicht passt" enthaelt "$STUB_LOG.wt" "--scrolltext"
+pruefe "  nichts Schon-Laufendes im Dialog" nicht enthaelt "$STUB_LOG.wt" "Schon Laufendes"
+# Erstinstallation: Installationswortlaut, kein Entwickler-Changelog, kein Rückweg
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=\n' >> "$U/.env"
+PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup --yes > "$WORK/update-erst.out" 2>&1 </dev/null; rc=$?
+pruefe "Erstinstallation über update.sh: Exit 0" gleich "$rc" 0
+pruefe "  spricht von Installation" enthaelt "$WORK/update-erst.out" "Installation"
+pruefe "  kein Update-Wortlaut mit Fragezeichen-Tag" bash -c '! grep -q "Update .*:?" "$1"' _ "$WORK/update-erst.out"
+pruefe "  kein Rückweg-Wortlaut" nicht enthaelt "$WORK/update-erst.out" "kein Rückweg"
+pruefe "  keine Entwickler-Änderungsliste" nicht enthaelt "$WORK/update-erst.out" "Beispieländerung"
 cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb > "$WORK/update-nein.out" 2>&1 </dev/null; rc=$?
 pruefe "update ohne Eingabe und ohne --yes: bricht ab, ändert nichts" bash -c '[ "$1" != 0 ] && ! grep -q "^NEWSLETTER_IMAGE_TAG=sha-bbbbbbb" "$2"' _ "$rc" "$U/.env"

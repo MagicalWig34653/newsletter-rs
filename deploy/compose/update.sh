@@ -85,22 +85,31 @@ tag_schema "$TAG"
 [ "$DRY" = 1 ] && [ "$TAG" = "sha-<kurzer SHA hinter latest>" ] || fest "$TAG" \
   || fail "Update braucht einen festen Tag (sha-<kurzer SHA> oder Release 1.2.3), nicht ${TAG:-leer}"
 [ "$TAG" != "$CUR" ] || { echo "läuft bereits auf $TAG, nichts zu tun"; exit 0; }
-step "Update $IMAGE:${CUR:-?} -> $IMAGE:$TAG"
-was_ist_neu "$IMAGE" "$TAG"
+if [ -z "$CUR" ]; then
+  step "Installation: $IMAGE:$TAG"
+  FRAGE="$IMAGE:$TAG installieren und starten?"
+else
+  step "Update $IMAGE:$CUR -> $IMAGE:$TAG"
+  was_ist_neu "$IMAGE" "$TAG" "$CUR"
+  FRAGE="Update $IMAGE:$CUR -> $TAG ausführen?"
+fi
 
 if [ "$SKIP_BACKUP" = 1 ]; then SICHERUNG="Sicherung: übersprungen (--skip-backup)."
 elif [ -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]; then SICHERUNG="Sicherung vorher: NEWSLETTER_BACKUP_COMMAND."
 else SICHERUNG="Sicherung vorher: deploy/compose/backup.sh (nach backups/)."
 fi
 step "$SICHERUNG"
-confirm "Update $IMAGE:${CUR:-?} -> $TAG ausführen? $SICHERUNG"
+confirm "$FRAGE $SICHERUNG"
 if [ "$SKIP_BACKUP" = 0 ]; then
   step "Sicherung der Datenbank"
   if [ -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]; then run bash -c "$NEWSLETTER_BACKUP_COMMAND"
   else run "$BASE/backup.sh" --env-file "$ENV_FILE"; fi
 fi
 if fest "$CUR"; then set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "$CUR"; RUECKWEG="Rückweg auf $CUR: $0 --rollback"
-else set_env NEWSLETTER_IMAGE_TAG_PREVIOUS ""; RUECKWEG="kein Rückweg, erstes Update mit festem Tag"; fi
+else
+  set_env NEWSLETTER_IMAGE_TAG_PREVIOUS ""
+  if [ -z "$CUR" ]; then RUECKWEG="Installation"; else RUECKWEG="Rückweg erst nach dem nächsten Update, bisher $CUR"; fi
+fi
 set_env NEWSLETTER_IMAGE_TAG "$TAG"
 export NEWSLETTER_IMAGE_TAG="$TAG"
 step "Abbild ziehen und App ersetzen (kurze Unterbrechung)"

@@ -85,7 +85,21 @@ ui_msg() { # TITEL TEXT
 ui_yesno() { # TITEL TEXT [--defaultno]; Rückgabe 0 = ja. Mit YES=1 ohne Rückfrage ja.
   [ "${YES:-0}" != 1 ] || return 0
   ui_mode
-  if [ "$UI_MODE" = tui ]; then ui_hoehe "$2" 8; wt --title "$1" --yes-button Ja --no-button Nein ${3:+"$3"} --yesno "$2" "$UI_HE" "$UI_W"; return; fi
+  if [ "$UI_MODE" = tui ]; then
+    local text="$2" farben="" rc=0
+    if [ -n "$NEU_PLAIN" ]; then # die Änderungsliste steht im selben Dialog: eine Bestätigung, Liste blätterbar
+      text="$2"$'\n\n'"Was ist neu:"$'\n'"$NEU_PLAIN"
+      case "$NEU_STUFE" in
+        B) farben='window=white,red;border=white,red;title=white,red;textbox=white,red;acttextbox=white,red' ;;
+        H) farben='window=black,yellow;border=black,yellow;title=black,yellow;textbox=black,yellow;acttextbox=black,yellow' ;;
+      esac
+    fi
+    ui_hoehe "$text" 8
+    if [ -n "$NEU_PLAIN" ] && [ -n "${UI_LANG:-}" ]; then text="$2"$'\n'"(Liste: Pfeiltasten blättern, Tab wechselt zu Ja/Nein)"$'\n\n'"Was ist neu:"$'\n'"$NEU_PLAIN"; fi
+    NEU_PLAIN=""
+    NEWT_COLORS="${farben:-${NEWT_COLORS:-}}" wt --title "$1" --yes-button Ja --no-button Nein ${UI_LANG:+--scrolltext} ${3:+"$3"} --yesno "$text" "$UI_HE" "$UI_W" || rc=$?
+    return "$rc"
+  fi
   printf '%s%s%s [j/N] ' "$C_FETT" "$2" "$C_AUS" >&2
   zeile_lesen
   [[ $REPLY == [jJ]* ]]
@@ -127,23 +141,73 @@ tag_schema() { # TAG: Abbilder heißen :sha-<kurz>; ein nackter SHA wäre ein Ta
   [[ ! "$1" =~ ^[0-9a-f]{7,40}$ ]] || fail "Tag $1 gibt es nicht: Abbilder heißen sha-<kurzer SHA>, also --tag sha-${1:0:7}"
 }
 
-was_ist_neu() { # IMAGE TAG: Änderungsliste aus dem Abbild (CHANGELOG.md), nur der obere Teil
+# Änderungsliste: nur Einträge, die das laufende Abbild noch nicht kennt. Stufen nach der Überschrift darüber:
+# „Breaking“ rot, „Handgriffe“/„Migration“ gelb, alles andere (Neu, Geändert, Behoben) grün. Eintrag = „- “-Zeile
+# samt Folgezeilen; als bekannt gilt, wessen erste Zeile im alten CHANGELOG steht.
+NEU_PLAIN="" NEU_STUFE=""
+neu_filtern() { # ALTDATEI NEUDATEI BREITE -> Zeilen „STUFE<TAB>TEXT“ (K Kopf, B, H, N)
+  awk -v W="$3" '
+    function stufe(t) { t = tolower(t); if (t ~ /breaking|inkompatibel/) return "B"; if (t ~ /handgriff|migration|manuell/) return "H"; return "N" }
+    function wrap(txt, st,   n, i, w, z, first) {
+      n = split(txt, w, " "); z = ""; first = 1
+      for (i = 1; i <= n; i++) {
+        if (z != "" && length(z) + 1 + length(w[i]) > W) { print st "\t" z; z = "  " w[i] }
+        else z = (z == "" ? w[i] : z " " w[i])
+      }
+      if (z != "") print st "\t" z
+    }
+    function flush(   st) {
+      if (ent == "") return
+      if (!(erste in alt)) {
+        if (!vk) { print "K\t" ver; vk = 1 }
+        st = stufe(sub_)
+        if (sub_ != "" && !sk) { print st "\t### " sub_; sk = 1 }
+        wrap(ent, st)
+      }
+      ent = ""; erste = ""
+    }
+    FNR == NR { if ($0 ~ /^- /) alt[$0] = 1; next }
+    /^## / { flush(); ver = substr($0, 4); vk = 0; sub_ = ""; sk = 0; ok = 1; next }
+    /^### / { flush(); sub_ = substr($0, 5); sk = 0; next }
+    !ok { next }
+    /^- / { flush(); erste = $0; ent = $0; next }
+    /^[ \t]+[^ \t]/ { if (ent != "") { x = $0; sub(/^[ \t]+/, "", x); ent = ent " " x } ; next }
+    { flush() }
+    END { flush() }
+  ' "$1" "$2"
+}
+
+was_ist_neu() { # IMAGE TAG [LAUFENDER_TAG]: Liste zeigen (Zeilenmodus) oder für den Bestätigungsdialog bereithalten (NEU_PLAIN)
   step "Was ist neu"
-  if [ "${DRY:-0}" = 1 ]; then trocken "$CHANGELOG_PFAD aus $1:$2 zeigen"; return 0; fi
-  local id txt
-  docker image inspect "$1:$2" >/dev/null 2>&1 || docker pull -q "$1:$2" >/dev/null
-  id="$(docker create "$1:$2")"
-  txt="$(docker cp "$id:$CHANGELOG_PFAD" - 2>/dev/null | tar -xO 2>/dev/null || true)"
-  docker rm "$id" >/dev/null
-  if [ -z "$txt" ]; then hinweis "(keine Änderungsliste im Abbild)"; return 0; fi
-  # Einleitung weglassen, ab der ersten Version höchstens 30 Zeilen; Überschriften hervorheben.
-  printf '%s\n' "$txt" | awk '/^## /{s=1} s' | sed -n '1,30p' | fold -s -w "$(( $(tput cols 2>/dev/null || echo 80) - 8 ))" | while IFS= read -r z; do
-    case "$z" in
-      '## '*) printf '    %s%s%s\n' "$C_FETT" "$z" "$C_AUS" ;;
-      '### '*) printf '    %s%s%s\n' "$C_GRUEN" "$z" "$C_AUS" ;;
-      *) printf '    %s\n' "$z" ;;
-    esac
+  NEU_PLAIN="" NEU_STUFE=""
+  if [ "${DRY:-0}" = 1 ]; then trocken "$CHANGELOG_PFAD aus $1:$2 zeigen (nur Neues gegenüber ${3:-dem laufenden Stand})"; return 0; fi
+  local neu alt id breite liste st z pair
+  neu="$(mktemp)" alt="$(mktemp)" liste="$(mktemp)"
+  for pair in "$2:$neu" "${3:-}:$alt"; do
+    [ -n "${pair%%:*}" ] || continue
+    docker image inspect "$1:${pair%%:*}" >/dev/null 2>&1 || docker pull -q "$1:${pair%%:*}" >/dev/null 2>&1 || continue
+    id="$(docker create "$1:${pair%%:*}")"
+    docker cp "$id:$CHANGELOG_PFAD" - 2>/dev/null | tar -xO >"${pair#*:}" 2>/dev/null || true
+    docker rm "$id" >/dev/null
   done
+  ui_mode
+  breite="$(( $(tput cols 2>/dev/null || echo 80) - 12 ))"
+  if [ "$UI_MODE" = tui ]; then ui_size; breite=$((UI_W - 10)); fi
+  if [ ! -s "$neu" ]; then hinweis "(keine Änderungsliste im Abbild)"; rm -f "$neu" "$alt" "$liste"; return 0; fi
+  neu_filtern "$alt" "$neu" "$breite" >"$liste"
+  if [ ! -s "$liste" ]; then hinweis "(keine neuen Einträge gegenüber dem laufenden Stand)"; rm -f "$neu" "$alt" "$liste"; return 0; fi
+  while IFS=$'\t' read -r st z; do
+    case "$st" in B) NEU_STUFE=B ;; H) [ "$NEU_STUFE" = B ] || NEU_STUFE=H ;; N) [ -n "$NEU_STUFE" ] || NEU_STUFE=N ;; esac
+    [ "$UI_MODE" != tui ] || continue
+    case "$st" in
+      K) printf '    %s## %s%s\n' "$C_FETT" "$z" "$C_AUS" ;;
+      B) printf '    %s%s%s\n' "$C_ROT$C_FETT" "$z" "$C_AUS" ;;
+      H) printf '    %s%s%s\n' "$C_GELB" "$z" "$C_AUS" ;;
+      *) printf '    %s%s%s\n' "$C_GRUEN" "$z" "$C_AUS" ;;
+    esac
+  done <"$liste"
+  [ "$UI_MODE" != tui ] || NEU_PLAIN="$(awk -F'\t' '{print ($1=="K" ? "## " $2 : $2)}' "$liste")"
+  rm -f "$neu" "$alt" "$liste"
 }
 
 # ---------------------------------------------------------------- Compose (deploy/compose/*.sh)

@@ -181,9 +181,14 @@ CUR="${NEWSLETTER_IMAGE_TAG:-}"
 [[ $DRY == 1 && "$TAG" == "sha-<kurzer SHA hinter latest>" ]] || fest "$TAG" \
   || fail "Update braucht einen festen Tag (sha-<kurzer SHA> oder Release 1.2.3), nicht ${TAG:-leer}"
 [[ "$TAG" == "$CUR" ]] && { echo "läuft bereits auf $TAG, nichts zu tun"; exit 0; }
-step "Update $IMAGE:${CUR:-?} -> $IMAGE:$TAG"
-
-was_ist_neu "$IMAGE" "$TAG"
+if [[ -z "$CUR" ]]; then
+  step "Installation: $IMAGE:$TAG"
+  FRAGE="$IMAGE:$TAG installieren und starten?"
+else
+  step "Update $IMAGE:$CUR -> $IMAGE:$TAG"
+  was_ist_neu "$IMAGE" "$TAG" "$CUR"
+  FRAGE="Update $IMAGE:$CUR -> $TAG ausführen?"
+fi
 
 # Eine Bestätigung für das ganze Update; sie sagt, wie gesichert wird.
 if [[ $SKIP_BACKUP == 1 ]]; then SICHERUNG="Sicherung: übersprungen (--skip-backup)."
@@ -191,15 +196,16 @@ elif [[ -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]]; then SICHERUNG="Sicherung vorher
 else SICHERUNG="Kein NEWSLETTER_BACKUP_COMMAND eingetragen: die Datenbank muss von Hand gesichert vorliegen."
 fi
 step "$SICHERUNG"
-confirm "Update $IMAGE:${CUR:-?} -> $TAG ausführen? $SICHERUNG"
+confirm "$FRAGE $SICHERUNG"
 if [[ $SKIP_BACKUP == 0 && -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]]; then
   step "Backup der Datenbank vor dem Update"
   run bash -c "$NEWSLETTER_BACKUP_COMMAND"
 fi
 if fest "$CUR"; then set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "$CUR"; RUECKWEG="Rückweg auf $CUR: $0 --rollback"
 else
-  echo "    kein fester Vorgänger (bisher ${CUR:-kein Tag}): Rückweg ist erst nach dem nächsten Update möglich"
-  set_env NEWSLETTER_IMAGE_TAG_PREVIOUS ""; RUECKWEG="kein Rückweg, erstes Update mit festem Tag"
+  [[ -z "$CUR" ]] || echo "    kein fester Vorgänger (bisher $CUR): Rückweg ist erst nach dem nächsten Update möglich"
+  set_env NEWSLETTER_IMAGE_TAG_PREVIOUS ""
+  if [[ -z "$CUR" ]]; then RUECKWEG="Installation"; else RUECKWEG="Rückweg erst nach dem nächsten Update, bisher $CUR"; fi
 fi
 set_env NEWSLETTER_IMAGE_TAG "$TAG"
 export NEWSLETTER_IMAGE_TAG="$TAG"
