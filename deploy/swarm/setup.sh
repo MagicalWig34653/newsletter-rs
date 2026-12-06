@@ -8,10 +8,11 @@
 # Später ändern: deploy/swarm/settings.sh (Werte), deploy/swarm/update.sh (Update, Rückweg).
 #
 # Aufruf: deploy/swarm/setup.sh [Optionen]
-#   --public-url URL           öffentliche Adresse, z. B. https://newsletter.example.test           (Pflicht)
-#   --sender-name TEXT         Absendername (Standard: Wert der Vorlage)
-#   --smtp-from ADRESSE        Absenderadresse                                                       (Pflicht)
-#   --smtp-host HOST           Postausgang                                                           (Pflicht)
+#   --public-url URL           öffentliche Adresse, z. B. https://newsletter.example.test           (Pflicht; auch --domain
+#                              mit nur dem Namen, dann https://)
+#   --sender-name TEXT         Absendername (Standard: Wert der Vorlage; später in der Verwaltung änderbar)
+#   --smtp-from ADRESSE        Absenderadresse (Standard newsletter@<Domain der öffentlichen Adresse>)
+#   --smtp-host HOST           Postausgang (ohne: noch nicht eingerichtet, später settings.sh)
 #   --smtp-port PORT           Standard 587
 #   --smtp-tls MODUS           required (Standard), wrapper (Port 465) oder none (nur Mailpit, ohne Benutzer)
 #   --smtp-user NAME           Benutzer am Postausgang (leer = ohne Anmeldung)
@@ -38,28 +39,30 @@
 #   --keep-secrets             vorhandene Secrets benutzen statt abzubrechen (z. B. nach einem abgebrochenen Lauf)
 #   --no-deploy                nur .env und Secrets anlegen, nicht ausrollen
 #   --dry-run                  alles zeigen, nichts ändern
-#   --yes                      nicht nachfragen
+#   --yes                      nicht nachfragen (für CI und Skripte)
+#   --no-tui                   Fragen als Zeile statt als Dialog (whiptail/dialog)
+#   --no-color                 ohne Farben (auch NO_COLOR=1)
 set -euo pipefail
 SETUP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Prüfung, Quotierung und Schreiben der .env teilt sich setup.sh mit settings.sh (eine Tabelle, eine Prüfung).
+# shellcheck source=deploy/swarm/lib.sh
+source "$SETUP_DIR/lib.sh"
 # shellcheck source=deploy/swarm/settings.sh
 source "$SETUP_DIR/settings.sh"
 ROOT="$SETTINGS_ROOT"
 TEMPLATE="$ROOT/.env.example"
 
-fail() { echo "Fehler: $*" >&2; exit 1; }
-step() { echo "==> $*"; }
 
 declare -A WERT=()
 ZIEL="$ROOT/.env" STACK_NAME="" TAG="" DRY=0 YES=0 NO_DEPLOY=0 KEEP=0
-DB_HOST="" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter DB_TLS=an DB_PW_FILE="" SMTP_PW_FILE=""
+DB_PW_VORAB="" DB_HOST="" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter DB_TLS=an DB_PW_FILE="" SMTP_PW_FILE=""
 WEB_KEY_FILE="" TS_FILE=""
 ADMIN_EMAIL="" ADMIN_NAME=""
 
 while [ $# -gt 0 ]; do
   wert="${2-}"
   case "$1" in
-    --public-url) WERT[NEWSLETTER_PUBLIC_URL]="$wert" ;;
+    --public-url|--domain) WERT[NEWSLETTER_PUBLIC_URL]="$wert" ;;
     --sender-name) WERT[NEWSLETTER_SENDER_NAME]="$wert" ;;
     --smtp-from) WERT[SMTP_FROM]="$wert" ;;
     --smtp-host) WERT[SMTP_HOST]="$wert" ;;
@@ -85,7 +88,7 @@ while [ $# -gt 0 ]; do
     --admin-email) ADMIN_EMAIL="$wert" ;;
     --admin-name) ADMIN_NAME="$wert" ;;
     --env-file) ZIEL="$wert" ;;
-    --keep-secrets|--no-deploy|--dry-run|--yes|-h|--help) ;;
+    --keep-secrets|--no-deploy|--dry-run|--yes|--no-tui|--no-color|-h|--help) ;;
     *) fail "unbekannte Option $1 (--help)" ;;
   esac
   case "$1" in
@@ -93,12 +96,14 @@ while [ $# -gt 0 ]; do
     --no-deploy) NO_DEPLOY=1; shift ;;
     --dry-run) DRY=1; shift ;;
     --yes) YES=1; shift ;;
+    --no-tui) NO_TUI=1; shift ;;
+    --no-color) NO_COLOR=1; lib_farben; shift ;;
     -h|--help) sed -n '2,/^set -euo/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) [ $# -ge 2 ] || fail "Wert fehlt für $1"; shift 2 ;;
   esac
 done
 [[ $ZIEL == /* ]] || ZIEL="$PWD/$ZIEL"
-if [ "$YES" = 0 ] && ! [ -t 0 ]; then fail "ohne Terminal nur mit --yes (alle Pflichtangaben als Optionen)"; fi
+if [ "$YES" = 0 ] && ! [ -t 0 ] && [ "${NEWSLETTER_UI:-auto}" = auto ]; then fail "ohne Terminal nur mit --yes (alle Pflichtangaben als Optionen)"; fi
 
 load_tables
 TMPD="$(mktemp -d)"
@@ -112,73 +117,34 @@ command -v docker >/dev/null || fail "docker fehlt"
 [ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null || true)" = true ] ||
   fail "dieser Rechner ist kein Swarm-Manager (docker swarm init bzw. auf dem Manager ausführen)"
 
-# ---------------------------------------------------------------- Angaben
-frage() { # VARIABLE Frage [verdeckt] -> REPLY
-  local def="$1" text="$2"
-  if [ "${3:-}" = verdeckt ]; then read -r -s -p "$text: " REPLY; echo; return; fi
-  read -r -p "$text${def:+ [$def]}: " REPLY
-  REPLY="${REPLY:-$def}"
-}
-angabe() { # KEY Frage Pflicht(1/0) Option
-  local k="$1" text="$2" pflicht="$3" opt="$4" def
-  def="${T_DEF[$k]-}"
-  if [ -n "${WERT[$k]+x}" ]; then
-    validate "$k" "${WERT[$k]}" || fail "$opt ${WERT[$k]}: $V_ERR"
-    return
-  fi
-  if [ "$YES" = 1 ]; then
-    [ "$pflicht" = 0 ] || [ -n "$def" ] || fail "$opt fehlt ($text)"
-    WERT[$k]="$def"; return
-  fi
-  while :; do
-    frage "$def" "$text"
-    if [ -z "$REPLY" ] && [ "$pflicht" = 1 ]; then echo "  Pflichtangabe."; continue; fi
-    if validate "$k" "$REPLY"; then WERT[$k]="$REPLY"; return; fi
-    echo "  $V_ERR"
-  done
-}
+# ---------------------------------------------------------------- Angaben (höchstens vier Fragen, siehe lib.sh)
 STACK_NAME="${STACK_NAME:-newsletter}"
 validate STACK "$STACK_NAME" || fail "--stack $STACK_NAME: $V_ERR"
 WERT[STACK]="$STACK_NAME"
-# Standard für den Absender ist der Wert der Vorlage (Beispielpraxis), sonst gilt der Default der Tabelle.
-T_DEF[NEWSLETTER_SENDER_NAME]="$(sed -n 's/^NEWSLETTER_SENDER_NAME=//p' "$TEMPLATE" | head -1)"
-angabe NEWSLETTER_PUBLIC_URL "Öffentliche Adresse (https://…)" 1 --public-url
-angabe NEWSLETTER_SENDER_NAME "Absendername" 1 --sender-name
-angabe SMTP_FROM "Absenderadresse" 1 --smtp-from
-angabe SMTP_HOST "Postausgang (Server)" 1 --smtp-host
-angabe SMTP_PORT "Postausgang (Port)" 1 --smtp-port
-angabe SMTP_TLS "Verschlüsselung (required, wrapper, none)" 1 --smtp-tls
-angabe SMTP_USER "Benutzer am Postausgang (leer = ohne Anmeldung)" 0 --smtp-user
-angabe NEWSLETTER_REPORT_TO "Empfänger der Versandberichte (kommagetrennt, leer = keiner)" 0 --report-to
-angabe NEWSLETTER_MCP_TEST_ADDRESSES "Prüfadressen für Test-Mails (kommagetrennt)" 0 --test-addresses
-angabe NEWSLETTER_SWARM_PORT "Host-Port für den TLS-Proxy (Standard 38090)" 1 --port
-angabe NEWSLETTER_TRUSTED_PROXIES "Netz, aus dem der Proxy kommt (im Swarm: Netz ingress, meist 10.0.0.0/24)" 0 --trusted-proxies
-angabe NEWSLETTER_BACKUP_COMMAND "Sicherungsbefehl vor jedem Update (leer = update.sh fragt nach)" 0 --backup-command
-
-# Datenbank (nur für das Secret, nichts davon steht in der .env)
+if [ "$YES" = 0 ]; then
+  ui_msg "Newsletter einrichten" "Vier kurze Fragen: Adresse, Datenbank, Postausgang, erster Verwalter."$'\n\n'"Alles andere bekommt einen Standard. Den Absender pflegen Sie nach der Anmeldung in der Verwaltung; weitere Werte später mit deploy/swarm/settings.sh."
+fi
+einr_adresse
+einr_absenderadresse
+# Schritt Datenbank (nur der Server; Port, Name, Benutzer und TLS haben Standardwerte, Optionen --db-port usw.)
+einr_schritt
 if [ -z "$DB_HOST" ]; then
   [ "$YES" = 0 ] || fail "--db-host fehlt (MariaDB-Server)"
-  while [ -z "$DB_HOST" ]; do frage "" "MariaDB-Server (Host)"; DB_HOST="$REPLY"; done
-  frage "$DB_PORT" "MariaDB-Port"; DB_PORT="$REPLY"
-  frage "$DB_NAME" "Datenbank"; DB_NAME="$REPLY"
-  frage "$DB_USER" "DB-Benutzer"; DB_USER="$REPLY"
-  frage "$DB_TLS" "TLS zur Datenbank (an/aus)"; DB_TLS="$REPLY"
+  while [ -z "$DB_HOST" ]; do
+    frage "" "MariaDB-Server (Host)"$'\n'"Datenbank und Benutzer \"$DB_NAME\" müssen dort bereits angelegt sein."
+    DB_HOST="$REPLY"
+  done
 fi
+if [ -z "$DB_PW_FILE" ] && [ "$YES" = 0 ]; then passwort_fragen "Passwort des DB-Benutzers $DB_USER"; DB_PW_VORAB="$PW_NEU"; fi
 validate_text "$DB_HOST" host || fail "--db-host $DB_HOST: $V_ERR"
 if ! [[ $DB_PORT =~ ^[0-9]{1,5}$ ]] || [ "$DB_PORT" -lt 1 ] || [ "$DB_PORT" -gt 65535 ]; then fail "--db-port $DB_PORT: Port 1 bis 65535"; fi
 validate_text "$DB_NAME" dbident || fail "--db-name $DB_NAME: $V_ERR"
 [[ $DB_USER =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] || fail "--db-user $DB_USER: Buchstaben, Ziffern, _ . -"
 case "$DB_TLS" in an) DB_QUERY="?ssl-mode=required" ;; aus) DB_QUERY="" ;; *) fail "--db-tls $DB_TLS: an oder aus" ;; esac
-if [ -n "$ADMIN_EMAIL" ]; then
-  mailbox_ok "$ADMIN_EMAIL" || fail "--admin-email $ADMIN_EMAIL: E-Mail-Adresse erwartet"
-  [ -n "$ADMIN_NAME" ] || fail "--admin-name fehlt (Name des ersten Verwalters)"
-fi
-
+einr_smtp
+einr_flags_pruefen
+einr_verwalter
 # Website-Anbindung (PHP-Bibliothek): Schlüssel und Turnstile-Geheimnis nur zusammen; ohne beide aus.
-if [ -z "$WEB_KEY_FILE$TS_FILE" ] && [ "$YES" = 0 ]; then
-  frage "" "Datei mit dem Schlüssel der Website-Anbindung (leer = aus)"; WEB_KEY_FILE="$REPLY"
-  [ -z "$WEB_KEY_FILE" ] || { frage "" "Datei mit dem geheimen Turnstile-Schlüssel der Website"; TS_FILE="$REPLY"; }
-fi
 [ -n "$TS_FILE" ] || [ -z "$WEB_KEY_FILE" ] || fail "--website-key-file braucht auch --turnstile-secret-file (Turnstile der Website)"
 [ -n "$WEB_KEY_FILE" ] || [ -z "$TS_FILE" ] || fail "--turnstile-secret-file braucht auch --website-key-file"
 WEB_KEY=$'\n' TS_SECRET=$'\n' # eine Zeile ohne Inhalt: Website-Anbindung aus (Docker nimmt keine leeren Secrets)
@@ -210,14 +176,14 @@ for s in "${ALLE_SECRETS[@]}"; do
     [ "$KEEP" = 1 ] || fail "Secret $s gibt es schon; nichts überschrieben. Benutzen mit --keep-secrets, ersetzen: docs/BETRIEB.md (Secrets)"
   else ANLEGEN[$s]=1; fi
 done
-passwort() { # Datei Frage -> PW
-  if [ -n "$1" ]; then
+passwort() { # Datei Frage Vorab -> PW
+  if [ -z "$1" ] && [ -n "${3:-}" ]; then PW="$3"
+  elif [ -n "$1" ]; then
     [ -r "$1" ] || fail "Passwortdatei $1 nicht lesbar"
     PW="$(tr -d '\r' < "$1")"
   else
     [ "$YES" = 0 ] || fail "$2: Passwortdatei fehlt (--db-password-file bzw. --smtp-password-file)"
-    frage "" "$2" verdeckt; PW="$REPLY"
-    frage "" "$2 (wiederholen)" verdeckt; [ "$REPLY" = "$PW" ] || fail "die Eingaben stimmen nicht überein"
+    passwort_fragen "$2"; PW="$PW_NEU"
   fi
   [ -n "$PW" ] || fail "$2 ist leer"
 }
@@ -230,11 +196,11 @@ urlenc() { # Prozent-Kodierung für Benutzer und Passwort in der Datenbank-URL
 }
 DB_URL="" SMTP_PW=""
 if [ -n "${ANLEGEN[$DB_SECRET]+x}" ]; then
-  passwort "$DB_PW_FILE" "Passwort des DB-Benutzers $DB_USER"
+  passwort "$DB_PW_FILE" "Passwort des DB-Benutzers $DB_USER" "$DB_PW_VORAB"
   DB_URL="mysql://$(urlenc "$DB_USER"):$(urlenc "$PW")@$DB_HOST:$DB_PORT/$DB_NAME$DB_QUERY"
 fi
 if [ -n "${ANLEGEN[$SMTP_SECRET]+x}" ]; then
-  if [ -n "${WERT[SMTP_USER]}" ]; then passwort "$SMTP_PW_FILE" "Passwort von ${WERT[SMTP_USER]} am Postausgang"; SMTP_PW="$PW"
+  if [ -n "${WERT[SMTP_USER]-}" ]; then passwort "$SMTP_PW_FILE" "Passwort von ${WERT[SMTP_USER]-} am Postausgang" "$SMTP_PW_VORAB"; SMTP_PW="$PW"
   else SMTP_PW="unbenutzt"; fi  # ohne Benutzer liest das Programm das Secret nicht; der Stack verlangt es trotzdem
 fi
 PW=""
@@ -245,7 +211,7 @@ echo "    .env:        $ZIEL (Modus 0600)"
 for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_SENDER_NAME SMTP_FROM SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER \
          NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_SWARM_PORT NEWSLETTER_TRUSTED_PROXIES \
          NEWSLETTER_BACKUP_COMMAND; do
-  printf '    %-30s %s\n' "$k" "$(show_val "$k" "${WERT[$k]}")"
+  printf '    %-30s %s\n' "$k" "$(show_val "$k" "${WERT[$k]-}")"
 done
 for s in "${ALLE_SECRETS[@]}"; do
   if [ -n "${ANLEGEN[$s]+x}" ]; then echo "    Secret $s: wird angelegt"; else echo "    Secret $s: vorhanden, bleibt"; fi
@@ -267,7 +233,8 @@ if [ "$DRY" = 1 ]; then
 fi
 
 if [ "$YES" = 0 ]; then
-  read -r -p ".env und Secrets jetzt anlegen? [j/N] " a; [[ $a == [jJ] ]] || fail "abgebrochen"
+  if [ "$NO_DEPLOY" = 1 ]; then ui_yesno Anlegen ".env und Secrets jetzt anlegen?" || fail "abgebrochen"
+  else ui_yesno Anlegen ".env und Secrets anlegen und gleich ausrollen (update.sh)?" || fail "abgebrochen"; fi
 fi
 
 # ---------------------------------------------------------------- Anlegen
@@ -289,14 +256,13 @@ echo "    $ZIEL angelegt (Modus 0600)"
 
 proxy_ziel() {
   echo
-  echo "TLS-Proxy des Servers: auf http://127.0.0.1:${WERT[NEWSLETTER_SWARM_PORT]} leiten, X-Forwarded-For setzen"
+  echo "TLS-Proxy des Servers: auf http://127.0.0.1:${WERT[NEWSLETTER_SWARM_PORT]:-38090} leiten, X-Forwarded-For setzen"
   echo "(nginx: proxy_set_header X-Forwarded-For \$remote_addr). Den Port von außen sperren (docs/BETRIEB.md)."
 }
 naechster_schritt() {
   proxy_ziel
   echo "Nächster Schritt: ersten Verwalter anlegen (Einrichtungslink für einen Passkey, 60 Minuten gültig):"
-  echo "  docker exec \$(docker ps -q -f label=com.docker.swarm.service.name=${STACK_NAME}_app | head -1) \\"
-  echo "    /usr/local/bin/newsletter benutzer anlegen --email <adresse> --name \"<name>\""
+  echo "  deploy/swarm/admin.sh anlegen --email <adresse> --name \"<name>\"   (oder: benutzer anlegen im Container)"
   echo "Werte später ändern: deploy/swarm/settings.sh; Update: deploy/swarm/update.sh (Deploy-Anleitung, Abschnitt Swarm)."
 }
 if [ "$NO_DEPLOY" = 1 ]; then
@@ -307,13 +273,7 @@ fi
 
 step "Trockenlauf von update.sh"
 "${UPDATE[@]}" --env-file "$ZIEL" --dry-run ${TAG:+--tag "$TAG"}
-if [ "$YES" = 1 ]; then
-  "${UPDATE[@]}" --env-file "$ZIEL" ${TAG:+--tag "$TAG"} --yes
-else
-  read -r -p "Jetzt ausrollen (update.sh)? [j/N] " a
-  [[ $a == [jJ] ]] || { echo "Nicht ausgerollt. Später: deploy/swarm/update.sh${TAG:+ --tag $TAG}"; naechster_schritt; exit 0; }
-  "${UPDATE[@]}" --env-file "$ZIEL" ${TAG:+--tag "$TAG"}
-fi
+"${UPDATE[@]}" --env-file "$ZIEL" ${TAG:+--tag "$TAG"} --yes
 
 if [ -n "$ADMIN_EMAIL" ]; then
   step "Ersten Verwalter $ADMIN_EMAIL anlegen"

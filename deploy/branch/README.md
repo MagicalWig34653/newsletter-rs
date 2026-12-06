@@ -1,25 +1,44 @@
 # Branch deploy
 
 Nur Betriebsdateien, erzeugt aus `main` (`.github/workflows/deploy-branch.yml`). Nicht hier entwickeln.
-Vollständige Schritte: `docs/deploy-anleitung.md`, Abschnitt „Swarm“; Werte, Secrets und Sicherung: `docs/BETRIEB.md`.
+Alle Skripte haben eine Terminal-Oberfläche (`whiptail`, sonst Zeilenmodus) und laufen ohne Terminal mit Optionen
+(`--help`, `--yes`, `--no-tui`). Ausführlich: `docs/deploy-anleitung.md`; Werte, Secrets, Sicherung: `docs/BETRIEB.md`.
 
-1. `git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter`
-2. `deploy/swarm/setup.sh --dry-run --tag sha-<kurz>`, danach ohne `--dry-run`: fragt die Werte ab, legt `.env`
-   (Modus 0600) und die Secrets `newsletter_database_url`, `newsletter_smtp_pass`,
-   `newsletter_website_key` und `newsletter_turnstile_secret` (Website-Anbindung, leer = aus) an und rollt mit `update.sh` aus.
-   Kein vorhandenes Docker-Netz nötig: Die App läuft auf dem Host-Port `NEWSLETTER_SWARM_PORT` (Standard 38090), der
-   TLS-Proxy des Servers leitet auf `http://127.0.0.1:38090`. Port von außen sperren (Deploy-Anleitung, Swarm/Vorher).
-   Ohne Rückfrage: `--yes` und alle Angaben als Optionen (`setup.sh --help`). Handweg: Deploy-Anleitung.
-3. Erster Verwalter: `setup.sh` nennt den Befehl `newsletter benutzer anlegen` (oder gleich mit `--admin-email`).
-4. Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, dann
-   `deploy/swarm/update.sh --redeploy`. Prüfen: `settings.sh --check`.
-5. Update: `deploy/swarm/update.sh --dry-run`, danach ohne (ohne `--tag`: der Build hinter `latest`)
-6. Rückweg: `deploy/swarm/update.sh --rollback`
+## Mit Docker Compose (alles in einem: App, Datenbank, Test-Mailserver)
 
-`settings.sh` und `setup.sh` brauchen Bash 4.4 oder neuer und für das Menü `whiptail` (`apt install whiptail`).
-Die Tabellen `deploy/swarm/config-registry.tsv` und `config-help.tsv` gehören dazu.
+```
+git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
+deploy/compose/setup.sh
+deploy/compose/healthcheck.sh
+```
 
-Ohne Swarm (zweiter Weg): `deploy/compose/compose.yaml` liest dieselbe `.env`; Aufrufe stehen im Kopf der Datei.
+`setup.sh` fragt nur: öffentliche Adresse, Mail-Zugang (optional) und die E-Mail-Adresse der ersten Person mit
+Zugang. Passwörter erzeugt es selbst (`.env`, Modus 0600), startet alles und legt den ersten Zugang an. Absendername
+und Rechte stellt man danach im Browser unter „Einstellungen“ ein. Den TLS-Proxy davor zeigt
+`deploy/proxy/nginx.conf.example`.
+
+## Mit Docker Swarm (externe MariaDB, Docker-Secrets)
+
+```
+git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
+deploy/swarm/setup.sh
+deploy/swarm/healthcheck.sh
+```
+
+Vier Fragen: Adresse, Datenbank (Host und Passwort), Mail-Zugang, erste Person mit Zugang. Die App läuft auf dem
+Host-Port `NEWSLETTER_SWARM_PORT` (Standard 38090); der TLS-Proxy leitet auf `http://127.0.0.1:38090`.
+Ohne Rückfrage: `setup.sh --yes --domain … ` und weitere Optionen (`setup.sh --help`).
+
+## Danach
+
+- Einstellungen: `deploy/<swarm|compose>/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, dann `update.sh --redeploy`.
+- Update: `update.sh` zeigt „Was ist neu“, fragt einmal nach, sichert und rollt aus (`--dry-run` zeigt nur). Rückweg: `update.sh --rollback`.
+- Zustand und Version: `healthcheck.sh`. Weitere Zugänge: `admin.sh anlegen --email … --name …`.
+- Compose zusätzlich: `deploy/compose/backup.sh` (Sicherung nach `backups/`, `--keep N`) und
+  `deploy/compose/restore.sh <Datei>` (Rückspielen nach Bestätigung).
+
+Bash 4.4 oder neuer; für die Oberfläche `whiptail` (`apt install whiptail`). Die Tabellen
+`deploy/swarm/config-registry.tsv` und `config-help.tsv` gehören zu `settings.sh`.
 
 Änderungen auf dem Server (z. B. Stack-Anpassung): auf einen Branch `server/<host>-<datum>` committen, pushen und
 als Pull Request gegen `main` öffnen. Erst nach dem Merge kommen sie über diesen Branch zurück; `update.sh` verweigert

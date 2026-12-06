@@ -9,6 +9,7 @@ on:
       - "CHANGELOG.md"
       - "deploy/swarm/**"
       - "deploy/compose/**"
+      - "deploy/proxy/**"
       - "deploy/branch/**"
       - "docs/BETRIEB.md"
       - "docs/deploy-anleitung.md"
@@ -35,11 +36,15 @@ jobs:
           fi
           # Feste Liste: nie Quellcode, .env, Secrets oder Backups exportieren.
           find ../deploy -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          mkdir -p ../deploy/deploy/swarm ../deploy/deploy/compose ../deploy/docs
+          mkdir -p ../deploy/deploy/swarm ../deploy/deploy/compose ../deploy/deploy/proxy ../deploy/docs
           cp -p .env.example CHANGELOG.md ../deploy/
-          cp -p deploy/swarm/stack.yaml deploy/swarm/update.sh deploy/swarm/setup.sh deploy/swarm/settings.sh \
+          cp -p deploy/swarm/stack.yaml deploy/swarm/lib.sh deploy/swarm/update.sh deploy/swarm/setup.sh \
+            deploy/swarm/settings.sh deploy/swarm/admin.sh deploy/swarm/healthcheck.sh \
             deploy/swarm/config-registry.tsv deploy/swarm/config-help.tsv ../deploy/deploy/swarm/
-          cp -p deploy/compose/compose.yaml ../deploy/deploy/compose/
+          cp -p deploy/compose/compose.yaml deploy/compose/setup.sh deploy/compose/settings.sh deploy/compose/update.sh \
+            deploy/compose/admin.sh deploy/compose/healthcheck.sh deploy/compose/backup.sh deploy/compose/restore.sh \
+            ../deploy/deploy/compose/
+          cp -p deploy/proxy/* ../deploy/deploy/proxy/
           cp -p docs/BETRIEB.md docs/deploy-anleitung.md ../deploy/docs/
           cp deploy/branch/README.md ../deploy/README.md
           cp deploy/branch/gitignore ../deploy/.gitignore
