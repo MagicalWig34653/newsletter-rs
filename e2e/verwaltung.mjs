@@ -457,6 +457,10 @@ await msDlg.getByRole('button', { name: 'Anlegen' }).click();
 await msDlg.waitFor({ state: 'hidden' });
 await p.getByRole('button', { name: 'Test-Mail über Kaputt an mich schicken' }).click();
 await p.getByRole('alert').filter({ hasText: 'Test-Mail über „Kaputt“ hat nicht geklappt: Der Mailserver ist nicht erreichbar' }).waitFor();
+// Die erwartete 502 dieses Falls meldet der Browser in der Konsole; genau diese eine aus der Fehlerliste nehmen.
+const erwartet502 = fehler.findIndex((t) => /status of 502/.test(t));
+assert.ok(erwartet502 >= 0, `502 der Test-Mail fehlt in der Konsole: ${fehler.join('\n')}`);
+fehler.splice(erwartet502, 1);
 await p.getByRole('button', { name: 'Kaputt löschen' }).click();
 await p.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
 await p.getByRole('button', { name: 'Kaputt löschen' }).waitFor({ state: 'detached' });
