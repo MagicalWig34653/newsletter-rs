@@ -241,19 +241,22 @@ compose_bereit() { # wartet, bis der App-Container gesund meldet (Healthcheck pr
 }
 
 # ---------------------------------------------------------------- Einrichtung (setup.sh beider Wege): höchstens vier Fragen
-# Gefragt wird nur, was der Server zum Starten braucht: Adresse, Datenbank (nur Swarm), Postausgang, erster Verwalter.
+# Vier Themen (Compose drei); ein Thema kann bis zu drei Eingaben haben (Postausgang: Server, Benutzer, Passwort),
+# der Dialogtitel nennt dann den Teil („2 von 4 · Passwort“). Gefragt wird nur, was der Server zum Starten braucht: Adresse, Datenbank (nur Swarm), Postausgang, erste Person mit Zugang.
 # Alles andere (Absender, Port, Berichte, Prüfadressen …) hat einen Standard; der Absender wird nach dem Login in der
 # Verwaltung gepflegt. Die Funktionen brauchen WERT[], validate(), T_DEF[] und mailbox_ok() aus settings.sh.
 EINR_SCHRITT=0 EINR_VON=4 EINR_TITEL="Einrichtung" SMTP_SPAETER=0
 einr_schritt() { EINR_SCHRITT=$((EINR_SCHRITT + 1)); EINR_TITEL="Einrichtung ($EINR_SCHRITT von $EINR_VON)"; }
+einr_unter() { # TEIL: Dialogtitel „Einrichtung (2 von 4) · Teil“ – ein Thema kann mehrere Eingaben haben
+  EINR_TITEL="Einrichtung ($EINR_SCHRITT von $EINR_VON) · $1"
+}
 frage() { # VORGABE Frage [verdeckt] -> REPLY
   if [ "${3:-}" = verdeckt ]; then ui_password "$EINR_TITEL" "$2" || fail "abgebrochen"
   else ui_input "$EINR_TITEL" "$2" "$1" || fail "abgebrochen"; fi
   REPLY="$UI_OUT"
 }
-passwort_fragen() { # TEXT -> PW_NEU (zweimal, verdeckt)
+passwort_fragen() { # TEXT -> PW_NEU (einmal, verdeckt: ein vorhandenes Passwort, kein neu erdachtes)
   frage "" "$1" verdeckt; PW_NEU="$REPLY"
-  frage "" "$1 (wiederholen)" verdeckt; [ "$REPLY" = "$PW_NEU" ] || fail "die Eingaben stimmen nicht überein"
   [ -n "$PW_NEU" ] || fail "$1 ist leer"
 }
 SMTP_PW_VORAB=""
@@ -285,6 +288,7 @@ einr_absenderadresse() { # Standard der Absenderadresse aus der öffentlichen Ad
 einr_smtp() { # Schritt: Postausgang; leer lassen = später (settings.sh)
   einr_schritt
   if [ -z "${WERT[SMTP_HOST]+x}" ] && [ "$YES" = 0 ]; then
+    einr_unter "Server"
     frage "" "Postausgang (SMTP-Server)"$'\n'"Leer lassen = später mit settings.sh einrichten (dann gehen noch keine Mails raus)."${EINR_SMTP_TIPP:+$'\n'"$EINR_SMTP_TIPP"}
     [ -z "$REPLY" ] || WERT[SMTP_HOST]="$REPLY"
   fi
@@ -302,17 +306,19 @@ einr_smtp() { # Schritt: Postausgang; leer lassen = später (settings.sh)
   [ -n "${WERT[SMTP_PORT]+x}" ] || WERT[SMTP_PORT]="${T_DEF[SMTP_PORT]}"
   [ -n "${WERT[SMTP_TLS]+x}" ] || WERT[SMTP_TLS]="${T_DEF[SMTP_TLS]}"
   if [ -z "${WERT[SMTP_USER]+x}" ] && [ "$YES" = 0 ]; then
+    einr_unter "Benutzer"
     frage "" "Benutzer am Postausgang (leer = ohne Anmeldung)"; [ -z "$REPLY" ] || WERT[SMTP_USER]="$REPLY"
   fi
   if [ -n "${WERT[SMTP_USER]-}" ] && [ -z "$SMTP_PW_FILE" ] && [ "$YES" = 0 ]; then
+    einr_unter "Passwort"
     passwort_fragen "Passwort von ${WERT[SMTP_USER]} am Postausgang"; SMTP_PW_VORAB="$PW_NEU"
   fi
 }
 
-einr_verwalter() { # Schritt: erster Verwalter (E-Mail); leer = später
+einr_verwalter() { # Schritt: erste Person mit Zugang (E-Mail); leer = später
   einr_schritt
   if [ -z "$ADMIN_EMAIL" ] && [ "$YES" = 0 ]; then
-    frage "" "E-Mail-Adresse des ersten Verwalters"$'\n'"Sie bekommt einen Einrichtungslink für den Passkey. Leer lassen = später."
+    frage "" "E-Mail-Adresse der ersten Person mit Zugang"$'\n'"Sie bekommt einen Einrichtungslink für den Passkey. Leer lassen = später."
     ADMIN_EMAIL="$REPLY"
   fi
   [ -n "$ADMIN_EMAIL" ] || return 0

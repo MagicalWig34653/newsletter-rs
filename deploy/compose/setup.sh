@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Erstinstallation mit Docker Compose (ein Server, eigene MariaDB im Compose-Projekt): legt .env (Modus 0600) mit
-# erzeugten Datenbank-Passwörtern an, startet alles mit update.sh und legt auf Wunsch den ersten Verwalter an.
-# Höchstens drei Fragen (Terminal-Oberfläche wie im Swarm): Adresse, Postausgang, erster Verwalter. Alles andere hat einen
+# erzeugten Datenbank-Passwörtern an, startet alles mit update.sh und legt auf Wunsch die erste Person mit Zugang an.
+# Höchstens drei Fragen (Terminal-Oberfläche wie im Swarm): Adresse, Postausgang, erste Person mit Zugang. Alles andere hat einen
 # Standard; der Absender wird nach der Anmeldung in der Verwaltung gepflegt, weitere Werte mit deploy/compose/settings.sh.
 # Eine vorhandene .env wird nie überschrieben.
 #
@@ -15,7 +15,7 @@
 #   --port PORT                lokaler Port für den TLS-Proxy (Standard 8080, nur 127.0.0.1)
 #   --report-to / --test-addresses / --trusted-proxies / --backup-command   wie im Swarm (deploy/swarm/setup.sh --help)
 #   --tag TAG                  Stand (sha-<kurz> oder 1.2.3; Standard: der Build hinter latest)
-#   --admin-email ADRESSE --admin-name NAME   ersten Verwalter anlegen
+#   --admin-email ADRESSE --admin-name NAME   erste Person mit Zugang anlegen
 #   --env-file DATEI           Ziel (Standard: .env im Projektordner)
 #   --no-deploy                nur .env anlegen
 #   --dry-run                  alles zeigen, nichts ändern
@@ -81,7 +81,7 @@ T_DEF[NEWSLETTER_SENDER_NAME]="$(sed -n 's/^NEWSLETTER_SENDER_NAME=//p' "$TEMPLA
 
 # ---------------------------------------------------------------- Angaben (höchstens drei Fragen, siehe lib.sh)
 if [ "$YES" = 0 ]; then
-  ui_msg "Newsletter einrichten" "Drei kurze Fragen: Adresse, Postausgang, erster Verwalter."$'\n\n'"Die Datenbank richtet Compose selbst ein (Passwörter werden erzeugt). Den Absender pflegen Sie nach der Anmeldung in der Verwaltung."
+  ui_msg "Newsletter einrichten" "Drei kurze Fragen: Adresse, Postausgang, erste Person mit Zugang."$'\n\n'"Die Datenbank richtet Compose selbst ein (Passwörter werden erzeugt). Den Absender pflegen Sie nach der Anmeldung in der Verwaltung."
 fi
 einr_adresse
 einr_absenderadresse
@@ -135,7 +135,10 @@ if [ "$YES" = 0 ]; then
 fi
 write_atomic "$ZIEL"
 ok "$ZIEL angelegt (Modus 0600)"
-proxy_ziel() { hinweis "TLS-Proxy des Servers: auf http://127.0.0.1:${WERT[NEWSLETTER_PORT]:-8080} leiten (deploy/proxy/nginx.conf.example)."; }
+proxy_ziel() { # der Port steht in der erzeugten .env (auch wenn er aus der Umgebung kam), sonst gilt der Standard
+  local port; port="$(sed -n 's/^NEWSLETTER_PORT=//p' "$ZIEL" | tail -1)"; port="${port//[\"\']/}"
+  hinweis "TLS-Proxy des Servers: auf http://127.0.0.1:${port:-${WERT[NEWSLETTER_PORT]:-8080}} leiten (deploy/proxy/nginx.conf.example)."
+}
 if [ "$NO_DEPLOY" = 1 ]; then
   step "fertig ohne Starten. Weiter mit: deploy/compose/update.sh --dry-run${TAG:+ --tag $TAG}, danach ohne --dry-run"
   exit 0
@@ -144,7 +147,7 @@ fi
 if [ -n "$ADMIN_EMAIL" ]; then
   "$BASE/admin.sh" anlegen --email "$ADMIN_EMAIL" --name "$ADMIN_NAME" --env-file "$ZIEL"
 else
-  echo "Nächster Schritt: ersten Verwalter anlegen: deploy/compose/admin.sh anlegen --email <adresse> --name \"<name>\""
+  echo "Nächster Schritt: erste Person mit Zugang anlegen: deploy/compose/admin.sh anlegen --email <adresse> --name \"<name>\""
 fi
 proxy_ziel
 echo "Prüfen: deploy/compose/healthcheck.sh   Sichern: deploy/compose/backup.sh   Werte: deploy/compose/settings.sh"

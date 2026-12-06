@@ -33,7 +33,7 @@
 #   --backup-command BEFEHL    Sicherung vor jedem Update (NEWSLETTER_BACKUP_COMMAND)
 #   --stack NAME               Stackname (Standard newsletter)
 #   --tag TAG                  Stand für update.sh (sha-<kurz> oder 1.2.3; Standard: der Build hinter latest)
-#   --admin-email ADRESSE      nach dem Ausrollen den ersten Verwalter anlegen (mit --admin-name)
+#   --admin-email ADRESSE      nach dem Ausrollen die erste Person mit Zugang anlegen (mit --admin-name)
 #   --admin-name NAME
 #   --env-file DATEI           Ziel der Env-Datei (Standard: .env im Projektordner)
 #   --keep-secrets             vorhandene Secrets benutzen statt abzubrechen (z. B. nach einem abgebrochenen Lauf)
@@ -123,7 +123,7 @@ STACK_NAME="${STACK_NAME:-newsletter}"
 validate STACK "$STACK_NAME" || fail "--stack $STACK_NAME: $V_ERR"
 WERT[STACK]="$STACK_NAME"
 if [ "$YES" = 0 ]; then
-  ui_msg "Newsletter einrichten" "Vier kurze Fragen: Adresse, Datenbank, Postausgang, erster Verwalter."$'\n\n'"Alles andere bekommt einen Standard. Den Absender pflegen Sie nach der Anmeldung in der Verwaltung; weitere Werte später mit deploy/swarm/settings.sh."
+  ui_msg "Newsletter einrichten" "Vier kurze Fragen: Adresse, Datenbank, Postausgang, erste Person mit Zugang."$'\n\n'"Alles andere bekommt einen Standard. Den Absender pflegen Sie nach der Anmeldung in der Verwaltung; weitere Werte später mit deploy/swarm/settings.sh."
 fi
 einr_adresse
 einr_absenderadresse
@@ -132,11 +132,12 @@ einr_schritt
 if [ -z "$DB_HOST" ]; then
   [ "$YES" = 0 ] || fail "--db-host fehlt (MariaDB-Server)"
   while [ -z "$DB_HOST" ]; do
+    einr_unter "Server"
     frage "" "MariaDB-Server (Host)"$'\n'"Datenbank und Benutzer \"$DB_NAME\" müssen dort bereits angelegt sein."
     DB_HOST="$REPLY"
   done
 fi
-if [ -z "$DB_PW_FILE" ] && [ "$YES" = 0 ]; then passwort_fragen "Passwort des DB-Benutzers $DB_USER"; DB_PW_VORAB="$PW_NEU"; fi
+if [ -z "$DB_PW_FILE" ] && [ "$YES" = 0 ]; then einr_unter "Passwort"; passwort_fragen "Passwort des DB-Benutzers $DB_USER"; DB_PW_VORAB="$PW_NEU"; fi
 validate_text "$DB_HOST" host || fail "--db-host $DB_HOST: $V_ERR"
 if ! [[ $DB_PORT =~ ^[0-9]{1,5}$ ]] || [ "$DB_PORT" -lt 1 ] || [ "$DB_PORT" -gt 65535 ]; then fail "--db-port $DB_PORT: Port 1 bis 65535"; fi
 validate_text "$DB_NAME" dbident || fail "--db-name $DB_NAME: $V_ERR"
@@ -214,10 +215,16 @@ for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_SENDER_NAME SMTP_FROM SMTP_HOST SMTP_P
          NEWSLETTER_BACKUP_COMMAND; do
   printf '    %-30s %s\n' "$k" "$(show_val "$k" "${WERT[$k]-}")"
 done
+secret_zweck() { # Secret -> Erklärung für leere Platzhalter
+  case "$1" in
+    "$WEB_SECRET"|"$TS_SECRET_NAME") [ -n "$WEB_KEY_FILE" ] || printf ' (leerer Platzhalter: Website-Anbindung aus, der Stack verlangt das Secret trotzdem)' ;;
+    "$SMTP_SECRET") [ -n "${WERT[SMTP_USER]-}" ] || printf ' (Platzhalter: ohne Benutzer am Postausgang wird es nicht gelesen)' ;;
+  esac
+}
 for s in "${ALLE_SECRETS[@]}"; do
-  if [ -n "${ANLEGEN[$s]+x}" ]; then echo "    Secret $s: wird angelegt"; else echo "    Secret $s: vorhanden, bleibt"; fi
+  if [ -n "${ANLEGEN[$s]+x}" ]; then echo "    Secret $s: wird angelegt$(secret_zweck "$s")"; else echo "    Secret $s: vorhanden, bleibt"; fi
 done
-if [ -n "$WEB_KEY_FILE" ]; then echo "    Website-Anbindung: an (Schlüssel und Turnstile)"; else echo "    Website-Anbindung: aus"; fi
+if [ -n "$WEB_KEY_FILE" ]; then echo "    Website-Anbindung: an (Schlüssel und Turnstile)"; else echo "    Website-Anbindung: aus (nur nötig, wenn eine Website per PHP-Bibliothek anmeldet; später: docs/BETRIEB.md)"; fi
 [ -z "${ANLEGEN[$DB_SECRET]+x}" ] || echo "    Datenbank:   mysql://$DB_USER:***@$DB_HOST:$DB_PORT/$DB_NAME$DB_QUERY"
 print_check | grep -v '^Ergebnis' | sed 's/^/    /' || true
 UPDATE=("$BASH" "$SETUP_DIR/update.sh")
@@ -248,7 +255,7 @@ for s in "${ALLE_SECRETS[@]}"; do
     *) wert="$TS_SECRET" ;;
   esac
   printf '%s' "$wert" | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
-  echo "    Secret $s angelegt"
+  echo "    Secret $s angelegt$(secret_zweck "$s")"
 done
 wert="" DB_URL="" SMTP_PW="" WEB_KEY="" TS_SECRET=""
 [ ! -e "$ZIEL" ] || fail "$ZIEL ist inzwischen entstanden; nichts überschrieben (Secrets sind angelegt: erneut mit --keep-secrets)"
@@ -262,7 +269,7 @@ proxy_ziel() {
 }
 naechster_schritt() {
   proxy_ziel
-  echo "Nächster Schritt: ersten Verwalter anlegen (Einrichtungslink für einen Passkey, 60 Minuten gültig):"
+  echo "Nächster Schritt: erste Person mit Zugang anlegen (Einrichtungslink für einen Passkey, 60 Minuten gültig):"
   echo "  deploy/swarm/admin.sh anlegen --email <adresse> --name \"<name>\"   (oder: benutzer anlegen im Container)"
   echo "Werte später ändern: deploy/swarm/settings.sh; Update: deploy/swarm/update.sh (Deploy-Anleitung, Abschnitt Swarm)."
 }
@@ -277,11 +284,11 @@ step "Trockenlauf von update.sh"
 "${UPDATE[@]}" --env-file "$ZIEL" ${TAG:+--tag "$TAG"} --yes
 
 if [ -n "$ADMIN_EMAIL" ]; then
-  step "Ersten Verwalter $ADMIN_EMAIL anlegen"
+  step "Erste Person mit Zugang $ADMIN_EMAIL anlegen"
   id="$(docker ps -q -f "label=com.docker.swarm.service.name=${STACK_NAME}_app" | head -1)"
   if [ -n "$id" ]; then
     docker exec "$id" /usr/local/bin/newsletter benutzer anlegen --email "$ADMIN_EMAIL" --name "$ADMIN_NAME" ||
-      fail "Verwalter nicht angelegt (docker service logs ${STACK_NAME}_app)"
+      fail "Zugang nicht angelegt (docker service logs ${STACK_NAME}_app)"
     echo "    Den Link oben an $ADMIN_EMAIL geben: damit richtet die Person ihren Passkey ein (60 Minuten gültig)."
     proxy_ziel
     exit 0

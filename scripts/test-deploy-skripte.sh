@@ -543,7 +543,7 @@ esac
 exit 0
 EOF2
 rm -f "$STUB_DIR"/secret.*; : > "$STUB_LOG"
-printf 'newsletter.example.test\ndb.example.test\ndbpw\ndbpw\n\n\nj\n' | NEWSLETTER_UI=zeile "$B" "$FQ/deploy/swarm/setup.sh" --no-deploy > "$WORK/fragen.out" 2>&1; rc=$?
+printf 'newsletter.example.test\ndb.example.test\ndbpw\n\n\nj\n' | NEWSLETTER_UI=zeile "$B" "$FQ/deploy/swarm/setup.sh" --no-deploy > "$WORK/fragen.out" 2>&1; rc=$?
 pruefe "Fragen im Zeilenmodus (4 Antworten, Rest leer): Exit 0" gleich "$rc" 0
 pruefe "  fragt nicht nach dem Absender" nicht grep -qi 'Absendername\|Absenderadresse' "$WORK/fragen.out"
 pruefe "  Adresse bekommt https://" wert_ist "$FQ/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
@@ -581,6 +581,27 @@ pruefe "  Testmailserver: Port 1025, ohne TLS, ohne Anmeldung" bash -c 'grep -qx
 CL="$WORK/compose-zeile"; projekt "$CL"; : > "$STUB_LOG"
 printf 'newsletter.example.test\nmailpit\n\nj\n' | NEWSLETTER_UI=zeile PATH="$BIN2:$PATH" "$B" "$CL/deploy/compose/setup.sh" --no-deploy > "$WORK/cl.out" 2>&1; rc=$?
 pruefe "compose setup.sh Zeilenmodus mit mailpit: Exit 0, keine Zugangsfragen" bash -c '[ "$1" = 0 ] && ! grep -q "Benutzer am Postausgang" "$2" && grep -qx "SMTP_PORT=1025" "$3"' _ "$rc" "$WORK/cl.out" "$CL/.env"
+
+# Proxy-Hinweis nennt den Port aus der erzeugten .env
+CP2="$WORK/compose-port"; projekt "$CP2"; : > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CP2/deploy/compose/setup.sh" --port 18080 --yes --domain newsletter.example.test --smtp-host mailpit --tag sha-aaaaaaa > "$WORK/cp2.out" 2>&1 </dev/null; rc=$?
+pruefe "compose setup.sh --port 18080: Exit 0" gleich "$rc" 0
+pruefe "  .env hat den Port" grep -qx "NEWSLETTER_PORT=18080" "$CP2/.env"
+pruefe "  Proxy-Hinweis nennt 127.0.0.1:18080" enthaelt "$WORK/cp2.out" "127.0.0.1:18080"
+# Einrichtung im Dialog: Titel zählen Themen, Teilfragen tragen ihren Teil im Titel; Passwörter einmal
+CT="$WORK/compose-tui"; projekt "$CT"; : > "$STUB_LOG"; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
+printf '%s\n' '0|' '0|newsletter.example.test' '0|smtp.example.test' '0|zugang@example.test' '0|beispiel-passwort' '0|verwalter@example.test' '0|' > "$STUB_DIR/wt.skript"
+NEWSLETTER_UI=tui SETTINGS_ROWS=30 SETTINGS_COLS=100 PATH="$BIN2:$PATH" "$B" "$CT/deploy/compose/setup.sh" --no-deploy > "$WORK/ct.out" 2>&1 </dev/null; rc=$?
+pruefe "compose setup.sh im Dialog mit SMTP-Benutzer: Exit 0" gleich "$rc" 0
+pruefe "  Titel '2 von 3 · Server', '2 von 3 · Benutzer', '2 von 3 · Passwort'" bash -c 'grep -q "2 von 3) · Server" "$1" && grep -q "2 von 3) · Benutzer" "$1" && grep -q "2 von 3) · Passwort" "$1"' _ "$STUB_LOG.wt"
+pruefe "  Passwort nur einmal gefragt" gleich "$(grep -c 'wiederholen' "$STUB_LOG.wt")" 0
+pruefe "  Wortlaut: erste Person mit Zugang" enthaelt "$STUB_LOG.wt" "erste Person mit Zugang"
+pruefe "  nirgends 'Verwalter' als Rolle in den Masken" nicht enthaelt "$STUB_LOG.wt" "ersten Verwalters"
+# Einstellungen (Compose): kein Swarm-Begriff, Einzahl
+neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '%s\n' '1|' > "$STUB_DIR/wt.skript"
+SETTINGS_MODE=compose SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > /dev/null 2>&1 </dev/null
+pruefe "Compose-Einstellungen: kein 'Abbild und Stack'" nicht enthaelt "$STUB_LOG.wt" "Abbild und Stack"
+pruefe "  kein '(1 Einträge)'" nicht enthaelt "$STUB_LOG.wt" "(1 Einträge)"
 
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"

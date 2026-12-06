@@ -48,6 +48,7 @@ load_tables() {
   # Unit Separator als Trenner: Tabulatoren würden leere Felder zusammenziehen.
   while IFS=$'\x1f' read -r k g ty d u mn mx ch ap se sm; do
     [ -n "$k" ] || continue
+    [ "${SETTINGS_MODE:-swarm}" != compose ] || g="${g/Abbild und Stack/Abbild}" # Stack ist ein Swarm-Begriff
     KEYS+=("$k")
     [ -n "${T_GROUP_SEEN[$g]+x}" ] || { GRUPPEN+=("$g"); T_GROUP_SEEN[$g]=1; }
     T_GROUP[$k]="$g"; T_TYPE[$k]="$ty"; T_DEF[$k]="$d"; T_UNIT[$k]="$u"; T_MIN[$k]="$mn"; T_MAX[$k]="$mx"
@@ -464,7 +465,7 @@ main_menu() {
     items=()
     for g in "${GRUPPEN[@]}"; do
       n=0; for k in "${KEYS[@]}"; do [ "${T_GROUP[$k]}" != "$g" ] || n=$((n + 1)); done
-      items+=("$g" "($n Einträge)")
+      items+=("$g" "($n $([ "$n" = 1 ] && echo Eintrag || echo Einträge))")
     done
     items+=(Prüfen "gesamte Datei prüfen" Speichern "$(pending_count) Änderung(en) speichern" Anwenden "ausrollen (mit Bestätigung)")
     ui_size
