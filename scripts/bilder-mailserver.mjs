@@ -1,0 +1,150 @@
+// Screenshots der Mailserver-Seite (hell/dunkel, 1280 und 390 Pixel). Aufruf nur über scripts/bilder-mailserver.sh
+// (setzt BASE, MAILPIT_API, SMTP_ADDR, OUT, VERWALTER_LINK). Das Programm startet ohne Mailserver.
+import { chromium } from './node_modules/playwright/index.mjs';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+const { BASE, MAILPIT_API: API, SMTP_ADDR, OUT, VERWALTER_LINK } = process.env;
+mkdirSync(OUT, { recursive: true });
+const geraete = { desktop: { width: 1280, height: 800 }, handy: { width: 390, height: 844 } };
+const modi = { hell: 'light', dunkel: 'dark' };
+const CHEF = 'chef@example.test';
+const PAULA = 'paula.pflege@example.test';
+const browser = await chromium.launch({ args: ['--lang=de-DE'] });
+const warte = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function mail(to, subject) {
+  for (let i = 0; i < 200; i++) {
+    const sr = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json();
+    const m = (sr.messages ?? []).find((x) => x.Subject.includes(subject));
+    if (m) return (await (await fetch(`${API}/api/v1/message/${m.ID}`)).json()).Text;
+    await warte(100);
+  }
+  throw new Error(`Mail „${subject}“ an ${to} nicht gefunden`);
+}
+
+async function authenticator(p) {
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  });
+}
+
+/** Passkey über einen Einrichtungslink anlegen; liefert den angemeldeten Zustand. */
+async function einrichten(url, geraet) {
+  const ctx = await browser.newContext();
+  const s = await ctx.newPage();
+  await authenticator(s);
+  await s.goto(url);
+  await s.getByLabel('Name für dieses Gerät').fill(geraet);
+  await s.getByRole('button', { name: 'Passkey einrichten' }).click();
+  await s.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+  return ctx;
+}
+
+const chef = await einrichten(VERWALTER_LINK, 'Büro-PC');
+const zustand = await chef.storageState();
+const rq = chef.request;
+const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
+const post = async (pfad, data = {}) => {
+  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE } });
+  if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
+  return a.json();
+};
+
+async function kontext(modus, geraet, angemeldet) {
+  const ctx = await browser.newContext({
+    colorScheme: modi[modus],
+    viewport: geraete[geraet],
+    deviceScaleFactor: geraet === 'handy' ? 2 : 1,
+    isMobile: geraet === 'handy',
+    hasTouch: geraet === 'handy',
+    locale: 'de-DE',
+    timezoneId: 'Europe/Berlin',
+    storageState: angemeldet,
+  });
+  await ctx.addInitScript((m) => localStorage.setItem('nl-darstellung', m), modus);
+  return ctx.newPage();
+}
+
+/** Bild der ganzen Seite (voll) oder nur des Fensters (Dialoge). */
+async function bild(p, name, modus, geraet, voll = true) {
+  await p.getByText('Wird geladen …').waitFor({ state: 'detached' });
+  await p.waitForTimeout(200);
+  await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  if (geraet !== 'handy') { const v = p.viewportSize(); await p.mouse.move(v.width - 2, v.height - 2); }
+  const file = join(OUT, `mailserver-${name}-${modus}${geraet === 'handy' ? '-handy' : ''}.png`);
+  if (voll) {
+    await p.evaluate(() => window.scrollTo(0, 0));
+    const vp = p.viewportSize();
+    const hoehe = await p.evaluate(() => document.documentElement.scrollHeight);
+    if (hoehe > vp.height) await p.setViewportSize({ width: vp.width, height: hoehe });
+    await p.waitForTimeout(150);
+    await p.screenshot({ path: file, animations: 'disabled' });
+    await p.setViewportSize(vp);
+  } else {
+    await p.screenshot({ path: file, animations: 'disabled' });
+  }
+  console.log('  ' + file);
+}
+
+const h1 = (p, t) => p.locator('h1').filter({ hasText: t }).first().waitFor();
+const geh = async (p, pfad, titel) => {
+  await p.goto(`${BASE}/verwaltung${pfad}`);
+  await h1(p, titel);
+};
+const alle = Object.keys(modi).flatMap((modus) => Object.keys(geraete).map((geraet) => [modus, geraet]));
+
+// 1) Noch kein Mailserver.
+for (const [modus, geraet] of alle) {
+  const p = await kontext(modus, geraet, zustand);
+  await geh(p, '/mailserver', 'Mailserver');
+  await p.getByText('Noch kein Mailserver eingerichtet').waitFor();
+  await bild(p, 'leer', modus, geraet);
+  await p.context().close();
+}
+
+// 2) Zwei Mailserver: das Praxis-Postfach (Mailpit, Standard) und ein altes Postfach, das nicht antwortet.
+const [host, port] = [SMTP_ADDR.replace(/:\d+$/, ''), Number(SMTP_ADDR.replace(/^.*:/, ''))];
+const eingabe = (e) => ({ tls: 'none', benutzer: '', passwort: null, antwort_an: '', pro_minute: 10, pro_stunde: 60, pro_tag: 500, standard: false, ...e });
+await post('mailserver', eingabe({ bezeichnung: 'Praxis-Postfach', host, port, absender_name: 'Praxis am Beispielweg', absender_adresse: 'newsletter@example.test', antwort_an: 'empfang@example.test', standard: true }));
+await post('mailserver', eingabe({
+  bezeichnung: 'Altes Postfach', host: '127.0.0.1', port: 1, tls: 'required', benutzer: 'alt@example.test', passwort: 'nur-ein-beispiel',
+  absender_name: 'Förderverein Beispielweg', absender_adresse: 'verein@example.test', pro_minute: 5, pro_stunde: 30, pro_tag: 200,
+}));
+// Paula (Adresspflege) hat das Recht nicht.
+await post('benutzer', { name: 'Paula Pflege', email: PAULA, gruppen: ['Adresspflege'] });
+const einladung = (await mail(PAULA, 'Zugang')).match(/https?:\/\/\S+\/verwaltung\/einrichten\?token=[A-Za-z0-9_%-]+/)[0];
+const zustandPaula = await (await einrichten(einladung, 'Empfang')).storageState();
+const entwurf = await post('versaende', { betreff: 'Neues aus dem Förderverein', text: 'Guten Tag,\n\nder Förderverein lädt zum Sommerfest ein.' });
+
+for (const [modus, geraet] of alle) {
+  const p = await kontext(modus, geraet, zustand);
+  await geh(p, '/mailserver', 'Mailserver');
+  await p.getByText('Praxis-Postfach').first().waitFor();
+  await bild(p, 'liste', modus, geraet);
+  await p.getByRole('button', { name: 'Altes Postfach bearbeiten' }).click();
+  await p.getByRole('dialog').waitFor();
+  await bild(p, 'bearbeiten', modus, geraet, false);
+  await p.keyboard.press('Escape');
+  await p.getByRole('dialog').waitFor({ state: 'detached' });
+  await p.getByRole('button', { name: 'Test-Mail über Praxis-Postfach an mich schicken' }).click();
+  await p.getByText('Die Test-Mail über „Praxis-Postfach“ ist an').waitFor();
+  await bild(p, 'test-erfolg', modus, geraet);
+  await p.getByRole('button', { name: 'Test-Mail über Altes Postfach an mich schicken' }).click();
+  await p.getByText('Test-Mail über „Altes Postfach“ hat nicht geklappt').waitFor({ timeout: 60_000 });
+  await bild(p, 'test-fehler', modus, geraet);
+  await geh(p, `/versaende/${entwurf.id}`, 'Neues aus dem Förderverein');
+  await p.getByLabel('Versenden über').waitFor();
+  await p.getByLabel('Versenden über').scrollIntoViewIfNeeded();
+  await bild(p, 'newsletter-wahl', modus, geraet, false);
+  await p.context().close();
+
+  const pp = await kontext(modus, geraet, zustandPaula);
+  await geh(pp, '/mailserver', 'Nicht freigegeben');
+  await bild(pp, 'ohne-recht', modus, geraet);
+  await pp.context().close();
+}
+
+await browser.close();
