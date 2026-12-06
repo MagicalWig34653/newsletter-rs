@@ -28,6 +28,9 @@ struct App {
     mailpit: String,
 }
 
+/// Fester Schlüssel für die Mailserver-Passwörter (nur Tests).
+const SCHLUESSEL: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+
 fn env(k: &str) -> String {
     std::env::var(k).unwrap_or_else(|_| panic!("{k} fehlt; bitte über `make e2e` starten"))
 }
@@ -74,6 +77,7 @@ async fn start_auf(
             .env_clear()
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
             .env("DATABASE_URL", &db)
+            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("NEWSLETTER_PUBLIC_URL", &base)
             .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
             .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
@@ -428,12 +432,12 @@ async fn f_leere_texte_verhindern_den_start() {
         "NEWSLETTER_SIGNUP_HEADING",
         "NEWSLETTER_SIGNUP_INTRO",
         "NEWSLETTER_SIGNUP_BUTTON",
-        "NEWSLETTER_SENDER_NAME",
     ] {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_newsletter"));
         cmd.env_clear()
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{}", free_port()))
             .env("DATABASE_URL", "mysql://u:p@127.0.0.1:1/nl")
+            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("SMTP_FROM", "newsletter@example.test")
             .env(k, " ");
         let mut child = Proc(
@@ -489,6 +493,7 @@ impl App {
         let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
             .env_clear()
             .env("DATABASE_URL", &self.db)
+            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("NEWSLETTER_PUBLIC_URL", &self.base)
             .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
             .env("SMTP_HOST", h)
@@ -714,7 +719,12 @@ async fn i_neustart_mitten_im_versand_sendet_nicht_doppelt() {
     erst.warte_auf_bericht(&id, |b| b["sent"] == 2).await;
     let db = erst.db.clone();
     drop(erst); // Programm hart beenden (SIGKILL)
-    let zweit = start_with(Some(db), None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
+    // Die Grenzen stehen seit dem ersten Start am Mailserver (die Umgebung zählt nur einmal): dort aufheben.
+    let zweit = start_with(Some(db), None, &[]).await;
+    sqlx::query("UPDATE mailserver SET pro_minute = 0")
+        .execute(zweit.store.pool())
+        .await
+        .unwrap();
     let b = zweit
         .warte_auf_bericht(&id, |b| b["status"] == "done")
         .await;
@@ -1110,6 +1120,7 @@ async fn start_scheitert(extra: &[(&str, &str)]) -> String {
             .env_clear()
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{}", free_port()))
             .env("DATABASE_URL", testdb::fresh_url().await)
+            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("SMTP_FROM", "newsletter@example.test")
             .envs(extra.iter().copied())
             .stdout(Stdio::piped())
@@ -1303,6 +1314,7 @@ impl App {
         let mut child = Command::new(env!("CARGO_BIN_EXE_newsletter"))
             .env_clear()
             .env("DATABASE_URL", &self.db)
+            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("NEWSLETTER_PUBLIC_URL", &self.base)
             .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
             .env("SMTP_HOST", h)
@@ -2692,6 +2704,7 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
         c.env_clear()
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
             .env("DATABASE_URL_FILE", &datei)
+            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("NEWSLETTER_PUBLIC_URL", &base)
             .env("SMTP_HOST", smtp_host)
             .env("SMTP_PORT", smtp_port)
@@ -3143,4 +3156,478 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
     assert_eq!(gesehen.lock().unwrap().len(), vorher);
     assert!(app.store.contact_by_email(&e3).await.is_err());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mailserver in der Verwaltung (Konzept Mandanten, Stufe 1)
+
+/// Angemeldete Person der Verwaltung (Sitzung direkt in der Datenbank; die Anmeldung selbst prüfen andere Tests).
+struct Verwalter {
+    email: String,
+    token: String,
+    csrf: String,
+}
+
+impl App {
+    /// Legt eine Person in den Gruppen `gruppen` an und meldet sie an.
+    async fn verwalter(&self, gruppen: &[&str]) -> Verwalter {
+        let email = unique("msverwalter");
+        let now = chrono::Utc::now();
+        let (id, _) = newsletter::benutzer::anlegen(
+            &self.store,
+            &email,
+            "Leitung",
+            gruppen,
+            None,
+            newsletter::benutzer::einladung_ttl(),
+            now,
+        )
+        .await
+        .unwrap();
+        let (token, csrf) =
+            newsletter::benutzer::sitzung_anlegen(&self.store, id, "127.0.0.1", now)
+                .await
+                .unwrap();
+        Verwalter { email, token, csrf }
+    }
+
+    async fn v_get(&self, w: &Verwalter, pfad: &str) -> (u16, Value) {
+        let r = self
+            .http
+            .get(format!("{}/verwaltung/api/{pfad}", self.base))
+            .header("cookie", format!("nl_verwaltung={}", w.token))
+            .send()
+            .await
+            .unwrap();
+        let s = r.status().as_u16();
+        (s, r.json().await.unwrap_or(Value::Null))
+    }
+
+    async fn v_post(&self, w: &Verwalter, pfad: &str, v: Value) -> (u16, Value) {
+        let r = self
+            .http
+            .post(format!("{}/verwaltung/api/{pfad}", self.base))
+            .header("cookie", format!("nl_verwaltung={}", w.token))
+            .header("x-csrf-token", &w.csrf)
+            .header("origin", &self.base)
+            .json(&v)
+            .send()
+            .await
+            .unwrap();
+        let s = r.status().as_u16();
+        (s, r.json().await.unwrap_or(Value::Null))
+    }
+
+    /// Eingabe für einen Mailserver, der auf Mailpit zeigt.
+    fn ms_eingabe(&self, bezeichnung: &str, absender: &str, standard: bool) -> Value {
+        let (h, p) = self.smtp.rsplit_once(':').unwrap();
+        json!({
+            "bezeichnung": bezeichnung, "host": h, "port": p.parse::<u16>().unwrap(), "tls": "none",
+            "benutzer": "", "passwort": null, "absender_name": bezeichnung, "absender_adresse": absender,
+            "antwort_an": "", "pro_minute": 0, "pro_stunde": 0, "pro_tag": 0, "standard": standard,
+        })
+    }
+}
+
+/// Ohne SMTP_* in der Umgebung startet das Programm ohne Mailserver; in der Verwaltung angelegt, geht die
+/// Test-Mail über ihn an die angemeldete Person in Mailpit. Das Passwort kommt nie zurück.
+#[tokio::test]
+async fn ms_mailserver_anlegen_und_test_mail() {
+    let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let (s, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(s, 200, "{l}");
+    assert_eq!(l["mailserver"], json!([]), "leer ohne Übernahme");
+
+    // Ohne Mailserver geht die Bestätigungs-Mail nicht raus, die Anmeldung bleibt aber gespeichert.
+    let leser = unique("msleser");
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": leser, "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+
+    let (s, a) = app
+        .v_post(
+            &w,
+            "mailserver",
+            app.ms_eingabe("Praxis", "praxis@example.test", true),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let id = a["id"].as_u64().unwrap();
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(l["mailserver"][0]["standard"], true, "{l}");
+    assert_eq!(
+        l["mailserver"][0]["absender_adresse"],
+        "praxis@example.test"
+    );
+
+    let (s, t) = app
+        .v_post(&w, &format!("mailserver/{id}/test"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{t}");
+    assert_eq!(t["an"], w.email.as_str());
+    let mid = app.mail_id(&w.email, "Test-Mail über „Praxis“").await;
+    let h = app.mail_headers(&mid).await;
+    let from = h["From"][0].as_str().unwrap();
+    assert!(
+        from.contains("praxis@example.test") && from.contains("Praxis"),
+        "{from}"
+    );
+
+    // Fehlerfall: Mailserver nicht erreichbar → einfacher Text, kein technischer Fehler.
+    // Mit Anmeldung: das Passwort steht nur verschlüsselt in der Datenbank und kommt nie zurück.
+    let mut kaputt = app.ms_eingabe("Kaputt", "kaputt@example.test", false);
+    kaputt["host"] = json!("127.0.0.1");
+    kaputt["port"] = json!(free_port());
+    kaputt["tls"] = json!("required");
+    kaputt["benutzer"] = json!("nutzer");
+    kaputt["passwort"] = json!("geheim-nie-zurueck");
+    let (s, a) = app.v_post(&w, "mailserver", kaputt).await;
+    assert_eq!(s, 200, "{a}");
+    let kid = a["id"].as_u64().unwrap();
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let roh = l.to_string();
+    assert!(
+        !roh.contains("geheim-nie-zurueck"),
+        "Passwort an der Oberfläche: {roh}"
+    );
+    assert!(roh.contains("\"passwort_gespeichert\":true"), "{roh}");
+    let pw: Option<String> = sqlx::query_scalar("SELECT passwort FROM mailserver WHERE id = ?")
+        .bind(kid)
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    let pw = pw.expect("Passwort gespeichert");
+    assert!(pw.starts_with("v1:") && !pw.contains("geheim"), "{pw}");
+    let (s, t) = app
+        .v_post(&w, &format!("mailserver/{kid}/test"), json!({}))
+        .await;
+    assert_eq!(s, 502, "{t}");
+    assert!(
+        t["fehler"].as_str().unwrap().contains("nicht erreichbar"),
+        "{t}"
+    );
+
+    // Löschen: der Standard nicht, der andere schon.
+    let (s, t) = app
+        .v_post(&w, &format!("mailserver/{id}/loeschen"), json!({}))
+        .await;
+    assert_eq!(s, 409, "{t}");
+    let (s, t) = app
+        .v_post(&w, &format!("mailserver/{kid}/loeschen"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{t}");
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(l["mailserver"].as_array().unwrap().len(), 1, "{l}");
+}
+
+/// Zwei Mailserver: der im Newsletter gewählte verschickt (Absender in Mailpit), der andere bleibt Standard.
+#[tokio::test]
+async fn ms_zwei_mailserver_der_gewaehlte_verschickt() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    // Der erste kam aus der Umgebung (Übernahme) und ist Standard.
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(l["mailserver"].as_array().unwrap().len(), 1, "{l}");
+    assert_eq!(
+        l["mailserver"][0]["absender_adresse"],
+        "newsletter@example.test"
+    );
+    let (s, a) = app
+        .v_post(
+            &w,
+            "mailserver",
+            app.ms_eingabe("Verein", "verein@example.test", false),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let verein = a["id"].as_u64().unwrap();
+    let (s, aw) = app.v_get(&w, "mailserver/auswahl").await;
+    assert_eq!(s, 200);
+    assert_eq!(aw["mailserver"].as_array().unwrap().len(), 2, "{aw}");
+
+    let leser = unique("msleser");
+    app.kontakt(&leser, "subscribed").await;
+    let betreff = format!("Vereinsnachrichten {}", &leser[7..13]);
+    let id = app.newsletter(&betreff);
+    let (s, t) = app
+        .v_post(
+            &w,
+            &format!("versaende/{id}/mailserver"),
+            json!({"mailserver": verein}),
+        )
+        .await;
+    assert_eq!(s, 200, "{t}");
+    // Test-Mail und Freigabe nach der Wahl (die Wahl gehört zum geprüften Stand).
+    assert_eq!(app.freigeben(&id).await, "1");
+    app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
+    let m = app.mails_an(&leser).await;
+    assert_eq!(m.len(), 1, "{m:?}");
+    let h = app.mail_headers(m[0]["ID"].as_str().unwrap()).await;
+    let from = h["From"][0].as_str().unwrap();
+    assert!(from.contains("verein@example.test"), "{from}");
+    // Nach der Freigabe lässt sich der Mailserver nicht mehr ändern.
+    let standard = l["mailserver"][0]["id"].as_u64().unwrap();
+    let (s, _) = app
+        .v_post(
+            &w,
+            &format!("versaende/{id}/mailserver"),
+            json!({"mailserver": standard}),
+        )
+        .await;
+    assert_eq!(s, 409);
+    // In Benutzung gewesen, aber fertig: löschbar; der Newsletter behält seinen Bericht.
+    let (s, t) = app
+        .v_post(&w, &format!("mailserver/{verein}/loeschen"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{t}");
+    assert_eq!(app.bericht(&id)["sent"], 1);
+}
+
+/// Einmalige Übernahme: erster Start legt den Mailserver aus SMTP_* an, ein zweiter Start (auch mit anderen
+/// Werten) legt keinen weiteren an und ändert nichts.
+#[tokio::test]
+async fn ms_uebernahme_aus_der_umgebung_nur_einmal() {
+    let db = testdb::fresh_url().await;
+    let app = start_with(
+        Some(db.clone()),
+        None,
+        &[
+            ("NEWSLETTER_SENDER_NAME", "Beispielpraxis Alt"),
+            ("NEWSLETTER_SEND_PER_MINUTE", "7"),
+        ],
+    )
+    .await;
+    let liste = app.store.mailserver_liste(1).await.unwrap();
+    assert_eq!(liste.len(), 1, "{liste:?}");
+    let m = &liste[0];
+    assert!(m.standard);
+    assert_eq!(m.absender_name, "Beispielpraxis Alt");
+    assert_eq!(m.absender_adresse, "newsletter@example.test");
+    assert_eq!(m.grenzen.per_minute, 7);
+    drop(app);
+
+    let app = start_with(
+        Some(db),
+        None,
+        &[
+            ("NEWSLETTER_SENDER_NAME", "Ganz Anders"),
+            ("SMTP_FROM", "anders@example.test"),
+            ("NEWSLETTER_SEND_PER_MINUTE", "99"),
+        ],
+    )
+    .await;
+    let nachher = app.store.mailserver_liste(1).await.unwrap();
+    assert_eq!(nachher.len(), 1, "keine Dublette: {nachher:?}");
+    assert_eq!(nachher[0].absender_name, "Beispielpraxis Alt");
+    assert_eq!(nachher[0].absender_adresse, "newsletter@example.test");
+    assert_eq!(nachher[0].grenzen.per_minute, 7);
+    // Die Bestätigungs-Mail geht weiter über den gespeicherten Mailserver.
+    let leser = unique("msuebernahme");
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": leser, "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let mid = app.mail_id(&leser, "").await;
+    let from = app.mail_headers(&mid).await["From"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        from.contains("newsletter@example.test") && from.contains("Beispielpraxis Alt"),
+        "{from}"
+    );
+}
+
+/// Nur mit dem Recht „Mailserver einrichten“: alle Mailserver-Routen sind sonst 403; die Auswahl im Newsletter
+/// braucht nur „Versände bearbeiten“.
+#[tokio::test]
+async fn ms_rechte() {
+    let app = start().await;
+    newsletter::benutzer::gruppe_anlegen(
+        &app.store,
+        "Redaktion",
+        "Newsletter schreiben",
+        &["versand.lesen", "versand.bearbeiten"],
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    let red = app.verwalter(&["Redaktion"]).await;
+    let pflege = app.verwalter(&["Adresspflege"]).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (_, l) = app.v_get(&chef, "mailserver").await;
+    let id = l["mailserver"][0]["id"].as_u64().unwrap();
+    for w in [&red, &pflege] {
+        assert_eq!(app.v_get(w, "mailserver").await.0, 403);
+        assert_eq!(
+            app.v_post(
+                w,
+                "mailserver",
+                app.ms_eingabe("X", "x@example.test", false)
+            )
+            .await
+            .0,
+            403
+        );
+        assert_eq!(
+            app.v_post(
+                w,
+                &format!("mailserver/{id}"),
+                app.ms_eingabe("X", "x@example.test", true)
+            )
+            .await
+            .0,
+            403
+        );
+        assert_eq!(
+            app.v_post(w, &format!("mailserver/{id}/test"), json!({}))
+                .await
+                .0,
+            403
+        );
+        assert_eq!(
+            app.v_post(w, &format!("mailserver/{id}/loeschen"), json!({}))
+                .await
+                .0,
+            403
+        );
+    }
+    let (s, aw) = app.v_get(&red, "mailserver/auswahl").await;
+    assert_eq!(s, 200, "{aw}");
+    assert!(
+        !aw.to_string().contains("\"host\""),
+        "Auswahl ohne Zugangsdaten: {aw}"
+    );
+    assert_eq!(app.v_get(&pflege, "mailserver/auswahl").await.0, 403);
+    assert_eq!(app.v_get(&chef, "mailserver").await.0, 200);
+    assert_eq!(
+        app.store.mailserver_liste(1).await.unwrap().len(),
+        1,
+        "nichts verändert"
+    );
+}
+
+/// An jeder Karte ohne Standard: „Zum Standard machen“. Danach ist genau dieser der Standard, der alte nicht mehr;
+/// ohne das Recht „Mailserver einrichten“ 403, unbekannte Nummer 404.
+#[tokio::test]
+async fn ms_zum_standard_machen() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let pflege = app.verwalter(&["Adresspflege"]).await;
+    let (_, l) = app.v_get(&chef, "mailserver").await;
+    let alt = l["mailserver"][0]["id"].as_u64().unwrap();
+    let (s, neu) = app
+        .v_post(
+            &chef,
+            "mailserver",
+            app.ms_eingabe("Verein", "verein@example.test", false),
+        )
+        .await;
+    assert_eq!(s, 200, "{neu}");
+    let neu = neu["id"].as_u64().unwrap();
+
+    let (s, j) = app
+        .v_post(&pflege, &format!("mailserver/{neu}/standard"), json!({}))
+        .await;
+    assert_eq!(s, 403, "{j}");
+    let (s, j) = app
+        .v_post(&chef, "mailserver/999999/standard", json!({}))
+        .await;
+    assert_eq!(s, 404, "{j}");
+
+    let (s, j) = app
+        .v_post(&chef, &format!("mailserver/{neu}/standard"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{j}");
+    let liste = app.store.mailserver_liste(1).await.unwrap();
+    let standard: Vec<u64> = liste.iter().filter(|m| m.standard).map(|m| m.id).collect();
+    assert_eq!(standard, vec![neu], "{liste:?}");
+    // Der alte ist jetzt löschbar, der neue Standard nicht.
+    let (s, _) = app
+        .v_post(&chef, &format!("mailserver/{neu}/loeschen"), json!({}))
+        .await;
+    assert_eq!(s, 409);
+    let (s, j) = app
+        .v_post(&chef, &format!("mailserver/{alt}/loeschen"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{j}");
+    // Zweimal hintereinander schadet nicht.
+    let (s, _) = app
+        .v_post(&chef, &format!("mailserver/{neu}/standard"), json!({}))
+        .await;
+    assert_eq!(s, 200);
+}
+
+/// Ohne Mailserver steht im Seitenkopf trotzdem ein Name (sonst wäre das Logo leer): „Newsletter“.
+#[tokio::test]
+async fn ms_ohne_mailserver_hat_der_kopf_einen_namen() {
+    let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let (s, j) = app.v_get(&w, "sitzung").await;
+    assert_eq!(s, 200, "{j}");
+    assert_eq!(j["absender"], "Newsletter", "{j}");
+    let (s, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(s, 200);
+    assert_eq!(l["mailserver"], json!([]));
+}
+
+/// Die Zeile „Anmeldung“ an der Karte und der Hinweis darüber sagen dasselbe: Passwort gespeichert, fehlt oder
+/// nicht lesbar (gespeichert, aber mit dem aktuellen Schlüssel nicht zu entschlüsseln).
+#[tokio::test]
+async fn ms_passwort_status_passt_zum_hinweis() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let mit = |bez: &str, pw: Option<&str>| {
+        let mut e = app.ms_eingabe(bez, "status@example.test", false);
+        e["benutzer"] = json!("nutzer");
+        e["tls"] = json!("required");
+        e["passwort"] = pw.map_or(json!(null), |p| json!(p));
+        e
+    };
+    let (s, a) = app
+        .v_post(&w, "mailserver", mit("Mit", Some("geheim")))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let mit_id = a["id"].as_u64().unwrap();
+    let (s, a) = app.v_post(&w, "mailserver", mit("Ohne", None)).await;
+    assert_eq!(s, 200, "{a}");
+    let ohne_id = a["id"].as_u64().unwrap();
+
+    let status = |l: &serde_json::Value, id: u64| {
+        let m = l["mailserver"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"].as_u64() == Some(id))
+            .unwrap()
+            .clone();
+        (m["passwort_status"].clone(), m["passwort_problem"].clone())
+    };
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(
+        status(&l, mit_id),
+        (json!("gespeichert"), json!(null)),
+        "{l}"
+    );
+    assert_eq!(status(&l, ohne_id).0, json!("fehlt"), "{l}");
+
+    // Schlüssel passt nicht mehr (hier: unlesbarer Wert in der Datenbank).
+    sqlx::query("UPDATE mailserver SET passwort = 'v1:AAAAAAAAAAAAAAAAAAAAAAAA' WHERE id = ?")
+        .bind(mit_id)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (st, problem) = status(&l, mit_id);
+    assert_eq!(st, json!("nicht lesbar"), "{l}");
+    assert!(problem.is_string(), "{l}");
 }

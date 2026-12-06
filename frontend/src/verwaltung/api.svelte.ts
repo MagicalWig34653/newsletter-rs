@@ -54,7 +54,8 @@ function fehlertext(status: number, daten: Record<string, unknown>): string | nu
   if (f === 'recht') return 'Dafür fehlt Ihnen die Berechtigung.';
   if (f === 'csrf') return 'Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte die Seite neu laden.';
   if (f === 'sitzung') return 'Bitte neu anmelden.';
-  if (f === 'stoerung' || status >= 500) return 'Das hat nicht geklappt. Bitte später noch einmal versuchen.';
+  // Bei 5xx nur dann der allgemeine Text, wenn der Server keinen verständlichen mitschickt (z. B. Mailserver nicht erreichbar).
+  if (f === 'stoerung' || (status >= 500 && !f)) return 'Das hat nicht geklappt. Bitte später noch einmal versuchen.';
   return f || 'Das hat nicht geklappt.';
 }
 

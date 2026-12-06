@@ -15,7 +15,7 @@ use newsletter::passkey::Rp;
 use newsletter::passkey::testgeraet::{self, Geraet};
 use newsletter::proxy::TrustedProxies;
 use newsletter::store::{self, SignupInput, Store};
-use newsletter::versand::{Limits, Settings};
+use newsletter::versand::Settings;
 use newsletter::web::{Options, router};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -39,7 +39,11 @@ struct MemMailer {
 
 #[async_trait::async_trait]
 impl Mailer for MemMailer {
-    async fn send(&self, mail: Mail) -> Result<(), SendError> {
+    async fn send(
+        &self,
+        _ms: &newsletter::mailserver::Mailserver,
+        mail: Mail,
+    ) -> Result<(), SendError> {
         self.sent.lock().unwrap().push(mail);
         Ok(())
     }
@@ -74,6 +78,19 @@ struct Wer {
 
 async fn env() -> Env {
     let st = store::testdb::fresh().await;
+    st.mailserver_anlegen(
+        newsletter::mailserver::MANDANT,
+        &newsletter::mailserver::test_eingabe(
+            "Praxis",
+            "127.0.0.1",
+            1025,
+            "newsletter@example.test",
+        ),
+        &newsletter::schluessel::test_schluessel(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
         Utc.with_ymd_and_hms(2026, 12, 4, 10, 0, 0).unwrap(),
@@ -84,7 +101,7 @@ async fn env() -> Env {
         mailer: mail.clone(),
         public_url: PUBLIC.into(),
         consent_version: "2026-12".into(),
-        sender_name: "Beispielpraxis".into(),
+        schluessel: newsletter::schluessel::test_schluessel(),
         accent_color: "#0054a3".into(),
         texts: Texts::default(),
         trusted_proxies: TrustedProxies::parse("").unwrap(),
@@ -92,14 +109,8 @@ async fn env() -> Env {
         mail_limit_per_hour: 1000,
         clock: Arc::new(move || *n.lock().unwrap()),
         versand: Settings {
-            limits: Limits {
-                per_minute: 50,
-                per_hour: 500,
-                per_day: 2000,
-            },
             max_attempts: 3,
             public_url: PUBLIC.into(),
-            sender_name: "Beispielpraxis".into(),
             report_to: vec![],
         },
         mcp: None,
@@ -1240,7 +1251,8 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
     let s = e.get(Some(&w), "/verwaltung/api/einstellungen").await;
     let j = s.json();
     assert_eq!(j["absender"], "Beispielpraxis");
-    assert_eq!(j["grenzen"]["pro_stunde"], 500);
+    // Versandgrenzen stehen je Mailserver (Seite „Mailserver“), nicht mehr unter den Einstellungen.
+    assert!(j.get("grenzen").is_none(), "{j}");
     assert_eq!(j["texte"]["knopf"], "Anmelden");
     for verboten in ["passw", "smtp", "mysql", "database"] {
         assert!(

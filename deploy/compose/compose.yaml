@@ -21,7 +21,6 @@ services:
       DATABASE_URL: mysql://${MARIADB_USER:-newsletter}:${MARIADB_PASSWORD:?MARIADB_PASSWORD fehlt}@db:3306/${MARIADB_DATABASE:-newsletter}
       NEWSLETTER_LISTEN: 0.0.0.0:8080
       NEWSLETTER_PUBLIC_URL: ${NEWSLETTER_PUBLIC_URL:?NEWSLETTER_PUBLIC_URL fehlt}
-      NEWSLETTER_SENDER_NAME: ${NEWSLETTER_SENDER_NAME:-Beispielpraxis}
       NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-#0054a3}
       NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-2026-12}
       NEWSLETTER_TRUSTED_PROXIES: ${NEWSLETTER_TRUSTED_PROXIES:-}
@@ -29,15 +28,20 @@ services:
       NEWSLETTER_SIGNUP_HEADING: ${NEWSLETTER_SIGNUP_HEADING:-Newsletter}
       NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.}
       NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-Anmelden}
-      SMTP_HOST: ${SMTP_HOST:-mailpit}
-      SMTP_PORT: ${SMTP_PORT:-1025}
-      SMTP_TLS: ${SMTP_TLS:-required}
+      # Schlüssel für die Mailserver-Passwörter in der Datenbank (openssl rand -base64 32)
+      NEWSLETTER_ENCRYPTION_KEY: ${NEWSLETTER_ENCRYPTION_KEY:?NEWSLETTER_ENCRYPTION_KEY fehlt (openssl rand -base64 32)}
+      # Mailserver und Absender richtet man in der Verwaltung unter „Mailserver“ ein. Diese Werte übernimmt das
+      # Programm nur beim allerersten Start als Standard-Mailserver (Update vom alten Stand).
+      NEWSLETTER_SENDER_NAME: ${NEWSLETTER_SENDER_NAME:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_TLS: ${SMTP_TLS:-}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
-      SMTP_FROM: ${SMTP_FROM:?SMTP_FROM fehlt}
-      NEWSLETTER_SEND_PER_MINUTE: ${NEWSLETTER_SEND_PER_MINUTE:-10}
-      NEWSLETTER_SEND_PER_HOUR: ${NEWSLETTER_SEND_PER_HOUR:-60}
-      NEWSLETTER_SEND_PER_DAY: ${NEWSLETTER_SEND_PER_DAY:-500}
+      SMTP_FROM: ${SMTP_FROM:-}
+      NEWSLETTER_SEND_PER_MINUTE: ${NEWSLETTER_SEND_PER_MINUTE:-}
+      NEWSLETTER_SEND_PER_HOUR: ${NEWSLETTER_SEND_PER_HOUR:-}
+      NEWSLETTER_SEND_PER_DAY: ${NEWSLETTER_SEND_PER_DAY:-}
       NEWSLETTER_SEND_MAX_ATTEMPTS: ${NEWSLETTER_SEND_MAX_ATTEMPTS:-4}
       NEWSLETTER_SEND_POLL_MS: ${NEWSLETTER_SEND_POLL_MS:-5000}
       # Rückmeldung nach dem Versand und Bedienung durch den Assistenten (README, Abschnitt MCP)
@@ -83,8 +87,8 @@ services:
       start_period: 30s
 
   # NUR ZUM TESTEN: Mailpit fängt alle Mails ab und stellt nichts zu (Oberfläche auf Port 8025).
-  # Im Betrieb diesen Dienst entfernen und SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS auf den
-  # echten Postausgang setzen.
+  # In der Verwaltung unter „Mailserver“ als Server „mailpit“, Port 1025, Verschlüsselung „Keine“ eintragen.
+  # Im Betrieb diesen Dienst entfernen und dort den echten Postausgang eintragen.
   mailpit:
     image: axllent/mailpit
     restart: unless-stopped

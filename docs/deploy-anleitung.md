@@ -24,8 +24,8 @@ Es darf immer nur **eine Instanz** von `app` laufen.
 | Was | Wofür |
 |---|---|
 | Öffentliche Adresse mit DNS-Eintrag und TLS-Zertifikat | steht in jedem Bestätigungs- und Abmeldelink; nach dem ersten Versand nicht mehr ändern |
-| Postausgang: Host, Port, Zugang, Mengengrenzen, TLS-Art | Versand; dazu SPF und DKIM für die Absenderdomain |
-| Absenderadresse und Absendername | Kopf jeder Mail |
+| Postausgang: Host, Port, Zugang, Mengengrenzen, TLS-Art | Versand; dazu SPF und DKIM für die Absenderdomain. Wird in der Verwaltung unter „Mailserver“ eingetragen, nicht in `.env` |
+| Absenderadresse und Absendername | Kopf jeder Mail; je Mailserver in der Verwaltung |
 | Adresse für Test-Mails und für die Rückmeldung | Assistent und Bericht nach dem Versand |
 | Reverse-Proxy auf dem Server | TLS und echte Leser-IP |
 
@@ -44,6 +44,7 @@ cd /srv/newsletter
 ```sh
 cp .env.example .env && chmod 600 .env
 openssl rand -hex 24                             # je einmal für die beiden Datenbank-Passwörter
+openssl rand -base64 32                          # NEWSLETTER_ENCRYPTION_KEY (Mailserver-Passwörter)
 C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 ```
 
@@ -58,12 +59,10 @@ C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 | `MARIADB_DATABASE`, `MARIADB_USER` | | Datenbank und Nutzer |
 | `MARIADB_PASSWORD`, `MARIADB_ROOT_PASSWORD` | ja | nur Buchstaben und Ziffern |
 | `NEWSLETTER_PUBLIC_URL` | ja | öffentliche Adresse mit `https://`; nur Anfragen von diesem Ursprung werden angenommen |
-| `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_TOPIC`, `NEWSLETTER_CONSENT_VERSION` | | Name, Farbe, Texte, Stand des Einwilligungstexts |
+| `NEWSLETTER_ENCRYPTION_KEY` | ja | Schlüssel für die Mailserver-Passwörter in der Datenbank; neben die Sicherung legen (ohne ihn müssen die Passwörter neu eingegeben werden) |
+| `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_TOPIC`, `NEWSLETTER_CONSENT_VERSION` | | Farbe, Texte, Stand des Einwilligungstexts |
 | `NEWSLETTER_TRUSTED_PROXIES` | | Adresse, von der der Proxy beim Programm ankommt (Schritt 4) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | | Postausgang; für den Probelauf Mailpit aus dem Stack lassen (Swarm: `SMTP_PASS` als Secret) |
-| `SMTP_TLS` | | Probelauf mit Mailpit: `none`. Echtbetrieb: `required` (STARTTLS) oder `wrapper` (Port 465; unbedingt eintragen, sonst gilt `required`) |
-| `SMTP_FROM` | ja | Absenderadresse |
-| `NEWSLETTER_SEND_PER_MINUTE`, `_PER_HOUR`, `_PER_DAY` | | Grenzen des Postausgangs |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_FROM`, `NEWSLETTER_SENDER_NAME` | | Nur für den Probelauf: `mailpit`, `1025`, `none`, eine Absenderadresse unter `example.test` und ein Name. Beim ersten Start entsteht daraus einmalig der Mailserver „mailpit“ (Gruppe „Einmalige Übernahme“ in `.env.example`); danach gelten die Werte nicht mehr. Leer lassen = Mailserver gleich in der Verwaltung anlegen |
 | `NEWSLETTER_REPORT_TO` | | Rückmeldung nach dem Versand; leer = keine Mail |
 | `NEWSLETTER_MCP_TEST_ADDRESSES` | | Prüfadressen; ohne Eintrag keine Test-Mail und damit keine Freigabe |
 | `NEWSLETTER_MCP_IMPORT_DIR` | | Import-Ordner im Container; leer = Import über den Assistenten aus |
@@ -81,7 +80,8 @@ C logs app                                       # keine Fehler
 curl -i http://127.0.0.1:<NEWSLETTER_PORT>/ready     # 200
 ```
 
-Beim Start legt das Programm seine Tabellen selbst an. Die Oberfläche von Mailpit ist nur lokal erreichbar:
+Beim Start legt das Programm seine Tabellen selbst an und übernimmt einmalig den Mailserver aus `SMTP_*` (im
+Protokoll: „Mailserver aus der Umgebung übernommen“). Die Oberfläche von Mailpit ist nur lokal erreichbar:
 vom eigenen Rechner `ssh -L 8025:127.0.0.1:8025 <server>`, dann `http://127.0.0.1:8025`.
 
 ## 4. Reverse-Proxy
@@ -179,9 +179,11 @@ gibt es nicht. Passkeys brauchen `https://` und einen Namen; bei einer IP-Adress
 
 1. Probedaten verwerfen, solange noch keine echten Kontakte da sind. **Löscht die ganze Datenbank:**
    `C down -v`
-2. In `.env` `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_TLS`, `SMTP_FROM` und die
-   Mengengrenzen eintragen.
-3. Nur Programm und Datenbank starten (ohne Mailpit): `C up -d app db`
+2. Nur Programm und Datenbank starten (ohne Mailpit): `C up -d app db`. Die `SMTP_*`-Werte und
+   `NEWSLETTER_SENDER_NAME` aus `.env` entfernen; sie gelten ohnehin nicht mehr.
+3. In der Verwaltung unter „Mailserver“ den echten Postausgang anlegen (Server, Port, Verschlüsselung STARTTLS
+   oder TLS mit Port 465, Benutzer, Passwort, Absendername und -adresse, Grenzen), als Standard markieren und
+   „Test-Mail an mich“ schicken. Danach den Mailserver „mailpit“ löschen.
 4. Mit der eigenen Adresse anmelden, bestätigen, abmelden. Prüfen: Mail kommt an, nicht im Spam, in den
    Kopfzeilen SPF und DKIM „pass“.
 5. Eine Test-Mail über den Assistenten an die Prüfadresse. Erst danach importieren.
@@ -349,10 +351,11 @@ deploy/swarm/setup.sh --dry-run --tag sha-<kurz>   # fragt alles ab, zeigt .env,
 deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Secrets an, dann update.sh
 ```
 
-`setup.sh` fragt öffentliche Adresse, Absender, Postausgang, Prüfadressen, Host-Port (`NEWSLETTER_SWARM_PORT`),
-Netz des Proxys (`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank ab; Passwörter verdeckt. Daraus entstehen die
+`setup.sh` fragt nur die Technik ab: öffentliche Adresse, Prüfadressen, Host-Port (`NEWSLETTER_SWARM_PORT`),
+Netz des Proxys (`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank; Passwörter verdeckt. Daraus entstehen die
 `.env` im Projektordner und die Secrets `newsletter_database_url` (Passwort URL-kodiert, `?ssl-mode=required` bei
-`--db-tls an`, Standard), `newsletter_smtp_pass` sowie `newsletter_website_key` und `newsletter_turnstile_secret`
+`--db-tls an`, Standard), `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, neu erzeugt oder aus
+`--encryption-key-file`; nie löschen) sowie `newsletter_website_key` und `newsletter_turnstile_secret`
 (Website-Anbindung über die PHP-Bibliothek: Schlüssel aus `--website-key-file`, z. B. `openssl rand -hex 32`, und
 der geheime Turnstile-Schlüssel der Website aus `--turnstile-secret-file`; ohne beide eine leere Zeile, die
 Anbindung ist dann aus). Passwörter stehen nie in der `.env`. Danach zeigt es den
@@ -363,9 +366,7 @@ Ohne Rückfrage (alle Angaben als Optionen, Passwörter aus Dateien mit Modus 60
 
 ```sh
 deploy/swarm/setup.sh --yes --tag sha-<kurz> \
-  --public-url https://newsletter.example.test --sender-name "Beispielpraxis" \
-  --smtp-from newsletter@example.test --smtp-host smtp.example.test --smtp-user newsletter@example.test \
-  --smtp-password-file /root/newsletter-smtp-pw --report-to pruefer@example.test \
+  --public-url https://newsletter.example.test --report-to pruefer@example.test \
   --test-addresses pruefer@example.test --port 38090 --trusted-proxies 10.0.0.0/24 \
   --db-host db.example.test --db-password-file /root/newsletter-db-pw \
   --website-key-file /root/newsletter-website-key --turnstile-secret-file /root/newsletter-turnstile \
@@ -373,23 +374,33 @@ deploy/swarm/setup.sh --yes --tag sha-<kurz> \
 ```
 
 `--admin-email`/`--admin-name` legen nach dem Ausrollen den ersten Verwalter an (Einrichtungslink für einen
-Passkey, 60 Minuten gültig); ohne sie nennt `setup.sh` den Befehl als nächsten Schritt.
+Passkey, 60 Minuten gültig); ohne sie nennt `setup.sh` den Befehl als nächsten Schritt. Dieser Verwalter legt
+danach in der Verwaltung unter „Mailserver“ den Postausgang mit Absender an und schickt „Test-Mail an mich“; bis
+dahin gehen keine Mails hinaus.
 
 Handweg (gleiches Ergebnis, nur wenn `setup.sh` nicht passt):
 
 ```sh
 cp .env.example .env && chmod 600 .env       # Werte setzen; Werte mit Leerzeichen in Anführungszeichen
 printf '%s' 'mysql://newsletter:<passwort>@<db-host>:3306/newsletter' | docker secret create newsletter_database_url -
-printf '%s' '<smtp-passwort>' | docker secret create newsletter_smtp_pass -
+openssl rand -base64 32 | tr -d '\n' | docker secret create newsletter_encryption_key -
 docker secret create newsletter_website_key /root/newsletter-website-key        # ohne Website-Anbindung: printf '\n' | … -
 docker secret create newsletter_turnstile_secret /root/newsletter-turnstile     # ebenso
 deploy/swarm/settings.sh --check
 deploy/swarm/update.sh --dry-run --tag sha-<kurz> && deploy/swarm/update.sh --tag sha-<kurz>
 ```
 
-Für den Probelauf ohne echten Versand den Postausgang auf einen Mailpit zeigen lassen (`--smtp-host <mailpit>
---smtp-port 1025 --smtp-tls none`, ohne Benutzer) und erst nach Schritt 5 („Durchklicken“) auf den echten
-Postausgang umstellen (Schritt 7, Werte mit `settings.sh`, siehe „Einstellungen ändern“).
+Für den Probelauf ohne echten Versand in der Verwaltung zuerst einen Mailserver auf einen Mailpit anlegen (Server
+des Mailpits, Port 1025, Verschlüsselung „Keine“, ohne Benutzer) und erst nach Schritt 5 („Durchklicken“) den
+echten Postausgang als weiteren Mailserver anlegen, zum Standard machen und den Mailpit löschen (Schritt 7).
+
+**Bestehende Installation (vor den Mailservern):** Das nächste `update.sh` legt den fehlenden Schlüssel
+`newsletter_encryption_key` an; der erste Start übernimmt `SMTP_*`, Absender und Grenzen aus `.env` einmalig als
+Standard-Mailserver. Das Passwort aus `newsletter_smtp_pass` bindet der Stack nicht mehr ein: es in der Verwaltung
+unter „Mailserver“ → „Bearbeiten“ eintragen (die Karte zeigt „Passwort fehlt“) und „Test-Mail an mich“ schicken.
+Erst wenn die Test-Mail angekommen ist, `newsletter_smtp_pass` löschen und die `SMTP_*`-Werte aus `.env` entfernen
+(`settings.sh`). Rückweg über diese Fassung hinweg: alten Checkout von `deploy` und `update.sh --rollback`; dafür
+`newsletter_smtp_pass` bis dahin stehen lassen.
 
 Der Tag ist immer fest: `sha-<kurz>` (jeder Stand von `main`) oder ein Release `1.2.3`. Ohne `--tag` nimmt
 `update.sh` den Build hinter `latest` und schreibt dessen `sha-<kurz>` in `.env`.
@@ -412,7 +423,7 @@ mit `update.sh --redeploy`, Update, Rückweg. Die CI fährt ihn bei jedem Push.
 ```sh
 cd /srv/newsletter
 deploy/swarm/settings.sh                            # Menü (whiptail): Gruppen, Prüfen, Speichern, Anwenden
-deploy/swarm/settings.sh --set SMTP_HOST=smtp.example.test --set SMTP_TLS=required   # ohne Menü
+deploy/swarm/settings.sh --set NEWSLETTER_REPORT_TO=pruefer@example.test   # ohne Menü
 deploy/swarm/settings.sh --check                    # gesamte .env prüfen
 deploy/swarm/update.sh --redeploy --dry-run         # zeigt, was ausgerollt würde
 deploy/swarm/update.sh --redeploy                   # gleicher Stand, neue Werte, rollierend, ohne Migration
