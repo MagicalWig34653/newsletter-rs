@@ -54,7 +54,8 @@
 
   let liste = $state<Mailserver[] | null>(null);
   let fehler = $state<string | null>(null);
-  let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+  /** Rückmeldung; mit `bei` steht sie an der Karte dieses Mailservers, sonst über der Liste. */
+  let meldung = $state<{ art: 'ok' | 'fehler'; text: string; bei?: number } | null>(null);
   let laeuft = $state(false);
   let testLaeuft = $state<number | null>(null);
 
@@ -134,8 +135,21 @@
     testLaeuft = null;
     meldung =
       r.status === 200
-        ? { art: 'ok', text: `Die Test-Mail über „${m.bezeichnung}“ ist an ${r.daten.an} unterwegs. Kommt sie an, ist alles richtig eingerichtet.` }
-        : { art: 'fehler', text: `Test-Mail über „${m.bezeichnung}“ hat nicht geklappt: ${r.fehler}` };
+        ? { art: 'ok', bei: m.id, text: `Die Test-Mail über „${m.bezeichnung}“ ist an ${r.daten.an} unterwegs. Kommt sie an, ist alles richtig eingerichtet.` }
+        : { art: 'fehler', bei: m.id, text: `Test-Mail über „${m.bezeichnung}“ hat nicht geklappt: ${r.fehler}` };
+  }
+
+  async function zumStandard(m: Mailserver) {
+    laeuft = true;
+    meldung = null;
+    const r = await anfrage('POST', `mailserver/${m.id}/standard`);
+    // Erst die Liste neu laden, dann melden: so passen Meldung, Kennzeichen und Löschsperre zusammen.
+    await laden();
+    laeuft = false;
+    meldung =
+      r.status === 200
+        ? { art: 'ok', bei: m.id, text: `„${m.bezeichnung}“ ist jetzt der Standard. Neue Newsletter und alle Bestätigungs-Mails gehen darüber.` }
+        : { art: 'fehler', bei: m.id, text: r.fehler ?? '' };
   }
 
   async function loeschen(m: Mailserver) {
@@ -150,7 +164,7 @@
   /** Warum ein Mailserver nicht gelöscht werden kann, oder null. */
   function loeschSperre(m: Mailserver): string | null {
     if ((liste ?? []).length <= 1) return 'Es ist der einzige Mailserver; ohne ihn gehen keine Mails hinaus.';
-    if (m.standard) return 'Er ist der Standard. Machen Sie zuerst einen anderen zum Standard.';
+    if (m.standard) return 'Er ist der Standard. Machen Sie zuerst über „Zum Standard machen“ einen anderen zum Standard.';
     if (m.in_benutzung > 0) return `Er ist für ${m.in_benutzung === 1 ? 'einen Newsletter' : `${zahl(m.in_benutzung)} Newsletter`} eingeplant, der noch nicht fertig ist.`;
     return null;
   }
@@ -164,7 +178,7 @@
   {/snippet}
 </Kopf>
 
-{#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
+{#if meldung && meldung.bei === undefined}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
 {#if fehler}
   <Meldung>{fehler}</Meldung>
@@ -206,12 +220,17 @@
             <Send size={14} aria-hidden="true" />{testLaeuft === m.id ? 'Wird geschickt …' : 'Test-Mail an mich'}
           </Button>
           <Button variant="outline" size="sm" onclick={() => bearbeiten(m)} aria-label="{m.bezeichnung} bearbeiten">Bearbeiten</Button>
+          {#if !m.standard}
+            <Button variant="outline" size="sm" disabled={laeuft} onclick={() => zumStandard(m)} aria-label="{m.bezeichnung} zum Standard machen">Zum Standard machen</Button>
+          {/if}
           {#if sperre}
-            <Button variant="destructive" size="sm" disabled aria-label="{m.bezeichnung} löschen" aria-describedby="loesch-grund-{m.id}">Löschen</Button>
+            <Button variant="outline" size="sm" disabled aria-label="{m.bezeichnung} löschen" aria-describedby="loesch-grund-{m.id}">Löschen</Button>
           {:else}
             <Button variant="destructive" size="sm" onclick={() => (loeschFrage = m)} aria-label="{m.bezeichnung} löschen">Löschen</Button>
           {/if}
         </div>
+        <!-- Ergebnis von Test-Mail und Standard-Wechsel direkt unter den Knöpfen (Konzept §7). -->
+        {#if meldung && meldung.bei === m.id}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
         {#if sperre}<p id="loesch-grund-{m.id}" class="m-0 text-xs text-muted-foreground">Löschen nicht möglich: {sperre}</p>{/if}
       </li>
     {/each}
@@ -272,7 +291,7 @@
         </div>
       </fieldset>
       {#if bearbeitet?.standard}
-        <p class="m-0 text-sm text-muted-foreground">Dies ist der Standard. Um das zu ändern, machen Sie einen anderen Mailserver zum Standard.</p>
+        <p class="m-0 text-sm text-muted-foreground">Dies ist der Standard. Um das zu ändern, machen Sie in der Liste einen anderen Mailserver über „Zum Standard machen“ zum Standard.</p>
       {:else}
         <label class="flex items-center gap-2.5 text-sm">
           <input type="checkbox" class="size-4 accent-[var(--color-brand)]" bind:checked={f.standard} disabled={!bearbeitet && (liste ?? []).length === 0} />
@@ -280,7 +299,8 @@
         </label>
       {/if}
       {#if formFehler}<Meldung>{formFehler}</Meldung>{/if}
-      <Dialog.Footer>
+      <!-- Bleibt beim Scrollen unten sichtbar, damit „Speichern“ auch auf kleinen Bildschirmen erreichbar ist. -->
+      <Dialog.Footer class="sticky bottom-0 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
         <Button type="button" variant="outline" onclick={() => (offen = false)}>Abbrechen</Button>
         <Button type="submit" disabled={laeuft}>{bearbeitet ? 'Speichern' : 'Anlegen'}</Button>
       </Dialog.Footer>

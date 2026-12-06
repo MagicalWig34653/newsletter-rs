@@ -3515,3 +3515,67 @@ async fn ms_rechte() {
         "nichts verändert"
     );
 }
+
+/// An jeder Karte ohne Standard: „Zum Standard machen“. Danach ist genau dieser der Standard, der alte nicht mehr;
+/// ohne das Recht „Mailserver einrichten“ 403, unbekannte Nummer 404.
+#[tokio::test]
+async fn ms_zum_standard_machen() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let pflege = app.verwalter(&["Adresspflege"]).await;
+    let (_, l) = app.v_get(&chef, "mailserver").await;
+    let alt = l["mailserver"][0]["id"].as_u64().unwrap();
+    let (s, neu) = app
+        .v_post(
+            &chef,
+            "mailserver",
+            app.ms_eingabe("Verein", "verein@example.test", false),
+        )
+        .await;
+    assert_eq!(s, 200, "{neu}");
+    let neu = neu["id"].as_u64().unwrap();
+
+    let (s, j) = app
+        .v_post(&pflege, &format!("mailserver/{neu}/standard"), json!({}))
+        .await;
+    assert_eq!(s, 403, "{j}");
+    let (s, j) = app
+        .v_post(&chef, "mailserver/999999/standard", json!({}))
+        .await;
+    assert_eq!(s, 404, "{j}");
+
+    let (s, j) = app
+        .v_post(&chef, &format!("mailserver/{neu}/standard"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{j}");
+    let liste = app.store.mailserver_liste(1).await.unwrap();
+    let standard: Vec<u64> = liste.iter().filter(|m| m.standard).map(|m| m.id).collect();
+    assert_eq!(standard, vec![neu], "{liste:?}");
+    // Der alte ist jetzt löschbar, der neue Standard nicht.
+    let (s, _) = app
+        .v_post(&chef, &format!("mailserver/{neu}/loeschen"), json!({}))
+        .await;
+    assert_eq!(s, 409);
+    let (s, j) = app
+        .v_post(&chef, &format!("mailserver/{alt}/loeschen"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{j}");
+    // Zweimal hintereinander schadet nicht.
+    let (s, _) = app
+        .v_post(&chef, &format!("mailserver/{neu}/standard"), json!({}))
+        .await;
+    assert_eq!(s, 200);
+}
+
+/// Ohne Mailserver steht im Seitenkopf trotzdem ein Name (sonst wäre das Logo leer): „Newsletter“.
+#[tokio::test]
+async fn ms_ohne_mailserver_hat_der_kopf_einen_namen() {
+    let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let (s, j) = app.v_get(&w, "sitzung").await;
+    assert_eq!(s, 200, "{j}");
+    assert_eq!(j["absender"], "Newsletter", "{j}");
+    let (s, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(s, 200);
+    assert_eq!(l["mailserver"], json!([]));
+}

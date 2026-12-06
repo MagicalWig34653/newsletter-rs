@@ -137,6 +137,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(mailserver_loeschen),
         )
         .route(
+            "/verwaltung/api/mailserver/{id}/standard",
+            post(mailserver_zum_standard),
+        )
+        .route(
             "/verwaltung/api/mailserver/{id}/test",
             post(mailserver_test),
         )
@@ -322,7 +326,8 @@ async fn sitzung_json(a: &App, s: &Sitzung) -> Value {
         "rechte": s.rechte,
         "rechte_namen": benutzer::rechte_namen(Some(&s.rechte)),
         "csrf": s.csrf,
-        "absender": a.absender_name().await,
+        // Ohne Mailserver gibt es noch keinen Absender; der Kopf der Verwaltung braucht trotzdem einen Namen.
+        "absender": Some(a.absender_name().await).filter(|n| !n.is_empty()).unwrap_or_else(|| "Newsletter".into()),
     })
 }
 
@@ -1872,6 +1877,24 @@ async fn mailserver_loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
             ok(json!({"ergebnis": "geloescht"}))
         }
         Err(e) => store_fehler("Mailserver löschen", e),
+    }
+}
+
+async fn mailserver_zum_standard(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    match a.o.store.mailserver_zum_standard(id).await {
+        Ok(m) => {
+            log(
+                &a,
+                &s,
+                "mailserver.standard",
+                ("mailserver", Some(id)),
+                &m.bezeichnung,
+            )
+            .await;
+            ok(json!({"ergebnis": "standard"}))
+        }
+        Err(e) => store_fehler("Standard-Mailserver festlegen", e),
     }
 }
 

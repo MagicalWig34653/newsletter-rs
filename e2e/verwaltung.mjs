@@ -431,6 +431,13 @@ assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} lösche
 
 await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
 let msDlg = p.getByRole('dialog');
+// Der Dialog ist länger als der Bildschirm: „Anlegen“ bleibt trotzdem ohne Scrollen sichtbar (Desktop und Handy).
+for (const groesse of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  await p.setViewportSize(groesse);
+  const knopf = await msDlg.getByRole('button', { name: 'Anlegen' }).boundingBox();
+  assert.ok(knopf && knopf.y >= 0 && knopf.y + knopf.height <= groesse.height, `„Anlegen“ außerhalb des Bildschirms bei ${groesse.width}: ${JSON.stringify(knopf)}`);
+}
+await p.setViewportSize({ width: 1280, height: 800 });
 await msDlg.getByLabel('Bezeichnung').fill('Verein');
 await msDlg.getByLabel('Name', { exact: true }).fill('Verein am Beispielweg');
 await msDlg.getByLabel('E-Mail-Adresse').fill('verein@example.test');
@@ -443,6 +450,18 @@ await p.getByRole('button', { name: 'Test-Mail über Verein an mich schicken' })
 await p.getByText('Die Test-Mail über „Verein“ ist an').waitFor();
 const msMail = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test"`)}`)).json();
 assert.ok(msMail.messages?.length >= 1, 'Test-Mail über „Verein“ nicht in Mailpit');
+
+// Standard wechseln direkt an der Karte; die Löschsperre nennt diesen Weg. Danach per Tastatur zurück.
+const msAlt = msListe[0].bezeichnung;
+await p.getByText('Er ist der Standard. Machen Sie zuerst über „Zum Standard machen“ einen anderen zum Standard.').waitFor();
+await p.getByRole('button', { name: 'Verein zum Standard machen' }).click();
+await p.getByText('„Verein“ ist jetzt der Standard. Neue Newsletter und alle Bestätigungs-Mails gehen darüber.').waitFor();
+assert.ok(await p.getByRole('button', { name: 'Verein löschen' }).isDisabled(), 'neuer Standard löschbar');
+assert.ok(await p.getByRole('button', { name: `${msAlt} löschen` }).isEnabled(), 'alter Standard weiter gesperrt');
+assert.equal(await p.getByRole('button', { name: 'Verein zum Standard machen' }).count(), 0, 'Knopf am Standard');
+await p.getByRole('button', { name: `${msAlt} zum Standard machen` }).focus();
+await p.keyboard.press('Enter');
+await p.getByText(`„${msAlt}“ ist jetzt der Standard.`).waitFor();
 
 // Ein Mailserver, der nicht antwortet: die Test-Mail sagt verständlich warum; danach löschen.
 await p.getByRole('button', { name: 'Mailserver anlegen' }).click();

@@ -436,6 +436,22 @@ impl Store {
         Ok(())
     }
 
+    /// Macht einen Mailserver zum Standard des Mandanten; der bisherige verliert ihn.
+    pub async fn mailserver_zum_standard(&self, id: u64) -> Result<Mailserver, StoreError> {
+        let m = self.mailserver(id).await?;
+        let mut tx = self.pool().begin().await?;
+        sqlx::query("UPDATE mailserver SET standard = NULL WHERE mandant_id = ?")
+            .bind(m.mandant_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE mailserver SET standard = 1 WHERE id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(m)
+    }
+
     /// Löscht einen Mailserver; nicht den Standard (und damit nie den letzten) und keinen, über den noch ein
     /// Newsletter verschickt wird. Fertige Newsletter verlieren nur den Verweis.
     pub async fn mailserver_loeschen(&self, id: u64) -> Result<Mailserver, StoreError> {
