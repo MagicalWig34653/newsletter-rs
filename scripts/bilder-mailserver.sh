@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Screenshots der Mailserver-Seite nach docs/bilder/mailserver/ (hell/dunkel, 1280 und 390 Pixel breit):
-# leer, Liste, Bearbeiten, Test-Mail ok, Test-Mail fehlgeschlagen, ohne Recht, Wahl im Newsletter.
+# leer, Liste, Bearbeiten (oben und unten), Test-Mail ok und fehlgeschlagen, Löschen-Rückfrage, Standard gewechselt,
+# ohne Recht, Wahl im Newsletter, Passwort fehlt, Passwort nicht lesbar (Neustart mit anderem Schlüssel).
 # Startet das Programm ohne Übernahme aus der Umgebung (leere Liste), mit eigener MariaDB und eigenem Mailpit
 # (nur Testdaten unter example.test) und räumt danach nur diese Container ab. make bilder-mailserver baut vorher die Oberfläche.
 set -euo pipefail
@@ -34,9 +35,18 @@ echo "Screenshots nach $OUT …"
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK \
   node "$ROOT/scripts/bilder-mailserver.mjs" || { tail -40 "$TMP/app.log"; exit 1; }
 
+# Neustart mit einem anderen Schlüssel: die gespeicherten Passwörter lassen sich nicht mehr lesen.
+kill "$APP_PID"; wait "$APP_PID" 2>/dev/null || true
+TEST_SCHLUESSEL=$(printf '%s' 'fedcba9876543210fedcba9876543210' | base64)
+app_start "$ROOT/target/debug/newsletter" "$TMP/app2.log" NEWSLETTER_TRUSTED_PROXIES=127.0.0.1,::1
+VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef2@example.test --name "Clara Chef")
+PHASE=unlesbar BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK \
+  node "$ROOT/scripts/bilder-mailserver.mjs" || { tail -40 "$TMP/app2.log"; exit 1; }
+
 # Prüfliste: jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein.
 fehlt=0
-for n in leer liste bearbeiten test-erfolg test-fehler ohne-recht newsletter-wahl; do
+for n in leer liste bearbeiten bearbeiten-unten test-erfolg test-fehler loeschen-rueckfrage standard-gewechselt \
+  ohne-recht newsletter-wahl passwort-fehlt passwort-unlesbar; do
   for modus in hell dunkel; do
     for f in "$OUT/mailserver-$n-$modus.png" "$OUT/mailserver-$n-$modus-handy.png"; do
       [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }

@@ -4,7 +4,7 @@ import { chromium } from './node_modules/playwright/index.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-const { BASE, MAILPIT_API: API, SMTP_ADDR, OUT, VERWALTER_LINK } = process.env;
+const { BASE, MAILPIT_API: API, SMTP_ADDR, OUT, VERWALTER_LINK, PHASE } = process.env;
 mkdirSync(OUT, { recursive: true });
 const geraete = { desktop: { width: 1280, height: 800 }, handy: { width: 390, height: 844 } };
 const modi = { hell: 'light', dunkel: 'dark' };
@@ -43,7 +43,7 @@ async function einrichten(url, geraet) {
   return ctx;
 }
 
-const chef = await einrichten(VERWALTER_LINK, 'Büro-PC');
+const chef = await einrichten(VERWALTER_LINK, PHASE === 'unlesbar' ? 'Laptop' : 'Büro-PC');
 const zustand = await chef.storageState();
 const rq = chef.request;
 const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
@@ -96,6 +96,19 @@ const geh = async (p, pfad, titel) => {
 };
 const alle = Object.keys(modi).flatMap((modus) => Object.keys(geraete).map((geraet) => [modus, geraet]));
 
+// Zweite Phase (nach Neustart mit einem anderen Schlüssel): gespeicherte Passwörter lassen sich nicht mehr lesen.
+if (PHASE === 'unlesbar') {
+  for (const [modus, geraet] of alle) {
+    const p = await kontext(modus, geraet, zustand);
+    await geh(p, '/mailserver', 'Mailserver');
+    await p.getByText('Altes Postfach').first().waitFor();
+    await bild(p, 'passwort-unlesbar', modus, geraet);
+    await p.context().close();
+  }
+  await browser.close();
+  process.exit(0);
+}
+
 // 1) Noch kein Mailserver.
 for (const [modus, geraet] of alle) {
   const p = await kontext(modus, geraet, zustand);
@@ -117,6 +130,15 @@ await post('mailserver', eingabe({
 await post('benutzer', { name: 'Paula Pflege', email: PAULA, gruppen: ['Adresspflege'] });
 const einladung = (await mail(PAULA, 'Zugang')).match(/https?:\/\/\S+\/verwaltung\/einrichten\?token=[A-Za-z0-9_%-]+/)[0];
 const zustandPaula = await (await einrichten(einladung, 'Empfang')).storageState();
+// Drei bestätigte Empfänger, damit der Newsletter nicht „an 0“ geht.
+const link = (text) => text.match(/https?:\/\/\S+\/bestaetigen\?token=[A-Za-z0-9_%-]+/)[0];
+for (const [i, email] of ['anna.beispiel@example.test', 'bernd.beispiel@example.test', 'carla.beispiel@example.test'].entries()) {
+  const kopf = { 'X-Forwarded-For': `198.51.100.${i + 10}`, Origin: BASE };
+  await rq.post(`${BASE}/api/anmelden`, { data: { email, einwilligung: true, quelle: 'website' }, headers: kopf });
+  const token = new URL(link(await mail(email, 'Bitte bestätigen Sie'))).searchParams.get('token');
+  const b = await rq.post(`${BASE}/api/bestaetigen`, { data: { token }, headers: kopf });
+  if (!b.ok()) throw new Error(`bestätigen ${email}: ${b.status()}`);
+}
 const entwurf = await post('versaende', { betreff: 'Neues aus dem Förderverein', text: 'Guten Tag,\n\nder Förderverein lädt zum Sommerfest ein.' });
 
 for (const [modus, geraet] of alle) {
@@ -127,6 +149,10 @@ for (const [modus, geraet] of alle) {
   await p.getByRole('button', { name: 'Altes Postfach bearbeiten' }).click();
   await p.getByRole('dialog').waitFor();
   await bild(p, 'bearbeiten', modus, geraet, false);
+  // Untere Hälfte: Passwort gespeichert, Grenzen, Standard-Kästchen und die Knopfleiste.
+  await p.locator('[data-slot="dialog-content"]').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await p.getByText('Leer lassen, um es zu behalten.').waitFor();
+  await bild(p, 'bearbeiten-unten', modus, geraet, false);
   await p.keyboard.press('Escape');
   await p.getByRole('dialog').waitFor({ state: 'detached' });
   await p.getByRole('button', { name: 'Test-Mail über Praxis-Postfach an mich schicken' }).click();
@@ -135,6 +161,16 @@ for (const [modus, geraet] of alle) {
   await p.getByRole('button', { name: 'Test-Mail über Altes Postfach an mich schicken' }).click();
   await p.getByText('Test-Mail über „Altes Postfach“ hat nicht geklappt').waitFor({ timeout: 60_000 });
   await bild(p, 'test-fehler', modus, geraet);
+  await p.getByRole('button', { name: 'Altes Postfach löschen' }).click();
+  await p.getByRole('dialog').waitFor();
+  await bild(p, 'loeschen-rueckfrage', modus, geraet, false);
+  await p.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click();
+  await p.getByRole('dialog').waitFor({ state: 'detached' });
+  await p.getByRole('button', { name: 'Altes Postfach zum Standard machen' }).click();
+  await p.getByText('„Altes Postfach“ ist jetzt der Standard.').waitFor();
+  await bild(p, 'standard-gewechselt', modus, geraet);
+  await p.getByRole('button', { name: 'Praxis-Postfach zum Standard machen' }).click();
+  await p.getByText('„Praxis-Postfach“ ist jetzt der Standard.').waitFor();
   await geh(p, `/versaende/${entwurf.id}`, 'Neues aus dem Förderverein');
   await p.getByLabel('Versenden über').waitFor();
   await p.getByLabel('Versenden über').scrollIntoViewIfNeeded();
@@ -145,6 +181,19 @@ for (const [modus, geraet] of alle) {
   await geh(pp, '/mailserver', 'Nicht freigegeben');
   await bild(pp, 'ohne-recht', modus, geraet);
   await pp.context().close();
+}
+
+// Ein dritter Mailserver mit Benutzername, aber noch ohne Passwort.
+await post('mailserver', eingabe({
+  bezeichnung: 'Neues Postfach', host: 'smtp.example.test', port: 587, tls: 'required', benutzer: 'neu@example.test',
+  absender_name: 'Praxis am Beispielweg', absender_adresse: 'neu@example.test',
+}));
+for (const [modus, geraet] of alle) {
+  const p = await kontext(modus, geraet, zustand);
+  await geh(p, '/mailserver', 'Mailserver');
+  await p.getByText('Passwort fehlt – bitte über „Bearbeiten“ eintragen.').waitFor();
+  await bild(p, 'passwort-fehlt', modus, geraet);
+  await p.context().close();
 }
 
 await browser.close();
