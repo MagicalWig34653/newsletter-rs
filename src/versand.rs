@@ -63,7 +63,7 @@ pub struct Settings {
     /// Höchstzahl der Versuche je Sendung bei vorübergehenden Fehlern.
     pub max_attempts: u32,
     pub public_url: String,
-    pub sender_name: String,
+    pub sender_name: crate::absender::Absender,
     /// Empfänger der Rückmeldung, sobald ein Newsletter fertig verschickt ist.
     pub report_to: Vec<String>,
 }
@@ -493,7 +493,7 @@ pub async fn send_test(
         confirm_expires_at: None,
         unsubscribe_token: Some("test".into()),
     };
-    let mut m = crate::mailer::campaign_mail(&s.sender_name, &c, &probe, &s.public_url);
+    let mut m = crate::mailer::campaign_mail(&s.sender_name.get(), &c, &probe, &s.public_url);
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
     let folge = if empfaenger == 0 {
@@ -777,7 +777,8 @@ async fn pass(
                 c
             }
         };
-        let mail = crate::mailer::campaign_mail(&s.sender_name, &campaign, &contact, &s.public_url);
+        let mail =
+            crate::mailer::campaign_mail(&s.sender_name.get(), &campaign, &contact, &s.public_url);
         let attempt = attempts + 1;
         let q = match mailer.send(mail).await {
             Ok(()) => {
@@ -831,7 +832,7 @@ async fn pass(
         let bericht = store.report(cid).await?;
         for to in &s.report_to {
             if let Err(e) = mailer
-                .send(report_mail(&s.sender_name, to, &c, &bericht))
+                .send(report_mail(&s.sender_name.get(), to, &c, &bericht))
                 .await
             {
                 tracing::warn!("Rückmeldung zu Newsletter {cid} an {to}: {e}");

@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { anfrage, fassung, oderStrich, zahl } from '../api.svelte';
+  import { Button } from '$lib/components/ui/button';
+  import { Input } from '$lib/components/ui/input';
+  import { anfrage, app, fassung, oderStrich, zahl } from '../api.svelte';
+  import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
@@ -18,16 +21,39 @@
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
 
+  let name = $state('');
+  let nameFehler = $state<string | null>(null);
+  let gespeichert = $state(false);
+  let laeuft = $state(false);
+  const darfAendern = $derived(app.darf('einstellungen.aendern'));
+
   onMount(async () => {
     const r = await anfrage<Daten>('GET', 'einstellungen');
-    if (r.status === 200) d = r.daten;
-    else fehler = r.fehler;
+    if (r.status === 200) {
+      d = r.daten;
+      name = r.daten.absender;
+    } else fehler = r.fehler;
   });
+
+  async function absenderSpeichern(e: SubmitEvent) {
+    e.preventDefault();
+    laeuft = true;
+    nameFehler = null;
+    gespeichert = false;
+    const r = await anfrage<{ absender: string }>('POST', 'einstellungen/absender', { name });
+    laeuft = false;
+    if (r.status === 200 && d) {
+      d.absender = r.daten.absender;
+      name = r.daten.absender;
+      if (app.sitzung) app.sitzung.absender = r.daten.absender;
+      gespeichert = true;
+    } else nameFehler = r.fehler;
+  }
 
   const grenze = (n: number) => (n > 0 ? zahl(n) : 'ohne Grenze');
 </script>
 
-<Kopf titel="Einstellungen" text="Nur zum Ansehen. Geändert wird in der Konfiguration des Servers; Zugangsdaten erscheinen hier nie." />
+<Kopf titel="Einstellungen" text="Den Absendernamen ändern Sie hier. Alles Übrige steht in der Konfiguration des Servers; Zugangsdaten erscheinen hier nie." />
 
 {#if fehler}
   <Meldung>{fehler}</Meldung>
@@ -37,8 +63,19 @@
   <div class="grid gap-4 lg:grid-cols-2">
     <section class="rounded-xl border p-5" aria-labelledby="absender">
       <h2 id="absender" class="text-base">Absender und Darstellung</h2>
+      {#if darfAendern}
+        <form class="mb-4 grid gap-3" onsubmit={absenderSpeichern} novalidate>
+          <Feld id="absender-name" titel="Absendername" hinweis="So erscheint der Name im Postfach der Empfänger, vor der Absenderadresse. Gilt sofort für alle weiteren Mails." fehler={nameFehler}>
+            <Input id="absender-name" autocomplete="off" maxlength={80} bind:value={name} oninput={() => (gespeichert = false)} />
+          </Feld>
+          <div class="flex items-center gap-3">
+            <Button type="submit" disabled={laeuft || !name.trim() || name.trim() === d.absender}>Speichern</Button>
+            {#if gespeichert}<span class="text-sm text-muted-foreground" role="status">Gespeichert.</span>{/if}
+          </div>
+        </form>
+      {/if}
       <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-        <dt class="text-muted-foreground">Absender</dt><dd class="m-0">{oderStrich(d.absender)}</dd>
+        {#if !darfAendern}<dt class="text-muted-foreground">Absender</dt><dd class="m-0">{oderStrich(d.absender)}</dd>{/if}
         <dt class="text-muted-foreground">Öffentliche Adresse</dt><dd class="m-0 break-all">{d.oeffentliche_adresse}</dd>
         <dt class="text-muted-foreground">Akzentfarbe</dt>
         <dd class="m-0 flex items-center gap-2"><span class="inline-block size-4 rounded border bg-brand" aria-hidden="true"></span><span>Farbcode {d.akzentfarbe}</span></dd>

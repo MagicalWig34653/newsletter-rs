@@ -1,3 +1,4 @@
+use newsletter::absender::Absender;
 use newsletter::config::Config;
 use newsletter::mailer::SmtpMailer;
 use newsletter::store::Store;
@@ -23,7 +24,7 @@ async fn main() {
 
 type Fehler = Box<dyn std::error::Error>;
 
-fn versand_settings(cfg: &Config) -> versand::Settings {
+fn versand_settings(cfg: &Config, absender: &Absender) -> versand::Settings {
     versand::Settings {
         limits: versand::Limits {
             per_minute: cfg.sending.per_minute,
@@ -32,7 +33,7 @@ fn versand_settings(cfg: &Config) -> versand::Settings {
         },
         max_attempts: cfg.sending.max_attempts,
         public_url: cfg.public_url.clone(),
-        sender_name: cfg.sender_name.clone(),
+        sender_name: absender.clone(),
         report_to: newsletter::mcp::adressliste(
             &std::env::var("NEWSLETTER_REPORT_TO").unwrap_or_default(),
         ),
@@ -89,17 +90,18 @@ async fn run() -> Result<(), Fehler> {
         }
         s
     };
+    let absender = Absender::laden_nachsichtig(&cfg.sender_name, &store).await;
     let mailer: Arc<dyn newsletter::mailer::Mailer> =
-        Arc::new(SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?);
+        Arc::new(SmtpMailer::new(&cfg.smtp, &absender)?);
     versand::spawn(
         store.clone(),
         mailer.clone(),
-        versand_settings(&cfg),
+        versand_settings(&cfg, &absender),
         std::time::Duration::from_millis(cfg.sending.poll_ms),
     );
     let mcp = cfg
         .mcp_http
-        .then(|| mcp_server(&cfg, store.clone(), mailer.clone()))
+        .then(|| mcp_server(&cfg, &absender, store.clone(), mailer.clone()))
         .transpose()?
         .map(Arc::new);
     if mcp.is_some() {
@@ -120,7 +122,7 @@ async fn run() -> Result<(), Fehler> {
         mailer,
         public_url: cfg.public_url.clone(),
         consent_version: cfg.consent_version.clone(),
-        sender_name: cfg.sender_name.clone(),
+        sender_name: absender.clone(),
         accent_color: cfg.accent_color.clone(),
         texts: cfg.texts.clone(),
         trusted_proxies: cfg.trusted_proxies.clone(),
@@ -128,7 +130,7 @@ async fn run() -> Result<(), Fehler> {
         mail_limit_per_hour: 200,
         clock: Arc::new(chrono::Utc::now),
         mcp,
-        versand: versand_settings(&cfg),
+        versand: versand_settings(&cfg, &absender),
         passkey: cfg.passkey.clone(),
         website: cfg.website.clone(),
     });
@@ -190,8 +192,16 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         }
         Some("test") => {
             let to = args.get(2).ok_or(format!("Adresse fehlt\n{HILFE}"))?;
-            let mailer = SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?;
-            versand::send_test(&store, &mailer, &versand_settings(cfg), id(1)?, to).await?;
+            let absender = Absender::laden(&cfg.sender_name, &store).await?;
+            let mailer = SmtpMailer::new(&cfg.smtp, &absender)?;
+            versand::send_test(
+                &store,
+                &mailer,
+                &versand_settings(cfg, &absender),
+                id(1)?,
+                to,
+            )
+            .await?;
             eprintln!("Test-Mail verschickt; der Freigabe-Code steht oben in der Test-Mail.");
         }
         Some("approve") => {
@@ -267,13 +277,14 @@ async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
 /// Werkzeuge des Assistenten mit der Konfiguration aus der Umgebung.
 fn mcp_server(
     cfg: &Config,
+    absender: &Absender,
     store: Store,
     mailer: Arc<dyn newsletter::mailer::Mailer>,
 ) -> Result<newsletter::mcp::Server, Fehler> {
     Ok(newsletter::mcp::Server {
         store,
         mailer,
-        settings: versand_settings(cfg),
+        settings: versand_settings(cfg, absender),
         pruefadressen: newsletter::mcp::adressliste(
             &std::env::var("NEWSLETTER_MCP_TEST_ADDRESSES").unwrap_or_default(),
         ),
@@ -288,10 +299,13 @@ fn mcp_server(
 
 /// Unterkommando `mcp`: dieselben Werkzeuge über stdio, nur für lokale Tests (im Betrieb `/mcp`).
 async fn mcp(cfg: &Config) -> Result<(), Fehler> {
+    let store = Store::connect(&cfg.database_url).await?;
+    let absender = Absender::laden(&cfg.sender_name, &store).await?;
     let server = mcp_server(
         cfg,
-        Store::connect(&cfg.database_url).await?,
-        Arc::new(SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?),
+        &absender,
+        store,
+        Arc::new(SmtpMailer::new(&cfg.smtp, &absender)?),
     )?;
     server
         .run(

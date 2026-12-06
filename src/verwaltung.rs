@@ -122,6 +122,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
         .route("/verwaltung/api/einstellungen", get(einstellungen))
+        .route(
+            "/verwaltung/api/einstellungen/absender",
+            post(absender_setzen),
+        )
 }
 
 /// Setzt die Darstellung (System, Hell, Dunkel) vor dem ersten Zeichnen, damit nichts aufblitzt.
@@ -300,7 +304,7 @@ fn sitzung_json(a: &App, s: &Sitzung) -> Value {
         "rechte": s.rechte,
         "rechte_namen": benutzer::rechte_namen(Some(&s.rechte)),
         "csrf": s.csrf,
-        "absender": a.o.sender_name,
+        "absender": a.o.sender_name.get(),
     })
 }
 
@@ -517,7 +521,7 @@ async fn link_anfordern(
             a.outbox.send(
                 "Passkey-Mail",
                 link_mail(
-                    &a.o.sender_name,
+                    &a.o.sender_name.get(),
                     &u.email,
                     &link,
                     LinkArt::Wiederherstellung,
@@ -1122,7 +1126,7 @@ async fn empfaenger_anlegen(
     let gesendet = token.is_some();
     if let Some((tok, stored)) = token {
         let mail = crate::mailer::confirm_mail(
-            &a.o.sender_name,
+            &a.o.sender_name.get(),
             &stored,
             &links::confirm_link(&a.o.public_url, &tok),
         );
@@ -1549,7 +1553,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             let link = links::einrichten_link(&a.o.public_url, &token);
             a.outbox.send(
                 "Einladung",
-                link_mail(&a.o.sender_name, &to, &link, LinkArt::Einladung),
+                link_mail(&a.o.sender_name.get(), &to, &link, LinkArt::Einladung),
             );
             ok(json!({"id": id}))
         }
@@ -1572,7 +1576,7 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
             let link = links::einrichten_link(&a.o.public_url, &token);
             a.outbox.send(
                 "Einrichtungslink",
-                link_mail(&a.o.sender_name, &u.email, &link, LinkArt::Erneut),
+                link_mail(&a.o.sender_name.get(), &u.email, &link, LinkArt::Erneut),
             );
             ok(json!({"ergebnis": "gesendet"}))
         }
@@ -1685,12 +1689,41 @@ async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: By
 
 // ---------------------------------------------------------------- Einstellungen
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct AbsenderWahl {
+    name: String,
+}
+
+/// Absendername der Mails; gilt sofort für alle weiteren Mails, ohne Neustart.
+async fn absender_setzen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("einstellungen.aendern"));
+    let b: AbsenderWahl = koerper!(body);
+    let name = match crate::absender::pruefen(&b.name) {
+        Ok(n) => n,
+        Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, t),
+    };
+    if let Err(e) = a.o.sender_name.speichern(&a.o.store, &name).await {
+        return store_fehler("Absender speichern", e);
+    }
+    a.o.versand.sender_name.set(&name);
+    log(
+        &a,
+        &s,
+        "einstellungen.absender",
+        ("einstellung", None),
+        &name,
+    )
+    .await;
+    ok(json!({"ergebnis": "gespeichert", "absender": name}))
+}
+
 async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
     let _s = tor!(a, h, false, Some("einstellungen.lesen"));
     let o = &a.o;
     let l = o.versand.limits;
     ok(json!({
-        "absender": o.sender_name,
+        "absender": o.sender_name.get(),
         "oeffentliche_adresse": o.public_url,
         "akzentfarbe": o.accent_color,
         "einwilligung_version": o.consent_version,

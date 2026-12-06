@@ -29,12 +29,17 @@ async function neueSeite(opt = {}) {
   return p;
 }
 
+let letzterAbsender;
 async function mail(to, subject) {
   const q = encodeURIComponent(`to:"${to}"`);
   for (let i = 0; i < 150; i++) {
     const sr = await (await fetch(`${API}/api/v1/search?query=${q}`)).json();
     const m = sr.messages?.find((x) => x.Subject.includes(subject));
-    if (m) return (await (await fetch(`${API}/api/v1/message/${m.ID}`)).json()).Text;
+    if (m) {
+      const voll = await (await fetch(`${API}/api/v1/message/${m.ID}`)).json();
+      letzterAbsender = voll.From?.Name;
+      return voll.Text;
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`Mail „${subject}“ an ${to} nicht gefunden`);
@@ -355,6 +360,20 @@ await mail(anna, betreff);
 await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();
 await ohneKontaktLinks(p);
 
+// ---------------------------------------------------------------- Absendername ändern (gilt sofort, bleibt gespeichert)
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+const absenderFeld = p.getByLabel('Absendername');
+assert.equal(await absenderFeld.inputValue(), 'Beispielpraxis');
+await absenderFeld.fill('   ');
+assert.ok(await p.getByRole('button', { name: 'Speichern' }).isDisabled(), 'leerer Name nicht speicherbar');
+await absenderFeld.fill('Praxis am See');
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByText('Gespeichert.').waitFor();
+await p.reload();
+await h1(p, 'Einstellungen');
+await p.waitForFunction(() => document.querySelector('#absender-name')?.value === 'Praxis am See', null, { timeout: 10000 });
+
 // ---------------------------------------------------------------- Benutzer einladen, Rechte, Sperren
 await nav(p, 'Personen & Rechte');
 await h1(p, 'Personen & Rechte');
@@ -369,6 +388,7 @@ await p.getByText('Paula Pflege ist angelegt').waitFor();
 await p.getByText('Einladung offen').waitFor();
 const einladung = await mail(pflege, 'Zugang');
 assert.ok(einladung.includes('48 Stunden') && einladung.includes('Passkey'), einladung);
+assert.equal(letzterAbsender, 'Praxis am See', 'neuer Absendername gilt sofort in der nächsten Mail');
 const pp = await neueSeite();
 await geraet(pp);
 await passkeyEinrichten(pp, link(einladung, '/verwaltung/einrichten'), 'Paulas Laptop');
@@ -414,7 +434,7 @@ await p.getByText('Personen einladen, sperren und Gruppen zuweisen').waitFor();
 // Einstellungen ohne Zugangsdaten.
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
-await p.getByText('Beispielpraxis').first().waitFor();
+assert.equal(await p.getByLabel('Absendername').inputValue(), 'Praxis am See');
 assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerText()), 'keine Zugangsdaten');
 
 // ---------------------------------------------------------------- Darstellung, Handy, Tastatur

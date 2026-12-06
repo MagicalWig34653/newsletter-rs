@@ -208,12 +208,13 @@ pub fn build(from: &Mailbox, mail: &Mail) -> Result<lettre::Message, String> {
 /// Versand über einen SMTP-Server. TLS nach `SMTP_TLS`: STARTTLS als Pflicht (Standard), implizites TLS
 /// oder ausdrücklich Klartext; Anmeldung, wenn ein Benutzer gesetzt ist.
 pub struct SmtpMailer {
-    from: Mailbox,
+    addr: lettre::Address,
+    sender_name: crate::absender::Absender,
     transport: lettre::AsyncSmtpTransport<lettre::Tokio1Executor>,
 }
 
 impl SmtpMailer {
-    pub fn new(cfg: &Smtp, sender_name: &str) -> Result<Self, String> {
+    pub fn new(cfg: &Smtp, sender_name: &crate::absender::Absender) -> Result<Self, String> {
         use lettre::transport::smtp::client::{Tls, TlsParameters};
         let addr: lettre::Address = cfg.from.parse().map_err(|e| format!("SMTP_FROM: {e}"))?;
         let params = || TlsParameters::new(cfg.host.clone()).map_err(|e| format!("TLS: {e}"));
@@ -234,7 +235,8 @@ impl SmtpMailer {
             ));
         }
         Ok(SmtpMailer {
-            from: Mailbox::new(Some(sender_name.to_string()), addr),
+            addr,
+            sender_name: sender_name.clone(),
             transport: b.build(),
         })
     }
@@ -244,7 +246,8 @@ impl SmtpMailer {
 impl Mailer for SmtpMailer {
     async fn send(&self, mail: Mail) -> Result<(), SendError> {
         use lettre::AsyncTransport;
-        let msg = build(&self.from, &mail).map_err(SendError::Permanent)?;
+        let from = Mailbox::new(Some(self.sender_name.get()), self.addr.clone());
+        let msg = build(&from, &mail).map_err(SendError::Permanent)?;
         self.transport.send(msg).await.map(|_| ()).map_err(|e| {
             // 5xx: endgültig; 4xx, Verbindungs- und sonstige Fehler: vorübergehend.
             if e.is_permanent() {

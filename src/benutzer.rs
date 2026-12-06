@@ -54,6 +54,7 @@ pub const RECHTE: &[(&str, &str)] = &[
         "Gruppen anlegen und ihre Rechte festlegen",
     ),
     ("einstellungen.lesen", "Einstellungen ansehen"),
+    ("einstellungen.aendern", "Absender ändern"),
 ];
 
 /// Gültigkeit eines Einrichtungslinks vom Server (`newsletter benutzer anlegen`) und eines selbst

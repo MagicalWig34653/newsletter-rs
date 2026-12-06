@@ -483,6 +483,11 @@ async fn jede_route_genau_ein_recht() {
             "/verwaltung/api/einstellungen".into(),
             "einstellungen.lesen",
         ),
+        (
+            "POST",
+            "/verwaltung/api/einstellungen/absender".into(),
+            "einstellungen.aendern",
+        ),
     ];
     for (i, (m, pfad, recht)) in routen.iter().enumerate() {
         let andere: Vec<&str> = RECHTE
@@ -1249,6 +1254,46 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
             s.body
         );
     }
+}
+
+#[tokio::test]
+async fn absendername_in_der_verwaltung_aendern() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    for schlecht in ["", "   ", "Zeile\numbruch"] {
+        let r = e
+            .post(
+                Some(&w),
+                "/verwaltung/api/einstellungen/absender",
+                json!({"name": schlecht}),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{schlecht:?}");
+        assert!(r.json()["fehler"].is_string());
+    }
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/einstellungen/absender",
+            json!({"name": "  Praxis am See "}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let j = e
+        .get(Some(&w), "/verwaltung/api/einstellungen")
+        .await
+        .json();
+    assert_eq!(j["absender"], "Praxis am See");
+    let s = e.get(Some(&w), "/verwaltung/api/sitzung").await.json();
+    assert_eq!(s["absender"], "Praxis am See");
+    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
+    assert!(
+        log["zeilen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|z| z["action"] == "einstellungen.absender")
+    );
 }
 
 #[tokio::test]

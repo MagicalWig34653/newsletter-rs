@@ -27,7 +27,7 @@ pub struct Options {
     pub mailer: Arc<dyn Mailer>,
     pub public_url: String,
     pub consent_version: String,
-    pub sender_name: String,
+    pub sender_name: crate::absender::Absender,
     pub accent_color: String,
     pub texts: Texts,
     /// Proxys, deren `X-Forwarded-For` zählt (Drosselung und Einwilligungsnachweis).
@@ -286,7 +286,11 @@ fn invalid_link(kind: &str, err: StoreError) -> Response {
 
 /// Prozess lebt; prüft bewusst keine Abhängigkeiten.
 async fn health() -> Response {
-    (StatusCode::OK, Json(json!({"status": "ok"}))).into_response()
+    (
+        StatusCode::OK,
+        Json(json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")})),
+    )
+        .into_response()
 }
 
 /// Bereit: Datenbank erreichbar und alle Migrationen dieses Programms eingespielt.
@@ -297,7 +301,11 @@ async fn ready(State(a): St) -> Response {
     };
     let ok = tokio::time::timeout(std::time::Duration::from_secs(2), pruefung).await;
     match ok {
-        Ok(Ok(true)) => (StatusCode::OK, Json(json!({"status": "ok"}))).into_response(),
+        Ok(Ok(true)) => (
+            StatusCode::OK,
+            Json(json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")})),
+        )
+            .into_response(),
         Ok(Ok(false)) => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"status": "error", "schema": "veraltet"})),
@@ -401,7 +409,7 @@ async fn settings(State(a): St) -> Response {
     api(
         StatusCode::OK,
         json!({
-            "absender": a.o.sender_name,
+            "absender": a.o.sender_name.get(),
             "akzentfarbe": a.o.accent_color,
             "ueberschrift": a.o.texts.heading,
             "einleitung": a.o.texts.intro,
@@ -618,7 +626,7 @@ async fn store_signup(
     // immer an die gespeicherte Adresse des Kontakts.
     if let Some((tok, stored)) = token {
         let mail = mailer::confirm_mail(
-            &a.o.sender_name,
+            &a.o.sender_name.get(),
             &stored,
             &links::confirm_link(&a.o.public_url, &tok),
         );
@@ -734,7 +742,7 @@ async fn unsubscribe_link(
     }
     match a.o.store.unsubscribe_link_contact(&email, now).await {
         Ok(c) => {
-            let mail = mailer::unsubscribe_link_mail(&a.o.sender_name, &c, &a.o.public_url);
+            let mail = mailer::unsubscribe_link_mail(&a.o.sender_name.get(), &c, &a.o.public_url);
             // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.
             a.outbox.send("Abmelde-Link", mail);
         }
@@ -779,7 +787,12 @@ async fn confirm(
         Ok(c) => c,
         Err(e) => return invalid_link("bestaetigen", e),
     };
-    let mail = mailer::welcome_mail(&a.o.sender_name, &a.o.texts.topic, &c, &a.o.public_url);
+    let mail = mailer::welcome_mail(
+        &a.o.sender_name.get(),
+        &a.o.texts.topic,
+        &c,
+        &a.o.public_url,
+    );
     match tokio::time::timeout(std::time::Duration::from_secs(30), a.o.mailer.send(mail)).await {
         Ok(Ok(())) => {}
         // Die Anmeldung gilt trotzdem; die Willkommens-Mail ist nur ein Gruß.

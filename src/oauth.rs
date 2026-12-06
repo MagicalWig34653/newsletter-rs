@@ -572,7 +572,7 @@ fn formular(a: &App, an: &Anfrage, p: &HashMap<String, String>, fehler: Option<&
              </form>\
              <script src=\"/oauth/passkey.js\"></script>",
             name = crate::hilfe::html_escape(&an.client.name),
-            absender = crate::hilfe::html_escape(&a.o.sender_name),
+            absender = crate::hilfe::html_escape(&a.o.sender_name.get()),
             SCHLUESSEL = SCHLUESSEL,
             WARNUNG = WARNUNG,
         ),
