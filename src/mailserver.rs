@@ -69,7 +69,14 @@ impl Mailserver {
             "benutzer": self.benutzer,
             "passwort_gespeichert": self.passwort.is_some(),
             "passwort_fehlt": self.passwort_fehlt(),
-            "passwort_problem": lesbar.flatten(),
+            "passwort_problem": lesbar.clone().flatten(),
+            // Eine Wahrheit für Karte und Dialog: gespeichert, fehlt oder nicht lesbar (leer ohne Anmeldung).
+            "passwort_status": match (&lesbar, self.passwort_fehlt()) {
+                (Some(Some(_)), _) => "nicht lesbar",
+                (Some(None), _) => "gespeichert",
+                (None, true) => "fehlt",
+                (None, false) => "",
+            },
             "absender_name": self.absender_name,
             "absender_adresse": self.absender_adresse,
             "antwort_an": self.antwort_an,

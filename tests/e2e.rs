@@ -3579,3 +3579,55 @@ async fn ms_ohne_mailserver_hat_der_kopf_einen_namen() {
     assert_eq!(s, 200);
     assert_eq!(l["mailserver"], json!([]));
 }
+
+/// Die Zeile „Anmeldung“ an der Karte und der Hinweis darüber sagen dasselbe: Passwort gespeichert, fehlt oder
+/// nicht lesbar (gespeichert, aber mit dem aktuellen Schlüssel nicht zu entschlüsseln).
+#[tokio::test]
+async fn ms_passwort_status_passt_zum_hinweis() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let mit = |bez: &str, pw: Option<&str>| {
+        let mut e = app.ms_eingabe(bez, "status@example.test", false);
+        e["benutzer"] = json!("nutzer");
+        e["tls"] = json!("required");
+        e["passwort"] = pw.map_or(json!(null), |p| json!(p));
+        e
+    };
+    let (s, a) = app
+        .v_post(&w, "mailserver", mit("Mit", Some("geheim")))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let mit_id = a["id"].as_u64().unwrap();
+    let (s, a) = app.v_post(&w, "mailserver", mit("Ohne", None)).await;
+    assert_eq!(s, 200, "{a}");
+    let ohne_id = a["id"].as_u64().unwrap();
+
+    let status = |l: &serde_json::Value, id: u64| {
+        let m = l["mailserver"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"].as_u64() == Some(id))
+            .unwrap()
+            .clone();
+        (m["passwort_status"].clone(), m["passwort_problem"].clone())
+    };
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(
+        status(&l, mit_id),
+        (json!("gespeichert"), json!(null)),
+        "{l}"
+    );
+    assert_eq!(status(&l, ohne_id).0, json!("fehlt"), "{l}");
+
+    // Schlüssel passt nicht mehr (hier: unlesbarer Wert in der Datenbank).
+    sqlx::query("UPDATE mailserver SET passwort = 'v1:AAAAAAAAAAAAAAAAAAAAAAAA' WHERE id = ?")
+        .bind(mit_id)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (st, problem) = status(&l, mit_id);
+    assert_eq!(st, json!("nicht lesbar"), "{l}");
+    assert!(problem.is_string(), "{l}");
+}

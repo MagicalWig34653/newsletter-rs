@@ -46,7 +46,7 @@ PHASE=unlesbar BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR 
 # Prüfliste: jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein.
 fehlt=0
 for n in leer liste bearbeiten bearbeiten-unten test-erfolg test-fehler loeschen-rueckfrage standard-gewechselt \
-  ohne-recht newsletter-wahl passwort-fehlt passwort-unlesbar; do
+  ohne-recht newsletter-wahl passwort-fehlt passwort-unlesbar passwort-unlesbar-bearbeiten; do
   for modus in hell dunkel; do
     for f in "$OUT/mailserver-$n-$modus.png" "$OUT/mailserver-$n-$modus-handy.png"; do
       [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }

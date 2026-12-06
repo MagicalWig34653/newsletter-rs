@@ -20,6 +20,7 @@
     passwort_gespeichert: boolean;
     passwort_fehlt: boolean;
     passwort_problem: string | null;
+    passwort_status: 'gespeichert' | 'fehlt' | 'nicht lesbar' | '';
     absender_name: string;
     absender_adresse: string;
     antwort_an: string;
@@ -117,6 +118,11 @@
       formFehler = 'Port und Grenzen bitte als ganze Zahl eingeben.';
       return;
     }
+    if (bearbeitet?.passwort_status === 'nicht lesbar' && f.benutzer.trim() && f.passwort === '') {
+      laeuft = false;
+      formFehler = 'Das gespeicherte Passwort lässt sich nicht lesen. Bitte geben Sie es neu ein.';
+      return;
+    }
     const r = bearbeitet
       ? await anfrage('POST', `mailserver/${bearbeitet.id}`, daten)
       : await anfrage('POST', 'mailserver', daten);
@@ -169,6 +175,17 @@
     return null;
   }
 
+  /** Hinweis unter dem Passwortfeld; passt zum Stand an der Karte (gespeichert, fehlt, nicht lesbar). */
+  const passwortHinweis = $derived(
+    bearbeitet?.passwort_status === 'gespeichert'
+      ? 'Ist gespeichert und wird nie angezeigt. Leer lassen, um es zu behalten.'
+      : bearbeitet?.passwort_status === 'nicht lesbar'
+        ? 'Das gespeicherte Passwort lässt sich nicht lesen. Bitte geben Sie es neu ein.'
+        : bearbeitet?.passwort_status === 'fehlt'
+          ? 'Es fehlt noch. Es wird verschlüsselt gespeichert und nie wieder angezeigt.'
+          : 'Wird verschlüsselt gespeichert und nie wieder angezeigt.',
+  );
+
   const grenze = (n: number) => (n > 0 ? zahl(n) : 'ohne Grenze');
 </script>
 
@@ -192,7 +209,7 @@
     <Button onclick={neu}><Plus size={16} aria-hidden="true" />Ersten Mailserver anlegen</Button>
   </section>
 {:else}
-  <ul class="m-0 grid list-none gap-3 p-0 lg:grid-cols-2">
+  <ul class="m-0 grid list-none gap-3 p-0 2xl:grid-cols-2">
     {#each liste as m (m.id)}
       {@const sperre = loeschSperre(m)}
       <li class="flex flex-col gap-3 rounded-xl border p-4">
@@ -211,7 +228,7 @@
         <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           <dt class="text-muted-foreground">Server</dt><dd class="m-0 min-w-0 break-words">{m.host}, Port {m.port}</dd>
           <dt class="text-muted-foreground">Verschlüsselung</dt><dd class="m-0">{VERSCHLUESSELUNG[m.tls]}</dd>
-          <dt class="text-muted-foreground">Anmeldung</dt><dd class="m-0 min-w-0 break-words">{m.benutzer ? `${m.benutzer}, Passwort ${m.passwort_gespeichert ? 'gespeichert' : 'fehlt'}` : 'ohne Anmeldung'}</dd>
+          <dt class="text-muted-foreground">Anmeldung</dt><dd class="m-0 min-w-0 break-words">{m.benutzer ? `${m.benutzer}, Passwort ${m.passwort_status}` : 'ohne Anmeldung'}</dd>
           {#if m.antwort_an}<dt class="text-muted-foreground">Antworten an</dt><dd class="m-0 min-w-0 break-words">{m.antwort_an}</dd>{/if}
           <dt class="text-muted-foreground">Höchstens</dt><dd class="m-0">{grenze(m.pro_minute)} pro Minute, {grenze(m.pro_stunde)} pro Stunde, {grenze(m.pro_tag)} pro Tag</dd>
         </dl>
@@ -277,8 +294,8 @@
         <Feld id="ms-benutzer" titel="Benutzername" hinweis="Meist die E-Mail-Adresse des Postfachs.">
           <Input id="ms-benutzer" autocomplete="off" bind:value={f.benutzer} aria-describedby="ms-benutzer-hinweis" />
         </Feld>
-        <Feld id="ms-passwort" titel="Passwort" hinweis={bearbeitet?.passwort_gespeichert ? 'Ist gespeichert und wird nie angezeigt. Leer lassen, um es zu behalten.' : 'Wird verschlüsselt gespeichert und nie wieder angezeigt.'}>
-          <Input id="ms-passwort" type="password" autocomplete="new-password" placeholder={bearbeitet?.passwort_gespeichert ? '••••••••  gespeichert' : ''} bind:value={f.passwort} aria-describedby="ms-passwort-hinweis" />
+        <Feld id="ms-passwort" titel="Passwort" hinweis={passwortHinweis}>
+          <Input id="ms-passwort" type="password" autocomplete="new-password" placeholder={bearbeitet?.passwort_status === 'gespeichert' ? '••••••••  gespeichert' : ''} bind:value={f.passwort} aria-describedby="ms-passwort-hinweis" />
         </Feld>
       </fieldset>
       <fieldset class="m-0 grid gap-2 border-0 p-0">

@@ -102,7 +102,17 @@ if (PHASE === 'unlesbar') {
     const p = await kontext(modus, geraet, zustand);
     await geh(p, '/mailserver', 'Mailserver');
     await p.getByText('Altes Postfach').first().waitFor();
+    // Hinweis und Zeile „Anmeldung“ sagen dasselbe, auch im Dialog.
+    const karte = p.locator('li').filter({ hasText: 'Altes Postfach' }).first();
+    await karte.getByText('Passwort nicht lesbar').waitFor();
+    if (await karte.getByText('Passwort gespeichert').count()) throw new Error('Karte widerspricht dem Hinweis: „Passwort gespeichert“');
     await bild(p, 'passwort-unlesbar', modus, geraet);
+    await p.getByRole('button', { name: 'Altes Postfach bearbeiten' }).click();
+    await p.getByRole('dialog').waitFor();
+    await p.locator('[data-slot="dialog-content"]').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await p.getByText('Das gespeicherte Passwort lässt sich nicht lesen. Bitte geben Sie es neu ein.').last().waitFor();
+    if (await p.getByRole('dialog').getByText('Leer lassen, um es zu behalten.').count()) throw new Error('Dialog widerspricht dem Hinweis');
+    await bild(p, 'passwort-unlesbar-bearbeiten', modus, geraet, false);
     await p.context().close();
   }
   await browser.close();
