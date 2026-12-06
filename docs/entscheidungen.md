@@ -205,6 +205,20 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   Formular-Backend legt sein Netz ebenso selbst an. Ein fremdes Netz gleichen Namens wird nie entfernt oder
   umgebaut, weil andere Dienste daran hängen können.
 
+## 2026-12-05 Weniger CI-Läufe (Karte 5974F6C5)
+
+- **Entscheidung:** `ci.yml` läuft bei `push` nur auf `main`, Branches über ihren Pull Request; ein neuer Lauf
+  für denselben PR bzw. Branch bricht den älteren ab (`concurrency`, `cancel-in-progress`). Entwurfs-PRs bekommen
+  nur `test` und `gitleaks`, `e2e` startet mit „Ready for review“. Von Hand geht jeder Workflow per
+  `workflow_dispatch`.
+- **Entscheidung:** Der Multi-Arch-Build (`image.yml`) läuft nur für `main` und Release-Tags, nicht mehr für
+  Branches und PRs; auf `main` wird kein laufender Build abgebrochen, damit jeder Stand sein `sha-<kurz>` bekommt
+  (Eintrag „Betrieb im Swarm“). `deploy-branch.yml` bricht einen älteren Lauf ab, der neue überträgt den ganzen
+  Stand. Zeitpläne (`schedule`) gab es keine.
+- **Grund:** Jeder Push auf einen Branch mit PR startete CI und Image doppelt (push und pull_request), je
+  Iteration rund 2 × 6 Minuten Multi-Arch-Build auf zwei Runnern. Ein kaputtes Dockerfile fällt jetzt erst auf
+  `main` auf; der Smoke vor dem Push verhindert dort ein schlechtes Abbild in GHCR.
+
 ## 2026-12-05 – Mandanten, Mailserver und Absender in der Verwaltung (Karte C1C8F813, Konzept `docs/konzept/mandanten.md`)
 
 - **Entscheidung:** Postausgang, Absender und Versandgrenzen stehen nicht mehr in der Umgebung, sondern als
