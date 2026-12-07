@@ -601,6 +601,19 @@ await p.getByText('Gespeichert.').waitFor();
 await p.locator('dt:text-is("Anbindung der Website") + dd:text-is("eingerichtet")').waitFor();
 assert.equal(await p.getByLabel('Website-Schlüssel').inputValue(), '');
 assert.ok(!(await p.content()).includes('verein-schluessel'), 'Schlüssel sichtbar');
+// Der Hinweis in den leeren Geheimnis-Feldern passt auch aufs Handy.
+const desktop = p.viewportSize();
+await p.setViewportSize({ width: 390, height: 844 });
+for (const feld of ['Website-Schlüssel', 'Turnstile-Geheimnis']) {
+  const [text, platz] = await p.getByLabel(feld).evaluate((e) => {
+    const s = getComputedStyle(e);
+    const c = document.createElement('canvas').getContext('2d');
+    c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    return [c.measureText(e.placeholder).width, e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)];
+  });
+  assert.ok(text <= platz, `${feld}: Hinweis abgeschnitten (${text} > ${platz})`);
+}
+await p.setViewportSize(desktop);
 const anmeldeseite = await p.getByRole('link', { name: /\/k\/beispielverein\/anmelden$/ }).getAttribute('href');
 
 // Eigene Anmeldeseite: Absender, Texte, Farbe; Bestätigung und Abmeldung bleiben beim Kunden.

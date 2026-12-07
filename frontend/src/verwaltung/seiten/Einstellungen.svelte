@@ -149,10 +149,10 @@
             <p class="m-0 text-sm text-muted-foreground">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Beide Werte werden verschlüsselt gespeichert und nie wieder angezeigt.</p>
           </div>
           <Feld id="website-schluessel" titel="Website-Schlüssel" hinweis="Mindestens 32 Zeichen, derselbe Wert wie auf dem Server der Website.">
-            <Input id="website-schluessel" type="password" autocomplete="new-password" placeholder={d.kunde.website ? 'hinterlegt – leer lassen, um ihn zu behalten' : ''} bind:value={websiteSchluessel} />
+            <Input id="website-schluessel" type="password" autocomplete="new-password" placeholder={d.kunde.website ? 'hinterlegt – leer = unverändert' : ''} bind:value={websiteSchluessel} />
           </Feld>
           <Feld id="turnstile" titel="Turnstile-Geheimnis" hinweis="Geheimer Schlüssel des Turnstile-Widgets im Formular der Website.">
-            <Input id="turnstile" type="password" autocomplete="new-password" placeholder={d.kunde.turnstile ? 'hinterlegt – leer lassen, um es zu behalten' : ''} bind:value={turnstile} />
+            <Input id="turnstile" type="password" autocomplete="new-password" placeholder={d.kunde.turnstile ? 'hinterlegt – leer = unverändert' : ''} bind:value={turnstile} />
           </Feld>
           {#if d.kunde.website}
             <div>
