@@ -598,7 +598,7 @@ await p.getByLabel('Turnstile-Geheimnis').fill('verein-turnstile');
 await p.getByRole('button', { name: 'Speichern' }).click();
 await p.getByText('Gespeichert.').waitFor();
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
-await p.getByText('Anbindung der Website: eingerichtet').waitFor();
+await p.locator('dt:text-is("Anbindung der Website") + dd:text-is("eingerichtet")').waitFor();
 assert.equal(await p.getByLabel('Website-Schlüssel').inputValue(), '');
 assert.ok(!(await p.content()).includes('verein-schluessel'), 'Schlüssel sichtbar');
 const anmeldeseite = await p.getByRole('link', { name: /\/k\/beispielverein\/anmelden$/ }).getAttribute('href');

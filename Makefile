@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung bilder-mailserver konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung bilder-mailserver bilder-mandanten konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run check && npm run build
@@ -40,6 +40,9 @@ bilder-verwaltung: frontend
 	scripts/bilder-verwaltung.sh
 
 # Mailserver-Seite: leer, Liste, Bearbeiten, Test-Mail ok/Fehler, ohne Recht, Wahl im Newsletter (1280/390 px).
+bilder-mandanten: frontend
+	scripts/bilder-mandanten.sh
+
 bilder-mailserver: frontend
 	scripts/bilder-mailserver.sh
 
