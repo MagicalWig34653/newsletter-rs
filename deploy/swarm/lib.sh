@@ -233,7 +233,8 @@ compose_bereit() { # wartet, bis der App-Container gesund meldet (Healthcheck pr
   local id st
   for _ in $(seq 1 60); do
     id="$(C ps -q app 2>/dev/null | head -1)"
-    st="$([ -n "$id" ] && docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null || true)"
+    st=""
+    [ -z "$id" ] || st="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null || true)"
     case "$st" in healthy|running) ok "app meldet bereit"; return 0 ;; esac
     sleep 5
   done

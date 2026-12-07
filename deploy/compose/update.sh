@@ -51,7 +51,7 @@ run() { if [ "$DRY" = 1 ]; then trocken "$*"; else "$@"; fi; }
 confirm() { [ "$DRY" = 1 ] || ui_yesno Bestätigen "$1" || fail "abgebrochen"; }
 
 if [ "$REDEPLOY" = 1 ]; then
-  [ "$ROLLBACK" = 0 ] && [ -z "$TAG" ] || fail "--redeploy nimmt weder --tag noch --rollback"
+  { [ "$ROLLBACK" = 0 ] && [ -z "$TAG" ]; } || fail "--redeploy nimmt weder --tag noch --rollback"
   fest "$CUR" || fail "kein fester NEWSLETTER_IMAGE_TAG in $ENV_FILE: erst installieren (setup.sh bzw. update.sh --tag)"
   step "Neu starten: $IMAGE:$CUR mit den Werten aus $ENV_FILE (ohne Migration, ohne Sicherung)"
   confirm "App mit den aktuellen Werten neu starten?"

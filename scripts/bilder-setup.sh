@@ -134,5 +134,6 @@ schuss compose-17-restore-fertig "deploy/compose/restore.sh" 30
 
 echo "== Bilder rendern"
 rendern
-cp "$TMP/setup.txt" "$OUT/setup-compose-mitschnitt.txt"
+# Einrichtungs-Token nicht ins Repo (gitleaks), auch wenn die Instanz weg ist
+sed -E 's/token=[A-Za-z0-9_%-]+/token=…/g' "$TMP/setup.txt" > "$OUT/setup-compose-mitschnitt.txt"
 echo "fertig: $OUT"

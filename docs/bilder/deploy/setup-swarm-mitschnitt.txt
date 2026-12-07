@@ -71,7 +71,7 @@ versions of the image.
     bereit: 1/1 Repliken auf sha-aaaaaaa
 ==> fertig: sha-aaaaaaa (Installation)
 ==> Erste Person mit Zugang chef@example.test anlegen
-http://localhost:33050/verwaltung/einrichten?token=e8MB5pBDOJUzpFXrHB-XKkBhwUH7V4kOmsH2XF_cGxc
+http://localhost:33050/verwaltung/einrichten?token=…
     Den Link oben an chef@example.test geben: damit richtet die Person ihren Passkey ein (60 Minuten gültig).
 
 TLS-Proxy des Servers: auf http://127.0.0.1:38090 leiten, X-Forwarded-For setzen

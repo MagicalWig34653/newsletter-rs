@@ -128,5 +128,6 @@ schuss swarm-15-rollback-fertig "deploy/swarm/update.sh --rollback" 30
 
 echo "== Bilder rendern"
 rendern
-cp "$TMP/setup.txt" "$OUT/setup-swarm-mitschnitt.txt"
+# Einrichtungs-Token nicht ins Repo (gitleaks), auch wenn die Instanz weg ist
+sed -E 's/token=[A-Za-z0-9_%-]+/token=…/g' "$TMP/setup.txt" > "$OUT/setup-swarm-mitschnitt.txt"
 echo "fertig: $OUT"

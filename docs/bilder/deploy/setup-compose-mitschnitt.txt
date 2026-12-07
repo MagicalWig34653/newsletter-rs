@@ -27,7 +27,7 @@ Env-Datei:     /tmp/newsletter.u9Xxnm/projekt/.env
     ✓ app meldet bereit
 ==> fertig: sha-aaaaaaa (Installation)
 ==> Verwalter chef@example.test anlegen (Compose)
-http://localhost:18080/verwaltung/einrichten?token=Qh88S0nF5pRpLcelgLnAYrCiljV4K367-gu0QgZQ_ho
+http://localhost:18080/verwaltung/einrichten?token=…
     Den Link oben an chef@example.test geben: damit richtet die Person ihren Passkey ein (60 Minuten gültig).
     TLS-Proxy des Servers: auf http://127.0.0.1:18080 leiten (deploy/proxy/nginx.conf.example).
 Prüfen: deploy/compose/healthcheck.sh   Sichern: deploy/compose/backup.sh   Werte: deploy/compose/settings.sh
