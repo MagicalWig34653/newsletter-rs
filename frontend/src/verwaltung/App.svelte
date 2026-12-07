@@ -14,6 +14,7 @@
   import Import from './seiten/Import.svelte';
   import Personen from './seiten/Personen.svelte';
   import Einstellungen from './seiten/Einstellungen.svelte';
+  import Mailserver from './seiten/Mailserver.svelte';
   import Konto from './seiten/Konto.svelte';
   import Hinweisseite from './seiten/Hinweisseite.svelte';
 
@@ -56,6 +57,8 @@
         <Import />
       {:else if bereich.id === 'personen'}
         <Personen reiter={teile[1] ?? ''} />
+      {:else if bereich.id === 'mailserver'}
+        <Mailserver />
       {:else if bereich.id === 'einstellungen'}
         <Einstellungen />
       {/if}

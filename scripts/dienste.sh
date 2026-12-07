@@ -5,6 +5,11 @@ MARIADB_IMAGE=${MARIADB_IMAGE:-mariadb:11}
 MAILPIT_IMAGE=${MAILPIT_IMAGE:-axllent/mailpit}
 DB_ROOT_PW=${DB_ROOT_PW:-testpw}
 
+# Fester Schlüssel für die Mailserver-Passwörter (nur Tests und Bilder, nie im Betrieb). SMTP_* unten sind nur
+# noch die Quelle der einmaligen Übernahme: beim ersten Start entsteht daraus ein Mailserver. Mit APP_SMTP_FROM=
+# (leer) gibt es keine Übernahme, die Verwaltung startet ohne Mailserver.
+TEST_SCHLUESSEL=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+
 # mariadb_start NAME -> setzt TEST_DATABASE_URL
 mariadb_start() {
   docker rm -f "$1" >/dev/null 2>&1 || true
@@ -55,9 +60,10 @@ app_start() {
   env -i PATH="$PATH" "$@" \
     NEWSLETTER_LISTEN=127.0.0.1:$port \
     DATABASE_URL="$APP_DB_URL" \
+    NEWSLETTER_ENCRYPTION_KEY="$TEST_SCHLUESSEL" \
     NEWSLETTER_PUBLIC_URL="$BASE" \
     NEWSLETTER_SENDER_NAME="${NEWSLETTER_SENDER_NAME:-Beispielpraxis}" \
-    SMTP_HOST="${E2E_SMTP_ADDR%:*}" SMTP_PORT="${E2E_SMTP_ADDR##*:}" SMTP_TLS=none SMTP_FROM=newsletter@example.test \
+    SMTP_HOST="${E2E_SMTP_ADDR%:*}" SMTP_PORT="${E2E_SMTP_ADDR##*:}" SMTP_TLS=none SMTP_FROM="${APP_SMTP_FROM-newsletter@example.test}" \
     "$bin" >"$log" 2>&1 &
   APP_PID=$!
   for _ in $(seq 1 600); do curl -fs "$BASE/healthz" >/dev/null && return 0; sleep 0.1; done
@@ -72,9 +78,10 @@ app_befehl() {
   shift
   env -i PATH="$PATH" \
     DATABASE_URL="$APP_DB_URL" \
+    NEWSLETTER_ENCRYPTION_KEY="$TEST_SCHLUESSEL" \
     NEWSLETTER_PUBLIC_URL="$BASE" \
     NEWSLETTER_SENDER_NAME="${NEWSLETTER_SENDER_NAME:-Beispielpraxis}" \
-    SMTP_HOST="${E2E_SMTP_ADDR%:*}" SMTP_PORT="${E2E_SMTP_ADDR##*:}" SMTP_TLS=none SMTP_FROM=newsletter@example.test \
+    SMTP_HOST="${E2E_SMTP_ADDR%:*}" SMTP_PORT="${E2E_SMTP_ADDR##*:}" SMTP_TLS=none SMTP_FROM="${APP_SMTP_FROM-newsletter@example.test}" \
     "$bin" "$@"
 }
 

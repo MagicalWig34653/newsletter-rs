@@ -417,6 +417,129 @@ await h1(p, 'Einstellungen');
 await p.getByText('Beispielpraxis').first().waitFor();
 assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerText()), 'keine Zugangsdaten');
 
+// ---------------------------------------------------------------- Mailserver: anlegen, Test-Mail, Wahl im Newsletter
+await nav(p, 'Mailserver');
+await h1(p, 'Mailserver');
+// Beim ersten Start aus der Umgebung übernommen (Bezeichnung = Host).
+const msListe = await p.evaluate(async () => (await (await fetch('/verwaltung/api/mailserver')).json()).mailserver);
+assert.equal(msListe.length, 1, 'genau ein übernommener Mailserver');
+const { host: msHost, port: msPort } = msListe[0];
+assert.ok(!JSON.stringify(msListe).includes('v1:'), 'Passwort (auch verschlüsselt) nie an die Oberfläche');
+await p.getByText('Standard', { exact: true }).first().waitFor();
+// Löschen des einzigen (Standard-)Mailservers ist gesperrt.
+assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} löschen` }).isDisabled(), 'Standard löschbar');
+
+await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
+let msDlg = p.getByRole('dialog');
+// Der Dialog ist länger als der Bildschirm: „Anlegen“ bleibt trotzdem ohne Scrollen sichtbar (Desktop und Handy).
+for (const groesse of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  await p.setViewportSize(groesse);
+  const knopf = await msDlg.getByRole('button', { name: 'Anlegen' }).boundingBox();
+  assert.ok(knopf && knopf.y >= 0 && knopf.y + knopf.height <= groesse.height, `„Anlegen“ außerhalb des Bildschirms bei ${groesse.width}: ${JSON.stringify(knopf)}`);
+}
+await p.setViewportSize({ width: 1280, height: 800 });
+await msDlg.getByLabel('Bezeichnung').fill('Verein');
+await msDlg.getByLabel('Name', { exact: true }).fill('Verein am Beispielweg');
+await msDlg.getByLabel('E-Mail-Adresse').fill('verein@example.test');
+await msDlg.getByLabel('Server-Adresse').fill(msHost);
+await msDlg.getByLabel('Port').fill(String(msPort));
+await msDlg.getByLabel('Verschlüsselung').selectOption('none');
+await msDlg.getByRole('button', { name: 'Anlegen' }).click();
+await msDlg.waitFor({ state: 'hidden' });
+await p.getByRole('button', { name: 'Test-Mail über Verein an mich schicken' }).click();
+await p.getByText('Die Test-Mail über „Verein“ ist an').waitFor();
+const msMail = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test"`)}`)).json();
+assert.ok(msMail.messages?.length >= 1, 'Test-Mail über „Verein“ nicht in Mailpit');
+
+// Bei 1280 px stehen alle Knöpfe einer Karte in einer Zeile (kein einzelner Knopf in einer zweiten Zeile).
+{
+  const karten = p.locator('li').filter({ has: p.getByRole('button', { name: /Test-Mail über/ }) });
+  const n = await karten.count();
+  assert.ok(n >= 2, `Karten: ${n}`);
+  for (let i = 0; i < n; i++) {
+    const kn = await karten.nth(i).getByRole('button').all();
+    const ys = (await Promise.all(kn.map((b) => b.boundingBox()))).map((b) => Math.round(b.y));
+    assert.ok(kn.length >= 3 && Math.max(...ys) - Math.min(...ys) <= 2, `Knöpfe der Karte ${i} nicht in einer Zeile: ${ys}`);
+  }
+}
+
+// Standard wechseln direkt an der Karte; die Löschsperre nennt diesen Weg. Danach per Tastatur zurück.
+const msAlt = msListe[0].bezeichnung;
+await p.getByText('Er ist der Standard. Machen Sie zuerst über „Zum Standard machen“ einen anderen zum Standard.').waitFor();
+await p.getByRole('button', { name: 'Verein zum Standard machen' }).click();
+await p.getByText('„Verein“ ist jetzt der Standard. Neue Newsletter und alle Bestätigungs-Mails gehen darüber.').waitFor();
+assert.ok(await p.getByRole('button', { name: 'Verein löschen' }).isDisabled(), 'neuer Standard löschbar');
+// Der alte hat die Standard-Sperre verloren (aus anderem Grund, z. B. einem eingeplanten Newsletter, kann er trotzdem gesperrt sein).
+assert.equal(await p.getByText(/Löschen nicht möglich: Er ist der Standard\./).count(), 1, 'Standard-Sperre nur am neuen Standard');
+assert.equal(await p.getByRole('button', { name: 'Verein zum Standard machen' }).count(), 0, 'Knopf am Standard');
+await p.getByRole('button', { name: `${msAlt} zum Standard machen` }).focus();
+await p.keyboard.press('Enter');
+await p.getByText(`„${msAlt}“ ist jetzt der Standard.`).waitFor();
+
+// Ein Mailserver, der nicht antwortet: die Test-Mail sagt verständlich warum; danach löschen.
+await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
+msDlg = p.getByRole('dialog');
+await msDlg.getByLabel('Bezeichnung').fill('Kaputt');
+await msDlg.getByLabel('Name', { exact: true }).fill('Kaputt');
+await msDlg.getByLabel('E-Mail-Adresse').fill('kaputt@example.test');
+await msDlg.getByLabel('Server-Adresse').fill('127.0.0.1');
+await msDlg.getByLabel('Port').fill('1');
+await msDlg.getByLabel('Verschlüsselung').selectOption('none');
+await msDlg.getByRole('button', { name: 'Anlegen' }).click();
+await msDlg.waitFor({ state: 'hidden' });
+await p.getByRole('button', { name: 'Test-Mail über Kaputt an mich schicken' }).click();
+await p.getByRole('alert').filter({ hasText: 'Test-Mail über „Kaputt“ hat nicht geklappt: Der Mailserver ist nicht erreichbar' }).waitFor();
+// Die erwartete 502 dieses Falls meldet der Browser in der Konsole; genau diese eine aus der Fehlerliste nehmen.
+const erwartet502 = fehler.findIndex((t) => /status of 502/.test(t));
+assert.ok(erwartet502 >= 0, `502 der Test-Mail fehlt in der Konsole: ${fehler.join('\n')}`);
+fehler.splice(erwartet502, 1);
+await p.getByRole('button', { name: 'Kaputt löschen' }).click();
+await p.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+await p.getByRole('button', { name: 'Kaputt löschen' }).waitFor({ state: 'detached' });
+
+// Bearbeiten mit Passwort: es wird nie wieder angezeigt.
+await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
+msDlg = p.getByRole('dialog');
+await msDlg.getByLabel('Benutzername').fill('verein');
+await msDlg.getByLabel('Passwort').fill(`geheim-${tag}`);
+// Zugangsdaten nie im Klartext: ohne Verschlüsselung lehnt der Server ab, der Dialog sagt warum.
+await msDlg.getByRole('button', { name: 'Speichern' }).click();
+await msDlg.getByRole('alert').filter({ hasText: 'Ohne Verschlüsselung gingen Benutzer und Passwort lesbar' }).waitFor();
+await msDlg.getByLabel('Verschlüsselung').selectOption('required');
+await msDlg.getByRole('button', { name: 'Speichern' }).click();
+await msDlg.waitFor({ state: 'hidden' });
+await p.getByText('verein, Passwort gespeichert').waitFor();
+await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
+assert.equal(await p.getByRole('dialog').getByLabel('Passwort').inputValue(), '', 'Passwort im Formular');
+await p.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click();
+assert.ok(!(await p.content()).includes(`geheim-${tag}`), 'Passwort auf der Seite');
+// Mailpit braucht keine Anmeldung: ohne Benutzer wieder speichern.
+await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
+msDlg = p.getByRole('dialog');
+await msDlg.getByLabel('Benutzername').fill('');
+await msDlg.getByLabel('Verschlüsselung').selectOption('none');
+await msDlg.getByRole('button', { name: 'Speichern' }).click();
+await msDlg.waitFor({ state: 'hidden' });
+
+// Newsletter wählt den Mailserver; die Test-Mail kommt vom gewählten Absender.
+await nav(p, 'Versände');
+await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await h1(p, 'Neuer Entwurf');
+const msBetreff = `Vereinsnachrichten ${tag}`;
+await p.getByLabel('Betreff').fill(msBetreff);
+await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nNeues aus dem Verein.');
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.getByLabel('Versenden über').waitFor();
+const vereinId = (await p.evaluate(async () => (await (await fetch('/verwaltung/api/mailserver')).json()).mailserver))
+  .find((m) => m.bezeichnung === 'Verein').id;
+await p.getByLabel('Versenden über').selectOption(String(vereinId));
+await p.getByText('Mailserver gewählt.').waitFor();
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
+await mail(CHEF, msBetreff);
+const vonVerein = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test" subject:"${msBetreff}"`)}`)).json();
+assert.ok(vonVerein.messages?.length >= 1, 'Test-Mail des Newsletters nicht über „Verein“');
+
 // ---------------------------------------------------------------- Darstellung, Handy, Tastatur
 await p.getByRole('button', { name: 'Darstellung ändern' }).click();
 await p.getByRole('button', { name: 'Dunkel' }).click();

@@ -25,18 +25,37 @@ type Fehler = Box<dyn std::error::Error>;
 
 fn versand_settings(cfg: &Config) -> versand::Settings {
     versand::Settings {
-        limits: versand::Limits {
-            per_minute: cfg.sending.per_minute,
-            per_hour: cfg.sending.per_hour,
-            per_day: cfg.sending.per_day,
-        },
         max_attempts: cfg.sending.max_attempts,
         public_url: cfg.public_url.clone(),
-        sender_name: cfg.sender_name.clone(),
         report_to: newsletter::mcp::adressliste(
             &std::env::var("NEWSLETTER_REPORT_TO").unwrap_or_default(),
         ),
     }
+}
+
+/// Übernimmt `SMTP_*` aus der Umgebung einmalig als Standard-Mailserver (Konzept Mandanten, Abschnitt 4).
+async fn env_uebernehmen(cfg: &Config, store: &Store) -> Result<(), Fehler> {
+    use newsletter::mailserver::Uebernahme;
+    match newsletter::mailserver::env_uebernehmen(
+        store,
+        cfg.env_mailserver.as_ref(),
+        &cfg.schluessel,
+        chrono::Utc::now(),
+    )
+    .await?
+    {
+        Uebernahme::Angelegt(id) => tracing::info!(
+            "Mailserver aus der Umgebung übernommen (Nr. {id}); ab jetzt gilt die Verwaltung unter „Mailserver“"
+        ),
+        Uebernahme::Nichts => tracing::info!(
+            "Kein Mailserver in der Umgebung; bitte in der Verwaltung unter „Mailserver“ einen anlegen"
+        ),
+        Uebernahme::SchonErledigt(true) => tracing::warn!(
+            "SMTP_* steht noch in der Umgebung, gilt aber nicht mehr: Mailserver werden in der Verwaltung gepflegt"
+        ),
+        Uebernahme::SchonErledigt(false) => {}
+    }
+    Ok(())
 }
 
 async fn run() -> Result<(), Fehler> {
@@ -89,8 +108,11 @@ async fn run() -> Result<(), Fehler> {
         }
         s
     };
+    if store.schema_aktuell().await? {
+        env_uebernehmen(&cfg, &store).await?;
+    }
     let mailer: Arc<dyn newsletter::mailer::Mailer> =
-        Arc::new(SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?);
+        Arc::new(SmtpMailer::new(cfg.schluessel.clone()));
     versand::spawn(
         store.clone(),
         mailer.clone(),
@@ -120,7 +142,7 @@ async fn run() -> Result<(), Fehler> {
         mailer,
         public_url: cfg.public_url.clone(),
         consent_version: cfg.consent_version.clone(),
-        sender_name: cfg.sender_name.clone(),
+        schluessel: cfg.schluessel.clone(),
         accent_color: cfg.accent_color.clone(),
         texts: cfg.texts.clone(),
         trusted_proxies: cfg.trusted_proxies.clone(),
@@ -175,6 +197,7 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         Ok((subject.clone(), text, html))
     };
     let store = Store::connect(&cfg.database_url).await?;
+    env_uebernehmen(cfg, &store).await?;
     let now = chrono::Utc::now();
     match args.first().map(String::as_str) {
         Some("create") => {
@@ -190,7 +213,7 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         }
         Some("test") => {
             let to = args.get(2).ok_or(format!("Adresse fehlt\n{HILFE}"))?;
-            let mailer = SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?;
+            let mailer = SmtpMailer::new(cfg.schluessel.clone());
             versand::send_test(&store, &mailer, &versand_settings(cfg), id(1)?, to).await?;
             eprintln!("Test-Mail verschickt; der Freigabe-Code steht oben in der Test-Mail.");
         }
@@ -288,10 +311,12 @@ fn mcp_server(
 
 /// Unterkommando `mcp`: dieselben Werkzeuge über stdio, nur für lokale Tests (im Betrieb `/mcp`).
 async fn mcp(cfg: &Config) -> Result<(), Fehler> {
+    let store = Store::connect(&cfg.database_url).await?;
+    env_uebernehmen(cfg, &store).await?;
     let server = mcp_server(
         cfg,
-        Store::connect(&cfg.database_url).await?,
-        Arc::new(SmtpMailer::new(&cfg.smtp, &cfg.sender_name)?),
+        store,
+        Arc::new(SmtpMailer::new(cfg.schluessel.clone())),
     )?;
     server
         .run(

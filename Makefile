@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen
+.PHONY: frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung bilder-mailserver konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run check && npm run build
@@ -39,9 +39,19 @@ bilder: frontend
 bilder-verwaltung: frontend
 	scripts/bilder-verwaltung.sh
 
+# Mailserver-Seite: leer, Liste, Bearbeiten, Test-Mail ok/Fehler, ohne Recht, Wahl im Newsletter (1280/390 px).
+bilder-mailserver: frontend
+	scripts/bilder-mailserver.sh
+
 # Konzept der Verwalter-Oberfläche als PDF (docs/konzept/verwaltung.pdf), ohne Docker.
 konzept-pdf:
 	scripts/konzept-pdf.sh
+
+# Update und Rückweg einer Installation vom Stand vor der Mailserver-Verwaltung (Compose und Wegwerf-Swarm).
+update-probe:
+	docker build -t newsletter-rs-update:neu .
+	scripts/update-probe.sh compose
+	scripts/update-probe.sh swarm
 
 # Ablauf mit dem Assistenten: Bilder der echten Mails und Mitschnitt der Antworten.
 bilder-assistent: frontend

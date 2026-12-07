@@ -218,3 +218,51 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 - **Grund:** Jeder Push auf einen Branch mit PR startete CI und Image doppelt (push und pull_request), je
   Iteration rund 2 × 6 Minuten Multi-Arch-Build auf zwei Runnern. Ein kaputtes Dockerfile fällt jetzt erst auf
   `main` auf; der Smoke vor dem Push verhindert dort ein schlechtes Abbild in GHCR.
+
+## 2026-12-05 – Mandanten, Mailserver und Absender in der Verwaltung (Karte C1C8F813, Konzept `docs/konzept/mandanten.md`)
+
+- **Entscheidung:** Postausgang, Absender und Versandgrenzen stehen nicht mehr in der Umgebung, sondern als
+  Mailserver in der Datenbank (Tabelle `mailserver`); mehrere je Mandant, genau einer ist Standard. Jeder Newsletter
+  wählt seinen Mailserver (Vorgabe: Standard); Bestätigungs-, Willkommens-, Abmelde- und Rückmelde-Mails gehen über
+  den Standard. Alles hängt an einem Mandanten (`mandanten`, `mandant_id` in Kontakten, Newslettern, Gruppen, Fotos,
+  Protokoll); Stufe 1 arbeitet nur mit Mandant 1, Stufe 2 (eigene Teilkarte) bringt mehrere Mandanten.
+- **Grund:** Lino: „Das soll man alles je Mailserver einstellen können. Es soll nicht nur einen Mailserver geben.
+  Theoretisch soll das System viele Kunden, Mailserver, Newsletter usw. verwalten können.“ Die Spalte `mandant_id`
+  jetzt schon (mit Vorgabe 1) erspart später eine zweite Umstellung aller Tabellen.
+- **Entscheidung:** Neues Recht `mailserver.verwalten` (Gruppe „Verwaltung“ bekommt es per Migration). Die Auswahl im
+  Newsletter braucht nur `versand.bearbeiten` und zeigt nur Bezeichnung und Absender, keine Zugangsdaten.
+- **Entscheidung:** Das Passwort steht nur verschlüsselt in der Datenbank (AES-256-GCM, `v1:<Kennung>:<Nonce>:…`,
+  Schlüssel `NEWSLETTER_ENCRYPTION_KEY`, im Swarm als Secret `<STACK>_encryption_key`) und geht nie an die
+  Oberfläche; leer gelassen bleibt es beim Bearbeiten unverändert. Ohne gültigen Schlüssel startet das Programm
+  nicht. Passt der Schlüssel nicht (Kennung anders), zeigt die Verwaltung „Passwort neu eingeben“, statt still zu
+  scheitern. `setup.sh` erzeugt den Schlüssel, `update.sh` legt ihn bei bestehenden Installationen an, ersetzt ihn nie.
+- **Entscheidung:** Einmalige Übernahme beim ersten Start: Aus `SMTP_*`, `NEWSLETTER_SENDER_NAME` und
+  `NEWSLETTER_SEND_PER_*` entsteht der Standard-Mailserver, unter Zeilensperre und mit Zeitstempel am Mandanten.
+  Spätere Starts ändern nichts, auch mit anderen Werten (nur ein Hinweis im Protokoll). Die alten Variablen bleiben
+  als leere Gruppe „Einmalige Übernahme“ in `.env.example` und der Registry, damit alte `.env`-Dateien gültig bleiben.
+- **Grund:** Der Versand am Mo 7.12. darf nicht an einer neuen Einrichtung hängen; ein Update ohne Handarbeit muss
+  weiter verschicken. Eine Übernahme bei jedem Start würde Änderungen in der Verwaltung still überschreiben.
+- **Entscheidung:** Der Swarm-Stack bindet `<STACK>_smtp_pass` nicht mehr ein; das Passwort wird nach dem Update
+  einmal in der Verwaltung eingetragen (die Karte zeigt „Passwort fehlt“). Ein Rückweg über diese Fassung hinweg
+  braucht den alten Checkout von `deploy`; `smtp_pass` erst löschen, wenn die Test-Mail über den neuen Weg ankam.
+- **Entscheidung:** Der Mailserver gehört zum geprüften Stand eines Newsletters (Fingerabdruck der Test-Mail): Wer ihn
+  wechselt, muss eine neue Test-Mail schicken. Wählen lässt er sich nur im Entwurf. Löschen geht nicht beim Standard
+  und nicht, solange ein nicht fertiger Newsletter ihn nutzt; fertige Newsletter behalten ihren Bericht.
+- **Entscheidung:** Drosselung je Mailserver: Die Grenzen zählen die Sendungen aller Newsletter desselben
+  Mailservers; zwei Mailserver bremsen sich nicht gegenseitig.
+
+## 2026-12-07 – Update ohne Handarbeit und Rückweg (Karte C1C8F813)
+
+- **Entscheidung:** Solange das Secret `<STACK>_smtp_pass` existiert, bindet `update.sh` es über
+  `deploy/swarm/stack.smtp-pass.yaml` ein; die einmalige Übernahme nimmt damit auch das Passwort. Ersetzt den Punkt
+  vom 5.12. („Der Swarm-Stack bindet `<STACK>_smtp_pass` nicht mehr ein“). Neue Installationen haben das Secret nicht.
+- **Grund:** Auftrag 7.12. „Update ohne Handarbeit“: ohne Passwort gingen nach dem Update keine Bestätigungs-Mails und
+  kein Versand raus, bis jemand es in der Verwaltung einträgt. Wer das Stack ausrollt (auch neue Skripte), muss die
+  Zusatzdatei auf dieselbe Weise einbinden.
+- **Entscheidung:** `update.sh` legt den fehlenden Schlüssel an, bevor es `.env` oder den Stack ändert. Compose bricht
+  ohne `NEWSLETTER_ENCRYPTION_KEY` mit Anleitung ab (Compose hat kein Update-Skript, das ihn erzeugen könnte).
+- **Entscheidung:** Rückweg ohne Zurückspielen der Datenbank: Swarm `update.sh --rollback`, Compose alter Tag mit
+  `NEWSLETTER_MIGRATE_ON_START=aus` (dafür reicht `compose.yaml` die Variable durch). Die Befehle `campaign`,
+  `benutzer`, `import` des alten Abbilds laufen dabei nicht; Verwaltung und Assistent genügen für den Versand.
+- **Grund:** Das alte Abbild ist veröffentlicht und lässt sich nicht mehr ändern; Migration 14 nimmt nichts weg, was es
+  braucht. Belegt mit `scripts/update-probe.sh` (`docs/abnahme/update-probe.md`).
