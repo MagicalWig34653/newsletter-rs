@@ -200,7 +200,9 @@ entwurf_verwaltung() { # Betreff -> ID
 
 pruefe_rueckweg() {
   log "Prüfen auf dem alten Abbild mit migrierter Datenbank: Anmeldung, neuer Versand über die Verwaltung"
-  [[ "$(sql "SELECT MAX(version) FROM _sqlx_migrations")" == 14 ]] || fehler "Datenbank nicht migriert"
+  local stand=(migrations/*.sql) # die neueste Migration dieses Stands
+  [[ "$(sql "SELECT LPAD(MAX(version), 4, '0') FROM _sqlx_migrations")" == "$(basename "${stand[${#stand[@]}-1]}" | cut -d_ -f1)" ]] ||
+    fehler "Datenbank nicht migriert"
   anmelden rueck-1@example.test
   if nl campaign report "$A" >"$TMP/cli.out" 2>&1; then fehler "CLI läuft unerwartet: Anleitung anpassen"; fi
   log "Erwartet: Befehle im alten Abbild lehnen ab: $(tail -1 "$TMP/cli.out")"
