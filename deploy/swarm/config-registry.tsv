@@ -44,7 +44,8 @@ NEWSLETTER_TURNSTILE_VERIFY_URL	Website-Anbindung	text:url	https://challenges.cl
 NEWSLETTER_PASSKEY_ORIGIN	Rückmeldung und Assistent	text:origin?				253		rollout	0	Ursprung der Verwaltung, nur wenn abweichend von NEWSLETTER_PUBLIC_URL.
 RUST_LOG	Rückmeldung und Assistent	text:token	info			200		rollout	0	Protokollstufe (error, warn, info, debug).
 DATABASE_URL	Geheimnisse	secret						rollout	1	Verbindung zur Datenbank; im Swarm nur als Secret <STACK>_database_url.
-NEWSLETTER_ENCRYPTION_KEY	Geheimnisse	secret						rollout	1	Schlüssel für die Passwörter der Mailserver (openssl rand -base64 32); im Swarm nur als Secret <STACK>_encryption_key. Nie ändern.
+NEWSLETTER_ENCRYPTION_KEY	Geheimnisse	secret						rollout	1	Schlüssel für die Geheimnisse in der Datenbank (openssl rand -base64 32); im Swarm nur als Secret <STACK>_encryption_key. Wechsel nur wie in der Deploy-Anleitung.
+NEWSLETTER_ENCRYPTION_KEY_OLD	Geheimnisse	secret						rollout	1	Nur beim Schlüsselwechsel: der bisherige Schlüssel; im Swarm nur als Secret <STACK>_encryption_key_old.
 SMTP_PASS	Geheimnisse	secret						compose	1	Nur Compose, nur Übernahme beim ersten Start: Passwort des alten Postausgangs. Im Swarm kommt es aus dem alten Secret <STACK>_smtp_pass (stack.smtp-pass.yaml).
 NEWSLETTER_WEBSITE_KEY	Geheimnisse	secret						rollout	1	Schlüssel der Website-Anbindung (PHP-Bibliothek); im Swarm nur als Secret <STACK>_website_key, leer = aus.
 NEWSLETTER_TURNSTILE_SECRET	Geheimnisse	secret						rollout	1	Geheimer Turnstile-Schlüssel der Website; im Swarm nur als Secret <STACK>_turnstile_secret.

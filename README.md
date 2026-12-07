@@ -403,6 +403,7 @@ Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
+| `NEWSLETTER_ENCRYPTION_KEY_OLD`, `NEWSLETTER_ENCRYPTION_KEY_OLD_FILE` | – | Nur beim Schlüsselwechsel: der bisherige Schlüssel ([Deploy-Anleitung](docs/deploy-anleitung.md#schlüssel-wechseln)) |
 | `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` bzw. der Schlüssel der Mailserver-Passwörter aus einer Datei (Swarm-Secret); nie beides zugleich |
 | `SMTP_PASS_FILE` | – | `SMTP_PASS` aus einer Datei, nur für die einmalige Übernahme; der Swarm-Stack nutzt es nicht mehr |
 | `NEWSLETTER_WEBSITE_KEY_FILE`, `NEWSLETTER_TURNSTILE_SECRET_FILE` | – | Schlüssel der Website-Anbindung bzw. Turnstile-Geheimnis aus einer Datei (Swarm-Secret); leere Datei = Website-Anbindung aus |

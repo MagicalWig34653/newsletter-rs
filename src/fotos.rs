@@ -205,8 +205,9 @@ impl Store {
         jetzt: DateTime<Utc>,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "INSERT INTO fotos (token, breite, hoehe, daten, created_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO fotos (mandant_id, token, breite, hoehe, daten, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         )
+        .bind(self.mandant())
         .bind(token)
         .bind(breite)
         .bind(hoehe)

@@ -362,6 +362,7 @@ mod tests {
     fn willkommens_mail_mit_abmeldung() {
         let c = Contact {
             id: 1,
+            mandant_id: 1,
             email: "b@example.test".into(),
             status: "subscribed".into(),
             source: "website".into(),
@@ -391,6 +392,7 @@ mod tests {
     fn kontakt() -> Contact {
         Contact {
             id: 2,
+            mandant_id: 1,
             email: "t@example.test".into(),
             status: "subscribed".into(),
             source: "website".into(),
@@ -467,6 +469,7 @@ mod tests {
     fn kampagne(html: Option<&str>) -> crate::versand::Campaign {
         crate::versand::Campaign {
             id: 7,
+            mandant_id: 1,
             mailserver_id: Some(1),
             subject: "Neuigkeiten im Dezember".into(),
             body_text: "Hallo,\n\nhier sind unsere Neuigkeiten.".into(),

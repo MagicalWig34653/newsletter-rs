@@ -582,8 +582,9 @@ pub async fn importieren(
             }
         }
         let bestand: Option<Bestand> = sqlx::query_as(
-            "SELECT id, status, confirmed_at FROM contacts WHERE email_norm = ? FOR UPDATE",
+            "SELECT id, status, confirmed_at FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
         )
+        .bind(store.mandant())
         .bind(crate::store::norm_key(&z.email))
         .fetch_optional(&mut *tx)
         .await?;
@@ -592,10 +593,11 @@ pub async fn importieren(
             *b.neu.entry(ziel.into()).or_default() += 1;
             if opt.ausfuehren {
                 sqlx::query(
-                    "INSERT INTO contacts (email, status, source, consent_text_version, signup_at, signup_ip, \
+                    "INSERT INTO contacts (mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, \
                      confirmed_at, confirm_ip, unsubscribed_at, unsubscribe_token, created_at) \
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 )
+                .bind(store.mandant())
                 .bind(&z.email)
                 .bind(ziel)
                 .bind(SOURCE)

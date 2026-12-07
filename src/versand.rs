@@ -8,6 +8,8 @@ use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Campaign {
     pub id: u64,
+    /// Kunde, dem der Newsletter gehört.
+    pub mandant_id: u64,
     pub subject: String,
     pub body_text: String,
     pub body_html: Option<String>,
@@ -88,8 +90,8 @@ pub struct Report {
     pub failed: Vec<FailedDelivery>,
 }
 
-const SELECT_CAMPAIGN: &str = "SELECT id, subject, body_text, body_html, status, created_at, approved_at, finished_at, mailserver_id \
-                               FROM campaigns WHERE id = ?";
+const SELECT_CAMPAIGN: &str = "SELECT id, mandant_id, subject, body_text, body_html, status, created_at, approved_at, finished_at, mailserver_id \
+                               FROM campaigns WHERE mandant_id = ? AND id = ?";
 
 /// Nach so vielen falschen Freigabe-Codes gilt der Code nicht mehr.
 pub const MAX_CODE_FEHLVERSUCHE: u32 = 5;
@@ -112,13 +114,15 @@ impl Store {
         check_subject(subject)?;
         // Vorgabe: der Standard-Mailserver (Konzept Mandanten, Abschnitt 7).
         let r = sqlx::query(
-            "INSERT INTO campaigns (subject, body_text, body_html, status, created_at, mailserver_id) VALUES \
-             (?, ?, ?, 'draft', ?, (SELECT id FROM mailserver WHERE mandant_id = 1 AND standard = 1))",
+            "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, mailserver_id) VALUES \
+             (?, ?, ?, ?, 'draft', ?, (SELECT id FROM mailserver WHERE mandant_id = ? AND standard = 1))",
         )
+        .bind(self.mandant())
         .bind(subject)
         .bind(text)
         .bind(html)
         .bind(millis(now))
+        .bind(self.mandant())
         .execute(self.pool())
         .await?;
         Ok(r.last_insert_id())
@@ -131,14 +135,8 @@ impl Store {
         mailserver: u64,
     ) -> Result<(), StoreError> {
         let c = self.campaign(id).await?;
-        let ms = self.mailserver(mailserver).await?;
-        let mandant: u64 = sqlx::query_scalar("SELECT mandant_id FROM campaigns WHERE id = ?")
-            .bind(id)
-            .fetch_one(self.pool())
-            .await?;
-        if ms.mandant_id != mandant {
-            return Err(StoreError::NotFound);
-        }
+        // Nur Mailserver desselben Kunden (beide Zugriffe sind auf ihn beschränkt).
+        self.mailserver(mailserver).await?;
         if c.status != "draft" {
             return Err(StoreError::State(format!(
                 "Nicht möglich: Newsletter {id} ist {}. Der Mailserver lässt sich nur im Entwurf ändern.",
@@ -163,12 +161,13 @@ impl Store {
     ) -> Result<(), StoreError> {
         check_subject(subject)?;
         let r = sqlx::query(
-            "UPDATE campaigns SET subject = ?, body_text = ?, body_html = ? WHERE id = ? AND status = 'draft'",
+            "UPDATE campaigns SET subject = ?, body_text = ?, body_html = ? WHERE id = ? AND mandant_id = ? AND status = 'draft'",
         )
         .bind(subject)
         .bind(text)
         .bind(html)
         .bind(id)
+        .bind(self.mandant())
         .execute(self.pool())
         .await?;
         if r.rows_affected() == 0 {
@@ -180,6 +179,7 @@ impl Store {
 
     pub async fn campaign(&self, id: u64) -> Result<Campaign, StoreError> {
         sqlx::query_as::<_, Campaign>(sqlx::AssertSqlSafe(SELECT_CAMPAIGN))
+            .bind(self.mandant())
             .bind(id)
             .fetch_optional(self.pool())
             .await?
@@ -190,7 +190,7 @@ impl Store {
     /// deren Zahl. Ist der Newsletter schon freigegeben, ändert ein weiterer Aufruf nichts (0).
     pub async fn approve_campaign(&self, id: u64, now: DateTime<Utc>) -> Result<u64, StoreError> {
         let mut tx = self.pool().begin().await?;
-        let c = lock_campaign(&mut tx, id).await?;
+        let c = lock_campaign(&mut tx, self.mandant(), id).await?;
         if c.status != "draft" {
             return Ok(0);
         }
@@ -225,7 +225,7 @@ impl Store {
         now: DateTime<Utc>,
     ) -> Result<u64, StoreError> {
         let mut tx = self.pool().begin().await?;
-        let c = lock_campaign(&mut tx, id).await?;
+        let c = lock_campaign(&mut tx, self.mandant(), id).await?;
         if c.status != "draft" {
             return Err(StoreError::State(format!(
                 "Newsletter {id} ist schon freigegeben ({}).",
@@ -280,18 +280,21 @@ impl Store {
 
     /// Zahl der angemeldeten Kontakte, also der Empfänger bei einer Freigabe jetzt.
     pub async fn count_subscribed(&self) -> Result<u64, StoreError> {
-        let n: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE status = 'subscribed'")
-                .fetch_one(self.pool())
-                .await?;
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND status = 'subscribed'",
+        )
+        .bind(self.mandant())
+        .fetch_one(self.pool())
+        .await?;
         Ok(n as u64)
     }
 
     /// Die letzten `limit` Newsletter, neueste zuerst.
     pub async fn list_campaigns(&self, limit: u32) -> Result<Vec<Campaign>, StoreError> {
         Ok(sqlx::query_as::<_, Campaign>(sqlx::AssertSqlSafe(
-            SELECT_CAMPAIGN.replace("WHERE id = ?", "ORDER BY id DESC LIMIT ?"),
+            SELECT_CAMPAIGN.replace("AND id = ?", "ORDER BY id DESC LIMIT ?"),
         ))
+        .bind(self.mandant())
         .bind(limit)
         .fetch_all(self.pool())
         .await?)
@@ -379,9 +382,11 @@ impl Store {
 
 async fn lock_campaign(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    mandant: u64,
     id: u64,
 ) -> Result<Campaign, StoreError> {
     sqlx::query_as::<_, Campaign>(sqlx::AssertSqlSafe(format!("{SELECT_CAMPAIGN} FOR UPDATE")))
+        .bind(mandant)
         .bind(id)
         .fetch_optional(&mut **tx)
         .await?
@@ -394,10 +399,13 @@ async fn approve_locked(
     id: u64,
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
-    let angemeldet: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE status = 'subscribed'")
-            .fetch_one(&mut **tx)
-            .await?;
+    let angemeldet: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM contacts c JOIN campaigns k ON k.mandant_id = c.mandant_id \
+         WHERE k.id = ? AND c.status = 'subscribed'",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
     if angemeldet == 0 {
         return Err(StoreError::State(
             "Es gibt noch keine angemeldeten Kontakte, an die der Newsletter gehen könnte. Er bleibt \
@@ -407,10 +415,11 @@ async fn approve_locked(
     }
     let n = sqlx::query(
         "INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) \
-         SELECT ?, id, 'pending', ? FROM contacts WHERE status = 'subscribed' ORDER BY id",
+         SELECT k.id, c.id, 'pending', ? FROM contacts c JOIN campaigns k ON k.mandant_id = c.mandant_id \
+         WHERE k.id = ? AND c.status = 'subscribed' ORDER BY c.id",
     )
-    .bind(id)
     .bind(millis(now))
+    .bind(id)
     .execute(&mut **tx)
     .await?
     .rows_affected();
@@ -489,8 +498,14 @@ pub async fn send_test(
         ));
     }
     let empfaenger = store.count_subscribed().await.map_err(|e| e.to_string())?;
+    let basis = store
+        .kunde()
+        .await
+        .map_err(|e| e.to_string())?
+        .basis(&s.public_url);
     let probe = Contact {
         id: 0,
+        mandant_id: c.mandant_id,
         email: to.to_string(),
         status: crate::store::STATUS_SUBSCRIBED.into(),
         source: String::new(),
@@ -508,7 +523,7 @@ pub async fn send_test(
         .await
         .map_err(|e| e.to_string())?
         .ok_or(KEIN_MAILSERVER)?;
-    let mut m = crate::mailer::campaign_mail(&ms.absender_name, &c, &probe, &s.public_url);
+    let mut m = crate::mailer::campaign_mail(&ms.absender_name, &c, &probe, &basis);
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
     let folge = if empfaenger == 0 {
@@ -524,7 +539,7 @@ pub async fn send_test(
          Der Abmelde-Link unten steht nur im echten Newsletter."
     );
     // Statt eines Links, der ins Leere führt, ein Hinweis; keine List-Unsubscribe-Kopfzeilen.
-    let (link, _) = crate::links::unsubscribe(&s.public_url, "test");
+    let (link, _) = crate::links::unsubscribe(&basis, "test");
     let ersatz = "(persönlicher Abmelde-Link – steht nur im echten Newsletter)";
     m.body = format!(
         "{hinweis}\n{}\n\n{}",
@@ -747,12 +762,19 @@ async fn pass(
     // Mailserver aller Mandanten; jeder hat eigene Grenzen (Konzept Mandanten, Abschnitt 3).
     let mut server: std::collections::HashMap<u64, crate::mailserver::Mailserver> =
         Default::default();
-    for id in sqlx::query_scalar::<_, u64>("SELECT id FROM mailserver")
+    for (id, mandant) in sqlx::query_as::<_, (u64, u64)>("SELECT id, mandant_id FROM mailserver")
         .fetch_all(pool)
         .await?
     {
-        server.insert(id, store.mailserver(id).await?);
+        server.insert(id, store.fuer(mandant).mailserver(id).await?);
     }
+    // Je Kunde: Adressen seiner Seiten (Abmelde-Links) und Empfänger der Rückmeldung.
+    let kunden: std::collections::HashMap<u64, crate::mandanten::Mandant> =
+        crate::mandanten::liste(store)
+            .await?
+            .into_iter()
+            .map(|m| (m.id, m))
+            .collect();
     // Newsletter ohne gewählten Mailserver laufen über den Standard ihres Mandanten. Als Ausdruck statt
     // Verknüpfung, damit die Sperre der Sendung nicht auch Zeilen der Mailserver sperrt.
     let standard = match server
@@ -827,14 +849,16 @@ async fn pass(
         let campaign = match campaigns.get(&cid) {
             Some(c) => c.clone(),
             None => {
-                let c = store.campaign(cid).await?;
+                let c = store.fuer(contact.mandant_id).campaign(cid).await?;
                 campaigns.insert(cid, c.clone());
                 c
             }
         };
         let ms = &server[&ms_id];
-        let mail =
-            crate::mailer::campaign_mail(&ms.absender_name, &campaign, &contact, &s.public_url);
+        let basis = kunden
+            .get(&campaign.mandant_id)
+            .map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
+        let mail = crate::mailer::campaign_mail(&ms.absender_name, &campaign, &contact, &basis);
         let attempt = attempts + 1;
         let q = match mailer.send(ms, mail).await {
             Ok(()) => {
@@ -867,13 +891,14 @@ async fn pass(
 
     // Newsletter ohne offene Sendungen sind erledigt; jeder bekommt genau einmal eine Rückmeldung
     // (der Durchlauf läuft unter der benannten Sperre, der Wechsel auf 'done' nur einmal).
-    let fertig: Vec<u64> = sqlx::query_scalar(
-        "SELECT c.id FROM campaigns c WHERE c.status IN ('approved', 'sending') AND NOT EXISTS \
+    let fertig: Vec<(u64, u64)> = sqlx::query_as(
+        "SELECT c.id, c.mandant_id FROM campaigns c WHERE c.status IN ('approved', 'sending') AND NOT EXISTS \
          (SELECT 1 FROM deliveries d WHERE d.campaign_id = c.id AND d.status IN ('pending', 'sending'))",
     )
     .fetch_all(pool)
     .await?;
-    for cid in fertig {
+    for (cid, mandant) in fertig {
+        let store = store.fuer(mandant);
         let r = sqlx::query(
             "UPDATE campaigns SET status = 'done', finished_at = ? WHERE id = ? AND status IN ('approved', 'sending')",
         )
@@ -889,7 +914,10 @@ async fn pass(
         let Some(ms) = store.mailserver_fuer(c.mailserver_id).await? else {
             continue;
         };
-        for to in &s.report_to {
+        let an = kunden
+            .get(&mandant)
+            .map_or_else(Vec::new, |k| k.rueckmeldung(&s.report_to));
+        for to in &an {
             if let Err(e) = mailer
                 .send(&ms, report_mail(&ms.absender_name, to, &c, &bericht))
                 .await

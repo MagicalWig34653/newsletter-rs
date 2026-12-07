@@ -302,6 +302,34 @@ Der Schlüssel gehört zur Sicherung und wird nie geändert. Der erste Start üb
 Absender und Grenzen als Standard-Mailserver; danach in der Verwaltung unter „Mailserver“ „Test-Mail an mich“
 schicken. Die `SMTP_*`-Werte bleiben bis nach dem ersten Versand in `.env` (Rückweg).
 
+## Schlüssel wechseln
+
+Mit `NEWSLETTER_ENCRYPTION_KEY` liegen die Mailserver-Passwörter, Website-Schlüssel und Turnstile-Geheimnisse
+verschlüsselt in der Datenbank. Gewechselt wird, indem das Programm einmal beide Schlüssel bekommt: Beim Start
+verschlüsselt es alles mit dem neuen neu und meldet die Zahl im Log. Vorher die Datenbank sichern.
+
+Compose: in `.env` den bisherigen Wert als `NEWSLETTER_ENCRYPTION_KEY_OLD` eintragen, `NEWSLETTER_ENCRYPTION_KEY`
+mit `openssl rand -base64 32` neu setzen, `C up -d`. Steht im Log „Schlüsselwechsel: … neu verschlüsselt“, die
+Zeile `NEWSLETTER_ENCRYPTION_KEY_OLD` wieder leeren und noch einmal `C up -d`.
+
+Swarm (Secrets lassen sich nicht ändern, darum eine kurze Unterbrechung; der bisherige Schlüssel muss aus der
+Sicherung vorliegen):
+
+```sh
+docker stack rm newsletter
+docker secret create newsletter_encryption_key_old /root/schluessel-alt
+docker secret rm newsletter_encryption_key
+openssl rand -base64 32 | tr -d '\n' > /root/schluessel-neu   # auch zur Sicherung legen
+docker secret create newsletter_encryption_key /root/schluessel-neu
+deploy/swarm/update.sh --tag sha-<kurz>                       # bindet stack.schluessel-alt.yaml mit ein
+docker service logs newsletter_app | grep Schlüsselwechsel
+docker service update --secret-rm newsletter_encryption_key_old --env-rm NEWSLETTER_ENCRYPTION_KEY_OLD_FILE newsletter_app
+docker secret rm newsletter_encryption_key_old && rm /root/schluessel-alt /root/schluessel-neu
+```
+
+Ist ein Geheimnis weder mit dem alten noch mit dem neuen Schlüssel lesbar, bricht der Start ab und ändert nichts.
+
+
 ## Rückweg
 
 **Erste Einrichtung geht schief:** `C stop` (Daten bleiben erhalten) und im Proxy den Eintrag entfernen. Das

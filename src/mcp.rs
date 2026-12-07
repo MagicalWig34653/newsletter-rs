@@ -16,6 +16,8 @@
 
 use crate::import::{self, Art, Optionen};
 use crate::mailer::Mailer;
+use crate::mailserver::MANDANT;
+use crate::mandanten::Mandant;
 use crate::store::Store;
 use crate::versand;
 use serde_json::{Value, json};
@@ -39,6 +41,8 @@ einen neuen Code. \
 4. Der Versand läuft in Portionen im Hintergrund, je nach Zahl der Empfänger Minuten bis Stunden; nenn \
 keine Dauer, den Stand zeigt bericht; anhalten und fortsetzen steuern ihn. Bereits verschickte \
 Mails lassen sich nicht zurückholen. \
+Gibt es mehrere Kunden, gib bei jedem Werkzeug kunde an (die Namen zeigt kunden); frag die Person, \
+für welchen Kunden es gehen soll, und rate nie. \
 5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
 Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft newsletter_liste. \
 Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Die Person kann keine Adressen eintragen oder ändern: Leser \
@@ -64,7 +68,7 @@ pub struct Server {
 /// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
 pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match werkzeug {
-        "bericht" | "newsletter_liste" => Some("assistent.lesen"),
+        "bericht" | "newsletter_liste" | "kunden" => Some("assistent.lesen"),
         "entwurf_speichern" | "test_mail_senden" | "freigeben" | "anhalten" | "fortsetzen"
         | "import_mailchimp" | "foto_uebernehmen" => Some("assistent.versenden"),
         _ => None,
@@ -104,8 +108,125 @@ impl Server {
         Ok(())
     }
 
-    /// Bearbeitet eine Nachricht; Benachrichtigungen (ohne `id`) bekommen keine Antwort.
+    /// Bearbeitet eine Nachricht über stdio (ohne angemeldete Person).
     pub async fn handle(&self, zeile: &str) -> Option<Value> {
+        self.handle_fuer(zeile, None).await
+    }
+
+    /// Die Kunden, für die `user` dieses Werkzeug benutzen darf; ohne Person (stdio) alle.
+    async fn erlaubte(&self, user: Option<u64>, werkzeug: &str) -> Result<Vec<Mandant>, String> {
+        let db = |e: crate::store::StoreError| e.to_string();
+        let alle = crate::mandanten::liste(&self.store).await.map_err(db)?;
+        let Some(user) = user else {
+            return Ok(alle);
+        };
+        let recht = scope(werkzeug).unwrap_or("assistent.lesen");
+        let mut erlaubt = Vec::new();
+        for (id, _) in crate::benutzer::mandanten_von(&self.store, user)
+            .await
+            .map_err(db)?
+        {
+            let rechte = crate::benutzer::rechte(&self.store.fuer(id), user)
+                .await
+                .map_err(db)?;
+            if rechte.iter().any(|r| r == recht) {
+                erlaubt.extend(alle.iter().find(|m| m.id == id).cloned());
+            }
+        }
+        Ok(erlaubt)
+    }
+
+    /// Derselbe Server, beschränkt auf den gewählten Kunden: dessen Daten, Prüfadressen und Rückmeldung.
+    async fn fuer_kunden(
+        &self,
+        user: Option<u64>,
+        werkzeug: &str,
+        wunsch: Option<&str>,
+    ) -> Result<Server, String> {
+        let erlaubt = self.erlaubte(user, werkzeug).await?;
+        let namen = || {
+            let n: Vec<&str> = erlaubt.iter().map(|m| m.name.as_str()).collect();
+            n.join(", ")
+        };
+        let wunsch = wunsch
+            .map(|w| w.trim().to_lowercase())
+            .filter(|w| !w.is_empty());
+        let m = match &wunsch {
+            Some(w) => erlaubt
+                .iter()
+                .find(|m| m.name.to_lowercase() == *w || m.kennung.as_deref() == Some(w.as_str()))
+                .ok_or_else(|| {
+                    format!(
+                        "Diesen Kunden gibt es für dich nicht. Zur Wahl: {}.",
+                        namen()
+                    )
+                })?,
+            // Ohne Angabe: beim lokalen Test der erste Kunde, sonst nur, wenn es nichts zu wählen gibt.
+            None => match (user, erlaubt.as_slice()) {
+                (None, _) => erlaubt
+                    .iter()
+                    .find(|m| m.id == MANDANT)
+                    .ok_or("kein Kunde")?,
+                (Some(_), [einer]) => einer,
+                (Some(_), []) => return Err("Dafür fehlt dir das Recht.".into()),
+                _ => {
+                    return Err(format!(
+                        "Für welchen Kunden? Frag die Person und gib kunde an. Zur Wahl: {}.",
+                        namen()
+                    ));
+                }
+            },
+        };
+        Ok(Server {
+            store: self.store.fuer(m.id),
+            mailer: self.mailer.clone(),
+            settings: versand::Settings {
+                report_to: m.rueckmeldung(&self.settings.report_to),
+                ..self.settings.clone()
+            },
+            pruefadressen: m.pruefadressen(&self.pruefadressen),
+            import_dir: self.import_dir.clone(),
+            foto_quellen: self.foto_quellen.clone(),
+        })
+    }
+
+    async fn kunden(&self, user: Option<u64>) -> Ergebnis {
+        let namen: Vec<String> = self
+            .erlaubte(user, "kunden")
+            .await?
+            .into_iter()
+            .map(|m| m.name)
+            .collect();
+        Ok((
+            format!("Kunden, für die du arbeiten kannst: {}.", namen.join(", ")),
+            json!({"kunden": namen}),
+        ))
+    }
+
+    async fn werkzeug(&self, user: Option<u64>, name: &str, args: &Value) -> Ergebnis {
+        if name == "kunden" {
+            return self.kunden(user).await;
+        }
+        if scope(name).is_none() {
+            return Err(format!("unbekanntes Werkzeug {name:?}"));
+        }
+        let s = self.fuer_kunden(user, name, args["kunde"].as_str()).await?;
+        match name {
+            "entwurf_speichern" => s.entwurf(args).await,
+            "test_mail_senden" => s.test_mail(args).await,
+            "freigeben" => s.freigeben(args).await,
+            "anhalten" => s.steuern(args, true).await,
+            "fortsetzen" => s.steuern(args, false).await,
+            "bericht" => s.bericht(args).await,
+            "newsletter_liste" => s.liste().await,
+            "import_mailchimp" => s.import(args).await,
+            "foto_uebernehmen" => s.foto(args).await,
+            _ => Err(format!("unbekanntes Werkzeug {name:?}")),
+        }
+    }
+
+    /// Bearbeitet eine Nachricht der Person `user`; Benachrichtigungen (ohne `id`) bekommen keine Antwort.
+    pub async fn handle_fuer(&self, zeile: &str, user: Option<u64>) -> Option<Value> {
         let msg: Value = match serde_json::from_str(zeile) {
             Ok(v) => v,
             Err(e) => return Some(fehler(Value::Null, -32700, &format!("kein JSON: {e}"))),
@@ -132,18 +253,7 @@ impl Server {
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or_default();
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
-                let r = match name {
-                    "entwurf_speichern" => self.entwurf(&args).await,
-                    "test_mail_senden" => self.test_mail(&args).await,
-                    "freigeben" => self.freigeben(&args).await,
-                    "anhalten" => self.steuern(&args, true).await,
-                    "fortsetzen" => self.steuern(&args, false).await,
-                    "bericht" => self.bericht(&args).await,
-                    "newsletter_liste" => self.liste().await,
-                    "import_mailchimp" => self.import(&args).await,
-                    "foto_uebernehmen" => self.foto(&args).await,
-                    _ => Err(format!("unbekanntes Werkzeug {name:?}")),
-                };
+                let r = self.werkzeug(user, name, &args).await;
                 antwort(match r {
                     Ok((text, mut daten)) => {
                         // Manche Clients geben dem Modell nur die strukturierte Antwort weiter; die
@@ -194,7 +304,11 @@ impl Server {
     async fn test_mail(&self, a: &Value) -> Ergebnis {
         let id = nummer(a, "id")?;
         if self.pruefadressen.is_empty() {
-            return Err("Keine Prüfadresse eingetragen (NEWSLETTER_MCP_TEST_ADDRESSES).".into());
+            return Err(
+                "Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen, beim ersten \
+                 Kunden auch NEWSLETTER_MCP_TEST_ADDRESSES)."
+                    .into(),
+            );
         }
         // Ohne Angabe die erste eingetragene Prüfadresse: Der Assistent kennt sie nicht und soll die
         // Person nicht danach fragen müssen.
@@ -379,6 +493,14 @@ impl Server {
     }
 
     async fn import(&self, a: &Value) -> Ergebnis {
+        // Der Ordner liegt auf dem Server und gehört dem ersten Kunden.
+        if self.store.mandant() != MANDANT {
+            return Err(
+                "Aus dem Server-Ordner wird nur für den ersten Kunden importiert. Für diesen \
+                        Kunden bitte in der Verwaltung unter Empfänger importieren."
+                    .into(),
+            );
+        }
         let ordner = self.import_dir.as_ref().ok_or(
             "Import über den Assistenten ist nicht eingerichtet (NEWSLETTER_MCP_IMPORT_DIR fehlt).",
         )?;
@@ -545,7 +667,8 @@ fn nummer(a: &Value, feld: &str) -> Result<u64, String> {
 /// Beschreibung der Werkzeuge für `tools/list`.
 fn werkzeuge() -> Value {
     let id = json!({"type": "integer", "description": "Nummer des Newsletters"});
-    json!([
+    let kunde = json!({"type": "string", "description": "Name des Kunden; nur nötig, wenn es mehrere gibt (siehe kunden)"});
+    let mut liste = json!([
         {
             "name": "entwurf_speichern",
             "title": "Newsletter-Entwurf speichern",
@@ -645,7 +768,20 @@ fn werkzeuge() -> Value {
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }
-    ])
+    ]);
+    for w in liste.as_array_mut().into_iter().flatten() {
+        w["inputSchema"]["properties"]["kunde"] = kunde.clone();
+    }
+    if let Some(l) = liste.as_array_mut() {
+        l.push(json!({
+            "name": "kunden",
+            "title": "Kunden auflisten",
+            "description": "Für welche Kunden (Absender mit eigenen Empfängern und Newslettern) du arbeiten kannst.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        }));
+    }
+    liste
 }
 
 #[cfg(test)]

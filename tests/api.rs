@@ -101,6 +101,20 @@ async fn env_opts(
         Utc.with_ymd_and_hms(2026, 12, 3, 10, 0, 0).unwrap(),
     ));
     let n = now.clone();
+    // Die Website-Anbindung liegt seit Mandanten Stufe 2 je Kunde in der Datenbank.
+    let turnstile_url = website
+        .as_ref()
+        .map_or_else(String::new, |z| z.turnstile_url.clone());
+    newsletter::mandanten::website_uebernehmen(
+        &st,
+        website
+            .as_ref()
+            .map(|z| (z.schluessel.as_str(), z.turnstile_secret.as_str())),
+        &newsletter::schluessel::test_schluessel(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
     let app = router(Options {
         store: st.clone(),
         mailer: mail.clone(),
@@ -115,7 +129,7 @@ async fn env_opts(
         clock: Arc::new(move || *n.lock().unwrap()),
         mcp: None,
         passkey: None,
-        website,
+        turnstile_url,
         versand: newsletter::versand::Settings {
             max_attempts: 3,
             public_url: PUBLIC.into(),

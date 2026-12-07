@@ -272,8 +272,9 @@ impl Store {
     }
 
     pub async fn mailserver(&self, id: u64) -> Result<Mailserver, StoreError> {
-        let q = format!("{SELECT} WHERE id = ?");
+        let q = format!("{SELECT} WHERE mandant_id = ? AND id = ?");
         match sqlx::query(sqlx::AssertSqlSafe(q))
+            .bind(self.mandant())
             .bind(id)
             .fetch_optional(self.pool())
             .await?
@@ -311,7 +312,7 @@ impl Store {
                 Err(e) => return Err(e),
             }
         }
-        self.mailserver_standard(MANDANT).await
+        self.mailserver_standard(self.mandant()).await
     }
 
     /// Zahl der nicht fertig verschickten Newsletter, die diesen Mailserver nutzen (auch über „Standard“).

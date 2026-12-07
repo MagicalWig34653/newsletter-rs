@@ -3,7 +3,8 @@
 use crate::config::Texts;
 use crate::links;
 use crate::mailer::{self, Mailer};
-use crate::mailserver::{MANDANT, Mailserver};
+use crate::mailserver::Mailserver;
+use crate::mandanten::{self, Mandant};
 use crate::store::{SignupInput, Store, StoreError};
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
@@ -45,8 +46,8 @@ pub struct Options {
     pub versand: crate::versand::Settings,
     /// Passkeys der Verwalter-Oberfläche und der OAuth-Anmeldung; `None` = nicht eingerichtet.
     pub passkey: Option<crate::passkey::Rp>,
-    /// Anmeldung über den Server der Website (Schlüssel + Turnstile); `None` = aus.
-    pub website: Option<crate::website::Zugang>,
+    /// Wo Turnstile-Antworten geprüft werden (Anmeldung über den Server einer Website).
+    pub turnstile_url: String,
 }
 
 /// Inhaltsrichtlinie: nur eigene Skripte, Stile und Abrufe; keine fremden Quellen.
@@ -121,10 +122,10 @@ pub(crate) struct App {
 pub(crate) type St = State<Arc<App>>;
 
 impl App {
-    /// Der Standard-Mailserver für Bestätigungs-, Willkommens- und Link-Mails; ohne ihn geht nichts hinaus
-    /// (der Grund steht im Log, die Antwort an den Leser bleibt gleich).
-    pub(crate) async fn standard_mailserver(&self, was: &str) -> Option<Mailserver> {
-        match self.o.store.mailserver_standard(MANDANT).await {
+    /// Der Standard-Mailserver eines Kunden für Bestätigungs-, Willkommens- und Link-Mails; ohne ihn geht
+    /// nichts hinaus (der Grund steht im Log, die Antwort an den Leser bleibt gleich).
+    pub(crate) async fn standard_mailserver(&self, was: &str, mandant: u64) -> Option<Mailserver> {
+        match self.o.store.mailserver_standard(mandant).await {
             Ok(Some(m)) => Some(m),
             Ok(None) => {
                 tracing::error!("{was}: {}", crate::versand::KEIN_MAILSERVER);
@@ -137,16 +138,33 @@ impl App {
         }
     }
 
-    /// Absendername für die Seiten: der des Standard-Mailservers (Stufe 2: Name des Mandanten); leer ohne.
-    pub(crate) async fn absender_name(&self) -> String {
-        match self.o.store.mailserver_standard(MANDANT).await {
+    /// Absendername eines Kunden für die Seiten: der seines Standard-Mailservers, ohne ihn der Name des
+    /// Kunden (beim ersten Kunden leer, er hat noch keinen eigenen Namen).
+    pub(crate) async fn absender_name(&self, mandant: u64) -> String {
+        match self.o.store.mailserver_standard(mandant).await {
             Ok(Some(m)) => m.absender_name,
-            Ok(None) => String::new(),
+            Ok(None) => match self.o.store.fuer(mandant).kunde().await {
+                Ok(m) if m.kennung.is_some() => m.name,
+                _ => String::new(),
+            },
             Err(e) => {
                 tracing::error!("Absender lesen: {e}");
                 String::new()
             }
         }
+    }
+
+    /// Der Kunde zu einer Kennung aus Adresse oder Formular; leer: der erste. Unbekannt: 404.
+    async fn kunde(&self, kennung: &str) -> Result<Mandant, Response> {
+        let gefunden = if kennung.is_empty() {
+            self.o.store.fuer(crate::mailserver::MANDANT).kunde().await
+        } else {
+            mandanten::je_kennung(&self.o.store, kennung).await
+        };
+        gefunden.map_err(|e| match e {
+            StoreError::NotFound => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
+            e => failure("Kunde lesen", e),
+        })
     }
 }
 
@@ -226,6 +244,11 @@ pub fn router(o: Options) -> Router {
         .route("/assets/{*path}", get(asset))
         .route("/fotos/{datei}", get(foto))
         .route("/thema.css", get(theme_css))
+        // Die öffentlichen Seiten weiterer Kunden.
+        .route("/k/{kennung}/anmelden", get(kunden_spa))
+        .route("/k/{kennung}/bestaetigen", get(kunden_spa))
+        .route("/k/{kennung}/abmelden", get(kunden_spa).post(one_click))
+        .route("/k/{kennung}/thema.css", get(kunden_thema_css))
         // Server zu Server mit Signatur, daher ohne die Ursprungsprüfung der Browser-API.
         .route("/api/website/anmelden", post(website_signup))
         .merge(api_routes)
@@ -362,6 +385,26 @@ async fn spa() -> Response {
     }
 }
 
+/// Die Oberfläche mit Farbe des Kunden aus der Adresse.
+async fn kunden_spa(State(a): St, uri: axum::http::Uri, Path(kennung): Path<String>) -> Response {
+    let m = match a.kunde(&kennung).await {
+        Ok(m) => m,
+        Err(r) if r.status() == StatusCode::NOT_FOUND => return not_found(uri).await,
+        Err(r) => return r,
+    };
+    let Some(f) = Assets::get("index.html") else {
+        return spa().await;
+    };
+    let html = String::from_utf8_lossy(&f.data).replace(
+        "href=\"/thema.css\"",
+        &format!("href=\"/k/{}/thema.css\"", m.kennung.unwrap_or_default()),
+    );
+    let mut r = Html(html).into_response();
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    r
+}
+
 /// Unbekannte Seiten: Status 404 mit der Oberfläche (sie zeigt „Seite nicht gefunden“);
 /// unbekannte API-Pfade bekommen nur den Status.
 async fn not_found(uri: axum::http::Uri) -> Response {
@@ -422,7 +465,19 @@ async fn foto(State(a): St, Path(datei): Path<String>) -> Response {
 }
 
 async fn theme_css(State(a): St) -> Response {
-    let mut r = crate::theme::css(&a.o.accent_color).into_response();
+    farbe_css(&a, "").await
+}
+
+async fn kunden_thema_css(State(a): St, Path(kennung): Path<String>) -> Response {
+    farbe_css(&a, &kennung).await
+}
+
+async fn farbe_css(a: &App, kennung: &str) -> Response {
+    let farbe = match a.kunde(kennung).await {
+        Ok(m) => m.akzentfarbe.unwrap_or_else(|| a.o.accent_color.clone()),
+        Err(r) => return r,
+    };
+    let mut r = crate::theme::css(&farbe).into_response();
     let h = r.headers_mut();
     h.insert(
         header::CONTENT_TYPE,
@@ -432,16 +487,27 @@ async fn theme_css(State(a): St) -> Response {
     r
 }
 
-async fn settings(State(a): St) -> Response {
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct KundeParam {
+    kunde: String,
+}
+
+async fn settings(State(a): St, Query(q): Query<KundeParam>) -> Response {
+    let m = match a.kunde(&q.kunde).await {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let texte = m.texte(&a.o.texts);
     api(
         StatusCode::OK,
         json!({
-            "absender": a.absender_name().await,
-            "akzentfarbe": a.o.accent_color,
-            "ueberschrift": a.o.texts.heading,
-            "einleitung": a.o.texts.intro,
-            "knopf": a.o.texts.button,
-            "thema": a.o.texts.topic,
+            "absender": a.absender_name(m.id).await,
+            "akzentfarbe": m.akzentfarbe.as_ref().unwrap_or(&a.o.accent_color),
+            "ueberschrift": texte.heading,
+            "einleitung": texte.intro,
+            "knopf": texte.button,
+            "thema": texte.topic,
         }),
     )
 }
@@ -453,6 +519,8 @@ struct SignupBody {
     einwilligung: bool,
     website: String,
     quelle: String,
+    /// Kennung des Kunden (Anmeldeseite unter `/k/<kennung>/`); leer: der erste.
+    kunde: String,
 }
 
 fn clean_source(s: &str) -> String {
@@ -599,7 +667,10 @@ async fn signup(
         Ok(v) => v,
         Err(r) => return r,
     };
-    store_signup(&a, email, source, ip, now).await
+    match a.kunde(&b.kunde).await {
+        Ok(m) => store_signup(&a, &m, email, source, ip, now).await,
+        Err(r) => r,
+    }
 }
 
 fn thanks() -> Response {
@@ -630,6 +701,7 @@ fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
 /// Speichert die Anmeldung und verschickt die Bestätigungs-Mail im Hintergrund.
 async fn store_signup(
     a: &App,
+    kunde: &Mandant,
     email: String,
     source: String,
     ip: String,
@@ -645,19 +717,19 @@ async fn store_signup(
         ip,
         now,
     };
-    let token = match a.o.store.signup(&input).await {
+    let token = match a.o.store.fuer(kunde.id).signup(&input).await {
         Ok(t) => t,
         Err(e) => return failure("Anmeldung speichern", e),
     };
     // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mail geht im Hintergrund raus,
     // immer an die gespeicherte Adresse des Kontakts.
     if let Some((tok, stored)) = token
-        && let Some(ms) = a.standard_mailserver("Bestätigungs-Mail").await
+        && let Some(ms) = a.standard_mailserver("Bestätigungs-Mail", kunde.id).await
     {
         let mail = mailer::confirm_mail(
             &ms.absender_name,
             &stored,
-            &links::confirm_link(&a.o.public_url, &tok),
+            &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
         );
         a.outbox.send("Bestätigungs-Mail", ms, mail);
     }
@@ -681,21 +753,45 @@ async fn website_signup(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let Some(z) = a.o.website.as_ref() else {
-        return not_found(uri).await;
+    // Jeder Kunde hat seinen eigenen Schlüssel: wessen Schlüssel zur Signatur passt, dem gehört die Anmeldung.
+    let kunden = match mandanten::liste(&a.o.store).await {
+        Ok(l) => l,
+        Err(e) => return failure("Website-Schlüssel lesen", e),
     };
+    let lesen = |wert: &Option<String>| {
+        let wert = wert.as_deref()?;
+        a.o.schluessel
+            .entschluesseln(wert)
+            .map_err(|e| tracing::error!("Website-Zugang nicht lesbar: {e}"))
+            .ok()
+    };
+    let zugaenge: Vec<(Mandant, String)> = kunden
+        .into_iter()
+        .filter_map(|m| lesen(&m.website_schluessel).map(|k| (m, k)))
+        .collect();
+    if zugaenge.is_empty() {
+        return not_found(uri).await;
+    }
     let now = (a.o.clock)();
     let kopf = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
-    if !crate::website::pruefen(
-        &z.schluessel,
-        kopf("x-newsletter-zeit"),
-        kopf("x-newsletter-signatur"),
-        &body,
-        now.timestamp(),
-    ) {
+    let Some((kunde, schluessel)) = zugaenge.into_iter().find(|(_, k)| {
+        crate::website::pruefen(
+            k,
+            kopf("x-newsletter-zeit"),
+            kopf("x-newsletter-signatur"),
+            &body,
+            now.timestamp(),
+        )
+    }) else {
         tracing::warn!("Website-Anmeldung mit ungültiger Signatur abgewiesen");
         return api(StatusCode::UNAUTHORIZED, json!({"fehler": "signatur"}));
-    }
+    };
+    let z = crate::website::Zugang {
+        schluessel,
+        // Ohne eigenes Geheimnis besteht keine Prüfung.
+        turnstile_secret: lesen(&kunde.turnstile_secret).unwrap_or_default(),
+        turnstile_url: a.o.turnstile_url.clone(),
+    };
     let Ok(b) = serde_json::from_slice::<WebsiteBody>(&body) else {
         return api(StatusCode::BAD_REQUEST, json!({"fehler": "inhalt"}));
     };
@@ -713,7 +809,7 @@ async fn website_signup(
         Ok(v) => v,
         Err(r) => return r,
     };
-    match crate::website::turnstile(z, b.turnstile.trim(), &ip).await {
+    match crate::website::turnstile(&z, b.turnstile.trim(), &ip).await {
         crate::website::Turnstile::Bestanden => {}
         crate::website::Turnstile::NichtBestanden => {
             return api(
@@ -728,7 +824,7 @@ async fn website_signup(
             );
         }
     }
-    store_signup(&a, email, source, ip, now).await
+    store_signup(&a, &kunde, email, source, ip, now).await
 }
 
 #[derive(Deserialize, Default)]
@@ -736,6 +832,7 @@ async fn website_signup(
 struct LinkBody {
     email: String,
     website: String,
+    kunde: String,
 }
 
 /// Neuer Abmelde-Link per Mail. Antwortet für jede gültige Adresse gleich, damit niemand erfährt,
@@ -769,10 +866,24 @@ async fn unsubscribe_link(
     if !a.allow_mail(now) {
         return sent();
     }
-    match a.o.store.unsubscribe_link_contact(&email, now).await {
+    let kunde = match a.kunde(&b.kunde).await {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    match a
+        .o
+        .store
+        .fuer(kunde.id)
+        .unsubscribe_link_contact(&email, now)
+        .await
+    {
         Ok(c) => {
-            if let Some(ms) = a.standard_mailserver("Abmelde-Link").await {
-                let mail = mailer::unsubscribe_link_mail(&ms.absender_name, &c, &a.o.public_url);
+            if let Some(ms) = a.standard_mailserver("Abmelde-Link", kunde.id).await {
+                let mail = mailer::unsubscribe_link_mail(
+                    &ms.absender_name,
+                    &c,
+                    &kunde.basis(&a.o.public_url),
+                );
                 // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.
                 a.outbox.send("Abmelde-Link", ms, mail);
             }
@@ -818,8 +929,17 @@ async fn confirm(
         Ok(c) => c,
         Err(e) => return invalid_link("bestaetigen", e),
     };
-    if let Some(ms) = a.standard_mailserver("Willkommens-Mail").await {
-        let mail = mailer::welcome_mail(&ms.absender_name, &a.o.texts.topic, &c, &a.o.public_url);
+    let kunde = match a.o.store.fuer(c.mandant_id).kunde().await {
+        Ok(m) => m,
+        Err(e) => return failure("Kunde lesen", e),
+    };
+    if let Some(ms) = a.standard_mailserver("Willkommens-Mail", kunde.id).await {
+        let mail = mailer::welcome_mail(
+            &ms.absender_name,
+            &kunde.texte(&a.o.texts).topic,
+            &c,
+            &kunde.basis(&a.o.public_url),
+        );
         match tokio::time::timeout(
             std::time::Duration::from_secs(30),
             a.o.mailer.send(&ms, mail),

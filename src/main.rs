@@ -36,6 +36,29 @@ fn versand_settings(cfg: &Config) -> versand::Settings {
 /// Übernimmt `SMTP_*` aus der Umgebung einmalig als Standard-Mailserver (Konzept Mandanten, Abschnitt 4).
 async fn env_uebernehmen(cfg: &Config, store: &Store) -> Result<(), Fehler> {
     use newsletter::mailserver::Uebernahme;
+    // Zuerst der Schlüsselwechsel: alles Weitere liest und schreibt mit dem neuen Schlüssel.
+    if let Some(alt) = &cfg.schluessel_alt {
+        let n = newsletter::mandanten::schluessel_wechseln(store, alt, &cfg.schluessel).await?;
+        tracing::info!(
+            "Schlüsselwechsel: {n} Geheimnisse neu verschlüsselt; NEWSLETTER_ENCRYPTION_KEY_OLD kann jetzt weg"
+        );
+    }
+    let website = cfg
+        .website
+        .as_ref()
+        .map(|z| (z.schluessel.as_str(), z.turnstile_secret.as_str()));
+    if newsletter::mandanten::website_uebernehmen(
+        store,
+        website,
+        &cfg.schluessel,
+        chrono::Utc::now(),
+    )
+    .await?
+    {
+        tracing::info!(
+            "Website-Anbindung aus der Umgebung übernommen; ab jetzt gilt die Verwaltung unter „Einstellungen“"
+        );
+    }
     match newsletter::mailserver::env_uebernehmen(
         store,
         cfg.env_mailserver.as_ref(),
@@ -134,9 +157,6 @@ async fn run() -> Result<(), Fehler> {
              ohne Passkeys kann sich niemand an der Verwaltung anmelden"
         ),
     }
-    if cfg.website.is_some() {
-        tracing::info!("Anmeldung über den Server der Website: an (Schlüssel und Turnstile)");
-    }
     let app = router(Options {
         store,
         mailer,
@@ -152,7 +172,7 @@ async fn run() -> Result<(), Fehler> {
         mcp,
         versand: versand_settings(&cfg),
         passkey: cfg.passkey.clone(),
-        website: cfg.website.clone(),
+        turnstile_url: cfg.turnstile_url.clone(),
     });
     let listener = tokio::net::TcpListener::bind(&cfg.listen).await?;
     tracing::info!("lausche auf {}", listener.local_addr()?);
@@ -280,10 +300,15 @@ async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
             "Hinweis: Passkeys sind aus. NEWSLETTER_PUBLIC_URL braucht https und einen Namen (lokal http://localhost:PORT)."
         );
     }
-    println!(
-        "{}",
-        newsletter::links::einrichten_link(&cfg.public_url, &token)
-    );
+    match token {
+        Some(token) => println!(
+            "{}",
+            newsletter::links::einrichten_link(&cfg.public_url, &token)
+        ),
+        None => println!(
+            "Dieses Konto gab es schon; es hat jetzt auch hier Zugang. Anmelden wie bisher."
+        ),
+    }
     Ok(())
 }
 
