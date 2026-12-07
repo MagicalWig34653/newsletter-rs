@@ -10,6 +10,7 @@ STACK	Abbild und Stack	text:stackname	newsletter			31		skript	0	Name des Swarm-S
 NEWSLETTER_IMAGE	Abbild und Stack	text:imageref	ghcr.io/magicalwig34653/newsletter-rs			200		rollout	0	Abbild ohne Tag.
 NEWSLETTER_IMAGE_TAG	Abbild und Stack	readonly				128		update	0	Laufender Stand (sha-<kurz> oder 1.2.3); setzt update.sh.
 NEWSLETTER_IMAGE_TAG_PREVIOUS	Abbild und Stack	readonly				128		update	0	Vorheriger Stand für den Rückweg; setzt update.sh.
+NEWSLETTER_MIGRATE_ON_START	Abbild und Stack	readonly				128		update	0	Nur Compose: „aus“ nach einem Rückweg (das ältere Abbild migriert nicht); setzt update.sh.
 NEWSLETTER_REPLICAS	Abbild und Stack	int	1		1	10		rollout	0	Zahl der Repliken; 1 empfohlen (Drosselung der Anmeldungen zählt im Prozessspeicher).
 NEWSLETTER_CPU_LIMIT	Abbild und Stack	number	1.0	CPUs	0.1	64		rollout	0	Obergrenze CPU je Replik.
 NEWSLETTER_SWARM_PORT	Abbild und Stack	int	38090		1	65535		rollout	0	Host-Port, auf den der TLS-Proxy des Servers leitet (127.0.0.1:<Port>).

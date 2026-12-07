@@ -21,6 +21,15 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Jeder Newsletter wählt seinen Mailserver (*Versände → Test und Freigabe*); Vorgabe ist der Standard.
 - Grundlage für mehrere Mandanten: Tabelle `mandanten`, `mandant_id` an Kontakten, Newslettern, Gruppen, Fotos und
   Protokoll (vorerst nur Mandant 1).
+- Betrieb auf Formular-Backend-Niveau: `deploy/swarm/lib.sh` gibt allen Skripten dieselbe Terminal-Oberfläche
+  (whiptail/dialog, sonst Zeilenmodus; `--yes`, `--no-tui`, `--no-color` für CI). `setup.sh` fragt nur noch Adresse,
+  Datenbank (Swarm) und die erste Person mit Zugang (Passwörter und Schlüssel werden erzeugt),
+  `update.sh` zeigt „Was ist neu“ und fragt genau einmal.
+- Compose komplett: `deploy/compose/{setup,settings,update,admin,healthcheck,backup,restore}.sh`; Beispiel für den
+  TLS-Proxy in `deploy/proxy/nginx.conf.example`. `healthcheck.sh` nennt die laufende Version.
+- `/health` und `/ready` melden die Programmversion.
+- Compose: `update.sh` legt den fehlenden `NEWSLETTER_ENCRYPTION_KEY` selbst an; `update.sh --rollback` geht über die
+  Mailserver-Umstellung zurück (`NEWSLETTER_MIGRATE_ON_START=aus`, beim nächsten Update wieder an).
 - Der Mailchimp-Import nimmt das Export-ZIP direkt an (*Verwaltung → Import* und `import mailchimp --zip`);
   `UNSUB_TIME`/`CLEAN_TIME` im Feld der Angemeldeten wird abgelehnt.
 - *Verwaltung → Import* zeigt nach dem Probelauf Angemeldet, Abgemeldet und Bereinigt je in den Dateien, neu und
