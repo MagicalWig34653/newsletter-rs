@@ -421,7 +421,7 @@ assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerTex
 const mcpMeta = () => p.evaluate(async () => (await fetch('/.well-known/oauth-protected-resource/mcp')).status);
 const speichern = async () => {
   await p.getByRole('button', { name: 'Speichern' }).click();
-  await p.getByText('Gespeichert.').waitFor();
+  await p.getByText('Gespeichert.', { exact: true }).waitFor();
 };
 await p.getByLabel('Stand des Einwilligungstextes').fill('2027-01');
 await p.getByLabel('Zustellversuche je Mail').fill('6');
@@ -645,9 +645,9 @@ await p.getByLabel('Knopf').fill('Dabei sein');
 await p.getByLabel('Website-Schlüssel').fill('verein-schluessel-0123456789abcdef01');
 await p.getByLabel('Turnstile-Geheimnis').fill('verein-turnstile');
 await p.getByRole('button', { name: 'Speichern' }).click();
-await p.getByText('Gespeichert.').waitFor();
+await p.getByText('Gespeichert.', { exact: true }).waitFor();
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
-await p.locator('dt:text-is("Anbindung der Website") + dd:text-is("eingerichtet")').waitFor();
+await p.getByText('Stand: eingerichtet.').waitFor();
 assert.equal(await p.getByLabel('Website-Schlüssel').inputValue(), '');
 assert.ok(!(await p.content()).includes('verein-schluessel'), 'Schlüssel sichtbar');
 // Der Hinweis in den leeren Geheimnis-Feldern passt auch aufs Handy.
