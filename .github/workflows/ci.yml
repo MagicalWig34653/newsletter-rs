@@ -102,10 +102,10 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
       - name: Chromium für Playwright
-        run: npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium
+        run: npx -y playwright@"${PLAYWRIGHT_VERSION}" install --with-deps chromium
       - name: Auf Mailpit warten
         run: |
-          for i in $(seq 1 50); do curl -fs "$E2E_MAILPIT_API/api/v1/info" >/dev/null && exit 0; sleep 0.2; done
+          for _ in $(seq 1 50); do curl -fs "$E2E_MAILPIT_API/api/v1/info" >/dev/null && exit 0; sleep 0.2; done
           echo "Mailpit nicht erreichbar"; exit 1
       - run: scripts/e2e.sh
 

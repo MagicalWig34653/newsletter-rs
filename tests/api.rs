@@ -28,7 +28,11 @@ struct MemMailer {
 
 #[async_trait::async_trait]
 impl Mailer for MemMailer {
-    async fn send(&self, mail: Mail) -> Result<(), SendError> {
+    async fn send(
+        &self,
+        _ms: &newsletter::mailserver::Mailserver,
+        mail: Mail,
+    ) -> Result<(), SendError> {
         let delay = *self.delay_ms.lock().unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
         if *self.fail.lock().unwrap() {
@@ -79,6 +83,19 @@ async fn env_opts(
     website: Option<newsletter::website::Zugang>,
 ) -> Env {
     let st = store::testdb::fresh().await;
+    st.mailserver_anlegen(
+        newsletter::mailserver::MANDANT,
+        &newsletter::mailserver::test_eingabe(
+            "Praxis",
+            "127.0.0.1",
+            1025,
+            "newsletter@example.test",
+        ),
+        &newsletter::schluessel::test_schluessel(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
         Utc.with_ymd_and_hms(2026, 12, 3, 10, 0, 0).unwrap(),
@@ -89,7 +106,7 @@ async fn env_opts(
         mailer: mail.clone(),
         public_url: PUBLIC.into(),
         consent_version: "2026-12".into(),
-        sender_name: "Beispielpraxis".into(),
+        schluessel: newsletter::schluessel::test_schluessel(),
         accent_color: "#0054a3".into(),
         texts,
         trusted_proxies: TrustedProxies::parse(proxies).unwrap(),
@@ -100,14 +117,8 @@ async fn env_opts(
         passkey: None,
         website,
         versand: newsletter::versand::Settings {
-            limits: newsletter::versand::Limits {
-                per_minute: 0,
-                per_hour: 0,
-                per_day: 0,
-            },
             max_attempts: 3,
             public_url: PUBLIC.into(),
-            sender_name: "Beispielpraxis".into(),
             report_to: vec![],
         },
     });

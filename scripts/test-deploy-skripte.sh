@@ -4,7 +4,8 @@
 #   scripts/test-deploy-skripte.sh        (braucht Bash 4.4+, auf macOS /opt/homebrew/bin/bash; make test wählt sie)
 # Geprüft: --set gültig/ungültig, Grenzen, unbekannte Variablen, Quotierung (die .env wird wie in update.sh per Bash
 # gelesen), --check, Sicherung, Modus 0600, Geheimnisse nie in Datei oder Ausgabe, Menü; setup.sh --dry-run ändert
-# nichts, nicht-interaktiver Lauf legt .env und beide Secrets an, nie still überschreiben.
+# nichts, nicht-interaktiver Lauf legt .env und die Secrets an (Schlüssel der Mailserver-Passwörter erzeugt), fragt
+# keinen Mailserver ab, nie still überschreiben; update.sh legt einen fehlenden Schlüssel einmal an.
 # shellcheck disable=SC2016,SC2012  # $ und Backticks in Testdaten sind Absicht; Sicherungen per ls gezählt
 set -uo pipefail
 QUELLE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,7 +22,7 @@ printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
   "info --format") echo "${STUB_MANAGER:-true}" ;;
   "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
-  "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
+  "secret create") [ -z "${STUB_SECRET_FEHLER:-}" ] || exit 1; cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
   "ps -q") echo "${STUB_PS:-}" ;;
   *) exit 0 ;;
 esac
@@ -61,7 +62,7 @@ projekt() { # Ordner -> Projektordner wie der Checkout von deploy
   mkdir -p "$1/deploy/swarm"
   cp "$QUELLE/.env.example" "$1/"
   local f
-  for f in lib.sh setup.sh settings.sh update.sh admin.sh healthcheck.sh stack.yaml config-registry.tsv config-help.tsv; do
+  for f in lib.sh setup.sh settings.sh update.sh admin.sh healthcheck.sh stack.yaml stack.smtp-pass.yaml config-registry.tsv config-help.tsv; do
     cp "$QUELLE/deploy/swarm/$f" "$1/deploy/swarm/" 2>/dev/null || true
   done
   mkdir -p "$1/deploy/compose"
@@ -107,7 +108,7 @@ pruefe "--set unbekannte Variable: Exit 2" bash -c '"$1" "$2" --env "$3" --set N
 pruefe "--set Tag von update.sh: abgelehnt" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_IMAGE_TAG=sha-1234567; [ $? = 2 ]' _ "$B" "$S" "$E"
 pruefe "--set \$( ) in einem Text: abgelehnt" bash -c '"$1" "$2" --env "$3" --set "NEWSLETTER_TOPIC=\$(touch $4/boese)"; [ $? = 3 ]' _ "$B" "$S" "$E" "$WORK"
 pruefe "--set SMTP_USER bei SMTP_TLS=none: abgelehnt (Programm startet sonst nicht)" \
-  bash -c '"$1" "$2" --env "$3" --set SMTP_USER=konto; [ $? = 3 ]' _ "$B" "$S" "$E"
+  bash -c '"$1" "$2" --env "$3" --set SMTP_TLS=none --set SMTP_USER=konto; [ $? = 3 ]' _ "$B" "$S" "$E"
 pruefe "  abgelehnte Werte ändern die Datei nicht" cmp -s "$E" "$WORK/vorher"
 pruefe "  und legen keine Sicherung an" gleich "$(ls "$E".bak.* | wc -l | tr -d ' ')" 1
 pruefe "SMTP_USER mit SMTP_TLS=required in einem Aufruf: erlaubt" st --env "$E" --set SMTP_TLS=required --set SMTP_USER=konto
@@ -183,15 +184,15 @@ pruefe "Menü: nichts ausgerollt" nicht grep -q 'update.sh\|stack deploy' "$STUB
 
 # ---------------------------------------------------------------- setup.sh
 echo "== setup.sh"
-EINGABE=(--public-url https://newsletter.example.test --sender-name "Praxis am Beispielweg"
-  --smtp-from newsletter@example.test --smtp-host smtp.example.test --smtp-port 587 --smtp-tls required
-  --smtp-user newsletter@example.test --smtp-password-file "$WORK/smtp-pw"
+EINGABE=(--public-url https://newsletter.example.test
   --report-to pruefer@example.test --test-addresses "pruefer@example.test,zweite@example.test"
   --trusted-proxies 10.0.0.0/8 --db-host db.example.test --db-user newsletter --db-name newsletter
   --db-password-file "$WORK/db-pw" --backup-command 'echo sicherung >> /srv/newsletter/backups/log'
   --website-key-file "$WORK/website-key" --turnstile-secret-file "$WORK/turnstile"
   --port 38091 --tag sha-aaaaaaa --yes)
-printf 'smtp geheim 1\n' > "$WORK/smtp-pw"
+printf 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=\n' > "$WORK/enc-key"
+printf 'zu-kurz\n' > "$WORK/enc-key-kurz"
+zweiunddreissig() { [ "$(openssl base64 -d -A < "$1" 2>/dev/null | wc -c | tr -d ' ')" = 32 ]; }
 printf 'webschluessel-0123456789abcdef-0123456789\n' > "$WORK/website-key"
 printf 'turnstile geheim 1\n' > "$WORK/turnstile"
 printf 'zu-kurz\n' > "$WORK/website-key-kurz"
@@ -207,8 +208,9 @@ pruefe "  keine .env angelegt" nicht test -e "$T/.env"
 pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
 pruefe "  nichts ausgerollt" nicht grep -q 'stack deploy\|service' "$STUB_LOG"
 pruefe "  zeigt den Trockenlauf von update.sh" enthaelt "$WORK/trocken.out" "[trocken]"
-pruefe "  zeigt die Werte der .env" enthaelt "$WORK/trocken.out" "Praxis am Beispielweg"
-pruefe "  zeigt nie ein Passwort" bash -c '! grep -q "p@ss\|p%40ss\|smtp geheim\|webschluessel\|turnstile geheim" "$1"' _ "$WORK/trocken.out"
+pruefe "  zeigt die Werte der .env" enthaelt "$WORK/trocken.out" "zweite@example.test"
+pruefe "  nennt das Secret für den Schlüssel" enthaelt "$WORK/trocken.out" "newsletter_encryption_key"
+pruefe "  zeigt nie ein Passwort" bash -c '! grep -q "p@ss\|p%40ss\|webschluessel\|turnstile geheim" "$1"' _ "$WORK/trocken.out"
 pruefe "  keine Reste im Projektordner" bash -c 'find "$1" | sort | cmp -s - "$2"' _ "$T" "$WORK/trocken.vorher"
 
 I="$WORK/install"; projekt "$I"; : > "$STUB_LOG"
@@ -222,27 +224,30 @@ chmod +x "$I/deploy/swarm/update.sh"
 pruefe "nicht-interaktiv: Exit 0" gleich "$rc" 0
 pruefe "  .env angelegt, Modus 600" gleich "$(modus "$I/.env" 2>/dev/null)" 600
 pruefe "  .env lässt sich per Bash lesen (set -a; . .env)" lies_wie_update "$I/.env" STACK
-pruefe "  Absender mit Leerzeichen" wert_ist "$I/.env" NEWSLETTER_SENDER_NAME "Praxis am Beispielweg"
+pruefe "  fragt keinen Absender ab (Mailserver in der Verwaltung)" wert_ist "$I/.env" NEWSLETTER_SENDER_NAME ""
 pruefe "  öffentliche Adresse" wert_ist "$I/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
 pruefe "  Proxy-Netz" wert_ist "$I/.env" NEWSLETTER_TRUSTED_PROXIES 10.0.0.0/8
-pruefe "  Postausgang" wert_ist "$I/.env" SMTP_HOST smtp.example.test
-pruefe "  SMTP_TLS" wert_ist "$I/.env" SMTP_TLS required
+pruefe "  fragt keinen Postausgang ab" wert_ist "$I/.env" SMTP_HOST ""
+pruefe "  keine Übernahme beim ersten Start (SMTP_FROM leer)" wert_ist "$I/.env" SMTP_FROM ""
 pruefe "  Prüfadressen" wert_ist "$I/.env" NEWSLETTER_MCP_TEST_ADDRESSES "pruefer@example.test,zweite@example.test"
 pruefe "  Backup-Befehl" wert_ist "$I/.env" NEWSLETTER_BACKUP_COMMAND 'echo sicherung >> /srv/newsletter/backups/log'
 pruefe "  Anmeldetext der Vorlage bleibt" wert_ist "$I/.env" NEWSLETTER_SIGNUP_INTRO "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein."
-pruefe "  kein Passwort in der .env" bash -c '! grep -q "p@ss\|p%40ss\|smtp geheim\|mysql://" "$1"' _ "$I/.env"
-pruefe "  kein Passwort in der Ausgabe" bash -c '! grep -q "p@ss\|p%40ss\|smtp geheim" "$1"' _ "$WORK/install.out"
+pruefe "  kein Passwort in der .env" bash -c '! grep -q "p@ss\|p%40ss\|mysql://" "$1"' _ "$I/.env"
+pruefe "  kein Passwort in der Ausgabe" bash -c '! grep -q "p@ss\|p%40ss" "$1"' _ "$WORK/install.out"
 pruefe "  settings.sh --check: neue .env in Ordnung" "$B" "$I/deploy/swarm/settings.sh" --env "$I/.env" --check
 pruefe "  Secret newsletter_database_url (Passwort URL-kodiert, TLS)" gleich "$(cat "$STUB_DIR/secret.newsletter_database_url" 2>/dev/null)" \
   'mysql://newsletter:p%40ss%20wort%2F1@db.example.test:3306/newsletter?ssl-mode=required'
-pruefe "  Secret newsletter_smtp_pass" gleich "$(cat "$STUB_DIR/secret.newsletter_smtp_pass" 2>/dev/null)" 'smtp geheim 1'
-pruefe "  Passwörter nie als Argument an docker" bash -c '! grep -q "p@ss\|p%40ss\|smtp geheim\|webschluessel\|turnstile geheim" "$1"' _ "$STUB_LOG"
+pruefe "  Secret newsletter_encryption_key: neu erzeugt, 32 Byte Base64" zweiunddreissig "$STUB_DIR/secret.newsletter_encryption_key"
+pruefe "  Schlüssel nie in .env oder Ausgabe" bash -c 'k="$(cat "$1")"; ! grep -qF -- "$k" "$2" "$3" "$4"' _ "$STUB_DIR/secret.newsletter_encryption_key" "$I/.env" "$WORK/install.out" "$STUB_LOG"
+pruefe "  kein Secret newsletter_smtp_pass mehr" nicht test -e "$STUB_DIR/secret.newsletter_smtp_pass"
+pruefe "  Passwörter nie als Argument an docker" bash -c '! grep -q "p@ss\|p%40ss\|webschluessel\|turnstile geheim" "$1"' _ "$STUB_LOG"
 pruefe "  Secret newsletter_website_key" gleich "$(cat "$STUB_DIR/secret.newsletter_website_key" 2>/dev/null)" 'webschluessel-0123456789abcdef-0123456789'
 pruefe "  Secret newsletter_turnstile_secret" gleich "$(cat "$STUB_DIR/secret.newsletter_turnstile_secret" 2>/dev/null)" 'turnstile geheim 1'
 pruefe "  Website-Schlüssel nie in .env oder Ausgabe" bash -c '! grep -q "webschluessel\|turnstile geheim" "$1" "$2"' _ "$I/.env" "$WORK/install.out"
 pruefe "  update.sh erst als Trockenlauf" bash -c 'grep "^update.sh" "$1" | head -1 | grep -q -- "--dry-run.*--tag sha-aaaaaaa"' _ "$STUB_LOG"
 pruefe "  dann ausgerollt" bash -c 'grep "^update.sh" "$1" | sed -n 2p | grep -- "--tag sha-aaaaaaa" | grep -q -- "--yes"' _ "$STUB_LOG"
 pruefe "  nennt den nächsten Schritt (erster Verwalter)" enthaelt "$WORK/install.out" "benutzer anlegen"
+pruefe "  und danach den Mailserver in der Verwaltung" enthaelt "$WORK/install.out" '"Mailserver"'
 pruefe "  Host-Port für den TLS-Proxy" wert_ist "$I/.env" NEWSLETTER_SWARM_PORT 38091
 pruefe "  braucht kein Docker-Netz (fragt keins ab, legt keins an)" nicht grep -q 'docker network' "$STUB_LOG"
 pruefe "  nennt das Ziel des TLS-Proxys" enthaelt "$WORK/install.out" "127.0.0.1:38091"
@@ -255,21 +260,25 @@ pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
 pruefe "  nennt settings.sh" enthaelt "$WORK/nochmal.out" settings.sh
 
 V="$WORK/secret-da"; projekt "$V"; : > "$STUB_LOG"
-STUB_SECRETS=newsletter_database_url "$B" "$V/deploy/swarm/setup.sh" "${EINGABE[@]}" > "$WORK/secret.out" 2>&1; rc=$?
-pruefe "Secret vorhanden: bricht ab" nicht gleich "$rc" 0
+STUB_SECRETS=newsletter_encryption_key "$B" "$V/deploy/swarm/setup.sh" "${EINGABE[@]}" > "$WORK/secret.out" 2>&1; rc=$?
+pruefe "Secret vorhanden (Schlüssel): bricht ab" nicht gleich "$rc" 0
 pruefe "  keine .env angelegt" nicht test -e "$V/.env"
 pruefe "  kein Secret überschrieben" nicht grep -q 'secret create' "$STUB_LOG"
 
 M="$WORK/fehlt"; projekt "$M"; : > "$STUB_LOG"
-"$B" "$M/deploy/swarm/setup.sh" --yes --smtp-from newsletter@example.test --smtp-host smtp.example.test \
+"$B" "$M/deploy/swarm/setup.sh" --yes \
   --db-host db.example.test --db-password-file "$WORK/db-pw" > "$WORK/fehlt.out" 2>&1 </dev/null; rc=$?
 pruefe "--yes ohne öffentliche Adresse: bricht ab" nicht gleich "$rc" 0
 pruefe "  Meldung nennt --public-url" enthaelt "$WORK/fehlt.out" "--public-url"
 pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create" "$2"' _ "$M" "$STUB_LOG"
-X=("${EINGABE[@]}"); X[5]=kein-postfach
-"$B" "$M/deploy/swarm/setup.sh" "${X[@]}" > "$WORK/falsch.out" 2>&1 </dev/null; rc=$?
-pruefe "ungültiger Absender: bricht ab" nicht gleich "$rc" 0
+"$B" "$M/deploy/swarm/setup.sh" "${EINGABE[@]}" --smtp-host smtp.example.test > "$WORK/falsch.out" 2>&1 </dev/null; rc=$?
+pruefe "alte Option --smtp-host: bricht ab (Mailserver nur in der Verwaltung)" nicht gleich "$rc" 0
+pruefe "  Meldung nennt die Option" enthaelt "$WORK/falsch.out" "--smtp-host"
 pruefe "  keine .env" nicht test -e "$M/.env"
+"$B" "$M/deploy/swarm/setup.sh" "${EINGABE[@]}" --encryption-key-file "$WORK/enc-key-kurz" > "$WORK/enc-kurz.out" 2>&1 </dev/null; rc=$?
+pruefe "Schlüsseldatei ohne 32 Byte: bricht ab" nicht gleich "$rc" 0
+pruefe "  Meldung nennt openssl rand -base64 32" enthaelt "$WORK/enc-kurz.out" "openssl rand -base64 32"
+pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create" "$2"' _ "$M" "$STUB_LOG"
 STUB_MANAGER=false "$B" "$M/deploy/swarm/setup.sh" "${EINGABE[@]}" > "$WORK/manager.out" 2>&1 </dev/null; rc=$?
 pruefe "kein Swarm-Manager: bricht ab" nicht gleich "$rc" 0
 
@@ -287,13 +296,12 @@ pruefe "Host-Port 70000: bricht ab" nicht gleich "$rc" 0
 pruefe "  Meldung nennt --port" enthaelt "$WORK/port.out" "--port"
 pruefe "  keine .env" nicht test -e "$M/.env"
 
-# Ohne SMTP-Benutzer (z. B. Mailpit im Probelauf) braucht es kein Passwort; das Secret bekommt einen Platzhalter.
-O="$WORK/ohne-smtp"; projekt "$O"; cp "$I/deploy/swarm/update.sh" "$O/deploy/swarm/update.sh"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
-"$B" "$O/deploy/swarm/setup.sh" --yes --public-url http://newsletter.example.test --smtp-from newsletter@example.test \
-  --smtp-host mailpit --smtp-port 1025 --smtp-tls none --db-host db.example.test --db-tls aus \
-  --db-password-file "$WORK/db-pw" --no-deploy > "$WORK/ohne.out" 2>&1 </dev/null; rc=$?
-pruefe "ohne SMTP-Benutzer und --no-deploy: Exit 0" gleich "$rc" 0
-pruefe "  Platzhalter im Secret smtp_pass" test -s "$STUB_DIR/secret.newsletter_smtp_pass"
+# Nur Pflichtangaben; vorhandener Schlüssel aus einer Datei (z. B. Umzug auf einen neuen Swarm).
+O="$WORK/minimal"; projekt "$O"; cp "$I/deploy/swarm/update.sh" "$O/deploy/swarm/update.sh"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
+"$B" "$O/deploy/swarm/setup.sh" --yes --public-url http://newsletter.example.test --db-host db.example.test --db-tls aus \
+  --db-password-file "$WORK/db-pw" --encryption-key-file "$WORK/enc-key" --no-deploy > "$WORK/ohne.out" 2>&1 </dev/null; rc=$?
+pruefe "nur Pflichtangaben, --no-deploy: Exit 0" gleich "$rc" 0
+pruefe "  Schlüssel aus der Datei übernommen" gleich "$(cat "$STUB_DIR/secret.newsletter_encryption_key" 2>/dev/null)" 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY='
 pruefe "  DB ohne TLS" gleich "$(cat "$STUB_DIR/secret.newsletter_database_url" 2>/dev/null)" 'mysql://newsletter:p%40ss%20wort%2F1@db.example.test:3306/newsletter'
 pruefe "  nicht ausgerollt" nicht grep -q '^update.sh' "$STUB_LOG"
 pruefe "  ohne --port: Standard-Port 38090" wert_ist "$O/.env" NEWSLETTER_SWARM_PORT 38090
@@ -312,7 +320,7 @@ X=(); for a in "${EINGABE[@]}"; do [ "$a" = --turnstile-secret-file ] || [ "$a" 
 pruefe "Website-Schlüssel ohne Turnstile-Geheimnis: bricht ab" nicht gleich "$rc" 0
 pruefe "  Meldung nennt --turnstile-secret-file" enthaelt "$WORK/halb.out" "--turnstile-secret-file"
 pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create" "$2"' _ "$W" "$STUB_LOG"
-pruefe "  .env lesbar" wert_ist "$O/.env" SMTP_TLS none
+pruefe "  .env lesbar" wert_ist "$O/.env" STACK newsletter
 
 # ---------------------------------------------------------------- stack.yaml
 echo "== stack.yaml"
@@ -321,6 +329,8 @@ SY="$QUELLE/deploy/swarm/stack.yaml"
 # GitHub-Runnern vorhanden.
 pruefe "gültiges YAML" ruby -ryaml -e 'YAML.parse_file(ARGV[0])' "$SY"
 pruefe "kein externes Netz (setup.sh braucht kein vorhandenes Netz)" bash -c '! sed -n "/^networks:/,/^[a-z]/p" "$1" | grep -q external' _ "$SY"
+pruefe "bindet den Schlüssel ein, das alte Postausgangs-Passwort nicht mehr" \
+  bash -c 'grep -q "source: encryption_key" "$1" && ! grep -q "smtp_pass" "$1"' _ "$SY"
 pruefe "App veröffentlicht 8080 auf NEWSLETTER_SWARM_PORT (Standard 38090)" \
   bash -c 'grep -A1 -- "- target: 8080" "$1" | grep -qF "published: \${NEWSLETTER_SWARM_PORT:-38090}"' _ "$SY"
 
@@ -335,6 +345,25 @@ pruefe "  .env unverändert" cmp -s "$R/.env" "$WORK/env-r"
 pruefe "  kein docker-Aufruf mit Wirkung" nicht grep -q 'stack deploy\|service update\|service scale' "$STUB_LOG"
 pruefe "  zeigt stack deploy" enthaelt "$WORK/redeploy.out" "stack deploy"
 pruefe "  ohne Migration" nicht enthaelt "$WORK/redeploy.out" "Migrationsjob"
+pruefe "  Update vom alten Stand: fehlender Schlüssel würde einmal angelegt" enthaelt "$WORK/redeploy.out" "[trocken] docker secret create newsletter_encryption_key"
+STUB_SECRETS=newsletter_encryption_key "$B" "$R/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/redeploy2.out" 2>&1
+pruefe "  vorhandener Schlüssel bleibt (kein secret create)" nicht enthaelt "$WORK/redeploy2.out" "secret create"
+pruefe "  ohne altes Secret smtp_pass: nur stack.yaml" nicht enthaelt "$WORK/redeploy2.out" "stack.smtp-pass.yaml"
+STUB_SECRETS="newsletter_encryption_key newsletter_smtp_pass" "$B" "$R/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/redeploy3.out" 2>&1
+pruefe "  altes Secret smtp_pass vorhanden: für Übernahme und Rückweg mit eingebunden" enthaelt "$WORK/redeploy3.out" "stack.smtp-pass.yaml"
+pruefe "stack.smtp-pass.yaml: gültiges YAML, SMTP_PASS_FILE" \
+  bash -c 'ruby -ryaml -e "YAML.parse_file(ARGV[0])" "$1" && grep -q "SMTP_PASS_FILE: /run/secrets/smtp_pass" "$1"' _ "$QUELLE/deploy/swarm/stack.smtp-pass.yaml"
+pruefe "Branch deploy bekommt stack.smtp-pass.yaml" grep -q "deploy/swarm/stack.smtp-pass.yaml" "$QUELLE/.github/workflows/deploy-branch.yml"
+
+echo "== update.sh: Schlüssel vor jeder Änderung"
+K="$WORK/schluessel"; projekt "$K"; cp "$WORK/env-install" "$K/.env"
+echo 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa' >> "$K/.env"; cp "$K/.env" "$WORK/env-k"; : > "$STUB_LOG"
+STUB_SECRET_FEHLER=1 "$B" "$K/deploy/swarm/update.sh" --tag sha-bbbbbbb --yes --skip-backup > "$WORK/schluessel.out" 2>&1; rc=$?
+pruefe "Schlüssel lässt sich nicht anlegen: Abbruch" nicht gleich "$rc" 0
+pruefe "  .env unverändert" cmp -s "$K/.env" "$WORK/env-k"
+pruefe "  nichts ausgerollt, nichts migriert" nicht grep -q 'stack deploy\|service update\|service scale' "$STUB_LOG"
+pruefe "  Meldung nennt das Secret" enthaelt "$WORK/schluessel.out" "newsletter_encryption_key"
+
 pruefe "--redeploy ohne festen Tag: bricht ab" bash -c 'sed -i.x "/^NEWSLETTER_IMAGE_TAG=sha/d" "$2" && rm -f "$2.x" && ! "$1" "$3" --redeploy --dry-run' _ "$B" "$R/.env" "$R/deploy/swarm/update.sh"
 
 # ---------------------------------------------------------------- lib.sh (Terminal-Oberfläche, Farben)
@@ -549,13 +578,12 @@ esac
 exit 0
 EOF2
 rm -f "$STUB_DIR"/secret.*; : > "$STUB_LOG"
-printf 'newsletter.example.test\ndb.example.test\ndbpw\n\n\nj\n' | NEWSLETTER_UI=zeile "$B" "$FQ/deploy/swarm/setup.sh" --no-deploy > "$WORK/fragen.out" 2>&1; rc=$?
-pruefe "Fragen im Zeilenmodus (4 Antworten, Rest leer): Exit 0" gleich "$rc" 0
-pruefe "  fragt nicht nach dem Absender" nicht grep -qi 'Absendername\|Absenderadresse' "$WORK/fragen.out"
+printf 'newsletter.example.test\ndb.example.test\ndbpw\n\nj\n' | NEWSLETTER_UI=zeile "$B" "$FQ/deploy/swarm/setup.sh" --no-deploy > "$WORK/fragen.out" 2>&1; rc=$?
+pruefe "Fragen im Zeilenmodus (3 Themen, Verwalter leer): Exit 0" gleich "$rc" 0
+pruefe "  fragt weder Absender noch Postausgang" nicht grep -qi 'Absendername\|Absenderadresse\|Postausgang (SMTP' "$WORK/fragen.out"
 pruefe "  Adresse bekommt https://" wert_ist "$FQ/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
-pruefe "  Absenderadresse aus der Domain" wert_ist "$FQ/.env" SMTP_FROM newsletter@newsletter.example.test
 pruefe "  Datenbank-Secret mit dem Passwort" bash -c 'grep -q "dbpw@db.example.test" "$1"' _ "$STUB_DIR/secret.newsletter_database_url"
-pruefe "  Postausgang leer gelassen: keine Mails (localhost, none)" bash -c 'grep -q "^SMTP_HOST=localhost" "$1" && grep -q "^SMTP_TLS=none" "$1"' _ "$FQ/.env"
+pruefe "  Schlüssel-Secret angelegt (32 Byte), kein SMTP-Secret" bash -c '[ "$(openssl base64 -d -A < "$1/secret.newsletter_encryption_key" | wc -c | tr -d " ")" = 32 ] && [ ! -e "$1/secret.newsletter_smtp_pass" ]' _ "$STUB_DIR"
 # Nicht interaktiv: bisherige Optionen bleiben, --domain neu; ohne Terminal und ohne --yes bricht es ab.
 NF="$WORK/ohne-tty"; projekt "$NF"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
 "$B" "$NF/deploy/swarm/setup.sh" "$@" --no-deploy > "$WORK/ohne-tty.out" 2>&1 </dev/null; rc=$?
@@ -566,16 +594,31 @@ pruefe "  https://<domain>" wert_ist "$NF/.env" NEWSLETTER_PUBLIC_URL https://ne
 
 # Compose-Einrichtung
 CS="$WORK/compose-setup"; projekt "$CS"; : > "$STUB_LOG"
-PATH="$BIN2:$PATH" "$B" "$CS/deploy/compose/setup.sh" --yes --domain newsletter.example.test --smtp-host mailpit --smtp-port 1025 --smtp-tls none --no-deploy > "$WORK/cs.out" 2>&1 </dev/null; rc=$?
+PATH="$BIN2:$PATH" "$B" "$CS/deploy/compose/setup.sh" --yes --domain newsletter.example.test --no-deploy > "$WORK/cs.out" 2>&1 </dev/null; rc=$?
 pruefe "compose setup.sh --yes: Exit 0" gleich "$rc" 0
 pruefe "  .env Modus 600" gleich "$(modus "$CS/.env" 2>/dev/null)" 600
 pruefe "  Datenbank-Passwörter erzeugt (32+ Zeichen)" bash -c '[ "$(sed -n "s/^MARIADB_PASSWORD=//p" "$1" | wc -c)" -gt 32 ] && [ "$(sed -n "s/^MARIADB_ROOT_PASSWORD=//p" "$1" | wc -c)" -gt 32 ]' _ "$CS/.env"
 pruefe "  Passwörter nie in der Ausgabe" bash -c '! grep -q "$(sed -n "s/^MARIADB_PASSWORD=//p" "$1")" "$2"' _ "$CS/.env" "$WORK/cs.out"
-pruefe "  Adresse und Absenderadresse" bash -c 'grep -qx "NEWSLETTER_PUBLIC_URL=https://newsletter.example.test" "$1" && grep -qx "SMTP_FROM=newsletter@newsletter.example.test" "$1"' _ "$CS/.env"
+pruefe "  Adresse und Schlüssel (32 Byte)" bash -c 'grep -qx "NEWSLETTER_PUBLIC_URL=https://newsletter.example.test" "$1" && [ "$(sed -n "s/^NEWSLETTER_ENCRYPTION_KEY=//p" "$1" | openssl base64 -d -A | wc -c | tr -d " ")" = 32 ]' _ "$CS/.env"
 pruefe "  compose settings.sh --check in Ordnung" "$B" "$CS/deploy/compose/settings.sh" --env "$CS/.env" --check
 pruefe "  zweiter Lauf: bricht ab, .env bleibt" bash -c 'cp "$2" "$2.k"; ! PATH="$1:$PATH" "$3" "$4" --yes --domain x.example.test --no-deploy </dev/null && cmp -s "$2" "$2.k"' _ "$BIN2" "$CS/.env" "$B" "$CS/deploy/compose/setup.sh"
+# Update einer Compose-Installation aus der Zeit vor der Mailserver-Verwaltung: Schlüssel einmal anlegen, nie ersetzen;
+# der Rückweg startet das alte Abbild ohne Migrationen, das nächste Update schaltet sie wieder ein.
+CK="$WORK/compose-schluessel"; projekt "$CK"
+grep -v '^NEWSLETTER_ENCRYPTION_KEY=' "$CP/.env" | grep -v '^NEWSLETTER_IMAGE_TAG' > "$CK/.env"; chmod 600 "$CK/.env"; echo 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa' >> "$CK/.env"
+PATH="$BIN2:$PATH" "$B" "$CK/deploy/compose/update.sh" --tag sha-bbbbbbb --dry-run > "$WORK/ck-trocken.out" 2>&1 </dev/null
+pruefe "compose update.sh --dry-run ohne Schlüssel: legt keinen an" bash -c '! grep -q "^NEWSLETTER_ENCRYPTION_KEY=" "$1"' _ "$CK/.env"
+PATH="$BIN2:$PATH" "$B" "$CK/deploy/compose/update.sh" --tag sha-bbbbbbb --skip-backup --yes > "$WORK/ck.out" 2>&1 </dev/null; rc=$?
+pruefe "compose update.sh vom alten Stand: Exit 0" gleich "$rc" 0
+pruefe "  Schlüssel angelegt (32 Byte Base64)" bash -c '[ "$(sed -n "s/^NEWSLETTER_ENCRYPTION_KEY=//p" "$1" | openssl base64 -d -A | wc -c | tr -d " ")" = 32 ]' _ "$CK/.env"
+schluessel="$(grep '^NEWSLETTER_ENCRYPTION_KEY=' "$CK/.env" || true)"
+pruefe "  Schlüssel nicht in der Ausgabe" bash -c '! grep -qF "${2#*=}" "$1"' _ "$WORK/ck.out" "$schluessel"
+PATH="$BIN2:$PATH" "$B" "$CK/deploy/compose/update.sh" --rollback --yes --skip-backup > "$WORK/ck-zurueck.out" 2>&1 </dev/null; rc=$?
+pruefe "compose Rückweg: Exit 0, Migrationen aus" bash -c '[ "$1" = 0 ] && grep -qx "NEWSLETTER_MIGRATE_ON_START=aus" "$2"' _ "$rc" "$CK/.env"
+PATH="$BIN2:$PATH" "$B" "$CK/deploy/compose/update.sh" --tag sha-ccccccc --skip-backup --yes > "$WORK/ck-vor.out" 2>&1 </dev/null; rc=$?
+pruefe "compose Update danach: Migrationen wieder an, Schlüssel unverändert" bash -c '[ "$1" = 0 ] && grep -qx "NEWSLETTER_MIGRATE_ON_START=an" "$2" && grep -qxF "$3" "$2"' _ "$rc" "$CK/.env" "$schluessel"
 CZ="$WORK/compose-start"; projekt "$CZ"; : > "$STUB_LOG"
-PATH="$BIN2:$PATH" "$B" "$CZ/deploy/compose/setup.sh" --yes --domain newsletter.example.test --smtp-host mailpit --smtp-port 1025 --smtp-tls none --tag sha-aaaaaaa --admin-email verwalter@example.test > "$WORK/cz.out" 2>&1 </dev/null; rc=$?
+PATH="$BIN2:$PATH" "$B" "$CZ/deploy/compose/setup.sh" --yes --domain newsletter.example.test --tag sha-aaaaaaa --admin-email verwalter@example.test > "$WORK/cz.out" 2>&1 </dev/null; rc=$?
 pruefe "compose setup.sh mit Start und Verwalter: Exit 0" gleich "$rc" 0
 pruefe "  Tag gesetzt" wert_ist "$CZ/.env" NEWSLETTER_IMAGE_TAG sha-aaaaaaa
 pruefe "  startet mit up -d" grep -q 'up -d' "$STUB_LOG"
@@ -584,25 +627,21 @@ pruefe "  Erstinstallation: nichts von Sicherung" nicht enthaelt "$WORK/cz.out" 
 pruefe "  Erstinstallation: startet die App, ersetzt nichts" bash -c 'grep -q "App starten" "$1" && ! grep -q "Unterbrechung" "$1"' _ "$WORK/cz.out"
 CM="$WORK/compose-mailpit"; projekt "$CM"; : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CM/deploy/compose/setup.sh" --yes --domain newsletter.example.test --smtp-host mailpit --no-deploy > "$WORK/cm.out" 2>&1 </dev/null; rc=$?
-pruefe "compose setup.sh --smtp-host mailpit: Exit 0" gleich "$rc" 0
-pruefe "  Testmailserver: Port 1025, ohne TLS, ohne Anmeldung" bash -c 'grep -qx "SMTP_PORT=1025" "$1" && grep -qx "SMTP_TLS=none" "$1" && grep -qx "SMTP_USER=" "$1"' _ "$CM/.env"
+pruefe "compose setup.sh --smtp-host: unbekannt (Postausgang steht in der Verwaltung)" bash -c '[ "$1" != 0 ] && grep -q "unbekannte Option" "$2" && [ ! -e "$3" ]' _ "$rc" "$WORK/cm.out" "$CM/.env"
 CL="$WORK/compose-zeile"; projekt "$CL"; : > "$STUB_LOG"
-printf 'newsletter.example.test\nmailpit\n\nj\n' | NEWSLETTER_UI=zeile PATH="$BIN2:$PATH" "$B" "$CL/deploy/compose/setup.sh" --no-deploy > "$WORK/cl.out" 2>&1; rc=$?
-pruefe "compose setup.sh Zeilenmodus mit mailpit: Exit 0, keine Zugangsfragen" bash -c '[ "$1" = 0 ] && ! grep -q "Benutzer am Postausgang" "$2" && grep -qx "SMTP_PORT=1025" "$3"' _ "$rc" "$WORK/cl.out" "$CL/.env"
-
-# Proxy-Hinweis nennt den Port aus der erzeugten .env
+printf 'newsletter.example.test\n\nj\n' | NEWSLETTER_UI=zeile PATH="$BIN2:$PATH" "$B" "$CL/deploy/compose/setup.sh" --no-deploy > "$WORK/cl.out" 2>&1; rc=$?
+pruefe "compose setup.sh Zeilenmodus: zwei Fragen, kein Postausgang" bash -c '[ "$1" = 0 ] && ! grep -q "Postausgang (SMTP" "$2"' _ "$rc" "$WORK/cl.out"
 CP2="$WORK/compose-port"; projekt "$CP2"; : > "$STUB_LOG"
-PATH="$BIN2:$PATH" "$B" "$CP2/deploy/compose/setup.sh" --port 18080 --yes --domain newsletter.example.test --smtp-host mailpit --tag sha-aaaaaaa > "$WORK/cp2.out" 2>&1 </dev/null; rc=$?
+PATH="$BIN2:$PATH" "$B" "$CP2/deploy/compose/setup.sh" --port 18080 --yes --domain newsletter.example.test --tag sha-aaaaaaa > "$WORK/cp2.out" 2>&1 </dev/null; rc=$?
 pruefe "compose setup.sh --port 18080: Exit 0" gleich "$rc" 0
 pruefe "  .env hat den Port" grep -qx "NEWSLETTER_PORT=18080" "$CP2/.env"
 pruefe "  Proxy-Hinweis nennt 127.0.0.1:18080" enthaelt "$WORK/cp2.out" "127.0.0.1:18080"
 # Einrichtung im Dialog: Titel zählen Themen, Teilfragen tragen ihren Teil im Titel; Passwörter einmal
 CT="$WORK/compose-tui"; projekt "$CT"; : > "$STUB_LOG"; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
-printf '%s\n' '0|' '0|newsletter.example.test' '0|smtp.example.test' '0|zugang@example.test' '0|beispiel-passwort' '0|verwalter@example.test' '0|' > "$STUB_DIR/wt.skript"
+printf '%s\n' '0|' '0|newsletter.example.test' '0|verwalter@example.test' '0|' > "$STUB_DIR/wt.skript"
 NEWSLETTER_UI=tui SETTINGS_ROWS=30 SETTINGS_COLS=100 PATH="$BIN2:$PATH" "$B" "$CT/deploy/compose/setup.sh" --no-deploy > "$WORK/ct.out" 2>&1 </dev/null; rc=$?
-pruefe "compose setup.sh im Dialog mit SMTP-Benutzer: Exit 0" gleich "$rc" 0
-pruefe "  Titel '2 von 3 · Server', '2 von 3 · Benutzer', '2 von 3 · Passwort'" bash -c 'grep -q "2 von 3) · Server" "$1" && grep -q "2 von 3) · Benutzer" "$1" && grep -q "2 von 3) · Passwort" "$1"' _ "$STUB_LOG.wt"
-pruefe "  Passwort nur einmal gefragt" gleich "$(grep -c 'wiederholen' "$STUB_LOG.wt")" 0
+pruefe "compose setup.sh im Dialog: Exit 0" gleich "$rc" 0
+pruefe "  Titel '1 von 2' und '2 von 2'" bash -c 'grep -q "1 von 2" "$1" && grep -q "2 von 2" "$1"' _ "$STUB_LOG.wt"
 pruefe "  Wortlaut: erste Person mit Zugang" enthaelt "$STUB_LOG.wt" "erste Person mit Zugang"
 pruefe "  nirgends 'Verwalter' als Rolle in den Masken" nicht enthaelt "$STUB_LOG.wt" "ersten Verwalters"
 # Einstellungen (Compose): kein Swarm-Begriff, Einzahl

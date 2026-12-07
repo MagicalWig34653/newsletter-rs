@@ -103,7 +103,7 @@
     </span>
     <span class="min-w-0 leading-tight">
       <strong class="block truncate text-[15px] tracking-tight">{name}</strong>
-      <span class="block text-xs text-muted-foreground">Newsletter</span>
+      {#if name !== 'Newsletter'}<span class="block text-xs text-muted-foreground">Newsletter</span>{/if}
     </span>
   </a>
 

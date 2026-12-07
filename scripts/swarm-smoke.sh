@@ -5,9 +5,11 @@
 # Der Projektordner wird wie ein Checkout des Branches deploy aufgebaut (.env.example, deploy/swarm/*), dann laufen
 # setup.sh, settings.sh und update.sh genau wie auf dem Server, nur mit DOCKER_HOST auf den Wegwerf-Swarm:
 #   1. setup.sh --dry-run: zeigt alles, ändert nichts (keine .env, keine Secrets, kein Stack)
-#   2. Erstinstallation mit setup.sh --yes --tag sha-aaaaaaa auf einem Swarm ohne weitere Netze: .env (0600), Secrets,
-#      Backup-Befehl, Migrationsjob, Stack, /ready, erster Verwalter (Einrichtungslink); kein Netz außer dem eigenen
-#   3. Wie der TLS-Proxy des Servers über den veröffentlichten Port 38090: Anmeldung bis zur Bestätigungs-Mail in
+#   2. Erstinstallation mit setup.sh --yes --tag sha-aaaaaaa auf einem Swarm ohne weitere Netze: .env (0600), Secrets
+#      (Schlüssel der Mailserver-Passwörter nur als Secret), Backup-Befehl, Migrationsjob, Stack, /ready, erster
+#      Verwalter (Einrichtungslink); kein Netz außer dem eigenen
+#   3. Mailserver Mailpit eintragen (sonst in der Verwaltung), dann wie der TLS-Proxy des Servers über den
+#      veröffentlichten Port 38090: Anmeldung bis zur Bestätigungs-Mail in
 #      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Proxy-Netz = ingress)
 #   4. settings.sh --set (Überschrift mit Leerzeichen, zwei Repliken), update.sh --redeploy: neue Werte laufen
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
@@ -88,18 +90,17 @@ P=$TMP/srv/newsletter
 mkdir -p "$P/deploy/swarm"
 cp .env.example "$P/"
 cp CHANGELOG.md "$P/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml "$P/deploy/swarm/"
+cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml "$P/deploy/swarm/"
 PUB=http://localhost:${APP##*:} # so erreicht auch der Browser des E2E den Stack (WebAuthn bindet an den Namen localhost)
 U=$P/deploy/swarm/update.sh
 S=$P/deploy/swarm/settings.sh
-# Passwort der Wegwerf-MariaDB aus scripts/swarm-smoke-dienste.yaml; Postausgang ist Mailpit ohne Benutzer.
+# Passwort der Wegwerf-MariaDB aus scripts/swarm-smoke-dienste.yaml.
 printf 'nur-smoke-test\n' >"$TMP/db-pw"
 # Website-Anbindung an: Schlüssel und Turnstile-Geheimnis kommen als Secret an und gelten (Prüfung in Schritt 3).
 openssl rand -hex 32 >"$TMP/website-key"
 printf 'nur-smoke-test\n' >"$TMP/turnstile"
 SETUP=("$P/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
-  --public-url "$PUB" --sender-name "Praxis am Beispielweg"
-  --smtp-from newsletter@example.test --smtp-host "$KNOTEN" --smtp-port 1025 --smtp-tls none
+  --public-url "$PUB"
   --report-to pruefer@example.test --test-addresses pruefer@example.test --trusted-proxies "$INGRESS"
   --db-host "$KNOTEN" --db-tls aus --db-password-file "$TMP/db-pw"
   --website-key-file "$TMP/website-key" --turnstile-secret-file "$TMP/turnstile"
@@ -124,11 +125,12 @@ neu=$(comm -13 <(echo "$NETZE_VORHER") <(docker network ls --format '{{.Name}}' 
 grep -qF "127.0.0.1:38090" "$TMP/setup.out" || fehler "setup.sh nennt das Ziel des TLS-Proxys nicht"
 [[ "$(stat -c %a "$P/.env" 2>/dev/null || stat -f %Lp "$P/.env")" == 600 ]] || fehler ".env nicht mit Modus 600 angelegt"
 grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env ohne NEWSLETTER_IMAGE_TAG=$TAG_A"
-grep -qx "NEWSLETTER_SENDER_NAME='Praxis am Beispielweg'" "$P/.env" || fehler "Absender nicht quotiert in .env"
+! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$P/.env" || fehler "Schlüssel der Mailserver-Passwörter steht in .env"
 ! grep -q 'nur-smoke-test' "$P/.env" || fehler "DB-Passwort steht in .env"
-for s in "${STACK}_database_url" "${STACK}_smtp_pass" "${STACK}_website_key" "${STACK}_turnstile_secret"; do
+for s in "${STACK}_database_url" "${STACK}_encryption_key" "${STACK}_website_key" "${STACK}_turnstile_secret"; do
   docker secret inspect "$s" >/dev/null || fehler "Secret $s fehlt"
 done
+! docker secret inspect "${STACK}_smtp_pass" >/dev/null 2>&1 || fehler "Secret smtp_pass angelegt (gibt es nicht mehr)"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "Backup-Befehl lief nicht genau einmal"
 [[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Repliken bereit"
 grep -q "^$PUB/verwaltung/einrichten" "$TMP/setup.out" || fehler "kein Einrichtungslink für den ersten Verwalter"
@@ -139,6 +141,13 @@ log "3. Über den veröffentlichten Port $APP: /ready, Anmeldung bis zur Bestät
 h() { curl -fsS "$@"; }
 h "$APP/health" >/dev/null || fehler "/health antwortet nicht"
 h "$APP/ready" >/dev/null || fehler "/ready antwortet nicht mit 200"
+# Den Mailserver trägt sonst die Verwaltung in der Oberfläche ein (braucht einen Passkey); hier direkt in der
+# Datenbank: Mailpit ohne Anmeldung, also ohne Passwort.
+DB_ID=$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)
+docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO mailserver \
+  (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) \
+  VALUES ('Mailpit', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1)" 2>/dev/null ||
+  fehler "Mailserver nicht eingetragen"
 ADRESSE="swarm-smoke-$(date +%s)@example.test"
 h -X POST -H 'content-type: application/json' -H "origin: $PUB" -H 'x-forwarded-for: 203.0.113.7' \
   -d "{\"email\":\"$ADRESSE\",\"einwilligung\":true}" "$APP/api/anmelden" >/dev/null ||
@@ -152,7 +161,6 @@ done
 [[ $gefunden == 1 ]] || fehler "keine Bestätigungs-Mail an $ADRESSE in Mailpit"
 log "Bestätigungs-Mail an $ADRESSE liegt in Mailpit"
 # Der Proxy kommt über das Routing Mesh aus dem Netz ingress: dessen X-Forwarded-For zählt als Leser-IP.
-DB_ID=$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)
 ip=$(docker exec "$DB_ID" mariadb -N -unewsletter -pnur-smoke-test newsletter \
   -e "SELECT signup_ip FROM contacts WHERE email='$ADRESSE'" 2>/dev/null)
 [[ "$ip" == 203.0.113.7 ]] || fehler "gespeicherte Anmelde-IP ist '$ip' statt der Leser-IP 203.0.113.7 (Netz ingress: $INGRESS)"
@@ -205,7 +213,7 @@ LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/set
 ROOT=$PWD
 source scripts/dienste.sh
 playwright_bereit
-ABSENDER_START="Praxis am Beispielweg" E2E_OHNE_MCP=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" node e2e/verwaltung.mjs >"$TMP/e2e.log" 2>&1 ||
+E2E_OHNE_MCP=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" node e2e/verwaltung.mjs >"$TMP/e2e.log" 2>&1 ||
   { cat "$TMP/e2e.log"; fehler "Browser-E2E gegen den Swarm scheitert"; }
 tail -1 "$TMP/e2e.log"
 log "Anmeldung (Passkey) und Test-Mail an chef@example.test über den Swarm grün"

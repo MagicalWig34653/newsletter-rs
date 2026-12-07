@@ -49,12 +49,24 @@ if command -v git >/dev/null && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>
 fi
 run() { if [ "$DRY" = 1 ]; then trocken "$*"; else "$@"; fi; }
 confirm() { [ "$DRY" = 1 ] || ui_yesno Bestätigen "$1" || fail "abgebrochen"; }
+# Schlüssel der Mailserver-Passwörter: fehlt beim Update vom Stand ohne Mailserver-Verwaltung; einmal erzeugen.
+# Nie ersetzen: ein neuer Schlüssel macht die gespeicherten Passwörter unlesbar.
+schluessel_sicherstellen() {
+  ! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$ENV_FILE" || return 0
+  step "NEWSLETTER_ENCRYPTION_KEY fehlt in $ENV_FILE (Update vom alten Stand): wird einmal erzeugt"
+  if [ "$DRY" = 1 ]; then trocken "Schlüssel erzeugen und eintragen"; return 0; fi
+  set_env NEWSLETTER_ENCRYPTION_KEY "$(neuer_schluessel)"
+}
+migrationen_an() { # nach einem Rückweg stehen sie auf „aus“; ein Update braucht sie wieder
+  ! grep -qx 'NEWSLETTER_MIGRATE_ON_START=aus' "$ENV_FILE" || { set_env NEWSLETTER_MIGRATE_ON_START an; export NEWSLETTER_MIGRATE_ON_START=an; }
+}
 
 if [ "$REDEPLOY" = 1 ]; then
   { [ "$ROLLBACK" = 0 ] && [ -z "$TAG" ]; } || fail "--redeploy nimmt weder --tag noch --rollback"
   fest "$CUR" || fail "kein fester NEWSLETTER_IMAGE_TAG in $ENV_FILE: erst installieren (setup.sh bzw. update.sh --tag)"
   step "Neu starten: $IMAGE:$CUR mit den Werten aus $ENV_FILE (ohne Migration, ohne Sicherung)"
   confirm "App mit den aktuellen Werten neu starten?"
+  schluessel_sicherstellen
   run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d
   compose_bereit
   step "fertig: $CUR mit den Werten aus $ENV_FILE"
@@ -67,6 +79,10 @@ if [ "$ROLLBACK" = 1 ]; then
   fest "$PREV" || fail "Rücksprungziel $PREV wandert (latest/edge/1.2): Rückweg nur mit --tag sha-<alter SHA> oder 1.2.3"
   step "Rückweg: $IMAGE:${CUR:-?} -> $IMAGE:$PREV (das Datenbankschema wird nicht zurückgesetzt)"
   confirm "Zurück auf $PREV?"
+  schluessel_sicherstellen
+  # Das ältere Abbild kennt neuere Migrationen nicht und würde sonst nicht starten (docs/deploy-anleitung.md).
+  set_env NEWSLETTER_MIGRATE_ON_START aus
+  export NEWSLETTER_MIGRATE_ON_START=aus
   set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "$CUR"
   set_env NEWSLETTER_IMAGE_TAG "$PREV"
   export NEWSLETTER_IMAGE_TAG="$PREV"
@@ -101,6 +117,8 @@ else SICHERUNG="Sicherung vorher: deploy/compose/backup.sh (nach backups/)."
 fi
 [ -z "$SICHERUNG" ] || step "$SICHERUNG"
 confirm "$FRAGE $SICHERUNG"
+# Vor der Sicherung: ohne den Schlüssel verweigert compose jeden Befehl.
+schluessel_sicherstellen
 if [ "$SKIP_BACKUP" = 0 ]; then
   step "Sicherung der Datenbank"
   if [ -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]; then run bash -c "$NEWSLETTER_BACKUP_COMMAND"
@@ -113,6 +131,7 @@ else
 fi
 set_env NEWSLETTER_IMAGE_TAG "$TAG"
 export NEWSLETTER_IMAGE_TAG="$TAG"
+migrationen_an
 if [ -z "$CUR" ]; then step "Abbild ziehen und App starten"; else step "Abbild ziehen und App ersetzen (kurze Unterbrechung)"; fi
 [ "$NO_PULL" = 1 ] || run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull app
 run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d

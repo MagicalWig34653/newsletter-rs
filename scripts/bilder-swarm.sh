@@ -57,52 +57,38 @@ echo "Wegwerf-Swarm bereit (Knoten $KNOTEN), Test-Datenbank und Mailpit laufen"
 
 mkdir -p "$P/deploy/swarm"
 cp .env.example CHANGELOG.md "$P/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml "$P/deploy/swarm/"
+cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml "$P/deploy/swarm/"
 D="export DOCKER_HOST=tcp://$DOCKER_PORT"
 
-echo "== Swarm: setup.sh mit Zugangsdaten am Postausgang (eigener Stack, nur .env und Secrets)"
+echo "== Swarm: setup.sh (drei Themen) bis zum laufenden Stack"
 fenster 24 "$D"
-taste "deploy/swarm/setup.sh --stack bildsmtp --no-deploy --tag sha-aaaaaaa --env-file smtp.env --db-tls aus" Enter
-warte "Vier kurze Fragen"; taste Enter
-warte "1 von 4"; tippe smtp.example.test; taste Enter
-warte "2 von 4) · Server"; tippe "$KNOTEN"; taste Enter
-warte "2 von 4) · Passwort"; tippe nur-smoke-test; taste Enter
-warte "3 von 4) · Server"; schuss swarm-smtp-01-server "deploy/swarm/setup.sh"; tippe smtp.example.test; taste Enter
-warte "3 von 4) · Benutzer"; schuss swarm-smtp-02-benutzer "deploy/swarm/setup.sh"; tippe zugang@example.test; taste Enter
-warte "3 von 4) · Passwort"; schuss swarm-smtp-03-passwort "deploy/swarm/setup.sh"; tippe beispiel-passwort; taste Enter
-warte "4 von 4"; tippe chef@example.test; taste Enter
-warte "Anlegen"; taste Enter
-warte "fertig" 60; sleep 1; schuss swarm-smtp-04-fertig "deploy/swarm/setup.sh" 40
-rm -f "$P/smtp.env"
-
-echo "== Swarm: setup.sh (vier Themen) bis zum laufenden Stack"
-fenster 24 "$D"
-taste "deploy/swarm/setup.sh --tag sha-aaaaaaa --db-tls aus --smtp-port 1025 --smtp-tls none --test-addresses chef@example.test" Enter
-warte "Vier kurze Fragen"; schuss swarm-01-willkommen "deploy/swarm/setup.sh"; taste Enter
-warte "1 von 4"; schuss swarm-02-adresse "deploy/swarm/setup.sh"; tippe "$PUB"; taste Enter
-warte "2 von 4) · Server"; schuss swarm-03-datenbank-host "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
-warte "2 von 4) · Passwort"; schuss swarm-04-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
-warte "3 von 4"; schuss swarm-05-postausgang "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
-warte "3 von 4) · Benutzer"; taste Enter   # ohne Anmeldung (Mailpit)
-warte "4 von 4"; schuss swarm-06-verwalter "deploy/swarm/setup.sh"; tippe chef@example.test; taste Enter
-warte "Anlegen" 20; schuss swarm-07-bestaetigung "deploy/swarm/setup.sh"; taste Enter
+taste "deploy/swarm/setup.sh --tag sha-aaaaaaa --db-tls aus --test-addresses chef@example.test" Enter
+warte "Drei kurze Fragen"; schuss swarm-01-willkommen "deploy/swarm/setup.sh"; taste Enter
+warte "1 von 3"; schuss swarm-02-adresse "deploy/swarm/setup.sh"; tippe "$PUB"; taste Enter
+warte "2 von 3) · Server"; schuss swarm-03-datenbank-host "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
+warte "2 von 3) · Passwort"; schuss swarm-04-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
+warte "3 von 3"; schuss swarm-05-verwalter "deploy/swarm/setup.sh"; tippe chef@example.test; taste Enter
+warte "Anlegen" 20; schuss swarm-06-bestaetigung "deploy/swarm/setup.sh"; taste Enter
 warte "Den Port von außen sperren" 600
 warte "TLS-Proxy" 120; sleep 2
-schuss swarm-08-fertig "deploy/swarm/setup.sh" 60
+schuss swarm-07-fertig "deploy/swarm/setup.sh" 60
 tmux capture-pane -p -J -S - -t "$SESSION" > "$TMP/setup.txt"
 LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/setup.txt" | head -1)
 [ -n "$LINK" ] || { echo "kein Einrichtungslink in der Ausgabe" >&2; cat "$TMP/setup.txt" >&2; exit 1; }
 
 echo "== healthcheck.sh gegen den Swarm"
 fenster 16 "$D"
-taste "deploy/swarm/healthcheck.sh --url $APP" Enter; warte "ready"; schuss swarm-09-healthcheck "deploy/swarm/healthcheck.sh"
+taste "deploy/swarm/healthcheck.sh --url $APP" Enter; warte "ready"; schuss swarm-08-healthcheck "deploy/swarm/healthcheck.sh"
 
 echo "== Anmeldung (Passkey) und Test-Mail über den Swarm (Browser-E2E)"
 (unset DOCKER_HOST; playwright_bereit)
+# Den Mailserver trägt sonst die Verwaltung unter „Mailserver“ ein; hier direkt in der Datenbank (Mailpit ohne Anmeldung).
+docker exec "$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)" \
+  mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) VALUES ('Testmailserver', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1)"
 E2E_OHNE_MCP=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" node "$ROOT/e2e/verwaltung.mjs" >"$TMP/e2e.log" 2>&1 ||
   { cat "$TMP/e2e.log"; exit 1; }
 { echo "Browser-E2E gegen den echten Wegwerf-Swarm ($PUB, Docker $(docker version --format '{{.Server.Version}}')): Passkey einrichten, anmelden, Test-Mail an chef@example.test, Freigabe mit Code"; tail -3 "$TMP/e2e.log"; } > "$OUT/swarm-e2e-anmeldung-testmail.txt"
-mailpit_bild "$MAILPIT" swarm-13-testmail-mailpit chef@example.test Neuigkeiten
+mailpit_bild "$MAILPIT" swarm-09-testmail-mailpit chef@example.test Neuigkeiten
 
 # Erst nach der Browser-Prüfung: deren Einladungszähler soll die zweite Person nicht sehen.
 echo "== admin.sh gegen den Swarm"
@@ -121,10 +107,10 @@ schuss swarm-12-update-fertig "deploy/swarm/update.sh" 40
 fenster 24 "$D"
 taste 'deploy/swarm/update.sh --rollback' Enter
 warte "<Ja>" 60
-schuss swarm-14-rollback-frage "deploy/swarm/update.sh --rollback"
+schuss swarm-13-rollback-frage "deploy/swarm/update.sh --rollback"
 taste Enter
 warte "fertig (rollback)" 600; sleep 1
-schuss swarm-15-rollback-fertig "deploy/swarm/update.sh --rollback" 30
+schuss swarm-14-rollback-fertig "deploy/swarm/update.sh --rollback" 30
 
 echo "== Bilder rendern"
 rendern

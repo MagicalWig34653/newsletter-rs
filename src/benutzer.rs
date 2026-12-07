@@ -53,8 +53,11 @@ pub const RECHTE: &[(&str, &str)] = &[
         "gruppen.verwalten",
         "Gruppen anlegen und ihre Rechte festlegen",
     ),
+    (
+        "mailserver.verwalten",
+        "Mailserver und Absender einrichten, Test-Mails darüber schicken",
+    ),
     ("einstellungen.lesen", "Einstellungen ansehen"),
-    ("einstellungen.aendern", "Absender ändern"),
 ];
 
 /// Gültigkeit eines Einrichtungslinks vom Server (`newsletter benutzer anlegen`) und eines selbst

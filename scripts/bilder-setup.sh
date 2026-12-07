@@ -27,7 +27,6 @@ aufraeumen() {
   tmux kill-session -t "$SESSION" 2>/dev/null || true
   [ ! -f "$P/.env" ] || docker compose -p "$PROJEKT" --env-file "$P/.env" -f "$P/deploy/compose/compose.yaml" down -v >/dev/null 2>&1 || true
   docker rmi "$IMG:sha-aaaaaaa" "$IMG:sha-bbbbbbb" >/dev/null 2>&1 || true
-  container_weg newsletter-rs-bild-smtp
   rm -rf "$TMP"
 }
 trap aufraeumen EXIT
@@ -35,7 +34,7 @@ trap aufraeumen EXIT
 # Projektordner wie der Branch deploy (feste Dateiliste aus .github/workflows/deploy-branch.yml)
 mkdir -p "$P/deploy/swarm" "$P/deploy/compose" "$P/deploy/proxy"
 cp .env.example CHANGELOG.md "$P/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml "$P/deploy/swarm/"
+cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml "$P/deploy/swarm/"
 cp deploy/compose/* "$P/deploy/compose/"
 cp deploy/proxy/* "$P/deploy/proxy/"
 # lokal gebautes Abbild statt ghcr.io, eigene Ports und Projektname
@@ -48,47 +47,37 @@ rm -f "$P/.env.example.bak"
 # zwei Stände aus demselben Programm: alt (0.1.0) und neu (0.2.0 mit Breaking-Eintrag in der Änderungsliste)
 abbilder_bauen "$ABBILD" "$IMG"
 
-echo "== Compose: setup.sh (drei Themen)"
+echo "== Compose: setup.sh (zwei Themen)"
 fenster 24
 taste 'deploy/compose/setup.sh --tag sha-aaaaaaa' Enter
-warte "Drei kurze Fragen"; schuss compose-01-willkommen "deploy/compose/setup.sh"; taste Enter
-warte "1 von 3"; schuss compose-02-adresse "deploy/compose/setup.sh"; tippe "http://localhost:$PORT"; taste Enter
-warte "2 von 3"; schuss compose-03-postausgang "deploy/compose/setup.sh"; tippe mailpit; taste Enter
-warte "3 von 3"; schuss compose-04-verwalter "deploy/compose/setup.sh"; tippe chef@example.test; taste Enter
-warte "Anlegen"; schuss compose-05-bestaetigung "deploy/compose/setup.sh"; taste Enter
+warte "Zwei kurze Fragen"; schuss compose-01-willkommen "deploy/compose/setup.sh"; taste Enter
+warte "1 von 2"; schuss compose-02-adresse "deploy/compose/setup.sh"; tippe "http://localhost:$PORT"; taste Enter
+warte "2 von 2"; schuss compose-03-verwalter "deploy/compose/setup.sh"; tippe chef@example.test; taste Enter
+warte "Anlegen"; schuss compose-04-bestaetigung "deploy/compose/setup.sh"; taste Enter
 warte "Prüfen:" 300
 sleep 2
 # Ende der Ausgabe samt Einrichtungslink und Proxy-Hinweis (die letzten 45 Zeilen, nicht nur das 24-Zeilen-Fenster)
-schuss compose-06-fertig "deploy/compose/setup.sh" 45
+schuss compose-05-fertig "deploy/compose/setup.sh" 45
 tmux capture-pane -p -J -S - -t "$SESSION" > "$TMP/setup.txt"
 LINK=$(grep -Eo 'http://localhost:[0-9]+/[^ ]*token=[A-Za-z0-9_%-]+' "$TMP/setup.txt" | head -1)
 [ -n "$LINK" ] || { echo "kein Einrichtungslink in der Ausgabe" >&2; cat "$TMP/setup.txt" >&2; exit 1; }
 grep -q "127.0.0.1:$PORT" "$TMP/setup.txt" || { echo "Proxy-Hinweis nennt nicht Port $PORT" >&2; exit 1; }
 
-echo "== setup.sh mit Zugangsdaten am Postausgang (nur .env, ohne Start)"
-fenster 24
-taste 'deploy/compose/setup.sh --no-deploy --tag sha-aaaaaaa --env-file smtp.env' Enter
-warte "Drei kurze Fragen"; taste Enter
-warte "1 von 3"; tippe smtp.example.test; taste Enter  # Adresse (nur für die Maske, wird nicht benutzt)
-warte "2 von 3"; schuss compose-smtp-01-server "deploy/compose/setup.sh"; tippe smtp.example.test; taste Enter
-warte "Benutzer"; schuss compose-smtp-02-benutzer "deploy/compose/setup.sh"; tippe zugang@example.test; taste Enter
-warte "Passwort"; schuss compose-smtp-03-passwort "deploy/compose/setup.sh"; tippe beispiel-passwort; taste Enter
-warte "3 von 3"; tippe chef@example.test; taste Enter
-warte "Anlegen"; taste Enter
-warte "fertig" 30; sleep 1; schuss compose-smtp-04-fertig "deploy/compose/setup.sh" 30
-rm -f "$P/smtp.env"
-
 echo "== healthcheck.sh"
 fenster 16
-taste 'deploy/compose/healthcheck.sh' Enter; warte "ready"; schuss compose-07-healthcheck "deploy/compose/healthcheck.sh"
+taste 'deploy/compose/healthcheck.sh' Enter; warte "ready"; schuss compose-06-healthcheck "deploy/compose/healthcheck.sh"
 
 echo "== Anmeldung und Test-Mail (Browser-E2E gegen die frische Instanz)"
+# Den Mailserver trägt sonst die Verwaltung unter „Mailserver“ ein; hier direkt in der Datenbank (Mailpit ohne Anmeldung).
+docker compose -p "$PROJEKT" --env-file "$P/.env" -f "$P/deploy/compose/compose.yaml" exec -T db \
+  sh -c 'mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE" -e "$1"' sh \
+  "INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) VALUES ('Testmailserver', 'mailpit', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1)"
 playwright_bereit
 E2E_OHNE_MCP=1 BASE="http://localhost:$PORT" MAILPIT_API="http://localhost:$UI_PORT" VERWALTER_LINK="$LINK" node "$ROOT/e2e/verwaltung.mjs" >"$TMP/e2e.log" 2>&1 ||
   { cat "$TMP/e2e.log"; exit 1; }
 echo "Browser-E2E gegen die frische Instanz: grün"
 { echo "Browser-E2E gegen die frische Compose-Installation (http://localhost:$PORT): Passkey einrichten, anmelden, Test-Mail an chef@example.test, Freigabe mit Code"; tail -3 "$TMP/e2e.log"; } > "$OUT/compose-e2e-anmeldung-testmail.txt"
-mailpit_bild "http://localhost:$UI_PORT" compose-12-testmail-mailpit chef@example.test Neuigkeiten
+mailpit_bild "http://localhost:$UI_PORT" compose-07-testmail-mailpit chef@example.test Neuigkeiten
 
 echo "== update.sh: Was ist neu (Breaking, Handgriffe, Neu), eine Bestätigung"
 fenster 30

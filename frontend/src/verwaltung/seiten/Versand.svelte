@@ -15,7 +15,8 @@
     if (neu) app.detail = 'Neuer Entwurf';
   });
 
-  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; getestet: boolean };
+  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; getestet: boolean; mailserver: MsKurz | null };
+  type MsKurz = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
   type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[] };
   type Daten = { versand: V; bericht: Bericht; hinweis: string | null; empfaenger_bei_freigabe: number };
 
@@ -29,6 +30,27 @@
   let laeuft = $state(false);
   let code = $state('');
   let geaendert = $state(false);
+  let auswahl = $state<MsKurz[]>([]);
+
+  async function auswahlLaden() {
+    const r = await anfrage<{ mailserver: MsKurz[] }>('GET', 'mailserver/auswahl');
+    if (r.status === 200) auswahl = r.daten.mailserver;
+  }
+
+  async function mailserverWaehlen(e: Event) {
+    const wert = Number((e.currentTarget as HTMLSelectElement).value);
+    laeuft = true;
+    meldung = null;
+    const r = await anfrage('POST', `versaende/${id}/mailserver`, { mailserver: wert });
+    laeuft = false;
+    if (r.status === 200) {
+      meldung = { art: 'ok', text: 'Mailserver gewählt. Für die Freigabe bitte eine neue Test-Mail schicken.' };
+      await laden();
+    } else meldung = { art: 'fehler', text: r.fehler ?? '' };
+  }
+
+  // Kurz, damit die Auswahl auch auf dem Handy nicht abgeschnitten wird; der Absender steht im Hinweis darunter.
+  const msText = (m: MsKurz) => `${m.bezeichnung}${m.standard ? ' (Standard)' : ''}`;
 
   async function laden() {
     const r = await anfrage<Daten>('GET', `versaende/${encodeURIComponent(id)}`);
@@ -46,6 +68,7 @@
   onMount(() => {
     if (neu) return;
     void laden();
+    if (app.darf('versand.bearbeiten')) void auswahlLaden();
     // Laufender Versand: Fortschritt alle 5 Sekunden neu holen.
     const t = setInterval(() => {
       if (d && (d.versand.status === 'approved' || d.versand.status === 'sending')) void laden();
@@ -160,6 +183,17 @@
         <section class="flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="freigabe">
           <h2 id="freigabe" class="m-0 text-base">Test und Freigabe</h2>
           {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
+          {#if auswahl.length > 1}
+            <Feld id="mailserver" titel="Versenden über" hinweis={d.versand.mailserver ? `Absender: ${d.versand.mailserver.absender_name} <${d.versand.mailserver.absender_adresse}>` : 'Bestimmt Absender und Postfach dieses Newsletters.'}>
+              <select id="mailserver" class="h-9 rounded-md border bg-background px-3 text-sm" value={d.versand.mailserver?.id ?? ''} onchange={mailserverWaehlen} disabled={laeuft} aria-describedby="mailserver-hinweis">
+                {#each auswahl as m (m.id)}<option value={m.id}>{msText(m)}</option>{/each}
+              </select>
+            </Feld>
+          {:else if d.versand.mailserver}
+            <p class="m-0 text-sm text-muted-foreground">Absender: {d.versand.mailserver.absender_name} &lt;{d.versand.mailserver.absender_adresse}&gt;</p>
+          {:else}
+            <Meldung art="warnung">Es ist noch kein Mailserver eingerichtet. Ohne ihn geht keine Test-Mail hinaus.</Meldung>
+          {/if}
           <ol class="m-0 flex list-decimal flex-col gap-1 pl-5 text-sm text-muted-foreground">
             <li>Test-Mail an die eigene Adresse ({app.sitzung?.benutzer.email}) schicken und prüfen.</li>
             <li>Den sechsstelligen Code aus der Test-Mail hier eingeben.</li>

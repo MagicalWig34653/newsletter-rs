@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Erstinstallation des Newsletters auf einem Swarm-Manager: legt .env (Modus 0600) und die Docker-Secrets
-# <STACK>_database_url, <STACK>_smtp_pass, <STACK>_website_key und <STACK>_turnstile_secret an, zeigt den Trockenlauf von update.sh und rollt dann mit update.sh aus.
+# <STACK>_database_url, <STACK>_encryption_key, <STACK>_website_key und <STACK>_turnstile_secret an, zeigt den Trockenlauf von update.sh und rollt dann mit update.sh aus.
+# Gefragt wird nur die Technik (Datenbank, Port, Adresse, Schlüssel, erster Verwalter). Mailserver und Absender richtet
+# der erste Verwalter danach in der Verwaltung unter \"Mailserver\" ein; bis dahin gehen keine Mails hinaus.
 # Kein vorhandenes Docker-Netz nötig (wie Todolino): der Stack bringt sein Netz mit und veröffentlicht die App auf
 # einem Host-Port; der TLS-Proxy des Servers leitet auf http://127.0.0.1:<Port>.
 # Fehlende Angaben fragt das Skript ab (Passwörter verdeckt); mit --yes läuft es ohne Rückfrage, dann müssen alle
@@ -10,13 +12,6 @@
 # Aufruf: deploy/swarm/setup.sh [Optionen]
 #   --public-url URL           öffentliche Adresse, z. B. https://newsletter.example.test           (Pflicht; auch --domain
 #                              mit nur dem Namen, dann https://)
-#   --sender-name TEXT         Absendername (Standard: Wert der Vorlage; später in der Verwaltung änderbar)
-#   --smtp-from ADRESSE        Absenderadresse (Standard newsletter@<Domain der öffentlichen Adresse>)
-#   --smtp-host HOST           Postausgang (ohne: noch nicht eingerichtet, später settings.sh)
-#   --smtp-port PORT           Standard 587
-#   --smtp-tls MODUS           required (Standard), wrapper (Port 465) oder none (nur Mailpit, ohne Benutzer)
-#   --smtp-user NAME           Benutzer am Postausgang (leer = ohne Anmeldung)
-#   --smtp-password-file DATEI Passwort des Postausgangs (sonst verdeckte Abfrage; ohne Benutzer nicht nötig)
 #   --report-to ADRESSEN       Empfänger der Versandberichte (kommagetrennt)
 #   --test-addresses ADRESSEN  Prüfadressen für Test-Mails (kommagetrennt)
 #   --port PORT                Host-Port für den TLS-Proxy des Servers (Standard 38090)
@@ -27,6 +22,8 @@
 #   --db-user NAME             Standard newsletter
 #   --db-password-file DATEI   Passwort des DB-Benutzers (sonst verdeckte Abfrage)
 #   --db-tls an|aus            TLS zur Datenbank (Standard an: ?ssl-mode=required)
+#   --encryption-key-file DATEI  Schlüssel für die Mailserver-Passwörter (Base64, 32 Byte); Standard: neu erzeugt mit
+#                              openssl rand -base64 32. Nur angeben, um einen vorhandenen Schlüssel zu übernehmen.
 #   --website-key-file DATEI   Schlüssel der Website-Anbindung (PHP-Bibliothek, mind. 32 Zeichen; openssl rand -hex 32)
 #   --turnstile-secret-file DATEI  geheimer Turnstile-Schlüssel der Website (nur zusammen mit --website-key-file;
 #                              ohne beide ist die Website-Anbindung aus)
@@ -56,7 +53,7 @@ TEMPLATE="$ROOT/.env.example"
 
 declare -A WERT=()
 ZIEL="$ROOT/.env" STACK_NAME="" TAG="" DRY=0 YES=0 NO_DEPLOY=0 KEEP=0
-DB_PW_VORAB="" DB_HOST="" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter DB_TLS=an DB_PW_FILE="" SMTP_PW_FILE=""
+DB_PW_VORAB="" DB_HOST="" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter DB_TLS=an DB_PW_FILE="" ENC_FILE=""
 WEB_KEY_FILE="" TS_FILE=""
 ADMIN_EMAIL="" ADMIN_NAME=""
 
@@ -64,19 +61,13 @@ while [ $# -gt 0 ]; do
   wert="${2-}"
   case "$1" in
     --public-url|--domain) WERT[NEWSLETTER_PUBLIC_URL]="$wert" ;;
-    --sender-name) WERT[NEWSLETTER_SENDER_NAME]="$wert" ;;
-    --smtp-from) WERT[SMTP_FROM]="$wert" ;;
-    --smtp-host) WERT[SMTP_HOST]="$wert" ;;
-    --smtp-port) WERT[SMTP_PORT]="$wert" ;;
-    --smtp-tls) WERT[SMTP_TLS]="$wert" ;;
-    --smtp-user) WERT[SMTP_USER]="$wert" ;;
     --report-to) WERT[NEWSLETTER_REPORT_TO]="$wert" ;;
     --test-addresses) WERT[NEWSLETTER_MCP_TEST_ADDRESSES]="$wert" ;;
     --trusted-proxies) WERT[NEWSLETTER_TRUSTED_PROXIES]="$wert" ;;
     --port) WERT[NEWSLETTER_SWARM_PORT]="$wert" ;;
     --backup-command) WERT[NEWSLETTER_BACKUP_COMMAND]="$wert" ;;
     --stack) STACK_NAME="$wert" ;;
-    --smtp-password-file) SMTP_PW_FILE="$wert" ;;
+    --encryption-key-file) ENC_FILE="$wert" ;;
     --db-host) DB_HOST="$wert" ;;
     --db-port) DB_PORT="$wert" ;;
     --db-name) DB_NAME="$wert" ;;
@@ -118,15 +109,14 @@ command -v docker >/dev/null || fail "docker fehlt"
 [ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null || true)" = true ] ||
   fail "dieser Rechner ist kein Swarm-Manager (docker swarm init bzw. auf dem Manager ausführen)"
 
-# ---------------------------------------------------------------- Angaben (höchstens vier Fragen, siehe lib.sh)
+# ---------------------------------------------------------------- Angaben (drei Fragen, siehe lib.sh)
 STACK_NAME="${STACK_NAME:-newsletter}"
 validate STACK "$STACK_NAME" || fail "--stack $STACK_NAME: $V_ERR"
 WERT[STACK]="$STACK_NAME"
 if [ "$YES" = 0 ]; then
-  ui_msg "Newsletter einrichten" "Vier kurze Fragen: Adresse, Datenbank, Postausgang, erste Person mit Zugang."$'\n\n'"Alles andere bekommt einen Standard. Den Absender pflegen Sie nach der Anmeldung in der Verwaltung; weitere Werte später mit deploy/swarm/settings.sh."
+  ui_msg "Newsletter einrichten" "Drei kurze Fragen: Adresse, Datenbank, erste Person mit Zugang."$'\n\n'"Alles andere bekommt einen Standard. Postausgang und Absender richten Sie nach der Anmeldung in der Verwaltung unter \"Mailserver\" ein; weitere Werte später mit deploy/swarm/settings.sh."
 fi
 einr_adresse
-einr_absenderadresse
 # Schritt Datenbank (nur der Server; Port, Name, Benutzer und TLS haben Standardwerte, Optionen --db-port usw.)
 einr_schritt
 if [ -z "$DB_HOST" ]; then
@@ -143,7 +133,6 @@ if ! [[ $DB_PORT =~ ^[0-9]{1,5}$ ]] || [ "$DB_PORT" -lt 1 ] || [ "$DB_PORT" -gt 
 validate_text "$DB_NAME" dbident || fail "--db-name $DB_NAME: $V_ERR"
 [[ $DB_USER =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] || fail "--db-user $DB_USER: Buchstaben, Ziffern, _ . -"
 case "$DB_TLS" in an) DB_QUERY="?ssl-mode=required" ;; aus) DB_QUERY="" ;; *) fail "--db-tls $DB_TLS: an oder aus" ;; esac
-einr_smtp
 einr_flags_pruefen
 einr_verwalter
 # Website-Anbindung (PHP-Bibliothek): Schlüssel und Turnstile-Geheimnis nur zusammen; ohne beide aus.
@@ -158,6 +147,15 @@ if [ -n "$WEB_KEY_FILE" ]; then
   [ -n "$TS_SECRET" ] || fail "--turnstile-secret-file: Datei ist leer"
 fi
 
+# Schlüssel für die Mailserver-Passwörter: neu erzeugt oder aus einer Datei übernommen (Base64, genau 32 Byte).
+ENC_KEY=""
+if [ -n "$ENC_FILE" ]; then
+  [ -r "$ENC_FILE" ] || fail "Schlüsseldatei $ENC_FILE nicht lesbar"
+  ENC_KEY="$(tr -d '\r\n' < "$ENC_FILE")"
+  [ "$(printf '%s' "$ENC_KEY" | openssl base64 -d -A 2>/dev/null | wc -c | tr -d ' ')" = 32 ] ||
+    fail "--encryption-key-file: kein Base64-Schlüssel mit 32 Byte (erzeugen mit: openssl rand -base64 32)"
+fi
+
 # ---------------------------------------------------------------- .env aus der Vorlage bauen und prüfen
 ENV_FILE="$TMPD/env"
 cp "$TEMPLATE" "$ENV_FILE"; chmod 600 "$ENV_FILE"
@@ -169,9 +167,9 @@ PEND_SET=(); env_load; check_all
 if [ "${#CHK_ERR[@]}" -gt 0 ]; then print_check >&2 || true; fail "die Angaben ergäben eine ungültige .env; nichts angelegt"; fi
 
 # ---------------------------------------------------------------- Secrets
-DB_SECRET="${STACK_NAME}_database_url" SMTP_SECRET="${STACK_NAME}_smtp_pass"
+DB_SECRET="${STACK_NAME}_database_url" ENC_SECRET="${STACK_NAME}_encryption_key"
 WEB_SECRET="${STACK_NAME}_website_key" TS_SECRET_NAME="${STACK_NAME}_turnstile_secret"
-ALLE_SECRETS=("$DB_SECRET" "$SMTP_SECRET" "$WEB_SECRET" "$TS_SECRET_NAME")
+ALLE_SECRETS=("$DB_SECRET" "$ENC_SECRET" "$WEB_SECRET" "$TS_SECRET_NAME")
 declare -A ANLEGEN=()
 for s in "${ALLE_SECRETS[@]}"; do
   if docker secret inspect "$s" >/dev/null 2>&1; then
@@ -184,7 +182,7 @@ passwort() { # Datei Frage Vorab -> PW
     [ -r "$1" ] || fail "Passwortdatei $1 nicht lesbar"
     PW="$(tr -d '\r' < "$1")"
   else
-    [ "$YES" = 0 ] || fail "$2: Passwortdatei fehlt (--db-password-file bzw. --smtp-password-file)"
+    [ "$YES" = 0 ] || fail "$2: Passwortdatei fehlt (--db-password-file)"
     passwort_fragen "$2"; PW="$PW_NEU"
   fi
   [ -n "$PW" ] || fail "$2 ist leer"
@@ -196,29 +194,28 @@ urlenc() { # Prozent-Kodierung für Benutzer und Passwort in der Datenbank-URL
   done
   printf '%s' "$out"
 }
-DB_URL="" SMTP_PW=""
+DB_URL=""
 if [ -n "${ANLEGEN[$DB_SECRET]+x}" ]; then
   passwort "$DB_PW_FILE" "Passwort des DB-Benutzers $DB_USER" "$DB_PW_VORAB"
   DB_URL="mysql://$(urlenc "$DB_USER"):$(urlenc "$PW")@$DB_HOST:$DB_PORT/$DB_NAME$DB_QUERY"
 fi
-if [ -n "${ANLEGEN[$SMTP_SECRET]+x}" ]; then
-  if [ -n "${WERT[SMTP_USER]-}" ]; then passwort "$SMTP_PW_FILE" "Passwort von ${WERT[SMTP_USER]-} am Postausgang" "$SMTP_PW_VORAB"; SMTP_PW="$PW"
-  else SMTP_PW="unbenutzt"; fi  # ohne Benutzer liest das Programm das Secret nicht; der Stack verlangt es trotzdem
+if [ -n "${ANLEGEN[$ENC_SECRET]+x}" ] && [ -z "$ENC_KEY" ] && [ "$DRY" = 0 ]; then
+  command -v openssl >/dev/null || fail "openssl fehlt (für den Schlüssel der Mailserver-Passwörter)"
+  ENC_KEY="$(openssl rand -base64 32)"
 fi
 PW=""
 
 # ---------------------------------------------------------------- Übersicht
 step "Erstinstallation Stack $STACK_NAME in $ROOT"
 echo "    .env:        $ZIEL (Modus 0600)"
-for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_SENDER_NAME SMTP_FROM SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER \
-         NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_SWARM_PORT NEWSLETTER_TRUSTED_PROXIES \
+for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_SWARM_PORT NEWSLETTER_TRUSTED_PROXIES \
          NEWSLETTER_BACKUP_COMMAND; do
   printf '    %-30s %s\n' "$k" "$(show_val "$k" "${WERT[$k]-}")"
 done
 secret_zweck() { # Secret -> Erklärung für leere Platzhalter
   case "$1" in
     "$WEB_SECRET"|"$TS_SECRET_NAME") [ -n "$WEB_KEY_FILE" ] || printf ' (leerer Platzhalter: Website-Anbindung aus, der Stack verlangt das Secret trotzdem)' ;;
-    "$SMTP_SECRET") [ -n "${WERT[SMTP_USER]-}" ] || printf ' (Platzhalter: ohne Benutzer am Postausgang wird es nicht gelesen)' ;;
+    "$ENC_SECRET") printf ' (Schlüssel für die Mailserver-Passwörter, nie löschen)' ;;
   esac
 }
 for s in "${ALLE_SECRETS[@]}"; do
@@ -250,14 +247,14 @@ for s in "${ALLE_SECRETS[@]}"; do
   [ -n "${ANLEGEN[$s]+x}" ] || continue
   case "$s" in
     "$DB_SECRET") wert="$DB_URL" ;;
-    "$SMTP_SECRET") wert="$SMTP_PW" ;;
+    "$ENC_SECRET") wert="$ENC_KEY" ;;
     "$WEB_SECRET") wert="$WEB_KEY" ;;
     *) wert="$TS_SECRET" ;;
   esac
   printf '%s' "$wert" | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
   echo "    Secret $s angelegt$(secret_zweck "$s")"
 done
-wert="" DB_URL="" SMTP_PW="" WEB_KEY="" TS_SECRET=""
+wert="" DB_URL="" ENC_KEY="" WEB_KEY="" TS_SECRET=""
 [ ! -e "$ZIEL" ] || fail "$ZIEL ist inzwischen entstanden; nichts überschrieben (Secrets sind angelegt: erneut mit --keep-secrets)"
 write_atomic "$ZIEL"
 echo "    $ZIEL angelegt (Modus 0600)"
@@ -271,6 +268,8 @@ naechster_schritt() {
   proxy_ziel
   echo "Nächster Schritt: erste Person mit Zugang anlegen (Einrichtungslink für einen Passkey, 60 Minuten gültig):"
   echo "  deploy/swarm/admin.sh anlegen --email <adresse> --name \"<name>\"   (oder: benutzer anlegen im Container)"
+  echo "Danach meldet sich die Person an und richtet unter \"Mailserver\" den Postausgang mit Absender ein (Test-Mail)."
+  echo "Der Schlüssel für die Mailserver-Passwörter liegt im Secret ${STACK_NAME}_encryption_key (nicht löschen)."
   echo "Werte später ändern: deploy/swarm/settings.sh; Update: deploy/swarm/update.sh (Deploy-Anleitung, Abschnitt Swarm)."
 }
 if [ "$NO_DEPLOY" = 1 ]; then
@@ -290,6 +289,7 @@ if [ -n "$ADMIN_EMAIL" ]; then
     docker exec "$id" /usr/local/bin/newsletter benutzer anlegen --email "$ADMIN_EMAIL" --name "$ADMIN_NAME" ||
       fail "Zugang nicht angelegt (docker service logs ${STACK_NAME}_app)"
     echo "    Den Link oben an $ADMIN_EMAIL geben: damit richtet die Person ihren Passkey ein (60 Minuten gültig)."
+    echo "    Danach unter \"Mailserver\" den Postausgang mit Absender einrichten; bis dahin gehen keine Mails hinaus."
     proxy_ziel
     exit 0
   fi

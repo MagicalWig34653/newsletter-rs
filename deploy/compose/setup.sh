@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
 # Erstinstallation mit Docker Compose (ein Server, eigene MariaDB im Compose-Projekt): legt .env (Modus 0600) mit
 # erzeugten Datenbank-Passwörtern an, startet alles mit update.sh und legt auf Wunsch die erste Person mit Zugang an.
-# Höchstens drei Fragen (Terminal-Oberfläche wie im Swarm): Adresse, Postausgang, erste Person mit Zugang. Alles andere hat einen
-# Standard; der Absender wird nach der Anmeldung in der Verwaltung gepflegt, weitere Werte mit deploy/compose/settings.sh.
+# Zwei Fragen (Terminal-Oberfläche wie im Swarm): Adresse, erste Person mit Zugang. Alles andere hat einen Standard.
+# Postausgang und Absender richtet man nach der Anmeldung in der Verwaltung unter \"Mailserver\" ein; bis dahin gehen
+# keine Mails hinaus. Weitere Werte: deploy/compose/settings.sh.
 # Eine vorhandene .env wird nie überschrieben.
 #
 # Aufruf: deploy/compose/setup.sh [Optionen]
 #   --domain NAME | --public-url URL   öffentliche Adresse (Pflicht; Name allein ergibt https://NAME)
-#   --smtp-host HOST --smtp-port PORT --smtp-tls required|wrapper|none --smtp-user NAME
-#                              Postausgang (ohne --smtp-host: noch nicht eingerichtet)
-#   --smtp-password-file DATEI Passwort des Postausgangs (sonst verdeckte Abfrage)
-#   --smtp-from ADRESSE        Absenderadresse (Standard newsletter@<Domain>)
-#   --sender-name TEXT         Absendername (Standard der Vorlage; später in der Verwaltung änderbar)
 #   --port PORT                lokaler Port für den TLS-Proxy (Standard 8080, nur 127.0.0.1)
 #   --report-to / --test-addresses / --trusted-proxies / --backup-command   wie im Swarm (deploy/swarm/setup.sh --help)
 #   --tag TAG                  Stand (sha-<kurz> oder 1.2.3; Standard: der Build hinter latest)
@@ -30,27 +26,19 @@ export SETTINGS_MODE=compose
 # shellcheck source=deploy/swarm/settings.sh
 source "$BASE/../swarm/settings.sh"
 ui_backtitle() { echo "Newsletter einrichten"; }
-EINR_SMTP_TIPP="Zum Ausprobieren: mailpit (fängt alle Mails ab, stellt nichts zu)."
 ROOT="$SETTINGS_ROOT"
 TEMPLATE="$ROOT/.env.example"
 declare -A WERT=()
-ZIEL="$ROOT/.env" TAG="" DRY=0 YES=0 NO_DEPLOY=0 SMTP_PW_FILE="" ADMIN_EMAIL="" ADMIN_NAME="" EINR_VON=3
+ZIEL="$ROOT/.env" TAG="" DRY=0 YES=0 NO_DEPLOY=0 ADMIN_EMAIL="" ADMIN_NAME="" EINR_VON=2
 while [ $# -gt 0 ]; do
   wert="${2-}"
   case "$1" in
     --public-url|--domain) WERT[NEWSLETTER_PUBLIC_URL]="$wert" ;;
-    --sender-name) WERT[NEWSLETTER_SENDER_NAME]="$wert" ;;
-    --smtp-from) WERT[SMTP_FROM]="$wert" ;;
-    --smtp-host) WERT[SMTP_HOST]="$wert" ;;
-    --smtp-port) WERT[SMTP_PORT]="$wert" ;;
-    --smtp-tls) WERT[SMTP_TLS]="$wert" ;;
-    --smtp-user) WERT[SMTP_USER]="$wert" ;;
     --report-to) WERT[NEWSLETTER_REPORT_TO]="$wert" ;;
     --test-addresses) WERT[NEWSLETTER_MCP_TEST_ADDRESSES]="$wert" ;;
     --trusted-proxies) WERT[NEWSLETTER_TRUSTED_PROXIES]="$wert" ;;
     --port) WERT[NEWSLETTER_PORT]="$wert" ;;
     --backup-command) WERT[NEWSLETTER_BACKUP_COMMAND]="$wert" ;;
-    --smtp-password-file) SMTP_PW_FILE="$wert" ;;
     --tag) TAG="$wert" ;;
     --admin-email) ADMIN_EMAIL="$wert" ;;
     --admin-name) ADMIN_NAME="$wert" ;;
@@ -77,26 +65,13 @@ docker compose version >/dev/null 2>&1 || fail "docker compose fehlt (Docker Com
 load_tables
 TMPD="$(mktemp -d)"
 trap 'cleanup; rm -rf "$TMPD"' EXIT
-T_DEF[NEWSLETTER_SENDER_NAME]="$(sed -n 's/^NEWSLETTER_SENDER_NAME=//p' "$TEMPLATE" | head -1)"
-
-# ---------------------------------------------------------------- Angaben (höchstens drei Fragen, siehe lib.sh)
+# ---------------------------------------------------------------- Angaben (zwei Fragen, siehe lib.sh)
 if [ "$YES" = 0 ]; then
-  ui_msg "Newsletter einrichten" "Drei kurze Fragen: Adresse, Postausgang, erste Person mit Zugang."$'\n\n'"Die Datenbank richtet Compose selbst ein (Passwörter werden erzeugt). Den Absender pflegen Sie nach der Anmeldung in der Verwaltung."
+  ui_msg "Newsletter einrichten" "Zwei kurze Fragen: Adresse, erste Person mit Zugang."$'\n\n'"Die Datenbank richtet Compose selbst ein (Passwörter werden erzeugt). Postausgang und Absender richten Sie nach der Anmeldung in der Verwaltung unter \"Mailserver\" ein."
 fi
 einr_adresse
-einr_absenderadresse
-einr_smtp
 einr_flags_pruefen
 einr_verwalter
-SMTP_PW=""
-if [ -n "${WERT[SMTP_USER]-}" ]; then
-  if [ -n "$SMTP_PW_FILE" ]; then [ -r "$SMTP_PW_FILE" ] || fail "Passwortdatei $SMTP_PW_FILE nicht lesbar"; SMTP_PW="$(tr -d '\r\n' < "$SMTP_PW_FILE")"
-  else
-    [ "$YES" = 0 ] || fail "Passwort des Postausgangs: --smtp-password-file fehlt"
-    SMTP_PW="$SMTP_PW_VORAB"
-  fi
-  [ -n "$SMTP_PW" ] || fail "Passwort des Postausgangs ist leer"
-fi
 zufall() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
 
 # ---------------------------------------------------------------- .env aus der Vorlage bauen und prüfen
@@ -112,16 +87,17 @@ if [ "${#CHK_ERR[@]}" -gt 0 ]; then print_check >&2 || true; fail "die Angaben e
 for i in "${!NEW_LINES[@]}"; do
   case "${NEW_LINES[$i]}" in
     MARIADB_PASSWORD=*|MARIADB_ROOT_PASSWORD=*) [ "$DRY" = 1 ] && NEW_LINES[i]="${NEW_LINES[$i]%%=*}=***" || NEW_LINES[i]="${NEW_LINES[$i]%%=*}=$(zufall)" ;;
-    SMTP_PASS=*) [ -z "$SMTP_PW" ] || { [ "$DRY" = 1 ] && NEW_LINES[i]="SMTP_PASS=***" || NEW_LINES[i]="SMTP_PASS=$(quote_value "$SMTP_PW")"; } ;;
+    NEWSLETTER_ENCRYPTION_KEY=*) [ "$DRY" = 1 ] && NEW_LINES[i]="NEWSLETTER_ENCRYPTION_KEY=***" || NEW_LINES[i]="NEWSLETTER_ENCRYPTION_KEY=$(neuer_schluessel)" ;;
   esac
 done
 
 step "Erstinstallation Compose in $ROOT"
 echo "    .env:        $ZIEL (Modus 0600)"
-for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_SENDER_NAME SMTP_FROM SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER NEWSLETTER_PORT; do
+for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_PORT; do
   printf '    %-30s %s\n' "$k" "$(show_val "$k" "${WERT[$k]-${ENV_VAL[$k]-}}")"
 done
 echo "    Datenbank:   eigene MariaDB im Projekt, Passwörter werden erzeugt"
+echo "    Schlüssel:   für die Mailserver-Passwörter, wird erzeugt (NEWSLETTER_ENCRYPTION_KEY, nie ändern)"
 UPDATE=("$BASE/update.sh")
 if [ "$DRY" = 1 ]; then
   trocken "$ZIEL schreiben (Modus 0600)"
@@ -146,6 +122,7 @@ fi
 "${UPDATE[@]}" --env-file "$ZIEL" --skip-backup --yes ${TAG:+--tag "$TAG"}
 if [ -n "$ADMIN_EMAIL" ]; then
   "$BASE/admin.sh" anlegen --email "$ADMIN_EMAIL" --name "$ADMIN_NAME" --env-file "$ZIEL"
+  hinweis "Danach unter \"Mailserver\" den Postausgang mit Absender einrichten; bis dahin gehen keine Mails hinaus."
 else
   echo "Nächster Schritt: erste Person mit Zugang anlegen: deploy/compose/admin.sh anlegen --email <adresse> --name \"<name>\""
 fi

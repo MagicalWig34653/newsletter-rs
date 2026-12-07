@@ -3,6 +3,7 @@
 use crate::config::Texts;
 use crate::links;
 use crate::mailer::{self, Mailer};
+use crate::mailserver::{MANDANT, Mailserver};
 use crate::store::{SignupInput, Store, StoreError};
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
@@ -27,8 +28,9 @@ pub struct Options {
     pub mailer: Arc<dyn Mailer>,
     pub public_url: String,
     pub consent_version: String,
-    pub sender_name: crate::absender::Absender,
     pub accent_color: String,
+    /// Schlüssel der Mailserver-Passwörter (Verwaltung: Lesbarkeit prüfen, Passwort speichern).
+    pub schluessel: crate::schluessel::Schluessel,
     pub texts: Texts,
     /// Proxys, deren `X-Forwarded-For` zählt (Drosselung und Einwilligungsnachweis).
     pub trusted_proxies: crate::proxy::TrustedProxies,
@@ -65,23 +67,26 @@ pub(crate) struct Assets;
 /// Mailserver, damit weder Antwortzeit noch Status verraten, ob eine Adresse bekannt ist. Die
 /// Warteschlange ist begrenzt; läuft sie über, wird die Mail verworfen und protokolliert.
 #[derive(Clone)]
-pub(crate) struct Outbox(tokio::sync::mpsc::Sender<(&'static str, mailer::Mail)>);
+pub(crate) struct Outbox(tokio::sync::mpsc::Sender<OutboxEintrag>);
+
+type OutboxEintrag = (&'static str, Mailserver, mailer::Mail);
 
 const OUTBOX_LEN: usize = 1000;
 const OUTBOX_PARALLEL: usize = 4;
 
 impl Outbox {
     fn start(m: Arc<dyn Mailer>) -> Self {
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(&'static str, mailer::Mail)>(OUTBOX_LEN);
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<OutboxEintrag>(OUTBOX_LEN);
         let sem = Arc::new(tokio::sync::Semaphore::new(OUTBOX_PARALLEL));
         tokio::spawn(async move {
-            while let Some((what, mail)) = rx.recv().await {
+            while let Some((what, ms, mail)) = rx.recv().await {
                 let Ok(permit) = sem.clone().acquire_owned().await else {
                     return;
                 };
                 let m = m.clone();
                 tokio::spawn(async move {
-                    let r = tokio::time::timeout(std::time::Duration::from_secs(30), m.send(mail));
+                    let r =
+                        tokio::time::timeout(std::time::Duration::from_secs(30), m.send(&ms, mail));
                     match r.await {
                         Ok(Ok(())) => {}
                         Ok(Err(e)) => tracing::error!("{what} senden: {e}"),
@@ -94,8 +99,8 @@ impl Outbox {
         Outbox(tx)
     }
 
-    pub(crate) fn send(&self, what: &'static str, mail: mailer::Mail) {
-        if self.0.try_send((what, mail)).is_err() {
+    pub(crate) fn send(&self, what: &'static str, ms: Mailserver, mail: mailer::Mail) {
+        if self.0.try_send((what, ms, mail)).is_err() {
             tracing::error!("{what}: Warteschlange voll, Mail verworfen");
         }
     }
@@ -114,6 +119,36 @@ pub(crate) struct App {
 }
 
 pub(crate) type St = State<Arc<App>>;
+
+impl App {
+    /// Der Standard-Mailserver für Bestätigungs-, Willkommens- und Link-Mails; ohne ihn geht nichts hinaus
+    /// (der Grund steht im Log, die Antwort an den Leser bleibt gleich).
+    pub(crate) async fn standard_mailserver(&self, was: &str) -> Option<Mailserver> {
+        match self.o.store.mailserver_standard(MANDANT).await {
+            Ok(Some(m)) => Some(m),
+            Ok(None) => {
+                tracing::error!("{was}: {}", crate::versand::KEIN_MAILSERVER);
+                None
+            }
+            Err(e) => {
+                tracing::error!("{was}: Mailserver lesen: {e}");
+                None
+            }
+        }
+    }
+
+    /// Absendername für die Seiten: der des Standard-Mailservers (Stufe 2: Name des Mandanten); leer ohne.
+    pub(crate) async fn absender_name(&self) -> String {
+        match self.o.store.mailserver_standard(MANDANT).await {
+            Ok(Some(m)) => m.absender_name,
+            Ok(None) => String::new(),
+            Err(e) => {
+                tracing::error!("Absender lesen: {e}");
+                String::new()
+            }
+        }
+    }
+}
 
 /// Baut den Router.
 pub fn router(o: Options) -> Router {
@@ -409,7 +444,7 @@ async fn settings(State(a): St) -> Response {
     api(
         StatusCode::OK,
         json!({
-            "absender": a.o.sender_name.get(),
+            "absender": a.absender_name().await,
             "akzentfarbe": a.o.accent_color,
             "ueberschrift": a.o.texts.heading,
             "einleitung": a.o.texts.intro,
@@ -624,13 +659,15 @@ async fn store_signup(
     };
     // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mail geht im Hintergrund raus,
     // immer an die gespeicherte Adresse des Kontakts.
-    if let Some((tok, stored)) = token {
+    if let Some((tok, stored)) = token
+        && let Some(ms) = a.standard_mailserver("Bestätigungs-Mail").await
+    {
         let mail = mailer::confirm_mail(
-            &a.o.sender_name.get(),
+            &ms.absender_name,
             &stored,
             &links::confirm_link(&a.o.public_url, &tok),
         );
-        a.outbox.send("Bestätigungs-Mail", mail);
+        a.outbox.send("Bestätigungs-Mail", ms, mail);
     }
     thanks()
 }
@@ -742,9 +779,11 @@ async fn unsubscribe_link(
     }
     match a.o.store.unsubscribe_link_contact(&email, now).await {
         Ok(c) => {
-            let mail = mailer::unsubscribe_link_mail(&a.o.sender_name.get(), &c, &a.o.public_url);
-            // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.
-            a.outbox.send("Abmelde-Link", mail);
+            if let Some(ms) = a.standard_mailserver("Abmelde-Link").await {
+                let mail = mailer::unsubscribe_link_mail(&ms.absender_name, &c, &a.o.public_url);
+                // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.
+                a.outbox.send("Abmelde-Link", ms, mail);
+            }
         }
         Err(StoreError::Db(e)) => return failure("Abmelde-Link", e),
         Err(_) => {}
@@ -787,17 +826,19 @@ async fn confirm(
         Ok(c) => c,
         Err(e) => return invalid_link("bestaetigen", e),
     };
-    let mail = mailer::welcome_mail(
-        &a.o.sender_name.get(),
-        &a.o.texts.topic,
-        &c,
-        &a.o.public_url,
-    );
-    match tokio::time::timeout(std::time::Duration::from_secs(30), a.o.mailer.send(mail)).await {
-        Ok(Ok(())) => {}
-        // Die Anmeldung gilt trotzdem; die Willkommens-Mail ist nur ein Gruß.
-        Ok(Err(e)) => tracing::error!("Willkommens-Mail senden: {e}"),
-        Err(e) => tracing::error!("Willkommens-Mail senden: {e}"),
+    if let Some(ms) = a.standard_mailserver("Willkommens-Mail").await {
+        let mail = mailer::welcome_mail(&ms.absender_name, &a.o.texts.topic, &c, &a.o.public_url);
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            a.o.mailer.send(&ms, mail),
+        )
+        .await
+        {
+            Ok(Ok(())) => {}
+            // Die Anmeldung gilt trotzdem; die Willkommens-Mail ist nur ein Gruß.
+            Ok(Err(e)) => tracing::error!("Willkommens-Mail senden: {e}"),
+            Err(e) => tracing::error!("Willkommens-Mail senden: {e}"),
+        }
     }
     api(StatusCode::OK, json!({"ergebnis": "bestaetigt"}))
 }

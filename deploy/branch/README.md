@@ -12,10 +12,9 @@ deploy/compose/setup.sh
 deploy/compose/healthcheck.sh
 ```
 
-`setup.sh` fragt nur: öffentliche Adresse, Mail-Zugang (optional) und die E-Mail-Adresse der ersten Person mit
-Zugang. Passwörter erzeugt es selbst (`.env`, Modus 0600), startet alles und legt den ersten Zugang an. Absendername
-und Rechte stellt man danach im Browser unter „Einstellungen“ ein. Den TLS-Proxy davor zeigt
-`deploy/proxy/nginx.conf.example`.
+`setup.sh` fragt nur: öffentliche Adresse und die E-Mail-Adresse der ersten Person mit Zugang. Passwörter und den
+Schlüssel der Mailserver-Passwörter erzeugt es selbst (`.env`, Modus 0600, mitsichern), startet alles und legt den
+ersten Zugang an. Den TLS-Proxy davor zeigt `deploy/proxy/nginx.conf.example`.
 
 ## Mit Docker Swarm (externe MariaDB, Docker-Secrets)
 
@@ -25,9 +24,15 @@ deploy/swarm/setup.sh
 deploy/swarm/healthcheck.sh
 ```
 
-Vier Fragen: Adresse, Datenbank (Host und Passwort), Mail-Zugang, erste Person mit Zugang. Die App läuft auf dem
+Drei Fragen: Adresse, Datenbank (Host und Passwort), erste Person mit Zugang. `setup.sh` legt die Secrets an,
+darunter `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, nie löschen). Die App läuft auf dem
 Host-Port `NEWSLETTER_SWARM_PORT` (Standard 38090); der TLS-Proxy leitet auf `http://127.0.0.1:38090`.
-Ohne Rückfrage: `setup.sh --yes --domain … ` und weitere Optionen (`setup.sh --help`).
+Ohne Rückfrage: `setup.sh --yes --domain …` und weitere Optionen (`setup.sh --help`).
+
+## Postausgang und Absender
+
+Nicht in `.env`: Nach der ersten Anmeldung in der Verwaltung unter „Mailserver“ anlegen und „Test-Mail an mich“
+schicken. Bis dahin gehen keine Mails hinaus.
 
 ## Danach
 

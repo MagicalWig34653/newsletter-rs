@@ -129,6 +129,8 @@ set_env() { # SCHLÜSSEL WERT: Zeile in ENV_FILE ersetzen oder anhängen (DRY=1:
   else echo "$1=$2" >> "$ENV_FILE"; fi
 }
 
+neuer_schluessel() { head -c 32 /dev/urandom | base64 | tr -d '\n'; } # Schlüssel der Mailserver-Passwörter
+
 neuester_tag() { # IMAGE -> TAG (sha-<kurz> des Builds hinter :latest)
   local rev
   docker pull -q "$1:latest" >/dev/null
@@ -241,14 +243,14 @@ compose_bereit() { # wartet, bis der App-Container gesund meldet (Healthcheck pr
   fail "app nicht bereit nach 5 Minuten (docker compose logs app)"
 }
 
-# ---------------------------------------------------------------- Einrichtung (setup.sh beider Wege): höchstens vier Fragen
-# Vier Themen (Compose drei); ein Thema kann bis zu drei Eingaben haben (Postausgang: Server, Benutzer, Passwort),
-# der Dialogtitel nennt dann den Teil („2 von 4 · Passwort“). Gefragt wird nur, was der Server zum Starten braucht: Adresse, Datenbank (nur Swarm), Postausgang, erste Person mit Zugang.
-# Alles andere (Absender, Port, Berichte, Prüfadressen …) hat einen Standard; der Absender wird nach dem Login in der
-# Verwaltung gepflegt. Die Funktionen brauchen WERT[], validate(), T_DEF[] und mailbox_ok() aus settings.sh.
-EINR_SCHRITT=0 EINR_VON=4 EINR_TITEL="Einrichtung" SMTP_SPAETER=0
+# ---------------------------------------------------------------- Einrichtung (setup.sh beider Wege): zwei bzw. drei Fragen
+# Gefragt wird nur die Technik: Adresse, Datenbank (nur Swarm), erste Person mit Zugang (Compose zwei Themen, Swarm drei;
+# die Datenbank hat zwei Eingaben, der Dialogtitel nennt den Teil, „2 von 3 · Passwort“). Alles andere hat einen
+# Standard; Postausgang und Absender richtet man nach der Anmeldung in der Verwaltung unter „Mailserver“ ein.
+# Die Funktionen brauchen WERT[], validate(), T_DEF[] und mailbox_ok() aus settings.sh.
+EINR_SCHRITT=0 EINR_VON=3 EINR_TITEL="Einrichtung"
 einr_schritt() { EINR_SCHRITT=$((EINR_SCHRITT + 1)); EINR_TITEL="Einrichtung ($EINR_SCHRITT von $EINR_VON)"; }
-einr_unter() { # TEIL: Dialogtitel „Einrichtung (2 von 4) · Teil“ – ein Thema kann mehrere Eingaben haben
+einr_unter() { # TEIL: Dialogtitel „Einrichtung (2 von 3) · Teil“ – ein Thema kann mehrere Eingaben haben
   EINR_TITEL="Einrichtung ($EINR_SCHRITT von $EINR_VON) · $1"
 }
 frage() { # VORGABE Frage [verdeckt] -> REPLY
@@ -260,7 +262,6 @@ passwort_fragen() { # TEXT -> PW_NEU (einmal, verdeckt: ein vorhandenes Passwort
   frage "" "$1" verdeckt; PW_NEU="$REPLY"
   [ -n "$PW_NEU" ] || fail "$1 ist leer"
 }
-SMTP_PW_VORAB=""
 url_normal() { local v="$1"; [[ $v == http://* || $v == https://* ]] || v="https://$v"; printf '%s' "${v%/}"; }
 
 einr_adresse() { # Schritt: öffentliche Adresse (--public-url oder --domain)
@@ -280,42 +281,6 @@ einr_adresse() { # Schritt: öffentliche Adresse (--public-url oder --domain)
   done
 }
 
-einr_absenderadresse() { # Standard der Absenderadresse aus der öffentlichen Adresse; der Absendername steht in der Verwaltung
-  [ -z "${WERT[SMTP_FROM]+x}" ] || return 0
-  local h="${WERT[NEWSLETTER_PUBLIC_URL]#*://}"; h="${h%%[:/]*}"
-  if mailbox_ok "newsletter@$h"; then WERT[SMTP_FROM]="newsletter@$h"; else WERT[SMTP_FROM]="newsletter@example.test"; fi
-}
-
-einr_smtp() { # Schritt: Postausgang; leer lassen = später (settings.sh)
-  einr_schritt
-  if [ -z "${WERT[SMTP_HOST]+x}" ] && [ "$YES" = 0 ]; then
-    einr_unter "Server"
-    frage "" "Postausgang (SMTP-Server)"$'\n'"Leer lassen = später mit settings.sh einrichten (dann gehen noch keine Mails raus)."${EINR_SMTP_TIPP:+$'\n'"$EINR_SMTP_TIPP"}
-    [ -z "$REPLY" ] || WERT[SMTP_HOST]="$REPLY"
-  fi
-  if [ -z "${WERT[SMTP_HOST]+x}" ]; then
-    WERT[SMTP_HOST]=localhost WERT[SMTP_PORT]=25 WERT[SMTP_TLS]=none SMTP_SPAETER=1
-    warn "Postausgang nicht eingerichtet: später deploy/swarm/settings.sh (Gruppe Postausgang) und update.sh --redeploy"
-    return 0
-  fi
-  # Der mitgelieferte Testmailserver (Compose) nimmt Mails ohne Anmeldung und ohne TLS an und stellt nichts zu.
-  if [ "${SETTINGS_MODE:-}" = compose ] && [ "${WERT[SMTP_HOST]}" = mailpit ]; then
-    [ -n "${WERT[SMTP_PORT]+x}" ] || WERT[SMTP_PORT]=1025
-    [ -n "${WERT[SMTP_TLS]+x}" ] || WERT[SMTP_TLS]=none
-    [ -n "${WERT[SMTP_USER]+x}" ] || WERT[SMTP_USER]=""
-  fi
-  [ -n "${WERT[SMTP_PORT]+x}" ] || WERT[SMTP_PORT]="${T_DEF[SMTP_PORT]}"
-  [ -n "${WERT[SMTP_TLS]+x}" ] || WERT[SMTP_TLS]="${T_DEF[SMTP_TLS]}"
-  if [ -z "${WERT[SMTP_USER]+x}" ] && [ "$YES" = 0 ]; then
-    einr_unter "Benutzer"
-    frage "" "Benutzer am Postausgang (leer = ohne Anmeldung)"; [ -z "$REPLY" ] || WERT[SMTP_USER]="$REPLY"
-  fi
-  if [ -n "${WERT[SMTP_USER]-}" ] && [ -z "$SMTP_PW_FILE" ] && [ "$YES" = 0 ]; then
-    einr_unter "Passwort"
-    passwort_fragen "Passwort von ${WERT[SMTP_USER]} am Postausgang"; SMTP_PW_VORAB="$PW_NEU"
-  fi
-}
-
 einr_verwalter() { # Schritt: erste Person mit Zugang (E-Mail); leer = später
   einr_schritt
   if [ -z "$ADMIN_EMAIL" ] && [ "$YES" = 0 ]; then
@@ -329,8 +294,7 @@ einr_verwalter() { # Schritt: erste Person mit Zugang (E-Mail); leer = später
 
 einr_flags_pruefen() { # Werte aus Optionen prüfen; Meldung nennt die Option
   local p k opt
-  for p in NEWSLETTER_SENDER_NAME:--sender-name SMTP_FROM:--smtp-from SMTP_PORT:--smtp-port SMTP_TLS:--smtp-tls SMTP_USER:--smtp-user \
-           NEWSLETTER_REPORT_TO:--report-to NEWSLETTER_MCP_TEST_ADDRESSES:--test-addresses NEWSLETTER_SWARM_PORT:--port \
+  for p in NEWSLETTER_REPORT_TO:--report-to NEWSLETTER_MCP_TEST_ADDRESSES:--test-addresses NEWSLETTER_SWARM_PORT:--port \
            NEWSLETTER_PORT:--port NEWSLETTER_TRUSTED_PROXIES:--trusted-proxies NEWSLETTER_BACKUP_COMMAND:--backup-command; do
     k="${p%%:*}" opt="${p#*:}"
     [ -n "${WERT[$k]+x}" ] || continue

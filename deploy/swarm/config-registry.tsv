@@ -6,17 +6,17 @@
 # apply: rollout = wirkt nach dem Ausrollen (update.sh --redeploy), skript = nur von update.sh gelesen,
 #        update = setzt update.sh selbst, compose = nur Compose (im Swarm ohne Wirkung).
 #key	group	type	default	unit	min	max	choices	apply	secret	summary
-STACK	Abbild und Stack	text:stackname	newsletter			31		skript	0	Name des Swarm-Stacks; die Secrets heißen <STACK>_database_url, <STACK>_smtp_pass, <STACK>_website_key und <STACK>_turnstile_secret.
+STACK	Abbild und Stack	text:stackname	newsletter			31		skript	0	Name des Swarm-Stacks; die Secrets heißen <STACK>_database_url, <STACK>_encryption_key, <STACK>_website_key und <STACK>_turnstile_secret.
 NEWSLETTER_IMAGE	Abbild und Stack	text:imageref	ghcr.io/magicalwig34653/newsletter-rs			200		rollout	0	Abbild ohne Tag.
 NEWSLETTER_IMAGE_TAG	Abbild und Stack	readonly				128		update	0	Laufender Stand (sha-<kurz> oder 1.2.3); setzt update.sh.
 NEWSLETTER_IMAGE_TAG_PREVIOUS	Abbild und Stack	readonly				128		update	0	Vorheriger Stand für den Rückweg; setzt update.sh.
+NEWSLETTER_MIGRATE_ON_START	Abbild und Stack	readonly				128		update	0	Nur Compose: „aus“ nach einem Rückweg (das ältere Abbild migriert nicht); setzt update.sh.
 NEWSLETTER_REPLICAS	Abbild und Stack	int	1		1	10		rollout	0	Zahl der Repliken; 1 empfohlen (Drosselung der Anmeldungen zählt im Prozessspeicher).
 NEWSLETTER_CPU_LIMIT	Abbild und Stack	number	1.0	CPUs	0.1	64		rollout	0	Obergrenze CPU je Replik.
 NEWSLETTER_SWARM_PORT	Abbild und Stack	int	38090		1	65535		rollout	0	Host-Port, auf den der TLS-Proxy des Servers leitet (127.0.0.1:<Port>).
 NEWSLETTER_MEMORY_LIMIT	Abbild und Stack	text:memlimit	256M			16		rollout	0	Obergrenze Speicher je Replik, z. B. 256M.
 NEWSLETTER_BACKUP_COMMAND	Abbild und Stack	text:command?				1000		skript	0	Befehl, der vor jedem Update einen frischen Dump erzeugt (leer = update.sh fragt nach).
 NEWSLETTER_PUBLIC_URL	Darstellung	text:url				200		rollout	0	Öffentliche Adresse der Anmeldeseite und der Links in den Mails (https://…).
-NEWSLETTER_SENDER_NAME	Darstellung	text:text	Beispielpraxis			200		rollout	0	Absendername in Mails und auf den Seiten.
 NEWSLETTER_ACCENT_COLOR	Darstellung	text:color	#0054a3			7		rollout	0	Akzentfarbe als #rrggbb.
 NEWSLETTER_CONSENT_VERSION	Darstellung	text:token	2026-12			64		rollout	0	Stand des Einwilligungstextes; wird mit jeder Anmeldung gespeichert.
 NEWSLETTER_TOPIC	Darstellung	text:text?				200		rollout	0	Thema des Newsletters (leer = Standardtext).
@@ -24,16 +24,17 @@ NEWSLETTER_SIGNUP_HEADING	Darstellung	text:text	Newsletter			200		rollout	0	Übe
 NEWSLETTER_SIGNUP_INTRO	Darstellung	text:text	Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.			200		rollout	0	Einleitung der Anmeldeseite.
 NEWSLETTER_SIGNUP_BUTTON	Darstellung	text:text	Anmelden			40		rollout	0	Beschriftung des Knopfs.
 NEWSLETTER_TRUSTED_PROXIES	Darstellung	text:cidrs?				1000		rollout	0	Netze des Reverse-Proxys, dessen X-Forwarded-For zählt (CIDR, kommagetrennt).
-SMTP_HOST	Postausgang	text:host				253		rollout	0	Server des Postausgangs.
-SMTP_PORT	Postausgang	int	587		1	65535		rollout	0	Port des Postausgangs (587 STARTTLS, 465 TLS).
-SMTP_TLS	Postausgang	choice	required				required|wrapper|none	rollout	0	Verschlüsselung: required (STARTTLS), wrapper (Port 465), none (nur Mailpit, ohne Zugangsdaten).
-SMTP_USER	Postausgang	text:token?				254		rollout	0	Benutzer des Postausgangs (leer = ohne Anmeldung); das Passwort ist das Secret <STACK>_smtp_pass.
-SMTP_FROM	Postausgang	text:mailbox				254		rollout	0	Absenderadresse.
-NEWSLETTER_SEND_PER_MINUTE	Postausgang	int	10	Mails	0	1000000		rollout	0	Höchstzahl Mails je Minute (0 = keine Grenze).
-NEWSLETTER_SEND_PER_HOUR	Postausgang	int	60	Mails	0	1000000		rollout	0	Höchstzahl Mails je Stunde (0 = keine Grenze).
-NEWSLETTER_SEND_PER_DAY	Postausgang	int	500	Mails	0	1000000		rollout	0	Höchstzahl Mails je Tag (0 = keine Grenze).
-NEWSLETTER_SEND_MAX_ATTEMPTS	Postausgang	int	4		1	20		rollout	0	Versuche je Empfänger bei vorübergehenden Fehlern.
-NEWSLETTER_SEND_POLL_MS	Postausgang	int	5000	ms	50	3600000		rollout	0	Abstand der Versanddurchläufe.
+NEWSLETTER_SEND_MAX_ATTEMPTS	Versand	int	4		1	20		rollout	0	Versuche je Empfänger bei vorübergehenden Fehlern.
+NEWSLETTER_SEND_POLL_MS	Versand	int	5000	ms	50	3600000		rollout	0	Abstand der Versanddurchläufe.
+NEWSLETTER_SENDER_NAME	Übernahme vom alten Stand	text:text?				200		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Absendername des alten Postausgangs.
+SMTP_HOST	Übernahme vom alten Stand	text:host?				253		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Server des alten Postausgangs.
+SMTP_PORT	Übernahme vom alten Stand	int?			1	65535		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Port des alten Postausgangs (leer = 25).
+SMTP_TLS	Übernahme vom alten Stand	choice?					required|wrapper|none	rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Verschlüsselung des alten Postausgangs: required (STARTTLS), wrapper (Port 465), none (nur Mailpit, ohne Zugangsdaten).
+SMTP_USER	Übernahme vom alten Stand	text:token?				254		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Benutzer des alten Postausgangs; das Passwort trägt man danach unter „Mailserver“ ein.
+SMTP_FROM	Übernahme vom alten Stand	text:mailbox?				254		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Absenderadresse des alten Postausgangs; leer = nichts übernehmen.
+NEWSLETTER_SEND_PER_MINUTE	Übernahme vom alten Stand	int?		Mails	0	1000000		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Höchstzahl Mails je Minute (leer = 10).
+NEWSLETTER_SEND_PER_HOUR	Übernahme vom alten Stand	int?		Mails	0	1000000		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Höchstzahl Mails je Stunde (leer = 60).
+NEWSLETTER_SEND_PER_DAY	Übernahme vom alten Stand	int?		Mails	0	1000000		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Höchstzahl Mails je Tag (leer = 500).
 NEWSLETTER_REPORT_TO	Rückmeldung und Assistent	text:mailboxes?				1000		rollout	0	Empfänger der Versandberichte (kommagetrennt).
 NEWSLETTER_MCP_TEST_ADDRESSES	Rückmeldung und Assistent	text:mailboxes?				1000		rollout	0	Prüfadressen für Test-Mails (kommagetrennt).
 NEWSLETTER_MCP_IMPORT_DIR	Rückmeldung und Assistent	text:path?				500		rollout	0	Ordner im Container für Importe über den Assistenten (leer = aus).
@@ -44,7 +45,8 @@ NEWSLETTER_TURNSTILE_VERIFY_URL	Website-Anbindung	text:url	https://challenges.cl
 NEWSLETTER_PASSKEY_ORIGIN	Rückmeldung und Assistent	text:origin?				253		rollout	0	Ursprung der Verwaltung, nur wenn abweichend von NEWSLETTER_PUBLIC_URL.
 RUST_LOG	Rückmeldung und Assistent	text:token	info			200		rollout	0	Protokollstufe (error, warn, info, debug).
 DATABASE_URL	Geheimnisse	secret						rollout	1	Verbindung zur Datenbank; im Swarm nur als Secret <STACK>_database_url.
-SMTP_PASS	Geheimnisse	secret						rollout	1	Passwort des Postausgangs; im Swarm nur als Secret <STACK>_smtp_pass.
+NEWSLETTER_ENCRYPTION_KEY	Geheimnisse	secret						rollout	1	Schlüssel für die Passwörter der Mailserver (openssl rand -base64 32); im Swarm nur als Secret <STACK>_encryption_key. Nie ändern.
+SMTP_PASS	Geheimnisse	secret						compose	1	Nur Compose, nur Übernahme beim ersten Start: Passwort des alten Postausgangs. Im Swarm kommt es aus dem alten Secret <STACK>_smtp_pass (stack.smtp-pass.yaml).
 NEWSLETTER_WEBSITE_KEY	Geheimnisse	secret						rollout	1	Schlüssel der Website-Anbindung (PHP-Bibliothek); im Swarm nur als Secret <STACK>_website_key, leer = aus.
 NEWSLETTER_TURNSTILE_SECRET	Geheimnisse	secret						rollout	1	Geheimer Turnstile-Schlüssel der Website; im Swarm nur als Secret <STACK>_turnstile_secret.
 COMPOSE_PROJECT_NAME	Nur Compose	text:stackname	newsletter			31		compose	0	Projektname für Docker Compose.

@@ -14,7 +14,7 @@
 #   -h, --help        diese Hilfe
 #
 # Metadaten: config-registry.tsv (Typ, Grenzen, Default) und config-help.tsv (Erklärungen) neben diesem Skript.
-# Geheimnisse (DATABASE_URL, SMTP_PASS, MariaDB-Passwörter) werden nie angezeigt und nie in die Datei geschrieben; im
+# Geheimnisse (DATABASE_URL, NEWSLETTER_ENCRYPTION_KEY, MariaDB-Passwörter) werden nie angezeigt und nie in die Datei geschrieben; im
 # Swarm sind sie Docker-Secrets (setup.sh legt sie an). Gespeichert wird atomar mit Modus 0600, vorher entsteht eine
 # Sicherung <Datei>.bak.JJJJMMTT-HHMMSS. Werte mit Leerzeichen oder Sonderzeichen stehen in Anführungszeichen, denn
 # update.sh liest die .env per Bash. Ausgerollt wird nur im Menü ("Anwenden") nach Bestätigung (update.sh --redeploy);
