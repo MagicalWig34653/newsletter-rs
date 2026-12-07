@@ -36,7 +36,8 @@ pub struct Options {
     /// Bestätigungs- und Abmelde-Link-Mails insgesamt je Stunde (Schutz des Postausgangs).
     pub mail_limit_per_hour: u32,
     pub clock: Clock,
-    /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`); `None` = aus.
+    /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth; `None`, wenn die öffentliche Adresse ihn nicht erlaubt.
+    /// Ob er antwortet, entscheidet je Kunde die Verwaltung.
     pub mcp: Option<Arc<crate::mcp::Server>>,
     /// Versand-Einstellungen (Verwalter-Oberfläche: Test-Mail, Grenzen anzeigen).
     pub versand: crate::versand::Settings,

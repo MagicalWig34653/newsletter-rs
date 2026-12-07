@@ -352,3 +352,29 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 - **Entscheidung:** Akzentfarbe über das Farbfeld des Browsers neben dem Code, ohne eigene Farbauswahl.
 - **Grund:** Auf Handy und Desktop vorhanden, kein zusätzlicher Code; der Kontrast wird wie bisher in `theme.rs`
   angepasst.
+
+## 2026-12-07 – Setup fragt nur den Server, der Rest steht in der Verwaltung (Karte 322ED949)
+
+Auftrag (Lino 7.12.): „Es soll aber alles was möglich ist, über die PWA einstellbar sein.“ Tabelle je Variable:
+`docs/konzept/einstellungen.md`.
+
+- **Entscheidung:** Die Umgebung ist nur noch Startwert. Der erste Start übernimmt gesetzte Werte einmal je Feld;
+  danach zählt nur die Verwaltung, auch für den ersten Kunden. Ersetzt „Nur der erste Kunde fällt auf die Werte der
+  Umgebung zurück“ (Stufe 2) und die sichtbare Gruppe „Einmalige Übernahme“ (5.12.).
+- **Grund:** Zwei Quellen für denselben Wert verwirren; ein geleertes Feld käme sonst aus der `.env` zurück.
+- **Entscheidung:** Läuft die Migration erst nach dem Programmstart (Erstinstallation im Swarm), wird die Übernahme
+  nachgeholt, sobald das Schema steht.
+- **Grund:** Ohne Rückfall wäre sie sonst bis zum nächsten Neustart verloren (im Swarm-Smoke gefunden).
+- **Entscheidung:** Foto-Quellen und Versandtakt setzen nur Superadmins; der Takt gilt für den ganzen Server.
+- **Grund:** Das Programm ruft die Foto-Adressen selbst ab, und es gibt nur einen Versandlauf.
+- **Entscheidung:** `/mcp` antwortet nur, wenn die öffentliche Adresse es erlaubt und mindestens ein Kunde den
+  Assistenten eingeschaltet hat.
+- **Entscheidung:** Die verschobenen Variablen bleiben `settings.sh` bekannt, sind aber ausgeblendet (Gruppe „-“ in
+  `config-registry.tsv`): eine alte `.env` bleibt gültig, `--set` verweist auf die Verwaltung, `--unset` räumt auf.
+- **Entscheidung:** Neue Installationen legen keine Website-Secrets mehr an (ersetzt „immer Swarm-Secrets“, 5.12.).
+  Vorhandene bindet `update.sh` über `stack.website.yaml` ein, bis sie von Hand entfernt werden.
+- **Grund:** Seit Stufe 2 liegen sie verschlüsselt in der Datenbank; die Secrets braucht nur noch der Rückweg.
+- **Entscheidung:** Die Optionen `--report-to`, `--test-addresses`, `--website-key-file` und
+  `--turnstile-secret-file` brechen mit Hinweis auf die Verwaltung ab, statt still nichts zu tun.
+- **Entscheidung:** Die Übersicht mit Menü gibt es nur im Swarm; Compose bleibt bei zwei Fragen. Die sechs
+  Datenbankfelder stehen in einem Untermenü, damit die Übersicht in 24 Zeilen passt.

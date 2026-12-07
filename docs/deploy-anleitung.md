@@ -25,12 +25,12 @@ Compose (alles in einem) oder Swarm (externe MariaDB) – beide mit Terminal-Obe
 
 ```sh
 git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
-deploy/compose/setup.sh        # oder deploy/swarm/setup.sh: zwei bzw. drei Fragen, Passwörter werden erzeugt
+deploy/compose/setup.sh        # zwei Fragen; oder deploy/swarm/setup.sh: Übersicht der Server-Angaben
 deploy/compose/healthcheck.sh  # Zustand und Version
 ```
 
 Danach im Browser den Link für den Passkey öffnen und unter *Mailserver* den Postausgang mit Absender anlegen. Die
-Fragen und ihre Begründung: `docs/deploy-fragen.md`; Bilder jeder Maske: `docs/bilder/deploy/`. Weitere Skripte:
+Fragen und ihre Begründung: `docs/deploy-fragen.md`; Bilder jeder Maske: `docs/bilder/deploy/` und `docs/bilder/terminal/`. Weitere Skripte:
 `update.sh` (Was ist neu, eine Bestätigung), `settings.sh`, `admin.sh`, nur Compose: `backup.sh`, `restore.sh`;
 TLS-Proxy-Beispiel `deploy/proxy/nginx.conf.example`. Die ausführlichen Schritte stehen unten.
 
@@ -75,16 +75,13 @@ C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 | `MARIADB_PASSWORD`, `MARIADB_ROOT_PASSWORD` | ja | nur Buchstaben und Ziffern |
 | `NEWSLETTER_PUBLIC_URL` | ja | öffentliche Adresse mit `https://`; nur Anfragen von diesem Ursprung werden angenommen |
 | `NEWSLETTER_ENCRYPTION_KEY` | ja | Schlüssel für die Mailserver-Passwörter in der Datenbank; neben die Sicherung legen (ohne ihn müssen die Passwörter neu eingegeben werden) |
-| `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_TOPIC`, `NEWSLETTER_CONSENT_VERSION` | | Farbe, Texte, Stand des Einwilligungstexts |
 | `NEWSLETTER_TRUSTED_PROXIES` | | Adresse, von der der Proxy beim Programm ankommt (Schritt 4) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_FROM`, `NEWSLETTER_SENDER_NAME` | | Nur für den Probelauf: `mailpit`, `1025`, `none`, eine Absenderadresse unter `example.test` und ein Name. Beim ersten Start entsteht daraus einmalig der Mailserver „mailpit“ (Gruppe „Einmalige Übernahme“ in `.env.example`); danach gelten die Werte nicht mehr. Leer lassen = Mailserver gleich in der Verwaltung anlegen |
-| `NEWSLETTER_REPORT_TO` | | Rückmeldung nach dem Versand; leer = keine Mail |
-| `NEWSLETTER_MCP_TEST_ADDRESSES` | | Prüfadressen; ohne Eintrag keine Test-Mail und damit keine Freigabe |
 | `NEWSLETTER_MCP_IMPORT_DIR` | | Import-Ordner im Container; leer = Import über den Assistenten aus |
-| `NEWSLETTER_FOTO_QUELLEN` | | Ursprung der Download-Links von Chat-Anhängen (z. B. `https://chat.example.test`); leer = Fotos aus dem Chat aus |
-| `NEWSLETTER_MCP_HTTP` | | `an` schaltet den öffentlichen Assistenten-Zugang `/mcp` mit OAuth ein (Schritt 6); leer oder `aus` = kein Zugang. Braucht `https://` in `NEWSLETTER_PUBLIC_URL` |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | | Nur nötig, wenn die Verwaltung nicht unter `NEWSLETTER_PUBLIC_URL` läuft. Passkeys brauchen `https://` und einen Namen (keine IP-Adresse) |
 | `RUST_LOG` | | Umfang des Protokolls |
+
+Texte, Farbe, Adressen, Versand und Assistent stehen nicht in `.env`, sondern in der Verwaltung unter
+„Einstellungen“ bzw. „Mailserver“.
 
 ## 3. Starten und prüfen (Probelauf mit Mailpit)
 
@@ -95,8 +92,9 @@ C logs app                                       # keine Fehler
 curl -i http://127.0.0.1:<NEWSLETTER_PORT>/ready     # 200
 ```
 
-Beim Start legt das Programm seine Tabellen selbst an und übernimmt einmalig den Mailserver aus `SMTP_*` (im
-Protokoll: „Mailserver aus der Umgebung übernommen“). Die Oberfläche von Mailpit ist nur lokal erreichbar:
+Beim Start legt das Programm seine Tabellen selbst an. Für den Probelauf danach in der Verwaltung
+([Verwaltung und Passkeys](#verwaltung-und-passkeys)) unter „Mailserver“ einen Mailserver anlegen: Server `mailpit`,
+Port 1025, Verschlüsselung „Keine“, ohne Benutzer, Absenderadresse unter `example.test`. Die Oberfläche von Mailpit ist nur lokal erreichbar:
 vom eigenen Rechner `ssh -L 8025:127.0.0.1:8025 <server>`, dann `http://127.0.0.1:8025`.
 
 ## 4. Reverse-Proxy
@@ -137,8 +135,8 @@ nur, was ihre Benutzergruppe darf (`assistent.lesen`, `assistent.versenden`; die
 Versendet wird weiterhin nur mit dem Freigabe-Code aus der Test-Mail. Der Reverse-Proxy braucht keine eigene
 Regel: `/mcp`, `/oauth/…` und `/.well-known/…` gehen wie alle anderen Pfade an das Programm.
 
-1. In `.env` `NEWSLETTER_MCP_HTTP=an` setzen, dann `C up -d app`. Im Log steht
-   `MCP-Endpunkt: https://…/mcp (OAuth)`.
+1. In der Verwaltung unter „Einstellungen“ den Assistenten einschalten (je Kunde); dort steht auch die Adresse zum
+   Eintragen. Prüfadressen und Berichtadressen stehen auf derselben Seite. Ohne Neustart.
 2. Benutzer anlegen, falls noch nicht geschehen (siehe [Verwaltung und Passkeys](#verwaltung-und-passkeys)):
    ```sh
    C exec -T app /usr/local/bin/newsletter benutzer anlegen --email <adresse> --name "<name>"
@@ -194,8 +192,7 @@ gibt es nicht. Passkeys brauchen `https://` und einen Namen; bei einer IP-Adress
 
 1. Probedaten verwerfen, solange noch keine echten Kontakte da sind. **Löscht die ganze Datenbank:**
    `C down -v`
-2. Nur Programm und Datenbank starten (ohne Mailpit): `C up -d app db`. Die `SMTP_*`-Werte und
-   `NEWSLETTER_SENDER_NAME` aus `.env` entfernen; sie gelten ohnehin nicht mehr.
+2. Nur Programm und Datenbank starten (ohne Mailpit): `C up -d app db`.
 3. In der Verwaltung unter „Mailserver“ den echten Postausgang anlegen (Server, Port, Verschlüsselung STARTTLS
    oder TLS mit Port 465, Benutzer, Passwort, Absendername und -adresse, Grenzen), als Standard markieren und
    „Test-Mail an mich“ schicken. Danach den Mailserver „mailpit“ löschen.
@@ -356,9 +353,8 @@ Verwaltung genau einen Kunden gibt, sonst ginge ein Newsletter an die Empfänger
 **Erste Einrichtung geht schief:** `C stop` (Daten bleiben erhalten) und im Proxy den Eintrag entfernen. Das
 bisherige Verfahren läuft unverändert weiter.
 
-**Assistenten-Zugang abschalten:** `NEWSLETTER_MCP_HTTP` in `.env` leeren oder auf `aus` setzen, dann
-`C up -d app`. `/mcp`, `/oauth/…` und die Metadaten antworten danach mit 404, bestehende Anmeldungen gelten
-nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht (Datenbankänderungen siehe unten).
+**Assistenten-Zugang abschalten:** In der Verwaltung unter „Einstellungen“ ausschalten. Ist er bei keinem Kunden an, antworten `/mcp`, `/oauth/…` und die Metadaten mit 404 und
+bestehende Anmeldungen gelten nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht (Datenbankänderungen siehe unten).
 
 **Laufender Versand mit Fehler:** im Chat „anhalten“, oder
 `C exec -T app /usr/local/bin/newsletter campaign pause <Nummer>`. Schon verschickte Mails bleiben verschickt.
@@ -411,36 +407,38 @@ Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
   `iptables -I DOCKER-USER -i <äußere Schnittstelle> -p tcp --dport 38090 -j DROP` (wie bei Todolino auf 38080).
 - Externe MariaDB: Datenbank und Nutzer anlegen, z. B.
   `CREATE DATABASE newsletter; CREATE USER 'newsletter'@'%' IDENTIFIED BY '<passwort>'; GRANT ALL ON newsletter.* TO 'newsletter'@'%';`
-- Die Punkte aus „Vorher klären“ oben (Adresse, Postausgang, Absender, Prüfadressen).
+- Die Punkte aus „Vorher klären“ oben (Adresse; Postausgang, Absender und Prüfadressen für die Verwaltung).
 
 ### Erstinstallation
 
 ```sh
 git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter
 cd /srv/newsletter
-deploy/swarm/setup.sh --dry-run --tag sha-<kurz>   # fragt alles ab, zeigt .env, Secrets und update.sh-Trockenlauf
+deploy/swarm/setup.sh --dry-run --tag sha-<kurz>   # Übersicht ausfüllen, zeigt .env, Secrets und update.sh-Trockenlauf
 deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Secrets an, dann update.sh
 ```
 
-`setup.sh` fragt nur die Technik ab: öffentliche Adresse, Prüfadressen, Host-Port (`NEWSLETTER_SWARM_PORT`),
-Netz des Proxys (`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank; Passwörter verdeckt. Daraus entstehen die
-`.env` im Projektordner und die Secrets `newsletter_database_url` (Passwort URL-kodiert, `?ssl-mode=required` bei
-`--db-tls an`, Standard), `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, neu erzeugt oder aus
-`--encryption-key-file`; nie löschen) sowie `newsletter_website_key` und `newsletter_turnstile_secret`
-(Website-Anbindung über die PHP-Bibliothek: Schlüssel aus `--website-key-file`, z. B. `openssl rand -hex 32`, und
-der geheime Turnstile-Schlüssel der Website aus `--turnstile-secret-file`; ohne beide eine leere Zeile, die
-Anbindung ist dann aus). Passwörter stehen nie in der `.env`. Danach zeigt es den
-Trockenlauf von `update.sh` und rollt nach Rückfrage aus. Eine vorhandene `.env` oder vorhandene Secrets
+Im Terminal (whiptail oder dialog) zeigt `setup.sh` eine Übersicht: Stack, Abbild, Port, Adresse, Proxy-Netze,
+Datenbank, Schlüssel, Superadmin (erste Person mit Zugang), Erweitert (Repliken, CPU, Speicher, Protokoll, Sicherung,
+Passkey-Domain, Importordner, Turnstile-Prüfadresse, alle mit Vorgabe) und „Installieren“. Vorher wird nichts
+angelegt. Ohne Dialog-Programm oder mit `--no-tui` kommen dieselben Angaben als Zeilenfragen. Bilder:
+`docs/bilder/terminal/`. Daraus entstehen die `.env` im Projektordner und die Secrets `newsletter_database_url`
+(Passwort URL-kodiert, `?ssl-mode=required` bei `--db-tls an`, Standard) und `newsletter_encryption_key` (Schlüssel
+der Mailserver-Passwörter, neu erzeugt oder aus `--encryption-key-file`; nie löschen). Passwörter stehen nie in der
+`.env`. Danach zeigt es den Trockenlauf von `update.sh` und rollt aus. Eine vorhandene `.env` oder vorhandene Secrets
 überschreibt es nie; bricht ein Lauf nach dem Anlegen der Secrets ab, geht es mit `--keep-secrets` weiter.
+
+Anmeldeseite, Versand, Bericht- und Prüfadressen, Assistent und Website-Anbindung (Website-Schlüssel und
+Turnstile-Geheimnis) stellt man nach der Anmeldung unter „Einstellungen“ ein. Die früheren Optionen `--report-to`,
+`--test-addresses`, `--website-key-file` und `--turnstile-secret-file` gibt es nicht mehr; `setup.sh` bricht damit ab
+und nennt die Verwaltung.
 
 Ohne Rückfrage (alle Angaben als Optionen, Passwörter aus Dateien mit Modus 600; `--help` listet alle):
 
 ```sh
 deploy/swarm/setup.sh --yes --tag sha-<kurz> \
-  --public-url https://newsletter.example.test --report-to pruefer@example.test \
-  --test-addresses pruefer@example.test --port 38090 --trusted-proxies 10.0.0.0/24 \
+  --public-url https://newsletter.example.test --port 38090 --trusted-proxies 10.0.0.0/24 \
   --db-host db.example.test --db-password-file /root/newsletter-db-pw \
-  --website-key-file /root/newsletter-website-key --turnstile-secret-file /root/newsletter-turnstile \
   --admin-email verwaltung@example.test --admin-name "Verwaltung"
 ```
 
@@ -455,8 +453,6 @@ Handweg (gleiches Ergebnis, nur wenn `setup.sh` nicht passt):
 cp .env.example .env && chmod 600 .env       # Werte setzen; Werte mit Leerzeichen in Anführungszeichen
 printf '%s' 'mysql://newsletter:<passwort>@<db-host>:3306/newsletter' | docker secret create newsletter_database_url -
 openssl rand -base64 32 | tr -d '\n' | docker secret create newsletter_encryption_key -
-docker secret create newsletter_website_key /root/newsletter-website-key        # ohne Website-Anbindung: printf '\n' | … -
-docker secret create newsletter_turnstile_secret /root/newsletter-turnstile     # ebenso
 deploy/swarm/settings.sh --check
 deploy/swarm/update.sh --dry-run --tag sha-<kurz> && deploy/swarm/update.sh --tag sha-<kurz>
 ```
@@ -482,6 +478,11 @@ docker secret rm newsletter_smtp_pass
 Der Tag ist immer fest: `sha-<kurz>` (jeder Stand von `main`) oder ein Release `1.2.3`. Ohne `--tag` nimmt
 `update.sh` den Build hinter `latest` und schreibt dessen `sha-<kurz>` in `.env`.
 
+**Werte vom alten Stand:** Anmeldeseite, Versand, Adressen, Assistent und Website-Anbindung übernimmt der erste Start
+einmal aus `.env` bzw. den Secrets `newsletter_website_key`/`newsletter_turnstile_secret` in die Verwaltung. Nichts von
+Hand nötig. Bis kein Rückweg mehr gebraucht wird, die alten Zeilen stehen lassen: ein älteres Abbild liest sie weiter
+und sieht spätere Änderungen aus der Verwaltung nicht.
+
 ### Smoke nach dem Ausrollen
 
 ```sh
@@ -493,14 +494,14 @@ curl -fsS https://<öffentliche Adresse>/ready      # {"status":"ok"}
 Danach Schritt 5 („Durchklicken“) mit einer erfundenen Adresse. Vor dem Ausrollen prüft
 `scripts/swarm-smoke.sh` (`make smoke-swarm`) denselben Ablauf auf einem Wegwerf-Swarm: `setup.sh --dry-run`,
 Erstinstallation mit `setup.sh --yes` samt erstem Verwalter, Anmeldung bis zur Mail in Mailpit, `settings.sh --set`
-mit `update.sh --redeploy`, Update, Rückweg. Die CI fährt ihn bei jedem Push.
+mit `update.sh --redeploy`, Update, Rückweg. Die CI fährt ihn auf `main`.
 
 ### Einstellungen ändern
 
 ```sh
 cd /srv/newsletter
 deploy/swarm/settings.sh                            # Menü (whiptail): Gruppen, Prüfen, Speichern, Anwenden
-deploy/swarm/settings.sh --set NEWSLETTER_REPORT_TO=pruefer@example.test   # ohne Menü
+deploy/swarm/settings.sh --set RUST_LOG=warn          # ohne Menü
 deploy/swarm/settings.sh --check                    # gesamte .env prüfen
 deploy/swarm/update.sh --redeploy --dry-run         # zeigt, was ausgerollt würde
 deploy/swarm/update.sh --redeploy                   # gleicher Stand, neue Werte, rollierend, ohne Migration

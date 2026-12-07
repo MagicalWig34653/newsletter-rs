@@ -16,15 +16,18 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 
 ## Erstinstallation und Einstellungen
 
-- Erstinstallation: `deploy/swarm/setup.sh` (fragt nur Infrastruktur ab: Adresse, Datenbank, Prüfadressen, Port;
-  legt `.env` mit Modus 0600 und die Secrets an, erzeugt den Schlüssel der Mailserver-Passwörter, rollt mit
+- Erstinstallation: `deploy/swarm/setup.sh` (fragt nur den Server ab: Stack, Abbild, Port, Adresse, Proxy-Netze,
+  Datenbank, Schlüssel, erste Person mit Zugang; Ressourcen und Protokoll unter „Erweitert“; legt `.env` mit Modus 0600 und die Secrets an, erzeugt den Schlüssel der Mailserver-Passwörter, rollt mit
   `update.sh` aus). Erst `--dry-run`; vorhandene `.env` oder Secrets bleiben unangetastet. Danach in der Verwaltung
   den ersten Mailserver anlegen und „Test-Mail an mich“ schicken.
 - Bestehende Installation (vor den Mailservern): keine Handarbeit. Das erste Update legt den fehlenden Schlüssel als
   Secret an und bindet `<STACK>_smtp_pass` weiter ein; der erste Start übernimmt `SMTP_*` samt Passwort, Absender und
   Grenzen aus `.env` einmalig als Standard-Mailserver. Danach „Test-Mail an mich“. Secret und `SMTP_*` erst nach dem
   ersten Versand entfernen ([Deploy-Anleitung](deploy-anleitung.md#swarm), auch der Rückweg).
-- Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, prüfen mit `--check`. Vor
+- Anmeldeseite, Versand, Bericht- und Prüfadressen, Assistent und Website-Anbindung: in der Verwaltung unter
+  „Einstellungen“, nicht auf dem Server. Alte Werte aus `.env` übernimmt der erste Start einmal; danach wirken die
+  Zeilen nicht mehr (aufräumen mit `settings.sh --unset NAME`, erst wenn kein Rückweg mehr nötig ist).
+- Server-Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, prüfen mit `--check`. Vor
   jedem Speichern entsteht `.env.bak.JJJJMMTT-HHMMSS`. Wirksam erst nach `deploy/swarm/update.sh --redeploy`
   (gleicher Stand, ohne Migration). Typen, Grenzen und Defaults: `deploy/swarm/config-registry.tsv`.
 
@@ -34,8 +37,7 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 |---|---|
 | `<STACK>_database_url` | `mysql://<nutzer>:<passwort>@<host>:3306/<datenbank>` (bei TLS `?ssl-mode=required` anhängen) |
 | `<STACK>_encryption_key` | Schlüssel der Mailserver-Passwörter in der Datenbank (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen oder ersetzen: ohne ihn müssen alle Mailserver-Passwörter neu eingegeben werden. Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
-| `<STACK>_website_key` | Schlüssel der Website-Anbindung (PHP-Bibliothek `sdk/php`, mindestens 32 Zeichen); eine leere Zeile = aus |
-| `<STACK>_turnstile_secret` | Geheimer Turnstile-Schlüssel des Formulars der Website; eine leere Zeile = aus |
+| `<STACK>_website_key`, `<STACK>_turnstile_secret` | Nur noch aus früheren Einrichtungen: `update.sh` bindet beide über `stack.website.yaml` ein, das Programm übernimmt sie einmal in die Verwaltung („Einstellungen“, Website-Anbindung, verschlüsselt). Neue Installationen legen sie nicht an. Entfernen erst nach dem ersten Versand mit dem neuen Stand (`docker service update --secret-rm <STACK>_website_key --secret-rm <STACK>_turnstile_secret --env-rm NEWSLETTER_WEBSITE_KEY_FILE --env-rm NEWSLETTER_TURNSTILE_SECRET_FILE <STACK>_app`, dann `docker secret rm …`) |
 
 Anlegen: `printf '%s' '<wert>' | docker secret create newsletter_database_url -`. Ändern (Secrets sind
 unveränderlich, kurze Pause): `docker stack rm newsletter`, Secret löschen und neu anlegen, dann im Projektordner

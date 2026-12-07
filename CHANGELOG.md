@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Wichtig beim Update
+- Anmeldeseite, Versand, Bericht- und Prüfadressen, Foto-Quellen, Assistent und Website-Anbindung stehen jetzt in der
+  Verwaltung unter „Einstellungen“. Der erste Start übernimmt die Werte aus `.env` bzw. den Website-Secrets einmal;
+  danach wirken sie auf dem Server nicht mehr. Nichts von Hand zu tun.
 - Neu ist der Schlüssel `NEWSLETTER_ENCRYPTION_KEY` (Swarm: Secret `<STACK>_encryption_key`, legt `update.sh` an;
   Compose: in `.env` eintragen, `openssl rand -base64 32`). Ohne ihn startet das Programm nicht.
 - Der erste Start übernimmt `SMTP_*` samt Passwort, Absender und Grenzen einmalig als Standard-Mailserver (Swarm:
@@ -15,6 +18,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `NEWSLETTER_MIGRATE_ON_START=aus` in `.env`. Deploy-Anleitung, „Rückweg hinter die Mailserver-Verwaltung“.
 
 ### Neu
+- `deploy/swarm/setup.sh` zeigt im Terminal eine Übersicht und fragt nur noch den Server ab; Ressourcen und Protokoll
+  unter „Erweitert“. Die Optionen `--report-to`, `--test-addresses`, `--website-key-file` und
+  `--turnstile-secret-file` entfallen. `settings.sh` zeigt nur noch Server-Werte.
+- *Verwaltung → Einstellungen*: Einwilligungsstand, Bericht- und Prüfadressen, Zustellversuche, Versandtakt,
+  Foto-Quellen und Assistent an/aus, je mit Vorgabe.
 - *Verwaltung → Mailserver*: mehrere Mailserver mit Absender, Antwortadresse und Versandgrenzen anlegen, ändern,
   löschen, zum Standard machen und mit „Test-Mail an mich“ prüfen (Recht „Mailserver einrichten“). Das Passwort
   steht verschlüsselt in der Datenbank und wird nie angezeigt.
