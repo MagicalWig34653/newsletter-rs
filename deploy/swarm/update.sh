@@ -112,6 +112,10 @@ stack_dateien() {
   if docker secret inspect "${STACK}_smtp_pass" >/dev/null 2>&1; then
     STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.smtp-pass.yaml")
   fi
+  # Website-Schlüssel aus einer früheren Einrichtung: weiter einbinden (einmalige Übernahme und Rückweg).
+  if docker secret inspect "${STACK}_website_key" >/dev/null 2>&1 && docker secret inspect "${STACK}_turnstile_secret" >/dev/null 2>&1; then
+    STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.website.yaml")
+  fi
   # Schlüsselwechsel: solange der alte Schlüssel als Secret daliegt, bekommt ihn das Programm mit.
   if docker secret inspect "${STACK}_encryption_key_old" >/dev/null 2>&1; then
     STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.schluessel-alt.yaml")

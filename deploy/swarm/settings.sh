@@ -50,7 +50,7 @@ load_tables() {
     [ -n "$k" ] || continue
     [ "${SETTINGS_MODE:-swarm}" != compose ] || g="${g/Abbild und Stack/Abbild}" # Stack ist ein Swarm-Begriff
     KEYS+=("$k")
-    [ -n "${T_GROUP_SEEN[$g]+x}" ] || { GRUPPEN+=("$g"); T_GROUP_SEEN[$g]=1; }
+    [ "$g" = - ] || [ -n "${T_GROUP_SEEN[$g]+x}" ] || { GRUPPEN+=("$g"); T_GROUP_SEEN[$g]=1; }
     T_GROUP[$k]="$g"; T_TYPE[$k]="$ty"; T_DEF[$k]="$d"; T_UNIT[$k]="$u"; T_MIN[$k]="$mn"; T_MAX[$k]="$mx"
     T_CHOICES[$k]="$ch"; T_APPLY[$k]="$ap"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"
   done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 11 { $1 = $1; print }' "$TSV_REGISTRY")
@@ -64,6 +64,8 @@ is_secret() { # Tabelle entscheidet; unbekannte Namen mit PASS/SECRET/TOKEN/KEY 
   if is_known "$1"; then [ "${T_SECRET[$1]}" = 1 ]; return; fi
   [[ ${1^^} == *PASS* || ${1^^} == *SECRET* || ${1^^} == *TOKEN* || ${1^^} == *KEY* || ${1^^} == *DATABASE_URL* ]]
 }
+# Gruppe „-“: steht in der Verwaltung; bekannt nur, damit eine ältere .env gültig bleibt.
+ausgeblendet() { is_known "$1" && [ "${T_GROUP[$1]}" = - ]; }
 is_readonly() { is_known "$1" && [ "${T_TYPE[$1]}" = readonly ]; }
 secret_hint() {
   if [ "${SETTINGS_MODE:-swarm}" = compose ]; then
@@ -279,9 +281,6 @@ check_all() {
   if [ "$(eff_value SMTP_TLS)" = none ] && [ -n "$(eff_value SMTP_USER)" ]; then
     CHK_ERR+=("SMTP_TLS=none ist mit SMTP_USER nicht erlaubt (Zugangsdaten gingen im Klartext); SMTP_TLS=required oder wrapper setzen.")
   fi
-  if [ "$(eff_value NEWSLETTER_MCP_HTTP)" = an ] && [[ $(eff_value NEWSLETTER_PUBLIC_URL) != https://* ]]; then
-    CHK_ERR+=("NEWSLETTER_MCP_HTTP=an braucht eine https-Adresse in NEWSLETTER_PUBLIC_URL.")
-  fi
   v="$(eff_value NEWSLETTER_PUBLIC_URL)"
   if [[ $v == http://* ]]; then CHK_WARN+=("NEWSLETTER_PUBLIC_URL=$v ohne https: Passkeys für die Verwaltung gehen dann nicht (nur für Probeläufe).") ; fi
   v="$(eff_value NEWSLETTER_REPLICAS)"
@@ -464,12 +463,13 @@ main_menu() {
   while :; do
     items=()
     for g in "${GRUPPEN[@]}"; do
+      [ "$g" != "Nur Compose" ] || [ "${SETTINGS_MODE:-swarm}" = compose ] || continue
       n=0; for k in "${KEYS[@]}"; do [ "${T_GROUP[$k]}" != "$g" ] || n=$((n + 1)); done
       items+=("$g" "($n $([ "$n" = 1 ] && echo Eintrag || echo Einträge))")
     done
     items+=(Prüfen "gesamte Datei prüfen" Speichern "$(pending_count) Änderung(en) speichern" Anwenden "ausrollen (mit Bestätigung)")
     ui_size
-    if wt --title Einstellungen --cancel-button Beenden --menu "Gruppe wählen (Enter), Esc beendet." "$UI_H" "$UI_W" "$UI_LH" "${items[@]}"; then
+    if wt --title Einstellungen --cancel-button Beenden --menu "Nur Server-Werte. Anmeldeseite, Versand, Adressen, Assistent: in der Verwaltung." "$UI_H" "$UI_W" "$UI_LH" "${items[@]}"; then
       case "$UI_OUT" in
         Prüfen) check_all; ui_msg Prüfung "$(print_check || true)" ;;
         Speichern) save_flow || true ;;
@@ -490,6 +490,7 @@ cli_list() {
   local k v src
   printf '%-32s %-34s %-14s %s\n' VARIABLE WERT DEFAULT QUELLE
   for k in "${KEYS[@]}"; do
+    ! ausgeblendet "$k" || continue
     if is_secret "$k"; then
       if in_file "$k" && [ -n "${ENV_VAL[$k]}" ]; then src="FEHLER: steht in der Datei"; else src="Docker-Secret"; fi
       printf '%-32s %-34s %-14s %s\n' "$k" "(Geheimnis)" - "$src"; continue
@@ -514,6 +515,10 @@ cli_set() { # KEY=WERT
   [[ $1 == ?*=* ]] || { echo "Format: --set KEY=WERT" >&2; return 64; }
   if is_secret "$k"; then secret_hint "$k" >&2; echo >&2; return 2; fi
   if ! is_known "$k"; then echo "Unbekannte Variable: $k (siehe --list)" >&2; return 2; fi
+  if ausgeblendet "$k"; then
+    echo "$k steht in der Verwaltung (\"Einstellungen\" bzw. \"Mailserver\"); die .env zählt nur beim ersten Start. Alte Zeile entfernen: --unset $k" >&2
+    return 2
+  fi
   if is_readonly "$k"; then echo "$k wird von update.sh gesetzt (Update: update.sh --tag, Rückweg: update.sh --rollback)." >&2; return 2; fi
   validate "$k" "$v" || { echo "Ungültiger Wert für $k: $V_ERR" >&2; return 3; }
   queue_set "$k" "$v"

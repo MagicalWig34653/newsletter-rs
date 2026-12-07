@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 # Erstinstallation des Newsletters auf einem Swarm-Manager: legt .env (Modus 0600) und die Docker-Secrets
-# <STACK>_database_url, <STACK>_encryption_key, <STACK>_website_key und <STACK>_turnstile_secret an, zeigt den Trockenlauf von update.sh und rollt dann mit update.sh aus.
-# Gefragt wird nur die Technik (Datenbank, Port, Adresse, Schlüssel, erster Verwalter). Mailserver und Absender richtet
-# der erste Verwalter danach in der Verwaltung unter \"Mailserver\" ein; bis dahin gehen keine Mails hinaus.
+# <STACK>_database_url und <STACK>_encryption_key an, zeigt den Trockenlauf von update.sh und rollt dann mit
+# update.sh aus. Gefragt wird nur die Technik: Stack, Abbild, Port, Adresse, Proxy-Netze, Datenbank, Schlüssel, erste
+# Person mit Zugang; Ressourcen und Protokoll nur unter „Erweitert“. Alles andere (Mailserver, Anmeldeseite, Versand,
+# Adressen, Assistent, Website-Anbindung) stellt man nach der Anmeldung in der Verwaltung ein.
+# Im Terminal mit whiptail/dialog: eine Übersicht aller Angaben, vor „Installieren“ wird nichts angelegt. Ohne:
+# Zeilenfragen, Enter nimmt die Vorgabe. Mit --yes ohne Rückfrage, dann müssen die Pflichtangaben als Option kommen.
 # Kein vorhandenes Docker-Netz nötig (wie Todolino): der Stack bringt sein Netz mit und veröffentlicht die App auf
 # einem Host-Port; der TLS-Proxy des Servers leitet auf http://127.0.0.1:<Port>.
-# Fehlende Angaben fragt das Skript ab (Passwörter verdeckt); mit --yes läuft es ohne Rückfrage, dann müssen alle
-# Pflichtangaben als Option kommen. Eine vorhandene .env oder vorhandene Secrets werden nie überschrieben.
+# Eine vorhandene .env oder vorhandene Secrets werden nie überschrieben.
 # Später ändern: deploy/swarm/settings.sh (Werte), deploy/swarm/update.sh (Update, Rückweg).
 #
 # Aufruf: deploy/swarm/setup.sh [Optionen]
 #   --public-url URL           öffentliche Adresse, z. B. https://newsletter.example.test           (Pflicht; auch --domain
 #                              mit nur dem Namen, dann https://)
-#   --report-to ADRESSEN       Empfänger der Versandberichte (kommagetrennt)
-#   --test-addresses ADRESSEN  Prüfadressen für Test-Mails (kommagetrennt)
+#   --stack NAME               Stackname (Standard newsletter)
+#   --image ABBILD             Abbild ohne Tag (Standard ghcr.io/magicalwig34653/newsletter-rs)
 #   --port PORT                Host-Port für den TLS-Proxy des Servers (Standard 38090)
 #   --trusted-proxies NETZE    Netz, aus dem der Proxy kommt (CIDR, kommagetrennt); im Swarm das Netz ingress
 #   --db-host HOST             MariaDB-Server                                                        (Pflicht)
@@ -24,11 +26,7 @@
 #   --db-tls an|aus            TLS zur Datenbank (Standard an: ?ssl-mode=required)
 #   --encryption-key-file DATEI  Schlüssel für die Mailserver-Passwörter (Base64, 32 Byte); Standard: neu erzeugt mit
 #                              openssl rand -base64 32. Nur angeben, um einen vorhandenen Schlüssel zu übernehmen.
-#   --website-key-file DATEI   Schlüssel der Website-Anbindung (PHP-Bibliothek, mind. 32 Zeichen; openssl rand -hex 32)
-#   --turnstile-secret-file DATEI  geheimer Turnstile-Schlüssel der Website (nur zusammen mit --website-key-file;
-#                              ohne beide ist die Website-Anbindung aus)
 #   --backup-command BEFEHL    Sicherung vor jedem Update (NEWSLETTER_BACKUP_COMMAND)
-#   --stack NAME               Stackname (Standard newsletter)
 #   --tag TAG                  Stand für update.sh (sha-<kurz> oder 1.2.3; Standard: der Build hinter latest)
 #   --admin-email ADRESSE      nach dem Ausrollen die erste Person mit Zugang anlegen (mit --admin-name)
 #   --admin-name NAME
@@ -53,16 +51,16 @@ TEMPLATE="$ROOT/.env.example"
 
 declare -A WERT=()
 ZIEL="$ROOT/.env" STACK_NAME="" TAG="" DRY=0 YES=0 NO_DEPLOY=0 KEEP=0
-DB_PW_VORAB="" DB_HOST="" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter DB_TLS=an DB_PW_FILE="" ENC_FILE=""
-WEB_KEY_FILE="" TS_FILE=""
+DB_PW_VORAB="" DB_HOST="" DB_PORT="" DB_NAME="" DB_USER="" DB_TLS=an DB_PW_FILE="" ENC_FILE="" BESTAETIGT=""
 ADMIN_EMAIL="" ADMIN_NAME=""
 
 while [ $# -gt 0 ]; do
   wert="${2-}"
   case "$1" in
     --public-url|--domain) WERT[NEWSLETTER_PUBLIC_URL]="$wert" ;;
-    --report-to) WERT[NEWSLETTER_REPORT_TO]="$wert" ;;
-    --test-addresses) WERT[NEWSLETTER_MCP_TEST_ADDRESSES]="$wert" ;;
+    --report-to|--test-addresses|--website-key-file|--turnstile-secret-file)
+      fail "$1 gibt es nicht mehr: das steht in der Verwaltung unter \"Einstellungen\"" ;;
+    --image) WERT[NEWSLETTER_IMAGE]="$wert" ;;
     --trusted-proxies) WERT[NEWSLETTER_TRUSTED_PROXIES]="$wert" ;;
     --port) WERT[NEWSLETTER_SWARM_PORT]="$wert" ;;
     --backup-command) WERT[NEWSLETTER_BACKUP_COMMAND]="$wert" ;;
@@ -74,8 +72,6 @@ while [ $# -gt 0 ]; do
     --db-user) DB_USER="$wert" ;;
     --db-tls) DB_TLS="$wert" ;;
     --db-password-file) DB_PW_FILE="$wert" ;;
-    --website-key-file) WEB_KEY_FILE="$wert" ;;
-    --turnstile-secret-file) TS_FILE="$wert" ;;
     --tag) TAG="$wert" ;;
     --admin-email) ADMIN_EMAIL="$wert" ;;
     --admin-name) ADMIN_NAME="$wert" ;;
@@ -109,43 +105,189 @@ command -v docker >/dev/null || fail "docker fehlt"
 [ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null || true)" = true ] ||
   fail "dieser Rechner ist kein Swarm-Manager (docker swarm init bzw. auf dem Manager ausführen)"
 
-# ---------------------------------------------------------------- Angaben (drei Fragen, siehe lib.sh)
-STACK_NAME="${STACK_NAME:-newsletter}"
-validate STACK "$STACK_NAME" || fail "--stack $STACK_NAME: $V_ERR"
-WERT[STACK]="$STACK_NAME"
-if [ "$YES" = 0 ]; then
-  ui_msg "Newsletter einrichten" "Drei kurze Fragen: Adresse, Datenbank, erste Person mit Zugang."$'\n\n'"Alles andere bekommt einen Standard. Postausgang und Absender richten Sie nach der Anmeldung in der Verwaltung unter \"Mailserver\" ein; weitere Werte später mit deploy/swarm/settings.sh."
-fi
-einr_adresse
-# Schritt Datenbank (nur der Server; Port, Name, Benutzer und TLS haben Standardwerte, Optionen --db-port usw.)
-einr_schritt
-if [ -z "$DB_HOST" ]; then
-  [ "$YES" = 0 ] || fail "--db-host fehlt (MariaDB-Server)"
+# ---------------------------------------------------------------- Angaben
+ENV_FILE="$TMPD/env"
+cp "$TEMPLATE" "$ENV_FILE"; chmod 600 "$ENV_FILE"
+env_load # Vorgaben der Vorlage
+[ -z "$STACK_NAME" ] || WERT[STACK]="$STACK_NAME"
+
+# Nur unter „Erweitert“: Variable:Bezeichnung
+ERWEITERT=(NEWSLETTER_REPLICAS:Repliken NEWSLETTER_CPU_LIMIT:CPU NEWSLETTER_MEMORY_LIMIT:Speicher RUST_LOG:Protokoll
+  NEWSLETTER_BACKUP_COMMAND:Sicherung NEWSLETTER_PASSKEY_RP_ID:Passkey-Domain NEWSLETTER_PASSKEY_ORIGIN:Passkey-Ursprung
+  NEWSLETTER_MCP_IMPORT_DIR:Importordner NEWSLETTER_TURNSTILE_VERIFY_URL:Turnstile-URL)
+vorgabe() { printf '%s' "${WERT[$1]-${ENV_VAL[$1]:-${T_DEF[$1]}}}"; }
+db_port_ok() { [[ $1 =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ] || { V_ERR="Port 1 bis 65535"; return 1; }; }
+db_user_ok() { [[ $1 =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] || { V_ERR="Buchstaben, Ziffern, _ . -"; return 1; }; }
+db_host_ok() { validate_text "$1" host; }
+db_name_ok() { validate_text "$1" dbident; }
+
+# ------------------------------------------------ Terminal: eine Übersicht aller Angaben
+sm_feld() { # KEY TITEL: einen Wert der .env ändern (leer = Vorgabe)
+  local v
+  v="$(vorgabe "$1")"
+  [ "$1" != NEWSLETTER_PUBLIC_URL ] || v="${WERT[$1]-}" # die Adresse der Vorlage ist nur ein Beispiel
+  while :; do
+    ui_input "$2" "${T_SUM[$1]}" "$v" || return 0
+    v="$UI_OUT"
+    if [ -z "$v" ]; then unset "WERT[$1]"; return 0; fi
+    [ "$1" != NEWSLETTER_PUBLIC_URL ] || v="$(url_normal "$v")"
+    if validate "$1" "$v"; then WERT[$1]="$v"; return 0; fi
+    ui_msg "Ungültiger Wert" "$V_ERR"
+  done
+}
+sm_db() { # VARIABLE PRÜFUNG TITEL TEXT
+  local v="${!1}"
+  while :; do
+    ui_input "$3" "$4" "$v" || return 0
+    v="$UI_OUT"
+    if [ -z "$v" ] || "$2" "$v"; then printf -v "$1" '%s' "$v"; return 0; fi
+    ui_msg "Ungültiger Wert" "$V_ERR"
+  done
+}
+sm_menue() { # TITEL ZURUECK TEXT TAG WERT …; Auswahl in UI_OUT
+  local titel="$1" zurueck="$2" text="$3" sel="${SM_SEL:-}"
+  shift 3
+  ui_size
+  wt --title "$titel" --cancel-button "$zurueck" ${sel:+--default-item "$sel"} --menu "$text" "$UI_H" "$UI_W" "$UI_LH" "$@"
+}
+sm_erweitert() {
+  local p v items sel=""
+  while :; do
+    items=()
+    for p in "${ERWEITERT[@]}"; do v="$(vorgabe "${p%%:*}")"; items+=("${p#*:}" "${v:-(leer)}"); done
+    SM_SEL="$sel" sm_menue Erweitert Zurück "Alle Werte haben eine Vorgabe." "${items[@]}" || return 0
+    sel="$UI_OUT"
+    for p in "${ERWEITERT[@]}"; do [ "${p#*:}" != "$sel" ] || sm_feld "${p%%:*}" "$sel"; done
+  done
+}
+sm_fehlt() { # was vor „Installieren“ noch fehlt
+  [ -n "${WERT[NEWSLETTER_PUBLIC_URL]-}" ] || echo "• Adresse fehlt"
+  [ -n "$DB_HOST" ] || echo "• DB-Server fehlt"
+  if [ -z "$DB_PW_FILE$DB_PW_VORAB" ] && ! { [ "$KEEP" = 1 ] && docker secret inspect "$(vorgabe STACK)_database_url" >/dev/null 2>&1; }; then
+    echo "• DB-Passwort fehlt"
+  fi
+}
+uebersicht() {
+  local sel="" fehlt pw schluessel proxy tun="anlegen und ausrollen"
+  [ "$NO_DEPLOY" != 1 ] || tun="anlegen (ohne Ausrollen)"
+  while :; do
+    pw="(fehlt)"; [ -z "$DB_PW_VORAB" ] || pw="gesetzt"; [ -z "$DB_PW_FILE" ] || pw="aus Datei"
+    schluessel="wird neu erzeugt"; [ -z "$ENC_FILE" ] || schluessel="aus $ENC_FILE"
+    proxy="$(vorgabe NEWSLETTER_TRUSTED_PROXIES)"
+    SM_SEL="$sel" sm_menue Einrichtung Abbrechen 'Wählen und ändern. Vor „Installieren“ wird nichts angelegt.' \
+      Stack "$(vorgabe STACK)" \
+      Abbild "$(vorgabe NEWSLETTER_IMAGE)" \
+      Port "$(vorgabe NEWSLETTER_SWARM_PORT)" \
+      Adresse "${WERT[NEWSLETTER_PUBLIC_URL]:-(fehlt)}" \
+      Proxy-Netze "${proxy:-(leer)}" \
+      DB-Server "${DB_HOST:-(fehlt)}" \
+      DB-Port "${DB_PORT:-3306}" \
+      DB-Name "${DB_NAME:-newsletter}" \
+      DB-Benutzer "${DB_USER:-newsletter}" \
+      DB-Passwort "$pw" \
+      DB-TLS "$DB_TLS" \
+      Schlüssel "$schluessel" \
+      Superadmin "${ADMIN_EMAIL:-(später anlegen)}" \
+      Erweitert "Ressourcen, Protokoll, Sicherung" \
+      Installieren "$tun" || fail "abgebrochen; nichts angelegt"
+    sel="$UI_OUT"
+    case "$sel" in
+      Stack) sm_feld STACK Stack ;;
+      Abbild) sm_feld NEWSLETTER_IMAGE Abbild ;;
+      Port) sm_feld NEWSLETTER_SWARM_PORT Port ;;
+      Adresse) sm_feld NEWSLETTER_PUBLIC_URL Adresse ;;
+      Proxy-Netze) sm_feld NEWSLETTER_TRUSTED_PROXIES Proxy-Netze ;;
+      DB-Server) sm_db DB_HOST db_host_ok DB-Server "MariaDB-Server (Host)" ;;
+      DB-Port) sm_db DB_PORT db_port_ok DB-Port "Port der Datenbank (leer = 3306)" ;;
+      DB-Name) sm_db DB_NAME db_name_ok DB-Name "Name der Datenbank (leer = newsletter)" ;;
+      DB-Benutzer) sm_db DB_USER db_user_ok DB-Benutzer "Benutzer der Datenbank (leer = newsletter)" ;;
+      DB-Passwort)
+        if ui_password DB-Passwort "Passwort des DB-Benutzers (wird nie angezeigt)" && [ -n "$UI_OUT" ]; then
+          DB_PW_VORAB="$UI_OUT"; DB_PW_FILE=""
+        fi ;;
+      DB-TLS) if SM_SEL="$DB_TLS" sm_menue DB-TLS Zurück "TLS zur Datenbank" an "verschlüsselt" aus "ohne"; then DB_TLS="$UI_OUT"; fi ;;
+      Schlüssel) if ui_input Schlüssel "Datei mit einem vorhandenen Schlüssel (leer = neu erzeugen)" "$ENC_FILE"; then ENC_FILE="$UI_OUT"; fi ;;
+      Superadmin)
+        if ui_input Superadmin "E-Mail-Adresse der ersten Person mit Zugang (Einrichtungslink für den Passkey; leer = später)" "$ADMIN_EMAIL"; then
+          if [ -z "$UI_OUT" ] || mailbox_ok "$UI_OUT"; then ADMIN_EMAIL="$UI_OUT"; ADMIN_NAME=""; else ui_msg "Ungültiger Wert" "E-Mail-Adresse erwartet"; fi
+        fi ;;
+      Erweitert) sm_erweitert ;;
+      Installieren)
+        fehlt="$(sm_fehlt)"
+        if [ -n "$fehlt" ]; then ui_msg "Noch nicht vollständig" "$fehlt"
+        elif ui_yesno Installieren "Stack $(vorgabe STACK), Port $(vorgabe NEWSLETTER_SWARM_PORT), ${WERT[NEWSLETTER_PUBLIC_URL]}"$'\n'"Datenbank ${DB_USER:-newsletter}@$DB_HOST"$'\n\n'"Jetzt $tun?"; then
+          BESTAETIGT=1; return 0
+        fi ;;
+    esac
+  done
+}
+
+# ------------------------------------------------ ohne Dialog: Zeilenfragen, Enter nimmt die Vorgabe
+zeile_wert() { # KEY TEIL FRAGE
+  [ -z "${WERT[$1]+x}" ] || return 0
+  local vor
+  vor="$(vorgabe "$1")"
+  einr_unter "$2"
+  while :; do
+    frage "$vor" "$3"
+    if [ -z "$REPLY" ] || [ "$REPLY" = "$vor" ]; then return 0; fi
+    if validate "$1" "$REPLY"; then WERT[$1]="$REPLY"; return 0; fi
+    ui_msg "Ungültiger Wert" "$V_ERR"
+  done
+}
+zeile_db() { # VARIABLE VORGABE TEIL FRAGE
+  [ -z "${!1}" ] || return 0
+  einr_unter "$3"
+  frage "$2" "$4"
+  printf -v "$1" '%s' "$REPLY"
+}
+zeilenfragen() {
+  local p
+  EINR_VON=5
+  ui_msg "Newsletter einrichten" "Nur der Server: Adresse, Stack, Datenbank, Schlüssel, erste Person mit Zugang. Enter nimmt die Vorgabe in [ ]."$'\n'"Alles andere stellen Sie nach der Anmeldung in der Verwaltung ein."
+  einr_adresse
+  einr_schritt
+  zeile_wert STACK Stack "Name des Stacks"
+  zeile_wert NEWSLETTER_IMAGE Abbild "Abbild"
+  zeile_wert NEWSLETTER_SWARM_PORT Port "Port, auf den der TLS-Proxy leitet"
+  zeile_wert NEWSLETTER_TRUSTED_PROXIES Proxy-Netze "Netze des Proxys (CIDR, leer = keine)"
+  einr_schritt
   while [ -z "$DB_HOST" ]; do
     einr_unter "Server"
-    frage "" "MariaDB-Server (Host)"$'\n'"Datenbank und Benutzer \"$DB_NAME\" müssen dort bereits angelegt sein."
+    frage "" "MariaDB-Server (Host); Datenbank und Benutzer müssen dort angelegt sein"
     DB_HOST="$REPLY"
   done
+  zeile_db DB_PORT 3306 Port "Port der Datenbank"
+  zeile_db DB_NAME newsletter Datenbank "Name der Datenbank"
+  zeile_db DB_USER newsletter Benutzer "Benutzer der Datenbank"
+  if [ -z "$DB_PW_FILE" ]; then einr_unter "Passwort"; passwort_fragen "Passwort des DB-Benutzers ${DB_USER:-newsletter}"; DB_PW_VORAB="$PW_NEU"; fi
+  einr_schritt
+  if [ -z "$ENC_FILE" ]; then frage "" "Datei mit einem vorhandenen Schlüssel (leer = neu erzeugen)"; ENC_FILE="$REPLY"; fi
+  einr_verwalter
+  if ui_yesno Erweitert "Erweiterte Werte ändern (Ressourcen, Protokoll, Sicherung)?"; then
+    for p in "${ERWEITERT[@]}"; do zeile_wert "${p%%:*}" "${p#*:}" "${p#*:}"; done
+  fi
+  EINR_STILL=1
+}
+
+if [ "$YES" = 0 ]; then
+  ui_mode
+  if [ "$UI_MODE" = tui ]; then uebersicht; EINR_STILL=1; else zeilenfragen; fi
 fi
-if [ -z "$DB_PW_FILE" ] && [ "$YES" = 0 ]; then einr_unter "Passwort"; passwort_fragen "Passwort des DB-Benutzers $DB_USER"; DB_PW_VORAB="$PW_NEU"; fi
+
+STACK_NAME="$(vorgabe STACK)"
+validate STACK "$STACK_NAME" || fail "--stack $STACK_NAME: $V_ERR"
+WERT[STACK]="$STACK_NAME"
+einr_adresse
+DB_PORT="${DB_PORT:-3306}" DB_NAME="${DB_NAME:-newsletter}" DB_USER="${DB_USER:-newsletter}"
+[ -n "$DB_HOST" ] || fail "--db-host fehlt (MariaDB-Server)"
 validate_text "$DB_HOST" host || fail "--db-host $DB_HOST: $V_ERR"
-if ! [[ $DB_PORT =~ ^[0-9]{1,5}$ ]] || [ "$DB_PORT" -lt 1 ] || [ "$DB_PORT" -gt 65535 ]; then fail "--db-port $DB_PORT: Port 1 bis 65535"; fi
+db_port_ok "$DB_PORT" || fail "--db-port $DB_PORT: $V_ERR"
 validate_text "$DB_NAME" dbident || fail "--db-name $DB_NAME: $V_ERR"
-[[ $DB_USER =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] || fail "--db-user $DB_USER: Buchstaben, Ziffern, _ . -"
+db_user_ok "$DB_USER" || fail "--db-user $DB_USER: $V_ERR"
 case "$DB_TLS" in an) DB_QUERY="?ssl-mode=required" ;; aus) DB_QUERY="" ;; *) fail "--db-tls $DB_TLS: an oder aus" ;; esac
 einr_flags_pruefen
 einr_verwalter
-# Website-Anbindung (PHP-Bibliothek): Schlüssel und Turnstile-Geheimnis nur zusammen; ohne beide aus.
-[ -n "$TS_FILE" ] || [ -z "$WEB_KEY_FILE" ] || fail "--website-key-file braucht auch --turnstile-secret-file (Turnstile der Website)"
-[ -n "$WEB_KEY_FILE" ] || [ -z "$TS_FILE" ] || fail "--turnstile-secret-file braucht auch --website-key-file"
-WEB_KEY=$'\n' TS_SECRET=$'\n' # eine Zeile ohne Inhalt: Website-Anbindung aus (Docker nimmt keine leeren Secrets)
-if [ -n "$WEB_KEY_FILE" ]; then
-  [ -r "$WEB_KEY_FILE" ] || fail "Schlüsseldatei $WEB_KEY_FILE nicht lesbar"
-  [ -r "$TS_FILE" ] || fail "Turnstile-Datei $TS_FILE nicht lesbar"
-  WEB_KEY="$(tr -d '\r\n' < "$WEB_KEY_FILE")" TS_SECRET="$(tr -d '\r\n' < "$TS_FILE")"
-  [ "${#WEB_KEY}" -ge 32 ] || fail "--website-key-file: Schlüssel zu kurz (mindestens 32 Zeichen, openssl rand -hex 32)"
-  [ -n "$TS_SECRET" ] || fail "--turnstile-secret-file: Datei ist leer"
-fi
 
 # Schlüssel für die Mailserver-Passwörter: neu erzeugt oder aus einer Datei übernommen (Base64, genau 32 Byte).
 ENC_KEY=""
@@ -157,9 +299,6 @@ if [ -n "$ENC_FILE" ]; then
 fi
 
 # ---------------------------------------------------------------- .env aus der Vorlage bauen und prüfen
-ENV_FILE="$TMPD/env"
-cp "$TEMPLATE" "$ENV_FILE"; chmod 600 "$ENV_FILE"
-env_load
 for k in "${!WERT[@]}"; do queue_set "$k" "${WERT[$k]}"; done
 build_new_lines
 printf '%s\n' "${NEW_LINES[@]}" > "$ENV_FILE"
@@ -168,8 +307,7 @@ if [ "${#CHK_ERR[@]}" -gt 0 ]; then print_check >&2 || true; fail "die Angaben e
 
 # ---------------------------------------------------------------- Secrets
 DB_SECRET="${STACK_NAME}_database_url" ENC_SECRET="${STACK_NAME}_encryption_key"
-WEB_SECRET="${STACK_NAME}_website_key" TS_SECRET_NAME="${STACK_NAME}_turnstile_secret"
-ALLE_SECRETS=("$DB_SECRET" "$ENC_SECRET" "$WEB_SECRET" "$TS_SECRET_NAME")
+ALLE_SECRETS=("$DB_SECRET" "$ENC_SECRET")
 declare -A ANLEGEN=()
 for s in "${ALLE_SECRETS[@]}"; do
   if docker secret inspect "$s" >/dev/null 2>&1; then
@@ -208,20 +346,17 @@ PW=""
 # ---------------------------------------------------------------- Übersicht
 step "Erstinstallation Stack $STACK_NAME in $ROOT"
 echo "    .env:        $ZIEL (Modus 0600)"
-for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_SWARM_PORT NEWSLETTER_TRUSTED_PROXIES \
-         NEWSLETTER_BACKUP_COMMAND; do
-  printf '    %-30s %s\n' "$k" "$(show_val "$k" "${WERT[$k]-}")"
+for p in NEWSLETTER_IMAGE:Abbild NEWSLETTER_PUBLIC_URL:Adresse NEWSLETTER_SWARM_PORT:Port \
+         NEWSLETTER_TRUSTED_PROXIES:Proxy-Netze NEWSLETTER_BACKUP_COMMAND:Sicherung; do
+  k="${p%%:*}"
+  printf '    %-12s %s\n' "${p#*:}:" "$(show_val "$k" "$(vorgabe "$k")")"
 done
-secret_zweck() { # Secret -> Erklärung für leere Platzhalter
-  case "$1" in
-    "$WEB_SECRET"|"$TS_SECRET_NAME") [ -n "$WEB_KEY_FILE" ] || printf ' (leerer Platzhalter: Website-Anbindung aus, der Stack verlangt das Secret trotzdem)' ;;
-    "$ENC_SECRET") printf ' (Schlüssel für die Mailserver-Passwörter, nie löschen)' ;;
-  esac
+secret_zweck() { # Secret -> Erklärung
+  [ "$1" != "$ENC_SECRET" ] || printf ' (Schlüssel für die Mailserver-Passwörter, nie löschen)'
 }
 for s in "${ALLE_SECRETS[@]}"; do
   if [ -n "${ANLEGEN[$s]+x}" ]; then echo "    Secret $s: wird angelegt$(secret_zweck "$s")"; else echo "    Secret $s: vorhanden, bleibt"; fi
 done
-if [ -n "$WEB_KEY_FILE" ]; then echo "    Website-Anbindung: an (Schlüssel und Turnstile)"; else echo "    Website-Anbindung: aus (nur nötig, wenn eine Website per PHP-Bibliothek anmeldet; später: docs/BETRIEB.md)"; fi
 [ -z "${ANLEGEN[$DB_SECRET]+x}" ] || echo "    Datenbank:   mysql://$DB_USER:***@$DB_HOST:$DB_PORT/$DB_NAME$DB_QUERY"
 print_check | grep -v '^Ergebnis' | sed 's/^/    /' || true
 UPDATE=("$BASH" "$SETUP_DIR/update.sh")
@@ -237,7 +372,7 @@ if [ "$DRY" = 1 ]; then
   exit 0
 fi
 
-if [ "$YES" = 0 ]; then
+if [ "$YES" = 0 ] && [ -z "$BESTAETIGT" ]; then
   if [ "$NO_DEPLOY" = 1 ]; then ui_yesno Anlegen ".env und Secrets jetzt anlegen?" || fail "abgebrochen"
   else ui_yesno Anlegen ".env und Secrets anlegen und gleich ausrollen (update.sh)?" || fail "abgebrochen"; fi
 fi
@@ -247,14 +382,12 @@ for s in "${ALLE_SECRETS[@]}"; do
   [ -n "${ANLEGEN[$s]+x}" ] || continue
   case "$s" in
     "$DB_SECRET") wert="$DB_URL" ;;
-    "$ENC_SECRET") wert="$ENC_KEY" ;;
-    "$WEB_SECRET") wert="$WEB_KEY" ;;
-    *) wert="$TS_SECRET" ;;
+    *) wert="$ENC_KEY" ;;
   esac
   printf '%s' "$wert" | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
   echo "    Secret $s angelegt$(secret_zweck "$s")"
 done
-wert="" DB_URL="" ENC_KEY="" WEB_KEY="" TS_SECRET=""
+wert="" DB_URL="" ENC_KEY=""
 [ ! -e "$ZIEL" ] || fail "$ZIEL ist inzwischen entstanden; nichts überschrieben (Secrets sind angelegt: erneut mit --keep-secrets)"
 write_atomic "$ZIEL"
 echo "    $ZIEL angelegt (Modus 0600)"

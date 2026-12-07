@@ -62,7 +62,7 @@ projekt() { # Ordner -> Projektordner wie der Checkout von deploy
   mkdir -p "$1/deploy/swarm"
   cp "$QUELLE/.env.example" "$1/"
   local f
-  for f in lib.sh setup.sh settings.sh update.sh admin.sh healthcheck.sh stack.yaml stack.smtp-pass.yaml config-registry.tsv config-help.tsv; do
+  for f in lib.sh setup.sh settings.sh update.sh admin.sh healthcheck.sh stack.yaml stack.smtp-pass.yaml stack.website.yaml config-registry.tsv config-help.tsv; do
     cp "$QUELLE/deploy/swarm/$f" "$1/deploy/swarm/" 2>/dev/null || true
   done
   mkdir -p "$1/deploy/compose"
@@ -82,56 +82,66 @@ pruefe "jede Variable der Vorlage steht in config-registry.tsv" \
            done' _ "$P"
 pruefe "jede Zeile der Tabelle hat 11 Spalten" \
   awk -F'\t' '!/^#/ && NF && NF != 11 { bad = 1 } END { exit bad }' "$P/deploy/swarm/config-registry.tsv"
-pruefe "Tabelle kennt nur Variablen der Vorlage (außer DATABASE_URL)" \
-  bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1/deploy/swarm/config-registry.tsv"); do
+pruefe "Tabelle kennt nur Variablen der Vorlage (außer DATABASE_URL und den ausgeblendeten, Gruppe -)" \
+  bash -c 'for k in $(awk -F"\t" "!/^#/ && NF && \$2 != \"-\" { print \$1 }" "$1/deploy/swarm/config-registry.tsv"); do
              [ "$k" = DATABASE_URL ] || grep -q "^$k=" "$1/.env.example" || { echo "$k"; exit 1; }
            done' _ "$P"
 
 echo "== settings.sh --set"
 neu
 pruefe "--check: frische Kopie der Vorlage ist in Ordnung" st --env "$E" --check
-pruefe "--set gültiger Wert" st --env "$E" --set NEWSLETTER_SEND_PER_MINUTE=20
-pruefe "  steht in der Datei" grep -qx 'NEWSLETTER_SEND_PER_MINUTE=20' "$E"
+pruefe "--set gültiger Wert" st --env "$E" --set NEWSLETTER_REPLICAS=3
+pruefe "  steht in der Datei" grep -qx 'NEWSLETTER_REPLICAS=3' "$E"
 pruefe "  Sicherung .env.bak.JJJJMMTT-HHMMSS angelegt" bash -c 'ls "$1".bak.* | grep -qE "\.bak\.[0-9]{8}-[0-9]{6}$"' _ "$E"
 pruefe "  Sicherung ist der alte Stand" bash -c 'cmp -s "$(ls "$1".bak.* | head -1)" "$2"' _ "$E" "$P/.env.example"
 pruefe "  Modus .env 600" gleich "$(modus "$E")" 600
 pruefe "  Modus Sicherung 600" gleich "$(modus "$(ls "$E".bak.* | head -1)")" 600
-pruefe "  --get liefert den Wert" gleich "$(st --env "$E" --get NEWSLETTER_SEND_PER_MINUTE)" 20
+pruefe "  --get liefert den Wert" gleich "$(st --env "$E" --get NEWSLETTER_REPLICAS)" 3
 pruefe "  --set rollt nicht aus (kein docker-Aufruf)" nicht test -s "$STUB_LOG"
 cp "$E" "$WORK/vorher"
-pruefe "--set keine Zahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SEND_PER_MINUTE=abc; [ $? = 3 ]' _ "$B" "$S" "$E"
-pruefe "--set außerhalb der Grenzen: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SEND_MAX_ATTEMPTS=99; [ $? = 3 ]' _ "$B" "$S" "$E"
-pruefe "--set falsche Auswahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set SMTP_TLS=starttls; [ $? = 3 ]' _ "$B" "$S" "$E"
-pruefe "--set keine Adresse: Exit 3" bash -c '"$1" "$2" --env "$3" --set SMTP_FROM=kein-postfach; [ $? = 3 ]' _ "$B" "$S" "$E"
+pruefe "--set keine Zahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_REPLICAS=abc; [ $? = 3 ]' _ "$B" "$S" "$E"
+pruefe "--set außerhalb der Grenzen: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_REPLICAS=99; [ $? = 3 ]' _ "$B" "$S" "$E"
+pruefe "--set falsche Auswahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_PLATFORM=linux/mips; [ $? = 3 ]' _ "$B" "$S" "$E"
+pruefe "--set kein Ursprung: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_PASSKEY_ORIGIN=kein-ursprung; [ $? = 3 ]' _ "$B" "$S" "$E"
 pruefe "--set kein Netz: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_TRUSTED_PROXIES=10.0.0.0/40; [ $? = 3 ]' _ "$B" "$S" "$E"
 pruefe "--set unbekannte Variable: Exit 2" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_GIBT_ES_NICHT=1; [ $? = 2 ]' _ "$B" "$S" "$E"
 pruefe "--set Tag von update.sh: abgelehnt" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_IMAGE_TAG=sha-1234567; [ $? = 2 ]' _ "$B" "$S" "$E"
-pruefe "--set \$( ) in einem Text: abgelehnt" bash -c '"$1" "$2" --env "$3" --set "NEWSLETTER_TOPIC=\$(touch $4/boese)"; [ $? = 3 ]' _ "$B" "$S" "$E" "$WORK"
-pruefe "--set SMTP_USER bei SMTP_TLS=none: abgelehnt (Programm startet sonst nicht)" \
-  bash -c '"$1" "$2" --env "$3" --set SMTP_TLS=none --set SMTP_USER=konto; [ $? = 3 ]' _ "$B" "$S" "$E"
+pruefe "--set \$( ) in einem Text: abgelehnt" bash -c '"$1" "$2" --env "$3" --set "NEWSLETTER_MCP_IMPORT_DIR=\$(touch $4/boese)"; [ $? = 3 ]' _ "$B" "$S" "$E" "$WORK"
 pruefe "  abgelehnte Werte ändern die Datei nicht" cmp -s "$E" "$WORK/vorher"
 pruefe "  und legen keine Sicherung an" gleich "$(ls "$E".bak.* | wc -l | tr -d ' ')" 1
-pruefe "SMTP_USER mit SMTP_TLS=required in einem Aufruf: erlaubt" st --env "$E" --set SMTP_TLS=required --set SMTP_USER=konto
 
 echo "== Quotierung"
 neu
-pruefe "--set Text mit Leerzeichen" st --env "$E" --set "NEWSLETTER_SIGNUP_HEADING=Neuigkeiten aus der Praxis"
-pruefe "  Bash liest ihn wie update.sh" wert_ist "$E" NEWSLETTER_SIGNUP_HEADING "Neuigkeiten aus der Praxis"
-pruefe "--set Text mit Apostroph" st --env "$E" --set "NEWSLETTER_TOPIC=Was es Neues gibt – Praxis' Tipps"
-pruefe "  Bash liest ihn wie update.sh" wert_ist "$E" NEWSLETTER_TOPIC "Was es Neues gibt – Praxis' Tipps"
-pruefe "--set Backup-Befehl mit \$( ) bleibt wörtlich" \
-  st --env "$E" --set 'NEWSLETTER_BACKUP_COMMAND=mariadb-dump newsletter | gzip > /srv/newsletter/backups/$(date +%F).sql.gz'
-pruefe "  Bash liest ihn ohne Ausführung" \
-  wert_ist "$E" NEWSLETTER_BACKUP_COMMAND 'mariadb-dump newsletter | gzip > /srv/newsletter/backups/$(date +%F).sql.gz'
-pruefe "  --get liefert denselben Text" \
-  gleich "$(st --env "$E" --get NEWSLETTER_BACKUP_COMMAND)" 'mariadb-dump newsletter | gzip > /srv/newsletter/backups/$(date +%F).sql.gz'
-pruefe "  Anmeldetext der Vorlage unverändert lesbar" \
-  wert_ist "$E" NEWSLETTER_SIGNUP_INTRO "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein."
+BEFEHL='mariadb-dump newsletter | gzip > /srv/newsletter/backups/$(date +%F).sql.gz'
+pruefe "--set Befehl mit Leerzeichen und \$( )" st --env "$E" --set "NEWSLETTER_BACKUP_COMMAND=$BEFEHL"
+pruefe "  Bash liest ihn wie update.sh, ohne ihn auszuführen" wert_ist "$E" NEWSLETTER_BACKUP_COMMAND "$BEFEHL"
+pruefe "  --get liefert denselben Text" gleich "$(st --env "$E" --get NEWSLETTER_BACKUP_COMMAND)" "$BEFEHL"
+BEFEHL="echo Praxis' Sicherung"
+pruefe "--set Befehl mit Apostroph" st --env "$E" --set "NEWSLETTER_BACKUP_COMMAND=$BEFEHL"
+pruefe "  Bash liest ihn wie update.sh" wert_ist "$E" NEWSLETTER_BACKUP_COMMAND "$BEFEHL"
 pruefe "--check nach allen Änderungen in Ordnung" st --env "$E" --check
 pruefe "kein Befehl aus einem Wert ausgeführt" nicht test -e "$WORK/boese"
-pruefe "--unset kommentiert die Zeile aus" st --env "$E" --unset NEWSLETTER_TOPIC
-pruefe "  Zeile auskommentiert" grep -q '^# NEWSLETTER_TOPIC=' "$E"
+pruefe "--unset kommentiert die Zeile aus" st --env "$E" --unset NEWSLETTER_BACKUP_COMMAND
+pruefe "  Zeile auskommentiert" grep -q '^# NEWSLETTER_BACKUP_COMMAND=' "$E"
 pruefe "  Bash liest die Datei" lies_wie_update "$E" STACK
+
+echo "== In der Verwaltung statt in der .env"
+IN_DER_VERWALTUNG="NEWSLETTER_ACCENT_COLOR NEWSLETTER_CONSENT_VERSION NEWSLETTER_TOPIC NEWSLETTER_SIGNUP_HEADING NEWSLETTER_SIGNUP_INTRO NEWSLETTER_SIGNUP_BUTTON NEWSLETTER_SEND_MAX_ATTEMPTS NEWSLETTER_SEND_POLL_MS NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_FOTO_QUELLEN NEWSLETTER_MCP_HTTP NEWSLETTER_WEBSITE_KEY NEWSLETTER_TURNSTILE_SECRET NEWSLETTER_SENDER_NAME SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER SMTP_FROM SMTP_PASS NEWSLETTER_SEND_PER_MINUTE NEWSLETTER_SEND_PER_HOUR NEWSLETTER_SEND_PER_DAY"
+pruefe "Vorlage nennt keine davon" bash -c 'for k in $2; do ! grep -q "^$k=" "$1" || { echo "$k"; exit 1; }; done' _ "$P/.env.example" "$IN_DER_VERWALTUNG"
+neu
+printf '%s\n' 'NEWSLETTER_SIGNUP_HEADING="Neues aus der Praxis"' 'NEWSLETTER_REPORT_TO=pruefer@example.test' \
+  'SMTP_HOST=smtp.example.test' 'SMTP_FROM=newsletter@example.test' 'NEWSLETTER_SEND_PER_HOUR=60' 'NEWSLETTER_MCP_HTTP=an' >> "$E"
+pruefe "alte .env mit diesen Werten bleibt gültig" st --env "$E" --check
+st --env "$E" --list > "$WORK/list.out" 2>&1
+pruefe "  --list zeigt sie nicht" bash -c 'for k in $2; do ! grep -q "^$k " "$1" || { echo "$k"; exit 1; }; done' _ "$WORK/list.out" "$IN_DER_VERWALTUNG"
+st --env "$E" --set NEWSLETTER_REPORT_TO=neu@example.test > "$WORK/alt.out" 2>&1; rc=$?
+pruefe "  --set verweigert (Exit 2) und nennt die Verwaltung" bash -c '[ "$1" = 2 ] && grep -q Verwaltung "$2"' _ "$rc" "$WORK/alt.out"
+pruefe "  --unset räumt die alte Zeile auf" st --env "$E" --unset SMTP_HOST
+rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '%s\n' '1|' > "$STUB_DIR/wt.skript"
+SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > /dev/null 2>&1 </dev/null
+pruefe "Menü: Gruppe Erweitert, Hinweis auf die Verwaltung" bash -c 'grep -q "\[Erweitert\]" "$1" && grep -q Verwaltung "$1"' _ "$STUB_LOG.wt"
+pruefe "  im Swarm keine Gruppe Nur Compose" nicht grep -q "\[Nur Compose\]" "$STUB_LOG.wt"
+pruefe "  keine Übernahme vom alten Stand, kein Versand, keine Darstellung" bash -c '! grep -q "Übernahme\|\[Versand\]\|\[Darstellung\]\|\[-\]" "$1"' _ "$STUB_LOG.wt"
 
 echo "== Geheimnisse"
 neu
@@ -139,7 +149,7 @@ pruefe "--set SMTP_PASS: Exit 2" bash -c '"$1" "$2" --env "$3" --set SMTP_PASS=s
 pruefe "--set DATABASE_URL: Exit 2" bash -c '"$1" "$2" --env "$3" --set DATABASE_URL=mysql://u:streng-geheim@db/n; [ $? = 2 ]' _ "$B" "$S" "$E"
 pruefe "--set MARIADB_PASSWORD: Exit 2" bash -c '"$1" "$2" --env "$3" --set MARIADB_PASSWORD=streng-geheim; [ $? = 2 ]' _ "$B" "$S" "$E"
 pruefe "  nichts davon in der Datei" nicht grep -q streng-geheim "$E"
-sed -i.x 's/^SMTP_PASS=.*/SMTP_PASS=streng-geheim/' "$E"; rm -f "$E.x"
+echo 'SMTP_PASS=streng-geheim' >> "$E"
 st --env "$E" --check > "$WORK/check.out" 2>&1; rc=$?
 pruefe "--check: Geheimnis in der Datei ist ein Fehler" gleich "$rc" 1
 pruefe "  Meldung nennt SMTP_PASS" enthaelt "$WORK/check.out" SMTP_PASS
@@ -167,35 +177,30 @@ pruefe "  Meldung nennt update.sh" enthaelt "$WORK/check.out" update.sh
 neu; chmod 644 "$E"
 st --env "$E" --check > "$WORK/check.out" 2>&1
 pruefe "Modus 644: Warnung" enthaelt "$WORK/check.out" 600
-pruefe "Speichern setzt 0600" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SEND_PER_HOUR=61 && [ "$(stat -c %a "$3" 2>/dev/null || stat -f %Lp "$3")" = 600 ]' _ "$B" "$S" "$E"
+pruefe "Speichern setzt 0600" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_REPLICAS=2 && [ "$(stat -c %a "$3" 2>/dev/null || stat -f %Lp "$3")" = 600 ]' _ "$B" "$S" "$E"
 pruefe "--info erklärt eine Variable" bash -c '"$1" "$2" --env "$3" --info NEWSLETTER_TRUSTED_PROXIES | grep -q Proxy' _ "$B" "$S" "$E"
-pruefe "fehlende .env: --set verweigert" bash -c '"$1" "$2" --env "$3/fehlt.env" --set NEWSLETTER_SEND_PER_HOUR=61; [ $? != 0 ] && [ ! -e "$3/fehlt.env" ]' _ "$B" "$S" "$WORK"
+pruefe "fehlende .env: --set verweigert" bash -c '"$1" "$2" --env "$3/fehlt.env" --set NEWSLETTER_REPLICAS=2; [ $? != 0 ] && [ ! -e "$3/fehlt.env" ]' _ "$B" "$S" "$WORK"
 
 echo "== Menü (whiptail-Stub)"
 neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
-# 1 Hauptmenü -> Gruppe Darstellung, 2 Gruppe -> Überschrift, 3 Eingabe, 4 Gruppe -> Zurück,
+# 1 Hauptmenü -> Gruppe Adresse, 2 Gruppe -> Proxy-Netze, 3 Eingabe, 4 Gruppe -> Zurück,
 # 5 Hauptmenü -> Speichern, 6 Übersicht, 7 Ja, 8 Gespeichert, 9 Hauptmenü -> Beenden
-printf '%s\n' '0|Darstellung' '0|NEWSLETTER_SIGNUP_HEADING' '0|Willkommen in der Praxis' '1|' \
+printf '%s\n' '0|Adresse' '0|NEWSLETTER_TRUSTED_PROXIES' '0|10.9.0.0/16' '1|' \
   '0|Speichern' '0|' '0|' '0|' '1|' > "$STUB_DIR/wt.skript"
 SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/menu.out" 2>&1 </dev/null
-pruefe "Menü: Wert gesetzt und gespeichert" wert_ist "$E" NEWSLETTER_SIGNUP_HEADING "Willkommen in der Praxis"
-pruefe "Menü: Übersicht zeigt die Änderung" bash -c 'grep -q "Willkommen in der Praxis" "$1"/textbox.* 2>/dev/null || grep -q "Willkommen in der Praxis" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
+pruefe "Menü: Wert gesetzt und gespeichert" wert_ist "$E" NEWSLETTER_TRUSTED_PROXIES 10.9.0.0/16
+pruefe "Menü: Übersicht zeigt die Änderung" bash -c 'grep -q "10.9.0.0/16" "$1"/textbox.* 2>/dev/null || grep -q "10.9.0.0/16" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
 pruefe "Menü: nichts ausgerollt" nicht grep -q 'update.sh\|stack deploy' "$STUB_LOG"
 
 # ---------------------------------------------------------------- setup.sh
 echo "== setup.sh"
 EINGABE=(--public-url https://newsletter.example.test
-  --report-to pruefer@example.test --test-addresses "pruefer@example.test,zweite@example.test"
   --trusted-proxies 10.0.0.0/8 --db-host db.example.test --db-user newsletter --db-name newsletter
   --db-password-file "$WORK/db-pw" --backup-command 'echo sicherung >> /srv/newsletter/backups/log'
-  --website-key-file "$WORK/website-key" --turnstile-secret-file "$WORK/turnstile"
-  --port 38091 --tag sha-aaaaaaa --yes)
+  --port 38091 --image ghcr.io/example/newsletter --tag sha-aaaaaaa --yes)
 printf 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=\n' > "$WORK/enc-key"
 printf 'zu-kurz\n' > "$WORK/enc-key-kurz"
 zweiunddreissig() { [ "$(openssl base64 -d -A < "$1" 2>/dev/null | wc -c | tr -d ' ')" = 32 ]; }
-printf 'webschluessel-0123456789abcdef-0123456789\n' > "$WORK/website-key"
-printf 'turnstile geheim 1\n' > "$WORK/turnstile"
-printf 'zu-kurz\n' > "$WORK/website-key-kurz"
 printf 'p@ss wort/1\n' > "$WORK/db-pw"
 
 H="$WORK/hilfe"; projekt "$H"
@@ -208,9 +213,10 @@ pruefe "  keine .env angelegt" nicht test -e "$T/.env"
 pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
 pruefe "  nichts ausgerollt" nicht grep -q 'stack deploy\|service' "$STUB_LOG"
 pruefe "  zeigt den Trockenlauf von update.sh" enthaelt "$WORK/trocken.out" "[trocken]"
-pruefe "  zeigt die Werte der .env" enthaelt "$WORK/trocken.out" "zweite@example.test"
+pruefe "  zeigt die Werte der .env" enthaelt "$WORK/trocken.out" "ghcr.io/example/newsletter"
+pruefe "  Zusammenfassung ohne Variablennamen" bash -c 'sed -n "/^==> Erstinstallation/,/Secret /p" "$1" | grep -q "Adresse:" && ! sed -n "/^==> Erstinstallation/,/Secret /p" "$1" | grep -q "NEWSLETTER_"' _ "$WORK/trocken.out"
 pruefe "  nennt das Secret für den Schlüssel" enthaelt "$WORK/trocken.out" "newsletter_encryption_key"
-pruefe "  zeigt nie ein Passwort" bash -c '! grep -q "p@ss\|p%40ss\|webschluessel\|turnstile geheim" "$1"' _ "$WORK/trocken.out"
+pruefe "  zeigt nie ein Passwort" bash -c '! grep -q "p@ss\|p%40ss" "$1"' _ "$WORK/trocken.out"
 pruefe "  keine Reste im Projektordner" bash -c 'find "$1" | sort | cmp -s - "$2"' _ "$T" "$WORK/trocken.vorher"
 
 I="$WORK/install"; projekt "$I"; : > "$STUB_LOG"
@@ -224,14 +230,11 @@ chmod +x "$I/deploy/swarm/update.sh"
 pruefe "nicht-interaktiv: Exit 0" gleich "$rc" 0
 pruefe "  .env angelegt, Modus 600" gleich "$(modus "$I/.env" 2>/dev/null)" 600
 pruefe "  .env lässt sich per Bash lesen (set -a; . .env)" lies_wie_update "$I/.env" STACK
-pruefe "  fragt keinen Absender ab (Mailserver in der Verwaltung)" wert_ist "$I/.env" NEWSLETTER_SENDER_NAME ""
+pruefe "  nichts, was in der Verwaltung steht" bash -c 'for k in $2; do ! grep -q "^$k=" "$1" || { echo "$k"; exit 1; }; done' _ "$I/.env" "$IN_DER_VERWALTUNG"
+pruefe "  Abbild aus --image" wert_ist "$I/.env" NEWSLETTER_IMAGE ghcr.io/example/newsletter
 pruefe "  öffentliche Adresse" wert_ist "$I/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
 pruefe "  Proxy-Netz" wert_ist "$I/.env" NEWSLETTER_TRUSTED_PROXIES 10.0.0.0/8
-pruefe "  fragt keinen Postausgang ab" wert_ist "$I/.env" SMTP_HOST ""
-pruefe "  keine Übernahme beim ersten Start (SMTP_FROM leer)" wert_ist "$I/.env" SMTP_FROM ""
-pruefe "  Prüfadressen" wert_ist "$I/.env" NEWSLETTER_MCP_TEST_ADDRESSES "pruefer@example.test,zweite@example.test"
 pruefe "  Backup-Befehl" wert_ist "$I/.env" NEWSLETTER_BACKUP_COMMAND 'echo sicherung >> /srv/newsletter/backups/log'
-pruefe "  Anmeldetext der Vorlage bleibt" wert_ist "$I/.env" NEWSLETTER_SIGNUP_INTRO "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein."
 pruefe "  kein Passwort in der .env" bash -c '! grep -q "p@ss\|p%40ss\|mysql://" "$1"' _ "$I/.env"
 pruefe "  kein Passwort in der Ausgabe" bash -c '! grep -q "p@ss\|p%40ss" "$1"' _ "$WORK/install.out"
 pruefe "  settings.sh --check: neue .env in Ordnung" "$B" "$I/deploy/swarm/settings.sh" --env "$I/.env" --check
@@ -240,10 +243,8 @@ pruefe "  Secret newsletter_database_url (Passwort URL-kodiert, TLS)" gleich "$(
 pruefe "  Secret newsletter_encryption_key: neu erzeugt, 32 Byte Base64" zweiunddreissig "$STUB_DIR/secret.newsletter_encryption_key"
 pruefe "  Schlüssel nie in .env oder Ausgabe" bash -c 'k="$(cat "$1")"; ! grep -qF -- "$k" "$2" "$3" "$4"' _ "$STUB_DIR/secret.newsletter_encryption_key" "$I/.env" "$WORK/install.out" "$STUB_LOG"
 pruefe "  kein Secret newsletter_smtp_pass mehr" nicht test -e "$STUB_DIR/secret.newsletter_smtp_pass"
-pruefe "  Passwörter nie als Argument an docker" bash -c '! grep -q "p@ss\|p%40ss\|webschluessel\|turnstile geheim" "$1"' _ "$STUB_LOG"
-pruefe "  Secret newsletter_website_key" gleich "$(cat "$STUB_DIR/secret.newsletter_website_key" 2>/dev/null)" 'webschluessel-0123456789abcdef-0123456789'
-pruefe "  Secret newsletter_turnstile_secret" gleich "$(cat "$STUB_DIR/secret.newsletter_turnstile_secret" 2>/dev/null)" 'turnstile geheim 1'
-pruefe "  Website-Schlüssel nie in .env oder Ausgabe" bash -c '! grep -q "webschluessel\|turnstile geheim" "$1" "$2"' _ "$I/.env" "$WORK/install.out"
+pruefe "  Passwörter nie als Argument an docker" bash -c '! grep -q "p@ss\|p%40ss" "$1"' _ "$STUB_LOG"
+pruefe "  keine Website-Secrets (Website-Anbindung steht in der Verwaltung)" bash -c '[ ! -e "$1/secret.newsletter_website_key" ] && [ ! -e "$1/secret.newsletter_turnstile_secret" ]' _ "$STUB_DIR"
 pruefe "  update.sh erst als Trockenlauf" bash -c 'grep "^update.sh" "$1" | head -1 | grep -q -- "--dry-run.*--tag sha-aaaaaaa"' _ "$STUB_LOG"
 pruefe "  dann ausgerollt" bash -c 'grep "^update.sh" "$1" | sed -n 2p | grep -- "--tag sha-aaaaaaa" | grep -q -- "--yes"' _ "$STUB_LOG"
 pruefe "  nennt den nächsten Schritt (erster Verwalter)" enthaelt "$WORK/install.out" "benutzer anlegen"
@@ -305,23 +306,6 @@ pruefe "  Schlüssel aus der Datei übernommen" gleich "$(cat "$STUB_DIR/secret.
 pruefe "  DB ohne TLS" gleich "$(cat "$STUB_DIR/secret.newsletter_database_url" 2>/dev/null)" 'mysql://newsletter:p%40ss%20wort%2F1@db.example.test:3306/newsletter'
 pruefe "  nicht ausgerollt" nicht grep -q '^update.sh' "$STUB_LOG"
 pruefe "  ohne --port: Standard-Port 38090" wert_ist "$O/.env" NEWSLETTER_SWARM_PORT 38090
-pruefe "  ohne Website-Anbindung: Secret website_key leer (aus)" \
-  bash -c '[ -e "$1" ] && [ -z "$(tr -d "\n" < "$1")" ]' _ "$STUB_DIR/secret.newsletter_website_key"
-pruefe "  ohne Website-Anbindung: Secret turnstile_secret leer (aus)" \
-  bash -c '[ -e "$1" ] && [ -z "$(tr -d "\n" < "$1")" ]' _ "$STUB_DIR/secret.newsletter_turnstile_secret"
-
-W="$WORK/website"; projekt "$W"; : > "$STUB_LOG"
-X=("${EINGABE[@]}"); for i in "${!X[@]}"; do [ "${X[$i]}" != "$WORK/website-key" ] || X[i]="$WORK/website-key-kurz"; done
-"$B" "$W/deploy/swarm/setup.sh" "${X[@]}" > "$WORK/kurz.out" 2>&1 </dev/null; rc=$?
-pruefe "Website-Schlüssel unter 32 Zeichen: bricht ab" nicht gleich "$rc" 0
-pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create" "$2"' _ "$W" "$STUB_LOG"
-X=(); for a in "${EINGABE[@]}"; do [ "$a" = --turnstile-secret-file ] || [ "$a" = "$WORK/turnstile" ] || X+=("$a"); done
-"$B" "$W/deploy/swarm/setup.sh" "${X[@]}" > "$WORK/halb.out" 2>&1 </dev/null; rc=$?
-pruefe "Website-Schlüssel ohne Turnstile-Geheimnis: bricht ab" nicht gleich "$rc" 0
-pruefe "  Meldung nennt --turnstile-secret-file" enthaelt "$WORK/halb.out" "--turnstile-secret-file"
-pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create" "$2"' _ "$W" "$STUB_LOG"
-pruefe "  .env lesbar" wert_ist "$O/.env" STACK newsletter
-
 # ---------------------------------------------------------------- stack.yaml
 echo "== stack.yaml"
 SY="$QUELLE/deploy/swarm/stack.yaml"
@@ -333,6 +317,11 @@ pruefe "bindet den Schlüssel ein, das alte Postausgangs-Passwort nicht mehr" \
   bash -c 'grep -q "source: encryption_key" "$1" && ! grep -q "smtp_pass" "$1"' _ "$SY"
 pruefe "App veröffentlicht 8080 auf NEWSLETTER_SWARM_PORT (Standard 38090)" \
   bash -c 'grep -A1 -- "- target: 8080" "$1" | grep -qF "published: \${NEWSLETTER_SWARM_PORT:-38090}"' _ "$SY"
+
+pruefe "stack.yaml verlangt keine Website-Secrets mehr" nicht grep -q 'website_key\|turnstile_secret' <(grep -v '^ *#' "$SY")
+pruefe "stack.website.yaml: gültiges YAML, beide Dateien" \
+  bash -c 'ruby -ryaml -e "YAML.parse_file(ARGV[0])" "$1" && grep -q "NEWSLETTER_WEBSITE_KEY_FILE: /run/secrets/website_key" "$1" && grep -q "NEWSLETTER_TURNSTILE_SECRET_FILE: /run/secrets/turnstile_secret" "$1"' _ "$QUELLE/deploy/swarm/stack.website.yaml"
+pruefe "Branch deploy bekommt stack.website.yaml" grep -q "deploy/swarm/stack.website.yaml" "$QUELLE/.github/workflows/deploy-branch.yml"
 
 # ---------------------------------------------------------------- update.sh --redeploy
 echo "== update.sh --redeploy"
@@ -354,6 +343,10 @@ pruefe "  altes Secret smtp_pass vorhanden: für Übernahme und Rückweg mit ein
 pruefe "stack.smtp-pass.yaml: gültiges YAML, SMTP_PASS_FILE" \
   bash -c 'ruby -ryaml -e "YAML.parse_file(ARGV[0])" "$1" && grep -q "SMTP_PASS_FILE: /run/secrets/smtp_pass" "$1"' _ "$QUELLE/deploy/swarm/stack.smtp-pass.yaml"
 pruefe "Branch deploy bekommt stack.smtp-pass.yaml" grep -q "deploy/swarm/stack.smtp-pass.yaml" "$QUELLE/.github/workflows/deploy-branch.yml"
+
+pruefe "  ohne Website-Secrets: kein stack.website.yaml" nicht enthaelt "$WORK/redeploy2.out" "stack.website.yaml"
+STUB_SECRETS="newsletter_encryption_key newsletter_website_key newsletter_turnstile_secret" "$B" "$R/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/redeploy4.out" 2>&1
+pruefe "  vorhandene Website-Secrets (Installation vor diesem Stand): weiter eingebunden" enthaelt "$WORK/redeploy4.out" "stack.website.yaml"
 
 echo "== update.sh: Schlüssel vor jeder Änderung"
 K="$WORK/schluessel"; projekt "$K"; cp "$WORK/env-install" "$K/.env"
@@ -541,7 +534,7 @@ pruefe "compose admin.sh anlegen: Exit 0" gleich "$rc" 0
 pruefe "  ruft benutzer anlegen im App-Container" grep -q 'exec.* app .*newsletter benutzer anlegen --email verwalter@example.test' "$STUB_LOG"
 pruefe "admin.sh ohne Adresse: Fehler" bash -c '! PATH="$1:$PATH" "$2" "$3" anlegen' _ "$BIN2" "$B" "$CP/deploy/compose/admin.sh"
 pruefe "compose settings.sh --check" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --check
-pruefe "compose settings.sh --set" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --set NEWSLETTER_SEND_PER_MINUTE=15
+pruefe "compose settings.sh --set" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --set NEWSLETTER_PORT=18099
 
 # Gesundheitsprüfung mit Version gegen einen kleinen Testserver
 PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
@@ -578,12 +571,46 @@ esac
 exit 0
 EOF2
 rm -f "$STUB_DIR"/secret.*; : > "$STUB_LOG"
-printf 'newsletter.example.test\ndb.example.test\ndbpw\n\nj\n' | NEWSLETTER_UI=zeile "$B" "$FQ/deploy/swarm/setup.sh" --no-deploy > "$WORK/fragen.out" 2>&1; rc=$?
-pruefe "Fragen im Zeilenmodus (3 Themen, Verwalter leer): Exit 0" gleich "$rc" 0
+printf 'newsletter.example.test\n\n\n\n\ndb.example.test\n\n\n\ndbpw\n\n\n\nj\n' | NEWSLETTER_UI=zeile "$B" "$FQ/deploy/swarm/setup.sh" --no-deploy > "$WORK/fragen.out" 2>&1; rc=$?
+pruefe "Zeilenmodus (Enter nimmt die Vorgabe, Verwalter leer): Exit 0" gleich "$rc" 0
 pruefe "  fragt weder Absender noch Postausgang" nicht grep -qi 'Absendername\|Absenderadresse\|Postausgang (SMTP' "$WORK/fragen.out"
 pruefe "  Adresse bekommt https://" wert_ist "$FQ/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
 pruefe "  Datenbank-Secret mit dem Passwort" bash -c 'grep -q "dbpw@db.example.test" "$1"' _ "$STUB_DIR/secret.newsletter_database_url"
 pruefe "  Schlüssel-Secret angelegt (32 Byte), kein SMTP-Secret" bash -c '[ "$(openssl base64 -d -A < "$1/secret.newsletter_encryption_key" | wc -c | tr -d " ")" = 32 ] && [ ! -e "$1/secret.newsletter_smtp_pass" ]' _ "$STUB_DIR"
+pruefe "  fragt Stack, Abbild, Port, Proxy-Netze" bash -c 'grep -q "Stack" "$1" && grep -q "Abbild" "$1" && grep -q "Port" "$1" && grep -q "Proxy" "$1"' _ "$WORK/fragen.out"
+pruefe "  Vorgaben übernommen" bash -c 'grep -qx "STACK=newsletter" "$1" && grep -qx "NEWSLETTER_SWARM_PORT=38090" "$1"' _ "$FQ/.env"
+pruefe "  keine Frage nach Website, Berichten oder Prüfadressen" nicht grep -qi 'website\|turnstile\|bericht\|prüfadress' "$WORK/fragen.out"
+for o in --report-to --test-addresses --website-key-file --turnstile-secret-file; do
+  WEG="$WORK/weg$o"; projekt "$WEG"
+  "$B" "$WEG/deploy/swarm/setup.sh" "$o" wert --yes > "$WORK/weg.out" 2>&1 </dev/null; rc=$?
+  pruefe "$o gibt es nicht mehr: Meldung nennt die Verwaltung" bash -c '[ "$1" != 0 ] && grep -q Verwaltung "$2" && [ ! -e "$3" ]' _ "$rc" "$WORK/weg.out" "$WEG/.env"
+done
+WEG="$WORK/weg-compose"; projekt "$WEG"
+PATH="$BIN2:$PATH" "$B" "$WEG/deploy/compose/setup.sh" --report-to wert --yes > "$WORK/weg.out" 2>&1 </dev/null; rc=$?
+pruefe "compose --report-to gibt es nicht mehr: Meldung nennt die Verwaltung" bash -c '[ "$1" != 0 ] && grep -q Verwaltung "$2"' _ "$rc" "$WORK/weg.out"
+
+echo "== setup.sh: Übersicht als Dialog"
+SD="$WORK/swarm-dialog"; projekt "$SD"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.* "$STUB_DIR/wt.n" "$STUB_LOG.wt"
+# Übersicht -> Adresse, DB-Server, DB-Passwort, Erweitert -> Repliken -> zurück, Installieren -> Ja
+printf '%s\n' '0|Adresse' '0|newsletter.example.test' '0|DB-Server' '0|db.example.test' '0|DB-Passwort' '0|dbpw' \
+  '0|Erweitert' '0|Repliken' '0|2' '1|' '0|Installieren' '0|' > "$STUB_DIR/wt.skript"
+NEWSLETTER_UI=tui SETTINGS_ROWS=40 SETTINGS_COLS=100 "$B" "$SD/deploy/swarm/setup.sh" --no-deploy > "$WORK/sd.out" 2>&1 </dev/null; rc=$?
+pruefe "Dialog: Exit 0" gleich "$rc" 0
+pruefe "  erste Maske ist die Übersicht aller Angaben" bash -c 'z="$(grep -m1 "^#1:" "$1")"; for t in Stack Abbild Port Adresse Proxy-Netze DB-Server DB-Passwort Schlüssel Superadmin Erweitert Installieren; do [[ $z == *"[$t]"* ]] || { echo "$t"; exit 1; }; done; [[ $z == *"(fehlt)"* && $z == *--menu* ]]' _ "$STUB_LOG.wt"
+pruefe "  Ressourcen nicht in der Übersicht" bash -c '! grep -m1 "^#1:" "$1" | grep -q "\[Repliken\]\|\[CPU\]\|\[Speicher\]\|\[Protokoll\]"' _ "$STUB_LOG.wt"
+pruefe "  .env: Adresse und Repliken" bash -c 'grep -qx "NEWSLETTER_PUBLIC_URL=https://newsletter.example.test" "$1" && grep -qx "NEWSLETTER_REPLICAS=2" "$1"' _ "$SD/.env"
+pruefe "  Datenbank-Secret mit dem Passwort" grep -q "dbpw@db.example.test" "$STUB_DIR/secret.newsletter_database_url"
+pruefe "  Passwort nie angezeigt" bash -c '! grep -q dbpw "$1" "$2"' _ "$STUB_LOG.wt" "$WORK/sd.out"
+pruefe "  Abfrage verdeckt" enthaelt "$STUB_LOG.wt" "--passwordbox"
+pruefe "  keine Frage nach Website, Berichten oder Prüfadressen" nicht grep -qi 'website-schlüssel\|turnstile-geheim\|versandbericht\|prüfadress' "$STUB_LOG.wt"
+SA="$WORK/swarm-abbruch"; projekt "$SA"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.* "$STUB_DIR/wt.n" "$STUB_LOG.wt"
+printf '%s\n' '0|Installieren' '0|' '1|' > "$STUB_DIR/wt.skript"
+NEWSLETTER_UI=tui SETTINGS_ROWS=40 SETTINGS_COLS=100 "$B" "$SA/deploy/swarm/setup.sh" > "$WORK/sa.out" 2>&1 </dev/null; rc=$?
+pruefe "Dialog: Installieren ohne Pflichtangaben nennt, was fehlt" bash -c 'grep "^#2:" "$1" | grep -q msgbox && grep -q "Adresse fehlt" "$1" && grep -q "DB-Server fehlt" "$1"' _ "$STUB_LOG.wt"
+# Echtes whiptail liest einen Text, der mit „-“ beginnt, als Option und zeigt dann nichts.
+pruefe "  Meldungstext beginnt nicht mit - (sonst zeigt whiptail nichts)" nicht grep -q '\[--msgbox\] \[-' "$STUB_LOG.wt"
+pruefe "  Abbrechen ändert nichts" bash -c '[ "$1" != 0 ] && [ ! -e "$2" ] && ! grep -q "secret create" "$3"' _ "$rc" "$SA/.env" "$STUB_LOG"
+
 # Nicht interaktiv: bisherige Optionen bleiben, --domain neu; ohne Terminal und ohne --yes bricht es ab.
 NF="$WORK/ohne-tty"; projekt "$NF"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
 "$B" "$NF/deploy/swarm/setup.sh" "$@" --no-deploy > "$WORK/ohne-tty.out" 2>&1 </dev/null; rc=$?
@@ -648,6 +675,7 @@ pruefe "  nirgends 'Verwalter' als Rolle in den Masken" nicht enthaelt "$STUB_LO
 neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '%s\n' '1|' > "$STUB_DIR/wt.skript"
 SETTINGS_MODE=compose SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > /dev/null 2>&1 </dev/null
 pruefe "Compose-Einstellungen: kein 'Abbild und Stack'" nicht enthaelt "$STUB_LOG.wt" "Abbild und Stack"
+pruefe "  die Compose-Werte stehen dort" enthaelt "$STUB_LOG.wt" "[Nur Compose]"
 pruefe "  kein '(1 Einträge)'" nicht enthaelt "$STUB_LOG.wt" "(1 Einträge)"
 
 echo

@@ -1,0 +1,15 @@
+# Zusatz zu stack.yaml für Installationen, deren Website-Schlüssel noch als Swarm-Secrets <STACK>_website_key und
+# <STACK>_turnstile_secret daliegen: update.sh bindet ihn ein, solange beide existieren. Das Programm übernimmt die
+# Werte einmal in die Verwaltung („Einstellungen“, Website-Anbindung); neue Installationen legen sie nicht mehr an.
+services:
+  app:
+    environment:
+      NEWSLETTER_WEBSITE_KEY_FILE: /run/secrets/website_key
+      NEWSLETTER_TURNSTILE_SECRET_FILE: /run/secrets/turnstile_secret
+    secrets:
+      - { source: website_key, target: website_key }
+      - { source: turnstile_secret, target: turnstile_secret }
+
+secrets:
+  website_key: { external: true, name: "${STACK:-newsletter}_website_key" }
+  turnstile_secret: { external: true, name: "${STACK:-newsletter}_turnstile_secret" }

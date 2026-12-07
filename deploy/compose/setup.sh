@@ -9,7 +9,7 @@
 # Aufruf: deploy/compose/setup.sh [Optionen]
 #   --domain NAME | --public-url URL   öffentliche Adresse (Pflicht; Name allein ergibt https://NAME)
 #   --port PORT                lokaler Port für den TLS-Proxy (Standard 8080, nur 127.0.0.1)
-#   --report-to / --test-addresses / --trusted-proxies / --backup-command   wie im Swarm (deploy/swarm/setup.sh --help)
+#   --trusted-proxies / --backup-command   wie im Swarm (deploy/swarm/setup.sh --help)
 #   --tag TAG                  Stand (sha-<kurz> oder 1.2.3; Standard: der Build hinter latest)
 #   --admin-email ADRESSE --admin-name NAME   erste Person mit Zugang anlegen
 #   --env-file DATEI           Ziel (Standard: .env im Projektordner)
@@ -34,8 +34,7 @@ while [ $# -gt 0 ]; do
   wert="${2-}"
   case "$1" in
     --public-url|--domain) WERT[NEWSLETTER_PUBLIC_URL]="$wert" ;;
-    --report-to) WERT[NEWSLETTER_REPORT_TO]="$wert" ;;
-    --test-addresses) WERT[NEWSLETTER_MCP_TEST_ADDRESSES]="$wert" ;;
+    --report-to|--test-addresses) fail "$1 gibt es nicht mehr: das steht in der Verwaltung unter \"Einstellungen\"" ;;
     --trusted-proxies) WERT[NEWSLETTER_TRUSTED_PROXIES]="$wert" ;;
     --port) WERT[NEWSLETTER_PORT]="$wert" ;;
     --backup-command) WERT[NEWSLETTER_BACKUP_COMMAND]="$wert" ;;

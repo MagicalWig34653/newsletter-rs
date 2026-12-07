@@ -243,10 +243,10 @@ compose_bereit() { # wartet, bis der App-Container gesund meldet (Healthcheck pr
   fail "app nicht bereit nach 5 Minuten (docker compose logs app)"
 }
 
-# ---------------------------------------------------------------- Einrichtung (setup.sh beider Wege): zwei bzw. drei Fragen
-# Gefragt wird nur die Technik: Adresse, Datenbank (nur Swarm), erste Person mit Zugang (Compose zwei Themen, Swarm drei;
-# die Datenbank hat zwei Eingaben, der Dialogtitel nennt den Teil, „2 von 3 · Passwort“). Alles andere hat einen
-# Standard; Postausgang und Absender richtet man nach der Anmeldung in der Verwaltung unter „Mailserver“ ein.
+# ---------------------------------------------------------------- Einrichtung (setup.sh beider Wege)
+# Gefragt wird nur die Technik (Server, Adresse, Datenbank, Schlüssel, erste Person mit Zugang). Alles andere hat einen
+# Standard oder wird nach der Anmeldung in der Verwaltung eingestellt. Swarm im Terminal mit whiptail/dialog: eine
+# Übersicht (deploy/swarm/setup.sh); sonst Zeilenfragen, Enter nimmt die Vorgabe.
 # Die Funktionen brauchen WERT[], validate(), T_DEF[] und mailbox_ok() aus settings.sh.
 EINR_SCHRITT=0 EINR_VON=3 EINR_TITEL="Einrichtung"
 einr_schritt() { EINR_SCHRITT=$((EINR_SCHRITT + 1)); EINR_TITEL="Einrichtung ($EINR_SCHRITT von $EINR_VON)"; }
@@ -283,7 +283,7 @@ einr_adresse() { # Schritt: öffentliche Adresse (--public-url oder --domain)
 
 einr_verwalter() { # Schritt: erste Person mit Zugang (E-Mail); leer = später
   einr_schritt
-  if [ -z "$ADMIN_EMAIL" ] && [ "$YES" = 0 ]; then
+  if [ -z "$ADMIN_EMAIL" ] && [ "$YES" = 0 ] && [ -z "${EINR_STILL:-}" ]; then
     frage "" "E-Mail-Adresse der ersten Person mit Zugang"$'\n'"Sie bekommt einen Einrichtungslink für den Passkey. Leer lassen = später."
     ADMIN_EMAIL="$REPLY"
   fi
@@ -294,8 +294,7 @@ einr_verwalter() { # Schritt: erste Person mit Zugang (E-Mail); leer = später
 
 einr_flags_pruefen() { # Werte aus Optionen prüfen; Meldung nennt die Option
   local p k opt
-  for p in NEWSLETTER_REPORT_TO:--report-to NEWSLETTER_MCP_TEST_ADDRESSES:--test-addresses NEWSLETTER_SWARM_PORT:--port \
-           NEWSLETTER_PORT:--port NEWSLETTER_TRUSTED_PROXIES:--trusted-proxies NEWSLETTER_BACKUP_COMMAND:--backup-command; do
+  for p in NEWSLETTER_SWARM_PORT:--port NEWSLETTER_IMAGE:--image NEWSLETTER_PORT:--port NEWSLETTER_TRUSTED_PROXIES:--trusted-proxies NEWSLETTER_BACKUP_COMMAND:--backup-command; do
     k="${p%%:*}" opt="${p#*:}"
     [ -n "${WERT[$k]+x}" ] || continue
     validate "$k" "${WERT[$k]}" || fail "$opt ${WERT[$k]}: $V_ERR"

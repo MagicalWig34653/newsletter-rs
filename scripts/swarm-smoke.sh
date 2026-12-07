@@ -11,7 +11,7 @@
 #   3. Mailserver Mailpit eintragen (sonst in der Verwaltung), dann wie der TLS-Proxy des Servers über den
 #      veröffentlichten Port 38090: Anmeldung bis zur Bestätigungs-Mail in
 #      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Proxy-Netz = ingress)
-#   4. settings.sh --set (Überschrift mit Leerzeichen, zwei Repliken), update.sh --redeploy: neue Werte laufen
+#   4. settings.sh --set (Protokollstufe, zwei Repliken), update.sh --redeploy: neue Werte laufen
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
 #   6. healthcheck.sh, admin.sh und Browser-E2E (Passkey-Anmeldung, Test-Mail an chef@example.test in Mailpit)
 # Entfernt am Ende nur den eigenen Container samt Volumes. Mit SMOKE_LOG=DATEI zusätzlich als Beleg in eine Datei.
@@ -90,20 +90,16 @@ P=$TMP/srv/newsletter
 mkdir -p "$P/deploy/swarm"
 cp .env.example "$P/"
 cp CHANGELOG.md "$P/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml "$P/deploy/swarm/"
+cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml deploy/swarm/stack.website.yaml "$P/deploy/swarm/"
 PUB=http://localhost:${APP##*:} # so erreicht auch der Browser des E2E den Stack (WebAuthn bindet an den Namen localhost)
 U=$P/deploy/swarm/update.sh
 S=$P/deploy/swarm/settings.sh
 # Passwort der Wegwerf-MariaDB aus scripts/swarm-smoke-dienste.yaml.
 printf 'nur-smoke-test\n' >"$TMP/db-pw"
-# Website-Anbindung an: Schlüssel und Turnstile-Geheimnis kommen als Secret an und gelten (Prüfung in Schritt 3).
-openssl rand -hex 32 >"$TMP/website-key"
-printf 'nur-smoke-test\n' >"$TMP/turnstile"
 SETUP=("$P/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
   --public-url "$PUB"
-  --report-to pruefer@example.test --test-addresses pruefer@example.test --trusted-proxies "$INGRESS"
+  --trusted-proxies "$INGRESS"
   --db-host "$KNOTEN" --db-tls aus --db-password-file "$TMP/db-pw"
-  --website-key-file "$TMP/website-key" --turnstile-secret-file "$TMP/turnstile"
   --backup-command "echo sicherung >> $TMP/sicherungen")
 
 log "1. Trockenlauf der Erstinstallation (setup.sh --dry-run)"
@@ -115,6 +111,10 @@ log "1. Trockenlauf der Erstinstallation (setup.sh --dry-run)"
 log "Trockenlauf ändert nichts"
 
 log "2. Erstinstallation $TAG_A (setup.sh --yes)"
+# Website-Schlüssel als Secrets wie aus einer früheren Einrichtung: update.sh bindet sie weiter ein, das Programm
+# übernimmt sie in die Verwaltung (Prüfung in Schritt 3). setup.sh selbst legt sie nicht mehr an.
+openssl rand -hex 32 | tr -d '\n' | docker secret create "${STACK}_website_key" - >/dev/null
+printf 'nur-smoke-test' | docker secret create "${STACK}_turnstile_secret" - >/dev/null
 "${SETUP[@]}" --admin-email chef@example.test --admin-name Chef | tee "$TMP/setup.out" ||
   fehler "Erstinstallation scheitert"
 # Außer dem eigenen Netz des Stacks (dem des Test-Stacks und docker_gwbridge, das Docker beim ersten Dienst selbst
@@ -165,16 +165,16 @@ ip=$(docker exec "$DB_ID" mariadb -N -unewsletter -pnur-smoke-test newsletter \
   -e "SELECT signup_ip FROM contacts WHERE email='$ADRESSE'" 2>/dev/null)
 [[ "$ip" == 203.0.113.7 ]] || fehler "gespeicherte Anmelde-IP ist '$ip' statt der Leser-IP 203.0.113.7 (Netz ingress: $INGRESS)"
 log "Leser-IP 203.0.113.7 gespeichert (Proxy-Netz ingress $INGRESS)"
-# Website-Anbindung ist aus den Secrets an: ohne Signatur 401 (aus wäre 404).
+# Website-Anbindung ist aus den vorhandenen Secrets übernommen: ohne Signatur 401 (aus wäre 404).
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
   -H 'content-type: application/json' -d '{}' "$APP/api/website/anmelden")
 [[ "$code" == 401 ]] || fehler "Website-Anmeldung ohne Signatur: $code statt 401"
 log "Website-Anbindung aktiv, ohne Signatur abgewiesen"
 
 log "4. Einstellungen ändern (settings.sh --set) und neu ausrollen (update.sh --redeploy)"
-"$S" --set "NEWSLETTER_SIGNUP_HEADING=Neuigkeiten aus der Praxis" --set NEWSLETTER_REPLICAS=2 ||
+"$S" --set RUST_LOG=warn --set NEWSLETTER_REPLICAS=2 ||
   fehler "settings.sh --set scheitert"
-grep -qx "NEWSLETTER_SIGNUP_HEADING='Neuigkeiten aus der Praxis'" "$P/.env" || fehler "Überschrift nicht quotiert in .env"
+grep -qx "RUST_LOG=warn" "$P/.env" || fehler "Protokollstufe nicht in .env"
 compgen -G "$P/.env.bak.*" >/dev/null || fehler "settings.sh hat keine Sicherung angelegt"
 "$S" --check || fehler "settings.sh --check meldet Fehler"
 cp "$P/.env" "$TMP/env-vorher"
@@ -182,9 +182,8 @@ cp "$P/.env" "$TMP/env-vorher"
 cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf von --redeploy hat .env geändert"
 "$U" --redeploy --yes || fehler "--redeploy scheitert"
 [[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "2/2" ]] || fehler "nicht 2/2 Repliken nach --redeploy"
-for _ in 1 2 3 4; do # beide Repliken (Lastverteilung über die VIP) liefern die neue Überschrift
-  [[ "$(h "$APP/api/einstellungen")" == *'"Neuigkeiten aus der Praxis"'* ]] || fehler "neue Überschrift nicht ausgerollt"
-done
+[[ "$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Env}}' ${STACK}_app)" == *RUST_LOG=warn* ]] ||
+  fehler "neue Protokollstufe nicht ausgerollt"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "--redeploy hat gesichert (ohne Migration nicht nötig)"
 log "Neue Werte laufen auf 2/2 Repliken"
 

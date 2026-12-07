@@ -57,18 +57,20 @@ echo "Wegwerf-Swarm bereit (Knoten $KNOTEN), Test-Datenbank und Mailpit laufen"
 
 mkdir -p "$P/deploy/swarm"
 cp .env.example CHANGELOG.md "$P/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml "$P/deploy/swarm/"
+cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml deploy/swarm/stack.website.yaml "$P/deploy/swarm/"
 D="export DOCKER_HOST=tcp://$DOCKER_PORT"
 
-echo "== Swarm: setup.sh (drei Themen) bis zum laufenden Stack"
+echo "== Swarm: setup.sh (Übersicht) bis zum laufenden Stack"
 fenster 24 "$D"
-taste "deploy/swarm/setup.sh --tag sha-aaaaaaa --db-tls aus --test-addresses chef@example.test" Enter
-warte "Drei kurze Fragen"; schuss swarm-01-willkommen "deploy/swarm/setup.sh"; taste Enter
-warte "1 von 3"; schuss swarm-02-adresse "deploy/swarm/setup.sh"; tippe "$PUB"; taste Enter
-warte "2 von 3) · Server"; schuss swarm-03-datenbank-host "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
-warte "2 von 3) · Passwort"; schuss swarm-04-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
-warte "3 von 3"; schuss swarm-05-verwalter "deploy/swarm/setup.sh"; tippe chef@example.test; taste Enter
-warte "Anlegen" 20; schuss swarm-06-bestaetigung "deploy/swarm/setup.sh"; taste Enter
+taste "deploy/swarm/setup.sh --tag sha-aaaaaaa --db-tls aus" Enter
+warte "Wählen und ändern"; schuss swarm-01-uebersicht "deploy/swarm/setup.sh"
+# Die Übersicht hat die Einträge in fester Reihenfolge; Pfeil runter wählt den nächsten offenen Wert.
+runter 3; warte "Anmeldeseite"; tippe "$PUB"; taste Enter
+warte "Wählen und ändern"; runter 2; warte "MariaDB-Server"; schuss swarm-02-datenbank-host "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
+warte "Wählen und ändern"; runter 4; warte "wird nie angezeigt"; schuss swarm-03-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
+warte "Wählen und ändern"; runter 3; warte "ersten Person"; schuss swarm-04-superadmin "deploy/swarm/setup.sh"; tippe chef@example.test; taste Enter
+warte "Wählen und ändern"; runter 1; warte "Alle Werte haben eine Vorgabe"; schuss swarm-05-erweitert "deploy/swarm/setup.sh"; zurueck
+warte "Wählen und ändern"; runter 1; warte "Jetzt anlegen"; schuss swarm-06-bestaetigung "deploy/swarm/setup.sh"; taste Enter
 warte "Den Port von außen sperren" 600
 warte "TLS-Proxy" 120; sleep 2
 schuss swarm-07-fertig "deploy/swarm/setup.sh" 60

@@ -128,6 +128,22 @@ fn env_vorlage_nennt_jede_einstellung_der_stacks() {
     let vorlage = namen(&lies(".env.example"), PRAEFIXE);
     let mut verlangt = namen(&lies("deploy/compose/compose.yaml"), PRAEFIXE);
     verlangt.extend(namen(&lies("deploy/swarm/stack.yaml"), PRAEFIXE));
+    // Was in der Verwaltung steht (Gruppe „-“ der Tabelle), wird nur noch durchgereicht, damit der Wert einer älteren
+    // .env einmal übernommen wird; in der Vorlage steht es nicht mehr.
+    let verwaltung = lies("deploy/swarm/config-registry.tsv")
+        .lines()
+        .filter_map(|z| {
+            let mut f = z.split('\t');
+            let name = f.next()?;
+            (f.next() == Some("-")).then(|| name.to_string())
+        })
+        .collect::<BTreeSet<_>>();
+    assert!(verwaltung.contains("NEWSLETTER_SIGNUP_HEADING"));
+    assert!(
+        verwaltung.is_disjoint(&vorlage),
+        ".env.example nennt Werte, die in der Verwaltung stehen"
+    );
+    verlangt.retain(|n| !verwaltung.contains(n));
     // feste Werte im Stack, Dateien der Secrets bzw. aus anderen Variablen zusammengesetzt
     let fehlt = fehlen(
         &verlangt,
@@ -169,7 +185,7 @@ fn env_vorlage_laesst_sich_wie_in_update_sh_einlesen() {
     let aus = std::process::Command::new("bash")
         .args([
             "-c",
-            r#"set -eu; set -a; . "$1"; set +a; printf '%s' "$NEWSLETTER_SIGNUP_INTRO""#,
+            r#"set -eu; set -a; . "$1"; set +a; printf '%s' "$NEWSLETTER_PUBLIC_URL""#,
             "bash",
             &pfad,
         ])
@@ -182,6 +198,6 @@ fn env_vorlage_laesst_sich_wie_in_update_sh_einlesen() {
     );
     assert_eq!(
         String::from_utf8_lossy(&aus.stdout),
-        "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein."
+        "https://newsletter.example.test"
     );
 }

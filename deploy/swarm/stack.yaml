@@ -1,8 +1,7 @@
 # Swarm-Stack des Newsletters (Regelwerk für Server-Projekte; Vorbild Todolino/Timetrack).
 # Nur über deploy/swarm/update.sh ausrollen: Backup -> migrate (Einmal-Job, hält die Sperre) -> app rollierend -> /ready.
 # Zustandslos: Daten nur in der externen MariaDB, kein Volume am App-Dienst. Variablen aus .env im Projektordner,
-# Geheimnisse als Swarm-Secrets <STACK>_database_url, <STACK>_encryption_key, <STACK>_website_key und
-# <STACK>_turnstile_secret (Deploy-Anleitung, Abschnitt Swarm; die letzten beiden leer = Website-Anbindung aus).
+# Geheimnisse als Swarm-Secrets <STACK>_database_url und <STACK>_encryption_key (Deploy-Anleitung, Abschnitt Swarm).
 # Mailserver und Absender stehen in der Datenbank (Verwaltung, „Mailserver“); SMTP_FROM, SMTP_HOST usw. und NEWSLETTER_SENDER_NAME
 # liest das Programm nur beim allerersten Start dieser Fassung, um den alten Postausgang zu übernehmen.
 x-umgebung: &umgebung
@@ -17,13 +16,13 @@ services:
       <<: *umgebung
       NEWSLETTER_MIGRATE_ON_START: "aus"
       NEWSLETTER_PUBLIC_URL: ${NEWSLETTER_PUBLIC_URL:?in .env setzen}
-      NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-#0054a3}
-      NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-2026-12}
+      NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-}
+      NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-}
       NEWSLETTER_TRUSTED_PROXIES: ${NEWSLETTER_TRUSTED_PROXIES:-}
       NEWSLETTER_TOPIC: ${NEWSLETTER_TOPIC:-}
-      NEWSLETTER_SIGNUP_HEADING: ${NEWSLETTER_SIGNUP_HEADING:-Newsletter}
-      NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.}
-      NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-Anmelden}
+      NEWSLETTER_SIGNUP_HEADING: ${NEWSLETTER_SIGNUP_HEADING:-}
+      NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-}
+      NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-}
       NEWSLETTER_ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
       # Einmalige Übernahme des alten Postausgangs (das Passwort bringt stack.smtp-pass.yaml mit, siehe update.sh)
       NEWSLETTER_SENDER_NAME: ${NEWSLETTER_SENDER_NAME:-}
@@ -35,24 +34,20 @@ services:
       NEWSLETTER_SEND_PER_MINUTE: ${NEWSLETTER_SEND_PER_MINUTE:-}
       NEWSLETTER_SEND_PER_HOUR: ${NEWSLETTER_SEND_PER_HOUR:-}
       NEWSLETTER_SEND_PER_DAY: ${NEWSLETTER_SEND_PER_DAY:-}
-      NEWSLETTER_SEND_MAX_ATTEMPTS: ${NEWSLETTER_SEND_MAX_ATTEMPTS:-4}
-      NEWSLETTER_SEND_POLL_MS: ${NEWSLETTER_SEND_POLL_MS:-5000}
+      NEWSLETTER_SEND_MAX_ATTEMPTS: ${NEWSLETTER_SEND_MAX_ATTEMPTS:-}
+      NEWSLETTER_SEND_POLL_MS: ${NEWSLETTER_SEND_POLL_MS:-}
       NEWSLETTER_REPORT_TO: ${NEWSLETTER_REPORT_TO:-}
       NEWSLETTER_MCP_TEST_ADDRESSES: ${NEWSLETTER_MCP_TEST_ADDRESSES:-}
       NEWSLETTER_MCP_IMPORT_DIR: ${NEWSLETTER_MCP_IMPORT_DIR:-}
       NEWSLETTER_FOTO_QUELLEN: ${NEWSLETTER_FOTO_QUELLEN:-}
-      NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-aus}
+      NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-}
       NEWSLETTER_PASSKEY_RP_ID: ${NEWSLETTER_PASSKEY_RP_ID:-}
       NEWSLETTER_PASSKEY_ORIGIN: ${NEWSLETTER_PASSKEY_ORIGIN:-}
-      # Anmeldung über den Server der Website (PHP-Bibliothek sdk/php): Schlüssel und Turnstile als Secrets
-      NEWSLETTER_WEBSITE_KEY_FILE: /run/secrets/website_key
-      NEWSLETTER_TURNSTILE_SECRET_FILE: /run/secrets/turnstile_secret
+      # Anmeldung über den Server der Website: Schlüssel stehen in der Verwaltung; ältere Secrets bringt stack.website.yaml
       NEWSLETTER_TURNSTILE_VERIFY_URL: ${NEWSLETTER_TURNSTILE_VERIFY_URL:-https://challenges.cloudflare.com/turnstile/v0/siteverify}
     secrets:
       - { source: database_url, target: database_url }
       - { source: encryption_key, target: encryption_key }
-      - { source: website_key, target: website_key }
-      - { source: turnstile_secret, target: turnstile_secret }
     networks: [intern]
     # Wie Todolino: kein fremdes Netz. Der TLS-Proxy auf dem Host leitet auf 127.0.0.1:NEWSLETTER_SWARM_PORT
     # (Routing Mesh). Swarm veröffentlicht auf allen Schnittstellen: den Port nach außen sperren (BETRIEB.md).
@@ -103,5 +98,3 @@ networks:
 secrets:
   database_url: { external: true, name: "${STACK:-newsletter}_database_url" }
   encryption_key: { external: true, name: "${STACK:-newsletter}_encryption_key" }
-  website_key: { external: true, name: "${STACK:-newsletter}_website_key" }
-  turnstile_secret: { external: true, name: "${STACK:-newsletter}_turnstile_secret" }

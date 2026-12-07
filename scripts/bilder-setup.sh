@@ -34,7 +34,7 @@ trap aufraeumen EXIT
 # Projektordner wie der Branch deploy (feste Dateiliste aus .github/workflows/deploy-branch.yml)
 mkdir -p "$P/deploy/swarm" "$P/deploy/compose" "$P/deploy/proxy"
 cp .env.example CHANGELOG.md "$P/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml "$P/deploy/swarm/"
+cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml deploy/swarm/stack.website.yaml "$P/deploy/swarm/"
 cp deploy/compose/* "$P/deploy/compose/"
 cp deploy/proxy/* "$P/deploy/proxy/"
 # lokal gebautes Abbild statt ghcr.io, eigene Ports und Projektname
@@ -106,7 +106,7 @@ echo "== backup.sh, settings.sh und restore.sh"
 fenster 16
 taste 'deploy/compose/backup.sh' Enter; warte "newsletter-" 120; sleep 1; schuss compose-13-backup "deploy/compose/backup.sh"
 fenster 24
-taste 'deploy/compose/settings.sh' Enter; warte "Gruppe" 30; schuss compose-14-einstellungen "deploy/compose/settings.sh"
+taste 'deploy/compose/settings.sh' Enter; warte "Nur Server-Werte" 30; schuss compose-14-einstellungen "deploy/compose/settings.sh"
 taste Escape; sleep 1
 fenster 24
 DATEI=$(find "$P/backups" -type f | head -1)
