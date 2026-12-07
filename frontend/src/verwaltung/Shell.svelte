@@ -19,6 +19,8 @@
   const aktiv = $derived(teil === '/konto' ? null : bereichZu(teil));
   const eintraege = $derived(BEREICHE.filter((b) => sichtbar(b, (r) => app.darf(r))));
   const name = $derived(app.sitzung?.absender ?? '');
+  // Nur wer mehrere Kunden hat, kann sie verwechseln.
+  const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
 
   $effect(() => {
     const m = window.matchMedia('(max-width: 1023px)');
@@ -164,6 +166,9 @@
         aria-controls="leiste"
         onclick={() => (schublade = !schublade)}><PanelLeft size={18} aria-hidden="true" /></Button
       >
+      <div class="min-w-0 leading-tight">
+      <!-- Handy: der Umschalter liegt in der Schublade, der aktive Kunde muss trotzdem zu sehen sein. -->
+      {#if kunde}<strong class="block truncate text-sm lg:hidden"><span class="sr-only">Kunde: </span>{kunde}</strong>{/if}
       <nav class="flex min-w-0 items-center gap-1 text-sm text-muted-foreground" aria-label="Pfad">
         <span class="hidden sm:inline">Newsletter</span>
         <ChevronRight size={14} class="hidden shrink-0 sm:inline" aria-hidden="true" />
@@ -175,6 +180,7 @@
           <span class="truncate">{teil === '/konto' ? 'Konto' : (aktiv?.titel ?? titel)}</span>
         {/if}
       </nav>
+      </div>
     </div>
     <Button variant="ghost" size="icon" aria-label="Darstellung ändern" onclick={() => (darstellung = true)}><Palette size={18} aria-hidden="true" /></Button>
   </header>

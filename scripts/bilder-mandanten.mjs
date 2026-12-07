@@ -74,6 +74,16 @@ await v.getByRole('button', { name: 'Passkey einrichten' }).click();
 await v.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
 const veraZustand = await veraKontext.storageState();
 
+// Roter Rahmen um das Geprüfte, unten ein Satz dazu (nur im Bild, nicht in der App).
+async function markiere(seite, ziel, satz) {
+  await ziel.evaluate((e) => Object.assign(e.style, { outline: '3px solid #e11d48', outlineOffset: '2px' }));
+  await seite.evaluate((s) => {
+    const d = document.createElement('div');
+    d.textContent = s;
+    d.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:999;padding:10px 12px;border-radius:8px;background:#e11d48;color:#fff;font:600 14px/1.35 sans-serif;text-align:center';
+    document.body.append(d);
+  }, satz);
+}
 const GROESSEN = { '': { width: 1280, height: 900 }, '-handy': { width: 390, height: 844 } };
 for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
   for (const [endung, viewport] of Object.entries(GROESSEN)) {
@@ -82,7 +92,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     const s = await ctx.newPage();
     const bild = async (name) => {
       await s.waitForTimeout(250);
-      await s.screenshot({ path: `${OUT}/${name}-${modus}${endung}.png`, fullPage: !name.startsWith('dialog') && !name.startsWith('umschalter') && name !== 'verwalter-je-kunde' });
+      await s.screenshot({ path: `${OUT}/${name}-${modus}${endung}.png`, fullPage: !['dialog', 'umschalter', 'website', 'fehler'].some((a) => name.startsWith(a)) });
     };
     const seite = async (pfad, warten) => {
       await s.goto(`${BASE}${pfad}`);
@@ -98,10 +108,27 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
     await bild('dialog-umbenennen');
     await s.keyboard.press('Escape');
+    await s.getByRole('button', { name: 'Neuer Kunde' }).click();
+    await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
+    await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
+    await s.getByRole('dialog').getByRole('alert').waitFor();
+    await bild('fehler-name-vergeben');
+    await s.keyboard.press('Escape');
     await seite('/verwaltung/empfaenger', 'anna.mitglied@example.test');
     await bild('empfaenger-zweiter-kunde');
     await seite('/verwaltung/einstellungen', 'Anmeldeseite ändern');
     await bild('einstellungen');
+    await s.getByLabel('Akzentfarbe').fill('gruen');
+    await s.getByRole('button', { name: 'Speichern' }).click();
+    await s.locator('#farbe-fehler').waitFor();
+    await s.getByRole('heading', { name: 'Anmeldeseite ändern' }).evaluate((e) => e.scrollIntoView());
+    await s.evaluate(() => window.scrollBy(0, -80));
+    await bild('fehler-farbe');
+    await seite('/verwaltung/einstellungen', 'Anmeldeseite ändern');
+    const anbindung = s.locator('section[aria-labelledby="website"]');
+    await anbindung.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await markiere(s, anbindung, 'Website-Schlüssel und Turnstile gelten nur für Beispielverein.');
+    await bild('website-anbindung');
     await seite('/verwaltung/personen', 'Vera Vorstand');
     await bild('personen');
     await s.getByRole('button', { name: 'Benutzer einladen' }).click();
@@ -112,6 +139,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.keyboard.press('Escape');
     await seite('/verwaltung', 'Auf einen Blick');
     if (endung) await s.getByRole('button', { name: 'Navigation öffnen' }).click();
+    await markiere(s, s.getByRole('combobox', { name: 'Kunde' }), 'Hier wechselt man den Kunden.');
     await bild('umschalter');
     await seite('/k/beispielverein/anmelden', 'Neues vom Verein');
     await bild('anmeldeseite');
@@ -133,9 +161,40 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await w.goto(`${BASE}/verwaltung`);
     await w.locator('main').getByText('Auf einen Blick').waitFor();
     if (endung) await w.getByRole('button', { name: 'Navigation öffnen' }).click();
+    await markiere(w, w.getByRole('navigation', { name: 'Hauptnavigation' }), 'Eingeladene Person: kein Umschalter, kein Menüpunkt „Kunden“.');
     await w.waitForTimeout(250);
     await w.screenshot({ path: `${OUT}/verwalter-je-kunde-${modus}${endung}.png` });
     await vera.close();
+  }
+}
+
+// Wechseln und Anlegen: eigene Sitzung ohne vorgewählten Kunden (beginnt beim ersten).
+const NEUE = ['Beispielbäckerei', 'Beispielgarten', 'Beispielchor', 'Beispielladen'];
+for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
+  for (const [endung, viewport] of Object.entries(GROESSEN)) {
+    const ctx = await browser.newContext({ locale: 'de-DE', colorScheme, viewport, storageState: zustand });
+    const s = await ctx.newPage();
+    const bild = async (name) => {
+      await s.waitForTimeout(250);
+      await s.screenshot({ path: `${OUT}/${name}-${modus}${endung}.png`, fullPage: name === 'kunde-angelegt' });
+    };
+    const wechseln = async (name) => {
+      await s.getByRole('button', { name: `Zu ${name} wechseln` }).click();
+      await s.locator('main').getByText('Auf einen Blick').waitFor();
+    };
+    await s.goto(`${BASE}/verwaltung/kunden`);
+    await wechseln('Beispielverein');
+    await bild('nach-wechsel');
+    await s.goto(`${BASE}/verwaltung/kunden`);
+    const neu = NEUE.shift();
+    await s.getByRole('button', { name: 'Neuer Kunde' }).click();
+    await s.getByRole('dialog').getByLabel('Name').fill(neu);
+    await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
+    await s.getByText(`${neu} ist angelegt.`).waitFor();
+    await bild('kunde-angelegt');
+    await wechseln(neu);
+    await bild('kunde-neu-leer');
+    await ctx.close();
   }
 }
 await browser.close();

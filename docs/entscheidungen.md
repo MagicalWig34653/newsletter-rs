@@ -301,3 +301,12 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   der vorhandenen umbenannt werden muss; 0015–0019 bleiben dafür frei.
 - **Rückweg:** Migration 20 fügt nur hinzu. Das Abbild davor trennt aber keine Kunden: zurück darauf nur, solange es
   genau einen Kunden gibt, sonst bekäme ein Newsletter die Empfänger aller Kunden.
+
+## 2026-12-07 – Kunde sichtbar, Farbe wählbar (Abnahme Karte 6C8D35D0)
+
+- **Entscheidung:** Wer mehrere Kunden hat, sieht den aktiven Kunden auf dem Handy in der Kopfleiste und im Dialog
+  „Benutzer einladen“. Mit nur einem Kunden bleibt beides wie bisher.
+- **Grund:** Sonst landen Eingaben oder Zugänge beim falschen Kunden; mit einem Kunden wäre der Name nur Füllstoff.
+- **Entscheidung:** Akzentfarbe über das Farbfeld des Browsers neben dem Code, ohne eigene Farbauswahl.
+- **Grund:** Auf Handy und Desktop vorhanden, kein zusätzlicher Code; der Kontrast wird wie bisher in `theme.rs`
+  angepasst.

@@ -565,6 +565,11 @@ assert.ok(!(await p.locator('main').innerText()).includes(anna), 'Empfänger des
 await p.reload();
 await h1(p, 'Empfänger');
 assert.equal(await umschalter(p).locator('option:checked').innerText(), 'Beispielverein Nord');
+// Auf dem Handy steht der aktive Kunde in der Kopfleiste, ohne die Schublade zu öffnen.
+const breit = p.viewportSize();
+await p.setViewportSize({ width: 390, height: 844 });
+assert.ok(await p.locator('header').getByText('Beispielverein Nord').isVisible(), 'Kunde fehlt in der Handy-Kopfleiste');
+await p.setViewportSize(breit);
 
 // Eigener Mailserver (wie unter „Mailserver“, hier über dieselbe Schnittstelle).
 const verein = await p.evaluate(
@@ -589,6 +594,20 @@ assert.equal(verein.status, 200, verein.antwort);
 // Farbe, Texte und Website-Anbindung unter „Einstellungen“.
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
+// Ungültige Farbe: die Meldung steht am Feld.
+await p.getByLabel('Akzentfarbe').fill('gruen');
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByText('Akzentfarbe: bitte in der Form').first().waitFor();
+assert.ok(await p.locator('#farbe-fehler').isVisible(), 'Farbfehler nicht am Feld');
+// Farbe auch per Auswahlfeld; der Code daneben zieht mit.
+const wahlfeld = p.getByLabel('Farbe wählen');
+await wahlfeld.fill('#aa3366');
+assert.equal(await p.getByLabel('Akzentfarbe').inputValue(), '#aa3366', 'Code folgt der Auswahl nicht');
+// „Thema“ sagt, wo es erscheint, und zeigt den Satz mit dem eingegebenen Wert.
+await p.getByLabel('Thema').fill('Terminen');
+const hilfe = await p.locator('#thema-hinweis').innerText();
+assert.ok(hilfe.includes('nicht auf der Anmeldeseite') && hilfe.includes('unseren Newsletter mit Terminen.'), `Thema-Hilfe: ${hilfe}`);
+await p.getByLabel('Thema').fill('');
 await p.getByLabel('Akzentfarbe').fill('#2e7d32');
 await p.getByLabel('Überschrift').fill('Neues vom Verein');
 await p.getByLabel('Einleitung').fill('Termine und Berichte per E-Mail.');
@@ -650,6 +669,8 @@ await nav(p, 'Personen & Rechte');
 await h1(p, 'Personen & Rechte');
 const vorstand = `vorstand-${tag}@example.test`;
 await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+assert.ok((await p.getByRole('dialog').innerText()).includes('Beispielverein Nord'), 'Einladen-Dialog nennt den Kunden nicht');
+assert.match(await p.getByRole('dialog').innerText(), /Beispielverein Nord\. Die Person/, 'Sätze im Einladen-Dialog kleben zusammen');
 await p.getByRole('dialog').getByLabel('Name').fill('Vera Vorstand');
 await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(vorstand);
 await p.getByRole('dialog').getByLabel('Verwaltung').check();

@@ -28,6 +28,9 @@
   let websiteSchluessel = $state('');
   let turnstile = $state('');
 
+  // Das Auswahlfeld kennt nur #rrggbb; sonst zeigt es die geltende Farbe.
+  const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
+  const farbfehler = $derived(meldung?.art === 'fehler' && meldung.text.startsWith('Akzentfarbe') ? meldung.text : null);
   const angebunden = $derived(!!d && d.kunde.website && d.kunde.turnstile);
 
   async function laden() {
@@ -114,8 +117,11 @@
             <h2 id="aendern" class="text-base">Anmeldeseite ändern</h2>
             <p class="m-0 text-sm text-muted-foreground">Ein leeres Feld nimmt die Vorgabe.</p>
           </div>
-          <Feld id="farbe" titel="Akzentfarbe" hinweis="Farbe der Knöpfe und Verweise, in der Form #0054a3.">
-            <Input id="farbe" autocomplete="off" placeholder={d.kunde.akzentfarbe} bind:value={f.akzentfarbe} />
+          <Feld id="farbe" titel="Akzentfarbe" hinweis="Farbe der Knöpfe und Verweise. Im Farbfeld wählen oder als Code eintragen, z. B. #0054a3." fehler={farbfehler}>
+            <div class="flex items-center gap-2">
+              <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={wahlfarbe} oninput={(e) => (f.akzentfarbe = e.currentTarget.value)} />
+              <Input id="farbe" autocomplete="off" placeholder={d.kunde.akzentfarbe} bind:value={f.akzentfarbe} aria-invalid={farbfehler ? 'true' : undefined} />
+            </div>
           </Feld>
           <Feld id="ueberschrift" titel="Überschrift">
             <Input id="ueberschrift" autocomplete="off" placeholder={d.texte.ueberschrift} bind:value={f.ueberschrift} />
@@ -127,7 +133,7 @@
             <Feld id="knopf" titel="Knopf">
               <Input id="knopf" autocomplete="off" placeholder={d.texte.knopf} bind:value={f.knopf} />
             </Feld>
-            <Feld id="thema" titel="Thema" hinweis="Wozu die Einwilligung gilt, z. B. „Neuigkeiten aus dem Verein“.">
+            <Feld id="thema" titel="Thema" hinweis={`Steht nicht auf der Anmeldeseite, sondern nach der Bestätigung (Seite und Willkommens-Mail): „… erhalten Sie unseren Newsletter mit ${f.thema.trim() || d.texte.thema || '…'}.“`}>
               <Input id="thema" autocomplete="off" placeholder={d.texte.thema} bind:value={f.thema} />
             </Feld>
           </div>
