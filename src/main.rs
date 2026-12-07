@@ -25,11 +25,7 @@ type Fehler = Box<dyn std::error::Error>;
 
 fn versand_settings(cfg: &Config) -> versand::Settings {
     versand::Settings {
-        max_attempts: cfg.sending.max_attempts,
         public_url: cfg.public_url.clone(),
-        report_to: newsletter::mcp::adressliste(
-            &std::env::var("NEWSLETTER_REPORT_TO").unwrap_or_default(),
-        ),
     }
 }
 
@@ -61,6 +57,13 @@ async fn env_uebernehmen(cfg: &Config, store: &Store) -> Result<(), Fehler> {
     } else if cfg.website.is_some() {
         tracing::info!(
             "Website-Schlüssel aus der Umgebung gelten nicht mehr: geändert wird unter „Einstellungen“"
+        );
+    }
+    let neu = newsletter::mandanten::startwerte_uebernehmen(store, &cfg.startwerte).await?;
+    if !neu.is_empty() {
+        tracing::info!(
+            "Aus der Umgebung übernommen: {}; ab jetzt gilt die Verwaltung unter „Einstellungen“",
+            neu.join(", ")
         );
     }
     match newsletter::mailserver::env_uebernehmen(
@@ -144,16 +147,11 @@ async fn run() -> Result<(), Fehler> {
         store.clone(),
         mailer.clone(),
         versand_settings(&cfg),
-        std::time::Duration::from_millis(cfg.sending.poll_ms),
     );
+    // Ob der Assistent arbeiten darf, schaltet je Kunde die Verwaltung.
     let mcp = cfg
-        .mcp_http
-        .then(|| mcp_server(&cfg, store.clone(), mailer.clone()))
-        .transpose()?
-        .map(Arc::new);
-    if mcp.is_some() {
-        tracing::info!("MCP-Endpunkt: {}/mcp (OAuth)", cfg.public_url);
-    }
+        .mcp_moeglich
+        .then(|| Arc::new(mcp_server(&cfg, store.clone(), mailer.clone())));
     match &cfg.passkey {
         Some(rp) => tracing::info!("Passkeys für {} (Ursprung {})", rp.id, rp.origin),
         None => tracing::warn!(
@@ -165,10 +163,7 @@ async fn run() -> Result<(), Fehler> {
         store,
         mailer,
         public_url: cfg.public_url.clone(),
-        consent_version: cfg.consent_version.clone(),
         schluessel: cfg.schluessel.clone(),
-        accent_color: cfg.accent_color.clone(),
-        texts: cfg.texts.clone(),
         trusted_proxies: cfg.trusted_proxies.clone(),
         signup_limit: 5,
         mail_limit_per_hour: 200,
@@ -321,21 +316,15 @@ fn mcp_server(
     cfg: &Config,
     store: Store,
     mailer: Arc<dyn newsletter::mailer::Mailer>,
-) -> Result<newsletter::mcp::Server, Fehler> {
-    Ok(newsletter::mcp::Server {
+) -> newsletter::mcp::Server {
+    newsletter::mcp::Server {
         store,
         mailer,
         settings: versand_settings(cfg),
-        pruefadressen: newsletter::mcp::adressliste(
-            &std::env::var("NEWSLETTER_MCP_TEST_ADDRESSES").unwrap_or_default(),
-        ),
         import_dir: std::env::var_os("NEWSLETTER_MCP_IMPORT_DIR")
             .filter(|v| !v.is_empty())
             .map(Into::into),
-        foto_quellen: newsletter::fotos::quellen(
-            &std::env::var("NEWSLETTER_FOTO_QUELLEN").unwrap_or_default(),
-        )?,
-    })
+    }
 }
 
 /// Unterkommando `mcp`: dieselben Werkzeuge über stdio, nur für lokale Tests (im Betrieb `/mcp`).
@@ -346,7 +335,7 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
         cfg,
         store,
         Arc::new(SmtpMailer::new(cfg.schluessel.clone())),
-    )?;
+    );
     server
         .run(
             tokio::io::BufReader::new(tokio::io::stdin()),

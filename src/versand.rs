@@ -60,14 +60,11 @@ pub fn stale_after() -> Duration {
     Duration::minutes(10)
 }
 
-/// Einstellungen des Versands (Absender und Grenzen kommen vom Mailserver des Newsletters).
+/// Einstellungen des Versands. Absender und Grenzen kommen vom Mailserver des Newsletters, Versuche und
+/// Rückmeldung vom Kunden (Verwaltung, „Einstellungen“).
 #[derive(Debug, Clone)]
 pub struct Settings {
-    /// Höchstzahl der Versuche je Sendung bei vorübergehenden Fehlern.
-    pub max_attempts: u32,
     pub public_url: String,
-    /// Empfänger der Rückmeldung, sobald ein Newsletter fertig verschickt ist.
-    pub report_to: Vec<String>,
 }
 
 /// Endgültig fehlgeschlagene Sendung.
@@ -869,7 +866,12 @@ async fn pass(
                 )
                 .bind(millis(now))
             }
-            Err(SendError::Temporary(e)) if attempt < s.max_attempts => {
+            Err(SendError::Temporary(e))
+                if attempt
+                    < kunden
+                        .get(&campaign.mandant_id)
+                        .map_or(crate::mandanten::VERSUCHE, |k| k.versuche()) =>
+            {
                 tracing::warn!("Versand an Kontakt {kid}, Versuch {attempt}: {e}");
                 sqlx::query(
                     "UPDATE deliveries SET status = 'pending', locked_at = NULL, next_attempt_at = ?, \
@@ -916,7 +918,7 @@ async fn pass(
         };
         let an = kunden
             .get(&mandant)
-            .map_or_else(Vec::new, |k| k.rueckmeldung(&s.report_to));
+            .map_or_else(Vec::new, |k| k.rueckmeldung());
         for to in &an {
             if let Err(e) = mailer
                 .send(&ms, report_mail(&ms.absender_name, to, &c, &bericht))
@@ -929,12 +931,11 @@ async fn pass(
     Ok(sent)
 }
 
-/// Startet den Versand im Hintergrund: alle `poll` ein Durchlauf.
+/// Startet den Versand im Hintergrund; der Abstand der Durchläufe steht in der Verwaltung (Versandtakt).
 pub fn spawn(
     store: Store,
     mailer: std::sync::Arc<dyn Mailer>,
     s: Settings,
-    poll: std::time::Duration,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         // Unbenutzte Fotos aus dem Chat räumt derselbe Hintergrundlauf stündlich auf.
@@ -950,7 +951,10 @@ pub fn spawn(
                     tracing::error!("Fotos aufräumen: {e}");
                 }
             }
-            tokio::time::sleep(poll).await;
+            let takt = crate::mandanten::takt_ms(&store)
+                .await
+                .unwrap_or(crate::mandanten::TAKT_MS);
+            tokio::time::sleep(std::time::Duration::from_millis(takt.into())).await;
         }
     })
 }

@@ -48,20 +48,19 @@ pub struct Config {
     pub database_url: String,
     /// Öffentliche Basisadresse für Links in Mails, ohne abschließenden Schrägstrich.
     pub public_url: String,
-    pub consent_version: String,
-    /// Akzentfarbe als `#rrggbb`.
-    pub accent_color: String,
     /// Proxys, deren `X-Forwarded-For` zählt; leer = keinem Header trauen.
     pub trusted_proxies: crate::proxy::TrustedProxies,
-    pub texts: Texts,
     /// Schlüssel für die Passwörter der Mailserver (`NEWSLETTER_ENCRYPTION_KEY`, Pflicht).
     pub schluessel: crate::schluessel::Schluessel,
     /// Bisherige Werte `SMTP_*`, `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_SEND_PER_*`: nur noch Quelle der einmaligen
     /// Übernahme als erster Mailserver ([`crate::mailserver::env_uebernehmen`]); `None`, wenn `SMTP_FROM` fehlt.
     pub env_mailserver: Option<crate::mailserver::Eingabe>,
-    pub sending: Sending,
-    /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`).
-    pub mcp_http: bool,
+    /// Werte der Umgebung, die nur noch Startwert der Verwaltung sind: (Spalte in `mandanten`, geprüfter Wert),
+    /// siehe [`crate::mandanten::startwerte_uebernehmen`] und `docs/konzept/einstellungen.md`.
+    pub startwerte: Vec<(&'static str, String)>,
+    /// Gibt die öffentliche Adresse `/mcp` her (https bzw. localhost, ohne Pfad)? Ob der Assistent arbeiten darf,
+    /// schaltet die Verwaltung je Kunde.
+    pub mcp_moeglich: bool,
     /// Migrationen beim Start einspielen (`NEWSLETTER_MIGRATE_ON_START`, Standard `an`). Im Swarm `aus`:
     /// dort läuft `newsletter migrate` als Einmal-Job vor dem Ausrollen.
     pub migrate_on_start: bool,
@@ -75,15 +74,6 @@ pub struct Config {
     pub turnstile_url: String,
     /// Nur während eines Schlüsselwechsels: der bisherige Schlüssel (`NEWSLETTER_ENCRYPTION_KEY_OLD`).
     pub schluessel_alt: Option<crate::schluessel::Schluessel>,
-}
-
-/// Einstellungen des Newsletter-Versands (die Grenzen stehen je Mailserver in der Datenbank).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Sending {
-    /// Höchstzahl der Versuche je Empfänger bei vorübergehenden Fehlern.
-    pub max_attempts: u32,
-    /// Abstand der Versanddurchläufe in Millisekunden.
-    pub poll_ms: u64,
 }
 
 /// Geheimnisse, die statt als Variable auch aus einer Datei kommen dürfen (`<NAME>_FILE`, z. B. ein
@@ -156,26 +146,6 @@ impl Config {
             Ok(u) if matches!(u.scheme(), "http" | "https") && u.host_str().is_some() => {}
             _ => return Err(format!("NEWSLETTER_PUBLIC_URL ungültig: {public_url:?}")),
         }
-        let accent = val("NEWSLETTER_ACCENT_COLOR", "#0054a3").to_ascii_lowercase();
-        if crate::theme::parse_hex(&accent).is_none() {
-            return Err(format!(
-                "NEWSLETTER_ACCENT_COLOR ungültig (erwartet #rrggbb): {accent:?}"
-            ));
-        }
-        // Ausdrücklich leer gesetzte Pflichttexte sind ein Konfigurationsfehler, kein Standardwert.
-        let not_blank = |k: &str| match get(k) {
-            Some(v) if v.trim().is_empty() => Err(format!(
-                "{k} ist leer gesetzt; bitte einen Text eintragen oder die Variable weglassen"
-            )),
-            _ => Ok(()),
-        };
-        for k in [
-            "NEWSLETTER_SIGNUP_HEADING",
-            "NEWSLETTER_SIGNUP_INTRO",
-            "NEWSLETTER_SIGNUP_BUTTON",
-        ] {
-            not_blank(k)?;
-        }
         let text = |k: &str, def: &str, max: usize| -> Result<String, String> {
             let v = val(k, def).trim().to_string();
             if v.chars().any(char::is_control) {
@@ -185,13 +155,6 @@ impl Config {
                 return Err(format!("{k} ist länger als {max} Zeichen"));
             }
             Ok(v)
-        };
-        let d = Texts::default();
-        let texts = Texts {
-            heading: text("NEWSLETTER_SIGNUP_HEADING", &d.heading, MAX_TEXT)?,
-            intro: text("NEWSLETTER_SIGNUP_INTRO", &d.intro, MAX_TEXT)?,
-            button: text("NEWSLETTER_SIGNUP_BUTTON", &d.button, MAX_BUTTON)?,
-            topic: text("NEWSLETTER_TOPIC", &d.topic, MAX_TEXT)?,
         };
         let num = |k: &str, def: u64, min: u64, max: u64| -> Result<u64, String> {
             let raw = val(k, &def.to_string());
@@ -203,10 +166,51 @@ impl Config {
             }
         };
         let limit = |k: &str, def: u64| num(k, def, 0, 1_000_000).map(|n| n as u32);
-        let sending = Sending {
-            max_attempts: num("NEWSLETTER_SEND_MAX_ATTEMPTS", 4, 1, 20)? as u32,
-            poll_ms: num("NEWSLETTER_SEND_POLL_MS", 5000, 50, 3_600_000)?,
-        };
+        // Startwerte für die Verwaltung (docs/konzept/einstellungen.md): nur was gesetzt ist, geprüft wie früher.
+        let gesetzt = |k: &str| get(k).filter(|v| !v.trim().is_empty());
+        let mut startwerte: Vec<(&'static str, String)> = Vec::new();
+        if let Some(v) = gesetzt("NEWSLETTER_ACCENT_COLOR") {
+            let v = v.trim().to_ascii_lowercase();
+            if crate::theme::parse_hex(&v).is_none() {
+                return Err(format!(
+                    "NEWSLETTER_ACCENT_COLOR ungültig (erwartet #rrggbb): {v:?}"
+                ));
+            }
+            startwerte.push(("akzentfarbe", v));
+        }
+        for (k, spalte, max) in [
+            ("NEWSLETTER_SIGNUP_HEADING", "ueberschrift", MAX_TEXT),
+            ("NEWSLETTER_SIGNUP_INTRO", "einleitung", MAX_TEXT),
+            ("NEWSLETTER_SIGNUP_BUTTON", "knopf", MAX_BUTTON),
+            ("NEWSLETTER_TOPIC", "thema", MAX_TEXT),
+            ("NEWSLETTER_CONSENT_VERSION", "einwilligung_version", 64),
+        ] {
+            if gesetzt(k).is_some() {
+                startwerte.push((spalte, text(k, "", max)?));
+            }
+        }
+        for (k, spalte, min, max) in [
+            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "versuche", 1, 20),
+            ("NEWSLETTER_SEND_POLL_MS", "takt_ms", 50, 3_600_000),
+        ] {
+            if gesetzt(k).is_some() {
+                startwerte.push((spalte, num(k, 0, min, max)?.to_string()));
+            }
+        }
+        for (k, spalte) in [
+            ("NEWSLETTER_REPORT_TO", "rueckmeldung_an"),
+            ("NEWSLETTER_MCP_TEST_ADDRESSES", "pruefadressen"),
+        ] {
+            let a = crate::mcp::adressliste(&gesetzt(k).unwrap_or_default());
+            if !a.is_empty() {
+                startwerte.push((spalte, a.join(", ")));
+            }
+        }
+        let fotos = crate::fotos::quellen(&gesetzt("NEWSLETTER_FOTO_QUELLEN").unwrap_or_default())
+            .map_err(|e| format!("NEWSLETTER_FOTO_QUELLEN: {e}"))?;
+        if !fotos.is_empty() {
+            startwerte.push(("foto_quellen", fotos.join(", ")));
+        }
         if get("NEWSLETTER_TRUST_PROXY").is_some() {
             return Err("NEWSLETTER_TRUST_PROXY gibt es nicht mehr; bitte stattdessen NEWSLETTER_TRUSTED_PROXIES \
                         mit den Adressen oder Netzen der eigenen Proxys setzen (z. B. 10.0.0.0/8)"
@@ -224,25 +228,23 @@ impl Config {
                 ));
             }
         };
+        // Tokens gehen über diese Adresse: der Assistent nur mit https (http nur auf der eigenen Maschine).
+        let u = url::Url::parse(&public_url).expect("oben geprüft");
+        let lokal = matches!(
+            u.host(),
+            Some(url::Host::Domain("localhost"))
+                | Some(url::Host::Ipv4(std::net::Ipv4Addr::LOCALHOST))
+                | Some(url::Host::Ipv6(std::net::Ipv6Addr::LOCALHOST))
+        );
+        let mcp_moeglich =
+            (u.scheme() == "https" || lokal) && u.path() == "/" && u.query().is_none();
         if mcp_http {
-            // Tokens und Passwörter gehen über diese Adresse: nur https, http nur auf der eigenen Maschine.
-            let u = url::Url::parse(&public_url).expect("oben geprüft");
-            let lokal = matches!(
-                u.host(),
-                Some(url::Host::Domain("localhost"))
-                    | Some(url::Host::Ipv4(std::net::Ipv4Addr::LOCALHOST))
-                    | Some(url::Host::Ipv6(std::net::Ipv6Addr::LOCALHOST))
-            );
-            if u.scheme() != "https" && !lokal {
+            if !mcp_moeglich {
                 return Err(format!(
-                    "NEWSLETTER_MCP_HTTP=an braucht eine https-Adresse in NEWSLETTER_PUBLIC_URL: {public_url:?}"
+                    "NEWSLETTER_MCP_HTTP=an braucht NEWSLETTER_PUBLIC_URL mit https und ohne Pfad: {public_url:?}"
                 ));
             }
-            if u.path() != "/" || u.query().is_some() {
-                return Err(format!(
-                    "NEWSLETTER_MCP_HTTP=an braucht NEWSLETTER_PUBLIC_URL ohne Pfad: {public_url:?}"
-                ));
-            }
+            startwerte.push(("assistent", "1".into()));
         }
         let migrate_on_start = match val("NEWSLETTER_MIGRATE_ON_START", "an").trim() {
             "an" => true,
@@ -267,7 +269,6 @@ impl Config {
             Err(e) if rp_id.is_some() || rp_origin.is_some() => return Err(e),
             Err(_) => None,
         };
-        let gesetzt = |k: &str| get(k).filter(|v| !v.trim().is_empty());
         let website = match (
             gesetzt("NEWSLETTER_WEBSITE_KEY"),
             gesetzt("NEWSLETTER_TURNSTILE_SECRET"),
@@ -313,14 +314,11 @@ impl Config {
             listen: val("NEWSLETTER_LISTEN", "0.0.0.0:8080"),
             database_url,
             public_url,
-            consent_version: val("NEWSLETTER_CONSENT_VERSION", "2026-12"),
-            accent_color: accent,
             trusted_proxies,
-            texts,
             schluessel,
             env_mailserver,
-            sending,
-            mcp_http,
+            startwerte,
+            mcp_moeglich,
             migrate_on_start,
             passkey,
             website,
@@ -463,6 +461,13 @@ mod tests {
         ),
     ];
 
+    fn startwert<'a>(c: &'a Config, spalte: &str) -> Option<&'a str> {
+        c.startwerte
+            .iter()
+            .find(|(k, _)| *k == spalte)
+            .map(|(_, v)| v.as_str())
+    }
+
     fn ms(c: Config) -> crate::mailserver::Eingabe {
         c.env_mailserver.expect("SMTP_FROM gesetzt")
     }
@@ -510,11 +515,11 @@ mod tests {
             p.push(("NEWSLETTER_MCP_HTTP", wert));
             load(&p)
         };
-        assert!(!load(&MIN).unwrap().mcp_http);
-        assert!(mit("https://news.example.test", "an").unwrap().mcp_http);
-        assert!(mit("https://news.example.test/", "an").unwrap().mcp_http);
-        assert!(mit("http://localhost:8080", "an").unwrap().mcp_http);
-        assert!(!mit("http://news.example.test", "aus").unwrap().mcp_http);
+        assert!(startwert(&load(&MIN).unwrap(), "assistent").is_none());
+        assert!(mit("https://news.example.test", "an").unwrap().startwerte.iter().any(|(k, _)| *k == "assistent"));
+        assert!(mit("https://news.example.test/", "an").unwrap().startwerte.iter().any(|(k, _)| *k == "assistent"));
+        assert!(mit("http://localhost:8080", "an").unwrap().startwerte.iter().any(|(k, _)| *k == "assistent"));
+        assert!(!mit("http://news.example.test", "aus").unwrap().startwerte.iter().any(|(k, _)| *k == "assistent"));
         let e = mit("http://news.example.test", "an").unwrap_err();
         assert!(e.contains("https"), "{e}");
         let e = mit("https://example.test/news", "an").unwrap_err();
@@ -557,8 +562,7 @@ mod tests {
         assert_eq!(c.listen, "0.0.0.0:8080");
         assert_eq!(c.database_url, "mysql://u:p@127.0.0.1:3306/nl");
         assert_eq!(c.public_url, "http://localhost:8080");
-        assert_eq!(c.consent_version, "2026-12");
-        assert_eq!(c.accent_color, "#0054a3");
+        assert!(c.startwerte.is_empty(), "{:?}", c.startwerte);
         assert_eq!(c.trusted_proxies, TrustedProxies::default());
         let m = ms(c);
         assert_eq!(m.host, "localhost");
@@ -591,8 +595,8 @@ mod tests {
         .unwrap();
         assert_eq!(c.listen, "127.0.0.1:9000");
         assert_eq!(c.public_url, "https://news.example.test");
-        assert_eq!(c.consent_version, "2027-01");
-        assert_eq!(c.accent_color, "#aa3300");
+        assert_eq!(startwert(&c, "einwilligung_version"), Some("2027-01"));
+        assert_eq!(startwert(&c, "akzentfarbe"), Some("#aa3300"));
         assert_eq!(
             c.trusted_proxies,
             TrustedProxies::parse("10.0.0.0/8,::1").unwrap()
@@ -610,19 +614,6 @@ mod tests {
     }
 
     #[test]
-    fn texte_standard() {
-        let t = load(&MIN).unwrap().texts;
-        assert_eq!(t.heading, "Newsletter");
-        assert_eq!(
-            t.intro,
-            "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein."
-        );
-        assert_eq!(t.button, "Anmelden");
-        assert_eq!(t.topic, "");
-        assert_eq!(t, Texts::default());
-    }
-
-    #[test]
     fn texte_ueberschreiben() {
         let mut p = MIN.to_vec();
         p.extend([
@@ -631,11 +622,15 @@ mod tests {
             ("NEWSLETTER_SIGNUP_BUTTON", "Eintragen"),
             ("NEWSLETTER_TOPIC", "Neuigkeiten aus dem Verein"),
         ]);
-        let t = load(&p).unwrap().texts;
-        assert_eq!(t.heading, "Neues aus dem Verein");
-        assert_eq!(t.intro, "Bleiben Sie auf dem Laufenden.");
-        assert_eq!(t.button, "Eintragen");
-        assert_eq!(t.topic, "Neuigkeiten aus dem Verein");
+        let c = load(&p).unwrap();
+        assert_eq!(startwert(&c, "ueberschrift"), Some("Neues aus dem Verein"));
+        assert_eq!(startwert(&c, "einleitung"), Some("Bleiben Sie auf dem Laufenden."));
+        assert_eq!(startwert(&c, "knopf"), Some("Eintragen"));
+        assert_eq!(startwert(&c, "thema"), Some("Neuigkeiten aus dem Verein"));
+        // Leer gesetzt (so reicht der Stack fehlende Werte durch): nichts zu übernehmen.
+        let mut leer = MIN.to_vec();
+        leer.push(("NEWSLETTER_SIGNUP_HEADING", " "));
+        assert!(load(&leer).unwrap().startwerte.is_empty());
     }
 
     #[test]
@@ -665,35 +660,13 @@ mod tests {
             ("NEWSLETTER_SIGNUP_INTRO", ok200.as_str()),
             ("NEWSLETTER_SIGNUP_BUTTON", ok40.as_str()),
         ]);
-        let t = load(&p).unwrap().texts;
-        assert_eq!(t.intro.chars().count(), 200);
-        assert_eq!(t.button.len(), 40);
-    }
-
-    #[test]
-    fn ausdruecklich_leere_texte_sind_ein_fehler() {
-        for k in [
-            "NEWSLETTER_SIGNUP_HEADING",
-            "NEWSLETTER_SIGNUP_INTRO",
-            "NEWSLETTER_SIGNUP_BUTTON",
-        ] {
-            for v in ["", "   "] {
-                let mut p = MIN.to_vec();
-                p.push((k, v));
-                let e = load(&p).expect_err(&format!("{k}={v:?} akzeptiert"));
-                assert!(e.contains(k) && e.contains("leer"), "{k}: {e}");
-            }
-        }
-        // Das Thema darf leer sein.
-        let mut p = MIN.to_vec();
-        p.push(("NEWSLETTER_TOPIC", " "));
-        assert_eq!(load(&p).unwrap().texts.topic, "");
+        let c = load(&p).unwrap();
+        assert_eq!(startwert(&c, "einleitung").unwrap().chars().count(), 200);
+        assert_eq!(startwert(&c, "knopf").unwrap().len(), 40);
     }
 
     #[test]
     fn versand_standard_und_eigene_werte() {
-        let c = load(&MIN).unwrap();
-        assert_eq!((c.sending.max_attempts, c.sending.poll_ms), (4, 5000));
         let mut p = MIN.to_vec();
         p.extend([
             ("NEWSLETTER_SEND_PER_MINUTE", "0"),
@@ -703,7 +676,10 @@ mod tests {
             ("NEWSLETTER_SEND_POLL_MS", "200"),
         ]);
         let c = load(&p).unwrap();
-        assert_eq!((c.sending.max_attempts, c.sending.poll_ms), (2, 200));
+        assert_eq!(
+            (startwert(&c, "versuche"), startwert(&c, "takt_ms")),
+            (Some("2"), Some("200"))
+        );
         let m = ms(c);
         assert_eq!((m.pro_minute, m.pro_stunde, m.pro_tag), (0, 100, 0));
         for (k, val) in [

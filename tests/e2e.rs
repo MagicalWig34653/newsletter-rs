@@ -426,56 +426,6 @@ async fn e_neuer_abmeldelink_per_mail() {
     assert_eq!(found["messages_count"], 0, "{found}");
 }
 
-#[tokio::test]
-async fn f_leere_texte_verhindern_den_start() {
-    for k in [
-        "NEWSLETTER_SIGNUP_HEADING",
-        "NEWSLETTER_SIGNUP_INTRO",
-        "NEWSLETTER_SIGNUP_BUTTON",
-    ] {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_newsletter"));
-        cmd.env_clear()
-            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{}", free_port()))
-            .env("DATABASE_URL", "mysql://u:p@127.0.0.1:1/nl")
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env(k, " ");
-        let mut child = Proc(
-            cmd.stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .expect("Programm starten"),
-        );
-        let mut st = None;
-        for _ in 0..600 {
-            if let Some(s) = child.0.try_wait().unwrap() {
-                st = Some(s);
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        let st = st.unwrap_or_else(|| panic!("{k} leer: Programm läuft weiter"));
-        assert!(!st.success(), "{k} leer: Exit-Code {st}");
-        let mut out = String::new();
-        use std::io::Read;
-        child
-            .0
-            .stdout
-            .take()
-            .unwrap()
-            .read_to_string(&mut out)
-            .unwrap();
-        child
-            .0
-            .stderr
-            .take()
-            .unwrap()
-            .read_to_string(&mut out)
-            .unwrap();
-        assert!(out.contains(k) && out.contains("leer"), "{k}: {out}");
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Versand
 
@@ -3828,4 +3778,102 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     );
     assert_eq!(danach.kunde_von(&spaeter).await, verein);
     danach.mail_id(&spaeter, "Bitte bestätigen Sie").await;
+}
+
+/// Karte 322ED949: alter Konfigurationsstand mit allen früheren Werten. Beim ersten Start stehen sie in der
+/// Verwaltung, danach zählt nur noch die Datenbank.
+#[tokio::test]
+async fn es_alter_konfigurationsstand_wird_einmal_uebernommen() {
+    let alt = [
+        ("NEWSLETTER_ACCENT_COLOR", "#aa3300"),
+        ("NEWSLETTER_SIGNUP_HEADING", "Neues aus dem Verein"),
+        ("NEWSLETTER_SIGNUP_INTRO", "Bleiben Sie dabei."),
+        ("NEWSLETTER_SIGNUP_BUTTON", "Eintragen"),
+        ("NEWSLETTER_TOPIC", "Vereinsneuigkeiten"),
+        ("NEWSLETTER_REPORT_TO", "bericht@example.test"),
+        ("NEWSLETTER_MCP_TEST_ADDRESSES", "pruefer@example.test"),
+        ("NEWSLETTER_SEND_MAX_ATTEMPTS", "7"),
+        ("NEWSLETTER_FOTO_QUELLEN", "https://files.example.test"),
+        ("NEWSLETTER_MCP_HTTP", "an"),
+    ];
+    type Zeile = (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<u32>,
+        Option<String>,
+        Option<bool>,
+        Option<u32>,
+    );
+    async fn zeile(app: &App) -> Zeile {
+        sqlx::query_as(
+            "SELECT ueberschrift, rueckmeldung_an, pruefadressen, einwilligung_version, foto_quellen, versuche, \
+             akzentfarbe, assistent, takt_ms FROM mandanten WHERE id = 1",
+        )
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap()
+    }
+    let app = start_lokal(&alt).await;
+    let erwartet: Zeile = (
+        Some("Neues aus dem Verein".into()),
+        Some("bericht@example.test".into()),
+        Some("pruefer@example.test".into()),
+        Some("e2e-1".into()),
+        Some("https://files.example.test".into()),
+        Some(7),
+        Some("#aa3300".into()),
+        Some(true),
+        Some(100),
+    );
+    assert_eq!(zeile(&app).await, erwartet);
+    let v: Value = app.get("/api/einstellungen").await.json().await.unwrap();
+    assert_eq!(v["knopf"], "Eintragen", "{v}");
+    assert_eq!(app.get("/.well-known/oauth-protected-resource/mcp").await.status(), 200);
+
+    // Neustart mit anderen Werten: nichts ändert sich.
+    let db = app.db.clone();
+    drop(app);
+    let app = start_auf(
+        Some(db.clone()),
+        None,
+        &[
+            ("NEWSLETTER_SIGNUP_HEADING", "Ganz anders"),
+            ("NEWSLETTER_REPORT_TO", "anders@example.test"),
+            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "2"),
+            ("NEWSLETTER_CONSENT_VERSION", "anders"),
+        ],
+        "localhost",
+    )
+    .await;
+    assert_eq!(zeile(&app).await, erwartet);
+    let v: Value = app.get("/api/einstellungen").await.json().await.unwrap();
+    assert_eq!(v["ueberschrift"], "Neues aus dem Verein", "{v}");
+
+    // In der Verwaltung ausgeschaltet bzw. geleert: die alte Umgebung füllt nichts wieder auf.
+    newsletter::mandanten::angaben_setzen(
+        &app.store,
+        &newsletter::mandanten::Angaben {
+            ueberschrift: Some(String::new()),
+            assistent: Some("aus".into()),
+            ..Default::default()
+        },
+        &newsletter::schluessel::test_schluessel(),
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        app.get("/.well-known/oauth-protected-resource/mcp").await.status(),
+        404,
+        "Assistent bei keinem Kunden an"
+    );
+    drop(app);
+    let app = start_auf(Some(db), None, &alt, "localhost").await;
+    let v: Value = app.get("/api/einstellungen").await.json().await.unwrap();
+    assert_eq!(v["ueberschrift"], "Newsletter", "{v}");
+    assert_eq!(app.get("/.well-known/oauth-protected-resource/mcp").await.status(), 404);
 }

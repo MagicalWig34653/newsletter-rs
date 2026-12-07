@@ -57,12 +57,8 @@ pub struct Server {
     pub store: Store,
     pub mailer: Arc<dyn Mailer>,
     pub settings: versand::Settings,
-    /// Erlaubte Empfänger von Test-Mails (klein geschrieben).
-    pub pruefadressen: Vec<String>,
     /// Ordner, aus dem importiert werden darf.
     pub import_dir: Option<PathBuf>,
-    /// Ursprünge, von denen `foto_uebernehmen` Fotos laden darf (leer = aus).
-    pub foto_quellen: Vec<String>,
 }
 
 /// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
@@ -122,6 +118,7 @@ impl Server {
         };
         let recht = scope(werkzeug).unwrap_or("assistent.lesen");
         let mut erlaubt = Vec::new();
+        let mut ausgeschaltet = false;
         for (id, _) in crate::benutzer::mandanten_von(&self.store, user)
             .await
             .map_err(db)?
@@ -130,13 +127,28 @@ impl Server {
                 .await
                 .map_err(db)?;
             if rechte.iter().any(|r| r == recht) {
-                erlaubt.extend(alle.iter().find(|m| m.id == id).cloned());
+                match alle.iter().find(|m| m.id == id) {
+                    Some(m) if m.assistent() => erlaubt.push(m.clone()),
+                    Some(_) => ausgeschaltet = true,
+                    None => {}
+                }
             }
+        }
+        if erlaubt.is_empty() && ausgeschaltet {
+            return Err(
+                "Der Assistent ist ausgeschaltet. Einschalten in der Verwaltung unter „Einstellungen“."
+                    .into(),
+            );
         }
         Ok(erlaubt)
     }
 
-    /// Derselbe Server, beschränkt auf den gewählten Kunden: dessen Daten, Prüfadressen und Rückmeldung.
+    /// Die Angaben des Kunden dieses Servers (Prüfadressen, Rückmeldung, Foto-Quellen).
+    async fn angaben(&self) -> Result<Mandant, String> {
+        self.store.kunde().await.map_err(|e| e.to_string())
+    }
+
+    /// Derselbe Server, beschränkt auf den gewählten Kunden.
     async fn fuer_kunden(
         &self,
         user: Option<u64>,
@@ -180,13 +192,8 @@ impl Server {
         Ok(Server {
             store: self.store.fuer(m.id),
             mailer: self.mailer.clone(),
-            settings: versand::Settings {
-                report_to: m.rueckmeldung(&self.settings.report_to),
-                ..self.settings.clone()
-            },
-            pruefadressen: m.pruefadressen(&self.pruefadressen),
+            settings: self.settings.clone(),
             import_dir: self.import_dir.clone(),
-            foto_quellen: self.foto_quellen.clone(),
         })
     }
 
@@ -303,7 +310,8 @@ impl Server {
 
     async fn test_mail(&self, a: &Value) -> Ergebnis {
         let id = nummer(a, "id")?;
-        if self.pruefadressen.is_empty() {
+        let pruefadressen = self.angaben().await?.pruefadressen();
+        if pruefadressen.is_empty() {
             return Err(
                 "Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen, beim ersten \
                  Kunden auch NEWSLETTER_MCP_TEST_ADDRESSES)."
@@ -314,12 +322,12 @@ impl Server {
         // Person nicht danach fragen müssen.
         let adresse = match a.get("adresse").and_then(Value::as_str).map(str::trim) {
             Some(x) if !x.is_empty() => x,
-            _ => self.pruefadressen[0].as_str(),
+            _ => pruefadressen[0].as_str(),
         };
-        if !self.pruefadressen.contains(&adresse.to_lowercase()) {
+        if !pruefadressen.contains(&adresse.to_lowercase()) {
             return Err(format!(
                 "{adresse} ist keine eingetragene Prüfadresse. Test-Mails gehen nur an: {}",
-                self.pruefadressen.join(", ")
+                pruefadressen.join(", ")
             ));
         }
         let (c, n) = versand::send_test(&self.store, &*self.mailer, &self.settings, id, adresse)
@@ -356,13 +364,14 @@ impl Server {
             .approve_tested_campaign(id, code, chrono::Utc::now())
             .await
             .map_err(|e| meldung(e, id))?;
-        let danach = if self.settings.report_to.is_empty() {
+        let report_to = self.angaben().await?.rueckmeldung();
+        let danach = if report_to.is_empty() {
             "Eine Rückmeldung per Mail ist nicht eingerichtet; ob alles raus ist, zeigt bericht."
                 .to_string()
         } else {
             format!(
                 "Ist alles verschickt, kommt automatisch eine Rückmeldung per Mail an {}.",
-                self.settings.report_to.join(", ")
+                report_to.join(", ")
             )
         };
         Ok((
@@ -461,7 +470,8 @@ impl Server {
     }
 
     async fn foto(&self, a: &Value) -> Ergebnis {
-        if self.foto_quellen.is_empty() {
+        let foto_quellen = self.angaben().await?.foto_quellen();
+        if foto_quellen.is_empty() {
             return Err("Fotos aus dem Chat zu übernehmen ist nicht eingerichtet. Bitte die Person um einen \
                         Link auf ein öffentlich erreichbares Bild oder lass das Foto weg."
                 .into());
@@ -477,7 +487,7 @@ impl Server {
             ));
         }
         let (token, f) =
-            crate::fotos::uebernehmen(&self.store, link, &self.foto_quellen, chrono::Utc::now())
+            crate::fotos::uebernehmen(&self.store, link, &foto_quellen, chrono::Utc::now())
                 .await?;
         let url = crate::fotos::link(&self.settings.public_url, &token);
         let html = crate::fotos::html(&url, beschreibung, f.breite, f.hoehe);

@@ -31,11 +31,9 @@ pub fn quellen(liste: &str) -> Result<Vec<String>, String> {
         .map(str::trim)
         .filter(|q| !q.is_empty())
         .map(|q| {
-            let u = url::Url::parse(q).map_err(|e| format!("NEWSLETTER_FOTO_QUELLEN: {q}: {e}"))?;
+            let u = url::Url::parse(q).map_err(|e| format!("Foto-Quellen: {q} ist keine Web-Adresse ({e})"))?;
             if !matches!(u.scheme(), "https" | "http") || u.host().is_none() {
-                return Err(format!(
-                    "NEWSLETTER_FOTO_QUELLEN: {q} ist keine Web-Adresse"
-                ));
+                return Err(format!("Foto-Quellen: {q} ist keine Web-Adresse"));
             }
             Ok(u.origin().ascii_serialization())
         })

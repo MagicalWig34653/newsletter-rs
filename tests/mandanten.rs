@@ -9,7 +9,6 @@ use axum::http::{Request, StatusCode};
 use chrono::Utc;
 use http_body_util::BodyExt;
 use newsletter::benutzer;
-use newsletter::config::Texts;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::mailserver::{Mailserver, test_eingabe};
 use newsletter::passkey::Rp;
@@ -118,10 +117,7 @@ async fn env() -> Env {
         store: st.clone(),
         mailer: mail.clone(),
         public_url: PUBLIC.into(),
-        consent_version: "2026-12".into(),
         schluessel: test_schluessel(),
-        accent_color: "#0054a3".into(),
-        texts: Texts::default(),
         trusted_proxies: TrustedProxies::parse("").unwrap(),
         signup_limit: 1000,
         mail_limit_per_hour: 1000,
@@ -136,9 +132,7 @@ async fn env() -> Env {
 
 fn settings() -> Settings {
     Settings {
-        max_attempts: 3,
         public_url: PUBLIC.into(),
-        report_to: vec!["rueckmeldung@example.test".into()],
     }
 }
 
@@ -882,6 +876,120 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     );
 }
 
+/// Karte 322ED949: Einwilligungsstand, Versuche, Assistent je Kunde; Foto-Quellen und Takt nur Superadmins.
+#[tokio::test]
+async fn es_einstellungen_je_kunde_mit_vorgaben() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let m2 = e.kunde(&chef, "Beispielverein").await;
+    let zwei = chef.bei(m2);
+    let v = e.get(Some(&zwei), "/verwaltung/api/einstellungen").await.ok();
+    assert_eq!(v["einwilligung_version"], "2026-12", "{v}");
+    assert_eq!(v["versuche"], 4);
+    assert_eq!(v["assistent"], false);
+    assert_eq!(v["server"]["takt_sekunden"], 5.0);
+
+    e.post(
+        Some(&zwei),
+        "/verwaltung/api/einstellungen",
+        json!({"einwilligung_version": "2027-01", "versuche": "2", "assistent": "an",
+               "foto_quellen": "https://files.example.test/", "takt_sekunden": "30"}),
+    )
+    .await
+    .ok();
+    let v = e.get(Some(&zwei), "/verwaltung/api/einstellungen").await.ok();
+    assert_eq!(v["einwilligung_version"], "2027-01", "{v}");
+    assert_eq!(v["versuche"], 2);
+    assert_eq!(v["assistent"], true);
+    assert_eq!(v["eigene"]["foto_quellen"], "https://files.example.test");
+    assert_eq!(v["server"]["takt_sekunden"], 30.0);
+    // Der erste Kunde behält seine Vorgaben; der Takt gilt für den ganzen Server.
+    let v = e.get(Some(&chef), "/verwaltung/api/einstellungen").await.ok();
+    assert_eq!(v["einwilligung_version"], "2026-12");
+    assert_eq!(v["versuche"], 4);
+    assert_eq!(v["server"]["takt_sekunden"], 30.0);
+
+    // Der Einwilligungsstand steht bei jeder Anmeldung dieses Kunden.
+    e.mailserver(&zwei, "verein@example.test", "Beispielverein")
+        .await;
+    let r = e
+        .post(
+            None,
+            "/api/anmelden",
+            json!({"email": "neu@example.test", "einwilligung": true, "kunde": "beispielverein"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let stand: String = sqlx::query_scalar(
+        "SELECT request_consent_version FROM contacts WHERE email = 'neu@example.test'",
+    )
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(stand, "2027-01");
+
+    // Unsinn wird verständlich abgelehnt.
+    for (feld, wert) in [
+        ("versuche", "0"),
+        ("versuche", "21"),
+        ("assistent", "vielleicht"),
+        ("foto_quellen", "ftp://x"),
+        ("takt_sekunden", "0"),
+    ] {
+        let r = e
+            .post(
+                Some(&zwei),
+                "/verwaltung/api/einstellungen",
+                json!({ (feld): wert }),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{feld}={wert}: {}", r.body);
+    }
+    // Leer: zurück zur Vorgabe.
+    e.post(
+        Some(&zwei),
+        "/verwaltung/api/einstellungen",
+        json!({"versuche": "", "einwilligung_version": "", "assistent": "aus"}),
+    )
+    .await
+    .ok();
+    let v = e.get(Some(&zwei), "/verwaltung/api/einstellungen").await.ok();
+    assert_eq!((&v["versuche"], &v["einwilligung_version"], &v["assistent"]),
+               (&json!(4), &json!("2026-12"), &json!(false)));
+
+    // Ein Verwalter des Kunden ohne Superadmin darf Foto-Quellen und Takt nicht setzen (Server-Sache).
+    let (uid, _) = benutzer::anlegen(
+        &e.st,
+        "kundenchefin@example.test",
+        "Kundenchefin",
+        &["Verwaltung"],
+        None,
+        benutzer::link_ttl(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let u = e.sitzung(uid).await;
+    for inhalt in [
+        json!({"foto_quellen": "http://intern.example.test"}),
+        json!({"takt_sekunden": "1"}),
+    ] {
+        let r = e
+            .post(Some(&u), "/verwaltung/api/einstellungen", inhalt)
+            .await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    }
+    e.post(
+        Some(&u),
+        "/verwaltung/api/einstellungen",
+        json!({"versuche": "6"}),
+    )
+    .await
+    .ok();
+    let v = e.get(Some(&u), "/verwaltung/api/einstellungen").await.ok();
+    assert!(v["server"].is_null() && v["eigene"]["foto_quellen"].is_null(), "{v}");
+}
+
 /// Ein Werkzeugaufruf als dieser Benutzer: (Fehler?, Text).
 async fn werkzeug(
     s: &newsletter::mcp::Server,
@@ -912,15 +1020,35 @@ async fn assistent_arbeitet_je_kunde() {
     let zwei = chef.bei(m2);
     e.mailserver(&zwei, "verein@example.test", "Beispielverein")
         .await;
+    sqlx::query(
+        "UPDATE mandanten SET assistent = 1, pruefadressen = 'pruefung@example.test' WHERE id = 1",
+    )
+    .execute(e.st.pool())
+    .await
+    .unwrap();
     let s = newsletter::mcp::Server {
         store: e.st.clone(),
         mailer: e.mail.clone(),
         settings: settings(),
-        pruefadressen: vec!["pruefung@example.test".into()],
         import_dir: Some(std::env::temp_dir()),
-        foto_quellen: vec![],
     };
     let chef_id = Some(chef.id);
+    // Beim zweiten Kunden noch ausgeschaltet: dort geht nichts, beim ersten schon.
+    let (f, t) = werkzeug(
+        &s,
+        chef_id,
+        "newsletter_liste",
+        json!({"kunde": "Beispielverein"}),
+    )
+    .await;
+    assert!(f, "{t}");
+    e.post(
+        Some(&zwei),
+        "/verwaltung/api/einstellungen",
+        json!({"assistent": "an"}),
+    )
+    .await
+    .ok();
     // Mehrere Kunden: ohne Angabe fragt der Assistent nach.
     let (f, t) = werkzeug(&s, chef_id, "newsletter_liste", json!({})).await;
     assert!(f && t.contains("Beispielverein"), "{t}");

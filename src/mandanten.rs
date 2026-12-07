@@ -1,9 +1,8 @@
 //! Kunden (Mandanten, Konzept Mandanten Stufe 2): anlegen, umbenennen, eigene Angaben (Farbe, Texte,
 //! Rückmeldung, Website-Anbindung) und der Wechsel des Schlüssels, mit dem Geheimnisse in der Datenbank liegen.
 //!
-//! Der erste Kunde (`MANDANT`) ist der aus der Server-Konfiguration: solange bei ihm nichts eingetragen ist,
-//! gelten für ihn die Werte der Umgebung. Für alle anderen gelten sie nie, damit nichts von einem Kunden beim
-//! anderen landet.
+//! Alles hier steht in der Datenbank; leer heißt Vorgabe des Programms. Werte der Umgebung übernimmt
+//! [`startwerte_uebernehmen`] einmal zum ersten Kunden (`MANDANT`), danach zählt nur die Verwaltung.
 
 use crate::benutzer::protokollieren;
 use crate::config::{MAX_BUTTON, MAX_TEXT, Texts};
@@ -48,13 +47,28 @@ pub struct Mandant {
     pub website_schluessel: Option<String>,
     /// Verschlüsselt (`v1:…`).
     pub turnstile_secret: Option<String>,
+    /// Stand des Einwilligungstextes; wird mit jeder Anmeldung gespeichert.
+    pub einwilligung_version: Option<String>,
+    /// Zustellversuche je Mail bei vorübergehenden Fehlern.
+    pub versuche: Option<u32>,
+    /// Ursprünge, von denen der Assistent Fotos laden darf, durch Komma getrennt.
+    pub foto_quellen: Option<String>,
+    /// Darf der Assistent für diesen Kunden arbeiten?
+    pub assistent: Option<bool>,
 }
+
+/// Vorgaben, wenn in der Verwaltung nichts eingetragen ist.
+pub const FARBE: &str = "#0054a3";
+pub const EINWILLIGUNG: &str = "2026-12";
+pub const VERSUCHE: u32 = 4;
+pub const TAKT_MS: u32 = 5000;
 
 macro_rules! select_mandant {
     ($rest:literal) => {
         concat!(
             "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
-            "pruefadressen, website_schluessel, turnstile_secret FROM mandanten ",
+            "pruefadressen, website_schluessel, turnstile_secret, einwilligung_version, versuche, foto_quellen, ",
+            "assistent FROM mandanten ",
             $rest
         )
     };
@@ -78,13 +92,9 @@ impl Mandant {
         }
     }
 
-    /// Texte der Anmeldeseite: eigene Angaben, sonst beim ersten Kunden die der Server-Konfiguration.
-    pub fn texte(&self, aus_umgebung: &Texts) -> Texts {
-        let mut t = if self.id == MANDANT {
-            aus_umgebung.clone()
-        } else {
-            Texts::default()
-        };
+    /// Texte der Anmeldeseite: eigene Angaben, sonst die Vorgaben.
+    pub fn texte(&self) -> Texts {
+        let mut t = Texts::default();
         for (feld, eigen) in [
             (&mut t.heading, &self.ueberschrift),
             (&mut t.intro, &self.einleitung),
@@ -98,21 +108,101 @@ impl Mandant {
         t
     }
 
-    pub fn rueckmeldung(&self, aus_umgebung: &[String]) -> Vec<String> {
-        self.eigene_oder(&self.rueckmeldung_an, aus_umgebung)
+    pub fn farbe(&self) -> &str {
+        self.akzentfarbe.as_deref().unwrap_or(FARBE)
     }
 
-    pub fn pruefadressen(&self, aus_umgebung: &[String]) -> Vec<String> {
-        self.eigene_oder(&self.pruefadressen, aus_umgebung)
+    pub fn einwilligung(&self) -> &str {
+        self.einwilligung_version.as_deref().unwrap_or(EINWILLIGUNG)
     }
 
-    fn eigene_oder(&self, eigen: &Option<String>, aus_umgebung: &[String]) -> Vec<String> {
-        match eigen {
-            Some(e) => adressen(e),
-            None if self.id == MANDANT => aus_umgebung.to_vec(),
-            None => Vec::new(),
+    pub fn versuche(&self) -> u32 {
+        self.versuche.unwrap_or(VERSUCHE)
+    }
+
+    pub fn rueckmeldung(&self) -> Vec<String> {
+        adressen(self.rueckmeldung_an.as_deref().unwrap_or_default())
+    }
+
+    /// Erlaubte Empfänger von Test-Mails (klein geschrieben).
+    pub fn pruefadressen(&self) -> Vec<String> {
+        crate::mcp::adressliste(self.pruefadressen.as_deref().unwrap_or_default())
+    }
+
+    /// Leer: Fotos aus dem Chat sind aus.
+    pub fn foto_quellen(&self) -> Vec<String> {
+        adressen(self.foto_quellen.as_deref().unwrap_or_default())
+    }
+
+    pub fn assistent(&self) -> bool {
+        self.assistent == Some(true)
+    }
+}
+
+/// Ist der Assistent bei irgendeinem Kunden an? Sonst gibt es `/mcp` nicht.
+pub async fn assistent_irgendwo(st: &Store) -> Result<bool, StoreError> {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mandanten WHERE assistent = 1")
+        .fetch_one(st.pool())
+        .await?;
+    Ok(n > 0)
+}
+
+/// Abstand der Versanddurchläufe in Millisekunden (für den ganzen Server).
+pub async fn takt_ms(st: &Store) -> Result<u32, StoreError> {
+    let v: Option<u32> = sqlx::query_scalar("SELECT takt_ms FROM mandanten WHERE id = ?")
+        .bind(MANDANT)
+        .fetch_one(st.pool())
+        .await?;
+    Ok(v.unwrap_or(TAKT_MS))
+}
+
+/// Merkt sich, dass für diese Spalte die Umgebung nicht mehr gilt.
+async fn als_erledigt(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    mandant: u64,
+    spalte: &str,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE mandanten SET uebernommen = CONCAT(uebernommen, ',', ?) \
+         WHERE id = ? AND FIND_IN_SET(?, uebernommen) = 0",
+    )
+    .bind(spalte)
+    .bind(mandant)
+    .bind(spalte)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Übernimmt geprüfte Werte der Umgebung (`Config::startwerte`) je Spalte genau einmal zum ersten Kunden und
+/// überschreibt nie, was schon in der Verwaltung steht. Liefert die übernommenen Spalten.
+pub async fn startwerte_uebernehmen(
+    st: &Store,
+    werte: &[(&'static str, String)],
+) -> Result<Vec<&'static str>, StoreError> {
+    let mut tx = st.pool().begin().await?;
+    let erledigt: String =
+        sqlx::query_scalar("SELECT uebernommen FROM mandanten WHERE id = ? FOR UPDATE")
+            .bind(MANDANT)
+            .fetch_one(&mut *tx)
+            .await?;
+    let mut neu = Vec::new();
+    for (spalte, wert) in werte {
+        if erledigt.split(',').any(|e| e == *spalte) {
+            continue;
         }
+        // Die Spaltennamen sind Konstanten aus `config.rs`.
+        let q = format!("UPDATE mandanten SET {spalte} = COALESCE({spalte}, ?) WHERE id = ?");
+        sqlx::query(sqlx::AssertSqlSafe(q))
+            .bind(wert)
+            .bind(MANDANT)
+            .execute(&mut *tx)
+            .await?;
+        als_erledigt(&mut tx, MANDANT, spalte).await?;
+        neu.push(*spalte);
     }
+    tx.commit().await?;
+    Ok(neu)
 }
 
 /// Änderung der Angaben eines Kunden. `None`: bleibt; leer: zurück zur Vorgabe bzw. entfernen.
@@ -127,6 +217,14 @@ pub struct Angaben {
     pub pruefadressen: Option<String>,
     pub website_schluessel: Option<String>,
     pub turnstile_secret: Option<String>,
+    pub einwilligung_version: Option<String>,
+    pub versuche: Option<String>,
+    /// Nur Superadmins (das Programm ruft diese Adressen ab).
+    pub foto_quellen: Option<String>,
+    /// `an` oder `aus`.
+    pub assistent: Option<String>,
+    /// Nur Superadmins; gilt für den ganzen Server.
+    pub takt_sekunden: Option<String>,
 }
 
 impl Angaben {
@@ -171,6 +269,36 @@ impl Angaben {
                 return Err("Höchstens zehn Adressen.".into());
             }
             *v = gut.join(", ");
+        }
+        if let Some(v) = &mut self.einwilligung_version {
+            *v = v.trim().to_string();
+            if v.chars().count() > 64 || v.chars().any(char::is_control) {
+                return Err("Stand der Einwilligung: höchstens 64 Zeichen, z. B. 2026-12.".into());
+            }
+        }
+        if let Some(v) = &mut self.versuche {
+            *v = v.trim().to_string();
+            if !v.is_empty() && !matches!(v.parse::<u32>(), Ok(1..=20)) {
+                return Err("Zustellversuche: eine ganze Zahl von 1 bis 20.".into());
+            }
+        }
+        if let Some(v) = &mut self.takt_sekunden {
+            *v = v.trim().replace(',', ".");
+            if !v.is_empty() && !v.parse::<f64>().is_ok_and(|n| (0.05..=3600.0).contains(&n)) {
+                return Err("Versandtakt: Sekunden von 1 bis 3600.".into());
+            }
+        }
+        if let Some(v) = &mut self.assistent {
+            *v = v.trim().to_string();
+            if !matches!(v.as_str(), "" | "an" | "aus") {
+                return Err("Assistent: an oder aus.".into());
+            }
+        }
+        if let Some(v) = &mut self.foto_quellen {
+            *v = crate::fotos::quellen(v)?.join(", ");
+            if v.len() > 1000 {
+                return Err("Foto-Quellen: höchstens 1000 Zeichen.".into());
+            }
         }
         match &self.website_schluessel {
             Some(k) if !k.is_empty() && k.len() < crate::website::MIN_SCHLUESSEL => {
@@ -384,7 +512,7 @@ pub async fn angaben_setzen(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 9] = [
+    let spalten: [(&str, &str, Option<String>); 14] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
         ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
         ("einleitung", "Einleitung", a.einleitung.clone()),
@@ -402,6 +530,30 @@ pub async fn angaben_setzen(
             "Turnstile-Geheimnis",
             geheim(&a.turnstile_secret),
         ),
+        (
+            "einwilligung_version",
+            "Stand der Einwilligung",
+            a.einwilligung_version.clone(),
+        ),
+        ("versuche", "Zustellversuche", a.versuche.clone()),
+        ("foto_quellen", "Foto-Quellen", a.foto_quellen.clone()),
+        (
+            "assistent",
+            "Assistent",
+            a.assistent.as_deref().map(|v| match v {
+                "an" => "1".into(),
+                "aus" => "0".into(),
+                _ => String::new(),
+            }),
+        ),
+        (
+            "takt_ms",
+            "Versandtakt",
+            a.takt_sekunden.as_deref().map(|v| {
+                v.parse::<f64>()
+                    .map_or_else(|_| String::new(), |s| ((s * 1000.0).round() as u32).to_string())
+            }),
+        ),
     ];
     website_pruefen(st, a, s).await?;
     let mut tx = st.pool().begin().await?;
@@ -418,12 +570,19 @@ pub async fn angaben_setzen(
             .execute(&mut *tx)
             .await?;
         }
+        // Der Takt gilt für den ganzen Server und steht beim ersten Kunden.
+        let ziel = if spalte == "takt_ms" {
+            MANDANT
+        } else {
+            st.mandant()
+        };
         let q = format!("UPDATE mandanten SET {spalte} = NULLIF(?, '') WHERE id = ?");
         sqlx::query(sqlx::AssertSqlSafe(q))
             .bind(wert)
-            .bind(st.mandant())
+            .bind(ziel)
             .execute(&mut *tx)
             .await?;
+        als_erledigt(&mut tx, ziel, spalte).await?;
         geaendert.push(name);
     }
     protokollieren(
@@ -560,18 +719,13 @@ mod tests {
     }
 
     #[test]
-    fn umgebung_gilt_nur_beim_ersten_kunden() {
-        let aus = vec!["env@example.test".to_string()];
-        let erster = Mandant {
-            id: MANDANT,
-            ..Mandant::default()
-        };
-        let zweiter = Mandant {
-            id: 2,
-            ..Mandant::default()
-        };
-        assert_eq!(erster.rueckmeldung(&aus), aus);
-        assert!(zweiter.rueckmeldung(&aus).is_empty());
-        assert!(zweiter.pruefadressen(&aus).is_empty());
+    fn leer_heisst_vorgabe_bei_jedem_kunden() {
+        let m = Mandant::default();
+        assert_eq!(
+            (m.farbe(), m.einwilligung(), m.versuche(), m.assistent()),
+            (FARBE, EINWILLIGUNG, VERSUCHE, false)
+        );
+        assert!(m.rueckmeldung().is_empty() && m.pruefadressen().is_empty());
+        assert!(m.foto_quellen().is_empty());
     }
 }

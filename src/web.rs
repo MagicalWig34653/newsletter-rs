@@ -1,6 +1,5 @@
 //! HTTP: JSON-API für die Oberfläche, Auslieferung der Oberfläche, Ein-Klick-Abmeldung und Healthcheck.
 
-use crate::config::Texts;
 use crate::links;
 use crate::mailer::{self, Mailer};
 use crate::mailserver::Mailserver;
@@ -28,11 +27,8 @@ pub struct Options {
     pub store: Store,
     pub mailer: Arc<dyn Mailer>,
     pub public_url: String,
-    pub consent_version: String,
-    pub accent_color: String,
     /// Schlüssel der Mailserver-Passwörter (Verwaltung: Lesbarkeit prüfen, Passwort speichern).
     pub schluessel: crate::schluessel::Schluessel,
-    pub texts: Texts,
     /// Proxys, deren `X-Forwarded-For` zählt (Drosselung und Einwilligungsnachweis).
     pub trusted_proxies: crate::proxy::TrustedProxies,
     /// Anmeldungen je IP und Minute.
@@ -482,7 +478,7 @@ async fn kunden_thema_css(State(a): St, Path(kennung): Path<String>) -> Response
 
 async fn farbe_css(a: &App, kennung: &str) -> Response {
     let farbe = match a.kunde(kennung).await {
-        Ok(m) => m.akzentfarbe.unwrap_or_else(|| a.o.accent_color.clone()),
+        Ok(m) => m.farbe().to_string(),
         Err(r) => return r,
     };
     let mut r = crate::theme::css(&farbe).into_response();
@@ -506,12 +502,12 @@ async fn settings(State(a): St, Query(q): Query<KundeParam>) -> Response {
         Ok(m) => m,
         Err(r) => return r,
     };
-    let texte = m.texte(&a.o.texts);
+    let texte = m.texte();
     api(
         StatusCode::OK,
         json!({
             "absender": a.absender_name(m.id).await,
-            "akzentfarbe": m.akzentfarbe.as_ref().unwrap_or(&a.o.accent_color),
+            "akzentfarbe": m.farbe(),
             "ueberschrift": texte.heading,
             "einleitung": texte.intro,
             "knopf": texte.button,
@@ -721,7 +717,7 @@ async fn store_signup(
     let input = SignupInput {
         email,
         source,
-        consent_version: a.o.consent_version.clone(),
+        consent_version: kunde.einwilligung().to_string(),
         ip,
         now,
     };
@@ -944,7 +940,7 @@ async fn confirm(
     if let Some(ms) = a.standard_mailserver("Willkommens-Mail", kunde.id).await {
         let mail = mailer::welcome_mail(
             &ms.absender_name,
-            &kunde.texte(&a.o.texts).topic,
+            &kunde.texte().topic,
             &c,
             &kunde.basis(&a.o.public_url),
         );

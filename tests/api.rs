@@ -96,6 +96,17 @@ async fn env_opts(
     )
     .await
     .unwrap();
+    // Die Texte stehen beim Kunden in der Datenbank.
+    sqlx::query(
+        "UPDATE mandanten SET ueberschrift = ?, einleitung = ?, knopf = ?, thema = ? WHERE id = 1",
+    )
+    .bind(&texts.heading)
+    .bind(&texts.intro)
+    .bind(&texts.button)
+    .bind(&texts.topic)
+    .execute(st.pool())
+    .await
+    .unwrap();
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
         Utc.with_ymd_and_hms(2026, 12, 3, 10, 0, 0).unwrap(),
@@ -119,10 +130,7 @@ async fn env_opts(
         store: st.clone(),
         mailer: mail.clone(),
         public_url: PUBLIC.into(),
-        consent_version: "2026-12".into(),
         schluessel: newsletter::schluessel::test_schluessel(),
-        accent_color: "#0054a3".into(),
-        texts,
         trusted_proxies: TrustedProxies::parse(proxies).unwrap(),
         signup_limit,
         mail_limit_per_hour: mails_per_hour,
@@ -131,9 +139,7 @@ async fn env_opts(
         passkey: None,
         turnstile_url,
         versand: newsletter::versand::Settings {
-            max_attempts: 3,
             public_url: PUBLIC.into(),
-            report_to: vec![],
         },
     });
     Env { app, st, mail, now }

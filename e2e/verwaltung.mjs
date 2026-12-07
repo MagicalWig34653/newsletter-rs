@@ -417,6 +417,36 @@ await h1(p, 'Einstellungen');
 await p.getByText('Beispielpraxis').first().waitFor();
 assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerText()), 'keine Zugangsdaten');
 
+// Alles, was früher auf dem Server stand, steht hier (Karte 322ED949): speichern, neu laden, Wert da.
+const mcpMeta = () => p.evaluate(async () => (await fetch('/.well-known/oauth-protected-resource/mcp')).status);
+const speichern = async () => {
+  await p.getByRole('button', { name: 'Speichern' }).click();
+  await p.getByText('Gespeichert.').waitFor();
+};
+await p.getByLabel('Stand des Einwilligungstextes').fill('2027-01');
+await p.getByLabel('Zustellversuche je Mail').fill('6');
+await p.getByLabel('Versandtakt in Sekunden').fill('0.2');
+await p.getByLabel('Foto-Quellen').fill('https://files.example.test');
+const assistentAn = p.getByRole('checkbox', { name: /Assistent einschalten/ });
+await assistentAn.uncheck();
+await speichern();
+assert.equal(await mcpMeta(), 404, 'Assistent aus, aber /mcp antwortet');
+await p.reload();
+await h1(p, 'Einstellungen');
+assert.equal(await p.getByLabel('Stand des Einwilligungstextes').inputValue(), '2027-01');
+assert.equal(await p.getByLabel('Zustellversuche je Mail').inputValue(), '6');
+assert.equal(await p.getByLabel('Versandtakt in Sekunden').inputValue(), '0.2');
+assert.equal(await p.getByLabel('Foto-Quellen').inputValue(), 'https://files.example.test');
+assert.ok(!(await assistentAn.isChecked()));
+await assistentAn.check();
+// Falsche Eingabe: verständliche Meldung, nichts geht verloren.
+await p.getByLabel('Zustellversuche je Mail').fill('99');
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByText('Zustellversuche: eine ganze Zahl von 1 bis 20.').first().waitFor();
+await p.getByLabel('Zustellversuche je Mail').fill('');
+await speichern();
+assert.equal(await mcpMeta(), 200);
+
 // ---------------------------------------------------------------- Mailserver: anlegen, Test-Mail, Wahl im Newsletter
 await nav(p, 'Mailserver');
 await h1(p, 'Mailserver');

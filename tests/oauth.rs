@@ -9,7 +9,6 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use base64::Engine;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
-use newsletter::config::Texts;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::passkey::Rp;
 use newsletter::passkey::testgeraet::{self, Geraet};
@@ -91,34 +90,34 @@ async fn env_mit(mcp: bool) -> Env {
     )
     .await
     .unwrap();
+    // Assistent und Prüfadresse stehen beim Kunden in der Verwaltung.
+    sqlx::query(
+        "UPDATE mandanten SET assistent = 1, pruefadressen = 'pruefung@example.test' WHERE id = 1",
+    )
+    .execute(st.pool())
+    .await
+    .unwrap();
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
         Utc.with_ymd_and_hms(2026, 12, 4, 10, 0, 0).unwrap(),
     ));
     let n = now.clone();
     let settings = newsletter::versand::Settings {
-        max_attempts: 3,
         public_url: PUBLIC.into(),
-        report_to: vec![],
     };
     let server = mcp.then(|| {
         Arc::new(newsletter::mcp::Server {
             store: st.clone(),
             mailer: mail.clone(),
             settings: settings.clone(),
-            pruefadressen: vec!["pruefung@example.test".into()],
             import_dir: None,
-            foto_quellen: vec![],
         })
     });
     let app = router(Options {
         store: st.clone(),
         mailer: mail.clone(),
         public_url: PUBLIC.into(),
-        consent_version: "2026-12".into(),
         schluessel: newsletter::schluessel::test_schluessel(),
-        accent_color: "#0054a3".into(),
-        texts: Texts::default(),
         trusted_proxies: TrustedProxies::parse("").unwrap(),
         signup_limit: 1000,
         mail_limit_per_hour: 1000,

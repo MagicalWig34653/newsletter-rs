@@ -9,28 +9,41 @@
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
-  type Eigene = Record<'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'rueckmeldung_an' | 'pruefadressen', string | null>;
+  type Eigene = Record<'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'einwilligung_version' | 'versuche' | 'rueckmeldung_an' | 'pruefadressen', string | null>;
   type Daten = {
     absender: string;
     einwilligung_version: string;
     texte: { ueberschrift: string; einleitung: string; knopf: string; thema: string };
     versuche: number;
     rueckmeldung_an: number;
+    assistent: boolean;
+    assistent_moeglich: boolean;
+    assistent_adresse: string;
+    /** Nur für Superadmins: gilt für alle Kunden. */
+    server: { takt_sekunden: number } | null;
     kunde: { name: string; anmeldeseite: string; akzentfarbe: string; website: boolean; turnstile: boolean };
     /** Nur mit dem Recht, sie zu ändern. */
-    eigene?: Eigene;
+    eigene?: Eigene & { foto_quellen?: string | null };
   };
+  const LEER: Record<keyof Eigene, string> = { akzentfarbe: '', ueberschrift: '', einleitung: '', knopf: '', thema: '', einwilligung_version: '', versuche: '', rueckmeldung_an: '', pruefadressen: '' };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
   let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let laeuft = $state(false);
-  let f = $state<Record<keyof Eigene, string>>({ akzentfarbe: '', ueberschrift: '', einleitung: '', knopf: '', thema: '', rueckmeldung_an: '', pruefadressen: '' });
+  let f = $state({ ...LEER });
+  let assistent = $state(false);
+  let fotoQuellen = $state('');
+  let takt = $state('');
   let websiteSchluessel = $state('');
   let turnstile = $state('');
 
   // Das Auswahlfeld kennt nur #rrggbb; sonst zeigt es die geltende Farbe.
   const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
-  const farbfehler = $derived(meldung?.art === 'fehler' && meldung.text.startsWith('Akzentfarbe') ? meldung.text : null);
+  const feldfehler = (anfang: string) => (meldung?.art === 'fehler' && meldung.text.startsWith(anfang) ? meldung.text : null);
+  const farbfehler = $derived(feldfehler('Akzentfarbe'));
+  const versuchefehler = $derived(feldfehler('Zustellversuche'));
+  const taktfehler = $derived(feldfehler('Versandtakt'));
+  const fotofehler = $derived(feldfehler('Foto-Quellen'));
   const angebunden = $derived(!!d && d.kunde.website && d.kunde.turnstile);
 
   async function laden() {
@@ -40,7 +53,10 @@
       return;
     }
     d = r.daten;
-    for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
+    for (const k of Object.keys(LEER) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
+    assistent = r.daten.assistent;
+    fotoQuellen = r.daten.eigene?.foto_quellen ?? '';
+    takt = r.daten.server ? String(r.daten.server.takt_sekunden) : '';
     websiteSchluessel = '';
     turnstile = '';
   }
@@ -59,19 +75,24 @@
 
   function speichern(e: SubmitEvent) {
     e.preventDefault();
+    const inhalt: Record<string, string> = { ...f, assistent: assistent ? 'an' : 'aus' };
     // Geheimnisse nur mitschicken, wenn neu eingegeben: leer heißt hier „bleibt“.
-    const geheim: Record<string, string> = {};
-    if (websiteSchluessel.trim()) geheim.website_schluessel = websiteSchluessel.trim();
-    if (turnstile.trim()) geheim.turnstile_secret = turnstile.trim();
-    void senden({ ...f, ...geheim }, 'Gespeichert.');
+    if (websiteSchluessel.trim()) inhalt.website_schluessel = websiteSchluessel.trim();
+    if (turnstile.trim()) inhalt.turnstile_secret = turnstile.trim();
+    // Server-Angaben nur von Superadmins.
+    if (d?.server) {
+      inhalt.foto_quellen = fotoQuellen;
+      if (takt !== String(d.server.takt_sekunden)) inhalt.takt_sekunden = takt;
+    }
+    void senden(inhalt, 'Gespeichert.');
   }
 </script>
 
-<Kopf titel="Einstellungen" text={d ? `Anmeldeseite und Versand von ${d.kunde.name}. Zugangsdaten erscheinen hier nie.` : 'Anmeldeseite und Versand.'} />
+<Kopf titel="Einstellungen" text={d ? `Anmeldeseite, Versand und Assistent von ${d.kunde.name}. Zugangsdaten erscheinen hier nie.` : 'Anmeldeseite, Versand und Assistent.'} />
 
 <div class="mb-4">
   <Meldung art="info">
-    Absender, Postfach und Versandgrenzen stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a href={href('/mailserver')}>zu den Mailservern</a>{:else} unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}.
+    Absender, Postfach und Versandgrenzen (Mails je Minute, Stunde, Tag) stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a href={href('/mailserver')}>zu den Mailservern</a>{:else} unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}.
   </Meldung>
 </div>
 
@@ -80,42 +101,34 @@
 {:else if !d}
   <Laden />
 {:else}
-  <div class="grid gap-4 lg:grid-cols-2">
+  <div class="grid gap-4">
     <section class="rounded-xl border p-5" aria-labelledby="absender">
       <h2 id="absender" class="text-base">Absender und Anmeldeseite</h2>
-      <dl class="m-0 grid gap-x-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2 max-sm:[&>dd]:mb-2">
+      <dl class="m-0 grid gap-x-4 text-sm sm:grid-cols-[16rem_1fr] sm:gap-y-2 max-sm:[&>dd]:mb-2">
         <dt class="text-muted-foreground">Absender (Standard-Mailserver)</dt><dd class="m-0">{oderStrich(d.absender)}</dd>
         <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="m-0 break-all"><a href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a></dd>
-        <dt class="text-muted-foreground">Akzentfarbe</dt>
-        <dd class="m-0 flex items-center gap-2"><span class="inline-block size-4 rounded border" style:background-color={d.kunde.akzentfarbe} aria-hidden="true"></span><span>Farbcode {d.kunde.akzentfarbe}</span></dd>
-        <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0">{fassung(d.einwilligung_version)}<span class="block text-xs text-muted-foreground">Wird bei jeder Anmeldung als Nachweis gespeichert.</span></dd>
-      </dl>
-    </section>
-    <section class="rounded-xl border p-5" aria-labelledby="grenzen">
-      <h2 id="grenzen" class="text-base">Versand</h2>
-      <dl class="m-0 grid gap-x-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2 max-sm:[&>dd]:mb-2">
-        <dt class="text-muted-foreground">Zustellversuche je Mail</dt><dd class="m-0">{d.versuche}</dd>
-        <dt class="text-muted-foreground">Bericht per E-Mail nach dem Versand</dt><dd class="m-0">{d.rueckmeldung_an === 0 ? 'aus (Berichte stehen hier unter „Versände“)' : `an ${d.rueckmeldung_an} ${d.rueckmeldung_an === 1 ? 'Adresse' : 'Adressen'}`}</dd>
-        <dt class="text-muted-foreground">Anbindung der Website</dt><dd class="m-0">{angebunden ? 'eingerichtet' : 'nicht eingerichtet'}</dd>
-      </dl>
-    </section>
-
-    {#if !d.eigene}
-      <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="texte">
-        <h2 id="texte" class="text-base">Texte der Anmeldeseite</h2>
-        <dl class="m-0 grid gap-3 text-sm sm:grid-cols-[12rem_1fr]">
+        {#if !d.eigene}
+          <dt class="text-muted-foreground">Akzentfarbe</dt>
+          <dd class="m-0 flex items-center gap-2"><span class="inline-block size-4 rounded border" style:background-color={d.kunde.akzentfarbe} aria-hidden="true"></span><span>Farbcode {d.kunde.akzentfarbe}</span></dd>
           <dt class="text-muted-foreground">Überschrift</dt><dd class="m-0">{oderStrich(d.texte.ueberschrift)}</dd>
           <dt class="text-muted-foreground">Einleitung</dt><dd class="m-0 whitespace-pre-wrap">{oderStrich(d.texte.einleitung)}</dd>
           <dt class="text-muted-foreground">Knopf</dt><dd class="m-0">{oderStrich(d.texte.knopf)}</dd>
           <dt class="text-muted-foreground">Thema</dt><dd class="m-0">{oderStrich(d.texte.thema)}</dd>
-        </dl>
-      </section>
-    {:else}
-      <form class="grid gap-4 lg:col-span-2" onsubmit={speichern} novalidate>
+          <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0">{fassung(d.einwilligung_version)}</dd>
+          <dt class="text-muted-foreground">Zustellversuche je Mail</dt><dd class="m-0">{d.versuche}</dd>
+          <dt class="text-muted-foreground">Bericht nach dem Versand</dt><dd class="m-0">{d.rueckmeldung_an === 0 ? 'aus (Berichte stehen unter „Versände“)' : `an ${d.rueckmeldung_an} ${d.rueckmeldung_an === 1 ? 'Adresse' : 'Adressen'}`}</dd>
+          <dt class="text-muted-foreground">Assistent</dt><dd class="m-0">{d.assistent ? 'an' : 'aus'}</dd>
+          <dt class="text-muted-foreground">Anbindung der Website</dt><dd class="m-0">{angebunden ? 'eingerichtet' : 'nicht eingerichtet'}</dd>
+        {/if}
+      </dl>
+    </section>
+
+    {#if d.eigene}
+      <form class="grid gap-4" onsubmit={speichern} novalidate>
         <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="aendern">
           <div>
-            <h2 id="aendern" class="text-base">Anmeldeseite ändern</h2>
-            <p class="m-0 text-sm text-muted-foreground">Ein leeres Feld nimmt die Vorgabe.</p>
+            <h2 id="aendern" class="text-base">Anmeldeseite</h2>
+            <p class="m-0 text-sm text-muted-foreground">Ein leeres Feld nimmt die Vorgabe (grau im Feld).</p>
           </div>
           <Feld id="farbe" titel="Akzentfarbe" hinweis="Farbe der Knöpfe und Verweise. Im Farbfeld wählen oder als Code eintragen, z. B. #0054a3." fehler={farbfehler}>
             <div class="flex items-center gap-2">
@@ -137,22 +150,55 @@
               <Input id="thema" autocomplete="off" placeholder={d.texte.thema} bind:value={f.thema} />
             </Feld>
           </div>
+          <Feld id="einwilligung" titel="Stand des Einwilligungstextes" hinweis="Wird bei jeder Anmeldung als Nachweis gespeichert. Nur ändern, wenn sich der Text der Einwilligung ändert.">
+            <Input id="einwilligung" class="sm:max-w-xs" autocomplete="off" placeholder={d.einwilligung_version} bind:value={f.einwilligung_version} />
+          </Feld>
         </section>
 
-        <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="adressen">
-          <h2 id="adressen" class="m-0 text-base">Adressen</h2>
-          <Feld id="rueckmeldung" titel="Bericht nach dem Versand an" hinweis="Mehrere Adressen mit Komma trennen.">
+        <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="versand">
+          <h2 id="versand" class="m-0 text-base">Versand</h2>
+          <Feld id="rueckmeldung" titel="Bericht nach dem Versand an" hinweis="Mehrere Adressen mit Komma trennen. Leer: kein Bericht per E-Mail.">
             <Input id="rueckmeldung" autocomplete="off" bind:value={f.rueckmeldung_an} />
           </Feld>
-          <Feld id="pruefadressen" titel="Test-Mails des Assistenten an" hinweis="Nur an diese Adressen darf der Assistent Test-Mails schicken.">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Feld id="versuche" titel="Zustellversuche je Mail" hinweis="So oft wird es versucht, wenn der Mailserver gerade nicht kann (1 bis 20)." fehler={versuchefehler}>
+              <Input id="versuche" inputmode="numeric" autocomplete="off" placeholder="4" bind:value={f.versuche} aria-invalid={versuchefehler ? 'true' : undefined} />
+            </Feld>
+            {#if d.server}
+              <Feld id="takt" titel="Versandtakt in Sekunden" hinweis="So oft schaut der Versand nach neuen Mails. Gilt für alle Kunden; nur Superadmins sehen das." fehler={taktfehler}>
+                <Input id="takt" inputmode="decimal" autocomplete="off" placeholder="5" bind:value={takt} aria-invalid={taktfehler ? 'true' : undefined} />
+              </Feld>
+            {/if}
+          </div>
+        </section>
+
+        <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="assistent">
+          <div>
+            <h2 id="assistent" class="text-base">Assistent</h2>
+            <p class="m-0 text-sm text-muted-foreground">Ein KI-Assistent bereitet Newsletter vor und verschickt sie erst mit dem Code aus der Test-Mail.</p>
+          </div>
+          {#if d.assistent_moeglich}
+            <label class="flex items-start gap-3 text-sm">
+              <input type="checkbox" class="mt-0.5 size-4" bind:checked={assistent} />
+              <span>Assistent einschalten für {d.kunde.name}<span class="block break-all text-muted-foreground">Adresse zum Eintragen im Assistenten: {d.assistent_adresse}</span></span>
+            </label>
+          {:else}
+            <Meldung art="info">Der Assistent braucht eine öffentliche Adresse mit https. Die wird bei der Einrichtung auf dem Server festgelegt.</Meldung>
+          {/if}
+          <Feld id="pruefadressen" titel="Test-Mails des Assistenten an" hinweis="Nur an diese Adressen darf der Assistent Test-Mails schicken. Mehrere mit Komma trennen.">
             <Input id="pruefadressen" autocomplete="off" bind:value={f.pruefadressen} />
           </Feld>
+          {#if d.server}
+            <Feld id="foto-quellen" titel="Foto-Quellen" hinweis="Von diesen Adressen darf der Assistent Fotos aus dem Chat laden, z. B. https://files.example.test. Leer: aus. Nur Superadmins sehen das." fehler={fotofehler}>
+              <Input id="foto-quellen" autocomplete="off" bind:value={fotoQuellen} aria-invalid={fotofehler ? 'true' : undefined} />
+            </Feld>
+          {/if}
         </section>
 
         <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="website">
           <div>
             <h2 id="website" class="text-base">Anmeldung über die eigene Website</h2>
-            <p class="m-0 text-sm text-muted-foreground">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Beide Werte werden verschlüsselt gespeichert und nie wieder angezeigt.</p>
+            <p class="m-0 text-sm text-muted-foreground">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Beide Werte werden verschlüsselt gespeichert und nie wieder angezeigt. Stand: {angebunden ? 'eingerichtet' : 'nicht eingerichtet'}.</p>
           </div>
           <Feld id="website-schluessel" titel="Website-Schlüssel" hinweis="Mindestens 32 Zeichen, derselbe Wert wie auf dem Server der Website.">
             <Input id="website-schluessel" type="password" autocomplete="new-password" placeholder={d.kunde.website ? 'hinterlegt – leer = unverändert' : ''} bind:value={websiteSchluessel} />

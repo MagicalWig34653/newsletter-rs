@@ -66,8 +66,17 @@ impl Adressen {
     }
 }
 
-fn mcp_an(a: &App) -> bool {
-    a.o.mcp.is_some()
+/// Gibt es den Assistenten-Zugang? Nur mit passender Adresse und wenn ein Kunde ihn eingeschaltet hat.
+async fn mcp_an(a: &App) -> bool {
+    if a.o.mcp.is_none() {
+        return false;
+    }
+    crate::mandanten::assistent_irgendwo(&a.o.store)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::error!("Assistent prüfen: {e}");
+            false
+        })
 }
 
 fn json_no_store(status: StatusCode, v: Value) -> Response {
@@ -86,7 +95,7 @@ fn nicht_da() -> Response {
 // ---------------------------------------------------------------------------------------------
 
 pub(crate) async fn resource_metadata(State(a): St) -> Response {
-    if !mcp_an(&a) {
+    if !mcp_an(&a).await {
         return nicht_da();
     }
     let ad = &a.adressen;
@@ -103,7 +112,7 @@ pub(crate) async fn resource_metadata(State(a): St) -> Response {
 }
 
 pub(crate) async fn server_metadata(State(a): St) -> Response {
-    if !mcp_an(&a) {
+    if !mcp_an(&a).await {
         return nicht_da();
     }
     let i = &a.adressen.issuer;
@@ -176,7 +185,7 @@ pub(crate) async fn register(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if !mcp_an(&a) {
+    if !mcp_an(&a).await {
         return nicht_da();
     }
     let now = (a.o.clock)();
@@ -589,7 +598,7 @@ pub(crate) async fn authorize_get(
     State(a): St,
     Query(p): Query<HashMap<String, String>>,
 ) -> Response {
-    if !mcp_an(&a) {
+    if !mcp_an(&a).await {
         return nicht_da();
     }
     match pruefe_anfrage(&a, &p).await {
@@ -696,7 +705,7 @@ pub(crate) async fn passkey_optionen(
     axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
 ) -> Response {
-    if !mcp_an(&a) {
+    if !mcp_an(&a).await {
         return nicht_da();
     }
     if let Some(o) = headers.get(header::ORIGIN)
@@ -770,7 +779,7 @@ pub(crate) async fn authorize_post(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if !mcp_an(&a) {
+    if !mcp_an(&a).await {
         return nicht_da();
     }
     if let Some(o) = headers.get(header::ORIGIN)
@@ -949,7 +958,7 @@ async fn ausstellen(
 }
 
 pub(crate) async fn token(State(a): St, body: Bytes) -> Response {
-    if !mcp_an(&a) {
+    if !mcp_an(&a).await {
         return nicht_da();
     }
     let p: HashMap<String, String> = url::form_urlencoded::parse(&body).into_owned().collect();
@@ -1127,7 +1136,7 @@ async fn erneuern(
 
 /// RFC 7009: widerruft die ganze Anmeldung, zu der das Token gehört; antwortet immer gleich.
 pub(crate) async fn revoke(State(a): St, body: Bytes) -> Response {
-    if !mcp_an(&a) {
+    if !mcp_an(&a).await {
         return nicht_da();
     }
     let p: HashMap<String, String> = url::form_urlencoded::parse(&body).into_owned().collect();
@@ -1228,6 +1237,9 @@ async fn pruefe_token(
 }
 
 pub(crate) async fn mcp_post(State(a): St, headers: HeaderMap, body: Bytes) -> Response {
+    if !mcp_an(&a).await {
+        return nicht_da();
+    }
     let Some(server) = a.o.mcp.clone() else {
         return nicht_da();
     };
@@ -1313,7 +1325,7 @@ pub(crate) async fn mcp_post(State(a): St, headers: HeaderMap, body: Bytes) -> R
 }
 
 pub(crate) async fn mcp_andere(State(a): St) -> Response {
-    if !mcp_an(&a) {
+    if !mcp_an(&a).await {
         return nicht_da();
     }
     let mut r = StatusCode::METHOD_NOT_ALLOWED.into_response();

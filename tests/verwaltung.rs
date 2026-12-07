@@ -9,7 +9,6 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::benutzer::{self, RECHTE};
-use newsletter::config::Texts;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::passkey::Rp;
 use newsletter::passkey::testgeraet::{self, Geraet};
@@ -100,18 +99,13 @@ async fn env() -> Env {
         store: st.clone(),
         mailer: mail.clone(),
         public_url: PUBLIC.into(),
-        consent_version: "2026-12".into(),
         schluessel: newsletter::schluessel::test_schluessel(),
-        accent_color: "#0054a3".into(),
-        texts: Texts::default(),
         trusted_proxies: TrustedProxies::parse("").unwrap(),
         signup_limit: 1000,
         mail_limit_per_hour: 1000,
         clock: Arc::new(move || *n.lock().unwrap()),
         versand: Settings {
-            max_attempts: 3,
             public_url: PUBLIC.into(),
-            report_to: vec![],
         },
         mcp: None,
         passkey: Some(rp()),

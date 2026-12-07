@@ -60,9 +60,7 @@ fn t0() -> DateTime<Utc> {
 
 fn settings() -> Settings {
     Settings {
-        max_attempts: 4,
         public_url: PUBLIC.into(),
-        report_to: vec![],
     }
 }
 
@@ -370,8 +368,12 @@ async fn voruebergehender_fehler_wird_mit_wachsendem_abstand_wiederholt() {
     st.approve_campaign(id, t0()).await.unwrap();
     let m = MemMailer::default();
     *m.antwort.lock().unwrap() = Some(|_| Err(SendError::Temporary("451 später".into())));
-    let mut s = settings();
-    s.max_attempts = 3;
+    // Versuche je Kunde aus der Verwaltung.
+    sqlx::query("UPDATE mandanten SET versuche = 3 WHERE id = 1")
+        .execute(st.pool())
+        .await
+        .unwrap();
+    let s = settings();
     let mut t = t0();
     for (versuch, abstand) in [(1, 1), (2, 5)] {
         assert_eq!(versand::run_once(&st, &m, &s, t).await.unwrap(), 0);
@@ -670,8 +672,11 @@ async fn rueckmeldung_nach_dem_versand_genau_einmal() {
     let id = neuer_newsletter(&st).await;
     st.approve_campaign(id, t0()).await.unwrap();
     let m = MemMailer::default();
-    let mut s = settings();
-    s.report_to = vec!["bericht@example.test".into()];
+    sqlx::query("UPDATE mandanten SET rueckmeldung_an = 'bericht@example.test' WHERE id = 1")
+        .execute(st.pool())
+        .await
+        .unwrap();
+    let s = settings();
     versand::run_once(&st, &m, &s, t0()).await.unwrap();
     versand::run_once(&st, &m, &s, t0()).await.unwrap();
     let berichte: Vec<Mail> = m

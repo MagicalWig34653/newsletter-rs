@@ -1221,7 +1221,10 @@ async fn empfaenger_anlegen(
     let input = crate::store::SignupInput {
         email: email.clone(),
         source: "mitarbeiter".into(),
-        consent_version: a.o.consent_version.clone(),
+        consent_version: match a.o.store.fuer(s.mandant).kunde().await {
+            Ok(k) => k.einwilligung().to_string(),
+            Err(e) => return failure("Kunde lesen", e),
+        },
         ip: client_ip(&h, peer, &a.o.trusted_proxies),
         now,
     };
@@ -1859,22 +1862,34 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         Ok(k) => k,
         Err(e) => return failure("Kunde lesen", e),
     };
-    let texte = k.texte(&o.texts);
-    let farbe = k.akzentfarbe.as_ref().unwrap_or(&o.accent_color);
+    let texte = k.texte();
+    let farbe = k.farbe();
+    let server = if s.benutzer.superadmin {
+        match mandanten::takt_ms(&o.store).await {
+            Ok(ms) => json!({"takt_sekunden": f64::from(ms) / 1000.0}),
+            Err(e) => return failure("Takt lesen", e),
+        }
+    } else {
+        Value::Null
+    };
     let darf = s.rechte.iter().any(|r| r == "kunde.verwalten");
     let mut v = json!({
         "absender": a.absender_name(k.id).await,
         "oeffentliche_adresse": o.public_url,
         "akzentfarbe": farbe,
-        "einwilligung_version": o.consent_version,
+        "einwilligung_version": k.einwilligung(),
+        "assistent": k.assistent(),
+        "assistent_moeglich": o.mcp.is_some(),
+        "assistent_adresse": format!("{}/mcp", o.public_url),
+        "server": server,
         "texte": {
             "ueberschrift": texte.heading,
             "einleitung": texte.intro,
             "knopf": texte.button,
             "thema": texte.topic,
         },
-        "versuche": o.versand.max_attempts,
-        "rueckmeldung_an": k.rueckmeldung(&o.versand.report_to).len(),
+        "versuche": k.versuche(),
+        "rueckmeldung_an": k.rueckmeldung().len(),
         "kunde": {
             "name": k.name,
             "anmeldeseite": format!("{}/anmelden", k.basis(&o.public_url)),
@@ -1888,8 +1903,13 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         v["eigene"] = json!({
             "akzentfarbe": k.akzentfarbe, "ueberschrift": k.ueberschrift, "einleitung": k.einleitung,
             "knopf": k.knopf, "thema": k.thema, "rueckmeldung_an": k.rueckmeldung_an,
-            "pruefadressen": k.pruefadressen,
+            "pruefadressen": k.pruefadressen, "einwilligung_version": k.einwilligung_version,
+            "versuche": k.versuche.map(|v| v.to_string()),
         });
+        // Foto-Quellen ruft das Programm selbst ab: nur wer den Server verantwortet, sieht und ändert sie.
+        if s.benutzer.superadmin {
+            v["eigene"]["foto_quellen"] = json!(k.foto_quellen);
+        }
     }
     ok(v)
 }
@@ -1897,6 +1917,9 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
 async fn einstellungen_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("kunde.verwalten"));
     let b: mandanten::Angaben = koerper!(body);
+    if (b.foto_quellen.is_some() || b.takt_sekunden.is_some()) && !s.benutzer.superadmin {
+        return api(StatusCode::FORBIDDEN, json!({"fehler": "recht"}));
+    }
     let b = match b.pruefen() {
         Ok(b) => b,
         Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
