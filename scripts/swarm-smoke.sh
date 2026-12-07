@@ -201,12 +201,9 @@ h "$APP/ready" >/dev/null || fehler "/ready nach dem Rückweg nicht 200"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 2 ]] || fehler "Update ohne Backup"
 log "Update und Rückweg grün"
 
-log "6. healthcheck.sh, admin.sh, Anmeldung und Test-Mail an eine erfundene Adresse (Browser-E2E)"
+log "6. healthcheck.sh, Anmeldung und Test-Mail an eine erfundene Adresse (Browser-E2E), admin.sh"
 "$P/deploy/swarm/healthcheck.sh" --url "$APP" | tee "$TMP/health.out" || fehler "healthcheck.sh scheitert"
 grep -q "$TAG_A" "$TMP/health.out" || fehler "healthcheck.sh nennt den laufenden Stand nicht"
-"$P/deploy/swarm/admin.sh" anlegen --email zweite@example.test --name Zweite >"$TMP/admin.out" 2>&1 ||
-  { cat "$TMP/admin.out"; fehler "admin.sh scheitert"; }
-grep -q "verwaltung/einrichten" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
 LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/setup.out" | head -1)
 [[ -n "$LINK" ]] || fehler "kein Einrichtungslink der ersten Person in der Ausgabe von setup.sh"
 # shellcheck source=scripts/dienste.sh
@@ -216,5 +213,9 @@ playwright_bereit
 E2E_OHNE_MCP=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" node e2e/verwaltung.mjs >"$TMP/e2e.log" 2>&1 ||
   { cat "$TMP/e2e.log"; fehler "Browser-E2E gegen den Swarm scheitert"; }
 tail -1 "$TMP/e2e.log"
+# Erst nach der Browser-Prüfung: deren Einladungszähler soll die zweite Person nicht sehen.
+"$P/deploy/swarm/admin.sh" anlegen --email zweite@example.test --name Zweite >"$TMP/admin.out" 2>&1 ||
+  { cat "$TMP/admin.out"; fehler "admin.sh scheitert"; }
+grep -q "verwaltung/einrichten" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
 log "Anmeldung (Passkey) und Test-Mail an chef@example.test über den Swarm grün"
 log "SMOKE GRÜN ($ARCH)"
