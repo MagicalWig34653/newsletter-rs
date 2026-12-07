@@ -8,3 +8,5 @@ f9149a99bd057a555c287a665e93e5f52a322ad1:docs/bilder/deploy/setup-swarm-mitschni
 8e67c9cd0e0ceb1fe278324680a7d02e85c9e267:docs/bilder/deploy/setup-compose-mitschnitt.txt:generic-api-key:31
 8e67c9cd0e0ceb1fe278324680a7d02e85c9e267:docs/bilder/deploy/setup-swarm-mitschnitt.txt:generic-api-key:75
 7b576e5d66aad54483ffa61629598f57d50c85b3:docs/bilder/deploy/setup-compose-mitschnitt.txt:generic-api-key:66
+# Fester Testschlüssel der Bilder-Skripte (Base64 von „0123456789abcdef“ ×2, wie TEST_SCHLUESSEL in scripts/dienste.sh), kein Geheimnis.
+d0c64c5558e41ede6ec154eabe931d882e3cf565:scripts/bilder-assistent.mjs:generic-api-key:29
