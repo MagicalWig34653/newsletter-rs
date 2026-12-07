@@ -883,7 +883,10 @@ async fn es_einstellungen_je_kunde_mit_vorgaben() {
     let chef = e.chef().await;
     let m2 = e.kunde(&chef, "Beispielverein").await;
     let zwei = chef.bei(m2);
-    let v = e.get(Some(&zwei), "/verwaltung/api/einstellungen").await.ok();
+    let v = e
+        .get(Some(&zwei), "/verwaltung/api/einstellungen")
+        .await
+        .ok();
     assert_eq!(v["einwilligung_version"], "2026-12", "{v}");
     assert_eq!(v["versuche"], 4);
     assert_eq!(v["assistent"], false);
@@ -897,14 +900,20 @@ async fn es_einstellungen_je_kunde_mit_vorgaben() {
     )
     .await
     .ok();
-    let v = e.get(Some(&zwei), "/verwaltung/api/einstellungen").await.ok();
+    let v = e
+        .get(Some(&zwei), "/verwaltung/api/einstellungen")
+        .await
+        .ok();
     assert_eq!(v["einwilligung_version"], "2027-01", "{v}");
     assert_eq!(v["versuche"], 2);
     assert_eq!(v["assistent"], true);
     assert_eq!(v["eigene"]["foto_quellen"], "https://files.example.test");
     assert_eq!(v["server"]["takt_sekunden"], 30.0);
     // Der erste Kunde behält seine Vorgaben; der Takt gilt für den ganzen Server.
-    let v = e.get(Some(&chef), "/verwaltung/api/einstellungen").await.ok();
+    let v = e
+        .get(Some(&chef), "/verwaltung/api/einstellungen")
+        .await
+        .ok();
     assert_eq!(v["einwilligung_version"], "2026-12");
     assert_eq!(v["versuche"], 4);
     assert_eq!(v["server"]["takt_sekunden"], 30.0);
@@ -943,7 +952,12 @@ async fn es_einstellungen_je_kunde_mit_vorgaben() {
                 json!({ (feld): wert }),
             )
             .await;
-        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{feld}={wert}: {}", r.body);
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{feld}={wert}: {}",
+            r.body
+        );
     }
     // Leer: zurück zur Vorgabe.
     e.post(
@@ -953,9 +967,14 @@ async fn es_einstellungen_je_kunde_mit_vorgaben() {
     )
     .await
     .ok();
-    let v = e.get(Some(&zwei), "/verwaltung/api/einstellungen").await.ok();
-    assert_eq!((&v["versuche"], &v["einwilligung_version"], &v["assistent"]),
-               (&json!(4), &json!("2026-12"), &json!(false)));
+    let v = e
+        .get(Some(&zwei), "/verwaltung/api/einstellungen")
+        .await
+        .ok();
+    assert_eq!(
+        (&v["versuche"], &v["einwilligung_version"], &v["assistent"]),
+        (&json!(4), &json!("2026-12"), &json!(false))
+    );
 
     // Ein Verwalter des Kunden ohne Superadmin darf Foto-Quellen und Takt nicht setzen (Server-Sache).
     let (uid, _) = benutzer::anlegen(
@@ -987,7 +1006,10 @@ async fn es_einstellungen_je_kunde_mit_vorgaben() {
     .await
     .ok();
     let v = e.get(Some(&u), "/verwaltung/api/einstellungen").await.ok();
-    assert!(v["server"].is_null() && v["eigene"]["foto_quellen"].is_null(), "{v}");
+    assert!(
+        v["server"].is_null() && v["eigene"]["foto_quellen"].is_null(),
+        "{v}"
+    );
 }
 
 /// Ein Werkzeugaufruf als dieser Benutzer: (Fehler?, Text).

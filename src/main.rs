@@ -143,11 +143,7 @@ async fn run() -> Result<(), Fehler> {
     }
     let mailer: Arc<dyn newsletter::mailer::Mailer> =
         Arc::new(SmtpMailer::new(cfg.schluessel.clone()));
-    versand::spawn(
-        store.clone(),
-        mailer.clone(),
-        versand_settings(&cfg),
-    );
+    versand::spawn(store.clone(), mailer.clone(), versand_settings(&cfg));
     // Ob der Assistent arbeiten darf, schaltet je Kunde die Verwaltung.
     let mcp = cfg
         .mcp_moeglich

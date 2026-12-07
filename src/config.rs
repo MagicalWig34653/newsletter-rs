@@ -516,10 +516,34 @@ mod tests {
             load(&p)
         };
         assert!(startwert(&load(&MIN).unwrap(), "assistent").is_none());
-        assert!(mit("https://news.example.test", "an").unwrap().startwerte.iter().any(|(k, _)| *k == "assistent"));
-        assert!(mit("https://news.example.test/", "an").unwrap().startwerte.iter().any(|(k, _)| *k == "assistent"));
-        assert!(mit("http://localhost:8080", "an").unwrap().startwerte.iter().any(|(k, _)| *k == "assistent"));
-        assert!(!mit("http://news.example.test", "aus").unwrap().startwerte.iter().any(|(k, _)| *k == "assistent"));
+        assert!(
+            mit("https://news.example.test", "an")
+                .unwrap()
+                .startwerte
+                .iter()
+                .any(|(k, _)| *k == "assistent")
+        );
+        assert!(
+            mit("https://news.example.test/", "an")
+                .unwrap()
+                .startwerte
+                .iter()
+                .any(|(k, _)| *k == "assistent")
+        );
+        assert!(
+            mit("http://localhost:8080", "an")
+                .unwrap()
+                .startwerte
+                .iter()
+                .any(|(k, _)| *k == "assistent")
+        );
+        assert!(
+            !mit("http://news.example.test", "aus")
+                .unwrap()
+                .startwerte
+                .iter()
+                .any(|(k, _)| *k == "assistent")
+        );
         let e = mit("http://news.example.test", "an").unwrap_err();
         assert!(e.contains("https"), "{e}");
         let e = mit("https://example.test/news", "an").unwrap_err();
@@ -624,7 +648,10 @@ mod tests {
         ]);
         let c = load(&p).unwrap();
         assert_eq!(startwert(&c, "ueberschrift"), Some("Neues aus dem Verein"));
-        assert_eq!(startwert(&c, "einleitung"), Some("Bleiben Sie auf dem Laufenden."));
+        assert_eq!(
+            startwert(&c, "einleitung"),
+            Some("Bleiben Sie auf dem Laufenden.")
+        );
         assert_eq!(startwert(&c, "knopf"), Some("Eintragen"));
         assert_eq!(startwert(&c, "thema"), Some("Neuigkeiten aus dem Verein"));
         // Leer gesetzt (so reicht der Stack fehlende Werte durch): nichts zu übernehmen.

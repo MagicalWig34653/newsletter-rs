@@ -487,8 +487,7 @@ impl Server {
             ));
         }
         let (token, f) =
-            crate::fotos::uebernehmen(&self.store, link, &foto_quellen, chrono::Utc::now())
-                .await?;
+            crate::fotos::uebernehmen(&self.store, link, &foto_quellen, chrono::Utc::now()).await?;
         let url = crate::fotos::link(&self.settings.public_url, &token);
         let html = crate::fotos::html(&url, beschreibung, f.breite, f.hoehe);
         Ok((

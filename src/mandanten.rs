@@ -550,8 +550,10 @@ pub async fn angaben_setzen(
             "takt_ms",
             "Versandtakt",
             a.takt_sekunden.as_deref().map(|v| {
-                v.parse::<f64>()
-                    .map_or_else(|_| String::new(), |s| ((s * 1000.0).round() as u32).to_string())
+                v.parse::<f64>().map_or_else(
+                    |_| String::new(),
+                    |s| ((s * 1000.0).round() as u32).to_string(),
+                )
             }),
         ),
     ];

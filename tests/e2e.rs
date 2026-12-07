@@ -3831,7 +3831,12 @@ async fn es_alter_konfigurationsstand_wird_einmal_uebernommen() {
     assert_eq!(zeile(&app).await, erwartet);
     let v: Value = app.get("/api/einstellungen").await.json().await.unwrap();
     assert_eq!(v["knopf"], "Eintragen", "{v}");
-    assert_eq!(app.get("/.well-known/oauth-protected-resource/mcp").await.status(), 200);
+    assert_eq!(
+        app.get("/.well-known/oauth-protected-resource/mcp")
+            .await
+            .status(),
+        200
+    );
 
     // Neustart mit anderen Werten: nichts ändert sich.
     let db = app.db.clone();
@@ -3867,7 +3872,9 @@ async fn es_alter_konfigurationsstand_wird_einmal_uebernommen() {
     .await
     .unwrap();
     assert_eq!(
-        app.get("/.well-known/oauth-protected-resource/mcp").await.status(),
+        app.get("/.well-known/oauth-protected-resource/mcp")
+            .await
+            .status(),
         404,
         "Assistent bei keinem Kunden an"
     );
@@ -3875,5 +3882,10 @@ async fn es_alter_konfigurationsstand_wird_einmal_uebernommen() {
     let app = start_auf(Some(db), None, &alt, "localhost").await;
     let v: Value = app.get("/api/einstellungen").await.json().await.unwrap();
     assert_eq!(v["ueberschrift"], "Newsletter", "{v}");
-    assert_eq!(app.get("/.well-known/oauth-protected-resource/mcp").await.status(), 404);
+    assert_eq!(
+        app.get("/.well-known/oauth-protected-resource/mcp")
+            .await
+            .status(),
+        404
+    );
 }
