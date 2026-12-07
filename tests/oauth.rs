@@ -126,7 +126,7 @@ async fn env_mit(mcp: bool) -> Env {
         mcp: server,
         versand: settings,
         passkey: Some(rp()),
-        website: None,
+        turnstile_url: String::new(),
     });
     Env {
         app,
@@ -588,7 +588,11 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
     w.sort();
     assert_eq!(
         w,
-        vec!["bericht".to_string(), "newsletter_liste".to_string()]
+        vec![
+            "bericht".to_string(),
+            "kunden".to_string(),
+            "newsletter_liste".to_string()
+        ]
     );
     let r = e
         .aufruf(

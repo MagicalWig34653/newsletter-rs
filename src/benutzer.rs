@@ -1,10 +1,11 @@
 //! Benutzer der Verwalter-Oberfläche und des Remote-MCP: Gruppen, Rechte, Sitzungen, Einrichtungslinks und
-//! Protokoll (Konzept 2.3). Gemeinsame Basis für Browser-Anmeldung und OAuth: ein Benutzer, seine Passkeys
+//! Protokoll (Konzept 2.3). Gruppen, Mitglieder und Protokoll gehören zum Kunden des [`Store`]
+//! (`Store::fuer`); ein Superadmin darf bei jedem Kunden alles (Konzept Mandanten, Abschnitt 4). Gemeinsame Basis für Browser-Anmeldung und OAuth: ein Benutzer, seine Passkeys
 //! (`crate::passkey`). Ein Passwort gibt es nicht (Entscheidung 4.12.).
 //!
 //! Rechte sind eine feste Liste im Programm ([`RECHTE`]); welche Gruppe welches Recht hat, steht in der
 //! Datenbank. Ohne Gruppe darf ein Benutzer nichts, ein gesperrter Benutzer ebenfalls nichts. Der letzte
-//! aktive Benutzer mit `benutzer.verwalten` lässt sich weder sperren noch entrechten.
+//! aktive Benutzer eines Kunden mit `benutzer.verwalten` lässt sich weder sperren noch entrechten.
 
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
@@ -58,6 +59,10 @@ pub const RECHTE: &[(&str, &str)] = &[
         "Mailserver und Absender einrichten, Test-Mails darüber schicken",
     ),
     ("einstellungen.lesen", "Einstellungen ansehen"),
+    (
+        "kunde.verwalten",
+        "Farbe, Texte der Anmeldeseite und die Anbindung der Website ändern",
+    ),
 ];
 
 /// Gültigkeit eines Einrichtungslinks vom Server (`newsletter benutzer anlegen`) und eines selbst
@@ -97,6 +102,10 @@ pub struct Benutzer {
     /// Hat mindestens einen Passkey (sonst wartet die Einladung).
     pub eingerichtet: bool,
     pub gruppen: Vec<String>,
+    /// Darf bei jedem Kunden alles.
+    pub superadmin: bool,
+    /// Bei wie vielen Kunden die Person Mitglied ist.
+    pub kunden: u64,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -114,6 +123,10 @@ pub struct Sitzung {
     pub benutzer: Benutzer,
     pub rechte: Vec<String>,
     pub csrf: String,
+    /// Der gewählte Kunde; `rechte` und `benutzer.gruppen` gelten für ihn.
+    pub mandant: u64,
+    /// Alle Kunden, zu denen die Person wechseln darf: (ID, Name).
+    pub mandanten: Vec<(u64, String)>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -133,7 +146,9 @@ pub struct Protokollzeile {
 const SELECT_BENUTZER: &str = "SELECT u.id, u.email, u.name, u.disabled_at IS NOT NULL AS gesperrt, u.last_login_at, \
      u.created_at, EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id) AS gesetzt, \
      COALESCE((SELECT GROUP_CONCAT(g.name ORDER BY g.name SEPARATOR '\\n') FROM user_group_members m \
-       JOIN user_groups g ON g.id = m.group_id WHERE m.user_id = u.id), '') AS gruppen FROM users u";
+       JOIN user_groups g ON g.id = m.group_id WHERE m.user_id = u.id AND g.mandant_id = ?), '') AS gruppen, \
+     u.superadmin <> 0 AS ist_super, \
+     (SELECT COUNT(*) FROM mandant_mitglieder k WHERE k.user_id = u.id) AS kunden FROM users u";
 
 fn benutzer_aus(r: &sqlx::mysql::MySqlRow) -> Benutzer {
     let gruppen: String = r.get("gruppen");
@@ -150,13 +165,20 @@ fn benutzer_aus(r: &sqlx::mysql::MySqlRow) -> Benutzer {
             .filter(|s| !s.is_empty())
             .map(String::from)
             .collect(),
+        superadmin: r.get::<i64, _>("ist_super") != 0,
+        kunden: r.get::<i64, _>("kunden") as u64,
     }
 }
 
-/// Alle Benutzer, nach Name.
+/// Die Benutzer des Kunden, nach Name.
 pub async fn liste(st: &Store) -> Result<Vec<Benutzer>, StoreError> {
-    let q = format!("{SELECT_BENUTZER} ORDER BY u.name, u.id");
+    let q = format!(
+        "{SELECT_BENUTZER} WHERE EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id AND k.mandant_id = ?) \
+         ORDER BY u.name, u.id"
+    );
     let rows = sqlx::query(sqlx::AssertSqlSafe(q))
+        .bind(st.mandant())
+        .bind(st.mandant())
         .fetch_all(st.pool())
         .await?;
     Ok(rows.iter().map(benutzer_aus).collect())
@@ -165,6 +187,7 @@ pub async fn liste(st: &Store) -> Result<Vec<Benutzer>, StoreError> {
 pub async fn benutzer(st: &Store, id: u64) -> Result<Benutzer, StoreError> {
     let q = format!("{SELECT_BENUTZER} WHERE u.id = ?");
     let r = sqlx::query(sqlx::AssertSqlSafe(q))
+        .bind(st.mandant())
         .bind(id)
         .fetch_optional(st.pool())
         .await?
@@ -172,16 +195,67 @@ pub async fn benutzer(st: &Store, id: u64) -> Result<Benutzer, StoreError> {
     Ok(benutzer_aus(&r))
 }
 
-/// Rechte eines Benutzers (leer, wenn gesperrt oder ohne Gruppe), sortiert.
+/// Rechte eines Benutzers beim Kunden (leer, wenn gesperrt oder ohne Gruppe), sortiert. Superadmin: alle.
 pub async fn rechte(st: &Store, user_id: u64) -> Result<Vec<String>, StoreError> {
+    if ist_superadmin(st, user_id).await? {
+        let mut alle: Vec<String> = RECHTE.iter().map(|(r, _)| (*r).to_string()).collect();
+        alle.sort();
+        return Ok(alle);
+    }
     Ok(sqlx::query_scalar(
         "SELECT DISTINCT r.`right` FROM users u JOIN user_group_members m ON m.user_id = u.id \
+         JOIN user_groups g ON g.id = m.group_id AND g.mandant_id = ? \
          JOIN user_group_rights r ON r.group_id = m.group_id WHERE u.id = ? AND u.disabled_at IS NULL \
          ORDER BY r.`right`",
+    )
+    .bind(st.mandant())
+    .bind(user_id)
+    .fetch_all(st.pool())
+    .await?)
+}
+
+/// Aktiver Superadmin?
+pub async fn ist_superadmin(st: &Store, user_id: u64) -> Result<bool, StoreError> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM users WHERE id = ? AND superadmin <> 0 AND disabled_at IS NULL",
+    )
+    .bind(user_id)
+    .fetch_one(st.pool())
+    .await?;
+    Ok(n > 0)
+}
+
+/// Die Kunden, zu denen die Person Zugang hat (Superadmin: alle), als (ID, Name).
+pub async fn mandanten_von(st: &Store, user_id: u64) -> Result<Vec<(u64, String)>, StoreError> {
+    Ok(sqlx::query_as(
+        "SELECT m.id, m.name FROM mandanten m JOIN users u ON u.id = ? AND u.disabled_at IS NULL \
+         WHERE u.superadmin <> 0 OR EXISTS (SELECT 1 FROM mandant_mitglieder k \
+           WHERE k.mandant_id = m.id AND k.user_id = u.id) ORDER BY m.id",
     )
     .bind(user_id)
     .fetch_all(st.pool())
     .await?)
+}
+
+/// Über welchen Kunden gehen Mails zum Konto (Einrichtungs- und Anmeldelinks)? Wer nur bei einem Kunden ist,
+/// bekommt sie von dort. Superadmins und Personen mehrerer Kunden bekommen sie vom ersten Kunden: wer einen
+/// Mailserver einrichtet, darf nicht den Zugang zu anderen Kunden abfangen können.
+pub async fn konto_mandant<'e, E: sqlx::MySqlExecutor<'e>>(
+    ex: E,
+    user_id: u64,
+) -> Result<u64, StoreError> {
+    let (superadmin, n, erster): (i64, i64, Option<u64>) = sqlx::query_as(
+        "SELECT u.superadmin <> 0, COUNT(k.mandant_id), MIN(k.mandant_id) FROM users u \
+         LEFT JOIN mandant_mitglieder k ON k.user_id = u.id WHERE u.id = ? GROUP BY u.id",
+    )
+    .bind(user_id)
+    .fetch_optional(ex)
+    .await?
+    .ok_or(StoreError::NotFound)?;
+    Ok(match erster {
+        Some(m) if superadmin == 0 && n == 1 => m,
+        _ => crate::mailserver::MANDANT,
+    })
 }
 
 /// Gibt es den Benutzer und ist er nicht gesperrt?
@@ -194,26 +268,35 @@ pub async fn aktiv(st: &Store, user_id: u64) -> Result<bool, StoreError> {
     Ok(n > 0)
 }
 
-async fn verwalter_zahl(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Result<i64, StoreError> {
+async fn verwalter_zahl(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    mandant: u64,
+) -> Result<i64, StoreError> {
     Ok(sqlx::query_scalar(
         "SELECT COUNT(DISTINCT u.id) FROM users u JOIN user_group_members m ON m.user_id = u.id \
+         JOIN user_groups g ON g.id = m.group_id AND g.mandant_id = ? \
          JOIN user_group_rights r ON r.group_id = m.group_id \
          WHERE u.disabled_at IS NULL AND r.`right` = 'benutzer.verwalten'",
     )
+    .bind(mandant)
     .fetch_one(&mut **tx)
     .await?)
 }
 
 const LETZTER: &str = "Das geht nicht: Danach gäbe es niemanden mehr, der Benutzer verwalten darf.";
 const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
+const ANDERSWO: &str = "Diese Person hat auch Zugang bei anderen Kunden oder verwaltet alle. Hier lassen sich nur ihre Gruppen ändern.";
+const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
 
-/// Aktive Benutzer mit `benutzer.verwalten`, aufsteigend.
+/// Aktive Benutzer des Kunden mit `benutzer.verwalten`, aufsteigend.
 pub async fn verwalter_ids(st: &Store) -> Result<Vec<u64>, StoreError> {
     Ok(sqlx::query_scalar(
         "SELECT DISTINCT u.id FROM users u JOIN user_group_members m ON m.user_id = u.id \
+         JOIN user_groups g ON g.id = m.group_id AND g.mandant_id = ? \
          JOIN user_group_rights r ON r.group_id = m.group_id \
          WHERE u.disabled_at IS NULL AND r.`right` = 'benutzer.verwalten' ORDER BY u.id",
     )
+    .bind(st.mandant())
     .fetch_all(st.pool())
     .await?)
 }
@@ -226,19 +309,50 @@ async fn riegel(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Result<(), Store
     Ok(())
 }
 
-/// Schließt eine Änderung ab, wenn danach noch ein aktiver Verwalter übrig ist.
-async fn mit_verwalter(mut tx: sqlx::Transaction<'_, sqlx::MySql>) -> Result<(), StoreError> {
-    if verwalter_zahl(&mut tx).await? == 0 {
-        tx.rollback().await?;
-        return Err(StoreError::State(LETZTER.into()));
+/// Schließt eine Änderung ab, wenn kein Kunde aus `vorher` dadurch seinen letzten Verwalter verliert.
+async fn mit_verwalter(
+    mut tx: sqlx::Transaction<'_, sqlx::MySql>,
+    vorher: &[(u64, i64)],
+) -> Result<(), StoreError> {
+    for (mandant, n) in vorher {
+        if *n > 0 && verwalter_zahl(&mut tx, *mandant).await? == 0 {
+            tx.rollback().await?;
+            return Err(StoreError::State(LETZTER.into()));
+        }
     }
     tx.commit().await?;
     Ok(())
 }
 
+/// Darf `von` diese Person ansprechen (Mitglied beim Kunden) und am Konto selbst etwas ändern?
+async fn konto_pruefen(st: &Store, id: u64, von: Option<u64>) -> Result<(), StoreError> {
+    // Ohne `von` handelt der Betreiber am Server (CLI).
+    let Some(von) = von else { return Ok(()) };
+    let (mitglied, superadmin, kunden, alle): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id AND k.mandant_id = ?), \
+         u.superadmin <> 0, (SELECT COUNT(*) FROM mandant_mitglieder k WHERE k.user_id = u.id), \
+         (SELECT COUNT(*) FROM mandanten) FROM users u WHERE u.id = ?",
+    )
+    .bind(st.mandant())
+    .bind(id)
+    .fetch_optional(st.pool())
+    .await?
+    .ok_or(StoreError::NotFound)?;
+    if mitglied == 0 {
+        return Err(StoreError::NotFound);
+    }
+    // Mit nur einem Kunden gibt es nichts Fremdes zu schützen: Verwalter bleiben untereinander gleich.
+    if von != id && alle > 1 && (superadmin != 0 || kunden > 1) && !ist_superadmin(st, von).await? {
+        return Err(StoreError::State(ANDERSWO.into()));
+    }
+    Ok(())
+}
+
 /// Schreibt eine Zeile ins Protokoll. `details` darf keine Adressen enthalten.
+#[allow(clippy::too_many_arguments)]
 pub async fn protokollieren<'e, E: sqlx::MySqlExecutor<'e>>(
     ex: E,
+    mandant: u64,
     user_id: Option<u64>,
     actor: &str,
     action: &str,
@@ -247,8 +361,10 @@ pub async fn protokollieren<'e, E: sqlx::MySqlExecutor<'e>>(
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
     sqlx::query(
-        "INSERT INTO audit_log (at, user_id, actor, action, object_type, object_id, details) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO audit_log (mandant_id, at, user_id, actor, action, object_type, object_id, details) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
+    .bind(mandant)
     .bind(millis(now))
     .bind(user_id)
     .bind(actor)
@@ -270,8 +386,9 @@ pub async fn protokoll(st: &Store, limit: u32) -> Result<Vec<Protokollzeile>, St
          LEFT JOIN users ou ON a.object_type = 'user' AND ou.id = a.object_id \
          LEFT JOIN user_groups og ON a.object_type = 'group' AND og.id = a.object_id \
          LEFT JOIN campaigns oc ON a.object_type = 'campaign' AND oc.id = a.object_id \
-         ORDER BY a.id DESC LIMIT ?",
+         WHERE a.mandant_id = ? ORDER BY a.id DESC LIMIT ?",
     )
+    .bind(st.mandant())
     .bind(limit)
     .fetch_all(st.pool())
     .await?;
@@ -293,29 +410,43 @@ pub async fn protokoll(st: &Store, limit: u32) -> Result<Vec<Protokollzeile>, St
 
 async fn gruppen_ids(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    mandant: u64,
     namen: &[&str],
 ) -> Result<Vec<u64>, StoreError> {
     let mut ids = Vec::new();
     for n in namen {
-        let id: Option<u64> = sqlx::query_scalar("SELECT id FROM user_groups WHERE name = ?")
-            .bind(n)
-            .fetch_optional(&mut **tx)
-            .await?;
+        let id: Option<u64> =
+            sqlx::query_scalar("SELECT id FROM user_groups WHERE mandant_id = ? AND name = ?")
+                .bind(mandant)
+                .bind(n)
+                .fetch_optional(&mut **tx)
+                .await?;
         ids.push(id.ok_or_else(|| StoreError::State(format!("Gruppe „{n}“ gibt es nicht.")))?);
     }
     Ok(ids)
 }
 
+/// Setzt die Gruppen beim Kunden und macht die Person dort zum Mitglied.
 async fn mitgliedschaft(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    mandant: u64,
     user_id: u64,
     namen: &[&str],
 ) -> Result<(), StoreError> {
-    let ids = gruppen_ids(tx, namen).await?;
-    sqlx::query("DELETE FROM user_group_members WHERE user_id = ?")
+    let ids = gruppen_ids(tx, mandant, namen).await?;
+    sqlx::query("INSERT IGNORE INTO mandant_mitglieder (mandant_id, user_id) VALUES (?, ?)")
+        .bind(mandant)
         .bind(user_id)
         .execute(&mut **tx)
         .await?;
+    sqlx::query(
+        "DELETE m FROM user_group_members m JOIN user_groups g ON g.id = m.group_id \
+         WHERE m.user_id = ? AND g.mandant_id = ?",
+    )
+    .bind(user_id)
+    .bind(mandant)
+    .execute(&mut **tx)
+    .await?;
     for g in ids {
         sqlx::query("INSERT IGNORE INTO user_group_members (user_id, group_id) VALUES (?, ?)")
             .bind(user_id)
@@ -324,15 +455,6 @@ async fn mitgliedschaft(
             .await?;
     }
     Ok(())
-}
-
-fn doppelt(e: sqlx::Error) -> StoreError {
-    match &e {
-        sqlx::Error::Database(d) if d.is_unique_violation() => {
-            StoreError::State("Diese Adresse hat schon einen Zugang.".into())
-        }
-        _ => StoreError::Db(e),
-    }
 }
 
 async fn link_eintragen(
@@ -355,8 +477,10 @@ async fn link_eintragen(
     Ok(token)
 }
 
-/// Legt einen Benutzer an und liefert ID und das Token seines Einrichtungslinks (`ttl`: [`link_ttl`]
-/// vom Server, [`einladung_ttl`] aus der Oberfläche). Über den Link registriert die Person ihren Passkey.
+/// Legt einen Benutzer beim Kunden an und liefert ID und das Token seines Einrichtungslinks (`ttl`:
+/// [`link_ttl`] vom Server, [`einladung_ttl`] aus der Oberfläche). Über den Link registriert die Person ihren
+/// Passkey. Gibt es die Adresse schon bei einem anderen Kunden, bekommt dasselbe Konto zusätzlich Zugang
+/// (ohne neuen Link, `None`); das dürfen nur ein Superadmin und der Betreiber am Server.
 pub async fn anlegen(
     st: &Store,
     email: &str,
@@ -365,7 +489,7 @@ pub async fn anlegen(
     von: Option<u64>,
     ttl: Duration,
     now: DateTime<Utc>,
-) -> Result<(u64, String), StoreError> {
+) -> Result<(u64, Option<String>), StoreError> {
     let email = crate::web::normalize_email(email)
         .ok_or_else(|| StoreError::State("Bitte eine gültige E-Mail-Adresse eingeben.".into()))?;
     let name = name.trim();
@@ -374,23 +498,65 @@ pub async fn anlegen(
             "Bitte einen Namen (bis 100 Zeichen) eingeben.".into(),
         ));
     }
+    let darf_verbinden = match von {
+        Some(v) => ist_superadmin(st, v).await?,
+        None => true,
+    };
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
-    let id =
-        sqlx::query("INSERT INTO users (email, name, created_by, created_at) VALUES (?, ?, ?, ?)")
+    let vorhanden: Option<(u64, i64, i64)> = sqlx::query_as(
+        "SELECT u.id, EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id AND k.mandant_id = ?), \
+         u.disabled_at IS NOT NULL FROM users u WHERE u.email_norm = ? FOR UPDATE",
+    )
+    .bind(st.mandant())
+    .bind(crate::store::norm_key(&email))
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (id, token) = match vorhanden {
+        Some((_, mitglied, gesperrt)) if mitglied != 0 || gesperrt != 0 => {
+            return Err(StoreError::State(SCHON_DA.into()));
+        }
+        Some(_) if !darf_verbinden => {
+            return Err(StoreError::State(
+                "Diese Adresse hat schon einen Zugang bei einem anderen Kunden. Den zusätzlichen Zugang richtet ein, wer alle Kunden verwaltet.".into(),
+            ));
+        }
+        Some((id, _, _)) => {
+            mitgliedschaft(&mut tx, st.mandant(), id, gruppen).await?;
+            (id, None)
+        }
+        None => {
+            let id = sqlx::query(
+                "INSERT INTO users (email, name, created_by, created_at) VALUES (?, ?, ?, ?)",
+            )
             .bind(&email)
             .bind(name)
             .bind(von)
             .bind(millis(now))
             .execute(&mut *tx)
-            .await
-            .map_err(doppelt)?
+            .await?
             .last_insert_id();
-    mitgliedschaft(&mut tx, id, gruppen).await?;
-    let token = link_eintragen(&mut tx, id, None, ttl, now).await?;
+            mitgliedschaft(&mut tx, st.mandant(), id, gruppen).await?;
+            // Wer die Instanz vom Server aus einrichtet, wird Superadmin, solange es keinen aktiven gibt.
+            if von.is_none() {
+                sqlx::query(
+                    "UPDATE users SET superadmin = 1 WHERE id = ? \
+                     AND EXISTS (SELECT 1 FROM user_group_members m JOIN user_group_rights r ON r.group_id = m.group_id \
+                       WHERE m.user_id = ? AND r.`right` = 'benutzer.verwalten') \
+                     AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM users WHERE superadmin <> 0 AND disabled_at IS NULL) s)",
+                )
+                .bind(id)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            }
+            (id, Some(link_eintragen(&mut tx, id, None, ttl, now).await?))
+        }
+    };
     let det = format!("Gruppen: {}", gruppen.join(", "));
     protokollieren(
         &mut *tx,
+        st.mandant(),
         von,
         if von.is_some() { "web" } else { "cli" },
         "benutzer.anlegen",
@@ -413,8 +579,18 @@ pub async fn sperren(
     if von == Some(id) {
         return Err(StoreError::State(SELBST.into()));
     }
+    konto_pruefen(st, id, von).await?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
+    let kunden: Vec<u64> =
+        sqlx::query_scalar("SELECT mandant_id FROM mandant_mitglieder WHERE user_id = ?")
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await?;
+    let mut vorher = Vec::new();
+    for m in kunden {
+        vorher.push((m, verwalter_zahl(&mut tx, m).await?));
+    }
     let n = sqlx::query("UPDATE users SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL")
         .bind(millis(now))
         .bind(id)
@@ -424,12 +600,26 @@ pub async fn sperren(
     if n == 0 {
         return Err(StoreError::NotFound);
     }
+    // Sperrt jemand den letzten Superadmin (nur mit einem Kunden möglich), geht die Rolle an die handelnde
+    // Person über, damit weiter jemand Kunden anlegen kann.
+    if let Some(von) = von {
+        sqlx::query(
+            "UPDATE users SET superadmin = 1 WHERE id = ? \
+             AND EXISTS (SELECT 1 FROM (SELECT id FROM users WHERE id = ? AND superadmin <> 0) g) \
+             AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM users WHERE superadmin <> 0 AND disabled_at IS NULL) s)",
+        )
+        .bind(von)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
     sqlx::query("DELETE FROM sessions WHERE user_id = ?")
         .bind(id)
         .execute(&mut *tx)
         .await?;
     protokollieren(
         &mut *tx,
+        st.mandant(),
         von,
         "web",
         "benutzer.sperren",
@@ -438,7 +628,7 @@ pub async fn sperren(
         now,
     )
     .await?;
-    mit_verwalter(tx).await
+    mit_verwalter(tx, &vorher).await
 }
 
 /// Hebt die Sperre auf.
@@ -448,6 +638,7 @@ pub async fn entsperren(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    konto_pruefen(st, id, von).await?;
     let mut tx = st.pool().begin().await?;
     let n =
         sqlx::query("UPDATE users SET disabled_at = NULL WHERE id = ? AND disabled_at IS NOT NULL")
@@ -460,6 +651,7 @@ pub async fn entsperren(
     }
     protokollieren(
         &mut *tx,
+        st.mandant(),
         von,
         "web",
         "benutzer.entsperren",
@@ -472,7 +664,8 @@ pub async fn entsperren(
     Ok(())
 }
 
-/// Setzt die Gruppen eines Benutzers.
+/// Setzt die Gruppen eines Benutzers beim Kunden. Ohne Gruppe verliert, wer noch anderswo Mitglied ist, den
+/// Zugang zu diesem Kunden ganz.
 pub async fn gruppen_setzen(
     st: &Store,
     id: u64,
@@ -482,17 +675,34 @@ pub async fn gruppen_setzen(
 ) -> Result<(), StoreError> {
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
-    let da: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ?")
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let da: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM mandant_mitglieder WHERE user_id = ? AND mandant_id = ?",
+    )
+    .bind(id)
+    .bind(st.mandant())
+    .fetch_one(&mut *tx)
+    .await?;
     if da == 0 {
         return Err(StoreError::NotFound);
     }
-    mitgliedschaft(&mut tx, id, gruppen).await?;
+    let vorher = [(st.mandant(), verwalter_zahl(&mut tx, st.mandant()).await?)];
+    mitgliedschaft(&mut tx, st.mandant(), id, gruppen).await?;
+    if gruppen.is_empty() {
+        sqlx::query(
+            "DELETE FROM mandant_mitglieder WHERE user_id = ? AND mandant_id = ? AND EXISTS \
+             (SELECT 1 FROM (SELECT mandant_id FROM mandant_mitglieder WHERE user_id = ? AND mandant_id <> ?) a)",
+        )
+        .bind(id)
+        .bind(st.mandant())
+        .bind(id)
+        .bind(st.mandant())
+        .execute(&mut *tx)
+        .await?;
+    }
     let det = format!("Gruppen: {}", gruppen.join(", "));
     protokollieren(
         &mut *tx,
+        st.mandant(),
         von,
         "web",
         "benutzer.gruppen",
@@ -501,15 +711,16 @@ pub async fn gruppen_setzen(
         now,
     )
     .await?;
-    mit_verwalter(tx).await
+    mit_verwalter(tx, &vorher).await
 }
 
 /// Alle Gruppen mit Rechten und Mitgliederzahl, nach Name.
 pub async fn gruppen(st: &Store) -> Result<Vec<Gruppe>, StoreError> {
     let rows: Vec<(u64, String, String, i64)> = sqlx::query_as(
         "SELECT g.id, g.name, g.description, (SELECT COUNT(*) FROM user_group_members m WHERE m.group_id = g.id) \
-         FROM user_groups g ORDER BY g.name",
+         FROM user_groups g WHERE g.mandant_id = ? ORDER BY g.name",
     )
+    .bind(st.mandant())
     .fetch_all(st.pool())
     .await?;
     let rechte: Vec<(u64, String)> =
@@ -575,22 +786,25 @@ pub async fn gruppe_anlegen(
         ));
     }
     let mut tx = st.pool().begin().await?;
-    let gid = sqlx::query("INSERT INTO user_groups (name, description) VALUES (?, ?)")
-        .bind(name)
-        .bind(beschreibung.trim())
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| match &e {
-            sqlx::Error::Database(d) if d.is_unique_violation() => {
-                StoreError::State("Diese Gruppe gibt es schon.".into())
-            }
-            _ => StoreError::Db(e),
-        })?
-        .last_insert_id();
+    let gid =
+        sqlx::query("INSERT INTO user_groups (mandant_id, name, description) VALUES (?, ?, ?)")
+            .bind(st.mandant())
+            .bind(name)
+            .bind(beschreibung.trim())
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| match &e {
+                sqlx::Error::Database(d) if d.is_unique_violation() => {
+                    StoreError::State("Diese Gruppe gibt es schon.".into())
+                }
+                _ => StoreError::Db(e),
+            })?
+            .last_insert_id();
     rechte_schreiben(&mut tx, gid, rechte).await?;
     let det = rechte_text(rechte);
     protokollieren(
         &mut *tx,
+        st.mandant(),
         von,
         "web",
         "gruppe.anlegen",
@@ -614,17 +828,21 @@ pub async fn gruppe_rechte_setzen(
     rechte_pruefen(rechte)?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
-    let da: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_groups WHERE id = ?")
-        .bind(gid)
-        .fetch_one(&mut *tx)
-        .await?;
+    let da: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM user_groups WHERE id = ? AND mandant_id = ?")
+            .bind(gid)
+            .bind(st.mandant())
+            .fetch_one(&mut *tx)
+            .await?;
     if da == 0 {
         return Err(StoreError::NotFound);
     }
+    let vorher = [(st.mandant(), verwalter_zahl(&mut tx, st.mandant()).await?)];
     rechte_schreiben(&mut tx, gid, rechte).await?;
     let det = rechte_text(rechte);
     protokollieren(
         &mut *tx,
+        st.mandant(),
         von,
         "web",
         "gruppe.rechte",
@@ -633,7 +851,7 @@ pub async fn gruppe_rechte_setzen(
         now,
     )
     .await?;
-    mit_verwalter(tx).await
+    mit_verwalter(tx, &vorher).await
 }
 
 /// Neue Sitzung; liefert Cookie-Token und CSRF-Token.
@@ -704,10 +922,15 @@ pub async fn sitzung(
         .bind(sid)
         .execute(st.pool())
         .await?;
+    let mandanten = mandanten_von(st, uid).await?;
+    let mandant = mandanten.first().map_or(0, |m| m.0);
+    let st = st.fuer(mandant);
     Ok(Some(Sitzung {
-        benutzer: benutzer(st, uid).await?,
-        rechte: rechte(st, uid).await?,
+        benutzer: benutzer(&st, uid).await?,
+        rechte: rechte(&st, uid).await?,
         csrf,
+        mandant,
+        mandanten,
     }))
 }
 
@@ -719,13 +942,14 @@ pub async fn sitzung_beenden(st: &Store, token: &str) -> Result<(), StoreError> 
     Ok(())
 }
 
-/// Neuer Einrichtungslink für einen aktiven Benutzer (Verwalter schickt ihn erneut, z. B. nach Geräteverlust).
+/// Neuer Einrichtungslink für einen aktiven Benutzer des Kunden (Verwalter schickt ihn erneut, z. B. nach Geräteverlust).
 pub async fn link_neu(
     st: &Store,
     user_id: u64,
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(Benutzer, String), StoreError> {
+    konto_pruefen(st, user_id, von).await?;
     let b = benutzer(st, user_id).await?;
     if b.gesperrt {
         return Err(StoreError::State(
@@ -736,6 +960,7 @@ pub async fn link_neu(
     let token = link_eintragen(&mut tx, user_id, None, einladung_ttl(), now).await?;
     protokollieren(
         &mut *tx,
+        st.mandant(),
         von,
         "web",
         "benutzer.link",
@@ -828,8 +1053,10 @@ pub async fn einrichten(
         .bind(uid)
         .execute(&mut *tx)
         .await?;
+    let mandant = konto_mandant(&mut *tx, uid).await?;
     protokollieren(
         &mut *tx,
+        mandant,
         Some(uid),
         "web",
         "benutzer.einrichten",

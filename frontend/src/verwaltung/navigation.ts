@@ -1,4 +1,4 @@
-import { BookUser, House, Mail, Server, Settings, Upload, UsersRound } from '@lucide/svelte';
+import { BookUser, Building2, House, Mail, Server, Settings, Upload, UsersRound } from '@lucide/svelte';
 
 export type Bereich = {
   id: string;
@@ -18,6 +18,7 @@ export const BEREICHE: Bereich[] = [
   { id: 'import', pfad: '/import', titel: 'Import', beschreibung: 'Adressen aus Mailchimp übernehmen', gruppe: 'Newsletter', recht: 'import.ausfuehren', icon: Upload },
   { id: 'personen', pfad: '/personen', titel: 'Personen & Rechte', beschreibung: 'Benutzer, Gruppen und Protokoll', gruppe: 'Verwaltung', recht: 'benutzer.verwalten', icon: UsersRound },
   { id: 'mailserver', pfad: '/mailserver', titel: 'Mailserver', beschreibung: 'Postausgang und Absender', gruppe: 'Verwaltung', recht: 'mailserver.verwalten', icon: Server },
+  { id: 'kunden', pfad: '/kunden', titel: 'Kunden', beschreibung: 'Kunden anlegen und umbenennen', gruppe: 'Verwaltung', recht: 'superadmin', icon: Building2 },
   { id: 'einstellungen', pfad: '/einstellungen', titel: 'Einstellungen', beschreibung: 'Anmeldeseite und Versand', gruppe: 'Verwaltung', recht: 'einstellungen.lesen', icon: Settings },
 ];
 

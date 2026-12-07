@@ -1,34 +1,77 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { anfrage, app, fassung, href, oderStrich } from '../api.svelte';
+  import { Button } from '$lib/components/ui/button';
+  import { Input } from '$lib/components/ui/input';
+  import { Textarea } from '$lib/components/ui/textarea';
+  import { anfrage, app, fassung, href, oderStrich, sitzungLaden } from '../api.svelte';
+  import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
+  type Eigene = Record<'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'rueckmeldung_an' | 'pruefadressen', string | null>;
   type Daten = {
     absender: string;
-    oeffentliche_adresse: string;
-    akzentfarbe: string;
     einwilligung_version: string;
     texte: { ueberschrift: string; einleitung: string; knopf: string; thema: string };
     versuche: number;
     rueckmeldung_an: number;
+    kunde: { name: string; anmeldeseite: string; akzentfarbe: string; website: boolean; turnstile: boolean };
+    /** Nur mit dem Recht, sie zu ändern. */
+    eigene?: Eigene;
   };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
+  let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+  let laeuft = $state(false);
+  let f = $state<Record<keyof Eigene, string>>({ akzentfarbe: '', ueberschrift: '', einleitung: '', knopf: '', thema: '', rueckmeldung_an: '', pruefadressen: '' });
+  let websiteSchluessel = $state('');
+  let turnstile = $state('');
 
-  onMount(async () => {
+  // Das Auswahlfeld kennt nur #rrggbb; sonst zeigt es die geltende Farbe.
+  const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
+  const farbfehler = $derived(meldung?.art === 'fehler' && meldung.text.startsWith('Akzentfarbe') ? meldung.text : null);
+  const angebunden = $derived(!!d && d.kunde.website && d.kunde.turnstile);
+
+  async function laden() {
     const r = await anfrage<Daten>('GET', 'einstellungen');
-    if (r.status === 200) d = r.daten;
-    else fehler = r.fehler;
-  });
+    if (r.status !== 200) {
+      fehler = r.fehler;
+      return;
+    }
+    d = r.daten;
+    for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
+    websiteSchluessel = '';
+    turnstile = '';
+  }
+  onMount(laden);
+
+  async function senden(inhalt: Record<string, string>, ok: string) {
+    laeuft = true;
+    meldung = null;
+    const r = await anfrage('POST', 'einstellungen', inhalt);
+    laeuft = false;
+    if (r.status === 200) {
+      meldung = { art: 'ok', text: ok };
+      await Promise.all([laden(), sitzungLaden()]);
+    } else meldung = { art: 'fehler', text: r.fehler ?? '' };
+  }
+
+  function speichern(e: SubmitEvent) {
+    e.preventDefault();
+    // Geheimnisse nur mitschicken, wenn neu eingegeben: leer heißt hier „bleibt“.
+    const geheim: Record<string, string> = {};
+    if (websiteSchluessel.trim()) geheim.website_schluessel = websiteSchluessel.trim();
+    if (turnstile.trim()) geheim.turnstile_secret = turnstile.trim();
+    void senden({ ...f, ...geheim }, 'Gespeichert.');
+  }
 </script>
 
-<Kopf titel="Einstellungen" text="Nur zum Ansehen. Geändert wird in der Konfiguration des Servers; Zugangsdaten erscheinen hier nie." />
+<Kopf titel="Einstellungen" text={d ? `Anmeldeseite und Versand von ${d.kunde.name}. Zugangsdaten erscheinen hier nie.` : 'Anmeldeseite und Versand.'} />
 
 <div class="mb-4">
   <Meldung art="info">
-    Absender, Postfach und Versandgrenzen stehen jetzt je Mailserver{#if app.darf('mailserver.verwalten')}: <a href={href('/mailserver')}>zu den Mailservern</a>{:else} unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}.
+    Absender, Postfach und Versandgrenzen stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a href={href('/mailserver')}>zu den Mailservern</a>{:else} unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}.
   </Meldung>
 </div>
 
@@ -39,30 +82,94 @@
 {:else}
   <div class="grid gap-4 lg:grid-cols-2">
     <section class="rounded-xl border p-5" aria-labelledby="absender">
-      <h2 id="absender" class="text-base">Absender und Darstellung</h2>
-      <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      <h2 id="absender" class="text-base">Absender und Anmeldeseite</h2>
+      <dl class="m-0 grid gap-x-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2 max-sm:[&>dd]:mb-2">
         <dt class="text-muted-foreground">Absender (Standard-Mailserver)</dt><dd class="m-0">{oderStrich(d.absender)}</dd>
-        <dt class="text-muted-foreground">Öffentliche Adresse</dt><dd class="m-0 break-all">{d.oeffentliche_adresse}</dd>
+        <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="m-0 break-all"><a href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a></dd>
         <dt class="text-muted-foreground">Akzentfarbe</dt>
-        <dd class="m-0 flex items-center gap-2"><span class="inline-block size-4 rounded border bg-brand" aria-hidden="true"></span><span>Farbcode {d.akzentfarbe}</span></dd>
+        <dd class="m-0 flex items-center gap-2"><span class="inline-block size-4 rounded border" style:background-color={d.kunde.akzentfarbe} aria-hidden="true"></span><span>Farbcode {d.kunde.akzentfarbe}</span></dd>
         <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0">{fassung(d.einwilligung_version)}<span class="block text-xs text-muted-foreground">Wird bei jeder Anmeldung als Nachweis gespeichert.</span></dd>
       </dl>
     </section>
     <section class="rounded-xl border p-5" aria-labelledby="grenzen">
       <h2 id="grenzen" class="text-base">Versand</h2>
-      <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      <dl class="m-0 grid gap-x-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2 max-sm:[&>dd]:mb-2">
         <dt class="text-muted-foreground">Zustellversuche je Mail</dt><dd class="m-0">{d.versuche}</dd>
         <dt class="text-muted-foreground">Bericht per E-Mail nach dem Versand</dt><dd class="m-0">{d.rueckmeldung_an === 0 ? 'aus (Berichte stehen hier unter „Versände“)' : `an ${d.rueckmeldung_an} ${d.rueckmeldung_an === 1 ? 'Adresse' : 'Adressen'}`}</dd>
+        <dt class="text-muted-foreground">Anbindung der Website</dt><dd class="m-0">{angebunden ? 'eingerichtet' : 'nicht eingerichtet'}</dd>
       </dl>
     </section>
-    <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="texte">
-      <h2 id="texte" class="text-base">Texte der Anmeldeseite</h2>
-      <dl class="m-0 grid gap-3 text-sm sm:grid-cols-[12rem_1fr]">
-        <dt class="text-muted-foreground">Überschrift</dt><dd class="m-0">{oderStrich(d.texte.ueberschrift)}</dd>
-        <dt class="text-muted-foreground">Einleitung</dt><dd class="m-0 whitespace-pre-wrap">{oderStrich(d.texte.einleitung)}</dd>
-        <dt class="text-muted-foreground">Knopf</dt><dd class="m-0">{oderStrich(d.texte.knopf)}</dd>
-        <dt class="text-muted-foreground">Thema</dt><dd class="m-0">{oderStrich(d.texte.thema)}</dd>
-      </dl>
-    </section>
+
+    {#if !d.eigene}
+      <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="texte">
+        <h2 id="texte" class="text-base">Texte der Anmeldeseite</h2>
+        <dl class="m-0 grid gap-3 text-sm sm:grid-cols-[12rem_1fr]">
+          <dt class="text-muted-foreground">Überschrift</dt><dd class="m-0">{oderStrich(d.texte.ueberschrift)}</dd>
+          <dt class="text-muted-foreground">Einleitung</dt><dd class="m-0 whitespace-pre-wrap">{oderStrich(d.texte.einleitung)}</dd>
+          <dt class="text-muted-foreground">Knopf</dt><dd class="m-0">{oderStrich(d.texte.knopf)}</dd>
+          <dt class="text-muted-foreground">Thema</dt><dd class="m-0">{oderStrich(d.texte.thema)}</dd>
+        </dl>
+      </section>
+    {:else}
+      <form class="grid gap-4 lg:col-span-2" onsubmit={speichern} novalidate>
+        <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="aendern">
+          <div>
+            <h2 id="aendern" class="text-base">Anmeldeseite ändern</h2>
+            <p class="m-0 text-sm text-muted-foreground">Ein leeres Feld nimmt die Vorgabe.</p>
+          </div>
+          <Feld id="farbe" titel="Akzentfarbe" hinweis="Farbe der Knöpfe und Verweise. Im Farbfeld wählen oder als Code eintragen, z. B. #0054a3." fehler={farbfehler}>
+            <div class="flex items-center gap-2">
+              <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={wahlfarbe} oninput={(e) => (f.akzentfarbe = e.currentTarget.value)} />
+              <Input id="farbe" autocomplete="off" placeholder={d.kunde.akzentfarbe} bind:value={f.akzentfarbe} aria-invalid={farbfehler ? 'true' : undefined} />
+            </div>
+          </Feld>
+          <Feld id="ueberschrift" titel="Überschrift">
+            <Input id="ueberschrift" autocomplete="off" placeholder={d.texte.ueberschrift} bind:value={f.ueberschrift} />
+          </Feld>
+          <Feld id="einleitung" titel="Einleitung">
+            <Textarea id="einleitung" rows={3} placeholder={d.texte.einleitung} bind:value={f.einleitung} />
+          </Feld>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Feld id="knopf" titel="Knopf">
+              <Input id="knopf" autocomplete="off" placeholder={d.texte.knopf} bind:value={f.knopf} />
+            </Feld>
+            <Feld id="thema" titel="Thema" hinweis={`Steht nicht auf der Anmeldeseite, sondern nach der Bestätigung (Seite und Willkommens-Mail): „… erhalten Sie unseren Newsletter mit ${f.thema.trim() || d.texte.thema || '…'}.“`}>
+              <Input id="thema" autocomplete="off" placeholder={d.texte.thema} bind:value={f.thema} />
+            </Feld>
+          </div>
+        </section>
+
+        <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="adressen">
+          <h2 id="adressen" class="m-0 text-base">Adressen</h2>
+          <Feld id="rueckmeldung" titel="Bericht nach dem Versand an" hinweis="Mehrere Adressen mit Komma trennen.">
+            <Input id="rueckmeldung" autocomplete="off" bind:value={f.rueckmeldung_an} />
+          </Feld>
+          <Feld id="pruefadressen" titel="Test-Mails des Assistenten an" hinweis="Nur an diese Adressen darf der Assistent Test-Mails schicken.">
+            <Input id="pruefadressen" autocomplete="off" bind:value={f.pruefadressen} />
+          </Feld>
+        </section>
+
+        <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="website">
+          <div>
+            <h2 id="website" class="text-base">Anmeldung über die eigene Website</h2>
+            <p class="m-0 text-sm text-muted-foreground">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Beide Werte werden verschlüsselt gespeichert und nie wieder angezeigt.</p>
+          </div>
+          <Feld id="website-schluessel" titel="Website-Schlüssel" hinweis="Mindestens 32 Zeichen, derselbe Wert wie auf dem Server der Website.">
+            <Input id="website-schluessel" type="password" autocomplete="new-password" placeholder={d.kunde.website ? 'hinterlegt – leer = unverändert' : ''} bind:value={websiteSchluessel} />
+          </Feld>
+          <Feld id="turnstile" titel="Turnstile-Geheimnis" hinweis="Geheimer Schlüssel des Turnstile-Widgets im Formular der Website.">
+            <Input id="turnstile" type="password" autocomplete="new-password" placeholder={d.kunde.turnstile ? 'hinterlegt – leer = unverändert' : ''} bind:value={turnstile} />
+          </Feld>
+          {#if d.kunde.website}
+            <div>
+              <Button type="button" variant="outline" size="sm" disabled={laeuft} onclick={() => senden({ website_schluessel: '', turnstile_secret: '' }, 'Die Anbindung der Website ist entfernt.')}>Anbindung entfernen</Button>
+            </div>
+          {/if}
+        </section>
+
+        {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
+        <div><Button type="submit" disabled={laeuft}>Speichern</Button></div>
+      </form>
+    {/if}
   </div>
 {/if}

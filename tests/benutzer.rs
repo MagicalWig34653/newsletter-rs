@@ -258,6 +258,7 @@ async fn neuer_benutzer_richtet_passkey_ueber_einladung_ein() {
     )
     .await
     .unwrap();
+    let token = token.expect("neues Konto bekommt einen Link");
     let b = benutzer::benutzer(&st, id).await.unwrap();
     assert!(!b.eingerichtet, "Einladung offen");
     // Einladung gilt 48 Stunden.

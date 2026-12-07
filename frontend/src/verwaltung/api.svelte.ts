@@ -24,7 +24,19 @@ export function nachBereich(liste: RechtName[]): [string, RechtName[]][] {
   return [...m.entries()];
 }
 
-export type Sitzung = { benutzer: Benutzer; rechte: string[]; rechte_namen: RechtName[]; csrf: string; absender: string };
+export type KundeKurz = { id: number; name: string };
+
+export type Sitzung = {
+  benutzer: Benutzer;
+  rechte: string[];
+  rechte_namen: RechtName[];
+  csrf: string;
+  absender: string;
+  superadmin: boolean;
+  /** Der gewählte Kunde und alle, zu denen die Person Zugang hat. */
+  mandant: KundeKurz;
+  mandanten: KundeKurz[];
+};
 
 export type Antwort<T = Record<string, unknown>> = { status: number; daten: T; fehler: string | null };
 
@@ -40,11 +52,38 @@ class Zustand {
   detail = $state<string | null>(null);
 
   darf(recht: string): boolean {
+    if (recht === 'superadmin') return this.sitzung?.superadmin ?? false;
     return this.sitzung?.rechte.includes(recht) ?? false;
   }
 }
 
 export const app = new Zustand();
+
+// Welcher Kunde gewählt ist, merkt sich jeder Reiter für sich und schickt es mit jeder Anfrage mit.
+const KUNDE = 'nl-kunde';
+
+export function gewaehlterKunde(): string | null {
+  try {
+    return sessionStorage.getItem(KUNDE);
+  } catch {
+    return null;
+  }
+}
+
+function kundeMerken(id: number | null) {
+  try {
+    if (id == null) sessionStorage.removeItem(KUNDE);
+    else sessionStorage.setItem(KUNDE, String(id));
+  } catch {
+    /* ohne Speicher gilt der erste Kunde */
+  }
+}
+
+/** Anderen Kunden wählen: die Seite neu laden, damit nichts vom vorigen stehen bleibt. */
+export function kundeWechseln(id: number) {
+  kundeMerken(id);
+  location.assign(BASIS);
+}
 
 /** Fehlertext aus einer Antwort; technische Kürzel werden übersetzt. */
 function fehlertext(status: number, daten: Record<string, unknown>): string | null {
@@ -65,6 +104,8 @@ export async function anfrage<T = Record<string, unknown>>(
   inhalt?: unknown,
 ): Promise<Antwort<T>> {
   const kopf: Record<string, string> = {};
+  const kunde = gewaehlterKunde();
+  if (kunde) kopf['X-Mandant'] = kunde;
   if (methode === 'POST') {
     kopf['Content-Type'] = 'application/json';
     if (app.sitzung) kopf['X-CSRF-Token'] = app.sitzung.csrf;
@@ -88,6 +129,11 @@ export async function anfrage<T = Record<string, unknown>>(
   } catch {
     status = 0;
   }
+  // Der gemerkte Kunde ist nicht (mehr) erlaubt, z. B. nach einem Wechsel der Person: ohne ihn neu laden.
+  if (status === 403 && daten.fehler === 'kunde' && kunde) {
+    kundeMerken(null);
+    location.reload();
+  }
   if (status === 401 && daten.fehler === 'sitzung' && app.sitzung) {
     app.sitzung = null;
     app.hinweis = 'Die Sitzung ist abgelaufen. Bitte neu anmelden.';
@@ -98,6 +144,7 @@ export async function anfrage<T = Record<string, unknown>>(
 export async function sitzungLaden() {
   const r = await anfrage<Sitzung>('GET', 'sitzung');
   app.sitzung = r.status === 200 ? r.daten : null;
+  if (app.sitzung?.mandant) kundeMerken(app.sitzung.mandant.id);
   app.geladen = true;
 }
 

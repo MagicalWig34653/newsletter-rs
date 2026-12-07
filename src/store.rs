@@ -6,7 +6,7 @@ use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
 macro_rules! select_contact {
     ($where:literal) => {
         concat!(
-            "SELECT id, email, status, source, consent_text_version, signup_at, signup_ip, confirmed_at, confirm_ip, ",
+            "SELECT id, mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, confirmed_at, confirm_ip, ",
             "unsubscribed_at, confirm_expires_at, unsubscribe_token FROM contacts WHERE ",
             $where
         )
@@ -65,6 +65,8 @@ impl From<sqlx::Error> for StoreError {
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Contact {
     pub id: u64,
+    /// Kunde, dem dieser Kontakt gehört.
+    pub mandant_id: u64,
     pub email: String,
     pub status: String,
     pub source: String,
@@ -95,6 +97,8 @@ pub struct SignupInput {
 #[derive(Clone)]
 pub struct Store {
     pool: MySqlPool,
+    /// Der Kunde, in dessen Daten Listen, Suchen und Anlegen arbeiten (siehe [`Store::fuer`]).
+    mandant: u64,
 }
 
 impl Store {
@@ -113,7 +117,22 @@ impl Store {
             .acquire_timeout(std::time::Duration::from_secs(5))
             .connect(url)
             .await?;
-        Ok(Store { pool })
+        Ok(Store {
+            pool,
+            mandant: crate::mailserver::MANDANT,
+        })
+    }
+
+    /// Derselbe Zugriff, auf die Daten eines Kunden beschränkt. Ohne Aufruf: der erste Kunde.
+    pub fn fuer(&self, mandant: u64) -> Store {
+        Store {
+            pool: self.pool.clone(),
+            mandant,
+        }
+    }
+
+    pub fn mandant(&self) -> u64 {
+        self.mandant
     }
 
     /// Sind alle Migrationen dieses Programms eingespielt? Neuere aus einer späteren Version stören
@@ -183,8 +202,9 @@ impl Store {
         let mut tx = self.pool.begin().await?;
         let key = norm_key(&input.email);
         let found: Option<(u64, String, String)> = sqlx::query_as(
-            "SELECT id, status, email FROM contacts WHERE email_norm = ? FOR UPDATE",
+            "SELECT id, status, email FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
         )
+        .bind(self.mandant)
         .bind(&key)
         .fetch_optional(&mut *tx)
         .await?;
@@ -195,11 +215,12 @@ impl Store {
             Some((_, status, _)) if status == STATUS_SUBSCRIBED => return Ok(None),
             None => {
                 sqlx::query(
-                    "INSERT INTO contacts (email, status, source, consent_text_version, signup_at, signup_ip, \
+                    "INSERT INTO contacts (mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, \
                      request_source, request_consent_version, request_at, request_ip, \
                      confirm_token, confirm_expires_at, unsubscribe_token) \
-                     VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 )
+                .bind(self.mandant)
                 .bind(&input.email)
                 .bind(&input.source)
                 .bind(&input.consent_version)
@@ -228,7 +249,7 @@ impl Store {
                 sqlx::query(
                     "UPDATE contacts SET request_source = ?, request_consent_version = ?, request_at = ?, \
                      request_ip = ?, confirm_token = ?, confirm_expires_at = ?, \
-                     unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE email_norm = ?",
+                     unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
                 )
                 .bind(&input.source)
                 .bind(&input.consent_version)
@@ -237,7 +258,7 @@ impl Store {
                 .bind(&confirm)
                 .bind(exp)
                 .bind(&unsub)
-                .bind(&key)
+                .bind(id)
                 .execute(&mut *tx)
                 .await?;
             }
@@ -336,8 +357,9 @@ impl Store {
     ) -> Result<Contact, StoreError> {
         let mut tx = self.pool.begin().await?;
         let c = sqlx::query_as::<_, Contact>(select_contact!(
-            "email_norm = ? AND status = 'subscribed' FOR UPDATE"
+            "mandant_id = ? AND email_norm = ? AND status = 'subscribed' FOR UPDATE"
         ))
+        .bind(self.mandant)
         .bind(norm_key(email))
         .fetch_optional(&mut *tx)
         .await?
@@ -351,15 +373,19 @@ impl Store {
 
     /// Kontakt einer angemeldeten Adresse; sonst `NotFound`.
     pub async fn subscribed_by_email(&self, email: &str) -> Result<Contact, StoreError> {
-        sqlx::query_as::<_, Contact>(select_contact!("email_norm = ? AND status = 'subscribed'"))
-            .bind(norm_key(email))
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or(StoreError::NotFound)
+        sqlx::query_as::<_, Contact>(select_contact!(
+            "mandant_id = ? AND email_norm = ? AND status = 'subscribed'"
+        ))
+        .bind(self.mandant)
+        .bind(norm_key(email))
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(StoreError::NotFound)
     }
 
     pub async fn contact_by_email(&self, email: &str) -> Result<Contact, StoreError> {
-        sqlx::query_as::<_, Contact>(select_contact!("email_norm = ?"))
+        sqlx::query_as::<_, Contact>(select_contact!("mandant_id = ? AND email_norm = ?"))
+            .bind(self.mandant)
             .bind(norm_key(email))
             .fetch_optional(&self.pool)
             .await?

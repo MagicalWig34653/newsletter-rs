@@ -32,6 +32,8 @@ services:
       NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-Anmelden}
       # Schlüssel für die Mailserver-Passwörter in der Datenbank (openssl rand -base64 32)
       NEWSLETTER_ENCRYPTION_KEY: ${NEWSLETTER_ENCRYPTION_KEY:?NEWSLETTER_ENCRYPTION_KEY fehlt in .env - Wert mit 'openssl rand -base64 32' erzeugen, als Zeile NEWSLETTER_ENCRYPTION_KEY=WERT eintragen, dann erneut starten (docs/deploy-anleitung.md)}
+      # Nur beim Schlüsselwechsel: der bisherige Schlüssel (docs/deploy-anleitung.md, „Schlüssel wechseln“)
+      NEWSLETTER_ENCRYPTION_KEY_OLD: ${NEWSLETTER_ENCRYPTION_KEY_OLD:-}
       # Mailserver und Absender richtet man in der Verwaltung unter „Mailserver“ ein. Diese Werte übernimmt das
       # Programm nur beim allerersten Start als Standard-Mailserver (Update vom alten Stand).
       NEWSLETTER_SENDER_NAME: ${NEWSLETTER_SENDER_NAME:-}

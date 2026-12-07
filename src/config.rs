@@ -71,6 +71,10 @@ pub struct Config {
     /// Anmeldung über den Server der Website (`NEWSLETTER_WEBSITE_KEY` und `NEWSLETTER_TURNSTILE_SECRET`);
     /// `None` = aus.
     pub website: Option<crate::website::Zugang>,
+    /// Wo Turnstile-Antworten geprüft werden (`NEWSLETTER_TURNSTILE_VERIFY_URL`, für Tests).
+    pub turnstile_url: String,
+    /// Nur während eines Schlüsselwechsels: der bisherige Schlüssel (`NEWSLETTER_ENCRYPTION_KEY_OLD`).
+    pub schluessel_alt: Option<crate::schluessel::Schluessel>,
 }
 
 /// Einstellungen des Newsletter-Versands (die Grenzen stehen je Mailserver in der Datenbank).
@@ -84,10 +88,11 @@ pub struct Sending {
 
 /// Geheimnisse, die statt als Variable auch aus einer Datei kommen dürfen (`<NAME>_FILE`, z. B. ein
 /// Swarm-Secret unter `/run/secrets/…`).
-pub const GEHEIMNISSE: [&str; 5] = [
+pub const GEHEIMNISSE: [&str; 6] = [
     "DATABASE_URL",
     "SMTP_PASS",
     "NEWSLETTER_ENCRYPTION_KEY",
+    "NEWSLETTER_ENCRYPTION_KEY_OLD",
     "NEWSLETTER_WEBSITE_KEY",
     "NEWSLETTER_TURNSTILE_SECRET",
 ];
@@ -319,6 +324,14 @@ impl Config {
             migrate_on_start,
             passkey,
             website,
+            turnstile_url: val(
+                "NEWSLETTER_TURNSTILE_VERIFY_URL",
+                crate::website::TURNSTILE_URL,
+            ),
+            schluessel_alt: gesetzt("NEWSLETTER_ENCRYPTION_KEY_OLD")
+                .map(|k| crate::schluessel::Schluessel::aus_text(&k))
+                .transpose()
+                .map_err(|e| format!("NEWSLETTER_ENCRYPTION_KEY_OLD: {e}"))?,
         })
     }
 }

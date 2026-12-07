@@ -308,3 +308,47 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   `NEWSLETTER_MIGRATE_ON_START=aus`, beim nächsten Update wieder `an`. Ersetzt „Compose hat kein Update-Skript“ (7.12.).
 - **Grund:** Die Einrichtungsskripte aus beiden Branches sind zusammengeführt; was `main` in die Verwaltung gelegt hat,
   fragt das Skript nicht noch einmal ab.
+
+## 2026-12-07 – Mandanten Stufe 2: mehrere Kunden (Karte 6C8D35D0, Konzept `docs/konzept/mandanten.md` §8)
+
+- **Entscheidung:** Der gewählte Kunde steht in keiner Sitzung, sondern geht mit jeder Anfrage mit (`X-Mandant`, beim
+  CSV-Download `?kunde=`) und wird jedes Mal gegen die Mitgliedschaft geprüft. Jeder Reiter merkt sich seine Wahl.
+- **Grund:** Zwei Reiter mit zwei Kunden dürfen sich nicht gegenseitig umschalten; sonst landet eine Eingabe beim
+  falschen Kunden.
+- **Entscheidung:** Zugang zu einem Kunden ist eine eigene Zeile (`mandant_mitglieder`); die Rechte kommen aus den
+  Gruppen dieses Kunden, Superadmins haben überall alle. Neues Recht `kunde.verwalten` (Farbe, Texte, Adressen,
+  Website-Anbindung). Wer den ersten Verwalter am Server anlegt, macht ihn zum Superadmin; die Migration macht die
+  älteste Person mit „Benutzer verwalten“ dazu. Sperrt mit nur einem Kunden jemand den letzten Superadmin, geht die
+  Rolle an die sperrende Person.
+- **Entscheidung (Schutz zwischen Kunden):** Wer einen Mailserver einrichtet, liest alle Mails darüber. Darum gehen
+  Einrichtungs- und Anmeldelinks von Superadmins und von Personen mit mehreren Kunden immer über den ersten Kunden.
+  Ein vorhandenes Konto mit einem weiteren Kunden verbinden dürfen nur Superadmins und die Kommandozeile; es gibt
+  dabei keinen neuen Link, nur eine Hinweis-Mail. Sobald es mehrere Kunden gibt, sperrt oder „verlinkt“ ein
+  Kunden-Verwalter weder Superadmins noch Personen mehrerer Kunden.
+- **Bekannte Grenze:** Ein böswilliger Kunden-Verwalter kann vorab ein Konto für eine fremde Adresse anlegen, das ein
+  Superadmin später anderswo verbindet. Kunden-Verwalter sind deshalb Vertrauenspersonen, keine Selbstbedienung.
+- **Entscheidung:** Nur der erste Kunde fällt auf die Werte der Umgebung zurück (Texte, Rückmeldung, Prüfadressen,
+  Import-Ordner des Assistenten). Bei weiteren Kunden ist leer wirklich leer.
+- **Entscheidung:** Öffentliche Seiten weiterer Kunden liegen unter `/k/<kennung>/` (Pfad statt eigener Adresse: kein
+  DNS, kein Zertifikat, kein Proxy-Eintrag je Kunde). Die Kennung bleibt beim Umbenennen, damit Links in
+  verschickten Mails gelten. Passkeys und Einrichtungslinks bleiben unter der einen Adresse.
+- **Entscheidung:** Website-Anmeldungen behalten ihre eine Adresse `/api/website/anmelden`; der Kunde ist der, dessen
+  Schlüssel zur Signatur passt. Die PHP-Bibliothek bleibt unverändert. `NEWSLETTER_WEBSITE_KEY` und
+  `NEWSLETTER_TURNSTILE_SECRET` werden einmalig für den ersten Kunden übernommen, danach gilt die Verwaltung.
+- **Entscheidung:** Der Assistent bekommt bei jedem Werkzeug `kunde` und das Werkzeug `kunden`. Gibt es nur einen
+  erlaubten, braucht es keine Angabe; sonst fragt er nach, statt zu raten.
+- **Entscheidung:** Schlüsselwechsel wie in §5; im Swarm bindet `update.sh` `stack.schluessel-alt.yaml` ein, solange
+  `<STACK>_encryption_key_old` existiert (dasselbe Muster wie beim alten Postausgangs-Passwort).
+- **Entscheidung:** Migration heißt `0020`: der offene Zweig `k6/deploy-niveau` bringt eine eigene `0014`, die neben
+  der vorhandenen umbenannt werden muss; 0015–0019 bleiben dafür frei.
+- **Rückweg:** Migration 20 fügt nur hinzu. Das Abbild davor trennt aber keine Kunden: zurück darauf nur, solange es
+  genau einen Kunden gibt, sonst bekäme ein Newsletter die Empfänger aller Kunden.
+
+## 2026-12-07 – Kunde sichtbar, Farbe wählbar (Abnahme Karte 6C8D35D0)
+
+- **Entscheidung:** Wer mehrere Kunden hat, sieht den aktiven Kunden auf dem Handy in der Kopfleiste und im Dialog
+  „Benutzer einladen“. Mit nur einem Kunden bleibt beides wie bisher.
+- **Grund:** Sonst landen Eingaben oder Zugänge beim falschen Kunden; mit einem Kunden wäre der Name nur Füllstoff.
+- **Entscheidung:** Akzentfarbe über das Farbfeld des Browsers neben dem Code, ohne eigene Farbauswahl.
+- **Grund:** Auf Handy und Desktop vorhanden, kein zusätzlicher Code; der Kontrast wird wie bisher in `theme.rs`
+  angepasst.

@@ -572,8 +572,10 @@ pub async fn speichern(
         }
         _ => StoreError::Db(e),
     })?;
+    let mandant = crate::benutzer::konto_mandant(&mut **tx, neu.user_id).await?;
     crate::benutzer::protokollieren(
         &mut **tx,
+        mandant,
         Some(neu.user_id),
         "web",
         "passkey.anlegen",
@@ -650,8 +652,10 @@ pub async fn umbenennen(
     if n == 0 && da == 0 {
         return Err(StoreError::NotFound);
     }
+    let mandant = crate::benutzer::konto_mandant(st.pool(), user_id).await?;
     crate::benutzer::protokollieren(
         st.pool(),
+        mandant,
         Some(user_id),
         "web",
         "passkey.umbenennen",
@@ -688,8 +692,10 @@ pub async fn entfernen(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    let mandant = crate::benutzer::konto_mandant(&mut *tx, user_id).await?;
     crate::benutzer::protokollieren(
         &mut *tx,
+        mandant,
         Some(user_id),
         "web",
         "passkey.entfernen",
@@ -851,6 +857,7 @@ pub mod testgeraet {
         )
         .await
         .expect("Benutzer anlegen");
+        let token = token.expect("neues Konto mit Einrichtungslink");
         let mut g = Geraet::neu(&rp.origin);
         einrichten(st, rp, &mut g, &token, now).await;
         (id, g)
