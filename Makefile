@@ -26,7 +26,7 @@ php-test:
 
 # setup.sh, settings.sh und update.sh --redeploy ohne Docker (Stubs), dazu shellcheck.
 deploy-skripte:
-	shellcheck deploy/swarm/*.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh
+	shellcheck -x deploy/swarm/*.sh deploy/compose/*.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh
 	$(BASH5) scripts/test-deploy-skripte.sh
 
 e2e: frontend

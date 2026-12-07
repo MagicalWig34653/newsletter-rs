@@ -251,6 +251,38 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 - **Entscheidung:** Drosselung je Mailserver: Die Grenzen zählen die Sendungen aller Newsletter desselben
   Mailservers; zwei Mailserver bremsen sich nicht gegenseitig.
 
+## 2026-12-06 – Deploy-Skripte auf Formular-Backend-Niveau (Karte 1EC18CA9)
+
+- **Entscheidung:** Alle Betriebsskripte (Swarm und Compose) laden `deploy/swarm/lib.sh`: Farben, Meldungen,
+  Terminal-Oberfläche (whiptail/dialog, sonst Zeilenmodus, ohne Terminal nur Optionen), gemeinsame Update-Hilfen. Die
+  Compose-Skripte sind dünne Hüllen oder eigene Skripte auf derselben Bibliothek; bestehende Pfade, Optionen und
+  `stack.yaml` bleiben unverändert (nur Ergänzungen).
+- **Grund:** Vorher gab es drei Kopien derselben Hilfen und für Compose nur eine Datei. Eine Bibliothek hält Bedienung
+  und Prüfungen gleich (221+ Skripttests, `shellcheck -x`).
+
+## 2026-12-06 – `setup.sh` fragt nur Serverdinge; der Absender gehört in die Verwaltung
+
+- **Entscheidung:** `setup.sh` fragt keinen Absendernamen. Der eigene Weg dafür aus diesem Branch (Einstellung
+  „Absendername“, Tabelle `settings`) ist vor dem Merge wieder entfallen: Seit dem 7.12. stehen Postausgang und
+  Absender als Mailserver in der Verwaltung (Eintrag vom 5.12.), eine zweite Lösung dafür gibt es nicht.
+- **Grund:** Lino am 6.12.: „Fragt auch noch nach Absender“ – das ist keine Serverfrage.
+
+## 2026-12-06 – Compose: Passwörter in `.env`, Sicherung und Rückspielen mit eigenen Skripten
+
+- **Entscheidung:** Unter Compose erzeugt `setup.sh` die Datenbank-Passwörter und schreibt sie in `.env` (0600,
+  nie in Ausgaben); `settings.sh` meldet Geheimnisse dort nicht als Fehler. `backup.sh` sichert per `mariadb-dump`
+  im Container (Passwort bleibt dort), `restore.sh` verlangt eine Bestätigung. `/health` und `/ready` nennen die Version.
+- **Grund:** Compose hat keine Docker-Secrets; die Alternative wäre ein zweites Secret-System. Die Version in der
+  Antwort macht `healthcheck.sh` und die Prüfung nach einem Update eindeutig.
+
+## 2026-12-06 – Nachbesserung Abnahme: Bilder aus echtem Swarm, kein Merge vor dem Versand
+
+- **Entscheidung:** Die Bilder des Swarm-Weges entstehen in einem echten Wegwerf-Swarm (`scripts/bilder-swarm.sh`),
+  nicht mehr mit Docker-Attrappe. Die Änderungsliste steht im Bestätigungsdialog selbst (blätterbar), nur Neues seit dem
+  laufenden Stand. k6/deploy-niveau wird erst nach Linos Review und nach dem Versand vom 7.12. nach `main` gemerged.
+- **Grund:** Abnahme f-8eada36c (Befunde 1–3, 9): Entscheidung ohne sichtbare Änderungen und nie echt gelaufener Swarm;
+  der Branch `deploy` speist den Kubus-Server.
+
 ## 2026-12-07 – Update ohne Handarbeit und Rückweg (Karte C1C8F813)
 
 - **Entscheidung:** Solange das Secret `<STACK>_smtp_pass` existiert, bindet `update.sh` es über
@@ -266,3 +298,13 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   `benutzer`, `import` des alten Abbilds laufen dabei nicht; Verwaltung und Assistent genügen für den Versand.
 - **Grund:** Das alte Abbild ist veröffentlicht und lässt sich nicht mehr ändern; Migration 14 nimmt nichts weg, was es
   braucht. Belegt mit `scripts/update-probe.sh` (`docs/abnahme/update-probe.md`).
+
+## 2026-12-07 – Merge von k6/deploy-niveau nach `main`, zwei bzw. drei Fragen
+
+- **Entscheidung:** Lino am 7.12. 18:35 (Frage B9E36E71): PR #24 mergen. Ersetzt „erst nach dem Versand“ vom 6.12.
+- **Entscheidung:** `setup.sh` fragt unter Compose Adresse und erste Person, im Swarm zusätzlich die Datenbank. Keine
+  SMTP-Fragen und keine SMTP-Optionen mehr.
+- **Entscheidung:** `deploy/compose/update.sh` legt den fehlenden Schlüssel an und setzt beim Rückweg
+  `NEWSLETTER_MIGRATE_ON_START=aus`, beim nächsten Update wieder `an`. Ersetzt „Compose hat kein Update-Skript“ (7.12.).
+- **Grund:** Die Einrichtungsskripte aus beiden Branches sind zusammengeführt; was `main` in die Verwaltung gelegt hat,
+  fragt das Skript nicht noch einmal ab.

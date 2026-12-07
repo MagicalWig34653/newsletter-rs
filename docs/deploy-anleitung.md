@@ -19,6 +19,21 @@ er `127.0.0.1` des Hosts nicht: dann `app` in einer eigenen Override-Datei zusä
 und in `NEWSLETTER_TRUSTED_PROXIES` dieses Netz eintragen (nur, wenn darin außer dem Proxy niemand Fremdes ist).
 Es darf immer nur **eine Instanz** von `app` laufen.
 
+## Schnellweg: drei Befehle
+
+Compose (alles in einem) oder Swarm (externe MariaDB) – beide mit Terminal-Oberfläche, ohne Terminal mit Optionen:
+
+```sh
+git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
+deploy/compose/setup.sh        # oder deploy/swarm/setup.sh: zwei bzw. drei Fragen, Passwörter werden erzeugt
+deploy/compose/healthcheck.sh  # Zustand und Version
+```
+
+Danach im Browser den Link für den Passkey öffnen und unter *Mailserver* den Postausgang mit Absender anlegen. Die
+Fragen und ihre Begründung: `docs/deploy-fragen.md`; Bilder jeder Maske: `docs/bilder/deploy/`. Weitere Skripte:
+`update.sh` (Was ist neu, eine Bestätigung), `settings.sh`, `admin.sh`, nur Compose: `backup.sh`, `restore.sh`;
+TLS-Proxy-Beispiel `deploy/proxy/nginx.conf.example`. Die ausführlichen Schritte stehen unten.
+
 ## Vorher klären
 
 | Was | Wofür |
@@ -291,8 +306,11 @@ git pull --ff-only                               # Betriebsdateien aus deploy
 C up -d app
 ```
 
-**Einmalig beim Update auf die Mailserver-Verwaltung** (Installationen von vorher): Vor `C up` den Schlüssel für die
-Mailserver-Passwörter in `.env` eintragen. Ohne ihn bricht Compose ab, bevor etwas geändert wird.
+Kürzer geht es mit `deploy/compose/update.sh` (sichert vorher, fragt einmal).
+
+**Einmalig beim Update auf die Mailserver-Verwaltung** (Installationen von vorher): `deploy/compose/update.sh` legt den
+Schlüssel für die Mailserver-Passwörter selbst in `.env` an. Von Hand vor `C up` (ohne ihn bricht Compose ab, bevor
+etwas geändert wird):
 
 ```sh
 echo "NEWSLETTER_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
@@ -314,7 +332,8 @@ nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht
 **Laufender Versand mit Fehler:** im Chat „anhalten“, oder
 `C exec -T app /usr/local/bin/newsletter campaign pause <Nummer>`. Schon verschickte Mails bleiben verschickt.
 
-**Update geht schief, zurück auf das vorige Abbild (Compose, Daten bleiben):** der Checkout bleibt, nur `.env`:
+**Update geht schief, zurück auf das vorige Abbild (Compose, Daten bleiben):** `deploy/compose/update.sh --rollback`.
+Von Hand bleibt der Checkout, nur `.env` ändert sich:
 
 ```sh
 # in .env: NEWSLETTER_IMAGE_TAG=<voriger Tag, z. B. sha-df20f23>
@@ -322,7 +341,7 @@ nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht
 C up -d app
 ```
 
-Beim nächsten Update die Zeile `NEWSLETTER_MIGRATE_ON_START` wieder entfernen. Was dabei gilt, steht unter
+`update.sh` setzt beides selbst; von Hand beim nächsten Update die Zeile `NEWSLETTER_MIGRATE_ON_START` entfernen. Was dabei gilt, steht unter
 [Rückweg hinter die Mailserver-Verwaltung](#rückweg-hinter-die-mailserver-verwaltung).
 
 **Daten kaputt:** Sicherung zurückspielen (vor jedem Update sichern, Schritt 9):

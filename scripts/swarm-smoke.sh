@@ -13,6 +13,7 @@
 #      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Proxy-Netz = ingress)
 #   4. settings.sh --set (Überschrift mit Leerzeichen, zwei Repliken), update.sh --redeploy: neue Werte laufen
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
+#   6. healthcheck.sh, admin.sh und Browser-E2E (Passkey-Anmeldung, Test-Mail an chef@example.test in Mailpit)
 # Entfernt am Ende nur den eigenen Container samt Volumes. Mit SMOKE_LOG=DATEI zusätzlich als Beleg in eine Datei.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -88,17 +89,18 @@ log "Test-MariaDB und Mailpit laufen (eigener Stack newsletter-test)"
 P=$TMP/srv/newsletter
 mkdir -p "$P/deploy/swarm"
 cp .env.example "$P/"
-cp deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml deploy/swarm/update.sh deploy/swarm/setup.sh deploy/swarm/settings.sh \
-  deploy/swarm/config-registry.tsv deploy/swarm/config-help.tsv "$P/deploy/swarm/"
+cp CHANGELOG.md "$P/"
+cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml "$P/deploy/swarm/"
+PUB=http://localhost:${APP##*:} # so erreicht auch der Browser des E2E den Stack (WebAuthn bindet an den Namen localhost)
 U=$P/deploy/swarm/update.sh
 S=$P/deploy/swarm/settings.sh
-# Passwort der Wegwerf-MariaDB aus scripts/swarm-smoke-dienste.yaml; Postausgang ist Mailpit ohne Benutzer.
+# Passwort der Wegwerf-MariaDB aus scripts/swarm-smoke-dienste.yaml.
 printf 'nur-smoke-test\n' >"$TMP/db-pw"
 # Website-Anbindung an: Schlüssel und Turnstile-Geheimnis kommen als Secret an und gelten (Prüfung in Schritt 3).
 openssl rand -hex 32 >"$TMP/website-key"
 printf 'nur-smoke-test\n' >"$TMP/turnstile"
 SETUP=("$P/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
-  --public-url http://newsletter.example.test
+  --public-url "$PUB"
   --report-to pruefer@example.test --test-addresses pruefer@example.test --trusted-proxies "$INGRESS"
   --db-host "$KNOTEN" --db-tls aus --db-password-file "$TMP/db-pw"
   --website-key-file "$TMP/website-key" --turnstile-secret-file "$TMP/turnstile"
@@ -113,7 +115,7 @@ log "1. Trockenlauf der Erstinstallation (setup.sh --dry-run)"
 log "Trockenlauf ändert nichts"
 
 log "2. Erstinstallation $TAG_A (setup.sh --yes)"
-"${SETUP[@]}" --admin-email verwalter@example.test --admin-name "Verwalter Beispiel" | tee "$TMP/setup.out" ||
+"${SETUP[@]}" --admin-email chef@example.test --admin-name Chef | tee "$TMP/setup.out" ||
   fehler "Erstinstallation scheitert"
 # Außer dem eigenen Netz des Stacks (dem des Test-Stacks und docker_gwbridge, das Docker beim ersten Dienst selbst
 # anlegt) entsteht keins; ein vorhandenes braucht es nicht.
@@ -131,7 +133,7 @@ done
 ! docker secret inspect "${STACK}_smtp_pass" >/dev/null 2>&1 || fehler "Secret smtp_pass angelegt (gibt es nicht mehr)"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "Backup-Befehl lief nicht genau einmal"
 [[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Repliken bereit"
-grep -q '^http://newsletter.example.test/verwaltung/einrichten' "$TMP/setup.out" || fehler "kein Einrichtungslink für den ersten Verwalter"
+grep -q "^$PUB/verwaltung/einrichten" "$TMP/setup.out" || fehler "kein Einrichtungslink für den ersten Verwalter"
 "${SETUP[@]}" >/dev/null 2>&1 && fehler "zweiter Lauf von setup.sh hat nicht abgebrochen"
 log "Stack läuft: $(docker service ls --filter name=${STACK}_ --format '{{.Name}} {{.Replicas}} {{.Image}}' | tr '\n' ';')"
 
@@ -144,10 +146,10 @@ h "$APP/ready" >/dev/null || fehler "/ready antwortet nicht mit 200"
 DB_ID=$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)
 docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO mailserver \
   (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) \
-  VALUES ('Mailpit', '$KNOTEN', 1025, 'none', 'Praxis am Beispielweg', 'newsletter@example.test', 1)" 2>/dev/null ||
+  VALUES ('Mailpit', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1)" 2>/dev/null ||
   fehler "Mailserver nicht eingetragen"
 ADRESSE="swarm-smoke-$(date +%s)@example.test"
-h -X POST -H 'content-type: application/json' -H 'origin: http://newsletter.example.test' -H 'x-forwarded-for: 203.0.113.7' \
+h -X POST -H 'content-type: application/json' -H "origin: $PUB" -H 'x-forwarded-for: 203.0.113.7' \
   -d "{\"email\":\"$ADRESSE\",\"einwilligung\":true}" "$APP/api/anmelden" >/dev/null ||
   fehler "Anmeldung abgelehnt"
 gefunden=0
@@ -198,4 +200,21 @@ grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env nach dem Rückw
 h "$APP/ready" >/dev/null || fehler "/ready nach dem Rückweg nicht 200"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 2 ]] || fehler "Update ohne Backup"
 log "Update und Rückweg grün"
+
+log "6. healthcheck.sh, admin.sh, Anmeldung und Test-Mail an eine erfundene Adresse (Browser-E2E)"
+"$P/deploy/swarm/healthcheck.sh" --url "$APP" | tee "$TMP/health.out" || fehler "healthcheck.sh scheitert"
+grep -q "$TAG_A" "$TMP/health.out" || fehler "healthcheck.sh nennt den laufenden Stand nicht"
+"$P/deploy/swarm/admin.sh" anlegen --email zweite@example.test --name Zweite >"$TMP/admin.out" 2>&1 ||
+  { cat "$TMP/admin.out"; fehler "admin.sh scheitert"; }
+grep -q "verwaltung/einrichten" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
+LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/setup.out" | head -1)
+[[ -n "$LINK" ]] || fehler "kein Einrichtungslink der ersten Person in der Ausgabe von setup.sh"
+# shellcheck source=scripts/dienste.sh
+ROOT=$PWD
+source scripts/dienste.sh
+playwright_bereit
+E2E_OHNE_MCP=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" node e2e/verwaltung.mjs >"$TMP/e2e.log" 2>&1 ||
+  { cat "$TMP/e2e.log"; fehler "Browser-E2E gegen den Swarm scheitert"; }
+tail -1 "$TMP/e2e.log"
+log "Anmeldung (Passkey) und Test-Mail an chef@example.test über den Swarm grün"
 log "SMOKE GRÜN ($ARCH)"
