@@ -508,7 +508,13 @@ fn scope_text(s: &str) -> &'static str {
     }
 }
 
-fn formular(a: &App, an: &Anfrage, p: &HashMap<String, String>, fehler: Option<&str>) -> String {
+async fn formular(
+    a: &App,
+    an: &Anfrage,
+    p: &HashMap<String, String>,
+    fehler: Option<&str>,
+) -> String {
+    let absender = a.absender_name().await;
     let ziel = url::Url::parse(&an.redirect_uri)
         .ok()
         .and_then(|u| u.host_str().map(String::from))
@@ -572,7 +578,7 @@ fn formular(a: &App, an: &Anfrage, p: &HashMap<String, String>, fehler: Option<&
              </form>\
              <script src=\"/oauth/passkey.js\"></script>",
             name = crate::hilfe::html_escape(&an.client.name),
-            absender = crate::hilfe::html_escape(&a.o.sender_name),
+            absender = crate::hilfe::html_escape(&absender),
             SCHLUESSEL = SCHLUESSEL,
             WARNUNG = WARNUNG,
         ),
@@ -587,7 +593,7 @@ pub(crate) async fn authorize_get(
         return nicht_da();
     }
     match pruefe_anfrage(&a, &p).await {
-        Ok(an) => formular_antwort(StatusCode::OK, formular(&a, &an, &p, None), &an),
+        Ok(an) => formular_antwort(StatusCode::OK, formular(&a, &an, &p, None).await, &an),
         Err(f) => fehler_zurueck(f, &a.adressen.issuer),
     }
 }
@@ -791,7 +797,8 @@ pub(crate) async fn authorize_post(
                 &an,
                 &p,
                 Some("Zu viele Versuche. Bitte eine Minute warten."),
-            ),
+            )
+            .await,
             &an,
         );
     }
@@ -847,7 +854,9 @@ pub(crate) async fn authorize_post(
             q.extend(zurueck);
             weiter(&zurueck_url(&an.redirect_uri, &q))
         }
-        Ok(Err((status, text))) => formular_antwort(status, formular(&a, &an, &p, Some(text)), &an),
+        Ok(Err((status, text))) => {
+            formular_antwort(status, formular(&a, &an, &p, Some(text)).await, &an)
+        }
         Err(e) => fehler_zurueck(AnfrageFehler::Db(e), issuer),
     }
 }

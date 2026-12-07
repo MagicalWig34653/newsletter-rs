@@ -15,6 +15,8 @@ pub struct Campaign {
     pub created_at: NaiveDateTime,
     pub approved_at: Option<NaiveDateTime>,
     pub finished_at: Option<NaiveDateTime>,
+    /// Gewählter Mailserver; `None` = Standard-Mailserver zum Zeitpunkt des Versands.
+    pub mailserver_id: Option<u64>,
 }
 
 /// Höchstzahl gesendeter Mails je Minute, Stunde und Tag; 0 = keine Grenze.
@@ -56,14 +58,12 @@ pub fn stale_after() -> Duration {
     Duration::minutes(10)
 }
 
-/// Einstellungen des Versands.
+/// Einstellungen des Versands (Absender und Grenzen kommen vom Mailserver des Newsletters).
 #[derive(Debug, Clone)]
 pub struct Settings {
-    pub limits: Limits,
     /// Höchstzahl der Versuche je Sendung bei vorübergehenden Fehlern.
     pub max_attempts: u32,
     pub public_url: String,
-    pub sender_name: String,
     /// Empfänger der Rückmeldung, sobald ein Newsletter fertig verschickt ist.
     pub report_to: Vec<String>,
 }
@@ -88,7 +88,7 @@ pub struct Report {
     pub failed: Vec<FailedDelivery>,
 }
 
-const SELECT_CAMPAIGN: &str = "SELECT id, subject, body_text, body_html, status, created_at, approved_at, finished_at \
+const SELECT_CAMPAIGN: &str = "SELECT id, subject, body_text, body_html, status, created_at, approved_at, finished_at, mailserver_id \
                                FROM campaigns WHERE id = ?";
 
 /// Nach so vielen falschen Freigabe-Codes gilt der Code nicht mehr.
@@ -110,8 +110,10 @@ impl Store {
         now: DateTime<Utc>,
     ) -> Result<u64, StoreError> {
         check_subject(subject)?;
+        // Vorgabe: der Standard-Mailserver (Konzept Mandanten, Abschnitt 7).
         let r = sqlx::query(
-            "INSERT INTO campaigns (subject, body_text, body_html, status, created_at) VALUES (?, ?, ?, 'draft', ?)",
+            "INSERT INTO campaigns (subject, body_text, body_html, status, created_at, mailserver_id) VALUES \
+             (?, ?, ?, 'draft', ?, (SELECT id FROM mailserver WHERE mandant_id = 1 AND standard = 1))",
         )
         .bind(subject)
         .bind(text)
@@ -120,6 +122,35 @@ impl Store {
         .execute(self.pool())
         .await?;
         Ok(r.last_insert_id())
+    }
+
+    /// Wählt den Mailserver eines Entwurfs; nach der Freigabe nicht mehr möglich.
+    pub async fn campaign_mailserver_setzen(
+        &self,
+        id: u64,
+        mailserver: u64,
+    ) -> Result<(), StoreError> {
+        let c = self.campaign(id).await?;
+        let ms = self.mailserver(mailserver).await?;
+        let mandant: u64 = sqlx::query_scalar("SELECT mandant_id FROM campaigns WHERE id = ?")
+            .bind(id)
+            .fetch_one(self.pool())
+            .await?;
+        if ms.mandant_id != mandant {
+            return Err(StoreError::NotFound);
+        }
+        if c.status != "draft" {
+            return Err(StoreError::State(format!(
+                "Nicht möglich: Newsletter {id} ist {}. Der Mailserver lässt sich nur im Entwurf ändern.",
+                zustand(&c.status)
+            )));
+        }
+        sqlx::query("UPDATE campaigns SET mailserver_id = ? WHERE id = ? AND status = 'draft'")
+            .bind(mailserver)
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
     }
 
     /// Ändert einen Entwurf; nach der Freigabe nicht mehr möglich.
@@ -305,29 +336,6 @@ impl Store {
         Ok(())
     }
 
-    /// Gesendete und gerade in Arbeit befindliche Mails der letzten Minute, Stunde und 24 Stunden
-    /// (über alle Newsletter). Grundlage der Drosselung; überlebt so jeden Neustart.
-    pub async fn send_counts(&self, now: DateTime<Utc>) -> Result<SendCounts, StoreError> {
-        let (minute, hour, day): (i64, i64, i64) = sqlx::query_as(
-            "SELECT \
-               CAST(COALESCE(SUM(status = 'sending' OR sent_at > ?), 0) AS SIGNED), \
-               CAST(COALESCE(SUM(status = 'sending' OR sent_at > ?), 0) AS SIGNED), \
-               CAST(COALESCE(SUM(status = 'sending' OR sent_at > ?), 0) AS SIGNED) \
-             FROM deliveries WHERE status = 'sending' OR sent_at > ?",
-        )
-        .bind(millis(now - Duration::minutes(1)))
-        .bind(millis(now - Duration::hours(1)))
-        .bind(millis(now - Duration::days(1)))
-        .bind(millis(now - Duration::days(1)))
-        .fetch_one(self.pool())
-        .await?;
-        Ok(SendCounts {
-            minute: minute as u64,
-            hour: hour as u64,
-            day: day as u64,
-        })
-    }
-
     /// Bericht: Zahlen je Zustand und die endgültig fehlgeschlagenen Sendungen mit Fehlertext.
     pub async fn report(&self, id: u64) -> Result<Report, StoreError> {
         let c = self.campaign(id).await?;
@@ -423,6 +431,8 @@ pub fn fingerprint(c: &Campaign) -> String {
         &c.subject,
         &c.body_text,
         c.body_html.as_deref().unwrap_or("\u{0}keins"),
+        // Ein anderer Mailserver heißt ein anderer Absender: neu testen.
+        &format!("mailserver:{:?}", c.mailserver_id),
     ] {
         h.update((teil.len() as u64).to_be_bytes());
         h.update(teil.as_bytes());
@@ -493,7 +503,12 @@ pub async fn send_test(
         confirm_expires_at: None,
         unsubscribe_token: Some("test".into()),
     };
-    let mut m = crate::mailer::campaign_mail(&s.sender_name, &c, &probe, &s.public_url);
+    let ms = store
+        .mailserver_fuer(c.mailserver_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or(KEIN_MAILSERVER)?;
+    let mut m = crate::mailer::campaign_mail(&ms.absender_name, &c, &probe, &s.public_url);
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
     let folge = if empfaenger == 0 {
@@ -531,15 +546,19 @@ pub async fn send_test(
         }
     });
     m.headers.clear();
-    mailer.send(m).await.map_err(|e| {
+    mailer.send(&ms, m).await.map_err(|e| {
         format!(
             "Die Test-Mail ist nicht rausgegangen. Der Postausgang meldet: {e}. Es wurde nichts an \
              Abonnenten geschickt. In ein paar Minuten erneut versuchen; bleibt es dabei, die \
-             Einstellungen des Postausgangs (SMTP) prüfen."
+             Mailserver unter „Mailserver“ prüfen (dort gibt es eine eigene Test-Mail)."
         )
     })?;
     Ok((c, empfaenger))
 }
+
+/// Ohne Mailserver geht nichts hinaus (frische Installation, noch nichts in der Verwaltung angelegt).
+pub const KEIN_MAILSERVER: &str = "Es ist noch kein Mailserver eingerichtet. Bitte in der Verwaltung unter \
+„Mailserver“ einen anlegen; erst dann gehen Mails hinaus.";
 
 /// Hinweis-Kasten oben in der Test-Mail (HTML), Zeilen des Hinweises maskiert.
 fn hinweis_kasten(hinweis: &str) -> String {
@@ -725,22 +744,58 @@ async fn pass(
     .await?;
 
     let mut campaigns: std::collections::HashMap<u64, Campaign> = Default::default();
+    // Mailserver aller Mandanten; jeder hat eigene Grenzen (Konzept Mandanten, Abschnitt 3).
+    let mut server: std::collections::HashMap<u64, crate::mailserver::Mailserver> =
+        Default::default();
+    for id in sqlx::query_scalar::<_, u64>("SELECT id FROM mailserver")
+        .fetch_all(pool)
+        .await?
+    {
+        server.insert(id, store.mailserver(id).await?);
+    }
+    // Newsletter ohne gewählten Mailserver laufen über den Standard ihres Mandanten. Als Ausdruck statt
+    // Verknüpfung, damit die Sperre der Sendung nicht auch Zeilen der Mailserver sperrt.
+    let standard = match server
+        .values()
+        .filter(|m| m.standard)
+        .map(|m| format!(" WHEN {} THEN {}", m.mandant_id, m.id))
+        .collect::<String>()
+    {
+        w if w.is_empty() => "NULL".to_string(),
+        w => format!("CASE c.mandant_id{w} END"),
+    };
     let mut sent = 0;
     loop {
-        if !s.limits.allows(&store.send_counts(now).await?) {
+        let zaehler = store.send_counts_je_mailserver(now).await?;
+        let frei: Vec<u64> = server
+            .values()
+            .filter(|m| {
+                m.grenzen
+                    .allows(&zaehler.get(&m.id).copied().unwrap_or_default())
+            })
+            .map(|m| m.id)
+            .collect();
+        if frei.is_empty() {
             break;
         }
+        let liste = frei
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
         let mut tx = pool.begin().await?;
-        let row: Option<(u64, u64, u64, u32)> = sqlx::query_as(
-            "SELECT d.id, d.campaign_id, d.contact_id, d.attempts FROM deliveries d \
-             JOIN campaigns c ON c.id = d.campaign_id \
+        // Nur Sendungen über Mailserver unter ihrer Grenze; ohne gewählten Mailserver gilt der Standard.
+        let row: Option<(u64, u64, u64, u32, u64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT d.id, d.campaign_id, d.contact_id, d.attempts, CAST(COALESCE(c.mailserver_id, {standard}) AS UNSIGNED) AS ms \
+             FROM deliveries d JOIN campaigns c ON c.id = d.campaign_id \
              WHERE d.status = 'pending' AND d.next_attempt_at <= ? AND c.status IN ('approved', 'sending') \
-             ORDER BY d.next_attempt_at, d.id LIMIT 1 FOR UPDATE SKIP LOCKED",
-        )
+             AND COALESCE(c.mailserver_id, {standard}) IN ({liste}) \
+             ORDER BY d.next_attempt_at, d.id LIMIT 1 FOR UPDATE SKIP LOCKED"
+        )))
         .bind(millis(now))
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((did, cid, kid, attempts)) = row else {
+        let Some((did, cid, kid, attempts, ms_id)) = row else {
             tx.commit().await?;
             break;
         };
@@ -777,9 +832,11 @@ async fn pass(
                 c
             }
         };
-        let mail = crate::mailer::campaign_mail(&s.sender_name, &campaign, &contact, &s.public_url);
+        let ms = &server[&ms_id];
+        let mail =
+            crate::mailer::campaign_mail(&ms.absender_name, &campaign, &contact, &s.public_url);
         let attempt = attempts + 1;
-        let q = match mailer.send(mail).await {
+        let q = match mailer.send(ms, mail).await {
             Ok(()) => {
                 sent += 1;
                 sqlx::query(
@@ -829,9 +886,12 @@ async fn pass(
         }
         let c = store.campaign(cid).await?;
         let bericht = store.report(cid).await?;
+        let Some(ms) = store.mailserver_fuer(c.mailserver_id).await? else {
+            continue;
+        };
         for to in &s.report_to {
             if let Err(e) = mailer
-                .send(report_mail(&s.sender_name, to, &c, &bericht))
+                .send(&ms, report_mail(&ms.absender_name, to, &c, &bericht))
                 .await
             {
                 tracing::warn!("Rückmeldung zu Newsletter {cid} an {to}: {e}");

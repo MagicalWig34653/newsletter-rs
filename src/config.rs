@@ -1,7 +1,5 @@
 //! Konfiguration aus Umgebungsvariablen.
 
-use std::fmt;
-
 /// Verschlüsselung zum SMTP-Server (`SMTP_TLS`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SmtpTls {
@@ -11,31 +9,6 @@ pub enum SmtpTls {
     Wrapper,
     /// Klartext, nur ausdrücklich und nur ohne Zugangsdaten (z. B. Mailpit zum Testen).
     None,
-}
-
-/// Zugang zum SMTP-Server.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Smtp {
-    pub host: String,
-    pub port: u16,
-    pub tls: SmtpTls,
-    pub user: String,
-    pub pass: String,
-    pub from: String,
-}
-
-impl fmt::Debug for Smtp {
-    // Das Passwort taucht nie in Logs auf.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Smtp")
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("tls", &self.tls)
-            .field("user", &self.user)
-            .field("pass", &if self.pass.is_empty() { "" } else { "***" })
-            .field("from", &self.from)
-            .finish()
-    }
 }
 
 /// Texte der Anmeldeseite und der Willkommens-Mail; jeder Einsatz liefert seine eigenen.
@@ -76,13 +49,16 @@ pub struct Config {
     /// Öffentliche Basisadresse für Links in Mails, ohne abschließenden Schrägstrich.
     pub public_url: String,
     pub consent_version: String,
-    pub sender_name: String,
     /// Akzentfarbe als `#rrggbb`.
     pub accent_color: String,
     /// Proxys, deren `X-Forwarded-For` zählt; leer = keinem Header trauen.
     pub trusted_proxies: crate::proxy::TrustedProxies,
     pub texts: Texts,
-    pub smtp: Smtp,
+    /// Schlüssel für die Passwörter der Mailserver (`NEWSLETTER_ENCRYPTION_KEY`, Pflicht).
+    pub schluessel: crate::schluessel::Schluessel,
+    /// Bisherige Werte `SMTP_*`, `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_SEND_PER_*`: nur noch Quelle der einmaligen
+    /// Übernahme als erster Mailserver ([`crate::mailserver::env_uebernehmen`]); `None`, wenn `SMTP_FROM` fehlt.
+    pub env_mailserver: Option<crate::mailserver::Eingabe>,
     pub sending: Sending,
     /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`).
     pub mcp_http: bool,
@@ -97,13 +73,9 @@ pub struct Config {
     pub website: Option<crate::website::Zugang>,
 }
 
-/// Einstellungen des Newsletter-Versands.
+/// Einstellungen des Newsletter-Versands (die Grenzen stehen je Mailserver in der Datenbank).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sending {
-    /// Höchstzahl Mails je Minute, Stunde und Tag; 0 = keine Grenze.
-    pub per_minute: u32,
-    pub per_hour: u32,
-    pub per_day: u32,
     /// Höchstzahl der Versuche je Empfänger bei vorübergehenden Fehlern.
     pub max_attempts: u32,
     /// Abstand der Versanddurchläufe in Millisekunden.
@@ -112,9 +84,10 @@ pub struct Sending {
 
 /// Geheimnisse, die statt als Variable auch aus einer Datei kommen dürfen (`<NAME>_FILE`, z. B. ein
 /// Swarm-Secret unter `/run/secrets/…`).
-pub const GEHEIMNISSE: [&str; 4] = [
+pub const GEHEIMNISSE: [&str; 5] = [
     "DATABASE_URL",
     "SMTP_PASS",
+    "NEWSLETTER_ENCRYPTION_KEY",
     "NEWSLETTER_WEBSITE_KEY",
     "NEWSLETTER_TURNSTILE_SECRET",
 ];
@@ -178,28 +151,6 @@ impl Config {
             Ok(u) if matches!(u.scheme(), "http" | "https") && u.host_str().is_some() => {}
             _ => return Err(format!("NEWSLETTER_PUBLIC_URL ungültig: {public_url:?}")),
         }
-        let port_raw = val("SMTP_PORT", "25");
-        let port = match port_raw.parse::<u16>() {
-            Ok(p) if p > 0 => p,
-            _ => return Err(format!("SMTP_PORT ungültig: {port_raw:?}")),
-        };
-        let smtp_user = get("SMTP_USER").unwrap_or_default();
-        let tls_raw = val("SMTP_TLS", if port == 465 { "wrapper" } else { "required" });
-        let tls = match tls_raw.trim().to_ascii_lowercase().as_str() {
-            "required" => SmtpTls::Required,
-            "wrapper" => SmtpTls::Wrapper,
-            "none" if smtp_user.is_empty() => SmtpTls::None,
-            "none" => {
-                return Err("SMTP_TLS=none ist mit SMTP_USER nicht erlaubt: Zugangsdaten gingen im \
-                            Klartext über das Netz; bitte required (STARTTLS) oder wrapper (Port 465) setzen"
-                    .into());
-            }
-            _ => {
-                return Err(format!(
-                    "SMTP_TLS ungültig (erwartet required, wrapper oder none): {tls_raw:?}"
-                ));
-            }
-        };
         let accent = val("NEWSLETTER_ACCENT_COLOR", "#0054a3").to_ascii_lowercase();
         if crate::theme::parse_hex(&accent).is_none() {
             return Err(format!(
@@ -214,16 +165,11 @@ impl Config {
             _ => Ok(()),
         };
         for k in [
-            "NEWSLETTER_SENDER_NAME",
             "NEWSLETTER_SIGNUP_HEADING",
             "NEWSLETTER_SIGNUP_INTRO",
             "NEWSLETTER_SIGNUP_BUTTON",
         ] {
             not_blank(k)?;
-        }
-        let sender_name = val("NEWSLETTER_SENDER_NAME", "Beispielpraxis");
-        if sender_name.chars().any(char::is_control) {
-            return Err("NEWSLETTER_SENDER_NAME enthält Steuerzeichen".into());
         }
         let text = |k: &str, def: &str, max: usize| -> Result<String, String> {
             let v = val(k, def).trim().to_string();
@@ -253,9 +199,6 @@ impl Config {
         };
         let limit = |k: &str, def: u64| num(k, def, 0, 1_000_000).map(|n| n as u32);
         let sending = Sending {
-            per_minute: limit("NEWSLETTER_SEND_PER_MINUTE", 10)?,
-            per_hour: limit("NEWSLETTER_SEND_PER_HOUR", 60)?,
-            per_day: limit("NEWSLETTER_SEND_PER_DAY", 500)?,
             max_attempts: num("NEWSLETTER_SEND_MAX_ATTEMPTS", 4, 1, 20)? as u32,
             poll_ms: num("NEWSLETTER_SEND_POLL_MS", 5000, 50, 3_600_000)?,
         };
@@ -311,7 +254,7 @@ impl Config {
             &public_url,
             rp_id.as_deref(),
             rp_origin.as_deref(),
-            &format!("{sender_name} Newsletter"),
+            "Newsletter",
         );
         let passkey = match rp {
             Ok(rp) => Some(rp),
@@ -353,34 +296,88 @@ impl Config {
             }
         };
         let database_url = need("DATABASE_URL")?;
-        let from = need("SMTP_FROM")?;
-        if from.parse::<lettre::Address>().is_err() {
-            return Err(format!("SMTP_FROM ist keine gültige Adresse: {from:?}"));
-        }
+        let schluessel = crate::schluessel::Schluessel::aus_text(&need("NEWSLETTER_ENCRYPTION_KEY").map_err(
+            |_| {
+                "NEWSLETTER_ENCRYPTION_KEY fehlt (oder NEWSLETTER_ENCRYPTION_KEY_FILE): Schlüssel für die Passwörter der \
+                 Mailserver, erzeugen mit: openssl rand -base64 32"
+                    .to_string()
+            },
+        )?)?;
+        let env_mailserver = env_mailserver(&get, &val, &limit)?;
         Ok(Config {
             listen: val("NEWSLETTER_LISTEN", "0.0.0.0:8080"),
             database_url,
             public_url,
             consent_version: val("NEWSLETTER_CONSENT_VERSION", "2026-12"),
-            sender_name,
             accent_color: accent,
             trusted_proxies,
             texts,
+            schluessel,
+            env_mailserver,
             sending,
             mcp_http,
             migrate_on_start,
             passkey,
             website,
-            smtp: Smtp {
-                host: val("SMTP_HOST", "localhost"),
-                port,
-                tls,
-                user: smtp_user,
-                pass: get("SMTP_PASS").unwrap_or_default(),
-                from,
-            },
         })
     }
+}
+
+/// Die bisherigen Werte des Postausgangs als Eingabe für den ersten Mailserver; geprüft wie früher beim Start,
+/// damit eine falsche alte `.env` nicht still einen kaputten Mailserver anlegt. `None` ohne `SMTP_FROM`.
+fn env_mailserver(
+    get: &impl Fn(&str) -> Option<String>,
+    val: &impl Fn(&str, &str) -> String,
+    limit: &impl Fn(&str, u64) -> Result<u32, String>,
+) -> Result<Option<crate::mailserver::Eingabe>, String> {
+    let Some(from) = get("SMTP_FROM").filter(|v| !v.trim().is_empty()) else {
+        return Ok(None);
+    };
+    if from.parse::<lettre::Address>().is_err() {
+        return Err(format!("SMTP_FROM ist keine gültige Adresse: {from:?}"));
+    }
+    let port_raw = val("SMTP_PORT", "25");
+    let port = match port_raw.parse::<u16>() {
+        Ok(p) if p > 0 => p,
+        _ => return Err(format!("SMTP_PORT ungültig: {port_raw:?}")),
+    };
+    let user = get("SMTP_USER").unwrap_or_default();
+    let tls_raw = val("SMTP_TLS", if port == 465 { "wrapper" } else { "required" });
+    let tls = match tls_raw.trim().to_ascii_lowercase().as_str() {
+        "required" => "required",
+        "wrapper" => "wrapper",
+        "none" if user.is_empty() => "none",
+        "none" => {
+            return Err("SMTP_TLS=none ist mit SMTP_USER nicht erlaubt: Zugangsdaten gingen im \
+                        Klartext über das Netz; bitte required (STARTTLS) oder wrapper (Port 465) setzen"
+                .into());
+        }
+        _ => {
+            return Err(format!(
+                "SMTP_TLS ungültig (erwartet required, wrapper oder none): {tls_raw:?}"
+            ));
+        }
+    };
+    let name = val("NEWSLETTER_SENDER_NAME", "Newsletter");
+    if name.chars().any(char::is_control) {
+        return Err("NEWSLETTER_SENDER_NAME enthält Steuerzeichen".into());
+    }
+    let host = val("SMTP_HOST", "localhost");
+    Ok(Some(crate::mailserver::Eingabe {
+        bezeichnung: host.clone(),
+        host,
+        port: port.into(),
+        tls: tls.into(),
+        benutzer: user,
+        passwort: get("SMTP_PASS").filter(|p| !p.is_empty()),
+        absender_name: name,
+        absender_adresse: from,
+        antwort_an: String::new(),
+        pro_minute: limit("NEWSLETTER_SEND_PER_MINUTE", 10)?,
+        pro_stunde: limit("NEWSLETTER_SEND_PER_HOUR", 60)?,
+        pro_tag: limit("NEWSLETTER_SEND_PER_DAY", 500)?,
+        standard: true,
+    }))
 }
 
 #[cfg(test)]
@@ -403,13 +400,20 @@ mod tests {
             ("SMTP_PASS_FILE", pw.to_str().unwrap()),
             ("SMTP_USER", "u"),
             ("SMTP_FROM", "newsletter@example.test"),
+            (
+                "NEWSLETTER_ENCRYPTION_KEY",
+                "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+            ),
         ]
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
         let c = Config::from_lookup_mit_dateien(|k| m.get(k).cloned()).unwrap();
         assert_eq!(c.database_url, "mysql://u:p@db:3306/nl");
-        assert_eq!(c.smtp.pass, "geheim");
+        assert_eq!(
+            c.env_mailserver.unwrap().passwort.as_deref(),
+            Some("geheim")
+        );
 
         // Beides zugleich ist mehrdeutig, eine fehlende Datei ein klarer Fehler.
         let mut beide = m.clone();
@@ -437,10 +441,52 @@ mod tests {
         Config::from_lookup(|k| m.get(k).cloned())
     }
 
-    const MIN: [(&str, &str); 2] = [
+    const MIN: [(&str, &str); 3] = [
         ("DATABASE_URL", "mysql://u:p@127.0.0.1:3306/nl"),
         ("SMTP_FROM", "newsletter@example.test"),
+        (
+            "NEWSLETTER_ENCRYPTION_KEY",
+            "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+        ),
     ];
+
+    fn ms(c: Config) -> crate::mailserver::Eingabe {
+        c.env_mailserver.expect("SMTP_FROM gesetzt")
+    }
+
+    /// Ohne SMTP_FROM gibt es nichts zu übernehmen; SMTP_* ist keine Pflicht mehr.
+    #[test]
+    fn smtp_nur_noch_quelle_der_uebernahme() {
+        let c = load(&[
+            ("DATABASE_URL", "mysql://x@db/nl"),
+            (
+                "NEWSLETTER_ENCRYPTION_KEY",
+                "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+            ),
+        ])
+        .unwrap();
+        assert!(c.env_mailserver.is_none());
+        let e = ms(load(&MIN).unwrap());
+        assert!(e.standard);
+        assert_eq!(e.absender_name, "Newsletter");
+    }
+
+    #[test]
+    fn schluessel_ist_pflicht_und_wird_geprueft() {
+        let e = load(&MIN[..2]).unwrap_err();
+        assert!(
+            e.contains("NEWSLETTER_ENCRYPTION_KEY") && e.contains("openssl rand -base64 32"),
+            "{e}"
+        );
+        let mut p = MIN[..2].to_vec();
+        p.push(("NEWSLETTER_ENCRYPTION_KEY", "zu-kurz"));
+        let e = load(&p).unwrap_err();
+        assert!(e.contains("NEWSLETTER_ENCRYPTION_KEY"), "{e}");
+        assert!(
+            !format!("{:?}", load(&MIN).unwrap())
+                .contains("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+        );
+    }
 
     /// F4 (Audit 03.12.): TLS ist Standard; Klartext nur ausdrücklich und ohne Zugangsdaten.
     #[test]
@@ -466,32 +512,20 @@ mod tests {
 
     #[test]
     fn smtp_tls() {
-        assert_eq!(load(&MIN).unwrap().smtp.tls, SmtpTls::Required);
+        assert_eq!(ms(load(&MIN).unwrap()).tls, "required");
         let mit = |extra: &[(&'static str, &'static str)]| {
             let mut v = MIN.to_vec();
             v.extend_from_slice(extra);
             load(&v)
         };
+        assert_eq!(ms(mit(&[("SMTP_PORT", "465")]).unwrap()).tls, "wrapper");
+        assert_eq!(ms(mit(&[("SMTP_PORT", "587")]).unwrap()).tls, "required");
+        assert_eq!(ms(mit(&[("SMTP_TLS", "wrapper")]).unwrap()).tls, "wrapper");
         assert_eq!(
-            mit(&[("SMTP_PORT", "465")]).unwrap().smtp.tls,
-            SmtpTls::Wrapper
+            ms(mit(&[("SMTP_TLS", "REQUIRED")]).unwrap()).tls,
+            "required"
         );
-        assert_eq!(
-            mit(&[("SMTP_PORT", "587")]).unwrap().smtp.tls,
-            SmtpTls::Required
-        );
-        assert_eq!(
-            mit(&[("SMTP_TLS", "wrapper")]).unwrap().smtp.tls,
-            SmtpTls::Wrapper
-        );
-        assert_eq!(
-            mit(&[("SMTP_TLS", "REQUIRED")]).unwrap().smtp.tls,
-            SmtpTls::Required
-        );
-        assert_eq!(
-            mit(&[("SMTP_TLS", "none")]).unwrap().smtp.tls,
-            SmtpTls::None
-        );
+        assert_eq!(ms(mit(&[("SMTP_TLS", "none")]).unwrap()).tls, "none");
         let e = mit(&[
             ("SMTP_TLS", "none"),
             ("SMTP_USER", "nutzer"),
@@ -502,7 +536,6 @@ mod tests {
         assert!(!e.contains("geheim"), "{e}");
         let e = mit(&[("SMTP_TLS", "opportunistic")]).unwrap_err();
         assert!(e.contains("SMTP_TLS"), "{e}");
-        assert!(format!("{:?}", load(&MIN).unwrap().smtp).contains("Required"));
     }
 
     #[test]
@@ -512,13 +545,14 @@ mod tests {
         assert_eq!(c.database_url, "mysql://u:p@127.0.0.1:3306/nl");
         assert_eq!(c.public_url, "http://localhost:8080");
         assert_eq!(c.consent_version, "2026-12");
-        assert_eq!(c.sender_name, "Beispielpraxis");
         assert_eq!(c.accent_color, "#0054a3");
         assert_eq!(c.trusted_proxies, TrustedProxies::default());
-        assert_eq!(c.smtp.host, "localhost");
-        assert_eq!(c.smtp.port, 25);
-        assert_eq!(c.smtp.from, "newsletter@example.test");
-        assert_eq!(c.smtp.user, "");
+        let m = ms(c);
+        assert_eq!(m.host, "localhost");
+        assert_eq!(m.port, 25);
+        assert_eq!(m.absender_adresse, "newsletter@example.test");
+        assert_eq!(m.benutzer, "");
+        assert_eq!((m.pro_minute, m.pro_stunde, m.pro_tag), (10, 60, 500));
     }
 
     #[test]
@@ -536,25 +570,30 @@ mod tests {
             ("SMTP_USER", "nutzer"),
             ("SMTP_PASS", "geheim"),
             ("SMTP_FROM", "info@example.test"),
+            (
+                "NEWSLETTER_ENCRYPTION_KEY",
+                "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+            ),
         ])
         .unwrap();
         assert_eq!(c.listen, "127.0.0.1:9000");
         assert_eq!(c.public_url, "https://news.example.test");
         assert_eq!(c.consent_version, "2027-01");
-        assert_eq!(c.sender_name, "Praxis am See");
         assert_eq!(c.accent_color, "#aa3300");
         assert_eq!(
             c.trusted_proxies,
             TrustedProxies::parse("10.0.0.0/8,::1").unwrap()
         );
-        assert_eq!(c.smtp.host, "mail.example.test");
-        assert_eq!(c.smtp.port, 587);
-        assert_eq!(c.smtp.user, "nutzer");
-        assert_eq!(c.smtp.pass, "geheim");
         assert!(
             !format!("{c:?}").contains("geheim"),
             "Passwort im Debug-Text"
         );
+        let m = ms(c);
+        assert_eq!(m.absender_name, "Praxis am See");
+        assert_eq!(m.host, "mail.example.test");
+        assert_eq!(m.port, 587);
+        assert_eq!(m.benutzer, "nutzer");
+        assert_eq!(m.passwort.as_deref(), Some("geheim"));
     }
 
     #[test]
@@ -624,7 +663,6 @@ mod tests {
             "NEWSLETTER_SIGNUP_HEADING",
             "NEWSLETTER_SIGNUP_INTRO",
             "NEWSLETTER_SIGNUP_BUTTON",
-            "NEWSLETTER_SENDER_NAME",
         ] {
             for v in ["", "   "] {
                 let mut p = MIN.to_vec();
@@ -641,17 +679,8 @@ mod tests {
 
     #[test]
     fn versand_standard_und_eigene_werte() {
-        let v = load(&MIN).unwrap().sending;
-        assert_eq!(
-            (
-                v.per_minute,
-                v.per_hour,
-                v.per_day,
-                v.max_attempts,
-                v.poll_ms
-            ),
-            (10, 60, 500, 4, 5000)
-        );
+        let c = load(&MIN).unwrap();
+        assert_eq!((c.sending.max_attempts, c.sending.poll_ms), (4, 5000));
         let mut p = MIN.to_vec();
         p.extend([
             ("NEWSLETTER_SEND_PER_MINUTE", "0"),
@@ -660,17 +689,10 @@ mod tests {
             ("NEWSLETTER_SEND_MAX_ATTEMPTS", "2"),
             ("NEWSLETTER_SEND_POLL_MS", "200"),
         ]);
-        let v = load(&p).unwrap().sending;
-        assert_eq!(
-            (
-                v.per_minute,
-                v.per_hour,
-                v.per_day,
-                v.max_attempts,
-                v.poll_ms
-            ),
-            (0, 100, 0, 2, 200)
-        );
+        let c = load(&p).unwrap();
+        assert_eq!((c.sending.max_attempts, c.sending.poll_ms), (2, 200));
+        let m = ms(c);
+        assert_eq!((m.pro_minute, m.pro_stunde, m.pro_tag), (0, 100, 0));
         for (k, val) in [
             ("NEWSLETTER_SEND_PER_MINUTE", "-1"),
             ("NEWSLETTER_SEND_PER_HOUR", "viele"),
@@ -690,7 +712,7 @@ mod tests {
         let e = load(&[("SMTP_FROM", "a@example.test")]).unwrap_err();
         assert!(e.contains("DATABASE_URL"), "{e}");
         let e = load(&[("DATABASE_URL", "mysql://x@db/nl")]).unwrap_err();
-        assert!(e.contains("SMTP_FROM"), "{e}");
+        assert!(e.contains("NEWSLETTER_ENCRYPTION_KEY"), "{e}");
     }
 
     #[test]
@@ -735,9 +757,9 @@ mod tests {
             "{dbg}"
         );
         // nur eines von beiden, zu kurzer Schlüssel: nicht starten
-        let e = load(&[MIN[0], MIN[1], ("NEWSLETTER_WEBSITE_KEY", key)]).unwrap_err();
+        let e = load(&[MIN[0], MIN[1], MIN[2], ("NEWSLETTER_WEBSITE_KEY", key)]).unwrap_err();
         assert!(e.contains("NEWSLETTER_TURNSTILE_SECRET"), "{e}");
-        let e = load(&[MIN[0], MIN[1], ("NEWSLETTER_TURNSTILE_SECRET", "x")]).unwrap_err();
+        let e = load(&[MIN[0], MIN[1], MIN[2], ("NEWSLETTER_TURNSTILE_SECRET", "x")]).unwrap_err();
         assert!(e.contains("NEWSLETTER_WEBSITE_KEY"), "{e}");
         let e = load(&[
             MIN[0],

@@ -95,8 +95,29 @@ wait_ready() { # bis alle Repliken mit dem Ziel-Abbild laufen und gesund sind (H
   fail "${STACK}_app: nach 10 Minuten nicht bereit (docker service ps ${STACK}_app)"
 }
 
+# Schlüssel der Mailserver-Passwörter: fehlt beim Update vom Stand ohne Mailserver-Verwaltung; einmal erzeugen.
+# Nie ersetzen: ein neuer Schlüssel macht die gespeicherten Passwörter unlesbar.
+schluessel_sicherstellen() {
+  local s="${STACK}_encryption_key"
+  docker secret inspect "$s" >/dev/null 2>&1 && return 0
+  step "Secret $s fehlt (Update vom alten Stand): wird einmal neu erzeugt (openssl rand -base64 32)"
+  if [[ $DRY == 1 ]]; then echo "    [trocken] docker secret create $s - (Wert über stdin)"; return; fi
+  command -v openssl >/dev/null || fail "openssl fehlt (für das Secret $s)"
+  openssl rand -base64 32 | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
+}
+
+# Compose-Dateien des Stacks. Solange das alte Secret <STACK>_smtp_pass existiert, wird es mit eingebunden: für die
+# einmalige Übernahme des Postausgangs samt Passwort und für den Rückweg auf das Abbild davor.
+stack_dateien() {
+  STACK_DATEIEN=(-c "$SCRIPT_DIR/stack.yaml")
+  if docker secret inspect "${STACK}_smtp_pass" >/dev/null 2>&1; then
+    STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.smtp-pass.yaml")
+  fi
+}
+stack_dateien
+
 deploy_stack() {
-  run docker stack deploy --detach=true --with-registry-auth --prune -c "$SCRIPT_DIR/stack.yaml" "$STACK"
+  run docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK"
   step "Bereitschaft prüfen (/ready über den Healthcheck)"
   wait_ready
 }
@@ -132,11 +153,12 @@ if [[ $REDEPLOY == 1 ]]; then
   fest "$CUR" || fail "kein fester NEWSLETTER_IMAGE_TAG in $ENV_FILE: erst installieren (setup.sh bzw. update.sh --tag)"
   step "Neu ausrollen: $IMAGE:$CUR mit den Werten aus $ENV_FILE (ohne Migration)"
   confirm "Stack $STACK mit den aktuellen Werten neu ausrollen?"
+  schluessel_sicherstellen
   if [[ $DRY == 1 ]]; then deploy_stack; step "fertig (Trockenlauf)"; exit 0; fi
   dienst_da "${STACK}_app" || fail "${STACK}_app läuft nicht: erst installieren (setup.sh bzw. update.sh --tag)"
   alt_vorlage="$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")"
   alt_tasks="$(docker service ps --filter desired-state=running -q "${STACK}_app" | sort)"
-  run docker stack deploy --detach=true --with-registry-auth --prune -c "$SCRIPT_DIR/stack.yaml" "$STACK"
+  run docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK"
   if [[ "$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")" != "$alt_vorlage" ]]; then
     step "Warten, bis alle Repliken mit den neuen Werten laufen"
     for _ in $(seq 1 120); do
@@ -208,6 +230,8 @@ else confirm "Kein NEWSLETTER_BACKUP_COMMAND: Backup von Hand gemacht?"
 fi
 
 confirm "Update auf $TAG ausführen?"
+# Vor jeder Änderung an .env und Stack: scheitert das Anlegen, bleibt alles wie es war.
+schluessel_sicherstellen
 if fest "$CUR"; then set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "$CUR"; RUECKWEG="Rückweg auf $CUR: $0 --rollback"
 else
   echo "    kein fester Vorgänger (bisher ${CUR:-kein Tag}): Rückweg ist erst nach dem nächsten Update möglich"
@@ -219,7 +243,7 @@ export NEWSLETTER_IMAGE_TAG="$TAG"
 if [[ $DRY == 0 ]] && ! dienst_da "${STACK}_migrate"; then
   # Erstinstallation: Dienste und Netz anlegen; die App meldet bis zur Migration nicht bereit.
   step "Erstinstallation: Stack $STACK anlegen"
-  docker stack deploy --detach=true --with-registry-auth -c "$SCRIPT_DIR/stack.yaml" "$STACK"
+  docker stack deploy --detach=true --with-registry-auth "${STACK_DATEIEN[@]}" "$STACK"
 fi
 migrieren "$TAG"
 

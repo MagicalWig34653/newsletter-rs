@@ -87,14 +87,10 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `DATABASE_URL` | – (Pflicht) | MariaDB/MySQL, z. B. `mysql://nutzer:passwort@db:3306/newsletter` |
-| `SMTP_FROM` | – (Pflicht) | Absenderadresse |
-| `SMTP_HOST` / `SMTP_PORT` | `localhost` / `25` | SMTP-Server |
-| `SMTP_TLS` | `required` (Port 465: `wrapper`) | `required`: STARTTLS ist Pflicht, ohne TLS gehen weder Zugangsdaten noch Mails raus; `wrapper`: TLS von Anfang an (Port 465); `none`: Klartext, nur ausdrücklich und nur ohne `SMTP_USER` (z. B. Mailpit), sonst startet das Programm nicht |
-| `SMTP_USER` / `SMTP_PASS` | leer | Anmeldung am SMTP-Server, falls nötig |
+| `NEWSLETTER_ENCRYPTION_KEY` | – (Pflicht) | Schlüssel für die Passwörter der Mailserver in der Datenbank (32 Byte, Base64; erzeugen mit `openssl rand -base64 32`). Geht er verloren, müssen die Passwörter in der Verwaltung neu eingegeben werden; nie ins Repo |
 | `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Adresse und Port |
 | `NEWSLETTER_PUBLIC_URL` | `http://localhost:8080` | Öffentliche Adresse für Links in Mails |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | aus `NEWSLETTER_PUBLIC_URL` | Nur falls die Verwaltung unter einer anderen Adresse läuft: Domain bzw. Ursprung der Passkeys. Passkeys gehen nur mit `https://` und einem Namen (lokal `http://localhost`), nicht mit einer IP-Adresse; sonst sind Verwaltung und Assistenten-Anmeldung aus. |
-| `NEWSLETTER_SENDER_NAME` | `Beispielpraxis` | Name in Mails und auf den Seiten |
 | `NEWSLETTER_ACCENT_COLOR` | `#0054a3` | Akzentfarbe (`#rrggbb`) |
 | `NEWSLETTER_CONSENT_VERSION` | `2026-12` | Version des Einwilligungstexts, wird je Anmeldung gespeichert |
 | `NEWSLETTER_TRUSTED_PROXIES` | leer | Kommagetrennte Adressen/Netze der eigenen Proxys (z. B. `10.0.0.0/8, ::1`); siehe unten |
@@ -108,7 +104,7 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 | `NEWSLETTER_TOPIC` | leer | Worüber der Newsletter informiert, für „Ab jetzt erhalten Sie unseren Newsletter mit …“ auf der Seite nach der Bestätigung und in der Willkommens-Mail; leer: Satz ohne Zusatz (höchstens 200 Zeichen) |
 
 Die Texte erscheinen als reiner Text (kein HTML); Zeilenumbrüche und andere Steuerzeichen lehnt das Programm
-beim Start ab. Eine nicht gesetzte Variable ergibt den Standardwert. Wird `NEWSLETTER_SENDER_NAME`,
+beim Start ab. Eine nicht gesetzte Variable ergibt den Standardwert. Wird
 `NEWSLETTER_SIGNUP_HEADING`, `NEWSLETTER_SIGNUP_INTRO` oder `NEWSLETTER_SIGNUP_BUTTON` dagegen ausdrücklich leer
 (oder nur mit Leerzeichen) gesetzt, startet das Programm nicht und nennt die Variable in der Fehlermeldung.
 `NEWSLETTER_TOPIC` darf leer sein.
@@ -117,6 +113,28 @@ Die Konfiguration eines Einsatzes (Name, Farbe, Texte, Adressen, Zugangsdaten) l
 z. B. in einer Umgebungsdatei auf dem Server; hier stehen nur neutrale Beispielwerte.
 
 Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
+
+### Mailserver und Absender
+
+Postausgang, Absender und Versandgrenzen stehen nicht mehr in der Umgebung, sondern je Mailserver in der Datenbank
+und werden in der Verwaltung unter „Mailserver“ gepflegt (Recht `mailserver.verwalten`): mehrere Mailserver, genau
+einer ist Standard, jeder Newsletter wählt seinen (Vorgabe: der Standard). Bestätigungs-, Willkommens- und
+Abmelde-Mails gehen über den Standard. Das Passwort steht nur verschlüsselt in der Datenbank
+(`NEWSLETTER_ENCRYPTION_KEY`) und kommt nie zurück an die Oberfläche. „Test-Mail an mich“ prüft einen Mailserver
+mit einer Mail an die angemeldete Person. Konzept: [docs/konzept/mandanten.md](docs/konzept/mandanten.md).
+
+**Einmalige Übernahme:** Beim ersten Start mit dieser Fassung legt das Programm aus den bisherigen Variablen den
+ersten Mailserver an (Standard) und merkt sich das; danach gelten sie nicht mehr (ein Hinweis im Protokoll erinnert
+daran, sie zu entfernen). Ohne `SMTP_FROM` entsteht nichts, dann den Mailserver in der Verwaltung anlegen.
+
+| Variable | Standard | Bedeutung (nur für die Übernahme) |
+|---|---|---|
+| `SMTP_FROM` | leer | Absenderadresse; ohne sie keine Übernahme |
+| `SMTP_HOST` / `SMTP_PORT` | `localhost` / `25` | SMTP-Server |
+| `SMTP_TLS` | `required` (Port 465: `wrapper`) | `required`: STARTTLS ist Pflicht; `wrapper`: TLS von Anfang an (Port 465); `none`: Klartext, nur ohne `SMTP_USER` (z. B. Mailpit), sonst startet das Programm nicht |
+| `SMTP_USER` / `SMTP_PASS` | leer | Anmeldung am SMTP-Server; das Passwort wird verschlüsselt übernommen |
+| `NEWSLETTER_SENDER_NAME` | `Newsletter` | Absendername |
+| `NEWSLETTER_SEND_PER_MINUTE` / `NEWSLETTER_SEND_PER_HOUR` / `NEWSLETTER_SEND_PER_DAY` | `10` / `60` / `500` | Versandgrenzen; `0` = keine Grenze |
 
 ## Leser-IP hinter Proxys
 
@@ -199,17 +217,13 @@ Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
-| `NEWSLETTER_SEND_PER_MINUTE` | `10` | Höchstens so viele Mails je Minute; `0` = keine Grenze |
-| `NEWSLETTER_SEND_PER_HOUR` | `60` | je Stunde; `0` = keine Grenze |
-| `NEWSLETTER_SEND_PER_DAY` | `500` | je 24 Stunden; `0` = keine Grenze |
 | `NEWSLETTER_SEND_MAX_ATTEMPTS` | `4` | Versuche je Empfänger bei vorübergehenden Fehlern |
 | `NEWSLETTER_SEND_POLL_MS` | `5000` | Abstand der Versanddurchläufe in Millisekunden |
 | `NEWSLETTER_REPORT_TO` | leer | Empfänger der Rückmeldung nach dem Versand, durch Komma getrennt; leer = keine Rückmeldung |
 
-Die Werte oben sind neutrale Beispiele; die passenden Grenzen hängen vom Postausgang des Einsatzes ab.
-
-- **Drosselung:** Die Grenzen werden aus den Sendezeiten in der Datenbank berechnet (gleitende Fenster über
-  alle Newsletter) und gelten daher auch über Neustarts hinweg.
+- **Drosselung:** Höchstens so viele Mails je Minute, Stunde und Tag, wie der Mailserver erlaubt (in der Verwaltung je
+  Mailserver; `0` = keine Grenze). Die Grenzen werden aus den Sendezeiten in der Datenbank berechnet (gleitende
+  Fenster über alle Newsletter desselben Mailservers) und gelten daher auch über Neustarts hinweg.
 - **Fehler:** Vorübergehende Fehler (SMTP 4xx, Verbindungsfehler) werden nach 1, 5 und dann je 30 Minuten
   wiederholt, bis `NEWSLETTER_SEND_MAX_ATTEMPTS` erreicht ist. Endgültige Fehler (5xx) gelten sofort als
   fehlgeschlagen. Der Bericht nennt Adresse und Fehlertext.
@@ -290,7 +304,7 @@ Bestätigungszeit, nach Abmeldung neu angemeldet und deshalb aktiv geblieben (z�
 Ein KI-Assistent wie Claude bedient über MCP (Model Context Protocol) Entwurf, Test-Mail, Freigabe, Anhalten,
 Bericht und den Import aus Mailchimp. Im Betrieb ist das ein **öffentlicher Endpunkt `/mcp`** (Streamable
 HTTP), geschützt mit OAuth; `newsletter mcp` spricht dieselben Werkzeuge über stdio und dient nur lokalen
-Tests. Die Konfiguration ist dieselbe wie beim Unterkommando `campaign` (Datenbank, SMTP, Absender), dazu:
+Tests. Die Konfiguration ist dieselbe wie beim Unterkommando `campaign` (Datenbank, Schlüssel; Mailserver aus der Datenbank), dazu:
 
 | Variable | Bedeutung |
 |---|---|
@@ -382,14 +396,15 @@ in `env`.
 Stack [`deploy/swarm/stack.yaml`](deploy/swarm/stack.yaml), Updates nur über
 [`deploy/swarm/update.sh`](deploy/swarm/update.sh) (Trockenlauf, Backup, Migrationsjob `newsletter migrate`,
 rollierend, Rückweg), Abbild `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64 und linux/arm64, Tags
-`sha-<kurz>` und `latest`). Geheimnisse als Swarm-Secrets über `DATABASE_URL_FILE`, `SMTP_PASS_FILE`, `NEWSLETTER_WEBSITE_KEY_FILE` und
+`sha-<kurz>` und `latest`). Geheimnisse als Swarm-Secrets über `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE`, `NEWSLETTER_WEBSITE_KEY_FILE` und
 `NEWSLETTER_TURNSTILE_SECRET_FILE`.
 Schritte: [Deploy-Anleitung, Abschnitt Swarm](docs/deploy-anleitung.md#swarm); Werte: [docs/BETRIEB.md](docs/BETRIEB.md);
 Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
-| `DATABASE_URL_FILE`, `SMTP_PASS_FILE` | – | `DATABASE_URL` bzw. `SMTP_PASS` aus einer Datei (Swarm-Secret); nie beides zugleich |
+| `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` bzw. der Schlüssel der Mailserver-Passwörter aus einer Datei (Swarm-Secret); nie beides zugleich |
+| `SMTP_PASS_FILE` | – | `SMTP_PASS` aus einer Datei, nur für die einmalige Übernahme; der Swarm-Stack nutzt es nicht mehr |
 | `NEWSLETTER_WEBSITE_KEY_FILE`, `NEWSLETTER_TURNSTILE_SECRET_FILE` | – | Schlüssel der Website-Anbindung bzw. Turnstile-Geheimnis aus einer Datei (Swarm-Secret); leere Datei = Website-Anbindung aus |
 | `NEWSLETTER_SWARM_PORT` | `38090` | Host-Port der App (Routing Mesh, wie Todolino 38080); der TLS-Proxy des Servers leitet auf `127.0.0.1:38090`. Kein fremdes Docker-Netz nötig; Port von außen sperren |
 | `NEWSLETTER_REPLICAS` | `1` | Anzahl der Instanzen; bei 1 lassen, die Drosselung zählt im Prozessspeicher |
@@ -409,9 +424,9 @@ docker compose --env-file .env -f deploy/compose/compose.yaml up -d
 docker compose --env-file .env -f deploy/compose/compose.yaml ps   # alle Dienste "healthy"?
 ```
 
-Für den Echtbetrieb den Dienst `mailpit` entfernen, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`
-auf den Postausgang des Einsatzes setzen und `SMTP_TLS` auf `required` (STARTTLS) bzw. `wrapper` (Port 465);
-`.env.example` steht für Mailpit auf `none`. Das Programm lauscht nur auf `127.0.0.1:${NEWSLETTER_PORT}`; nach
+Für den Echtbetrieb den Dienst `mailpit` entfernen und den Postausgang des Einsatzes in der Verwaltung unter
+„Mailserver“ eintragen (Verschlüsselung STARTTLS bzw. TLS mit Port 465); zum Testen dort Server `mailpit`, Port
+`1025`, Verschlüsselung „Keine“. Das Programm lauscht nur auf `127.0.0.1:${NEWSLETTER_PORT}`; nach
 außen geht es über den Reverse-Proxy (TLS).
 
 Variablen des Stacks (zusätzlich zu den Programmvariablen unter [Konfiguration](#konfiguration) und
@@ -428,7 +443,7 @@ unter [Bedienung durch den Assistenten](#bedienung-durch-den-assistenten-mcp)):
 | `MARIADB_ROOT_PASSWORD` | – (Pflicht) | Root-Passwort der Datenbank |
 | `MAILPIT_UI_PORT` | `8025` | Oberfläche von Mailpit auf `127.0.0.1` (nur Test) |
 
-Pflicht sind außerdem `NEWSLETTER_PUBLIC_URL` und `SMTP_FROM`; fehlt eine Pflichtangabe, bricht
+Pflicht sind außerdem `NEWSLETTER_PUBLIC_URL` und `NEWSLETTER_ENCRYPTION_KEY`; fehlt eine Pflichtangabe, bricht
 `docker compose` mit ihrem Namen ab.
 
 ### Reverse-Proxy und Leser-IP
@@ -483,10 +498,10 @@ Die Wiederherstellung regelmäßig probehalber in einen Test-Stack einspielen.
    gleichzeitig startende Instanzen warten dabei aufeinander.
 3. Prüfen: `C ps` zeigt `app` als `healthy`, `C logs app` zeigt keine Fehler, die Anmeldeseite lädt.
 
-Rückweg: Migrationen gehen nur vorwärts. Ein älteres Abbild startet nicht gegen eine Datenbank, in der schon
-neuere Migrationen eingespielt sind. Hat das Update Migrationen mitgebracht, also: `app` stoppen, die
-Sicherung aus Schritt 1 wiederherstellen, das alte Abbild eintragen und `C up -d app`. Anmeldungen seit dem
-Update gehen dabei verloren. Ohne neue Migrationen genügt es, das alte Abbild einzutragen.
+Rückweg: Migrationen gehen nur vorwärts, sie nehmen aber nichts weg, was das vorige Abbild braucht. Also das alte
+Abbild eintragen, `NEWSLETTER_MIGRATE_ON_START=aus` setzen und `C up -d app`; die Befehle `campaign`, `benutzer` und
+`import` laufen dann nicht ([Deploy-Anleitung](docs/deploy-anleitung.md#rückweg-hinter-die-mailserver-verwaltung)).
+Die Sicherung aus Schritt 1 zurückspielen muss man nur, wenn Daten beschädigt sind.
 
 ### Abbild bauen und abnehmen
 
