@@ -140,6 +140,19 @@ async fn run() -> Result<(), Fehler> {
     };
     if store.schema_aktuell().await? {
         env_uebernehmen(&cfg, &store).await?;
+    } else {
+        // Erstinstallation im Swarm: der Migrationsjob läuft neben dem Start. Die Übernahme aus der Umgebung holt
+        // nach, sobald das Schema steht; scheitert sie, endet das Programm wie beim Start und läuft neu an.
+        let (cfg, store) = (cfg.clone(), store.clone());
+        tokio::spawn(async move {
+            while !store.schema_aktuell().await.unwrap_or(false) {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            if let Err(e) = env_uebernehmen(&cfg, &store).await {
+                tracing::error!("Übernahme aus der Umgebung: {e}");
+                std::process::exit(1);
+            }
+        });
     }
     let mailer: Arc<dyn newsletter::mailer::Mailer> =
         Arc::new(SmtpMailer::new(cfg.schluessel.clone()));

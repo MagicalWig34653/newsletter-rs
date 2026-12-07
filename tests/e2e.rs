@@ -97,11 +97,13 @@ async fn start_auf(
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap();
+    // Ohne Migration beim Start (Swarm) meldet /healthz 503, bis jemand migriert: das übernimmt der Test unten.
+    let ohne_migration = extra.contains(&("NEWSLETTER_MIGRATE_ON_START", "aus"));
     for _ in 0..600 {
         if let Ok(r) = http.get(format!("{base}/healthz")).send().await
-            && r.status() == 200
+            && (r.status() == 200 || ohne_migration)
         {
-            // Erst jetzt verbinden: das Programm hat die Migrationen bereits eingespielt.
+            // Erst jetzt verbinden: das Programm hat die Migrationen bereits eingespielt (sonst läuft sie hier).
             let store = Store::connect(&db).await.unwrap();
             let mailpit = env("E2E_MAILPIT_API");
             return App {
@@ -3888,4 +3890,46 @@ async fn es_alter_konfigurationsstand_wird_einmal_uebernommen() {
             .status(),
         404
     );
+}
+
+/// Erstinstallation im Swarm: das Programm startet, bevor der Migrationsjob fertig ist. Die Übernahme aus der
+/// Umgebung läuft dann nach, ohne Neustart.
+#[tokio::test(flavor = "multi_thread")]
+async fn es_uebernahme_auch_wenn_die_migration_erst_nach_dem_start_laeuft() {
+    let db = testdb::fresh_url().await;
+    // `start_auf` verbindet sich nach /healthz selbst und spielt dabei die Migrationen ein, wie der Migrationsjob.
+    let app = start_auf(
+        Some(db),
+        None,
+        &[
+            ("NEWSLETTER_MIGRATE_ON_START", "aus"),
+            (
+                "NEWSLETTER_WEBSITE_KEY",
+                "e2e-website-schluessel-0123456789abcdef",
+            ),
+            ("NEWSLETTER_TURNSTILE_SECRET", "e2e-turnstile"),
+            ("NEWSLETTER_SIGNUP_HEADING", "Neues aus dem Verein"),
+        ],
+        "localhost",
+    )
+    .await;
+    let mut status = 0;
+    for _ in 0..100 {
+        status = app
+            .http
+            .post(format!("{}/api/website/anmelden", app.base))
+            .header("content-type", "application/json")
+            .body("{}")
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16();
+        let v: Value = app.get("/api/einstellungen").await.json().await.unwrap();
+        if status == 401 && v["ueberschrift"] == "Neues aus dem Verein" {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("Übernahme kam nicht nach: Website-Anmeldung {status}");
 }
