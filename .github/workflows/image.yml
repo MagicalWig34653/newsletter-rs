@@ -129,6 +129,8 @@ jobs:
       - name: Manifest für beide Plattformen anlegen
         working-directory: ${{ runner.temp }}/digests
         run: |
+          # Wortaufteilung ist gewollt: je Tag und Digest ein Argument.
+          # shellcheck disable=SC2046
           docker buildx imagetools create \
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             $(printf "${IMAGE}@sha256:%s " *)
