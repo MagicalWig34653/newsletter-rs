@@ -58,6 +58,10 @@ async fn env_uebernehmen(cfg: &Config, store: &Store) -> Result<(), Fehler> {
         tracing::info!(
             "Website-Anbindung aus der Umgebung übernommen; ab jetzt gilt die Verwaltung unter „Einstellungen“"
         );
+    } else if cfg.website.is_some() {
+        tracing::info!(
+            "Website-Schlüssel aus der Umgebung gelten nicht mehr: geändert wird unter „Einstellungen“"
+        );
     }
     match newsletter::mailserver::env_uebernehmen(
         store,

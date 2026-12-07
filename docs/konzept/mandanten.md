@@ -177,6 +177,9 @@ Umschalter oben für Superadmins, Website-Schlüssel und Turnstile je Mandant (s
 Anmeldeseite und Akzentfarbe je Mandant, Assistent (MCP) mandantenfähig, Schlüsselwechsel (Abschnitt 5),
 Anmeldeseite je Mandant (eigene Adresse oder Pfad).
 
+Stand 7.12.: Stufe 2 ist umgesetzt. Anmeldeseite je Mandant als Pfad `/k/<kennung>/`; Einzelheiten und die
+Schutzregeln zwischen den Kunden stehen in `docs/entscheidungen.md` (7.12.).
+
 **Nicht Teil:** Empfangen von Rückläufern (Bounces) über IMAP, eigene Mailserver-Software.
 
 ## 9. Was sich für den Betrieb ändert

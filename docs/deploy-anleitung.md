@@ -332,6 +332,9 @@ Ist ein Geheimnis weder mit dem alten noch mit dem neuen Schlüssel lesbar, bric
 
 ## Rückweg
 
+**Mehrere Kunden:** Ein Abbild von vor Mandanten Stufe 2 trennt keine Kunden. Zurück darauf nur, solange es in der
+Verwaltung genau einen Kunden gibt, sonst ginge ein Newsletter an die Empfänger aller Kunden.
+
 **Erste Einrichtung geht schief:** `C stop` (Daten bleiben erhalten) und im Proxy den Eintrag entfernen. Das
 bisherige Verfahren läuft unverändert weiter.
 
