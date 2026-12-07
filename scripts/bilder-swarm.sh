@@ -93,12 +93,9 @@ tmux capture-pane -p -J -S - -t "$SESSION" > "$TMP/setup.txt"
 LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/setup.txt" | head -1)
 [ -n "$LINK" ] || { echo "kein Einrichtungslink in der Ausgabe" >&2; cat "$TMP/setup.txt" >&2; exit 1; }
 
-echo "== healthcheck.sh und admin.sh gegen den Swarm"
+echo "== healthcheck.sh gegen den Swarm"
 fenster 16 "$D"
 taste "deploy/swarm/healthcheck.sh --url $APP" Enter; warte "ready"; schuss swarm-09-healthcheck "deploy/swarm/healthcheck.sh"
-fenster 16 "$D"
-taste 'deploy/swarm/admin.sh anlegen --email zweite@example.test --name Zweite' Enter; warte "einrichten"; sleep 1
-schuss swarm-10-admin "deploy/swarm/admin.sh anlegen"
 
 echo "== Anmeldung (Passkey) und Test-Mail über den Swarm (Browser-E2E)"
 (unset DOCKER_HOST; playwright_bereit)
@@ -106,6 +103,12 @@ E2E_OHNE_MCP=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" node "$
   { cat "$TMP/e2e.log"; exit 1; }
 { echo "Browser-E2E gegen den echten Wegwerf-Swarm ($PUB, Docker $(docker version --format '{{.Server.Version}}')): Passkey einrichten, anmelden, Test-Mail an chef@example.test, Freigabe mit Code"; tail -3 "$TMP/e2e.log"; } > "$OUT/swarm-e2e-anmeldung-testmail.txt"
 mailpit_bild "$MAILPIT" swarm-13-testmail-mailpit chef@example.test Neuigkeiten
+
+# Erst nach der Browser-Prüfung: deren Einladungszähler soll die zweite Person nicht sehen.
+echo "== admin.sh gegen den Swarm"
+fenster 16 "$D"
+taste 'deploy/swarm/admin.sh anlegen --email zweite@example.test --name Zweite' Enter; warte "einrichten"; sleep 1
+schuss swarm-10-admin "deploy/swarm/admin.sh anlegen"
 
 echo "== update.sh: Was ist neu im Dialog, Update, Rückweg"
 fenster 32 "$D"

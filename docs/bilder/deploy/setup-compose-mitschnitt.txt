@@ -2,8 +2,8 @@ bash-5.3$ PS1="$ "; export NEWSLETTER_NO_PULL=1 TERM=xterm-256color PATH=/opt/ho
 $ clear
 deploy/compose/setup.sh --tag sha-aaaaaaa
 $ deploy/compose/setup.sh --tag sha-aaaaaaa
-==> Erstinstallation Compose in /tmp/newsletter.KWxfeN/projekt
-    .env:        /tmp/newsletter.KWxfeN/projekt/.env (Modus 0600)
+==> Erstinstallation Compose in /tmp/newsletter.u9Xxnm/projekt
+    .env:        /tmp/newsletter.u9Xxnm/projekt/.env (Modus 0600)
     NEWSLETTER_PUBLIC_URL          http://localhost:18080
     NEWSLETTER_SENDER_NAME         Beispielpraxis
     SMTP_FROM                      newsletter@example.test
@@ -13,22 +13,21 @@ $ deploy/compose/setup.sh --tag sha-aaaaaaa
     SMTP_USER                      (leer)
     NEWSLETTER_PORT                18080
     Datenbank:   eigene MariaDB im Projekt, Passwörter werden erzeugt
-    ✓ /tmp/newsletter.KWxfeN/projekt/.env angelegt (Modus 0600)
-Projektordner: /tmp/newsletter.KWxfeN/projekt
-Env-Datei:     /tmp/newsletter.KWxfeN/projekt/.env
+    ✓ /tmp/newsletter.u9Xxnm/projekt/.env angelegt (Modus 0600)
+Projektordner: /tmp/newsletter.u9Xxnm/projekt
+Env-Datei:     /tmp/newsletter.u9Xxnm/projekt/.env
 ==> Installation: newsletter-rs-lokal:sha-aaaaaaa
-==> Sicherung: übersprungen (--skip-backup).
-==> Abbild ziehen und App ersetzen (kurze Unterbrechung)
+==> Abbild ziehen und App starten
 [+] up 5/5
- ✔ Volume newsletter-rs-abnahme_db-daten     Created                                            0.0s
  ✔ Network newsletter-rs-abnahme_default     Created                                            0.0s
- ✔ Container newsletter-rs-abnahme-mailpit-1 Started                                            0.1s
- ✔ Container newsletter-rs-abnahme-db-1      Healthy                                            5.7s
+ ✔ Volume newsletter-rs-abnahme_db-daten     Created                                            0.0s
+ ✔ Container newsletter-rs-abnahme-mailpit-1 Started                                            0.2s
+ ✔ Container newsletter-rs-abnahme-db-1      Healthy                                            5.8s
  ✔ Container newsletter-rs-abnahme-app-1     Started                                            5.8s
     ✓ app meldet bereit
 ==> fertig: sha-aaaaaaa (Installation)
 ==> Verwalter chef@example.test anlegen (Compose)
-http://localhost:18080/verwaltung/einrichten?token=MkU97sXZRA3CRTyTEkxgMiud_SfX5W4k2p6sgN7DEfI
+http://localhost:18080/verwaltung/einrichten?token=Qh88S0nF5pRpLcelgLnAYrCiljV4K367-gu0QgZQ_ho
     Den Link oben an chef@example.test geben: damit richtet die Person ihren Passkey ein (60 Minuten gültig).
     TLS-Proxy des Servers: auf http://127.0.0.1:18080 leiten (deploy/proxy/nginx.conf.example).
 Prüfen: deploy/compose/healthcheck.sh   Sichern: deploy/compose/backup.sh   Werte: deploy/compose/settings.sh

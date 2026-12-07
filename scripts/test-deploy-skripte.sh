@@ -430,6 +430,12 @@ pruefe "  spricht von Installation" enthaelt "$WORK/update-erst.out" "Installati
 pruefe "  kein Update-Wortlaut mit Fragezeichen-Tag" bash -c '! grep -q "Update .*:?" "$1"' _ "$WORK/update-erst.out"
 pruefe "  kein Rückweg-Wortlaut" nicht enthaelt "$WORK/update-erst.out" "kein Rückweg"
 pruefe "  keine Entwickler-Änderungsliste" nicht enthaelt "$WORK/update-erst.out" "Beispieländerung"
+pruefe "  nichts von Sicherung (es gibt noch nichts zu sichern)" nicht enthaelt "$WORK/update-erst.out" "--skip-backup"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=\n' >> "$U/.env"
+echo "NEWSLETTER_BACKUP_COMMAND=" >> "$U/.env"
+PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --yes > "$WORK/update-erst2.out" 2>&1 </dev/null; rc=$?
+pruefe "Erstinstallation ohne Backup-Befehl (wie aus setup.sh): Exit 0" gleich "$rc" 0
+pruefe "  Hinweis passt zur neuen Datenbank" bash -c 'grep -q "Liegen in der Datenbank schon Daten, vorher sichern" "$1" && ! grep -q "von Hand gesichert vorliegen" "$1"' _ "$WORK/update-erst2.out"
 cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb > "$WORK/update-nein.out" 2>&1 </dev/null; rc=$?
 pruefe "update ohne Eingabe und ohne --yes: bricht ab, ändert nichts" bash -c '[ "$1" != 0 ] && ! grep -q "^NEWSLETTER_IMAGE_TAG=sha-bbbbbbb" "$2"' _ "$rc" "$U/.env"
@@ -574,6 +580,8 @@ pruefe "compose setup.sh mit Start und Verwalter: Exit 0" gleich "$rc" 0
 pruefe "  Tag gesetzt" wert_ist "$CZ/.env" NEWSLETTER_IMAGE_TAG sha-aaaaaaa
 pruefe "  startet mit up -d" grep -q 'up -d' "$STUB_LOG"
 pruefe "  legt den Verwalter an" grep -q 'benutzer anlegen --email verwalter@example.test --name Verwalter' "$STUB_LOG"
+pruefe "  Erstinstallation: nichts von Sicherung" nicht enthaelt "$WORK/cz.out" "--skip-backup"
+pruefe "  Erstinstallation: startet die App, ersetzt nichts" bash -c 'grep -q "App starten" "$1" && ! grep -q "Unterbrechung" "$1"' _ "$WORK/cz.out"
 CM="$WORK/compose-mailpit"; projekt "$CM"; : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CM/deploy/compose/setup.sh" --yes --domain newsletter.example.test --smtp-host mailpit --no-deploy > "$WORK/cm.out" 2>&1 </dev/null; rc=$?
 pruefe "compose setup.sh --smtp-host mailpit: Exit 0" gleich "$rc" 0

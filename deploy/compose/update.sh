@@ -94,11 +94,12 @@ else
   FRAGE="Update $IMAGE:$CUR -> $TAG ausführen?"
 fi
 
-if [ "$SKIP_BACKUP" = 1 ]; then SICHERUNG="Sicherung: übersprungen (--skip-backup)."
+if [ "$SKIP_BACKUP" = 1 ] && [ -z "$CUR" ]; then SICHERUNG=""  # Erstinstallation: nichts zu sichern
+elif [ "$SKIP_BACKUP" = 1 ]; then SICHERUNG="Sicherung: übersprungen (--skip-backup)."
 elif [ -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]; then SICHERUNG="Sicherung vorher: NEWSLETTER_BACKUP_COMMAND."
 else SICHERUNG="Sicherung vorher: deploy/compose/backup.sh (nach backups/)."
 fi
-step "$SICHERUNG"
+[ -z "$SICHERUNG" ] || step "$SICHERUNG"
 confirm "$FRAGE $SICHERUNG"
 if [ "$SKIP_BACKUP" = 0 ]; then
   step "Sicherung der Datenbank"
@@ -112,7 +113,7 @@ else
 fi
 set_env NEWSLETTER_IMAGE_TAG "$TAG"
 export NEWSLETTER_IMAGE_TAG="$TAG"
-step "Abbild ziehen und App ersetzen (kurze Unterbrechung)"
+if [ -z "$CUR" ]; then step "Abbild ziehen und App starten"; else step "Abbild ziehen und App ersetzen (kurze Unterbrechung)"; fi
 [ "$NO_PULL" = 1 ] || run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull app
 run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d
 compose_bereit

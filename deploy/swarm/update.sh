@@ -191,11 +191,13 @@ else
 fi
 
 # Eine Bestätigung für das ganze Update; sie sagt, wie gesichert wird.
-if [[ $SKIP_BACKUP == 1 ]]; then SICHERUNG="Sicherung: übersprungen (--skip-backup)."
+if [[ $SKIP_BACKUP == 1 && -z "$CUR" ]]; then SICHERUNG=""  # Erstinstallation: nichts zu sichern
+elif [[ $SKIP_BACKUP == 1 ]]; then SICHERUNG="Sicherung: übersprungen (--skip-backup)."
 elif [[ -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]]; then SICHERUNG="Sicherung vorher: NEWSLETTER_BACKUP_COMMAND."
+elif [[ -z "$CUR" ]]; then SICHERUNG="Erstinstallation: Liegen in der Datenbank schon Daten, vorher sichern."
 else SICHERUNG="Kein NEWSLETTER_BACKUP_COMMAND eingetragen: die Datenbank muss von Hand gesichert vorliegen."
 fi
-step "$SICHERUNG"
+[[ -z "$SICHERUNG" ]] || step "$SICHERUNG"
 confirm "$FRAGE $SICHERUNG"
 if [[ $SKIP_BACKUP == 0 && -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]]; then
   step "Backup der Datenbank vor dem Update"
