@@ -21,7 +21,7 @@ printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
   "info --format") echo "${STUB_MANAGER:-true}" ;;
   "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
-  "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
+  "secret create") [ -z "${STUB_SECRET_FEHLER:-}" ] || exit 1; cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
   "ps -q") echo "${STUB_PS:-}" ;;
   *) exit 0 ;;
 esac
@@ -61,7 +61,7 @@ projekt() { # Ordner -> Projektordner wie der Checkout von deploy
   mkdir -p "$1/deploy/swarm"
   cp "$QUELLE/.env.example" "$1/"
   local f
-  for f in setup.sh settings.sh update.sh stack.yaml config-registry.tsv config-help.tsv; do
+  for f in setup.sh settings.sh update.sh stack.yaml stack.smtp-pass.yaml config-registry.tsv config-help.tsv; do
     cp "$QUELLE/deploy/swarm/$f" "$1/deploy/swarm/" 2>/dev/null || true
   done
 }
@@ -345,6 +345,22 @@ pruefe "  ohne Migration" nicht enthaelt "$WORK/redeploy.out" "Migrationsjob"
 pruefe "  Update vom alten Stand: fehlender Schlüssel würde einmal angelegt" enthaelt "$WORK/redeploy.out" "[trocken] docker secret create newsletter_encryption_key"
 STUB_SECRETS=newsletter_encryption_key "$B" "$R/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/redeploy2.out" 2>&1
 pruefe "  vorhandener Schlüssel bleibt (kein secret create)" nicht enthaelt "$WORK/redeploy2.out" "secret create"
+pruefe "  ohne altes Secret smtp_pass: nur stack.yaml" nicht enthaelt "$WORK/redeploy2.out" "stack.smtp-pass.yaml"
+STUB_SECRETS="newsletter_encryption_key newsletter_smtp_pass" "$B" "$R/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/redeploy3.out" 2>&1
+pruefe "  altes Secret smtp_pass vorhanden: für Übernahme und Rückweg mit eingebunden" enthaelt "$WORK/redeploy3.out" "stack.smtp-pass.yaml"
+pruefe "stack.smtp-pass.yaml: gültiges YAML, SMTP_PASS_FILE" \
+  bash -c 'ruby -ryaml -e "YAML.parse_file(ARGV[0])" "$1" && grep -q "SMTP_PASS_FILE: /run/secrets/smtp_pass" "$1"' _ "$QUELLE/deploy/swarm/stack.smtp-pass.yaml"
+pruefe "Branch deploy bekommt stack.smtp-pass.yaml" grep -q "deploy/swarm/stack.smtp-pass.yaml" "$QUELLE/.github/workflows/deploy-branch.yml"
+
+echo "== update.sh: Schlüssel vor jeder Änderung"
+K="$WORK/schluessel"; projekt "$K"; cp "$WORK/env-install" "$K/.env"
+echo 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa' >> "$K/.env"; cp "$K/.env" "$WORK/env-k"; : > "$STUB_LOG"
+STUB_SECRET_FEHLER=1 "$B" "$K/deploy/swarm/update.sh" --tag sha-bbbbbbb --yes --skip-backup > "$WORK/schluessel.out" 2>&1; rc=$?
+pruefe "Schlüssel lässt sich nicht anlegen: Abbruch" nicht gleich "$rc" 0
+pruefe "  .env unverändert" cmp -s "$K/.env" "$WORK/env-k"
+pruefe "  nichts ausgerollt, nichts migriert" nicht grep -q 'stack deploy\|service update\|service scale' "$STUB_LOG"
+pruefe "  Meldung nennt das Secret" enthaelt "$WORK/schluessel.out" "newsletter_encryption_key"
+
 pruefe "--redeploy ohne festen Tag: bricht ab" bash -c 'sed -i.x "/^NEWSLETTER_IMAGE_TAG=sha/d" "$2" && rm -f "$2.x" && ! "$1" "$3" --redeploy --dry-run' _ "$B" "$R/.env" "$R/deploy/swarm/update.sh"
 
 echo

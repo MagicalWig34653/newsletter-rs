@@ -88,7 +88,7 @@ log "Test-MariaDB und Mailpit laufen (eigener Stack newsletter-test)"
 P=$TMP/srv/newsletter
 mkdir -p "$P/deploy/swarm"
 cp .env.example "$P/"
-cp deploy/swarm/stack.yaml deploy/swarm/update.sh deploy/swarm/setup.sh deploy/swarm/settings.sh \
+cp deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml deploy/swarm/update.sh deploy/swarm/setup.sh deploy/swarm/settings.sh \
   deploy/swarm/config-registry.tsv deploy/swarm/config-help.tsv "$P/deploy/swarm/"
 U=$P/deploy/swarm/update.sh
 S=$P/deploy/swarm/settings.sh

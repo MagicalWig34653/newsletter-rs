@@ -498,10 +498,10 @@ Die Wiederherstellung regelmäßig probehalber in einen Test-Stack einspielen.
    gleichzeitig startende Instanzen warten dabei aufeinander.
 3. Prüfen: `C ps` zeigt `app` als `healthy`, `C logs app` zeigt keine Fehler, die Anmeldeseite lädt.
 
-Rückweg: Migrationen gehen nur vorwärts. Ein älteres Abbild startet nicht gegen eine Datenbank, in der schon
-neuere Migrationen eingespielt sind. Hat das Update Migrationen mitgebracht, also: `app` stoppen, die
-Sicherung aus Schritt 1 wiederherstellen, das alte Abbild eintragen und `C up -d app`. Anmeldungen seit dem
-Update gehen dabei verloren. Ohne neue Migrationen genügt es, das alte Abbild einzutragen.
+Rückweg: Migrationen gehen nur vorwärts, sie nehmen aber nichts weg, was das vorige Abbild braucht. Also das alte
+Abbild eintragen, `NEWSLETTER_MIGRATE_ON_START=aus` setzen und `C up -d app`; die Befehle `campaign`, `benutzer` und
+`import` laufen dann nicht ([Deploy-Anleitung](docs/deploy-anleitung.md#rückweg-hinter-die-mailserver-verwaltung)).
+Die Sicherung aus Schritt 1 zurückspielen muss man nur, wenn Daten beschädigt sind.
 
 ### Abbild bauen und abnehmen
 

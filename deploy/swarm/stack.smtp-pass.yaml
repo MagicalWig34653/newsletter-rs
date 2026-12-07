@@ -1,0 +1,12 @@
+# Zusatz zu stack.yaml, nur für Installationen aus der Zeit vor der Mailserver-Verwaltung: update.sh bindet ihn ein,
+# solange das alte Secret <STACK>_smtp_pass existiert. So übernimmt der erste Start das Passwort des Postausgangs
+# (ohne Handarbeit), und der Rückweg auf das alte Abbild hat es weiter. Entfernen: Deploy-Anleitung, Abschnitt Swarm.
+services:
+  app:
+    environment:
+      SMTP_PASS_FILE: /run/secrets/smtp_pass
+    secrets:
+      - { source: smtp_pass, target: smtp_pass }
+
+secrets:
+  smtp_pass: { external: true, name: "${STACK:-newsletter}_smtp_pass" }

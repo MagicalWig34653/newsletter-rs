@@ -45,7 +45,7 @@ NEWSLETTER_PASSKEY_ORIGIN	Rückmeldung und Assistent	text:origin?				253		rollou
 RUST_LOG	Rückmeldung und Assistent	text:token	info			200		rollout	0	Protokollstufe (error, warn, info, debug).
 DATABASE_URL	Geheimnisse	secret						rollout	1	Verbindung zur Datenbank; im Swarm nur als Secret <STACK>_database_url.
 NEWSLETTER_ENCRYPTION_KEY	Geheimnisse	secret						rollout	1	Schlüssel für die Passwörter der Mailserver (openssl rand -base64 32); im Swarm nur als Secret <STACK>_encryption_key. Nie ändern.
-SMTP_PASS	Geheimnisse	secret						compose	1	Nur Compose, nur Übernahme beim ersten Start: Passwort des alten Postausgangs. Im Swarm nicht eingebunden; dort danach unter „Mailserver“ eintragen.
+SMTP_PASS	Geheimnisse	secret						compose	1	Nur Compose, nur Übernahme beim ersten Start: Passwort des alten Postausgangs. Im Swarm kommt es aus dem alten Secret <STACK>_smtp_pass (stack.smtp-pass.yaml).
 NEWSLETTER_WEBSITE_KEY	Geheimnisse	secret						rollout	1	Schlüssel der Website-Anbindung (PHP-Bibliothek); im Swarm nur als Secret <STACK>_website_key, leer = aus.
 NEWSLETTER_TURNSTILE_SECRET	Geheimnisse	secret						rollout	1	Geheimer Turnstile-Schlüssel der Website; im Swarm nur als Secret <STACK>_turnstile_secret.
 COMPOSE_PROJECT_NAME	Nur Compose	text:stackname	newsletter			31		compose	0	Projektname für Docker Compose.

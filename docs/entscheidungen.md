@@ -250,3 +250,19 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   und nicht, solange ein nicht fertiger Newsletter ihn nutzt; fertige Newsletter behalten ihren Bericht.
 - **Entscheidung:** Drosselung je Mailserver: Die Grenzen zählen die Sendungen aller Newsletter desselben
   Mailservers; zwei Mailserver bremsen sich nicht gegenseitig.
+
+## 2026-12-07 – Update ohne Handarbeit und Rückweg (Karte C1C8F813)
+
+- **Entscheidung:** Solange das Secret `<STACK>_smtp_pass` existiert, bindet `update.sh` es über
+  `deploy/swarm/stack.smtp-pass.yaml` ein; die einmalige Übernahme nimmt damit auch das Passwort. Ersetzt den Punkt
+  vom 5.12. („Der Swarm-Stack bindet `<STACK>_smtp_pass` nicht mehr ein“). Neue Installationen haben das Secret nicht.
+- **Grund:** Auftrag 7.12. „Update ohne Handarbeit“: ohne Passwort gingen nach dem Update keine Bestätigungs-Mails und
+  kein Versand raus, bis jemand es in der Verwaltung einträgt. Wer das Stack ausrollt (auch neue Skripte), muss die
+  Zusatzdatei auf dieselbe Weise einbinden.
+- **Entscheidung:** `update.sh` legt den fehlenden Schlüssel an, bevor es `.env` oder den Stack ändert. Compose bricht
+  ohne `NEWSLETTER_ENCRYPTION_KEY` mit Anleitung ab (Compose hat kein Update-Skript, das ihn erzeugen könnte).
+- **Entscheidung:** Rückweg ohne Zurückspielen der Datenbank: Swarm `update.sh --rollback`, Compose alter Tag mit
+  `NEWSLETTER_MIGRATE_ON_START=aus` (dafür reicht `compose.yaml` die Variable durch). Die Befehle `campaign`,
+  `benutzer`, `import` des alten Abbilds laufen dabei nicht; Verwaltung und Assistent genügen für den Versand.
+- **Grund:** Das alte Abbild ist veröffentlicht und lässt sich nicht mehr ändern; Migration 14 nimmt nichts weg, was es
+  braucht. Belegt mit `scripts/update-probe.sh` (`docs/abnahme/update-probe.md`).

@@ -291,6 +291,17 @@ git pull --ff-only                               # Betriebsdateien aus deploy
 C up -d app
 ```
 
+**Einmalig beim Update auf die Mailserver-Verwaltung** (Installationen von vorher): Vor `C up` den Schlüssel für die
+Mailserver-Passwörter in `.env` eintragen. Ohne ihn bricht Compose ab, bevor etwas geändert wird.
+
+```sh
+echo "NEWSLETTER_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
+```
+
+Der Schlüssel gehört zur Sicherung und wird nie geändert. Der erste Start übernimmt `SMTP_*` samt `SMTP_PASS`,
+Absender und Grenzen als Standard-Mailserver; danach in der Verwaltung unter „Mailserver“ „Test-Mail an mich“
+schicken. Die `SMTP_*`-Werte bleiben bis nach dem ersten Versand in `.env` (Rückweg).
+
 ## Rückweg
 
 **Erste Einrichtung geht schief:** `C stop` (Daten bleiben erhalten) und im Proxy den Eintrag entfernen. Das
@@ -303,8 +314,18 @@ nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht
 **Laufender Versand mit Fehler:** im Chat „anhalten“, oder
 `C exec -T app /usr/local/bin/newsletter campaign pause <Nummer>`. Schon verschickte Mails bleiben verschickt.
 
-**Update geht schief:** Vor jedem Update sichern (Schritt 9). Datenbankänderungen gehen nur vorwärts, ein
-älteres Abbild startet nicht gegen eine neuere Datenbank:
+**Update geht schief, zurück auf das vorige Abbild (Compose, Daten bleiben):** der Checkout bleibt, nur `.env`:
+
+```sh
+# in .env: NEWSLETTER_IMAGE_TAG=<voriger Tag, z. B. sha-df20f23>
+#          NEWSLETTER_MIGRATE_ON_START=aus      (sonst startet das ältere Abbild nicht gegen die neuere Datenbank)
+C up -d app
+```
+
+Beim nächsten Update die Zeile `NEWSLETTER_MIGRATE_ON_START` wieder entfernen. Was dabei gilt, steht unter
+[Rückweg hinter die Mailserver-Verwaltung](#rückweg-hinter-die-mailserver-verwaltung).
+
+**Daten kaputt:** Sicherung zurückspielen (vor jedem Update sichern, Schritt 9):
 
 ```sh
 C stop app
@@ -394,13 +415,19 @@ Für den Probelauf ohne echten Versand in der Verwaltung zuerst einen Mailserver
 des Mailpits, Port 1025, Verschlüsselung „Keine“, ohne Benutzer) und erst nach Schritt 5 („Durchklicken“) den
 echten Postausgang als weiteren Mailserver anlegen, zum Standard machen und den Mailpit löschen (Schritt 7).
 
-**Bestehende Installation (vor den Mailservern):** Das nächste `update.sh` legt den fehlenden Schlüssel
-`newsletter_encryption_key` an; der erste Start übernimmt `SMTP_*`, Absender und Grenzen aus `.env` einmalig als
-Standard-Mailserver. Das Passwort aus `newsletter_smtp_pass` bindet der Stack nicht mehr ein: es in der Verwaltung
-unter „Mailserver“ → „Bearbeiten“ eintragen (die Karte zeigt „Passwort fehlt“) und „Test-Mail an mich“ schicken.
-Erst wenn die Test-Mail angekommen ist, `newsletter_smtp_pass` löschen und die `SMTP_*`-Werte aus `.env` entfernen
-(`settings.sh`). Rückweg über diese Fassung hinweg: alten Checkout von `deploy` und `update.sh --rollback`; dafür
-`newsletter_smtp_pass` bis dahin stehen lassen.
+**Bestehende Installation (vor den Mailservern):** Keine Handarbeit. Das nächste `update.sh` legt den fehlenden
+Schlüssel `newsletter_encryption_key` an (scheitert das, bricht es vor jeder Änderung ab) und bindet das alte Secret
+`newsletter_smtp_pass` über `stack.smtp-pass.yaml` weiter ein. Der erste Start übernimmt `SMTP_*` samt Passwort,
+Absender und Grenzen aus `.env` einmalig als Standard-Mailserver. Danach in der Verwaltung unter „Mailserver“
+„Test-Mail an mich“ schicken.
+
+Aufräumen erst **nach dem ersten erfolgreichen Versand** (bis dahin braucht der Rückweg Secret und `SMTP_*`):
+
+```sh
+docker service update --secret-rm newsletter_smtp_pass --env-rm SMTP_PASS_FILE newsletter_app
+docker secret rm newsletter_smtp_pass
+# danach SMTP_* in .env leeren (settings.sh)
+```
 
 Der Tag ist immer fest: `sha-<kurz>` (jeder Stand von `main`) oder ein Release `1.2.3`. Ohne `--tag` nimmt
 `update.sh` den Build hinter `latest` und schreibt dessen `sha-<kurz>` in `.env`.
@@ -449,11 +476,28 @@ Scheitert der Healthcheck des neuen Stands, rollt Swarm von selbst zurück (`fai
 
 - **Update zurücknehmen:** `deploy/swarm/update.sh --rollback` setzt auf `NEWSLETTER_IMAGE_TAG_PREVIOUS` zurück,
   ohne Migration. Das geht, weil Migrationen expand/contract sind und `/ready` neuere Migrationen duldet.
-- **Auf einen bestimmten Stand:** `deploy/swarm/update.sh --rollback --tag sha-<kurz>`.
+- **Auf einen bestimmten Stand:** `deploy/swarm/update.sh --rollback --tag sha-<kurz>` (vor der Mailserver-Verwaltung:
+  `sha-df20f23`).
 - **Daten kaputt:** Stack anhalten (`docker service scale newsletter_app=0`), Datenbank aus der Sicherung
   zurückspielen (leere Datenbank, dann den Dump einspielen), danach `update.sh --rollback --tag <Stand der Sicherung>`.
+- **Hinter die Mailserver-Verwaltung zurück:** derselbe Befehl, siehe nächster Abschnitt.
 - **Swarm-Weg ganz zurücknehmen:** `docker stack rm newsletter` (die Datenbank bleibt), im Proxy den Eintrag
   entfernen; das bisherige Verfahren läuft unverändert weiter.
+
+### Rückweg hinter die Mailserver-Verwaltung
+
+Gilt für Swarm (`update.sh --rollback`) und Compose (siehe „Rückweg“ oben). Die migrierte Datenbank bleibt, wie sie
+ist; Empfänger, Versände und Anmeldungen bleiben erhalten. Auf dem alten Abbild:
+
+- läuft der Server: öffentliche Seiten, Verwaltung, Assistent über `/mcp`, laufende Versände;
+- laufen die Befehle `newsletter campaign`, `benutzer`, `import` und `mcp` **nicht** („migration 14 was previously
+  applied but is missing“). Versenden und importieren dann über die Verwaltung oder den Assistenten;
+- gelten wieder die Werte aus `.env` (`SMTP_*`, Absender, `NEWSLETTER_SEND_PER_*`) und im Swarm das Secret
+  `newsletter_smtp_pass`. Was inzwischen unter „Mailserver“ geändert wurde, sieht das alte Abbild nicht; darum beides
+  bis nach dem ersten Versand stehen lassen. Die heutigen Sendungen zählen für die Grenzen mit.
+
+Das erneute Update nimmt die Mailserver unverändert wieder auf; Entwürfe aus der Zwischenzeit gehen über den Standard.
+Durchgespielt mit `make update-probe` (Protokoll: `docs/abnahme/update-probe.md`).
 
 ### Sicherung
 

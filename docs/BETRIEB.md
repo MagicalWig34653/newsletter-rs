@@ -20,11 +20,10 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
   legt `.env` mit Modus 0600 und die Secrets an, erzeugt den Schlüssel der Mailserver-Passwörter, rollt mit
   `update.sh` aus). Erst `--dry-run`; vorhandene `.env` oder Secrets bleiben unangetastet. Danach in der Verwaltung
   den ersten Mailserver anlegen und „Test-Mail an mich“ schicken.
-- Bestehende Installation (vor den Mailservern): Das erste Update legt den fehlenden Schlüssel als Secret an; der
-  erste Start übernimmt `SMTP_*`, Absender und Grenzen aus `.env` einmalig als Standard-Mailserver. Das Passwort
-  (`<STACK>_smtp_pass`) bindet der Stack nicht mehr ein: es danach einmal in der Verwaltung unter „Mailserver“
-  eintragen und die Test-Mail schicken; erst dann `<STACK>_smtp_pass` löschen und die `SMTP_*`-Werte aus `.env`
-  entfernen.
+- Bestehende Installation (vor den Mailservern): keine Handarbeit. Das erste Update legt den fehlenden Schlüssel als
+  Secret an und bindet `<STACK>_smtp_pass` weiter ein; der erste Start übernimmt `SMTP_*` samt Passwort, Absender und
+  Grenzen aus `.env` einmalig als Standard-Mailserver. Danach „Test-Mail an mich“. Secret und `SMTP_*` erst nach dem
+  ersten Versand entfernen ([Deploy-Anleitung](deploy-anleitung.md#swarm), auch der Rückweg).
 - Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, prüfen mit `--check`. Vor
   jedem Speichern entsteht `.env.bak.JJJJMMTT-HHMMSS`. Wirksam erst nach `deploy/swarm/update.sh --redeploy`
   (gleicher Stand, ohne Migration). Typen, Grenzen und Defaults: `deploy/swarm/config-registry.tsv`.

@@ -8,9 +8,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ### Wichtig beim Update
 - Neu ist der Schlüssel `NEWSLETTER_ENCRYPTION_KEY` (Swarm: Secret `<STACK>_encryption_key`, legt `update.sh` an;
   Compose: in `.env` eintragen, `openssl rand -base64 32`). Ohne ihn startet das Programm nicht.
-- Der erste Start übernimmt `SMTP_*`, Absender und Grenzen einmalig als Standard-Mailserver. Im Swarm danach das
-  Passwort des Postausgangs in der Verwaltung unter „Mailserver“ eintragen und „Test-Mail an mich“ schicken; erst
-  dann `<STACK>_smtp_pass` löschen.
+- Der erste Start übernimmt `SMTP_*` samt Passwort, Absender und Grenzen einmalig als Standard-Mailserver (Swarm:
+  `update.sh` bindet dafür `<STACK>_smtp_pass` weiter ein). Danach „Test-Mail an mich“ schicken. Secret und `SMTP_*`
+  erst nach dem ersten Versand entfernen.
+- Rückweg auf das vorige Abbild: Swarm `update.sh --rollback`; Compose alten Tag und
+  `NEWSLETTER_MIGRATE_ON_START=aus` in `.env`. Deploy-Anleitung, „Rückweg hinter die Mailserver-Verwaltung“.
 
 ### Neu
 - *Verwaltung → Mailserver*: mehrere Mailserver mit Absender, Antwortadresse und Versandgrenzen anlegen, ändern,

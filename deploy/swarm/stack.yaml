@@ -25,7 +25,7 @@ services:
       NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.}
       NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-Anmelden}
       NEWSLETTER_ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
-      # Einmalige Übernahme des alten Postausgangs (ohne Passwort: das trägt man danach unter „Mailserver“ ein)
+      # Einmalige Übernahme des alten Postausgangs (das Passwort bringt stack.smtp-pass.yaml mit, siehe update.sh)
       NEWSLETTER_SENDER_NAME: ${NEWSLETTER_SENDER_NAME:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-}

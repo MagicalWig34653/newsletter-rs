@@ -20,6 +20,8 @@ services:
     environment:
       DATABASE_URL: mysql://${MARIADB_USER:-newsletter}:${MARIADB_PASSWORD:?MARIADB_PASSWORD fehlt}@db:3306/${MARIADB_DATABASE:-newsletter}
       NEWSLETTER_LISTEN: 0.0.0.0:8080
+      # Nur beim Rückweg auf ein älteres Abbild auf „aus“: es startet sonst nicht gegen die neuere Datenbank.
+      NEWSLETTER_MIGRATE_ON_START: ${NEWSLETTER_MIGRATE_ON_START:-an}
       NEWSLETTER_PUBLIC_URL: ${NEWSLETTER_PUBLIC_URL:?NEWSLETTER_PUBLIC_URL fehlt}
       NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-#0054a3}
       NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-2026-12}
@@ -29,7 +31,7 @@ services:
       NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.}
       NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-Anmelden}
       # Schlüssel für die Mailserver-Passwörter in der Datenbank (openssl rand -base64 32)
-      NEWSLETTER_ENCRYPTION_KEY: ${NEWSLETTER_ENCRYPTION_KEY:?NEWSLETTER_ENCRYPTION_KEY fehlt (openssl rand -base64 32)}
+      NEWSLETTER_ENCRYPTION_KEY: ${NEWSLETTER_ENCRYPTION_KEY:?NEWSLETTER_ENCRYPTION_KEY fehlt in .env - Wert mit 'openssl rand -base64 32' erzeugen, als Zeile NEWSLETTER_ENCRYPTION_KEY=WERT eintragen, dann erneut starten (docs/deploy-anleitung.md)}
       # Mailserver und Absender richtet man in der Verwaltung unter „Mailserver“ ein. Diese Werte übernimmt das
       # Programm nur beim allerersten Start als Standard-Mailserver (Update vom alten Stand).
       NEWSLETTER_SENDER_NAME: ${NEWSLETTER_SENDER_NAME:-}

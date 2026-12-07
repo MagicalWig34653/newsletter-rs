@@ -77,10 +77,8 @@ Beim **ersten Start** nach dem Update (genauer: solange beim Mandanten 1 `env_ue
 2. Danach wird `env_uebernommen` gesetzt – auch wenn nichts in der Umgebung stand. Das geschieht in einer
    Transaktion mit Zeilensperre, sodass zwei gleichzeitig startende Instanzen nichts doppelt anlegen.
 
-**Passwort im Swarm:** Der neue Stack bindet das alte Secret `<STACK>_smtp_pass` nicht mehr ein. Wer vom alten
-Stand aktualisiert, bekommt den Mailserver mit allen Werten außer dem Passwort; die Seite „Mailserver“ zeigt
-„Passwort fehlt – bitte eingeben“, bis es einmal eingetragen ist (danach Test-Mail). Unter Compose oder mit
-`SMTP_PASS` in der Umgebung wird es mit übernommen.
+**Passwort im Swarm:** Solange das alte Secret `<STACK>_smtp_pass` existiert, bindet `update.sh` es ein
+(`stack.smtp-pass.yaml`), sodass der erste Start das Passwort mit übernimmt. Unter Compose kommt es aus `SMTP_PASS`.
 
 **Zweiter Start:** nichts passiert, es gilt die Verwaltung.
 **Weichen die Werte später ab** (alte `.env` liegt noch da): Sie werden nicht mehr gelesen. Das Programm schreibt
@@ -113,7 +111,7 @@ Mailserver angelegt ist (das Log nennt den Grund).
 `setup.sh` fragt nur noch: Stackname, öffentliche Adresse, Port, Datenbank (Server, Name, Benutzer, Passwort,
 TLS), Website-Anbindung (wie bisher, optional) und den ersten Verwalter (Adresse, Name). Den Schlüssel zum
 Verschlüsseln erzeugt es selbst als Secret. **Keine Fragen mehr** nach Absendername, Absenderadresse, Server,
-Port, Verschlüsselung, Benutzer oder Passwort des Postausgangs. Das Secret `<STACK>_smtp_pass` entfällt.
+Port, Verschlüsselung, Benutzer oder Passwort des Postausgangs. Das Secret `<STACK>_smtp_pass` entfällt bei neuen Installationen.
 In `.env.example` und der Tabelle von `settings.sh` stehen die alten Postausgangs-Werte nur noch leer in der Gruppe
 „Übernahme vom alten Stand“: Eine alte `.env` bleibt damit gültig und liefert beim ersten Start die Übernahme;
 bei einer neuen Installation bleiben sie leer. Nach dem ersten Anmelden legt der Verwalter unter
@@ -186,7 +184,7 @@ Anmeldeseite je Mandant (eigene Adresse oder Pfad).
 | Bisher | Neu |
 |---|---|
 | `NEWSLETTER_SENDER_NAME`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, `SMTP_FROM`, `NEWSLETTER_SEND_PER_*` in `.env` | nur noch als einmalige Quelle für die Übernahme (Gruppe „Übernahme vom alten Stand“, leer bei neuen Installationen); `setup.sh` fragt sie nicht mehr ab |
-| Secret `<STACK>_smtp_pass` | entfällt; nach dem Update das Passwort einmal unter „Mailserver“ eintragen, danach das alte Secret löschen |
+| Secret `<STACK>_smtp_pass` | entfällt bei neuen Installationen; beim Update vom alten Stand bleibt es für die Übernahme eingebunden und wird nach dem ersten Versand gelöscht |
 | – | Secret `<STACK>_encryption_key`, Pflicht; `setup.sh` erzeugt es, beim Update vom alten Stand `update.sh` |
-| Rückweg mit `update.sh --rollback` | über diese Fassung hinweg nur mit dem alten Stand des deploy-Checkouts (alter `stack.yaml` mit `smtp_pass`); deshalb `<STACK>_smtp_pass` erst löschen, wenn die neue Fassung läuft und die Test-Mail angekommen ist |
+| Rückweg mit `update.sh --rollback` | geht mit dem neuen deploy-Checkout; `<STACK>_smtp_pass` und `SMTP_*` bis nach dem ersten Versand stehen lassen |
 | Postausgang ändern per `settings.sh` + Redeploy | in der Verwaltung, wirkt sofort |
