@@ -1,2 +1,2 @@
-Browser-E2E gegen den echten Wegwerf-Swarm (http://localhost:33168, Docker 29.10.1): Passkey einrichten, anmelden, Test-Mail an chef@example.test, Freigabe mit Code
+Browser-E2E gegen den echten Wegwerf-Swarm (http://localhost:33221, Docker 29.10.1): Passkey einrichten, anmelden, Test-Mail an chef@example.test, Freigabe mit Code
 Verwaltung im Browser: grün.

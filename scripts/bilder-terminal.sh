@@ -29,11 +29,12 @@ UMGEBUNG="export PATH=$TMP/bin:\$PATH"
 fenster 28 "$UMGEBUNG"
 taste 'deploy/swarm/setup.sh --no-deploy' Enter
 warte "Wählen und ändern"; schuss 01-uebersicht "deploy/swarm/setup.sh"
-runter 14; warte "Noch nicht"; schuss 02-fehlt-noch "deploy/swarm/setup.sh"; taste Enter
-warte "Wählen und ändern"; for _ in $(seq 11); do taste Up; sleep 0.15; done; taste Enter; warte "Anmeldeseite"; tippe newsletter.example.test; schuss 03-adresse "deploy/swarm/setup.sh"; taste Enter
-warte "Wählen und ändern"; runter 2; warte "MariaDB-Server"; tippe db.example.test; taste Enter
-warte "Wählen und ändern"; runter 4; warte "wird nie angezeigt"; tippe beispiel-passwort; schuss 04-passwort "deploy/swarm/setup.sh"; taste Enter
-warte "Wählen und ändern"; runter 3; warte "ersten Person"; tippe chef@example.test; taste Enter
+runter 9; warte "Noch nicht"; schuss 02-fehlt-noch "deploy/swarm/setup.sh"; taste Enter
+warte "Wählen und ändern"; for _ in $(seq 6); do taste Up; sleep 0.15; done; taste Enter; warte "Anmeldeseite"; tippe newsletter.example.test; schuss 03-adresse "deploy/swarm/setup.sh"; taste Enter
+warte "Wählen und ändern"; runter 2; warte "Vorhandene MariaDB"; taste Enter; warte "MariaDB-Server (Host)"; tippe db.example.test; taste Enter
+warte "Vorhandene MariaDB"; runter 4; warte "wird nie angezeigt"; tippe beispiel-passwort; schuss 04-passwort "deploy/swarm/setup.sh"; taste Enter
+warte "Vorhandene MariaDB"; schuss 12-datenbank "deploy/swarm/setup.sh"; zurueck
+warte "Wählen und ändern"; runter 2; warte "ersten Person"; tippe chef@example.test; taste Enter
 warte "Wählen und ändern"; runter 1; warte "Alle Werte haben eine Vorgabe"; schuss 05-erweitert "deploy/swarm/setup.sh"; zurueck
 warte "Wählen und ändern"; schuss 06-uebersicht-ausgefuellt "deploy/swarm/setup.sh"
 runter 1; warte "Jetzt anlegen"; schuss 07-bestaetigung "deploy/swarm/setup.sh"; taste Enter

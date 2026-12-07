@@ -66,9 +66,10 @@ taste "deploy/swarm/setup.sh --tag sha-aaaaaaa --db-tls aus" Enter
 warte "Wählen und ändern"; schuss swarm-01-uebersicht "deploy/swarm/setup.sh"
 # Die Übersicht hat die Einträge in fester Reihenfolge; Pfeil runter wählt den nächsten offenen Wert.
 runter 3; warte "Anmeldeseite"; tippe "$PUB"; taste Enter
-warte "Wählen und ändern"; runter 2; warte "MariaDB-Server"; schuss swarm-02-datenbank-host "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
-warte "Wählen und ändern"; runter 4; warte "wird nie angezeigt"; schuss swarm-03-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
-warte "Wählen und ändern"; runter 3; warte "ersten Person"; schuss swarm-04-superadmin "deploy/swarm/setup.sh"; tippe chef@example.test; taste Enter
+warte "Wählen und ändern"; runter 2; warte "Vorhandene MariaDB"; taste Enter; warte "MariaDB-Server (Host)"; schuss swarm-02-datenbank-host "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
+warte "Vorhandene MariaDB"; runter 4; warte "wird nie angezeigt"; schuss swarm-03-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
+warte "Vorhandene MariaDB"; zurueck
+warte "Wählen und ändern"; runter 2; warte "ersten Person"; schuss swarm-04-superadmin "deploy/swarm/setup.sh"; tippe chef@example.test; taste Enter
 warte "Wählen und ändern"; runter 1; warte "Alle Werte haben eine Vorgabe"; schuss swarm-05-erweitert "deploy/swarm/setup.sh"; zurueck
 warte "Wählen und ändern"; runter 1; warte "Jetzt anlegen"; schuss swarm-06-bestaetigung "deploy/swarm/setup.sh"; taste Enter
 warte "Den Port von außen sperren" 600

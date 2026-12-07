@@ -1,25 +1,21 @@
-bash-5.3$ PS1="$ "; export NEWSLETTER_NO_PULL=1 TERM=xterm-256color PATH=/opt/homebrew/bin:$PATH
-clear
-$ clear
-deploy/compose/setup.sh --tag sha-aaaaaaa
 $ deploy/compose/setup.sh --tag sha-aaaaaaa
-==> Erstinstallation Compose in /tmp/newsletter.LUdbX0/projekt
-    .env:        /tmp/newsletter.LUdbX0/projekt/.env (Modus 0600)
+==> Erstinstallation Compose in /tmp/newsletter.d5XPbR/projekt
+    .env:        /tmp/newsletter.d5XPbR/projekt/.env (Modus 0600)
     NEWSLETTER_PUBLIC_URL          http://localhost:18080
     NEWSLETTER_PORT                18080
     Datenbank:   eigene MariaDB im Projekt, Passwörter werden erzeugt
     Schlüssel:   für die Mailserver-Passwörter, wird erzeugt (NEWSLETTER_ENCRYPTION_KEY, nie ändern)
-    ✓ /tmp/newsletter.LUdbX0/projekt/.env angelegt (Modus 0600)
-Projektordner: /tmp/newsletter.LUdbX0/projekt
-Env-Datei:     /tmp/newsletter.LUdbX0/projekt/.env
-==> Installation: newsletter-rs-lokal:sha-aaaaaaa
+    ✓ /tmp/newsletter.d5XPbR/projekt/.env angelegt (Modus 0600)
+Projektordner: /tmp/newsletter.d5XPbR/projekt
+Env-Datei:     /tmp/newsletter.d5XPbR/projekt/.env
+==> Installation: newsletter-rs:sha-aaaaaaa
 ==> Abbild ziehen und App starten
 [+] up 5/5
  ✔ Network newsletter-rs-abnahme_default     Created                                            0.0s
  ✔ Volume newsletter-rs-abnahme_db-daten     Created                                            0.0s
- ✔ Container newsletter-rs-abnahme-mailpit-1 Started                                            0.3s
- ✔ Container newsletter-rs-abnahme-db-1      Healthy                                            5.7s
- ✔ Container newsletter-rs-abnahme-app-1     Started                                            5.7s
+ ✔ Container newsletter-rs-abnahme-mailpit-1 Started                                            0.2s
+ ✔ Container newsletter-rs-abnahme-db-1      Healthy                                            5.9s
+ ✔ Container newsletter-rs-abnahme-app-1     Started                                            5.9s
     ✓ app meldet bereit
 ==> fertig: sha-aaaaaaa (Installation)
 ==> Verwalter chef@example.test anlegen (Compose)

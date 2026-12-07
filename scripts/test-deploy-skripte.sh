@@ -191,6 +191,7 @@ SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/menu.out" 2>&1 </dev/n
 pruefe "Menü: Wert gesetzt und gespeichert" wert_ist "$E" NEWSLETTER_TRUSTED_PROXIES 10.9.0.0/16
 pruefe "Menü: Übersicht zeigt die Änderung" bash -c 'grep -q "10.9.0.0/16" "$1"/textbox.* 2>/dev/null || grep -q "10.9.0.0/16" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
 pruefe "Menü: nichts ausgerollt" nicht grep -q 'update.sh\|stack deploy' "$STUB_LOG"
+pruefe "  Untermenüs mit deutschem Knopf (nie Cancel)" bash -c '! grep -F -- "[--menu]" "$1" | grep -vF -- "--cancel-button" | grep -q .' _ "$STUB_LOG.wt"
 
 # ---------------------------------------------------------------- setup.sh
 echo "== setup.sh"
@@ -591,12 +592,15 @@ pruefe "compose --report-to gibt es nicht mehr: Meldung nennt die Verwaltung" ba
 
 echo "== setup.sh: Übersicht als Dialog"
 SD="$WORK/swarm-dialog"; projekt "$SD"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.* "$STUB_DIR/wt.n" "$STUB_LOG.wt"
-# Übersicht -> Adresse, DB-Server, DB-Passwort, Erweitert -> Repliken -> zurück, Installieren -> Ja
-printf '%s\n' '0|Adresse' '0|newsletter.example.test' '0|DB-Server' '0|db.example.test' '0|DB-Passwort' '0|dbpw' \
+# Übersicht -> Adresse, Datenbank (Server, Passwort, zurück), Erweitert -> Repliken -> zurück, Installieren -> Ja
+printf '%s\n' '0|Adresse' '0|newsletter.example.test' '0|Datenbank' '0|DB-Server' '0|db.example.test' '0|DB-Passwort' '0|dbpw' '1|' \
   '0|Erweitert' '0|Repliken' '0|2' '1|' '0|Installieren' '0|' > "$STUB_DIR/wt.skript"
 NEWSLETTER_UI=tui SETTINGS_ROWS=40 SETTINGS_COLS=100 "$B" "$SD/deploy/swarm/setup.sh" --no-deploy > "$WORK/sd.out" 2>&1 </dev/null; rc=$?
 pruefe "Dialog: Exit 0" gleich "$rc" 0
-pruefe "  erste Maske ist die Übersicht aller Angaben" bash -c 'z="$(grep -m1 "^#1:" "$1")"; for t in Stack Abbild Port Adresse Proxy-Netze DB-Server DB-Passwort Schlüssel Superadmin Erweitert Installieren; do [[ $z == *"[$t]"* ]] || { echo "$t"; exit 1; }; done; [[ $z == *"(fehlt)"* && $z == *--menu* ]]' _ "$STUB_LOG.wt"
+pruefe "  erste Maske ist die Übersicht aller Angaben" bash -c 'z="$(grep -m1 "^#1:" "$1")"; for t in Stack Abbild Port Adresse Proxy-Netze Datenbank Schlüssel Superadmin Erweitert Installieren; do [[ $z == *"[$t]"* ]] || { echo "$t"; exit 1; }; done; [[ $z == *"(fehlt)"* && $z == *--menu* ]]' _ "$STUB_LOG.wt"
+# Zehn Zeilen: auch in einem Terminal mit 24 Zeilen steht „Installieren“ ohne Scrollen da.
+pruefe "  Datenbankfelder erst im Punkt Datenbank" bash -c '! grep -m1 "^#1:" "$1" | grep -q "\[DB-" && grep "^#4:" "$1" | grep -q "\[DB-Server\].*\[DB-Port\].*\[DB-Name\].*\[DB-Benutzer\].*\[DB-Passwort\].*\[DB-TLS\]"' _ "$STUB_LOG.wt"
+pruefe "  Übersicht zeigt die fertige Datenbank in einer Zeile" enthaelt "$STUB_LOG.wt" "[newsletter@db.example.test:3306]"
 pruefe "  Ressourcen nicht in der Übersicht" bash -c '! grep -m1 "^#1:" "$1" | grep -q "\[Repliken\]\|\[CPU\]\|\[Speicher\]\|\[Protokoll\]"' _ "$STUB_LOG.wt"
 pruefe "  .env: Adresse und Repliken" bash -c 'grep -qx "NEWSLETTER_PUBLIC_URL=https://newsletter.example.test" "$1" && grep -qx "NEWSLETTER_REPLICAS=2" "$1"' _ "$SD/.env"
 pruefe "  Datenbank-Secret mit dem Passwort" grep -q "dbpw@db.example.test" "$STUB_DIR/secret.newsletter_database_url"

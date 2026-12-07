@@ -167,11 +167,42 @@ sm_fehlt() { # was vor „Installieren“ noch fehlt
     echo "• DB-Passwort fehlt"
   fi
 }
-uebersicht() {
-  local sel="" fehlt pw schluessel proxy tun="anlegen und ausrollen"
-  [ "$NO_DEPLOY" != 1 ] || tun="anlegen (ohne Ausrollen)"
+sm_datenbank() { # Untermenü: so hat die Übersicht zehn Zeilen und passt in ein Terminal mit 24 Zeilen
+  local sel="" pw
   while :; do
     pw="(fehlt)"; [ -z "$DB_PW_VORAB" ] || pw="gesetzt"; [ -z "$DB_PW_FILE" ] || pw="aus Datei"
+    SM_SEL="$sel" sm_menue Datenbank Zurück "Vorhandene MariaDB, in die der Newsletter schreibt." \
+      DB-Server "${DB_HOST:-(fehlt)}" \
+      DB-Port "${DB_PORT:-3306}" \
+      DB-Name "${DB_NAME:-newsletter}" \
+      DB-Benutzer "${DB_USER:-newsletter}" \
+      DB-Passwort "$pw" \
+      DB-TLS "$DB_TLS" || return 0
+    sel="$UI_OUT"
+    case "$sel" in
+      DB-Server) sm_db DB_HOST db_host_ok DB-Server "MariaDB-Server (Host)" ;;
+      DB-Port) sm_db DB_PORT db_port_ok DB-Port "Port der Datenbank (leer = 3306)" ;;
+      DB-Name) sm_db DB_NAME db_name_ok DB-Name "Name der Datenbank (leer = newsletter)" ;;
+      DB-Benutzer) sm_db DB_USER db_user_ok DB-Benutzer "Benutzer der Datenbank (leer = newsletter)" ;;
+      DB-Passwort)
+        if ui_password DB-Passwort "Passwort des DB-Benutzers (wird nie angezeigt)" && [ -n "$UI_OUT" ]; then
+          DB_PW_VORAB="$UI_OUT"; DB_PW_FILE=""
+        fi ;;
+      DB-TLS) if SM_SEL="$DB_TLS" sm_menue DB-TLS Zurück "TLS zur Datenbank" an "verschlüsselt" aus "ohne"; then DB_TLS="$UI_OUT"; fi ;;
+    esac
+  done
+}
+sm_db_kurz() { # eine Zeile für die Übersicht
+  local f="" pw="$DB_PW_FILE$DB_PW_VORAB"
+  [ -n "$DB_HOST" ] || f="Server"
+  if [ -z "$pw" ] && sm_fehlt | grep -q Passwort; then f="${f:+$f, }Passwort"; fi
+  if [ -n "$f" ]; then echo "(fehlt: $f)"; else echo "${DB_USER:-newsletter}@$DB_HOST:${DB_PORT:-3306}"; fi
+}
+uebersicht() {
+  local sel="" fehlt db schluessel proxy tun="anlegen und ausrollen"
+  [ "$NO_DEPLOY" != 1 ] || tun="anlegen (ohne Ausrollen)"
+  while :; do
+    db="$(sm_db_kurz)"
     schluessel="wird neu erzeugt"; [ -z "$ENC_FILE" ] || schluessel="aus $ENC_FILE"
     proxy="$(vorgabe NEWSLETTER_TRUSTED_PROXIES)"
     SM_SEL="$sel" sm_menue Einrichtung Abbrechen 'Wählen und ändern. Vor „Installieren“ wird nichts angelegt.' \
@@ -180,12 +211,7 @@ uebersicht() {
       Port "$(vorgabe NEWSLETTER_SWARM_PORT)" \
       Adresse "${WERT[NEWSLETTER_PUBLIC_URL]:-(fehlt)}" \
       Proxy-Netze "${proxy:-(leer)}" \
-      DB-Server "${DB_HOST:-(fehlt)}" \
-      DB-Port "${DB_PORT:-3306}" \
-      DB-Name "${DB_NAME:-newsletter}" \
-      DB-Benutzer "${DB_USER:-newsletter}" \
-      DB-Passwort "$pw" \
-      DB-TLS "$DB_TLS" \
+      Datenbank "$db" \
       Schlüssel "$schluessel" \
       Superadmin "${ADMIN_EMAIL:-(später anlegen)}" \
       Erweitert "Ressourcen, Protokoll, Sicherung" \
@@ -197,15 +223,7 @@ uebersicht() {
       Port) sm_feld NEWSLETTER_SWARM_PORT Port ;;
       Adresse) sm_feld NEWSLETTER_PUBLIC_URL Adresse ;;
       Proxy-Netze) sm_feld NEWSLETTER_TRUSTED_PROXIES Proxy-Netze ;;
-      DB-Server) sm_db DB_HOST db_host_ok DB-Server "MariaDB-Server (Host)" ;;
-      DB-Port) sm_db DB_PORT db_port_ok DB-Port "Port der Datenbank (leer = 3306)" ;;
-      DB-Name) sm_db DB_NAME db_name_ok DB-Name "Name der Datenbank (leer = newsletter)" ;;
-      DB-Benutzer) sm_db DB_USER db_user_ok DB-Benutzer "Benutzer der Datenbank (leer = newsletter)" ;;
-      DB-Passwort)
-        if ui_password DB-Passwort "Passwort des DB-Benutzers (wird nie angezeigt)" && [ -n "$UI_OUT" ]; then
-          DB_PW_VORAB="$UI_OUT"; DB_PW_FILE=""
-        fi ;;
-      DB-TLS) if SM_SEL="$DB_TLS" sm_menue DB-TLS Zurück "TLS zur Datenbank" an "verschlüsselt" aus "ohne"; then DB_TLS="$UI_OUT"; fi ;;
+      Datenbank) sm_datenbank ;;
       Schlüssel) if ui_input Schlüssel "Datei mit einem vorhandenen Schlüssel (leer = neu erzeugen)" "$ENC_FILE"; then ENC_FILE="$UI_OUT"; fi ;;
       Superadmin)
         if ui_input Superadmin "E-Mail-Adresse der ersten Person mit Zugang (Einrichtungslink für den Passkey; leer = später)" "$ADMIN_EMAIL"; then
