@@ -80,7 +80,7 @@
 <Kopf titel="Empfänger" text="Wer den Newsletter bekommt und wer nicht.">
   {#snippet aktionen()}
     {#if app.darf('kontakte.export')}
-      <Button variant="outline" href="{BASIS}/api/empfaenger.csv{parameter ? `?${parameter}` : ''}" download="empfaenger.csv">
+      <Button variant="outline" href="{BASIS}/api/empfaenger.csv?kunde={app.sitzung?.mandant.id}{parameter ? `&${parameter}` : ''}" download="empfaenger.csv">
         <Download size={16} aria-hidden="true" />Als Tabelle herunterladen
       </Button>
     {/if}

@@ -540,6 +540,134 @@ await mail(CHEF, msBetreff);
 const vonVerein = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test" subject:"${msBetreff}"`)}`)).json();
 assert.ok(vonVerein.messages?.length >= 1, 'Test-Mail des Newsletters nicht über „Verein“');
 
+// ---------------------------------------------------------------- Mehrere Kunden: anlegen, umschalten, einrichten
+// Mit nur einem Kunden gibt es keinen Umschalter.
+const umschalter = (s) => s.getByRole('combobox', { name: 'Kunde' });
+assert.equal(await umschalter(p).count(), 0, 'Umschalter ohne zweiten Kunden');
+await nav(p, 'Kunden');
+await h1(p, 'Kunden');
+await p.getByRole('button', { name: 'Neuer Kunde' }).click();
+await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
+await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
+await p.getByText('Beispielverein ist angelegt.').waitFor();
+await p.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
+await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
+await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+await p.getByText('Umbenannt in Beispielverein Nord.').waitFor();
+
+await umschalter(p).selectOption({ label: 'Beispielverein Nord' });
+await h1(p, 'Übersicht');
+await nav(p, 'Empfänger');
+await h1(p, 'Empfänger');
+await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
+assert.ok(!(await p.locator('main').innerText()).includes(anna), 'Empfänger des anderen Kunden sichtbar');
+// Die Wahl gilt je Reiter und bleibt beim Neuladen.
+await p.reload();
+await h1(p, 'Empfänger');
+assert.equal(await umschalter(p).locator('option:checked').innerText(), 'Beispielverein Nord');
+
+// Eigener Mailserver (wie unter „Mailserver“, hier über dieselbe Schnittstelle).
+const verein = await p.evaluate(
+  async ([host, port, tls]) => {
+    const kunde = sessionStorage.getItem('nl-kunde');
+    const s = await (await fetch('/verwaltung/api/sitzung', { headers: { 'X-Mandant': kunde } })).json();
+    const r = await fetch('/verwaltung/api/mailserver', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': s.csrf, 'X-Mandant': kunde },
+      body: JSON.stringify({
+        bezeichnung: 'Postausgang Verein', host, port, tls, benutzer: '', absender_name: 'Beispielverein',
+        absender_adresse: 'verein@example.test', antwort_an: '', pro_minute: 600, pro_stunde: 3000, pro_tag: 10000,
+        standard: true,
+      }),
+    });
+    return { status: r.status, antwort: await r.text() };
+  },
+  [msHost, msPort, msListe[0].tls],
+);
+assert.equal(verein.status, 200, verein.antwort);
+
+// Farbe, Texte und Website-Anbindung unter „Einstellungen“.
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+await p.getByLabel('Akzentfarbe').fill('#2e7d32');
+await p.getByLabel('Überschrift').fill('Neues vom Verein');
+await p.getByLabel('Einleitung').fill('Termine und Berichte per E-Mail.');
+await p.getByLabel('Knopf').fill('Dabei sein');
+await p.getByLabel('Website-Schlüssel').fill('verein-schluessel-0123456789abcdef01');
+await p.getByLabel('Turnstile-Geheimnis').fill('verein-turnstile');
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByText('Gespeichert.').waitFor();
+// Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
+await p.getByText('Anbindung der Website: eingerichtet').waitFor();
+assert.equal(await p.getByLabel('Website-Schlüssel').inputValue(), '');
+assert.ok(!(await p.content()).includes('verein-schluessel'), 'Schlüssel sichtbar');
+const anmeldeseite = await p.getByRole('link', { name: /\/k\/beispielverein\/anmelden$/ }).getAttribute('href');
+
+// Eigene Anmeldeseite: Absender, Texte, Farbe; Bestätigung und Abmeldung bleiben beim Kunden.
+const leserin = await neueSeite();
+await leserin.goto(anmeldeseite);
+await h1(leserin, 'Neues vom Verein');
+await leserin.getByText('Termine und Berichte per E-Mail.').waitFor();
+assert.equal(await leserin.getByTestId('marke').innerText(), 'Beispielverein');
+const knopfFarbe = await leserin.getByRole('button', { name: 'Dabei sein' }).evaluate((e) => getComputedStyle(e).backgroundColor);
+assert.equal(knopfFarbe, 'rgb(46, 125, 50)', 'Akzentfarbe des Kunden');
+const mitglied = `mitglied-${tag}@example.test`;
+await leserin.getByLabel('E-Mail-Adresse').fill(mitglied);
+await leserin.getByRole('checkbox').check();
+await leserin.getByRole('button', { name: 'Dabei sein' }).click();
+await h1(leserin, 'Bitte prüfen Sie Ihr Postfach');
+const bitte = await mail(mitglied, 'Bitte bestätigen');
+await leserin.goto(link(bitte, '/k/beispielverein/bestaetigen'));
+await leserin.getByRole('button', { name: /bestätigen/i }).click();
+await h1(leserin, 'Sie sind angemeldet');
+const willkommen = await mail(mitglied, 'Willkommen');
+await leserin.goto(link(willkommen, '/k/beispielverein/abmelden'));
+await leserin.getByRole('button', { name: /abbestellen|abmelden/i }).click();
+await h1(leserin, 'Sie sind abgemeldet');
+assert.equal(
+  await leserin.getByRole('link', { name: 'neu anmelden' }).or(leserin.getByRole('link', { name: 'Zur Anmeldung' })).first().getAttribute('href'),
+  '/k/beispielverein/anmelden',
+);
+await leserin.context().close();
+await nav(p, 'Empfänger');
+await p.getByText(mitglied).first().waitFor();
+
+// Verwalter nur für diesen Kunden einladen: kein Umschalter, keine Kundenverwaltung, nur dessen Daten.
+await nav(p, 'Personen & Rechte');
+await h1(p, 'Personen & Rechte');
+const vorstand = `vorstand-${tag}@example.test`;
+await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+await p.getByRole('dialog').getByLabel('Name').fill('Vera Vorstand');
+await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(vorstand);
+await p.getByRole('dialog').getByLabel('Verwaltung').check();
+await p.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
+await p.getByText('Vera Vorstand ist angelegt').waitFor();
+const vp = await neueSeite();
+await geraet(vp);
+await passkeyEinrichten(vp, link(await mail(vorstand, 'Zugang'), '/verwaltung/einrichten'), 'Veras Laptop');
+await h1(vp, 'Übersicht');
+assert.equal(await umschalter(vp).count(), 0, 'Umschalter trotz nur eines Kunden');
+assert.equal(await vp.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Kunden' }).count(), 0);
+await nav(vp, 'Empfänger');
+await vp.getByText(mitglied).first().waitFor();
+assert.ok(!(await vp.locator('main').innerText()).includes(anna), 'fremde Empfänger sichtbar');
+await vp.goto(`${BASE}/verwaltung/kunden`);
+await h1(vp, 'Nicht freigegeben');
+await vp.context().close();
+
+// Eine zweite Person mit demselben Konto anlegen heißt: weiterer Zugang, kein neuer Link.
+await umschalter(p).selectOption({ label: 'Standard' });
+await h1(p, 'Übersicht');
+await nav(p, 'Personen & Rechte');
+await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+await p.getByRole('dialog').getByLabel('Name').fill('Vera Vorstand');
+await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(vorstand);
+await p.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
+await p.getByText('hatte schon ein Konto').waitFor();
+await nav(p, 'Empfänger');
+await p.getByText(anna).first().waitFor();
+assert.ok(!(await p.locator('main').innerText()).includes(mitglied));
+
 // ---------------------------------------------------------------- Darstellung, Handy, Tastatur
 await p.getByRole('button', { name: 'Darstellung ändern' }).click();
 await p.getByRole('button', { name: 'Dunkel' }).click();
@@ -639,7 +767,7 @@ const mcp = await (
       Accept: 'application/json, text/event-stream',
       Authorization: `Bearer ${tokenAntwort.access_token}`,
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'newsletter_liste', arguments: {} } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'newsletter_liste', arguments: { kunde: 'Standard' } } }),
   })
 ).json();
 assert.ok(mcp.result && !mcp.result.isError, JSON.stringify(mcp));

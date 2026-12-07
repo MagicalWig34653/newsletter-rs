@@ -44,7 +44,12 @@
     laeuft = false;
     if (r.status === 200) {
       neu = false;
-      meldung = { art: 'ok', text: `${neuName.trim()} ist angelegt und bekommt eine E-Mail mit einem Link zum Einrichten des Passkeys (48 Stunden gültig).` };
+      meldung = {
+        art: 'ok',
+        text: r.daten.vorhanden
+          ? `${neuName.trim()} hatte schon ein Konto und hat jetzt auch hier Zugang. Eine E-Mail sagt Bescheid; angemeldet wird wie bisher.`
+          : `${neuName.trim()} ist angelegt und bekommt eine E-Mail mit einem Link zum Einrichten des Passkeys (48 Stunden gültig).`,
+      };
       neuName = '';
       neuEmail = '';
       await laden();

@@ -1621,13 +1621,17 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(e) => return failure("Benutzer lesen", e),
     };
+    let mehrere = match mandanten::liste(&st).await {
+        Ok(l) => l.len() > 1,
+        Err(e) => return failure("Kunden lesen", e),
+    };
     // Sperren nur anbieten, wo es geht; sonst steht der Grund daneben.
     let liste: Vec<Value> = liste
         .into_iter()
         .map(|b| {
             let grund = if b.id == s.benutzer.id {
                 Some("Sich selbst kann man nicht sperren.")
-            } else if !s.benutzer.superadmin && (b.superadmin || b.kunden > 1) {
+            } else if mehrere && !s.benutzer.superadmin && (b.superadmin || b.kunden > 1) {
                 Some("Hat auch Zugang bei anderen Kunden oder verwaltet alle.")
             } else if verwalter == [b.id] {
                 Some("Einzige Person, die Benutzer verwalten darf.")
@@ -1681,6 +1685,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     .await
     {
         Ok((id, token)) => {
+            let vorhanden = token.is_none();
             let to = benutzer::benutzer(&st, id)
                 .await
                 .map(|u| u.email)
@@ -1694,7 +1699,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 None => zugang_mail(&ms.absender_name, &to, &a.o.public_url),
             };
             a.outbox.send("Einladung", ms, mail);
-            ok(json!({"id": id}))
+            ok(json!({"id": id, "vorhanden": vorhanden}))
         }
         Err(e) => store_fehler("Benutzer anlegen", e),
     }

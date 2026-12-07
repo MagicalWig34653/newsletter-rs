@@ -2,7 +2,7 @@
   import { tick, type Snippet } from 'svelte';
   import { ChevronRight, LogOut, Palette, PanelLeft, UserRound, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { abmelden, app, href, teilpfad } from './api.svelte';
+  import { abmelden, app, href, kundeWechseln, teilpfad } from './api.svelte';
   import { BEREICHE, bereichZu, sichtbar } from './navigation';
   import Darstellung from './Darstellung.svelte';
 
@@ -106,6 +106,20 @@
       {#if name !== 'Newsletter'}<span class="block text-xs text-muted-foreground">Newsletter</span>{/if}
     </span>
   </a>
+
+  {#if (app.sitzung?.mandanten.length ?? 0) > 1}
+    <label class="flex flex-col gap-1 px-2 pb-1 text-xs font-medium text-muted-foreground">
+      Kunde
+      <select
+        class="min-h-10 w-full rounded-md border bg-background px-2 text-sm font-normal text-foreground"
+        onchange={(e) => kundeWechseln(Number(e.currentTarget.value))}
+      >
+        {#each app.sitzung?.mandanten ?? [] as m (m.id)}
+          <option value={m.id} selected={m.id === app.sitzung?.mandant.id}>{m.name}</option>
+        {/each}
+      </select>
+    </label>
+  {/if}
 
   <nav class="min-h-0 flex-1 overflow-auto" aria-label="Hauptnavigation">
     {#each ['Newsletter', 'Verwaltung'] as gruppe (gruppe)}
