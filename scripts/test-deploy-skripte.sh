@@ -404,7 +404,8 @@ cat > "$BIN2/docker" <<'EOF'
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
   "info --format") echo true ;;
-  "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
+  "secret inspect") [ -n "${STUB_SECRETS:-}" ] || exit 0; for s in $STUB_SECRETS; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
+  "secret create") cat > "$STUB_DIR/secret.$3" ;;
   "service logs") printf '%s\n' "${STUB_UMSTELLUNG:-}" ;;
   "image inspect") exit 0 ;;
   "create "*) case "$2" in *sha-aaaaaaa) echo cid-alt ;; *) echo cid ;; esac ;;
@@ -513,9 +514,7 @@ pruefe "zweiter Lauf führt es zu Ende (ohne erneute Umstellung)" bash -c '[ "$1
 # ---------------------------------------------------------------- settings.sh: Datenbank und Geheimnisse
 echo "== settings.sh: Datenbank und Geheimnisse"
 sett() { PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/settings.sh" --env "$U/.env" "$@" </dev/null; }
-cat > "$BIN2/docker.secret" <<'EOF3'
-EOF3
-sed -i.x 's|^  "secret inspect")|  "secret create") cat > "$STUB_DIR/secret.$3" ;;\n&|' "$BIN2/docker"; rm -f "$BIN2/docker.x" "$BIN2/docker.secret" "$STUB_DIR"/secret.*
+rm -f "$STUB_DIR"/secret.*
 : > "$STUB_LOG"
 sett --set DB_HOST=db2.example.test --set DB_PORT=3310 --set DB_NAME=news2 --set DB_USER=nl2 > "$WORK/set-db.out" 2>&1; rc=$?
 pruefe "--set Host, Port, Name, Benutzer: Exit 0" gleich "$rc" 0
