@@ -120,7 +120,7 @@ Je Kunde unter „Einstellungen“; ein leeres Feld nimmt die Vorgabe:
 | Einstellung | Vorgabe | Früher auf dem Server |
 |---|---|---|
 | Akzentfarbe (`#rrggbb`) | `#0054a3` | `NEWSLETTER_ACCENT_COLOR` |
-| Überschrift, Einleitung, Knopf der Anmeldeseite | „Newsletter“, Standardsatz, „Anmelden“ | `NEWSLETTER_SIGNUP_HEADING`, `…_INTRO`, `…_BUTTON` |
+| Überschrift, Einleitung, Knopf der Anmeldeseite | „Newsletter“, Standardsatz, „Anmelden“ | `NEWSLETTER_SIGNUP_HEADING`, `NEWSLETTER_SIGNUP_INTRO`, `NEWSLETTER_SIGNUP_BUTTON` |
 | Thema (Satz nach der Bestätigung) | ohne Zusatz | `NEWSLETTER_TOPIC` |
 | Stand des Einwilligungstextes (wird je Anmeldung gespeichert) | `2026-12` | `NEWSLETTER_CONSENT_VERSION` |
 | Bericht nach dem Versand an | leer (kein Bericht per Mail) | `NEWSLETTER_REPORT_TO` |
