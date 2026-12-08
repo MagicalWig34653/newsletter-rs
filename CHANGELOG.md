@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Wichtig beim Update
+- Datenbank ohne TLS: Die bisherige Vorgabe der Einrichtung (`?ssl-mode=required`) konnte das Programm nie erfüllen.
+  Host, Port, Name und Benutzer stehen jetzt in `.env`, nur das Passwort im Secret `<STACK>_db_password`; `update.sh`
+  stellt einen Bestand selbst um. `settings.sh` ändert die Datenbank und die übrigen Secrets. `--db-tls` entfällt.
 - Neu ist der Schlüssel `NEWSLETTER_ENCRYPTION_KEY` (Swarm: Secret `<STACK>_encryption_key`, legt `update.sh` an;
   Compose: in `.env` eintragen, `openssl rand -base64 32`). Ohne ihn startet das Programm nicht.
 - Der erste Start übernimmt `SMTP_*` samt Passwort, Absender und Grenzen einmalig als Standard-Mailserver (Swarm:

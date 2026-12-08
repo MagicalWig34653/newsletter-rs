@@ -8,7 +8,7 @@ services:
       MARIADB_DATABASE: newsletter
       MARIADB_USER: newsletter
       MARIADB_PASSWORD: nur-smoke-test # Wegwerf-Passwort, existiert nur während des Laufs
-      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+      MARIADB_ROOT_PASSWORD: nur-smoke-root
     ports: ["3306:3306"]
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
