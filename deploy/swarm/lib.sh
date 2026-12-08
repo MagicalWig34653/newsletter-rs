@@ -58,6 +58,11 @@ ui_size() {
   UI_W=$((cols - 4)); [ "$UI_W" -le 100 ] || UI_W=100; [ "$UI_W" -ge 50 ] || UI_W=50
   UI_LH=$((UI_H - 8))
 }
+zeichen() { # Zahl der Zeichen eines UTF-8-Texts, auch unter LANG=C (printf zählt Bytes)
+  local LC_ALL=C t="$1"
+  t="${t//[$'\x80'-$'\xbf']/}"
+  echo "${#t}"
+}
 wt_zeile() { # dieselben Aufrufe (--menu, --inputbox, --textbox) als Zeilen; Enter oder Eingabeende im Menü = zurück
   local titel="" zurueck="Zurück" art="" text="" n i
   while [ $# -gt 0 ]; do
@@ -81,7 +86,9 @@ wt_zeile() { # dieselben Aufrufe (--menu, --inputbox, --textbox) als Zeilen; Ent
       local -a paare=("$@")
       n=$((${#paare[@]} / 2))
       printf '%s\n' "${text/Enter: ändern, Esc: zurück/Nummer: ändern}" >&2
-      for ((i = 0; i < n; i++)); do printf '  %s) %-18s %s\n' "$((i + 1))" "${paare[i * 2]}" "${paare[i * 2 + 1]}" >&2; done
+      for ((i = 0; i < n; i++)); do
+        printf '  %s) %s%*s %s\n' "$((i + 1))" "${paare[i * 2]}" "$((18 - $(zeichen "${paare[i * 2]}")))" "" "${paare[i * 2 + 1]}" >&2
+      done
       while :; do
         printf 'Nummer (Enter: %s): ' "$zurueck" >&2
         IFS= read -r REPLY && [ -n "$REPLY" ] || return 1

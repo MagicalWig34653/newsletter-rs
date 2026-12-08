@@ -414,17 +414,26 @@ proxy_ziel() {
   echo "TLS-Proxy des Servers: auf http://127.0.0.1:${WERT[NEWSLETTER_SWARM_PORT]:-38090} leiten, X-Forwarded-For setzen"
   echo "(nginx: proxy_set_header X-Forwarded-For \$remote_addr). Den Port von außen sperren (docs/BETRIEB.md)."
 }
-naechster_schritt() {
+naechster_schritt() { # genau ein nächster Schritt, und zwar einer, der in diesem Zustand gelingt
+  local datei="" anlegen
+  [ "$ZIEL" = "$ROOT/.env" ] || datei=" --env-file $ZIEL"
+  anlegen="deploy/swarm/admin.sh anlegen$datei --email <adresse> --name \"<name>\""
   echo
-  echo "NÄCHSTER SCHRITT: erste Person mit Zugang anlegen (Einrichtungslink für einen Passkey, 60 Minuten gültig):"
-  echo "  deploy/swarm/admin.sh anlegen --email <adresse> --name \"<name>\"   (oder: benutzer anlegen im Container)"
+  if [ "$NO_DEPLOY" = 1 ]; then
+    echo "NÄCHSTER SCHRITT: ausrollen (zeigt, was neu ist, und fragt vorher):"
+    echo "  deploy/swarm/update.sh$datei${TAG:+ --tag $TAG}"
+    echo "Wenn die App läuft, die erste Person mit Zugang anlegen (Einrichtungslink für einen Passkey, 60 Minuten gültig):"
+  else
+    echo "NÄCHSTER SCHRITT: erste Person mit Zugang anlegen (Einrichtungslink für einen Passkey, 60 Minuten gültig):"
+  fi
+  echo "  $anlegen"
   proxy_ziel
   echo "Nach der Anmeldung unter \"Mailserver\" den Postausgang mit Absender einrichten (Test-Mail)."
   echo "Das Secret ${STACK_NAME}_encryption_key nicht löschen (Schlüssel der Mailserver-Passwörter)."
   echo "Später: deploy/swarm/settings.sh (Werte), deploy/swarm/update.sh (Update)."
 }
 if [ "$NO_DEPLOY" = 1 ]; then
-  step "fertig ohne Ausrollen. Weiter mit: deploy/swarm/update.sh --dry-run${TAG:+ --tag $TAG}, danach ohne --dry-run"
+  step "fertig ohne Ausrollen: Es läuft noch nichts."
   naechster_schritt
   exit 0
 fi

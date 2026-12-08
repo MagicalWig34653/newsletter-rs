@@ -30,7 +30,7 @@ else
   ENV_FILE="${ENV_FILE:-$(cd "$DIR/../.." && pwd)/.env}"
   STACK="$(sed -n 's/^STACK=//p' "$ENV_FILE" 2>/dev/null | head -1 | tr -d "'\"")"
   id="$(docker ps -q -f "label=com.docker.swarm.service.name=${STACK:-newsletter}_app" | head -1)"
-  [ -n "$id" ] || fail "keine Replik von ${STACK:-newsletter}_app auf diesem Knoten (auf dem Knoten mit der App ausführen)"
+  [ -n "$id" ] || fail "keine Replik von ${STACK:-newsletter}_app auf diesem Knoten. Noch nicht ausgerollt: zuerst deploy/swarm/update.sh; sonst auf dem Knoten mit der App ausführen."
   step "Verwalter $EMAIL anlegen (Swarm)"
   docker exec "$id" /usr/local/bin/newsletter benutzer anlegen --email "$EMAIL" --name "$NAME"
 fi

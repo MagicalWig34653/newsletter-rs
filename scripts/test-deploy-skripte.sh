@@ -213,6 +213,8 @@ pruefe "  zeigt nummerierte Punkte mit deutschen Namen" bash -c 'grep -q "2) Adr
 pruefe "  ruft kein whiptail auf" test ! -e "$STUB_LOG.wt"
 st --env "$E" --no-tui > /dev/null 2>&1 </dev/null; rc=$?
 pruefe "ohne Eingabe: endet sauber statt zu hängen" gleich "$rc" 0
+neu; printf '%s\n' '' | LC_ALL=C st --env "$E" --no-tui > "$WORK/spalte.out" 2>&1
+pruefe "  Umlaute verschieben die Spalte nicht" grep -qE '^  [0-9]\) Prüfen {13}gesamte' "$WORK/spalte.out"
 
 # ---------------------------------------------------------------- setup.sh
 echo "== setup.sh"
@@ -269,7 +271,7 @@ pruefe "  Passwörter nie als Argument an docker" bash -c '! grep -q "p@ss\|p%40
 pruefe "  keine Website-Secrets (Website-Anbindung steht in der Verwaltung)" bash -c '[ ! -e "$1/secret.newsletter_website_key" ] && [ ! -e "$1/secret.newsletter_turnstile_secret" ]' _ "$STUB_DIR"
 pruefe "  update.sh erst als Trockenlauf" bash -c 'grep "^update.sh" "$1" | head -1 | grep -q -- "--dry-run.*--tag sha-aaaaaaa"' _ "$STUB_LOG"
 pruefe "  dann ausgerollt" bash -c 'grep "^update.sh" "$1" | sed -n 2p | grep -- "--tag sha-aaaaaaa" | grep -q -- "--yes"' _ "$STUB_LOG"
-pruefe "  nennt den nächsten Schritt (erster Verwalter)" enthaelt "$WORK/install.out" "benutzer anlegen"
+pruefe "  nennt den nächsten Schritt (erster Verwalter)" enthaelt "$WORK/install.out" "admin.sh anlegen"
 pruefe "  und danach den Mailserver in der Verwaltung" enthaelt "$WORK/install.out" '"Mailserver"'
 pruefe "  Host-Port für den TLS-Proxy" wert_ist "$I/.env" NEWSLETTER_SWARM_PORT 38091
 pruefe "  braucht kein Docker-Netz (fragt keins ab, legt keins an)" nicht grep -q 'docker network' "$STUB_LOG"
@@ -645,6 +647,14 @@ pruefe "Abschluss: der nächste Schritt steht vor den Hinweisen" bash -c '
   "$1" "$NF2/deploy/swarm/setup.sh" --yes --domain newsletter.example.test --db-host db.example.test --db-password-file "$3/db-pw" --no-deploy > "$3/abschluss.out" 2>&1 </dev/null || exit 1
   a=$(grep -n "NÄCHSTER SCHRITT" "$3/abschluss.out" | cut -d: -f1); b=$(grep -n "TLS-Proxy" "$3/abschluss.out" | cut -d: -f1)
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$B" - "$WORK" "$NF" "$STUB_DIR"
+pruefe "  ohne Ausrollen: genau ein nächster Schritt, und der ist update.sh" bash -c '
+  [ "$(grep -c "NÄCHSTER SCHRITT" "$1")" = 1 ] && grep -A1 "NÄCHSTER SCHRITT" "$1" | tail -1 | grep -q "deploy/swarm/update.sh" && ! grep -q "Weiter mit" "$1"' _ "$WORK/abschluss.out"
+pruefe "  die erste Person kommt erst nach dem Ausrollen" bash -c '
+  a=$(grep -n "deploy/swarm/update.sh" "$1" | head -1 | cut -d: -f1); b=$(grep -n "admin.sh anlegen" "$1" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$WORK/abschluss.out"
+rm -f "$STUB_DIR"/secret.*
+pruefe "  eigene .env steht in beiden Befehlen" bash -c '
+  "$1" "$2/deploy/swarm/setup.sh" --yes --domain newsletter.example.test --db-host db.example.test --db-password-file "$3/db-pw" --env-file "$3/eigene.env" --no-deploy > "$3/eigene.out" 2>&1 </dev/null
+  grep -q "update.sh --env-file $3/eigene.env" "$3/eigene.out" && grep -q "admin.sh anlegen --env-file $3/eigene.env" "$3/eigene.out"' _ "$B" "$WORK/abschluss" "$WORK"
 "$B" "$NF/deploy/swarm/setup.sh" --yes --domain newsletter.example.test --db-host db.example.test --db-password-file "$WORK/db-pw" --no-deploy > "$WORK/domain.out" 2>&1 </dev/null; rc=$?
 pruefe "--yes --domain nur mit Domain und Datenbank: Exit 0" gleich "$rc" 0
 pruefe "  https://<domain>" wert_ist "$NF/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
