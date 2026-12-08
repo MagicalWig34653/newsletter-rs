@@ -1099,10 +1099,17 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
             .unwrap();
     assert_eq!(
         (c.id, c.status.as_str(), c.source.as_str()),
-        (id, "pending", "mitarbeiter")
+        (id, "pending", "test")
     );
     let c = e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.unwrap();
     assert_eq!(c.status, "subscribed");
+
+    // Ein Wechsel steht im Verlauf mit beiden Adressen.
+    let v = e.get(Some(&w), &einzeln).await.json()["verlauf"].to_string();
+    assert!(
+        v.contains("Adresse ersetzt: von alt@example.test auf tippfehler@example.test"),
+        "{v}"
+    );
 
     // Die letzte Sendung ging nicht an: „unzustellbar“, der häufigste Grund für eine neue Adresse.
     let c =
@@ -1121,6 +1128,18 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
         true
     );
     *e.now.lock().unwrap() += Duration::minutes(1);
+    let einwilligung = |k: &Value| {
+        [
+            "herkunft",
+            "einwilligung_version",
+            "angemeldet_am",
+            "anmelde_ip",
+            "bestaetigt_am",
+            "bestaetigungs_ip",
+        ]
+        .map(|f| k["kontakt"][f].clone())
+    };
+    let vorher_nachweis = einwilligung(&e.get(Some(&w), &einzeln).await.json());
 
     // Angemeldet: die alte Adresse gilt weiter, bis die neue bestätigt ist.
     let r = aendern("Neu@Example.test").await;
@@ -1156,6 +1175,14 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
         k["kontakt"]["unzustellbar"], false,
         "gilt für die alte Adresse: {k}"
     );
+    // Die ursprüngliche Anmeldung bleibt stehen, der Wechsel nennt beide Adressen.
+    assert_eq!(einwilligung(&k), vorher_nachweis, "{k}");
+    let v = k["verlauf"].to_string();
+    assert!(
+        v.contains("Neue Adresse bestätigt: von tippfehler@example.test auf Neu@example.test"),
+        "{v}"
+    );
+    assert!(v.contains("192.0.2.5"), "{v}");
 
     // Abgewiesen, ohne Änderung und ohne Mail.
     let vorher = e.sent().await.len();

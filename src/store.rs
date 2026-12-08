@@ -246,13 +246,15 @@ impl Store {
         Ok(Some((confirm, stored)))
     }
 
-    /// Neue Adresse durch Mitarbeiter: Sie gilt als neue Anmeldung und braucht die Bestätigung. Bei
-    /// Angemeldeten bleibt bis dahin die alte; eine nie bestätigte Adresse wird sofort ersetzt. Liefert das
-    /// Bestätigungs-Token oder `None`, wenn mit der bisherigen Adresse ein offener Wechsel verworfen wurde.
+    /// Neue Adresse durch Mitarbeiter, sie braucht die Bestätigung. Bei Angemeldeten bleibt bis dahin die
+    /// alte; eine nie bestätigte Adresse wird sofort ersetzt. Anmeldung und Einwilligung bleiben stehen.
+    /// Liefert das Bestätigungs-Token oder `None`, wenn mit der bisherigen Adresse ein offener Wechsel
+    /// verworfen wurde.
     pub async fn adresse_aendern(
         &self,
         id: u64,
-        input: &SignupInput,
+        email: &str,
+        now: DateTime<Utc>,
     ) -> Result<Option<String>, StoreError> {
         let mut tx = self.pool.begin().await?;
         let (status, alt, offen): (String, String, Option<String>) = sqlx::query_as(
@@ -268,15 +270,14 @@ impl Store {
                 "Abgemeldete und nicht mehr erreichbare Empfänger bekommen keine neue Adresse.",
             );
         }
-        let key = norm_key(&input.email);
+        let key = norm_key(email);
         if key == norm_key(&alt) {
             if offen.is_none() {
                 return abgelehnt("Das ist schon die Adresse dieses Empfängers.");
             }
             sqlx::query(
-                "UPDATE contacts SET request_email = NULL, request_source = NULL, \
-                 request_consent_version = NULL, request_at = NULL, request_ip = NULL, \
-                 confirm_token = NULL, confirm_expires_at = NULL WHERE id = ?",
+                "UPDATE contacts SET request_email = NULL, confirm_token = NULL, \
+                 confirm_expires_at = NULL WHERE id = ?",
             )
             .bind(id)
             .execute(&mut *tx)
@@ -292,32 +293,20 @@ impl Store {
             return abgelehnt("Diese Adresse steht schon in der Liste.");
         }
         let token = crate::links::new_token();
-        let now = millis(input.now);
-        sqlx::query(
-            "UPDATE contacts SET request_email = ?, request_source = ?, request_consent_version = ?, \
-             request_at = ?, request_ip = ?, confirm_token = ?, confirm_expires_at = ? WHERE id = ?",
-        )
-        .bind(&input.email)
-        .bind(&input.source)
-        .bind(&input.consent_version)
-        .bind(now)
-        .bind(&input.ip)
-        .bind(&token)
-        .bind(millis(input.now + confirm_ttl()))
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-        if status == STATUS_PENDING {
-            // Nie bestätigt, also nichts, was weiter gelten müsste (Tippfehler beim Eintragen).
-            sqlx::query(
-                "UPDATE contacts SET email = request_email, request_email = NULL, source = request_source, \
-                 consent_text_version = request_consent_version, signup_at = request_at, \
-                 signup_ip = request_ip WHERE id = ?",
-            )
+        // Nie bestätigt (Tippfehler beim Eintragen): nichts, was weiter gelten müsste.
+        let q = if status == STATUS_PENDING {
+            adresse_notieren(&mut tx, id, &alt, email, None, now).await?;
+            "UPDATE contacts SET email = ?, confirm_token = ?, confirm_expires_at = ? WHERE id = ?"
+        } else {
+            "UPDATE contacts SET request_email = ?, confirm_token = ?, confirm_expires_at = ? WHERE id = ?"
+        };
+        sqlx::query(q)
+            .bind(email)
+            .bind(&token)
+            .bind(millis(now + confirm_ttl()))
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        }
         tx.commit().await?;
         Ok(Some(token))
     }
@@ -342,26 +331,43 @@ impl Store {
     ) -> Result<Contact, StoreError> {
         let mut tx = self.pool.begin().await?;
         let id = check_confirm(&mut *tx, token, now, true).await?;
-        // Erst jetzt (Postfach nachgewiesen) wird die offene Anmeldung zum Nachweis.
-        sqlx::query(
-            "UPDATE contacts SET status = 'subscribed', source = COALESCE(request_source, source), \
-             consent_text_version = COALESCE(request_consent_version, consent_text_version), \
-             signup_at = COALESCE(request_at, signup_at), signup_ip = COALESCE(request_ip, signup_ip), \
-             confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
-             confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
-             request_at = NULL, request_ip = NULL, email = COALESCE(request_email, email), \
-             request_email = NULL WHERE id = ?",
-        )
-        .bind(millis(now))
-        .bind(ip)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        // Die neue Adresse hat inzwischen ein anderer Eintrag: Der Link gilt dann nicht mehr.
-        .map_err(|e| match e.as_database_error() {
-            Some(d) if d.is_unique_violation() => StoreError::NotFound,
-            _ => e.into(),
-        })?;
+        let (alt, neu): (String, Option<String>) =
+            sqlx::query_as("SELECT email, request_email FROM contacts WHERE id = ?")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if let Some(neu) = neu {
+            // Adresswechsel: nur die Adresse ändert sich, Anmeldung und Einwilligung bleiben stehen.
+            adresse_notieren(&mut tx, id, &alt, &neu, Some(ip), now).await?;
+            sqlx::query(
+                "UPDATE contacts SET email = ?, request_email = NULL, confirm_token = NULL, \
+                 confirm_expires_at = NULL WHERE id = ?",
+            )
+            .bind(&neu)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            // Die neue Adresse hat inzwischen ein anderer Eintrag: Der Link gilt dann nicht mehr.
+            .map_err(|e| match e.as_database_error() {
+                Some(d) if d.is_unique_violation() => StoreError::NotFound,
+                _ => e.into(),
+            })?;
+        } else {
+            // Erst jetzt (Postfach nachgewiesen) wird die offene Anmeldung zum Nachweis.
+            sqlx::query(
+                "UPDATE contacts SET status = 'subscribed', source = COALESCE(request_source, source), \
+                 consent_text_version = COALESCE(request_consent_version, consent_text_version), \
+                 signup_at = COALESCE(request_at, signup_at), signup_ip = COALESCE(request_ip, signup_ip), \
+                 confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
+                 confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
+                 request_at = NULL, request_ip = NULL WHERE id = ?",
+            )
+            .bind(millis(now))
+            .bind(ip)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
         let c = contact_by_id(&mut *tx, id).await?;
         tx.commit().await?;
         Ok(c)
@@ -448,6 +454,27 @@ impl Store {
             .await?
             .ok_or(StoreError::NotFound)
     }
+}
+
+async fn adresse_notieren(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    contact_id: u64,
+    alt: &str,
+    neu: &str,
+    confirm_ip: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "INSERT INTO email_changes (contact_id, at, old_email, new_email, confirm_ip) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(contact_id)
+    .bind(millis(now))
+    .bind(alt)
+    .bind(neu)
+    .bind(confirm_ip)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Vergleichsschlüssel einer (normalisierten) Adresse, wie die Spalte `email_norm` ihn für ASCII bildet.

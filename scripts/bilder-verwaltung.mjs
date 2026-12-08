@@ -512,6 +512,13 @@ for (const modus of Object.keys(modi)) {
     await rq.post(`${BASE}/api/bestaetigen`, { data: { token: t(link(await mail(neuA, 'Bitte bestätigen Sie'), '/bestaetigen')) }, headers: kopf });
     await geh(p, `/empfaenger/${id}`, neuA);
     await bild(p, 'adresse-bestaetigt', modus, geraet);
+    // Protokoll mit beiden Einträgen: eine weitere Adresse eintragen und wieder verwerfen.
+    await post(`empfaenger/${id}/adresse`, { email: `${wechselnde[nr - 1]}.doch@example.test` });
+    await post(`empfaenger/${id}/adresse`, { email: neuA });
+    await geh(p, '/personen/protokoll', 'Personen & Rechte');
+    await p.getByText('Neue Adresse verworfen').first().waitFor();
+    await p.getByText('Neue Adresse eingetragen').first().waitFor();
+    await bild(p, 'adresse-protokoll', modus, geraet, false);
     await geh(p, `/empfaenger/${bereinigt.id}`, bereinigt.email);
     await bild(p, 'adresse-bereinigt', modus, geraet);
     await geh(p, `/empfaenger/${unbestaetigt.id}`, unbestaetigt.email);

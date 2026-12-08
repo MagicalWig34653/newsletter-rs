@@ -54,7 +54,7 @@ SEITEN="anmelden anmelden-abgebrochen kein-passkey einrichten einrichten-link-un
   dialog-abmelden dialog-einladen dialog-gruppen dialog-sperren darstellung passkey-hinzufuegen passkey-entfernen
   assistent-verbinden assistent-abgebrochen link-adresse-fehlt link-angefordert einrichten-erfolg konto-einzeln
   adresspflege-uebersicht nicht-freigegeben adresse-dialog adresse-fehler adresse-wartet adresse-abgelaufen
-  adresse-bestaetigt adresse-bereinigt adresse-unbestaetigt"
+  adresse-bestaetigt adresse-bereinigt adresse-unbestaetigt adresse-protokoll"
 fehlt=0
 for modus in hell dunkel; do
   for n in $SEITEN; do

@@ -327,8 +327,11 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 
 - **Entscheidung:** Wie im technischen Konzept: Die neue Adresse braucht die Bestätigungs-Mail, bis dahin gilt die
   alte. Kein zweiter Bestätigungsweg: derselbe Link, dieselbe Seite, dazu die Spalte `contacts.request_email`.
-  Mit der Bestätigung ersetzt der neue Nachweis den alten (wie bei einer erneuten Anmeldung).
-- **Grund:** Ein Nachweis gilt für die Adresse, die bestätigt hat; Mitarbeiter setzen nie ohne Bestätigung aktiv.
+- **Grund:** Mitarbeiter setzen nie ohne Bestätigung aktiv.
+- **Entscheidung (nach Abnahme):** Der Wechsel schreibt Anmeldung und Einwilligung nicht um. Alte und neue Adresse
+  stehen mit Zeit und IP der Bestätigung in `email_changes` und im Verlauf des Empfängers; das Protokoll bleibt
+  ohne Adressen. Die Zeilen hängen am Kontakt und gehen beim Löschen mit.
+- **Grund:** Sonst ginge verloren, woher die Person kommt und wohin frühere Newsletter gingen.
 - **Entscheidung:** Nie bestätigte Adressen werden sofort ersetzt. Abgemeldete und Bereinigte bekommen keine neue
   Adresse; verworfen wird ein offener Wechsel durch Eintragen der bisherigen Adresse (Knopf in der Einzelansicht).
 - **Grund:** Bei „unbestätigt“ gibt es nichts, was weiter gelten müsste, und ein Rückweg auf das vorige Abbild kann

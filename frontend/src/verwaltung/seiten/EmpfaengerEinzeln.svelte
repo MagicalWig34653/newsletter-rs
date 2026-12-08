@@ -119,7 +119,7 @@
       <Meldung art="warnung">
         <p class="m-0 break-words">
           {#if k.neue_adresse_abgelaufen}
-            Der Bestätigungs-Link für {k.neue_adresse} ist abgelaufen. Der Newsletter geht weiter an die bisherige Adresse.
+            Der Bestätigungs-Link für {k.neue_adresse} ist abgelaufen. Der Newsletter geht weiter an die bisherige Adresse. Für einen neuen Versuch „Adresse ändern“ wählen.
           {:else}
             Neue Adresse {k.neue_adresse} wartet auf Bestätigung. Bis dahin geht der Newsletter an die bisherige Adresse.
           {/if}
@@ -154,7 +154,7 @@
           {#each verlauf as v, i (i)}
             <li class="relative pb-4 last:pb-0">
               <span class="absolute top-2 -left-[25px] size-2.5 rounded-full {punkt[v.art] ?? 'bg-muted-foreground'}" aria-hidden="true"></span>
-              <div class="text-sm">{v.text}</div>
+              <div class="text-sm [overflow-wrap:anywhere]">{v.text}</div>
               <div class="text-xs text-muted-foreground">{zeit(v.zeit)}{v.ip ? ` · IP‑Adresse ${v.ip}` : ''}</div>
             </li>
           {/each}

@@ -765,10 +765,11 @@ async fn konto_passkey_entfernen(State(a): St, h: HeaderMap, Path(id): Path<u64>
 // ---------------------------------------------------------------- Übersicht
 
 /// Bedingung „unzustellbar“: Die letzte abgeschlossene Sendung an den Kontakt ist endgültig gescheitert.
-/// Die letzte Sendung schlug endgültig fehl. Sendungen vor der letzten Bestätigung zählen nicht: Das Postfach
-/// ist seither nachgewiesen (etwa nach einer neuen Adresse).
+/// Die letzte Sendung schlug endgültig fehl. Sendungen vor der letzten Bestätigung (der Anmeldung oder einer
+/// neuen Adresse) zählen nicht: Das Postfach ist seither nachgewiesen.
 const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM deliveries d WHERE d.contact_id = c.id \
-     AND d.status = 'failed' AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) AND d.id = (SELECT MAX(d2.id) FROM deliveries d2 WHERE d2.contact_id = c.id \
+     AND d.status = 'failed' AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) \
+     AND NOT EXISTS (SELECT 1 FROM email_changes e WHERE e.contact_id = c.id AND e.at > d.next_attempt_at) AND d.id = (SELECT MAX(d2.id) FROM deliveries d2 WHERE d2.contact_id = c.id \
      AND d2.status IN ('sent', 'failed')))";
 
 async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
@@ -1074,8 +1075,7 @@ async fn empfaenger_daten(a: &App, id: u64) -> Result<Value, StoreError> {
         verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
     }
     let neue_adresse: Option<String> = r.get(12);
-    // Eine neue Adresse steht unten als Änderung der Mitarbeiter, nicht als Anmeldung.
-    if let Some(at) = t(9).filter(|_| neue_adresse.is_none()) {
+    if let Some(at) = t(9) {
         verlauf.push((at, json!({"art": "anfrage", "text": format!("Neue Anmeldung angefragt (Herkunft: {}), wartet auf Bestätigung", herkunft_text(&r.get::<Option<String>, _>(10).unwrap_or_default()))})));
     }
     if let Some(at) = t(8) {
@@ -1127,6 +1127,25 @@ async fn empfaenger_daten(a: &App, id: u64) -> Result<Value, StoreError> {
             z.get(0),
             json!({"art": "mitarbeiter", "text": format!("Von {wer} {was}")}),
         ));
+    }
+    let wechsel = sqlx::query(
+        "SELECT at, old_email, new_email, confirm_ip FROM email_changes WHERE contact_id = ? ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(p)
+    .await?;
+    for z in &wechsel {
+        let ip: Option<String> = z.get(3);
+        let (art, was) = match ip {
+            Some(_) => ("bestaetigung", "Neue Adresse bestätigt"),
+            None => ("mitarbeiter", "Adresse ersetzt"),
+        };
+        let text = format!(
+            "{was}: von {} auf {}",
+            z.get::<String, _>(1),
+            z.get::<String, _>(2)
+        );
+        verlauf.push((z.get(0), json!({"art": art, "text": text, "ip": ip})));
     }
     verlauf.sort_by_key(|(t, _)| *t);
     let verlauf: Vec<Value> = verlauf
@@ -1208,7 +1227,6 @@ fn keine_adresse() -> Response {
 
 async fn empfaenger_adresse(
     State(a): St,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     h: HeaderMap,
     Path(id): Path<u64>,
     body: Bytes,
@@ -1218,15 +1236,8 @@ async fn empfaenger_adresse(
     let Some(email) = crate::web::normalize_email(b.email.trim()) else {
         return keine_adresse();
     };
-    let input = crate::store::SignupInput {
-        email: email.clone(),
-        source: "mitarbeiter".into(),
-        consent_version: a.o.consent_version.clone(),
-        ip: client_ip(&h, peer, &a.o.trusted_proxies),
-        now: (a.o.clock)(),
-    };
     let ms = standard_ms!(a);
-    let token = match a.o.store.adresse_aendern(id, &input).await {
+    let token = match a.o.store.adresse_aendern(id, &email, (a.o.clock)()).await {
         Ok(t) => t,
         Err(StoreError::State(t)) => {
             return api(StatusCode::CONFLICT, json!({"fehler": t, "feld": "email"}));
