@@ -308,3 +308,19 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   `NEWSLETTER_MIGRATE_ON_START=aus`, beim nächsten Update wieder `an`. Ersetzt „Compose hat kein Update-Skript“ (7.12.).
 - **Grund:** Die Einrichtungsskripte aus beiden Branches sind zusammengeführt; was `main` in die Verwaltung gelegt hat,
   fragt das Skript nicht noch einmal ab.
+
+## 2026-12-08 – Adresse eines Empfängers ändern (Karte 4C5531D9)
+
+- **Entscheidung:** Wie im technischen Konzept: Die neue Adresse braucht die Bestätigungs-Mail, bis dahin gilt die
+  alte. Kein zweiter Bestätigungsweg: derselbe Link, dieselbe Seite, dazu die Spalte `contacts.request_email`.
+  Mit der Bestätigung ersetzt der neue Nachweis den alten (wie bei einer erneuten Anmeldung).
+- **Grund:** Ein Nachweis gilt für die Adresse, die bestätigt hat; Mitarbeiter setzen nie ohne Bestätigung aktiv.
+- **Entscheidung:** Nie bestätigte Adressen werden sofort ersetzt. Abgemeldete und Bereinigte bekommen keine neue
+  Adresse; verworfen wird ein offener Wechsel durch Eintragen der bisherigen Adresse (Knopf in der Einzelansicht).
+- **Grund:** Bei „unbestätigt“ gibt es nichts, was weiter gelten müsste, und ein Rückweg auf das vorige Abbild kann
+  so keine unbestätigte Adresse aktivieren. Eine neue Adresse darf eine Abmeldung nicht aufheben.
+- **Entscheidung:** Keine Mengengrenze je Empfänger für diese Mail.
+- **Grund:** Nur angemeldete Personen mit eigenem Recht, jede Änderung steht im Protokoll; die 15-Minuten-Sperre
+  der öffentlichen Anmeldung würde das Verbessern eines Tippfehlers blockieren.
+- **Entscheidung:** „Unzustellbar“ zählt nur Sendungen seit der letzten Bestätigung.
+- **Grund:** Sonst bliebe die neue Adresse als unzustellbar markiert, bis der nächste Newsletter rausgeht.
