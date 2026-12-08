@@ -9,6 +9,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Datenbank ohne TLS: Die bisherige Vorgabe der Einrichtung (`?ssl-mode=required`) konnte das Programm nie erfüllen.
   Host, Port, Name und Benutzer stehen jetzt in `.env`, nur das Passwort im Secret `<STACK>_db_password`; `update.sh`
   stellt einen Bestand selbst um. `settings.sh` ändert die Datenbank und die übrigen Secrets. `--db-tls` entfällt.
+- Einrichtung im Swarm wie bei Todolino: `setup.sh` fragt auch Port, Datenbank, Benutzer und den Namen des Secrets und
+  prüft die Anmeldung, bevor es etwas anlegt (`--skip-checks`, `--db-password-secret`). `update.sh` wiederholt einen
+  von Docker mit „update out of sequence“ abgelehnten Schritt und nennt sonst den nächsten Befehl.
 - Neu ist der Schlüssel `NEWSLETTER_ENCRYPTION_KEY` (Swarm: Secret `<STACK>_encryption_key`, legt `update.sh` an;
   Compose: in `.env` eintragen, `openssl rand -base64 32`). Ohne ihn startet das Programm nicht.
 - Der erste Start übernimmt `SMTP_*` samt Passwort, Absender und Grenzen einmalig als Standard-Mailserver (Swarm:

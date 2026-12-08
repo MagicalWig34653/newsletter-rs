@@ -82,7 +82,7 @@ ui_msg() { # TITEL TEXT
   if [ "$UI_MODE" = tui ]; then ui_hoehe "$2" 8; wt --title "$1" ${UI_LANG:+--scrolltext} --msgbox "$2" "$UI_HE" "$UI_W" || true
   else printf '%s%s%s\n%s\n' "$C_FETT" "$1" "$C_AUS" "$2"; fi
 }
-ui_yesno() { # TITEL TEXT [--defaultno]; Rückgabe 0 = ja. Mit YES=1 ohne Rückfrage ja.
+ui_yesno() { # TITEL TEXT [--defaultno|--defaultyes]; Rückgabe 0 = ja. Mit YES=1 ohne Rückfrage ja.
   [ "${YES:-0}" != 1 ] || return 0
   ui_mode
   if [ "$UI_MODE" = tui ]; then
@@ -95,14 +95,16 @@ ui_yesno() { # TITEL TEXT [--defaultno]; Rückgabe 0 = ja. Mit YES=1 ohne Rückf
       esac
     fi
     ui_hoehe "$text" 8
+    local vorgabe_nein=""; [ "${3:-}" != --defaultno ] || vorgabe_nein=1 # whiptail steht ohne Angabe auf Ja
     if [ -n "$NEU_PLAIN" ] && [ -n "${UI_LANG:-}" ]; then text="$2"$'\n'"(Liste: Pfeiltasten blättern, Tab wechselt zu Ja/Nein)"$'\n\n'"Was ist neu:"$'\n'"$NEU_PLAIN"; fi
     NEU_PLAIN=""
-    NEWT_COLORS="${farben:-${NEWT_COLORS:-}}" wt --title "$1" --yes-button Ja --no-button Nein ${UI_LANG:+--scrolltext} ${3:+"$3"} --yesno "$text" "$UI_HE" "$UI_W" || rc=$?
+    NEWT_COLORS="${farben:-${NEWT_COLORS:-}}" wt --title "$1" --yes-button Ja --no-button Nein ${UI_LANG:+--scrolltext} ${vorgabe_nein:+--defaultno} --yesno "$text" "$UI_HE" "$UI_W" || rc=$?
     return "$rc"
   fi
-  printf '%s%s%s [j/N] ' "$C_FETT" "$2" "$C_AUS" >&2
+  local wahl="j/N"; [ "${3:-}" != --defaultyes ] || wahl="J/n"
+  printf '%s%s%s [%s] ' "$C_FETT" "$2" "$C_AUS" "$wahl" >&2
   zeile_lesen
-  [[ $REPLY == [jJ]* ]]
+  [[ $REPLY == [jJ]* || ( -z $REPLY && $wahl == J/n ) ]]
 }
 ui_input() { # TITEL FRAGE [VORGABE] -> UI_OUT (leere Eingabe = Vorgabe)
   ui_mode

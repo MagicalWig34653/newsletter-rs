@@ -7,6 +7,7 @@
 # einem Host-Port; der TLS-Proxy des Servers leitet auf http://127.0.0.1:<Port>.
 # Fehlende Angaben fragt das Skript ab (Passwörter verdeckt); mit --yes läuft es ohne Rückfrage, dann müssen alle
 # Pflichtangaben als Option kommen. Eine vorhandene .env oder vorhandene Secrets werden nie überschrieben.
+# Vor dem Anlegen prüft es die Anmeldung an der Datenbank (select 1), wie die Einrichtung von Todolino.
 # Später ändern: deploy/swarm/settings.sh (Werte), deploy/swarm/update.sh (Update, Rückweg).
 #
 # Aufruf: deploy/swarm/setup.sh [Optionen]
@@ -20,7 +21,10 @@
 #   --db-port PORT             Standard 3306
 #   --db-name NAME             Standard newsletter
 #   --db-user NAME             Standard newsletter
+#   --db-password-secret NAME  Name des Swarm-Secrets für das DB-Passwort (Standard <STACK>_db_password; ein vorhandenes
+#                              Secret bleibt unverändert)
 #   --db-password-file DATEI   Passwort des DB-Benutzers (sonst verdeckte Abfrage)
+#   --skip-checks              die Datenbank vor dem Anlegen nicht prüfen
 #   --encryption-key-file DATEI  Schlüssel für die Mailserver-Passwörter (Base64, 32 Byte); Standard: neu erzeugt mit
 #                              openssl rand -base64 32. Nur angeben, um einen vorhandenen Schlüssel zu übernehmen.
 #   --website-key-file DATEI   Schlüssel der Website-Anbindung (PHP-Bibliothek, mind. 32 Zeichen; openssl rand -hex 32)
@@ -52,7 +56,7 @@ TEMPLATE="$ROOT/.env.example"
 
 declare -A WERT=()
 ZIEL="$ROOT/.env" STACK_NAME="" TAG="" DRY=0 YES=0 NO_DEPLOY=0 KEEP=0
-DB_PW_VORAB="" DB_HOST="" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter DB_PW_FILE="" ENC_FILE=""
+DB_HOST="" DB_PORT="" DB_NAME="" DB_USER="" DB_SECRET="" DB_PW_FILE="" SKIP_CHECKS=0 ENC_FILE=""
 WEB_KEY_FILE="" TS_FILE=""
 ADMIN_EMAIL="" ADMIN_NAME=""
 
@@ -71,6 +75,7 @@ while [ $# -gt 0 ]; do
     --db-port) DB_PORT="$wert" ;;
     --db-name) DB_NAME="$wert" ;;
     --db-user) DB_USER="$wert" ;;
+    --db-password-secret) DB_SECRET="$wert" ;;
     --db-password-file) DB_PW_FILE="$wert" ;;
     --website-key-file) WEB_KEY_FILE="$wert" ;;
     --turnstile-secret-file) TS_FILE="$wert" ;;
@@ -78,11 +83,12 @@ while [ $# -gt 0 ]; do
     --admin-email) ADMIN_EMAIL="$wert" ;;
     --admin-name) ADMIN_NAME="$wert" ;;
     --env-file) ZIEL="$wert" ;;
-    --keep-secrets|--no-deploy|--dry-run|--yes|--no-tui|--no-color|-h|--help) ;;
+    --keep-secrets|--skip-checks|--no-deploy|--dry-run|--yes|--no-tui|--no-color|-h|--help) ;;
     *) fail "unbekannte Option $1 (--help)" ;;
   esac
   case "$1" in
     --keep-secrets) KEEP=1; shift ;;
+    --skip-checks) SKIP_CHECKS=1; shift ;;
     --no-deploy) NO_DEPLOY=1; shift ;;
     --dry-run) DRY=1; shift ;;
     --yes) YES=1; shift ;;
@@ -115,21 +121,52 @@ if [ "$YES" = 0 ]; then
   ui_msg "Newsletter einrichten" "Drei kurze Fragen: Adresse, Datenbank, erste Person mit Zugang."$'\n\n'"Alles andere bekommt einen Standard. Postausgang und Absender richten Sie nach der Anmeldung in der Verwaltung unter \"Mailserver\" ein; weitere Werte später mit deploy/swarm/settings.sh."
 fi
 einr_adresse
-# Schritt Datenbank (nur der Server; Port, Name, Benutzer und TLS haben Standardwerte, Optionen --db-port usw.)
+# Schritt Datenbank, wie Todolino: Host, Port, Name, Benutzer, Name des Secrets und Passwort. Was als Option kam, wird
+# nicht gefragt.
+db_ok() { # VAR WERT
+  V_ERR="Pflichtangabe"
+  [ -n "$2" ] || return 1
+  case "$1" in
+    DB_HOST) validate_text "$2" host ;;
+    DB_PORT) V_ERR="Port 1 bis 65535"; [[ $2 =~ ^[0-9]{1,5}$ ]] && [ "$2" -ge 1 ] && [ "$2" -le 65535 ] ;;
+    DB_NAME) validate_text "$2" dbident ;;
+    DB_USER) V_ERR="Buchstaben, Ziffern, _ . -"; [[ $2 =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] ;;
+    DB_SECRET) validate_text "$2" secretname ;;
+  esac
+}
+db_angabe() { # VAR OPTION VORGABE Teil Frage
+  local v="${!1}"
+  if [ -z "$v" ]; then
+    if [ "$YES" = 0 ]; then
+      while :; do
+        einr_unter "$4"; frage "$3" "$5"; v="$REPLY"
+        db_ok "$1" "$v" && break
+        ui_msg "Ungültige Eingabe" "$V_ERR"
+      done
+    else v="$3"; [ -n "$v" ] || fail "$2 fehlt (MariaDB-Server)"; fi
+  fi
+  db_ok "$1" "$v" || fail "$2 $v: $V_ERR"
+  printf -v "$1" '%s' "$v"
+}
 einr_schritt
-if [ -z "$DB_HOST" ]; then
-  [ "$YES" = 0 ] || fail "--db-host fehlt (MariaDB-Server)"
-  while [ -z "$DB_HOST" ]; do
-    einr_unter "Server"
-    frage "" "MariaDB-Server (Host)"$'\n'"Datenbank und Benutzer \"$DB_NAME\" müssen dort bereits angelegt sein."
-    DB_HOST="$REPLY"
-  done
+db_angabe DB_HOST --db-host "" Server "MariaDB-Server (Host)"$'\n'"Datenbank und Benutzer müssen dort bereits angelegt sein."
+db_angabe DB_PORT --db-port 3306 Port "Port der MariaDB"
+db_angabe DB_NAME --db-name newsletter Datenbank "Name der Datenbank"
+db_angabe DB_USER --db-user newsletter Benutzer "Datenbank-Benutzer"
+db_angabe DB_SECRET --db-password-secret "${STACK_NAME}_db_password" Secret "Name des Swarm-Secrets für das DB-Passwort"
+DB_DA=0 DB_PW=""
+if docker secret inspect "$DB_SECRET" >/dev/null 2>&1; then
+  DB_DA=1
+  echo "    Secret $DB_SECRET (Datenbank-Passwort) existiert bereits und bleibt unverändert."
 fi
-if [ -z "$DB_PW_FILE" ] && [ "$YES" = 0 ]; then einr_unter "Passwort"; passwort_fragen "Passwort des DB-Benutzers $DB_USER"; DB_PW_VORAB="$PW_NEU"; fi
-validate_text "$DB_HOST" host || fail "--db-host $DB_HOST: $V_ERR"
-if ! [[ $DB_PORT =~ ^[0-9]{1,5}$ ]] || [ "$DB_PORT" -lt 1 ] || [ "$DB_PORT" -gt 65535 ]; then fail "--db-port $DB_PORT: Port 1 bis 65535"; fi
-validate_text "$DB_NAME" dbident || fail "--db-name $DB_NAME: $V_ERR"
-[[ $DB_USER =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] || fail "--db-user $DB_USER: Buchstaben, Ziffern, _ . -"
+if [ -n "$DB_PW_FILE" ]; then # bei vorhandenem Secret nur für die Prüfung: ein Secret ist nicht lesbar
+  [ -r "$DB_PW_FILE" ] || fail "Passwortdatei $DB_PW_FILE nicht lesbar"
+  DB_PW="$(tr -d '\r' < "$DB_PW_FILE")"
+  [ -n "$DB_PW" ] || fail "--db-password-file $DB_PW_FILE ist leer"
+elif [ "$DB_DA" = 0 ]; then
+  [ "$YES" = 0 ] || fail "Passwort des DB-Benutzers $DB_USER: Passwortdatei fehlt (--db-password-file)"
+  einr_unter "Passwort"; passwort_fragen "Passwort des DB-Benutzers $DB_USER"; DB_PW="$PW_NEU"
+fi
 einr_flags_pruefen
 einr_verwalter
 # Website-Anbindung (PHP-Bibliothek): Schlüssel und Turnstile-Geheimnis nur zusammen; ohne beide aus.
@@ -158,6 +195,7 @@ ENV_FILE="$TMPD/env"
 cp "$TEMPLATE" "$ENV_FILE"; chmod 600 "$ENV_FILE"
 env_load
 WERT[DB_HOST]="$DB_HOST" WERT[DB_PORT]="$DB_PORT" WERT[DB_NAME]="$DB_NAME" WERT[DB_USER]="$DB_USER"
+WERT[DB_PASSWORD_SECRET]="$DB_SECRET"
 for k in "${!WERT[@]}"; do queue_set "$k" "${WERT[$k]}"; done
 build_new_lines
 printf '%s\n' "${NEW_LINES[@]}" > "$ENV_FILE"
@@ -165,36 +203,43 @@ PEND_SET=(); env_load; check_all
 if [ "${#CHK_ERR[@]}" -gt 0 ]; then print_check >&2 || true; fail "die Angaben ergäben eine ungültige .env; nichts angelegt"; fi
 
 # ---------------------------------------------------------------- Secrets
-DB_SECRET="${STACK_NAME}_db_password" ENC_SECRET="${STACK_NAME}_encryption_key"
+ENC_SECRET="${STACK_NAME}_encryption_key"
 WEB_SECRET="${STACK_NAME}_website_key" TS_SECRET_NAME="${STACK_NAME}_turnstile_secret"
 ALLE_SECRETS=("$DB_SECRET" "$ENC_SECRET" "$WEB_SECRET" "$TS_SECRET_NAME")
 declare -A ANLEGEN=()
 for s in "${ALLE_SECRETS[@]}"; do
   if docker secret inspect "$s" >/dev/null 2>&1; then
+    [ "$s" != "$DB_SECRET" ] || continue # wie Todolino: das Datenbank-Secret bleibt, auch ohne --keep-secrets
     [ "$KEEP" = 1 ] || fail "Secret $s gibt es schon; nichts überschrieben. Benutzen mit --keep-secrets, ersetzen: docs/BETRIEB.md (Secrets)"
   else ANLEGEN[$s]=1; fi
 done
-passwort() { # Datei Frage Vorab -> PW
-  if [ -z "$1" ] && [ -n "${3:-}" ]; then PW="$3"
-  elif [ -n "$1" ]; then
-    [ -r "$1" ] || fail "Passwortdatei $1 nicht lesbar"
-    PW="$(tr -d '\r' < "$1")"
-  else
-    [ "$YES" = 0 ] || fail "$2: Passwortdatei fehlt (--db-password-file)"
-    passwort_fragen "$2"; PW="$PW_NEU"
-  fi
-  [ -n "$PW" ] || fail "$2 ist leer"
-}
-DB_PW=""
-if [ -n "${ANLEGEN[$DB_SECRET]+x}" ]; then
-  passwort "$DB_PW_FILE" "Passwort des DB-Benutzers $DB_USER" "$DB_PW_VORAB"
-  DB_PW="$PW"
-fi
 if [ -n "${ANLEGEN[$ENC_SECRET]+x}" ] && [ -z "$ENC_KEY" ] && [ "$DRY" = 0 ]; then
   command -v openssl >/dev/null || fail "openssl fehlt (für den Schlüssel der Mailserver-Passwörter)"
   ENC_KEY="$(openssl rand -base64 32)"
 fi
-PW=""
+
+# ---------------------------------------------------------------- Verbindungsprüfung (wie Todolino), vor dem Anlegen
+step "Verbindungsprüfung"
+run_checks=1
+if [ "$SKIP_CHECKS" = 1 ] || [ "$DRY" = 1 ]; then
+  echo "    übersprungen ($([ "$DRY" = 1 ] && echo Trockenlauf || echo --skip-checks))."
+  run_checks=0
+elif [ "$YES" = 0 ] && ! ui_yesno Verbindungsprüfung "Datenbank jetzt auf Erreichbarkeit prüfen?" --defaultyes; then
+  run_checks=0
+fi
+if [ "$run_checks" = 1 ] && [ -z "$DB_PW" ]; then
+  echo "    Datenbank: Passwort liegt nur im vorhandenen Secret vor, Anmeldetest übersprungen."
+elif [ "$run_checks" = 1 ]; then
+  echo "    Datenbank: mariadb:12.3 Wegwerf-Container, 'select 1' gegen ${DB_HOST}:${DB_PORT}/${DB_NAME} ..."
+  if MYSQL_PWD="$DB_PW" docker run --rm -e MYSQL_PWD mariadb:12.3 \
+      mariadb -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -N -e 'select 1' "$DB_NAME" >/dev/null 2>&1; then
+    echo "    Datenbank erreichbar, Anmeldung erfolgreich."
+  else
+    warn "Datenbank nicht erreichbar oder Anmeldung fehlgeschlagen (Host, Port, Benutzer, Passwort, Datenbank, Firewall)."
+    [ "$YES" = 0 ] || fail "Verbindungsprüfung fehlgeschlagen, nichts angelegt (mit --skip-checks überspringbar)"
+    ui_yesno Verbindungsprüfung "Trotzdem fortfahren?" --defaultno || fail "abgebrochen, nichts angelegt"
+  fi
+fi
 
 # ---------------------------------------------------------------- Übersicht
 step "Erstinstallation Stack $STACK_NAME in $ROOT"
