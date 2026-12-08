@@ -111,10 +111,9 @@ cp "$TEMPLATE" "$ENV_FILE"; chmod 600 "$ENV_FILE"
 env_load # Vorgaben der Vorlage
 [ -z "$STACK_NAME" ] || WERT[STACK]="$STACK_NAME"
 
-# Nur unter „Erweitert“: Variable:Bezeichnung
-ERWEITERT=(NEWSLETTER_REPLICAS:Repliken NEWSLETTER_CPU_LIMIT:CPU NEWSLETTER_MEMORY_LIMIT:Speicher RUST_LOG:Protokoll
-  NEWSLETTER_BACKUP_COMMAND:Sicherung NEWSLETTER_PASSKEY_RP_ID:Passkey-Domain NEWSLETTER_PASSKEY_ORIGIN:Passkey-Ursprung
-  NEWSLETTER_MCP_IMPORT_DIR:Importordner NEWSLETTER_TURNSTILE_VERIFY_URL:Turnstile-URL)
+# Nur unter „Erweitert“: Variable:Bezeichnung (dieselben Namen wie in settings.sh)
+ERWEITERT=()
+for k in "${KEYS[@]}"; do [ "${T_GROUP[$k]}" != Erweitert ] || ERWEITERT+=("$k:${T_LABEL[$k]}"); done
 vorgabe() { printf '%s' "${WERT[$1]-${ENV_VAL[$1]:-${T_DEF[$1]}}}"; }
 db_port_ok() { if [[ $1 =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; then return 0; fi; V_ERR="Port 1 bis 65535"; return 1; }
 db_user_ok() { [[ $1 =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] || { V_ERR="Buchstaben, Ziffern, _ . -"; return 1; }; }
@@ -416,12 +415,13 @@ proxy_ziel() {
   echo "(nginx: proxy_set_header X-Forwarded-For \$remote_addr). Den Port von außen sperren (docs/BETRIEB.md)."
 }
 naechster_schritt() {
-  proxy_ziel
-  echo "Nächster Schritt: erste Person mit Zugang anlegen (Einrichtungslink für einen Passkey, 60 Minuten gültig):"
+  echo
+  echo "NÄCHSTER SCHRITT: erste Person mit Zugang anlegen (Einrichtungslink für einen Passkey, 60 Minuten gültig):"
   echo "  deploy/swarm/admin.sh anlegen --email <adresse> --name \"<name>\"   (oder: benutzer anlegen im Container)"
-  echo "Danach meldet sich die Person an und richtet unter \"Mailserver\" den Postausgang mit Absender ein (Test-Mail)."
-  echo "Der Schlüssel für die Mailserver-Passwörter liegt im Secret ${STACK_NAME}_encryption_key (nicht löschen)."
-  echo "Werte später ändern: deploy/swarm/settings.sh; Update: deploy/swarm/update.sh (Deploy-Anleitung, Abschnitt Swarm)."
+  proxy_ziel
+  echo "Nach der Anmeldung unter \"Mailserver\" den Postausgang mit Absender einrichten (Test-Mail)."
+  echo "Das Secret ${STACK_NAME}_encryption_key nicht löschen (Schlüssel der Mailserver-Passwörter)."
+  echo "Später: deploy/swarm/settings.sh (Werte), deploy/swarm/update.sh (Update)."
 }
 if [ "$NO_DEPLOY" = 1 ]; then
   step "fertig ohne Ausrollen. Weiter mit: deploy/swarm/update.sh --dry-run${TAG:+ --tag $TAG}, danach ohne --dry-run"

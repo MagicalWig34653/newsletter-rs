@@ -42,14 +42,12 @@ ui_mode() { # setzt UI_MODE auf tui oder zeile (einmal je Lauf)
   else return 0; fi
   if [ "${NEWSLETTER_UI:-auto}" = tui ] || { [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; }; then UI_MODE=tui; else UI_TOOL=""; fi
 }
-ui_init() { # Menü verlangt einen Dialog (settings.sh ohne Aktion)
+ui_init() { # Menü (settings.sh ohne Aktion): Dialog, sonst oder mit --no-tui nummerierte Zeilenfragen
+  UI_MODE=zeile
+  [ "${NO_TUI:-0}" != 1 ] && [ "${NEWSLETTER_UI:-auto}" != zeile ] || return 0
   if command -v whiptail >/dev/null 2>&1; then UI_TOOL=whiptail
   elif command -v dialog >/dev/null 2>&1; then UI_TOOL=dialog
-  else
-    echo "whiptail (oder dialog) fehlt; das Menü ist nicht verfügbar (apt install whiptail)." >&2
-    echo "Ohne Menü: --list, --get KEY, --set KEY=WERT, --unset KEY, --info KEY, --check" >&2
-    exit 1
-  fi
+  else return 0; fi
   UI_MODE=tui
 }
 ui_size() {
@@ -60,8 +58,42 @@ ui_size() {
   UI_W=$((cols - 4)); [ "$UI_W" -le 100 ] || UI_W=100; [ "$UI_W" -ge 50 ] || UI_W=50
   UI_LH=$((UI_H - 8))
 }
+wt_zeile() { # dieselben Aufrufe (--menu, --inputbox, --textbox) als Zeilen; Enter oder Eingabeende im Menü = zurück
+  local titel="" zurueck="Zurück" art="" text="" n i
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --title) titel="$2"; shift 2 ;;
+      --cancel-button) zurueck="$2"; shift 2 ;;
+      --default-item) shift 2 ;;
+      --menu|--inputbox|--textbox) art="$1"; text="$2"; shift 2; break ;;
+      *) shift ;;
+    esac
+  done
+  printf '\n%s%s%s\n' "$C_FETT" "$titel" "$C_AUS" >&2
+  case "$art" in
+    --textbox) cat "$text" >&2 ;;
+    --inputbox) # Höhe, Breite, bisheriger Wert
+      printf '%s [%s]: ' "$text" "${3:-}" >&2
+      IFS= read -r REPLY || return 1
+      case "$REPLY" in "") UI_OUT="${3:-}" ;; -) UI_OUT="" ;; *) UI_OUT="$REPLY" ;; esac ;;
+    --menu) # Höhe, Breite, Listenhöhe, dann Paare TAG BESCHREIBUNG
+      shift 3
+      local -a paare=("$@")
+      n=$((${#paare[@]} / 2))
+      printf '%s\n' "${text/Enter: ändern, Esc: zurück/Nummer: ändern}" >&2
+      for ((i = 0; i < n; i++)); do printf '  %s) %-18s %s\n' "$((i + 1))" "${paare[i * 2]}" "${paare[i * 2 + 1]}" >&2; done
+      while :; do
+        printf 'Nummer (Enter: %s): ' "$zurueck" >&2
+        IFS= read -r REPLY && [ -n "$REPLY" ] || return 1
+        if [[ $REPLY =~ ^[0-9]{1,3}$ ]] && ((10#$REPLY >= 1 && 10#$REPLY <= n)); then break; fi
+        echo "Bitte eine Zahl von 1 bis $n." >&2
+      done
+      UI_OUT="${paare[(10#$REPLY - 1) * 2]}" ;;
+  esac
+}
 wt() { # Dialog-Aufruf; Auswahl in UI_OUT, Rückgabe = Exit-Code
   local rc=0
+  [ "$UI_MODE" != zeile ] || { wt_zeile "$@"; return; }
   ui_size
   UI_OUT="$("$UI_TOOL" --backtitle "$(ui_backtitle)" "$@" 3>&1 1>&2 2>&3)" || rc=$?
   return "$rc"

@@ -81,10 +81,10 @@ pruefe "jede Variable der Vorlage steht in config-registry.tsv" \
              awk -F"\t" -v k="$k" "\$1 == k { f = 1 } END { exit !f }" "$1/deploy/swarm/config-registry.tsv" || { echo "$k"; exit 1; }
            done' _ "$P"
 pruefe "jede Zeile der Tabelle hat 11 Spalten" \
-  awk -F'\t' '!/^#/ && NF && NF != 11 { bad = 1 } END { exit bad }' "$P/deploy/swarm/config-registry.tsv"
+  awk -F'\t' '!/^#/ && NF && NF != 12 { bad = 1 } END { exit bad }' "$P/deploy/swarm/config-registry.tsv"
 pruefe "Tabelle kennt nur Variablen der Vorlage (außer DATABASE_URL und den ausgeblendeten, Gruppe -)" \
   bash -c 'for k in $(awk -F"\t" "!/^#/ && NF && \$2 != \"-\" { print \$1 }" "$1/deploy/swarm/config-registry.tsv"); do
-             [ "$k" = DATABASE_URL ] || grep -q "^$k=" "$1/.env.example" || { echo "$k"; exit 1; }
+             [ "$k" = DATABASE_URL ] || grep -qE "^(# )?$k=" "$1/.env.example" || { echo "$k"; exit 1; }
            done' _ "$P"
 
 echo "== settings.sh --set"
@@ -185,13 +185,34 @@ echo "== Menü (whiptail-Stub)"
 neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
 # 1 Hauptmenü -> Gruppe Adresse, 2 Gruppe -> Proxy-Netze, 3 Eingabe, 4 Gruppe -> Zurück,
 # 5 Hauptmenü -> Speichern, 6 Übersicht, 7 Ja, 8 Gespeichert, 9 Hauptmenü -> Beenden
-printf '%s\n' '0|Adresse' '0|NEWSLETTER_TRUSTED_PROXIES' '0|10.9.0.0/16' '1|' \
+printf '%s\n' '0|Adresse' '0|Proxy-Netze' '0|10.9.0.0/16' '1|' \
   '0|Speichern' '0|' '0|' '0|' '1|' > "$STUB_DIR/wt.skript"
 SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/menu.out" 2>&1 </dev/null
 pruefe "Menü: Wert gesetzt und gespeichert" wert_ist "$E" NEWSLETTER_TRUSTED_PROXIES 10.9.0.0/16
 pruefe "Menü: Übersicht zeigt die Änderung" bash -c 'grep -q "10.9.0.0/16" "$1"/textbox.* 2>/dev/null || grep -q "10.9.0.0/16" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
 pruefe "Menü: nichts ausgerollt" nicht grep -q 'update.sh\|stack deploy' "$STUB_LOG"
 pruefe "  Untermenüs mit deutschem Knopf (nie Cancel)" bash -c '! grep -F -- "[--menu]" "$1" | grep -vF -- "--cancel-button" | grep -q .' _ "$STUB_LOG.wt"
+
+
+neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '%s\n' '0|Erweitert' '1|' '1|' > "$STUB_DIR/wt.skript"
+SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > /dev/null 2>&1 </dev/null
+sed -n '/^#2:/p' "$STUB_LOG.wt" > "$WORK/erw.out"
+pruefe "Erweitert: deutsche Namen wie im Setup" bash -c 'for t in Repliken CPU Speicher Protokoll Sicherung; do grep -qF "[$t]" "$1" || exit 1; done' _ "$WORK/erw.out"
+pruefe "  keine Variablennamen, kein [Datei]/[Default]" nicht grep -q 'NEWSLETTER_\|RUST_LOG\|\[Datei\]\|\[Default\]' "$WORK/erw.out"
+pruefe "  nichts zum Überlegen (Turnstile-Prüfadresse, Passkey, Importordner)" nicht grep -qi 'turnstile\|passkey\|import' "$WORK/erw.out"
+pruefe "  Sonderfälle gehen weiter mit --set" st --env "$E" --set NEWSLETTER_PASSKEY_ORIGIN=https://admin.example.test
+pruefe "  Vorlage setzt die Test-Adresse von Turnstile nicht" nicht grep -q '^NEWSLETTER_TURNSTILE_VERIFY_URL=' "$P/.env.example"
+
+echo "== settings.sh Menü ohne whiptail (Zeilenfragen)"
+neu; rm -f "$STUB_LOG.wt"
+# Hauptmenü: 2 = Adresse; dort 2 = Proxy-Netze, Wert, Enter = zurück; 6 = Speichern, j; Enter = Beenden
+printf '%s\n' 2 2 10.7.0.0/16 '' 6 j '' | st --env "$E" --no-tui > "$WORK/zeile.out" 2>&1; rc=$?
+pruefe "läuft durch (Exit 0)" gleich "$rc" 0
+pruefe "  Wert gesetzt und gespeichert" wert_ist "$E" NEWSLETTER_TRUSTED_PROXIES 10.7.0.0/16
+pruefe "  zeigt nummerierte Punkte mit deutschen Namen" bash -c 'grep -q "2) Adresse" "$1" && grep -q "2) Proxy-Netze" "$1"' _ "$WORK/zeile.out"
+pruefe "  ruft kein whiptail auf" test ! -e "$STUB_LOG.wt"
+st --env "$E" --no-tui > /dev/null 2>&1 </dev/null; rc=$?
+pruefe "ohne Eingabe: endet sauber statt zu hängen" gleich "$rc" 0
 
 # ---------------------------------------------------------------- setup.sh
 echo "== setup.sh"
@@ -619,6 +640,11 @@ pruefe "  Abbrechen ändert nichts" bash -c '[ "$1" != 0 ] && [ ! -e "$2" ] && !
 NF="$WORK/ohne-tty"; projekt "$NF"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
 "$B" "$NF/deploy/swarm/setup.sh" "$@" --no-deploy > "$WORK/ohne-tty.out" 2>&1 </dev/null; rc=$?
 pruefe "ohne Terminal und ohne --yes: bricht ab mit Hinweis" bash -c '[ "$1" != 0 ] && grep -q -- "--yes" "$2"' _ "$rc" "$WORK/ohne-tty.out"
+pruefe "Abschluss: der nächste Schritt steht vor den Hinweisen" bash -c '
+  NF2="$3/abschluss"; rm -rf "$NF2"; cp -R "$4" "$NF2"; rm -f "$NF2/.env"; rm -f "$5"/secret.*
+  "$1" "$NF2/deploy/swarm/setup.sh" --yes --domain newsletter.example.test --db-host db.example.test --db-password-file "$3/db-pw" --no-deploy > "$3/abschluss.out" 2>&1 </dev/null || exit 1
+  a=$(grep -n "NÄCHSTER SCHRITT" "$3/abschluss.out" | cut -d: -f1); b=$(grep -n "TLS-Proxy" "$3/abschluss.out" | cut -d: -f1)
+  [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$B" - "$WORK" "$NF" "$STUB_DIR"
 "$B" "$NF/deploy/swarm/setup.sh" --yes --domain newsletter.example.test --db-host db.example.test --db-password-file "$WORK/db-pw" --no-deploy > "$WORK/domain.out" 2>&1 </dev/null; rc=$?
 pruefe "--yes --domain nur mit Domain und Datenbank: Exit 0" gleich "$rc" 0
 pruefe "  https://<domain>" wert_ist "$NF/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test

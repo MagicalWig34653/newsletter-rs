@@ -50,4 +50,9 @@ warte "erreichbar" 20; tippe newsletter.example.test; taste Enter
 warte "Name des Stacks"; taste Enter; warte "Abbild"; taste Enter; warte "TLS-Proxy leitet"; taste Enter; warte "Netze des Proxys"; taste Enter
 warte "MariaDB-Server"; tippe db.example.test; taste Enter; sleep 0.5; schuss 11-ohne-dialog "deploy/swarm/setup.sh --no-tui"
 taste C-c
+
+fenster 28 "$UMGEBUNG"
+taste 'deploy/swarm/settings.sh --no-tui' Enter; warte "Nummer" 20; tippe 3; taste Enter; warte "Nummer: ändern"; sleep 0.5
+schuss 13-einstellungen-ohne-dialog "deploy/swarm/settings.sh --no-tui"
+taste C-c
 rendern

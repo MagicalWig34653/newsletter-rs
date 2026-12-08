@@ -21,7 +21,7 @@ hat einen Standard oder wird nach der ersten Anmeldung im Browser eingestellt. B
 | Datenbank (Server, Port, Name, Benutzer, Passwort, TLS) | Die MariaDB liegt außerhalb des Stacks. | Server und Passwort Pflicht |
 | Schlüssel | Entschlüsselt die Geheimnisse in der Datenbank. | wird erzeugt |
 | Superadmin | Ohne Zugang kommt niemand in die Verwaltung. | leer = später mit `admin.sh` |
-| Erweitert | Ressourcen, Protokoll, Sicherung, Passkey-Domain, Importordner | alle mit Vorgabe |
+| Erweitert | Ressourcen, Protokoll, Sicherung | alle mit Vorgabe |
 
 ## Bewusst nicht gefragt
 

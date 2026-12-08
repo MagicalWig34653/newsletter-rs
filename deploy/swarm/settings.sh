@@ -2,7 +2,7 @@
 # Einstellungen der .env per Menü (whiptail oder dialog) oder per Kommandozeile ändern.
 #
 # Aufruf: deploy/swarm/settings.sh [Optionen]
-#   (ohne Aktion)     Menü starten (braucht whiptail oder dialog)
+#   (ohne Aktion)     Menü starten (whiptail oder dialog; ohne sie oder mit --no-tui nummerierte Zeilenfragen)
 #   --env DATEI       Env-Datei (Standard: .env im Projektordner, zwei Ebenen über diesem Skript)
 #   --list            alle Variablen mit Wert, Default und Quelle
 #   --get KEY         Wert einer Variablen ausgeben (Geheimnisse nie)
@@ -10,7 +10,7 @@
 #   --unset KEY       Variable aus der Datei nehmen (Zeile auskommentiert, danach gilt der Default); mehrfach möglich
 #   --info KEY        ausführliche Erklärung einer Variablen
 #   --check           gesamte Datei prüfen (Typ, Grenzen, Abhängigkeiten, unbekannte Variablen, Geheimnisse, Quotierung)
-#   --no-color        ohne Farben (auch NO_COLOR=1); --no-tui: Rückfragen als Zeile
+#   --no-color        ohne Farben (auch NO_COLOR=1); --no-tui: Zeilenfragen
 #   -h, --help        diese Hilfe
 #
 # Metadaten: config-registry.tsv (Typ, Grenzen, Default) und config-help.tsv (Erklärungen) neben diesem Skript.
@@ -40,20 +40,20 @@ die() { echo "Fehler: $*" >&2; exit 1; }
 
 # ---------------------------------------------------------------- Tabelle
 declare -a KEYS=() GRUPPEN=()
-declare -A T_GROUP_SEEN=() T_GROUP=() T_TYPE=() T_DEF=() T_UNIT=() T_MIN=() T_MAX=() T_CHOICES=() T_APPLY=() T_SECRET=() T_SUM=() T_HELP=()
+declare -A T_GROUP_SEEN=() T_GROUP=() T_TYPE=() T_DEF=() T_UNIT=() T_MIN=() T_MAX=() T_CHOICES=() T_APPLY=() T_SECRET=() T_SUM=() T_HELP=() T_LABEL=()
 
 load_tables() {
-  local k g ty d u mn mx ch ap se sm t
+  local k g ty d u mn mx ch ap se sm lb t
   [ -r "$TSV_REGISTRY" ] || die "Tabelle fehlt: $TSV_REGISTRY"
   # Unit Separator als Trenner: Tabulatoren würden leere Felder zusammenziehen.
-  while IFS=$'\x1f' read -r k g ty d u mn mx ch ap se sm; do
+  while IFS=$'\x1f' read -r k g ty d u mn mx ch ap se sm lb; do
     [ -n "$k" ] || continue
     [ "${SETTINGS_MODE:-swarm}" != compose ] || g="${g/Abbild und Stack/Abbild}" # Stack ist ein Swarm-Begriff
     KEYS+=("$k")
-    [ "$g" = - ] || [ -n "${T_GROUP_SEEN[$g]+x}" ] || { GRUPPEN+=("$g"); T_GROUP_SEEN[$g]=1; }
+    [ "$g" = - ] || [ "$g" = "~" ] || [ -n "${T_GROUP_SEEN[$g]+x}" ] || { GRUPPEN+=("$g"); T_GROUP_SEEN[$g]=1; }
     T_GROUP[$k]="$g"; T_TYPE[$k]="$ty"; T_DEF[$k]="$d"; T_UNIT[$k]="$u"; T_MIN[$k]="$mn"; T_MAX[$k]="$mx"
-    T_CHOICES[$k]="$ch"; T_APPLY[$k]="$ap"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"
-  done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 11 { $1 = $1; print }' "$TSV_REGISTRY")
+    T_CHOICES[$k]="$ch"; T_APPLY[$k]="$ap"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"; T_LABEL[$k]="$lb"
+  done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 12 { $1 = $1; print }' "$TSV_REGISTRY")
   [ -r "$TSV_HELP" ] || return 0
   while IFS=$'\x1f' read -r k t; do
     [ -n "$k" ] && T_HELP[$k]="${t//\\n/$'\n'}"
@@ -238,14 +238,13 @@ show_val() { # KEY WERT -> Anzeige (Geheimnisse nie)
   elif [ -z "$2" ]; then printf '(leer)'; else printf '%s' "$2"; fi
 }
 state_label() {
-  if [ -n "${PEND_UNSET[$1]+x}" ]; then echo zurück
-  elif [ -n "${PEND_SET[$1]+x}" ]; then echo neu
-  elif in_file "$1"; then echo Datei
-  else echo Default; fi
+  if [ -n "${PEND_UNSET[$1]+x}${PEND_SET[$1]+x}" ]; then echo ungespeichert
+  elif in_file "$1"; then echo "in der .env"
+  else echo Vorgabe; fi
 }
 info_text() {
   local k="$1" h="${T_HELP[$1]:-${T_SUM[$1]}}"
-  printf '%s\n\nTyp:      %s\nDefault:  %s\nAktuell:  %s (%s)\nWirkung:  %s' "$h" "$(describe_type "$k")" \
+  printf '%s\n\nVariable: %s\nTyp:      %s\nVorgabe:  %s\nAktuell:  %s (%s)\nWirkung:  %s' "$h" "$k" "$(describe_type "$k")" \
     "$(show_val "$k" "${T_DEF[$k]}")" "$(show_val "$k" "$(eff_value "$k")")" "$(state_label "$k")" "$(effect_text "$k")"
 }
 
@@ -389,38 +388,49 @@ ui_backtitle() {
 
 edit_key() {
   local k="$1" v opts=() c
-  if is_secret "$k"; then ui_msg "$k" "$(secret_hint "$k")"; return 0; fi
-  if is_readonly "$k"; then ui_msg "$k" "$(info_text "$k")"; return 0; fi
+  local titel="${T_LABEL[$k]}" frage="Neuer Wert (leer = zurück auf die Vorgabe):"
+  if is_secret "$k"; then ui_msg "$titel" "$(secret_hint "$k")"; return 0; fi
+  if is_readonly "$k"; then ui_msg "$titel" "$(info_text "$k")"; return 0; fi
+  [ "$UI_MODE" = tui ] || frage="Neuer Wert (Enter behält den Wert, - setzt auf die Vorgabe zurück):"
   ui_size
   if [[ ${T_TYPE[$k]} == choice* ]]; then
     for c in ${T_CHOICES[$k]//|/ }; do opts+=("$c" ""); done
     [[ ${T_TYPE[$k]} != *\? ]] || opts+=("leer" "")
-    opts+=("Default" "zurück auf ${T_DEF[$k]:-leer}")
-    wt --title "$k" --cancel-button Zurück --default-item "$(eff_value "$k")" --menu "$(info_text "$k")" "$UI_H" "$UI_W" 6 "${opts[@]}" || return 0
-    case "$UI_OUT" in Default) queue_unset "$k" ;; leer) queue_set "$k" "" ;; *) queue_set "$k" "$UI_OUT" ;; esac
+    opts+=("Vorgabe" "zurück auf ${T_DEF[$k]:-leer}")
+    wt --title "$titel" --cancel-button Zurück --default-item "$(eff_value "$k")" --menu "$(info_text "$k")" "$UI_H" "$UI_W" 6 "${opts[@]}" || return 0
+    case "$UI_OUT" in Vorgabe) queue_unset "$k" ;; leer) queue_set "$k" "" ;; *) queue_set "$k" "$UI_OUT" ;; esac
     return 0
   fi
   v="$(eff_value "$k")"
   while :; do
-    wt --title "$k" --inputbox "$(info_text "$k")"$'\n\n'"Neuer Wert (leer = zurück auf den Default):" "$UI_H" "$UI_W" "$v" || return 0
+    wt --title "$titel" --inputbox "$(info_text "$k")"$'\n\n'"$frage" "$UI_H" "$UI_W" "$v" || return 0
     v="$UI_OUT"
     if [ -z "$v" ] && in_file "$k"; then queue_unset "$k"; return 0; fi
     if validate "$k" "$v"; then queue_set "$k" "$v"; return 0; fi
-    ui_msg "Ungültiger Wert" "$k: $V_ERR"$'\n\n'"Erlaubt: $(describe_type "$k")"
+    ui_msg "Ungültiger Wert" "$titel: $V_ERR"$'\n\n'"Erlaubt: $(describe_type "$k")"
   done
 }
 group_menu() { # Gruppenname
-  local g="$1" k items=()
+  local g="$1" k v items=()
   while :; do
     items=()
     for k in "${KEYS[@]}"; do
       [ "${T_GROUP[$k]}" = "$g" ] || continue
-      if is_secret "$k"; then items+=("$k" "Geheimnis (nicht in der Datei)")
-      else items+=("$k" "$(show_val "$k" "$(eff_value "$k")" | cut -c1-40)  [$(state_label "$k")]"); fi
+      if is_secret "$k"; then v="Geheimnis (nicht in der Datei)"
+      else
+        v="$(show_val "$k" "$(eff_value "$k")" | cut -c1-48)"
+        case "$(state_label "$k")" in
+          ungespeichert) v+="  (ungespeichert)" ;;
+          Vorgabe) [ "$v" = "(leer)" ] || v+="  (Vorgabe)" ;;
+        esac
+      fi
+      items+=("${T_LABEL[$k]}" "$v")
     done
     ui_size
     wt --title "Einstellungen › $g" --cancel-button Zurück --menu "Enter: ändern, Esc: zurück" "$UI_H" "$UI_W" "$UI_LH" "${items[@]}" || return 0
-    edit_key "$UI_OUT"
+    for k in "${KEYS[@]}"; do
+      [ "${T_GROUP[$k]}" != "$g" ] || [ "${T_LABEL[$k]}" != "$UI_OUT" ] || { edit_key "$k"; break; }
+    done
   done
 }
 save_flow() {

@@ -378,3 +378,10 @@ Auftrag (Lino 7.12.): „Es soll aber alles was möglich ist, über die PWA eins
   `--turnstile-secret-file` brechen mit Hinweis auf die Verwaltung ab, statt still nichts zu tun.
 - **Entscheidung:** Die Übersicht mit Menü gibt es nur im Swarm; Compose bleibt bei zwei Fragen. Die sechs
   Datenbankfelder stehen in einem Untermenü, damit die Übersicht in 24 Zeilen passt.
+
+## 2026-12-08 – Menüs ohne Sonderfälle (Abnahme zu Karte 322ED949)
+
+- Passkey-Domain, Passkey-Ursprung, Importordner und die Turnstile-Prüfadresse stehen in keinem Menü mehr. Sie bleiben
+  Variablen der `.env` (`settings.sh --set`), weil sie fast nie nötig sind und im Menü nur Fragen aufwerfen.
+- `settings.sh` ohne whiptail (oder mit `--no-tui`) fragt mit nummerierten Zeilen, statt abzubrechen. Das weicht vom
+  Vorbild Formular-Backend ab; die Karte verlangt es für beide Skripte.

@@ -420,7 +420,7 @@ deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Se
 
 Im Terminal (whiptail oder dialog) zeigt `setup.sh` eine Übersicht: Stack, Abbild, Port, Adresse, Proxy-Netze,
 Datenbank, Schlüssel, Superadmin (erste Person mit Zugang), Erweitert (Repliken, CPU, Speicher, Protokoll, Sicherung,
-Passkey-Domain, Importordner, Turnstile-Prüfadresse, alle mit Vorgabe) und „Installieren“. Vorher wird nichts
+alle mit Vorgabe) und „Installieren“. Vorher wird nichts
 angelegt. Ohne Dialog-Programm oder mit `--no-tui` kommen dieselben Angaben als Zeilenfragen. Bilder:
 `docs/bilder/terminal/`. Daraus entstehen die `.env` im Projektordner und die Secrets `newsletter_database_url`
 (Passwort URL-kodiert, `?ssl-mode=required` bei `--db-tls an`, Standard) und `newsletter_encryption_key` (Schlüssel
@@ -500,7 +500,7 @@ mit `update.sh --redeploy`, Update, Rückweg. Die CI fährt ihn auf `main`.
 
 ```sh
 cd /srv/newsletter
-deploy/swarm/settings.sh                            # Menü (whiptail): Gruppen, Prüfen, Speichern, Anwenden
+deploy/swarm/settings.sh                            # Menü (whiptail; ohne oder mit --no-tui nummerierte Fragen)
 deploy/swarm/settings.sh --set RUST_LOG=warn          # ohne Menü
 deploy/swarm/settings.sh --check                    # gesamte .env prüfen
 deploy/swarm/update.sh --redeploy --dry-run         # zeigt, was ausgerollt würde

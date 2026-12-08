@@ -8,6 +8,7 @@ Befehle oder fremde Rechner des Servers). „Verwaltung“ = Seite *Einstellunge
 Vorhandene Werte übernimmt das Programm beim ersten Start einmal; danach zählt nur die Verwaltung.
 
 „Erweitert“ = `setup.sh` fragt es nur im Punkt *Erweitert* bzw. `settings.sh` zeigt es dort; es hat eine Vorgabe.
+„Sonderfall“ = bleibt in der `.env`, steht aber in keinem Menü; ändern mit `settings.sh --set NAME=WERT`.
 
 ## Bleibt ENV
 
@@ -24,9 +25,9 @@ Vorhandene Werte übernimmt das Programm beim ersten Start einmal; danach zählt
 | `NEWSLETTER_REPLICAS`, `NEWSLETTER_CPU_LIMIT`, `NEWSLETTER_MEMORY_LIMIT` | Erweitert | Ressourcen setzt Docker beim Ausrollen. |
 | `RUST_LOG` | Erweitert | Protokollstufe, gilt schon vor der Datenbankverbindung. |
 | `NEWSLETTER_BACKUP_COMMAND` | Erweitert | Shell-Befehl auf dem Server; aus der Oberfläche änderbar wäre das Fernsteuerung des Servers. |
-| `NEWSLETTER_PASSKEY_RP_ID`, `NEWSLETTER_PASSKEY_ORIGIN` | Erweitert | Gilt für die Anmeldung selbst; ein falscher Wert sperrt alle aus. |
-| `NEWSLETTER_MCP_IMPORT_DIR` | Erweitert | Ordner im Container; aus der Oberfläche wäre es Lesezugriff auf beliebige Dateien. |
-| `NEWSLETTER_TURNSTILE_VERIFY_URL` | Erweitert | Nur für Tests; aus der Oberfläche ginge das Turnstile-Geheimnis an jede Adresse. |
+| `NEWSLETTER_PASSKEY_RP_ID`, `NEWSLETTER_PASSKEY_ORIGIN` | Sonderfall | Gilt für die Anmeldung selbst; ein falscher Wert sperrt alle aus. |
+| `NEWSLETTER_MCP_IMPORT_DIR` | Sonderfall | Ordner im Container; aus der Oberfläche wäre es Lesezugriff auf beliebige Dateien. |
+| `NEWSLETTER_TURNSTILE_VERIFY_URL` | Sonderfall | Nur für Tests; aus der Oberfläche ginge das Turnstile-Geheimnis an jede Adresse. |
 | `COMPOSE_PROJECT_NAME`, `NEWSLETTER_PLATFORM`, `NEWSLETTER_PORT`, `MAILPIT_UI_PORT`, `MARIADB_*` | Compose | Betrifft die Container von Docker Compose. |
 
 `NEWSLETTER_LISTEN` setzt das Abbild selbst und steht in keiner `.env`.

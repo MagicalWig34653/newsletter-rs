@@ -30,7 +30,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Grundlage für mehrere Mandanten: Tabelle `mandanten`, `mandant_id` an Kontakten, Newslettern, Gruppen, Fotos und
   Protokoll (vorerst nur Mandant 1).
 - Betrieb auf Formular-Backend-Niveau: `deploy/swarm/lib.sh` gibt allen Skripten dieselbe Terminal-Oberfläche
-  (whiptail/dialog, sonst Zeilenmodus; `--yes`, `--no-tui`, `--no-color` für CI). `setup.sh` fragt nur noch Adresse,
+  (whiptail/dialog, sonst Zeilenmodus, auch im Menü von `settings.sh`; die Menüs nennen deutsche Bezeichnungen,
+  Passkey-Domain/-Ursprung, Importordner und Turnstile-Prüfadresse nur noch per `--set`; `--yes`, `--no-tui`, `--no-color` für CI). `setup.sh` fragt nur noch Adresse,
   Datenbank (Swarm) und die erste Person mit Zugang (Passwörter und Schlüssel werden erzeugt),
   `update.sh` zeigt „Was ist neu“ und fragt genau einmal.
 - Compose komplett: `deploy/compose/{setup,settings,update,admin,healthcheck,backup,restore}.sh`; Beispiel für den
