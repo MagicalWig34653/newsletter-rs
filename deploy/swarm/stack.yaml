@@ -1,12 +1,17 @@
 # Swarm-Stack des Newsletters (Regelwerk für Server-Projekte; Vorbild Todolino/Timetrack).
 # Nur über deploy/swarm/update.sh ausrollen: Backup -> migrate (Einmal-Job, hält die Sperre) -> app rollierend -> /ready.
 # Zustandslos: Daten nur in der externen MariaDB, kein Volume am App-Dienst. Variablen aus .env im Projektordner,
-# Geheimnisse als Swarm-Secrets <STACK>_database_url, <STACK>_encryption_key, <STACK>_website_key und
+# Geheimnisse als Swarm-Secrets <STACK>_db_password, <STACK>_encryption_key, <STACK>_website_key und
 # <STACK>_turnstile_secret (Deploy-Anleitung, Abschnitt Swarm; die letzten beiden leer = Website-Anbindung aus).
+# Welches Secret gerade gilt, steht in .env (*_SECRET); settings.sh --secret-file legt ein neues an und trägt es ein.
 # Mailserver und Absender stehen in der Datenbank (Verwaltung, „Mailserver“); SMTP_FROM, SMTP_HOST usw. und NEWSLETTER_SENDER_NAME
 # liest das Programm nur beim allerersten Start dieser Fassung, um den alten Postausgang zu übernehmen.
 x-umgebung: &umgebung
-  DATABASE_URL_FILE: /run/secrets/database_url
+  DB_HOST: ${DB_HOST:?DB_HOST fehlt (settings.sh)}
+  DB_PORT: ${DB_PORT:-3306}
+  DB_NAME: ${DB_NAME:-newsletter}
+  DB_USER: ${DB_USER:-newsletter}
+  DB_PASSWORD_FILE: /run/secrets/db_password
   NEWSLETTER_LISTEN: 0.0.0.0:8080
   RUST_LOG: ${RUST_LOG:-info}
 
@@ -49,7 +54,7 @@ services:
       NEWSLETTER_TURNSTILE_SECRET_FILE: /run/secrets/turnstile_secret
       NEWSLETTER_TURNSTILE_VERIFY_URL: ${NEWSLETTER_TURNSTILE_VERIFY_URL:-https://challenges.cloudflare.com/turnstile/v0/siteverify}
     secrets:
-      - { source: database_url, target: database_url }
+      - { source: db_password, target: db_password }
       - { source: encryption_key, target: encryption_key }
       - { source: website_key, target: website_key }
       - { source: turnstile_secret, target: turnstile_secret }
@@ -87,7 +92,7 @@ services:
     environment:
       <<: *umgebung
     secrets:
-      - { source: database_url, target: database_url }
+      - { source: db_password, target: db_password }
     networks: [intern]
     healthcheck:
       disable: true
@@ -101,7 +106,7 @@ networks:
   intern: { driver: overlay, attachable: false }
 
 secrets:
-  database_url: { external: true, name: "${STACK:-newsletter}_database_url" }
-  encryption_key: { external: true, name: "${STACK:-newsletter}_encryption_key" }
-  website_key: { external: true, name: "${STACK:-newsletter}_website_key" }
-  turnstile_secret: { external: true, name: "${STACK:-newsletter}_turnstile_secret" }
+  db_password: { external: true, name: "${DB_PASSWORD_SECRET:?von update.sh gesetzt}" }
+  encryption_key: { external: true, name: "${ENCRYPTION_KEY_SECRET:?von update.sh gesetzt}" }
+  website_key: { external: true, name: "${WEBSITE_KEY_SECRET:?von update.sh gesetzt}" }
+  turnstile_secret: { external: true, name: "${TURNSTILE_SECRET_SECRET:?von update.sh gesetzt}" }

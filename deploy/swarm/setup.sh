@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Erstinstallation des Newsletters auf einem Swarm-Manager: legt .env (Modus 0600) und die Docker-Secrets
-# <STACK>_database_url, <STACK>_encryption_key, <STACK>_website_key und <STACK>_turnstile_secret an, zeigt den Trockenlauf von update.sh und rollt dann mit update.sh aus.
+# <STACK>_db_password, <STACK>_encryption_key, <STACK>_website_key und <STACK>_turnstile_secret an, zeigt den Trockenlauf von update.sh und rollt dann mit update.sh aus.
 # Gefragt wird nur die Technik (Datenbank, Port, Adresse, Schlüssel, erster Verwalter). Mailserver und Absender richtet
 # der erste Verwalter danach in der Verwaltung unter \"Mailserver\" ein; bis dahin gehen keine Mails hinaus.
 # Kein vorhandenes Docker-Netz nötig (wie Todolino): der Stack bringt sein Netz mit und veröffentlicht die App auf
@@ -21,7 +21,6 @@
 #   --db-name NAME             Standard newsletter
 #   --db-user NAME             Standard newsletter
 #   --db-password-file DATEI   Passwort des DB-Benutzers (sonst verdeckte Abfrage)
-#   --db-tls an|aus            TLS zur Datenbank (Standard an: ?ssl-mode=required)
 #   --encryption-key-file DATEI  Schlüssel für die Mailserver-Passwörter (Base64, 32 Byte); Standard: neu erzeugt mit
 #                              openssl rand -base64 32. Nur angeben, um einen vorhandenen Schlüssel zu übernehmen.
 #   --website-key-file DATEI   Schlüssel der Website-Anbindung (PHP-Bibliothek, mind. 32 Zeichen; openssl rand -hex 32)
@@ -53,7 +52,7 @@ TEMPLATE="$ROOT/.env.example"
 
 declare -A WERT=()
 ZIEL="$ROOT/.env" STACK_NAME="" TAG="" DRY=0 YES=0 NO_DEPLOY=0 KEEP=0
-DB_PW_VORAB="" DB_HOST="" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter DB_TLS=an DB_PW_FILE="" ENC_FILE=""
+DB_PW_VORAB="" DB_HOST="" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter DB_PW_FILE="" ENC_FILE=""
 WEB_KEY_FILE="" TS_FILE=""
 ADMIN_EMAIL="" ADMIN_NAME=""
 
@@ -72,7 +71,6 @@ while [ $# -gt 0 ]; do
     --db-port) DB_PORT="$wert" ;;
     --db-name) DB_NAME="$wert" ;;
     --db-user) DB_USER="$wert" ;;
-    --db-tls) DB_TLS="$wert" ;;
     --db-password-file) DB_PW_FILE="$wert" ;;
     --website-key-file) WEB_KEY_FILE="$wert" ;;
     --turnstile-secret-file) TS_FILE="$wert" ;;
@@ -132,7 +130,6 @@ validate_text "$DB_HOST" host || fail "--db-host $DB_HOST: $V_ERR"
 if ! [[ $DB_PORT =~ ^[0-9]{1,5}$ ]] || [ "$DB_PORT" -lt 1 ] || [ "$DB_PORT" -gt 65535 ]; then fail "--db-port $DB_PORT: Port 1 bis 65535"; fi
 validate_text "$DB_NAME" dbident || fail "--db-name $DB_NAME: $V_ERR"
 [[ $DB_USER =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] || fail "--db-user $DB_USER: Buchstaben, Ziffern, _ . -"
-case "$DB_TLS" in an) DB_QUERY="?ssl-mode=required" ;; aus) DB_QUERY="" ;; *) fail "--db-tls $DB_TLS: an oder aus" ;; esac
 einr_flags_pruefen
 einr_verwalter
 # Website-Anbindung (PHP-Bibliothek): Schlüssel und Turnstile-Geheimnis nur zusammen; ohne beide aus.
@@ -160,6 +157,7 @@ fi
 ENV_FILE="$TMPD/env"
 cp "$TEMPLATE" "$ENV_FILE"; chmod 600 "$ENV_FILE"
 env_load
+WERT[DB_HOST]="$DB_HOST" WERT[DB_PORT]="$DB_PORT" WERT[DB_NAME]="$DB_NAME" WERT[DB_USER]="$DB_USER"
 for k in "${!WERT[@]}"; do queue_set "$k" "${WERT[$k]}"; done
 build_new_lines
 printf '%s\n' "${NEW_LINES[@]}" > "$ENV_FILE"
@@ -167,7 +165,7 @@ PEND_SET=(); env_load; check_all
 if [ "${#CHK_ERR[@]}" -gt 0 ]; then print_check >&2 || true; fail "die Angaben ergäben eine ungültige .env; nichts angelegt"; fi
 
 # ---------------------------------------------------------------- Secrets
-DB_SECRET="${STACK_NAME}_database_url" ENC_SECRET="${STACK_NAME}_encryption_key"
+DB_SECRET="${STACK_NAME}_db_password" ENC_SECRET="${STACK_NAME}_encryption_key"
 WEB_SECRET="${STACK_NAME}_website_key" TS_SECRET_NAME="${STACK_NAME}_turnstile_secret"
 ALLE_SECRETS=("$DB_SECRET" "$ENC_SECRET" "$WEB_SECRET" "$TS_SECRET_NAME")
 declare -A ANLEGEN=()
@@ -187,17 +185,10 @@ passwort() { # Datei Frage Vorab -> PW
   fi
   [ -n "$PW" ] || fail "$2 ist leer"
 }
-urlenc() { # Prozent-Kodierung für Benutzer und Passwort in der Datenbank-URL
-  local b out=""
-  for b in $(printf '%s' "$1" | od -An -v -tx1); do
-    case "$b" in 2d|2e|5f|7e|3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]) out+="$(printf '%b' "\\x$b")" ;; *) out+="%${b^^}" ;; esac
-  done
-  printf '%s' "$out"
-}
-DB_URL=""
+DB_PW=""
 if [ -n "${ANLEGEN[$DB_SECRET]+x}" ]; then
   passwort "$DB_PW_FILE" "Passwort des DB-Benutzers $DB_USER" "$DB_PW_VORAB"
-  DB_URL="mysql://$(urlenc "$DB_USER"):$(urlenc "$PW")@$DB_HOST:$DB_PORT/$DB_NAME$DB_QUERY"
+  DB_PW="$PW"
 fi
 if [ -n "${ANLEGEN[$ENC_SECRET]+x}" ] && [ -z "$ENC_KEY" ] && [ "$DRY" = 0 ]; then
   command -v openssl >/dev/null || fail "openssl fehlt (für den Schlüssel der Mailserver-Passwörter)"
@@ -222,7 +213,7 @@ for s in "${ALLE_SECRETS[@]}"; do
   if [ -n "${ANLEGEN[$s]+x}" ]; then echo "    Secret $s: wird angelegt$(secret_zweck "$s")"; else echo "    Secret $s: vorhanden, bleibt"; fi
 done
 if [ -n "$WEB_KEY_FILE" ]; then echo "    Website-Anbindung: an (Schlüssel und Turnstile)"; else echo "    Website-Anbindung: aus (nur nötig, wenn eine Website per PHP-Bibliothek anmeldet; später: docs/BETRIEB.md)"; fi
-[ -z "${ANLEGEN[$DB_SECRET]+x}" ] || echo "    Datenbank:   mysql://$DB_USER:***@$DB_HOST:$DB_PORT/$DB_NAME$DB_QUERY"
+echo "    Datenbank:   $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME"
 print_check | grep -v '^Ergebnis' | sed 's/^/    /' || true
 UPDATE=("$BASH" "$SETUP_DIR/update.sh")
 
@@ -246,7 +237,7 @@ fi
 for s in "${ALLE_SECRETS[@]}"; do
   [ -n "${ANLEGEN[$s]+x}" ] || continue
   case "$s" in
-    "$DB_SECRET") wert="$DB_URL" ;;
+    "$DB_SECRET") wert="$DB_PW" ;;
     "$ENC_SECRET") wert="$ENC_KEY" ;;
     "$WEB_SECRET") wert="$WEB_KEY" ;;
     *) wert="$TS_SECRET" ;;
@@ -254,7 +245,7 @@ for s in "${ALLE_SECRETS[@]}"; do
   printf '%s' "$wert" | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
   echo "    Secret $s angelegt$(secret_zweck "$s")"
 done
-wert="" DB_URL="" ENC_KEY="" WEB_KEY="" TS_SECRET=""
+wert="" DB_PW="" ENC_KEY="" WEB_KEY="" TS_SECRET=""
 [ ! -e "$ZIEL" ] || fail "$ZIEL ist inzwischen entstanden; nichts überschrieben (Secrets sind angelegt: erneut mit --keep-secrets)"
 write_atomic "$ZIEL"
 echo "    $ZIEL angelegt (Modus 0600)"

@@ -26,20 +26,34 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
   ersten Versand entfernen ([Deploy-Anleitung](deploy-anleitung.md#swarm), auch der Rückweg).
 - Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, prüfen mit `--check`. Vor
   jedem Speichern entsteht `.env.bak.JJJJMMTT-HHMMSS`. Wirksam erst nach `deploy/swarm/update.sh --redeploy`
-  (gleicher Stand, ohne Migration). Typen, Grenzen und Defaults: `deploy/swarm/config-registry.tsv`.
+  (gleicher Stand; Migration nur bei neuen Datenbank-Angaben). Typen, Grenzen und Defaults: `deploy/swarm/config-registry.tsv`.
 
 ## Secrets (nie in `.env`)
 
 | Secret | Inhalt |
 |---|---|
-| `<STACK>_database_url` | `mysql://<nutzer>:<passwort>@<host>:3306/<datenbank>` (bei TLS `?ssl-mode=required` anhängen) |
+| `<STACK>_db_password` | Passwort des Datenbank-Benutzers. Host, Port, Name und Benutzer stehen in `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`); die Verbindung ist ohne TLS |
 | `<STACK>_encryption_key` | Schlüssel der Mailserver-Passwörter in der Datenbank (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen oder ersetzen: ohne ihn müssen alle Mailserver-Passwörter neu eingegeben werden. Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
 | `<STACK>_website_key` | Schlüssel der Website-Anbindung (PHP-Bibliothek `sdk/php`, mindestens 32 Zeichen); eine leere Zeile = aus |
 | `<STACK>_turnstile_secret` | Geheimer Turnstile-Schlüssel des Formulars der Website; eine leere Zeile = aus |
 
-Anlegen: `printf '%s' '<wert>' | docker secret create newsletter_database_url -`. Ändern (Secrets sind
-unveränderlich, kurze Pause): `docker stack rm newsletter`, Secret löschen und neu anlegen, dann im Projektordner
-`set -a; . ./.env; set +a; docker stack deploy --with-registry-auth -c deploy/swarm/stack.yaml newsletter`.
+Ändern (Datenbank, Passwörter, Schlüssel): `deploy/swarm/settings.sh` (Menü: „Datenbank“, „Passwörter“) oder
+
+```sh
+deploy/swarm/settings.sh --set DB_HOST=<server> --secret-file DB_PASSWORD=<datei>   # auch DB_PORT, DB_NAME, DB_USER
+deploy/swarm/update.sh --redeploy
+```
+
+Secrets sind unveränderlich: `settings.sh` legt ein neues an (`<STACK>_db_password_<Zeit>`), trägt seinen Namen in
+`.env` ein (`*_SECRET`) und zeigt den Wert nie; das alte bleibt liegen (`docker secret rm`, wenn nichts mehr darauf
+zurück soll). Bei neuen Datenbank-Angaben läuft zuerst der Migrationsjob; scheitert die Verbindung, bleibt die App wie
+sie ist.
+
+**Bestand mit `<STACK>_database_url`:** `update.sh` stellt selbst um (Angaben nach `.env`, Passwort in
+`<STACK>_db_password`). Dafür läuft kurz ein Einmal-Dienst (`docker:29-cli`) mit Zugriff auf den Docker-Socket des
+Managers. Die alte Adresse (ohne Zusätze wie `ssl-mode`) bleibt für `update.sh --rollback` auf das Abbild davor
+eingebunden (`DATABASE_URL_SECRET`); dieses alte Abbild nutzt sie, spätere Änderungen an `DB_*` erreichen es nicht.
+Danach nicht mehr gebraucht: `DATABASE_URL_SECRET` leeren, `update.sh --redeploy`, die Secrets `…_database_url*` löschen.
 
 ## Abbild und Updates
 
