@@ -7,7 +7,7 @@ hat einen Standard oder wird nach der ersten Anmeldung im Browser eingestellt. B
 ## So wird gezählt
 
 Die Anzeige „2 von 3“ zählt **Themen**, nicht Eingabefelder: Compose hat zwei Themen mit zwei Eingaben, der Swarm drei
-Themen mit vier Eingaben (die Datenbank hat Server und Passwort, der Titel des Dialogs nennt den Teil). Das Passwort
+Themen mit acht Eingaben (die Datenbank hat sechs, der Titel des Dialogs nennt den Teil). Das Passwort
 wird einmal verdeckt abgefragt: es ist ein vorhandenes Passwort, kein neu ausgedachtes.
 
 ## Compose (`deploy/compose/setup.sh`) – zwei Themen
@@ -19,8 +19,10 @@ wird einmal verdeckt abgefragt: es ist ein vorhandenes Passwort, kein neu ausged
 
 ## Swarm (`deploy/swarm/setup.sh`) – drei Themen
 
-Wie oben, dazu: **Datenbank** (Host und Passwort des vorhandenen MariaDB-Benutzers; Name, Benutzer, Port, TLS haben
-Standardwerte). Die MariaDB liegt außerhalb des Stacks, deshalb kann sie nicht erzeugt werden.
+Wie oben, dazu: **Datenbank**, dieselben Fragen wie bei Todolino: Host, Port (Standard 3306), Name und Benutzer
+(Standard `newsletter`), Name des Swarm-Secrets (Standard `<STACK>_db_password`) und das Passwort. Vor dem Anlegen
+prüft das Skript die Anmeldung (`select 1` in einem Wegwerf-Container). Die MariaDB liegt außerhalb des Stacks,
+deshalb kann sie nicht erzeugt werden.
 
 ## Bewusst nicht gefragt
 

@@ -66,9 +66,12 @@ taste "deploy/swarm/setup.sh --tag sha-aaaaaaa --test-addresses chef@example.tes
 warte "Drei kurze Fragen"; schuss swarm-01-willkommen "deploy/swarm/setup.sh"; taste Enter
 warte "1 von 3"; schuss swarm-02-adresse "deploy/swarm/setup.sh"; tippe "$PUB"; taste Enter
 warte "2 von 3) · Server"; schuss swarm-03-datenbank-host "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
+for teil in Port Datenbank Benutzer; do warte "2 von 3) · $teil"; taste Enter; done # Vorgaben übernehmen
+warte "2 von 3) · Secret"; schuss swarm-03b-datenbank-secret "deploy/swarm/setup.sh"; taste Enter
 warte "2 von 3) · Passwort"; schuss swarm-04-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
 warte "3 von 3"; schuss swarm-05-verwalter "deploy/swarm/setup.sh"; tippe chef@example.test; taste Enter
-warte "Anlegen" 20; schuss swarm-06-bestaetigung "deploy/swarm/setup.sh"; taste Enter
+warte "Erreichbarkeit" 20; schuss swarm-05b-pruefung "deploy/swarm/setup.sh"; taste Enter
+warte "Anlegen" 60; schuss swarm-06-bestaetigung "deploy/swarm/setup.sh"; taste Enter
 warte "Den Port von außen sperren" 600
 warte "TLS-Proxy" 120; sleep 2
 schuss swarm-07-fertig "deploy/swarm/setup.sh" 60

@@ -392,7 +392,11 @@ deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Se
 ```
 
 `setup.sh` fragt nur die Technik ab: öffentliche Adresse, Prüfadressen, Host-Port (`NEWSLETTER_SWARM_PORT`),
-Netz des Proxys (`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank; Passwörter verdeckt. Daraus entstehen die
+Netz des Proxys (`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank (Host, Port, Name, Benutzer, Name
+des Secrets, Passwort; wie Todolino); Passwörter verdeckt. Vor dem Anlegen prüft es die Anmeldung an der Datenbank
+(`select 1` in einem Wegwerf-Container `mariadb:12.3`). Scheitert sie, fragt es „Trotzdem fortfahren?“, mit `--yes`
+bricht es ab, ohne etwas anzulegen; `--skip-checks` überspringt die Prüfung. Ein vorhandenes Datenbank-Secret bleibt
+unverändert. Daraus entstehen die
 `.env` im Projektordner (auch `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`) und die Secrets `newsletter_db_password`
 (nur das Passwort; die Verbindung ist ohne TLS), `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, neu erzeugt oder aus
 `--encryption-key-file`; nie löschen) sowie `newsletter_website_key` und `newsletter_turnstile_secret`
@@ -401,6 +405,9 @@ der geheime Turnstile-Schlüssel der Website aus `--turnstile-secret-file`; ohne
 Anbindung ist dann aus). Passwörter stehen nie in der `.env`. Danach zeigt es den
 Trockenlauf von `update.sh` und rollt nach Rückfrage aus. Eine vorhandene `.env` oder vorhandene Secrets
 überschreibt es nie; bricht ein Lauf nach dem Anlegen der Secrets ab, geht es mit `--keep-secrets` weiter.
+
+Lehnt Docker beim Ausrollen eine Änderung mit „update out of sequence“ ab (Swarm schreibt gerade selbst am Dienst),
+wiederholt `update.sh` den Schritt selbst. Bleibt es dabei, nennt es den nächsten Befehl (`update.sh --redeploy`).
 
 Ohne Rückfrage (alle Angaben als Optionen, Passwörter aus Dateien mit Modus 600; `--help` listet alle):
 

@@ -76,6 +76,25 @@ confirm() { # eine Frage; mit --yes und im Trockenlauf ohne Rückfrage
 
 dienst_da() { docker service inspect "$1" >/dev/null 2>&1; }
 
+# Swarm schreibt während eines laufenden Updates selbst am Dienst; trifft eine Änderung dazwischen, lehnt Docker sie mit
+# „update out of sequence“ ab. Der Befehl liest den Dienst neu, ein neuer Versuch genügt.
+wiederholt() { # docker-Befehl...
+  local versuch aus
+  [[ $DRY == 1 ]] && { trocken "$*"; return 0; }
+  for versuch in 1 2 3 4 5; do
+    if aus="$("$@" 2>&1)"; then [[ -z "$aus" ]] || printf '%s\n' "$aus"; return 0; fi
+    [[ "$aus" == *"update out of sequence"* && $versuch -lt 5 ]] || break
+    echo "    Swarm ändert den Dienst gerade selbst, neuer Versuch ($versuch/4) in ${versuch}0 Sekunden"
+    sleep "${NEWSLETTER_WARTEN:-${versuch}0}"
+  done
+  printf '%s\n' "$aus" >&2
+  return 1
+}
+ausrollen_fehlt() { # nach gescheitertem stack deploy: was gilt und was zu tun ist
+  fail "Ausrollen nicht abgeschlossen (Meldung von Docker oben). Nicht geänderte Dienste laufen mit den bisherigen Werten weiter." \
+    "In einer Minute erneut ausführen: $0 --redeploy; bleibt es dabei: docker service ps ${STACK}_app"
+}
+
 wait_ready() { # bis alle Repliken mit dem Ziel-Abbild laufen und gesund sind (Healthcheck prüft /ready)
   [[ $DRY == 1 ]] && { trocken "warten, bis ${STACK}_app alle Repliken mit dem neuen Abbild bereit meldet"; return; }
   local soll state tasks n bereit
@@ -228,7 +247,7 @@ verbindung_geaendert() { # weicht die Datenbank der laufenden App von .env ab?
 }
 
 deploy_stack() {
-  run docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK"
+  wiederholt docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK" || ausrollen_fehlt
   step "Bereitschaft prüfen (/ready über den Healthcheck)"
   wait_ready
 }
@@ -236,11 +255,12 @@ deploy_stack() {
 migrieren() { # Einmal-Job mit dem Abbild aus NEWSLETTER_IMAGE_TAG
   step "Migrationsjob ${STACK}_migrate mit $1 (DB-Sperre)"
   if [[ $DRY == 1 ]]; then echo "    [trocken] ${STACK}_migrate einmal laufen lassen und auf Abschluss warten"; return; fi
-  docker service scale --detach "${STACK}_migrate=0" >/dev/null
+  wiederholt docker service scale --detach "${STACK}_migrate=0" >/dev/null || fail "Migrationsjob ${STACK}_migrate nicht angehalten, nichts migriert: erneut ausführen"
   local s="" vorher VERBINDUNG
   vorher="$(docker service ps -q "${STACK}_migrate")"
   verbindung_args
-  docker service update --detach --force --image "$IMAGE:$1" --replicas 1 "${VERBINDUNG[@]}" "${STACK}_migrate" >/dev/null
+  wiederholt docker service update --detach --force --image "$IMAGE:$1" --replicas 1 "${VERBINDUNG[@]}" "${STACK}_migrate" >/dev/null ||
+    fail "Migrationsjob ${STACK}_migrate nicht gestartet (Meldung von Docker oben), nichts migriert: erneut ausführen"
   for _ in $(seq 1 120); do
     # nur Tasks dieses Laufs: ein altes „Complete“ darf eine neue Verbindung nicht bestätigen
     s="$(docker service ps --format '{{.ID}} {{.CurrentState}}' "${STACK}_migrate" |
@@ -252,7 +272,7 @@ migrieren() { # Einmal-Job mit dem Abbild aus NEWSLETTER_IMAGE_TAG
     sleep 5
   done
   [[ "$s" == Complete* ]] || fail "Migration nicht abgeschlossen ($s): docker service logs ${STACK}_migrate"
-  docker service scale --detach "${STACK}_migrate=0" >/dev/null
+  wiederholt docker service scale --detach "${STACK}_migrate=0" >/dev/null || warn "${STACK}_migrate nicht auf 0 gesetzt (der Job ist fertig)"
   echo "    Migration abgeschlossen"
 }
 
@@ -273,7 +293,7 @@ if [[ $REDEPLOY == 1 ]]; then
   if verbindung_geaendert; then migrieren "$CUR"; fi
   alt_vorlage="$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")"
   alt_tasks="$(docker service ps --filter desired-state=running -q "${STACK}_app" | sort)"
-  run docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK"
+  wiederholt docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK" || ausrollen_fehlt
   if [[ "$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")" != "$alt_vorlage" ]]; then
     step "Warten, bis alle Repliken mit den neuen Werten laufen"
     for _ in $(seq 1 120); do
@@ -363,7 +383,8 @@ export NEWSLETTER_IMAGE_TAG="$TAG"
 if [[ $DRY == 0 ]] && ! dienst_da "${STACK}_migrate"; then
   # Erstinstallation: Dienste und Netz anlegen; die App meldet bis zur Migration nicht bereit.
   step "Erstinstallation: Stack $STACK anlegen"
-  docker stack deploy --detach=true --with-registry-auth "${STACK_DATEIEN[@]}" "$STACK"
+  wiederholt docker stack deploy --detach=true --with-registry-auth "${STACK_DATEIEN[@]}" "$STACK" ||
+    fail "Stack nicht angelegt (Meldung von Docker oben): beheben, dann erneut ausführen"
 fi
 # Scheitert die Migration, zeigt .env wieder den laufenden Stand: der nächste Lauf wiederholt das Update.
 if ! (migrieren "$TAG"); then
