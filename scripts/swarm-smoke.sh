@@ -65,7 +65,7 @@ MAILPIT=http://$(docker port "$C" 8025/tcp | head -1)
 # Der Port des Newsletters im Wegwerf-Swarm (Standard NEWSLETTER_SWARM_PORT), so wie ihn der TLS-Proxy erreicht.
 APP=http://$(docker port "$C" 38090/tcp | head -1)
 for _ in $(seq 1 120); do DOCKER_HOST=tcp://$DOCKER_PORT docker info >/dev/null 2>&1 && break; sleep 0.5; done
-for bild in "$ABBILD" mariadb:11 axllent/mailpit:latest "$HELFER" "$REPO:sha-$ALT_REF"; do
+for bild in "$ABBILD" mariadb:11 mariadb:12.3 axllent/mailpit:latest "$HELFER" "$REPO:sha-$ALT_REF"; do
   docker image inspect "$bild" >/dev/null 2>&1 || docker pull -q --platform "linux/$ARCH" "$bild" >/dev/null
   { docker save --platform "linux/$ARCH" "$bild" 2>/dev/null || docker save "$bild"; } |
     DOCKER_HOST=tcp://$DOCKER_PORT docker load -q >/dev/null ||
@@ -86,7 +86,7 @@ for _ in $(seq 1 120); do
   [[ "$(docker service ls --filter name=newsletter-test_db --format '{{.Replicas}}')" == "1/1" ]] && break
   sleep 2
 done
-[[ "$(docker service ls --filter name=newsletter-test_db --format '{{.Replicas}}')" == "1/1" ]] || fehler "Test-MariaDB startet nicht"
+[[ "$(docker service ls --filter name=newsletter-test_db --format '{{.Replicas}}')" == "1/1" ]] || { docker service ps --no-trunc newsletter-test_db; docker service logs --tail 20 newsletter-test_db; fehler "Test-MariaDB startet nicht"; }
 for _ in $(seq 1 60); do curl -fs "$MAILPIT/api/v1/info" >/dev/null && break; sleep 1; done
 curl -fs "$MAILPIT/api/v1/info" >/dev/null || fehler "Mailpit nicht erreichbar"
 log "Test-MariaDB und Mailpit laufen (eigener Stack newsletter-test)"
@@ -120,6 +120,16 @@ log "1. Trockenlauf der Erstinstallation (setup.sh --dry-run)"
 [[ ! -e "$TMP/sicherungen" ]] || fehler "Trockenlauf hat gesichert"
 log "Trockenlauf ändert nichts"
 
+log "1b. Erstinstallation mit falschem DB-Passwort: die Verbindungsprüfung hält vor dem Anlegen an"
+printf 'falsches-smoke-passwort\n' >"$TMP/db-pw-falsch"
+FALSCH=("${SETUP[@]/%$TMP\/db-pw/$TMP\/db-pw-falsch}")
+"${FALSCH[@]}" >"$TMP/setup-falsch.out" 2>&1 && fehler "setup.sh lief mit falschem Passwort durch"
+cat "$TMP/setup-falsch.out"
+grep -q 'Anmeldung fehlgeschlagen' "$TMP/setup-falsch.out" || fehler "keine Meldung zur Anmeldung"
+! grep -q 'falsches-smoke-passwort' "$TMP/setup-falsch.out" || fehler "Passwort sichtbar"
+[[ ! -e "$P/.env" && -z "$(docker secret ls -q)" ]] || fehler "trotz falschem Passwort etwas angelegt"
+log "falsches Passwort: Abbruch, keine .env, keine Secrets"
+
 log "2. Erstinstallation $TAG_A (setup.sh --yes)"
 "${SETUP[@]}" --admin-email chef@example.test --admin-name Chef | tee "$TMP/setup.out" ||
   fehler "Erstinstallation scheitert"
@@ -128,6 +138,7 @@ log "2. Erstinstallation $TAG_A (setup.sh --yes)"
 neu=$(comm -13 <(echo "$NETZE_VORHER") <(docker network ls --format '{{.Name}}' | sort) |
   grep -v -x -e "${STACK}_intern" -e newsletter-test_default -e docker_gwbridge || true)
 [[ -z "$neu" ]] || fehler "unerwartete Netze: $neu"
+grep -q 'Anmeldung erfolgreich' "$TMP/setup.out" || fehler "setup.sh hat die Datenbank nicht geprüft"
 grep -qF "127.0.0.1:38090" "$TMP/setup.out" || fehler "setup.sh nennt das Ziel des TLS-Proxys nicht"
 [[ "$(stat -c %a "$P/.env" 2>/dev/null || stat -f %Lp "$P/.env")" == 600 ]] || fehler ".env nicht mit Modus 600 angelegt"
 grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env ohne NEWSLETTER_IMAGE_TAG=$TAG_A"
@@ -284,4 +295,13 @@ bereit || fehler "mit neuem Benutzer nicht bereit"
 docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
   grep -qx DB_USER=nl2 || fehler "App nutzt nicht den neuen Benutzer"
 log "Datenbank per settings.sh geändert, App bereit"
+for i in 1 2 3 4 5; do # DB-Änderung und Ausrollen direkt hintereinander (Abnahme: „update out of sequence“)
+  sleep 1
+  "$S2" --secret-file "DB_PASSWORD=$TMP/pw-neu" >/dev/null || fehler "settings.sh speichert nicht"
+  "$U2" --redeploy --yes >"$TMP/mehrfach.out" 2>&1 || { cat "$TMP/mehrfach.out"; fehler "--redeploy Nr. $i scheitert"; }
+  grep -h 'neuer Versuch' "$TMP/mehrfach.out" || true
+  "$U2" --redeploy --yes >"$TMP/mehrfach.out" 2>&1 || { cat "$TMP/mehrfach.out"; fehler "--redeploy ohne Änderung Nr. $i scheitert"; }
+done
+bereit || fehler "nach wiederholtem Ausrollen nicht bereit"
+log "5x DB-Änderung mit je zwei Ausrollen hintereinander: alle grün, App bereit"
 log "SMOKE GRÜN ($ARCH)"

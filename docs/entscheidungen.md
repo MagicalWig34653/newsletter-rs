@@ -341,3 +341,14 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   der öffentlichen Anmeldung würde das Verbessern eines Tippfehlers blockieren.
 - **Entscheidung:** „Unzustellbar“ zählt nur Sendungen seit der letzten Bestätigung.
 - **Grund:** Sonst bliebe die neue Adresse als unzustellbar markiert, bis der nächste Newsletter rausgeht.
+
+## 2026-12-08 – Einrichtung und Ausrollen: Nachbesserung zur Abnahme (Karte 6A89D576)
+
+- **Entscheidung:** Der Datenbank-Teil von `setup.sh` ist der von Todolino (`origin/deploy`): Host, Port, Name,
+  Benutzer, Secret-Name, `select 1` in `mariadb:12.3` vor dem Anlegen, „Trotzdem fortfahren?“, `--skip-checks`, ein
+  vorhandenes Datenbank-Secret bleibt. Nicht übernommen ist `CHECK_NETWORK`: Der Newsletter-Stack hängt an keinem
+  fremden Netz, die Angabe hätte keine Wirkung.
+- **Grund:** Vorlagenregel (Lino, 8.12.); ein falsches Passwort fiel erst im Migrationsjob auf.
+- **Entscheidung:** `update.sh` wiederholt `docker stack deploy` und die Aufrufe am Migrationsjob nur bei „update out
+  of sequence“, höchstens fünfmal; jeder andere Fehler bricht sofort ab und nennt den nächsten Befehl.
+- **Grund:** Swarm schreibt während eines Updates selbst am Dienst; ein neuer Versuch liest den Stand neu.

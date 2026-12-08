@@ -408,6 +408,11 @@ case "$1 ${2:-}" in
   "secret create") cat > "$STUB_DIR/secret.$3" ;;
   "service logs") printf '%s\n' "${STUB_UMSTELLUNG:-}" ;;
   "image inspect") exit 0 ;;
+  "stack deploy"|"service update")
+    n=$(cat "$STUB_DIR/seq.$2" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_DIR/seq.$2"
+    if [ "$2" = "${STUB_SEQ_BEI:-}" ] && [ "$n" -le "${STUB_SEQ:-0}" ]; then
+      echo "failed to update service newsletter_app: Error response from daemon: rpc error: code = Unknown desc = ${STUB_SEQ_TEXT:-update out of sequence}" >&2; exit 1
+    fi ;;
   "create "*) case "$2" in *sha-aaaaaaa) echo cid-alt ;; *) echo cid ;; esac ;;
   "cp cid:"*) tar -c -f - -C "$STUB_DIR/cl" CHANGELOG.md ;;
   "cp cid-alt:"*) tar -c -f - -C "$STUB_DIR/cl-alt" CHANGELOG.md ;;
@@ -450,6 +455,29 @@ pruefe "  mit NEWSLETTER_FARBE=an Farbcodes" bash -c 'grep -q "$(printf "\033\["
 pruefe "  Breaking rot" bash -c 'grep -q "$(printf "\033\[31m\033\[1m")    *\|$(printf "\033\[31m")" "$1" && grep "Das Mail-Format" "$1" | grep -q "$(printf "\033\[31m")"' _ "$WORK/update-farbe.out"
 pruefe "  Handgriffe gelb" bash -c 'grep "NEWSLETTER_BEISPIEL" "$1" | grep -q "$(printf "\033\[33m")"' _ "$WORK/update-farbe.out"
 pruefe "  Neues grün" bash -c 'grep "Beispieländerung" "$1" | grep -q "$(printf "\033\[32m")"' _ "$WORK/update-farbe.out"
+
+echo "== update.sh: Ausrollen bei 'update out of sequence'"
+seq_lauf() { # Befehlsteil Anzahl Datei Argumente... ; Stand sha-aaaaaaa, Datenbank geändert (Migrationsjob läuft mit)
+  local bei="$1" n="$2" aus="$3"; shift 3
+  cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+  rm -f "$STUB_DIR"/seq.*; : > "$STUB_LOG"
+  STUB_SEQ_BEI="$bei" STUB_SEQ="$n" NEWSLETTER_WARTEN=0 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" "$@" --yes > "$aus" 2>&1 </dev/null
+}
+STUB_TAG=sha-aaaaaaa seq_lauf deploy 2 "$WORK/seq.out" --redeploy; rc=$?
+pruefe "--redeploy: zweimal 'out of sequence', dritter Versuch geht durch" gleich "$rc" 0
+pruefe "  dreimal stack deploy" gleich "$(grep -c '^docker stack deploy' "$STUB_LOG")" 3
+pruefe "  sagt, dass es wiederholt" enthaelt "$WORK/seq.out" "neuer Versuch"
+STUB_TAG=sha-aaaaaaa seq_lauf update 1 "$WORK/seq-mig.out" --redeploy; rc=$?
+pruefe "--redeploy: auch der Migrationsjob wird wiederholt" gleich "$rc" 0
+STUB_TAG=sha-aaaaaaa seq_lauf deploy 99 "$WORK/seq-immer.out" --redeploy; rc=$?
+pruefe "--redeploy: bleibt es dabei, Abbruch" nicht gleich "$rc" 0
+pruefe "  sagt, was gilt und was zu tun ist" bash -c 'grep -q "bisherigen Werten" "$1" && grep -q "update.sh --redeploy" "$1"' _ "$WORK/seq-immer.out"
+pruefe "  höchstens fünf Versuche" gleich "$(grep -c '^docker stack deploy' "$STUB_LOG")" 5
+STUB_SEQ_TEXT="secret not found" STUB_TAG=sha-aaaaaaa seq_lauf deploy 99 "$WORK/seq-anders.out" --redeploy; rc=$?
+pruefe "--redeploy: anderer Fehler wird nicht wiederholt, aber erklärt" bash -c '[ "$1" != 0 ] && grep -q "secret not found" "$2" && grep -q "update.sh --redeploy" "$2" && [ "$(grep -c "^docker stack deploy" "$3")" = 1 ]' _ "$rc" "$WORK/seq-anders.out" "$STUB_LOG"
+seq_lauf deploy 99 "$WORK/seq-up.out" --tag sha-bbbbbbb --skip-backup; rc=$?
+pruefe "Update: scheitert das Ausrollen nach der Migration, nennt es --redeploy" bash -c '[ "$1" != 0 ] && grep -q "update.sh --redeploy" "$2"' _ "$rc" "$WORK/seq-up.out"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
 # Dialog: die Liste steht im selben (einzigen) Bestätigungsdialog, nicht davor
 cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
 rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '0|\n' > "$STUB_DIR/wt.skript"
@@ -634,12 +662,72 @@ esac
 exit 0
 EOF2
 rm -f "$STUB_DIR"/secret.*; : > "$STUB_LOG"
-printf 'newsletter.example.test\ndb.example.test\ndbpw\n\nj\n' | NEWSLETTER_UI=zeile "$B" "$FQ/deploy/swarm/setup.sh" --no-deploy > "$WORK/fragen.out" 2>&1; rc=$?
+printf 'newsletter.example.test\ndb.example.test\n\n\n\n\ndbpw\n\nj\nj\n' | NEWSLETTER_UI=zeile "$B" "$FQ/deploy/swarm/setup.sh" --no-deploy > "$WORK/fragen.out" 2>&1; rc=$?
 pruefe "Fragen im Zeilenmodus (3 Themen, Verwalter leer): Exit 0" gleich "$rc" 0
 pruefe "  fragt weder Absender noch Postausgang" nicht grep -qi 'Absendername\|Absenderadresse\|Postausgang (SMTP' "$WORK/fragen.out"
 pruefe "  Adresse bekommt https://" wert_ist "$FQ/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
 pruefe "  Datenbank-Secret mit dem Passwort" gleich "$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)" dbpw
 pruefe "  Schlüssel-Secret angelegt (32 Byte), kein SMTP-Secret" bash -c '[ "$(openssl base64 -d -A < "$1/secret.newsletter_encryption_key" | wc -c | tr -d " ")" = 32 ] && [ ! -e "$1/secret.newsletter_smtp_pass" ]' _ "$STUB_DIR"
+# Datenbank wie Todolino: Port, Name, Benutzer und Secret-Name werden abgefragt, vor dem Anlegen 'select 1'.
+cat > "$WORK/bin/docker" <<'EOF2'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "$STUB_LOG"
+case "$1 ${2:-}" in
+  "info --format") echo true ;;
+  "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
+  "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
+  "run --rm") [ -z "${STUB_DB_FEHLER:-}" ] || exit 1; printf '%s' "${MYSQL_PWD:-}" > "$STUB_DIR/mysql_pwd" ;;
+  "compose version") echo v2 ;;
+esac
+exit 0
+EOF2
+db_lauf() { # Name -> neuer Projektordner DB, Log und Secrets leer
+  DB="$WORK/db-$1"; projekt "$DB"; rm -f "$STUB_DIR"/secret.* "$STUB_DIR/mysql_pwd"; : > "$STUB_LOG"
+}
+db_setup() { "$B" "$DB/deploy/swarm/setup.sh" --yes --domain newsletter.example.test --db-host db.example.test --no-deploy "$@" </dev/null; }
+
+db_lauf fragen
+printf 'newsletter.example.test\ndb.example.test\n3307\nnl_db\nnl_user\nmein_db_secret\ndbpw\n\nj\nj\n' |
+  NEWSLETTER_UI=zeile "$B" "$DB/deploy/swarm/setup.sh" --no-deploy > "$WORK/db-fragen.out" 2>&1; rc=$?
+pruefe "Datenbank abgefragt (Port, Name, Benutzer, Secret-Name): Exit 0" gleich "$rc" 0
+for kv in DB_PORT=3307 DB_NAME=nl_db DB_USER=nl_user DB_PASSWORD_SECRET=mein_db_secret; do
+  pruefe "  .env: $kv" wert_ist "$DB/.env" "${kv%%=*}" "${kv#*=}"
+done
+pruefe "  Passwort im genannten Secret" gleich "$(cat "$STUB_DIR/secret.mein_db_secret" 2>/dev/null)" dbpw
+pruefe "  'select 1' im Wegwerf-Container mit diesen Angaben" \
+  grep -qE 'docker run --rm .*mariadb:12\.3 mariadb .*-h db\.example\.test -P 3307 -u nl_user -N -e select 1 nl_db' "$STUB_LOG"
+pruefe "  Passwort an die Prüfung über MYSQL_PWD, nie als Argument" bash -c '[ "$(cat "$1")" = dbpw ] && ! grep -q dbpw "$2"' _ "$STUB_DIR/mysql_pwd" "$STUB_LOG"
+pruefe "  Prüfung vor dem ersten Anlegen" bash -c '[ "$(grep -nm1 "^docker run" "$1" | cut -d: -f1)" -lt "$(grep -nm1 "secret create" "$1" | cut -d: -f1)" ]' _ "$STUB_LOG"
+pruefe "  meldet die Anmeldung" enthaelt "$WORK/db-fragen.out" "Anmeldung erfolgreich"
+
+db_lauf falsch
+STUB_DB_FEHLER=1 db_setup --db-password-file "$WORK/db-pw" > "$WORK/db-falsch.out" 2>&1; rc=$?
+pruefe "falsches Passwort mit --yes: bricht ab" nicht gleich "$rc" 0
+pruefe "  nennt die Ursachen und --skip-checks" bash -c 'grep -q "Anmeldung fehlgeschlagen" "$1" && grep -q -- "--skip-checks" "$1"' _ "$WORK/db-falsch.out"
+pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1" ] && ! grep -q "secret create" "$2"' _ "$DB/.env" "$STUB_LOG"
+
+db_lauf ueberspringen
+STUB_DB_FEHLER=1 db_setup --db-password-file "$WORK/db-pw" --skip-checks > "$WORK/db-skip.out" 2>&1; rc=$?
+pruefe "--skip-checks: Exit 0 ohne Prüf-Container" bash -c '[ "$1" = 0 ] && ! grep -q "^docker run" "$2"' _ "$rc" "$STUB_LOG"
+
+db_lauf trotzdem
+printf 'newsletter.example.test\ndb.example.test\n\n\n\n\ndbpw\n\nj\nn\n' |
+  STUB_DB_FEHLER=1 NEWSLETTER_UI=zeile "$B" "$DB/deploy/swarm/setup.sh" --no-deploy > "$WORK/db-nein.out" 2>&1; rc=$?
+pruefe "falsches Passwort im Dialog: 'Trotzdem fortfahren?' nein bricht ab" \
+  bash -c '[ "$1" != 0 ] && grep -q "Trotzdem fortfahren" "$2" && [ ! -e "$3" ]' _ "$rc" "$WORK/db-nein.out" "$DB/.env"
+
+db_lauf vorhanden
+STUB_SECRETS=newsletter_db_password db_setup > "$WORK/db-da.out" 2>&1; rc=$?
+pruefe "vorhandenes DB-Secret bleibt (wie Todolino): Exit 0" gleich "$rc" 0
+pruefe "  sagt es und überspringt den Anmeldetest ohne Passwort" bash -c 'grep -q "bleibt unverändert" "$1" && grep -q "Anmeldetest übersprungen" "$1" && ! grep -q "secret create newsletter_db_password" "$2"' _ "$WORK/db-da.out" "$STUB_LOG"
+
+db_lauf name
+db_setup --db-password-file "$WORK/db-pw" --db-password-secret eigenes_secret > "$WORK/db-name.out" 2>&1; rc=$?
+pruefe "--db-password-secret: Secret und .env" bash -c '[ "$1" = 0 ] && [ -e "$2/secret.eigenes_secret" ] && grep -qx DB_PASSWORD_SECRET=eigenes_secret "$3"' _ "$rc" "$STUB_DIR" "$DB/.env"
+
+pruefe "setup.sh: der Datenbank-Schritt erwähnt kein TLS" \
+  bash -c '! sed -n "/Schritt Datenbank/,/einr_verwalter/p" "$1" | grep -q TLS && grep -q "Schritt Datenbank" "$1"' _ "$QUELLE/deploy/swarm/setup.sh"
+
 # Nicht interaktiv: bisherige Optionen bleiben, --domain neu; ohne Terminal und ohne --yes bricht es ab.
 NF="$WORK/ohne-tty"; projekt "$NF"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
 "$B" "$NF/deploy/swarm/setup.sh" "$@" --no-deploy > "$WORK/ohne-tty.out" 2>&1 </dev/null; rc=$?
