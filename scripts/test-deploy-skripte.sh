@@ -82,9 +82,9 @@ pruefe "jede Variable der Vorlage steht in config-registry.tsv" \
            done' _ "$P"
 pruefe "jede Zeile der Tabelle hat 11 Spalten" \
   awk -F'\t' '!/^#/ && NF && NF != 11 { bad = 1 } END { exit bad }' "$P/deploy/swarm/config-registry.tsv"
-pruefe "Tabelle kennt nur Variablen der Vorlage (außer DATABASE_URL)" \
+pruefe "Tabelle kennt nur Variablen der Vorlage (außer DATABASE_URL, DB_PASSWORD)" \
   bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1/deploy/swarm/config-registry.tsv"); do
-             [ "$k" = DATABASE_URL ] || grep -q "^$k=" "$1/.env.example" || { echo "$k"; exit 1; }
+             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || grep -q "^$k=" "$1/.env.example" || { echo "$k"; exit 1; }
            done' _ "$P"
 
 echo "== settings.sh --set"
@@ -235,8 +235,11 @@ pruefe "  Anmeldetext der Vorlage bleibt" wert_ist "$I/.env" NEWSLETTER_SIGNUP_I
 pruefe "  kein Passwort in der .env" bash -c '! grep -q "p@ss\|p%40ss\|mysql://" "$1"' _ "$I/.env"
 pruefe "  kein Passwort in der Ausgabe" bash -c '! grep -q "p@ss\|p%40ss" "$1"' _ "$WORK/install.out"
 pruefe "  settings.sh --check: neue .env in Ordnung" "$B" "$I/deploy/swarm/settings.sh" --env "$I/.env" --check
-pruefe "  Secret newsletter_database_url (Passwort URL-kodiert, TLS)" gleich "$(cat "$STUB_DIR/secret.newsletter_database_url" 2>/dev/null)" \
-  'mysql://newsletter:p%40ss%20wort%2F1@db.example.test:3306/newsletter?ssl-mode=required'
+pruefe "  Secret newsletter_db_password: nur das Passwort" gleich "$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)" 'p@ss wort/1'
+pruefe "  kein Secret mit der ganzen Datenbank-Adresse" nicht test -e "$STUB_DIR/secret.newsletter_database_url"
+for kv in DB_HOST=db.example.test DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter; do
+  pruefe "  .env: $kv" wert_ist "$I/.env" "${kv%%=*}" "${kv#*=}"
+done
 pruefe "  Secret newsletter_encryption_key: neu erzeugt, 32 Byte Base64" zweiunddreissig "$STUB_DIR/secret.newsletter_encryption_key"
 pruefe "  Schlüssel nie in .env oder Ausgabe" bash -c 'k="$(cat "$1")"; ! grep -qF -- "$k" "$2" "$3" "$4"' _ "$STUB_DIR/secret.newsletter_encryption_key" "$I/.env" "$WORK/install.out" "$STUB_LOG"
 pruefe "  kein Secret newsletter_smtp_pass mehr" nicht test -e "$STUB_DIR/secret.newsletter_smtp_pass"
@@ -298,11 +301,11 @@ pruefe "  keine .env" nicht test -e "$M/.env"
 
 # Nur Pflichtangaben; vorhandener Schlüssel aus einer Datei (z. B. Umzug auf einen neuen Swarm).
 O="$WORK/minimal"; projekt "$O"; cp "$I/deploy/swarm/update.sh" "$O/deploy/swarm/update.sh"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
-"$B" "$O/deploy/swarm/setup.sh" --yes --public-url http://newsletter.example.test --db-host db.example.test --db-tls aus \
+"$B" "$O/deploy/swarm/setup.sh" --yes --public-url http://newsletter.example.test --db-host db.example.test \
   --db-password-file "$WORK/db-pw" --encryption-key-file "$WORK/enc-key" --no-deploy > "$WORK/ohne.out" 2>&1 </dev/null; rc=$?
 pruefe "nur Pflichtangaben, --no-deploy: Exit 0" gleich "$rc" 0
 pruefe "  Schlüssel aus der Datei übernommen" gleich "$(cat "$STUB_DIR/secret.newsletter_encryption_key" 2>/dev/null)" 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY='
-pruefe "  DB ohne TLS" gleich "$(cat "$STUB_DIR/secret.newsletter_database_url" 2>/dev/null)" 'mysql://newsletter:p%40ss%20wort%2F1@db.example.test:3306/newsletter'
+pruefe "  Passwort-Secret aus der Datei" gleich "$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)" 'p@ss wort/1'
 pruefe "  nicht ausgerollt" nicht grep -q '^update.sh' "$STUB_LOG"
 pruefe "  ohne --port: Standard-Port 38090" wert_ist "$O/.env" NEWSLETTER_SWARM_PORT 38090
 pruefe "  ohne Website-Anbindung: Secret website_key leer (aus)" \
@@ -401,6 +404,9 @@ cat > "$BIN2/docker" <<'EOF'
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
   "info --format") echo true ;;
+  "secret inspect") [ -n "${STUB_SECRETS:-}" ] || exit 0; for s in $STUB_SECRETS; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
+  "secret create") cat > "$STUB_DIR/secret.$3" ;;
+  "service logs") printf '%s\n' "${STUB_UMSTELLUNG:-}" ;;
   "image inspect") exit 0 ;;
   "create "*) case "$2" in *sha-aaaaaaa) echo cid-alt ;; *) echo cid ;; esac ;;
   "cp cid:"*) tar -c -f - -C "$STUB_DIR/cl" CHANGELOG.md ;;
@@ -415,6 +421,8 @@ case "$1 ${2:-}" in
   "service ps")
     case "$*" in
       *Image*) echo "ghcr.io/example/newsletter:${STUB_TAG:-sha-bbbbbbb}|Running 2 seconds ago" ;;
+      *" -q "*) echo t-alt ;;
+      *'{{.ID}}'*) echo "t-neu ${STUB_MIGRATION:-Complete 1 second ago}" ;;
       *) echo "Complete 1 second ago" ;;
     esac ;;
 esac
@@ -472,6 +480,54 @@ printf 'NEWSLETTER_BACKUP_COMMAND='"'"'echo gesichert'"'"'\n' >> "$U/.env"
 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --yes > "$WORK/update-yes.out" 2>&1 </dev/null; rc=$?
 pruefe "update --yes mit Backup-Befehl ohne Eingabe: Exit 0" gleich "$rc" 0
 pruefe "  Backup-Befehl lief" enthaelt "$WORK/update-yes.out" "gesichert"
+
+# ---------------------------------------------------------------- Bestand: ganze Adresse als Secret
+echo "== update.sh: Umstellung vom Datenbank-Adress-Secret"
+UMST=$'WERT DB_HOST db.example.test\nWERT DB_PORT 3307\nWERT DB_NAME news\nWERT DB_USER nl\nWERT DATABASE_URL_SECRET newsletter_database_url_ohne_tls\nFERTIG'
+bestand() { # .env wie vor der Umstellung: keine DB_*-Zeilen
+  grep -v '^DB_\|_SECRET=' "$WORK/env-install" > "$U/.env"
+  printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\nNEWSLETTER_IMAGE_TAG_PREVIOUS=sha-0000000\n' >> "$U/.env"
+  : > "$STUB_LOG"
+}
+up() { STUB_SECRETS="newsletter_database_url newsletter_encryption_key" PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup --yes </dev/null; }
+bestand; STUB_UMSTELLUNG="$UMST" up > "$WORK/umst.out" 2>&1; rc=$?
+pruefe "Bestand: update.sh stellt selbst um, Exit 0" gleich "$rc" 0
+for kv in DB_HOST=db.example.test DB_PORT=3307 DB_NAME=news DB_USER=nl DB_PASSWORD_SECRET=newsletter_db_password DATABASE_URL_SECRET=newsletter_database_url_ohne_tls; do
+  pruefe "  .env: $kv" wert_ist "$U/.env" "${kv%%=*}" "${kv#*=}"
+done
+pruefe "  Stack mit dem Zusatz für den Rückweg" bash -c 'grep -q "stack deploy.*stack.database-url.yaml" "$1"' _ "$STUB_LOG"
+pruefe "  Migrationsjob bekommt die neue Verbindung" bash -c 'grep -q "service update.*DB_HOST=db.example.test.*source=newsletter_db_password,target=db_password" "$1"' _ "$STUB_LOG"
+pruefe "  Einmal-Dienst wieder entfernt" bash -c 'grep -q "service rm newsletter_db_umstellung" "$1"' _ "$STUB_LOG"
+bestand; STUB_UMSTELLUNG='FEHLER die alte Adresse hat kein Passwort' up > "$WORK/umst-f.out" 2>&1; rc=$?
+pruefe "Umstellung scheitert: bricht ab" nicht gleich "$rc" 0
+pruefe "  nennt den Grund" enthaelt "$WORK/umst-f.out" "kein Passwort"
+pruefe "  kein Ausrollen, kein Migrationsjob" nicht grep -q 'stack deploy\|service update' "$STUB_LOG"
+pruefe "  .env unverändert beim Tag, ohne DB_HOST" bash -c 'grep -qx "NEWSLETTER_IMAGE_TAG=sha-aaaaaaa" "$1" && ! grep -q "^DB_HOST=." "$1"' _ "$U/.env"
+bestand; STUB_UMSTELLUNG="$UMST" STUB_MIGRATION="Failed 1 second ago" up > "$WORK/mig-f.out" 2>&1; rc=$?
+pruefe "Migration scheitert: bricht ab" nicht gleich "$rc" 0
+pruefe "  App nicht angefasst" nicht grep -q 'stack deploy' "$STUB_LOG"
+pruefe "  .env nennt wieder den laufenden Stand" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG sha-aaaaaaa
+pruefe "  und den alten Vorgänger" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG_PREVIOUS sha-0000000
+: > "$STUB_LOG"; up > "$WORK/mig-2.out" 2>&1; rc=$?
+pruefe "zweiter Lauf führt es zu Ende (ohne erneute Umstellung)" bash -c '[ "$1" = 0 ] && ! grep -q "service create" "$2" && grep -q "stack deploy" "$2"' _ "$rc" "$STUB_LOG"
+
+# ---------------------------------------------------------------- settings.sh: Datenbank und Geheimnisse
+echo "== settings.sh: Datenbank und Geheimnisse"
+sett() { PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/settings.sh" --env "$U/.env" "$@" </dev/null; }
+rm -f "$STUB_DIR"/secret.*
+: > "$STUB_LOG"
+sett --set DB_HOST=db2.example.test --set DB_PORT=3310 --set DB_NAME=news2 --set DB_USER=nl2 > "$WORK/set-db.out" 2>&1; rc=$?
+pruefe "--set Host, Port, Name, Benutzer: Exit 0" gleich "$rc" 0
+pruefe "  gespeichert" bash -c 'grep -qx DB_HOST=db2.example.test "$1" && grep -qx DB_PORT=3310 "$1" && grep -qx DB_NAME=news2 "$1" && grep -qx DB_USER=nl2 "$1"' _ "$U/.env"
+printf 'neu geheim/1\n' > "$WORK/neues-pw"
+sett --secret-file "DB_PASSWORD=$WORK/neues-pw" > "$WORK/set-pw.out" 2>&1; rc=$?
+neu_name="$(sed -n 's/^DB_PASSWORD_SECRET=//p' "$U/.env")"
+pruefe "--secret-file DB_PASSWORD: Exit 0, neues Secret in .env" bash -c '[ "$1" = 0 ] && [[ $2 == newsletter_db_password_* ]]' _ "$rc" "$neu_name"
+pruefe "  Wert im Secret" gleich "$(cat "$STUB_DIR/secret.$neu_name" 2>/dev/null)" 'neu geheim/1'
+pruefe "  Wert nie in Ausgabe, .env oder docker-Argumenten" nicht grep -q 'neu geheim' "$WORK/set-pw.out" "$U/.env" "$STUB_LOG"
+sett --secret-file "NEWSLETTER_ENCRYPTION_KEY=$WORK/enc-key-kurz" > "$WORK/set-enc.out" 2>&1; rc=$?
+pruefe "  zu kurzer Schlüssel wird abgelehnt" nicht gleich "$rc" 0
+pruefe "--set DB_PASSWORD bleibt verboten" bash -c '! "$1" "$2" --env "$3" --set DB_PASSWORD=x >/dev/null 2>&1' _ "$B" "$U/deploy/swarm/settings.sh" "$U/.env"
 
 # ---------------------------------------------------------------- Compose
 echo "== Compose-Skripte"
@@ -582,7 +638,7 @@ printf 'newsletter.example.test\ndb.example.test\ndbpw\n\nj\n' | NEWSLETTER_UI=z
 pruefe "Fragen im Zeilenmodus (3 Themen, Verwalter leer): Exit 0" gleich "$rc" 0
 pruefe "  fragt weder Absender noch Postausgang" nicht grep -qi 'Absendername\|Absenderadresse\|Postausgang (SMTP' "$WORK/fragen.out"
 pruefe "  Adresse bekommt https://" wert_ist "$FQ/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
-pruefe "  Datenbank-Secret mit dem Passwort" bash -c 'grep -q "dbpw@db.example.test" "$1"' _ "$STUB_DIR/secret.newsletter_database_url"
+pruefe "  Datenbank-Secret mit dem Passwort" gleich "$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)" dbpw
 pruefe "  Schlüssel-Secret angelegt (32 Byte), kein SMTP-Secret" bash -c '[ "$(openssl base64 -d -A < "$1/secret.newsletter_encryption_key" | wc -c | tr -d " ")" = 32 ] && [ ! -e "$1/secret.newsletter_smtp_pass" ]' _ "$STUB_DIR"
 # Nicht interaktiv: bisherige Optionen bleiben, --domain neu; ohne Terminal und ohne --yes bricht es ab.
 NF="$WORK/ohne-tty"; projekt "$NF"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*

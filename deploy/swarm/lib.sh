@@ -131,6 +131,13 @@ set_env() { # SCHLÜSSEL WERT: Zeile in ENV_FILE ersetzen oder anhängen (DRY=1:
 
 neuer_schluessel() { head -c 32 /dev/urandom | base64 | tr -d '\n'; } # Schlüssel der Mailserver-Passwörter
 
+secret_namen() { # Namen der Swarm-Secrets des Stacks (STACK): aus .env, sonst <STACK>_<Zweck>
+  export DB_PASSWORD_SECRET="${DB_PASSWORD_SECRET:-${STACK}_db_password}"
+  export ENCRYPTION_KEY_SECRET="${ENCRYPTION_KEY_SECRET:-${STACK}_encryption_key}"
+  export WEBSITE_KEY_SECRET="${WEBSITE_KEY_SECRET:-${STACK}_website_key}"
+  export TURNSTILE_SECRET_SECRET="${TURNSTILE_SECRET_SECRET:-${STACK}_turnstile_secret}"
+}
+
 neuester_tag() { # IMAGE -> TAG (sha-<kurz> des Builds hinter :latest)
   local rev
   docker pull -q "$1:latest" >/dev/null

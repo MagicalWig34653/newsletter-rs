@@ -84,8 +84,9 @@ pub struct Sending {
 
 /// Geheimnisse, die statt als Variable auch aus einer Datei kommen dürfen (`<NAME>_FILE`, z. B. ein
 /// Swarm-Secret unter `/run/secrets/…`).
-pub const GEHEIMNISSE: [&str; 5] = [
+pub const GEHEIMNISSE: [&str; 6] = [
     "DATABASE_URL",
+    "DB_PASSWORD",
     "SMTP_PASS",
     "NEWSLETTER_ENCRYPTION_KEY",
     "NEWSLETTER_WEBSITE_KEY",
@@ -105,6 +106,57 @@ pub fn geheimnis(get: &impl Fn(&str) -> Option<String>, k: &str) -> Result<Optio
             .map(|v| Some(v.trim_end_matches(['\r', '\n']).to_string()))
             .map_err(|e| format!("{k}_FILE {pfad:?} nicht lesbar: {e}")),
         (None, None) => Ok(None),
+    }
+}
+
+/// Verbindung aus `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` und `DB_PASSWORD` (Swarm: nur das Passwort ist ein
+/// Secret). Ohne `DB_HOST` gilt `DATABASE_URL`; mit `DB_HOST` bleibt eine zusätzlich eingebundene `DATABASE_URL`
+/// unbeachtet (sie hält beim Rückweg das Abbild von davor am Laufen).
+fn url_aus_teilen(get: &impl Fn(&str) -> Option<String>) -> Result<Option<String>, String> {
+    let wert = |k: &str| get(k).filter(|v| !v.trim().is_empty());
+    let Some(host) = wert("DB_HOST") else {
+        return Ok(None);
+    };
+    let passwort = wert("DB_PASSWORD").ok_or("DB_PASSWORD fehlt (oder DB_PASSWORD_FILE)")?;
+    let kodiert = |s: &str| {
+        s.bytes()
+            .map(|b| match b {
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                    (b as char).to_string()
+                }
+                _ => format!("%{b:02X}"),
+            })
+            .collect::<String>()
+    };
+    let host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host
+    };
+    Ok(Some(format!(
+        "mysql://{}:{}@{host}:{}/{}",
+        kodiert(&wert("DB_USER").unwrap_or_else(|| "newsletter".into())),
+        kodiert(&passwort),
+        wert("DB_PORT").unwrap_or_else(|| "3306".into()),
+        kodiert(&wert("DB_NAME").unwrap_or_else(|| "newsletter".into())),
+    )))
+}
+
+/// Datenbank-Verbindung für die Unterkommandos, die nur die Datenbank brauchen (`*_FILE` wie überall).
+pub fn datenbank_url(get: &impl Fn(&str) -> Option<String>) -> Result<String, String> {
+    let passwort = geheimnis(get, "DB_PASSWORD")?;
+    let teile = url_aus_teilen(&|k| {
+        if k == "DB_PASSWORD" {
+            passwort.clone()
+        } else {
+            get(k)
+        }
+    })?;
+    match teile {
+        Some(url) => Ok(url),
+        None => geheimnis(get, "DATABASE_URL")?.ok_or_else(|| {
+            "Datenbank fehlt: DB_HOST und DB_PASSWORD_FILE (oder DATABASE_URL)".into()
+        }),
     }
 }
 
@@ -295,7 +347,10 @@ impl Config {
                 })
             }
         };
-        let database_url = need("DATABASE_URL")?;
+        let database_url = match url_aus_teilen(&get)? {
+            Some(url) => url,
+            None => need("DATABASE_URL")?,
+        };
         let schluessel = crate::schluessel::Schluessel::aus_text(&need("NEWSLETTER_ENCRYPTION_KEY").map_err(
             |_| {
                 "NEWSLETTER_ENCRYPTION_KEY fehlt (oder NEWSLETTER_ENCRYPTION_KEY_FILE): Schlüssel für die Passwörter der \

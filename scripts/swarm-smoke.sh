@@ -14,6 +14,10 @@
 #   4. settings.sh --set (Überschrift mit Leerzeichen, zwei Repliken), update.sh --redeploy: neue Werte laufen
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
 #   6. healthcheck.sh, admin.sh und Browser-E2E (Passkey-Anmeldung, Test-Mail an chef@example.test in Mailpit)
+#   7. Bestand: Einrichtung mit den Skripten und dem veröffentlichten Abbild von ALT_REF mit Standardwerten (ganze
+#      Adresse samt ssl-mode=required als Secret, Migration scheitert), dann update.sh von heute (stellt selbst um),
+#      Rückweg auf das alte Abbild, wieder vor, Datenbank per settings.sh ändern (falsches und richtiges Passwort)
+# Alle Schritte mit Standardwerten, ohne Schalter, die Fehler umgehen.
 # Entfernt am Ende nur den eigenen Container samt Volumes. Mit SMOKE_LOG=DATEI zusätzlich als Beleg in eine Datei.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,6 +28,8 @@ C=newsletter-rs-swarm-smoke
 REPO=ghcr.io/magicalwig34653/newsletter-rs
 TAG_A=sha-aaaaaaa
 TAG_B=sha-bbbbbbb
+ALT_REF=6f02386
+HELFER=docker:29-cli
 STACK=newsletter
 ARCH=$(docker version --format '{{.Server.Arch}}')
 TMP=$(mktemp -d)
@@ -59,7 +65,7 @@ MAILPIT=http://$(docker port "$C" 8025/tcp | head -1)
 # Der Port des Newsletters im Wegwerf-Swarm (Standard NEWSLETTER_SWARM_PORT), so wie ihn der TLS-Proxy erreicht.
 APP=http://$(docker port "$C" 38090/tcp | head -1)
 for _ in $(seq 1 120); do DOCKER_HOST=tcp://$DOCKER_PORT docker info >/dev/null 2>&1 && break; sleep 0.5; done
-for bild in "$ABBILD" mariadb:11 axllent/mailpit:latest; do
+for bild in "$ABBILD" mariadb:11 axllent/mailpit:latest "$HELFER" "$REPO:sha-$ALT_REF"; do
   docker image inspect "$bild" >/dev/null 2>&1 || docker pull -q --platform "linux/$ARCH" "$bild" >/dev/null
   { docker save --platform "linux/$ARCH" "$bild" 2>/dev/null || docker save "$bild"; } |
     DOCKER_HOST=tcp://$DOCKER_PORT docker load -q >/dev/null ||
@@ -90,7 +96,7 @@ P=$TMP/srv/newsletter
 mkdir -p "$P/deploy/swarm"
 cp .env.example "$P/"
 cp CHANGELOG.md "$P/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml "$P/deploy/swarm/"
+cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml deploy/swarm/stack.database-url.yaml "$P/deploy/swarm/"
 PUB=http://localhost:${APP##*:} # so erreicht auch der Browser des E2E den Stack (WebAuthn bindet an den Namen localhost)
 U=$P/deploy/swarm/update.sh
 S=$P/deploy/swarm/settings.sh
@@ -102,7 +108,7 @@ printf 'nur-smoke-test\n' >"$TMP/turnstile"
 SETUP=("$P/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
   --public-url "$PUB"
   --report-to pruefer@example.test --test-addresses pruefer@example.test --trusted-proxies "$INGRESS"
-  --db-host "$KNOTEN" --db-tls aus --db-password-file "$TMP/db-pw"
+  --db-host "$KNOTEN" --db-password-file "$TMP/db-pw"
   --website-key-file "$TMP/website-key" --turnstile-secret-file "$TMP/turnstile"
   --backup-command "echo sicherung >> $TMP/sicherungen")
 
@@ -127,7 +133,7 @@ grep -qF "127.0.0.1:38090" "$TMP/setup.out" || fehler "setup.sh nennt das Ziel d
 grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env ohne NEWSLETTER_IMAGE_TAG=$TAG_A"
 ! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$P/.env" || fehler "Schlüssel der Mailserver-Passwörter steht in .env"
 ! grep -q 'nur-smoke-test' "$P/.env" || fehler "DB-Passwort steht in .env"
-for s in "${STACK}_database_url" "${STACK}_encryption_key" "${STACK}_website_key" "${STACK}_turnstile_secret"; do
+for s in "${STACK}_db_password" "${STACK}_encryption_key" "${STACK}_website_key" "${STACK}_turnstile_secret"; do
   docker secret inspect "$s" >/dev/null || fehler "Secret $s fehlt"
 done
 ! docker secret inspect "${STACK}_smtp_pass" >/dev/null 2>&1 || fehler "Secret smtp_pass angelegt (gibt es nicht mehr)"
@@ -218,4 +224,64 @@ tail -1 "$TMP/e2e.log"
   { cat "$TMP/admin.out"; fehler "admin.sh scheitert"; }
 grep -q "verwaltung/einrichten" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
 log "Anmeldung (Passkey) und Test-Mail an chef@example.test über den Swarm grün"
+log "7. Bestand $ALT_REF: ganze Datenbank-Adresse mit ssl-mode=required als Secret"
+docker stack rm "$STACK" >/dev/null
+for _ in $(seq 1 60); do [[ -z "$(docker network ls -q -f name="${STACK}_intern")" ]] && break; sleep 2; done
+docker secret ls --format '{{.Name}}' | grep "^${STACK}_" | xargs -r docker secret rm >/dev/null
+DB_ID=$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)
+sql() { docker exec -i "$DB_ID" mariadb -uroot -pnur-smoke-root -N "$@"; }
+# Passwort mit Sonderzeichen: Kodierung in der alten Adresse und Zerlegen müssen stimmen.
+PW_ALT='Zx9 p@ss/w%rt?#:1'
+sql -e "DROP DATABASE newsletter; CREATE DATABASE newsletter; ALTER USER 'newsletter'@'%' IDENTIFIED BY '$PW_ALT';" ||
+  fehler "Test-Datenbank nicht vorbereitet"
+printf '%s\n' "$PW_ALT" >"$TMP/db-pw-alt"
+B2=$TMP/srv/bestand
+mkdir -p "$B2"
+git archive "$ALT_REF" .env.example CHANGELOG.md deploy/swarm | tar -x -C "$B2" || fehler "Stand $ALT_REF fehlt (git fetch)"
+ALT=("$B2/deploy/swarm/setup.sh" --yes --tag "sha-$ALT_REF" --public-url "$PUB" --trusted-proxies "$INGRESS"
+  --db-host "$KNOTEN" --db-password-file "$TMP/db-pw-alt" --backup-command true)
+"${ALT[@]}" >"$TMP/alt.out" 2>&1 && fehler "alter Stand lief mit Standardwerten durch (erwartet: Migration scheitert)"
+grep -qi 'TLS' "$TMP/alt.out" || { cat "$TMP/alt.out"; fehler "alter Stand scheitert nicht an TLS"; }
+log "alter Stand mit Standardwerten: $(grep -i -m1 'TLS' "$TMP/alt.out" | sed 's/.*Datenbank: //' | cut -c1-120)"
+# „git pull“ des Branches deploy: neue Skripte und Vorlage, .env bleibt.
+cp .env.example CHANGELOG.md "$B2/"
+cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/*.yaml "$B2/deploy/swarm/"
+U2=$B2/deploy/swarm/update.sh S2=$B2/deploy/swarm/settings.sh
+app_bild() { docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "${STACK}_app"; }
+bereit() { for _ in $(seq 1 60); do curl -fs "$APP/ready" >/dev/null && return 0; sleep 2; done; return 1; }
+ohne_passwort() { ! grep -qF -e 'p@ss' -e 'p%40ss' "$@"; }
+"$U2" --tag "$TAG_B" --yes 2>&1 | tee "$TMP/umstellung.out" || fehler "update.sh stellt den Bestand nicht um"
+bereit || fehler "nach der Umstellung nicht bereit"
+for kv in "DB_HOST=$KNOTEN" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter "DB_PASSWORD_SECRET=${STACK}_db_password" \
+  "DATABASE_URL_SECRET=${STACK}_database_url_ohne_tls"; do
+  grep -qx "$kv" "$B2/.env" || fehler ".env ohne $kv"
+done
+[[ -z "$(docker service ls -q -f name="${STACK}_db_umstellung")" ]] || fehler "Einmal-Dienst der Umstellung blieb liegen"
+docker service logs "${STACK}_app" >"$TMP/app.log" 2>&1 || true
+docker service logs "${STACK}_migrate" >"$TMP/migrate.log" 2>&1 || true
+ohne_passwort "$TMP/umstellung.out" "$B2/.env" "$TMP/app.log" "$TMP/migrate.log" || fehler "Passwort sichtbar"
+log "umgestellt und bereit auf $(app_bild | sed 's/@.*//'); Passwort nirgends in Ausgabe, .env oder Logs"
+"$U2" --rollback --yes || fehler "Rückweg scheitert"
+[[ "$(app_bild)" == "$REPO:sha-$ALT_REF"* ]] || fehler "App nach dem Rückweg nicht auf sha-$ALT_REF"
+bereit || fehler "altes Abbild nach dem Rückweg nicht bereit"
+log "Rückweg: altes Abbild sha-$ALT_REF läuft und ist bereit"
+"$U2" --tag "$TAG_B" --yes || fehler "erneutes Update scheitert"
+bereit || fehler "nach erneutem Update nicht bereit"
+
+# Datenbank ändern: anderer Benutzer samt Passwort; erst mit falschem Passwort, die App bleibt dabei bedienbar.
+sql -e "CREATE USER 'nl2'@'%' IDENTIFIED BY 'zweites nur-smoke'; GRANT ALL ON newsletter.* TO 'nl2'@'%';" ||
+  fehler "zweiter Benutzer nicht angelegt"
+printf 'falsch\n' >"$TMP/pw-falsch"
+printf 'zweites nur-smoke\n' >"$TMP/pw-neu"
+"$S2" --set DB_USER=nl2 --secret-file "DB_PASSWORD=$TMP/pw-falsch" || fehler "settings.sh speichert nicht"
+"$U2" --redeploy --yes >"$TMP/falsch.out" 2>&1 && fehler "--redeploy mit falschem Passwort lief durch"
+bereit || fehler "App nach falschem Passwort nicht mehr bereit"
+log "falsches Passwort: Abbruch am Migrationsjob, App läuft weiter"
+sleep 1 # eigener Secret-Name je Sekunde
+"$S2" --secret-file "DB_PASSWORD=$TMP/pw-neu" || fehler "settings.sh speichert nicht"
+"$U2" --redeploy --yes || fehler "--redeploy mit neuem Benutzer scheitert"
+bereit || fehler "mit neuem Benutzer nicht bereit"
+docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
+  grep -qx DB_USER=nl2 || fehler "App nutzt nicht den neuen Benutzer"
+log "Datenbank per settings.sh geändert, App bereit"
 log "SMOKE GRÜN ($ARCH)"

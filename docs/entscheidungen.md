@@ -309,6 +309,20 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 - **Grund:** Die Einrichtungsskripte aus beiden Branches sind zusammengeführt; was `main` in die Verwaltung gelegt hat,
   fragt das Skript nicht noch einmal ab.
 
+## 2026-12-08 – Datenbank wie bei Todolino: Angaben in `.env`, nur das Passwort als Secret, ohne TLS (Karte 6A89D576)
+
+- **Entscheidung (Lino, 8.12.):** `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` in `.env`, Passwort im Secret
+  `<STACK>_db_password`, kein TLS, `--db-tls` entfällt. Ersetzt für den Swarm den Eintrag vom 4.12. „Die ganze
+  Datenbank-URL als ein Secret“. Die Namen der Secrets stehen als `*_SECRET` in `.env`; `settings.sh --secret-file`
+  legt zum Ändern ein neues an.
+- **Grund:** `setup.sh` verlangte TLS, das Programm ist ohne TLS gebaut: die Migration brach ab. Die Verbindung ließ
+  sich nicht ändern, weil das Secret nicht lesbar ist.
+- **Entscheidung:** `update.sh` stellt den Bestand in einem Einmal-Dienst mit Docker-Socket um (nur dort ist ein Secret
+  lesbar); er gibt Host, Port, Name und Benutzer aus, das Passwort geht nur per Pipe in das neue Secret. Für den
+  Rückweg auf das Abbild davor bleibt die alte Adresse ohne Zusätze eingebunden (`stack.database-url.yaml`).
+- **Entscheidung:** Scheitert die Migration, stellt `update.sh` den alten Tag in `.env` wieder her; sonst meldete der
+  nächste Lauf „läuft bereits“.
+
 ## 2026-12-08 – Adresse eines Empfängers ändern (Karte 4C5531D9)
 
 - **Entscheidung:** Wie im technischen Konzept: Die neue Adresse braucht die Bestätigungs-Mail, bis dahin gilt die
