@@ -3,7 +3,9 @@
   import { ArrowLeft } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
+  import { Input } from '$lib/components/ui/input';
   import { anfrage, app, fassung, href, zeit } from '../api.svelte';
+  import Feld from '../Feld.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import Status from '../Status.svelte';
@@ -24,6 +26,8 @@
     abgemeldet_am: string | null;
     angelegt: string;
     unzustellbar: boolean;
+    neue_adresse: string | null;
+    neue_adresse_abgelaufen: boolean;
   };
   type Eintrag = { art: string; text: string; zeit: string; ip?: string | null; status?: string };
   let k = $state<Kontakt | null>(null);
@@ -42,6 +46,28 @@
     } else fehler = r.status === 404 ? 'Diesen Empfänger gibt es nicht.' : r.fehler;
   }
   onMount(laden);
+
+  let wechsel = $state(false);
+  let neueEmail = $state('');
+  let wechselFehler = $state<string | null>(null);
+
+  async function adresse(email: string) {
+    laeuft = true;
+    ok = wechselFehler = null;
+    const r = await anfrage<{ ergebnis: string; email?: string }>('POST', `empfaenger/${encodeURIComponent(id)}/adresse`, { email });
+    laeuft = false;
+    if (r.status === 200) {
+      const ersetzt = k?.status === 'pending';
+      wechsel = false;
+      // Erst neu laden, damit Meldung und Hinweis nie nebeneinander widersprechen.
+      await laden();
+      ok =
+        r.daten.ergebnis === 'verworfen'
+          ? 'Die neue Adresse ist verworfen. Der Link aus der Mail gilt nicht mehr.'
+          : `${ersetzt ? 'Adresse geändert. ' : ''}Bestätigungs-Mail an ${r.daten.email} verschickt.`;
+    } else if (wechsel) wechselFehler = r.fehler;
+    else fehler = r.fehler;
+  }
 
   async function abmelden() {
     laeuft = true;
@@ -76,11 +102,37 @@
       <h1 class="break-all">{k.email}</h1>
       <div class="flex items-center gap-2"><Status status={k.status} unzustellbar={k.unzustellbar} /></div>
     </div>
-    {#if app.darf('kontakte.abmelden') && k.status !== 'unsubscribed' && k.status !== 'cleaned'}
-      <Button variant="destructive" onclick={() => (frage = true)}>Empfänger abmelden</Button>
+    {#if k.status !== 'unsubscribed' && k.status !== 'cleaned'}
+      <div class="flex flex-wrap gap-2">
+        {#if app.darf('kontakte.aendern')}
+          <Button variant="outline" onclick={() => { wechsel = true; neueEmail = ''; wechselFehler = null; }}>Adresse ändern</Button>
+        {/if}
+        {#if app.darf('kontakte.abmelden')}
+          <Button variant="destructive" onclick={() => (frage = true)}>Empfänger abmelden</Button>
+        {/if}
+      </div>
     {/if}
   </div>
   {#if ok}<div class="mb-4"><Meldung art="ok">{ok}</Meldung></div>{/if}
+  {#if k.neue_adresse}
+    <div class="mb-4">
+      <Meldung art="warnung">
+        <p class="m-0 break-words">
+          {#if k.neue_adresse_abgelaufen}
+            Der Bestätigungs-Link für {k.neue_adresse} ist abgelaufen. Der Newsletter geht weiter an die bisherige Adresse.
+          {:else}
+            Neue Adresse {k.neue_adresse} wartet auf Bestätigung. Bis dahin geht der Newsletter an die bisherige Adresse.
+          {/if}
+        </p>
+        {#if app.darf('kontakte.aendern')}
+          <Button class="mt-2" variant="outline" size="sm" disabled={laeuft} onclick={() => adresse(k!.email)}>Neue Adresse verwerfen</Button>
+        {/if}
+      </Meldung>
+    </div>
+  {/if}
+  {#if k.status === 'cleaned' && app.darf('kontakte.anlegen')}
+    <p class="mb-4 text-sm text-muted-foreground">Gibt es eine neue Adresse? Dann in der Liste <a class="underline hover:text-foreground" href={href('/empfaenger')}>Empfänger</a> mit „Empfänger hinzufügen“ eintragen.</p>
+  {/if}
 
   <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
     <section class="rounded-xl border p-5" aria-labelledby="nachweis">
@@ -122,5 +174,29 @@
       <Button variant="outline" onclick={() => (frage = false)}>Abbrechen</Button>
       <Button variant="destructive" disabled={laeuft} onclick={abmelden}>{laeuft ? 'Wird abgemeldet …' : 'Empfänger abmelden'}</Button>
     </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={wechsel}>
+  <Dialog.Content class="sm:max-w-md">
+    <form onsubmit={(e) => { e.preventDefault(); adresse(neueEmail.trim()); }} novalidate class="grid gap-4">
+      <Dialog.Header>
+        <Dialog.Title>Adresse ändern</Dialog.Title>
+        <Dialog.Description class="break-words">
+          {#if k?.status === 'pending'}
+            {k.email} ist noch nicht bestätigt und wird sofort ersetzt. Die neue Adresse bekommt eine Bestätigungs-Mail.
+          {:else}
+            Die neue Adresse bekommt eine Bestätigungs-Mail. Bis zur Bestätigung geht der Newsletter weiter an {k?.email}.
+          {/if}
+        </Dialog.Description>
+      </Dialog.Header>
+      <Feld id="wechsel-email" titel="Neue E-Mail-Adresse" fehler={wechselFehler}>
+        <Input id="wechsel-email" type="email" autocomplete="off" required bind:value={neueEmail} oninput={() => (wechselFehler = null)} aria-invalid={wechselFehler ? 'true' : undefined} aria-describedby={wechselFehler ? 'wechsel-email-fehler' : undefined} />
+      </Feld>
+      <Dialog.Footer>
+        <Button type="button" variant="outline" onclick={() => (wechsel = false)}>Abbrechen</Button>
+        <Button type="submit" disabled={laeuft || !neueEmail.trim()}>{laeuft ? 'Wird gesendet …' : 'Bestätigungs-Mail senden'}</Button>
+      </Dialog.Footer>
+    </form>
   </Dialog.Content>
 </Dialog.Root>

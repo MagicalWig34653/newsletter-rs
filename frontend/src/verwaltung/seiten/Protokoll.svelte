@@ -28,6 +28,8 @@
     'gruppe.rechte': 'Rechte einer Gruppe geändert',
     'kontakt.anlegen': 'Empfänger hinzugefügt',
     'kontakt.abmelden': 'Empfänger abgemeldet',
+    'kontakt.aendern': 'Neue Adresse eingetragen',
+    'kontakt.aendern_verwerfen': 'Neue Adresse verworfen',
     'kontakt.export': 'Empfänger exportiert',
     'versand.anlegen': 'Entwurf angelegt',
     'versand.aendern': 'Entwurf geändert',

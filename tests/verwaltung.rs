@@ -402,6 +402,11 @@ async fn jede_route_genau_ein_recht() {
             "kontakte.abmelden",
         ),
         (
+            "POST",
+            format!("/verwaltung/api/empfaenger/{k}/adresse"),
+            "kontakte.aendern",
+        ),
+        (
             "GET",
             "/verwaltung/api/empfaenger.csv".into(),
             "kontakte.export",
@@ -1066,6 +1071,150 @@ async fn empfaenger_anlegen_schickt_bestaetigung_und_bleibt_unbestaetigt() {
             .iter()
             .any(|z| z["action"] == "kontakt.anlegen")
     );
+}
+
+/// Neue Adresse eintragen (Konzept: gilt als neue Adresse, bis zur Bestätigung bleibt die alte).
+#[tokio::test]
+async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let id = e.kontakt("alt@example.test").await;
+    e.kontakt("belegt@example.test").await;
+    let token = |m: &Mail| {
+        let s = m.body.split("token=").nth(1).unwrap();
+        s.split_whitespace().next().unwrap().to_string()
+    };
+    let uri = format!("/verwaltung/api/empfaenger/{id}/adresse");
+    let einzeln = format!("/verwaltung/api/empfaenger/{id}");
+    let aendern = |email: &str| e.post(Some(&w), &uri, json!({"email": email}));
+
+    // Unbestätigt: die Adresse war nie gültig und wird sofort ersetzt, bleibt aber unbestätigt.
+    let r = aendern("tippfehler@example.test").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let m = e.sent().await.pop().unwrap();
+    assert_eq!(m.to, "tippfehler@example.test");
+    let c =
+        e.st.contact_by_email("tippfehler@example.test")
+            .await
+            .unwrap();
+    assert_eq!(
+        (c.id, c.status.as_str(), c.source.as_str()),
+        (id, "pending", "mitarbeiter")
+    );
+    let c = e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.unwrap();
+    assert_eq!(c.status, "subscribed");
+
+    // Die letzte Sendung ging nicht an: „unzustellbar“, der häufigste Grund für eine neue Adresse.
+    let c =
+        e.st.create_campaign("Betreff", "Text", None, e.t())
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) VALUES (?, ?, 'failed', ?)")
+        .bind(c)
+        .bind(id)
+        .bind(e.t().naive_utc())
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        e.get(Some(&w), &einzeln).await.json()["kontakt"]["unzustellbar"],
+        true
+    );
+    *e.now.lock().unwrap() += Duration::minutes(1);
+
+    // Angemeldet: die alte Adresse gilt weiter, bis die neue bestätigt ist.
+    let r = aendern("Neu@Example.test").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let m = e.sent().await.pop().unwrap();
+    assert_eq!(m.to, "Neu@example.test");
+    let k = e.get(Some(&w), &einzeln).await.json();
+    assert_eq!(k["kontakt"]["email"], "tippfehler@example.test");
+    assert_eq!(k["kontakt"]["status"], "subscribed");
+    assert_eq!(k["kontakt"]["neue_adresse"], "Neu@example.test");
+    assert_eq!(k["kontakt"]["neue_adresse_abgelaufen"], false);
+    assert!(
+        k["verlauf"]
+            .to_string()
+            .contains("neue Adresse eingetragen"),
+        "{k}"
+    );
+    assert!(
+        !k["verlauf"]
+            .to_string()
+            .contains("Neue Anmeldung angefragt"),
+        "{k}"
+    );
+    e.st.check_confirm_token(&token(&m), e.t()).await.unwrap();
+    let c = e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.unwrap();
+    assert_eq!(
+        (c.id, c.email.as_str(), c.status.as_str()),
+        (id, "Neu@example.test", "subscribed")
+    );
+    let k = e.get(Some(&w), &einzeln).await.json();
+    assert_eq!(k["kontakt"]["neue_adresse"], Value::Null);
+    assert_eq!(
+        k["kontakt"]["unzustellbar"], false,
+        "gilt für die alte Adresse: {k}"
+    );
+
+    // Abgewiesen, ohne Änderung und ohne Mail.
+    let vorher = e.sent().await.len();
+    for (email, status) in [
+        ("kein-at", StatusCode::UNPROCESSABLE_ENTITY),
+        ("neu@example.test", StatusCode::CONFLICT),
+        ("belegt@example.test", StatusCode::CONFLICT),
+    ] {
+        let r = aendern(email).await;
+        assert_eq!(r.status, status, "{email}: {}", r.body);
+        assert_eq!(r.json()["feld"], "email", "{}", r.body);
+    }
+    assert_eq!(e.sent().await.len(), vorher);
+
+    // Verwerfen: die bisherige Adresse eintragen, der Link gilt dann nicht mehr.
+    aendern("vertan@example.test").await;
+    let m = e.sent().await.pop().unwrap();
+    sqlx::query("UPDATE contacts SET confirm_expires_at = '2000-01-01' WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let k = e.get(Some(&w), &einzeln).await.json();
+    assert_eq!(k["kontakt"]["neue_adresse_abgelaufen"], true, "{k}");
+    let r = aendern("Neu@example.test").await;
+    assert_eq!(r.json()["ergebnis"], "verworfen", "{}", r.body);
+    assert!(e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.is_err());
+
+    // Inzwischen anderweitig vergeben: der Link gilt nicht, nichts ändert sich.
+    aendern("spaeter@example.test").await;
+    let m = e.sent().await.pop().unwrap();
+    e.kontakt("spaeter@example.test").await;
+    let err =
+        e.st.confirm(&token(&m), e.t(), "192.0.2.5")
+            .await
+            .unwrap_err();
+    assert!(
+        matches!(err, newsletter::store::StoreError::NotFound),
+        "{err}"
+    );
+
+    // Abmelden verwirft den offenen Wechsel; Abgemeldete bekommen keine neue Adresse.
+    aendern("nie@example.test").await;
+    let m = e.sent().await.pop().unwrap();
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/empfaenger/{id}/abmelden"),
+        json!({}),
+    )
+    .await;
+    assert!(e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.is_err());
+    let k = e.get(Some(&w), &einzeln).await.json();
+    assert_eq!(k["kontakt"]["neue_adresse"], Value::Null);
+    let r = aendern("doch@example.test").await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+
+    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
+    assert!(log.to_string().contains("kontakt.aendern"));
+    assert!(!log.to_string().contains("vertan@"));
 }
 
 #[tokio::test]

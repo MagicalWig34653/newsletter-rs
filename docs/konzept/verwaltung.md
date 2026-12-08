@@ -59,7 +59,7 @@ Einträge erscheinen nur, wenn der Benutzer das Recht dafür hat. Ein Direktaufr
 | **Passkey einrichten** (`/verwaltung/einrichten?token=…`) | Begrüßung, Gerätename, „Passkey einrichten“; Einladung 48 h, Link vom Server oder für neuen Passkey 60 min, einmal; danach angemeldet | – |
 | **Übersicht** | Kacheln: Angemeldete, Unbestätigte, letzter Versand (Betreff, Datum), Zustellquote und Abmeldequote des letzten Versands; Warnungen (Versand angehalten, Fehlschläge, Grenze des Mail-Anbieters erreicht, kein Verwalter mit Passkey) | `kontakte.lesen` |
 | **Empfänger** | Suche (Teil der Adresse), Filter: angemeldet, unbestätigt, abgemeldet, bereinigt, unzustellbar; Liste seitenweise; „Empfänger hinzufügen“ (Bestätigungs-Mail, nie direkt aktiv) | `kontakte.lesen`, Anlegen `kontakte.anlegen` |
-| **Empfänger – Einzelansicht** | Status, Herkunft, Einwilligungsnachweis (Zeit, IP, Textfassung), Verlauf (Anmeldung, Bestätigung, Sendungen, Abmeldung, Änderungen durch Mitarbeiter); „Abmelden“ mit Rückfrage | `kontakte.lesen`, Abmelden `kontakte.abmelden` |
+| **Empfänger – Einzelansicht** | Status, Herkunft, Einwilligungsnachweis (Zeit, IP, Textfassung), Verlauf (Anmeldung, Bestätigung, Sendungen, Abmeldung, Änderungen durch Mitarbeiter); „Abmelden“ mit Rückfrage; „Adresse ändern“ (unten) | `kontakte.lesen`, Abmelden `kontakte.abmelden`, Ändern `kontakte.aendern` |
 | **Export** | CSV aller Empfänger im aktuellen Filter (Adresse, Status, Herkunft, Daten) | `kontakte.export` |
 | **Versände** | Liste: Entwürfe, freigegeben, läuft, angehalten, fertig; „Neuer Entwurf“ | `versand.lesen` |
 | **Versand – Einzelansicht** | Entwurf bearbeiten (Betreff, Text, optional HTML); „Test-Mail an mich“ (nur an die eigene Adresse); Freigabe nur mit dem Code aus der letzten Test-Mail (wie beim Assistenten); laufender Versand mit Fortschritt und „Anhalten“/„Fortsetzen“; Bericht mit Fehlschlägen und Hinweisen | Ansehen `versand.lesen`, Bearbeiten/Test `versand.bearbeiten`, Freigeben/Anhalten `versand.freigeben` |
@@ -76,7 +76,13 @@ englische Dateiname aus Mailchimp steht nur im Hinweis), die Zeitzone als Land (
 Import-Bericht zerlegt die gelesenen Zeilen in Neu, Geändert, Unverändert, Doppelt und Übersprungen; die
 Summe ergibt immer „gelesen“. Angemeldete ohne Nachweis der Bestätigung werden eigens genannt.
 
-„Unzustellbar“ heißt: Die letzte Sendung an den Empfänger ist endgültig fehlgeschlagen (Status bleibt
+**Adresse ändern.** Die neue Adresse gilt als neue Anmeldung (Herkunft „Von Mitarbeitern eingetragen“) und
+bekommt die Bestätigungs-Mail. Bei Angemeldeten gilt bis zur Bestätigung die alte; die Einzelansicht zeigt die
+wartende (oder abgelaufene) neue Adresse mit „Neue Adresse verwerfen“. Eine nie bestätigte Adresse (Tippfehler)
+wird sofort ersetzt und bleibt unbestätigt. Abgelehnt werden Adressen, die schon in der Liste stehen, sowie
+Abgemeldete und Bereinigte. Abmelden verwirft einen offenen Wechsel.
+
+„Unzustellbar“ heißt: Die letzte Sendung seit der letzten Bestätigung ist endgültig fehlgeschlagen (Status bleibt
 angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `cleaned` aus dem Import.
 
 ## 4. Rechte und Sicherheit
@@ -105,7 +111,7 @@ angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `
   ausgegraut, darunter steht der Grund.
 - **Mitarbeiter setzen Adressen nie ohne Bestätigungs-Mail aktiv** (Entscheidung 9). Abgemeldete oder
   bereinigte Kontakte werden nicht wieder aktiv gesetzt; das geht nur durch eine neue Anmeldung des Lesers.
-- **Protokoll:** Anlegen, Sperren, Gruppen, Rechte, Abmelden durch Mitarbeiter, Freigabe, Anhalten und Import
+- **Protokoll:** Anlegen, Adresse ändern oder verwerfen, Sperren, Gruppen, Rechte, Abmelden durch Mitarbeiter, Freigabe, Anhalten und Import
   schreiben eine Zeile in `audit_log` (ohne Adressen). Angezeigt wird, was die Person wiedererkennt: Name des
   Benutzers, Name der Gruppe, Betreff des Newsletters; bei Empfängern statt der Adresse ein Verweis
   „Empfänger ansehen“. Interne Nummern erscheinen nicht.
@@ -141,5 +147,4 @@ wo eine Anrede nötig ist, „Sie“ wie auf den Leser-Seiten.
 
 ## 7. Nicht in diesem Schritt
 
-Adresse eines Empfängers ändern (Recht `kontakte.aendern` ist vorhanden, die Seite folgt), Einstellungen
-ändern, Zielgruppen/Verteiler, Löschung auf Wunsch (Konzept 4.3).
+Einstellungen ändern, Zielgruppen/Verteiler, Löschung auf Wunsch (Konzept 4.3).

@@ -470,5 +470,57 @@ for (const modus of Object.keys(modi)) {
   }
 }
 
+// Adresse ändern: Dialog, Fehler am Feld, wartet, abgelaufen, nach der Bestätigung, nicht mehr erreichbar.
+// Ganz zuletzt, damit die zusätzlichen Empfänger keine anderen Bilder verändern.
+const bereinigt = (await get('empfaenger?status=bereinigt')).empfaenger.find((e) => !e.email.startsWith('zip-'));
+const unbestaetigt = (await get('empfaenger?suche=frank.neu')).empfaenger[0];
+const wechselnde = ['gerda', 'heinz', 'ines', 'jonas'];
+let nr = 0;
+for (const modus of Object.keys(modi)) {
+  for (const geraet of Object.keys(geraete)) {
+    const [alt, neuA] = [`${wechselnde[nr]}.alt@example.test`, `${wechselnde[nr]}.neu@example.test`];
+    const kopf = { 'X-Forwarded-For': `198.51.100.${200 + nr++}`, Origin: BASE };
+    await rq.post(`${BASE}/api/anmelden`, { data: { email: alt, einwilligung: true, quelle: 'website' }, headers: kopf });
+    const t = (l) => new URL(l).searchParams.get('token');
+    await rq.post(`${BASE}/api/bestaetigen`, { data: { token: t(link(await mail(alt, 'Bitte bestätigen Sie'), '/bestaetigen')) }, headers: kopf });
+    const id = (await get(`empfaenger?suche=${encodeURIComponent(alt)}`)).empfaenger[0].id;
+    const p = await kontext(modus, geraet, zustand);
+    await geh(p, `/empfaenger/${id}`, alt);
+    await p.getByRole('button', { name: 'Adresse ändern' }).click();
+    const d = p.getByRole('dialog');
+    await d.getByLabel('Neue E-Mail-Adresse').fill('anna.beispiel@example.test');
+    await d.getByRole('button', { name: 'Bestätigungs-Mail senden' }).click();
+    await d.getByRole('alert').waitFor();
+    await bild(p, 'adresse-fehler', modus, geraet, false);
+    await d.getByLabel('Neue E-Mail-Adresse').fill(neuA);
+    await d.getByRole('alert').waitFor({ state: 'detached' });
+    await bild(p, 'adresse-dialog', modus, geraet, false);
+    await d.getByRole('button', { name: 'Bestätigungs-Mail senden' }).click();
+    await p.getByText(`Neue Adresse ${neuA} wartet auf Bestätigung.`).waitFor();
+    await bild(p, 'adresse-wartet', modus, geraet);
+    // Abgelaufener Link: dieselbe Antwort des Servers, nur das Merkmal umgestellt (sonst 7 Tage warten).
+    await p.route(`**/verwaltung/api/empfaenger/${id}`, async (r) => {
+      const a = await r.fetch();
+      const j = await a.json();
+      j.kontakt.neue_adresse_abgelaufen = true;
+      await r.fulfill({ response: a, json: j });
+    });
+    await geh(p, `/empfaenger/${id}`, alt);
+    await p.getByText('ist abgelaufen', { exact: false }).waitFor();
+    await bild(p, 'adresse-abgelaufen', modus, geraet);
+    await p.unroute(`**/verwaltung/api/empfaenger/${id}`);
+    await rq.post(`${BASE}/api/bestaetigen`, { data: { token: t(link(await mail(neuA, 'Bitte bestätigen Sie'), '/bestaetigen')) }, headers: kopf });
+    await geh(p, `/empfaenger/${id}`, neuA);
+    await bild(p, 'adresse-bestaetigt', modus, geraet);
+    await geh(p, `/empfaenger/${bereinigt.id}`, bereinigt.email);
+    await bild(p, 'adresse-bereinigt', modus, geraet);
+    await geh(p, `/empfaenger/${unbestaetigt.id}`, unbestaetigt.email);
+    await p.getByRole('button', { name: 'Adresse ändern' }).click();
+    await p.getByRole('dialog').getByLabel('Neue E-Mail-Adresse').fill('frank.richtig@example.test');
+    await bild(p, 'adresse-unbestaetigt', modus, geraet, false);
+    await p.context().close();
+  }
+}
+
 await browser.close();
 console.log(`${fertig.length} Bilder.`);
