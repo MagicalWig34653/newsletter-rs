@@ -76,13 +76,14 @@ englische Dateiname aus Mailchimp steht nur im Hinweis), die Zeitzone als Land (
 Import-Bericht zerlegt die gelesenen Zeilen in Neu, Geändert, Unverändert, Doppelt und Übersprungen; die
 Summe ergibt immer „gelesen“. Angemeldete ohne Nachweis der Bestätigung werden eigens genannt.
 
-**Adresse ändern.** Die neue Adresse gilt als neue Anmeldung (Herkunft „Von Mitarbeitern eingetragen“) und
-bekommt die Bestätigungs-Mail. Bei Angemeldeten gilt bis zur Bestätigung die alte; die Einzelansicht zeigt die
+**Adresse ändern.** Die neue Adresse bekommt die Bestätigungs-Mail. Anmeldung und Einwilligung (Herkunft,
+Zeitpunkte, IP) bleiben stehen; der Verlauf nennt jeden Wechsel mit alter und neuer Adresse („Neue Adresse
+bestätigt: von … auf …“ mit Zeit und IP). Bei Angemeldeten gilt bis zur Bestätigung die alte; die Einzelansicht zeigt die
 wartende (oder abgelaufene) neue Adresse mit „Neue Adresse verwerfen“. Eine nie bestätigte Adresse (Tippfehler)
 wird sofort ersetzt und bleibt unbestätigt. Abgelehnt werden Adressen, die schon in der Liste stehen, sowie
 Abgemeldete und Bereinigte. Abmelden verwirft einen offenen Wechsel.
 
-„Unzustellbar“ heißt: Die letzte Sendung seit der letzten Bestätigung ist endgültig fehlgeschlagen (Status bleibt
+„Unzustellbar“ heißt: Die letzte Sendung seit der letzten Bestätigung (Anmeldung oder neue Adresse) ist endgültig fehlgeschlagen (Status bleibt
 angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `cleaned` aus dem Import.
 
 ## 4. Rechte und Sicherheit

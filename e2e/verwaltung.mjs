@@ -296,6 +296,7 @@ await p.reload();
 await h1(p, annaDoch);
 await p.getByText('angemeldet', { exact: true }).first().waitFor();
 await p.getByText(/Von Chef neue Adresse eingetragen/).first().waitFor();
+await p.getByText(`Neue Adresse bestätigt: von ${anna} auf ${annaDoch}`).waitFor();
 assert.equal(await p.getByText('wartet auf Bestätigung.', { exact: false }).count(), 0);
 await nav(p, 'Empfänger');
 await p.getByLabel('Suche').fill(anna);
