@@ -116,7 +116,7 @@ ERWEITERT=(NEWSLETTER_REPLICAS:Repliken NEWSLETTER_CPU_LIMIT:CPU NEWSLETTER_MEMO
   NEWSLETTER_BACKUP_COMMAND:Sicherung NEWSLETTER_PASSKEY_RP_ID:Passkey-Domain NEWSLETTER_PASSKEY_ORIGIN:Passkey-Ursprung
   NEWSLETTER_MCP_IMPORT_DIR:Importordner NEWSLETTER_TURNSTILE_VERIFY_URL:Turnstile-URL)
 vorgabe() { printf '%s' "${WERT[$1]-${ENV_VAL[$1]:-${T_DEF[$1]}}}"; }
-db_port_ok() { [[ $1 =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ] || { V_ERR="Port 1 bis 65535"; return 1; }; }
+db_port_ok() { if [[ $1 =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; then return 0; fi; V_ERR="Port 1 bis 65535"; return 1; }
 db_user_ok() { [[ $1 =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] || { V_ERR="Buchstaben, Ziffern, _ . -"; return 1; }; }
 db_host_ok() { validate_text "$1" host; }
 db_name_ok() { validate_text "$1" dbident; }
