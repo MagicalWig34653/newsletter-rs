@@ -18,6 +18,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `NEWSLETTER_MIGRATE_ON_START=aus` in `.env`. Deploy-Anleitung, „Rückweg hinter die Mailserver-Verwaltung“.
 
 ### Neu
+- *Verwaltung → Empfänger*: „Adresse ändern“ (Recht „Adresse eines Empfängers ändern“). Die neue Adresse bekommt
+  eine Bestätigungs-Mail; bis dahin gilt die alte. Nie bestätigte Adressen werden sofort ersetzt.
 - *Verwaltung → Mailserver*: mehrere Mailserver mit Absender, Antwortadresse und Versandgrenzen anlegen, ändern,
   löschen, zum Standard machen und mit „Test-Mail an mich“ prüfen (Recht „Mailserver einrichten“). Das Passwort
   steht verschlüsselt in der Datenbank und wird nie angezeigt.
