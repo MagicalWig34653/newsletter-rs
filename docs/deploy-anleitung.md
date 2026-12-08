@@ -393,8 +393,8 @@ deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Se
 
 `setup.sh` fragt nur die Technik ab: öffentliche Adresse, Prüfadressen, Host-Port (`NEWSLETTER_SWARM_PORT`),
 Netz des Proxys (`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank; Passwörter verdeckt. Daraus entstehen die
-`.env` im Projektordner und die Secrets `newsletter_database_url` (Passwort URL-kodiert, `?ssl-mode=required` bei
-`--db-tls an`, Standard), `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, neu erzeugt oder aus
+`.env` im Projektordner (auch `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`) und die Secrets `newsletter_db_password`
+(nur das Passwort; die Verbindung ist ohne TLS), `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, neu erzeugt oder aus
 `--encryption-key-file`; nie löschen) sowie `newsletter_website_key` und `newsletter_turnstile_secret`
 (Website-Anbindung über die PHP-Bibliothek: Schlüssel aus `--website-key-file`, z. B. `openssl rand -hex 32`, und
 der geheime Turnstile-Schlüssel der Website aus `--turnstile-secret-file`; ohne beide eine leere Zeile, die
@@ -422,7 +422,7 @@ Handweg (gleiches Ergebnis, nur wenn `setup.sh` nicht passt):
 
 ```sh
 cp .env.example .env && chmod 600 .env       # Werte setzen; Werte mit Leerzeichen in Anführungszeichen
-printf '%s' 'mysql://newsletter:<passwort>@<db-host>:3306/newsletter' | docker secret create newsletter_database_url -
+docker secret create newsletter_db_password /root/newsletter-db-passwort      # DB_HOST usw. stehen in .env
 openssl rand -base64 32 | tr -d '\n' | docker secret create newsletter_encryption_key -
 docker secret create newsletter_website_key /root/newsletter-website-key        # ohne Website-Anbindung: printf '\n' | … -
 docker secret create newsletter_turnstile_secret /root/newsletter-turnstile     # ebenso
@@ -472,7 +472,7 @@ deploy/swarm/settings.sh                            # Menü (whiptail): Gruppen,
 deploy/swarm/settings.sh --set NEWSLETTER_REPORT_TO=pruefer@example.test   # ohne Menü
 deploy/swarm/settings.sh --check                    # gesamte .env prüfen
 deploy/swarm/update.sh --redeploy --dry-run         # zeigt, was ausgerollt würde
-deploy/swarm/update.sh --redeploy                   # gleicher Stand, neue Werte, rollierend, ohne Migration
+deploy/swarm/update.sh --redeploy                   # gleicher Stand, neue Werte, rollierend
 ```
 
 `settings.sh` prüft Typ und Grenzen (Tabelle `deploy/swarm/config-registry.tsv`, Erklärungen mit `--info KEY`),

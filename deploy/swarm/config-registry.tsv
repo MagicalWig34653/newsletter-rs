@@ -44,7 +44,8 @@ NEWSLETTER_PASSKEY_RP_ID	Rückmeldung und Assistent	text:host?				253		rollout	0
 NEWSLETTER_TURNSTILE_VERIFY_URL	Website-Anbindung	text:url	https://challenges.cloudflare.com/turnstile/v0/siteverify			200		rollout	0	Prüfadresse von Turnstile für Anmeldungen über den Server der Website (nur für Tests ändern).
 NEWSLETTER_PASSKEY_ORIGIN	Rückmeldung und Assistent	text:origin?				253		rollout	0	Ursprung der Verwaltung, nur wenn abweichend von NEWSLETTER_PUBLIC_URL.
 RUST_LOG	Rückmeldung und Assistent	text:token	info			200		rollout	0	Protokollstufe (error, warn, info, debug).
-DATABASE_URL	Geheimnisse	secret						rollout	1	Verbindung zur Datenbank; im Swarm nur als Secret <STACK>_database_url.
+DB_PASSWORD	Geheimnisse	secret						rollout	1	Passwort des Datenbank-Benutzers; nur als Swarm-Secret (settings.sh --secret-file).
+DATABASE_URL	Geheimnisse	secret						rollout	1	Ganze Datenbank-Adresse (Compose und alte Abbilder); nie in dieser Datei.
 NEWSLETTER_ENCRYPTION_KEY	Geheimnisse	secret						rollout	1	Schlüssel für die Passwörter der Mailserver (openssl rand -base64 32); im Swarm nur als Secret <STACK>_encryption_key. Nie ändern.
 SMTP_PASS	Geheimnisse	secret						compose	1	Nur Compose, nur Übernahme beim ersten Start: Passwort des alten Postausgangs. Im Swarm kommt es aus dem alten Secret <STACK>_smtp_pass (stack.smtp-pass.yaml).
 NEWSLETTER_WEBSITE_KEY	Geheimnisse	secret						rollout	1	Schlüssel der Website-Anbindung (PHP-Bibliothek); im Swarm nur als Secret <STACK>_website_key, leer = aus.
@@ -53,6 +54,15 @@ COMPOSE_PROJECT_NAME	Nur Compose	text:stackname	newsletter			31		compose	0	Proje
 NEWSLETTER_PLATFORM	Nur Compose	choice	linux/amd64				linux/amd64|linux/arm64	compose	0	Plattform des Abbilds unter Compose.
 NEWSLETTER_PORT	Nur Compose	int	8080		1	65535		compose	0	Port auf dem Host unter Compose.
 MAILPIT_UI_PORT	Nur Compose	int	8025		1	65535		compose	0	Port der Mailpit-Oberfläche unter Compose.
+DB_HOST	Datenbank	text:host?				253		rollout	0	Host der MariaDB (von allen Swarm-Knoten erreichbar).
+DB_PORT	Datenbank	int	3306		1	65535		rollout	0	Port der MariaDB.
+DB_NAME	Datenbank	text:dbident?	newsletter			64		rollout	0	Name der Datenbank.
+DB_USER	Datenbank	text:dbuser?	newsletter			80		rollout	0	Datenbank-Benutzer; das Passwort liegt im Swarm-Secret.
+DB_PASSWORD_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem DB-Passwort (leer: <STACK>_db_password).
+ENCRYPTION_KEY_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem Schlüssel der Mailserver-Passwörter.
+WEBSITE_KEY_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem Schlüssel der Website-Anbindung.
+TURNSTILE_SECRET_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem Turnstile-Geheimnis.
+DATABASE_URL_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Nur Bestand: alte Datenbank-Adresse für den Rückweg; setzt update.sh.
 MARIADB_DATABASE	Nur Compose	text:dbident	newsletter			64		compose	0	Datenbank der mitgelieferten MariaDB (Compose).
 MARIADB_USER	Nur Compose	text:dbident	newsletter			64		compose	0	Benutzer der mitgelieferten MariaDB (Compose).
 MARIADB_PASSWORD	Nur Compose	secret						compose	1	Passwort der MariaDB unter Compose; im Swarm leer lassen.
