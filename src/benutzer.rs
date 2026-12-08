@@ -61,7 +61,7 @@ pub const RECHTE: &[(&str, &str)] = &[
     ("einstellungen.lesen", "Einstellungen ansehen"),
     (
         "kunde.verwalten",
-        "Farbe, Texte der Anmeldeseite und die Anbindung der Website ändern",
+        "Einstellungen ändern: Anmeldeseite, Versand, Assistent und Website-Anbindung",
     ),
 ];
 

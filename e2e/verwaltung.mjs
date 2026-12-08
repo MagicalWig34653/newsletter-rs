@@ -663,6 +663,19 @@ for (const feld of ['Website-Schlüssel', 'Turnstile-Geheimnis']) {
   assert.ok(text <= platz, `${feld}: Hinweis abgeschnitten (${text} > ${platz})`);
 }
 await p.setViewportSize(desktop);
+// Die Adresse für den Assistenten steht in einer eigenen Zeile (am Handy nicht mitten in „http“ getrennt).
+await p.getByText(/^https?:\/\/\S+\/mcp$/).waitFor();
+// Ladefehler: Meldung mit „Neu laden“, danach die Seite.
+const einstellungenAbruf = (route) =>
+  route.request().resourceType() === 'fetch'
+    ? route.fulfill({ status: 429, contentType: 'application/json', body: '{"fehler":"Gerade nicht erreichbar."}' })
+    : route.continue();
+await p.route(/\/einstellungen$/, einstellungenAbruf);
+await p.reload();
+await p.getByText('Gerade nicht erreichbar.').waitFor();
+await p.unroute(/\/einstellungen$/, einstellungenAbruf);
+await p.getByRole('button', { name: 'Neu laden' }).click();
+await p.getByText('Stand: eingerichtet.').waitFor();
 const anmeldeseite = await p.getByRole('link', { name: /\/k\/beispielverein\/anmelden$/ }).getAttribute('href');
 
 // Eigene Anmeldeseite: Absender, Texte, Farbe; Bestätigung und Abmeldung bleiben beim Kunden.
@@ -717,6 +730,10 @@ await vp.getByText(mitglied).first().waitFor();
 assert.ok(!(await vp.locator('main').innerText()).includes(anna), 'fremde Empfänger sichtbar');
 await vp.goto(`${BASE}/verwaltung/kunden`);
 await h1(vp, 'Nicht freigegeben');
+// Der Hinweis auf die Mailserver liest sich auch ohne das Recht dafür.
+await vp.goto(`${BASE}/verwaltung/einstellungen`);
+await h1(vp, 'Einstellungen');
+assert.match(await vp.locator('main').innerText(), /je Mailserver(: zu den Mailservern| unter „Mailserver“)/);
 await vp.context().close();
 
 // Eine zweite Person mit demselben Konto anlegen heißt: weiterer Zugang, kein neuer Link.

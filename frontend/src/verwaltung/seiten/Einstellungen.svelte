@@ -92,12 +92,13 @@
 
 <div class="mb-4">
   <Meldung art="info">
-    Absender, Postfach und Versandgrenzen (Mails je Minute, Stunde, Tag) stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a href={href('/mailserver')}>zu den Mailservern</a>{:else} unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}.
+    Absender, Postfach und Versandgrenzen (Mails je Minute, Stunde, Tag) stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a href={href('/mailserver')}>zu den Mailservern</a>{:else}{' '}unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}.
   </Meldung>
 </div>
 
 {#if fehler}
   <Meldung>{fehler}</Meldung>
+  <Button variant="outline" class="mt-3" onclick={() => { fehler = null; void laden(); }}>Neu laden</Button>
 {:else if !d}
   <Laden />
 {:else}
@@ -180,7 +181,7 @@
           {#if d.assistent_moeglich}
             <label class="flex items-start gap-3 text-sm">
               <input type="checkbox" class="mt-0.5 size-4" bind:checked={assistent} />
-              <span>Assistent einschalten für {d.kunde.name}<span class="block break-all text-muted-foreground">Adresse zum Eintragen im Assistenten: {d.assistent_adresse}</span></span>
+              <span>Assistent einschalten für {d.kunde.name}<span class="block break-all text-muted-foreground">Adresse zum Eintragen im Assistenten:<span class="block break-all">{d.assistent_adresse}</span></span></span>
             </label>
           {:else}
             <Meldung art="info">Der Assistent braucht eine öffentliche Adresse mit https. Die wird bei der Einrichtung auf dem Server festgelegt.</Meldung>
