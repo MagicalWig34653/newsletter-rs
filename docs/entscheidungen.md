@@ -362,5 +362,7 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   und Kunden aus Stufe 1/2 tragen die Rechte schon.
 - **Offen, widerspricht dem Eintrag vom 4.12. „Anmeldung nur per Passkey“:** Linos Wunsch „Login wie thermoctl-fleet“.
   Vorschlag: Optik und Ablauf übernehmen, Passkey bleibt einziger Weg; Passwort + Code nur nach Linos Antwort.
-- **Entscheidung (Vorschlag):** Die Texte der Anmeldeseite stehen nicht mehr in der Umgebung (Übernahme einmalig wie bei
-  Mailservern); die Umgebung hält nur Start- und Betriebswerte.
+- **Entscheidung (Vorschlag):** Texte, Logo, Akzentfarbe, Website-Schlüssel und Turnstile gelten je Newsletter (Vorgabe vom Kunden);
+  sie stehen nicht mehr in der Umgebung (Übernahme einmalig wie bei Mailservern). Die `.env` hält nur 8 Start-Einträge plus 4
+  Sonderfälle; Replikas, Grenzen, Abbild und Protokollstufe sind fest im Stack, der öffentliche Assistenten-Zugang ist ein Schalter
+  der Verwaltung, das Proxy-Netz wird erkannt (Abschnitt 8 des Konzepts, zweite Fassung).

@@ -2,19 +2,22 @@
 <html lang="de" data-theme="hell">
 <head>
 <meta charset="utf-8">
-<title>Skizzen: Mehrere Newsletter</title>
+<title>Entwürfe: Mehrere Newsletter</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  /* Skizzen für docs/konzept/mehrfach-newsletter.md. Nur Beispielwerte (Beispielpraxis, example.test).
-     Rendern: node scripts/konzept-skizzen.mjs  →  docs/bilder/konzept-mehrfach/*.png */
-  :root { --bg:#f6f7f9; --card:#fff; --fg:#14181d; --muted:#5b6670; --line:#dfe4ea; --accent:#0054a3; --accent-fg:#fff;
-          --soft:#e8f0f8; --ok:#1f7a3d; --okbg:#e6f4ea; --warn:#8a5a00; --warnbg:#fff3d6; --bad:#b3261e; --nav:#fff; --chip:#eef1f5; }
-  :root[data-theme="dunkel"] { --bg:#0f1317; --card:#171c22; --fg:#e8ecf0; --muted:#9aa5b1; --line:#2a323b; --accent:#5aa2ee; --accent-fg:#06121f;
-          --soft:#16273a; --ok:#6fcf8d; --okbg:#14291c; --warn:#f0c264; --warnbg:#2c2410; --bad:#ff8a80; --nav:#12171c; --chip:#222a33; }
+  /* Entwürfe für docs/konzept/mehrfach-newsletter.md. Nur Beispielwerte (Beispielpraxis, example.test).
+     Rendern: node scripts/konzept-skizzen.mjs  →  docs/bilder/konzept-mehrfach/<id>-<hell|dunkel>.png
+     Keine Anmerkungen in der Oberfläche: Erklärungen stehen in den Bildunterschriften des Konzepts. */
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#14181d; --muted:#5b6670; --line:#d3d9e0; --accent:#0054a3; --accent-fg:#fff;
+          --soft:#e8f0f8; --ok:#1f7a3d; --okbg:#e6f4ea; --warn:#8a5a00; --warnbg:#fff3d6; --bad:#b3261e; --badbg:#fde8e6; --nav:#fff; --chip:#eef1f5;
+          --story:#e6eef7; --ill1:#c4d8ee; --ill2:#a9c6e6; --off:#e3e7ec; --offfg:#6b7580; }
+  :root[data-theme="dunkel"] { --bg:#0f1317; --card:#171c22; --fg:#e8ecf0; --muted:#9aa5b1; --line:#3a444f; --accent:#5aa2ee; --accent-fg:#06121f;
+          --soft:#16273a; --ok:#6fcf8d; --okbg:#14291c; --warn:#f0c264; --warnbg:#2c2410; --bad:#ff8a80; --badbg:#35181a; --nav:#12171c; --chip:#222a33;
+          --story:#14202e; --ill1:#24405e; --ill2:#2f5880; --off:#252c34; --offfg:#8d98a4; }
   * { box-sizing: border-box; }
   body { margin:0; padding:24px; background:#c9ced4; font:14px/1.45 -apple-system,"Helvetica Neue",Arial,sans-serif; color:var(--fg); }
   :root[data-theme="dunkel"] body { background:#05070a; }
-  .screen { background:var(--bg); color:var(--fg); margin:0 0 32px; overflow:hidden; border-radius:10px; border:1px solid var(--line); }
+  .screen { background:var(--bg); color:var(--fg); margin:0 0 32px; overflow:hidden; border-radius:10px; border:1px solid var(--line); position:relative; }
   .desk { width:1120px; } .phone { width:390px; }
   .app { display:grid; grid-template-columns:200px 1fr; min-height:100%; }
   .nav { background:var(--nav); border-right:1px solid var(--line); padding:14px 10px; }
@@ -26,226 +29,218 @@
   .top { display:flex; gap:10px; align-items:center; justify-content:space-between; margin-bottom:14px; flex-wrap:wrap; }
   .crumb { color:var(--muted); font-size:12.5px; }
   .pick { display:flex; gap:8px; flex-wrap:wrap; }
-  .sel { border:1px solid var(--line); background:var(--card); border-radius:8px; padding:5px 10px; font-size:13px; }
+  .sel { border:1px solid var(--line); background:var(--card); border-radius:8px; padding:5px 10px; font-size:13px; white-space:nowrap; }
   .sel small { color:var(--muted); margin-right:5px; }
   .sel.hot { border-color:var(--accent); box-shadow:0 0 0 2px var(--soft); }
   h1 { font-size:22px; margin:0 0 2px; } h2 { font-size:16px; margin:0 0 6px; } h3 { font-size:14px; margin:0 0 4px; }
   .sub { color:var(--muted); margin:0 0 14px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
-  .grid { display:grid; gap:12px; } .g2 { grid-template-columns:1fr 1fr; } .g3 { grid-template-columns:1fr 1fr 1fr; }
+  .grid { display:grid; gap:12px; } .g2 { grid-template-columns:1fr 1fr; } .g3 { grid-template-columns:1fr 1fr 1fr; } .stack { display:grid; gap:12px; }
   .row { display:flex; gap:8px; align-items:center; justify-content:space-between; }
-  .btn { display:inline-block; background:var(--accent); color:var(--accent-fg); border-radius:8px; padding:6px 12px; font-weight:600; font-size:13px; }
+  .btn { display:inline-block; background:var(--accent); color:var(--accent-fg); border-radius:8px; padding:6px 12px; font-weight:600; font-size:13px; white-space:nowrap; }
   .btn.o { background:transparent; color:var(--fg); border:1px solid var(--line); font-weight:500; }
-  .btn.full { display:block; text-align:center; padding:9px 12px; }
-  .chip { display:inline-block; background:var(--chip); border-radius:99px; padding:1px 9px; font-size:12px; margin:0 4px 3px 0; }
+  .btn.d { background:transparent; color:var(--bad); border:1px solid var(--bad); font-weight:500; }
+  .btn.off { background:var(--off); color:var(--offfg); border:1px solid var(--line); font-weight:500; }
+  .btn.full { display:block; text-align:center; padding:10px 12px; white-space:normal; }
+  .chip { display:inline-block; background:var(--chip); border-radius:99px; padding:1px 9px; font-size:12px; margin:0 4px 3px 0; white-space:nowrap; }
   .chip.ok { background:var(--okbg); color:var(--ok); } .chip.warn { background:var(--warnbg); color:var(--warn); }
-  .muted { color:var(--muted); } .big { font-size:26px; font-weight:700; line-height:1.1; }
-  .tabs { display:flex; gap:2px; border-bottom:1px solid var(--line); margin-bottom:14px; flex-wrap:wrap; }
-  .tabs span { padding:7px 12px; color:var(--muted); } .tabs span.on { color:var(--accent); border-bottom:2px solid var(--accent); font-weight:600; }
+  .muted { color:var(--muted); } .big { font-size:26px; font-weight:700; line-height:1.1; } .nb { white-space:nowrap; }
+  .tabs { display:flex; gap:2px; border-bottom:1px solid var(--line); margin-bottom:14px; overflow:hidden; }
+  .tabs span { padding:7px 12px; color:var(--muted); white-space:nowrap; } .tabs span.on { color:var(--accent); border-bottom:2px solid var(--accent); font-weight:600; }
   label.f { display:block; margin:0 0 10px; font-size:12.5px; color:var(--muted); }
-  .in { display:block; margin-top:3px; border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:8px; padding:7px 10px; font-size:14px; min-height:34px; }
+  .in { display:block; margin-top:3px; border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:8px; padding:7px 10px; font-size:14px; min-height:36px; }
   .in.ta { min-height:62px; }
+  .in.row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
   .note { background:var(--warnbg); color:var(--warn); border-radius:8px; padding:8px 10px; font-size:13px; }
   .info { background:var(--soft); color:var(--accent); border-radius:8px; padding:8px 10px; font-size:13px; }
+  .err { background:var(--badbg); color:var(--bad); border-radius:8px; padding:9px 11px; font-size:13.5px; display:flex; gap:8px; }
   table { width:100%; border-collapse:collapse; font-size:13px; } th,td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
   th { color:var(--muted); font-weight:600; font-size:12px; }
-  td.c, th.c { text-align:center; }
-  .tick { color:var(--ok); font-weight:700; } .dash { color:var(--muted); }
-  .ann { position:relative; } .tag { display:inline-block; background:#e8590c; color:#fff; border-radius:99px; font-size:11px; font-weight:700; padding:0 7px; margin-left:6px; }
-  .pv { background:var(--card); border:1px dashed var(--line); border-radius:10px; padding:14px 16px; }
+  .pv { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; }
   .pv h2 { font-size:19px; }
-  .bar { height:8px; background:var(--chip); border-radius:99px; overflow:hidden; } .bar i { display:block; height:100%; background:var(--accent); }
-  /* Anmeldeseite wie Fleet */
-  .auth { display:grid; grid-template-columns:1fr 1fr; min-height:560px; background:var(--bg); }
-  .auth .story { background:var(--soft); padding:40px 44px; display:flex; flex-direction:column; justify-content:space-between; }
-  .auth .story h2 { font-size:30px; line-height:1.1; margin:14px 0 10px; color:var(--fg); } .auth .story em { color:var(--accent); font-style:normal; }
-  .auth .form { padding:60px 70px; }
-  .phone .auth { grid-template-columns:1fr; min-height:0; } .phone .auth .story { display:none; } .phone .auth .form { padding:28px 22px 26px; }
-  .steps { display:flex; gap:10px; align-items:center; font-size:12.5px; color:var(--muted); margin-bottom:18px; }
-  .dot { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--chip); font-size:11px; margin-right:5px; }
-  .dot.on { background:var(--accent); color:var(--accent-fg); }
-  .boxes { display:flex; gap:8px; margin:6px 0; } .boxes span { width:44px; height:50px; border:1px solid var(--line); border-radius:8px; background:var(--card); display:grid; place-items:center; font-size:20px; }
-  .sep { text-align:center; color:var(--muted); font-size:12px; margin:12px 0; }
-  .logo { display:inline-flex; gap:8px; align-items:center; font-weight:700; } .logo i { width:26px; height:26px; border-radius:7px; background:var(--accent); display:inline-block; }
   .check { display:flex; gap:10px; align-items:flex-start; padding:10px 0; border-bottom:1px solid var(--line); } .check:last-child { border:0; }
-  .cb { width:18px; height:18px; border:1.5px solid var(--line); border-radius:4px; flex:none; margin-top:2px; display:grid; place-items:center; font-size:12px; }
+  .cb { width:18px; height:18px; border:1.5px solid var(--muted); border-radius:4px; flex:none; margin-top:2px; display:grid; place-items:center; font-size:12px; }
   .cb.on { background:var(--accent); border-color:var(--accent); color:var(--accent-fg); }
+  .rd { width:18px; height:18px; border:1.5px solid var(--muted); border-radius:50%; flex:none; margin-top:2px; display:grid; place-items:center; }
+  .rd.on { border-color:var(--accent); } .rd.on::after { content:""; width:9px; height:9px; border-radius:50%; background:var(--accent); }
+  .sw { width:38px; height:22px; border-radius:99px; background:var(--off); border:1px solid var(--muted); flex:none; position:relative; }
+  .sw::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:var(--muted); }
+  .sw.on { background:var(--accent); border-color:var(--accent); } .sw.on::after { left:18px; background:var(--accent-fg); }
+  .lock { font-size:12px; color:var(--muted); }
+  /* Handy-Rahmen */
+  .mh { display:flex; align-items:center; gap:10px; padding:12px 14px; background:var(--nav); border-bottom:1px solid var(--line); }
+  .mh b { font-size:16px; flex:1; } .burger { font-size:20px; line-height:1; padding:2px 6px; }
+  .mb { padding:14px 14px 22px; }
+  .mcard { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:10px; }
+  .scrim { position:absolute; inset:0; background:rgba(8,12,16,.55); display:flex; }
+  .dlg { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px 22px; margin:auto; width:460px; box-shadow:0 10px 40px rgba(0,0,0,.35); }
+  .sheet { background:var(--card); border-top:1px solid var(--line); border-radius:16px 16px 0 0; padding:16px 16px 22px; margin-top:auto; width:100%; }
+  .grab { width:40px; height:4px; border-radius:99px; background:var(--line); margin:0 auto 12px; }
+  .bar { display:flex; gap:6px; overflow:hidden; padding:10px 14px 0; } .bar span { padding:6px 12px; border-radius:99px; border:1px solid var(--line); background:var(--card); font-size:13px; white-space:nowrap; } .bar span.on { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); }
+  /* Anmeldeseiten wie Fleet */
+  .auth { display:grid; grid-template-columns:1fr 1fr; min-height:680px; background:var(--bg); }
+  .story { background:var(--story); padding:34px 44px 28px; display:flex; flex-direction:column; }
+  .story .kick { font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); margin-top:56px; }
+  .story h2 { font-size:34px; line-height:1.08; margin:12px 0 12px; letter-spacing:-.02em; } .story h2 em { color:var(--accent); font-style:normal; }
+  .story svg { margin:auto 0 14px; width:100%; height:auto; max-height:230px; }
+  .story .foot { border-top:1px solid var(--line); padding-top:12px; display:flex; gap:10px; font-size:12.5px; color:var(--muted); }
+  .story .foot b { display:block; color:var(--fg); }
+  .form { padding:34px 60px 22px; display:flex; flex-direction:column; }
+  .form .mid { margin:auto 0; padding:10px 0; } .form .low { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-top:20px; }
+  .phone .auth { grid-template-columns:1fr; min-height:780px; } .phone .story { display:none; } .phone .form { padding:22px 22px 18px; }
+  .brand { display:inline-flex; gap:10px; align-items:center; } .brand svg { width:38px; height:38px; flex:none; }
+  .brand b { display:block; font-size:19px; line-height:1; letter-spacing:-.02em; } .brand small { display:block; font-size:10.5px; letter-spacing:.2em; color:var(--muted); margin-top:3px; }
+  .steps { display:flex; gap:10px; align-items:center; font-size:12.5px; color:var(--muted); margin-bottom:22px; }
+  .steps i { flex:0 0 70px; height:1px; background:var(--line); } .phone .steps i { flex:1; }
+  .dot { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--chip); font-size:11px; margin-right:6px; font-style:normal; }
+  .dot.on { background:var(--accent); color:var(--accent-fg); }
+  .form h1 { font-size:30px; letter-spacing:-.02em; margin-bottom:6px; } .phone .form h1 { font-size:27px; }
+  .auth .btn.full { padding:12px 14px; } .auth .btn.o.full { background:var(--card); }
+  .hint { text-align:center; color:var(--muted); font-size:12px; margin:8px 0 0; }
+  .sep { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:12px; margin:16px 0; } .sep::before,.sep::after { content:""; flex:1; height:1px; background:var(--line); }
+  .boxes { display:flex; gap:8px; margin:8px 0; } .boxes span { flex:1; height:50px; border:1px solid var(--line); border-radius:8px; background:var(--card); display:grid; place-items:center; font-size:20px; }
+  .boxes span.f { background:var(--soft); border-color:var(--accent); }
+  .ico { width:48px; height:48px; border-radius:12px; background:var(--soft); display:grid; place-items:center; font-size:22px; margin-bottom:14px; }
 </style>
 </head>
 <body>
+<script>
+// ---- Bausteine -------------------------------------------------------------------------
+const MARK = `<svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="var(--accent)"/><rect x="8" y="12" width="24" height="17" rx="3" fill="none" stroke="var(--accent-fg)" stroke-width="2.2"/><path d="M9 14l11 9 11-9" fill="none" stroke="var(--accent-fg)" stroke-width="2.2" stroke-linejoin="round"/></svg>`;
+const BRAND = `<span class="brand">${MARK}<span><b>newsletter</b><small>VERWALTUNG</small></span></span>`;
+const ILL = `<svg viewBox="0 0 440 230" role="img" aria-label="Illustration: Briefe und ein Telefon mit Häkchen"><circle cx="270" cy="112" r="92" fill="var(--ill1)" opacity=".55"/><line x1="0" y1="205" x2="440" y2="205" stroke="var(--ill2)" stroke-width="2"/>
+ <g><rect x="60" y="92" width="190" height="112" rx="8" fill="var(--card)" stroke="var(--ill2)" stroke-width="2"/><path d="M62 96l93 66 93-66" fill="none" stroke="var(--ill2)" stroke-width="2"/><rect x="92" y="130" width="40" height="5" rx="2.5" fill="var(--ill1)"/><rect x="92" y="144" width="26" height="5" rx="2.5" fill="var(--ill1)"/></g>
+ <g transform="rotate(8 330 150)"><rect x="262" y="104" width="150" height="90" rx="8" fill="var(--card)" stroke="var(--ill2)" stroke-width="2"/><path d="M264 108l73 52 73-52" fill="none" stroke="var(--ill2)" stroke-width="2"/></g>
+ <g><rect x="372" y="124" width="46" height="80" rx="9" fill="var(--card)" stroke="var(--ill2)" stroke-width="2"/><circle cx="395" cy="160" r="12" fill="var(--ill1)"/><path d="M389 160l4 4 8-9" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+ <g><rect x="150" y="40" width="150" height="34" rx="17" fill="var(--card)" stroke="var(--ill2)" stroke-width="1.5"/><circle cx="170" cy="57" r="9" fill="var(--okbg)"/><path d="M165 57l4 4 7-8" fill="none" stroke="var(--ok)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="188" y="62" font-size="13" fill="var(--fg)" font-family="Helvetica Neue,Arial,sans-serif">Alles zugestellt.</text></g></svg>`;
+const NAVI = (on) => { const a = (t, k) => `<a${on === k ? ' class="on"' : ''}>${t}</a>`;
+  return `<div class="nav"><b>Beispielpraxis</b><div class="g">Arbeit</div>${a('Übersicht','u')}${a('Empfänger','e')}${a('Versände','v')}${a('Import','i')}
+  <div class="g">Verwaltung</div>${a('Newsletter','n')}${a('Mailserver','m')}${a('Personen &amp; Rechte','p')}${a('Einstellungen','s')}<div class="g">&nbsp;</div>${a('Konto','k')}${a('Abmelden','x')}</div>`; };
+const PICK = (n) => `<span class="pick"><span class="sel"><small>Kunde</small>Beispielpraxis ▾</span><span class="sel${n ? ' hot' : ''}"><small>Newsletter</small>${n || 'Alle (3)'} ▾</span></span>`;
+function desk(id, on, body, over = '', minh = 0) { document.body.insertAdjacentHTML('beforeend', `<div class="screen desk" id="${id}" style="${minh ? 'min-height:' + minh + 'px' : ''}"><div class="app">${NAVI(on)}<div class="main">${body}</div></div>${over}</div>`); }
+function ph(id, title, body, o = {}) { document.body.insertAdjacentHTML('beforeend', `<div class="screen phone" id="${id}" style="${o.h ? 'min-height:' + o.h + 'px' : ''}"><div class="mh"><span class="burger">☰</span><b>${title}</b>${o.chip || ''}</div>${o.bar || ''}<div class="mb">${body}</div>${o.over || ''}</div>`); }
+const CH = (t) => `<span class="sel hot">${t} ▾</span>`;
+const FOOT = `<div class="low"><span>newsletter · Alles im Blick.</span><span>🔒 Geschützter Zugang</span></div>`;
+const STORY = `<div class="story">${BRAND}<div class="kick">Für alles, was Ihre Leserinnen und Leser lesen.</div><h2>Ihre Newsletter.<br>Ein guter Eindruck.<br><em>Ein klarer Überblick.</em></h2><div class="muted">Damit Sie wissen, wer was bekommt.<br>Und wo etwas Ihre Aufmerksamkeit braucht.</div>${ILL}<div class="foot"><span>🛡️</span><span><b>Adressen bleiben auf diesem Server.</b>Berichte und Protokolle enthalten keine Adressen.</span></div></div>`;
+const PASSKEY_A = `<span class="btn full">🔑 Mit Passkey anmelden</span><p class="hint">Fingerabdruck, Gesicht, Geräte-PIN oder Sicherheitsschlüssel</p>`;
+const MAIL_LINK = `<div class="sep">Kein Passkey zur Hand?</div><span class="btn o full">✉️ Link per E-Mail anfordern</span><p class="hint">Mit dem Link richten Sie einen neuen Passkey ein. Er gilt 60 Minuten.</p>`;
+function authD(id, steps, inner) { document.body.insertAdjacentHTML('beforeend', `<div class="screen desk" id="${id}"><div class="auth">${STORY}<div class="form"><div class="mid">${steps}${inner}</div>${FOOT}</div></div></div>`); }
+function authP(id, inner, steps = '') { document.body.insertAdjacentHTML('beforeend', `<div class="screen phone" id="${id}"><div class="auth"><div class="form">${BRAND}<div class="mid" style="margin-top:34px">${steps}${inner}</div>${FOOT}</div></div></div>`); }
+const STEP1 = `<div class="steps"><span><i class="dot on">1</i>Anmelden</span><i></i><span><i class="dot">2</i>Bestätigen</span></div>`;
+const STEP2 = `<div class="steps"><span><i class="dot">✓</i>Anmelden</span><i></i><span><i class="dot on">2</i>Bestätigen</span></div>`;
+const KARTEN = [['Praxis-Neuigkeiten','öffentlich','Neuigkeiten aus der Praxis','412','3 offen','2.12.','99 %','Beispielpraxis'],['Rezepte &amp; Tipps','öffentlich','Monatliche Ernährungstipps','87','1 offen','28.11.','98 %','Ernährungsteam'],['Team intern','nur Einladung','Nicht auf der Auswahlseite','14','0 offen','–','–','Beispielpraxis']];
+const KARTE = (k, handy) => `<div class="${handy ? 'mcard' : 'card'}"><div class="row"><h2>${k[0]}</h2><span class="chip ${k[1] === 'öffentlich' ? 'ok' : 'warn'}">${k[1]}</span></div><p class="muted" style="margin:0 0 8px">${k[2]}</p><div class="big">${k[3]}</div><div class="muted">Abonnenten · ${k[4]}</div>
+  <p class="muted nb" style="margin:8px 0 2px">Letzter Versand ${k[5]}${k[6] !== '–' ? ' · Zustellquote ' + k[6] : ''}</p><p style="margin:0 0 10px">Absender: ${k[7]}</p><span class="btn o">Bearbeiten</span> <span class="btn o">Anmeldeseite</span> <span class="btn o">Archivieren</span></div>`;
+const FIELDS_DLG = `<label class="f">Name<span class="in">Rezepte &amp; Tipps</span></label><label class="f">Adresse der Anmeldeseite<span class="in">/anmelden/rezepte-tipps</span></label>
+  <label class="f">Kopie von<span class="in">Praxis-Neuigkeiten ▾</span></label><div class="muted" style="font-size:12.5px;margin:-4px 0 8px">Übernimmt Texte, Mailserver und Fußzeile. Abonnenten werden nie kopiert.</div>
+  <div class="check" style="border:0;padding:4px 0"><span class="rd on"></span><div>Öffentlich <span class="muted">(steht auf der Auswahlseite)</span></div></div><div class="check" style="border:0;padding:4px 0"><span class="rd"></span><div>Nur Einladung</div></div>`;
+const WARN2 = `<div class="note" style="margin:10px 0 14px"><b>Danach ist der einfache Rückweg auf die vorige Fassung nicht mehr möglich.</b> Zurück geht es nur mit der Sicherung vor dem Update (Änderungen seit dann gehen verloren).</div>`;
+const RECHTE_N = [['Empfänger dieses Newsletters ansehen',1],['Empfänger anlegen und ändern',0],['Empfänger abmelden',0],['Empfänger exportieren',0],['Empfänger importieren',0],['Versände schreiben',1],['Versände freigeben',0],['Assistent nutzen (lesen)',1],['Assistent darf versenden',0],['Texte und Anmeldeseite ändern',1]];
+const RECHTE_K = ['Newsletter anlegen und archivieren','Mailserver','Personen, Gruppen und Passkeys','Einstellungen der Installation'];
+const CK = (t, on) => `<div class="check"><span class="cb${on ? ' on' : ''}">${on ? '✓' : ''}</span><div>${t}</div></div>`;
 
-<!-- 1. Newsletter-Seite + Umschalter -->
-<div class="screen desk" id="s1-newsletter-liste">
- <div class="app">
-  <div class="nav"><b>Beispielpraxis</b>
-   <div class="g">Arbeit</div><a>Übersicht</a><a>Empfänger</a><a>Versände</a><a>Import</a>
-   <div class="g">Verwaltung</div><a class="on">Newsletter <span class="tag">neu</span></a><a>Mailserver</a><a>Personen &amp; Rechte</a><a>Einstellungen</a>
-   <div class="g">&nbsp;</div><a>Konto</a><a>Abmelden</a></div>
-  <div class="main">
-   <div class="top"><span class="crumb">Beispielpraxis › Newsletter</span>
-    <span class="pick"><span class="sel"><small>Kunde</small>Beispielpraxis ▾</span><span class="sel hot"><small>Newsletter</small>Alle (3) ▾</span></span></div>
-   <div class="row"><div><h1>Newsletter</h1><p class="sub">Jeder Newsletter hat eigene Abonnenten, Texte, Absender und Zugriffe.</p></div><span class="btn">+ Newsletter anlegen</span></div>
-   <div class="grid g3">
-    <div class="card"><div class="row"><h2>Praxis-Neuigkeiten</h2><span class="chip ok">öffentlich</span></div>
-     <p class="muted" style="margin:0 0 10px">Neuigkeiten aus der Praxis</p><div class="big">412</div><div class="muted">Abonnenten · 3 offen</div>
-     <p class="muted" style="margin:10px 0 2px">Letzter Versand 2.12. · Zustellquote 99 %</p><p style="margin:0 0 10px">Absender: Beispielpraxis</p>
-     <span class="btn o">Bearbeiten</span> <span class="btn o">Anmeldeseite</span></div>
-    <div class="card"><div class="row"><h2>Rezepte &amp; Tipps</h2><span class="chip ok">öffentlich</span></div>
-     <p class="muted" style="margin:0 0 10px">Monatliche Ernährungstipps</p><div class="big">87</div><div class="muted">Abonnenten · 1 offen</div>
-     <p class="muted" style="margin:10px 0 2px">Letzter Versand 28.11. · Zustellquote 98 %</p><p style="margin:0 0 10px">Absender: Ernährungsteam</p>
-     <span class="btn o">Bearbeiten</span> <span class="btn o">Anmeldeseite</span></div>
-    <div class="card"><div class="row"><h2>Team intern</h2><span class="chip warn">nur Einladung</span></div>
-     <p class="muted" style="margin:0 0 10px">Nicht auf der Auswahlseite</p><div class="big">14</div><div class="muted">Abonnenten · 0 offen</div>
-     <p class="muted" style="margin:10px 0 2px">Noch kein Versand</p><p style="margin:0 0 10px">Absender: Beispielpraxis</p>
-     <span class="btn o">Bearbeiten</span> <span class="btn o">Archivieren</span></div>
-   </div>
-   <p class="info" style="margin-top:14px">Mit nur einem Newsletter sieht die Verwaltung aus wie heute: kein Umschalter, kein Eintrag „Newsletter“ im Menü außer dem Namen unter Einstellungen.</p>
-  </div>
- </div>
-</div>
+// ---- 1–4 Newsletter-Seite -------------------------------------------------------------
+desk('e01-newsletter-seite-desktop', 'n', `<div class="top"><span class="crumb">Beispielpraxis › Newsletter</span>${PICK()}</div>
+ <div class="row"><div><h1>Newsletter</h1><p class="sub">Jeder Newsletter hat eigene Abonnenten, Texte, Absender und Zugriffe.</p></div><span class="btn">+ Newsletter anlegen</span></div>
+ <div class="grid g3">${KARTEN.map((k) => KARTE(k, false)).join('')}</div>`);
+ph('e02-newsletter-seite-handy', 'Newsletter', `<span class="btn full" style="margin-bottom:12px">+ Newsletter anlegen</span>${KARTEN.map((k) => KARTE(k, true)).join('')}`, { chip: CH('Alle (3)'), h: 900 });
+ph('e03-umschalter-handy', 'Newsletter', `<span class="btn full" style="margin-bottom:12px">+ Newsletter anlegen</span>${KARTE(KARTEN[0], true)}`, { chip: CH('Alle (3)'), h: 760, over: `<div class="scrim"><div class="sheet"><div class="grab"></div><h2>Newsletter wählen</h2>
+  <div class="check"><span class="rd on"></span><div><b>Alle Newsletter</b><div class="muted">3 · für Übersicht und Empfänger</div></div></div><div class="check"><span class="rd"></span><div><b>Praxis-Neuigkeiten</b><div class="muted">412 Abonnenten</div></div></div>
+  <div class="check"><span class="rd"></span><div><b>Rezepte &amp; Tipps</b><div class="muted">87 Abonnenten</div></div></div><div class="check"><span class="rd"></span><div><b>Team intern</b><div class="muted">14 Abonnenten · nur Einladung</div></div></div>
+  <p class="muted" style="font-size:12.5px;margin:8px 0 0">Beispielpraxis ist der gewählte Kunde. Den Kunden wechseln Sie im Menü ☰.</p></div></div>` });
+ph('e04-alternative-reiter-handy', 'Newsletter', `<div class="mcard" style="margin-top:6px"><div class="row"><h2>Praxis-Neuigkeiten</h2><span class="chip ok">öffentlich</span></div><div class="big">412</div><div class="muted">Abonnenten · 3 offen</div><p class="muted nb" style="margin:8px 0 10px">Letzter Versand 2.12. · Zustellquote 99 %</p><span class="btn o">Bearbeiten</span> <span class="btn o">Anmeldeseite</span> <span class="btn o">Archivieren</span></div>
+  <span class="btn full">+ Newsletter anlegen</span>`, { bar: `<div class="bar"><span>Alle</span><span class="on">Praxis-Neuigkeiten</span><span>Rezepte &amp; Tipps</span><span>Team intern</span></div>`, h: 560 });
 
-<!-- 2. Newsletter bearbeiten: Anmeldeseite -->
-<div class="screen desk" id="s2-newsletter-texte">
- <div class="app">
-  <div class="nav"><b>Beispielpraxis</b>
-   <div class="g">Arbeit</div><a>Übersicht</a><a>Empfänger</a><a>Versände</a><a>Import</a>
-   <div class="g">Verwaltung</div><a class="on">Newsletter</a><a>Mailserver</a><a>Personen &amp; Rechte</a><a>Einstellungen</a></div>
-  <div class="main">
-   <div class="top"><span class="crumb">Newsletter › Praxis-Neuigkeiten</span><span class="chip">Entwurf gespeichert · 14:02</span></div>
-   <h1>Praxis-Neuigkeiten</h1>
-   <div class="tabs"><span>Allgemein</span><span class="on">Anmeldeseite</span><span>Mails</span><span>Absender &amp; Versand</span><span>Zugriff</span></div>
-   <div class="grid g2">
-    <div class="card">
-     <label class="f">Überschrift<span class="in">Praxis-Neuigkeiten</span></label>
-     <label class="f">Einleitung<span class="in ta">Neues aus der Praxis, Urlaubszeiten und Gesundheitstipps, etwa einmal im Monat.</span></label>
-     <label class="f">Beschriftung des Knopfs<span class="in">Eintragen</span></label>
-     <label class="f">Einwilligungstext (steht unter dem Formular)<span class="in ta">Ich möchte die Neuigkeiten der Beispielpraxis per E-Mail erhalten. Abmeldung jederzeit möglich.</span></label>
-     <div class="info">Ändern Sie den Einwilligungstext, bekommt er automatisch eine neue Version. Frühere Anmeldungen behalten die Version, der sie zugestimmt haben.</div>
-     <p style="margin:12px 0 0"><span class="btn">Speichern</span> <span class="btn o">Zurücksetzen</span></p>
-    </div>
-    <div>
-     <div class="muted" style="margin:0 0 6px">Vorschau (so sieht es die Leserin) · <b>hell</b> | dunkel</div>
-     <div class="pv"><h2>Praxis-Neuigkeiten</h2><p class="muted">Neues aus der Praxis, Urlaubszeiten und Gesundheitstipps, etwa einmal im Monat.</p>
-      <span class="in">E-Mail-Adresse</span><p style="margin:10px 0"><span class="btn">Eintragen</span></p>
-      <p class="muted" style="font-size:12px;margin:0">Ich möchte die Neuigkeiten der Beispielpraxis per E-Mail erhalten. Abmeldung jederzeit möglich.</p></div>
-     <p class="muted" style="margin:8px 0 0">Adresse der Seite: <code>/anmelden/praxis-neuigkeiten</code> · Link kopieren</p>
-    </div>
-   </div>
-  </div>
- </div>
-</div>
+// ---- 5–10 Anlegen, leer, ohne Recht -------------------------------------------------------
+desk('e05-anlegen-dialog-desktop', 'n', `<div class="top"><span class="crumb">Beispielpraxis › Newsletter</span>${PICK()}</div><div class="row"><div><h1>Newsletter</h1></div><span class="btn">+ Newsletter anlegen</span></div><div class="grid g3">${KARTEN.slice(0, 2).map((k) => KARTE(k, false)).join('')}</div>`,
+  `<div class="scrim"><div class="dlg"><h2 style="font-size:19px">Newsletter anlegen</h2>${FIELDS_DLG}${WARN2}<div class="row" style="justify-content:flex-end"><span class="btn o">Abbrechen</span><span class="btn">Newsletter anlegen</span></div></div></div>`, 620);
+ph('e06-anlegen-dialog-handy', 'Newsletter', KARTE(KARTEN[0], true), { chip: CH('Alle (2)'), h: 860, over: `<div class="scrim"><div class="sheet"><div class="grab"></div><h2 style="font-size:19px">Newsletter anlegen</h2>${FIELDS_DLG}<span class="btn full" style="margin-top:10px">Newsletter anlegen</span><span class="btn o full" style="margin-top:8px">Abbrechen</span></div></div>` });
+const LEER = `<div class="card" style="text-align:center;padding:34px 20px"><div class="ico" style="margin:0 auto 14px">✉️</div><h2 style="font-size:18px">Noch kein Newsletter</h2><p class="muted" style="max-width:340px;margin:6px auto 16px">Ohne Newsletter nimmt die Anmeldeseite keine Adressen an. Legen Sie den ersten an, dann können sich Leserinnen und Leser eintragen.</p><span class="btn">Ersten Newsletter anlegen</span></div>`;
+desk('e07-leer-desktop', 'n', `<div class="top"><span class="crumb">Beispielpraxis › Newsletter</span></div><h1>Newsletter</h1><p class="sub">Jeder Newsletter hat eigene Abonnenten, Texte, Absender und Zugriffe.</p>${LEER}`, '', 520);
+ph('e08-leer-handy', 'Newsletter', LEER, { h: 560 });
+const OHNE = `<div class="card" style="text-align:center;padding:34px 20px"><div class="ico" style="margin:0 auto 14px">🔒</div><h2 style="font-size:18px">Nicht freigegeben</h2><p class="muted" style="max-width:360px;margin:6px auto 16px">Ihre Gruppe „Redaktion Tipps“ hat für diese Seite kein Recht. Fragen Sie Ihre Verwaltung (Anna Beispiel), wenn Sie Newsletter anlegen müssen.</p><span class="btn o">Zurück zur Übersicht</span></div>`;
+desk('e09-ohne-recht-desktop', 'n', `<div class="top"><span class="crumb">Beispielpraxis › Newsletter</span>${PICK('Rezepte &amp; Tipps')}</div><h1>Newsletter</h1><p class="sub">&nbsp;</p>${OHNE}`, '', 520);
+ph('e10-ohne-recht-handy', 'Newsletter', OHNE, { chip: CH('Rezepte &amp; Tipps'), h: 560 });
 
-<!-- 3. Öffentliche Auswahlseite (Handy) -->
-<div class="screen phone" id="s3-anmelden-auswahl-handy">
- <div style="padding:26px 20px 24px">
-  <h1 style="font-size:24px">Newsletter der Beispielpraxis</h1>
-  <p class="sub">Wählen Sie, was Sie interessiert. Sie können jederzeit wieder austreten.</p>
-  <div class="card" style="padding:4px 14px">
-   <div class="check"><span class="cb on">✓</span><div><b>Praxis-Neuigkeiten</b><div class="muted">Neues aus der Praxis, etwa einmal im Monat</div></div></div>
-   <div class="check"><span class="cb"></span><div><b>Rezepte &amp; Tipps</b><div class="muted">Monatliche Ernährungstipps</div></div></div>
-  </div>
-  <label class="f" style="margin-top:14px">E-Mail-Adresse<span class="in">anna@example.test</span></label>
-  <span class="btn full">Eintragen</span>
-  <p class="muted" style="font-size:12px">Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit Klick auf den Link sind Sie angemeldet.</p>
- </div>
-</div>
+// ---- 11–13 Newsletter bearbeiten ----------------------------------------------------------
+const TABS = (on) => ['Allgemein','Anmeldeseite','Mails','Absender &amp; Versand','Website','Zugriff'].map((t) => `<span${t === on ? ' class="on"' : ''}>${t}</span>`).join('');
+const FORM_TEXTE = `<label class="f">Logo<span class="in row" style="margin-top:3px"><span style="display:inline-flex;gap:8px;align-items:center"><span style="width:28px;height:28px;border-radius:7px;background:var(--accent);display:inline-block"></span>praxis-logo.png · 18 kB</span><span class="muted">Ersetzen · Entfernen</span></span></label>
+  <label class="f">Akzentfarbe<span class="in row" style="margin-top:3px"><span style="display:inline-flex;gap:8px;align-items:center"><span style="width:18px;height:18px;border-radius:4px;background:var(--accent);display:inline-block"></span>#0054a3</span><span class="muted">Vorgabe des Kunden verwenden ☐</span></span></label>
+  <label class="f">Überschrift<span class="in">Praxis-Neuigkeiten</span></label>
+  <label class="f">Einleitung<span class="in ta">Neues aus der Praxis, Urlaubszeiten und Gesundheitstipps, etwa einmal im Monat.</span></label>
+  <label class="f">Beschriftung des Knopfs<span class="in">Eintragen</span></label>
+  <label class="f">Einwilligungstext (steht unter dem Formular)<span class="in ta">Ich möchte die Neuigkeiten der Beispielpraxis per E-Mail erhalten. Abmeldung jederzeit möglich.</span></label>`;
+desk('e11-texte-desktop', 'n', `<div class="top"><span class="crumb">Newsletter › Praxis-Neuigkeiten</span><span class="chip warn">Ungespeicherte Änderungen</span></div><h1>Praxis-Neuigkeiten</h1><div class="tabs">${TABS('Anmeldeseite')}</div>
+ <div class="grid g2"><div class="card">${FORM_TEXTE}<div class="info">Ändern Sie den Einwilligungstext, bekommt er beim Speichern eine neue Version. Frühere Anmeldungen behalten die Version, der sie zugestimmt haben.</div>
+  <p style="margin:12px 0 0"><span class="btn">Änderungen speichern</span> <span class="btn o">Verwerfen</span></p></div>
+  <div><div class="muted" style="margin:0 0 6px">Vorschau mit Ihren Änderungen · <b>hell</b> | dunkel · auf der Anmeldeseite erst nach dem Speichern</div>
+  <div class="pv"><div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><span style="width:28px;height:28px;border-radius:7px;background:var(--accent);display:inline-block"></span><b>Beispielpraxis</b></div><h2>Praxis-Neuigkeiten</h2><p class="muted">Neues aus der Praxis, Urlaubszeiten und Gesundheitstipps, etwa einmal im Monat.</p>
+   <span class="in">E-Mail-Adresse</span><p style="margin:10px 0"><span class="btn">Eintragen</span></p><p class="muted" style="font-size:12px;margin:0">Ich möchte die Neuigkeiten der Beispielpraxis per E-Mail erhalten. Abmeldung jederzeit möglich.</p></div>
+  <p class="muted" style="margin:8px 0 0">Adresse der Seite: <code>/anmelden/praxis-neuigkeiten</code> · Link kopieren</p></div></div>`);
+ph('e12-texte-handy', 'Praxis-Neuigkeiten', `<div class="tabs" style="margin:-14px -14px 12px;padding:0 6px">${TABS('Anmeldeseite')}</div><div class="mcard">${FORM_TEXTE}<span class="btn full">Änderungen speichern</span><span class="btn o full" style="margin-top:8px">Vorschau ansehen</span><span class="btn o full" style="margin-top:8px">Verwerfen</span></div>`, { chip: '<span class="chip warn">ungespeichert</span>', h: 1100 });
+desk('e13-website-desktop', 'n', `<div class="top"><span class="crumb">Newsletter › Praxis-Neuigkeiten</span></div><h1>Praxis-Neuigkeiten</h1><div class="tabs">${TABS('Website')}</div>
+ <div class="card" style="max-width:640px"><h2>Anmeldung über die eigene Website</h2><p class="muted" style="margin:0 0 12px">Der Server Ihrer Website (PHP-Bibliothek) meldet Adressen für diesen Newsletter an. Jeder Newsletter hat seinen eigenen Schlüssel; so kann eine zweite Website nur ihren Newsletter bedienen.</p>
+  <label class="f">Website-Schlüssel<span class="in row"><span>••••••••••••••••••••••••••••••••</span><span class="muted">gesetzt am 7.12.2026</span></span></label><p style="margin:0 0 14px"><span class="btn o">Neuen Schlüssel erzeugen</span> <span class="lock">🔒 verlangt erneute Bestätigung</span></p>
+  <label class="f">Turnstile-Geheimnis (Schutz vor Robotern)<span class="in row"><span>••••••••••••••••</span><span class="muted">gesetzt</span></span></label><p style="margin:0 0 14px"><span class="btn o">Ändern</span></p>
+  ${CK('Schlüssel und Turnstile des Kunden verwenden, solange hier nichts gesetzt ist', 0)}<p style="margin:12px 0 0"><span class="btn">Änderungen speichern</span></p></div>`);
 
-<!-- 4. Empfänger-Einzelansicht mit Abos -->
-<div class="screen desk" id="s4-empfaenger-abos">
- <div class="app">
-  <div class="nav"><b>Beispielpraxis</b>
-   <div class="g">Arbeit</div><a>Übersicht</a><a class="on">Empfänger</a><a>Versände</a><a>Import</a>
-   <div class="g">Verwaltung</div><a>Newsletter</a><a>Mailserver</a><a>Personen &amp; Rechte</a></div>
-  <div class="main">
-   <div class="top"><span class="crumb">Empfänger › anna@example.test</span><span class="pick"><span class="sel hot"><small>Newsletter</small>Alle (3) ▾</span></span></div>
-   <h1>anna@example.test</h1><p class="sub">Eine Person, drei Newsletter. Jede Anmeldung hat ihren eigenen Nachweis.</p>
-   <div class="card" style="padding:0 14px 6px">
-    <table><tr><th>Newsletter</th><th>Status</th><th>Angemeldet am</th><th>Einwilligung</th><th></th></tr>
-     <tr><td><b>Praxis-Neuigkeiten</b></td><td><span class="chip ok">angemeldet</span></td><td>3.12.2026 · Website</td><td>Text-Version 2026-12</td><td><span class="btn o">Abmelden</span></td></tr>
-     <tr><td><b>Rezepte &amp; Tipps</b></td><td><span class="chip warn">wartet auf Bestätigung</span></td><td>8.12.2026 · Website</td><td>–</td><td><span class="btn o">Mail erneut senden</span></td></tr>
-     <tr><td><b>Team intern</b></td><td><span class="chip">abgemeldet</span></td><td>1.9.2026 → 14.10.2026</td><td>Text-Version 2026-09</td><td class="muted">Nur die Person selbst kann wieder anmelden</td></tr>
-    </table>
-   </div>
-   <p style="margin-top:12px"><span class="btn">+ Zu einem weiteren Newsletter einladen</span></p>
-   <p class="info">Einladen schickt immer eine Bestätigungs-Mail zu diesem Newsletter. Niemand wird ohne Klick der Person angemeldet.</p>
-  </div>
- </div>
-</div>
+// ---- 14–15 öffentlich ---------------------------------------------------------------------------
+const PUBHEAD = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><span style="width:28px;height:28px;border-radius:7px;background:var(--accent);display:inline-block"></span><b>Beispielpraxis</b></div>`;
+ph('e14-auswahlseite-handy', 'Anmelden', `${PUBHEAD}<h1 style="font-size:24px">Newsletter der Beispielpraxis</h1><p class="sub">Wählen Sie, was Sie interessiert. Sie können sich jederzeit wieder abmelden.</p>
+ <div class="card" style="padding:4px 14px">${CK('<b>Praxis-Neuigkeiten</b><div class="muted">Neues aus der Praxis, etwa einmal im Monat</div>', 1)}${CK('<b>Rezepte &amp; Tipps</b><div class="muted">Monatliche Ernährungstipps</div>', 0)}</div>
+ <label class="f" style="margin-top:14px">E-Mail-Adresse<span class="in">anna@example.test</span></label><span class="btn full">Eintragen</span>
+ <p class="muted" style="font-size:12px">Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit dem Klick auf den Link sind Sie angemeldet.</p>`, { h: 720 });
+ph('e15-abmeldeseite-handy', 'Abmelden', `${PUBHEAD}<div class="ico">✓</div><h1 style="font-size:24px">Sie sind abgemeldet.</h1><p class="sub">Von „Praxis-Neuigkeiten“ bekommen Sie keine Mails mehr.</p>
+ <div class="card"><b>Sie erhalten noch:</b><p class="muted" style="margin:4px 0 12px">Rezepte &amp; Tipps</p><span class="btn full">Auch von allen anderen Newslettern abmelden</span></div>
+ <p class="muted" style="margin-top:14px">Versehentlich abgemeldet? <u>Erneut anmelden</u> (Sie bestätigen per Mail).</p>`, { h: 600 });
 
-<!-- 5. Zugriff je Newsletter -->
-<div class="screen desk" id="s5-zugriff">
- <div class="app">
-  <div class="nav"><b>Beispielpraxis</b>
-   <div class="g">Arbeit</div><a>Übersicht</a><a>Empfänger</a><a>Versände</a>
-   <div class="g">Verwaltung</div><a>Newsletter</a><a class="on">Personen &amp; Rechte</a></div>
-  <div class="main">
-   <div class="top"><span class="crumb">Personen &amp; Rechte › Gruppen</span></div>
-   <h1>Gruppe „Redaktion Tipps“</h1><p class="sub">Was die Mitglieder dürfen, und für welche Newsletter.</p>
-   <div class="grid g2">
-    <div class="card"><h2>Newsletter</h2>
-     <div class="check"><span class="cb"></span><div><b>Alle Newsletter</b><div class="muted">auch künftige</div></div></div>
-     <div class="check"><span class="cb"></span><div>Praxis-Neuigkeiten</div></div>
-     <div class="check"><span class="cb on">✓</span><div>Rezepte &amp; Tipps</div></div>
-     <div class="check"><span class="cb"></span><div>Team intern</div></div>
-    </div>
-    <div class="card"><h2>Rechte</h2>
-     <p class="muted" style="margin:0 0 4px">Gelten nur für die gewählten Newsletter</p>
-     <div class="check"><span class="cb on">✓</span><div>Empfänger dieses Newsletters ansehen</div></div>
-     <div class="check"><span class="cb on">✓</span><div>Versände schreiben</div></div>
-     <div class="check"><span class="cb"></span><div>Versände freigeben</div></div>
-     <div class="check"><span class="cb on">✓</span><div>Texte und Anmeldeseite ändern</div></div>
-     <p class="muted" style="margin:8px 0 2px">Für den ganzen Kunden (nicht je Newsletter)</p>
-     <div class="check"><span class="cb"></span><div>Newsletter anlegen, archivieren</div></div>
-     <div class="check"><span class="cb"></span><div>Mailserver, Personen, Gruppen</div></div>
-    </div>
-   </div>
-   <p class="note" style="margin-top:12px">Mitglieder sehen in „Empfänger“ nur Personen, die bei Rezepte &amp; Tipps angemeldet sind, und nur den Status dort.</p>
-  </div>
- </div>
-</div>
+// ---- 16–17 Abos einer Person ----------------------------------------------------------------------
+desk('e16-abos-desktop', 'e', `<div class="top"><span class="crumb">Empfänger › anna@example.test</span>${PICK()}</div><h1>anna@example.test</h1><p class="sub">Eine Person, drei Newsletter. Jede Anmeldung hat ihren eigenen Nachweis.</p>
+ <div class="card" style="padding:0 14px 6px"><table><tr><th>Newsletter</th><th>Status</th><th>Angemeldet am</th><th>Einwilligung</th><th></th></tr>
+ <tr><td><b>Praxis-Neuigkeiten</b></td><td><span class="chip ok">angemeldet</span></td><td>3.12.2026 · Website</td><td>Version 3 vom 3.12.2026</td><td><span class="btn o">Abmelden</span></td></tr>
+ <tr><td><b>Rezepte &amp; Tipps</b></td><td><span class="chip warn">wartet auf Bestätigung</span></td><td>8.12.2026 · Website</td><td>–</td><td><span class="btn o">Mail erneut senden</span></td></tr>
+ <tr><td><b>Team intern</b></td><td><span class="chip">abgemeldet</span></td><td>1.9.2026 bis 14.10.2026</td><td>Version 1 vom 1.9.2026</td><td class="muted">Wieder anmelden kann nur die Person selbst</td></tr></table></div>
+ <p style="margin-top:12px"><span class="btn">+ Zu einem weiteren Newsletter einladen</span></p>`);
+const ABO = (n, st, cls, d, ek, a) => `<div class="mcard"><div class="row"><b>${n}</b><span class="chip ${cls}">${st}</span></div><p class="muted" style="margin:4px 0 10px">${d}<br>Einwilligung: ${ek}</p>${a}</div>`;
+ph('e17-abos-handy', 'anna@example.test', `<p class="sub" style="margin-bottom:10px">Eine Person, drei Newsletter. Jede Anmeldung hat ihren eigenen Nachweis.</p>${ABO('Praxis-Neuigkeiten','angemeldet','ok','Angemeldet 3.12.2026 · Website','Version 3 vom 3.12.2026','<span class="btn o">Abmelden</span>')}${ABO('Rezepte &amp; Tipps','wartet auf Bestätigung','warn','Eingetragen 8.12.2026 · Website','–','<span class="btn o">Mail erneut senden</span>')}${ABO('Team intern','abgemeldet','','1.9.2026 bis 14.10.2026','Version 1 vom 1.9.2026','<span class="muted">Wieder anmelden kann nur die Person selbst.</span>')}<span class="btn full">+ Zu weiterem Newsletter einladen</span>`, { chip: CH('Alle (3)'), h: 900 });
 
-<!-- 6. Anmelden wie Fleet (Newsletter-Verwaltung) -->
-<div class="screen desk" id="s6-anmelden-neu">
- <div class="auth">
-  <div class="story"><span class="logo"><i></i>Newsletter-Verwaltung</span>
-   <div><span class="muted" style="font-size:12px;letter-spacing:.08em;text-transform:uppercase">Für alles, was Ihre Leser lesen</span>
-    <h2>Ihre Newsletter.<br>Ein guter Eindruck.<br><em>Ein klarer Überblick.</em></h2><p class="muted">Damit Sie wissen, wer was bekommt, und wo etwas Ihre Aufmerksamkeit braucht.</p></div>
-   <span class="muted" style="font-size:12.5px">Adressen verlassen den Server nie in Berichten und Protokollen.</span></div>
-  <div class="form">
-   <div class="steps"><span><span class="dot on">1</span>Anmelden</span><span>—</span><span><span class="dot">2</span>Bestätigen</span></div>
-   <h1 style="font-size:28px">Willkommen zurück.</h1><p class="sub">Melden Sie sich an, um Ihre Newsletter im Blick zu behalten.</p>
-   <span class="btn full">🔑 Mit Passkey anmelden</span>
-   <p class="muted" style="text-align:center;font-size:12.5px">Fingerabdruck, Gesichtserkennung, Geräte-PIN oder Sicherheitsschlüssel</p>
-   <div class="sep">— nur wenn „Passwort und Code“ eingeschaltet ist (Entscheidung 1) —</div>
-   <label class="f">Benutzername<span class="in">&nbsp;</span></label><label class="f">Passwort<span class="in">&nbsp;</span></label>
-   <span class="btn o full">Weiter zur Bestätigung →</span>
-   <p style="margin-top:14px" class="muted"><u>Kein Passkey zur Hand?</u></p>
-  </div>
- </div>
-</div>
+// ---- 18–19 Rechte --------------------------------------------------------------------------------------
+desk('e18-rechte-desktop', 'p', `<div class="top"><span class="crumb">Personen &amp; Rechte › Gruppen</span></div><h1>Gruppe „Redaktion Tipps“</h1><p class="sub">Was die Mitglieder dürfen, und für welche Newsletter.</p>
+ <div class="grid g2"><div class="card"><h2>Newsletter</h2>${CK('<b>Alle Newsletter</b><div class="muted">auch künftige</div>', 0)}${CK('Praxis-Neuigkeiten', 0)}${CK('Rezepte &amp; Tipps', 1)}${CK('Team intern', 0)}</div>
+ <div class="card"><h2>Rechte</h2><p class="muted" style="margin:0 0 4px">Gelten nur für die gewählten Newsletter</p>${RECHTE_N.map((r) => CK(r[0], r[1])).join('')}<p class="muted" style="margin:8px 0 2px">Für den ganzen Kunden (nicht je Newsletter)</p>${RECHTE_K.map((r) => CK(r, 0)).join('')}</div></div>
+ <p class="info" style="margin-top:12px">Mitglieder sehen unter „Empfänger“ nur Personen, die bei Rezepte &amp; Tipps angemeldet sind, und nur den Status dort.</p>`);
+ph('e19-rechte-handy', 'Gruppe Redaktion Tipps', `<div class="mcard"><h2>Newsletter</h2>${CK('<b>Alle Newsletter</b> <span class="muted">(auch künftige)</span>', 0)}${CK('Praxis-Neuigkeiten', 0)}${CK('Rezepte &amp; Tipps', 1)}${CK('Team intern', 0)}</div>
+ <div class="mcard"><h2>Rechte</h2><p class="muted" style="margin:0">Gelten nur für die gewählten Newsletter</p>${RECHTE_N.map((r) => CK(r[0], r[1])).join('')}<p class="muted" style="margin:8px 0 0">Für den ganzen Kunden</p>${RECHTE_K.map((r) => CK(r, 0)).join('')}</div><span class="btn full">Änderungen speichern</span>`, { h: 1500 });
 
-<div class="screen phone" id="s7-anmelden-neu-handy">
- <div class="auth"><div class="form">
-  <span class="logo"><i></i>Newsletter-Verwaltung</span>
-  <div class="steps" style="margin-top:22px"><span><span class="dot on">✓</span>Anmelden</span><span>—</span><span><span class="dot on">2</span>Bestätigen</span></div>
-  <h1 style="font-size:26px">Noch ein sicherer Schritt.</h1><p class="sub">Öffnen Sie Ihre Authenticator-App und geben Sie den sechsstelligen Code ein.</p>
-  <div class="boxes"><span>1</span><span>2</span><span>3</span><span></span><span></span><span></span></div>
-  <p class="muted" style="font-size:12.5px">Nach der sechsten Ziffer wird der Code automatisch geprüft.</p>
-  <span class="btn full" style="margin-top:12px">Bestätigen &amp; anmelden</span>
-  <div class="sep">oder anders bestätigen</div><span class="btn o full">🔑 Mit Passkey bestätigen</span>
-  <p class="muted" style="margin-top:14px">← Zurück zur Anmeldung</p>
- </div></div>
-</div>
+// ---- 20–25 Anmeldung ---------------------------------------------------------------------------------------
+authD('e20-anmelden-passkey-desktop', '', `<h1>Willkommen zurück.</h1><p class="sub">Melden Sie sich an, um Ihre Newsletter im Blick zu behalten.</p>${PASSKEY_A}${MAIL_LINK}`);
+authP('e21-anmelden-passkey-handy', `<h1>Willkommen zurück.</h1><p class="sub">Melden Sie sich an, um Ihre Newsletter im Blick zu behalten.</p>${PASSKEY_A}${MAIL_LINK}`);
+authD('e22-anmelden-passwort-desktop', STEP1, `<h1>Willkommen zurück.</h1><p class="sub">Melden Sie sich an, um Ihre Newsletter im Blick zu behalten.</p>
+ <label class="f">Benutzername<span class="in">&nbsp;</span></label><label class="f">Passwort<span class="in">Ihr Passwort</span></label><span class="btn full">Weiter zur Bestätigung →</span><div class="sep">oder ohne Passwort</div><span class="btn o full">🔑 Mit Passkey anmelden</span><p class="hint">Touch ID, Face ID oder Sicherheitsschlüssel</p>`);
+authP('e23-anmelden-code-handy', `<div class="ico">📱</div><h1>Noch ein sicherer Schritt.</h1><p class="sub">Öffnen Sie Ihre Authenticator-App und geben Sie den sechsstelligen Bestätigungscode ein.</p>
+ <div class="boxes"><span>1</span><span>2</span><span>3</span><span class="f"></span><span></span><span></span></div><p class="muted" style="font-size:12.5px">Nach der sechsten Ziffer wird der Code automatisch geprüft. Einfügen ist auch möglich.</p>
+ <span class="btn full" style="margin-top:12px">Bestätigen &amp; anmelden</span><div class="sep">oder anders bestätigen</div><span class="btn o full">🔑 Mit Passkey bestätigen</span><p class="muted" style="margin-top:16px">← Zurück zur Anmeldung</p>`, STEP2);
+authP('e24-fehler-handy', `<h1>Willkommen zurück.</h1><div class="err" role="alert" style="margin:8px 0 16px"><b>!</b><span>Anmeldung fehlgeschlagen. Bitte Passkey prüfen oder einen Link per E-Mail anfordern.</span></div>${PASSKEY_A}${MAIL_LINK}`);
+authP('e25-gesperrt-handy', `<h1>Willkommen zurück.</h1><div class="err" role="alert" style="margin:8px 0 16px"><b>!</b><span>Zu viele Versuche. Die Anmeldung von diesem Gerät ist bis 14:32 Uhr gesperrt.</span></div><span class="btn off full">🔑 Mit Passkey anmelden (gesperrt bis 14:32 Uhr)</span>
+ <div class="sep">Sie kommen nicht mehr hinein?</div><span class="btn o full">✉️ Link per E-Mail anfordern</span><p class="hint">Der Link funktioniert auch während der Sperre. Mit ihm richten Sie einen neuen Passkey ein.</p>`);
+authP('e26-einrichten-handy', `<div class="ico">🔑</div><h1>Willkommen, Anna.</h1><p class="sub">Sie wurden zur Newsletter-Verwaltung der Beispielpraxis eingeladen. Richten Sie jetzt Ihren Passkey ein, dann melden Sie sich künftig ohne Passwort an.</p>
+ <div class="card" style="margin-bottom:14px"><div class="muted" style="font-size:12px">Name</div>Anna Beispiel<div class="muted" style="font-size:12px;margin-top:8px">Adresse</div>anna@example.test</div><span class="btn full">Passkey einrichten</span><p class="hint">Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN. Der Link gilt noch 58 Minuten.</p>`);
 
-<div class="screen phone" id="s8-fehler-gesperrt-handy">
- <div class="auth"><div class="form">
-  <span class="logo"><i></i>Newsletter-Verwaltung</span>
-  <h1 style="font-size:26px;margin-top:22px">Willkommen zurück.</h1>
-  <p class="note" role="alert">Anmeldung fehlgeschlagen. Bitte Angaben prüfen oder später erneut versuchen. (Immer derselbe Satz, egal was falsch war.)</p>
-  <p class="info" style="margin-top:10px">Zu viele Versuche von diesem Gerät: Bitte in 60 Minuten erneut versuchen.</p>
-  <span class="btn full" style="margin-top:14px">🔑 Mit Passkey anmelden</span>
- </div></div>
-</div>
+// ---- 27–28 Neu bestätigen, Konto ------------------------------------------------------------------------------
+desk('e27-neu-bestaetigen-desktop', 'm', `<div class="top"><span class="crumb">Mailserver › Hauptserver</span></div><h1>Hauptserver</h1><p class="sub">Zugangsdaten und Grenzen dieses Mailservers.</p><div class="card"><label class="f">Benutzer<span class="in">versand@example.test</span></label><label class="f">Passwort<span class="in">••••••••••••</span></label><span class="btn">Änderungen speichern</span></div>`,
+ `<div class="scrim"><div class="dlg" style="width:420px"><div class="ico">🔒</div><h2 style="font-size:19px">Bitte bestätigen Sie, dass Sie es sind</h2><p class="muted" style="margin:6px 0 16px">Sie ändern die Zugangsdaten eines Mailservers. Das ist eine sensible Änderung. Danach wird sie gespeichert.</p><span class="btn full">🔑 Mit Passkey bestätigen</span><span class="btn o full" style="margin-top:8px">Abbrechen</span><p class="hint">Die Bestätigung gilt 5 Minuten, auch für weitere sensible Änderungen.</p></div></div>`, 560);
+ph('e28-konto-handy', 'Mein Konto', `<div class="mcard"><h2>Profil</h2><div class="muted" style="font-size:12px">Name</div>Anna Beispiel <span class="muted">· Ändern</span><div class="muted" style="font-size:12px;margin-top:8px">Adresse</div>anna@example.test <span class="muted">· Ändern (Bestätigung per Mail)</span><div class="muted" style="font-size:12px;margin-top:8px">Gruppe</div><span class="chip">Redaktion Tipps</span></div>
+ <div class="mcard"><h2>Passkeys</h2><div class="check"><div style="flex:1"><b>MacBook · Touch ID</b><div class="muted">angelegt 3.12.2026 · zuletzt 9.12.2026</div></div><span class="btn o">Entfernen</span></div><div class="check"><div style="flex:1"><b>iPhone · Face ID</b><div class="muted">angelegt 5.12.2026 · zuletzt 8.12.2026</div></div><span class="btn o">Entfernen</span></div><p class="muted" style="font-size:12.5px;margin:6px 0 10px">Der letzte Passkey lässt sich nicht entfernen.</p><span class="btn full">Passkey hinzufügen</span></div>
+ <div class="mcard"><h2>Angemeldete Geräte</h2><div class="check"><div style="flex:1"><b>Dieses Gerät</b><div class="muted">iPhone · jetzt aktiv</div></div></div><div class="check"><div style="flex:1"><b>MacBook</b><div class="muted">zuletzt 9.12.2026, 08:14</div></div><span class="btn o">Abmelden</span></div><span class="btn o full" style="margin-top:8px">Überall außer hier abmelden</span></div>`, { h: 1000 });
 
+// ---- 29–30 Einstellungen der Installation ------------------------------------------------------------------------
+const INST = `<div class="card"><div class="row"><div><h2>Assistent von außen erreichbar</h2><div class="muted">Der Assistent (Claude, ChatGPT) darf sich über <code>/mcp</code> verbinden. Er sieht nie mehr als die Person, die ihn verbindet.</div></div><span class="sw on"></span></div></div>
+ <div class="card"><h2>Fotos aus dem Chat</h2><label class="f">Erlaubte Quellen (eine pro Zeile)<span class="in ta">https://files.example.test</span></label><span class="lock">🔒 nur Superadmin · verlangt erneute Bestätigung</span></div>
+ <div class="card"><h2>Ordner für Importe über den Assistenten</h2><label class="f">Unterordner dieses Kunden<span class="in">beispielpraxis</span></label></div>
+ <div class="card"><h2>Netz des Proxys</h2><p style="margin:0 0 8px">Erkannt: <b>10.0.0.0/24</b> <span class="chip ok">automatisch</span></p><div class="muted">Nur Anfragen aus diesem Netz dürfen die Besucher-Adresse mitliefern. <u>Von Hand festlegen</u></div></div>
+ <div class="card"><div class="row"><div><h2>Ausführliches Protokoll</h2><div class="muted">Schaltet sich nach 1 Stunde wieder aus. Für die Fehlersuche.</div></div><span class="btn o">1 Stunde einschalten</span></div></div>`;
+desk('e29-installation-desktop', 's', `<div class="top"><span class="crumb">Einstellungen › Installation</span><span class="chip">Superadmin</span></div><h1>Installation</h1><p class="sub">Was früher in der <code>.env</code> stand und im laufenden Betrieb änderbar sein soll.</p><div class="stack">${INST}</div>`);
+ph('e30-installation-handy', 'Installation', `<div class="stack">${INST.replace(/class="card"/g, 'class="mcard" style="margin:0"')}</div>`, { h: 1500 });
+</script>
 </body>
 </html>
