@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="de" data-theme="hell">
+<head>
+<meta charset="utf-8">
+<title>Skizzen: Mehrere Newsletter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* Skizzen für docs/konzept/mehrfach-newsletter.md. Nur Beispielwerte (Beispielpraxis, example.test).
+     Rendern: node scripts/konzept-skizzen.mjs  →  docs/bilder/konzept-mehrfach/*.png */
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#14181d; --muted:#5b6670; --line:#dfe4ea; --accent:#0054a3; --accent-fg:#fff;
+          --soft:#e8f0f8; --ok:#1f7a3d; --okbg:#e6f4ea; --warn:#8a5a00; --warnbg:#fff3d6; --bad:#b3261e; --nav:#fff; --chip:#eef1f5; }
+  :root[data-theme="dunkel"] { --bg:#0f1317; --card:#171c22; --fg:#e8ecf0; --muted:#9aa5b1; --line:#2a323b; --accent:#5aa2ee; --accent-fg:#06121f;
+          --soft:#16273a; --ok:#6fcf8d; --okbg:#14291c; --warn:#f0c264; --warnbg:#2c2410; --bad:#ff8a80; --nav:#12171c; --chip:#222a33; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px; background:#c9ced4; font:14px/1.45 -apple-system,"Helvetica Neue",Arial,sans-serif; color:var(--fg); }
+  :root[data-theme="dunkel"] body { background:#05070a; }
+  .screen { background:var(--bg); color:var(--fg); margin:0 0 32px; overflow:hidden; border-radius:10px; border:1px solid var(--line); }
+  .desk { width:1120px; } .phone { width:390px; }
+  .app { display:grid; grid-template-columns:200px 1fr; min-height:100%; }
+  .nav { background:var(--nav); border-right:1px solid var(--line); padding:14px 10px; }
+  .nav b { display:block; padding:4px 8px 10px; font-size:15px; }
+  .nav .g { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding:10px 8px 3px; }
+  .nav a { display:block; padding:6px 8px; border-radius:6px; color:var(--fg); }
+  .nav a.on { background:var(--soft); color:var(--accent); font-weight:600; }
+  .main { padding:16px 22px 22px; min-width:0; }
+  .top { display:flex; gap:10px; align-items:center; justify-content:space-between; margin-bottom:14px; flex-wrap:wrap; }
+  .crumb { color:var(--muted); font-size:12.5px; }
+  .pick { display:flex; gap:8px; flex-wrap:wrap; }
+  .sel { border:1px solid var(--line); background:var(--card); border-radius:8px; padding:5px 10px; font-size:13px; }
+  .sel small { color:var(--muted); margin-right:5px; }
+  .sel.hot { border-color:var(--accent); box-shadow:0 0 0 2px var(--soft); }
+  h1 { font-size:22px; margin:0 0 2px; } h2 { font-size:16px; margin:0 0 6px; } h3 { font-size:14px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .grid { display:grid; gap:12px; } .g2 { grid-template-columns:1fr 1fr; } .g3 { grid-template-columns:1fr 1fr 1fr; }
+  .row { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+  .btn { display:inline-block; background:var(--accent); color:var(--accent-fg); border-radius:8px; padding:6px 12px; font-weight:600; font-size:13px; }
+  .btn.o { background:transparent; color:var(--fg); border:1px solid var(--line); font-weight:500; }
+  .btn.full { display:block; text-align:center; padding:9px 12px; }
+  .chip { display:inline-block; background:var(--chip); border-radius:99px; padding:1px 9px; font-size:12px; margin:0 4px 3px 0; }
+  .chip.ok { background:var(--okbg); color:var(--ok); } .chip.warn { background:var(--warnbg); color:var(--warn); }
+  .muted { color:var(--muted); } .big { font-size:26px; font-weight:700; line-height:1.1; }
+  .tabs { display:flex; gap:2px; border-bottom:1px solid var(--line); margin-bottom:14px; flex-wrap:wrap; }
+  .tabs span { padding:7px 12px; color:var(--muted); } .tabs span.on { color:var(--accent); border-bottom:2px solid var(--accent); font-weight:600; }
+  label.f { display:block; margin:0 0 10px; font-size:12.5px; color:var(--muted); }
+  .in { display:block; margin-top:3px; border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:8px; padding:7px 10px; font-size:14px; min-height:34px; }
+  .in.ta { min-height:62px; }
+  .note { background:var(--warnbg); color:var(--warn); border-radius:8px; padding:8px 10px; font-size:13px; }
+  .info { background:var(--soft); color:var(--accent); border-radius:8px; padding:8px 10px; font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; } th,td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  td.c, th.c { text-align:center; }
+  .tick { color:var(--ok); font-weight:700; } .dash { color:var(--muted); }
+  .ann { position:relative; } .tag { display:inline-block; background:#e8590c; color:#fff; border-radius:99px; font-size:11px; font-weight:700; padding:0 7px; margin-left:6px; }
+  .pv { background:var(--card); border:1px dashed var(--line); border-radius:10px; padding:14px 16px; }
+  .pv h2 { font-size:19px; }
+  .bar { height:8px; background:var(--chip); border-radius:99px; overflow:hidden; } .bar i { display:block; height:100%; background:var(--accent); }
+  /* Anmeldeseite wie Fleet */
+  .auth { display:grid; grid-template-columns:1fr 1fr; min-height:560px; background:var(--bg); }
+  .auth .story { background:var(--soft); padding:40px 44px; display:flex; flex-direction:column; justify-content:space-between; }
+  .auth .story h2 { font-size:30px; line-height:1.1; margin:14px 0 10px; color:var(--fg); } .auth .story em { color:var(--accent); font-style:normal; }
+  .auth .form { padding:60px 70px; }
+  .phone .auth { grid-template-columns:1fr; min-height:0; } .phone .auth .story { display:none; } .phone .auth .form { padding:28px 22px 26px; }
+  .steps { display:flex; gap:10px; align-items:center; font-size:12.5px; color:var(--muted); margin-bottom:18px; }
+  .dot { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--chip); font-size:11px; margin-right:5px; }
+  .dot.on { background:var(--accent); color:var(--accent-fg); }
+  .boxes { display:flex; gap:8px; margin:6px 0; } .boxes span { width:44px; height:50px; border:1px solid var(--line); border-radius:8px; background:var(--card); display:grid; place-items:center; font-size:20px; }
+  .sep { text-align:center; color:var(--muted); font-size:12px; margin:12px 0; }
+  .logo { display:inline-flex; gap:8px; align-items:center; font-weight:700; } .logo i { width:26px; height:26px; border-radius:7px; background:var(--accent); display:inline-block; }
+  .check { display:flex; gap:10px; align-items:flex-start; padding:10px 0; border-bottom:1px solid var(--line); } .check:last-child { border:0; }
+  .cb { width:18px; height:18px; border:1.5px solid var(--line); border-radius:4px; flex:none; margin-top:2px; display:grid; place-items:center; font-size:12px; }
+  .cb.on { background:var(--accent); border-color:var(--accent); color:var(--accent-fg); }
+</style>
+</head>
+<body>
+
+<!-- 1. Newsletter-Seite + Umschalter -->
+<div class="screen desk" id="s1-newsletter-liste">
+ <div class="app">
+  <div class="nav"><b>Beispielpraxis</b>
+   <div class="g">Arbeit</div><a>Übersicht</a><a>Empfänger</a><a>Versände</a><a>Import</a>
+   <div class="g">Verwaltung</div><a class="on">Newsletter <span class="tag">neu</span></a><a>Mailserver</a><a>Personen &amp; Rechte</a><a>Einstellungen</a>
+   <div class="g">&nbsp;</div><a>Konto</a><a>Abmelden</a></div>
+  <div class="main">
+   <div class="top"><span class="crumb">Beispielpraxis › Newsletter</span>
+    <span class="pick"><span class="sel"><small>Kunde</small>Beispielpraxis ▾</span><span class="sel hot"><small>Newsletter</small>Alle (3) ▾</span></span></div>
+   <div class="row"><div><h1>Newsletter</h1><p class="sub">Jeder Newsletter hat eigene Abonnenten, Texte, Absender und Zugriffe.</p></div><span class="btn">+ Newsletter anlegen</span></div>
+   <div class="grid g3">
+    <div class="card"><div class="row"><h2>Praxis-Neuigkeiten</h2><span class="chip ok">öffentlich</span></div>
+     <p class="muted" style="margin:0 0 10px">Neuigkeiten aus der Praxis</p><div class="big">412</div><div class="muted">Abonnenten · 3 offen</div>
+     <p class="muted" style="margin:10px 0 2px">Letzter Versand 2.12. · Zustellquote 99 %</p><p style="margin:0 0 10px">Absender: Beispielpraxis</p>
+     <span class="btn o">Bearbeiten</span> <span class="btn o">Anmeldeseite</span></div>
+    <div class="card"><div class="row"><h2>Rezepte &amp; Tipps</h2><span class="chip ok">öffentlich</span></div>
+     <p class="muted" style="margin:0 0 10px">Monatliche Ernährungstipps</p><div class="big">87</div><div class="muted">Abonnenten · 1 offen</div>
+     <p class="muted" style="margin:10px 0 2px">Letzter Versand 28.11. · Zustellquote 98 %</p><p style="margin:0 0 10px">Absender: Ernährungsteam</p>
+     <span class="btn o">Bearbeiten</span> <span class="btn o">Anmeldeseite</span></div>
+    <div class="card"><div class="row"><h2>Team intern</h2><span class="chip warn">nur Einladung</span></div>
+     <p class="muted" style="margin:0 0 10px">Nicht auf der Auswahlseite</p><div class="big">14</div><div class="muted">Abonnenten · 0 offen</div>
+     <p class="muted" style="margin:10px 0 2px">Noch kein Versand</p><p style="margin:0 0 10px">Absender: Beispielpraxis</p>
+     <span class="btn o">Bearbeiten</span> <span class="btn o">Archivieren</span></div>
+   </div>
+   <p class="info" style="margin-top:14px">Mit nur einem Newsletter sieht die Verwaltung aus wie heute: kein Umschalter, kein Eintrag „Newsletter“ im Menü außer dem Namen unter Einstellungen.</p>
+  </div>
+ </div>
+</div>
+
+<!-- 2. Newsletter bearbeiten: Anmeldeseite -->
+<div class="screen desk" id="s2-newsletter-texte">
+ <div class="app">
+  <div class="nav"><b>Beispielpraxis</b>
+   <div class="g">Arbeit</div><a>Übersicht</a><a>Empfänger</a><a>Versände</a><a>Import</a>
+   <div class="g">Verwaltung</div><a class="on">Newsletter</a><a>Mailserver</a><a>Personen &amp; Rechte</a><a>Einstellungen</a></div>
+  <div class="main">
+   <div class="top"><span class="crumb">Newsletter › Praxis-Neuigkeiten</span><span class="chip">Entwurf gespeichert · 14:02</span></div>
+   <h1>Praxis-Neuigkeiten</h1>
+   <div class="tabs"><span>Allgemein</span><span class="on">Anmeldeseite</span><span>Mails</span><span>Absender &amp; Versand</span><span>Zugriff</span></div>
+   <div class="grid g2">
+    <div class="card">
+     <label class="f">Überschrift<span class="in">Praxis-Neuigkeiten</span></label>
+     <label class="f">Einleitung<span class="in ta">Neues aus der Praxis, Urlaubszeiten und Gesundheitstipps, etwa einmal im Monat.</span></label>
+     <label class="f">Beschriftung des Knopfs<span class="in">Eintragen</span></label>
+     <label class="f">Einwilligungstext (steht unter dem Formular)<span class="in ta">Ich möchte die Neuigkeiten der Beispielpraxis per E-Mail erhalten. Abmeldung jederzeit möglich.</span></label>
+     <div class="info">Ändern Sie den Einwilligungstext, bekommt er automatisch eine neue Version. Frühere Anmeldungen behalten die Version, der sie zugestimmt haben.</div>
+     <p style="margin:12px 0 0"><span class="btn">Speichern</span> <span class="btn o">Zurücksetzen</span></p>
+    </div>
+    <div>
+     <div class="muted" style="margin:0 0 6px">Vorschau (so sieht es die Leserin) · <b>hell</b> | dunkel</div>
+     <div class="pv"><h2>Praxis-Neuigkeiten</h2><p class="muted">Neues aus der Praxis, Urlaubszeiten und Gesundheitstipps, etwa einmal im Monat.</p>
+      <span class="in">E-Mail-Adresse</span><p style="margin:10px 0"><span class="btn">Eintragen</span></p>
+      <p class="muted" style="font-size:12px;margin:0">Ich möchte die Neuigkeiten der Beispielpraxis per E-Mail erhalten. Abmeldung jederzeit möglich.</p></div>
+     <p class="muted" style="margin:8px 0 0">Adresse der Seite: <code>/anmelden/praxis-neuigkeiten</code> · Link kopieren</p>
+    </div>
+   </div>
+  </div>
+ </div>
+</div>
+
+<!-- 3. Öffentliche Auswahlseite (Handy) -->
+<div class="screen phone" id="s3-anmelden-auswahl-handy">
+ <div style="padding:26px 20px 24px">
+  <h1 style="font-size:24px">Newsletter der Beispielpraxis</h1>
+  <p class="sub">Wählen Sie, was Sie interessiert. Sie können jederzeit wieder austreten.</p>
+  <div class="card" style="padding:4px 14px">
+   <div class="check"><span class="cb on">✓</span><div><b>Praxis-Neuigkeiten</b><div class="muted">Neues aus der Praxis, etwa einmal im Monat</div></div></div>
+   <div class="check"><span class="cb"></span><div><b>Rezepte &amp; Tipps</b><div class="muted">Monatliche Ernährungstipps</div></div></div>
+  </div>
+  <label class="f" style="margin-top:14px">E-Mail-Adresse<span class="in">anna@example.test</span></label>
+  <span class="btn full">Eintragen</span>
+  <p class="muted" style="font-size:12px">Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit Klick auf den Link sind Sie angemeldet.</p>
+ </div>
+</div>
+
+<!-- 4. Empfänger-Einzelansicht mit Abos -->
+<div class="screen desk" id="s4-empfaenger-abos">
+ <div class="app">
+  <div class="nav"><b>Beispielpraxis</b>
+   <div class="g">Arbeit</div><a>Übersicht</a><a class="on">Empfänger</a><a>Versände</a><a>Import</a>
+   <div class="g">Verwaltung</div><a>Newsletter</a><a>Mailserver</a><a>Personen &amp; Rechte</a></div>
+  <div class="main">
+   <div class="top"><span class="crumb">Empfänger › anna@example.test</span><span class="pick"><span class="sel hot"><small>Newsletter</small>Alle (3) ▾</span></span></div>
+   <h1>anna@example.test</h1><p class="sub">Eine Person, drei Newsletter. Jede Anmeldung hat ihren eigenen Nachweis.</p>
+   <div class="card" style="padding:0 14px 6px">
+    <table><tr><th>Newsletter</th><th>Status</th><th>Angemeldet am</th><th>Einwilligung</th><th></th></tr>
+     <tr><td><b>Praxis-Neuigkeiten</b></td><td><span class="chip ok">angemeldet</span></td><td>3.12.2026 · Website</td><td>Text-Version 2026-12</td><td><span class="btn o">Abmelden</span></td></tr>
+     <tr><td><b>Rezepte &amp; Tipps</b></td><td><span class="chip warn">wartet auf Bestätigung</span></td><td>8.12.2026 · Website</td><td>–</td><td><span class="btn o">Mail erneut senden</span></td></tr>
+     <tr><td><b>Team intern</b></td><td><span class="chip">abgemeldet</span></td><td>1.9.2026 → 14.10.2026</td><td>Text-Version 2026-09</td><td class="muted">Nur die Person selbst kann wieder anmelden</td></tr>
+    </table>
+   </div>
+   <p style="margin-top:12px"><span class="btn">+ Zu einem weiteren Newsletter einladen</span></p>
+   <p class="info">Einladen schickt immer eine Bestätigungs-Mail zu diesem Newsletter. Niemand wird ohne Klick der Person angemeldet.</p>
+  </div>
+ </div>
+</div>
+
+<!-- 5. Zugriff je Newsletter -->
+<div class="screen desk" id="s5-zugriff">
+ <div class="app">
+  <div class="nav"><b>Beispielpraxis</b>
+   <div class="g">Arbeit</div><a>Übersicht</a><a>Empfänger</a><a>Versände</a>
+   <div class="g">Verwaltung</div><a>Newsletter</a><a class="on">Personen &amp; Rechte</a></div>
+  <div class="main">
+   <div class="top"><span class="crumb">Personen &amp; Rechte › Gruppen</span></div>
+   <h1>Gruppe „Redaktion Tipps“</h1><p class="sub">Was die Mitglieder dürfen, und für welche Newsletter.</p>
+   <div class="grid g2">
+    <div class="card"><h2>Newsletter</h2>
+     <div class="check"><span class="cb"></span><div><b>Alle Newsletter</b><div class="muted">auch künftige</div></div></div>
+     <div class="check"><span class="cb"></span><div>Praxis-Neuigkeiten</div></div>
+     <div class="check"><span class="cb on">✓</span><div>Rezepte &amp; Tipps</div></div>
+     <div class="check"><span class="cb"></span><div>Team intern</div></div>
+    </div>
+    <div class="card"><h2>Rechte</h2>
+     <p class="muted" style="margin:0 0 4px">Gelten nur für die gewählten Newsletter</p>
+     <div class="check"><span class="cb on">✓</span><div>Empfänger dieses Newsletters ansehen</div></div>
+     <div class="check"><span class="cb on">✓</span><div>Versände schreiben</div></div>
+     <div class="check"><span class="cb"></span><div>Versände freigeben</div></div>
+     <div class="check"><span class="cb on">✓</span><div>Texte und Anmeldeseite ändern</div></div>
+     <p class="muted" style="margin:8px 0 2px">Für den ganzen Kunden (nicht je Newsletter)</p>
+     <div class="check"><span class="cb"></span><div>Newsletter anlegen, archivieren</div></div>
+     <div class="check"><span class="cb"></span><div>Mailserver, Personen, Gruppen</div></div>
+    </div>
+   </div>
+   <p class="note" style="margin-top:12px">Mitglieder sehen in „Empfänger“ nur Personen, die bei Rezepte &amp; Tipps angemeldet sind, und nur den Status dort.</p>
+  </div>
+ </div>
+</div>
+
+<!-- 6. Anmelden wie Fleet (Newsletter-Verwaltung) -->
+<div class="screen desk" id="s6-anmelden-neu">
+ <div class="auth">
+  <div class="story"><span class="logo"><i></i>Newsletter-Verwaltung</span>
+   <div><span class="muted" style="font-size:12px;letter-spacing:.08em;text-transform:uppercase">Für alles, was Ihre Leser lesen</span>
+    <h2>Ihre Newsletter.<br>Ein guter Eindruck.<br><em>Ein klarer Überblick.</em></h2><p class="muted">Damit Sie wissen, wer was bekommt, und wo etwas Ihre Aufmerksamkeit braucht.</p></div>
+   <span class="muted" style="font-size:12.5px">Adressen verlassen den Server nie in Berichten und Protokollen.</span></div>
+  <div class="form">
+   <div class="steps"><span><span class="dot on">1</span>Anmelden</span><span>—</span><span><span class="dot">2</span>Bestätigen</span></div>
+   <h1 style="font-size:28px">Willkommen zurück.</h1><p class="sub">Melden Sie sich an, um Ihre Newsletter im Blick zu behalten.</p>
+   <span class="btn full">🔑 Mit Passkey anmelden</span>
+   <p class="muted" style="text-align:center;font-size:12.5px">Fingerabdruck, Gesichtserkennung, Geräte-PIN oder Sicherheitsschlüssel</p>
+   <div class="sep">— nur wenn „Passwort und Code“ eingeschaltet ist (Entscheidung 1) —</div>
+   <label class="f">Benutzername<span class="in">&nbsp;</span></label><label class="f">Passwort<span class="in">&nbsp;</span></label>
+   <span class="btn o full">Weiter zur Bestätigung →</span>
+   <p style="margin-top:14px" class="muted"><u>Kein Passkey zur Hand?</u></p>
+  </div>
+ </div>
+</div>
+
+<div class="screen phone" id="s7-anmelden-neu-handy">
+ <div class="auth"><div class="form">
+  <span class="logo"><i></i>Newsletter-Verwaltung</span>
+  <div class="steps" style="margin-top:22px"><span><span class="dot on">✓</span>Anmelden</span><span>—</span><span><span class="dot on">2</span>Bestätigen</span></div>
+  <h1 style="font-size:26px">Noch ein sicherer Schritt.</h1><p class="sub">Öffnen Sie Ihre Authenticator-App und geben Sie den sechsstelligen Code ein.</p>
+  <div class="boxes"><span>1</span><span>2</span><span>3</span><span></span><span></span><span></span></div>
+  <p class="muted" style="font-size:12.5px">Nach der sechsten Ziffer wird der Code automatisch geprüft.</p>
+  <span class="btn full" style="margin-top:12px">Bestätigen &amp; anmelden</span>
+  <div class="sep">oder anders bestätigen</div><span class="btn o full">🔑 Mit Passkey bestätigen</span>
+  <p class="muted" style="margin-top:14px">← Zurück zur Anmeldung</p>
+ </div></div>
+</div>
+
+<div class="screen phone" id="s8-fehler-gesperrt-handy">
+ <div class="auth"><div class="form">
+  <span class="logo"><i></i>Newsletter-Verwaltung</span>
+  <h1 style="font-size:26px;margin-top:22px">Willkommen zurück.</h1>
+  <p class="note" role="alert">Anmeldung fehlgeschlagen. Bitte Angaben prüfen oder später erneut versuchen. (Immer derselbe Satz, egal was falsch war.)</p>
+  <p class="info" style="margin-top:10px">Zu viele Versuche von diesem Gerät: Bitte in 60 Minuten erneut versuchen.</p>
+  <span class="btn full" style="margin-top:14px">🔑 Mit Passkey anmelden</span>
+ </div></div>
+</div>
+
+</body>
+</html>
