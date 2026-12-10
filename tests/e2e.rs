@@ -3632,6 +3632,204 @@ async fn ms_passwort_status_passt_zum_hinweis() {
     assert!(problem.is_string(), "{l}");
 }
 
+impl App {
+    /// POST an die Verwaltung beim Kunden `kunde` (Kopfzeile wie die Oberfläche).
+    async fn k_post(&self, w: &Verwalter, kunde: u64, pfad: &str, v: Value) -> (u16, Value) {
+        let r = self
+            .http
+            .post(format!("{}/verwaltung/api/{pfad}", self.base))
+            .header("cookie", format!("nl_verwaltung={}", w.token))
+            .header("x-csrf-token", &w.csrf)
+            .header("origin", &self.base)
+            .header("x-mandant", kunde.to_string())
+            .json(&v)
+            .send()
+            .await
+            .unwrap();
+        let s = r.status().as_u16();
+        (s, r.json().await.unwrap_or(Value::Null))
+    }
+
+    /// Anmeldung, wie sie der Server einer Website weiterreicht.
+    async fn website_anmelden(&self, email: &str, schluessel: &str) -> u16 {
+        let body = json!({"email": email, "einwilligung": true, "website": "", "quelle": "",
+                          "leser_ip": "198.51.100.70", "turnstile": "gut"})
+        .to_string();
+        let zeit = chrono::Utc::now().timestamp();
+        self.http
+            .post(format!("{}/api/website/anmelden", self.base))
+            .header("content-type", "application/json")
+            .header("x-newsletter-zeit", zeit.to_string())
+            .header(
+                "x-newsletter-signatur",
+                newsletter::website::signatur(schluessel, zeit, body.as_bytes()),
+            )
+            .body(body)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    }
+
+    async fn kunde_von(&self, email: &str) -> u64 {
+        sqlx::query_scalar("SELECT mandant_id FROM contacts WHERE email = ?")
+            .bind(email)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap()
+    }
+}
+
+/// Mandanten Stufe 2 mit dem echten Programm: zweiter Kunde mit eigenem Absender, eigener Anmeldeseite und
+/// Website-Anbindung; Versand über den Assistenten nur an dessen Empfänger; danach Schlüsselwechsel.
+#[tokio::test]
+async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
+    const SCHLUESSEL_ERSTER: &str = "erster-kunde-schluessel-0123456789abcdef";
+    const SCHLUESSEL_VEREIN: &str = "verein-kunde-schluessel-0123456789abcdef";
+    const NEU: &str = "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=";
+    let (turnstile, _) = turnstile_attrappe().await;
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+            ("NEWSLETTER_WEBSITE_KEY", SCHLUESSEL_ERSTER),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+        ],
+    )
+    .await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let verein = a["id"].as_u64().unwrap();
+    let (s, a) = app
+        .k_post(
+            &chef,
+            verein,
+            "mailserver",
+            app.ms_eingabe("Beispielverein", "verein@example.test", true),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let pruefer = unique("vorstand");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            verein,
+            "einstellungen",
+            json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer,
+                   "website_schluessel": SCHLUESSEL_VEREIN, "turnstile_secret": "turnstile-geheim"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+
+    // Eigene Anmeldeseite und eigene Texte.
+    assert_eq!(app.get("/k/beispielverein/anmelden").await.status(), 200);
+    assert_eq!(app.get("/k/gibtsnicht/anmelden").await.status(), 404);
+    let t: Value = app
+        .get("/api/einstellungen?kunde=beispielverein")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(t["ueberschrift"], "Neues vom Verein", "{t}");
+    assert_eq!(t["absender"], "Beispielverein", "{t}");
+
+    // Der Schlüssel entscheidet, bei welchem Kunden die Website-Anmeldung landet.
+    let patient = unique("patient");
+    let mitglied = unique("mitglied");
+    assert_eq!(app.website_anmelden(&patient, SCHLUESSEL_ERSTER).await, 200);
+    assert_eq!(
+        app.website_anmelden(&mitglied, SCHLUESSEL_VEREIN).await,
+        200
+    );
+    assert_eq!(app.kunde_von(&patient).await, 1);
+    assert_eq!(app.kunde_von(&mitglied).await, verein);
+    let id = app.mail_id(&mitglied, "Bitte bestätigen Sie").await;
+    let l = link(&app.mail_text(&id).await, "/k/beispielverein/bestaetigen");
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+
+    // Der Assistent arbeitet für den genannten Kunden; versendet wird nur an dessen Empfänger.
+    let mut m = app.mcp(&[]);
+    let (f, t, _) = m.werkzeug("kunden", json!({}));
+    assert!(!f && t.contains("Beispielverein"), "{t}");
+    let betreff = format!("Vereinsfest {}", &unique("v")[4..14]);
+    let (f, t, d) = m.werkzeug(
+        "entwurf_speichern",
+        json!({"kunde": "Beispielverein", "betreff": betreff, "text": "Hallo zusammen"}),
+    );
+    assert!(!f, "{t}");
+    let nr = d["id"].as_u64().unwrap();
+    let (f, t, _) = m.werkzeug(
+        "test_mail_senden",
+        json!({"kunde": "Beispielverein", "id": nr}),
+    );
+    assert!(!f, "{t}");
+    let id = app.mail_id(&pruefer, "[Test]").await;
+    let code = code_aus(&app.mail_text(&id).await);
+    let (f, t, d) = m.werkzeug(
+        "freigeben",
+        json!({"kunde": "Beispielverein", "id": nr, "freigabe_code": code}),
+    );
+    assert!(!f, "{t}");
+    assert_eq!(d["empfaenger"], 1, "{t}");
+    let id = app.mail_id(&mitglied, &betreff).await;
+    let kopf = app.mail_headers(&id).await.to_string();
+    assert!(kopf.contains("verein@example.test"), "{kopf}");
+    assert!(kopf.contains("/k/beispielverein/abmelden"), "{kopf}");
+    assert!(
+        app.mails_an(&patient)
+            .await
+            .iter()
+            .all(|m| m["Subject"] != json!(betreff)),
+        "Newsletter beim Empfänger des anderen Kunden"
+    );
+    drop(m);
+
+    // Schlüsselwechsel: einmal mit beiden Schlüsseln starten, danach genügt der neue.
+    let db = app.db.clone();
+    drop(app);
+    let vorher = start_with(
+        Some(db.clone()),
+        None,
+        &[
+            ("NEWSLETTER_ENCRYPTION_KEY", NEU),
+            ("NEWSLETTER_ENCRYPTION_KEY_OLD", SCHLUESSEL),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+        ],
+    )
+    .await;
+    assert_eq!(
+        vorher
+            .website_anmelden(&unique("wechsel"), SCHLUESSEL_VEREIN)
+            .await,
+        200
+    );
+    drop(vorher);
+    let danach = start_with(
+        Some(db),
+        None,
+        &[
+            ("NEWSLETTER_ENCRYPTION_KEY", NEU),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+        ],
+    )
+    .await;
+    let spaeter = unique("spaeter");
+    assert_eq!(
+        danach.website_anmelden(&spaeter, SCHLUESSEL_VEREIN).await,
+        200
+    );
+    assert_eq!(danach.kunde_von(&spaeter).await, verein);
+    danach.mail_id(&spaeter, "Bitte bestätigen Sie").await;
+}
+
 /// Swarm wie Todolino: Host, Port, Name und Benutzer als Variablen, nur das Passwort aus einer Datei (Secret).
 /// Das alte URL-Secret (samt `ssl-mode=required`) darf nach der Umstellung noch eingebunden sein und stört nicht.
 #[tokio::test]

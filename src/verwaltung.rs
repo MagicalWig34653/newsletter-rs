@@ -6,7 +6,8 @@
 
 use crate::benutzer::{self, Sitzung};
 use crate::mailserver::MANDANT;
-use crate::store::{StoreError, millis};
+use crate::mandanten;
+use crate::store::{Store, StoreError, millis};
 use crate::web::{App, Assets, St, api, client_ip, failure, limit_key};
 use crate::{import, links, versand};
 use axum::Router;
@@ -126,7 +127,15 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(gruppen_liste).post(gruppe_anlegen),
         )
         .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
-        .route("/verwaltung/api/einstellungen", get(einstellungen))
+        .route(
+            "/verwaltung/api/einstellungen",
+            get(einstellungen).post(einstellungen_speichern),
+        )
+        .route(
+            "/verwaltung/api/mandanten",
+            get(mandanten_liste).post(mandant_anlegen),
+        )
+        .route("/verwaltung/api/mandanten/{id}", post(mandant_umbenennen))
         .route(
             "/verwaltung/api/mailserver",
             get(mailserver_liste).post(mailserver_anlegen),
@@ -227,7 +236,7 @@ fn json_vom_eigenen_ursprung(a: &App, h: &HeaderMap) -> Result<(), Response> {
 }
 
 /// Das Tor jeder geschützten Route: Sitzung (`401`), bei `aendert` JSON, Ursprung und CSRF-Token (`415`/`403`),
-/// danach genau ein Recht (`403`). `recht = None` nur für Routen, die jeder Angemeldete nutzt.
+/// gewählter Kunde aus dem Kopf `X-Mandant` (`403` ohne Zugang), danach genau ein Recht bei ihm (`403`). `recht = None` nur für Routen, die jeder Angemeldete nutzt.
 async fn tor(
     a: &App,
     h: &HeaderMap,
@@ -237,7 +246,7 @@ async fn tor(
     if aendert {
         json_vom_eigenen_ursprung(a, h)?;
     }
-    let s = match benutzer::sitzung(&a.o.store, &cookie_token(h), (a.o.clock)()).await {
+    let mut s = match benutzer::sitzung(&a.o.store, &cookie_token(h), (a.o.clock)()).await {
         Ok(Some(s)) => s,
         Ok(None) => return Err(fehler(StatusCode::UNAUTHORIZED, "sitzung")),
         Err(e) => return Err(failure("Sitzung lesen", e)),
@@ -249,6 +258,27 @@ async fn tor(
             .unwrap_or_default();
         if t != s.csrf.as_bytes() {
             return Err(fehler(StatusCode::FORBIDDEN, "csrf"));
+        }
+    }
+    if let Some(wunsch) = h.get("x-mandant") {
+        let m = wunsch
+            .to_str()
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|m| s.mandanten.iter().any(|(id, _)| id == m));
+        let Some(m) = m else {
+            return Err(api(StatusCode::FORBIDDEN, json!({"fehler": "kunde"})));
+        };
+        if m != s.mandant {
+            let st = a.o.store.fuer(m);
+            let neu = async {
+                Ok::<_, StoreError>((
+                    benutzer::benutzer(&st, s.benutzer.id).await?,
+                    benutzer::rechte(&st, s.benutzer.id).await?,
+                ))
+            };
+            (s.benutzer, s.rechte) = neu.await.map_err(|e| failure("Kunde wechseln", e))?;
+            s.mandant = m;
         }
     }
     if let Some(r) = recht
@@ -311,6 +341,7 @@ fn ok(v: Value) -> Response {
 async fn log(a: &App, s: &Sitzung, action: &str, object: (&str, Option<u64>), details: &str) {
     if let Err(e) = benutzer::protokollieren(
         a.o.store.pool(),
+        s.mandant,
         Some(s.benutzer.id),
         "web",
         action,
@@ -331,7 +362,10 @@ async fn sitzung_json(a: &App, s: &Sitzung) -> Value {
         "rechte_namen": benutzer::rechte_namen(Some(&s.rechte)),
         "csrf": s.csrf,
         // Ohne Mailserver gibt es noch keinen Absender; der Kopf der Verwaltung braucht trotzdem einen Namen.
-        "absender": Some(a.absender_name().await).filter(|n| !n.is_empty()).unwrap_or_else(|| "Newsletter".into()),
+        "absender": Some(a.absender_name(s.mandant).await).filter(|n| !n.is_empty()).unwrap_or_else(|| "Newsletter".into()),
+        "superadmin": s.benutzer.superadmin,
+        "mandant": s.mandanten.iter().find(|(id, _)| *id == s.mandant).map(|(id, name)| json!({"id": id, "name": name})),
+        "mandanten": s.mandanten.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
     })
 }
 
@@ -342,8 +376,8 @@ fn kein_mailserver() -> Response {
 
 /// Standard-Mailserver oder die fertige Fehlerantwort.
 macro_rules! standard_ms {
-    ($a:expr) => {
-        match $a.o.store.mailserver_standard(MANDANT).await {
+    ($a:expr, $mandant:expr) => {
+        match $a.o.store.mailserver_standard($mandant).await {
             Ok(Some(m)) => m,
             Ok(None) => return kein_mailserver(),
             Err(e) => return failure("Mailserver lesen", e),
@@ -535,6 +569,18 @@ fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> crate::mailer:
     }
 }
 
+/// Mailserver für Mails zum Konto (siehe [`benutzer::konto_mandant`]); hat der Kunde keinen, der des ersten.
+async fn konto_mailserver(a: &App, user_id: u64) -> Option<crate::mailserver::Mailserver> {
+    let m = benutzer::konto_mandant(a.o.store.pool(), user_id)
+        .await
+        .unwrap_or(MANDANT);
+    match a.standard_mailserver("Mail zum Konto", m).await {
+        Some(ms) => Some(ms),
+        None if m != MANDANT => a.standard_mailserver("Mail zum Konto", MANDANT).await,
+        None => None,
+    }
+}
+
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct NurEmail {
@@ -561,7 +607,7 @@ async fn link_anfordern(
     match benutzer::link_anfordern(&a.o.store, &b.email, &ip, now).await {
         Ok(Some((u, token))) => {
             let link = links::einrichten_link(&a.o.public_url, &token);
-            if let Some(ms) = a.standard_mailserver("Passkey-Mail").await {
+            if let Some(ms) = konto_mailserver(&a, u.id).await {
                 let mail = link_mail(
                     &ms.absender_name,
                     &u.email,
@@ -773,8 +819,8 @@ const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM de
      AND d2.status IN ('sent', 'failed')))";
 
 async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
-    let _s = tor!(a, h, false, Some("kontakte.lesen"));
-    match uebersicht_daten(&a).await {
+    let s = tor!(a, h, false, Some("kontakte.lesen"));
+    match uebersicht_daten(&a, &a.o.store.fuer(s.mandant)).await {
         Ok(v) => ok(v),
         Err(e) => failure("Übersicht", e),
     }
@@ -789,23 +835,26 @@ type LetzterVersand = (
     Option<NaiveDateTime>,
 );
 
-async fn uebersicht_daten(a: &App) -> Result<Value, StoreError> {
-    let st = &a.o.store;
-    let zahlen: Vec<(String, i64)> =
-        sqlx::query_as("SELECT status, COUNT(*) FROM contacts GROUP BY status")
-            .fetch_all(st.pool())
-            .await?;
+async fn uebersicht_daten(a: &App, st: &Store) -> Result<Value, StoreError> {
+    let zahlen: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT status, COUNT(*) FROM contacts WHERE mandant_id = ? GROUP BY status",
+    )
+    .bind(st.mandant())
+    .fetch_all(st.pool())
+    .await?;
     let n = |s: &str| zahlen.iter().find(|(k, _)| k == s).map_or(0, |(_, v)| *v);
     let unzustellbar: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COUNT(*) FROM contacts c WHERE {UNZUSTELLBAR}"
+        "SELECT COUNT(*) FROM contacts c WHERE c.mandant_id = ? AND {UNZUSTELLBAR}"
     )))
+    .bind(st.mandant())
     .fetch_one(st.pool())
     .await?;
     let mut warnungen: Vec<Value> = vec![];
     let letzter: Option<LetzterVersand> = sqlx::query_as(
-        "SELECT id, subject, status, approved_at, finished_at FROM campaigns WHERE approved_at IS NOT NULL \
+        "SELECT id, subject, status, approved_at, finished_at FROM campaigns WHERE mandant_id = ? AND approved_at IS NOT NULL \
          ORDER BY approved_at DESC, id DESC LIMIT 1",
     )
+    .bind(st.mandant())
     .fetch_optional(st.pool())
     .await?;
     let letzter = match letzter {
@@ -845,7 +894,7 @@ async fn uebersicht_daten(a: &App) -> Result<Value, StoreError> {
         None => Value::Null,
     };
     let zaehler = st.send_counts_je_mailserver((a.o.clock)()).await?;
-    let server = st.mailserver_liste(MANDANT).await?;
+    let server = st.mailserver_liste(st.mandant()).await?;
     if server.is_empty() {
         warnungen.push(json!({"art": "mailserver", "text": versand::KEIN_MAILSERVER}));
     }
@@ -858,7 +907,11 @@ async fn uebersicht_daten(a: &App) -> Result<Value, StoreError> {
             warnungen.push(json!({"art": "grenze", "text": format!("Beim Mailserver „{}“ ist die Mengengrenze erreicht; der Versand läuft weiter, sobald sie es zulässt.", m.bezeichnung)}));
         }
     }
-    let heute: u64 = zaehler.values().map(|c| c.day).sum();
+    let heute: u64 = server
+        .iter()
+        .filter_map(|m| zaehler.get(&m.id))
+        .map(|c| c.day)
+        .sum();
     if unzustellbar > 0 {
         warnungen.push(json!({"art": "unzustellbar", "text": format!("{unzustellbar} Empfänger sind zurzeit nicht erreichbar.")}));
     }
@@ -882,10 +935,12 @@ struct Filter {
     suche: String,
     status: String,
     seite: u32,
+    /// Nur für den Download-Link, der keinen Kopf `X-Mandant` mitschicken kann.
+    kunde: Option<u64>,
 }
 
-fn filter_sql(f: &Filter) -> Result<(String, Option<String>), Response> {
-    let mut wo = vec!["1 = 1".to_string()];
+fn filter_sql(f: &Filter, mandant: u64) -> Result<(String, Option<String>), Response> {
+    let mut wo = vec![format!("c.mandant_id = {mandant}")];
     match f.status.as_str() {
         "" | "alle" => {}
         "angemeldet" => wo.push(format!("c.status = 'subscribed' AND NOT ({UNZUSTELLBAR})")),
@@ -927,8 +982,8 @@ fn empf_json(r: &sqlx::mysql::MySqlRow, unzustellbar: bool) -> Value {
 }
 
 async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -> Response {
-    let _s = tor!(a, h, false, Some("kontakte.lesen"));
-    let (wo, muster) = match filter_sql(&f) {
+    let s = tor!(a, h, false, Some("kontakte.lesen"));
+    let (wo, muster) = match filter_sql(&f, s.mandant) {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -977,9 +1032,12 @@ fn csv_feld(s: &str) -> String {
     }
 }
 
-async fn empfaenger_csv(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -> Response {
+async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>) -> Response {
+    if let Some(m) = f.kunde {
+        h.insert("x-mandant", HeaderValue::from(m));
+    }
     let s = tor!(a, h, false, Some("kontakte.export"));
-    let (wo, muster) = match filter_sql(&f) {
+    let (wo, muster) = match filter_sql(&f, s.mandant) {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1042,21 +1100,22 @@ async fn empfaenger_csv(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -> 
 }
 
 async fn empfaenger_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
-    let _s = tor!(a, h, false, Some("kontakte.lesen"));
-    match empfaenger_daten(&a, id).await {
+    let s = tor!(a, h, false, Some("kontakte.lesen"));
+    match empfaenger_daten(&a, &a.o.store.fuer(s.mandant), id).await {
         Ok(v) => ok(v),
         Err(e) => store_fehler("Empfänger lesen", e),
     }
 }
 
-async fn empfaenger_daten(a: &App, id: u64) -> Result<Value, StoreError> {
-    let p = a.o.store.pool();
+async fn empfaenger_daten(a: &App, st: &Store, id: u64) -> Result<Value, StoreError> {
+    let p = st.pool();
     let r = sqlx::query(
         "SELECT email, status, source, consent_text_version, signup_at, signup_ip, confirmed_at, confirm_ip, \
          unsubscribed_at, request_at, request_source, created_at, request_email, confirm_expires_at \
-         FROM contacts WHERE id = ?",
+         FROM contacts WHERE id = ? AND mandant_id = ?",
     )
     .bind(id)
+    .bind(st.mandant())
     .fetch_optional(p)
     .await?
     .ok_or(StoreError::NotFound)?;
@@ -1196,8 +1255,13 @@ async fn empfaenger_anlegen(
         ip: client_ip(&h, peer, &a.o.trusted_proxies),
         now,
     };
-    let ms = standard_ms!(a);
-    let token = match a.o.store.signup(&input).await {
+    let ms = standard_ms!(a, s.mandant);
+    let st = a.o.store.fuer(s.mandant);
+    let kunde = match st.kunde().await {
+        Ok(k) => k,
+        Err(e) => return failure("Kunde lesen", e),
+    };
+    let token = match st.signup(&input).await {
         Ok(t) => t,
         Err(e) => return failure("Empfänger anlegen", e),
     };
@@ -1206,11 +1270,11 @@ async fn empfaenger_anlegen(
         let mail = crate::mailer::confirm_mail(
             &ms.absender_name,
             &stored,
-            &links::confirm_link(&a.o.public_url, &tok),
+            &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
         );
         a.outbox.send("Bestätigungs-Mail", ms, mail);
     }
-    let id = match a.o.store.contact_by_email(&email).await {
+    let id = match st.contact_by_email(&email).await {
         Ok(c) => c.id,
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
@@ -1236,8 +1300,14 @@ async fn empfaenger_adresse(
     let Some(email) = crate::web::normalize_email(b.email.trim()) else {
         return keine_adresse();
     };
-    let ms = standard_ms!(a);
-    let token = match a.o.store.adresse_aendern(id, &email, (a.o.clock)()).await {
+    let ms = standard_ms!(a, s.mandant);
+    let token = match a
+        .o
+        .store
+        .fuer(s.mandant)
+        .adresse_aendern(id, &email, (a.o.clock)())
+        .await
+    {
         Ok(t) => t,
         Err(StoreError::State(t)) => {
             return api(StatusCode::CONFLICT, json!({"fehler": t, "feld": "email"}));
@@ -1272,23 +1342,29 @@ async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
         "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
          status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
          request_email = NULL, request_ip = NULL, request_source = NULL, request_consent_version = NULL \
-         WHERE id = ? AND status <> 'cleaned'",
+         WHERE id = ? AND mandant_id = ? AND status <> 'cleaned'",
     )
     .bind(millis(now))
     .bind(id)
+    .bind(s.mandant)
     .execute(a.o.store.pool())
     .await;
     match r {
         Ok(r) if r.rows_affected() > 0 => {}
         Ok(_) => {
-            return match a.o.store.pool().acquire().await {
-                Ok(mut c) => match crate::store::contact_by_id(&mut *c, id).await {
-                    Ok(_) => fehler(
-                        StatusCode::CONFLICT,
-                        "Dieser Empfänger ist bereinigt und bekommt ohnehin keine Mails.",
-                    ),
-                    Err(e) => store_fehler("Empfänger lesen", e),
-                },
+            let da = sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM contacts WHERE id = ? AND mandant_id = ?",
+            )
+            .bind(id)
+            .bind(s.mandant)
+            .fetch_one(a.o.store.pool())
+            .await;
+            return match da {
+                Ok(0) => store_fehler("Empfänger abmelden", StoreError::NotFound),
+                Ok(_) => fehler(
+                    StatusCode::CONFLICT,
+                    "Dieser Empfänger ist bereinigt und bekommt ohnehin keine Mails.",
+                ),
                 Err(e) => failure("Empfänger lesen", e),
             };
         }
@@ -1313,16 +1389,16 @@ fn versand_json(c: &versand::Campaign) -> Value {
 }
 
 async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
-    let _s = tor!(a, h, false, Some("versand.lesen"));
-    match a.o.store.list_campaigns(200).await {
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    match a.o.store.fuer(s.mandant).list_campaigns(200).await {
         Ok(l) => ok(json!({"versaende": l.iter().map(versand_json).collect::<Vec<_>>()})),
         Err(e) => failure("Versände lesen", e),
     }
 }
 
 async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
-    let _s = tor!(a, h, false, Some("versand.lesen"));
-    let st = &a.o.store;
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    let st = &a.o.store.fuer(s.mandant);
     let c = match st.campaign(id).await {
         Ok(c) => c,
         Err(e) => return store_fehler("Versand lesen", e),
@@ -1396,6 +1472,7 @@ async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     match a
         .o
         .store
+        .fuer(s.mandant)
         .create_campaign(b.betreff.trim(), &b.text, html, (a.o.clock)())
         .await
     {
@@ -1418,6 +1495,7 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
     match a
         .o
         .store
+        .fuer(s.mandant)
         .update_campaign(id, b.betreff.trim(), &b.text, html)
         .await
     {
@@ -1433,7 +1511,8 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
     // Test-Mails gehen nur an die eigene Adresse; eine Angabe im Körper wird nicht beachtet.
     let an = s.benutzer.email.clone();
-    match versand::send_test(&a.o.store, a.o.mailer.as_ref(), &a.o.versand, id, &an).await {
+    let st = a.o.store.fuer(s.mandant);
+    match versand::send_test(&st, a.o.mailer.as_ref(), &a.o.versand, id, &an).await {
         Ok((_, empfaenger)) => {
             log(&a, &s, "versand.test", ("campaign", Some(id)), "").await;
             ok(json!({"an": an, "empfaenger_bei_freigabe": empfaenger}))
@@ -1462,6 +1541,7 @@ async fn versand_freigeben(
     match a
         .o
         .store
+        .fuer(s.mandant)
         .approve_tested_campaign(id, b.code.trim(), (a.o.clock)())
         .await
     {
@@ -1482,7 +1562,7 @@ async fn versand_freigeben(
 
 async fn versand_anhalten(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("versand.freigeben"));
-    match a.o.store.pause_campaign(id).await {
+    match a.o.store.fuer(s.mandant).pause_campaign(id).await {
         Ok(()) => {
             log(&a, &s, "versand.anhalten", ("campaign", Some(id)), "").await;
             ok(json!({"ergebnis": "angehalten"}))
@@ -1493,7 +1573,7 @@ async fn versand_anhalten(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
 
 async fn versand_fortsetzen(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("versand.freigeben"));
-    match a.o.store.resume_campaign(id).await {
+    match a.o.store.fuer(s.mandant).resume_campaign(id).await {
         Ok(()) => {
             log(&a, &s, "versand.fortsetzen", ("campaign", Some(id)), "").await;
             ok(json!({"ergebnis": "fortgesetzt"}))
@@ -1583,7 +1663,8 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         ohne_bestaetigung_ueberspringen: b.ohne_bestaetigung_ueberspringen,
         ausfuehren: b.ausfuehren,
     };
-    match import::importieren(&a.o.store, gelesen, &opt, (a.o.clock)()).await {
+    let st = a.o.store.fuer(s.mandant);
+    match import::importieren(&st, gelesen, &opt, (a.o.clock)()).await {
         Ok(mut bericht) => {
             bericht.ausgelassen = ausgelassen;
             if b.ausfuehren {
@@ -1610,17 +1691,22 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
 
 async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("benutzer.verwalten"));
-    let liste = match benutzer::liste(&a.o.store).await {
+    let st = a.o.store.fuer(s.mandant);
+    let liste = match benutzer::liste(&st).await {
         Ok(l) => l,
         Err(e) => return failure("Benutzer lesen", e),
     };
-    let gruppen: Vec<String> = match benutzer::gruppen(&a.o.store).await {
+    let gruppen: Vec<String> = match benutzer::gruppen(&st).await {
         Ok(g) => g.into_iter().map(|g| g.name).collect(),
         Err(e) => return failure("Gruppen lesen", e),
     };
-    let verwalter = match benutzer::verwalter_ids(&a.o.store).await {
+    let verwalter = match benutzer::verwalter_ids(&st).await {
         Ok(v) => v,
         Err(e) => return failure("Benutzer lesen", e),
+    };
+    let mehrere = match mandanten::liste(&st).await {
+        Ok(l) => l.len() > 1,
+        Err(e) => return failure("Kunden lesen", e),
     };
     // Sperren nur anbieten, wo es geht; sonst steht der Grund daneben.
     let liste: Vec<Value> = liste
@@ -1628,6 +1714,8 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
         .map(|b| {
             let grund = if b.id == s.benutzer.id {
                 Some("Sich selbst kann man nicht sperren.")
+            } else if mehrere && !s.benutzer.superadmin && (b.superadmin || b.kunden > 1) {
+                Some("Hat auch Zugang bei anderen Kunden oder verwaltet alle.")
             } else if verwalter == [b.id] {
                 Some("Einzige Person, die Benutzer verwalten darf.")
             } else {
@@ -1666,9 +1754,10 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         );
     }
     let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
-    let ms = standard_ms!(a);
+    let ms = standard_ms!(a, s.mandant);
+    let st = a.o.store.fuer(s.mandant);
     match benutzer::anlegen(
-        &a.o.store,
+        &st,
         &b.email,
         &b.name,
         &g,
@@ -1679,16 +1768,38 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     .await
     {
         Ok((id, token)) => {
-            let to = benutzer::benutzer(&a.o.store, id)
+            let vorhanden = token.is_none();
+            let to = benutzer::benutzer(&st, id)
                 .await
                 .map(|u| u.email)
                 .unwrap_or_default();
-            let link = links::einrichten_link(&a.o.public_url, &token);
-            let mail = link_mail(&ms.absender_name, &to, &link, LinkArt::Einladung);
+            let mail = match token {
+                Some(t) => {
+                    let link = links::einrichten_link(&a.o.public_url, &t);
+                    link_mail(&ms.absender_name, &to, &link, LinkArt::Einladung)
+                }
+                // Das Konto gibt es schon: kein neuer Link, nur der Hinweis auf den weiteren Zugang.
+                None => zugang_mail(&ms.absender_name, &to, &a.o.public_url),
+            };
             a.outbox.send("Einladung", ms, mail);
-            ok(json!({"id": id}))
+            ok(json!({"id": id, "vorhanden": vorhanden}))
         }
         Err(e) => store_fehler("Benutzer anlegen", e),
+    }
+}
+
+fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::mailer::Mail {
+    crate::mailer::Mail {
+        to: to.to_string(),
+        subject: format!("Ihr Zugang zur Newsletter-Verwaltung von {sender}"),
+        body: format!(
+            "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {sender}. Sie melden sich wie gewohnt mit \
+             Ihrem Passkey an und wählen oben den Kunden:\n{public_url}/verwaltung\n\n\
+             Noch keinen Passkey eingerichtet? Dann auf der Anmeldeseite einen neuen Link anfordern.\n\n\
+             Freundliche Grüße\n{sender}\n"
+        ),
+        headers: vec![],
+        html: None,
     }
 }
 
@@ -1702,8 +1813,11 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
             "Gerade gehen zu viele Mails hinaus. Bitte später noch einmal versuchen.",
         );
     }
-    let ms = standard_ms!(a);
-    match benutzer::link_neu(&a.o.store, id, Some(s.benutzer.id), now).await {
+    let Some(ms) = konto_mailserver(&a, id).await else {
+        return kein_mailserver();
+    };
+    let st = a.o.store.fuer(s.mandant);
+    match benutzer::link_neu(&st, id, Some(s.benutzer.id), now).await {
         Ok((u, token)) => {
             let link = links::einrichten_link(&a.o.public_url, &token);
             let mail = link_mail(&ms.absender_name, &u.email, &link, LinkArt::Erneut);
@@ -1716,7 +1830,8 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
 
 async fn benutzer_sperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
-    match benutzer::sperren(&a.o.store, id, Some(s.benutzer.id), (a.o.clock)()).await {
+    let st = a.o.store.fuer(s.mandant);
+    match benutzer::sperren(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gesperrt"})),
         Err(e) => store_fehler("Sperren", e),
     }
@@ -1724,7 +1839,8 @@ async fn benutzer_sperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
 
 async fn benutzer_entsperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
-    match benutzer::entsperren(&a.o.store, id, Some(s.benutzer.id), (a.o.clock)()).await {
+    let st = a.o.store.fuer(s.mandant);
+    match benutzer::entsperren(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "entsperrt"})),
         Err(e) => store_fehler("Entsperren", e),
     }
@@ -1745,15 +1861,16 @@ async fn benutzer_gruppen(
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
     let b: Gruppenwahl = koerper!(body);
     let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
-    match benutzer::gruppen_setzen(&a.o.store, id, &g, Some(s.benutzer.id), (a.o.clock)()).await {
+    let st = a.o.store.fuer(s.mandant);
+    match benutzer::gruppen_setzen(&st, id, &g, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(e) => store_fehler("Gruppen setzen", e),
     }
 }
 
 async fn protokoll(State(a): St, h: HeaderMap) -> Response {
-    let _s = tor!(a, h, false, Some("benutzer.verwalten"));
-    match benutzer::protokoll(&a.o.store, 200).await {
+    let s = tor!(a, h, false, Some("benutzer.verwalten"));
+    match benutzer::protokoll(&a.o.store.fuer(s.mandant), 200).await {
         Ok(z) => ok(json!({"zeilen": z})),
         Err(e) => failure("Protokoll lesen", e),
     }
@@ -1764,8 +1881,8 @@ fn rechte_liste() -> Vec<Value> {
 }
 
 async fn gruppen_liste(State(a): St, h: HeaderMap) -> Response {
-    let _s = tor!(a, h, false, Some("gruppen.verwalten"));
-    match benutzer::gruppen(&a.o.store).await {
+    let s = tor!(a, h, false, Some("gruppen.verwalten"));
+    match benutzer::gruppen(&a.o.store.fuer(s.mandant)).await {
         Ok(g) => ok(json!({"gruppen": g, "rechte": rechte_liste()})),
         Err(e) => failure("Gruppen lesen", e),
     }
@@ -1784,7 +1901,7 @@ async fn gruppe_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let b: NeueGruppe = koerper!(body);
     let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
     match benutzer::gruppe_anlegen(
-        &a.o.store,
+        &a.o.store.fuer(s.mandant),
         &b.name,
         &b.beschreibung,
         &r,
@@ -1809,9 +1926,8 @@ async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: By
     let s = tor!(a, h, true, Some("gruppen.verwalten"));
     let b: Rechtewahl = koerper!(body);
     let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
-    match benutzer::gruppe_rechte_setzen(&a.o.store, id, &r, Some(s.benutzer.id), (a.o.clock)())
-        .await
-    {
+    let st = a.o.store.fuer(s.mandant);
+    match benutzer::gruppe_rechte_setzen(&st, id, &r, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(e) => store_fehler("Rechte setzen", e),
     }
@@ -1820,22 +1936,116 @@ async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: By
 // ---------------------------------------------------------------- Einstellungen
 
 async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
-    let _s = tor!(a, h, false, Some("einstellungen.lesen"));
+    let s = tor!(a, h, false, Some("einstellungen.lesen"));
     let o = &a.o;
-    ok(json!({
-        "absender": a.absender_name().await,
+    let k = match o.store.fuer(s.mandant).kunde().await {
+        Ok(k) => k,
+        Err(e) => return failure("Kunde lesen", e),
+    };
+    let texte = k.texte(&o.texts);
+    let farbe = k.akzentfarbe.as_ref().unwrap_or(&o.accent_color);
+    let darf = s.rechte.iter().any(|r| r == "kunde.verwalten");
+    let mut v = json!({
+        "absender": a.absender_name(k.id).await,
         "oeffentliche_adresse": o.public_url,
-        "akzentfarbe": o.accent_color,
+        "akzentfarbe": farbe,
         "einwilligung_version": o.consent_version,
         "texte": {
-            "ueberschrift": o.texts.heading,
-            "einleitung": o.texts.intro,
-            "knopf": o.texts.button,
-            "thema": o.texts.topic,
+            "ueberschrift": texte.heading,
+            "einleitung": texte.intro,
+            "knopf": texte.button,
+            "thema": texte.topic,
         },
         "versuche": o.versand.max_attempts,
-        "rueckmeldung_an": o.versand.report_to.len(),
-    }))
+        "rueckmeldung_an": k.rueckmeldung(&o.versand.report_to).len(),
+        "kunde": {
+            "name": k.name,
+            "anmeldeseite": format!("{}/anmelden", k.basis(&o.public_url)),
+            "akzentfarbe": farbe,
+            "website": k.website_schluessel.is_some(),
+            "turnstile": k.turnstile_secret.is_some(),
+        },
+    });
+    if darf {
+        // Zum Bearbeiten: die eigenen Eingaben (leer = Vorgabe). Geheimnisse nie.
+        v["eigene"] = json!({
+            "akzentfarbe": k.akzentfarbe, "ueberschrift": k.ueberschrift, "einleitung": k.einleitung,
+            "knopf": k.knopf, "thema": k.thema, "rueckmeldung_an": k.rueckmeldung_an,
+            "pruefadressen": k.pruefadressen,
+        });
+    }
+    ok(v)
+}
+
+async fn einstellungen_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("kunde.verwalten"));
+    let b: mandanten::Angaben = koerper!(body);
+    let b = match b.pruefen() {
+        Ok(b) => b,
+        Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+    };
+    let st = a.o.store.fuer(s.mandant);
+    match mandanten::angaben_setzen(&st, &b, &a.o.schluessel, Some(s.benutzer.id), (a.o.clock)())
+        .await
+    {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => store_fehler("Angaben speichern", e),
+    }
+}
+
+// ---------------------------------------------------------------- Kunden (nur Superadmin)
+
+/// Sitzung eines Superadmins oder `403`.
+async fn superadmin(a: &App, h: &HeaderMap, aendert: bool) -> Result<Sitzung, Response> {
+    let s = tor(a, h, aendert, None).await?;
+    if !s.benutzer.superadmin {
+        return Err(api(StatusCode::FORBIDDEN, json!({"fehler": "recht"})));
+    }
+    Ok(s)
+}
+
+async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
+    if let Err(r) = superadmin(&a, &h, false).await {
+        return r;
+    }
+    match mandanten::liste(&a.o.store).await {
+        Ok(l) => ok(json!({"mandanten": l.iter().map(|m| json!({
+            "id": m.id, "name": m.name, "kennung": m.kennung,
+            "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
+        })).collect::<Vec<_>>()})),
+        Err(e) => failure("Kunden lesen", e),
+    }
+}
+
+async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let b: NurName = koerper!(body);
+    match mandanten::anlegen(&a.o.store, &b.name, Some(s.benutzer.id), (a.o.clock)()).await {
+        Ok(id) => ok(json!({"id": id})),
+        Err(e) => store_fehler("Kunde anlegen", e),
+    }
+}
+
+async fn mandant_umbenennen(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let b: NurName = koerper!(body);
+    let now = (a.o.clock)();
+    match mandanten::umbenennen(&a.o.store, id, &b.name, Some(s.benutzer.id), now).await {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(e) => store_fehler("Kunde umbenennen", e),
+    }
 }
 
 /// Herkunft eines Kontakts als Klartext; eine Zuordnung für Liste, Einzelansicht und Verlauf.
@@ -1867,9 +2077,9 @@ mod tests {
 // ---------------------------------------------------------------- Mailserver
 
 async fn mailserver_liste(State(a): St, h: HeaderMap) -> Response {
-    let _s = tor!(a, h, false, Some("mailserver.verwalten"));
-    let st = &a.o.store;
-    let l = match st.mailserver_liste(MANDANT).await {
+    let s = tor!(a, h, false, Some("mailserver.verwalten"));
+    let st = &a.o.store.fuer(s.mandant);
+    let l = match st.mailserver_liste(s.mandant).await {
         Ok(l) => l,
         Err(e) => return failure("Mailserver lesen", e),
     };
@@ -1883,8 +2093,8 @@ async fn mailserver_liste(State(a): St, h: HeaderMap) -> Response {
 
 /// Auswahl für Newsletter: nur Bezeichnung und Absender, für alle, die Newsletter schreiben.
 async fn mailserver_auswahl(State(a): St, h: HeaderMap) -> Response {
-    let _s = tor!(a, h, false, Some("versand.bearbeiten"));
-    match a.o.store.mailserver_liste(MANDANT).await {
+    let s = tor!(a, h, false, Some("versand.bearbeiten"));
+    match a.o.store.mailserver_liste(s.mandant).await {
         Ok(l) => ok(json!({"mailserver": l.iter().map(|m| json!({
             "id": m.id, "bezeichnung": m.bezeichnung, "absender_name": m.absender_name,
             "absender_adresse": m.absender_adresse, "standard": m.standard,
@@ -1906,7 +2116,7 @@ async fn mailserver_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response
     match a
         .o
         .store
-        .mailserver_anlegen(MANDANT, &b, &a.o.schluessel, (a.o.clock)())
+        .mailserver_anlegen(s.mandant, &b, &a.o.schluessel, (a.o.clock)())
         .await
     {
         Ok(id) => {
@@ -1928,6 +2138,7 @@ async fn mailserver_aendern(
     match a
         .o
         .store
+        .fuer(s.mandant)
         .mailserver_aendern(id, &b, &a.o.schluessel, (a.o.clock)())
         .await
     {
@@ -1941,7 +2152,7 @@ async fn mailserver_aendern(
 
 async fn mailserver_loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
-    match a.o.store.mailserver_loeschen(id).await {
+    match a.o.store.fuer(s.mandant).mailserver_loeschen(id).await {
         Ok(m) => {
             log(
                 &a,
@@ -1959,7 +2170,7 @@ async fn mailserver_loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
 
 async fn mailserver_zum_standard(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
-    match a.o.store.mailserver_zum_standard(id).await {
+    match a.o.store.fuer(s.mandant).mailserver_zum_standard(id).await {
         Ok(m) => {
             log(
                 &a,
@@ -1978,7 +2189,7 @@ async fn mailserver_zum_standard(State(a): St, h: HeaderMap, Path(id): Path<u64>
 /// Test-Mail über genau diesen Mailserver, immer an die angemeldete Person.
 async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
-    let m = match a.o.store.mailserver(id).await {
+    let m = match a.o.store.fuer(s.mandant).mailserver(id).await {
         Ok(m) => m,
         Err(e) => return store_fehler("Mailserver lesen", e),
     };
@@ -2025,7 +2236,8 @@ async fn versand_mailserver(
 ) -> Response {
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
     let b: MailserverWahl = koerper!(body);
-    match a.o.store.campaign_mailserver_setzen(id, b.mailserver).await {
+    let st = a.o.store.fuer(s.mandant);
+    match st.campaign_mailserver_setzen(id, b.mailserver).await {
         Ok(()) => {
             log(&a, &s, "versand.mailserver", ("campaign", Some(id)), "").await;
             ok(json!({"ergebnis": "gespeichert"}))

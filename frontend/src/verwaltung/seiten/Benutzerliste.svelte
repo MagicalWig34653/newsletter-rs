@@ -4,11 +4,13 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, datum, type Benutzer } from '../api.svelte';
+  import { anfrage, app, datum, type Benutzer } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
+  // Wer mehrere Kunden hat, muss sehen, für welchen er einlädt.
+  const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
   let benutzer = $state<Benutzer[] | null>(null);
   let gruppen = $state<string[]>([]);
   let ich = $state(0);
@@ -44,7 +46,12 @@
     laeuft = false;
     if (r.status === 200) {
       neu = false;
-      meldung = { art: 'ok', text: `${neuName.trim()} ist angelegt und bekommt eine E-Mail mit einem Link zum Einrichten des Passkeys (48 Stunden gültig).` };
+      meldung = {
+        art: 'ok',
+        text: r.daten.vorhanden
+          ? `${neuName.trim()} hatte schon ein Konto und hat jetzt auch hier Zugang. Eine E-Mail sagt Bescheid; angemeldet wird wie bisher.`
+          : `${neuName.trim()} ist angelegt und bekommt eine E-Mail mit einem Link zum Einrichten des Passkeys (48 Stunden gültig).`,
+      };
       neuName = '';
       neuEmail = '';
       await laden();
@@ -146,8 +153,8 @@
   <Dialog.Content class="sm:max-w-md">
     <form class="grid gap-4" onsubmit={anlegen} novalidate>
       <Dialog.Header>
-        <Dialog.Title>Benutzer einladen</Dialog.Title>
-        <Dialog.Description>Die Person bekommt eine E-Mail mit einem Link, über den sie ihren Passkey einrichtet (Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
+        <Dialog.Title>Benutzer {kunde ? `für ${kunde} ` : ''}einladen</Dialog.Title>
+        <Dialog.Description>{kunde ? `Zugang für den Kunden ${kunde}. ` : ''}Die Person bekommt eine E-Mail mit einem Link, über den sie ihren Passkey einrichtet (Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
       </Dialog.Header>
       <Feld id="neu-name" titel="Name" fehler={neuFehler.name}>
         <Input id="neu-name" autocomplete="off" bind:value={neuName} aria-invalid={neuFehler.name ? 'true' : undefined} />

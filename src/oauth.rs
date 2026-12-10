@@ -514,7 +514,7 @@ async fn formular(
     p: &HashMap<String, String>,
     fehler: Option<&str>,
 ) -> String {
-    let absender = a.absender_name().await;
+    let absender = a.absender_name(crate::mailserver::MANDANT).await;
     let ziel = url::Url::parse(&an.redirect_uri)
         .ok()
         .and_then(|u| u.host_str().map(String::from))
@@ -733,9 +733,20 @@ pub(crate) async fn passkey_optionen(
     }
 }
 
-/// Aktuelle Assistenten-Rechte eines aktiven Benutzers (leer, wenn gesperrt oder unbekannt).
+/// Aktuelle Assistenten-Rechte eines aktiven Benutzers (leer, wenn gesperrt oder unbekannt): die Summe über
+/// seine Kunden. Ob ein Werkzeug bei einem bestimmten Kunden erlaubt ist, prüft `mcp::Server`.
 async fn rechte(store: &Store, user_id: u64) -> Result<Vec<String>, sqlx::Error> {
-    let r = crate::benutzer::rechte(store, user_id).await.map_err(db)?;
+    let mut r = Vec::new();
+    for (kunde, _) in crate::benutzer::mandanten_von(store, user_id)
+        .await
+        .map_err(db)?
+    {
+        r.extend(
+            crate::benutzer::rechte(&store.fuer(kunde), user_id)
+                .await
+                .map_err(db)?,
+        );
+    }
     Ok(SCOPES
         .iter()
         .filter(|s| r.iter().any(|x| x == *s))
@@ -1286,7 +1297,7 @@ pub(crate) async fn mcp_post(State(a): St, headers: HeaderMap, body: Bytes) -> R
         }
         tracing::info!(event = "mcp.tool", user, tool = name);
     }
-    let Some(mut antwort) = server.handle(&text).await else {
+    let Some(mut antwort) = server.handle_fuer(&text, Some(user)).await else {
         // Benachrichtigung oder Antwort des Clients: angenommen, ohne Inhalt.
         return StatusCode::ACCEPTED.into_response();
     };

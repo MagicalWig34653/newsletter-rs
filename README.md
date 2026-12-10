@@ -42,6 +42,18 @@ direkt im Mail-Programm.
   no-referrer`, `Cache-Control: no-store` auf allen API-Antworten.
 - `GET /health` meldet, dass der Prozess lebt; `GET /ready` prüft Datenbank und Schema (`/healthz` ist ein Alias).
 
+## Mehrere Kunden
+
+Eine Instanz verwaltet beliebig viele Kunden. Jeder hat eigene Empfänger, Newsletter, Mailserver, Personen und
+Gruppen, eigene Texte und Akzentfarbe, eine eigene Anmeldeseite unter `/k/<kennung>/anmelden` und eine eigene
+Website-Anbindung. Wer alle Kunden verwaltet (die erste Person aus der Einrichtung), legt Kunden unter „Kunden“ an,
+wechselt in der Leiste zwischen ihnen und lädt je Kunde die Verwalter ein. Der erste Kunde ist der bisherige: seine
+Seiten bleiben unter `/anmelden`, und solange dort nichts eingetragen ist, gelten für ihn die Werte der Umgebung.
+Der Assistent nimmt bei jedem Werkzeug den Kunden (`kunde`) und nennt mit `kunden` die erlaubten.
+
+`NEWSLETTER_WEBSITE_KEY` und `NEWSLETTER_TURNSTILE_SECRET` übernimmt der erste Start einmalig für den ersten Kunden;
+danach werden sie unter „Einstellungen“ geändert.
+
 ## Einwilligungsnachweis
 
 Zu jeder Adresse speichert das Programm in der Tabelle `contacts`:
@@ -70,6 +82,7 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | GET | `/anmelden`, `/bestaetigen`, `/abmelden` | Oberfläche |
 | POST | `/abmelden?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
 | GET | `/thema.css` | Farben aus der Konfiguration |
+| GET | `/k/{kennung}/anmelden`, `…/bestaetigen`, `…/abmelden`, `…/thema.css` | dasselbe für weitere Kunden |
 | GET | `/api/einstellungen` | Absendername, Akzentfarbe und Texte der Anmeldeseite |
 | POST | `/api/anmelden` | Anmeldung (JSON) |
 | GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
@@ -403,6 +416,7 @@ Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
+| `NEWSLETTER_ENCRYPTION_KEY_OLD`, `NEWSLETTER_ENCRYPTION_KEY_OLD_FILE` | – | Nur beim Schlüsselwechsel: der bisherige Schlüssel ([Deploy-Anleitung](docs/deploy-anleitung.md#schlüssel-wechseln)) |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD_FILE` | –, `3306`, `newsletter`, `newsletter` | Datenbank in Einzelteilen (Swarm); mit `DB_HOST` bleibt `DATABASE_URL` unbeachtet. Ohne TLS |
 | `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `WEBSITE_KEY_SECRET`, `TURNSTILE_SECRET_SECRET` | `<STACK>_<Zweck>` | Namen der Swarm-Secrets in `.env`; `settings.sh --secret-file` trägt neue ein |
 | `DATABASE_URL_SECRET` | – | Nur Bestand: alte Datenbank-Adresse für den Rückweg, setzt `update.sh` |

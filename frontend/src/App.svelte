@@ -48,7 +48,10 @@
 
   const params = new URLSearchParams(window.location.search);
   const token = params.get('token') ?? '';
-  const pfad = window.location.pathname.replace(/\/+$/, '') || '/';
+  // Öffentliche Seiten weiterer Kunden liegen unter /k/<kennung>/…; der erste Kunde hat sie ganz oben.
+  const kunde = window.location.pathname.match(/^\/k\/([a-z0-9-]+)(?=\/|$)/)?.[1] ?? '';
+  const basis = kunde ? `/k/${kunde}` : '';
+  const pfad = window.location.pathname.slice(basis.length).replace(/\/+$/, '') || '/';
 
   let ansicht = $state<Ansicht>('laden');
   let absender = $state('');
@@ -89,7 +92,7 @@
   }
 
   onMount(async () => {
-    const einst = api('GET', '/api/einstellungen').then((r) => {
+    const einst = api('GET', `/api/einstellungen${kunde ? `?kunde=${kunde}` : ''}`).then((r) => {
       if (typeof r.daten.absender === 'string') absender = r.daten.absender;
       for (const k of ['ueberschrift', 'einleitung', 'knopf', 'thema'] as const) {
         const v = r.daten[k];
@@ -124,6 +127,7 @@
       einwilligung,
       website,
       quelle: params.get('quelle') ?? '',
+      kunde,
     });
     sendet = false;
     if (r.status === 200) zeige('danke');
@@ -147,7 +151,7 @@
     sendet = true;
     fehler = '';
     fehlerFeld = '';
-    const r = await api('POST', '/api/abmeldelink', { email: email.trim(), website });
+    const r = await api('POST', '/api/abmeldelink', { email: email.trim(), website, kunde });
     sendet = false;
     if (r.status === 200) zeige('abmeldelink-danke');
     else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
@@ -266,7 +270,7 @@
     {#if ansicht === 'anmelden'}
       <p class={absatz} data-testid="einleitung">{@render ungetrennt(texte.einleitung)}</p>
       {@render fehlerHinweis()}
-      <form method="post" action="/anmelden" class="mt-7" onsubmit={anmelden}>
+      <form method="post" action={`${basis}/anmelden`} class="mt-7" onsubmit={anmelden}>
         {@render emailFeld()}
         <div class="mt-6 mb-7 grid grid-cols-[auto_1fr] items-start gap-3.5">
           <Checkbox
@@ -314,14 +318,14 @@
         Möchten Sie {newsletterVon} nicht mehr erhalten? Dann klicken Sie bitte auf den Knopf.
       </p>
       <!-- Ohne JavaScript schickt der Knopf das Formular direkt an den Abmelde-Link (wird im Programm verarbeitet). -->
-      <form method="post" action={`/abmelden?token=${encodeURIComponent(token)}`} class="mt-7" onsubmit={abmelden}>
+      <form method="post" action={`${basis}/abmelden?token=${encodeURIComponent(token)}`} class="mt-7" onsubmit={abmelden}>
         <Button type="submit" class={knopf} disabled={sendet}>Newsletter abbestellen</Button>
       </form>
     {:else if ansicht === 'abgemeldet'}
       <p class={absatz}>Sie erhalten ab jetzt keinen Newsletter mehr von uns.</p>
       <p class={absatz}>
         Möchten Sie den Newsletter später wieder erhalten? Dann können Sie sich jederzeit
-        <a class={link} href="/anmelden">neu anmelden</a>.
+        <a class={link} href={`${basis}/anmelden`}>neu anmelden</a>.
       </p>
     {:else if ansicht === 'abmeldelink'}
       {@render linkFormular(false)}
@@ -343,27 +347,27 @@
           Ansonsten ist der Link abgelaufen (er gilt 7 Tage) oder wurde durch eine neuere <span class="whitespace-nowrap">E-Mail</span> ersetzt. Sie können sich
           einfach noch einmal anmelden.
         </p>
-        <p><Button href="/anmelden" class={knopf}>Zur Anmeldung</Button></p>
+        <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
       {/if}
     {:else if ansicht === 'zuviele' && zuvieleBei === 'abmeldelink'}
       <p class={absatz}>
         Von Ihrem Internetanschluss kamen gerade sehr viele Anfragen. Bitte versuchen Sie es in einer Minute erneut.
       </p>
-      <p><Button href="/abmelden" class={knopf}>Zurück zum Formular</Button></p>
+      <p><Button href={`${basis}/abmelden`} class={knopf}>Zurück zum Formular</Button></p>
     {:else if ansicht === 'zuviele'}
       <p class={absatz}>
         Von Ihrem Internetanschluss kamen gerade sehr viele Anmeldungen. Bitte versuchen Sie es in einer Minute erneut.
       </p>
-      <p><Button href="/anmelden" class={knopf}>Zur Anmeldung</Button></p>
+      <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
     {:else if ansicht === 'stoerung'}
       <p class={absatz}>Gerade gibt es eine Störung bei uns. Bitte versuchen Sie es später noch einmal.</p>
-      <p><Button href="/anmelden" class={knopf}>Zur Anmeldung</Button></p>
+      <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
     {:else if ansicht === 'unbekannt'}
       <p class={absatz}>
         Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse oder melden Sie sich hier für unseren Newsletter
         an.
       </p>
-      <p><Button href="/anmelden" class={knopf}>Zur Anmeldung</Button></p>
+      <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
     {/if}
   </Card>
 </main>

@@ -136,6 +136,10 @@ stack_dateien() {
   if docker secret inspect "${STACK}_smtp_pass" >/dev/null 2>&1; then
     STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.smtp-pass.yaml")
   fi
+  # Schlüsselwechsel: solange der alte Schlüssel als Secret daliegt, bekommt ihn das Programm mit.
+  if docker secret inspect "${STACK}_encryption_key_old" >/dev/null 2>&1; then
+    STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.schluessel-alt.yaml")
+  fi
 }
 
 # Läuft in einem Einmal-Dienst auf diesem Manager (docker:cli): nur dort ist der Inhalt eines Secrets lesbar. Er gibt

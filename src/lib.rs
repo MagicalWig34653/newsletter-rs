@@ -9,6 +9,7 @@ pub mod import;
 pub mod links;
 pub mod mailer;
 pub mod mailserver;
+pub mod mandanten;
 pub mod mcp;
 pub mod oauth;
 pub mod passkey;

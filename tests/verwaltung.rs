@@ -115,7 +115,7 @@ async fn env() -> Env {
         },
         mcp: None,
         passkey: Some(rp()),
-        website: None,
+        turnstile_url: String::new(),
     });
     Env { app, st, mail, now }
 }

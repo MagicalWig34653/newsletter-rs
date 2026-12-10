@@ -157,6 +157,10 @@ pruefe_neu() {
   log "Prüfen: Daten, übernommener Mailserver, Anmeldung, Weiterversand"
   [[ "$(stand)" == "$VORHER" ]] || fehler "Bestand verändert: $(stand) statt $VORHER"
   [[ "$(sql "SELECT id,email,status FROM contacts ORDER BY id")" == "$KONTAKTE" ]] || fehler "Empfänger verändert"
+  # Mandanten Stufe 2: alles Alte gehört dem einen Kunden „Standard“, jede Person ist dort Mitglied.
+  [[ "$(sql "SELECT CONCAT(COUNT(*),'|',MIN(name)) FROM mandanten")" == "1|Standard" ]] || fehler "Kunde Standard fehlt"
+  [[ "$(sql "SELECT COUNT(*) FROM contacts WHERE mandant_id<>1")" == 0 ]] || fehler "Empfänger nicht beim Standard-Kunden"
+  [[ "$(sql "SELECT (SELECT COUNT(*) FROM mandant_mitglieder)-(SELECT COUNT(*) FROM users)")" == 0 ]] || fehler "Mitglieder stimmen nicht"
   local ms
   ms=$(sql "SELECT CONCAT_WS('|',host,port,tls,absender_name,absender_adresse,pro_minute,pro_stunde,pro_tag,standard,benutzer,
     IF(passwort LIKE 'v1:%','Passwort verschlüsselt','PASSWORT FEHLT')) FROM mailserver")
@@ -200,7 +204,7 @@ entwurf_verwaltung() { # Betreff -> ID
 
 pruefe_rueckweg() {
   log "Prüfen auf dem alten Abbild mit migrierter Datenbank: Anmeldung, neuer Versand über die Verwaltung"
-  [[ "$(sql "SELECT MAX(version) FROM _sqlx_migrations")" == 14 ]] || fehler "Datenbank nicht migriert"
+  [[ "$(sql "SELECT MAX(version) FROM _sqlx_migrations")" == 20 ]] || fehler "Datenbank nicht migriert"
   anmelden rueck-1@example.test
   if nl campaign report "$A" >"$TMP/cli.out" 2>&1; then fehler "CLI läuft unerwartet: Anleitung anpassen"; fi
   log "Erwartet: Befehle im alten Abbild lehnen ab: $(tail -1 "$TMP/cli.out")"
@@ -240,7 +244,7 @@ compose_probe() {
   done
   env_setzen NEWSLETTER_SENDER_NAME "'Praxis am Beispielweg'"
   docker compose -p "$CP" down -v >/dev/null 2>&1 || true
-  dc up -d >/dev/null 2>&1 || fehler "alter Stand startet nicht"
+  dc up -d >"$TMP/alt.out" 2>&1 || { tail -15 "$TMP/alt.out"; fehler "alter Stand startet nicht"; }
   bereit "alter Stand"
   altdaten
 
