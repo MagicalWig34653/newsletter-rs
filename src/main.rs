@@ -137,6 +137,23 @@ async fn run() -> Result<(), Fehler> {
     };
     if store.schema_aktuell().await? {
         env_uebernehmen(&cfg, &store).await?;
+    } else {
+        // Swarm: die Replik startet neben dem Migrationsjob. Die einmalige Übernahme aus der Umgebung
+        // (Mailserver, Website-Schlüssel) wird nachgeholt, sobald das Schema steht.
+        let (cfg, store) = (cfg.clone(), store.clone());
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                match store.schema_aktuell().await {
+                    Ok(true) => break,
+                    Ok(false) => {}
+                    Err(e) => tracing::warn!("Schema prüfen: {e}"),
+                }
+            }
+            if let Err(e) = env_uebernehmen(&cfg, &store).await {
+                tracing::error!("Übernahme aus der Umgebung nach der Migration: {e}");
+            }
+        });
     }
     let mailer: Arc<dyn newsletter::mailer::Mailer> =
         Arc::new(SmtpMailer::new(cfg.schluessel.clone()));
