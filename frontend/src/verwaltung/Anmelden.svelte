@@ -110,7 +110,7 @@
       <KeyRound size={17} aria-hidden="true" />
       {#if sperre}Mit Passkey anmelden (gesperrt bis {uhrzeit(sperre.bis)} Uhr){:else if laeuft}Warte auf den Passkey …{:else}Mit Passkey anmelden{/if}
     </Button>
-    {#if !sperre}<p class="hinweis">Fingerabdruck, Gesicht, Geräte-PIN oder Sicherheitsschlüssel</p>{/if}
+    {#if !sperre}<p class="hinweis">Fingerabdruck, Gesicht, Geräte&#8209;PIN oder Sicherheitsschlüssel</p>{/if}
     <div class="trenner">{sperre ? 'Sie kommen nicht mehr hinein?' : 'Kein Passkey zur Hand?'}</div>
     <Button variant="outline" class="knopf" onclick={() => { verloren = true; fehler = null; }}>
       <Mail size={17} aria-hidden="true" />Link per E-Mail anfordern

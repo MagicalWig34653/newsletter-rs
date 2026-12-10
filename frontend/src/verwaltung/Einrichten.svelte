@@ -98,7 +98,7 @@
     </p>
     <dl class="m-0 mb-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg border px-4 py-3 text-sm">
       <dt class="text-muted-foreground">Name</dt><dd class="m-0 break-words">{person.name}</dd>
-      <dt class="text-muted-foreground">Adresse</dt><dd class="m-0 break-all">{person.email}</dd>
+      <dt class="text-muted-foreground">Adresse</dt><dd class="m-0 wrap-anywhere">{person.email}</dd>
     </dl>
     {#if !person.passkeys}
       <div class="meldung"><Meldung>Die Anmeldung mit Passkey ist auf diesem Server noch nicht eingerichtet. Bitte die Verwaltung des Servers fragen.</Meldung></div>

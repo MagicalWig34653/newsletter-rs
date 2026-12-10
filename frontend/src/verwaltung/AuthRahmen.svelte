@@ -67,7 +67,7 @@
     grid-template-columns: minmax(430px, 1fr) minmax(500px, 1fr);
   }
   :global(.dark) .rahmen {
-    --marke: color-mix(in oklab, var(--akzent, #0054a3) 45%, white);
+    --marke: color-mix(in oklab, var(--akzent, #0054a3) 70%, white);
     --grund: color-mix(in oklab, var(--akzent, #0054a3) 22%, var(--background));
     --strich: color-mix(in oklab, var(--akzent, #0054a3) 70%, white 8%);
     --kreis: color-mix(in oklab, var(--akzent, #0054a3) 45%, var(--background));
@@ -246,6 +246,7 @@
     font-size: 14px;
     font-weight: 550;
     white-space: normal;
+    text-wrap: balance;
   }
   .inhalt :global(.knopf-marke:not(:disabled)) {
     background: var(--akzent, #0054a3);

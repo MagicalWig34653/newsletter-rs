@@ -62,7 +62,11 @@
   {:else}
     <span class="symbol" aria-hidden="true"><Mail size={22} /></span>
     <h1>Neue Anmelde-Adresse</h1>
-    <p class="einleitung">Künftig gehen Links zur Anmeldung an <strong class="break-all text-foreground">{email}</strong>. Ihr Passkey bleibt derselbe.</p>
+    <p class="einleitung">
+      Künftig gehen Links zur Anmeldung an:
+      <strong class="my-1 block wrap-anywhere text-foreground">{email}</strong>
+      Ihr Passkey bleibt derselbe.
+    </p>
     {#if fehler}<div class="meldung"><Meldung>{fehler}</Meldung></div>{/if}
     <Button class="knopf knopf-marke" disabled={laeuft} onclick={bestaetigen}>Adresse bestätigen</Button>
   {/if}
