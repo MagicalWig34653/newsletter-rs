@@ -558,6 +558,12 @@ Höchstens fünf. Zu Karte 6F928B30 und zur Ebene von Logo/Farbe/Schlüssel gibt
    (Warnung beim Anlegen, Entwurf 5), danach nur über die Sicherung. Alternative: dauerhaft spiegeln (kostet etwa 2 Tage mehr und
    hält die alten Spalten länger).
 
+**Linos Antworten (10.12.2026, 06:44–06:46, Karte 5E69F4C5):** alle fünf wie empfohlen. 1: Nein, Passkey bleibt der
+einzige Weg (Fleet-Optik ja, Passwort und Code nein). 2: „Newsletter“ für die Liste, „Versand“ für die Ausgabe.
+3: Bestätigung je Newsletter, auch bei bekannter Adresse. 4: Der Link meldet nur diesen Newsletter ab, die Seite bietet
+„von allen abmelden“. 5: Einfacher Rückweg nur bis zum zweiten Newsletter, danach nur über die Sicherung. Am 10.12.
+(08:20) hat Lino das Konzept angenommen. Stufe B baut darauf (Abschnitt 3).
+
 Nicht gefragt, sondern festgelegt (folgt den Karten oder ist rückholbar): Archivieren statt Löschen; Absenderadresse bleibt am Mailserver;
 Vorlagenbaukasten später; Gruppen „alle Newsletter“ als Vorgabe; **Logo, Akzentfarbe, Website-Schlüssel und Turnstile je Newsletter, mit Vorgabe vom Kunden**
 (wie Karte 5E69F4C5); **`.env` nur mit den 8 Start-Einträgen**, Abschnitt 8 (wie Karte 6F928B30); der öffentliche Assistenten-Zugang wird in der Verwaltung geschaltet
