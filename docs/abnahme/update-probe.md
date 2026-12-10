@@ -109,3 +109,10 @@ alte Abbild mit migrierter Datenbank, erneutes Update. Nur Mailpit und `example.
 [13:41:51] FEHLER: /ready antwortet nicht (Rückweg)
 ```
 
+
+## Mandanten Stufe 2 (10.12.2026, Stand nach Merge von main)
+
+Gleiche Probe (`scripts/update-probe.sh compose` und `swarm`, Altdaten von `df20f23`), jetzt gegen den Baum mit Migration
+0020. Neu geprüft nach dem Update: genau ein Kunde „Standard“, alle Empfänger gehören ihm, jede Person ist dort
+Mitglied; auf dem alten Abbild steht die Datenbank auf Stand 20. Beide Läufe grün (`UPDATE-PROBE GRÜN (compose)`
+13:34, `UPDATE-PROBE GRÜN (swarm)` 13:38; Daten vorher/nachher: 4 → 5 Kontakte, 3 Newsletter, Mailserver übernommen).
