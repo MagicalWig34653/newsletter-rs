@@ -1350,7 +1350,15 @@ async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
     .execute(a.o.store.pool())
     .await;
     match r {
-        Ok(r) if r.rows_affected() > 0 => {}
+        Ok(r) if r.rows_affected() > 0 => {
+            let abgleich = match a.o.store.pool().acquire().await {
+                Ok(mut c) => crate::newsletter::abo_abgleichen(&mut c, id).await,
+                Err(e) => Err(e),
+            };
+            if let Err(e) = abgleich {
+                return failure("Abo nachziehen", e);
+            }
+        }
         Ok(_) => {
             let da = sqlx::query_scalar::<_, i64>(
                 "SELECT COUNT(*) FROM contacts WHERE id = ? AND mandant_id = ?",

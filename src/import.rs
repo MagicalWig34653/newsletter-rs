@@ -675,6 +675,7 @@ pub async fn importieren(
         }
     }
     if opt.ausfuehren {
+        crate::newsletter::kunde_abgleichen(&mut tx, store.mandant()).await?;
         tx.commit().await?;
     } else {
         tx.rollback().await?;

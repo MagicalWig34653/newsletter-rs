@@ -396,3 +396,35 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 - **Entscheidung:** `update.sh` wiederholt `docker stack deploy` und die Aufrufe am Migrationsjob nur bei „update out
   of sequence“, höchstens fünfmal; jeder andere Fehler bricht sofort ab und nennt den nächsten Befehl.
 - **Grund:** Swarm schreibt während eines Updates selbst am Dienst; ein neuer Versuch liest den Stand neu.
+
+## 2026-12-09 – Konzept Mehrere Newsletter, `.env` und Login (Karten 5E69F4C5, 6F928B30, 601B1325)
+
+- **Entscheidung (Vorschlag, wartet auf Linos „ja“, `docs/konzept/mehrfach-newsletter.md`):** Der Newsletter ist eine
+  Liste unterhalb des Kunden (`newsletters`, `abos`); aus dem Bestand wird „Newsletter 1“. In der Oberfläche heißt die
+  Ausgabe „Versand“. Rechte je Newsletter über `gruppe_newsletter`. Kein dritter Baum, keine zweite Rechte-Lösung.
+- **Grund:** Lino 9.12. „nicht nur für genau einen Newsletter, alles was Sinn macht per PWA anpassbar“; die Gruppen
+  und Kunden aus Stufe 1/2 tragen die Rechte schon.
+- **Offen, widerspricht dem Eintrag vom 4.12. „Anmeldung nur per Passkey“:** Linos Wunsch „Login wie thermoctl-fleet“.
+  Vorschlag: Optik und Ablauf übernehmen, Passkey bleibt einziger Weg; Passwort + Code nur nach Linos Antwort.
+- **Entscheidung (Vorschlag):** Texte, Logo, Akzentfarbe, Website-Schlüssel und Turnstile gelten je Newsletter (Vorgabe vom Kunden);
+  sie stehen nicht mehr in der Umgebung (Übernahme einmalig wie bei Mailservern). Die `.env` hält nur 8 Start-Einträge plus 4
+  Sonderfälle; Replikas, Grenzen, Abbild und Protokollstufe sind fest im Stack, der öffentliche Assistenten-Zugang ist ein Schalter
+  der Verwaltung, das Proxy-Netz wird erkannt (Abschnitt 8 des Konzepts, zweite Fassung).
+
+## 2026-12-10 – Mehrfach-Newsletter Stufe B: `contacts` bleibt vorerst die Quelle, `abos` folgt (Karte 213FDC95)
+
+- **Entscheidung:** Migration `0021` fügt nur hinzu (`newsletters`, `abos`, `gruppe_newsletter`, `campaigns.newsletter_id`,
+  `user_groups.alle_newsletter`). „Newsletter 1“ je Kunde und das Kopieren von `contacts` nach `abos` macht
+  `newsletter::abgleichen` direkt nach den Migrationen unter derselben Sperre (`Store::migrate`); danach laufen
+  Prüfzahlen (Kontakte = Abos je Kunde, Status, Token, jede Ausgabe mit Newsletter), bei Abweichung bricht der
+  Migrationsjob ab. Jede Schreibstelle an Personen zieht das Abo in derselben Transaktion nach (`abo_abgleichen`).
+- **Abweichung vom Konzept (Abschnitt 3, Schritt 6):** Dort wird `abos` die Quelle und `contacts` gespiegelt. In
+  Stufe B liest noch kein Weg aus `abos`; die Quelle umzudrehen hätte alle Lese- und Schreibwege (Stufe C und D)
+  vorweggenommen. Die Richtung kehrt sich mit Stufe C um. Grund: weniger Risiko an der laufenden Installation, der
+  Rückweg bleibt trivial, weil das vorige Abbild weiter `contacts` schreibt und jedes Update (auch nach Rückweg)
+  `abos` neu abgleicht (nur Kunden mit genau einem Newsletter).
+- **Entscheidung:** Das Kopieren steht nur einmal im Programm (nicht zusätzlich in der SQL-Migration). Grund: zwei
+  Fassungen derselben Logik laufen auseinander.
+- **Entscheidung:** `cleaned` bleibt an der Person, im Abo steht „abgemeldet“; `abos` trägt auch IPs und die offene
+  Anfrage (`request_*`), damit kein Einwilligungsnachweis verloren geht.
+

@@ -63,6 +63,24 @@ async fn env_uebernehmen(cfg: &Config, store: &Store) -> Result<(), Fehler> {
             "Website-Schlüssel aus der Umgebung gelten nicht mehr: geändert wird unter „Einstellungen“"
         );
     }
+    // Nach der Website-Übernahme: Newsletter 1 bekommt die Werte der Umgebung einmal (Konzept Mehrfach-Newsletter 8.3).
+    let env = newsletter::newsletter::EnvWerte {
+        ueberschrift: cfg.texts.heading.clone(),
+        einleitung: cfg.texts.intro.clone(),
+        knopf: cfg.texts.button.clone(),
+        thema: cfg.texts.topic.clone(),
+        akzentfarbe: cfg.accent_color.clone(),
+        einwilligung_version: cfg.consent_version.clone(),
+        rueckmeldung_an: newsletter::mcp::adressliste(
+            &std::env::var("NEWSLETTER_REPORT_TO").unwrap_or_default(),
+        ),
+        pruefadressen: newsletter::mcp::adressliste(
+            &std::env::var("NEWSLETTER_MCP_TEST_ADDRESSES").unwrap_or_default(),
+        ),
+    };
+    if newsletter::newsletter::env_uebernehmen(store, &env, chrono::Utc::now()).await? {
+        tracing::info!("Werte der Umgebung in „Newsletter 1“ übernommen");
+    }
     match newsletter::mailserver::env_uebernehmen(
         store,
         cfg.env_mailserver.as_ref(),

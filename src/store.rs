@@ -175,7 +175,20 @@ impl Store {
         sqlx::query("DO RELEASE_LOCK(CONCAT('migration:', DATABASE()))")
             .execute(&mut *conn)
             .await?;
-        res.map_err(|e| StoreError::Db(e.into()))
+        res.map_err(|e| StoreError::Db(e.into()))?;
+        // Newsletter 1 je Kunde, Abos aus contacts, Ausgaben zuordnen; weicht danach etwas ab, bricht der Job ab.
+        crate::newsletter::abgleichen(self).await?;
+        let p = crate::newsletter::pruefen(self).await?;
+        for z in &p.zeilen {
+            tracing::info!("Prüfzahlen: {z}");
+        }
+        if !p.abweichungen.is_empty() {
+            return Err(StoreError::State(format!(
+                "Prüfzahlen der Newsletter weichen ab: {}",
+                p.abweichungen.join("; ")
+            )));
+        }
+        Ok(())
     }
 
     pub fn pool(&self) -> &MySqlPool {
@@ -239,6 +252,7 @@ impl Store {
                     .fetch_one(&mut *tx)
                     .await?;
                 notify(&mut tx, id, "bestaetigen", input.now).await?;
+                crate::newsletter::abo_abgleichen(&mut tx, id).await?;
             }
             Some((id, _, _)) => {
                 // Grenze je Empfänger: keine Mail und keine Änderung; der Link der letzten Mail gilt weiter.
@@ -261,6 +275,7 @@ impl Store {
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
+                crate::newsletter::abo_abgleichen(&mut tx, id).await?;
             }
         }
         tx.commit().await?;
@@ -304,6 +319,7 @@ impl Store {
             .bind(id)
             .execute(&mut *tx)
             .await?;
+            crate::newsletter::abo_abgleichen(&mut tx, id).await?;
             tx.commit().await?;
             return Ok(None);
         }
@@ -332,6 +348,7 @@ impl Store {
             .bind(id)
             .execute(&mut *tx)
             .await?;
+        crate::newsletter::abo_abgleichen(&mut tx, id).await?;
         tx.commit().await?;
         Ok(Some(token))
     }
@@ -393,6 +410,7 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         }
+        crate::newsletter::abo_abgleichen(&mut tx, id).await?;
         let c = contact_by_id(&mut *tx, id).await?;
         tx.commit().await?;
         Ok(c)
@@ -436,6 +454,7 @@ impl Store {
         .bind(id)
         .execute(&mut *tx)
         .await?;
+        crate::newsletter::abo_abgleichen(&mut tx, id).await?;
         let c = contact_by_id(&mut *tx, id).await?;
         tx.commit().await?;
         Ok(c)

@@ -11,6 +11,7 @@ pub mod mailer;
 pub mod mailserver;
 pub mod mandanten;
 pub mod mcp;
+pub mod newsletter;
 pub mod oauth;
 pub mod passkey;
 pub mod proxy;
