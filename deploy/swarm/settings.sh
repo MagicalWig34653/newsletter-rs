@@ -9,15 +9,18 @@
 #   --set KEY=WERT    Wert prüfen und speichern (mit Sicherung); mehrfach möglich, alle in einem Schritt
 #   --unset KEY       Variable aus der Datei nehmen (Zeile auskommentiert, danach gilt der Default); mehrfach möglich
 #   --info KEY        ausführliche Erklärung einer Variablen
+#   --secret-file KEY=PFAD  Geheimnis ersetzen (DB_PASSWORD, NEWSLETTER_ENCRYPTION_KEY, NEWSLETTER_WEBSITE_KEY,
+#                     NEWSLETTER_TURNSTILE_SECRET): neues Swarm-Secret aus der Datei, sein Name kommt in die .env
 #   --check           gesamte Datei prüfen (Typ, Grenzen, Abhängigkeiten, unbekannte Variablen, Geheimnisse, Quotierung)
+#   --no-color        ohne Farben (auch NO_COLOR=1); --no-tui: Rückfragen als Zeile
 #   -h, --help        diese Hilfe
 #
 # Metadaten: config-registry.tsv (Typ, Grenzen, Default) und config-help.tsv (Erklärungen) neben diesem Skript.
-# Geheimnisse (DATABASE_URL, NEWSLETTER_ENCRYPTION_KEY, MariaDB-Passwörter) werden nie angezeigt und nie in die Datei geschrieben; im
-# Swarm sind sie Docker-Secrets (setup.sh legt sie an). Gespeichert wird atomar mit Modus 0600, vorher entsteht eine
+# Geheimnisse (DB_PASSWORD, NEWSLETTER_ENCRYPTION_KEY, MariaDB-Passwörter) werden nie angezeigt und nie in die Datei
+# geschrieben; im Swarm sind sie Docker-Secrets (setup.sh legt sie an, --secret-file bzw. Menü „Geheimnisse“ ersetzt sie). Gespeichert wird atomar mit Modus 0600, vorher entsteht eine
 # Sicherung <Datei>.bak.JJJJMMTT-HHMMSS. Werte mit Leerzeichen oder Sonderzeichen stehen in Anführungszeichen, denn
 # update.sh liest die .env per Bash. Ausgerollt wird nur im Menü ("Anwenden") nach Bestätigung (update.sh --redeploy);
-# --set und --unset rollen nie aus.
+# --set, --unset und --secret-file rollen nie aus.
 set -euo pipefail
 
 if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
@@ -30,6 +33,10 @@ SETTINGS_ROOT="$(cd "$SETTINGS_DIR/../.." && pwd)"
 TSV_REGISTRY="$SETTINGS_DIR/config-registry.tsv"
 TSV_HELP="$SETTINGS_DIR/config-help.tsv"
 ENV_FILE=""
+# shellcheck source=deploy/swarm/lib.sh
+source "$SETTINGS_DIR/lib.sh"
+# Wer anderes ausrollt (Compose), setzt SETTINGS_UPDATE_SH auf sein update.sh.
+SETTINGS_UPDATE_SH="${SETTINGS_UPDATE_SH:-$SETTINGS_DIR/update.sh}"
 
 die() { echo "Fehler: $*" >&2; exit 1; }
 
@@ -43,6 +50,7 @@ load_tables() {
   # Unit Separator als Trenner: Tabulatoren würden leere Felder zusammenziehen.
   while IFS=$'\x1f' read -r k g ty d u mn mx ch ap se sm; do
     [ -n "$k" ] || continue
+    [ "${SETTINGS_MODE:-swarm}" != compose ] || g="${g/Abbild und Stack/Abbild}" # Stack ist ein Swarm-Begriff
     KEYS+=("$k")
     [ -n "${T_GROUP_SEEN[$g]+x}" ] || { GRUPPEN+=("$g"); T_GROUP_SEEN[$g]=1; }
     T_GROUP[$k]="$g"; T_TYPE[$k]="$ty"; T_DEF[$k]="$d"; T_UNIT[$k]="$u"; T_MIN[$k]="$mn"; T_MAX[$k]="$mx"
@@ -60,7 +68,11 @@ is_secret() { # Tabelle entscheidet; unbekannte Namen mit PASS/SECRET/TOKEN/KEY 
 }
 is_readonly() { is_known "$1" && [ "${T_TYPE[$1]}" = readonly ]; }
 secret_hint() {
-  printf '%s ist ein Geheimnis und steht nie in der .env. Im Swarm ist es ein Docker-Secret (setup.sh legt es an; ändern: docs/BETRIEB.md, Abschnitt Secrets).' "$1"
+  if [ "${SETTINGS_MODE:-swarm}" = compose ]; then
+    printf '%s ist ein Geheimnis: Es steht in der .env (Modus 0600) und wird hier nie angezeigt oder geändert. Von Hand ändern, danach update.sh --redeploy.' "$1"
+    return 0
+  fi
+  printf '%s ist ein Geheimnis und steht nie in der .env. Im Swarm ist es ein Docker-Secret. Ersetzen: settings.sh --secret-file %s=<Datei> oder im Menü.' "$1" "$1"
 }
 
 # ---------------------------------------------------------------- Env-Datei lesen
@@ -159,6 +171,8 @@ validate_text() { # WERT REGEL
     mailbox) mailbox_ok "$v" || { V_ERR="E-Mail-Adresse erwartet, z. B. newsletter@example.test"; return 1; } ;;
     mailboxes) list_ok mailbox_ok "$v" || { V_ERR="kommagetrennte E-Mail-Adressen erwartet"; return 1; } ;;
     path) [[ $v == /* && $v != *..* && ! $v =~ [[:space:]] ]] || { V_ERR="absoluter Pfad ohne Leerzeichen und .."; return 1; } ;;
+    dbuser) [[ $v =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] || { V_ERR="Buchstabe am Anfang, dann Buchstaben, Ziffern, _ . -"; return 1; } ;;
+    secretname) [[ $v =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ ]] || { V_ERR="Name eines Swarm-Secrets (höchstens 64 Zeichen)"; return 1; } ;;
     dbident) [[ $v =~ ^[A-Za-z][A-Za-z0-9_]{0,63}$ ]] || { V_ERR="Buchstabe am Anfang, dann Buchstaben, Ziffern, _"; return 1; } ;;
     *) V_ERR="unbekannte Regel '$2' in der Tabelle"; return 1 ;;
   esac
@@ -252,7 +266,8 @@ check_all() {
     v="${ENV_VAL[$k]}"
     [ -z "${PEND_SET[$k]+x}" ] || v="${PEND_SET[$k]}"
     if is_secret "$k"; then
-      [ -z "$v" ] || CHK_ERR+=("$k: Geheimnis in der Datei. Entfernen mit --unset $k; im Swarm ist es ein Docker-Secret.")
+      # Compose kennt keine Docker-Secrets: dort stehen die Geheimnisse in der .env (Modus 0600, nie im Repo).
+      [ -z "$v" ] || [ "${SETTINGS_MODE:-swarm}" = compose ] || CHK_ERR+=("$k: Geheimnis in der Datei. Entfernen mit --unset $k; im Swarm ist es ein Docker-Secret.")
       continue
     fi
     if ! is_known "$k"; then CHK_ERR+=("$k: unbekannte Variable (nicht in config-registry.tsv); Tippfehler?"); continue; fi
@@ -370,34 +385,69 @@ review_text() { # Änderungen, Diff und Prüfung (ohne Geheimnisse)
   echo; echo "PRÜFUNG"; print_check | sed 's/^/  /' || true
 }
 
+# ---------------------------------------------------------------- Geheimnisse (Swarm-Secrets)
+# Ein Secret lässt sich nicht ändern: neuer Name, Eintrag in .env, danach ausrollen. Das alte bleibt liegen.
+# Der Wert geht per Pipe an docker und steht nie in Argumenten, in der Datei oder in Ausgaben.
+SECRET_KEYS=(DB_PASSWORD NEWSLETTER_ENCRYPTION_KEY NEWSLETTER_WEBSITE_KEY NEWSLETTER_TURNSTILE_SECRET)
+GEHEIM_ERR=""
+secret_ersetzen() { # KEY WERT -> neues Secret, Name zum Speichern vorgemerkt
+  local ref basis stack name
+  case "$1" in
+    DB_PASSWORD) ref=DB_PASSWORD_SECRET basis=db_password ;;
+    NEWSLETTER_ENCRYPTION_KEY) ref=ENCRYPTION_KEY_SECRET basis=encryption_key ;;
+    NEWSLETTER_WEBSITE_KEY) ref=WEBSITE_KEY_SECRET basis=website_key ;;
+    NEWSLETTER_TURNSTILE_SECRET) ref=TURNSTILE_SECRET_SECRET basis=turnstile_secret ;;
+    *) GEHEIM_ERR="ersetzen lassen sich nur: ${SECRET_KEYS[*]}"; return 2 ;;
+  esac
+  [ "${SETTINGS_MODE:-swarm}" != compose ] || { GEHEIM_ERR="unter Compose steht das Passwort in der .env"; return 2; }
+  [ -n "$2" ] || { GEHEIM_ERR="$1: leerer Wert"; return 3; }
+  case "$1" in
+    NEWSLETTER_ENCRYPTION_KEY)
+      [ "$(printf '%s' "$2" | openssl base64 -d -A 2>/dev/null | wc -c | tr -d ' ')" = 32 ] ||
+        { GEHEIM_ERR="kein Base64-Schlüssel mit 32 Byte (openssl rand -base64 32)"; return 3; } ;;
+    NEWSLETTER_WEBSITE_KEY) [ "${#2}" -ge 32 ] || { GEHEIM_ERR="Schlüssel zu kurz (mindestens 32 Zeichen)"; return 3; } ;;
+  esac
+  stack="$(eff_value STACK)"; name="${stack:-newsletter}_${basis}_$(date +%y%m%d%H%M%S)"
+  printf '%s' "$2" | docker secret create "$name" - >/dev/null || { GEHEIM_ERR="Secret $name nicht angelegt"; return 1; }
+  queue_set "$ref" "$name"
+  echo "$1: neues Secret $name (Wert wird nicht angezeigt)"
+  [ "$1" != NEWSLETTER_ENCRYPTION_KEY ] ||
+    echo "Achtung: gespeicherte Mailserver-Passwörter sind damit unlesbar; in der Verwaltung neu eingeben."
+}
+secret_aus_datei() { # KEY=PFAD
+  local k="${1%%=*}" p="${1#*=}" wert
+  [[ $1 == ?*=* ]] || { echo "Format: --secret-file KEY=PFAD" >&2; return 64; }
+  [ -r "$p" ] || { echo "Datei $p nicht lesbar" >&2; return 3; }
+  wert="$(tr -d '\r' < "$p")"
+  secret_ersetzen "$k" "$wert" || { echo "$GEHEIM_ERR" >&2; return 3; }
+}
+secret_menu() {
+  local k
+  while :; do
+    ui_size
+    wt --title "Geheimnisse ersetzen" --menu "Der alte Wert wird nie angezeigt. Esc: zurück" "$UI_H" "$UI_W" 5 \
+      DB_PASSWORD "Passwort des Datenbank-Benutzers" \
+      NEWSLETTER_ENCRYPTION_KEY "Schlüssel der Mailserver-Passwörter (macht gespeicherte unlesbar)" \
+      NEWSLETTER_WEBSITE_KEY "Schlüssel der Website-Anbindung (nur mit Turnstile)" \
+      NEWSLETTER_TURNSTILE_SECRET "Turnstile-Geheimnis (nur mit Website-Schlüssel)" || return 0
+    k="$UI_OUT"
+    if [ "$k" = NEWSLETTER_ENCRYPTION_KEY ]; then
+      ui_yesno "$k" "Gespeicherte Mailserver-Passwörter werden unlesbar. Trotzdem ersetzen?" --defaultno || continue
+    fi
+    wt --title "$k" --passwordbox "Neuer Wert (leer = abbrechen):" "$UI_H" "$UI_W" || continue
+    [ -n "$UI_OUT" ] || continue
+    if secret_ersetzen "$k" "$UI_OUT" >/dev/null; then
+      UI_OUT=""; save_flow || true
+    else ui_msg "$k" "$GEHEIM_ERR"; fi
+  done
+}
+
 # ---------------------------------------------------------------- Menü
-UI=""; WT_OUT=""; H=22; W=76; LH=12
-ui_init() {
-  if command -v whiptail >/dev/null 2>&1; then UI=whiptail
-  elif command -v dialog >/dev/null 2>&1; then UI=dialog
-  else
-    echo "whiptail (oder dialog) fehlt; das Menü ist nicht verfügbar (apt install whiptail)." >&2
-    echo "Ohne Menü: --list, --get KEY, --set KEY=WERT, --unset KEY, --info KEY, --check" >&2
-    exit 1
-  fi
-}
-ui_size() {
-  local rows="${SETTINGS_ROWS:-}" cols="${SETTINGS_COLS:-}" sz
-  if [ -z "$rows" ] && sz="$(stty size 2>/dev/null </dev/tty)"; then rows="${sz% *}"; cols="${sz#* }"; fi
-  [[ $rows =~ ^[0-9]+$ ]] || rows=24; [[ $cols =~ ^[0-9]+$ ]] || cols=80
-  H=$((rows - 2)); [ "$H" -le 30 ] || H=30; [ "$H" -ge 14 ] || H=14
-  W=$((cols - 4)); [ "$W" -le 100 ] || W=100; [ "$W" -ge 50 ] || W=50
-  LH=$((H - 8))
-}
-wt() { # whiptail-Aufruf; Auswahl in WT_OUT, Rückgabe = Exit-Code
-  local rc=0 bt="Newsletter: Einstellungen | ${ENV_FILE##*/}"
+ui_backtitle() {
+  local bt="Newsletter: Einstellungen | ${ENV_FILE##*/}"
   [ "$(pending_count)" = 0 ] || bt+=" | $(pending_count) ungespeichert"
-  ui_size
-  WT_OUT="$("$UI" --backtitle "$bt" "$@" 3>&1 1>&2 2>&3)" || rc=$?
-  return "$rc"
+  echo "$bt"
 }
-ui_msg() { ui_size; wt --title "$1" --scrolltext --msgbox "$2" "$H" "$W" || true; }
-ui_yesno() { ui_size; wt --title "$1" ${3:+"$3"} --yesno "$2" "$H" "$W"; }
 
 edit_key() {
   local k="$1" v opts=() c
@@ -408,14 +458,14 @@ edit_key() {
     for c in ${T_CHOICES[$k]//|/ }; do opts+=("$c" ""); done
     [[ ${T_TYPE[$k]} != *\? ]] || opts+=("leer" "")
     opts+=("Default" "zurück auf ${T_DEF[$k]:-leer}")
-    wt --title "$k" --default-item "$(eff_value "$k")" --menu "$(info_text "$k")" "$H" "$W" 6 "${opts[@]}" || return 0
-    case "$WT_OUT" in Default) queue_unset "$k" ;; leer) queue_set "$k" "" ;; *) queue_set "$k" "$WT_OUT" ;; esac
+    wt --title "$k" --default-item "$(eff_value "$k")" --menu "$(info_text "$k")" "$UI_H" "$UI_W" 6 "${opts[@]}" || return 0
+    case "$UI_OUT" in Default) queue_unset "$k" ;; leer) queue_set "$k" "" ;; *) queue_set "$k" "$UI_OUT" ;; esac
     return 0
   fi
   v="$(eff_value "$k")"
   while :; do
-    wt --title "$k" --inputbox "$(info_text "$k")"$'\n\n'"Neuer Wert (leer = zurück auf den Default):" "$H" "$W" "$v" || return 0
-    v="$WT_OUT"
+    wt --title "$k" --inputbox "$(info_text "$k")"$'\n\n'"Neuer Wert (leer = zurück auf den Default):" "$UI_H" "$UI_W" "$v" || return 0
+    v="$UI_OUT"
     if [ -z "$v" ] && in_file "$k"; then queue_unset "$k"; return 0; fi
     if validate "$k" "$v"; then queue_set "$k" "$v"; return 0; fi
     ui_msg "Ungültiger Wert" "$k: $V_ERR"$'\n\n'"Erlaubt: $(describe_type "$k")"
@@ -431,8 +481,8 @@ group_menu() { # Gruppenname
       else items+=("$k" "$(show_val "$k" "$(eff_value "$k")" | cut -c1-40)  [$(state_label "$k")]"); fi
     done
     ui_size
-    wt --title "Einstellungen › $g" --menu "Enter: ändern, Esc: zurück" "$H" "$W" "$LH" "${items[@]}" || return 0
-    edit_key "$WT_OUT"
+    wt --title "Einstellungen › $g" --menu "Enter: ändern, Esc: zurück" "$UI_H" "$UI_W" "$UI_LH" "${items[@]}" || return 0
+    edit_key "$UI_OUT"
   done
 }
 save_flow() {
@@ -441,7 +491,7 @@ save_flow() {
   f="$(mktemp)"; TMPFILES+=("$f")
   review_text > "$f"
   ui_size
-  wt --title "Änderungen prüfen" --scrolltext --textbox "$f" "$H" "$W" || true
+  wt --title "Änderungen prüfen" --scrolltext --textbox "$f" "$UI_H" "$UI_W" || true
   check_all
   if [ "${#CHK_ERR[@]}" -gt 0 ]; then
     ui_msg Speichern "Die Prüfung meldet Fehler (siehe Übersicht); so würde update.sh oder das Programm abbrechen. Nicht gespeichert."
@@ -457,17 +507,17 @@ apply_now() {
   check_all
   if [ "${#CHK_ERR[@]}" -gt 0 ]; then ui_msg Anwenden "Erst die Fehler beheben:"$'\n'"$(printf '%s\n' "${CHK_ERR[@]}")"; return 0; fi
   ui_size
-  wt --title Anwenden --menu "Nichts wird ohne Bestätigung ausgerollt." "$H" "$W" 3 \
+  wt --title Anwenden --menu "Nichts wird ohne Bestätigung ausgerollt." "$UI_H" "$UI_W" 3 \
     A "Einstellungen ausrollen (update.sh --redeploy, gleicher Stand)" \
     D "Trockenlauf anzeigen (update.sh --redeploy --dry-run)" || return 0
-  case "$WT_OUT" in
-    A) ui_yesno "Ausrollen" "Den laufenden Stand mit den Werten aus $ENV_FILE neu ausrollen (rollierend, ohne Migration)?" --defaultno || return 0
+  case "$UI_OUT" in
+    A) ui_yesno "Ausrollen" "Den laufenden Stand mit den Werten aus $ENV_FILE neu ausrollen (rollierend; bei neuen Datenbank-Angaben erst der Migrationsjob)?" --defaultno || return 0
        args=(--yes) ;;
     D) args=(--dry-run) ;;
     *) return 0 ;;
   esac
   clear 2>/dev/null || true
-  "$BASH" "$SETTINGS_DIR/update.sh" --env-file "$ENV_FILE" --redeploy "${args[@]}" || echo "update.sh endete mit einem Fehler."
+  "$BASH" "$SETTINGS_UPDATE_SH" --env-file "$ENV_FILE" --redeploy "${args[@]}" || echo "update.sh endete mit einem Fehler."
   read -r -p "Enter zum Zurückkehren ... " _ || true
 }
 main_menu() {
@@ -475,17 +525,21 @@ main_menu() {
   while :; do
     items=()
     for g in "${GRUPPEN[@]}"; do
+      # Compose bringt eine eigene MariaDB mit und kennt keine Swarm-Secrets.
+      [ "${SETTINGS_MODE:-swarm}" != compose ] || [[ $g != Datenbank && $g != Secret-Namen ]] || continue
       n=0; for k in "${KEYS[@]}"; do [ "${T_GROUP[$k]}" != "$g" ] || n=$((n + 1)); done
-      items+=("$g" "($n Einträge)")
+      items+=("$g" "($n $([ "$n" = 1 ] && echo Eintrag || echo Einträge))")
     done
+    [ "${SETTINGS_MODE:-swarm}" = compose ] || items+=(Passwörter "DB-Passwort und andere Geheimnisse ersetzen")
     items+=(Prüfen "gesamte Datei prüfen" Speichern "$(pending_count) Änderung(en) speichern" Anwenden "ausrollen (mit Bestätigung)")
     ui_size
-    if wt --title Einstellungen --cancel-button Beenden --menu "Gruppe wählen (Enter), Esc beendet." "$H" "$W" "$LH" "${items[@]}"; then
-      case "$WT_OUT" in
+    if wt --title Einstellungen --cancel-button Beenden --menu "Gruppe wählen (Enter), Esc beendet." "$UI_H" "$UI_W" "$UI_LH" "${items[@]}"; then
+      case "$UI_OUT" in
+        Passwörter) secret_menu ;;
         Prüfen) check_all; ui_msg Prüfung "$(print_check || true)" ;;
         Speichern) save_flow || true ;;
         Anwenden) apply_now ;;
-        *) group_menu "$WT_OUT" ;;
+        *) group_menu "$UI_OUT" ;;
       esac
     else
       [ "$(pending_count)" -gt 0 ] || return 0
@@ -495,7 +549,7 @@ main_menu() {
 }
 
 # ---------------------------------------------------------------- Kommandozeile
-usage() { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 cli_list() {
   local k v src
@@ -545,7 +599,9 @@ main() {
     case "$1" in
       --env|--env-file) ENV_FILE="${2:?--env braucht einen Pfad}"; shift 2 ;;
       --list|--check) actions+=("${1#--}"); shift ;;
-      --get|--set|--unset|--info) actions+=("${1#--}:${2:?$1 braucht einen Wert}"); shift 2 ;;
+      --get|--set|--unset|--info|--secret-file) actions+=("${1#--}:${2:?$1 braucht einen Wert}"); shift 2 ;;
+      --no-tui) NO_TUI=1; shift ;;
+      --no-color) NO_COLOR=1; lib_farben; shift ;;
       -h|--help) usage; exit 0 ;;
       *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
     esac
@@ -560,7 +616,7 @@ main() {
     [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
     ui_init; main_menu; return 0
   fi
-  for act in "${actions[@]}"; do case "$act" in set:*|unset:*) mutate=1 ;; esac; done
+  for act in "${actions[@]}"; do case "$act" in set:*|unset:*|secret-file:*) mutate=1 ;; esac; done
   if [ "$mutate" = 1 ]; then
     [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
     check_all; before="$(print_check || true)"
@@ -573,6 +629,7 @@ main() {
       info:*) if is_known "${act#info:}"; then echo "${act#info:}"; info_text "${act#info:}"; echo; else echo "Unbekannte Variable: ${act#info:}" >&2; rc=2; fi ;;
       set:*) cli_set "${act#set:}" || { rc=$?; break; } ;;
       unset:*) cli_unset "${act#unset:}" || { rc=$?; break; } ;;
+      secret-file:*) secret_aus_datei "${act#secret-file:}" || { rc=$?; break; } ;;
     esac
   done
   [ "$rc" = 0 ] || return "$rc"

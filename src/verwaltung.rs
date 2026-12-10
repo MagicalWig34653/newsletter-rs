@@ -76,6 +76,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(empfaenger_abmelden),
         )
         .route(
+            "/verwaltung/api/empfaenger/{id}/adresse",
+            post(empfaenger_adresse),
+        )
+        .route(
             "/verwaltung/api/versaende",
             get(versand_liste).post(versand_anlegen),
         )
@@ -807,8 +811,11 @@ async fn konto_passkey_entfernen(State(a): St, h: HeaderMap, Path(id): Path<u64>
 // ---------------------------------------------------------------- Übersicht
 
 /// Bedingung „unzustellbar“: Die letzte abgeschlossene Sendung an den Kontakt ist endgültig gescheitert.
+/// Die letzte Sendung schlug endgültig fehl. Sendungen vor der letzten Bestätigung (der Anmeldung oder einer
+/// neuen Adresse) zählen nicht: Das Postfach ist seither nachgewiesen.
 const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM deliveries d WHERE d.contact_id = c.id \
-     AND d.status = 'failed' AND d.id = (SELECT MAX(d2.id) FROM deliveries d2 WHERE d2.contact_id = c.id \
+     AND d.status = 'failed' AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) \
+     AND NOT EXISTS (SELECT 1 FROM email_changes e WHERE e.contact_id = c.id AND e.at > d.next_attempt_at) AND d.id = (SELECT MAX(d2.id) FROM deliveries d2 WHERE d2.contact_id = c.id \
      AND d2.status IN ('sent', 'failed')))";
 
 async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
@@ -1094,17 +1101,18 @@ async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>)
 
 async fn empfaenger_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
-    match empfaenger_daten(&a.o.store.fuer(s.mandant), id).await {
+    match empfaenger_daten(&a, &a.o.store.fuer(s.mandant), id).await {
         Ok(v) => ok(v),
         Err(e) => store_fehler("Empfänger lesen", e),
     }
 }
 
-async fn empfaenger_daten(st: &Store, id: u64) -> Result<Value, StoreError> {
+async fn empfaenger_daten(a: &App, st: &Store, id: u64) -> Result<Value, StoreError> {
     let p = st.pool();
     let r = sqlx::query(
         "SELECT email, status, source, consent_text_version, signup_at, signup_ip, confirmed_at, confirm_ip, \
-         unsubscribed_at, request_at, request_source, created_at FROM contacts WHERE id = ? AND mandant_id = ?",
+         unsubscribed_at, request_at, request_source, created_at, request_email, confirm_expires_at \
+         FROM contacts WHERE id = ? AND mandant_id = ?",
     )
     .bind(id)
     .bind(st.mandant())
@@ -1125,6 +1133,7 @@ async fn empfaenger_daten(st: &Store, id: u64) -> Result<Value, StoreError> {
     if let Some(at) = t(6) {
         verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
     }
+    let neue_adresse: Option<String> = r.get(12);
     if let Some(at) = t(9) {
         verlauf.push((at, json!({"art": "anfrage", "text": format!("Neue Anmeldung angefragt (Herkunft: {}), wartet auf Bestätigung", herkunft_text(&r.get::<Option<String>, _>(10).unwrap_or_default()))})));
     }
@@ -1169,12 +1178,33 @@ async fn empfaenger_daten(st: &Store, id: u64) -> Result<Value, StoreError> {
         let was = match z.get::<String, _>(1).as_str() {
             "kontakt.anlegen" => "hinzugefügt, Bestätigungs-Mail verschickt",
             "kontakt.abmelden" => "abgemeldet",
+            "kontakt.aendern" => "neue Adresse eingetragen, Bestätigungs-Mail verschickt",
+            "kontakt.aendern_verwerfen" => "neue Adresse verworfen",
             _ => "geändert",
         };
         verlauf.push((
             z.get(0),
             json!({"art": "mitarbeiter", "text": format!("Von {wer} {was}")}),
         ));
+    }
+    let wechsel = sqlx::query(
+        "SELECT at, old_email, new_email, confirm_ip FROM email_changes WHERE contact_id = ? ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(p)
+    .await?;
+    for z in &wechsel {
+        let ip: Option<String> = z.get(3);
+        let (art, was) = match ip {
+            Some(_) => ("bestaetigung", "Neue Adresse bestätigt"),
+            None => ("mitarbeiter", "Adresse ersetzt"),
+        };
+        let text = format!(
+            "{was}: von {} auf {}",
+            z.get::<String, _>(1),
+            z.get::<String, _>(2)
+        );
+        verlauf.push((z.get(0), json!({"art": art, "text": text, "ip": ip})));
     }
     verlauf.sort_by_key(|(t, _)| *t);
     let verlauf: Vec<Value> = verlauf
@@ -1197,6 +1227,9 @@ async fn empfaenger_daten(st: &Store, id: u64) -> Result<Value, StoreError> {
             "abgemeldet_am": t(8),
             "angelegt": r.get::<NaiveDateTime, _>(11),
             "unzustellbar": unzustellbar > 0,
+            "neue_adresse_abgelaufen": neue_adresse.is_some()
+                && t(13).is_some_and(|e| e < millis((a.o.clock)())),
+            "neue_adresse": neue_adresse,
         },
         "verlauf": verlauf,
     }))
@@ -1211,10 +1244,7 @@ async fn empfaenger_anlegen(
     let s = tor!(a, h, true, Some("kontakte.anlegen"));
     let b: NurEmail = koerper!(body);
     let Some(email) = crate::web::normalize_email(b.email.trim()) else {
-        return api(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"fehler": "Bitte eine gültige E-Mail-Adresse eingeben, zum Beispiel name@example.org.", "feld": "email"}),
-        );
+        return keine_adresse();
     };
     let now = (a.o.clock)();
     // Nie direkt aktiv (Entscheidung 9): normaler Ablauf mit Bestätigungs-Mail, Herkunft „mitarbeiter“.
@@ -1252,13 +1282,66 @@ async fn empfaenger_anlegen(
     ok(json!({"id": id, "bestaetigung_gesendet": gesendet}))
 }
 
+fn keine_adresse() -> Response {
+    api(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({"fehler": "Bitte eine gültige E-Mail-Adresse eingeben, zum Beispiel name@example.org.", "feld": "email"}),
+    )
+}
+
+async fn empfaenger_adresse(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("kontakte.aendern"));
+    let b: NurEmail = koerper!(body);
+    let Some(email) = crate::web::normalize_email(b.email.trim()) else {
+        return keine_adresse();
+    };
+    let ms = standard_ms!(a, s.mandant);
+    let token = match a
+        .o
+        .store
+        .fuer(s.mandant)
+        .adresse_aendern(id, &email, (a.o.clock)())
+        .await
+    {
+        Ok(t) => t,
+        Err(StoreError::State(t)) => {
+            return api(StatusCode::CONFLICT, json!({"fehler": t, "feld": "email"}));
+        }
+        Err(e) => return store_fehler("Adresse ändern", e),
+    };
+    let Some(token) = token else {
+        log(
+            &a,
+            &s,
+            "kontakt.aendern_verwerfen",
+            ("contact", Some(id)),
+            "",
+        )
+        .await;
+        return ok(json!({"ergebnis": "verworfen"}));
+    };
+    let mail = crate::mailer::confirm_mail(
+        &ms.absender_name,
+        &email,
+        &links::confirm_link(&a.o.public_url, &token),
+    );
+    a.outbox.send("Bestätigungs-Mail", ms, mail);
+    log(&a, &s, "kontakt.aendern", ("contact", Some(id)), "").await;
+    ok(json!({"ergebnis": "bestaetigung_gesendet", "email": email}))
+}
+
 async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("kontakte.abmelden"));
     let now = (a.o.clock)();
     let r = sqlx::query(
         "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
          status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
-         request_ip = NULL, request_source = NULL, request_consent_version = NULL \
+         request_email = NULL, request_ip = NULL, request_source = NULL, request_consent_version = NULL \
          WHERE id = ? AND mandant_id = ? AND status <> 'cleaned'",
     )
     .bind(millis(now))

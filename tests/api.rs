@@ -254,9 +254,12 @@ async fn health_und_ready() {
     let r = e.get("/health").await;
     assert_eq!(r.status, 200);
     assert_eq!(r.json()["status"], "ok");
+    // Die Version steht für healthcheck.sh in beiden Antworten (keine Geheimnisse, nur die Programmversion).
+    assert_eq!(r.json()["version"], env!("CARGO_PKG_VERSION"));
     let r = e.get("/ready").await;
     assert_eq!(r.status, 200);
     assert_eq!(r.json()["status"], "ok");
+    assert_eq!(r.json()["version"], env!("CARGO_PKG_VERSION"));
     e.st.pool().close().await;
     assert_eq!(e.get("/health").await.status, 200);
     let r = e.get("/ready").await;

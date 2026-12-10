@@ -255,6 +255,58 @@ const csvText = Buffer.concat(csv).toString('utf8');
 assert.ok(csvText.startsWith('email;status;'), csvText.slice(0, 80));
 assert.ok(csvText.includes(anna));
 
+// ---------------------------------------------------------------- Adresse eines Empfängers ändern
+// Angemeldet: Die alte Adresse gilt weiter, bis die neue über die Bestätigungs-Mail bestätigt ist.
+const annaNeu = `verw-anna-neu-${tag}@example.test`;
+await p.getByLabel('Suche').fill(anna);
+await p.locator('table').getByRole('link', { name: anna }).click();
+await h1(p, anna);
+await p.getByRole('button', { name: 'Adresse ändern' }).click();
+const wechsel = p.getByRole('dialog');
+await wechsel.getByLabel('Neue E-Mail-Adresse').fill('keine-adresse');
+await wechsel.getByRole('button', { name: 'Bestätigungs-Mail senden' }).click();
+await wechsel.getByRole('alert').waitFor();
+await wechsel.getByLabel('Neue E-Mail-Adresse').fill(bert);
+await wechsel.getByRole('button', { name: 'Bestätigungs-Mail senden' }).click();
+await wechsel.getByText('Diese Adresse steht schon in der Liste.').waitFor();
+// Beim Tippen verschwindet die alte Meldung.
+await wechsel.getByLabel('Neue E-Mail-Adresse').press('End');
+await wechsel.getByLabel('Neue E-Mail-Adresse').press('Backspace');
+await wechsel.getByRole('alert').waitFor({ state: 'detached' });
+await wechsel.getByLabel('Neue E-Mail-Adresse').fill(annaNeu);
+await wechsel.getByRole('button', { name: 'Bestätigungs-Mail senden' }).click();
+await p.getByText(`Bestätigungs-Mail an ${annaNeu} verschickt.`).waitFor();
+await p.getByText(`Neue Adresse ${annaNeu} wartet auf Bestätigung.`).waitFor();
+await h1(p, anna);
+// Zurücknehmen und noch einmal eintragen.
+await p.getByRole('button', { name: 'Neue Adresse verwerfen' }).click();
+await p.getByText('Die neue Adresse ist verworfen.', { exact: false }).waitFor();
+assert.equal(await p.getByText('wartet auf Bestätigung.', { exact: false }).count(), 0);
+const annaDoch = `verw-anna-doch-${tag}@example.test`;
+await p.getByRole('button', { name: 'Adresse ändern' }).click();
+await wechsel.getByLabel('Neue E-Mail-Adresse').fill(annaDoch);
+await wechsel.getByRole('button', { name: 'Bestätigungs-Mail senden' }).click();
+await p.getByText(`Neue Adresse ${annaDoch} wartet auf Bestätigung.`).waitFor();
+const wechselLeser = await neueSeite();
+await wechselLeser.goto(link(await mail(annaDoch, 'Bitte bestätigen Sie'), '/bestaetigen'));
+await wechselLeser.click('button[type=submit]');
+await h1(wechselLeser, 'Sie sind angemeldet');
+await wechselLeser.context().close();
+await p.reload();
+await h1(p, annaDoch);
+await p.getByText('angemeldet', { exact: true }).first().waitFor();
+await p.getByText(/Von Chef neue Adresse eingetragen/).first().waitFor();
+await p.getByText(`Neue Adresse bestätigt: von ${anna} auf ${annaDoch}`).waitFor();
+assert.equal(await p.getByText('wartet auf Bestätigung.', { exact: false }).count(), 0);
+await nav(p, 'Empfänger');
+await p.getByLabel('Suche').fill(anna);
+await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
+// Abgemeldete bekommen keine neue Adresse.
+await p.getByLabel('Suche').fill(bert);
+await p.locator('table').getByRole('link', { name: bert }).click();
+await h1(p, bert);
+assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 0);
+
 // ---------------------------------------------------------------- Import mit Probelauf
 await nav(p, 'Import');
 await h1(p, 'Import');
@@ -351,7 +403,7 @@ await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
 await p.getByText(/Freigegeben\. \d+ Mails werden nach und nach verschickt\./).waitFor();
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 // Die bestätigte Leserin bekommt den Newsletter (Mailpit), die abgemeldete nicht.
-await mail(anna, betreff);
+await mail(annaDoch, betreff);
 await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();
 await ohneKontaktLinks(p);
 
@@ -560,7 +612,7 @@ await h1(p, 'Übersicht');
 await nav(p, 'Empfänger');
 await h1(p, 'Empfänger');
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
-assert.ok(!(await p.locator('main').innerText()).includes(anna), 'Empfänger des anderen Kunden sichtbar');
+assert.ok(!(await p.locator('main').innerText()).includes(annaDoch), 'Empfänger des anderen Kunden sichtbar');
 // Die Wahl gilt je Reiter und bleibt beim Neuladen.
 await p.reload();
 await h1(p, 'Empfänger');
@@ -684,7 +736,7 @@ assert.equal(await umschalter(vp).count(), 0, 'Umschalter trotz nur eines Kunden
 assert.equal(await vp.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Kunden' }).count(), 0);
 await nav(vp, 'Empfänger');
 await vp.getByText(mitglied).first().waitFor();
-assert.ok(!(await vp.locator('main').innerText()).includes(anna), 'fremde Empfänger sichtbar');
+assert.ok(!(await vp.locator('main').innerText()).includes(annaDoch), 'fremde Empfänger sichtbar');
 await vp.goto(`${BASE}/verwaltung/kunden`);
 await h1(vp, 'Nicht freigegeben');
 await vp.context().close();
@@ -699,7 +751,7 @@ await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(vorstand);
 await p.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
 await p.getByText('hatte schon ein Konto').waitFor();
 await nav(p, 'Empfänger');
-await p.getByText(anna).first().waitFor();
+await p.getByText(annaDoch).first().waitFor();
 assert.ok(!(await p.locator('main').innerText()).includes(mitglied));
 
 // ---------------------------------------------------------------- Darstellung, Handy, Tastatur
@@ -730,6 +782,8 @@ const tasten = await chefSeite();
 await tasten.keyboard.press('Tab');
 assert.equal(await tasten.evaluate(() => document.activeElement?.textContent?.trim()), 'Zum Inhalt');
 
+// E2E_OHNE_MCP=1: ohne den Assistenten-Teil (braucht https und NEWSLETTER_MCP_HTTP=an), z. B. gegen eine lokale Instanz.
+if (!process.env.E2E_OHNE_MCP) {
 // ---------------------------------------------------------------- Assistent per OAuth: Passkey bis zum MCP-Aufruf
 // Der Client meldet sich selbst an (wie Claude beim Eintragen der Connector-URL). Die Rücksprungadresse
 // ist ein kleiner eigener Server: page.route greift beim Ziel einer Weiterleitung nicht.
@@ -806,6 +860,8 @@ const mcp = await (
 ).json();
 assert.ok(mcp.result && !mcp.result.isError, JSON.stringify(mcp));
 await oauth.context().close();
+
+}
 
 // Abmelden.
 await p.getByRole('button', { name: 'Abmelden', exact: true }).click();

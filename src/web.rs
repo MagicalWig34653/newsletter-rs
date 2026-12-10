@@ -344,7 +344,11 @@ fn invalid_link(kind: &str, err: StoreError) -> Response {
 
 /// Prozess lebt; prüft bewusst keine Abhängigkeiten.
 async fn health() -> Response {
-    (StatusCode::OK, Json(json!({"status": "ok"}))).into_response()
+    (
+        StatusCode::OK,
+        Json(json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")})),
+    )
+        .into_response()
 }
 
 /// Bereit: Datenbank erreichbar und alle Migrationen dieses Programms eingespielt.
@@ -355,7 +359,11 @@ async fn ready(State(a): St) -> Response {
     };
     let ok = tokio::time::timeout(std::time::Duration::from_secs(2), pruefung).await;
     match ok {
-        Ok(Ok(true)) => (StatusCode::OK, Json(json!({"status": "ok"}))).into_response(),
+        Ok(Ok(true)) => (
+            StatusCode::OK,
+            Json(json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")})),
+        )
+            .into_response(),
         Ok(Ok(false)) => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"status": "error", "schema": "veraltet"})),

@@ -460,10 +460,11 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
     Ok(())
 }
 
-/// `DATABASE_URL` oder `DATABASE_URL_FILE` für Unterkommandos, die nur die Datenbank brauchen.
+/// Datenbank für Unterkommandos, die nur sie brauchen.
 fn database_url() -> Result<String, Fehler> {
-    newsletter::config::geheimnis(&|k| std::env::var(k).ok(), "DATABASE_URL")?
-        .ok_or_else(|| "DATABASE_URL fehlt (oder DATABASE_URL_FILE)".into())
+    Ok(newsletter::config::datenbank_url(&|k| {
+        std::env::var(k).ok()
+    })?)
 }
 
 async fn shutdown() {

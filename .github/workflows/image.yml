@@ -41,6 +41,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Swarm-Smoke richtet den Stand vor dem Datenbank-Umbau ein
       - uses: docker/setup-buildx-action@v4
       - id: meta
         uses: docker/metadata-action@v6
@@ -62,18 +64,19 @@ jobs:
           sbom: false
           cache-from: type=gha,scope=${{ matrix.pair }}
           cache-to: type=gha,scope=${{ matrix.pair }},mode=max
-      - name: Smoke ${{ matrix.platform }}
-        run: |
-          docker run --rm newsletter-rs:abnahme --version
-          scripts/smoke.sh ${{ matrix.platform }} newsletter-rs:abnahme
-      - name: Swarm-Smoke ${{ matrix.platform }} (Wegwerf-Swarm, update.sh mit Erstinstallation, Update und Rückweg)
-        run: scripts/swarm-smoke.sh newsletter-rs:abnahme
       - uses: docker/login-action@v4
-        if: env.PUSH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Smoke ${{ matrix.platform }}
+        run: |
+          docker run --rm newsletter-rs:abnahme --version
+          scripts/smoke.sh ${{ matrix.platform }} newsletter-rs:abnahme
+      - name: Chromium für Playwright (Anmeldung im Swarm-Smoke)
+        run: npx -y playwright@1.65.1 install --with-deps chromium
+      - name: Swarm-Smoke ${{ matrix.platform }} (Wegwerf-Swarm, update.sh mit Erstinstallation, Update und Rückweg)
+        run: scripts/swarm-smoke.sh newsletter-rs:abnahme
       - id: push
         name: Per Digest pushen (gleicher Build aus dem Cache)
         if: env.PUSH == 'true'

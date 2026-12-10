@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Update des Newsletter-Stacks auf ein neues Abbild (Regelwerk für Server-Projekte, Vorlage server-projekt).
 #
+# Bestand mit dem alten Secret <STACK>_database_url (ganze Adresse) stellt jeder Lauf einmal selbst um: Host, Port,
+# Name und Benutzer nach .env, das Passwort in das Secret <STACK>_db_password (nie angezeigt).
+#
 # Ablauf: .env laden -> Tag bestimmen -> Änderungsliste zeigen -> Backup -> Tag in .env schreiben (alter Tag bleibt als
 # NEWSLETTER_IMAGE_TAG_PREVIOUS) -> Migrationsjob mit neuem Abbild (hält die DB-Sperre) -> Stack rollierend -> /ready.
 #
@@ -10,9 +13,12 @@
 #   --stack NAME      Stackname (Standard: STACK aus .env, sonst newsletter)
 #   --dry-run         nur zeigen, was passieren würde: keine Änderung an Docker, keine Dateiänderung
 #   --rollback        Rückweg: App auf NEWSLETTER_IMAGE_TAG_PREVIOUS zurück (ohne Migration, expand/contract)
-#   --redeploy        gleichen Stand mit den aktuellen Werten aus .env neu ausrollen (nach settings.sh; ohne Migration)
+#   --redeploy        gleichen Stand mit den Werten aus .env neu ausrollen (nach settings.sh; Migration nur bei neuer DB)
 #   --skip-backup     ohne Backup (nur wenn gerade gesichert; wird in der Ausgabe genannt)
-#   --yes             nicht nachfragen
+#   --yes             nicht nachfragen (für CI und Skripte)
+#   --no-tui          Rückfragen als Zeile statt als Dialog
+#   --no-color        ohne Farben (auch NO_COLOR=1)
+# Genau eine Bestätigung vor dem Update; sie nennt auch, wie gesichert wird.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -20,10 +26,10 @@ ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ENV_FILE="$ROOT/.env"
 TAG="" STACK_ARG="" DRY=0 ROLLBACK=0 REDEPLOY=0 SKIP_BACKUP=0 YES=0
 CHANGELOG_PFAD=/usr/share/newsletter/CHANGELOG.md
+# shellcheck source=deploy/swarm/lib.sh
+source "$SCRIPT_DIR/lib.sh"
 
-fail() { echo "Fehler: $*" >&2; exit 1; }
-step() { echo "==> $*"; }
-run() { if [[ $DRY == 1 ]]; then echo "    [trocken] $*"; else "$@"; fi; }
+run() { if [[ $DRY == 1 ]]; then trocken "$*"; else "$@"; fi; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -35,7 +41,9 @@ while [[ $# -gt 0 ]]; do
     --redeploy) REDEPLOY=1; shift ;;
     --skip-backup) SKIP_BACKUP=1; shift ;;
     --yes) YES=1; shift ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    --no-tui) NO_TUI=1; shift ;;
+    --no-color) NO_COLOR=1; lib_farben; shift ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) fail "unbekannte Option $1 (--help)" ;;
   esac
 done
@@ -48,6 +56,7 @@ set -a
 set +a
 STACK="${STACK_ARG:-${STACK:-newsletter}}"
 export STACK
+secret_namen
 IMAGE="${NEWSLETTER_IMAGE:?NEWSLETTER_IMAGE fehlt in $ENV_FILE}"
 echo "Projektordner: $ROOT"
 echo "Env-Datei:     $ENV_FILE"
@@ -60,21 +69,34 @@ if command -v git >/dev/null && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>
   fi
 fi
 
-set_env() { # Schlüssel Wert: Zeile in .env ersetzen oder anhängen
-  if [[ $DRY == 1 ]]; then echo "    [trocken] $ENV_FILE: $1=$2"; return; fi
-  if grep -q "^$1=" "$ENV_FILE"; then sed -i.bak "s|^$1=.*|$1=$2|" "$ENV_FILE" && rm -f "$ENV_FILE.bak"
-  else echo "$1=$2" >> "$ENV_FILE"; fi
-}
-
-confirm() {
-  [[ $YES == 1 || $DRY == 1 ]] && return 0
-  read -r -p "$1 [j/N] " a; [[ $a == j || $a == J ]] || fail "abgebrochen"
+confirm() { # eine Frage; mit --yes und im Trockenlauf ohne Rückfrage
+  [[ $DRY == 1 ]] && return 0
+  ui_yesno Bestätigen "$1" || fail "abgebrochen"
 }
 
 dienst_da() { docker service inspect "$1" >/dev/null 2>&1; }
 
+# Swarm schreibt während eines laufenden Updates selbst am Dienst; trifft eine Änderung dazwischen, lehnt Docker sie mit
+# „update out of sequence“ ab. Der Befehl liest den Dienst neu, ein neuer Versuch genügt.
+wiederholt() { # docker-Befehl...
+  local versuch aus
+  [[ $DRY == 1 ]] && { trocken "$*"; return 0; }
+  for versuch in 1 2 3 4 5; do
+    if aus="$("$@" 2>&1)"; then [[ -z "$aus" ]] || printf '%s\n' "$aus"; return 0; fi
+    [[ "$aus" == *"update out of sequence"* && $versuch -lt 5 ]] || break
+    echo "    Swarm ändert den Dienst gerade selbst, neuer Versuch ($versuch/4) in ${versuch}0 Sekunden"
+    sleep "${NEWSLETTER_WARTEN:-${versuch}0}"
+  done
+  printf '%s\n' "$aus" >&2
+  return 1
+}
+ausrollen_fehlt() { # nach gescheitertem stack deploy: was gilt und was zu tun ist
+  fail "Ausrollen nicht abgeschlossen (Meldung von Docker oben). Nicht geänderte Dienste laufen mit den bisherigen Werten weiter." \
+    "In einer Minute erneut ausführen: $0 --redeploy; bleibt es dabei: docker service ps ${STACK}_app"
+}
+
 wait_ready() { # bis alle Repliken mit dem Ziel-Abbild laufen und gesund sind (Healthcheck prüft /ready)
-  [[ $DRY == 1 ]] && { echo "    [trocken] warten, bis ${STACK}_app alle Repliken mit dem neuen Abbild bereit meldet"; return; }
+  [[ $DRY == 1 ]] && { trocken "warten, bis ${STACK}_app alle Repliken mit dem neuen Abbild bereit meldet"; return; }
   local soll state tasks n bereit
   for _ in $(seq 1 120); do
     state="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "${STACK}_app" 2>/dev/null || true)"
@@ -98,7 +120,7 @@ wait_ready() { # bis alle Repliken mit dem Ziel-Abbild laufen und gesund sind (H
 # Schlüssel der Mailserver-Passwörter: fehlt beim Update vom Stand ohne Mailserver-Verwaltung; einmal erzeugen.
 # Nie ersetzen: ein neuer Schlüssel macht die gespeicherten Passwörter unlesbar.
 schluessel_sicherstellen() {
-  local s="${STACK}_encryption_key"
+  local s="$ENCRYPTION_KEY_SECRET"
   docker secret inspect "$s" >/dev/null 2>&1 && return 0
   step "Secret $s fehlt (Update vom alten Stand): wird einmal neu erzeugt (openssl rand -base64 32)"
   if [[ $DRY == 1 ]]; then echo "    [trocken] docker secret create $s - (Wert über stdin)"; return; fi
@@ -110,6 +132,7 @@ schluessel_sicherstellen() {
 # einmalige Übernahme des Postausgangs samt Passwort und für den Rückweg auf das Abbild davor.
 stack_dateien() {
   STACK_DATEIEN=(-c "$SCRIPT_DIR/stack.yaml")
+  [[ -z "${DATABASE_URL_SECRET:-}" ]] || STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.database-url.yaml")
   if docker secret inspect "${STACK}_smtp_pass" >/dev/null 2>&1; then
     STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.smtp-pass.yaml")
   fi
@@ -118,10 +141,117 @@ stack_dateien() {
     STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.schluessel-alt.yaml")
   fi
 }
-stack_dateien
+
+# Läuft in einem Einmal-Dienst auf diesem Manager (docker:cli): nur dort ist der Inhalt eines Secrets lesbar. Er gibt
+# nur Host, Port, Name und Benutzer aus; das Passwort geht per Pipe aus Shell-Bausteinen in das neue Secret und steht
+# damit weder in Ausgaben, Dienst-Logs, Dateien noch Prozesslisten.
+# shellcheck disable=SC2016
+UMSTELLEN_SKRIPT='
+set -eu
+ende() { echo "FEHLER $1"; exit 1; }
+u=""; IFS= read -r u </run/secrets/url || [ -n "$u" ] || ende "das alte Secret ist leer"
+u=${u%"$(printf "\r")"}
+case "$u" in mysql://*|mariadb://*) ;; *) ende "die alte Adresse beginnt nicht mit mysql://" ;; esac
+r=${u#*://}; r=${r%%\?*}
+case "$r" in *@*/*) ;; *) ende "die alte Adresse hat nicht die Form benutzer:passwort@host/datenbank" ;; esac
+c=${r%@*}; z=${r##*@}
+case "$c" in *:*) ;; *) ende "die alte Adresse hat kein Passwort" ;; esac
+hp=${z%%/*}; db=${z#*/}
+case "$hp" in
+  \[*\]:*) host=${hp%]:*}; host=${host#?}; port=${hp##*:} ;;
+  \[*\]) host=${hp%]}; host=${host#?}; port=3306 ;;
+  *:*) host=${hp%:*}; port=${hp##*:} ;;
+  *) host=$hp; port=3306 ;;
+esac
+klar() { v=${1//\\/\\\\}; v=${v//%/\\x}; printf "%b" "$v"; }
+name=$(klar "$db"); nutzer=$(klar "${c%%:*}")
+pruefe() { case "$2" in ""|*[!$3]*) ende "$1 der alten Adresse hat unerwartete Zeichen" ;; esac; }
+pruefe Host "$host" "A-Za-z0-9.:_-"; pruefe Port "$port" "0-9"
+pruefe Datenbankname "$name" "A-Za-z0-9_-"; pruefe Benutzer "$nutzer" "A-Za-z0-9_.-"
+[ -n "${c#*:}" ] || ende "die alte Adresse hat ein leeres Passwort"
+docker secret inspect "$PW_SECRET" >/dev/null 2>&1 || klar "${c#*:}" | docker secret create "$PW_SECRET" - >/dev/null ||
+  ende "Secret $PW_SECRET nicht angelegt"
+url=$ALT_SECRET
+case "$u" in *\?*) # Zusätze wie ssl-mode kann kein Abbild erfüllen: für den Rückweg eine Adresse ohne sie
+  url=$NEU_SECRET
+  docker secret inspect "$url" >/dev/null 2>&1 || printf "%s" "${u%%\?*}" | docker secret create "$url" - >/dev/null ||
+    ende "Secret $url nicht angelegt" ;;
+esac
+printf "WERT DB_HOST %s\nWERT DB_PORT %s\nWERT DB_NAME %s\nWERT DB_USER %s\nWERT DATABASE_URL_SECRET %s\nFERTIG\n" \
+  "$host" "$port" "$name" "$nutzer" "$url"
+'
+
+db_umstellen() {
+  [[ -z "${DB_HOST:-}" ]] || return 0
+  local alt="${STACK}_database_url" job="${STACK}_db_umstellung" zustand="" log="" k v knoten
+  docker secret inspect "$alt" >/dev/null 2>&1 ||
+    { [[ $DRY == 1 ]] && return 0; fail "DB_HOST fehlt in $ENV_FILE: deploy/swarm/settings.sh (Gruppe Datenbank)"; }
+  step "Datenbank-Angaben umstellen: aus dem Secret $alt nach $ENV_FILE, das Passwort in das Secret $DB_PASSWORD_SECRET"
+  if [[ $DRY == 1 ]]; then
+    trocken "Einmal-Dienst $job liest $alt (ohne Ausgabe des Passworts)"
+    export DB_HOST="<aus $alt>"
+    return 0
+  fi
+  knoten="$(docker info --format '{{.Swarm.NodeID}}')"
+  docker service rm "$job" >/dev/null 2>&1 || true
+  docker service create --detach --quiet --name "$job" --restart-condition none --constraint "node.id==$knoten" \
+    --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock --secret "source=$alt,target=url" \
+    --env "PW_SECRET=$DB_PASSWORD_SECRET" --env "ALT_SECRET=$alt" --env "NEU_SECRET=${alt}_ohne_tls" \
+    "${NEWSLETTER_HELFER_IMAGE:-docker:29-cli}" sh -c "$UMSTELLEN_SKRIPT" >/dev/null ||
+    fail "Umstellung nicht gestartet; an den Diensten ist nichts geändert"
+  for _ in $(seq 1 90); do
+    zustand="$(docker service ps --format '{{.CurrentState}}' "$job" 2>/dev/null | sed -n 1p)"
+    case "$zustand" in Complete*|Failed*|Rejected*) break ;; esac
+    sleep 2
+  done
+  for _ in $(seq 1 15); do
+    log="$(docker service logs --raw "$job" 2>/dev/null || true)"
+    grep -q '^FERTIG\|^FEHLER' <<<"$log" && break
+    sleep 1
+  done
+  docker service rm "$job" >/dev/null 2>&1 || true
+  grep -q '^FERTIG' <<<"$log" || fail "Umstellung abgebrochen ($(grep '^FEHLER' <<<"$log" || echo "${zustand:-keine Antwort}")); \
+an den Diensten ist nichts geändert, erneut ausführen"
+  # DB_HOST zuletzt: erst damit gilt die Umstellung als fertig.
+  for k in DATABASE_URL_SECRET DB_PORT DB_NAME DB_USER DB_HOST; do
+    v="$(sed -n "s/^WERT $k //p" <<<"$log")"
+    set_env "$k" "$v"
+    export "$k=$v"
+  done
+  set_env DB_PASSWORD_SECRET "$DB_PASSWORD_SECRET"
+  echo "    umgestellt: $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME (Passwort im Secret $DB_PASSWORD_SECRET)"
+}
+
+# Verbindung des Migrationsjobs wie in .env (der Job behält sonst die des letzten Ausrollens).
+verbindung_args() {
+  VERBINDUNG=(--env-add "DB_HOST=$DB_HOST" --env-add "DB_PORT=${DB_PORT:-3306}" --env-add "DB_NAME=${DB_NAME:-newsletter}"
+    --env-add "DB_USER=${DB_USER:-newsletter}" --env-add DB_PASSWORD_FILE=/run/secrets/db_password)
+  local name ziel
+  while read -r name ziel; do
+    case "$ziel" in db_password|database_url) VERBINDUNG+=(--secret-rm "$name") ;; esac
+  done < <(docker service inspect --format \
+    '{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{.SecretName}} {{.File.Name}}{{println}}{{end}}' "${STACK}_migrate")
+  VERBINDUNG+=(--secret-add "source=$DB_PASSWORD_SECRET,target=db_password")
+  if [[ -n "${DATABASE_URL_SECRET:-}" ]]; then
+    VERBINDUNG+=(--secret-add "source=$DATABASE_URL_SECRET,target=database_url"
+      --env-add DATABASE_URL_FILE=/run/secrets/database_url)
+  else VERBINDUNG+=(--env-rm DATABASE_URL_FILE); fi
+}
+
+verbindung_geaendert() { # weicht die Datenbank der laufenden App von .env ab?
+  local ist soll
+  ist="$(docker service inspect --format \
+    '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{println .SecretName}}{{end}}' \
+    "${STACK}_app")"
+  for soll in "DB_HOST=$DB_HOST" "DB_PORT=${DB_PORT:-3306}" "DB_NAME=${DB_NAME:-newsletter}" \
+    "DB_USER=${DB_USER:-newsletter}" "$DB_PASSWORD_SECRET"; do
+    grep -qxF -- "$soll" <<<"$ist" || return 0
+  done
+  return 1
+}
 
 deploy_stack() {
-  run docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK"
+  wiederholt docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK" || ausrollen_fehlt
   step "Bereitschaft prüfen (/ready über den Healthcheck)"
   wait_ready
 }
@@ -129,12 +259,16 @@ deploy_stack() {
 migrieren() { # Einmal-Job mit dem Abbild aus NEWSLETTER_IMAGE_TAG
   step "Migrationsjob ${STACK}_migrate mit $1 (DB-Sperre)"
   if [[ $DRY == 1 ]]; then echo "    [trocken] ${STACK}_migrate einmal laufen lassen und auf Abschluss warten"; return; fi
-  docker service scale --detach "${STACK}_migrate=0" >/dev/null
-  docker service update --detach --force --image "$IMAGE:$1" --replicas 1 "${STACK}_migrate" >/dev/null
-  local s=""
+  wiederholt docker service scale --detach "${STACK}_migrate=0" >/dev/null || fail "Migrationsjob ${STACK}_migrate nicht angehalten, nichts migriert: erneut ausführen"
+  local s="" vorher VERBINDUNG
+  vorher="$(docker service ps -q "${STACK}_migrate")"
+  verbindung_args
+  wiederholt docker service update --detach --force --image "$IMAGE:$1" --replicas 1 "${VERBINDUNG[@]}" "${STACK}_migrate" >/dev/null ||
+    fail "Migrationsjob ${STACK}_migrate nicht gestartet (Meldung von Docker oben), nichts migriert: erneut ausführen"
   for _ in $(seq 1 120); do
-    s="$(docker service ps --filter desired-state=running --format '{{.CurrentState}}' "${STACK}_migrate" | head -1)"
-    [[ -z "$s" ]] && s="$(docker service ps --format '{{.CurrentState}}' "${STACK}_migrate" | head -1)"
+    # nur Tasks dieses Laufs: ein altes „Complete“ darf eine neue Verbindung nicht bestätigen
+    s="$(docker service ps --format '{{.ID}} {{.CurrentState}}' "${STACK}_migrate" |
+      while read -r id rest; do grep -qx "$id" <<<"$vorher" || echo "$rest"; done | sed -n 1p)" # kein head: SIGPIPE
     case "$s" in
       Complete*) break ;;
       Failed*|Rejected*) docker service logs --tail 30 "${STACK}_migrate" >&2 || true; fail "Migration fehlgeschlagen ($s)" ;;
@@ -142,12 +276,9 @@ migrieren() { # Einmal-Job mit dem Abbild aus NEWSLETTER_IMAGE_TAG
     sleep 5
   done
   [[ "$s" == Complete* ]] || fail "Migration nicht abgeschlossen ($s): docker service logs ${STACK}_migrate"
-  docker service scale --detach "${STACK}_migrate=0" >/dev/null
+  wiederholt docker service scale --detach "${STACK}_migrate=0" >/dev/null || warn "${STACK}_migrate nicht auf 0 gesetzt (der Job ist fertig)"
   echo "    Migration abgeschlossen"
 }
-
-# Wandernde Tags taugen nicht als Ziel: latest, edge und Semver ohne Patch (1.2 folgt dem neuesten 1.2.x).
-fest() { [[ -n "$1" && "$1" != latest && "$1" != edge && ! "$1" =~ ^v?[0-9]+(\.[0-9]+)?$ ]]; }
 
 if [[ $REDEPLOY == 1 ]]; then
   # Nach einer Änderung an .env (settings.sh): gleiches Abbild, neue Werte. Ohne Migration und Backup, denn das Schema
@@ -155,14 +286,18 @@ if [[ $REDEPLOY == 1 ]]; then
   [[ $ROLLBACK == 0 && -z "$TAG" ]] || fail "--redeploy nimmt weder --tag noch --rollback (Update: update.sh --tag)"
   CUR="${NEWSLETTER_IMAGE_TAG:-}"
   fest "$CUR" || fail "kein fester NEWSLETTER_IMAGE_TAG in $ENV_FILE: erst installieren (setup.sh bzw. update.sh --tag)"
-  step "Neu ausrollen: $IMAGE:$CUR mit den Werten aus $ENV_FILE (ohne Migration)"
+  step "Neu ausrollen: $IMAGE:$CUR mit den Werten aus $ENV_FILE"
   confirm "Stack $STACK mit den aktuellen Werten neu ausrollen?"
+  db_umstellen
+  stack_dateien
   schluessel_sicherstellen
   if [[ $DRY == 1 ]]; then deploy_stack; step "fertig (Trockenlauf)"; exit 0; fi
   dienst_da "${STACK}_app" || fail "${STACK}_app läuft nicht: erst installieren (setup.sh bzw. update.sh --tag)"
+  # Neue Datenbank-Angaben zuerst am Migrationsjob prüfen: scheitert die Verbindung, bleibt die App unberührt.
+  if verbindung_geaendert; then migrieren "$CUR"; fi
   alt_vorlage="$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")"
   alt_tasks="$(docker service ps --filter desired-state=running -q "${STACK}_app" | sort)"
-  run docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK"
+  wiederholt docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK" || ausrollen_fehlt
   if [[ "$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")" != "$alt_vorlage" ]]; then
     step "Warten, bis alle Repliken mit den neuen Werten laufen"
     for _ in $(seq 1 120); do
@@ -189,6 +324,8 @@ if [[ $ROLLBACK == 1 ]]; then
   fest "$PREV" || fail "Rücksprungziel $PREV wandert (latest/edge/1.2): Rückweg nur mit --rollback --tag sha-<alter SHA> oder 1.2.3"
   step "Rollback: $IMAGE:${NEWSLETTER_IMAGE_TAG:-?} -> $IMAGE:$PREV (ohne Migration; expand/contract hält das Schema passend)"
   confirm "Zurück auf $PREV?"
+  db_umstellen
+  stack_dateien
   set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "${NEWSLETTER_IMAGE_TAG:-}"
   set_env NEWSLETTER_IMAGE_TAG "$PREV"
   export NEWSLETTER_IMAGE_TAG="$PREV"
@@ -200,46 +337,49 @@ fi
 if [[ -z "$TAG" ]]; then
   step "Tag bestimmen: sha-<kurzer Commit-SHA> hinter $IMAGE:latest (Label org.opencontainers.image.revision)"
   if [[ $DRY == 1 ]]; then
-    echo "    [trocken] docker pull $IMAGE:latest und Label revision lesen"
+    trocken "docker pull $IMAGE:latest und Label revision lesen"
     TAG="sha-<kurzer SHA hinter latest>"
   else
-    docker pull -q "$IMAGE:latest" >/dev/null
-    rev="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE:latest")"
-    [[ -n "$rev" && "$rev" != lokal ]] || fail "latest ohne Label org.opencontainers.image.revision"
-    TAG="sha-${rev:0:7}"
+    TAG="$(neuester_tag "$IMAGE")"
   fi
 fi
-# Tag-Schema: Abbilder heißen :sha-<kurz>; ein nackter SHA wäre ein Tag, den es nicht gibt.
-[[ "$TAG" =~ ^[0-9a-f]{7,40}$ ]] && fail "Tag $TAG gibt es nicht: Abbilder heißen sha-<kurzer SHA>, also --tag sha-${TAG:0:7}"
+tag_schema "$TAG"
 CUR="${NEWSLETTER_IMAGE_TAG:-}"
 [[ $DRY == 1 && "$TAG" == "sha-<kurzer SHA hinter latest>" ]] || fest "$TAG" \
   || fail "Update braucht einen festen Tag (sha-<kurzer SHA> oder Release 1.2.3), nicht ${TAG:-leer}"
 [[ "$TAG" == "$CUR" ]] && { echo "läuft bereits auf $TAG, nichts zu tun"; exit 0; }
-step "Update $IMAGE:${CUR:-?} -> $IMAGE:$TAG"
-
-step "Änderungsliste (CHANGELOG.md im neuen Abbild)"
-if [[ $DRY == 1 ]]; then echo "    [trocken] $CHANGELOG_PFAD aus $IMAGE:$TAG zeigen"
+if [[ -z "$CUR" ]]; then
+  step "Installation: $IMAGE:$TAG"
+  FRAGE="$IMAGE:$TAG installieren und starten?"
 else
-  docker image inspect "$IMAGE:$TAG" >/dev/null 2>&1 || docker pull -q "$IMAGE:$TAG" >/dev/null
-  id="$(docker create "$IMAGE:$TAG")"
-  docker cp "$id:$CHANGELOG_PFAD" - | tar -xO | sed -n '1,40p' || echo "    (keine Änderungsliste im Abbild)"
-  docker rm "$id" >/dev/null
+  step "Update $IMAGE:$CUR -> $IMAGE:$TAG"
+  was_ist_neu "$IMAGE" "$TAG" "$CUR"
+  FRAGE="Update $IMAGE:$CUR -> $TAG ausführen?"
 fi
 
-step "Backup der Datenbank vor dem Update"
-if [[ $SKIP_BACKUP == 1 ]]; then echo "    übersprungen (--skip-backup)"
-elif [[ -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]]; then run bash -c "$NEWSLETTER_BACKUP_COMMAND"
-elif [[ $DRY == 1 ]]; then echo "    [trocken] NEWSLETTER_BACKUP_COMMAND ist leer: echtes Update fragt nach"
-else confirm "Kein NEWSLETTER_BACKUP_COMMAND: Backup von Hand gemacht?"
+# Eine Bestätigung für das ganze Update; sie sagt, wie gesichert wird.
+if [[ $SKIP_BACKUP == 1 && -z "$CUR" ]]; then SICHERUNG=""  # Erstinstallation: nichts zu sichern
+elif [[ $SKIP_BACKUP == 1 ]]; then SICHERUNG="Sicherung: übersprungen (--skip-backup)."
+elif [[ -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]]; then SICHERUNG="Sicherung vorher: NEWSLETTER_BACKUP_COMMAND."
+elif [[ -z "$CUR" ]]; then SICHERUNG="Erstinstallation: Liegen in der Datenbank schon Daten, vorher sichern."
+else SICHERUNG="Kein NEWSLETTER_BACKUP_COMMAND eingetragen: die Datenbank muss von Hand gesichert vorliegen."
 fi
-
-confirm "Update auf $TAG ausführen?"
-# Vor jeder Änderung an .env und Stack: scheitert das Anlegen, bleibt alles wie es war.
+[[ -z "$SICHERUNG" ]] || step "$SICHERUNG"
+confirm "$FRAGE $SICHERUNG"
+if [[ $SKIP_BACKUP == 0 && -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]]; then
+  step "Backup der Datenbank vor dem Update"
+  run bash -c "$NEWSLETTER_BACKUP_COMMAND"
+fi
+# Vor jeder Änderung an den Diensten: scheitert hier etwas, läuft alles wie zuvor.
+db_umstellen
+stack_dateien
 schluessel_sicherstellen
+ALT_PREVIOUS="${NEWSLETTER_IMAGE_TAG_PREVIOUS:-}"
 if fest "$CUR"; then set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "$CUR"; RUECKWEG="Rückweg auf $CUR: $0 --rollback"
 else
-  echo "    kein fester Vorgänger (bisher ${CUR:-kein Tag}): Rückweg ist erst nach dem nächsten Update möglich"
-  set_env NEWSLETTER_IMAGE_TAG_PREVIOUS ""; RUECKWEG="kein Rückweg, erstes Update mit festem Tag"
+  [[ -z "$CUR" ]] || echo "    kein fester Vorgänger (bisher $CUR): Rückweg ist erst nach dem nächsten Update möglich"
+  set_env NEWSLETTER_IMAGE_TAG_PREVIOUS ""
+  if [[ -z "$CUR" ]]; then RUECKWEG="Installation"; else RUECKWEG="Rückweg erst nach dem nächsten Update, bisher $CUR"; fi
 fi
 set_env NEWSLETTER_IMAGE_TAG "$TAG"
 export NEWSLETTER_IMAGE_TAG="$TAG"
@@ -247,9 +387,15 @@ export NEWSLETTER_IMAGE_TAG="$TAG"
 if [[ $DRY == 0 ]] && ! dienst_da "${STACK}_migrate"; then
   # Erstinstallation: Dienste und Netz anlegen; die App meldet bis zur Migration nicht bereit.
   step "Erstinstallation: Stack $STACK anlegen"
-  docker stack deploy --detach=true --with-registry-auth "${STACK_DATEIEN[@]}" "$STACK"
+  wiederholt docker stack deploy --detach=true --with-registry-auth "${STACK_DATEIEN[@]}" "$STACK" ||
+    fail "Stack nicht angelegt (Meldung von Docker oben): beheben, dann erneut ausführen"
 fi
-migrieren "$TAG"
+# Scheitert die Migration, zeigt .env wieder den laufenden Stand: der nächste Lauf wiederholt das Update.
+if ! (migrieren "$TAG"); then
+  set_env NEWSLETTER_IMAGE_TAG "$CUR"
+  set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "$ALT_PREVIOUS"
+  fail "Update abgebrochen, die App ist unverändert. Datenbank-Angaben ändern: deploy/swarm/settings.sh, dann erneut"
+fi
 
 step "Stack rollierend aktualisieren (start-first, Swarm rollt bei Fehler zurück)"
 deploy_stack

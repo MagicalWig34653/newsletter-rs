@@ -19,6 +19,21 @@ er `127.0.0.1` des Hosts nicht: dann `app` in einer eigenen Override-Datei zusä
 und in `NEWSLETTER_TRUSTED_PROXIES` dieses Netz eintragen (nur, wenn darin außer dem Proxy niemand Fremdes ist).
 Es darf immer nur **eine Instanz** von `app` laufen.
 
+## Schnellweg: drei Befehle
+
+Compose (alles in einem) oder Swarm (externe MariaDB) – beide mit Terminal-Oberfläche, ohne Terminal mit Optionen:
+
+```sh
+git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
+deploy/compose/setup.sh        # oder deploy/swarm/setup.sh: zwei bzw. drei Fragen, Passwörter werden erzeugt
+deploy/compose/healthcheck.sh  # Zustand und Version
+```
+
+Danach im Browser den Link für den Passkey öffnen und unter *Mailserver* den Postausgang mit Absender anlegen. Die
+Fragen und ihre Begründung: `docs/deploy-fragen.md`; Bilder jeder Maske: `docs/bilder/deploy/`. Weitere Skripte:
+`update.sh` (Was ist neu, eine Bestätigung), `settings.sh`, `admin.sh`, nur Compose: `backup.sh`, `restore.sh`;
+TLS-Proxy-Beispiel `deploy/proxy/nginx.conf.example`. Die ausführlichen Schritte stehen unten.
+
 ## Vorher klären
 
 | Was | Wofür |
@@ -291,8 +306,11 @@ git pull --ff-only                               # Betriebsdateien aus deploy
 C up -d app
 ```
 
-**Einmalig beim Update auf die Mailserver-Verwaltung** (Installationen von vorher): Vor `C up` den Schlüssel für die
-Mailserver-Passwörter in `.env` eintragen. Ohne ihn bricht Compose ab, bevor etwas geändert wird.
+Kürzer geht es mit `deploy/compose/update.sh` (sichert vorher, fragt einmal).
+
+**Einmalig beim Update auf die Mailserver-Verwaltung** (Installationen von vorher): `deploy/compose/update.sh` legt den
+Schlüssel für die Mailserver-Passwörter selbst in `.env` an. Von Hand vor `C up` (ohne ihn bricht Compose ab, bevor
+etwas geändert wird):
 
 ```sh
 echo "NEWSLETTER_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
@@ -345,7 +363,8 @@ nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht
 **Laufender Versand mit Fehler:** im Chat „anhalten“, oder
 `C exec -T app /usr/local/bin/newsletter campaign pause <Nummer>`. Schon verschickte Mails bleiben verschickt.
 
-**Update geht schief, zurück auf das vorige Abbild (Compose, Daten bleiben):** der Checkout bleibt, nur `.env`:
+**Update geht schief, zurück auf das vorige Abbild (Compose, Daten bleiben):** `deploy/compose/update.sh --rollback`.
+Von Hand bleibt der Checkout, nur `.env` ändert sich:
 
 ```sh
 # in .env: NEWSLETTER_IMAGE_TAG=<voriger Tag, z. B. sha-df20f23>
@@ -353,7 +372,7 @@ nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht
 C up -d app
 ```
 
-Beim nächsten Update die Zeile `NEWSLETTER_MIGRATE_ON_START` wieder entfernen. Was dabei gilt, steht unter
+`update.sh` setzt beides selbst; von Hand beim nächsten Update die Zeile `NEWSLETTER_MIGRATE_ON_START` entfernen. Was dabei gilt, steht unter
 [Rückweg hinter die Mailserver-Verwaltung](#rückweg-hinter-die-mailserver-verwaltung).
 
 **Daten kaputt:** Sicherung zurückspielen (vor jedem Update sichern, Schritt 9):
@@ -404,15 +423,22 @@ deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Se
 ```
 
 `setup.sh` fragt nur die Technik ab: öffentliche Adresse, Prüfadressen, Host-Port (`NEWSLETTER_SWARM_PORT`),
-Netz des Proxys (`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank; Passwörter verdeckt. Daraus entstehen die
-`.env` im Projektordner und die Secrets `newsletter_database_url` (Passwort URL-kodiert, `?ssl-mode=required` bei
-`--db-tls an`, Standard), `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, neu erzeugt oder aus
+Netz des Proxys (`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank (Host, Port, Name, Benutzer, Name
+des Secrets, Passwort; wie Todolino); Passwörter verdeckt. Vor dem Anlegen prüft es die Anmeldung an der Datenbank
+(`select 1` in einem Wegwerf-Container `mariadb:12.3`). Scheitert sie, fragt es „Trotzdem fortfahren?“, mit `--yes`
+bricht es ab, ohne etwas anzulegen; `--skip-checks` überspringt die Prüfung. Ein vorhandenes Datenbank-Secret bleibt
+unverändert. Daraus entstehen die
+`.env` im Projektordner (auch `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`) und die Secrets `newsletter_db_password`
+(nur das Passwort; die Verbindung ist ohne TLS), `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, neu erzeugt oder aus
 `--encryption-key-file`; nie löschen) sowie `newsletter_website_key` und `newsletter_turnstile_secret`
 (Website-Anbindung über die PHP-Bibliothek: Schlüssel aus `--website-key-file`, z. B. `openssl rand -hex 32`, und
 der geheime Turnstile-Schlüssel der Website aus `--turnstile-secret-file`; ohne beide eine leere Zeile, die
 Anbindung ist dann aus). Passwörter stehen nie in der `.env`. Danach zeigt es den
 Trockenlauf von `update.sh` und rollt nach Rückfrage aus. Eine vorhandene `.env` oder vorhandene Secrets
 überschreibt es nie; bricht ein Lauf nach dem Anlegen der Secrets ab, geht es mit `--keep-secrets` weiter.
+
+Lehnt Docker beim Ausrollen eine Änderung mit „update out of sequence“ ab (Swarm schreibt gerade selbst am Dienst),
+wiederholt `update.sh` den Schritt selbst. Bleibt es dabei, nennt es den nächsten Befehl (`update.sh --redeploy`).
 
 Ohne Rückfrage (alle Angaben als Optionen, Passwörter aus Dateien mit Modus 600; `--help` listet alle):
 
@@ -434,7 +460,7 @@ Handweg (gleiches Ergebnis, nur wenn `setup.sh` nicht passt):
 
 ```sh
 cp .env.example .env && chmod 600 .env       # Werte setzen; Werte mit Leerzeichen in Anführungszeichen
-printf '%s' 'mysql://newsletter:<passwort>@<db-host>:3306/newsletter' | docker secret create newsletter_database_url -
+docker secret create newsletter_db_password /root/newsletter-db-passwort      # DB_HOST usw. stehen in .env
 openssl rand -base64 32 | tr -d '\n' | docker secret create newsletter_encryption_key -
 docker secret create newsletter_website_key /root/newsletter-website-key        # ohne Website-Anbindung: printf '\n' | … -
 docker secret create newsletter_turnstile_secret /root/newsletter-turnstile     # ebenso
@@ -484,7 +510,7 @@ deploy/swarm/settings.sh                            # Menü (whiptail): Gruppen,
 deploy/swarm/settings.sh --set NEWSLETTER_REPORT_TO=pruefer@example.test   # ohne Menü
 deploy/swarm/settings.sh --check                    # gesamte .env prüfen
 deploy/swarm/update.sh --redeploy --dry-run         # zeigt, was ausgerollt würde
-deploy/swarm/update.sh --redeploy                   # gleicher Stand, neue Werte, rollierend, ohne Migration
+deploy/swarm/update.sh --redeploy                   # gleicher Stand, neue Werte, rollierend
 ```
 
 `settings.sh` prüft Typ und Grenzen (Tabelle `deploy/swarm/config-registry.tsv`, Erklärungen mit `--info KEY`),

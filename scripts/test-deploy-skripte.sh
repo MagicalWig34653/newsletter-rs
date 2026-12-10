@@ -12,6 +12,7 @@ QUELLE="$(cd "$(dirname "$0")/.." && pwd)"
 B="${BASH:-bash}"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
+unset NO_COLOR NEWSLETTER_FARBE NEWSLETTER_UI NO_TUI # die Prüfungen setzen sie selbst
 export STUB_LOG="$WORK/stub.log" STUB_DIR="$WORK/stub"
 mkdir -p "$STUB_DIR"
 
@@ -61,9 +62,11 @@ projekt() { # Ordner -> Projektordner wie der Checkout von deploy
   mkdir -p "$1/deploy/swarm"
   cp "$QUELLE/.env.example" "$1/"
   local f
-  for f in setup.sh settings.sh update.sh stack.yaml stack.smtp-pass.yaml config-registry.tsv config-help.tsv; do
+  for f in lib.sh setup.sh settings.sh update.sh admin.sh healthcheck.sh stack.yaml stack.smtp-pass.yaml config-registry.tsv config-help.tsv; do
     cp "$QUELLE/deploy/swarm/$f" "$1/deploy/swarm/" 2>/dev/null || true
   done
+  mkdir -p "$1/deploy/compose"
+  cp "$QUELLE"/deploy/compose/* "$1/deploy/compose/" 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------- settings.sh
@@ -79,9 +82,9 @@ pruefe "jede Variable der Vorlage steht in config-registry.tsv" \
            done' _ "$P"
 pruefe "jede Zeile der Tabelle hat 11 Spalten" \
   awk -F'\t' '!/^#/ && NF && NF != 11 { bad = 1 } END { exit bad }' "$P/deploy/swarm/config-registry.tsv"
-pruefe "Tabelle kennt nur Variablen der Vorlage (außer DATABASE_URL)" \
+pruefe "Tabelle kennt nur Variablen der Vorlage (außer DATABASE_URL, DB_PASSWORD)" \
   bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1/deploy/swarm/config-registry.tsv"); do
-             [ "$k" = DATABASE_URL ] || grep -q "^$k=" "$1/.env.example" || { echo "$k"; exit 1; }
+             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || grep -q "^$k=" "$1/.env.example" || { echo "$k"; exit 1; }
            done' _ "$P"
 
 echo "== settings.sh --set"
@@ -232,8 +235,11 @@ pruefe "  Anmeldetext der Vorlage bleibt" wert_ist "$I/.env" NEWSLETTER_SIGNUP_I
 pruefe "  kein Passwort in der .env" bash -c '! grep -q "p@ss\|p%40ss\|mysql://" "$1"' _ "$I/.env"
 pruefe "  kein Passwort in der Ausgabe" bash -c '! grep -q "p@ss\|p%40ss" "$1"' _ "$WORK/install.out"
 pruefe "  settings.sh --check: neue .env in Ordnung" "$B" "$I/deploy/swarm/settings.sh" --env "$I/.env" --check
-pruefe "  Secret newsletter_database_url (Passwort URL-kodiert, TLS)" gleich "$(cat "$STUB_DIR/secret.newsletter_database_url" 2>/dev/null)" \
-  'mysql://newsletter:p%40ss%20wort%2F1@db.example.test:3306/newsletter?ssl-mode=required'
+pruefe "  Secret newsletter_db_password: nur das Passwort" gleich "$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)" 'p@ss wort/1'
+pruefe "  kein Secret mit der ganzen Datenbank-Adresse" nicht test -e "$STUB_DIR/secret.newsletter_database_url"
+for kv in DB_HOST=db.example.test DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter; do
+  pruefe "  .env: $kv" wert_ist "$I/.env" "${kv%%=*}" "${kv#*=}"
+done
 pruefe "  Secret newsletter_encryption_key: neu erzeugt, 32 Byte Base64" zweiunddreissig "$STUB_DIR/secret.newsletter_encryption_key"
 pruefe "  Schlüssel nie in .env oder Ausgabe" bash -c 'k="$(cat "$1")"; ! grep -qF -- "$k" "$2" "$3" "$4"' _ "$STUB_DIR/secret.newsletter_encryption_key" "$I/.env" "$WORK/install.out" "$STUB_LOG"
 pruefe "  kein Secret newsletter_smtp_pass mehr" nicht test -e "$STUB_DIR/secret.newsletter_smtp_pass"
@@ -295,11 +301,11 @@ pruefe "  keine .env" nicht test -e "$M/.env"
 
 # Nur Pflichtangaben; vorhandener Schlüssel aus einer Datei (z. B. Umzug auf einen neuen Swarm).
 O="$WORK/minimal"; projekt "$O"; cp "$I/deploy/swarm/update.sh" "$O/deploy/swarm/update.sh"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
-"$B" "$O/deploy/swarm/setup.sh" --yes --public-url http://newsletter.example.test --db-host db.example.test --db-tls aus \
+"$B" "$O/deploy/swarm/setup.sh" --yes --public-url http://newsletter.example.test --db-host db.example.test \
   --db-password-file "$WORK/db-pw" --encryption-key-file "$WORK/enc-key" --no-deploy > "$WORK/ohne.out" 2>&1 </dev/null; rc=$?
 pruefe "nur Pflichtangaben, --no-deploy: Exit 0" gleich "$rc" 0
 pruefe "  Schlüssel aus der Datei übernommen" gleich "$(cat "$STUB_DIR/secret.newsletter_encryption_key" 2>/dev/null)" 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY='
-pruefe "  DB ohne TLS" gleich "$(cat "$STUB_DIR/secret.newsletter_database_url" 2>/dev/null)" 'mysql://newsletter:p%40ss%20wort%2F1@db.example.test:3306/newsletter'
+pruefe "  Passwort-Secret aus der Datei" gleich "$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)" 'p@ss wort/1'
 pruefe "  nicht ausgerollt" nicht grep -q '^update.sh' "$STUB_LOG"
 pruefe "  ohne --port: Standard-Port 38090" wert_ist "$O/.env" NEWSLETTER_SWARM_PORT 38090
 pruefe "  ohne Website-Anbindung: Secret website_key leer (aus)" \
@@ -362,6 +368,431 @@ pruefe "  nichts ausgerollt, nichts migriert" nicht grep -q 'stack deploy\|servi
 pruefe "  Meldung nennt das Secret" enthaelt "$WORK/schluessel.out" "newsletter_encryption_key"
 
 pruefe "--redeploy ohne festen Tag: bricht ab" bash -c 'sed -i.x "/^NEWSLETTER_IMAGE_TAG=sha/d" "$2" && rm -f "$2.x" && ! "$1" "$3" --redeploy --dry-run' _ "$B" "$R/.env" "$R/deploy/swarm/update.sh"
+
+# ---------------------------------------------------------------- lib.sh (Terminal-Oberfläche, Farben)
+echo "== lib.sh"
+LIB="$QUELLE/deploy/swarm/lib.sh"
+pruefe "lib.sh vorhanden" test -f "$LIB"
+for f in setup settings update; do
+  pruefe "  $f.sh nutzt lib.sh" grep -q 'lib.sh' "$QUELLE/deploy/swarm/$f.sh"
+done
+lib() { "$B" -c 'source "$1"; shift; eval "$@"' _ "$LIB" "$@"; }
+pruefe "Farben aus ohne Terminal" bash -c '[ -z "$("$1" -c '"'"'source "$2"; lib_farben; printf %s "$C_ROT"'"'"' _ "$1" "$2")" ]' _ "$B" "$LIB"
+pruefe "Farben an mit NEWSLETTER_FARBE=an" bash -c '[ -n "$(NEWSLETTER_FARBE=an "$1" -c '"'"'source "$2"; lib_farben; printf %s "$C_ROT"'"'"' _ "$1" "$2")" ]' _ "$B" "$LIB"
+pruefe "NO_COLOR gewinnt" bash -c '[ -z "$(NO_COLOR=1 NEWSLETTER_FARBE=an "$1" -c '"'"'source "$2"; lib_farben; printf %s "$C_ROT"'"'"' _ "$1" "$2")" ]' _ "$B" "$LIB"
+pruefe "ui_yesno Zeile: j" bash -c 'echo j | NEWSLETTER_UI=zeile "$1" -c '"'"'source "$2"; ui_yesno T "Frage?"'"'"' _ "$1" "$2"' _ "$B" "$LIB"
+pruefe "ui_yesno Zeile: n" bash -c '! { echo n | NEWSLETTER_UI=zeile "$1" -c '"'"'source "$2"; ui_yesno T "Frage?"'"'"' _ "$1" "$2"; }' _ "$B" "$LIB"
+pruefe "ui_yesno mit YES=1 ohne Eingabe" bash -c 'NEWSLETTER_UI=zeile "$1" -c '"'"'source "$2"; YES=1; ui_yesno T "Frage?"'"'"' _ "$1" "$2" </dev/null' _ "$B" "$LIB"
+pruefe "ui_yesno ohne Eingabe: Fehler statt Hängen" bash -c '! NEWSLETTER_UI=zeile "$1" -c '"'"'source "$2"; ui_yesno T "Frage?"'"'"' _ "$1" "$2" </dev/null' _ "$B" "$LIB"
+pruefe "ui_input Zeile: Vorgabe bei leerer Eingabe" \
+  bash -c '[ "$(echo | NEWSLETTER_UI=zeile "$1" -c '"'"'source "$2"; ui_input T "Name" vorgabe 2>/dev/null; printf %s "$UI_OUT"'"'"' _ "$1" "$2")" = vorgabe ]' _ "$B" "$LIB"
+pruefe "ui_input Zeile: Eingabe" \
+  bash -c '[ "$(echo neu | NEWSLETTER_UI=zeile "$1" -c '"'"'source "$2"; ui_input T "Name" vorgabe 2>/dev/null; printf %s "$UI_OUT"'"'"' _ "$1" "$2")" = neu ]' _ "$B" "$LIB"
+pruefe "ui_password Zeile liest ohne Echo-Fehler" \
+  bash -c '[ "$(echo geheim | NEWSLETTER_UI=zeile "$1" -c '"'"'source "$2"; ui_password T "Passwort" 2>/dev/null; printf %s "$UI_OUT"'"'"' _ "$1" "$2")" = geheim ]' _ "$B" "$LIB"
+pruefe "--no-tui schaltet auf Zeile (kein whiptail-Aufruf)" \
+  bash -c 'rm -f "$1.wt"; echo j | NEWSLETTER_UI=tui "$2" -c '"'"'source "$1"; NO_TUI=1; ui_yesno T "Frage?"'"'"' _ "$3" 2>/dev/null; [ ! -e "$1.wt" ]' _ "$STUB_LOG" "$B" "$LIB"
+
+# ---------------------------------------------------------------- update.sh: Was ist neu, eine Bestätigung
+echo "== update.sh (Was ist neu, genau eine Bestätigung)"
+BIN2="$WORK/bin2"; mkdir -p "$BIN2" "$STUB_DIR/cl"
+mkdir -p "$STUB_DIR/cl-alt"
+printf '## [Unveröffentlicht]\n### Breaking\n- Das Mail-Format ändert sich, Vorlagen müssen angepasst werden, sonst\n  gehen Mails mit leerem Text hinaus.\n### Handgriffe\n- Vor dem Update einmal `NEWSLETTER_BEISPIEL` setzen.\n### Neu\n- Beispieländerung für die Prüfung\n\n## [0.1.0]\n### Neu\n- Schon Laufendes aus der alten Fassung\n' > "$STUB_DIR/cl/CHANGELOG.md"
+printf '## [0.1.0]\n### Neu\n- Schon Laufendes aus der alten Fassung\n' > "$STUB_DIR/cl-alt/CHANGELOG.md"
+cat > "$BIN2/docker" <<'EOF'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "$STUB_LOG"
+case "$1 ${2:-}" in
+  "info --format") echo true ;;
+  "secret inspect") [ -n "${STUB_SECRETS:-}" ] || exit 0; for s in $STUB_SECRETS; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
+  "secret create") cat > "$STUB_DIR/secret.$3" ;;
+  "service logs") printf '%s\n' "${STUB_UMSTELLUNG:-}" ;;
+  "image inspect") exit 0 ;;
+  "stack deploy"|"service update")
+    n=$(cat "$STUB_DIR/seq.$2" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_DIR/seq.$2"
+    if [ "$2" = "${STUB_SEQ_BEI:-}" ] && [ "$n" -le "${STUB_SEQ:-0}" ]; then
+      echo "failed to update service newsletter_app: Error response from daemon: rpc error: code = Unknown desc = ${STUB_SEQ_TEXT:-update out of sequence}" >&2; exit 1
+    fi ;;
+  "create "*) case "$2" in *sha-aaaaaaa) echo cid-alt ;; *) echo cid ;; esac ;;
+  "cp cid:"*) tar -c -f - -C "$STUB_DIR/cl" CHANGELOG.md ;;
+  "cp cid-alt:"*) tar -c -f - -C "$STUB_DIR/cl-alt" CHANGELOG.md ;;
+  "rm cid"*) ;;
+  "service inspect")
+    case "$*" in
+      *UpdateStatus*) echo completed ;;
+      *Replicas*) echo 1 ;;
+      *) exit 0 ;;
+    esac ;;
+  "service ps")
+    case "$*" in
+      *Image*) echo "ghcr.io/example/newsletter:${STUB_TAG:-sha-bbbbbbb}|Running 2 seconds ago" ;;
+      *" -q "*) echo t-alt ;;
+      *'{{.ID}}'*) echo "t-neu ${STUB_MIGRATION:-Complete 1 second ago}" ;;
+      *) echo "Complete 1 second ago" ;;
+    esac ;;
+esac
+exit 0
+EOF
+chmod +x "$BIN2/docker"
+U="$WORK/update"; projekt "$U"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+sed -i.x '/^NEWSLETTER_BACKUP_COMMAND=/d' "$U/.env"; rm -f "$U/.env.x"
+: > "$STUB_LOG"
+printf 'j\n' | PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb > "$WORK/update.out" 2>&1; rc=$?
+pruefe "update ohne Backup-Befehl, eine Bestätigung: Exit 0" gleich "$rc" 0
+pruefe "  zeigt den Abschnitt Was ist neu" enthaelt "$WORK/update.out" "Was ist neu"
+pruefe "  zeigt den Text der Änderungsliste" enthaelt "$WORK/update.out" "Beispieländerung für die Prüfung"
+pruefe "  fragt genau einmal" gleich "$(grep -c '\[j/N\]' "$WORK/update.out")" 1
+pruefe "  zeigt den Breaking-Eintrag samt Folgezeile" bash -c 'grep -q "Das Mail-Format" "$1" && grep -q "gehen Mails mit leerem Text" "$1"' _ "$WORK/update.out"
+pruefe "  zeigt nicht, was schon läuft" nicht enthaelt "$WORK/update.out" "Schon Laufendes"
+pruefe "  bricht keine Wörter mitten im Wort um" bash -c '! grep -E "^ +[a-z]{1,2}$" "$1" | grep -q .' _ "$WORK/update.out"
+pruefe "  Tag in .env gesetzt" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG sha-bbbbbbb
+pruefe "  Vorgänger gemerkt" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG_PREVIOUS sha-aaaaaaa
+pruefe "  keine Farbcodes ohne Terminal" bash -c '! grep -q "$(printf "\033")" "$1"' _ "$WORK/update.out"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+printf 'j\n' | NEWSLETTER_FARBE=an PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb > "$WORK/update-farbe.out" 2>&1
+pruefe "  mit NEWSLETTER_FARBE=an Farbcodes" bash -c 'grep -q "$(printf "\033\[")" "$1"' _ "$WORK/update-farbe.out"
+pruefe "  Breaking rot" bash -c 'grep -q "$(printf "\033\[31m\033\[1m")    *\|$(printf "\033\[31m")" "$1" && grep "Das Mail-Format" "$1" | grep -q "$(printf "\033\[31m")"' _ "$WORK/update-farbe.out"
+pruefe "  Handgriffe gelb" bash -c 'grep "NEWSLETTER_BEISPIEL" "$1" | grep -q "$(printf "\033\[33m")"' _ "$WORK/update-farbe.out"
+pruefe "  Neues grün" bash -c 'grep "Beispieländerung" "$1" | grep -q "$(printf "\033\[32m")"' _ "$WORK/update-farbe.out"
+
+echo "== update.sh: Ausrollen bei 'update out of sequence'"
+seq_lauf() { # Befehlsteil Anzahl Datei Argumente... ; Stand sha-aaaaaaa, Datenbank geändert (Migrationsjob läuft mit)
+  local bei="$1" n="$2" aus="$3"; shift 3
+  cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+  rm -f "$STUB_DIR"/seq.*; : > "$STUB_LOG"
+  STUB_SEQ_BEI="$bei" STUB_SEQ="$n" NEWSLETTER_WARTEN=0 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" "$@" --yes > "$aus" 2>&1 </dev/null
+}
+STUB_TAG=sha-aaaaaaa seq_lauf deploy 2 "$WORK/seq.out" --redeploy; rc=$?
+pruefe "--redeploy: zweimal 'out of sequence', dritter Versuch geht durch" gleich "$rc" 0
+pruefe "  dreimal stack deploy" gleich "$(grep -c '^docker stack deploy' "$STUB_LOG")" 3
+pruefe "  sagt, dass es wiederholt" enthaelt "$WORK/seq.out" "neuer Versuch"
+STUB_TAG=sha-aaaaaaa seq_lauf update 1 "$WORK/seq-mig.out" --redeploy; rc=$?
+pruefe "--redeploy: auch der Migrationsjob wird wiederholt" gleich "$rc" 0
+STUB_TAG=sha-aaaaaaa seq_lauf deploy 99 "$WORK/seq-immer.out" --redeploy; rc=$?
+pruefe "--redeploy: bleibt es dabei, Abbruch" nicht gleich "$rc" 0
+pruefe "  sagt, was gilt und was zu tun ist" bash -c 'grep -q "bisherigen Werten" "$1" && grep -q "update.sh --redeploy" "$1"' _ "$WORK/seq-immer.out"
+pruefe "  höchstens fünf Versuche" gleich "$(grep -c '^docker stack deploy' "$STUB_LOG")" 5
+STUB_SEQ_TEXT="secret not found" STUB_TAG=sha-aaaaaaa seq_lauf deploy 99 "$WORK/seq-anders.out" --redeploy; rc=$?
+pruefe "--redeploy: anderer Fehler wird nicht wiederholt, aber erklärt" bash -c '[ "$1" != 0 ] && grep -q "secret not found" "$2" && grep -q "update.sh --redeploy" "$2" && [ "$(grep -c "^docker stack deploy" "$3")" = 1 ]' _ "$rc" "$WORK/seq-anders.out" "$STUB_LOG"
+seq_lauf deploy 99 "$WORK/seq-up.out" --tag sha-bbbbbbb --skip-backup; rc=$?
+pruefe "Update: scheitert das Ausrollen nach der Migration, nennt es --redeploy" bash -c '[ "$1" != 0 ] && grep -q "update.sh --redeploy" "$2"' _ "$rc" "$WORK/seq-up.out"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+# Dialog: die Liste steht im selben (einzigen) Bestätigungsdialog, nicht davor
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '0|\n' > "$STUB_DIR/wt.skript"
+NEWSLETTER_UI=tui SETTINGS_ROWS=16 SETTINGS_COLS=80 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup > "$WORK/update-tui.out" 2>&1 </dev/null; rc=$?
+pruefe "update im Dialog: Exit 0" gleich "$rc" 0
+pruefe "  genau ein Dialog" gleich "$(grep -c '^#[0-9]*:' "$STUB_LOG.wt")" 1
+pruefe "  der Dialog enthält die Liste (Breaking) und die Frage" bash -c 'grep -q "Das Mail-Format" "$1" && grep -q "Update ghcr.io/example/newsletter:sha-aaaaaaa -> sha-bbbbbbb" "$1"' _ "$STUB_LOG.wt"
+pruefe "  Liste blätterbar (--scrolltext), wenn sie nicht passt" enthaelt "$STUB_LOG.wt" "--scrolltext"
+pruefe "  nichts Schon-Laufendes im Dialog" nicht enthaelt "$STUB_LOG.wt" "Schon Laufendes"
+# Erstinstallation: Installationswortlaut, kein Entwickler-Changelog, kein Rückweg
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=\n' >> "$U/.env"
+PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup --yes > "$WORK/update-erst.out" 2>&1 </dev/null; rc=$?
+pruefe "Erstinstallation über update.sh: Exit 0" gleich "$rc" 0
+pruefe "  spricht von Installation" enthaelt "$WORK/update-erst.out" "Installation"
+pruefe "  kein Update-Wortlaut mit Fragezeichen-Tag" bash -c '! grep -q "Update .*:?" "$1"' _ "$WORK/update-erst.out"
+pruefe "  kein Rückweg-Wortlaut" nicht enthaelt "$WORK/update-erst.out" "kein Rückweg"
+pruefe "  keine Entwickler-Änderungsliste" nicht enthaelt "$WORK/update-erst.out" "Beispieländerung"
+pruefe "  nichts von Sicherung (es gibt noch nichts zu sichern)" nicht enthaelt "$WORK/update-erst.out" "--skip-backup"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=\n' >> "$U/.env"
+echo "NEWSLETTER_BACKUP_COMMAND=" >> "$U/.env"
+PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --yes > "$WORK/update-erst2.out" 2>&1 </dev/null; rc=$?
+pruefe "Erstinstallation ohne Backup-Befehl (wie aus setup.sh): Exit 0" gleich "$rc" 0
+pruefe "  Hinweis passt zur neuen Datenbank" bash -c 'grep -q "Liegen in der Datenbank schon Daten, vorher sichern" "$1" && ! grep -q "von Hand gesichert vorliegen" "$1"' _ "$WORK/update-erst2.out"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb > "$WORK/update-nein.out" 2>&1 </dev/null; rc=$?
+pruefe "update ohne Eingabe und ohne --yes: bricht ab, ändert nichts" bash -c '[ "$1" != 0 ] && ! grep -q "^NEWSLETTER_IMAGE_TAG=sha-bbbbbbb" "$2"' _ "$rc" "$U/.env"
+printf 'NEWSLETTER_BACKUP_COMMAND='"'"'echo gesichert'"'"'\n' >> "$U/.env"
+PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --yes > "$WORK/update-yes.out" 2>&1 </dev/null; rc=$?
+pruefe "update --yes mit Backup-Befehl ohne Eingabe: Exit 0" gleich "$rc" 0
+pruefe "  Backup-Befehl lief" enthaelt "$WORK/update-yes.out" "gesichert"
+
+# ---------------------------------------------------------------- Bestand: ganze Adresse als Secret
+echo "== update.sh: Umstellung vom Datenbank-Adress-Secret"
+UMST=$'WERT DB_HOST db.example.test\nWERT DB_PORT 3307\nWERT DB_NAME news\nWERT DB_USER nl\nWERT DATABASE_URL_SECRET newsletter_database_url_ohne_tls\nFERTIG'
+bestand() { # .env wie vor der Umstellung: keine DB_*-Zeilen
+  grep -v '^DB_\|_SECRET=' "$WORK/env-install" > "$U/.env"
+  printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\nNEWSLETTER_IMAGE_TAG_PREVIOUS=sha-0000000\n' >> "$U/.env"
+  : > "$STUB_LOG"
+}
+up() { STUB_SECRETS="newsletter_database_url newsletter_encryption_key" PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup --yes </dev/null; }
+bestand; STUB_UMSTELLUNG="$UMST" up > "$WORK/umst.out" 2>&1; rc=$?
+pruefe "Bestand: update.sh stellt selbst um, Exit 0" gleich "$rc" 0
+for kv in DB_HOST=db.example.test DB_PORT=3307 DB_NAME=news DB_USER=nl DB_PASSWORD_SECRET=newsletter_db_password DATABASE_URL_SECRET=newsletter_database_url_ohne_tls; do
+  pruefe "  .env: $kv" wert_ist "$U/.env" "${kv%%=*}" "${kv#*=}"
+done
+pruefe "  Stack mit dem Zusatz für den Rückweg" bash -c 'grep -q "stack deploy.*stack.database-url.yaml" "$1"' _ "$STUB_LOG"
+pruefe "  Migrationsjob bekommt die neue Verbindung" bash -c 'grep -q "service update.*DB_HOST=db.example.test.*source=newsletter_db_password,target=db_password" "$1"' _ "$STUB_LOG"
+pruefe "  Einmal-Dienst wieder entfernt" bash -c 'grep -q "service rm newsletter_db_umstellung" "$1"' _ "$STUB_LOG"
+bestand; STUB_UMSTELLUNG='FEHLER die alte Adresse hat kein Passwort' up > "$WORK/umst-f.out" 2>&1; rc=$?
+pruefe "Umstellung scheitert: bricht ab" nicht gleich "$rc" 0
+pruefe "  nennt den Grund" enthaelt "$WORK/umst-f.out" "kein Passwort"
+pruefe "  kein Ausrollen, kein Migrationsjob" nicht grep -q 'stack deploy\|service update' "$STUB_LOG"
+pruefe "  .env unverändert beim Tag, ohne DB_HOST" bash -c 'grep -qx "NEWSLETTER_IMAGE_TAG=sha-aaaaaaa" "$1" && ! grep -q "^DB_HOST=." "$1"' _ "$U/.env"
+bestand; STUB_UMSTELLUNG="$UMST" STUB_MIGRATION="Failed 1 second ago" up > "$WORK/mig-f.out" 2>&1; rc=$?
+pruefe "Migration scheitert: bricht ab" nicht gleich "$rc" 0
+pruefe "  App nicht angefasst" nicht grep -q 'stack deploy' "$STUB_LOG"
+pruefe "  .env nennt wieder den laufenden Stand" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG sha-aaaaaaa
+pruefe "  und den alten Vorgänger" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG_PREVIOUS sha-0000000
+: > "$STUB_LOG"; up > "$WORK/mig-2.out" 2>&1; rc=$?
+pruefe "zweiter Lauf führt es zu Ende (ohne erneute Umstellung)" bash -c '[ "$1" = 0 ] && ! grep -q "service create" "$2" && grep -q "stack deploy" "$2"' _ "$rc" "$STUB_LOG"
+
+# ---------------------------------------------------------------- settings.sh: Datenbank und Geheimnisse
+echo "== settings.sh: Datenbank und Geheimnisse"
+sett() { PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/settings.sh" --env "$U/.env" "$@" </dev/null; }
+rm -f "$STUB_DIR"/secret.*
+: > "$STUB_LOG"
+sett --set DB_HOST=db2.example.test --set DB_PORT=3310 --set DB_NAME=news2 --set DB_USER=nl2 > "$WORK/set-db.out" 2>&1; rc=$?
+pruefe "--set Host, Port, Name, Benutzer: Exit 0" gleich "$rc" 0
+pruefe "  gespeichert" bash -c 'grep -qx DB_HOST=db2.example.test "$1" && grep -qx DB_PORT=3310 "$1" && grep -qx DB_NAME=news2 "$1" && grep -qx DB_USER=nl2 "$1"' _ "$U/.env"
+printf 'neu geheim/1\n' > "$WORK/neues-pw"
+sett --secret-file "DB_PASSWORD=$WORK/neues-pw" > "$WORK/set-pw.out" 2>&1; rc=$?
+neu_name="$(sed -n 's/^DB_PASSWORD_SECRET=//p' "$U/.env")"
+pruefe "--secret-file DB_PASSWORD: Exit 0, neues Secret in .env" bash -c '[ "$1" = 0 ] && [[ $2 == newsletter_db_password_* ]]' _ "$rc" "$neu_name"
+pruefe "  Wert im Secret" gleich "$(cat "$STUB_DIR/secret.$neu_name" 2>/dev/null)" 'neu geheim/1'
+pruefe "  Wert nie in Ausgabe, .env oder docker-Argumenten" nicht grep -q 'neu geheim' "$WORK/set-pw.out" "$U/.env" "$STUB_LOG"
+sett --secret-file "NEWSLETTER_ENCRYPTION_KEY=$WORK/enc-key-kurz" > "$WORK/set-enc.out" 2>&1; rc=$?
+pruefe "  zu kurzer Schlüssel wird abgelehnt" nicht gleich "$rc" 0
+pruefe "--set DB_PASSWORD bleibt verboten" bash -c '! "$1" "$2" --env "$3" --set DB_PASSWORD=x >/dev/null 2>&1' _ "$B" "$U/deploy/swarm/settings.sh" "$U/.env"
+
+# ---------------------------------------------------------------- Compose
+echo "== Compose-Skripte"
+for f in setup settings update admin healthcheck backup restore; do
+  pruefe "deploy/compose/$f.sh vorhanden und ausführbar" test -x "$QUELLE/deploy/compose/$f.sh"
+done
+pruefe "deploy/swarm/admin.sh und healthcheck.sh vorhanden" bash -c 'test -x "$1/deploy/swarm/admin.sh" && test -x "$1/deploy/swarm/healthcheck.sh"' _ "$QUELLE"
+pruefe "Proxy-Beispiel vorhanden" test -f "$QUELLE/deploy/proxy/nginx.conf.example"
+cat > "$BIN2/docker" <<'EOF'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "$STUB_LOG"
+case "$*" in
+  *"exec -T db"*) cat >/dev/null 2>&1 <&0 || true; echo "-- MariaDB dump (Stub)" ;;
+  "info --format"*) echo true ;;
+  "compose version"*) echo "Docker Compose version v2" ;;
+  *"ps --format"*|*"ps -q"*) echo cid ;;
+  *"inspect --format"*) echo healthy ;;
+  *"image inspect"*) exit 0 ;;
+esac
+exit 0
+EOF
+chmod +x "$BIN2/docker"
+CP="$WORK/compose"; projekt "$CP"
+cp "$QUELLE/.env.example" "$CP/.env"; chmod 600 "$CP/.env"
+printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$CP/.env"; sed -i.x '/^NEWSLETTER_IMAGE_TAG=$/d;s/^MARIADB_PASSWORD=.*/MARIADB_PASSWORD=pw1/;s/^MARIADB_ROOT_PASSWORD=.*/MARIADB_ROOT_PASSWORD=pw2/' "$CP/.env"; rm -f "$CP/.env.x"
+: > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" --keep 2 > "$WORK/backup.out" 2>&1 </dev/null; rc=$?
+pruefe "backup.sh: Exit 0" gleich "$rc" 0
+pruefe "  Datei backups/newsletter-*.sql.gz" bash -c 'ls "$1"/backups/newsletter-*.sql.gz >/dev/null' _ "$CP"
+pruefe "  Modus 600" bash -c '[ "$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")" = 600 ]' _ "$(ls "$CP"/backups/newsletter-*.sql.gz | head -1)"
+pruefe "  Inhalt gzip-lesbar" bash -c 'gzip -dc "$1" | grep -q MariaDB' _ "$(ls "$CP"/backups/newsletter-*.sql.gz | head -1)"
+pruefe "  Passwort nie als Argument an docker" bash -c '! grep -q "pw1\|pw2" "$1"' _ "$STUB_LOG"
+for i in 1 2 3; do touch -t 20200101000$i "$CP/backups/newsletter-2020010100000$i.sql.gz"; done
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" --keep 2 > /dev/null 2>&1 </dev/null
+pruefe "  --keep 2 räumt ältere weg" gleich "$(ls "$CP"/backups/newsletter-*.sql.gz | wc -l | tr -d ' ')" 2
+BK="$(ls "$CP"/backups/newsletter-*.sql.gz | tail -1)"
+: > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/restore.sh" "$BK" > "$WORK/restore.out" 2>&1 </dev/null; rc=$?
+pruefe "restore.sh ohne Bestätigung und ohne Terminal: bricht ab" nicht gleich "$rc" 0
+pruefe "  rührt die Datenbank nicht an" nicht grep -q 'exec -T db' "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/restore.sh" "$BK" --yes > "$WORK/restore2.out" 2>&1 </dev/null; rc=$?
+pruefe "restore.sh --yes: Exit 0" gleich "$rc" 0
+pruefe "  spielt in db ein" grep -q 'exec -T db' "$STUB_LOG"
+pruefe "  hält die App vorher an" grep -q 'stop app' "$STUB_LOG"
+pruefe "  und startet sie danach" grep -q 'up -d app\|start app' "$STUB_LOG"
+pruefe "  fehlende Datei: Fehler" bash -c '! PATH="$1:$PATH" "$2" "$3" "$4/gibt-es-nicht.sql.gz" --yes' _ "$BIN2" "$B" "$CP/deploy/compose/restore.sh" "$WORK"
+: > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --tag sha-bbbbbbb --dry-run > "$WORK/cupdate.out" 2>&1; rc=$?
+pruefe "compose update.sh --dry-run: Exit 0" gleich "$rc" 0
+pruefe "  .env unverändert (Tag)" wert_ist "$CP/.env" NEWSLETTER_IMAGE_TAG sha-aaaaaaa
+pruefe "  kein docker up im Trockenlauf" nicht grep -q 'up -d' "$STUB_LOG"
+: > "$STUB_LOG"
+printf 'j\n' | PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --tag sha-bbbbbbb --skip-backup > "$WORK/cupdate2.out" 2>&1; rc=$?
+pruefe "compose update.sh mit einer Bestätigung: Exit 0" gleich "$rc" 0
+pruefe "  Tag gesetzt, Vorgänger gemerkt" bash -c 'grep -qx "NEWSLETTER_IMAGE_TAG=sha-bbbbbbb" "$1" && grep -qx "NEWSLETTER_IMAGE_TAG_PREVIOUS=sha-aaaaaaa" "$1"' _ "$CP/.env"
+pruefe "  zieht das Abbild und startet" bash -c 'grep -q "pull" "$1" && grep -q "up -d" "$1"' _ "$STUB_LOG"
+pruefe "  genau eine Frage" gleich "$(grep -c '\[j/N\]' "$WORK/cupdate2.out")" 1
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --rollback --yes --skip-backup > "$WORK/crollback.out" 2>&1; rc=$?
+pruefe "compose update.sh --rollback: Exit 0, Tag zurück" bash -c '[ "$1" = 0 ] && grep -qx "NEWSLETTER_IMAGE_TAG=sha-aaaaaaa" "$2"' _ "$rc" "$CP/.env"
+: > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --tag sha-ccccccc --skip-backup --yes --no-pull > "$WORK/cnopull.out" 2>&1; rc=$?
+pruefe "compose update.sh --no-pull (lokales Abbild): Exit 0" gleich "$rc" 0
+pruefe "  zieht nicht, startet aber" bash -c '! grep -q "pull" "$1" && grep -q "up -d" "$1"' _ "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --rollback --yes --skip-backup --no-pull > /dev/null 2>&1
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/admin.sh" anlegen --email verwalter@example.test --name "Verwalter Beispiel" > "$WORK/cadmin.out" 2>&1; rc=$?
+pruefe "compose admin.sh anlegen: Exit 0" gleich "$rc" 0
+pruefe "  ruft benutzer anlegen im App-Container" grep -q 'exec.* app .*newsletter benutzer anlegen --email verwalter@example.test' "$STUB_LOG"
+pruefe "admin.sh ohne Adresse: Fehler" bash -c '! PATH="$1:$PATH" "$2" "$3" anlegen' _ "$BIN2" "$B" "$CP/deploy/compose/admin.sh"
+pruefe "compose settings.sh --check" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --check
+pruefe "compose settings.sh --set" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --set NEWSLETTER_SEND_PER_MINUTE=15
+
+# Gesundheitsprüfung mit Version gegen einen kleinen Testserver
+PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+python3 -I - "$PORT" > /dev/null 2>&1 <<'PY' &
+import http.server, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        ok = self.path in ("/health", "/ready")
+        self.send_response(200 if ok else 404); self.send_header("Content-Type", "application/json"); self.end_headers()
+        self.wfile.write(b'{"status":"ok","version":"9.8.7"}' if ok else b"{}")
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+PY
+SERVER=$!; sleep 1
+"$B" "$CP/deploy/compose/healthcheck.sh" --url "http://127.0.0.1:$PORT" > "$WORK/health.out" 2>&1; rc=$?
+pruefe "healthcheck.sh: Exit 0 bei gesunder App" gleich "$rc" 0
+pruefe "  nennt die Version" enthaelt "$WORK/health.out" "9.8.7"
+"$B" "$CP/deploy/compose/healthcheck.sh" --url "http://127.0.0.1:1" > "$WORK/health2.out" 2>&1; rc=$?
+pruefe "healthcheck.sh: Exit 1 ohne Antwort" gleich "$rc" 1
+kill "$SERVER" 2>/dev/null; wait "$SERVER" 2>/dev/null
+
+# ---------------------------------------------------------------- Einrichtung: wenige Fragen, ohne Absender
+echo "== setup.sh: Fragen"
+FQ="$WORK/fragen"; projekt "$FQ"
+cat > "$WORK/bin/docker" <<'EOF2'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "$STUB_LOG"
+case "$1 ${2:-}" in
+  "info --format") echo true ;;
+  "secret inspect") exit 1 ;;
+  "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
+  "compose version") echo v2 ;;
+esac
+exit 0
+EOF2
+rm -f "$STUB_DIR"/secret.*; : > "$STUB_LOG"
+printf 'newsletter.example.test\ndb.example.test\n\n\n\n\ndbpw\n\nj\nj\n' | NEWSLETTER_UI=zeile "$B" "$FQ/deploy/swarm/setup.sh" --no-deploy > "$WORK/fragen.out" 2>&1; rc=$?
+pruefe "Fragen im Zeilenmodus (3 Themen, Verwalter leer): Exit 0" gleich "$rc" 0
+pruefe "  fragt weder Absender noch Postausgang" nicht grep -qi 'Absendername\|Absenderadresse\|Postausgang (SMTP' "$WORK/fragen.out"
+pruefe "  Adresse bekommt https://" wert_ist "$FQ/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
+pruefe "  Datenbank-Secret mit dem Passwort" gleich "$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)" dbpw
+pruefe "  Schlüssel-Secret angelegt (32 Byte), kein SMTP-Secret" bash -c '[ "$(openssl base64 -d -A < "$1/secret.newsletter_encryption_key" | wc -c | tr -d " ")" = 32 ] && [ ! -e "$1/secret.newsletter_smtp_pass" ]' _ "$STUB_DIR"
+# Datenbank wie Todolino: Port, Name, Benutzer und Secret-Name werden abgefragt, vor dem Anlegen 'select 1'.
+cat > "$WORK/bin/docker" <<'EOF2'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "$STUB_LOG"
+case "$1 ${2:-}" in
+  "info --format") echo true ;;
+  "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
+  "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
+  "run --rm") [ -z "${STUB_DB_FEHLER:-}" ] || exit 1; printf '%s' "${MYSQL_PWD:-}" > "$STUB_DIR/mysql_pwd" ;;
+  "compose version") echo v2 ;;
+esac
+exit 0
+EOF2
+db_lauf() { # Name -> neuer Projektordner DB, Log und Secrets leer
+  DB="$WORK/db-$1"; projekt "$DB"; rm -f "$STUB_DIR"/secret.* "$STUB_DIR/mysql_pwd"; : > "$STUB_LOG"
+}
+db_setup() { "$B" "$DB/deploy/swarm/setup.sh" --yes --domain newsletter.example.test --db-host db.example.test --no-deploy "$@" </dev/null; }
+
+db_lauf fragen
+printf 'newsletter.example.test\ndb.example.test\n3307\nnl_db\nnl_user\nmein_db_secret\ndbpw\n\nj\nj\n' |
+  NEWSLETTER_UI=zeile "$B" "$DB/deploy/swarm/setup.sh" --no-deploy > "$WORK/db-fragen.out" 2>&1; rc=$?
+pruefe "Datenbank abgefragt (Port, Name, Benutzer, Secret-Name): Exit 0" gleich "$rc" 0
+for kv in DB_PORT=3307 DB_NAME=nl_db DB_USER=nl_user DB_PASSWORD_SECRET=mein_db_secret; do
+  pruefe "  .env: $kv" wert_ist "$DB/.env" "${kv%%=*}" "${kv#*=}"
+done
+pruefe "  Passwort im genannten Secret" gleich "$(cat "$STUB_DIR/secret.mein_db_secret" 2>/dev/null)" dbpw
+pruefe "  'select 1' im Wegwerf-Container mit diesen Angaben" \
+  grep -qE 'docker run --rm .*mariadb:12\.3 mariadb .*-h db\.example\.test -P 3307 -u nl_user -N -e select 1 nl_db' "$STUB_LOG"
+pruefe "  Passwort an die Prüfung über MYSQL_PWD, nie als Argument" bash -c '[ "$(cat "$1")" = dbpw ] && ! grep -q dbpw "$2"' _ "$STUB_DIR/mysql_pwd" "$STUB_LOG"
+pruefe "  Prüfung vor dem ersten Anlegen" bash -c '[ "$(grep -nm1 "^docker run" "$1" | cut -d: -f1)" -lt "$(grep -nm1 "secret create" "$1" | cut -d: -f1)" ]' _ "$STUB_LOG"
+pruefe "  meldet die Anmeldung" enthaelt "$WORK/db-fragen.out" "Anmeldung erfolgreich"
+
+db_lauf falsch
+STUB_DB_FEHLER=1 db_setup --db-password-file "$WORK/db-pw" > "$WORK/db-falsch.out" 2>&1; rc=$?
+pruefe "falsches Passwort mit --yes: bricht ab" nicht gleich "$rc" 0
+pruefe "  nennt die Ursachen und --skip-checks" bash -c 'grep -q "Anmeldung fehlgeschlagen" "$1" && grep -q -- "--skip-checks" "$1"' _ "$WORK/db-falsch.out"
+pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1" ] && ! grep -q "secret create" "$2"' _ "$DB/.env" "$STUB_LOG"
+
+db_lauf ueberspringen
+STUB_DB_FEHLER=1 db_setup --db-password-file "$WORK/db-pw" --skip-checks > "$WORK/db-skip.out" 2>&1; rc=$?
+pruefe "--skip-checks: Exit 0 ohne Prüf-Container" bash -c '[ "$1" = 0 ] && ! grep -q "^docker run" "$2"' _ "$rc" "$STUB_LOG"
+
+db_lauf trotzdem
+printf 'newsletter.example.test\ndb.example.test\n\n\n\n\ndbpw\n\nj\nn\n' |
+  STUB_DB_FEHLER=1 NEWSLETTER_UI=zeile "$B" "$DB/deploy/swarm/setup.sh" --no-deploy > "$WORK/db-nein.out" 2>&1; rc=$?
+pruefe "falsches Passwort im Dialog: 'Trotzdem fortfahren?' nein bricht ab" \
+  bash -c '[ "$1" != 0 ] && grep -q "Trotzdem fortfahren" "$2" && [ ! -e "$3" ]' _ "$rc" "$WORK/db-nein.out" "$DB/.env"
+
+db_lauf vorhanden
+STUB_SECRETS=newsletter_db_password db_setup > "$WORK/db-da.out" 2>&1; rc=$?
+pruefe "vorhandenes DB-Secret bleibt (wie Todolino): Exit 0" gleich "$rc" 0
+pruefe "  sagt es und überspringt den Anmeldetest ohne Passwort" bash -c 'grep -q "bleibt unverändert" "$1" && grep -q "Anmeldetest übersprungen" "$1" && ! grep -q "secret create newsletter_db_password" "$2"' _ "$WORK/db-da.out" "$STUB_LOG"
+
+db_lauf name
+db_setup --db-password-file "$WORK/db-pw" --db-password-secret eigenes_secret > "$WORK/db-name.out" 2>&1; rc=$?
+pruefe "--db-password-secret: Secret und .env" bash -c '[ "$1" = 0 ] && [ -e "$2/secret.eigenes_secret" ] && grep -qx DB_PASSWORD_SECRET=eigenes_secret "$3"' _ "$rc" "$STUB_DIR" "$DB/.env"
+
+pruefe "setup.sh: der Datenbank-Schritt erwähnt kein TLS" \
+  bash -c '! sed -n "/Schritt Datenbank/,/einr_verwalter/p" "$1" | grep -q TLS && grep -q "Schritt Datenbank" "$1"' _ "$QUELLE/deploy/swarm/setup.sh"
+
+# Nicht interaktiv: bisherige Optionen bleiben, --domain neu; ohne Terminal und ohne --yes bricht es ab.
+NF="$WORK/ohne-tty"; projekt "$NF"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
+"$B" "$NF/deploy/swarm/setup.sh" "$@" --no-deploy > "$WORK/ohne-tty.out" 2>&1 </dev/null; rc=$?
+pruefe "ohne Terminal und ohne --yes: bricht ab mit Hinweis" bash -c '[ "$1" != 0 ] && grep -q -- "--yes" "$2"' _ "$rc" "$WORK/ohne-tty.out"
+"$B" "$NF/deploy/swarm/setup.sh" --yes --domain newsletter.example.test --db-host db.example.test --db-password-file "$WORK/db-pw" --no-deploy > "$WORK/domain.out" 2>&1 </dev/null; rc=$?
+pruefe "--yes --domain nur mit Domain und Datenbank: Exit 0" gleich "$rc" 0
+pruefe "  https://<domain>" wert_ist "$NF/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
+
+# Compose-Einrichtung
+CS="$WORK/compose-setup"; projekt "$CS"; : > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CS/deploy/compose/setup.sh" --yes --domain newsletter.example.test --no-deploy > "$WORK/cs.out" 2>&1 </dev/null; rc=$?
+pruefe "compose setup.sh --yes: Exit 0" gleich "$rc" 0
+pruefe "  .env Modus 600" gleich "$(modus "$CS/.env" 2>/dev/null)" 600
+pruefe "  Datenbank-Passwörter erzeugt (32+ Zeichen)" bash -c '[ "$(sed -n "s/^MARIADB_PASSWORD=//p" "$1" | wc -c)" -gt 32 ] && [ "$(sed -n "s/^MARIADB_ROOT_PASSWORD=//p" "$1" | wc -c)" -gt 32 ]' _ "$CS/.env"
+pruefe "  Passwörter nie in der Ausgabe" bash -c '! grep -q "$(sed -n "s/^MARIADB_PASSWORD=//p" "$1")" "$2"' _ "$CS/.env" "$WORK/cs.out"
+pruefe "  Adresse und Schlüssel (32 Byte)" bash -c 'grep -qx "NEWSLETTER_PUBLIC_URL=https://newsletter.example.test" "$1" && [ "$(sed -n "s/^NEWSLETTER_ENCRYPTION_KEY=//p" "$1" | openssl base64 -d -A | wc -c | tr -d " ")" = 32 ]' _ "$CS/.env"
+pruefe "  compose settings.sh --check in Ordnung" "$B" "$CS/deploy/compose/settings.sh" --env "$CS/.env" --check
+pruefe "  zweiter Lauf: bricht ab, .env bleibt" bash -c 'cp "$2" "$2.k"; ! PATH="$1:$PATH" "$3" "$4" --yes --domain x.example.test --no-deploy </dev/null && cmp -s "$2" "$2.k"' _ "$BIN2" "$CS/.env" "$B" "$CS/deploy/compose/setup.sh"
+# Update einer Compose-Installation aus der Zeit vor der Mailserver-Verwaltung: Schlüssel einmal anlegen, nie ersetzen;
+# der Rückweg startet das alte Abbild ohne Migrationen, das nächste Update schaltet sie wieder ein.
+CK="$WORK/compose-schluessel"; projekt "$CK"
+grep -v '^NEWSLETTER_ENCRYPTION_KEY=' "$CP/.env" | grep -v '^NEWSLETTER_IMAGE_TAG' > "$CK/.env"; chmod 600 "$CK/.env"; echo 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa' >> "$CK/.env"
+PATH="$BIN2:$PATH" "$B" "$CK/deploy/compose/update.sh" --tag sha-bbbbbbb --dry-run > "$WORK/ck-trocken.out" 2>&1 </dev/null
+pruefe "compose update.sh --dry-run ohne Schlüssel: legt keinen an" bash -c '! grep -q "^NEWSLETTER_ENCRYPTION_KEY=" "$1"' _ "$CK/.env"
+PATH="$BIN2:$PATH" "$B" "$CK/deploy/compose/update.sh" --tag sha-bbbbbbb --skip-backup --yes > "$WORK/ck.out" 2>&1 </dev/null; rc=$?
+pruefe "compose update.sh vom alten Stand: Exit 0" gleich "$rc" 0
+pruefe "  Schlüssel angelegt (32 Byte Base64)" bash -c '[ "$(sed -n "s/^NEWSLETTER_ENCRYPTION_KEY=//p" "$1" | openssl base64 -d -A | wc -c | tr -d " ")" = 32 ]' _ "$CK/.env"
+schluessel="$(grep '^NEWSLETTER_ENCRYPTION_KEY=' "$CK/.env" || true)"
+pruefe "  Schlüssel nicht in der Ausgabe" bash -c '! grep -qF "${2#*=}" "$1"' _ "$WORK/ck.out" "$schluessel"
+PATH="$BIN2:$PATH" "$B" "$CK/deploy/compose/update.sh" --rollback --yes --skip-backup > "$WORK/ck-zurueck.out" 2>&1 </dev/null; rc=$?
+pruefe "compose Rückweg: Exit 0, Migrationen aus" bash -c '[ "$1" = 0 ] && grep -qx "NEWSLETTER_MIGRATE_ON_START=aus" "$2"' _ "$rc" "$CK/.env"
+PATH="$BIN2:$PATH" "$B" "$CK/deploy/compose/update.sh" --tag sha-ccccccc --skip-backup --yes > "$WORK/ck-vor.out" 2>&1 </dev/null; rc=$?
+pruefe "compose Update danach: Migrationen wieder an, Schlüssel unverändert" bash -c '[ "$1" = 0 ] && grep -qx "NEWSLETTER_MIGRATE_ON_START=an" "$2" && grep -qxF "$3" "$2"' _ "$rc" "$CK/.env" "$schluessel"
+CZ="$WORK/compose-start"; projekt "$CZ"; : > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CZ/deploy/compose/setup.sh" --yes --domain newsletter.example.test --tag sha-aaaaaaa --admin-email verwalter@example.test > "$WORK/cz.out" 2>&1 </dev/null; rc=$?
+pruefe "compose setup.sh mit Start und Verwalter: Exit 0" gleich "$rc" 0
+pruefe "  Tag gesetzt" wert_ist "$CZ/.env" NEWSLETTER_IMAGE_TAG sha-aaaaaaa
+pruefe "  startet mit up -d" grep -q 'up -d' "$STUB_LOG"
+pruefe "  legt den Verwalter an" grep -q 'benutzer anlegen --email verwalter@example.test --name Verwalter' "$STUB_LOG"
+pruefe "  Erstinstallation: nichts von Sicherung" nicht enthaelt "$WORK/cz.out" "--skip-backup"
+pruefe "  Erstinstallation: startet die App, ersetzt nichts" bash -c 'grep -q "App starten" "$1" && ! grep -q "Unterbrechung" "$1"' _ "$WORK/cz.out"
+CM="$WORK/compose-mailpit"; projekt "$CM"; : > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CM/deploy/compose/setup.sh" --yes --domain newsletter.example.test --smtp-host mailpit --no-deploy > "$WORK/cm.out" 2>&1 </dev/null; rc=$?
+pruefe "compose setup.sh --smtp-host: unbekannt (Postausgang steht in der Verwaltung)" bash -c '[ "$1" != 0 ] && grep -q "unbekannte Option" "$2" && [ ! -e "$3" ]' _ "$rc" "$WORK/cm.out" "$CM/.env"
+CL="$WORK/compose-zeile"; projekt "$CL"; : > "$STUB_LOG"
+printf 'newsletter.example.test\n\nj\n' | NEWSLETTER_UI=zeile PATH="$BIN2:$PATH" "$B" "$CL/deploy/compose/setup.sh" --no-deploy > "$WORK/cl.out" 2>&1; rc=$?
+pruefe "compose setup.sh Zeilenmodus: zwei Fragen, kein Postausgang" bash -c '[ "$1" = 0 ] && ! grep -q "Postausgang (SMTP" "$2"' _ "$rc" "$WORK/cl.out"
+CP2="$WORK/compose-port"; projekt "$CP2"; : > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CP2/deploy/compose/setup.sh" --port 18080 --yes --domain newsletter.example.test --tag sha-aaaaaaa > "$WORK/cp2.out" 2>&1 </dev/null; rc=$?
+pruefe "compose setup.sh --port 18080: Exit 0" gleich "$rc" 0
+pruefe "  .env hat den Port" grep -qx "NEWSLETTER_PORT=18080" "$CP2/.env"
+pruefe "  Proxy-Hinweis nennt 127.0.0.1:18080" enthaelt "$WORK/cp2.out" "127.0.0.1:18080"
+# Einrichtung im Dialog: Titel zählen Themen, Teilfragen tragen ihren Teil im Titel; Passwörter einmal
+CT="$WORK/compose-tui"; projekt "$CT"; : > "$STUB_LOG"; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
+printf '%s\n' '0|' '0|newsletter.example.test' '0|verwalter@example.test' '0|' > "$STUB_DIR/wt.skript"
+NEWSLETTER_UI=tui SETTINGS_ROWS=30 SETTINGS_COLS=100 PATH="$BIN2:$PATH" "$B" "$CT/deploy/compose/setup.sh" --no-deploy > "$WORK/ct.out" 2>&1 </dev/null; rc=$?
+pruefe "compose setup.sh im Dialog: Exit 0" gleich "$rc" 0
+pruefe "  Titel '1 von 2' und '2 von 2'" bash -c 'grep -q "1 von 2" "$1" && grep -q "2 von 2" "$1"' _ "$STUB_LOG.wt"
+pruefe "  Wortlaut: erste Person mit Zugang" enthaelt "$STUB_LOG.wt" "erste Person mit Zugang"
+pruefe "  nirgends 'Verwalter' als Rolle in den Masken" nicht enthaelt "$STUB_LOG.wt" "ersten Verwalters"
+# Einstellungen (Compose): kein Swarm-Begriff, Einzahl
+neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '%s\n' '1|' > "$STUB_DIR/wt.skript"
+SETTINGS_MODE=compose SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > /dev/null 2>&1 </dev/null
+pruefe "Compose-Einstellungen: kein 'Abbild und Stack'" nicht enthaelt "$STUB_LOG.wt" "Abbild und Stack"
+pruefe "  kein '(1 Einträge)'" nicht enthaelt "$STUB_LOG.wt" "(1 Einträge)"
 
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"

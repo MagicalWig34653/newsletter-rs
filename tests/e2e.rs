@@ -3829,3 +3829,54 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     assert_eq!(danach.kunde_von(&spaeter).await, verein);
     danach.mail_id(&spaeter, "Bitte bestätigen Sie").await;
 }
+
+/// Swarm wie Todolino: Host, Port, Name und Benutzer als Variablen, nur das Passwort aus einer Datei (Secret).
+/// Das alte URL-Secret (samt `ssl-mode=required`) darf nach der Umstellung noch eingebunden sein und stört nicht.
+#[tokio::test]
+async fn x_datenbank_aus_einzelnen_variablen() {
+    let db = testdb::fresh_url().await;
+    let url = reqwest::Url::parse(&db).unwrap();
+    let name = url.path().trim_start_matches('/').to_string();
+    let benutzer = format!("e2e_{}", free_port());
+    let passwort = "p@ss wort/1%?#:\\x";
+    let pool = sqlx::mysql::MySqlPool::connect(&db).await.unwrap();
+    for sql in [
+        format!(
+            "CREATE USER '{benutzer}'@'%' IDENTIFIED BY '{}'",
+            passwort.replace('\\', "\\\\")
+        ),
+        format!("GRANT ALL PRIVILEGES ON `{name}`.* TO '{benutzer}'@'%'"),
+    ] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let dir = std::env::temp_dir().join(format!("nl-e2e-db-{}", free_port()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("db_password"), format!("{passwort}\n")).unwrap();
+    std::fs::write(
+        dir.join("database_url"),
+        "mysql://alt:alt@127.0.0.1:1/alt?ssl-mode=required\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
+        .env_clear()
+        .env("DB_HOST", url.host_str().unwrap())
+        .env("DB_PORT", url.port().unwrap_or(3306).to_string())
+        .env("DB_NAME", &name)
+        .env("DB_USER", &benutzer)
+        .env("DB_PASSWORD_FILE", dir.join("db_password"))
+        .env("DATABASE_URL_FILE", dir.join("database_url"))
+        .arg("migrate")
+        .output()
+        .expect("migrate starten");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{text}");
+    assert!(!text.contains(passwort), "Passwort in der Ausgabe");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
