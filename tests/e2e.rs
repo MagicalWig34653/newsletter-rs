@@ -2710,6 +2710,8 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
             .env("SMTP_PORT", smtp_port)
             .env("SMTP_TLS", "none")
             .env("SMTP_FROM", "newsletter@example.test")
+            .env("NEWSLETTER_WEBSITE_KEY", "x".repeat(40))
+            .env("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheimnis")
             .env("RUST_LOG", "warn");
         c
     };
@@ -2764,6 +2766,27 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(bereit, "/ready nach der Migration nicht 200");
+    // Die Replik startete vor der Migration: Website-Schlüssel (und SMTP_*) aus der Umgebung müssen trotzdem
+    // übernommen werden, sobald das Schema steht. Ohne Signatur: 401 (ohne Übernahme wäre es 404).
+    let mut code = 0;
+    for _ in 0..100 {
+        code = http
+            .post(format!("{base}/api/website/anmelden"))
+            .header("content-type", "application/json")
+            .body("{}")
+            .send()
+            .await
+            .map(|r| r.status().as_u16())
+            .unwrap_or(0);
+        if code == 401 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(
+        code, 401,
+        "Website-Anbindung nach später Migration nicht übernommen"
+    );
     let hc = Command::new(env!("CARGO_BIN_EXE_newsletter"))
         .env_clear()
         .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
