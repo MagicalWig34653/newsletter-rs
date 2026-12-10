@@ -135,14 +135,26 @@ async fn run() -> Result<(), Fehler> {
         }
         s
     };
-    // Neuinstallation im Swarm: Die App startet vor `newsletter migrate` und läuft danach ohne Neustart weiter.
-    // Dann holt sie die Übernahme aus der Umgebung nach, sobald das Schema steht (`nachholen`, unten).
-    let spaeter = if store.schema_aktuell().await? {
+    if store.schema_aktuell().await? {
         env_uebernehmen(&cfg, &store).await?;
-        None
     } else {
-        Some(store.clone())
-    };
+        // Swarm: die Replik startet neben dem Migrationsjob. Die einmalige Übernahme aus der Umgebung
+        // (Mailserver, Website-Schlüssel) wird nachgeholt, sobald das Schema steht.
+        let (cfg, store) = (cfg.clone(), store.clone());
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                match store.schema_aktuell().await {
+                    Ok(true) => break,
+                    Ok(false) => {}
+                    Err(e) => tracing::warn!("Schema prüfen: {e}"),
+                }
+            }
+            if let Err(e) = env_uebernehmen(&cfg, &store).await {
+                tracing::error!("Übernahme aus der Umgebung nach der Migration: {e}");
+            }
+        });
+    }
     let mailer: Arc<dyn newsletter::mailer::Mailer> =
         Arc::new(SmtpMailer::new(cfg.schluessel.clone()));
     versand::spawn(
@@ -185,25 +197,12 @@ async fn run() -> Result<(), Fehler> {
     });
     let listener = tokio::net::TcpListener::bind(&cfg.listen).await?;
     tracing::info!("lausche auf {}", listener.local_addr()?);
-    let server = axum::serve(
+    axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown());
-    let nachholen = async {
-        let Some(store) = spaeter else {
-            return Ok(());
-        };
-        while !matches!(store.schema_aktuell().await, Ok(true)) {
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        }
-        env_uebernehmen(&cfg, &store).await
-    };
-    tokio::select! {
-        r = std::future::IntoFuture::into_future(server) => r?,
-        // Scheitert die Übernahme, endet das Programm wie beim Start; gelingt sie, läuft der Server weiter.
-        Err(e) = nachholen => return Err(e),
-    }
+    .with_graceful_shutdown(shutdown())
+    .await?;
     Ok(())
 }
 

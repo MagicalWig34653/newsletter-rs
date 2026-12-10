@@ -1731,79 +1731,6 @@ async fn q_assistent_import_mailchimp_mit_probelauf() {
     assert_eq!(app.contact(IMPORT_INAKTIV[0]).await.status, "unsubscribed");
 }
 
-/// Neuinstallation im Swarm: Das Programm startet vor `newsletter migrate`. Die einmalige Übernahme aus der
-/// Umgebung (hier der Website-Schlüssel) holt es nach, sobald das Schema steht, ohne Neustart.
-#[tokio::test]
-async fn y_start_vor_der_migration_holt_die_uebernahme_nach() {
-    let db = testdb::fresh_url().await;
-    let port = free_port();
-    let base = format!("http://127.0.0.1:{port}");
-    let _app = Proc(
-        Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
-            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
-            .env("DATABASE_URL", &db)
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("NEWSLETTER_PUBLIC_URL", &base)
-            .env("NEWSLETTER_MIGRATE_ON_START", "aus")
-            .env(
-                "NEWSLETTER_WEBSITE_KEY",
-                "nur-ein-testschluessel-0123456789abcdef",
-            )
-            .env("NEWSLETTER_TURNSTILE_SECRET", "nur-ein-test")
-            .env("RUST_LOG", "warn")
-            .stdout(Stdio::null())
-            .spawn()
-            .expect("Programm starten"),
-    );
-    let http = reqwest::Client::new();
-    let status = |pfad: &'static str| {
-        let (http, url) = (http.clone(), format!("{base}{pfad}"));
-        async move { http.get(url).send().await.map(|r| r.status().as_u16()).ok() }
-    };
-    for _ in 0..600 {
-        if status("/health").await == Some(200) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert_eq!(
-        status("/ready").await,
-        Some(503),
-        "ohne Schema nicht bereit"
-    );
-
-    let migration = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-        .env_clear()
-        .env("DATABASE_URL", &db)
-        .arg("migrate")
-        .output()
-        .expect("migrate starten");
-    assert!(migration.status.success(), "{migration:?}");
-
-    // Ohne Signatur 401 heißt: Der Schlüssel ist übernommen. 404 hieße: keine Website-Anbindung.
-    let mut code = 0;
-    for _ in 0..100 {
-        code = http
-            .post(format!("{base}/api/website/anmelden"))
-            .header("content-type", "application/json")
-            .body("{}")
-            .send()
-            .await
-            .unwrap()
-            .status()
-            .as_u16();
-        if code == 401 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert_eq!(
-        code, 401,
-        "Website-Schlüssel nach der Migration nicht übernommen"
-    );
-}
-
 #[tokio::test]
 async fn w_healthcheck_unterkommando() {
     // Für den Container-Healthcheck: das Abbild enthält weder Shell noch curl.
@@ -2783,6 +2710,8 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
             .env("SMTP_PORT", smtp_port)
             .env("SMTP_TLS", "none")
             .env("SMTP_FROM", "newsletter@example.test")
+            .env("NEWSLETTER_WEBSITE_KEY", "x".repeat(40))
+            .env("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheimnis")
             .env("RUST_LOG", "warn");
         c
     };
@@ -2837,6 +2766,27 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(bereit, "/ready nach der Migration nicht 200");
+    // Die Replik startete vor der Migration: Website-Schlüssel (und SMTP_*) aus der Umgebung müssen trotzdem
+    // übernommen werden, sobald das Schema steht. Ohne Signatur: 401 (ohne Übernahme wäre es 404).
+    let mut code = 0;
+    for _ in 0..100 {
+        code = http
+            .post(format!("{base}/api/website/anmelden"))
+            .header("content-type", "application/json")
+            .body("{}")
+            .send()
+            .await
+            .map(|r| r.status().as_u16())
+            .unwrap_or(0);
+        if code == 401 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(
+        code, 401,
+        "Website-Anbindung nach später Migration nicht übernommen"
+    );
     let hc = Command::new(env!("CARGO_BIN_EXE_newsletter"))
         .env_clear()
         .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
