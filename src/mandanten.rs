@@ -294,6 +294,7 @@ pub async fn anlegen(
     .execute(&mut *tx)
     .await?
     .last_insert_id();
+    crate::newsletter::newsletter_1_anlegen(&mut tx, id).await?;
     for (gruppe, beschreibung, rechte) in GRUPPEN {
         let gid =
             sqlx::query("INSERT INTO user_groups (mandant_id, name, description) VALUES (?, ?, ?)")
