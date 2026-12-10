@@ -204,7 +204,7 @@ entwurf_verwaltung() { # Betreff -> ID
 
 pruefe_rueckweg() {
   log "Prüfen auf dem alten Abbild mit migrierter Datenbank: Anmeldung, neuer Versand über die Verwaltung"
-  [[ "$(sql "SELECT MAX(version) FROM _sqlx_migrations")" == 20 ]] || fehler "Datenbank nicht migriert"
+  [[ "$(sql "SELECT MAX(version) FROM _sqlx_migrations")" == 22 ]] || fehler "Datenbank nicht migriert"
   anmelden rueck-1@example.test
   if nl campaign report "$A" >"$TMP/cli.out" 2>&1; then fehler "CLI läuft unerwartet: Anleitung anpassen"; fi
   log "Erwartet: Befehle im alten Abbild lehnen ab: $(tail -1 "$TMP/cli.out")"

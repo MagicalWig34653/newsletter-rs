@@ -605,22 +605,19 @@ fn db(e: crate::store::StoreError) -> sqlx::Error {
     }
 }
 
-/// Benutzer aus Konzept 2.3 (`crate::benutzer`): aktiv, Passkey stimmt; liefert die ID. Der Grund einer
-/// Ablehnung geht nur ins Log.
-async fn anmelden(a: &App, passkey: &str, now: DateTime<Utc>) -> Result<Option<u64>, sqlx::Error> {
+/// Benutzer aus Konzept 2.3 (`crate::benutzer`): aktiv, Passkey stimmt; liefert die ID. Dieselbe Prüfung
+/// samt Sperre wie die Anmeldung der Verwaltung; der Grund einer Ablehnung geht nur ins Log.
+async fn anmelden(a: &App, ip: &str, passkey: &str) -> Result<Option<u64>, sqlx::Error> {
     let Some(rp) = a.o.passkey.as_ref() else {
         return Ok(None);
     };
     let Ok(cred) = serde_json::from_str::<Value>(passkey) else {
         return Ok(None);
     };
-    match crate::passkey::anmeldung_pruefen(&a.o.store, rp, &cred, now).await {
+    match crate::verwaltung::passkey_anmelden(a, rp, ip, &cred).await {
         Ok(uid) => Ok(Some(uid)),
-        Err(crate::passkey::Fehler::Abgelehnt(grund)) => {
-            tracing::info!(event = "oauth.anmelden.abgelehnt", %grund);
-            Ok(None)
-        }
-        Err(crate::passkey::Fehler::Store(e)) => Err(db(e)),
+        Err(crate::verwaltung::Anmeldefehler::Store(e)) => Err(db(e)),
+        Err(_) => Ok(None),
     }
 }
 
@@ -816,7 +813,7 @@ pub(crate) async fn authorize_post(
     let get = |k: &str| p.get(k).map(String::as_str).unwrap_or_default();
     let store = &a.o.store;
     let res = async {
-        let Some(uid) = anmelden(&a, get("passkey"), now).await? else {
+        let Some(uid) = anmelden(&a, &ip, get("passkey")).await? else {
             return Ok(Err((
                 StatusCode::UNAUTHORIZED,
                 "Die Anmeldung hat nicht geklappt. Bitte noch einmal versuchen.",

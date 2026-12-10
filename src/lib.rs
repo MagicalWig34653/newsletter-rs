@@ -15,6 +15,7 @@ pub mod oauth;
 pub mod passkey;
 pub mod proxy;
 pub mod schluessel;
+pub mod sperre;
 pub mod store;
 pub mod theme;
 pub mod versand;
