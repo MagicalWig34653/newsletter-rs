@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { app, sitzungLaden, teilpfad, verweiseAbfangen } from './api.svelte';
+  import { app, nachfrage, sitzungLaden, teilpfad, verweiseAbfangen } from './api.svelte';
   import { bereichZu, sichtbar } from './navigation';
   import Anmelden from './Anmelden.svelte';
   import Einrichten from './Einrichten.svelte';
+  import Adresse from './Adresse.svelte';
+  import Bestaetigung from './Bestaetigung.svelte';
   import Shell from './Shell.svelte';
   import Laden from './Laden.svelte';
   import Uebersicht from './seiten/Uebersicht.svelte';
@@ -24,7 +26,7 @@
   const teil = $derived(teilpfad());
   const bereich = $derived(bereichZu(teil));
   const teile = $derived(teil.split('/').filter(Boolean));
-  const titel = $derived(teil === '/konto' ? 'Konto' : (bereich?.titel ?? 'Nicht gefunden'));
+  const titel = $derived(teil === '/konto' ? 'Mein Konto' : (bereich?.titel ?? 'Nicht gefunden'));
   const erlaubt = $derived(!bereich || sichtbar(bereich, (r) => app.darf(r)));
 </script>
 
@@ -32,6 +34,8 @@
 
 {#if teil === '/einrichten'}
   <Einrichten />
+{:else if teil === '/adresse'}
+  <Adresse />
 {:else if !app.geladen}
   <main class="grid min-h-screen place-items-center"><Laden /></main>
 {:else if !app.sitzung}
@@ -68,3 +72,6 @@
     {/key}
   </Shell>
 {/if}
+
+<!-- Erst bei Bedarf eingehängt: So liegt die Rückfrage über einem schon offenen Dialog. -->
+{#if nachfrage.text !== null}<Bestaetigung />{/if}

@@ -1,11 +1,13 @@
 // Browser-E2E der Verwalter-Oberfläche gegen das echte Programm, MariaDB und Mailpit.
-// Aufruf über scripts/e2e.sh (setzt BASE, MAILPIT_API und VERWALTER_LINK aus `newsletter benutzer anlegen`).
+// Aufruf über scripts/e2e.sh (setzt BASE, MAILPIT_API, VERWALTER_LINK aus `newsletter benutzer anlegen` sowie
+// DB_CONTAINER und DB_NAME, um eine Sitzung altern zu lassen).
 // Anmeldung nur per Passkey: Chromium bekommt je Seite einen virtuellen Authenticator (CDP WebAuthn), der wie
 // ein Gerät mit Fingerabdruck antwortet. Zum Schluss verbindet sich ein Assistent per OAuth und ruft ein
 // MCP-Werkzeug auf.
 // Nur Adressen unter example.test. Kein Test öffnet mailto:, tel: oder sms: (die Seiten enthalten keine).
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 
@@ -13,7 +15,16 @@ const BASE = process.env.BASE;
 const API = process.env.MAILPIT_API;
 const VERWALTER_LINK = process.env.VERWALTER_LINK;
 const FIXTURES = fileURLToPath(new URL('../tests/fixtures/mailchimp/', import.meta.url));
-assert.ok(BASE && API && VERWALTER_LINK, 'BASE, MAILPIT_API und VERWALTER_LINK fehlen');
+const { DB_CONTAINER, DB_NAME } = process.env;
+assert.ok(BASE && API && VERWALTER_LINK && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, VERWALTER_LINK, DB_CONTAINER oder DB_NAME fehlt');
+const IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+const FEHLGESCHLAGEN = 'Anmeldung fehlgeschlagen. Bitte Passkey prüfen oder einen Link per E-Mail anfordern.';
+
+/** Lässt die letzte Prüfung des Passkeys in allen Sitzungen 10 Minuten zurückliegen (statt zu warten). */
+const bestaetigungAltern = () =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', '-ptestpw', DB_NAME, '-e',
+    'UPDATE sessions SET confirmed_at = confirmed_at - INTERVAL 10 MINUTE']);
 
 const browser = await chromium.launch();
 const fehler = [];
@@ -88,11 +99,12 @@ async function geraet(p, schluessel = []) {
 // Stand, sonst fiele der Zähler zurück und der Server hielte den Schlüssel für geklont.
 let chefPasskey = [];
 
-async function passkeyEinrichten(p, l, name) {
+async function passkeyEinrichten(p, l) {
   await p.goto(l);
-  await p.getByRole('heading', { name: /^Willkommen/ }).waitFor();
-  await p.getByText('Ein Passwort gibt es nicht.').waitFor();
-  await p.getByLabel('Name für dieses Gerät').fill(name);
+  await p.getByRole('heading', { name: /^Willkommen, .+\.$/ }).waitFor();
+  await p.getByText(/Sie wurden zur Newsletter-Verwaltung von .+ eingeladen\./).waitFor();
+  await p.getByText(/Der Link gilt noch \d+ (Minuten|Stunden)\./).waitFor();
+  assert.equal(await p.locator('input').count(), 0, 'Einrichten ohne Eingabefelder');
   await p.getByRole('button', { name: 'Passkey einrichten' }).click();
   await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
   await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
@@ -100,7 +112,7 @@ async function passkeyEinrichten(p, l, name) {
 
 async function anmelden(p) {
   await p.goto(`${BASE}/verwaltung`);
-  await p.getByRole('heading', { name: 'Anmelden' }).waitFor();
+  await p.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
   assert.equal(await p.locator('input[type=password]').count(), 0, 'kein Passwortfeld');
   await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 }
@@ -118,7 +130,7 @@ async function chefSeite(opt = {}) {
 // ---------------------------------------------------------------- Erster Verwalter über den Link vom Server
 const p = await neueSeite();
 const chefGeraet = await geraet(p);
-await passkeyEinrichten(p, VERWALTER_LINK, 'Büro-PC');
+await passkeyEinrichten(p, VERWALTER_LINK);
 await h1(p, 'Übersicht');
 // Der Link gilt nur einmal.
 await p.goto(VERWALTER_LINK);
@@ -129,8 +141,19 @@ await p.goto(`${BASE}/verwaltung`);
 await h1(p, 'Übersicht');
 await p.getByRole('button', { name: 'Abmelden', exact: true }).click();
 await p.getByText('Sie sind abgemeldet.').waitFor();
+// Anmeldeseite im Rahmen von thermoctl-fleet: links das Bild, rechts das Formular; auf dem Handy nur das Formular.
+await p.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
+await p.getByText('Ein klarer Überblick.').waitFor();
+await p.getByText('Adressen bleiben auf diesem Server.').waitFor();
+await p.getByText('Geschützter Zugang').waitFor();
+const vorher = p.viewportSize();
+await p.setViewportSize({ width: 390, height: 844 });
+assert.equal(await p.getByText('Ein klarer Überblick.').isVisible(), false, 'Bildseite auf dem Handy sichtbar');
+assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), 'Anmeldeseite läuft quer');
+await p.setViewportSize(vorher);
 // „Kein Passkey zur Hand?“: Der Knopf ist sofort bedienbar, ohne Adresse sagt die Seite, was fehlt.
-await p.getByRole('button', { name: 'Kein Passkey zur Hand?' }).click();
+await p.getByText('Kein Passkey zur Hand?').waitFor();
+await p.getByRole('button', { name: 'Link per E-Mail anfordern' }).click();
 await p.getByRole('button', { name: 'Link anfordern' }).click();
 await p.getByText('Bitte Ihre E-Mail-Adresse eintragen.').waitFor();
 await p.getByLabel('E-Mail-Adresse').fill('chef@example.test');
@@ -139,7 +162,7 @@ await p.getByText('Wenn die Adresse einen Zugang hat, ist eine E-Mail mit einem 
 await p.getByRole('link', { name: 'Zurück zur Anmeldung' }).click();
 await chefGeraet.pruefung(false);
 await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
-await p.getByText('Der Vorgang wurde abgebrochen oder hat zu lange gedauert. Bitte noch einmal versuchen.').waitFor();
+await p.getByRole('alert').filter({ hasText: FEHLGESCHLAGEN }).waitFor();
 await chefGeraet.pruefung(true);
 await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 await h1(p, 'Übersicht');
@@ -154,8 +177,12 @@ assert.ok(keks?.httpOnly && keks.sameSite === 'Strict', JSON.stringify(keks));
 // ---------------------------------------------------------------- Konto: mehrere Passkeys, der letzte bleibt
 // Das Konto steht unten in der Navigation unter dem eigenen Namen.
 await p.getByRole('link', { name: 'Chef' }).first().click();
-await h1(p, 'Konto');
+await h1(p, 'Mein Konto');
 const passkeyListe = p.getByRole('list', { name: 'Ihre Passkeys' });
+// Den Namen schlägt das Gerät vor; umbenennen geht hier.
+await passkeyListe.getByRole('button', { name: /umbenennen$/ }).click();
+await p.getByRole('dialog').getByLabel('Name').fill('Büro-PC');
+await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
 await passkeyListe.getByText('Büro-PC').waitFor();
 // Eingerichtet und angemeldet: „Zuletzt benutzt“ zeigt ein Datum, nicht „noch nie“.
 await passkeyListe.getByText(/Zuletzt benutzt \d{2}\.\d{2}\.\d{4}/).waitFor();
@@ -182,7 +209,9 @@ await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
 await passkeyListe.getByText('Schlüssel am Bund').waitFor();
 // Mit dem zweiten Gerät anmelden geht.
 const mitSchluessel = await neueSeite();
-await geraet(mitSchluessel, await zweites.schluessel());
+// Nach dem Entfernen unten kennt der Server diesen Schlüssel nicht mehr (für die Sperre ganz am Ende).
+const entfernterSchluessel = await zweites.schluessel();
+await geraet(mitSchluessel, entfernterSchluessel);
 await anmelden(mitSchluessel);
 await h1(mitSchluessel, 'Übersicht');
 await mitSchluessel.context().close();
@@ -192,7 +221,23 @@ await p.getByRole('dialog').getByRole('button', { name: 'Entfernen' }).click();
 await p.getByText('Passkey „Schlüssel am Bund“ ist entfernt.').waitFor();
 await passkeyListe.getByRole('listitem').filter({ hasText: 'Büro-PC' }).getByText('Ihr einziger Passkey lässt sich nicht entfernen').waitFor();
 await zweites.weg();
-await geraet(p, chefPasskey);
+let pGeraet = await geraet(p, chefPasskey);
+
+// ---------------------------------------------------------------- Konto: angemeldete Geräte
+const iphone = await chefSeite({ userAgent: IPHONE, viewport: { width: 390, height: 844 } });
+await p.reload();
+await h1(p, 'Mein Konto');
+const geraete = p.getByRole('list', { name: 'Angemeldete Geräte' });
+await geraete.getByRole('listitem').first().getByText('Dieses Gerät').waitFor();
+await geraete.getByRole('button', { name: 'iPhone abmelden' }).click();
+await p.getByText('iPhone ist abgemeldet.').waitFor();
+await iphone.reload();
+await iphone.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
+await iphone.context().close();
+await p.getByRole('button', { name: 'Überall außer hier abmelden' }).click();
+await p.getByText('Alle anderen Geräte sind abgemeldet.').waitFor();
+await p.getByText('Sie sind nur auf diesem Gerät angemeldet.').waitFor();
+assert.equal(await geraete.getByRole('listitem').count(), 1);
 
 // ---------------------------------------------------------------- Empfänger
 await nav(p, 'Empfänger');
@@ -249,7 +294,7 @@ await p.getByText('abgemeldet', { exact: true }).first().waitFor();
 
 // Export als CSV.
 await nav(p, 'Empfänger');
-const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('link', { name: 'Als Tabelle herunterladen' }).click()]);
+const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Als Tabelle herunterladen' }).click()]);
 const csv = await (await download.createReadStream()).toArray();
 const csvText = Buffer.concat(csv).toString('utf8');
 assert.ok(csvText.startsWith('email;status;'), csvText.slice(0, 80));
@@ -416,14 +461,29 @@ await p.getByRole('button', { name: 'Benutzer einladen' }).click();
 const dlg = p.getByRole('dialog');
 await dlg.getByLabel('Name').fill('Paula Pflege');
 await dlg.getByLabel('E-Mail-Adresse').fill(pflege);
-await dlg.getByRole('button', { name: 'Einladen' }).click();
+// Länger als 5 Minuten her: Vor der Einladung fragt die Verwaltung noch einmal nach dem Passkey.
+bestaetigungAltern();
+await pGeraet.weg();
+pGeraet = await geraet(p, chefPasskey);
+const einladen = p.getByRole('button', { name: 'Einladen', exact: true });
+const nachfrage = p.getByRole('dialog', { name: 'Bitte bestätigen Sie, dass Sie es sind' });
+await einladen.click();
+await nachfrage.getByText('Sie laden eine Person ein.', { exact: false }).waitFor();
+await nachfrage.getByText('Die Bestätigung gilt 5 Minuten', { exact: false }).waitFor();
+// Abbrechen: nichts gespeichert, die Eingaben bleiben stehen.
+await nachfrage.getByRole('button', { name: 'Abbrechen' }).click();
+await p.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.').waitFor();
+assert.equal(await p.getByRole('textbox', { name: 'E-Mail-Adresse' }).inputValue(), pflege);
+await einladen.click();
+await nachfrage.getByRole('button', { name: 'Mit Passkey bestätigen' }).click();
 await p.getByText('Paula Pflege ist angelegt').waitFor();
+chefPasskey = await pGeraet.schluessel();
 await p.getByText('Einladung offen').waitFor();
 const einladung = await mail(pflege, 'Zugang');
 assert.ok(einladung.includes('48 Stunden') && einladung.includes('Passkey'), einladung);
 const pp = await neueSeite();
 await geraet(pp);
-await passkeyEinrichten(pp, link(einladung, '/verwaltung/einrichten'), 'Paulas Laptop');
+await passkeyEinrichten(pp, link(einladung, '/verwaltung/einrichten'));
 await h1(pp, 'Übersicht');
 await p.reload();
 await h1(p, 'Personen & Rechte');
@@ -435,6 +495,52 @@ assert.equal(await leiste.getByRole('link', { name: 'Personen & Rechte' }).count
 await pp.goto(`${BASE}/verwaltung/versaende`);
 await h1(pp, 'Nicht freigegeben');
 
+// Mein Konto: Name gilt sofort, die neue Anmelde-Adresse erst nach dem Klick in der Mail.
+await pp.goto(`${BASE}/verwaltung/konto`);
+await h1(pp, 'Mein Konto');
+await pp.getByRole('button', { name: 'Name ändern' }).click();
+await pp.getByRole('dialog').getByLabel('Name').fill('Paula P. Pflege');
+await pp.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+await pp.getByText('Name gespeichert.').waitFor();
+await pp.getByRole('main').getByText('Paula P. Pflege').waitFor();
+await pp.getByRole('button', { name: 'Name ändern' }).click();
+await pp.getByRole('dialog').getByLabel('Name').fill('Paula Pflege');
+await pp.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+await pp.getByRole('main').getByText('Paula Pflege', { exact: true }).waitFor();
+const paulaNeu = `verw-paula-${tag}@example.test`;
+await pp.getByRole('button', { name: 'Anmelde-Adresse ändern' }).click();
+await pp.getByRole('dialog').getByLabel('Neue E-Mail-Adresse').fill(paulaNeu);
+await pp.getByRole('dialog').getByRole('button', { name: 'Link senden' }).click();
+await pp.getByText(`Wir haben eine E-Mail an ${paulaNeu} geschickt.`, { exact: false }).waitFor();
+await pp.getByRole('main').getByText(pflege).waitFor();
+const adressLink = link(await mail(paulaNeu, 'neue Anmelde-Adresse'), '/verwaltung/adresse');
+await pp.goto(adressLink);
+await pp.getByText(paulaNeu).waitFor();
+await pp.getByRole('button', { name: 'Adresse bestätigen' }).click();
+await pp.getByRole('heading', { name: 'Adresse geändert' }).waitFor();
+await mail(pflege, 'Anmelde-Adresse wurde geändert');
+await pp.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await h1(pp, 'Übersicht');
+await pp.goto(adressLink);
+await pp.getByRole('heading', { name: 'Link nicht gültig' }).waitFor();
+
+// Auch der Download der Empfängerliste fragt nach 5 Minuten neu.
+await nav(p, 'Empfänger');
+await h1(p, 'Empfänger');
+bestaetigungAltern();
+await pGeraet.weg();
+pGeraet = await geraet(p, chefPasskey);
+await p.getByRole('button', { name: 'Als Tabelle herunterladen' }).click();
+await nachfrage.getByText('Sie laden die Empfängerliste herunter.', { exact: false }).waitFor();
+const [datei] = await Promise.all([
+  p.waitForEvent('download'),
+  nachfrage.getByRole('button', { name: 'Mit Passkey bestätigen' }).click(),
+]);
+assert.equal(datei.suggestedFilename(), 'empfaenger.csv');
+chefPasskey = await pGeraet.schluessel();
+await nav(p, 'Personen & Rechte');
+await h1(p, 'Personen & Rechte');
+
 // Am eigenen Eintrag wird „Sperren“ nicht angeboten; der Grund steht daneben.
 assert.ok(await p.getByRole('button', { name: 'Chef sperren' }).isDisabled(), 'Sperren am eigenen Eintrag');
 await p.getByText('Sperren nicht möglich: Sich selbst kann man nicht sperren.').waitFor();
@@ -443,7 +549,7 @@ await p.getByRole('button', { name: 'Paula Pflege sperren' }).click();
 await p.getByRole('dialog').getByRole('button', { name: 'Sperren' }).click();
 await p.getByText('Paula Pflege ist gesperrt und sofort abgemeldet.').waitFor();
 await pp.goto(`${BASE}/verwaltung/empfaenger`);
-await pp.getByRole('heading', { name: 'Anmelden' }).waitFor();
+await pp.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
 await pp.context().close();
 
 // Gruppen und Protokoll.
@@ -459,7 +565,7 @@ await p.getByText(`Versand freigegeben: „${betreff}“`).first().waitFor();
 assert.ok(!(await p.locator('main').innerText()).includes('(Nr.'), 'Protokoll mit internen Nummern');
 // Konto zeigt dieselben Namen der Rechte wie „Gruppen und Rechte“.
 await p.getByRole('link', { name: 'Chef', exact: true }).click();
-await h1(p, 'Konto');
+await h1(p, 'Mein Konto');
 await p.getByText('Empfänger und Übersicht ansehen').waitFor();
 await p.getByText('Personen einladen, sperren und Gruppen zuweisen').waitFor();
 
@@ -730,7 +836,7 @@ await p.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
 await p.getByText('Vera Vorstand ist angelegt').waitFor();
 const vp = await neueSeite();
 await geraet(vp);
-await passkeyEinrichten(vp, link(await mail(vorstand, 'Zugang'), '/verwaltung/einrichten'), 'Veras Laptop');
+await passkeyEinrichten(vp, link(await mail(vorstand, 'Zugang'), '/verwaltung/einrichten'));
 await h1(vp, 'Übersicht');
 assert.equal(await umschalter(vp).count(), 0, 'Umschalter trotz nur eines Kunden');
 assert.equal(await vp.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Kunden' }).count(), 0);
@@ -866,6 +972,29 @@ await oauth.context().close();
 // Abmelden.
 await p.getByRole('button', { name: 'Abmelden', exact: true }).click();
 await p.getByText('Sie sind abgemeldet.').waitFor();
+
+// ---------------------------------------------------------------- Sperre nach 5 Fehlversuchen (zuletzt, sie gilt 15 Minuten)
+// Wie ein fremdes Gerät hinter dem Proxy (scripts/e2e.sh vertraut 127.0.0.1): eigene Adresse, eigene Zählung.
+const fremd = await neueSeite({ viewport: { width: 390, height: 844 }, extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.7' } });
+await geraet(fremd, entfernterSchluessel);
+await fremd.goto(`${BASE}/verwaltung`);
+const anmeldeKnopf = fremd.getByRole('button', { name: 'Mit Passkey anmelden' });
+for (let versuch = 1; versuch <= 5; versuch++) {
+  const [antwort] = await Promise.all([
+    fremd.waitForResponse((r) => r.url().endsWith('/api/anmelden')),
+    anmeldeKnopf.click(),
+  ]);
+  assert.equal(antwort.status(), versuch < 5 ? 401 : 429, `Versuch ${versuch}`);
+  if (versuch < 5) await fremd.getByRole('alert').filter({ hasText: FEHLGESCHLAGEN }).waitFor();
+}
+await fremd.getByText(/Zu viele Versuche\. Die Anmeldung von diesem Gerät ist bis \d\d:\d\d Uhr gesperrt\./).waitFor();
+assert.ok(await fremd.getByRole('button', { name: /Mit Passkey anmelden \(gesperrt bis \d\d:\d\d Uhr\)/ }).isDisabled());
+await fremd.getByText('Der Link funktioniert auch während der Sperre.', { exact: false }).waitFor();
+await fremd.getByRole('button', { name: 'Link per E-Mail anfordern' }).click();
+await fremd.getByLabel('E-Mail-Adresse').fill(CHEF);
+await fremd.getByRole('button', { name: 'Link anfordern' }).click();
+await fremd.getByText('Wenn die Adresse einen Zugang hat', { exact: false }).waitFor();
+await fremd.context().close();
 
 await browser.close();
 assert.deepEqual(fehler, [], `Fehler in der Konsole:\n${fehler.join('\n')}`);

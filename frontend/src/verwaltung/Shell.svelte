@@ -177,7 +177,7 @@
           <ChevronRight size={14} class="hidden shrink-0 sm:inline" aria-hidden="true" />
           <span class="truncate text-foreground" aria-current="page">{app.detail}</span>
         {:else}
-          <span class="truncate">{teil === '/konto' ? 'Konto' : (aktiv?.titel ?? titel)}</span>
+          <span class="truncate">{teil === '/konto' ? 'Mein Konto' : (aktiv?.titel ?? titel)}</span>
         {/if}
       </nav>
       </div>

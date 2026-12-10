@@ -21,9 +21,15 @@ export function passkeysMoeglich(): boolean {
   return typeof window !== 'undefined' && 'PublicKeyCredential' in window && !!navigator.credentials;
 }
 
-/** Anmelden: `navigator.credentials.get()` mit den Optionen des Servers. */
+const mitBinaerId = (liste: unknown) => ((liste as Json[]) ?? []).map((c) => ({ ...c, id: zuBinaer(c.id as string) }));
+
+/** Anmelden und Bestätigen: `navigator.credentials.get()` mit den Optionen des Servers. */
 export async function passkeyHolen(o: Json): Promise<Json> {
-  const publicKey = { ...o, challenge: zuBinaer(o.challenge as string) } as unknown as PublicKeyCredentialRequestOptions;
+  const publicKey = {
+    ...o,
+    challenge: zuBinaer(o.challenge as string),
+    allowCredentials: mitBinaerId(o.allowCredentials),
+  } as unknown as PublicKeyCredentialRequestOptions;
   const c = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential;
   const r = c.response as AuthenticatorAssertionResponse;
   return {
@@ -46,7 +52,7 @@ export async function passkeyErzeugen(o: Json): Promise<Json> {
     ...o,
     challenge: zuBinaer(o.challenge as string),
     user: { ...user, id: zuBinaer(user.id as string) },
-    excludeCredentials: ((o.excludeCredentials as Json[]) ?? []).map((c) => ({ ...c, id: zuBinaer(c.id as string) })),
+    excludeCredentials: mitBinaerId(o.excludeCredentials),
   } as unknown as PublicKeyCredentialCreationOptions;
   const c = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential;
   const r = c.response as AuthenticatorAttestationResponse;

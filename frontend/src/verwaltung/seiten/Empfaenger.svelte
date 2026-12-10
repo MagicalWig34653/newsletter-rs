@@ -75,12 +75,28 @@
   }
 
   const seiten = $derived(d ? Math.max(1, Math.ceil(d.gesamt / d.pro_seite)) : 1);
+
+  let ladeAbbruch = $state<string | null>(null);
+
+  /** Die Adressen sind sensibel: erst bestätigen lassen (falls nötig), dann den Download starten. */
+  async function herunterladen() {
+    ladeAbbruch = null;
+    const r = await anfrage('GET', 'bestaetigung');
+    if (r.status !== 200) {
+      ladeAbbruch = r.status === 403 ? 'Nicht heruntergeladen, weil Sie nicht bestätigt haben.' : r.fehler;
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = `${BASIS}/api/empfaenger.csv?kunde=${app.sitzung?.mandant.id}${parameter ? `&${parameter}` : ''}`;
+    a.download = 'empfaenger.csv';
+    a.click();
+  }
 </script>
 
 <Kopf titel="Empfänger" text="Wer den Newsletter bekommt und wer nicht.">
   {#snippet aktionen()}
     {#if app.darf('kontakte.export')}
-      <Button variant="outline" href="{BASIS}/api/empfaenger.csv?kunde={app.sitzung?.mandant.id}{parameter ? `&${parameter}` : ''}" download="empfaenger.csv">
+      <Button variant="outline" onclick={herunterladen}>
         <Download size={16} aria-hidden="true" />Als Tabelle herunterladen
       </Button>
     {/if}
@@ -91,6 +107,7 @@
 </Kopf>
 
 {#if ok}<div class="mb-4"><Meldung art="ok">{ok}</Meldung></div>{/if}
+{#if ladeAbbruch}<div class="mb-4"><Meldung>{ladeAbbruch}</Meldung></div>{/if}
 
 <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
   <div class="relative flex-1">
