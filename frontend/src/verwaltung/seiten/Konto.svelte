@@ -178,24 +178,8 @@
       <div><dt class="text-muted-foreground">Angelegt</dt><dd class="m-0">{datum(s.benutzer.angelegt)}</dd></div>
     </dl>
   </section>
-  <section class="rounded-xl border p-5" aria-labelledby="rechte">
-    <h2 id="rechte" class="text-base">Rechte</h2>
-    {#if s.rechte.length === 0}
-      <p class="text-sm text-muted-foreground">Keine. Eine Person mit Zugang zu „Personen & Rechte“ kann Ihnen eine Gruppe zuweisen.</p>
-    {:else}
-      {#each nachBereich(s.rechte_namen) as [bereich, liste] (bereich)}
-        <h3 class="mt-4 mb-1 text-sm first-of-type:mt-0">{bereich}</h3>
-        <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm">
-          {#each liste as r (r.recht)}<li>{r.beschreibung}</li>{/each}
-        </ul>
-      {/each}
-    {/if}
-  </section>
-  <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="passkeys">
-    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-      <h2 id="passkeys" class="m-0 text-base">Passkeys</h2>
-      <Button variant="outline" size="sm" disabled={!moeglich} onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Passkey hinzufügen</Button>
-    </div>
+  <section class="rounded-xl border p-5" aria-labelledby="passkeys">
+    <h2 id="passkeys" class="text-base">Passkeys</h2>
     <p class="text-sm text-muted-foreground">Legen Sie am besten für ein zweites Gerät (z. B. Ihr Handy) einen weiteren Passkey an, damit Sie bei Verlust nicht ausgesperrt sind.</p>
     {#if !moeglich}<div class="mb-3"><Meldung art="warnung">Dieser Browser kann keine Passkeys anlegen. Bitte einen aktuellen Browser verwenden.</Meldung></div>{/if}
     {#if meldung}<div class="mb-3"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
@@ -229,8 +213,9 @@
         {/each}
       </ul>
     {/if}
+    <Button class="mt-3 h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" disabled={!moeglich} onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Passkey hinzufügen</Button>
   </section>
-  <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="geraete">
+  <section class="rounded-xl border p-5" aria-labelledby="geraete">
     <h2 id="geraete" class="text-base">Angemeldete Geräte</h2>
     {#if geraeteMeldung}<div class="mb-3"><Meldung art={geraeteMeldung.art}>{geraeteMeldung.text}</Meldung></div>{/if}
     {#if geraeteFehler}
@@ -260,6 +245,19 @@
       {:else}
         <p class="mt-3 mb-0 text-sm text-muted-foreground">Sie sind nur auf diesem Gerät angemeldet.</p>
       {/if}
+    {/if}
+  </section>
+  <section class="rounded-xl border p-5" aria-labelledby="rechte">
+    <h2 id="rechte" class="text-base">Rechte</h2>
+    {#if s.rechte.length === 0}
+      <p class="text-sm text-muted-foreground">Keine. Eine Person mit Zugang zu „Personen & Rechte“ kann Ihnen eine Gruppe zuweisen.</p>
+    {:else}
+      {#each nachBereich(s.rechte_namen) as [bereich, liste] (bereich)}
+        <h3 class="mt-4 mb-1 text-sm first-of-type:mt-0">{bereich}</h3>
+        <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm">
+          {#each liste as r (r.recht)}<li>{r.beschreibung}</li>{/each}
+        </ul>
+      {/each}
     {/if}
   </section>
 </div>

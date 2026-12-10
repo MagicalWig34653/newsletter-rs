@@ -184,6 +184,14 @@ await passkeyListe.getByRole('button', { name: /umbenennen$/ }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Büro-PC');
 await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
 await passkeyListe.getByText('Büro-PC').waitFor();
+// Wie Entwurf 28: Profil, Passkeys, angemeldete Geräte (die Rechte folgen danach), „Passkey hinzufügen“ groß unter der Liste.
+const kontoBreit = p.viewportSize();
+await p.setViewportSize({ width: 390, height: 844 });
+assert.deepEqual(await p.locator('section[aria-labelledby] h2').allTextContents(), ['Profil', 'Passkeys', 'Angemeldete Geräte', 'Rechte']);
+const hinzufuegen = await p.getByRole('button', { name: 'Passkey hinzufügen' }).boundingBox();
+const listenFeld = await passkeyListe.boundingBox();
+assert.ok(hinzufuegen.y > listenFeld.y + listenFeld.height && hinzufuegen.width > 250, `Passkey hinzufügen: ${JSON.stringify({ hinzufuegen, listenFeld })}`);
+await p.setViewportSize(kontoBreit);
 // Eingerichtet und angemeldet: „Zuletzt benutzt“ zeigt ein Datum, nicht „noch nie“.
 await passkeyListe.getByText(/Zuletzt benutzt \d{2}\.\d{2}\.\d{4}/).waitFor();
 // Der Hinweis steht in der Zeile des Passkeys, dort, wo sonst „Entfernen“ wäre.
