@@ -15,7 +15,7 @@ const BASE = process.env.BASE;
 const API = process.env.MAILPIT_API;
 const VERWALTER_LINK = process.env.VERWALTER_LINK;
 const FIXTURES = fileURLToPath(new URL('../tests/fixtures/mailchimp/', import.meta.url));
-const { DB_CONTAINER, DB_NAME } = process.env;
+const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, VERWALTER_LINK, DB_CONTAINER oder DB_NAME fehlt');
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
@@ -23,7 +23,7 @@ const FEHLGESCHLAGEN = 'Anmeldung fehlgeschlagen. Bitte Passkey prüfen oder ein
 
 /** Lässt die letzte Prüfung des Passkeys in allen Sitzungen 10 Minuten zurückliegen (statt zu warten). */
 const bestaetigungAltern = () =>
-  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', '-ptestpw', DB_NAME, '-e',
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
     'UPDATE sessions SET confirmed_at = confirmed_at - INTERVAL 10 MINUTE']);
 
 const browser = await chromium.launch();
