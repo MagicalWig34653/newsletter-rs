@@ -217,6 +217,16 @@ await h1(mitSchluessel, 'Übersicht');
 await mitSchluessel.context().close();
 // Entfernen (mit Rückfrage); danach ist der Büro-PC wieder der einzige.
 await p.getByRole('button', { name: 'Passkey Schlüssel am Bund entfernen' }).click();
+// Auf dem Handy endet der Titel vor dem Schließen-Kreuz.
+const rechner = p.viewportSize();
+await p.setViewportSize({ width: 390, height: 844 });
+const [titelRechts, kreuzLinks] = await p.getByRole('dialog').evaluate((d) => {
+  const titel = d.querySelector('[data-slot="dialog-title"]');
+  const kreuz = [...d.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Schließen');
+  return [titel.getBoundingClientRect().right - parseFloat(getComputedStyle(titel).paddingRight), kreuz.getBoundingClientRect().left];
+});
+assert.ok(titelRechts <= kreuzLinks, `Dialog-Titel reicht unter das Kreuz: ${titelRechts} > ${kreuzLinks}`);
+await p.setViewportSize(rechner);
 await p.getByRole('dialog').getByRole('button', { name: 'Entfernen' }).click();
 await p.getByText('Passkey „Schlüssel am Bund“ ist entfernt.').waitFor();
 await passkeyListe.getByRole('listitem').filter({ hasText: 'Büro-PC' }).getByText('Ihr einziger Passkey lässt sich nicht entfernen').waitFor();
