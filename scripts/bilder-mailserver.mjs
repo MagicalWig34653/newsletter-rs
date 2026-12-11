@@ -32,18 +32,17 @@ async function authenticator(p) {
 }
 
 /** Passkey über einen Einrichtungslink anlegen; liefert den angemeldeten Zustand. */
-async function einrichten(url, geraet) {
+async function einrichten(url) {
   const ctx = await browser.newContext();
   const s = await ctx.newPage();
   await authenticator(s);
   await s.goto(url);
-  await s.getByLabel('Name für dieses Gerät').fill(geraet);
   await s.getByRole('button', { name: 'Passkey einrichten' }).click();
   await s.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
   return ctx;
 }
 
-const chef = await einrichten(VERWALTER_LINK, PHASE === 'unlesbar' ? 'Laptop' : 'Büro-PC');
+const chef = await einrichten(VERWALTER_LINK);
 const zustand = await chef.storageState();
 const rq = chef.request;
 const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
@@ -139,7 +138,7 @@ await post('mailserver', eingabe({
 // Paula (Adresspflege) hat das Recht nicht.
 await post('benutzer', { name: 'Paula Pflege', email: PAULA, gruppen: ['Adresspflege'] });
 const einladung = (await mail(PAULA, 'Zugang')).match(/https?:\/\/\S+\/verwaltung\/einrichten\?token=[A-Za-z0-9_%-]+/)[0];
-const zustandPaula = await (await einrichten(einladung, 'Empfang')).storageState();
+const zustandPaula = await (await einrichten(einladung)).storageState();
 // Drei bestätigte Empfänger, damit der Newsletter nicht „an 0“ geht.
 const link = (text) => text.match(/https?:\/\/\S+\/bestaetigen\?token=[A-Za-z0-9_%-]+/)[0];
 for (const [i, email] of ['anna.beispiel@example.test', 'bernd.beispiel@example.test', 'carla.beispiel@example.test'].entries()) {

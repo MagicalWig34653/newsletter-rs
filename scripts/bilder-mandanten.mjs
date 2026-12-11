@@ -16,7 +16,6 @@ await cdp.send('WebAuthn.addVirtualAuthenticator', {
   options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
 });
 await p.goto(VERWALTER_LINK);
-await p.getByLabel('Name für dieses Gerät').fill('Büro-PC');
 await p.getByRole('button', { name: 'Passkey einrichten' }).click();
 await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
 
@@ -69,7 +68,6 @@ await vcdp.send('WebAuthn.addVirtualAuthenticator', {
   options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
 });
 await v.goto(await einladungslink('vera.vorstand@example.test'));
-await v.getByLabel('Name für dieses Gerät').fill('Veras Laptop');
 await v.getByRole('button', { name: 'Passkey einrichten' }).click();
 await v.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
 const veraZustand = await veraKontext.storageState();

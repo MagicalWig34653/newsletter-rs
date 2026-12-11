@@ -147,6 +147,8 @@ fn b64(v: &Value, feld: &str) -> Result<Vec<u8>, Fehler> {
 enum Zweck {
     Anmelden,
     Registrieren,
+    /// Erneute Bestätigung vor einer sensiblen Änderung (an die Person gebunden).
+    Bestaetigen,
 }
 
 impl Zweck {
@@ -154,6 +156,7 @@ impl Zweck {
         match self {
             Zweck::Anmelden => "anmelden",
             Zweck::Registrieren => "registrieren",
+            Zweck::Bestaetigen => "bestaetigen",
         }
     }
 }
@@ -359,14 +362,78 @@ pub async fn anmeldung_pruefen(
     cred: &Value,
     now: DateTime<Utc>,
 ) -> Result<u64, Fehler> {
+    pruefen(st, rp, Zweck::Anmelden, None, cred, now).await
+}
+
+/// Wie [`anmeldung_beginnen`], aber nur mit den Passkeys der angemeldeten Person.
+pub async fn bestaetigung_beginnen(
+    st: &Store,
+    rp: &Rp,
+    user_id: u64,
+    now: DateTime<Utc>,
+) -> Result<Value, StoreError> {
+    let eigene: Vec<String> =
+        sqlx::query_scalar("SELECT credential_id FROM passkeys WHERE user_id = ?")
+            .bind(user_id)
+            .fetch_all(st.pool())
+            .await?;
+    let challenge = challenge_merken(st, Zweck::Bestaetigen, Some(user_id), None, now).await?;
+    Ok(json!({
+        "challenge": challenge,
+        "rpId": rp.id,
+        "timeout": challenge_ttl().num_milliseconds(),
+        "userVerification": "required",
+        "allowCredentials": eigene.iter()
+            .map(|c| json!({"type": "public-key", "id": c}))
+            .collect::<Vec<_>>(),
+    }))
+}
+
+/// Prüft die erneute Bestätigung: Challenge und Passkey müssen zu `user_id` gehören.
+pub async fn bestaetigung_pruefen(
+    st: &Store,
+    rp: &Rp,
+    user_id: u64,
+    cred: &Value,
+    now: DateTime<Utc>,
+) -> Result<(), Fehler> {
+    pruefen(st, rp, Zweck::Bestaetigen, Some(user_id), cred, now)
+        .await
+        .map(|_| ())
+}
+
+/// Wem der Passkey gehört, den das Gerät vorgezeigt hat (für die Sperre je Konto). Ungeprüft.
+pub async fn besitzer(st: &Store, cred: &Value) -> Result<Option<u64>, StoreError> {
+    let Ok(raw) = b64(cred, "rawId").or_else(|_| b64(cred, "id")) else {
+        return Ok(None);
+    };
+    Ok(
+        sqlx::query_scalar("SELECT user_id FROM passkeys WHERE credential_id = ?")
+            .bind(B64.encode(&raw))
+            .fetch_optional(st.pool())
+            .await?,
+    )
+}
+
+/// `nur`: Challenge und Passkey müssen zu dieser Person gehören (`None`: Anmeldung, jede aktive Person).
+async fn pruefen(
+    st: &Store,
+    rp: &Rp,
+    zweck: Zweck,
+    nur: Option<u64>,
+    cred: &Value,
+    now: DateTime<Utc>,
+) -> Result<u64, Fehler> {
     let r = cred
         .get("response")
         .ok_or_else(|| Fehler::Abgelehnt("response fehlt".into()))?;
     let cd_roh = b64(r, "clientDataJSON")?;
     // Die Challenge wird in jedem Fall verbraucht, auch wenn die weitere Prüfung scheitert.
-    let eingeloest = challenge_einloesen(st, Zweck::Anmelden, &challenge_aus(&cd_roh)?, now).await;
+    let eingeloest = challenge_einloesen(st, zweck, &challenge_aus(&cd_roh)?, now).await;
     client_data(rp, &cd_roh, "webauthn.get")?;
-    eingeloest?;
+    if eingeloest?.0 != nur {
+        return nein("Challenge für einen anderen Benutzer");
+    }
     let raw_id = b64(cred, "rawId").or_else(|_| b64(cred, "id"))?;
     let cid = B64.encode(&raw_id);
     let row: Option<PasskeyZeile> = sqlx::query_as(
@@ -381,6 +448,9 @@ pub async fn anmeldung_pruefen(
     };
     if gesperrt.is_some() {
         return nein(format!("Benutzer {uid} gesperrt"));
+    }
+    if nur.is_some_and(|n| n != uid) {
+        return nein("Passkey einer anderen Person");
     }
     if let Ok(uh) = b64(r, "userHandle")
         && !uh.is_empty()

@@ -3,6 +3,7 @@
 // Mailpit lehnt Adressen unter alt.example.test ab (wie ein echter Mailserver), damit der Bericht Fehlschläge zeigt.
 // Die Stundengrenze (NEWSLETTER_SEND_PER_HOUR=12, nach 8 Mails des ersten Versands) hält einen zweiten Versand mitten im Lauf an („läuft“).
 import { chromium } from './node_modules/playwright/index.mjs';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,13 @@ const API = process.env.MAILPIT_API;
 const OUT = process.env.OUT;
 const ZIPS = process.env.ZIPS;
 const VERWALTER_LINK = process.env.VERWALTER_LINK;
+const DB_CONTAINER = process.env.DB_CONTAINER;
+const sql = (befehl) => execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', '-ptestpw', 'bilder', '-e', befehl]);
+/** Die erneute Bestätigung gilt 5 Minuten: für Testdaten wieder auffrischen, für das Bild davon altern lassen. */
+const bestaetigungFrisch = () => sql('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
+const bestaetigungAlt = () => sql('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3) - INTERVAL 10 MINUTE');
+const IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const FIXTURES = fileURLToPath(new URL('../tests/fixtures/mailchimp/', import.meta.url));
 mkdirSync(OUT, { recursive: true });
 
@@ -76,18 +84,20 @@ const daten = await browser.newContext();
 const ersteSeite = await daten.newPage();
 const chefSchluessel = await authenticator(ersteSeite);
 await ersteSeite.goto(VERWALTER_LINK);
-await ersteSeite.getByLabel('Name für dieses Gerät').fill('Büro-PC');
 await ersteSeite.getByRole('button', { name: 'Passkey einrichten' }).click();
 await ersteSeite.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
 const CHEF_PASSKEY = await chefSchluessel();
 const rq = daten.request;
 const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
 const post = async (pfad, data = {}) => {
+  bestaetigungFrisch();
   const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE } });
   if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
   return a.json();
 };
 const get = async (pfad) => (await rq.get(`${BASE}/verwaltung/api/${pfad}`)).json();
+const [erster] = (await get('konto/passkeys')).passkeys;
+await post(`konto/passkeys/${erster.id}/name`, { name: 'Büro-PC' });
 const versand = async (id) => (await get(`versaende/${id}`)).versand;
 async function bisStatus(id, ok, sek = 90) {
   for (let i = 0; i < sek * 5; i++) {
@@ -164,7 +174,6 @@ const pdaten = await browser.newContext();
 const paulaSeite = await pdaten.newPage();
 await authenticator(paulaSeite);
 await paulaSeite.goto(link(await mail(PAULA, 'Zugang'), '/verwaltung/einrichten'));
-await paulaSeite.getByLabel('Name für dieses Gerät').fill('Empfang');
 await paulaSeite.getByRole('button', { name: 'Passkey einrichten' }).click();
 await paulaSeite.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
 await paulaSeite.close();
@@ -182,6 +191,14 @@ await zweitSeite.getByText('Passkey „Sicherheitsschlüssel“ ist angelegt.').
 await zweitSeite.close();
 await ersteSeite.close();
 const zustand = await daten.storageState();
+// Ein zweites Gerät, damit „Angemeldete Geräte“ etwas zum Abmelden zeigt.
+const iphone = await browser.newContext({ userAgent: IPHONE, extraHTTPHeaders: { 'X-Forwarded-For': '198.51.100.250' } });
+const iphoneSeite = await iphone.newPage();
+await authenticator(iphoneSeite, CHEF_PASSKEY);
+await iphoneSeite.goto(`${BASE}/verwaltung`);
+await iphoneSeite.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
+await iphoneSeite.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+await iphone.close();
 // Ein Assistent meldet sich an (wie Claude beim Eintragen der Connector-URL).
 const client = await (
   await fetch(`${BASE}/oauth/register`, {
@@ -222,7 +239,7 @@ async function kontext(modus, geraet, angemeldet) {
 
 async function bild(p, name, modus, geraet, voll = true) {
   // Warten, bis keine Ladeanzeige mehr steht (kein networkidle: Schriften und Abfragen laufen nicht ewig).
-  await p.getByText('Wird geladen …').waitFor({ state: 'detached' });
+  await p.getByText('Wird geladen …').first().waitFor({ state: 'detached' });
   await p.waitForTimeout(150);
   // Ganzseitenbild von oben: sonst liegen Kopfzeile und Sprunglink mitten im Bild.
   if (voll) await p.evaluate(() => window.scrollTo(0, 0));
@@ -257,13 +274,22 @@ for (const modus of Object.keys(modi)) {
     // Anmelden ohne Passwort; abgebrochene Prüfung am Gerät (Fingerabdruck nicht erkannt).
     await authenticator(aus, CHEF_PASSKEY, false);
     await aus.goto(`${BASE}/verwaltung`);
-    await aus.getByRole('heading', { name: 'Anmelden' }).waitFor();
+    await aus.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
     await bild(aus, 'anmelden', modus, geraet);
     await aus.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
-    await aus.getByText('Der Vorgang wurde abgebrochen').waitFor();
-    await bild(aus, 'anmelden-abgebrochen', modus, geraet);
-    await aus.getByRole('button', { name: 'Kein Passkey zur Hand?' }).click();
-    await aus.getByRole('heading', { name: 'Kein Passkey zur Hand' }).waitFor();
+    await aus.getByText('Anmeldung fehlgeschlagen.').waitFor();
+    await bild(aus, 'anmelden-fehlgeschlagen', modus, geraet);
+    // Sperre: die Antwort des Servers nach fünf Fehlversuchen, hier eingespielt statt fünfmal ausgelöst.
+    await aus.route('**/verwaltung/api/passkey/optionen', (r) =>
+      r.fulfill({ status: 429, json: { fehler: 'gesperrt', gesperrt_bis: new Date(Date.now() + 15 * 60_000).toISOString(), konto: false } }),
+    );
+    await aus.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
+    await aus.getByText('Zu viele Versuche.').waitFor();
+    await bild(aus, 'anmelden-gesperrt', modus, geraet);
+    await aus.unroute('**/verwaltung/api/passkey/optionen');
+    await aus.reload();
+    await aus.getByRole('button', { name: 'Link per E-Mail anfordern' }).click();
+    await aus.getByRole('heading', { name: 'Kein Passkey zur Hand?' }).waitFor();
     await bild(aus, 'kein-passkey', modus, geraet);
     // Ohne Adresse abgeschickt: Die Seite sagt, was fehlt.
     await aus.getByRole('button', { name: 'Link anfordern' }).click();
@@ -393,6 +419,25 @@ for (const modus of Object.keys(modi)) {
     await p.getByRole('dialog').waitFor();
     await bild(p, 'passkey-entfernen', modus, geraet, false);
     await p.keyboard.press('Escape');
+    await p.getByRole('button', { name: 'Name ändern' }).click();
+    await p.getByRole('dialog').waitFor();
+    await bild(p, 'konto-name', modus, geraet, false);
+    await p.keyboard.press('Escape');
+    // Erneute Bestätigung vor einer sensiblen Änderung: über dem offenen Einladen-Dialog, dann abgebrochen.
+    await geh(p, '/personen', 'Personen & Rechte');
+    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('dialog').getByLabel('Name').fill('Nora Neu');
+    await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('nora.neu@example.test');
+    bestaetigungAlt();
+    await p.getByRole('button', { name: 'Einladen', exact: true }).click();
+    const nachfrage = p.getByRole('dialog', { name: 'Bitte bestätigen Sie, dass Sie es sind' });
+    await nachfrage.waitFor();
+    await bild(p, 'bestaetigen', modus, geraet, false);
+    await nachfrage.getByRole('button', { name: 'Abbrechen' }).click();
+    await p.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.').waitFor();
+    await bild(p, 'bestaetigen-abgebrochen', modus, geraet, false);
+    await p.keyboard.press('Escape');
+    bestaetigungFrisch();
     if (geraet === 'handy') {
       await p.getByRole('button', { name: 'Navigation öffnen' }).click();
       await p.getByRole('navigation', { name: 'Hauptnavigation' }).waitFor();
@@ -407,6 +452,20 @@ for (const modus of Object.keys(modi)) {
     await bild(pp, 'adresspflege-uebersicht', modus, geraet);
     await geh(pp, '/versaende', 'Nicht freigegeben');
     await bild(pp, 'nicht-freigegeben', modus, geraet);
+    // Neue Anmelde-Adresse: Mail anfordern, Link öffnen (nicht bestätigen, Paula bleibt wie sie ist).
+    const neueAdresse = `paula.${modus}.${geraet}@example.test`;
+    await geh(pp, '/konto', 'Mein Konto');
+    bestaetigungFrisch();
+    await pp.getByRole('button', { name: 'Anmelde-Adresse ändern' }).click();
+    await pp.getByRole('dialog').getByLabel('Neue E-Mail-Adresse').fill(neueAdresse);
+    await pp.getByRole('dialog').getByRole('button', { name: 'Link senden' }).click();
+    await pp.getByText(`Wir haben eine E-Mail an ${neueAdresse} geschickt.`, { exact: false }).waitFor();
+    await bild(pp, 'konto-adresse-gesendet', modus, geraet);
+    const adressLink = link(await mail(neueAdresse, 'neue Anmelde-Adresse'), '/verwaltung/adresse');
+    await pp.goto(adressLink);
+    await pp.getByRole('button', { name: 'Adresse bestätigen' }).waitFor();
+    await bild(pp, 'anmeldeadresse-bestaetigen', modus, geraet);
+    await geh(pp, '/', 'Übersicht');
     if (geraet === 'handy') {
       await pp.getByRole('button', { name: 'Navigation öffnen' }).click();
       await pp.getByRole('navigation', { name: 'Hauptnavigation' }).waitFor();
@@ -457,7 +516,6 @@ for (const modus of Object.keys(modi)) {
     await authenticator(p);
     await p.goto(einladung);
     await p.getByRole('heading', { name: `Willkommen, ${name}` }).waitFor();
-    await p.getByLabel('Name für dieses Gerät').fill(geraet === 'handy' ? 'iPhone' : 'Büro-PC');
     await p.getByRole('button', { name: 'Passkey einrichten' }).click();
     await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
     await bild(p, 'einrichten-erfolg', modus, geraet);

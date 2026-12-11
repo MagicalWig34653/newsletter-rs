@@ -481,6 +481,44 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 5. **Rückweg:** Der einfache Rückweg gilt nur bis zum zweiten Newsletter (Warnung beim Anlegen), danach nur über die
    Sicherung. Die Sperre baut Stufe D (Eintrag vom 11.12.).
 
+## 2026-12-10 – Anmeldung im Aussehen von thermoctl-fleet (Karte 601B1325)
+
+- **Entscheidung (Lino, 10.12.):** Nur das Aussehen von Fleet, der Passkey bleibt der einzige Weg. Kein Passwort,
+  kein TOTP.
+- **Grund:** Ergänzt „Anmeldung nur per Passkey“ vom 4.12.; ein zweiter Weg wäre ein zweites Angriffsziel.
+- **Entscheidung:** Sperre mit den Werten von Fleet: je Adresse 5 Fehlversuche in 15 Minuten → 15 Minuten, je Konto 50
+  in 24 Stunden → 60 Minuten mit Mail an die Verwaltung. Gezählt wird im Speicher des Programms (eine Replik, ein
+  Neustart hebt Sperren auf). Der Link per E-Mail geht auch während der Sperre.
+- **Grund:** Gleiches Verhalten in beiden Systemen; niemand wird endgültig ausgesperrt.
+- **Entscheidung:** Jeder gescheiterte Versuch zeigt denselben Satz („Anmeldung fehlgeschlagen. Bitte Passkey prüfen
+  oder einen Link per E-Mail anfordern.“), auch ein Abbruch im Dialog des Geräts.
+- **Grund:** Von außen nicht erkennbar, ob es ein Konto gibt; der nächste Schritt ist immer derselbe.
+- **Entscheidung:** Die erneute Bestätigung gilt 5 Minuten, eine frische Anmeldung zählt dazu. Sie ist nötig für
+  Personen, Gruppen, Rechte, Einstellungen, Mailserver, eigene Passkeys, die eigene Anmelde-Adresse und den Download
+  der Empfängerliste; nicht für das Schreiben und Senden von Newslettern (dafür gibt es die Test-Mail mit Code).
+- **Grund:** Das sind die Wege, auf denen eine offene Sitzung dauerhaft Zugang oder alle Adressen hergibt.
+- **Entscheidung:** Die Geräteliste nennt nur die Art des Geräts (Mac, iPhone, Windows-PC …) und die letzte Nutzung,
+  keine IP-Adresse und keine Browser-Kennung. Fleet (Karte DE463E28) hat noch keine solche Liste; dort ist der Stand
+  als Kommentar hinterlegt.
+- **Grund:** Reicht zum Wiedererkennen, speichert nichts Zusätzliches über die Person.
+- **Entscheidung:** Eine neue Anmelde-Adresse gilt erst nach dem Klick in der Mail an die neue Adresse (60 Minuten),
+  bis dahin gilt die alte.
+- **Grund:** Wie beim Adresswechsel eines Empfängers; ein Tippfehler sperrt niemanden aus.
+- **Entscheidung:** Beim Einrichten über den Link fragt die Seite keinen Gerätenamen mehr ab; der Passkey heißt nach
+  der Art des Geräts und lässt sich unter „Mein Konto“ umbenennen.
+- **Grund:** Ein Schritt weniger bis zur ersten Anmeldung.
+- **Entscheidung:** Migration 0023 (0021 und 0022 hat main inzwischen belegt).
+- **Grund:** Beide Zweige liefen gleichzeitig; beim Zusammenführen am 11.12. umnummeriert.
+
+## 2026-12-11 – Anmeldeseite ohne Zeilen, Kunden-Umschalter mit Pfeilabstand (Karten 601B1325, 6C8D35D0)
+
+- **Entscheidung (Lino, 11.12.):** Auf der Anmeldeseite entfallen „Ein guter Eindruck.“ und „Ein klarer Überblick.“;
+  „Ihre Newsletter.“ bleibt.
+- **Entscheidung:** Der Kunden-Umschalter in der Seitenleiste nutzt den eigenen Pfeil (`feld-auswahl`) wie die übrigen
+  Auswahlfelder, der Systempfeil saß zu nah am Rand. Das Browser-E2E prüft beides.
+- **Grund:** Eine Lösung für Auswahlfelder statt einer zweiten; mit dem Zusammenführen von PR #34 liegt die Migration
+  der Anmeldung als 0023 vor (0021, 0022 belegt von main).
+
 ## 2026-12-11 – Stufe E: Rechte je Newsletter (Karte 439689C7)
 
 - **Entscheidung:** Eine zentrale Prüfung (`src/rechte.rs`) liefert je Person und Kunde einen `Zugriff` und je Recht einen

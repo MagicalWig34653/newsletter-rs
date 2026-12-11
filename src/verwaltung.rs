@@ -18,7 +18,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use base64::Engine;
-use chrono::NaiveDateTime;
+use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::Row;
@@ -64,6 +64,29 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route(
             "/verwaltung/api/konto/passkeys/{id}/entfernen",
             post(konto_passkey_entfernen),
+        )
+        .route("/verwaltung/api/konto/sitzungen", get(konto_sitzungen))
+        .route(
+            "/verwaltung/api/konto/sitzungen/andere-abmelden",
+            post(konto_andere_abmelden),
+        )
+        .route(
+            "/verwaltung/api/konto/sitzungen/{id}/abmelden",
+            post(konto_sitzung_abmelden),
+        )
+        .route("/verwaltung/api/konto/name", post(konto_name))
+        .route("/verwaltung/api/konto/adresse", post(konto_adresse))
+        .route(
+            "/verwaltung/api/adresse",
+            get(adresse_pruefen).post(adresse_bestaetigen),
+        )
+        .route(
+            "/verwaltung/api/bestaetigung",
+            get(bestaetigung_stand).post(bestaetigen),
+        )
+        .route(
+            "/verwaltung/api/bestaetigung/optionen",
+            post(bestaetigung_optionen),
         )
         .route("/verwaltung/api/uebersicht", get(uebersicht))
         .route(
@@ -311,6 +334,36 @@ macro_rules! tor {
     };
 }
 
+/// Sensible Änderungen (Entwurf 27): nur, wenn der Passkey in den letzten 5 Minuten geprüft wurde. `text`
+/// sagt der Person, wofür sie bestätigen soll.
+fn bestaetigt(a: &App, s: &Sitzung, text: &str) -> Result<(), Response> {
+    if benutzer::frisch_bestaetigt(s, (a.o.clock)()) {
+        return Ok(());
+    }
+    Err(api(
+        StatusCode::FORBIDDEN,
+        json!({"fehler": "bestaetigung", "text": text}),
+    ))
+}
+
+macro_rules! bestaetigt {
+    ($a:expr, $s:expr, $was:literal) => {
+        if let Err(r) = bestaetigt(
+            &$a,
+            &$s,
+            concat!(
+                $was,
+                " Das ist eine sensible Änderung. Danach wird sie gespeichert."
+            ),
+        ) {
+            return r;
+        }
+    };
+}
+
+const BESTAETIGUNG_EXPORT: &str =
+    "Sie laden die Empfängerliste herunter. Das sind sensible Daten. Danach startet der Download.";
+
 /// Liest den JSON-Körper; fehlende Felder bekommen Standardwerte.
 fn koerper<T: serde::de::DeserializeOwned + Default>(b: &Bytes) -> Result<T, Response> {
     if b.is_empty() {
@@ -403,7 +456,113 @@ async fn sitzung(State(a): St, h: HeaderMap) -> Response {
 }
 
 /// Gleiche Antwort für jede gescheiterte Anmeldung; der Grund steht nur im Log.
-const ABGELEHNT: &str = "Die Anmeldung hat nicht geklappt. Bitte noch einmal versuchen.";
+pub(crate) const ABGELEHNT: &str =
+    "Anmeldung fehlgeschlagen. Bitte Passkey prüfen oder einen Link per E-Mail anfordern.";
+
+pub(crate) enum Anmeldefehler {
+    Abgelehnt,
+    /// Nach zu vielen Fehlversuchen; `konto`: gesperrt ist das Konto, nicht die Adresse.
+    Gesperrt {
+        bis: DateTime<Utc>,
+        konto: bool,
+    },
+    Store(StoreError),
+}
+
+fn adress_schluessel(ip: &str) -> String {
+    format!("adresse:{}", limit_key(ip))
+}
+
+/// Anmeldung per Passkey mit Sperre nach Fehlversuchen; für die Verwaltung und die OAuth-Anmeldung.
+pub(crate) async fn passkey_anmelden(
+    a: &App,
+    rp: &crate::passkey::Rp,
+    ip: &str,
+    cred: &Value,
+) -> Result<u64, Anmeldefehler> {
+    let now = (a.o.clock)();
+    let adresse = adress_schluessel(ip);
+    if let Some(bis) = a.sperren.gesperrt_bis(&adresse, now) {
+        return Err(Anmeldefehler::Gesperrt { bis, konto: false });
+    }
+    let besitzer = crate::passkey::besitzer(&a.o.store, cred)
+        .await
+        .map_err(Anmeldefehler::Store)?;
+    let konto = besitzer.map(|id| (id, format!("konto:{id}")));
+    if let Some((_, k)) = &konto
+        && let Some(bis) = a.sperren.gesperrt_bis(k, now)
+    {
+        return Err(Anmeldefehler::Gesperrt { bis, konto: true });
+    }
+    match crate::passkey::anmeldung_pruefen(&a.o.store, rp, cred, now).await {
+        Ok(uid) => Ok(uid),
+        Err(crate::passkey::Fehler::Store(e)) => Err(Anmeldefehler::Store(e)),
+        Err(crate::passkey::Fehler::Abgelehnt(grund)) => {
+            tracing::info!(event = "anmelden.abgelehnt", %grund);
+            let adresse_zu = a.sperren.fehlversuch(&adresse, crate::sperre::ADRESSE, now);
+            if let Some((id, k)) = &konto
+                && let Some(bis) = a.sperren.fehlversuch(k, crate::sperre::KONTO, now)
+            {
+                konto_sperre_melden(a, *id).await;
+                return Err(Anmeldefehler::Gesperrt { bis, konto: true });
+            }
+            match adresse_zu {
+                Some(bis) => Err(Anmeldefehler::Gesperrt { bis, konto: false }),
+                None => Err(Anmeldefehler::Abgelehnt),
+            }
+        }
+    }
+}
+
+/// Sagt allen, die Benutzer verwalten, dass ein Konto nach vielen Fehlversuchen gesperrt ist.
+async fn konto_sperre_melden(a: &App, user_id: u64) {
+    tracing::warn!(event = "anmelden.konto_gesperrt", user_id);
+    let melden = async {
+        let m = benutzer::konto_mandant(a.o.store.pool(), user_id).await?;
+        let st = a.o.store.fuer(m);
+        let wer = benutzer::benutzer(&st, user_id).await?.name;
+        let mut an = Vec::new();
+        for id in benutzer::verwalter_ids(&st).await? {
+            an.push(benutzer::benutzer(&st, id).await?.email);
+        }
+        Ok::<_, StoreError>((wer, an))
+    };
+    let (wer, an) = match melden.await {
+        Ok(x) => x,
+        Err(e) => return tracing::error!("Meldung zur Kontosperre: {e}"),
+    };
+    let Some(ms) = konto_mailserver(a, user_id).await else {
+        return;
+    };
+    for to in an {
+        let sender = &ms.absender_name;
+        let mail = crate::mailer::Mail {
+            to,
+            subject: format!("Anmeldung gesperrt: {wer} ({sender})"),
+            body: format!(
+                "Guten Tag,\n\nfür den Zugang von {wer} zur Newsletter-Verwaltung gab es sehr viele \
+                 gescheiterte Anmeldungen. Die Anmeldung ist deshalb für 60 Minuten gesperrt.\n\n\
+                 Die Sperre endet von selbst. Wenn {wer} dringend hinein muss, hilft „Link per E-Mail \
+                 anfordern“ auf der Anmeldeseite. Ist ein Gerät verloren gegangen, sperren Sie den Zugang \
+                 in der Verwaltung.\n\nFreundliche Grüße\n{sender}\n"
+            ),
+            headers: vec![],
+            html: None,
+        };
+        a.outbox.send("Meldung Kontosperre", ms.clone(), mail);
+    }
+}
+
+fn gesperrt(bis: DateTime<Utc>, konto: bool) -> Response {
+    api(
+        StatusCode::TOO_MANY_REQUESTS,
+        json!({
+            "fehler": "Zu viele Versuche. Die Anmeldung ist vorübergehend gesperrt.",
+            "gesperrt_bis": bis.to_rfc3339_opts(SecondsFormat::Secs, true),
+            "konto": konto,
+        }),
+    )
+}
 
 /// Passkey-Einstellungen oder `503`, wenn die öffentliche Adresse keine RP-ID hergibt.
 fn rp(a: &App) -> Result<&crate::passkey::Rp, Response> {
@@ -455,12 +614,21 @@ macro_rules! anmeldetor {
 }
 
 /// Neue Sitzung samt Cookie als Antwort.
-async fn mit_sitzung(a: &App, uid: u64, ip: &str) -> Response {
+async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
     let now = (a.o.clock)();
     let (token, _) = match benutzer::sitzung_anlegen(&a.o.store, uid, ip, now).await {
         Ok(t) => t,
         Err(e) => return failure("Sitzung anlegen", e),
     };
+    let kennung = h
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if let Err(e) =
+        benutzer::sitzung_geraet(&a.o.store, &token, benutzer::geraet_aus(kennung)).await
+    {
+        return failure("Gerät der Sitzung merken", e);
+    }
     let s = match benutzer::sitzung(&a.o.store, &token, now).await {
         Ok(Some(s)) => s,
         Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
@@ -485,7 +653,13 @@ async fn passkey_optionen(
     h: HeaderMap,
 ) -> Response {
     let rp = rp!(a);
-    let _ip = anmeldetor!(a, peer, h, "anmelden-optionen");
+    let ip = anmeldetor!(a, peer, h, "anmelden-optionen");
+    if let Some(bis) = a
+        .sperren
+        .gesperrt_bis(&adress_schluessel(&ip), (a.o.clock)())
+    {
+        return gesperrt(bis, false);
+    }
     match crate::passkey::anmeldung_beginnen(&a.o.store, rp, (a.o.clock)()).await {
         Ok(o) => ok(o),
         Err(e) => failure("Passkey-Anmeldung beginnen", e),
@@ -507,13 +681,11 @@ async fn anmelden(
     let rp = rp!(a);
     let ip = anmeldetor!(a, peer, h, "anmelden");
     let b: Anmeldung = koerper!(body);
-    match crate::passkey::anmeldung_pruefen(&a.o.store, rp, &b.credential, (a.o.clock)()).await {
-        Ok(uid) => mit_sitzung(&a, uid, &ip).await,
-        Err(crate::passkey::Fehler::Abgelehnt(grund)) => {
-            tracing::info!(event = "verwaltung.anmelden.abgelehnt", %grund);
-            fehler(StatusCode::UNAUTHORIZED, ABGELEHNT)
-        }
-        Err(crate::passkey::Fehler::Store(e)) => failure("Passkey prüfen", e),
+    match passkey_anmelden(&a, rp, &ip, &b.credential).await {
+        Ok(uid) => mit_sitzung(&a, uid, &ip, &h).await,
+        Err(Anmeldefehler::Abgelehnt) => fehler(StatusCode::UNAUTHORIZED, ABGELEHNT),
+        Err(Anmeldefehler::Gesperrt { bis, konto }) => gesperrt(bis, konto),
+        Err(Anmeldefehler::Store(e)) => failure("Passkey prüfen", e),
     }
 }
 
@@ -650,16 +822,28 @@ fn link_ungueltig(e: StoreError) -> Response {
 
 /// Prüft einen Einrichtungslink (ohne ihn zu verbrauchen) und nennt, für wen er ist.
 async fn einrichten_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
-    match benutzer::link_pruefen(&a.o.store, &q.token, (a.o.clock)()).await {
-        Ok((_, u)) => ok(json!({
-            "ergebnis": "gueltig",
-            "name": u.name,
-            "email": u.email,
-            "eingerichtet": u.eingerichtet,
-            "passkeys": a.o.passkey.is_some(),
-        })),
-        Err(e) => link_ungueltig(e),
-    }
+    let now = (a.o.clock)();
+    let (lid, u) = match benutzer::link_pruefen(&a.o.store, &q.token, now).await {
+        Ok(x) => x,
+        Err(e) => return link_ungueltig(e),
+    };
+    let ende = match benutzer::link_ende(&a.o.store, lid).await {
+        Ok(t) => t,
+        Err(e) => return failure("Link lesen", e),
+    };
+    let mandant = benutzer::konto_mandant(a.o.store.pool(), u.id)
+        .await
+        .unwrap_or(MANDANT);
+    ok(json!({
+        "ergebnis": "gueltig",
+        "name": u.name,
+        "email": u.email,
+        "eingerichtet": u.eingerichtet,
+        "passkeys": a.o.passkey.is_some(),
+        "absender": a.absender_name(mandant).await,
+        // Aufgerundet: „noch 1 Minute“, solange der Link gilt.
+        "noch_minuten": ((ende - millis(now)).num_seconds() + 59) / 60,
+    }))
 }
 
 #[derive(Deserialize, Default)]
@@ -725,7 +909,7 @@ async fn einrichten(
         Err(crate::passkey::Fehler::Store(e)) => return failure("Passkey prüfen", e),
     };
     match benutzer::einrichten(&a.o.store, &b.token, &neu, &b.name, now).await {
-        Ok(uid) => mit_sitzung(&a, uid, &ip).await,
+        Ok(uid) => mit_sitzung(&a, uid, &ip, &h).await,
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => link_ungueltig(e),
     }
@@ -743,6 +927,7 @@ async fn konto_passkeys(State(a): St, h: HeaderMap) -> Response {
 
 async fn konto_passkey_optionen(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, true, None);
+    bestaetigt!(a, s, "Sie fügen einen Passkey hinzu.");
     let rp = rp!(a);
     match crate::passkey::registrierung_beginnen(&a.o.store, rp, s.benutzer.id, None, (a.o.clock)())
         .await
@@ -761,6 +946,7 @@ struct NeuerPasskey {
 
 async fn konto_passkey_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, None);
+    bestaetigt!(a, s, "Sie fügen einen Passkey hinzu.");
     let rp = rp!(a);
     let b: NeuerPasskey = koerper!(body);
     let now = (a.o.clock)();
@@ -814,9 +1000,196 @@ async fn konto_passkey_name(
 
 async fn konto_passkey_entfernen(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, None);
+    bestaetigt!(a, s, "Sie entfernen einen Passkey.");
     match crate::passkey::entfernen(&a.o.store, s.benutzer.id, id, (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "entfernt"})),
         Err(e) => store_fehler("Passkey entfernen", e),
+    }
+}
+
+// ---------------------------------------------------------------- Konto: Name, Anmelde-Adresse, Geräte
+
+async fn konto_name(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, None);
+    let b: NurName = koerper!(body);
+    match benutzer::name_setzen(&a.o.store, s.benutzer.id, &b.name, (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => store_fehler("Namen speichern", e),
+    }
+}
+
+/// Neue Anmelde-Adresse vormerken; sie gilt erst nach dem Klick auf den Link an sie. Antwortet auch bei
+/// vergebener Adresse „gesendet“.
+async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, None);
+    bestaetigt!(a, s, "Sie ändern Ihre Anmelde-Adresse.");
+    let b: NurEmail = koerper!(body);
+    let Some(email) = crate::web::normalize_email(&b.email) else {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Bitte eine gültige E-Mail-Adresse eingeben.",
+        );
+    };
+    let now = (a.o.clock)();
+    let Some(ms) = konto_mailserver(&a, s.benutzer.id).await else {
+        return kein_mailserver();
+    };
+    if !a.allow_n(
+        &format!("anmeldeadresse:{}", s.benutzer.id),
+        5,
+        chrono::Duration::hours(1),
+        now,
+    ) {
+        return fehler(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Zu viele Versuche. Bitte in einer Stunde noch einmal versuchen.",
+        );
+    }
+    match benutzer::adresswechsel_anfordern(&a.o.store, s.benutzer.id, &email, now).await {
+        Ok(Some(token)) => {
+            let link = links::anmeldeadresse_link(&a.o.public_url, &token);
+            let (name, sender) = (&s.benutzer.name, ms.absender_name.clone());
+            let mail = crate::mailer::Mail {
+                to: email,
+                subject: format!("Bitte bestätigen: Ihre neue Anmelde-Adresse ({sender})"),
+                body: format!(
+                    "Guten Tag {name},\n\nfür Ihren Zugang zur Newsletter-Verwaltung soll künftig diese \
+                     Adresse gelten. Bitte bestätigen Sie das über diesen Link:\n{link}\n\n\
+                     Der Link ist 60 Minuten gültig und nur einmal verwendbar. Bis dahin bleibt alles beim \
+                     Alten. Wenn Sie nichts geändert haben, können Sie diese E-Mail ignorieren.\n\n\
+                     Freundliche Grüße\n{sender}\n"
+                ),
+                headers: vec![],
+                html: None,
+            };
+            a.outbox.send("Mail zur neuen Anmelde-Adresse", ms, mail);
+        }
+        Ok(None) => {}
+        Err(StoreError::State(t)) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => return store_fehler("Anmelde-Adresse vormerken", e),
+    }
+    ok(json!({"ergebnis": "gesendet"}))
+}
+
+/// Zeigt, welche Adresse der Link bestätigt (ändert nichts: Mail-Scanner öffnen Links).
+async fn adresse_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
+    match benutzer::adresswechsel_pruefen(&a.o.store, &q.token, (a.o.clock)()).await {
+        Ok(email) => ok(json!({"email": email})),
+        Err(e) => link_ungueltig(e),
+    }
+}
+
+async fn adresse_bestaetigen(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let _ip = anmeldetor!(a, peer, h, "anmeldeadresse");
+    let b: Einrichtung = koerper!(body);
+    let (uid, alt, neu) =
+        match benutzer::adresswechsel_bestaetigen(&a.o.store, &b.token, (a.o.clock)()).await {
+            Ok(x) => x,
+            Err(StoreError::State(t)) => return fehler(StatusCode::CONFLICT, &t),
+            Err(e) => return link_ungueltig(e),
+        };
+    if let Some(ms) = konto_mailserver(&a, uid).await {
+        let sender = ms.absender_name.clone();
+        let mail = crate::mailer::Mail {
+            to: alt,
+            subject: format!("Ihre Anmelde-Adresse wurde geändert ({sender})"),
+            body: format!(
+                "Guten Tag,\n\nfür Ihren Zugang zur Newsletter-Verwaltung gilt ab jetzt die Adresse \
+                 {neu}.\n\nWenn Sie das nicht waren, melden Sie sich bitte sofort bei Ihrer \
+                 Verwaltung.\n\nFreundliche Grüße\n{sender}\n"
+            ),
+            headers: vec![],
+            html: None,
+        };
+        a.outbox
+            .send("Hinweis an die alte Anmelde-Adresse", ms, mail);
+    }
+    ok(json!({"ergebnis": "geaendert", "email": neu}))
+}
+
+async fn konto_sitzungen(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, None);
+    match benutzer::angemeldete_geraete(&a.o.store, s.benutzer.id, s.id, (a.o.clock)()).await {
+        Ok(l) => ok(json!({"sitzungen": l})),
+        Err(e) => failure("Sitzungen lesen", e),
+    }
+}
+
+async fn konto_sitzung_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, None);
+    match benutzer::geraet_abmelden(&a.o.store, s.benutzer.id, id).await {
+        Ok(()) => ok(json!({"ergebnis": "abgemeldet"})),
+        Err(e) => store_fehler("Gerät abmelden", e),
+    }
+}
+
+async fn konto_andere_abmelden(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, true, None);
+    match benutzer::andere_abmelden(&a.o.store, s.benutzer.id, s.id).await {
+        Ok(()) => ok(json!({"ergebnis": "abgemeldet"})),
+        Err(e) => failure("Geräte abmelden", e),
+    }
+}
+
+// ---------------------------------------------------------------- Erneute Bestätigung
+
+/// Reicht die letzte Prüfung des Passkeys noch? (Vor dem Download, der kein Dialog abfangen kann.)
+async fn bestaetigung_stand(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, None);
+    match bestaetigt(&a, &s, BESTAETIGUNG_EXPORT) {
+        Ok(()) => ok(json!({"ergebnis": "bestaetigt"})),
+        Err(r) => r,
+    }
+}
+
+async fn bestaetigung_optionen(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, true, None);
+    let rp = rp!(a);
+    match crate::passkey::bestaetigung_beginnen(&a.o.store, rp, s.benutzer.id, (a.o.clock)()).await
+    {
+        Ok(o) => ok(o),
+        Err(e) => failure("Bestätigung beginnen", e),
+    }
+}
+
+async fn bestaetigen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, None);
+    let rp = rp!(a);
+    let b: Anmeldung = koerper!(body);
+    let now = (a.o.clock)();
+    if !a.allow_n(
+        &format!("bestaetigen:{}", s.benutzer.id),
+        10,
+        chrono::Duration::minutes(1),
+        now,
+    ) {
+        return fehler(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Zu viele Versuche. Bitte in einer Minute noch einmal versuchen.",
+        );
+    }
+    match crate::passkey::bestaetigung_pruefen(&a.o.store, rp, s.benutzer.id, &b.credential, now)
+        .await
+    {
+        Ok(()) => match benutzer::sitzung_bestaetigen(&a.o.store, s.id, now).await {
+            Ok(()) => ok(json!({"ergebnis": "bestaetigt"})),
+            Err(e) => failure("Bestätigung speichern", e),
+        },
+        // Nicht 401: Die Sitzung bleibt gültig.
+        Err(crate::passkey::Fehler::Abgelehnt(grund)) => {
+            tracing::info!(event = "verwaltung.bestaetigen.abgelehnt", %grund);
+            fehler(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Die Bestätigung hat nicht geklappt. Bitte noch einmal versuchen.",
+            )
+        }
+        Err(crate::passkey::Fehler::Store(e)) => failure("Passkey prüfen", e),
     }
 }
 
@@ -1076,6 +1449,9 @@ async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>)
         h.insert("x-mandant", HeaderValue::from(m));
     }
     let s = tor!(a, h, false, Some("kontakte.export"));
+    if let Err(r) = bestaetigt(&a, &s, BESTAETIGUNG_EXPORT) {
+        return r;
+    }
     let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.export")) {
         Ok(v) => v,
         Err(r) => return r,
@@ -1889,6 +2265,7 @@ struct NeuerBenutzer {
 
 async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    bestaetigt!(a, s, "Sie laden eine Person ein.");
     let b: NeuerBenutzer = koerper!(body);
     if crate::web::normalize_email(b.email.trim()).is_none() {
         return api(
@@ -1955,6 +2332,7 @@ fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::mailer::Mail 
 /// Schickt einer Person einen neuen Einrichtungslink (Einladung abgelaufen, Gerät verloren).
 async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    bestaetigt!(a, s, "Sie schicken jemandem einen neuen Anmelde-Link.");
     let now = (a.o.clock)();
     if !a.allow_mail(now) {
         return fehler(
@@ -1979,6 +2357,7 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
 
 async fn benutzer_sperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    bestaetigt!(a, s, "Sie sperren einen Zugang.");
     let st = a.o.store.fuer(s.mandant);
     match benutzer::sperren(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gesperrt"})),
@@ -1988,6 +2367,7 @@ async fn benutzer_sperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
 
 async fn benutzer_entsperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    bestaetigt!(a, s, "Sie entsperren einen Zugang.");
     let st = a.o.store.fuer(s.mandant);
     match benutzer::entsperren(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "entsperrt"})),
@@ -2008,6 +2388,7 @@ async fn benutzer_gruppen(
     body: Bytes,
 ) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    bestaetigt!(a, s, "Sie ändern die Gruppen einer Person.");
     let b: Gruppenwahl = koerper!(body);
     let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);
@@ -2076,6 +2457,7 @@ struct NewsletterWahl {
 
 async fn gruppe_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("gruppen.verwalten"));
+    bestaetigt!(a, s, "Sie legen eine Gruppe an.");
     let b: NeueGruppe = koerper!(body);
     let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
     match benutzer::gruppe_anlegen(
@@ -2148,6 +2530,7 @@ struct Rechtewahl {
 
 async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("gruppen.verwalten"));
+    bestaetigt!(a, s, "Sie ändern die Rechte einer Gruppe.");
     let b: Rechtewahl = koerper!(body);
     let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);
@@ -2208,6 +2591,11 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
 
 async fn einstellungen_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("kunde.verwalten"));
+    bestaetigt!(
+        a,
+        s,
+        "Sie ändern Einstellungen und die Anbindung der Website."
+    );
     let b: mandanten::Angaben = koerper!(body);
     let b = match b.pruefen() {
         Ok(b) => b,
@@ -2400,6 +2788,7 @@ fn mailserver_fehler(was: &str, e: StoreError) -> Response {
 
 async fn mailserver_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    bestaetigt!(a, s, "Sie legen einen Mailserver an.");
     let b: crate::mailserver::Eingabe = koerper!(body);
     match a
         .o
@@ -2422,6 +2811,7 @@ async fn mailserver_aendern(
     body: Bytes,
 ) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    bestaetigt!(a, s, "Sie ändern die Zugangsdaten eines Mailservers.");
     let b: crate::mailserver::Eingabe = koerper!(body);
     match a
         .o
@@ -2440,6 +2830,7 @@ async fn mailserver_aendern(
 
 async fn mailserver_loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    bestaetigt!(a, s, "Sie löschen einen Mailserver.");
     match a.o.store.fuer(s.mandant).mailserver_loeschen(id).await {
         Ok(m) => {
             log(
@@ -2458,6 +2849,7 @@ async fn mailserver_loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
 
 async fn mailserver_zum_standard(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    bestaetigt!(a, s, "Sie wechseln den Standard-Mailserver.");
     match a.o.store.fuer(s.mandant).mailserver_zum_standard(id).await {
         Ok(m) => {
             log(

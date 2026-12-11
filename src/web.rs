@@ -111,6 +111,8 @@ pub(crate) struct App {
     /// Adressen des MCP-Endpunkts und des OAuth-Servers.
     pub(crate) adressen: crate::oauth::Adressen,
     limiter: Mutex<HashMap<String, (DateTime<Utc>, u32)>>,
+    /// Sperren nach gescheiterten Anmeldungen.
+    pub(crate) sperren: crate::sperre::Sperren,
     /// Beginn des aktuellen Stundenfensters und Zahl der Anfragen mit möglicher Mail darin.
     mail_window: Mutex<(DateTime<Utc>, u32)>,
 }
@@ -176,6 +178,7 @@ pub fn router(o: Options) -> Router {
         origin,
         outbox,
         limiter: Mutex::new(HashMap::new()),
+        sperren: Default::default(),
         mail_window: Mutex::new((DateTime::<Utc>::MIN_UTC, 0)),
     });
     // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /abmelden (RFC 8058).
