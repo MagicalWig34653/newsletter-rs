@@ -375,6 +375,7 @@ pub async fn protokollieren<'e, E: sqlx::MySqlExecutor<'e>>(
 
 /// Letzte Protokollzeilen, neueste zuerst.
 pub async fn protokoll(st: &Store, limit: u32) -> Result<Vec<Protokollzeile>, StoreError> {
+    // nl-frei: Protokoll: Kundenebene (gruppen.verwalten), nur Bezeichnungen von Versänden
     let rows = sqlx::query(
         "SELECT a.at, a.user_id, u.name, a.actor, a.action, a.object_type, a.object_id, a.details, \
          CASE a.object_type WHEN 'user' THEN ou.name WHEN 'group' THEN og.name WHEN 'campaign' THEN oc.subject END \
@@ -830,6 +831,19 @@ pub async fn gruppe_rechte_setzen(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    gruppe_setzen(st, gid, rechte, None, von, now).await
+}
+
+/// Rechte und, wenn angegeben, die Newsletter-Auswahl einer Gruppe in **einer** Transaktion: entweder gilt beides
+/// oder nichts (kein Zwischenstand, in dem neue Rechte für alle Newsletter gelten).
+pub async fn gruppe_setzen(
+    st: &Store,
+    gid: u64,
+    rechte: &[&str],
+    newsletter: Option<(bool, &[u64])>,
+    von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
     rechte_pruefen(rechte)?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
@@ -844,6 +858,21 @@ pub async fn gruppe_rechte_setzen(
     }
     let vorher = [(st.mandant(), verwalter_zahl(&mut tx, st.mandant()).await?)];
     rechte_schreiben(&mut tx, gid, rechte).await?;
+    if let Some((alle, ids)) = newsletter {
+        newsletter_schreiben(&mut tx, st.mandant(), gid, alle, ids).await?;
+        // Wie die eigene Route: die Beschränkung oder Freigabe auf Newsletter bleibt nachvollziehbar.
+        protokollieren(
+            &mut *tx,
+            st.mandant(),
+            von,
+            "web",
+            "gruppe.newsletter",
+            ("group", Some(gid)),
+            &newsletter_text(alle, ids),
+            now,
+        )
+        .await?;
+    }
     let det = rechte_text(rechte);
     protokollieren(
         &mut *tx,
@@ -857,6 +886,73 @@ pub async fn gruppe_rechte_setzen(
     )
     .await?;
     mit_verwalter(tx, &vorher).await
+}
+
+/// Text der Protokollzeile zur Newsletter-Auswahl einer Gruppe.
+fn newsletter_text(alle: bool, newsletter: &[u64]) -> String {
+    if alle {
+        "alle Newsletter".to_string()
+    } else {
+        format!("{} Newsletter", newsletter.len())
+    }
+}
+
+/// Prüft und schreibt die Newsletter-Auswahl einer Gruppe innerhalb einer laufenden Transaktion.
+async fn newsletter_schreiben(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    mandant: u64,
+    gid: u64,
+    alle: bool,
+    newsletter: &[u64],
+) -> Result<(), StoreError> {
+    if !alle && newsletter.is_empty() {
+        return Err(StoreError::State(
+            "Bitte mindestens einen Newsletter wählen oder „alle Newsletter“.".into(),
+        ));
+    }
+    let da: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM user_groups WHERE id = ? AND mandant_id = ?")
+            .bind(gid)
+            .bind(mandant)
+            .fetch_one(&mut **tx)
+            .await?;
+    if da == 0 {
+        return Err(StoreError::NotFound);
+    }
+    for n in newsletter {
+        let gehoert: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM newsletters WHERE id = ? AND mandant_id = ?")
+                .bind(n)
+                .bind(mandant)
+                .fetch_one(&mut **tx)
+                .await?;
+        if gehoert == 0 {
+            return Err(StoreError::State(
+                "Diesen Newsletter gibt es bei diesem Kunden nicht.".into(),
+            ));
+        }
+    }
+    sqlx::query("UPDATE user_groups SET alle_newsletter = ? WHERE id = ?")
+        .bind(i64::from(alle))
+        .bind(gid)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM gruppe_newsletter WHERE group_id = ?")
+        .bind(gid)
+        .execute(&mut **tx)
+        .await?;
+    if !alle {
+        for n in newsletter {
+            sqlx::query(
+                "INSERT IGNORE INTO gruppe_newsletter (group_id, newsletter_id) VALUES (?, ?)",
+            )
+            .bind(gid)
+            .bind(n)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 /// Legt fest, für welche Newsletter die Newsletter-Rechte einer Gruppe gelten: alle (auch später angelegte)
@@ -876,53 +972,8 @@ pub async fn gruppe_newsletter_setzen(
         ));
     }
     let mut tx = st.pool().begin().await?;
-    let da: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM user_groups WHERE id = ? AND mandant_id = ?")
-            .bind(gid)
-            .bind(st.mandant())
-            .fetch_one(&mut *tx)
-            .await?;
-    if da == 0 {
-        return Err(StoreError::NotFound);
-    }
-    for n in newsletter {
-        let gehoert: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM newsletters WHERE id = ? AND mandant_id = ?")
-                .bind(n)
-                .bind(st.mandant())
-                .fetch_one(&mut *tx)
-                .await?;
-        if gehoert == 0 {
-            return Err(StoreError::State(
-                "Diesen Newsletter gibt es bei diesem Kunden nicht.".into(),
-            ));
-        }
-    }
-    sqlx::query("UPDATE user_groups SET alle_newsletter = ? WHERE id = ?")
-        .bind(i64::from(alle))
-        .bind(gid)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM gruppe_newsletter WHERE group_id = ?")
-        .bind(gid)
-        .execute(&mut *tx)
-        .await?;
-    if !alle {
-        for n in newsletter {
-            sqlx::query(
-                "INSERT IGNORE INTO gruppe_newsletter (group_id, newsletter_id) VALUES (?, ?)",
-            )
-            .bind(gid)
-            .bind(n)
-            .execute(&mut *tx)
-            .await?;
-        }
-    }
-    let det = if alle {
-        "alle Newsletter".to_string()
-    } else {
-        format!("{} Newsletter", newsletter.len())
-    };
+    newsletter_schreiben(&mut tx, st.mandant(), gid, alle, newsletter).await?;
+    let det = newsletter_text(alle, newsletter);
     protokollieren(
         &mut *tx,
         st.mandant(),

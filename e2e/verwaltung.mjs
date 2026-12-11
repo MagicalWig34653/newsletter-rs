@@ -578,6 +578,42 @@ await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 await p.getByText('Empfänger und Übersicht ansehen').first().waitFor();
 await p.locator('legend', { hasText: 'Newsletter' }).first().waitFor();
 assert.ok(!/kontakte\.|versand\.|benutzer\./.test(await p.locator('main').innerText()), 'technische Kennungen sichtbar');
+// Rechte je Newsletter (Stufe E): Mit einem Newsletter gibt es keine Auswahl, mit zweien eine je Gruppe. Der zweite
+// Newsletter besteht nur in diesem Block (Empfänger und Freigabe hängen sonst von der Zahl der Newsletter ab).
+const sqlAusfuehren = (befehl) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', befehl]);
+assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 'Auswahl trotz nur einem Newsletter');
+sqlAusfuehren("INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter-e2e', 'Rezepte und Tipps')");
+await p.reload();
+const gKarte = p.locator('section').filter({ has: p.getByRole('heading', { name: 'Adresspflege', level: 3 }) });
+await gKarte.getByText('Rechte für den ganzen Kunden (nicht je Newsletter)').waitFor();
+await gKarte.getByText('Rechte, die nur für die gewählten Newsletter gelten').waitFor();
+await gKarte.getByText('Mitglieder sehen unter „Empfänger“ die Personen aller Newsletter').waitFor();
+await gKarte.getByLabel('Nur diese:').check();
+await gKarte.getByLabel('Rezepte und Tipps').check();
+await gKarte.getByText('nur Personen, die bei Rezepte und Tipps angemeldet sind').waitFor();
+await gKarte.getByLabel('Rezepte und Tipps').uncheck();
+await gKarte.getByText('Bitte mindestens einen Newsletter wählen.').first().waitFor();
+assert.ok(await gKarte.getByRole('button', { name: 'Rechte speichern' }).isDisabled(), 'Speichern ohne Newsletter möglich');
+await gKarte.getByLabel('Rezepte und Tipps').check();
+sqlAusfuehren('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
+await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
+await p.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.').waitFor();
+await p.reload();
+await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
+assert.ok(await gKarte.getByLabel('Nur diese:').isChecked(), 'Auswahl nach dem Laden nicht gespeichert');
+assert.ok(await gKarte.getByLabel('Rezepte und Tipps').isChecked());
+assert.ok(!(await gKarte.getByLabel('Newsletter 1').isChecked()));
+// Zurück: alle Newsletter, zweiten Newsletter entfernen.
+await gKarte.getByLabel('Alle Newsletter').check();
+sqlAusfuehren('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
+await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
+await p.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.').waitFor();
+await p.waitForTimeout(600);
+sqlAusfuehren("DELETE FROM newsletters WHERE kennung = 'zweiter-e2e'");
+await p.reload();
+await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
+assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 'Auswahl nach dem Entfernen noch da');
 await p.getByRole('link', { name: 'Protokoll' }).click();
 await p.getByText('Benutzer gesperrt: Paula Pflege').first().waitFor();
 await p.getByText(`Versand freigegeben: „${betreff}“`).first().waitFor();

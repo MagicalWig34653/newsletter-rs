@@ -9,6 +9,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Rechte je Newsletter: In der Verwaltung wählt jede Gruppe, für welche Newsletter ihre Rechte gelten (Vorgabe: alle).
   Bestehende Gruppen sehen weiter alle Newsletter. Wer nur einen Newsletter darf, sieht Personen, Versände und Berichte
   der anderen nicht; Zugriffe darauf gelten als „nicht gefunden“.
+- Die Gruppenansicht trennt Rechte „je Newsletter“ von Rechten „für den ganzen Kunden“, zeigt die Newsletter-Auswahl immer
+  (bei mehreren Newslettern) und sagt, was Mitglieder sehen. Rechte und Auswahl werden zusammen gespeichert.
 - Der Assistent (MCP) nimmt bei allen Werkzeugen den Parameter `newsletter` (Kennung, Name oder Nummer) und lehnt fremde
   Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
 

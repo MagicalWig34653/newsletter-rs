@@ -678,6 +678,53 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
             .await;
         assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     }
+    // Rechte und Auswahl gehen in einer Anfrage und gelten ganz oder gar nicht.
+    let rechte_url = format!("/verwaltung/api/gruppen/{id}/rechte");
+    let newsletter_zeilen = || async {
+        benutzer::protokoll(&w.e.st, 200)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|z| z.action == "gruppe.newsletter" && z.object_id == Some(id))
+            .count()
+    };
+    let vorher = newsletter_zeilen().await;
+    let r =
+        w.e.post(&chef, &rechte_url, json!({"rechte": ["kontakte.lesen", "kontakte.export"], "newsletter": {"alle": false, "ids": [n2]}}))
+            .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let g = benutzer::gruppen(&w.e.st)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|g| g.id == id)
+        .unwrap();
+    assert_eq!(g.newsletter, vec![n2]);
+    assert!(g.rechte.iter().any(|r| r == "kontakte.export"));
+    // Das Protokoll hält die neue Auswahl fest (wie die eigene Route früher): eine Zeile mehr.
+    assert_eq!(
+        newsletter_zeilen().await,
+        vorher + 1,
+        "keine Protokollzeile für die Newsletter-Auswahl"
+    );
+    // Scheitert die Auswahl, bleibt auch das Recht ungespeichert (kein Zwischenstand mit Recht für alle).
+    let r =
+        w.e.post(&chef, &rechte_url, json!({"rechte": ["kontakte.lesen", "versand.lesen"], "newsletter": {"alle": false, "ids": []}}))
+            .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let g = benutzer::gruppen(&w.e.st)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|g| g.id == id)
+        .unwrap();
+    assert!(
+        !g.rechte.iter().any(|r| r == "versand.lesen"),
+        "{:?}",
+        g.rechte
+    );
+    assert!(g.rechte.iter().any(|r| r == "kontakte.export"));
+    assert_eq!(g.newsletter, vec![n2]);
     // Ohne das Recht kein Zugriff.
     let (nur1, _) = &w.personen[1];
     let r =
@@ -763,6 +810,35 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
     }
     let (f, t) = werkzeug(e, nur2, "bericht", json!({"id": v1})).await;
     assert!(f && fremd(&t), "{t}");
+    // Eigene Newsletter gehen
+    let (f, t) = werkzeug(e, nur1, "bericht", json!({"id": v1})).await;
+    assert!(!f, "{t}");
+    // Nennt ein Aufruf mit `id` einen Newsletter, muss der Versand dazu gehören: auch wer beide darf, bekommt
+    // den Versand 1 nicht über „zweiter“ (der Parameter wirkt, er wird nicht still übergangen).
+    for (name, args) in [
+        ("bericht", json!({"id": v1, "newsletter": "zweiter"})),
+        (
+            "test_mail_senden",
+            json!({"id": v1, "newsletter": "zweiter"}),
+        ),
+        (
+            "freigeben",
+            json!({"id": v1, "newsletter": "zweiter", "freigabe_code": "000000"}),
+        ),
+        ("anhalten", json!({"id": v1, "newsletter": "zweiter"})),
+        ("fortsetzen", json!({"id": v1, "newsletter": "zweiter"})),
+        (
+            "entwurf_speichern",
+            json!({"id": v1, "newsletter": "zweiter", "betreff": "x", "text": "y"}),
+        ),
+    ] {
+        let (f, t) = werkzeug(e, beide, name, args).await;
+        assert!(f && t.contains("anderen Newsletter"), "{name}: {t}");
+    }
+    let (f, t) = werkzeug(e, beide, "bericht", json!({"id": v1, "newsletter": n1})).await;
+    assert!(!f, "{t}");
+    let (f, t) = werkzeug(e, nur1, "bericht", json!({"id": v1, "newsletter": n2})).await;
+    assert!(f && t.contains("für dich nicht"), "{t}");
     // Eigene Newsletter gehen
     let (f, t) = werkzeug(e, nur1, "bericht", json!({"id": v1})).await;
     assert!(!f, "{t}");
@@ -856,6 +932,17 @@ fn jedes_recht_ist_eingeordnet() {
     }
 }
 
+/// Jede Quelldatei unter `src/`: eine neue Datei mit Abfragen fällt dem Scan sofort auf.
+fn alle_quellen() -> Vec<String> {
+    let mut d: Vec<String> = std::fs::read_dir(format!("{}/src", env!("CARGO_MANIFEST_DIR")))
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".rs"))
+        .collect();
+    d.sort();
+    d
+}
+
 fn quelle(datei: &str) -> String {
     std::fs::read_to_string(format!("{}/src/{datei}", env!("CARGO_MANIFEST_DIR"))).unwrap()
 }
@@ -866,8 +953,15 @@ fn quelle(datei: &str) -> String {
 fn keine_abfrage_ohne_newsletter_filter() {
     let tabellen = ["contacts", "abos", "campaigns", "deliveries"];
     let mut fehlt = vec![];
-    for datei in ["verwaltung.rs", "mcp.rs"] {
+    for datei in alle_quellen() {
+        let datei = datei.as_str();
         let text = quelle(datei);
+        // Der Testteil am Ende einer Datei legt Testdaten an und ist kein Abfragepfad.
+        let text = text
+            .split("\n#[cfg(test)]")
+            .next()
+            .unwrap_or_default()
+            .to_string();
         let zeilen: Vec<&str> = text.lines().collect();
         for (i, z) in zeilen.iter().enumerate() {
             let trifft = ["FROM", "JOIN", "UPDATE", "INTO"].iter().any(|k| {
@@ -905,6 +999,22 @@ fn keine_abfrage_ohne_newsletter_filter() {
         "Abfragen ohne Newsletter-Filter (Umfang) und ohne `// nl-frei: Grund`:\n{}",
         fehlt.join("\n")
     );
+}
+
+/// Der Rumpf eines Werkzeugs (alles nach der Signatur) reicht den Umfang an eine Prüfung oder Abfrage weiter.
+/// Die Signatur zählt nicht mit: `umfang: &Umfang` steht dort immer.
+fn rumpf_reicht_umfang_weiter(werkzeug: &str) -> bool {
+    let (_, rumpf) = werkzeug.split_once("{\n").unwrap_or(("", ""));
+    rumpf.contains("umfang")
+}
+
+/// Belegt, dass die Prüfung fehlschlagen kann: ein Werkzeug mit dem Umfang in der Signatur, aber ohne Weitergabe.
+#[test]
+fn werkzeug_ohne_weitergabe_des_umfangs_faellt_durch() {
+    let kaputt = "async fn bericht(&self, a: &Value, umfang: &Umfang) -> Ergebnis {\n        let id = nummer(a, \"id\")?;\n        self.store.report(id).await\n    }";
+    assert!(!rumpf_reicht_umfang_weiter(kaputt));
+    let gut = "async fn bericht(&self, a: &Value, umfang: &Umfang) -> Ergebnis {\n        self.versand_pruefen(id, a, umfang).await?;\n    }";
+    assert!(rumpf_reicht_umfang_weiter(gut));
 }
 
 /// Jede Route mit einem Newsletter-Recht und jedes Werkzeug des Assistenten fragt den `Umfang`.
@@ -955,10 +1065,19 @@ fn jede_route_und_jedes_werkzeug_nutzt_den_umfang() {
         let start = mcp
             .find(&format!("async fn {name}("))
             .unwrap_or_else(|| panic!("{name}"));
-        let kopf = &mcp[start..start + 160];
+        let rest = &mcp[start..];
+        let ende = rest[10..]
+            .find("\n    async fn ")
+            .map_or(rest.len(), |e| e + 10);
+        let werkzeug = &rest[..ende];
+        let (kopf, _) = werkzeug.split_once("{\n").expect("Rumpf");
         assert!(
             kopf.contains("Umfang"),
             "Werkzeug {name} bekommt keinen Umfang"
+        );
+        assert!(
+            rumpf_reicht_umfang_weiter(werkzeug),
+            "Werkzeug {name} nutzt den Umfang nicht"
         );
     }
 }
