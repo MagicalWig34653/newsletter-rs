@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Info, KeyRound, Plus } from '@lucide/svelte';
+  import { Info, KeyRound, Monitor, Plus, Smartphone } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, datum, nachBereich } from '../api.svelte';
+  import { anfrage, app, datum, nachBereich, sitzungLaden, zeit } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Laden from '../Laden.svelte';
@@ -12,6 +12,8 @@
   import { geraetename, passkeyErzeugen, passkeyFehler, passkeysMoeglich } from '../passkey';
 
   type Passkey = { id: number; name: string; angelegt: string; zuletzt: string | null };
+  type Angemeldet = { id: number; geraet: string; aktuell: boolean; zuletzt: string };
+  type Meldetext = { art: 'ok' | 'fehler'; text: string };
 
   const s = $derived(app.sitzung!);
   let passkeys = $state<Passkey[] | null>(null);
@@ -32,7 +34,66 @@
     if (r.status === 200) passkeys = r.daten.passkeys;
     else ladeFehler = r.fehler;
   }
-  onMount(laden);
+  onMount(() => {
+    laden();
+    geraeteLaden();
+  });
+
+  // ---- Profil: der Name gilt sofort, die Anmelde-Adresse erst nach dem Klick in der Mail.
+  let profil = $state<Meldetext | null>(null);
+  let aendern = $state<'name' | 'adresse' | null>(null);
+  let eingabe = $state('');
+  let eingabeFehler = $state<string | null>(null);
+
+  function bearbeiten(was: 'name' | 'adresse') {
+    aendern = was;
+    eingabe = was === 'name' ? s.benutzer.name : '';
+    eingabeFehler = null;
+    profil = null;
+  }
+
+  async function profilSpeichern(e: SubmitEvent) {
+    e.preventDefault();
+    if (!aendern || laeuft) return;
+    laeuft = true;
+    eingabeFehler = null;
+    const wert = eingabe.trim();
+    const name = aendern === 'name';
+    const r = await anfrage('POST', name ? 'konto/name' : 'konto/adresse', name ? { name: wert } : { email: wert });
+    laeuft = false;
+    if (r.status !== 200) {
+      eingabeFehler = r.fehler;
+      return;
+    }
+    aendern = null;
+    profil = {
+      art: 'ok',
+      text: name
+        ? 'Name gespeichert.'
+        : `Wir haben eine E-Mail an ${wert} geschickt. Die neue Adresse gilt, sobald Sie darin auf den Link klicken. Bis dahin bleibt alles, wie es ist.`,
+    };
+    if (name) await sitzungLaden();
+  }
+
+  // ---- Angemeldete Geräte
+  let geraete = $state<Angemeldet[] | null>(null);
+  let geraeteFehler = $state<string | null>(null);
+  let geraeteMeldung = $state<Meldetext | null>(null);
+
+  async function geraeteLaden() {
+    const r = await anfrage<{ sitzungen: Angemeldet[] }>('GET', 'konto/sitzungen');
+    if (r.status === 200) geraete = r.daten.sitzungen;
+    else geraeteFehler = r.fehler;
+  }
+
+  async function geraetAbmelden(pfad: string, ok: string) {
+    laeuft = true;
+    geraeteMeldung = null;
+    const r = await anfrage('POST', `konto/sitzungen/${pfad}`);
+    laeuft = false;
+    geraeteMeldung = r.status === 200 ? { art: 'ok', text: ok } : { art: 'fehler', text: r.fehler ?? '' };
+    await geraeteLaden();
+  }
 
   async function anlegen(e: SubmitEvent) {
     e.preventDefault();
@@ -89,36 +150,36 @@
 
 </script>
 
-<Kopf titel="Konto" text="Ihr Zugang zur Newsletter-Verwaltung." />
+<Kopf titel="Mein Konto" text="Ihr Profil, Ihre Passkeys und Ihre angemeldeten Geräte." />
 
 <div class="grid gap-4 lg:grid-cols-2">
-  <section class="rounded-xl border p-5" aria-labelledby="person">
-    <h2 id="person" class="text-base">Person</h2>
-    <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-      <dt class="text-muted-foreground">Name</dt><dd class="m-0">{s.benutzer.name}</dd>
-      <dt class="text-muted-foreground">E-Mail</dt><dd class="m-0 break-all">{s.benutzer.email}</dd>
-      <dt class="text-muted-foreground">Gruppen</dt><dd class="m-0">{s.benutzer.gruppen.join(', ') || 'keine'}</dd>
-      <dt class="text-muted-foreground">Angelegt</dt><dd class="m-0">{datum(s.benutzer.angelegt)}</dd>
+  <section class="rounded-xl border p-5" aria-labelledby="profil">
+    <h2 id="profil" class="text-base">Profil</h2>
+    {#if profil}<div class="mb-3"><Meldung art={profil.art}>{profil.text}</Meldung></div>{/if}
+    <dl class="m-0 flex flex-col gap-3 text-sm">
+      <div class="flex items-center justify-between gap-3">
+        <div class="min-w-0"><dt class="text-muted-foreground">Name</dt><dd class="m-0 break-words">{s.benutzer.name}</dd></div>
+        <Button variant="outline" size="sm" aria-label="Name ändern" onclick={() => bearbeiten('name')}>Ändern</Button>
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <dt class="text-muted-foreground">Anmelde-Adresse</dt>
+          <dd class="m-0 break-all">{s.benutzer.email}</dd>
+          <dd class="m-0 text-xs text-muted-foreground">Ändern mit Bestätigung per Mail</dd>
+        </div>
+        <Button variant="outline" size="sm" aria-label="Anmelde-Adresse ändern" onclick={() => bearbeiten('adresse')}>Ändern</Button>
+      </div>
+      <div>
+        <dt class="text-muted-foreground">Gruppen</dt>
+        <dd class="m-0 mt-1 flex flex-wrap gap-1.5">
+          {#each s.benutzer.gruppen as g (g)}<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">{g}</span>{:else}keine{/each}
+        </dd>
+      </div>
+      <div><dt class="text-muted-foreground">Angelegt</dt><dd class="m-0">{datum(s.benutzer.angelegt)}</dd></div>
     </dl>
   </section>
-  <section class="rounded-xl border p-5" aria-labelledby="rechte">
-    <h2 id="rechte" class="text-base">Rechte</h2>
-    {#if s.rechte.length === 0}
-      <p class="text-sm text-muted-foreground">Keine. Eine Person mit Zugang zu „Personen & Rechte“ kann Ihnen eine Gruppe zuweisen.</p>
-    {:else}
-      {#each nachBereich(s.rechte_namen) as [bereich, liste] (bereich)}
-        <h3 class="mt-4 mb-1 text-sm first-of-type:mt-0">{bereich}</h3>
-        <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm">
-          {#each liste as r (r.recht)}<li>{r.beschreibung}</li>{/each}
-        </ul>
-      {/each}
-    {/if}
-  </section>
-  <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="passkeys">
-    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-      <h2 id="passkeys" class="m-0 text-base">Passkeys</h2>
-      <Button variant="outline" size="sm" disabled={!moeglich} onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Passkey hinzufügen</Button>
-    </div>
+  <section class="rounded-xl border p-5" aria-labelledby="passkeys">
+    <h2 id="passkeys" class="text-base">Passkeys</h2>
     <p class="text-sm text-muted-foreground">Legen Sie am besten für ein zweites Gerät (z. B. Ihr Handy) einen weiteren Passkey an, damit Sie bei Verlust nicht ausgesperrt sind.</p>
     {#if !moeglich}<div class="mb-3"><Meldung art="warnung">Dieser Browser kann keine Passkeys anlegen. Bitte einen aktuellen Browser verwenden.</Meldung></div>{/if}
     {#if meldung}<div class="mb-3"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
@@ -152,8 +213,76 @@
         {/each}
       </ul>
     {/if}
+    <Button class="mt-3 h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" disabled={!moeglich} onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Passkey hinzufügen</Button>
+  </section>
+  <section class="rounded-xl border p-5" aria-labelledby="geraete">
+    <h2 id="geraete" class="text-base">Angemeldete Geräte</h2>
+    {#if geraeteMeldung}<div class="mb-3"><Meldung art={geraeteMeldung.art}>{geraeteMeldung.text}</Meldung></div>{/if}
+    {#if geraeteFehler}
+      <Meldung>{geraeteFehler}</Meldung>
+    {:else if !geraete}
+      <Laden />
+    {:else}
+      <ul class="m-0 flex list-none flex-col gap-2 p-0" aria-label="Angemeldete Geräte">
+        {#each geraete as g (g.id)}
+          <li class="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5">
+            <div class="flex min-w-0 items-center gap-2.5">
+              {#if /iPhone|Android/.test(g.geraet)}<Smartphone size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />
+              {:else}<Monitor size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />{/if}
+              <div class="min-w-0">
+                <div class="text-sm font-medium">{g.aktuell ? 'Dieses Gerät' : g.geraet}</div>
+                <div class="text-xs text-muted-foreground">{g.aktuell ? `${g.geraet} · jetzt aktiv` : `zuletzt ${zeit(g.zuletzt)}`}</div>
+              </div>
+            </div>
+            {#if !g.aktuell}
+              <Button variant="outline" size="sm" disabled={laeuft} aria-label="{g.geraet} abmelden" onclick={() => geraetAbmelden(`${g.id}/abmelden`, `${g.geraet} ist abgemeldet.`)}>Abmelden</Button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+      {#if geraete.length > 1}
+        <Button class="mt-3" variant="outline" disabled={laeuft} onclick={() => geraetAbmelden('andere-abmelden', 'Alle anderen Geräte sind abgemeldet.')}>Überall außer hier abmelden</Button>
+      {:else}
+        <p class="mt-3 mb-0 text-sm text-muted-foreground">Sie sind nur auf diesem Gerät angemeldet.</p>
+      {/if}
+    {/if}
+  </section>
+  <section class="rounded-xl border p-5" aria-labelledby="rechte">
+    <h2 id="rechte" class="text-base">Rechte</h2>
+    {#if s.rechte.length === 0}
+      <p class="text-sm text-muted-foreground">Keine. Eine Person mit Zugang zu „Personen & Rechte“ kann Ihnen eine Gruppe zuweisen.</p>
+    {:else}
+      {#each nachBereich(s.rechte_namen) as [bereich, liste] (bereich)}
+        <h3 class="mt-4 mb-1 text-sm first-of-type:mt-0">{bereich}</h3>
+        <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm">
+          {#each liste as r (r.recht)}<li>{r.beschreibung}</li>{/each}
+        </ul>
+      {/each}
+    {/if}
   </section>
 </div>
+
+<Dialog.Root open={aendern !== null} onOpenChange={(o) => { if (!o) aendern = null; }}>
+  <Dialog.Content class="sm:max-w-md">
+    <form class="grid gap-4" onsubmit={profilSpeichern} novalidate>
+      <Dialog.Header>
+        <Dialog.Title>{aendern === 'adresse' ? 'Anmelde-Adresse ändern' : 'Name ändern'}</Dialog.Title>
+        <Dialog.Description>
+          {aendern === 'adresse'
+            ? 'Wir schicken einen Link an die neue Adresse. Erst wenn Sie darauf klicken, gilt sie.'
+            : 'So sehen Sie die anderen unter „Personen & Rechte“ und im Protokoll.'}
+        </Dialog.Description>
+      </Dialog.Header>
+      <Feld id="profil-eingabe" titel={aendern === 'adresse' ? 'Neue E-Mail-Adresse' : 'Name'} fehler={eingabeFehler}>
+        <Input id="profil-eingabe" type={aendern === 'adresse' ? 'email' : 'text'} maxlength={aendern === 'adresse' ? 254 : 100} autocomplete="off" autocapitalize={aendern === 'adresse' ? 'none' : undefined} bind:value={eingabe} aria-describedby={eingabeFehler ? 'profil-eingabe-fehler' : undefined} />
+      </Feld>
+      <Dialog.Footer>
+        <Button type="button" variant="outline" onclick={() => (aendern = null)}>Abbrechen</Button>
+        <Button type="submit" disabled={laeuft || !eingabe.trim()}>{aendern === 'adresse' ? 'Link senden' : 'Speichern'}</Button>
+      </Dialog.Footer>
+    </form>
+  </Dialog.Content>
+</Dialog.Root>
 
 <Dialog.Root bind:open={neu}>
   <Dialog.Content class="sm:max-w-md">

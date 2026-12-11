@@ -26,8 +26,11 @@ if [[ -z "${E2E_EXTERN:-}" ]]; then
   mariadb_start "$DB_NAME"
   mailpit_start "$MP_NAME"
   DB_CONTAINER=$DB_NAME
+  SQL_CONTAINER=$DB_NAME
 else
   DB_CONTAINER=""
+  # Der MariaDB-Dienst der CI; der Browser-Test lässt darin eine Sitzung altern.
+  SQL_CONTAINER=$(docker ps -q --filter ancestor=mariadb:11 | head -1)
 fi
 
 echo "Rust-E2E-Tests …"
@@ -46,13 +49,14 @@ app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" \
   NEWSLETTER_TOPIC="Neuigkeiten aus dem Verein"
 TEXTE_PID=$APP_PID BASE_TEXTE=$BASE
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB:-browser}"
-app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_MCP_HTTP=an
+app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_MCP_HTTP=an NEWSLETTER_TRUSTED_PROXIES=127.0.0.1
 BASE=$BASE BASE_TEXTE=$BASE_TEXTE MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/browser.mjs" ||
   { cat "$TMP/app.log" "$TMP/texte.log"; exit 1; }
 
 echo "Browser-E2E der Verwalter-Oberfläche …"
 # Erster Verwalter wie auf dem Server: einmaliger Link aus `newsletter benutzer anlegen`.
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef)
-BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/e2e/verwaltung.mjs" ||
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$VERWALTER_LINK \
+  DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB:-browser} node "$ROOT/e2e/verwaltung.mjs" ||
   { cat "$TMP/app.log"; exit 1; }
 echo "E2E grün."
