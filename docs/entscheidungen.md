@@ -457,3 +457,16 @@ werden im Speicher gehalten, daher gelten Änderungen ohne Neustart (ein Replika
 - **Update-Probe:** Altdaten enthalten jetzt auch abgemeldet und bereinigt; ein alter Bestätigungslink wird nach Update und
   Rückweg aufgerufen (`/api/bestaetigen`).
 
+
+## 2026-12-11 – Seite „Server“ mit mehreren Repliken, `settings.sh` nur mit wirksamen Werten (Karte 11D4B3AD)
+
+- **Entscheidung:** Jede Replik liest die Schalter der Installation alle 2 Sekunden neu aus `einstellungen`. Ergänzt den
+  Eintrag „`.env` nur für das, was vor dem Start feststehen muss“ (dort: ein Replikat).
+- **Grund:** Kleinster Weg ohne neuen Dienst: eine Abfrage mit vier Zeilen, und die Schalter bleiben für jede Anfrage
+  ohne Datenbankzugriff lesbar. Eine Replik bleibt der Standard (Drosselung zählt je Prozess).
+- **Entscheidung:** Variablen, die das Programm nur beim ersten Start liest, tragen in `config-registry.tsv` bei
+  `apply` den Wert `start`. `settings.sh` zeigt sie weder im Menü noch in `--list` und lehnt `--set` ab, auch den
+  Ersatz von Website-Schlüssel und Turnstile-Geheimnis. `--check` und `--unset` kennen sie weiter, `setup.sh` darf sie
+  beim Einrichten setzen.
+- **Grund:** Ein Wert, den man ändern kann und der nichts bewirkt, führt in die Irre; dieselbe Tabelle bleibt die
+  einzige Stelle.

@@ -483,7 +483,7 @@ Aufräumen erst **nach dem ersten erfolgreichen Versand** (bis dahin braucht der
 ```sh
 docker service update --secret-rm newsletter_smtp_pass --env-rm SMTP_PASS_FILE newsletter_app
 docker secret rm newsletter_smtp_pass
-# danach SMTP_* in .env leeren (settings.sh)
+# danach SMTP_* aus .env nehmen (settings.sh --unset SMTP_HOST --unset SMTP_FROM …)
 ```
 
 Der Tag ist immer fest: `sha-<kurz>` (jeder Stand von `main`) oder ein Release `1.2.3`. Ohne `--tag` nimmt
@@ -507,7 +507,7 @@ mit `update.sh --redeploy`, Update, Rückweg. Die CI fährt ihn bei jedem Push.
 ```sh
 cd /srv/newsletter
 deploy/swarm/settings.sh                            # Menü (whiptail): Gruppen, Prüfen, Speichern, Anwenden
-deploy/swarm/settings.sh --set NEWSLETTER_REPORT_TO=pruefer@example.test   # ohne Menü
+deploy/swarm/settings.sh --set NEWSLETTER_SEND_MAX_ATTEMPTS=5              # ohne Menü
 deploy/swarm/settings.sh --check                    # gesamte .env prüfen
 deploy/swarm/update.sh --redeploy --dry-run         # zeigt, was ausgerollt würde
 deploy/swarm/update.sh --redeploy                   # gleicher Stand, neue Werte, rollierend
@@ -516,7 +516,8 @@ deploy/swarm/update.sh --redeploy                   # gleicher Stand, neue Werte
 `settings.sh` prüft Typ und Grenzen (Tabelle `deploy/swarm/config-registry.tsv`, Erklärungen mit `--info KEY`),
 lehnt unbekannte Variablen und Geheimnisse ab, setzt Werte mit Leerzeichen in Anführungszeichen und speichert atomar
 mit Modus 0600; vorher entsteht `.env.bak.JJJJMMTT-HHMMSS`. `--set` rollt nie aus; im Menü rollt „Anwenden“ erst
-nach Bestätigung aus (`update.sh --redeploy`). Secrets ändern: [BETRIEB.md](BETRIEB.md#secrets-nie-in-env).
+nach Bestätigung aus (`update.sh --redeploy`). Angeboten wird nur, was nach dem ersten Start wirkt; alles andere
+steht in der Verwaltung. Secrets ändern: [BETRIEB.md](BETRIEB.md#secrets-nie-in-env).
 
 ### Update
 

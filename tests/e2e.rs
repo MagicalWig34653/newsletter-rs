@@ -3997,3 +3997,47 @@ async fn n_umgebung_wird_beim_ersten_start_uebernommen_und_aenderungen_gelten_oh
     assert_eq!(s["knopf"], "Anmelden");
     assert_eq!(s["akzentfarbe"], "#0054a3");
 }
+
+/// Zwei Repliken an einer Datenbank: Was der Superadmin unter „Server“ in der einen ändert, gilt kurz danach auch
+/// in der anderen, ohne Neustart (Karte 11D4B3AD).
+#[tokio::test]
+async fn server_aenderung_gilt_in_der_zweiten_replik() {
+    let a = start().await;
+    let b = start_with(Some(a.db.clone()), None, &[]).await;
+    let w = a.verwalter(&["Verwaltung"]).await;
+    sqlx::query("UPDATE users SET superadmin = 1 WHERE email = ?")
+        .bind(&w.email)
+        .execute(a.store.pool())
+        .await
+        .unwrap();
+    const ZUGANG: &str = "/.well-known/oauth-authorization-server";
+    assert_eq!(b.get(ZUGANG).await.status(), 404, "vorher aus");
+
+    for (an, status) in [(true, 200), (false, 404)] {
+        let (s, r) = a
+            .v_post(
+                &w,
+                "installation",
+                json!({"assistent_http": an, "foto_quellen": "https://dateien.example.test", "bestaetigt": true}),
+            )
+            .await;
+        assert_eq!(s, 200, "{r}");
+        assert_eq!(
+            a.get(ZUGANG).await.status(),
+            status,
+            "in der ändernden Replik sofort"
+        );
+        let mut ist = 0;
+        for _ in 0..100 {
+            ist = b.get(ZUGANG).await.status().as_u16();
+            if ist == status {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(ist, status, "zweite Replik, Assistenten-Zugang an={an}");
+        let (s, r) = b.v_get(&w, "installation").await;
+        assert_eq!(s, 200, "{r}");
+        assert_eq!(r["foto_quellen"], "https://dateien.example.test", "{r}");
+    }
+}
