@@ -11,7 +11,8 @@
 #   3. Mailserver Mailpit eintragen (sonst in der Verwaltung), dann wie der TLS-Proxy des Servers über den
 #      veröffentlichten Port 38090: Anmeldung bis zur Bestätigungs-Mail in
 #      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Proxy-Netz = ingress)
-#   4. settings.sh --set (Überschrift mit Leerzeichen, zwei Repliken), update.sh --redeploy: neue Werte laufen
+#   4. settings.sh --set (Überschrift mit Leerzeichen, zwei Repliken), update.sh --redeploy: neue Werte kommen an,
+#      die Überschrift aus der Datenbank gilt weiter (.env ist nur Übernahmequelle)
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
 #   6. healthcheck.sh, admin.sh und Browser-E2E (Passkey-Anmeldung, Test-Mail an chef@example.test in Mailpit)
 #   7. Bestand: Einrichtung mit den Skripten und dem veröffentlichten Abbild von ALT_REF mit Standardwerten (ganze
@@ -199,11 +200,15 @@ cp "$P/.env" "$TMP/env-vorher"
 cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf von --redeploy hat .env geändert"
 "$U" --redeploy --yes || fehler "--redeploy scheitert"
 [[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "2/2" ]] || fehler "nicht 2/2 Repliken nach --redeploy"
-for _ in 1 2 3 4; do # beide Repliken (Lastverteilung über die VIP) liefern die neue Überschrift
-  [[ "$(h "$APP/api/einstellungen")" == *'"Neuigkeiten aus der Praxis"'* ]] || fehler "neue Überschrift nicht ausgerollt"
+docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
+  grep -qx 'NEWSLETTER_SIGNUP_HEADING=Neuigkeiten aus der Praxis' || fehler "neuer Wert nicht an die App ausgerollt"
+# .env ist nur Übernahmequelle: Die beim ersten Start in die Datenbank übernommene Überschrift gilt weiter.
+for _ in 1 2 3 4; do # beide Repliken (Lastverteilung über die VIP)
+  [[ "$(h "$APP/api/einstellungen")" == *'"ueberschrift":"Newsletter"'* ]] ||
+    fehler "geänderte .env hat die Überschrift aus der Datenbank überschrieben"
 done
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "--redeploy hat gesichert (ohne Migration nicht nötig)"
-log "Neue Werte laufen auf 2/2 Repliken"
+log "Neue Werte laufen auf 2/2 Repliken, Überschrift bleibt die aus der Datenbank"
 
 log "5. Update auf $TAG_B und Rückweg"
 "$U" --tag "$TAG_B" --yes || fehler "Update scheitert"
