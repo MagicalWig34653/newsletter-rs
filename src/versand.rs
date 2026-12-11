@@ -66,8 +66,6 @@ pub struct Settings {
     /// Höchstzahl der Versuche je Sendung bei vorübergehenden Fehlern.
     pub max_attempts: u32,
     pub public_url: String,
-    /// Empfänger der Rückmeldung, sobald ein Newsletter fertig verschickt ist.
-    pub report_to: Vec<String>,
 }
 
 /// Endgültig fehlgeschlagene Sendung.
@@ -918,7 +916,7 @@ async fn pass(
         };
         let an = kunden
             .get(&mandant)
-            .map_or_else(Vec::new, |k| k.rueckmeldung(&s.report_to));
+            .map_or_else(Vec::new, |k| k.rueckmeldung());
         for to in &an {
             if let Err(e) = mailer
                 .send(&ms, report_mail(&ms.absender_name, to, &c, &bericht))

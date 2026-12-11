@@ -181,8 +181,25 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
     Ok(p)
 }
 
-/// Übernimmt Werte der Umgebung einmalig in „Newsletter 1“ des ersten Kunden; leere Felder werden gefüllt,
-/// gesetzte bleiben. Danach gilt nur noch die Verwaltung. `true`: übernommen.
+/// Einwilligungsversion, wenn der Newsletter keine eigene hat.
+pub const STANDARD_EINWILLIGUNG: &str = "2026-12";
+
+/// Einwilligungsversion des Standard-Newsletters dieses Kunden; sie steht bei den Anmeldungen als Nachweis.
+pub async fn einwilligung_version(st: &Store) -> Result<String, StoreError> {
+    let v: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT einwilligung_version FROM newsletters WHERE mandant_id = ? AND standard = 1",
+    )
+    .bind(st.mandant())
+    .fetch_optional(st.pool())
+    .await?;
+    Ok(v.flatten().unwrap_or_else(|| STANDARD_EINWILLIGUNG.into()))
+}
+
+/// Übernimmt Werte der Umgebung einmalig in „Newsletter 1“ und in die Angaben des ersten Kunden (seine Vorgabe
+/// für alle Newsletter); leere Felder werden gefüllt, gesetzte bleiben. Danach gilt nur noch die Verwaltung,
+/// auch wenn die Umgebung noch Werte trägt. Zwei Marker, weil Installationen nach Stufe B Newsletter 1 schon
+/// gefüllt haben, der Kunde aber bis jetzt dauerhaft auf die Umgebung zurückfiel; er bekommt dann die Werte von
+/// Newsletter 1. `true`: es wurde etwas übernommen.
 pub async fn env_uebernehmen(
     st: &Store,
     env: &EnvWerte,
@@ -196,29 +213,52 @@ pub async fn env_uebernehmen(
     .bind(crate::mailserver::MANDANT)
     .fetch_one(&mut *tx)
     .await?;
-    if schon.is_some() {
+    let kunde_schon: Option<chrono::NaiveDateTime> =
+        sqlx::query_scalar("SELECT angaben_uebernommen FROM mandanten WHERE id = ? FOR UPDATE")
+            .bind(crate::mailserver::MANDANT)
+            .fetch_one(&mut *tx)
+            .await?;
+    if schon.is_some() && kunde_schon.is_some() {
         return Ok(false);
     }
-    let fuellen = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
-    sqlx::query(
-        "UPDATE newsletters SET ueberschrift = COALESCE(ueberschrift, ?), einleitung = COALESCE(einleitung, ?), \
-           knopf = COALESCE(knopf, ?), thema = COALESCE(thema, ?), akzentfarbe = COALESCE(akzentfarbe, ?), \
-           einwilligung_version = COALESCE(einwilligung_version, ?), \
-           rueckmeldung_an = COALESCE(rueckmeldung_an, ?), pruefadressen = COALESCE(pruefadressen, ?), \
-           env_uebernommen = ? WHERE id = ?",
-    )
-    .bind(fuellen(&env.ueberschrift))
-    .bind(fuellen(&env.einleitung))
-    .bind(fuellen(&env.knopf))
-    .bind(fuellen(&env.thema))
-    .bind(fuellen(&env.akzentfarbe))
-    .bind(fuellen(&env.einwilligung_version))
-    .bind(fuellen(&env.rueckmeldung_an.join(", ")))
-    .bind(fuellen(&env.pruefadressen.join(", ")))
-    .bind(millis(now))
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
+    if schon.is_none() {
+        let fuellen = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
+        sqlx::query(
+            "UPDATE newsletters SET ueberschrift = COALESCE(ueberschrift, ?), einleitung = COALESCE(einleitung, ?), \
+               knopf = COALESCE(knopf, ?), thema = COALESCE(thema, ?), akzentfarbe = COALESCE(akzentfarbe, ?), \
+               einwilligung_version = COALESCE(einwilligung_version, ?), \
+               rueckmeldung_an = COALESCE(rueckmeldung_an, ?), pruefadressen = COALESCE(pruefadressen, ?), \
+               env_uebernommen = ? WHERE id = ?",
+        )
+        .bind(fuellen(&env.ueberschrift))
+        .bind(fuellen(&env.einleitung))
+        .bind(fuellen(&env.knopf))
+        .bind(fuellen(&env.thema))
+        .bind(fuellen(&env.akzentfarbe))
+        .bind(fuellen(&env.einwilligung_version))
+        .bind(fuellen(&env.rueckmeldung_an.join(", ")))
+        .bind(fuellen(&env.pruefadressen.join(", ")))
+        .bind(millis(now))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if kunde_schon.is_none() {
+        sqlx::query(
+            "UPDATE mandanten m JOIN newsletters n ON n.id = ? SET \
+               m.ueberschrift = COALESCE(m.ueberschrift, n.ueberschrift), \
+               m.einleitung = COALESCE(m.einleitung, n.einleitung), m.knopf = COALESCE(m.knopf, n.knopf), \
+               m.thema = COALESCE(m.thema, n.thema), m.akzentfarbe = COALESCE(m.akzentfarbe, n.akzentfarbe), \
+               m.rueckmeldung_an = COALESCE(m.rueckmeldung_an, n.rueckmeldung_an), \
+               m.pruefadressen = COALESCE(m.pruefadressen, n.pruefadressen), m.angaben_uebernommen = ? \
+             WHERE m.id = ?",
+        )
+        .bind(id)
+        .bind(millis(now))
+        .bind(crate::mailserver::MANDANT)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(true)
 }

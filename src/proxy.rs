@@ -1,5 +1,5 @@
 //! Echte Leser-IP hinter eigenen Proxys: `X-Forwarded-For` zählt nur, wenn die Verbindung von einem
-//! vertrauenswürdigen Proxy kommt (Liste aus `NEWSLETTER_TRUSTED_PROXIES`).
+//! vertrauenswürdigen Proxy kommt (private Netze, dazu die Zusätze aus der Verwaltung).
 
 use std::net::IpAddr;
 
@@ -25,13 +25,32 @@ impl TrustedProxies {
             .map(|e| {
                 Netz::parse(e.trim()).ok_or_else(|| {
                     format!(
-                        "NEWSLETTER_TRUSTED_PROXIES: ungültiger Eintrag {:?} (erwartet IP-Adresse oder Netz wie 10.0.0.0/8)",
+                        "Proxy-Adressen: ungültiger Eintrag {:?} (erwartet IP-Adresse oder Netz wie 10.0.0.0/8)",
                         e.trim()
                     )
                 })
             })
             .collect::<Result<_, _>>()
             .map(TrustedProxies)
+    }
+
+    /// Die Proxys, denen das Programm ohne Eintrag traut: Verbindungen aus privaten Netzen (Docker-Netz, 10/8,
+    /// 172.16/12, 192.168/16, Loopback, IPv6 fc00::/7 und ::1) plus die Zusätze der Verwaltung. Kommt die Verbindung
+    /// direkt aus dem Internet, wird `X-Forwarded-For` ignoriert.
+    pub fn automatisch(zusatz: TrustedProxies) -> Self {
+        let mut netze: Vec<Netz> = [
+            "127.0.0.0/8",
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "::1",
+            "fc00::/7",
+        ]
+        .iter()
+        .filter_map(|n| Netz::parse(n))
+        .collect();
+        netze.extend(zusatz.0);
+        TrustedProxies(netze)
     }
 
     /// Ob die Adresse zu einem vertrauenswürdigen Proxy gehört.
@@ -70,6 +89,17 @@ fn eintrag(e: &str) -> Option<IpAddr> {
         .or_else(|_| e.parse::<std::net::SocketAddr>().map(|s| s.ip()))
         .ok()
         .map(|ip| ip.to_canonical())
+}
+
+impl std::fmt::Display for Netz {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let voll = if self.addr.is_ipv4() { 32 } else { 128 };
+        if self.prefix == voll {
+            write!(f, "{}", self.addr)
+        } else {
+            write!(f, "{}/{}", self.addr, self.prefix)
+        }
+    }
 }
 
 impl Netz {
@@ -161,7 +191,7 @@ mod tests {
             "999.1.1.1",
         ] {
             let e = TrustedProxies::parse(falsch).unwrap_err();
-            assert!(e.contains("NEWSLETTER_TRUSTED_PROXIES"), "{falsch}: {e}");
+            assert!(e.contains("Proxy-Adressen"), "{falsch}: {e}");
         }
     }
 
