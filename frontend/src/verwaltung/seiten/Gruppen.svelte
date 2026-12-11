@@ -9,10 +9,22 @@
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
-  type Gruppe = { id: number; name: string; beschreibung: string; rechte: string[]; mitglieder: number };
+  type Gruppe = {
+    id: number;
+    name: string;
+    beschreibung: string;
+    rechte: string[];
+    mitglieder: number;
+    alle_newsletter: boolean;
+    newsletter: number[];
+  };
+  type Newsletter = { id: number; kennung: string; name: string };
   let gruppen = $state<Gruppe[] | null>(null);
   let rechte = $state<RechtName[]>([]);
+  let newsletter = $state<Newsletter[]>([]);
+  let nlRechte = $state<string[]>([]);
   let entwurf = $state<Record<number, string[]>>({});
+  let nlEntwurf = $state<Record<number, { alle: boolean; ids: number[] }>>({});
   let fehler = $state<string | null>(null);
   let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let laeuft = $state(false);
@@ -23,20 +35,35 @@
   let neuFehler = $state<string | null>(null);
 
   async function laden() {
-    const r = await anfrage<{ gruppen: Gruppe[]; rechte: RechtName[] }>('GET', 'gruppen');
+    const r = await anfrage<{ gruppen: Gruppe[]; rechte: RechtName[]; newsletter: Newsletter[]; newsletter_rechte: string[] }>('GET', 'gruppen');
     if (r.status === 200) {
       gruppen = r.daten.gruppen;
       rechte = r.daten.rechte;
+      newsletter = r.daten.newsletter;
+      nlRechte = r.daten.newsletter_rechte;
       entwurf = Object.fromEntries(gruppen.map((g) => [g.id, [...g.rechte]]));
+      nlEntwurf = Object.fromEntries(gruppen.map((g) => [g.id, { alle: g.alle_newsletter, ids: [...g.newsletter] }]));
     } else fehler = r.fehler;
   }
   onMount(laden);
 
-  const geaendert = (g: Gruppe) => [...(entwurf[g.id] ?? [])].sort().join() !== [...g.rechte].sort().join();
+  // Die Wahl der Newsletter gibt es erst, wenn der Kunde mehrere führt.
+  const mehrere = $derived(newsletter.length > 1);
+  const nlGeaendert = (g: Gruppe) => {
+    const w = nlEntwurf[g.id];
+    return !!w && (w.alle !== g.alle_newsletter || (!w.alle && [...w.ids].sort().join() !== [...g.newsletter].sort().join()));
+  };
+  const nlGueltig = (g: Gruppe) => !nlEntwurf[g.id] || nlEntwurf[g.id].alle || nlEntwurf[g.id].ids.length > 0;
+  const geaendert = (g: Gruppe) =>
+    [...(entwurf[g.id] ?? [])].sort().join() !== [...g.rechte].sort().join() || nlGeaendert(g);
+  const hatNlRecht = (g: Gruppe) => (entwurf[g.id] ?? []).some((r) => nlRechte.includes(r));
 
   async function speichern(g: Gruppe) {
     laeuft = true;
-    const r = await anfrage('POST', `gruppen/${g.id}/rechte`, { rechte: entwurf[g.id] });
+    let r = await anfrage('POST', `gruppen/${g.id}/rechte`, { rechte: entwurf[g.id] });
+    if (r.status === 200 && nlGeaendert(g)) {
+      r = await anfrage('POST', `gruppen/${g.id}/newsletter`, { alle: nlEntwurf[g.id].alle, ids: nlEntwurf[g.id].alle ? [] : nlEntwurf[g.id].ids });
+    }
     laeuft = false;
     meldung = r.status === 200 ? { art: 'ok', text: `Rechte der Gruppe „${g.name}“ gespeichert.` } : { art: 'fehler', text: r.fehler ?? '' };
     await laden();
@@ -101,7 +128,53 @@
           </ul>
         </fieldset>
         {/each}
-        <div><Button size="sm" disabled={laeuft || !geaendert(g)} onclick={() => speichern(g)}>Rechte speichern</Button></div>
+        {#if mehrere && hatNlRecht(g) && nlEntwurf[g.id]}
+          <fieldset class="m-0 border-0 p-0" data-testid="gruppe-newsletter-{g.id}">
+            <legend class="mb-1 text-xs font-medium text-muted-foreground">Gilt für diese Newsletter</legend>
+            <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
+              <input
+                type="radio"
+                name="nl-{g.id}"
+                class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
+                checked={nlEntwurf[g.id].alle}
+                onchange={() => (nlEntwurf[g.id].alle = true)}
+              />
+              <span>Alle Newsletter, auch später angelegte</span>
+            </label>
+            <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
+              <input
+                type="radio"
+                name="nl-{g.id}"
+                class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
+                checked={!nlEntwurf[g.id].alle}
+                onchange={() => (nlEntwurf[g.id].alle = false)}
+              />
+              <span>Nur diese:</span>
+            </label>
+            <ul class="m-0 ml-7 flex list-none flex-col gap-0.5 p-0">
+              {#each newsletter as n (n.id)}
+                <li>
+                  <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
+                    <input
+                      type="checkbox"
+                      class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
+                      disabled={nlEntwurf[g.id].alle}
+                      checked={nlEntwurf[g.id].alle || nlEntwurf[g.id].ids.includes(n.id)}
+                      onchange={(e) => {
+                        const an = e.currentTarget.checked;
+                        const l = nlEntwurf[g.id].ids;
+                        nlEntwurf[g.id].ids = an ? [...l, n.id] : l.filter((x) => x !== n.id);
+                      }}
+                    />
+                    <span>{n.name}</span>
+                  </label>
+                </li>
+              {/each}
+            </ul>
+            {#if !nlGueltig(g)}<p class="m-0 mt-1 text-sm text-destructive">Bitte mindestens einen Newsletter wählen.</p>{/if}
+          </fieldset>
+        {/if}
+        <div><Button size="sm" disabled={laeuft || !geaendert(g) || !nlGueltig(g)} onclick={() => speichern(g)}>Rechte speichern</Button></div>
       </section>
     {/each}
   </div>
