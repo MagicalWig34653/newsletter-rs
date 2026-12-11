@@ -614,5 +614,50 @@ for (const modus of Object.keys(modi)) {
   }
 }
 
+// ---------------------------------------------------------------- Rechte je Newsletter (Stufe E)
+// Ein zweiter Newsletter kommt erst jetzt dazu: Mit mehreren Newslettern gelten Empfänger und Freigabe je Newsletter,
+// die übrigen Bilder zeigen den Kunden mit einem Newsletter.
+sql("INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter', 'Rezepte & Tipps')");
+for (const modus of Object.keys(modi)) {
+  for (const geraet of Object.keys(geraete)) {
+    const p = await kontext(modus, geraet, zustand);
+    await geh(p, '/personen/gruppen', 'Personen & Rechte');
+    const karte = p.locator('section').filter({ has: p.getByRole('heading', { name: 'Adresspflege', level: 3 }) });
+    await karte.getByText('Alle Newsletter').waitFor();
+    await karte.scrollIntoViewIfNeeded();
+    await bild(p, 'gruppen-newsletter-alle', modus, geraet, true, ['[data-testid^="gruppe-newsletter-"]']);
+    await karte.getByLabel('Nur diese:').check();
+    await karte.getByLabel('Rezepte & Tipps').check();
+    await karte.getByText('Mitglieder sehen unter „Empfänger“ nur Personen, die bei Rezepte & Tipps angemeldet sind').waitFor();
+    await bild(p, 'gruppen-newsletter-auswahl', modus, geraet, true, ['[data-testid^="gruppe-sichtbar-"]']);
+    await karte.getByLabel('Rezepte & Tipps').uncheck();
+    await karte.getByText('Bitte mindestens einen Newsletter wählen.').first().waitFor();
+    await bild(p, 'gruppen-newsletter-fehler', modus, geraet, true, ['[role="alert"]']);
+    await karte.getByLabel('Rezepte & Tipps').check();
+    bestaetigungFrisch();
+    // Speichern abwarten (Antwort des Servers), dann die neu geladene Liste: der Knopf ist wieder gesperrt.
+    await Promise.all([
+      p.waitForResponse((r) => /\/gruppen\/\d+\/rechte$/.test(r.url()) && r.request().method() === 'POST'),
+      karte.getByRole('button', { name: 'Rechte speichern' }).click(),
+    ]);
+    await p.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.').waitFor();
+    await p.waitForTimeout(600);
+    await karte.getByRole('button', { name: 'Rechte speichern' }).and(p.locator(':disabled')).waitFor();
+    await bild(p, 'gruppen-newsletter-gespeichert', modus, geraet, true);
+    // Zurück auf „alle“, damit der nächste Durchlauf mit demselben Stand beginnt.
+    await karte.getByLabel('Alle Newsletter').check();
+    bestaetigungFrisch();
+    // Speichern abwarten (Antwort des Servers), dann die neu geladene Liste: der Knopf ist wieder gesperrt.
+    await Promise.all([
+      p.waitForResponse((r) => /\/gruppen\/\d+\/rechte$/.test(r.url()) && r.request().method() === 'POST'),
+      karte.getByRole('button', { name: 'Rechte speichern' }).click(),
+    ]);
+    await p.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.').waitFor();
+    await p.waitForTimeout(600);
+    await karte.getByRole('button', { name: 'Rechte speichern' }).and(p.locator(':disabled')).waitFor();
+    await p.context().close();
+  }
+}
+
 await browser.close();
 console.log(`${fertig.length} Bilder.`);

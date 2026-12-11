@@ -45,6 +45,7 @@ pub async fn newsletter_1_anlegen(
 }
 
 /// Spalten, die von `contacts` nach `abos` laufen. „bereinigt“ steht im Abo als abgemeldet.
+// nl-frei: Umzug und Prüfzahlen von Stufe B: Kundenebene, Systemlauf
 const KOPIE: &str = "INSERT INTO abos (contact_id, newsletter_id, status, source, consent_text_version, signup_at, \
        signup_ip, confirmed_at, confirm_ip, unsubscribed_at, confirm_token, confirm_expires_at, unsubscribe_token, \
        request_at, request_ip, request_source, request_consent_version, created_at) \
@@ -92,6 +93,7 @@ pub async fn abgleichen(st: &Store) -> Result<(), StoreError> {
     for k in kunden {
         newsletter_1_anlegen(&mut tx, k).await?;
     }
+    // nl-frei: Umzug und Prüfzahlen von Stufe B: Kundenebene, Systemlauf
     sqlx::query(
         "UPDATE campaigns k JOIN newsletters n ON n.mandant_id = k.mandant_id AND n.standard = 1 \
          SET k.newsletter_id = n.id WHERE k.newsletter_id IS NULL",
@@ -112,6 +114,7 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
         .fetch_all(st.pool())
         .await?;
     for (k,) in kunden {
+        // nl-frei: Umzug und Prüfzahlen von Stufe B: Kundenebene, Systemlauf
         let (nl, kontakte, abos, angem, wartend, abgem): (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT (SELECT COUNT(*) FROM newsletters WHERE mandant_id = ?), \
                COUNT(c.id), COUNT(a.id), COUNT(CASE WHEN a.status = 'subscribed' THEN 1 END), \
@@ -135,6 +138,7 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
             p.abweichungen
                 .push(format!("Kunde {k}: {kontakte} Kontakte, aber {abos} Abos"));
         }
+        // nl-frei: Umzug und Prüfzahlen von Stufe B: Kundenebene, Systemlauf
         let status: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM contacts c JOIN abos a ON a.contact_id = c.id WHERE c.mandant_id = ? \
              AND a.status <> IF(c.status = 'cleaned', 'unsubscribed', c.status)",
@@ -146,6 +150,7 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
             p.abweichungen
                 .push(format!("Kunde {k}: bei {status} Abos weicht der Status ab"));
         }
+        // nl-frei: Umzug und Prüfzahlen von Stufe B: Kundenebene, Systemlauf
         let tokens: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM contacts c JOIN abos a ON a.contact_id = c.id WHERE c.mandant_id = ? \
              AND NOT (a.confirm_token <=> c.confirm_token AND a.unsubscribe_token <=> c.unsubscribe_token)",
@@ -160,6 +165,7 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
         }
     }
     let ohne: Vec<u64> =
+        // nl-frei: Umzug und Prüfzahlen von Stufe B: Kundenebene, Systemlauf
         sqlx::query_scalar("SELECT id FROM campaigns WHERE newsletter_id IS NULL ORDER BY id")
             .fetch_all(st.pool())
             .await?;
@@ -167,6 +173,7 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
         p.abweichungen
             .push(format!("Versand {id} gehört zu keinem Newsletter"));
     }
+    // nl-frei: Umzug und Prüfzahlen von Stufe B: Kundenebene, Systemlauf
     let waisen: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM abos a JOIN newsletters n ON n.id = a.newsletter_id \
          JOIN contacts c ON c.id = a.contact_id WHERE n.mandant_id <> c.mandant_id",

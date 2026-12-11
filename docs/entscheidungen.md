@@ -544,3 +544,22 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Grund:** Der Spiegel von Stufe B gilt nur bei genau einem Newsletter.
 - **Entscheidung:** Update-Probe prüft jetzt gegen die höchste Migrationsnummer im Repo statt fest `21`.
 - **Grund:** Seit Migration `0022` brach die Probe auf `main` im Rückweg-Schritt ab.
+
+## 2026-12-11 – Stufe E, Nachbesserung nach der Abnahme (Karte 439689C7)
+
+- **Entscheidung:** Rechte und Newsletter-Auswahl einer Gruppe speichert die Oberfläche mit **einer** Anfrage
+  (`POST /verwaltung/api/gruppen/{id}/rechte` mit optionalem `newsletter`); der Server schreibt beides in einer Transaktion.
+  Die Route `/newsletter` verlangt jetzt auch die erneute Bestätigung.
+- **Grund:** Zwei Anfragen konnten halb gelingen: neue Rechte galten dann für alle Newsletter.
+- **Entscheidung:** Die Gruppenansicht zeigt die Newsletter-Auswahl immer (sobald der Kunde mehrere Newsletter hat), trennt die
+  Rechte in „nur für die gewählten Newsletter“ und „für den ganzen Kunden“ und nennt in einem Satz, was Mitglieder sehen
+  (Entwurf 18/19).
+- **Grund:** Sonst glaubt man, auch „Mailserver“ oder „Gruppen verwalten“ seien auf einen Newsletter beschränkt.
+- **Entscheidung:** Der Quelltext-Scan prüft alle Dateien unter `src/` (ohne Testteil); 36 bisher ungeprüfte Abfragen
+  tragen jetzt `// nl-frei: Grund` (Versand-Ebene nach Prüfung, öffentliche Wege, Systemläufe, Kundenebene).
+- **Grund:** Die MCP- und Importwege führen ihre Abfragen in `versand.rs`, `store.rs` und `import.rs` aus.
+- **Entscheidung:** Nennt ein Werkzeug mit `id` zusätzlich `newsletter`, muss der Versand zu diesem Newsletter gehören,
+  sonst wird abgelehnt („gehört zu einem anderen Newsletter“).
+- **Grund:** Der Parameter wurde angeboten, aber still übergangen.
+- **Zu `newsletter.bearbeiten` / `newsletter.verwalten`:** Weiter Stufe D; Entscheidung über eine Folgekarte liegt beim Brain.
+

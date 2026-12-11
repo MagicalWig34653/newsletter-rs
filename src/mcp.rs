@@ -273,13 +273,37 @@ impl Server {
             })
     }
 
-    /// Der Versand `id` gehört in den Umfang, sonst gibt es ihn für die Person nicht.
-    async fn versand_pruefen(&self, id: u64, umfang: &Umfang) -> Result<(), String> {
+    /// Der Versand `id` gehört in den Umfang, sonst gibt es ihn für die Person nicht. Nennt der Aufruf zusätzlich
+    /// `newsletter`, muss der Versand zu genau diesem Newsletter gehören; ein fremder Newsletter wird abgelehnt.
+    async fn versand_pruefen(&self, id: u64, a: &Value, umfang: &Umfang) -> Result<(), String> {
         match crate::rechte::versand_im_umfang(&self.store, id, umfang).await {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(nicht_da(id)),
-            Err(e) => Err(e.to_string()),
+            Ok(true) => {}
+            Ok(false) => return Err(nicht_da(id)),
+            Err(e) => return Err(e.to_string()),
         }
+        let genannt = match &a["newsletter"] {
+            Value::Null => false,
+            Value::String(t) => !t.trim().is_empty(),
+            _ => true,
+        };
+        if genannt {
+            let wunsch = self.newsletter_waehlen(umfang, a).await?;
+            // nl-frei: der Versand ist schon gegen den Umfang geprüft, gelesen wird nur sein Newsletter
+            let tatsaechlich: Option<u64> = sqlx::query_scalar(
+                "SELECT newsletter_id FROM campaigns WHERE id = ? AND mandant_id = ?",
+            )
+            .bind(id)
+            .bind(self.store.mandant())
+            .fetch_one(self.store.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+            if tatsaechlich != Some(wunsch) {
+                return Err(format!(
+                    "Der Versand {id} gehört zu einem anderen Newsletter als dem genannten. Lass den Parameter weg oder nimm den passenden."
+                ));
+            }
+        }
+        Ok(())
     }
 
     async fn kunden(&self, user: Option<u64>) -> Ergebnis {
@@ -403,7 +427,7 @@ impl Server {
         let id = match a.get("id").filter(|v| !v.is_null()) {
             Some(v) => {
                 let id = v.as_u64().ok_or("id muss eine Zahl sein")?;
-                self.versand_pruefen(id, umfang).await?;
+                self.versand_pruefen(id, a, umfang).await?;
                 self.store
                     .update_campaign(id, betreff, inhalt, html)
                     .await
@@ -426,7 +450,7 @@ impl Server {
 
     async fn test_mail(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
-        self.versand_pruefen(id, umfang).await?;
+        self.versand_pruefen(id, a, umfang).await?;
         if self.pruefadressen.is_empty() {
             return Err(
                 "Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).".into(),
@@ -472,7 +496,7 @@ impl Server {
 
     async fn freigeben(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
-        self.versand_pruefen(id, umfang).await?;
+        self.versand_pruefen(id, a, umfang).await?;
         let code = text(a, "freigabe_code")?;
         let n = self
             .store
@@ -500,7 +524,7 @@ impl Server {
 
     async fn steuern(&self, a: &Value, anhalten: bool, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
-        self.versand_pruefen(id, umfang).await?;
+        self.versand_pruefen(id, a, umfang).await?;
         let r = if anhalten {
             self.store.pause_campaign(id).await
         } else {
@@ -520,7 +544,7 @@ impl Server {
 
     async fn bericht(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
-        self.versand_pruefen(id, umfang).await?;
+        self.versand_pruefen(id, a, umfang).await?;
         let r = self.store.report(id).await.map_err(|e| meldung(e, id))?;
         let mut t = format!(
             "Newsletter {id}: {}. {}",

@@ -317,6 +317,7 @@ impl Store {
 
     /// Zahl der nicht fertig verschickten Newsletter, die diesen Mailserver nutzen (auch über „Standard“).
     pub async fn mailserver_in_benutzung(&self, m: &Mailserver) -> Result<u64, StoreError> {
+        // nl-frei: Mailserver-Ebene: Kundenrecht, zählt Versände je Mailserver
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM campaigns WHERE mandant_id = ? AND status <> 'done' \
              AND (mailserver_id = ? OR (mailserver_id IS NULL AND ?))",
@@ -501,6 +502,7 @@ impl Store {
         &self,
         now: DateTime<Utc>,
     ) -> Result<std::collections::HashMap<u64, crate::versand::SendCounts>, StoreError> {
+        // nl-frei: Mailserver-Ebene: Kundenrecht, zählt Versände je Mailserver
         let zeilen: Vec<(Option<u64>, i64, i64, i64)> = sqlx::query_as(
             "SELECT COALESCE(c.mailserver_id, s.id) AS ms, \
                CAST(COALESCE(SUM(d.status = 'sending' OR d.sent_at > ?), 0) AS SIGNED), \
@@ -602,6 +604,7 @@ pub async fn env_uebernehmen(
         .execute(&mut *tx)
         .await?;
         let id = r.last_insert_id();
+        // nl-frei: Mailserver-Ebene: Kundenrecht, zählt Versände je Mailserver
         sqlx::query(
             "UPDATE campaigns SET mailserver_id = ? WHERE mandant_id = ? AND mailserver_id IS NULL",
         )
