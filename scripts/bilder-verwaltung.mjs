@@ -220,7 +220,9 @@ async function kontext(modus, geraet, angemeldet) {
   return ctx.newPage();
 }
 
-async function bild(p, name, modus, geraet, voll = true) {
+async function bild(p, name, modus, geraet, voll = true, markiere = []) {
+  // Markierung (roter Rahmen) um das Neue, damit man es sofort findet.
+  await p.evaluate((sel) => { for (const q of sel) for (const e of document.querySelectorAll(q)) { e.style.outline = '3px solid #e11d48'; e.style.outlineOffset = '4px'; e.dataset.markiert = '1'; } }, markiere);
   // Warten, bis keine Ladeanzeige mehr steht (kein networkidle: Schriften und Abfragen laufen nicht ewig).
   await p.getByText('Wird geladen …').waitFor({ state: 'detached' });
   await p.waitForTimeout(150);
@@ -241,6 +243,7 @@ async function bild(p, name, modus, geraet, voll = true) {
   } else {
     await p.screenshot({ path: file, animations: 'disabled' });
   }
+  await p.evaluate(() => document.querySelectorAll('[data-markiert]').forEach((e) => { e.style.outline = ''; e.style.outlineOffset = ''; delete e.dataset.markiert; }));
   fertig.push(file);
   console.log('  ' + file);
 }
@@ -332,8 +335,31 @@ for (const modus of Object.keys(modi)) {
         await bild(p, 'import-fehler', modus, geraet);
         continue;
       }
+      if (name === 'einstellungen') { await bild(p, name, modus, geraet, true, ['[aria-labelledby=aendern]', '[aria-labelledby=adressen]']); continue; }
+      if (name === 'server') { await bild(p, name, modus, geraet, true, ['form']); continue; }
       await bild(p, name, modus, geraet);
     }
+
+    // Einstellungen: Fehler, gespeichert, Wirkung auf der Anmeldeseite (danach zurückgesetzt).
+    await geh(p, '/einstellungen', 'Einstellungen');
+    await p.locator('#farbe').fill('rot');
+    await p.getByRole('button', { name: 'Speichern' }).click();
+    await p.locator('#farbe[aria-invalid=true]').waitFor();
+    await bild(p, 'einstellungen-fehler', modus, geraet, true, ['#farbe']);
+    await p.locator('#farbe').fill('#0054a3');
+    await p.locator('#ueberschrift').fill('Neues aus der Praxis');
+    await p.locator('#rueckmeldung').fill('bericht@example.test');
+    await p.getByRole('button', { name: 'Speichern' }).click();
+    await p.getByText('Gespeichert.').waitFor();
+    await bild(p, 'einstellungen-gespeichert', modus, geraet, true, ['#ueberschrift', '#rueckmeldung']);
+    await p.goto(`${BASE}/anmelden`);
+    await p.getByRole('heading', { name: 'Neues aus der Praxis' }).waitFor();
+    await bild(p, 'anmeldeseite-neue-ueberschrift', modus, geraet, false, ['h1']);
+    await geh(p, '/einstellungen', 'Einstellungen');
+    await p.locator('#ueberschrift').fill('Newsletter');
+    await p.locator('#rueckmeldung').fill('');
+    await p.getByRole('button', { name: 'Speichern' }).click();
+    await p.getByText('Gespeichert.').waitFor();
 
     // Hauptablauf: nach der Test-Mail (Meldung, Code-Feld frei), dann ein falscher Code.
     await geh(p, `/versaende/${v2.id}`, 'Sprechzeiten ab Januar');

@@ -67,7 +67,7 @@
   }
 </script>
 
-<Kopf titel="Einstellungen" text={d ? `Anmeldeseite und Versand von ${d.kunde.name}. Zugangsdaten erscheinen hier nie.` : 'Anmeldeseite und Versand.'} />
+<Kopf titel="Einstellungen" text={d ? `Anmeldeseite und Versand für den Kunden „${d.kunde.name}“. Zugangsdaten erscheinen hier nie.` : 'Anmeldeseite und Versand.'} />
 
 <div class="mb-4">
   <Meldung art="info">
@@ -88,7 +88,7 @@
         <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="m-0 break-all"><a href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a></dd>
         <dt class="text-muted-foreground">Akzentfarbe</dt>
         <dd class="m-0 flex items-center gap-2"><span class="inline-block size-4 rounded border" style:background-color={d.kunde.akzentfarbe} aria-hidden="true"></span><span>Farbcode {d.kunde.akzentfarbe}</span></dd>
-        <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0">{fassung(d.einwilligung_version)}<span class="block text-xs text-muted-foreground">Wird bei jeder Anmeldung als Nachweis gespeichert.</span></dd>
+        <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0">{fassung(d.einwilligung_version)}<span class="block text-xs text-muted-foreground">Der Text ist Teil des Programms; ändert er sich in einer neuen Fassung, zählt der Stand mit hoch. Jede Anmeldung speichert den Stand, dem zugestimmt wurde.</span></dd>
       </dl>
     </section>
     <section class="rounded-xl border p-5" aria-labelledby="grenzen">
@@ -168,7 +168,7 @@
         </section>
 
         {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-        <div><Button type="submit" disabled={laeuft}>Speichern</Button></div>
+        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert Anmeldeseite, Adressen und Website-Anbindung zusammen.</span></div>
       </form>
     {/if}
   </div>
