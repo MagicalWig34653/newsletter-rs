@@ -1,7 +1,7 @@
 # Konzept: Mehrere Newsletter in einer Installation, Einstellungen in die Verwaltung, Login wie Fleet
 
 Stand 9.12.2026 (zweite Fassung nach der Abnahme) · Karten 5E69F4C5 (Mehrere Newsletter), 6F928B30 (`.env` nur für den Start),
-601B1325 (Login wie Fleet) · Konzept; Stufe B (Datenmodell) gebaut am 10.12.2026, der Rest noch nicht
+601B1325 (Login wie Fleet) · Konzept; Stufe B (Datenmodell) gebaut am 10.12.2026, Stufe E (Rechte je Newsletter) am 11.12.2026, der Rest noch nicht
 
 **Linos Worte (9.12.):** „Das Newsletter System soll nicht nur für genau einen Newsletter sein, alles was Sinn macht per
 PWA anpassbar.“ · „kann sich da bei Listmonk orientieren“ · „Warum stelle ich da Überschriften per env ein?“ ·
@@ -263,6 +263,16 @@ Das bestehende Werkzeug `newsletter_liste` (es listet die Versände) behält sei
   nichts ändert sich für bestehende Personen.
 - **Passkeys, Sitzungen, OAuth-Tokens des Assistenten** erben die Rechte der Person; ein Token sieht nie mehr als die
   Person.
+
+**Stand Stufe E (11.12.2026):** Gebaut sind `gruppe_newsletter` samt Schalter `alle_newsletter` (aus Migration `0021`, die
+Vorgabe „alle“ hält den Bestand), die zentrale Prüfung `src/rechte.rs` (`Zugriff`, `Umfang`: je Recht die Menge der
+Newsletter, als SQL-Bausteine für Kontakte und Versände), der Gruppenbildschirm mit Newsletter-Auswahl, der
+Newsletter-Parameter aller Assistenten-Werkzeuge (`newsletter`: Kennung, Name oder Nummer) und die Empfänger je Newsletter
+bei der Freigabe. Ein Objekt außerhalb des Umfangs gibt „nicht gefunden“ (404), nie „verboten“. Der Matrixtest
+(`tests/rechte.rs`) prüft je Recht × Newsletter × Person über die HTTP-Schnittstelle und scannt den Quelltext: jede
+Abfrage auf `contacts`, `abos` oder `campaigns` trägt einen Newsletter-Filter oder die Markierung `// nl-frei: Grund`.
+**Noch nicht gebaut:** `newsletter.bearbeiten` und `newsletter.verwalten` (kein Verbraucher vor Stufe D), Abos in einem
+zweiten Newsletter anlegen (Stufe C/D).
 
 ## 6. Was Listmonk hat, übernehmen wir, lassen wir weg
 
@@ -530,7 +540,7 @@ Geschätzt in Arbeitstagen eines Agenten mit Tests (Rust, Svelte, E2E, Bilder he
 | **B** | Datenmodell: `newsletters`, `abos`, Migration `0021`, Spiegel, Übernahme, Prüfungen, Update-Probe | 5 |
 | **C** | Öffentliche Wege: Auswahlseite, `/anmelden/<kennung>`, Bestätigung/Abmeldung je Abo, Website-Weg + PHP | 4 |
 | **D** | Verwaltung: Seite Newsletter, Umschalter, Texte/Mails/Absender/Logo/Website je Newsletter, Empfänger-Abos, Import/Export, Versand | 7 |
-| **E** | Rechte je Newsletter (`gruppe_newsletter`, zentrale Prüfung, Matrixtest), MCP-Parameter | 3 |
+| **E** | Rechte je Newsletter (`gruppe_newsletter`, zentrale Prüfung, Matrixtest), MCP-Parameter. **Gebaut am 11.12.2026** (`src/rechte.rs`, `tests/rechte.rs`) | 3 |
 | **F** | `.env` verkleinern: Registry, `settings.sh`, `setup.sh`, Proxy-Netz erkennen, Schalter der Installation, Rückzug der Fallbacks, Doku | 3 |
 | **Summe** | | **27,5** (mit Passwort + TOTP **32**) |
 
