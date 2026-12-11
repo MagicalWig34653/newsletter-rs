@@ -191,9 +191,22 @@ impl Store {
             )
             .fetch_all(&self.pool)
             .await?;
+            // Vor 0014 gibt es noch keine Kunden: dann zählt nur die Installation selbst als einer.
+            let kunden: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'mandanten'",
+            )
+            .fetch_one(&self.pool)
+            .await?;
+            let kunden: i64 = if kunden > 0 {
+                sqlx::query_scalar("SELECT COUNT(*) FROM mandanten")
+                    .fetch_one(&self.pool)
+                    .await?
+            } else {
+                1
+            };
             let text: Vec<String> = je.iter().map(|(s, n)| format!("{s} {n}")).collect();
             tracing::info!(
-                "Vor der Migration: Kontakte je Status: {}",
+                "Vor der Migration: {kunden} Kunden, Kontakte je Status: {}",
                 if text.is_empty() {
                     "keine".into()
                 } else {
@@ -225,7 +238,7 @@ impl Store {
         if !p.abweichungen.is_empty() {
             return Err(StoreError::State(format!(
                 "Prüfzahlen der Newsletter weichen ab: {}. Nichts ist verloren (die Kontakte bleiben unverändert). \
-                 Bitte `newsletter migrate` erneut ausführen; bleibt die Meldung, den Rückweg mit `update.sh --rollback` \
+                 Bitte das Update erneut ausführen (Swarm: `deploy/swarm/update.sh`, sonst `newsletter migrate`); bleibt die Meldung, den Rückweg mit `update.sh --rollback` \
                  nehmen oder die Sicherung vor dem Update einspielen.",
                 p.abweichungen.join("; ")
             )));
