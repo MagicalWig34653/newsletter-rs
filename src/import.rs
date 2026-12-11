@@ -420,6 +420,8 @@ pub struct Optionen {
     pub ohne_bestaetigung_ueberspringen: bool,
     /// Ohne: Trockenlauf, nichts wird gespeichert.
     pub ausfuehren: bool,
+    /// Für welche Newsletter die Person importieren darf: Personen außerhalb bleiben unberührt.
+    pub umfang: crate::rechte::Umfang,
 }
 
 /// Gelesene Zeilen einer Datei.
@@ -448,6 +450,8 @@ pub struct Bericht {
     pub leer_gelassen: Vec<Hinweis>,
     /// Dateien aus dem ZIP, die nicht übernommen wurden, mit Grund.
     pub ausgelassen: Vec<String>,
+    /// Adressen, die schon zu einem Newsletter außerhalb der Rechte der Person gehören: nicht angefasst.
+    pub fremd: u64,
 }
 
 impl Bericht {
@@ -488,6 +492,13 @@ impl Bericht {
             let _ = writeln!(t, "  {} → {}: {v}", status(von), status(nach));
         }
         let _ = writeln!(t, "Unverändert: {}", self.unveraendert);
+        if self.fremd > 0 {
+            let _ = writeln!(
+                t,
+                "Nicht angefasst (gehören zu einem Newsletter, für den dir das Recht fehlt): {}",
+                self.fremd
+            );
+        }
         let _ = writeln!(t, "Zusammengeführte Doppelte: {}", self.doppelte);
         let _ = writeln!(
             t,
@@ -589,6 +600,22 @@ pub async fn importieren(
         .fetch_optional(&mut *tx)
         .await?;
         let ziel = z.art.status();
+        if let Some(c) = &bestand
+            && opt.umfang != crate::rechte::Umfang::Alle
+        {
+            let q = format!(
+                "SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {}",
+                opt.umfang.kontakte("c")
+            );
+            let da: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(q))
+                .bind(c.id)
+                .fetch_one(&mut *tx)
+                .await?;
+            if da == 0 {
+                b.fremd += 1;
+                continue;
+            }
+        }
         let Some(c) = bestand else {
             *b.neu.entry(ziel.into()).or_default() += 1;
             if opt.ausfuehren {

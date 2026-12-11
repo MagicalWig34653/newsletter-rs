@@ -18,6 +18,7 @@ use crate::import::{self, Art, Optionen};
 use crate::mailer::Mailer;
 use crate::mailserver::MANDANT;
 use crate::mandanten::Mandant;
+use crate::rechte::{Umfang, Zugriff};
 use crate::store::Store;
 use crate::versand;
 use serde_json::{Value, json};
@@ -42,7 +43,8 @@ einen neuen Code. \
 keine Dauer, den Stand zeigt bericht; anhalten und fortsetzen steuern ihn. Bereits verschickte \
 Mails lassen sich nicht zurückholen. \
 Gibt es mehrere Kunden, gib bei jedem Werkzeug kunde an (die Namen zeigt kunden); frag die Person, \
-für welchen Kunden es gehen soll, und rate nie. \
+für welchen Kunden es gehen soll, und rate nie. Führt ein Kunde mehrere Newsletter, gilt das ebenso für newsletter \
+(kunden nennt sie); die Person sieht und ändert nur die Newsletter, für die ihre Gruppe Rechte hat. \
 5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
 Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft newsletter_liste. \
 Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Die Person kann keine Adressen eintragen oder ändern: Leser \
@@ -148,10 +150,10 @@ impl Server {
             .await
             .map_err(db)?
         {
-            let rechte = crate::benutzer::rechte(&self.store.fuer(id), user)
+            let z = crate::rechte::zugriff(&self.store.fuer(id), user)
                 .await
                 .map_err(db)?;
-            if rechte.iter().any(|r| r == recht) {
+            if z.hat(recht) {
                 erlaubt.extend(alle.iter().find(|m| m.id == id).cloned());
             }
         }
@@ -164,7 +166,7 @@ impl Server {
         user: Option<u64>,
         werkzeug: &str,
         wunsch: Option<&str>,
-    ) -> Result<Server, String> {
+    ) -> Result<(Server, Zugriff), String> {
         let erlaubt = self.erlaubte(user, werkzeug).await?;
         let namen = || {
             let n: Vec<&str> = erlaubt.iter().map(|m| m.name.as_str()).collect();
@@ -199,28 +201,124 @@ impl Server {
                 }
             },
         };
-        Ok(Server {
-            store: self.store.fuer(m.id),
+        let store = self.store.fuer(m.id);
+        // Ohne Person (stdio, lokale Tests) gilt alles; sonst die Rechte der Person bei diesem Kunden.
+        let zugriff = match user {
+            None => Zugriff::alles(),
+            Some(u) => crate::rechte::zugriff(&store, u)
+                .await
+                .map_err(|e| e.to_string())?,
+        };
+        let server = Server {
+            store,
             mailer: self.mailer.clone(),
             settings: self.settings.clone(),
             pruefadressen: m.pruefadressen().iter().map(|a| a.to_lowercase()).collect(),
             rueckmeldung: m.rueckmeldung(),
             import_dir: self.import_dir.clone(),
             installation: self.installation.clone(),
-        })
+        };
+        Ok((server, zugriff))
+    }
+
+    /// Der Newsletter, für den ein Werkzeug arbeitet: der genannte (Kennung, Name oder Nummer), sonst der Standard
+    /// oder der einzige erlaubte. Ein Newsletter außerhalb des Umfangs gibt es für die Person nicht.
+    async fn newsletter_waehlen(&self, umfang: &Umfang, a: &Value) -> Result<u64, String> {
+        let db = |e: crate::store::StoreError| e.to_string();
+        let erlaubt = crate::rechte::newsletter_im_umfang(&self.store, umfang)
+            .await
+            .map_err(db)?;
+        let zur_wahl = || {
+            let n: Vec<String> = erlaubt
+                .iter()
+                .map(|(_, kennung, name)| format!("{name} ({kennung})"))
+                .collect();
+            n.join(", ")
+        };
+        let wunsch = match &a["newsletter"] {
+            Value::Null => None,
+            Value::String(t) if t.trim().is_empty() => None,
+            v => Some(v.clone()),
+        };
+        let Some(w) = wunsch else {
+            return crate::rechte::ziel_newsletter(&self.store, umfang, None)
+                .await
+                .map_err(db)?
+                .ok_or_else(|| {
+                    if erlaubt.is_empty() {
+                        "Dafür fehlt dir das Recht.".to_string()
+                    } else {
+                        format!(
+                            "Für welchen Newsletter? Frag die Person und gib newsletter an. Zur Wahl: {}.",
+                            zur_wahl()
+                        )
+                    }
+                });
+        };
+        let text = w.as_str().map(|t| t.trim().to_lowercase());
+        erlaubt
+            .iter()
+            .find(|(id, kennung, name)| {
+                w.as_u64() == Some(*id)
+                    || text
+                        .as_deref()
+                        .is_some_and(|t| t == kennung.to_lowercase() || t == name.to_lowercase())
+            })
+            .map(|(id, _, _)| *id)
+            .ok_or_else(|| {
+                format!(
+                    "Diesen Newsletter gibt es für dich nicht. Zur Wahl: {}.",
+                    zur_wahl()
+                )
+            })
+    }
+
+    /// Der Versand `id` gehört in den Umfang, sonst gibt es ihn für die Person nicht.
+    async fn versand_pruefen(&self, id: u64, umfang: &Umfang) -> Result<(), String> {
+        match crate::rechte::versand_im_umfang(&self.store, id, umfang).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(nicht_da(id)),
+            Err(e) => Err(e.to_string()),
+        }
     }
 
     async fn kunden(&self, user: Option<u64>) -> Ergebnis {
-        let namen: Vec<String> = self
-            .erlaubte(user, "kunden")
-            .await?
-            .into_iter()
-            .map(|m| m.name)
-            .collect();
-        Ok((
-            format!("Kunden, für die du arbeiten kannst: {}.", namen.join(", ")),
-            json!({"kunden": namen}),
-        ))
+        let erlaubt = self.erlaubte(user, "kunden").await?;
+        let namen: Vec<String> = erlaubt.iter().map(|m| m.name.clone()).collect();
+        // Je Kunde die Newsletter, die die Person ansehen darf (assistent.lesen).
+        let mut je_kunde = serde_json::Map::new();
+        let mut text = format!("Kunden, für die du arbeiten kannst: {}.", namen.join(", "));
+        let mut mehrere = false;
+        for m in &erlaubt {
+            let st = self.store.fuer(m.id);
+            let umfang = match user {
+                None => Umfang::Alle,
+                Some(u) => crate::rechte::zugriff(&st, u)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .umfang("assistent.lesen"),
+            };
+            let n = crate::rechte::newsletter_im_umfang(&st, &umfang)
+                .await
+                .map_err(|e| e.to_string())?;
+            if n.len() > 1 {
+                mehrere = true;
+                let l: Vec<String> = n.iter().map(|(_, k, nm)| format!("{nm} ({k})")).collect();
+                text.push_str(&format!(" {}: Newsletter {}.", m.name, l.join(", ")));
+            }
+            je_kunde.insert(
+                m.name.clone(),
+                json!(
+                    n.iter()
+                        .map(|(_, k, nm)| json!({"kennung": k, "name": nm}))
+                        .collect::<Vec<_>>()
+                ),
+            );
+        }
+        if mehrere {
+            text.push_str(" Bei mehreren Newslettern gib newsletter an.");
+        }
+        Ok((text, json!({"kunden": namen, "newsletter": je_kunde})))
     }
 
     async fn werkzeug(&self, user: Option<u64>, name: &str, args: &Value) -> Ergebnis {
@@ -230,16 +328,18 @@ impl Server {
         if scope(name).is_none() {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
-        let s = self.fuer_kunden(user, name, args["kunde"].as_str()).await?;
+        let (s, z) = self.fuer_kunden(user, name, args["kunde"].as_str()).await?;
+        // Der Umfang des Rechts, das dieses Werkzeug braucht: für welche Newsletter es gilt.
+        let u = z.umfang(scope(name).unwrap_or("assistent.lesen"));
         match name {
-            "entwurf_speichern" => s.entwurf(args).await,
-            "test_mail_senden" => s.test_mail(args).await,
-            "freigeben" => s.freigeben(args).await,
-            "anhalten" => s.steuern(args, true).await,
-            "fortsetzen" => s.steuern(args, false).await,
-            "bericht" => s.bericht(args).await,
-            "newsletter_liste" => s.liste().await,
-            "import_mailchimp" => s.import(args).await,
+            "entwurf_speichern" => s.entwurf(args, &u).await,
+            "test_mail_senden" => s.test_mail(args, &u).await,
+            "freigeben" => s.freigeben(args, &u).await,
+            "anhalten" => s.steuern(args, true, &u).await,
+            "fortsetzen" => s.steuern(args, false, &u).await,
+            "bericht" => s.bericht(args, &u).await,
+            "newsletter_liste" => s.liste(args, &u).await,
+            "import_mailchimp" => s.import(args, &u).await,
             "foto_uebernehmen" => s.foto(args).await,
             _ => Err(format!("unbekanntes Werkzeug {name:?}")),
         }
@@ -293,7 +393,7 @@ impl Server {
         })
     }
 
-    async fn entwurf(&self, a: &Value) -> Ergebnis {
+    async fn entwurf(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
         let betreff = text(a, "betreff")?;
         let inhalt = text(a, "text")?;
         let html = a["html"].as_str();
@@ -303,17 +403,20 @@ impl Server {
         let id = match a.get("id").filter(|v| !v.is_null()) {
             Some(v) => {
                 let id = v.as_u64().ok_or("id muss eine Zahl sein")?;
+                self.versand_pruefen(id, umfang).await?;
                 self.store
                     .update_campaign(id, betreff, inhalt, html)
                     .await
                     .map_err(|e| meldung(e, id))?;
                 id
             }
-            None => self
-                .store
-                .create_campaign(betreff, inhalt, html, chrono::Utc::now())
-                .await
-                .map_err(|e| e.to_string())?,
+            None => {
+                let newsletter = self.newsletter_waehlen(umfang, a).await?;
+                self.store
+                    .create_campaign_fuer(betreff, inhalt, html, newsletter, chrono::Utc::now())
+                    .await
+                    .map_err(|e| e.to_string())?
+            }
         };
         Ok((
             format!("Entwurf {id} gespeichert. Als Nächstes eine Test-Mail senden."),
@@ -321,8 +424,9 @@ impl Server {
         ))
     }
 
-    async fn test_mail(&self, a: &Value) -> Ergebnis {
+    async fn test_mail(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
+        self.versand_pruefen(id, umfang).await?;
         if self.pruefadressen.is_empty() {
             return Err(
                 "Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).".into(),
@@ -366,8 +470,9 @@ impl Server {
         ))
     }
 
-    async fn freigeben(&self, a: &Value) -> Ergebnis {
+    async fn freigeben(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
+        self.versand_pruefen(id, umfang).await?;
         let code = text(a, "freigabe_code")?;
         let n = self
             .store
@@ -393,8 +498,9 @@ impl Server {
         ))
     }
 
-    async fn steuern(&self, a: &Value, anhalten: bool) -> Ergebnis {
+    async fn steuern(&self, a: &Value, anhalten: bool, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
+        self.versand_pruefen(id, umfang).await?;
         let r = if anhalten {
             self.store.pause_campaign(id).await
         } else {
@@ -412,8 +518,9 @@ impl Server {
         Ok((text, json!({"id": id, "angehalten": anhalten})))
     }
 
-    async fn bericht(&self, a: &Value) -> Ergebnis {
+    async fn bericht(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
+        self.versand_pruefen(id, umfang).await?;
         let r = self.store.report(id).await.map_err(|e| meldung(e, id))?;
         let mut t = format!(
             "Newsletter {id}: {}. {}",
@@ -423,7 +530,7 @@ impl Server {
         if r.status == "draft" {
             let n = self
                 .store
-                .count_subscribed()
+                .count_empfaenger(id)
                 .await
                 .map_err(|e| e.to_string())?;
             t.push_str(&format!(
@@ -451,12 +558,18 @@ impl Server {
         Ok((t, v))
     }
 
-    async fn liste(&self) -> Ergebnis {
+    async fn liste(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+        // Mit Angabe `newsletter` nur dessen Ausgaben, sonst alle, die die Person sehen darf.
+        let eng = if a["newsletter"].is_null() {
+            umfang.clone()
+        } else {
+            Umfang::Auswahl([self.newsletter_waehlen(umfang, a).await?].into())
+        };
         let mut t = String::from("Die letzten Newsletter, neueste zuerst:");
         let mut v = vec![];
         for c in self
             .store
-            .list_campaigns(20)
+            .list_campaigns(20, &eng)
             .await
             .map_err(|e| e.to_string())?
         {
@@ -510,7 +623,9 @@ impl Server {
         ))
     }
 
-    async fn import(&self, a: &Value) -> Ergebnis {
+    async fn import(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+        // Wohin importiert wird, muss die Person dürfen; Adressen anderer Newsletter bleiben unberührt.
+        let ziel = self.newsletter_waehlen(umfang, a).await?;
         // Der Ordner liegt auf dem Server und gehört dem ersten Kunden.
         if self.store.mandant() != MANDANT {
             return Err(
@@ -536,7 +651,7 @@ impl Server {
             }
         };
         let mut gelesen = vec![];
-        let mut fingerabdruck = format!("{tz_name}\n{ohne}\n");
+        let mut fingerabdruck = format!("{tz_name}\n{ohne}\nnewsletter:{ziel}\n");
         for (feld, art) in [
             ("angemeldet", Art::Angemeldet),
             ("abgemeldet", Art::Abgemeldet),
@@ -574,6 +689,7 @@ impl Server {
             einwilligung_version: import::SOURCE.into(),
             ohne_bestaetigung_ueberspringen: ohne,
             ausfuehren,
+            umfang: umfang.clone(),
         };
         let b = import::importieren(&self.store, gelesen, &opt, chrono::Utc::now())
             .await
@@ -684,7 +800,9 @@ fn nummer(a: &Value, feld: &str) -> Result<u64, String> {
 
 /// Beschreibung der Werkzeuge für `tools/list`.
 fn werkzeuge() -> Value {
-    let id = json!({"type": "integer", "description": "Nummer des Newsletters"});
+    let id =
+        json!({"type": "integer", "description": "Nummer des Newsletters (aus newsletter_liste)"});
+    let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (Liste, in der der Kunde mehrere führt); nur nötig, wenn es mehrere gibt (siehe kunden)"});
     let kunde = json!({"type": "string", "description": "Name des Kunden; nur nötig, wenn es mehrere gibt (siehe kunden)"});
     let mut liste = json!([
         {
@@ -789,6 +907,9 @@ fn werkzeuge() -> Value {
     ]);
     for w in liste.as_array_mut().into_iter().flatten() {
         w["inputSchema"]["properties"]["kunde"] = kunde.clone();
+        if w["name"] != "foto_uebernehmen" {
+            w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
+        }
     }
     if let Some(l) = liste.as_array_mut() {
         l.push(json!({
