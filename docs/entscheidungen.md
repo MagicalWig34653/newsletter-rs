@@ -555,7 +555,7 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Rechte in „nur für die gewählten Newsletter“ und „für den ganzen Kunden“ und nennt in einem Satz, was Mitglieder sehen
   (Entwurf 18/19).
 - **Grund:** Sonst glaubt man, auch „Mailserver“ oder „Gruppen verwalten“ seien auf einen Newsletter beschränkt.
-- **Entscheidung:** Der Quelltext-Scan prüft alle Dateien unter `src/` (ohne Testteil); 36 bisher ungeprüfte Abfragen
+- **Entscheidung:** Der Quelltext-Scan prüft alle Dateien unter `src/` (ohne Testteil); die bisher ungeprüften Abfragen (58 Stellen)
   tragen jetzt `// nl-frei: Grund` (Versand-Ebene nach Prüfung, öffentliche Wege, Systemläufe, Kundenebene).
 - **Grund:** Die MCP- und Importwege führen ihre Abfragen in `versand.rs`, `store.rs` und `import.rs` aus.
 - **Entscheidung:** Nennt ein Werkzeug mit `id` zusätzlich `newsletter`, muss der Versand zu diesem Newsletter gehören,
