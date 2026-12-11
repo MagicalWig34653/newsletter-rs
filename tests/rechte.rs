@@ -680,6 +680,15 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
     }
     // Rechte und Auswahl gehen in einer Anfrage und gelten ganz oder gar nicht.
     let rechte_url = format!("/verwaltung/api/gruppen/{id}/rechte");
+    let newsletter_zeilen = || async {
+        benutzer::protokoll(&w.e.st, 200)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|z| z.action == "gruppe.newsletter" && z.object_id == Some(id))
+            .count()
+    };
+    let vorher = newsletter_zeilen().await;
     let r =
         w.e.post(&chef, &rechte_url, json!({"rechte": ["kontakte.lesen", "kontakte.export"], "newsletter": {"alle": false, "ids": [n2]}}))
             .await;
@@ -692,6 +701,12 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
         .unwrap();
     assert_eq!(g.newsletter, vec![n2]);
     assert!(g.rechte.iter().any(|r| r == "kontakte.export"));
+    // Das Protokoll hält die neue Auswahl fest (wie die eigene Route früher): eine Zeile mehr.
+    assert_eq!(
+        newsletter_zeilen().await,
+        vorher + 1,
+        "keine Protokollzeile für die Newsletter-Auswahl"
+    );
     // Scheitert die Auswahl, bleibt auch das Recht ungespeichert (kein Zwischenstand mit Recht für alle).
     let r =
         w.e.post(&chef, &rechte_url, json!({"rechte": ["kontakte.lesen", "versand.lesen"], "newsletter": {"alle": false, "ids": []}}))
@@ -986,6 +1001,22 @@ fn keine_abfrage_ohne_newsletter_filter() {
     );
 }
 
+/// Der Rumpf eines Werkzeugs (alles nach der Signatur) reicht den Umfang an eine Prüfung oder Abfrage weiter.
+/// Die Signatur zählt nicht mit: `umfang: &Umfang` steht dort immer.
+fn rumpf_reicht_umfang_weiter(werkzeug: &str) -> bool {
+    let (_, rumpf) = werkzeug.split_once("{\n").unwrap_or(("", ""));
+    rumpf.contains("umfang")
+}
+
+/// Belegt, dass die Prüfung fehlschlagen kann: ein Werkzeug mit dem Umfang in der Signatur, aber ohne Weitergabe.
+#[test]
+fn werkzeug_ohne_weitergabe_des_umfangs_faellt_durch() {
+    let kaputt = "async fn bericht(&self, a: &Value, umfang: &Umfang) -> Ergebnis {\n        let id = nummer(a, \"id\")?;\n        self.store.report(id).await\n    }";
+    assert!(!rumpf_reicht_umfang_weiter(kaputt));
+    let gut = "async fn bericht(&self, a: &Value, umfang: &Umfang) -> Ergebnis {\n        self.versand_pruefen(id, a, umfang).await?;\n    }";
+    assert!(rumpf_reicht_umfang_weiter(gut));
+}
+
 /// Jede Route mit einem Newsletter-Recht und jedes Werkzeug des Assistenten fragt den `Umfang`.
 #[test]
 fn jede_route_und_jedes_werkzeug_nutzt_den_umfang() {
@@ -1038,14 +1069,14 @@ fn jede_route_und_jedes_werkzeug_nutzt_den_umfang() {
         let ende = rest[10..]
             .find("\n    async fn ")
             .map_or(rest.len(), |e| e + 10);
-        let rumpf = &rest[..ende];
+        let werkzeug = &rest[..ende];
+        let (kopf, _) = werkzeug.split_once("{\n").expect("Rumpf");
         assert!(
-            rumpf[..rumpf.find('{').unwrap_or(160).min(rumpf.len())].contains("Umfang"),
+            kopf.contains("Umfang"),
             "Werkzeug {name} bekommt keinen Umfang"
         );
-        // Nicht nur in der Signatur: der Rumpf reicht den Umfang an die Prüfung weiter.
         assert!(
-            rumpf.matches("umfang").count() >= 1,
+            rumpf_reicht_umfang_weiter(werkzeug),
             "Werkzeug {name} nutzt den Umfang nicht"
         );
     }

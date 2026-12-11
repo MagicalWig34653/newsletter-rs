@@ -7,7 +7,7 @@ macro_rules! select_contact {
     ($where:literal) => {
         concat!(
             "SELECT id, mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, confirmed_at, confirm_ip, ",
-            // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
+            // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung), Spiegel von Stufe B und die Suche nach der Adresse beim Anlegen (`contact_by_email`; die Verwaltung bekommt davon nur die Nummer zurück, die Sicht je Newsletter bauen `kontakt_gate` und `Umfang`)
             "unsubscribed_at, confirm_expires_at, unsubscribe_token FROM contacts WHERE ",
             $where
         )

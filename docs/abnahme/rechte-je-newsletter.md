@@ -27,7 +27,7 @@ Neue. Mit nur einem Newsletter gibt es die Auswahl und die Trennung der Rechte n
 
 ![Gruppe nur für „Rezepte & Tipps“, dunkel, Handy](../bilder/verwaltung/gruppen-newsletter-auswahl-dunkel-handy.png)
 
-**Gruppe nur für „Rezepte & Tipps“.** *Hier prüfen:* Adresspflege hat „Nur diese“ mit „Rezepte & Tipps“; der Satz darunter (rot umrandet) nennt, welche Personen die Mitglieder unter „Empfänger“ sehen.
+**Gruppe nur für „Rezepte & Tipps“.** *Hier prüfen:* Adresspflege hat „Nur diese“ mit „Rezepte & Tipps“; der Satz darunter (rot umrandet) nennt, welche Personen die Mitglieder unter „Empfänger“ sehen. Rot umrandet ist auch der Satz der Gruppe „Verwaltung“ rechts bzw. darunter: Er steht dort bei „Alle Newsletter“ („… die Personen aller Newsletter“) und zeigt, dass der Satz je Gruppe wechselt.
 
 ## 3. Fehler: kein Newsletter gewählt
 

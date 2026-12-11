@@ -860,6 +860,18 @@ pub async fn gruppe_setzen(
     rechte_schreiben(&mut tx, gid, rechte).await?;
     if let Some((alle, ids)) = newsletter {
         newsletter_schreiben(&mut tx, st.mandant(), gid, alle, ids).await?;
+        // Wie die eigene Route: die Beschränkung oder Freigabe auf Newsletter bleibt nachvollziehbar.
+        protokollieren(
+            &mut *tx,
+            st.mandant(),
+            von,
+            "web",
+            "gruppe.newsletter",
+            ("group", Some(gid)),
+            &newsletter_text(alle, ids),
+            now,
+        )
+        .await?;
     }
     let det = rechte_text(rechte);
     protokollieren(
@@ -874,6 +886,15 @@ pub async fn gruppe_setzen(
     )
     .await?;
     mit_verwalter(tx, &vorher).await
+}
+
+/// Text der Protokollzeile zur Newsletter-Auswahl einer Gruppe.
+fn newsletter_text(alle: bool, newsletter: &[u64]) -> String {
+    if alle {
+        "alle Newsletter".to_string()
+    } else {
+        format!("{} Newsletter", newsletter.len())
+    }
 }
 
 /// Prüft und schreibt die Newsletter-Auswahl einer Gruppe innerhalb einer laufenden Transaktion.
@@ -952,11 +973,7 @@ pub async fn gruppe_newsletter_setzen(
     }
     let mut tx = st.pool().begin().await?;
     newsletter_schreiben(&mut tx, st.mandant(), gid, alle, newsletter).await?;
-    let det = if alle {
-        "alle Newsletter".to_string()
-    } else {
-        format!("{} Newsletter", newsletter.len())
-    };
+    let det = newsletter_text(alle, newsletter);
     protokollieren(
         &mut *tx,
         st.mandant(),
