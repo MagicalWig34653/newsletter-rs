@@ -732,6 +732,13 @@ await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
 await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
 await p.getByText('Umbenannt in Beispielverein Nord.').waitFor();
 
+// Der Ausklapp-Pfeil sitzt wie die Symbole der Nachbareinträge mit Abstand zum Rand (eigener Pfeil statt des Systempfeils am Rand).
+const feld = await umschalter(p).evaluate((e) => {
+  const c = getComputedStyle(e);
+  return { aussehen: c.appearance, rechts: parseFloat(c.paddingRight) };
+});
+assert.equal(feld.aussehen, 'none', 'Umschalter zeigt den Systempfeil dicht am Rand');
+assert.ok(feld.rechts >= 28, `Umschalter lässt rechts ${feld.rechts}px für den Pfeil`);
 await umschalter(p).selectOption({ label: 'Beispielverein Nord' });
 await h1(p, 'Übersicht');
 await nav(p, 'Empfänger');

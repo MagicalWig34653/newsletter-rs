@@ -113,7 +113,7 @@
     <label class="flex flex-col gap-1 px-2 pb-1 text-xs font-medium text-muted-foreground">
       Kunde
       <select
-        class="min-h-10 w-full rounded-md border bg-background px-2 text-sm font-normal text-foreground"
+        class="feld-auswahl min-h-10 w-full rounded-md border bg-background px-2 pr-8 text-sm font-normal text-foreground"
         onchange={(e) => kundeWechseln(Number(e.currentTarget.value))}
       >
         {#each app.sitzung?.mandanten ?? [] as m (m.id)}
