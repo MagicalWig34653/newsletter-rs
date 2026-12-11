@@ -2978,10 +2978,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         ("newsletter_liste", json!({"newsletter": "zweiter"})),
     ] {
         let (err, text, _) = werkzeug(&t_eins, name, args).await;
-        assert!(
-            err && text.contains("gibt es"),
-            "{name}: {text}"
-        );
+        assert!(err && text.contains("gibt es"), "{name}: {text}");
     }
     let betreff_db: String = sqlx::query_scalar("SELECT subject FROM campaigns WHERE id = ?")
         .bind(id)
