@@ -224,6 +224,9 @@ h "$APP/ready" >/dev/null || fehler "/ready nach dem Rückweg nicht 200"
 log "Update und Rückweg grün"
 
 log "6. healthcheck.sh, Anmeldung und Test-Mail an eine erfundene Adresse (Browser-E2E), admin.sh"
+# Zurück auf eine Replik (Betriebsstandard): Das Browser-E2E ändert Schalter der Seite „Server“, die jeder Prozess
+# im Speicher hält. Mit zwei Repliken liest das Neuladen mal die eine, mal die andere.
+docker service scale "${STACK}_app=1" >/dev/null || fehler "nicht auf eine Replik verkleinert"
 "$P/deploy/swarm/healthcheck.sh" --url "$APP" | tee "$TMP/health.out" || fehler "healthcheck.sh scheitert"
 grep -q "$TAG_A" "$TMP/health.out" || fehler "healthcheck.sh nennt den laufenden Stand nicht"
 LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/setup.out" | head -1)
