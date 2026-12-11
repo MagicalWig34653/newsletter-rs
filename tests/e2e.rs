@@ -1158,6 +1158,54 @@ async fn start_scheitert(extra: &[(&str, &str)]) -> String {
 }
 
 impl App {
+    /// Trägt Angaben des ersten Kunden ein, wie es die Verwaltung unter „Einstellungen“ tut.
+    async fn kunde_setzen(&self, a: newsletter::mandanten::Angaben) {
+        newsletter::mandanten::angaben_setzen(
+            &self.store,
+            &a,
+            &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+            None,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn pruefadressen(&self, liste: &str) {
+        self.kunde_setzen(newsletter::mandanten::Angaben {
+            pruefadressen: Some(liste.into()),
+            ..Default::default()
+        })
+        .await;
+    }
+
+    async fn rueckmeldung(&self, liste: &str) {
+        self.kunde_setzen(newsletter::mandanten::Angaben {
+            rueckmeldung_an: Some(liste.into()),
+            ..Default::default()
+        })
+        .await;
+    }
+
+    /// Schalter der Installation setzen, wie es der Superadmin unter „Server“ tut.
+    async fn foto_quellen(&self, liste: &str) {
+        newsletter::installation::Installation::laden(&self.store)
+            .await
+            .unwrap()
+            .setzen(
+                &self.store,
+                &newsletter::installation::Aenderung {
+                    foto_quellen: Some(liste.into()),
+                    ..Default::default()
+                },
+                &self.base,
+                None,
+                chrono::Utc::now(),
+            )
+            .await
+            .unwrap();
+    }
+
     async fn anmelden_mit_xff(&self, email: &str, xff: &str) {
         let r = self
             .http
@@ -1173,13 +1221,9 @@ impl App {
 
 #[tokio::test]
 async fn n_leser_ip_hinter_vertrauenswuerdigem_proxy() {
-    // Der Test verbindet sich von 127.0.0.1 und spielt damit den eigenen Proxy.
-    let app = start_with(
-        None,
-        None,
-        &[("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1, ::1, 10.0.0.0/8")],
-    )
-    .await;
+    // Der Test verbindet sich von 127.0.0.1 und spielt damit den eigenen Proxy: Verbindungen aus privaten
+    // Netzen gelten ohne Eintrag als Proxy (die Zusätze aus der Verwaltung sind nur für öffentliche Proxys).
+    let app = start().await;
     let e = unique("proxy");
     app.anmelden_mit_xff(&e, "203.0.113.200, 198.51.100.77, 10.1.2.3")
         .await;
@@ -1187,16 +1231,7 @@ async fn n_leser_ip_hinter_vertrauenswuerdigem_proxy() {
         app.contact(&e).await.signup_ip.as_deref(),
         Some("198.51.100.77")
     );
-
-    // Dieselbe Anfrage ohne Liste: der Header zählt nicht, es gilt die Adresse der Verbindung.
-    let app = start().await;
-    let e = unique("ohneproxy");
-    app.anmelden_mit_xff(&e, "203.0.113.200, 198.51.100.77, 10.1.2.3")
-        .await;
-    assert_eq!(
-        app.contact(&e).await.signup_ip.as_deref(),
-        Some("127.0.0.1")
-    );
+    // Direkt aus dem Internet zählt der Header nie: siehe Test `proxy_netz_wird_automatisch_erkannt`.
 }
 
 /// Einwilligungsnachweis mit echter Leser-IP, auch wenn der Server der Website die Anmeldung
@@ -1380,10 +1415,9 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     app.kontakt(&weg, "unsubscribed").await;
     let pruefer = unique("mcppruefer");
     let fremd = unique("mcpfremd");
-    let mut mcp = app.mcp(&[(
-        "NEWSLETTER_MCP_TEST_ADDRESSES",
-        &format!(" {pruefer} ,andere@example.test"),
-    )]);
+    app.pruefadressen(&format!(" {pruefer} ,andere@example.test"))
+        .await;
+    let mut mcp = app.mcp(&[]);
 
     // Werkzeuge mit Beschreibung; die Freigabe ist als folgenreich markiert.
     let liste = mcp.anfrage("tools/list", json!({}));
@@ -1542,7 +1576,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     );
 
     // Ein neues Gespräch findet den Newsletter ohne Nummer über die Liste.
-    let mut neu = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer)]);
+    let mut neu = app.mcp(&[]);
     let (err, text, d) = neu.werkzeug("newsletter_liste", json!({}));
     assert!(!err, "{text}");
     assert_eq!(d["newsletter"][0]["id"], id, "{d}");
@@ -1563,7 +1597,8 @@ async fn r_assistent_leerer_verteiler_und_fotos() {
     let app = start().await;
     app.kontakt(&unique("leerweg"), "unsubscribed").await;
     let pruefer = unique("leerpruefer");
-    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer)]);
+    app.pruefadressen(&pruefer).await;
+    let mut mcp = app.mcp(&[]);
 
     // Fotos nur als https-Link; eingebettete oder lokale Bilder werden mit Erklärung abgelehnt.
     for src in [
@@ -1612,7 +1647,8 @@ async fn r_assistent_leerer_verteiler_und_fotos() {
 async fn t_assistent_test_mail_wenn_der_postausgang_ablehnt() {
     let smtp = ablehnender_smtp().await;
     let app = start_with(None, Some(smtp), &[]).await;
-    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", "pruefer@example.test")]);
+    app.pruefadressen("pruefer@example.test").await;
+    let mut mcp = app.mcp(&[]);
     let (err, text, d) = mcp.werkzeug(
         "entwurf_speichern",
         json!({"betreff": "Neuigkeiten", "text": "Guten Tag"}),
@@ -1637,10 +1673,9 @@ async fn s_assistent_anhalten_und_fortsetzen() {
         leser.push(e);
     }
     let pruefer = unique("pausepruefer");
-    let mut mcp = app.mcp(&[
-        ("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer),
-        ("NEWSLETTER_REPORT_TO", "bericht@example.test"),
-    ]);
+    app.pruefadressen(&pruefer).await;
+    app.rueckmeldung("bericht@example.test").await;
+    let mut mcp = app.mcp(&[]);
     let (_, _, d) = mcp.werkzeug(
         "entwurf_speichern",
         json!({"betreff": "Anhalten", "text": "Text"}),
@@ -1691,7 +1726,7 @@ async fn q_assistent_import_mailchimp_mit_probelauf() {
     let ordner = format!("{}/tests/fixtures/mailchimp", env!("CARGO_MANIFEST_DIR"));
     let mut ohne = app.mcp(&[]);
     let (err, text, _) = ohne.werkzeug("import_mailchimp", json!({"angemeldet": "angemeldet.csv"}));
-    assert!(err && text.contains("NEWSLETTER_MCP_IMPORT_DIR"), "{text}");
+    assert!(err && text.contains("nicht eingerichtet"), "{text}");
 
     let mut mcp = app.mcp(&[("NEWSLETTER_MCP_IMPORT_DIR", &ordner)]);
     for pfad in ["../../../Cargo.toml", "/etc/hosts", "fehlt.csv"] {
@@ -2357,7 +2392,8 @@ async fn v_freigabe_code_nach_fuenf_fehlversuchen_gesperrt() {
     let app = start().await;
     app.kontakt(&unique("sperre"), "subscribed").await;
     let pruefer = unique("sperrpruefer");
-    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer)]);
+    app.pruefadressen(&pruefer).await;
+    let mut mcp = app.mcp(&[]);
     let (_, _, d) = mcp.werkzeug(
         "entwurf_speichern",
         json!({"betreff": "Sperre", "text": "Text"}),
@@ -2397,10 +2433,9 @@ async fn x_test_mail_ohne_adresse_und_meldung_in_der_strukturierten_antwort() {
     let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
     app.kontakt(&unique("xleser"), "subscribed").await;
     let pruefer = unique("xpruefer");
-    let mut mcp = app.mcp(&[(
-        "NEWSLETTER_MCP_TEST_ADDRESSES",
-        &format!("{pruefer},zweite@example.test"),
-    )]);
+    app.pruefadressen(&format!("{pruefer},zweite@example.test"))
+        .await;
+    let mut mcp = app.mcp(&[]);
     let liste = mcp.anfrage("tools/list", json!({}));
     let tm = liste["result"]["tools"]
         .as_array()
@@ -2888,7 +2923,8 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
     let beschreibung = "Blick ins neue Wartezimmer";
 
     // Ohne eingetragene Quelle ist die Übernahme aus.
-    let mut ohne = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer)]);
+    app.pruefadressen(&pruefer).await;
+    let mut ohne = app.mcp(&[]);
     let (err, text, _) = ohne.werkzeug(
         "foto_uebernehmen",
         json!({"link": link, "beschreibung": beschreibung}),
@@ -2896,10 +2932,8 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
     assert!(err && text.contains("nicht eingerichtet"), "{text}");
     drop(ohne);
 
-    let mut mcp = app.mcp(&[
-        ("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer),
-        ("NEWSLETTER_FOTO_QUELLEN", &ablage),
-    ]);
+    app.foto_quellen(&ablage).await;
+    let mut mcp = app.mcp(&[]);
     let liste = mcp.anfrage("tools/list", json!({}));
     let fu = liste["result"]["tools"]
         .as_array()
@@ -3902,4 +3936,64 @@ async fn x_datenbank_aus_einzelnen_variablen() {
     assert!(out.status.success(), "{text}");
     assert!(!text.contains(passwort), "Passwort in der Ausgabe");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---------------------------------------------------------------------------------------------
+// .env-Bereinigung: Übernahme der Umgebung beim ersten Start, danach gilt die Verwaltung
+// ---------------------------------------------------------------------------------------------
+
+async fn einstellungen_seite(app: &App) -> Value {
+    app.get("/api/einstellungen").await.json().await.unwrap()
+}
+
+#[tokio::test]
+async fn n_umgebung_wird_beim_ersten_start_uebernommen_und_aenderungen_gelten_ohne_neustart() {
+    // Alter Stand: die Texte stehen noch in der Umgebung.
+    let alt = [
+        ("NEWSLETTER_SIGNUP_HEADING", "Neues aus der Beispielpraxis"),
+        ("NEWSLETTER_SIGNUP_BUTTON", "Dabei sein"),
+        ("NEWSLETTER_ACCENT_COLOR", "#aa2200"),
+    ];
+    let app = start_with(None, None, &alt).await;
+    let s = einstellungen_seite(&app).await;
+    assert_eq!(s["ueberschrift"], "Neues aus der Beispielpraxis", "{s}");
+    assert_eq!(s["knopf"], "Dabei sein");
+    assert_eq!(s["akzentfarbe"], "#aa2200");
+    // Der Rest bleibt beim Standardtext des Programms.
+    assert!(
+        s["einleitung"].as_str().unwrap().contains("Neuigkeiten"),
+        "{s}"
+    );
+
+    // Änderung in der Verwaltung (dieselbe Speicherung wie die Oberfläche): gilt beim nächsten Abruf, ohne Neustart.
+    newsletter::mandanten::angaben_setzen(
+        &app.store,
+        &newsletter::mandanten::Angaben {
+            ueberschrift: Some("Aus der Verwaltung".into()),
+            ..Default::default()
+        },
+        &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    let s = einstellungen_seite(&app).await;
+    assert_eq!(s["ueberschrift"], "Aus der Verwaltung", "{s}");
+    assert_eq!(s["knopf"], "Dabei sein");
+
+    // Neustart mit der alten Umgebung auf derselben Datenbank: die Verwaltung gewinnt, nie die Umgebung.
+    let db = app.db.clone();
+    drop(app);
+    let neu = start_with(Some(db), None, &alt).await;
+    let s = einstellungen_seite(&neu).await;
+    assert_eq!(s["ueberschrift"], "Aus der Verwaltung", "{s}");
+    assert_eq!(s["akzentfarbe"], "#aa2200");
+
+    // Frische Installation ohne Werte in der Umgebung: Standardtexte.
+    let frisch = start().await;
+    let s = einstellungen_seite(&frisch).await;
+    assert_eq!(s["ueberschrift"], "Newsletter", "{s}");
+    assert_eq!(s["knopf"], "Anmelden");
+    assert_eq!(s["akzentfarbe"], "#0054a3");
 }

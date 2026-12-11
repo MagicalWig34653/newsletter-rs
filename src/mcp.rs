@@ -520,7 +520,7 @@ impl Server {
             );
         }
         let ordner = self.import_dir.as_ref().ok_or(
-            "Import über den Assistenten ist nicht eingerichtet (NEWSLETTER_MCP_IMPORT_DIR fehlt).",
+            "Import über den Assistenten ist nicht eingerichtet (der Import-Ordner ist auf dem Server nicht eingehängt).",
         )?;
         let tz_name = a["zeitzone"].as_str().unwrap_or("UTC");
         let tz: chrono_tz::Tz = tz_name
