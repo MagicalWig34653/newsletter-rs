@@ -6,6 +6,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Wichtig beim Update
+- `.env` ist nur noch Übernahmequelle: Texte der Anmeldeseite, Akzentfarbe, Einwilligungsversion, Rückmelde- und
+  Prüfadressen sowie die Schalter Assistenten-Zugang (`NEWSLETTER_MCP_HTTP`), Foto-Quellen und zusätzliche Proxy-Netze
+  übernimmt das Programm beim ersten Start in die Datenbank (Migration `0022`, einmalig, mit Marker). Danach gelten die
+  Werte aus der Verwaltung („Einstellungen“, neu „Server“ für Superadmins) und Änderungen wirken ohne Neustart. Die
+  alten Variablen können nach dem Update aus `.env` entfallen; das Programm meldet beim Start, welche übrig sind.
+  Private Netze gelten automatisch als Proxy.
 - Mehrere Newsletter, Stufe B (Datenmodell, noch unsichtbar): Migration `0021` legt `newsletters` und `abos` an; jeder
   Kunde bekommt „Newsletter 1“ mit seinen bisherigen Texten, alle Anmeldungen werden mit Nachweisen und unveränderten
   Links nach `abos` kopiert. `newsletter migrate` meldet Prüfzahlen und bricht bei Abweichung ab. Der Rückweg auf das

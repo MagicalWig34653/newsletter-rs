@@ -428,3 +428,16 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 - **Entscheidung:** `cleaned` bleibt an der Person, im Abo steht „abgemeldet“; `abos` trägt auch IPs und die offene
   Anfrage (`request_*`), damit kein Einwilligungsnachweis verloren geht.
 
+
+## 2026-12-11 – `.env` nur für das, was vor dem Start feststehen muss
+
+Entscheidung: Texte, Farbe, Adressen und Schalter stehen in der Datenbank. Newsletter 1 und Kunde 1 übernehmen die
+Werte der Umgebung einmalig (Marker `env_uebernommen` bzw. `angaben_uebernommen`); die Schalter der Installation
+(Assistenten-Zugang, Foto-Quellen, zusätzliche Proxys) liegen in der Tabelle `einstellungen` (Migration 0022) und
+werden im Speicher gehalten, daher gelten Änderungen ohne Neustart (ein Replikat).
+- Private Netze gelten automatisch als Proxy; `NEWSLETTER_TRUSTED_PROXIES` ist nur Übernahmequelle.
+- Die Übernahmevariablen bleiben in den Stacks durchgereicht (wie `SMTP_*`), damit das Update sie sieht; Entfernen
+  in einer späteren Aufräumfassung.
+- Der Browser-E2E-Lauf der Texte-Instanz hat eine eigene Datenbank `browser_texte`, weil zwei Instanzen mit
+  verschiedenen Texten sonst dieselbe Übernahme widersprüchlich besetzen.
+- Zurückgestellt: restliche F/Z-Posten der Variablentabelle (Konzept §8.2).
