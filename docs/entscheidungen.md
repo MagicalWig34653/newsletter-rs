@@ -441,3 +441,19 @@ werden im Speicher gehalten, daher gelten Änderungen ohne Neustart (ein Replika
 - Der Browser-E2E-Lauf der Texte-Instanz hat eine eigene Datenbank `browser_texte`, weil zwei Instanzen mit
   verschiedenen Texten sonst dieselbe Übernahme widersprüchlich besetzen.
 - Zurückgestellt: restliche F/Z-Posten der Variablentabelle (Konzept §8.2).
+
+## 2026-12-11 – Nachbesserung zur Abnahme Stufe B (Karte 213FDC95)
+
+- **Sperre „zweiter Newsletter → Rückweg verweigert“ (Linos Antwort 5) gehört zu Stufe D** (Karte 326E3BDA, Seite
+  „Newsletter“ mit Anlegen). Erst dort kann ein zweiter Newsletter entstehen; dann bekommt `update.sh --rollback`
+  die Sperre, der Anlegen-Dialog die Warnung und `update-probe.sh` den Lauf „zweiten Newsletter anlegen → Rückweg
+  verweigert“. In Stufe B gibt es keinen Weg zu einem zweiten Newsletter, also nichts zu sperren.
+- **(Kommentar in `0021` sagt „unter derselben Sperre“; ihn nicht ändern, das änderte die Prüfsumme der Migration.)**
+- **Prüfzahlen laufen unter der Migrationssperre und mit drei Versuchen.** Im Swarm schreiben beim Update noch alte
+  Repliken `contacts` ohne `abos`; ein einzelner Abgleich könnte eine gleichzeitige Anmeldung verpassen. Der Job
+  gleicht bis zu dreimal neu ab, bevor er abbricht; die Meldung nennt den nächsten Schritt (erneut ausführen, Rückweg,
+  Sicherung).
+- **Bericht vor der Migration:** `Store::migrate` schreibt „Kontakte je Status“ ins Protokoll, bevor Migrationen laufen.
+- **Update-Probe:** Altdaten enthalten jetzt auch abgemeldet und bereinigt; ein alter Bestätigungslink wird nach Update und
+  Rückweg aufgerufen (`/api/bestaetigen`).
+

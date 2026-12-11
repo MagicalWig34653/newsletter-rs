@@ -1,7 +1,7 @@
 # Konzept: Mehrere Newsletter in einer Installation, Einstellungen in die Verwaltung, Login wie Fleet
 
 Stand 9.12.2026 (zweite Fassung nach der Abnahme) · Karten 5E69F4C5 (Mehrere Newsletter), 6F928B30 (`.env` nur für den Start),
-601B1325 (Login wie Fleet) · nur Konzept, nichts gebaut, nichts ausgerollt
+601B1325 (Login wie Fleet) · Konzept; Stufe B (Datenmodell) gebaut am 10.12.2026, der Rest noch nicht
 
 **Linos Worte (9.12.):** „Das Newsletter System soll nicht nur für genau einen Newsletter sein, alles was Sinn macht per
 PWA anpassbar.“ · „kann sich da bei Listmonk orientieren“ · „Warum stelle ich da Überschriften per env ein?“ ·
@@ -41,8 +41,8 @@ Offene Fragen an Lino: Abschnitt 11.
 | **Öffentliche Seiten** | `/anmelden`, `/bestaetigen`, `/abmelden`, Website-Weg `/api/website/anmelden`, in Stufe 2 `/k/<kennung>/`. Eine Anmeldung = eine Person, ein Zweck. | `src/web.rs:169-230`, `src/website.rs` |
 | **Assistent (MCP)** | Werkzeuge kennen `kunde`, nicht Newsletter; `newsletter_liste` meint die Ausgaben. | `src/mcp.rs:60-145` |
 
-**Wichtig:** Mandanten Stufe 2 (PR #25, `k7/mandanten-stufe2`) ist **nicht** auf `main`. Dieses Konzept baut auf
-Stufe 2 auf (Kunde, Superadmin, Kunden-Texte); gebaut wird erst nach deren Merge.
+**Wichtig:** Mandanten Stufe 2 (PR #25) ist seit dem 10.12.2026 auf `main`; dieses Konzept baut darauf auf
+(Kunde, Superadmin, Kunden-Texte).
 
 ## 2. Zielmodell
 
@@ -115,7 +115,7 @@ Test-Mail an die Prüfadressen) gilt je Ausgabe unverändert; die Prüfadressen 
 | 3. Kopieren | Kopieren aus `contacts` in `abos` (eine Datenbankabfrage) (Status, Nachweise, Zeitpunkte, **Tokens unverändert**, damit alle bereits versandten Links weiter gelten). `campaigns.newsletter_id` wird auf „Newsletter 1“ gesetzt. Gruppen: `gruppe_newsletter` = „Alle“. | nein |
 | 4. Texte einmalig | Aus Umgebung/Kunde: Überschrift, Einleitung, Knopf, Thema, Einwilligungsversion, Rückmeldeadresse, Prüfadressen in „Newsletter 1“ (siehe 6.2). Zeitstempel `newsletters.env_uebernommen`; später ändert die Umgebung nichts mehr. | nein |
 | 5. Prüfung beim Start | `newsletter migrate` meldet: Zahl `abos` = Zahl `contacts` je Kunde, jede Ausgabe hat einen Newsletter, keine Waise. Weicht etwas ab, bricht der Job ab, bevor die neue Fassung startet. | – |
-| 6. Spiegel | Solange es **genau einen** Newsletter je Kunde gibt, schreibt das Programm Statusänderungen **zusätzlich** in die alten Spalten von `contacts`. | – |
+| 6. Spiegel | Solange es **genau einen** Newsletter je Kunde gibt, sind `contacts` und `abos` gleich. **Gebaut in Stufe B (Richtung umgekehrt):** `contacts` bleibt die Quelle, jede Schreibstelle und jede Migration ziehen `abos` nach (ADR 10.12.); die Quelle wechselt mit Stufe C zu `abos`. | – |
 | 7. Aufräumen (später, eigene Freigabe) | Eine spätere Fassung entfernt die alten Spalten (`contacts.status`, Tokens, Nachweise). Nicht Teil dieses Baus. | nur nach Freigabe |
 
 **Rückweg:** (a) Zurück auf das Abbild davor (`update.sh --rollback`) funktioniert, **solange jeder Kunde genau
@@ -571,7 +571,7 @@ Vorlagenbaukasten später; Gruppen „alle Newsletter“ als Vorgabe; **Logo, Ak
 
 ## 12. Risiken
 
-- **Stufe 2 noch nicht in `main`:** Migration `0021` und Rechte hängen daran.
+- **Stufe 2 ist seit dem 10.12. in `main`:** Migration `0021` setzt darauf auf (erledigt).
 - **Leaks zwischen Newslettern:** Jede neue Abfrage ohne Filter wäre ein Datenleck; deshalb zentrale Prüfung und
   Matrixtest (Abschnitt 5).
 - **Begriff „Newsletter“ im Code und im Assistenten** meint heute die Ausgabe (`newsletter_liste`, `newsletter campaign`);
