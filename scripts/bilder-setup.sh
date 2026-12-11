@@ -38,11 +38,13 @@ cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/sta
 cp deploy/compose/* "$P/deploy/compose/"
 cp deploy/proxy/* "$P/deploy/proxy/"
 # lokal gebautes Abbild statt ghcr.io, eigene Ports und Projektname
-sed -i.bak -e "s#^NEWSLETTER_IMAGE=.*#NEWSLETTER_IMAGE=$IMG#" -e "s#^COMPOSE_PROJECT_NAME=.*#COMPOSE_PROJECT_NAME=$PROJEKT#" \
-  -e "s#^NEWSLETTER_PORT=.*#NEWSLETTER_PORT=$PORT#" -e "s#^MAILPIT_UI_PORT=.*#MAILPIT_UI_PORT=$UI_PORT#" "$P/.env.example"
-rm -f "$P/.env.example.bak"
-# das lokal gebaute Abbild hat nur die Architektur dieses Rechners (das veröffentlichte hat beide)
-sed -i.bak "s#^NEWSLETTER_PLATFORM=.*#NEWSLETTER_PLATFORM=linux/$(docker version --format '{{.Server.Arch}}')#" "$P/.env.example"
+# Zeilen, die nicht (mehr) in der Vorlage stehen, hängt das Skript an.
+{
+  printf 'NEWSLETTER_IMAGE=%s\nCOMPOSE_PROJECT_NAME=%s\nMAILPIT_UI_PORT=%s\n' "$IMG" "$PROJEKT" "$UI_PORT"
+  # das lokal gebaute Abbild hat nur die Architektur dieses Rechners (das veröffentlichte hat beide)
+  printf 'NEWSLETTER_PLATFORM=linux/%s\n' "$(docker version --format '{{.Server.Arch}}')"
+} >> "$P/.env.example"
+sed -i.bak "s#^NEWSLETTER_PORT=.*#NEWSLETTER_PORT=$PORT#" "$P/.env.example"
 rm -f "$P/.env.example.bak"
 # zwei Stände aus demselben Programm: alt (0.1.0) und neu (0.2.0 mit Breaking-Eintrag in der Änderungsliste)
 abbilder_bauen "$ABBILD" "$IMG"

@@ -71,6 +71,49 @@ fn fehlen(soll: &BTreeSet<String>, ist: &BTreeSet<String>, ausnahmen: &[&str]) -
 }
 
 // Nur beim Bau gesetzt bzw. entfernt: kein Laufzeitwert des Einsatzes.
+/// Namen, die in den Stacks durchgereicht werden, aber nicht in die Vorlage gehören.
+const UEBERNAHME_UND_FESTE_WERTE: &[&str] = &[
+    // Übernahme beim ersten Start nach dem Update (danach gilt die Verwaltung)
+    "NEWSLETTER_ACCENT_COLOR",
+    "NEWSLETTER_CONSENT_VERSION",
+    "NEWSLETTER_TOPIC",
+    "NEWSLETTER_SIGNUP_HEADING",
+    "NEWSLETTER_SIGNUP_INTRO",
+    "NEWSLETTER_SIGNUP_BUTTON",
+    "NEWSLETTER_TRUSTED_PROXIES",
+    "NEWSLETTER_REPORT_TO",
+    "NEWSLETTER_MCP_TEST_ADDRESSES",
+    "NEWSLETTER_FOTO_QUELLEN",
+    "NEWSLETTER_MCP_HTTP",
+    "NEWSLETTER_MCP_IMPORT_DIR",
+    "NEWSLETTER_SENDER_NAME",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_TLS",
+    "SMTP_USER",
+    "SMTP_PASS",
+    "SMTP_FROM",
+    "NEWSLETTER_SEND_PER_MINUTE",
+    "NEWSLETTER_SEND_PER_HOUR",
+    "NEWSLETTER_SEND_PER_DAY",
+    "NEWSLETTER_WEBSITE_KEY",
+    "NEWSLETTER_TURNSTILE_SECRET",
+    "NEWSLETTER_ENCRYPTION_KEY_OLD",
+    // feste Werte, nur für Sonderfälle überschreibbar
+    "NEWSLETTER_REPLICAS",
+    "NEWSLETTER_CPU_LIMIT",
+    "NEWSLETTER_MEMORY_LIMIT",
+    "NEWSLETTER_SEND_MAX_ATTEMPTS",
+    "NEWSLETTER_SEND_POLL_MS",
+    "NEWSLETTER_TURNSTILE_VERIFY_URL",
+    "NEWSLETTER_PLATFORM",
+    "NEWSLETTER_IMAGE",
+    "MARIADB_DATABASE",
+    "MARIADB_USER",
+    "RUST_LOG",
+    "MAILPIT_UI_PORT",
+];
+
 const NICHT_FUER_DEN_EINSATZ: &[&str] = &["NEWSLETTER_REVISION", "NEWSLETTER_TRUST_PROXY"];
 
 #[test]
@@ -126,6 +169,10 @@ fn swarm_stack_reicht_jede_einstellung_des_programms_durch() {
 #[test]
 fn env_vorlage_nennt_jede_einstellung_der_stacks() {
     let vorlage = namen(&lies(".env.example"), PRAEFIXE);
+    // Die Vorlage nennt nur, was vor dem Start feststehen muss (Konzept Mehrfach-Newsletter 8.2). Die Stacks reichen
+    // außerdem durch: Übernahmequellen für das Update (Inhalte, Adressen, Schalter, alter Postausgang) und feste
+    // Werte, die nur für Sonderfälle überschreibbar sind.
+    let nicht_in_der_vorlage: &[&str] = UEBERNAHME_UND_FESTE_WERTE;
     let mut verlangt = namen(&lies("deploy/compose/compose.yaml"), PRAEFIXE);
     verlangt.extend(namen(&lies("deploy/swarm/stack.yaml"), PRAEFIXE));
     // feste Werte im Stack, Dateien der Secrets bzw. aus anderen Variablen zusammengesetzt
@@ -133,15 +180,19 @@ fn env_vorlage_nennt_jede_einstellung_der_stacks() {
         &verlangt,
         &vorlage,
         &[
-            "NEWSLETTER_LISTEN",
-            "NEWSLETTER_MIGRATE_ON_START",
-            "DATABASE_URL",
-            "DATABASE_URL_FILE",
-            "SMTP_PASS_FILE",
-            "NEWSLETTER_ENCRYPTION_KEY_FILE",
-            "NEWSLETTER_WEBSITE_KEY_FILE",
-            "NEWSLETTER_TURNSTILE_SECRET_FILE",
-        ],
+            nicht_in_der_vorlage,
+            &[
+                "NEWSLETTER_LISTEN",
+                "NEWSLETTER_MIGRATE_ON_START",
+                "DATABASE_URL",
+                "DATABASE_URL_FILE",
+                "SMTP_PASS_FILE",
+                "NEWSLETTER_ENCRYPTION_KEY_FILE",
+                "NEWSLETTER_WEBSITE_KEY_FILE",
+                "NEWSLETTER_TURNSTILE_SECRET_FILE",
+            ],
+        ]
+        .concat(),
     );
     assert!(fehlt.is_empty(), ".env.example nennt nicht: {fehlt:?}");
 }
@@ -169,7 +220,7 @@ fn env_vorlage_laesst_sich_wie_in_update_sh_einlesen() {
     let aus = std::process::Command::new("bash")
         .args([
             "-c",
-            r#"set -eu; set -a; . "$1"; set +a; printf '%s' "$NEWSLETTER_SIGNUP_INTRO""#,
+            r#"set -eu; set -a; . "$1"; set +a; printf '%s' "$NEWSLETTER_PUBLIC_URL""#,
             "bash",
             &pfad,
         ])
@@ -182,6 +233,6 @@ fn env_vorlage_laesst_sich_wie_in_update_sh_einlesen() {
     );
     assert_eq!(
         String::from_utf8_lossy(&aus.stdout),
-        "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein."
+        "https://newsletter.example.test"
     );
 }

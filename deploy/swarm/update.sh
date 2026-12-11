@@ -57,7 +57,7 @@ set +a
 STACK="${STACK_ARG:-${STACK:-newsletter}}"
 export STACK
 secret_namen
-IMAGE="${NEWSLETTER_IMAGE:?NEWSLETTER_IMAGE fehlt in $ENV_FILE}"
+IMAGE="${NEWSLETTER_IMAGE:-ghcr.io/magicalwig34653/newsletter-rs}"
 echo "Projektordner: $ROOT"
 echo "Env-Datei:     $ENV_FILE"
 echo "Stack:         $STACK"

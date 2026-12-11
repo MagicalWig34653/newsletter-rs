@@ -53,6 +53,23 @@ impl TrustedProxies {
         TrustedProxies(netze)
     }
 
+    /// Ohne die Netze, die ohnehin automatisch als Proxy gelten (z. B. 10.0.0.0/8 oder das Docker-Netz): so bleiben
+    /// in der Verwaltung nur echte Zusätze stehen.
+    pub fn ohne_automatische(self) -> Self {
+        let auto = Self::automatisch(Self::default());
+        TrustedProxies(
+            self.0
+                .into_iter()
+                .filter(|n| {
+                    !auto
+                        .0
+                        .iter()
+                        .any(|a| a.contains(n.addr.to_canonical()) && n.prefix >= a.prefix)
+                })
+                .collect(),
+        )
+    }
+
     /// Ob die Adresse zu einem vertrauenswürdigen Proxy gehört.
     pub fn contains(&self, ip: IpAddr) -> bool {
         let ip = ip.to_canonical();

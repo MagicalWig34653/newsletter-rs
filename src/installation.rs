@@ -253,7 +253,9 @@ pub async fn uebernehmen(
     if !env.foto_quellen.is_empty() {
         werte.push((FOTO_QUELLEN, env.foto_quellen.join(", ")));
     }
-    let zusatz = TrustedProxies::parse(&env.proxys).unwrap_or_default();
+    let zusatz = TrustedProxies::parse(&env.proxys)
+        .unwrap_or_default()
+        .ohne_automatische();
     if !zusatz.0.is_empty() {
         let text = zusatz
             .0
