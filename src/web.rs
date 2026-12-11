@@ -1,6 +1,5 @@
 //! HTTP: JSON-API für die Oberfläche, Auslieferung der Oberfläche, Ein-Klick-Abmeldung und Healthcheck.
 
-use crate::config::Texts;
 use crate::links;
 use crate::mailer::{self, Mailer};
 use crate::mailserver::Mailserver;
@@ -28,20 +27,17 @@ pub struct Options {
     pub store: Store,
     pub mailer: Arc<dyn Mailer>,
     pub public_url: String,
-    pub consent_version: String,
-    pub accent_color: String,
     /// Schlüssel der Mailserver-Passwörter (Verwaltung: Lesbarkeit prüfen, Passwort speichern).
     pub schluessel: crate::schluessel::Schluessel,
-    pub texts: Texts,
-    /// Proxys, deren `X-Forwarded-For` zählt (Drosselung und Einwilligungsnachweis).
-    pub trusted_proxies: crate::proxy::TrustedProxies,
+    /// Einstellungen der Installation aus der Datenbank: Assistenten-Zugang, Foto-Quellen, Proxys (ohne Neustart).
+    pub installation: Arc<crate::installation::Installation>,
     /// Anmeldungen je IP und Minute.
     pub signup_limit: u32,
     /// Bestätigungs- und Abmelde-Link-Mails insgesamt je Stunde (Schutz des Postausgangs).
     pub mail_limit_per_hour: u32,
     pub clock: Clock,
-    /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`); `None` = aus.
-    pub mcp: Option<Arc<crate::mcp::Server>>,
+    /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth; antwortet 404, solange der Schalter der Installation aus ist.
+    pub mcp: Arc<crate::mcp::Server>,
     /// Versand-Einstellungen (Verwalter-Oberfläche: Test-Mail, Grenzen anzeigen).
     pub versand: crate::versand::Settings,
     /// Passkeys der Verwalter-Oberfläche und der OAuth-Anmeldung; `None` = nicht eingerichtet.
@@ -485,7 +481,7 @@ async fn kunden_thema_css(State(a): St, Path(kennung): Path<String>) -> Response
 
 async fn farbe_css(a: &App, kennung: &str) -> Response {
     let farbe = match a.kunde(kennung).await {
-        Ok(m) => m.akzentfarbe.unwrap_or_else(|| a.o.accent_color.clone()),
+        Ok(m) => m.farbe().to_string(),
         Err(r) => return r,
     };
     let mut r = crate::theme::css(&farbe).into_response();
@@ -509,12 +505,12 @@ async fn settings(State(a): St, Query(q): Query<KundeParam>) -> Response {
         Ok(m) => m,
         Err(r) => return r,
     };
-    let texte = m.texte(&a.o.texts);
+    let texte = m.texte();
     api(
         StatusCode::OK,
         json!({
             "absender": a.absender_name(m.id).await,
-            "akzentfarbe": m.akzentfarbe.as_ref().unwrap_or(&a.o.accent_color),
+            "akzentfarbe": m.farbe(),
             "ueberschrift": texte.heading,
             "einleitung": texte.intro,
             "knopf": texte.button,
@@ -660,7 +656,7 @@ async fn signup(
     body: Bytes,
 ) -> Response {
     let now = (a.o.clock)();
-    let ip = client_ip(&headers, peer, &a.o.trusted_proxies);
+    let ip = client_ip(&headers, peer, &a.o.installation.proxys());
     if !a.allow(&limit_key(&ip), now) {
         return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
     }
@@ -724,7 +720,12 @@ async fn store_signup(
     let input = SignupInput {
         email,
         source,
-        consent_version: a.o.consent_version.clone(),
+        consent_version: match crate::newsletter::einwilligung_version(&a.o.store.fuer(kunde.id))
+            .await
+        {
+            Ok(v) => v,
+            Err(e) => return failure("Einwilligungsversion lesen", e),
+        },
         ip,
         now,
     };
@@ -858,7 +859,7 @@ async fn unsubscribe_link(
     let now = (a.o.clock)();
     let key = format!(
         "abmeldelink {}",
-        limit_key(&client_ip(&headers, peer, &a.o.trusted_proxies))
+        limit_key(&client_ip(&headers, peer, &a.o.installation.proxys()))
     );
     if !a.allow(&key, now) {
         return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
@@ -930,7 +931,7 @@ async fn confirm(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let ip = client_ip(&headers, peer, &a.o.trusted_proxies);
+    let ip = client_ip(&headers, peer, &a.o.installation.proxys());
     let c = match a
         .o
         .store
@@ -947,7 +948,7 @@ async fn confirm(
     if let Some(ms) = a.standard_mailserver("Willkommens-Mail", kunde.id).await {
         let mail = mailer::welcome_mail(
             &ms.absender_name,
-            &kunde.texte(&a.o.texts).topic,
+            &kunde.texte().topic,
             &c,
             &kunde.basis(&a.o.public_url),
         );

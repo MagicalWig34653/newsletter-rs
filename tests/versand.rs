@@ -62,7 +62,6 @@ fn settings() -> Settings {
     Settings {
         max_attempts: 4,
         public_url: PUBLIC.into(),
-        report_to: vec![],
     }
 }
 
@@ -670,8 +669,11 @@ async fn rueckmeldung_nach_dem_versand_genau_einmal() {
     let id = neuer_newsletter(&st).await;
     st.approve_campaign(id, t0()).await.unwrap();
     let m = MemMailer::default();
-    let mut s = settings();
-    s.report_to = vec!["bericht@example.test".into()];
+    sqlx::query("UPDATE mandanten SET rueckmeldung_an = 'bericht@example.test' WHERE id = 1")
+        .execute(st.pool())
+        .await
+        .unwrap();
+    let s = settings();
     versand::run_once(&st, &m, &s, t0()).await.unwrap();
     versand::run_once(&st, &m, &s, t0()).await.unwrap();
     let berichte: Vec<Mail> = m

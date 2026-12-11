@@ -30,7 +30,8 @@ deshalb kann sie nicht erzeugt werden.
 |---|---|
 | Postausgang, Absendername und -adresse, Versandgrenzen | Verwaltung → Mailserver, mit „Test-Mail an mich“ |
 | Datenbank-Passwörter (Compose), Schlüssel, Secrets | werden erzeugt (`.env` Modus 0600, nie in der Ausgabe) |
-| Port, Bericht an, Test-Adressen, Proxys, Sicherung, Website-Schlüssel | Standardwerte; Optionen und `settings.sh` |
+| Port, Sicherung | Standardwerte; Optionen und `settings.sh` |
+| Bericht an, Test-Adressen, Proxys, Website-Schlüssel | Optionen beim Einrichten; später in der Verwaltung |
 | Abbild-Stand | der Build hinter `latest` (oder `--tag`) |
 
 Ohne Terminal gelten weiter alle Optionen (`--yes --domain … --db-host …`); getestet in `scripts/test-deploy-skripte.sh`.

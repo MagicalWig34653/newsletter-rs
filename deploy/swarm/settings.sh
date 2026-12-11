@@ -9,8 +9,8 @@
 #   --set KEY=WERT    Wert prüfen und speichern (mit Sicherung); mehrfach möglich, alle in einem Schritt
 #   --unset KEY       Variable aus der Datei nehmen (Zeile auskommentiert, danach gilt der Default); mehrfach möglich
 #   --info KEY        ausführliche Erklärung einer Variablen
-#   --secret-file KEY=PFAD  Geheimnis ersetzen (DB_PASSWORD, NEWSLETTER_ENCRYPTION_KEY, NEWSLETTER_WEBSITE_KEY,
-#                     NEWSLETTER_TURNSTILE_SECRET): neues Swarm-Secret aus der Datei, sein Name kommt in die .env
+#   --secret-file KEY=PFAD  Geheimnis ersetzen (DB_PASSWORD, NEWSLETTER_ENCRYPTION_KEY): neues Swarm-Secret
+#                     aus der Datei, sein Name kommt in die .env
 #   --check           gesamte Datei prüfen (Typ, Grenzen, Abhängigkeiten, unbekannte Variablen, Geheimnisse, Quotierung)
 #   --no-color        ohne Farben (auch NO_COLOR=1); --no-tui: Rückfragen als Zeile
 #   -h, --help        diese Hilfe
@@ -51,10 +51,12 @@ load_tables() {
   while IFS=$'\x1f' read -r k g ty d u mn mx ch ap se sm; do
     [ -n "$k" ] || continue
     [ "${SETTINGS_MODE:-swarm}" != compose ] || g="${g/Abbild und Stack/Abbild}" # Stack ist ein Swarm-Begriff
-    KEYS+=("$k")
-    [ -n "${T_GROUP_SEEN[$g]+x}" ] || { GRUPPEN+=("$g"); T_GROUP_SEEN[$g]=1; }
     T_GROUP[$k]="$g"; T_TYPE[$k]="$ty"; T_DEF[$k]="$d"; T_UNIT[$k]="$u"; T_MIN[$k]="$mn"; T_MAX[$k]="$mx"
     T_CHOICES[$k]="$ch"; T_APPLY[$k]="$ap"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"
+    # Nur beim ersten Start gelesen: bekannt (setup.sh, --check, --unset), aber weder im Menü noch in --list.
+    [ "$ap" != start ] || continue
+    KEYS+=("$k")
+    [ -n "${T_GROUP_SEEN[$g]+x}" ] || { GRUPPEN+=("$g"); T_GROUP_SEEN[$g]=1; }
   done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 11 { $1 = $1; print }' "$TSV_REGISTRY")
   [ -r "$TSV_HELP" ] || return 0
   while IFS=$'\x1f' read -r k t; do
@@ -67,6 +69,8 @@ is_secret() { # Tabelle entscheidet; unbekannte Namen mit PASS/SECRET/TOKEN/KEY 
   [[ ${1^^} == *PASS* || ${1^^} == *SECRET* || ${1^^} == *TOKEN* || ${1^^} == *KEY* || ${1^^} == *DATABASE_URL* ]]
 }
 is_readonly() { is_known "$1" && [ "${T_TYPE[$1]}" = readonly ]; }
+nur_start() { is_known "$1" && [ "${T_APPLY[$1]}" = start ]; }
+start_hint() { printf '%s wirkt nur beim ersten Start; ändern in der Verwaltung (alten Eintrag entfernen: --unset %s).' "$1" "$1"; }
 secret_hint() {
   if [ "${SETTINGS_MODE:-swarm}" = compose ]; then
     printf '%s ist ein Geheimnis: Es steht in der .env (Modus 0600) und wird hier nie angezeigt oder geändert. Von Hand ändern, danach update.sh --redeploy.' "$1"
@@ -232,6 +236,7 @@ effect_text() {
     skript) echo "liest update.sh beim nächsten Aufruf" ;;
     update) echo "setzt update.sh selbst" ;;
     compose) echo "nur Docker Compose; im Swarm ohne Wirkung" ;;
+    start) echo "nur beim ersten Start gelesen; danach gilt die Verwaltung" ;;
     *) echo "${T_APPLY[$1]}" ;;
   esac
 }
@@ -388,25 +393,24 @@ review_text() { # Änderungen, Diff und Prüfung (ohne Geheimnisse)
 # ---------------------------------------------------------------- Geheimnisse (Swarm-Secrets)
 # Ein Secret lässt sich nicht ändern: neuer Name, Eintrag in .env, danach ausrollen. Das alte bleibt liegen.
 # Der Wert geht per Pipe an docker und steht nie in Argumenten, in der Datei oder in Ausgaben.
-SECRET_KEYS=(DB_PASSWORD NEWSLETTER_ENCRYPTION_KEY NEWSLETTER_WEBSITE_KEY NEWSLETTER_TURNSTILE_SECRET)
+SECRET_KEYS=(DB_PASSWORD NEWSLETTER_ENCRYPTION_KEY)
 GEHEIM_ERR=""
 secret_ersetzen() { # KEY WERT -> neues Secret, Name zum Speichern vorgemerkt
   local ref basis stack name
   case "$1" in
     DB_PASSWORD) ref=DB_PASSWORD_SECRET basis=db_password ;;
     NEWSLETTER_ENCRYPTION_KEY) ref=ENCRYPTION_KEY_SECRET basis=encryption_key ;;
-    NEWSLETTER_WEBSITE_KEY) ref=WEBSITE_KEY_SECRET basis=website_key ;;
-    NEWSLETTER_TURNSTILE_SECRET) ref=TURNSTILE_SECRET_SECRET basis=turnstile_secret ;;
-    *) GEHEIM_ERR="ersetzen lassen sich nur: ${SECRET_KEYS[*]}"; return 2 ;;
+    *)
+      GEHEIM_ERR="ersetzen lassen sich nur: ${SECRET_KEYS[*]}"
+      ! nur_start "$1" || GEHEIM_ERR="$(start_hint "$1")"
+      return 2 ;;
   esac
   [ "${SETTINGS_MODE:-swarm}" != compose ] || { GEHEIM_ERR="unter Compose steht das Passwort in der .env"; return 2; }
   [ -n "$2" ] || { GEHEIM_ERR="$1: leerer Wert"; return 3; }
-  case "$1" in
-    NEWSLETTER_ENCRYPTION_KEY)
-      [ "$(printf '%s' "$2" | openssl base64 -d -A 2>/dev/null | wc -c | tr -d ' ')" = 32 ] ||
-        { GEHEIM_ERR="kein Base64-Schlüssel mit 32 Byte (openssl rand -base64 32)"; return 3; } ;;
-    NEWSLETTER_WEBSITE_KEY) [ "${#2}" -ge 32 ] || { GEHEIM_ERR="Schlüssel zu kurz (mindestens 32 Zeichen)"; return 3; } ;;
-  esac
+  if [ "$1" = NEWSLETTER_ENCRYPTION_KEY ]; then
+    [ "$(printf '%s' "$2" | openssl base64 -d -A 2>/dev/null | wc -c | tr -d ' ')" = 32 ] ||
+      { GEHEIM_ERR="kein Base64-Schlüssel mit 32 Byte (openssl rand -base64 32)"; return 3; }
+  fi
   stack="$(eff_value STACK)"; name="${stack:-newsletter}_${basis}_$(date +%y%m%d%H%M%S)"
   printf '%s' "$2" | docker secret create "$name" - >/dev/null || { GEHEIM_ERR="Secret $name nicht angelegt"; return 1; }
   queue_set "$ref" "$name"
@@ -427,9 +431,7 @@ secret_menu() {
     ui_size
     wt --title "Geheimnisse ersetzen" --menu "Der alte Wert wird nie angezeigt. Esc: zurück" "$UI_H" "$UI_W" 5 \
       DB_PASSWORD "Passwort des Datenbank-Benutzers" \
-      NEWSLETTER_ENCRYPTION_KEY "Schlüssel der Mailserver-Passwörter (macht gespeicherte unlesbar)" \
-      NEWSLETTER_WEBSITE_KEY "Schlüssel der Website-Anbindung (nur mit Turnstile)" \
-      NEWSLETTER_TURNSTILE_SECRET "Turnstile-Geheimnis (nur mit Website-Schlüssel)" || return 0
+      NEWSLETTER_ENCRYPTION_KEY "Schlüssel der Mailserver-Passwörter (macht gespeicherte unlesbar)" || return 0
     k="$UI_OUT"
     if [ "$k" = NEWSLETTER_ENCRYPTION_KEY ]; then
       ui_yesno "$k" "Gespeicherte Mailserver-Passwörter werden unlesbar. Trotzdem ersetzen?" --defaultno || continue
@@ -577,6 +579,7 @@ cli_get() {
 cli_set() { # KEY=WERT
   local k="${1%%=*}" v="${1#*=}"
   [[ $1 == ?*=* ]] || { echo "Format: --set KEY=WERT" >&2; return 64; }
+  if nur_start "$k"; then start_hint "$k" >&2; echo >&2; return 2; fi
   if is_secret "$k"; then secret_hint "$k" >&2; echo >&2; return 2; fi
   if ! is_known "$k"; then echo "Unbekannte Variable: $k (siehe --list)" >&2; return 2; fi
   if is_readonly "$k"; then echo "$k wird von update.sh gesetzt (Update: update.sh --tag, Rückweg: update.sh --rollback)." >&2; return 2; fi

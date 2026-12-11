@@ -67,7 +67,7 @@ impl Adressen {
 }
 
 fn mcp_an(a: &App) -> bool {
-    a.o.mcp.is_some()
+    a.o.installation.mcp_http()
 }
 
 fn json_no_store(status: StatusCode, v: Value) -> Response {
@@ -180,7 +180,7 @@ pub(crate) async fn register(
         return nicht_da();
     }
     let now = (a.o.clock)();
-    let ip = crate::web::client_ip(&headers, peer, &a.o.trusted_proxies);
+    let ip = crate::web::client_ip(&headers, peer, &a.o.installation.proxys());
     if !a.allow_n(&format!("register {ip}"), 20, Duration::hours(1), now) {
         return json_no_store(
             StatusCode::TOO_MANY_REQUESTS,
@@ -711,7 +711,7 @@ pub(crate) async fn passkey_optionen(
         );
     };
     let now = (a.o.clock)();
-    let ip = crate::web::client_ip(&headers, peer, &a.o.trusted_proxies);
+    let ip = crate::web::client_ip(&headers, peer, &a.o.installation.proxys());
     if !a.allow_n(&format!("oauth-login {ip}"), 10, Duration::minutes(1), now) {
         return json_no_store(
             StatusCode::TOO_MANY_REQUESTS,
@@ -796,7 +796,7 @@ pub(crate) async fn authorize_post(
         return weiter(&zurueck_url(&an.redirect_uri, &q));
     }
     let now = (a.o.clock)();
-    let ip = crate::web::client_ip(&headers, peer, &a.o.trusted_proxies);
+    let ip = crate::web::client_ip(&headers, peer, &a.o.installation.proxys());
     if !a.allow_n(&format!("oauth-login {ip}"), 10, Duration::minutes(1), now) {
         return formular_antwort(
             StatusCode::TOO_MANY_REQUESTS,
@@ -1225,9 +1225,10 @@ async fn pruefe_token(
 }
 
 pub(crate) async fn mcp_post(State(a): St, headers: HeaderMap, body: Bytes) -> Response {
-    let Some(server) = a.o.mcp.clone() else {
+    if !mcp_an(&a) {
         return nicht_da();
-    };
+    }
+    let server = a.o.mcp.clone();
     // Schutz vor DNS-Rebinding: Browser schicken Origin mit, er muss der eigene sein.
     if let Some(o) = headers.get(header::ORIGIN)
         && o.as_bytes() != a.origin.as_bytes()

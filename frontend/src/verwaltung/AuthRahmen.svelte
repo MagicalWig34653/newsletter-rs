@@ -18,7 +18,7 @@
     {@render marke()}
     <div class="werbung">
       <p class="vorzeile">Für alles, was Ihre Leserinnen und Leser lesen.</p>
-      <p class="schlagzeile">Ihre Newsletter.<br />Ein guter Eindruck.<br /><span>Ein klarer Überblick.</span></p>
+      <p class="schlagzeile">Ihre Newsletter.</p>
       <p class="darunter">Damit Sie wissen, wer was bekommt.<br />Und wo etwas Ihre Aufmerksamkeit braucht.</p>
     </div>
     <svg class="zeichnung" viewBox="115 750 895 390" aria-hidden="true">
@@ -124,9 +124,6 @@
     letter-spacing: -1.9px;
     font-weight: 600;
     margin: 0;
-  }
-  .schlagzeile span {
-    color: var(--marke);
   }
   .darunter {
     font-size: 13px;

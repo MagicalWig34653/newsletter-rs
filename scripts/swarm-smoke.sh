@@ -11,7 +11,7 @@
 #   3. Mailserver Mailpit eintragen (sonst in der Verwaltung), dann wie der TLS-Proxy des Servers über den
 #      veröffentlichten Port 38090: Anmeldung bis zur Bestätigungs-Mail in
 #      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Proxy-Netz = ingress)
-#   4. settings.sh --set (Überschrift mit Leerzeichen, zwei Repliken), update.sh --redeploy: neue Werte laufen
+#   4. settings.sh --set (Versandversuche, zwei Repliken), update.sh --redeploy: neue Werte kommen an
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
 #   6. healthcheck.sh, admin.sh und Browser-E2E (erste Person über den Link aus setup.sh, Einladung per Mail in Mailpit
 #      bis zur ersten Anmeldung der eingeladenen Person, Sperre, Test-Mail an chef@example.test)
@@ -190,9 +190,9 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
 log "Website-Anbindung aktiv, ohne Signatur abgewiesen"
 
 log "4. Einstellungen ändern (settings.sh --set) und neu ausrollen (update.sh --redeploy)"
-"$S" --set "NEWSLETTER_SIGNUP_HEADING=Neuigkeiten aus der Praxis" --set NEWSLETTER_REPLICAS=2 ||
+"$S" --set NEWSLETTER_SEND_MAX_ATTEMPTS=5 --set NEWSLETTER_REPLICAS=2 ||
   fehler "settings.sh --set scheitert"
-grep -qx "NEWSLETTER_SIGNUP_HEADING='Neuigkeiten aus der Praxis'" "$P/.env" || fehler "Überschrift nicht quotiert in .env"
+grep -qx 'NEWSLETTER_SEND_MAX_ATTEMPTS=5' "$P/.env" || fehler "neuer Wert nicht in .env"
 compgen -G "$P/.env.bak.*" >/dev/null || fehler "settings.sh hat keine Sicherung angelegt"
 "$S" --check || fehler "settings.sh --check meldet Fehler"
 cp "$P/.env" "$TMP/env-vorher"
@@ -200,9 +200,8 @@ cp "$P/.env" "$TMP/env-vorher"
 cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf von --redeploy hat .env geändert"
 "$U" --redeploy --yes || fehler "--redeploy scheitert"
 [[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "2/2" ]] || fehler "nicht 2/2 Repliken nach --redeploy"
-for _ in 1 2 3 4; do # beide Repliken (Lastverteilung über die VIP) liefern die neue Überschrift
-  [[ "$(h "$APP/api/einstellungen")" == *'"Neuigkeiten aus der Praxis"'* ]] || fehler "neue Überschrift nicht ausgerollt"
-done
+docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
+  grep -qx 'NEWSLETTER_SEND_MAX_ATTEMPTS=5' || fehler "neuer Wert nicht an die App ausgerollt"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "--redeploy hat gesichert (ohne Migration nicht nötig)"
 log "Neue Werte laufen auf 2/2 Repliken"
 

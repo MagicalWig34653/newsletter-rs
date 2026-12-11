@@ -170,12 +170,80 @@ impl Store {
                 "Sperre für die Migration nicht erhalten".into(),
             )));
         }
-        // Die Sperre hält diese Verbindung; die Migration läuft über eine zweite aus dem Pool.
-        let res = sqlx::migrate!("./migrations").run(&self.pool).await;
+        // Die Sperre hält diese Verbindung (bis nach der Prüfung); die Migration läuft über eine zweite aus dem Pool.
+        let res = self.migrieren_und_pruefen().await;
         sqlx::query("DO RELEASE_LOCK(CONCAT('migration:', DATABASE()))")
             .execute(&mut *conn)
             .await?;
-        res.map_err(|e| StoreError::Db(e.into()))
+        res
+    }
+
+    async fn migrieren_und_pruefen(&self) -> Result<(), StoreError> {
+        // Bericht vor der Migration (Konzept Mehrfach-Newsletter 3, Schritt 1): Kontakte je Status.
+        let da: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'contacts'",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        if da > 0 {
+            let je: Vec<(String, i64)> = sqlx::query_as(
+                "SELECT status, COUNT(*) FROM contacts GROUP BY status ORDER BY status",
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            // Vor 0014 gibt es noch keine Kunden: dann zählt nur die Installation selbst als einer.
+            let kunden: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'mandanten'",
+            )
+            .fetch_one(&self.pool)
+            .await?;
+            let kunden: i64 = if kunden > 0 {
+                sqlx::query_scalar("SELECT COUNT(*) FROM mandanten")
+                    .fetch_one(&self.pool)
+                    .await?
+            } else {
+                1
+            };
+            let text: Vec<String> = je.iter().map(|(s, n)| format!("{s} {n}")).collect();
+            tracing::info!(
+                "Vor der Migration: {kunden} Kunden, Kontakte je Status: {}",
+                if text.is_empty() {
+                    "keine".into()
+                } else {
+                    text.join(", ")
+                }
+            );
+        }
+        sqlx::migrate!("./migrations")
+            .run(&self.pool)
+            .await
+            .map_err(|e| StoreError::Db(e.into()))?;
+        // Newsletter 1 je Kunde, Abos aus contacts, Ausgaben zuordnen. Im Swarm laufen beim Update noch alte
+        // Repliken, die `contacts` ohne `abos` schreiben: eine Abweichung wird darum erst nach erneutem Abgleich
+        // gemeldet (drei Versuche).
+        let mut p = crate::newsletter::Pruefung::default();
+        for versuch in 0..3 {
+            if versuch > 0 {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            }
+            crate::newsletter::abgleichen(self).await?;
+            p = crate::newsletter::pruefen(self).await?;
+            if p.abweichungen.is_empty() {
+                break;
+            }
+        }
+        for z in &p.zeilen {
+            tracing::info!("Prüfzahlen: {z}");
+        }
+        if !p.abweichungen.is_empty() {
+            return Err(StoreError::State(format!(
+                "Prüfzahlen der Newsletter weichen ab: {}. Nichts ist verloren (die Kontakte bleiben unverändert). \
+                 Bitte das Update erneut ausführen (Swarm: `deploy/swarm/update.sh`, sonst `newsletter migrate`); bleibt die Meldung, den Rückweg mit `update.sh --rollback` \
+                 nehmen oder die Sicherung vor dem Update einspielen.",
+                p.abweichungen.join("; ")
+            )));
+        }
+        Ok(())
     }
 
     pub fn pool(&self) -> &MySqlPool {
@@ -239,6 +307,7 @@ impl Store {
                     .fetch_one(&mut *tx)
                     .await?;
                 notify(&mut tx, id, "bestaetigen", input.now).await?;
+                crate::newsletter::abo_abgleichen(&mut tx, id).await?;
             }
             Some((id, _, _)) => {
                 // Grenze je Empfänger: keine Mail und keine Änderung; der Link der letzten Mail gilt weiter.
@@ -261,6 +330,7 @@ impl Store {
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
+                crate::newsletter::abo_abgleichen(&mut tx, id).await?;
             }
         }
         tx.commit().await?;
@@ -304,6 +374,7 @@ impl Store {
             .bind(id)
             .execute(&mut *tx)
             .await?;
+            crate::newsletter::abo_abgleichen(&mut tx, id).await?;
             tx.commit().await?;
             return Ok(None);
         }
@@ -332,6 +403,7 @@ impl Store {
             .bind(id)
             .execute(&mut *tx)
             .await?;
+        crate::newsletter::abo_abgleichen(&mut tx, id).await?;
         tx.commit().await?;
         Ok(Some(token))
     }
@@ -393,6 +465,7 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         }
+        crate::newsletter::abo_abgleichen(&mut tx, id).await?;
         let c = contact_by_id(&mut *tx, id).await?;
         tx.commit().await?;
         Ok(c)
@@ -436,6 +509,7 @@ impl Store {
         .bind(id)
         .execute(&mut *tx)
         .await?;
+        crate::newsletter::abo_abgleichen(&mut tx, id).await?;
         let c = contact_by_id(&mut *tx, id).await?;
         tx.commit().await?;
         Ok(c)

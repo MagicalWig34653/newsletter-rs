@@ -27,14 +27,41 @@ fn versand_settings(cfg: &Config) -> versand::Settings {
     versand::Settings {
         max_attempts: cfg.sending.max_attempts,
         public_url: cfg.public_url.clone(),
-        report_to: newsletter::mcp::adressliste(
-            &std::env::var("NEWSLETTER_REPORT_TO").unwrap_or_default(),
-        ),
+    }
+}
+
+/// Werte, die früher in der Umgebung standen und jetzt in der Verwaltung gepflegt werden: Steht noch einer in
+/// der Umgebung, sagt das Protokoll, dass er nicht mehr gilt (nie ein stilles Überschreiben).
+const VERALTETE_VARIABLEN: &[&str] = &[
+    "NEWSLETTER_SIGNUP_HEADING",
+    "NEWSLETTER_SIGNUP_INTRO",
+    "NEWSLETTER_SIGNUP_BUTTON",
+    "NEWSLETTER_TOPIC",
+    "NEWSLETTER_ACCENT_COLOR",
+    "NEWSLETTER_CONSENT_VERSION",
+    "NEWSLETTER_REPORT_TO",
+    "NEWSLETTER_MCP_TEST_ADDRESSES",
+    "NEWSLETTER_MCP_HTTP",
+    "NEWSLETTER_FOTO_QUELLEN",
+    "NEWSLETTER_TRUSTED_PROXIES",
+];
+
+fn veraltete_variablen_melden() {
+    for k in VERALTETE_VARIABLEN {
+        if std::env::var(k).is_ok_and(|v| !v.trim().is_empty()) {
+            tracing::warn!(
+                "{k} steht noch in der Umgebung, gilt aber nicht mehr: das stellt man jetzt in der Verwaltung ein"
+            );
+        }
     }
 }
 
 /// Übernimmt `SMTP_*` aus der Umgebung einmalig als Standard-Mailserver (Konzept Mandanten, Abschnitt 4).
-async fn env_uebernehmen(cfg: &Config, store: &Store) -> Result<(), Fehler> {
+async fn env_uebernehmen(
+    cfg: &Config,
+    store: &Store,
+    installation: &newsletter::installation::Installation,
+) -> Result<(), Fehler> {
     use newsletter::mailserver::Uebernahme;
     // Zuerst der Schlüsselwechsel: alles Weitere liest und schreibt mit dem neuen Schlüssel.
     if let Some(alt) = &cfg.schluessel_alt {
@@ -63,6 +90,47 @@ async fn env_uebernehmen(cfg: &Config, store: &Store) -> Result<(), Fehler> {
             "Website-Schlüssel aus der Umgebung gelten nicht mehr: geändert wird unter „Einstellungen“"
         );
     }
+    // Nach der Website-Übernahme: Newsletter 1 bekommt die Werte der Umgebung einmal (Konzept Mehrfach-Newsletter 8.3).
+    let env = newsletter::newsletter::EnvWerte {
+        ueberschrift: cfg.texts.heading.clone(),
+        einleitung: cfg.texts.intro.clone(),
+        knopf: cfg.texts.button.clone(),
+        thema: cfg.texts.topic.clone(),
+        akzentfarbe: cfg.accent_color.clone(),
+        einwilligung_version: cfg.consent_version.clone(),
+        rueckmeldung_an: newsletter::mcp::adressliste(
+            &std::env::var("NEWSLETTER_REPORT_TO").unwrap_or_default(),
+        ),
+        pruefadressen: newsletter::mcp::adressliste(
+            &std::env::var("NEWSLETTER_MCP_TEST_ADDRESSES").unwrap_or_default(),
+        ),
+    };
+    if newsletter::newsletter::env_uebernehmen(store, &env, chrono::Utc::now()).await? {
+        tracing::info!(
+            "Werte der Umgebung (Texte, Farbe, Adressen) übernommen; ab jetzt gelten die Einstellungen in der Verwaltung"
+        );
+    } else {
+        veraltete_variablen_melden();
+    }
+    let env_installation = newsletter::installation::EnvInstallation {
+        mcp_http: cfg.mcp_http,
+        foto_quellen: newsletter::fotos::quellen(
+            &std::env::var("NEWSLETTER_FOTO_QUELLEN").unwrap_or_default(),
+        )?,
+        proxys: cfg
+            .trusted_proxies
+            .0
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", "),
+    };
+    if newsletter::installation::uebernehmen(store, &env_installation, chrono::Utc::now()).await? {
+        tracing::info!(
+            "Schalter der Installation (Assistenten-Zugang, Foto-Quellen, Proxys) übernommen; ab jetzt gelten sie in der Verwaltung"
+        );
+    }
+    installation.neu_lesen(store).await?;
     match newsletter::mailserver::env_uebernehmen(
         store,
         cfg.env_mailserver.as_ref(),
@@ -135,12 +203,17 @@ async fn run() -> Result<(), Fehler> {
         }
         s
     };
+    let installation = newsletter::installation::Installation::neu(
+        false,
+        vec![],
+        newsletter::proxy::TrustedProxies::default(),
+    );
     if store.schema_aktuell().await? {
-        env_uebernehmen(&cfg, &store).await?;
+        env_uebernehmen(&cfg, &store, &installation).await?;
     } else {
         // Swarm: die Replik startet neben dem Migrationsjob. Die einmalige Übernahme aus der Umgebung
         // (Mailserver, Website-Schlüssel) wird nachgeholt, sobald das Schema steht.
-        let (cfg, store) = (cfg.clone(), store.clone());
+        let (cfg, store, installation) = (cfg.clone(), store.clone(), installation.clone());
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs(2)).await;
@@ -150,11 +223,12 @@ async fn run() -> Result<(), Fehler> {
                     Err(e) => tracing::warn!("Schema prüfen: {e}"),
                 }
             }
-            if let Err(e) = env_uebernehmen(&cfg, &store).await {
+            if let Err(e) = env_uebernehmen(&cfg, &store, &installation).await {
                 tracing::error!("Übernahme aus der Umgebung nach der Migration: {e}");
             }
         });
     }
+    installation.clone().laufend_lesen(store.clone());
     let mailer: Arc<dyn newsletter::mailer::Mailer> =
         Arc::new(SmtpMailer::new(cfg.schluessel.clone()));
     versand::spawn(
@@ -163,12 +237,13 @@ async fn run() -> Result<(), Fehler> {
         versand_settings(&cfg),
         std::time::Duration::from_millis(cfg.sending.poll_ms),
     );
-    let mcp = cfg
-        .mcp_http
-        .then(|| mcp_server(&cfg, store.clone(), mailer.clone()))
-        .transpose()?
-        .map(Arc::new);
-    if mcp.is_some() {
+    let mcp = Arc::new(mcp_server(
+        &cfg,
+        store.clone(),
+        mailer.clone(),
+        installation.clone(),
+    )?);
+    if installation.mcp_http() {
         tracing::info!("MCP-Endpunkt: {}/mcp (OAuth)", cfg.public_url);
     }
     match &cfg.passkey {
@@ -182,11 +257,8 @@ async fn run() -> Result<(), Fehler> {
         store,
         mailer,
         public_url: cfg.public_url.clone(),
-        consent_version: cfg.consent_version.clone(),
         schluessel: cfg.schluessel.clone(),
-        accent_color: cfg.accent_color.clone(),
-        texts: cfg.texts.clone(),
-        trusted_proxies: cfg.trusted_proxies.clone(),
+        installation,
         signup_limit: 5,
         mail_limit_per_hour: 200,
         clock: Arc::new(chrono::Utc::now),
@@ -238,7 +310,12 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         Ok((subject.clone(), text, html))
     };
     let store = Store::connect(&cfg.database_url).await?;
-    env_uebernehmen(cfg, &store).await?;
+    let installation = newsletter::installation::Installation::neu(
+        false,
+        vec![],
+        newsletter::proxy::TrustedProxies::default(),
+    );
+    env_uebernehmen(cfg, &store, &installation).await?;
     let now = chrono::Utc::now();
     match args.first().map(String::as_str) {
         Some("create") => {
@@ -338,31 +415,40 @@ fn mcp_server(
     cfg: &Config,
     store: Store,
     mailer: Arc<dyn newsletter::mailer::Mailer>,
+    installation: Arc<newsletter::installation::Installation>,
 ) -> Result<newsletter::mcp::Server, Fehler> {
     Ok(newsletter::mcp::Server {
         store,
         mailer,
         settings: versand_settings(cfg),
-        pruefadressen: newsletter::mcp::adressliste(
-            &std::env::var("NEWSLETTER_MCP_TEST_ADDRESSES").unwrap_or_default(),
-        ),
+        pruefadressen: Vec::new(),
+        rueckmeldung: Vec::new(),
+        // Fester Einhängeort im Stack; die Variable ist nur ein Testhaken.
         import_dir: std::env::var_os("NEWSLETTER_MCP_IMPORT_DIR")
             .filter(|v| !v.is_empty())
-            .map(Into::into),
-        foto_quellen: newsletter::fotos::quellen(
-            &std::env::var("NEWSLETTER_FOTO_QUELLEN").unwrap_or_default(),
-        )?,
+            .map(Into::into)
+            .or_else(|| {
+                let fest = std::path::PathBuf::from("/import");
+                fest.is_dir().then_some(fest)
+            }),
+        installation,
     })
 }
 
 /// Unterkommando `mcp`: dieselben Werkzeuge über stdio, nur für lokale Tests (im Betrieb `/mcp`).
 async fn mcp(cfg: &Config) -> Result<(), Fehler> {
     let store = Store::connect(&cfg.database_url).await?;
-    env_uebernehmen(cfg, &store).await?;
+    let installation = newsletter::installation::Installation::neu(
+        false,
+        vec![],
+        newsletter::proxy::TrustedProxies::default(),
+    );
+    env_uebernehmen(cfg, &store, &installation).await?;
     let server = mcp_server(
         cfg,
         store,
         Arc::new(SmtpMailer::new(cfg.schluessel.clone())),
+        installation,
     )?;
     server
         .run(

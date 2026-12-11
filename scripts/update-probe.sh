@@ -116,11 +116,13 @@ stand() { sql "SELECT CONCAT((SELECT COUNT(*) FROM contacts),' Kontakte, ',(SELE
   (SELECT COUNT(*) FROM deliveries WHERE status='sent'),' versendet, ',(SELECT COUNT(*) FROM deliveries WHERE status='pending'),' offen')"; }
 
 altdaten() {
-  log "Altdaten: 3 angemeldete Empfänger, 1 unbestätigter, 1 fertiger Versand, 1 Versand an der Tagesgrenze, 1 Entwurf"
+  log "Altdaten: 3 angemeldete Empfänger, 1 abgemeldeter, 1 bereinigter, 1 unbestätigter, 1 fertiger Versand, 1 Versand an der Tagesgrenze, 1 Entwurf"
   { echo 'Email Address,First Name,OPTIN_TIME,CONFIRM_TIME'
     for i in 1 2 3; do echo "alt-$i@example.test,Alt$i,2024-07-01 12:00:00,2024-07-01 12:05:00"; done; } >"$TMP/an.csv"
-  echo 'Email Address,First Name,OPTIN_TIME,CONFIRM_TIME,UNSUB_TIME' >"$TMP/ab.csv"
-  echo 'Email Address,First Name,OPTIN_TIME,CONFIRM_TIME,CLEAN_TIME' >"$TMP/be.csv"
+  { echo 'Email Address,First Name,OPTIN_TIME,CONFIRM_TIME,UNSUB_TIME'
+    echo "alt-abgemeldet@example.test,Weg,2024-07-01 12:00:00,2024-07-01 12:05:00,2025-02-01 09:00:00"; } >"$TMP/ab.csv"
+  { echo 'Email Address,First Name,OPTIN_TIME,CONFIRM_TIME,CLEAN_TIME'
+    echo "alt-bereinigt@example.test,Tot,2024-07-01 12:00:00,2024-07-01 12:05:00,2025-03-01 09:00:00"; } >"$TMP/be.csv"
   chmod 644 "$TMP"/*.csv
   for f in an ab be; do docker cp "$TMP/$f.csv" "$APP_C:/$f.csv" >/dev/null; done
   nl import mailchimp --angemeldet /an.csv --abgemeldet /ab.csv --bereinigt /be.csv --ausfuehren >/dev/null 2>&1 ||
@@ -137,7 +139,7 @@ altdaten() {
   VORHER=$(stand)
   KONTAKTE=$(sql "SELECT id,email,status FROM contacts ORDER BY id")
   log "Altstand: $VORHER"
-  [[ "$VORHER" == "4 Kontakte, 3 Newsletter, 4 versendet, 2 offen" ]] || fehler "unerwarteter Altstand: $VORHER"
+  [[ "$VORHER" == "6 Kontakte, 3 Newsletter, 4 versendet, 2 offen" ]] || fehler "unerwarteter Altstand: $VORHER"
 }
 
 # Kurz vor dem Update stehen in .env die Werte wie im Betrieb (Anmeldung mit Benutzer und STARTTLS). Mailpit kann
@@ -153,6 +155,32 @@ postausgang_mailpit() {
   env_setzen NEWSLETTER_SEND_PER_DAY 500
 }
 
+# Mehrfach-Newsletter Stufe B: Bestand verlustfrei als „Newsletter 1“, Prüfzahlen, alte Links gelten weiter.
+newsletter_pruefen() {
+  log "Newsletter 1: Prüfzahlen $1"
+  [[ "$(sql "SELECT CONCAT(COUNT(*),'|',MIN(name),'|',MIN(standard)) FROM newsletters")" == "1|Newsletter 1|1" ]] ||
+    fehler "Newsletter 1 fehlt oder ist nicht der einzige"
+  [[ "$(sql "SELECT (SELECT COUNT(*) FROM contacts)-(SELECT COUNT(*) FROM abos)")" == 0 ]] || fehler "Abos und Kontakte weichen ab"
+  # Status (bereinigt zählt als abgemeldet), Bestätigungs- und Abmelde-Token unverändert: versandte Links gelten weiter.
+  [[ "$(sql "SELECT COUNT(*) FROM contacts c JOIN abos a ON a.contact_id=c.id WHERE a.status <> IF(c.status='cleaned','unsubscribed',c.status)
+    OR NOT (a.confirm_token <=> c.confirm_token AND a.unsubscribe_token <=> c.unsubscribe_token)")" == 0 ]] ||
+    fehler "Status oder Token im Abo weichen von der Person ab"
+  [[ "$(sql "SELECT COUNT(*) FROM campaigns WHERE newsletter_id IS NULL")" == 0 ]] || fehler "Versand ohne Newsletter"
+  [[ "$(sql "SELECT COUNT(*) FROM abos WHERE unsubscribe_token IS NOT NULL")" == "$(sql "SELECT COUNT(*) FROM contacts WHERE unsubscribe_token IS NOT NULL")" ]] ||
+    fehler "Abmelde-Token fehlen im Abo"
+  # Ein vor dem Update verschickter Abmeldelink (Token aus der Altdaten-Zeit) gilt auf dem neuen Stand weiter.
+  local tok
+  tok=$(sql "SELECT c.unsubscribe_token FROM contacts c WHERE c.email='alt-3@example.test'")
+  [[ -n "$tok" ]] || fehler "alt-3 hat keinen Abmelde-Token"
+  curl -fs "$APP/api/abmelden?token=$tok" >/dev/null || fehler "alter Abmeldelink gilt nicht mehr"
+  # Ebenso der Bestätigungslink der noch unbestätigten Anmeldung (Mail vor dem Update verschickt).
+  tok=$(sql "SELECT c.confirm_token FROM contacts c WHERE c.email='alt-offen@example.test'")
+  [[ -n "$tok" ]] || fehler "alt-offen hat keinen Bestätigungs-Token"
+  [[ "$(sql "SELECT a.confirm_token FROM abos a JOIN contacts c ON c.id=a.contact_id WHERE c.email='alt-offen@example.test'")" == "$tok" ]] ||
+    fehler "Bestätigungs-Token im Abo weicht ab"
+  curl -fs "$APP/api/bestaetigen?token=$tok" >/dev/null || fehler "alter Bestätigungslink gilt nicht mehr"
+}
+
 pruefe_neu() {
   log "Prüfen: Daten, übernommener Mailserver, Anmeldung, Weiterversand"
   [[ "$(stand)" == "$VORHER" ]] || fehler "Bestand verändert: $(stand) statt $VORHER"
@@ -161,6 +189,7 @@ pruefe_neu() {
   [[ "$(sql "SELECT CONCAT(COUNT(*),'|',MIN(name)) FROM mandanten")" == "1|Standard" ]] || fehler "Kunde Standard fehlt"
   [[ "$(sql "SELECT COUNT(*) FROM contacts WHERE mandant_id<>1")" == 0 ]] || fehler "Empfänger nicht beim Standard-Kunden"
   [[ "$(sql "SELECT (SELECT COUNT(*) FROM mandant_mitglieder)-(SELECT COUNT(*) FROM users)")" == 0 ]] || fehler "Mitglieder stimmen nicht"
+  newsletter_pruefen "nach dem Update"
   local ms
   ms=$(sql "SELECT CONCAT_WS('|',host,port,tls,absender_name,absender_adresse,pro_minute,pro_stunde,pro_tag,standard,benutzer,
     IF(passwort LIKE 'v1:%','Passwort verschlüsselt','PASSWORT FEHLT')) FROM mailserver")
@@ -204,7 +233,7 @@ entwurf_verwaltung() { # Betreff -> ID
 
 pruefe_rueckweg() {
   log "Prüfen auf dem alten Abbild mit migrierter Datenbank: Anmeldung, neuer Versand über die Verwaltung"
-  [[ "$(sql "SELECT MAX(version) FROM _sqlx_migrations")" == 22 ]] || fehler "Datenbank nicht migriert"
+  [[ "$(sql "SELECT MAX(version) FROM _sqlx_migrations")" == 23 ]] || fehler "Datenbank nicht migriert"
   anmelden rueck-1@example.test
   if nl campaign report "$A" >"$TMP/cli.out" 2>&1; then fehler "CLI läuft unerwartet: Anleitung anpassen"; fi
   log "Erwartet: Befehle im alten Abbild lehnen ab: $(tail -1 "$TMP/cli.out")"
@@ -221,6 +250,10 @@ pruefe_rueckweg() {
 
 pruefe_erneut() {
   log "Prüfen nach erneutem Update: Mailserver unverändert, Entwurf aus dem Rückweg geht raus"
+  # Das vorige Abbild kennt abos nicht: Person und Versand aus dem Rückweg müssen nachgezogen sein.
+  newsletter_pruefen "nach Rückweg und erneutem Update"
+  [[ "$(sql "SELECT COUNT(*) FROM abos a JOIN contacts c ON c.id=a.contact_id WHERE c.email='rueck-1@example.test'")" == 1 ]] ||
+    fehler "Person aus dem Rückweg fehlt in abos"
   [[ "$(sql "SELECT COUNT(*) FROM mailserver")" == 1 ]] || fehler "Mailserver doppelt übernommen"
   freigeben "$F" "Entwurf aus dem Rueckweg"
   warte "Versand nach erneutem Update" "SELECT status FROM campaigns WHERE id=$F" "done"

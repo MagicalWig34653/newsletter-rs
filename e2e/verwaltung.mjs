@@ -143,12 +143,13 @@ await p.getByRole('button', { name: 'Abmelden', exact: true }).click();
 await p.getByText('Sie sind abgemeldet.').waitFor();
 // Anmeldeseite im Rahmen von thermoctl-fleet: links das Bild, rechts das Formular; auf dem Handy nur das Formular.
 await p.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
-await p.getByText('Ein klarer Überblick.').waitFor();
+await p.getByText('Ihre Newsletter.').waitFor();
+assert.equal(await p.getByText('Ein guter Eindruck.').count() + (await p.getByText('Ein klarer Überblick.').count()), 0, 'Zeilen „Ein guter Eindruck“/„Ein klarer Überblick“ stehen noch auf der Anmeldeseite');
 await p.getByText('Adressen bleiben auf diesem Server.').waitFor();
 await p.getByText('Geschützter Zugang').waitFor();
 const vorher = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });
-assert.equal(await p.getByText('Ein klarer Überblick.').isVisible(), false, 'Bildseite auf dem Handy sichtbar');
+assert.equal(await p.getByText('Ihre Newsletter.').isVisible(), false, 'Bildseite auf dem Handy sichtbar');
 assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), 'Anmeldeseite läuft quer');
 await p.setViewportSize(vorher);
 // „Kein Passkey zur Hand?“: Der Knopf ist sofort bedienbar, ohne Adresse sagt die Seite, was fehlt.
@@ -986,6 +987,26 @@ assert.ok(mcp.result && !mcp.result.isError, JSON.stringify(mcp));
 await oauth.context().close();
 
 }
+
+// Server (nur Superadmin): Schalter der Installation, erst nach ausdrücklicher Bestätigung, gelten sofort.
+await nav(p, 'Server');
+await h1(p, 'Server');
+await p.getByLabel('Erlaubte Quellen').fill('https://chat.example.test');
+let dialog = '';
+p.once('dialog', (d) => {
+  dialog = d.message();
+  void d.dismiss();
+});
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.waitForTimeout(300);
+assert.ok(dialog.includes('Foto-Quellen ändern'), `Rückfrage fehlt: ${dialog}`);
+assert.ok(!(await p.getByText('Gespeichert.').isVisible()), 'ohne Bestätigung gespeichert');
+p.once('dialog', (d) => void d.accept());
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByText('Gespeichert. Die Änderung gilt sofort').waitFor();
+await p.reload();
+await h1(p, 'Server');
+assert.equal(await p.getByLabel('Erlaubte Quellen').inputValue(), 'https://chat.example.test');
 
 // Abmelden.
 await p.getByRole('button', { name: 'Abmelden', exact: true }).click();

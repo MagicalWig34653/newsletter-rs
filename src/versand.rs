@@ -66,8 +66,6 @@ pub struct Settings {
     /// Höchstzahl der Versuche je Sendung bei vorübergehenden Fehlern.
     pub max_attempts: u32,
     pub public_url: String,
-    /// Empfänger der Rückmeldung, sobald ein Newsletter fertig verschickt ist.
-    pub report_to: Vec<String>,
 }
 
 /// Endgültig fehlgeschlagene Sendung.
@@ -114,14 +112,16 @@ impl Store {
         check_subject(subject)?;
         // Vorgabe: der Standard-Mailserver (Konzept Mandanten, Abschnitt 7).
         let r = sqlx::query(
-            "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, mailserver_id) VALUES \
-             (?, ?, ?, ?, 'draft', ?, (SELECT id FROM mailserver WHERE mandant_id = ? AND standard = 1))",
+            "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, mailserver_id, newsletter_id) \
+             VALUES (?, ?, ?, ?, 'draft', ?, (SELECT id FROM mailserver WHERE mandant_id = ? AND standard = 1), \
+             (SELECT id FROM newsletters WHERE mandant_id = ? AND standard = 1))",
         )
         .bind(self.mandant())
         .bind(subject)
         .bind(text)
         .bind(html)
         .bind(millis(now))
+        .bind(self.mandant())
         .bind(self.mandant())
         .execute(self.pool())
         .await?;
@@ -916,7 +916,7 @@ async fn pass(
         };
         let an = kunden
             .get(&mandant)
-            .map_or_else(Vec::new, |k| k.rueckmeldung(&s.report_to));
+            .map_or_else(Vec::new, |k| k.rueckmeldung());
         for to in &an {
             if let Err(e) = mailer
                 .send(&ms, report_mail(&ms.absender_name, to, &c, &bericht))

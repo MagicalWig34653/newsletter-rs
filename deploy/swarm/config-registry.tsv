@@ -4,7 +4,8 @@
 # type: int, number, choice, secret, readonly, text:<Regel>; ein ? am Ende (text:url?, choice?) = leer erlaubt.
 # default: was gilt, wenn die Variable fehlt (Default im Stack bzw. im Programm), nicht der Wert der Vorlage.
 # apply: rollout = wirkt nach dem Ausrollen (update.sh --redeploy), skript = nur von update.sh gelesen,
-#        update = setzt update.sh selbst, compose = nur Compose (im Swarm ohne Wirkung).
+#        update = setzt update.sh selbst, compose = nur Compose (im Swarm ohne Wirkung),
+#        start = nur beim ersten Start gelesen, danach gilt die Verwaltung: settings.sh bietet die Variable nicht an.
 #key	group	type	default	unit	min	max	choices	apply	secret	summary
 STACK	Abbild und Stack	text:stackname	newsletter			31		skript	0	Name des Swarm-Stacks; die Secrets heißen <STACK>_database_url, <STACK>_encryption_key, <STACK>_website_key und <STACK>_turnstile_secret.
 NEWSLETTER_IMAGE	Abbild und Stack	text:imageref	ghcr.io/magicalwig34653/newsletter-rs			200		rollout	0	Abbild ohne Tag.
@@ -17,29 +18,29 @@ NEWSLETTER_SWARM_PORT	Abbild und Stack	int	38090		1	65535		rollout	0	Host-Port, 
 NEWSLETTER_MEMORY_LIMIT	Abbild und Stack	text:memlimit	256M			16		rollout	0	Obergrenze Speicher je Replik, z. B. 256M.
 NEWSLETTER_BACKUP_COMMAND	Abbild und Stack	text:command?				1000		skript	0	Befehl, der vor jedem Update einen frischen Dump erzeugt (leer = update.sh fragt nach).
 NEWSLETTER_PUBLIC_URL	Darstellung	text:url				200		rollout	0	Öffentliche Adresse der Anmeldeseite und der Links in den Mails (https://…).
-NEWSLETTER_ACCENT_COLOR	Darstellung	text:color	#0054a3			7		rollout	0	Akzentfarbe als #rrggbb.
-NEWSLETTER_CONSENT_VERSION	Darstellung	text:token	2026-12			64		rollout	0	Stand des Einwilligungstextes; wird mit jeder Anmeldung gespeichert.
-NEWSLETTER_TOPIC	Darstellung	text:text?				200		rollout	0	Thema des Newsletters (leer = Standardtext).
-NEWSLETTER_SIGNUP_HEADING	Darstellung	text:text	Newsletter			200		rollout	0	Überschrift der Anmeldeseite.
-NEWSLETTER_SIGNUP_INTRO	Darstellung	text:text	Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.			200		rollout	0	Einleitung der Anmeldeseite.
-NEWSLETTER_SIGNUP_BUTTON	Darstellung	text:text	Anmelden			40		rollout	0	Beschriftung des Knopfs.
-NEWSLETTER_TRUSTED_PROXIES	Darstellung	text:cidrs?				1000		rollout	0	Netze des Reverse-Proxys, dessen X-Forwarded-For zählt (CIDR, kommagetrennt).
+NEWSLETTER_ACCENT_COLOR	Darstellung	text:color	#0054a3			7		start	0	Akzentfarbe als #rrggbb.
+NEWSLETTER_CONSENT_VERSION	Darstellung	text:token	2026-12			64		start	0	Stand des Einwilligungstextes; wird mit jeder Anmeldung gespeichert.
+NEWSLETTER_TOPIC	Darstellung	text:text?				200		start	0	Thema des Newsletters (leer = Standardtext).
+NEWSLETTER_SIGNUP_HEADING	Darstellung	text:text	Newsletter			200		start	0	Überschrift der Anmeldeseite.
+NEWSLETTER_SIGNUP_INTRO	Darstellung	text:text	Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.			200		start	0	Einleitung der Anmeldeseite.
+NEWSLETTER_SIGNUP_BUTTON	Darstellung	text:text	Anmelden			40		start	0	Beschriftung des Knopfs.
+NEWSLETTER_TRUSTED_PROXIES	Darstellung	text:cidrs?				1000		start	0	Übernahmequelle beim Update (danach Verwaltung > Server): zusätzliche Proxy-Netze; private Netze gelten automatisch.
 NEWSLETTER_SEND_MAX_ATTEMPTS	Versand	int	4		1	20		rollout	0	Versuche je Empfänger bei vorübergehenden Fehlern.
 NEWSLETTER_SEND_POLL_MS	Versand	int	5000	ms	50	3600000		rollout	0	Abstand der Versanddurchläufe.
-NEWSLETTER_SENDER_NAME	Übernahme vom alten Stand	text:text?				200		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Absendername des alten Postausgangs.
-SMTP_HOST	Übernahme vom alten Stand	text:host?				253		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Server des alten Postausgangs.
-SMTP_PORT	Übernahme vom alten Stand	int?			1	65535		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Port des alten Postausgangs (leer = 25).
-SMTP_TLS	Übernahme vom alten Stand	choice?					required|wrapper|none	rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Verschlüsselung des alten Postausgangs: required (STARTTLS), wrapper (Port 465), none (nur Mailpit, ohne Zugangsdaten).
-SMTP_USER	Übernahme vom alten Stand	text:token?				254		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Benutzer des alten Postausgangs; das Passwort trägt man danach unter „Mailserver“ ein.
-SMTP_FROM	Übernahme vom alten Stand	text:mailbox?				254		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Absenderadresse des alten Postausgangs; leer = nichts übernehmen.
-NEWSLETTER_SEND_PER_MINUTE	Übernahme vom alten Stand	int?		Mails	0	1000000		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Höchstzahl Mails je Minute (leer = 10).
-NEWSLETTER_SEND_PER_HOUR	Übernahme vom alten Stand	int?		Mails	0	1000000		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Höchstzahl Mails je Stunde (leer = 60).
-NEWSLETTER_SEND_PER_DAY	Übernahme vom alten Stand	int?		Mails	0	1000000		rollout	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Höchstzahl Mails je Tag (leer = 500).
-NEWSLETTER_REPORT_TO	Rückmeldung und Assistent	text:mailboxes?				1000		rollout	0	Empfänger der Versandberichte (kommagetrennt).
-NEWSLETTER_MCP_TEST_ADDRESSES	Rückmeldung und Assistent	text:mailboxes?				1000		rollout	0	Prüfadressen für Test-Mails (kommagetrennt).
+NEWSLETTER_SENDER_NAME	Übernahme vom alten Stand	text:text?				200		start	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Absendername des alten Postausgangs.
+SMTP_HOST	Übernahme vom alten Stand	text:host?				253		start	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Server des alten Postausgangs.
+SMTP_PORT	Übernahme vom alten Stand	int?			1	65535		start	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Port des alten Postausgangs (leer = 25).
+SMTP_TLS	Übernahme vom alten Stand	choice?					required|wrapper|none	start	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Verschlüsselung des alten Postausgangs: required (STARTTLS), wrapper (Port 465), none (nur Mailpit, ohne Zugangsdaten).
+SMTP_USER	Übernahme vom alten Stand	text:token?				254		start	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Benutzer des alten Postausgangs; das Passwort trägt man danach unter „Mailserver“ ein.
+SMTP_FROM	Übernahme vom alten Stand	text:mailbox?				254		start	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Absenderadresse des alten Postausgangs; leer = nichts übernehmen.
+NEWSLETTER_SEND_PER_MINUTE	Übernahme vom alten Stand	int?		Mails	0	1000000		start	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Höchstzahl Mails je Minute (leer = 10).
+NEWSLETTER_SEND_PER_HOUR	Übernahme vom alten Stand	int?		Mails	0	1000000		start	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Höchstzahl Mails je Stunde (leer = 60).
+NEWSLETTER_SEND_PER_DAY	Übernahme vom alten Stand	int?		Mails	0	1000000		start	0	Nur Übernahme beim ersten Start (Update vom alten Stand), danach ohne Wirkung: Höchstzahl Mails je Tag (leer = 500).
+NEWSLETTER_REPORT_TO	Rückmeldung und Assistent	text:mailboxes?				1000		start	0	Übernahmequelle beim Update (danach Verwaltung > Einstellungen): Empfänger der Versandberichte.
+NEWSLETTER_MCP_TEST_ADDRESSES	Rückmeldung und Assistent	text:mailboxes?				1000		start	0	Übernahmequelle beim Update (danach Verwaltung > Einstellungen): Prüfadressen für Test-Mails.
 NEWSLETTER_MCP_IMPORT_DIR	Rückmeldung und Assistent	text:path?				500		rollout	0	Ordner im Container für Importe über den Assistenten (leer = aus).
-NEWSLETTER_FOTO_QUELLEN	Rückmeldung und Assistent	text:urls?				1000		rollout	0	Ursprünge der Download-Links für Fotos aus dem Chat (kommagetrennt, leer = aus).
-NEWSLETTER_MCP_HTTP	Rückmeldung und Assistent	choice?	aus				an|aus	rollout	0	an = Assistenten-Zugang unter <NEWSLETTER_PUBLIC_URL>/mcp mit OAuth (braucht https).
+NEWSLETTER_FOTO_QUELLEN	Rückmeldung und Assistent	text:urls?				1000		start	0	Übernahmequelle beim Update (danach Verwaltung > Server): Ursprünge der Foto-Download-Links.
+NEWSLETTER_MCP_HTTP	Rückmeldung und Assistent	choice?	aus				an|aus	start	0	Übernahmequelle beim Update (danach Verwaltung > Server): an = Assistenten-Zugang unter /mcp mit OAuth.
 NEWSLETTER_PASSKEY_RP_ID	Rückmeldung und Assistent	text:host?				253		rollout	0	Domain der Passkeys, nur wenn abweichend von NEWSLETTER_PUBLIC_URL.
 NEWSLETTER_TURNSTILE_VERIFY_URL	Website-Anbindung	text:url	https://challenges.cloudflare.com/turnstile/v0/siteverify			200		rollout	0	Prüfadresse von Turnstile für Anmeldungen über den Server der Website (nur für Tests ändern).
 NEWSLETTER_PASSKEY_ORIGIN	Rückmeldung und Assistent	text:origin?				253		rollout	0	Ursprung der Verwaltung, nur wenn abweichend von NEWSLETTER_PUBLIC_URL.
@@ -48,9 +49,9 @@ DB_PASSWORD	Geheimnisse	secret						rollout	1	Passwort des Datenbank-Benutzers; 
 DATABASE_URL	Geheimnisse	secret						rollout	1	Ganze Datenbank-Adresse (Compose und alte Abbilder); nie in dieser Datei.
 NEWSLETTER_ENCRYPTION_KEY	Geheimnisse	secret						rollout	1	Schlüssel für die Geheimnisse in der Datenbank (openssl rand -base64 32); im Swarm nur als Secret <STACK>_encryption_key. Wechsel nur wie in der Deploy-Anleitung.
 NEWSLETTER_ENCRYPTION_KEY_OLD	Geheimnisse	secret						rollout	1	Nur beim Schlüsselwechsel: der bisherige Schlüssel; im Swarm nur als Secret <STACK>_encryption_key_old.
-SMTP_PASS	Geheimnisse	secret						compose	1	Nur Compose, nur Übernahme beim ersten Start: Passwort des alten Postausgangs. Im Swarm kommt es aus dem alten Secret <STACK>_smtp_pass (stack.smtp-pass.yaml).
-NEWSLETTER_WEBSITE_KEY	Geheimnisse	secret						rollout	1	Schlüssel der Website-Anbindung (PHP-Bibliothek); im Swarm nur als Secret <STACK>_website_key, leer = aus.
-NEWSLETTER_TURNSTILE_SECRET	Geheimnisse	secret						rollout	1	Geheimer Turnstile-Schlüssel der Website; im Swarm nur als Secret <STACK>_turnstile_secret.
+SMTP_PASS	Geheimnisse	secret						start	1	Nur Compose, nur Übernahme beim ersten Start: Passwort des alten Postausgangs. Im Swarm kommt es aus dem alten Secret <STACK>_smtp_pass (stack.smtp-pass.yaml).
+NEWSLETTER_WEBSITE_KEY	Geheimnisse	secret						start	1	Schlüssel der Website-Anbindung (PHP-Bibliothek); im Swarm nur als Secret <STACK>_website_key, leer = aus.
+NEWSLETTER_TURNSTILE_SECRET	Geheimnisse	secret						start	1	Geheimer Turnstile-Schlüssel der Website; im Swarm nur als Secret <STACK>_turnstile_secret.
 COMPOSE_PROJECT_NAME	Nur Compose	text:stackname	newsletter			31		compose	0	Projektname für Docker Compose.
 NEWSLETTER_PLATFORM	Nur Compose	choice	linux/amd64				linux/amd64|linux/arm64	compose	0	Plattform des Abbilds unter Compose.
 NEWSLETTER_PORT	Nur Compose	int	8080		1	65535		compose	0	Port auf dem Host unter Compose.
@@ -61,8 +62,8 @@ DB_NAME	Datenbank	text:dbident?	newsletter			64		rollout	0	Name der Datenbank.
 DB_USER	Datenbank	text:dbuser?	newsletter			80		rollout	0	Datenbank-Benutzer; das Passwort liegt im Swarm-Secret.
 DB_PASSWORD_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem DB-Passwort (leer: <STACK>_db_password).
 ENCRYPTION_KEY_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem Schlüssel der Mailserver-Passwörter.
-WEBSITE_KEY_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem Schlüssel der Website-Anbindung.
-TURNSTILE_SECRET_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem Turnstile-Geheimnis.
+WEBSITE_KEY_SECRET	Secret-Namen	text:secretname?				64		start	0	Name des Swarm-Secrets mit dem Schlüssel der Website-Anbindung.
+TURNSTILE_SECRET_SECRET	Secret-Namen	text:secretname?				64		start	0	Name des Swarm-Secrets mit dem Turnstile-Geheimnis.
 DATABASE_URL_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Nur Bestand: alte Datenbank-Adresse für den Rückweg; setzt update.sh.
 MARIADB_DATABASE	Nur Compose	text:dbident	newsletter			64		compose	0	Datenbank der mitgelieferten MariaDB (Compose).
 MARIADB_USER	Nur Compose	text:dbident	newsletter			64		compose	0	Benutzer der mitgelieferten MariaDB (Compose).

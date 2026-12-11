@@ -27,6 +27,8 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 - Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, prüfen mit `--check`. Vor
   jedem Speichern entsteht `.env.bak.JJJJMMTT-HHMMSS`. Wirksam erst nach `deploy/swarm/update.sh --redeploy`
   (gleicher Stand; Migration nur bei neuen Datenbank-Angaben). Typen, Grenzen und Defaults: `deploy/swarm/config-registry.tsv`.
+- `settings.sh` bietet nur an, was nach dem ersten Start wirkt. Texte, Farbe, Mailserver, Adressen, Website-Schlüssel
+  und die Schalter der Seite „Server“ ändert man in der Verwaltung; alte Einträge in `.env` entfernt `--unset KEY`.
 
 ## Secrets (nie in `.env`)
 

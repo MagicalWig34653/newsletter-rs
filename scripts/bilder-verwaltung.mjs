@@ -332,6 +332,7 @@ for (const modus of Object.keys(modi)) {
       ['gruppen', '/personen/gruppen', 'Personen & Rechte'],
       ['protokoll', '/personen/protokoll', 'Personen & Rechte'],
       ['einstellungen', '/einstellungen', 'Einstellungen'],
+      ['server', '/server', 'Server'],
       ['konto', '/konto', 'Konto'],
     ];
     for (const [name, pfad, titel] of seiten) {

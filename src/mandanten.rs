@@ -1,9 +1,9 @@
 //! Kunden (Mandanten, Konzept Mandanten Stufe 2): anlegen, umbenennen, eigene Angaben (Farbe, Texte,
 //! Rückmeldung, Website-Anbindung) und der Wechsel des Schlüssels, mit dem Geheimnisse in der Datenbank liegen.
 //!
-//! Der erste Kunde (`MANDANT`) ist der aus der Server-Konfiguration: solange bei ihm nichts eingetragen ist,
-//! gelten für ihn die Werte der Umgebung. Für alle anderen gelten sie nie, damit nichts von einem Kunden beim
-//! anderen landet.
+//! Die Werte der Umgebung (Texte, Farbe, Adressen) gelten nur beim ersten Start nach dem Update: dann gehen sie
+//! einmal in den ersten Kunden (`newsletter::env_uebernehmen`). Danach gilt, was in der Verwaltung steht, sonst
+//! die Standardtexte; bei keinem Kunden ändert sich etwas durch einen Neustart.
 
 use crate::benutzer::protokollieren;
 use crate::config::{MAX_BUTTON, MAX_TEXT, Texts};
@@ -11,6 +11,9 @@ use crate::mailserver::MANDANT;
 use crate::schluessel::Schluessel;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
+
+/// Akzentfarbe, wenn beim Kunden nichts eingetragen ist.
+pub const STANDARD_FARBE: &str = "#0054a3";
 
 /// Gruppen, mit denen ein neuer Kunde beginnt (wie beim ersten, Migration 0010): Name, Beschreibung, Rechte.
 /// Leere Rechteliste: alle.
@@ -78,13 +81,9 @@ impl Mandant {
         }
     }
 
-    /// Texte der Anmeldeseite: eigene Angaben, sonst beim ersten Kunden die der Server-Konfiguration.
-    pub fn texte(&self, aus_umgebung: &Texts) -> Texts {
-        let mut t = if self.id == MANDANT {
-            aus_umgebung.clone()
-        } else {
-            Texts::default()
-        };
+    /// Texte der Anmeldeseite: eigene Angaben, sonst die Standardtexte des Programms.
+    pub fn texte(&self) -> Texts {
+        let mut t = Texts::default();
         for (feld, eigen) in [
             (&mut t.heading, &self.ueberschrift),
             (&mut t.intro, &self.einleitung),
@@ -98,20 +97,23 @@ impl Mandant {
         t
     }
 
-    pub fn rueckmeldung(&self, aus_umgebung: &[String]) -> Vec<String> {
-        self.eigene_oder(&self.rueckmeldung_an, aus_umgebung)
+    /// Akzentfarbe: eigene Angabe, sonst die Standardfarbe.
+    pub fn farbe(&self) -> &str {
+        self.akzentfarbe.as_deref().unwrap_or(STANDARD_FARBE)
     }
 
-    pub fn pruefadressen(&self, aus_umgebung: &[String]) -> Vec<String> {
-        self.eigene_oder(&self.pruefadressen, aus_umgebung)
+    pub fn rueckmeldung(&self) -> Vec<String> {
+        self.rueckmeldung_an
+            .as_deref()
+            .map(adressen)
+            .unwrap_or_default()
     }
 
-    fn eigene_oder(&self, eigen: &Option<String>, aus_umgebung: &[String]) -> Vec<String> {
-        match eigen {
-            Some(e) => adressen(e),
-            None if self.id == MANDANT => aus_umgebung.to_vec(),
-            None => Vec::new(),
-        }
+    pub fn pruefadressen(&self) -> Vec<String> {
+        self.pruefadressen
+            .as_deref()
+            .map(adressen)
+            .unwrap_or_default()
     }
 }
 
@@ -294,6 +296,7 @@ pub async fn anlegen(
     .execute(&mut *tx)
     .await?
     .last_insert_id();
+    crate::newsletter::newsletter_1_anlegen(&mut tx, id).await?;
     for (gruppe, beschreibung, rechte) in GRUPPEN {
         let gid =
             sqlx::query("INSERT INTO user_groups (mandant_id, name, description) VALUES (?, ?, ?)")
@@ -557,21 +560,5 @@ mod tests {
         assert_eq!(kennung_aus("Beispielverein Süd"), "beispielverein-sued");
         assert_eq!(kennung_aus("  A & B GmbH!  "), "a-b-gmbh");
         assert_eq!(kennung_aus("…"), "kunde");
-    }
-
-    #[test]
-    fn umgebung_gilt_nur_beim_ersten_kunden() {
-        let aus = vec!["env@example.test".to_string()];
-        let erster = Mandant {
-            id: MANDANT,
-            ..Mandant::default()
-        };
-        let zweiter = Mandant {
-            id: 2,
-            ..Mandant::default()
-        };
-        assert_eq!(erster.rueckmeldung(&aus), aus);
-        assert!(zweiter.rueckmeldung(&aus).is_empty());
-        assert!(zweiter.pruefadressen(&aus).is_empty());
     }
 }

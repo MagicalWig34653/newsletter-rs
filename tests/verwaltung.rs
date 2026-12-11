@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::benutzer::{self, RECHTE};
-use newsletter::config::Texts;
+use newsletter::installation::Installation;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::passkey::Rp;
 use newsletter::passkey::testgeraet::{self, Geraet};
@@ -96,24 +96,29 @@ async fn env() -> Env {
         Utc.with_ymd_and_hms(2026, 12, 4, 10, 0, 0).unwrap(),
     ));
     let n = now.clone();
+    let installation = Installation::neu(false, vec![], TrustedProxies::default());
     let app = router(Options {
         store: st.clone(),
         mailer: mail.clone(),
         public_url: PUBLIC.into(),
-        consent_version: "2026-12".into(),
         schluessel: newsletter::schluessel::test_schluessel(),
-        accent_color: "#0054a3".into(),
-        texts: Texts::default(),
-        trusted_proxies: TrustedProxies::parse("").unwrap(),
+        installation: installation.clone(),
         signup_limit: 1000,
         mail_limit_per_hour: 1000,
         clock: Arc::new(move || *n.lock().unwrap()),
         versand: Settings {
             max_attempts: 3,
             public_url: PUBLIC.into(),
-            report_to: vec![],
         },
-        mcp: None,
+        mcp: newsletter::mcp::Server::fuer_test(
+            st.clone(),
+            mail.clone(),
+            Settings {
+                max_attempts: 3,
+                public_url: PUBLIC.into(),
+            },
+            installation,
+        ),
         passkey: Some(rp()),
         turnstile_url: String::new(),
     });

@@ -397,6 +397,91 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   of sequence“, höchstens fünfmal; jeder andere Fehler bricht sofort ab und nennt den nächsten Befehl.
 - **Grund:** Swarm schreibt während eines Updates selbst am Dienst; ein neuer Versuch liest den Stand neu.
 
+## 2026-12-09 – Konzept Mehrere Newsletter, `.env` und Login (Karten 5E69F4C5, 6F928B30, 601B1325)
+
+- **Entscheidung (Lino hat am 10.12. alle fünf Fragen wie empfohlen beantwortet, Konzept am 10.12. 08:20 angenommen; `docs/konzept/mehrfach-newsletter.md`):** Der Newsletter ist eine
+  Liste unterhalb des Kunden (`newsletters`, `abos`); aus dem Bestand wird „Newsletter 1“. In der Oberfläche heißt die
+  Ausgabe „Versand“. Rechte je Newsletter über `gruppe_newsletter`. Kein dritter Baum, keine zweite Rechte-Lösung.
+- **Grund:** Lino 9.12. „nicht nur für genau einen Newsletter, alles was Sinn macht per PWA anpassbar“; die Gruppen
+  und Kunden aus Stufe 1/2 tragen die Rechte schon.
+- **Entschieden (Lino 10.12., Antwort 1):** Der Login übernimmt Optik und Ablauf von thermoctl-fleet; Passkey bleibt der
+  einzige Weg, Passwort und Authenticator-Code kommen nicht zurück (der Eintrag vom 4.12. „nur Passkey“ gilt weiter).
+- **Entscheidung:** Texte, Logo, Akzentfarbe, Website-Schlüssel und Turnstile gelten je Newsletter (Vorgabe vom Kunden);
+  sie stehen nicht mehr in der Umgebung (Übernahme einmalig wie bei Mailservern). Die `.env` hält nur 8 Start-Einträge plus 4
+  Sonderfälle; Replikas, Grenzen, Abbild und Protokollstufe sind fest im Stack, der öffentliche Assistenten-Zugang ist ein Schalter
+  der Verwaltung, das Proxy-Netz wird erkannt (Abschnitt 8 des Konzepts, zweite Fassung).
+
+## 2026-12-10 – Mehrfach-Newsletter Stufe B: `contacts` bleibt vorerst die Quelle, `abos` folgt (Karte 213FDC95)
+
+- **Entscheidung:** Migration `0021` fügt nur hinzu (`newsletters`, `abos`, `gruppe_newsletter`, `campaigns.newsletter_id`,
+  `user_groups.alle_newsletter`). „Newsletter 1“ je Kunde und das Kopieren von `contacts` nach `abos` macht
+  `newsletter::abgleichen` direkt nach den Migrationen unter derselben Sperre (`Store::migrate`); danach laufen
+  Prüfzahlen (Kontakte = Abos je Kunde, Status, Token, jede Ausgabe mit Newsletter), bei Abweichung bricht der
+  Migrationsjob ab. Jede Schreibstelle an Personen zieht das Abo in derselben Transaktion nach (`abo_abgleichen`).
+- **Abweichung vom Konzept (Abschnitt 3, Schritt 6):** Dort wird `abos` die Quelle und `contacts` gespiegelt. In
+  Stufe B liest noch kein Weg aus `abos`; die Quelle umzudrehen hätte alle Lese- und Schreibwege (Stufe C und D)
+  vorweggenommen. Die Richtung kehrt sich mit Stufe C um. Grund: weniger Risiko an der laufenden Installation, der
+  Rückweg bleibt trivial, weil das vorige Abbild weiter `contacts` schreibt und jedes Update (auch nach Rückweg)
+  `abos` neu abgleicht (nur Kunden mit genau einem Newsletter).
+- **Entscheidung:** Das Kopieren steht nur einmal im Programm (nicht zusätzlich in der SQL-Migration). Grund: zwei
+  Fassungen derselben Logik laufen auseinander.
+- **Entscheidung:** `cleaned` bleibt an der Person, im Abo steht „abgemeldet“; `abos` trägt auch IPs und die offene
+  Anfrage (`request_*`), damit kein Einwilligungsnachweis verloren geht.
+
+
+## 2026-12-11 – `.env` nur für das, was vor dem Start feststehen muss
+
+Entscheidung: Texte, Farbe, Adressen und Schalter stehen in der Datenbank. Newsletter 1 und Kunde 1 übernehmen die
+Werte der Umgebung einmalig (Marker `env_uebernommen` bzw. `angaben_uebernommen`); die Schalter der Installation
+(Assistenten-Zugang, Foto-Quellen, zusätzliche Proxys) liegen in der Tabelle `einstellungen` (Migration 0022) und
+werden im Speicher gehalten, daher gelten Änderungen ohne Neustart (ein Replikat).
+- Private Netze gelten automatisch als Proxy; `NEWSLETTER_TRUSTED_PROXIES` ist nur Übernahmequelle.
+- Die Übernahmevariablen bleiben in den Stacks durchgereicht (wie `SMTP_*`), damit das Update sie sieht; Entfernen
+  in einer späteren Aufräumfassung.
+- Der Browser-E2E-Lauf der Texte-Instanz hat eine eigene Datenbank `browser_texte`, weil zwei Instanzen mit
+  verschiedenen Texten sonst dieselbe Übernahme widersprüchlich besetzen.
+- Zurückgestellt: restliche F/Z-Posten der Variablentabelle (Konzept §8.2).
+
+## 2026-12-11 – Nachbesserung zur Abnahme Stufe B (Karte 213FDC95)
+
+- **Sperre „zweiter Newsletter → Rückweg verweigert“ (Linos Antwort 5) gehört zu Stufe D** (Karte 326E3BDA, Seite
+  „Newsletter“ mit Anlegen). Erst dort kann ein zweiter Newsletter entstehen; dann bekommt `update.sh --rollback`
+  die Sperre, der Anlegen-Dialog die Warnung und `update-probe.sh` den Lauf „zweiten Newsletter anlegen → Rückweg
+  verweigert“. In Stufe B gibt es keinen Weg zu einem zweiten Newsletter, also nichts zu sperren.
+- **(Kommentar in `0021` sagt „unter derselben Sperre“; ihn nicht ändern, das änderte die Prüfsumme der Migration.)**
+- **Prüfzahlen laufen unter der Migrationssperre und mit drei Versuchen.** Im Swarm schreiben beim Update noch alte
+  Repliken `contacts` ohne `abos`; ein einzelner Abgleich könnte eine gleichzeitige Anmeldung verpassen. Der Job
+  gleicht bis zu dreimal neu ab, bevor er abbricht; die Meldung nennt den nächsten Schritt (erneut ausführen, Rückweg,
+  Sicherung).
+- **Bericht vor der Migration:** `Store::migrate` schreibt „Kontakte je Status“ ins Protokoll, bevor Migrationen laufen.
+- **Update-Probe:** Altdaten enthalten jetzt auch abgemeldet und bereinigt; ein alter Bestätigungslink wird nach Update und
+  Rückweg aufgerufen (`/api/bestaetigen`).
+
+
+## 2026-12-11 – Seite „Server“ mit mehreren Repliken, `settings.sh` nur mit wirksamen Werten (Karte 11D4B3AD)
+
+- **Entscheidung:** Jede Replik liest die Schalter der Installation alle 2 Sekunden neu aus `einstellungen`. Ergänzt den
+  Eintrag „`.env` nur für das, was vor dem Start feststehen muss“ (dort: ein Replikat).
+- **Grund:** Kleinster Weg ohne neuen Dienst: eine Abfrage mit vier Zeilen, und die Schalter bleiben für jede Anfrage
+  ohne Datenbankzugriff lesbar. Eine Replik bleibt der Standard (Drosselung zählt je Prozess).
+- **Entscheidung:** Variablen, die das Programm nur beim ersten Start liest, tragen in `config-registry.tsv` bei
+  `apply` den Wert `start`. `settings.sh` zeigt sie weder im Menü noch in `--list` und lehnt `--set` ab, auch den
+  Ersatz von Website-Schlüssel und Turnstile-Geheimnis. `--check` und `--unset` kennen sie weiter, `setup.sh` darf sie
+  beim Einrichten setzen.
+- **Grund:** Ein Wert, den man ändern kann und der nichts bewirkt, führt in die Irre; dieselbe Tabelle bleibt die
+  einzige Stelle.
+
+## 2026-12-10 – Linos Antworten auf die fünf Fragen zum Mehrfach-Newsletter (Karten 5E69F4C5, F083C570)
+
+Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
+1. **Login:** Optik und Ablauf von Fleet, **Passkey bleibt der einzige Weg**; kein Passwort, kein Authenticator-Code.
+2. **Begriffe:** In der Oberfläche heißt die Liste „Newsletter“, die einzelne Ausgabe „Versand“ (im Code weiter `campaigns`).
+3. **Bestätigung je Newsletter:** Jede Anmeldung bekommt ihre eigene Bestätigungs-Mail, auch bei bekannter Adresse.
+4. **Abmelden:** Der Link meldet nur diesen Newsletter ab; die Seite bietet danach „Auch von allen anderen abmelden“.
+5. **Rückweg:** Der einfache Rückweg gilt nur bis zum zweiten Newsletter (Warnung beim Anlegen), danach nur über die
+   Sicherung. Die Sperre baut Stufe D (Eintrag vom 11.12.).
+
+
 ## 2026-12-10 – Anmeldung im Aussehen von thermoctl-fleet (Karte 601B1325)
 
 - **Entscheidung (Lino, 10.12.):** Nur das Aussehen von Fleet, der Passkey bleibt der einzige Weg. Kein Passwort,
@@ -423,5 +508,5 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
 - **Entscheidung:** Beim Einrichten über den Link fragt die Seite keinen Gerätenamen mehr ab; der Passkey heißt nach
   der Art des Geräts und lässt sich unter „Mein Konto“ umbenennen.
 - **Grund:** Ein Schritt weniger bis zur ersten Anmeldung.
-- **Entscheidung:** Migration 0022, die Nummer 0021 bleibt frei für Stufe B des Konzepts Mehrfach-Newsletter.
-- **Grund:** Beide Zweige laufen gleichzeitig.
+- **Entscheidung:** Migration 0023 (0021 und 0022 hat main inzwischen belegt).
+- **Grund:** Beide Zweige liefen gleichzeitig; beim Zusammenführen am 11.12. umnummeriert.

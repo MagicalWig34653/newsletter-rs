@@ -160,6 +160,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/verwaltung/api/mandanten/{id}", post(mandant_umbenennen))
         .route(
+            "/verwaltung/api/installation",
+            get(installation_lesen).post(installation_speichern),
+        )
+        .route(
             "/verwaltung/api/mailserver",
             get(mailserver_liste).post(mailserver_anlegen),
         )
@@ -579,7 +583,7 @@ macro_rules! rp {
 fn anmeldetor(a: &App, peer: SocketAddr, h: &HeaderMap, wofuer: &str) -> Result<String, Response> {
     json_vom_eigenen_ursprung(a, h)?;
     let now = (a.o.clock)();
-    let ip = client_ip(h, peer, &a.o.trusted_proxies);
+    let ip = client_ip(h, peer, &a.o.installation.proxys());
     if !a.allow_n(
         &format!("{wofuer}:{}", limit_key(&ip)),
         10,
@@ -771,7 +775,7 @@ async fn link_anfordern(
     }
     let gleich = || ok(json!({"ergebnis": "gesendet"}));
     let now = (a.o.clock)();
-    let ip = client_ip(&h, peer, &a.o.trusted_proxies);
+    let ip = client_ip(&h, peer, &a.o.installation.proxys());
     if !a.allow(&format!("link:{}", limit_key(&ip)), now) || !a.allow_mail(now) {
         return gleich();
     }
@@ -1627,8 +1631,13 @@ async fn empfaenger_anlegen(
     let input = crate::store::SignupInput {
         email: email.clone(),
         source: "mitarbeiter".into(),
-        consent_version: a.o.consent_version.clone(),
-        ip: client_ip(&h, peer, &a.o.trusted_proxies),
+        consent_version: match crate::newsletter::einwilligung_version(&a.o.store.fuer(s.mandant))
+            .await
+        {
+            Ok(v) => v,
+            Err(e) => return failure("Einwilligungsversion lesen", e),
+        },
+        ip: client_ip(&h, peer, &a.o.installation.proxys()),
         now,
     };
     let ms = standard_ms!(a, s.mandant);
@@ -1726,7 +1735,15 @@ async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
     .execute(a.o.store.pool())
     .await;
     match r {
-        Ok(r) if r.rows_affected() > 0 => {}
+        Ok(r) if r.rows_affected() > 0 => {
+            let abgleich = match a.o.store.pool().acquire().await {
+                Ok(mut c) => crate::newsletter::abo_abgleichen(&mut c, id).await,
+                Err(e) => Err(e),
+            };
+            if let Err(e) = abgleich {
+                return failure("Abo nachziehen", e);
+            }
+        }
         Ok(_) => {
             let da = sqlx::query_scalar::<_, i64>(
                 "SELECT COUNT(*) FROM contacts WHERE id = ? AND mandant_id = ?",
@@ -2325,14 +2342,19 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         Ok(k) => k,
         Err(e) => return failure("Kunde lesen", e),
     };
-    let texte = k.texte(&o.texts);
-    let farbe = k.akzentfarbe.as_ref().unwrap_or(&o.accent_color);
+    let texte = k.texte();
+    let farbe = k.farbe();
+    let einwilligung = match crate::newsletter::einwilligung_version(&o.store.fuer(s.mandant)).await
+    {
+        Ok(v) => v,
+        Err(e) => return failure("Einwilligungsversion lesen", e),
+    };
     let darf = s.rechte.iter().any(|r| r == "kunde.verwalten");
     let mut v = json!({
         "absender": a.absender_name(k.id).await,
         "oeffentliche_adresse": o.public_url,
         "akzentfarbe": farbe,
-        "einwilligung_version": o.consent_version,
+        "einwilligung_version": einwilligung,
         "texte": {
             "ueberschrift": texte.heading,
             "einleitung": texte.intro,
@@ -2340,7 +2362,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "thema": texte.topic,
         },
         "versuche": o.versand.max_attempts,
-        "rueckmeldung_an": k.rueckmeldung(&o.versand.report_to).len(),
+        "rueckmeldung_an": k.rueckmeldung().len(),
         "kunde": {
             "name": k.name,
             "anmeldeseite": format!("{}/anmelden", k.basis(&o.public_url)),
@@ -2433,6 +2455,64 @@ async fn mandant_umbenennen(
     match mandanten::umbenennen(&a.o.store, id, &b.name, Some(s.benutzer.id), now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(e) => store_fehler("Kunde umbenennen", e),
+    }
+}
+
+fn installation_antwort(a: &App) -> Value {
+    let i = &a.o.installation;
+    json!({
+        "assistent_http": i.mcp_http(),
+        "assistent_adresse": format!("{}/mcp", a.o.public_url),
+        "foto_quellen": i.foto_quellen().join(", "),
+        "proxys": i.proxys_zusatz_text(),
+        "adresse": a.o.public_url,
+    })
+}
+
+async fn installation_lesen(State(a): St, h: HeaderMap) -> Response {
+    if let Err(r) = superadmin(&a, &h, false).await {
+        return r;
+    }
+    ok(installation_antwort(&a))
+}
+
+/// Körper von `installation_speichern`: die Änderungen und die ausdrückliche Bestätigung (die Schalter
+/// berühren Sicherheit: öffentlicher Zugang, Abruf fremder Adressen, Vertrauen in Weiterleitungs-Kopfzeilen).
+#[derive(Default, serde::Deserialize)]
+struct InstallationKoerper {
+    #[serde(flatten)]
+    aenderung: crate::installation::Aenderung,
+    #[serde(default)]
+    bestaetigt: bool,
+}
+
+async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let b: InstallationKoerper = koerper!(body);
+    if !b.bestaetigt {
+        return fehler(
+            StatusCode::BAD_REQUEST,
+            "Bitte die Änderung ausdrücklich bestätigen.",
+        );
+    }
+    let now = (a.o.clock)();
+    match a
+        .o
+        .installation
+        .setzen(
+            &a.o.store,
+            &b.aenderung,
+            &a.o.public_url,
+            Some(s.benutzer.id),
+            now,
+        )
+        .await
+    {
+        Ok(()) => ok(installation_antwort(&a)),
+        Err(e) => fehler(StatusCode::BAD_REQUEST, &e),
     }
 }
 

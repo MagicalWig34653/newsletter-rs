@@ -19,6 +19,7 @@
   import Mailserver from './seiten/Mailserver.svelte';
   import Konto from './seiten/Konto.svelte';
   import Kunden from './seiten/Kunden.svelte';
+  import ServerSeite from './seiten/Server.svelte';
   import Hinweisseite from './seiten/Hinweisseite.svelte';
 
   onMount(sitzungLaden);
@@ -66,6 +67,8 @@
         <Mailserver />
       {:else if bereich.id === 'kunden'}
         <Kunden />
+      {:else if bereich.id === 'server'}
+        <ServerSeite />
       {:else if bereich.id === 'einstellungen'}
         <Einstellungen />
       {/if}
