@@ -1,8 +1,8 @@
 //! Einstellungen der ganzen Installation (nur Superadmin): öffentlicher Assistenten-Zugang (`/mcp`), erlaubte
 //! Foto-Quellen und zusätzliche Proxys. Sie standen früher in der Umgebung (`NEWSLETTER_MCP_HTTP`,
 //! `NEWSLETTER_FOTO_QUELLEN`, `NEWSLETTER_TRUSTED_PROXIES`); beim ersten Start nach dem Update werden sie einmal
-//! übernommen (`uebernehmen`), danach gilt nur noch die Verwaltung. Eine Änderung wirkt am laufenden Prozess
-//! sofort (eine Replik, siehe Entscheidung vom 4.12.), ohne Neustart.
+//! übernommen (`uebernehmen`), danach gilt nur noch die Verwaltung. Eine Änderung wirkt ohne Neustart: in der
+//! Replik, die sie speichert, sofort, in weiteren Repliken nach höchstens `NACHLESEN` (`laufend_lesen`).
 
 use crate::benutzer::protokollieren;
 use crate::mailserver::MANDANT;
@@ -16,6 +16,8 @@ const MCP_HTTP: &str = "mcp_http";
 const FOTO_QUELLEN: &str = "foto_quellen";
 const PROXYS: &str = "proxys_zusatz";
 const UEBERNOMMEN: &str = "env_uebernommen";
+/// Abstand, in dem jede Replik die Einstellungen neu liest.
+const NACHLESEN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Die Werte der Umgebung, die einmalig übernommen werden.
 #[derive(Debug, Clone, Default)]
@@ -75,6 +77,25 @@ impl Installation {
         *self.foto_quellen.write().expect("Sperre") = quellen;
         *self.zusatz.write().expect("Sperre") = zusatz;
         Ok(())
+    }
+
+    /// Liest den Stand laufend neu, damit Änderungen aus anderen Repliken ankommen. Ein Fehler (Datenbank weg,
+    /// Schema noch nicht da) wird einmal gemeldet; bis dahin gilt der letzte Stand.
+    pub fn laufend_lesen(self: Arc<Self>, st: Store) {
+        tokio::spawn(async move {
+            let mut gemeldet = false;
+            loop {
+                tokio::time::sleep(NACHLESEN).await;
+                match self.neu_lesen(&st).await {
+                    Ok(()) => gemeldet = false,
+                    Err(e) if !gemeldet => {
+                        tracing::warn!("Einstellungen der Installation nachlesen: {e}");
+                        gemeldet = true;
+                    }
+                    Err(_) => {}
+                }
+            }
+        });
     }
 
     pub fn mcp_http(&self) -> bool {

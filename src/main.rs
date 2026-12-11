@@ -228,6 +228,7 @@ async fn run() -> Result<(), Fehler> {
             }
         });
     }
+    installation.clone().laufend_lesen(store.clone());
     let mailer: Arc<dyn newsletter::mailer::Mailer> =
         Arc::new(SmtpMailer::new(cfg.schluessel.clone()));
     versand::spawn(
