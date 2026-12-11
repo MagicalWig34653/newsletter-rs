@@ -440,7 +440,11 @@ werden im Speicher gehalten, daher gelten Änderungen ohne Neustart (ein Replika
   in einer späteren Aufräumfassung.
 - Der Browser-E2E-Lauf der Texte-Instanz hat eine eigene Datenbank `browser_texte`, weil zwei Instanzen mit
   verschiedenen Texten sonst dieselbe Übernahme widersprüchlich besetzen.
-- Zurückgestellt: restliche F/Z-Posten der Variablentabelle (Konzept §8.2).
+- Nachbesserung nach der Abnahme (11.12.): `.env.example` enthält nur Startwerte (15 statt 60 Zuweisungen); Inhalte,
+  Adressen, Schalter, feste Werte und Altlast stehen nicht mehr in Vorlage und Menü von `settings.sh`. Die Stacks
+  reichen sie mit Standardwerten weiter (Übernahme beim Update, Sonderfälle). Übernommene Proxy-Netze ohne die
+  automatisch erkannten privaten Netze. Offen (Aufräum-Fassung): Altlast-Variablen und Setup-Optionen entfernen.
+  Tabelle: `docs/abnahme/env-variablen-tabelle.md`.
 
 ## 2026-12-11 – Nachbesserung zur Abnahme Stufe B (Karte 213FDC95)
 

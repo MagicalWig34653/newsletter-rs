@@ -82,9 +82,9 @@ pruefe "jede Variable der Vorlage steht in config-registry.tsv" \
            done' _ "$P"
 pruefe "jede Zeile der Tabelle hat 11 Spalten" \
   awk -F'\t' '!/^#/ && NF && NF != 11 { bad = 1 } END { exit bad }' "$P/deploy/swarm/config-registry.tsv"
-pruefe "Tabelle kennt nur Variablen der Vorlage (außer DATABASE_URL, DB_PASSWORD)" \
+pruefe "Tabelle kennt nur Variablen der Vorlage und der Stacks (außer Geheimnisse und Zustand von update.sh)" \
   bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1/deploy/swarm/config-registry.tsv"); do
-             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || grep -q "^$k=" "$1/.env.example" || { echo "$k"; exit 1; }
+             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = DATABASE_URL_SECRET ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
            done' _ "$P"
 
 echo "== settings.sh --set"
@@ -120,12 +120,13 @@ pruefe "  Bash liest ihn ohne Ausführung" \
   wert_ist "$E" NEWSLETTER_BACKUP_COMMAND 'mariadb-dump newsletter | gzip > /srv/newsletter/backups/$(date +%F).sql.gz'
 pruefe "  --get liefert denselben Text" \
   gleich "$(st --env "$E" --get NEWSLETTER_BACKUP_COMMAND)" 'mariadb-dump newsletter | gzip > /srv/newsletter/backups/$(date +%F).sql.gz'
-pruefe "  Anmeldetext der Vorlage unverändert lesbar" \
-  wert_ist "$E" NEWSLETTER_SIGNUP_INTRO "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein."
+pruefe "  Adresse der Vorlage unverändert lesbar" \
+  wert_ist "$E" NEWSLETTER_PUBLIC_URL "https://newsletter.example.test"
+pruefe "  keine Inhalte (Überschrift, Farbe, Texte) in der Vorlage" nicht grep -qE '^(NEWSLETTER_SIGNUP_|NEWSLETTER_ACCENT_COLOR|NEWSLETTER_CONSENT_VERSION|NEWSLETTER_TOPIC)' "$E"
 pruefe "--check nach allen Änderungen in Ordnung" st --env "$E" --check
 pruefe "kein Befehl aus einem Wert ausgeführt" nicht test -e "$WORK/boese"
-pruefe "--unset kommentiert die Zeile aus" st --env "$E" --unset NEWSLETTER_TOPIC
-pruefe "  Zeile auskommentiert" grep -q '^# NEWSLETTER_TOPIC=' "$E"
+pruefe "--unset kommentiert die Zeile aus" st --env "$E" --unset NEWSLETTER_PASSKEY_RP_ID
+pruefe "  Zeile auskommentiert" grep -q '^# NEWSLETTER_PASSKEY_RP_ID=' "$E"
 pruefe "  Bash liest die Datei" lies_wie_update "$E" STACK
 
 echo "== Geheimnisse"
@@ -134,7 +135,7 @@ pruefe "--set SMTP_PASS: Exit 2" bash -c '"$1" "$2" --env "$3" --set SMTP_PASS=s
 pruefe "--set DATABASE_URL: Exit 2" bash -c '"$1" "$2" --env "$3" --set DATABASE_URL=mysql://u:streng-geheim@db/n; [ $? = 2 ]' _ "$B" "$S" "$E"
 pruefe "--set MARIADB_PASSWORD: Exit 2" bash -c '"$1" "$2" --env "$3" --set MARIADB_PASSWORD=streng-geheim; [ $? = 2 ]' _ "$B" "$S" "$E"
 pruefe "  nichts davon in der Datei" nicht grep -q streng-geheim "$E"
-sed -i.x 's/^SMTP_PASS=.*/SMTP_PASS=streng-geheim/' "$E"; rm -f "$E.x"
+echo 'SMTP_PASS=streng-geheim' >> "$E"
 st --env "$E" --check > "$WORK/check.out" 2>&1; rc=$?
 pruefe "--check: Geheimnis in der Datei ist ein Fehler" gleich "$rc" 1
 pruefe "  Meldung nennt SMTP_PASS" enthaelt "$WORK/check.out" SMTP_PASS
@@ -200,6 +201,7 @@ for k in NEWSLETTER_WEBSITE_KEY NEWSLETTER_TURNSTILE_SECRET; do
 done
 pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
 pruefe "  Datei unverändert" cmp -s "$E" "$WORK/vorher"
+echo 'NEWSLETTER_SIGNUP_HEADING=Alt' >> "$E"
 pruefe "--check: alte Einträge in der .env bleiben erlaubt" st --env "$E" --check
 pruefe "--unset räumt einen alten Eintrag weg" st --env "$E" --unset NEWSLETTER_SIGNUP_HEADING
 pruefe "  Zeile auskommentiert" grep -q '^# NEWSLETTER_SIGNUP_HEADING=' "$E"
@@ -253,7 +255,7 @@ pruefe "  fragt keinen Postausgang ab" wert_ist "$I/.env" SMTP_HOST ""
 pruefe "  keine Übernahme beim ersten Start (SMTP_FROM leer)" wert_ist "$I/.env" SMTP_FROM ""
 pruefe "  Prüfadressen" wert_ist "$I/.env" NEWSLETTER_MCP_TEST_ADDRESSES "pruefer@example.test,zweite@example.test"
 pruefe "  Backup-Befehl" wert_ist "$I/.env" NEWSLETTER_BACKUP_COMMAND 'echo sicherung >> /srv/newsletter/backups/log'
-pruefe "  Anmeldetext der Vorlage bleibt" wert_ist "$I/.env" NEWSLETTER_SIGNUP_INTRO "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein."
+pruefe "  keine Inhalte in der .env (Texte stehen in der Verwaltung)" nicht grep -qE '^(NEWSLETTER_SIGNUP_|NEWSLETTER_ACCENT_COLOR|NEWSLETTER_TOPIC)' "$I/.env"
 pruefe "  kein Passwort in der .env" bash -c '! grep -q "p@ss\|p%40ss\|mysql://" "$1"' _ "$I/.env"
 pruefe "  kein Passwort in der Ausgabe" bash -c '! grep -q "p@ss\|p%40ss" "$1"' _ "$WORK/install.out"
 pruefe "  settings.sh --check: neue .env in Ordnung" "$B" "$I/deploy/swarm/settings.sh" --env "$I/.env" --check

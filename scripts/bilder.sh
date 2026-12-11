@@ -27,7 +27,7 @@ mailpit_start "$MP_NAME"
 cargo build
 neue_db "$DB_NAME" bilder
 # Vertrauen in den Proxy, damit jede Bildserie eine eigene Absender-IP vorgeben kann (Drosselung).
-app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_TRUSTED_PROXIES=127.0.0.1,::1
+app_start "$ROOT/target/debug/newsletter" "$TMP/app.log"
 echo "Screenshots nach $OUT …"
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT node "$ROOT/scripts/bilder.mjs"
 

@@ -169,6 +169,8 @@ async fn schalter_der_installation_kommen_einmal_aus_der_umgebung_und_gelten_dan
         i.proxys()
             .contains("203.0.113.7".parse::<IpAddr>().unwrap())
     );
+    // Private Netze gelten ohnehin automatisch: In der Verwaltung stehen nur die echten Zusätze.
+    assert_eq!(i.proxys_zusatz_text(), "203.0.113.7");
     // Zweiter Start mit anderer Umgebung: nichts ändert sich.
     let anders = EnvInstallation {
         mcp_http: false,

@@ -29,7 +29,7 @@ mailpit_start "$MP_NAME"
 cargo build ${CARGO_JOBS:+-j "$CARGO_JOBS"}
 neue_db "$DB_NAME" bilder
 export APP_SMTP_FROM=
-app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_TRUSTED_PROXIES=127.0.0.1,::1
+app_start "$ROOT/target/debug/newsletter" "$TMP/app.log"
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
 echo "Screenshots nach $OUT …"
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK \
@@ -38,7 +38,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWAL
 # Neustart mit einem anderen Schlüssel: die gespeicherten Passwörter lassen sich nicht mehr lesen.
 kill "$APP_PID"; wait "$APP_PID" 2>/dev/null || true
 TEST_SCHLUESSEL=$(printf '%s' 'fedcba9876543210fedcba9876543210' | base64)
-app_start "$ROOT/target/debug/newsletter" "$TMP/app2.log" NEWSLETTER_TRUSTED_PROXIES=127.0.0.1,::1
+app_start "$ROOT/target/debug/newsletter" "$TMP/app2.log"
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef2@example.test --name "Clara Chef")
 PHASE=unlesbar BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK \
   node "$ROOT/scripts/bilder-mailserver.mjs" || { tail -40 "$TMP/app2.log"; exit 1; }

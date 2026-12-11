@@ -29,7 +29,7 @@ cargo build
 neue_db "$DB_NAME" bilder
 # Vertrauen in den Proxy: jede Test-Anmeldung bekommt eine eigene Absender-IP (Drosselung).
 # Grenzen stimmig und klein: Der erste Versand (8 Mails) passt hinein, der zweite bleibt mitten im Lauf stehen.
-app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_TRUSTED_PROXIES=127.0.0.1,::1 \
+app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" \
   NEWSLETTER_SEND_PER_MINUTE=12 NEWSLETTER_SEND_PER_HOUR=12 NEWSLETTER_SEND_PER_DAY=500 NEWSLETTER_MCP_HTTP=an
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
 # Das Mailchimp-ZIP der Testdateien je Durchlauf mit eigenen Adressen.
@@ -51,7 +51,7 @@ SEITEN="anmelden anmelden-fehlgeschlagen anmelden-gesperrt bestaetigen bestaetig
   konto-name konto-adresse-gesendet anmeldeadresse-bestaetigen kein-passkey einrichten einrichten-link-ungueltig uebersicht empfaenger
   empfaenger-einzeln versaende versand-neu versand-entwurf versand-getestet versand-code-falsch versand-laeuft
   versand-angehalten versand-bericht versand-freigegeben empfaenger-leer empfaenger-seite-2 import import-leer
-  import-laden import-fehler import-erfolg personen gruppen protokoll einstellungen server konto empfaenger-hinzufuegen
+  import-laden import-fehler import-erfolg personen gruppen protokoll einstellungen einstellungen-fehler einstellungen-gespeichert anmeldeseite-neue-ueberschrift server konto empfaenger-hinzufuegen
   dialog-abmelden dialog-einladen dialog-gruppen dialog-sperren darstellung passkey-hinzufuegen passkey-entfernen
   assistent-verbinden assistent-abgebrochen link-adresse-fehlt link-angefordert einrichten-erfolg konto-einzeln
   adresspflege-uebersicht nicht-freigegeben adresse-dialog adresse-fehler adresse-wartet adresse-abgelaufen
