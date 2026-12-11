@@ -510,3 +510,12 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Grund:** Ein Schritt weniger bis zur ersten Anmeldung.
 - **Entscheidung:** Migration 0023 (0021 und 0022 hat main inzwischen belegt).
 - **Grund:** Beide Zweige liefen gleichzeitig; beim Zusammenführen am 11.12. umnummeriert.
+
+## 2026-12-11 – Anmeldeseite ohne Zeilen, Kunden-Umschalter mit Pfeilabstand (Karten 601B1325, 6C8D35D0)
+
+- **Entscheidung (Lino, 11.12.):** Auf der Anmeldeseite entfallen „Ein guter Eindruck.“ und „Ein klarer Überblick.“;
+  „Ihre Newsletter.“ bleibt.
+- **Entscheidung:** Der Kunden-Umschalter in der Seitenleiste nutzt den eigenen Pfeil (`feld-auswahl`) wie die übrigen
+  Auswahlfelder, der Systempfeil saß zu nah am Rand. Das Browser-E2E prüft beides.
+- **Grund:** Eine Lösung für Auswahlfelder statt einer zweiten; mit dem Zusammenführen von PR #34 liegt die Migration
+  der Anmeldung als 0023 vor (0021, 0022 belegt von main).
