@@ -418,7 +418,7 @@ Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 |---|---|---|
 | `NEWSLETTER_ENCRYPTION_KEY_OLD`, `NEWSLETTER_ENCRYPTION_KEY_OLD_FILE` | – | Nur beim Schlüsselwechsel: der bisherige Schlüssel ([Deploy-Anleitung](docs/deploy-anleitung.md#schlüssel-wechseln)) |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD_FILE` | –, `3306`, `newsletter`, `newsletter` | Datenbank in Einzelteilen (Swarm); mit `DB_HOST` bleibt `DATABASE_URL` unbeachtet. Ohne TLS |
-| `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `WEBSITE_KEY_SECRET`, `TURNSTILE_SECRET_SECRET` | `<STACK>_<Zweck>` | Namen der Swarm-Secrets in `.env`; `settings.sh --secret-file` trägt neue ein |
+| `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `WEBSITE_KEY_SECRET`, `TURNSTILE_SECRET_SECRET` | `<STACK>_<Zweck>` | Namen der Swarm-Secrets in `.env`; `settings.sh --secret-file` trägt ein neues für Datenbank-Passwort und Schlüssel ein |
 | `DATABASE_URL_SECRET` | – | Nur Bestand: alte Datenbank-Adresse für den Rückweg, setzt `update.sh` |
 | `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` bzw. der Schlüssel der Mailserver-Passwörter aus einer Datei (Swarm-Secret); nie beides zugleich |
 | `SMTP_PASS_FILE` | – | `SMTP_PASS` aus einer Datei, nur für die einmalige Übernahme; der Swarm-Stack nutzt es nicht mehr |

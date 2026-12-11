@@ -11,8 +11,7 @@
 #   3. Mailserver Mailpit eintragen (sonst in der Verwaltung), dann wie der TLS-Proxy des Servers über den
 #      veröffentlichten Port 38090: Anmeldung bis zur Bestätigungs-Mail in
 #      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Proxy-Netz = ingress)
-#   4. settings.sh --set (Überschrift mit Leerzeichen, zwei Repliken), update.sh --redeploy: neue Werte kommen an,
-#      die Überschrift aus der Datenbank gilt weiter (.env ist nur Übernahmequelle)
+#   4. settings.sh --set (Versandversuche, zwei Repliken), update.sh --redeploy: neue Werte kommen an
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
 #   6. healthcheck.sh, admin.sh und Browser-E2E (Passkey-Anmeldung, Test-Mail an chef@example.test in Mailpit)
 #   7. Bestand: Einrichtung mit den Skripten und dem veröffentlichten Abbild von ALT_REF mit Standardwerten (ganze
@@ -190,9 +189,9 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
 log "Website-Anbindung aktiv, ohne Signatur abgewiesen"
 
 log "4. Einstellungen ändern (settings.sh --set) und neu ausrollen (update.sh --redeploy)"
-"$S" --set "NEWSLETTER_SIGNUP_HEADING=Neuigkeiten aus der Praxis" --set NEWSLETTER_REPLICAS=2 ||
+"$S" --set NEWSLETTER_SEND_MAX_ATTEMPTS=5 --set NEWSLETTER_REPLICAS=2 ||
   fehler "settings.sh --set scheitert"
-grep -qx "NEWSLETTER_SIGNUP_HEADING='Neuigkeiten aus der Praxis'" "$P/.env" || fehler "Überschrift nicht quotiert in .env"
+grep -qx 'NEWSLETTER_SEND_MAX_ATTEMPTS=5' "$P/.env" || fehler "neuer Wert nicht in .env"
 compgen -G "$P/.env.bak.*" >/dev/null || fehler "settings.sh hat keine Sicherung angelegt"
 "$S" --check || fehler "settings.sh --check meldet Fehler"
 cp "$P/.env" "$TMP/env-vorher"
@@ -201,14 +200,9 @@ cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf von --redeploy hat .en
 "$U" --redeploy --yes || fehler "--redeploy scheitert"
 [[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "2/2" ]] || fehler "nicht 2/2 Repliken nach --redeploy"
 docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
-  grep -qx 'NEWSLETTER_SIGNUP_HEADING=Neuigkeiten aus der Praxis' || fehler "neuer Wert nicht an die App ausgerollt"
-# .env ist nur Übernahmequelle: Die beim ersten Start in die Datenbank übernommene Überschrift gilt weiter.
-for _ in 1 2 3 4; do # beide Repliken (Lastverteilung über die VIP)
-  [[ "$(h "$APP/api/einstellungen")" == *'"ueberschrift":"Newsletter"'* ]] ||
-    fehler "geänderte .env hat die Überschrift aus der Datenbank überschrieben"
-done
+  grep -qx 'NEWSLETTER_SEND_MAX_ATTEMPTS=5' || fehler "neuer Wert nicht an die App ausgerollt"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "--redeploy hat gesichert (ohne Migration nicht nötig)"
-log "Neue Werte laufen auf 2/2 Repliken, Überschrift bleibt die aus der Datenbank"
+log "Neue Werte laufen auf 2/2 Repliken"
 
 log "5. Update auf $TAG_B und Rückweg"
 "$U" --tag "$TAG_B" --yes || fehler "Update scheitert"
@@ -224,8 +218,8 @@ h "$APP/ready" >/dev/null || fehler "/ready nach dem Rückweg nicht 200"
 log "Update und Rückweg grün"
 
 log "6. healthcheck.sh, Anmeldung und Test-Mail an eine erfundene Adresse (Browser-E2E), admin.sh"
-# Zurück auf eine Replik (Betriebsstandard): Das Browser-E2E ändert Schalter der Seite „Server“, die jeder Prozess
-# im Speicher hält. Mit zwei Repliken liest das Neuladen mal die eine, mal die andere.
+# Zurück auf eine Replik (Betriebsstandard): Das Browser-E2E lädt direkt nach dem Speichern auf der Seite „Server“
+# neu; eine weitere Replik zeigt die Änderung erst nach bis zu zwei Sekunden.
 docker service scale "${STACK}_app=1" >/dev/null || fehler "nicht auf eine Replik verkleinert"
 "$P/deploy/swarm/healthcheck.sh" --url "$APP" | tee "$TMP/health.out" || fehler "healthcheck.sh scheitert"
 grep -q "$TAG_A" "$TMP/health.out" || fehler "healthcheck.sh nennt den laufenden Stand nicht"

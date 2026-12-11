@@ -90,35 +90,30 @@ pruefe "Tabelle kennt nur Variablen der Vorlage (außer DATABASE_URL, DB_PASSWOR
 echo "== settings.sh --set"
 neu
 pruefe "--check: frische Kopie der Vorlage ist in Ordnung" st --env "$E" --check
-pruefe "--set gültiger Wert" st --env "$E" --set NEWSLETTER_SEND_PER_MINUTE=20
-pruefe "  steht in der Datei" grep -qx 'NEWSLETTER_SEND_PER_MINUTE=20' "$E"
+pruefe "--set gültiger Wert" st --env "$E" --set NEWSLETTER_SEND_MAX_ATTEMPTS=5
+pruefe "  steht in der Datei" grep -qx 'NEWSLETTER_SEND_MAX_ATTEMPTS=5' "$E"
 pruefe "  Sicherung .env.bak.JJJJMMTT-HHMMSS angelegt" bash -c 'ls "$1".bak.* | grep -qE "\.bak\.[0-9]{8}-[0-9]{6}$"' _ "$E"
 pruefe "  Sicherung ist der alte Stand" bash -c 'cmp -s "$(ls "$1".bak.* | head -1)" "$2"' _ "$E" "$P/.env.example"
 pruefe "  Modus .env 600" gleich "$(modus "$E")" 600
 pruefe "  Modus Sicherung 600" gleich "$(modus "$(ls "$E".bak.* | head -1)")" 600
-pruefe "  --get liefert den Wert" gleich "$(st --env "$E" --get NEWSLETTER_SEND_PER_MINUTE)" 20
+pruefe "  --get liefert den Wert" gleich "$(st --env "$E" --get NEWSLETTER_SEND_MAX_ATTEMPTS)" 5
 pruefe "  --set rollt nicht aus (kein docker-Aufruf)" nicht test -s "$STUB_LOG"
 cp "$E" "$WORK/vorher"
-pruefe "--set keine Zahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SEND_PER_MINUTE=abc; [ $? = 3 ]' _ "$B" "$S" "$E"
+pruefe "--set keine Zahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SEND_POLL_MS=abc; [ $? = 3 ]' _ "$B" "$S" "$E"
 pruefe "--set außerhalb der Grenzen: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SEND_MAX_ATTEMPTS=99; [ $? = 3 ]' _ "$B" "$S" "$E"
-pruefe "--set falsche Auswahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set SMTP_TLS=starttls; [ $? = 3 ]' _ "$B" "$S" "$E"
-pruefe "--set keine Adresse: Exit 3" bash -c '"$1" "$2" --env "$3" --set SMTP_FROM=kein-postfach; [ $? = 3 ]' _ "$B" "$S" "$E"
-pruefe "--set kein Netz: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_TRUSTED_PROXIES=10.0.0.0/40; [ $? = 3 ]' _ "$B" "$S" "$E"
+pruefe "--set falsche Auswahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_PLATFORM=linux/sparc; [ $? = 3 ]' _ "$B" "$S" "$E"
 pruefe "--set unbekannte Variable: Exit 2" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_GIBT_ES_NICHT=1; [ $? = 2 ]' _ "$B" "$S" "$E"
 pruefe "--set Tag von update.sh: abgelehnt" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_IMAGE_TAG=sha-1234567; [ $? = 2 ]' _ "$B" "$S" "$E"
-pruefe "--set \$( ) in einem Text: abgelehnt" bash -c '"$1" "$2" --env "$3" --set "NEWSLETTER_TOPIC=\$(touch $4/boese)"; [ $? = 3 ]' _ "$B" "$S" "$E" "$WORK"
-pruefe "--set SMTP_USER bei SMTP_TLS=none: abgelehnt (Programm startet sonst nicht)" \
-  bash -c '"$1" "$2" --env "$3" --set SMTP_TLS=none --set SMTP_USER=konto; [ $? = 3 ]' _ "$B" "$S" "$E"
+pruefe "--set \$( ) in einem Text: abgelehnt" bash -c '"$1" "$2" --env "$3" --set "RUST_LOG=\$(touch $4/boese)"; [ $? = 3 ]' _ "$B" "$S" "$E" "$WORK"
 pruefe "  abgelehnte Werte ändern die Datei nicht" cmp -s "$E" "$WORK/vorher"
 pruefe "  und legen keine Sicherung an" gleich "$(ls "$E".bak.* | wc -l | tr -d ' ')" 1
-pruefe "SMTP_USER mit SMTP_TLS=required in einem Aufruf: erlaubt" st --env "$E" --set SMTP_TLS=required --set SMTP_USER=konto
 
 echo "== Quotierung"
 neu
-pruefe "--set Text mit Leerzeichen" st --env "$E" --set "NEWSLETTER_SIGNUP_HEADING=Neuigkeiten aus der Praxis"
-pruefe "  Bash liest ihn wie update.sh" wert_ist "$E" NEWSLETTER_SIGNUP_HEADING "Neuigkeiten aus der Praxis"
-pruefe "--set Text mit Apostroph" st --env "$E" --set "NEWSLETTER_TOPIC=Was es Neues gibt – Praxis' Tipps"
-pruefe "  Bash liest ihn wie update.sh" wert_ist "$E" NEWSLETTER_TOPIC "Was es Neues gibt – Praxis' Tipps"
+pruefe "--set Text mit Leerzeichen" st --env "$E" --set "NEWSLETTER_BACKUP_COMMAND=echo Sicherung der Praxis"
+pruefe "  Bash liest ihn wie update.sh" wert_ist "$E" NEWSLETTER_BACKUP_COMMAND "echo Sicherung der Praxis"
+pruefe "--set Text mit Apostroph" st --env "$E" --set "NEWSLETTER_BACKUP_COMMAND=echo Praxis' Sicherung – fertig"
+pruefe "  Bash liest ihn wie update.sh" wert_ist "$E" NEWSLETTER_BACKUP_COMMAND "echo Praxis' Sicherung – fertig"
 pruefe "--set Backup-Befehl mit \$( ) bleibt wörtlich" \
   st --env "$E" --set 'NEWSLETTER_BACKUP_COMMAND=mariadb-dump newsletter | gzip > /srv/newsletter/backups/$(date +%F).sql.gz'
 pruefe "  Bash liest ihn ohne Ausführung" \
@@ -167,20 +162,47 @@ pruefe "  Meldung nennt update.sh" enthaelt "$WORK/check.out" update.sh
 neu; chmod 644 "$E"
 st --env "$E" --check > "$WORK/check.out" 2>&1
 pruefe "Modus 644: Warnung" enthaelt "$WORK/check.out" 600
-pruefe "Speichern setzt 0600" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SEND_PER_HOUR=61 && [ "$(stat -c %a "$3" 2>/dev/null || stat -f %Lp "$3")" = 600 ]' _ "$B" "$S" "$E"
-pruefe "--info erklärt eine Variable" bash -c '"$1" "$2" --env "$3" --info NEWSLETTER_TRUSTED_PROXIES | grep -q Proxy' _ "$B" "$S" "$E"
-pruefe "fehlende .env: --set verweigert" bash -c '"$1" "$2" --env "$3/fehlt.env" --set NEWSLETTER_SEND_PER_HOUR=61; [ $? != 0 ] && [ ! -e "$3/fehlt.env" ]' _ "$B" "$S" "$WORK"
+pruefe "Speichern setzt 0600" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SEND_POLL_MS=6000 && [ "$(stat -c %a "$3" 2>/dev/null || stat -f %Lp "$3")" = 600 ]' _ "$B" "$S" "$E"
+pruefe "--info erklärt eine Variable" bash -c '"$1" "$2" --env "$3" --info NEWSLETTER_TRUSTED_PROXIES | grep -q "nur beim ersten Start"' _ "$B" "$S" "$E"
+pruefe "fehlende .env: --set verweigert" bash -c '"$1" "$2" --env "$3/fehlt.env" --set NEWSLETTER_SEND_POLL_MS=6000; [ $? != 0 ] && [ ! -e "$3/fehlt.env" ]' _ "$B" "$S" "$WORK"
 
 echo "== Menü (whiptail-Stub)"
 neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
-# 1 Hauptmenü -> Gruppe Darstellung, 2 Gruppe -> Überschrift, 3 Eingabe, 4 Gruppe -> Zurück,
+# 1 Hauptmenü -> Gruppe Versand, 2 Gruppe -> Versuche, 3 Eingabe, 4 Gruppe -> Zurück,
 # 5 Hauptmenü -> Speichern, 6 Übersicht, 7 Ja, 8 Gespeichert, 9 Hauptmenü -> Beenden
-printf '%s\n' '0|Darstellung' '0|NEWSLETTER_SIGNUP_HEADING' '0|Willkommen in der Praxis' '1|' \
+printf '%s\n' '0|Versand' '0|NEWSLETTER_SEND_MAX_ATTEMPTS' '0|7' '1|' \
   '0|Speichern' '0|' '0|' '0|' '1|' > "$STUB_DIR/wt.skript"
 SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/menu.out" 2>&1 </dev/null
-pruefe "Menü: Wert gesetzt und gespeichert" wert_ist "$E" NEWSLETTER_SIGNUP_HEADING "Willkommen in der Praxis"
-pruefe "Menü: Übersicht zeigt die Änderung" bash -c 'grep -q "Willkommen in der Praxis" "$1"/textbox.* 2>/dev/null || grep -q "Willkommen in der Praxis" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
+pruefe "Menü: Wert gesetzt und gespeichert" wert_ist "$E" NEWSLETTER_SEND_MAX_ATTEMPTS 7
+pruefe "Menü: Übersicht zeigt die Änderung" bash -c 'grep -q "NEWSLETTER_SEND_MAX_ATTEMPTS=7" "$1"/textbox.* 2>/dev/null || grep -q "NEWSLETTER_SEND_MAX_ATTEMPTS=7" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
+pruefe "Menü: keine Werte, die nur beim ersten Start wirken" \
+  nicht grep -q 'NEWSLETTER_SIGNUP\|Übernahme vom alten Stand' "$STUB_LOG.wt"
 pruefe "Menü: nichts ausgerollt" nicht grep -q 'update.sh\|stack deploy' "$STUB_LOG"
+
+echo "== Nur beim ersten Start gelesen: nicht angeboten (Karte 11D4B3AD)"
+NUR_START=(NEWSLETTER_SIGNUP_HEADING NEWSLETTER_SIGNUP_INTRO NEWSLETTER_SIGNUP_BUTTON NEWSLETTER_TOPIC
+  NEWSLETTER_ACCENT_COLOR NEWSLETTER_CONSENT_VERSION NEWSLETTER_TRUSTED_PROXIES NEWSLETTER_REPORT_TO
+  NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_MCP_HTTP NEWSLETTER_FOTO_QUELLEN NEWSLETTER_SENDER_NAME SMTP_HOST SMTP_PORT
+  SMTP_TLS SMTP_USER SMTP_FROM NEWSLETTER_SEND_PER_MINUTE NEWSLETTER_SEND_PER_HOUR NEWSLETTER_SEND_PER_DAY
+  WEBSITE_KEY_SECRET TURNSTILE_SECRET_SECRET)
+neu; cp "$E" "$WORK/vorher"
+st --env "$E" --list > "$WORK/list.out" 2>&1
+for k in "${NUR_START[@]}" SMTP_PASS NEWSLETTER_WEBSITE_KEY NEWSLETTER_TURNSTILE_SECRET; do
+  pruefe "--list ohne $k" nicht grep -q "^$k " "$WORK/list.out"
+done
+for k in "${NUR_START[@]}"; do
+  st --env "$E" --set "$k=x" > "$WORK/nur.out" 2>&1; rc=$?
+  pruefe "--set $k: abgelehnt, weil ohne Wirkung" bash -c '[ "$1" = 2 ] && grep -q "Verwaltung" "$2"' _ "$rc" "$WORK/nur.out"
+done
+for k in NEWSLETTER_WEBSITE_KEY NEWSLETTER_TURNSTILE_SECRET; do
+  st --env "$E" --secret-file "$k=$WORK/vorher" > "$WORK/nur.out" 2>&1; rc=$?
+  pruefe "--secret-file $k: abgelehnt" bash -c '[ "$1" != 0 ] && grep -q "Verwaltung" "$2"' _ "$rc" "$WORK/nur.out"
+done
+pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
+pruefe "  Datei unverändert" cmp -s "$E" "$WORK/vorher"
+pruefe "--check: alte Einträge in der .env bleiben erlaubt" st --env "$E" --check
+pruefe "--unset räumt einen alten Eintrag weg" st --env "$E" --unset NEWSLETTER_SIGNUP_HEADING
+pruefe "  Zeile auskommentiert" grep -q '^# NEWSLETTER_SIGNUP_HEADING=' "$E"
 
 # ---------------------------------------------------------------- setup.sh
 echo "== setup.sh"
@@ -625,7 +647,7 @@ pruefe "compose admin.sh anlegen: Exit 0" gleich "$rc" 0
 pruefe "  ruft benutzer anlegen im App-Container" grep -q 'exec.* app .*newsletter benutzer anlegen --email verwalter@example.test' "$STUB_LOG"
 pruefe "admin.sh ohne Adresse: Fehler" bash -c '! PATH="$1:$PATH" "$2" "$3" anlegen' _ "$BIN2" "$B" "$CP/deploy/compose/admin.sh"
 pruefe "compose settings.sh --check" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --check
-pruefe "compose settings.sh --set" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --set NEWSLETTER_SEND_PER_MINUTE=15
+pruefe "compose settings.sh --set" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --set NEWSLETTER_SEND_MAX_ATTEMPTS=6
 
 # Gesundheitsprüfung mit Version gegen einen kleinen Testserver
 PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
