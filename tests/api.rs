@@ -7,6 +7,7 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::config::Texts;
+use newsletter::installation::Installation;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::proxy::TrustedProxies;
 use newsletter::store::{self, Store};
@@ -115,25 +116,46 @@ async fn env_opts(
     )
     .await
     .unwrap();
+    // Die Texte stehen seit der .env-Bereinigung in den Angaben des Kunden (Verwaltung), nicht in der Umgebung.
+    let installation = Installation::neu(false, vec![], TrustedProxies::parse(proxies).unwrap());
+    newsletter::mandanten::angaben_setzen(
+        &st,
+        &newsletter::mandanten::Angaben {
+            ueberschrift: Some(texts.heading.clone()),
+            einleitung: Some(texts.intro.clone()),
+            knopf: Some(texts.button.clone()),
+            thema: Some(texts.topic.clone()),
+            ..Default::default()
+        },
+        &newsletter::schluessel::test_schluessel(),
+        None,
+        Utc::now(),
+    )
+    .await
+    .unwrap();
     let app = router(Options {
         store: st.clone(),
         mailer: mail.clone(),
         public_url: PUBLIC.into(),
-        consent_version: "2026-12".into(),
         schluessel: newsletter::schluessel::test_schluessel(),
-        accent_color: "#0054a3".into(),
-        texts,
-        trusted_proxies: TrustedProxies::parse(proxies).unwrap(),
+        installation: installation.clone(),
         signup_limit,
         mail_limit_per_hour: mails_per_hour,
         clock: Arc::new(move || *n.lock().unwrap()),
-        mcp: None,
+        mcp: newsletter::mcp::Server::fuer_test(
+            st.clone(),
+            mail.clone(),
+            newsletter::versand::Settings {
+                max_attempts: 3,
+                public_url: PUBLIC.into(),
+            },
+            installation,
+        ),
         passkey: None,
         turnstile_url,
         versand: newsletter::versand::Settings {
             max_attempts: 3,
             public_url: PUBLIC.into(),
-            report_to: vec![],
         },
     });
     Env { app, st, mail, now }

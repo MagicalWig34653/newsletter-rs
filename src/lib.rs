@@ -6,6 +6,7 @@ pub mod fotos;
 pub mod healthcheck;
 pub mod hilfe;
 pub mod import;
+pub mod installation;
 pub mod links;
 pub mod mailer;
 pub mod mailserver;

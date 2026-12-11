@@ -57,12 +57,34 @@ pub struct Server {
     pub store: Store,
     pub mailer: Arc<dyn Mailer>,
     pub settings: versand::Settings,
-    /// Erlaubte Empfänger von Test-Mails (klein geschrieben).
+    /// Erlaubte Empfänger von Test-Mails des Kunden (klein geschrieben); der Server je Kunde (`fuer`) setzt sie.
     pub pruefadressen: Vec<String>,
+    /// Empfänger der Rückmeldung nach einem Versand (der Kunde); `fuer` setzt sie.
+    pub rueckmeldung: Vec<String>,
     /// Ordner, aus dem importiert werden darf.
     pub import_dir: Option<PathBuf>,
-    /// Ursprünge, von denen `foto_uebernehmen` Fotos laden darf (leer = aus).
-    pub foto_quellen: Vec<String>,
+    /// Foto-Quellen der Installation (Verwaltung, ohne Neustart; leer = aus).
+    pub installation: Arc<crate::installation::Installation>,
+}
+
+impl Server {
+    /// Ein Server ohne eigene Adressen und Ordner, für Tests der HTTP-Wege.
+    pub fn fuer_test(
+        store: Store,
+        mailer: Arc<dyn Mailer>,
+        settings: versand::Settings,
+        installation: Arc<crate::installation::Installation>,
+    ) -> Arc<Server> {
+        Arc::new(Server {
+            store,
+            mailer,
+            settings,
+            pruefadressen: Vec::new(),
+            rueckmeldung: Vec::new(),
+            import_dir: None,
+            installation,
+        })
+    }
 }
 
 /// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
@@ -180,13 +202,11 @@ impl Server {
         Ok(Server {
             store: self.store.fuer(m.id),
             mailer: self.mailer.clone(),
-            settings: versand::Settings {
-                report_to: m.rueckmeldung(&self.settings.report_to),
-                ..self.settings.clone()
-            },
-            pruefadressen: m.pruefadressen(&self.pruefadressen),
+            settings: self.settings.clone(),
+            pruefadressen: m.pruefadressen().iter().map(|a| a.to_lowercase()).collect(),
+            rueckmeldung: m.rueckmeldung(),
             import_dir: self.import_dir.clone(),
-            foto_quellen: self.foto_quellen.clone(),
+            installation: self.installation.clone(),
         })
     }
 
@@ -305,9 +325,7 @@ impl Server {
         let id = nummer(a, "id")?;
         if self.pruefadressen.is_empty() {
             return Err(
-                "Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen, beim ersten \
-                 Kunden auch NEWSLETTER_MCP_TEST_ADDRESSES)."
-                    .into(),
+                "Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).".into(),
             );
         }
         // Ohne Angabe die erste eingetragene Prüfadresse: Der Assistent kennt sie nicht und soll die
@@ -356,13 +374,13 @@ impl Server {
             .approve_tested_campaign(id, code, chrono::Utc::now())
             .await
             .map_err(|e| meldung(e, id))?;
-        let danach = if self.settings.report_to.is_empty() {
+        let danach = if self.rueckmeldung.is_empty() {
             "Eine Rückmeldung per Mail ist nicht eingerichtet; ob alles raus ist, zeigt bericht."
                 .to_string()
         } else {
             format!(
                 "Ist alles verschickt, kommt automatisch eine Rückmeldung per Mail an {}.",
-                self.settings.report_to.join(", ")
+                self.rueckmeldung.join(", ")
             )
         };
         Ok((
@@ -461,7 +479,8 @@ impl Server {
     }
 
     async fn foto(&self, a: &Value) -> Ergebnis {
-        if self.foto_quellen.is_empty() {
+        let quellen = self.installation.foto_quellen();
+        if quellen.is_empty() {
             return Err("Fotos aus dem Chat zu übernehmen ist nicht eingerichtet. Bitte die Person um einen \
                         Link auf ein öffentlich erreichbares Bild oder lass das Foto weg."
                 .into());
@@ -477,8 +496,7 @@ impl Server {
             ));
         }
         let (token, f) =
-            crate::fotos::uebernehmen(&self.store, link, &self.foto_quellen, chrono::Utc::now())
-                .await?;
+            crate::fotos::uebernehmen(&self.store, link, &quellen, chrono::Utc::now()).await?;
         let url = crate::fotos::link(&self.settings.public_url, &token);
         let html = crate::fotos::html(&url, beschreibung, f.breite, f.hoehe);
         Ok((
@@ -502,7 +520,7 @@ impl Server {
             );
         }
         let ordner = self.import_dir.as_ref().ok_or(
-            "Import über den Assistenten ist nicht eingerichtet (NEWSLETTER_MCP_IMPORT_DIR fehlt).",
+            "Import über den Assistenten ist nicht eingerichtet (der Import-Ordner ist auf dem Server nicht eingehängt).",
         )?;
         let tz_name = a["zeitzone"].as_str().unwrap_or("UTC");
         let tz: chrono_tz::Tz = tz_name

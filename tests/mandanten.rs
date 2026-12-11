@@ -9,7 +9,7 @@ use axum::http::{Request, StatusCode};
 use chrono::Utc;
 use http_body_util::BodyExt;
 use newsletter::benutzer;
-use newsletter::config::Texts;
+use newsletter::installation::Installation;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::mailserver::{Mailserver, test_eingabe};
 use newsletter::passkey::Rp;
@@ -114,20 +114,26 @@ async fn env() -> Env {
     .await
     .unwrap();
     let mail = Arc::new(MemMailer::default());
+    let installation = Installation::neu(false, vec![], TrustedProxies::default());
     let app = router(Options {
         store: st.clone(),
         mailer: mail.clone(),
         public_url: PUBLIC.into(),
-        consent_version: "2026-12".into(),
         schluessel: test_schluessel(),
-        accent_color: "#0054a3".into(),
-        texts: Texts::default(),
-        trusted_proxies: TrustedProxies::parse("").unwrap(),
+        installation: installation.clone(),
         signup_limit: 1000,
         mail_limit_per_hour: 1000,
         clock: Arc::new(Utc::now),
         versand: settings(),
-        mcp: None,
+        mcp: newsletter::mcp::Server::fuer_test(
+            st.clone(),
+            mail.clone(),
+            Settings {
+                max_attempts: 3,
+                public_url: PUBLIC.into(),
+            },
+            installation,
+        ),
         passkey: Some(rp()),
         turnstile_url: turnstile_attrappe().await,
     });
@@ -138,7 +144,6 @@ fn settings() -> Settings {
     Settings {
         max_attempts: 3,
         public_url: PUBLIC.into(),
-        report_to: vec!["rueckmeldung@example.test".into()],
     }
 }
 
@@ -916,10 +921,15 @@ async fn assistent_arbeitet_je_kunde() {
         store: e.st.clone(),
         mailer: e.mail.clone(),
         settings: settings(),
-        pruefadressen: vec!["pruefung@example.test".into()],
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
         import_dir: Some(std::env::temp_dir()),
-        foto_quellen: vec![],
+        installation: Installation::neu(false, vec![], TrustedProxies::default()),
     };
+    sqlx::query("UPDATE mandanten SET pruefadressen = 'pruefung@example.test' WHERE id = 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
     let chef_id = Some(chef.id);
     // Mehrere Kunden: ohne Angabe fragt der Assistent nach.
     let (f, t) = werkzeug(&s, chef_id, "newsletter_liste", json!({})).await;
@@ -1088,4 +1098,61 @@ async fn superadmin_rolle_geht_mit_nur_einem_kunden_an_die_handelnde_person() {
         benutzer::ist_superadmin(&st, b).await.unwrap(),
         "sonst könnte niemand mehr Kunden anlegen"
     );
+}
+
+#[tokio::test]
+async fn schalter_der_installation_nur_fuer_superadmin_mit_bestaetigung_und_protokoll() {
+    let e = env().await;
+    // Ohne Anmeldung kein Zugriff.
+    let r = e.get(None, "/verwaltung/api/installation").await;
+    assert_ne!(r.status, StatusCode::OK);
+    let chef = e.chef().await;
+    let i = e
+        .get(Some(&chef), "/verwaltung/api/installation")
+        .await
+        .ok();
+    assert_eq!(i["assistent_http"], false, "{i}");
+    assert_eq!(i["foto_quellen"], "");
+    assert_eq!(i["proxys"], "");
+    assert_eq!(i["adresse"], PUBLIC);
+    // Ohne ausdrückliche Bestätigung wird nichts geändert.
+    let r = e
+        .post(
+            Some(&chef),
+            "/verwaltung/api/installation",
+            json!({"foto_quellen": "https://chat.example.test"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    // Der öffentliche Zugang braucht https; die Testinstallation läuft auf http.
+    let r = e
+        .post(
+            Some(&chef),
+            "/verwaltung/api/installation",
+            json!({"assistent_http": true, "bestaetigt": true}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert!(r.body.contains("https"), "{}", r.body);
+    let r = e
+        .post(
+            Some(&chef),
+            "/verwaltung/api/installation",
+            json!({"foto_quellen": "https://chat.example.test", "proxys": "203.0.113.7", "bestaetigt": true}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let i = e
+        .get(Some(&chef), "/verwaltung/api/installation")
+        .await
+        .ok();
+    assert_eq!(i["foto_quellen"], "https://chat.example.test");
+    assert_eq!(i["proxys"], "203.0.113.7");
+    let protokoll: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'installation.einstellungen'",
+    )
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(protokoll, 1);
 }

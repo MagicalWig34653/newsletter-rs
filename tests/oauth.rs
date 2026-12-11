@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use base64::Engine;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
-use newsletter::config::Texts;
+use newsletter::installation::Installation;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::passkey::Rp;
 use newsletter::passkey::testgeraet::{self, Geraet};
@@ -53,6 +53,7 @@ struct Env {
     st: Store,
     mail: Arc<MemMailer>,
     now: Arc<Mutex<DateTime<Utc>>>,
+    installation: Arc<Installation>,
     /// Virtuelle Geräte der Benutzer, nach Adresse.
     geraete: Mutex<std::collections::HashMap<String, Geraet>>,
 }
@@ -99,27 +100,27 @@ async fn env_mit(mcp: bool) -> Env {
     let settings = newsletter::versand::Settings {
         max_attempts: 3,
         public_url: PUBLIC.into(),
-        report_to: vec![],
     };
-    let server = mcp.then(|| {
-        Arc::new(newsletter::mcp::Server {
-            store: st.clone(),
-            mailer: mail.clone(),
-            settings: settings.clone(),
-            pruefadressen: vec!["pruefung@example.test".into()],
-            import_dir: None,
-            foto_quellen: vec![],
-        })
+    sqlx::query("UPDATE mandanten SET pruefadressen = 'pruefung@example.test' WHERE id = 1")
+        .execute(st.pool())
+        .await
+        .unwrap();
+    let installation = Installation::neu(mcp, vec![], TrustedProxies::default());
+    let server = Arc::new(newsletter::mcp::Server {
+        store: st.clone(),
+        mailer: mail.clone(),
+        settings: settings.clone(),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: installation.clone(),
     });
     let app = router(Options {
         store: st.clone(),
         mailer: mail.clone(),
         public_url: PUBLIC.into(),
-        consent_version: "2026-12".into(),
         schluessel: newsletter::schluessel::test_schluessel(),
-        accent_color: "#0054a3".into(),
-        texts: Texts::default(),
-        trusted_proxies: TrustedProxies::parse("").unwrap(),
+        installation: installation.clone(),
         signup_limit: 1000,
         mail_limit_per_hour: 1000,
         clock: Arc::new(move || *n.lock().unwrap()),
@@ -133,6 +134,7 @@ async fn env_mit(mcp: bool) -> Env {
         st,
         mail,
         now,
+        installation,
         geraete: Mutex::default(),
     }
 }
@@ -1069,4 +1071,46 @@ async fn endpunkt_transport() {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn schalter_fuer_den_assistenten_wirkt_ohne_neustart() {
+    let e = env_mit(false).await;
+    let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
+    assert_eq!(
+        e.mcp(None, ping.clone()).await.status,
+        StatusCode::NOT_FOUND
+    );
+    // Einschalten in der Verwaltung: derselbe Prozess antwortet sofort (ohne Anmeldung: 401, nicht mehr 404).
+    e.installation
+        .setzen(
+            &e.st,
+            &newsletter::installation::Aenderung {
+                mcp_http: Some(true),
+                ..Default::default()
+            },
+            PUBLIC,
+            None,
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        e.mcp(None, ping.clone()).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    e.installation
+        .setzen(
+            &e.st,
+            &newsletter::installation::Aenderung {
+                mcp_http: Some(false),
+                ..Default::default()
+            },
+            PUBLIC,
+            None,
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(e.mcp(None, ping).await.status, StatusCode::NOT_FOUND);
 }

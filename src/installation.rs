@@ -1,0 +1,255 @@
+//! Einstellungen der ganzen Installation (nur Superadmin): öffentlicher Assistenten-Zugang (`/mcp`), erlaubte
+//! Foto-Quellen und zusätzliche Proxys. Sie standen früher in der Umgebung (`NEWSLETTER_MCP_HTTP`,
+//! `NEWSLETTER_FOTO_QUELLEN`, `NEWSLETTER_TRUSTED_PROXIES`); beim ersten Start nach dem Update werden sie einmal
+//! übernommen (`uebernehmen`), danach gilt nur noch die Verwaltung. Eine Änderung wirkt am laufenden Prozess
+//! sofort (eine Replik, siehe Entscheidung vom 4.12.), ohne Neustart.
+
+use crate::benutzer::protokollieren;
+use crate::mailserver::MANDANT;
+use crate::proxy::TrustedProxies;
+use crate::store::{Store, StoreError, millis};
+use chrono::{DateTime, Utc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
+
+const MCP_HTTP: &str = "mcp_http";
+const FOTO_QUELLEN: &str = "foto_quellen";
+const PROXYS: &str = "proxys_zusatz";
+const UEBERNOMMEN: &str = "env_uebernommen";
+
+/// Die Werte der Umgebung, die einmalig übernommen werden.
+#[derive(Debug, Clone, Default)]
+pub struct EnvInstallation {
+    pub mcp_http: bool,
+    pub foto_quellen: Vec<String>,
+    /// Kommagetrennte Adressen und Netze (`NEWSLETTER_TRUSTED_PROXIES`).
+    pub proxys: String,
+}
+
+/// Änderung aus der Verwaltung. `None`: bleibt; leerer Text: Liste leeren.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct Aenderung {
+    /// In der Oberfläche „Assistenten-Zugang“.
+    #[serde(alias = "assistent_http")]
+    pub mcp_http: Option<bool>,
+    pub foto_quellen: Option<String>,
+    pub proxys: Option<String>,
+}
+
+/// Stand der Einstellungen im Speicher des laufenden Prozesses.
+#[derive(Debug, Default)]
+pub struct Installation {
+    mcp_http: AtomicBool,
+    foto_quellen: RwLock<Vec<String>>,
+    /// Zusätze zu den automatisch erkannten privaten Netzen.
+    zusatz: RwLock<TrustedProxies>,
+}
+
+impl Installation {
+    /// Für Tests und den Start ohne Datenbankwerte.
+    pub fn neu(mcp_http: bool, foto_quellen: Vec<String>, zusatz: TrustedProxies) -> Arc<Self> {
+        Arc::new(Installation {
+            mcp_http: AtomicBool::new(mcp_http),
+            foto_quellen: RwLock::new(foto_quellen),
+            zusatz: RwLock::new(zusatz),
+        })
+    }
+
+    pub async fn laden(st: &Store) -> Result<Arc<Self>, StoreError> {
+        let i = Self::neu(false, vec![], TrustedProxies::default());
+        i.neu_lesen(st).await?;
+        Ok(i)
+    }
+
+    /// Liest den Stand aus der Datenbank (nach dem Start und nach der verspäteten Übernahme im Swarm).
+    pub async fn neu_lesen(&self, st: &Store) -> Result<(), StoreError> {
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT name, wert FROM einstellungen")
+            .fetch_all(st.pool())
+            .await?;
+        let wert = |n: &str| rows.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
+        // Was in der Datenbank steht, wurde beim Speichern geprüft; ein kaputter Wert schaltet nur ab.
+        let quellen = crate::fotos::quellen(wert(FOTO_QUELLEN).unwrap_or("")).unwrap_or_default();
+        let zusatz = TrustedProxies::parse(wert(PROXYS).unwrap_or("")).unwrap_or_default();
+        self.mcp_http
+            .store(wert(MCP_HTTP) == Some("an"), Ordering::Relaxed);
+        *self.foto_quellen.write().expect("Sperre") = quellen;
+        *self.zusatz.write().expect("Sperre") = zusatz;
+        Ok(())
+    }
+
+    pub fn mcp_http(&self) -> bool {
+        self.mcp_http.load(Ordering::Relaxed)
+    }
+
+    pub fn foto_quellen(&self) -> Vec<String> {
+        self.foto_quellen.read().expect("Sperre").clone()
+    }
+
+    /// Proxys, deren `X-Forwarded-For` zählt: private Netze und die Zusätze.
+    pub fn proxys(&self) -> TrustedProxies {
+        TrustedProxies::automatisch(self.zusatz.read().expect("Sperre").clone())
+    }
+
+    /// Die Zusätze als Text, wie sie in der Verwaltung stehen.
+    pub fn proxys_zusatz_text(&self) -> String {
+        self.zusatz
+            .read()
+            .expect("Sperre")
+            .0
+            .iter()
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// Prüft und speichert die Änderung und übernimmt sie sofort im Speicher. Fehlertext in Alltagssprache;
+    /// bei einem Fehler ändert sich nichts. `public_url` ist die Adresse der Installation (der öffentliche
+    /// Zugang geht über Tokens und Passwörter und braucht deshalb https).
+    pub async fn setzen(
+        &self,
+        st: &Store,
+        a: &Aenderung,
+        public_url: &str,
+        von: Option<u64>,
+        now: DateTime<Utc>,
+    ) -> Result<(), String> {
+        if a.mcp_http == Some(true) {
+            mcp_adresse_pruefen(public_url)?;
+        }
+        let quellen = match &a.foto_quellen {
+            Some(t) => Some(crate::fotos::quellen(t)?),
+            None => None,
+        };
+        let proxys = match &a.proxys {
+            Some(t) => Some(
+                TrustedProxies::parse(t)
+                    .map_err(|_| format!("Proxy-Adressen: ungültiger Eintrag in {t:?} (erwartet IP-Adresse oder Netz wie 10.0.0.0/8, durch Komma getrennt)"))?,
+            ),
+            None => None,
+        };
+        let db = |e: sqlx::Error| format!("Datenbank: {e}");
+        let mut tx = st.pool().begin().await.map_err(db)?;
+        let mut geaendert = Vec::new();
+        let mut schreiben = Vec::new();
+        if let Some(an) = a.mcp_http {
+            schreiben.push((MCP_HTTP, if an { "an" } else { "aus" }.to_string()));
+            geaendert.push("Assistenten-Zugang");
+        }
+        if let Some(q) = &quellen {
+            schreiben.push((FOTO_QUELLEN, q.join(", ")));
+            geaendert.push("Foto-Quellen");
+        }
+        if let Some(p) = &proxys {
+            let text =
+                p.0.iter()
+                    .map(|n| n.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+            schreiben.push((PROXYS, text));
+            geaendert.push("Proxys");
+        }
+        for (name, wert) in &schreiben {
+            sqlx::query(
+                "INSERT INTO einstellungen (name, wert, geaendert_am) VALUES (?, ?, ?) \
+                 ON DUPLICATE KEY UPDATE wert = VALUES(wert), geaendert_am = VALUES(geaendert_am)",
+            )
+            .bind(name)
+            .bind(wert)
+            .bind(millis(now))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        if !geaendert.is_empty() {
+            protokollieren(
+                &mut *tx,
+                MANDANT,
+                von,
+                "web",
+                "installation.einstellungen",
+                ("installation", None),
+                &format!("Geändert: {}", geaendert.join(", ")),
+                now,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().await.map_err(db)?;
+        if let Some(an) = a.mcp_http {
+            self.mcp_http.store(an, Ordering::Relaxed);
+        }
+        if let Some(q) = quellen {
+            *self.foto_quellen.write().expect("Sperre") = q;
+        }
+        if let Some(p) = proxys {
+            *self.zusatz.write().expect("Sperre") = p;
+        }
+        Ok(())
+    }
+}
+
+/// Der öffentliche Zugang braucht eine https-Adresse (lokal reicht http) ohne Pfad.
+pub fn mcp_adresse_pruefen(public_url: &str) -> Result<(), String> {
+    let u = url::Url::parse(public_url).map_err(|_| format!("Adresse ungültig: {public_url:?}"))?;
+    let lokal = matches!(
+        u.host(),
+        Some(url::Host::Domain("localhost"))
+            | Some(url::Host::Ipv4(std::net::Ipv4Addr::LOCALHOST))
+            | Some(url::Host::Ipv6(std::net::Ipv6Addr::LOCALHOST))
+    );
+    if u.scheme() != "https" && !lokal {
+        return Err(format!(
+            "Der öffentliche Zugang braucht eine https-Adresse; die Adresse der Installation ist {public_url}"
+        ));
+    }
+    if u.path() != "/" || u.query().is_some() {
+        return Err(format!(
+            "Der öffentliche Zugang braucht eine Adresse ohne Pfad; die Adresse der Installation ist {public_url}"
+        ));
+    }
+    Ok(())
+}
+
+/// Übernimmt die Werte der Umgebung einmalig; auch ohne Werte wird der Marker gesetzt. `true`: übernommen.
+pub async fn uebernehmen(
+    st: &Store,
+    env: &EnvInstallation,
+    now: DateTime<Utc>,
+) -> Result<bool, StoreError> {
+    let mut tx = st.pool().begin().await?;
+    let schon: Option<String> =
+        sqlx::query_scalar("SELECT wert FROM einstellungen WHERE name = ? FOR UPDATE")
+            .bind(UEBERNOMMEN)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if schon.is_some() {
+        return Ok(false);
+    }
+    let mut werte = vec![(UEBERNOMMEN, now.to_rfc3339())];
+    if env.mcp_http {
+        werte.push((MCP_HTTP, "an".into()));
+    }
+    if !env.foto_quellen.is_empty() {
+        werte.push((FOTO_QUELLEN, env.foto_quellen.join(", ")));
+    }
+    let zusatz = TrustedProxies::parse(&env.proxys).unwrap_or_default();
+    if !zusatz.0.is_empty() {
+        let text = zusatz
+            .0
+            .iter()
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        werte.push((PROXYS, text));
+    }
+    for (name, wert) in werte {
+        sqlx::query("INSERT INTO einstellungen (name, wert, geaendert_am) VALUES (?, ?, ?)")
+            .bind(name)
+            .bind(wert)
+            .bind(millis(now))
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(true)
+}

@@ -36,14 +36,16 @@ cargo test --features e2e --test e2e -- --test-threads=2
 
 echo "Browser-E2E-Tests …"
 playwright_bereit
-neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB:-browser}"
-# Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was konfiguriert ist.
+# Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was konfiguriert ist. Eigene Datenbank, denn die
+# Werte der Umgebung gehen beim ersten Start einmal in die Datenbank (danach gilt die Verwaltung).
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXTE:-browser_texte}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" \
   NEWSLETTER_SIGNUP_HEADING="Neues aus dem Verein" \
   NEWSLETTER_SIGNUP_INTRO="Bleiben Sie auf dem Laufenden <b>jetzt</b>." \
   NEWSLETTER_SIGNUP_BUTTON="Eintragen" \
   NEWSLETTER_TOPIC="Neuigkeiten aus dem Verein"
 TEXTE_PID=$APP_PID BASE_TEXTE=$BASE
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB:-browser}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_MCP_HTTP=an
 BASE=$BASE BASE_TEXTE=$BASE_TEXTE MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/browser.mjs" ||
   { cat "$TMP/app.log" "$TMP/texte.log"; exit 1; }

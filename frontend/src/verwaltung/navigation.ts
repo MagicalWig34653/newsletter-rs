@@ -1,4 +1,4 @@
-import { BookUser, Building2, House, Mail, Server, Settings, Upload, UsersRound } from '@lucide/svelte';
+import { BookUser, Building2, House, Mail, Server, ServerCog, Settings, Upload, UsersRound } from '@lucide/svelte';
 
 export type Bereich = {
   id: string;
@@ -19,6 +19,7 @@ export const BEREICHE: Bereich[] = [
   { id: 'personen', pfad: '/personen', titel: 'Personen & Rechte', beschreibung: 'Benutzer, Gruppen und Protokoll', gruppe: 'Verwaltung', recht: 'benutzer.verwalten', icon: UsersRound },
   { id: 'mailserver', pfad: '/mailserver', titel: 'Mailserver', beschreibung: 'Postausgang und Absender', gruppe: 'Verwaltung', recht: 'mailserver.verwalten', icon: Server },
   { id: 'kunden', pfad: '/kunden', titel: 'Kunden', beschreibung: 'Kunden anlegen und umbenennen', gruppe: 'Verwaltung', recht: 'superadmin', icon: Building2 },
+  { id: 'server', pfad: '/server', titel: 'Server', beschreibung: 'Assistenten-Zugang, Foto-Quellen, Proxys', gruppe: 'Verwaltung', recht: 'superadmin', icon: ServerCog },
   { id: 'einstellungen', pfad: '/einstellungen', titel: 'Einstellungen', beschreibung: 'Anmeldeseite und Versand', gruppe: 'Verwaltung', recht: 'einstellungen.lesen', icon: Settings },
 ];
 
