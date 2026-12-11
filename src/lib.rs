@@ -16,6 +16,7 @@ pub mod newsletter;
 pub mod oauth;
 pub mod passkey;
 pub mod proxy;
+pub mod rechte;
 pub mod schluessel;
 pub mod sperre;
 pub mod store;

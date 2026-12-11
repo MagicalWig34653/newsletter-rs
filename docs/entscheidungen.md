@@ -481,7 +481,6 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 5. **Rückweg:** Der einfache Rückweg gilt nur bis zum zweiten Newsletter (Warnung beim Anlegen), danach nur über die
    Sicherung. Die Sperre baut Stufe D (Eintrag vom 11.12.).
 
-
 ## 2026-12-10 – Anmeldung im Aussehen von thermoctl-fleet (Karte 601B1325)
 
 - **Entscheidung (Lino, 10.12.):** Nur das Aussehen von Fleet, der Passkey bleibt der einzige Weg. Kein Passwort,
@@ -519,3 +518,25 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Auswahlfelder, der Systempfeil saß zu nah am Rand. Das Browser-E2E prüft beides.
 - **Grund:** Eine Lösung für Auswahlfelder statt einer zweiten; mit dem Zusammenführen von PR #34 liegt die Migration
   der Anmeldung als 0023 vor (0021, 0022 belegt von main).
+
+## 2026-12-11 – Stufe E: Rechte je Newsletter (Karte 439689C7)
+
+- **Entscheidung:** Eine zentrale Prüfung (`src/rechte.rs`) liefert je Person und Kunde einen `Zugriff` und je Recht einen
+  `Umfang` (alle Newsletter oder eine Auswahl). Kundenrechte gelten immer für alle, Superadmins haben alles, mehrere
+  Gruppen ergeben die Vereinigung. Alle Abfragen auf Kontakte, Abos und Versände bekommen ihren Filter aus dem Umfang.
+- **Grund:** Ein einziger Ort, an dem „darf Person P das für Newsletter N“ entschieden wird, lässt sich testen; der
+  Quelltext-Scan im Matrixtest findet jede neue Abfrage ohne Filter.
+- **Entscheidung:** Ein Objekt außerhalb des Umfangs gibt 404 („gibt es nicht“), nicht 403.
+- **Grund:** Sonst verriete schon die Antwort, dass es den Versand oder die Person bei einem anderen Newsletter gibt.
+- **Entscheidung:** Ungefilterte Abfragen sind nur mit `// nl-frei: <Grund>` erlaubt; der Scan scheitert sonst.
+- **Grund:** Die Ausnahme ist sichtbar und prüfbar, statt unbemerkt zu entstehen.
+- **Entscheidung:** `newsletter.bearbeiten` und `newsletter.verwalten` kommen erst mit Stufe D (Seite „Newsletter“).
+- **Grund:** Vorher gäbe es kein Recht mit Verbraucher; tote Rechte würden nur verwirren.
+- **Entscheidung:** Kontakt anlegen und Import prüfen das Recht für den Ziel-Newsletter; Abos in einem zweiten Newsletter
+  anlegt erst Stufe C/D. „Heute gesendet“ und die Mailserver-Grenzen bleiben je Kunde.
+- **Grund:** Die Grenzen des Mailservers gelten für alle Newsletter eines Kunden gemeinsam.
+- **Entscheidung:** Empfänger einer Freigabe sind die Abos des Newsletters der Kampagne, sobald der Kunde mehr als einen
+  Newsletter hat; bei einem Newsletter bleibt es bei `contacts`.
+- **Grund:** Der Spiegel von Stufe B gilt nur bei genau einem Newsletter.
+- **Entscheidung:** Update-Probe prüft jetzt gegen die höchste Migrationsnummer im Repo statt fest `21`.
+- **Grund:** Seit Migration `0022` brach die Probe auf `main` im Rückweg-Schritt ab.

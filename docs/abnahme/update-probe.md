@@ -116,3 +116,35 @@ Gleiche Probe (`scripts/update-probe.sh compose` und `swarm`, Altdaten von `df20
 0020. Neu geprüft nach dem Update: genau ein Kunde „Standard“, alle Empfänger gehören ihm, jede Person ist dort
 Mitglied; auf dem alten Abbild steht die Datenbank auf Stand 20. Beide Läufe grün (`UPDATE-PROBE GRÜN (compose)`
 13:34, `UPDATE-PROBE GRÜN (swarm)` 13:38; Daten vorher/nachher: 4 → 5 Kontakte, 3 Newsletter, Mailserver übernommen).
+
+## Stufe E (Rechte je Newsletter, 11.12.2026): bestehende Gruppen sehen weiter alle Newsletter
+
+`newsletter_pruefen` (nach dem Update und nach Rückweg samt erneutem Update) prüft zusätzlich:
+keine Gruppe hat `alle_newsletter <> 1`, `gruppe_newsletter` ist leer, „Verwaltung“ und „Adresspflege“ gelten weiter für
+alle Newsletter. Die Tabelle und die Spalte kommen aus Migration `0021` (Stufe B); Stufe E braucht keine weitere
+Migration, die Vorgabe „alle Newsletter“ trägt den Bestand. Die Probe erwartete außerdem fest Migration 21 und scheiterte
+seit `0022`; sie vergleicht jetzt mit der höchsten Migrationsnummer im Repo.
+
+### Compose
+
+```text
+[09:37:49] Update-Probe compose: ghcr.io/magicalwig34653/newsletter-rs:sha-df20f23 -> newsletter-rs-update:neu (arm64)
+[09:38:01] Newsletter 1: Prüfzahlen nach dem Update
+[09:38:04] Neuer Stand läuft: 7 Kontakte, 3 Newsletter, 6 versendet, 0 offen
+[09:38:06] Rückweg läuft: 8 Kontakte, 5 Newsletter, 9 versendet, 0 offen
+[09:38:06] Newsletter 1: Prüfzahlen nach Rückweg und erneutem Update
+[09:38:08] Erneut aktualisiert: 8 Kontakte, 5 Newsletter, 12 versendet, 0 offen
+[09:38:08] UPDATE-PROBE GRÜN (compose)
+```
+
+### Swarm
+
+```text
+[09:38:13] Update-Probe swarm: ghcr.io/magicalwig34653/newsletter-rs:sha-df20f23 -> newsletter-rs-update:neu (arm64)
+[09:40:25] Newsletter 1: Prüfzahlen nach dem Update
+[09:40:27] Neuer Stand läuft: 7 Kontakte, 3 Newsletter, 6 versendet, 0 offen
+[09:41:07] Rückweg läuft: 8 Kontakte, 5 Newsletter, 9 versendet, 0 offen
+[09:41:50] Newsletter 1: Prüfzahlen nach Rückweg und erneutem Update
+[09:41:52] Erneut aktualisiert: 8 Kontakte, 5 Newsletter, 12 versendet, 0 offen
+[09:42:31] UPDATE-PROBE GRÜN (swarm)
+```

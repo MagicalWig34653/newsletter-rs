@@ -1,6 +1,7 @@
 //! Newsletter-Versand: Entwürfe, Freigabe, gedrosselter Versand im Hintergrund und Bericht.
 
 use crate::mailer::{Mailer, SendError};
+use crate::rechte::Umfang;
 use crate::store::{Contact, Store, StoreError, contact_by_id, millis};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 
@@ -88,6 +89,12 @@ pub struct Report {
     pub failed: Vec<FailedDelivery>,
 }
 
+/// Wer bei der Freigabe von Versand `k` Post bekommt: angemeldete Personen mit einem angemeldeten Abo beim Newsletter
+/// des Versands. Hat der Kunde nur einen Newsletter, gilt `contacts` allein (Stufe B: `contacts` ist die Quelle).
+const EMPFAENGER: &str = "c.status = 'subscribed' AND (EXISTS (SELECT 1 FROM abos ea \
+     WHERE ea.contact_id = c.id AND ea.newsletter_id = k.newsletter_id AND ea.status = 'subscribed') \
+     OR (SELECT COUNT(*) FROM newsletters en WHERE en.mandant_id = k.mandant_id) = 1)";
+
 const SELECT_CAMPAIGN: &str = "SELECT id, mandant_id, subject, body_text, body_html, status, created_at, approved_at, finished_at, mailserver_id \
                                FROM campaigns WHERE mandant_id = ? AND id = ?";
 
@@ -101,7 +108,7 @@ fn short(e: &str) -> String {
 }
 
 impl Store {
-    /// Legt einen Newsletter-Entwurf an und liefert seine ID.
+    /// Legt einen Entwurf im Standard-Newsletter des Kunden an (Kommandozeile) und liefert seine ID.
     pub async fn create_campaign(
         &self,
         subject: &str,
@@ -109,12 +116,30 @@ impl Store {
         html: Option<&str>,
         now: DateTime<Utc>,
     ) -> Result<u64, StoreError> {
+        let standard: u64 =
+            sqlx::query_scalar("SELECT id FROM newsletters WHERE mandant_id = ? AND standard = 1")
+                .bind(self.mandant())
+                .fetch_one(self.pool())
+                .await?;
+        self.create_campaign_fuer(subject, text, html, standard, now)
+            .await
+    }
+
+    /// Legt einen Newsletter-Entwurf für einen Newsletter dieses Kunden an und liefert seine ID.
+    pub async fn create_campaign_fuer(
+        &self,
+        subject: &str,
+        text: &str,
+        html: Option<&str>,
+        newsletter: u64,
+        now: DateTime<Utc>,
+    ) -> Result<u64, StoreError> {
         check_subject(subject)?;
         // Vorgabe: der Standard-Mailserver (Konzept Mandanten, Abschnitt 7).
         let r = sqlx::query(
             "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, mailserver_id, newsletter_id) \
-             VALUES (?, ?, ?, ?, 'draft', ?, (SELECT id FROM mailserver WHERE mandant_id = ? AND standard = 1), \
-             (SELECT id FROM newsletters WHERE mandant_id = ? AND standard = 1))",
+             SELECT ?, ?, ?, ?, 'draft', ?, (SELECT id FROM mailserver WHERE mandant_id = ? AND standard = 1), n.id \
+             FROM newsletters n WHERE n.id = ? AND n.mandant_id = ?",
         )
         .bind(self.mandant())
         .bind(subject)
@@ -122,9 +147,13 @@ impl Store {
         .bind(html)
         .bind(millis(now))
         .bind(self.mandant())
+        .bind(newsletter)
         .bind(self.mandant())
         .execute(self.pool())
         .await?;
+        if r.rows_affected() == 0 {
+            return Err(StoreError::NotFound);
+        }
         Ok(r.last_insert_id())
     }
 
@@ -278,26 +307,38 @@ impl Store {
         Ok(n)
     }
 
-    /// Zahl der angemeldeten Kontakte, also der Empfänger bei einer Freigabe jetzt.
-    pub async fn count_subscribed(&self) -> Result<u64, StoreError> {
-        let n: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND status = 'subscribed'",
-        )
+    /// Zahl der Empfänger, die der Versand `id` bei einer Freigabe jetzt bekäme (nur die seines Newsletters).
+    pub async fn count_empfaenger(&self, id: u64) -> Result<u64, StoreError> {
+        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT COUNT(*) FROM contacts c JOIN campaigns k ON k.mandant_id = c.mandant_id \
+             WHERE k.id = ? AND k.mandant_id = ? AND {EMPFAENGER}"
+        )))
+        .bind(id)
         .bind(self.mandant())
         .fetch_one(self.pool())
         .await?;
         Ok(n as u64)
     }
 
-    /// Die letzten `limit` Newsletter, neueste zuerst.
-    pub async fn list_campaigns(&self, limit: u32) -> Result<Vec<Campaign>, StoreError> {
-        Ok(sqlx::query_as::<_, Campaign>(sqlx::AssertSqlSafe(
-            SELECT_CAMPAIGN.replace("AND id = ?", "ORDER BY id DESC LIMIT ?"),
-        ))
-        .bind(self.mandant())
-        .bind(limit)
-        .fetch_all(self.pool())
-        .await?)
+    /// Die letzten `limit` Newsletter im Umfang der Person, neueste zuerst.
+    pub async fn list_campaigns(
+        &self,
+        limit: u32,
+        umfang: &Umfang,
+    ) -> Result<Vec<Campaign>, StoreError> {
+        Ok(
+            sqlx::query_as::<_, Campaign>(sqlx::AssertSqlSafe(SELECT_CAMPAIGN.replace(
+                "AND id = ?",
+                &format!(
+                    "AND {} ORDER BY id DESC LIMIT ?",
+                    umfang.versaende("campaigns")
+                ),
+            )))
+            .bind(self.mandant())
+            .bind(limit)
+            .fetch_all(self.pool())
+            .await?,
+        )
     }
 
     /// Hält den Versand an (nur freigegebene oder laufende Newsletter).
@@ -399,10 +440,10 @@ async fn approve_locked(
     id: u64,
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
-    let angemeldet: i64 = sqlx::query_scalar(
+    let angemeldet: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM contacts c JOIN campaigns k ON k.mandant_id = c.mandant_id \
-         WHERE k.id = ? AND c.status = 'subscribed'",
-    )
+         WHERE k.id = ? AND {EMPFAENGER}"
+    )))
     .bind(id)
     .fetch_one(&mut **tx)
     .await?;
@@ -413,11 +454,11 @@ async fn approve_locked(
                 .into(),
         ));
     }
-    let n = sqlx::query(
+    let n = sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) \
          SELECT k.id, c.id, 'pending', ? FROM contacts c JOIN campaigns k ON k.mandant_id = c.mandant_id \
-         WHERE k.id = ? AND c.status = 'subscribed' ORDER BY c.id",
-    )
+         WHERE k.id = ? AND {EMPFAENGER} ORDER BY c.id"
+    )))
     .bind(millis(now))
     .bind(id)
     .execute(&mut **tx)
@@ -497,7 +538,10 @@ pub async fn send_test(
             zustand(&c.status)
         ));
     }
-    let empfaenger = store.count_subscribed().await.map_err(|e| e.to_string())?;
+    let empfaenger = store
+        .count_empfaenger(id)
+        .await
+        .map_err(|e| e.to_string())?;
     let basis = store
         .kunde()
         .await

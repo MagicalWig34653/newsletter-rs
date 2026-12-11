@@ -5,6 +5,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Neu
+- Rechte je Newsletter: In der Verwaltung wählt jede Gruppe, für welche Newsletter ihre Rechte gelten (Vorgabe: alle).
+  Bestehende Gruppen sehen weiter alle Newsletter. Wer nur einen Newsletter darf, sieht Personen, Versände und Berichte
+  der anderen nicht; Zugriffe darauf gelten als „nicht gefunden“.
+- Der Assistent (MCP) nimmt bei allen Werkzeugen den Parameter `newsletter` (Kennung, Name oder Nummer) und lehnt fremde
+  Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
+
 ### Wichtig beim Update
 - `settings.sh` bietet nur noch an, was nach dem ersten Start wirkt. Texte der Anmeldeseite, Farbe, alter
   Postausgang, Adressen, Website-Schlüssel und die Schalter der Seite „Server“ ändert man in der Verwaltung.

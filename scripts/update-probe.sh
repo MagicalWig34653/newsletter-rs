@@ -179,6 +179,11 @@ newsletter_pruefen() {
   [[ "$(sql "SELECT a.confirm_token FROM abos a JOIN contacts c ON c.id=a.contact_id WHERE c.email='alt-offen@example.test'")" == "$tok" ]] ||
     fehler "Bestätigungs-Token im Abo weicht ab"
   curl -fs "$APP/api/bestaetigen?token=$tok" >/dev/null || fehler "alter Bestätigungslink gilt nicht mehr"
+  # Stufe E: Bestehende Gruppen gelten weiter für alle Newsletter (Vorgabe), keine hat eine eingeschränkte Auswahl.
+  [[ "$(sql "SELECT COUNT(*) FROM user_groups WHERE alle_newsletter <> 1")" == 0 ]] || fehler "Gruppe mit eingeschränkten Newsletter"
+  [[ "$(sql "SELECT COUNT(*) FROM gruppe_newsletter")" == 0 ]] || fehler "Gruppe mit Newsletter-Auswahl nach dem Update"
+  [[ "$(sql "SELECT COUNT(*) FROM user_groups WHERE name IN ('Verwaltung','Adresspflege') AND alle_newsletter = 1")" == 2 ]] ||
+    fehler "Verwaltung oder Adresspflege sieht nicht mehr alle Newsletter"
 }
 
 pruefe_neu() {
@@ -233,7 +238,9 @@ entwurf_verwaltung() { # Betreff -> ID
 
 pruefe_rueckweg() {
   log "Prüfen auf dem alten Abbild mit migrierter Datenbank: Anmeldung, neuer Versand über die Verwaltung"
-  [[ "$(sql "SELECT MAX(version) FROM _sqlx_migrations")" == 23 ]] || fehler "Datenbank nicht migriert"
+  local letzte
+  letzte=$(ls "migrations" | grep -Eo '^[0-9]+' | sort -n | tail -1 | sed 's/^0*//')
+  [[ "$(sql "SELECT MAX(version) FROM _sqlx_migrations")" == "$letzte" ]] || fehler "Datenbank nicht auf Migration $letzte"
   anmelden rueck-1@example.test
   if nl campaign report "$A" >"$TMP/cli.out" 2>&1; then fehler "CLI läuft unerwartet: Anleitung anpassen"; fi
   log "Erwartet: Befehle im alten Abbild lehnen ab: $(tail -1 "$TMP/cli.out")"

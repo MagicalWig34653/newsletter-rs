@@ -115,6 +115,10 @@ pub struct Gruppe {
     pub beschreibung: String,
     pub rechte: Vec<String>,
     pub mitglieder: u64,
+    /// Die Newsletter-Rechte gelten für alle Newsletter des Kunden, auch später angelegte.
+    pub alle_newsletter: bool,
+    /// Sonst nur für diese (IDs).
+    pub newsletter: Vec<u64>,
 }
 
 /// Gültige Sitzung mit Benutzer, Rechten und CSRF-Token.
@@ -125,6 +129,8 @@ pub struct Sitzung {
     pub bestaetigt: Option<NaiveDateTime>,
     pub benutzer: Benutzer,
     pub rechte: Vec<String>,
+    /// Die Rechte je Newsletter beim gewählten Kunden.
+    pub zugriff: crate::rechte::Zugriff,
     pub csrf: String,
     /// Der gewählte Kunde; `rechte` und `benutzer.gruppen` gelten für ihn.
     pub mandant: u64,
@@ -199,22 +205,9 @@ pub async fn benutzer(st: &Store, id: u64) -> Result<Benutzer, StoreError> {
 }
 
 /// Rechte eines Benutzers beim Kunden (leer, wenn gesperrt oder ohne Gruppe), sortiert. Superadmin: alle.
+/// Ein Newsletter-Recht zählt, wenn es bei mindestens einem Newsletter gilt; welche, sagt [`crate::rechte::zugriff`].
 pub async fn rechte(st: &Store, user_id: u64) -> Result<Vec<String>, StoreError> {
-    if ist_superadmin(st, user_id).await? {
-        let mut alle: Vec<String> = RECHTE.iter().map(|(r, _)| (*r).to_string()).collect();
-        alle.sort();
-        return Ok(alle);
-    }
-    Ok(sqlx::query_scalar(
-        "SELECT DISTINCT r.`right` FROM users u JOIN user_group_members m ON m.user_id = u.id \
-         JOIN user_groups g ON g.id = m.group_id AND g.mandant_id = ? \
-         JOIN user_group_rights r ON r.group_id = m.group_id WHERE u.id = ? AND u.disabled_at IS NULL \
-         ORDER BY r.`right`",
-    )
-    .bind(st.mandant())
-    .bind(user_id)
-    .fetch_all(st.pool())
-    .await?)
+    Ok(crate::rechte::zugriff(st, user_id).await?.rechte())
 }
 
 /// Aktiver Superadmin?
@@ -714,8 +707,9 @@ pub async fn gruppen_setzen(
 
 /// Alle Gruppen mit Rechten und Mitgliederzahl, nach Name.
 pub async fn gruppen(st: &Store) -> Result<Vec<Gruppe>, StoreError> {
-    let rows: Vec<(u64, String, String, i64)> = sqlx::query_as(
-        "SELECT g.id, g.name, g.description, (SELECT COUNT(*) FROM user_group_members m WHERE m.group_id = g.id) \
+    let rows: Vec<(u64, String, String, i64, i64)> = sqlx::query_as(
+        "SELECT g.id, g.name, g.description, (SELECT COUNT(*) FROM user_group_members m WHERE m.group_id = g.id), \
+         g.alle_newsletter \
          FROM user_groups g WHERE g.mandant_id = ? ORDER BY g.name",
     )
     .bind(st.mandant())
@@ -725,9 +719,16 @@ pub async fn gruppen(st: &Store) -> Result<Vec<Gruppe>, StoreError> {
         sqlx::query_as("SELECT group_id, `right` FROM user_group_rights ORDER BY `right`")
             .fetch_all(st.pool())
             .await?;
+    let zuordnung: Vec<(u64, u64)> = sqlx::query_as(
+        "SELECT gn.group_id, gn.newsletter_id FROM gruppe_newsletter gn \
+         JOIN user_groups g ON g.id = gn.group_id WHERE g.mandant_id = ? ORDER BY gn.newsletter_id",
+    )
+    .bind(st.mandant())
+    .fetch_all(st.pool())
+    .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, name, beschreibung, n)| Gruppe {
+        .map(|(id, name, beschreibung, n, alle)| Gruppe {
             id,
             name,
             beschreibung,
@@ -737,6 +738,12 @@ pub async fn gruppen(st: &Store) -> Result<Vec<Gruppe>, StoreError> {
                 .map(|(_, r)| r.clone())
                 .collect(),
             mitglieder: n as u64,
+            alle_newsletter: alle != 0,
+            newsletter: zuordnung
+                .iter()
+                .filter(|(g, _)| *g == id)
+                .map(|(_, n)| *n)
+                .collect(),
         })
         .collect())
 }
@@ -852,6 +859,85 @@ pub async fn gruppe_rechte_setzen(
     mit_verwalter(tx, &vorher).await
 }
 
+/// Legt fest, für welche Newsletter die Newsletter-Rechte einer Gruppe gelten: alle (auch später angelegte)
+/// oder nur die genannten (Konzept Mehrfach-Newsletter, Abschnitt 5). Eine Auswahl braucht mindestens einen
+/// Newsletter dieses Kunden.
+pub async fn gruppe_newsletter_setzen(
+    st: &Store,
+    gid: u64,
+    alle: bool,
+    newsletter: &[u64],
+    von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    if !alle && newsletter.is_empty() {
+        return Err(StoreError::State(
+            "Bitte mindestens einen Newsletter wählen oder „alle Newsletter“.".into(),
+        ));
+    }
+    let mut tx = st.pool().begin().await?;
+    let da: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM user_groups WHERE id = ? AND mandant_id = ?")
+            .bind(gid)
+            .bind(st.mandant())
+            .fetch_one(&mut *tx)
+            .await?;
+    if da == 0 {
+        return Err(StoreError::NotFound);
+    }
+    for n in newsletter {
+        let gehoert: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM newsletters WHERE id = ? AND mandant_id = ?")
+                .bind(n)
+                .bind(st.mandant())
+                .fetch_one(&mut *tx)
+                .await?;
+        if gehoert == 0 {
+            return Err(StoreError::State(
+                "Diesen Newsletter gibt es bei diesem Kunden nicht.".into(),
+            ));
+        }
+    }
+    sqlx::query("UPDATE user_groups SET alle_newsletter = ? WHERE id = ?")
+        .bind(i64::from(alle))
+        .bind(gid)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM gruppe_newsletter WHERE group_id = ?")
+        .bind(gid)
+        .execute(&mut *tx)
+        .await?;
+    if !alle {
+        for n in newsletter {
+            sqlx::query(
+                "INSERT IGNORE INTO gruppe_newsletter (group_id, newsletter_id) VALUES (?, ?)",
+            )
+            .bind(gid)
+            .bind(n)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    let det = if alle {
+        "alle Newsletter".to_string()
+    } else {
+        format!("{} Newsletter", newsletter.len())
+    };
+    protokollieren(
+        &mut *tx,
+        st.mandant(),
+        von,
+        "web",
+        "gruppe.newsletter",
+        ("group", Some(gid)),
+        &det,
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Neue Sitzung; liefert Cookie-Token und CSRF-Token.
 pub async fn sitzung_anlegen(
     st: &Store,
@@ -935,11 +1021,13 @@ pub async fn sitzung(
     let mandanten = mandanten_von(st, uid).await?;
     let mandant = mandanten.first().map_or(0, |m| m.0);
     let st = st.fuer(mandant);
+    let zugriff = crate::rechte::zugriff(&st, uid).await?;
     Ok(Some(Sitzung {
         id: sid,
         bestaetigt,
         benutzer: benutzer(&st, uid).await?,
-        rechte: rechte(&st, uid).await?,
+        rechte: zugriff.rechte(),
+        zugriff,
         csrf,
         mandant,
         mandanten,

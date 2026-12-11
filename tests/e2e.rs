@@ -2720,6 +2720,296 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     assert!(!err, "{text}");
 }
 
+/// Rechte je Newsletter über den öffentlichen MCP-Endpunkt (Konzept Mehrfach-Newsletter, Abschnitt 5, Stufe E):
+/// Zwei Personen mit Passkey und echtem OAuth-Ablauf, eine mit Rechten für alle Newsletter, eine nur für
+/// Newsletter 1. Das Programm läuft als Prozess gegen MariaDB und Mailpit; nur Testdaten.
+#[tokio::test]
+async fn y_remote_mcp_rechte_je_newsletter() {
+    use base64::Engine;
+    use sha2::Digest;
+    let pruefer = unique("rechtepruefer");
+    let app = start_lokal(&[
+        ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+        ("NEWSLETTER_MCP_HTTP", "an"),
+        ("NEWSLETTER_MCP_TEST_ADDRESSES", &pruefer),
+    ])
+    .await;
+    // Zwei Newsletter, drei Leser: einer nur bei Newsletter 1, einer nur bei Newsletter 2, einer bei beiden.
+    let n1: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard = 1")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    let n2 = sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter', 'Zweiter Newsletter')",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap()
+    .last_insert_id();
+    let nur_eins = unique("rechteleser1");
+    let nur_zwei = unique("rechteleser2");
+    let beide = unique("rechteleser3");
+    for (e, nl) in [
+        (&nur_eins, vec![n1]),
+        (&nur_zwei, vec![n2]),
+        (&beide, vec![n1, n2]),
+    ] {
+        app.kontakt(e, "subscribed").await;
+        // Der Spiegel von Stufe B legt Abos nur bei genau einem Newsletter an; hier setzen wir sie selbst.
+        sqlx::query(
+            "DELETE FROM abos WHERE contact_id = (SELECT id FROM contacts WHERE email = ?)",
+        )
+        .bind(e)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+        for n in nl {
+            sqlx::query(
+                "INSERT INTO abos (contact_id, newsletter_id, status) \
+                 SELECT id, ?, 'subscribed' FROM contacts WHERE email = ?",
+            )
+            .bind(n)
+            .bind(e)
+            .execute(app.store.pool())
+            .await
+            .unwrap();
+        }
+    }
+    let recht = &["assistent.lesen", "assistent.versenden"];
+    let alle_gruppe = newsletter::benutzer::gruppe_anlegen(
+        &app.store,
+        "AlleNewsletter",
+        "",
+        recht,
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    let eins_gruppe = newsletter::benutzer::gruppe_anlegen(
+        &app.store,
+        "NurEins",
+        "",
+        recht,
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    newsletter::benutzer::gruppe_newsletter_setzen(
+        &app.store,
+        eins_gruppe,
+        false,
+        &[n1],
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    let _ = alle_gruppe;
+    let rp = newsletter::passkey::Rp {
+        id: "localhost".into(),
+        origin: app.base.clone(),
+        name: "E2E".into(),
+    };
+    let (_, mut g_alle) = newsletter::passkey::testgeraet::person(
+        &app.store,
+        &rp,
+        &unique("rechtealle"),
+        "Alle",
+        &["AlleNewsletter"],
+        chrono::Utc::now(),
+    )
+    .await;
+    let (_, mut g_eins) = newsletter::passkey::testgeraet::person(
+        &app.store,
+        &rp,
+        &unique("rechteeins"),
+        "Eins",
+        &["NurEins"],
+        chrono::Utc::now(),
+    )
+    .await;
+
+    let resource = format!("{}/mcp", app.base);
+    let asm: Value = app
+        .get("/.well-known/oauth-authorization-server")
+        .await
+        .json()
+        .await
+        .unwrap();
+    // Echter OAuth-Ablauf je Person: Client anmelden, Passkey, Code gegen Token tauschen.
+    let zugang = async |geraet: &mut newsletter::passkey::testgeraet::Geraet| -> String {
+        let redirect = "http://127.0.0.1:9/callback";
+        let reg: Value = app
+            .http
+            .post(asm["registration_endpoint"].as_str().unwrap())
+            .json(&json!({"client_name": "E2E-Client", "redirect_uris": [redirect]}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let client = reg["client_id"].as_str().unwrap().to_string();
+        let verifier = newsletter::links::new_token();
+        let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(sha2::Sha256::digest(verifier.as_bytes()));
+        let params = [
+            ("response_type", "code"),
+            ("client_id", client.as_str()),
+            ("redirect_uri", redirect),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+            ("resource", resource.as_str()),
+            ("state", "e2e-state"),
+        ];
+        let o: Value = app
+            .http
+            .post(format!("{}/oauth/passkey/optionen", app.base))
+            .header("origin", &app.base)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let passkey = geraet.holen(&o).to_string();
+        let mut formular: Vec<(&str, &str)> = params.to_vec();
+        formular.extend([("passkey", passkey.as_str()), ("entscheidung", "zulassen")]);
+        let r = app
+            .http
+            .post(asm["authorization_endpoint"].as_str().unwrap())
+            .form(&formular)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 303);
+        let loc = url::Url::parse(r.headers()["location"].to_str().unwrap()).unwrap();
+        let q: std::collections::HashMap<_, _> = loc.query_pairs().into_owned().collect();
+        let t: Value = app
+            .http
+            .post(asm["token_endpoint"].as_str().unwrap())
+            .form(&[
+                ("client_id", client.as_str()),
+                ("grant_type", "authorization_code"),
+                ("code", q["code"].as_str()),
+                ("redirect_uri", redirect),
+                ("code_verifier", verifier.as_str()),
+                ("resource", resource.as_str()),
+            ])
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        t["access_token"]
+            .as_str()
+            .expect("access_token")
+            .to_string()
+    };
+    let t_alle = zugang(&mut g_alle).await;
+    let t_eins = zugang(&mut g_eins).await;
+    let mut nr = 0;
+    let mut werkzeug = async |token: &str, name: &str, args: Value| -> (bool, String, Value) {
+        nr += 1;
+        let v: Value = app
+            .http
+            .post(&resource)
+            .header("accept", "application/json, text/event-stream")
+            .bearer_auth(token)
+            .json(&json!({"jsonrpc": "2.0", "id": nr, "method": "tools/call",
+                          "params": {"name": name, "arguments": args}}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let r = &v["result"];
+        (
+            r["isError"].as_bool().unwrap_or(false),
+            r["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            r["structuredContent"].clone(),
+        )
+    };
+
+    // Wer alle darf, legt in Newsletter 2 einen Versand an; die Person nur für Newsletter 1 sieht ihn nicht.
+    let betreff = format!("Zweiter {}", &pruefer[14..20]);
+    let (err, text, d) = werkzeug(
+        &t_alle,
+        "entwurf_speichern",
+        json!({"newsletter": "zweiter", "betreff": betreff, "text": "Nur für den zweiten Newsletter.\n"}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    let id = d["id"].as_u64().expect("ID");
+    let ziel: u64 = sqlx::query_scalar("SELECT newsletter_id FROM campaigns WHERE id = ?")
+        .bind(id)
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(ziel, n2);
+    let (err, text, _) = werkzeug(&t_eins, "newsletter_liste", json!({})).await;
+    assert!(!err && !text.contains(&betreff), "{text}");
+    let (err, text, _) = werkzeug(&t_alle, "newsletter_liste", json!({})).await;
+    assert!(!err && text.contains(&betreff), "{text}");
+
+    // Die Person nur für Newsletter 1 darf an Newsletter 2 nichts: weder lesen noch ändern noch freigeben.
+    for (name, args) in [
+        ("bericht", json!({"id": id})),
+        ("test_mail_senden", json!({"id": id})),
+        ("freigeben", json!({"id": id, "freigabe_code": "000000"})),
+        ("anhalten", json!({"id": id})),
+        ("fortsetzen", json!({"id": id})),
+        (
+            "entwurf_speichern",
+            json!({"id": id, "betreff": "Übernommen", "text": "x"}),
+        ),
+        (
+            "entwurf_speichern",
+            json!({"newsletter": "zweiter", "betreff": "Neu", "text": "x"}),
+        ),
+        ("newsletter_liste", json!({"newsletter": "zweiter"})),
+    ] {
+        let (err, text, _) = werkzeug(&t_eins, name, args).await;
+        assert!(err && text.contains("gibt es"), "{name}: {text}");
+    }
+    let betreff_db: String = sqlx::query_scalar("SELECT subject FROM campaigns WHERE id = ?")
+        .bind(id)
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(betreff_db, betreff, "fremder Entwurf blieb unverändert");
+
+    // Mit Rechten: Test-Mail, Freigabe mit Code; die Mail geht nur an die Abos von Newsletter 2.
+    let (err, text, _) = werkzeug(&t_alle, "test_mail_senden", json!({"id": id})).await;
+    assert!(!err, "{text}");
+    let mid = app.mail_id(&pruefer, &format!("[Test] {betreff}")).await;
+    let code = code_aus(&app.mail_text(&mid).await);
+    let (err, text, d) = werkzeug(
+        &t_alle,
+        "freigeben",
+        json!({"id": id, "freigabe_code": code}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["empfaenger"], 2, "nur nur_zwei und beide: {d}");
+    app.warte_auf_bericht(&id.to_string(), |b| b["sent"] == 2)
+        .await;
+    assert_eq!(app.mails_an(&nur_zwei).await.len(), 1);
+    assert_eq!(app.mails_an(&beide).await.len(), 1);
+    assert!(
+        app.mails_an(&nur_eins).await.is_empty(),
+        "kein Abo bei Newsletter 2"
+    );
+}
+
 /// Swarm-Betrieb (Regelwerk MIGRATION-JOB, SECRETS, HEALTH): Die Repliken migrieren nicht selbst
 /// (`NEWSLETTER_MIGRATE_ON_START=aus`), `/ready` meldet 503, bis der Einmal-Job `newsletter migrate`
 /// gelaufen ist; die Datenbank-Adresse kommt als Datei (`DATABASE_URL_FILE`, wie ein Swarm-Secret).
