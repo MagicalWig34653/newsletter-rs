@@ -13,6 +13,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
 
 ### Wichtig beim Update
+- Mailserver im eigenen Netz (z. B. ein Relay im selben Docker-Netz, auch ein beim ersten Start aus `SMTP_*`
+  übernommener) gehen nach diesem Update nur noch, wenn der Betreiber auf der Seite „Server“ den Schalter „Mailserver
+  mit privater Adresse erlauben“ einschaltet. Bis dahin bleibt der Versand über sie stehen. Das Passwort eines
+  Mailservers gilt nur für sein Ziel (Server, Port, Benutzer): Ändert man eines davon, verlangt die Maske es neu.
 - Abbild, Repliken, CPU/Speicher, Protokollstufe, Versandversuche, Versandtakt und Turnstile-Prüfadresse sind fest und
   werden nicht mehr aus `.env` gelesen; entsprechende Zeilen können entfallen. `settings.sh --check` weist darauf hin
   (Warnung, kein Fehler), `--unset NAME` entfernt sie.
