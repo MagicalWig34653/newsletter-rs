@@ -206,6 +206,26 @@ pruefe "--check: alte Einträge in der .env bleiben erlaubt" st --env "$E" --che
 pruefe "--unset räumt einen alten Eintrag weg" st --env "$E" --unset NEWSLETTER_SIGNUP_HEADING
 pruefe "  Zeile auskommentiert" grep -q '^# NEWSLETTER_SIGNUP_HEADING=' "$E"
 
+echo "== Früher mitgelieferte, jetzt feste Werte in einer älteren .env"
+FEST=(NEWSLETTER_IMAGE=ghcr.io/magicalwig34653/newsletter-rs NEWSLETTER_REPLICAS=1 NEWSLETTER_CPU_LIMIT=1.0
+  NEWSLETTER_MEMORY_LIMIT=256M NEWSLETTER_SEND_MAX_ATTEMPTS=4 NEWSLETTER_SEND_POLL_MS=5000
+  NEWSLETTER_TURNSTILE_VERIFY_URL=https://challenges.cloudflare.com/turnstile/v0/siteverify RUST_LOG=info)
+neu; printf '%s\n' "${FEST[@]}" >> "$E"
+st --env "$E" --check > "$WORK/fest.out" 2>&1; rc=$?
+pruefe "--check: Exit 0, kein Fehler" gleich "$rc" 0
+pruefe "  nicht als Tippfehler dargestellt" nicht grep -q 'Tippfehler\|unbekannt' "$WORK/fest.out"
+for z in "${FEST[@]}"; do
+  k=${z%%=*}
+  pruefe "  Hinweis zu $k: fest, entfernen mit --unset" grep -q "^WARNUNG  $k: .*fest.*--unset $k" "$WORK/fest.out"
+done
+for z in "${FEST[@]}"; do
+  k=${z%%=*}
+  pruefe "--unset $k räumt die Zeile weg" st --env "$E" --unset "$k"
+done
+pruefe "  danach ohne Hinweis" bash -c '"$1" "$2" --env "$3" --check > "$4" 2>&1 && ! grep -q "fest" "$4"' _ "$B" "$S" "$E" "$WORK/fest.out"
+st --env "$E" --set NEWSLETTER_REPLICAS=2 > "$WORK/fest.out" 2>&1; rc=$?
+pruefe "--set auf festen Wert: abgelehnt mit Erklärung" bash -c '[ "$1" = 2 ] && grep -q "fest" "$2"' _ "$rc" "$WORK/fest.out"
+
 # ---------------------------------------------------------------- setup.sh
 echo "== setup.sh"
 EINGABE=(--public-url https://newsletter.example.test
