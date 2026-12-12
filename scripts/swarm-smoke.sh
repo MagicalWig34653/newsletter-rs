@@ -189,20 +189,20 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
 log "Website-Anbindung aktiv, ohne Signatur abgewiesen"
 
 log "4. Einstellungen ändern (settings.sh --set) und neu ausrollen (update.sh --redeploy)"
-"$S" --set NEWSLETTER_SEND_MAX_ATTEMPTS=5 --set NEWSLETTER_REPLICAS=2 ||
+"$S" --set NEWSLETTER_PASSKEY_RP_ID=newsletter.example.test ||
   fehler "settings.sh --set scheitert"
-grep -qx 'NEWSLETTER_SEND_MAX_ATTEMPTS=5' "$P/.env" || fehler "neuer Wert nicht in .env"
+grep -qx 'NEWSLETTER_PASSKEY_RP_ID=newsletter.example.test' "$P/.env" || fehler "neuer Wert nicht in .env"
 compgen -G "$P/.env.bak.*" >/dev/null || fehler "settings.sh hat keine Sicherung angelegt"
 "$S" --check || fehler "settings.sh --check meldet Fehler"
 cp "$P/.env" "$TMP/env-vorher"
 "$U" --redeploy --dry-run || fehler "Trockenlauf von --redeploy scheitert"
 cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf von --redeploy hat .env geändert"
 "$U" --redeploy --yes || fehler "--redeploy scheitert"
-[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "2/2" ]] || fehler "nicht 2/2 Repliken nach --redeploy"
+[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Repliken nach --redeploy"
 docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
-  grep -qx 'NEWSLETTER_SEND_MAX_ATTEMPTS=5' || fehler "neuer Wert nicht an die App ausgerollt"
+  grep -qx 'NEWSLETTER_PASSKEY_RP_ID=newsletter.example.test' || fehler "neuer Wert nicht an die App ausgerollt"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "--redeploy hat gesichert (ohne Migration nicht nötig)"
-log "Neue Werte laufen auf 2/2 Repliken"
+log "Neue Werte laufen (1 Replik, fest)"
 
 log "5. Update auf $TAG_B und Rückweg"
 "$U" --tag "$TAG_B" --yes || fehler "Update scheitert"

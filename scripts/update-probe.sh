@@ -268,7 +268,7 @@ compose_probe() {
   log "Compose: Installation Stand $ALT_REF ($ALT_ABBILD)"
   auschecken "$ALT_REF"
   cp "$P/.env.example" "$P/.env"
-  for kv in COMPOSE_PROJECT_NAME=$CP NEWSLETTER_IMAGE=$REPO NEWSLETTER_IMAGE_TAG=$TAG_ALT \
+  for kv in COMPOSE_PROJECT_NAME=$CP NEWSLETTER_IMAGE_TAG=$TAG_ALT \
     NEWSLETTER_PLATFORM=linux/$ARCH NEWSLETTER_PORT=38871 MAILPIT_UI_PORT=38872 MARIADB_PASSWORD=$DBPW \
     MARIADB_ROOT_PASSWORD=$DBPW NEWSLETTER_PUBLIC_URL=http://newsletter.example.test SMTP_HOST=mailpit SMTP_PORT=1025 \
     SMTP_TLS=none SMTP_PASS=altes-postausgang-passwort SMTP_FROM=newsletter@example.test \

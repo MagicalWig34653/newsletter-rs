@@ -485,3 +485,12 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 5. **Rückweg:** Der einfache Rückweg gilt nur bis zum zweiten Newsletter (Warnung beim Anlegen), danach nur über die
    Sicherung. Die Sperre baut Stufe D (Eintrag vom 11.12.).
 
+## 2026-12-12 – Interne Stellschrauben sind fest; Stacks reichen Inhalte leer durch
+
+- **Entscheidung:** Abbild, Repliken, CPU/Speicher, `RUST_LOG`, `NEWSLETTER_SEND_MAX_ATTEMPTS`,
+  `NEWSLETTER_SEND_POLL_MS` und `NEWSLETTER_TURNSTILE_VERIFY_URL` kommen nicht mehr aus der Umgebung. Die Tests
+  setzen Protokoll, Takt und Prüfadresse nur im E2E-Bau (Feature `e2e`). Löst den Teilsatz „nur für Sonderfälle
+  überschreibbar“ vom 11.12. ab (Konzept Mehrfach-Newsletter 8.2: **F**).
+- **Entscheidung:** Übernahmewerte für Inhalte und Schalter reichen die Stacks ohne Standardwert durch; eine leere
+  Variable gilt als nicht gesetzt (vorher brach ein leerer Text den Start ab).
+- **Grund:** Mit Standardwerten warnte das Programm ab dem zweiten Start bei jeder Installation.

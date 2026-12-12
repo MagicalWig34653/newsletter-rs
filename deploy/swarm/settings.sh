@@ -293,8 +293,6 @@ check_all() {
   fi
   v="$(eff_value NEWSLETTER_PUBLIC_URL)"
   if [[ $v == http://* ]]; then CHK_WARN+=("NEWSLETTER_PUBLIC_URL=$v ohne https: Passkeys für die Verwaltung gehen dann nicht (nur für Probeläufe).") ; fi
-  v="$(eff_value NEWSLETTER_REPLICAS)"
-  if [[ $v =~ ^[0-9]+$ ]] && [ "$v" -gt 1 ]; then CHK_WARN+=("NEWSLETTER_REPLICAS=$v: die Drosselung der Anmeldungen zählt je Replik (empfohlen 1)."); fi
   return 0
 }
 print_check() { # Rückgabe 1 bei Fehlern

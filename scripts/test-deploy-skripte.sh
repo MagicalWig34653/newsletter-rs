@@ -90,21 +90,21 @@ pruefe "Tabelle kennt nur Variablen der Vorlage und der Stacks (außer Geheimnis
 echo "== settings.sh --set"
 neu
 pruefe "--check: frische Kopie der Vorlage ist in Ordnung" st --env "$E" --check
-pruefe "--set gültiger Wert" st --env "$E" --set NEWSLETTER_SEND_MAX_ATTEMPTS=5
-pruefe "  steht in der Datei" grep -qx 'NEWSLETTER_SEND_MAX_ATTEMPTS=5' "$E"
+pruefe "--set gültiger Wert" st --env "$E" --set NEWSLETTER_SWARM_PORT=38100
+pruefe "  steht in der Datei" grep -qx 'NEWSLETTER_SWARM_PORT=38100' "$E"
 pruefe "  Sicherung .env.bak.JJJJMMTT-HHMMSS angelegt" bash -c 'ls "$1".bak.* | grep -qE "\.bak\.[0-9]{8}-[0-9]{6}$"' _ "$E"
 pruefe "  Sicherung ist der alte Stand" bash -c 'cmp -s "$(ls "$1".bak.* | head -1)" "$2"' _ "$E" "$P/.env.example"
 pruefe "  Modus .env 600" gleich "$(modus "$E")" 600
 pruefe "  Modus Sicherung 600" gleich "$(modus "$(ls "$E".bak.* | head -1)")" 600
-pruefe "  --get liefert den Wert" gleich "$(st --env "$E" --get NEWSLETTER_SEND_MAX_ATTEMPTS)" 5
+pruefe "  --get liefert den Wert" gleich "$(st --env "$E" --get NEWSLETTER_SWARM_PORT)" 38100
 pruefe "  --set rollt nicht aus (kein docker-Aufruf)" nicht test -s "$STUB_LOG"
 cp "$E" "$WORK/vorher"
-pruefe "--set keine Zahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SEND_POLL_MS=abc; [ $? = 3 ]' _ "$B" "$S" "$E"
-pruefe "--set außerhalb der Grenzen: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SEND_MAX_ATTEMPTS=99; [ $? = 3 ]' _ "$B" "$S" "$E"
+pruefe "--set keine Zahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SWARM_PORT=abc; [ $? = 3 ]' _ "$B" "$S" "$E"
+pruefe "--set außerhalb der Grenzen: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SWARM_PORT=70000; [ $? = 3 ]' _ "$B" "$S" "$E"
 pruefe "--set falsche Auswahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_PLATFORM=linux/sparc; [ $? = 3 ]' _ "$B" "$S" "$E"
 pruefe "--set unbekannte Variable: Exit 2" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_GIBT_ES_NICHT=1; [ $? = 2 ]' _ "$B" "$S" "$E"
 pruefe "--set Tag von update.sh: abgelehnt" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_IMAGE_TAG=sha-1234567; [ $? = 2 ]' _ "$B" "$S" "$E"
-pruefe "--set \$( ) in einem Text: abgelehnt" bash -c '"$1" "$2" --env "$3" --set "RUST_LOG=\$(touch $4/boese)"; [ $? = 3 ]' _ "$B" "$S" "$E" "$WORK"
+pruefe "--set \$( ) in einem Text: abgelehnt" bash -c '"$1" "$2" --env "$3" --set "NEWSLETTER_PUBLIC_URL=\$(touch $4/boese)"; [ $? = 3 ]' _ "$B" "$S" "$E" "$WORK"
 pruefe "  abgelehnte Werte ändern die Datei nicht" cmp -s "$E" "$WORK/vorher"
 pruefe "  und legen keine Sicherung an" gleich "$(ls "$E".bak.* | wc -l | tr -d ' ')" 1
 
@@ -163,19 +163,19 @@ pruefe "  Meldung nennt update.sh" enthaelt "$WORK/check.out" update.sh
 neu; chmod 644 "$E"
 st --env "$E" --check > "$WORK/check.out" 2>&1
 pruefe "Modus 644: Warnung" enthaelt "$WORK/check.out" 600
-pruefe "Speichern setzt 0600" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SEND_POLL_MS=6000 && [ "$(stat -c %a "$3" 2>/dev/null || stat -f %Lp "$3")" = 600 ]' _ "$B" "$S" "$E"
+pruefe "Speichern setzt 0600" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SWARM_PORT=38101 && [ "$(stat -c %a "$3" 2>/dev/null || stat -f %Lp "$3")" = 600 ]' _ "$B" "$S" "$E"
 pruefe "--info erklärt eine Variable" bash -c '"$1" "$2" --env "$3" --info NEWSLETTER_TRUSTED_PROXIES | grep -q "nur beim ersten Start"' _ "$B" "$S" "$E"
-pruefe "fehlende .env: --set verweigert" bash -c '"$1" "$2" --env "$3/fehlt.env" --set NEWSLETTER_SEND_POLL_MS=6000; [ $? != 0 ] && [ ! -e "$3/fehlt.env" ]' _ "$B" "$S" "$WORK"
+pruefe "fehlende .env: --set verweigert" bash -c '"$1" "$2" --env "$3/fehlt.env" --set NEWSLETTER_SWARM_PORT=38101; [ $? != 0 ] && [ ! -e "$3/fehlt.env" ]' _ "$B" "$S" "$WORK"
 
 echo "== Menü (whiptail-Stub)"
 neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
-# 1 Hauptmenü -> Gruppe Versand, 2 Gruppe -> Versuche, 3 Eingabe, 4 Gruppe -> Zurück,
+# 1 Hauptmenü -> Gruppe Abbild und Stack, 2 Gruppe -> Port, 3 Eingabe, 4 Gruppe -> Zurück,
 # 5 Hauptmenü -> Speichern, 6 Übersicht, 7 Ja, 8 Gespeichert, 9 Hauptmenü -> Beenden
-printf '%s\n' '0|Versand' '0|NEWSLETTER_SEND_MAX_ATTEMPTS' '0|7' '1|' \
+printf '%s\n' '0|Abbild und Stack' '0|NEWSLETTER_SWARM_PORT' '0|38107' '1|' \
   '0|Speichern' '0|' '0|' '0|' '1|' > "$STUB_DIR/wt.skript"
 SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/menu.out" 2>&1 </dev/null
-pruefe "Menü: Wert gesetzt und gespeichert" wert_ist "$E" NEWSLETTER_SEND_MAX_ATTEMPTS 7
-pruefe "Menü: Übersicht zeigt die Änderung" bash -c 'grep -q "NEWSLETTER_SEND_MAX_ATTEMPTS=7" "$1"/textbox.* 2>/dev/null || grep -q "NEWSLETTER_SEND_MAX_ATTEMPTS=7" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
+pruefe "Menü: Wert gesetzt und gespeichert" wert_ist "$E" NEWSLETTER_SWARM_PORT 38107
+pruefe "Menü: Übersicht zeigt die Änderung" bash -c 'grep -q "NEWSLETTER_SWARM_PORT=38107" "$1"/textbox.* 2>/dev/null || grep -q "NEWSLETTER_SWARM_PORT=38107" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
 pruefe "Menü: keine Werte, die nur beim ersten Start wirken" \
   nicht grep -q 'NEWSLETTER_SIGNUP\|Übernahme vom alten Stand' "$STUB_LOG.wt"
 pruefe "Menü: nichts ausgerollt" nicht grep -q 'update.sh\|stack deploy' "$STUB_LOG"
@@ -449,7 +449,7 @@ case "$1 ${2:-}" in
     esac ;;
   "service ps")
     case "$*" in
-      *Image*) echo "ghcr.io/example/newsletter:${STUB_TAG:-sha-bbbbbbb}|Running 2 seconds ago" ;;
+      *Image*) echo "ghcr.io/magicalwig34653/newsletter-rs:${STUB_TAG:-sha-bbbbbbb}|Running 2 seconds ago" ;;
       *" -q "*) echo t-alt ;;
       *'{{.ID}}'*) echo "t-neu ${STUB_MIGRATION:-Complete 1 second ago}" ;;
       *) echo "Complete 1 second ago" ;;
@@ -459,7 +459,7 @@ exit 0
 EOF
 chmod +x "$BIN2/docker"
 U="$WORK/update"; projekt "$U"
-cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
 sed -i.x '/^NEWSLETTER_BACKUP_COMMAND=/d' "$U/.env"; rm -f "$U/.env.x"
 : > "$STUB_LOG"
 printf 'j\n' | PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb > "$WORK/update.out" 2>&1; rc=$?
@@ -473,7 +473,7 @@ pruefe "  bricht keine Wörter mitten im Wort um" bash -c '! grep -E "^ +[a-z]{1
 pruefe "  Tag in .env gesetzt" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG sha-bbbbbbb
 pruefe "  Vorgänger gemerkt" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG_PREVIOUS sha-aaaaaaa
 pruefe "  keine Farbcodes ohne Terminal" bash -c '! grep -q "$(printf "\033")" "$1"' _ "$WORK/update.out"
-cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
 printf 'j\n' | NEWSLETTER_FARBE=an PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb > "$WORK/update-farbe.out" 2>&1
 pruefe "  mit NEWSLETTER_FARBE=an Farbcodes" bash -c 'grep -q "$(printf "\033\[")" "$1"' _ "$WORK/update-farbe.out"
 pruefe "  Breaking rot" bash -c 'grep -q "$(printf "\033\[31m\033\[1m")    *\|$(printf "\033\[31m")" "$1" && grep "Das Mail-Format" "$1" | grep -q "$(printf "\033\[31m")"' _ "$WORK/update-farbe.out"
@@ -483,7 +483,7 @@ pruefe "  Neues grün" bash -c 'grep "Beispieländerung" "$1" | grep -q "$(print
 echo "== update.sh: Ausrollen bei 'update out of sequence'"
 seq_lauf() { # Befehlsteil Anzahl Datei Argumente... ; Stand sha-aaaaaaa, Datenbank geändert (Migrationsjob läuft mit)
   local bei="$1" n="$2" aus="$3"; shift 3
-  cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+  cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
   rm -f "$STUB_DIR"/seq.*; : > "$STUB_LOG"
   STUB_SEQ_BEI="$bei" STUB_SEQ="$n" NEWSLETTER_WARTEN=0 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" "$@" --yes > "$aus" 2>&1 </dev/null
 }
@@ -501,18 +501,18 @@ STUB_SEQ_TEXT="secret not found" STUB_TAG=sha-aaaaaaa seq_lauf deploy 99 "$WORK/
 pruefe "--redeploy: anderer Fehler wird nicht wiederholt, aber erklärt" bash -c '[ "$1" != 0 ] && grep -q "secret not found" "$2" && grep -q "update.sh --redeploy" "$2" && [ "$(grep -c "^docker stack deploy" "$3")" = 1 ]' _ "$rc" "$WORK/seq-anders.out" "$STUB_LOG"
 seq_lauf deploy 99 "$WORK/seq-up.out" --tag sha-bbbbbbb --skip-backup; rc=$?
 pruefe "Update: scheitert das Ausrollen nach der Migration, nennt es --redeploy" bash -c '[ "$1" != 0 ] && grep -q "update.sh --redeploy" "$2"' _ "$rc" "$WORK/seq-up.out"
-cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
 # Dialog: die Liste steht im selben (einzigen) Bestätigungsdialog, nicht davor
-cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
 rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '0|\n' > "$STUB_DIR/wt.skript"
 NEWSLETTER_UI=tui SETTINGS_ROWS=16 SETTINGS_COLS=80 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup > "$WORK/update-tui.out" 2>&1 </dev/null; rc=$?
 pruefe "update im Dialog: Exit 0" gleich "$rc" 0
 pruefe "  genau ein Dialog" gleich "$(grep -c '^#[0-9]*:' "$STUB_LOG.wt")" 1
-pruefe "  der Dialog enthält die Liste (Breaking) und die Frage" bash -c 'grep -q "Das Mail-Format" "$1" && grep -q "Update ghcr.io/example/newsletter:sha-aaaaaaa -> sha-bbbbbbb" "$1"' _ "$STUB_LOG.wt"
+pruefe "  der Dialog enthält die Liste (Breaking) und die Frage" bash -c 'grep -q "Das Mail-Format" "$1" && grep -q "Update ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa -> sha-bbbbbbb" "$1"' _ "$STUB_LOG.wt"
 pruefe "  Liste blätterbar (--scrolltext), wenn sie nicht passt" enthaelt "$STUB_LOG.wt" "--scrolltext"
 pruefe "  nichts Schon-Laufendes im Dialog" nicht enthaelt "$STUB_LOG.wt" "Schon Laufendes"
 # Erstinstallation: Installationswortlaut, kein Entwickler-Changelog, kein Rückweg
-cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=\n' >> "$U/.env"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=\n' >> "$U/.env"
 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup --yes > "$WORK/update-erst.out" 2>&1 </dev/null; rc=$?
 pruefe "Erstinstallation über update.sh: Exit 0" gleich "$rc" 0
 pruefe "  spricht von Installation" enthaelt "$WORK/update-erst.out" "Installation"
@@ -520,12 +520,12 @@ pruefe "  kein Update-Wortlaut mit Fragezeichen-Tag" bash -c '! grep -q "Update 
 pruefe "  kein Rückweg-Wortlaut" nicht enthaelt "$WORK/update-erst.out" "kein Rückweg"
 pruefe "  keine Entwickler-Änderungsliste" nicht enthaelt "$WORK/update-erst.out" "Beispieländerung"
 pruefe "  nichts von Sicherung (es gibt noch nichts zu sichern)" nicht enthaelt "$WORK/update-erst.out" "--skip-backup"
-cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=\n' >> "$U/.env"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=\n' >> "$U/.env"
 echo "NEWSLETTER_BACKUP_COMMAND=" >> "$U/.env"
 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --yes > "$WORK/update-erst2.out" 2>&1 </dev/null; rc=$?
 pruefe "Erstinstallation ohne Backup-Befehl (wie aus setup.sh): Exit 0" gleich "$rc" 0
 pruefe "  Hinweis passt zur neuen Datenbank" bash -c 'grep -q "Liegen in der Datenbank schon Daten, vorher sichern" "$1" && ! grep -q "von Hand gesichert vorliegen" "$1"' _ "$WORK/update-erst2.out"
-cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb > "$WORK/update-nein.out" 2>&1 </dev/null; rc=$?
 pruefe "update ohne Eingabe und ohne --yes: bricht ab, ändert nichts" bash -c '[ "$1" != 0 ] && ! grep -q "^NEWSLETTER_IMAGE_TAG=sha-bbbbbbb" "$2"' _ "$rc" "$U/.env"
 printf 'NEWSLETTER_BACKUP_COMMAND='"'"'echo gesichert'"'"'\n' >> "$U/.env"
@@ -538,7 +538,7 @@ echo "== update.sh: Umstellung vom Datenbank-Adress-Secret"
 UMST=$'WERT DB_HOST db.example.test\nWERT DB_PORT 3307\nWERT DB_NAME news\nWERT DB_USER nl\nWERT DATABASE_URL_SECRET newsletter_database_url_ohne_tls\nFERTIG'
 bestand() { # .env wie vor der Umstellung: keine DB_*-Zeilen
   grep -v '^DB_\|_SECRET=' "$WORK/env-install" > "$U/.env"
-  printf 'NEWSLETTER_IMAGE=ghcr.io/example/newsletter\nNEWSLETTER_IMAGE_TAG=sha-aaaaaaa\nNEWSLETTER_IMAGE_TAG_PREVIOUS=sha-0000000\n' >> "$U/.env"
+  printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\nNEWSLETTER_IMAGE_TAG_PREVIOUS=sha-0000000\n' >> "$U/.env"
   : > "$STUB_LOG"
 }
 up() { STUB_SECRETS="newsletter_database_url newsletter_encryption_key" PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup --yes </dev/null; }
@@ -649,7 +649,7 @@ pruefe "compose admin.sh anlegen: Exit 0" gleich "$rc" 0
 pruefe "  ruft benutzer anlegen im App-Container" grep -q 'exec.* app .*newsletter benutzer anlegen --email verwalter@example.test' "$STUB_LOG"
 pruefe "admin.sh ohne Adresse: Fehler" bash -c '! PATH="$1:$PATH" "$2" "$3" anlegen' _ "$BIN2" "$B" "$CP/deploy/compose/admin.sh"
 pruefe "compose settings.sh --check" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --check
-pruefe "compose settings.sh --set" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --set NEWSLETTER_SEND_MAX_ATTEMPTS=6
+pruefe "compose settings.sh --set" "$B" "$CP/deploy/compose/settings.sh" --env "$CP/.env" --set NEWSLETTER_SWARM_PORT=38102
 
 # Gesundheitsprüfung mit Version gegen einen kleinen Testserver
 PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"

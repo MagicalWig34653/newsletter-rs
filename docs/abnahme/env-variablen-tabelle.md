@@ -21,10 +21,10 @@ Quelle der Spalten „heute“ und „Soll“: Konzept §8.2 (angenommen 10.12.)
 | `NEWSLETTER_TRUSTED_PROXIES` | leer | automatisch (E) + Verwaltung | aus Vorlage entfernt; private Netze automatisch, Zusätze unter Server | Proxy-Netz wird erkannt |
 | `NEWSLETTER_MCP_IMPORT_DIR` | leer | Verwaltung je Kunde (V) | noch Umgebung (Mount-Ordner), nicht in der Vorlage | Betrieb des Stacks, Zuordnung je Kunde folgt |
 | `NEWSLETTER_WEBSITE_KEY, NEWSLETTER_TURNSTILE_SECRET` | Secret | Verwaltung (V) | aus Vorlage entfernt; nur Übernahme, Einstellungen | je Kunde verschlüsselt in der Datenbank |
-| `NEWSLETTER_IMAGE` | ghcr.io/… | fest (F) | aus Vorlage entfernt; Standard fest in Stack/update.sh | Abbild ist das Produkt |
+| `NEWSLETTER_IMAGE` | ghcr.io/… | fest (F) | aus Vorlage entfernt; fest in Stack/update.sh, nicht überschreibbar | Abbild ist das Produkt |
 | `NEWSLETTER_IMAGE_TAG, _PREVIOUS, NEWSLETTER_MIGRATE_ON_START` | von update.sh | Zustand (Z) | IMAGE_TAG bleibt als „von update.sh gesetzt“; PREVIOUS/MIGRATE nicht mehr in der Vorlage | Zustand, keine Einstellung |
-| `NEWSLETTER_REPLICAS, _CPU_LIMIT, _MEMORY_LIMIT` | 1, 1.0, 256M | fest (F) | aus Vorlage entfernt; Stack-Standard gilt, nur als Sonderfall überschreibbar | nie geändert |
-| `RUST_LOG, NEWSLETTER_SEND_MAX_ATTEMPTS, NEWSLETTER_SEND_POLL_MS, NEWSLETTER_TURNSTILE_VERIFY_URL` | info, 4, 5000, Cloudflare | fest (F) | aus Vorlage entfernt; Standard gilt | niemand stellt das im Betrieb |
+| `NEWSLETTER_REPLICAS, _CPU_LIMIT, _MEMORY_LIMIT` | 1, 1.0, 256M | fest (F) | aus Vorlage entfernt; fest im Stack, nicht überschreibbar | nie geändert |
+| `RUST_LOG, NEWSLETTER_SEND_MAX_ATTEMPTS, NEWSLETTER_SEND_POLL_MS, NEWSLETTER_TURNSTILE_VERIFY_URL` | info, 4, 5000, Cloudflare | fest (F) | aus Vorlage, Stack und Settings entfernt; fest im Programm | niemand stellt das im Betrieb |
 | `NEWSLETTER_PLATFORM, MARIADB_DATABASE, MARIADB_USER, COMPOSE_PROJECT_NAME, MAILPIT_UI_PORT` | Standards | fest (F) | aus Vorlage entfernt; Standard gilt | doppelte Namen / nur Entwicklung |
 | `*_SECRET (DB_PASSWORD_SECRET, ENCRYPTION_KEY_SECRET, WEBSITE_KEY_SECRET, TURNSTILE_SECRET_SECRET, DATABASE_URL_SECRET)` | leer = <STACK>_<Zweck> | fest (F) | aus Vorlage entfernt; Regel <STACK>_<Zweck> gilt | Umbenennung kam nie vor |
 | `MARIADB_PASSWORD, MARIADB_ROOT_PASSWORD` | von Hand (Compose) | erzeugt (E) | setup.sh erzeugt; Platzhalter in der Vorlage | Mensch muss sie nie kennen |

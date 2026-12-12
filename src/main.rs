@@ -11,13 +11,20 @@ async fn main() {
     // Protokoll nach stderr: stdout gehört den Ausgaben der Unterkommandos (z. B. JSON).
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
+        .with_env_filter(protokollstufe())
         .init();
     if let Err(e) = run().await {
         tracing::error!("Abbruch: {e}");
         std::process::exit(1);
+    }
+}
+
+/// Die Protokollstufe ist fest `info`; nur der E2E-Bau liest `RUST_LOG` (Testhaken, leiseres Protokoll).
+fn protokollstufe() -> tracing_subscriber::EnvFilter {
+    if cfg!(feature = "e2e") {
+        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())
+    } else {
+        "info".into()
     }
 }
 

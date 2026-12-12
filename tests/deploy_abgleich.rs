@@ -40,7 +40,6 @@ const PRAEFIXE: &[&str] = &[
     "SMTP_",
     "DATABASE_URL",
     "MARIADB_",
-    "RUST_LOG",
     "MAILPIT_",
 ];
 
@@ -100,21 +99,21 @@ const UEBERNAHME_UND_FESTE_WERTE: &[&str] = &[
     "NEWSLETTER_TURNSTILE_SECRET",
     "NEWSLETTER_ENCRYPTION_KEY_OLD",
     // feste Werte, nur für Sonderfälle überschreibbar
-    "NEWSLETTER_REPLICAS",
-    "NEWSLETTER_CPU_LIMIT",
-    "NEWSLETTER_MEMORY_LIMIT",
-    "NEWSLETTER_SEND_MAX_ATTEMPTS",
-    "NEWSLETTER_SEND_POLL_MS",
-    "NEWSLETTER_TURNSTILE_VERIFY_URL",
     "NEWSLETTER_PLATFORM",
-    "NEWSLETTER_IMAGE",
     "MARIADB_DATABASE",
     "MARIADB_USER",
     "RUST_LOG",
     "MAILPIT_UI_PORT",
 ];
 
-const NICHT_FUER_DEN_EINSATZ: &[&str] = &["NEWSLETTER_REVISION", "NEWSLETTER_TRUST_PROXY"];
+/// Dazu die Testhaken des E2E-Baus: im ausgelieferten Programm wirkungslos, deshalb in keinem Stack.
+const NICHT_FUER_DEN_EINSATZ: &[&str] = &[
+    "NEWSLETTER_REVISION",
+    "NEWSLETTER_TRUST_PROXY",
+    "NEWSLETTER_SEND_MAX_ATTEMPTS",
+    "NEWSLETTER_SEND_POLL_MS",
+    "NEWSLETTER_TURNSTILE_VERIFY_URL",
+];
 
 #[test]
 fn compose_reicht_jede_einstellung_des_programms_durch() {
@@ -234,5 +233,72 @@ fn env_vorlage_laesst_sich_wie_in_update_sh_einlesen() {
     assert_eq!(
         String::from_utf8_lossy(&aus.stdout),
         "https://newsletter.example.test"
+    );
+}
+
+/// Inhalte (Farbe, Einwilligungsstand, Texte) reichen die Stacks nur leer durch: Ein Standardwert würde ab dem
+/// zweiten Start bei jeder Installation die Warnung „steht noch in der Umgebung“ auslösen.
+#[test]
+fn stacks_reichen_inhalte_nur_leer_durch() {
+    const INHALTE: &[&str] = &[
+        "NEWSLETTER_ACCENT_COLOR",
+        "NEWSLETTER_CONSENT_VERSION",
+        "NEWSLETTER_TOPIC",
+        "NEWSLETTER_SIGNUP_HEADING",
+        "NEWSLETTER_SIGNUP_INTRO",
+        "NEWSLETTER_SIGNUP_BUTTON",
+        "NEWSLETTER_MCP_HTTP",
+    ];
+    for datei in ["deploy/compose/compose.yaml", "deploy/swarm/stack.yaml"] {
+        let text = lies(datei);
+        for k in INHALTE {
+            let zeile = text
+                .lines()
+                .find(|z| z.trim_start().starts_with(&format!("{k}:")))
+                .unwrap_or_else(|| panic!("{datei}: {k} fehlt"));
+            assert!(
+                zeile.trim_end().ends_with(&format!("${{{k}:-}}")),
+                "{datei}: {k} muss leer durchgereicht werden: {zeile}"
+            );
+        }
+    }
+}
+
+/// Interne Stellschrauben stehen fest im Stack; weder ein Eintrag in `.env` noch die Umgebung ändert sie.
+#[test]
+fn stacks_haben_interne_stellschrauben_fest() {
+    const FEST: &[&str] = &[
+        "NEWSLETTER_REPLICAS",
+        "NEWSLETTER_CPU_LIMIT",
+        "NEWSLETTER_MEMORY_LIMIT",
+        "RUST_LOG",
+        "NEWSLETTER_SEND_MAX_ATTEMPTS",
+        "NEWSLETTER_SEND_POLL_MS",
+        "NEWSLETTER_TURNSTILE_VERIFY_URL",
+        "NEWSLETTER_IMAGE",
+    ];
+    for datei in ["deploy/compose/compose.yaml", "deploy/swarm/stack.yaml"] {
+        let text = lies(datei);
+        let code: String = text
+            .lines()
+            .filter(|z| !z.trim_start().starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for k in FEST {
+            assert!(
+                !["}", ":", "-"]
+                    .iter()
+                    .any(|n| code.contains(&format!("${{{k}{n}")))
+                    && !code.contains(&format!("{k}:")),
+                "{datei}: {k} darf nicht aus der Umgebung kommen"
+            );
+        }
+    }
+    // Auch das Programm liest sie im Betrieb nicht aus der Umgebung (nur der Testhaken des E2E-Baus).
+    let config = lies("src/config.rs");
+    let betrieb = config.split("#[cfg(test)]").next().unwrap();
+    assert!(
+        betrieb.contains("cfg!(feature = \"e2e\")"),
+        "Testhaken fehlt in src/config.rs"
     );
 }

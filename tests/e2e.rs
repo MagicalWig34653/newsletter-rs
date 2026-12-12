@@ -426,56 +426,6 @@ async fn e_neuer_abmeldelink_per_mail() {
     assert_eq!(found["messages_count"], 0, "{found}");
 }
 
-#[tokio::test]
-async fn f_leere_texte_verhindern_den_start() {
-    for k in [
-        "NEWSLETTER_SIGNUP_HEADING",
-        "NEWSLETTER_SIGNUP_INTRO",
-        "NEWSLETTER_SIGNUP_BUTTON",
-    ] {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_newsletter"));
-        cmd.env_clear()
-            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{}", free_port()))
-            .env("DATABASE_URL", "mysql://u:p@127.0.0.1:1/nl")
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env(k, " ");
-        let mut child = Proc(
-            cmd.stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .expect("Programm starten"),
-        );
-        let mut st = None;
-        for _ in 0..600 {
-            if let Some(s) = child.0.try_wait().unwrap() {
-                st = Some(s);
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        let st = st.unwrap_or_else(|| panic!("{k} leer: Programm läuft weiter"));
-        assert!(!st.success(), "{k} leer: Exit-Code {st}");
-        let mut out = String::new();
-        use std::io::Read;
-        child
-            .0
-            .stdout
-            .take()
-            .unwrap()
-            .read_to_string(&mut out)
-            .unwrap();
-        child
-            .0
-            .stderr
-            .take()
-            .unwrap()
-            .read_to_string(&mut out)
-            .unwrap();
-        assert!(out.contains(k) && out.contains("leer"), "{k}: {out}");
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Versand
 
@@ -4039,5 +3989,80 @@ async fn server_aenderung_gilt_in_der_zweiten_replik() {
         let (s, r) = b.v_get(&w, "installation").await;
         assert_eq!(s, 200, "{r}");
         assert_eq!(r["foto_quellen"], "https://dateien.example.test", "{r}");
+    }
+}
+
+/// Wie die Stacks (leer durchgereichte Übernahmewerte, sonst nichts aus den Inhalten): Das Protokoll warnt weder
+/// beim ersten noch beim zweiten Start vor „steht noch in der Umgebung“.
+#[tokio::test]
+async fn n_saubere_umgebung_warnt_auch_ab_dem_zweiten_start_nicht() {
+    let db = testdb::fresh_url().await;
+    let mut protokolle = Vec::new();
+    for lauf in 0..2 {
+        let port = free_port();
+        let datei = std::env::temp_dir().join(format!(
+            "newsletter-rs-e2e-protokoll-{}-{lauf}.txt",
+            newsletter::links::new_token()
+        ));
+        let mut kind = Proc(
+            Command::new(env!("CARGO_BIN_EXE_newsletter"))
+                .env_clear()
+                .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
+                .env("DATABASE_URL", &db)
+                .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
+                .env("NEWSLETTER_PUBLIC_URL", format!("http://127.0.0.1:{port}"))
+                // die Stacks reichen diese Werte leer durch
+                .env("SMTP_HOST", "")
+                .env("SMTP_PORT", "")
+                .env("SMTP_TLS", "")
+                .env("SMTP_FROM", "")
+                .env("NEWSLETTER_ACCENT_COLOR", "")
+                .env("NEWSLETTER_CONSENT_VERSION", "")
+                .env("NEWSLETTER_TOPIC", "")
+                .env("NEWSLETTER_SIGNUP_HEADING", "")
+                .env("NEWSLETTER_SIGNUP_INTRO", "")
+                .env("NEWSLETTER_SIGNUP_BUTTON", "")
+                .env("NEWSLETTER_TRUSTED_PROXIES", "")
+                .env("NEWSLETTER_REPORT_TO", "")
+                .env("NEWSLETTER_MCP_TEST_ADDRESSES", "")
+                .env("NEWSLETTER_FOTO_QUELLEN", "")
+                .env("NEWSLETTER_MCP_HTTP", "")
+                .env("RUST_LOG", "warn")
+                .stdout(Stdio::null())
+                .stderr(std::fs::File::create(&datei).unwrap())
+                .spawn()
+                .expect("Programm starten"),
+        );
+        let http = reqwest::Client::new();
+        let mut bereit = false;
+        for _ in 0..600 {
+            if let Ok(r) = http
+                .get(format!("http://127.0.0.1:{port}/healthz"))
+                .send()
+                .await
+                && r.status() == 200
+            {
+                bereit = true;
+                break;
+            }
+            if let Ok(Some(st)) = kind.0.try_wait() {
+                panic!(
+                    "Programm beendet: {st}: {}",
+                    std::fs::read_to_string(&datei).unwrap_or_default()
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(bereit, "Programm antwortet nicht");
+        drop(kind);
+        protokolle.push(std::fs::read_to_string(&datei).unwrap());
+        let _ = std::fs::remove_file(&datei);
+    }
+    for (i, p) in protokolle.iter().enumerate() {
+        assert!(
+            !p.contains("steht noch in der Umgebung"),
+            "Start {}: Warnung trotz sauberer Umgebung:\n{p}",
+            i + 1
+        );
     }
 }
