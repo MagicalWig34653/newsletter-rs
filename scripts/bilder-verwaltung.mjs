@@ -95,6 +95,8 @@ const post = async (pfad, data = {}) => {
   if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
   return a.json();
 };
+// Ein Name für dasselbe: der Kunde heißt wie der Absender (Kopfzeile und Seitentexte).
+await post('mandanten/1', { name: 'Beispielpraxis' });
 const get = async (pfad) => (await rq.get(`${BASE}/verwaltung/api/${pfad}`)).json();
 const [erster] = (await get('konto/passkeys')).passkeys;
 await post(`konto/passkeys/${erster.id}/name`, { name: 'Büro-PC' });
@@ -238,11 +240,12 @@ async function kontext(modus, geraet, angemeldet) {
 }
 
 async function bild(p, name, modus, geraet, voll = true, markiere = []) {
-  // Markierung (roter Rahmen) um das Neue, damit man es sofort findet.
-  await p.evaluate((sel) => { for (const q of sel) for (const e of document.querySelectorAll(q)) { e.style.outline = '3px solid #e11d48'; e.style.outlineOffset = '4px'; e.dataset.markiert = '1'; } }, markiere);
   // Warten, bis keine Ladeanzeige mehr steht (kein networkidle: Schriften und Abfragen laufen nicht ewig).
   await p.getByText('Wird geladen …').first().waitFor({ state: 'detached' });
   await p.waitForTimeout(150);
+  // Markierung (roter Rahmen) um das Neue, damit man es sofort findet.
+  for (const q of markiere) await p.locator(q).first().waitFor({ timeout: 10_000 }).catch(() => { throw new Error(`Markierung ${q} fehlt in ${name}-${modus}`); });
+  await p.evaluate((sel) => { for (const q of sel) for (const e of document.querySelectorAll(q)) { e.style.outline = '3px solid #e11d48'; e.style.outlineOffset = '4px'; e.dataset.markiert = '1'; } }, markiere);
   // Ganzseitenbild von oben: sonst liegen Kopfzeile und Sprunglink mitten im Bild.
   if (voll) await p.evaluate(() => window.scrollTo(0, 0));
   await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
