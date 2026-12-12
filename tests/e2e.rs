@@ -88,6 +88,9 @@ async fn start_auf(
             .env("SMTP_FROM", "newsletter@example.test")
             .env("RUST_LOG", "warn")
             .env("NEWSLETTER_SEND_POLL_MS", "100")
+            // Mailpit und die Attrappen laufen auf 127.0.0.1; ohne diesen Schalter lehnt die Verwaltung
+            // interne Mailserver-Ziele ab (eigene Tests schalten ihn aus).
+            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
             .envs(extra.iter().copied())
             .stdout(Stdio::null())
             .spawn()
@@ -152,6 +155,22 @@ impl App {
     }
 
     /// Wartet auf eine Mail an `to` mit Betreff-Anfang `subject` und liefert ihre ID.
+    /// Zahl der Mails an eine Adresse in Mailpit.
+    async fn mail_anzahl(&self, to: &str) -> usize {
+        let q = url::form_urlencoded::byte_serialize(format!("to:\"{to}\"").as_bytes())
+            .collect::<String>();
+        let r: Value = self
+            .http
+            .get(format!("{}/api/v1/search?query={q}", self.mailpit))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        r["messages"].as_array().map_or(0, Vec::len)
+    }
+
     async fn mail_id(&self, to: &str, subject: &str) -> String {
         let q = url::form_urlencoded::byte_serialize(format!("to:\"{to}\"").as_bytes())
             .collect::<String>();
@@ -4330,4 +4349,221 @@ async fn server_aenderung_gilt_in_der_zweiten_replik() {
         assert_eq!(s, 200, "{r}");
         assert_eq!(r["foto_quellen"], "https://dateien.example.test", "{r}");
     }
+}
+
+/// Mailserver-Ziele: Ohne ausdrücklichen Testschalter lehnt die Verwaltung Adressen im eigenen Rechner und
+/// in privaten Netzen ab (Anlegen, Ändern und Test-Mail); öffentliche Adressen gehen. Mit Schalter gehen alle.
+#[tokio::test]
+async fn ms_interne_ziele_nur_mit_testschalter() {
+    let app = start_with(None, None, &[("NEWSLETTER_MAILSERVER_INTERN", "aus")]).await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let uebernommen = l["mailserver"][0]["id"].as_u64().unwrap();
+    for host in [
+        "127.0.0.1",
+        "localhost",
+        "10.1.2.3",
+        "172.16.0.9",
+        "192.168.1.1",
+        "169.254.169.254",
+        "0.0.0.0",
+        "[::1]",
+        "[fd00::1]",
+        "[fe80::1]",
+        "100.64.0.1",
+    ] {
+        let mut e = app.ms_eingabe("Intern", "intern@example.test", false);
+        e["host"] = json!(host);
+        e["port"] = json!(587);
+        e["tls"] = json!("required");
+        let (s, a) = app.v_post(&w, "mailserver", e.clone()).await;
+        assert_eq!(s, 422, "anlegen {host}: {a}");
+        assert!(
+            a["fehler"].as_str().unwrap().contains("Mailserver"),
+            "{host}: {a}"
+        );
+        let (s, a) = app
+            .v_post(&w, &format!("mailserver/{uebernommen}"), e)
+            .await;
+        assert_eq!(s, 422, "ändern {host}: {a}");
+    }
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(l["mailserver"].as_array().unwrap().len(), 1, "{l}");
+    assert_eq!(
+        l["mailserver"][0]["host"],
+        app.smtp.rsplit_once(':').unwrap().0
+    );
+
+    // Eine öffentliche Adresse (Zielnetz aus der Dokumentation) wird angenommen.
+    let mut e = app.ms_eingabe("Extern", "extern@example.test", false);
+    e["host"] = json!("192.0.2.25");
+    e["tls"] = json!("required");
+    let (s, a) = app.v_post(&w, "mailserver", e).await;
+    assert_eq!(s, 200, "{a}");
+
+    // Test-Mail: Steht ein internes Ziel schon in der Datenbank (älterer Stand), geht keine Mail hinaus.
+    let mail_vorher = app.mail_anzahl(&w.email).await;
+    let (s, t) = app
+        .v_post(&w, &format!("mailserver/{uebernommen}/test"), json!({}))
+        .await;
+    assert_eq!(s, 422, "{t}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(app.mail_anzahl(&w.email).await, mail_vorher);
+
+    // Mit Testschalter geht dasselbe Ziel.
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let id = l["mailserver"][0]["id"].as_u64().unwrap();
+    let (s, t) = app
+        .v_post(&w, &format!("mailserver/{id}/test"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{t}");
+}
+
+/// Das gespeicherte Passwort folgt weder einem neuen Server noch Port noch Benutzer (HTTP, mit Datenbank).
+#[tokio::test]
+async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let mut basis = app.ms_eingabe("Mit Konto", "konto@example.test", false);
+    basis["host"] = json!("127.0.0.1");
+    basis["port"] = json!(free_port());
+    basis["tls"] = json!("required");
+    basis["benutzer"] = json!("nutzer");
+    basis["passwort"] = json!("geheim-nur-fuer-dieses-ziel");
+    let (s, a) = app.v_post(&w, "mailserver", basis.clone()).await;
+    assert_eq!(s, 200, "{a}");
+    let id = a["id"].as_u64().unwrap();
+    let pw = |id: u64| {
+        let store = app.store.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<String>>("SELECT passwort FROM mailserver WHERE id = ?")
+                .bind(id)
+                .fetch_one(store.pool())
+                .await
+                .unwrap()
+        }
+    };
+    let urspruenglich = pw(id).await.expect("gespeichert");
+
+    // Gleiches Ziel, leeres Passwortfeld: bleibt.
+    let mut e = basis.clone();
+    e["passwort"] = json!("");
+    e["bezeichnung"] = json!("Umbenannt");
+    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e).await;
+    assert_eq!(s, 200, "{a}");
+    assert_eq!(pw(id).await.as_deref(), Some(urspruenglich.as_str()));
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let m = l["mailserver"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == id)
+        .unwrap();
+    assert_eq!(m["passwort_status"], "gespeichert", "{m}");
+
+    // Anderes Ziel oder anderer Benutzer ohne neues Passwort: entfällt, Oberfläche verlangt es neu.
+    for (was, feld, wert) in [
+        ("Server", "host", json!("localhost")),
+        ("Port", "port", json!(free_port())),
+        ("Benutzer", "benutzer", json!("anderer")),
+    ] {
+        let (_, a) = app.v_post(&w, "mailserver", basis.clone()).await;
+        let id2 = a["id"].as_u64().unwrap();
+        let mut e = basis.clone();
+        e["passwort"] = json!("");
+        e[feld] = wert;
+        let (s, a) = app.v_post(&w, &format!("mailserver/{id2}"), e).await;
+        assert_eq!(s, 200, "{was}: {a}");
+        assert_eq!(pw(id2).await, None, "{was}: Passwort blieb stehen");
+        let (_, l) = app.v_get(&w, "mailserver").await;
+        let m = l["mailserver"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == id2)
+            .unwrap();
+        assert_eq!(m["passwort_status"], "fehlt", "{was}: {m}");
+    }
+
+    // Benutzer entfernen löscht es ebenfalls; ein neues Passwort mit neuem Ziel gilt.
+    let mut e = app.ms_eingabe("Mit Konto", "konto@example.test", false);
+    e["bezeichnung"] = json!("Umbenannt");
+    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e).await;
+    assert_eq!(s, 200, "{a}");
+    assert_eq!(pw(id).await, None);
+    let mut e = basis.clone();
+    e["host"] = json!("localhost");
+    e["passwort"] = json!("neues-passwort");
+    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e).await;
+    assert_eq!(s, 200, "{a}");
+    let neu = pw(id).await.expect("neues Passwort gespeichert");
+    let schluessel = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
+    assert_eq!(schluessel.entschluesseln(&neu).unwrap(), "neues-passwort");
+}
+
+/// Beim Versand benutzt das Programm das gespeicherte Passwort für die Anmeldung am Mailserver; ohne
+/// gespeichertes Passwort (nach Zielwechsel) meldet es sich gar nicht erst an.
+#[tokio::test]
+async fn ms_gespeichertes_passwort_wird_beim_versand_benutzt() {
+    use base64::Engine;
+    let (addr, log) = smtp_ohne_starttls().await;
+    let (host, port) = addr.rsplit_once(':').unwrap();
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let mut e = app.ms_eingabe("Mit Konto", "konto@example.test", false);
+    e["host"] = json!(host);
+    e["port"] = json!(port.parse::<u16>().unwrap());
+    e["tls"] = json!("required");
+    e["benutzer"] = json!("nutzer");
+    e["passwort"] = json!("kennwort-aus-der-datenbank");
+    let (s, a) = app.v_post(&w, "mailserver", e.clone()).await;
+    assert_eq!(s, 200, "{a}");
+    let id = a["id"].as_u64().unwrap();
+    // Die Attrappe kann kein STARTTLS; nur für diesen Test die Verschlüsselung in der Datenbank abschalten.
+    sqlx::query("UPDATE mailserver SET tls = 'none' WHERE id = ?")
+        .bind(id)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let (s, t) = app
+        .v_post(&w, &format!("mailserver/{id}/test"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{t}");
+    let zeilen = log.lock().unwrap().clone();
+    let auth = zeilen
+        .iter()
+        .find(|z| z.to_ascii_uppercase().starts_with("AUTH PLAIN "))
+        .unwrap_or_else(|| panic!("keine Anmeldung: {zeilen:?}"));
+    let roh = base64::engine::general_purpose::STANDARD
+        .decode(auth.rsplit(' ').next().unwrap())
+        .unwrap();
+    assert_eq!(roh, b"\0nutzer\0kennwort-aus-der-datenbank");
+
+    // Anderes Ziel ohne neues Passwort: kein Passwort mehr, also keine Anmeldung und keine Mail.
+    log.lock().unwrap().clear();
+    e["passwort"] = json!("");
+    e["port"] = json!(port.parse::<u16>().unwrap());
+    e["bezeichnung"] = json!("Anderes Ziel");
+    e["host"] = json!("localhost");
+    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e).await;
+    assert_eq!(s, 200, "{a}");
+    sqlx::query("UPDATE mailserver SET tls = 'none' WHERE id = ?")
+        .bind(id)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let (s, t) = app
+        .v_post(&w, &format!("mailserver/{id}/test"), json!({}))
+        .await;
+    assert_eq!(s, 502, "{t}");
+    assert!(t["fehler"].as_str().unwrap().contains("Passwort"), "{t}");
+    assert!(
+        !log.lock()
+            .unwrap()
+            .iter()
+            .any(|z| z.to_ascii_uppercase().starts_with("AUTH")),
+        "Anmeldung ohne Passwort"
+    );
 }
