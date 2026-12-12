@@ -544,3 +544,13 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Grund:** Der Spiegel von Stufe B gilt nur bei genau einem Newsletter.
 - **Entscheidung:** Update-Probe prüft jetzt gegen die höchste Migrationsnummer im Repo statt fest `21`.
 - **Grund:** Seit Migration `0022` brach die Probe auf `main` im Rückweg-Schritt ab.
+
+## 2026-12-12 – Mailserver: Passwort gilt je Ziel, Ziele begrenzt (Karte D69E9A58)
+
+- **Entscheidung:** Ein gespeichertes Mailserver-Passwort gilt nur für Server, Port und Benutzer, für die es eingegeben
+  wurde (auch nicht beim Wechsel auf „ohne Verschlüsselung“). Ändert sich eines davon ohne neues Passwort, wird es
+  gelöscht; die Oberfläche zeigt „fehlt“ und verlangt es neu.
+- **Entscheidung:** Die Verwaltung nimmt keine Mailserver-Ziele im eigenen Rechner oder in privaten Netzen an (auch
+  nicht über Namen, die dorthin auflösen), beim Anlegen, Ändern und vor der Test-Mail. Ausnahme nur mit der
+  Umgebungsvariable `NEWSLETTER_MAILSERVER_INTERN=an` (Tests mit Mailpit); keine Einstellung in der Verwaltung.
+- **Grund:** Eine Umgebungsvariable statt Verwaltungsschalter, damit kein Kunden-Verwalter sie umlegen kann.

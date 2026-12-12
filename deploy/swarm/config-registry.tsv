@@ -43,6 +43,7 @@ NEWSLETTER_FOTO_QUELLEN	Rückmeldung und Assistent	text:urls?				1000		start	0	�
 NEWSLETTER_MCP_HTTP	Rückmeldung und Assistent	choice?	aus				an|aus	start	0	Übernahmequelle beim Update (danach Verwaltung > Server): an = Assistenten-Zugang unter /mcp mit OAuth.
 NEWSLETTER_PASSKEY_RP_ID	Rückmeldung und Assistent	text:host?				253		rollout	0	Domain der Passkeys, nur wenn abweichend von NEWSLETTER_PUBLIC_URL.
 NEWSLETTER_TURNSTILE_VERIFY_URL	Nur für Sonderfälle	text:url	https://challenges.cloudflare.com/turnstile/v0/siteverify			200		rollout	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Prüfadresse von Turnstile für Anmeldungen über den Server der Website (nur für Tests ändern).
+NEWSLETTER_MAILSERVER_INTERN	Nur für Sonderfälle	choice	aus				an|aus	rollout	0	Nicht in der Vorlage; aus gilt für alle Installationen. Nur für Tests mit Mailpit: an erlaubt Mailserver-Ziele im eigenen Rechner und in privaten Netzen.
 NEWSLETTER_PASSKEY_ORIGIN	Rückmeldung und Assistent	text:origin?				253		rollout	0	Ursprung der Verwaltung, nur wenn abweichend von NEWSLETTER_PUBLIC_URL.
 RUST_LOG	Nur für Sonderfälle	text:token	info			200		rollout	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Protokollstufe (error, warn, info, debug).
 DB_PASSWORD	Geheimnisse	secret						rollout	1	Passwort des Datenbank-Benutzers; nur als Swarm-Secret (settings.sh --secret-file).

@@ -53,6 +53,7 @@ services:
       NEWSLETTER_WEBSITE_KEY_FILE: /run/secrets/website_key
       NEWSLETTER_TURNSTILE_SECRET_FILE: /run/secrets/turnstile_secret
       NEWSLETTER_TURNSTILE_VERIFY_URL: ${NEWSLETTER_TURNSTILE_VERIFY_URL:-https://challenges.cloudflare.com/turnstile/v0/siteverify}
+      NEWSLETTER_MAILSERVER_INTERN: ${NEWSLETTER_MAILSERVER_INTERN:-aus}
     secrets:
       - { source: db_password, target: db_password }
       - { source: encryption_key, target: encryption_key }

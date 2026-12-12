@@ -113,6 +113,7 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 | `RUST_LOG` | `info` | Umfang des Protokolls (`warn`, `info`, `debug`); Protokoll geht nach stderr |
 | `NEWSLETTER_WEBSITE_KEY` | leer (aus) | Gemeinsamer Schlüssel mit dem Server der Website (mindestens 32 Zeichen, z. B. `openssl rand -hex 32`); schaltet `/api/website/anmelden` ein, nur zusammen mit `NEWSLETTER_TURNSTILE_SECRET` |
 | `NEWSLETTER_TURNSTILE_SECRET` | leer (aus) | Geheimer Schlüssel des Turnstile-Widgets der Website; das Programm prüft damit jede weitergereichte Anmeldung |
+| `NEWSLETTER_MAILSERVER_INTERN` | `aus` | Nur für Tests mit Mailpit: `an` erlaubt Mailserver-Ziele im eigenen Rechner und in privaten Netzen (sonst lehnt die Verwaltung sie ab) |
 | `NEWSLETTER_TURNSTILE_VERIFY_URL` | `https://challenges.cloudflare.com/turnstile/v0/siteverify` | Prüfadresse von Turnstile (nur für Tests ändern) |
 | `NEWSLETTER_TOPIC` | leer | Worüber der Newsletter informiert, für „Ab jetzt erhalten Sie unseren Newsletter mit …“ auf der Seite nach der Bestätigung und in der Willkommens-Mail; leer: Satz ohne Zusatz (höchstens 200 Zeichen) |
 

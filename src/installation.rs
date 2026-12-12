@@ -42,6 +42,8 @@ pub struct Aenderung {
 #[derive(Debug, Default)]
 pub struct Installation {
     mcp_http: AtomicBool,
+    /// Nur Tests: Mailserver-Ziele im eigenen Rechner und in privaten Netzen erlaubt (Umgebung, nicht Datenbank).
+    interne_ziele: AtomicBool,
     foto_quellen: RwLock<Vec<String>>,
     /// Zusätze zu den automatisch erkannten privaten Netzen.
     zusatz: RwLock<TrustedProxies>,
@@ -52,6 +54,7 @@ impl Installation {
     pub fn neu(mcp_http: bool, foto_quellen: Vec<String>, zusatz: TrustedProxies) -> Arc<Self> {
         Arc::new(Installation {
             mcp_http: AtomicBool::new(mcp_http),
+            interne_ziele: AtomicBool::new(false),
             foto_quellen: RwLock::new(foto_quellen),
             zusatz: RwLock::new(zusatz),
         })
@@ -96,6 +99,15 @@ impl Installation {
                 }
             }
         });
+    }
+
+    /// Schaltet interne Mailserver-Ziele frei (`NEWSLETTER_MAILSERVER_INTERN=an`, nur für Tests).
+    pub fn interne_ziele_erlauben(&self, an: bool) {
+        self.interne_ziele.store(an, Ordering::Relaxed);
+    }
+
+    pub fn interne_ziele(&self) -> bool {
+        self.interne_ziele.load(Ordering::Relaxed)
     }
 
     pub fn mcp_http(&self) -> bool {

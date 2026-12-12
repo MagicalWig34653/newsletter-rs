@@ -208,6 +208,7 @@ async fn run() -> Result<(), Fehler> {
         vec![],
         newsletter::proxy::TrustedProxies::default(),
     );
+    installation.interne_ziele_erlauben(cfg.mailserver_intern);
     if store.schema_aktuell().await? {
         env_uebernehmen(&cfg, &store, &installation).await?;
     } else {
