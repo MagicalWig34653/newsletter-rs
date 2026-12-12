@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 ABBILD=${ABBILD:-newsletter-rs-lokal:abnahme}
-IMG=${ABBILD%:*}
+IMG=ghcr.io/magicalwig34653/newsletter-rs  # fest im Stack; das lokale Abbild wird darunter getaggt
 PROJEKT=newsletter-rs-abnahme
 SESSION=newsletter-rs-bild
 PORT=${PORT:-18080} UI_PORT=${UI_PORT:-18025}
@@ -40,7 +40,7 @@ cp deploy/proxy/* "$P/deploy/proxy/"
 # lokal gebautes Abbild statt ghcr.io, eigene Ports und Projektname
 # Zeilen, die nicht (mehr) in der Vorlage stehen, hängt das Skript an.
 {
-  printf 'NEWSLETTER_IMAGE=%s\nCOMPOSE_PROJECT_NAME=%s\nMAILPIT_UI_PORT=%s\n' "$IMG" "$PROJEKT" "$UI_PORT"
+  printf 'COMPOSE_PROJECT_NAME=%s\nMAILPIT_UI_PORT=%s\n' "$PROJEKT" "$UI_PORT"
   # das lokal gebaute Abbild hat nur die Architektur dieses Rechners (das veröffentlichte hat beide)
   printf 'NEWSLETTER_PLATFORM=linux/%s\n' "$(docker version --format '{{.Server.Arch}}')"
 } >> "$P/.env.example"

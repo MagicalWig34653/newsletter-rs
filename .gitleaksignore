@@ -10,3 +10,5 @@ f9149a99bd057a555c287a665e93e5f52a322ad1:docs/bilder/deploy/setup-swarm-mitschni
 8e67c9cd0e0ceb1fe278324680a7d02e85c9e267:docs/bilder/deploy/setup-compose-mitschnitt.txt:generic-api-key:31
 8e67c9cd0e0ceb1fe278324680a7d02e85c9e267:docs/bilder/deploy/setup-swarm-mitschnitt.txt:generic-api-key:75
 7b576e5d66aad54483ffa61629598f57d50c85b3:docs/bilder/deploy/setup-compose-mitschnitt.txt:generic-api-key:66
+# Erfundener Testschlüssel („0123456789abcdef“ ×2) im Test der festen Werte, kein Geheimnis.
+5029287808321bea24c5af530f4f9812ce08ce0c:src/config.rs:generic-api-key:757

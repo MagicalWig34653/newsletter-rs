@@ -13,6 +13,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
 
 ### Wichtig beim Update
+- Abbild, Repliken, CPU/Speicher, Protokollstufe, Versandversuche, Versandtakt und Turnstile-Prüfadresse sind fest und
+  werden nicht mehr aus `.env` gelesen; entsprechende Zeilen können entfallen. `settings.sh --check` weist darauf hin
+  (Warnung, kein Fehler), `--unset NAME` entfernt sie.
 - `settings.sh` bietet nur noch an, was nach dem ersten Start wirkt. Texte der Anmeldeseite, Farbe, alter
   Postausgang, Adressen, Website-Schlüssel und die Schalter der Seite „Server“ ändert man in der Verwaltung.
 - Mit mehreren Repliken gilt eine Änderung auf der Seite „Server“ ohne Neustart überall (nach höchstens 2 Sekunden).
