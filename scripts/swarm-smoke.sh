@@ -11,7 +11,7 @@
 #   3. Mailserver Mailpit eintragen (sonst in der Verwaltung), dann wie der TLS-Proxy des Servers über den
 #      veröffentlichten Port 38090: Anmeldung bis zur Bestätigungs-Mail in
 #      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Proxy-Netz = ingress)
-#   4. settings.sh --set (Versandversuche, zwei Repliken), update.sh --redeploy: neue Werte kommen an
+#   4. settings.sh --set (ein Wert des Programms), update.sh --redeploy: neue Werte kommen an
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
 #   6. healthcheck.sh, admin.sh und Browser-E2E (erste Person über den Link aus setup.sh, Einladung per Mail in Mailpit
 #      bis zur ersten Anmeldung der eingeladenen Person, Sperre, Test-Mail an chef@example.test)
@@ -190,9 +190,9 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
 log "Website-Anbindung aktiv, ohne Signatur abgewiesen"
 
 log "4. Einstellungen ändern (settings.sh --set) und neu ausrollen (update.sh --redeploy)"
-"$S" --set NEWSLETTER_PASSKEY_RP_ID=newsletter.example.test ||
+"$S" --set NEWSLETTER_MCP_IMPORT_DIR=/tmp ||
   fehler "settings.sh --set scheitert"
-grep -qx 'NEWSLETTER_PASSKEY_RP_ID=newsletter.example.test' "$P/.env" || fehler "neuer Wert nicht in .env"
+grep -qx 'NEWSLETTER_MCP_IMPORT_DIR=/tmp' "$P/.env" || fehler "neuer Wert nicht in .env"
 compgen -G "$P/.env.bak.*" >/dev/null || fehler "settings.sh hat keine Sicherung angelegt"
 "$S" --check || fehler "settings.sh --check meldet Fehler"
 cp "$P/.env" "$TMP/env-vorher"
@@ -201,7 +201,7 @@ cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf von --redeploy hat .en
 "$U" --redeploy --yes || fehler "--redeploy scheitert"
 [[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Repliken nach --redeploy"
 docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
-  grep -qx 'NEWSLETTER_PASSKEY_RP_ID=newsletter.example.test' || fehler "neuer Wert nicht an die App ausgerollt"
+  grep -qx 'NEWSLETTER_MCP_IMPORT_DIR=/tmp' || fehler "neuer Wert nicht an die App ausgerollt"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "--redeploy hat gesichert (ohne Migration nicht nötig)"
 log "Neue Werte laufen (1 Replik, fest)"
 
@@ -219,9 +219,6 @@ h "$APP/ready" >/dev/null || fehler "/ready nach dem Rückweg nicht 200"
 log "Update und Rückweg grün"
 
 log "6. healthcheck.sh, Einladung bis zur ersten Anmeldung und Test-Mail (Browser-E2E), admin.sh"
-# Wieder eine Replik wie im Standard: Sperre nach Fehlversuchen und Drosselung zählen je Prozess.
-"$S" --set NEWSLETTER_REPLICAS=1 || fehler "settings.sh --set scheitert"
-"$U" --redeploy --yes || fehler "--redeploy mit einer Replik scheitert"
 "$P/deploy/swarm/healthcheck.sh" --url "$APP" | tee "$TMP/health.out" || fehler "healthcheck.sh scheitert"
 grep -q "$TAG_A" "$TMP/health.out" || fehler "healthcheck.sh nennt den laufenden Stand nicht"
 LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/setup.out" | head -1)
