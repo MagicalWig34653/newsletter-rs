@@ -87,7 +87,7 @@ echo "== Anmeldung (Passkey) und Test-Mail über den Swarm (Browser-E2E)"
 (unset DOCKER_HOST; playwright_bereit)
 # Den Mailserver trägt sonst die Verwaltung unter „Mailserver“ ein; hier direkt in der Datenbank (Mailpit ohne Anmeldung).
 docker exec "$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)" \
-  mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) VALUES ('Testmailserver', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1)"
+  mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) VALUES ('Testmailserver', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1); INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
 E2E_OHNE_MCP=1 E2E_ZIELE_GESPERRT=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" node "$ROOT/e2e/verwaltung.mjs" >"$TMP/e2e.log" 2>&1 ||
   { cat "$TMP/e2e.log"; exit 1; }
 { echo "Browser-E2E gegen den echten Wegwerf-Swarm ($PUB, Docker $(docker version --format '{{.Server.Version}}')): Passkey einrichten, anmelden, Test-Mail an chef@example.test, Freigabe mit Code"; tail -3 "$TMP/e2e.log"; } > "$OUT/swarm-e2e-anmeldung-testmail.txt"

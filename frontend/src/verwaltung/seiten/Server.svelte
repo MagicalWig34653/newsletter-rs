@@ -8,20 +8,22 @@
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
-  type Daten = { assistent_http: boolean; assistent_adresse: string; foto_quellen: string; proxys: string; adresse: string };
+  type Daten = { assistent_http: boolean; interne_mailserver: boolean; assistent_adresse: string; foto_quellen: string; proxys: string; adresse: string };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
   let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let laeuft = $state(false);
   let assistent = $state(false);
+  let internRelay = $state(false);
   let quellen = $state('');
   let proxys = $state('');
 
-  const geaendert = $derived(!!d && (assistent !== d.assistent_http || quellen.trim() !== d.foto_quellen || proxys.trim() !== d.proxys));
+  const geaendert = $derived(!!d && (assistent !== d.assistent_http || internRelay !== d.interne_mailserver || quellen.trim() !== d.foto_quellen || proxys.trim() !== d.proxys));
 
   function uebernehmen(daten: Daten) {
     d = daten;
     assistent = daten.assistent_http;
+    internRelay = daten.interne_mailserver;
     quellen = daten.foto_quellen;
     proxys = daten.proxys;
   }
@@ -38,6 +40,7 @@
     // Diese Schalter betreffen die Sicherheit der ganzen Installation: erst nach ausdrücklicher Bestätigung.
     const was = [
       assistent !== d.assistent_http ? `Assistenten-Zugang ${assistent ? 'einschalten' : 'ausschalten'}` : '',
+      internRelay !== d.interne_mailserver ? `Mailserver im eigenen Netz ${internRelay ? 'erlauben' : 'wieder sperren'}` : '',
       quellen.trim() !== d.foto_quellen ? 'Foto-Quellen ändern' : '',
       proxys.trim() !== d.proxys ? 'Proxy-Adressen ändern' : '',
     ].filter(Boolean);
@@ -46,6 +49,7 @@
     meldung = null;
     const r = await anfrage<Daten>('POST', 'installation', {
       assistent_http: assistent,
+      interne_mailserver: internRelay,
       foto_quellen: quellen.trim(),
       proxys: proxys.trim(),
       bestaetigt: true,
@@ -74,6 +78,17 @@
       <label class="flex items-start gap-3 text-sm">
         <input type="checkbox" class="mt-0.5 size-4 shrink-0" bind:checked={assistent} />
         <span><strong>Öffentlichen Zugang einschalten</strong><span class="block break-all text-muted-foreground">Adresse für den Assistenten: {d.assistent_adresse}</span></span>
+      </label>
+    </section>
+
+    <section class="grid gap-3 rounded-xl border p-5" aria-labelledby="relay-titel">
+      <div>
+        <h2 id="relay-titel" class="text-base">Mailserver im eigenen Netz</h2>
+        <p class="m-0 text-sm text-muted-foreground">Normalerweise nimmt das Programm nur Mailserver mit öffentlicher Adresse an. So kann kein Benutzer das Programm dazu bringen, Dienste im Haus anzusprechen. Läuft Ihr Relay im eigenen Netz (z. B. ein Postfix im selben Docker-Netz), erlauben Sie das hier.</p>
+      </div>
+      <label class="flex items-start gap-3 text-sm">
+        <input type="checkbox" class="mt-0.5 size-4 shrink-0" bind:checked={internRelay} />
+        <span><strong>Mailserver mit privater Adresse erlauben</strong><span class="block text-muted-foreground">Gilt für alle Mailserver dieser Installation, auch für schon gespeicherte. Ist es aus, gehen Mails über einen solchen Mailserver nicht hinaus.</span></span>
       </label>
     </section>
 

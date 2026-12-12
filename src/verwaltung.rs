@@ -2672,6 +2672,7 @@ fn installation_antwort(a: &App) -> Value {
         "assistent_adresse": format!("{}/mcp", a.o.public_url),
         "foto_quellen": i.foto_quellen().join(", "),
         "proxys": i.proxys_zusatz_text(),
+        "interne_mailserver": i.interne_ziele_freigegeben(),
         "adresse": a.o.public_url,
     })
 }
@@ -2816,7 +2817,13 @@ async fn mailserver_aendern(
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     bestaetigt!(a, s, "Sie ändern die Zugangsdaten eines Mailservers.");
     let b: crate::mailserver::Eingabe = koerper!(body);
-    if let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
+    // Ein schon gespeichertes Ziel bleibt bearbeitbar (Bezeichnung, Absender, Grenzen), solange Server und Port
+    // bleiben; ein anderes Ziel wird geprüft.
+    let unveraendert = match a.o.store.fuer(s.mandant).mailserver(id).await {
+        Ok(alt) => alt.host.eq_ignore_ascii_case(b.host.trim()) && u32::from(alt.port) == b.port,
+        Err(e) => return mailserver_fehler("Mailserver ändern", e),
+    };
+    if !unveraendert && let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
         return mailserver_fehler("Mailserver ändern", e);
     }
     match a

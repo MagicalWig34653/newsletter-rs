@@ -470,6 +470,8 @@ impl App {
             .env("SMTP_TLS", "none")
             .env("SMTP_FROM", "newsletter@example.test")
             .env("RUST_LOG", "warn")
+            // Wie der Server im E2E-Bau: Mailpit liegt auf 127.0.0.1.
+            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1326,6 +1328,7 @@ impl App {
             .env("SMTP_TLS", "none")
             .env("SMTP_FROM", "newsletter@example.test")
             .env("RUST_LOG", "warn")
+            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
             .envs(extra.iter().copied())
             .arg("mcp")
             .stdin(Stdio::piped())
@@ -3006,6 +3009,7 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
             .env("SMTP_FROM", "newsletter@example.test")
             .env("NEWSLETTER_WEBSITE_KEY", "x".repeat(40))
             .env("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheimnis")
+            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
             .env("RUST_LOG", "warn");
         c
     };
@@ -4453,10 +4457,12 @@ async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
     assert_eq!(schluessel.entschluesseln(&neu).unwrap(), "neues-passwort");
 }
 
-/// Beim Versand benutzt das Programm das gespeicherte Passwort für die Anmeldung am Mailserver; ohne
-/// gespeichertes Passwort (nach Zielwechsel) meldet es sich gar nicht erst an.
+/// Die Test-Mail des Mailservers (nicht der Kampagnenversand; der ist in
+/// `ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel` und `tests/ziel_bindung.rs`
+/// abgedeckt) meldet sich mit dem gespeicherten Passwort am Mailserver an; ohne gespeichertes Passwort
+/// (nach Zielwechsel) meldet sie sich gar nicht erst an.
 #[tokio::test]
-async fn ms_gespeichertes_passwort_wird_beim_versand_benutzt() {
+async fn ms_gespeichertes_passwort_wird_von_der_test_mail_benutzt() {
     use base64::Engine;
     let (addr, log) = smtp_ohne_starttls().await;
     let (host, port) = addr.rsplit_once(':').unwrap();
@@ -4516,6 +4522,134 @@ async fn ms_gespeichertes_passwort_wird_beim_versand_benutzt() {
             .any(|z| z.to_ascii_uppercase().starts_with("AUTH")),
         "Anmeldung ohne Passwort"
     );
+}
+
+/// Ein schon gespeicherter interner Mailserver (etwa aus der Übernahme der Umgebung) bleibt bearbeitbar, solange
+/// Server und Port bleiben; ein anderes internes Ziel lehnt die Verwaltung weiter ab.
+#[tokio::test]
+async fn ms_gespeicherter_interner_mailserver_bleibt_bearbeitbar() {
+    let app = start_with(None, None, &[("NEWSLETTER_MAILSERVER_INTERN", "aus")]).await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let m = l["mailserver"][0].clone();
+    let id = m["id"].as_u64().unwrap();
+    let mut e = json!({
+        "bezeichnung": "Umbenannt", "host": m["host"], "port": m["port"], "tls": m["tls"],
+        "benutzer": "", "passwort": null, "absender_name": m["absender_name"],
+        "absender_adresse": m["absender_adresse"], "antwort_an": "",
+        "pro_minute": 7, "pro_stunde": 70, "pro_tag": 700, "standard": true,
+    });
+    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e.clone()).await;
+    assert_eq!(
+        s, 200,
+        "gleiches internes Ziel, nur Bezeichnung und Grenzen: {a}"
+    );
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(l["mailserver"][0]["bezeichnung"], "Umbenannt", "{l}");
+    assert_eq!(l["mailserver"][0]["pro_minute"], 7, "{l}");
+    // Anderer Server oder anderer Port: wieder geprüft.
+    e["host"] = json!("10.1.2.3");
+    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e.clone()).await;
+    assert_eq!(s, 422, "{a}");
+    e["host"] = m["host"].clone();
+    e["port"] = json!(2525);
+    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e).await;
+    assert_eq!(s, 422, "{a}");
+}
+
+/// Der Betreiber gibt interne Ziele unter „Server“ frei (nur Superadmin, gilt sofort, ohne Neustart). Solange das
+/// nicht geschehen ist, geht auch über einen schon gespeicherten internen Mailserver nichts hinaus: weder die
+/// Test-Mail eines Newsletters noch die des Mailservers.
+#[tokio::test]
+async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() {
+    let app = start_with(None, None, &[("NEWSLETTER_MAILSERVER_INTERN", "aus")]).await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let ms = l["mailserver"][0]["id"].as_u64().unwrap();
+    let id = app.newsletter(&format!("Sperre {}", unique("n")));
+
+    // Gesperrt: keine Mail, auch nicht über das schon gespeicherte Ziel.
+    let vorher = app.mail_anzahl(&w.email).await;
+    let (s, t) = app
+        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .await;
+    assert_eq!(s, 409, "{t}");
+    assert!(
+        t["fehler"].as_str().unwrap().contains("privaten Netz"),
+        "{t}"
+    );
+    let (s, t) = app
+        .v_post(&w, &format!("mailserver/{ms}/test"), json!({}))
+        .await;
+    assert_eq!(s, 422, "{t}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(app.mail_anzahl(&w.email).await, vorher);
+
+    // Ohne Recht „Server“ (kein Superadmin) lässt sich der Schalter nicht umlegen. (Der erste Benutzer
+    // einer leeren Installation wird Superadmin; hier ausdrücklich zurückgenommen.)
+    sqlx::query("UPDATE users SET superadmin = 0 WHERE email = ?")
+        .bind(&w.email)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let (s, r) = app
+        .v_post(
+            &w,
+            "installation",
+            json!({"interne_mailserver": true, "bestaetigt": true}),
+        )
+        .await;
+    assert_eq!(s, 403, "{r}");
+
+    sqlx::query("UPDATE users SET superadmin = 1 WHERE email = ?")
+        .bind(&w.email)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let (s, r) = app.v_get(&w, "installation").await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["interne_mailserver"], false, "{r}");
+    let (s, r) = app
+        .v_post(
+            &w,
+            "installation",
+            json!({"interne_mailserver": true, "bestaetigt": true}),
+        )
+        .await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["interne_mailserver"], true, "{r}");
+
+    // Freigegeben: Anlegen, Test-Mail des Mailservers und Test-Mail des Newsletters gehen.
+    let (s, a) = app
+        .v_post(
+            &w,
+            "mailserver",
+            app.ms_eingabe("Relay", "relay@example.test", false),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let (s, t) = app
+        .v_post(&w, &format!("mailserver/{ms}/test"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{t}");
+    let (s, t) = app
+        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{t}");
+
+    // Wieder aus: gilt sofort auch für den Versand.
+    let (s, r) = app
+        .v_post(
+            &w,
+            "installation",
+            json!({"interne_mailserver": false, "bestaetigt": true}),
+        )
+        .await;
+    assert_eq!(s, 200, "{r}");
+    let (s, t) = app
+        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .await;
+    assert_eq!(s, 409, "{t}");
 }
 
 /// Wie die Stacks (leer durchgereichte Übernahmewerte, sonst nichts aus den Inhalten): Das Protokoll warnt weder

@@ -180,6 +180,37 @@ for (const [modus, geraet] of alle) {
   await bild(p, 'standard-gewechselt', modus, geraet);
   await p.getByRole('button', { name: 'Praxis-Postfach zum Standard machen' }).click();
   await p.getByText('„Praxis-Postfach“ ist jetzt der Standard.').waitFor();
+
+  // Ziel geändert (hier: anderer Benutzer): das gespeicherte Passwort gilt nur für das alte Ziel. Die Maske sagt
+  // „bitte neu eingeben“ (nicht „Leer lassen“, kein „gespeichert“ im Feld), Speichern ohne Passwort bleibt aus.
+  await p.getByRole('button', { name: 'Altes Postfach bearbeiten' }).click();
+  await p.getByRole('dialog').waitFor();
+  await p.getByLabel('Benutzername').fill('alt-neu@example.test');
+  const kasten = p.locator('[data-slot="dialog-content"]');
+  await kasten.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await p.getByText('Das gespeicherte Passwort gilt nur für das bisherige Ziel; bitte geben Sie es neu ein.').waitFor();
+  if (await p.getByRole('dialog').getByText('Leer lassen, um es zu behalten.').count()) throw new Error('„Leer lassen“ trotz geändertem Ziel');
+  await bild(p, 'ziel-geaendert', modus, geraet, false);
+  await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+  await p.getByRole('dialog').getByRole('alert').filter({ hasText: 'Bitte geben Sie das Passwort neu ein' }).waitFor();
+  await kasten.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await bild(p, 'ziel-fehler', modus, geraet, false);
+  // Mit neuem Passwort geht es durch; die Karte nennt Benutzer und „Passwort gespeichert“.
+  await p.getByLabel('Passwort', { exact: true }).fill('nur-ein-anderes-beispiel');
+  await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+  await p.getByRole('dialog').waitFor({ state: 'detached' });
+  await p.getByText('„Altes Postfach“ ist gespeichert.').waitFor();
+  await p.getByText('alt-neu@example.test, Passwort gespeichert').waitFor();
+  await bild(p, 'ziel-erfolg', modus, geraet);
+  // Zurück auf den alten Stand für die nächsten Bilder.
+  await p.getByRole('button', { name: 'Altes Postfach bearbeiten' }).click();
+  await p.getByRole('dialog').waitFor();
+  await p.getByLabel('Benutzername').fill('alt@example.test');
+  await p.getByLabel('Passwort', { exact: true }).fill('nur-ein-beispiel');
+  await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+  await p.getByRole('dialog').waitFor({ state: 'detached' });
+  await p.getByText('alt@example.test, Passwort gespeichert').waitFor();
+
   await geh(p, `/versaende/${entwurf.id}`, 'Neues aus dem Förderverein');
   await p.getByLabel('Versenden über').waitFor();
   await p.getByLabel('Versenden über').scrollIntoViewIfNeeded();
@@ -202,6 +233,27 @@ for (const [modus, geraet] of alle) {
   await geh(p, '/mailserver', 'Mailserver');
   await p.getByText('Passwort fehlt – bitte über „Bearbeiten“ eintragen.').waitFor();
   await bild(p, 'passwort-fehlt', modus, geraet);
+  await p.context().close();
+}
+
+// Der Betreiber (Superadmin) gibt Mailserver im eigenen Netz auf der Seite „Server“ frei.
+for (const [modus, geraet] of alle) {
+  const p = await kontext(modus, geraet, zustand);
+  await geh(p, '/server', 'Server');
+  const schalter = p.getByLabel('Mailserver mit privater Adresse erlauben');
+  await schalter.waitFor();
+  if (await schalter.isChecked()) throw new Error('Schalter schon an');
+  await schalter.scrollIntoViewIfNeeded();
+  await bild(p, 'server-schalter-aus', modus, geraet);
+  await schalter.check();
+  p.once('dialog', (dlg) => void dlg.accept());
+  await p.getByRole('button', { name: 'Speichern' }).click();
+  await p.getByText('Gespeichert. Die Änderung gilt sofort').waitFor();
+  await bild(p, 'server-schalter-an', modus, geraet);
+  await schalter.uncheck();
+  p.once('dialog', (dlg) => void dlg.accept());
+  await p.getByRole('button', { name: 'Speichern' }).click();
+  await p.getByText('Gespeichert. Die Änderung gilt sofort').waitFor();
   await p.context().close();
 }
 

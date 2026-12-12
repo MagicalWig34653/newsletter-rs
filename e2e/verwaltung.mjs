@@ -33,6 +33,26 @@ const ZIELE_GESPERRT = !!process.env.E2E_ZIELE_GESPERRT;
 const sqlAusfuehren = (sql) =>
   execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', sql]);
 
+/** Stellt auf der Seite „Server“ den Schalter „Mailserver im eigenen Netz“ ein (mit Rückfrage) und prüft ihn nach dem Neuladen. */
+async function internSchalter(p, an) {
+  await nav(p, 'Server');
+  await h1(p, 'Server');
+  const box = p.getByLabel('Mailserver mit privater Adresse erlauben');
+  if ((await box.isChecked()) === an) return;
+  await box.setChecked(an);
+  let frage = '';
+  p.once('dialog', (d) => {
+    frage = d.message();
+    void d.accept();
+  });
+  await p.getByRole('button', { name: 'Speichern' }).click();
+  await p.getByText('Gespeichert. Die Änderung gilt sofort').waitFor();
+  assert.ok(frage.includes(an ? 'Mailserver im eigenen Netz erlauben' : 'Mailserver im eigenen Netz wieder sperren'), `Rückfrage fehlt: ${frage}`);
+  await p.reload();
+  await h1(p, 'Server');
+  assert.equal(await p.getByLabel('Mailserver mit privater Adresse erlauben').isChecked(), an, 'Schalter nach Neuladen');
+}
+
 const browser = await chromium.launch();
 const fehler = [];
 const CHEF = 'chef@example.test';
@@ -613,6 +633,13 @@ await p.getByText('Standard', { exact: true }).first().waitFor();
 // Löschen des einzigen (Standard-)Mailservers ist gesperrt.
 assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} löschen` }).isDisabled(), 'Standard löschbar');
 
+// Im ausgelieferten Abbild gibt der Betreiber Mailserver im eigenen Netz vorab frei (Mailpit liegt dort); hier zuerst
+// wieder sperren, damit die Ablehnung geprüft wird.
+if (ZIELE_GESPERRT) {
+  await internSchalter(p, false);
+  await nav(p, 'Mailserver');
+  await h1(p, 'Mailserver');
+}
 await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
 let msDlg = p.getByRole('dialog');
 // Der Dialog ist länger als der Bildschirm: „Anlegen“ bleibt trotzdem ohne Scrollen sichtbar (Desktop und Handy).
@@ -648,6 +675,27 @@ if (ZIELE_GESPERRT) {
   await p.getByText('liegt im eigenen oder in einem privaten Netz').first().waitFor();
   const msMail = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test"`)}`)).json();
   assert.equal(msMail.messages?.length ?? 0, 0, 'Test-Mail an ein internes Ziel verschickt');
+  // Der Betreiber gibt es frei (Seite „Server“): sofort geht der Mailserver im eigenen Netz, anlegen und senden.
+  await internSchalter(p, true);
+  await nav(p, 'Mailserver');
+  await h1(p, 'Mailserver');
+  await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
+  msDlg = p.getByRole('dialog');
+  await msDlg.getByLabel('Bezeichnung').fill('Freigabe');
+  await msDlg.getByLabel('Name', { exact: true }).fill('Freigabe am Beispielweg');
+  await msDlg.getByLabel('E-Mail-Adresse').fill('freigabe@example.test');
+  await msDlg.getByLabel('Server-Adresse').fill(msHost);
+  await msDlg.getByLabel('Port').fill(String(msPort));
+  await msDlg.getByLabel('Verschlüsselung').selectOption('none');
+  await msDlg.getByRole('button', { name: 'Anlegen' }).click();
+  await msDlg.waitFor({ state: 'hidden' });
+  await p.getByRole('button', { name: 'Test-Mail über Freigabe an mich schicken' }).click();
+  await p.getByText('Die Test-Mail über „Freigabe“ ist an').waitFor();
+  const frei = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"freigabe@example.test"`)}`)).json();
+  assert.ok(frei.messages?.length >= 1, 'Test-Mail nach der Freigabe nicht in Mailpit');
+  await p.getByRole('button', { name: 'Freigabe löschen' }).click();
+  await p.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+  await p.getByRole('button', { name: 'Freigabe löschen' }).waitFor({ state: 'detached' });
 } else {
   await p.getByText('Die Test-Mail über „Verein“ ist an').waitFor();
   const msMail = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test"`)}`)).json();
@@ -727,6 +775,53 @@ await msDlg.getByLabel('Verschlüsselung').selectOption('none');
 await msDlg.getByRole('button', { name: 'Speichern' }).click();
 await msDlg.waitFor({ state: 'hidden' });
 }
+
+// Gespeichertes Passwort und geändertes Ziel (läuft in beiden Betriebsarten: der Host bleibt unverändert, also
+// bleibt auch ein gespeicherter interner Mailserver bearbeitbar). Erst mit Anmeldung speichern ...
+const msListeLesen = () => p.evaluate(async () => (await (await fetch('/verwaltung/api/mailserver')).json()).mailserver);
+await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
+msDlg = p.getByRole('dialog');
+await msDlg.getByLabel('Verschlüsselung').selectOption('required');
+await msDlg.getByLabel('Benutzername').fill('verein');
+await msDlg.getByLabel('Passwort').fill(`geheim-${tag}`);
+await msDlg.getByRole('button', { name: 'Speichern' }).click();
+await msDlg.waitFor({ state: 'hidden' });
+await p.getByText('verein, Passwort gespeichert').waitFor();
+// ... dann den Benutzer ändern: die Maske sagt „bitte neu eingeben“ statt „leer lassen“, kein Platzhalter „gespeichert“.
+await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
+msDlg = p.getByRole('dialog');
+await msDlg.getByText('Leer lassen, um es zu behalten.').waitFor();
+assert.match((await msDlg.getByLabel('Passwort').getAttribute('placeholder')) ?? '', /gespeichert/, 'Platzhalter bei unverändertem Ziel');
+await msDlg.getByLabel('Benutzername').fill('verein-neu');
+await msDlg.getByText('Das gespeicherte Passwort gilt nur für das bisherige Ziel; bitte geben Sie es neu ein.').waitFor();
+assert.equal(await msDlg.getByText('Leer lassen, um es zu behalten.').count(), 0, '„Leer lassen“ trotz geändertem Ziel');
+assert.equal((await msDlg.getByLabel('Passwort').getAttribute('placeholder')) ?? '', '', 'Platzhalter „gespeichert“ trotz geändertem Ziel');
+// Ohne neues Passwort wird nichts gespeichert; der Dialog sagt warum und springt ins Passwortfeld.
+await msDlg.getByRole('button', { name: 'Speichern' }).click();
+await msDlg.getByRole('alert').filter({ hasText: 'Bitte geben Sie das Passwort neu ein' }).waitFor();
+assert.equal(await p.evaluate(() => document.activeElement?.id), 'ms-passwort', 'Fokus nicht im Passwortfeld');
+{
+  const v = (await msListeLesen()).find((m) => m.bezeichnung === 'Verein');
+  assert.equal(v.benutzer, 'verein', 'Benutzer trotz Sperre geändert');
+  assert.equal(v.passwort_status, 'gespeichert');
+}
+// Zurück auf das alte Ziel: der Hinweis geht wieder, das Passwort bleibt.
+await msDlg.getByLabel('Benutzername').fill('verein');
+await msDlg.getByText('Leer lassen, um es zu behalten.').waitFor();
+// Mit neuem Passwort geht es durch, und die Karte zeigt es richtig an.
+await msDlg.getByLabel('Benutzername').fill('verein-neu');
+await msDlg.getByLabel('Passwort').fill(`neu-${tag}`);
+await msDlg.getByRole('button', { name: 'Speichern' }).click();
+await msDlg.waitFor({ state: 'hidden' });
+await p.getByText('„Verein“ ist gespeichert.').waitFor();
+await p.getByText('verein-neu, Passwort gespeichert').waitFor();
+// Wieder ohne Anmeldung (Mailpit braucht keine), damit die nächsten Schritte senden können.
+await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
+msDlg = p.getByRole('dialog');
+await msDlg.getByLabel('Benutzername').fill('');
+await msDlg.getByLabel('Verschlüsselung').selectOption('none');
+await msDlg.getByRole('button', { name: 'Speichern' }).click();
+await msDlg.waitFor({ state: 'hidden' });
 
 // Newsletter wählt den Mailserver; die Test-Mail kommt vom gewählten Absender.
 await nav(p, 'Versände');
@@ -1053,6 +1148,11 @@ await p.getByText('Gespeichert. Die Änderung gilt sofort').waitFor();
 await p.reload();
 await h1(p, 'Server');
 assert.equal(await p.getByLabel('Erlaubte Quellen').inputValue(), 'https://chat.example.test');
+
+// Mailserver im eigenen Netz: Stand wie vorbereitet (Abbild: frei, E2E-Bau: gesperrt), Umschalten gilt sofort.
+assert.equal(await p.getByLabel('Mailserver mit privater Adresse erlauben').isChecked(), ZIELE_GESPERRT, 'Ausgangsstand des Schalters');
+await internSchalter(p, !ZIELE_GESPERRT);
+await internSchalter(p, ZIELE_GESPERRT);
 
 // Abmelden.
 await p.getByRole('button', { name: 'Abmelden', exact: true }).click();

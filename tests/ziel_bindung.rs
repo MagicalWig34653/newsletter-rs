@@ -1,0 +1,188 @@
+//! Das Ziel eines Mailservers wird beim Versand geprüft und die geprüfte Adresse für die Verbindung benutzt
+//! (kein zweites Auflösen: DNS-Rebinding). Ohne Datenbank, mit einer Attrappe als SMTP-Server und einem
+//! Auflöser, der frei erfundene Antworten gibt.
+
+use chrono::NaiveDateTime;
+use newsletter::config::SmtpTls;
+use newsletter::installation::Installation;
+use newsletter::mailer::{Aufloeser, Mail, Mailer, SendError, SmtpMailer};
+use newsletter::mailserver::Mailserver;
+use newsletter::proxy::TrustedProxies;
+use newsletter::schluessel::Schluessel;
+use newsletter::versand::Limits;
+use std::net::IpAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const SCHLUESSEL: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+
+/// Minimaler SMTP-Server ohne TLS; hält die Zeilen fest, die Clients schicken.
+async fn smtp_attrappe() -> (u16, Arc<Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let log = Arc::new(Mutex::new(Vec::<String>::new()));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let log2 = log.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((s, _)) = l.accept().await else { return };
+            let log = log2.clone();
+            log.lock().unwrap().push("VERBINDUNG".into());
+            tokio::spawn(async move {
+                let (r, mut w) = s.into_split();
+                let mut r = BufReader::new(r).lines();
+                let _ = w.write_all(b"220 test ESMTP\r\n").await;
+                let mut daten = false;
+                while let Ok(Some(line)) = r.next_line().await {
+                    log.lock().unwrap().push(line.clone());
+                    if daten {
+                        if line == "." {
+                            daten = false;
+                            let _ = w.write_all(b"250 angenommen\r\n").await;
+                        }
+                        continue;
+                    }
+                    let cmd = line.to_ascii_uppercase();
+                    let antwort: &[u8] = if cmd.starts_with("EHLO") {
+                        b"250-test\r\n250 OK\r\n"
+                    } else if cmd.starts_with("DATA") {
+                        daten = true;
+                        b"354 los\r\n"
+                    } else if cmd.starts_with("QUIT") {
+                        let _ = w.write_all(b"221 tschuess\r\n").await;
+                        return;
+                    } else {
+                        b"250 ok\r\n"
+                    };
+                    if w.write_all(antwort).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    (port, log)
+}
+
+fn mailserver(host: &str, port: u16) -> Mailserver {
+    Mailserver {
+        id: 1,
+        mandant_id: 1,
+        bezeichnung: "Prüfung".into(),
+        host: host.into(),
+        port,
+        tls: SmtpTls::None,
+        benutzer: String::new(),
+        passwort: None,
+        absender_name: "Beispielpraxis".into(),
+        absender_adresse: "newsletter@example.test".into(),
+        antwort_an: String::new(),
+        grenzen: Limits {
+            per_minute: 0,
+            per_hour: 0,
+            per_day: 0,
+        },
+        standard: true,
+        updated_at: NaiveDateTime::default(),
+    }
+}
+
+fn mail() -> Mail {
+    Mail {
+        to: "leser@example.test".into(),
+        subject: "Prüfung".into(),
+        body: "Guten Tag".into(),
+        headers: vec![],
+        html: None,
+    }
+}
+
+fn mailer(intern_erlaubt: bool, aufloeser: Aufloeser) -> SmtpMailer {
+    let i = Installation::neu(false, vec![], TrustedProxies::default());
+    i.interne_ziele_erlauben(intern_erlaubt);
+    SmtpMailer::new(Schluessel::aus_text(SCHLUESSEL).unwrap(), i).mit_aufloeser(aufloeser)
+}
+
+/// Der Name wird einmal aufgelöst; die Verbindung geht an genau diese Adresse (der Name selbst ist im
+/// System-DNS nicht auflösbar, ein zweites Auflösen durch die Verbindung würde scheitern).
+#[tokio::test]
+async fn verbindung_geht_an_die_einmal_aufgeloeste_adresse() {
+    let (port, log) = smtp_attrappe().await;
+    let aufrufe = Arc::new(AtomicUsize::new(0));
+    let zaehler = aufrufe.clone();
+    let m = mailer(
+        true,
+        Arc::new(move |_, _| {
+            zaehler.fetch_add(1, Ordering::SeqCst);
+            vec!["127.0.0.1".parse::<IpAddr>().unwrap()]
+        }),
+    );
+    m.send(&mailserver("relay.example.test", port), mail())
+        .await
+        .expect("Mail geht an die aufgelöste Adresse");
+    assert_eq!(aufrufe.load(Ordering::SeqCst), 1, "genau einmal aufgelöst");
+    assert!(
+        log.lock().unwrap().iter().any(|z| z.starts_with("RCPT")),
+        "{:?}",
+        log.lock().unwrap()
+    );
+}
+
+/// Ohne Freigabe geht nichts an interne Ziele: weder an eine Adresse noch an einen Namen, der dorthin zeigt.
+/// Die Sperre ist vorübergehend, damit der Versand nach der Freigabe weiterläuft.
+#[tokio::test]
+async fn versand_lehnt_interne_ziele_ohne_freigabe_ab() {
+    let (port, log) = smtp_attrappe().await;
+    let m = mailer(
+        false,
+        Arc::new(|_, _| vec!["127.0.0.1".parse::<IpAddr>().unwrap()]),
+    );
+    for host in ["relay.example.test", "127.0.0.1"] {
+        let e = m
+            .send(&mailserver(host, port), mail())
+            .await
+            .expect_err("gesperrt");
+        let SendError::Temporary(t) = e else {
+            panic!("vorübergehend erwartet: {e:?}");
+        };
+        assert!(t.contains("privaten Netz"), "{host}: {t}");
+    }
+    assert!(log.lock().unwrap().is_empty(), "es gab eine Verbindung");
+}
+
+/// DNS-Rebinding: Der Name zeigt bei der Prüfung auf eine öffentliche Adresse und bei einer zweiten Auflösung
+/// auf den eigenen Rechner. Die Verbindung darf nicht neu auflösen.
+#[tokio::test]
+async fn zweite_aufloesung_wuerde_nach_innen_zeigen() {
+    let (port, log) = smtp_attrappe().await;
+    let aufrufe = Arc::new(AtomicUsize::new(0));
+    let zaehler = aufrufe.clone();
+    let m = mailer(
+        false,
+        Arc::new(move |_, _| {
+            let ip = if zaehler.fetch_add(1, Ordering::SeqCst) == 0 {
+                "192.0.2.25" // Dokumentationsnetz: öffentlich, aber nicht erreichbar
+            } else {
+                "127.0.0.1"
+            };
+            vec![ip.parse::<IpAddr>().unwrap()]
+        }),
+    );
+    // Die Verbindung zur öffentlichen Adresse bleibt hängen oder scheitert; sie darf nie bei der Attrappe landen.
+    let _ = tokio::time::timeout(
+        Duration::from_secs(2),
+        m.send(&mailserver("rebinding.example.test", port), mail()),
+    )
+    .await;
+    assert_eq!(
+        aufrufe.load(Ordering::SeqCst),
+        1,
+        "es wurde zweimal aufgelöst"
+    );
+    assert!(
+        log.lock().unwrap().is_empty(),
+        "Verbindung zur inneren Adresse: {:?}",
+        log.lock().unwrap()
+    );
+}

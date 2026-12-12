@@ -15,6 +15,7 @@ use std::sync::{Arc, RwLock};
 const MCP_HTTP: &str = "mcp_http";
 const FOTO_QUELLEN: &str = "foto_quellen";
 const PROXYS: &str = "proxys_zusatz";
+const INTERNE_MAILSERVER: &str = "interne_mailserver";
 const UEBERNOMMEN: &str = "env_uebernommen";
 /// Abstand, in dem jede Replik die Einstellungen neu liest.
 const NACHLESEN: std::time::Duration = std::time::Duration::from_secs(2);
@@ -36,14 +37,19 @@ pub struct Aenderung {
     pub mcp_http: Option<bool>,
     pub foto_quellen: Option<String>,
     pub proxys: Option<String>,
+    /// In der Oberfläche „Mailserver im eigenen Netz“: erlaubt Mailserver-Ziele im eigenen Rechner und in privaten
+    /// Netzen (eigenes Relay des Betreibers).
+    pub interne_mailserver: Option<bool>,
 }
 
 /// Stand der Einstellungen im Speicher des laufenden Prozesses.
 #[derive(Debug, Default)]
 pub struct Installation {
     mcp_http: AtomicBool,
-    /// Nur Tests: Mailserver-Ziele im eigenen Rechner und in privaten Netzen erlaubt (Umgebung, nicht Datenbank).
+    /// Freigabe des Betreibers (Seite „Server“): Mailserver-Ziele im eigenen Rechner und in privaten Netzen.
     interne_ziele: AtomicBool,
+    /// Testhaken des E2E-Baus (`NEWSLETTER_MAILSERVER_INTERN`), unabhängig von der Datenbank.
+    interne_ziele_test: AtomicBool,
     foto_quellen: RwLock<Vec<String>>,
     /// Zusätze zu den automatisch erkannten privaten Netzen.
     zusatz: RwLock<TrustedProxies>,
@@ -55,6 +61,7 @@ impl Installation {
         Arc::new(Installation {
             mcp_http: AtomicBool::new(mcp_http),
             interne_ziele: AtomicBool::new(false),
+            interne_ziele_test: AtomicBool::new(false),
             foto_quellen: RwLock::new(foto_quellen),
             zusatz: RwLock::new(zusatz),
         })
@@ -77,6 +84,8 @@ impl Installation {
         let zusatz = TrustedProxies::parse(wert(PROXYS).unwrap_or("")).unwrap_or_default();
         self.mcp_http
             .store(wert(MCP_HTTP) == Some("an"), Ordering::Relaxed);
+        self.interne_ziele
+            .store(wert(INTERNE_MAILSERVER) == Some("an"), Ordering::Relaxed);
         *self.foto_quellen.write().expect("Sperre") = quellen;
         *self.zusatz.write().expect("Sperre") = zusatz;
         Ok(())
@@ -101,12 +110,19 @@ impl Installation {
         });
     }
 
-    /// Schaltet interne Mailserver-Ziele frei (`NEWSLETTER_MAILSERVER_INTERN=an`, nur für Tests).
+    /// Testhaken: schaltet interne Mailserver-Ziele frei (`NEWSLETTER_MAILSERVER_INTERN=an`, nur im E2E-Bau).
     pub fn interne_ziele_erlauben(&self, an: bool) {
-        self.interne_ziele.store(an, Ordering::Relaxed);
+        self.interne_ziele_test.store(an, Ordering::Relaxed);
     }
 
+    /// Sind Mailserver-Ziele im eigenen Rechner und in privaten Netzen erlaubt? Nur nach Freigabe des Betreibers.
     pub fn interne_ziele(&self) -> bool {
+        self.interne_ziele.load(Ordering::Relaxed)
+            || self.interne_ziele_test.load(Ordering::Relaxed)
+    }
+
+    /// Die Freigabe des Betreibers allein (ohne Testhaken), wie sie die Seite „Server“ zeigt.
+    pub fn interne_ziele_freigegeben(&self) -> bool {
         self.interne_ziele.load(Ordering::Relaxed)
     }
 
@@ -168,6 +184,13 @@ impl Installation {
             schreiben.push((MCP_HTTP, if an { "an" } else { "aus" }.to_string()));
             geaendert.push("Assistenten-Zugang");
         }
+        if let Some(an) = a.interne_mailserver {
+            schreiben.push((
+                INTERNE_MAILSERVER,
+                if an { "an" } else { "aus" }.to_string(),
+            ));
+            geaendert.push("Mailserver im eigenen Netz");
+        }
         if let Some(q) = &quellen {
             schreiben.push((FOTO_QUELLEN, q.join(", ")));
             geaendert.push("Foto-Quellen");
@@ -210,6 +233,9 @@ impl Installation {
         tx.commit().await.map_err(db)?;
         if let Some(an) = a.mcp_http {
             self.mcp_http.store(an, Ordering::Relaxed);
+        }
+        if let Some(an) = a.interne_mailserver {
+            self.interne_ziele.store(an, Ordering::Relaxed);
         }
         if let Some(q) = quellen {
             *self.foto_quellen.write().expect("Sperre") = q;

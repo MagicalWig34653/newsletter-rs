@@ -568,3 +568,29 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Grund:** Kein Schalter in der Verwaltung und keiner im Betrieb, damit ihn kein Kunden-Verwalter und kein
   versehentlich gesetzter Wert umlegen kann. Das Übernehmen aus `SMTP_*` beim ersten Start bleibt davon unberührt
   (Betreiber-Angabe, kein Kunden-Eingriff).
+
+## 2026-12-12 – Mailserver im eigenen Netz: Freigabe durch den Betreiber, Ziel an die Verbindung gebunden (Karte D69E9A58, Nachbesserung)
+
+- **Entscheidung (ersetzt „kein Schalter im Betrieb“ vom selben Tag):** Der Betreiber (Superadmin) gibt auf der Seite
+  „Server“ den Schalter „Mailserver im eigenen Netz“ frei (`interne_mailserver` in `einstellungen`, gilt sofort, mit
+  Rückfrage, wirkt auf alle Repliken nach höchstens 2 Sekunden). Er gilt für die ganze Installation. Ohne Freigabe nimmt
+  das Programm nur öffentliche Ziele. Kunden-Verwalter ohne Superadmin-Recht sehen und ändern ihn nicht.
+- **Grund:** Ein Relay im Haus (Postfix im selben Docker-Netz) ist ein üblicher Betrieb; ohne Weg dorthin wäre die
+  Sperre für den Betreiber eine Sackgasse. Die Entscheidung liegt beim Betreiber, nicht bei einem Kunden.
+- **Entscheidung:** Das Ziel wird bei jedem Versand geprüft, nicht nur beim Einrichten (Kampagnen-Versand, Test-Mail
+  und alle Bestätigungs-Mails). Der Name wird einmal aufgelöst, die Prüfung gilt dieser Adresse, und die Verbindung
+  geht an genau diese Adresse (das Zertifikat wird weiter für den Namen geprüft). Damit hilft „erst öffentlich, dann
+  intern“ per DNS (Rebinding) nicht. Gesperrter Versand ist ein vorübergehender Fehler (`Temporary`): nichts geht raus,
+  der Newsletter bleibt stehen, nach der Freigabe läuft er weiter.
+- **Entscheidung:** Ein schon gespeicherter Mailserver im eigenen Netz bleibt bearbeitbar, solange Server und Port
+  gleich bleiben (Bezeichnung, Absender, Grenzen, Benutzer). Ein neues oder geändertes Ziel wird geprüft.
+- **Entscheidung:** Weitere gesperrte Bereiche: IPv6 NAT64 `64:ff9b::/96`, 6to4 `2002::/16` und IPv4-kompatibel
+  `::a.b.c.d` mit der eingebetteten IPv4-Adresse, Site-Local `fec0::/10`.
+- **Entscheidung:** Die Maske „Mailserver“ verlangt das Passwort neu, sobald Server, Port, Benutzer oder
+  Verschlüsselung („keine“) geändert werden: Hinweis „bitte neu eingeben“ statt „Leer lassen“, kein Platzhalter
+  „gespeichert“, Speichern ohne Passwort bleibt aus. Fehlt es danach doch, meldet die Maske eine Warnung statt „ist
+  gespeichert“ in Grün.
+- **Folge beim Update:** Wer einen Mailserver im eigenen Netz benutzt (auch einen, der beim ersten Start aus
+  `SMTP_*` übernommen wurde), muss den Schalter nach dem Update einmal einschalten; bis dahin geht über ihn nichts
+  hinaus (Versand bleibt stehen, die Verwaltung sagt warum). Der Testhaken `NEWSLETTER_MAILSERVER_INTERN` bleibt
+  nur im E2E-Bau und ändert daran nichts.

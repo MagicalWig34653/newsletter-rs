@@ -56,7 +56,7 @@
   let liste = $state<Mailserver[] | null>(null);
   let fehler = $state<string | null>(null);
   /** Rückmeldung; mit `bei` steht sie an der Karte dieses Mailservers, sonst über der Liste. */
-  let meldung = $state<{ art: 'ok' | 'fehler'; text: string; bei?: number } | null>(null);
+  let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string; bei?: number } | null>(null);
   let laeuft = $state(false);
   let testLaeuft = $state<number | null>(null);
 
@@ -123,14 +123,27 @@
       formFehler = 'Das gespeicherte Passwort lässt sich nicht lesen. Bitte geben Sie es neu ein.';
       return;
     }
+    if (passwortNeuNoetig) {
+      laeuft = false;
+      formFehler = 'Sie haben das Ziel geändert (Server, Port, Benutzer oder Verschlüsselung). Bitte geben Sie das Passwort neu ein; das bisherige gilt nur für das alte Ziel.';
+      document.getElementById('ms-passwort')?.focus();
+      return;
+    }
     const r = bearbeitet
       ? await anfrage('POST', `mailserver/${bearbeitet.id}`, daten)
       : await anfrage('POST', 'mailserver', daten);
     laeuft = false;
     if (r.status === 200) {
       offen = false;
-      meldung = { art: 'ok', text: bearbeitet ? `„${f.bezeichnung.trim()}“ ist gespeichert.` : `„${f.bezeichnung.trim()}“ ist angelegt. Schicken Sie am besten gleich eine Test-Mail.` };
+      const name = f.bezeichnung.trim();
+      const neuId = bearbeitet ? bearbeitet.id : (r.daten as { id?: number } | null)?.id;
+      const altId = bearbeitet?.id;
       await laden();
+      // Kein Erfolgssignal, wenn danach doch etwas fehlt (Passwort weg, weil das Ziel gewechselt hat).
+      const jetzt = (liste ?? []).find((m) => m.id === (altId ?? neuId));
+      meldung = jetzt?.passwort_fehlt
+        ? { art: 'warnung', text: `„${name}“ ist gespeichert, aber das Passwort fehlt: Bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.` }
+        : { art: 'ok', text: bearbeitet ? `„${name}“ ist gespeichert.` : `„${name}“ ist angelegt. Schicken Sie am besten gleich eine Test-Mail.` };
     } else formFehler = r.fehler;
   }
 
@@ -175,9 +188,27 @@
     return null;
   }
 
+  /**
+   * Das gespeicherte Passwort gilt nur für das Ziel, für das es eingegeben wurde (wie im Programm: Server ohne
+   * Groß-/Kleinschreibung, Port, Benutzer, und keine Verschlüsselung statt einer vorhandenen). Ändert sich eines
+   * davon, geht es beim Speichern verloren und muss neu eingegeben werden.
+   */
+  const zielGeaendert = $derived(
+    !!bearbeitet &&
+      bearbeitet.passwort_status === 'gespeichert' &&
+      f.benutzer.trim() !== '' &&
+      (f.host.trim().toLowerCase() !== bearbeitet.host.toLowerCase() ||
+        ganz(f.port) !== bearbeitet.port ||
+        f.benutzer.trim() !== bearbeitet.benutzer ||
+        (bearbeitet.tls !== 'none' && f.tls === 'none')),
+  );
+  const passwortNeuNoetig = $derived(zielGeaendert && f.passwort === '');
+
   /** Hinweis unter dem Passwortfeld; passt zum Stand an der Karte (gespeichert, fehlt, nicht lesbar). */
   const passwortHinweis = $derived(
-    bearbeitet?.passwort_status === 'gespeichert'
+    zielGeaendert
+      ? 'Sie haben Server, Port, Benutzer oder Verschlüsselung geändert. Das gespeicherte Passwort gilt nur für das bisherige Ziel; bitte geben Sie es neu ein.'
+      : bearbeitet?.passwort_status === 'gespeichert'
       ? 'Ist gespeichert und wird nie angezeigt. Leer lassen, um es zu behalten.'
       : bearbeitet?.passwort_status === 'nicht lesbar'
         ? 'Das gespeicherte Passwort lässt sich nicht lesen. Bitte geben Sie es neu ein.'
@@ -295,7 +326,7 @@
           <Input id="ms-benutzer" autocomplete="off" bind:value={f.benutzer} aria-describedby="ms-benutzer-hinweis" />
         </Feld>
         <Feld id="ms-passwort" titel="Passwort" hinweis={passwortHinweis}>
-          <Input id="ms-passwort" type="password" autocomplete="new-password" placeholder={bearbeitet?.passwort_status === 'gespeichert' ? '••••••••  gespeichert' : ''} bind:value={f.passwort} aria-describedby="ms-passwort-hinweis" />
+          <Input id="ms-passwort" type="password" autocomplete="new-password" placeholder={bearbeitet?.passwort_status === 'gespeichert' && !zielGeaendert ? '••••••••  gespeichert' : ''} bind:value={f.passwort} aria-describedby="ms-passwort-hinweis" aria-invalid={passwortNeuNoetig && formFehler ? 'true' : undefined} />
         </Feld>
       </fieldset>
       <fieldset class="m-0 grid gap-2 border-0 p-0">

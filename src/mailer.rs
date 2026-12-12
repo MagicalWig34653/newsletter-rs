@@ -231,41 +231,59 @@ pub fn build(
     .map_err(|e| format!("Mail bauen: {e}"))
 }
 
+/// Ersetzt in Tests das System-DNS: Name und Port, Antwort sind die Adressen.
+pub type Aufloeser = std::sync::Arc<crate::mailserver::AufloeserFn>;
+
+type Verbindung = (
+    chrono::NaiveDateTime,
+    std::net::IpAddr,
+    lettre::AsyncSmtpTransport<lettre::Tokio1Executor>,
+);
+
 /// Versand über die Mailserver aus der Datenbank. TLS je Mailserver: STARTTLS als Pflicht, implizites TLS oder
-/// ausdrücklich Klartext; Anmeldung, wenn ein Benutzer gesetzt ist. Die Verbindung je Mailserver wird
-/// wiederverwendet, bis der Datensatz sich ändert.
+/// ausdrücklich Klartext; Anmeldung, wenn ein Benutzer gesetzt ist. Vor jedem Versand wird das Ziel einmal aufgelöst
+/// und geprüft (interne Ziele nur nach Freigabe des Betreibers); die Verbindung geht an genau diese Adresse, das
+/// Zertifikat wird weiter für den Namen geprüft. Die Verbindung je Mailserver wird wiederverwendet, solange Datensatz
+/// und Adresse gleich bleiben.
 pub struct SmtpMailer {
     schluessel: Schluessel,
-    #[allow(clippy::type_complexity)]
-    cache: std::sync::Mutex<
-        std::collections::HashMap<
-            u64,
-            (
-                chrono::NaiveDateTime,
-                lettre::AsyncSmtpTransport<lettre::Tokio1Executor>,
-            ),
-        >,
-    >,
+    installation: std::sync::Arc<crate::installation::Installation>,
+    aufloeser: Option<Aufloeser>,
+    cache: std::sync::Mutex<std::collections::HashMap<u64, Verbindung>>,
 }
 
 impl SmtpMailer {
-    pub fn new(schluessel: Schluessel) -> Self {
+    pub fn new(
+        schluessel: Schluessel,
+        installation: std::sync::Arc<crate::installation::Installation>,
+    ) -> Self {
         SmtpMailer {
             schluessel,
+            installation,
+            aufloeser: None,
             cache: Default::default(),
         }
+    }
+
+    /// Nur für Tests: eigene Auflösung statt System-DNS.
+    pub fn mit_aufloeser(mut self, a: Aufloeser) -> Self {
+        self.aufloeser = Some(a);
+        self
     }
 
     fn transport(
         &self,
         ms: &Mailserver,
+        ip: std::net::IpAddr,
     ) -> Result<lettre::AsyncSmtpTransport<lettre::Tokio1Executor>, String> {
         use lettre::transport::smtp::client::{Tls, TlsParameters};
-        if let Some((stand, t)) = self.cache.lock().expect("Cache").get(&ms.id)
+        if let Some((stand, alt, t)) = self.cache.lock().expect("Cache").get(&ms.id)
             && *stand == ms.updated_at
+            && *alt == ip
         {
             return Ok(t.clone());
         }
+        // Das Zertifikat gilt dem Namen des Mailservers, die Verbindung geht an die geprüfte Adresse.
         let params = || TlsParameters::new(ms.host.clone()).map_err(|e| format!("TLS: {e}"));
         let tls = match ms.tls {
             SmtpTls::Required => Tls::Required(params()?),
@@ -273,7 +291,7 @@ impl SmtpMailer {
             SmtpTls::None => Tls::None,
         };
         let mut b =
-            lettre::AsyncSmtpTransport::<lettre::Tokio1Executor>::builder_dangerous(&ms.host)
+            lettre::AsyncSmtpTransport::<lettre::Tokio1Executor>::builder_dangerous(ip.to_string())
                 .port(ms.port)
                 .tls(tls)
                 .timeout(Some(std::time::Duration::from_secs(30)));
@@ -299,7 +317,7 @@ impl SmtpMailer {
         self.cache
             .lock()
             .expect("Cache")
-            .insert(ms.id, (ms.updated_at, t.clone()));
+            .insert(ms.id, (ms.updated_at, ip, t.clone()));
         Ok(t)
     }
 }
@@ -310,9 +328,18 @@ impl Mailer for SmtpMailer {
         use lettre::AsyncTransport;
         let (from, antwort) = absender(ms).map_err(SendError::Permanent)?;
         let msg = build(&from, antwort.as_ref(), &mail).map_err(SendError::Permanent)?;
-        // Ohne lesbares Passwort: vorübergehend, damit der Versand nach dem Eintragen weiterläuft.
+        // Gesperrte Ziele und fehlende Passwörter sind vorübergehend, damit der Versand nach der Freigabe bzw. dem
+        // Eintragen weiterläuft.
+        let ip = crate::mailserver::ziel_aufloesen(
+            &ms.host,
+            ms.port,
+            self.installation.interne_ziele(),
+            self.aufloeser.as_deref(),
+        )
+        .await
+        .map_err(|e| SendError::Temporary(format!("SMTP: {e}")))?[0];
         let transport = self
-            .transport(ms)
+            .transport(ms, ip)
             .map_err(|e| SendError::Temporary(format!("SMTP: {e}")))?;
         transport.send(msg).await.map(|_| ()).map_err(|e| {
             // 5xx: endgültig; 4xx, Verbindungs- und sonstige Fehler: vorübergehend.
