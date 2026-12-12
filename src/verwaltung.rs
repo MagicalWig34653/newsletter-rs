@@ -2790,6 +2790,9 @@ async fn mailserver_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     bestaetigt!(a, s, "Sie legen einen Mailserver an.");
     let b: crate::mailserver::Eingabe = koerper!(body);
+    if let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
+        return mailserver_fehler("Mailserver anlegen", e);
+    }
     match a
         .o
         .store
@@ -2813,6 +2816,9 @@ async fn mailserver_aendern(
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     bestaetigt!(a, s, "Sie ändern die Zugangsdaten eines Mailservers.");
     let b: crate::mailserver::Eingabe = koerper!(body);
+    if let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
+        return mailserver_fehler("Mailserver ändern", e);
+    }
     match a
         .o
         .store
@@ -2873,6 +2879,10 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         Ok(m) => m,
         Err(e) => return store_fehler("Mailserver lesen", e),
     };
+    // Auch ein schon gespeichertes Ziel wird vor dem Verbinden geprüft (Stand vor dieser Prüfung, geänderter Name).
+    if let Err(e) = a.o.ziel_pruefen(&m.host, m.port.into()).await {
+        return mailserver_fehler("Test-Mail", e);
+    }
     let an = s.benutzer.email.clone();
     match a
         .o

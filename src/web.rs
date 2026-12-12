@@ -46,6 +46,13 @@ pub struct Options {
     pub turnstile_url: String,
 }
 
+impl Options {
+    /// Prüft das Ziel eines Mailservers (siehe [`crate::mailserver::ziel_pruefen`]).
+    pub async fn ziel_pruefen(&self, host: &str, port: u32) -> Result<(), StoreError> {
+        crate::mailserver::ziel_pruefen(host, port, self.installation.interne_ziele()).await
+    }
+}
+
 /// Inhaltsrichtlinie: nur eigene Skripte, Stile und Abrufe; keine fremden Quellen.
 pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
                        connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";

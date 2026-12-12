@@ -138,6 +138,70 @@ impl std::fmt::Debug for Eingabe {
     }
 }
 
+/// Liegt die Adresse im eigenen Rechner oder in einem nicht öffentlichen Netz?
+fn ist_intern(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(a) => {
+            let o = a.octets();
+            a.is_loopback()
+                || a.is_private()
+                || a.is_link_local()
+                || a.is_unspecified()
+                || a.is_broadcast()
+                || a.is_multicast()
+                || (o[0] == 100 && (64..128).contains(&o[1]))
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                || o[0] == 0
+        }
+        IpAddr::V6(a) => {
+            if let Some(v4) = a.to_ipv4_mapped() {
+                return ist_intern(IpAddr::V4(v4));
+            }
+            let s = a.segments();
+            a.is_loopback()
+                || a.is_unspecified()
+                || a.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// Prüft das Ziel eines Mailservers: Ohne ausdrücklichen Testschalter (`NEWSLETTER_MAILSERVER_INTERN=an`) sind
+/// Adressen im eigenen Rechner, in privaten und in Link-Local-Netzen nicht erlaubt, auch nicht über einen Namen,
+/// der dorthin auflöst. Sonst ließe sich über die Test-Mail das Netz des Betreibers abtasten.
+pub async fn ziel_pruefen(host: &str, port: u32, intern_erlaubt: bool) -> Result<(), StoreError> {
+    if intern_erlaubt {
+        return Ok(());
+    }
+    let host = host.trim();
+    let Ok(port) = u16::try_from(port) else {
+        return Ok(()); // die übrigen Prüfungen lehnen den Port ab
+    };
+    let roh = host.trim_start_matches('[').trim_end_matches(']');
+    let adressen: Vec<std::net::IpAddr> = match roh.parse::<std::net::IpAddr>() {
+        Ok(ip) => vec![ip],
+        Err(_) if roh.is_empty() => return Ok(()),
+        Err(_) => tokio::net::lookup_host((roh, port))
+            .await
+            .map(|a| a.map(|s| s.ip()).collect())
+            .unwrap_or_default(),
+    };
+    if adressen.is_empty() {
+        return Err(ungueltig(
+            "Die Adresse des Mailservers lässt sich nicht finden. Bitte den Namen prüfen.",
+        ));
+    }
+    if adressen.into_iter().any(ist_intern) {
+        return Err(ungueltig(
+            "Die Adresse des Mailservers liegt im eigenen oder in einem privaten Netz. Bitte die öffentliche \
+             Adresse des Mailservers eingeben, zum Beispiel smtp.example.org.",
+        ));
+    }
+    Ok(())
+}
+
 /// Höchstwert einer Versandgrenze.
 const MAX_GRENZE: u32 = 1_000_000;
 
@@ -396,19 +460,26 @@ impl Store {
         s: &Schluessel,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
-        let (e, _) = e.pruefen()?;
+        let (e, tls) = e.pruefen()?;
         let alt = self.mailserver(id).await?;
         if alt.standard && !e.standard {
             return Err(ungueltig(
                 "Dieser Mailserver ist der Standard. Bitte zuerst einen anderen zum Standard machen.",
             ));
         }
+        // Ein gespeichertes Passwort gilt nur für das Ziel, für das es eingegeben wurde: Wechselt Server, Port
+        // oder Benutzer (oder fällt die Verschlüsselung weg), muss es neu eingegeben werden.
+        let ziel_gleich = alt.host.eq_ignore_ascii_case(&e.host)
+            && u32::from(alt.port) == e.port
+            && alt.benutzer == e.benutzer
+            && !(alt.tls != SmtpTls::None && tls == SmtpTls::None);
         let passwort = if e.benutzer.is_empty() {
             None
         } else {
             match e.passwort.as_deref().filter(|p| !p.is_empty()) {
                 Some(p) => Some(s.verschluesseln(p)),
-                None => alt.passwort.clone(),
+                None if ziel_gleich => alt.passwort.clone(),
+                None => None,
             }
         };
         let mut tx = self.pool().begin().await?;

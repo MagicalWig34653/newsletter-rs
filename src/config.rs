@@ -73,6 +73,9 @@ pub struct Config {
     pub website: Option<crate::website::Zugang>,
     /// Wo Turnstile-Antworten geprüft werden (`NEWSLETTER_TURNSTILE_VERIFY_URL`, für Tests).
     pub turnstile_url: String,
+    /// Erlaubt Mailserver-Ziele im eigenen Rechner und in privaten Netzen (`NEWSLETTER_MAILSERVER_INTERN=an`).
+    /// Testhaken: nur der E2E-Bau (Feature `e2e`) liest ihn; im ausgelieferten Programm ist er immer aus.
+    pub mailserver_intern: bool,
     /// Nur während eines Schlüsselwechsels: der bisherige Schlüssel (`NEWSLETTER_ENCRYPTION_KEY_OLD`).
     pub schluessel_alt: Option<crate::schluessel::Schluessel>,
 }
@@ -298,6 +301,15 @@ impl Config {
                 ));
             }
         }
+        let mailserver_intern = match fest("NEWSLETTER_MAILSERVER_INTERN", "aus").trim() {
+            "an" => true,
+            "aus" => false,
+            v => {
+                return Err(format!(
+                    "NEWSLETTER_MAILSERVER_INTERN ungültig (erwartet an oder aus): {v:?}"
+                ));
+            }
+        };
         let migrate_on_start = match val("NEWSLETTER_MIGRATE_ON_START", "an").trim() {
             "an" => true,
             "aus" => false,
@@ -378,6 +390,7 @@ impl Config {
             env_mailserver,
             sending,
             mcp_http,
+            mailserver_intern,
             migrate_on_start,
             passkey,
             website,

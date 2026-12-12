@@ -113,6 +113,7 @@ const NICHT_FUER_DEN_EINSATZ: &[&str] = &[
     "NEWSLETTER_SEND_MAX_ATTEMPTS",
     "NEWSLETTER_SEND_POLL_MS",
     "NEWSLETTER_TURNSTILE_VERIFY_URL",
+    "NEWSLETTER_MAILSERVER_INTERN",
 ];
 
 #[test]
@@ -275,6 +276,7 @@ fn stacks_haben_interne_stellschrauben_fest() {
         "NEWSLETTER_SEND_MAX_ATTEMPTS",
         "NEWSLETTER_SEND_POLL_MS",
         "NEWSLETTER_TURNSTILE_VERIFY_URL",
+        "NEWSLETTER_MAILSERVER_INTERN",
         "NEWSLETTER_IMAGE",
     ];
     for datei in ["deploy/compose/compose.yaml", "deploy/swarm/stack.yaml"] {
