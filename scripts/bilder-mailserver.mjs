@@ -118,6 +118,41 @@ if (PHASE === 'unlesbar') {
   process.exit(0);
 }
 
+// Dritte Phase (Dienst ohne Freigabe für Mailserver im eigenen Netz): Ablehnung eines internen Ziels, dazu ein
+// Newsletter, der auf die Freigabe wartet (Versandseite und Übersicht). Der Newsletter ist schon freigegeben
+// (scripts/bilder-mailserver.sh, Umgebungsvariable VERSAND).
+if (PHASE === 'gesperrt') {
+  for (const [modus, geraet] of alle) {
+    const p = await kontext(modus, geraet, zustand);
+    await geh(p, '/mailserver', 'Mailserver');
+    await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
+    await p.getByRole('dialog').waitFor();
+    await p.locator('#ms-bezeichnung').fill('Relay im Haus');
+    await p.locator('#ms-host').fill('10.0.0.25');
+    await p.locator('#ms-port').fill('25');
+    await p.getByLabel('Verschlüsselung').selectOption('none');
+    await p.locator('#ms-absender-name').fill('Praxis am Beispielweg');
+    await p.locator('#ms-absender-adresse').fill('relay@example.test');
+    await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
+    await p.getByRole('dialog').getByRole('alert').filter({ hasText: 'privaten Netz' }).waitFor();
+    await p.getByRole('dialog').getByRole('alert').filter({ hasText: '„Server“' }).waitFor();
+    await p.locator('[data-slot="dialog-content"]').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await bild(p, 'ziel-abgelehnt', modus, geraet, false);
+    await p.keyboard.press('Escape');
+    await p.getByRole('dialog').waitFor({ state: 'detached' });
+
+    await geh(p, `/versaende/${process.env.VERSAND}`, 'Wartet');
+    await p.getByText('Der Versand wartet, bis der Betreiber').first().waitFor();
+    await bild(p, 'versand-wartet', modus, geraet);
+    await geh(p, '', 'Übersicht');
+    await p.getByText(/Versand „Wartet auf die Freigabe“: /).first().waitFor();
+    await bild(p, 'uebersicht-wartet', modus, geraet);
+    await p.context().close();
+  }
+  await browser.close();
+  process.exit(0);
+}
+
 // 1) Noch kein Mailserver.
 for (const [modus, geraet] of alle) {
   const p = await kontext(modus, geraet, zustand);
@@ -132,7 +167,7 @@ const [host, port] = [SMTP_ADDR.replace(/:\d+$/, ''), Number(SMTP_ADDR.replace(/
 const eingabe = (e) => ({ tls: 'none', benutzer: '', passwort: null, antwort_an: '', pro_minute: 10, pro_stunde: 60, pro_tag: 500, standard: false, ...e });
 await post('mailserver', eingabe({ bezeichnung: 'Praxis-Postfach', host, port, absender_name: 'Praxis am Beispielweg', absender_adresse: 'newsletter@example.test', antwort_an: 'empfang@example.test', standard: true }));
 await post('mailserver', eingabe({
-  bezeichnung: 'Altes Postfach', host: '127.0.0.1', port: 1, tls: 'required', benutzer: 'alt@example.test', passwort: 'nur-ein-beispiel',
+  bezeichnung: 'Altes Postfach', host: 'smtp.example.test', port: 587, tls: 'required', benutzer: 'alt@example.test', passwort: 'nur-ein-beispiel',
   absender_name: 'Förderverein Beispielweg', absender_adresse: 'verein@example.test', pro_minute: 5, pro_stunde: 30, pro_tag: 200,
 }));
 // Paula (Adresspflege) hat das Recht nicht.

@@ -17,7 +17,7 @@
 
   type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; getestet: boolean; mailserver: MsKurz | null };
   type MsKurz = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
-  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[] };
+  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[]; wartet: string | null };
   type Daten = { versand: V; bericht: Bericht; hinweis: string | null; empfaenger_bei_freigabe: number };
 
   let d = $state<Daten | null>(null);
@@ -229,6 +229,7 @@
         <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
           <div class="h-full rounded-full bg-brand transition-[width]" style:width="{Math.round(fortschritt * 100)}%"></div>
         </div>
+        {#if d.bericht.wartet}<div class="mt-4"><Meldung art="warnung">{d.bericht.wartet}</Meldung></div>{/if}
         <dl class="m-0 mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
           <div><dt class="text-xs text-muted-foreground">Gesamt</dt><dd class="m-0 text-xl font-semibold">{zahl(d.bericht.total)}</dd></div>
           <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="m-0 text-xl font-semibold">{zahl(d.bericht.sent)}</dd></div>

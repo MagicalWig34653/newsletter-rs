@@ -2,7 +2,8 @@
 # Screenshots der Mailserver-Seite nach docs/bilder/mailserver/ (hell/dunkel, 1280 und 390 Pixel breit):
 # leer, Liste, Bearbeiten (oben und unten), Test-Mail ok und fehlgeschlagen, Löschen-Rückfrage, Standard gewechselt,
 # ohne Recht, Wahl im Newsletter, Passwort fehlt, Passwort nicht lesbar (Neustart mit anderem Schlüssel), Ziel geändert
-# (Passwort neu verlangen, Fehler, Erfolg) und der Schalter „Mailserver im eigenen Netz“ auf der Seite „Server“.
+# (Passwort neu verlangen, Fehler, Erfolg), der Schalter „Mailserver im eigenen Netz“ auf der Seite „Server“, die
+# Ablehnung eines internen Ziels und ein Newsletter, der auf die Freigabe wartet (Versandseite, Übersicht).
 # Startet das Programm ohne Übernahme aus der Umgebung (leere Liste), mit eigener MariaDB und eigenem Mailpit
 # (nur Testdaten unter example.test) und räumt danach nur diese Container ab. make bilder-mailserver baut vorher die Oberfläche.
 set -euo pipefail
@@ -36,6 +37,29 @@ echo "Screenshots nach $OUT …"
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK \
   node "$ROOT/scripts/bilder-mailserver.mjs" || { tail -40 "$TMP/app.log"; exit 1; }
 
+# Dienst ohne Freigabe für Mailserver im eigenen Netz (wie nach dem Update): ein freigegebener Newsletter wartet,
+# und ein internes Ziel wird abgelehnt. Die Befehlszeile hat den Testhaken (Freigabe über die Test-Mail wie im
+# Betrieb), der Dienst nicht.
+kill "$APP_PID"; wait "$APP_PID" 2>/dev/null || true
+APP_INTERN=aus app_start "$ROOT/target/debug/newsletter" "$TMP/app-gesperrt.log"
+echo "Guten Tag,
+
+der Förderverein lädt zum Sommerfest ein." >"$TMP/text.txt"
+VERSAND=$(app_befehl "$ROOT/target/debug/newsletter" campaign create --subject "Wartet auf die Freigabe" --text "$TMP/text.txt" | grep -Eo '[0-9]+' | head -1)
+app_befehl "$ROOT/target/debug/newsletter" campaign test "$VERSAND" pruefer@example.test >/dev/null
+CODE=""
+for _ in $(seq 1 100); do
+  ID=$(curl -fs "$E2E_MAILPIT_API/api/v1/search?query=to%3A%22pruefer%40example.test%22" | grep -Eo '"ID":"[^"]+"' | head -1 | cut -d'"' -f4 || true)
+  [[ -n "$ID" ]] && CODE=$(curl -fs "$E2E_MAILPIT_API/api/v1/message/$ID" | grep -Eo 'Freigabe-Code: [0-9]+' | grep -Eo '[0-9]+' | head -1 || true)
+  [[ -n "$CODE" ]] && break
+  sleep 0.1
+done
+[[ -n "$CODE" ]] || { echo "Freigabe-Code fehlt" >&2; exit 1; }
+app_befehl "$ROOT/target/debug/newsletter" campaign approve "$VERSAND" "$CODE" >/dev/null
+VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef3@example.test --name "Clara Chef")
+PHASE=gesperrt VERSAND=$VERSAND BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK \
+  node "$ROOT/scripts/bilder-mailserver.mjs" || { tail -40 "$TMP/app-gesperrt.log"; exit 1; }
+
 # Neustart mit einem anderen Schlüssel: die gespeicherten Passwörter lassen sich nicht mehr lesen.
 kill "$APP_PID"; wait "$APP_PID" 2>/dev/null || true
 TEST_SCHLUESSEL=$(printf '%s' 'fedcba9876543210fedcba9876543210' | base64)
@@ -48,7 +72,7 @@ PHASE=unlesbar BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR 
 fehlt=0
 for n in leer liste bearbeiten bearbeiten-unten test-erfolg test-fehler loeschen-rueckfrage standard-gewechselt \
   ohne-recht newsletter-wahl passwort-fehlt passwort-unlesbar passwort-unlesbar-bearbeiten ziel-geaendert ziel-fehler \
-  ziel-erfolg server-schalter-aus server-schalter-an; do
+  ziel-erfolg server-schalter-aus server-schalter-an ziel-abgelehnt versand-wartet uebersicht-wartet; do
   for modus in hell dunkel; do
     for f in "$OUT/mailserver-$n-$modus.png" "$OUT/mailserver-$n-$modus-handy.png"; do
       [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }

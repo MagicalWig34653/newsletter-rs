@@ -23,12 +23,17 @@ pub struct Mail {
 pub enum SendError {
     Temporary(String),
     Permanent(String),
+    /// Der Versand kann erst weiter, wenn jemand etwas ändert (Ziel freigeben, Passwort eintragen). Er wartet dann
+    /// ohne Obergrenze und ohne einen Versuch zu verbrauchen; der Text nennt den Grund und den Weg.
+    Wartet(String),
 }
 
 impl std::fmt::Display for SendError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SendError::Temporary(e) | SendError::Permanent(e) => f.write_str(e),
+            SendError::Temporary(e) | SendError::Permanent(e) | SendError::Wartet(e) => {
+                f.write_str(e)
+            }
         }
     }
 }
@@ -328,16 +333,33 @@ impl Mailer for SmtpMailer {
         use lettre::AsyncTransport;
         let (from, antwort) = absender(ms).map_err(SendError::Permanent)?;
         let msg = build(&from, antwort.as_ref(), &mail).map_err(SendError::Permanent)?;
-        // Gesperrte Ziele und fehlende Passwörter sind vorübergehend, damit der Versand nach der Freigabe bzw. dem
-        // Eintragen weiterläuft.
-        let ip = crate::mailserver::ziel_aufloesen(
+        // Gesperrte Ziele und fehlende Passwörter lassen den Versand warten (kein Fehlversuch), damit er nach der
+        // Freigabe bzw. dem Eintragen von selbst weiterläuft.
+        if !ms.benutzer.is_empty() && ms.passwort.is_none() {
+            return Err(SendError::Wartet(format!(
+                "Das Passwort für den Mailserver „{}“ fehlt. Der Versand wartet, bis es unter „Mailserver“ \
+                 eingetragen ist, und läuft danach von selbst weiter.",
+                ms.bezeichnung
+            )));
+        }
+        let ip = match crate::mailserver::ziel_aufloesen(
             &ms.host,
             ms.port,
             self.installation.interne_ziele(),
             self.aufloeser.as_deref(),
         )
         .await
-        .map_err(|e| SendError::Temporary(format!("SMTP: {e}")))?[0];
+        {
+            Ok(adressen) => adressen[0],
+            Err(crate::mailserver::ZielFehler::Intern) => {
+                return Err(SendError::Wartet(format!(
+                    "Der Mailserver „{}“ liegt im eigenen oder in einem privaten Netz. Der Versand wartet, bis der \
+                     Betreiber das unter „Server“ freigibt, und läuft danach von selbst weiter.",
+                    ms.bezeichnung
+                )));
+            }
+            Err(e) => return Err(SendError::Temporary(format!("SMTP: {e}"))),
+        };
         let transport = self
             .transport(ms, ip)
             .map_err(|e| SendError::Temporary(format!("SMTP: {e}")))?;

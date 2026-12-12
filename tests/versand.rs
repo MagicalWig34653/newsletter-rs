@@ -956,3 +956,50 @@ async fn grenzen_gelten_je_mailserver() {
     assert_eq!(z[&standard].minute, 1);
     assert_eq!(z[&zweiter].minute, 2);
 }
+
+/// Ein Versand, der auf den Betreiber (gesperrtes Ziel) oder die Verwalterin (Passwort) wartet, verbraucht keine
+/// Versuche und scheitert nie endgültig; nach der Freigabe läuft er von selbst weiter.
+#[tokio::test]
+async fn wartender_versand_bleibt_stehen_und_laeuft_nach_der_freigabe_weiter() {
+    let st = frisch().await;
+    kontakt(&st, "a@example.test", "subscribed").await;
+    kontakt(&st, "b@example.test", "subscribed").await;
+    let id = neuer_newsletter(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    let m = MemMailer::default();
+    *m.antwort.lock().unwrap() = Some(|_| {
+        Err(SendError::Wartet(
+            "Wartet: Der Mailserver liegt im privaten Netz.".into(),
+        ))
+    });
+    let mut s = settings();
+    s.max_attempts = 4;
+    // Weit länger als die 36 Minuten, nach denen vier Versuche aufgebraucht wären.
+    let mut t = t0();
+    for _ in 0..40 {
+        assert_eq!(versand::run_once(&st, &m, &s, t).await.unwrap(), 0);
+        t += Duration::minutes(5);
+    }
+    assert_eq!(
+        status_der_sendungen(&st, id).await,
+        vec!["pending", "pending"]
+    );
+    let versuche: Vec<u32> =
+        sqlx::query_scalar("SELECT attempts FROM deliveries WHERE campaign_id = ?")
+            .bind(id)
+            .fetch_all(st.pool())
+            .await
+            .unwrap();
+    assert_eq!(versuche, vec![0, 0], "Warten verbraucht keine Versuche");
+    let r = st.report(id).await.unwrap();
+    assert!(r.failed.is_empty());
+    assert_eq!(r.pending, 2);
+    assert!(r.wartet.as_deref().unwrap_or("").contains("privaten Netz"));
+    assert_ne!(st.campaign(id).await.unwrap().status, "done");
+    // Freigabe: der Mailer lässt wieder durch, derselbe Versand läuft zu Ende.
+    *m.antwort.lock().unwrap() = None;
+    assert_eq!(versand::run_once(&st, &m, &s, t).await.unwrap(), 2);
+    assert_eq!(m.an(), vec!["a@example.test", "b@example.test"]);
+    assert_eq!(st.campaign(id).await.unwrap().status, "done");
+    assert!(st.report(id).await.unwrap().wartet.is_none());
+}

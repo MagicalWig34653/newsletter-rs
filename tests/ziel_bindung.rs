@@ -130,7 +130,7 @@ async fn verbindung_geht_an_die_einmal_aufgeloeste_adresse() {
 }
 
 /// Ohne Freigabe geht nichts an interne Ziele: weder an eine Adresse noch an einen Namen, der dorthin zeigt.
-/// Die Sperre ist vorübergehend, damit der Versand nach der Freigabe weiterläuft.
+/// Die Sperre ist ein Warten (kein Fehlversuch), damit der Versand nach der Freigabe von selbst weiterläuft.
 #[tokio::test]
 async fn versand_lehnt_interne_ziele_ohne_freigabe_ab() {
     let (port, log) = smtp_attrappe().await;
@@ -143,11 +143,31 @@ async fn versand_lehnt_interne_ziele_ohne_freigabe_ab() {
             .send(&mailserver(host, port), mail())
             .await
             .expect_err("gesperrt");
-        let SendError::Temporary(t) = e else {
-            panic!("vorübergehend erwartet: {e:?}");
+        let SendError::Wartet(t) = e else {
+            panic!("Warten erwartet: {e:?}");
         };
         assert!(t.contains("privaten Netz"), "{host}: {t}");
+        assert!(t.contains("„Server“"), "{host}: der Weg fehlt: {t}");
+        assert!(t.contains("„Prüfung“"), "{host}: der Mailserver fehlt: {t}");
     }
+    assert!(log.lock().unwrap().is_empty(), "es gab eine Verbindung");
+}
+
+/// Ein fehlendes Passwort ist ebenfalls ein Warten: nach dem Eintragen läuft der Versand weiter.
+#[tokio::test]
+async fn fehlendes_passwort_laesst_den_versand_warten() {
+    let (port, log) = smtp_attrappe().await;
+    let m = mailer(
+        false,
+        Arc::new(|_, _| vec!["192.0.2.25".parse::<IpAddr>().unwrap()]),
+    );
+    let mut ms = mailserver("relay.example.test", port);
+    ms.benutzer = "versand".into();
+    let e = m.send(&ms, mail()).await.expect_err("Passwort fehlt");
+    let SendError::Wartet(t) = e else {
+        panic!("Warten erwartet: {e:?}");
+    };
+    assert!(t.contains("Passwort"), "{t}");
     assert!(log.lock().unwrap().is_empty(), "es gab eine Verbindung");
 }
 

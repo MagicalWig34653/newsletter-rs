@@ -4652,6 +4652,93 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
     assert_eq!(s, 409, "{t}");
 }
 
+/// Ein Newsletter über einen Mailserver im eigenen Netz, den der Betreiber noch nicht freigegeben hat, bleibt
+/// stehen (mit Grund in Übersicht und Versandseite), verbraucht keine Versuche und läuft nach der Freigabe von
+/// selbst zu Ende. Mit nur einem erlaubten Versuch würde ein Fehlversuch sofort endgültig scheitern.
+#[tokio::test]
+async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_MAILSERVER_INTERN", "aus"),
+            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "1"),
+        ],
+    )
+    .await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let leser = unique("wartet");
+    app.kontakt(&leser, "subscribed").await;
+    let betreff = format!("Warten {}", unique("n"));
+    let id = app.newsletter(&betreff);
+    // Freigabe über die Befehlszeile (dort gilt der Testhaken): der laufende Dienst bleibt gesperrt.
+    assert_eq!(app.freigeben(&id).await, "1");
+
+    // Der Dienst versucht es und wartet: nichts gesendet, nichts gescheitert, kein Versuch verbraucht.
+    for _ in 0..50 {
+        let (_, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+        if v["bericht"]["wartet"].is_string() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let (s, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+    assert_eq!(s, 200, "{v}");
+    let grund = v["bericht"]["wartet"].as_str().expect("Grund fehlt");
+    assert!(
+        grund.contains("privaten Netz") && grund.contains("„Server“"),
+        "{grund}"
+    );
+    assert_eq!(v["bericht"]["pending"], 1, "{v}");
+    assert_eq!(v["bericht"]["failed"], json!([]), "{v}");
+    let (_, u) = app.v_get(&w, "uebersicht").await;
+    let warnung = u["warnungen"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["art"] == "wartet")
+        .unwrap_or_else(|| panic!("keine Warnung „wartet“: {u}"));
+    assert!(
+        warnung["text"].as_str().unwrap().contains("„Server“"),
+        "{warnung}"
+    );
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let versuche: u32 = sqlx::query_scalar("SELECT attempts FROM deliveries WHERE campaign_id = ?")
+        .bind(id.parse::<u64>().unwrap())
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(versuche, 0);
+    assert!(app.mails_an(&leser).await.is_empty());
+
+    // Freigabe durch den Betreiber: der Versand läuft sofort weiter, ohne neue Freigabe des Newsletters.
+    let (s, r) = app
+        .v_post(
+            &w,
+            "installation",
+            json!({"interne_mailserver": true, "bestaetigt": true}),
+        )
+        .await;
+    assert_eq!(s, 200, "{r}");
+    let b = app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
+    assert_eq!(
+        (b["sent"].as_u64(), b["pending"].as_u64()),
+        (Some(1), Some(0)),
+        "{b}"
+    );
+    assert_eq!(b["failed"], json!([]));
+    assert_eq!(app.mails_an(&leser).await.len(), 1);
+    let (_, u) = app.v_get(&w, "uebersicht").await;
+    assert!(
+        u["warnungen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| x["art"] != "wartet"),
+        "{u}"
+    );
+}
+
 /// Wie die Stacks (leer durchgereichte Übernahmewerte, sonst nichts aus den Inhalten): Das Protokoll warnt weder
 /// beim ersten noch beim zweiten Start vor „steht noch in der Umgebung“.
 #[tokio::test]

@@ -580,7 +580,7 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Entscheidung:** Das Ziel wird bei jedem Versand geprüft, nicht nur beim Einrichten (Kampagnen-Versand, Test-Mail
   und alle Bestätigungs-Mails). Der Name wird einmal aufgelöst, die Prüfung gilt dieser Adresse, und die Verbindung
   geht an genau diese Adresse (das Zertifikat wird weiter für den Namen geprüft). Damit hilft „erst öffentlich, dann
-  intern“ per DNS (Rebinding) nicht. Gesperrter Versand ist ein vorübergehender Fehler (`Temporary`): nichts geht raus,
+  intern“ per DNS (Rebinding) nicht. Gesperrter Versand wartet (`SendError::Wartet`, siehe unten): nichts geht raus,
   der Newsletter bleibt stehen, nach der Freigabe läuft er weiter.
 - **Entscheidung:** Ein schon gespeicherter Mailserver im eigenen Netz bleibt bearbeitbar, solange Server und Port
   gleich bleiben (Bezeichnung, Absender, Grenzen, Benutzer). Ein neues oder geändertes Ziel wird geprüft.
@@ -594,3 +594,19 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   `SMTP_*` übernommen wurde), muss den Schalter nach dem Update einmal einschalten; bis dahin geht über ihn nichts
   hinaus (Versand bleibt stehen, die Verwaltung sagt warum). Der Testhaken `NEWSLETTER_MAILSERVER_INTERN` bleibt
   nur im E2E-Bau und ändert daran nichts.
+
+## 2026-12-13 – Wartender Versand: gesperrtes Ziel und fehlendes Passwort verbrauchen keine Versuche (Karte D69E9A58, Nachbesserung 2)
+
+- **Entscheidung:** Ein gesperrtes Ziel (Mailserver im eigenen Netz ohne Freigabe) und ein fehlendes Passwort sind kein
+  vorübergehender Fehler mehr, sondern ein eigener Zustand `SendError::Wartet`. Die Sendung bleibt `pending`, der
+  Versuchszähler wird zurückgenommen, `max_attempts` greift nie, und alle offenen Sendungen des Newsletters warten mit
+  (Pause 2 Minuten, ein Eintrag je Newsletter statt je Empfänger). Der Newsletter endet nicht im Fehler.
+- **Grund:** Mit `Temporary` waren die vier Versuche nach etwa 36 Minuten aufgebraucht, danach stand jede Sendung
+  endgültig auf `failed` ohne Weg zum erneuten Senden. Das widersprach der Zusage „bleibt stehen, läuft nach der
+  Freigabe weiter“ und sperrte den Betreiber nach dem Update aus (K5).
+- **Entscheidung:** Der Grund steht in `last_error` mit dem Vorsatz „Wartet: “ und kommt im Bericht als `wartet`. Die
+  Verwaltung zeigt ihn auf der Versandseite und als Warnung in der Übersicht (mit dem Weg: „Server“ bzw.
+  „Mailserver“). Schaltet der Betreiber das Ziel frei oder trägt jemand das Passwort ein, werden die wartenden
+  Sendungen in wenigen Sekunden geweckt statt erst nach der Pause.
+- **Grund:** „Die Verwaltung sagt warum“ muss auch ohne Blick ins Protokoll stimmen. Vorübergehend bleiben weiter
+  Verbindungs- und 4xx-Fehler sowie ein nicht auffindbarer Name; sie verbrauchen Versuche wie bisher.

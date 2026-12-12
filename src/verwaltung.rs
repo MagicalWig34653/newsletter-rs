@@ -1275,6 +1275,9 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
             if status == "paused" {
                 warnungen.push(json!({"art": "angehalten", "text": format!("Der Versand „{betreff}“ ist angehalten."), "versand": id}));
             }
+            if let Some(grund) = &r.wartet {
+                warnungen.push(json!({"art": "wartet", "text": format!("Versand „{betreff}“: {grund}"), "versand": id}));
+            }
             if fehl > 0 {
                 warnungen.push(json!({"art": "fehlschlaege", "text": format!("{fehl} Sendungen von „{betreff}“ sind endgültig gescheitert."), "versand": id}));
             }
@@ -1930,7 +1933,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         .collect();
     ok(json!({
         "versand": v,
-        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl},
+        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl, "wartet": bericht.wartet},
         "hinweis": versand::hinweis_adressen(&bericht.failed),
         "empfaenger_bei_freigabe": empfaenger,
     }))
@@ -2719,7 +2722,13 @@ async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Resp
         )
         .await
     {
-        Ok(()) => ok(installation_antwort(&a)),
+        Ok(()) => {
+            // Nach der Freigabe eines Mailservers im eigenen Netz laufen wartende Versände sofort weiter.
+            if let Err(e) = a.o.store.wartende_aller_wecken(now).await {
+                tracing::warn!("Wartende Versände wecken: {e}");
+            }
+            ok(installation_antwort(&a))
+        }
         Err(e) => fehler(StatusCode::BAD_REQUEST, &e),
     }
 }
@@ -2835,6 +2844,15 @@ async fn mailserver_aendern(
     {
         Ok(()) => {
             log(&a, &s, "mailserver.aendern", ("mailserver", Some(id)), "").await;
+            // Ein neu eingetragenes Passwort bringt einen wartenden Versand sofort weiter.
+            if let Err(e) =
+                a.o.store
+                    .fuer(s.mandant)
+                    .wartende_wecken((a.o.clock)())
+                    .await
+            {
+                tracing::warn!("Wartende Versände wecken: {e}");
+            }
             ok(json!({"ergebnis": "gespeichert"}))
         }
         Err(e) => mailserver_fehler("Mailserver ändern", e),

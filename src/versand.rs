@@ -55,6 +55,15 @@ pub fn retry_delay(attempt: u32) -> Duration {
     }
 }
 
+/// Abstand, in dem ein wartender Versand (gesperrtes Ziel, fehlendes Passwort) es erneut versucht. Das Warten
+/// verbraucht keine Versuche und endet nie von selbst im Fehler.
+pub fn wartepause() -> Duration {
+    Duration::minutes(2)
+}
+
+/// Beginn von `last_error` bei einer wartenden Sendung; daran erkennt der Bericht, dass der Versand wartet.
+const WARTET_VORSATZ: &str = "Wartet: ";
+
 /// Nach dieser Zeit gilt eine Sendung im Zwischenstatus 'sending' als abgebrochen (Absturz während
 /// des Versands). Sie wird dann als fehlgeschlagen gemeldet und nie erneut gesendet.
 pub fn stale_after() -> Duration {
@@ -87,6 +96,8 @@ pub struct Report {
     /// Übersprungen, weil der Kontakt inzwischen abgemeldet ist.
     pub skipped: u64,
     pub failed: Vec<FailedDelivery>,
+    /// Grund, falls der Versand auf jemanden wartet (gesperrtes Ziel, fehlendes Passwort); sonst leer.
+    pub wartet: Option<String>,
 }
 
 /// Wer bei der Freigabe von Versand `k` Post bekommt: angemeldete Personen mit einem angemeldeten Abo beim Newsletter
@@ -380,6 +391,37 @@ impl Store {
         Ok(())
     }
 
+    /// Weckt wartende Sendungen dieses Kunden (gesperrtes Ziel, fehlendes Passwort) nach einer Änderung, die sie
+    /// weiterbringen kann: sie versuchen es in wenigen Sekunden, nicht erst nach der Wartepause. Die kurze Frist
+    /// gibt anderen Instanzen Zeit, die Änderung zu lesen.
+    pub async fn wartende_wecken(&self, now: DateTime<Utc>) -> Result<u64, StoreError> {
+        let r = sqlx::query(
+            "UPDATE deliveries d JOIN campaigns c ON c.id = d.campaign_id SET d.next_attempt_at = ? \
+             WHERE c.mandant_id = ? AND d.status = 'pending' AND d.last_error LIKE 'Wartet: %' \
+             AND d.next_attempt_at > ?",
+        )
+        .bind(millis(now + Duration::seconds(3)))
+        .bind(self.mandant())
+        .bind(millis(now + Duration::seconds(3)))
+        .execute(self.pool())
+        .await?;
+        Ok(r.rows_affected())
+    }
+
+    /// Wie `wartende_wecken`, für alle Kunden (Schalter des Betreibers).
+    pub async fn wartende_aller_wecken(&self, now: DateTime<Utc>) -> Result<u64, StoreError> {
+        let bis = millis(now + Duration::seconds(3));
+        let r = sqlx::query(
+            "UPDATE deliveries SET next_attempt_at = ? WHERE status = 'pending' AND last_error LIKE 'Wartet: %' \
+             AND next_attempt_at > ?",
+        )
+        .bind(bis)
+        .bind(bis)
+        .execute(self.pool())
+        .await?;
+        Ok(r.rows_affected())
+    }
+
     /// Bericht: Zahlen je Zustand und die endgültig fehlgeschlagenen Sendungen mit Fehlertext.
     pub async fn report(&self, id: u64) -> Result<Report, StoreError> {
         let c = self.campaign(id).await?;
@@ -410,6 +452,14 @@ impl Store {
         .bind(id)
         .fetch_all(self.pool())
         .await?;
+        let wartet: Option<String> = sqlx::query_scalar(
+            "SELECT last_error FROM deliveries WHERE campaign_id = ? AND status = 'pending' \
+             AND last_error LIKE 'Wartet: %' ORDER BY id LIMIT 1",
+        )
+        .bind(id)
+        .fetch_optional(self.pool())
+        .await?;
+        r.wartet = wartet.map(|t| t.trim_start_matches(WARTET_VORSATZ).to_string());
         r.failed = failed
             .into_iter()
             .map(|(email, error)| FailedDelivery {
@@ -921,6 +971,27 @@ async fn pass(
                 )
                 .bind(millis(now + retry_delay(attempt)))
                 .bind(short(&e))
+            }
+            Err(SendError::Wartet(e)) => {
+                // Wartet auf eine Freigabe oder ein Passwort: kein Fehlversuch, kein Ende im Fehler. Die übrigen
+                // offenen Sendungen des Newsletters warten mit, damit nicht jede einzeln an die Sperre läuft.
+                tracing::warn!("Versand an Kontakt {kid} wartet: {e}");
+                let bis = millis(now + wartepause());
+                sqlx::query(
+                    "UPDATE deliveries SET next_attempt_at = ? WHERE campaign_id = ? AND status = 'pending' \
+                     AND next_attempt_at < ?",
+                )
+                .bind(bis)
+                .bind(cid)
+                .bind(bis)
+                .execute(pool)
+                .await?;
+                sqlx::query(
+                    "UPDATE deliveries SET status = 'pending', locked_at = NULL, attempts = IF(attempts > 0, attempts - 1, 0), \
+                     next_attempt_at = ?, last_error = ? WHERE id = ?",
+                )
+                .bind(bis)
+                .bind(short(&format!("{WARTET_VORSATZ}{e}")))
             }
             Err(e) => {
                 tracing::warn!("Versand an Kontakt {kid} endgültig fehlgeschlagen: {e}");
