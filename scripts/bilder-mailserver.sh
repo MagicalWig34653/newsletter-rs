@@ -26,7 +26,7 @@ sleep 1
 playwright_bereit
 mariadb_start "$DB_NAME"
 mailpit_start "$MP_NAME"
-cargo build ${CARGO_JOBS:+-j "$CARGO_JOBS"}
+cargo build --features e2e ${CARGO_JOBS:+-j "$CARGO_JOBS"}
 neue_db "$DB_NAME" bilder
 export APP_SMTP_FROM=
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log"

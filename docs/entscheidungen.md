@@ -561,6 +561,10 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   wurde (auch nicht beim Wechsel auf „ohne Verschlüsselung“). Ändert sich eines davon ohne neues Passwort, wird es
   gelöscht; die Oberfläche zeigt „fehlt“ und verlangt es neu.
 - **Entscheidung:** Die Verwaltung nimmt keine Mailserver-Ziele im eigenen Rechner oder in privaten Netzen an (auch
-  nicht über Namen, die dorthin auflösen), beim Anlegen, Ändern und vor der Test-Mail. Ausnahme nur mit der
-  Umgebungsvariable `NEWSLETTER_MAILSERVER_INTERN=an` (Tests mit Mailpit); keine Einstellung in der Verwaltung.
-- **Grund:** Eine Umgebungsvariable statt Verwaltungsschalter, damit kein Kunden-Verwalter sie umlegen kann.
+  nicht über Namen, die dorthin auflösen), beim Anlegen, Ändern und vor der Test-Mail. Ausnahme nur mit dem
+  Testhaken `NEWSLETTER_MAILSERVER_INTERN=an` (Tests mit Mailpit): Wie die anderen festen Werte (Eintrag vom 12.12.)
+  liest ihn nur der E2E-Bau, das ausgelieferte Programm nie; er steht nicht in Stacks, Vorlage und Registry und
+  nicht in der Verwaltung.
+- **Grund:** Kein Schalter in der Verwaltung und keiner im Betrieb, damit ihn kein Kunden-Verwalter und kein
+  versehentlich gesetzter Wert umlegen kann. Das Übernehmen aus `SMTP_*` beim ersten Start bleibt davon unberührt
+  (Betreiber-Angabe, kein Kunden-Eingriff).
