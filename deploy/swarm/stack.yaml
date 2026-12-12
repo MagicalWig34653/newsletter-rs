@@ -13,22 +13,21 @@ x-umgebung: &umgebung
   DB_USER: ${DB_USER:-newsletter}
   DB_PASSWORD_FILE: /run/secrets/db_password
   NEWSLETTER_LISTEN: 0.0.0.0:8080
-  RUST_LOG: ${RUST_LOG:-info}
 
 services:
   app:
-    image: ${NEWSLETTER_IMAGE:-ghcr.io/magicalwig34653/newsletter-rs}:${NEWSLETTER_IMAGE_TAG:?von update.sh gesetzt}
+    image: ghcr.io/magicalwig34653/newsletter-rs:${NEWSLETTER_IMAGE_TAG:?von update.sh gesetzt}
     environment:
       <<: *umgebung
       NEWSLETTER_MIGRATE_ON_START: "aus"
       NEWSLETTER_PUBLIC_URL: ${NEWSLETTER_PUBLIC_URL:?in .env setzen}
-      NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-#0054a3}
-      NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-2026-12}
+      NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-}
+      NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-}
       NEWSLETTER_TRUSTED_PROXIES: ${NEWSLETTER_TRUSTED_PROXIES:-}
       NEWSLETTER_TOPIC: ${NEWSLETTER_TOPIC:-}
-      NEWSLETTER_SIGNUP_HEADING: ${NEWSLETTER_SIGNUP_HEADING:-Newsletter}
-      NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.}
-      NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-Anmelden}
+      NEWSLETTER_SIGNUP_HEADING: ${NEWSLETTER_SIGNUP_HEADING:-}
+      NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-}
+      NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-}
       NEWSLETTER_ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
       # Einmalige Übernahme des alten Postausgangs (das Passwort bringt stack.smtp-pass.yaml mit, siehe update.sh)
       NEWSLETTER_SENDER_NAME: ${NEWSLETTER_SENDER_NAME:-}
@@ -40,19 +39,16 @@ services:
       NEWSLETTER_SEND_PER_MINUTE: ${NEWSLETTER_SEND_PER_MINUTE:-}
       NEWSLETTER_SEND_PER_HOUR: ${NEWSLETTER_SEND_PER_HOUR:-}
       NEWSLETTER_SEND_PER_DAY: ${NEWSLETTER_SEND_PER_DAY:-}
-      NEWSLETTER_SEND_MAX_ATTEMPTS: ${NEWSLETTER_SEND_MAX_ATTEMPTS:-4}
-      NEWSLETTER_SEND_POLL_MS: ${NEWSLETTER_SEND_POLL_MS:-5000}
       NEWSLETTER_REPORT_TO: ${NEWSLETTER_REPORT_TO:-}
       NEWSLETTER_MCP_TEST_ADDRESSES: ${NEWSLETTER_MCP_TEST_ADDRESSES:-}
       NEWSLETTER_MCP_IMPORT_DIR: ${NEWSLETTER_MCP_IMPORT_DIR:-}
       NEWSLETTER_FOTO_QUELLEN: ${NEWSLETTER_FOTO_QUELLEN:-}
-      NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-aus}
+      NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-}
       NEWSLETTER_PASSKEY_RP_ID: ${NEWSLETTER_PASSKEY_RP_ID:-}
       NEWSLETTER_PASSKEY_ORIGIN: ${NEWSLETTER_PASSKEY_ORIGIN:-}
       # Anmeldung über den Server der Website (PHP-Bibliothek sdk/php): Schlüssel und Turnstile als Secrets
       NEWSLETTER_WEBSITE_KEY_FILE: /run/secrets/website_key
       NEWSLETTER_TURNSTILE_SECRET_FILE: /run/secrets/turnstile_secret
-      NEWSLETTER_TURNSTILE_VERIFY_URL: ${NEWSLETTER_TURNSTILE_VERIFY_URL:-https://challenges.cloudflare.com/turnstile/v0/siteverify}
     secrets:
       - { source: db_password, target: db_password }
       - { source: encryption_key, target: encryption_key }
@@ -76,18 +72,18 @@ services:
     deploy:
       # Eine Replik (Drosselung der Anmeldungen im Prozessspeicher); der Versand ist per DB-Sperre gegen
       # Doppelläufe geschützt, daher ist die kurze Überlappung bei start-first unschädlich.
-      replicas: ${NEWSLETTER_REPLICAS:-1}
+      replicas: 1
       update_config: { parallelism: 1, order: start-first, failure_action: rollback, monitor: 30s }
       rollback_config: { parallelism: 1, order: start-first }
       restart_policy: { condition: any, delay: 5s }
       resources:
-        limits: { cpus: "${NEWSLETTER_CPU_LIMIT:-1.0}", memory: "${NEWSLETTER_MEMORY_LIMIT:-256M}" }
+        limits: { cpus: "1.0", memory: 256M }
         reservations: { memory: 64M }
 
   # Einmal-Job: update.sh startet ihn mit dem neuen Abbild (Replikas 1), er läuft bis zum Ende und hält dabei die
   # Sperre GET_LOCK('migration:<db>'). Migrationen sind expand/contract: rückwärtskompatibel zur laufenden Version.
   migrate:
-    image: ${NEWSLETTER_IMAGE:-ghcr.io/magicalwig34653/newsletter-rs}:${NEWSLETTER_IMAGE_TAG:?von update.sh gesetzt}
+    image: ghcr.io/magicalwig34653/newsletter-rs:${NEWSLETTER_IMAGE_TAG:?von update.sh gesetzt}
     command: ["migrate"]
     environment:
       <<: *umgebung

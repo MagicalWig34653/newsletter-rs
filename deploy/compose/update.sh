@@ -39,7 +39,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 compose_init "$BASE"
-IMAGE="${NEWSLETTER_IMAGE:-ghcr.io/magicalwig34653/newsletter-rs}"
+IMAGE="ghcr.io/magicalwig34653/newsletter-rs"  # fest: das Abbild ist das Produkt
 CUR="${NEWSLETTER_IMAGE_TAG:-}"
 echo "Projektordner: $ROOT"
 echo "Env-Datei:     $ENV_FILE"

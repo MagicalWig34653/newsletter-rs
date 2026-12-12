@@ -4,14 +4,14 @@
 #   cp .env.example .env && chmod 600 .env    # Werte eintragen, Datei nie ins Repo
 #   docker compose --env-file .env -f deploy/compose/compose.yaml up -d
 #
-# Abbild wie im Swarm: NEWSLETTER_IMAGE und ein fester NEWSLETTER_IMAGE_TAG (sha-<kurz> oder 1.2.3).
+# Abbild wie im Swarm: fest im Stack, dazu ein fester NEWSLETTER_IMAGE_TAG (sha-<kurz> oder 1.2.3).
 # Das Programm legt seine Tabellen beim Start selbst an (Migrationen, eine Instanz).
 
 name: ${COMPOSE_PROJECT_NAME:-newsletter}
 
 services:
   app:
-    image: ${NEWSLETTER_IMAGE:-ghcr.io/magicalwig34653/newsletter-rs}:${NEWSLETTER_IMAGE_TAG:?NEWSLETTER_IMAGE_TAG fehlt (sha-<kurz>)}
+    image: ghcr.io/magicalwig34653/newsletter-rs:${NEWSLETTER_IMAGE_TAG:?NEWSLETTER_IMAGE_TAG fehlt (sha-<kurz>)}
     platform: ${NEWSLETTER_PLATFORM:-linux/amd64}
     restart: unless-stopped
     depends_on:
@@ -23,13 +23,13 @@ services:
       # Nur beim Rückweg auf ein älteres Abbild auf „aus“: es startet sonst nicht gegen die neuere Datenbank.
       NEWSLETTER_MIGRATE_ON_START: ${NEWSLETTER_MIGRATE_ON_START:-an}
       NEWSLETTER_PUBLIC_URL: ${NEWSLETTER_PUBLIC_URL:?NEWSLETTER_PUBLIC_URL fehlt}
-      NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-#0054a3}
-      NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-2026-12}
+      NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-}
+      NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-}
       NEWSLETTER_TRUSTED_PROXIES: ${NEWSLETTER_TRUSTED_PROXIES:-}
       NEWSLETTER_TOPIC: ${NEWSLETTER_TOPIC:-}
-      NEWSLETTER_SIGNUP_HEADING: ${NEWSLETTER_SIGNUP_HEADING:-Newsletter}
-      NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.}
-      NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-Anmelden}
+      NEWSLETTER_SIGNUP_HEADING: ${NEWSLETTER_SIGNUP_HEADING:-}
+      NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-}
+      NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-}
       # Schlüssel für die Mailserver-Passwörter in der Datenbank (openssl rand -base64 32)
       NEWSLETTER_ENCRYPTION_KEY: ${NEWSLETTER_ENCRYPTION_KEY:?NEWSLETTER_ENCRYPTION_KEY fehlt in .env - Wert mit 'openssl rand -base64 32' erzeugen, als Zeile NEWSLETTER_ENCRYPTION_KEY=WERT eintragen, dann erneut starten (docs/deploy-anleitung.md)}
       # Nur beim Schlüsselwechsel: der bisherige Schlüssel (docs/deploy-anleitung.md, „Schlüssel wechseln“)
@@ -46,22 +46,18 @@ services:
       NEWSLETTER_SEND_PER_MINUTE: ${NEWSLETTER_SEND_PER_MINUTE:-}
       NEWSLETTER_SEND_PER_HOUR: ${NEWSLETTER_SEND_PER_HOUR:-}
       NEWSLETTER_SEND_PER_DAY: ${NEWSLETTER_SEND_PER_DAY:-}
-      NEWSLETTER_SEND_MAX_ATTEMPTS: ${NEWSLETTER_SEND_MAX_ATTEMPTS:-4}
-      NEWSLETTER_SEND_POLL_MS: ${NEWSLETTER_SEND_POLL_MS:-5000}
       # Rückmeldung nach dem Versand und Bedienung durch den Assistenten (README, Abschnitt MCP)
       NEWSLETTER_REPORT_TO: ${NEWSLETTER_REPORT_TO:-}
       NEWSLETTER_MCP_TEST_ADDRESSES: ${NEWSLETTER_MCP_TEST_ADDRESSES:-}
       NEWSLETTER_MCP_IMPORT_DIR: ${NEWSLETTER_MCP_IMPORT_DIR:-}
       NEWSLETTER_FOTO_QUELLEN: ${NEWSLETTER_FOTO_QUELLEN:-}
       # an = öffentlicher Assistenten-Zugang /mcp mit OAuth (Deploy-Anleitung, Schritt 6)
-      NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-aus}
+      NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-}
       NEWSLETTER_PASSKEY_RP_ID: ${NEWSLETTER_PASSKEY_RP_ID:-}
       NEWSLETTER_PASSKEY_ORIGIN: ${NEWSLETTER_PASSKEY_ORIGIN:-}
       # Anmeldung über den Server der Website (PHP-Bibliothek sdk/php); beide leer = aus
       NEWSLETTER_WEBSITE_KEY: ${NEWSLETTER_WEBSITE_KEY:-}
       NEWSLETTER_TURNSTILE_SECRET: ${NEWSLETTER_TURNSTILE_SECRET:-}
-      NEWSLETTER_TURNSTILE_VERIFY_URL: ${NEWSLETTER_TURNSTILE_VERIFY_URL:-https://challenges.cloudflare.com/turnstile/v0/siteverify}
-      RUST_LOG: ${RUST_LOG:-info}
     # Nur lokal erreichbar; nach außen über den Reverse-Proxy (siehe README, Leser-IP hinter Proxys).
     ports:
       - "127.0.0.1:${NEWSLETTER_PORT:-8080}:8080"
