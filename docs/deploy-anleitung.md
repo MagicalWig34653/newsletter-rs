@@ -67,7 +67,7 @@ C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 
 | Variable | Pflicht | Bedeutung |
 |---|---|---|
-| `NEWSLETTER_IMAGE`, `NEWSLETTER_IMAGE_TAG` | ja | Abbild und fester Tag (`sha-<kurz>` oder `1.2.3`, nie `latest`) |
+| `NEWSLETTER_IMAGE_TAG` | ja | Fester Tag des Abbilds (`sha-<kurz>` oder `1.2.3`, nie `latest`) |
 | `NEWSLETTER_PLATFORM` | ja | Plattform des Servers (`linux/amd64` oder `linux/arm64`) |
 | `NEWSLETTER_PORT` | | Port auf `127.0.0.1` für den Proxy |
 | `MAILPIT_UI_PORT`, `COMPOSE_PROJECT_NAME` | | nur bei Bedarf ändern: Port der Mailpit-Oberfläche, Name des Stacks (bestimmt auch den Netznamen) |
@@ -84,7 +84,6 @@ C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 | `NEWSLETTER_FOTO_QUELLEN` | | Ursprung der Download-Links von Chat-Anhängen (z. B. `https://chat.example.test`); leer = Fotos aus dem Chat aus |
 | `NEWSLETTER_MCP_HTTP` | | `an` schaltet den öffentlichen Assistenten-Zugang `/mcp` mit OAuth ein (Schritt 6); leer oder `aus` = kein Zugang. Braucht `https://` in `NEWSLETTER_PUBLIC_URL` |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | | Nur nötig, wenn die Verwaltung nicht unter `NEWSLETTER_PUBLIC_URL` läuft. Passkeys brauchen `https://` und einen Namen (keine IP-Adresse) |
-| `RUST_LOG` | | Umfang des Protokolls |
 
 ## 3. Starten und prüfen (Probelauf mit Mailpit)
 
@@ -507,7 +506,7 @@ mit `update.sh --redeploy`, Update, Rückweg. Die CI fährt ihn bei jedem Push.
 ```sh
 cd /srv/newsletter
 deploy/swarm/settings.sh                            # Menü (whiptail): Gruppen, Prüfen, Speichern, Anwenden
-deploy/swarm/settings.sh --set NEWSLETTER_SEND_MAX_ATTEMPTS=5              # ohne Menü
+deploy/swarm/settings.sh --set NEWSLETTER_SWARM_PORT=38091                  # ohne Menü
 deploy/swarm/settings.sh --check                    # gesamte .env prüfen
 deploy/swarm/update.sh --redeploy --dry-run         # zeigt, was ausgerollt würde
 deploy/swarm/update.sh --redeploy                   # gleicher Stand, neue Werte, rollierend

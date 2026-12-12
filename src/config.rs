@@ -214,20 +214,6 @@ impl Config {
                 "NEWSLETTER_ACCENT_COLOR ungültig (erwartet #rrggbb): {accent:?}"
             ));
         }
-        // Ausdrücklich leer gesetzte Pflichttexte sind ein Konfigurationsfehler, kein Standardwert.
-        let not_blank = |k: &str| match get(k) {
-            Some(v) if v.trim().is_empty() => Err(format!(
-                "{k} ist leer gesetzt; bitte einen Text eintragen oder die Variable weglassen"
-            )),
-            _ => Ok(()),
-        };
-        for k in [
-            "NEWSLETTER_SIGNUP_HEADING",
-            "NEWSLETTER_SIGNUP_INTRO",
-            "NEWSLETTER_SIGNUP_BUTTON",
-        ] {
-            not_blank(k)?;
-        }
         let text = |k: &str, def: &str, max: usize| -> Result<String, String> {
             let v = val(k, def).trim().to_string();
             if v.chars().any(char::is_control) {
@@ -245,8 +231,24 @@ impl Config {
             button: text("NEWSLETTER_SIGNUP_BUTTON", &d.button, MAX_BUTTON)?,
             topic: text("NEWSLETTER_TOPIC", &d.topic, MAX_TEXT)?,
         };
+        // Interne Stellschrauben sind fest. Nur der E2E-Bau (Feature `e2e`) liest sie aus der Umgebung, damit die
+        // Tests schnell laufen und eine Attrappe statt Turnstile prüfen; im ausgelieferten Programm gilt immer der Standard.
+        let fest = |k: &str, def: &str| {
+            if cfg!(feature = "e2e") {
+                val(k, def)
+            } else {
+                def.to_string()
+            }
+        };
         let num = |k: &str, def: u64, min: u64, max: u64| -> Result<u64, String> {
-            let raw = val(k, &def.to_string());
+            let raw = if matches!(
+                k,
+                "NEWSLETTER_SEND_MAX_ATTEMPTS" | "NEWSLETTER_SEND_POLL_MS"
+            ) {
+                fest(k, &def.to_string())
+            } else {
+                val(k, &def.to_string())
+            };
             match raw.trim().parse::<u64>() {
                 Ok(n) if (min..=max).contains(&n) => Ok(n),
                 _ => Err(format!(
@@ -345,7 +347,7 @@ impl Config {
                 Some(crate::website::Zugang {
                     schluessel: k,
                     turnstile_secret: t,
-                    turnstile_url: val(
+                    turnstile_url: fest(
                         "NEWSLETTER_TURNSTILE_VERIFY_URL",
                         crate::website::TURNSTILE_URL,
                     ),
@@ -379,7 +381,7 @@ impl Config {
             migrate_on_start,
             passkey,
             website,
-            turnstile_url: val(
+            turnstile_url: fest(
                 "NEWSLETTER_TURNSTILE_VERIFY_URL",
                 crate::website::TURNSTILE_URL,
             ),
@@ -725,24 +727,64 @@ mod tests {
         assert_eq!(t.button.len(), 40);
     }
 
+    /// Die Stacks reichen die Übernahmewerte leer durch (kein Standardwert): leer heißt „nicht gesetzt“.
     #[test]
-    fn ausdruecklich_leere_texte_sind_ein_fehler() {
-        for k in [
-            "NEWSLETTER_SIGNUP_HEADING",
-            "NEWSLETTER_SIGNUP_INTRO",
-            "NEWSLETTER_SIGNUP_BUTTON",
-        ] {
-            for v in ["", "   "] {
-                let mut p = MIN.to_vec();
-                p.push((k, v));
-                let e = load(&p).expect_err(&format!("{k}={v:?} akzeptiert"));
-                assert!(e.contains(k) && e.contains("leer"), "{k}: {e}");
-            }
-        }
-        // Das Thema darf leer sein.
+    fn leere_inhaltsvariablen_gelten_als_nicht_gesetzt() {
         let mut p = MIN.to_vec();
-        p.push(("NEWSLETTER_TOPIC", " "));
-        assert_eq!(load(&p).unwrap().texts.topic, "");
+        p.extend([
+            ("NEWSLETTER_SIGNUP_HEADING", ""),
+            ("NEWSLETTER_SIGNUP_INTRO", "   "),
+            ("NEWSLETTER_SIGNUP_BUTTON", ""),
+            ("NEWSLETTER_TOPIC", " "),
+            ("NEWSLETTER_ACCENT_COLOR", ""),
+            ("NEWSLETTER_CONSENT_VERSION", ""),
+        ]);
+        let c = load(&p).unwrap();
+        assert_eq!(c.texts, Texts::default());
+        assert_eq!(c.accent_color, "#0054a3");
+        assert_eq!(c.consent_version, "2026-12");
+    }
+
+    /// Interne Stellschrauben sind fest; die Umgebung ändert sie nicht (nur der Testhaken des E2E-Baus).
+    #[cfg(not(feature = "e2e"))]
+    #[test]
+    fn interne_werte_gelten_nicht_aus_der_umgebung() {
+        let mut p = MIN.to_vec();
+        p.extend([
+            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "2"),
+            ("NEWSLETTER_SEND_POLL_MS", "200"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", "http://x.example.test/v"),
+            ("NEWSLETTER_WEBSITE_KEY", "0123456789abcdef0123456789abcdef"),
+            ("NEWSLETTER_TURNSTILE_SECRET", "geheim"),
+        ]);
+        let c = load(&p).unwrap();
+        assert_eq!((c.sending.max_attempts, c.sending.poll_ms), (4, 5000));
+        assert_eq!(c.turnstile_url, crate::website::TURNSTILE_URL);
+        assert_eq!(
+            c.website.unwrap().turnstile_url,
+            crate::website::TURNSTILE_URL
+        );
+    }
+
+    /// Mit dem Testhaken (nur im E2E-Bau) lassen sich die Werte setzen.
+    #[cfg(feature = "e2e")]
+    #[test]
+    fn testhaken_setzt_interne_werte() {
+        let mut p = MIN.to_vec();
+        p.extend([
+            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "2"),
+            ("NEWSLETTER_SEND_POLL_MS", "200"),
+        ]);
+        let c = load(&p).unwrap();
+        assert_eq!((c.sending.max_attempts, c.sending.poll_ms), (2, 200));
+        for (k, val) in [
+            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "0"),
+            ("NEWSLETTER_SEND_POLL_MS", "10"),
+        ] {
+            let mut p = MIN.to_vec();
+            p.push((k, val));
+            assert!(load(&p).expect_err(k).contains(k));
+        }
     }
 
     #[test]
@@ -754,19 +796,14 @@ mod tests {
             ("NEWSLETTER_SEND_PER_MINUTE", "0"),
             ("NEWSLETTER_SEND_PER_HOUR", "100"),
             ("NEWSLETTER_SEND_PER_DAY", "0"),
-            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "2"),
-            ("NEWSLETTER_SEND_POLL_MS", "200"),
         ]);
         let c = load(&p).unwrap();
-        assert_eq!((c.sending.max_attempts, c.sending.poll_ms), (2, 200));
         let m = ms(c);
         assert_eq!((m.pro_minute, m.pro_stunde, m.pro_tag), (0, 100, 0));
         for (k, val) in [
             ("NEWSLETTER_SEND_PER_MINUTE", "-1"),
             ("NEWSLETTER_SEND_PER_HOUR", "viele"),
             ("NEWSLETTER_SEND_PER_DAY", "1.5"),
-            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "0"),
-            ("NEWSLETTER_SEND_POLL_MS", "10"),
         ] {
             let mut p = MIN.to_vec();
             p.push((k, val));
