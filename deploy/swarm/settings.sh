@@ -64,6 +64,15 @@ load_tables() {
   done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 2 { print $1, $2 }' "$TSV_HELP")
 }
 is_known() { [ -n "${T_GROUP[$1]+x}" ]; }
+# Früher mitgeliefert, jetzt fest im Programm bzw. Stack: eine ältere .env darf die Zeilen noch haben (kein Tippfehler).
+ist_fest() {
+  case $1 in
+    NEWSLETTER_IMAGE|NEWSLETTER_REPLICAS|NEWSLETTER_CPU_LIMIT|NEWSLETTER_MEMORY_LIMIT) return 0 ;;
+    NEWSLETTER_SEND_MAX_ATTEMPTS|NEWSLETTER_SEND_POLL_MS|NEWSLETTER_TURNSTILE_VERIFY_URL|RUST_LOG) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+fest_hint() { printf '%s: inzwischen fest vorgegeben, die Zeile wirkt nicht mehr (entfernen: --unset %s).' "$1" "$1"; }
 is_secret() { # Tabelle entscheidet; unbekannte Namen mit PASS/SECRET/TOKEN/KEY gelten vorsichtshalber als Geheimnis
   if is_known "$1"; then [ "${T_SECRET[$1]}" = 1 ]; return; fi
   [[ ${1^^} == *PASS* || ${1^^} == *SECRET* || ${1^^} == *TOKEN* || ${1^^} == *KEY* || ${1^^} == *DATABASE_URL* ]]
@@ -275,6 +284,7 @@ check_all() {
       [ -z "$v" ] || [ "${SETTINGS_MODE:-swarm}" = compose ] || CHK_ERR+=("$k: Geheimnis in der Datei. Entfernen mit --unset $k; im Swarm ist es ein Docker-Secret.")
       continue
     fi
+    if ist_fest "$k"; then CHK_WARN+=("$(fest_hint "$k")"); continue; fi
     if ! is_known "$k"; then CHK_ERR+=("$k: unbekannte Variable (nicht in config-registry.tsv); Tippfehler?"); continue; fi
     [ "${ENV_COUNT[$k]}" = 1 ] || CHK_WARN+=("$k steht ${ENV_COUNT[$k]}-mal in der Datei; der letzte Wert gilt.")
     if [ -n "${ENV_QUOTEBAD[$k]+x}" ] && [ -z "${PEND_SET[$k]+x}" ]; then
@@ -566,6 +576,7 @@ cli_list() {
   for k in $(printf '%s\n' ${ENV_VAL[@]+"${!ENV_VAL[@]}"} | sort); do
     is_known "$k" && continue
     if is_secret "$k"; then v='***'; else v="${ENV_VAL[$k]:-(leer)}"; fi
+    if ist_fest "$k"; then printf '%-32s %-34s %-14s %s\n' "$k" "$v" - "Datei (ohne Wirkung)"; continue; fi
     printf '%-32s %-34s %-14s %s\n' "$k" "$v" - "Datei (unbekannt)"
   done
 }
@@ -579,6 +590,7 @@ cli_set() { # KEY=WERT
   [[ $1 == ?*=* ]] || { echo "Format: --set KEY=WERT" >&2; return 64; }
   if nur_start "$k"; then start_hint "$k" >&2; echo >&2; return 2; fi
   if is_secret "$k"; then secret_hint "$k" >&2; echo >&2; return 2; fi
+  if ist_fest "$k"; then echo "$k ist fest vorgegeben und lässt sich nicht einstellen." >&2; return 2; fi
   if ! is_known "$k"; then echo "Unbekannte Variable: $k (siehe --list)" >&2; return 2; fi
   if is_readonly "$k"; then echo "$k wird von update.sh gesetzt (Update: update.sh --tag, Rückweg: update.sh --rollback)." >&2; return 2; fi
   validate "$k" "$v" || { echo "Ungültiger Wert für $k: $V_ERR" >&2; return 3; }
