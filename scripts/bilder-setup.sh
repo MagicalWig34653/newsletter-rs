@@ -75,7 +75,7 @@ docker compose -p "$PROJEKT" --env-file "$P/.env" -f "$P/deploy/compose/compose.
   sh -c 'mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE" -e "$1"' sh \
   "INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) VALUES ('Testmailserver', 'mailpit', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1)"
 playwright_bereit
-E2E_OHNE_MCP=1 BASE="http://localhost:$PORT" MAILPIT_API="http://localhost:$UI_PORT" VERWALTER_LINK="$LINK" node "$ROOT/e2e/verwaltung.mjs" >"$TMP/e2e.log" 2>&1 ||
+E2E_OHNE_MCP=1 E2E_ZIELE_GESPERRT=1 BASE="http://localhost:$PORT" MAILPIT_API="http://localhost:$UI_PORT" VERWALTER_LINK="$LINK" node "$ROOT/e2e/verwaltung.mjs" >"$TMP/e2e.log" 2>&1 ||
   { cat "$TMP/e2e.log"; exit 1; }
 echo "Browser-E2E gegen die frische Instanz: grün"
 { echo "Browser-E2E gegen die frische Compose-Installation (http://localhost:$PORT): Passkey einrichten, anmelden, Test-Mail an chef@example.test, Freigabe mit Code"; tail -3 "$TMP/e2e.log"; } > "$OUT/compose-e2e-anmeldung-testmail.txt"

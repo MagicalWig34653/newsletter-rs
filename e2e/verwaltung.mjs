@@ -26,6 +26,13 @@ const bestaetigungAltern = () =>
   execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
     'UPDATE sessions SET confirmed_at = confirmed_at - INTERVAL 10 MINUTE']);
 
+// E2E_ZIELE_GESPERRT=1: Das Programm ist das ausgelieferte Abbild (ohne Testhaken, z. B. Swarm-Smoke). Es lehnt
+// Mailpit als Ziel ab (eigener Rechner oder privates Netz), wie im Betrieb. Dann prüft der Test die Ablehnung und
+// trägt die Mailserver, die er braucht, direkt in der Datenbank ein.
+const ZIELE_GESPERRT = !!process.env.E2E_ZIELE_GESPERRT;
+const sqlAusfuehren = (sql) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', sql]);
+
 const browser = await chromium.launch();
 const fehler = [];
 const CHEF = 'chef@example.test';
@@ -622,11 +629,30 @@ await msDlg.getByLabel('Server-Adresse').fill(msHost);
 await msDlg.getByLabel('Port').fill(String(msPort));
 await msDlg.getByLabel('Verschlüsselung').selectOption('none');
 await msDlg.getByRole('button', { name: 'Anlegen' }).click();
-await msDlg.waitFor({ state: 'hidden' });
+if (ZIELE_GESPERRT) {
+  await msDlg.getByText('liegt im eigenen oder in einem privaten Netz').waitFor();
+  await p.keyboard.press('Escape');
+  await msDlg.waitFor({ state: 'hidden' });
+  assert.equal((await p.evaluate(async () => (await (await fetch('/verwaltung/api/mailserver')).json()).mailserver)).length, 1, 'abgelehnter Mailserver angelegt');
+  sqlAusfuehren(
+    `INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse) VALUES ('Verein', '${msHost}', ${Number(msPort)}, 'none', 'Verein am Beispielweg', 'verein@example.test')`,
+  );
+  await p.reload();
+  await h1(p, 'Mailserver');
+} else {
+  await msDlg.waitFor({ state: 'hidden' });
+}
 await p.getByRole('button', { name: 'Test-Mail über Verein an mich schicken' }).click();
-await p.getByText('Die Test-Mail über „Verein“ ist an').waitFor();
-const msMail = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test"`)}`)).json();
-assert.ok(msMail.messages?.length >= 1, 'Test-Mail über „Verein“ nicht in Mailpit');
+if (ZIELE_GESPERRT) {
+  // Auch ein schon gespeichertes internes Ziel bekommt keine Test-Mail.
+  await p.getByText('liegt im eigenen oder in einem privaten Netz').first().waitFor();
+  const msMail = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test"`)}`)).json();
+  assert.equal(msMail.messages?.length ?? 0, 0, 'Test-Mail an ein internes Ziel verschickt');
+} else {
+  await p.getByText('Die Test-Mail über „Verein“ ist an').waitFor();
+  const msMail = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test"`)}`)).json();
+  assert.ok(msMail.messages?.length >= 1, 'Test-Mail über „Verein“ nicht in Mailpit');
+}
 
 // Bei 1280 px stehen alle Knöpfe einer Karte in einer Zeile (kein einzelner Knopf in einer zweiten Zeile).
 {
@@ -653,6 +679,9 @@ await p.getByRole('button', { name: `${msAlt} zum Standard machen` }).focus();
 await p.keyboard.press('Enter');
 await p.getByText(`„${msAlt}“ ist jetzt der Standard.`).waitFor();
 
+// Die folgenden Fälle brauchen ein internes Ziel (127.0.0.1, Mailpit); gegen das ausgelieferte Abbild lehnt die
+// Verwaltung es ab (oben geprüft), sie laufen im E2E-Bau.
+if (!ZIELE_GESPERRT) {
 // Ein Mailserver, der nicht antwortet: die Test-Mail sagt verständlich warum; danach löschen.
 await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
 msDlg = p.getByRole('dialog');
@@ -697,6 +726,7 @@ await msDlg.getByLabel('Benutzername').fill('');
 await msDlg.getByLabel('Verschlüsselung').selectOption('none');
 await msDlg.getByRole('button', { name: 'Speichern' }).click();
 await msDlg.waitFor({ state: 'hidden' });
+}
 
 // Newsletter wählt den Mailserver; die Test-Mail kommt vom gewählten Absender.
 await nav(p, 'Versände');
@@ -756,7 +786,16 @@ assert.ok(await p.locator('header').getByText('Beispielverein Nord').isVisible()
 await p.setViewportSize(breit);
 
 // Eigener Mailserver (wie unter „Mailserver“, hier über dieselbe Schnittstelle).
-const verein = await p.evaluate(
+const verein = ZIELE_GESPERRT
+  ? await (async () => {
+      const mandant = Number(await p.evaluate(() => sessionStorage.getItem('nl-kunde')));
+      assert.ok(mandant > 1, `Kunde „Beispielverein Nord“ nicht gewählt: ${mandant}`);
+      sqlAusfuehren(
+        `INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, absender_name, absender_adresse, pro_minute, pro_stunde, pro_tag, standard) VALUES (${mandant}, 'Postausgang Verein', '${msHost}', ${Number(msPort)}, '${msListe[0].tls}', 'Beispielverein', 'verein@example.test', 600, 3000, 10000, 1)`,
+      );
+      return { status: 200 };
+    })()
+  : await p.evaluate(
   async ([host, port, tls]) => {
     const kunde = sessionStorage.getItem('nl-kunde');
     const s = await (await fetch('/verwaltung/api/sitzung', { headers: { 'X-Mandant': kunde } })).json();
