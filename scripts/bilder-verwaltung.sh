@@ -43,11 +43,12 @@ for lauf in ["hell-desktop", "hell-handy", "dunkel-desktop", "dunkel-handy"]:
             z.writestr(e.filename, q.read(e).replace(b"zip-", f"zip-{lauf}-".encode()))
 PY
 echo "Screenshots nach $OUT …"
-BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT ZIPS=$TMP/zips VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/scripts/bilder-verwaltung.mjs" ||
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT ZIPS=$TMP/zips VERWALTER_LINK=$VERWALTER_LINK DB_CONTAINER=$DB_NAME node "$ROOT/scripts/bilder-verwaltung.mjs" ||
   { tail -40 "$TMP/app.log"; exit 1; }
 
 # Prüfliste: jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein.
-SEITEN="anmelden anmelden-abgebrochen kein-passkey einrichten einrichten-link-ungueltig uebersicht empfaenger
+SEITEN="anmelden anmelden-fehlgeschlagen anmelden-gesperrt bestaetigen bestaetigen-abgebrochen
+  konto-name konto-adresse-gesendet anmeldeadresse-bestaetigen kein-passkey einrichten einrichten-link-ungueltig uebersicht empfaenger
   empfaenger-einzeln versaende versand-neu versand-entwurf versand-getestet versand-code-falsch versand-laeuft
   versand-angehalten versand-bericht versand-freigegeben empfaenger-leer empfaenger-seite-2 import import-leer
   import-laden import-fehler import-erfolg personen gruppen protokoll einstellungen einstellungen-fehler einstellungen-gespeichert anmeldeseite-neue-ueberschrift server konto empfaenger-hinzufuegen

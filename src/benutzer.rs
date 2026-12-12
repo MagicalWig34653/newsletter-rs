@@ -115,13 +115,22 @@ pub struct Gruppe {
     pub beschreibung: String,
     pub rechte: Vec<String>,
     pub mitglieder: u64,
+    /// Die Newsletter-Rechte gelten für alle Newsletter des Kunden, auch später angelegte.
+    pub alle_newsletter: bool,
+    /// Sonst nur für diese (IDs).
+    pub newsletter: Vec<u64>,
 }
 
 /// Gültige Sitzung mit Benutzer, Rechten und CSRF-Token.
 #[derive(Debug, Clone)]
 pub struct Sitzung {
+    pub id: u64,
+    /// Wann der Passkey in dieser Sitzung zuletzt geprüft wurde (Anmeldung, Einrichtung, Bestätigung).
+    pub bestaetigt: Option<NaiveDateTime>,
     pub benutzer: Benutzer,
     pub rechte: Vec<String>,
+    /// Die Rechte je Newsletter beim gewählten Kunden.
+    pub zugriff: crate::rechte::Zugriff,
     pub csrf: String,
     /// Der gewählte Kunde; `rechte` und `benutzer.gruppen` gelten für ihn.
     pub mandant: u64,
@@ -196,22 +205,9 @@ pub async fn benutzer(st: &Store, id: u64) -> Result<Benutzer, StoreError> {
 }
 
 /// Rechte eines Benutzers beim Kunden (leer, wenn gesperrt oder ohne Gruppe), sortiert. Superadmin: alle.
+/// Ein Newsletter-Recht zählt, wenn es bei mindestens einem Newsletter gilt; welche, sagt [`crate::rechte::zugriff`].
 pub async fn rechte(st: &Store, user_id: u64) -> Result<Vec<String>, StoreError> {
-    if ist_superadmin(st, user_id).await? {
-        let mut alle: Vec<String> = RECHTE.iter().map(|(r, _)| (*r).to_string()).collect();
-        alle.sort();
-        return Ok(alle);
-    }
-    Ok(sqlx::query_scalar(
-        "SELECT DISTINCT r.`right` FROM users u JOIN user_group_members m ON m.user_id = u.id \
-         JOIN user_groups g ON g.id = m.group_id AND g.mandant_id = ? \
-         JOIN user_group_rights r ON r.group_id = m.group_id WHERE u.id = ? AND u.disabled_at IS NULL \
-         ORDER BY r.`right`",
-    )
-    .bind(st.mandant())
-    .bind(user_id)
-    .fetch_all(st.pool())
-    .await?)
+    Ok(crate::rechte::zugriff(st, user_id).await?.rechte())
 }
 
 /// Aktiver Superadmin?
@@ -492,12 +488,7 @@ pub async fn anlegen(
 ) -> Result<(u64, Option<String>), StoreError> {
     let email = crate::web::normalize_email(email)
         .ok_or_else(|| StoreError::State("Bitte eine gültige E-Mail-Adresse eingeben.".into()))?;
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 100 {
-        return Err(StoreError::State(
-            "Bitte einen Namen (bis 100 Zeichen) eingeben.".into(),
-        ));
-    }
+    let name = name_ok(name)?;
     let darf_verbinden = match von {
         Some(v) => ist_superadmin(st, v).await?,
         None => true,
@@ -716,8 +707,9 @@ pub async fn gruppen_setzen(
 
 /// Alle Gruppen mit Rechten und Mitgliederzahl, nach Name.
 pub async fn gruppen(st: &Store) -> Result<Vec<Gruppe>, StoreError> {
-    let rows: Vec<(u64, String, String, i64)> = sqlx::query_as(
-        "SELECT g.id, g.name, g.description, (SELECT COUNT(*) FROM user_group_members m WHERE m.group_id = g.id) \
+    let rows: Vec<(u64, String, String, i64, i64)> = sqlx::query_as(
+        "SELECT g.id, g.name, g.description, (SELECT COUNT(*) FROM user_group_members m WHERE m.group_id = g.id), \
+         g.alle_newsletter \
          FROM user_groups g WHERE g.mandant_id = ? ORDER BY g.name",
     )
     .bind(st.mandant())
@@ -727,9 +719,16 @@ pub async fn gruppen(st: &Store) -> Result<Vec<Gruppe>, StoreError> {
         sqlx::query_as("SELECT group_id, `right` FROM user_group_rights ORDER BY `right`")
             .fetch_all(st.pool())
             .await?;
+    let zuordnung: Vec<(u64, u64)> = sqlx::query_as(
+        "SELECT gn.group_id, gn.newsletter_id FROM gruppe_newsletter gn \
+         JOIN user_groups g ON g.id = gn.group_id WHERE g.mandant_id = ? ORDER BY gn.newsletter_id",
+    )
+    .bind(st.mandant())
+    .fetch_all(st.pool())
+    .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, name, beschreibung, n)| Gruppe {
+        .map(|(id, name, beschreibung, n, alle)| Gruppe {
             id,
             name,
             beschreibung,
@@ -739,6 +738,12 @@ pub async fn gruppen(st: &Store) -> Result<Vec<Gruppe>, StoreError> {
                 .map(|(_, r)| r.clone())
                 .collect(),
             mitglieder: n as u64,
+            alle_newsletter: alle != 0,
+            newsletter: zuordnung
+                .iter()
+                .filter(|(g, _)| *g == id)
+                .map(|(_, n)| *n)
+                .collect(),
         })
         .collect())
 }
@@ -854,6 +859,85 @@ pub async fn gruppe_rechte_setzen(
     mit_verwalter(tx, &vorher).await
 }
 
+/// Legt fest, für welche Newsletter die Newsletter-Rechte einer Gruppe gelten: alle (auch später angelegte)
+/// oder nur die genannten (Konzept Mehrfach-Newsletter, Abschnitt 5). Eine Auswahl braucht mindestens einen
+/// Newsletter dieses Kunden.
+pub async fn gruppe_newsletter_setzen(
+    st: &Store,
+    gid: u64,
+    alle: bool,
+    newsletter: &[u64],
+    von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    if !alle && newsletter.is_empty() {
+        return Err(StoreError::State(
+            "Bitte mindestens einen Newsletter wählen oder „alle Newsletter“.".into(),
+        ));
+    }
+    let mut tx = st.pool().begin().await?;
+    let da: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM user_groups WHERE id = ? AND mandant_id = ?")
+            .bind(gid)
+            .bind(st.mandant())
+            .fetch_one(&mut *tx)
+            .await?;
+    if da == 0 {
+        return Err(StoreError::NotFound);
+    }
+    for n in newsletter {
+        let gehoert: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM newsletters WHERE id = ? AND mandant_id = ?")
+                .bind(n)
+                .bind(st.mandant())
+                .fetch_one(&mut *tx)
+                .await?;
+        if gehoert == 0 {
+            return Err(StoreError::State(
+                "Diesen Newsletter gibt es bei diesem Kunden nicht.".into(),
+            ));
+        }
+    }
+    sqlx::query("UPDATE user_groups SET alle_newsletter = ? WHERE id = ?")
+        .bind(i64::from(alle))
+        .bind(gid)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM gruppe_newsletter WHERE group_id = ?")
+        .bind(gid)
+        .execute(&mut *tx)
+        .await?;
+    if !alle {
+        for n in newsletter {
+            sqlx::query(
+                "INSERT IGNORE INTO gruppe_newsletter (group_id, newsletter_id) VALUES (?, ?)",
+            )
+            .bind(gid)
+            .bind(n)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    let det = if alle {
+        "alle Newsletter".to_string()
+    } else {
+        format!("{} Newsletter", newsletter.len())
+    };
+    protokollieren(
+        &mut *tx,
+        st.mandant(),
+        von,
+        "web",
+        "gruppe.newsletter",
+        ("group", Some(gid)),
+        &det,
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Neue Sitzung; liefert Cookie-Token und CSRF-Token.
 pub async fn sitzung_anlegen(
     st: &Store,
@@ -870,7 +954,7 @@ pub async fn sitzung_anlegen(
         .execute(&mut *tx)
         .await?;
     sqlx::query(
-        "INSERT INTO sessions (user_id, token_hash, csrf, created_at, last_seen, expires_at, ip) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO sessions (user_id, token_hash, csrf, created_at, last_seen, expires_at, ip, confirmed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(user_id)
     .bind(crate::hilfe::sha256_hex(token.as_bytes()))
@@ -879,6 +963,8 @@ pub async fn sitzung_anlegen(
     .bind(millis(now))
     .bind(millis(now + sitzung_hoechstens()))
     .bind(ip)
+    // Die Anmeldung hat gerade den Passkey geprüft.
+    .bind(millis(now))
     .execute(&mut *tx)
     .await?;
     sqlx::query("UPDATE users SET last_login_at = ? WHERE id = ?")
@@ -890,6 +976,16 @@ pub async fn sitzung_anlegen(
     Ok((token, csrf))
 }
 
+/// id, Benutzer, CSRF, zuletzt benutzt, Ende, zuletzt bestätigt.
+type SitzungsZeile = (
+    u64,
+    u64,
+    String,
+    NaiveDateTime,
+    NaiveDateTime,
+    Option<NaiveDateTime>,
+);
+
 /// Liest eine Sitzung und verlängert den Leerlauf. `None`, wenn unbekannt, abgelaufen oder gesperrt.
 pub async fn sitzung(
     st: &Store,
@@ -899,14 +995,14 @@ pub async fn sitzung(
     if token.is_empty() {
         return Ok(None);
     }
-    let row: Option<(u64, u64, String, NaiveDateTime, NaiveDateTime)> = sqlx::query_as(
-        "SELECT s.id, s.user_id, s.csrf, s.last_seen, s.expires_at FROM sessions s \
+    let row: Option<SitzungsZeile> = sqlx::query_as(
+        "SELECT s.id, s.user_id, s.csrf, s.last_seen, s.expires_at, s.confirmed_at FROM sessions s \
          JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.disabled_at IS NULL",
     )
     .bind(crate::hilfe::sha256_hex(token.as_bytes()))
     .fetch_optional(st.pool())
     .await?;
-    let Some((sid, uid, csrf, last, exp)) = row else {
+    let Some((sid, uid, csrf, last, exp, bestaetigt)) = row else {
         return Ok(None);
     };
     let jetzt = millis(now);
@@ -925,9 +1021,13 @@ pub async fn sitzung(
     let mandanten = mandanten_von(st, uid).await?;
     let mandant = mandanten.first().map_or(0, |m| m.0);
     let st = st.fuer(mandant);
+    let zugriff = crate::rechte::zugriff(&st, uid).await?;
     Ok(Some(Sitzung {
+        id: sid,
+        bestaetigt,
         benutzer: benutzer(&st, uid).await?,
-        rechte: rechte(&st, uid).await?,
+        rechte: zugriff.rechte(),
+        zugriff,
         csrf,
         mandant,
         mandanten,
@@ -940,6 +1040,280 @@ pub async fn sitzung_beenden(st: &Store, token: &str) -> Result<(), StoreError> 
         .execute(st.pool())
         .await?;
     Ok(())
+}
+
+/// So lange gilt eine Prüfung des Passkeys für sensible Änderungen.
+pub fn bestaetigung_gilt() -> Duration {
+    Duration::minutes(5)
+}
+
+pub fn frisch_bestaetigt(s: &Sitzung, now: DateTime<Utc>) -> bool {
+    s.bestaetigt
+        .is_some_and(|t| millis(now) - t <= bestaetigung_gilt())
+}
+
+pub async fn sitzung_bestaetigen(
+    st: &Store,
+    sid: u64,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    sqlx::query("UPDATE sessions SET confirmed_at = ? WHERE id = ?")
+        .bind(millis(now))
+        .bind(sid)
+        .execute(st.pool())
+        .await?;
+    Ok(())
+}
+
+/// Kurzer Name des Geräts aus der Browser-Kennung (`User-Agent`).
+pub fn geraet_aus(kennung: &str) -> &'static str {
+    // Reihenfolge zählt: iPhones nennen auch „Mac OS X“, Android auch „Linux“.
+    [
+        ("iPhone", "iPhone"),
+        ("iPad", "iPad"),
+        ("Android", "Android-Gerät"),
+        ("Macintosh", "Mac"),
+        ("Windows", "Windows-PC"),
+        ("Linux", "Linux-PC"),
+    ]
+    .iter()
+    .find(|(teil, _)| kennung.contains(teil))
+    .map_or(UNBEKANNTES_GERAET, |(_, name)| name)
+}
+
+const UNBEKANNTES_GERAET: &str = "Unbekanntes Gerät";
+
+/// Merkt zur neuen Sitzung, von welchem Gerät sie kommt.
+pub async fn sitzung_geraet(st: &Store, token: &str, geraet: &str) -> Result<(), StoreError> {
+    sqlx::query("UPDATE sessions SET device = ? WHERE token_hash = ?")
+        .bind(geraet)
+        .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+        .execute(st.pool())
+        .await?;
+    Ok(())
+}
+
+/// Ein angemeldetes Gerät.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Angemeldet {
+    pub id: u64,
+    pub geraet: String,
+    pub aktuell: bool,
+    pub zuletzt: NaiveDateTime,
+}
+
+/// Die noch gültigen Sitzungen der Person, die eigene (`aktuell`) zuerst.
+pub async fn angemeldete_geraete(
+    st: &Store,
+    user_id: u64,
+    aktuell: u64,
+    now: DateTime<Utc>,
+) -> Result<Vec<Angemeldet>, StoreError> {
+    let zeilen: Vec<(u64, Option<String>, NaiveDateTime)> = sqlx::query_as(
+        "SELECT id, device, last_seen FROM sessions WHERE user_id = ? AND expires_at >= ? AND last_seen >= ? \
+         ORDER BY id = ? DESC, last_seen DESC, id DESC",
+    )
+    .bind(user_id)
+    .bind(millis(now))
+    .bind(millis(now - sitzung_leerlauf()))
+    .bind(aktuell)
+    .fetch_all(st.pool())
+    .await?;
+    Ok(zeilen
+        .into_iter()
+        .map(|(id, geraet, zuletzt)| Angemeldet {
+            id,
+            geraet: geraet.unwrap_or_else(|| UNBEKANNTES_GERAET.into()),
+            aktuell: id == aktuell,
+            zuletzt,
+        })
+        .collect())
+}
+
+/// Meldet eine eigene Sitzung ab.
+pub async fn geraet_abmelden(st: &Store, user_id: u64, sid: u64) -> Result<(), StoreError> {
+    let n = sqlx::query("DELETE FROM sessions WHERE id = ? AND user_id = ?")
+        .bind(sid)
+        .bind(user_id)
+        .execute(st.pool())
+        .await?
+        .rows_affected();
+    (n == 1).then_some(()).ok_or(StoreError::NotFound)
+}
+
+/// Meldet alle Sitzungen der Person außer `behalten` ab.
+pub async fn andere_abmelden(st: &Store, user_id: u64, behalten: u64) -> Result<(), StoreError> {
+    sqlx::query("DELETE FROM sessions WHERE user_id = ? AND id <> ?")
+        .bind(user_id)
+        .bind(behalten)
+        .execute(st.pool())
+        .await?;
+    Ok(())
+}
+
+fn name_ok(name: &str) -> Result<&str, StoreError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err(StoreError::State(
+            "Bitte einen Namen (bis 100 Zeichen) eingeben.".into(),
+        ));
+    }
+    Ok(name)
+}
+
+/// Eigenen Namen ändern.
+pub async fn name_setzen(
+    st: &Store,
+    user_id: u64,
+    name: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let name = name_ok(name)?;
+    let mut tx = st.pool().begin().await?;
+    sqlx::query("UPDATE users SET name = ? WHERE id = ?")
+        .bind(name)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    let mandant = konto_mandant(&mut *tx, user_id).await?;
+    protokollieren(
+        &mut *tx,
+        mandant,
+        Some(user_id),
+        "web",
+        "konto.name",
+        ("user", Some(user_id)),
+        "",
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Merkt eine neue Anmelde-Adresse vor und liefert das Token für den Link an sie. `None`, wenn die Adresse
+/// schon zu einem anderen Zugang gehört (die Oberfläche antwortet trotzdem gleich).
+pub async fn adresswechsel_anfordern(
+    st: &Store,
+    user_id: u64,
+    email: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<String>, StoreError> {
+    let vergeben: Option<u64> = sqlx::query_scalar("SELECT id FROM users WHERE email_norm = ?")
+        .bind(crate::store::norm_key(email))
+        .fetch_optional(st.pool())
+        .await?;
+    match vergeben {
+        Some(id) if id == user_id => {
+            return Err(StoreError::State("Das ist schon Ihre Adresse.".into()));
+        }
+        Some(_) => return Ok(None),
+        None => {}
+    }
+    let token = crate::links::new_token();
+    let mut tx = st.pool().begin().await?;
+    // Nur der neueste Link gilt.
+    sqlx::query("DELETE FROM login_email_changes WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO login_email_changes (user_id, token_hash, email, expires_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(user_id)
+    .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+    .bind(email)
+    .bind(millis(now + link_ttl()))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some(token))
+}
+
+const ADRESSLINK: &str = "SELECT c.id, c.user_id, c.email, c.expires_at FROM login_email_changes c \
+     JOIN users u ON u.id = c.user_id WHERE c.token_hash = ? AND c.used_at IS NULL AND u.disabled_at IS NULL";
+
+/// Die neue Adresse hinter einem Bestätigungslink, ohne ihn zu verbrauchen.
+pub async fn adresswechsel_pruefen(
+    st: &Store,
+    token: &str,
+    now: DateTime<Utc>,
+) -> Result<String, StoreError> {
+    let row: Option<(u64, u64, String, NaiveDateTime)> = sqlx::query_as(ADRESSLINK)
+        .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+        .fetch_optional(st.pool())
+        .await?;
+    match row {
+        None => Err(StoreError::NotFound),
+        Some((_, _, _, ende)) if millis(now) > ende => Err(StoreError::Expired),
+        Some((_, _, email, _)) => Ok(email),
+    }
+}
+
+/// Löst den Bestätigungslink ein; offene Einrichtungslinks an die alte Adresse gelten danach nicht mehr.
+/// Liefert Benutzer-ID, alte und neue Adresse.
+pub async fn adresswechsel_bestaetigen(
+    st: &Store,
+    token: &str,
+    now: DateTime<Utc>,
+) -> Result<(u64, String, String), StoreError> {
+    let mut tx = st.pool().begin().await?;
+    let row: Option<(u64, u64, String, NaiveDateTime)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("{ADRESSLINK} FOR UPDATE")))
+            .bind(crate::hilfe::sha256_hex(token.as_bytes()))
+            .fetch_optional(&mut *tx)
+            .await?;
+    let (id, uid, neu, ende) = row.ok_or(StoreError::NotFound)?;
+    if millis(now) > ende {
+        return Err(StoreError::Expired);
+    }
+    let alt: String = sqlx::query_scalar("SELECT email FROM users WHERE id = ?")
+        .bind(uid)
+        .fetch_one(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE users SET email = ? WHERE id = ?")
+        .bind(&neu)
+        .bind(uid)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| match e.as_database_error() {
+            Some(d) if d.is_unique_violation() => StoreError::State(SCHON_DA.into()),
+            _ => e.into(),
+        })?;
+    sqlx::query("UPDATE login_email_changes SET used_at = ? WHERE id = ?")
+        .bind(millis(now))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE setup_links SET used_at = ? WHERE user_id = ? AND used_at IS NULL")
+        .bind(millis(now))
+        .bind(uid)
+        .execute(&mut *tx)
+        .await?;
+    let mandant = konto_mandant(&mut *tx, uid).await?;
+    protokollieren(
+        &mut *tx,
+        mandant,
+        Some(uid),
+        "web",
+        "konto.adresse",
+        ("user", Some(uid)),
+        "",
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((uid, alt, neu))
+}
+
+/// Wann ein Einrichtungslink abläuft.
+pub async fn link_ende(st: &Store, link_id: u64) -> Result<NaiveDateTime, StoreError> {
+    Ok(
+        sqlx::query_scalar("SELECT expires_at FROM setup_links WHERE id = ?")
+            .bind(link_id)
+            .fetch_one(st.pool())
+            .await?,
+    )
 }
 
 /// Neuer Einrichtungslink für einen aktiven Benutzer des Kunden (Verwalter schickt ihn erneut, z. B. nach Geräteverlust).

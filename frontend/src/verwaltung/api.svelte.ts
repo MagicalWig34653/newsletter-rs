@@ -59,6 +59,29 @@ class Zustand {
 
 export const app = new Zustand();
 
+/** Offene Rückfrage „bitte mit dem Passkey bestätigen“ (angezeigt von Bestaetigung.svelte). */
+class Nachfrage {
+  text = $state<string | null>(null);
+  #offen: Promise<boolean> | null = null;
+  #antworten: ((bestaetigt: boolean) => void) | null = null;
+
+  /** Mehrere Anfragen zugleich teilen sich eine Rückfrage. */
+  fragen(text: string): Promise<boolean> {
+    this.text = text;
+    this.#offen ??= new Promise((r) => (this.#antworten = r));
+    return this.#offen;
+  }
+
+  beenden(bestaetigt: boolean) {
+    this.text = null;
+    this.#antworten?.(bestaetigt);
+    this.#offen = null;
+    this.#antworten = null;
+  }
+}
+
+export const nachfrage = new Nachfrage();
+
 // Welcher Kunde gewählt ist, merkt sich jeder Reiter für sich und schickt es mit jeder Anfrage mit.
 const KUNDE = 'nl-kunde';
 
@@ -102,6 +125,7 @@ export async function anfrage<T = Record<string, unknown>>(
   methode: 'GET' | 'POST',
   pfad: string,
   inhalt?: unknown,
+  bestaetigt = false,
 ): Promise<Antwort<T>> {
   const kopf: Record<string, string> = {};
   const kunde = gewaehlterKunde();
@@ -137,6 +161,11 @@ export async function anfrage<T = Record<string, unknown>>(
   if (status === 401 && daten.fehler === 'sitzung' && app.sitzung) {
     app.sitzung = null;
     app.hinweis = 'Die Sitzung ist abgelaufen. Bitte neu anmelden.';
+  }
+  // Sensible Änderung: erst mit dem Passkey bestätigen, dann dieselbe Anfrage noch einmal.
+  if (status === 403 && daten.fehler === 'bestaetigung' && !bestaetigt) {
+    if (await nachfrage.fragen(String(daten.text))) return anfrage<T>(methode, pfad, inhalt, true);
+    return { status, daten: daten as T, fehler: 'Nicht gespeichert, weil Sie nicht bestätigt haben.' };
   }
   return { status, daten: daten as T, fehler: fehlertext(status, daten) };
 }
@@ -246,6 +275,10 @@ export function zeit(s: string | null | undefined): string {
 
 export function datum(s: string | null | undefined): string {
   return s ? nurDatum.format(alsDatum(s)) : '–';
+}
+
+export function uhrzeit(d: Date): string {
+  return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 }
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];

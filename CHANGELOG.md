@@ -5,6 +5,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Neu
+- Rechte je Newsletter: In der Verwaltung wählt jede Gruppe, für welche Newsletter ihre Rechte gelten (Vorgabe: alle).
+  Bestehende Gruppen sehen weiter alle Newsletter. Wer nur einen Newsletter darf, sieht Personen, Versände und Berichte
+  der anderen nicht; Zugriffe darauf gelten als „nicht gefunden“.
+- Der Assistent (MCP) nimmt bei allen Werkzeugen den Parameter `newsletter` (Kennung, Name oder Nummer) und lehnt fremde
+  Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
+
 ### Wichtig beim Update
 - Abbild, Repliken, CPU/Speicher, Protokollstufe, Versandversuche, Versandtakt und Turnstile-Prüfadresse sind fest und
   werden nicht mehr aus `.env` gelesen; entsprechende Zeilen können entfallen.
@@ -36,6 +43,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `NEWSLETTER_MIGRATE_ON_START=aus` in `.env`. Deploy-Anleitung, „Rückweg hinter die Mailserver-Verwaltung“.
 
 ### Neu
+- Die Anmeldung zur Verwaltung sieht aus wie bei thermoctl-fleet; sie geht weiter nur per Passkey. Nach 5
+  Fehlversuchen ist die Anmeldung von diesem Gerät 15 Minuten gesperrt (je Konto: 50 in 24 Stunden, dann 60 Minuten);
+  der Link per E-Mail geht auch dann.
+- *Mein Konto*: angemeldete Geräte ansehen und abmelden, Name ändern, Anmelde-Adresse ändern (gilt nach dem Klick in
+  der Mail an die neue Adresse).
+- Sensible Änderungen (Personen, Rechte, Einstellungen, Mailserver, eigene Passkeys und Anmelde-Adresse, Download der
+  Empfängerliste) fragen noch einmal nach dem Passkey, wenn die letzte Prüfung länger als 5 Minuten her ist.
 - *Verwaltung → Empfänger*: „Adresse ändern“ (Recht „Adresse eines Empfängers ändern“). Die neue Adresse bekommt
   eine Bestätigungs-Mail; bis dahin gilt die alte. Nie bestätigte Adressen werden sofort ersetzt. Der Verlauf nennt
   alte und neue Adresse.
@@ -66,6 +80,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Einspielen beim Start ab (im Swarm gesetzt).
 - Geheimnisse aus Dateien: `DATABASE_URL_FILE` und `SMTP_PASS_FILE` (Swarm-Secrets).
 - `newsletter --version` nennt Version und Commit.
+
+### Behoben
+- Neuinstallation im Swarm: Die Website-Anbindung aus den Secrets galt erst nach einem Neustart, weil das
+  Programm vor der Migration startete.
 
 ### Geändert
 - `setup.sh` fragt nur noch die Technik ab (keine Absender- und Postausgangs-Optionen mehr); Versandgrenzen und

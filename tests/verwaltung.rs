@@ -1505,21 +1505,449 @@ async fn oberflaeche_unter_verwaltung() {
     assert!(t.body.contains("classList.toggle('dark'"));
 }
 
+const FEHLGESCHLAGEN: &str =
+    "Anmeldung fehlgeschlagen. Bitte Passkey prüfen oder einen Link per E-Mail anfordern.";
+
+impl Env {
+    /// Anmeldung mit gültigem Passkey, aber verfälschter Signatur (zählt als Fehlversuch dieses Kontos).
+    async fn falsch_anmelden(&self, g: &mut Geraet) -> Resp {
+        let o = self
+            .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+            .await;
+        assert_eq!(o.status, StatusCode::OK, "{}", o.body);
+        let mut c = g.holen(&o.json());
+        c["response"]["signature"] = json!("AAAA");
+        self.post(None, "/verwaltung/api/anmelden", json!({"credential": c}))
+            .await
+    }
+
+    /// Anmeldung von einem Gerät mit dieser Browser-Kennung; liefert die neue Sitzung.
+    async fn anmelden_von(&self, g: &mut Geraet, user_agent: &str) -> Wer {
+        let o = self
+            .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+            .await;
+        let c = g.holen(&o.json());
+        let b = Request::builder()
+            .method("POST")
+            .uri("/verwaltung/api/anmelden")
+            .header("content-type", "application/json")
+            .header("origin", PUBLIC)
+            .header("user-agent", user_agent);
+        let r = self.send(b, json!({"credential": c}).to_string()).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let cookie = r.headers.get("set-cookie").unwrap().to_str().unwrap();
+        let token = cookie.split(';').next().unwrap().split('=').nth(1).unwrap();
+        Wer {
+            token: token.into(),
+            csrf: r.json()["csrf"].as_str().unwrap().into(),
+        }
+    }
+
+    /// Erneute Bestätigung mit dem Passkey.
+    async fn bestaetigen(&self, w: &Wer, g: &mut Geraet) -> Resp {
+        let o = self
+            .post(Some(w), "/verwaltung/api/bestaetigung/optionen", json!({}))
+            .await;
+        assert_eq!(o.status, StatusCode::OK, "{}", o.body);
+        let c = g.holen(&o.json());
+        self.post(
+            Some(w),
+            "/verwaltung/api/bestaetigung",
+            json!({"credential": c}),
+        )
+        .await
+    }
+
+    fn vor(&self, d: Duration) {
+        *self.now.lock().unwrap() += d;
+    }
+}
+
+/// Entwurf 24/25: immer derselbe Satz; nach 5 Fehlversuchen ist die Adresse 15 Minuten gesperrt, die Antwort
+/// nennt das Ende; der Link per E-Mail geht auch während der Sperre.
 #[tokio::test]
-async fn anmelden_gedrosselt() {
+async fn fuenf_fehlversuche_sperren_die_adresse_mit_uhrzeit() {
     let e = env().await;
     let (_, _, mut g) = e.verwalter_mit_geraet().await;
-    let falsch = json!({"credential": {"id": "AAAA", "response": {}}});
-    for _ in 0..10 {
-        let r = e
-            .post(None, "/verwaltung/api/anmelden", falsch.clone())
-            .await;
-        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+    for i in 0..4 {
+        let r = e.falsch_anmelden(&mut g).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{i}: {}", r.body);
+        assert_eq!(r.json()["fehler"], FEHLGESCHLAGEN);
     }
-    // Der elfte Versuch in derselben Minute wird abgewiesen, auch mit dem richtigen Passkey.
+    let ende = (e.t() + Duration::minutes(15)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let r = e.falsch_anmelden(&mut g).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    assert_eq!(r.json()["gesperrt_bis"], json!(ende));
+    // Auch der richtige Passkey kommt nicht durch, schon die Optionen nennen die Sperre.
+    e.vor(Duration::minutes(5));
+    let o = e
+        .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+        .await;
+    assert_eq!(o.status, StatusCode::TOO_MANY_REQUESTS, "{}", o.body);
+    assert_eq!(o.json()["gesperrt_bis"], json!(ende));
+    let r = e
+        .post(None, "/verwaltung/api/anmelden", json!({"credential": {}}))
+        .await;
+    assert_eq!(r.json()["gesperrt_bis"], json!(ende));
+    // Der Weg per E-Mail bleibt offen.
+    let r = e
+        .post(
+            None,
+            "/verwaltung/api/link-anfordern",
+            json!({"email": "chef@example.test"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(e.sent().await.iter().any(|m| m.to == "chef@example.test"));
+    // Nach Ablauf geht die Anmeldung wieder.
+    e.vor(Duration::minutes(11));
+    assert_eq!(e.anmelden(&mut g).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn anmelden_hoechstens_zehnmal_je_minute() {
+    let e = env().await;
+    let (_, _, mut g) = e.verwalter_mit_geraet().await;
+    for _ in 0..10 {
+        assert_eq!(e.anmelden(&mut g).await.status, StatusCode::OK);
+    }
+    let r = e
+        .post(None, "/verwaltung/api/anmelden", json!({"credential": {}}))
+        .await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    e.vor(Duration::minutes(2));
+    assert_eq!(e.anmelden(&mut g).await.status, StatusCode::OK);
+}
+
+/// Notbremse wie bei Fleet: 50 Fehlversuche in 24 Stunden sperren das Konto eine Stunde; die Verwaltung
+/// bekommt genau eine Mail.
+#[tokio::test]
+async fn viele_fehlversuche_sperren_das_konto_und_melden_es_der_verwaltung() {
+    let e = env().await;
+    e.verwalter().await;
+    let (_, mut g) = testgeraet::person(
+        &e.st,
+        &rp(),
+        "opfer@example.test",
+        "Olga Opfer",
+        &["Adresspflege"],
+        e.t(),
+    )
+    .await;
+    for i in 0..50 {
+        if i % 4 == 0 {
+            // Unter der Schwelle der Adress-Sperre bleiben.
+            e.vor(Duration::minutes(16));
+        }
+        e.falsch_anmelden(&mut g).await;
+    }
+    e.vor(Duration::minutes(16));
     let r = e.anmelden(&mut g).await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
-    // Nach einer Minute geht es wieder.
-    *e.now.lock().unwrap() += Duration::minutes(2);
+    assert!(r.json()["gesperrt_bis"].is_string(), "{}", r.body);
+    let m = e.sent().await;
+    assert_eq!(m.len(), 1, "{m:?}");
+    assert_eq!(m[0].to, "chef@example.test");
+    assert!(m[0].subject.contains("gesperrt"), "{}", m[0].subject);
+    assert!(m[0].body.contains("Olga Opfer"), "{}", m[0].body);
+    e.vor(Duration::minutes(45));
     assert_eq!(e.anmelden(&mut g).await.status, StatusCode::OK);
+}
+
+const IPHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15";
+const MAC: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15";
+
+/// Entwurf 28: angemeldete Geräte ansehen, einzeln oder überall außer hier abmelden.
+#[tokio::test]
+async fn angemeldete_geraete_ansehen_und_abmelden() {
+    let e = env().await;
+    let (chef, _, mut g) = e.verwalter_mit_geraet().await;
+    // Nur die beiden Sitzungen dieses Tests zählen.
+    sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+        .bind(chef)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let mac = e.anmelden_von(&mut g, MAC).await;
+    e.vor(Duration::minutes(1));
+    let iphone = e.anmelden_von(&mut g, IPHONE).await;
+    let l = e
+        .get(Some(&iphone), "/verwaltung/api/konto/sitzungen")
+        .await;
+    assert_eq!(l.status, StatusCode::OK, "{}", l.body);
+    let l = l.json();
+    let l = l["sitzungen"].as_array().unwrap();
+    assert_eq!(l.len(), 2, "{l:?}");
+    // Das eigene Gerät steht vorn.
+    assert_eq!(l[0]["geraet"], "iPhone");
+    assert_eq!(l[0]["aktuell"], true);
+    assert_eq!(l[1]["geraet"], "Mac");
+    assert_eq!(l[1]["aktuell"], false);
+    assert!(l[1]["zuletzt"].is_string());
+    let mac_id = l[1]["id"].as_u64().unwrap();
+    // Fremde Sitzungen kann niemand abmelden.
+    let (_, andere) = e.mit_rechten("Andere", &["kontakte.lesen"]).await;
+    let r = e
+        .post(
+            Some(&andere),
+            &format!("/verwaltung/api/konto/sitzungen/{mac_id}/abmelden"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    let r = e
+        .post(
+            Some(&iphone),
+            &format!("/verwaltung/api/konto/sitzungen/{mac_id}/abmelden"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        e.get(Some(&mac), "/verwaltung/api/sitzung").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    // Überall außer hier.
+    let mac = e.anmelden_von(&mut g, MAC).await;
+    let r = e
+        .post(
+            Some(&iphone),
+            "/verwaltung/api/konto/sitzungen/andere-abmelden",
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        e.get(Some(&mac), "/verwaltung/api/sitzung").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        e.get(Some(&iphone), "/verwaltung/api/sitzung").await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        e.get(Some(&andere), "/verwaltung/api/sitzung").await.status,
+        StatusCode::OK
+    );
+}
+
+/// Entwurf 27: 5 Minuten nach der letzten Prüfung des Passkeys verlangen sensible Änderungen eine erneute
+/// Bestätigung; ohne sie wird nichts gespeichert.
+#[tokio::test]
+async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
+    let e = env().await;
+    let (chef, w, mut g) = e.verwalter_mit_geraet().await;
+    let gid = benutzer::gruppen(&e.st).await.unwrap()[0].id;
+    let neue_gruppe = json!({"name": "Neu", "rechte": ["kontakte.lesen"]});
+    // Frisch angemeldet zählt als bestätigt.
+    let r = e.get(Some(&w), "/verwaltung/api/bestaetigung").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    e.vor(Duration::minutes(6));
+    let sensibel: Vec<(&str, String)> = vec![
+        ("POST", "/verwaltung/api/benutzer".into()),
+        ("POST", format!("/verwaltung/api/benutzer/{chef}/link")),
+        ("POST", format!("/verwaltung/api/benutzer/{chef}/sperren")),
+        (
+            "POST",
+            format!("/verwaltung/api/benutzer/{chef}/entsperren"),
+        ),
+        ("POST", format!("/verwaltung/api/benutzer/{chef}/gruppen")),
+        ("POST", "/verwaltung/api/gruppen".into()),
+        ("POST", format!("/verwaltung/api/gruppen/{gid}/rechte")),
+        ("POST", "/verwaltung/api/mailserver".into()),
+        ("POST", "/verwaltung/api/mailserver/1".into()),
+        ("POST", "/verwaltung/api/mailserver/1/loeschen".into()),
+        ("POST", "/verwaltung/api/mailserver/1/standard".into()),
+        ("POST", "/verwaltung/api/einstellungen".into()),
+        ("POST", "/verwaltung/api/konto/passkeys/optionen".into()),
+        ("POST", "/verwaltung/api/konto/passkeys".into()),
+        ("POST", "/verwaltung/api/konto/passkeys/1/entfernen".into()),
+        ("POST", "/verwaltung/api/konto/adresse".into()),
+        ("GET", "/verwaltung/api/empfaenger.csv".into()),
+    ];
+    for (m, pfad) in &sensibel {
+        let r = if *m == "GET" {
+            e.get(Some(&w), pfad).await
+        } else {
+            e.post(Some(&w), pfad, neue_gruppe.clone()).await
+        };
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{m} {pfad}: {}", r.body);
+        assert_eq!(r.json()["fehler"], "bestaetigung", "{m} {pfad}");
+        assert!(
+            r.json()["text"].as_str().unwrap().starts_with("Sie "),
+            "{m} {pfad}: {}",
+            r.body
+        );
+    }
+    assert!(
+        !benutzer::gruppen(&e.st)
+            .await
+            .unwrap()
+            .iter()
+            .any(|g| g.name == "Neu"),
+        "nichts gespeichert"
+    );
+    // Alles andere geht weiter.
+    assert_eq!(
+        e.get(Some(&w), "/verwaltung/api/uebersicht").await.status,
+        StatusCode::OK
+    );
+
+    // Der Passkey einer anderen Person zählt nicht.
+    let (_, mut fremd) = testgeraet::person(
+        &e.st,
+        &rp(),
+        "fremd@example.test",
+        "Fremd",
+        &["Verwaltung"],
+        e.t(),
+    )
+    .await;
+    // 422, nicht 401: Die Sitzung bleibt bestehen.
+    let r = e.bestaetigen(&w, &mut fremd).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    // Eine Anmelde-Challenge zählt nicht als Bestätigung.
+    let o = e
+        .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+        .await
+        .json();
+    let c = g.holen(&o);
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/bestaetigung",
+            json!({"credential": c}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    let r = e.bestaetigen(&w, &mut g).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = e
+        .post(Some(&w), "/verwaltung/api/gruppen", neue_gruppe.clone())
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // Gilt 5 Minuten, danach wieder fragen.
+    e.vor(Duration::minutes(4));
+    assert_eq!(
+        e.get(Some(&w), "/verwaltung/api/empfaenger.csv")
+            .await
+            .status,
+        StatusCode::OK
+    );
+    e.vor(Duration::minutes(2));
+    assert_eq!(
+        e.get(Some(&w), "/verwaltung/api/empfaenger.csv")
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+}
+
+/// Mein Konto: Name direkt, Anmelde-Adresse erst nach Bestätigung über die neue Adresse.
+#[tokio::test]
+async fn name_und_adresse_im_konto_aendern() {
+    let e = env().await;
+    let (chef, w) = e.verwalter().await;
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/konto/name",
+            json!({"name": "  Anna Beispiel  "}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let s = e.get(Some(&w), "/verwaltung/api/sitzung").await.json();
+    assert_eq!(s["benutzer"]["name"], "Anna Beispiel");
+    let r = e
+        .post(Some(&w), "/verwaltung/api/konto/name", json!({"name": " "}))
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/konto/adresse",
+            json!({"email": "kein-at"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    // Ein alter Einrichtungslink an die bisherige Adresse.
+    let (_, alter_link) = benutzer::link_anfordern(&e.st, "chef@example.test", "192.0.2.1", e.t())
+        .await
+        .unwrap()
+        .unwrap();
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/konto/adresse",
+            json!({"email": "anna@example.test"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let m = e.sent().await;
+    let m = m
+        .iter()
+        .find(|m| m.to == "anna@example.test")
+        .expect("Mail");
+    let token = m
+        .body
+        .split("/verwaltung/adresse?token=")
+        .nth(1)
+        .expect("Link")
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
+    let s = e.get(Some(&w), "/verwaltung/api/sitzung").await.json();
+    assert_eq!(s["benutzer"]["email"], "chef@example.test", "noch die alte");
+
+    // Ansehen ändert nichts (Mail-Scanner öffnen Links).
+    let r = e
+        .get(None, &format!("/verwaltung/api/adresse?token={token}"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["email"], "anna@example.test");
+    let r = e
+        .post(None, "/verwaltung/api/adresse", json!({"token": token}))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        benutzer::benutzer(&e.st, chef).await.unwrap().email,
+        "anna@example.test"
+    );
+    // Die alte Adresse erfährt es, ihr alter Link gilt nicht mehr, der neue nur einmal.
+    assert!(
+        e.sent()
+            .await
+            .iter()
+            .any(|m| m.to == "chef@example.test" && m.body.contains("anna@example.test"))
+    );
+    assert!(
+        benutzer::link_pruefen(&e.st, &alter_link, e.t())
+            .await
+            .is_err()
+    );
+    let r = e
+        .post(None, "/verwaltung/api/adresse", json!({"token": token}))
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+}
+
+/// Entwurf 26: Die Einrichtungsseite nennt Absender und Restzeit des Links.
+#[tokio::test]
+async fn einrichtungslink_nennt_absender_und_restzeit() {
+    let e = env().await;
+    e.verwalter().await;
+    let (_, token) = benutzer::link_anfordern(&e.st, "chef@example.test", "192.0.2.1", e.t())
+        .await
+        .unwrap()
+        .unwrap();
+    e.vor(Duration::minutes(2));
+    let r = e
+        .get(None, &format!("/verwaltung/api/einrichten?token={token}"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["noch_minuten"], 58);
+    assert!(!r.json()["absender"].as_str().unwrap().is_empty());
 }

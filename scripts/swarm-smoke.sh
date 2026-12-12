@@ -13,7 +13,8 @@
 #      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Proxy-Netz = ingress)
 #   4. settings.sh --set (Versandversuche, zwei Repliken), update.sh --redeploy: neue Werte kommen an
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
-#   6. healthcheck.sh, admin.sh und Browser-E2E (Passkey-Anmeldung, Test-Mail an chef@example.test in Mailpit)
+#   6. healthcheck.sh, admin.sh und Browser-E2E (erste Person über den Link aus setup.sh, Einladung per Mail in Mailpit
+#      bis zur ersten Anmeldung der eingeladenen Person, Sperre, Test-Mail an chef@example.test)
 #   7. Bestand: Einrichtung mit den Skripten und dem veröffentlichten Abbild von ALT_REF mit Standardwerten (ganze
 #      Adresse samt ssl-mode=required als Secret, Migration scheitert), dann update.sh von heute (stellt selbst um),
 #      Rückweg auf das alte Abbild, wieder vor, Datenbank per settings.sh ändern (falsches und richtiges Passwort)
@@ -217,10 +218,10 @@ h "$APP/ready" >/dev/null || fehler "/ready nach dem Rückweg nicht 200"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 2 ]] || fehler "Update ohne Backup"
 log "Update und Rückweg grün"
 
-log "6. healthcheck.sh, Anmeldung und Test-Mail an eine erfundene Adresse (Browser-E2E), admin.sh"
-# Zurück auf eine Replik (Betriebsstandard): Das Browser-E2E lädt direkt nach dem Speichern auf der Seite „Server“
-# neu; eine weitere Replik zeigt die Änderung erst nach bis zu zwei Sekunden.
-docker service scale "${STACK}_app=1" >/dev/null || fehler "nicht auf eine Replik verkleinert"
+log "6. healthcheck.sh, Einladung bis zur ersten Anmeldung und Test-Mail (Browser-E2E), admin.sh"
+# Wieder eine Replik wie im Standard: Sperre nach Fehlversuchen und Drosselung zählen je Prozess.
+"$S" --set NEWSLETTER_REPLICAS=1 || fehler "settings.sh --set scheitert"
+"$U" --redeploy --yes || fehler "--redeploy mit einer Replik scheitert"
 "$P/deploy/swarm/healthcheck.sh" --url "$APP" | tee "$TMP/health.out" || fehler "healthcheck.sh scheitert"
 grep -q "$TAG_A" "$TMP/health.out" || fehler "healthcheck.sh nennt den laufenden Stand nicht"
 LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/setup.out" | head -1)
@@ -229,14 +230,16 @@ LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/set
 ROOT=$PWD
 source scripts/dienste.sh
 playwright_bereit
-E2E_OHNE_MCP=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" node e2e/verwaltung.mjs >"$TMP/e2e.log" 2>&1 ||
+DB_ID=$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)
+E2E_OHNE_MCP=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" \
+  DB_CONTAINER="$DB_ID" DB_NAME=newsletter DB_ROOT_PW=nur-smoke-root node e2e/verwaltung.mjs >"$TMP/e2e.log" 2>&1 ||
   { cat "$TMP/e2e.log"; fehler "Browser-E2E gegen den Swarm scheitert"; }
 tail -1 "$TMP/e2e.log"
 # Erst nach der Browser-Prüfung: deren Einladungszähler soll die zweite Person nicht sehen.
 "$P/deploy/swarm/admin.sh" anlegen --email zweite@example.test --name Zweite >"$TMP/admin.out" 2>&1 ||
   { cat "$TMP/admin.out"; fehler "admin.sh scheitert"; }
 grep -q "verwaltung/einrichten" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
-log "Anmeldung (Passkey) und Test-Mail an chef@example.test über den Swarm grün"
+log "Von null: Einrichtungslink aus setup.sh, Passkey, Einladung per Mail, erste Anmeldung der eingeladenen Person, Test-Mail: grün"
 log "7. Bestand $ALT_REF: ganze Datenbank-Adresse mit ssl-mode=required als Secret"
 docker stack rm "$STACK" >/dev/null
 for _ in $(seq 1 60); do [[ -z "$(docker network ls -q -f name="${STACK}_intern")" ]] && break; sleep 2; done

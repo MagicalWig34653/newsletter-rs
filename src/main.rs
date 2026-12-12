@@ -485,6 +485,8 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         einwilligung_version: import::SOURCE.into(),
         ohne_bestaetigung_ueberspringen: false,
         ausfuehren: false,
+        // Die Kommandozeile gehört dem Betreiber des Servers: alle Newsletter.
+        umfang: newsletter::rechte::Umfang::Alle,
     };
     let mut zips: Vec<String> = vec![];
     let mut json = false;
