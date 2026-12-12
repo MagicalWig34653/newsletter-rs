@@ -25,7 +25,7 @@ playwright_bereit
 mariadb_start "$DB_NAME"
 # Wie ein echter Mailserver: Adressen unter alt.example.test gibt es nicht (Fehlschläge im Bericht).
 mailpit_start "$MP_NAME" --smtp-allowed-recipients '^[^@]+@example\.test$'
-cargo build
+cargo build --features e2e  # mit dem Testhaken für Mailpit im eigenen Netz
 neue_db "$DB_NAME" bilder
 # Vertrauen in den Proxy: jede Test-Anmeldung bekommt eine eigene Absender-IP (Drosselung).
 # Grenzen stimmig und klein: Der erste Versand (8 Mails) passt hinein, der zweite bleibt mitten im Lauf stehen.

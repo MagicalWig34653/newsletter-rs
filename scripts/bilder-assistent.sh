@@ -16,7 +16,7 @@ mariadb_start "$DB_NAME"
 # Wie ein echter Mailserver: Adressen unter alt.example.test gibt es nicht (Ablehnung beim Empfänger),
 # damit die Rückmeldung auch nicht erreichbare Adressen zeigt.
 mailpit_start "$MP_NAME" --smtp-allowed-recipients '^[^@]+@example\.test$'
-cargo build
+cargo build --features e2e  # mit dem Testhaken für Mailpit im eigenen Netz
 neue_db "$DB_NAME" assistent
 BIN=$ROOT/target/debug/newsletter DB_URL=$APP_DB_URL SMTP_ADDR=$E2E_SMTP_ADDR MAILPIT_API=$E2E_MAILPIT_API \
   ROOT=$ROOT node "$ROOT/scripts/bilder-assistent.mjs"

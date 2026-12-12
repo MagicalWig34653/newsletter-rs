@@ -166,6 +166,12 @@ docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT
   (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) \
   VALUES ('Mailpit', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1)" 2>/dev/null ||
   fehler "Mailserver nicht eingetragen"
+# Mailpit liegt im eigenen Netz: wie im Betrieb gibt der Betreiber den Mailserver im eigenen Netz frei (Seite „Server“;
+# hier direkt in der Datenbank; das Programm liest die Einstellung nach höchstens 2 Sekunden). Der Browser-Test
+# schaltet den Schalter später selbst um und prüft die Sperre.
+docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'" 2>/dev/null ||
+  fehler "Freigabe für Mailserver im eigenen Netz nicht eingetragen"
+sleep 3
 ADRESSE="swarm-smoke-$(date +%s)@example.test"
 h -X POST -H 'content-type: application/json' -H "origin: $PUB" -H 'x-forwarded-for: 203.0.113.7' \
   -d "{\"email\":\"$ADRESSE\",\"einwilligung\":true}" "$APP/api/anmelden" >/dev/null ||
@@ -228,9 +234,6 @@ ROOT=$PWD
 source scripts/dienste.sh
 playwright_bereit
 DB_ID=$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)
-# Mailpit liegt im eigenen Netz: wie im Betrieb gibt der Betreiber den Mailserver im eigenen Netz frei (Seite „Server“;
-# hier direkt in der Datenbank, der Browser-Test schaltet den Schalter selbst um und prüft die Sperre).
-docker exec "$DB_ID" mariadb -uroot -pnur-smoke-root newsletter -e "INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
 E2E_OHNE_MCP=1 E2E_ZIELE_GESPERRT=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" \
   DB_CONTAINER="$DB_ID" DB_NAME=newsletter DB_ROOT_PW=nur-smoke-root node e2e/verwaltung.mjs >"$TMP/e2e.log" 2>&1 ||
   { cat "$TMP/e2e.log"; fehler "Browser-E2E gegen den Swarm scheitert"; }

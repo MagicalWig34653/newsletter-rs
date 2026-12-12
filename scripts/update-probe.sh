@@ -204,6 +204,10 @@ pruefe_neu() {
   # Weiter über Mailpit (ohne Anmeldung), wie man es in der Verwaltung ändern würde.
   postausgang_mailpit
   sql "UPDATE mailserver SET tls='none', benutzer='', passwort=NULL"
+  # Mailpit liegt im eigenen Netz: wie der Betreiber nach dem Update gibt man es auf der Seite „Server“ frei (hier
+  # direkt in der Datenbank; das Programm liest es nach höchstens 2 Sekunden).
+  sql "INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
+  sleep 3
   anmelden neu-1@example.test
   # Die Verwaltung würde die Grenze ändern; hier direkt: der alte Versand läuft dann ohne weiteres zu Ende.
   sql "UPDATE mailserver SET pro_tag=500"
