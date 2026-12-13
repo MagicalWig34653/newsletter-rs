@@ -8,6 +8,7 @@
   import Feld from '../Feld.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import Vorschau from '../Vorschau.svelte';
 
   let { id }: { id: string } = $props();
   const neu = $derived(id === 'neu');
@@ -213,6 +214,7 @@
         </section>
       {/if}
     </div>
+    <div class="mt-6"><Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} mailserverId={d?.versand.mailserver?.id ?? null} /></div>
   {:else if d}
     {#if d.versand.status !== 'draft'}
       <section class="mb-6 rounded-xl border p-5" aria-labelledby="fortschritt">
@@ -250,9 +252,6 @@
         </section>
       {/if}
     {/if}
-    <section class="rounded-xl border p-5" aria-labelledby="inhalt-titel">
-      <h2 id="inhalt-titel" class="text-base">Inhalt</h2>
-      <pre class="m-0 font-sans text-sm whitespace-pre-wrap">{d.versand.text}</pre>
-    </section>
+    <Vorschau id={d.versand.id} betreff={d.versand.betreff} text={d.versand.text} html={d.versand.html ?? ''} mailserverId={d.versand.mailserver?.id ?? null} />
   {/if}
 {/if}
