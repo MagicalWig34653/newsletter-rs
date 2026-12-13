@@ -5003,4 +5003,21 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
         &w.email,
     )
     .await;
+
+    // 8. Wer schon zu diesem Kunden gehört, bekommt keine Mail: keine Rückfrage, gleich die Meldung des Servers.
+    let vorher = app.mail_anzahl(&neu).await;
+    let (s, j) = app
+        .v_post_roh(
+            &w,
+            "benutzer",
+            json!({"email": neu, "name": "Neue Person", "gruppen": ["Adresspflege"]}),
+        )
+        .await;
+    assert_eq!(s, 409, "{j}");
+    assert!(
+        j["fehler"].as_str().unwrap().contains("schon einen Zugang"),
+        "{j}"
+    );
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(app.mail_anzahl(&neu).await, vorher, "keine Mail");
 }

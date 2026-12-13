@@ -106,11 +106,13 @@
     if (geaendert) await speichern();
     laeuft = true;
     meldung = null;
-    const r = await anfrage<{ an: string; empfaenger_bei_freigabe: number }>('POST', `versaende/${id}/test`);
+    const r = await anfrage<{ an?: string; doppelt?: boolean }>('POST', `versaende/${id}/test`);
     laeuft = false;
     if (r.abgebrochen) return;
     if (r.status === 200) {
-      meldung = { art: 'ok', text: `Test-Mail an ${r.daten.an} verschickt. Darin steht der Code für die Freigabe.` };
+      meldung = r.daten.doppelt
+        ? { art: 'ok', text: 'Die Test-Mail ist schon unterwegs. Darin steht der Code für die Freigabe.' }
+        : { art: 'ok', text: `Test-Mail an ${r.daten.an} verschickt. Darin steht der Code für die Freigabe.` };
       await laden();
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }

@@ -337,6 +337,43 @@ impl Store {
         Ok(Some((confirm, stored)))
     }
 
+    /// Was `adresse_aendern` mit dieser Adresse täte, ohne etwas zu ändern (für die Rückfrage vor der Mail).
+    pub async fn adresse_fall(&self, id: u64, email: &str) -> Result<AdressFall, StoreError> {
+        let (status, alt, offen): (String, String, Option<String>) = sqlx::query_as(
+            "SELECT status, email, request_email FROM contacts WHERE id = ? AND mandant_id = ?",
+        )
+        .bind(id)
+        .bind(self.mandant)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+        if status != STATUS_SUBSCRIBED && status != STATUS_PENDING {
+            return Ok(AdressFall::Abgelehnt);
+        }
+        let key = norm_key(email);
+        if key == norm_key(&alt) {
+            return Ok(if offen.is_some() {
+                AdressFall::Verwerfen
+            } else {
+                AdressFall::Abgelehnt
+            });
+        }
+        let belegt: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND email_norm = ?",
+        )
+        .bind(self.mandant)
+        .bind(&key)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(if belegt > 0 {
+            AdressFall::Abgelehnt
+        } else if status == STATUS_PENDING {
+            AdressFall::Ersetzen { alt }
+        } else {
+            AdressFall::Wechsel { alt }
+        })
+    }
+
     /// Neue Adresse durch Mitarbeiter, sie braucht die Bestätigung. Bei Angemeldeten bleibt bis dahin die
     /// alte; eine nie bestätigte Adresse wird sofort ersetzt. Anmeldung und Einwilligung bleiben stehen.
     /// Liefert das Bestätigungs-Token oder `None`, wenn mit der bisherigen Adresse ein offener Wechsel
@@ -558,6 +595,16 @@ impl Store {
             .await?
             .ok_or(StoreError::NotFound)
     }
+}
+
+/// Was eine neue Adresse für einen Empfänger bedeutet: nichts zu fragen (`Verwerfen`, `Abgelehnt`: es geht keine
+/// Mail raus), die nie bestätigte Adresse wird sofort ersetzt, oder die alte gilt bis zur Bestätigung weiter.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AdressFall {
+    Verwerfen,
+    Abgelehnt,
+    Ersetzen { alt: String },
+    Wechsel { alt: String },
 }
 
 async fn adresse_notieren(

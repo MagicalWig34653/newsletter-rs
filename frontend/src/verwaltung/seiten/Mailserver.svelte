@@ -150,12 +150,12 @@
   async function testen(m: Mailserver) {
     testLaeuft = m.id;
     meldung = null;
-    const r = await anfrage<{ an: string }>('POST', `mailserver/${m.id}/test`);
+    const r = await anfrage<{ an?: string; doppelt?: boolean }>('POST', `mailserver/${m.id}/test`);
     testLaeuft = null;
     if (r.abgebrochen) return;
     meldung =
       r.status === 200
-        ? { art: 'ok', bei: m.id, text: `Die Test-Mail über „${m.bezeichnung}“ ist an ${r.daten.an} unterwegs. Kommt sie an, ist alles richtig eingerichtet.` }
+        ? { art: 'ok', bei: m.id, text: r.daten.doppelt ? `Die Test-Mail über „${m.bezeichnung}“ ist schon unterwegs. Kommt sie an, ist alles richtig eingerichtet.` : `Die Test-Mail über „${m.bezeichnung}“ ist an ${r.daten.an} unterwegs. Kommt sie an, ist alles richtig eingerichtet.` }
         : { art: 'fehler', bei: m.id, text: `Test-Mail über „${m.bezeichnung}“ hat nicht geklappt: ${r.fehler}` };
   }
 

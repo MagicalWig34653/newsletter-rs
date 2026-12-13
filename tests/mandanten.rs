@@ -684,10 +684,10 @@ async fn einladen_bestehendes_konto_nennt_nur_den_hinweis() {
     let r = e
         .post_roh(Some(&v), "/verwaltung/api/benutzer", einladung)
         .await;
-    assert_eq!(r.status.as_u16(), 428, "{}", r.body);
-    let m = &r.json()["mail"];
-    assert_eq!(m["gueltig"], "48 Stunden", "{m}");
-    assert!(m["hinweis"].is_null(), "nichts über fremde Konten: {m}");
+    // Wer nicht alle Kunden verwaltet, darf das Konto nicht verbinden: keine Rückfrage, die eine Mail
+    // ankündigt, sondern gleich die Meldung des Servers (sie nannte das Konto auch vorher erst nach dem „Ja“).
+    assert_eq!(r.status.as_u16(), 409, "{}", r.body);
+    assert!(r.body.contains("anderen Kunden"), "{}", r.body);
     assert_eq!(e.mail.sent.lock().unwrap().len(), vorher, "keine Mail");
 }
 

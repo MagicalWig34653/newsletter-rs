@@ -1778,14 +1778,24 @@ async fn empfaenger_anlegen(
         Ok(k) => k,
         Err(e) => return failure("Kunde lesen", e),
     };
-    let klick = mail_frage!(
-        a,
-        s,
-        h,
-        "empfaenger",
-        email,
-        bestaetigung_frage(&ms, &email, false)
-    );
+    // Schon bestätigt: `signup` ändert nichts und schickt nichts, also keine Rückfrage.
+    let vorhanden = match st.contact_by_email(&email).await {
+        Ok(c) => Some(c.status),
+        Err(StoreError::NotFound) => None,
+        Err(e) => return store_fehler("Empfänger lesen", e),
+    };
+    let klick = if vorhanden.as_deref() == Some(crate::store::STATUS_SUBSCRIBED) {
+        None
+    } else {
+        Some(mail_frage!(
+            a,
+            s,
+            h,
+            "empfaenger",
+            email,
+            bestaetigung_frage(&ms, &email, &BestFall::Anmeldung { vorhanden })
+        ))
+    };
     let token = match st.signup(&input).await {
         Ok(t) => t,
         Err(e) => return failure("Empfänger anlegen", e),
@@ -1797,7 +1807,9 @@ async fn empfaenger_anlegen(
             &stored,
             &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
         );
-        klick.fertig();
+        if let Some(k) = klick {
+            k.fertig();
+        }
         a.outbox.send("Bestätigungs-Mail", ms, mail);
     }
     let id = match st.contact_by_email(&email).await {
@@ -1808,8 +1820,35 @@ async fn empfaenger_anlegen(
     ok(json!({"id": id, "bestaetigung_gesendet": gesendet}))
 }
 
+/// Der Fall hinter der Bestätigungs-Mail an einen Empfänger; er bestimmt den Hinweistext der Rückfrage.
+enum BestFall {
+    /// Empfänger hinzufügen: neu (`None`) oder schon in der Liste mit diesem Status, aber nicht bestätigt.
+    Anmeldung { vorhanden: Option<String> },
+    /// Nie bestätigte Adresse wird sofort durch die neue ersetzt.
+    Ersetzen { alt: String },
+    /// Angemeldeter Empfänger: die alte Adresse gilt bis zur Bestätigung weiter.
+    Wechsel { alt: String },
+}
+
 /// Rückfrage vor der Bestätigungs-Mail an einen Empfänger (neue Adresse oder neue Anmeldung).
-fn bestaetigung_frage(ms: &crate::mailserver::Mailserver, an: &str, wechsel: bool) -> MailFrage {
+fn bestaetigung_frage(ms: &crate::mailserver::Mailserver, an: &str, fall: &BestFall) -> MailFrage {
+    let hinweis = match fall {
+        BestFall::Anmeldung { vorhanden: None } => {
+            "Newsletter gehen erst nach der Bestätigung an die Adresse.".to_string()
+        }
+        BestFall::Anmeldung { vorhanden: Some(_) } => {
+            "Die Adresse steht schon in der Liste, ist aber noch nicht bestätigt. Newsletter gehen erst nach \
+             der Bestätigung an sie."
+                .to_string()
+        }
+        BestFall::Ersetzen { alt } => format!(
+            "{alt} wurde nie bestätigt und wird sofort ersetzt. Newsletter gehen erst nach der Bestätigung an \
+             die neue Adresse."
+        ),
+        BestFall::Wechsel { alt } => format!(
+            "Bis zur Bestätigung geht der Newsletter weiter an {alt}."
+        ),
+    };
     MailFrage {
         was: "Bestätigungs-Mail",
         inhalt: "Ein Link, mit dem die Adresse die Anmeldung zum Newsletter bestätigt.".into(),
@@ -1817,13 +1856,7 @@ fn bestaetigung_frage(ms: &crate::mailserver::Mailserver, an: &str, wechsel: boo
         betreff: crate::mailer::confirm_mail(&ms.absender_name, an, "").subject,
         absender: MailFrage::absender_von(ms),
         gueltig: Some("7 Tage".into()),
-        hinweis: Some(if wechsel {
-            "Bis zur Bestätigung geht der Newsletter weiter an die bisherige Adresse.".into()
-        } else {
-            "Newsletter gehen erst nach der Bestätigung an die Adresse. Ist sie schon bestätigt, geht keine \
-             Mail raus."
-                .into()
-        }),
+        hinweis: Some(hinweis),
         knopf: "Bestätigungs-Mail senden",
     }
 }
@@ -1873,14 +1906,27 @@ async fn empfaenger_adresse(
         return keine_adresse();
     };
     let ms = standard_ms!(a, s.mandant);
-    let klick = mail_frage!(
-        a,
-        s,
-        h,
-        "empfaenger-adresse",
-        format!("{id}:{email}"),
-        bestaetigung_frage(&ms, &email, true)
-    );
+    // Verwerfen und abgelehnte Adressen schicken keine Mail: keine Rückfrage, der Server antwortet gleich.
+    let fall = match a.o.store.fuer(s.mandant).adresse_fall(id, &email).await {
+        Ok(f) => f,
+        Err(e) => return store_fehler("Adresse ändern", e),
+    };
+    let best = match fall {
+        crate::store::AdressFall::Verwerfen | crate::store::AdressFall::Abgelehnt => None,
+        crate::store::AdressFall::Ersetzen { alt } => Some(BestFall::Ersetzen { alt }),
+        crate::store::AdressFall::Wechsel { alt } => Some(BestFall::Wechsel { alt }),
+    };
+    let klick = match best {
+        Some(b) => Some(mail_frage!(
+            a,
+            s,
+            h,
+            "empfaenger-adresse",
+            format!("{id}:{email}"),
+            bestaetigung_frage(&ms, &email, &b)
+        )),
+        None => None,
+    };
     let token = match a
         .o
         .store
@@ -1910,7 +1956,9 @@ async fn empfaenger_adresse(
         &email,
         &links::confirm_link(&a.o.public_url, &token),
     );
-    klick.fertig();
+    if let Some(k) = klick {
+        k.fertig();
+    }
     a.outbox.send("Bestätigungs-Mail", ms, mail);
     log(&a, &s, "kontakt.aendern", ("contact", Some(id)), "").await;
     ok(json!({"ergebnis": "bestaetigung_gesendet", "email": email}))
@@ -2415,19 +2463,20 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
     let ms = standard_ms!(a, s.mandant);
     let st = a.o.store.fuer(s.mandant);
-    // Wer nicht alle Kunden verwaltet, erfährt vor dem Senden nichts über Konten bei anderen Kunden.
-    let hat_konto = s.benutzer.superadmin
-        && match benutzer::hat_konto(&st, &adresse).await {
-            Ok(k) => k,
-            Err(e) => return failure("Benutzer lesen", e),
-        };
-    let klick = mail_frage!(
-        a,
-        s,
-        h,
-        "einladen",
-        adresse,
-        if hat_konto {
+    // Gehört die Adresse schon zu diesem Kunden, ist sie gesperrt oder darf das fremde Konto nicht verbunden werden,
+    // geht keine Mail raus: keine Rückfrage, `anlegen` meldet gleich den Grund (wie nach dem „Ja“ bisher).
+    let fall = match benutzer::einladung_fall(&st, &adresse, s.benutzer.superadmin).await {
+        Ok(f) => f,
+        Err(e) => return failure("Benutzer lesen", e),
+    };
+    let klick = match fall {
+        benutzer::Einladung::Abgelehnt => None,
+        benutzer::Einladung::Verbinden => Some(mail_frage!(
+            a,
+            s,
+            h,
+            "einladen",
+            adresse,
             MailFrage {
                 was: "Einladung",
                 inhalt: "Ein Hinweis, dass die Person jetzt auch hier Zugang hat.".into(),
@@ -2436,13 +2485,19 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 absender: MailFrage::absender_von(&ms),
                 gueltig: None,
                 hinweis: Some(
-                    "Die Adresse hat schon ein Konto. Es geht nur ein Hinweis auf den weiteren Zugang raus, \
-                     kein neuer Link; angemeldet wird wie bisher."
+                    "Die Adresse hat schon ein Konto bei einem anderen Kunden. Es geht nur ein Hinweis auf den \
+                     weiteren Zugang raus, kein neuer Link; angemeldet wird wie bisher."
                         .into(),
                 ),
                 knopf: "Einladen und E-Mail senden",
             }
-        } else {
+        )),
+        benutzer::Einladung::Neu => Some(mail_frage!(
+            a,
+            s,
+            h,
+            "einladen",
+            adresse,
             MailFrage {
                 was: "Einladung",
                 inhalt: "Ein Link, über den die Person ihren Passkey einrichtet.".into(),
@@ -2453,8 +2508,8 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 hinweis: None,
                 knopf: "Einladen und E-Mail senden",
             }
-        }
-    );
+        )),
+    };
     match benutzer::anlegen(
         &st,
         &b.email,
@@ -2480,7 +2535,9 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 // Das Konto gibt es schon: kein neuer Link, nur der Hinweis auf den weiteren Zugang.
                 None => zugang_mail(&ms.absender_name, &to, &a.o.public_url),
             };
-            klick.fertig();
+            if let Some(k) = klick {
+                k.fertig();
+            }
             a.outbox.send("Einladung", ms, mail);
             ok(json!({"id": id, "vorhanden": vorhanden}))
         }
@@ -2547,7 +2604,7 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
                 absender: MailFrage::absender_von(&ms),
                 gueltig: Some(stunden_text(benutzer::einladung_ttl())),
                 hinweis: None,
-                knopf: "Link schicken und E-Mail senden",
+                knopf: "Link schicken",
             }
         )),
         None => None,

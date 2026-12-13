@@ -371,9 +371,13 @@ await wechsel.getByRole('button', { name: 'Bestätigungs-Mail senden' }).click()
 await p.getByText(`Bestätigungs-Mail an ${annaNeu} verschickt.`).waitFor();
 await p.getByText(`Neue Adresse ${annaNeu} wartet auf Bestätigung.`).waitFor();
 await h1(p, anna);
-// Zurücknehmen und noch einmal eintragen.
+// Zurücknehmen und noch einmal eintragen. Verwerfen schickt keine Mail und fragt darum nicht zurück
+// (hier bleibt eine Rückfrage sichtbar, wenn sie käme).
+mailFrage.zeigen = true;
 await p.getByRole('button', { name: 'Neue Adresse verwerfen' }).click();
 await p.getByText('Die neue Adresse ist verworfen.', { exact: false }).waitFor();
+assert.equal(await p.getByTestId('mail-rueckfrage').count(), 0, 'Verwerfen fragt nicht zurück');
+mailFrage.zeigen = false;
 assert.equal(await p.getByText('wartet auf Bestätigung.', { exact: false }).count(), 0);
 const annaDoch = `verw-anna-doch-${tag}@example.test`;
 await p.getByRole('button', { name: 'Adresse ändern' }).click();
@@ -582,10 +586,20 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await warteRuhig();
   assert.equal(await anzahl(rita), 1, 'nach „Zurück“ keine zweite Mail');
   await p.getByRole('button', { name: 'Rita Rückfrage einen neuen Einrichtungslink schicken' }).click();
-  await rueckfrage.getByRole('button', { name: 'Link schicken und E-Mail senden' }).dblclick();
+  await rueckfrage.getByRole('button', { name: 'Link schicken' }).dblclick();
   await p.getByText('Rita Rückfrage bekommt eine E-Mail').waitFor();
   await warteRuhig();
   assert.equal(await anzahl(rita), 2, 'Einladung und genau ein neuer Link');
+  // Wer schon zu diesem Kunden gehört, bekommt keine Mail: keine Rückfrage, gleich die Meldung des Servers.
+  await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+  await formular.getByLabel('Name').fill('Doppelt Eingeladen');
+  await formular.getByLabel('E-Mail-Adresse').fill(rita);
+  await formular.getByRole('button', { name: 'Einladen', exact: true }).click();
+  await formular.getByText('Diese Adresse hat schon einen Zugang.').waitFor();
+  assert.equal(await rueckfrage.count(), 0, 'keine Rückfrage für eine Mail, die nicht kommt');
+  await formular.getByRole('button', { name: 'Abbrechen' }).click();
+  await warteRuhig();
+  assert.equal(await anzahl(rita), 2, 'keine dritte Mail');
   mailFrage.zeigen = false;
 }
 // Adresspflege: keine Versände in der Leiste, Direktaufruf zeigt „Nicht freigegeben“.

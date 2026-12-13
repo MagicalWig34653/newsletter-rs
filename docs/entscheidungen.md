@@ -640,8 +640,25 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Aktion derselben Person für denselben Kunden und dasselbe Ziel 3 Sekunden lang als erledigt (Antwort 200
   `schon_gesendet`). Misslingt die Aktion, wird die Sperre sofort frei. Der Speicher liegt im Prozess; bei mehreren
   Instanzen fängt der Server einen Doppelklick auf verschiedene Instanzen nicht ab, die Sperre des Knopfs bleibt.
-- **Entscheidung:** Hat die Adresse schon ein Konto, steht das nur bei Superadmins in der Frage („nur ein Hinweis, kein
-  neuer Link“); alle anderen sehen den neutralen Text, damit niemand Konten bei anderen Kunden erfährt.
+- **Entscheidung:** Hat die Adresse schon ein Konto bei einem anderen Kunden, steht das nur bei Superadmins in der
+  Frage („nur ein Hinweis, kein neuer Link“). Alle anderen dürfen das Konto nicht verbinden; für sie geht keine Mail
+  raus, also gibt es keine Frage (siehe Nachbesserung unten).
 - **Grund der 3 Sekunden:** Lang genug für Doppelklick und Wiederholung durch den Browser, kurz genug, dass eine
   bewusst zweite Mail (z. B. nach geänderter Adresse) nicht hängen bleibt. Beim Mailserver-Test zählt ein geändertes
   Ziel (Host, Port) als neue Aktion.
+
+### Nachbesserung zur Abnahme (Karte C7D02F07, 13.12.)
+
+- **Entscheidung:** Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht. Der Server sagt den Ausgang vorher, ohne
+  etwas zu ändern (`benutzer::einladung_fall`, `Store::adresse_fall`, Status des Kontakts), und fragt dann nicht:
+  Einladung einer Person, die schon zu diesem Kunden gehört, gesperrt ist oder deren Konto bei einem anderen Kunden die
+  Person nicht verbinden darf (Antwort gleich die Meldung); „Neue Adresse verwerfen“ (die bisherige Adresse bei offenem
+  Wechsel, sie schickt keine Mail); Empfänger hinzufügen, wenn die Adresse schon bestätigt ist.
+- **Grund:** Die Frage kündigte Mails an, die nie kamen („Jetzt geht eine E-Mail raus“, danach „schon einen Zugang“).
+  Wer nicht alle Kunden verwaltet, erfährt dadurch nichts Neues: die Meldung kam vorher auch, nur erst nach dem „Ja“.
+- **Entscheidung:** Der Hinweistext folgt dem Fall. Adresse eines angemeldeten Empfängers ändern: der Newsletter geht
+  bis zur Bestätigung an die bisherige Adresse (mit Adresse genannt). Nie bestätigte Adresse: wird sofort ersetzt (so
+  verhält sich `adresse_aendern`). Empfänger hinzufügen: neue Adresse oder schon eingetragen, aber nicht bestätigt.
+- **Entscheidung:** Kleinigkeiten: Der Knopf zum Link heißt „Link schicken“; der Dialogtext sagt „Erst wenn Sie … wählen,
+  geht die Mail raus; bis dahin ändert sich nichts“ (bei der Test-Mail wird nichts „angelegt“); wiederholte Test-Mail
+  innerhalb der Sperrfrist meldet „schon unterwegs“ statt „an undefined“.

@@ -473,13 +473,38 @@ async fn link_eintragen(
     Ok(token)
 }
 
-/// Gibt es zu dieser Adresse schon ein Konto (bei irgendeinem Kunden)? Für die Rückfrage vor der Einladung.
-pub async fn hat_konto(st: &Store, email: &str) -> Result<bool, StoreError> {
-    let r: Option<(u64,)> = sqlx::query_as("SELECT id FROM users WHERE email_norm = ?")
-        .bind(crate::store::norm_key(email))
-        .fetch_optional(st.pool())
-        .await?;
-    Ok(r.is_some())
+/// Was eine Einladung dieser Adresse bewirkt (für die Rückfrage vor der Mail).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Einladung {
+    /// Neues Konto, die Mail enthält einen Einrichtungslink.
+    Neu,
+    /// Konto bei einem anderen Kunden: es bekommt zusätzlich Zugang, die Mail ist nur ein Hinweis.
+    Verbinden,
+    /// Die Einladung scheitert (gehört schon zu diesem Kunden, gesperrt, oder fremdes Konto ohne das Recht,
+    /// es zu verbinden): es geht keine Mail raus, also auch keine Rückfrage.
+    Abgelehnt,
+}
+
+/// Sagt voraus, was [`anlegen`] mit dieser Adresse täte, ohne etwas zu ändern.
+pub async fn einladung_fall(
+    st: &Store,
+    email: &str,
+    darf_verbinden: bool,
+) -> Result<Einladung, StoreError> {
+    let r: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id AND k.mandant_id = ?), \
+         u.disabled_at IS NOT NULL FROM users u WHERE u.email_norm = ?",
+    )
+    .bind(st.mandant())
+    .bind(crate::store::norm_key(email))
+    .fetch_optional(st.pool())
+    .await?;
+    Ok(match r {
+        None => Einladung::Neu,
+        Some((mitglied, gesperrt)) if mitglied != 0 || gesperrt != 0 => Einladung::Abgelehnt,
+        Some(_) if darf_verbinden => Einladung::Verbinden,
+        Some(_) => Einladung::Abgelehnt,
+    })
 }
 
 /// Legt einen Benutzer beim Kunden an und liefert ID und das Token seines Einrichtungslinks (`ttl`:

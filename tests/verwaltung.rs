@@ -2187,3 +2187,193 @@ async fn test_mail_des_mailservers_fragt_erst_zurueck() {
     let r = e.post(Some(&w), &uri, json!({})).await;
     assert_ne!(r.status.as_u16(), 428, "{}", r.body);
 }
+
+// ---------------------------------------------------------------- Rückfrage nur, wenn wirklich eine Mail rausgeht
+//
+// Nachforderung der Abnahme: Die Rückfrage darf keine Mail ankündigen, die nicht kommt, und ihr Text muss zum
+// Fall passen. Diese Tests beantworten die Rückfrage nie automatisch (`post_roh`).
+
+/// Ein angemeldeter Empfänger (Bestätigung durchlaufen) mit offenem Adresswechsel.
+async fn angemeldet_mit_offenem_wechsel(e: &Env, w: &Wer, alt: &str, neu: &str) -> u64 {
+    let (tok, _) =
+        e.st.signup(&SignupInput {
+            email: alt.into(),
+            source: "test".into(),
+            consent_version: "2026-12".into(),
+            ip: "192.0.2.9".into(),
+            now: e.t(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    e.st.confirm(&tok, e.t(), "192.0.2.5").await.unwrap();
+    let id = e.st.contact_by_email(alt).await.unwrap().id;
+    let r = e
+        .post(
+            Some(w),
+            &format!("/verwaltung/api/empfaenger/{id}/adresse"),
+            json!({"email": neu}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    id
+}
+
+#[tokio::test]
+async fn neue_adresse_verwerfen_geht_ohne_rueckfrage_und_ohne_mail() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let id = angemeldet_mit_offenem_wechsel(&e, &w, "alt@example.test", "neu@example.test").await;
+    let vorher = e.sent().await.len();
+    let uri = format!("/verwaltung/api/empfaenger/{id}/adresse");
+    // Die bisherige Adresse noch einmal angeben = den offenen Wechsel verwerfen; ohne Header, ohne Frage.
+    let r = e
+        .post_roh(Some(&w), &uri, json!({"email": "alt@example.test"}))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["ergebnis"], "verworfen");
+    let k = e
+        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{id}"))
+        .await
+        .json();
+    assert_eq!(k["kontakt"]["neue_adresse"], Value::Null, "{k}");
+    assert_eq!(e.sent().await.len(), vorher, "es geht keine Mail raus");
+    // Ohne offenen Wechsel ist es keine Mail und keine Frage, sondern die Meldung des Servers.
+    let r = e
+        .post_roh(Some(&w), &uri, json!({"email": "alt@example.test"}))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(e.sent().await.len(), vorher);
+}
+
+#[tokio::test]
+async fn adresse_aendern_frage_nennt_den_wahren_fall() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    // Nie bestätigt: sofort ersetzt, der Newsletter ging bisher nirgends hin.
+    let id = e.kontakt("tipp@example.test").await;
+    let m = mail_frage(
+        &e,
+        &w,
+        &format!("/verwaltung/api/empfaenger/{id}/adresse"),
+        json!({"email": "richtig@example.test"}),
+    )
+    .await;
+    let h = m["hinweis"].as_str().unwrap();
+    assert!(h.contains("tipp@example.test"), "{m}");
+    assert!(h.contains("sofort ersetzt"), "{m}");
+    assert!(!h.contains("weiter an die bisherige"), "{m}");
+    // Angemeldet: die alte Adresse bekommt den Newsletter bis zur Bestätigung weiter.
+    let (tok, _) =
+        e.st.signup(&SignupInput {
+            email: "alt@example.test".into(),
+            source: "test".into(),
+            consent_version: "2026-12".into(),
+            ip: "192.0.2.9".into(),
+            now: e.t(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    e.st.confirm(&tok, e.t(), "192.0.2.5").await.unwrap();
+    let id = e.st.contact_by_email("alt@example.test").await.unwrap().id;
+    let m = mail_frage(
+        &e,
+        &w,
+        &format!("/verwaltung/api/empfaenger/{id}/adresse"),
+        json!({"email": "neu@example.test"}),
+    )
+    .await;
+    let h = m["hinweis"].as_str().unwrap();
+    assert!(h.contains("weiter an alt@example.test"), "{m}");
+    assert!(!h.contains("sofort ersetzt"), "{m}");
+}
+
+#[tokio::test]
+async fn empfaenger_hinzufuegen_frage_passt_zum_fall() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    // Neue Adresse: Mail geht raus; der Hinweis widerspricht dem nicht.
+    let m = mail_frage(
+        &e,
+        &w,
+        "/verwaltung/api/empfaenger",
+        json!({"email": "neu@example.test"}),
+    )
+    .await;
+    let h = m["hinweis"].as_str().unwrap_or_default();
+    assert!(!h.contains("keine Mail"), "{m}");
+    // Schon eingetragen, nie bestätigt: eine neue Bestätigungs-Mail, und die Frage sagt es.
+    e.kontakt("offen@example.test").await;
+    let m = mail_frage(
+        &e,
+        &w,
+        "/verwaltung/api/empfaenger",
+        json!({"email": "offen@example.test"}),
+    )
+    .await;
+    assert!(
+        m["hinweis"]
+            .as_str()
+            .unwrap()
+            .contains("noch nicht bestätigt"),
+        "{m}"
+    );
+    // Schon bestätigt: keine Mail, also auch keine Frage.
+    let (tok, _) =
+        e.st.signup(&SignupInput {
+            email: "da@example.test".into(),
+            source: "test".into(),
+            consent_version: "2026-12".into(),
+            ip: "192.0.2.9".into(),
+            now: e.t(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    e.st.confirm(&tok, e.t(), "192.0.2.5").await.unwrap();
+    let vorher = e.sent().await.len();
+    let r = e
+        .post_roh(
+            Some(&w),
+            "/verwaltung/api/empfaenger",
+            json!({"email": "da@example.test"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["bestaetigung_gesendet"], false);
+    assert_eq!(e.sent().await.len(), vorher, "keine Mail");
+}
+
+#[tokio::test]
+async fn einladen_ohne_mail_fragt_nicht_und_nennt_den_grund() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let (id, _) = benutzer::anlegen(
+        &e.st,
+        "pflege@example.test",
+        "Pflege",
+        &["Adresspflege"],
+        None,
+        benutzer::link_ttl(),
+        e.t(),
+    )
+    .await
+    .unwrap();
+    let vorher = e.sent().await.len();
+    let einladung =
+        json!({"email": "pflege@example.test", "name": "Pflege", "gruppen": ["Adresspflege"]});
+    // Gehört schon zu diesem Kunden: keine Rückfrage, die Meldung kommt sofort, keine Mail.
+    let r = e
+        .post_roh(Some(&w), "/verwaltung/api/benutzer", einladung.clone())
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert!(r.body.contains("schon einen Zugang"), "{}", r.body);
+    // Gesperrt: ebenso.
+    benutzer::sperren(&e.st, id, None, e.t()).await.unwrap();
+    let r = e
+        .post_roh(Some(&w), "/verwaltung/api/benutzer", einladung)
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(e.sent().await.len(), vorher, "keine Mail");
+}

@@ -23,7 +23,7 @@
     {#if m}
       <Dialog.Header>
         <Dialog.Title class="text-lg">Jetzt geht eine E-Mail an {m.an} raus</Dialog.Title>
-        <Dialog.Description>{m.inhalt} Erst wenn Sie „{m.knopf}“ wählen, wird etwas angelegt oder verschickt.</Dialog.Description>
+        <Dialog.Description>{m.inhalt} Erst wenn Sie „{m.knopf}“ wählen, geht die Mail raus; bis dahin ändert sich nichts.</Dialog.Description>
       </Dialog.Header>
       <dl class="m-0 grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
         <div><dt class="text-xs text-muted-foreground">An</dt><dd class="m-0 break-words font-medium">{m.an}</dd></div>
