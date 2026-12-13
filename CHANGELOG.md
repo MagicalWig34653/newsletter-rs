@@ -6,6 +6,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Vor jeder Mail, die eine Aktion in der Verwaltung auslöst (Einladung, Link schicken, Adresse ändern, Empfänger
+  hinzufügen, Test-Mails), erscheint eine Rückfrage mit Empfänger, Betreff, Absender und Gültigkeit des Links. Erst nach
+  „Ja“ wird etwas angelegt oder verschickt; ein Doppelklick schickt nur eine Mail. Die Freigabe eines Versands nennt
+  auf dem Knopf die Zahl der Empfänger.
 - Rechte je Newsletter: In der Verwaltung wählt jede Gruppe, für welche Newsletter ihre Rechte gelten (Vorgabe: alle).
   Bestehende Gruppen sehen weiter alle Newsletter. Wer nur einen Newsletter darf, sieht Personen, Versände und Berichte
   der anderen nicht; Zugriffe darauf gelten als „nicht gefunden“.

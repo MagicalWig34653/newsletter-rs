@@ -64,6 +64,7 @@
     neuFehler = null;
     const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean }>('POST', 'empfaenger', { email: neuEmail.trim() });
     neuLaeuft = false;
+    if (r.abgebrochen) return;
     if (r.status === 200) {
       neu = false;
       ok = r.daten.bestaetigung_gesendet

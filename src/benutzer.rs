@@ -473,6 +473,15 @@ async fn link_eintragen(
     Ok(token)
 }
 
+/// Gibt es zu dieser Adresse schon ein Konto (bei irgendeinem Kunden)? Für die Rückfrage vor der Einladung.
+pub async fn hat_konto(st: &Store, email: &str) -> Result<bool, StoreError> {
+    let r: Option<(u64,)> = sqlx::query_as("SELECT id FROM users WHERE email_norm = ?")
+        .bind(crate::store::norm_key(email))
+        .fetch_optional(st.pool())
+        .await?;
+    Ok(r.is_some())
+}
+
 /// Legt einen Benutzer beim Kunden an und liefert ID und das Token seines Einrichtungslinks (`ttl`:
 /// [`link_ttl`] vom Server, [`einladung_ttl`] aus der Oberfläche). Über den Link registriert die Person ihren
 /// Passkey. Gibt es die Adresse schon bei einem anderen Kunden, bekommt dasselbe Konto zusätzlich Zugang

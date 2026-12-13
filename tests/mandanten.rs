@@ -187,6 +187,17 @@ impl Env {
             .method("POST")
             .uri(uri)
             .header("content-type", "application/json")
+            .header("origin", PUBLIC)
+            .header("x-mail-bestaetigt", "ja");
+        self.send(Self::kopf(b, w), v.to_string()).await
+    }
+
+    /// Erster Klick, noch ohne die Bestätigung der Mail.
+    async fn post_roh(&self, w: Option<&Wer>, uri: &str, v: Value) -> Resp {
+        let b = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
             .header("origin", PUBLIC);
         self.send(Self::kopf(b, w), v.to_string()).await
     }
@@ -617,6 +628,67 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
             .all(|(_, m)| m.to != "rueckmeldung@example.test"),
         "Bericht an den falschen Kunden"
     );
+}
+
+/// Rückfrage vor der Einladung, wenn die Adresse schon ein Konto hat: nur der Hinweis, kein Link. Wer nicht alle
+/// Kunden verwaltet, erfährt aus der Rückfrage nichts über Konten anderer Kunden (wie bisher erst die Antwort).
+#[tokio::test]
+async fn einladen_bestehendes_konto_nennt_nur_den_hinweis() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let m2 = e.kunde(&chef, "Beispielverein").await;
+    let zwei = chef.bei(m2);
+    e.mailserver(&zwei, "verein@example.test", "Beispielverein")
+        .await;
+    let id = e
+        .post(
+            Some(&zwei),
+            "/verwaltung/api/benutzer",
+            json!({"email": "vorstand@example.test", "name": "Vorstand", "gruppen": ["Verwaltung"]}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let v = e.sitzung(id).await;
+    benutzer::anlegen(
+        &e.st,
+        "beide@example.test",
+        "Beide",
+        &["Adresspflege"],
+        None,
+        benutzer::link_ttl(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let einladung =
+        json!({"email": "beide@example.test", "name": "Egal", "gruppen": ["Adresspflege"]});
+    let vorher = e.mail.sent.lock().unwrap().len();
+
+    let r = e
+        .post_roh(Some(&zwei), "/verwaltung/api/benutzer", einladung.clone())
+        .await;
+    assert_eq!(r.status.as_u16(), 428, "{}", r.body);
+    let m = &r.json()["mail"];
+    assert_eq!(m["an"], "beide@example.test");
+    assert!(m["gueltig"].is_null(), "kein neuer Link: {m}");
+    assert!(
+        m["hinweis"]
+            .as_str()
+            .unwrap()
+            .contains("Hinweis auf den weiteren Zugang"),
+        "{m}"
+    );
+
+    let r = e
+        .post_roh(Some(&v), "/verwaltung/api/benutzer", einladung)
+        .await;
+    assert_eq!(r.status.as_u16(), 428, "{}", r.body);
+    let m = &r.json()["mail"];
+    assert_eq!(m["gueltig"], "48 Stunden", "{m}");
+    assert!(m["hinweis"].is_null(), "nichts über fremde Konten: {m}");
+    assert_eq!(e.mail.sent.lock().unwrap().len(), vorher, "keine Mail");
 }
 
 #[tokio::test]

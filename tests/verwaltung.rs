@@ -154,12 +154,25 @@ impl Env {
         self.send(b, String::new()).await
     }
 
+    /// Wie der Browser nach „Ja, senden“: mit der Mail-Bestätigung (Header `x-mail-bestaetigt`).
     async fn post(&self, w: Option<&Wer>, uri: &str, v: Value) -> Resp {
+        self.post_mit(w, uri, v, true).await
+    }
+
+    /// Ohne Mail-Bestätigung: so kommt der erste Klick beim Server an.
+    async fn post_roh(&self, w: Option<&Wer>, uri: &str, v: Value) -> Resp {
+        self.post_mit(w, uri, v, false).await
+    }
+
+    async fn post_mit(&self, w: Option<&Wer>, uri: &str, v: Value, mail_ok: bool) -> Resp {
         let mut b = Request::builder()
             .method("POST")
             .uri(uri)
             .header("content-type", "application/json")
             .header("origin", PUBLIC);
+        if mail_ok {
+            b = b.header("x-mail-bestaetigt", "ja");
+        }
         if let Some(w) = w {
             b = b
                 .header("cookie", format!("nl_verwaltung={}", w.token))
@@ -1212,6 +1225,8 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
         .unwrap();
     let k = e.get(Some(&w), &einzeln).await.json();
     assert_eq!(k["kontakt"]["neue_adresse_abgelaufen"], true, "{k}");
+    // Dieselbe Aktion kurz nach dem Senden gilt als Doppelklick (3 s); das hier ist ein neuer Entschluss.
+    tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
     let r = aendern("Neu@example.test").await;
     assert_eq!(r.json()["ergebnis"], "verworfen", "{}", r.body);
     assert!(e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.is_err());
@@ -1950,4 +1965,225 @@ async fn einrichtungslink_nennt_absender_und_restzeit() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.json()["noch_minuten"], 58);
     assert!(!r.json()["absender"].as_str().unwrap().is_empty());
+}
+
+// ---------------------------------------------------------------- Rückfrage vor jeder Mail (Karte C7D02F07)
+//
+// Jede Aktion der Oberfläche, die eine Mail auslöst, fragt erst zurück: Der erste Klick (ohne Header
+// `x-mail-bestaetigt`) bekommt `428` mit Empfänger, Betreff, Absender und Gültigkeit und bewirkt nichts.
+// Erst „Ja, senden“ (mit Header) führt aus; ein doppelter Klick schickt trotzdem nur eine Mail.
+
+/// Erster Klick: `428`, Angaben zur Mail, und es ist weder etwas angelegt noch verschickt.
+async fn mail_frage(e: &Env, w: &Wer, uri: &str, body: Value) -> Value {
+    let r = e.post_roh(Some(w), uri, body).await;
+    assert_eq!(r.status.as_u16(), 428, "{}: {}", uri, r.body);
+    let j = r.json();
+    assert_eq!(j["fehler"], "mail_bestaetigung", "{j}");
+    assert!(
+        e.sent().await.is_empty(),
+        "{uri}: vor der Bestätigung ging eine Mail raus"
+    );
+    j["mail"].clone()
+}
+
+/// „Ja, senden“ zweimal gleichzeitig (Doppelklick): beide Antworten gut, aber nur eine Mail.
+async fn doppelt_senden(e: &Env, w: &Wer, uri: &str, body: Value) {
+    let (a, b) = tokio::join!(
+        e.post(Some(w), uri, body.clone()),
+        e.post(Some(w), uri, body)
+    );
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert_eq!(b.status, StatusCode::OK, "{}", b.body);
+}
+
+#[tokio::test]
+async fn einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let body = json!({"email": "neu@example.test", "name": "Neu", "gruppen": ["Adresspflege"]});
+    let m = mail_frage(&e, &w, "/verwaltung/api/benutzer", body.clone()).await;
+    assert_eq!(m["an"], "neu@example.test");
+    assert!(
+        m["betreff"]
+            .as_str()
+            .unwrap()
+            .contains("Zugang zur Newsletter-Verwaltung"),
+        "{m}"
+    );
+    assert!(
+        m["absender"]
+            .as_str()
+            .unwrap()
+            .contains("newsletter@example.test"),
+        "{m}"
+    );
+    assert_eq!(m["gueltig"], "48 Stunden");
+    assert_eq!(m["knopf"], "Einladen und E-Mail senden");
+    // Nichts angelegt.
+    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    assert!(
+        !l["benutzer"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["email"] == "neu@example.test"),
+        "{l}"
+    );
+    doppelt_senden(&e, &w, "/verwaltung/api/benutzer", body).await;
+    let gesendet = e.sent().await;
+    assert_eq!(gesendet.len(), 1, "{gesendet:?}");
+    assert_eq!(gesendet[0].to, "neu@example.test");
+    assert!(gesendet[0].body.contains("/verwaltung/einrichten?token="));
+    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    let n = l["benutzer"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b["email"] == "neu@example.test")
+        .count();
+    assert_eq!(n, 1, "{l}");
+}
+
+#[tokio::test]
+async fn link_schicken_fragt_erst_zurueck() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let (id, _) = benutzer::anlegen(
+        &e.st,
+        "pflege@example.test",
+        "Pflege",
+        &["Adresspflege"],
+        None,
+        benutzer::link_ttl(),
+        e.t(),
+    )
+    .await
+    .unwrap();
+    let uri = format!("/verwaltung/api/benutzer/{id}/link");
+    let m = mail_frage(&e, &w, &uri, json!({})).await;
+    assert_eq!(m["an"], "pflege@example.test");
+    assert!(
+        m["betreff"].as_str().unwrap().contains("Neuer Passkey"),
+        "{m}"
+    );
+    assert_eq!(m["gueltig"], "48 Stunden");
+    doppelt_senden(&e, &w, &uri, json!({})).await;
+    let gesendet = e.sent().await;
+    assert_eq!(gesendet.len(), 1, "{gesendet:?}");
+    assert_eq!(gesendet[0].to, "pflege@example.test");
+}
+
+#[tokio::test]
+async fn anmelde_adresse_aendern_fragt_erst_zurueck() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let body = json!({"email": "anna@example.test"});
+    let m = mail_frage(&e, &w, "/verwaltung/api/konto/adresse", body.clone()).await;
+    assert_eq!(m["an"], "anna@example.test");
+    assert!(
+        m["betreff"]
+            .as_str()
+            .unwrap()
+            .contains("neue Anmelde-Adresse"),
+        "{m}"
+    );
+    assert_eq!(m["gueltig"], "60 Minuten");
+    // Der spätere Hinweis an die alte Adresse steht in der Rückfrage.
+    assert!(
+        m["hinweis"].as_str().unwrap().contains("chef@example.test"),
+        "{m}"
+    );
+    doppelt_senden(&e, &w, "/verwaltung/api/konto/adresse", body).await;
+    let gesendet = e.sent().await;
+    assert_eq!(gesendet.len(), 1, "{gesendet:?}");
+    assert_eq!(gesendet[0].to, "anna@example.test");
+}
+
+#[tokio::test]
+async fn empfaenger_hinzufuegen_fragt_erst_zurueck() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let body = json!({"email": "leser@example.test"});
+    let m = mail_frage(&e, &w, "/verwaltung/api/empfaenger", body.clone()).await;
+    assert_eq!(m["an"], "leser@example.test");
+    assert_eq!(
+        m["betreff"],
+        "Bitte bestätigen Sie Ihre Newsletter-Anmeldung"
+    );
+    assert!(
+        e.st.contact_by_email("leser@example.test").await.is_err(),
+        "nichts angelegt"
+    );
+    doppelt_senden(&e, &w, "/verwaltung/api/empfaenger", body).await;
+    let gesendet = e.sent().await;
+    assert_eq!(gesendet.len(), 1, "{gesendet:?}");
+    assert_eq!(gesendet[0].to, "leser@example.test");
+}
+
+#[tokio::test]
+async fn empfaenger_adresse_aendern_fragt_erst_zurueck() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let id = e.kontakt("alt@example.test").await;
+    let uri = format!("/verwaltung/api/empfaenger/{id}/adresse");
+    let body = json!({"email": "neu@example.test"});
+    let m = mail_frage(&e, &w, &uri, body.clone()).await;
+    assert_eq!(m["an"], "neu@example.test");
+    assert_eq!(
+        m["betreff"],
+        "Bitte bestätigen Sie Ihre Newsletter-Anmeldung"
+    );
+    assert_eq!(
+        e.st.contact_by_email("alt@example.test").await.unwrap().id,
+        id,
+        "Adresse unverändert"
+    );
+    doppelt_senden(&e, &w, &uri, body).await;
+    let gesendet = e.sent().await;
+    assert_eq!(gesendet.len(), 1, "{gesendet:?}");
+    assert_eq!(gesendet[0].to, "neu@example.test");
+}
+
+#[tokio::test]
+async fn test_mail_zum_newsletter_fragt_erst_zurueck() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Neuigkeiten", "text": "Hallo"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let id = r.json()["id"].as_u64().unwrap();
+    let uri = format!("/verwaltung/api/versaende/{id}/test");
+    let m = mail_frage(&e, &w, &uri, json!({})).await;
+    assert_eq!(m["an"], "chef@example.test");
+    assert_eq!(m["betreff"], "[Test] Neuigkeiten");
+    doppelt_senden(&e, &w, &uri, json!({})).await;
+    let gesendet = e.sent().await;
+    assert_eq!(gesendet.len(), 1, "{gesendet:?}");
+    assert_eq!(gesendet[0].to, "chef@example.test");
+}
+
+#[tokio::test]
+async fn test_mail_des_mailservers_fragt_erst_zurueck() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let ms =
+        e.st.mailserver_standard(newsletter::mailserver::MANDANT)
+            .await
+            .unwrap()
+            .unwrap();
+    let uri = format!("/verwaltung/api/mailserver/{}/test", ms.id);
+    let m = mail_frage(&e, &w, &uri, json!({})).await;
+    assert_eq!(m["an"], "chef@example.test");
+    assert!(
+        m["betreff"].as_str().unwrap().starts_with("Test-Mail über"),
+        "{m}"
+    );
+    // Mit „Ja“ geht die Anfrage durch die Rückfrage hindurch (ob das Ziel erreichbar ist, prüft der E2E-Test).
+    let r = e.post(Some(&w), &uri, json!({})).await;
+    assert_ne!(r.status.as_u16(), 428, "{}", r.body);
 }

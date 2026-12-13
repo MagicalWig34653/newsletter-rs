@@ -122,6 +122,8 @@ pub(crate) struct App {
     pub(crate) sperren: crate::sperre::Sperren,
     /// Beginn des aktuellen Stundenfensters und Zahl der Anfragen mit möglicher Mail darin.
     mail_window: Mutex<(DateTime<Utc>, u32)>,
+    /// Erledigte Mail-Aktionen der Verwaltung gegen doppelte Klicks (siehe `mailfrage`).
+    pub(crate) mail_klicks: crate::mailfrage::Klicks,
 }
 
 pub(crate) type St = State<Arc<App>>;
@@ -187,6 +189,7 @@ pub fn router(o: Options) -> Router {
         limiter: Mutex::new(HashMap::new()),
         sperren: Default::default(),
         mail_window: Mutex::new((DateTime::<Utc>::MIN_UTC, 0)),
+        mail_klicks: Default::default(),
     });
     // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /abmelden (RFC 8058).
     let api_routes = Router::new()

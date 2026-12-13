@@ -619,3 +619,29 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   gewechselt) wird der Vermerk „Wartet: …“ an allen geweckten Sendungen geleert, auch wenn ihre Frist schon fällig war.
   Wartet eine Sendung erneut, setzt der nächste Versuch ihn wieder.
 - **Grund:** Sonst meldeten Versandseite und Übersicht bis zur letzten Mail „Der Versand wartet …“, obwohl er längst lief.
+
+## 2026-12-13 – Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07)
+
+- **Entscheidung:** Jede Aktion der Verwaltung, die eine Mail auslöst, fragt zuerst. Der Server prüft nach der
+  Validierung die Kopfzeile `X-Mail-Bestaetigt: ja`; fehlt sie, antwortet er `428` mit den Angaben zur Mail (an wen,
+  Betreff, Absender, Gültigkeit des Links) und legt nichts an, sendet nichts. Die Oberfläche zeigt dafür einen
+  gemeinsamen Dialog (`MailBestaetigung.svelte`, Server `src/mailfrage.rs`) und wiederholt dieselbe Anfrage nach „Ja“
+  mit der Kopfzeile. „Zurück“ lässt alle Eingaben stehen.
+- **Grund:** Die Frage muss auch für Aufrufe gelten, die nicht über die Oberfläche kommen; eine reine Frontend-Frage
+  ließe sich umgehen und bräuchte je Aktion eigenen Zustand. Mit der Kopfzeile bleibt es eine Anfrage-Antwort-Schleife.
+- **Entscheidung:** Sieben Aktionen: Benutzer einladen, Link schicken, Anmelde-Adresse ändern, Empfänger hinzufügen
+  (auch Bestätigungs-Mail erneut), Empfänger-Adresse ändern, Test-Mail zu einem Newsletter und Test-Mail eines
+  Mailservers. Die beiden Test-Mails standen nicht auf der Karte; sie schicken ebenfalls eine Mail aus einer Aktion.
+- **Keine zweite Frage:** „Versand freigeben“ hat schon die Rückfrage mit dem Code aus der Test-Mail; dort nennt der
+  Knopf jetzt die Empfängerzahl („An n Empfänger freigeben und versenden“). „Fortsetzen“ ist schon freigegeben,
+  der Import schickt keine Mails. Nicht betroffen: Anmeldung auf der Website, Abmelde-Link, Kontosperre, Versandbericht
+  und der selbst angeforderte Link auf der Anmeldeseite.
+- **Entscheidung:** Ein Doppelklick schickt nur eine Mail: Die Oberfläche sperrt den Knopf, der Server hält dieselbe
+  Aktion derselben Person für denselben Kunden und dasselbe Ziel 3 Sekunden lang als erledigt (Antwort 200
+  `schon_gesendet`). Misslingt die Aktion, wird die Sperre sofort frei. Der Speicher liegt im Prozess; bei mehreren
+  Instanzen fängt der Server einen Doppelklick auf verschiedene Instanzen nicht ab, die Sperre des Knopfs bleibt.
+- **Entscheidung:** Hat die Adresse schon ein Konto, steht das nur bei Superadmins in der Frage („nur ein Hinweis, kein
+  neuer Link“); alle anderen sehen den neutralen Text, damit niemand Konten bei anderen Kunden erfährt.
+- **Grund der 3 Sekunden:** Lang genug für Doppelklick und Wiederholung durch den Browser, kurz genug, dass eine
+  bewusst zweite Mail (z. B. nach geänderter Adresse) nicht hängen bleibt. Beim Mailserver-Test zählt ein geändertes
+  Ziel (Host, Port) als neue Aktion.

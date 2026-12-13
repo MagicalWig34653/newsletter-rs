@@ -9,6 +9,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
+import { mailJa } from '../scripts/mail-ja.mjs';
 import { fileURLToPath } from 'node:url';
 
 const BASE = process.env.BASE;
@@ -54,6 +55,7 @@ async function internSchalter(p, an) {
 }
 
 const browser = await chromium.launch();
+const mailFrage = mailJa(browser);
 const fehler = [];
 const CHEF = 'chef@example.test';
 const tag = Date.now().toString(36);
@@ -534,6 +536,58 @@ await h1(pp, 'Übersicht');
 await p.reload();
 await h1(p, 'Personen & Rechte');
 assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledigt');
+
+// Rückfrage vor jeder Mail (Karte C7D02F07): erst die Angaben zur Mail, bis „Ja“ nichts angelegt oder verschickt,
+// danach genau eine Mail, auch bei Doppelklick. Hier zeigt die Seite die Rückfrage (sonst beantwortet mailJa sie).
+{
+  const anzahl = async (to) => {
+    const q = encodeURIComponent(`to:"${to}"`);
+    return ((await (await fetch(`${API}/api/v1/search?query=${q}`)).json()).messages ?? []).length;
+  };
+  const warteRuhig = () => new Promise((r) => setTimeout(r, 1500));
+  mailFrage.zeigen = true;
+  const rueckfrage = p.getByTestId('mail-rueckfrage');
+  const rita = `verw-rueckfrage-${tag}@example.test`;
+  await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+  const formular = p.getByRole('dialog', { name: /einladen/ });
+  await formular.getByLabel('Name').fill('Rita Rückfrage');
+  await formular.getByLabel('E-Mail-Adresse').fill(rita);
+  await formular.getByRole('button', { name: 'Einladen', exact: true }).click();
+  await rueckfrage.waitFor();
+  const angaben = await rueckfrage.innerText();
+  for (const teil of [`Jetzt geht eine E-Mail an ${rita} raus`, 'Betreff', 'Ihr Zugang zur Newsletter-Verwaltung', 'Absender', '48 Stunden', 'Einladen und E-Mail senden', 'Zurück']) {
+    assert.ok(angaben.includes(teil), `Rückfrage nennt „${teil}“ nicht:\n${angaben}`);
+  }
+  // Zurück: nichts angelegt, nichts verschickt, die Eingaben bleiben stehen.
+  await rueckfrage.getByRole('button', { name: 'Zurück' }).click();
+  await rueckfrage.waitFor({ state: 'hidden' });
+  assert.equal(await formular.getByLabel('E-Mail-Adresse').inputValue(), rita, 'Eingaben nach „Zurück“');
+  await warteRuhig();
+  assert.equal(await anzahl(rita), 0, 'Mail vor der Bestätigung');
+  // Ja, doppelt geklickt: eine Person, eine Mail.
+  await formular.getByRole('button', { name: 'Einladen', exact: true }).click();
+  await rueckfrage.waitFor();
+  await rueckfrage.getByRole('button', { name: 'Einladen und E-Mail senden' }).dblclick();
+  await p.getByText('Rita Rückfrage ist angelegt').waitFor();
+  await mail(rita, 'Zugang');
+  await warteRuhig();
+  assert.equal(await anzahl(rita), 1, 'genau eine Einladung nach dem Doppelklick');
+  assert.equal(await p.getByRole('listitem').filter({ hasText: 'Rita Rückfrage' }).count(), 1, 'eine Person');
+  // Link schicken: dieselbe Rückfrage mit dem Betreff der Link-Mail.
+  await p.getByRole('button', { name: 'Rita Rückfrage einen neuen Einrichtungslink schicken' }).click();
+  await rueckfrage.waitFor();
+  const linkText = await rueckfrage.innerText();
+  assert.ok(linkText.includes(`Jetzt geht eine E-Mail an ${rita} raus`) && linkText.includes('Neuer Passkey'), linkText);
+  await rueckfrage.getByRole('button', { name: 'Zurück' }).click();
+  await warteRuhig();
+  assert.equal(await anzahl(rita), 1, 'nach „Zurück“ keine zweite Mail');
+  await p.getByRole('button', { name: 'Rita Rückfrage einen neuen Einrichtungslink schicken' }).click();
+  await rueckfrage.getByRole('button', { name: 'Link schicken und E-Mail senden' }).dblclick();
+  await p.getByText('Rita Rückfrage bekommt eine E-Mail').waitFor();
+  await warteRuhig();
+  assert.equal(await anzahl(rita), 2, 'Einladung und genau ein neuer Link');
+  mailFrage.zeigen = false;
+}
 // Adresspflege: keine Versände in der Leiste, Direktaufruf zeigt „Nicht freigegeben“.
 const leiste = pp.getByRole('navigation', { name: 'Hauptnavigation' });
 assert.equal(await leiste.getByRole('link', { name: 'Versände' }).count(), 0);
@@ -896,7 +950,7 @@ const verein = ZIELE_GESPERRT
     const s = await (await fetch('/verwaltung/api/sitzung', { headers: { 'X-Mandant': kunde } })).json();
     const r = await fetch('/verwaltung/api/mailserver', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': s.csrf, 'X-Mandant': kunde },
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': s.csrf, 'X-Mandant': kunde, 'X-Mail-Bestaetigt': 'ja' },
       body: JSON.stringify({
         bezeichnung: 'Postausgang Verein', host, port, tls, benutzer: '', absender_name: 'Beispielverein',
         absender_adresse: 'verein@example.test', antwort_an: '', pro_minute: 600, pro_stunde: 3000, pro_tag: 10000,

@@ -152,6 +152,7 @@
     meldung = null;
     const r = await anfrage<{ an: string }>('POST', `mailserver/${m.id}/test`);
     testLaeuft = null;
+    if (r.abgebrochen) return;
     meldung =
       r.status === 200
         ? { art: 'ok', bei: m.id, text: `Die Test-Mail über „${m.bezeichnung}“ ist an ${r.daten.an} unterwegs. Kommt sie an, ist alles richtig eingerichtet.` }

@@ -56,6 +56,7 @@
     ok = wechselFehler = null;
     const r = await anfrage<{ ergebnis: string; email?: string }>('POST', `empfaenger/${encodeURIComponent(id)}/adresse`, { email });
     laeuft = false;
+    if (r.abgebrochen) return;
     if (r.status === 200) {
       const ersetzt = k?.status === 'pending';
       wechsel = false;
