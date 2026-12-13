@@ -3529,6 +3529,23 @@ impl App {
             .post(format!("{}/verwaltung/api/{pfad}", self.base))
             .header("cookie", format!("nl_verwaltung={}", w.token))
             .header("x-csrf-token", &w.csrf)
+            .header("x-mail-bestaetigt", "ja")
+            .header("origin", &self.base)
+            .json(&v)
+            .send()
+            .await
+            .unwrap();
+        let s = r.status().as_u16();
+        (s, r.json().await.unwrap_or(Value::Null))
+    }
+
+    /// Wie `v_post`, aber ohne die Mail-Bestätigung: so kommt der erste Klick beim Server an.
+    async fn v_post_roh(&self, w: &Verwalter, pfad: &str, v: Value) -> (u16, Value) {
+        let r = self
+            .http
+            .post(format!("{}/verwaltung/api/{pfad}", self.base))
+            .header("cookie", format!("nl_verwaltung={}", w.token))
+            .header("x-csrf-token", &w.csrf)
             .header("origin", &self.base)
             .json(&v)
             .send()
@@ -3961,6 +3978,7 @@ impl App {
             .header("cookie", format!("nl_verwaltung={}", w.token))
             .header("x-csrf-token", &w.csrf)
             .header("origin", &self.base)
+            .header("x-mail-bestaetigt", "ja")
             .header("x-mandant", kunde.to_string())
             .json(&v)
             .send()
@@ -4655,6 +4673,8 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
         )
         .await;
     assert_eq!(s, 200, "{r}");
+    // Nach der Doppelklick-Frist, sonst gilt die letzte Test-Mail noch als dieselbe Aktion.
+    tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
     let (s, t) = app
         .v_post(&w, &format!("versaende/{id}/test"), json!({}))
         .await;
@@ -4862,5 +4882,173 @@ async fn n_saubere_umgebung_warnt_auch_ab_dem_zweiten_start_nicht() {
             "Start {}: Warnung trotz sauberer Umgebung:\n{p}",
             i + 1
         );
+    }
+}
+
+/// Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07), mit echtem Postausgang und Mailpit: Der erste
+/// Klick liefert die Angaben zur Mail (428) und schickt nichts; nach „Ja“ kommt genau eine Mail an, auch wenn
+/// der Klick doppelt ankommt.
+async fn rueckfrage_dann_ja(app: &App, w: &Verwalter, pfad: &str, body: Value, an: &str) -> Value {
+    let vorher = app.mail_anzahl(an).await;
+    let (s, j) = app.v_post_roh(w, pfad, body.clone()).await;
+    assert_eq!(s, 428, "{pfad}: {j}");
+    assert_eq!(j["fehler"], "mail_bestaetigung", "{pfad}: {j}");
+    assert_eq!(j["mail"]["an"], an, "{pfad}: {j}");
+    assert!(!j["mail"]["betreff"].as_str().unwrap().is_empty(), "{j}");
+    assert!(!j["mail"]["absender"].as_str().unwrap().is_empty(), "{j}");
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(
+        app.mail_anzahl(an).await,
+        vorher,
+        "{pfad}: Mail vor der Bestätigung"
+    );
+    let ((s1, a), (s2, b)) =
+        tokio::join!(app.v_post(w, pfad, body.clone()), app.v_post(w, pfad, body));
+    assert_eq!((s1, s2), (200, 200), "{pfad}: {a} {b}");
+    for _ in 0..60 {
+        if app.mail_anzahl(an).await > vorher {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(
+        app.mail_anzahl(an).await,
+        vorher + 1,
+        "{pfad}: genau eine Mail"
+    );
+    j["mail"].clone()
+}
+
+#[tokio::test]
+async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+
+    // 1. Einladen: danach gibt es die Person genau einmal.
+    let neu = unique("einladung");
+    let m = rueckfrage_dann_ja(
+        &app,
+        &w,
+        "benutzer",
+        json!({"email": neu, "name": "Neue Person", "gruppen": ["Adresspflege"]}),
+        &neu,
+    )
+    .await;
+    assert_eq!(m["gueltig"], "48 Stunden", "{m}");
+    let (_, l) = app.v_get(&w, "benutzer").await;
+    let n = l["benutzer"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b["email"] == json!(neu))
+        .count();
+    assert_eq!(n, 1, "{l}");
+    let id = l["benutzer"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["email"] == json!(neu))
+        .unwrap()["id"]
+        .as_u64()
+        .unwrap();
+
+    // 2. Neuen Einrichtungslink schicken.
+    rueckfrage_dann_ja(&app, &w, &format!("benutzer/{id}/link"), json!({}), &neu).await;
+
+    // 3. Eigene Anmelde-Adresse ändern: Mail an die neue Adresse.
+    let neue_adresse = unique("anmeldung");
+    let m = rueckfrage_dann_ja(
+        &app,
+        &w,
+        "konto/adresse",
+        json!({"email": neue_adresse}),
+        &neue_adresse,
+    )
+    .await;
+    assert!(m["hinweis"].as_str().unwrap().contains(&w.email), "{m}");
+
+    // 4. Empfänger hinzufügen und 5. seine Adresse ändern.
+    let leser = unique("leser");
+    rueckfrage_dann_ja(&app, &w, "empfaenger", json!({"email": leser}), &leser).await;
+    let kid = app.store.contact_by_email(&leser).await.unwrap().id;
+    let leser2 = unique("leser2");
+    rueckfrage_dann_ja(
+        &app,
+        &w,
+        &format!("empfaenger/{kid}/adresse"),
+        json!({"email": leser2}),
+        &leser2,
+    )
+    .await;
+
+    // 6. Test-Mail eines Newsletters und 7. Test-Mail eines Mailservers: beide an die eigene Adresse.
+    let nl = app.newsletter(&format!("Rückfrage {}", unique("n")));
+    let m = rueckfrage_dann_ja(
+        &app,
+        &w,
+        &format!("versaende/{nl}/test"),
+        json!({}),
+        &w.email,
+    )
+    .await;
+    assert!(m["betreff"].as_str().unwrap().starts_with("[Test] "), "{m}");
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let ms = l["mailserver"][0]["id"].as_u64().unwrap();
+    rueckfrage_dann_ja(
+        &app,
+        &w,
+        &format!("mailserver/{ms}/test"),
+        json!({}),
+        &w.email,
+    )
+    .await;
+
+    // 8. Wer schon zu diesem Kunden gehört, bekommt keine Mail: keine Rückfrage, gleich die Meldung des Servers.
+    let vorher = app.mail_anzahl(&neu).await;
+    let (s, j) = app
+        .v_post_roh(
+            &w,
+            "benutzer",
+            json!({"email": neu, "name": "Neue Person", "gruppen": ["Adresspflege"]}),
+        )
+        .await;
+    assert_eq!(s, 409, "{j}");
+    assert!(
+        j["fehler"].as_str().unwrap().contains("schon einen Zugang"),
+        "{j}"
+    );
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(app.mail_anzahl(&neu).await, vorher, "keine Mail");
+
+    // 9. Empfänger, der eben erst eine Bestätigungs-Mail bekam: erneut hinzufügen schickt (Grenze je Empfänger)
+    // nichts, also keine Rückfrage, und die Antwort nennt den Grund.
+    let eben = unique("eben");
+    rueckfrage_dann_ja(&app, &w, "empfaenger", json!({"email": eben}), &eben).await;
+    let (s, j) = app
+        .v_post_roh(&w, "empfaenger", json!({"email": eben}))
+        .await;
+    assert_eq!(s, 200, "{j}");
+    assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
+    assert_eq!(j["grund"], "sperrfrist", "{j}");
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(app.mail_anzahl(&eben).await, 1, "keine zweite Mail");
+
+    // 10. Abgemeldet und bereinigt (noch nie angeschrieben): die Rückfrage nennt den wahren Status.
+    for (status, wort) in [("unsubscribed", "abgemeldet"), ("cleaned", "bereinigt")] {
+        let adr = unique(status);
+        sqlx::query(
+            "INSERT INTO contacts (email, status, source, unsubscribe_token) VALUES (?, ?, 'test', ?)",
+        )
+        .bind(&adr)
+        .bind(status)
+        .bind(newsletter::links::new_token())
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+        let m = rueckfrage_dann_ja(&app, &w, "empfaenger", json!({"email": adr}), &adr).await;
+        let h = m["hinweis"].as_str().unwrap();
+        assert!(h.contains(wort), "{status}: {m}");
+        assert!(!h.contains("noch nicht bestätigt"), "{status}: {m}");
     }
 }

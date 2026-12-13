@@ -61,6 +61,7 @@
     const name = aendern === 'name';
     const r = await anfrage('POST', name ? 'konto/name' : 'konto/adresse', name ? { name: wert } : { email: wert });
     laeuft = false;
+    if (r.abgebrochen) return;
     if (r.status !== 200) {
       eingabeFehler = r.fehler;
       return;

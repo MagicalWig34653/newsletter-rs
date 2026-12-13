@@ -44,6 +44,7 @@
     neuFehler = {};
     const r = await anfrage('POST', 'benutzer', { name: neuName.trim(), email: neuEmail.trim(), gruppen: neuGruppen });
     laeuft = false;
+    if (r.abgebrochen) return;
     if (r.status === 200) {
       neu = false;
       meldung = {
@@ -74,6 +75,7 @@
     laeuft = true;
     const r = await anfrage('POST', `benutzer/${b.id}/link`);
     laeuft = false;
+    if (r.abgebrochen) return;
     meldung =
       r.status === 200
         ? { art: 'ok', text: `${b.name} bekommt eine E-Mail mit einem neuen Link für einen Passkey (48 Stunden gültig).` }

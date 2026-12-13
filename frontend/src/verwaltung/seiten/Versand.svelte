@@ -107,10 +107,13 @@
     if (geaendert) await speichern();
     laeuft = true;
     meldung = null;
-    const r = await anfrage<{ an: string; empfaenger_bei_freigabe: number }>('POST', `versaende/${id}/test`);
+    const r = await anfrage<{ an?: string; doppelt?: boolean }>('POST', `versaende/${id}/test`);
     laeuft = false;
+    if (r.abgebrochen) return;
     if (r.status === 200) {
-      meldung = { art: 'ok', text: `Test-Mail an ${r.daten.an} verschickt. Darin steht der Code für die Freigabe.` };
+      meldung = r.daten.doppelt
+        ? { art: 'ok', text: 'Die Test-Mail ist schon unterwegs. Darin steht der Code für die Freigabe.' }
+        : { art: 'ok', text: `Test-Mail an ${r.daten.an} verschickt. Darin steht der Code für die Freigabe.` };
       await laden();
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
@@ -206,7 +209,7 @@
               <Feld id="code" titel="Code aus der Test-Mail" hinweis={d.versand.getestet ? 'Der Code gilt für den aktuellen Stand des Entwurfs.' : 'Erst nach einer Test-Mail mit dem aktuellen Stand möglich.'}>
                 <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!d.versand.getestet || geaendert} aria-describedby="code-hinweis" />
               </Feld>
-              <Button type="submit" disabled={laeuft || !d.versand.getestet || geaendert || code.trim().length !== 6}>Freigeben und versenden</Button>
+              <Button type="submit" disabled={laeuft || !d.versand.getestet || geaendert || code.trim().length !== 6}>An {zahl(d.empfaenger_bei_freigabe)} Empfänger freigeben und versenden</Button>
             </form>
           {:else}
             <p class="m-0 text-sm text-muted-foreground">Freigeben darf eine Person mit dem Recht „Versand freigeben“.</p>

@@ -1,6 +1,7 @@
 // Erzeugt Screenshots aller Seitenzustände (hell/dunkel, Desktop/Handy).
 // Aufruf nur über scripts/bilder.sh (setzt BASE, MAILPIT_API, OUT).
 import { chromium } from './node_modules/playwright/index.mjs';
+import { mailJa } from './mail-ja.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -15,6 +16,7 @@ const schemes = { hell: 'light', dunkel: 'dark' };
 
 let ip = 1;
 const browser = await chromium.launch();
+mailJa(browser);
 
 async function neueSeite(scheme, viewport) {
   const ctx = await browser.newContext({

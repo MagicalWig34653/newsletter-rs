@@ -8,6 +8,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ### Neu
 - Die Anmeldung in der Verwaltung hält länger: 8 Stunden ohne Nutzung (vorher 30 Minuten), höchstens 24 Stunden
   (vorher 12). Das Cookie hat eine Ablaufzeit, die Anmeldung übersteht das Schließen des Browsers und der PWA.
+- Vor jeder Mail, die eine Aktion in der Verwaltung auslöst (Einladung, Link schicken, Adresse ändern, Empfänger
+  hinzufügen, Test-Mails), erscheint eine Rückfrage mit Empfänger, Betreff, Absender und Gültigkeit des Links. Erst nach
+  „Ja“ wird etwas angelegt oder verschickt; ein Doppelklick schickt nur eine Mail. Die Freigabe eines Versands nennt
+  auf dem Knopf die Zahl der Empfänger. Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht (nicht bei „Neue
+  Adresse verwerfen“, nicht bei einer Einladung, die ohnehin scheitert, nicht bei einem Empfänger, der wegen der Grenze je
+  Empfänger gerade keine Bestätigungs-Mail bekommen darf), und ihr Hinweis passt zum Fall (neu, noch nicht bestätigt, abgemeldet, bereinigt).
 - Versandseite: Vorschau der Mail, umschaltbar zwischen HTML und Text, in Handy- und Rechner-Breite. Sie zeigt Betreff,
   Absender und Fußzeile wie im echten Versand (Abmeldelink nur als Platzhalter), im Entwurf auch mit ungespeichertem
   Stand. Das HTML läuft in einem abgeschotteten Rahmen ohne Skripte und Formulare.
