@@ -10,8 +10,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   hinzufügen, Test-Mails), erscheint eine Rückfrage mit Empfänger, Betreff, Absender und Gültigkeit des Links. Erst nach
   „Ja“ wird etwas angelegt oder verschickt; ein Doppelklick schickt nur eine Mail. Die Freigabe eines Versands nennt
   auf dem Knopf die Zahl der Empfänger. Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht (nicht bei „Neue
-  Adresse verwerfen“, nicht bei einer Einladung, die ohnehin scheitert, nicht bei einem Empfänger, der gerade erst eine
-  Bestätigungs-Mail bekam), und ihr Hinweis passt zum Fall (neu, noch nicht bestätigt, abgemeldet, bereinigt).
+  Adresse verwerfen“, nicht bei einer Einladung, die ohnehin scheitert, nicht bei einem Empfänger, der wegen der Grenze je
+  Empfänger gerade keine Bestätigungs-Mail bekommen darf), und ihr Hinweis passt zum Fall (neu, noch nicht bestätigt, abgemeldet, bereinigt).
 - Rechte je Newsletter: In der Verwaltung wählt jede Gruppe, für welche Newsletter ihre Rechte gelten (Vorgabe: alle).
   Bestehende Gruppen sehen weiter alle Newsletter. Wer nur einen Newsletter darf, sieht Personen, Versände und Berichte
   der anderen nicht; Zugriffe darauf gelten als „nicht gefunden“.

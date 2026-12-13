@@ -671,8 +671,9 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Entscheidung:** Greift die Grenze je Empfänger (mindestens 15 Minuten zwischen zwei Bestätigungs-Mails, höchstens 5
   in 24 Stunden; `notify`), geht keine Mail raus, also fragt der Server nicht (`Store::bestaetigung_gesperrt` prüft
   dieselbe Regel wie `notify`, ohne etwas zu ändern). Die Antwort trägt `"grund": "sperrfrist"` (oder `"angemeldet"`),
-  und die Oberfläche sagt es: „… hat gerade erst eine Bestätigungs-Mail bekommen. Es geht keine weitere raus …“ statt
-  „ist bereits eingetragen“. Der Satz „Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht“ gilt damit auch hier.
+  und die Oberfläche sagt es: „… steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus: Zwischen zwei Mails liegen mindestens 15
+  Minuten, und je Adresse gehen höchstens 5 in 24 Stunden“ statt „ist bereits eingetragen“ (der Text nennt beide
+  Grenzen, weil die Antwort nicht verrät, welche greift; er behauptet nichts über die Zeit seit der letzten Mail). Der Satz „Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht“ gilt damit auch hier.
 - **Entscheidung:** Die eigene bisherige Anmelde-Adresse im Konto (auch in anderer Schreibweise) wird vor der Rückfrage
   abgewiesen („Das ist schon Ihre Adresse.“).
 - **Grund:** Die Frage darf nichts Falsches über den Empfänger sagen und keine Mail ankündigen, die nicht kommt. Die

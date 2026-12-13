@@ -70,7 +70,7 @@
       ok = r.daten.bestaetigung_gesendet
         ? `${neuEmail.trim()} ist eingetragen und bekommt eine Bestätigungs-Mail. Erst nach der Bestätigung gehen Newsletter an die Adresse.`
         : r.daten.grund === 'sperrfrist'
-          ? `${neuEmail.trim()} steht schon in der Liste und hat gerade erst eine Bestätigungs-Mail bekommen. Es geht keine weitere raus; erst nach einer Viertelstunde ist das wieder möglich.`
+          ? `${neuEmail.trim()} steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus: Zwischen zwei Mails liegen mindestens 15 Minuten, und je Adresse gehen höchstens 5 in 24 Stunden.`
           : `${neuEmail.trim()} ist bereits eingetragen und angemeldet. Es geht keine Mail raus.`;
       neuEmail = '';
       await laden();

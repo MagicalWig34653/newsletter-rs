@@ -339,14 +339,14 @@ await p.getByRole('button', { name: 'Empfänger abmelden' }).click();
 await p.getByRole('dialog').getByRole('button', { name: 'Empfänger abmelden' }).click();
 await p.getByText('Abgemeldet. Die Adresse bekommt keine Newsletter mehr.').waitFor();
 await p.getByText('abgemeldet', { exact: true }).first().waitFor();
-// Bert hat vor Kurzem eine Bestätigungs-Mail bekommen: noch einmal hinzufügen schickt (Grenze je Empfänger) nichts.
+// Bert hat eben eine Bestätigungs-Mail bekommen: noch einmal hinzufügen schickt (Grenze je Empfänger) nichts.
 // Dann kommt keine Rückfrage „Jetzt geht eine E-Mail raus“, sondern gleich die ehrliche Meldung.
 mailFrage.zeigen = true;
 await nav(p, 'Empfänger');
 await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
 await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(bert);
 await p.getByRole('dialog').getByRole('button', { name: 'Hinzufügen' }).click();
-await p.getByText(`${bert} steht schon in der Liste und hat gerade erst eine Bestätigungs-Mail bekommen.`, { exact: false }).waitFor();
+await p.getByText(`${bert} steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus`, { exact: false }).waitFor();
 assert.equal(await p.getByTestId('mail-rueckfrage').count(), 0, 'in der Sperrfrist keine Rückfrage');
 mailFrage.zeigen = false;
 

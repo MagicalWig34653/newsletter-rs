@@ -551,7 +551,7 @@ for (const modus of Object.keys(modi)) {
     await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('hanna.eben@example.test');
     await p.getByRole('dialog').getByRole('button', { name: 'Hinzufügen' }).click();
-    await p.getByText('hat gerade erst eine Bestätigungs-Mail bekommen', { exact: false }).waitFor();
+    await p.getByText('Es geht keine weitere Bestätigungs-Mail raus', { exact: false }).waitFor();
     if ((await p.getByTestId('mail-rueckfrage').count()) !== 0) throw new Error('Rückfrage in der Sperrfrist');
     await bild(p, 'mail-rueckfrage-empfaenger-sperrfrist', modus, geraet, false, ['div[role="status"]']);
     // Adresse eines Empfängers ändern: angemeldet (die alte gilt bis zur Bestätigung) und nie bestätigt (sofort ersetzt).
