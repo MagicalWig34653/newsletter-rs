@@ -3,7 +3,8 @@
 # leer, Liste, Bearbeiten (oben und unten), Test-Mail ok und fehlgeschlagen, Löschen-Rückfrage, Standard gewechselt,
 # ohne Recht, Wahl im Newsletter, Passwort fehlt, Passwort nicht lesbar (Neustart mit anderem Schlüssel), Ziel geändert
 # (Passwort neu verlangen, Fehler, Erfolg), der Schalter „Mailserver im eigenen Netz“ auf der Seite „Server“, die
-# Ablehnung eines internen Ziels und ein Newsletter, der auf die Freigabe wartet (Versandseite, Übersicht).
+# Ablehnung eines internen Ziels, ein Newsletter, der auf die Freigabe wartet (Versandseite, Übersicht), und die
+# Test-Mail eines Entwurfs bei gesperrtem Ziel.
 # Startet das Programm ohne Übernahme aus der Umgebung (leere Liste), mit eigener MariaDB und eigenem Mailpit
 # (nur Testdaten unter example.test) und räumt danach nur diese Container ab. make bilder-mailserver baut vorher die Oberfläche.
 set -euo pipefail
@@ -56,8 +57,13 @@ for _ in $(seq 1 100); do
 done
 [[ -n "$CODE" ]] || { echo "Freigabe-Code fehlt" >&2; exit 1; }
 app_befehl "$ROOT/target/debug/newsletter" campaign approve "$VERSAND" "$CODE" >/dev/null
+# Ein Entwurf für die Test-Mail bei gesperrtem Ziel.
+echo "Guten Tag,
+
+der Förderverein lädt zum Sommerfest ein." >"$TMP/text2.txt"
+ENTWURF=$(app_befehl "$ROOT/target/debug/newsletter" campaign create --subject "Entwurf zur Test-Mail" --text "$TMP/text2.txt" | grep -Eo '[0-9]+' | head -1)
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef3@example.test --name "Clara Chef")
-PHASE=gesperrt VERSAND=$VERSAND BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK \
+PHASE=gesperrt VERSAND=$VERSAND ENTWURF=$ENTWURF BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK \
   node "$ROOT/scripts/bilder-mailserver.mjs" || { tail -40 "$TMP/app-gesperrt.log"; exit 1; }
 
 # Neustart mit einem anderen Schlüssel: die gespeicherten Passwörter lassen sich nicht mehr lesen.
@@ -72,7 +78,7 @@ PHASE=unlesbar BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR 
 fehlt=0
 for n in leer liste bearbeiten bearbeiten-unten test-erfolg test-fehler loeschen-rueckfrage standard-gewechselt \
   ohne-recht newsletter-wahl passwort-fehlt passwort-unlesbar passwort-unlesbar-bearbeiten ziel-geaendert ziel-fehler \
-  ziel-erfolg server-schalter-aus server-schalter-an ziel-abgelehnt versand-wartet uebersicht-wartet; do
+  ziel-erfolg server-schalter-aus server-schalter-an ziel-abgelehnt versand-wartet uebersicht-wartet test-mail-gesperrt; do
   for modus in hell dunkel; do
     for f in "$OUT/mailserver-$n-$modus.png" "$OUT/mailserver-$n-$modus-handy.png"; do
       [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }

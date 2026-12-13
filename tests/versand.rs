@@ -1003,3 +1003,82 @@ async fn wartender_versand_bleibt_stehen_und_laeuft_nach_der_freigabe_weiter() {
     assert_eq!(st.campaign(id).await.unwrap().status, "done");
     assert!(st.report(id).await.unwrap().wartet.is_none());
 }
+
+/// Die Test-Mail eines Entwurfs wartet auf nichts: Bei gesperrtem Ziel oder fehlendem Passwort sagt die Meldung
+/// den Grund und den Weg, verspricht aber keinen Versand, der „von selbst weiterläuft“.
+#[tokio::test]
+async fn test_mail_bei_wartegrund_verspricht_kein_weiterlaufen() {
+    let st = frisch().await;
+    let id = neuer_newsletter(&st).await;
+    let m = MemMailer::default();
+    *m.antwort.lock().unwrap() = Some(|_| {
+        Err(SendError::Wartet(
+            "Der Mailserver „Prüfung“ liegt im eigenen oder in einem privaten Netz. Der Betreiber muss ihn unter „Server“ freigeben.".into(),
+        ))
+    });
+    let e = versand::send_test(&st, &m, &settings(), id, "pruefer@example.test")
+        .await
+        .unwrap_err();
+    for teil in [
+        "Test-Mail ist nicht rausgegangen",
+        "privaten Netz",
+        "„Server“",
+        "nichts an Abonnenten",
+        "Test-Mail erneut senden",
+    ] {
+        assert!(e.contains(teil), "{teil} fehlt: {e}");
+    }
+    for nicht in ["Versand wartet", "von selbst", "In ein paar Minuten"] {
+        assert!(!e.contains(nicht), "{nicht} darf nicht stehen: {e}");
+    }
+}
+
+/// Nach der Freigabe gehen alle wartenden Sendungen eines Newsletters in wenigen Sekunden hinaus, nicht nur die,
+/// die an die Sperre gelaufen ist (die übrigen waren nur um die Wartepause verschoben).
+#[tokio::test]
+async fn freigabe_weckt_alle_wartenden_sendungen() {
+    let st = frisch().await;
+    kontakte(&st, 3).await;
+    let id = neuer_newsletter(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    let m = MemMailer::default();
+    *m.antwort.lock().unwrap() = Some(|_| {
+        Err(SendError::Wartet(
+            "Der Mailserver liegt im privaten Netz.".into(),
+        ))
+    });
+    assert_eq!(
+        versand::run_once(&st, &m, &settings(), t0()).await.unwrap(),
+        0
+    );
+    // Alle drei tragen den Grund, keine ist vor Ablauf der Wartepause fällig.
+    let gruende: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT last_error FROM deliveries WHERE campaign_id = ?")
+            .bind(id)
+            .fetch_all(st.pool())
+            .await
+            .unwrap();
+    assert!(
+        gruende
+            .iter()
+            .all(|g| g.as_deref().is_some_and(|g| g.starts_with("Wartet: "))),
+        "{gruende:?}"
+    );
+    *m.antwort.lock().unwrap() = None;
+    let jetzt = t0() + Duration::seconds(10);
+    assert_eq!(
+        versand::run_once(&st, &m, &settings(), jetzt)
+            .await
+            .unwrap(),
+        0,
+        "zu früh"
+    );
+    assert_eq!(st.wartende_aller_wecken(jetzt).await.unwrap(), 3);
+    assert_eq!(
+        versand::run_once(&st, &m, &settings(), jetzt + Duration::seconds(4))
+            .await
+            .unwrap(),
+        3
+    );
+    assert_eq!(st.campaign(id).await.unwrap().status, "done");
+}

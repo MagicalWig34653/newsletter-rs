@@ -142,11 +142,20 @@ if (PHASE === 'gesperrt') {
     await p.getByRole('dialog').waitFor({ state: 'detached' });
 
     await geh(p, `/versaende/${process.env.VERSAND}`, 'Wartet');
-    await p.getByText('Der Versand wartet, bis der Betreiber').first().waitFor();
+    await p.getByText('Der Versand wartet. Der Mailserver').first().waitFor();
     await bild(p, 'versand-wartet', modus, geraet);
     await geh(p, '', 'Übersicht');
-    await p.getByText(/Versand „Wartet auf die Freigabe“: /).first().waitFor();
+    await p.getByText(/Der Versand „Wartet auf die Freigabe“ wartet\. /).first().waitFor();
     await bild(p, 'uebersicht-wartet', modus, geraet);
+    // Test-Mail eines Entwurfs bei gesperrtem Ziel: Grund und Weg, kein Versprechen, dass etwas weiterläuft.
+    await geh(p, `/versaende/${process.env.ENTWURF}`, 'Entwurf zur Test-Mail');
+    await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+    await p.getByText('Die Test-Mail ist nicht rausgegangen.').first().waitFor();
+    const fehlertext = await p.getByText('Die Test-Mail ist nicht rausgegangen.').first().innerText();
+    for (const nicht of ['Versand wartet', 'von selbst', 'In ein paar Minuten']) {
+      if (fehlertext.includes(nicht)) throw new Error(`Test-Mail-Text verspricht Warten: ${fehlertext}`);
+    }
+    await bild(p, 'test-mail-gesperrt', modus, geraet);
     await p.context().close();
   }
   await browser.close();

@@ -4578,6 +4578,15 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
         t["fehler"].as_str().unwrap().contains("privaten Netz"),
         "{t}"
     );
+    // Eine Test-Mail wartet auf nichts: kein Versprechen, dass der Versand „von selbst weiterläuft“.
+    let text = t["fehler"].as_str().unwrap();
+    assert!(
+        text.contains("„Server“") && text.contains("Test-Mail erneut senden"),
+        "{t}"
+    );
+    for nicht in ["Versand wartet", "von selbst"] {
+        assert!(!text.contains(nicht), "{nicht}: {t}");
+    }
     let (s, t) = app
         .v_post(&w, &format!("mailserver/{ms}/test"), json!({}))
         .await;
@@ -4668,11 +4677,13 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
     .await;
     let w = app.verwalter(&["Verwaltung"]).await;
     let leser = unique("wartet");
+    let leser2 = unique("wartet");
     app.kontakt(&leser, "subscribed").await;
+    app.kontakt(&leser2, "subscribed").await;
     let betreff = format!("Warten {}", unique("n"));
     let id = app.newsletter(&betreff);
     // Freigabe über die Befehlszeile (dort gilt der Testhaken): der laufende Dienst bleibt gesperrt.
-    assert_eq!(app.freigeben(&id).await, "1");
+    assert_eq!(app.freigeben(&id).await, "2");
 
     // Der Dienst versucht es und wartet: nichts gesendet, nichts gescheitert, kein Versuch verbraucht.
     for _ in 0..50 {
@@ -4689,8 +4700,21 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
         grund.contains("privaten Netz") && grund.contains("„Server“"),
         "{grund}"
     );
-    assert_eq!(v["bericht"]["pending"], 1, "{v}");
+    assert!(
+        !grund.contains("von selbst") && !grund.contains("Der Versand wartet"),
+        "Der Grund nennt nur Grund und Weg: {grund}"
+    );
+    assert_eq!(v["bericht"]["pending"], 2, "{v}");
     assert_eq!(v["bericht"]["failed"], json!([]), "{v}");
+    // Alle offenen Sendungen tragen den Grund, nicht nur die, die an die Sperre gelaufen ist.
+    let ohne_grund: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM deliveries WHERE campaign_id = ? AND (last_error IS NULL OR last_error NOT LIKE 'Wartet: %')",
+    )
+    .bind(id.parse::<u64>().unwrap())
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(ohne_grund, 0);
     let (_, u) = app.v_get(&w, "uebersicht").await;
     let warnung = u["warnungen"]
         .as_array()
@@ -4698,18 +4722,24 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
         .iter()
         .find(|x| x["art"] == "wartet")
         .unwrap_or_else(|| panic!("keine Warnung „wartet“: {u}"));
+    let wtext = warnung["text"].as_str().unwrap();
     assert!(
-        warnung["text"].as_str().unwrap().contains("„Server“"),
+        wtext.contains("„Server“")
+            && wtext.contains("Der Versand „")
+            && wtext.contains("von selbst weiter"),
         "{warnung}"
     );
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let versuche: u32 = sqlx::query_scalar("SELECT attempts FROM deliveries WHERE campaign_id = ?")
-        .bind(id.parse::<u64>().unwrap())
-        .fetch_one(app.store.pool())
-        .await
-        .unwrap();
+    let versuche: i64 = sqlx::query_scalar(
+        "SELECT CAST(COALESCE(SUM(attempts), 0) AS SIGNED) FROM deliveries WHERE campaign_id = ?",
+    )
+    .bind(id.parse::<u64>().unwrap())
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
     assert_eq!(versuche, 0);
     assert!(app.mails_an(&leser).await.is_empty());
+    assert!(app.mails_an(&leser2).await.is_empty());
 
     // Freigabe durch den Betreiber: der Versand läuft sofort weiter, ohne neue Freigabe des Newsletters.
     let (s, r) = app
@@ -4723,11 +4753,12 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
     let b = app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
     assert_eq!(
         (b["sent"].as_u64(), b["pending"].as_u64()),
-        (Some(1), Some(0)),
+        (Some(2), Some(0)),
         "{b}"
     );
     assert_eq!(b["failed"], json!([]));
     assert_eq!(app.mails_an(&leser).await.len(), 1);
+    assert_eq!(app.mails_an(&leser2).await.len(), 1);
     let (_, u) = app.v_get(&w, "uebersicht").await;
     assert!(
         u["warnungen"]

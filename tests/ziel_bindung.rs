@@ -167,7 +167,9 @@ async fn fehlendes_passwort_laesst_den_versand_warten() {
     let SendError::Wartet(t) = e else {
         panic!("Warten erwartet: {e:?}");
     };
-    assert!(t.contains("Passwort"), "{t}");
+    assert!(t.contains("Passwort") && t.contains("„Mailserver“"), "{t}");
+    // Dieselbe Meldung erscheint in Test-Mails: kein Versprechen, dass ein Versand weiterläuft.
+    assert!(!t.contains("Versand") && !t.contains("von selbst"), "{t}");
     assert!(log.lock().unwrap().is_empty(), "es gab eine Verbindung");
 }
 

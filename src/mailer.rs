@@ -23,8 +23,9 @@ pub struct Mail {
 pub enum SendError {
     Temporary(String),
     Permanent(String),
-    /// Der Versand kann erst weiter, wenn jemand etwas ändert (Ziel freigeben, Passwort eintragen). Er wartet dann
-    /// ohne Obergrenze und ohne einen Versuch zu verbrauchen; der Text nennt den Grund und den Weg.
+    /// Der Versand kann erst weiter, wenn jemand etwas ändert (Ziel freigeben, Passwort eintragen). Ein Newsletter
+    /// wartet dann ohne Obergrenze und ohne einen Versuch zu verbrauchen. Der Text nennt nur Grund und Weg; was daraus
+    /// folgt (Versand wartet, Test-Mail erneut senden), sagt der Aufrufer.
     Wartet(String),
 }
 
@@ -337,8 +338,7 @@ impl Mailer for SmtpMailer {
         // Freigabe bzw. dem Eintragen von selbst weiterläuft.
         if !ms.benutzer.is_empty() && ms.passwort.is_none() {
             return Err(SendError::Wartet(format!(
-                "Das Passwort für den Mailserver „{}“ fehlt. Der Versand wartet, bis es unter „Mailserver“ \
-                 eingetragen ist, und läuft danach von selbst weiter.",
+                "Das Passwort für den Mailserver „{}“ fehlt. Bitte unter „Mailserver“ eintragen.",
                 ms.bezeichnung
             )));
         }
@@ -353,8 +353,8 @@ impl Mailer for SmtpMailer {
             Ok(adressen) => adressen[0],
             Err(crate::mailserver::ZielFehler::Intern) => {
                 return Err(SendError::Wartet(format!(
-                    "Der Mailserver „{}“ liegt im eigenen oder in einem privaten Netz. Der Versand wartet, bis der \
-                     Betreiber das unter „Server“ freigibt, und läuft danach von selbst weiter.",
+                    "Der Mailserver „{}“ liegt im eigenen oder in einem privaten Netz. Der Betreiber muss ihn unter \
+                     „Server“ freigeben.",
                     ms.bezeichnung
                 )));
             }

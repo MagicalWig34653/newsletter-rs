@@ -229,7 +229,7 @@
         <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
           <div class="h-full rounded-full bg-brand transition-[width]" style:width="{Math.round(fortschritt * 100)}%"></div>
         </div>
-        {#if d.bericht.wartet}<div class="mt-4"><Meldung art="warnung">{d.bericht.wartet}</Meldung></div>{/if}
+        {#if d.bericht.wartet}<div class="mt-4"><Meldung art="warnung">Der Versand wartet. {d.bericht.wartet} Danach läuft er von selbst weiter.</Meldung></div>{/if}
         <dl class="m-0 mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
           <div><dt class="text-xs text-muted-foreground">Gesamt</dt><dd class="m-0 text-xl font-semibold">{zahl(d.bericht.total)}</dd></div>
           <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="m-0 text-xl font-semibold">{zahl(d.bericht.sent)}</dd></div>

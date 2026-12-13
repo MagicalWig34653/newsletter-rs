@@ -1275,9 +1275,6 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
             if status == "paused" {
                 warnungen.push(json!({"art": "angehalten", "text": format!("Der Versand „{betreff}“ ist angehalten."), "versand": id}));
             }
-            if let Some(grund) = &r.wartet {
-                warnungen.push(json!({"art": "wartet", "text": format!("Versand „{betreff}“: {grund}"), "versand": id}));
-            }
             if fehl > 0 {
                 warnungen.push(json!({"art": "fehlschlaege", "text": format!("{fehl} Sendungen von „{betreff}“ sind endgültig gescheitert."), "versand": id}));
             }
@@ -1289,6 +1286,20 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
         }
         None => Value::Null,
     };
+    // Jeder Newsletter, der auf eine Freigabe oder ein Passwort wartet, nicht nur der zuletzt freigegebene.
+    let wartende: Vec<(u64, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT k.id, k.subject, MIN(d.last_error) FROM deliveries d JOIN campaigns k ON k.id = d.campaign_id \
+         WHERE k.mandant_id = ? AND k.status IN ('approved', 'sending') AND d.status = 'pending' \
+         AND d.last_error LIKE 'Wartet: %' AND {} GROUP BY k.id, k.subject ORDER BY k.id",
+        umfang.versaende("k")
+    )))
+    .bind(st.mandant())
+    .fetch_all(st.pool())
+    .await?;
+    for (vid, betreff, roh) in wartende {
+        let grund = versand::wartegrund(&roh);
+        warnungen.push(json!({"art": "wartet", "text": format!("Der Versand „{betreff}“ wartet. {grund} Danach läuft er von selbst weiter."), "versand": vid}));
+    }
     let zaehler = st.send_counts_je_mailserver((a.o.clock)()).await?;
     let server = st.mailserver_liste(st.mandant()).await?;
     if server.is_empty() {

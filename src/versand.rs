@@ -64,6 +64,11 @@ pub fn wartepause() -> Duration {
 /// Beginn von `last_error` bei einer wartenden Sendung; daran erkennt der Bericht, dass der Versand wartet.
 const WARTET_VORSATZ: &str = "Wartet: ";
 
+/// Der Grund einer wartenden Sendung ohne den Vorsatz in `last_error`.
+pub fn wartegrund(last_error: &str) -> String {
+    last_error.trim_start_matches(WARTET_VORSATZ).to_string()
+}
+
 /// Nach dieser Zeit gilt eine Sendung im Zwischenstatus 'sending' als abgebrochen (Absturz während
 /// des Versands). Sie wird dann als fehlgeschlagen gemeldet und nie erneut gesendet.
 pub fn stale_after() -> Duration {
@@ -459,7 +464,7 @@ impl Store {
         .bind(id)
         .fetch_optional(self.pool())
         .await?;
-        r.wartet = wartet.map(|t| t.trim_start_matches(WARTET_VORSATZ).to_string());
+        r.wartet = wartet.map(|t| wartegrund(&t));
         r.failed = failed
             .into_iter()
             .map(|(email, error)| FailedDelivery {
@@ -655,12 +660,17 @@ pub async fn send_test(
         }
     });
     m.headers.clear();
-    mailer.send(&ms, m).await.map_err(|e| {
-        format!(
+    mailer.send(&ms, m).await.map_err(|e| match e {
+        // Eine Test-Mail wartet auf nichts: Grund und Weg nennen, danach neu senden.
+        SendError::Wartet(grund) => format!(
+            "Die Test-Mail ist nicht rausgegangen. {grund} Es wurde nichts an Abonnenten geschickt. \
+             Sobald das erledigt ist, die Test-Mail erneut senden."
+        ),
+        e => format!(
             "Die Test-Mail ist nicht rausgegangen. Der Postausgang meldet: {e}. Es wurde nichts an \
              Abonnenten geschickt. In ein paar Minuten erneut versuchen; bleibt es dabei, die \
              Mailserver unter „Mailserver“ prüfen (dort gibt es eine eigene Test-Mail)."
-        )
+        ),
     })?;
     Ok((c, empfaenger))
 }
@@ -977,11 +987,13 @@ async fn pass(
                 // offenen Sendungen des Newsletters warten mit, damit nicht jede einzeln an die Sperre läuft.
                 tracing::warn!("Versand an Kontakt {kid} wartet: {e}");
                 let bis = millis(now + wartepause());
+                let grund = short(&format!("{WARTET_VORSATZ}{e}"));
                 sqlx::query(
-                    "UPDATE deliveries SET next_attempt_at = ? WHERE campaign_id = ? AND status = 'pending' \
-                     AND next_attempt_at < ?",
+                    "UPDATE deliveries SET next_attempt_at = ?, last_error = ? WHERE campaign_id = ? \
+                     AND status = 'pending' AND next_attempt_at < ?",
                 )
                 .bind(bis)
+                .bind(&grund)
                 .bind(cid)
                 .bind(bis)
                 .execute(pool)
@@ -991,7 +1003,7 @@ async fn pass(
                      next_attempt_at = ?, last_error = ? WHERE id = ?",
                 )
                 .bind(bis)
-                .bind(short(&format!("{WARTET_VORSATZ}{e}")))
+                .bind(grund)
             }
             Err(e) => {
                 tracing::warn!("Versand an Kontakt {kid} endgültig fehlgeschlagen: {e}");
