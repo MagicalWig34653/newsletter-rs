@@ -6,6 +6,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Die Anmeldung in der Verwaltung hält länger: 8 Stunden ohne Nutzung (vorher 30 Minuten), höchstens 24 Stunden
+  (vorher 12). Das Cookie hat eine Ablaufzeit, die Anmeldung übersteht das Schließen des Browsers und der PWA.
 - Rechte je Newsletter: In der Verwaltung wählt jede Gruppe, für welche Newsletter ihre Rechte gelten (Vorgabe: alle).
   Bestehende Gruppen sehen weiter alle Newsletter. Wer nur einen Newsletter darf, sieht Personen, Versände und Berichte
   der anderen nicht; Zugriffe darauf gelten als „nicht gefunden“.

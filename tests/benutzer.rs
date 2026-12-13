@@ -480,32 +480,55 @@ async fn sitzung_laeuft_ab_und_endet() {
     assert_eq!(s.benutzer.id, id);
     assert_eq!(s.csrf, csrf);
     assert!(s.rechte.contains(&"benutzer.verwalten".to_string()));
-    // Leerlauf: 30 Minuten nach der letzten Nutzung ist Schluss (hier: 5 + 31).
+    // Leerlauf: 8 Stunden nach der letzten Nutzung (hier um 0:05) ist Schluss; 7 Std 59 Min danach noch nicht.
+    let zuletzt = t0() + Duration::minutes(5);
     assert!(
-        benutzer::sitzung(&st, &token, t0() + Duration::minutes(36))
-            .await
-            .unwrap()
-            .is_none()
+        benutzer::sitzung(
+            &st,
+            &token,
+            zuletzt + Duration::hours(7) + Duration::minutes(59)
+        )
+        .await
+        .unwrap()
+        .is_some(),
+        "nach 7 Std 59 Min ohne Nutzung noch angemeldet"
+    );
+    // Die Nutzung eben hat den Leerlauf verlängert; ab jetzt 8 Stunden und 1 Minute Pause.
+    let zuletzt = zuletzt + Duration::hours(7) + Duration::minutes(59);
+    assert!(
+        benutzer::sitzung(
+            &st,
+            &token,
+            zuletzt + Duration::hours(8) + Duration::minutes(1)
+        )
+        .await
+        .unwrap()
+        .is_none(),
+        "nach 8 Std 1 Min ohne Nutzung abgemeldet"
     );
 
     let (token, _) = benutzer::sitzung_anlegen(&st, id, "192.0.2.1", t0())
         .await
         .unwrap();
-    // Höchstdauer 12 Stunden, auch bei ständiger Nutzung.
+    // Höchstdauer 24 Stunden, auch bei ständiger Nutzung (alle 4 Stunden).
     let mut t = t0();
-    while t < t0() + Duration::hours(12) - Duration::minutes(20) {
-        t += Duration::minutes(20);
-        assert!(benutzer::sitzung(&st, &token, t).await.unwrap().is_some());
+    while t < t0() + Duration::hours(24) - Duration::hours(4) {
+        t += Duration::hours(4);
+        assert!(
+            benutzer::sitzung(&st, &token, t).await.unwrap().is_some(),
+            "{t}"
+        );
     }
     assert!(
         benutzer::sitzung(
             &st,
             &token,
-            t0() + Duration::hours(12) + Duration::minutes(1)
+            t0() + Duration::hours(24) + Duration::minutes(1)
         )
         .await
         .unwrap()
-        .is_none()
+        .is_none(),
+        "nach 24 Stunden muss man sich neu anmelden"
     );
 
     let (token, _) = benutzer::sitzung_anlegen(&st, id, "192.0.2.1", t0())
@@ -519,4 +542,94 @@ async fn sitzung_laeuft_ab_und_endet() {
             .is_none()
     );
     assert!(benutzer::sitzung(&st, "", t0()).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn sitzungsliste_und_aufraeumen_folgen_den_neuen_zeiten() {
+    let st = testdb::fresh().await;
+    let id = person(&st, "liste@example.test", "L", &["Verwaltung"]).await;
+    let (alt, _) = benutzer::sitzung_anlegen(&st, id, "192.0.2.1", t0())
+        .await
+        .unwrap();
+    let (neu, _) = benutzer::sitzung_anlegen(&st, id, "192.0.2.2", t0() + Duration::hours(1))
+        .await
+        .unwrap();
+    let aktuell = benutzer::sitzung(&st, &neu, t0() + Duration::hours(1))
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    // Nach 7 Std 59 Min ohne Nutzung stehen beide in der Liste, nach 8 Std 1 Min nur die zuletzt benutzte.
+    let liste = |t| benutzer::angemeldete_geraete(&st, id, aktuell, t);
+    assert_eq!(
+        liste(t0() + Duration::hours(7) + Duration::minutes(59))
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        liste(t0() + Duration::hours(8) + Duration::minutes(1))
+            .await
+            .unwrap()
+            .len(),
+        1,
+        "die seit 8 Stunden ungenutzte Sitzung ist nicht mehr angemeldet"
+    );
+    // Eine neue Anmeldung räumt Sitzungen auf, die nur im Leerlauf abgelaufen sind (nicht erst nach 24 Stunden).
+    let n = |st: &Store| {
+        let pool = st.pool().clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM sessions WHERE user_id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(n(&st).await, 2);
+    benutzer::sitzung_anlegen(&st, id, "192.0.2.3", t0() + Duration::hours(10))
+        .await
+        .unwrap();
+    assert_eq!(
+        n(&st).await,
+        1,
+        "beide alten Sitzungen sind im Leerlauf abgelaufen und weg, die neue bleibt"
+    );
+    assert!(
+        benutzer::sitzung(&st, &alt, t0() + Duration::hours(10))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn gesperrte_person_ist_trotz_langer_sitzung_sofort_draussen() {
+    let st = testdb::fresh().await;
+    let chef = person(&st, "chef.s@example.test", "C", &["Verwaltung"]).await;
+    let id = person(&st, "gesperrt.s@example.test", "G", &["Verwaltung"]).await;
+    let (token, _) = benutzer::sitzung_anlegen(&st, id, "192.0.2.1", t0())
+        .await
+        .unwrap();
+    assert!(
+        benutzer::sitzung(&st, &token, t0() + Duration::hours(6))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    benutzer::sperren(&st, id, Some(chef), t0() + Duration::hours(6))
+        .await
+        .unwrap();
+    assert!(
+        benutzer::sitzung(
+            &st,
+            &token,
+            t0() + Duration::hours(6) + Duration::seconds(1)
+        )
+        .await
+        .unwrap()
+        .is_none(),
+        "Sperren beendet die Sitzung sofort, auch nach Stunden"
+    );
 }

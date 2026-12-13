@@ -276,6 +276,8 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
     for teil in ["HttpOnly", "SameSite=Strict", "Path=/verwaltung"] {
         assert!(c.contains(teil), "{teil} fehlt: {c}");
     }
+    // Das Cookie hat eine Ablaufzeit (übersteht das Schließen des Browsers) und gilt höchstens so lange wie die Sitzung.
+    assert!(c.contains("Max-Age=86400"), "Max-Age fehlt: {c}");
     let j = r.json();
     assert_eq!(j["benutzer"]["name"], "Chef");
     assert!(j["csrf"].as_str().unwrap().len() >= 40);
@@ -352,7 +354,13 @@ async fn ohne_sitzung_401_und_sitzung_laeuft_ab() {
         e.get(Some(&w), "/verwaltung/api/sitzung").await.status,
         StatusCode::OK
     );
-    *e.now.lock().unwrap() += Duration::minutes(31);
+    // Nach 7 Std 59 Min ohne Nutzung noch angemeldet, nach 8 Std 1 Min Pause nicht mehr.
+    *e.now.lock().unwrap() += Duration::hours(7) + Duration::minutes(59);
+    assert_eq!(
+        e.get(Some(&w), "/verwaltung/api/uebersicht").await.status,
+        StatusCode::OK
+    );
+    *e.now.lock().unwrap() += Duration::hours(8) + Duration::minutes(1);
     let r = e.get(Some(&w), "/verwaltung/api/uebersicht").await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
     assert_eq!(r.json()["fehler"], "sitzung");
