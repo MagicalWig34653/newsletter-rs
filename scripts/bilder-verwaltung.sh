@@ -58,7 +58,8 @@ SEITEN="anmelden anmelden-fehlgeschlagen anmelden-gesperrt bestaetigen bestaetig
   adresse-bestaetigt adresse-bereinigt adresse-unbestaetigt adresse-protokoll
   mail-rueckfrage-einladung mail-rueckfrage-einladung-konto mail-rueckfrage-einladung-schon-da mail-rueckfrage-link
   mail-rueckfrage-testmail mail-rueckfrage-anmeldeadresse mail-rueckfrage-empfaenger-neu mail-rueckfrage-empfaenger-offen mail-rueckfrage-empfaenger-abgemeldet mail-rueckfrage-empfaenger-bereinigt mail-rueckfrage-empfaenger-sperrfrist
-  mail-rueckfrage-adresse-wechsel mail-rueckfrage-adresse-ersetzen mail-rueckfrage-mailserver"
+  mail-rueckfrage-adresse-wechsel mail-rueckfrage-adresse-ersetzen mail-rueckfrage-mailserver
+  vorschau-schmal vorschau-breit vorschau-text vorschau-ohne-html vorschau-mailserver vorschau-laedt vorschau-fehler"
 fehlt=0
 for modus in hell dunkel; do
   for n in $SEITEN; do

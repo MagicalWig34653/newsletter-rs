@@ -678,3 +678,27 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   abgewiesen („Das ist schon Ihre Adresse.“).
 - **Grund:** Die Frage darf nichts Falsches über den Empfänger sagen und keine Mail ankündigen, die nicht kommt. Die
   Rückfrage zu einer Adresse, die ein anderer Zugang besitzt, bleibt: dort soll die Antwort absichtlich nichts verraten.
+## 2026-12-13 – HTML-Vorschau der Mail auf der Versandseite (Karte FF6A109B)
+
+- **Entscheidung:** Der Server baut die Vorschau mit demselben Aufbau wie den Versand (`campaign_mail`, über
+  `versand::vorschau_mail`), nur mit einem Platzhalter-Token im Abmelde-Link. Das HTML liegt kurz (60 Minuten) im
+  Speicher des Programms (60 Minuten), gebunden an die anfordernde Person, und wird als eigenes Dokument unter
+  `/verwaltung/vorschau/<zufall>` in einen `iframe` mit leerer `sandbox` geladen. Dieses Dokument trägt eine eigene
+  Richtlinie (`default-src 'none'`, Stile im Dokument, Bilder nur `https:`, keine Formulare, `sandbox`). Die
+  Richtlinie der Oberfläche bekommt dafür `frame-src 'self'`. Anfordern (`POST /verwaltung/api/versaende/vorschau`)
+  braucht `versand.lesen`; ein Newsletter wird wie bei `versand_einzeln` auf Kunde und Umfang geprüft.
+- **Grund:** `srcdoc` erbt die strenge Richtlinie der Oberfläche; dann fehlten eingebettete Stile und Bilder. Ein
+  eigenes Dokument kann sie eigens setzen. Der Aufruf über den Browser kann den Kopf `X-Mandant` nicht senden, darum
+  zwei Schritte (Anfordern mit Kunde und Recht, Abholen mit Sitzung und Person). Im Speicher statt in der Datenbank,
+  weil eine ungespeicherte Vorschau nichts hinterlassen soll; bei mehreren Repliken (heute eine) müsste die Anfrage
+  dieselbe Replik treffen.
+- **Entscheidung:** `<base target="_blank">` wird ins Vorschau-HTML eingefügt, sonst bleibt es die verschickte Mail.
+  Grund: Klicks auf Links laden so nicht im Rahmen; die Sandbox ohne Pop-ups lässt sie ins Leere laufen.
+- **Entscheidung (Nachbesserung):** Derselbe Inhalt derselben Person bekommt dieselbe Adresse (Frist wird verlängert);
+  je Person gelten höchstens 12 Vorschauen, insgesamt 2000, darüber verdrängt die jüngste die älteste. Es gibt keine
+  Abweisung („Zu viele Vorschauen“) mehr. Die Oberfläche fragt nur neu an, wenn sich Nummer, Betreff, Text, HTML oder
+  Mailserver ändern (`$derived`-Schlüssel), nicht bei jeder Fortschrittsabfrage des laufenden Versands.
+- **Grund:** Bei laufendem Versand holt die Seite alle 5 Sekunden den Stand; jede dieser Abfragen belegte einen
+  Platz, nach 200 Plätzen bekamen alle ein 429. Der Mailserver gehört zum Schlüssel, weil Absender und Fußzeile von
+  ihm kommen. „Handy“ ist höchstens 390 Pixel breit und passt sich dem Fenster an, „Rechner“ bleibt 720 Pixel breit
+  und lässt sich seitlich wischen, damit die Wahl auf dem Handy etwas ändert.

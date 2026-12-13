@@ -1333,3 +1333,85 @@ async fn mailserver_passwort_gilt_nur_fuer_das_eingegebene_ziel() {
     st.mailserver_aendern(id, &e, &s, Utc::now()).await.unwrap();
     assert!(gespeichert(&st).await.is_none());
 }
+
+#[tokio::test]
+async fn vorschau_gehoert_dem_kunden_mit_dessen_absender_und_link() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let m2 = e.kunde(&chef, "Beispielverein").await;
+    let zwei = chef.bei(m2);
+    e.mailserver(&zwei, "verein@example.test", "Beispielverein")
+        .await;
+    let v1 = e
+        .post(
+            Some(&chef),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Nur Praxis", "text": "Hallo", "html": "<p>Nur Praxis</p>"}),
+        )
+        .await
+        .ok()["id"]
+        .clone();
+    let v2 = e
+        .post(
+            Some(&zwei),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Nur Verein", "text": "Hallo", "html": "<p>Nur Verein</p>"}),
+        )
+        .await
+        .ok()["id"]
+        .clone();
+    // Der andere Kunde ist für die Vorschau nicht da.
+    let r = e
+        .post(
+            Some(&zwei),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": v1}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert!(!r.body.contains("Nur Praxis"));
+    // Eigener Newsletter: Absender und Abmelde-Link des Kunden, Platzhalter statt echtem Token.
+    let v = e
+        .post(
+            Some(&zwei),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": v2}),
+        )
+        .await
+        .ok();
+    assert!(
+        v["absender"]
+            .as_str()
+            .unwrap()
+            .contains("verein@example.test")
+    );
+    let seite = e.get(Some(&zwei), v["url"].as_str().unwrap()).await;
+    assert_eq!(seite.status, StatusCode::OK);
+    assert!(
+        seite.body.contains(&format!(
+            "{PUBLIC}/k/beispielverein/abmelden?token=vorschau"
+        )),
+        "{}",
+        seite.body
+    );
+    assert!(seite.body.contains("Nur Verein"));
+    // Der Link gehört der anfragenden Person, nicht dem Kunden: eine zweite Person bekommt nichts.
+    let (id, _) = benutzer::anlegen(
+        &e.st,
+        "zweite@example.test",
+        "Zweite",
+        &["Verwaltung"],
+        None,
+        benutzer::link_ttl(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let zweite = e.sitzung(id).await;
+    assert_eq!(
+        e.get(Some(&zweite), v["url"].as_str().unwrap())
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
