@@ -1957,8 +1957,10 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
 
 /// Eine fertig gebaute Vorschau, nur für die Person, die sie angefordert hat, und nur kurz.
 struct Vorschau {
-    benutzer: u64,
+    benutzer: (usize, u64),
     bis: DateTime<Utc>,
+    /// Laufende Nummer der letzten Anforderung; danach wird verdrängt (die Uhr ist in Tests eingefroren).
+    zuletzt: u64,
     html: String,
 }
 
@@ -1966,6 +1968,12 @@ struct Vorschau {
 /// in einen `iframe`: nur so gilt dafür die eigene Richtlinie und nicht die der Oberfläche.
 static VORSCHAUEN: LazyLock<Mutex<HashMap<String, Vorschau>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Wem eine Vorschau gehört: die Person, in dieser Instanz (der Speicher ist für das ganze Programm da; Tests
+/// starten mehrere Instanzen mit je eigener Datenbank und gleichen Nummern).
+fn vorschau_besitzer(a: &Arc<App>, benutzer: u64) -> (usize, u64) {
+    (Arc::as_ptr(a) as usize, benutzer)
+}
+static VORSCHAU_FOLGE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 const VORSCHAU_MINUTEN: i64 = 60;
 /// Je Person so viele gleichzeitig; ein weiterer Stand verdrängt den ältesten derselben Person.
 const VORSCHAU_JE_PERSON: usize = 12;
@@ -2051,15 +2059,17 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Some(html) => {
             let html = versand::vorschau_html(html);
             let bis = jetzt + chrono::Duration::minutes(VORSCHAU_MINUTEN);
+            let folge = VORSCHAU_FOLGE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let mut v = VORSCHAUEN.lock().expect("Sperre");
             v.retain(|_, e| e.bis > jetzt);
             // Derselbe Inhalt derselben Person (etwa bei jeder Fortschrittsabfrage): dieselbe Adresse, nur
             // länger gültig. So lädt der Rahmen nicht neu und es entsteht nichts Zusätzliches.
             let vorhanden = v
                 .iter_mut()
-                .find(|(_, e)| e.benutzer == s.benutzer.id && e.html == html)
+                .find(|(_, e)| e.benutzer == vorschau_besitzer(&a, s.benutzer.id) && e.html == html)
                 .map(|(t, e)| {
                     e.bis = bis;
+                    e.zuletzt = folge;
                     t.clone()
                 });
             let token = match vorhanden {
@@ -2067,13 +2077,15 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 None => {
                     // Platz schaffen: eigene älteste zuerst, insgesamt die älteste überhaupt.
                     let eigene = |v: &HashMap<String, Vorschau>| {
-                        v.values().filter(|e| e.benutzer == s.benutzer.id).count()
+                        v.values()
+                            .filter(|e| e.benutzer == vorschau_besitzer(&a, s.benutzer.id))
+                            .count()
                     };
                     while eigene(&v) >= VORSCHAU_JE_PERSON {
                         let aelteste = v
                             .iter()
-                            .filter(|(_, e)| e.benutzer == s.benutzer.id)
-                            .min_by_key(|(_, e)| e.bis)
+                            .filter(|(_, e)| e.benutzer == vorschau_besitzer(&a, s.benutzer.id))
+                            .min_by_key(|(_, e)| e.zuletzt)
                             .map(|(t, _)| t.clone());
                         match aelteste {
                             Some(t) => v.remove(&t),
@@ -2081,7 +2093,10 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                         };
                     }
                     while v.len() >= VORSCHAU_MAX {
-                        let aelteste = v.iter().min_by_key(|(_, e)| e.bis).map(|(t, _)| t.clone());
+                        let aelteste = v
+                            .iter()
+                            .min_by_key(|(_, e)| e.zuletzt)
+                            .map(|(t, _)| t.clone());
                         match aelteste {
                             Some(t) => v.remove(&t),
                             None => break,
@@ -2091,8 +2106,9 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                     v.insert(
                         t.clone(),
                         Vorschau {
-                            benutzer: s.benutzer.id,
+                            benutzer: vorschau_besitzer(&a, s.benutzer.id),
                             bis,
+                            zuletzt: folge,
                             html,
                         },
                     );
@@ -2124,7 +2140,7 @@ async fn vorschau_seite(State(a): St, h: HeaderMap, Path(token): Path<String>) -
         let mut v = VORSCHAUEN.lock().expect("Sperre");
         v.retain(|_, e| e.bis > jetzt);
         v.get(&token)
-            .filter(|e| e.benutzer == s.benutzer.id)
+            .filter(|e| e.benutzer == vorschau_besitzer(&a, s.benutzer.id))
             .map(|e| e.html.clone())
     };
     let Some(html) = html else {
