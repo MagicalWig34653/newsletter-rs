@@ -46,7 +46,7 @@ APP_INTERN=aus app_start "$ROOT/target/debug/newsletter" "$TMP/app-gesperrt.log"
 echo "Guten Tag,
 
 der Förderverein lädt zum Sommerfest ein." >"$TMP/text.txt"
-VERSAND=$(app_befehl "$ROOT/target/debug/newsletter" campaign create --subject "Wartet auf die Freigabe" --text "$TMP/text.txt" | grep -Eo '[0-9]+' | head -1)
+VERSAND=$(app_befehl "$ROOT/target/debug/newsletter" campaign create --subject "Einladung zum Sommerfest" --text "$TMP/text.txt" | grep -Eo '[0-9]+' | head -1)
 app_befehl "$ROOT/target/debug/newsletter" campaign test "$VERSAND" pruefer@example.test >/dev/null
 CODE=""
 for _ in $(seq 1 100); do

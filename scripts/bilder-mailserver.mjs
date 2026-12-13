@@ -141,11 +141,11 @@ if (PHASE === 'gesperrt') {
     await p.keyboard.press('Escape');
     await p.getByRole('dialog').waitFor({ state: 'detached' });
 
-    await geh(p, `/versaende/${process.env.VERSAND}`, 'Wartet');
+    await geh(p, `/versaende/${process.env.VERSAND}`, 'Einladung zum Sommerfest');
     await p.getByText('Der Versand wartet. Der Mailserver').first().waitFor();
     await bild(p, 'versand-wartet', modus, geraet);
     await geh(p, '', 'Übersicht');
-    await p.getByText(/Der Versand „Wartet auf die Freigabe“ wartet\. /).first().waitFor();
+    await p.getByText(/Der Versand „Einladung zum Sommerfest“ wartet\. /).first().waitFor();
     await bild(p, 'uebersicht-wartet', modus, geraet);
     // Test-Mail eines Entwurfs bei gesperrtem Ziel: Grund und Weg, kein Versprechen, dass etwas weiterläuft.
     await geh(p, `/versaende/${process.env.ENTWURF}`, 'Entwurf zur Test-Mail');
@@ -165,7 +165,7 @@ if (PHASE === 'gesperrt') {
   const versandSeite = await kontext('hell', 'desktop', zustand);
   const uebersichtSeite = await kontext('dunkel', 'handy', zustand);
   const serverSeite = await kontext('hell', 'desktop', zustand);
-  await geh(versandSeite, `/versaende/${process.env.VERSAND}`, 'Wartet');
+  await geh(versandSeite, `/versaende/${process.env.VERSAND}`, 'Einladung zum Sommerfest');
   await versandSeite.getByText('Der Versand wartet.').first().waitFor();
   await geh(uebersichtSeite, '', 'Übersicht');
   await uebersichtSeite.getByText(/ wartet\. /).first().waitFor();

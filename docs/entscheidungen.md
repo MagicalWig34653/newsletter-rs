@@ -608,14 +608,14 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Verwaltung zeigt ihn auf der Versandseite und als Warnung in der Übersicht (mit dem Weg: „Server“ bzw.
   „Mailserver“). Schaltet der Betreiber das Ziel frei oder trägt jemand das Passwort ein, werden die wartenden
   Sendungen in wenigen Sekunden geweckt statt erst nach der Pause.
+- **Grund:** „Die Verwaltung sagt warum“ muss auch ohne Blick ins Protokoll stimmen. Vorübergehend bleiben weiter
+  Verbindungs- und 4xx-Fehler sowie ein nicht auffindbarer Name; sie verbrauchen Versuche wie bisher.
 - **Entscheidung (Nachbesserung 3):** Der Wartetext in `SendError::Wartet` nennt nur Grund und Weg. Der Satz „Der Versand
   wartet … Danach läuft er von selbst weiter.“ steht nur dort, wo wirklich ein Versand wartet (Versandseite, Übersicht, für
   jeden wartenden Newsletter). Eine Test-Mail wartet auf nichts; ihre Meldung bittet, sie nach der Änderung erneut zu
   senden. Der Grund steht auf allen offenen Sendungen des Newsletters, nicht nur auf der, die an die Sperre lief.
+- **Grund:** Derselbe Text erschien sonst in der Test-Mail-Meldung und versprach dort ein Weiterlaufen, das es nicht gibt.
 - **Entscheidung (Nachbesserung 4):** Beim Wecken (Freigabe durch den Betreiber, Passwort eingetragen, Mailserver
   gewechselt) wird der Vermerk „Wartet: …“ an allen geweckten Sendungen geleert, auch wenn ihre Frist schon fällig war.
   Wartet eine Sendung erneut, setzt der nächste Versuch ihn wieder.
 - **Grund:** Sonst meldeten Versandseite und Übersicht bis zur letzten Mail „Der Versand wartet …“, obwohl er längst lief.
-- **Grund:** Derselbe Text erschien sonst in der Test-Mail-Meldung und versprach dort ein Weiterlaufen, das es nicht gibt.
-- **Grund:** „Die Verwaltung sagt warum“ muss auch ohne Blick ins Protokoll stimmen. Vorübergehend bleiben weiter
-  Verbindungs- und 4xx-Fehler sowie ein nicht auffindbarer Name; sie verbrauchen Versuche wie bisher.
