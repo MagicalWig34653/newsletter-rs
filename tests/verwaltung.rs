@@ -1972,125 +1972,6 @@ async fn einrichtungslink_nennt_absender_und_restzeit() {
     assert!(!r.json()["absender"].as_str().unwrap().is_empty());
 }
 
-// ---------------------------------------------------------------- Rückfrage vor jeder Mail (Karte C7D02F07)
-//
-// Jede Aktion der Oberfläche, die eine Mail auslöst, fragt erst zurück: Der erste Klick (ohne Header
-// `x-mail-bestaetigt`) bekommt `428` mit Empfänger, Betreff, Absender und Gültigkeit und bewirkt nichts.
-// Erst „Ja, senden“ (mit Header) führt aus; ein doppelter Klick schickt trotzdem nur eine Mail.
-
-/// Erster Klick: `428`, Angaben zur Mail, und es ist weder etwas angelegt noch verschickt.
-async fn mail_frage(e: &Env, w: &Wer, uri: &str, body: Value) -> Value {
-    let r = e.post_roh(Some(w), uri, body).await;
-    assert_eq!(r.status.as_u16(), 428, "{}: {}", uri, r.body);
-    let j = r.json();
-    assert_eq!(j["fehler"], "mail_bestaetigung", "{j}");
-    assert!(
-        e.sent().await.is_empty(),
-        "{uri}: vor der Bestätigung ging eine Mail raus"
-    );
-    j["mail"].clone()
-}
-
-/// „Ja, senden“ zweimal gleichzeitig (Doppelklick): beide Antworten gut, aber nur eine Mail.
-async fn doppelt_senden(e: &Env, w: &Wer, uri: &str, body: Value) {
-    let (a, b) = tokio::join!(
-        e.post(Some(w), uri, body.clone()),
-        e.post(Some(w), uri, body)
-    );
-    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
-    assert_eq!(b.status, StatusCode::OK, "{}", b.body);
-}
-
-#[tokio::test]
-async fn einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail() {
-    let e = env().await;
-    let (_, w) = e.verwalter().await;
-    let body = json!({"email": "neu@example.test", "name": "Neu", "gruppen": ["Adresspflege"]});
-    let m = mail_frage(&e, &w, "/verwaltung/api/benutzer", body.clone()).await;
-    assert_eq!(m["an"], "neu@example.test");
-    assert!(
-        m["betreff"]
-            .as_str()
-            .unwrap()
-            .contains("Zugang zur Newsletter-Verwaltung"),
-        "{m}"
-    );
-    assert!(
-        m["absender"]
-            .as_str()
-            .unwrap()
-            .contains("newsletter@example.test"),
-        "{m}"
-    );
-    assert_eq!(m["gueltig"], "48 Stunden");
-    assert_eq!(m["knopf"], "Einladen und E-Mail senden");
-    // Nichts angelegt.
-    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
-    assert!(
-        !l["benutzer"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|b| b["email"] == "neu@example.test"),
-        "{l}"
-    );
-    doppelt_senden(&e, &w, "/verwaltung/api/benutzer", body).await;
-    let gesendet = e.sent().await;
-    assert_eq!(gesendet.len(), 1, "{gesendet:?}");
-    assert_eq!(gesendet[0].to, "neu@example.test");
-    assert!(gesendet[0].body.contains("/verwaltung/einrichten?token="));
-    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
-    let n = l["benutzer"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|b| b["email"] == "neu@example.test")
-        .count();
-    assert_eq!(n, 1, "{l}");
-}
-
-#[tokio::test]
-async fn link_schicken_fragt_erst_zurueck() {
-    let e = env().await;
-    let (_, w) = e.verwalter().await;
-    let (id, _) = benutzer::anlegen(
-        &e.st,
-        "pflege@example.test",
-        "Pflege",
-        &["Adresspflege"],
-        None,
-        benutzer::link_ttl(),
-        e.t(),
-    )
-    .await
-    .unwrap();
-    let uri = format!("/verwaltung/api/benutzer/{id}/link");
-    let m = mail_frage(&e, &w, &uri, json!({})).await;
-    assert_eq!(m["an"], "pflege@example.test");
-    assert!(
-        m["betreff"].as_str().unwrap().contains("Neuer Passkey"),
-        "{m}"
-    );
-    assert_eq!(m["gueltig"], "48 Stunden");
-    doppelt_senden(&e, &w, &uri, json!({})).await;
-    let gesendet = e.sent().await;
-    assert_eq!(gesendet.len(), 1, "{gesendet:?}");
-    assert_eq!(gesendet[0].to, "pflege@example.test");
-}
-
-#[tokio::test]
-async fn anmelde_adresse_die_eigene_fragt_nicht_und_sagt_es_gleich() {
-    let e = env().await;
-    let (_, w) = e.verwalter().await;
-    let r = e
-        .post_roh(
-            Some(&w),
-            "/verwaltung/api/konto/adresse",
-            json!({"email": "Chef@Example.test"}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
-    assert!(r.body.contains("schon Ihre Adresse"), "{}", r.body);
 // ---------------------------------------------------------------- HTML-Vorschau der Mail (Karte FF6A109B)
 
 const BEISPIEL_HTML: &str = "<!doctype html><html><head><title>x</title><style>h1{color:#0054a3}</style></head>\
@@ -2244,6 +2125,227 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     assert!(seite.body.contains("Einladung zum Sommerfest"));
 
     // Nichts ging an Leser.
+    assert!(e.sent().await.is_empty());
+}
+
+#[tokio::test]
+async fn vorschau_braucht_sitzung_recht_und_gehoert_der_person() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let id = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "A", "text": "B", "html": "<p>Geheimer Entwurf</p>"}),
+        )
+        .await
+        .json()["id"]
+        .as_u64()
+        .unwrap();
+    let url = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": id}),
+        )
+        .await
+        .json()["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Ohne Sitzung, mit fremder Sitzung, mit erfundenem Link: nichts.
+    assert_eq!(e.get(None, &url).await.status, StatusCode::UNAUTHORIZED);
+    let (_, fremd) = e.mit_rechten("Fremd", &["versand.lesen"]).await;
+    let r = e.get(Some(&fremd), &url).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert!(!r.body.contains("Geheimer Entwurf"));
+    assert_eq!(
+        e.get(Some(&w), "/verwaltung/vorschau/erfunden")
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    // Ohne Recht „versand.lesen“ kein Link.
+    let (_, ohne) = e.mit_rechten("OhneLesen", &["kontakte.lesen"]).await;
+    let r = e
+        .post(
+            Some(&ohne),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": id}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    // Unbekannter Versand: 404.
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": 999999}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn vorschau_bleibt_bei_gleichem_inhalt_gleich_und_verdraengt_nur_eigene_alte() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let (_, andere) = e.mit_rechten("Andere", &["versand.lesen"]).await;
+    let vorschau = |sitzung: &Wer, html: String| {
+        let sitzung = sitzung.clone();
+        let e = &e;
+        async move {
+            let r = e
+                .post(
+                    Some(&sitzung),
+                    "/verwaltung/api/versaende/vorschau",
+                    json!({"betreff": "Sommerfest", "text": "Hallo", "html": html}),
+                )
+                .await;
+            assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+            r.json()["url"].as_str().unwrap().to_string()
+        }
+    };
+
+    // Derselbe Inhalt, mehrfach angefordert (Fortschrittsabfrage bei laufendem Versand): dieselbe Adresse,
+    // der Rahmen lädt nicht neu und belegt nichts zusätzlich.
+    let erste = vorschau(&w, "<p>Eins</p>".into()).await;
+    for _ in 0..30 {
+        assert_eq!(vorschau(&w, "<p>Eins</p>".into()).await, erste);
+    }
+    let fremde = vorschau(&andere, "<p>Fremde Mail</p>".into()).await;
+
+    // Viele verschiedene Stände einer Person (Tippen): nie ein Fehler, der jüngste gilt, die ältesten fallen weg.
+    let mut urls = vec![erste.clone()];
+    for i in 0..60 {
+        urls.push(vorschau(&w, format!("<p>Stand {i}</p>")).await);
+    }
+    let jüngste = urls.last().unwrap();
+    assert_eq!(e.get(Some(&w), jüngste).await.status, StatusCode::OK);
+    assert_eq!(e.get(Some(&w), &erste).await.status, StatusCode::NOT_FOUND);
+    // Eine andere Person verliert dadurch nichts.
+    assert_eq!(e.get(Some(&andere), &fremde).await.status, StatusCode::OK);
+}
+
+// ---------------------------------------------------------------- Rückfrage vor jeder Mail (Karte C7D02F07)
+//
+// Jede Aktion der Oberfläche, die eine Mail auslöst, fragt erst zurück: Der erste Klick (ohne Header
+// `x-mail-bestaetigt`) bekommt `428` mit Empfänger, Betreff, Absender und Gültigkeit und bewirkt nichts.
+// Erst „Ja, senden“ (mit Header) führt aus; ein doppelter Klick schickt trotzdem nur eine Mail.
+
+/// Erster Klick: `428`, Angaben zur Mail, und es ist weder etwas angelegt noch verschickt.
+async fn mail_frage(e: &Env, w: &Wer, uri: &str, body: Value) -> Value {
+    let r = e.post_roh(Some(w), uri, body).await;
+    assert_eq!(r.status.as_u16(), 428, "{}: {}", uri, r.body);
+    let j = r.json();
+    assert_eq!(j["fehler"], "mail_bestaetigung", "{j}");
+    assert!(
+        e.sent().await.is_empty(),
+        "{uri}: vor der Bestätigung ging eine Mail raus"
+    );
+    j["mail"].clone()
+}
+
+/// „Ja, senden“ zweimal gleichzeitig (Doppelklick): beide Antworten gut, aber nur eine Mail.
+async fn doppelt_senden(e: &Env, w: &Wer, uri: &str, body: Value) {
+    let (a, b) = tokio::join!(
+        e.post(Some(w), uri, body.clone()),
+        e.post(Some(w), uri, body)
+    );
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert_eq!(b.status, StatusCode::OK, "{}", b.body);
+}
+
+#[tokio::test]
+async fn einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let body = json!({"email": "neu@example.test", "name": "Neu", "gruppen": ["Adresspflege"]});
+    let m = mail_frage(&e, &w, "/verwaltung/api/benutzer", body.clone()).await;
+    assert_eq!(m["an"], "neu@example.test");
+    assert!(
+        m["betreff"]
+            .as_str()
+            .unwrap()
+            .contains("Zugang zur Newsletter-Verwaltung"),
+        "{m}"
+    );
+    assert!(
+        m["absender"]
+            .as_str()
+            .unwrap()
+            .contains("newsletter@example.test"),
+        "{m}"
+    );
+    assert_eq!(m["gueltig"], "48 Stunden");
+    assert_eq!(m["knopf"], "Einladen und E-Mail senden");
+    // Nichts angelegt.
+    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    assert!(
+        !l["benutzer"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["email"] == "neu@example.test"),
+        "{l}"
+    );
+    doppelt_senden(&e, &w, "/verwaltung/api/benutzer", body).await;
+    let gesendet = e.sent().await;
+    assert_eq!(gesendet.len(), 1, "{gesendet:?}");
+    assert_eq!(gesendet[0].to, "neu@example.test");
+    assert!(gesendet[0].body.contains("/verwaltung/einrichten?token="));
+    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    let n = l["benutzer"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b["email"] == "neu@example.test")
+        .count();
+    assert_eq!(n, 1, "{l}");
+}
+
+#[tokio::test]
+async fn link_schicken_fragt_erst_zurueck() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let (id, _) = benutzer::anlegen(
+        &e.st,
+        "pflege@example.test",
+        "Pflege",
+        &["Adresspflege"],
+        None,
+        benutzer::link_ttl(),
+        e.t(),
+    )
+    .await
+    .unwrap();
+    let uri = format!("/verwaltung/api/benutzer/{id}/link");
+    let m = mail_frage(&e, &w, &uri, json!({})).await;
+    assert_eq!(m["an"], "pflege@example.test");
+    assert!(
+        m["betreff"].as_str().unwrap().contains("Neuer Passkey"),
+        "{m}"
+    );
+    assert_eq!(m["gueltig"], "48 Stunden");
+    doppelt_senden(&e, &w, &uri, json!({})).await;
+    let gesendet = e.sent().await;
+    assert_eq!(gesendet.len(), 1, "{gesendet:?}");
+    assert_eq!(gesendet[0].to, "pflege@example.test");
+}
+
+#[tokio::test]
+async fn anmelde_adresse_die_eigene_fragt_nicht_und_sagt_es_gleich() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let r = e
+        .post_roh(
+            Some(&w),
+            "/verwaltung/api/konto/adresse",
+            json!({"email": "Chef@Example.test"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert!(r.body.contains("schon Ihre Adresse"), "{}", r.body);
     assert!(e.sent().await.is_empty());
 }
 
@@ -2643,100 +2745,4 @@ async fn einladen_ohne_mail_fragt_nicht_und_nennt_den_grund() {
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert_eq!(e.sent().await.len(), vorher, "keine Mail");
-async fn vorschau_braucht_sitzung_recht_und_gehoert_der_person() {
-    let e = env().await;
-    let (_, w) = e.verwalter().await;
-    let id = e
-        .post(
-            Some(&w),
-            "/verwaltung/api/versaende",
-            json!({"betreff": "A", "text": "B", "html": "<p>Geheimer Entwurf</p>"}),
-        )
-        .await
-        .json()["id"]
-        .as_u64()
-        .unwrap();
-    let url = e
-        .post(
-            Some(&w),
-            "/verwaltung/api/versaende/vorschau",
-            json!({"id": id}),
-        )
-        .await
-        .json()["url"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    // Ohne Sitzung, mit fremder Sitzung, mit erfundenem Link: nichts.
-    assert_eq!(e.get(None, &url).await.status, StatusCode::UNAUTHORIZED);
-    let (_, fremd) = e.mit_rechten("Fremd", &["versand.lesen"]).await;
-    let r = e.get(Some(&fremd), &url).await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND);
-    assert!(!r.body.contains("Geheimer Entwurf"));
-    assert_eq!(
-        e.get(Some(&w), "/verwaltung/vorschau/erfunden")
-            .await
-            .status,
-        StatusCode::NOT_FOUND
-    );
-    // Ohne Recht „versand.lesen“ kein Link.
-    let (_, ohne) = e.mit_rechten("OhneLesen", &["kontakte.lesen"]).await;
-    let r = e
-        .post(
-            Some(&ohne),
-            "/verwaltung/api/versaende/vorschau",
-            json!({"id": id}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN);
-    // Unbekannter Versand: 404.
-    let r = e
-        .post(
-            Some(&w),
-            "/verwaltung/api/versaende/vorschau",
-            json!({"id": 999999}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn vorschau_bleibt_bei_gleichem_inhalt_gleich_und_verdraengt_nur_eigene_alte() {
-    let e = env().await;
-    let (_, w) = e.verwalter().await;
-    let (_, andere) = e.mit_rechten("Andere", &["versand.lesen"]).await;
-    let vorschau = |sitzung: &Wer, html: String| {
-        let sitzung = sitzung.clone();
-        let e = &e;
-        async move {
-            let r = e
-                .post(
-                    Some(&sitzung),
-                    "/verwaltung/api/versaende/vorschau",
-                    json!({"betreff": "Sommerfest", "text": "Hallo", "html": html}),
-                )
-                .await;
-            assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-            r.json()["url"].as_str().unwrap().to_string()
-        }
-    };
-
-    // Derselbe Inhalt, mehrfach angefordert (Fortschrittsabfrage bei laufendem Versand): dieselbe Adresse,
-    // der Rahmen lädt nicht neu und belegt nichts zusätzlich.
-    let erste = vorschau(&w, "<p>Eins</p>".into()).await;
-    for _ in 0..30 {
-        assert_eq!(vorschau(&w, "<p>Eins</p>".into()).await, erste);
-    }
-    let fremde = vorschau(&andere, "<p>Fremde Mail</p>".into()).await;
-
-    // Viele verschiedene Stände einer Person (Tippen): nie ein Fehler, der jüngste gilt, die ältesten fallen weg.
-    let mut urls = vec![erste.clone()];
-    for i in 0..60 {
-        urls.push(vorschau(&w, format!("<p>Stand {i}</p>")).await);
-    }
-    let jüngste = urls.last().unwrap();
-    assert_eq!(e.get(Some(&w), jüngste).await.status, StatusCode::OK);
-    assert_eq!(e.get(Some(&w), &erste).await.status, StatusCode::NOT_FOUND);
-    // Eine andere Person verliert dadurch nichts.
-    assert_eq!(e.get(Some(&andere), &fremde).await.status, StatusCode::OK);
 }
