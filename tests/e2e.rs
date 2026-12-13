@@ -4750,6 +4750,26 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
         )
         .await;
     assert_eq!(s, 200, "{r}");
+    // Sofort nach der Freigabe sind noch Sendungen offen (sie gehen erst nach der kurzen Weckfrist hinaus), aber
+    // Versandseite und Übersicht melden kein Warten mehr.
+    let (_, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+    assert!(
+        v["bericht"]["pending"].as_u64().unwrap() > 0,
+        "es sollten noch Sendungen offen sein: {v}"
+    );
+    assert!(
+        v["bericht"]["wartet"].is_null(),
+        "Vermerk „Wartet“ bleibt nach der Freigabe stehen: {v}"
+    );
+    let (_, u) = app.v_get(&w, "uebersicht").await;
+    assert!(
+        u["warnungen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| x["art"] != "wartet"),
+        "Übersicht warnt nach der Freigabe noch: {u}"
+    );
     let b = app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
     assert_eq!(
         (b["sent"].as_u64(), b["pending"].as_u64()),

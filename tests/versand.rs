@@ -1082,3 +1082,50 @@ async fn freigabe_weckt_alle_wartenden_sendungen() {
     );
     assert_eq!(st.campaign(id).await.unwrap().status, "done");
 }
+
+/// Nach dem Wecken meldet der Bericht kein „Wartet“ mehr, auch solange noch Sendungen offen sind: Der Vermerk
+/// an den offenen Sendungen wird beim Wecken geleert, nicht erst bei der letzten Mail.
+#[tokio::test]
+async fn wecken_nimmt_den_wartet_vermerk_von_allen_offenen_sendungen() {
+    let st = frisch().await;
+    kontakte(&st, 5).await;
+    let id = neuer_newsletter(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    let m = MemMailer::default();
+    *m.antwort.lock().unwrap() = Some(|_| {
+        Err(SendError::Wartet(
+            "Der Mailserver liegt im privaten Netz.".into(),
+        ))
+    });
+    versand::run_once(&st, &m, &settings(), t0()).await.unwrap();
+    let r = st.report(id).await.unwrap();
+    assert!(r.wartet.is_some(), "es wartet: {r:?}");
+    assert_eq!(r.pending, 5);
+
+    // Freigabe: alle fünf sind noch offen, aber nichts wartet mehr.
+    let jetzt = t0() + Duration::seconds(10);
+    assert_eq!(st.wartende_aller_wecken(jetzt).await.unwrap(), 5);
+    let r = st.report(id).await.unwrap();
+    assert_eq!(r.pending, 5);
+    assert_eq!(r.wartet, None, "Vermerk bleibt stehen: {r:?}");
+
+    // Gleiches für den eigenen Kunden (Eintragen des Passworts, Wechsel des Mailservers).
+    *m.antwort.lock().unwrap() = Some(|_| Err(SendError::Wartet("Das Passwort fehlt.".into())));
+    versand::run_once(&st, &m, &settings(), jetzt + Duration::seconds(4))
+        .await
+        .unwrap();
+    assert!(st.report(id).await.unwrap().wartet.is_some());
+    let spaeter = jetzt + Duration::seconds(20);
+    assert_eq!(st.wartende_wecken(spaeter).await.unwrap(), 5);
+    assert_eq!(st.report(id).await.unwrap().wartet, None);
+
+    // Nach dem Wecken läuft der Versand zu Ende; ein erneutes Warten setzt den Vermerk wieder.
+    *m.antwort.lock().unwrap() = None;
+    assert_eq!(
+        versand::run_once(&st, &m, &settings(), spaeter + Duration::seconds(4))
+            .await
+            .unwrap(),
+        5
+    );
+    assert_eq!(st.campaign(id).await.unwrap().status, "done");
+}

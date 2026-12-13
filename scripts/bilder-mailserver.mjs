@@ -158,6 +158,35 @@ if (PHASE === 'gesperrt') {
     await bild(p, 'test-mail-gesperrt', modus, geraet);
     await p.context().close();
   }
+
+  // Freigabe durch den Betreiber: Der Versand läuft weiter, die Sendungen sind aber noch offen (sie gehen erst
+  // nach der kurzen Weckfrist von 3 Sekunden hinaus). Die Warnung „wartet“ darf dann nicht mehr stehen. Beide Seiten
+  // sind vorher geladen, damit die Bilder innerhalb dieser Frist entstehen.
+  const versandSeite = await kontext('hell', 'desktop', zustand);
+  const uebersichtSeite = await kontext('dunkel', 'handy', zustand);
+  const serverSeite = await kontext('hell', 'desktop', zustand);
+  await geh(versandSeite, `/versaende/${process.env.VERSAND}`, 'Wartet');
+  await versandSeite.getByText('Der Versand wartet.').first().waitFor();
+  await geh(uebersichtSeite, '', 'Übersicht');
+  await uebersichtSeite.getByText(/ wartet\. /).first().waitFor();
+  await geh(serverSeite, '/server', 'Server');
+  await serverSeite.getByLabel('Mailserver mit privater Adresse erlauben').check();
+  serverSeite.once('dialog', (dlg) => void dlg.accept());
+  await serverSeite.getByRole('button', { name: 'Speichern' }).click();
+  await serverSeite.getByText('Gespeichert. Die Änderung gilt sofort').waitFor();
+  const offen = async (p) => Number(await p.locator('dt', { hasText: 'Offen' }).locator('xpath=following-sibling::dd[1]').innerText());
+  await versandSeite.reload();
+  await versandSeite.getByText('Fortschritt').first().waitFor();
+  if (await versandSeite.getByText('Der Versand wartet.').count()) throw new Error('Versandseite meldet nach der Freigabe noch ein Warten');
+  if ((await offen(versandSeite)) < 1) throw new Error('Keine offenen Sendungen mehr: Bild zu spät');
+  await bild(versandSeite, 'versand-laeuft', 'hell', 'desktop');
+  await uebersichtSeite.reload();
+  await uebersichtSeite.getByText('Auf einen Blick').waitFor();
+  if (await uebersichtSeite.getByText(/ wartet\. /).count()) throw new Error('Übersicht meldet nach der Freigabe noch ein Warten');
+  await bild(uebersichtSeite, 'uebersicht-laeuft', 'dunkel', 'handy');
+  await versandSeite.context().close();
+  await uebersichtSeite.context().close();
+  await serverSeite.context().close();
   await browser.close();
   process.exit(0);
 }

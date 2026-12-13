@@ -398,16 +398,18 @@ impl Store {
 
     /// Weckt wartende Sendungen dieses Kunden (gesperrtes Ziel, fehlendes Passwort) nach einer Änderung, die sie
     /// weiterbringen kann: sie versuchen es in wenigen Sekunden, nicht erst nach der Wartepause. Die kurze Frist
-    /// gibt anderen Instanzen Zeit, die Änderung zu lesen.
+    /// gibt anderen Instanzen Zeit, die Änderung zu lesen. Der Vermerk „Wartet“ wird dabei geleert, damit Versandseite
+    /// und Übersicht nicht weiter ein Warten melden, solange der Versand läuft; wartet eine Sendung erneut, setzt
+    /// der nächste Versuch ihn wieder.
     pub async fn wartende_wecken(&self, now: DateTime<Utc>) -> Result<u64, StoreError> {
+        let bis = millis(now + Duration::seconds(3));
         let r = sqlx::query(
-            "UPDATE deliveries d JOIN campaigns c ON c.id = d.campaign_id SET d.next_attempt_at = ? \
-             WHERE c.mandant_id = ? AND d.status = 'pending' AND d.last_error LIKE 'Wartet: %' \
-             AND d.next_attempt_at > ?",
+            "UPDATE deliveries d JOIN campaigns c ON c.id = d.campaign_id \
+             SET d.next_attempt_at = LEAST(d.next_attempt_at, ?), d.last_error = NULL \
+             WHERE c.mandant_id = ? AND d.status = 'pending' AND d.last_error LIKE 'Wartet: %'",
         )
-        .bind(millis(now + Duration::seconds(3)))
+        .bind(bis)
         .bind(self.mandant())
-        .bind(millis(now + Duration::seconds(3)))
         .execute(self.pool())
         .await?;
         Ok(r.rows_affected())
@@ -417,10 +419,9 @@ impl Store {
     pub async fn wartende_aller_wecken(&self, now: DateTime<Utc>) -> Result<u64, StoreError> {
         let bis = millis(now + Duration::seconds(3));
         let r = sqlx::query(
-            "UPDATE deliveries SET next_attempt_at = ? WHERE status = 'pending' AND last_error LIKE 'Wartet: %' \
-             AND next_attempt_at > ?",
+            "UPDATE deliveries SET next_attempt_at = LEAST(next_attempt_at, ?), last_error = NULL \
+             WHERE status = 'pending' AND last_error LIKE 'Wartet: %'",
         )
-        .bind(bis)
         .bind(bis)
         .execute(self.pool())
         .await?;

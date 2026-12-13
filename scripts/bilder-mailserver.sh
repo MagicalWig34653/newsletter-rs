@@ -4,7 +4,7 @@
 # ohne Recht, Wahl im Newsletter, Passwort fehlt, Passwort nicht lesbar (Neustart mit anderem Schlüssel), Ziel geändert
 # (Passwort neu verlangen, Fehler, Erfolg), der Schalter „Mailserver im eigenen Netz“ auf der Seite „Server“, die
 # Ablehnung eines internen Ziels, ein Newsletter, der auf die Freigabe wartet (Versandseite, Übersicht), und die
-# Test-Mail eines Entwurfs bei gesperrtem Ziel.
+# Test-Mail eines Entwurfs bei gesperrtem Ziel und der Versand nach der Freigabe (läuft, Sendungen noch offen).
 # Startet das Programm ohne Übernahme aus der Umgebung (leere Liste), mit eigener MariaDB und eigenem Mailpit
 # (nur Testdaten unter example.test) und räumt danach nur diese Container ab. make bilder-mailserver baut vorher die Oberfläche.
 set -euo pipefail
@@ -63,6 +63,8 @@ echo "Guten Tag,
 der Förderverein lädt zum Sommerfest ein." >"$TMP/text2.txt"
 ENTWURF=$(app_befehl "$ROOT/target/debug/newsletter" campaign create --subject "Entwurf zur Test-Mail" --text "$TMP/text2.txt" | grep -Eo '[0-9]+' | head -1)
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef3@example.test --name "Clara Chef")
+# Die Freigabe am Ende dieser Phase braucht die Rechte des Betreibers (Seite „Server“).
+docker exec "$DB_NAME" mariadb -uroot -p"$DB_ROOT_PW" bilder -e "UPDATE users SET superadmin = 1 WHERE email = 'chef3@example.test'"
 PHASE=gesperrt VERSAND=$VERSAND ENTWURF=$ENTWURF BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK \
   node "$ROOT/scripts/bilder-mailserver.mjs" || { tail -40 "$TMP/app-gesperrt.log"; exit 1; }
 
@@ -84,6 +86,9 @@ for n in leer liste bearbeiten bearbeiten-unten test-erfolg test-fehler loeschen
       [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }
     done
   done
+done
+for f in "$OUT/mailserver-versand-laeuft-hell.png" "$OUT/mailserver-uebersicht-laeuft-dunkel-handy.png"; do
+  [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }
 done
 [[ $fehlt == 0 ]] || { echo "Bilder fehlen." >&2; exit 1; }
 echo "fertig."
