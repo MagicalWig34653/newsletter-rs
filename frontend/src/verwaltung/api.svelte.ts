@@ -38,7 +38,13 @@ export type Sitzung = {
   mandanten: KundeKurz[];
 };
 
-export type Antwort<T = Record<string, unknown>> = { status: number; daten: T; fehler: string | null };
+export type Antwort<T = Record<string, unknown>> = {
+  status: number;
+  daten: T;
+  fehler: string | null;
+  /** Die Person hat die Rückfrage vor einer Mail mit „Zurück“ beantwortet: nichts ist passiert, keine Meldung nötig. */
+  abgebrochen?: boolean;
+};
 
 export const BASIS = '/verwaltung';
 
@@ -81,6 +87,40 @@ class Nachfrage {
 }
 
 export const nachfrage = new Nachfrage();
+
+/** Was der Server über eine Mail sagt, bevor sie rausgeht (428 „mail_bestaetigung“). */
+export type MailAngaben = {
+  was: string;
+  inhalt: string;
+  an: string;
+  betreff: string;
+  absender: string;
+  gueltig: string | null;
+  hinweis: string | null;
+  knopf: string;
+};
+
+/** Offene Rückfrage „Jetzt geht eine E-Mail raus“ (angezeigt von MailBestaetigung.svelte), eine für alle Aktionen. */
+class MailRueckfrage {
+  angaben = $state<MailAngaben | null>(null);
+  #offen: Promise<boolean> | null = null;
+  #antworten: ((senden: boolean) => void) | null = null;
+
+  fragen(angaben: MailAngaben): Promise<boolean> {
+    this.angaben = angaben;
+    this.#offen ??= new Promise((r) => (this.#antworten = r));
+    return this.#offen;
+  }
+
+  beenden(senden: boolean) {
+    this.angaben = null;
+    this.#antworten?.(senden);
+    this.#offen = null;
+    this.#antworten = null;
+  }
+}
+
+export const mailfrage = new MailRueckfrage();
 
 // Welcher Kunde gewählt ist, merkt sich jeder Reiter für sich und schickt es mit jeder Anfrage mit.
 const KUNDE = 'nl-kunde';
@@ -126,6 +166,7 @@ export async function anfrage<T = Record<string, unknown>>(
   pfad: string,
   inhalt?: unknown,
   bestaetigt = false,
+  mailOk = false,
 ): Promise<Antwort<T>> {
   const kopf: Record<string, string> = {};
   const kunde = gewaehlterKunde();
@@ -133,6 +174,7 @@ export async function anfrage<T = Record<string, unknown>>(
   if (methode === 'POST') {
     kopf['Content-Type'] = 'application/json';
     if (app.sitzung) kopf['X-CSRF-Token'] = app.sitzung.csrf;
+    if (mailOk) kopf['X-Mail-Bestaetigt'] = 'ja';
   }
   let status = 0;
   let daten: Record<string, unknown> = {};
@@ -164,8 +206,13 @@ export async function anfrage<T = Record<string, unknown>>(
   }
   // Sensible Änderung: erst mit dem Passkey bestätigen, dann dieselbe Anfrage noch einmal.
   if (status === 403 && daten.fehler === 'bestaetigung' && !bestaetigt) {
-    if (await nachfrage.fragen(String(daten.text))) return anfrage<T>(methode, pfad, inhalt, true);
+    if (await nachfrage.fragen(String(daten.text))) return anfrage<T>(methode, pfad, inhalt, true, mailOk);
     return { status, daten: daten as T, fehler: 'Nicht gespeichert, weil Sie nicht bestätigt haben.' };
+  }
+  // Vor jeder Mail aus der Verwaltung: erst zeigen, was rausgeht, und nur nach „Ja“ dieselbe Anfrage noch einmal.
+  if (status === 428 && daten.fehler === 'mail_bestaetigung' && !mailOk) {
+    if (await mailfrage.fragen(daten.mail as MailAngaben)) return anfrage<T>(methode, pfad, inhalt, bestaetigt, true);
+    return { status: 0, daten: {} as T, fehler: null, abgebrochen: true };
   }
   return { status, daten: daten as T, fehler: fehlertext(status, daten) };
 }

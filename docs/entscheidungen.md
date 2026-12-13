@@ -620,6 +620,64 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Wartet eine Sendung erneut, setzt der nächste Versuch ihn wieder.
 - **Grund:** Sonst meldeten Versandseite und Übersicht bis zur letzten Mail „Der Versand wartet …“, obwohl er längst lief.
 
+## 2026-12-13 – Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07)
+
+- **Entscheidung:** Jede Aktion der Verwaltung, die eine Mail auslöst, fragt zuerst. Der Server prüft nach der
+  Validierung die Kopfzeile `X-Mail-Bestaetigt: ja`; fehlt sie, antwortet er `428` mit den Angaben zur Mail (an wen,
+  Betreff, Absender, Gültigkeit des Links) und legt nichts an, sendet nichts. Die Oberfläche zeigt dafür einen
+  gemeinsamen Dialog (`MailBestaetigung.svelte`, Server `src/mailfrage.rs`) und wiederholt dieselbe Anfrage nach „Ja“
+  mit der Kopfzeile. „Zurück“ lässt alle Eingaben stehen.
+- **Grund:** Die Frage muss auch für Aufrufe gelten, die nicht über die Oberfläche kommen; eine reine Frontend-Frage
+  ließe sich umgehen und bräuchte je Aktion eigenen Zustand. Mit der Kopfzeile bleibt es eine Anfrage-Antwort-Schleife.
+- **Entscheidung:** Sieben Aktionen: Benutzer einladen, Link schicken, Anmelde-Adresse ändern, Empfänger hinzufügen
+  (auch Bestätigungs-Mail erneut), Empfänger-Adresse ändern, Test-Mail zu einem Newsletter und Test-Mail eines
+  Mailservers. Die beiden Test-Mails standen nicht auf der Karte; sie schicken ebenfalls eine Mail aus einer Aktion.
+- **Keine zweite Frage:** „Versand freigeben“ hat schon die Rückfrage mit dem Code aus der Test-Mail; dort nennt der
+  Knopf jetzt die Empfängerzahl („An n Empfänger freigeben und versenden“). „Fortsetzen“ ist schon freigegeben,
+  der Import schickt keine Mails. Nicht betroffen: Anmeldung auf der Website, Abmelde-Link, Kontosperre, Versandbericht
+  und der selbst angeforderte Link auf der Anmeldeseite.
+- **Entscheidung:** Ein Doppelklick schickt nur eine Mail: Die Oberfläche sperrt den Knopf, der Server hält dieselbe
+  Aktion derselben Person für denselben Kunden und dasselbe Ziel 3 Sekunden lang als erledigt (Antwort 200
+  `schon_gesendet`). Misslingt die Aktion, wird die Sperre sofort frei. Der Speicher liegt im Prozess; bei mehreren
+  Instanzen fängt der Server einen Doppelklick auf verschiedene Instanzen nicht ab, die Sperre des Knopfs bleibt.
+- **Entscheidung:** Hat die Adresse schon ein Konto bei einem anderen Kunden, steht das nur bei Superadmins in der
+  Frage („nur ein Hinweis, kein neuer Link“). Alle anderen dürfen das Konto nicht verbinden; für sie geht keine Mail
+  raus, also gibt es keine Frage (siehe Nachbesserung unten).
+- **Grund der 3 Sekunden:** Lang genug für Doppelklick und Wiederholung durch den Browser, kurz genug, dass eine
+  bewusst zweite Mail (z. B. nach geänderter Adresse) nicht hängen bleibt. Beim Mailserver-Test zählt ein geändertes
+  Ziel (Host, Port) als neue Aktion.
+
+### Nachbesserung zur Abnahme (Karte C7D02F07, 13.12.)
+
+- **Entscheidung:** Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht. Der Server sagt den Ausgang vorher, ohne
+  etwas zu ändern (`benutzer::einladung_fall`, `Store::adresse_fall`, Status des Kontakts), und fragt dann nicht:
+  Einladung einer Person, die schon zu diesem Kunden gehört, gesperrt ist oder deren Konto bei einem anderen Kunden die
+  Person nicht verbinden darf (Antwort gleich die Meldung); „Neue Adresse verwerfen“ (die bisherige Adresse bei offenem
+  Wechsel, sie schickt keine Mail); Empfänger hinzufügen, wenn die Adresse schon bestätigt ist.
+- **Grund:** Die Frage kündigte Mails an, die nie kamen („Jetzt geht eine E-Mail raus“, danach „schon einen Zugang“).
+  Wer nicht alle Kunden verwaltet, erfährt dadurch nichts Neues: die Meldung kam vorher auch, nur erst nach dem „Ja“.
+- **Entscheidung:** Der Hinweistext folgt dem Fall. Adresse eines angemeldeten Empfängers ändern: der Newsletter geht
+  bis zur Bestätigung an die bisherige Adresse (mit Adresse genannt). Nie bestätigte Adresse: wird sofort ersetzt (so
+  verhält sich `adresse_aendern`). Empfänger hinzufügen: neue Adresse oder schon eingetragen, aber nicht bestätigt.
+- **Entscheidung:** Kleinigkeiten: Der Knopf zum Link heißt „Link schicken“; der Dialogtext sagt „Erst wenn Sie … wählen,
+  geht die Mail raus; bis dahin ändert sich nichts“ (bei der Test-Mail wird nichts „angelegt“); wiederholte Test-Mail
+  innerhalb der Sperrfrist meldet „schon unterwegs“ statt „an undefined“.
+
+### Nachbesserung, zweite Runde (Karte C7D02F07, 13.12.)
+
+- **Entscheidung:** „Empfänger hinzufügen“ nennt den wahren Status der Adresse. Abgemeldet: „Diese Adresse hat sich
+  abgemeldet. Die Bestätigungs-Mail lädt sie ein, sich wieder anzumelden.“ Bereinigt: „… wurde bereinigt. Die
+  Bestätigungs-Mail versucht es noch einmal.“ Nur wartend heißt „noch nicht bestätigt“.
+- **Entscheidung:** Greift die Grenze je Empfänger (mindestens 15 Minuten zwischen zwei Bestätigungs-Mails, höchstens 5
+  in 24 Stunden; `notify`), geht keine Mail raus, also fragt der Server nicht (`Store::bestaetigung_gesperrt` prüft
+  dieselbe Regel wie `notify`, ohne etwas zu ändern). Die Antwort trägt `"grund": "sperrfrist"` (oder `"angemeldet"`),
+  und die Oberfläche sagt es: „… steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus: Zwischen zwei Mails liegen mindestens 15
+  Minuten, und je Adresse gehen höchstens 5 in 24 Stunden“ statt „ist bereits eingetragen“ (der Text nennt beide
+  Grenzen, weil die Antwort nicht verrät, welche greift; er behauptet nichts über die Zeit seit der letzten Mail). Der Satz „Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht“ gilt damit auch hier.
+- **Entscheidung:** Die eigene bisherige Anmelde-Adresse im Konto (auch in anderer Schreibweise) wird vor der Rückfrage
+  abgewiesen („Das ist schon Ihre Adresse.“).
+- **Grund:** Die Frage darf nichts Falsches über den Empfänger sagen und keine Mail ankündigen, die nicht kommt. Die
+  Rückfrage zu einer Adresse, die ein anderer Zugang besitzt, bleibt: dort soll die Antwort absichtlich nichts verraten.
 ## 2026-12-13 – HTML-Vorschau der Mail auf der Versandseite (Karte FF6A109B)
 
 - **Entscheidung:** Der Server baut die Vorschau mit demselben Aufbau wie den Versand (`campaign_mail`, über

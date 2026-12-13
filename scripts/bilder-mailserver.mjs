@@ -1,6 +1,7 @@
 // Screenshots der Mailserver-Seite (hell/dunkel, 1280 und 390 Pixel). Aufruf nur über scripts/bilder-mailserver.sh
 // (setzt BASE, MAILPIT_API, SMTP_ADDR, OUT, VERWALTER_LINK). Das Programm startet ohne Mailserver.
 import { chromium } from './node_modules/playwright/index.mjs';
+import { mailJa } from './mail-ja.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -11,6 +12,7 @@ const modi = { hell: 'light', dunkel: 'dark' };
 const CHEF = 'chef@example.test';
 const PAULA = 'paula.pflege@example.test';
 const browser = await chromium.launch({ args: ['--lang=de-DE'] });
+mailJa(browser);
 const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function mail(to, subject) {
@@ -47,7 +49,7 @@ const zustand = await chef.storageState();
 const rq = chef.request;
 const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
 const post = async (pfad, data = {}) => {
-  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE } });
+  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE, 'X-Mail-Bestaetigt': 'ja' } });
   if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
   return a.json();
 };
