@@ -1055,6 +1055,13 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             "Bitte eine gültige E-Mail-Adresse eingeben.",
         );
     };
+    // Die eigene Adresse: keine Mail, also auch keine Rückfrage.
+    if crate::store::norm_key(&email) == crate::store::norm_key(&s.benutzer.email) {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Das ist schon Ihre Adresse.",
+        );
+    }
     let now = (a.o.clock)();
     let Some(ms) = konto_mailserver(&a, s.benutzer.id).await else {
         return kein_mailserver();
@@ -1778,13 +1785,26 @@ async fn empfaenger_anlegen(
         Ok(k) => k,
         Err(e) => return failure("Kunde lesen", e),
     };
-    // Schon bestätigt: `signup` ändert nichts und schickt nichts, also keine Rückfrage.
+    // Keine Mail, also keine Rückfrage: schon bestätigt (`signup` ändert nichts) oder die letzte Bestätigungs-Mail
+    // ist noch keine 15 Minuten her bzw. die Tageshöchstzahl erreicht (`signup` schickt dann nichts).
     let vorhanden = match st.contact_by_email(&email).await {
-        Ok(c) => Some(c.status),
+        Ok(c) => Some((c.id, c.status)),
         Err(StoreError::NotFound) => None,
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
-    let klick = if vorhanden.as_deref() == Some(crate::store::STATUS_SUBSCRIBED) {
+    let mut grund = None;
+    if let Some((id, status)) = &vorhanden {
+        if status == crate::store::STATUS_SUBSCRIBED {
+            grund = Some("angemeldet");
+        } else {
+            match st.bestaetigung_gesperrt(*id, now).await {
+                Ok(true) => grund = Some("sperrfrist"),
+                Ok(false) => {}
+                Err(e) => return failure("Empfänger lesen", e),
+            }
+        }
+    }
+    let klick = if grund.is_some() {
         None
     } else {
         Some(mail_frage!(
@@ -1793,7 +1813,13 @@ async fn empfaenger_anlegen(
             h,
             "empfaenger",
             email,
-            bestaetigung_frage(&ms, &email, &BestFall::Anmeldung { vorhanden })
+            bestaetigung_frage(
+                &ms,
+                &email,
+                &BestFall::Anmeldung {
+                    vorhanden: vorhanden.map(|v| v.1)
+                }
+            )
         ))
     };
     let token = match st.signup(&input).await {
@@ -1817,12 +1843,14 @@ async fn empfaenger_anlegen(
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
     log(&a, &s, "kontakt.anlegen", ("contact", Some(id)), "").await;
-    ok(json!({"id": id, "bestaetigung_gesendet": gesendet}))
+    ok(
+        json!({"id": id, "bestaetigung_gesendet": gesendet, "grund": if gesendet { None } else { grund }}),
+    )
 }
 
 /// Der Fall hinter der Bestätigungs-Mail an einen Empfänger; er bestimmt den Hinweistext der Rückfrage.
 enum BestFall {
-    /// Empfänger hinzufügen: neu (`None`) oder schon in der Liste mit diesem Status, aber nicht bestätigt.
+    /// Empfänger hinzufügen: neu (`None`) oder schon in der Liste mit diesem Status (wartend, abgemeldet, bereinigt).
     Anmeldung { vorhanden: Option<String> },
     /// Nie bestätigte Adresse wird sofort durch die neue ersetzt.
     Ersetzen { alt: String },
@@ -1836,11 +1864,20 @@ fn bestaetigung_frage(ms: &crate::mailserver::Mailserver, an: &str, fall: &BestF
         BestFall::Anmeldung { vorhanden: None } => {
             "Newsletter gehen erst nach der Bestätigung an die Adresse.".to_string()
         }
-        BestFall::Anmeldung { vorhanden: Some(_) } => {
-            "Die Adresse steht schon in der Liste, ist aber noch nicht bestätigt. Newsletter gehen erst nach \
-             der Bestätigung an sie."
-                .to_string()
-        }
+        BestFall::Anmeldung {
+            vorhanden: Some(status),
+        } => match status.as_str() {
+            crate::store::STATUS_UNSUBSCRIBED => "Diese Adresse hat sich abgemeldet. Die Bestätigungs-Mail lädt \
+                 sie ein, sich wieder anzumelden. Bis sie bestätigt, bekommt sie keinen Newsletter."
+                .to_string(),
+            crate::store::STATUS_CLEANED => "Mails an diese Adresse sind früher nicht angekommen, sie wurde \
+                 bereinigt. Die Bestätigungs-Mail versucht es noch einmal. Newsletter gehen erst nach der \
+                 Bestätigung an sie."
+                .to_string(),
+            _ => "Die Adresse steht schon in der Liste, ist aber noch nicht bestätigt. Newsletter gehen erst nach \
+                 der Bestätigung an sie."
+                .to_string(),
+        },
         BestFall::Ersetzen { alt } => format!(
             "{alt} wurde nie bestätigt und wird sofort ersetzt. Newsletter gehen erst nach der Bestätigung an \
              die neue Adresse."

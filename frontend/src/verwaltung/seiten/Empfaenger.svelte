@@ -62,14 +62,16 @@
     e.preventDefault();
     neuLaeuft = true;
     neuFehler = null;
-    const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean }>('POST', 'empfaenger', { email: neuEmail.trim() });
+    const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean; grund?: 'angemeldet' | 'sperrfrist' | null }>('POST', 'empfaenger', { email: neuEmail.trim() });
     neuLaeuft = false;
     if (r.abgebrochen) return;
     if (r.status === 200) {
       neu = false;
       ok = r.daten.bestaetigung_gesendet
         ? `${neuEmail.trim()} ist eingetragen und bekommt eine Bestätigungs-Mail. Erst nach der Bestätigung gehen Newsletter an die Adresse.`
-        : `${neuEmail.trim()} ist bereits eingetragen.`;
+        : r.daten.grund === 'sperrfrist'
+          ? `${neuEmail.trim()} steht schon in der Liste und hat gerade erst eine Bestätigungs-Mail bekommen. Es geht keine weitere raus; erst nach einer Viertelstunde ist das wieder möglich.`
+          : `${neuEmail.trim()} ist bereits eingetragen und angemeldet. Es geht keine Mail raus.`;
       neuEmail = '';
       await laden();
     } else neuFehler = r.fehler;

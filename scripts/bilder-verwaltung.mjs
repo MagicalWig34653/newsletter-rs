@@ -529,13 +529,31 @@ for (const modus of Object.keys(modi)) {
     await p.getByTestId('mail-rueckfrage').waitFor();
     await bild(p, 'mail-rueckfrage-empfaenger-neu', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl', '[data-testid="mail-rueckfrage"] p']);
     await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
-    // Schon in der Liste, aber nie bestätigt: eine neue Bestätigungs-Mail, und die Rückfrage sagt es.
-    await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('frank.neu@example.test');
-    await p.getByRole('dialog').getByRole('button', { name: 'Hinzufügen' }).click();
-    await p.getByTestId('mail-rueckfrage').waitFor();
-    await bild(p, 'mail-rueckfrage-empfaenger-offen', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl', '[data-testid="mail-rueckfrage"] p']);
-    await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
+    // Schon in der Liste: die Rückfrage sagt, was die Bestätigungs-Mail hier bedeutet. Die Mail, die der Empfänger
+    // zuletzt bekam, liegt mehr als 15 Minuten zurück (sonst ginge keine raus und es gäbe keine Rückfrage).
+    sql("UPDATE notify_log SET sent_at = sent_at - INTERVAL 2 HOUR");
+    for (const [name, adresse, wort] of [
+      ['offen', 'frank.neu@example.test', 'noch nicht bestätigt'],
+      ['abgemeldet', 'dirk.probe@example.test', 'abgemeldet'],
+      ['bereinigt', 'import-frieda@example.test', 'bereinigt'],
+    ]) {
+      await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(adresse);
+      await p.getByRole('dialog').getByRole('button', { name: 'Hinzufügen' }).click();
+      await p.getByTestId('mail-rueckfrage').waitFor();
+      if (!(await p.getByTestId('mail-rueckfrage').innerText()).includes(wort)) throw new Error(`Rückfrage für ${adresse} nennt nicht „${wort}“`);
+      await bild(p, `mail-rueckfrage-empfaenger-${name}`, modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl', '[data-testid="mail-rueckfrage"] p']);
+      await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
+    }
     await p.keyboard.press('Escape');
+    // Gerade erst eine Bestätigungs-Mail bekommen: es geht keine zweite raus, also keine Rückfrage, sondern gleich die Meldung.
+    await post('empfaenger', { email: 'hanna.eben@example.test' });
+    await geh(p, '/empfaenger', 'Empfänger');
+    await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
+    await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('hanna.eben@example.test');
+    await p.getByRole('dialog').getByRole('button', { name: 'Hinzufügen' }).click();
+    await p.getByText('hat gerade erst eine Bestätigungs-Mail bekommen', { exact: false }).waitFor();
+    if ((await p.getByTestId('mail-rueckfrage').count()) !== 0) throw new Error('Rückfrage in der Sperrfrist');
+    await bild(p, 'mail-rueckfrage-empfaenger-sperrfrist', modus, geraet, false, ['div[role="status"]']);
     // Adresse eines Empfängers ändern: angemeldet (die alte gilt bis zur Bestätigung) und nie bestätigt (sofort ersetzt).
     for (const [name, wer, neu] of [['wechsel', anna, 'anna.neu@example.test'], ['ersetzen', await suche('frank.neu'), 'frank.richtig@example.test']]) {
       await geh(p, `/empfaenger/${wer}`, '@example.test');

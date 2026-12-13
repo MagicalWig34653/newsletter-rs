@@ -2074,6 +2074,22 @@ async fn link_schicken_fragt_erst_zurueck() {
 }
 
 #[tokio::test]
+async fn anmelde_adresse_die_eigene_fragt_nicht_und_sagt_es_gleich() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let r = e
+        .post_roh(
+            Some(&w),
+            "/verwaltung/api/konto/adresse",
+            json!({"email": "Chef@Example.test"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert!(r.body.contains("schon Ihre Adresse"), "{}", r.body);
+    assert!(e.sent().await.is_empty());
+}
+
+#[tokio::test]
 async fn anmelde_adresse_aendern_fragt_erst_zurueck() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
@@ -2303,8 +2319,9 @@ async fn empfaenger_hinzufuegen_frage_passt_zum_fall() {
     .await;
     let h = m["hinweis"].as_str().unwrap_or_default();
     assert!(!h.contains("keine Mail"), "{m}");
-    // Schon eingetragen, nie bestätigt: eine neue Bestätigungs-Mail, und die Frage sagt es.
+    // Schon eingetragen, nie bestätigt, letzte Mail länger her: eine neue Bestätigungs-Mail, und die Frage sagt es.
     e.kontakt("offen@example.test").await;
+    *e.now.lock().unwrap() += Duration::minutes(16);
     let m = mail_frage(
         &e,
         &w,
@@ -2343,6 +2360,98 @@ async fn empfaenger_hinzufuegen_frage_passt_zum_fall() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.json()["bestaetigung_gesendet"], false);
     assert_eq!(e.sent().await.len(), vorher, "keine Mail");
+}
+
+/// Ein Empfänger mit dem Status `status`, dessen letzte Bestätigungs-Mail länger als 15 Minuten her ist.
+async fn kontakt_mit_status(e: &Env, email: &str, status: &str) {
+    let id = e.kontakt(email).await;
+    sqlx::query("UPDATE contacts SET status = ? WHERE id = ?")
+        .bind(status)
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    *e.now.lock().unwrap() += Duration::minutes(16);
+}
+
+#[tokio::test]
+async fn empfaenger_hinzufuegen_abgemeldet_nennt_die_abmeldung() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    kontakt_mit_status(&e, "weg@example.test", "unsubscribed").await;
+    let m = mail_frage(
+        &e,
+        &w,
+        "/verwaltung/api/empfaenger",
+        json!({"email": "weg@example.test"}),
+    )
+    .await;
+    let h = m["hinweis"].as_str().unwrap();
+    assert!(h.contains("abgemeldet"), "{m}");
+    assert!(!h.contains("noch nicht bestätigt"), "{m}");
+    // Nach „Ja“ geht genau eine Mail raus.
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/empfaenger",
+            json!({"email": "weg@example.test"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["bestaetigung_gesendet"], true);
+    assert_eq!(e.sent().await.len(), 1);
+}
+
+#[tokio::test]
+async fn empfaenger_hinzufuegen_bereinigt_nennt_die_bereinigung() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    kontakt_mit_status(&e, "tot@example.test", "cleaned").await;
+    let m = mail_frage(
+        &e,
+        &w,
+        "/verwaltung/api/empfaenger",
+        json!({"email": "tot@example.test"}),
+    )
+    .await;
+    let h = m["hinweis"].as_str().unwrap();
+    assert!(h.contains("bereinigt"), "{m}");
+    assert!(!h.contains("noch nicht bestätigt"), "{m}");
+}
+
+#[tokio::test]
+async fn empfaenger_hinzufuegen_in_der_sperrfrist_fragt_nicht_und_sagt_warum() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    // Gerade erst eine Bestätigungs-Mail bekommen (Anmeldung, dann abgemeldet): innerhalb von 15 Minuten
+    // geht keine zweite raus, also keine Frage „Jetzt geht eine E-Mail raus“.
+    let id = e.kontakt("eben@example.test").await;
+    sqlx::query("UPDATE contacts SET status = 'unsubscribed' WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    *e.now.lock().unwrap() += Duration::minutes(5);
+    let r = e
+        .post_roh(
+            Some(&w),
+            "/verwaltung/api/empfaenger",
+            json!({"email": "eben@example.test"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["bestaetigung_gesendet"], false, "{}", r.body);
+    assert_eq!(r.json()["grund"], "sperrfrist", "{}", r.body);
+    assert!(e.sent().await.is_empty(), "keine Mail in der Sperrfrist");
+    // Nach 15 Minuten ist die Mail wieder möglich, und dann fragt die Oberfläche.
+    *e.now.lock().unwrap() += Duration::minutes(11);
+    mail_frage(
+        &e,
+        &w,
+        "/verwaltung/api/empfaenger",
+        json!({"email": "eben@example.test"}),
+    )
+    .await;
 }
 
 #[tokio::test]

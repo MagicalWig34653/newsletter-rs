@@ -662,3 +662,18 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Entscheidung:** Kleinigkeiten: Der Knopf zum Link heißt „Link schicken“; der Dialogtext sagt „Erst wenn Sie … wählen,
   geht die Mail raus; bis dahin ändert sich nichts“ (bei der Test-Mail wird nichts „angelegt“); wiederholte Test-Mail
   innerhalb der Sperrfrist meldet „schon unterwegs“ statt „an undefined“.
+
+### Nachbesserung, zweite Runde (Karte C7D02F07, 13.12.)
+
+- **Entscheidung:** „Empfänger hinzufügen“ nennt den wahren Status der Adresse. Abgemeldet: „Diese Adresse hat sich
+  abgemeldet. Die Bestätigungs-Mail lädt sie ein, sich wieder anzumelden.“ Bereinigt: „… wurde bereinigt. Die
+  Bestätigungs-Mail versucht es noch einmal.“ Nur wartend heißt „noch nicht bestätigt“.
+- **Entscheidung:** Greift die Grenze je Empfänger (mindestens 15 Minuten zwischen zwei Bestätigungs-Mails, höchstens 5
+  in 24 Stunden; `notify`), geht keine Mail raus, also fragt der Server nicht (`Store::bestaetigung_gesperrt` prüft
+  dieselbe Regel wie `notify`, ohne etwas zu ändern). Die Antwort trägt `"grund": "sperrfrist"` (oder `"angemeldet"`),
+  und die Oberfläche sagt es: „… hat gerade erst eine Bestätigungs-Mail bekommen. Es geht keine weitere raus …“ statt
+  „ist bereits eingetragen“. Der Satz „Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht“ gilt damit auch hier.
+- **Entscheidung:** Die eigene bisherige Anmelde-Adresse im Konto (auch in anderer Schreibweise) wird vor der Rückfrage
+  abgewiesen („Das ist schon Ihre Adresse.“).
+- **Grund:** Die Frage darf nichts Falsches über den Empfänger sagen und keine Mail ankündigen, die nicht kommt. Die
+  Rückfrage zu einer Adresse, die ein anderer Zugang besitzt, bleibt: dort soll die Antwort absichtlich nichts verraten.

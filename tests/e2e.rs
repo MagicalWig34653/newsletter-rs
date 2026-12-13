@@ -5020,4 +5020,35 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     );
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(app.mail_anzahl(&neu).await, vorher, "keine Mail");
+
+    // 9. Empfänger, der eben erst eine Bestätigungs-Mail bekam: erneut hinzufügen schickt (Grenze je Empfänger)
+    // nichts, also keine Rückfrage, und die Antwort nennt den Grund.
+    let eben = unique("eben");
+    rueckfrage_dann_ja(&app, &w, "empfaenger", json!({"email": eben}), &eben).await;
+    let (s, j) = app
+        .v_post_roh(&w, "empfaenger", json!({"email": eben}))
+        .await;
+    assert_eq!(s, 200, "{j}");
+    assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
+    assert_eq!(j["grund"], "sperrfrist", "{j}");
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(app.mail_anzahl(&eben).await, 1, "keine zweite Mail");
+
+    // 10. Abgemeldet und bereinigt (noch nie angeschrieben): die Rückfrage nennt den wahren Status.
+    for (status, wort) in [("unsubscribed", "abgemeldet"), ("cleaned", "bereinigt")] {
+        let adr = unique(status);
+        sqlx::query(
+            "INSERT INTO contacts (email, status, source, unsubscribe_token) VALUES (?, ?, 'test', ?)",
+        )
+        .bind(&adr)
+        .bind(status)
+        .bind(newsletter::links::new_token())
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+        let m = rueckfrage_dann_ja(&app, &w, "empfaenger", json!({"email": adr}), &adr).await;
+        let h = m["hinweis"].as_str().unwrap();
+        assert!(h.contains(wort), "{status}: {m}");
+        assert!(!h.contains("noch nicht bestätigt"), "{status}: {m}");
+    }
 }
