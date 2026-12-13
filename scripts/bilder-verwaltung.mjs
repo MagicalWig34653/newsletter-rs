@@ -3,6 +3,7 @@
 // Mailpit lehnt Adressen unter alt.example.test ab (wie ein echter Mailserver), damit der Bericht Fehlschläge zeigt.
 // Die Stundengrenze (NEWSLETTER_SEND_PER_HOUR=12, nach 8 Mails des ersten Versands) hält einen zweiten Versand mitten im Lauf an („läuft“).
 import { chromium } from './node_modules/playwright/index.mjs';
+import { mailJa } from './mail-ja.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -29,6 +30,7 @@ const CHEF = 'chef@example.test';
 const PAULA = 'paula.pflege@example.test';
 // Deutsche Browser-Oberfläche (Dateiwähler, Datumsfelder).
 const browser = await chromium.launch({ args: ['--lang=de-DE'] });
+const mailFrage = mailJa(browser);
 const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function mailListe(to, subject) {
@@ -91,7 +93,7 @@ const rq = daten.request;
 const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
 const post = async (pfad, data = {}) => {
   bestaetigungFrisch();
-  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE } });
+  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE, 'X-Mail-Bestaetigt': 'ja' } });
   if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
   return a.json();
 };
@@ -392,7 +394,14 @@ for (const modus of Object.keys(modi)) {
 
     // Hauptablauf: nach der Test-Mail (Meldung, Code-Feld frei), dann ein falscher Code.
     await geh(p, `/versaende/${v2.id}`, 'Sprechzeiten ab Januar');
+    // Rückfrage vor der Test-Mail: zeigen, nichts senden, dann mit „Ja“ weiter.
+    mailFrage.zeigen = true;
     await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+    const frageTest = p.getByTestId('mail-rueckfrage');
+    await frageTest.waitFor();
+    await bild(p, 'mail-rueckfrage-testmail', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl']);
+    await frageTest.getByRole('button', { name: 'Test-Mail senden' }).click();
+    mailFrage.zeigen = false;
     await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
     await bild(p, 'versand-getestet', modus, geraet);
     await p.getByLabel('Code aus der Test-Mail').fill('000000');
@@ -467,6 +476,30 @@ for (const modus of Object.keys(modi)) {
     await bild(p, 'bestaetigen-abgebrochen', modus, geraet, false);
     await p.keyboard.press('Escape');
     bestaetigungFrisch();
+    // Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07): Einladung, Einladung an ein vorhandenes Konto,
+    // erneuter Link. Es geht nichts raus, solange nicht „Ja“ gedrückt wird.
+    mailFrage.zeigen = true;
+    await geh(p, '/personen', 'Personen & Rechte');
+    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('dialog').getByLabel('Name').fill('Nora Neu');
+    await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('nora.neu@example.test');
+    await p.getByRole('button', { name: 'Einladen', exact: true }).click();
+    await p.getByTestId('mail-rueckfrage').waitFor();
+    await bild(p, 'mail-rueckfrage-einladung', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl']);
+    await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
+    await p.getByTestId('mail-rueckfrage').waitFor({ state: 'detached' });
+    await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(PAULA);
+    await p.getByRole('dialog').getByLabel('Name').fill('Paula Pflege');
+    await p.getByRole('button', { name: 'Einladen', exact: true }).click();
+    await p.getByTestId('mail-rueckfrage').waitFor();
+    await bild(p, 'mail-rueckfrage-einladung-konto', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl', '[data-testid="mail-rueckfrage"] p']);
+    await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
+    await p.keyboard.press('Escape');
+    await p.getByRole('button', { name: 'Tom Theke einen neuen Einrichtungslink schicken' }).click();
+    await p.getByTestId('mail-rueckfrage').waitFor();
+    await bild(p, 'mail-rueckfrage-link', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl']);
+    await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
+    mailFrage.zeigen = false;
     if (geraet === 'handy') {
       await p.getByRole('button', { name: 'Navigation öffnen' }).click();
       await p.getByRole('navigation', { name: 'Hauptnavigation' }).waitFor();
@@ -602,6 +635,8 @@ for (const modus of Object.keys(modi)) {
     await bild(p, 'adresse-bestaetigt', modus, geraet);
     // Protokoll mit beiden Einträgen: eine weitere Adresse eintragen und wieder verwerfen.
     await post(`empfaenger/${id}/adresse`, { email: `${wechselnde[nr - 1]}.doch@example.test` });
+    // Dieselbe Adresse noch einmal gilt kurz als Doppelklick (3 s): erst danach wieder verwerfen.
+    await warte(3200);
     await post(`empfaenger/${id}/adresse`, { email: neuA });
     await geh(p, '/personen/protokoll', 'Personen & Rechte');
     await p.getByText('Neue Adresse verworfen').first().waitFor();
