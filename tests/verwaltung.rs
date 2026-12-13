@@ -418,6 +418,11 @@ async fn jede_route_genau_ein_recht() {
         ),
         ("GET", "/verwaltung/api/versaende".into(), "versand.lesen"),
         (
+            "POST",
+            "/verwaltung/api/versaende/vorschau".into(),
+            "versand.lesen",
+        ),
+        (
             "GET",
             format!("/verwaltung/api/versaende/{c}"),
             "versand.lesen",
@@ -1950,4 +1955,259 @@ async fn einrichtungslink_nennt_absender_und_restzeit() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.json()["noch_minuten"], 58);
     assert!(!r.json()["absender"].as_str().unwrap().is_empty());
+}
+
+// ---------------------------------------------------------------- HTML-Vorschau der Mail (Karte FF6A109B)
+
+const BEISPIEL_HTML: &str = "<!doctype html><html><head><title>x</title><style>h1{color:#0054a3}</style></head>\
+    <body><h1>Einladung zum Sommerfest</h1><p>Wir freuen uns auf Sie.</p>\
+    <img src=\"https://bilder.example.test/fest.jpg\" alt=\"Fest\">\
+    <script>document.title='gelaufen'</script></body></html>";
+
+/// Die Mail, wie sie an einen Leser geht, nur mit dem Platzhalter-Link statt eines echten Tokens.
+fn erwartete_mail(c: &newsletter::versand::Campaign) -> Mail {
+    let k = newsletter::store::Contact {
+        id: 0,
+        mandant_id: c.mandant_id,
+        email: "vorschau@example.test".into(),
+        status: store::STATUS_SUBSCRIBED.into(),
+        source: String::new(),
+        consent_text_version: None,
+        signup_at: None,
+        signup_ip: None,
+        confirmed_at: None,
+        confirm_ip: None,
+        unsubscribed_at: None,
+        confirm_expires_at: None,
+        unsubscribe_token: Some("vorschau".into()),
+    };
+    newsletter::mailer::campaign_mail("Beispielpraxis", c, &k, PUBLIC)
+}
+
+#[tokio::test]
+async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    // Ein echter Leser mit Token: dessen Abmeldelink darf nie in der Vorschau stehen.
+    let k = e.kontakt("leser@example.test").await;
+    sqlx::query("UPDATE contacts SET status = 'subscribed', confirmed_at = signup_at, unsubscribe_token = 'GEHEIMER-TOKEN' WHERE id = ?")
+        .bind(k)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let id = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Sommerfest", "text": "Hallo zusammen", "html": BEISPIEL_HTML}),
+        )
+        .await
+        .json()["id"]
+        .as_u64()
+        .unwrap();
+    let c = e.st.campaign(id).await.unwrap();
+    let soll = erwartete_mail(&c);
+
+    // Gespeicherter Stand: Vorschau = verschickte Mail (bis auf den Platzhalter-Link).
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": id}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let v = r.json();
+    assert_eq!(v["betreff"], "Sommerfest");
+    assert_eq!(v["text"], soll.body);
+    assert_eq!(v["hat_html"], true);
+    assert!(
+        v["absender"]
+            .as_str()
+            .unwrap()
+            .contains("newsletter@example.test"),
+        "{v}"
+    );
+    let url = v["url"].as_str().unwrap().to_string();
+    let seite = e.get(Some(&w), &url).await;
+    assert_eq!(seite.status, StatusCode::OK, "{}", seite.body);
+    assert_eq!(
+        seite.body.replace("<base target=\"_blank\">", ""),
+        soll.html.clone().unwrap()
+    );
+    assert!(seite.body.contains("Newsletter abbestellen"));
+    assert!(!seite.body.contains("GEHEIMER-TOKEN"));
+    assert!(!v.to_string().contains("GEHEIMER-TOKEN"));
+
+    // Eigene, enge Richtlinie: Sandbox, kein Skript, nur eigene Stile und https-Bilder, kein Formular.
+    let csp = seite.headers["content-security-policy"].to_str().unwrap();
+    for muss in [
+        "default-src 'none'",
+        "sandbox",
+        "img-src https:;",
+        "style-src 'unsafe-inline'",
+        "form-action 'none'",
+        "frame-ancestors 'self'",
+    ] {
+        assert!(csp.contains(muss), "{muss} fehlt in {csp}");
+    }
+    assert!(!csp.contains("script-src"), "{csp}");
+    assert!(!csp.contains("allow-"), "{csp}");
+    assert!(
+        seite.headers["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/html")
+    );
+    assert_eq!(seite.headers["cache-control"], "no-store");
+    assert_eq!(seite.headers["x-content-type-options"], "nosniff");
+
+    // Ungespeicherter Stand: das Gesendete steht in der Vorschau, die Datenbank bleibt unverändert.
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": id, "betreff": "Neu", "text": "Neuer Text", "html": "<p>Neu im Entwurf</p>"}),
+        )
+        .await
+        .json();
+    assert_eq!(r["betreff"], "Neu");
+    assert!(r["text"].as_str().unwrap().starts_with("Neuer Text"));
+    let seite = e.get(Some(&w), r["url"].as_str().unwrap()).await;
+    assert!(seite.body.contains("Neu im Entwurf"), "{}", seite.body);
+    assert!(seite.body.contains("Newsletter abbestellen"));
+    assert_eq!(e.st.campaign(id).await.unwrap().subject, "Sommerfest");
+
+    // Neuer Entwurf ohne ID, nur Text: keine HTML-Fassung, kein Dokument.
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"betreff": "Nur Text", "text": "Nur Text hier"}),
+        )
+        .await
+        .json();
+    assert_eq!(r["hat_html"], false);
+    assert!(r["url"].is_null());
+    assert!(r["text"].as_str().unwrap().contains("Nur Text hier"));
+
+    // Nach der Freigabe zeigt die Vorschau den gespeicherten Stand, nicht den Körper.
+    sqlx::query("UPDATE campaigns SET status = 'done' WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": id, "betreff": "Untergeschoben", "text": "X", "html": "<p>X</p>"}),
+        )
+        .await
+        .json();
+    assert_eq!(r["betreff"], "Sommerfest");
+    let seite = e.get(Some(&w), r["url"].as_str().unwrap()).await;
+    assert!(seite.body.contains("Einladung zum Sommerfest"));
+
+    // Nichts ging an Leser.
+    assert!(e.sent().await.is_empty());
+}
+
+#[tokio::test]
+async fn vorschau_braucht_sitzung_recht_und_gehoert_der_person() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let id = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "A", "text": "B", "html": "<p>Geheimer Entwurf</p>"}),
+        )
+        .await
+        .json()["id"]
+        .as_u64()
+        .unwrap();
+    let url = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": id}),
+        )
+        .await
+        .json()["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Ohne Sitzung, mit fremder Sitzung, mit erfundenem Link: nichts.
+    assert_eq!(e.get(None, &url).await.status, StatusCode::UNAUTHORIZED);
+    let (_, fremd) = e.mit_rechten("Fremd", &["versand.lesen"]).await;
+    let r = e.get(Some(&fremd), &url).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert!(!r.body.contains("Geheimer Entwurf"));
+    assert_eq!(
+        e.get(Some(&w), "/verwaltung/vorschau/erfunden")
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    // Ohne Recht „versand.lesen“ kein Link.
+    let (_, ohne) = e.mit_rechten("OhneLesen", &["kontakte.lesen"]).await;
+    let r = e
+        .post(
+            Some(&ohne),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": id}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    // Unbekannter Versand: 404.
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": 999999}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn vorschau_bleibt_bei_gleichem_inhalt_gleich_und_verdraengt_nur_eigene_alte() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let (_, andere) = e.mit_rechten("Andere", &["versand.lesen"]).await;
+    let vorschau = |sitzung: &Wer, html: String| {
+        let sitzung = sitzung.clone();
+        let e = &e;
+        async move {
+            let r = e
+                .post(
+                    Some(&sitzung),
+                    "/verwaltung/api/versaende/vorschau",
+                    json!({"betreff": "Sommerfest", "text": "Hallo", "html": html}),
+                )
+                .await;
+            assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+            r.json()["url"].as_str().unwrap().to_string()
+        }
+    };
+
+    // Derselbe Inhalt, mehrfach angefordert (Fortschrittsabfrage bei laufendem Versand): dieselbe Adresse,
+    // der Rahmen lädt nicht neu und belegt nichts zusätzlich.
+    let erste = vorschau(&w, "<p>Eins</p>".into()).await;
+    for _ in 0..30 {
+        assert_eq!(vorschau(&w, "<p>Eins</p>".into()).await, erste);
+    }
+    let fremde = vorschau(&andere, "<p>Fremde Mail</p>".into()).await;
+
+    // Viele verschiedene Stände einer Person (Tippen): nie ein Fehler, der jüngste gilt, die ältesten fallen weg.
+    let mut urls = vec![erste.clone()];
+    for i in 0..60 {
+        urls.push(vorschau(&w, format!("<p>Stand {i}</p>")).await);
+    }
+    let jüngste = urls.last().unwrap();
+    assert_eq!(e.get(Some(&w), jüngste).await.status, StatusCode::OK);
+    assert_eq!(e.get(Some(&w), &erste).await.status, StatusCode::NOT_FOUND);
+    // Eine andere Person verliert dadurch nichts.
+    assert_eq!(e.get(Some(&andere), &fremde).await.status, StatusCode::OK);
 }

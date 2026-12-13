@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Versandseite: Vorschau der Mail, umschaltbar zwischen HTML und Text, in Handy- und Rechner-Breite. Sie zeigt Betreff,
+  Absender und Fußzeile wie im echten Versand (Abmeldelink nur als Platzhalter), im Entwurf auch mit ungespeichertem
+  Stand. Das HTML läuft in einem abgeschotteten Rahmen ohne Skripte und Formulare.
 - Rechte je Newsletter: In der Verwaltung wählt jede Gruppe, für welche Newsletter ihre Rechte gelten (Vorgabe: alle).
   Bestehende Gruppen sehen weiter alle Newsletter. Wer nur einen Newsletter darf, sieht Personen, Versände und Berichte
   der anderen nicht; Zugriffe darauf gelten als „nicht gefunden“.
