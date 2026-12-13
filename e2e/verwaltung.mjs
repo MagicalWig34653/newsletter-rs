@@ -55,6 +55,7 @@ async function internSchalter(p, an) {
 
 const browser = await chromium.launch();
 const fehler = [];
+let blockierteSkripte = 0;
 const CHEF = 'chef@example.test';
 const tag = Date.now().toString(36);
 
@@ -62,7 +63,12 @@ async function neueSeite(opt = {}) {
   const ctx = await browser.newContext({ locale: 'de-DE', ...opt });
   const p = await ctx.newPage();
   // Verstöße gegen die Inhaltsrichtlinie und Skriptfehler zählen als Fehlschlag.
-  p.on('console', (m) => m.type() === 'error' && !/status of 4\d\d/.test(m.text()) && fehler.push(m.text()));
+  p.on('console', (m) => {
+    if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
+    // Die Sandbox der Vorschau blockiert Skripte im Mail-HTML und der Browser meldet das: Beleg, kein Fehler.
+    if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return void blockierteSkripte++;
+    fehler.push(m.text());
+  });
   p.on('pageerror', (e) => fehler.push(String(e)));
   return p;
 }
@@ -481,6 +487,31 @@ await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, betreff);
 await p.getByRole('navigation', { name: 'Pfad' }).getByText(betreff).waitFor();
 assert.ok(await p.getByRole('button', { name: 'Freigeben und versenden' }).isDisabled(), 'ohne Test keine Freigabe');
+// HTML-Vorschau: ohne HTML-Fassung ein Hinweis; mit ungespeichertem HTML die Mail im Rahmen ohne Skripte.
+const vorschau = p.getByRole('region', { name: 'Vorschau' });
+await vorschau.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
+await p.getByText('HTML-Fassung (freiwillig)').click();
+await p.getByLabel('HTML', { exact: true }).fill(
+  '<html><head><style>h1{color:#0054a3}</style></head><body><h1>Sommerfest der Beispielpraxis</h1>' +
+    '<script>document.body.setAttribute("data-gelaufen","ja")</script><a href="https://example.test/ziel">Zum Fest</a></body></html>');
+const rahmen = vorschau.locator('iframe[title="Vorschau der Mail (HTML)"]');
+await rahmen.waitFor();
+assert.equal(await rahmen.getAttribute('sandbox'), '', 'sandbox muss leer sein (keine Skripte, Formulare, Same-Origin)');
+const inhalt = rahmen.contentFrame();
+await inhalt.getByRole('heading', { name: 'Sommerfest der Beispielpraxis' }).waitFor();
+await inhalt.getByText('Newsletter abbestellen').waitFor();
+assert.equal(await inhalt.locator('body').getAttribute('data-gelaufen'), null, 'Skript im Mail-HTML wurde ausgeführt');
+assert.ok(blockierteSkripte >= 1, 'Die Sandbox hat das Skript im Mail-HTML nicht blockiert');
+assert.equal(await inhalt.locator('h1').evaluate((e) => getComputedStyle(e).color), 'rgb(0, 84, 163)', 'eingebetteter Stil fehlt');
+const breiteSchmal = (await rahmen.boundingBox()).width;
+await vorschau.getByRole('button', { name: 'Rechner' }).click();
+assert.ok((await rahmen.boundingBox()).width > breiteSchmal, 'Rechner-Breite nicht breiter als Handy');
+await vorschau.getByRole('button', { name: 'Text' }).click();
+await vorschau.getByText('Newsletter abbestellen:').waitFor();
+await vorschau.getByRole('button', { name: 'HTML', exact: true }).click();
+// Wieder leer lassen, damit der Ablauf unten wie bisher nur mit Text läuft.
+await p.getByLabel('HTML', { exact: true }).fill('');
+await vorschau.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
 const test = await mail(CHEF, betreff);
@@ -493,6 +524,7 @@ await p.getByLabel('Code aus der Test-Mail').fill(code);
 await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
 await p.getByText(/Freigegeben\. \d+ Mails werden nach und nach verschickt\./).waitFor();
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
+await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'Text' }).waitFor(); // nach der Freigabe nur zum Ansehen
 // Die bestätigte Leserin bekommt den Newsletter (Mailpit), die abgemeldete nicht.
 await mail(annaDoch, betreff);
 await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();

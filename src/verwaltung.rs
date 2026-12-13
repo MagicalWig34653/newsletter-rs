@@ -22,8 +22,9 @@ use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::Row;
+use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 
 const COOKIE: &str = "nl_verwaltung";
 /// Größe eines Imports (Mailchimp-Exporte als Text).
@@ -111,6 +112,8 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/versaende/{id}",
             get(versand_einzeln).post(versand_aendern),
         )
+        .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
+        .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
         .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
         .route(
             "/verwaltung/api/versaende/{id}/freigeben",
@@ -1948,6 +1951,157 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         "hinweis": versand::hinweis_adressen(&bericht.failed),
         "empfaenger_bei_freigabe": empfaenger,
     }))
+}
+
+// ---------------------------------------------------------------- HTML-Vorschau der Mail
+
+/// Eine fertig gebaute Vorschau, nur für die Person, die sie angefordert hat, und nur kurz.
+struct Vorschau {
+    benutzer: u64,
+    bis: DateTime<Utc>,
+    html: String,
+}
+
+/// Vorschauen im Speicher (nichts davon landet in der Datenbank). Die Seite lädt sie als eigenes Dokument
+/// in einen `iframe`: nur so gilt dafür die eigene Richtlinie und nicht die der Oberfläche.
+static VORSCHAUEN: LazyLock<Mutex<HashMap<String, Vorschau>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+const VORSCHAU_MINUTEN: i64 = 15;
+const VORSCHAU_MAX: usize = 200;
+
+/// Richtlinie der Vorschau-Seite: kein Skript, keine Formulare, keine Rahmen; Stile im Dokument und Bilder
+/// nur über https (so wie der Versand sie zulässt); `sandbox` gilt auch, wenn jemand die Adresse direkt öffnet.
+const VORSCHAU_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src https:; font-src https:; \
+                            form-action 'none'; base-uri 'self'; frame-ancestors 'self'; sandbox";
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct VorschauEingabe {
+    /// Gespeicherter Newsletter; ohne Angabe ein neuer Entwurf.
+    id: Option<u64>,
+    betreff: String,
+    text: String,
+    /// `None` = Stand aus der Datenbank, leer = ohne HTML-Fassung.
+    html: Option<String>,
+}
+
+async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("versand.lesen"));
+    let b: VorschauEingabe = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let jetzt = (a.o.clock)();
+    let mut c = match b.id {
+        Some(id) => {
+            if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+                return r;
+            }
+            match st.campaign(id).await {
+                Ok(c) => c,
+                Err(e) => return store_fehler("Versand lesen", e),
+            }
+        }
+        None => versand::Campaign {
+            id: 0,
+            mandant_id: s.mandant,
+            subject: String::new(),
+            body_text: String::new(),
+            body_html: None,
+            status: "draft".into(),
+            created_at: jetzt.naive_utc(),
+            approved_at: None,
+            finished_at: None,
+            mailserver_id: None,
+        },
+    };
+    // Im Entwurf zählt der aktuelle, auch ungespeicherte Stand; danach nur das, was verschickt wird.
+    if c.status == "draft" {
+        if !b.betreff.trim().is_empty() || b.id.is_none() {
+            c.subject = b.betreff.clone();
+        }
+        if !b.text.trim().is_empty() || b.id.is_none() {
+            c.body_text = b.text.clone();
+        }
+        if let Some(html) = &b.html {
+            c.body_html = Some(html.clone()).filter(|h| !h.trim().is_empty());
+        }
+    }
+    if c.subject.trim().is_empty() {
+        c.subject = "(ohne Betreff)".into();
+    }
+    let basis = match st.kunde().await {
+        Ok(k) => k.basis(&a.o.versand.public_url),
+        Err(e) => return store_fehler("Kunde lesen", e),
+    };
+    let ms = match st.mailserver_fuer(c.mailserver_id).await {
+        Ok(m) => m,
+        Err(e) => return store_fehler("Mailserver lesen", e),
+    };
+    let name = match &ms {
+        Some(m) => m.absender_name.clone(),
+        None => match st.kunde().await {
+            Ok(k) => k.name,
+            Err(e) => return store_fehler("Kunde lesen", e),
+        },
+    };
+    let mail = versand::vorschau_mail(&name, &c, &basis);
+    let url = match mail.html.as_deref() {
+        Some(html) => {
+            let token = links::new_token();
+            let mut v = VORSCHAUEN.lock().expect("Sperre");
+            v.retain(|_, e| e.bis > jetzt);
+            if v.len() >= VORSCHAU_MAX {
+                return fehler(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "Zu viele Vorschauen auf einmal. Bitte kurz warten.",
+                );
+            }
+            v.insert(
+                token.clone(),
+                Vorschau {
+                    benutzer: s.benutzer.id,
+                    bis: jetzt + chrono::Duration::minutes(VORSCHAU_MINUTEN),
+                    html: versand::vorschau_html(html),
+                },
+            );
+            Some(format!("/verwaltung/vorschau/{token}"))
+        }
+        None => None,
+    };
+    ok(json!({
+        "betreff": mail.subject,
+        "absender": ms.map(|m| format!("{} <{}>", m.absender_name, m.absender_adresse)),
+        "text": mail.body,
+        "hat_html": url.is_some(),
+        "url": url,
+    }))
+}
+
+/// Das Mail-HTML als eigenes Dokument für den `iframe`; nur für die Person, die es angefordert hat.
+async fn vorschau_seite(State(a): St, h: HeaderMap, Path(token): Path<String>) -> Response {
+    let jetzt = (a.o.clock)();
+    let s = match benutzer::sitzung(&a.o.store, &cookie_token(&h), jetzt).await {
+        Ok(Some(s)) => s,
+        Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
+        Err(e) => return failure("Sitzung lesen", e),
+    };
+    let html = {
+        let mut v = VORSCHAUEN.lock().expect("Sperre");
+        v.retain(|_, e| e.bis > jetzt);
+        v.get(&token)
+            .filter(|e| e.benutzer == s.benutzer.id)
+            .map(|e| e.html.clone())
+    };
+    let Some(html) = html else {
+        return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
+    };
+    let mut r = Html(html).into_response();
+    let k = r.headers_mut();
+    k.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(VORSCHAU_CSP),
+    );
+    k.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
 }
 
 #[derive(Deserialize, Default)]

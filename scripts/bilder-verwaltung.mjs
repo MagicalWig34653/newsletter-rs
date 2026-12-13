@@ -170,6 +170,12 @@ const v2 = await post('versaende', {
   betreff: 'Sprechzeiten ab Januar',
   text: 'Guten Tag,\n\nab dem 5. Januar gelten neue Sprechzeiten:\nMontag bis Freitag 8 bis 12 Uhr,\nDienstag und Donnerstag zusätzlich 15 bis 18 Uhr.\n\nFreundliche Grüße\nIhre Beispielpraxis',
 });
+// Entwurf mit HTML-Fassung für die Bilder der Vorschau (nur Beispieltexte).
+const vSommer = await post('versaende', {
+  betreff: 'Einladung zum Sommerfest',
+  text: 'Guten Tag,\n\nam 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Wir freuen uns auf Sie!\n\nFreundliche Grüße\nIhre Beispielpraxis',
+  html: '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#1f2933}.k{max-width:600px;margin:0 auto;padding:24px}.band{background:#0054a3;color:#fff;padding:28px 24px;border-radius:6px}.band h1{margin:0;font-size:26px}.knopf{display:inline-block;background:#0054a3;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none}</style></head><body><div class="k"><div class="band"><h1>Einladung zum Sommerfest</h1><p style="margin:8px 0 0">Samstag, 12. Juli, ab 15 Uhr</p></div><p>Guten Tag,</p><p>am 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Es gibt Kaffee, Kuchen und Musik. Wir freuen uns auf Sie!</p><p><a class="knopf" href="https://beispielpraxis.example.test/sommerfest">Zum Programm</a></p><p>Freundliche Grüße<br>Ihre Beispielpraxis</p></div></body></html>',
+});
 // Zweite Person (Adresspflege) richtet ihren Passkey in einem eigenen Kontext ein; dritte mit offener Einladung.
 await post('benutzer', { name: 'Paula Pflege', email: PAULA, gruppen: ['Adresspflege'] });
 const pdaten = await browser.newContext();
@@ -389,6 +395,23 @@ for (const modus of Object.keys(modi)) {
     await p.locator('#rueckmeldung').fill('');
     await p.getByRole('button', { name: 'Speichern' }).click();
     await p.getByText('Gespeichert.').waitFor();
+
+    // HTML-Vorschau: Handy-Breite, Rechner-Breite, Text und ein Entwurf ohne HTML-Fassung.
+    const vorschauBereich = ['[aria-labelledby=vorschau-titel]'];
+    await geh(p, `/versaende/${vSommer.id}`, 'Einladung zum Sommerfest');
+    const vor = p.getByRole('region', { name: 'Vorschau' });
+    await vor.locator('iframe').waitFor();
+    await vor.locator('iframe').contentFrame().getByRole('heading', { name: 'Einladung zum Sommerfest' }).waitFor();
+    await bild(p, 'vorschau-schmal', modus, geraet, true, vorschauBereich);
+    await vor.getByRole('button', { name: 'Rechner' }).click();
+    await vor.locator('iframe').contentFrame().getByRole('heading', { name: 'Einladung zum Sommerfest' }).waitFor();
+    await bild(p, 'vorschau-breit', modus, geraet, true, vorschauBereich);
+    await vor.getByRole('button', { name: 'Text', exact: true }).click();
+    await vor.getByText('Newsletter abbestellen:').waitFor();
+    await bild(p, 'vorschau-text', modus, geraet, true, vorschauBereich);
+    await geh(p, `/versaende/${v2.id}`, 'Sprechzeiten ab Januar');
+    await vor.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
+    await bild(p, 'vorschau-ohne-html', modus, geraet, true, vorschauBereich);
 
     // Hauptablauf: nach der Test-Mail (Meldung, Code-Feld frei), dann ein falscher Code.
     await geh(p, `/versaende/${v2.id}`, 'Sprechzeiten ab Januar');

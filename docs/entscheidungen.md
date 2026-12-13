@@ -619,3 +619,20 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   gewechselt) wird der Vermerk „Wartet: …“ an allen geweckten Sendungen geleert, auch wenn ihre Frist schon fällig war.
   Wartet eine Sendung erneut, setzt der nächste Versuch ihn wieder.
 - **Grund:** Sonst meldeten Versandseite und Übersicht bis zur letzten Mail „Der Versand wartet …“, obwohl er längst lief.
+
+## 2026-12-13 – HTML-Vorschau der Mail auf der Versandseite (Karte FF6A109B)
+
+- **Entscheidung:** Der Server baut die Vorschau mit demselben Aufbau wie den Versand (`campaign_mail`, über
+  `versand::vorschau_mail`), nur mit einem Platzhalter-Token im Abmelde-Link. Das HTML liegt kurz (15 Minuten) im
+  Speicher des Programms, gebunden an die anfordernde Person, und wird als eigenes Dokument unter
+  `/verwaltung/vorschau/<zufall>` in einen `iframe` mit leerer `sandbox` geladen. Dieses Dokument trägt eine eigene
+  Richtlinie (`default-src 'none'`, Stile im Dokument, Bilder nur `https:`, keine Formulare, `sandbox`). Die
+  Richtlinie der Oberfläche bekommt dafür `frame-src 'self'`. Anfordern (`POST /verwaltung/api/versaende/vorschau`)
+  braucht `versand.lesen`; ein Newsletter wird wie bei `versand_einzeln` auf Kunde und Umfang geprüft.
+- **Grund:** `srcdoc` erbt die strenge Richtlinie der Oberfläche; dann fehlten eingebettete Stile und Bilder. Ein
+  eigenes Dokument kann sie eigens setzen. Der Aufruf über den Browser kann den Kopf `X-Mandant` nicht senden, darum
+  zwei Schritte (Anfordern mit Kunde und Recht, Abholen mit Sitzung und Person). Im Speicher statt in der Datenbank,
+  weil eine ungespeicherte Vorschau nichts hinterlassen soll; bei mehreren Repliken (heute eine) müsste die Anfrage
+  dieselbe Replik treffen.
+- **Entscheidung:** `<base target="_blank">` wird ins Vorschau-HTML eingefügt, sonst bleibt es die verschickte Mail.
+  Grund: Klicks auf Links laden so nicht im Rahmen; die Sandbox ohne Pop-ups lässt sie ins Leere laufen.

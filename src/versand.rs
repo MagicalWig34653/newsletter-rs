@@ -676,6 +676,44 @@ pub async fn send_test(
     Ok((c, empfaenger))
 }
 
+/// Die Mail für die Vorschau der Verwaltung: derselbe Aufbau wie beim Versand (`campaign_mail`), nur mit einem
+/// Platzhalter-Token im Abmelde-Link statt des Tokens eines Lesers.
+pub fn vorschau_mail(absender_name: &str, c: &Campaign, basis: &str) -> crate::mailer::Mail {
+    let platzhalter = Contact {
+        id: 0,
+        mandant_id: c.mandant_id,
+        email: "vorschau@example.test".into(),
+        status: crate::store::STATUS_SUBSCRIBED.into(),
+        source: String::new(),
+        consent_text_version: None,
+        signup_at: None,
+        signup_ip: None,
+        confirmed_at: None,
+        confirm_ip: None,
+        unsubscribed_at: None,
+        confirm_expires_at: None,
+        unsubscribe_token: Some("vorschau".into()),
+    };
+    crate::mailer::campaign_mail(absender_name, c, &platzhalter, basis)
+}
+
+/// Setzt `<base target="_blank">` in das Mail-HTML der Vorschau, damit Klicks auf Links nicht im Rahmen
+/// laden (die Sandbox ohne Pop-ups blockiert sie dann). Der Rest bleibt Byte für Byte die verschickte Mail.
+pub fn vorschau_html(html: &str) -> String {
+    const BASIS: &str = "<base target=\"_blank\">";
+    let klein = html.to_ascii_lowercase();
+    let nach = |marke: &str| {
+        klein
+            .find(marke)
+            .and_then(|i| klein[i..].find('>').map(|e| i + e + 1))
+    };
+    let stelle = nach("<head")
+        .or_else(|| nach("<html"))
+        .or_else(|| nach("<!doctype"))
+        .unwrap_or(0);
+    format!("{}{BASIS}{}", &html[..stelle], &html[stelle..])
+}
+
 /// Ohne Mailserver geht nichts hinaus (frische Installation, noch nichts in der Verwaltung angelegt).
 pub const KEIN_MAILSERVER: &str = "Es ist noch kein Mailserver eingerichtet. Bitte in der Verwaltung unter \
 „Mailserver“ einen anlegen; erst dann gehen Mails hinaus.";
