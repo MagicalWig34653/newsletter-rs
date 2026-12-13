@@ -214,7 +214,7 @@
         </section>
       {/if}
     </div>
-    <div class="mt-6"><Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} /></div>
+    <div class="mt-6"><Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} mailserverId={d?.versand.mailserver?.id ?? null} /></div>
   {:else if d}
     {#if d.versand.status !== 'draft'}
       <section class="mb-6 rounded-xl border p-5" aria-labelledby="fortschritt">
@@ -252,6 +252,6 @@
         </section>
       {/if}
     {/if}
-    <Vorschau id={d.versand.id} betreff={d.versand.betreff} text={d.versand.text} html={d.versand.html ?? ''} />
+    <Vorschau id={d.versand.id} betreff={d.versand.betreff} text={d.versand.text} html={d.versand.html ?? ''} mailserverId={d.versand.mailserver?.id ?? null} />
   {/if}
 {/if}

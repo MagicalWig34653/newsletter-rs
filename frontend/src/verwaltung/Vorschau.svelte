@@ -2,10 +2,13 @@
   import { onMount } from 'svelte';
   import { anfrage } from './api.svelte';
   import Meldung from './Meldung.svelte';
+  import Laden from './Laden.svelte';
+  import { Button } from '$lib/components/ui/button';
 
   // Vorschau der Mail wie sie rausgeht (Aufbau vom Server, derselbe wie beim Versand). Das HTML läuft in einem
   // `iframe` mit leerer `sandbox` und eigener Richtlinie: kein Skript, keine Formulare, Klicks bleiben im Rahmen.
-  let { id, betreff, text, html }: { id: number | null; betreff: string; text: string; html: string } = $props();
+  // `mailserverId` gehört dazu, weil der Absender (Von, Fußzeile) vom gewählten Mailserver kommt.
+  let { id, betreff, text, html, mailserverId = null }: { id: number | null; betreff: string; text: string; html: string; mailserverId?: number | null } = $props();
 
   type Antwort = { betreff: string; absender: string | null; text: string; hat_html: boolean; url: string | null };
   let v = $state<Antwort | null>(null);
@@ -13,21 +16,30 @@
   let ansicht = $state<'html' | 'text'>('html');
   let breite = $state<'handy' | 'rechner'>('handy');
   let zaehler = 0;
+  let rahmenBreite = $state(0);
+  let flaecheBreite = $state(0);
 
   async function laden() {
     const mein = ++zaehler;
+    fehler = null;
     const r = await anfrage<Antwort>('POST', 'versaende/vorschau', { id, betreff, text, html });
     if (mein !== zaehler) return; // eine neuere Anfrage ist unterwegs
     if (r.status === 200) {
       v = r.daten;
       fehler = null;
-    } else fehler = r.fehler ?? 'Die Vorschau lässt sich gerade nicht laden.';
+    } else {
+      v = null; // kein Stand von vorher als aktuell zeigen
+      fehler = r.fehler ?? 'Die Vorschau lässt sich gerade nicht laden.';
+    }
   }
 
+  // Neu holen nur, wenn sich die Mail ändert, nicht bei jedem Neuladen der Seite drumherum (bei laufendem Versand
+  // alle paar Sekunden): `$derived` meldet nur dann weiter, wenn der Wert ein anderer ist.
+  const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId]));
   // Beim Tippen nach kurzer Pause neu holen; sonst bei jeder Änderung eine Anfrage.
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
-    void [id, betreff, text, html];
+    void stand;
     clearTimeout(timer);
     timer = setTimeout(() => void laden(), 400);
     return () => clearTimeout(timer);
@@ -56,8 +68,11 @@
   </div>
 
   {#if fehler}
-    <Meldung>{fehler}</Meldung>
-  {:else if v}
+    <Meldung>{fehler} Ihre Eingaben sind nicht verloren.</Meldung>
+    <div><Button type="button" variant="outline" onclick={() => void laden()}>Erneut versuchen</Button></div>
+  {:else if !v}
+    <Laden text="Vorschau wird geladen …" />
+  {:else}
     <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
       <dt class="text-muted-foreground">Von</dt>
       <dd class="m-0 break-words">{v.absender ?? 'Noch kein Mailserver eingerichtet'}</dd>
@@ -70,15 +85,20 @@
     {/if}
 
     {#if zeigeHtml && v.url}
-      <div class="overflow-x-auto rounded-lg border bg-muted/40 p-2">
+      <p class="m-0 text-xs text-muted-foreground" role="status">
+        {breite === 'handy' ? 'So sieht die Mail auf einem Handy aus' : 'So sieht die Mail am Rechner aus'}, {Math.round(rahmenBreite)} Pixel breit{rahmenBreite > flaecheBreite - 16 ? '. Seitlich wischen zeigt den Rest' : ''}.
+      </p>
+      <div class="overflow-x-auto rounded-lg border bg-muted/40 p-2" bind:clientWidth={flaecheBreite}>
         <!-- Leere sandbox: keine Skripte, keine Formulare, kein Zugriff auf die Oberfläche. Weiß, weil Mails es meist erwarten. -->
         <iframe
           title="Vorschau der Mail (HTML)"
           src={v.url}
           sandbox=""
           referrerpolicy="no-referrer"
-          class="mx-auto block h-[46rem] max-w-full border-0 bg-white"
+          class="mx-auto block h-[56rem] border-0 bg-white"
           style:width={breite === 'handy' ? '390px' : '720px'}
+          style:max-width={breite === 'handy' ? '100%' : 'none'}
+          bind:clientWidth={rahmenBreite}
         ></iframe>
       </div>
     {:else}

@@ -19,6 +19,7 @@ const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, VERWALTER_LINK, DB_CONTAINER oder DB_NAME fehlt');
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+const warte = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const FEHLGESCHLAGEN = 'Anmeldung fehlgeschlagen. Bitte Passkey prüfen oder einen Link per E-Mail anfordern.';
 
 /** Lässt die letzte Prüfung des Passkeys in allen Sitzungen 10 Minuten zurückliegen (statt zu warten). */
@@ -56,6 +57,8 @@ async function internSchalter(p, an) {
 const browser = await chromium.launch();
 const fehler = [];
 let blockierteSkripte = 0;
+let abbruchErwartet = false;
+let absichtlichAbgebrochen = 0; // Anfragen, die der Test selbst abbricht (Fehlerfall der Vorschau)
 const CHEF = 'chef@example.test';
 const tag = Date.now().toString(36);
 
@@ -67,6 +70,7 @@ async function neueSeite(opt = {}) {
     if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
     // Die Sandbox der Vorschau blockiert Skripte im Mail-HTML und der Browser meldet das: Beleg, kein Fehler.
     if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return void blockierteSkripte++;
+    if (m.text() === 'Failed to load resource: net::ERR_FAILED' && abbruchErwartet) return void absichtlichAbgebrochen++;
     fehler.push(m.text());
   });
   p.on('pageerror', (e) => fehler.push(String(e)));
@@ -506,9 +510,44 @@ assert.equal(await inhalt.locator('h1').evaluate((e) => getComputedStyle(e).colo
 const breiteSchmal = (await rahmen.boundingBox()).width;
 await vorschau.getByRole('button', { name: 'Rechner' }).click();
 assert.ok((await rahmen.boundingBox()).width > breiteSchmal, 'Rechner-Breite nicht breiter als Handy');
+// Auf einem 390-px-Handy: „Handy“ füllt die Fläche, „Rechner“ bleibt 720 px breit und lässt sich seitlich wischen.
+{
+  const groesse = p.viewportSize();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await vorschau.getByRole('button', { name: 'Handy' }).click();
+  const handyBreit = (await rahmen.boundingBox()).width;
+  await vorschau.getByRole('button', { name: 'Rechner' }).click();
+  const rechnerBreit = (await rahmen.boundingBox()).width;
+  assert.ok(handyBreit <= 390, `Handy-Ansicht breiter als das Handy (${handyBreit})`);
+  assert.ok(rechnerBreit >= 700, `Rechner-Ansicht auf dem Handy nicht breit (${rechnerBreit})`);
+  await vorschau.getByText('Seitlich wischen zeigt den Rest').waitFor();
+  await p.setViewportSize(groesse);
+}
 await vorschau.getByRole('button', { name: 'Text' }).click();
 await vorschau.getByText('Newsletter abbestellen:').waitFor();
 await vorschau.getByRole('button', { name: 'HTML', exact: true }).click();
+// Fehler beim Holen der Vorschau: Meldung mit Knopf zum Wiederholen; beim Wiederholen sieht man, dass geladen wird.
+let vorschauKaputt = true;
+const vorschauWeg = async (r) => {
+  if (vorschauKaputt) return r.abort();
+  await warte(1500);
+  return r.continue();
+};
+abbruchErwartet = true;
+await p.route('**/verwaltung/api/versaende/vorschau', vorschauWeg);
+await p.getByLabel('HTML', { exact: true }).fill('<p>Nur ein Absatz</p>');
+await vorschau.getByRole('alert').waitFor();
+await vorschau.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
+assert.equal(await rahmen.count(), 0, 'nach einem Fehler steht noch die alte Vorschau');
+await warte(300);
+assert.ok(absichtlichAbgebrochen >= 1, 'Der abgebrochene Abruf wurde nicht gemeldet');
+abbruchErwartet = false;
+vorschauKaputt = false;
+await vorschau.getByRole('button', { name: 'Erneut versuchen' }).click();
+await vorschau.getByText('Vorschau wird geladen …').waitFor();
+await inhalt.getByText('Nur ein Absatz').waitFor();
+assert.equal(await vorschau.getByRole('alert').count(), 0, 'Fehlermeldung bleibt nach dem Wiederholen');
+await p.unroute('**/verwaltung/api/versaende/vorschau', vorschauWeg);
 // Wieder leer lassen, damit der Ablauf unten wie bisher nur mit Text läuft.
 await p.getByLabel('HTML', { exact: true }).fill('');
 await vorschau.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
@@ -525,6 +564,34 @@ await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
 await p.getByText(/Freigegeben\. \d+ Mails werden nach und nach verschickt\./).waitFor();
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'Text' }).waitFor(); // nach der Freigabe nur zum Ansehen
+// Laufender Versand: die Seite holt den Fortschritt alle 5 Sekunden neu. Die Vorschau bleibt dabei stehen und
+// fragt nichts Neues an, solange sich die Mail nicht ändert (sonst belegte jede Abfrage einen Platz auf dem Server).
+{
+  const versandNr = p.url().match(/versaende\/(\d+)/)[1];
+  const laufend = async (r) => {
+    if (r.request().method() !== 'GET') return r.continue();
+    const antwort = await r.fetch();
+    const daten = await antwort.json();
+    daten.versand.status = 'sending';
+    return r.fulfill({ response: antwort, json: daten });
+  };
+  await p.route(`**/verwaltung/api/versaende/${versandNr}`, laufend);
+  let vorschauAnfragen = 0;
+  let fortschrittsAbfragen = 0;
+  const zaehlen = (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/verwaltung/api/versaende/vorschau')) vorschauAnfragen++;
+    if (r.method() === 'GET' && r.url().endsWith(`/verwaltung/api/versaende/${versandNr}`)) fortschrittsAbfragen++;
+  };
+  p.on('request', zaehlen);
+  await p.reload();
+  await vorschau.getByText('Vorschau wird geladen …').waitFor({ state: 'detached' });
+  await warte(11500); // mindestens zwei Abfragen im Abstand von 5 Sekunden
+  p.off('request', zaehlen);
+  await p.unroute(`**/verwaltung/api/versaende/${versandNr}`, laufend);
+  assert.ok(fortschrittsAbfragen >= 3, `Fortschritt nicht regelmäßig geholt (${fortschrittsAbfragen})`);
+  assert.equal(vorschauAnfragen, 1, `Vorschau bei laufendem Versand ${vorschauAnfragen}-mal angefragt statt einmal`);
+  await p.reload();
+}
 // Die bestätigte Leserin bekommt den Newsletter (Mailpit), die abgemeldete nicht.
 await mail(annaDoch, betreff);
 await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();
@@ -868,6 +935,11 @@ const vereinId = (await p.evaluate(async () => (await (await fetch('/verwaltung/
   .find((m) => m.bezeichnung === 'Verein').id;
 await p.getByLabel('Versenden über').selectOption(String(vereinId));
 await p.getByText('Mailserver gewählt.').waitFor();
+// Die Vorschau zeigt sofort den Absender des gewählten Mailservers (Von und Fußzeile), nicht den vorherigen.
+const msVorschau = p.getByRole('region', { name: 'Vorschau' });
+await msVorschau.getByText('Verein am Beispielweg <verein@example.test>').waitFor();
+await msVorschau.getByRole('button', { name: 'Text' }).click();
+await msVorschau.locator('pre').getByText('Newsletter von Verein am Beispielweg abonniert', { exact: false }).waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
 await mail(CHEF, msBetreff);

@@ -1966,8 +1966,11 @@ struct Vorschau {
 /// in einen `iframe`: nur so gilt dafür die eigene Richtlinie und nicht die der Oberfläche.
 static VORSCHAUEN: LazyLock<Mutex<HashMap<String, Vorschau>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
-const VORSCHAU_MINUTEN: i64 = 15;
-const VORSCHAU_MAX: usize = 200;
+const VORSCHAU_MINUTEN: i64 = 60;
+/// Je Person so viele gleichzeitig; ein weiterer Stand verdrängt den ältesten derselben Person.
+const VORSCHAU_JE_PERSON: usize = 12;
+/// Insgesamt; darüber verdrängt der jüngste Stand den ältesten, statt jemanden abzuweisen.
+const VORSCHAU_MAX: usize = 2000;
 
 /// Richtlinie der Vorschau-Seite: kein Skript, keine Formulare, keine Rahmen; Stile im Dokument und Bilder
 /// nur über https (so wie der Versand sie zulässt); `sandbox` gilt auch, wenn jemand die Adresse direkt öffnet.
@@ -2046,23 +2049,56 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let mail = versand::vorschau_mail(&name, &c, &basis);
     let url = match mail.html.as_deref() {
         Some(html) => {
-            let token = links::new_token();
+            let html = versand::vorschau_html(html);
+            let bis = jetzt + chrono::Duration::minutes(VORSCHAU_MINUTEN);
             let mut v = VORSCHAUEN.lock().expect("Sperre");
             v.retain(|_, e| e.bis > jetzt);
-            if v.len() >= VORSCHAU_MAX {
-                return fehler(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "Zu viele Vorschauen auf einmal. Bitte kurz warten.",
-                );
-            }
-            v.insert(
-                token.clone(),
-                Vorschau {
-                    benutzer: s.benutzer.id,
-                    bis: jetzt + chrono::Duration::minutes(VORSCHAU_MINUTEN),
-                    html: versand::vorschau_html(html),
-                },
-            );
+            // Derselbe Inhalt derselben Person (etwa bei jeder Fortschrittsabfrage): dieselbe Adresse, nur
+            // länger gültig. So lädt der Rahmen nicht neu und es entsteht nichts Zusätzliches.
+            let vorhanden = v
+                .iter_mut()
+                .find(|(_, e)| e.benutzer == s.benutzer.id && e.html == html)
+                .map(|(t, e)| {
+                    e.bis = bis;
+                    t.clone()
+                });
+            let token = match vorhanden {
+                Some(t) => t,
+                None => {
+                    // Platz schaffen: eigene älteste zuerst, insgesamt die älteste überhaupt.
+                    let eigene = |v: &HashMap<String, Vorschau>| {
+                        v.values().filter(|e| e.benutzer == s.benutzer.id).count()
+                    };
+                    while eigene(&v) >= VORSCHAU_JE_PERSON {
+                        let aelteste = v
+                            .iter()
+                            .filter(|(_, e)| e.benutzer == s.benutzer.id)
+                            .min_by_key(|(_, e)| e.bis)
+                            .map(|(t, _)| t.clone());
+                        match aelteste {
+                            Some(t) => v.remove(&t),
+                            None => break,
+                        };
+                    }
+                    while v.len() >= VORSCHAU_MAX {
+                        let aelteste = v.iter().min_by_key(|(_, e)| e.bis).map(|(t, _)| t.clone());
+                        match aelteste {
+                            Some(t) => v.remove(&t),
+                            None => break,
+                        };
+                    }
+                    let t = links::new_token();
+                    v.insert(
+                        t.clone(),
+                        Vorschau {
+                            benutzer: s.benutzer.id,
+                            bis,
+                            html,
+                        },
+                    );
+                    t
+                }
+            };
             Some(format!("/verwaltung/vorschau/{token}"))
         }
         None => None,

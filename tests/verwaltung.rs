@@ -2170,3 +2170,44 @@ async fn vorschau_braucht_sitzung_recht_und_gehoert_der_person() {
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn vorschau_bleibt_bei_gleichem_inhalt_gleich_und_verdraengt_nur_eigene_alte() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let (_, andere) = e.mit_rechten("Andere", &["versand.lesen"]).await;
+    let vorschau = |sitzung: &Wer, html: String| {
+        let sitzung = sitzung.clone();
+        let e = &e;
+        async move {
+            let r = e
+                .post(
+                    Some(&sitzung),
+                    "/verwaltung/api/versaende/vorschau",
+                    json!({"betreff": "Sommerfest", "text": "Hallo", "html": html}),
+                )
+                .await;
+            assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+            r.json()["url"].as_str().unwrap().to_string()
+        }
+    };
+
+    // Derselbe Inhalt, mehrfach angefordert (Fortschrittsabfrage bei laufendem Versand): dieselbe Adresse,
+    // der Rahmen lädt nicht neu und belegt nichts zusätzlich.
+    let erste = vorschau(&w, "<p>Eins</p>".into()).await;
+    for _ in 0..30 {
+        assert_eq!(vorschau(&w, "<p>Eins</p>".into()).await, erste);
+    }
+    let fremde = vorschau(&andere, "<p>Fremde Mail</p>".into()).await;
+
+    // Viele verschiedene Stände einer Person (Tippen): nie ein Fehler, der jüngste gilt, die ältesten fallen weg.
+    let mut urls = vec![erste.clone()];
+    for i in 0..60 {
+        urls.push(vorschau(&w, format!("<p>Stand {i}</p>")).await);
+    }
+    let jüngste = urls.last().unwrap();
+    assert_eq!(e.get(Some(&w), jüngste).await.status, StatusCode::OK);
+    assert_eq!(e.get(Some(&w), &erste).await.status, StatusCode::NOT_FOUND);
+    // Eine andere Person verliert dadurch nichts.
+    assert_eq!(e.get(Some(&andere), &fremde).await.status, StatusCode::OK);
+}

@@ -174,7 +174,7 @@ const v2 = await post('versaende', {
 const vSommer = await post('versaende', {
   betreff: 'Einladung zum Sommerfest',
   text: 'Guten Tag,\n\nam 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Wir freuen uns auf Sie!\n\nFreundliche Grüße\nIhre Beispielpraxis',
-  html: '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#1f2933}.k{max-width:600px;margin:0 auto;padding:24px}.band{background:#0054a3;color:#fff;padding:28px 24px;border-radius:6px}.band h1{margin:0;font-size:26px}.knopf{display:inline-block;background:#0054a3;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none}</style></head><body><div class="k"><div class="band"><h1>Einladung zum Sommerfest</h1><p style="margin:8px 0 0">Samstag, 12. Juli, ab 15 Uhr</p></div><p>Guten Tag,</p><p>am 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Es gibt Kaffee, Kuchen und Musik. Wir freuen uns auf Sie!</p><p><a class="knopf" href="https://beispielpraxis.example.test/sommerfest">Zum Programm</a></p><p>Freundliche Grüße<br>Ihre Beispielpraxis</p></div></body></html>',
+  html: '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#1f2933}.k{max-width:600px;margin:0 auto;padding:24px}.band{background:#0054a3;color:#fff;padding:28px 24px;border-radius:6px}.band h1{margin:0;font-size:26px}.knopf{display:inline-block;background:#0054a3;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none}.zeile{display:flex;gap:16px;margin:16px 0}.zeile>div{flex:1;border:1px solid #d5dbe1;border-radius:6px;padding:12px 16px}.zeile h2{margin:0 0 6px;font-size:16px;color:#0054a3}@media (max-width:480px){.zeile{display:block}.zeile>div{margin-bottom:12px}.band h1{font-size:22px}}</style></head><body><div class="k"><div class="band"><h1>Einladung zum Sommerfest</h1><p style="margin:8px 0 0">Samstag, 12. Juli, ab 15 Uhr</p></div><p>Guten Tag,</p><p>am 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Es gibt Kaffee, Kuchen und Musik. Wir freuen uns auf Sie!</p><div class="zeile"><div><h2>15 Uhr</h2><p style="margin:0">Begrüßung, Kaffee und Kuchen im Garten</p></div><div><h2>17 Uhr</h2><p style="margin:0">Musik und Grillen bis in den Abend</p></div></div><p><a class="knopf" href="https://beispielpraxis.example.test/sommerfest">Zum Programm</a></p><p>Freundliche Grüße<br>Ihre Beispielpraxis</p></div></body></html>',
 });
 // Zweite Person (Adresspflege) richtet ihren Passkey in einem eigenen Kontext ein; dritte mit offener Einladung.
 await post('benutzer', { name: 'Paula Pflege', email: PAULA, gruppen: ['Adresspflege'] });
@@ -245,9 +245,9 @@ async function kontext(modus, geraet, angemeldet) {
   return ctx.newPage();
 }
 
-async function bild(p, name, modus, geraet, voll = true, markiere = []) {
+async function bild(p, name, modus, geraet, voll = true, markiere = [], warteAufLaden = true) {
   // Warten, bis keine Ladeanzeige mehr steht (kein networkidle: Schriften und Abfragen laufen nicht ewig).
-  await p.getByText('Wird geladen …').first().waitFor({ state: 'detached' });
+  if (warteAufLaden) await p.getByText('Wird geladen …').first().waitFor({ state: 'detached' });
   await p.waitForTimeout(150);
   // Markierung (roter Rahmen) um das Neue, damit man es sofort findet.
   for (const q of markiere) await p.locator(q).first().waitFor({ timeout: 10_000 }).catch(() => { throw new Error(`Markierung ${q} fehlt in ${name}-${modus}`); });
@@ -412,6 +412,31 @@ for (const modus of Object.keys(modi)) {
     await geh(p, `/versaende/${v2.id}`, 'Sprechzeiten ab Januar');
     await vor.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
     await bild(p, 'vorschau-ohne-html', modus, geraet, true, vorschauBereich);
+    // Nach einem Wechsel des Mailservers zeigt die Vorschau gleich den neuen Absender (Von und Fußzeile).
+    sql("INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse) VALUES ('Verein', 'mail.example.test', 587, 'required', 'Verein am Beispielweg', 'verein@example.test')");
+    await geh(p, `/versaende/${vSommer.id}`, 'Einladung zum Sommerfest');
+    await p.getByLabel('Versenden über').selectOption({ label: 'Verein' });
+    await vor.getByText('Verein am Beispielweg <verein@example.test>').waitFor();
+    await vor.locator('iframe').contentFrame().getByText('Newsletter von Verein am Beispielweg').waitFor();
+    await bild(p, 'vorschau-mailserver', modus, geraet, true, vorschauBereich);
+    sql(`UPDATE campaigns SET mailserver_id = NULL WHERE id = ${vSommer.id}`);
+    sql("DELETE FROM mailserver WHERE bezeichnung = 'Verein'");
+    // Laden und Fehler: die Antwort wird festgehalten bzw. scheitert, damit der Zustand im Bild steht.
+    let loslassen;
+    const festgehalten = new Promise((ok) => (loslassen = ok));
+    const halte = async (r) => { await festgehalten; await r.continue().catch(() => {}); };
+    await p.route('**/verwaltung/api/versaende/vorschau', halte);
+    await geh(p, `/versaende/${vSommer.id}`, 'Einladung zum Sommerfest');
+    await vor.getByText('Vorschau wird geladen …').waitFor();
+    await bild(p, 'vorschau-laedt', modus, geraet, true, vorschauBereich, false);
+    loslassen();
+    await p.unroute('**/verwaltung/api/versaende/vorschau', halte);
+    const kaputt = (r) => r.abort();
+    await p.route('**/verwaltung/api/versaende/vorschau', kaputt);
+    await geh(p, `/versaende/${vSommer.id}`, 'Einladung zum Sommerfest');
+    await vor.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
+    await bild(p, 'vorschau-fehler', modus, geraet, true, vorschauBereich);
+    await p.unroute('**/verwaltung/api/versaende/vorschau', kaputt);
 
     // Hauptablauf: nach der Test-Mail (Meldung, Code-Feld frei), dann ein falscher Code.
     await geh(p, `/versaende/${v2.id}`, 'Sprechzeiten ab Januar');
