@@ -16,7 +16,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Mailserver im eigenen Netz (z. B. ein Relay im selben Docker-Netz, auch ein beim ersten Start aus `SMTP_*`
   übernommener) gehen nach diesem Update nur noch, wenn der Betreiber auf der Seite „Server“ den Schalter „Mailserver
   mit privater Adresse erlauben“ einschaltet. Bis dahin wartet der Versand über sie (ohne Versuche zu verbrauchen, ohne
-  Fehler; Versandseite und Übersicht nennen den Grund) und läuft nach dem Einschalten von selbst weiter. Das Passwort eines
+  Fehler; Versandseite und Übersicht nennen den Grund, für jeden wartenden Newsletter) und läuft nach dem Einschalten
+  von selbst weiter. Eine Test-Mail dagegen nennt nur Grund und Weg und bittet, sie danach erneut zu senden. Das Passwort eines
   Mailservers gilt nur für sein Ziel (Server, Port, Benutzer): Ändert man eines davon, verlangt die Maske es neu.
 - Abbild, Repliken, CPU/Speicher, Protokollstufe, Versandversuche, Versandtakt und Turnstile-Prüfadresse sind fest und
   werden nicht mehr aus `.env` gelesen; entsprechende Zeilen können entfallen. `settings.sh --check` weist darauf hin
