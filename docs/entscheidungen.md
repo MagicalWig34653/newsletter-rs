@@ -792,8 +792,10 @@ Löst die Lösung mit Vorliebe und Wächter aus PR 55 ab (der Eintrag zum Teil �
 - **Entscheidung:** `setup.sh` und `settings.sh` bieten die vorhandenen Nodes zur Auswahl an (mit dem Hinweis zum Proxy);
   `admin.sh` legt den Verwalter von jedem Manager aus an, auch wenn die App auf einem anderen Node läuft (Einmal-Dienst mit
   Abbild, Umgebung und Secrets der App); `healthcheck.sh` prüft beide Ports und sagt, wenn der Ersatz arbeitet.
-- **Abstimmung mit Karte 582D19AF:** Die Karte verlangt sie. Offen: Ob die Namen (`NEWSLETTER_BEVORZUGTER_NODE`,
-  `…_REPLICAS`, `…_PORT`) und der Proxy-Aufbau mit der dortigen Lösung zusammenpassen, entscheidet Lino.
+- **Abstimmung mit Karte 582D19AF (settings.sh deckt jede Option von setup.sh ab):** Die vier neuen Werte
+  (`NEWSLETTER_BEVORZUGTER_NODE`, `…_REPLICAS`, `…_PORT`, `NEWSLETTER_REPLICAS`) stehen in `setup.sh` und `settings.sh` und
+  widersprechen der Karte nicht. Der Konflikt (gleiche Dateien, Reihenfolge, Smoke-Schritt 8 als zweiter Lauf) ist an der
+  Karte 582D19AF als Kommentar dargestellt, mit dem Vorschlag, diese Änderung zuerst zu mergen; das Brain entscheidet.
 - **Verworfen:** Vorliebe über `placement.preferences` mit Wächter-Dienst (`docker:29-cli`, Docker-Socket eines Managers, volle
   Rechte über den Swarm, `service update --force`, Kennzeichen am Node): Die Abnahme der Karte verlangte den eigenen Port,
   und mit zwei Diensten ist der Wächter überflüssig (PR 55 lieferte ihn, gemergt 14.12.). Ebenfalls verworfen: feste Bindung
