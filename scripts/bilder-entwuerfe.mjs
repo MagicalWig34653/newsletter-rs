@@ -1,7 +1,9 @@
 // Bilder zu „Entwürfe“ und „Versände“ (hell/dunkel, Rechner 1280×800 und Handy 390×844) mit Beispieldaten.
 // Aufruf nur über scripts/bilder-entwuerfe.sh (setzt BASE, MAILPIT_API, OUT, VERWALTER_LINK, DB_CONTAINER).
 // Mailpit lehnt Adressen unter alt.example.test ab (wie ein echter Mailserver): der Bericht zeigt Fehlschläge.
-// Die Stundengrenze (12) hält den zweiten Versand mitten im Lauf an („läuft“).
+// Zwei Läufe über dieselbe Datenbank (BILDER_TEIL=1 und 2, siehe bilder-entwuerfe.sh): Teil 1 mit kleiner Stundengrenze,
+// die den zweiten Versand mitten im Lauf hält („läuft“); Teil 2 ohne Grenzen, damit die Versände nach der Freigabe
+// wirklich durchlaufen und jede Darstellung ihren eigenen, unterscheidbaren Newsletter bekommt.
 import { chromium } from './node_modules/playwright/index.mjs';
 import { mailJa } from './mail-ja.mjs';
 import { execFileSync } from 'node:child_process';
@@ -9,7 +11,8 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const { BASE, MAILPIT_API: API, OUT, VERWALTER_LINK, DB_CONTAINER } = process.env;
+const { BASE, MAILPIT_API: API, OUT, VERWALTER_LINK, DB_CONTAINER, STATE } = process.env;
+const TEIL = process.env.BILDER_TEIL ?? '1';
 const FIXTURES = fileURLToPath(new URL('../tests/fixtures/mailchimp/', import.meta.url));
 mkdirSync(OUT, { recursive: true });
 const sql = (befehl) => execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', '-ptestpw', 'bilder', '-e', befehl]);
@@ -44,13 +47,17 @@ async function authenticator(p) {
   return async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials;
 }
 
-// Verwalter richtet seinen Passkey ein.
-const daten = await browser.newContext();
-const ersteSeite = await daten.newPage();
-await authenticator(ersteSeite);
-await ersteSeite.goto(VERWALTER_LINK);
-await ersteSeite.getByRole('button', { name: 'Passkey einrichten' }).click();
-await ersteSeite.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+// Teil 1: Verwalter richtet seinen Passkey ein und die Sitzung wird gemerkt; Teil 2 meldet sich damit wieder an.
+let daten;
+if (TEIL === '1') {
+  daten = await browser.newContext();
+  const ersteSeite = await daten.newPage();
+  await authenticator(ersteSeite);
+  await ersteSeite.goto(VERWALTER_LINK);
+  await ersteSeite.getByRole('button', { name: 'Passkey einrichten' }).click();
+  await ersteSeite.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+  await ersteSeite.close();
+} else daten = await browser.newContext({ storageState: STATE });
 const rq = daten.request;
 const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
 const post = async (pfad, data = {}) => {
@@ -60,9 +67,8 @@ const post = async (pfad, data = {}) => {
   return a.json();
 };
 const get = async (pfad) => (await rq.get(`${BASE}/verwaltung/api/${pfad}`)).json();
-await post('mandanten/1', { name: 'Beispielpraxis' });
-await ersteSeite.close();
-const zustand = await daten.storageState();
+if (TEIL === '1') await post('mandanten/1', { name: 'Beispielpraxis' });
+const zustand = await daten.storageState({ path: STATE });
 
 // ---------------------------------------------------------------- Bilder
 const RECHNER = { width: 1280, height: 800 };
@@ -127,6 +133,21 @@ const mailBereit = async (p) => {
   else await p.getByRole('region', { name: 'Vorschau' }).locator('pre').waitFor();
 };
 
+const gruss = '\n\nFreundliche Grüße\nIhre Beispielpraxis';
+async function testCode(id, betreff) {
+  const alt = await bekannte(CHEF, betreff);
+  await post(`versaende/${id}/test`);
+  return (await mail(CHEF, betreff, alt)).match(/\b(\d{6})\b/)[1];
+}
+async function bisStatus(id, ok, sek = 90) {
+  for (let i = 0; i < sek * 5; i++) {
+    const d = await get(`versaende/${id}`);
+    if (ok(d)) return d;
+    await warte(200);
+  }
+  throw new Error(`Versand ${id} erreicht den Zustand nicht`);
+}
+if (TEIL === '1') {
 // 1) Leere Listen (noch nichts angelegt).
 await alle(async (p, m, g) => {
   await geh(p, '/drafts', 'Entwürfe');
@@ -151,20 +172,6 @@ await post('import', {
   zeitzone: 'Europe/Berlin',
   ausfuehren: true,
 });
-async function testCode(id, betreff) {
-  const alt = await bekannte(CHEF, betreff);
-  await post(`versaende/${id}/test`);
-  return (await mail(CHEF, betreff, alt)).match(/\b(\d{6})\b/)[1];
-}
-async function bisStatus(id, ok, sek = 90) {
-  for (let i = 0; i < sek * 5; i++) {
-    const d = await get(`versaende/${id}`);
-    if (ok(d)) return d;
-    await warte(200);
-  }
-  throw new Error(`Versand ${id} erreicht den Zustand nicht`);
-}
-const gruss = '\n\nFreundliche Grüße\nIhre Beispielpraxis';
 const v1 = await post('versaende', { betreff: 'Neuigkeiten im Dezember', text: `Guten Tag,\n\ndie Praxis ist vom 24. bis 26. Dezember geschlossen.${gruss}` });
 await post(`versaende/${v1.id}/freigeben`, { code: await testCode(v1.id, 'Neuigkeiten im Dezember') });
 const b1 = await bisStatus(v1.id, (d) => d.versand.status === 'done', 120);
@@ -222,12 +229,16 @@ await alle(async (p, m, g) => {
   await geh(p, `/campaigns/${v3.id}`, 'Grippeimpfung ab sofort');
   await bild(p, 'versand-laeuft', m, g, { markiere: ['[aria-labelledby=fortschritt]'] });
 });
+}
 
+if (TEIL === '2') {
 // 6) Nach der Freigabe: die Person landet bei den Versänden und sieht den Fortschritt (je Darstellung ein eigener Entwurf).
+const betreffe = ['Praxis am 2. Januar geschlossen', 'Neue Telefonnummer ab Februar', 'Erinnerung: Vorsorgetermin vereinbaren', 'Dank für ein gutes Jahr'];
+let nr = 0;
 for (const m of Object.keys(modi)) {
   for (const g of Object.keys(geraete)) {
-    const betreff = 'Praxis am 2. Januar geschlossen';
-    const v = await post('versaende', { betreff, text: `Guten Tag,\n\nam 2. Januar bleibt die Praxis geschlossen.${gruss}` });
+    const betreff = betreffe[nr++];
+    const v = await post('versaende', { betreff, text: `Guten Tag,\n\n${betreff}. Alles Weitere erfahren Sie bei uns in der Praxis.${gruss}` });
     const p = await kontext(m, g);
     await geh(p, `/drafts/${v.id}`, betreff);
     const alt = await bekannte(CHEF, betreff);
@@ -246,6 +257,7 @@ for (const m of Object.keys(modi)) {
     await bild(p, 'versaende-nach-freigabe', m, g, { voll: true });
     await p.context().close();
   }
+}
 }
 await browser.close();
 console.log('Bilder fertig.');

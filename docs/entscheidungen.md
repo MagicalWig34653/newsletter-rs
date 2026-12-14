@@ -860,6 +860,11 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   beim Umschalten verloren.
 - **Grund:** Auf der Handyseite lag die Vorschau weit unten und war kaum zu finden; Entwurf und Versand in einer Liste
   vermischten Schreiben und Beobachten.
+- **Nachtrag (Abnahme f-eb74a40a):** Nach der Freigabe ersetzt die Weiterleitung zum Versand den Verlaufseintrag des Entwurfs
+  (`replace` statt `push`): Ein Schritt zurück führt zur Liste, nicht auf einen Entwurf, der sofort wieder zum Versand
+  weiterleitet. Die Vorschau ist bei 1280×800 so hoch, dass sie neben dem Text komplett im Bild steht (Rahmen der Mail
+  `100vh − 25rem`, mindestens 20rem), ohne eigenes Scrollen. Die Überschrift im Bericht nennt den Abschluss „beendet“
+  statt zum zweiten Mal „fertig“.
 
 ## 2026-12-14 – Icon: vier Entwürfe, Einbau erst nach Linos Wahl (Karte 385C011C)
 

@@ -96,7 +96,7 @@
         <div class="truncate text-lg font-medium"><span class="laden-wert">{l.betreff}</span></div>
         <div class="text-sm text-muted-foreground">Freigegeben am <span class="laden-wert">{datum(l.freigegeben)} · {l.zustand}</span></div>
         {#if app.darf('versand.lesen')}
-          <a class="laden-wert mt-2 inline-block text-sm font-medium text-brand underline-offset-4 hover:underline" href={href(`/versaende/${l.id}`)}>Bericht ansehen</a>
+          <a class="laden-wert mt-2 inline-block text-sm font-medium text-brand underline-offset-4 hover:underline" href={href(`/campaigns/${l.id}`)}>Bericht ansehen</a>
         {/if}
       </div>
       <dl class="m-0 grid grid-cols-3 gap-4 text-center sm:min-w-80">
@@ -106,7 +106,7 @@
       </dl>
     </div>
   {:else}
-    <div class="{kachel} {versandHoehe}"><p class="m-0 text-sm text-muted-foreground">Noch kein Newsletter freigegeben.{#if app.darf('versand.lesen')} Geschrieben und freigegeben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.{/if}</p></div>
+    <div class="{kachel} {versandHoehe}"><p class="m-0 text-sm text-muted-foreground">Noch kein Newsletter freigegeben.{#if app.darf('versand.lesen')}{' '}Geschrieben und freigegeben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.{/if}</p></div>
   {/if}
   <p class="mt-4 text-xs text-muted-foreground">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> Mails · Bereinigt: <span class="laden-wert">{zahl(d.bereinigt)}</span></p>
 {/snippet}

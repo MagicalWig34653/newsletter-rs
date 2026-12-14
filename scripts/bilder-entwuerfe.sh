@@ -31,7 +31,16 @@ neue_db "$DB_NAME" bilder
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" \
   NEWSLETTER_SEND_PER_MINUTE=12 NEWSLETTER_SEND_PER_HOUR=8 NEWSLETTER_SEND_PER_DAY=500
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
-echo "Bilder nach $OUT …"
-BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK DB_CONTAINER=$DB_NAME \
+echo "Bilder nach $OUT (Teil 1) …"
+BILDER_TEIL=1 STATE=$TMP/sitzung.json BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT VERWALTER_LINK=$VERWALTER_LINK DB_CONTAINER=$DB_NAME \
   node "$ROOT/scripts/bilder-entwuerfe.mjs" || { tail -40 "$TMP/app.log"; exit 1; }
+# Teil 2: dieselbe Datenbank, aber ohne kleine Grenzen. Die Versände nach der Freigabe laufen durch, und jede Darstellung
+# bekommt einen eigenen Newsletter mit eigenem Betreff (kein Satz gleicher, scheinbar hängender Versände).
+kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""
+# Die Grenzen stehen nach dem ersten Start beim Mailserver in der Datenbank (die Umgebung gilt nur einmal).
+docker exec "$DB_NAME" mariadb -uroot -p"$DB_ROOT_PW" bilder -e "UPDATE mailserver SET pro_minute = 500, pro_stunde = 500, pro_tag = 5000" >/dev/null
+app_start "$ROOT/target/debug/newsletter" "$TMP/app2.log"
+echo "Bilder nach $OUT (Teil 2) …"
+BILDER_TEIL=2 STATE=$TMP/sitzung.json BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT DB_CONTAINER=$DB_NAME \
+  node "$ROOT/scripts/bilder-entwuerfe.mjs" || { tail -40 "$TMP/app2.log"; exit 1; }
 echo "fertig."

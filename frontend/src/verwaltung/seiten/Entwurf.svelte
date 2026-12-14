@@ -124,7 +124,7 @@
       code = '';
       // Freigegeben heißt: ab jetzt ein Versand. Die Person sieht dort den Fortschritt.
       app.meldung = { art: 'ok', text: `Freigegeben. ${zahl(r.daten.sendungen)} Mails werden nach und nach verschickt.` };
-      geheZu(`/campaigns/${id}`);
+      geheZu(`/campaigns/${id}`, true);
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
 </script>

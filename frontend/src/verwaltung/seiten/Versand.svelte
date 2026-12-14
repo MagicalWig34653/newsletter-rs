@@ -69,7 +69,7 @@
   {@const b = d}
   <div class="mb-6">
     <h1 class="break-words">{d.versand.betreff}</h1>
-    <p class="m-0 text-muted-foreground">{d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · fertig ${zeit(d.versand.fertig)}` : ''}</p>
+    <p class="m-0 text-muted-foreground">{d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
   </div>
 
   {#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}

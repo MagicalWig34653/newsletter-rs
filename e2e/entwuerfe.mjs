@@ -64,6 +64,8 @@ await p.getByRole('button', { name: 'Passkey einrichten' }).click();
 await p.getByRole('heading', { name: 'Passkey eingerichtet' }).click();
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
+// Noch kein Versand: der Leertext hat zwischen den Sätzen ein Leerzeichen (Svelte kappt es am Rand von {#if}).
+await p.getByText(/Noch kein Newsletter freigegeben\. Geschrieben und freigegeben wird unter Entwürfe\./).waitFor();
 
 // Ein angemeldeter Empfänger, damit die Freigabe jemanden erreicht.
 await nav(p, 'Empfänger');
@@ -125,6 +127,7 @@ await p.getByRole('link', { name: 'Alle Entwürfe' }).waitFor();
 
 // Beim Scrollen bleibt die Vorschau im Bild („Test und Freigabe“ steht darunter im linken Teil).
 {
+  await vorschau.locator('iframe, pre').first().waitFor(); // erst messen, wenn die Vorschau geladen ist
   const hoehe = await p.evaluate(() => document.documentElement.scrollHeight);
   assert.ok(hoehe > RECHNER.height + 200, `Seite zu kurz zum Scrollen (${hoehe})`);
   await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -132,6 +135,10 @@ await p.getByRole('link', { name: 'Alle Entwürfe' }).waitFor();
   const v = await vorschau.boundingBox();
   // Die Kopfleiste ist 60 px hoch und klebt oben: die Vorschau darf nicht darunter verschwinden.
   assert.ok(v.y >= 60 && v.y < RECHNER.height - 100, `Vorschau beim Scrollen nicht sichtbar oder unter der Kopfleiste (y=${v.y})`);
+  // Bei 1280×800 steht die ganze Vorschau im Bild, unten nichts abgeschnitten und kein eigenes Scrollen darin.
+  assert.ok(v.y + v.height <= RECHNER.height, `Vorschau unten abgeschnitten (unten=${v.y + v.height}, y=${v.y}, h=${v.height}, iframe=${await vorschau.locator('iframe').count()}, pre=${await vorschau.locator('pre').count()})`);
+  const eigenesScrollen = await vorschau.evaluate((el) => el.parentElement.scrollHeight - el.parentElement.clientHeight);
+  assert.ok(eigenesScrollen <= 1, `Vorschau scrollt in sich (${eigenesScrollen} px zu hoch)`);
   await p.getByRole('button', { name: 'Test-Mail an mich' }).waitFor();
   await p.evaluate(() => window.scrollTo(0, 0));
 }
@@ -189,7 +196,10 @@ await p.goto(`${BASE}/verwaltung/campaigns/${zweiterNr}`);
 await p.waitForURL(new RegExp(`/verwaltung/drafts/${zweiterNr}$`));
 
 // ---------------------------------------------------------------- Test-Mail und Freigabe, danach unter Versände
-await p.goto(`${BASE}/verwaltung/drafts/${entwurfNr}`);
+// Wie die Person: über die Liste in den Entwurf, damit der Verlauf stimmt (Liste → Entwurf).
+await nav(p, 'Entwürfe');
+await p.getByRole('link', { name: new RegExp(betreff) }).first().click();
+await p.waitForURL(new RegExp(`/verwaltung/drafts/${entwurfNr}$`));
 await h1(p, betreff);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(`Test-Mail an ${REDAKTION} verschickt.`).waitFor();
@@ -202,8 +212,16 @@ await p.waitForURL(new RegExp(`/verwaltung/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 await p.getByText(/Freigegeben\. \d+ Mails? werden? nach und nach verschickt\./).waitFor();
 await p.getByRole('link', { name: 'Alle Versände' }).waitFor();
+// Ein Schritt zurück führt zur Liste, nicht auf den Entwurf, der gleich wieder zum Versand weiterleitet.
+await p.goBack();
+await p.waitForURL(/\/verwaltung\/drafts$/);
+await h1(p, 'Entwürfe');
+await p.goForward();
+await p.waitForURL(new RegExp(`/verwaltung/campaigns/${entwurfNr}$`));
+await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 // Der Zustand steht nur einmal unter dem Titel (nicht „freigegeben, … · freigegeben …“).
 assert.doesNotMatch(await p.getByRole('heading', { level: 1 }).locator('xpath=following-sibling::p[1]').innerText(), /freigegeben.*freigegeben/);
+assert.doesNotMatch(await p.getByRole('heading', { level: 1 }).locator('xpath=following-sibling::p[1]').innerText(), /fertig.*fertig/, '„fertig“ steht doppelt unter dem Titel');
 await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();
 // Rechner: Vorschau neben dem Bericht.
 {
@@ -234,6 +252,10 @@ assert.match(zeilenText, /zugestellt/, zeilenText);
 assert.match(zeilenText, /gescheitert/, zeilenText);
 assert.equal(await p.getByRole('link', { name: `Zweiter Entwurf ${tag}` }).count(), 0, 'Entwurf steht unter Versände');
 assert.equal(await p.getByRole('link', { name: 'Neuer Entwurf' }).count(), 0, 'Knopf „Neuer Entwurf“ steht unter Versände');
+// Die Übersicht verweist auf den neuen Pfad, nicht auf den alten.
+await nav(p, 'Übersicht');
+assert.equal(await p.getByRole('link', { name: 'Bericht ansehen' }).getAttribute('href'), `/verwaltung/campaigns/${entwurfNr}`);
+await nav(p, 'Versände');
 await zeile.click();
 await p.waitForURL(new RegExp(`/verwaltung/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
