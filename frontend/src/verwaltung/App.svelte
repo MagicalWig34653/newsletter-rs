@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { app, nachfrage, sitzungLaden, teilpfad, verweiseAbfangen } from './api.svelte';
+  import { app, mailfrage, nachfrage, sitzungLaden, teilpfad, verweiseAbfangen } from './api.svelte';
   import { bereichZu, sichtbar } from './navigation';
   import Anmelden from './Anmelden.svelte';
   import Einrichten from './Einrichten.svelte';
   import Adresse from './Adresse.svelte';
   import Bestaetigung from './Bestaetigung.svelte';
+  import MailBestaetigung from './MailBestaetigung.svelte';
   import Shell from './Shell.svelte';
   import Laden from './Laden.svelte';
   import Uebersicht from './seiten/Uebersicht.svelte';
@@ -78,3 +79,4 @@
 
 <!-- Erst bei Bedarf eingehängt: So liegt die Rückfrage über einem schon offenen Dialog. -->
 {#if nachfrage.text !== null}<Bestaetigung />{/if}
+{#if mailfrage.angaben !== null}<MailBestaetigung />{/if}

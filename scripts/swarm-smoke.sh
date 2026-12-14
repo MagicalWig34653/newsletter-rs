@@ -11,7 +11,7 @@
 #   3. Mailserver Mailpit eintragen (sonst in der Verwaltung), dann wie der TLS-Proxy des Servers über den
 #      veröffentlichten Port 38090: Anmeldung bis zur Bestätigungs-Mail in
 #      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Proxy-Netz = ingress)
-#   4. settings.sh --set (Versandversuche, zwei Repliken), update.sh --redeploy: neue Werte kommen an
+#   4. settings.sh --set (ein Wert des Programms), update.sh --redeploy: neue Werte kommen an
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
 #   6. healthcheck.sh, admin.sh und Browser-E2E (erste Person über den Link aus setup.sh, Einladung per Mail in Mailpit
 #      bis zur ersten Anmeldung der eingeladenen Person, Sperre, Test-Mail an chef@example.test)
@@ -166,6 +166,12 @@ docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT
   (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) \
   VALUES ('Mailpit', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1)" 2>/dev/null ||
   fehler "Mailserver nicht eingetragen"
+# Mailpit liegt im eigenen Netz: wie im Betrieb gibt der Betreiber den Mailserver im eigenen Netz frei (Seite „Server“;
+# hier direkt in der Datenbank; das Programm liest die Einstellung nach höchstens 2 Sekunden). Der Browser-Test
+# schaltet den Schalter später selbst um und prüft die Sperre.
+docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'" 2>/dev/null ||
+  fehler "Freigabe für Mailserver im eigenen Netz nicht eingetragen"
+sleep 3
 ADRESSE="swarm-smoke-$(date +%s)@example.test"
 h -X POST -H 'content-type: application/json' -H "origin: $PUB" -H 'x-forwarded-for: 203.0.113.7' \
   -d "{\"email\":\"$ADRESSE\",\"einwilligung\":true}" "$APP/api/anmelden" >/dev/null ||
@@ -190,20 +196,20 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
 log "Website-Anbindung aktiv, ohne Signatur abgewiesen"
 
 log "4. Einstellungen ändern (settings.sh --set) und neu ausrollen (update.sh --redeploy)"
-"$S" --set NEWSLETTER_SEND_MAX_ATTEMPTS=5 --set NEWSLETTER_REPLICAS=2 ||
+"$S" --set NEWSLETTER_MCP_IMPORT_DIR=/tmp ||
   fehler "settings.sh --set scheitert"
-grep -qx 'NEWSLETTER_SEND_MAX_ATTEMPTS=5' "$P/.env" || fehler "neuer Wert nicht in .env"
+grep -qx 'NEWSLETTER_MCP_IMPORT_DIR=/tmp' "$P/.env" || fehler "neuer Wert nicht in .env"
 compgen -G "$P/.env.bak.*" >/dev/null || fehler "settings.sh hat keine Sicherung angelegt"
 "$S" --check || fehler "settings.sh --check meldet Fehler"
 cp "$P/.env" "$TMP/env-vorher"
 "$U" --redeploy --dry-run || fehler "Trockenlauf von --redeploy scheitert"
 cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf von --redeploy hat .env geändert"
 "$U" --redeploy --yes || fehler "--redeploy scheitert"
-[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "2/2" ]] || fehler "nicht 2/2 Repliken nach --redeploy"
+[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Repliken nach --redeploy"
 docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
-  grep -qx 'NEWSLETTER_SEND_MAX_ATTEMPTS=5' || fehler "neuer Wert nicht an die App ausgerollt"
+  grep -qx 'NEWSLETTER_MCP_IMPORT_DIR=/tmp' || fehler "neuer Wert nicht an die App ausgerollt"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "--redeploy hat gesichert (ohne Migration nicht nötig)"
-log "Neue Werte laufen auf 2/2 Repliken"
+log "Neue Werte laufen (1 Replik, fest)"
 
 log "5. Update auf $TAG_B und Rückweg"
 "$U" --tag "$TAG_B" --yes || fehler "Update scheitert"
@@ -219,9 +225,6 @@ h "$APP/ready" >/dev/null || fehler "/ready nach dem Rückweg nicht 200"
 log "Update und Rückweg grün"
 
 log "6. healthcheck.sh, Einladung bis zur ersten Anmeldung und Test-Mail (Browser-E2E), admin.sh"
-# Wieder eine Replik wie im Standard: Sperre nach Fehlversuchen und Drosselung zählen je Prozess.
-"$S" --set NEWSLETTER_REPLICAS=1 || fehler "settings.sh --set scheitert"
-"$U" --redeploy --yes || fehler "--redeploy mit einer Replik scheitert"
 "$P/deploy/swarm/healthcheck.sh" --url "$APP" | tee "$TMP/health.out" || fehler "healthcheck.sh scheitert"
 grep -q "$TAG_A" "$TMP/health.out" || fehler "healthcheck.sh nennt den laufenden Stand nicht"
 LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/setup.out" | head -1)
@@ -231,7 +234,7 @@ ROOT=$PWD
 source scripts/dienste.sh
 playwright_bereit
 DB_ID=$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)
-E2E_OHNE_MCP=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" \
+E2E_OHNE_MCP=1 E2E_ZIELE_GESPERRT=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" \
   DB_CONTAINER="$DB_ID" DB_NAME=newsletter DB_ROOT_PW=nur-smoke-root node e2e/verwaltung.mjs >"$TMP/e2e.log" 2>&1 ||
   { cat "$TMP/e2e.log"; fehler "Browser-E2E gegen den Swarm scheitert"; }
 tail -1 "$TMP/e2e.log"

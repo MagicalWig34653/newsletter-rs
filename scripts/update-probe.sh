@@ -204,6 +204,10 @@ pruefe_neu() {
   # Weiter über Mailpit (ohne Anmeldung), wie man es in der Verwaltung ändern würde.
   postausgang_mailpit
   sql "UPDATE mailserver SET tls='none', benutzer='', passwort=NULL"
+  # Mailpit liegt im eigenen Netz: wie der Betreiber nach dem Update gibt man es auf der Seite „Server“ frei (hier
+  # direkt in der Datenbank; das Programm liest es nach höchstens 2 Sekunden).
+  sql "INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
+  sleep 3
   anmelden neu-1@example.test
   # Die Verwaltung würde die Grenze ändern; hier direkt: der alte Versand läuft dann ohne weiteres zu Ende.
   sql "UPDATE mailserver SET pro_tag=500"
@@ -275,7 +279,7 @@ compose_probe() {
   log "Compose: Installation Stand $ALT_REF ($ALT_ABBILD)"
   auschecken "$ALT_REF"
   cp "$P/.env.example" "$P/.env"
-  for kv in COMPOSE_PROJECT_NAME=$CP NEWSLETTER_IMAGE=$REPO NEWSLETTER_IMAGE_TAG=$TAG_ALT \
+  for kv in COMPOSE_PROJECT_NAME=$CP NEWSLETTER_IMAGE_TAG=$TAG_ALT \
     NEWSLETTER_PLATFORM=linux/$ARCH NEWSLETTER_PORT=38871 MAILPIT_UI_PORT=38872 MARIADB_PASSWORD=$DBPW \
     MARIADB_ROOT_PASSWORD=$DBPW NEWSLETTER_PUBLIC_URL=http://newsletter.example.test SMTP_HOST=mailpit SMTP_PORT=1025 \
     SMTP_TLS=none SMTP_PASS=altes-postausgang-passwort SMTP_FROM=newsletter@example.test \

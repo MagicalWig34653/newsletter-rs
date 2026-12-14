@@ -257,6 +257,16 @@ impl Store {
         Ok(())
     }
 
+    /// Ob `signup` für diese Adresse jetzt keine Bestätigungs-Mail mehr schickt, weil der Empfänger sie eben erst
+    /// bekommen hat (Grenze je Empfänger). Ändert nichts; für die Rückfrage vor der Mail.
+    pub async fn bestaetigung_gesperrt(
+        &self,
+        contact_id: u64,
+        now: DateTime<Utc>,
+    ) -> Result<bool, StoreError> {
+        notify_gesperrt(&self.pool, contact_id, "bestaetigen", now).await
+    }
+
     /// Meldet eine Adresse an. Liefert das neue Bestätigungs-Token oder `None`, wenn die Adresse
     /// bereits angemeldet ist (dann ändert sich nichts). Bei einem bekannten Kontakt bleiben Status und
     /// Einwilligungsnachweis bis zur Bestätigung unverändert; die neue Anmeldung wird nur als offene
@@ -340,6 +350,45 @@ impl Store {
         }
         tx.commit().await?;
         Ok(Some((confirm, stored)))
+    }
+
+    /// Was `adresse_aendern` mit dieser Adresse täte, ohne etwas zu ändern (für die Rückfrage vor der Mail).
+    pub async fn adresse_fall(&self, id: u64, email: &str) -> Result<AdressFall, StoreError> {
+        // nl-frei: Aufrufer hat `kontakt_gate` bestanden (Rückfrage vor der Mail)
+        let (status, alt, offen): (String, String, Option<String>) = sqlx::query_as(
+            "SELECT status, email, request_email FROM contacts WHERE id = ? AND mandant_id = ?",
+        )
+        .bind(id)
+        .bind(self.mandant)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+        if status != STATUS_SUBSCRIBED && status != STATUS_PENDING {
+            return Ok(AdressFall::Abgelehnt);
+        }
+        let key = norm_key(email);
+        if key == norm_key(&alt) {
+            return Ok(if offen.is_some() {
+                AdressFall::Verwerfen
+            } else {
+                AdressFall::Abgelehnt
+            });
+        }
+        // nl-frei: Personen-Ebene: nur die Zahl, ob die Adresse beim Kunden schon belegt ist (wie `adresse_aendern`)
+        let belegt: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND email_norm = ?",
+        )
+        .bind(self.mandant)
+        .bind(&key)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(if belegt > 0 {
+            AdressFall::Abgelehnt
+        } else if status == STATUS_PENDING {
+            AdressFall::Ersetzen { alt }
+        } else {
+            AdressFall::Wechsel { alt }
+        })
     }
 
     /// Neue Adresse durch Mitarbeiter, sie braucht die Bestätigung. Bei Angemeldeten bleibt bis dahin die
@@ -574,6 +623,16 @@ impl Store {
     }
 }
 
+/// Was eine neue Adresse für einen Empfänger bedeutet: nichts zu fragen (`Verwerfen`, `Abgelehnt`: es geht keine
+/// Mail raus), die nie bestätigte Adresse wird sofort ersetzt, oder die alte gilt bis zur Bestätigung weiter.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AdressFall {
+    Verwerfen,
+    Abgelehnt,
+    Ersetzen { alt: String },
+    Wechsel { alt: String },
+}
+
 async fn adresse_notieren(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     contact_id: u64,
@@ -610,8 +669,9 @@ pub(crate) fn millis(t: DateTime<Utc>) -> NaiveDateTime {
 /// Grenze je Empfänger und Mailart: höchstens eine Mail je [`notify_gap`] und [`NOTIFY_PER_DAY`] in
 /// 24 Stunden. Liefert `true` und vermerkt die Mail, wenn sie raus darf. Erwartet die Zeile des Kontakts
 /// gesperrt (`FOR UPDATE`), damit gleichzeitige Anfragen nacheinander zählen.
-async fn notify(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+/// Ob für diesen Empfänger gerade keine Mail dieser Art mehr rausgehen darf (Mindestabstand oder Tageshöchstzahl).
+async fn notify_gesperrt<'e, E: sqlx::MySqlExecutor<'e>>(
+    ex: E,
     contact_id: u64,
     kind: &str,
     now: DateTime<Utc>,
@@ -622,9 +682,18 @@ async fn notify(
     .bind(contact_id)
     .bind(kind)
     .bind(millis(now - Duration::days(1)))
-    .fetch_one(&mut **tx)
+    .fetch_one(ex)
     .await?;
-    if n >= NOTIFY_PER_DAY || last.is_some_and(|l| millis(now) - l < notify_gap()) {
+    Ok(n >= NOTIFY_PER_DAY || last.is_some_and(|l| millis(now) - l < notify_gap()))
+}
+
+async fn notify(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    contact_id: u64,
+    kind: &str,
+    now: DateTime<Utc>,
+) -> Result<bool, StoreError> {
+    if notify_gesperrt(&mut **tx, contact_id, kind, now).await? {
         return Ok(false);
     }
     sqlx::query("DELETE FROM notify_log WHERE sent_at < ? LIMIT 100")

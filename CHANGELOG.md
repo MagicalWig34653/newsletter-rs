@@ -6,6 +6,15 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Vor jeder Mail, die eine Aktion in der Verwaltung auslöst (Einladung, Link schicken, Adresse ändern, Empfänger
+  hinzufügen, Test-Mails), erscheint eine Rückfrage mit Empfänger, Betreff, Absender und Gültigkeit des Links. Erst nach
+  „Ja“ wird etwas angelegt oder verschickt; ein Doppelklick schickt nur eine Mail. Die Freigabe eines Versands nennt
+  auf dem Knopf die Zahl der Empfänger. Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht (nicht bei „Neue
+  Adresse verwerfen“, nicht bei einer Einladung, die ohnehin scheitert, nicht bei einem Empfänger, der wegen der Grenze je
+  Empfänger gerade keine Bestätigungs-Mail bekommen darf), und ihr Hinweis passt zum Fall (neu, noch nicht bestätigt, abgemeldet, bereinigt).
+- Versandseite: Vorschau der Mail, umschaltbar zwischen HTML und Text, in Handy- und Rechner-Breite. Sie zeigt Betreff,
+  Absender und Fußzeile wie im echten Versand (Abmeldelink nur als Platzhalter), im Entwurf auch mit ungespeichertem
+  Stand. Das HTML läuft in einem abgeschotteten Rahmen ohne Skripte und Formulare.
 - Rechte je Newsletter: In der Verwaltung wählt jede Gruppe, für welche Newsletter ihre Rechte gelten (Vorgabe: alle).
   Bestehende Gruppen sehen weiter alle Newsletter. Wer nur einen Newsletter darf, sieht Personen, Versände und Berichte
   der anderen nicht; Zugriffe darauf gelten als „nicht gefunden“.
@@ -15,6 +24,15 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
 
 ### Wichtig beim Update
+- Mailserver im eigenen Netz (z. B. ein Relay im selben Docker-Netz, auch ein beim ersten Start aus `SMTP_*`
+  übernommener) gehen nach diesem Update nur noch, wenn der Betreiber auf der Seite „Server“ den Schalter „Mailserver
+  mit privater Adresse erlauben“ einschaltet. Bis dahin wartet der Versand über sie (ohne Versuche zu verbrauchen, ohne
+  Fehler; Versandseite und Übersicht nennen den Grund, für jeden wartenden Newsletter) und läuft nach dem Einschalten
+  von selbst weiter. Eine Test-Mail dagegen nennt nur Grund und Weg und bittet, sie danach erneut zu senden. Das Passwort eines
+  Mailservers gilt nur für sein Ziel (Server, Port, Benutzer): Ändert man eines davon, verlangt die Maske es neu.
+- Abbild, Repliken, CPU/Speicher, Protokollstufe, Versandversuche, Versandtakt und Turnstile-Prüfadresse sind fest und
+  werden nicht mehr aus `.env` gelesen; entsprechende Zeilen können entfallen. `settings.sh --check` weist darauf hin
+  (Warnung, kein Fehler), `--unset NAME` entfernt sie.
 - `settings.sh` bietet nur noch an, was nach dem ersten Start wirkt. Texte der Anmeldeseite, Farbe, alter
   Postausgang, Adressen, Website-Schlüssel und die Schalter der Seite „Server“ ändert man in der Verwaltung.
 - Mit mehreren Repliken gilt eine Änderung auf der Seite „Server“ ohne Neustart überall (nach höchstens 2 Sekunden).

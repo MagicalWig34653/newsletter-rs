@@ -89,6 +89,10 @@ MIGRIERT=$(docker exec "$DB" mariadb -unewsletter -p"$DB_PW" newsletter -N -e \
 [[ "$MIGRIERT" == "$ERWARTET" ]] || fehler "Migrationen: $MIGRIERT von $ERWARTET"
 log "Migrationen: $MIGRIERT von $ERWARTET eingespielt"
 
+# Mailpit liegt im eigenen Netz: wie im Betrieb gibt der Betreiber den Mailserver im eigenen Netz frei (Seite „Server“;
+# hier direkt in der Datenbank). Das Programm liest die Einstellung nach höchstens 2 Sekunden.
+docker exec "$DB" mariadb -unewsletter -p"$DB_PW" newsletter -e "INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
+sleep 3
 CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/anmelden")
 [[ "$CODE" == 200 ]] || fehler "GET /anmelden: $CODE"
 log "Anmeldeseite /anmelden: 200"

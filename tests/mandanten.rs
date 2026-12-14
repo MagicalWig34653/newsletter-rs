@@ -115,6 +115,8 @@ async fn env() -> Env {
     .unwrap();
     let mail = Arc::new(MemMailer::default());
     let installation = Installation::neu(false, vec![], TrustedProxies::default());
+    // Die Testmailserver liegen auf 127.0.0.1.
+    installation.interne_ziele_erlauben(true);
     let app = router(Options {
         store: st.clone(),
         mailer: mail.clone(),
@@ -181,6 +183,17 @@ impl Env {
     }
 
     async fn post(&self, w: Option<&Wer>, uri: &str, v: Value) -> Resp {
+        let b = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("origin", PUBLIC)
+            .header("x-mail-bestaetigt", "ja");
+        self.send(Self::kopf(b, w), v.to_string()).await
+    }
+
+    /// Erster Klick, noch ohne die Bestätigung der Mail.
+    async fn post_roh(&self, w: Option<&Wer>, uri: &str, v: Value) -> Resp {
         let b = Request::builder()
             .method("POST")
             .uri(uri)
@@ -485,6 +498,26 @@ async fn daten_der_kunden_sind_getrennt() {
             .await;
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{pfad}: {}", r.body);
     }
+    // Ändern (POST /mailserver/{id}) mit gültigen Angaben: fremd = nicht gefunden, nichts verändert.
+    let vorher = e.get(Some(&chef), "/verwaltung/api/mailserver").await.ok();
+    let r = e
+        .post(
+            Some(&zwei),
+            "/verwaltung/api/mailserver/1",
+            json!({
+                "bezeichnung": "Übernommen", "host": "mail.example.test", "port": 587, "tls": "required",
+                "benutzer": "x", "passwort": "y", "absender_name": "Fremd",
+                "absender_adresse": "fremd@example.test", "antwort_an": "", "pro_minute": 0,
+                "pro_stunde": 0, "pro_tag": 0, "standard": true,
+            }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "ändern: {}", r.body);
+    let nachher = e.get(Some(&chef), "/verwaltung/api/mailserver").await.ok();
+    assert_eq!(
+        vorher, nachher,
+        "fremder Kunde hat den Mailserver verändert"
+    );
 
     // Gruppen und Protokoll
     let g1 = e.get(Some(&chef), "/verwaltung/api/gruppen").await.ok();
@@ -595,6 +628,67 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
             .all(|(_, m)| m.to != "rueckmeldung@example.test"),
         "Bericht an den falschen Kunden"
     );
+}
+
+/// Rückfrage vor der Einladung, wenn die Adresse schon ein Konto hat: nur der Hinweis, kein Link. Wer nicht alle
+/// Kunden verwaltet, erfährt aus der Rückfrage nichts über Konten anderer Kunden (wie bisher erst die Antwort).
+#[tokio::test]
+async fn einladen_bestehendes_konto_nennt_nur_den_hinweis() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let m2 = e.kunde(&chef, "Beispielverein").await;
+    let zwei = chef.bei(m2);
+    e.mailserver(&zwei, "verein@example.test", "Beispielverein")
+        .await;
+    let id = e
+        .post(
+            Some(&zwei),
+            "/verwaltung/api/benutzer",
+            json!({"email": "vorstand@example.test", "name": "Vorstand", "gruppen": ["Verwaltung"]}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let v = e.sitzung(id).await;
+    benutzer::anlegen(
+        &e.st,
+        "beide@example.test",
+        "Beide",
+        &["Adresspflege"],
+        None,
+        benutzer::link_ttl(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let einladung =
+        json!({"email": "beide@example.test", "name": "Egal", "gruppen": ["Adresspflege"]});
+    let vorher = e.mail.sent.lock().unwrap().len();
+
+    let r = e
+        .post_roh(Some(&zwei), "/verwaltung/api/benutzer", einladung.clone())
+        .await;
+    assert_eq!(r.status.as_u16(), 428, "{}", r.body);
+    let m = &r.json()["mail"];
+    assert_eq!(m["an"], "beide@example.test");
+    assert!(m["gueltig"].is_null(), "kein neuer Link: {m}");
+    assert!(
+        m["hinweis"]
+            .as_str()
+            .unwrap()
+            .contains("Hinweis auf den weiteren Zugang"),
+        "{m}"
+    );
+
+    let r = e
+        .post_roh(Some(&v), "/verwaltung/api/benutzer", einladung)
+        .await;
+    // Wer nicht alle Kunden verwaltet, darf das Konto nicht verbinden: keine Rückfrage, die eine Mail
+    // ankündigt, sondern gleich die Meldung des Servers (sie nannte das Konto auch vorher erst nach dem „Ja“).
+    assert_eq!(r.status.as_u16(), 409, "{}", r.body);
+    assert!(r.body.contains("anderen Kunden"), "{}", r.body);
+    assert_eq!(e.mail.sent.lock().unwrap().len(), vorher, "keine Mail");
 }
 
 #[tokio::test]
@@ -1155,4 +1249,169 @@ async fn schalter_der_installation_nur_fuer_superadmin_mit_bestaetigung_und_prot
     .await
     .unwrap();
     assert_eq!(protokoll, 1);
+}
+
+/// Gespeichertes Passwort gilt nur für das Ziel, für das es eingegeben wurde: Ändern sich Server, Port,
+/// Benutzer oder fällt die Verschlüsselung weg, ohne dass ein neues Passwort kommt, wird es verworfen.
+#[tokio::test]
+async fn mailserver_passwort_gilt_nur_fuer_das_eingegebene_ziel() {
+    let st = store::testdb::fresh().await;
+    let s = test_schluessel();
+    let basis = || {
+        let mut e = test_eingabe("Post", "smtp.example.test", 587, "a@example.test");
+        e.tls = "required".into();
+        e.benutzer = "konto@example.test".into();
+        e.passwort = Some("kennwort-123".into());
+        e
+    };
+    let id = st
+        .mailserver_anlegen(1, &basis(), &s, Utc::now())
+        .await
+        .unwrap();
+    let gespeichert = |st: &Store| {
+        let st = st.clone();
+        async move { st.mailserver(id).await.unwrap().passwort }
+    };
+    let urspruenglich = gespeichert(&st).await.expect("Passwort gespeichert");
+
+    // Bleibt: nur Bezeichnung, Absender und Grenzen ändern sich; leeres Passwortfeld.
+    let mut e = basis();
+    e.passwort = Some(String::new());
+    e.bezeichnung = "Post neu".into();
+    e.pro_tag = 7;
+    st.mailserver_aendern(id, &e, &s, Utc::now()).await.unwrap();
+    assert_eq!(
+        gespeichert(&st).await.as_deref(),
+        Some(urspruenglich.as_str())
+    );
+
+    // Entfällt: anderer Server, anderer Port, anderer Benutzer, Verschlüsselung aus – je ohne neues Passwort.
+    type Aender = fn(&mut newsletter::mailserver::Eingabe);
+    let faelle: [(&str, Aender); 4] = [
+        ("Server", |e| e.host = "fremd.example.test".into()),
+        ("Port", |e| e.port = 2525),
+        ("Benutzer", |e| e.benutzer = "anderes@example.test".into()),
+        ("Verschlüsselung", |e| {
+            e.tls = "none".into();
+            e.benutzer = String::new();
+        }),
+    ];
+    for (was, f) in faelle {
+        let id2 = st
+            .mailserver_anlegen(1, &basis(), &s, Utc::now())
+            .await
+            .unwrap();
+        let mut e = basis();
+        e.passwort = Some(String::new());
+        f(&mut e);
+        st.mailserver_aendern(id2, &e, &s, Utc::now())
+            .await
+            .unwrap();
+        let m = st.mailserver(id2).await.unwrap();
+        assert!(m.passwort.is_none(), "{was}: Passwort blieb stehen");
+        if !m.benutzer.is_empty() {
+            assert!(m.passwort_fehlt(), "{was}: Status müsste „fehlt“ sein");
+        }
+    }
+
+    // Neues Passwort zusammen mit dem neuen Ziel gilt.
+    let mut e = basis();
+    e.host = "neu.example.test".into();
+    e.passwort = Some("neues-kennwort".into());
+    st.mailserver_aendern(id, &e, &s, Utc::now()).await.unwrap();
+    let m = st.mailserver(id).await.unwrap();
+    assert_eq!(
+        s.entschluesseln(m.passwort.as_deref().unwrap()).unwrap(),
+        "neues-kennwort"
+    );
+
+    // Benutzer entfernen löscht das Passwort.
+    let mut e = basis();
+    e.host = "neu.example.test".into();
+    e.benutzer = String::new();
+    e.tls = "none".into();
+    st.mailserver_aendern(id, &e, &s, Utc::now()).await.unwrap();
+    assert!(gespeichert(&st).await.is_none());
+}
+
+#[tokio::test]
+async fn vorschau_gehoert_dem_kunden_mit_dessen_absender_und_link() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let m2 = e.kunde(&chef, "Beispielverein").await;
+    let zwei = chef.bei(m2);
+    e.mailserver(&zwei, "verein@example.test", "Beispielverein")
+        .await;
+    let v1 = e
+        .post(
+            Some(&chef),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Nur Praxis", "text": "Hallo", "html": "<p>Nur Praxis</p>"}),
+        )
+        .await
+        .ok()["id"]
+        .clone();
+    let v2 = e
+        .post(
+            Some(&zwei),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Nur Verein", "text": "Hallo", "html": "<p>Nur Verein</p>"}),
+        )
+        .await
+        .ok()["id"]
+        .clone();
+    // Der andere Kunde ist für die Vorschau nicht da.
+    let r = e
+        .post(
+            Some(&zwei),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": v1}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert!(!r.body.contains("Nur Praxis"));
+    // Eigener Newsletter: Absender und Abmelde-Link des Kunden, Platzhalter statt echtem Token.
+    let v = e
+        .post(
+            Some(&zwei),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": v2}),
+        )
+        .await
+        .ok();
+    assert!(
+        v["absender"]
+            .as_str()
+            .unwrap()
+            .contains("verein@example.test")
+    );
+    let seite = e.get(Some(&zwei), v["url"].as_str().unwrap()).await;
+    assert_eq!(seite.status, StatusCode::OK);
+    assert!(
+        seite.body.contains(&format!(
+            "{PUBLIC}/k/beispielverein/abmelden?token=vorschau"
+        )),
+        "{}",
+        seite.body
+    );
+    assert!(seite.body.contains("Nur Verein"));
+    // Der Link gehört der anfragenden Person, nicht dem Kunden: eine zweite Person bekommt nichts.
+    let (id, _) = benutzer::anlegen(
+        &e.st,
+        "zweite@example.test",
+        "Zweite",
+        &["Verwaltung"],
+        None,
+        benutzer::link_ttl(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let zweite = e.sitzung(id).await;
+    assert_eq!(
+        e.get(Some(&zweite), v["url"].as_str().unwrap())
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
 }

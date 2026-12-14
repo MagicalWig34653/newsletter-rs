@@ -146,7 +146,8 @@ impl Env {
             .uri(uri)
             .header("host", "news.example.test")
             .header("cookie", format!("nl_verwaltung={}", w.token))
-            .header("x-csrf-token", &w.csrf);
+            .header("x-csrf-token", &w.csrf)
+            .header("x-mail-bestaetigt", "ja");
         let inhalt = match body {
             Some(v) => {
                 b = b

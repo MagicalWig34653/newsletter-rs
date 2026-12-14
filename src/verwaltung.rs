@@ -5,6 +5,7 @@
 //! Ursprung kommen und das CSRF-Token der Sitzung im Kopf `X-CSRF-Token` tragen.
 
 use crate::benutzer::{self, Sitzung};
+use crate::mailfrage::MailFrage;
 use crate::mailserver::MANDANT;
 use crate::mandanten;
 use crate::rechte::Umfang;
@@ -22,8 +23,9 @@ use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::Row;
+use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 
 const COOKIE: &str = "nl_verwaltung";
 /// Größe eines Imports (Mailchimp-Exporte als Text).
@@ -111,6 +113,8 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/versaende/{id}",
             get(versand_einzeln).post(versand_aendern),
         )
+        .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
+        .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
         .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
         .route(
             "/verwaltung/api/versaende/{id}/freigeben",
@@ -357,6 +361,20 @@ macro_rules! bestaetigt {
             ),
         ) {
             return r;
+        }
+    };
+}
+
+/// Rückfrage vor einer Mail (`428`, solange die Kopfzeile fehlt); liefert den Halter gegen Doppelklicks, den
+/// die Aktion nach dem Erfolg mit `.fertig()` behält.
+macro_rules! mail_frage {
+    ($a:expr, $s:expr, $h:expr, $aktion:literal, $ziel:expr, $frage:expr) => {
+        match $a
+            .mail_klicks
+            .pruefen(&$h, $s.benutzer.id, $s.mandant, $aktion, &$ziel, || $frage)
+        {
+            Ok(k) => k,
+            Err(r) => return r,
         }
     };
 }
@@ -715,23 +733,32 @@ enum LinkArt {
     Wiederherstellung,
 }
 
+/// Betreff einer Link-Mail; auch die Rückfrage vor dem Senden nennt ihn.
+fn link_betreff(sender: &str, art: LinkArt) -> String {
+    match art {
+        LinkArt::Einladung => zugang_betreff(sender),
+        LinkArt::Erneut => format!("Neuer Passkey für die Newsletter-Verwaltung von {sender}"),
+        LinkArt::Wiederherstellung => {
+            format!("Passkey für die Newsletter-Verwaltung von {sender}")
+        }
+    }
+}
+
 fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> crate::mailer::Mail {
-    let (betreff, einleitung, dauer) = match art {
+    let betreff = link_betreff(sender, art);
+    let (einleitung, dauer) = match art {
         LinkArt::Einladung => (
-            format!("Ihr Zugang zur Newsletter-Verwaltung von {sender}"),
             "für Sie wurde ein Zugang zur Newsletter-Verwaltung angelegt. Angemeldet wird mit einem Passkey \
              (Fingerabdruck, Gesichtserkennung oder Geräte-PIN), ein Passwort brauchen Sie nicht. \
              Über diesen Link richten Sie Ihren Passkey ein:",
             "48 Stunden",
         ),
         LinkArt::Erneut => (
-            format!("Neuer Passkey für die Newsletter-Verwaltung von {sender}"),
             "die Verwaltung hat Ihnen einen neuen Link geschickt. Über ihn richten Sie auf Ihrem Gerät einen \
              Passkey ein:",
             "48 Stunden",
         ),
         LinkArt::Wiederherstellung => (
-            format!("Passkey für die Newsletter-Verwaltung von {sender}"),
             "Sie (oder jemand mit Ihrer Adresse) möchten einen neuen Passkey für die Newsletter-Verwaltung \
              einrichten. Über diesen Link geht das:",
             "60 Minuten",
@@ -1031,10 +1058,38 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             "Bitte eine gültige E-Mail-Adresse eingeben.",
         );
     };
+    // Die eigene Adresse: keine Mail, also auch keine Rückfrage.
+    if crate::store::norm_key(&email) == crate::store::norm_key(&s.benutzer.email) {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Das ist schon Ihre Adresse.",
+        );
+    }
     let now = (a.o.clock)();
     let Some(ms) = konto_mailserver(&a, s.benutzer.id).await else {
         return kein_mailserver();
     };
+    let klick = mail_frage!(
+        a,
+        s,
+        h,
+        "anmelde-adresse",
+        email,
+        MailFrage {
+            was: "Bestätigungs-Mail",
+            inhalt: "Ein Link, mit dem Sie bestätigen, dass die neue Adresse künftig zur Anmeldung gilt."
+                .into(),
+            an: email.clone(),
+            betreff: anmeldeadresse_betreff(&ms.absender_name),
+            absender: MailFrage::absender_von(&ms),
+            gueltig: Some("60 Minuten".into()),
+            hinweis: Some(format!(
+                "Bis Sie den Link anklicken, gilt weiter {}. Danach geht ein Hinweis an diese bisherige Adresse.",
+                s.benutzer.email
+            )),
+            knopf: "Bestätigungs-Mail senden",
+        }
+    );
     if !a.allow_n(
         &format!("anmeldeadresse:{}", s.benutzer.id),
         5,
@@ -1052,7 +1107,7 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             let (name, sender) = (&s.benutzer.name, ms.absender_name.clone());
             let mail = crate::mailer::Mail {
                 to: email,
-                subject: format!("Bitte bestätigen: Ihre neue Anmelde-Adresse ({sender})"),
+                subject: anmeldeadresse_betreff(&sender),
                 body: format!(
                     "Guten Tag {name},\n\nfür Ihren Zugang zur Newsletter-Verwaltung soll künftig diese \
                      Adresse gelten. Bitte bestätigen Sie das über diesen Link:\n{link}\n\n\
@@ -1063,6 +1118,7 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 headers: vec![],
                 html: None,
             };
+            klick.fertig();
             a.outbox.send("Mail zur neuen Anmelde-Adresse", ms, mail);
         }
         Ok(None) => {}
@@ -1070,6 +1126,10 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Err(e) => return store_fehler("Anmelde-Adresse vormerken", e),
     }
     ok(json!({"ergebnis": "gesendet"}))
+}
+
+fn anmeldeadresse_betreff(sender: &str) -> String {
+    format!("Bitte bestätigen: Ihre neue Anmelde-Adresse ({sender})")
 }
 
 /// Zeigt, welche Adresse der Link bestätigt (ändert nichts: Mail-Scanner öffnen Links).
@@ -1286,6 +1346,20 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
         }
         None => Value::Null,
     };
+    // Jeder Newsletter, der auf eine Freigabe oder ein Passwort wartet, nicht nur der zuletzt freigegebene.
+    let wartende: Vec<(u64, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT k.id, k.subject, MIN(d.last_error) FROM deliveries d JOIN campaigns k ON k.id = d.campaign_id \
+         WHERE k.mandant_id = ? AND k.status IN ('approved', 'sending') AND d.status = 'pending' \
+         AND d.last_error LIKE 'Wartet: %' AND {} GROUP BY k.id, k.subject ORDER BY k.id",
+        umfang.versaende("k")
+    )))
+    .bind(st.mandant())
+    .fetch_all(st.pool())
+    .await?;
+    for (vid, betreff, roh) in wartende {
+        let grund = versand::wartegrund(&roh);
+        warnungen.push(json!({"art": "wartet", "text": format!("Der Versand „{betreff}“ wartet. {grund} Danach läuft er von selbst weiter."), "versand": vid}));
+    }
     let zaehler = st.send_counts_je_mailserver((a.o.clock)()).await?;
     let server = st.mailserver_liste(st.mandant()).await?;
     if server.is_empty() {
@@ -1714,6 +1788,43 @@ async fn empfaenger_anlegen(
         Ok(k) => k,
         Err(e) => return failure("Kunde lesen", e),
     };
+    // Keine Mail, also keine Rückfrage: schon bestätigt (`signup` ändert nichts) oder die letzte Bestätigungs-Mail
+    // ist noch keine 15 Minuten her bzw. die Tageshöchstzahl erreicht (`signup` schickt dann nichts).
+    let vorhanden = match st.contact_by_email(&email).await {
+        Ok(c) => Some((c.id, c.status)),
+        Err(StoreError::NotFound) => None,
+        Err(e) => return store_fehler("Empfänger lesen", e),
+    };
+    let mut grund = None;
+    if let Some((id, status)) = &vorhanden {
+        if status == crate::store::STATUS_SUBSCRIBED {
+            grund = Some("angemeldet");
+        } else {
+            match st.bestaetigung_gesperrt(*id, now).await {
+                Ok(true) => grund = Some("sperrfrist"),
+                Ok(false) => {}
+                Err(e) => return failure("Empfänger lesen", e),
+            }
+        }
+    }
+    let klick = if grund.is_some() {
+        None
+    } else {
+        Some(mail_frage!(
+            a,
+            s,
+            h,
+            "empfaenger",
+            email,
+            bestaetigung_frage(
+                &ms,
+                &email,
+                &BestFall::Anmeldung {
+                    vorhanden: vorhanden.map(|v| v.1)
+                }
+            )
+        ))
+    };
     let token = match st.signup(&input).await {
         Ok(t) => t,
         Err(e) => return failure("Empfänger anlegen", e),
@@ -1725,6 +1836,9 @@ async fn empfaenger_anlegen(
             &stored,
             &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
         );
+        if let Some(k) = klick {
+            k.fertig();
+        }
         a.outbox.send("Bestätigungs-Mail", ms, mail);
     }
     let id = match st.contact_by_email(&email).await {
@@ -1732,7 +1846,59 @@ async fn empfaenger_anlegen(
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
     log(&a, &s, "kontakt.anlegen", ("contact", Some(id)), "").await;
-    ok(json!({"id": id, "bestaetigung_gesendet": gesendet}))
+    ok(
+        json!({"id": id, "bestaetigung_gesendet": gesendet, "grund": if gesendet { None } else { grund }}),
+    )
+}
+
+/// Der Fall hinter der Bestätigungs-Mail an einen Empfänger; er bestimmt den Hinweistext der Rückfrage.
+enum BestFall {
+    /// Empfänger hinzufügen: neu (`None`) oder schon in der Liste mit diesem Status (wartend, abgemeldet, bereinigt).
+    Anmeldung { vorhanden: Option<String> },
+    /// Nie bestätigte Adresse wird sofort durch die neue ersetzt.
+    Ersetzen { alt: String },
+    /// Angemeldeter Empfänger: die alte Adresse gilt bis zur Bestätigung weiter.
+    Wechsel { alt: String },
+}
+
+/// Rückfrage vor der Bestätigungs-Mail an einen Empfänger (neue Adresse oder neue Anmeldung).
+fn bestaetigung_frage(ms: &crate::mailserver::Mailserver, an: &str, fall: &BestFall) -> MailFrage {
+    let hinweis = match fall {
+        BestFall::Anmeldung { vorhanden: None } => {
+            "Newsletter gehen erst nach der Bestätigung an die Adresse.".to_string()
+        }
+        BestFall::Anmeldung {
+            vorhanden: Some(status),
+        } => match status.as_str() {
+            crate::store::STATUS_UNSUBSCRIBED => "Diese Adresse hat sich abgemeldet. Die Bestätigungs-Mail lädt \
+                 sie ein, sich wieder anzumelden. Bis sie bestätigt, bekommt sie keinen Newsletter."
+                .to_string(),
+            crate::store::STATUS_CLEANED => "Mails an diese Adresse sind früher nicht angekommen, sie wurde \
+                 bereinigt. Die Bestätigungs-Mail versucht es noch einmal. Newsletter gehen erst nach der \
+                 Bestätigung an sie."
+                .to_string(),
+            _ => "Die Adresse steht schon in der Liste, ist aber noch nicht bestätigt. Newsletter gehen erst nach \
+                 der Bestätigung an sie."
+                .to_string(),
+        },
+        BestFall::Ersetzen { alt } => format!(
+            "{alt} wurde nie bestätigt und wird sofort ersetzt. Newsletter gehen erst nach der Bestätigung an \
+             die neue Adresse."
+        ),
+        BestFall::Wechsel { alt } => format!(
+            "Bis zur Bestätigung geht der Newsletter weiter an {alt}."
+        ),
+    };
+    MailFrage {
+        was: "Bestätigungs-Mail",
+        inhalt: "Ein Link, mit dem die Adresse die Anmeldung zum Newsletter bestätigt.".into(),
+        an: an.to_string(),
+        betreff: crate::mailer::confirm_mail(&ms.absender_name, an, "").subject,
+        absender: MailFrage::absender_von(ms),
+        gueltig: Some("7 Tage".into()),
+        hinweis: Some(hinweis),
+        knopf: "Bestätigungs-Mail senden",
+    }
 }
 
 /// Der Newsletter, für den die Person etwas anlegt oder importiert: der gewünschte, sonst der Standard oder der
@@ -1780,6 +1946,27 @@ async fn empfaenger_adresse(
         return keine_adresse();
     };
     let ms = standard_ms!(a, s.mandant);
+    // Verwerfen und abgelehnte Adressen schicken keine Mail: keine Rückfrage, der Server antwortet gleich.
+    let fall = match a.o.store.fuer(s.mandant).adresse_fall(id, &email).await {
+        Ok(f) => f,
+        Err(e) => return store_fehler("Adresse ändern", e),
+    };
+    let best = match fall {
+        crate::store::AdressFall::Verwerfen | crate::store::AdressFall::Abgelehnt => None,
+        crate::store::AdressFall::Ersetzen { alt } => Some(BestFall::Ersetzen { alt }),
+        crate::store::AdressFall::Wechsel { alt } => Some(BestFall::Wechsel { alt }),
+    };
+    let klick = match best {
+        Some(b) => Some(mail_frage!(
+            a,
+            s,
+            h,
+            "empfaenger-adresse",
+            format!("{id}:{email}"),
+            bestaetigung_frage(&ms, &email, &b)
+        )),
+        None => None,
+    };
     let token = match a
         .o
         .store
@@ -1809,6 +1996,9 @@ async fn empfaenger_adresse(
         &email,
         &links::confirm_link(&a.o.public_url, &token),
     );
+    if let Some(k) = klick {
+        k.fertig();
+    }
     a.outbox.send("Bestätigungs-Mail", ms, mail);
     log(&a, &s, "kontakt.aendern", ("contact", Some(id)), "").await;
     ok(json!({"ergebnis": "bestaetigung_gesendet", "email": email}))
@@ -1930,10 +2120,213 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         .collect();
     ok(json!({
         "versand": v,
-        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl},
+        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl, "wartet": bericht.wartet},
         "hinweis": versand::hinweis_adressen(&bericht.failed),
         "empfaenger_bei_freigabe": empfaenger,
     }))
+}
+
+// ---------------------------------------------------------------- HTML-Vorschau der Mail
+
+/// Eine fertig gebaute Vorschau, nur für die Person, die sie angefordert hat, und nur kurz.
+struct Vorschau {
+    benutzer: (usize, u64),
+    bis: DateTime<Utc>,
+    /// Laufende Nummer der letzten Anforderung; danach wird verdrängt (die Uhr ist in Tests eingefroren).
+    zuletzt: u64,
+    html: String,
+}
+
+/// Vorschauen im Speicher (nichts davon landet in der Datenbank). Die Seite lädt sie als eigenes Dokument
+/// in einen `iframe`: nur so gilt dafür die eigene Richtlinie und nicht die der Oberfläche.
+static VORSCHAUEN: LazyLock<Mutex<HashMap<String, Vorschau>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Wem eine Vorschau gehört: die Person, in dieser Instanz (der Speicher ist für das ganze Programm da; Tests
+/// starten mehrere Instanzen mit je eigener Datenbank und gleichen Nummern).
+fn vorschau_besitzer(a: &Arc<App>, benutzer: u64) -> (usize, u64) {
+    (Arc::as_ptr(a) as usize, benutzer)
+}
+static VORSCHAU_FOLGE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const VORSCHAU_MINUTEN: i64 = 60;
+/// Je Person so viele gleichzeitig; ein weiterer Stand verdrängt den ältesten derselben Person.
+const VORSCHAU_JE_PERSON: usize = 12;
+/// Insgesamt; darüber verdrängt der jüngste Stand den ältesten, statt jemanden abzuweisen.
+const VORSCHAU_MAX: usize = 2000;
+
+/// Richtlinie der Vorschau-Seite: kein Skript, keine Formulare, keine Rahmen; Stile im Dokument und Bilder
+/// nur über https (so wie der Versand sie zulässt); `sandbox` gilt auch, wenn jemand die Adresse direkt öffnet.
+const VORSCHAU_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src https:; font-src https:; \
+                            form-action 'none'; base-uri 'self'; frame-ancestors 'self'; sandbox";
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct VorschauEingabe {
+    /// Gespeicherter Newsletter; ohne Angabe ein neuer Entwurf.
+    id: Option<u64>,
+    betreff: String,
+    text: String,
+    /// `None` = Stand aus der Datenbank, leer = ohne HTML-Fassung.
+    html: Option<String>,
+}
+
+async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("versand.lesen"));
+    let b: VorschauEingabe = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let jetzt = (a.o.clock)();
+    let mut c = match b.id {
+        Some(id) => {
+            if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+                return r;
+            }
+            match st.campaign(id).await {
+                Ok(c) => c,
+                Err(e) => return store_fehler("Versand lesen", e),
+            }
+        }
+        None => versand::Campaign {
+            id: 0,
+            mandant_id: s.mandant,
+            subject: String::new(),
+            body_text: String::new(),
+            body_html: None,
+            status: "draft".into(),
+            created_at: jetzt.naive_utc(),
+            approved_at: None,
+            finished_at: None,
+            mailserver_id: None,
+        },
+    };
+    // Im Entwurf zählt der aktuelle, auch ungespeicherte Stand; danach nur das, was verschickt wird.
+    if c.status == "draft" {
+        if !b.betreff.trim().is_empty() || b.id.is_none() {
+            c.subject = b.betreff.clone();
+        }
+        if !b.text.trim().is_empty() || b.id.is_none() {
+            c.body_text = b.text.clone();
+        }
+        if let Some(html) = &b.html {
+            c.body_html = Some(html.clone()).filter(|h| !h.trim().is_empty());
+        }
+    }
+    if c.subject.trim().is_empty() {
+        c.subject = "(ohne Betreff)".into();
+    }
+    let basis = match st.kunde().await {
+        Ok(k) => k.basis(&a.o.versand.public_url),
+        Err(e) => return store_fehler("Kunde lesen", e),
+    };
+    let ms = match st.mailserver_fuer(c.mailserver_id).await {
+        Ok(m) => m,
+        Err(e) => return store_fehler("Mailserver lesen", e),
+    };
+    let name = match &ms {
+        Some(m) => m.absender_name.clone(),
+        None => match st.kunde().await {
+            Ok(k) => k.name,
+            Err(e) => return store_fehler("Kunde lesen", e),
+        },
+    };
+    let mail = versand::vorschau_mail(&name, &c, &basis);
+    let url = match mail.html.as_deref() {
+        Some(html) => {
+            let html = versand::vorschau_html(html);
+            let bis = jetzt + chrono::Duration::minutes(VORSCHAU_MINUTEN);
+            let folge = VORSCHAU_FOLGE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let mut v = VORSCHAUEN.lock().expect("Sperre");
+            v.retain(|_, e| e.bis > jetzt);
+            // Derselbe Inhalt derselben Person (etwa bei jeder Fortschrittsabfrage): dieselbe Adresse, nur
+            // länger gültig. So lädt der Rahmen nicht neu und es entsteht nichts Zusätzliches.
+            let vorhanden = v
+                .iter_mut()
+                .find(|(_, e)| e.benutzer == vorschau_besitzer(&a, s.benutzer.id) && e.html == html)
+                .map(|(t, e)| {
+                    e.bis = bis;
+                    e.zuletzt = folge;
+                    t.clone()
+                });
+            let token = match vorhanden {
+                Some(t) => t,
+                None => {
+                    // Platz schaffen: eigene älteste zuerst, insgesamt die älteste überhaupt.
+                    let eigene = |v: &HashMap<String, Vorschau>| {
+                        v.values()
+                            .filter(|e| e.benutzer == vorschau_besitzer(&a, s.benutzer.id))
+                            .count()
+                    };
+                    while eigene(&v) >= VORSCHAU_JE_PERSON {
+                        let aelteste = v
+                            .iter()
+                            .filter(|(_, e)| e.benutzer == vorschau_besitzer(&a, s.benutzer.id))
+                            .min_by_key(|(_, e)| e.zuletzt)
+                            .map(|(t, _)| t.clone());
+                        match aelteste {
+                            Some(t) => v.remove(&t),
+                            None => break,
+                        };
+                    }
+                    while v.len() >= VORSCHAU_MAX {
+                        let aelteste = v
+                            .iter()
+                            .min_by_key(|(_, e)| e.zuletzt)
+                            .map(|(t, _)| t.clone());
+                        match aelteste {
+                            Some(t) => v.remove(&t),
+                            None => break,
+                        };
+                    }
+                    let t = links::new_token();
+                    v.insert(
+                        t.clone(),
+                        Vorschau {
+                            benutzer: vorschau_besitzer(&a, s.benutzer.id),
+                            bis,
+                            zuletzt: folge,
+                            html,
+                        },
+                    );
+                    t
+                }
+            };
+            Some(format!("/verwaltung/vorschau/{token}"))
+        }
+        None => None,
+    };
+    ok(json!({
+        "betreff": mail.subject,
+        "absender": ms.map(|m| format!("{} <{}>", m.absender_name, m.absender_adresse)),
+        "text": mail.body,
+        "hat_html": url.is_some(),
+        "url": url,
+    }))
+}
+
+/// Das Mail-HTML als eigenes Dokument für den `iframe`; nur für die Person, die es angefordert hat.
+async fn vorschau_seite(State(a): St, h: HeaderMap, Path(token): Path<String>) -> Response {
+    let jetzt = (a.o.clock)();
+    let s = match benutzer::sitzung(&a.o.store, &cookie_token(&h), jetzt).await {
+        Ok(Some(s)) => s,
+        Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
+        Err(e) => return failure("Sitzung lesen", e),
+    };
+    let html = {
+        let mut v = VORSCHAUEN.lock().expect("Sperre");
+        v.retain(|_, e| e.bis > jetzt);
+        v.get(&token)
+            .filter(|e| e.benutzer == vorschau_besitzer(&a, s.benutzer.id))
+            .map(|e| e.html.clone())
+    };
+    let Some(html) = html else {
+        return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
+    };
+    let mut r = Html(html).into_response();
+    let k = r.headers_mut();
+    k.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(VORSCHAU_CSP),
+    );
+    k.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
 }
 
 #[derive(Deserialize, Default)]
@@ -2022,8 +2415,39 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
     // Test-Mails gehen nur an die eigene Adresse; eine Angabe im Körper wird nicht beachtet.
     let an = s.benutzer.email.clone();
     let st = a.o.store.fuer(s.mandant);
+    // Rückfrage nur, wo wirklich eine Mail rausgeht; sonst nennt `send_test` den Grund (Freigabe, Mailserver).
+    let mut klick = None;
+    if let Ok(c) = st.campaign(id).await
+        && c.status == "draft"
+        && let Ok(Some(ms)) = st.mailserver_fuer(c.mailserver_id).await
+    {
+        klick = Some(mail_frage!(
+            a,
+            s,
+            h,
+            "versand-test",
+            id.to_string(),
+            MailFrage {
+                was: "Test-Mail",
+                inhalt: "Der Entwurf zur Ansicht, mit dem Code für die Freigabe. Sie geht nur an Sie.".into(),
+                an: an.clone(),
+                betreff: format!("[Test] {}", c.subject),
+                absender: MailFrage::absender_von(&ms),
+                gueltig: None,
+                hinweis: Some(
+                    "Nichts geht an Empfänger. Erst die Freigabe mit dem Code aus dieser Mail schickt den \
+                     Newsletter."
+                        .into(),
+                ),
+                knopf: "Test-Mail senden",
+            }
+        ));
+    }
     match versand::send_test(&st, a.o.mailer.as_ref(), &a.o.versand, id, &an).await {
         Ok((_, empfaenger)) => {
+            if let Some(k) = klick {
+                k.fertig();
+            }
             log(&a, &s, "versand.test", ("campaign", Some(id)), "").await;
             ok(json!({"an": an, "empfaenger_bei_freigabe": empfaenger}))
         }
@@ -2267,12 +2691,12 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
     bestaetigt!(a, s, "Sie laden eine Person ein.");
     let b: NeuerBenutzer = koerper!(body);
-    if crate::web::normalize_email(b.email.trim()).is_none() {
+    let Some(adresse) = crate::web::normalize_email(b.email.trim()) else {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": "Bitte eine gültige E-Mail-Adresse eingeben.", "feld": "email"}),
         );
-    }
+    };
     if b.name.trim().is_empty() {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -2282,6 +2706,53 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
     let ms = standard_ms!(a, s.mandant);
     let st = a.o.store.fuer(s.mandant);
+    // Gehört die Adresse schon zu diesem Kunden, ist sie gesperrt oder darf das fremde Konto nicht verbunden werden,
+    // geht keine Mail raus: keine Rückfrage, `anlegen` meldet gleich den Grund (wie nach dem „Ja“ bisher).
+    let fall = match benutzer::einladung_fall(&st, &adresse, s.benutzer.superadmin).await {
+        Ok(f) => f,
+        Err(e) => return failure("Benutzer lesen", e),
+    };
+    let klick = match fall {
+        benutzer::Einladung::Abgelehnt => None,
+        benutzer::Einladung::Verbinden => Some(mail_frage!(
+            a,
+            s,
+            h,
+            "einladen",
+            adresse,
+            MailFrage {
+                was: "Einladung",
+                inhalt: "Ein Hinweis, dass die Person jetzt auch hier Zugang hat.".into(),
+                an: adresse.clone(),
+                betreff: zugang_betreff(&ms.absender_name),
+                absender: MailFrage::absender_von(&ms),
+                gueltig: None,
+                hinweis: Some(
+                    "Die Adresse hat schon ein Konto bei einem anderen Kunden. Es geht nur ein Hinweis auf den \
+                     weiteren Zugang raus, kein neuer Link; angemeldet wird wie bisher."
+                        .into(),
+                ),
+                knopf: "Einladen und E-Mail senden",
+            }
+        )),
+        benutzer::Einladung::Neu => Some(mail_frage!(
+            a,
+            s,
+            h,
+            "einladen",
+            adresse,
+            MailFrage {
+                was: "Einladung",
+                inhalt: "Ein Link, über den die Person ihren Passkey einrichtet.".into(),
+                an: adresse.clone(),
+                betreff: zugang_betreff(&ms.absender_name),
+                absender: MailFrage::absender_von(&ms),
+                gueltig: Some(stunden_text(benutzer::einladung_ttl())),
+                hinweis: None,
+                knopf: "Einladen und E-Mail senden",
+            }
+        )),
+    };
     match benutzer::anlegen(
         &st,
         &b.email,
@@ -2307,6 +2778,9 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 // Das Konto gibt es schon: kein neuer Link, nur der Hinweis auf den weiteren Zugang.
                 None => zugang_mail(&ms.absender_name, &to, &a.o.public_url),
             };
+            if let Some(k) = klick {
+                k.fertig();
+            }
             a.outbox.send("Einladung", ms, mail);
             ok(json!({"id": id, "vorhanden": vorhanden}))
         }
@@ -2314,10 +2788,23 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     }
 }
 
+fn zugang_betreff(sender: &str) -> String {
+    format!("Ihr Zugang zur Newsletter-Verwaltung von {sender}")
+}
+
+/// „48 Stunden“ bzw. „60 Minuten“ für die Rückfrage vor der Mail.
+fn stunden_text(d: chrono::Duration) -> String {
+    if d.num_minutes() % 60 == 0 && d.num_hours() > 1 {
+        format!("{} Stunden", d.num_hours())
+    } else {
+        format!("{} Minuten", d.num_minutes())
+    }
+}
+
 fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::mailer::Mail {
     crate::mailer::Mail {
         to: to.to_string(),
-        subject: format!("Ihr Zugang zur Newsletter-Verwaltung von {sender}"),
+        subject: zugang_betreff(sender),
         body: format!(
             "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {sender}. Sie melden sich wie gewohnt mit \
              Ihrem Passkey an und wählen oben den Kunden:\n{public_url}/verwaltung\n\n\
@@ -2334,20 +2821,50 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
     bestaetigt!(a, s, "Sie schicken jemandem einen neuen Anmelde-Link.");
     let now = (a.o.clock)();
+    let st = a.o.store.fuer(s.mandant);
+    // Nur Personen dieses Kunden; sonst wie bisher „nicht gefunden“ (in `link_neu`).
+    let person = match benutzer::liste(&st).await {
+        Ok(l) => l.into_iter().find(|b| b.id == id),
+        Err(e) => return failure("Benutzer lesen", e),
+    };
+    let Some(ms) = konto_mailserver(&a, id).await else {
+        return kein_mailserver();
+    };
+    let klick = match &person {
+        Some(p) => Some(mail_frage!(
+            a,
+            s,
+            h,
+            "link",
+            id.to_string(),
+            MailFrage {
+                was: "Einrichtungslink",
+                inhalt: "Ein neuer Link, über den die Person einen Passkey einrichtet \
+                         (Einladung abgelaufen oder Gerät verloren)."
+                    .into(),
+                an: p.email.clone(),
+                betreff: link_betreff(&ms.absender_name, LinkArt::Erneut),
+                absender: MailFrage::absender_von(&ms),
+                gueltig: Some(stunden_text(benutzer::einladung_ttl())),
+                hinweis: None,
+                knopf: "Link schicken",
+            }
+        )),
+        None => None,
+    };
     if !a.allow_mail(now) {
         return fehler(
             StatusCode::TOO_MANY_REQUESTS,
             "Gerade gehen zu viele Mails hinaus. Bitte später noch einmal versuchen.",
         );
     }
-    let Some(ms) = konto_mailserver(&a, id).await else {
-        return kein_mailserver();
-    };
-    let st = a.o.store.fuer(s.mandant);
     match benutzer::link_neu(&st, id, Some(s.benutzer.id), now).await {
         Ok((u, token)) => {
             let link = links::einrichten_link(&a.o.public_url, &token);
             let mail = link_mail(&ms.absender_name, &u.email, &link, LinkArt::Erneut);
+            if let Some(k) = klick {
+                k.fertig();
+            }
             a.outbox.send("Einrichtungslink", ms, mail);
             ok(json!({"ergebnis": "gesendet"}))
         }
@@ -2678,6 +3195,7 @@ fn installation_antwort(a: &App) -> Value {
         "assistent_adresse": format!("{}/mcp", a.o.public_url),
         "foto_quellen": i.foto_quellen().join(", "),
         "proxys": i.proxys_zusatz_text(),
+        "interne_mailserver": i.interne_ziele_freigegeben(),
         "adresse": a.o.public_url,
     })
 }
@@ -2724,7 +3242,13 @@ async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Resp
         )
         .await
     {
-        Ok(()) => ok(installation_antwort(&a)),
+        Ok(()) => {
+            // Nach der Freigabe eines Mailservers im eigenen Netz laufen wartende Versände sofort weiter.
+            if let Err(e) = a.o.store.wartende_aller_wecken(now).await {
+                tracing::warn!("Wartende Versände wecken: {e}");
+            }
+            ok(installation_antwort(&a))
+        }
         Err(e) => fehler(StatusCode::BAD_REQUEST, &e),
     }
 }
@@ -2796,6 +3320,9 @@ async fn mailserver_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     bestaetigt!(a, s, "Sie legen einen Mailserver an.");
     let b: crate::mailserver::Eingabe = koerper!(body);
+    if let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
+        return mailserver_fehler("Mailserver anlegen", e);
+    }
     match a
         .o
         .store
@@ -2819,6 +3346,15 @@ async fn mailserver_aendern(
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     bestaetigt!(a, s, "Sie ändern die Zugangsdaten eines Mailservers.");
     let b: crate::mailserver::Eingabe = koerper!(body);
+    // Ein schon gespeichertes Ziel bleibt bearbeitbar (Bezeichnung, Absender, Grenzen), solange Server und Port
+    // bleiben; ein anderes Ziel wird geprüft.
+    let unveraendert = match a.o.store.fuer(s.mandant).mailserver(id).await {
+        Ok(alt) => alt.host.eq_ignore_ascii_case(b.host.trim()) && u32::from(alt.port) == b.port,
+        Err(e) => return mailserver_fehler("Mailserver ändern", e),
+    };
+    if !unveraendert && let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
+        return mailserver_fehler("Mailserver ändern", e);
+    }
     match a
         .o
         .store
@@ -2828,6 +3364,15 @@ async fn mailserver_aendern(
     {
         Ok(()) => {
             log(&a, &s, "mailserver.aendern", ("mailserver", Some(id)), "").await;
+            // Ein neu eingetragenes Passwort bringt einen wartenden Versand sofort weiter.
+            if let Err(e) =
+                a.o.store
+                    .fuer(s.mandant)
+                    .wartende_wecken((a.o.clock)())
+                    .await
+            {
+                tracing::warn!("Wartende Versände wecken: {e}");
+            }
             ok(json!({"ergebnis": "gespeichert"}))
         }
         Err(e) => mailserver_fehler("Mailserver ändern", e),
@@ -2880,6 +3425,28 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         Err(e) => return store_fehler("Mailserver lesen", e),
     };
     let an = s.benutzer.email.clone();
+    let klick = mail_frage!(
+        a,
+        s,
+        h,
+        "mailserver-test",
+        // Ein geänderter Zielort ist eine neue Probe, kein Doppelklick.
+        format!("{id}:{}:{}", m.host, m.port),
+        MailFrage {
+            was: "Test-Mail",
+            inhalt: "Eine Probe, ob dieser Mailserver Mails annimmt. Sie geht nur an Sie.".into(),
+            an: an.clone(),
+            betreff: crate::mailserver::test_mail(&m, &an).subject,
+            absender: MailFrage::absender_von(&m),
+            gueltig: None,
+            hinweis: None,
+            knopf: "Test-Mail senden",
+        }
+    );
+    // Auch ein schon gespeichertes Ziel wird vor dem Verbinden geprüft (Stand vor dieser Prüfung, geänderter Name).
+    if let Err(e) = a.o.ziel_pruefen(&m.host, m.port.into()).await {
+        return mailserver_fehler("Test-Mail", e);
+    }
     match a
         .o
         .mailer
@@ -2887,6 +3454,7 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         .await
     {
         Ok(()) => {
+            klick.fertig();
             log(&a, &s, "mailserver.test", ("mailserver", Some(id)), "").await;
             ok(json!({"ergebnis": "verschickt", "an": an}))
         }

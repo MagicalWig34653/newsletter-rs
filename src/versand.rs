@@ -55,6 +55,20 @@ pub fn retry_delay(attempt: u32) -> Duration {
     }
 }
 
+/// Abstand, in dem ein wartender Versand (gesperrtes Ziel, fehlendes Passwort) es erneut versucht. Das Warten
+/// verbraucht keine Versuche und endet nie von selbst im Fehler.
+pub fn wartepause() -> Duration {
+    Duration::minutes(2)
+}
+
+/// Beginn von `last_error` bei einer wartenden Sendung; daran erkennt der Bericht, dass der Versand wartet.
+const WARTET_VORSATZ: &str = "Wartet: ";
+
+/// Der Grund einer wartenden Sendung ohne den Vorsatz in `last_error`.
+pub fn wartegrund(last_error: &str) -> String {
+    last_error.trim_start_matches(WARTET_VORSATZ).to_string()
+}
+
 /// Nach dieser Zeit gilt eine Sendung im Zwischenstatus 'sending' als abgebrochen (Absturz während
 /// des Versands). Sie wird dann als fehlgeschlagen gemeldet und nie erneut gesendet.
 pub fn stale_after() -> Duration {
@@ -87,6 +101,8 @@ pub struct Report {
     /// Übersprungen, weil der Kontakt inzwischen abgemeldet ist.
     pub skipped: u64,
     pub failed: Vec<FailedDelivery>,
+    /// Grund, falls der Versand auf jemanden wartet (gesperrtes Ziel, fehlendes Passwort); sonst leer.
+    pub wartet: Option<String>,
 }
 
 /// Wer bei der Freigabe von Versand `k` Post bekommt: angemeldete Personen mit einem angemeldeten Abo beim Newsletter
@@ -390,6 +406,40 @@ impl Store {
         Ok(())
     }
 
+    /// Weckt wartende Sendungen dieses Kunden (gesperrtes Ziel, fehlendes Passwort) nach einer Änderung, die sie
+    /// weiterbringen kann: sie versuchen es in wenigen Sekunden, nicht erst nach der Wartepause. Die kurze Frist
+    /// gibt anderen Instanzen Zeit, die Änderung zu lesen. Der Vermerk „Wartet“ wird dabei geleert, damit Versandseite
+    /// und Übersicht nicht weiter ein Warten melden, solange der Versand läuft; wartet eine Sendung erneut, setzt
+    /// der nächste Versuch ihn wieder.
+    pub async fn wartende_wecken(&self, now: DateTime<Utc>) -> Result<u64, StoreError> {
+        let bis = millis(now + Duration::seconds(3));
+        // nl-frei: Kundenebene: weckt nach einer Änderung am Mailserver des Kunden, liefert nur eine Zahl
+        let r = sqlx::query(
+            "UPDATE deliveries d JOIN campaigns c ON c.id = d.campaign_id \
+             SET d.next_attempt_at = LEAST(d.next_attempt_at, ?), d.last_error = NULL \
+             WHERE c.mandant_id = ? AND d.status = 'pending' AND d.last_error LIKE 'Wartet: %'",
+        )
+        .bind(bis)
+        .bind(self.mandant())
+        .execute(self.pool())
+        .await?;
+        Ok(r.rows_affected())
+    }
+
+    /// Wie `wartende_wecken`, für alle Kunden (Schalter des Betreibers).
+    pub async fn wartende_aller_wecken(&self, now: DateTime<Utc>) -> Result<u64, StoreError> {
+        let bis = millis(now + Duration::seconds(3));
+        // nl-frei: Systemlauf (Schalter des Betreibers), liefert nur eine Zahl
+        let r = sqlx::query(
+            "UPDATE deliveries SET next_attempt_at = LEAST(next_attempt_at, ?), last_error = NULL \
+             WHERE status = 'pending' AND last_error LIKE 'Wartet: %'",
+        )
+        .bind(bis)
+        .execute(self.pool())
+        .await?;
+        Ok(r.rows_affected())
+    }
+
     /// Bericht: Zahlen je Zustand und die endgültig fehlgeschlagenen Sendungen mit Fehlertext.
     pub async fn report(&self, id: u64) -> Result<Report, StoreError> {
         let c = self.campaign(id).await?;
@@ -422,6 +472,15 @@ impl Store {
         .bind(id)
         .fetch_all(self.pool())
         .await?;
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand schon gegen den Umfang geprüft (versand_gate, versand_pruefen)
+        let wartet: Option<String> = sqlx::query_scalar(
+            "SELECT last_error FROM deliveries WHERE campaign_id = ? AND status = 'pending' \
+             AND last_error LIKE 'Wartet: %' ORDER BY id LIMIT 1",
+        )
+        .bind(id)
+        .fetch_optional(self.pool())
+        .await?;
+        r.wartet = wartet.map(|t| wartegrund(&t));
         r.failed = failed
             .into_iter()
             .map(|(email, error)| FailedDelivery {
@@ -620,14 +679,57 @@ pub async fn send_test(
         }
     });
     m.headers.clear();
-    mailer.send(&ms, m).await.map_err(|e| {
-        format!(
+    mailer.send(&ms, m).await.map_err(|e| match e {
+        // Eine Test-Mail wartet auf nichts: Grund und Weg nennen, danach neu senden.
+        SendError::Wartet(grund) => format!(
+            "Die Test-Mail ist nicht rausgegangen. {grund} Es wurde nichts an Abonnenten geschickt. \
+             Sobald das erledigt ist, die Test-Mail erneut senden."
+        ),
+        e => format!(
             "Die Test-Mail ist nicht rausgegangen. Der Postausgang meldet: {e}. Es wurde nichts an \
              Abonnenten geschickt. In ein paar Minuten erneut versuchen; bleibt es dabei, die \
              Mailserver unter „Mailserver“ prüfen (dort gibt es eine eigene Test-Mail)."
-        )
+        ),
     })?;
     Ok((c, empfaenger))
+}
+
+/// Die Mail für die Vorschau der Verwaltung: derselbe Aufbau wie beim Versand (`campaign_mail`), nur mit einem
+/// Platzhalter-Token im Abmelde-Link statt des Tokens eines Lesers.
+pub fn vorschau_mail(absender_name: &str, c: &Campaign, basis: &str) -> crate::mailer::Mail {
+    let platzhalter = Contact {
+        id: 0,
+        mandant_id: c.mandant_id,
+        email: "vorschau@example.test".into(),
+        status: crate::store::STATUS_SUBSCRIBED.into(),
+        source: String::new(),
+        consent_text_version: None,
+        signup_at: None,
+        signup_ip: None,
+        confirmed_at: None,
+        confirm_ip: None,
+        unsubscribed_at: None,
+        confirm_expires_at: None,
+        unsubscribe_token: Some("vorschau".into()),
+    };
+    crate::mailer::campaign_mail(absender_name, c, &platzhalter, basis)
+}
+
+/// Setzt `<base target="_blank">` in das Mail-HTML der Vorschau, damit Klicks auf Links nicht im Rahmen
+/// laden (die Sandbox ohne Pop-ups blockiert sie dann). Der Rest bleibt Byte für Byte die verschickte Mail.
+pub fn vorschau_html(html: &str) -> String {
+    const BASIS: &str = "<base target=\"_blank\">";
+    let klein = html.to_ascii_lowercase();
+    let nach = |marke: &str| {
+        klein
+            .find(marke)
+            .and_then(|i| klein[i..].find('>').map(|e| i + e + 1))
+    };
+    let stelle = nach("<head")
+        .or_else(|| nach("<html"))
+        .or_else(|| nach("<!doctype"))
+        .unwrap_or(0);
+    format!("{}{BASIS}{}", &html[..stelle], &html[stelle..])
 }
 
 /// Ohne Mailserver geht nichts hinaus (frische Installation, noch nichts in der Verwaltung angelegt).
@@ -943,6 +1045,30 @@ async fn pass(
                 )
                 .bind(millis(now + retry_delay(attempt)))
                 .bind(short(&e))
+            }
+            Err(SendError::Wartet(e)) => {
+                // Wartet auf eine Freigabe oder ein Passwort: kein Fehlversuch, kein Ende im Fehler. Die übrigen
+                // offenen Sendungen des Newsletters warten mit, damit nicht jede einzeln an die Sperre läuft.
+                tracing::warn!("Versand an Kontakt {kid} wartet: {e}");
+                let bis = millis(now + wartepause());
+                let grund = short(&format!("{WARTET_VORSATZ}{e}"));
+                // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
+                sqlx::query(
+                    "UPDATE deliveries SET next_attempt_at = ?, last_error = ? WHERE campaign_id = ? \
+                     AND status = 'pending' AND next_attempt_at < ?",
+                )
+                .bind(bis)
+                .bind(&grund)
+                .bind(cid)
+                .bind(bis)
+                .execute(pool)
+                .await?;
+                sqlx::query(
+                    "UPDATE deliveries SET status = 'pending', locked_at = NULL, attempts = IF(attempts > 0, attempts - 1, 0), \
+                     next_attempt_at = ?, last_error = ? WHERE id = ?",
+                )
+                .bind(bis)
+                .bind(grund)
             }
             Err(e) => {
                 tracing::warn!("Versand an Kontakt {kid} endgültig fehlgeschlagen: {e}");
