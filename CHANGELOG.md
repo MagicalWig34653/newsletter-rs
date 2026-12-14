@@ -6,6 +6,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Verwaltung: „Entwürfe“ und „Versände“ sind getrennte Bereiche. Unter Entwürfe schreibt, testet und gibt man frei
+  (dort allein „Neuer Entwurf“); unter Versände steht nur Freigegebenes mit Empfängern, zugestellt und gescheitert, ein
+  Klick öffnet den Bericht. Nach der Freigabe landet man dort. Die Vorschau steht ab 1280 px rechts neben dem Text und
+  bleibt beim Scrollen sichtbar; auf dem Handy wechselt ein Umschalter oben zwischen Schreiben und Vorschau. Alte
+  Links `/versaende/<id>` führen weiter zum richtigen Bereich.
 - Newsletter-Icon: Die Verwaltung und die Anmeldeseiten des Assistenten zeigen im Browser-Tab einen offenen Umschlag mit
   Brief (bei 16 px eine vereinfachte Fassung, ab 32 px die große). Auf dem Handy-Startbildschirm erscheint er als Kachel mit
   Rand, dazu gibt es ein Web-Manifest (192 und 512 px, auch als „maskable“); Kopfzeile und Anmeldeseite der Verwaltung
