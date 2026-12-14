@@ -36,6 +36,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung", get(spa))
         .route("/verwaltung/", get(spa))
         .route("/verwaltung/thema.js", get(thema_js))
+        .route("/verwaltung/icon/{datei}", get(icon_datei))
         .route("/verwaltung/{*rest}", get(spa))
         .route("/verwaltung/api/sitzung", get(sitzung))
         .route("/verwaltung/api/passkey/optionen", post(passkey_optionen))
@@ -212,6 +213,29 @@ async fn thema_js() -> Response {
         HeaderValue::from_static("text/javascript; charset=utf-8"),
     );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    r
+}
+
+/// Das Newsletter-Icon (Bilder und Manifest, gebaut aus frontend/public/icon/). Es gehört nur zur Verwaltung und zu den
+/// Anmeldeseiten des Assistenten; die Seiten der Kunden zeigen es nicht. Unbekannte Namen: 404, nie die Oberfläche.
+async fn icon_datei(Path(datei): Path<String>) -> Response {
+    let Some(f) = Assets::get(&format!("icon/{datei}")).filter(|_| !datei.contains('/')) else {
+        return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
+    };
+    let typ = match datei.rsplit('.').next() {
+        Some("webmanifest") => "application/manifest+json",
+        Some("ico") => "image/x-icon",
+        Some("svg") => "image/svg+xml",
+        _ => "image/png",
+    };
+    let mut r = f.data.into_owned().into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(typ));
+    // Die Namen tragen keinen Hash; ein Tag Zwischenspeicher, damit ein neues Icon bald ankommt.
+    h.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=86400"),
+    );
     r
 }
 

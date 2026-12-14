@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>
+    <linearGradient id="rueck" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b93a02"/><stop offset="1" stop-color="#cf4a03"/></linearGradient>
+    <linearGradient id="links" gradientUnits="userSpaceOnUse" x1="0" y1="540" x2="0" y2="1000">
+      <stop offset="0" stop-color="#ffac31"/><stop offset=".22" stop-color="#fe9a23"/><stop offset=".35" stop-color="#f58a1c"/><stop offset=".48" stop-color="#ea6b0d"/><stop offset=".67" stop-color="#c84909"/><stop offset=".91" stop-color="#c24006"/></linearGradient>
+    <linearGradient id="rechts" gradientUnits="userSpaceOnUse" x1="0" y1="540" x2="0" y2="1000">
+      <stop offset="0" stop-color="#ff8714"/><stop offset=".35" stop-color="#f97a10"/><stop offset=".57" stop-color="#df5d08"/><stop offset=".87" stop-color="#b13102"/><stop offset="1" stop-color="#a42c01"/></linearGradient>
+    <linearGradient id="klappe" gradientUnits="userSpaceOnUse" x1="0" y1="725" x2="0" y2="1030">
+      <stop offset="0" stop-color="#ffa72f"/><stop offset=".14" stop-color="#fe9e24"/><stop offset=".4" stop-color="#fc8a1a"/><stop offset=".75" stop-color="#e45e08"/><stop offset=".97" stop-color="#c84002"/></linearGradient>
+    <linearGradient id="klappeSeite" gradientUnits="userSpaceOnUse" x1="226" y1="0" x2="1042" y2="0"><stop offset=".3" stop-color="#c43000" stop-opacity="0"/><stop offset="1" stop-color="#c43000" stop-opacity=".3"/></linearGradient>
+    <linearGradient id="papier" x1=".2" y1="0" x2=".85" y2="1"><stop offset="0" stop-color="#fdf3e9"/><stop offset=".55" stop-color="#f8e4d2"/><stop offset="1" stop-color="#f1d3b9"/></linearGradient>
+    <linearGradient id="bild" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f98c1b"/><stop offset="1" stop-color="#d8560a"/></linearGradient>
+    <linearGradient id="berg" x1=".3" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#ffb04a"/><stop offset="1" stop-color="#f58a25"/></linearGradient>
+    <linearGradient id="zeile1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a88d77"/><stop offset="1" stop-color="#a38873"/></linearGradient>
+    <linearGradient id="zeile2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#98806b"/><stop offset="1" stop-color="#8c705e"/></linearGradient>
+    <linearGradient id="kante" gradientUnits="userSpaceOnUse" x1="0" y1="455" x2="0" y2="1025">
+      <stop offset="0" stop-color="#ffc04a" stop-opacity=".85"/><stop offset=".2" stop-color="#ffa83a" stop-opacity=".6"/><stop offset=".5" stop-color="#ff8f1c" stop-opacity=".2"/><stop offset=".85" stop-color="#8a2400" stop-opacity=".12"/><stop offset="1" stop-color="#9a3000" stop-opacity=".2"/></linearGradient>
+    <linearGradient id="tempo1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffa43f" stop-opacity="0"/><stop offset=".55" stop-color="#ffa43f"/><stop offset="1" stop-color="#ffa43f"/></linearGradient>
+    <linearGradient id="tempo2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff9a30" stop-opacity="0"/><stop offset=".5" stop-color="#ff9a30"/><stop offset="1" stop-color="#ff9433"/></linearGradient>
+    <linearGradient id="tempo3" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff8f2b" stop-opacity="0"/><stop offset=".55" stop-color="#ff8f2b"/><stop offset="1" stop-color="#fb8821"/></linearGradient>
+    <clipPath id="huelle"><path d="M222 548Q222 515 250 498L318 455H948L1014 497Q1042 515 1042 548V965Q1042 1025 982 1025H282Q222 1025 222 965Z"/></clipPath>
+    <clipPath id="bildflaeche"><rect x="382" y="353" width="228" height="164" rx="20"/></clipPath>
+  <linearGradient id="sl" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#3a0c00" stop-opacity=".8"/><stop offset="1" stop-color="#3a0c00" stop-opacity="0"/></linearGradient>
+<linearGradient id="sr" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3a0c00" stop-opacity=".8"/><stop offset="1" stop-color="#3a0c00" stop-opacity="0"/></linearGradient></defs><g transform="scale(0.721127) translate(150 49)"><!-- Rückseite des Umschlags -->
+  <path d="M222 548Q222 515 250 498L318 455H948L1014 497Q1042 515 1042 548V965Q1042 1025 982 1025H282Q222 1025 222 965Z" fill="url(#rueck)"/>
+  <g clip-path="url(#huelle)"><rect x="286" y="440" width="32" height="200" fill="url(#sl)"/><rect x="946" y="440" width="32" height="200" fill="url(#sr)"/></g></g></svg>

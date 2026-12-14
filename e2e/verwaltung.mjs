@@ -157,6 +157,49 @@ async function anmelden(p) {
   await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 }
 
+/**
+ * Newsletter-Icon (Karte 385C011C): Die Seite verweist auf Tab-Icons (16 und 32 px), Handy-Symbol und Manifest; der Browser
+ * lädt sie ohne Verstoß gegen die Inhaltsrichtlinie (Verstöße landen in `fehler`), die Bilder haben die genannte Größe, und das
+ * Zeichen auf der Seite (`bildSelektor`) ist wirklich geladen.
+ */
+async function iconPruefen(p, bildSelektor) {
+  const stand = await p.evaluate(async (bildSelektor) => {
+    const laden = (href) =>
+      new Promise((ok) => {
+        const i = new Image();
+        i.onload = () => ok({ href, breit: i.naturalWidth, hoch: i.naturalHeight });
+        i.onerror = () => ok({ href, fehler: true });
+        i.src = href;
+      });
+    const bilder = [];
+    for (const l of document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')) {
+      bilder.push({ rel: l.rel, sizes: l.sizes.value, ...(await laden(l.href)) });
+    }
+    const man = document.querySelector('link[rel="manifest"]');
+    const antwort = man && (await fetch(man.href));
+    const manifest = antwort?.ok ? await antwort.json() : null;
+    const zeichen = [...document.querySelectorAll(bildSelektor)].map((i) => ({
+      geladen: i.complete && i.naturalWidth > 0,
+      sichtbar: i.getBoundingClientRect().width > 0,
+    }));
+    return { bilder, manifestTyp: antwort?.headers.get('content-type'), manifest, zeichen };
+  }, bildSelektor);
+  const nach = (g) => stand.bilder.find((b) => b.sizes === `${g}x${g}` && b.rel === 'icon');
+  for (const g of [16, 32]) assert.deepEqual([nach(g)?.breit, nach(g)?.hoch], [g, g], `Tab-Icon ${g}: ${JSON.stringify(stand.bilder)}`);
+  const handy = stand.bilder.find((b) => b.rel === 'apple-touch-icon');
+  assert.deepEqual([handy?.breit, handy?.hoch], [180, 180], `Handy-Symbol: ${JSON.stringify(handy)}`);
+  assert.equal(stand.manifestTyp, 'application/manifest+json');
+  assert.deepEqual(
+    stand.manifest.icons.map((i) => `${i.sizes} ${i.purpose}`).sort(),
+    ['192x192 any', '512x512 any', '512x512 maskable'],
+  );
+  // Die Anmeldeseite zeichnet die Marke zweimal (groß links, klein auf dem Handy): beide geladen, eine davon zu sehen.
+  assert.ok(
+    stand.zeichen.length > 0 && stand.zeichen.every((z) => z.geladen) && stand.zeichen.some((z) => z.sichtbar),
+    `Zeichen auf der Seite: ${JSON.stringify(stand.zeichen)}`,
+  );
+}
+
 /** Neue Seite mit Chefs Passkey, angemeldet. */
 async function chefSeite(opt = {}) {
   const s = await neueSeite(opt);
@@ -187,6 +230,12 @@ await p.getByText('Ihre Newsletter.').waitFor();
 assert.equal(await p.getByText('Ein guter Eindruck.').count() + (await p.getByText('Ein klarer Überblick.').count()), 0, 'Zeilen „Ein guter Eindruck“/„Ein klarer Überblick“ stehen noch auf der Anmeldeseite');
 await p.getByText('Adressen bleiben auf diesem Server.').waitFor();
 await p.getByText('Geschützter Zugang').waitFor();
+await iconPruefen(p, '.marke img');
+// Die Seiten für Leserinnen und Leser gehören dem Kunden: kein Icon von uns, auch kein Manifest.
+{
+  const leser = await (await fetch(`${BASE}/anmelden`)).text();
+  assert.ok(!/rel="(icon|apple-touch-icon|manifest)"/.test(leser), 'Leserseite mit Newsletter-Icon');
+}
 const vorher = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });
 assert.equal(await p.getByText('Ihre Newsletter.').isVisible(), false, 'Bildseite auf dem Handy sichtbar');
@@ -209,6 +258,7 @@ await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 await h1(p, 'Übersicht');
 chefPasskey = await chefGeraet.schluessel();
 await p.getByText('Auf einen Blick').waitFor();
+await iconPruefen(p, 'header img[src$="kachel.svg"]');
 assert.equal(await p.locator('html').getAttribute('lang'), 'de');
 await ohneKontaktLinks(p);
 // Sitzungs-Cookie ist HttpOnly und SameSite=Strict.
