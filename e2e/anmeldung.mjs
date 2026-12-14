@@ -243,6 +243,29 @@ await h1(s, 'Passwort gespeichert');
 await r.reload();
 await h1(r, 'Willkommen zurück.');
 
+// ---------------------------------------------------------------- Mailserver gestört
+// Nur im Bilderlauf (scripts/bilder-anmeldung.sh): braucht eine zweite Einladung und hält den Test-Mailserver an.
+const { EINLADUNG2, MAIL_CONTAINER } = process.env;
+if (EINLADUNG2) {
+  const u = await neueSeite();
+  await u.goto(EINLADUNG2.match(/http\S+\/einrichten\?token=\S+/)[0]);
+  await u.getByRole('button', { name: /^Passwort/ }).click();
+  await knopf(u, 'Passwort vorschlagen').click();
+  await u.waitForFunction(() => document.querySelector('#neues-passwort').value.length >= 12);
+  const dritte = await u.getByLabel('Neues Passwort').inputValue();
+  await knopf(u, 'Passwort speichern').click();
+  await h1(u, 'Passwort gespeichert');
+  execFileSync('docker', ['stop', MAIL_CONTAINER]);
+  const v = await neueSeite();
+  await v.goto(`${BASE}/verwaltung`);
+  await v.getByLabel('E-Mail-Adresse').fill('tom.muster@example.test');
+  await v.getByLabel('Passwort', { exact: true }).fill(dritte);
+  await v.getByRole('button', { name: /^Anmelden/ }).click();
+  await v.getByText(/Code konnte gerade nicht verschickt werden/).waitFor();
+  await bild(v, '21-mailserver-gestoert');
+  execFileSync('docker', ['start', MAIL_CONTAINER]);
+}
+
 // ---------------------------------------------------------------- Gesperrt
 const t = await neueSeite();
 for (let i = 0; i < 5; i++) {

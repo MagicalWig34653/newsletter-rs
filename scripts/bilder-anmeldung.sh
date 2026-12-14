@@ -27,5 +27,6 @@ app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_MCP_HTTP=an
 # Die erste Person vom Server hat Rechte über alle Kunden; die zweite ist eine normale Mitarbeiterin.
 app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef >/dev/null
 EINLADUNG=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
-BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API EINLADUNG=$EINLADUNG BILDER=$OUT DB_CONTAINER=$DB_NAME DB_NAME=bilder \
+EINLADUNG2=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email tom.muster@example.test --name "Tom Muster")
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API EINLADUNG=$EINLADUNG BILDER=$OUT EINLADUNG2=$EINLADUNG2 MAIL_CONTAINER=$MP_NAME DB_CONTAINER=$DB_NAME DB_NAME=bilder \
   node "$ROOT/e2e/anmeldung.mjs" || { tail -40 "$TMP/app.log"; exit 1; }
