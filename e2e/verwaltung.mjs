@@ -144,7 +144,7 @@ async function passkeyEinrichten(p, l) {
   await p.getByText(/Sie wurden zur Newsletter-Verwaltung von .+ eingeladen\./).waitFor();
   await p.getByText(/Der Link gilt noch \d+ (Minuten|Stunden)\./).waitFor();
   // Wer ein Passwort nehmen darf, wählt zuerst; die erste Person (Rechte über alle Kunden) sieht nur den Passkey.
-  const wahl = p.getByRole('button', { name: /^Passkey Ihr Gerät/ });
+  const wahl = p.getByRole('button', { name: /^Passkey\s*Ihr/ });
   if (await wahl.count()) await wahl.click();
   assert.equal(await p.locator('input').count(), 0, 'Passkey einrichten ohne Eingabefelder');
   await p.getByRole('button', { name: 'Passkey einrichten' }).click();
@@ -193,8 +193,8 @@ await p.setViewportSize({ width: 390, height: 844 });
 assert.equal(await p.getByText('Ihre Newsletter.').isVisible(), false, 'Bildseite auf dem Handy sichtbar');
 assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), 'Anmeldeseite läuft quer');
 await p.setViewportSize(vorher);
-// „Kein Passkey zur Hand?“: Der Knopf ist sofort bedienbar, ohne Adresse sagt die Seite, was fehlt.
-await p.getByText('Kein Passkey zur Hand?').waitFor();
+// „Passwort vergessen? Link per E-Mail anfordern“: Der Knopf ist sofort bedienbar, ohne Adresse sagt die Seite, was fehlt.
+await p.getByText('Lieber ohne Passwort?').waitFor();
 await p.getByRole('button', { name: 'Link per E-Mail anfordern' }).click();
 await p.getByRole('button', { name: 'Link anfordern' }).click();
 await p.getByText('Bitte Ihre E-Mail-Adresse eintragen.').waitFor();
@@ -232,7 +232,7 @@ await passkeyListe.getByText('Büro-PC').waitFor();
 // Wie Entwurf 28: Profil, Passkeys, angemeldete Geräte (die Rechte folgen danach), „Passkey hinzufügen“ groß unter der Liste.
 const kontoBreit = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });
-assert.deepEqual(await p.locator('section[aria-labelledby] h2').allTextContents(), ['Profil', 'Passkeys', 'Angemeldete Geräte', 'Rechte']);
+assert.deepEqual(await p.locator('section[aria-labelledby] h2').allTextContents(), ['Profil', 'Passkeys', 'Passwort', 'Zweite Stufe (freiwillig)', 'Gemerkte Geräte', 'Angemeldete Geräte', 'Rechte']);
 const hinzufuegen = await p.getByRole('button', { name: 'Passkey hinzufügen' }).boundingBox();
 const listenFeld = await passkeyListe.boundingBox();
 assert.ok(hinzufuegen.y > listenFeld.y + listenFeld.height && hinzufuegen.width > 250, `Passkey hinzufügen: ${JSON.stringify({ hinzufuegen, listenFeld })}`);

@@ -88,6 +88,9 @@ const daten = await browser.newContext();
 const ersteSeite = await daten.newPage();
 const chefSchluessel = await authenticator(ersteSeite);
 await ersteSeite.goto(VERWALTER_LINK);
+// Wer ein Passwort nehmen darf, wählt zuerst den Weg.
+await ersteSeite.getByRole('button', { name: /^Passkey/ }).first().waitFor();
+if (await ersteSeite.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await ersteSeite.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
 await ersteSeite.getByRole('button', { name: 'Passkey einrichten' }).click();
 await ersteSeite.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
 const CHEF_PASSKEY = await chefSchluessel();
@@ -186,6 +189,9 @@ const pdaten = await browser.newContext();
 const paulaSeite = await pdaten.newPage();
 await authenticator(paulaSeite);
 await paulaSeite.goto(link(await mail(PAULA, 'Zugang'), '/verwaltung/einrichten'));
+// Wer ein Passwort nehmen darf, wählt zuerst den Weg.
+await paulaSeite.getByRole('button', { name: /^Passkey/ }).first().waitFor();
+if (await paulaSeite.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await paulaSeite.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
 await paulaSeite.getByRole('button', { name: 'Passkey einrichten' }).click();
 await paulaSeite.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
 await paulaSeite.close();
@@ -308,7 +314,7 @@ for (const modus of Object.keys(modi)) {
     await aus.unroute('**/verwaltung/api/passkey/optionen');
     await aus.reload();
     await aus.getByRole('button', { name: 'Link per E-Mail anfordern' }).click();
-    await aus.getByRole('heading', { name: 'Kein Passkey zur Hand?' }).waitFor();
+    await aus.getByRole('heading', { name: 'Passwort vergessen?' }).waitFor();
     await bild(aus, 'kein-passkey', modus, geraet);
     // Ohne Adresse abgeschickt: Die Seite sagt, was fehlt.
     await aus.getByRole('button', { name: 'Link anfordern' }).click();
@@ -698,6 +704,9 @@ for (const modus of Object.keys(modi)) {
     await authenticator(p);
     await p.goto(einladung);
     await p.getByRole('heading', { name: `Willkommen, ${name}` }).waitFor();
+    // Wer ein Passwort nehmen darf, wählt zuerst den Weg.
+    await p.getByRole('button', { name: /^Passkey/ }).first().waitFor();
+    if (await p.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await p.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
     await p.getByRole('button', { name: 'Passkey einrichten' }).click();
     await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
     await bild(p, 'einrichten-erfolg', modus, geraet);

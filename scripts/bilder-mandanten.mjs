@@ -18,6 +18,9 @@ await cdp.send('WebAuthn.addVirtualAuthenticator', {
   options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
 });
 await p.goto(VERWALTER_LINK);
+// Wer ein Passwort nehmen darf, wählt zuerst den Weg.
+await p.getByRole('button', { name: /^Passkey/ }).first().waitFor();
+if (await p.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await p.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
 await p.getByRole('button', { name: 'Passkey einrichten' }).click();
 await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
 
@@ -70,6 +73,9 @@ await vcdp.send('WebAuthn.addVirtualAuthenticator', {
   options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
 });
 await v.goto(await einladungslink('vera.vorstand@example.test'));
+// Wer ein Passwort nehmen darf, wählt zuerst den Weg.
+await v.getByRole('button', { name: /^Passkey/ }).first().waitFor();
+if (await v.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await v.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
 await v.getByRole('button', { name: 'Passkey einrichten' }).click();
 await v.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
 const veraZustand = await veraKontext.storageState();

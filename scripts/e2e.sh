@@ -63,7 +63,7 @@ echo "Browser-E2E der Anmeldung mit Passwort …"
 kill "$APP_PID" 2>/dev/null || true
 wait "$APP_PID" 2>/dev/null || true
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ANMELDUNG:-browser_anmeldung}"
-app_start "$ROOT/target/debug/newsletter" "$TMP/anmeldung.log"
+app_start "$ROOT/target/debug/newsletter" "$TMP/anmeldung.log" NEWSLETTER_MCP_HTTP=an
 # Die erste Person vom Server hat Rechte über alle Kunden; die zweite ist eine normale Mitarbeiterin.
 app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef >/dev/null
 EINLADUNG=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")

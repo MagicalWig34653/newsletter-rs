@@ -196,6 +196,7 @@
         Passwort vergessen? Link per E-Mail anfordern
       </button>
     </p>
+    {#if sperre}<p class="hinweis !mt-0">Der Link funktioniert auch während der Sperre. Mit ihm legen Sie ein neues Passwort oder einen neuen Passkey fest.</p>{/if}
     <div class="trenner">{sperre ? 'Oder' : 'Lieber ohne Passwort?'}</div>
     <Button variant="outline" class="knopf" disabled={laeuft || !moeglich || passkeyGesperrt} onclick={anmelden}>
       <KeyRound size={17} aria-hidden="true" />
