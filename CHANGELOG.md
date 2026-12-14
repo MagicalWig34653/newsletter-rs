@@ -9,6 +9,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Beim Laden zeigt die Verwaltung Platzhalter in der Form des Inhalts (Liste, Tabelle, Formular, Kacheln, Vorschau)
   statt „Wird geladen …“; Überschrift und Navigation stehen sofort. Die Platzhalter fliegen dezent ein und pulsieren
   leise; bei „Bewegung reduzieren“ stehen sie still.
+- Swarm: Die Zahl der Instanzen ist einstellbar (`NEWSLETTER_REPLICAS`, Standard 1), und ein Node lässt sich bevorzugen
+  (`NEWSLETTER_BEVORZUGTER_NODE`): Dort läuft wenn möglich eine Instanz, bei einem Ausfall laufen alle auf den übrigen.
+  Anmeldedrosselung und Sperren zählen je Instanz; bei mehreren die Grenze am Proxy setzen (Proxy-Beispiel). Die
+  Mail-Vorschau der Verwaltung liegt dafür in der Datenbank.
 - `setup.sh` zeigt im Dialog vor dem Anlegen eine Übersicht aller Angaben; jeder Eintrag lässt sich dort ändern.
   Ein Trockenlauf zeigt vorher, was angelegt wird; schlägt die Datenbankprüfung fehl, nennt der Dialog die Ursache
   und führt zurück zur Übersicht. „Abbrechen“ legt nichts an. Eine vertippte E-Mail-Adresse oder ein leeres Passwort wird neu erfragt, statt die

@@ -574,3 +574,21 @@ Durchgespielt mit `make update-probe` (Protokoll: `docs/abnahme/update-probe.md`
 Nie im Checkout ändern: `update.sh` verweigert das Update bei lokalen Änderungen. Stattdessen auf einen Branch
 `server/<host>-<datum>` committen, pushen und als Pull Request gegen `main` öffnen; nach dem Merge kommt die
 Änderung über den Branch `deploy` zurück.
+
+### Repliken und bevorzugter Node
+
+```sh
+docker node ls                                                            # Namen der Nodes
+deploy/swarm/settings.sh --set NEWSLETTER_BEVORZUGTER_NODE=node-1 --set NEWSLETTER_REPLICAS=2
+deploy/swarm/update.sh --redeploy
+docker service ps newsletter_app                                          # wo die Instanzen laufen
+```
+
+- Eine Instanz läuft, wenn möglich, auf dem bevorzugten Node, die übrigen auf den anderen. Fällt er aus, startet Swarm
+  alle auf den übrigen; kommt er zurück, holt der Dienst `newsletter_node-waechter` nach etwa einer Minute eine zurück
+  (ohne Unterbrechung). Nach einem Update dauert das ebenso lange, die Instanz wird dann zweimal ersetzt.
+- Der Wächter läuft nur, wenn ein Node eingetragen ist, und braucht den Docker-Socket eines Managers (volle Rechte über
+  den Swarm). Fällt ein Manager als bevorzugter Node aus, braucht der Swarm wie immer noch eine Mehrheit der Manager.
+- Die Datenbank muss von allen Nodes erreichbar sein.
+- Zurück zu freier Verteilung: `settings.sh --unset NEWSLETTER_BEVORZUGTER_NODE`, dann `update.sh --redeploy`.
+

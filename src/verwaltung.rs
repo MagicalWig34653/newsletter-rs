@@ -23,9 +23,8 @@ use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::Row;
-use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 
 const COOKIE: &str = "nl_verwaltung";
 /// Größe eines Imports (Mailchimp-Exporte als Text).
@@ -2133,30 +2132,57 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
 
 // ---------------------------------------------------------------- HTML-Vorschau der Mail
 
-/// Eine fertig gebaute Vorschau, nur für die Person, die sie angefordert hat, und nur kurz.
-struct Vorschau {
-    benutzer: (usize, u64),
-    bis: DateTime<Utc>,
-    /// Laufende Nummer der letzten Anforderung; danach wird verdrängt (die Uhr ist in Tests eingefroren).
-    zuletzt: u64,
-    html: String,
-}
-
-/// Vorschauen im Speicher (nichts davon landet in der Datenbank). Die Seite lädt sie als eigenes Dokument
-/// in einen `iframe`: nur so gilt dafür die eigene Richtlinie und nicht die der Oberfläche.
-static VORSCHAUEN: LazyLock<Mutex<HashMap<String, Vorschau>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-/// Wem eine Vorschau gehört: die Person, in dieser Instanz (der Speicher ist für das ganze Programm da; Tests
-/// starten mehrere Instanzen mit je eigener Datenbank und gleichen Nummern).
-fn vorschau_besitzer(a: &Arc<App>, benutzer: u64) -> (usize, u64) {
-    (Arc::as_ptr(a) as usize, benutzer)
-}
-static VORSCHAU_FOLGE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+// Vorschauen liegen in der Tabelle `vorschauen`: Bei mehreren Repliken holt der `iframe` das Dokument womöglich
+// bei einer anderen ab als der, die es gebaut hat. Die Seite lädt sie als eigenes Dokument in einen `iframe`:
+// nur so gilt dafür die eigene Richtlinie und nicht die der Oberfläche.
 const VORSCHAU_MINUTEN: i64 = 60;
 /// Je Person so viele gleichzeitig; ein weiterer Stand verdrängt den ältesten derselben Person.
-const VORSCHAU_JE_PERSON: usize = 12;
-/// Insgesamt; darüber verdrängt der jüngste Stand den ältesten, statt jemanden abzuweisen.
-const VORSCHAU_MAX: usize = 2000;
+const VORSCHAU_JE_PERSON: u32 = 12;
+
+/// Legt die Vorschau ab und liefert ihr Token. Derselbe Inhalt derselben Person (etwa bei jeder
+/// Fortschrittsabfrage) behält seine Adresse, so lädt der Rahmen nicht neu.
+async fn vorschau_merken(
+    store: &crate::store::Store,
+    benutzer: u64,
+    html: &str,
+    jetzt: DateTime<Utc>,
+) -> Result<String, sqlx::Error> {
+    let pool = store.pool();
+    sqlx::query("DELETE FROM vorschauen WHERE expires_at <= ?")
+        .bind(jetzt.naive_utc())
+        .execute(pool)
+        .await?;
+    let vorhanden: Option<String> =
+        sqlx::query_scalar("SELECT token FROM vorschauen WHERE user_id = ? AND html = ? LIMIT 1")
+            .bind(benutzer)
+            .bind(html)
+            .fetch_optional(pool)
+            .await?;
+    let token = vorhanden.unwrap_or_else(links::new_token);
+    // REPLACE gibt eine neue `folge`: damit zählt die Zeile wieder als die jüngste.
+    sqlx::query("REPLACE INTO vorschauen (token, user_id, html, expires_at) VALUES (?, ?, ?, ?)")
+        .bind(&token)
+        .bind(benutzer)
+        .bind(html)
+        .bind((jetzt + chrono::Duration::minutes(VORSCHAU_MINUTEN)).naive_utc())
+        .execute(pool)
+        .await?;
+    let grenze: Option<u64> = sqlx::query_scalar(
+        "SELECT folge FROM vorschauen WHERE user_id = ? ORDER BY folge DESC LIMIT 1 OFFSET ?",
+    )
+    .bind(benutzer)
+    .bind(VORSCHAU_JE_PERSON)
+    .fetch_optional(pool)
+    .await?;
+    if let Some(grenze) = grenze {
+        sqlx::query("DELETE FROM vorschauen WHERE user_id = ? AND folge <= ?")
+            .bind(benutzer)
+            .bind(grenze)
+            .execute(pool)
+            .await?;
+    }
+    Ok(token)
+}
 
 /// Richtlinie der Vorschau-Seite: kein Skript, keine Formulare, keine Rahmen; Stile im Dokument und Bilder
 /// nur über https (so wie der Versand sie zulässt); `sandbox` gilt auch, wenn jemand die Adresse direkt öffnet.
@@ -2236,62 +2262,9 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let url = match mail.html.as_deref() {
         Some(html) => {
             let html = versand::vorschau_html(html);
-            let bis = jetzt + chrono::Duration::minutes(VORSCHAU_MINUTEN);
-            let folge = VORSCHAU_FOLGE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let mut v = VORSCHAUEN.lock().expect("Sperre");
-            v.retain(|_, e| e.bis > jetzt);
-            // Derselbe Inhalt derselben Person (etwa bei jeder Fortschrittsabfrage): dieselbe Adresse, nur
-            // länger gültig. So lädt der Rahmen nicht neu und es entsteht nichts Zusätzliches.
-            let vorhanden = v
-                .iter_mut()
-                .find(|(_, e)| e.benutzer == vorschau_besitzer(&a, s.benutzer.id) && e.html == html)
-                .map(|(t, e)| {
-                    e.bis = bis;
-                    e.zuletzt = folge;
-                    t.clone()
-                });
-            let token = match vorhanden {
-                Some(t) => t,
-                None => {
-                    // Platz schaffen: eigene älteste zuerst, insgesamt die älteste überhaupt.
-                    let eigene = |v: &HashMap<String, Vorschau>| {
-                        v.values()
-                            .filter(|e| e.benutzer == vorschau_besitzer(&a, s.benutzer.id))
-                            .count()
-                    };
-                    while eigene(&v) >= VORSCHAU_JE_PERSON {
-                        let aelteste = v
-                            .iter()
-                            .filter(|(_, e)| e.benutzer == vorschau_besitzer(&a, s.benutzer.id))
-                            .min_by_key(|(_, e)| e.zuletzt)
-                            .map(|(t, _)| t.clone());
-                        match aelteste {
-                            Some(t) => v.remove(&t),
-                            None => break,
-                        };
-                    }
-                    while v.len() >= VORSCHAU_MAX {
-                        let aelteste = v
-                            .iter()
-                            .min_by_key(|(_, e)| e.zuletzt)
-                            .map(|(t, _)| t.clone());
-                        match aelteste {
-                            Some(t) => v.remove(&t),
-                            None => break,
-                        };
-                    }
-                    let t = links::new_token();
-                    v.insert(
-                        t.clone(),
-                        Vorschau {
-                            benutzer: vorschau_besitzer(&a, s.benutzer.id),
-                            bis,
-                            zuletzt: folge,
-                            html,
-                        },
-                    );
-                    t
-                }
+            let token = match vorschau_merken(&a.o.store, s.benutzer.id, &html, jetzt).await {
+                Ok(t) => t,
+                Err(e) => return failure("Vorschau speichern", e),
             };
             Some(format!("/verwaltung/vorschau/{token}"))
         }
@@ -2314,12 +2287,17 @@ async fn vorschau_seite(State(a): St, h: HeaderMap, Path(token): Path<String>) -
         Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
         Err(e) => return failure("Sitzung lesen", e),
     };
-    let html = {
-        let mut v = VORSCHAUEN.lock().expect("Sperre");
-        v.retain(|_, e| e.bis > jetzt);
-        v.get(&token)
-            .filter(|e| e.benutzer == vorschau_besitzer(&a, s.benutzer.id))
-            .map(|e| e.html.clone())
+    let html: Option<String> = match sqlx::query_scalar(
+        "SELECT html FROM vorschauen WHERE token = ? AND user_id = ? AND expires_at > ?",
+    )
+    .bind(&token)
+    .bind(s.benutzer.id)
+    .bind(jetzt.naive_utc())
+    .fetch_optional(a.o.store.pool())
+    .await
+    {
+        Ok(h) => h,
+        Err(e) => return failure("Vorschau lesen", e),
     };
     let Some(html) = html else {
         return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");

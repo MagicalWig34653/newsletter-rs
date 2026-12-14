@@ -783,3 +783,22 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   (Deckkraft bis 0,5, alle Balken im Gleichtakt).
 - **Entscheidung:** Der Inhalt blendet beim Eintreffen nicht ein, der Platzhalter verschwindet ohne Übergang.
   Grund: „Beim Eintreffen springt nichts“ ist wichtiger; ein Übergang bräuchte einen Wrapper auf jeder Seite.
+
+## 2026-12-14 – Swarm: bevorzugter Node mit Rückfall, Repliken einstellbar (Karte 538EB068)
+
+- **Entscheidung (Lino, 14.12.):** `NEWSLETTER_REPLICAS` (Standard 1) und `NEWSLETTER_BEVORZUGTER_NODE`. Löst „eine
+  Replik fest“ vom 4.12. und 12.12. ab; die übrigen Stellschrauben bleiben fest.
+- **Entscheidung:** Vorliebe über `placement.preferences` (Kennzeichen `<STACK>.bevorzugt`, nur `stack.node.yaml`), nie
+  über eine Bindung (`constraints`): Der Rückfall braucht so weder Skript noch Wächter.
+- **Entscheidung:** Ein Wächter-Dienst (`docker:29-cli`, Manager, Docker-Socket) verteilt mit `service update --force` neu,
+  wenn der Node bereit ist und keine Replik hat. Er läuft nur bei eingetragenem Node.
+- **Grund:** Swarm holt nach der Rückkehr eines Nodes nichts von selbst zurück und verteilt eine einzelne Replik beim
+  Ausrollen zufällig. Weil bei `start-first` die alte Aufgabe noch zählt, landet die neue beim erzwungenen Ausrollen auf
+  dem leeren Node. Verworfen: feste Bindung mit Umschalten (ein toter Wächter verhinderte den Rückfall), Cronjob auf dem
+  Host (Handgriff am Server).
+- **Entscheidung:** Kein gemeinsamer Sperrzähler in der Datenbank. Drosselung, Sperre, Mails je Stunde der Anmeldeseite und
+  Doppelklick-Schutz zählen je Replik; die Grenze für alle setzt der Proxy (`deploy/proxy/nginx.conf.example`).
+- **Entscheidung:** Die Mail-Vorschau liegt in der Tabelle `vorschauen` statt im Speicher (60 Minuten, 12 je Person; die
+  Gesamtgrenze von 2000 entfällt). Ändert den Teil „im Speicher“ des Vorschau-Eintrags.
+- **Grund:** Der Rahmen holt das Dokument bei mehreren Repliken sonst oft bei der falschen (404).
+

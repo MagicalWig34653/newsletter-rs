@@ -5052,3 +5052,29 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
         assert!(!h.contains("noch nicht bestätigt"), "{status}: {m}");
     }
 }
+
+/// Mehrere Repliken (Karte 538EB068): Das Routing Mesh verteilt Anfragen auf alle, die Vorschau der Mail muss
+/// darum auf jeder Replik abrufbar sein, nicht nur auf der, die sie gebaut hat.
+#[tokio::test]
+async fn zweite_replik_liefert_die_vorschau_der_ersten() {
+    let a = start().await;
+    let b = start_with(Some(a.db.clone()), None, &[]).await;
+    let w = a.verwalter(&["Verwaltung"]).await;
+    let (s, v) = a
+        .v_post(
+            &w,
+            "versaende/vorschau",
+            json!({"betreff": "Sommerfest", "text": "Hallo", "html": "<p>Aus Replik eins</p>"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let r = b
+        .http
+        .get(format!("{}{}", b.base, v["url"].as_str().unwrap()))
+        .header("cookie", format!("nl_verwaltung={}", w.token))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(r.text().await.unwrap().contains("Aus Replik eins"));
+}
