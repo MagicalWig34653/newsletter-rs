@@ -765,7 +765,45 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   und die Tests als Beleg angibt. Ein Bericht mit offenen, bestätigten Lücken kommt nicht ins Repo.
 - **Grund:** Das Repo ist öffentlich; ohne Stand liest sich der alte Bericht wie eine Liste offener Lücken.
 
-## 2026-12-14 – Swarm: bevorzugter Node mit Rückfall, Repliken einstellbar (Karte 538EB068)
+## 2026-12-14 – Swarm: bevorzugter Node mit eigenem Dienst und eigenem Port, Rückfall als Ersatz (Karte 538EB068, Nachbesserung)
+
+Löst die Lösung mit Vorliebe und Wächter aus PR 55 ab (der Eintrag zum Teil „Vorliebe, Wächter“ steht weiter unten als
+überholt). Vorbild ist Todolino (`deploy/swarm/placement.sh`, `stack.pinned.yaml`).
+
+- **Entscheidung (Lino, Kartenkommentar 14.12., 11:20 UTC):** Der eigene Port für den bevorzugten Node bleibt. Mit
+  `NEWSLETTER_BEVORZUGTER_NODE` gibt es zwei Dienste: `app-bevorzugt` fest auf diesem Node (`node.hostname ==`) mit eigenem
+  Port `NEWSLETTER_BEVORZUGT_PORT` (Standard 38091) und `app` auf den übrigen Nodes (`node.hostname !=`) als Ersatz auf dem
+  allgemeinen Port `NEWSLETTER_SWARM_PORT` (Standard 38090). Die Zahl der Instanzen ist je Dienst einstellbar
+  (`NEWSLETTER_BEVORZUGT_REPLICAS` und `NEWSLETTER_REPLICAS`, je 1 bis 10, Standard 1). Ohne Node ändert sich nichts: ein
+  Dienst `app`, der Swarm verteilt frei.
+- **Entscheidung:** Der Proxy ruft den bevorzugten Port zuerst und den allgemeinen nur als Ersatz (`backup` im nginx-`upstream`,
+  `deploy/proxy/nginx.conf.example`); fällt der Node aus, antwortet der Ersatz ohne Eingriff, kehrt er zurück, nimmt der Proxy
+  den bevorzugten Port wieder von selbst. Der Ersatz läuft dauerhaft, es gibt keinen Wächter und keinen Docker-Socket im Stack.
+- **Entscheidung (Lino, Kartenkommentar 14.12., 11:20 UTC):** Kein gemeinsamer Zähler der Anmeldesperre in der Datenbank:
+  Der Proxy hat selbst ein Ratelimit für die Anmeldung. Beim Wechsel auf den Ersatz beginnen die Zähler der Anmeldesperre
+  neu (Drosselung, Sperre nach Fehlversuchen, Mails je Stunde der Anmeldeseite, Doppelklick-Schutz liegen je Instanz im
+  Speicher). Das Ratelimit am Proxy bleibt davon unberührt. Mehr liegt nicht je Replik im Speicher: die Mail-Vorschau
+  liegt seit PR 55 in der Tabelle `vorschauen` (Migration 0024).
+- **Entscheidung:** `update.sh` prüft vor jedem Ausrollen, dass der Node im Swarm existiert, dass beide Ports verschieden
+  sind und dass es einen weiteren Node für den Ersatz gibt, und meldet „fertig“ erst, wenn beide Dienste bereit sind. Fällt
+  der Eintrag weg, rollt es erst ohne `--prune` aus (der Ersatz übernimmt) und entfernt danach `app-bevorzugt`; die Ausgabe
+  nennt den Port, den der Proxy dann nicht mehr braucht. Reste der Wächter-Lösung (Dienst `node-waechter`, Kennzeichen
+  `<STACK>.bevorzugt`) räumt der nächste Lauf einmal ab.
+- **Entscheidung:** `setup.sh` und `settings.sh` bieten die vorhandenen Nodes zur Auswahl an (mit dem Hinweis zum Proxy);
+  `admin.sh` legt den Verwalter von jedem Manager aus an, auch wenn die App auf einem anderen Node läuft (Einmal-Dienst mit
+  Abbild, Umgebung und Secrets der App); `healthcheck.sh` prüft beide Ports und sagt, wenn der Ersatz arbeitet.
+- **Abstimmung mit Karte 582D19AF:** Die Karte verlangt sie; 582D19AF ließ sich über die Verbindung dieser Arbeit nicht
+  einsehen. Ob die Namen (`NEWSLETTER_BEVORZUGTER_NODE`, `…_REPLICAS`, `…_PORT`) und der Proxy-Aufbau mit der dortigen
+  Lösung zusammenpassen, ist deshalb nicht geklärt; offen auf der Karte (Notiz) vermerkt, Lino entscheidet.
+- **Verworfen:** Vorliebe über `placement.preferences` mit Wächter-Dienst (`docker:29-cli`, Docker-Socket eines Managers, volle
+  Rechte über den Swarm, `service update --force`, Kennzeichen am Node): Die Abnahme der Karte verlangte den eigenen Port,
+  und mit zwei Diensten ist der Wächter überflüssig (PR 55 lieferte ihn, gemergt 14.12.). Ebenfalls verworfen: feste Bindung
+  mit Umschalten durch ein Skript (ein toter Wächter verhinderte den Rückfall), Cronjob auf dem Host (Handgriff am Server),
+  gemeinsamer Sperrzähler in der Datenbank (der Proxy bremst bereits).
+
+## 2026-12-14 – Swarm: bevorzugter Node mit Rückfall, Repliken einstellbar (Karte 538EB068; Teil „Vorliebe, Wächter“ überholt)
+
+> **Überholt:** Vorliebe und Wächter gelten nicht mehr, siehe den Eintrag davor. Gültig bleiben `NEWSLETTER_REPLICAS`, der Verzicht auf einen gemeinsamen Sperrzähler und die Mail-Vorschau in der Datenbank.
 
 - **Entscheidung (Lino, 14.12.):** `NEWSLETTER_REPLICAS` (Standard 1) und `NEWSLETTER_BEVORZUGTER_NODE`. Löst „eine
   Replik fest“ vom 4.12. und 12.12. ab; die übrigen Stellschrauben bleiben fest.

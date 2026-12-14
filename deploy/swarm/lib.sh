@@ -121,6 +121,71 @@ ui_password() { # TITEL FRAGE -> UI_OUT (nie im Klartext angezeigt)
   else IFS= read -r UI_OUT || fail "keine Eingabe möglich (ohne Terminal: Passwort per Datei, z. B. --db-password-file)"; fi
 }
 
+# ---------------------------------------------------------------- Swarm: Nodes und Verwalter
+nodes_liste() { # Namen der Nodes des Swarms, einer je Zeile; Rückgabe 1, wenn dieser Rechner sie nicht lesen kann (kein Manager)
+  command -v docker >/dev/null 2>&1 || return 1
+  [ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null)" = true ] || return 1
+  docker node ls --format '{{.Hostname}}|{{.Status}}|{{.ManagerStatus}}' 2>/dev/null | cut -d'|' -f1 | grep . || return 1
+}
+node_proxy_hinweis() { # Satz für Dialoge und Hilfe: was der Proxy mit einem bevorzugten Node tun muss
+  printf '%s' "Auf dem gewählten Node läuft ein eigener Dienst mit eigenem Port (Standard 38091); der allgemeine Dienst bleibt auf den übrigen Nodes als Ersatz. Im TLS-Proxy: bevorzugter Port zuerst, allgemeiner Port nur als Ersatz (backup), dazu das Ratelimit für die Anmeldung (deploy/proxy/nginx.conf.example). Der Swarm braucht dafür mindestens zwei Nodes."
+}
+node_waehlen() { # TITEL AKTUELL -> UI_OUT (Name oder leer = keiner); Rückgabe 1 = abgebrochen, 2 = Liste nicht lesbar (Eingabefeld nutzen)
+  local titel="$1" aktuell="${2:-}" n liste=() eintraege=() text
+  ui_mode
+  [ "$UI_MODE" = tui ] || return 2
+  while IFS= read -r n; do liste+=("$n"); done < <(nodes_liste) || true
+  [ "${#liste[@]}" -gt 0 ] || return 2
+  eintraege=(keiner "Der Swarm verteilt frei (wie bisher)")
+  for n in "${liste[@]}"; do
+    if [ "$n" = "$aktuell" ]; then eintraege+=("$n" "Node (gewählt)"); else eintraege+=("$n" "Node im Swarm"); fi
+  done
+  text="Welcher Node soll die Anfragen bevorzugt bekommen?"$'\n\n'"$(node_proxy_hinweis)"
+  ui_hoehe "$text" $((${#liste[@]} + 10))
+  wt --title "$titel" --cancel-button Abbrechen --default-item "${aktuell:-keiner}" --menu "$text" "$UI_HE" "$UI_W" "$((${#liste[@]} + 1))" "${eintraege[@]}" || return 1
+  [ "$UI_OUT" != keiner ] || UI_OUT=""
+  return 0
+}
+
+# Verwalter anlegen, gleich auf welchem Node die App läuft. Läuft hier eine Instanz, geht es per docker exec. Sonst startet
+# ein Einmal-Dienst mit Abbild, Umgebung und Secrets der App (der Swarm setzt ihn auf einen passenden Node); sein Log
+# enthält den Einrichtungslink.
+verwalter_im_swarm() { # STACK E-MAIL NAME
+  local stack="$1" email="$2" name="$3" id="" d job zustand="" log="" abbild z
+  local args=()
+  for d in app app-bevorzugt; do
+    id="$(docker ps -q -f "label=com.docker.swarm.service.name=${stack}_$d" | head -1)"
+    [ -z "$id" ] || break
+  done
+  if [ -n "$id" ]; then
+    docker exec "$id" /usr/local/bin/newsletter benutzer anlegen --email "$email" --name "$name"
+    return
+  fi
+  docker service inspect "${stack}_app" >/dev/null 2>&1 || fail "Dienst ${stack}_app nicht gefunden: läuft der Stack, und ist dies ein Manager-Node?"
+  job="${stack}_verwalter"
+  abbild="$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "${stack}_app")"
+  abbild="${abbild%%@*}"
+  while IFS= read -r z; do [ -z "$z" ] || args+=(--env "$z"); done < <(docker service inspect --format \
+    '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${stack}_app")
+  while read -r z d; do [ -z "$z" ] || args+=(--secret "source=$z,target=$d"); done < <(docker service inspect --format \
+    '{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{.SecretName}} {{.File.Name}}{{println}}{{end}}' "${stack}_app")
+  hinweis "Keine Instanz auf diesem Node: ein Einmal-Dienst $job legt den Verwalter an."
+  docker service rm "$job" >/dev/null 2>&1 || true
+  docker service create --detach --quiet --name "$job" --restart-condition none --with-registry-auth \
+    --network "${stack}_intern" ${args[@]+"${args[@]}"} "$abbild" benutzer anlegen --email "$email" --name "$name" >/dev/null ||
+    fail "Einmal-Dienst $job nicht gestartet (docker service ps $job)"
+  for _ in $(seq 1 90); do
+    zustand="$(docker service ps --format '{{.CurrentState}}' "$job" 2>/dev/null | sed -n 1p)"
+    case "$zustand" in Complete*|Failed*|Rejected*) break ;; esac
+    sleep 2
+  done
+  log="$(docker service logs --raw "$job" 2>&1 || true)"
+  docker service rm "$job" >/dev/null 2>&1 || true
+  printf '%s\n' "$log"
+  case "$zustand" in Complete*) return 0 ;; esac
+  fail "Verwalter nicht angelegt (${zustand:-keine Antwort}); Meldung des Programms oben"
+}
+
 # ---------------------------------------------------------------- Tags, .env, Änderungsliste (update.sh beider Wege)
 # Wandernde Tags taugen nicht als Ziel: latest, edge und Semver ohne Patch (1.2 folgt dem neuesten 1.2.x).
 fest() { [[ -n "$1" && "$1" != latest && "$1" != edge && ! "$1" =~ ^v?[0-9]+(\.[0-9]+)?$ ]]; }
@@ -324,6 +389,11 @@ einr_anzeige() { # FELD -> Wert für die Übersicht
   case "$1" in
     Adresse) printf '%s' "${WERT[NEWSLETTER_PUBLIC_URL]}" ;;
     Zugang) printf '%s' "${ADMIN_EMAIL:-später anlegen}" ;;
+    Node) printf '%s' "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-keiner (Swarm verteilt frei)}" ;;
+    Replikas)
+      if [ -n "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" ]; then
+        printf 'allgemein %s, bevorzugt %s' "${WERT[NEWSLETTER_REPLICAS]:-1}" "${WERT[NEWSLETTER_BEVORZUGT_REPLICAS]:-1}"
+      else printf '%s' "${WERT[NEWSLETTER_REPLICAS]:-1}"; fi ;;
     *) db_anzeige "$1" ;;
   esac
 }
@@ -337,6 +407,28 @@ einr_aendern() { # FELD
       while ui_input "Übersicht · Zugang" "$(verwalter_text)" "$ADMIN_EMAIL"; do
         if [ -z "$UI_OUT" ] || mailbox_ok "$UI_OUT"; then ADMIN_EMAIL="$UI_OUT"; verwalter_name; break; fi
         ui_msg "Ungültige E-Mail-Adresse" "So sieht sie aus: name@example.test"
+      done ;;
+    Node)
+      local rc=0
+      node_waehlen "Übersicht · Node" "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" || rc=$?
+      if [ "$rc" = 0 ]; then
+        if [ -n "$UI_OUT" ]; then WERT[NEWSLETTER_BEVORZUGTER_NODE]="$UI_OUT"; else unset 'WERT[NEWSLETTER_BEVORZUGTER_NODE]'; fi
+      elif [ "$rc" = 2 ]; then # Liste nicht lesbar: Name eintippen
+        while ui_input "Übersicht · Node" "Name des bevorzugten Nodes (docker node ls); leer = keiner."$'\n\n'"$(node_proxy_hinweis)" "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}"; do
+          if [ -z "$UI_OUT" ]; then unset 'WERT[NEWSLETTER_BEVORZUGTER_NODE]'; break; fi
+          if validate NEWSLETTER_BEVORZUGTER_NODE "$UI_OUT"; then WERT[NEWSLETTER_BEVORZUGTER_NODE]="$UI_OUT"; break; fi
+          ui_msg "Ungültiger Name" "$V_ERR"
+        done
+      fi ;;
+    Replikas)
+      while ui_input "Übersicht · Replikas" "Zahl der Instanzen des allgemeinen Dienstes (1 bis 10)" "${WERT[NEWSLETTER_REPLICAS]:-1}"; do
+        if validate NEWSLETTER_REPLICAS "$UI_OUT"; then WERT[NEWSLETTER_REPLICAS]="$UI_OUT"; break; fi
+        ui_msg "Ungültige Zahl" "$V_ERR"
+      done
+      [ -n "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" ] || return 0
+      while ui_input "Übersicht · Replikas bevorzugt" "Zahl der Instanzen des bevorzugten Dienstes auf ${WERT[NEWSLETTER_BEVORZUGTER_NODE]} (1 bis 10)" "${WERT[NEWSLETTER_BEVORZUGT_REPLICAS]:-1}"; do
+        if validate NEWSLETTER_BEVORZUGT_REPLICAS "$UI_OUT"; then WERT[NEWSLETTER_BEVORZUGT_REPLICAS]="$UI_OUT"; break; fi
+        ui_msg "Ungültige Zahl" "$V_ERR"
       done ;;
     *) db_aendern "$1" ;;
   esac
@@ -381,7 +473,9 @@ einr_uebersicht() { # FELD...
 einr_flags_pruefen() { # Werte aus Optionen prüfen; Meldung nennt die Option
   local p k opt
   for p in NEWSLETTER_REPORT_TO:--report-to NEWSLETTER_MCP_TEST_ADDRESSES:--test-addresses NEWSLETTER_SWARM_PORT:--port \
-           NEWSLETTER_PORT:--port NEWSLETTER_TRUSTED_PROXIES:--trusted-proxies NEWSLETTER_BACKUP_COMMAND:--backup-command; do
+           NEWSLETTER_PORT:--port NEWSLETTER_TRUSTED_PROXIES:--trusted-proxies NEWSLETTER_BACKUP_COMMAND:--backup-command \
+           NEWSLETTER_BEVORZUGTER_NODE:--preferred-node NEWSLETTER_REPLICAS:--replicas \
+           NEWSLETTER_BEVORZUGT_REPLICAS:--preferred-replicas NEWSLETTER_BEVORZUGT_PORT:--preferred-port; do
     k="${p%%:*}" opt="${p#*:}"
     [ -n "${WERT[$k]+x}" ] || continue
     validate "$k" "${WERT[$k]}" || fail "$opt ${WERT[$k]}: $V_ERR"

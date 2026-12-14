@@ -301,9 +301,30 @@ check_all() {
   if [ "$(eff_value NEWSLETTER_MCP_HTTP)" = an ] && [[ $(eff_value NEWSLETTER_PUBLIC_URL) != https://* ]]; then
     CHK_ERR+=("NEWSLETTER_MCP_HTTP=an braucht eine https-Adresse in NEWSLETTER_PUBLIC_URL.")
   fi
+  if [ "${SETTINGS_MODE:-swarm}" != compose ]; then check_node; fi
   v="$(eff_value NEWSLETTER_PUBLIC_URL)"
   if [[ $v == http://* ]]; then CHK_WARN+=("NEWSLETTER_PUBLIC_URL=$v ohne https: Passkeys für die Verwaltung gehen dann nicht (nur für Probeläufe).") ; fi
   return 0
+}
+# Bevorzugter Node: eigener Dienst mit eigenem Port (stack.node.yaml), der allgemeine Dienst bleibt als Ersatz.
+check_node() {
+  local node port allg vorhanden
+  node="$(eff_value NEWSLETTER_BEVORZUGTER_NODE)"
+  if [ -z "$node" ]; then
+    if [ "$(eff_value NEWSLETTER_BEVORZUGT_REPLICAS)" != "${T_DEF[NEWSLETTER_BEVORZUGT_REPLICAS]}" ] ||
+      [ "$(eff_value NEWSLETTER_BEVORZUGT_PORT)" != "${T_DEF[NEWSLETTER_BEVORZUGT_PORT]}" ]; then
+      CHK_WARN+=("NEWSLETTER_BEVORZUGT_REPLICAS und NEWSLETTER_BEVORZUGT_PORT wirken nur mit NEWSLETTER_BEVORZUGTER_NODE; ohne Node läuft nur der allgemeine Dienst.")
+    fi
+    return 0
+  fi
+  port="$(eff_value NEWSLETTER_BEVORZUGT_PORT)"; allg="$(eff_value NEWSLETTER_SWARM_PORT)"
+  if [ -n "$port" ] && [ "$port" = "$allg" ]; then
+    CHK_ERR+=("NEWSLETTER_BEVORZUGT_PORT=$port ist derselbe Port wie NEWSLETTER_SWARM_PORT: jeder der beiden Dienste braucht einen eigenen (Standard 38091 und 38090).")
+  fi
+  if vorhanden="$(nodes_liste)"; then
+    grep -qxF -- "$node" <<<"$vorhanden" ||
+      CHK_ERR+=("NEWSLETTER_BEVORZUGTER_NODE=$node ist kein Node dieses Swarms. Vorhanden: $(paste -sd, - <<<"$vorhanden" | sed 's/,/, /g').")
+  fi
 }
 print_check() { # Rückgabe 1 bei Fehlern
   local m
@@ -464,6 +485,14 @@ edit_key() {
   if is_secret "$k"; then ui_msg "$k" "$(secret_hint "$k")"; return 0; fi
   if is_readonly "$k"; then ui_msg "$k" "$(info_text "$k")"; return 0; fi
   ui_size
+  if [ "$k" = NEWSLETTER_BEVORZUGTER_NODE ] && [ "${SETTINGS_MODE:-swarm}" != compose ]; then
+    local rc=0
+    node_waehlen "Einstellungen › Bevorzugter Node" "$(eff_value "$k")" || rc=$?
+    case "$rc" in
+      0) queue_set "$k" "$UI_OUT"; return 0 ;;
+      1) return 0 ;;
+    esac # 2: Liste nicht lesbar (kein Manager): wie jedes Textfeld
+  fi
   if [[ ${T_TYPE[$k]} == choice* ]]; then
     for c in ${T_CHOICES[$k]//|/ }; do opts+=("$c" ""); done
     [[ ${T_TYPE[$k]} != *\? ]] || opts+=("leer" "")

@@ -23,6 +23,8 @@
 - `make bilder-verwaltung` – Bilder der Verwalter-Oberfläche samt Zuständen (`docs/bilder/verwaltung/`);
   eigene Container-Namen mit `CONTAINER_PRAEFIX=newsletter-rs-…` (gilt auch für `make e2e`)
 - `make bilder-mandanten` – Bilder der Kunden-Oberfläche, hell und dunkel (`docs/bilder/mandanten/`)
+- `make bilder-node` – Masken zum bevorzugten Node (settings.sh-Auswahl, setup.sh-Übersicht, Trockenlauf) hell und dunkel
+  nach `docs/bilder/deploy/swarm-node-*.png`
 - `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen
 - `make update-probe` – Update und Rückweg vom Stand vor der Mailserver-Verwaltung (veröffentlichtes altes Abbild,
   Compose und Wegwerf-Swarm, eigene Container `newsletter-rs-update*`)

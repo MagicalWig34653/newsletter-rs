@@ -95,26 +95,33 @@ ausrollen_fehlt() { # nach gescheitertem stack deploy: was gilt und was zu tun i
     "In einer Minute erneut ausführen: $0 --redeploy; bleibt es dabei: docker service ps ${STACK}_app"
 }
 
-wait_ready() { # bis alle Repliken mit dem Ziel-Abbild laufen und gesund sind (Healthcheck prüft /ready)
-  [[ $DRY == 1 ]] && { trocken "warten, bis ${STACK}_app alle Repliken mit dem neuen Abbild bereit meldet"; return; }
+# Dienste des Stacks, auf die gewartet wird: app, mit bevorzugtem Node auch app-bevorzugt (setzt node_einbinden).
+DIENSTE=(app)
+wait_ready() { # bis alle Repliken aller Dienste mit dem Ziel-Abbild laufen und gesund sind (Healthcheck prüft /ready)
+  local d
+  for d in "${DIENSTE[@]}"; do wait_dienst "$d"; done
+}
+wait_dienst() { # Dienstname ohne Stack-Präfix
+  local dienst="${STACK}_$1"
+  [[ $DRY == 1 ]] && { trocken "warten, bis $dienst alle Repliken mit dem neuen Abbild bereit meldet"; return; }
   local soll state tasks n bereit
   for _ in $(seq 1 120); do
-    state="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "${STACK}_app" 2>/dev/null || true)"
+    state="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "$dienst" 2>/dev/null || true)"
     case "$state" in
-      rollback_*|paused) fail "${STACK}_app: Update $state (Swarm hat zurückgerollt oder angehalten)" ;;
+      rollback_*|paused) fail "$dienst: Update $state (Swarm hat zurückgerollt oder angehalten)" ;;
     esac
-    soll="$(docker service inspect --format '{{.Spec.Mode.Replicated.Replicas}}' "${STACK}_app")"
+    soll="$(docker service inspect --format '{{.Spec.Mode.Replicated.Replicas}}' "$dienst")"
     # Ein Task gilt in Swarm erst als Running, wenn sein Healthcheck gesund meldet.
-    tasks="$(docker service ps --filter desired-state=running --format '{{.Image}}|{{.CurrentState}}' "${STACK}_app")"
+    tasks="$(docker service ps --filter desired-state=running --format '{{.Image}}|{{.CurrentState}}' "$dienst")"
     n="$(grep -c . <<<"$tasks" || true)"
     bereit="$(grep -c "^$IMAGE:$NEWSLETTER_IMAGE_TAG\(@[^|]*\)\{0,1\}|Running" <<<"$tasks" || true)"
     if [[ "$state" != updating && $soll -gt 0 && $n == "$soll" && $bereit == "$soll" ]]; then
-      echo "    bereit: $bereit/$soll Repliken auf $NEWSLETTER_IMAGE_TAG"
+      echo "    bereit ($1): $bereit/$soll Repliken auf $NEWSLETTER_IMAGE_TAG"
       return 0
     fi
     sleep 5
   done
-  fail "${STACK}_app: nach 10 Minuten nicht bereit (docker service ps ${STACK}_app)"
+  fail "$dienst: nach 10 Minuten nicht bereit (docker service ps $dienst)"
 }
 
 # Schlüssel der Mailserver-Passwörter: fehlt beim Update vom Stand ohne Mailserver-Verwaltung; einmal erzeugen.
@@ -128,20 +135,59 @@ schluessel_sicherstellen() {
   openssl rand -base64 32 | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
 }
 
-# Bevorzugter Node: Kennzeichen nur am gewählten Node; Vorliebe und Wächter kommen aus stack.node.yaml.
+# Bevorzugter Node: ein eigener Dienst app-bevorzugt fest auf diesem Node mit eigenem Port (stack.node.yaml); der
+# allgemeine Dienst app bleibt auf den übrigen Nodes als Ersatz. Vorbild: Todolino placement.sh.
+BEVORZUGT_WEG=0 PRUNE="--prune"
 node_einbinden() {
-  local node="${NEWSLETTER_BEVORZUGTER_NODE:-}" kennzeichen="$STACK.bevorzugt" ziel id
-  [[ -n "$node" ]] || return 0
-  ziel="$(docker node inspect --format '{{.ID}}' "$node" 2>/dev/null)" ||
+  local node="${NEWSLETTER_BEVORZUGTER_NODE:-}" host anzahl
+  DIENSTE=(app) BEVORZUGT_WEG=0 PRUNE="--prune"
+  if [[ -z "$node" ]]; then
+    # Node aus .env genommen, der bevorzugte Dienst läuft noch: erst ohne --prune ausrollen (der allgemeine Dienst
+    # übernimmt), dann den bevorzugten Dienst entfernen (bevorzugt_abbauen). So bleibt keine Anfrage ohne Ziel.
+    if dienst_da "${STACK}_app-bevorzugt"; then BEVORZUGT_WEG=1 PRUNE=""; fi
+    return 0
+  fi
+  host="$(docker node inspect --format '{{.Description.Hostname}}' "$node" 2>/dev/null)" ||
     fail "NEWSLETTER_BEVORZUGTER_NODE=$node ist kein Node dieses Swarms (Namen: docker node ls); an den Diensten \
 ist nichts geändert. Ändern: deploy/swarm/settings.sh"
+  [[ "${NEWSLETTER_BEVORZUGT_PORT:-38091}" != "${NEWSLETTER_SWARM_PORT:-38090}" ]] ||
+    fail "NEWSLETTER_BEVORZUGT_PORT und NEWSLETTER_SWARM_PORT sind beide ${NEWSLETTER_SWARM_PORT:-38090}: der bevorzugte \
+Dienst braucht einen eigenen Port (Standard 38091). Ändern: deploy/swarm/settings.sh; an den Diensten ist nichts geändert."
+  anzahl="$(docker node ls -q | grep -c . || true)"
+  [[ "$anzahl" -ge 2 ]] ||
+    fail "NEWSLETTER_BEVORZUGTER_NODE=$node, aber der Swarm hat keinen anderen Node: der allgemeine Dienst (Ersatz) hätte \
+keinen Platz. Mit nur einem Node den Eintrag leeren (deploy/swarm/settings.sh); an den Diensten ist nichts geändert."
+  export NEWSLETTER_BEVORZUGTER_NODE="$host"
   STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.node.yaml")
-  if [[ $DRY == 1 ]]; then trocken "Kennzeichen $kennzeichen am Node $node setzen, von anderen entfernen"; return; fi
+  DIENSTE=(app app-bevorzugt)
+}
+
+# Rest der ersten Fassung (Vorliebe mit Wächter-Dienst und Kennzeichen am Node): einmal aufräumen. Der Wächter braucht
+# den Docker-Socket und hat keinen Platz mehr im Stack; mit dem eigenen Dienst ist er überflüssig.
+waechter_aufraeumen() {
+  local kennzeichen="$STACK.bevorzugt" id
+  dienst_da "${STACK}_node-waechter" || return 0
+  step "Alter Wächter-Dienst ${STACK}_node-waechter und Kennzeichen $kennzeichen werden entfernt (jetzt: eigener Dienst)"
+  if [[ $DRY == 1 ]]; then trocken "docker service rm ${STACK}_node-waechter; Kennzeichen $kennzeichen von den Nodes nehmen"; return 0; fi
+  docker service rm "${STACK}_node-waechter" >/dev/null || fail "Wächter ${STACK}_node-waechter nicht entfernt"
   for id in $(docker node ls -q --filter "node.label=$kennzeichen"); do
-    [[ "$id" == "$ziel" ]] || docker node update --label-rm "$kennzeichen" "$id" >/dev/null ||
-      fail "Kennzeichen $kennzeichen am Node $id nicht entfernt"
+    docker node update --label-rm "$kennzeichen" "$id" >/dev/null || warn "Kennzeichen $kennzeichen am Node $id nicht entfernt"
   done
-  docker node update --label-add "$kennzeichen=ja" "$ziel" >/dev/null || fail "Node $node nicht gekennzeichnet"
+}
+
+# Nach dem Ausrollen ohne bevorzugten Node: den bevorzugten Dienst entfernen, sobald der allgemeine bereit ist.
+bevorzugt_abbauen() {
+  [[ $BEVORZUGT_WEG == 1 ]] || return 0
+  step "Kein bevorzugter Node mehr: Dienst ${STACK}_app-bevorzugt wird entfernt"
+  run docker service rm "${STACK}_app-bevorzugt"
+  echo "    Im TLS-Proxy den Port ${NEWSLETTER_BEVORZUGT_PORT:-38091} (bevorzugter Dienst) aus dem upstream nehmen; es bleibt der Port ${NEWSLETTER_SWARM_PORT:-38090}."
+}
+
+# Was der Proxy braucht, wenn es einen bevorzugten Node gibt.
+proxy_hinweis() {
+  [[ "${DIENSTE[*]}" == *app-bevorzugt* ]] || return 0
+  echo "    Im TLS-Proxy: bevorzugter Dienst auf Node ${NEWSLETTER_BEVORZUGTER_NODE} zuerst (127.0.0.1:${NEWSLETTER_BEVORZUGT_PORT:-38091}), \
+allgemeiner Dienst nur als Ersatz (127.0.0.1:${NEWSLETTER_SWARM_PORT:-38090}, backup); Beispiel: deploy/proxy/nginx.conf.example"
 }
 
 # Compose-Dateien des Stacks. Solange das alte Secret <STACK>_smtp_pass existiert, wird es mit eingebunden: für die
@@ -157,6 +203,7 @@ stack_dateien() {
     STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.schluessel-alt.yaml")
   fi
   node_einbinden
+  waechter_aufraeumen
 }
 
 # Läuft in einem Einmal-Dienst auf diesem Manager (docker:cli): nur dort ist der Inhalt eines Secrets lesbar. Er gibt
@@ -268,9 +315,11 @@ verbindung_geaendert() { # weicht die Datenbank der laufenden App von .env ab?
 }
 
 deploy_stack() {
-  wiederholt docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK" || ausrollen_fehlt
+  wiederholt docker stack deploy --detach=true --with-registry-auth ${PRUNE:+"$PRUNE"} "${STACK_DATEIEN[@]}" "$STACK" || ausrollen_fehlt
   step "Bereitschaft prüfen (/ready über den Healthcheck)"
   wait_ready
+  bevorzugt_abbauen
+  proxy_hinweis
 }
 
 migrieren() { # Einmal-Job mit dem Abbild aus NEWSLETTER_IMAGE_TAG
@@ -312,27 +361,56 @@ if [[ $REDEPLOY == 1 ]]; then
   dienst_da "${STACK}_app" || fail "${STACK}_app läuft nicht: erst installieren (setup.sh bzw. update.sh --tag)"
   # Neue Datenbank-Angaben zuerst am Migrationsjob prüfen: scheitert die Verbindung, bleibt die App unberührt.
   if verbindung_geaendert; then migrieren "$CUR"; fi
-  # Ohne Placement: ändert sich nur die Vorliebe für einen Node, lässt Swarm passende Instanzen laufen.
-  vorlage='{{json .Spec.TaskTemplate.ContainerSpec}} {{json .Spec.TaskTemplate.Resources}} {{json .Spec.TaskTemplate.Networks}}'
-  alt_vorlage="$(docker service inspect --format "$vorlage" "${STACK}_app")"
-  alt_tasks="$(docker service ps --filter desired-state=running -q "${STACK}_app" | sort)"
-  wiederholt docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK" || ausrollen_fehlt
-  if [[ "$(docker service inspect --format "$vorlage" "${STACK}_app")" != "$alt_vorlage" ]]; then
+  # Dienste, deren Vorlage (Container, Grenzen, Netze, Platz) sich ändert, bekommen neue Instanzen; darauf wird gewartet.
+  vorlage='{{json .Spec.TaskTemplate.ContainerSpec}} {{json .Spec.TaskTemplate.Resources}} {{json .Spec.TaskTemplate.Networks}} {{json .Spec.TaskTemplate.Placement}}'
+  # Der Platz allein ersetzt keine Instanz, solange sie auf ihrem Node weiter erlaubt ist (Swarm lässt sie dann laufen):
+  # nur wenn sich Container, Grenzen oder Netze ändern, ist auf neue Instanzen zu warten.
+  vorlage_c='{{json .Spec.TaskTemplate.ContainerSpec}} {{json .Spec.TaskTemplate.Resources}} {{json .Spec.TaskTemplate.Networks}}'
+  alt_vorlage=() alt_container=() alt_tasks=()  # nach der Stelle in DIENSTE; leer = Dienst gab es noch nicht
+  for i in "${!DIENSTE[@]}"; do
+    alt_vorlage[i]="" alt_container[i]="" alt_tasks[i]=""
+    dienst_da "${STACK}_${DIENSTE[i]}" || continue
+    alt_vorlage[i]="$(docker service inspect --format "$vorlage" "${STACK}_${DIENSTE[i]}")"
+    alt_container[i]="$(docker service inspect --format "$vorlage_c" "${STACK}_${DIENSTE[i]}")"
+    alt_tasks[i]="$(docker service ps --filter desired-state=running -q "${STACK}_${DIENSTE[i]}" | sort)"
+  done
+  wiederholt docker stack deploy --detach=true --with-registry-auth ${PRUNE:+"$PRUNE"} "${STACK_DATEIEN[@]}" "$STACK" || ausrollen_fehlt
+  geaendert=0
+  for i in "${!DIENSTE[@]}"; do
+    [[ -z "${alt_vorlage[i]}" || "$(docker service inspect --format "$vorlage" "${STACK}_${DIENSTE[i]}")" == "${alt_vorlage[i]}" ]] || geaendert=1
+  done
+  if [[ $geaendert == 1 ]]; then
     step "Warten, bis alle Repliken mit den neuen Werten laufen"
-    for _ in $(seq 1 120); do
-      state="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "${STACK}_app" 2>/dev/null || true)"
-      case "$state" in rollback_*|paused) fail "${STACK}_app: Update $state (Swarm hat zurückgerollt oder angehalten)" ;; esac
-      laufend="$(docker service ps --filter desired-state=running -q "${STACK}_app" | sort)"
-      [[ -n "$laufend" && -z "$(comm -12 <(echo "$alt_tasks") <(echo "$laufend"))" ]] && break
-      sleep 5
+    for i in "${!DIENSTE[@]}"; do
+      d="${STACK}_${DIENSTE[i]}"
+      [[ -n "${alt_vorlage[i]}" && "$(docker service inspect --format "$vorlage" "$d")" != "${alt_vorlage[i]}" ]] || continue
+      if [[ "$(docker service inspect --format "$vorlage_c" "$d")" != "${alt_container[i]}" ]]; then
+        for _ in $(seq 1 120); do
+          state="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "$d" 2>/dev/null || true)"
+          case "$state" in rollback_*|paused) fail "$d: Update $state (Swarm hat zurückgerollt oder angehalten)" ;; esac
+          laufend="$(docker service ps --filter desired-state=running -q "$d" | sort)"
+          [[ -n "$laufend" && -z "$(comm -12 <(echo "${alt_tasks[i]}") <(echo "$laufend"))" ]] && break
+          sleep 5
+        done
+        [[ -z "$(comm -12 <(echo "${alt_tasks[i]}") <(docker service ps --filter desired-state=running -q "$d" | sort))" ]] ||
+          fail "$d: nach 10 Minuten laufen noch Repliken mit den alten Werten (docker service ps $d)"
+      fi
+      # Auch bei neuem Platz: erst weiter, wenn Swarm das Update (samt Umzug nicht mehr erlaubter Instanzen) abgeschlossen hat.
+      for _ in $(seq 1 120); do
+        state="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "$d" 2>/dev/null || true)"
+        case "$state" in rollback_*|paused) fail "$d: Update $state (Swarm hat zurückgerollt oder angehalten)" ;; esac
+        [[ "$state" == updating ]] || break
+        sleep 5
+      done
+      [[ "$state" != updating ]] || fail "$d: Update nach 10 Minuten nicht abgeschlossen (docker service ps $d)"
     done
-    [[ -z "$(comm -12 <(echo "$alt_tasks") <(docker service ps --filter desired-state=running -q "${STACK}_app" | sort))" ]] ||
-      fail "${STACK}_app: nach 10 Minuten laufen noch Repliken mit den alten Werten (docker service ps ${STACK}_app)"
   else
-    echo "    keine neuen Instanzen der App nötig"
+    echo "    keine neuen Instanzen nötig"
   fi
   step "Bereitschaft prüfen (/ready über den Healthcheck)"
   wait_ready
+  bevorzugt_abbauen
+  proxy_hinweis
   step "fertig: $CUR mit den Werten aus $ENV_FILE"
   exit 0
 fi

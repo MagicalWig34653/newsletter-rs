@@ -119,8 +119,9 @@ beim Start ab. Eine nicht gesetzte oder leere Variable ergibt den Standardwert.
 
 Fest sind Protokollstufe (`info`, Ausgabe nach stderr), Versuche je Empfänger (4), Abstand der Versanddurchläufe
 (5 s), Prüfadresse von Turnstile, Abbild und die Obergrenzen je Instanz (1 CPU, 256 MB). Nur im Swarm einstellbar:
-`NEWSLETTER_REPLICAS` (Zahl der Instanzen, Standard 1) und `NEWSLETTER_BEVORZUGTER_NODE` (Node, auf dem wenn möglich
-eine läuft; leer: keine Vorliebe), siehe [Deploy-Anleitung](docs/deploy-anleitung.md#repliken-und-bevorzugter-node).
+`NEWSLETTER_REPLICAS` (Zahl der Instanzen, Standard 1) und `NEWSLETTER_BEVORZUGTER_NODE` (Node mit eigenem Dienst und
+eigenem Port, der allgemeine Dienst bleibt als Ersatz; leer: der Swarm verteilt frei), dazu `NEWSLETTER_BEVORZUGT_REPLICAS`
+(Zahl der Instanzen auf diesem Node, Standard 1) und `NEWSLETTER_BEVORZUGT_PORT` (eigener Port, Standard 38091), siehe [Deploy-Anleitung](docs/deploy-anleitung.md#repliken-und-bevorzugter-node).
 
 Die Konfiguration eines Einsatzes (Name, Farbe, Texte, Adressen, Zugangsdaten) liegt außerhalb dieses Repos,
 z. B. in einer Umgebungsdatei auf dem Server; hier stehen nur neutrale Beispielwerte.
