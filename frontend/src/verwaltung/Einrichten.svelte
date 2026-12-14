@@ -4,6 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, href, type Sitzung } from './api.svelte';
   import AuthRahmen from './AuthRahmen.svelte';
+  import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
   import { geraetename, passkeyErzeugen, passkeyFehler, passkeysMoeglich } from './passkey';
 
@@ -74,7 +75,7 @@
 
 <AuthRahmen>
   {#if zustand === 'pruefen'}
-    <p class="einleitung" role="status">Link wird geprüft …</p>
+    <Laden form="formular" karten={0} text="Link wird geprüft …" />
   {:else if zustand === 'ungueltig'}
     <h1>Link nicht gültig</h1>
     <div class="meldung"><Meldung>{grund}</Meldung></div>

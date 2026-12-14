@@ -134,7 +134,8 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !neu && !d}
-  <Laden />
+  <h1 class="mb-6">Entwurf</h1>
+  <Laden form="formular" />
 {:else}
   <div class="mb-6">
     <h1 class="break-words">{neu ? 'Neuer Entwurf' : d?.versand.betreff}</h1>

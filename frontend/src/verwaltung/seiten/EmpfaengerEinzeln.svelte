@@ -96,7 +96,8 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !k}
-  <Laden />
+  <h1 class="mb-6">Empfänger</h1>
+  <Laden form="formular" />
 {:else}
   <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
     <div class="min-w-0">

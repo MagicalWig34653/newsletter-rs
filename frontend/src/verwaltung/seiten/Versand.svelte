@@ -63,7 +63,8 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !d}
-  <Laden />
+  <h1 class="mb-6">Versand</h1>
+  <Laden form="formular" />
 {:else}
   {@const b = d}
   <div class="mb-6">
