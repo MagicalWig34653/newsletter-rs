@@ -8,6 +8,9 @@ use serde_json::{Value, json};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+#[path = "e2e_teile/anmeldung.rs"]
+mod anmeldung;
+
 /// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
 struct Proc(Child);
 
