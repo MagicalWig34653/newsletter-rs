@@ -17,12 +17,18 @@
 
 - `make test` – Oberfläche prüfen/bauen, `cargo fmt --check`, `clippy -D warnings`, alle Rust-Tests gegen eigene MariaDB
 - `make e2e` – E2E-Tests (Rust und Browser) mit eigenen Containern `newsletter-rs-e2e-*`
+- `make icons` – Newsletter-Icon: Bilddateien aus `frontend/icon/*.svg` nach `frontend/public/icon/` (eingecheckt;
+  nach jeder Änderung an den SVG neu erzeugen). Nur für Verwaltung und Assistenten-Anmeldeseiten, nie für Kundenseiten
 - `make bilder` – Screenshots aller Seitenzustände nach `docs/bilder/stufe1/`
 - `make bilder-assistent` – Mails des Assistenten-Ablaufs als Bilder (`docs/bilder/assistent/`) und Mitschnitt
   (`docs/abnahme/assistent-ablauf.md`)
 - `make bilder-verwaltung` – Bilder der Verwalter-Oberfläche samt Zuständen (`docs/bilder/verwaltung/`);
   eigene Container-Namen mit `CONTAINER_PRAEFIX=newsletter-rs-…` (gilt auch für `make e2e`)
 - `make bilder-anmeldung` – Bilder der Anmeldung mit Passwort (`docs/bilder/anmeldung/`), nebenbei Browser-Test
+- `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
+  `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)
+  Mit `FRAMES=<Ordner>` bleiben die Einzelbilder erhalten; `scripts/bewegtbilder-vergleich.mjs` setzt zwei Aufnahmen (alter
+  und neuer Stand) zu Vorher/Nachher-Clips zusammen (braucht ffmpeg und img2webp)
 - `make bilder-mandanten` – Bilder der Kunden-Oberfläche, hell und dunkel (`docs/bilder/mandanten/`)
 - `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen
 - `make update-probe` – Update und Rückweg vom Stand vor der Mailserver-Verwaltung (veröffentlichtes altes Abbild,

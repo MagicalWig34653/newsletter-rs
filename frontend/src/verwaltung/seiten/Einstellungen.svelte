@@ -20,6 +20,17 @@
     /** Nur mit dem Recht, sie zu ändern. */
     eigene?: Eigene;
   };
+  // Beispielwerte für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text. Gewählt wie die
+  // Werte einer frischen Einrichtung (nur Name als Absender, Bericht aus, Website nicht angebunden), damit die Zeilen
+  // so umbrechen wie später im Inhalt.
+  const BEISPIEL: Daten = {
+    absender: 'Beispielpraxis',
+    einwilligung_version: '2026-12',
+    texte: { ueberschrift: '', einleitung: '', knopf: '', thema: '' },
+    versuche: 4,
+    rueckmeldung_an: 0,
+    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', website: false, turnstile: false },
+  };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
   let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
@@ -31,7 +42,6 @@
   // Das Auswahlfeld kennt nur #rrggbb; sonst zeigt es die geltende Farbe.
   const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
   const farbfehler = $derived(meldung?.art === 'fehler' && meldung.text.startsWith('Akzentfarbe') ? meldung.text : null);
-  const angebunden = $derived(!!d && d.kunde.website && d.kunde.turnstile);
 
   async function laden() {
     const r = await anfrage<Daten>('GET', 'einstellungen');
@@ -67,7 +77,33 @@
   }
 </script>
 
-<Kopf titel="Einstellungen" text={d ? `Anmeldeseite und Versand für den Kunden „${d.kunde.name}“. Zugangsdaten erscheinen hier nie.` : 'Anmeldeseite und Versand.'} />
+{#snippet karten(d: Daten)}
+    <!-- Beschriftung über dem Wert, Wert in einer Zeile (abgeschnitten, vollständig im Tooltip): Wie lang Name, Absender
+         und Adresse sind, weiß der Platzhalter vorher nicht; so hängt die Höhe nicht davon ab. -->
+    <section class="rounded-xl border p-5" aria-labelledby="absender">
+      <h2 id="absender" class="text-base">Absender und Anmeldeseite</h2>
+      <dl class="m-0 text-sm [&>dd]:m-0 [&>dd]:mb-3 [&>dd:last-child]:mb-0 [&>dd]:min-h-5">
+        <dt class="text-muted-foreground">Kunde</dt><dd class="truncate" title={d.kunde.name}><span class="laden-wert">{d.kunde.name}</span></dd>
+        <dt class="text-muted-foreground">Absender (Standard-Mailserver)</dt><dd class="truncate" title={d.absender}><span class="laden-wert">{oderStrich(d.absender)}</span></dd>
+        <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="truncate" title={d.kunde.anmeldeseite}><a class="laden-wert" href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a></dd>
+        <dt class="text-muted-foreground">Akzentfarbe</dt>
+        <dd class="flex items-center gap-2"><span class="inline-block size-4 rounded border" style:background-color={d.kunde.akzentfarbe} aria-hidden="true"></span><span>Farbcode <span class="laden-wert">{d.kunde.akzentfarbe}</span></span></dd>
+        <dt class="text-muted-foreground">Einwilligungstext</dt><dd><span class="laden-wert">{fassung(d.einwilligung_version)}</span><span class="block text-xs text-muted-foreground">Der Text ist Teil des Programms; ändert er sich in einer neuen Fassung, zählt der Stand mit hoch. Jede Anmeldung speichert den Stand, dem zugestimmt wurde.</span></dd>
+      </dl>
+    </section>
+    <section class="rounded-xl border p-5" aria-labelledby="grenzen">
+      <h2 id="grenzen" class="text-base">Versand</h2>
+      <dl class="m-0 text-sm [&>dd]:m-0 [&>dd]:mb-3 [&>dd:last-child]:mb-0 [&>dd]:min-h-5">
+        <dt class="text-muted-foreground">Zustellversuche je Mail</dt><dd><span class="laden-wert">{d.versuche}</span></dd>
+        <dt class="text-muted-foreground">Bericht per E-Mail nach dem Versand</dt><dd><span class="laden-wert">{d.rueckmeldung_an === 0 ? 'aus' : `an ${d.rueckmeldung_an} ${d.rueckmeldung_an === 1 ? 'Adresse' : 'Adressen'}`}</span><span class="block text-xs text-muted-foreground">Die Berichte stehen immer auch hier unter „Versände“.</span></dd>
+        <dt class="text-muted-foreground">Anbindung der Website</dt><dd><span class="laden-wert">{d.kunde.website && d.kunde.turnstile ? 'eingerichtet' : 'nicht eingerichtet'}</span></dd>
+      </dl>
+    </section>
+
+{/snippet}
+
+<!-- Der Text hängt nicht von den geladenen Daten ab: Sonst würde er nach dem Laden länger und der Inhalt spränge nach unten. -->
+<Kopf titel="Einstellungen" text="Anmeldeseite und Versand. Zugangsdaten erscheinen hier nie." />
 
 <div class="mb-4">
   <Meldung art="info">
@@ -78,27 +114,12 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !d}
-  <Laden />
+  <Laden form="formular">
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">{@render karten(BEISPIEL)}</div>
+  </Laden>
 {:else}
-  <div class="grid gap-4 lg:grid-cols-2">
-    <section class="rounded-xl border p-5" aria-labelledby="absender">
-      <h2 id="absender" class="text-base">Absender und Anmeldeseite</h2>
-      <dl class="m-0 grid gap-x-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2 max-sm:[&>dd]:mb-2">
-        <dt class="text-muted-foreground">Absender (Standard-Mailserver)</dt><dd class="m-0">{oderStrich(d.absender)}</dd>
-        <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="m-0 break-all"><a href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a></dd>
-        <dt class="text-muted-foreground">Akzentfarbe</dt>
-        <dd class="m-0 flex items-center gap-2"><span class="inline-block size-4 rounded border" style:background-color={d.kunde.akzentfarbe} aria-hidden="true"></span><span>Farbcode {d.kunde.akzentfarbe}</span></dd>
-        <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0">{fassung(d.einwilligung_version)}<span class="block text-xs text-muted-foreground">Der Text ist Teil des Programms; ändert er sich in einer neuen Fassung, zählt der Stand mit hoch. Jede Anmeldung speichert den Stand, dem zugestimmt wurde.</span></dd>
-      </dl>
-    </section>
-    <section class="rounded-xl border p-5" aria-labelledby="grenzen">
-      <h2 id="grenzen" class="text-base">Versand</h2>
-      <dl class="m-0 grid gap-x-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2 max-sm:[&>dd]:mb-2">
-        <dt class="text-muted-foreground">Zustellversuche je Mail</dt><dd class="m-0">{d.versuche}</dd>
-        <dt class="text-muted-foreground">Bericht per E-Mail nach dem Versand</dt><dd class="m-0">{d.rueckmeldung_an === 0 ? 'aus (Berichte stehen hier unter „Versände“)' : `an ${d.rueckmeldung_an} ${d.rueckmeldung_an === 1 ? 'Adresse' : 'Adressen'}`}</dd>
-        <dt class="text-muted-foreground">Anbindung der Website</dt><dd class="m-0">{angebunden ? 'eingerichtet' : 'nicht eingerichtet'}</dd>
-      </dl>
-    </section>
+  <div class="inhalt-ein grid grid-cols-1 gap-4 lg:grid-cols-2">
+    {@render karten(d)}
 
     {#if !d.eigene}
       <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="texte">

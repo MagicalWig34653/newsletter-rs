@@ -765,6 +765,64 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   und die Tests als Beleg angibt. Ein Bericht mit offenen, bestätigten Lücken kommt nicht ins Repo.
 - **Grund:** Das Repo ist öffentlich; ohne Stand liest sich der alte Bericht wie eine Liste offener Lücken.
 
+## 2026-12-14 – Laden mit Platzhaltern in Form des Inhalts (Karte 23B1B90B)
+
+- **Entscheidung:** Eine Komponente (`Laden.svelte`) mit den Formen `liste`, `tabelle`, `formular`, `kacheln`,
+  `vorschau` auf dem `Skeleton`-Baustein von shadcn-svelte. Sichtbar erst nach 200 ms, bei „Bewegung reduzieren“
+  ohne Animation; der Text „Wird geladen …“ bleibt nur für Vorlesegeräte.
+- **Grund:** Lino 14.12.: kein bloßer Ladetext. Wenige Formen an einer Stelle statt eines Nachbaus je Seite.
+- **Entscheidung:** Bis die Sitzung da ist, zeigt die Verwaltung nur den Platzhalter, noch ohne Navigation und
+  Überschrift. Grund: Vorher steht nicht fest, ob jemand angemeldet ist und welche Bereiche die Person sehen darf.
+- **Offen:** Die öffentlichen Anmeldeseiten (`App.svelte`, „Einen Moment bitte …“) blieben auf Anweisung unberührt.
+- **Entscheidung (Nachbesserung, Lino 14.12., Review 36DCB3B6):** Der Platzhalter fliegt in 0,3 s dezent ein
+  (8 px von unten, `platz-ein`); die Balken pulsieren leise (2,4 s, `platz-puls`) und gegeneinander versetzt, damit
+  nicht alles im Gleichtakt flackert. Das Pulsieren wechselt die Füllung zwischen 7 und 17 Prozent der Textfarbe, nicht
+  die Deckkraft: Über die Deckkraft (1 auf 0,6) waren es auf hellem Grund nur etwa 10 von 255 Stufen, in den Bewegtbildern
+  kaum zu sehen (Abnahme f-01362b63); so sind es etwa 24. Beides steht in `verwaltung.css`, die Regel für „Bewegung
+  reduzieren“ schaltet beides ab. Der Test prüft Namen, Dauer, Weg und die Spanne der Füllung (6 bis 14 Prozentpunkte),
+  damit „dezent“ weder unsichtbar noch unruhig wird.
+- **Grund:** Wunsch nach lebendigeren Platzhaltern ohne Unruhe; ein eigener Name statt `animate-pulse` von Tailwind
+  (Deckkraft bis 0,5, alle Balken im Gleichtakt).
+- **Entscheidung (ersetzt die frühere „kein Übergang“-Regel, Lino 14.12., Review 83BDF3A9: „Wenn die Inhalte kommen
+  springt es finde ich zu doll“):** Die Platzhalter sind in der gemessenen Größe des echten Inhalts gebaut: Jede Zeile
+  hat die Höhe der echten Textzeile (Hilfsbaustein `zeile`), Tabellenzeilen und Karten die echte Höhe, die Kopfzeile
+  der Mail-Vorschau reserviert den Platz der Umschalter Handy/Rechner, die Unterzeile der Einstellungen ist fest (der
+  Kundenname steht als Zeile „Kunde“ in der ersten Karte statt in der Unterzeile). Der Inhalt blendet in 0,2 s von 30
+  auf 100 Prozent Deckkraft ein (`inhalt-ein`, nur Deckkraft, keine Bewegung, bei „Bewegung reduzieren“ aus).
+  Der Platzhalter verschwindet dabei sofort, die Überblendung betrifft nur den Inhalt.
+- **Grund:** Der Sprung kam vom Layout (8 statt 25 Tabellenzeilen, 1 statt 2 Spalten, Umbrüche am Handy), nicht von
+  der Animation; deshalb zuerst die Maße, das Einblenden mildert nur den harten Wechsel.
+- **Entscheidung (Nachforderung der Abnahme f-c4b59d57, ersetzt die Zeilenzahlen):** Wo Texte je nach Breite und Schrift
+  umbrechen (Übersicht, Einstellungen, Personen), besteht der Platzhalter aus demselben Aufbau wie der Inhalt: ein
+  gemeinsamer Svelte-Baustein (`{#snippet}`) wird einmal mit den geladenen Daten und einmal mit Beispielwerten
+  gerendert. Die festen Beschriftungen stehen schon da, die Werte erscheinen als pulsierende Balken (`.laden-wert`,
+  Text durchsichtig), Knöpfe als graue Flächen; der Platzhalter ist `inert` und `aria-hidden`. Der Umbruch folgt so
+  jeder Breite und Schrift von selbst, auch in der CI. Die Beispielwerte sind die einer frischen Einrichtung (nur Name
+  als Absender, Bericht aus, Website nicht angebunden), bei Personen ist die erste Karte die eigene (mit „Du“ und
+  gesperrtem Sperren-Knopf). Die Empfängerliste hat 20 Platzhalterzeilen statt 10 (die echte Seite hat 50 und reicht über
+  jedes Fenster). Die Karte „Letzter Versand“ ist mit und ohne Versand gleich hoch.
+- **Entscheidung (Nachforderung der Abnahme f-c4b59d57, Nachprüfung 1):** Warnungen der Übersicht stehen unter dem Inhalt
+  statt darüber. Sie sind im laufenden Betrieb der Normalfall (schon ein unzustellbarer Empfänger löst eine aus), und ob
+  eine kommt, weiß der Platzhalter vorher nicht; oben eingefügt schoben sie alles um 66 bis 86 px. Unten verschieben sie
+  nichts, was schon da ist (gemessen 0 px mit einer und mit zwei Warnungen). Nachteil: Am Handy liegen sie unter dem
+  Bildschirmrand; die Zahl der unzustellbaren Empfänger zeigt weiterhin die Kachel oben.
+- **Entscheidung (dieselbe Nachforderung):** In den Einstellungen steht die Beschriftung über dem Wert, und Name, Absender
+  und Adresse der Anmeldeseite stehen in einer Zeile (abgeschnitten, vollständig im Tooltip). Wie lang sie sind, weiß der
+  Platzhalter nicht; mit Umbruch hing die Höhe der Karte davon ab (40 px am Rechner, 20 px am Handy). Das Gitter der Karten
+  hat eine Spalte mit Mindestbreite 0, sonst macht die längste Adresse die Karte breiter als den Bildschirm. Die Zeile
+  „Bericht per E-Mail“ nennt nur „aus“ oder die Zahl der Adressen; der Hinweis auf „Versände“ steht immer darunter. Die
+  Karten der Personen werden nicht mehr auf Reihenhöhe gestreckt, damit die eigene Karte mit einer einzigen Person gleich
+  hoch ist wie im Platzhalter.
+- **Entscheidung:** Der Test misst jede Hauptansicht bei 390, 768, 1024, 1100, 1280, 1440 und 1920 px mit den Daten, wie
+  der Server sie liefert (nicht an den Platzhalter angepasst), und mit abweichenden: Einstellungen mit sehr kurzen und
+  sehr langen Werten, Übersicht ohne Versand, mit einer und mit zwei Warnungen, Personen mit einer und mit mehreren
+  Personen. Gemessen werden auch die Zeilen innerhalb der Karten. Erlaubt sind höchstens 6 px Unterschied zwischen
+  Platzhalter und Inhalt, überall gleich, auch in der CI. Gemessen sind es höchstens 0,6 px.
+- **Grenze (bekannt):** Die Höhe der Gruppenkarten hängt von Rechten und Newslettern ab und ist nur geschätzt. Die Karte
+  „Anmeldeseite ändern“ (nur mit dem Recht) hat keinen Platzhalter; sie liegt ganz unten und verschiebt nichts.
+- **Entscheidung:** Personen und Gruppen zeigen den Platzhalter in zwei Spalten wie die echte Kartenliste (Benutzer ab 768 px,
+  Gruppen ab 1024 px).
+
 ## 2026-12-14 – Swarm: bevorzugter Node mit Rückfall, Repliken einstellbar (Karte 538EB068)
 
 - **Entscheidung (Lino, 14.12.):** `NEWSLETTER_REPLICAS` (Standard 1) und `NEWSLETTER_BEVORZUGTER_NODE`. Löst „eine
@@ -782,6 +840,77 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Entscheidung:** Die Mail-Vorschau liegt in der Tabelle `vorschauen` statt im Speicher (60 Minuten, 12 je Person; die
   Gesamtgrenze von 2000 entfällt). Ändert den Teil „im Speicher“ des Vorschau-Eintrags.
 - **Grund:** Der Rahmen holt das Dokument bei mehreren Repliken sonst oft bei der falschen (404).
+
+## 2026-12-14 – Entwürfe und Versände getrennt, Vorschau neben dem Text (Karten 62A33B41, B272715C)
+
+- **Entscheidung:** Zwei Bereiche statt einer Liste. „Entwürfe“ (`/drafts`) zeigt alles vor der Freigabe und ist der
+  einzige Ort mit „Neuer Entwurf“. „Versände“ (`/campaigns`) zeigt nur Freigegebenes (läuft, angehalten, fertig), neueste
+  zuerst, mit Betreff, Zeitpunkt, Zustand, Empfängern, zugestellt und gescheitert; ein Klick öffnet den Bericht.
+  Begriffe: **Entwurf** = vor der Freigabe, **Versand** = ab der Freigabe.
+- **Entscheidung:** Neue Frontend-Pfade englisch (passend zur geplanten Umstellung der übrigen Pfade). Der alte Pfad
+  `/versaende[/<id>]` bleibt als Weiterleitung (Entwurf → `/drafts/<id>`, sonst `/campaigns/<id>`). Ein Entwurf unter
+  `/campaigns/<id>` und ein Freigegebener unter `/drafts/<id>` leiten zum richtigen Bereich um. Die API-Pfade
+  (`/verwaltung/api/versaende`) bleiben unverändert.
+- **Entscheidung:** Nach der Freigabe landet die Person unter Versände (Bericht des Versands) mit einer einmaligen
+  Rückmeldung. Rechte wie bisher: beide Bereiche `versand.lesen`, Bearbeiten `versand.bearbeiten`, Freigeben und
+  Anhalten `versand.freigeben`.
+- **Entscheidung:** Ab 1280 px steht die Vorschau rechts neben dem Text und bleibt beim Scrollen im Bild (`sticky`).
+  Darunter (Handy, schmale Fenster) wechselt ein Umschalter oben zwischen „Schreiben“ bzw. „Bericht“ und „Vorschau“;
+  das gilt auch beim neuen Entwurf und beim Ansehen eines fertigen Versands. Beide Teile bleiben eingehängt, nichts geht
+  beim Umschalten verloren.
+- **Grund:** Auf der Handyseite lag die Vorschau weit unten und war kaum zu finden; Entwurf und Versand in einer Liste
+  vermischten Schreiben und Beobachten.
+- **Nachtrag (Abnahme f-eb74a40a):** Nach der Freigabe ersetzt die Weiterleitung zum Versand den Verlaufseintrag des Entwurfs
+  (`replace` statt `push`): Ein Schritt zurück führt zur Liste, nicht auf einen Entwurf, der sofort wieder zum Versand
+  weiterleitet. Die Vorschau ist bei 1280×800 so hoch, dass sie neben dem Text komplett im Bild steht (Rahmen der Mail
+  `100vh − 25rem`, mindestens 20rem), ohne eigenes Scrollen. Die Überschrift im Bericht nennt den Abschluss „beendet“
+  statt zum zweiten Mal „fertig“.
+
+## 2026-12-14 – Icon: vier Entwürfe, Einbau erst nach Linos Wahl (Karte 385C011C)
+
+- **Entscheidung:** Unter `docs/bilder/icon-entwuerfe/` liegen vier Motive (Umschlag mit Punkt, Megafon, Ausgabe,
+  Buchstabe N) als SVG und Ansichten. Im Programm ist nichts eingebaut.
+- **Grund:** Auftrag: erst wählt Lino. Ein Papierflieger wurde verworfen, weil er Weiß auf Blau wie das Zeichen
+  eines Messengers aussieht (keine fremden Marken).
+
+## 2026-12-14 – Icon: Nachbau nach Linos Vorlage (Karte 385C011C)
+
+- **Entscheidung:** Linos Vorlage (offener orangefarbener Umschlag mit Brief, Tempo-Streifen) ist als saubere SVG
+  nachgebaut: `docs/bilder/icon-nachbau/icon-gross.svg` (gleicher Bildausschnitt wie die Vorlage, Farben an 55 Stellen
+  gegen die Vorlage gemessen, mittlere Abweichung 7 von 255), `icon-gross-eng.svg` (enger Ausschnitt für den Tab),
+  `icon-kachel.svg` (mit Rand für eine App-Kachel) und `icon-16.svg` (vereinfacht für 16 px: offener Umschlag mit
+  V-Öffnung und Brief, flache Farben, zwei Streifen neben dem Umschlag). Empfehlung für den Tab: 16-px-Fassung bei
+  16 px, große Fassung ab 32 px und auf dem Handy. Die vier früheren Entwürfe bleiben als Verlauf liegen; ein neuer Ideenfächer
+  entsteht nicht. Im Programm ist weiterhin nichts eingebaut, das folgt erst nach Linos Ja.
+- **Grund:** Auftrag nach Linos Entscheidung (HITL 14.12.). Das Vorlagen-PNG liegt bewusst nicht im Repo (Herkunft
+  unbekannt); es hängt nur an der Karte. Bei 16 px verschwimmen Verläufe und Tempo-Streifen, darum eine eigene
+  vereinfachte Fassung.
+- **Nachtrag (Lino 14.12. 18:52, Änderungswunsch zum Review):** (1) Das Handy-Symbol bekommt eine eigene Hintergrundfläche mit Rand
+  ringsum (Symbol etwa 68 % der Breite): `icon-kachel.svg` (hell) und `icon-kachel-dunkel.svg` sind jetzt volle Quadrate mit
+  Hintergrund, die Ecken rundet das Betriebssystem. (2) Als Apple-Fassung liegt `icon-composer/Newsletter.icon` (Icon Composer,
+  vier SVG-Ebenen: Umschlag hinten, Brief, Umschlag vorn, Tempo-Streifen; Hintergrundverlauf hell/dunkel; Schatten vom
+  Werkzeug statt ins Bild gebacken). Geprüft mit `ictool` (Standard, Dunkel, Eingefärbt, Klar; Vorschauen `vorschau-*.png`) und
+  `actool` (übersetzt ohne Warnung). Ebenen ohne Filter, damit Icon Composer sie sauber liest. Eingebaut ist nichts.
+
+## 2026-12-14 – Icon eingebaut (Karte 385C011C, Auftrag f-94335c87)
+
+- **Entscheidung (Lino, 14.12. 19:00, Review 2D115D45 angenommen):** Das Icon ist eingebaut: Tab 16 px mit der vereinfachten
+  Fassung (`frontend/icon/klein-16.svg`), ab 32 px die große (`gross.svg`), Handy-Symbol als Kachel mit Rand
+  (`kachel.svg`, 180 px), Manifest mit 192/512 px und einem „maskable“-Bild, dazu `favicon.ico` (16 und 32 px). Die
+  SVG-Quellen und das Icon-Composer-Paket (`Newsletter.icon`) liegen jetzt unter `frontend/icon/` (vorher
+  `docs/bilder/icon-nachbau/`, dort bleiben die Ansichten). `make icons` erzeugt die Bilder nach `frontend/public/icon/`
+  (eingecheckt, damit der Bau ohne Browser auskommt).
+- **Entscheidung:** Alles liegt unter `/verwaltung/icon/…`, nicht an der Wurzel (`/favicon.ico`, `/manifest.webmanifest`).
+  Eingebunden ist es nur in der Verwaltung (Tab, Anmeldeseite, Kopfzeile) und auf den Anmeldeseiten des Assistenten
+  (`src/oauth.rs`). Die Seiten für Leserinnen und Leser (`/anmelden`, `/k/<Kennung>/…`) zeigen es nicht.
+- **Grund:** Diese Seiten gehören dem Kunden (Kundenlogo, Karte 326E3BDA); ein Icon an der Wurzel würde ihm auch ohne
+  `link`-Element im Tab erscheinen, weil Browser `/favicon.ico` von selbst abrufen. Das Manifest startet bei
+  `/verwaltung/` (Handy-Verknüpfung der Verwaltung). Die Inhaltsrichtlinie bekommt `manifest-src 'self'`; ohne
+  sie blockiert der Browser das Manifest. Ein Dunkel-Bild für die Handy-Kachel gibt es nicht: Web-Verknüpfungen kennen keine
+  dunkle Fassung, nur App-Symbole (dafür steht `Newsletter.icon`, bereit für eine spätere App).
+- **Nachtrag (Abnahme f-94335c87):** Das „maskable“-Bild ist eine eigene Fassung (`frontend/icon/kachel-maskable.svg`, Motiv auf
+  90 %), nicht mehr dieselbe Datei wie das normale 512-px-Icon. Grund: Das Motiv reichte 41,1 % der Bildkante vom Mittelpunkt, die
+  Sicherzone für Formmasken (Kreis) liegt bei 40 %; jetzt etwa 37 %. Der Test `maskable_icon_liegt_in_der_sicherzone` misst das.
 
 ## 2026-12-14 – Anmeldung auch mit Passwort, zweite Stufe freiwillig, neue Geräte per Mail-Code (Karte CE6D8F74)
 

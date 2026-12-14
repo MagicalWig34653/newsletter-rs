@@ -481,6 +481,9 @@ fn rahmen(title: &str, inhalt: &str) -> String {
         "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"color-scheme\" content=\"light dark\"><title>{t}</title>\
+         <link rel=\"icon\" type=\"image/png\" sizes=\"16x16\" href=\"/verwaltung/icon/favicon-16.png\">\
+         <link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"/verwaltung/icon/favicon-32.png\">\
+         <link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/verwaltung/icon/apple-touch-icon.png\">\
          <link rel=\"stylesheet\" href=\"/oauth/stil.css\"></head>\
          <body><main class=\"oauth\"><p class=\"marke\">Newsletter-Verwaltung</p>\
          <section class=\"karte\"><h1>{t}</h1>{inhalt}</section></main></body></html>",

@@ -11,6 +11,24 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Wiederherstellungscodes (Pflicht für ein Passwort mit Rechten über alle Kunden). „Passwort vergessen“ per Link,
   Geräteliste unter „Mein Konto“, Mail bei jeder Anmeldung von einem neuen Gerät. Notweg am Server:
   `newsletter benutzer link` und `zweistufig-aus`. Neue Datenbank-Migration `0025`; vor dem Update wie gewohnt sichern.
+- Verwaltung: „Entwürfe“ und „Versände“ sind getrennte Bereiche. Unter Entwürfe schreibt, testet und gibt man frei
+  (dort allein „Neuer Entwurf“); unter Versände steht nur Freigegebenes mit Empfängern, zugestellt und gescheitert, ein
+  Klick öffnet den Bericht. Nach der Freigabe landet man dort. Die Vorschau steht ab 1280 px rechts neben dem Text und
+  bleibt beim Scrollen sichtbar; auf dem Handy wechselt ein Umschalter oben zwischen Schreiben und Vorschau. Alte
+  Links `/versaende/<id>` führen weiter zum richtigen Bereich.
+- Newsletter-Icon: Die Verwaltung und die Anmeldeseiten des Assistenten zeigen im Browser-Tab einen offenen Umschlag mit
+  Brief (bei 16 px eine vereinfachte Fassung, ab 32 px die große). Auf dem Handy-Startbildschirm erscheint er als Kachel mit
+  Rand, dazu gibt es ein Web-Manifest (192 und 512 px, auch als „maskable“); Kopfzeile und Anmeldeseite der Verwaltung
+  tragen das Zeichen. Die Seiten für Leserinnen und Leser bleiben ohne unser Icon. Die Inhaltsrichtlinie erlaubt dafür
+  das Manifest (`manifest-src 'self'`). Quellen und Icon-Composer-Paket liegen in `frontend/icon/`.
+- Beim Laden zeigt die Verwaltung Platzhalter in der Form des Inhalts (Liste, Tabelle, Formular, Kacheln, Vorschau)
+  statt „Wird geladen …“; Überschrift und Navigation stehen sofort. Die Platzhalter fliegen dezent ein und pulsieren
+  leise; bei „Bewegung reduzieren“ stehen sie still. Wenn die Inhalte eintreffen, springt die Seite nicht mehr: Die
+  Platzhalter von Übersicht, Einstellungen und Personen haben denselben Aufbau wie der Inhalt (Beschriftungen stehen
+  schon da, die Werte pulsieren), bei jeder Fensterbreite von 390 bis 1920 px; der Inhalt blendet kurz ein. Die
+  Unterzeile der Einstellungen ist fest, der Kundenname steht dort als Zeile „Kunde“.
+  Warnungen der Übersicht stehen unter dem Inhalt, damit sie beim Eintreffen nichts verschieben; in den Einstellungen stehen
+  Name, Absender und Adresse in einer Zeile (voller Wert im Tooltip), damit die Höhe nicht von ihrer Länge abhängt.
 - Swarm: Die Zahl der Instanzen ist einstellbar (`NEWSLETTER_REPLICAS`, Standard 1), und ein Node lässt sich bevorzugen
   (`NEWSLETTER_BEVORZUGTER_NODE`): Dort läuft wenn möglich eine Instanz, bei einem Ausfall laufen alle auf den übrigen.
   Anmeldedrosselung und Sperren zählen je Instanz; bei mehreren die Grenze am Proxy setzen (Proxy-Beispiel). Die

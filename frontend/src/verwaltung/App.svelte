@@ -12,8 +12,11 @@
   import Uebersicht from './seiten/Uebersicht.svelte';
   import Empfaenger from './seiten/Empfaenger.svelte';
   import EmpfaengerEinzeln from './seiten/EmpfaengerEinzeln.svelte';
+  import Entwuerfe from './seiten/Entwuerfe.svelte';
+  import Entwurf from './seiten/Entwurf.svelte';
   import Versaende from './seiten/Versaende.svelte';
   import Versand from './seiten/Versand.svelte';
+  import AlterVersandLink from './seiten/AlterVersandLink.svelte';
   import Import from './seiten/Import.svelte';
   import Personen from './seiten/Personen.svelte';
   import Einstellungen from './seiten/Einstellungen.svelte';
@@ -39,7 +42,7 @@
 {:else if teil === '/adresse'}
   <Adresse />
 {:else if !app.geladen}
-  <main class="grid min-h-screen place-items-center"><Laden /></main>
+  <main class="mx-auto min-h-screen w-full max-w-3xl p-4 sm:p-8"><Laden /></main>
 {:else if !app.sitzung}
   <Anmelden />
 {:else}
@@ -58,8 +61,10 @@
         <Uebersicht />
       {:else if bereich.id === 'empfaenger'}
         {#if teile[1]}<EmpfaengerEinzeln id={teile[1]} />{:else}<Empfaenger />{/if}
+      {:else if bereich.id === 'entwuerfe'}
+        {#if teile[1]}<Entwurf id={teile[1]} />{:else}<Entwuerfe />{/if}
       {:else if bereich.id === 'versaende'}
-        {#if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
+        {#if teile[0] === 'versaende'}<AlterVersandLink id={teile[1]} />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
       {:else if bereich.id === 'import'}
         <Import />
       {:else if bereich.id === 'personen'}

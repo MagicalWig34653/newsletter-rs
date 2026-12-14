@@ -142,7 +142,7 @@
   {#if ladeFehler}
     <Meldung>{ladeFehler}</Meldung>
   {:else if !stand}
-    <Laden />
+    <Laden zeilen={2} />
   {:else}
     <p class="text-sm text-muted-foreground">
       {stand.passwort
@@ -179,7 +179,7 @@
       <Button variant="outline" disabled={laeuft} onclick={beginnen}>Zweite Stufe einschalten</Button>
     {/if}
   {:else if !ladeFehler}
-    <Laden />
+    <Laden zeilen={2} />
   {/if}
 </section>
 
@@ -208,7 +208,7 @@
       </ul>
     {/if}
   {:else if !ladeFehler}
-    <Laden />
+    <Laden zeilen={2} />
   {/if}
 </section>
 

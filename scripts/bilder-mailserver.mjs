@@ -146,14 +146,14 @@ if (PHASE === 'gesperrt') {
     await p.keyboard.press('Escape');
     await p.getByRole('dialog').waitFor({ state: 'detached' });
 
-    await geh(p, `/versaende/${process.env.VERSAND}`, 'Einladung zum Sommerfest');
+    await geh(p, `/campaigns/${process.env.VERSAND}`, 'Einladung zum Sommerfest');
     await p.getByText('Der Versand wartet. Der Mailserver').first().waitFor();
     await bild(p, 'versand-wartet', modus, geraet);
     await geh(p, '', 'Übersicht');
     await p.getByText(/Der Versand „Einladung zum Sommerfest“ wartet\. /).first().waitFor();
     await bild(p, 'uebersicht-wartet', modus, geraet);
     // Test-Mail eines Entwurfs bei gesperrtem Ziel: Grund und Weg, kein Versprechen, dass etwas weiterläuft.
-    await geh(p, `/versaende/${process.env.ENTWURF}`, 'Entwurf zur Test-Mail');
+    await geh(p, `/drafts/${process.env.ENTWURF}`, 'Entwurf zur Test-Mail');
     await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
     await p.getByText('Die Test-Mail ist nicht rausgegangen.').first().waitFor();
     const fehlertext = await p.getByText('Die Test-Mail ist nicht rausgegangen.').first().innerText();
@@ -170,7 +170,7 @@ if (PHASE === 'gesperrt') {
   const versandSeite = await kontext('hell', 'desktop', zustand);
   const uebersichtSeite = await kontext('dunkel', 'handy', zustand);
   const serverSeite = await kontext('hell', 'desktop', zustand);
-  await geh(versandSeite, `/versaende/${process.env.VERSAND}`, 'Einladung zum Sommerfest');
+  await geh(versandSeite, `/campaigns/${process.env.VERSAND}`, 'Einladung zum Sommerfest');
   await versandSeite.getByText('Der Versand wartet.').first().waitFor();
   await geh(uebersichtSeite, '', 'Übersicht');
   await uebersichtSeite.getByText(/ wartet\. /).first().waitFor();
@@ -289,7 +289,7 @@ for (const [modus, geraet] of alle) {
   await p.getByRole('dialog').waitFor({ state: 'detached' });
   await p.getByText('alt@example.test, Passwort gespeichert').waitFor();
 
-  await geh(p, `/versaende/${entwurf.id}`, 'Neues aus dem Förderverein');
+  await geh(p, `/drafts/${entwurf.id}`, 'Neues aus dem Förderverein');
   await p.getByLabel('Versenden über').waitFor();
   await p.getByLabel('Versenden über').scrollIntoViewIfNeeded();
   await bild(p, 'newsletter-wahl', modus, geraet, false);

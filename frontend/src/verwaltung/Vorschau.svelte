@@ -58,8 +58,10 @@
         <button type="button" class={reiter} aria-pressed={ansicht === 'html'} onclick={() => (ansicht = 'html')}>HTML</button>
         <button type="button" class={reiter} aria-pressed={ansicht === 'text'} onclick={() => (ansicht = 'text')}>Text</button>
       </div>
-      {#if zeigeHtml}
-        <div class="flex gap-1" role="group" aria-label="Breite">
+      <!-- Solange die Vorschau lädt, steht die Gruppe unsichtbar schon da: Sonst rutscht sie am Handy in eine zweite Zeile
+           und der Inhalt springt nach unten. -->
+      {#if zeigeHtml || (!v && !fehler && ansicht === 'html')}
+        <div class="flex gap-1" class:invisible={!v} aria-hidden={!v ? 'true' : undefined} inert={!v} role="group" aria-label="Breite">
           <button type="button" class={reiter} aria-pressed={breite === 'handy'} onclick={() => (breite = 'handy')}>Handy</button>
           <button type="button" class={reiter} aria-pressed={breite === 'rechner'} onclick={() => (breite = 'rechner')}>Rechner</button>
         </div>
@@ -71,8 +73,9 @@
     <Meldung>{fehler} Ihre Eingaben sind nicht verloren.</Meldung>
     <div><Button type="button" variant="outline" onclick={() => void laden()}>Erneut versuchen</Button></div>
   {:else if !v}
-    <Laden text="Vorschau wird geladen …" />
+    <Laden form="vorschau" text="Vorschau wird geladen …" />
   {:else}
+    <div class="inhalt-ein flex flex-col gap-4">
     <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
       <dt class="text-muted-foreground">Von</dt>
       <dd class="m-0 break-words">{v.absender ?? 'Noch kein Mailserver eingerichtet'}</dd>
@@ -95,15 +98,16 @@
           src={v.url}
           sandbox=""
           referrerpolicy="no-referrer"
-          class="mx-auto block h-[56rem] border-0 bg-white"
+          class="mx-auto block h-[56rem] border-0 bg-white xl:h-[max(20rem,calc(100vh-25rem))]"
           style:width={breite === 'handy' ? '390px' : '720px'}
           style:max-width={breite === 'handy' ? '100%' : 'none'}
           bind:clientWidth={rahmenBreite}
         ></iframe>
       </div>
     {:else}
-      <pre class="m-0 max-h-[34rem] overflow-auto rounded-lg border bg-background p-4 font-sans text-sm whitespace-pre-wrap break-words">{v.text}</pre>
+      <pre class="m-0 max-h-[34rem] overflow-auto xl:max-h-[max(20rem,calc(100vh-25rem))] rounded-lg border bg-background p-4 font-sans text-sm whitespace-pre-wrap break-words">{v.text}</pre>
     {/if}
+    </div>
   {/if}
 
   <p class="m-0 text-xs text-muted-foreground">Mailprogramme stellen manches anders dar. Die Test-Mail vor der Freigabe bleibt Pflicht. Der Abmeldelink in der Vorschau ist nur ein Platzhalter.</p>

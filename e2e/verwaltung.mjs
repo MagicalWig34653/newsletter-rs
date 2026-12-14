@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { mailJa } from '../scripts/mail-ja.mjs';
+import { ansichten as sprungAnsichten, messen as sprungMessen, tabelle as sprungTabelle } from './laden-sprung.mjs';
 import { fileURLToPath } from 'node:url';
 
 const BASE = process.env.BASE;
@@ -158,6 +159,49 @@ async function anmelden(p) {
   await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 }
 
+/**
+ * Newsletter-Icon (Karte 385C011C): Die Seite verweist auf Tab-Icons (16 und 32 px), Handy-Symbol und Manifest; der Browser
+ * lädt sie ohne Verstoß gegen die Inhaltsrichtlinie (Verstöße landen in `fehler`), die Bilder haben die genannte Größe, und das
+ * Zeichen auf der Seite (`bildSelektor`) ist wirklich geladen.
+ */
+async function iconPruefen(p, bildSelektor) {
+  const stand = await p.evaluate(async (bildSelektor) => {
+    const laden = (href) =>
+      new Promise((ok) => {
+        const i = new Image();
+        i.onload = () => ok({ href, breit: i.naturalWidth, hoch: i.naturalHeight });
+        i.onerror = () => ok({ href, fehler: true });
+        i.src = href;
+      });
+    const bilder = [];
+    for (const l of document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')) {
+      bilder.push({ rel: l.rel, sizes: l.sizes.value, ...(await laden(l.href)) });
+    }
+    const man = document.querySelector('link[rel="manifest"]');
+    const antwort = man && (await fetch(man.href));
+    const manifest = antwort?.ok ? await antwort.json() : null;
+    const zeichen = [...document.querySelectorAll(bildSelektor)].map((i) => ({
+      geladen: i.complete && i.naturalWidth > 0,
+      sichtbar: i.getBoundingClientRect().width > 0,
+    }));
+    return { bilder, manifestTyp: antwort?.headers.get('content-type'), manifest, zeichen };
+  }, bildSelektor);
+  const nach = (g) => stand.bilder.find((b) => b.sizes === `${g}x${g}` && b.rel === 'icon');
+  for (const g of [16, 32]) assert.deepEqual([nach(g)?.breit, nach(g)?.hoch], [g, g], `Tab-Icon ${g}: ${JSON.stringify(stand.bilder)}`);
+  const handy = stand.bilder.find((b) => b.rel === 'apple-touch-icon');
+  assert.deepEqual([handy?.breit, handy?.hoch], [180, 180], `Handy-Symbol: ${JSON.stringify(handy)}`);
+  assert.equal(stand.manifestTyp, 'application/manifest+json');
+  assert.deepEqual(
+    stand.manifest.icons.map((i) => `${i.sizes} ${i.purpose}`).sort(),
+    ['192x192 any', '512x512 any', '512x512 maskable'],
+  );
+  // Die Anmeldeseite zeichnet die Marke zweimal (groß links, klein auf dem Handy): beide geladen, eine davon zu sehen.
+  assert.ok(
+    stand.zeichen.length > 0 && stand.zeichen.every((z) => z.geladen) && stand.zeichen.some((z) => z.sichtbar),
+    `Zeichen auf der Seite: ${JSON.stringify(stand.zeichen)}`,
+  );
+}
+
 /** Neue Seite mit Chefs Passkey, angemeldet. */
 async function chefSeite(opt = {}) {
   const s = await neueSeite(opt);
@@ -188,6 +232,12 @@ await p.getByText('Ihre Newsletter.').waitFor();
 assert.equal(await p.getByText('Ein guter Eindruck.').count() + (await p.getByText('Ein klarer Überblick.').count()), 0, 'Zeilen „Ein guter Eindruck“/„Ein klarer Überblick“ stehen noch auf der Anmeldeseite');
 await p.getByText('Adressen bleiben auf diesem Server.').waitFor();
 await p.getByText('Geschützter Zugang').waitFor();
+await iconPruefen(p, '.marke img');
+// Die Seiten für Leserinnen und Leser gehören dem Kunden: kein Icon von uns, auch kein Manifest.
+{
+  const leser = await (await fetch(`${BASE}/anmelden`)).text();
+  assert.ok(!/rel="(icon|apple-touch-icon|manifest)"/.test(leser), 'Leserseite mit Newsletter-Icon');
+}
 const vorher = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });
 assert.equal(await p.getByText('Ihre Newsletter.').isVisible(), false, 'Bildseite auf dem Handy sichtbar');
@@ -210,6 +260,7 @@ await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 await h1(p, 'Übersicht');
 chefPasskey = await chefGeraet.schluessel();
 await p.getByText('Auf einen Blick').waitFor();
+await iconPruefen(p, 'header img[src$="kachel.svg"]');
 assert.equal(await p.locator('html').getAttribute('lang'), 'de');
 await ohneKontaktLinks(p);
 // Sitzungs-Cookie ist HttpOnly und SameSite=Strict.
@@ -501,8 +552,8 @@ await p.getByLabel('Suche').fill('zip-');
 await p.locator('table').getByText('zip-anna@example.test').waitFor();
 
 // ---------------------------------------------------------------- Versand: Entwurf, Test-Mail, Freigabe mit Code
-await nav(p, 'Versände');
-await h1(p, 'Versände');
+await nav(p, 'Entwürfe');
+await h1(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
 const betreff = `Neuigkeiten ${tag}`;
@@ -535,6 +586,7 @@ assert.ok((await rahmen.boundingBox()).width > breiteSchmal, 'Rechner-Breite nic
 {
   const groesse = p.viewportSize();
   await p.setViewportSize({ width: 390, height: 844 });
+  await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau', exact: true }).click(); // unter 1280 px schaltet man um
   await vorschau.getByRole('button', { name: 'Handy' }).click();
   const handyBreit = (await rahmen.boundingBox()).width;
   await vorschau.getByRole('button', { name: 'Rechner' }).click();
@@ -566,6 +618,7 @@ abbruchErwartet = false;
 vorschauKaputt = false;
 await vorschau.getByRole('button', { name: 'Erneut versuchen' }).click();
 await vorschau.getByText('Vorschau wird geladen …').waitFor();
+await vorschau.locator('[data-testid="platzhalter"][data-form="vorschau"]').waitFor();
 await inhalt.getByText('Nur ein Absatz').waitFor();
 assert.equal(await vorschau.getByRole('alert').count(), 0, 'Fehlermeldung bleibt nach dem Wiederholen');
 await p.unroute('**/verwaltung/api/versaende/vorschau', vorschauWeg);
@@ -588,7 +641,7 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
 // Laufender Versand: die Seite holt den Fortschritt alle 5 Sekunden neu. Die Vorschau bleibt dabei stehen und
 // fragt nichts Neues an, solange sich die Mail nicht ändert (sonst belegte jede Abfrage einen Platz auf dem Server).
 {
-  const versandNr = p.url().match(/versaende\/(\d+)/)[1];
+  const versandNr = p.url().match(/campaigns\/(\d+)/)[1];
   const laufend = async (r) => {
     if (r.request().method() !== 'GET') return r.continue();
     const antwort = await r.fetch();
@@ -617,6 +670,213 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
 await mail(annaDoch, betreff);
 await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();
 await ohneKontaktLinks(p);
+
+// ---------------------------------------------------------------- Laden: Platzhalter in Form des Inhalts (Karte 23B1B90B)
+{
+  const platz = p.getByTestId('platzhalter');
+  // Antworten auf `adresse` zurückhalten, `fn` sieht den Ladezustand, danach läuft die Anfrage weiter.
+  const haengt = async (adresse, fn) => {
+    let frei;
+    const tor = new Promise((ok) => (frei = ok));
+    const halten = async (r) => {
+      await tor;
+      // Nach `unroute` hat Playwright die Anfrage womöglich schon selbst weitergereicht.
+      await r.continue().catch(() => {});
+    };
+    await p.route(adresse, halten);
+    try {
+      await fn();
+    } finally {
+      frei();
+      await p.unroute(adresse, halten);
+    }
+  };
+  const api = (pfad) => new RegExp(`/verwaltung/api/${pfad}(\\?|$)`);
+  // Der Text zum Laden bleibt für Vorlesegeräte, ist aber nicht zu sehen.
+  const nurVorgelesen = async (text, wo) => {
+    const t = p.getByRole('status').filter({ hasText: text });
+    assert.ok((await t.count()) >= 1, `${wo}: kein Text für Vorlesegeräte`);
+    for (const k of await t.all()) assert.ok((await k.boundingBox()).width <= 1, `${wo}: Ladetext ist zu sehen`);
+  };
+
+  const versandNr = await (async () => {
+    await p.goto(`${BASE}/verwaltung/campaigns`);
+    return (await p.locator('main a[href*="/campaigns/"]').first().getAttribute('href')).split('/').pop();
+  })();
+  await p.goto(`${BASE}/verwaltung/empfaenger`);
+  const kontaktNr = (await p.locator('main a[href*="/empfaenger/"]').first().getAttribute('href')).split('/').pop();
+
+  for (const [pfad, daten, titel, form] of [
+    ['', 'uebersicht', 'Übersicht', 'kacheln'],
+    ['/empfaenger', 'empfaenger', 'Empfänger', 'tabelle'],
+    [`/empfaenger/${kontaktNr}`, `empfaenger/${kontaktNr}`, 'Empfänger', 'formular'],
+    ['/campaigns', 'versaende', 'Versände', 'liste'],
+    ['/drafts', 'versaende', 'Entwürfe', 'liste'],
+    [`/campaigns/${versandNr}`, `versaende/${versandNr}`, 'Versand', 'formular'],
+    ['/personen', 'benutzer', 'Personen & Rechte', 'liste'],
+    ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
+    ['/personen/protokoll', 'protokoll', 'Personen & Rechte', 'liste'],
+    ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
+    ['/kunden', 'mandanten', 'Kunden', 'liste'],
+    ['/server', 'installation', 'Server', 'formular'],
+    ['/einstellungen', 'einstellungen', 'Einstellungen', 'formular'],
+    ['/konto', 'konto/passkeys', 'Mein Konto', 'liste'],
+    ['/konto', 'konto/sitzungen', 'Mein Konto', 'liste'],
+  ]) {
+    const wo = `Laden ${pfad || '/'} (${daten})`;
+    await haengt(api(daten), async () => {
+      await p.goto(`${BASE}/verwaltung${pfad}`);
+      await platz.first().waitFor();
+      assert.equal(await platz.first().getAttribute('data-form'), form, `${wo}: falsche Form`);
+      assert.ok(await p.locator('h1').filter({ hasText: titel }).first().isVisible(), `${wo}: Überschrift fehlt`);
+      assert.ok(await p.getByRole('navigation', { name: 'Hauptnavigation' }).isVisible(), `${wo}: Navigation fehlt`);
+      await nurVorgelesen(/wird geladen/i, wo);
+    });
+    await platz.first().waitFor({ state: 'detached' });
+  }
+
+  // Sitzung und die Seiten hinter Links: auch dort die Form statt nur Text.
+  for (const [pfad, daten, form, text] of [
+    ['', 'sitzung', 'liste', /wird geladen/i],
+    ['/einrichten?token=gibtsnicht', 'einrichten', 'formular', /wird geprüft/],
+    ['/adresse?token=gibtsnicht', 'adresse', 'formular', /wird geprüft/],
+  ]) {
+    await haengt(api(daten), async () => {
+      await p.goto(`${BASE}/verwaltung${pfad}`);
+      await platz.first().waitFor();
+      assert.equal(await platz.first().getAttribute('data-form'), form, `${daten}: falsche Form`);
+      await nurVorgelesen(text, daten);
+    });
+    await platz.first().waitFor({ state: 'detached' });
+  }
+
+  // Erst nach ca. 200 ms; bei „Bewegung reduzieren“ steht der Platzhalter still.
+  await p.goto(`${BASE}/verwaltung/campaigns`);
+  await h1(p, 'Versände');
+  await haengt(api('uebersicht'), async () => {
+    await p.evaluate(() => {
+      window.__start = performance.now();
+      new MutationObserver((_, o) => {
+        if (!document.querySelector('[data-testid="platzhalter"]')) return;
+        window.__nach = performance.now() - window.__start;
+        o.disconnect();
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await nav(p, 'Übersicht');
+    await platz.first().waitFor();
+    const nach = await p.evaluate(() => window.__nach);
+    assert.ok(nach >= 190, `Platzhalter schon nach ${nach} ms`);
+    // Balken (Skeleton) oder, wo der Platzhalter aus dem echten Aufbau besteht, die Werte darin.
+    const balken = platz.first().locator('[data-slot="skeleton"], .laden-wert').first();
+    const bewegung = () => balken.evaluate((e) => getComputedStyle(e).animationName);
+    // Dezent: der Platzhalter fliegt kurz ein (nur wenig Weg), die Balken pulsieren leise, aber erkennbar: Die Füllung
+    // wechselt zwischen zwei Graustufen, die 6 bis 14 Prozentpunkte der Textfarbe auseinanderliegen.
+    const ein = () => platz.first().evaluate((e) => ({ name: getComputedStyle(e).animationName, dauer: getComputedStyle(e).animationDuration }));
+    const eingeflogen = await ein();
+    assert.equal(eingeflogen.name, 'platz-ein', 'Platzhalter fliegt nicht ein');
+    assert.ok(parseFloat(eingeflogen.dauer) > 0 && parseFloat(eingeflogen.dauer) <= 0.5, `Einfliegen nicht dezent: ${eingeflogen.dauer}`);
+    assert.equal(await bewegung(), 'platz-puls', 'Platzhalter pulsiert nicht');
+    const kurven = await p.evaluate(() => {
+      const aus = {};
+      for (const blatt of document.styleSheets)
+        for (const regel of blatt.cssRules)
+          if (regel.type === CSSRule.KEYFRAMES_RULE && ['platz-ein', 'platz-puls'].includes(regel.name))
+            aus[regel.name] = [...regel.cssRules].map((k) => k.style.cssText);
+      return aus;
+    });
+    const fuellung = kurven['platz-puls']?.map((t) => Number(/background-color:[^;]*?([\d.]+)%/.exec(t)?.[1])).filter((n) => !Number.isNaN(n));
+    const spanne = fuellung?.length >= 2 ? Math.max(...fuellung) - Math.min(...fuellung) : NaN;
+    assert.ok(spanne >= 6 && spanne <= 14, `Pulsieren nicht leise, aber erkennbar (Spanne ${spanne}): ${JSON.stringify(kurven)}`);
+    const weg = Math.max(...(kurven['platz-ein'] ?? []).map((t) => Number(/translateY\((-?[\d.]+)px\)/.exec(t)?.[1] ?? 0)));
+    assert.ok(weg > 0 && weg <= 12, `Einfliegen nicht dezent (Weg ${weg}px): ${JSON.stringify(kurven)}`);
+    await p.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await bewegung(), 'none', 'Pulsieren trotz „Bewegung reduzieren“');
+    assert.equal((await ein()).name, 'none', 'Einfliegen trotz „Bewegung reduzieren“');
+    await p.emulateMedia({ reducedMotion: null });
+  });
+  await platz.first().waitFor({ state: 'detached' });
+
+  // Beim Eintreffen springt nichts merklich (Review 83BDF3A9, Lino 14.12.): Je Hauptansicht und bei jeder
+  // Breite von 390 bis 1920 px liegen zusammengehörige Bausteine im Platzhalter und im fertigen Inhalt höchstens
+  // SPRUNG_MAX Pixel auseinander (Abnahme f-c4b59d57; gleiche Grenze lokal und in der CI).
+  {
+    const SPRUNG_MAX = 6;
+    // Ein Entwurf mit HTML-Fassung, damit die Vorschau den Rahmen der Mail zeigt.
+    await nav(p, 'Entwürfe');
+    await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+    await h1(p, 'Neuer Entwurf');
+    await p.getByLabel('Betreff').fill(`Sprung ${tag}`);
+    await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nein Entwurf mit HTML.');
+    await p.getByText('HTML-Fassung (freiwillig)').click();
+    await p.getByLabel('HTML', { exact: true }).fill('<html><body><h1>Sommerfest der Beispielpraxis</h1><p>Wir freuen uns auf Sie.</p></body></html>');
+    await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+    await h1(p, `Sprung ${tag}`);
+    const htmlVersandNr = p.url().match(/drafts\/(\d+)/)[1];
+    // Alle Breiten vom Handy bis zum großen Bildschirm: Zeilenumbrüche hängen von der Breite ab (Abnahme f-c4b59d57).
+    const berichte = [];
+    const zuviel = [];
+    for (const breite of [390, 768, 1024, 1100, 1280, 1440, 1920]) {
+      const mobil = breite < 768;
+      const seite = await chefSeite({ viewport: { width: breite, height: mobil ? 844 : 800 }, hasTouch: mobil, isMobile: mobil });
+      for (const a of sprungAnsichten({ versandNr: htmlVersandNr })) {
+        const zeilen = await sprungMessen(seite, BASE, a, !mobil);
+        berichte.push(sprungTabelle(`${a.name}, ${breite} px`, zeilen));
+        for (const z of zeilen) if (!a.nurMelden && (z.fehlt || z.sprung > SPRUNG_MAX)) zuviel.push(`${a.name}/${breite}/${z.name}: ${z.fehlt ? `fehlt ${z.fehlt}` : `${z.sprung} px`}`);
+      }
+      await seite.context().close();
+    }
+    console.log(`Sprung beim Eintreffen der Inhalte (Platzhalter → Inhalt, Oberkante–Unterkante in px):\n${berichte.join('\n')}`);
+    assert.equal(zuviel.length, 0, `Inhalt springt beim Eintreffen mehr als ${SPRUNG_MAX} px:\n  ${zuviel.join('\n  ')}`);
+  }
+
+  // Personen und Gruppen: Der Platzhalter steht wie die Karten in zwei Spalten (Benutzer ab 768 px, Gruppen ab 1024 px),
+  // nicht in einer (Offen-Punkt 1 des Reviews 83BDF3A9).
+  for (const [pfad, api, name] of [
+    ['/personen', /\/verwaltung\/api\/benutzer(\?|$)/, 'Benutzer'],
+    ['/personen/gruppen', /\/verwaltung\/api\/gruppen(\?|$)/, 'Gruppen'],
+  ]) {
+    let frei;
+    const tor = new Promise((ok) => (frei = ok));
+    const halten = async (r) => {
+      await tor;
+      await r.continue().catch(() => {});
+    };
+    await p.route(api, halten);
+    try {
+      await p.goto(`${BASE}/verwaltung${pfad}`);
+      const karten = p.locator('[data-testid="platzhalter"] .grid > :is(div, li)');
+      await karten.nth(1).waitFor();
+      const [a, b] = [await karten.nth(0).boundingBox(), await karten.nth(1).boundingBox()];
+      assert.ok(Math.abs(a.y - b.y) < 1 && b.x > a.x + a.width - 1, `${name}: Platzhalter nicht in zwei Spalten (${JSON.stringify([a, b])})`);
+    } finally {
+      frei();
+      await p.unroute(api, halten);
+    }
+    await p.locator('[data-testid="platzhalter"]').first().waitFor({ state: 'detached' });
+  }
+
+  // Beim Aktualisieren bleibt der alte Inhalt stehen.
+  await p.goto(`${BASE}/verwaltung/empfaenger`);
+  const zeile = p.locator('main tbody tr').first();
+  await zeile.waitFor();
+  await haengt(api('empfaenger'), async () => {
+    await p.getByLabel('Status').selectOption('angemeldet');
+    await warte(600);
+    assert.ok(await zeile.isVisible(), 'alter Inhalt verschwindet beim Aktualisieren');
+    assert.equal(await platz.count(), 0, 'Platzhalter ersetzt den alten Inhalt');
+  });
+
+  // Ladefehler: Meldung statt endlosem Platzhalter.
+  abbruchErwartet = true;
+  const weg = (r) => r.abort();
+  await p.route(api('uebersicht'), weg);
+  await p.goto(`${BASE}/verwaltung`);
+  await p.getByRole('alert').waitFor();
+  await warte(400);
+  assert.equal(await platz.count(), 0, 'Platzhalter trotz Ladefehler');
+  await p.unroute(api('uebersicht'), weg);
+  abbruchErwartet = false;
+}
 
 // ---------------------------------------------------------------- Benutzer einladen, Rechte, Sperren
 await nav(p, 'Personen & Rechte');
@@ -719,6 +979,7 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
 // Adresspflege: keine Versände in der Leiste, Direktaufruf zeigt „Nicht freigegeben“.
 const leiste = pp.getByRole('navigation', { name: 'Hauptnavigation' });
 assert.equal(await leiste.getByRole('link', { name: 'Versände' }).count(), 0);
+assert.equal(await leiste.getByRole('link', { name: 'Entwürfe' }).count(), 0);
 assert.equal(await leiste.getByRole('link', { name: 'Personen & Rechte' }).count(), 0);
 await pp.goto(`${BASE}/verwaltung/versaende`);
 await h1(pp, 'Nicht freigegeben');
@@ -1040,7 +1301,7 @@ await msDlg.getByRole('button', { name: 'Speichern' }).click();
 await msDlg.waitFor({ state: 'hidden' });
 
 // Newsletter wählt den Mailserver; die Test-Mail kommt vom gewählten Absender.
-await nav(p, 'Versände');
+await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
 const msBetreff = `Vereinsnachrichten ${tag}`;
@@ -1156,7 +1417,7 @@ await p.getByLabel('Turnstile-Geheimnis').fill('verein-turnstile');
 await p.getByRole('button', { name: 'Speichern' }).click();
 await p.getByText('Gespeichert.').waitFor();
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
-await p.locator('dt:text-is("Anbindung der Website") + dd:text-is("eingerichtet")').waitFor();
+await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
 assert.equal(await p.getByLabel('Website-Schlüssel').inputValue(), '');
 assert.ok(!(await p.content()).includes('verein-schluessel'), 'Schlüssel sichtbar');
 // Der Hinweis in den leeren Geheimnis-Feldern passt auch aufs Handy.

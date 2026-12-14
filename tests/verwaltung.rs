@@ -60,6 +60,8 @@ struct Resp {
     status: StatusCode,
     headers: HeaderMap,
     body: String,
+    /// Rohe Bytes (Bilder): `body` wandelt in Text um und zerstört sie.
+    bytes: Vec<u8>,
 }
 
 impl Resp {
@@ -143,6 +145,7 @@ impl Env {
             status,
             headers,
             body: String::from_utf8_lossy(&bytes).into_owned(),
+            bytes: bytes.to_vec(),
         }
     }
 
@@ -1442,6 +1445,10 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     assert!(d["bericht"]["total"].is_number());
     let l = e.get(Some(&w), "/verwaltung/api/versaende").await.json();
     assert_eq!(l["versaende"][0]["id"], id);
+    // Die Liste „Versände“ zeigt je Zeile Empfängerzahl, Zugestelltes und Gescheitertes.
+    assert_eq!(l["versaende"][0]["empfaenger"], 1, "{l}");
+    assert!(l["versaende"][0]["zugestellt"].is_number(), "{l}");
+    assert!(l["versaende"][0]["gescheitert"].is_number(), "{l}");
     let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
     let z = log["zeilen"].as_array().unwrap();
     assert!(z.iter().any(|z| z["action"] == "versand.freigeben"));
@@ -2753,4 +2760,173 @@ async fn einladen_ohne_mail_fragt_nicht_und_nennt_den_grund() {
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert_eq!(e.sent().await.len(), vorher, "keine Mail");
+}
+
+/// Breite und Höhe aus dem IHDR-Block einer PNG-Datei.
+fn png_groesse(b: &[u8]) -> (u32, u32) {
+    assert_eq!(&b[..8], b"\x89PNG\r\n\x1a\n", "keine PNG-Datei");
+    assert_eq!(&b[12..16], b"IHDR");
+    (
+        u32::from_be_bytes(b[16..20].try_into().unwrap()),
+        u32::from_be_bytes(b[20..24].try_into().unwrap()),
+    )
+}
+
+/// Das Newsletter-Icon (Karte 385C011C): Bilder und Manifest unter /verwaltung/icon/, mit Typ und Größe, die Browser
+/// erwarten. Nur für die Verwaltung und die Anmeldeseiten des Assistenten, nie für die Seiten der Kunden.
+#[tokio::test]
+async fn icon_dateien_mit_typ_und_groesse() {
+    let e = env().await;
+    for (datei, typ, kante) in [
+        ("favicon-16.png", "image/png", 16),
+        ("favicon-32.png", "image/png", 32),
+        ("apple-touch-icon.png", "image/png", 180),
+        ("icon-192.png", "image/png", 192),
+        ("icon-512.png", "image/png", 512),
+        ("icon-maskable-512.png", "image/png", 512),
+    ] {
+        let r = e.get(None, &format!("/verwaltung/icon/{datei}")).await;
+        assert_eq!(r.status, StatusCode::OK, "{datei}");
+        assert_eq!(r.headers["content-type"], typ, "{datei}");
+        assert_eq!(png_groesse(&r.bytes), (kante, kante), "{datei}");
+        assert!(
+            r.headers["cache-control"]
+                .to_str()
+                .unwrap()
+                .contains("max-age"),
+            "{datei}"
+        );
+    }
+    // .ico mit 16 und 32 px (Bilder als PNG darin): Anzahl der Bilder steht im Kopf.
+    let ico = e.get(None, "/verwaltung/icon/favicon.ico").await;
+    assert_eq!(ico.status, StatusCode::OK);
+    assert!(
+        ["image/x-icon", "image/vnd.microsoft.icon"]
+            .contains(&ico.headers["content-type"].to_str().unwrap())
+    );
+    assert_eq!(&ico.bytes[..4], &[0, 0, 1, 0], "kein ICO-Kopf");
+    assert_eq!(u16::from_le_bytes([ico.bytes[4], ico.bytes[5]]), 2);
+    // Das Bild für die Seite (Anmeldeseite, Kopfzeile) ist ein Vektorbild.
+    let k = e.get(None, "/verwaltung/icon/kachel.svg").await;
+    assert_eq!(k.status, StatusCode::OK);
+    assert_eq!(k.headers["content-type"], "image/svg+xml");
+    assert!(k.body.contains("<svg"));
+    // Unbekanntes bleibt 404 und liefert nicht die Oberfläche; keine Pfade nach oben.
+    for p in [
+        "gibtsnicht.png",
+        "..%2Findex.html",
+        "%2e%2e%2Fverwaltung.html",
+    ] {
+        let r = e.get(None, &format!("/verwaltung/icon/{p}")).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{p}");
+        assert!(!r.body.contains("<div id=\"app\">"), "{p}");
+    }
+}
+
+#[tokio::test]
+async fn manifest_nennt_alle_icons_und_sie_sind_erreichbar() {
+    let e = env().await;
+    let r = e.get(None, "/verwaltung/icon/manifest.webmanifest").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.headers["content-type"], "application/manifest+json");
+    let m = r.json();
+    assert_eq!(m["name"], "Newsletter-Verwaltung");
+    assert_eq!(m["start_url"], "/verwaltung/");
+    assert_eq!(m["scope"], "/verwaltung/");
+    let icons = m["icons"].as_array().unwrap();
+    let such = |gr: &str, zweck: &str| {
+        icons
+            .iter()
+            .find(|i| i["sizes"] == gr && i["purpose"] == zweck)
+            .unwrap_or_else(|| panic!("kein Icon {gr} {zweck}: {icons:?}"))
+            .clone()
+    };
+    for (gr, zweck) in [
+        ("192x192", "any"),
+        ("512x512", "any"),
+        ("512x512", "maskable"),
+    ] {
+        let i = such(gr, zweck);
+        assert_eq!(i["type"], "image/png");
+        let src = i["src"].as_str().unwrap();
+        assert!(src.starts_with("/verwaltung/icon/"), "{src}");
+        let d = e.get(None, src).await;
+        assert_eq!(d.status, StatusCode::OK, "{src}");
+        let kante: u32 = gr[..gr.find('x').unwrap()].parse().unwrap();
+        assert_eq!(png_groesse(&d.bytes), (kante, kante), "{src}");
+    }
+}
+
+#[tokio::test]
+async fn verwaltung_verweist_auf_das_icon_die_kundenseiten_nicht() {
+    let e = env().await;
+    let v = e.get(None, "/verwaltung").await;
+    assert_eq!(v.status, StatusCode::OK);
+    // Vite schreibt leere Elemente mit „ />“.
+    let seite = v.body.replace(" />", ">");
+    for erwartet in [
+        r#"<link rel="icon" type="image/png" sizes="16x16" href="/verwaltung/icon/favicon-16.png">"#,
+        r#"<link rel="icon" type="image/png" sizes="32x32" href="/verwaltung/icon/favicon-32.png">"#,
+        r#"<link rel="apple-touch-icon" sizes="180x180" href="/verwaltung/icon/apple-touch-icon.png">"#,
+        r#"<link rel="manifest" href="/verwaltung/icon/manifest.webmanifest">"#,
+    ] {
+        assert!(seite.contains(erwartet), "fehlt: {erwartet}");
+    }
+    // Die Seiten für Leserinnen und Leser gehören dem Kunden (Karte 326E3BDA): kein Icon von uns.
+    for p in ["/anmelden", "/k/gibtsnicht/anmelden"] {
+        let r = e.get(None, p).await;
+        assert!(!r.body.contains("rel=\"icon\""), "{p}");
+        assert!(!r.body.contains("apple-touch-icon"), "{p}");
+        assert!(!r.body.contains("manifest"), "{p}");
+    }
+    // Die Inhaltsrichtlinie erlaubt das Manifest, sonst blockiert der Browser es.
+    assert!(
+        v.headers["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("manifest-src 'self'")
+    );
+}
+
+/// Größter Abstand eines Motiv-Pixels von der Bildmitte, in Anteilen der Bildkante (Sicherzone: Radius 40 %). Der Hintergrund der Kachel
+/// ist ein senkrechter Verlauf: ein Pixel gehört zum Motiv, wenn es sich deutlich (mehr als der weiche Schatten) vom Pixel am linken Rand derselben Zeile abhebt.
+fn motiv_radius(png: &[u8]) -> f64 {
+    let bild = image::load_from_memory(png).unwrap().to_rgba8();
+    let (b, h) = bild.dimensions();
+    let (mx, my, kante) = (b as f64 / 2.0, h as f64 / 2.0, b as f64);
+    let mut weit = 0.0_f64;
+    for y in 0..h {
+        let grund = *bild.get_pixel(0, y);
+        for x in 0..b {
+            let p = bild.get_pixel(x, y);
+            let abstand: i32 = (0..3).map(|k| (p[k] as i32 - grund[k] as i32).abs()).sum();
+            if abstand > 90 {
+                let r = ((x as f64 + 0.5 - mx).powi(2) + (y as f64 + 0.5 - my).powi(2)).sqrt();
+                weit = weit.max(r / kante);
+            }
+        }
+    }
+    weit
+}
+
+/// Maskable-Icons beschneidet das Handy auf eine Form (Kreis): Das Motiv muss in die Sicherzone (40 % des Bildes als
+/// Radius), die Datei ist darum nicht dieselbe wie das normale 512-px-Icon.
+#[tokio::test]
+async fn maskable_icon_liegt_in_der_sicherzone() {
+    let e = env().await;
+    let normal = e.get(None, "/verwaltung/icon/icon-512.png").await;
+    let maskable = e.get(None, "/verwaltung/icon/icon-maskable-512.png").await;
+    assert_eq!(maskable.status, StatusCode::OK);
+    assert_ne!(
+        normal.bytes, maskable.bytes,
+        "maskable ist dieselbe Datei wie das normale Icon"
+    );
+    let r = motiv_radius(&maskable.bytes);
+    assert!(
+        r > 0.2 && r <= 0.40,
+        "Motiv reicht {:.1} % vom Mittelpunkt, erlaubt sind 40 %",
+        r * 100.0
+    );
+    // Das normale Icon darf großzügiger sein; der Test prüft damit auch, dass er das Motiv überhaupt findet.
+    assert!(motiv_radius(&normal.bytes) > 0.40);
 }
