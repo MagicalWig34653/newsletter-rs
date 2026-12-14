@@ -927,7 +927,9 @@ Ersetzt „Anmeldung nur per Passkey“ (4.12.) und „kein Passwort, kein Authe
 - **Ein Link per Mail ersetzt die zweite Stufe nicht;** ist sie aktiv, verlangt auch der Link ihren Code. Ein neues
   Passwort über den Link beendet Sitzungen und Assistenten-Anmeldungen und vergisst alle Geräte.
 - **Sperre:** Fehlversuche beim Passwort zählen je eingegebener Adresse (auch ohne Konto, damit nichts verrät, ob
-  es eines gibt) und je Absender-Adresse; Passkey und Link bleiben davon frei. Codes zählen auf das Konto.
+  es eines gibt) und je Absender-Adresse; Die Zählung je eingegebener Adresse trifft Passkey und Link
+  nicht; die Sperre der Absender-Adresse (gemeinsamer Internetanschluss) trifft auch den Passkey und beim Link mit
+  zweiter Stufe die Prüfung des App-Codes. Codes zählen auf das Konto.
 - **Häufige Passwörter:** kleine lokale Wortliste samt Namen und Kundennamen, kein externer Dienst.
 - **Geheimnis der Authenticator-App** liegt verschlüsselt (`NEWSLETTER_ENCRYPTION_KEY`), Wiederherstellungscodes
   nur als Hash. Der Code per Mail wird sofort verschickt, nicht über die Warteschlange: Nur so kann die Seite sagen,

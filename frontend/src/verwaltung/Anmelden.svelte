@@ -146,8 +146,8 @@
         <span class="symbol" aria-hidden="true"><Mail size={22} /></span>
         <h1>Neues Gerät bestätigen</h1>
         <p class="einleitung">Dieses Gerät kennen wir noch nicht. Wir haben einen sechsstelligen Code an <strong class="wrap-anywhere">{email.trim()}</strong> geschickt. Er gilt 10 Minuten.</p>
-        <Feld id="anmelde-code" titel="Anmelde-Code" {fehler}>
-          <Input id="anmelde-code" class="h-11 tracking-[0.3em]" inputmode="numeric" autocomplete="one-time-code" maxlength={12} bind:value={code} aria-describedby={fehler ? 'anmelde-code-fehler' : undefined} />
+        <Feld id="anmelde-code" titel="Anmelde-Code" hinweis="Keine E-Mail? Schauen Sie im Spam-Ordner nach. Für einen neuen Code gehen Sie zurück zur Anmeldung und melden sich noch einmal an." {fehler}>
+          <Input id="anmelde-code" class="h-11 tracking-[0.3em]" inputmode="numeric" autocomplete="one-time-code" maxlength={12} bind:value={code} aria-describedby={fehler ? 'anmelde-code-hinweis anmelde-code-fehler' : 'anmelde-code-hinweis'} />
         </Feld>
         <label class="mt-4 flex cursor-pointer items-start gap-2.5 text-sm">
           <input type="checkbox" class="mt-0.5 size-4.5 shrink-0" style:accent-color="var(--akzent, #0054a3)" bind:checked={merken} />
@@ -172,7 +172,7 @@
     <h1>Willkommen zurück.</h1>
     {#if sperre}
       <div class="meldung">
-        <Meldung>Zu viele Versuche. Die Anmeldung {sperre.konto ? (sperre.weg === 'passwort' ? 'mit Passwort für diese Adresse' : 'für dieses Konto') : 'von diesem Gerät'} ist bis {uhrzeit(sperre.bis)} Uhr gesperrt.</Meldung>
+        <Meldung>Zu viele Versuche. Die Anmeldung {sperre.konto ? (sperre.weg === 'passwort' ? 'mit Passwort für diese Adresse' : 'für dieses Konto') : 'über diesen Internetanschluss'} ist bis {uhrzeit(sperre.bis)} Uhr gesperrt.{sperre.konto ? '' : ' Das betrifft alle, die ihn mitnutzen, etwa im selben WLAN.'}</Meldung>
       </div>
     {:else if fehler}
       <div class="meldung"><Meldung>{fehler}</Meldung></div>
@@ -196,7 +196,7 @@
         Passwort vergessen? Link per E-Mail anfordern
       </button>
     </p>
-    {#if sperre}<p class="hinweis !mt-0">Der Link funktioniert auch während der Sperre. Mit ihm legen Sie ein neues Passwort oder einen neuen Passkey fest.</p>{/if}
+    {#if sperre}<p class="hinweis !mt-0">Der Link funktioniert auch während der Sperre. Mit ihm legen Sie ein neues Passwort oder einen neuen Passkey fest.{sperre.konto && sperre.weg === 'passwort' ? '' : ` Nutzen Sie eine Authenticator-App, geht das erst ab ${uhrzeit(sperre.bis)} Uhr.`}</p>{/if}
     <div class="trenner">{sperre ? 'Oder' : 'Lieber ohne Passwort?'}</div>
     <Button variant="outline" class="knopf" disabled={laeuft || !moeglich || passkeyGesperrt} onclick={anmelden}>
       <KeyRound size={17} aria-hidden="true" />

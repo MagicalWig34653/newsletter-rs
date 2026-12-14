@@ -590,18 +590,10 @@ async fn formular(
     )
 }
 
-/// Passkey oder E-Mail und Passwort, wie auf der Anmeldeseite der Verwaltung.
+/// E-Mail und Passwort, darunter der Passkey: Reihenfolge und Gewicht wie auf der Anmeldeseite der Verwaltung.
 fn anmelde_formular(verborgen: &str) -> String {
     format!(
         "<div class=\"fehler\" role=\"alert\" id=\"passkey-meldung\" hidden>{WARNUNG}<span></span></div>\
-         <form method=\"post\" action=\"/oauth/authorize\" id=\"passkey-form\">{verborgen}\
-         <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
-         <input type=\"hidden\" name=\"passkey\" value=\"\">\
-         <button type=\"button\" id=\"passkey-knopf\" class=\"primaer\">{SCHLUESSEL}\
-         Mit Passkey anmelden und verbinden</button>\
-         <noscript><p>Für die Anmeldung mit Passkey braucht diese Seite JavaScript.</p></noscript>\
-         </form>\
-         <p class=\"oder\">oder mit E-Mail und Passwort</p>\
          <form method=\"post\" action=\"/oauth/authorize\">{verborgen}\
          <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
          <label for=\"email\">E-Mail-Adresse</label>\
@@ -609,6 +601,14 @@ fn anmelde_formular(verborgen: &str) -> String {
          <label for=\"passwort\">Passwort</label>\
          <input id=\"passwort\" type=\"password\" name=\"passwort\" autocomplete=\"current-password\" required>\
          <button type=\"submit\" class=\"primaer\">Anmelden und verbinden</button>\
+         </form>\
+         <p class=\"oder\">Lieber ohne Passwort?</p>\
+         <form method=\"post\" action=\"/oauth/authorize\" id=\"passkey-form\">{verborgen}\
+         <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
+         <input type=\"hidden\" name=\"passkey\" value=\"\">\
+         <button type=\"button\" id=\"passkey-knopf\" class=\"zweitrangig\">{SCHLUESSEL}\
+         Mit Passkey anmelden und verbinden</button>\
+         <noscript><p>Für die Anmeldung mit Passkey braucht diese Seite JavaScript.</p></noscript>\
          </form>"
     )
 }
@@ -625,7 +625,10 @@ fn code_formular(verborgen: &str, vorgang: &str, app: bool) -> String {
             "Wir haben Ihnen einen sechsstelligen Code per E-Mail geschickt. Er gilt 10 Minuten.",
             "Code aus der E-Mail",
             "<label class=\"haken\"><input type=\"checkbox\" name=\"merken\" value=\"1\"> \
-             Dieses Gerät 90 Tage merken</label>",
+             Dieses Gerät 90 Tage merken</label>\
+             <p class=\"hinweis\">Nur an Ihrem eigenen Gerät.</p>\
+             <p class=\"hinweis\">Keine E-Mail? Schauen Sie im Spam-Ordner nach. Für einen neuen Code gehen Sie \
+             zurück zur Anmeldung und melden sich noch einmal an.</p>",
         )
     };
     format!(
@@ -636,6 +639,9 @@ fn code_formular(verborgen: &str, vorgang: &str, app: bool) -> String {
          <label for=\"code\">{feld}</label>\
          <input id=\"code\" name=\"code\" autocomplete=\"one-time-code\" required>{merken}\
          <button type=\"submit\" class=\"primaer\">Anmelden und verbinden</button>\
+         </form>\
+         <form method=\"get\" action=\"/oauth/authorize\">{verborgen}\
+         <button type=\"submit\" class=\"textlink\">Zurück zur Anmeldung</button>\
          </form>",
         vorgang = crate::hilfe::html_escape(vorgang),
     )

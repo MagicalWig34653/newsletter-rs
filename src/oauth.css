@@ -90,6 +90,7 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .primaer:hover { background: var(--haupt-hover); }
 .zweitrangig { border: 1px solid var(--rand); background: transparent; color: var(--text); }
 .zweitrangig:hover { background: var(--zweit-hover); }
+.textlink { border: 0; background: transparent; color: var(--leise); text-decoration: underline; }
 /* Anmeldung mit E-Mail und Passwort bzw. Code. */
 .oder { margin: 16px 0 8px; color: var(--leise); font-size: 14px; text-align: center; }
 label { display: block; margin: 10px 0 4px; font-size: 14px; font-weight: 500; }

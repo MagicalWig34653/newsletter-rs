@@ -120,6 +120,7 @@ await bild(q, '06-anmelden-falsch');
 let seit = Date.now() - 1000;
 await anmeldeformular(q, passwort);
 await h1(q, 'Neues Gerät bestätigen');
+await q.getByText(/Keine E-Mail\? Schauen Sie im Spam-Ordner nach/).waitFor();
 await bild(q, '07-neues-geraet-code');
 const code = await mail(/Anmelde-Code: (\d{6})/, seit);
 await q.getByLabel('Anmelde-Code').fill(code === '000000' ? '111111' : '000000');
@@ -236,6 +237,12 @@ await knopf(s, 'Passwort vorschlagen').click();
 await s.waitForFunction(() => document.querySelector('#neues-passwort').value.length >= 12);
 const zweites = await s.getByLabel('Neues Passwort').inputValue();
 await bild(s, '19-vergessen-neues-passwort');
+// Ein falscher App-Code wird am Codefeld gemeldet, nicht am Passwort.
+await s.getByLabel('Code aus der App oder Wiederherstellungscode').fill('00000-00000');
+await knopf(s, 'Passwort speichern').click();
+await s.locator('#einrichten-code-fehler').filter({ hasText: 'Der Code stimmt nicht.' }).waitFor();
+assert.equal(await s.locator('#neues-passwort').getAttribute('aria-invalid'), null);
+await bild(s, '22-vergessen-code-falsch');
 await s.getByLabel('Code aus der App oder Wiederherstellungscode').fill(codes[1]);
 await knopf(s, 'Passwort speichern').click();
 await h1(s, 'Passwort gespeichert');
@@ -272,7 +279,8 @@ for (let i = 0; i < 5; i++) {
   await anmeldeformular(t, 'falsch-aber-lang-genug');
   await t.locator('[role=alert]').first().waitFor();
 }
-await t.getByText(/Zu viele Versuche\..*gesperrt/).waitFor();
+await t.getByText(/Zu viele Versuche\. Die Anmeldung über diesen Internetanschluss ist bis \d\d:\d\d Uhr gesperrt/).waitFor();
+await t.getByText(/Nutzen Sie eine Authenticator-App, geht das erst ab \d\d:\d\d Uhr/).waitFor();
 assert.ok(await t.getByRole('button', { name: /^Anmelden/ }).isDisabled());
 await bild(t, '20-gesperrt');
 assert.ok(zweites !== passwort);

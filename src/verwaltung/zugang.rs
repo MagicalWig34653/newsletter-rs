@@ -17,7 +17,7 @@ pub(crate) const CODE_FALSCH: &str = "Der Code stimmt nicht oder ist abgelaufen.
 pub(crate) const NUR_ZWEITE_STUFE: &str = "Für Ihren Zugang geht das Passwort nur zusammen mit der zweiten Stufe. \
      Bitte melden Sie sich mit Passkey an oder wählen Sie „Passwort vergessen“.";
 pub(crate) const KEIN_CODE: &str = "Der Code konnte gerade nicht verschickt werden. Bitte melden Sie sich mit \
-     Passkey an oder wenden Sie sich an Ihre Verwaltung.";
+     Passkey an oder wenden Sie sich an die Person, die Sie eingeladen hat.";
 pub(crate) const ZU_VIELE_CODES: &str =
     "Zu viele Codes angefordert. Bitte in einer Stunde noch einmal versuchen.";
 
@@ -410,9 +410,15 @@ pub(super) async fn zweite_stufe_fuer_link(
     if !z.is_some_and(|z| z.zweistufig) {
         return Ok(());
     }
-    if code.trim().is_empty() {
-        return Err(fehler(
+    // „feld“: Die Seite meldet den Fehler am Codefeld, nicht am Passwort.
+    let am_codefeld = |text: &str| {
+        api(
             StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": text, "feld": "code"}),
+        )
+    };
+    if code.trim().is_empty() {
+        return Err(am_codefeld(
             "Bitte geben Sie den Code aus Ihrer Authenticator-App oder einen Wiederherstellungscode ein.",
         ));
     }
@@ -425,10 +431,7 @@ pub(super) async fn zweite_stufe_fuer_link(
         Ok(true) => Ok(()),
         Ok(false) => match fehlschlag(a, &adresse, Some(&konto), Some(uid)).await {
             Anmeldefehler::Gesperrt { bis, konto } => Err(gesperrt(bis, konto)),
-            _ => Err(fehler(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "Der Code stimmt nicht.",
-            )),
+            _ => Err(am_codefeld("Der Code stimmt nicht.")),
         },
         Err(e) => Err(failure("Code prüfen", e)),
     }

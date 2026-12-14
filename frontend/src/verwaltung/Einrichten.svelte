@@ -21,6 +21,7 @@
   let passwort = $state('');
   let code = $state('');
   let fehler = $state<string | null>(null);
+  let codeFehler = $state<string | null>(null);
   let laeuft = $state(false);
   const moeglich = passkeysMoeglich();
 
@@ -60,21 +61,28 @@
     zustand = 'fertig';
   }
 
+  /** Fehler zur zweiten Stufe (falscher Code, Sperre) gehören ans Codefeld. */
+  function melden(r: { status: number; daten: unknown; fehler?: string | null }) {
+    const amCode = person.zweistufig && (r.status === 429 || (r.daten as { feld?: string }).feld === 'code');
+    if (amCode) codeFehler = r.fehler ?? null;
+    else fehler = r.fehler ?? null;
+  }
+
   async function passwortSpeichern(e: SubmitEvent) {
     e.preventDefault();
     if (laeuft) return;
     laeuft = true;
-    fehler = null;
+    fehler = codeFehler = null;
     const r = await anfrage<Sitzung>('POST', 'einrichten/passwort', { token, passwort, code });
     laeuft = false;
     if (r.status === 200) fertig(r.daten, 'passwort');
-    else fehler = r.fehler;
+    else melden(r);
   }
 
   async function einrichten() {
     if (laeuft) return;
     laeuft = true;
-    fehler = null;
+    fehler = codeFehler = null;
     try {
       const o = await anfrage<Record<string, unknown>>('POST', 'einrichten/optionen', { token });
       if (o.status !== 200) {
@@ -90,7 +98,7 @@
       }
       const r = await anfrage<Sitzung>('POST', 'einrichten', { token, name: geraetename(), credential: antwort, code });
       if (r.status === 200) fertig(r.daten, 'passkey');
-      else fehler = r.fehler;
+      else melden(r);
     } finally {
       laeuft = false;
     }
@@ -99,8 +107,8 @@
 
 {#snippet codefeld()}
   {#if person.zweistufig}
-    <Feld id="einrichten-code" titel="Code aus der App oder Wiederherstellungscode" hinweis="Ihre zweite Stufe bleibt eingeschaltet. Ein Link per E-Mail ersetzt sie nicht.">
-      <Input id="einrichten-code" class="h-11" autocomplete="one-time-code" spellcheck="false" maxlength={20} bind:value={code} aria-describedby="einrichten-code-hinweis" />
+    <Feld id="einrichten-code" titel="Code aus der App oder Wiederherstellungscode" hinweis="Ihre zweite Stufe bleibt eingeschaltet. Ein Link per E-Mail ersetzt sie nicht." fehler={codeFehler}>
+      <Input id="einrichten-code" class="h-11" autocomplete="one-time-code" spellcheck="false" maxlength={20} bind:value={code} oninput={() => (codeFehler = null)} aria-invalid={codeFehler ? true : undefined} aria-describedby={codeFehler ? 'einrichten-code-hinweis einrichten-code-fehler' : 'einrichten-code-hinweis'} />
     </Feld>
   {/if}
 {/snippet}
@@ -132,7 +140,7 @@
       {#if person.eingerichtet}
         Legen Sie fest, wie Sie sich wieder anmelden. Offene Anmeldungen werden beendet{person.hat_passwort ? ', gemerkte Geräte vergessen' : ''}.
       {:else}
-        Sie wurden zur Newsletter-Verwaltung von {person.absender} eingeladen. {person.passwort_erlaubt ? 'Wie möchten Sie sich künftig anmelden?' : 'Richten Sie jetzt Ihren Passkey ein, dann melden Sie sich künftig ohne Passwort an.'}
+        Sie wurden zur Newsletter-Verwaltung von {person.absender} eingeladen. {!person.passwort_erlaubt ? 'Richten Sie jetzt Ihren Passkey ein, dann melden Sie sich künftig ohne Passwort an.' : wahl === null ? 'Wie möchten Sie sich künftig anmelden?' : ''}
       {/if}
     </p>
     <dl class="m-0 mb-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg border px-4 py-3 text-sm">

@@ -1654,7 +1654,7 @@ for (let versuch = 1; versuch <= 5; versuch++) {
   assert.equal(antwort.status(), versuch < 5 ? 401 : 429, `Versuch ${versuch}`);
   if (versuch < 5) await fremd.getByRole('alert').filter({ hasText: FEHLGESCHLAGEN }).waitFor();
 }
-await fremd.getByText(/Zu viele Versuche\. Die Anmeldung von diesem Gerät ist bis \d\d:\d\d Uhr gesperrt\./).waitFor();
+await fremd.getByText(/Zu viele Versuche\. Die Anmeldung über diesen Internetanschluss ist bis \d\d:\d\d Uhr gesperrt/).waitFor();
 assert.ok(await fremd.getByRole('button', { name: /Mit Passkey anmelden \(gesperrt bis \d\d:\d\d Uhr\)/ }).isDisabled());
 await fremd.getByText('Der Link funktioniert auch während der Sperre.', { exact: false }).waitFor();
 await fremd.getByRole('button', { name: 'Link per E-Mail anfordern' }).click();

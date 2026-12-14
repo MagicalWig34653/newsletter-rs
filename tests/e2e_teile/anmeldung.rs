@@ -506,6 +506,8 @@ async fn x_passwort_vergessen_beendet_sitzungen_und_vergisst_geraete() {
         )
         .await;
     assert_eq!(r.status, 422, "{}", r.v);
+    // Die Antwort sagt, welches Feld gemeint ist, sonst markiert die Seite das Passwort.
+    assert_eq!(r.v["feld"], "code", "{}", r.v);
     let r = neu
         .post(
             "einrichten/passwort",
@@ -704,6 +706,19 @@ async fn x_assistent_verbinden_mit_passwort() {
         ("resource", resource.as_str()),
         ("entscheidung", "zulassen"),
     ];
+    let seite = app
+        .http
+        .get(format!("{}/oauth/authorize", app.base))
+        .query(&grund[..7])
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let stelle = |s: &str| seite.find(s).unwrap_or_else(|| panic!("{s}: {seite}"));
+    assert!(stelle("name=\"passwort\"") < stelle("id=\"passkey-knopf\""));
+    assert!(seite.contains("id=\"passkey-knopf\" class=\"zweitrangig\""));
     let senden = |extra: Vec<(&str, String)>| {
         let mut f: Vec<(String, String)> = grund
             .iter()
@@ -731,6 +746,13 @@ async fn x_assistent_verbinden_mit_passwort() {
     .unwrap();
     assert_eq!(r.status(), 200);
     let seite = r.text().await.unwrap();
+    for satz in [
+        "Keine E-Mail?",
+        "Nur an Ihrem eigenen Gerät",
+        "Zurück zur Anmeldung",
+    ] {
+        assert!(seite.contains(satz), "{satz}: {seite}");
+    }
     let vorgang = seite
         .split("name=\"vorgang\" value=\"")
         .nth(1)
