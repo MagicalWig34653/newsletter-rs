@@ -758,3 +758,9 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Übersicht. Die Felder heißen wie im Formular-Backend (DB-Host, DB-Port, DB-Benutzer). „Trockenlauf“ in der Übersicht
   ruft dasselbe Skript mit `--dry-run --no-deploy`: angezeigt wird, was angelegt wird, nicht der Trockenlauf von
   `update.sh` (er beschreibt ein vorhandenes System). Der Zeilenmodus bleibt wie bisher.
+
+## 2026-12-14 – Auditberichte im öffentlichen Repo nur mit Stand (Karte 8A8DE0F1)
+
+- **Entscheidung:** Der Auditbericht vom 03.12. kommt mit einem Nachtrag auf `main`, der F1 bis F6 als behoben nennt
+  und die Tests als Beleg angibt. Ein Bericht mit offenen, bestätigten Lücken kommt nicht ins Repo.
+- **Grund:** Das Repo ist öffentlich; ohne Stand liest sich der alte Bericht wie eine Liste offener Lücken.
