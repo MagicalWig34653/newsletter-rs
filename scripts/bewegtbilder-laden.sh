@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden: je Hauptansicht Rechner hell und Handy dunkel.
 # Startet das Programm mit eigener MariaDB und eigenem Mailpit (nur Testdaten unter example.test) und räumt danach
-# nur diese Container ab. Braucht Docker, Rust, Node, ffmpeg und img2webp. Ausgabe: OUT (Standard target/bewegtbilder-laden,
+# nur diese Container ab. Braucht Docker, Rust, Node und img2webp (libwebp). Ausgabe: OUT (Standard target/bewegtbilder-laden,
 # nicht im Repository).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,7 +20,7 @@ aufraeumen() {
 }
 trap aufraeumen EXIT
 
-for w in ffmpeg img2webp; do command -v "$w" >/dev/null || { echo "$w fehlt (ffmpeg und libwebp)" >&2; exit 1; }; done
+command -v img2webp >/dev/null || { echo "img2webp fehlt (libwebp)" >&2; exit 1; }
 playwright_bereit
 mariadb_start "$DB_NAME"
 mailpit_start "$MP_NAME"

@@ -713,7 +713,8 @@ await ohneKontaktLinks(p);
     assert.ok(nach >= 190, `Platzhalter schon nach ${nach} ms`);
     const balken = p.locator('[data-slot="skeleton"]').first();
     const bewegung = () => balken.evaluate((e) => getComputedStyle(e).animationName);
-    // Dezent: der Platzhalter fliegt kurz ein (nur wenig Weg), die Balken pulsieren leise (nie unter halber Deckkraft).
+    // Dezent: der Platzhalter fliegt kurz ein (nur wenig Weg), die Balken pulsieren leise, aber erkennbar: Die Füllung
+    // wechselt zwischen zwei Graustufen, die 6 bis 14 Prozentpunkte der Textfarbe auseinanderliegen.
     const ein = () => platz.first().evaluate((e) => ({ name: getComputedStyle(e).animationName, dauer: getComputedStyle(e).animationDuration }));
     const eingeflogen = await ein();
     assert.equal(eingeflogen.name, 'platz-ein', 'Platzhalter fliegt nicht ein');
@@ -727,8 +728,9 @@ await ohneKontaktLinks(p);
             aus[regel.name] = [...regel.cssRules].map((k) => k.style.cssText);
       return aus;
     });
-    const deckkraefte = kurven['platz-puls']?.map((t) => Number(/opacity:\s*([\d.]+)/.exec(t)?.[1])).filter((n) => !Number.isNaN(n));
-    assert.ok(deckkraefte?.length >= 2 && Math.min(...deckkraefte) >= 0.5, `Pulsieren nicht leise: ${JSON.stringify(kurven)}`);
+    const fuellung = kurven['platz-puls']?.map((t) => Number(/background-color:[^;]*?([\d.]+)%/.exec(t)?.[1])).filter((n) => !Number.isNaN(n));
+    const spanne = fuellung?.length >= 2 ? Math.max(...fuellung) - Math.min(...fuellung) : NaN;
+    assert.ok(spanne >= 6 && spanne <= 14, `Pulsieren nicht leise, aber erkennbar (Spanne ${spanne}): ${JSON.stringify(kurven)}`);
     const weg = Math.max(...(kurven['platz-ein'] ?? []).map((t) => Number(/translateY\((-?[\d.]+)px\)/.exec(t)?.[1] ?? 0)));
     assert.ok(weg > 0 && weg <= 12, `Einfliegen nicht dezent (Weg ${weg}px): ${JSON.stringify(kurven)}`);
     await p.emulateMedia({ reducedMotion: 'reduce' });

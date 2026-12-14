@@ -775,10 +775,12 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Überschrift. Grund: Vorher steht nicht fest, ob jemand angemeldet ist und welche Bereiche die Person sehen darf.
 - **Offen:** Die öffentlichen Anmeldeseiten (`App.svelte`, „Einen Moment bitte …“) blieben auf Anweisung unberührt.
 - **Entscheidung (Nachbesserung, Lino 14.12., Review 36DCB3B6):** Der Platzhalter fliegt in 0,3 s dezent ein
-  (8 px von unten, `platz-ein`); die Balken pulsieren leise (2,4 s, Deckkraft nie unter 0,6, `platz-puls`) und
-  gegeneinander versetzt, damit nicht alles im Gleichtakt flackert. Beides steht in `verwaltung.css`, die Regel für
-  „Bewegung reduzieren“ schaltet beides ab. Der Test prüft Namen, Dauer, Weg und Mindest-Deckkraft, damit „dezent“
-  nicht unbemerkt größer wird.
+  (8 px von unten, `platz-ein`); die Balken pulsieren leise (2,4 s, `platz-puls`) und gegeneinander versetzt, damit
+  nicht alles im Gleichtakt flackert. Das Pulsieren wechselt die Füllung zwischen 7 und 17 Prozent der Textfarbe, nicht
+  die Deckkraft: Über die Deckkraft (1 auf 0,6) waren es auf hellem Grund nur etwa 10 von 255 Stufen, in den Bewegtbildern
+  kaum zu sehen (Abnahme f-01362b63); so sind es etwa 24. Beides steht in `verwaltung.css`, die Regel für „Bewegung
+  reduzieren“ schaltet beides ab. Der Test prüft Namen, Dauer, Weg und die Spanne der Füllung (6 bis 14 Prozentpunkte),
+  damit „dezent“ weder unsichtbar noch unruhig wird.
 - **Grund:** Wunsch nach lebendigeren Platzhaltern ohne Unruhe; ein eigener Name statt `animate-pulse` von Tailwind
   (Deckkraft bis 0,5, alle Balken im Gleichtakt).
 - **Entscheidung:** Der Inhalt blendet beim Eintreffen nicht ein, der Platzhalter verschwindet ohne Übergang.
