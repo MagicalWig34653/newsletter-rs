@@ -295,7 +295,42 @@ pub async fn passwort_speichern(
         .bind(behalten.unwrap_or(0))
         .execute(&mut **tx)
         .await?;
+    offene_wege_schliessen(tx, user_id).await?;
     alles_vergessen(tx, user_id).await
+}
+
+/// Ein vorgemerkter Adresswechsel und unbenutzte Einrichtungslinks wären sonst ein Rückweg ins Konto.
+pub async fn offene_wege_schliessen(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    user_id: u64,
+) -> Result<(), StoreError> {
+    sqlx::query("DELETE FROM login_email_changes WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM setup_links WHERE user_id = ? AND used_at IS NULL")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Trennt verbundene Assistenten: Wer vorher Zugang hatte, soll nichts behalten.
+pub async fn assistenten_trennen(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    user_id: u64,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    sqlx::query("UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
+        .bind(millis(now))
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM oauth_codes WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 pub async fn alles_vergessen(
@@ -335,16 +370,7 @@ pub async fn passwort_per_link(
         return Err(StoreError::NotFound);
     }
     passwort_speichern(&mut tx, user_id, Some(hash), None).await?;
-    // Zurücksetzen trennt auch verbundene Assistenten: Wer das alte Passwort hatte, soll nichts behalten.
-    sqlx::query("UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
-        .bind(millis(now))
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM oauth_codes WHERE user_id = ?")
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
+    assistenten_trennen(&mut tx, user_id, now).await?;
     let mandant = crate::benutzer::konto_mandant(&mut *tx, user_id).await?;
     crate::benutzer::protokollieren(
         &mut *tx,

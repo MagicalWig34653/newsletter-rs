@@ -933,4 +933,8 @@ Ersetzt „Anmeldung nur per Passkey“ (4.12.) und „kein Passwort, kein Authe
   nur als Hash. Der Code per Mail wird sofort verschickt, nicht über die Warteschlange: Nur so kann die Seite sagen,
   dass der Mailserver gestört ist.
 - **Notweg ohne Mailserver:** `newsletter benutzer link` und `zweistufig-aus` am Server.
+- **Nachtrag Security-Review:** Laufende Prüfungen zählen für die Sperre mit (gleichzeitige Anfragen kämen sonst
+  vorbei). Wer beim Sperren der letzten Betreiberperson deren Rechte erbt und nur ein Passwort ohne zweite Stufe
+  hat, wird abgemeldet. Ein neues Passwort oder ein neuer Passkey per Link verwirft vorgemerkte Adresswechsel und
+  ältere Links; beide trennen verbundene Assistenten. Ein Passwort bleibt beim neuen Passkey bestehen.
 

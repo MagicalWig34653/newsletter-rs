@@ -173,6 +173,7 @@
           {laeuft ? 'Warte auf den Passkey …' : 'Passkey einrichten'}
         </Button>
       </div>
+      {#if person.hat_passwort}<p class="hinweis">Ihr Passwort bleibt gültig. Ändern oder entfernen können Sie es unter „Mein Konto“.</p>{/if}
       <p class="hinweis">Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN. Der Link gilt noch {restzeit}.</p>
     {/if}
     {#if wahl !== null && person.passwort_erlaubt}

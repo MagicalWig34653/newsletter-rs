@@ -4,6 +4,7 @@
 use super::*;
 use crate::anmeldung;
 use crate::hilfe::sha256_hex;
+use crate::sperre::Versuch;
 
 const GERAET_COOKIE: &str = "nl_geraet";
 /// Höchstens so viele Geräte-Kennungen im Cookie (gemeinsam genutzter Rechner).
@@ -67,15 +68,29 @@ fn passwort_schluessel(email: &str) -> String {
     )
 }
 
-fn gesperrt_pruefen(a: &App, adresse: &str, konto: &str) -> Result<(), Anmeldefehler> {
+/// Prüft die Sperren und belegt den Versuch, bis das Ergebnis feststeht. `konto` leer: nur die Adresse.
+fn gesperrt_pruefen<'a>(
+    a: &'a App,
+    adresse: &str,
+    konto: &str,
+) -> Result<Versuch<'a>, Anmeldefehler> {
     let now = (a.o.clock)();
     if let Some(bis) = a.sperren.gesperrt_bis(adresse, now) {
         return Err(Anmeldefehler::Gesperrt { bis, konto: false });
     }
-    match a.sperren.gesperrt_bis(konto, now) {
-        Some(bis) => Err(Anmeldefehler::Gesperrt { bis, konto: true }),
-        None => Ok(()),
+    if let Some(bis) = a.sperren.gesperrt_bis(konto, now) {
+        return Err(Anmeldefehler::Gesperrt { bis, konto: true });
     }
+    let mut schluessel = vec![(adresse, crate::sperre::ADRESSE)];
+    if !konto.is_empty() {
+        schluessel.push((konto, crate::sperre::KONTO));
+    }
+    a.sperren
+        .versuch(&schluessel, now)
+        .map_err(|i| Anmeldefehler::Gesperrt {
+            bis: now + chrono::Duration::minutes(1),
+            konto: i == 1,
+        })
 }
 
 /// Erster Schritt: E-Mail und Passwort.
@@ -89,7 +104,7 @@ pub(crate) async fn passwort_anmelden(
     let st = &a.o.store;
     let adresse = adress_schluessel(ip);
     let konto = passwort_schluessel(email);
-    gesperrt_pruefen(a, &adresse, &konto)?;
+    let _versuch = gesperrt_pruefen(a, &adresse, &konto)?;
     let z = anmeldung::zugang_nach_email(st, email)
         .await
         .map_err(Anmeldefehler::Store)?;
@@ -165,11 +180,11 @@ pub(crate) async fn code_anmelden(
         .await
         .map_err(Anmeldefehler::Store)?;
     let Some((id, uid, hash)) = offen else {
-        gesperrt_pruefen(a, &adresse, "")?;
+        let _versuch = gesperrt_pruefen(a, &adresse, "")?;
         return Err(fehlschlag(a, &adresse, None, None).await);
     };
     let konto = format!("konto:{uid}");
-    gesperrt_pruefen(a, &adresse, &konto)?;
+    let _versuch = gesperrt_pruefen(a, &adresse, &konto)?;
     if !anmeldung::versuch_zaehlen(st, id)
         .await
         .map_err(Anmeldefehler::Store)?
@@ -177,6 +192,15 @@ pub(crate) async fn code_anmelden(
         return Err(Anmeldefehler::Abgelehnt);
     }
     let app = hash.is_none();
+    // Inzwischen Rechte über alle Kunden oder die zweite Stufe: Der Code aus der Mail reicht nicht mehr.
+    if !app
+        && anmeldung::zugang(st, uid)
+            .await
+            .map_err(Anmeldefehler::Store)?
+            .is_none_or(|z| z.superadmin || z.zweistufig)
+    {
+        return Err(Anmeldefehler::Abgelehnt);
+    }
     let passt = match hash {
         Some(h) => anmeldung::mail_code_passt(vorgang, code, &h),
         None => anmeldung::zweite_stufe_pruefen(st, &a.o.schluessel, uid, code, now)
@@ -394,7 +418,7 @@ pub(super) async fn zweite_stufe_fuer_link(
     }
     let adresse = adress_schluessel(ip);
     let konto = format!("konto:{uid}");
-    gesperrt_pruefen(a, &adresse, &konto).map_err(anmeldefehler)?;
+    let _versuch = gesperrt_pruefen(a, &adresse, &konto).map_err(anmeldefehler)?;
     match anmeldung::zweite_stufe_pruefen(&a.o.store, &a.o.schluessel, uid, code, (a.o.clock)())
         .await
     {
@@ -675,7 +699,7 @@ pub(super) async fn bestaetigen_mit_passwort(
     let uid = s.benutzer.id;
     let adresse = adress_schluessel(ip);
     let konto = format!("konto:{uid}");
-    gesperrt_pruefen(a, &adresse, &konto).map_err(anmeldefehler)?;
+    let _versuch = gesperrt_pruefen(a, &adresse, &konto).map_err(anmeldefehler)?;
     let z = zugang_oder_antwort(a, uid).await?;
     if z.superadmin && !z.zweistufig {
         return Err(fehler(StatusCode::UNPROCESSABLE_ENTITY, NUR_ZWEITE_STUFE));

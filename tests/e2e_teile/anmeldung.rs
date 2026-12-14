@@ -77,6 +77,7 @@ impl Browser<'_> {
             .http
             .post(format!("{}/verwaltung/api/{pfad}", self.app.base))
             .header("x-csrf-token", &self.csrf)
+            .header("x-mail-bestaetigt", "ja")
             .json(&koerper);
         let r = self.kopf(b).send().await.unwrap();
         self.antwort(r).await
@@ -783,4 +784,125 @@ async fn x_assistent_verbinden_mit_passwort() {
         .await
         .unwrap();
     assert!(tokens["access_token"].is_string(), "{tokens}");
+}
+
+/// Das Token aus dem Link der neuesten Mail mit diesem Betreff.
+async fn mail_token(app: &App, email: &str, betreff: &str, nr: u64) -> String {
+    for _ in 0..200 {
+        if app.mail_count(email).await >= nr {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let text = app.mail_text(&app.mail_id(email, betreff).await).await;
+    text.split("token=")
+        .nth(1)
+        .unwrap_or_else(|| panic!("kein Link in\n{text}"))
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect()
+}
+
+#[tokio::test]
+async fn x_gleichzeitige_versuche_kommen_nicht_an_der_sperre_vorbei() {
+    let app = start_anmeldung(&[]).await;
+    let email = mitarbeiterin(&app).await;
+    let mut versuche = tokio::task::JoinSet::new();
+    for _ in 0..10 {
+        versuche.spawn(
+            app.http
+                .post(format!("{}/verwaltung/api/anmelden/passwort", app.base))
+                .header("x-forwarded-for", "10.12.0.1")
+                .json(&json!({"email": email, "passwort": "falsch-aber-lang-genug"}))
+                .send(),
+        );
+    }
+    let mut geprueft = 0;
+    while let Some(r) = versuche.join_next().await {
+        if r.unwrap().unwrap().status() == 401 {
+            geprueft += 1;
+        }
+    }
+    assert!(
+        geprueft <= 5,
+        "{geprueft} Passwörter geprüft, erlaubt sind 5"
+    );
+}
+
+#[tokio::test]
+async fn x_zuruecksetzen_beendet_adresswechsel_und_alte_links() {
+    let app = start_anmeldung(&[]).await;
+    let email = mitarbeiterin(&app).await;
+    let fremd = unique("fremd");
+    let mut b = browser(&app, "10.13.0.1");
+    anmelden_mit_code(&app, &mut b, &email, false).await;
+    let r = b.post("konto/adresse", json!({"email": fremd})).await;
+    assert_eq!(r.status, 200, "{}", r.v);
+    let wechsel = mail_token(&app, &fremd, "Bitte bestätigen", 1).await;
+    let (ok, alt) = cli(&app, &["link", "--email", &email]);
+    assert!(ok, "{alt}");
+    let (ok, neu) = cli(&app, &["link", "--email", &email]);
+    assert!(ok, "{neu}");
+
+    let r = browser(&app, "10.13.0.2")
+        .post(
+            "einrichten/passwort",
+            json!({"token": token(&neu), "passwort": NEUES_PASSWORT}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.v);
+
+    let r = browser(&app, "10.13.0.3")
+        .post("adresse", json!({"token": wechsel}))
+        .await;
+    assert_eq!(r.status, 404, "Adresswechsel gilt nicht mehr: {}", r.v);
+    let r = browser(&app, "10.13.0.4")
+        .post(
+            "einrichten/passwort",
+            json!({"token": token(&alt), "passwort": PASSWORT}),
+        )
+        .await;
+    assert_eq!(r.status, 404, "der ältere Link ist verbraucht: {}", r.v);
+}
+
+#[tokio::test]
+async fn x_wer_betreiber_wird_braucht_sofort_die_zweite_stufe() {
+    let app = start_anmeldung(&[]).await;
+    let betrieb = unique("betrieb");
+    einladen(&app, &betrieb, "Betrieb");
+    let email = unique("kim");
+    let t = einladen(&app, &email, "Kim Beispiel");
+    let mut b = browser(&app, "10.14.0.1");
+    let r = b
+        .post(
+            "einrichten/passwort",
+            json!({"token": t, "passwort": PASSWORT}),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.v);
+    // Eine zweite, noch offene Anmeldung mit Mail-Code.
+    let mut c = browser(&app, "10.14.0.2");
+    let r = c.anmelden(&email, PASSWORT).await;
+    assert_eq!(r.v["schritt"], "code", "{}", r.v);
+    let vorgang = r.v["vorgang"].clone();
+    let code = mail_code(&app, &email, 1).await;
+
+    // Kim sperrt die letzte Person mit Rechten über alle Kunden und erbt diese Rechte.
+    let liste = b.get("benutzer").await;
+    let id = liste.v["benutzer"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{}", liste.v))
+        .iter()
+        .find(|u| u["email"] == betrieb.as_str())
+        .unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    let r = b.post(&format!("benutzer/{id}/sperren"), json!({})).await;
+    assert_eq!(r.status, 200, "{}", r.v);
+
+    assert!(!b.angemeldet().await, "Sitzung ohne zweite Stufe endet");
+    let r = c
+        .post("anmelden/code", json!({"vorgang": vorgang, "code": code}))
+        .await;
+    assert_eq!(r.status, 401, "{}", r.v);
 }

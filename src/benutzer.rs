@@ -629,7 +629,7 @@ pub async fn sperren(
     // Sperrt jemand den letzten Superadmin (nur mit einem Kunden möglich), geht die Rolle an die handelnde
     // Person über, damit weiter jemand Kunden anlegen kann.
     if let Some(von) = von {
-        sqlx::query(
+        let befoerdert = sqlx::query(
             "UPDATE users SET superadmin = 1 WHERE id = ? \
              AND EXISTS (SELECT 1 FROM (SELECT id FROM users WHERE id = ? AND superadmin <> 0) g) \
              AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM users WHERE superadmin <> 0 AND disabled_at IS NULL) s)",
@@ -637,7 +637,23 @@ pub async fn sperren(
         .bind(von)
         .bind(id)
         .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        // Was mit Passwort ohne zweite Stufe angemeldet wurde, darf die neuen Rechte nicht bekommen.
+        let nur_passwort: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users WHERE id = ? AND passwort_hash IS NOT NULL AND totp_seit IS NULL",
+        )
+        .bind(von)
+        .fetch_one(&mut *tx)
         .await?;
+        if befoerdert > 0 && nur_passwort > 0 {
+            sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+                .bind(von)
+                .execute(&mut *tx)
+                .await?;
+            crate::anmeldung::alles_vergessen(&mut tx, von).await?;
+            crate::anmeldung::assistenten_trennen(&mut tx, von, now).await?;
+        }
     }
     sqlx::query("DELETE FROM sessions WHERE user_id = ?")
         .bind(id)
@@ -1544,6 +1560,9 @@ pub async fn einrichten(
         .execute(&mut *tx)
         .await?;
     crate::anmeldung::alles_vergessen(&mut tx, uid).await?;
+    // Ein neuer Passkey über den Link ist auch eine Wiederherstellung.
+    crate::anmeldung::offene_wege_schliessen(&mut tx, uid).await?;
+    crate::anmeldung::assistenten_trennen(&mut tx, uid, now).await?;
     let mandant = konto_mandant(&mut *tx, uid).await?;
     protokollieren(
         &mut *tx,
