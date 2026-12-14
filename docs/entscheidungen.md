@@ -841,3 +841,49 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Gesamtgrenze von 2000 entfällt). Ändert den Teil „im Speicher“ des Vorschau-Eintrags.
 - **Grund:** Der Rahmen holt das Dokument bei mehreren Repliken sonst oft bei der falschen (404).
 
+
+## 2026-12-14 – Icon: vier Entwürfe, Einbau erst nach Linos Wahl (Karte 385C011C)
+
+- **Entscheidung:** Unter `docs/bilder/icon-entwuerfe/` liegen vier Motive (Umschlag mit Punkt, Megafon, Ausgabe,
+  Buchstabe N) als SVG und Ansichten. Im Programm ist nichts eingebaut.
+- **Grund:** Auftrag: erst wählt Lino. Ein Papierflieger wurde verworfen, weil er Weiß auf Blau wie das Zeichen
+  eines Messengers aussieht (keine fremden Marken).
+
+## 2026-12-14 – Icon: Nachbau nach Linos Vorlage (Karte 385C011C)
+
+- **Entscheidung:** Linos Vorlage (offener orangefarbener Umschlag mit Brief, Tempo-Streifen) ist als saubere SVG
+  nachgebaut: `docs/bilder/icon-nachbau/icon-gross.svg` (gleicher Bildausschnitt wie die Vorlage, Farben an 55 Stellen
+  gegen die Vorlage gemessen, mittlere Abweichung 7 von 255), `icon-gross-eng.svg` (enger Ausschnitt für den Tab),
+  `icon-kachel.svg` (mit Rand für eine App-Kachel) und `icon-16.svg` (vereinfacht für 16 px: offener Umschlag mit
+  V-Öffnung und Brief, flache Farben, zwei Streifen neben dem Umschlag). Empfehlung für den Tab: 16-px-Fassung bei
+  16 px, große Fassung ab 32 px und auf dem Handy. Die vier früheren Entwürfe bleiben als Verlauf liegen; ein neuer Ideenfächer
+  entsteht nicht. Im Programm ist weiterhin nichts eingebaut, das folgt erst nach Linos Ja.
+- **Grund:** Auftrag nach Linos Entscheidung (HITL 14.12.). Das Vorlagen-PNG liegt bewusst nicht im Repo (Herkunft
+  unbekannt); es hängt nur an der Karte. Bei 16 px verschwimmen Verläufe und Tempo-Streifen, darum eine eigene
+  vereinfachte Fassung.
+- **Nachtrag (Lino 14.12. 18:52, Änderungswunsch zum Review):** (1) Das Handy-Symbol bekommt eine eigene Hintergrundfläche mit Rand
+  ringsum (Symbol etwa 68 % der Breite): `icon-kachel.svg` (hell) und `icon-kachel-dunkel.svg` sind jetzt volle Quadrate mit
+  Hintergrund, die Ecken rundet das Betriebssystem. (2) Als Apple-Fassung liegt `icon-composer/Newsletter.icon` (Icon Composer,
+  vier SVG-Ebenen: Umschlag hinten, Brief, Umschlag vorn, Tempo-Streifen; Hintergrundverlauf hell/dunkel; Schatten vom
+  Werkzeug statt ins Bild gebacken). Geprüft mit `ictool` (Standard, Dunkel, Eingefärbt, Klar; Vorschauen `vorschau-*.png`) und
+  `actool` (übersetzt ohne Warnung). Ebenen ohne Filter, damit Icon Composer sie sauber liest. Eingebaut ist nichts.
+
+## 2026-12-14 – Icon eingebaut (Karte 385C011C, Auftrag f-94335c87)
+
+- **Entscheidung (Lino, 14.12. 19:00, Review 2D115D45 angenommen):** Das Icon ist eingebaut: Tab 16 px mit der vereinfachten
+  Fassung (`frontend/icon/klein-16.svg`), ab 32 px die große (`gross.svg`), Handy-Symbol als Kachel mit Rand
+  (`kachel.svg`, 180 px), Manifest mit 192/512 px und einem „maskable“-Bild, dazu `favicon.ico` (16 und 32 px). Die
+  SVG-Quellen und das Icon-Composer-Paket (`Newsletter.icon`) liegen jetzt unter `frontend/icon/` (vorher
+  `docs/bilder/icon-nachbau/`, dort bleiben die Ansichten). `make icons` erzeugt die Bilder nach `frontend/public/icon/`
+  (eingecheckt, damit der Bau ohne Browser auskommt).
+- **Entscheidung:** Alles liegt unter `/verwaltung/icon/…`, nicht an der Wurzel (`/favicon.ico`, `/manifest.webmanifest`).
+  Eingebunden ist es nur in der Verwaltung (Tab, Anmeldeseite, Kopfzeile) und auf den Anmeldeseiten des Assistenten
+  (`src/oauth.rs`). Die Seiten für Leserinnen und Leser (`/anmelden`, `/k/<Kennung>/…`) zeigen es nicht.
+- **Grund:** Diese Seiten gehören dem Kunden (Kundenlogo, Karte 326E3BDA); ein Icon an der Wurzel würde ihm auch ohne
+  `link`-Element im Tab erscheinen, weil Browser `/favicon.ico` von selbst abrufen. Das Manifest startet bei
+  `/verwaltung/` (Handy-Verknüpfung der Verwaltung). Die Inhaltsrichtlinie bekommt `manifest-src 'self'`; ohne
+  sie blockiert der Browser das Manifest. Ein Dunkel-Bild für die Handy-Kachel gibt es nicht: Web-Verknüpfungen kennen keine
+  dunkle Fassung, nur App-Symbole (dafür steht `Newsletter.icon`, bereit für eine spätere App).
+- **Nachtrag (Abnahme f-94335c87):** Das „maskable“-Bild ist eine eigene Fassung (`frontend/icon/kachel-maskable.svg`, Motiv auf
+  90 %), nicht mehr dieselbe Datei wie das normale 512-px-Icon. Grund: Das Motiv reichte 41,1 % der Bildkante vom Mittelpunkt, die
+  Sicherzone für Formmasken (Kreis) liegt bei 40 %; jetzt etwa 37 %. Der Test `maskable_icon_liegt_in_der_sicherzone` misst das.

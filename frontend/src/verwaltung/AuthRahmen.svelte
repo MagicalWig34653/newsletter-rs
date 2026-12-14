@@ -1,14 +1,14 @@
 <script lang="ts">
   // Rahmen der Anmeldeseiten nach dem Vorbild von thermoctl-fleet (templates/ui/login.html, static/ui/auth.css):
   // links Bild und Versprechen, rechts das Formular. Auf schmalen Anzeigen bleibt nur die rechte Seite.
-  import { Lock, Mail, ShieldCheck } from '@lucide/svelte';
+  import { Lock, ShieldCheck } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   let { children }: { children: Snippet } = $props();
 </script>
 
 {#snippet marke()}
   <div class="marke">
-    <span class="zeichen" aria-hidden="true"><Mail size={23} /></span>
+    <img class="zeichen" src="/verwaltung/icon/kachel.svg" alt="" width="40" height="40" />
     <span><strong>newsletter</strong><small>VERWALTUNG</small></span>
   </div>
 {/snippet}
@@ -85,13 +85,10 @@
     gap: 11px;
   }
   .zeichen {
-    display: grid;
-    place-items: center;
+    display: block;
     width: 40px;
     height: 40px;
     border-radius: 10px;
-    background: var(--akzent, #0054a3);
-    color: var(--auf-akzent, #fff);
   }
   .marke strong {
     display: block;
