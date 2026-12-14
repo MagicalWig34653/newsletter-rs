@@ -259,6 +259,27 @@ await h1(p, 'Übersicht');
 chefPasskey = await chefGeraet.schluessel();
 await p.getByText('Auf einen Blick').waitFor();
 await iconPruefen(p, 'header img[src$="kachel.svg"]');
+// Oben links steht überall das Newsletter-Icon: in der Seitenleiste (Rechner) statt der Buchstaben-Kachel und in der
+// Kopfleiste auf dem Handy (Karte 385C011C, Nacharbeit).
+{
+  const zeigt = (sel) =>
+    p.evaluate((sel) => {
+      const i = document.querySelector(sel);
+      const r = i?.getBoundingClientRect();
+      return !!i && i.complete && i.naturalWidth > 0 && r.width >= 20 && r.height >= 20 && r.left >= 0 && r.top >= 0;
+    }, sel);
+  const leiste = 'aside[aria-label="Seitenleiste"] a img[src$="kachel.svg"]';
+  assert.ok(await zeigt(leiste), 'Seitenleiste (Rechner): kein Newsletter-Icon oben links');
+  const vorherGroesse = p.viewportSize();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.waitForTimeout(200);
+  assert.ok(await zeigt('header img[src$="kachel.svg"]'), 'Kopfleiste (Handy): kein Newsletter-Icon oben links');
+  await p.getByRole('button', { name: /Navigation öffnen/ }).click();
+  await p.waitForTimeout(300);
+  assert.ok(await zeigt(leiste), 'Seitenleiste (Handy, geöffnet): kein Newsletter-Icon oben links');
+  await p.getByRole('button', { name: 'Schließen', exact: true }).click();
+  await p.setViewportSize(vorherGroesse);
+}
 assert.equal(await p.locator('html').getAttribute('lang'), 'de');
 await ohneKontaktLinks(p);
 // Sitzungs-Cookie ist HttpOnly und SameSite=Strict.
