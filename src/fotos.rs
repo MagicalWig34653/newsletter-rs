@@ -228,6 +228,7 @@ impl Store {
 
     /// Löscht Fotos von vor `vor`, die in keinem Newsletter vorkommen; liefert die Zahl.
     pub async fn fotos_aufraeumen(&self, vor: DateTime<Utc>) -> Result<u64, sqlx::Error> {
+        // nl-frei: Fotos: Kundenebene, Verwendung in Versänden prüfen
         let r = sqlx::query(
             "DELETE FROM fotos WHERE created_at < ? AND NOT EXISTS \
              (SELECT 1 FROM campaigns c WHERE LOCATE(fotos.token, COALESCE(c.body_html, '')) > 0)",
