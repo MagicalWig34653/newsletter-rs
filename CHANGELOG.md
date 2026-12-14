@@ -6,6 +6,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Die Anmeldung in der Verwaltung hält länger: 8 Stunden ohne Nutzung (vorher 30 Minuten), höchstens 24 Stunden
+  (vorher 12). Das Cookie hat eine Ablaufzeit, die Anmeldung übersteht das Schließen des Browsers und der PWA.
 - Vor jeder Mail, die eine Aktion in der Verwaltung auslöst (Einladung, Link schicken, Adresse ändern, Empfänger
   hinzufügen, Test-Mails), erscheint eine Rückfrage mit Empfänger, Betreff, Absender und Gültigkeit des Links. Erst nach
   „Ja“ wird etwas angelegt oder verschickt; ein Doppelklick schickt nur eine Mail. Die Freigabe eines Versands nennt
