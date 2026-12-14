@@ -76,14 +76,14 @@ pub fn einladung_ttl() -> Duration {
     Duration::hours(48)
 }
 
-/// Sitzung endet nach so langer Untätigkeit.
+/// Sitzung endet nach so langer Untätigkeit (ein Arbeitstag, die PWA bleibt über Pausen angemeldet).
 pub fn sitzung_leerlauf() -> Duration {
-    Duration::minutes(30)
+    Duration::hours(8)
 }
 
-/// Sitzung endet spätestens nach dieser Zeit.
+/// Sitzung endet spätestens nach dieser Zeit, auch bei ständiger Nutzung; so lange gilt auch das Cookie.
 pub fn sitzung_hoechstens() -> Duration {
-    Duration::hours(12)
+    Duration::hours(24)
 }
 
 pub fn ist_recht(r: &str) -> bool {
@@ -1033,9 +1033,10 @@ pub async fn sitzung_anlegen(
     let token = crate::links::new_token();
     let csrf = crate::links::new_token();
     let mut tx = st.pool().begin().await?;
-    // Abgelaufene Sitzungen nebenbei entfernen.
-    sqlx::query("DELETE FROM sessions WHERE expires_at < ? LIMIT 100")
+    // Abgelaufene Sitzungen nebenbei entfernen, auch die, die nur im Leerlauf abgelaufen sind.
+    sqlx::query("DELETE FROM sessions WHERE expires_at < ? OR last_seen < ? LIMIT 100")
         .bind(millis(now))
+        .bind(millis(now - sitzung_leerlauf()))
         .execute(&mut *tx)
         .await?;
     sqlx::query(

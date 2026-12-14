@@ -638,6 +638,27 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Wartet eine Sendung erneut, setzt der nächste Versuch ihn wieder.
 - **Grund:** Sonst meldeten Versandseite und Übersicht bis zur letzten Mail „Der Versand wartet …“, obwohl er längst lief.
 
+## 2026-12-13 – Anmeldung in der Verwaltung hält länger (Karte A76DB4DA)
+
+- **Entscheidung:** Eine Sitzung endet nach 8 Stunden ohne Nutzung (vorher 30 Minuten), spätestens nach 24 Stunden
+  (vorher 12), auch bei ständiger Nutzung. Das Cookie bekommt `Max-Age` in Höhe der Höchstdauer (86400 s) statt eines
+  reinen Sitzungs-Cookies; so übersteht die Anmeldung das Schließen des Browsers und der PWA auf dem iPhone.
+  `HttpOnly`, `SameSite=Strict`, `Secure` (bei https) und der Pfad bleiben.
+- **Grund:** Lino (13.12.): Sitzungen in der PWA sollen mindestens 8 Stunden halten. Die Höchstdauer verhindert, dass
+  ein einmal gestohlenes Cookie dauerhaft gilt; das Cookie läuft nicht länger als die Sitzung auf dem Server.
+- **Bleibt:** erneute Bestätigung per Passkey bei heiklen Änderungen (5 Minuten), Sitzungsliste mit „Abmelden“, Sperren
+  und Einrichtungslink beenden alle Sitzungen sofort (die Sitzung wird bei jeder Anfrage gegen den Benutzer geprüft),
+  OAuth-Zugänge für Assistenten unverändert.
+- **Aufräumen:** Beim Anmelden werden auch Sitzungen gelöscht, die nur im Leerlauf abgelaufen sind (sonst blieben sie bis
+  zu 24 Stunden in der Tabelle); die Sitzungsliste im Konto zeigt nur Sitzungen, die noch nicht im Leerlauf abgelaufen
+  sind.
+- **Sicherheitsrückblick:** Ein gestohlenes Cookie ist jetzt bis zu 24 Stunden brauchbar statt 12, nach 8 Stunden Pause
+  nicht mehr. Dagegen stehen: Cookie nicht per Skript lesbar, nur über https gesendet, nie an andere Seiten
+  (`SameSite=Strict`), Token mit 256 Bit Zufall und nur als Hash gespeichert, neues Token je Anmeldung (keine
+  Sitzungsfixierung), Passkey-Bestätigung vor Änderungen an Zugängen und Adressen, Sperre wirkt sofort. Offene Grenze:
+  Die Sitzung ist nicht an das Gerät oder die Adresse gebunden; wer das Cookie hat, ist angemeldet, bis die Person die
+  Sitzung im Konto beendet.
+
 ## 2026-12-13 – Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07)
 
 - **Entscheidung:** Jede Aktion der Verwaltung, die eine Mail auslöst, fragt zuerst. Der Server prüft nach der
@@ -720,6 +741,29 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Platz, nach 200 Plätzen bekamen alle ein 429. Der Mailserver gehört zum Schlüssel, weil Absender und Fußzeile von
   ihm kommen. „Handy“ ist höchstens 390 Pixel breit und passt sich dem Fenster an, „Rechner“ bleibt 720 Pixel breit
   und lässt sich seitlich wischen, damit die Wahl auf dem Handy etwas ändert.
+
+## 2026-12-14 – Übersicht vor dem Anlegen in `setup.sh` (Karte EF49591A)
+
+- **Entscheidung:** Die whiptail-Oberfläche aus Karte 1EC18CA9 (`deploy/swarm/lib.sh`) bleibt. Ergänzt ist das, was
+  gegenüber dem Setup-Menü des Formular-Backends fehlte: nach den zwei bzw. drei Fragen eine Übersicht, in der sich
+  jede Angabe ändern lässt, bevor etwas angelegt wird. Keine neuen Fragen. Nur im Dialog; im Zeilenmodus und mit
+  `--yes` bleibt der Ablauf gleich.
+- **Entscheidung:** Ungültige E-Mail-Adresse und leeres Passwort werden im interaktiven Lauf neu erfragt; aus einer
+  Option (`--admin-email`) brechen sie weiter ab.
+- **Entscheidung:** Website-Schlüssel und Turnstile-Geheimnis werden nicht abgefragt: sie gehören in die Verwaltung
+  (Einträge vom 6.12. und 11.12.); die Datei-Optionen bleiben für Läufe ohne Dialog.
+- **Grund:** Die Zusammenfassung stand bisher nur als Text hinter dem Dialog „Anlegen?“, ein Tippfehler hieß: von vorn.
+- **Nachbesserung zur Abnahme (14.12.):** Schlägt die Datenbankprüfung fehl, erklärt der Dialog die Ursache und führt
+  zurück zur Übersicht („Ändern“), danach wird ohne neue Rückfrage geprüft; die Prüfung steht dafür direkt hinter der
+  Übersicht. Die Felder heißen wie im Formular-Backend (DB-Host, DB-Port, DB-Benutzer). „Trockenlauf“ in der Übersicht
+  ruft dasselbe Skript mit `--dry-run --no-deploy`: angezeigt wird, was angelegt wird, nicht der Trockenlauf von
+  `update.sh` (er beschreibt ein vorhandenes System). Der Zeilenmodus bleibt wie bisher.
+
+## 2026-12-14 – Auditberichte im öffentlichen Repo nur mit Stand (Karte 8A8DE0F1)
+
+- **Entscheidung:** Der Auditbericht vom 03.12. kommt mit einem Nachtrag auf `main`, der F1 bis F6 als behoben nennt
+  und die Tests als Beleg angibt. Ein Bericht mit offenen, bestätigten Lücken kommt nicht ins Repo.
+- **Grund:** Das Repo ist öffentlich; ohne Stand liest sich der alte Bericht wie eine Liste offener Lücken.
 
 ## 2026-12-14 – Laden mit Platzhaltern in Form des Inhalts (Karte 23B1B90B)
 

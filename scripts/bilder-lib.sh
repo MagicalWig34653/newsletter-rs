@@ -20,6 +20,8 @@ fenster() { # ZEILEN [UMGEBUNG]: neues tmux-Fenster im Projektordner
   tmux send-keys -t "$SESSION" 'PS1="$ "; export NEWSLETTER_NO_PULL=1 TERM=xterm-256color PATH=/opt/homebrew/bin:$PATH' Enter
   [ -z "${2:-}" ] || tmux send-keys -t "$SESSION" "$2" Enter
   tmux send-keys -t "$SESSION" 'clear' Enter
+  sleep 0.3
+  tmux clear-history -t "$SESSION" # die Vorbereitungszeilen gehören nicht ins Bild
 }
 tippe() { tmux send-keys -t "$SESSION" -l "$1"; }
 taste() { tmux send-keys -t "$SESSION" "$@"; }

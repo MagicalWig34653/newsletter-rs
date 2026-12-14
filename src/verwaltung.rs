@@ -658,7 +658,12 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
         ""
     };
     let mut r = ok(sitzung_json(a, &s).await);
-    let c = format!("{COOKIE}={token}; Path=/verwaltung; HttpOnly; SameSite=Strict{secure}");
+    // Mit Ablaufzeit statt reinem Sitzungs-Cookie: die Anmeldung übersteht das Schließen des Browsers (auch der
+    // PWA auf dem iPhone). Die Höchstdauer der Sitzung gilt unabhängig davon auf dem Server.
+    let alter = benutzer::sitzung_hoechstens().num_seconds();
+    let c = format!(
+        "{COOKIE}={token}; Path=/verwaltung; HttpOnly; SameSite=Strict; Max-Age={alter}{secure}"
+    );
     if let Ok(v) = HeaderValue::from_str(&c) {
         r.headers_mut().insert(header::SET_COOKIE, v);
     }

@@ -60,6 +60,7 @@ DB_HOST="" DB_PORT="" DB_NAME="" DB_USER="" DB_SECRET="" DB_PW_FILE="" SKIP_CHEC
 WEB_KEY_FILE="" TS_FILE=""
 ADMIN_EMAIL="" ADMIN_NAME=""
 
+AUFRUF=("$@") # für den Trockenlauf aus der Übersicht
 while [ $# -gt 0 ]; do
   wert="${2-}"
   case "$1" in
@@ -134,8 +135,10 @@ db_ok() { # VAR WERT
     DB_SECRET) validate_text "$2" secretname ;;
   esac
 }
+declare -A DB_FRAGE=()
 db_angabe() { # VAR OPTION VORGABE Teil Frage
   local v="${!1}"
+  DB_FRAGE[$1]="$5" # die Übersicht fragt beim Ändern mit demselben Wortlaut
   if [ -z "$v" ]; then
     if [ "$YES" = 0 ]; then
       while :; do
@@ -155,10 +158,13 @@ db_angabe DB_NAME --db-name newsletter Datenbank "Name der Datenbank"
 db_angabe DB_USER --db-user newsletter Benutzer "Datenbank-Benutzer"
 db_angabe DB_SECRET --db-password-secret "${STACK_NAME}_db_password" Secret "Name des Swarm-Secrets für das DB-Passwort"
 DB_DA=0 DB_PW=""
-if docker secret inspect "$DB_SECRET" >/dev/null 2>&1; then
+db_secret_stand() { # DB_DA: gibt es das Secret schon? Dann bleibt es (wie Todolino).
+  DB_DA=0
+  docker secret inspect "$DB_SECRET" >/dev/null 2>&1 || return 0
   DB_DA=1
   echo "    Secret $DB_SECRET (Datenbank-Passwort) existiert bereits und bleibt unverändert."
-fi
+}
+db_secret_stand
 if [ -n "$DB_PW_FILE" ]; then # bei vorhandenem Secret nur für die Prüfung: ein Secret ist nicht lesbar
   [ -r "$DB_PW_FILE" ] || fail "Passwortdatei $DB_PW_FILE nicht lesbar"
   DB_PW="$(tr -d '\r' < "$DB_PW_FILE")"
@@ -169,6 +175,98 @@ elif [ "$DB_DA" = 0 ]; then
 fi
 einr_flags_pruefen
 einr_verwalter
+# Übersicht im Dialog: die Datenbankfelder
+declare -A DB_FELD=([DB-Host]=DB_HOST [DB-Port]=DB_PORT [Datenbank]=DB_NAME [DB-Benutzer]=DB_USER [DB-Secret]=DB_SECRET)
+db_anzeige() { # FELD
+  if [ "$1" != DB-Passwort ]; then local v="${DB_FELD[$1]}"; printf '%s' "${!v}"
+  elif [ "$DB_DA" = 1 ]; then printf 'vorhandenes Secret bleibt'
+  elif [ -n "$DB_PW_FILE" ]; then printf 'aus Datei'
+  elif [ -n "$DB_PW" ]; then printf 'gesetzt'
+  else printf 'fehlt'; fi
+}
+db_passwort_aendern() { # Abbrechen behält den bisherigen Stand
+  if [ "$DB_DA" = 1 ]; then ui_msg "DB-Passwort" "Das Secret $DB_SECRET gibt es schon; es bleibt unverändert."; return 0; fi
+  while ui_password "Übersicht · DB-Passwort" "Passwort des DB-Benutzers $DB_USER"; do
+    if [ -n "$UI_OUT" ]; then DB_PW="$UI_OUT" DB_PW_FILE=""; return 0; fi
+    ui_msg "Pflichtangabe" "Das Passwort darf nicht leer sein."
+  done
+}
+db_aendern() { # FELD
+  [ "$1" != DB-Passwort ] || { db_passwort_aendern; return 0; }
+  local var="${DB_FELD[$1]}"
+  while ui_input "Übersicht · $1" "${DB_FRAGE[$var]}" "${!var}"; do
+    if ! db_ok "$var" "$UI_OUT"; then ui_msg "Ungültige Eingabe" "$V_ERR"; continue; fi
+    printf -v "$var" '%s' "$UI_OUT"
+    if [ "$var" = DB_SECRET ]; then
+      db_secret_stand >/dev/null
+      if [ "$DB_DA" = 1 ]; then [ -n "$DB_PW_FILE" ] || DB_PW="" # ein getipptes Passwort gehört nicht zu diesem Secret
+      elif [ -z "$DB_PW" ]; then db_passwort_aendern; fi
+    fi
+    return 0
+  done
+}
+trockenlauf_optionen() { # Aufruf von eben, die Angaben der Übersicht gelten (spätere Option gewinnt)
+  TL=("$SETUP_DIR/setup.sh" ${AUFRUF[@]+"${AUFRUF[@]}"} --public-url "${WERT[NEWSLETTER_PUBLIC_URL]}" --db-host "$DB_HOST"
+      --db-port "$DB_PORT" --db-name "$DB_NAME" --db-user "$DB_USER" --db-password-secret "$DB_SECRET")
+  [ -z "$ADMIN_EMAIL" ] || TL+=(--admin-email "$ADMIN_EMAIL" --admin-name "$ADMIN_NAME")
+  if [ "$DB_DA" = 0 ] && [ -z "$DB_PW_FILE" ]; then # der Trockenlauf meldet sich nirgends an: Platzhalter statt Passwort
+    echo platzhalter >"$TMPD/trockenlauf"; TL+=(--db-password-file "$TMPD/trockenlauf")
+  fi
+}
+# Verbindungsprüfung (wie Todolino), vor dem Anlegen. Rückgabe 1 = zurück zur Übersicht (nur im Dialog).
+PRUEFEN=""
+db_pruefung() {
+  step "Verbindungsprüfung"
+  if [ "$SKIP_CHECKS" = 1 ] || [ "$DRY" = 1 ]; then
+    echo "    übersprungen ($([ "$DRY" = 1 ] && echo Trockenlauf || echo --skip-checks))."
+    return 0
+  fi
+  if [ -z "$PRUEFEN" ]; then # nur einmal fragen, nach einer Korrektur wird gleich wieder geprüft
+    PRUEFEN=1
+    [ "$YES" = 1 ] || ui_yesno Verbindungsprüfung "Datenbank jetzt auf Erreichbarkeit prüfen?" --defaultyes || PRUEFEN=0
+  fi
+  [ "$PRUEFEN" = 1 ] || return 0
+  if [ -z "$DB_PW" ]; then
+    echo "    Datenbank: Passwort liegt nur im vorhandenen Secret vor, Anmeldetest übersprungen."
+    return 0
+  fi
+  echo "    Datenbank: mariadb:12.3 Wegwerf-Container, 'select 1' gegen ${DB_HOST}:${DB_PORT}/${DB_NAME} ..."
+  local meldung grund
+  if meldung="$(MYSQL_PWD="$DB_PW" docker run --rm -e MYSQL_PWD mariadb:12.3 \
+      mariadb -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -N -e 'select 1' "$DB_NAME" 2>&1 >/dev/null)"; then
+    echo "    Datenbank erreichbar, Anmeldung erfolgreich."
+    return 0
+  fi
+  grund="$(printf '%s\n' "$meldung" | grep -m1 '^ERROR' || printf '%s\n' "$meldung" | tail -1)"
+  warn "Datenbank nicht erreichbar oder Anmeldung fehlgeschlagen (Host, Port, Benutzer, Passwort, Datenbank, Firewall)."
+  [ -z "$grund" ] || warn "$grund"
+  [ "$YES" = 0 ] || fail "Verbindungsprüfung fehlgeschlagen, nichts angelegt (mit --skip-checks überspringbar)"
+  ui_mode
+  if [ "$UI_MODE" != tui ]; then
+    ui_yesno Verbindungsprüfung "Trotzdem fortfahren?" --defaultno || fail "abgebrochen, nichts angelegt"
+    return 0
+  fi
+  local ursache="Die Anmeldung an der Datenbank ist fehlgeschlagen."
+  case "$grund" in
+    "ERROR 1045"*) ursache+=" Benutzer oder DB-Passwort werden abgelehnt." ;;
+    "ERROR 1044"*) ursache+=" Der Benutzer darf nicht auf diese Datenbank zugreifen." ;;
+    "ERROR 1049"*) ursache+=" Diese Datenbank gibt es auf dem Server nicht." ;;
+    "ERROR 200"[235]*) ursache+=" Der Server ist nicht erreichbar." ;;
+  esac
+  local text="$ursache"$'\n\n'"Meldung: ${grund:-keine}"$'\n\n'"Prüfen Sie DB-Host, DB-Port, Datenbank, DB-Benutzer, DB-Passwort und die Firewall. Noch ist nichts angelegt."
+  ui_hoehe "$text" 10
+  wt --title "Datenbankprüfung fehlgeschlagen" --ok-button Wählen --cancel-button Abbrechen --default-item Ändern \
+    --menu "$text" "$UI_HE" "$UI_W" 2 Ändern "Angaben korrigieren, dann neu prüfen" Trotzdem "Ohne erfolgreiche Prüfung anlegen" ||
+    abbruch
+  [ "$UI_OUT" = Trotzdem ]
+}
+while :; do
+  if [ "$YES" = 0 ]; then
+    einr_uebersicht Adresse DB-Host DB-Port Datenbank DB-Benutzer DB-Secret DB-Passwort Zugang
+    if [ "$DB_DA" = 0 ] && [ -z "$DB_PW" ]; then ui_msg "Pflichtangabe" "Das Passwort des DB-Benutzers fehlt."; continue; fi
+  fi
+  ! db_pruefung || break
+done
 # Website-Anbindung (PHP-Bibliothek): Schlüssel und Turnstile-Geheimnis nur zusammen; ohne beide aus.
 [ -n "$TS_FILE" ] || [ -z "$WEB_KEY_FILE" ] || fail "--website-key-file braucht auch --turnstile-secret-file (Turnstile der Website)"
 [ -n "$WEB_KEY_FILE" ] || [ -z "$TS_FILE" ] || fail "--turnstile-secret-file braucht auch --website-key-file"
@@ -218,29 +316,6 @@ if [ -n "${ANLEGEN[$ENC_SECRET]+x}" ] && [ -z "$ENC_KEY" ] && [ "$DRY" = 0 ]; th
   ENC_KEY="$(openssl rand -base64 32)"
 fi
 
-# ---------------------------------------------------------------- Verbindungsprüfung (wie Todolino), vor dem Anlegen
-step "Verbindungsprüfung"
-run_checks=1
-if [ "$SKIP_CHECKS" = 1 ] || [ "$DRY" = 1 ]; then
-  echo "    übersprungen ($([ "$DRY" = 1 ] && echo Trockenlauf || echo --skip-checks))."
-  run_checks=0
-elif [ "$YES" = 0 ] && ! ui_yesno Verbindungsprüfung "Datenbank jetzt auf Erreichbarkeit prüfen?" --defaultyes; then
-  run_checks=0
-fi
-if [ "$run_checks" = 1 ] && [ -z "$DB_PW" ]; then
-  echo "    Datenbank: Passwort liegt nur im vorhandenen Secret vor, Anmeldetest übersprungen."
-elif [ "$run_checks" = 1 ]; then
-  echo "    Datenbank: mariadb:12.3 Wegwerf-Container, 'select 1' gegen ${DB_HOST}:${DB_PORT}/${DB_NAME} ..."
-  if MYSQL_PWD="$DB_PW" docker run --rm -e MYSQL_PWD mariadb:12.3 \
-      mariadb -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -N -e 'select 1' "$DB_NAME" >/dev/null 2>&1; then
-    echo "    Datenbank erreichbar, Anmeldung erfolgreich."
-  else
-    warn "Datenbank nicht erreichbar oder Anmeldung fehlgeschlagen (Host, Port, Benutzer, Passwort, Datenbank, Firewall)."
-    [ "$YES" = 0 ] || fail "Verbindungsprüfung fehlgeschlagen, nichts angelegt (mit --skip-checks überspringbar)"
-    ui_yesno Verbindungsprüfung "Trotzdem fortfahren?" --defaultno || fail "abgebrochen, nichts angelegt"
-  fi
-fi
-
 # ---------------------------------------------------------------- Übersicht
 step "Erstinstallation Stack $STACK_NAME in $ROOT"
 echo "    .env:        $ZIEL (Modus 0600)"
@@ -274,8 +349,8 @@ if [ "$DRY" = 1 ]; then
 fi
 
 if [ "$YES" = 0 ]; then
-  if [ "$NO_DEPLOY" = 1 ]; then ui_yesno Anlegen ".env und Secrets jetzt anlegen?" || fail "abgebrochen"
-  else ui_yesno Anlegen ".env und Secrets anlegen und gleich ausrollen (update.sh)?" || fail "abgebrochen"; fi
+  if [ "$NO_DEPLOY" = 1 ]; then ui_yesno Anlegen ".env und Secrets jetzt anlegen?" || abbruch
+  else ui_yesno Anlegen ".env und Secrets anlegen und gleich ausrollen (update.sh)?" || abbruch; fi
 fi
 
 # ---------------------------------------------------------------- Anlegen

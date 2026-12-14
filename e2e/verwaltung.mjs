@@ -213,6 +213,9 @@ await ohneKontaktLinks(p);
 // Sitzungs-Cookie ist HttpOnly und SameSite=Strict.
 const keks = (await p.context().cookies()).find((c) => c.name === 'nl_verwaltung');
 assert.ok(keks?.httpOnly && keks.sameSite === 'Strict', JSON.stringify(keks));
+// Mit Ablaufzeit (kein reines Sitzungs-Cookie): übersteht das Schließen des Browsers, höchstens 24 Stunden.
+const bis = keks.expires - Date.now() / 1000;
+assert.ok(bis > 24 * 3600 - 300 && bis <= 24 * 3600, `Cookie läuft in ${Math.round(bis)} s ab: ${JSON.stringify(keks)}`);
 
 // ---------------------------------------------------------------- Konto: mehrere Passkeys, der letzte bleibt
 // Das Konto steht unten in der Navigation unter dem eigenen Namen.
