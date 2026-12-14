@@ -4,7 +4,7 @@
 import { chromium } from './node_modules/playwright/index.mjs';
 import { mailJa } from './mail-ja.mjs';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -57,7 +57,7 @@ await erste.close();
 // (platz-ein, platz-puls) angehalten und in festen Schritten von 1/15 s durchgeschaltet; jedes Bild ist ein verlustfreier
 // Screenshot. Zum Schluss wird die Antwort freigegeben und der fertige Inhalt als letztes Bild gezeigt.
 const BILDER_PRO_SEKUNDE = 15;
-const DAUER = 4.8; // zwei Pulse (je 2,4 s)
+const DAUER = Number(process.env.DAUER ?? 4.8); // Standard: zwei Pulse (je 2,4 s)
 const geraete = {
   rechner: { viewport: { width: 1100, height: 680 }, modus: 'light', dunkel: 'hell', mobil: false },
   handy: { viewport: { width: 390, height: 720 }, modus: 'dark', dunkel: 'dunkel', mobil: true },
@@ -129,10 +129,29 @@ for (const [gname, g] of Object.entries(geraete)) {
       await p.screenshot({ path: datei, animations: 'allow' });
       dateien.push(datei);
     }
+    // Das Einblenden des Inhalts (`inhalt-ein`) halten wir beim Eintreffen an, damit es als Einzelbild zu sehen ist.
+    await p.evaluate(() => {
+      window.__ein = [];
+      new MutationObserver(() => {
+        for (const an of document.getAnimations())
+          if (an.animationName === 'inhalt-ein' && !window.__ein.includes(an)) { an.pause(); an.currentTime = 0; window.__ein.push(an); }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
     frei();
     await p.unroute(a.api, halten);
     await p.getByTestId('platzhalter').first().waitFor({ state: 'detached' });
     if (a.name === 'vorschau') await p.frameLocator('iframe').getByRole('heading', { name: 'Einladung zum Sommerfest' }).waitFor();
+    // Halb und ganz eingeblendet (nur, wenn es das Einblenden gibt: ältere Stände haben es nicht).
+    const einBilder = [];
+    if (await p.evaluate(() => window.__ein.length > 0)) {
+      for (const ms of [0, 100]) {
+        await p.evaluate((t) => window.__ein.forEach((an) => (an.currentTime = t)), ms);
+        const d = join(dir, `ein${ms}.png`);
+        await p.screenshot({ path: d, animations: 'allow' });
+        einBilder.push(d);
+      }
+      await p.evaluate(() => window.__ein.forEach((an) => an.finish()));
+    }
     await warte(500);
     if (a.name === 'vorschau') await zurVorschau();
     await warte(100);
@@ -140,8 +159,10 @@ for (const [gname, g] of Object.entries(geraete)) {
     await p.screenshot({ path: fertig });
     await ctx.close();
 
+    // FRAMES: die Einzelbilder zusätzlich behalten (für den Vergleich vorher/nachher, scripts/bewegtbilder-vergleich.mjs).
+    if (process.env.FRAMES) cpSync(dir, join(process.env.FRAMES, `${a.name}-${gname}-${g.dunkel}`), { recursive: true });
     const ziel = join(OUT, `laden-${a.name}-${gname}-${g.dunkel}.webp`);
-    execFileSync('img2webp', ['-loop', '0', '-lossless', '-d', String(Math.round(1000 / BILDER_PRO_SEKUNDE)), ...dateien, '-d', '1800', fertig, '-o', ziel]);
+    execFileSync('img2webp', ['-loop', '0', '-lossless', '-d', String(Math.round(1000 / BILDER_PRO_SEKUNDE)), ...dateien, '-d', '100', ...einBilder, '-d', '1800', fertig, '-o', ziel]);
     console.log(`  ${ziel}`);
   }
 }

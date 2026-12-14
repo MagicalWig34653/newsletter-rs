@@ -793,7 +793,8 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Grund:** Der Sprung kam vom Layout (8 statt 25 Tabellenzeilen, 1 statt 2 Spalten, Umbrüche am Handy), nicht von
   der Animation; deshalb zuerst die Maße, das Einblenden mildert nur den harten Wechsel. Ein Test misst je Hauptansicht
   am Rechner (1280 px) und am Handy (390 px) die Lage zusammengehöriger Bausteine (Oberkante und Unterkante, im sichtbaren
-  Fenster) im Platzhalter und im Inhalt und verlangt höchstens 6 px Unterschied (`e2e/laden-sprung.mjs`). Die Höhe
+  Fenster) im Platzhalter und im Inhalt und verlangt höchstens 6 px Unterschied (`e2e/laden-sprung.mjs`); in der CI
+  28 px, weil die dortigen Schriften breiter sind und ein Satz dann eine Zeile mehr umbricht. Die Höhe
   datenabhängiger Teile (Anzahl Zeilen, Länge von Texten) kann nur geschätzt werden, daher die Grenze und die
   Beschränkung auf den sichtbaren Bereich.
 - **Entscheidung:** Personen und Gruppen zeigen den Platzhalter in zwei Spalten (`spalten="md"` bzw. `"lg"`, wie die
