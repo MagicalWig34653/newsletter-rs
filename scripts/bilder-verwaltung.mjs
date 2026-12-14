@@ -286,6 +286,11 @@ const geh = async (p, pfad, titel) => {
   await p.goto(`${BASE}/verwaltung${pfad === '/' ? '' : pfad}`);
   await h1(p, titel);
 };
+/** Unter 1280 px (Handy) liegt die Vorschau hinter dem Umschalter oben; auf dem Rechner steht sie schon daneben. */
+const vorschauZeigen = async (p) => {
+  const knopf = p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau', exact: true });
+  if (await knopf.isVisible()) await knopf.click();
+};
 
 for (const modus of Object.keys(modi)) {
   for (const geraet of Object.keys(geraete)) {
@@ -340,12 +345,13 @@ for (const modus of Object.keys(modi)) {
       ['uebersicht', '/', 'Übersicht'],
       ['empfaenger', '/empfaenger', 'Empfänger'],
       ['empfaenger-einzeln', `/empfaenger/${anna}`, 'anna.beispiel@example.test'],
-      ['versaende', '/versaende', 'Versände'],
-      ['versand-neu', '/versaende/neu', 'Neuer Entwurf'],
-      ['versand-entwurf', `/versaende/${v2.id}`, 'Sprechzeiten ab Januar'],
-      ['versand-laeuft', `/versaende/${v3.id}`, 'Grippeimpfung ab sofort'],
-      ['versand-angehalten', `/versaende/${v4.id}`, 'Urlaub im Februar'],
-      ['versand-bericht', `/versaende/${v1.id}`, 'Neuigkeiten im Dezember'],
+      ['entwuerfe', '/drafts', 'Entwürfe'],
+      ['versaende', '/campaigns', 'Versände'],
+      ['versand-neu', '/drafts/neu', 'Neuer Entwurf'],
+      ['versand-entwurf', `/drafts/${v2.id}`, 'Sprechzeiten ab Januar'],
+      ['versand-laeuft', `/campaigns/${v3.id}`, 'Grippeimpfung ab sofort'],
+      ['versand-angehalten', `/campaigns/${v4.id}`, 'Urlaub im Februar'],
+      ['versand-bericht', `/campaigns/${v1.id}`, 'Neuigkeiten im Dezember'],
       ['import', '/import', 'Import'],
       ['personen', '/personen', 'Personen & Rechte'],
       ['gruppen', '/personen/gruppen', 'Personen & Rechte'],
@@ -405,7 +411,8 @@ for (const modus of Object.keys(modi)) {
 
     // HTML-Vorschau: Handy-Breite, Rechner-Breite, Text und ein Entwurf ohne HTML-Fassung.
     const vorschauBereich = ['[aria-labelledby=vorschau-titel]'];
-    await geh(p, `/versaende/${vSommer.id}`, 'Einladung zum Sommerfest');
+    await geh(p, `/drafts/${vSommer.id}`, 'Einladung zum Sommerfest');
+    await vorschauZeigen(p);
     const vor = p.getByRole('region', { name: 'Vorschau' });
     await vor.locator('iframe').waitFor();
     await vor.locator('iframe').contentFrame().getByRole('heading', { name: 'Einladung zum Sommerfest' }).waitFor();
@@ -416,13 +423,15 @@ for (const modus of Object.keys(modi)) {
     await vor.getByRole('button', { name: 'Text', exact: true }).click();
     await vor.getByText('Newsletter abbestellen:').waitFor();
     await bild(p, 'vorschau-text', modus, geraet, true, vorschauBereich);
-    await geh(p, `/versaende/${v2.id}`, 'Sprechzeiten ab Januar');
+    await geh(p, `/drafts/${v2.id}`, 'Sprechzeiten ab Januar');
+    await vorschauZeigen(p);
     await vor.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
     await bild(p, 'vorschau-ohne-html', modus, geraet, true, vorschauBereich);
     // Nach einem Wechsel des Mailservers zeigt die Vorschau gleich den neuen Absender (Von und Fußzeile).
     sql("INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse) VALUES ('Verein', 'mail.example.test', 587, 'required', 'Verein am Beispielweg', 'verein@example.test')");
-    await geh(p, `/versaende/${vSommer.id}`, 'Einladung zum Sommerfest');
+    await geh(p, `/drafts/${vSommer.id}`, 'Einladung zum Sommerfest');
     await p.getByLabel('Versenden über').selectOption({ label: 'Verein' });
+    await vorschauZeigen(p);
     await vor.getByText('Verein am Beispielweg <verein@example.test>').waitFor();
     await vor.locator('iframe').contentFrame().getByText('Newsletter von Verein am Beispielweg').waitFor();
     await bild(p, 'vorschau-mailserver', modus, geraet, true, vorschauBereich);
@@ -433,20 +442,22 @@ for (const modus of Object.keys(modi)) {
     const festgehalten = new Promise((ok) => (loslassen = ok));
     const halte = async (r) => { await festgehalten; await r.continue().catch(() => {}); };
     await p.route('**/verwaltung/api/versaende/vorschau', halte);
-    await geh(p, `/versaende/${vSommer.id}`, 'Einladung zum Sommerfest');
+    await geh(p, `/drafts/${vSommer.id}`, 'Einladung zum Sommerfest');
+    await vorschauZeigen(p);
     await vor.getByText('Vorschau wird geladen …').waitFor();
     await bild(p, 'vorschau-laedt', modus, geraet, true, vorschauBereich, false);
     loslassen();
     await p.unroute('**/verwaltung/api/versaende/vorschau', halte);
     const kaputt = (r) => r.abort();
     await p.route('**/verwaltung/api/versaende/vorschau', kaputt);
-    await geh(p, `/versaende/${vSommer.id}`, 'Einladung zum Sommerfest');
+    await geh(p, `/drafts/${vSommer.id}`, 'Einladung zum Sommerfest');
+    await vorschauZeigen(p);
     await vor.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
     await bild(p, 'vorschau-fehler', modus, geraet, true, vorschauBereich);
     await p.unroute('**/verwaltung/api/versaende/vorschau', kaputt);
 
     // Hauptablauf: nach der Test-Mail (Meldung, Code-Feld frei), dann ein falscher Code.
-    await geh(p, `/versaende/${v2.id}`, 'Sprechzeiten ab Januar');
+    await geh(p, `/drafts/${v2.id}`, 'Sprechzeiten ab Januar');
     // Rückfrage vor der Test-Mail: zeigen, nichts senden, dann mit „Ja“ weiter.
     mailFrage.zeigen = true;
     await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
@@ -632,7 +643,7 @@ for (const modus of Object.keys(modi)) {
     const pp = await kontext(modus, geraet, zustandPaula);
     await geh(pp, '/', 'Übersicht');
     await bild(pp, 'adresspflege-uebersicht', modus, geraet);
-    await geh(pp, '/versaende', 'Nicht freigegeben');
+    await geh(pp, '/campaigns', 'Nicht freigegeben');
     await bild(pp, 'nicht-freigegeben', modus, geraet);
     // Neue Anmelde-Adresse: Mail anfordern, Link öffnen (nicht bestätigen, Paula bleibt wie sie ist).
     const neueAdresse = `paula.${modus}.${geraet}@example.test`;
@@ -666,7 +677,7 @@ for (const modus of Object.keys(modi)) {
     const betreff = 'Praxis am 2. Januar geschlossen';
     const v = await post('versaende', { betreff, text: 'Guten Tag,\n\nam 2. Januar bleibt die Praxis geschlossen.\n\nFreundliche Grüße\nIhre Beispielpraxis' });
     const p = await kontext(modus, geraet, zustand);
-    await geh(p, `/versaende/${v.id}`, betreff);
+    await geh(p, `/drafts/${v.id}`, betreff);
     const alt = await bekannte(CHEF, betreff);
     await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
     await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();

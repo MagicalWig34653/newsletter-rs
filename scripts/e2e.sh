@@ -33,12 +33,18 @@ else
   SQL_CONTAINER=$(docker ps -q --filter ancestor=mariadb:11 | head -1)
 fi
 
+# E2E_NUR_ENTWUERFE=1: nur das Browser-Skript zu Entwürfen und Versänden (für die Arbeit daran).
+if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
 cargo test --features e2e --test e2e -- --test-threads=2
+else
+cargo build --features e2e
+fi
 
 echo "Browser-E2E-Tests …"
 playwright_bereit
+if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
 # Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was konfiguriert ist. Eigene Datenbank, denn die
 # Werte der Umgebung gehen beim ersten Start einmal in die Datenbank (danach gilt die Verwaltung).
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXTE:-browser_texte}"
@@ -59,4 +65,14 @@ VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --e
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$VERWALTER_LINK \
   DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB:-browser} node "$ROOT/e2e/verwaltung.mjs" ||
   { cat "$TMP/app.log"; exit 1; }
+fi
+
+echo "Browser-E2E zu Entwürfen und Versänden …"
+# Eigene Instanz mit leerer Datenbank: die Listen beginnen leer.
+if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ENTWUERFE:-browser_entwuerfe}"
+app_start "$ROOT/target/debug/newsletter" "$TMP/entwuerfe.log"
+ENTWUERFE_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$ENTWUERFE_LINK node "$ROOT/e2e/entwuerfe.mjs" ||
+  { cat "$TMP/entwuerfe.log"; exit 1; }
 echo "E2E grün."

@@ -878,6 +878,30 @@ Löst die Lösung mit Vorliebe und Wächter aus PR 55 ab (der Eintrag zum Teil �
   Gesamtgrenze von 2000 entfällt). Ändert den Teil „im Speicher“ des Vorschau-Eintrags.
 - **Grund:** Der Rahmen holt das Dokument bei mehreren Repliken sonst oft bei der falschen (404).
 
+## 2026-12-14 – Entwürfe und Versände getrennt, Vorschau neben dem Text (Karten 62A33B41, B272715C)
+
+- **Entscheidung:** Zwei Bereiche statt einer Liste. „Entwürfe“ (`/drafts`) zeigt alles vor der Freigabe und ist der
+  einzige Ort mit „Neuer Entwurf“. „Versände“ (`/campaigns`) zeigt nur Freigegebenes (läuft, angehalten, fertig), neueste
+  zuerst, mit Betreff, Zeitpunkt, Zustand, Empfängern, zugestellt und gescheitert; ein Klick öffnet den Bericht.
+  Begriffe: **Entwurf** = vor der Freigabe, **Versand** = ab der Freigabe.
+- **Entscheidung:** Neue Frontend-Pfade englisch (passend zur geplanten Umstellung der übrigen Pfade). Der alte Pfad
+  `/versaende[/<id>]` bleibt als Weiterleitung (Entwurf → `/drafts/<id>`, sonst `/campaigns/<id>`). Ein Entwurf unter
+  `/campaigns/<id>` und ein Freigegebener unter `/drafts/<id>` leiten zum richtigen Bereich um. Die API-Pfade
+  (`/verwaltung/api/versaende`) bleiben unverändert.
+- **Entscheidung:** Nach der Freigabe landet die Person unter Versände (Bericht des Versands) mit einer einmaligen
+  Rückmeldung. Rechte wie bisher: beide Bereiche `versand.lesen`, Bearbeiten `versand.bearbeiten`, Freigeben und
+  Anhalten `versand.freigeben`.
+- **Entscheidung:** Ab 1280 px steht die Vorschau rechts neben dem Text und bleibt beim Scrollen im Bild (`sticky`).
+  Darunter (Handy, schmale Fenster) wechselt ein Umschalter oben zwischen „Schreiben“ bzw. „Bericht“ und „Vorschau“;
+  das gilt auch beim neuen Entwurf und beim Ansehen eines fertigen Versands. Beide Teile bleiben eingehängt, nichts geht
+  beim Umschalten verloren.
+- **Grund:** Auf der Handyseite lag die Vorschau weit unten und war kaum zu finden; Entwurf und Versand in einer Liste
+  vermischten Schreiben und Beobachten.
+- **Nachtrag (Abnahme f-eb74a40a):** Nach der Freigabe ersetzt die Weiterleitung zum Versand den Verlaufseintrag des Entwurfs
+  (`replace` statt `push`): Ein Schritt zurück führt zur Liste, nicht auf einen Entwurf, der sofort wieder zum Versand
+  weiterleitet. Die Vorschau ist bei 1280×800 so hoch, dass sie neben dem Text komplett im Bild steht (Rahmen der Mail
+  `100vh − 25rem`, mindestens 20rem), ohne eigenes Scrollen. Die Überschrift im Bericht nennt den Abschluss „beendet“
+  statt zum zweiten Mal „fertig“.
 
 ## 2026-12-14 – Icon: vier Entwürfe, Einbau erst nach Linos Wahl (Karte 385C011C)
 

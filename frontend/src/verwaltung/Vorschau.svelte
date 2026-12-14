@@ -98,14 +98,14 @@
           src={v.url}
           sandbox=""
           referrerpolicy="no-referrer"
-          class="mx-auto block h-[56rem] border-0 bg-white"
+          class="mx-auto block h-[56rem] border-0 bg-white xl:h-[max(20rem,calc(100vh-25rem))]"
           style:width={breite === 'handy' ? '390px' : '720px'}
           style:max-width={breite === 'handy' ? '100%' : 'none'}
           bind:clientWidth={rahmenBreite}
         ></iframe>
       </div>
     {:else}
-      <pre class="m-0 max-h-[34rem] overflow-auto rounded-lg border bg-background p-4 font-sans text-sm whitespace-pre-wrap break-words">{v.text}</pre>
+      <pre class="m-0 max-h-[34rem] overflow-auto xl:max-h-[max(20rem,calc(100vh-25rem))] rounded-lg border bg-background p-4 font-sans text-sm whitespace-pre-wrap break-words">{v.text}</pre>
     {/if}
     </div>
   {/if}
