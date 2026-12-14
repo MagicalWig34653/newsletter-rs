@@ -1,4 +1,4 @@
-import { BookUser, Building2, House, Mail, Server, ServerCog, Settings, Upload, UsersRound } from '@lucide/svelte';
+import { BookUser, Building2, House, PencilLine, Send, Server, ServerCog, Settings, Upload, UsersRound } from '@lucide/svelte';
 
 export type Bereich = {
   id: string;
@@ -14,7 +14,8 @@ export type Bereich = {
 export const BEREICHE: Bereich[] = [
   { id: 'uebersicht', pfad: '/', titel: 'Übersicht', beschreibung: 'Zahlen und Warnungen auf einen Blick', gruppe: 'Newsletter', recht: 'kontakte.lesen', icon: House },
   { id: 'empfaenger', pfad: '/empfaenger', titel: 'Empfänger', beschreibung: 'Wer den Newsletter bekommt und wer nicht', gruppe: 'Newsletter', recht: 'kontakte.lesen', icon: BookUser },
-  { id: 'versaende', pfad: '/versaende', titel: 'Versände', beschreibung: 'Entwürfe, Freigabe und Berichte', gruppe: 'Newsletter', recht: 'versand.lesen', icon: Mail },
+  { id: 'entwuerfe', pfad: '/drafts', titel: 'Entwürfe', beschreibung: 'Schreiben, Vorschau, Test-Mail und Freigabe', gruppe: 'Newsletter', recht: 'versand.lesen', icon: PencilLine },
+  { id: 'versaende', pfad: '/campaigns', titel: 'Versände', beschreibung: 'Was verschickt wurde: Stand und Berichte', gruppe: 'Newsletter', recht: 'versand.lesen', icon: Send },
   { id: 'import', pfad: '/import', titel: 'Import', beschreibung: 'Adressen aus Mailchimp übernehmen', gruppe: 'Newsletter', recht: 'import.ausfuehren', icon: Upload },
   { id: 'personen', pfad: '/personen', titel: 'Personen & Rechte', beschreibung: 'Benutzer, Gruppen und Protokoll', gruppe: 'Verwaltung', recht: 'benutzer.verwalten', icon: UsersRound },
   { id: 'mailserver', pfad: '/mailserver', titel: 'Mailserver', beschreibung: 'Postausgang und Absender', gruppe: 'Verwaltung', recht: 'mailserver.verwalten', icon: Server },
@@ -23,8 +24,12 @@ export const BEREICHE: Bereich[] = [
   { id: 'einstellungen', pfad: '/einstellungen', titel: 'Einstellungen', beschreibung: 'Anmeldeseite und Versand', gruppe: 'Verwaltung', recht: 'einstellungen.lesen', icon: Settings },
 ];
 
+/** Alte Adresse der gemeinsamen Seite „Versände“ (vor der Trennung in Entwürfe und Versände): bleibt gültig. */
+export const ALTER_VERSAND_PFAD = '/versaende';
+
 export function bereichZu(teil: string): Bereich | undefined {
   if (teil === '/') return BEREICHE[0];
+  if (teil === ALTER_VERSAND_PFAD || teil.startsWith(`${ALTER_VERSAND_PFAD}/`)) return BEREICHE.find((b) => b.id === 'versaende');
   return BEREICHE.find((b) => b.pfad !== '/' && (teil === b.pfad || teil.startsWith(`${b.pfad}/`)));
 }
 

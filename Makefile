@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung bilder-mailserver bilder-mandanten konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung bilder-entwuerfe bilder-mailserver bilder-mandanten konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -42,6 +42,10 @@ bilder: frontend
 # Verwalter-Oberfläche: alle Seiten hell/dunkel, Desktop/Handy nach docs/bilder/verwaltung/.
 bilder-verwaltung: frontend
 	scripts/bilder-verwaltung.sh
+
+# Entwürfe und Versände: leere Listen, Listen, Vorschau neben dem Text bzw. hinter dem Umschalter, Bericht (1280/390 px).
+bilder-entwuerfe: frontend
+	scripts/bilder-entwuerfe.sh
 
 # Mailserver-Seite: leer, Liste, Bearbeiten, Test-Mail ok/Fehler, ohne Recht, Wahl im Newsletter (1280/390 px).
 bilder-mandanten: frontend

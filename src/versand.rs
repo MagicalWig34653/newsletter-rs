@@ -366,6 +366,36 @@ impl Store {
         )
     }
 
+    /// Zahlen je Versand für die Liste: (Empfänger, zugestellt, gescheitert), ohne Bericht je Versand.
+    pub async fn zaehlung(
+        &self,
+        ids: &[u64],
+    ) -> Result<std::collections::HashMap<u64, (u64, u64, u64)>, StoreError> {
+        let mut zahlen = std::collections::HashMap::new();
+        if ids.is_empty() {
+            return Ok(zahlen);
+        }
+        let liste = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+        // nl-frei: Versand-Ebene: die IDs kommen aus `list_campaigns` und liegen damit schon im Umfang der Person
+        let rows: Vec<(u64, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT campaign_id, status, COUNT(*) FROM deliveries WHERE campaign_id IN ({liste}) \
+             GROUP BY campaign_id, status"
+        )))
+        .fetch_all(self.pool())
+        .await?;
+        for (id, status, n) in rows {
+            let z = zahlen.entry(id).or_insert((0, 0, 0));
+            let n = n as u64;
+            z.0 += n;
+            match status.as_str() {
+                "sent" => z.1 += n,
+                "failed" => z.2 += n,
+                _ => {}
+            }
+        }
+        Ok(zahlen)
+    }
+
     /// Hält den Versand an (nur freigegebene oder laufende Newsletter).
     pub async fn pause_campaign(&self, id: u64) -> Result<(), StoreError> {
         self.set_status(id, "paused", &["approved", "sending"])

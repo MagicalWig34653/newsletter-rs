@@ -52,6 +52,8 @@ class Zustand {
   sitzung = $state<Sitzung | null>(null);
   geladen = $state(false);
   hinweis = $state<string | null>(null);
+  /** Rückmeldung, die erst die nächste Seite zeigt (z. B. „Freigegeben“ nach dem Wechsel zu den Versänden); wird dort abgeholt. */
+  meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   pfad = $state(location.pathname);
   suche = $state(location.search);
   /** Name der geöffneten Einzelansicht (Betreff, Adresse) für den Pfad in der Kopfleiste. */

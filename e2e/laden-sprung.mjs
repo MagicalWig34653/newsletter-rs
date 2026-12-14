@@ -149,10 +149,15 @@ export const ansichten = ({ versandNr }) => [
   })),
   {
     name: 'Mail-Vorschau',
-    pfad: `/versaende/${versandNr}`,
+    pfad: `/drafts/${versandNr}`,
     api: /\/verwaltung\/api\/versaende\/vorschau(\?|$)/,
     platz: `${P}[data-form="vorschau"]`,
-    scroll: '#vorschau-titel', // die Vorschau liegt unter dem Formular: so scrollen, dass man sie sieht
+    // Unter 1280 px liegt die Vorschau hinter dem Umschalter „Schreiben | Vorschau“: erst dorthin wechseln.
+    oeffnen: async (p) => {
+      if (p.viewportSize().width < 1280) await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau' }).click();
+    },
+    // Darunter liegt die Vorschau unter dem Formular (so scrollen, dass man sie sieht); ab 1280 px steht sie daneben und klebt.
+    scroll: (breite) => (breite < 1280 ? '#vorschau-titel' : null),
     fertig: (p) => p.frameLocator('iframe[title^="Vorschau der Mail"]').locator('body').waitFor(),
     anker: () => [
       ['Kopfzeile der Vorschau (Titel, Reiter)', '#vorschau-titel >> xpath=..', '#vorschau-titel >> xpath=..'],
@@ -180,7 +185,10 @@ export async function messen(p, BASE, a, breit) {
   };
   const hoehe = p.viewportSize().height;
   const hinscrollen = () =>
-    p.evaluate((sel) => (sel ? document.querySelector(sel)?.scrollIntoView({ block: 'start' }) : window.scrollTo(0, 0)), a.scroll ?? null);
+    p.evaluate(
+      (sel) => (sel ? document.querySelector(sel)?.scrollIntoView({ block: 'start' }) : window.scrollTo(0, 0)),
+      (typeof a.scroll === 'function' ? a.scroll(p.viewportSize().width) : a.scroll) ?? null,
+    );
   let frei;
   const tor = new Promise((ok) => (frei = ok));
   const halten = async (r) => {
@@ -200,6 +208,7 @@ export async function messen(p, BASE, a, breit) {
   let vorher;
   try {
     await p.goto(`${BASE}/verwaltung${a.pfad}`);
+    await (a.oeffnen?.(p) ?? Promise.resolve());
     await p.locator(a.platz).first().waitFor();
     await hinscrollen();
     await p.waitForTimeout(500); // Einfliegen (0,3 s) ist vorbei

@@ -49,7 +49,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT ZIPS=$TMP/zips VERWALTER_LINK=$
 # Prüfliste: jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein.
 SEITEN="anmelden anmelden-fehlgeschlagen anmelden-gesperrt bestaetigen bestaetigen-abgebrochen
   konto-name konto-adresse-gesendet anmeldeadresse-bestaetigen kein-passkey einrichten einrichten-link-ungueltig uebersicht empfaenger
-  empfaenger-einzeln versaende versand-neu versand-entwurf versand-getestet versand-code-falsch versand-laeuft
+  empfaenger-einzeln entwuerfe versaende versand-neu versand-entwurf versand-getestet versand-code-falsch versand-laeuft
   versand-angehalten versand-bericht versand-freigegeben empfaenger-leer empfaenger-seite-2 import import-leer
   import-laden import-fehler import-erfolg personen gruppen protokoll einstellungen einstellungen-fehler einstellungen-gespeichert anmeldeseite-neue-ueberschrift server konto empfaenger-hinzufuegen
   dialog-abmelden dialog-einladen dialog-gruppen dialog-sperren darstellung passkey-hinzufuegen passkey-entfernen
