@@ -62,7 +62,7 @@ projekt() { # Ordner -> Projektordner wie der Checkout von deploy
   mkdir -p "$1/deploy/swarm"
   cp "$QUELLE/.env.example" "$1/"
   local f
-  for f in lib.sh setup.sh settings.sh update.sh admin.sh healthcheck.sh stack.yaml stack.smtp-pass.yaml config-registry.tsv config-help.tsv; do
+  for f in lib.sh setup.sh settings.sh update.sh admin.sh healthcheck.sh stack.yaml stack.node.yaml stack.smtp-pass.yaml config-registry.tsv config-help.tsv; do
     cp "$QUELLE/deploy/swarm/$f" "$1/deploy/swarm/" 2>/dev/null || true
   done
   mkdir -p "$1/deploy/compose"
@@ -84,7 +84,7 @@ pruefe "jede Zeile der Tabelle hat 11 Spalten" \
   awk -F'\t' '!/^#/ && NF && NF != 11 { bad = 1 } END { exit bad }' "$P/deploy/swarm/config-registry.tsv"
 pruefe "Tabelle kennt nur Variablen der Vorlage und der Stacks (außer Geheimnisse und Zustand von update.sh)" \
   bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1/deploy/swarm/config-registry.tsv"); do
-             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = DATABASE_URL_SECRET ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
+             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = DATABASE_URL_SECRET ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
            done' _ "$P"
 
 echo "== settings.sh --set"
@@ -207,7 +207,7 @@ pruefe "--unset räumt einen alten Eintrag weg" st --env "$E" --unset NEWSLETTER
 pruefe "  Zeile auskommentiert" grep -q '^# NEWSLETTER_SIGNUP_HEADING=' "$E"
 
 echo "== Früher mitgelieferte, jetzt feste Werte in einer älteren .env"
-FEST=(NEWSLETTER_IMAGE=ghcr.io/magicalwig34653/newsletter-rs NEWSLETTER_REPLICAS=1 NEWSLETTER_CPU_LIMIT=1.0
+FEST=(NEWSLETTER_IMAGE=ghcr.io/magicalwig34653/newsletter-rs NEWSLETTER_CPU_LIMIT=1.0
   NEWSLETTER_MEMORY_LIMIT=256M NEWSLETTER_SEND_MAX_ATTEMPTS=4 NEWSLETTER_SEND_POLL_MS=5000
   NEWSLETTER_TURNSTILE_VERIFY_URL=https://challenges.cloudflare.com/turnstile/v0/siteverify RUST_LOG=info)
 neu; printf '%s\n' "${FEST[@]}" >> "$E"
@@ -223,8 +223,17 @@ for z in "${FEST[@]}"; do
   pruefe "--unset $k räumt die Zeile weg" st --env "$E" --unset "$k"
 done
 pruefe "  danach ohne Hinweis" bash -c '"$1" "$2" --env "$3" --check > "$4" 2>&1 && ! grep -q "fest" "$4"' _ "$B" "$S" "$E" "$WORK/fest.out"
-st --env "$E" --set NEWSLETTER_REPLICAS=2 > "$WORK/fest.out" 2>&1; rc=$?
+st --env "$E" --set NEWSLETTER_CPU_LIMIT=2.0 > "$WORK/fest.out" 2>&1; rc=$?
 pruefe "--set auf festen Wert: abgelehnt mit Erklärung" bash -c '[ "$1" = 2 ] && grep -q "fest" "$2"' _ "$rc" "$WORK/fest.out"
+
+echo "== Repliken und bevorzugter Node"
+neu
+pruefe "--set Repliken und Node: angenommen" st --env "$E" --set NEWSLETTER_REPLICAS=3 --set NEWSLETTER_BEVORZUGTER_NODE=knoten-2
+pruefe "  gespeichert" bash -c 'grep -qx NEWSLETTER_REPLICAS=3 "$1" && grep -qx NEWSLETTER_BEVORZUGTER_NODE=knoten-2 "$1"' _ "$E"
+for w in 0 11 zwei; do
+  pruefe "--set NEWSLETTER_REPLICAS=$w: abgelehnt" nicht st --env "$E" --set "NEWSLETTER_REPLICAS=$w"
+done
+pruefe "--set Node mit Leerzeichen: abgelehnt" nicht st --env "$E" --set "NEWSLETTER_BEVORZUGTER_NODE=a b"
 
 # ---------------------------------------------------------------- setup.sh
 echo "== setup.sh"
@@ -452,6 +461,8 @@ case "$1 ${2:-}" in
   "secret create") cat > "$STUB_DIR/secret.$3" ;;
   "service logs") printf '%s\n' "${STUB_UMSTELLUNG:-}" ;;
   "image inspect") exit 0 ;;
+  "node inspect") case "$*" in *knoten-2) echo nid2 ;; *) exit 1 ;; esac ;;
+  "node ls") printf 'nid2\nnid9\n' ;;
   "stack deploy"|"service update")
     n=$(cat "$STUB_DIR/seq.$2" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_DIR/seq.$2"
     if [ "$2" = "${STUB_SEQ_BEI:-}" ] && [ "$n" -le "${STUB_SEQ:-0}" ]; then
@@ -552,6 +563,25 @@ printf 'NEWSLETTER_BACKUP_COMMAND='"'"'echo gesichert'"'"'\n' >> "$U/.env"
 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --yes > "$WORK/update-yes.out" 2>&1 </dev/null; rc=$?
 pruefe "update --yes mit Backup-Befehl ohne Eingabe: Exit 0" gleich "$rc" 0
 pruefe "  Backup-Befehl lief" enthaelt "$WORK/update-yes.out" "gesichert"
+
+echo "== update.sh: bevorzugter Node"
+node_lauf() { # Datei Zeilen für .env...
+  local aus="$1"; shift
+  cp "$WORK/env-install" "$U/.env"; printf '%s\n' NEWSLETTER_IMAGE_TAG=sha-aaaaaaa "$@" >> "$U/.env"
+  : > "$STUB_LOG"
+  STUB_TAG=sha-aaaaaaa PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --redeploy --yes > "$aus" 2>&1 </dev/null
+}
+node_lauf "$WORK/node.out" NEWSLETTER_BEVORZUGTER_NODE=knoten-2; rc=$?
+pruefe "mit Node: Exit 0" gleich "$rc" 0
+pruefe "  Stack mit Vorliebe und Wächter" grep -q 'stack deploy.*stack.node.yaml' "$STUB_LOG"
+pruefe "  Kennzeichen am gewählten Node" grep -qx 'docker node update --label-add newsletter.bevorzugt=ja nid2' "$STUB_LOG"
+pruefe "  Kennzeichen am früheren Node entfernt" grep -qx 'docker node update --label-rm newsletter.bevorzugt nid9' "$STUB_LOG"
+pruefe "  nicht am gewählten entfernt" nicht grep -q 'label-rm newsletter.bevorzugt nid2' "$STUB_LOG"
+node_lauf "$WORK/node-ohne.out"; rc=$?
+pruefe "ohne Node: Exit 0, kein Zusatz, kein Kennzeichen" bash -c '[ "$1" = 0 ] && ! grep -q "stack.node.yaml\|node update" "$2"' _ "$rc" "$STUB_LOG"
+node_lauf "$WORK/node-falsch.out" NEWSLETTER_BEVORZUGTER_NODE=gibtsnicht; rc=$?
+pruefe "unbekannter Node: Abbruch mit Erklärung" bash -c '[ "$1" != 0 ] && grep -q "gibtsnicht" "$2" && grep -q "docker node ls" "$2"' _ "$rc" "$WORK/node-falsch.out"
+pruefe "  nichts ausgerollt" nicht grep -q 'stack deploy\|service update\|node update' "$STUB_LOG"
 
 # ---------------------------------------------------------------- Bestand: ganze Adresse als Secret
 echo "== update.sh: Umstellung vom Datenbank-Adress-Secret"
