@@ -1,6 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-40 61 1200 1200" width="1200" height="1200">
-  <title>Newsletter-Icon: offener Umschlag mit Brief (mit Rand für eine App-Kachel)</title>
-  <defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Newsletter-Icon als quadratische App-Kachel (hell), Rand ringsum; das Betriebssystem rundet die Ecken</title>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff5e6"/><stop offset="1" stop-color="#ffd8ab"/></linearGradient></defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <g transform="scale(0.721127) translate(150 49)">
+<defs>
     <linearGradient id="rueck" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b93a02"/><stop offset="1" stop-color="#cf4a03"/></linearGradient>
     <linearGradient id="links" gradientUnits="userSpaceOnUse" x1="0" y1="540" x2="0" y2="1000">
       <stop offset="0" stop-color="#ffac31"/><stop offset=".22" stop-color="#fe9a23"/><stop offset=".35" stop-color="#f58a1c"/><stop offset=".48" stop-color="#ea6b0d"/><stop offset=".67" stop-color="#c84909"/><stop offset=".91" stop-color="#c24006"/></linearGradient>
@@ -66,4 +69,5 @@
   <rect x="100" y="702" width="228" height="40" rx="20" fill="url(#tempo1)"/>
   <rect x="78" y="781" width="296" height="41" rx="20.5" fill="url(#tempo2)"/>
   <rect x="95" y="858" width="189" height="40" rx="20" fill="url(#tempo3)"/>
+  </g>
 </svg>
