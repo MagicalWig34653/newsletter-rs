@@ -803,3 +803,9 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Grund:** Auftrag nach Linos Entscheidung (HITL 14.12.). Das Vorlagen-PNG liegt bewusst nicht im Repo (Herkunft
   unbekannt); es hängt nur an der Karte. Bei 16 px verschwimmen Verläufe und Tempo-Streifen, darum eine eigene
   vereinfachte Fassung.
+- **Nachtrag (Lino 14.12. 18:52, Änderungswunsch zum Review):** (1) Das Handy-Symbol bekommt eine eigene Hintergrundfläche mit Rand
+  ringsum (Symbol etwa 68 % der Breite): `icon-kachel.svg` (hell) und `icon-kachel-dunkel.svg` sind jetzt volle Quadrate mit
+  Hintergrund, die Ecken rundet das Betriebssystem. (2) Als Apple-Fassung liegt `icon-composer/Newsletter.icon` (Icon Composer,
+  vier SVG-Ebenen: Umschlag hinten, Brief, Umschlag vorn, Tempo-Streifen; Hintergrundverlauf hell/dunkel; Schatten vom
+  Werkzeug statt ins Bild gebacken). Geprüft mit `ictool` (Standard, Dunkel, Eingefärbt, Klar; Vorschauen `vorschau-*.png`) und
+  `actool` (übersetzt ohne Warnung). Ebenen ohne Filter, damit Icon Composer sie sauber liest. Eingebaut ist nichts.
