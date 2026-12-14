@@ -6,6 +6,19 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Newsletter-Icon: Die Verwaltung und die Anmeldeseiten des Assistenten zeigen im Browser-Tab einen offenen Umschlag mit
+  Brief (bei 16 px eine vereinfachte Fassung, ab 32 px die große). Auf dem Handy-Startbildschirm erscheint er als Kachel mit
+  Rand, dazu gibt es ein Web-Manifest (192 und 512 px, auch als „maskable“); Kopfzeile und Anmeldeseite der Verwaltung
+  tragen das Zeichen. Die Seiten für Leserinnen und Leser bleiben ohne unser Icon. Die Inhaltsrichtlinie erlaubt dafür
+  das Manifest (`manifest-src 'self'`). Quellen und Icon-Composer-Paket liegen in `frontend/icon/`.
+- Beim Laden zeigt die Verwaltung Platzhalter in der Form des Inhalts (Liste, Tabelle, Formular, Kacheln, Vorschau)
+  statt „Wird geladen …“; Überschrift und Navigation stehen sofort. Die Platzhalter fliegen dezent ein und pulsieren
+  leise; bei „Bewegung reduzieren“ stehen sie still. Wenn die Inhalte eintreffen, springt die Seite nicht mehr: Die
+  Platzhalter von Übersicht, Einstellungen und Personen haben denselben Aufbau wie der Inhalt (Beschriftungen stehen
+  schon da, die Werte pulsieren), bei jeder Fensterbreite von 390 bis 1920 px; der Inhalt blendet kurz ein. Die
+  Unterzeile der Einstellungen ist fest, der Kundenname steht dort als Zeile „Kunde“.
+  Warnungen der Übersicht stehen unter dem Inhalt, damit sie beim Eintreffen nichts verschieben; in den Einstellungen stehen
+  Name, Absender und Adresse in einer Zeile (voller Wert im Tooltip), damit die Höhe nicht von ihrer Länge abhängt.
 - Swarm: Die Zahl der Instanzen ist einstellbar (`NEWSLETTER_REPLICAS`, Standard 1), und ein Node lässt sich bevorzugen
   (`NEWSLETTER_BEVORZUGTER_NODE`): Dort läuft ein eigener Dienst mit eigenem Port (`NEWSLETTER_BEVORZUGT_PORT`, Standard
   38091, Instanzen `NEWSLETTER_BEVORZUGT_REPLICAS`), der allgemeine Dienst bleibt auf den übrigen Nodes als Ersatz.

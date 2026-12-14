@@ -706,6 +706,14 @@ async fn anmeldeseite_und_falscher_passkey() {
         csp.contains("form-action 'self' https://claude.example.test;"),
         "{csp}"
     );
+    // Das Newsletter-Icon im Tab (Karte 385C011C), von der eigenen Adresse und ohne fremde Quelle.
+    for erwartet in [
+        r#"<link rel="icon" type="image/png" sizes="16x16" href="/verwaltung/icon/favicon-16.png">"#,
+        r#"<link rel="icon" type="image/png" sizes="32x32" href="/verwaltung/icon/favicon-32.png">"#,
+        r#"<link rel="apple-touch-icon" sizes="180x180" href="/verwaltung/icon/apple-touch-icon.png">"#,
+    ] {
+        assert!(r.body.contains(erwartet), "fehlt: {erwartet}");
+    }
     assert!(r.body.contains("Claude"), "Name des Clients fehlt");
     assert!(r.body.contains("claude.example.test"), "Ziel fehlt");
     // Nur Passkey: kein Feld für Adresse oder Passwort, das Skript kommt als eigene Datei.

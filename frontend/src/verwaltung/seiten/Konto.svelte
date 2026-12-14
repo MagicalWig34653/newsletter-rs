@@ -187,7 +187,7 @@
     {#if ladeFehler}
       <Meldung>{ladeFehler}</Meldung>
     {:else if !passkeys}
-      <Laden />
+      <Laden zeilen={2} />
     {:else}
       <ul class="m-0 flex list-none flex-col gap-2 p-0" aria-label="Ihre Passkeys">
         {#each passkeys as p (p.id)}
@@ -222,7 +222,7 @@
     {#if geraeteFehler}
       <Meldung>{geraeteFehler}</Meldung>
     {:else if !geraete}
-      <Laden />
+      <Laden zeilen={2} />
     {:else}
       <ul class="m-0 flex list-none flex-col gap-2 p-0" aria-label="Angemeldete Geräte">
         {#each geraete as g (g.id)}

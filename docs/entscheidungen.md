@@ -792,14 +792,71 @@ Löst die Lösung mit Vorliebe und Wächter aus PR 55 ab (der Eintrag zum Teil �
 - **Entscheidung:** `setup.sh` und `settings.sh` bieten die vorhandenen Nodes zur Auswahl an (mit dem Hinweis zum Proxy);
   `admin.sh` legt den Verwalter von jedem Manager aus an, auch wenn die App auf einem anderen Node läuft (Einmal-Dienst mit
   Abbild, Umgebung und Secrets der App); `healthcheck.sh` prüft beide Ports und sagt, wenn der Ersatz arbeitet.
-- **Abstimmung mit Karte 582D19AF:** Die Karte verlangt sie; 582D19AF ließ sich über die Verbindung dieser Arbeit nicht
-  einsehen. Ob die Namen (`NEWSLETTER_BEVORZUGTER_NODE`, `…_REPLICAS`, `…_PORT`) und der Proxy-Aufbau mit der dortigen
-  Lösung zusammenpassen, ist deshalb nicht geklärt; offen auf der Karte (Notiz) vermerkt, Lino entscheidet.
+- **Abstimmung mit Karte 582D19AF:** Die Karte verlangt sie. Offen: Ob die Namen (`NEWSLETTER_BEVORZUGTER_NODE`,
+  `…_REPLICAS`, `…_PORT`) und der Proxy-Aufbau mit der dortigen Lösung zusammenpassen, entscheidet Lino.
 - **Verworfen:** Vorliebe über `placement.preferences` mit Wächter-Dienst (`docker:29-cli`, Docker-Socket eines Managers, volle
   Rechte über den Swarm, `service update --force`, Kennzeichen am Node): Die Abnahme der Karte verlangte den eigenen Port,
   und mit zwei Diensten ist der Wächter überflüssig (PR 55 lieferte ihn, gemergt 14.12.). Ebenfalls verworfen: feste Bindung
   mit Umschalten durch ein Skript (ein toter Wächter verhinderte den Rückfall), Cronjob auf dem Host (Handgriff am Server),
   gemeinsamer Sperrzähler in der Datenbank (der Proxy bremst bereits).
+
+## 2026-12-14 – Laden mit Platzhaltern in Form des Inhalts (Karte 23B1B90B)
+
+- **Entscheidung:** Eine Komponente (`Laden.svelte`) mit den Formen `liste`, `tabelle`, `formular`, `kacheln`,
+  `vorschau` auf dem `Skeleton`-Baustein von shadcn-svelte. Sichtbar erst nach 200 ms, bei „Bewegung reduzieren“
+  ohne Animation; der Text „Wird geladen …“ bleibt nur für Vorlesegeräte.
+- **Grund:** Lino 14.12.: kein bloßer Ladetext. Wenige Formen an einer Stelle statt eines Nachbaus je Seite.
+- **Entscheidung:** Bis die Sitzung da ist, zeigt die Verwaltung nur den Platzhalter, noch ohne Navigation und
+  Überschrift. Grund: Vorher steht nicht fest, ob jemand angemeldet ist und welche Bereiche die Person sehen darf.
+- **Offen:** Die öffentlichen Anmeldeseiten (`App.svelte`, „Einen Moment bitte …“) blieben auf Anweisung unberührt.
+- **Entscheidung (Nachbesserung, Lino 14.12., Review 36DCB3B6):** Der Platzhalter fliegt in 0,3 s dezent ein
+  (8 px von unten, `platz-ein`); die Balken pulsieren leise (2,4 s, `platz-puls`) und gegeneinander versetzt, damit
+  nicht alles im Gleichtakt flackert. Das Pulsieren wechselt die Füllung zwischen 7 und 17 Prozent der Textfarbe, nicht
+  die Deckkraft: Über die Deckkraft (1 auf 0,6) waren es auf hellem Grund nur etwa 10 von 255 Stufen, in den Bewegtbildern
+  kaum zu sehen (Abnahme f-01362b63); so sind es etwa 24. Beides steht in `verwaltung.css`, die Regel für „Bewegung
+  reduzieren“ schaltet beides ab. Der Test prüft Namen, Dauer, Weg und die Spanne der Füllung (6 bis 14 Prozentpunkte),
+  damit „dezent“ weder unsichtbar noch unruhig wird.
+- **Grund:** Wunsch nach lebendigeren Platzhaltern ohne Unruhe; ein eigener Name statt `animate-pulse` von Tailwind
+  (Deckkraft bis 0,5, alle Balken im Gleichtakt).
+- **Entscheidung (ersetzt die frühere „kein Übergang“-Regel, Lino 14.12., Review 83BDF3A9: „Wenn die Inhalte kommen
+  springt es finde ich zu doll“):** Die Platzhalter sind in der gemessenen Größe des echten Inhalts gebaut: Jede Zeile
+  hat die Höhe der echten Textzeile (Hilfsbaustein `zeile`), Tabellenzeilen und Karten die echte Höhe, die Kopfzeile
+  der Mail-Vorschau reserviert den Platz der Umschalter Handy/Rechner, die Unterzeile der Einstellungen ist fest (der
+  Kundenname steht als Zeile „Kunde“ in der ersten Karte statt in der Unterzeile). Der Inhalt blendet in 0,2 s von 30
+  auf 100 Prozent Deckkraft ein (`inhalt-ein`, nur Deckkraft, keine Bewegung, bei „Bewegung reduzieren“ aus).
+  Der Platzhalter verschwindet dabei sofort, die Überblendung betrifft nur den Inhalt.
+- **Grund:** Der Sprung kam vom Layout (8 statt 25 Tabellenzeilen, 1 statt 2 Spalten, Umbrüche am Handy), nicht von
+  der Animation; deshalb zuerst die Maße, das Einblenden mildert nur den harten Wechsel.
+- **Entscheidung (Nachforderung der Abnahme f-c4b59d57, ersetzt die Zeilenzahlen):** Wo Texte je nach Breite und Schrift
+  umbrechen (Übersicht, Einstellungen, Personen), besteht der Platzhalter aus demselben Aufbau wie der Inhalt: ein
+  gemeinsamer Svelte-Baustein (`{#snippet}`) wird einmal mit den geladenen Daten und einmal mit Beispielwerten
+  gerendert. Die festen Beschriftungen stehen schon da, die Werte erscheinen als pulsierende Balken (`.laden-wert`,
+  Text durchsichtig), Knöpfe als graue Flächen; der Platzhalter ist `inert` und `aria-hidden`. Der Umbruch folgt so
+  jeder Breite und Schrift von selbst, auch in der CI. Die Beispielwerte sind die einer frischen Einrichtung (nur Name
+  als Absender, Bericht aus, Website nicht angebunden), bei Personen ist die erste Karte die eigene (mit „Du“ und
+  gesperrtem Sperren-Knopf). Die Empfängerliste hat 20 Platzhalterzeilen statt 10 (die echte Seite hat 50 und reicht über
+  jedes Fenster). Die Karte „Letzter Versand“ ist mit und ohne Versand gleich hoch.
+- **Entscheidung (Nachforderung der Abnahme f-c4b59d57, Nachprüfung 1):** Warnungen der Übersicht stehen unter dem Inhalt
+  statt darüber. Sie sind im laufenden Betrieb der Normalfall (schon ein unzustellbarer Empfänger löst eine aus), und ob
+  eine kommt, weiß der Platzhalter vorher nicht; oben eingefügt schoben sie alles um 66 bis 86 px. Unten verschieben sie
+  nichts, was schon da ist (gemessen 0 px mit einer und mit zwei Warnungen). Nachteil: Am Handy liegen sie unter dem
+  Bildschirmrand; die Zahl der unzustellbaren Empfänger zeigt weiterhin die Kachel oben.
+- **Entscheidung (dieselbe Nachforderung):** In den Einstellungen steht die Beschriftung über dem Wert, und Name, Absender
+  und Adresse der Anmeldeseite stehen in einer Zeile (abgeschnitten, vollständig im Tooltip). Wie lang sie sind, weiß der
+  Platzhalter nicht; mit Umbruch hing die Höhe der Karte davon ab (40 px am Rechner, 20 px am Handy). Das Gitter der Karten
+  hat eine Spalte mit Mindestbreite 0, sonst macht die längste Adresse die Karte breiter als den Bildschirm. Die Zeile
+  „Bericht per E-Mail“ nennt nur „aus“ oder die Zahl der Adressen; der Hinweis auf „Versände“ steht immer darunter. Die
+  Karten der Personen werden nicht mehr auf Reihenhöhe gestreckt, damit die eigene Karte mit einer einzigen Person gleich
+  hoch ist wie im Platzhalter.
+- **Entscheidung:** Der Test misst jede Hauptansicht bei 390, 768, 1024, 1100, 1280, 1440 und 1920 px mit den Daten, wie
+  der Server sie liefert (nicht an den Platzhalter angepasst), und mit abweichenden: Einstellungen mit sehr kurzen und
+  sehr langen Werten, Übersicht ohne Versand, mit einer und mit zwei Warnungen, Personen mit einer und mit mehreren
+  Personen. Gemessen werden auch die Zeilen innerhalb der Karten. Erlaubt sind höchstens 6 px Unterschied zwischen
+  Platzhalter und Inhalt, überall gleich, auch in der CI. Gemessen sind es höchstens 0,6 px.
+- **Grenze (bekannt):** Die Höhe der Gruppenkarten hängt von Rechten und Newslettern ab und ist nur geschätzt. Die Karte
+  „Anmeldeseite ändern“ (nur mit dem Recht) hat keinen Platzhalter; sie liegt ganz unten und verschiebt nichts.
+- **Entscheidung:** Personen und Gruppen zeigen den Platzhalter in zwei Spalten wie die echte Kartenliste (Benutzer ab 768 px,
+  Gruppen ab 1024 px).
 
 ## 2026-12-14 – Swarm: bevorzugter Node mit Rückfall, Repliken einstellbar (Karte 538EB068; Teil „Vorliebe, Wächter“ überholt)
 
@@ -821,3 +878,49 @@ Löst die Lösung mit Vorliebe und Wächter aus PR 55 ab (der Eintrag zum Teil �
   Gesamtgrenze von 2000 entfällt). Ändert den Teil „im Speicher“ des Vorschau-Eintrags.
 - **Grund:** Der Rahmen holt das Dokument bei mehreren Repliken sonst oft bei der falschen (404).
 
+
+## 2026-12-14 – Icon: vier Entwürfe, Einbau erst nach Linos Wahl (Karte 385C011C)
+
+- **Entscheidung:** Unter `docs/bilder/icon-entwuerfe/` liegen vier Motive (Umschlag mit Punkt, Megafon, Ausgabe,
+  Buchstabe N) als SVG und Ansichten. Im Programm ist nichts eingebaut.
+- **Grund:** Auftrag: erst wählt Lino. Ein Papierflieger wurde verworfen, weil er Weiß auf Blau wie das Zeichen
+  eines Messengers aussieht (keine fremden Marken).
+
+## 2026-12-14 – Icon: Nachbau nach Linos Vorlage (Karte 385C011C)
+
+- **Entscheidung:** Linos Vorlage (offener orangefarbener Umschlag mit Brief, Tempo-Streifen) ist als saubere SVG
+  nachgebaut: `docs/bilder/icon-nachbau/icon-gross.svg` (gleicher Bildausschnitt wie die Vorlage, Farben an 55 Stellen
+  gegen die Vorlage gemessen, mittlere Abweichung 7 von 255), `icon-gross-eng.svg` (enger Ausschnitt für den Tab),
+  `icon-kachel.svg` (mit Rand für eine App-Kachel) und `icon-16.svg` (vereinfacht für 16 px: offener Umschlag mit
+  V-Öffnung und Brief, flache Farben, zwei Streifen neben dem Umschlag). Empfehlung für den Tab: 16-px-Fassung bei
+  16 px, große Fassung ab 32 px und auf dem Handy. Die vier früheren Entwürfe bleiben als Verlauf liegen; ein neuer Ideenfächer
+  entsteht nicht. Im Programm ist weiterhin nichts eingebaut, das folgt erst nach Linos Ja.
+- **Grund:** Auftrag nach Linos Entscheidung (HITL 14.12.). Das Vorlagen-PNG liegt bewusst nicht im Repo (Herkunft
+  unbekannt); es hängt nur an der Karte. Bei 16 px verschwimmen Verläufe und Tempo-Streifen, darum eine eigene
+  vereinfachte Fassung.
+- **Nachtrag (Lino 14.12. 18:52, Änderungswunsch zum Review):** (1) Das Handy-Symbol bekommt eine eigene Hintergrundfläche mit Rand
+  ringsum (Symbol etwa 68 % der Breite): `icon-kachel.svg` (hell) und `icon-kachel-dunkel.svg` sind jetzt volle Quadrate mit
+  Hintergrund, die Ecken rundet das Betriebssystem. (2) Als Apple-Fassung liegt `icon-composer/Newsletter.icon` (Icon Composer,
+  vier SVG-Ebenen: Umschlag hinten, Brief, Umschlag vorn, Tempo-Streifen; Hintergrundverlauf hell/dunkel; Schatten vom
+  Werkzeug statt ins Bild gebacken). Geprüft mit `ictool` (Standard, Dunkel, Eingefärbt, Klar; Vorschauen `vorschau-*.png`) und
+  `actool` (übersetzt ohne Warnung). Ebenen ohne Filter, damit Icon Composer sie sauber liest. Eingebaut ist nichts.
+
+## 2026-12-14 – Icon eingebaut (Karte 385C011C, Auftrag f-94335c87)
+
+- **Entscheidung (Lino, 14.12. 19:00, Review 2D115D45 angenommen):** Das Icon ist eingebaut: Tab 16 px mit der vereinfachten
+  Fassung (`frontend/icon/klein-16.svg`), ab 32 px die große (`gross.svg`), Handy-Symbol als Kachel mit Rand
+  (`kachel.svg`, 180 px), Manifest mit 192/512 px und einem „maskable“-Bild, dazu `favicon.ico` (16 und 32 px). Die
+  SVG-Quellen und das Icon-Composer-Paket (`Newsletter.icon`) liegen jetzt unter `frontend/icon/` (vorher
+  `docs/bilder/icon-nachbau/`, dort bleiben die Ansichten). `make icons` erzeugt die Bilder nach `frontend/public/icon/`
+  (eingecheckt, damit der Bau ohne Browser auskommt).
+- **Entscheidung:** Alles liegt unter `/verwaltung/icon/…`, nicht an der Wurzel (`/favicon.ico`, `/manifest.webmanifest`).
+  Eingebunden ist es nur in der Verwaltung (Tab, Anmeldeseite, Kopfzeile) und auf den Anmeldeseiten des Assistenten
+  (`src/oauth.rs`). Die Seiten für Leserinnen und Leser (`/anmelden`, `/k/<Kennung>/…`) zeigen es nicht.
+- **Grund:** Diese Seiten gehören dem Kunden (Kundenlogo, Karte 326E3BDA); ein Icon an der Wurzel würde ihm auch ohne
+  `link`-Element im Tab erscheinen, weil Browser `/favicon.ico` von selbst abrufen. Das Manifest startet bei
+  `/verwaltung/` (Handy-Verknüpfung der Verwaltung). Die Inhaltsrichtlinie bekommt `manifest-src 'self'`; ohne
+  sie blockiert der Browser das Manifest. Ein Dunkel-Bild für die Handy-Kachel gibt es nicht: Web-Verknüpfungen kennen keine
+  dunkle Fassung, nur App-Symbole (dafür steht `Newsletter.icon`, bereit für eine spätere App).
+- **Nachtrag (Abnahme f-94335c87):** Das „maskable“-Bild ist eine eigene Fassung (`frontend/icon/kachel-maskable.svg`, Motiv auf
+  90 %), nicht mehr dieselbe Datei wie das normale 512-px-Icon. Grund: Das Motiv reichte 41,1 % der Bildkante vom Mittelpunkt, die
+  Sicherzone für Formmasken (Kreis) liegt bei 40 %; jetzt etwa 37 %. Der Test `maskable_icon_liegt_in_der_sicherzone` misst das.
