@@ -78,23 +78,25 @@
 </script>
 
 {#snippet karten(d: Daten)}
+    <!-- Beschriftung über dem Wert, Wert in einer Zeile (abgeschnitten, vollständig im Tooltip): Wie lang Name, Absender
+         und Adresse sind, weiß der Platzhalter vorher nicht; so hängt die Höhe nicht davon ab. -->
     <section class="rounded-xl border p-5" aria-labelledby="absender">
       <h2 id="absender" class="text-base">Absender und Anmeldeseite</h2>
-      <dl class="m-0 grid gap-x-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2 max-sm:[&>dd]:mb-2">
-        <dt class="text-muted-foreground">Kunde</dt><dd class="m-0"><span class="laden-wert">{d.kunde.name}</span></dd>
-        <dt class="text-muted-foreground">Absender (Standard-Mailserver)</dt><dd class="m-0"><span class="laden-wert">{oderStrich(d.absender)}</span></dd>
-        <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="m-0 break-all"><a class="laden-wert" href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a></dd>
+      <dl class="m-0 text-sm [&>dd]:m-0 [&>dd]:mb-3 [&>dd:last-child]:mb-0 [&>dd]:min-h-5">
+        <dt class="text-muted-foreground">Kunde</dt><dd class="truncate" title={d.kunde.name}><span class="laden-wert">{d.kunde.name}</span></dd>
+        <dt class="text-muted-foreground">Absender (Standard-Mailserver)</dt><dd class="truncate" title={d.absender}><span class="laden-wert">{oderStrich(d.absender)}</span></dd>
+        <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="truncate" title={d.kunde.anmeldeseite}><a class="laden-wert" href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a></dd>
         <dt class="text-muted-foreground">Akzentfarbe</dt>
-        <dd class="m-0 flex items-center gap-2"><span class="inline-block size-4 rounded border" style:background-color={d.kunde.akzentfarbe} aria-hidden="true"></span><span>Farbcode <span class="laden-wert">{d.kunde.akzentfarbe}</span></span></dd>
-        <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0"><span class="laden-wert">{fassung(d.einwilligung_version)}</span><span class="block text-xs text-muted-foreground">Der Text ist Teil des Programms; ändert er sich in einer neuen Fassung, zählt der Stand mit hoch. Jede Anmeldung speichert den Stand, dem zugestimmt wurde.</span></dd>
+        <dd class="flex items-center gap-2"><span class="inline-block size-4 rounded border" style:background-color={d.kunde.akzentfarbe} aria-hidden="true"></span><span>Farbcode <span class="laden-wert">{d.kunde.akzentfarbe}</span></span></dd>
+        <dt class="text-muted-foreground">Einwilligungstext</dt><dd><span class="laden-wert">{fassung(d.einwilligung_version)}</span><span class="block text-xs text-muted-foreground">Der Text ist Teil des Programms; ändert er sich in einer neuen Fassung, zählt der Stand mit hoch. Jede Anmeldung speichert den Stand, dem zugestimmt wurde.</span></dd>
       </dl>
     </section>
     <section class="rounded-xl border p-5" aria-labelledby="grenzen">
       <h2 id="grenzen" class="text-base">Versand</h2>
-      <dl class="m-0 grid gap-x-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2 max-sm:[&>dd]:mb-2">
-        <dt class="text-muted-foreground">Zustellversuche je Mail</dt><dd class="m-0"><span class="laden-wert">{d.versuche}</span></dd>
-        <dt class="text-muted-foreground">Bericht per E-Mail nach dem Versand</dt><dd class="m-0"><span class="laden-wert">{d.rueckmeldung_an === 0 ? 'aus (Berichte stehen hier unter „Versände“)' : `an ${d.rueckmeldung_an} ${d.rueckmeldung_an === 1 ? 'Adresse' : 'Adressen'}`}</span></dd>
-        <dt class="text-muted-foreground">Anbindung der Website</dt><dd class="m-0"><span class="laden-wert">{d.kunde.website && d.kunde.turnstile ? 'eingerichtet' : 'nicht eingerichtet'}</span></dd>
+      <dl class="m-0 text-sm [&>dd]:m-0 [&>dd]:mb-3 [&>dd:last-child]:mb-0 [&>dd]:min-h-5">
+        <dt class="text-muted-foreground">Zustellversuche je Mail</dt><dd><span class="laden-wert">{d.versuche}</span></dd>
+        <dt class="text-muted-foreground">Bericht per E-Mail nach dem Versand</dt><dd><span class="laden-wert">{d.rueckmeldung_an === 0 ? 'aus' : `an ${d.rueckmeldung_an} ${d.rueckmeldung_an === 1 ? 'Adresse' : 'Adressen'}`}</span><span class="block text-xs text-muted-foreground">Die Berichte stehen immer auch hier unter „Versände“.</span></dd>
+        <dt class="text-muted-foreground">Anbindung der Website</dt><dd><span class="laden-wert">{d.kunde.website && d.kunde.turnstile ? 'eingerichtet' : 'nicht eingerichtet'}</span></dd>
       </dl>
     </section>
 
@@ -113,10 +115,10 @@
   <Meldung>{fehler}</Meldung>
 {:else if !d}
   <Laden form="formular">
-    <div class="grid gap-4 lg:grid-cols-2">{@render karten(BEISPIEL)}</div>
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">{@render karten(BEISPIEL)}</div>
   </Laden>
 {:else}
-  <div class="inhalt-ein grid gap-4 lg:grid-cols-2">
+  <div class="inhalt-ein grid grid-cols-1 gap-4 lg:grid-cols-2">
     {@render karten(d)}
 
     {#if !d.eigene}

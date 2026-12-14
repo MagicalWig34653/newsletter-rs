@@ -1,7 +1,8 @@
 // Vorher/Nachher nebeneinander: setzt die Einzelbilder zweier Aufnahmen von scripts/bewegtbilder-laden.sh (FRAMES=…)
 // zu einem animierten WebP zusammen. Links der alte Stand, rechts der neue, darüber je ein beschrifteter Streifen.
 // Beim Eintreffen der Inhalte zeigt links ein Bild den Sprung, rechts blendet der Inhalt ein.
-// Aufruf: VORHER=<Ordner> NACHHER=<Ordner> OUT=<Ordner> TMP=<Ordner> node scripts/bewegtbilder-vergleich.mjs
+// Aufruf: VORHER=<Ordner> NACHHER=<Ordner> OUT=<Ordner> TMP=<Ordner> [BESCHRIFTUNG_VORHER=… BESCHRIFTUNG_NACHHER=…] node scripts/bewegtbilder-vergleich.mjs
+// Die Beschriftungen müssen zum Bild passen: nur nennen, was die Aufnahme zeigt.
 // Braucht ffmpeg und img2webp; die Streifen zeichnet Playwright. Nur Testdaten unter example.test.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
@@ -9,6 +10,8 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 
 const { VORHER, NACHHER, OUT, TMP } = process.env;
+const BESCHRIFTUNG_VORHER = process.env.BESCHRIFTUNG_VORHER ?? 'Vorher: Inhalt springt';
+const BESCHRIFTUNG_NACHHER = process.env.BESCHRIFTUNG_NACHHER ?? 'Nachher: Platzhalter in Größe des Inhalts';
 if (!VORHER || !NACHHER || !OUT || !TMP) throw new Error('VORHER, NACHHER, OUT und TMP setzen');
 mkdirSync(OUT, { recursive: true });
 
@@ -31,8 +34,8 @@ for (const name of readdirSync(NACHHER).sort()) {
   const w = breite(join(neu, 'fertig.png'));
   const dir = join(TMP, `vergleich-${name}`);
   mkdirSync(dir, { recursive: true });
-  await streifen(browser, 'Vorher: Inhalt springt', '#6b7280', w, join(dir, 'v.png'));
-  await streifen(browser, 'Nachher: Platzhalter in Größe des Inhalts', '#0054a3', w, join(dir, 'n.png'));
+  await streifen(browser, BESCHRIFTUNG_VORHER, '#6b7280', w, join(dir, 'v.png'));
+  await streifen(browser, BESCHRIFTUNG_NACHHER, '#0054a3', w, join(dir, 'n.png'));
   const paare = [
     ...bilder.map((f) => [f, f, 67]),
     ['fertig.png', 'ein0.png', 150],

@@ -801,13 +801,25 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   als Absender, Bericht aus, Website nicht angebunden), bei Personen ist die erste Karte die eigene (mit „Du“ und
   gesperrtem Sperren-Knopf). Die Empfängerliste hat 20 Platzhalterzeilen statt 10 (die echte Seite hat 50 und reicht über
   jedes Fenster). Die Karte „Letzter Versand“ ist mit und ohne Versand gleich hoch.
-- **Entscheidung:** Der Test misst jede Hauptansicht bei 390, 768, 1024, 1100, 1280, 1440 und 1920 px (Personen mit vier
-  Karten, Übersicht auch ohne Versand) und verlangt höchstens 6 px Unterschied zwischen Platzhalter und Inhalt, überall
-  gleich, auch in der CI (die frühere Lockerung auf 28 px entfällt). Gemessen sind es höchstens 0,6 px.
-- **Grenze (bekannt, gemessen, nicht gewertet):** Mit einer Warnung in der Übersicht steht sie über allem und schiebt den
-  Rest um ihre Höhe nach unten (86 px bei 390 px, 66 px ab 768 px); ob eine Warnung kommt, weiß der Platzhalter vorher
-  nicht. Die Höhe der Gruppenkarten hängt von Rechten und Newslettern ab und ist nur geschätzt. Die Karte „Anmeldeseite
-  ändern“ (nur mit dem Recht) hat keinen Platzhalter; sie liegt ganz unten und verschiebt nichts.
+- **Entscheidung (Nachforderung der Abnahme f-c4b59d57, Nachprüfung 1):** Warnungen der Übersicht stehen unter dem Inhalt
+  statt darüber. Sie sind im laufenden Betrieb der Normalfall (schon ein unzustellbarer Empfänger löst eine aus), und ob
+  eine kommt, weiß der Platzhalter vorher nicht; oben eingefügt schoben sie alles um 66 bis 86 px. Unten verschieben sie
+  nichts, was schon da ist (gemessen 0 px mit einer und mit zwei Warnungen). Nachteil: Am Handy liegen sie unter dem
+  Bildschirmrand; die Zahl der unzustellbaren Empfänger zeigt weiterhin die Kachel oben.
+- **Entscheidung (dieselbe Nachforderung):** In den Einstellungen steht die Beschriftung über dem Wert, und Name, Absender
+  und Adresse der Anmeldeseite stehen in einer Zeile (abgeschnitten, vollständig im Tooltip). Wie lang sie sind, weiß der
+  Platzhalter nicht; mit Umbruch hing die Höhe der Karte davon ab (40 px am Rechner, 20 px am Handy). Das Gitter der Karten
+  hat eine Spalte mit Mindestbreite 0, sonst macht die längste Adresse die Karte breiter als den Bildschirm. Die Zeile
+  „Bericht per E-Mail“ nennt nur „aus“ oder die Zahl der Adressen; der Hinweis auf „Versände“ steht immer darunter. Die
+  Karten der Personen werden nicht mehr auf Reihenhöhe gestreckt, damit die eigene Karte mit einer einzigen Person gleich
+  hoch ist wie im Platzhalter.
+- **Entscheidung:** Der Test misst jede Hauptansicht bei 390, 768, 1024, 1100, 1280, 1440 und 1920 px mit den Daten, wie
+  der Server sie liefert (nicht an den Platzhalter angepasst), und mit abweichenden: Einstellungen mit sehr kurzen und
+  sehr langen Werten, Übersicht ohne Versand, mit einer und mit zwei Warnungen, Personen mit einer und mit mehreren
+  Personen. Gemessen werden auch die Zeilen innerhalb der Karten. Erlaubt sind höchstens 6 px Unterschied zwischen
+  Platzhalter und Inhalt, überall gleich, auch in der CI. Gemessen sind es höchstens 0,6 px.
+- **Grenze (bekannt):** Die Höhe der Gruppenkarten hängt von Rechten und Newslettern ab und ist nur geschätzt. Die Karte
+  „Anmeldeseite ändern“ (nur mit dem Recht) hat keinen Platzhalter; sie liegt ganz unten und verschiebt nichts.
 - **Entscheidung:** Personen und Gruppen zeigen den Platzhalter in zwei Spalten wie die echte Kartenliste (Benutzer ab 768 px,
   Gruppen ab 1024 px).
 

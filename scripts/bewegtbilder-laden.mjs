@@ -66,12 +66,28 @@ const ansichten = [
   { name: 'uebersicht', ziel: ['link', 'Übersicht'], api: /\/verwaltung\/api\/uebersicht(\?|$)/ },
   { name: 'empfaenger', ziel: ['link', 'Empfänger'], api: /\/verwaltung\/api\/empfaenger(\?|$)/ },
   { name: 'einstellungen', ziel: ['link', 'Einstellungen'], api: /\/verwaltung\/api\/einstellungen(\?|$)/ },
+  {
+    // Warnungen sind im laufenden Betrieb der Normalfall; die Antwort wird dafür um zwei Warnungen ergänzt (Nachforderung f-c4b59d57).
+    name: 'uebersicht-warnung',
+    ziel: ['link', 'Übersicht'],
+    api: /\/verwaltung\/api\/uebersicht(\?|$)/,
+    angepasst: (d) => ({
+      ...d,
+      warnungen: [
+        { art: 'unzustellbar', text: '2 Empfänger sind zurzeit nicht erreichbar.' },
+        { art: 'wartet', text: 'Der Versand „Einladung zum Sommerfest“ wartet. Die Freigabe fehlt noch, der Versand läuft danach von selbst weiter.' },
+      ],
+    }),
+  },
   { name: 'personen', ziel: ['link', 'Personen & Rechte'], api: /\/verwaltung\/api\/benutzer(\?|$)/ },
   { name: 'vorschau', ziel: ['versand'], api: /\/verwaltung\/api\/versaende\/vorschau(\?|$)/ },
 ];
 
+// ANSICHTEN=einstellungen,uebersicht-warnung: nur diese aufnehmen (Standard: alle).
+const nur = process.env.ANSICHTEN?.split(',');
 for (const [gname, g] of Object.entries(geraete)) {
   for (const a of ansichten) {
+    if (nur && !nur.includes(a.name)) continue;
     const ctx = await browser.newContext({
       storageState: zustand,
       viewport: g.viewport,
@@ -91,7 +107,10 @@ for (const [gname, g] of Object.entries(geraete)) {
     const tor = new Promise((ok) => (frei = ok));
     const halten = async (r) => {
       await tor;
-      await r.continue().catch(() => {});
+      if (!a.angepasst) return void (await r.continue().catch(() => {}));
+      const antwort = await r.fetch();
+      const inhalt = JSON.stringify(a.angepasst(await antwort.json()));
+      await r.fulfill({ status: antwort.status(), headers: { ...antwort.headers(), 'content-length': String(Buffer.byteLength(inhalt)) }, body: inhalt });
     };
     await p.route(a.api, halten);
     if (a.ziel[0] === 'versand') {
@@ -139,8 +158,9 @@ for (const [gname, g] of Object.entries(geraete)) {
       }).observe(document.body, { childList: true, subtree: true });
     });
     frei();
-    await p.unroute(a.api, halten);
+    // Erst abmelden, wenn der Inhalt da ist: Sonst scheitert das Beantworten einer angepassten Antwort.
     await p.getByTestId('platzhalter').first().waitFor({ state: 'detached' });
+    await p.unroute(a.api, halten);
     if (a.name === 'vorschau') await p.frameLocator('iframe').getByRole('heading', { name: 'Einladung zum Sommerfest' }).waitFor();
     // Halb und ganz eingeblendet (nur, wenn es das Einblenden gibt: ältere Stände haben es nicht).
     const einBilder = [];

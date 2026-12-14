@@ -164,12 +164,12 @@
   <Meldung>{fehler}</Meldung>
 {:else if !benutzer}
   <Laden form="liste">
-    <ul class="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+    <ul class="m-0 grid list-none items-start gap-3 p-0 md:grid-cols-2">
       {#each BEISPIELE as b (b.id)}{@render karte(b)}{/each}
     </ul>
   </Laden>
 {:else}
-  <ul class="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+  <ul class="m-0 grid list-none items-start gap-3 p-0 md:grid-cols-2">
     {#each benutzer as b (b.id)}
       {@render karte(b)}
     {/each}

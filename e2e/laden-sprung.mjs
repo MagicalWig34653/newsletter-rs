@@ -5,6 +5,8 @@
 // (in Pixel, nur der sichtbare Teil des Fensters). Nach dem Einfliegen (0,3 s) gemessen, damit die Bewegung der Animation nicht mitzählt.
 const P = '[data-testid="platzhalter"]';
 const KOPF = 'main h1 >> xpath=../..';
+const WARNUNG_UNZUSTELLBAR = { art: 'unzustellbar', text: '2 Empfänger sind zurzeit nicht erreichbar.' };
+const WARNUNG_WARTET = { art: 'wartet', text: 'Der Versand „Newsletter Dezember“ wartet. Die Freigabe fehlt noch, der Versand läuft danach von selbst weiter.', versand: 1 };
 
 /** Zusammengehörige Bausteine je Ansicht: [Name, Selektor im Platzhalter, Selektor im Inhalt]. `breit`: Rechner (true) oder Handy. */
 export const ansichten = ({ versandNr }) => [
@@ -36,21 +38,26 @@ export const ansichten = ({ versandNr }) => [
       ['Zeile „Heute versendet“', `${P} p.mt-4`, 'main p.mt-4'],
     ],
   },
-  {
-    // Mit Warnung (nur wenn etwas nicht stimmt): Die Warnung steht über allem und schiebt den Rest um ihre Höhe nach unten.
-    // Das weiß der Platzhalter vorher nicht; gemessen und genannt, aber nicht als Fehler gewertet (`nurMelden`).
-    name: 'Übersicht mit Warnung',
-    nurMelden: true,
+  ...[
+    ['einer Warnung', [WARNUNG_UNZUSTELLBAR]],
+    ['zwei Warnungen', [WARNUNG_UNZUSTELLBAR, WARNUNG_WARTET]],
+  ].map(([titel, warnungen]) => ({
+    // Warnungen sind im laufenden Betrieb der Normalfall (schon ein unzustellbarer Empfänger löst eine aus). Der Platzhalter
+    // weiß vorher nichts davon: Sie dürfen deshalb nichts verschieben, was schon da ist (sie stehen unter dem Inhalt).
+    name: `Übersicht mit ${titel}`,
     pfad: '',
     api: /\/verwaltung\/api\/uebersicht(\?|$)/,
     platz: `${P}[data-form="kacheln"]`,
-    angepasst: (d) => ({ ...d, warnungen: [{ art: 'mailserver', text: 'Der Mailserver antwortet nicht. Versände bleiben liegen, bis er wieder erreichbar ist.' }] }),
+    angepasst: (d) => ({ ...d, warnungen }),
     anker: () => [
       ['Kopf', KOPF, KOPF],
       ['Überschrift „Auf einen Blick“', `${P} h2:text-is("Auf einen Blick")`, 'main h2:text-is("Auf einen Blick")'],
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
+      ['Überschrift „Letzter Versand“', `${P} h2:text-is("Letzter Versand")`, 'main h2:text-is("Letzter Versand")'],
+      ['Karte „Letzter Versand“', `${P} h2:text-is("Letzter Versand") + div`, 'main h2:text-is("Letzter Versand") + div'],
+      ['Zeile „Heute versendet“', `${P} p.mt-4`, 'main p.mt-4'],
     ],
-  },
+  })),
   {
     name: 'Empfänger',
     pfad: '/empfaenger',
@@ -67,54 +74,79 @@ export const ansichten = ({ versandNr }) => [
         : ['Erste Karte', `${P} div.flex-col > div.rounded-xl >> nth=0`, 'main ul.flex-col li >> nth=0'],
     ],
   },
-  {
-    name: 'Einstellungen',
+  // Einstellungen mit den Daten, wie der Server sie liefert (nicht an den Platzhalter angepasst), und mit sehr
+  // kurzen und sehr langen Werten: Die Länge von Adresse, Name und Absender kennt der Platzhalter vorher nicht.
+  ...[
+    ['', null],
+    [', kurze Werte', (d) => ({ ...d, absender: '', rueckmeldung_an: 1, kunde: { ...d.kunde, name: 'A', anmeldeseite: 'https://a.example.test/' } })],
+    [
+      ', lange Werte',
+      (d) => ({
+        ...d,
+        absender: 'Beispielpraxis Newsletter und Neuigkeiten für alle Patientinnen und Patienten <newsletter@beispielpraxis-mit-langem-namen.example.test>',
+        rueckmeldung_an: 3,
+        kunde: {
+          ...d.kunde,
+          name: 'Beispielpraxis für Allgemeinmedizin und Naturheilkunde mit langem Namen',
+          anmeldeseite: 'https://newsletter.beispielpraxis-mit-langem-namen.example.test/anmeldung/mit/einem/sehr/langen/pfad/fuer/den/test',
+        },
+      }),
+    ],
+  ].map(([titel, angepasst]) => ({
+    name: `Einstellungen${titel}`,
     pfad: '/einstellungen',
     api: /\/verwaltung\/api\/einstellungen(\?|$)/,
     platz: `${P}[data-form="formular"]`,
-    angepasst: (d) => ({ ...d, kunde: { ...d.kunde, anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung' } }),
+    ...(angepasst ? { angepasst } : {}),
     anker: (breit) => [
       ['Kopf', KOPF, KOPF],
       ['Karte 1', `${P} section[aria-labelledby="absender"]`, 'main section[aria-labelledby="absender"]'],
+      ...['Kunde', 'Absender (Standard-Mailserver)', 'Anmeldeseite', 'Akzentfarbe', 'Einwilligungstext'].map((z) => [`Zeile „${z}“`, `${P} dt:text-is("${z}") + dd`, `main dt:text-is("${z}") + dd`]),
       breit
         ? ['Karte 2', `${P} section[aria-labelledby="grenzen"]`, 'main section[aria-labelledby="grenzen"]']
         : ['Karte 2 (darunter)', `${P} section[aria-labelledby="grenzen"]`, 'main section[aria-labelledby="grenzen"]'],
+      ...['Zustellversuche je Mail', 'Bericht per E-Mail nach dem Versand', 'Anbindung der Website'].map((z) => [`Zeile „${z}“`, `${P} dt:text-is("${z}") + dd`, `main dt:text-is("${z}") + dd`]),
     ],
-  },
-  {
-    name: 'Personen',
+  })),
+  ...[
+    // Mit der einen Person, die es auf einer frischen Einrichtung gibt, und mit mehreren Personen.
+    ['', null],
+    [
+      ', mehrere Personen',
+      (d) => ({
+        ...d,
+        benutzer: [
+          ...d.benutzer,
+          ...[2, 3, 4].map((id) => ({
+            id: 1000 + id,
+            name: `Beispielperson ${id}`,
+            email: `person${id}@example.test`,
+            gesperrt: false,
+            eingerichtet: true,
+            gruppen: ['Adresspflege'],
+            sperrbar: true,
+            sperr_grund: null,
+            angelegt: '2026-12-14T10:00:00',
+            letzte_anmeldung: '2026-12-14T10:00:00',
+            kunden: 1,
+            superadmin: false,
+          })),
+        ],
+      }),
+    ],
+  ].map(([titel, angepasst]) => ({
+    name: `Personen${titel}`,
     pfad: '/personen',
     api: /\/verwaltung\/api\/benutzer(\?|$)/,
     platz: `${P}[data-form="liste"]`,
-    // Mit nur einer Person (der eigenen) gäbe es keine Nachbarkarte; die Reihe ist so hoch wie die höchste Karte. Drei
-    // erfundene Personen dazu, wie auf einer echten Seite.
-    angepasst: (d) => ({
-      ...d,
-      benutzer: [
-        ...d.benutzer,
-        ...[2, 3, 4].map((id) => ({
-          id: 1000 + id,
-          name: `Beispielperson ${id}`,
-          email: `person${id}@example.test`,
-          gesperrt: false,
-          eingerichtet: true,
-          gruppen: ['Adresspflege'],
-          sperrbar: true,
-          sperr_grund: null,
-          angelegt: '2026-12-14T10:00:00',
-          letzte_anmeldung: '2026-12-14T10:00:00',
-          kunden: 1,
-          superadmin: false,
-        })),
-      ],
-    }),
+    ...(angepasst ? { angepasst } : {}),
     anker: () => [
       ['Kopf', KOPF, KOPF],
       ['Karte 1', `${P} ul.grid > li:nth-child(1)`, 'main ul.grid > li:nth-child(1)'],
       // Die dritte Karte liegt bei zwei Spalten in der zweiten Reihe und zeigt, ob sich Höhenunterschiede summieren.
-      ['Karte 3', `${P} ul.grid > li:nth-child(3)`, 'main ul.grid > li:nth-child(3)'],
+      ['Karte 3', `${P} ul.grid > li:nth-child(3)`, 'main ul.grid > li:nth-child(3)', true],
     ],
-  },
+  })),
   {
     name: 'Mail-Vorschau',
     pfad: `/versaende/${versandNr}`,
@@ -154,8 +186,7 @@ export async function messen(p, BASE, a, breit) {
   const halten = async (r) => {
     await tor;
     if (!a.angepasst && !process.env.SPRUNG_DEBUG) return void (await r.continue().catch(() => {}));
-    // Die Länge von Adressen hängt von der Umgebung ab (Port, Host): Mit einer festen, echten Adressen ähnlichen Länge
-    // ist die Messung wiederholbar.
+    // Ohne `angepasst` gelten die Daten, wie der Server sie liefert; mit `angepasst` Werte, die der Platzhalter nicht kennt.
     const antwort = await r.fetch().catch(() => null);
     if (!antwort) return;
     if (process.env.SPRUNG_DEBUG) console.log(`ANTWORT ${a.name}: ${JSON.stringify(await antwort.json())}`);
