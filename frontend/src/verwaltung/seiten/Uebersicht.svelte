@@ -36,17 +36,91 @@
   });
 
   const kachel = 'rounded-xl border bg-card p-4 sm:p-5';
+  // Mit und ohne Versand gleich hoch (mindestens so hoch wie die gefüllte Karte, auch mit den breiteren Schriften der CI), damit die Zeile darunter nicht springt.
+  const versandHoehe = 'min-h-[12.5rem] sm:min-h-[7.4rem]';
+  // Beispielwerte für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text.
+  const BEISPIEL: Daten = {
+    angemeldet: 1234,
+    unbestaetigt: 1234,
+    abgemeldet: 1234,
+    bereinigt: 1234,
+    unzustellbar: 1234,
+    letzter_versand: {
+      id: 0,
+      betreff: 'Newsletter der Beispielpraxis',
+      zustand: 'fertig verschickt',
+      freigegeben: '2026-12-14T10:00:00',
+      gesendet: 1234,
+      offen: 0,
+      fehlgeschlagen: 0,
+      zustellquote: 0.99,
+      abmeldequote: 0.01,
+    },
+    heute_gesendet: 1234,
+    warnungen: [],
+  };
 </script>
 
 <Kopf titel="Übersicht" text="Wie es um den Newsletter steht." />
 
+{#snippet inhalt(d: Daten)}
+  <h2 class="text-base font-semibold">Auf einen Blick</h2>
+  <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=angemeldet')}>
+      <div class="text-sm text-muted-foreground">Angemeldet</div>
+      <div class="mt-1 text-3xl font-semibold tracking-tight" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></div>
+      <div class="mt-1 text-xs text-muted-foreground">bekommen den Newsletter</div>
+    </a>
+    <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unbestaetigt')}>
+      <div class="text-sm text-muted-foreground">Unbestätigt</div>
+      <div class="mt-1 text-3xl font-semibold tracking-tight"><span class="laden-wert">{zahl(d.unbestaetigt)}</span></div>
+      <div class="mt-1 text-xs text-muted-foreground">warten auf die Bestätigung</div>
+    </a>
+    <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=abgemeldet')}>
+      <div class="text-sm text-muted-foreground">Abgemeldet</div>
+      <div class="mt-1 text-3xl font-semibold tracking-tight"><span class="laden-wert">{zahl(d.abgemeldet)}</span></div>
+      <div class="mt-1 text-xs text-muted-foreground">bekommen nichts mehr</div>
+    </a>
+    <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unzustellbar')}>
+      <div class="text-sm text-muted-foreground">Unzustellbar</div>
+      <div class="mt-1 text-3xl font-semibold tracking-tight"><span class="laden-wert">{zahl(d.unzustellbar)}</span></div>
+      <div class="mt-1 text-xs text-muted-foreground">letzte Sendung gescheitert</div>
+    </a>
+  </div>
+
+  <h2 class="mt-8 text-base font-semibold">Letzter Versand</h2>
+  {#if d.letzter_versand}
+    {@const l = d.letzter_versand}
+    <div class="{kachel} {versandHoehe} grid gap-4 sm:grid-cols-[1fr_auto]">
+      <div class="min-w-0">
+        <div class="truncate text-lg font-medium"><span class="laden-wert">{l.betreff}</span></div>
+        <div class="text-sm text-muted-foreground">Freigegeben am <span class="laden-wert">{datum(l.freigegeben)} · {l.zustand}</span></div>
+        {#if app.darf('versand.lesen')}
+          <a class="laden-wert mt-2 inline-block text-sm font-medium text-brand underline-offset-4 hover:underline" href={href(`/versaende/${l.id}`)}>Bericht ansehen</a>
+        {/if}
+      </div>
+      <dl class="m-0 grid grid-cols-3 gap-4 text-center sm:min-w-80">
+        <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{zahl(l.gesendet)}</span></dd></div>
+        <div><dt class="text-xs text-muted-foreground">Zustellquote</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.zustellquote)}</span></dd></div>
+        <div><dt class="text-xs text-muted-foreground">Abmeldequote</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.abmeldequote)}</span></dd></div>
+      </dl>
+    </div>
+  {:else}
+    <div class="{kachel} {versandHoehe}"><p class="m-0 text-sm text-muted-foreground">Noch kein Newsletter freigegeben.</p></div>
+  {/if}
+  <p class="mt-4 text-xs text-muted-foreground">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> Mails · Bereinigt: <span class="laden-wert">{zahl(d.bereinigt)}</span></p>
+{/snippet}
+
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !d}
-  <Laden />
+  <Laden form="kacheln">{@render inhalt(BEISPIEL)}</Laden>
 {:else}
+  <div class="inhalt-ein">
+  {@render inhalt(d)}
+
   {#if d.warnungen.length}
-    <section class="mb-6 flex flex-col gap-2" aria-label="Warnungen">
+    <section class="mt-6 flex flex-col gap-2" aria-label="Warnungen">
       {#each d.warnungen as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
         <Meldung art="warnung">
           {w.text}
@@ -57,50 +131,5 @@
       {/each}
     </section>
   {/if}
-
-  <h2 class="text-base font-semibold">Auf einen Blick</h2>
-  <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-    <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=angemeldet')}>
-      <div class="text-sm text-muted-foreground">Angemeldet</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight" data-testid="zahl-angemeldet">{zahl(d.angemeldet)}</div>
-      <div class="mt-1 text-xs text-muted-foreground">bekommen den Newsletter</div>
-    </a>
-    <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unbestaetigt')}>
-      <div class="text-sm text-muted-foreground">Unbestätigt</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight">{zahl(d.unbestaetigt)}</div>
-      <div class="mt-1 text-xs text-muted-foreground">warten auf die Bestätigung</div>
-    </a>
-    <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=abgemeldet')}>
-      <div class="text-sm text-muted-foreground">Abgemeldet</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight">{zahl(d.abgemeldet)}</div>
-      <div class="mt-1 text-xs text-muted-foreground">bekommen nichts mehr</div>
-    </a>
-    <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unzustellbar')}>
-      <div class="text-sm text-muted-foreground">Unzustellbar</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight">{zahl(d.unzustellbar)}</div>
-      <div class="mt-1 text-xs text-muted-foreground">letzte Sendung gescheitert</div>
-    </a>
   </div>
-
-  <h2 class="mt-8 text-base font-semibold">Letzter Versand</h2>
-  {#if d.letzter_versand}
-    {@const l = d.letzter_versand}
-    <div class="{kachel} grid gap-4 sm:grid-cols-[1fr_auto]">
-      <div class="min-w-0">
-        <div class="truncate text-lg font-medium">{l.betreff}</div>
-        <div class="text-sm text-muted-foreground">Freigegeben am {datum(l.freigegeben)} · {l.zustand}</div>
-        {#if app.darf('versand.lesen')}
-          <a class="mt-2 inline-block text-sm font-medium text-brand underline-offset-4 hover:underline" href={href(`/versaende/${l.id}`)}>Bericht ansehen</a>
-        {/if}
-      </div>
-      <dl class="m-0 grid grid-cols-3 gap-4 text-center sm:min-w-80">
-        <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="m-0 text-xl font-semibold">{zahl(l.gesendet)}</dd></div>
-        <div><dt class="text-xs text-muted-foreground">Zustellquote</dt><dd class="m-0 text-xl font-semibold">{prozent(l.zustellquote)}</dd></div>
-        <div><dt class="text-xs text-muted-foreground">Abmeldequote</dt><dd class="m-0 text-xl font-semibold">{prozent(l.abmeldequote)}</dd></div>
-      </dl>
-    </div>
-  {:else}
-    <p class="text-sm text-muted-foreground">Noch kein Newsletter freigegeben.</p>
-  {/if}
-  <p class="mt-4 text-xs text-muted-foreground">Heute versendet: {zahl(d.heute_gesendet)} Mails · Bereinigt: {zahl(d.bereinigt)}</p>
 {/if}

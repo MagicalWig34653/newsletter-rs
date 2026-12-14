@@ -6,6 +6,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Beim Laden zeigt die Verwaltung Platzhalter in der Form des Inhalts (Liste, Tabelle, Formular, Kacheln, Vorschau)
+  statt „Wird geladen …“; Überschrift und Navigation stehen sofort. Die Platzhalter fliegen dezent ein und pulsieren
+  leise; bei „Bewegung reduzieren“ stehen sie still. Wenn die Inhalte eintreffen, springt die Seite nicht mehr: Die
+  Platzhalter von Übersicht, Einstellungen und Personen haben denselben Aufbau wie der Inhalt (Beschriftungen stehen
+  schon da, die Werte pulsieren), bei jeder Fensterbreite von 390 bis 1920 px; der Inhalt blendet kurz ein. Die
+  Unterzeile der Einstellungen ist fest, der Kundenname steht dort als Zeile „Kunde“.
+  Warnungen der Übersicht stehen unter dem Inhalt, damit sie beim Eintreffen nichts verschieben; in den Einstellungen stehen
+  Name, Absender und Adresse in einer Zeile (voller Wert im Tooltip), damit die Höhe nicht von ihrer Länge abhängt.
 - Swarm: Die Zahl der Instanzen ist einstellbar (`NEWSLETTER_REPLICAS`, Standard 1), und ein Node lässt sich bevorzugen
   (`NEWSLETTER_BEVORZUGTER_NODE`): Dort läuft wenn möglich eine Instanz, bei einem Ausfall laufen alle auf den übrigen.
   Anmeldedrosselung und Sperren zählen je Instanz; bei mehreren die Grenze am Proxy setzen (Proxy-Beispiel). Die

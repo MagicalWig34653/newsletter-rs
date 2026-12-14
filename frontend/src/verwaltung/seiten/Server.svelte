@@ -67,7 +67,7 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !d}
-  <Laden />
+  <Laden form="formular" />
 {:else}
   <form class="grid max-w-3xl gap-4" onsubmit={speichern} novalidate>
     <section class="grid gap-3 rounded-xl border p-5" aria-labelledby="assistent-titel">

@@ -765,6 +765,64 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   und die Tests als Beleg angibt. Ein Bericht mit offenen, bestätigten Lücken kommt nicht ins Repo.
 - **Grund:** Das Repo ist öffentlich; ohne Stand liest sich der alte Bericht wie eine Liste offener Lücken.
 
+## 2026-12-14 – Laden mit Platzhaltern in Form des Inhalts (Karte 23B1B90B)
+
+- **Entscheidung:** Eine Komponente (`Laden.svelte`) mit den Formen `liste`, `tabelle`, `formular`, `kacheln`,
+  `vorschau` auf dem `Skeleton`-Baustein von shadcn-svelte. Sichtbar erst nach 200 ms, bei „Bewegung reduzieren“
+  ohne Animation; der Text „Wird geladen …“ bleibt nur für Vorlesegeräte.
+- **Grund:** Lino 14.12.: kein bloßer Ladetext. Wenige Formen an einer Stelle statt eines Nachbaus je Seite.
+- **Entscheidung:** Bis die Sitzung da ist, zeigt die Verwaltung nur den Platzhalter, noch ohne Navigation und
+  Überschrift. Grund: Vorher steht nicht fest, ob jemand angemeldet ist und welche Bereiche die Person sehen darf.
+- **Offen:** Die öffentlichen Anmeldeseiten (`App.svelte`, „Einen Moment bitte …“) blieben auf Anweisung unberührt.
+- **Entscheidung (Nachbesserung, Lino 14.12., Review 36DCB3B6):** Der Platzhalter fliegt in 0,3 s dezent ein
+  (8 px von unten, `platz-ein`); die Balken pulsieren leise (2,4 s, `platz-puls`) und gegeneinander versetzt, damit
+  nicht alles im Gleichtakt flackert. Das Pulsieren wechselt die Füllung zwischen 7 und 17 Prozent der Textfarbe, nicht
+  die Deckkraft: Über die Deckkraft (1 auf 0,6) waren es auf hellem Grund nur etwa 10 von 255 Stufen, in den Bewegtbildern
+  kaum zu sehen (Abnahme f-01362b63); so sind es etwa 24. Beides steht in `verwaltung.css`, die Regel für „Bewegung
+  reduzieren“ schaltet beides ab. Der Test prüft Namen, Dauer, Weg und die Spanne der Füllung (6 bis 14 Prozentpunkte),
+  damit „dezent“ weder unsichtbar noch unruhig wird.
+- **Grund:** Wunsch nach lebendigeren Platzhaltern ohne Unruhe; ein eigener Name statt `animate-pulse` von Tailwind
+  (Deckkraft bis 0,5, alle Balken im Gleichtakt).
+- **Entscheidung (ersetzt die frühere „kein Übergang“-Regel, Lino 14.12., Review 83BDF3A9: „Wenn die Inhalte kommen
+  springt es finde ich zu doll“):** Die Platzhalter sind in der gemessenen Größe des echten Inhalts gebaut: Jede Zeile
+  hat die Höhe der echten Textzeile (Hilfsbaustein `zeile`), Tabellenzeilen und Karten die echte Höhe, die Kopfzeile
+  der Mail-Vorschau reserviert den Platz der Umschalter Handy/Rechner, die Unterzeile der Einstellungen ist fest (der
+  Kundenname steht als Zeile „Kunde“ in der ersten Karte statt in der Unterzeile). Der Inhalt blendet in 0,2 s von 30
+  auf 100 Prozent Deckkraft ein (`inhalt-ein`, nur Deckkraft, keine Bewegung, bei „Bewegung reduzieren“ aus).
+  Der Platzhalter verschwindet dabei sofort, die Überblendung betrifft nur den Inhalt.
+- **Grund:** Der Sprung kam vom Layout (8 statt 25 Tabellenzeilen, 1 statt 2 Spalten, Umbrüche am Handy), nicht von
+  der Animation; deshalb zuerst die Maße, das Einblenden mildert nur den harten Wechsel.
+- **Entscheidung (Nachforderung der Abnahme f-c4b59d57, ersetzt die Zeilenzahlen):** Wo Texte je nach Breite und Schrift
+  umbrechen (Übersicht, Einstellungen, Personen), besteht der Platzhalter aus demselben Aufbau wie der Inhalt: ein
+  gemeinsamer Svelte-Baustein (`{#snippet}`) wird einmal mit den geladenen Daten und einmal mit Beispielwerten
+  gerendert. Die festen Beschriftungen stehen schon da, die Werte erscheinen als pulsierende Balken (`.laden-wert`,
+  Text durchsichtig), Knöpfe als graue Flächen; der Platzhalter ist `inert` und `aria-hidden`. Der Umbruch folgt so
+  jeder Breite und Schrift von selbst, auch in der CI. Die Beispielwerte sind die einer frischen Einrichtung (nur Name
+  als Absender, Bericht aus, Website nicht angebunden), bei Personen ist die erste Karte die eigene (mit „Du“ und
+  gesperrtem Sperren-Knopf). Die Empfängerliste hat 20 Platzhalterzeilen statt 10 (die echte Seite hat 50 und reicht über
+  jedes Fenster). Die Karte „Letzter Versand“ ist mit und ohne Versand gleich hoch.
+- **Entscheidung (Nachforderung der Abnahme f-c4b59d57, Nachprüfung 1):** Warnungen der Übersicht stehen unter dem Inhalt
+  statt darüber. Sie sind im laufenden Betrieb der Normalfall (schon ein unzustellbarer Empfänger löst eine aus), und ob
+  eine kommt, weiß der Platzhalter vorher nicht; oben eingefügt schoben sie alles um 66 bis 86 px. Unten verschieben sie
+  nichts, was schon da ist (gemessen 0 px mit einer und mit zwei Warnungen). Nachteil: Am Handy liegen sie unter dem
+  Bildschirmrand; die Zahl der unzustellbaren Empfänger zeigt weiterhin die Kachel oben.
+- **Entscheidung (dieselbe Nachforderung):** In den Einstellungen steht die Beschriftung über dem Wert, und Name, Absender
+  und Adresse der Anmeldeseite stehen in einer Zeile (abgeschnitten, vollständig im Tooltip). Wie lang sie sind, weiß der
+  Platzhalter nicht; mit Umbruch hing die Höhe der Karte davon ab (40 px am Rechner, 20 px am Handy). Das Gitter der Karten
+  hat eine Spalte mit Mindestbreite 0, sonst macht die längste Adresse die Karte breiter als den Bildschirm. Die Zeile
+  „Bericht per E-Mail“ nennt nur „aus“ oder die Zahl der Adressen; der Hinweis auf „Versände“ steht immer darunter. Die
+  Karten der Personen werden nicht mehr auf Reihenhöhe gestreckt, damit die eigene Karte mit einer einzigen Person gleich
+  hoch ist wie im Platzhalter.
+- **Entscheidung:** Der Test misst jede Hauptansicht bei 390, 768, 1024, 1100, 1280, 1440 und 1920 px mit den Daten, wie
+  der Server sie liefert (nicht an den Platzhalter angepasst), und mit abweichenden: Einstellungen mit sehr kurzen und
+  sehr langen Werten, Übersicht ohne Versand, mit einer und mit zwei Warnungen, Personen mit einer und mit mehreren
+  Personen. Gemessen werden auch die Zeilen innerhalb der Karten. Erlaubt sind höchstens 6 px Unterschied zwischen
+  Platzhalter und Inhalt, überall gleich, auch in der CI. Gemessen sind es höchstens 0,6 px.
+- **Grenze (bekannt):** Die Höhe der Gruppenkarten hängt von Rechten und Newslettern ab und ist nur geschätzt. Die Karte
+  „Anmeldeseite ändern“ (nur mit dem Recht) hat keinen Platzhalter; sie liegt ganz unten und verschiebt nichts.
+- **Entscheidung:** Personen und Gruppen zeigen den Platzhalter in zwei Spalten wie die echte Kartenliste (Benutzer ab 768 px,
+  Gruppen ab 1024 px).
+
 ## 2026-12-14 – Swarm: bevorzugter Node mit Rückfall, Repliken einstellbar (Karte 538EB068)
 
 - **Entscheidung (Lino, 14.12.):** `NEWSLETTER_REPLICAS` (Standard 1) und `NEWSLETTER_BEVORZUGTER_NODE`. Löst „eine
