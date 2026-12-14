@@ -66,6 +66,7 @@ const ansichten = [
   { name: 'uebersicht', ziel: ['link', 'Übersicht'], api: /\/verwaltung\/api\/uebersicht(\?|$)/ },
   { name: 'empfaenger', ziel: ['link', 'Empfänger'], api: /\/verwaltung\/api\/empfaenger(\?|$)/ },
   { name: 'einstellungen', ziel: ['link', 'Einstellungen'], api: /\/verwaltung\/api\/einstellungen(\?|$)/ },
+  { name: 'personen', ziel: ['link', 'Personen & Rechte'], api: /\/verwaltung\/api\/benutzer(\?|$)/ },
   { name: 'vorschau', ziel: ['versand'], api: /\/verwaltung\/api\/versaende\/vorschau(\?|$)/ },
 ];
 

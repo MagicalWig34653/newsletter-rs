@@ -48,8 +48,8 @@
     letzter_versand: {
       id: 0,
       betreff: 'Newsletter der Beispielpraxis',
-      zustand: 'gesendet',
-      freigegeben: '2026-01-01T10:00:00',
+      zustand: 'fertig verschickt',
+      freigegeben: '2026-12-14T10:00:00',
       gesendet: 1234,
       offen: 0,
       fehlgeschlagen: 0,

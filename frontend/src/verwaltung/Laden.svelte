@@ -110,7 +110,10 @@
           <div>{@render zeile('h-5', 'h-3 w-10')}</div>
           {@render zeile('h-5', 'h-3 w-1/2 max-w-56')}
         </div>
-        <div data-platz="hinweis">{@render zeile('h-4', 'h-2.5 w-64 max-w-full')}</div>
+        <!-- Der Satz der Vorschau selbst (Breite in Pixeln dreistellig): Er bricht je nach Schrift und Breite um. -->
+        <div data-platz="hinweis" class="laden-text">
+          <p class="m-0 text-xs text-muted-foreground"><span class="laden-wert">So sieht die Mail auf einem Handy aus, 390 Pixel breit.</span></p>
+        </div>
         <div class="rounded-lg border bg-muted/40 p-2">
           <div class="mx-auto flex h-[56rem] w-[390px] max-w-full flex-col gap-3 p-4">
             <Skeleton class="h-6 w-1/2" />
