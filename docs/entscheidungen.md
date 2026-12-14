@@ -841,3 +841,10 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Gesamtgrenze von 2000 entfällt). Ändert den Teil „im Speicher“ des Vorschau-Eintrags.
 - **Grund:** Der Rahmen holt das Dokument bei mehreren Repliken sonst oft bei der falschen (404).
 
+
+## 2026-12-14 – Icon: vier Entwürfe, Einbau erst nach Linos Wahl (Karte 385C011C)
+
+- **Entscheidung:** Unter `docs/bilder/icon-entwuerfe/` liegen vier Motive (Umschlag mit Punkt, Megafon, Ausgabe,
+  Buchstabe N) als SVG und Ansichten. Im Programm ist nichts eingebaut.
+- **Grund:** Auftrag: erst wählt Lino. Ein Papierflieger wurde verworfen, weil er Weiß auf Blau wie das Zeichen
+  eines Messengers aussieht (keine fremden Marken).
