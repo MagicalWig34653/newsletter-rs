@@ -911,3 +911,12 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Nachtrag (Abnahme f-94335c87):** Das „maskable“-Bild ist eine eigene Fassung (`frontend/icon/kachel-maskable.svg`, Motiv auf
   90 %), nicht mehr dieselbe Datei wie das normale 512-px-Icon. Grund: Das Motiv reichte 41,1 % der Bildkante vom Mittelpunkt, die
   Sicherzone für Formmasken (Kreis) liegt bei 40 %; jetzt etwa 37 %. Der Test `maskable_icon_liegt_in_der_sicherzone` misst das.
+
+## 2026-12-14 – Fester Stand v0.5.0 für den Versand am 15.12. (Auftrag f-fc73c0be)
+
+- **Entscheidung:** Version `v0.5.0` auf main nach PR #57 (`7b844e1`). Tag-Push löst den Image-Lauf aus (Tags `:0.5.0`,
+  `:sha-7b844e1`, `:latest`; Smoke und Swarm-Smoke je Architektur vor dem Push, Manifest mit amd64 und arm64).
+  `Cargo.toml` bleibt auf 0.1.0 und der Changelog bei „Unveröffentlicht“, wie bei v0.1.0 bis v0.4.0 (der Tag ist die Version).
+- **Entscheidung:** Das Icon oben links (PR #59) ist nicht im Stand; es wartete auf Abnahme, der Versand geht vor. Es kommt
+  mit dem nächsten Tag.
+- **Beleg:** Probelauf siehe `docs/abnahme/probelauf-fester-stand.md`.
