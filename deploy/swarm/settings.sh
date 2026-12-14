@@ -458,7 +458,7 @@ secret_menu() {
   local k
   while :; do
     ui_size
-    wt --title "Geheimnisse ersetzen" --menu "Der alte Wert wird nie angezeigt. Esc: zurück" "$UI_H" "$UI_W" 5 \
+    wt --title "Geheimnisse ersetzen" --cancel-button Abbrechen --menu "Der alte Wert wird nie angezeigt. Esc: zurück" "$UI_H" "$UI_W" 5 \
       DB_PASSWORD "Passwort des Datenbank-Benutzers" \
       NEWSLETTER_ENCRYPTION_KEY "Schlüssel der Mailserver-Passwörter (macht gespeicherte unlesbar)" || return 0
     k="$UI_OUT"
@@ -497,13 +497,13 @@ edit_key() {
     for c in ${T_CHOICES[$k]//|/ }; do opts+=("$c" ""); done
     [[ ${T_TYPE[$k]} != *\? ]] || opts+=("leer" "")
     opts+=("Default" "zurück auf ${T_DEF[$k]:-leer}")
-    wt --title "$k" --default-item "$(eff_value "$k")" --menu "$(info_text "$k")" "$UI_H" "$UI_W" 6 "${opts[@]}" || return 0
+    wt --title "$k" --default-item "$(eff_value "$k")" --cancel-button Abbrechen --menu "$(info_text "$k")" "$UI_H" "$UI_W" 6 "${opts[@]}" || return 0
     case "$UI_OUT" in Default) queue_unset "$k" ;; leer) queue_set "$k" "" ;; *) queue_set "$k" "$UI_OUT" ;; esac
     return 0
   fi
   v="$(eff_value "$k")"
   while :; do
-    wt --title "$k" --inputbox "$(info_text "$k")"$'\n\n'"Neuer Wert (leer = zurück auf den Default):" "$UI_H" "$UI_W" "$v" || return 0
+    wt --title "$k" --cancel-button Abbrechen --inputbox "$(info_text "$k")"$'\n\n'"Neuer Wert (leer = zurück auf den Default):" "$UI_H" "$UI_W" "$v" || return 0
     v="$UI_OUT"
     if [ -z "$v" ] && in_file "$k"; then queue_unset "$k"; return 0; fi
     if validate "$k" "$v"; then queue_set "$k" "$v"; return 0; fi
@@ -520,7 +520,7 @@ group_menu() { # Gruppenname
       else items+=("$k" "$(show_val "$k" "$(eff_value "$k")" | cut -c1-40)  [$(state_label "$k")]"); fi
     done
     ui_size
-    wt --title "Einstellungen › $g" --menu "Enter: ändern, Esc: zurück" "$UI_H" "$UI_W" "$UI_LH" "${items[@]}" || return 0
+    wt --title "Einstellungen › $g" --cancel-button Abbrechen --menu "Enter: ändern, Esc: zurück" "$UI_H" "$UI_W" "$UI_LH" "${items[@]}" || return 0
     edit_key "$UI_OUT"
   done
 }
@@ -546,7 +546,7 @@ apply_now() {
   check_all
   if [ "${#CHK_ERR[@]}" -gt 0 ]; then ui_msg Anwenden "Erst die Fehler beheben:"$'\n'"$(printf '%s\n' "${CHK_ERR[@]}")"; return 0; fi
   ui_size
-  wt --title Anwenden --menu "Nichts wird ohne Bestätigung ausgerollt." "$UI_H" "$UI_W" 3 \
+  wt --title Anwenden --cancel-button Abbrechen --menu "Nichts wird ohne Bestätigung ausgerollt." "$UI_H" "$UI_W" 3 \
     A "Einstellungen ausrollen (update.sh --redeploy, gleicher Stand)" \
     D "Trockenlauf anzeigen (update.sh --redeploy --dry-run)" || return 0
   case "$UI_OUT" in
