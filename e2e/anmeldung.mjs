@@ -1,0 +1,259 @@
+// Browser-E2E der Anmeldung mit Passwort gegen das echte Programm, MariaDB und Mailpit: Einladung, neues und
+// gemerktes Gerät, zweite Stufe, erneute Bestätigung, „Passwort vergessen“, Sperre.
+// Aufruf über scripts/e2e.sh (setzt BASE, MAILPIT_API, EINLADUNG aus `newsletter benutzer anlegen`, DB_CONTAINER
+// und DB_NAME). Mit BILDER=<Ordner> legt er dabei Bilder jedes Zustands ab (hell und dunkel, Handy und Rechner;
+// scripts/bilder-anmeldung.sh). Nur Adressen unter example.test.
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash, createHmac } from 'node:crypto';
+import http from 'node:http';
+import { mkdirSync } from 'node:fs';
+
+const { BASE, MAILPIT_API: API, EINLADUNG, BILDER, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(BASE && API && EINLADUNG && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, EINLADUNG, DB_CONTAINER oder DB_NAME fehlt');
+const WER = 'mia.muster@example.test';
+const warte = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const FEHLGESCHLAGEN = 'Anmeldung fehlgeschlagen. Bitte E-Mail und Passwort prüfen oder „Passwort vergessen“ wählen.';
+if (BILDER) mkdirSync(BILDER, { recursive: true });
+
+const browser = await chromium.launch();
+const fehler = [];
+const ANSICHTEN = { handy: { width: 390, height: 844 }, rechner: { width: 1280, height: 860 } };
+
+async function neueSeite() {
+  const ctx = await browser.newContext({ locale: 'de-DE', viewport: ANSICHTEN.rechner });
+  const p = await ctx.newPage();
+  // Verstöße gegen die Inhaltsrichtlinie und Skriptfehler zählen als Fehlschlag.
+  p.on('console', (m) => {
+    if (m.type() === 'error' && !/status of (4\d\d|503)/.test(m.text())) fehler.push(m.text());
+  });
+  p.on('pageerror', (e) => fehler.push(String(e)));
+  return p;
+}
+
+/** Bild des aktuellen Zustands in allen vier Fassungen; kein Querscrollen in keiner. */
+async function bild(p, name) {
+  for (const [ansicht, groesse] of Object.entries(ANSICHTEN)) {
+    await p.setViewportSize(groesse);
+    for (const farbe of ['light', 'dark']) {
+      await p.emulateMedia({ colorScheme: farbe });
+      await warte(BILDER ? 250 : 0);
+      const breite = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+      assert.ok(breite[0] <= breite[1], `${name} ${ansicht}: Querscrollen ${breite}`);
+      if (BILDER) await p.screenshot({ path: `${BILDER}/${name}-${ansicht}-${farbe === 'light' ? 'hell' : 'dunkel'}.png`, fullPage: true });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(ANSICHTEN.rechner);
+}
+
+const h1 = (p, text) => p.locator('h1').filter({ hasText: text }).first().waitFor();
+const knopf = (p, name) => p.getByRole('button', { name, exact: true });
+
+/** Text der neuesten Mail an die Adresse, die auf das Muster passt. */
+async function mail(muster, seit) {
+  for (let i = 0; i < 100; i++) {
+    const liste = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:${WER}`)}`)).json();
+    for (const m of liste.messages ?? []) {
+      if (Date.parse(m.Created) < seit) continue;
+      const voll = await (await fetch(`${API}/api/v1/message/${m.ID}`)).json();
+      const treffer = voll.Text.match(muster);
+      if (treffer) return treffer[1] ?? treffer[0];
+    }
+    await warte(150);
+  }
+  assert.fail(`keine Mail mit ${muster}`);
+}
+
+/** RFC 6238, wie eine Authenticator-App. `schritt` +1: Jeder Code gilt nur einmal. */
+function totp(base32, schritt = 0) {
+  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const c of base32.replace(/\s/g, '')) bits += abc.indexOf(c).toString(2).padStart(5, '0');
+  const schluessel = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const zaehler = Buffer.alloc(8);
+  zaehler.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + schritt));
+  const h = createHmac('sha1', schluessel).update(zaehler).digest();
+  const o = h[19] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+async function anmeldeformular(p, passwort) {
+  await p.goto(`${BASE}/verwaltung`);
+  await h1(p, 'Willkommen zurück.');
+  await p.getByLabel('E-Mail-Adresse').fill(WER);
+  await p.getByLabel('Passwort', { exact: true }).fill(passwort);
+  await knopf(p, 'Anmelden').click();
+}
+
+// ---------------------------------------------------------------- Einladung: Passwort oder Passkey
+const p = await neueSeite();
+await p.goto(EINLADUNG);
+await h1(p, 'Willkommen, Mia Muster.');
+await p.getByRole('button', { name: /^Passkey/ }).waitFor();
+await bild(p, '01-einladung-wahl');
+await p.getByRole('button', { name: /^Passwort/ }).click();
+const neu = p.getByLabel('Neues Passwort');
+await neu.fill('kurz');
+await knopf(p, 'Passwort speichern').click();
+await p.getByText(/mindestens 12 Zeichen/i).first().waitFor();
+await bild(p, '02-einladung-passwort-zu-kurz');
+await knopf(p, 'Passwort vorschlagen').click();
+await p.waitForFunction(() => document.querySelector('#neues-passwort').value.length >= 12);
+const passwort = await neu.inputValue();
+assert.equal(await neu.getAttribute('type'), 'text', 'Vorschlag ist lesbar');
+assert.equal(await p.getByText(/braucht mindestens/).count(), 0, 'alte Meldung ist weg');
+await bild(p, '03-einladung-passwort-vorschlag');
+await knopf(p, 'Passwort speichern').click();
+await h1(p, 'Passwort gespeichert');
+await bild(p, '04-einladung-fertig');
+
+// ---------------------------------------------------------------- Neues Gerät: Code per Mail, dann gemerkt
+const q = await neueSeite();
+await q.goto(`${BASE}/verwaltung`);
+await h1(q, 'Willkommen zurück.');
+await bild(q, '05-anmelden');
+await anmeldeformular(q, 'falsch-aber-lang-genug');
+await q.getByText(FEHLGESCHLAGEN).waitFor();
+await bild(q, '06-anmelden-falsch');
+let seit = Date.now() - 1000;
+await anmeldeformular(q, passwort);
+await h1(q, 'Neues Gerät bestätigen');
+await bild(q, '07-neues-geraet-code');
+const code = await mail(/Anmelde-Code: (\d{6})/, seit);
+await q.getByLabel('Anmelde-Code').fill(code === '000000' ? '111111' : '000000');
+await knopf(q, 'Bestätigen').click();
+await q.getByText(/Der Code stimmt nicht/).waitFor();
+await bild(q, '08-code-falsch');
+await q.getByLabel('Anmelde-Code').fill(code);
+await q.getByLabel('Dieses Gerät 90 Tage merken').check();
+await knopf(q, 'Bestätigen').click();
+await h1(q, 'Übersicht');
+// Gemerkt: ohne Sitzung wieder anmelden, ganz ohne Code.
+await q.context().clearCookies({ name: 'nl_verwaltung' });
+await anmeldeformular(q, passwort);
+await h1(q, 'Übersicht');
+
+// ---------------------------------------------------------------- Assistenten verbinden mit Passwort
+const assistent = http.createServer((_, antwort) => antwort.end('verbunden'));
+await new Promise((ok) => assistent.listen(0, '127.0.0.1', ok));
+const RUECK = `http://localhost:${assistent.address().port}/callback`;
+const reg = await (
+  await fetch(`${BASE}/oauth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_name: 'Beispiel-Assistent', redirect_uris: [RUECK] }),
+  })
+).json();
+const anfrageOauth = new URLSearchParams({
+  response_type: 'code',
+  client_id: reg.client_id,
+  redirect_uri: RUECK,
+  code_challenge: createHash('sha256').update('v'.repeat(50)).digest('base64url'),
+  code_challenge_method: 'S256',
+  resource: `${BASE}/mcp`,
+  state: 'anmeldung-e2e',
+});
+const o = await neueSeite();
+await o.goto(`${BASE}/oauth/authorize?${anfrageOauth}`);
+await o.getByText('Beispiel-Assistent').first().waitFor();
+await bild(o, '09-assistent-verbinden');
+await o.getByLabel('E-Mail-Adresse').fill(WER);
+await o.getByLabel('Passwort', { exact: true }).fill(passwort);
+seit = Date.now() - 1000;
+await knopf(o, 'Anmelden und verbinden').click();
+await o.getByLabel('Code aus der E-Mail').waitFor();
+await bild(o, '10-assistent-code');
+await o.getByLabel('Code aus der E-Mail').fill(await mail(/Anmelde-Code: (\d{6})/, seit));
+await knopf(o, 'Anmelden und verbinden').click();
+await o.waitForURL(/\/callback\?.*code=/);
+assistent.close();
+
+// ---------------------------------------------------------------- Konto: Geräte, zweite Stufe
+await q.goto(`${BASE}/verwaltung/konto`);
+await h1(q, 'Mein Konto');
+const gemerkt = q.getByRole('list', { name: 'Gemerkte Geräte' });
+await gemerkt.getByRole('button', { name: /entfernen/ }).first().waitFor();
+await bild(q, '11-konto');
+await knopf(q, 'Zweite Stufe einschalten').click();
+const dialog = q.getByRole('dialog');
+await dialog.getByRole('img', { name: 'QR-Code für die Authenticator-App' }).waitFor();
+const geheimnis = (await dialog.getByTestId('geheimnis').innerText()).replace(/\s/g, '');
+await bild(q, '12-zweite-stufe-qr');
+await dialog.getByLabel('Code aus der App').fill(totp(geheimnis));
+await knopf(dialog, 'Einschalten').click();
+const liste = dialog.getByRole('list', { name: 'Wiederherstellungscodes' });
+await liste.waitFor();
+const codes = await liste.locator('li').allInnerTexts();
+assert.equal(codes.length, 10);
+await bild(q, '13-wiederherstellungscodes');
+await knopf(dialog, 'Codes sind gesichert').click();
+await q.getByText('Die zweite Stufe ist eingeschaltet.').waitFor();
+await bild(q, '14-konto-zweistufig');
+
+// ---------------------------------------------------------------- Zweite Stufe beim Anmelden
+const r = await neueSeite();
+await anmeldeformular(r, passwort);
+await h1(r, 'Code aus der App');
+await bild(r, '15-anmelden-zweite-stufe');
+await r.getByLabel('Code', { exact: true }).fill(totp(geheimnis, 1));
+await knopf(r, 'Bestätigen').click();
+await h1(r, 'Übersicht');
+
+// ---------------------------------------------------------------- Erneute Bestätigung mit Passwort und Code
+execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
+  'UPDATE sessions SET confirmed_at = confirmed_at - INTERVAL 10 MINUTE']);
+await r.goto(`${BASE}/verwaltung/konto`);
+await h1(r, 'Mein Konto');
+await knopf(r, 'Passwort ändern').click();
+await r.getByRole('dialog').getByLabel('Neues Passwort').fill(`${passwort}-neu`);
+await knopf(r.getByRole('dialog'), 'Passwort speichern').click();
+const frage = r.getByRole('dialog').filter({ hasText: 'Bitte bestätigen Sie' });
+await frage.getByLabel('Passwort', { exact: true }).waitFor();
+await bild(r, '16-bestaetigen-mit-passwort');
+await frage.getByLabel('Passwort', { exact: true }).fill(passwort);
+await frage.getByLabel('Code aus der App oder Wiederherstellungscode').fill(codes[0]);
+await knopf(frage, 'Mit Passwort bestätigen').click();
+await r.getByText('Passwort gespeichert.').waitFor();
+
+// ---------------------------------------------------------------- Passwort vergessen
+const s = await neueSeite();
+await s.goto(`${BASE}/verwaltung`);
+await h1(s, 'Willkommen zurück.');
+seit = Date.now() - 1000;
+await s.getByRole('button', { name: /Link per E-Mail anfordern/ }).click();
+await s.getByLabel('E-Mail-Adresse').fill(WER);
+await bild(s, '17-vergessen');
+await knopf(s, 'Link anfordern').click();
+await s.getByText(/Wenn die Adresse einen Zugang hat/).waitFor();
+await bild(s, '18-vergessen-gesendet');
+const link = await mail(/(http\S+\/einrichten\?token=\S+)/, seit);
+await s.goto(link);
+await h1(s, 'Willkommen, Mia Muster.');
+await s.getByRole('button', { name: /^Passwort/ }).click();
+await knopf(s, 'Passwort vorschlagen').click();
+await s.waitForFunction(() => document.querySelector('#neues-passwort').value.length >= 12);
+const zweites = await s.getByLabel('Neues Passwort').inputValue();
+await bild(s, '19-vergessen-neues-passwort');
+await s.getByLabel('Code aus der App oder Wiederherstellungscode').fill(codes[1]);
+await knopf(s, 'Passwort speichern').click();
+await h1(s, 'Passwort gespeichert');
+// Die alte Sitzung ist beendet.
+await r.reload();
+await h1(r, 'Willkommen zurück.');
+
+// ---------------------------------------------------------------- Gesperrt
+const t = await neueSeite();
+for (let i = 0; i < 5; i++) {
+  await anmeldeformular(t, 'falsch-aber-lang-genug');
+  await t.locator('[role=alert]').first().waitFor();
+}
+await t.getByText(/Zu viele Versuche\..*gesperrt/).waitFor();
+assert.ok(await t.getByRole('button', { name: /^Anmelden/ }).isDisabled());
+await bild(t, '20-gesperrt');
+assert.ok(zweites !== passwort);
+
+assert.deepEqual(fehler, []);
+await browser.close();
+console.log('Anmeldung im Browser: grün.');

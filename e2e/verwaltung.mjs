@@ -143,7 +143,10 @@ async function passkeyEinrichten(p, l) {
   await p.getByRole('heading', { name: /^Willkommen, .+\.$/ }).waitFor();
   await p.getByText(/Sie wurden zur Newsletter-Verwaltung von .+ eingeladen\./).waitFor();
   await p.getByText(/Der Link gilt noch \d+ (Minuten|Stunden)\./).waitFor();
-  assert.equal(await p.locator('input').count(), 0, 'Einrichten ohne Eingabefelder');
+  // Wer ein Passwort nehmen darf, wählt zuerst; die erste Person (Rechte über alle Kunden) sieht nur den Passkey.
+  const wahl = p.getByRole('button', { name: /^Passkey Ihr Gerät/ });
+  if (await wahl.count()) await wahl.click();
+  assert.equal(await p.locator('input').count(), 0, 'Passkey einrichten ohne Eingabefelder');
   await p.getByRole('button', { name: 'Passkey einrichten' }).click();
   await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
   await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
@@ -152,7 +155,6 @@ async function passkeyEinrichten(p, l) {
 async function anmelden(p) {
   await p.goto(`${BASE}/verwaltung`);
   await p.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
-  assert.equal(await p.locator('input[type=password]').count(), 0, 'kein Passwortfeld');
   await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 }
 
@@ -1301,7 +1303,7 @@ const q = new URLSearchParams({
 });
 await oauth.goto(`${BASE}/oauth/authorize?${q}`);
 await oauth.getByText('Browser-Assistent').first().waitFor();
-assert.equal(await oauth.locator('input[type=password]').count(), 0, 'kein Passwortfeld');
+await oauth.getByLabel('Passwort', { exact: true }).waitFor(); // neben dem Passkey (e2e/anmeldung.mjs)
 const verlauf = [];
 oauth.on('console', (m) => verlauf.push(`Konsole: ${m.text()}`));
 oauth.on('requestfailed', (r) => verlauf.push(`fehlgeschlagen: ${r.url()} ${r.failure()?.errorText}`));

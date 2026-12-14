@@ -1136,10 +1136,22 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
         .execute(st.pool())
         .await
         .unwrap();
+    // Das Geheimnis einer Authenticator-App (zweite Stufe).
+    sqlx::query("INSERT INTO users (email, name, created_at, totp_geheimnis) VALUES ('t@example.test', 'T', NOW(), ?)")
+        .bind(alt.verschluesseln("totp-geheim"))
+        .execute(st.pool())
+        .await
+        .unwrap();
     let n = newsletter::mandanten::schluessel_wechseln(&st, &alt, &neu)
         .await
         .unwrap();
-    assert_eq!(n, 3);
+    assert_eq!(n, 4);
+    let totp: String =
+        sqlx::query_scalar("SELECT totp_geheimnis FROM users WHERE email = 't@example.test'")
+            .fetch_one(st.pool())
+            .await
+            .unwrap();
+    assert_eq!(neu.entschluesseln(&totp).unwrap(), "totp-geheim");
     let m = st.mailserver(id).await.unwrap();
     assert_eq!(
         neu.entschluesseln(m.passwort.as_deref().unwrap()).unwrap(),

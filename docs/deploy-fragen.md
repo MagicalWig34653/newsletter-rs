@@ -15,7 +15,7 @@ wird einmal verdeckt abgefragt: es ist ein vorhandenes Passwort, kein neu ausged
 | # | Frage | Warum sie sein muss | Standard / später |
 |---|---|---|---|
 | 1 | Unter welcher Adresse ist der Newsletter erreichbar? | Aus ihr entstehen alle Links in den Mails und der Ursprung der Passkeys; der Server kennt sie nicht. | keiner; später `settings.sh` |
-| 2 | E-Mail-Adresse der ersten Person mit Zugang | Ohne Zugang kann niemand die Verwaltung öffnen; es gibt kein Passwort, die Person bekommt einen Link zum Passkey. | leer = später mit `admin.sh` |
+| 2 | E-Mail-Adresse der ersten Person mit Zugang | Ohne Zugang kann niemand die Verwaltung öffnen; die Person bekommt einen Link und wählt dort Passwort oder Passkey (die erste Person: Passkey). | leer = später mit `admin.sh` |
 
 ## Swarm (`deploy/swarm/setup.sh`) – drei Themen
 

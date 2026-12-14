@@ -783,3 +783,25 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Gesamtgrenze von 2000 entfällt). Ändert den Teil „im Speicher“ des Vorschau-Eintrags.
 - **Grund:** Der Rahmen holt das Dokument bei mehreren Repliken sonst oft bei der falschen (404).
 
+## 2026-12-14 – Anmeldung auch mit Passwort, zweite Stufe freiwillig, neue Geräte per Mail-Code (Karte CE6D8F74)
+
+Ersetzt „Anmeldung nur per Passkey“ (4.12.) und „kein Passwort, kein Authenticator-Code“ (Login-Punkt 1 vom 10.12.).
+
+- **Entscheidung (Lino, 14.12.):** Passwort neben dem Passkey, 2FA freiwillig. **Grund:** Praxismitarbeiter kommen
+  mit Passkeys noch nicht zurecht und sollen nicht an 2FA hängen bleiben.
+- **Vertraute Geräte statt vertrauter IP-Adressen.** Praxisanschlüsse wechseln ihre Adresse oft, und jeder im
+  Praxis-WLAN gälte als vertraut. Ein gemerktes Gerät ist ein Zufallswert im Cookie (in der Datenbank nur der
+  Hash), 90 Tage fest, unter „Mein Konto“ entfernbar.
+- **Zweite Stufe wird bei jeder Passwort-Anmeldung gefragt,** auch auf bekannten Geräten; dort bleibt nur die
+  Hinweis-Mail aus. Die Hinweis-Mail gibt es nur bei Passwort-Anmeldungen, nicht beim Passkey.
+- **Rechte über alle Kunden:** Passwort nur zusammen mit der zweiten Stufe, sonst Passkey.
+- **Ein Link per Mail ersetzt die zweite Stufe nicht;** ist sie aktiv, verlangt auch der Link ihren Code. Ein neues
+  Passwort über den Link beendet Sitzungen und Assistenten-Anmeldungen und vergisst alle Geräte.
+- **Sperre:** Fehlversuche beim Passwort zählen je eingegebener Adresse (auch ohne Konto, damit nichts verrät, ob
+  es eines gibt) und je Absender-Adresse; Passkey und Link bleiben davon frei. Codes zählen auf das Konto.
+- **Häufige Passwörter:** kleine lokale Wortliste samt Namen und Kundennamen, kein externer Dienst.
+- **Geheimnis der Authenticator-App** liegt verschlüsselt (`NEWSLETTER_ENCRYPTION_KEY`), Wiederherstellungscodes
+  nur als Hash. Der Code per Mail wird sofort verschickt, nicht über die Warteschlange: Nur so kann die Seite sagen,
+  dass der Mailserver gestört ist.
+- **Notweg ohne Mailserver:** `newsletter benutzer link` und `zweistufig-aus` am Server.
+

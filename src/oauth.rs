@@ -601,7 +601,7 @@ fn anmelde_formular(verborgen: &str) -> String {
          <p class=\"oder\">oder mit E-Mail und Passwort</p>\
          <form method=\"post\" action=\"/oauth/authorize\">{verborgen}\
          <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
-         <label for=\"email\">E-Mail</label>\
+         <label for=\"email\">E-Mail-Adresse</label>\
          <input id=\"email\" type=\"email\" name=\"email\" autocomplete=\"username\" required>\
          <label for=\"passwort\">Passwort</label>\
          <input id=\"passwort\" type=\"password\" name=\"passwort\" autocomplete=\"current-password\" required>\

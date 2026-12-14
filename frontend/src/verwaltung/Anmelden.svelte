@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { KeyRound, Mail } from '@lucide/svelte';
+  import { KeyRound, Mail, ShieldCheck } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { anfrage, app, href, uhrzeit, type Sitzung } from './api.svelte';
@@ -9,44 +9,94 @@
   import Meldung from './Meldung.svelte';
   import { passkeyFehler, passkeyHolen, passkeysMoeglich } from './passkey';
 
-  // Ein Satz für jede gescheiterte Anmeldung, damit nichts verrät, woran es lag.
+  // Ein Satz je Weg für jede gescheiterte Anmeldung, damit nichts verrät, woran es lag.
   const FEHLGESCHLAGEN = 'Anmeldung fehlgeschlagen. Bitte Passkey prüfen oder einen Link per E-Mail anfordern.';
 
   let email = $state('');
+  let passwort = $state('');
+  // Der zweite Schritt nach dem Passwort: Code aus der E-Mail (neues Gerät) oder aus der Authenticator-App.
+  let schritt = $state<{ art: 'code' | 'zweitfaktor'; vorgang: string } | null>(null);
+  let code = $state('');
+  let merken = $state(false);
   let fehler = $state<string | null>(null);
   let laeuft = $state(false);
   let verloren = $state(false);
   let gesendet = $state(false);
-  let sperre = $state<{ bis: Date; konto: boolean } | null>(null);
+  type Weg = 'passwort' | 'passkey';
+  let sperre = $state<{ bis: Date; konto: boolean; weg: Weg } | null>(null);
+  // Eine Sperre für das Konto trifft nur den benutzten Weg, eine Sperre für die Adresse beide.
+  const passwortGesperrt = $derived(sperre !== null && (!sperre.konto || sperre.weg === 'passwort'));
+  const passkeyGesperrt = $derived(sperre !== null && (!sperre.konto || sperre.weg === 'passkey'));
   let wecker: ReturnType<typeof setTimeout> | undefined;
   const moeglich = passkeysMoeglich();
 
   $effect(() => {
-    document.title = verloren ? 'Kein Passkey zur Hand · Newsletter-Verwaltung' : 'Anmelden · Newsletter-Verwaltung';
+    document.title = verloren ? 'Passwort vergessen · Newsletter-Verwaltung' : 'Anmelden · Newsletter-Verwaltung';
   });
   onDestroy(() => clearTimeout(wecker));
 
   /** Antwortet der Server mit einer Sperre, bleibt der Knopf bis zu deren Ende aus. */
-  function gesperrt(daten: unknown): boolean {
+  function gesperrt(daten: unknown, weg: Weg): boolean {
     const d = daten as { gesperrt_bis?: string; konto?: boolean };
     if (!d.gesperrt_bis) return false;
     // Auf die volle Minute aufrunden: Zur angezeigten Uhrzeit geht es wirklich wieder.
     const bis = new Date(Math.ceil(new Date(d.gesperrt_bis).getTime() / 60_000) * 60_000);
-    sperre = { bis, konto: d.konto === true };
+    sperre = { bis, konto: d.konto === true, weg };
     fehler = null;
     clearTimeout(wecker);
     wecker = setTimeout(() => (sperre = null), Math.max(0, bis.getTime() - Date.now()));
     return true;
   }
 
+  function angemeldet(sitzung: Sitzung) {
+    app.hinweis = null;
+    app.sitzung = sitzung;
+  }
+
+  async function mitPasswort(e: SubmitEvent) {
+    e.preventDefault();
+    if (laeuft || passwortGesperrt) return;
+    if (!email.trim() || !passwort) {
+      fehler = 'Bitte E-Mail-Adresse und Passwort eintragen.';
+      return;
+    }
+    laeuft = true;
+    fehler = null;
+    const r = await anfrage<Record<string, unknown>>('POST', 'anmelden/passwort', { email: email.trim(), passwort });
+    laeuft = false;
+    if (r.status !== 200) {
+      if (!gesperrt(r.daten, 'passwort')) fehler = r.fehler;
+    } else if (r.daten.schritt) {
+      schritt = { art: r.daten.schritt as 'code' | 'zweitfaktor', vorgang: String(r.daten.vorgang) };
+      code = '';
+      passwort = '';
+    } else angemeldet(r.daten as unknown as Sitzung);
+  }
+
+  async function mitCode(e: SubmitEvent) {
+    e.preventDefault();
+    if (laeuft || !schritt) return;
+    if (!code.trim()) {
+      fehler = 'Bitte den Code eintragen.';
+      return;
+    }
+    laeuft = true;
+    fehler = null;
+    const r = await anfrage<Sitzung>('POST', 'anmelden/code', { vorgang: schritt.vorgang, code: code.trim(), merken });
+    laeuft = false;
+    if (r.status === 200) angemeldet(r.daten);
+    else if (gesperrt(r.daten, 'passwort')) schritt = null;
+    else fehler = r.fehler;
+  }
+
   async function anmelden() {
-    if (laeuft || sperre) return;
+    if (laeuft || passkeyGesperrt) return;
     laeuft = true;
     fehler = null;
     try {
       const o = await anfrage<Record<string, unknown>>('POST', 'passkey/optionen');
       if (o.status !== 200) {
-        if (!gesperrt(o.daten)) fehler = o.fehler;
+        if (!gesperrt(o.daten, 'passkey')) fehler = o.fehler;
         return;
       }
       let antwort: Record<string, unknown>;
@@ -58,10 +108,8 @@
         return;
       }
       const r = await anfrage<Sitzung>('POST', 'anmelden', { credential: antwort });
-      if (r.status === 200) {
-        app.hinweis = null;
-        app.sitzung = r.daten;
-      } else if (!gesperrt(r.daten)) fehler = r.fehler;
+      if (r.status === 200) angemeldet(r.daten);
+      else if (!gesperrt(r.daten, 'passkey')) fehler = r.fehler;
     } finally {
       laeuft = false;
     }
@@ -86,16 +134,45 @@
     e.preventDefault();
     verloren = false;
     gesendet = false;
+    schritt = null;
     fehler = null;
   }
 </script>
 
 <AuthRahmen>
-  {#if !verloren}
+  {#if schritt}
+    <form onsubmit={mitCode} novalidate>
+      {#if schritt.art === 'code'}
+        <span class="symbol" aria-hidden="true"><Mail size={22} /></span>
+        <h1>Neues Gerät bestätigen</h1>
+        <p class="einleitung">Dieses Gerät kennen wir noch nicht. Wir haben einen sechsstelligen Code an <strong class="wrap-anywhere">{email.trim()}</strong> geschickt. Er gilt 10 Minuten.</p>
+        <Feld id="anmelde-code" titel="Anmelde-Code" {fehler}>
+          <Input id="anmelde-code" class="h-11 tracking-[0.3em]" inputmode="numeric" autocomplete="one-time-code" maxlength={12} bind:value={code} aria-describedby={fehler ? 'anmelde-code-fehler' : undefined} />
+        </Feld>
+        <label class="mt-4 flex cursor-pointer items-start gap-2.5 text-sm">
+          <input type="checkbox" class="mt-0.5 size-4.5 shrink-0" style:accent-color="var(--akzent, #0054a3)" bind:checked={merken} />
+          <span>Dieses Gerät 90 Tage merken<span class="block text-xs text-muted-foreground">Nur an Ihrem eigenen Gerät. Dort fragen wir dann nicht mehr nach einem Code.</span></span>
+        </label>
+      {:else}
+        <span class="symbol" aria-hidden="true"><ShieldCheck size={22} /></span>
+        <h1>Code aus der App</h1>
+        <p class="einleitung">Öffnen Sie Ihre Authenticator-App und geben Sie den sechsstelligen Code für die Newsletter-Verwaltung ein.</p>
+        <Feld id="anmelde-code" titel="Code" hinweis="App nicht zur Hand? Geben Sie hier einen Ihrer Wiederherstellungscodes ein." {fehler}>
+          <Input id="anmelde-code" class="h-11 tracking-widest" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength={20} bind:value={code} aria-describedby={fehler ? 'anmelde-code-hinweis anmelde-code-fehler' : 'anmelde-code-hinweis'} />
+        </Feld>
+      {/if}
+      <div class="mt-5">
+        <Button type="submit" class="knopf knopf-marke" disabled={laeuft}>{laeuft ? 'Wird geprüft …' : 'Bestätigen'}</Button>
+      </div>
+      <p class="hinweis !mt-5">
+        <a class="underline underline-offset-4 hover:text-foreground" href={href('/')} onclick={zurueck}>Zurück zur Anmeldung</a>
+      </p>
+    </form>
+  {:else if !verloren}
     <h1>Willkommen zurück.</h1>
     {#if sperre}
       <div class="meldung">
-        <Meldung>Zu viele Versuche. Die Anmeldung {sperre.konto ? 'für dieses Konto' : 'von diesem Gerät'} ist bis {uhrzeit(sperre.bis)} Uhr gesperrt.</Meldung>
+        <Meldung>Zu viele Versuche. Die Anmeldung {sperre.konto ? (sperre.weg === 'passwort' ? 'mit Passwort für diese Adresse' : 'für dieses Konto') : 'von diesem Gerät'} ist bis {uhrzeit(sperre.bis)} Uhr gesperrt.</Meldung>
       </div>
     {:else if fehler}
       <div class="meldung"><Meldung>{fehler}</Meldung></div>
@@ -103,32 +180,39 @@
       <p class="einleitung">Melden Sie sich an, um Ihre Newsletter im Blick zu behalten.</p>
     {/if}
     {#if app.hinweis && !fehler && !sperre}<div class="meldung"><Meldung art="info">{app.hinweis}</Meldung></div>{/if}
-    {#if !moeglich}
-      <div class="meldung"><Meldung>Dieser Browser kann keine Passkeys. Bitte einen aktuellen Browser verwenden.</Meldung></div>
-    {/if}
-    <Button class="knopf knopf-marke" disabled={laeuft || !moeglich || sperre !== null} onclick={anmelden}>
+    <form class="flex flex-col gap-3.5" onsubmit={mitPasswort} novalidate>
+      <Feld id="anmelden-email" titel="E-Mail-Adresse">
+        <Input id="anmelden-email" name="email" type="email" class="h-11" autocomplete="username" autocapitalize="none" spellcheck="false" required bind:value={email} />
+      </Feld>
+      <Feld id="anmelden-passwort" titel="Passwort">
+        <Input id="anmelden-passwort" name="passwort" type="password" class="h-11" autocomplete="current-password" required bind:value={passwort} />
+      </Feld>
+      <Button type="submit" class="knopf knopf-marke" disabled={laeuft || passwortGesperrt}>
+        {passwortGesperrt ? `Anmelden (gesperrt bis ${uhrzeit(sperre!.bis)} Uhr)` : 'Anmelden'}
+      </Button>
+    </form>
+    <p class="hinweis">
+      <button type="button" class="cursor-pointer py-1 underline underline-offset-4 hover:text-foreground" onclick={() => { verloren = true; fehler = null; }}>
+        Passwort vergessen? Link per E-Mail anfordern
+      </button>
+    </p>
+    <div class="trenner">{sperre ? 'Oder' : 'Lieber ohne Passwort?'}</div>
+    <Button variant="outline" class="knopf" disabled={laeuft || !moeglich || passkeyGesperrt} onclick={anmelden}>
       <KeyRound size={17} aria-hidden="true" />
-      {#if sperre}Mit Passkey anmelden (gesperrt bis {uhrzeit(sperre.bis)} Uhr){:else if laeuft}Warte auf den Passkey …{:else}Mit Passkey anmelden{/if}
-    </Button>
-    {#if !sperre}<p class="hinweis">Fingerabdruck, Gesicht, Geräte&#8209;PIN oder Sicherheitsschlüssel</p>{/if}
-    <div class="trenner">{sperre ? 'Sie kommen nicht mehr hinein?' : 'Kein Passkey zur Hand?'}</div>
-    <Button variant="outline" class="knopf" onclick={() => { verloren = true; fehler = null; }}>
-      <Mail size={17} aria-hidden="true" />Link per E-Mail anfordern
+      {#if passkeyGesperrt}Mit Passkey anmelden (gesperrt bis {uhrzeit(sperre!.bis)} Uhr){:else}Mit Passkey anmelden{/if}
     </Button>
     <p class="hinweis">
-      {sperre
-        ? 'Der Link funktioniert auch während der Sperre. Mit ihm richten Sie einen neuen Passkey ein.'
-        : 'Mit dem Link richten Sie einen neuen Passkey ein. Er gilt 60 Minuten.'}
+      {moeglich ? 'Fingerabdruck, Gesicht, Geräte\u2011PIN oder Sicherheitsschlüssel' : 'Dieser Browser kann keine Passkeys.'}
     </p>
   {:else}
     <form onsubmit={anfordern} novalidate>
-      <h1>Kein Passkey zur Hand?</h1>
+      <h1>Passwort vergessen?</h1>
       {#if gesendet}
         <div class="meldung">
-          <Meldung art="ok">Wenn die Adresse einen Zugang hat, ist eine E-Mail mit einem Link unterwegs. Über ihn richten Sie auf diesem Gerät einen neuen Passkey ein. Der Link gilt 60 Minuten.</Meldung>
+          <Meldung art="ok">Wenn die Adresse einen Zugang hat, ist eine E-Mail mit einem Link unterwegs. Über ihn legen Sie ein neues Passwort oder einen neuen Passkey fest. Der Link gilt 60 Minuten.</Meldung>
         </div>
       {:else}
-        <p class="einleitung">Ist der Passkey auf einem anderen Gerät, etwa Ihrem Handy, wählen Sie bei „Mit Passkey anmelden“ das andere Gerät. Sonst bekommen Sie hier einen Link für einen neuen Passkey.</p>
+        <p class="einleitung">Wir schicken Ihnen einen Link. Damit legen Sie ein neues Passwort fest – oder einen neuen Passkey, falls Ihrer nicht zur Hand ist.</p>
         <Feld id="verloren-email" titel="E-Mail-Adresse" fehler={fehler}>
           <Input id="verloren-email" name="email" type="email" class="h-11" autocomplete="username" autocapitalize="none" spellcheck="false" required bind:value={email} />
         </Feld>

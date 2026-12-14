@@ -1,16 +1,24 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { KeyRound } from '@lucide/svelte';
+  import { KeyRound, RectangleEllipsis } from '@lucide/svelte';
+  import { Input } from '$lib/components/ui/input';
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, href, type Sitzung } from './api.svelte';
   import AuthRahmen from './AuthRahmen.svelte';
+  import Feld from './Feld.svelte';
   import Meldung from './Meldung.svelte';
+  import NeuesPasswort from './NeuesPasswort.svelte';
   import { geraetename, passkeyErzeugen, passkeyFehler, passkeysMoeglich } from './passkey';
 
   const token = new URLSearchParams(app.suche).get('token') ?? '';
   let zustand = $state<'pruefen' | 'gueltig' | 'ungueltig' | 'fertig'>('pruefen');
   let grund = $state('');
-  let person = $state({ name: '', email: '', eingerichtet: false, passkeys: true, absender: '', noch_minuten: 0 });
+  let person = $state({ name: '', email: '', eingerichtet: false, passkeys: true, absender: '', noch_minuten: 0, zweistufig: false, passwort_erlaubt: false, hat_passwort: false });
+  // Passwort oder Passkey: Die Person wählt; ohne Passwort-Erlaubnis bleibt nur der Passkey.
+  let wahl = $state<'passwort' | 'passkey' | null>(null);
+  let fertigMit = $state<'passwort' | 'passkey'>('passkey');
+  let passwort = $state('');
+  let code = $state('');
   let fehler = $state<string | null>(null);
   let laeuft = $state(false);
   const moeglich = passkeysMoeglich();
@@ -22,7 +30,7 @@
   });
 
   onMount(async () => {
-    document.title = 'Passkey einrichten · Newsletter-Verwaltung';
+    document.title = 'Anmeldung einrichten · Newsletter-Verwaltung';
     if (!token) {
       zustand = 'ungueltig';
       grund = 'Der Link ist unvollständig. Bitte den Link aus der E-Mail vollständig öffnen.';
@@ -31,6 +39,7 @@
     const r = await anfrage<typeof person>('GET', `einrichten?token=${encodeURIComponent(token)}`);
     if (r.status === 200) {
       person = r.daten;
+      if (!person.passwort_erlaubt) wahl = 'passkey';
       zustand = 'gueltig';
     } else {
       zustand = 'ungueltig';
@@ -42,6 +51,24 @@
             : (r.fehler ?? '');
     }
   });
+
+  function fertig(sitzung: Sitzung, mit: 'passwort' | 'passkey') {
+    app.hinweis = null;
+    app.sitzung = sitzung;
+    fertigMit = mit;
+    zustand = 'fertig';
+  }
+
+  async function passwortSpeichern(e: SubmitEvent) {
+    e.preventDefault();
+    if (laeuft) return;
+    laeuft = true;
+    fehler = null;
+    const r = await anfrage<Sitzung>('POST', 'einrichten/passwort', { token, passwort, code });
+    laeuft = false;
+    if (r.status === 200) fertig(r.daten, 'passwort');
+    else fehler = r.fehler;
+  }
 
   async function einrichten() {
     if (laeuft) return;
@@ -60,17 +87,22 @@
         fehler = passkeyFehler(err);
         return;
       }
-      const r = await anfrage<Sitzung>('POST', 'einrichten', { token, name: geraetename(), credential: antwort });
-      if (r.status === 200) {
-        app.hinweis = null;
-        app.sitzung = r.daten;
-        zustand = 'fertig';
-      } else fehler = r.fehler;
+      const r = await anfrage<Sitzung>('POST', 'einrichten', { token, name: geraetename(), credential: antwort, code });
+      if (r.status === 200) fertig(r.daten, 'passkey');
+      else fehler = r.fehler;
     } finally {
       laeuft = false;
     }
   }
 </script>
+
+{#snippet codefeld()}
+  {#if person.zweistufig}
+    <Feld id="einrichten-code" titel="Code aus der App oder Wiederherstellungscode" hinweis="Ihre zweite Stufe bleibt eingeschaltet. Ein Link per E-Mail ersetzt sie nicht.">
+      <Input id="einrichten-code" class="h-11" autocomplete="one-time-code" spellcheck="false" maxlength={20} bind:value={code} aria-describedby="einrichten-code-hinweis" />
+    </Feld>
+  {/if}
+{/snippet}
 
 <AuthRahmen>
   {#if zustand === 'pruefen'}
@@ -78,38 +110,108 @@
   {:else if zustand === 'ungueltig'}
     <h1>Link nicht gültig</h1>
     <div class="meldung"><Meldung>{grund}</Meldung></div>
-    <p class="einleitung">Einen neuen Link bekommen Sie auf der Anmeldeseite unter „Link per E-Mail anfordern“ oder von der Person, die Sie eingeladen hat.</p>
+    <p class="einleitung">Einen neuen Link bekommen Sie auf der Anmeldeseite unter „Passwort vergessen? Link per E-Mail anfordern“ oder von der Person, die Sie eingeladen hat.</p>
     <Button class="knopf" variant="outline" href={href('/')}>Zur Anmeldung</Button>
   {:else if zustand === 'fertig'}
-    <h1>Passkey eingerichtet</h1>
+    <h1>{fertigMit === 'passwort' ? 'Passwort gespeichert' : 'Passkey eingerichtet'}</h1>
     <div class="meldung">
-      <Meldung art="ok">Sie sind angemeldet. Künftig melden Sie sich mit diesem Passkey an. Weitere Geräte fügen Sie unter „Mein Konto“ hinzu.</Meldung>
+      <Meldung art="ok">
+        {fertigMit === 'passwort'
+          ? 'Sie sind angemeldet. Künftig melden Sie sich mit E-Mail-Adresse und diesem Passwort an. Auf einem neuen Gerät kommt zusätzlich ein Code per E-Mail.'
+          : 'Sie sind angemeldet. Künftig melden Sie sich mit diesem Passkey an. Weitere Geräte fügen Sie unter „Mein Konto“ hinzu.'}
+      </Meldung>
     </div>
     <Button class="knopf knopf-marke" onclick={() => geheZu('/', true)}>Weiter zur Verwaltung</Button>
   {:else}
-    <span class="symbol" aria-hidden="true"><KeyRound size={22} /></span>
+    <span class="symbol" aria-hidden="true">
+      {#if wahl === 'passwort'}<RectangleEllipsis size={22} />{:else}<KeyRound size={22} />{/if}
+    </span>
     <h1 class="break-words">Willkommen, {person.name}.</h1>
     <p class="einleitung">
       {#if person.eingerichtet}
-        Richten Sie auf diesem Gerät einen neuen Passkey ein. Ihre bisherigen Passkeys bleiben gültig, offene Anmeldungen werden beendet.
+        Legen Sie fest, wie Sie sich wieder anmelden. Offene Anmeldungen werden beendet{person.hat_passwort ? ', gemerkte Geräte vergessen' : ''}.
       {:else}
-        Sie wurden zur Newsletter-Verwaltung von {person.absender} eingeladen. Richten Sie jetzt Ihren Passkey ein, dann melden Sie sich künftig ohne Passwort an.
+        Sie wurden zur Newsletter-Verwaltung von {person.absender} eingeladen. {person.passwort_erlaubt ? 'Wie möchten Sie sich künftig anmelden?' : 'Richten Sie jetzt Ihren Passkey ein, dann melden Sie sich künftig ohne Passwort an.'}
       {/if}
     </p>
     <dl class="m-0 mb-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg border px-4 py-3 text-sm">
       <dt class="text-muted-foreground">Name</dt><dd class="m-0 break-words">{person.name}</dd>
       <dt class="text-muted-foreground">Adresse</dt><dd class="m-0 wrap-anywhere">{person.email}</dd>
     </dl>
-    {#if !person.passkeys}
-      <div class="meldung"><Meldung>Die Anmeldung mit Passkey ist auf diesem Server noch nicht eingerichtet. Bitte die Verwaltung des Servers fragen.</Meldung></div>
-    {:else if !moeglich}
-      <div class="meldung"><Meldung>Dieser Browser kann keine Passkeys. Bitte einen aktuellen Browser verwenden.</Meldung></div>
+    {#if fehler && wahl !== 'passwort'}<div class="meldung"><Meldung>{fehler}</Meldung></div>{/if}
+    {#if wahl === null}
+      <div class="flex flex-col gap-2.5">
+        <button type="button" class="wahl" onclick={() => { wahl = 'passwort'; fehler = null; }}>
+          <RectangleEllipsis size={20} aria-hidden="true" />
+          <span><strong>Passwort</strong>Ein Kennwort, das Sie sich merken oder im Browser speichern. Auf einem neuen Gerät kommt zusätzlich ein Code per E-Mail.</span>
+        </button>
+        <button type="button" class="wahl" disabled={!moeglich || !person.passkeys} onclick={() => { wahl = 'passkey'; fehler = null; }}>
+          <KeyRound size={20} aria-hidden="true" />
+          <span><strong>Passkey</strong>Ihr Gerät meldet Sie an, mit Fingerabdruck, Gesicht oder PIN. Sie müssen sich nichts merken.</span>
+        </button>
+      </div>
+      <p class="hinweis !mt-4">Der Link gilt noch {restzeit}.</p>
+    {:else if wahl === 'passwort'}
+      <form class="flex flex-col gap-3" onsubmit={passwortSpeichern} novalidate>
+        <input type="email" name="email" autocomplete="username" value={person.email} readonly hidden />
+        <NeuesPasswort bind:wert={passwort} bind:fehler />
+        {@render codefeld()}
+        <Button type="submit" class="knopf knopf-marke" disabled={laeuft}>{laeuft ? 'Wird gespeichert …' : 'Passwort speichern'}</Button>
+      </form>
+      <p class="hinweis">Der Link gilt noch {restzeit}.</p>
+    {:else}
+      {#if !person.passkeys}
+        <div class="meldung"><Meldung>Die Anmeldung mit Passkey ist auf diesem Server noch nicht eingerichtet. Bitte die Verwaltung des Servers fragen.</Meldung></div>
+      {:else if !moeglich}
+        <div class="meldung"><Meldung>Dieser Browser kann keine Passkeys. Bitte einen aktuellen Browser verwenden.</Meldung></div>
+      {/if}
+      <div class="flex flex-col gap-3">
+        {@render codefeld()}
+        <Button class="knopf knopf-marke" disabled={laeuft || !moeglich || !person.passkeys} onclick={einrichten}>
+          <KeyRound size={17} aria-hidden="true" />
+          {laeuft ? 'Warte auf den Passkey …' : 'Passkey einrichten'}
+        </Button>
+      </div>
+      <p class="hinweis">Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN. Der Link gilt noch {restzeit}.</p>
     {/if}
-    {#if fehler}<div class="meldung"><Meldung>{fehler}</Meldung></div>{/if}
-    <Button class="knopf knopf-marke" disabled={laeuft || !moeglich || !person.passkeys} onclick={einrichten}>
-      <KeyRound size={17} aria-hidden="true" />
-      {laeuft ? 'Warte auf den Passkey …' : 'Passkey einrichten'}
-    </Button>
-    <p class="hinweis">Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN. Der Link gilt noch {restzeit}.</p>
+    {#if wahl !== null && person.passwort_erlaubt}
+      <p class="hinweis">
+        <button type="button" class="cursor-pointer py-1 underline underline-offset-4 hover:text-foreground" onclick={() => { wahl = null; fehler = null; }}>Zurück zur Auswahl</button>
+      </p>
+    {/if}
   {/if}
 </AuthRahmen>
+
+<style>
+  .wahl {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+    padding: 15px 16px;
+    text-align: left;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--muted-foreground);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    cursor: pointer;
+  }
+  .wahl:hover:not(:disabled) {
+    border-color: var(--akzent, #0054a3);
+    background: var(--muted);
+  }
+  .wahl:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .wahl :global(svg) {
+    flex: none;
+    margin-top: 3px;
+    color: var(--foreground);
+  }
+  .wahl strong {
+    display: block;
+    font-size: 15px;
+    color: var(--foreground);
+  }
+</style>

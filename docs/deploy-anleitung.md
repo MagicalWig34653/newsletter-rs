@@ -161,7 +161,7 @@ Regel: `/mcp`, `/oauth/…` und `/.well-known/…` gehen wie alle anderen Pfade 
      `/mcp` aufrufen und `newsletter` anmelden.
    - **Todolino:** Connector mit derselben URL eintragen; die Anmeldung läuft genauso.
 5. OAuth-Anmeldung: Auf der Seite „Assistent verbinden“ „Mit Passkey anmelden und verbinden“ wählen und den
-   Passkey bestätigen (Fingerabdruck, Gesicht oder Geräte-PIN). Es gibt kein Passwort. Danach zeigt der
+   Passkey bestätigen, oder sich mit E-Mail-Adresse und Passwort (samt Code) anmelden. Danach zeigt der
    Client die Werkzeuge (Entwurf, Test-Mail, Freigabe, Anhalten/Fortsetzen, Bericht, Liste, Import).
 
 Eine Anmeldung gilt 30 Tage ab der letzten Nutzung (Zugriffs-Token 1 Stunde, wird automatisch erneuert).
@@ -174,8 +174,8 @@ vorgesehen.
 
 ### Verwaltung und Passkeys
 
-Verwaltung (`<öffentliche Adresse>/verwaltung`) und Assistenten-Anmeldung gehen nur per Passkey; ein Passwort
-gibt es nicht. Passkeys brauchen `https://` und einen Namen; bei einer IP-Adresse oder `http://` (außer
+Verwaltung (`<öffentliche Adresse>/verwaltung`) und Assistenten-Anmeldung gehen per Passkey oder per
+E-Mail-Adresse und Passwort (siehe README, „Anmeldung: Passwort oder Passkey“). Passkeys brauchen `https://` und einen Namen; bei einer IP-Adresse oder `http://` (außer
 `localhost`) meldet das Programm beim Start „Passkeys sind aus“, und niemand kann sich anmelden.
 
 1. Ersten Verwalter anlegen. Das Programm gibt einen Link aus, gültig 60 Minuten und nur einmal:
