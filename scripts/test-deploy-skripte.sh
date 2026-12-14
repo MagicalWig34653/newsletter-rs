@@ -772,6 +772,68 @@ pruefe "--db-password-secret: Secret und .env" bash -c '[ "$1" = 0 ] && [ -e "$2
 pruefe "setup.sh: der Datenbank-Schritt erwähnt kein TLS" \
   bash -c '! sed -n "/Schritt Datenbank/,/einr_verwalter/p" "$1" | grep -q TLS && grep -q "Schritt Datenbank" "$1"' _ "$QUELLE/deploy/swarm/setup.sh"
 
+# Übersicht wie im Formular-Backend: vor dem Anlegen alle Angaben auf einen Blick, Auswahl ändert eine (Karte EF49591A).
+tui_setup() { # Projektordner-Name, Skript (swarm|compose), Antworten wie "Code|Eingabe"...
+  local name="$1" art="$2" pfad="$PATH"; shift 2
+  UE="$WORK/ue-$name"; projekt "$UE"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.* "$STUB_DIR/wt.n" "$STUB_LOG.wt"
+  printf '%s\n' "$@" > "$STUB_DIR/wt.skript"
+  [ "$art" != compose ] || pfad="$BIN2:$PATH"
+  NEWSLETTER_UI=tui SETTINGS_ROWS=30 SETTINGS_COLS=100 PATH="$pfad" "$B" "$UE/deploy/$art/setup.sh" --no-deploy > "$WORK/ue-$name.out" 2>&1 </dev/null
+}
+FRAGEN=('0|' '0|newsletter.example.test' '0|db.example.test' '0|3306' '0|newsletter' '0|newsletter' '0|newsletter_db_password' '0|dbpw' '0|')
+
+tui_setup aendern swarm "${FRAGEN[@]}" '0|Server' '0|db2.example.test' '0|Weiter' '1|' '0|'; rc=$?
+pruefe "Übersicht: Server dort ändern, weiter: Exit 0" gleich "$rc" 0
+pruefe "  Menü zeigt die Angaben" bash -c 'grep -F "[--menu]" "$1" | head -1 | grep -qF "[Server] [db.example.test]"' _ "$STUB_LOG.wt"
+pruefe "  .env hat den geänderten Server" wert_ist "$UE/.env" DB_HOST db2.example.test
+pruefe "  Passwort nie als Argument eines Dialogs" nicht enthaelt "$STUB_LOG.wt" dbpw
+
+tui_setup abbruch swarm "${FRAGEN[@]}" '1|'; rc=$?
+pruefe "Übersicht: Abbrechen bricht ab" nicht gleich "$rc" 0
+pruefe "  nichts angelegt" bash -c '[ ! -e "$1" ] && ! grep -q "secret create" "$2" && grep -q "nichts angelegt" "$3"' _ "$UE/.env" "$STUB_LOG" "$WORK/ue-abbruch.out"
+
+tui_setup zurueck swarm "${FRAGEN[@]}" '0|Port' '1|' '0|Port' '0|99999' '0|' '0|3310' '0|Passwort' '0|' '0|' '0|neupw' '0|Weiter' '1|' '0|'; rc=$?
+pruefe "Übersicht: Abbrechen im Feld behält den Wert, ungültig fragt erneut: Exit 0" gleich "$rc" 0
+pruefe "  Port geändert" wert_ist "$UE/.env" DB_PORT 3310
+pruefe "  neues Passwort im Secret" gleich "$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)" neupw
+
+export STUB_SECRETS=vorhanden_secret
+tui_setup secret swarm "${FRAGEN[@]}" '0|Secret' '0|vorhanden_secret' '0|Passwort' '0|' '0|Weiter' '1|' '0|'; rc=$?
+pruefe "Übersicht: auf ein vorhandenes Secret wechseln: Exit 0" gleich "$rc" 0
+pruefe "  Passwort-Zeile sagt 'bleibt', kein Passwort-Secret angelegt" \
+  bash -c 'grep -F "[--menu]" "$1" | tail -1 | grep -qF "[Passwort] [vorhandenes Secret bleibt]" && [ ! -e "$2/secret.vorhanden_secret" ] && [ ! -e "$2/secret.newsletter_db_password" ]' _ "$STUB_LOG.wt" "$STUB_DIR"
+tui_setup secretneu swarm '0|' '0|newsletter.example.test' '0|db.example.test' '0|3306' '0|newsletter' '0|newsletter' '0|vorhanden_secret' '0|' '0|Secret' '0|neues_secret' '0|pwneu' '0|Weiter' '1|' '0|'; rc=$?
+pruefe "Übersicht: von vorhandenem auf neues Secret fragt das Passwort: Exit 0" gleich "$rc" 0
+pruefe "  Passwort im neuen Secret" gleich "$(cat "$STUB_DIR/secret.neues_secret" 2>/dev/null)" pwneu
+unset STUB_SECRETS
+
+tui_setup tippfehler compose '0|' '0|newsletter.example.test' '0|verwalter-ohne-at' '0|' '0|verwalter@example.test' '0|Weiter' '0|'; rc=$?
+pruefe "Tippfehler in der E-Mail: fragt erneut statt abzubrechen" gleich "$rc" 0
+
+tui_setup compose compose '0|' '0|newsletter.example.test' '0|' '0|Adresse' '0|kein gültiger name' '0|' '0|news.example.test' '0|Zugang' '0|chef@example.test' '0|Weiter' '0|'; rc=$?
+pruefe "compose Übersicht: Adresse und Zugang ändern: Exit 0" gleich "$rc" 0
+pruefe "  neue Adresse in .env" wert_ist "$UE/.env" NEWSLETTER_PUBLIC_URL https://news.example.test
+pruefe "  Menü ohne Datenbank, Zugang erst 'später', dann die Adresse" bash -c \
+  'grep -F "[--menu]" "$1" | head -1 | grep -qF "[Zugang] [später anlegen]" && grep -F "[--menu]" "$1" | tail -1 | grep -qF "[chef@example.test]" && ! grep -F "[--menu]" "$1" | grep -qF "[Server]"' _ "$STUB_LOG.wt"
+
+# Rückfall ohne whiptail und dialog: PATH aus Verweisen auf alle Werkzeuge außer diesen beiden.
+OHNE="$WORK/ohne-dialog"; mkdir -p "$OHNE"
+for d in /bin /usr/bin "$(dirname "$(command -v openssl)")"; do for f in "$d"/*; do
+  case "${f##*/}" in whiptail|dialog|docker) ;; *) ln -sf "$f" "$OHNE/${f##*/}" ;; esac
+done; done
+ln -sf "$WORK/bin/docker" "$OHNE/docker"
+pruefe "ohne-dialog-PATH: weder whiptail noch dialog" bash -c '! PATH="$1" "$2" -c "command -v whiptail || command -v dialog"' _ "$OHNE" "$B"
+OW="$WORK/ohne-whiptail"; projekt "$OW"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
+printf 'newsletter.example.test\ndb.example.test\n\n\n\n\ndbpw\n\nj\nj\n' |
+  NEWSLETTER_UI=tui PATH="$OHNE" "$B" "$OW/deploy/swarm/setup.sh" --no-deploy > "$WORK/ow.out" 2>&1; rc=$?
+pruefe "setup.sh ohne whiptail: Zeilenfragen, Exit 0" gleich "$rc" 0
+pruefe "  kein Fehler, keine Übersicht" nicht grep -qi 'Fehler\|command not found\|Übersicht' "$WORK/ow.out"
+pruefe "  .env und Passwort-Secret angelegt" bash -c '[ -e "$1" ] && [ "$(cat "$2/secret.newsletter_db_password")" = dbpw ]' _ "$OW/.env" "$STUB_DIR"
+printf 'newsletter.example.test\nohne-at\nchef@example.test\nj\n' > "$WORK/ow-zeilen"
+OWC="$WORK/ohne-whiptail-compose"; projekt "$OWC"; : > "$STUB_LOG"
+NEWSLETTER_UI=tui PATH="$BIN2:$OHNE" "$B" "$OWC/deploy/compose/setup.sh" --no-deploy > "$WORK/owc.out" 2>&1 < "$WORK/ow-zeilen"; rc=$?
+pruefe "compose setup.sh ohne whiptail, mit Tippfehler: Exit 0" gleich "$rc" 0
+
 # Nicht interaktiv: bisherige Optionen bleiben, --domain neu; ohne Terminal und ohne --yes bricht es ab.
 NF="$WORK/ohne-tty"; projekt "$NF"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
 "$B" "$NF/deploy/swarm/setup.sh" "$@" --no-deploy > "$WORK/ohne-tty.out" 2>&1 </dev/null; rc=$?
@@ -826,7 +888,7 @@ pruefe "  .env hat den Port" grep -qx "NEWSLETTER_PORT=18080" "$CP2/.env"
 pruefe "  Proxy-Hinweis nennt 127.0.0.1:18080" enthaelt "$WORK/cp2.out" "127.0.0.1:18080"
 # Einrichtung im Dialog: Titel zählen Themen, Teilfragen tragen ihren Teil im Titel; Passwörter einmal
 CT="$WORK/compose-tui"; projekt "$CT"; : > "$STUB_LOG"; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
-printf '%s\n' '0|' '0|newsletter.example.test' '0|verwalter@example.test' '0|' > "$STUB_DIR/wt.skript"
+printf '%s\n' '0|' '0|newsletter.example.test' '0|verwalter@example.test' '0|Weiter' '0|' > "$STUB_DIR/wt.skript"
 NEWSLETTER_UI=tui SETTINGS_ROWS=30 SETTINGS_COLS=100 PATH="$BIN2:$PATH" "$B" "$CT/deploy/compose/setup.sh" --no-deploy > "$WORK/ct.out" 2>&1 </dev/null; rc=$?
 pruefe "compose setup.sh im Dialog: Exit 0" gleich "$rc" 0
 pruefe "  Titel '1 von 2' und '2 von 2'" bash -c 'grep -q "1 von 2" "$1" && grep -q "2 von 2" "$1"' _ "$STUB_LOG.wt"
