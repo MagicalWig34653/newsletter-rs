@@ -720,7 +720,7 @@ case "$1 ${2:-}" in
   "info --format") echo true ;;
   "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
-  "run --rm") [ -z "${STUB_DB_FEHLER:-}" ] || exit 1; printf '%s' "${MYSQL_PWD:-}" > "$STUB_DIR/mysql_pwd" ;;
+  "run --rm") if [ -n "${STUB_DB_FEHLER:-}" ] || [ "${MYSQL_PWD:-}" = falsch ]; then echo "ERROR 1045 (28000): Access denied for user 'newsletter'" >&2; exit 1; fi; printf '%s' "${MYSQL_PWD:-}" > "$STUB_DIR/mysql_pwd" ;;
   "compose version") echo v2 ;;
 esac
 exit 0
@@ -782,9 +782,9 @@ tui_setup() { # Projektordner-Name, Skript (swarm|compose), Antworten wie "Code|
 }
 FRAGEN=('0|' '0|newsletter.example.test' '0|db.example.test' '0|3306' '0|newsletter' '0|newsletter' '0|newsletter_db_password' '0|dbpw' '0|')
 
-tui_setup aendern swarm "${FRAGEN[@]}" '0|Server' '0|db2.example.test' '0|Weiter' '1|' '0|'; rc=$?
+tui_setup aendern swarm "${FRAGEN[@]}" '0|DB-Host' '0|db2.example.test' '0|Weiter' '1|' '0|'; rc=$?
 pruefe "Übersicht: Server dort ändern, weiter: Exit 0" gleich "$rc" 0
-pruefe "  Menü zeigt die Angaben" bash -c 'grep -F "[--menu]" "$1" | head -1 | grep -qF "[Server] [db.example.test]"' _ "$STUB_LOG.wt"
+pruefe "  Menü zeigt die Angaben" bash -c 'grep -F "[--menu]" "$1" | head -1 | grep -qF "[DB-Host] [db.example.test]"' _ "$STUB_LOG.wt"
 pruefe "  .env hat den geänderten Server" wert_ist "$UE/.env" DB_HOST db2.example.test
 pruefe "  Passwort nie als Argument eines Dialogs" nicht enthaelt "$STUB_LOG.wt" dbpw
 
@@ -792,17 +792,17 @@ tui_setup abbruch swarm "${FRAGEN[@]}" '1|'; rc=$?
 pruefe "Übersicht: Abbrechen bricht ab" nicht gleich "$rc" 0
 pruefe "  nichts angelegt" bash -c '[ ! -e "$1" ] && ! grep -q "secret create" "$2" && grep -q "nichts angelegt" "$3"' _ "$UE/.env" "$STUB_LOG" "$WORK/ue-abbruch.out"
 
-tui_setup zurueck swarm "${FRAGEN[@]}" '0|Port' '1|' '0|Port' '0|99999' '0|' '0|3310' '0|Passwort' '0|' '0|' '0|neupw' '0|Weiter' '1|' '0|'; rc=$?
+tui_setup zurueck swarm "${FRAGEN[@]}" '0|DB-Port' '1|' '0|DB-Port' '0|99999' '0|' '0|3310' '0|DB-Passwort' '0|' '0|' '0|neupw' '0|Weiter' '1|' '0|'; rc=$?
 pruefe "Übersicht: Abbrechen im Feld behält den Wert, ungültig fragt erneut: Exit 0" gleich "$rc" 0
 pruefe "  Port geändert" wert_ist "$UE/.env" DB_PORT 3310
 pruefe "  neues Passwort im Secret" gleich "$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)" neupw
 
 export STUB_SECRETS=vorhanden_secret
-tui_setup secret swarm "${FRAGEN[@]}" '0|Secret' '0|vorhanden_secret' '0|Passwort' '0|' '0|Weiter' '1|' '0|'; rc=$?
+tui_setup secret swarm "${FRAGEN[@]}" '0|DB-Secret' '0|vorhanden_secret' '0|DB-Passwort' '0|' '0|Weiter' '1|' '0|'; rc=$?
 pruefe "Übersicht: auf ein vorhandenes Secret wechseln: Exit 0" gleich "$rc" 0
 pruefe "  Passwort-Zeile sagt 'bleibt', kein Passwort-Secret angelegt" \
-  bash -c 'grep -F "[--menu]" "$1" | tail -1 | grep -qF "[Passwort] [vorhandenes Secret bleibt]" && [ ! -e "$2/secret.vorhanden_secret" ] && [ ! -e "$2/secret.newsletter_db_password" ]' _ "$STUB_LOG.wt" "$STUB_DIR"
-tui_setup secretneu swarm '0|' '0|newsletter.example.test' '0|db.example.test' '0|3306' '0|newsletter' '0|newsletter' '0|vorhanden_secret' '0|' '0|Secret' '0|neues_secret' '0|pwneu' '0|Weiter' '1|' '0|'; rc=$?
+  bash -c 'grep -F "[--menu]" "$1" | tail -1 | grep -qF "[DB-Passwort] [vorhandenes Secret bleibt]" && [ ! -e "$2/secret.vorhanden_secret" ] && [ ! -e "$2/secret.newsletter_db_password" ]' _ "$STUB_LOG.wt" "$STUB_DIR"
+tui_setup secretneu swarm '0|' '0|newsletter.example.test' '0|db.example.test' '0|3306' '0|newsletter' '0|newsletter' '0|vorhanden_secret' '0|' '0|DB-Secret' '0|neues_secret' '0|pwneu' '0|Weiter' '1|' '0|'; rc=$?
 pruefe "Übersicht: von vorhandenem auf neues Secret fragt das Passwort: Exit 0" gleich "$rc" 0
 pruefe "  Passwort im neuen Secret" gleich "$(cat "$STUB_DIR/secret.neues_secret" 2>/dev/null)" pwneu
 unset STUB_SECRETS
@@ -814,7 +814,34 @@ tui_setup compose compose '0|' '0|newsletter.example.test' '0|' '0|Adresse' '0|k
 pruefe "compose Übersicht: Adresse und Zugang ändern: Exit 0" gleich "$rc" 0
 pruefe "  neue Adresse in .env" wert_ist "$UE/.env" NEWSLETTER_PUBLIC_URL https://news.example.test
 pruefe "  Menü ohne Datenbank, Zugang erst 'später', dann die Adresse" bash -c \
-  'grep -F "[--menu]" "$1" | head -1 | grep -qF "[Zugang] [später anlegen]" && grep -F "[--menu]" "$1" | tail -1 | grep -qF "[chef@example.test]" && ! grep -F "[--menu]" "$1" | grep -qF "[Server]"' _ "$STUB_LOG.wt"
+  'grep -F "[--menu]" "$1" | head -1 | grep -qF "[Zugang] [später anlegen]" && grep -F "[--menu]" "$1" | tail -1 | grep -qF "[chef@example.test]" && ! grep -F "[--menu]" "$1" | grep -qF "[DB-Host]"' _ "$STUB_LOG.wt"
+
+# Abnahme f-01531e08: fehlgeschlagene Datenbankprüfung im Dialog erklärt sich und lässt korrigieren (B1, B2).
+FALSCH=("${FRAGEN[@]}"); FALSCH[7]='0|falsch'
+tui_setup dbkorrektur swarm "${FALSCH[@]}" '0|Weiter' '0|' '0|Ändern' '0|DB-Passwort' '0|richtig' '0|Weiter' '0|'; rc=$?
+pruefe "DB-Prüfung schlägt fehl: ändern, erneut geprüft: Exit 0" gleich "$rc" 0
+pruefe "  Dialog nennt Grund und was zu prüfen ist" bash -c \
+  'z="$(cat "$1")"; [[ $z == *"Anmeldung an der Datenbank ist fehlgeschlagen"*"Access denied"*"Passwort"*"[Trotzdem]"* ]]' _ "$STUB_LOG.wt"
+pruefe "  korrigiertes Passwort im Secret" gleich "$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)" richtig
+pruefe "  zweimal geprüft, nur einmal gefragt" bash -c '[ "$(grep -c "^docker run --rm" "$1")" = 2 ] && [ "$(grep -c "auf Erreichbarkeit prüfen" "$2")" = 1 ]' _ "$STUB_LOG" "$STUB_LOG.wt"
+tui_setup dbabbruch swarm "${FALSCH[@]}" '0|Weiter' '0|' '1|'; rc=$?
+pruefe "DB-Prüfung schlägt fehl: Abbrechen legt nichts an" bash -c '[ "$1" != 0 ] && [ ! -e "$2" ] && ! grep -q "secret create" "$3"' _ "$rc" "$UE/.env" "$STUB_LOG"
+pruefe "  Abbruch ohne 'Fehler:'" bash -c 'grep -q "Abgebrochen, nichts angelegt" "$1" && ! grep -q "Fehler:" "$1"' _ "$WORK/ue-dbabbruch.out"
+tui_setup dbtrotzdem swarm "${FALSCH[@]}" '0|Weiter' '0|' '0|Trotzdem' '0|'; rc=$?
+pruefe "DB-Prüfung schlägt fehl: Trotzdem legt an" bash -c '[ "$1" = 0 ] && [ -e "$2" ]' _ "$rc" "$UE/.env"
+pruefe "  Titel und Ursache auf Deutsch" bash -c 'grep -q "Datenbankprüfung fehlgeschlagen" "$1" && grep -q "Benutzer oder DB-Passwort werden abgelehnt" "$1"' _ "$STUB_LOG.wt"
+# B4: Trockenlauf aus der Übersicht wie im Menü des Formular-Backends.
+tui_setup trocken swarm "${FRAGEN[@]}" '0|Trockenlauf' '0|' '0|Weiter' '1|' '0|'; rc=$?
+pruefe "Übersicht: Trockenlauf anzeigen, dann anlegen: Exit 0" gleich "$rc" 0
+pruefe "  zeigt, was angelegt würde, ohne Passwort" bash -c \
+  'cat "$1"/textbox.* > "$1/tl"; grep -q "docker secret create newsletter_db_password" "$1/tl" && grep -q "db.example.test" "$1/tl" && ! grep -q dbpw "$1/tl"' _ "$STUB_DIR"
+pruefe "  ohne Zwischenschritte, mit dem, was folgt" bash -c \
+  '! grep -qE "Verbindungsprüfung|fertig \(Trockenlauf|Update vom alten Stand" "$1/tl" && grep -q "Nach „Weiter“" "$1/tl" && grep -q "Tab wechselt" "$1/tl"' _ "$STUB_DIR"
+pruefe "  jedes Secret nur einmal angelegt (Trockenlauf legt nichts an)" gleich "$(grep -c "secret create newsletter_db_password" "$STUB_LOG")" 1
+rm -f "$STUB_DIR"/textbox.*
+tui_setup trockencompose compose '0|' '0|newsletter.example.test' '0|' '0|Trockenlauf' '0|' '1|'; rc=$?
+pruefe "compose Übersicht: Trockenlauf anzeigen, nichts angelegt" bash -c 'grep -q "schreiben (Modus 0600)" "$1"/textbox.* && ! grep -qE "Update vom alten Stand|Env-Datei:" "$1"/textbox.* && [ ! -e "$2" ]' _ "$STUB_DIR" "$UE/.env"
+rm -f "$STUB_DIR"/textbox.*
 
 # Rückfall ohne whiptail und dialog: PATH aus Verweisen auf alle Werkzeuge außer diesen beiden.
 OHNE="$WORK/ohne-dialog"; mkdir -p "$OHNE"
