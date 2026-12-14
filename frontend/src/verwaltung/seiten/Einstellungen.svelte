@@ -67,7 +67,8 @@
   }
 </script>
 
-<Kopf titel="Einstellungen" text={d ? `Anmeldeseite und Versand für den Kunden „${d.kunde.name}“. Zugangsdaten erscheinen hier nie.` : 'Anmeldeseite und Versand.'} />
+<!-- Der Text hängt nicht von den geladenen Daten ab: Sonst würde er nach dem Laden länger und der Inhalt spränge nach unten. -->
+<Kopf titel="Einstellungen" text="Anmeldeseite und Versand. Zugangsdaten erscheinen hier nie." />
 
 <div class="mb-4">
   <Meldung art="info">
@@ -78,12 +79,13 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !d}
-  <Laden form="formular" />
+  <Laden form="formular" art="werte" />
 {:else}
-  <div class="grid gap-4 lg:grid-cols-2">
+  <div class="inhalt-ein grid gap-4 lg:grid-cols-2">
     <section class="rounded-xl border p-5" aria-labelledby="absender">
       <h2 id="absender" class="text-base">Absender und Anmeldeseite</h2>
       <dl class="m-0 grid gap-x-4 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2 max-sm:[&>dd]:mb-2">
+        <dt class="text-muted-foreground">Kunde</dt><dd class="m-0">{d.kunde.name}</dd>
         <dt class="text-muted-foreground">Absender (Standard-Mailserver)</dt><dd class="m-0">{oderStrich(d.absender)}</dd>
         <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="m-0 break-all"><a href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a></dd>
         <dt class="text-muted-foreground">Akzentfarbe</dt>

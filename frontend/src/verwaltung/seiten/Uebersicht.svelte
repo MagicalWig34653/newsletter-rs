@@ -45,6 +45,7 @@
 {:else if !d}
   <Laden form="kacheln" />
 {:else}
+  <div class="inhalt-ein">
   {#if d.warnungen.length}
     <section class="mb-6 flex flex-col gap-2" aria-label="Warnungen">
       {#each d.warnungen as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
@@ -103,4 +104,5 @@
     <p class="text-sm text-muted-foreground">Noch kein Newsletter freigegeben.</p>
   {/if}
   <p class="mt-4 text-xs text-muted-foreground">Heute versendet: {zahl(d.heute_gesendet)} Mails · Bereinigt: {zahl(d.bereinigt)}</p>
+  </div>
 {/if}

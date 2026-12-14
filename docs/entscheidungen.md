@@ -783,8 +783,21 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   damit „dezent“ weder unsichtbar noch unruhig wird.
 - **Grund:** Wunsch nach lebendigeren Platzhaltern ohne Unruhe; ein eigener Name statt `animate-pulse` von Tailwind
   (Deckkraft bis 0,5, alle Balken im Gleichtakt).
-- **Entscheidung:** Der Inhalt blendet beim Eintreffen nicht ein, der Platzhalter verschwindet ohne Übergang.
-  Grund: „Beim Eintreffen springt nichts“ ist wichtiger; ein Übergang bräuchte einen Wrapper auf jeder Seite.
+- **Entscheidung (ersetzt die frühere „kein Übergang“-Regel, Lino 14.12., Review 83BDF3A9: „Wenn die Inhalte kommen
+  springt es finde ich zu doll“):** Die Platzhalter sind in der gemessenen Größe des echten Inhalts gebaut: Jede Zeile
+  hat die Höhe der echten Textzeile (Hilfsbaustein `zeile`), Tabellenzeilen und Karten die echte Höhe, die Kopfzeile
+  der Mail-Vorschau reserviert den Platz der Umschalter Handy/Rechner, die Unterzeile der Einstellungen ist fest (der
+  Kundenname steht als Zeile „Kunde“ in der ersten Karte statt in der Unterzeile). Der Inhalt blendet in 0,2 s von 30
+  auf 100 Prozent Deckkraft ein (`inhalt-ein`, nur Deckkraft, keine Bewegung, bei „Bewegung reduzieren“ aus).
+  Der Platzhalter verschwindet dabei sofort, die Überblendung betrifft nur den Inhalt.
+- **Grund:** Der Sprung kam vom Layout (8 statt 25 Tabellenzeilen, 1 statt 2 Spalten, Umbrüche am Handy), nicht von
+  der Animation; deshalb zuerst die Maße, das Einblenden mildert nur den harten Wechsel. Ein Test misst je Hauptansicht
+  am Rechner (1280 px) und am Handy (390 px) die Lage zusammengehöriger Bausteine (Oberkante und Unterkante, im sichtbaren
+  Fenster) im Platzhalter und im Inhalt und verlangt höchstens 6 px Unterschied (`e2e/laden-sprung.mjs`). Die Höhe
+  datenabhängiger Teile (Anzahl Zeilen, Länge von Texten) kann nur geschätzt werden, daher die Grenze und die
+  Beschränkung auf den sichtbaren Bereich.
+- **Entscheidung:** Personen und Gruppen zeigen den Platzhalter in zwei Spalten (`spalten="md"` bzw. `"lg"`, wie die
+  echte Kartenliste); die Höhe der einzelnen Karten ist dort nicht gemessen, weil sie von den Daten abhängt.
 
 ## 2026-12-14 – Swarm: bevorzugter Node mit Rückfall, Repliken einstellbar (Karte 538EB068)
 

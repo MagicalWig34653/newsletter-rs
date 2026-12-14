@@ -110,7 +110,7 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !gruppen}
-  <Laden />
+  <Laden spalten="lg" />
 {:else}
   <div class="grid gap-4 lg:grid-cols-2">
     {#each gruppen as g (g.id)}

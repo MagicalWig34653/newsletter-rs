@@ -106,7 +106,7 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !benutzer}
-  <Laden />
+  <Laden spalten="md" />
 {:else}
   <ul class="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
     {#each benutzer as b (b.id)}

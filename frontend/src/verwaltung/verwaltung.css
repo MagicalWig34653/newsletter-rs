@@ -218,6 +218,19 @@
 .platz-ein {
   animation: platz-ein 0.3s ease-out both;
 }
+/* Der fertige Inhalt blendet kurz ein (nur Deckkraft, keine Bewegung, keine Größenänderung), damit der Wechsel vom
+   Platzhalter nicht hart ist. */
+@keyframes inhalt-ein {
+  from {
+    opacity: 0.3;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.inhalt-ein {
+  animation: inhalt-ein 0.2s ease-out both;
+}
 .platz-puls {
   animation: platz-puls 2.4s ease-in-out infinite;
 }

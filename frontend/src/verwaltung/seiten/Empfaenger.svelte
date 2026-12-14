@@ -129,8 +129,9 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !d}
-  <Laden form="tabelle" />
+  <Laden form="tabelle" zeilen={8} />
 {:else}
+  <div class="inhalt-ein">
   <p class="text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} {d.gesamt === 1 ? 'Empfänger' : 'Empfänger'}</p>
   {#if d.empfaenger.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
@@ -185,6 +186,7 @@
       </nav>
     {/if}
   {/if}
+  </div>
 {/if}
 
 <Dialog.Root bind:open={neu}>

@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { mailJa } from '../scripts/mail-ja.mjs';
+import { ansichten as sprungAnsichten, messen as sprungMessen, tabelle as sprungTabelle } from './laden-sprung.mjs';
 import { fileURLToPath } from 'node:url';
 
 const BASE = process.env.BASE;
@@ -739,6 +740,62 @@ await ohneKontaktLinks(p);
     await p.emulateMedia({ reducedMotion: null });
   });
   await platz.first().waitFor({ state: 'detached' });
+
+  // Beim Eintreffen springt nichts merklich (Review 83BDF3A9, Lino 14.12.): Je Hauptansicht, am Rechner und am Handy,
+  // liegen zusammengehörige Bausteine im Platzhalter und im fertigen Inhalt höchstens SPRUNG_MAX Pixel auseinander.
+  {
+    const SPRUNG_MAX = 6;
+    // Ein Entwurf mit HTML-Fassung, damit die Vorschau den Rahmen der Mail zeigt.
+    await nav(p, 'Versände');
+    await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+    await h1(p, 'Neuer Entwurf');
+    await p.getByLabel('Betreff').fill(`Sprung ${tag}`);
+    await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nein Entwurf mit HTML.');
+    await p.getByText('HTML-Fassung (freiwillig)').click();
+    await p.getByLabel('HTML', { exact: true }).fill('<html><body><h1>Sommerfest der Beispielpraxis</h1><p>Wir freuen uns auf Sie.</p></body></html>');
+    await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+    await h1(p, `Sprung ${tag}`);
+    const htmlVersandNr = p.url().match(/versaende\/(\d+)/)[1];
+    const handySeite = await chefSeite({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const berichte = [];
+    const zuviel = [];
+    for (const [geraet, seite, breit] of [['Rechner', p, true], ['Handy', handySeite, false]]) {
+      for (const a of sprungAnsichten({ versandNr: htmlVersandNr })) {
+        const zeilen = await sprungMessen(seite, BASE, a, breit);
+        berichte.push(sprungTabelle(`${a.name}, ${geraet}`, zeilen));
+        for (const z of zeilen) if (z.fehlt || z.sprung > SPRUNG_MAX) zuviel.push(`${a.name}/${geraet}/${z.name}: ${z.fehlt ? `fehlt ${z.fehlt}` : `${z.sprung} px`}`);
+      }
+    }
+    await handySeite.context().close();
+    console.log(`Sprung beim Eintreffen der Inhalte (Platzhalter → Inhalt, Oberkante–Unterkante in px):\n${berichte.join('\n')}`);
+    assert.equal(zuviel.length, 0, `Inhalt springt beim Eintreffen mehr als ${SPRUNG_MAX} px:\n  ${zuviel.join('\n  ')}`);
+  }
+
+  // Personen und Gruppen: Der Platzhalter steht wie die Karten in zwei Spalten (Benutzer ab 768 px, Gruppen ab 1024 px),
+  // nicht in einer (Offen-Punkt 1 des Reviews 83BDF3A9).
+  for (const [pfad, api, name] of [
+    ['/personen', /\/verwaltung\/api\/benutzer(\?|$)/, 'Benutzer'],
+    ['/personen/gruppen', /\/verwaltung\/api\/gruppen(\?|$)/, 'Gruppen'],
+  ]) {
+    let frei;
+    const tor = new Promise((ok) => (frei = ok));
+    const halten = async (r) => {
+      await tor;
+      await r.continue().catch(() => {});
+    };
+    await p.route(api, halten);
+    try {
+      await p.goto(`${BASE}/verwaltung${pfad}`);
+      const karten = p.locator('[data-testid="platzhalter"] > .grid > div');
+      await karten.nth(1).waitFor();
+      const [a, b] = [await karten.nth(0).boundingBox(), await karten.nth(1).boundingBox()];
+      assert.ok(Math.abs(a.y - b.y) < 1 && b.x > a.x + a.width - 1, `${name}: Platzhalter nicht in zwei Spalten (${JSON.stringify([a, b])})`);
+    } finally {
+      frei();
+      await p.unroute(api, halten);
+    }
+    await p.locator('[data-testid="platzhalter"]').first().waitFor({ state: 'detached' });
+  }
 
   // Beim Aktualisieren bleibt der alte Inhalt stehen.
   await p.goto(`${BASE}/verwaltung/empfaenger`);
