@@ -263,16 +263,25 @@ einr_unter() { # TEIL: Dialogtitel „Einrichtung (2 von 3) · Teil“ – ein T
   EINR_TITEL="Einrichtung ($EINR_SCHRITT von $EINR_VON) · $1"
 }
 frage() { # VORGABE Frage [verdeckt] -> REPLY
-  if [ "${3:-}" = verdeckt ]; then ui_password "$EINR_TITEL" "$2" || fail "abgebrochen"
-  else ui_input "$EINR_TITEL" "$2" "$1" || fail "abgebrochen"; fi
+  if [ "${3:-}" = verdeckt ]; then ui_password "$EINR_TITEL" "$2" || abbruch
+  else ui_input "$EINR_TITEL" "$2" "$1" || abbruch; fi
   REPLY="$UI_OUT"
 }
 passwort_fragen() { # TEXT -> PW_NEU (einmal, verdeckt: ein vorhandenes Passwort, kein neu erdachtes)
-  frage "" "$1" verdeckt; PW_NEU="$REPLY"
-  [ -n "$PW_NEU" ] || fail "$1 ist leer"
+  while :; do
+    frage "" "$1" verdeckt; PW_NEU="$REPLY"
+    [ -z "$PW_NEU" ] || return 0
+    ui_msg "Pflichtangabe" "$1 darf nicht leer sein."
+  done
 }
 url_normal() { local v="$1"; [[ $v == http://* || $v == https://* ]] || v="https://$v"; printf '%s' "${v%/}"; }
 
+adresse_text() { printf '%s\n%s' "Unter welcher Adresse ist der Newsletter erreichbar?" "(z. B. newsletter.example.test; TLS macht der Proxy des Servers)"; }
+adresse_setzen() { # EINGABE: gültig -> WERT, sonst Meldung und Rückgabe 1
+  local u; u="$(url_normal "$1")"
+  if [ -n "$1" ] && validate NEWSLETTER_PUBLIC_URL "$u"; then WERT[NEWSLETTER_PUBLIC_URL]="$u"; return 0; fi
+  ui_msg "Ungültige Adresse" "${V_ERR:-Die Adresse ist eine Pflichtangabe.}"; return 1
+}
 einr_adresse() { # Schritt: öffentliche Adresse (--public-url oder --domain)
   einr_schritt
   local u
@@ -283,22 +292,90 @@ einr_adresse() { # Schritt: öffentliche Adresse (--public-url oder --domain)
   fi
   [ "$YES" = 0 ] || fail "--public-url fehlt (öffentliche Adresse, z. B. https://newsletter.example.test; auch --domain)"
   while :; do
-    frage "" "Unter welcher Adresse ist der Newsletter erreichbar?"$'\n'"(z. B. newsletter.example.test; TLS macht der Proxy des Servers)"
-    u="$(url_normal "$REPLY")"
-    if [ -n "$REPLY" ] && validate NEWSLETTER_PUBLIC_URL "$u"; then WERT[NEWSLETTER_PUBLIC_URL]="$u"; return 0; fi
-    ui_msg "Ungültige Adresse" "${V_ERR:-Die Adresse ist eine Pflichtangabe.}"
+    V_ERR=""; frage "" "$(adresse_text)"
+    ! adresse_setzen "$REPLY" || return 0
   done
 }
 
+verwalter_text() { printf '%s\n%s' "E-Mail-Adresse der ersten Person mit Zugang" "Sie bekommt einen Einrichtungslink für den Passkey. Leer lassen = später."; }
+verwalter_name() { # Anzeigename aus der E-Mail, wenn kein --admin-name kam
+  [ -z "$ADMIN_NAME_OPTION" ] || { ADMIN_NAME="$ADMIN_NAME_OPTION"; return 0; }
+  ADMIN_NAME="${ADMIN_EMAIL%@*}"; ADMIN_NAME="${ADMIN_NAME^}"
+}
 einr_verwalter() { # Schritt: erste Person mit Zugang (E-Mail); leer = später
   einr_schritt
+  ADMIN_NAME_OPTION="$ADMIN_NAME"
   if [ -z "$ADMIN_EMAIL" ] && [ "$YES" = 0 ]; then
-    frage "" "E-Mail-Adresse der ersten Person mit Zugang"$'\n'"Sie bekommt einen Einrichtungslink für den Passkey. Leer lassen = später."
+    while :; do
+      frage "" "$(verwalter_text)"
+      if [ -z "$REPLY" ] || mailbox_ok "$REPLY"; then break; fi
+      ui_msg "Ungültige E-Mail-Adresse" "So sieht sie aus: name@example.test"
+    done
     ADMIN_EMAIL="$REPLY"
   fi
   [ -n "$ADMIN_EMAIL" ] || return 0
   mailbox_ok "$ADMIN_EMAIL" || fail "--admin-email $ADMIN_EMAIL: E-Mail-Adresse erwartet"
-  [ -n "$ADMIN_NAME" ] || { ADMIN_NAME="${ADMIN_EMAIL%@*}"; ADMIN_NAME="${ADMIN_NAME^}"; }
+  verwalter_name
+}
+
+# Übersicht wie das Setup-Menü im Formular-Backend: nur im Dialog, vor dem Anlegen; Auswahl ändert ein Feld,
+# „Abbrechen“ im Feld behält den Wert. Felder der Datenbank beantwortet setup.sh im Swarm (db_anzeige, db_aendern).
+einr_anzeige() { # FELD -> Wert für die Übersicht
+  case "$1" in
+    Adresse) printf '%s' "${WERT[NEWSLETTER_PUBLIC_URL]}" ;;
+    Zugang) printf '%s' "${ADMIN_EMAIL:-später anlegen}" ;;
+    *) db_anzeige "$1" ;;
+  esac
+}
+einr_aendern() { # FELD
+  case "$1" in
+    Adresse)
+      while ui_input "Übersicht · Adresse" "$(adresse_text)" "${WERT[NEWSLETTER_PUBLIC_URL]}"; do
+        V_ERR=""; ! adresse_setzen "$UI_OUT" || break
+      done ;;
+    Zugang)
+      while ui_input "Übersicht · Zugang" "$(verwalter_text)" "$ADMIN_EMAIL"; do
+        if [ -z "$UI_OUT" ] || mailbox_ok "$UI_OUT"; then ADMIN_EMAIL="$UI_OUT"; verwalter_name; break; fi
+        ui_msg "Ungültige E-Mail-Adresse" "So sieht sie aus: name@example.test"
+      done ;;
+    *) db_aendern "$1" ;;
+  esac
+}
+abbruch() { printf '%s\n' "Abgebrochen, nichts angelegt." >&2; exit 1; } # gewollt, also kein „Fehler“
+# Trockenlauf wie im Menü des Formular-Backends: dasselbe Skript mit --dry-run und den Angaben aus der Übersicht.
+einr_trockenlauf() { # setup.sh füllt TL (trockenlauf_optionen): Skript und Optionen
+  local aus; aus="$(mktemp)"
+  trockenlauf_optionen
+  ui_size
+  { # nur das, was angelegt wird: ohne update.sh (dessen Trockenlauf meint ein vorhandenes System) und ohne Prüfschritt
+    printf '%s\n\n' '(Pfeiltasten blättern, Tab wechselt zu „Zurück“)'
+    NO_COLOR=1 "$BASH" "${TL[@]}" --dry-run --yes --no-color --no-deploy </dev/null 2>&1 |
+      grep -vE '^==> (Verbindungsprüfung|fertig)|übersprungen \(Trockenlauf\)' || true
+    printf '\n%s\n' 'Nach „Weiter“: Rückfrage, dann anlegen und starten.'
+  } | fold -s -w $((UI_W - 6)) >"$aus"
+  wt --title "Trockenlauf (nichts wird angelegt)" --ok-button Zurück --scrolltext --textbox "$aus" "$UI_H" "$UI_W" || true
+  rm -f "$aus"
+}
+einr_uebersicht() { # FELD...
+  ui_mode
+  [ "$UI_MODE" = tui ] || return 0
+  local f hoehe liste
+  while :; do
+    local -a punkte=()
+    for f in "$@"; do punkte+=("$f" "$(einr_anzeige "$f")"); done
+    punkte+=(Trockenlauf "Zeigen, was angelegt wird" Weiter "Angaben stimmen")
+    ui_size
+    liste=$((${#punkte[@]} / 2)); hoehe=$((liste + 9))
+    if [ "$hoehe" -gt "$UI_H" ]; then hoehe=$UI_H; liste=$((hoehe - 9)); fi
+    wt --title "Übersicht" --ok-button Wählen --cancel-button Abbrechen --default-item Weiter \
+      --menu "Noch ist nichts angelegt. Zum Ändern einen Eintrag wählen." "$hoehe" "$UI_W" "$liste" "${punkte[@]}" ||
+      abbruch
+    case "$UI_OUT" in
+      Weiter) return 0 ;;
+      Trockenlauf) einr_trockenlauf ;;
+      *) einr_aendern "$UI_OUT" ;;
+    esac
+  done
 }
 
 einr_flags_pruefen() { # Werte aus Optionen prüfen; Meldung nennt die Option

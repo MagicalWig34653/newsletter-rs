@@ -6,6 +6,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- `setup.sh` zeigt im Dialog vor dem Anlegen eine Übersicht aller Angaben; jeder Eintrag lässt sich dort ändern.
+  Ein Trockenlauf zeigt vorher, was angelegt wird; schlägt die Datenbankprüfung fehl, nennt der Dialog die Ursache
+  und führt zurück zur Übersicht. „Abbrechen“ legt nichts an. Eine vertippte E-Mail-Adresse oder ein leeres Passwort wird neu erfragt, statt die
+  Einrichtung abzubrechen.
 - Die Anmeldung in der Verwaltung hält länger: 8 Stunden ohne Nutzung (vorher 30 Minuten), höchstens 24 Stunden
   (vorher 12). Das Cookie hat eine Ablaufzeit, die Anmeldung übersteht das Schließen des Browsers und der PWA.
 - Vor jeder Mail, die eine Aktion in der Verwaltung auslöst (Einladung, Link schicken, Adresse ändern, Empfänger
