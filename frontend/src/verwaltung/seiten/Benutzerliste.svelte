@@ -11,9 +11,26 @@
 
   // Wer mehrere Kunden hat, muss sehen, für welchen er einlädt.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
+  // Beispiele für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text. Die erste Karte ist die
+  // eigene (mit „Du“, ohne Einrichtungs-Knopf, gesperrtem Sperren-Knopf und dem Hinweis dazu), die übrigen sind die
+  // anderer Personen: So hoch sind die Karten später, auch wenn die Knöpfe je nach Breite umbrechen.
+  const BEISPIELE = $derived<Benutzer[]>(
+    [0, 1, 2, 3].map((i) => ({
+      id: i === 0 ? (app.sitzung?.benutzer.id ?? -1) : -i - 1,
+      email: 'person@example.test',
+      name: 'Beispielperson',
+      gesperrt: false,
+      letzte_anmeldung: '2026-12-14T10:00:00',
+      angelegt: '2026-12-14T10:00:00',
+      eingerichtet: true,
+      gruppen: ['Verwaltung'],
+      sperrbar: i !== 0,
+      sperr_grund: i === 0 ? 'Sich selbst kann man nicht sperren.' : undefined,
+    })),
+  );
   let benutzer = $state<Benutzer[] | null>(null);
   let gruppen = $state<string[]>([]);
-  let ich = $state(0);
+  let ich = $state(app.sitzung?.benutzer.id ?? 0);
   let fehler = $state<string | null>(null);
   let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
 
@@ -103,29 +120,23 @@
 
 {#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
-{#if fehler}
-  <Meldung>{fehler}</Meldung>
-{:else if !benutzer}
-  <Laden spalten="md" />
-{:else}
-  <ul class="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
-    {#each benutzer as b (b.id)}
+{#snippet karte(b: Benutzer)}
       <li class="flex flex-col gap-3 rounded-xl border p-4 {b.gesperrt ? 'opacity-75' : ''}">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <strong class="truncate">{b.name}</strong>
+              <strong class="truncate"><span class="laden-wert">{b.name}</span></strong>
               {#if b.id === ich}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
               {#if b.gesperrt}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">gesperrt</span>{/if}
               {#if !b.eingerichtet}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>{/if}
             </div>
-            <div class="truncate text-sm text-muted-foreground">{b.email}</div>
+            <div class="truncate text-sm text-muted-foreground"><span class="laden-wert">{b.email}</span></div>
           </div>
         </div>
-        <div class="text-xs text-muted-foreground">Angelegt {datum(b.angelegt)} · Letzte Anmeldung {b.letzte_anmeldung ? datum(b.letzte_anmeldung) : 'noch nie'}</div>
+        <div class="text-xs text-muted-foreground">Angelegt <span class="laden-wert">{datum(b.angelegt)}</span> · Letzte Anmeldung <span class="laden-wert">{b.letzte_anmeldung ? datum(b.letzte_anmeldung) : 'noch nie'}</span></div>
         <div class="flex flex-wrap items-center gap-1.5 text-sm">
           {#if b.gruppen.length}
-            {#each b.gruppen as g (g)}<span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">{g}</span>{/each}
+            {#each b.gruppen as g (g)}<span class="laden-wert rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">{g}</span>{/each}
           {:else}
             <span class="text-xs text-muted-foreground">Keine Gruppe – darf nichts</span>
           {/if}
@@ -147,6 +158,20 @@
           <p id="sperr-grund-{b.id}" class="m-0 text-xs text-muted-foreground">Sperren nicht möglich: {b.sperr_grund}</p>
         {/if}
       </li>
+{/snippet}
+
+{#if fehler}
+  <Meldung>{fehler}</Meldung>
+{:else if !benutzer}
+  <Laden form="liste">
+    <ul class="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+      {#each BEISPIELE as b (b.id)}{@render karte(b)}{/each}
+    </ul>
+  </Laden>
+{:else}
+  <ul class="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+    {#each benutzer as b (b.id)}
+      {@render karte(b)}
     {/each}
   </ul>
 {/if}

@@ -712,7 +712,8 @@ await ohneKontaktLinks(p);
     await platz.first().waitFor();
     const nach = await p.evaluate(() => window.__nach);
     assert.ok(nach >= 190, `Platzhalter schon nach ${nach} ms`);
-    const balken = p.locator('[data-slot="skeleton"]').first();
+    // Balken (Skeleton) oder, wo der Platzhalter aus dem echten Aufbau besteht, die Werte darin.
+    const balken = platz.first().locator('[data-slot="skeleton"], .laden-wert').first();
     const bewegung = () => balken.evaluate((e) => getComputedStyle(e).animationName);
     // Dezent: der Platzhalter fliegt kurz ein (nur wenig Weg), die Balken pulsieren leise, aber erkennbar: Die Füllung
     // wechselt zwischen zwei Graustufen, die 6 bis 14 Prozentpunkte der Textfarbe auseinanderliegen.
@@ -741,13 +742,11 @@ await ohneKontaktLinks(p);
   });
   await platz.first().waitFor({ state: 'detached' });
 
-  // Beim Eintreffen springt nichts merklich (Review 83BDF3A9, Lino 14.12.): Je Hauptansicht, am Rechner und am Handy,
-  // liegen zusammengehörige Bausteine im Platzhalter und im fertigen Inhalt höchstens SPRUNG_MAX Pixel auseinander.
+  // Beim Eintreffen springt nichts merklich (Review 83BDF3A9, Lino 14.12.): Je Hauptansicht und bei jeder
+  // Breite von 390 bis 1920 px liegen zusammengehörige Bausteine im Platzhalter und im fertigen Inhalt höchstens
+  // SPRUNG_MAX Pixel auseinander (Abnahme f-c4b59d57; gleiche Grenze lokal und in der CI).
   {
-    // Lokal höchstens 6 px. In der CI sind die Schriften breiter als auf dem Entwickler-Rechner, ein Satz bricht dort öfter
-    // um (gemessen bis 22 px, immer genau eine Textzeile); dort gilt eine Zeile mehr. Die Sprünge vor der Änderung
-    // lagen bei 30 bis 834 px, grobe Abweichungen (Spalten, Zeilenzahl der Tabelle) fallen also weiter auf.
-    const SPRUNG_MAX = process.env.CI ? 28 : 6;
+    const SPRUNG_MAX = 6;
     // Ein Entwurf mit HTML-Fassung, damit die Vorschau den Rahmen der Mail zeigt.
     await nav(p, 'Versände');
     await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
@@ -759,17 +758,19 @@ await ohneKontaktLinks(p);
     await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
     await h1(p, `Sprung ${tag}`);
     const htmlVersandNr = p.url().match(/versaende\/(\d+)/)[1];
-    const handySeite = await chefSeite({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    // Alle Breiten vom Handy bis zum großen Bildschirm: Zeilenumbrüche hängen von der Breite ab (Abnahme f-c4b59d57).
     const berichte = [];
     const zuviel = [];
-    for (const [geraet, seite, breit] of [['Rechner', p, true], ['Handy', handySeite, false]]) {
+    for (const breite of [390, 768, 1024, 1100, 1280, 1440, 1920]) {
+      const mobil = breite < 768;
+      const seite = await chefSeite({ viewport: { width: breite, height: mobil ? 844 : 800 }, hasTouch: mobil, isMobile: mobil });
       for (const a of sprungAnsichten({ versandNr: htmlVersandNr })) {
-        const zeilen = await sprungMessen(seite, BASE, a, breit);
-        berichte.push(sprungTabelle(`${a.name}, ${geraet}`, zeilen));
-        for (const z of zeilen) if (z.fehlt || z.sprung > SPRUNG_MAX) zuviel.push(`${a.name}/${geraet}/${z.name}: ${z.fehlt ? `fehlt ${z.fehlt}` : `${z.sprung} px`}`);
+        const zeilen = await sprungMessen(seite, BASE, a, !mobil);
+        berichte.push(sprungTabelle(`${a.name}, ${breite} px`, zeilen));
+        for (const z of zeilen) if (!a.nurMelden && (z.fehlt || z.sprung > SPRUNG_MAX)) zuviel.push(`${a.name}/${breite}/${z.name}: ${z.fehlt ? `fehlt ${z.fehlt}` : `${z.sprung} px`}`);
       }
+      await seite.context().close();
     }
-    await handySeite.context().close();
     console.log(`Sprung beim Eintreffen der Inhalte (Platzhalter → Inhalt, Oberkante–Unterkante in px):\n${berichte.join('\n')}`);
     assert.equal(zuviel.length, 0, `Inhalt springt beim Eintreffen mehr als ${SPRUNG_MAX} px:\n  ${zuviel.join('\n  ')}`);
   }
@@ -789,7 +790,7 @@ await ohneKontaktLinks(p);
     await p.route(api, halten);
     try {
       await p.goto(`${BASE}/verwaltung${pfad}`);
-      const karten = p.locator('[data-testid="platzhalter"] > .grid > div');
+      const karten = p.locator('[data-testid="platzhalter"] .grid > :is(div, li)');
       await karten.nth(1).waitFor();
       const [a, b] = [await karten.nth(0).boundingBox(), await karten.nth(1).boundingBox()];
       assert.ok(Math.abs(a.y - b.y) < 1 && b.x > a.x + a.width - 1, `${name}: Platzhalter nicht in zwei Spalten (${JSON.stringify([a, b])})`);
@@ -1361,7 +1362,7 @@ await p.getByLabel('Turnstile-Geheimnis').fill('verein-turnstile');
 await p.getByRole('button', { name: 'Speichern' }).click();
 await p.getByText('Gespeichert.').waitFor();
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
-await p.locator('dt:text-is("Anbindung der Website") + dd:text-is("eingerichtet")').waitFor();
+await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
 assert.equal(await p.getByLabel('Website-Schlüssel').inputValue(), '');
 assert.ok(!(await p.content()).includes('verein-schluessel'), 'Schlüssel sichtbar');
 // Der Hinweis in den leeren Geheimnis-Feldern passt auch aufs Handy.

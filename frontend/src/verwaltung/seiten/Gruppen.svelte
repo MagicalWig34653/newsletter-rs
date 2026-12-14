@@ -5,6 +5,7 @@
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, nachBereich, type RechtName } from '../api.svelte';
+  import { Skeleton } from '$lib/components/ui/skeleton';
   import Feld from '../Feld.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
@@ -110,7 +111,23 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !gruppen}
-  <Laden spalten="lg" />
+  <Laden form="liste">
+    <!-- Zwei Spalten wie die Karten; die Höhe hängt von den Rechten und Newslettern ab und ist nur geschätzt. -->
+    <div class="grid gap-4 lg:grid-cols-2">
+      {#each { length: 2 }, i (i)}
+        <div class="flex flex-col gap-3 rounded-xl border p-4">
+          <div>
+            <Skeleton class="h-5 w-1/3" />
+            <Skeleton class="mt-2 h-4 w-2/3" />
+          </div>
+          {#each { length: 8 }, j (j)}
+            <div class="flex items-start gap-2.5"><Skeleton class="mt-1 size-4 shrink-0" /><Skeleton class="h-4 w-4/5" /></div>
+          {/each}
+          <Skeleton class="h-9 w-32" />
+        </div>
+      {/each}
+    </div>
+  </Laden>
 {:else}
   <div class="grid gap-4 lg:grid-cols-2">
     {#each gruppen as g (g.id)}

@@ -791,14 +791,25 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   auf 100 Prozent Deckkraft ein (`inhalt-ein`, nur Deckkraft, keine Bewegung, bei „Bewegung reduzieren“ aus).
   Der Platzhalter verschwindet dabei sofort, die Überblendung betrifft nur den Inhalt.
 - **Grund:** Der Sprung kam vom Layout (8 statt 25 Tabellenzeilen, 1 statt 2 Spalten, Umbrüche am Handy), nicht von
-  der Animation; deshalb zuerst die Maße, das Einblenden mildert nur den harten Wechsel. Ein Test misst je Hauptansicht
-  am Rechner (1280 px) und am Handy (390 px) die Lage zusammengehöriger Bausteine (Oberkante und Unterkante, im sichtbaren
-  Fenster) im Platzhalter und im Inhalt und verlangt höchstens 6 px Unterschied (`e2e/laden-sprung.mjs`); in der CI
-  28 px, weil die dortigen Schriften breiter sind und ein Satz dann eine Zeile mehr umbricht. Die Höhe
-  datenabhängiger Teile (Anzahl Zeilen, Länge von Texten) kann nur geschätzt werden, daher die Grenze und die
-  Beschränkung auf den sichtbaren Bereich.
-- **Entscheidung:** Personen und Gruppen zeigen den Platzhalter in zwei Spalten (`spalten="md"` bzw. `"lg"`, wie die
-  echte Kartenliste); die Höhe der einzelnen Karten ist dort nicht gemessen, weil sie von den Daten abhängt.
+  der Animation; deshalb zuerst die Maße, das Einblenden mildert nur den harten Wechsel.
+- **Entscheidung (Nachforderung der Abnahme f-c4b59d57, ersetzt die Zeilenzahlen):** Wo Texte je nach Breite und Schrift
+  umbrechen (Übersicht, Einstellungen, Personen), besteht der Platzhalter aus demselben Aufbau wie der Inhalt: ein
+  gemeinsamer Svelte-Baustein (`{#snippet}`) wird einmal mit den geladenen Daten und einmal mit Beispielwerten
+  gerendert. Die festen Beschriftungen stehen schon da, die Werte erscheinen als pulsierende Balken (`.laden-wert`,
+  Text durchsichtig), Knöpfe als graue Flächen; der Platzhalter ist `inert` und `aria-hidden`. Der Umbruch folgt so
+  jeder Breite und Schrift von selbst, auch in der CI. Die Beispielwerte sind die einer frischen Einrichtung (nur Name
+  als Absender, Bericht aus, Website nicht angebunden), bei Personen ist die erste Karte die eigene (mit „Du“ und
+  gesperrtem Sperren-Knopf). Die Empfängerliste hat 20 Platzhalterzeilen statt 10 (die echte Seite hat 50 und reicht über
+  jedes Fenster). Die Karte „Letzter Versand“ ist mit und ohne Versand gleich hoch.
+- **Entscheidung:** Der Test misst jede Hauptansicht bei 390, 768, 1024, 1100, 1280, 1440 und 1920 px (Personen mit vier
+  Karten, Übersicht auch ohne Versand) und verlangt höchstens 6 px Unterschied zwischen Platzhalter und Inhalt, überall
+  gleich, auch in der CI (die frühere Lockerung auf 28 px entfällt). Gemessen sind es höchstens 0,6 px.
+- **Grenze (bekannt, gemessen, nicht gewertet):** Mit einer Warnung in der Übersicht steht sie über allem und schiebt den
+  Rest um ihre Höhe nach unten (86 px bei 390 px, 66 px ab 768 px); ob eine Warnung kommt, weiß der Platzhalter vorher
+  nicht. Die Höhe der Gruppenkarten hängt von Rechten und Newslettern ab und ist nur geschätzt. Die Karte „Anmeldeseite
+  ändern“ (nur mit dem Recht) hat keinen Platzhalter; sie liegt ganz unten und verschiebt nichts.
+- **Entscheidung:** Personen und Gruppen zeigen den Platzhalter in zwei Spalten wie die echte Kartenliste (Benutzer ab 768 px,
+  Gruppen ab 1024 px).
 
 ## 2026-12-14 – Swarm: bevorzugter Node mit Rückfall, Repliken einstellbar (Karte 538EB068)
 
