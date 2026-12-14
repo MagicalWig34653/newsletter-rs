@@ -20,8 +20,8 @@
 #   --preferred-node NODE      bevorzugter Swarm-Node (Name aus docker node ls; im Dialog zur Auswahl): dort läuft ein eigener
 #                              Dienst mit eigenem Port, der allgemeine Dienst bleibt auf den übrigen Nodes als Ersatz.
 #                              Im TLS-Proxy: bevorzugter Port zuerst, allgemeiner Port nur als Ersatz (backup). Standard: keiner
-#   --replicas N               Zahl der Instanzen des allgemeinen Dienstes (Standard 1)
-#   --preferred-replicas N     Zahl der Instanzen des bevorzugten Dienstes (Standard 1; nur mit --preferred-node)
+#   --replicas N               Zahl der Replikas des allgemeinen Dienstes (Standard 1)
+#   --preferred-replicas N     Zahl der Replikas des bevorzugten Dienstes (Standard 1; nur mit --preferred-node)
 #   --preferred-port PORT      Host-Port des bevorzugten Dienstes (Standard 38091; nur mit --preferred-node)
 #   --db-host HOST             MariaDB-Server                                                        (Pflicht)
 #   --db-port PORT             Standard 3306

@@ -427,12 +427,12 @@ einr_aendern() { # FELD
         done
       fi ;;
     Replikas)
-      while ui_input "Übersicht · Replikas" "Zahl der Instanzen des allgemeinen Dienstes (1 bis 10)" "${WERT[NEWSLETTER_REPLICAS]:-1}"; do
+      while ui_input "Übersicht · Replikas" "Zahl der Replikas des allgemeinen Dienstes (1 bis 10)" "${WERT[NEWSLETTER_REPLICAS]:-1}"; do
         if validate NEWSLETTER_REPLICAS "$UI_OUT"; then WERT[NEWSLETTER_REPLICAS]="$UI_OUT"; break; fi
         ui_msg "Ungültige Zahl" "$V_ERR"
       done
       [ -n "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" ] || return 0
-      while ui_input "Übersicht · Replikas bevorzugt" "Zahl der Instanzen des bevorzugten Dienstes auf ${WERT[NEWSLETTER_BEVORZUGTER_NODE]} (1 bis 10)" "${WERT[NEWSLETTER_BEVORZUGT_REPLICAS]:-1}"; do
+      while ui_input "Übersicht · Replikas bevorzugt" "Zahl der Replikas des bevorzugten Dienstes auf ${WERT[NEWSLETTER_BEVORZUGTER_NODE]} (1 bis 10)" "${WERT[NEWSLETTER_BEVORZUGT_REPLICAS]:-1}"; do
         if validate NEWSLETTER_BEVORZUGT_REPLICAS "$UI_OUT"; then WERT[NEWSLETTER_BEVORZUGT_REPLICAS]="$UI_OUT"; break; fi
         ui_msg "Ungültige Zahl" "$V_ERR"
       done ;;

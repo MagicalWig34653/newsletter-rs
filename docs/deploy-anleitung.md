@@ -581,18 +581,18 @@ Nie im Checkout ändern: `update.sh` verweigert das Update bei lokalen Änderung
 docker node ls                                                            # Namen der Nodes (settings.sh bietet sie zur Auswahl an)
 deploy/swarm/settings.sh --set NEWSLETTER_BEVORZUGTER_NODE=node-1 --set NEWSLETTER_REPLICAS=2
 deploy/swarm/update.sh --redeploy
-docker service ps newsletter_app-bevorzugt newsletter_app                 # wo die Instanzen laufen
+docker service ps newsletter_app-bevorzugt newsletter_app                 # wo die Replikas laufen
 deploy/swarm/healthcheck.sh                                               # beide Dienste, Hinweis, wenn der Ersatz arbeitet
 ```
 
 - Mit einem bevorzugten Node gibt es zwei Dienste: `newsletter_app-bevorzugt` läuft nur auf diesem Node und hat einen
-  eigenen Port (`NEWSLETTER_BEVORZUGT_PORT`, Standard 38091, Instanzen `NEWSLETTER_BEVORZUGT_REPLICAS`);
+  eigenen Port (`NEWSLETTER_BEVORZUGT_PORT`, Standard 38091, Replikas `NEWSLETTER_BEVORZUGT_REPLICAS`);
   `newsletter_app` läuft auf den übrigen Nodes als Ersatz auf dem allgemeinen Port (`NEWSLETTER_SWARM_PORT`, Standard
-  38090, Instanzen `NEWSLETTER_REPLICAS`). Der Swarm braucht dafür mindestens zwei Nodes.
+  38090, Replikas `NEWSLETTER_REPLICAS`). Der Swarm braucht dafür mindestens zwei Nodes.
 - **TLS-Proxy anpassen** (nginx-Beispiel `deploy/proxy/nginx.conf.example`): bevorzugter Port zuerst, allgemeiner Port nur
   als Ersatz (`backup`), dazu das Ratelimit für die Anmeldung. Fällt der Node aus, nimmt nginx den Ersatz ohne Eingriff;
   kehrt er zurück, ruft nginx wieder den bevorzugten Port. Beide Ports von außen sperren.
-- Beim Wechsel auf den Ersatz beginnen die Zähler der Anmeldesperre (und die anderen je Instanz geführten Zähler) neu;
+- Beim Wechsel auf den Ersatz beginnen die Zähler der Anmeldesperre (und die anderen je Replika geführten Zähler) neu;
   das Ratelimit am Proxy gilt weiter.
 - Es gibt keinen Wächter und keinen Docker-Socket im Stack. Reste der ersten Fassung (Dienst `newsletter_node-waechter`,
   Kennzeichen `newsletter.bevorzugt` am Node) räumt `update.sh` einmal von selbst ab.
