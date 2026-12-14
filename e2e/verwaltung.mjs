@@ -784,8 +784,6 @@ await p.locator('legend', { hasText: 'Newsletter' }).first().waitFor();
 assert.ok(!/kontakte\.|versand\.|benutzer\./.test(await p.locator('main').innerText()), 'technische Kennungen sichtbar');
 // Rechte je Newsletter (Stufe E): Mit einem Newsletter gibt es keine Auswahl, mit zweien eine je Gruppe. Der zweite
 // Newsletter besteht nur in diesem Block (Empfänger und Freigabe hängen sonst von der Zahl der Newsletter ab).
-const sqlAusfuehren = (befehl) =>
-  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', befehl]);
 assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 'Auswahl trotz nur einem Newsletter');
 sqlAusfuehren("INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter-e2e', 'Rezepte und Tipps')");
 await p.reload();
