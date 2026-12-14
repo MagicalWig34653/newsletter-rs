@@ -790,3 +790,14 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Buchstabe N) als SVG und Ansichten. Im Programm ist nichts eingebaut.
 - **Grund:** Auftrag: erst wählt Lino. Ein Papierflieger wurde verworfen, weil er Weiß auf Blau wie das Zeichen
   eines Messengers aussieht (keine fremden Marken).
+
+## 2026-12-14 – Icon: Nachbau nach Linos Vorlage (Karte 385C011C)
+
+- **Entscheidung:** Linos Vorlage (offener orangefarbener Umschlag mit Brief, Tempo-Streifen) ist als saubere SVG
+  nachgebaut: `docs/bilder/icon-nachbau/icon-gross.svg` (gleicher Bildausschnitt wie die Vorlage),
+  `icon-gross-eng.svg` (derselbe Entwurf, enger Ausschnitt für Tab und Handy) und `icon-16.svg` (vereinfacht für
+  16 px, ohne Verläufe und Schatten). Die vier früheren Entwürfe bleiben als Verlauf liegen; ein neuer Ideenfächer
+  entsteht nicht. Im Programm ist weiterhin nichts eingebaut, das folgt erst nach Linos Ja.
+- **Grund:** Auftrag nach Linos Entscheidung (HITL 14.12.). Das Vorlagen-PNG liegt bewusst nicht im Repo (Herkunft
+  unbekannt); es hängt nur an der Karte. Bei 16 px verschwimmen Verläufe und Tempo-Streifen, darum eine eigene
+  vereinfachte Fassung.

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1254" height="1254">
+  <title>Newsletter-Icon: offener Umschlag mit Brief</title>
+  <defs>
+    <linearGradient id="rueck" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b94606"/><stop offset="1" stop-color="#e2620b"/></linearGradient>
+    <linearGradient id="links" x1="0" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#ffa62e"/><stop offset="0.5" stop-color="#ea700f"/><stop offset="1" stop-color="#c24c05"/></linearGradient>
+    <linearGradient id="rechts" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#ff8c14"/><stop offset="0.6" stop-color="#e0590a"/><stop offset="1" stop-color="#b13302"/></linearGradient>
+    <linearGradient id="klappe" x1="0.5" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#ffa22c"/><stop offset="0.5" stop-color="#f48418"/><stop offset="1" stop-color="#d95d0a"/></linearGradient>
+    <linearGradient id="papier" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdf3ea"/><stop offset="1" stop-color="#f4e3d3"/></linearGradient>
+    <linearGradient id="bild" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f98c1b"/><stop offset="1" stop-color="#d8560a"/></linearGradient>
+    <linearGradient id="berg" x1="0.3" y1="0" x2="0.7" y2="1"><stop offset="0" stop-color="#ffb04a"/><stop offset="1" stop-color="#f58a25"/></linearGradient>
+    <linearGradient id="zeile1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a88d77"/><stop offset="1" stop-color="#a38873"/></linearGradient>
+    <linearGradient id="zeile2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#98806b"/><stop offset="1" stop-color="#8c705e"/></linearGradient>
+    <linearGradient id="innen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8f3203" stop-opacity="0.75"/><stop offset="1" stop-color="#8f3203" stop-opacity="0"/></linearGradient>
+    <linearGradient id="tempo1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffa43f" stop-opacity="0"/><stop offset="0.55" stop-color="#ffa43f"/><stop offset="1" stop-color="#ffa43f"/></linearGradient>
+    <linearGradient id="tempo2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f97c10" stop-opacity="0"/><stop offset="0.5" stop-color="#f97c10"/><stop offset="1" stop-color="#f27610"/></linearGradient>
+    <linearGradient id="tempo3" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff8f2b" stop-opacity="0"/><stop offset="0.55" stop-color="#ff8f2b"/><stop offset="1" stop-color="#fa8520"/></linearGradient>
+    <filter id="schatten" x="-20%" y="-30%" width="140%" height="180%"><feGaussianBlur stdDeviation="16"/></filter>
+    <filter id="papierschatten" x="-10%" y="-10%" width="120%" height="130%"><feGaussianBlur stdDeviation="9"/></filter>
+    <clipPath id="huelle"><path d="M222 548Q222 515 250 498L318 455H948L1014 497Q1042 515 1042 548V965Q1042 1025 982 1025H282Q222 1025 222 965Z"/></clipPath>
+    <clipPath id="bildflaeche"><rect x="382" y="353" width="228" height="164" rx="20"/></clipPath>
+  </defs>
+
+  <!-- weicher Bodenschatten -->
+  <ellipse cx="632" cy="1042" rx="395" ry="24" fill="#b4530c" opacity="0.38" filter="url(#schatten)"/>
+
+  <!-- Rückseite des Umschlags -->
+  <path d="M222 548Q222 515 250 498L318 455H948L1014 497Q1042 515 1042 548V965Q1042 1025 982 1025H282Q222 1025 222 965Z" fill="url(#rueck)"/>
+  <!-- helle Kante oben links/rechts -->
+  <path d="M229 534Q229 518 252 505L318 463M948 463L1012 503Q1035 517 1035 534" fill="none" stroke="#fba43d" stroke-width="7" stroke-linecap="round"/>
+  <!-- Schattenwurf des Briefs im Inneren -->
+  <path d="M238 520L318 470V590L238 540Z M948 470L1026 520V545L948 595Z" fill="url(#innen)" opacity="0.55"/>
+
+  <!-- Brief -->
+  <rect x="316" y="276" width="634" height="520" rx="54" fill="#8f3203" opacity="0.35" filter="url(#papierschatten)" transform="translate(0 6)"/>
+  <rect x="318" y="272" width="628" height="520" rx="52" fill="url(#papier)"/>
+  <!-- Bild -->
+  <g clip-path="url(#bildflaeche)">
+    <rect x="382" y="353" width="228" height="164" fill="url(#bild)"/>
+    <path d="M370 520L462 425L515 472L545 447L620 520Z" fill="url(#berg)"/>
+  </g>
+  <circle cx="549" cy="405" r="23" fill="#fcc352"/>
+  <!-- Zeilen -->
+  <rect x="645" y="384" width="238" height="31" rx="15.5" fill="url(#zeile1)"/>
+  <rect x="645" y="450" width="216" height="31" rx="15.5" fill="url(#zeile1)"/>
+  <rect x="403" y="553" width="445" height="31" rx="15.5" fill="url(#zeile2)"/>
+  <rect x="458" y="619" width="309" height="31" rx="15.5" fill="url(#zeile2)"/>
+
+  <!-- Vorderseite: linke und rechte Seitenlasche, untere Klappe -->
+  <g clip-path="url(#huelle)">
+    <path d="M214 506L562 752L226 1000Z" fill="url(#links)" stroke="#ffa63a" stroke-opacity="0.55" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M1050 506L702 752L1038 1000Z" fill="url(#rechts)" stroke="#ff9a2a" stroke-opacity="0.55" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M226 1004L588 738Q632 706 676 738L1038 1004L1042 1040H222Z" fill="url(#klappe)"/>
+    <path d="M262 978L588 737Q632 708 676 737L1002 978" fill="none" stroke="#ffbd5e" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+  </g>
+  <!-- feine Randlinie unten -->
+  
+
+  <path d="M222 940Q222 1025 292 1025H972Q1042 1025 1042 940V965Q1042 1025 982 1025H282Q222 1025 222 965Z" fill="#a83a02" opacity="0.35"/>
+
+  <!-- Tempo-Streifen -->
+  <rect x="100" y="702" width="228" height="40" rx="20" fill="url(#tempo1)"/>
+  <rect x="78" y="781" width="296" height="41" rx="20.5" fill="url(#tempo2)"/>
+  <rect x="95" y="858" width="189" height="40" rx="20" fill="url(#tempo3)"/>
+</svg>
