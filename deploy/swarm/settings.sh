@@ -67,7 +67,7 @@ is_known() { [ -n "${T_GROUP[$1]+x}" ]; }
 # Früher mitgeliefert, jetzt fest im Programm bzw. Stack: eine ältere .env darf die Zeilen noch haben (kein Tippfehler).
 ist_fest() {
   case $1 in
-    NEWSLETTER_IMAGE|NEWSLETTER_REPLICAS|NEWSLETTER_CPU_LIMIT|NEWSLETTER_MEMORY_LIMIT) return 0 ;;
+    NEWSLETTER_IMAGE|NEWSLETTER_CPU_LIMIT|NEWSLETTER_MEMORY_LIMIT) return 0 ;;
     NEWSLETTER_SEND_MAX_ATTEMPTS|NEWSLETTER_SEND_POLL_MS|NEWSLETTER_TURNSTILE_VERIFY_URL|RUST_LOG) return 0 ;;
     *) return 1 ;;
   esac

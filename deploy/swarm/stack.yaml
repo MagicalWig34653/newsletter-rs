@@ -70,9 +70,10 @@ services:
       retries: 3
       start_period: 20s
     deploy:
-      # Eine Replik (Drosselung der Anmeldungen im Prozessspeicher); der Versand ist per DB-Sperre gegen
-      # Doppelläufe geschützt, daher ist die kurze Überlappung bei start-first unschädlich.
-      replicas: 1
+      # Standard eine Replik: Drosselung und Anmeldesperre zählen je Replik (BETRIEB.md). Der Versand ist per
+      # DB-Sperre gegen Doppelläufe geschützt, daher sind mehrere Instanzen und die Überlappung bei start-first
+      # unschädlich. Bevorzugter Node: stack.node.yaml.
+      replicas: ${NEWSLETTER_REPLICAS:-1}
       update_config: { parallelism: 1, order: start-first, failure_action: rollback, monitor: 30s }
       rollback_config: { parallelism: 1, order: start-first }
       restart_policy: { condition: any, delay: 5s }

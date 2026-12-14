@@ -1,0 +1,46 @@
+# Zusatz zu stack.yaml für einen bevorzugten Node (NEWSLETTER_BEVORZUGTER_NODE): update.sh bindet ihn ein und setzt
+# am gewählten Node das Kennzeichen <STACK>.bevorzugt. Swarm verteilt die Repliken dann gleichmäßig auf „mit“ und
+# „ohne“ Kennzeichen: Eine läuft, wenn möglich, auf dem Node; fällt er aus, laufen alle auf den übrigen (keine feste
+# Bindung). Von selbst holt Swarm nach der Rückkehr des Nodes nichts zurück, das übernimmt der Wächter.
+services:
+  app:
+    deploy:
+      placement:
+        preferences:
+          - spread: node.labels.${STACK:-newsletter}.bevorzugt
+
+  # Alle 15 Sekunden: Ist der Node seit zwei Durchgängen bereit und läuft dort keine Replik, wird neu verteilt
+  # (start-first, ohne Unterbrechung). Danach 10 Minuten Pause, falls die Replik dort nicht starten kann.
+  # Braucht den Docker-Socket eines Managers, also volle Rechte über den Swarm; ohne bevorzugten Node gibt es ihn nicht.
+  node-waechter:
+    image: ${NEWSLETTER_HELFER_IMAGE:-docker:29-cli}
+    environment:
+      NODE: ${NEWSLETTER_BEVORZUGTER_NODE:?von update.sh nur mit Node eingebunden}
+      DIENST: ${STACK:-newsletter}_app
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        bereit=0 pause=0
+        while sleep 15; do
+          [ "$$pause" -gt 0 ] && pause=$$((pause - 1))
+          id=$$(docker node inspect -f '{{if and (eq .Status.State "ready") (eq .Spec.Availability "active")}}{{.ID}}{{end}}' "$$NODE")
+          if [ -z "$$id" ]; then bereit=0 pause=0; continue; fi
+          bereit=$$((bereit + 1))
+          [ "$$bereit" -ge 2 ] && [ "$$pause" -eq 0 ] || continue
+          stand=$$(docker service inspect -f '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "$$DIENST") || continue
+          case "$$stand" in updating | paused | rollback_started | rollback_paused) continue ;; esac
+          tasks=$$(docker service ps -q --filter desired-state=running "$$DIENST") || continue
+          [ -n "$$tasks" ] || continue
+          docker inspect -f '{{.NodeID}}' $$tasks | grep -qx "$$id" && continue
+          echo "Node $$NODE ist bereit und ohne Replik: verteile neu"
+          docker service update --detach --force "$$DIENST" >/dev/null && pause=40
+        done
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]
+      restart_policy: { condition: any, delay: 10s }
+      resources:
+        limits: { cpus: "0.2", memory: 64M }

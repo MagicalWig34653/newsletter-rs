@@ -128,6 +128,22 @@ schluessel_sicherstellen() {
   openssl rand -base64 32 | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
 }
 
+# Bevorzugter Node: Kennzeichen nur am gewählten Node; Vorliebe und Wächter kommen aus stack.node.yaml.
+node_einbinden() {
+  local node="${NEWSLETTER_BEVORZUGTER_NODE:-}" kennzeichen="$STACK.bevorzugt" ziel id
+  [[ -n "$node" ]] || return 0
+  ziel="$(docker node inspect --format '{{.ID}}' "$node" 2>/dev/null)" ||
+    fail "NEWSLETTER_BEVORZUGTER_NODE=$node ist kein Node dieses Swarms (Namen: docker node ls); an den Diensten \
+ist nichts geändert. Ändern: deploy/swarm/settings.sh"
+  STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.node.yaml")
+  if [[ $DRY == 1 ]]; then trocken "Kennzeichen $kennzeichen am Node $node setzen, von anderen entfernen"; return; fi
+  for id in $(docker node ls -q --filter "node.label=$kennzeichen"); do
+    [[ "$id" == "$ziel" ]] || docker node update --label-rm "$kennzeichen" "$id" >/dev/null ||
+      fail "Kennzeichen $kennzeichen am Node $id nicht entfernt"
+  done
+  docker node update --label-add "$kennzeichen=ja" "$ziel" >/dev/null || fail "Node $node nicht gekennzeichnet"
+}
+
 # Compose-Dateien des Stacks. Solange das alte Secret <STACK>_smtp_pass existiert, wird es mit eingebunden: für die
 # einmalige Übernahme des Postausgangs samt Passwort und für den Rückweg auf das Abbild davor.
 stack_dateien() {
@@ -140,6 +156,7 @@ stack_dateien() {
   if docker secret inspect "${STACK}_encryption_key_old" >/dev/null 2>&1; then
     STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.schluessel-alt.yaml")
   fi
+  node_einbinden
 }
 
 # Läuft in einem Einmal-Dienst auf diesem Manager (docker:cli): nur dort ist der Inhalt eines Secrets lesbar. Er gibt

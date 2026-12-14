@@ -118,7 +118,9 @@ Die Texte erscheinen als reiner Text (kein HTML); Zeilenumbrüche und andere Ste
 beim Start ab. Eine nicht gesetzte oder leere Variable ergibt den Standardwert.
 
 Fest sind Protokollstufe (`info`, Ausgabe nach stderr), Versuche je Empfänger (4), Abstand der Versanddurchläufe
-(5 s), Prüfadresse von Turnstile, Abbild, eine Replik und die Obergrenzen je Instanz (1 CPU, 256 MB).
+(5 s), Prüfadresse von Turnstile, Abbild und die Obergrenzen je Instanz (1 CPU, 256 MB). Nur im Swarm einstellbar:
+`NEWSLETTER_REPLICAS` (Zahl der Instanzen, Standard 1) und `NEWSLETTER_BEVORZUGTER_NODE` (Node, auf dem wenn möglich
+eine läuft; leer: keine Vorliebe), siehe [Deploy-Anleitung](docs/deploy-anleitung.md#repliken-und-bevorzugter-node).
 
 Die Konfiguration eines Einsatzes (Name, Farbe, Texte, Adressen, Zugangsdaten) liegt außerhalb dieses Repos,
 z. B. in einer Umgebungsdatei auf dem Server; hier stehen nur neutrale Beispielwerte.
