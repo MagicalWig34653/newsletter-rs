@@ -742,6 +742,23 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   ihm kommen. „Handy“ ist höchstens 390 Pixel breit und passt sich dem Fenster an, „Rechner“ bleibt 720 Pixel breit
   und lässt sich seitlich wischen, damit die Wahl auf dem Handy etwas ändert.
 
+## 2026-12-14 – Übersicht vor dem Anlegen in `setup.sh` (Karte EF49591A)
+
+- **Entscheidung:** Die whiptail-Oberfläche aus Karte 1EC18CA9 (`deploy/swarm/lib.sh`) bleibt. Ergänzt ist das, was
+  gegenüber dem Setup-Menü des Formular-Backends fehlte: nach den zwei bzw. drei Fragen eine Übersicht, in der sich
+  jede Angabe ändern lässt, bevor etwas angelegt wird. Keine neuen Fragen. Nur im Dialog; im Zeilenmodus und mit
+  `--yes` bleibt der Ablauf gleich.
+- **Entscheidung:** Ungültige E-Mail-Adresse und leeres Passwort werden im interaktiven Lauf neu erfragt; aus einer
+  Option (`--admin-email`) brechen sie weiter ab.
+- **Entscheidung:** Website-Schlüssel und Turnstile-Geheimnis werden nicht abgefragt: sie gehören in die Verwaltung
+  (Einträge vom 6.12. und 11.12.); die Datei-Optionen bleiben für Läufe ohne Dialog.
+- **Grund:** Die Zusammenfassung stand bisher nur als Text hinter dem Dialog „Anlegen?“, ein Tippfehler hieß: von vorn.
+- **Nachbesserung zur Abnahme (14.12.):** Schlägt die Datenbankprüfung fehl, erklärt der Dialog die Ursache und führt
+  zurück zur Übersicht („Ändern“), danach wird ohne neue Rückfrage geprüft; die Prüfung steht dafür direkt hinter der
+  Übersicht. Die Felder heißen wie im Formular-Backend (DB-Host, DB-Port, DB-Benutzer). „Trockenlauf“ in der Übersicht
+  ruft dasselbe Skript mit `--dry-run --no-deploy`: angezeigt wird, was angelegt wird, nicht der Trockenlauf von
+  `update.sh` (er beschreibt ein vorhandenes System). Der Zeilenmodus bleibt wie bisher.
+
 ## 2026-12-14 – Auditberichte im öffentlichen Repo nur mit Stand (Karte 8A8DE0F1)
 
 - **Entscheidung:** Der Auditbericht vom 03.12. kommt mit einem Nachtrag auf `main`, der F1 bis F6 als behoben nennt

@@ -29,6 +29,9 @@ deploy/compose/setup.sh        # oder deploy/swarm/setup.sh: zwei bzw. drei Frag
 deploy/compose/healthcheck.sh  # Zustand und Version
 ```
 
+Im Dialog (whiptail) folgt vor dem Anlegen eine Übersicht: Jeder Eintrag lässt sich dort ändern, „Abbrechen“ legt
+nichts an. Ohne whiptail bzw. dialog fragt das Skript Zeile für Zeile.
+
 Danach im Browser den Link für den Passkey öffnen und unter *Mailserver* den Postausgang mit Absender anlegen. Die
 Fragen und ihre Begründung: `docs/deploy-fragen.md`; Bilder jeder Maske: `docs/bilder/deploy/`. Weitere Skripte:
 `update.sh` (Was ist neu, eine Bestätigung), `settings.sh`, `admin.sh`, nur Compose: `backup.sh`, `restore.sh`;
