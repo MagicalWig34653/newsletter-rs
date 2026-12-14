@@ -737,7 +737,7 @@ pub async fn umbenennen(
 }
 
 /// Text, wenn jemand seinen letzten Passkey entfernen will.
-pub const LETZTER: &str = "Das ist Ihr letzter Passkey. Legen Sie erst einen weiteren an, sonst können Sie sich nicht mehr anmelden.";
+pub const LETZTER: &str = "Das ist Ihr letzter Passkey. Legen Sie erst einen weiteren an oder setzen Sie ein Passwort, sonst können Sie sich nicht mehr anmelden.";
 
 /// Entfernt einen eigenen Passkey; der letzte bleibt.
 pub async fn entfernen(
@@ -755,7 +755,16 @@ pub async fn entfernen(
     if !ids.contains(&id) {
         return Err(StoreError::NotFound);
     }
-    if ids.len() < 2 {
+    // Ohne weiteren Passkey bleibt nur das Passwort (mit Rechten über alle Kunden: samt zweiter Stufe).
+    let passwort: bool = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM users WHERE id = ? AND passwort_hash IS NOT NULL \
+         AND (superadmin = 0 OR totp_seit IS NOT NULL)",
+    )
+    .bind(user_id)
+    .fetch_one(&mut *tx)
+    .await?
+        > 0;
+    if ids.len() < 2 && !passwort {
         return Err(StoreError::State(LETZTER.into()));
     }
     sqlx::query("DELETE FROM passkeys WHERE id = ?")

@@ -693,7 +693,7 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await p.getByRole('button', { name: 'Rita Rückfrage einen neuen Einrichtungslink schicken' }).click();
   await rueckfrage.waitFor();
   const linkText = await rueckfrage.innerText();
-  assert.ok(linkText.includes(`Jetzt geht eine E-Mail an ${rita} raus`) && linkText.includes('Neuer Passkey'), linkText);
+  assert.ok(linkText.includes(`Jetzt geht eine E-Mail an ${rita} raus`) && linkText.includes('Neuer Zugangslink'), linkText);
   await rueckfrage.getByRole('button', { name: 'Zurück' }).click();
   await warteRuhig();
   assert.equal(await anzahl(rita), 1, 'nach „Zurück“ keine zweite Mail');

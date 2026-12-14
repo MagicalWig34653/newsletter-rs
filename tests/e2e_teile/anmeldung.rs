@@ -34,7 +34,11 @@ impl Browser<'_> {
     fn kopf(&self, mut b: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         b = b.header("x-forwarded-for", &self.ip);
         if !self.cookies.is_empty() {
-            let c: Vec<String> = self.cookies.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            let c: Vec<String> = self
+                .cookies
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect();
             b = b.header("cookie", c.join("; "));
         }
         b
@@ -163,7 +167,11 @@ async fn mail_code(app: &App, email: &str, nr: u64) -> String {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let text = app.mail_text(&app.mail_id(email, betreff).await).await;
-    code_aus(&text)
+    let i = text
+        .find("Anmelde-Code: ")
+        .unwrap_or_else(|| panic!("kein Anmelde-Code in\n{text}"))
+        + "Anmelde-Code: ".len();
+    text[i..].chars().take_while(char::is_ascii_digit).collect()
 }
 
 fn falsch(code: &str) -> String {
@@ -217,7 +225,7 @@ async fn zweite_stufe_an(b: &mut Browser<'_>) -> (String, Vec<String>) {
     let r = b
         .post(
             "konto/zweistufig/aktivieren",
-            json!({"code": totp(&geheimnis, jetzt_schritt() - 1)}),
+            json!({"code": totp(&geheimnis, jetzt_schritt())}),
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
@@ -428,7 +436,7 @@ async fn x_zweite_stufe_ersetzt_den_mail_code() {
         )
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
-    let jetzt = totp(&geheimnis, jetzt_schritt());
+    let jetzt = totp(&geheimnis, jetzt_schritt() + 1);
     let r = b
         .post("anmelden/code", json!({"vorgang": vorgang, "code": jetzt}))
         .await;
@@ -481,7 +489,10 @@ async fn x_passwort_vergessen_beendet_sitzungen_und_vergisst_geraete() {
     let r = neu.post("link-anfordern", json!({"email": email})).await;
     assert_eq!(r.status, 200);
     let mail = app
-        .mail_text(&app.mail_id(&email, "Zugang zur Newsletter-Verwaltung").await)
+        .mail_text(
+            &app.mail_id(&email, "Zugang zur Newsletter-Verwaltung")
+                .await,
+        )
         .await;
     let t = token(&link(&mail, "/verwaltung/einrichten"));
     let p = neu.get(&format!("einrichten?token={t}")).await;
@@ -497,7 +508,7 @@ async fn x_passwort_vergessen_beendet_sitzungen_und_vergisst_geraete() {
     let r = neu
         .post(
             "einrichten/passwort",
-            json!({"token": t, "passwort": NEUES_PASSWORT, "code": totp(&geheimnis, jetzt_schritt())}),
+            json!({"token": t, "passwort": NEUES_PASSWORT, "code": totp(&geheimnis, jetzt_schritt() + 1)}),
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
@@ -632,7 +643,11 @@ async fn x_mailserver_gestoert_notweg_am_server() {
     let email = mitarbeiterin(&app).await;
     let r = browser(&app, "10.10.0.1").anmelden(&email, PASSWORT).await;
     assert_eq!(r.status, 503, "{}", r.v);
-    assert!(r.v["fehler"].as_str().unwrap().contains("Passkey"), "{}", r.v);
+    assert!(
+        r.v["fehler"].as_str().unwrap().contains("Passkey"),
+        "{}",
+        r.v
+    );
     // Notweg: ein Link vom Server.
     let (ok, ausgabe) = cli(&app, &["link", "--email", &email]);
     assert!(ok);
@@ -647,13 +662,12 @@ async fn x_mailserver_gestoert_notweg_am_server() {
     // Und die zweite Stufe lässt sich am Server ausschalten (verlorenes Handy ohne Codes).
     zweite_stufe_an(&mut b).await;
     assert!(cli(&app, &["zweistufig-aus", "--email", &email]).0);
-    let an: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM users WHERE email = ? AND totp_seit IS NOT NULL",
-    )
-    .bind(&email)
-    .fetch_one(app.store.pool())
-    .await
-    .unwrap();
+    let an: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email = ? AND totp_seit IS NOT NULL")
+            .bind(&email)
+            .fetch_one(app.store.pool())
+            .await
+            .unwrap();
     assert_eq!(an, 0);
 }
 

@@ -40,6 +40,47 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/sitzung", get(sitzung))
         .route("/verwaltung/api/passkey/optionen", post(passkey_optionen))
         .route("/verwaltung/api/anmelden", post(anmelden))
+        .route(
+            "/verwaltung/api/anmelden/passwort",
+            post(zugang::anmelden_passwort),
+        )
+        .route("/verwaltung/api/anmelden/code", post(zugang::anmelden_code))
+        .route(
+            "/verwaltung/api/passwort-vorschlag",
+            get(zugang::passwort_vorschlag),
+        )
+        .route(
+            "/verwaltung/api/einrichten/passwort",
+            post(zugang::einrichten_passwort),
+        )
+        .route(
+            "/verwaltung/api/konto/anmeldung",
+            get(zugang::konto_anmeldung),
+        )
+        .route(
+            "/verwaltung/api/konto/passwort",
+            post(zugang::konto_passwort),
+        )
+        .route(
+            "/verwaltung/api/konto/passwort/entfernen",
+            post(zugang::konto_passwort_entfernen),
+        )
+        .route(
+            "/verwaltung/api/konto/zweistufig/beginnen",
+            post(zugang::zweistufig_beginnen),
+        )
+        .route(
+            "/verwaltung/api/konto/zweistufig/aktivieren",
+            post(zugang::zweistufig_aktivieren),
+        )
+        .route(
+            "/verwaltung/api/konto/zweistufig/aus",
+            post(zugang::zweistufig_aus),
+        )
+        .route(
+            "/verwaltung/api/konto/geraete/{id}/entfernen",
+            post(zugang::geraet_entfernen),
+        )
         .route("/verwaltung/api/abmelden", post(abmelden))
         .route("/verwaltung/api/link-anfordern", post(link_anfordern))
         .route(
@@ -483,6 +524,11 @@ pub(crate) enum Anmeldefehler {
         bis: DateTime<Utc>,
         konto: bool,
     },
+    /// Passwort richtig, aber mit Rechten über alle Kunden fehlt die zweite Stufe.
+    NurZweiteStufe,
+    /// Der Mail-Code konnte nicht verschickt werden.
+    KeinCode,
+    ZuVieleCodes,
     Store(StoreError),
 }
 
@@ -516,18 +562,32 @@ pub(crate) async fn passkey_anmelden(
         Err(crate::passkey::Fehler::Store(e)) => Err(Anmeldefehler::Store(e)),
         Err(crate::passkey::Fehler::Abgelehnt(grund)) => {
             tracing::info!(event = "anmelden.abgelehnt", %grund);
-            let adresse_zu = a.sperren.fehlversuch(&adresse, crate::sperre::ADRESSE, now);
-            if let Some((id, k)) = &konto
-                && let Some(bis) = a.sperren.fehlversuch(k, crate::sperre::KONTO, now)
-            {
-                konto_sperre_melden(a, *id).await;
-                return Err(Anmeldefehler::Gesperrt { bis, konto: true });
-            }
-            match adresse_zu {
-                Some(bis) => Err(Anmeldefehler::Gesperrt { bis, konto: false }),
-                None => Err(Anmeldefehler::Abgelehnt),
-            }
+            let konto = konto.as_ref().map(|(_, k)| k.as_str());
+            Err(fehlschlag(a, &adresse, konto, besitzer).await)
         }
+    }
+}
+
+/// Zählt einen Fehlversuch für die Adresse und das Konto; `user_id`: wem die Meldung zur Sperre gilt.
+async fn fehlschlag(
+    a: &App,
+    adresse: &str,
+    konto: Option<&str>,
+    user_id: Option<u64>,
+) -> Anmeldefehler {
+    let now = (a.o.clock)();
+    let adresse_zu = a.sperren.fehlversuch(adresse, crate::sperre::ADRESSE, now);
+    if let Some(k) = konto
+        && let Some(bis) = a.sperren.fehlversuch(k, crate::sperre::KONTO, now)
+    {
+        if let Some(id) = user_id {
+            konto_sperre_melden(a, id).await;
+        }
+        return Anmeldefehler::Gesperrt { bis, konto: true };
+    }
+    match adresse_zu {
+        Some(bis) => Anmeldefehler::Gesperrt { bis, konto: false },
+        None => Anmeldefehler::Abgelehnt,
     }
 }
 
@@ -630,6 +690,8 @@ macro_rules! anmeldetor {
     };
 }
 
+pub(crate) mod zugang;
+
 /// Neue Sitzung samt Cookie als Antwort.
 async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
     let now = (a.o.clock)();
@@ -694,6 +756,14 @@ struct Anmeldung {
     credential: Value,
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Bestaetigungseingabe {
+    credential: Value,
+    passwort: String,
+    code: String,
+}
+
 async fn anmelden(
     State(a): St,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -708,6 +778,8 @@ async fn anmelden(
         Err(Anmeldefehler::Abgelehnt) => fehler(StatusCode::UNAUTHORIZED, ABGELEHNT),
         Err(Anmeldefehler::Gesperrt { bis, konto }) => gesperrt(bis, konto),
         Err(Anmeldefehler::Store(e)) => failure("Passkey prüfen", e),
+        // Kommen beim Passkey nicht vor.
+        Err(_) => fehler(StatusCode::UNAUTHORIZED, ABGELEHNT),
     }
 }
 
@@ -741,9 +813,9 @@ enum LinkArt {
 fn link_betreff(sender: &str, art: LinkArt) -> String {
     match art {
         LinkArt::Einladung => zugang_betreff(sender),
-        LinkArt::Erneut => format!("Neuer Passkey für die Newsletter-Verwaltung von {sender}"),
+        LinkArt::Erneut => format!("Neuer Zugangslink für die Newsletter-Verwaltung von {sender}"),
         LinkArt::Wiederherstellung => {
-            format!("Passkey für die Newsletter-Verwaltung von {sender}")
+            format!("Zugang zur Newsletter-Verwaltung von {sender}")
         }
     }
 }
@@ -752,19 +824,19 @@ fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> crate::mailer:
     let betreff = link_betreff(sender, art);
     let (einleitung, dauer) = match art {
         LinkArt::Einladung => (
-            "für Sie wurde ein Zugang zur Newsletter-Verwaltung angelegt. Angemeldet wird mit einem Passkey \
-             (Fingerabdruck, Gesichtserkennung oder Geräte-PIN), ein Passwort brauchen Sie nicht. \
-             Über diesen Link richten Sie Ihren Passkey ein:",
+            "für Sie wurde ein Zugang zur Newsletter-Verwaltung angelegt. Über diesen Link wählen Sie, wie Sie \
+             sich künftig anmelden: mit einem Passwort oder mit einem Passkey (Fingerabdruck, \
+             Gesichtserkennung oder Geräte-PIN):",
             "48 Stunden",
         ),
         LinkArt::Erneut => (
-            "die Verwaltung hat Ihnen einen neuen Link geschickt. Über ihn richten Sie auf Ihrem Gerät einen \
-             Passkey ein:",
+            "die Verwaltung hat Ihnen einen neuen Link geschickt. Über ihn richten Sie auf Ihrem Gerät ein \
+             neues Passwort oder einen Passkey ein:",
             "48 Stunden",
         ),
         LinkArt::Wiederherstellung => (
-            "Sie (oder jemand mit Ihrer Adresse) möchten einen neuen Passkey für die Newsletter-Verwaltung \
-             einrichten. Über diesen Link geht das:",
+            "Sie (oder jemand mit Ihrer Adresse) haben „Passwort vergessen“ gewählt oder keinen Passkey zur \
+             Hand. Über diesen Link richten Sie die Anmeldung neu ein:",
             "60 Minuten",
         ),
     };
@@ -774,7 +846,7 @@ fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> crate::mailer:
         body: format!(
             "Guten Tag,\n\n{einleitung}\n{link}\n\n\
              Der Link ist {dauer} gültig und nur einmal verwendbar. Wenn Sie nichts angefordert haben, \
-             können Sie diese E-Mail ignorieren; Ihre bisherigen Passkeys bleiben dann unverändert.\n\n\
+             können Sie diese E-Mail ignorieren; Ihre Anmeldung bleibt dann, wie sie ist.\n\n\
              Freundliche Grüße\n{sender}\n"
         ),
         headers: vec![],
@@ -802,7 +874,7 @@ struct NurEmail {
     newsletter: Option<u64>,
 }
 
-/// „Kein Passkey zur Hand?“: Wiederherstellungslink per Mail; antwortet immer gleich.
+/// „Passwort vergessen“ bzw. kein Passkey zur Hand: Wiederherstellungslink per Mail; antwortet immer gleich.
 async fn link_anfordern(
     State(a): St,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -829,7 +901,7 @@ async fn link_anfordern(
                     &link,
                     LinkArt::Wiederherstellung,
                 );
-                a.outbox.send("Passkey-Mail", ms, mail);
+                a.outbox.send("Anmelde-Link", ms, mail);
             }
         }
         Ok(None) => {}
@@ -865,8 +937,16 @@ async fn einrichten_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Respon
     let mandant = benutzer::konto_mandant(a.o.store.pool(), u.id)
         .await
         .unwrap_or(MANDANT);
+    let z = match crate::anmeldung::zugang(&a.o.store, u.id).await {
+        Ok(z) => z,
+        Err(e) => return failure("Zugang lesen", e),
+    };
+    let zweistufig = z.as_ref().is_some_and(|z| z.zweistufig);
     ok(json!({
         "ergebnis": "gueltig",
+        "zweistufig": zweistufig,
+        "passwort_erlaubt": zweistufig || !z.as_ref().is_some_and(|z| z.superadmin),
+        "hat_passwort": z.is_some_and(|z| z.passwort_hash.is_some()),
         "name": u.name,
         "email": u.email,
         "eingerichtet": u.eingerichtet,
@@ -881,6 +961,7 @@ async fn einrichten_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Respon
 #[serde(default)]
 struct Einrichtung {
     token: String,
+    code: String,
     name: String,
     credential: Value,
 }
@@ -939,6 +1020,9 @@ async fn einrichten(
         }
         Err(crate::passkey::Fehler::Store(e)) => return failure("Passkey prüfen", e),
     };
+    if let Err(r) = zugang::zweite_stufe_fuer_link(&a, &ip, u.id, &b.code).await {
+        return r;
+    }
     match benutzer::einrichten(&a.o.store, &b.token, &neu, &b.name, now).await {
         Ok(uid) => mit_sitzung(&a, uid, &ip, &h).await,
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
@@ -1222,10 +1306,14 @@ async fn bestaetigung_optionen(State(a): St, h: HeaderMap) -> Response {
     }
 }
 
-async fn bestaetigen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+async fn bestaetigen(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    body: Bytes,
+) -> Response {
     let s = tor!(a, h, true, None);
-    let rp = rp!(a);
-    let b: Anmeldung = koerper!(body);
+    let b: Bestaetigungseingabe = koerper!(body);
     let now = (a.o.clock)();
     if !a.allow_n(
         &format!("bestaetigen:{}", s.benutzer.id),
@@ -1238,6 +1326,17 @@ async fn bestaetigen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             "Zu viele Versuche. Bitte in einer Minute noch einmal versuchen.",
         );
     }
+    if !b.passwort.is_empty() {
+        let ip = client_ip(&h, peer, &a.o.installation.proxys());
+        if let Err(r) = zugang::bestaetigen_mit_passwort(&a, &ip, &s, &b.passwort, &b.code).await {
+            return r;
+        }
+        return match benutzer::sitzung_bestaetigen(&a.o.store, s.id, now).await {
+            Ok(()) => ok(json!({"ergebnis": "bestaetigt"})),
+            Err(e) => failure("Bestätigung speichern", e),
+        };
+    }
+    let rp = rp!(a);
     match crate::passkey::bestaetigung_pruefen(&a.o.store, rp, s.benutzer.id, &b.credential, now)
         .await
     {
@@ -2726,7 +2825,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             adresse,
             MailFrage {
                 was: "Einladung",
-                inhalt: "Ein Link, über den die Person ihren Passkey einrichtet.".into(),
+                inhalt: "Ein Link, über den die Person Passwort oder Passkey einrichtet.".into(),
                 an: adresse.clone(),
                 betreff: zugang_betreff(&ms.absender_name),
                 absender: MailFrage::absender_von(&ms),
@@ -2789,9 +2888,9 @@ fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::mailer::Mail 
         to: to.to_string(),
         subject: zugang_betreff(sender),
         body: format!(
-            "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {sender}. Sie melden sich wie gewohnt mit \
-             Ihrem Passkey an und wählen oben den Kunden:\n{public_url}/verwaltung\n\n\
-             Noch keinen Passkey eingerichtet? Dann auf der Anmeldeseite einen neuen Link anfordern.\n\n\
+            "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {sender}. Sie melden sich wie gewohnt an \
+             und wählen oben den Kunden:\n{public_url}/verwaltung\n\n\
+             Noch keine Anmeldung eingerichtet? Dann auf der Anmeldeseite „Passwort vergessen“ wählen.\n\n\
              Freundliche Grüße\n{sender}\n"
         ),
         headers: vec![],
@@ -2822,8 +2921,8 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
             id.to_string(),
             MailFrage {
                 was: "Einrichtungslink",
-                inhalt: "Ein neuer Link, über den die Person einen Passkey einrichtet \
-                         (Einladung abgelaufen oder Gerät verloren)."
+                inhalt: "Ein neuer Link, über den die Person Passwort oder Passkey einrichtet \
+                         (Einladung abgelaufen, Passwort vergessen oder Gerät verloren)."
                     .into(),
                 an: p.email.clone(),
                 betreff: link_betreff(&ms.absender_name, LinkArt::Erneut),

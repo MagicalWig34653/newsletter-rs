@@ -708,11 +708,12 @@ async fn anmeldeseite_und_falscher_passkey() {
     );
     assert!(r.body.contains("Claude"), "Name des Clients fehlt");
     assert!(r.body.contains("claude.example.test"), "Ziel fehlt");
-    // Nur Passkey: kein Feld für Adresse oder Passwort, das Skript kommt als eigene Datei.
+    // Passkey oder E-Mail und Passwort; das Skript kommt als eigene Datei.
     assert!(r.body.contains("Mit Passkey anmelden"));
     assert!(r.body.contains("name=\"passkey\""));
-    assert!(!r.body.contains("type=\"password\""));
-    assert!(!r.body.contains("name=\"passwort\""));
+    // Seit Karte CE6D8F74 auch mit E-Mail und Passwort.
+    assert!(r.body.contains("type=\"password\""));
+    assert!(r.body.contains("name=\"passwort\""));
     assert!(
         r.body
             .contains("<script src=\"/oauth/passkey.js\"></script>")

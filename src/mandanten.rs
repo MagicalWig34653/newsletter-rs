@@ -522,6 +522,7 @@ pub async fn schluessel_wechseln(
         ("mailserver", "passwort"),
         ("mandanten", "website_schluessel"),
         ("mandanten", "turnstile_secret"),
+        ("users", "totp_geheimnis"),
     ] {
         let q = format!(
             "SELECT id, {spalte} FROM {tabelle} WHERE {spalte} IS NOT NULL AND {spalte} <> '' FOR UPDATE"
