@@ -1,7 +1,8 @@
 //! Die eine Rechteprüfung (Konzept `docs/konzept/mehrfach-newsletter.md`, Abschnitt 5): „Darf Person P das Recht R
 //! für Newsletter N?“ Verwaltung und Assistent (MCP) fragen nur hier; jede Abfrage von Empfängern und Versänden
 //! nimmt ihren Filter aus dem [`Umfang`], den diese Prüfung liefert. `tests/rechte.rs` fällt durch, sobald eine
-//! Abfrage in `src/verwaltung.rs`, `src/mcp.rs` oder `src/versand.rs` ohne diesen Filter hinzukommt.
+//! Abfrage auf Kontakte, Abos, Versände oder Sendungen in irgendeiner Datei unter `src/` ohne diesen Filter (oder
+//! ohne die begründete Markierung `// nl-frei: Grund`) hinzukommt.
 //!
 //! Zwei Arten von Rechten: *Newsletter-Rechte* ([`NEWSLETTER_RECHTE`]) gelten nur für die Newsletter der Gruppe
 //! (`user_groups.alle_newsletter` oder Zeilen in `gruppe_newsletter`); *Kundenrechte* gelten für den ganzen Kunden.

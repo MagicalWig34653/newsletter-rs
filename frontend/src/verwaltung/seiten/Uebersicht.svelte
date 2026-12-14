@@ -47,7 +47,7 @@
 {:else}
   {#if d.warnungen.length}
     <section class="mb-6 flex flex-col gap-2" aria-label="Warnungen">
-      {#each d.warnungen as w (w.art)}
+      {#each d.warnungen as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
         <Meldung art="warnung">
           {w.text}
           {#if w.versand && app.darf('versand.lesen')}

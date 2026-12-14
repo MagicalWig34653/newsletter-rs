@@ -1,11 +1,13 @@
 // Screenshots der Seiten für mehrere Kunden (hell/dunkel, Desktop/Handy) mit Testdaten.
 // Aufruf nur über scripts/bilder-mandanten.sh (setzt BASE, MAILPIT_API, SMTP, OUT, VERWALTER_LINK).
 import { chromium } from './node_modules/playwright/index.mjs';
+import { mailJa } from './mail-ja.mjs';
 import { mkdirSync } from 'node:fs';
 
 const { BASE, MAILPIT_API: API, SMTP, OUT, VERWALTER_LINK } = process.env;
 mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ args: ['--lang=de-DE'] });
+mailJa(browser);
 
 // Chef richtet den Passkey ein; danach genügt dessen Sitzung (Cookie) für alle Bilder.
 const erst = await browser.newContext({ locale: 'de-DE' });
@@ -22,7 +24,7 @@ await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
 const rq = erst.request;
 const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
 async function post(pfad, data, kunde = 1) {
-  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE, 'X-Mandant': String(kunde) } });
+  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE, 'X-Mandant': String(kunde), 'X-Mail-Bestaetigt': 'ja' } });
   if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
   return a.json();
 }

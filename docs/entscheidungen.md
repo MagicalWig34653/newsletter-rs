@@ -485,6 +485,16 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 5. **Rückweg:** Der einfache Rückweg gilt nur bis zum zweiten Newsletter (Warnung beim Anlegen), danach nur über die
    Sicherung. Die Sperre baut Stufe D (Eintrag vom 11.12.).
 
+## 2026-12-12 – Interne Stellschrauben sind fest; Stacks reichen Inhalte leer durch
+
+- **Entscheidung:** Abbild, Repliken, CPU/Speicher, `RUST_LOG`, `NEWSLETTER_SEND_MAX_ATTEMPTS`,
+  `NEWSLETTER_SEND_POLL_MS` und `NEWSLETTER_TURNSTILE_VERIFY_URL` kommen nicht mehr aus der Umgebung. Die Tests
+  setzen Protokoll, Takt und Prüfadresse nur im E2E-Bau (Feature `e2e`). Löst den Teilsatz „nur für Sonderfälle
+  überschreibbar“ vom 11.12. ab (Konzept Mehrfach-Newsletter 8.2: **F**).
+- **Entscheidung:** Übernahmewerte für Inhalte und Schalter reichen die Stacks ohne Standardwert durch; eine leere
+  Variable gilt als nicht gesetzt (vorher brach ein leerer Text den Start ab).
+- **Grund:** Mit Standardwerten warnte das Programm ab dem zweiten Start bei jeder Installation.
+
 ## 2026-12-10 – Anmeldung im Aussehen von thermoctl-fleet (Karte 601B1325)
 
 - **Entscheidung (Lino, 10.12.):** Nur das Aussehen von Fleet, der Passkey bleibt der einzige Weg. Kein Passwort,
@@ -544,3 +554,169 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Grund:** Der Spiegel von Stufe B gilt nur bei genau einem Newsletter.
 - **Entscheidung:** Update-Probe prüft jetzt gegen die höchste Migrationsnummer im Repo statt fest `21`.
 - **Grund:** Seit Migration `0022` brach die Probe auf `main` im Rückweg-Schritt ab.
+
+## 2026-12-11 – Stufe E, Nachbesserung nach der Abnahme (Karte 439689C7)
+
+- **Entscheidung:** Rechte und Newsletter-Auswahl einer Gruppe speichert die Oberfläche mit **einer** Anfrage
+  (`POST /verwaltung/api/gruppen/{id}/rechte` mit optionalem `newsletter`); der Server schreibt beides in einer Transaktion.
+  Die Route `/newsletter` verlangt jetzt auch die erneute Bestätigung.
+- **Grund:** Zwei Anfragen konnten halb gelingen: neue Rechte galten dann für alle Newsletter.
+- **Entscheidung:** Die Gruppenansicht zeigt die Newsletter-Auswahl immer (sobald der Kunde mehrere Newsletter hat), trennt die
+  Rechte in „nur für die gewählten Newsletter“ und „für den ganzen Kunden“ und nennt in einem Satz, was Mitglieder sehen
+  (Entwurf 18/19).
+- **Grund:** Sonst glaubt man, auch „Mailserver“ oder „Gruppen verwalten“ seien auf einen Newsletter beschränkt.
+- **Entscheidung:** Der Quelltext-Scan prüft alle Dateien unter `src/` (ohne Testteil); die bisher ungeprüften Abfragen (58 Stellen)
+  tragen jetzt `// nl-frei: Grund` (Versand-Ebene nach Prüfung, öffentliche Wege, Systemläufe, Kundenebene).
+- **Grund:** Die MCP- und Importwege führen ihre Abfragen in `versand.rs`, `store.rs` und `import.rs` aus.
+- **Entscheidung:** Nennt ein Werkzeug mit `id` zusätzlich `newsletter`, muss der Versand zu diesem Newsletter gehören,
+  sonst wird abgelehnt („gehört zu einem anderen Newsletter“).
+- **Grund:** Der Parameter wurde angeboten, aber still übergangen.
+- **Zu `newsletter.bearbeiten` / `newsletter.verwalten`:** Weiter Stufe D; Entscheidung über eine Folgekarte liegt beim Brain.
+
+## 2026-12-12 – Mailserver: Passwort gilt je Ziel, Ziele begrenzt (Karte D69E9A58)
+
+- **Entscheidung:** Ein gespeichertes Mailserver-Passwort gilt nur für Server, Port und Benutzer, für die es eingegeben
+  wurde (auch nicht beim Wechsel auf „ohne Verschlüsselung“). Ändert sich eines davon ohne neues Passwort, wird es
+  gelöscht; die Oberfläche zeigt „fehlt“ und verlangt es neu.
+- **Entscheidung:** Die Verwaltung nimmt keine Mailserver-Ziele im eigenen Rechner oder in privaten Netzen an (auch
+  nicht über Namen, die dorthin auflösen), beim Anlegen, Ändern und vor der Test-Mail. Ausnahme nur mit dem
+  Testhaken `NEWSLETTER_MAILSERVER_INTERN=an` (Tests mit Mailpit): Wie die anderen festen Werte (Eintrag vom 12.12.)
+  liest ihn nur der E2E-Bau, das ausgelieferte Programm nie; er steht nicht in Stacks, Vorlage und Registry und
+  nicht in der Verwaltung.
+- **Grund:** Kein Schalter in der Verwaltung und keiner im Betrieb, damit ihn kein Kunden-Verwalter und kein
+  versehentlich gesetzter Wert umlegen kann. Das Übernehmen aus `SMTP_*` beim ersten Start bleibt davon unberührt
+  (Betreiber-Angabe, kein Kunden-Eingriff).
+
+## 2026-12-12 – Mailserver im eigenen Netz: Freigabe durch den Betreiber, Ziel an die Verbindung gebunden (Karte D69E9A58, Nachbesserung)
+
+- **Entscheidung (ersetzt „kein Schalter im Betrieb“ vom selben Tag):** Der Betreiber (Superadmin) gibt auf der Seite
+  „Server“ den Schalter „Mailserver im eigenen Netz“ frei (`interne_mailserver` in `einstellungen`, gilt sofort, mit
+  Rückfrage, wirkt auf alle Repliken nach höchstens 2 Sekunden). Er gilt für die ganze Installation. Ohne Freigabe nimmt
+  das Programm nur öffentliche Ziele. Kunden-Verwalter ohne Superadmin-Recht sehen und ändern ihn nicht.
+- **Grund:** Ein Relay im Haus (Postfix im selben Docker-Netz) ist ein üblicher Betrieb; ohne Weg dorthin wäre die
+  Sperre für den Betreiber eine Sackgasse. Die Entscheidung liegt beim Betreiber, nicht bei einem Kunden.
+- **Entscheidung:** Das Ziel wird bei jedem Versand geprüft, nicht nur beim Einrichten (Kampagnen-Versand, Test-Mail
+  und alle Bestätigungs-Mails). Der Name wird einmal aufgelöst, die Prüfung gilt dieser Adresse, und die Verbindung
+  geht an genau diese Adresse (das Zertifikat wird weiter für den Namen geprüft). Damit hilft „erst öffentlich, dann
+  intern“ per DNS (Rebinding) nicht. Gesperrter Versand wartet (`SendError::Wartet`, siehe unten): nichts geht raus,
+  der Newsletter bleibt stehen, nach der Freigabe läuft er weiter.
+- **Entscheidung:** Ein schon gespeicherter Mailserver im eigenen Netz bleibt bearbeitbar, solange Server und Port
+  gleich bleiben (Bezeichnung, Absender, Grenzen, Benutzer). Ein neues oder geändertes Ziel wird geprüft.
+- **Entscheidung:** Weitere gesperrte Bereiche: IPv6 NAT64 `64:ff9b::/96`, 6to4 `2002::/16` und IPv4-kompatibel
+  `::a.b.c.d` mit der eingebetteten IPv4-Adresse, Site-Local `fec0::/10`.
+- **Entscheidung:** Die Maske „Mailserver“ verlangt das Passwort neu, sobald Server, Port, Benutzer oder
+  Verschlüsselung („keine“) geändert werden: Hinweis „bitte neu eingeben“ statt „Leer lassen“, kein Platzhalter
+  „gespeichert“, Speichern ohne Passwort bleibt aus. Fehlt es danach doch, meldet die Maske eine Warnung statt „ist
+  gespeichert“ in Grün.
+- **Folge beim Update:** Wer einen Mailserver im eigenen Netz benutzt (auch einen, der beim ersten Start aus
+  `SMTP_*` übernommen wurde), muss den Schalter nach dem Update einmal einschalten; bis dahin geht über ihn nichts
+  hinaus (Versand bleibt stehen, die Verwaltung sagt warum). Der Testhaken `NEWSLETTER_MAILSERVER_INTERN` bleibt
+  nur im E2E-Bau und ändert daran nichts.
+
+## 2026-12-13 – Wartender Versand: gesperrtes Ziel und fehlendes Passwort verbrauchen keine Versuche (Karte D69E9A58, Nachbesserung 2)
+
+- **Entscheidung:** Ein gesperrtes Ziel (Mailserver im eigenen Netz ohne Freigabe) und ein fehlendes Passwort sind kein
+  vorübergehender Fehler mehr, sondern ein eigener Zustand `SendError::Wartet`. Die Sendung bleibt `pending`, der
+  Versuchszähler wird zurückgenommen, `max_attempts` greift nie, und alle offenen Sendungen des Newsletters warten mit
+  (Pause 2 Minuten, ein Eintrag je Newsletter statt je Empfänger). Der Newsletter endet nicht im Fehler.
+- **Grund:** Mit `Temporary` waren die vier Versuche nach etwa 36 Minuten aufgebraucht, danach stand jede Sendung
+  endgültig auf `failed` ohne Weg zum erneuten Senden. Das widersprach der Zusage „bleibt stehen, läuft nach der
+  Freigabe weiter“ und sperrte den Betreiber nach dem Update aus (K5).
+- **Entscheidung:** Der Grund steht in `last_error` mit dem Vorsatz „Wartet: “ und kommt im Bericht als `wartet`. Die
+  Verwaltung zeigt ihn auf der Versandseite und als Warnung in der Übersicht (mit dem Weg: „Server“ bzw.
+  „Mailserver“). Schaltet der Betreiber das Ziel frei oder trägt jemand das Passwort ein, werden die wartenden
+  Sendungen in wenigen Sekunden geweckt statt erst nach der Pause.
+- **Grund:** „Die Verwaltung sagt warum“ muss auch ohne Blick ins Protokoll stimmen. Vorübergehend bleiben weiter
+  Verbindungs- und 4xx-Fehler sowie ein nicht auffindbarer Name; sie verbrauchen Versuche wie bisher.
+- **Entscheidung (Nachbesserung 3):** Der Wartetext in `SendError::Wartet` nennt nur Grund und Weg. Der Satz „Der Versand
+  wartet … Danach läuft er von selbst weiter.“ steht nur dort, wo wirklich ein Versand wartet (Versandseite, Übersicht, für
+  jeden wartenden Newsletter). Eine Test-Mail wartet auf nichts; ihre Meldung bittet, sie nach der Änderung erneut zu
+  senden. Der Grund steht auf allen offenen Sendungen des Newsletters, nicht nur auf der, die an die Sperre lief.
+- **Grund:** Derselbe Text erschien sonst in der Test-Mail-Meldung und versprach dort ein Weiterlaufen, das es nicht gibt.
+- **Entscheidung (Nachbesserung 4):** Beim Wecken (Freigabe durch den Betreiber, Passwort eingetragen, Mailserver
+  gewechselt) wird der Vermerk „Wartet: …“ an allen geweckten Sendungen geleert, auch wenn ihre Frist schon fällig war.
+  Wartet eine Sendung erneut, setzt der nächste Versuch ihn wieder.
+- **Grund:** Sonst meldeten Versandseite und Übersicht bis zur letzten Mail „Der Versand wartet …“, obwohl er längst lief.
+
+## 2026-12-13 – Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07)
+
+- **Entscheidung:** Jede Aktion der Verwaltung, die eine Mail auslöst, fragt zuerst. Der Server prüft nach der
+  Validierung die Kopfzeile `X-Mail-Bestaetigt: ja`; fehlt sie, antwortet er `428` mit den Angaben zur Mail (an wen,
+  Betreff, Absender, Gültigkeit des Links) und legt nichts an, sendet nichts. Die Oberfläche zeigt dafür einen
+  gemeinsamen Dialog (`MailBestaetigung.svelte`, Server `src/mailfrage.rs`) und wiederholt dieselbe Anfrage nach „Ja“
+  mit der Kopfzeile. „Zurück“ lässt alle Eingaben stehen.
+- **Grund:** Die Frage muss auch für Aufrufe gelten, die nicht über die Oberfläche kommen; eine reine Frontend-Frage
+  ließe sich umgehen und bräuchte je Aktion eigenen Zustand. Mit der Kopfzeile bleibt es eine Anfrage-Antwort-Schleife.
+- **Entscheidung:** Sieben Aktionen: Benutzer einladen, Link schicken, Anmelde-Adresse ändern, Empfänger hinzufügen
+  (auch Bestätigungs-Mail erneut), Empfänger-Adresse ändern, Test-Mail zu einem Newsletter und Test-Mail eines
+  Mailservers. Die beiden Test-Mails standen nicht auf der Karte; sie schicken ebenfalls eine Mail aus einer Aktion.
+- **Keine zweite Frage:** „Versand freigeben“ hat schon die Rückfrage mit dem Code aus der Test-Mail; dort nennt der
+  Knopf jetzt die Empfängerzahl („An n Empfänger freigeben und versenden“). „Fortsetzen“ ist schon freigegeben,
+  der Import schickt keine Mails. Nicht betroffen: Anmeldung auf der Website, Abmelde-Link, Kontosperre, Versandbericht
+  und der selbst angeforderte Link auf der Anmeldeseite.
+- **Entscheidung:** Ein Doppelklick schickt nur eine Mail: Die Oberfläche sperrt den Knopf, der Server hält dieselbe
+  Aktion derselben Person für denselben Kunden und dasselbe Ziel 3 Sekunden lang als erledigt (Antwort 200
+  `schon_gesendet`). Misslingt die Aktion, wird die Sperre sofort frei. Der Speicher liegt im Prozess; bei mehreren
+  Instanzen fängt der Server einen Doppelklick auf verschiedene Instanzen nicht ab, die Sperre des Knopfs bleibt.
+- **Entscheidung:** Hat die Adresse schon ein Konto bei einem anderen Kunden, steht das nur bei Superadmins in der
+  Frage („nur ein Hinweis, kein neuer Link“). Alle anderen dürfen das Konto nicht verbinden; für sie geht keine Mail
+  raus, also gibt es keine Frage (siehe Nachbesserung unten).
+- **Grund der 3 Sekunden:** Lang genug für Doppelklick und Wiederholung durch den Browser, kurz genug, dass eine
+  bewusst zweite Mail (z. B. nach geänderter Adresse) nicht hängen bleibt. Beim Mailserver-Test zählt ein geändertes
+  Ziel (Host, Port) als neue Aktion.
+
+### Nachbesserung zur Abnahme (Karte C7D02F07, 13.12.)
+
+- **Entscheidung:** Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht. Der Server sagt den Ausgang vorher, ohne
+  etwas zu ändern (`benutzer::einladung_fall`, `Store::adresse_fall`, Status des Kontakts), und fragt dann nicht:
+  Einladung einer Person, die schon zu diesem Kunden gehört, gesperrt ist oder deren Konto bei einem anderen Kunden die
+  Person nicht verbinden darf (Antwort gleich die Meldung); „Neue Adresse verwerfen“ (die bisherige Adresse bei offenem
+  Wechsel, sie schickt keine Mail); Empfänger hinzufügen, wenn die Adresse schon bestätigt ist.
+- **Grund:** Die Frage kündigte Mails an, die nie kamen („Jetzt geht eine E-Mail raus“, danach „schon einen Zugang“).
+  Wer nicht alle Kunden verwaltet, erfährt dadurch nichts Neues: die Meldung kam vorher auch, nur erst nach dem „Ja“.
+- **Entscheidung:** Der Hinweistext folgt dem Fall. Adresse eines angemeldeten Empfängers ändern: der Newsletter geht
+  bis zur Bestätigung an die bisherige Adresse (mit Adresse genannt). Nie bestätigte Adresse: wird sofort ersetzt (so
+  verhält sich `adresse_aendern`). Empfänger hinzufügen: neue Adresse oder schon eingetragen, aber nicht bestätigt.
+- **Entscheidung:** Kleinigkeiten: Der Knopf zum Link heißt „Link schicken“; der Dialogtext sagt „Erst wenn Sie … wählen,
+  geht die Mail raus; bis dahin ändert sich nichts“ (bei der Test-Mail wird nichts „angelegt“); wiederholte Test-Mail
+  innerhalb der Sperrfrist meldet „schon unterwegs“ statt „an undefined“.
+
+### Nachbesserung, zweite Runde (Karte C7D02F07, 13.12.)
+
+- **Entscheidung:** „Empfänger hinzufügen“ nennt den wahren Status der Adresse. Abgemeldet: „Diese Adresse hat sich
+  abgemeldet. Die Bestätigungs-Mail lädt sie ein, sich wieder anzumelden.“ Bereinigt: „… wurde bereinigt. Die
+  Bestätigungs-Mail versucht es noch einmal.“ Nur wartend heißt „noch nicht bestätigt“.
+- **Entscheidung:** Greift die Grenze je Empfänger (mindestens 15 Minuten zwischen zwei Bestätigungs-Mails, höchstens 5
+  in 24 Stunden; `notify`), geht keine Mail raus, also fragt der Server nicht (`Store::bestaetigung_gesperrt` prüft
+  dieselbe Regel wie `notify`, ohne etwas zu ändern). Die Antwort trägt `"grund": "sperrfrist"` (oder `"angemeldet"`),
+  und die Oberfläche sagt es: „… steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus: Zwischen zwei Mails liegen mindestens 15
+  Minuten, und je Adresse gehen höchstens 5 in 24 Stunden“ statt „ist bereits eingetragen“ (der Text nennt beide
+  Grenzen, weil die Antwort nicht verrät, welche greift; er behauptet nichts über die Zeit seit der letzten Mail). Der Satz „Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht“ gilt damit auch hier.
+- **Entscheidung:** Die eigene bisherige Anmelde-Adresse im Konto (auch in anderer Schreibweise) wird vor der Rückfrage
+  abgewiesen („Das ist schon Ihre Adresse.“).
+- **Grund:** Die Frage darf nichts Falsches über den Empfänger sagen und keine Mail ankündigen, die nicht kommt. Die
+  Rückfrage zu einer Adresse, die ein anderer Zugang besitzt, bleibt: dort soll die Antwort absichtlich nichts verraten.
+## 2026-12-13 – HTML-Vorschau der Mail auf der Versandseite (Karte FF6A109B)
+
+- **Entscheidung:** Der Server baut die Vorschau mit demselben Aufbau wie den Versand (`campaign_mail`, über
+  `versand::vorschau_mail`), nur mit einem Platzhalter-Token im Abmelde-Link. Das HTML liegt kurz (60 Minuten) im
+  Speicher des Programms (60 Minuten), gebunden an die anfordernde Person, und wird als eigenes Dokument unter
+  `/verwaltung/vorschau/<zufall>` in einen `iframe` mit leerer `sandbox` geladen. Dieses Dokument trägt eine eigene
+  Richtlinie (`default-src 'none'`, Stile im Dokument, Bilder nur `https:`, keine Formulare, `sandbox`). Die
+  Richtlinie der Oberfläche bekommt dafür `frame-src 'self'`. Anfordern (`POST /verwaltung/api/versaende/vorschau`)
+  braucht `versand.lesen`; ein Newsletter wird wie bei `versand_einzeln` auf Kunde und Umfang geprüft.
+- **Grund:** `srcdoc` erbt die strenge Richtlinie der Oberfläche; dann fehlten eingebettete Stile und Bilder. Ein
+  eigenes Dokument kann sie eigens setzen. Der Aufruf über den Browser kann den Kopf `X-Mandant` nicht senden, darum
+  zwei Schritte (Anfordern mit Kunde und Recht, Abholen mit Sitzung und Person). Im Speicher statt in der Datenbank,
+  weil eine ungespeicherte Vorschau nichts hinterlassen soll; bei mehreren Repliken (heute eine) müsste die Anfrage
+  dieselbe Replik treffen.
+- **Entscheidung:** `<base target="_blank">` wird ins Vorschau-HTML eingefügt, sonst bleibt es die verschickte Mail.
+  Grund: Klicks auf Links laden so nicht im Rahmen; die Sandbox ohne Pop-ups lässt sie ins Leere laufen.
+- **Entscheidung (Nachbesserung):** Derselbe Inhalt derselben Person bekommt dieselbe Adresse (Frist wird verlängert);
+  je Person gelten höchstens 12 Vorschauen, insgesamt 2000, darüber verdrängt die jüngste die älteste. Es gibt keine
+  Abweisung („Zu viele Vorschauen“) mehr. Die Oberfläche fragt nur neu an, wenn sich Nummer, Betreff, Text, HTML oder
+  Mailserver ändern (`$derived`-Schlüssel), nicht bei jeder Fortschrittsabfrage des laufenden Versands.
+- **Grund:** Bei laufendem Versand holt die Seite alle 5 Sekunden den Stand; jede dieser Abfragen belegte einen
+  Platz, nach 200 Plätzen bekamen alle ein 429. Der Mailserver gehört zum Schlüssel, weil Absender und Fußzeile von
+  ihm kommen. „Handy“ ist höchstens 390 Pixel breit und passt sich dem Fenster an, „Rechner“ bleibt 720 Pixel breit
+  und lässt sich seitlich wischen, damit die Wahl auf dem Handy etwas ändert.

@@ -24,7 +24,7 @@ sleep 1
 playwright_bereit
 mariadb_start "$DB_NAME"
 mailpit_start "$MP_NAME"
-cargo build
+cargo build --features e2e  # mit dem Testhaken für Mailpit im eigenen Netz
 neue_db "$DB_NAME" bilder
 # Vertrauen in den Proxy, damit jede Bildserie eine eigene Absender-IP vorgeben kann (Drosselung).
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log"

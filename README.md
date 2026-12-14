@@ -110,17 +110,15 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 | `NEWSLETTER_SIGNUP_HEADING` | `Newsletter` | Überschrift der Anmeldeseite (höchstens 200 Zeichen) |
 | `NEWSLETTER_SIGNUP_INTRO` | `Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.` | Einleitungssatz der Anmeldeseite (höchstens 200 Zeichen) |
 | `NEWSLETTER_SIGNUP_BUTTON` | `Anmelden` | Beschriftung des Anmeldeknopfs (höchstens 40 Zeichen) |
-| `RUST_LOG` | `info` | Umfang des Protokolls (`warn`, `info`, `debug`); Protokoll geht nach stderr |
 | `NEWSLETTER_WEBSITE_KEY` | leer (aus) | Gemeinsamer Schlüssel mit dem Server der Website (mindestens 32 Zeichen, z. B. `openssl rand -hex 32`); schaltet `/api/website/anmelden` ein, nur zusammen mit `NEWSLETTER_TURNSTILE_SECRET` |
 | `NEWSLETTER_TURNSTILE_SECRET` | leer (aus) | Geheimer Schlüssel des Turnstile-Widgets der Website; das Programm prüft damit jede weitergereichte Anmeldung |
-| `NEWSLETTER_TURNSTILE_VERIFY_URL` | `https://challenges.cloudflare.com/turnstile/v0/siteverify` | Prüfadresse von Turnstile (nur für Tests ändern) |
 | `NEWSLETTER_TOPIC` | leer | Worüber der Newsletter informiert, für „Ab jetzt erhalten Sie unseren Newsletter mit …“ auf der Seite nach der Bestätigung und in der Willkommens-Mail; leer: Satz ohne Zusatz (höchstens 200 Zeichen) |
 
 Die Texte erscheinen als reiner Text (kein HTML); Zeilenumbrüche und andere Steuerzeichen lehnt das Programm
-beim Start ab. Eine nicht gesetzte Variable ergibt den Standardwert. Wird
-`NEWSLETTER_SIGNUP_HEADING`, `NEWSLETTER_SIGNUP_INTRO` oder `NEWSLETTER_SIGNUP_BUTTON` dagegen ausdrücklich leer
-(oder nur mit Leerzeichen) gesetzt, startet das Programm nicht und nennt die Variable in der Fehlermeldung.
-`NEWSLETTER_TOPIC` darf leer sein.
+beim Start ab. Eine nicht gesetzte oder leere Variable ergibt den Standardwert.
+
+Fest sind Protokollstufe (`info`, Ausgabe nach stderr), Versuche je Empfänger (4), Abstand der Versanddurchläufe
+(5 s), Prüfadresse von Turnstile, Abbild, eine Replik und die Obergrenzen je Instanz (1 CPU, 256 MB).
 
 Die Konfiguration eines Einsatzes (Name, Farbe, Texte, Adressen, Zugangsdaten) liegt außerhalb dieses Repos,
 z. B. in einer Umgebungsdatei auf dem Server; hier stehen nur neutrale Beispielwerte.
@@ -230,15 +228,13 @@ Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
-| `NEWSLETTER_SEND_MAX_ATTEMPTS` | `4` | Versuche je Empfänger bei vorübergehenden Fehlern |
-| `NEWSLETTER_SEND_POLL_MS` | `5000` | Abstand der Versanddurchläufe in Millisekunden |
 | `NEWSLETTER_REPORT_TO` | leer | Empfänger der Rückmeldung nach dem Versand, durch Komma getrennt; leer = keine Rückmeldung |
 
 - **Drosselung:** Höchstens so viele Mails je Minute, Stunde und Tag, wie der Mailserver erlaubt (in der Verwaltung je
   Mailserver; `0` = keine Grenze). Die Grenzen werden aus den Sendezeiten in der Datenbank berechnet (gleitende
   Fenster über alle Newsletter desselben Mailservers) und gelten daher auch über Neustarts hinweg.
 - **Fehler:** Vorübergehende Fehler (SMTP 4xx, Verbindungsfehler) werden nach 1, 5 und dann je 30 Minuten
-  wiederholt, bis `NEWSLETTER_SEND_MAX_ATTEMPTS` erreicht ist. Endgültige Fehler (5xx) gelten sofort als
+  wiederholt, bis vier Versuche erreicht sind. Endgültige Fehler (5xx) gelten sofort als
   fehlgeschlagen. Der Bericht nennt Adresse und Fehlertext.
 - **Kein Doppelversand:** Ein Durchlauf läuft je Datenbank immer nur einmal gleichzeitig (benannte Sperre).
   Jede Sendung wird vor dem Aufruf des Mailservers in einer eigenen Transaktion als `sending` markiert
@@ -424,8 +420,6 @@ Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 | `SMTP_PASS_FILE` | – | `SMTP_PASS` aus einer Datei, nur für die einmalige Übernahme; der Swarm-Stack nutzt es nicht mehr |
 | `NEWSLETTER_WEBSITE_KEY_FILE`, `NEWSLETTER_TURNSTILE_SECRET_FILE` | – | Schlüssel der Website-Anbindung bzw. Turnstile-Geheimnis aus einer Datei (Swarm-Secret); leere Datei = Website-Anbindung aus |
 | `NEWSLETTER_SWARM_PORT` | `38090` | Host-Port der App (Routing Mesh, wie Todolino 38080); der TLS-Proxy des Servers leitet auf `127.0.0.1:38090`. Kein fremdes Docker-Netz nötig; Port von außen sperren |
-| `NEWSLETTER_REPLICAS` | `1` | Anzahl der Instanzen; bei 1 lassen, die Drosselung zählt im Prozessspeicher |
-| `NEWSLETTER_CPU_LIMIT` / `NEWSLETTER_MEMORY_LIMIT` | `1.0` / `256M` | Obergrenzen je Instanz |
 | `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: keine Migration beim Start, `/ready` meldet 503 bis `newsletter migrate` lief (im Stack gesetzt) |
 
 ### Stack aus Programm, MariaDB und Mailpit (Compose, ein Host ohne Swarm)
@@ -452,7 +446,7 @@ unter [Bedienung durch den Assistenten](#bedienung-durch-den-assistenten-mcp)):
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
-| `NEWSLETTER_IMAGE` / `NEWSLETTER_IMAGE_TAG` | `ghcr.io/magicalwig34653/newsletter-rs` / – (Pflicht) | Abbild und fester Tag (`sha-<kurz>` oder `1.2.3`) |
+| `NEWSLETTER_IMAGE_TAG` | – (Pflicht) | Fester Tag (`sha-<kurz>` oder `1.2.3`) des Abbilds `ghcr.io/magicalwig34653/newsletter-rs` |
 | `NEWSLETTER_PLATFORM` | `linux/amd64` | Plattform des Servers: `linux/amd64` oder `linux/arm64` |
 | `NEWSLETTER_PORT` | `8080` | Port auf `127.0.0.1` für den Reverse-Proxy |
 | `MARIADB_DATABASE` / `MARIADB_USER` | `newsletter` | Datenbank und Nutzer; daraus entsteht `DATABASE_URL` |
@@ -510,13 +504,13 @@ Die Wiederherstellung regelmäßig probehalber in einen Test-Stack einspielen.
 ### Update und Rückweg
 
 1. Sicherung ziehen (siehe oben) – sie ist der Rückweg.
-2. Neues Abbild in `NEWSLETTER_IMAGE` eintragen (festen Tag verwenden, nicht `latest`), dann
+2. Neuen Tag in `NEWSLETTER_IMAGE_TAG` eintragen (festen Tag verwenden, nicht `latest`), dann
    `C up -d app`. Beim Start spielt das Programm neue Migrationen aus `migrations/` selbst ein; mehrere
    gleichzeitig startende Instanzen warten dabei aufeinander.
 3. Prüfen: `C ps` zeigt `app` als `healthy`, `C logs app` zeigt keine Fehler, die Anmeldeseite lädt.
 
-Rückweg: Migrationen gehen nur vorwärts, sie nehmen aber nichts weg, was das vorige Abbild braucht. Also das alte
-Abbild eintragen, `NEWSLETTER_MIGRATE_ON_START=aus` setzen und `C up -d app`; die Befehle `campaign`, `benutzer` und
+Rückweg: Migrationen gehen nur vorwärts, sie nehmen aber nichts weg, was das vorige Abbild braucht. Also den alten
+Tag eintragen, `NEWSLETTER_MIGRATE_ON_START=aus` setzen und `C up -d app`; die Befehle `campaign`, `benutzer` und
 `import` laufen dann nicht ([Deploy-Anleitung](docs/deploy-anleitung.md#rückweg-hinter-die-mailserver-verwaltung)).
 Die Sicherung aus Schritt 1 zurückspielen muss man nur, wenn Daten beschädigt sind.
 

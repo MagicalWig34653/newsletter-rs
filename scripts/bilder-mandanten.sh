@@ -23,7 +23,7 @@ sleep 1
 playwright_bereit
 mariadb_start "$DB_NAME"
 mailpit_start "$MP_NAME"
-cargo build
+cargo build --features e2e
 neue_db "$DB_NAME" bilder
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log"
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")

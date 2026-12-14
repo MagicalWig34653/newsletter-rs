@@ -55,6 +55,20 @@ pub fn retry_delay(attempt: u32) -> Duration {
     }
 }
 
+/// Abstand, in dem ein wartender Versand (gesperrtes Ziel, fehlendes Passwort) es erneut versucht. Das Warten
+/// verbraucht keine Versuche und endet nie von selbst im Fehler.
+pub fn wartepause() -> Duration {
+    Duration::minutes(2)
+}
+
+/// Beginn von `last_error` bei einer wartenden Sendung; daran erkennt der Bericht, dass der Versand wartet.
+const WARTET_VORSATZ: &str = "Wartet: ";
+
+/// Der Grund einer wartenden Sendung ohne den Vorsatz in `last_error`.
+pub fn wartegrund(last_error: &str) -> String {
+    last_error.trim_start_matches(WARTET_VORSATZ).to_string()
+}
+
 /// Nach dieser Zeit gilt eine Sendung im Zwischenstatus 'sending' als abgebrochen (Absturz während
 /// des Versands). Sie wird dann als fehlgeschlagen gemeldet und nie erneut gesendet.
 pub fn stale_after() -> Duration {
@@ -87,14 +101,18 @@ pub struct Report {
     /// Übersprungen, weil der Kontakt inzwischen abgemeldet ist.
     pub skipped: u64,
     pub failed: Vec<FailedDelivery>,
+    /// Grund, falls der Versand auf jemanden wartet (gesperrtes Ziel, fehlendes Passwort); sonst leer.
+    pub wartet: Option<String>,
 }
 
 /// Wer bei der Freigabe von Versand `k` Post bekommt: angemeldete Personen mit einem angemeldeten Abo beim Newsletter
 /// des Versands. Hat der Kunde nur einen Newsletter, gilt `contacts` allein (Stufe B: `contacts` ist die Quelle).
+// nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
 const EMPFAENGER: &str = "c.status = 'subscribed' AND (EXISTS (SELECT 1 FROM abos ea \
      WHERE ea.contact_id = c.id AND ea.newsletter_id = k.newsletter_id AND ea.status = 'subscribed') \
      OR (SELECT COUNT(*) FROM newsletters en WHERE en.mandant_id = k.mandant_id) = 1)";
 
+// nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
 const SELECT_CAMPAIGN: &str = "SELECT id, mandant_id, subject, body_text, body_html, status, created_at, approved_at, finished_at, mailserver_id \
                                FROM campaigns WHERE mandant_id = ? AND id = ?";
 
@@ -136,6 +154,7 @@ impl Store {
     ) -> Result<u64, StoreError> {
         check_subject(subject)?;
         // Vorgabe: der Standard-Mailserver (Konzept Mandanten, Abschnitt 7).
+        // nl-frei: Anlegen: der Aufrufer hat den Newsletter über ziel_newsletter im Umfang gewählt
         let r = sqlx::query(
             "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, mailserver_id, newsletter_id) \
              SELECT ?, ?, ?, ?, 'draft', ?, (SELECT id FROM mailserver WHERE mandant_id = ? AND standard = 1), n.id \
@@ -172,6 +191,7 @@ impl Store {
                 zustand(&c.status)
             )));
         }
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand schon gegen den Umfang geprüft (versand_gate, versand_pruefen)
         sqlx::query("UPDATE campaigns SET mailserver_id = ? WHERE id = ? AND status = 'draft'")
             .bind(mailserver)
             .bind(id)
@@ -189,6 +209,7 @@ impl Store {
         html: Option<&str>,
     ) -> Result<(), StoreError> {
         check_subject(subject)?;
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand schon gegen den Umfang geprüft (versand_gate, versand_pruefen)
         let r = sqlx::query(
             "UPDATE campaigns SET subject = ?, body_text = ?, body_html = ? WHERE id = ? AND mandant_id = ? AND status = 'draft'",
         )
@@ -233,6 +254,7 @@ impl Store {
     pub async fn mark_tested(&self, c: &Campaign) -> Result<String, StoreError> {
         use rand::Rng;
         let code = format!("{:06}", rand::rng().random_range(0..1_000_000));
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand schon gegen den Umfang geprüft (versand_gate, versand_pruefen)
         sqlx::query(
             "UPDATE campaigns SET tested_hash = ?, test_code = ?, test_code_fails = 0 WHERE id = ?",
         )
@@ -261,6 +283,7 @@ impl Store {
                 zustand(&c.status)
             )));
         }
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand schon gegen den Umfang geprüft (versand_gate, versand_pruefen)
         let (tested, test_code, fails): (Option<String>, Option<String>, u32) = sqlx::query_as(
             "SELECT tested_hash, test_code, test_code_fails FROM campaigns WHERE id = ?",
         )
@@ -285,6 +308,7 @@ impl Store {
             // Fehlversuch festschreiben, auch wenn die Freigabe scheitert: sonst ließe sich der
             // sechsstellige Code ohne Bremse durchprobieren.
             let fails = fails + 1;
+            // nl-frei: Versand-Ebene: der Aufrufer hat den Versand schon gegen den Umfang geprüft (versand_gate, versand_pruefen)
             sqlx::query("UPDATE campaigns SET test_code_fails = ? WHERE id = ?")
                 .bind(fails)
                 .bind(id)
@@ -309,6 +333,7 @@ impl Store {
 
     /// Zahl der Empfänger, die der Versand `id` bei einer Freigabe jetzt bekäme (nur die seines Newsletters).
     pub async fn count_empfaenger(&self, id: u64) -> Result<u64, StoreError> {
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand schon gegen den Umfang geprüft (versand_gate, versand_pruefen)
         let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM contacts c JOIN campaigns k ON k.mandant_id = c.mandant_id \
              WHERE k.id = ? AND k.mandant_id = ? AND {EMPFAENGER}"
@@ -363,6 +388,7 @@ impl Store {
         // In einem Schritt gegen alle erlaubten Zustände: Wechselt der Versand gerade von
         // „freigegeben“ auf „im Versand“, greift das Anhalten trotzdem.
         // `from` hat ein oder zwei Einträge; beim einen steht er zweimal in der Liste.
+        // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
         let r = sqlx::query("UPDATE campaigns SET status = ? WHERE id = ? AND status IN (?, ?)")
             .bind(to)
             .bind(id)
@@ -380,9 +406,44 @@ impl Store {
         Ok(())
     }
 
+    /// Weckt wartende Sendungen dieses Kunden (gesperrtes Ziel, fehlendes Passwort) nach einer Änderung, die sie
+    /// weiterbringen kann: sie versuchen es in wenigen Sekunden, nicht erst nach der Wartepause. Die kurze Frist
+    /// gibt anderen Instanzen Zeit, die Änderung zu lesen. Der Vermerk „Wartet“ wird dabei geleert, damit Versandseite
+    /// und Übersicht nicht weiter ein Warten melden, solange der Versand läuft; wartet eine Sendung erneut, setzt
+    /// der nächste Versuch ihn wieder.
+    pub async fn wartende_wecken(&self, now: DateTime<Utc>) -> Result<u64, StoreError> {
+        let bis = millis(now + Duration::seconds(3));
+        // nl-frei: Kundenebene: weckt nach einer Änderung am Mailserver des Kunden, liefert nur eine Zahl
+        let r = sqlx::query(
+            "UPDATE deliveries d JOIN campaigns c ON c.id = d.campaign_id \
+             SET d.next_attempt_at = LEAST(d.next_attempt_at, ?), d.last_error = NULL \
+             WHERE c.mandant_id = ? AND d.status = 'pending' AND d.last_error LIKE 'Wartet: %'",
+        )
+        .bind(bis)
+        .bind(self.mandant())
+        .execute(self.pool())
+        .await?;
+        Ok(r.rows_affected())
+    }
+
+    /// Wie `wartende_wecken`, für alle Kunden (Schalter des Betreibers).
+    pub async fn wartende_aller_wecken(&self, now: DateTime<Utc>) -> Result<u64, StoreError> {
+        let bis = millis(now + Duration::seconds(3));
+        // nl-frei: Systemlauf (Schalter des Betreibers), liefert nur eine Zahl
+        let r = sqlx::query(
+            "UPDATE deliveries SET next_attempt_at = LEAST(next_attempt_at, ?), last_error = NULL \
+             WHERE status = 'pending' AND last_error LIKE 'Wartet: %'",
+        )
+        .bind(bis)
+        .execute(self.pool())
+        .await?;
+        Ok(r.rows_affected())
+    }
+
     /// Bericht: Zahlen je Zustand und die endgültig fehlgeschlagenen Sendungen mit Fehlertext.
     pub async fn report(&self, id: u64) -> Result<Report, StoreError> {
         let c = self.campaign(id).await?;
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand schon gegen den Umfang geprüft (versand_gate, versand_pruefen)
         let rows: Vec<(String, i64)> = sqlx::query_as(
             "SELECT status, COUNT(*) FROM deliveries WHERE campaign_id = ? GROUP BY status",
         )
@@ -403,6 +464,7 @@ impl Store {
                 _ => {}
             }
         }
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand schon gegen den Umfang geprüft (versand_gate, versand_pruefen)
         let failed: Vec<(String, Option<String>)> = sqlx::query_as(
             "SELECT c.email, d.last_error FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
              WHERE d.campaign_id = ? AND d.status = 'failed' ORDER BY d.id",
@@ -410,6 +472,15 @@ impl Store {
         .bind(id)
         .fetch_all(self.pool())
         .await?;
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand schon gegen den Umfang geprüft (versand_gate, versand_pruefen)
+        let wartet: Option<String> = sqlx::query_scalar(
+            "SELECT last_error FROM deliveries WHERE campaign_id = ? AND status = 'pending' \
+             AND last_error LIKE 'Wartet: %' ORDER BY id LIMIT 1",
+        )
+        .bind(id)
+        .fetch_optional(self.pool())
+        .await?;
+        r.wartet = wartet.map(|t| wartegrund(&t));
         r.failed = failed
             .into_iter()
             .map(|(email, error)| FailedDelivery {
@@ -440,6 +511,7 @@ async fn approve_locked(
     id: u64,
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
+    // nl-frei: Freigabe: Empfänger des Versands, EMPFAENGER wählt den Newsletter des Versands
     let angemeldet: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM contacts c JOIN campaigns k ON k.mandant_id = c.mandant_id \
          WHERE k.id = ? AND {EMPFAENGER}"
@@ -454,6 +526,7 @@ async fn approve_locked(
                 .into(),
         ));
     }
+    // nl-frei: Freigabe: Empfänger des Versands, EMPFAENGER wählt den Newsletter des Versands
     let n = sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) \
          SELECT k.id, c.id, 'pending', ? FROM contacts c JOIN campaigns k ON k.mandant_id = c.mandant_id \
@@ -464,6 +537,7 @@ async fn approve_locked(
     .execute(&mut **tx)
     .await?
     .rows_affected();
+    // nl-frei: Freigabe: Empfänger des Versands, EMPFAENGER wählt den Newsletter des Versands
     sqlx::query("UPDATE campaigns SET status = 'approved', approved_at = ? WHERE id = ?")
         .bind(millis(now))
         .bind(id)
@@ -605,14 +679,57 @@ pub async fn send_test(
         }
     });
     m.headers.clear();
-    mailer.send(&ms, m).await.map_err(|e| {
-        format!(
+    mailer.send(&ms, m).await.map_err(|e| match e {
+        // Eine Test-Mail wartet auf nichts: Grund und Weg nennen, danach neu senden.
+        SendError::Wartet(grund) => format!(
+            "Die Test-Mail ist nicht rausgegangen. {grund} Es wurde nichts an Abonnenten geschickt. \
+             Sobald das erledigt ist, die Test-Mail erneut senden."
+        ),
+        e => format!(
             "Die Test-Mail ist nicht rausgegangen. Der Postausgang meldet: {e}. Es wurde nichts an \
              Abonnenten geschickt. In ein paar Minuten erneut versuchen; bleibt es dabei, die \
              Mailserver unter „Mailserver“ prüfen (dort gibt es eine eigene Test-Mail)."
-        )
+        ),
     })?;
     Ok((c, empfaenger))
+}
+
+/// Die Mail für die Vorschau der Verwaltung: derselbe Aufbau wie beim Versand (`campaign_mail`), nur mit einem
+/// Platzhalter-Token im Abmelde-Link statt des Tokens eines Lesers.
+pub fn vorschau_mail(absender_name: &str, c: &Campaign, basis: &str) -> crate::mailer::Mail {
+    let platzhalter = Contact {
+        id: 0,
+        mandant_id: c.mandant_id,
+        email: "vorschau@example.test".into(),
+        status: crate::store::STATUS_SUBSCRIBED.into(),
+        source: String::new(),
+        consent_text_version: None,
+        signup_at: None,
+        signup_ip: None,
+        confirmed_at: None,
+        confirm_ip: None,
+        unsubscribed_at: None,
+        confirm_expires_at: None,
+        unsubscribe_token: Some("vorschau".into()),
+    };
+    crate::mailer::campaign_mail(absender_name, c, &platzhalter, basis)
+}
+
+/// Setzt `<base target="_blank">` in das Mail-HTML der Vorschau, damit Klicks auf Links nicht im Rahmen
+/// laden (die Sandbox ohne Pop-ups blockiert sie dann). Der Rest bleibt Byte für Byte die verschickte Mail.
+pub fn vorschau_html(html: &str) -> String {
+    const BASIS: &str = "<base target=\"_blank\">";
+    let klein = html.to_ascii_lowercase();
+    let nach = |marke: &str| {
+        klein
+            .find(marke)
+            .and_then(|i| klein[i..].find('>').map(|e| i + e + 1))
+    };
+    let stelle = nach("<head")
+        .or_else(|| nach("<html"))
+        .or_else(|| nach("<!doctype"))
+        .unwrap_or(0);
+    format!("{}{BASIS}{}", &html[..stelle], &html[stelle..])
 }
 
 /// Ohne Mailserver geht nichts hinaus (frische Installation, noch nichts in der Verwaltung angelegt).
@@ -793,6 +910,7 @@ async fn pass(
     let pool = store.pool();
     // Hängengebliebene Sendungen (Absturz zwischen Sperren und Ergebnis): Zustellung unklar,
     // daher nicht erneut senden, sondern als fehlgeschlagen melden.
+    // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
     sqlx::query(
         "UPDATE deliveries SET status = 'failed', locked_at = NULL, \
          last_error = 'Versand unterbrochen (Programm beendet); Zustellung unklar, nicht erneut gesendet' \
@@ -851,6 +969,7 @@ async fn pass(
             .join(",");
         let mut tx = pool.begin().await?;
         // Nur Sendungen über Mailserver unter ihrer Grenze; ohne gewählten Mailserver gilt der Standard.
+        // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
         let row: Option<(u64, u64, u64, u32, u64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT d.id, d.campaign_id, d.contact_id, d.attempts, CAST(COALESCE(c.mailserver_id, {standard}) AS UNSIGNED) AS ms \
              FROM deliveries d JOIN campaigns c ON c.id = d.campaign_id \
@@ -867,6 +986,7 @@ async fn pass(
         };
         let contact = contact_by_id(&mut *tx, kid).await?;
         if contact.status != crate::store::STATUS_SUBSCRIBED {
+            // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
             sqlx::query(
                 "UPDATE deliveries SET status = 'skipped', last_error = 'abgemeldet' WHERE id = ?",
             )
@@ -877,6 +997,7 @@ async fn pass(
             continue;
         }
         // Vor dem SMTP-Aufruf sperren und festschreiben: kein Neustart sendet diese Sendung erneut.
+        // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
         sqlx::query(
             "UPDATE deliveries SET status = 'sending', locked_at = ?, attempts = attempts + 1 WHERE id = ?",
         )
@@ -884,6 +1005,7 @@ async fn pass(
         .bind(did)
         .execute(&mut *tx)
         .await?;
+        // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
         sqlx::query("UPDATE campaigns SET status = 'sending' WHERE id = ? AND status = 'approved'")
             .bind(cid)
             .execute(&mut *tx)
@@ -907,6 +1029,7 @@ async fn pass(
         let q = match mailer.send(ms, mail).await {
             Ok(()) => {
                 sent += 1;
+                // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
                 sqlx::query(
                     "UPDATE deliveries SET status = 'sent', sent_at = ?, locked_at = NULL, last_error = NULL \
                      WHERE id = ?",
@@ -915,6 +1038,7 @@ async fn pass(
             }
             Err(SendError::Temporary(e)) if attempt < s.max_attempts => {
                 tracing::warn!("Versand an Kontakt {kid}, Versuch {attempt}: {e}");
+                // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
                 sqlx::query(
                     "UPDATE deliveries SET status = 'pending', locked_at = NULL, next_attempt_at = ?, \
                      last_error = ? WHERE id = ?",
@@ -922,8 +1046,33 @@ async fn pass(
                 .bind(millis(now + retry_delay(attempt)))
                 .bind(short(&e))
             }
+            Err(SendError::Wartet(e)) => {
+                // Wartet auf eine Freigabe oder ein Passwort: kein Fehlversuch, kein Ende im Fehler. Die übrigen
+                // offenen Sendungen des Newsletters warten mit, damit nicht jede einzeln an die Sperre läuft.
+                tracing::warn!("Versand an Kontakt {kid} wartet: {e}");
+                let bis = millis(now + wartepause());
+                let grund = short(&format!("{WARTET_VORSATZ}{e}"));
+                // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
+                sqlx::query(
+                    "UPDATE deliveries SET next_attempt_at = ?, last_error = ? WHERE campaign_id = ? \
+                     AND status = 'pending' AND next_attempt_at < ?",
+                )
+                .bind(bis)
+                .bind(&grund)
+                .bind(cid)
+                .bind(bis)
+                .execute(pool)
+                .await?;
+                sqlx::query(
+                    "UPDATE deliveries SET status = 'pending', locked_at = NULL, attempts = IF(attempts > 0, attempts - 1, 0), \
+                     next_attempt_at = ?, last_error = ? WHERE id = ?",
+                )
+                .bind(bis)
+                .bind(grund)
+            }
             Err(e) => {
                 tracing::warn!("Versand an Kontakt {kid} endgültig fehlgeschlagen: {e}");
+                // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
                 sqlx::query(
                     "UPDATE deliveries SET status = 'failed', locked_at = NULL, last_error = ? WHERE id = ?",
                 )
@@ -935,6 +1084,7 @@ async fn pass(
 
     // Newsletter ohne offene Sendungen sind erledigt; jeder bekommt genau einmal eine Rückmeldung
     // (der Durchlauf läuft unter der benannten Sperre, der Wechsel auf 'done' nur einmal).
+    // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
     let fertig: Vec<(u64, u64)> = sqlx::query_as(
         "SELECT c.id, c.mandant_id FROM campaigns c WHERE c.status IN ('approved', 'sending') AND NOT EXISTS \
          (SELECT 1 FROM deliveries d WHERE d.campaign_id = c.id AND d.status IN ('pending', 'sending'))",
@@ -943,6 +1093,7 @@ async fn pass(
     .await?;
     for (cid, mandant) in fertig {
         let store = store.fuer(mandant);
+        // nl-frei: Versandschleife (Systemlauf): arbeitet Sendungen ab, keine Sicht einer Person
         let r = sqlx::query(
             "UPDATE campaigns SET status = 'done', finished_at = ? WHERE id = ? AND status IN ('approved', 'sending')",
         )

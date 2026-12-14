@@ -25,7 +25,7 @@ playwright_bereit
 mariadb_start "$DB_NAME"
 # Wie ein echter Mailserver: Adressen unter alt.example.test gibt es nicht (Fehlschläge im Bericht).
 mailpit_start "$MP_NAME" --smtp-allowed-recipients '^[^@]+@example\.test$'
-cargo build
+cargo build --features e2e  # mit dem Testhaken für Mailpit im eigenen Netz
 neue_db "$DB_NAME" bilder
 # Vertrauen in den Proxy: jede Test-Anmeldung bekommt eine eigene Absender-IP (Drosselung).
 # Grenzen stimmig und klein: Der erste Versand (8 Mails) passt hinein, der zweite bleibt mitten im Lauf stehen.
@@ -55,7 +55,12 @@ SEITEN="anmelden anmelden-fehlgeschlagen anmelden-gesperrt bestaetigen bestaetig
   dialog-abmelden dialog-einladen dialog-gruppen dialog-sperren darstellung passkey-hinzufuegen passkey-entfernen
   assistent-verbinden assistent-abgebrochen link-adresse-fehlt link-angefordert einrichten-erfolg konto-einzeln
   adresspflege-uebersicht nicht-freigegeben adresse-dialog adresse-fehler adresse-wartet adresse-abgelaufen
-  adresse-bestaetigt adresse-bereinigt adresse-unbestaetigt adresse-protokoll"
+  adresse-bestaetigt adresse-bereinigt adresse-unbestaetigt adresse-protokoll
+  gruppen-newsletter-alle gruppen-newsletter-auswahl gruppen-newsletter-fehler gruppen-newsletter-gespeichert
+  mail-rueckfrage-einladung mail-rueckfrage-einladung-konto mail-rueckfrage-einladung-schon-da mail-rueckfrage-link
+  mail-rueckfrage-testmail mail-rueckfrage-anmeldeadresse mail-rueckfrage-empfaenger-neu mail-rueckfrage-empfaenger-offen mail-rueckfrage-empfaenger-abgemeldet mail-rueckfrage-empfaenger-bereinigt mail-rueckfrage-empfaenger-sperrfrist
+  mail-rueckfrage-adresse-wechsel mail-rueckfrage-adresse-ersetzen mail-rueckfrage-mailserver
+  vorschau-schmal vorschau-breit vorschau-text vorschau-ohne-html vorschau-mailserver vorschau-laedt vorschau-fehler"
 fehlt=0
 for modus in hell dunkel; do
   for n in $SEITEN; do

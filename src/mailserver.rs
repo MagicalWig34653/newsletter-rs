@@ -138,6 +138,119 @@ impl std::fmt::Debug for Eingabe {
     }
 }
 
+/// Liegt die Adresse im eigenen Rechner oder in einem nicht öffentlichen Netz?
+fn ist_intern(ip: std::net::IpAddr) -> bool {
+    use std::net::{IpAddr, Ipv4Addr};
+    match ip {
+        IpAddr::V4(a) => {
+            let o = a.octets();
+            a.is_loopback()
+                || a.is_private()
+                || a.is_link_local()
+                || a.is_unspecified()
+                || a.is_broadcast()
+                || a.is_multicast()
+                || (o[0] == 100 && (64..128).contains(&o[1]))
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                || o[0] == 0
+        }
+        IpAddr::V6(a) => {
+            if let Some(v4) = a.to_ipv4_mapped() {
+                return ist_intern(IpAddr::V4(v4));
+            }
+            let s = a.segments();
+            let eingebettet = |hoch: u16, tief: u16| {
+                ist_intern(IpAddr::V4(Ipv4Addr::new(
+                    (hoch >> 8) as u8,
+                    hoch as u8,
+                    (tief >> 8) as u8,
+                    tief as u8,
+                )))
+            };
+            a.is_loopback()
+                || a.is_unspecified()
+                || a.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00 // eindeutig lokal fc00::/7
+                || (s[0] & 0xffc0) == 0xfe80 // Link-Local
+                || (s[0] & 0xffc0) == 0xfec0 // Site-Local (veraltet)
+                || s[..6] == [0; 6] // IPv4-kompatibel ::a.b.c.d (veraltet)
+                || (s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && eingebettet(s[6], s[7])) // NAT64
+                || (s[0] == 0x2002 && eingebettet(s[1], s[2])) // 6to4
+        }
+    }
+}
+
+/// Auflösung von Name und Port zu Adressen (in Tests ersetzbar).
+pub type AufloeserFn = dyn Fn(&str, u16) -> Vec<std::net::IpAddr> + Send + Sync;
+
+/// Warum ein Ziel nicht benutzt wird.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ZielFehler {
+    NichtGefunden,
+    Intern,
+}
+
+impl std::fmt::Display for ZielFehler {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            ZielFehler::NichtGefunden => {
+                "Die Adresse des Mailservers lässt sich nicht finden. Bitte den Namen prüfen."
+            }
+            ZielFehler::Intern => {
+                "Die Adresse des Mailservers liegt im eigenen oder in einem privaten Netz. Bitte die öffentliche \
+                 Adresse des Mailservers eingeben, zum Beispiel smtp.example.org. Ein eigenes Relay im Haus gibt \
+                 der Betreiber unter „Server“ frei."
+            }
+        })
+    }
+}
+
+/// Löst das Ziel eines Mailservers einmal auf und prüft das Ergebnis. Ohne Freigabe des Betreibers (Seite „Server“;
+/// in Tests der Testhaken) sind Adressen im eigenen Rechner, in privaten und in Link-Local-Netzen nicht erlaubt, auch
+/// nicht über einen Namen, der dorthin auflöst; sonst ließe sich über Test-Mail und Versand das Netz des Betreibers
+/// abtasten. Wer verbindet, nimmt die zurückgegebene Adresse (IPv4 zuerst) und löst nicht noch einmal auf: ein zweites
+/// Auflösen könnte eine andere, innere Adresse liefern (DNS-Rebinding). `aufloeser` ersetzt in Tests das System-DNS.
+pub async fn ziel_aufloesen(
+    host: &str,
+    port: u16,
+    intern_erlaubt: bool,
+    aufloeser: Option<&AufloeserFn>,
+) -> Result<Vec<std::net::IpAddr>, ZielFehler> {
+    let roh = host.trim().trim_start_matches('[').trim_end_matches(']');
+    let mut adressen: Vec<std::net::IpAddr> = match roh.parse::<std::net::IpAddr>() {
+        Ok(ip) => vec![ip],
+        Err(_) => match aufloeser {
+            Some(f) => f(roh, port),
+            None => tokio::net::lookup_host((roh, port))
+                .await
+                .map(|a| a.map(|s| s.ip()).collect())
+                .unwrap_or_default(),
+        },
+    };
+    if adressen.is_empty() {
+        return Err(ZielFehler::NichtGefunden);
+    }
+    if !intern_erlaubt && adressen.iter().copied().any(ist_intern) {
+        return Err(ZielFehler::Intern);
+    }
+    adressen.sort_by_key(|a| a.is_ipv6());
+    Ok(adressen)
+}
+
+/// Prüft das Ziel beim Anlegen, Ändern und vor der Test-Mail (Fehlertext für die Oberfläche).
+pub async fn ziel_pruefen(host: &str, port: u32, intern_erlaubt: bool) -> Result<(), StoreError> {
+    if intern_erlaubt || host.trim().is_empty() {
+        return Ok(());
+    }
+    let Ok(port) = u16::try_from(port) else {
+        return Ok(()); // die übrigen Prüfungen lehnen den Port ab
+    };
+    ziel_aufloesen(host, port, false, None)
+        .await
+        .map(|_| ())
+        .map_err(|e| ungueltig(&e.to_string()))
+}
+
 /// Höchstwert einer Versandgrenze.
 const MAX_GRENZE: u32 = 1_000_000;
 
@@ -317,6 +430,7 @@ impl Store {
 
     /// Zahl der nicht fertig verschickten Newsletter, die diesen Mailserver nutzen (auch über „Standard“).
     pub async fn mailserver_in_benutzung(&self, m: &Mailserver) -> Result<u64, StoreError> {
+        // nl-frei: Mailserver-Ebene: Kundenrecht, zählt Versände je Mailserver
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM campaigns WHERE mandant_id = ? AND status <> 'done' \
              AND (mailserver_id = ? OR (mailserver_id IS NULL AND ?))",
@@ -396,19 +510,26 @@ impl Store {
         s: &Schluessel,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
-        let (e, _) = e.pruefen()?;
+        let (e, tls) = e.pruefen()?;
         let alt = self.mailserver(id).await?;
         if alt.standard && !e.standard {
             return Err(ungueltig(
                 "Dieser Mailserver ist der Standard. Bitte zuerst einen anderen zum Standard machen.",
             ));
         }
+        // Ein gespeichertes Passwort gilt nur für das Ziel, für das es eingegeben wurde: Wechselt Server, Port
+        // oder Benutzer (oder fällt die Verschlüsselung weg), muss es neu eingegeben werden.
+        let ziel_gleich = alt.host.eq_ignore_ascii_case(&e.host)
+            && u32::from(alt.port) == e.port
+            && alt.benutzer == e.benutzer
+            && !(alt.tls != SmtpTls::None && tls == SmtpTls::None);
         let passwort = if e.benutzer.is_empty() {
             None
         } else {
             match e.passwort.as_deref().filter(|p| !p.is_empty()) {
                 Some(p) => Some(s.verschluesseln(p)),
-                None => alt.passwort.clone(),
+                None if ziel_gleich => alt.passwort.clone(),
+                None => None,
             }
         };
         let mut tx = self.pool().begin().await?;
@@ -501,6 +622,7 @@ impl Store {
         &self,
         now: DateTime<Utc>,
     ) -> Result<std::collections::HashMap<u64, crate::versand::SendCounts>, StoreError> {
+        // nl-frei: Mailserver-Ebene: Kundenrecht, zählt Versände je Mailserver
         let zeilen: Vec<(Option<u64>, i64, i64, i64)> = sqlx::query_as(
             "SELECT COALESCE(c.mailserver_id, s.id) AS ms, \
                CAST(COALESCE(SUM(d.status = 'sending' OR d.sent_at > ?), 0) AS SIGNED), \
@@ -602,6 +724,7 @@ pub async fn env_uebernehmen(
         .execute(&mut *tx)
         .await?;
         let id = r.last_insert_id();
+        // nl-frei: Mailserver-Ebene: Kundenrecht, zählt Versände je Mailserver
         sqlx::query(
             "UPDATE campaigns SET mailserver_id = ? WHERE mandant_id = ? AND mailserver_id IS NULL",
         )
@@ -697,6 +820,39 @@ pub fn fehler_einfach(roh: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Interne Bereiche, auch über die selteneren IPv6-Schreibweisen (Verpacken einer IPv4-Adresse).
+    #[test]
+    fn interne_adressen_auch_in_ipv6_sonderbereichen() {
+        for intern in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "169.254.1.1",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "fec0::1",         // Site-Local
+            "::ffff:10.0.0.1", // IPv4-abgebildet
+            "::10.0.0.1",      // IPv4-kompatibel
+            "64:ff9b::a00:1",  // NAT64 -> 10.0.0.1
+            "64:ff9b::7f00:1", // NAT64 -> 127.0.0.1
+            "2002:a00:1::1",   // 6to4 -> 10.0.0.1
+            "2002:7f00:1::1",  // 6to4 -> 127.0.0.1
+        ] {
+            assert!(ist_intern(intern.parse().unwrap()), "{intern} ist intern");
+        }
+        for oeffentlich in [
+            "93.184.216.34",
+            "2606:2800:220:1:248:1893:25c8:1946",
+            "64:ff9b::5db8:d822", // NAT64 -> 93.184.216.34
+            "2002:5db8:d822::1",  // 6to4 -> 93.184.216.34
+        ] {
+            assert!(
+                !ist_intern(oeffentlich.parse().unwrap()),
+                "{oeffentlich} ist öffentlich"
+            );
+        }
+    }
 
     fn eingabe() -> Eingabe {
         Eingabe {

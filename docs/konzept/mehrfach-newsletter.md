@@ -270,7 +270,7 @@ Newsletter, als SQL-Bausteine für Kontakte und Versände), der Gruppenbildschir
 Newsletter-Parameter aller Assistenten-Werkzeuge (`newsletter`: Kennung, Name oder Nummer) und die Empfänger je Newsletter
 bei der Freigabe. Ein Objekt außerhalb des Umfangs gibt „nicht gefunden“ (404), nie „verboten“. Der Matrixtest
 (`tests/rechte.rs`) prüft je Recht × Newsletter × Person über die HTTP-Schnittstelle und scannt den Quelltext: jede
-Abfrage auf `contacts`, `abos` oder `campaigns` trägt einen Newsletter-Filter oder die Markierung `// nl-frei: Grund`.
+Abfrage auf `contacts`, `abos`, `campaigns` oder `deliveries` in einer Datei unter `src/` trägt einen Newsletter-Filter oder die Markierung `// nl-frei: Grund`. Bilder der Gruppenansicht: `docs/abnahme/rechte-je-newsletter.md`.
 **Noch nicht gebaut:** `newsletter.bearbeiten` und `newsletter.verwalten` (kein Verbraucher vor Stufe D), Abos in einem
 zweiten Newsletter anlegen (Stufe C/D).
 

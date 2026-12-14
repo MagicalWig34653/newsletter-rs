@@ -592,6 +592,7 @@ pub async fn importieren(
                 continue;
             }
         }
+        // nl-frei: Import: das Recht für den Ziel-Newsletter ist geprüft, Fremde zählt der Bericht als „fremd“
         let bestand: Option<Bestand> = sqlx::query_as(
             "SELECT id, status, confirmed_at FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
         )
@@ -619,6 +620,7 @@ pub async fn importieren(
         let Some(c) = bestand else {
             *b.neu.entry(ziel.into()).or_default() += 1;
             if opt.ausfuehren {
+                // nl-frei: Import: das Recht für den Ziel-Newsletter ist geprüft, Fremde zählt der Bericht als „fremd“
                 sqlx::query(
                     "INSERT INTO contacts (mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, \
                      confirmed_at, confirm_ip, unsubscribed_at, unsubscribe_token, created_at) \
@@ -670,6 +672,7 @@ pub async fn importieren(
         }
         if nach == STATUS_SUBSCRIBED {
             // Wartend → angemeldet: die Einwilligung stammt aus Mailchimp, also auch der Nachweis.
+            // nl-frei: Import: das Recht für den Ziel-Newsletter ist geprüft, Fremde zählt der Bericht als „fremd“
             sqlx::query(
                 "UPDATE contacts SET status = 'subscribed', source = ?, consent_text_version = ?, signup_at = ?, \
                  signup_ip = ?, confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
@@ -688,6 +691,7 @@ pub async fn importieren(
             .execute(&mut *tx)
             .await?;
         } else {
+            // nl-frei: Import: das Recht für den Ziel-Newsletter ist geprüft, Fremde zählt der Bericht als „fremd“
             sqlx::query(
                 "UPDATE contacts SET status = ?, unsubscribed_at = COALESCE(unsubscribed_at, ?), \
                  confirm_token = NULL, confirm_expires_at = NULL, request_email = NULL, \

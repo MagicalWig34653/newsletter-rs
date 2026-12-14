@@ -188,6 +188,7 @@ async fn schalter_der_installation_kommen_einmal_aus_der_umgebung_und_gelten_dan
         mcp_http: Some(false),
         foto_quellen: Some("https://chat.example.test, https://zweiter.example.test".into()),
         proxys: Some(String::new()),
+        ..Default::default()
     };
     i.setzen(&st, &a, "https://news.example.test", None, jetzt())
         .await

@@ -46,9 +46,16 @@ pub struct Options {
     pub turnstile_url: String,
 }
 
+impl Options {
+    /// Prüft das Ziel eines Mailservers (siehe [`crate::mailserver::ziel_pruefen`]).
+    pub async fn ziel_pruefen(&self, host: &str, port: u32) -> Result<(), StoreError> {
+        crate::mailserver::ziel_pruefen(host, port, self.installation.interne_ziele()).await
+    }
+}
+
 /// Inhaltsrichtlinie: nur eigene Skripte, Stile und Abrufe; keine fremden Quellen.
 pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
-                       connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+                       connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 const MAX_BODY: usize = 16 * 1024;
 const MAX_SOURCE: usize = 64;
@@ -115,6 +122,8 @@ pub(crate) struct App {
     pub(crate) sperren: crate::sperre::Sperren,
     /// Beginn des aktuellen Stundenfensters und Zahl der Anfragen mit möglicher Mail darin.
     mail_window: Mutex<(DateTime<Utc>, u32)>,
+    /// Erledigte Mail-Aktionen der Verwaltung gegen doppelte Klicks (siehe `mailfrage`).
+    pub(crate) mail_klicks: crate::mailfrage::Klicks,
 }
 
 pub(crate) type St = State<Arc<App>>;
@@ -180,6 +189,7 @@ pub fn router(o: Options) -> Router {
         limiter: Mutex::new(HashMap::new()),
         sperren: Default::default(),
         mail_window: Mutex::new((DateTime::<Utc>::MIN_UTC, 0)),
+        mail_klicks: Default::default(),
     });
     // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /abmelden (RFC 8058).
     let api_routes = Router::new()

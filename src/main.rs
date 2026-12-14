@@ -11,13 +11,20 @@ async fn main() {
     // Protokoll nach stderr: stdout gehört den Ausgaben der Unterkommandos (z. B. JSON).
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
+        .with_env_filter(protokollstufe())
         .init();
     if let Err(e) = run().await {
         tracing::error!("Abbruch: {e}");
         std::process::exit(1);
+    }
+}
+
+/// Die Protokollstufe ist fest `info`; nur der E2E-Bau liest `RUST_LOG` (Testhaken, leiseres Protokoll).
+fn protokollstufe() -> tracing_subscriber::EnvFilter {
+    if cfg!(feature = "e2e") {
+        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())
+    } else {
+        "info".into()
     }
 }
 
@@ -208,6 +215,7 @@ async fn run() -> Result<(), Fehler> {
         vec![],
         newsletter::proxy::TrustedProxies::default(),
     );
+    installation.interne_ziele_erlauben(cfg.mailserver_intern);
     if store.schema_aktuell().await? {
         env_uebernehmen(&cfg, &store, &installation).await?;
     } else {
@@ -229,8 +237,10 @@ async fn run() -> Result<(), Fehler> {
         });
     }
     installation.clone().laufend_lesen(store.clone());
-    let mailer: Arc<dyn newsletter::mailer::Mailer> =
-        Arc::new(SmtpMailer::new(cfg.schluessel.clone()));
+    let mailer: Arc<dyn newsletter::mailer::Mailer> = Arc::new(SmtpMailer::new(
+        cfg.schluessel.clone(),
+        installation.clone(),
+    ));
     versand::spawn(
         store.clone(),
         mailer.clone(),
@@ -315,6 +325,7 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         vec![],
         newsletter::proxy::TrustedProxies::default(),
     );
+    installation.interne_ziele_erlauben(cfg.mailserver_intern);
     env_uebernehmen(cfg, &store, &installation).await?;
     let now = chrono::Utc::now();
     match args.first().map(String::as_str) {
@@ -331,7 +342,7 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         }
         Some("test") => {
             let to = args.get(2).ok_or(format!("Adresse fehlt\n{HILFE}"))?;
-            let mailer = SmtpMailer::new(cfg.schluessel.clone());
+            let mailer = SmtpMailer::new(cfg.schluessel.clone(), installation.clone());
             versand::send_test(&store, &mailer, &versand_settings(cfg), id(1)?, to).await?;
             eprintln!("Test-Mail verschickt; der Freigabe-Code steht oben in der Test-Mail.");
         }
@@ -443,11 +454,15 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
         vec![],
         newsletter::proxy::TrustedProxies::default(),
     );
+    installation.interne_ziele_erlauben(cfg.mailserver_intern);
     env_uebernehmen(cfg, &store, &installation).await?;
     let server = mcp_server(
         cfg,
         store,
-        Arc::new(SmtpMailer::new(cfg.schluessel.clone())),
+        Arc::new(SmtpMailer::new(
+            cfg.schluessel.clone(),
+            installation.clone(),
+        )),
         installation,
     )?;
     server

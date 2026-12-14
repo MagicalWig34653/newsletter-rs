@@ -8,6 +8,7 @@
   import Feld from '../Feld.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import Vorschau from '../Vorschau.svelte';
 
   let { id }: { id: string } = $props();
   const neu = $derived(id === 'neu');
@@ -17,7 +18,7 @@
 
   type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; getestet: boolean; mailserver: MsKurz | null };
   type MsKurz = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
-  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[] };
+  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[]; wartet: string | null };
   type Daten = { versand: V; bericht: Bericht; hinweis: string | null; empfaenger_bei_freigabe: number };
 
   let d = $state<Daten | null>(null);
@@ -106,10 +107,13 @@
     if (geaendert) await speichern();
     laeuft = true;
     meldung = null;
-    const r = await anfrage<{ an: string; empfaenger_bei_freigabe: number }>('POST', `versaende/${id}/test`);
+    const r = await anfrage<{ an?: string; doppelt?: boolean }>('POST', `versaende/${id}/test`);
     laeuft = false;
+    if (r.abgebrochen) return;
     if (r.status === 200) {
-      meldung = { art: 'ok', text: `Test-Mail an ${r.daten.an} verschickt. Darin steht der Code für die Freigabe.` };
+      meldung = r.daten.doppelt
+        ? { art: 'ok', text: 'Die Test-Mail ist schon unterwegs. Darin steht der Code für die Freigabe.' }
+        : { art: 'ok', text: `Test-Mail an ${r.daten.an} verschickt. Darin steht der Code für die Freigabe.` };
       await laden();
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
@@ -205,7 +209,7 @@
               <Feld id="code" titel="Code aus der Test-Mail" hinweis={d.versand.getestet ? 'Der Code gilt für den aktuellen Stand des Entwurfs.' : 'Erst nach einer Test-Mail mit dem aktuellen Stand möglich.'}>
                 <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!d.versand.getestet || geaendert} aria-describedby="code-hinweis" />
               </Feld>
-              <Button type="submit" disabled={laeuft || !d.versand.getestet || geaendert || code.trim().length !== 6}>Freigeben und versenden</Button>
+              <Button type="submit" disabled={laeuft || !d.versand.getestet || geaendert || code.trim().length !== 6}>An {zahl(d.empfaenger_bei_freigabe)} Empfänger freigeben und versenden</Button>
             </form>
           {:else}
             <p class="m-0 text-sm text-muted-foreground">Freigeben darf eine Person mit dem Recht „Versand freigeben“.</p>
@@ -213,6 +217,7 @@
         </section>
       {/if}
     </div>
+    <div class="mt-6"><Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} mailserverId={d?.versand.mailserver?.id ?? null} /></div>
   {:else if d}
     {#if d.versand.status !== 'draft'}
       <section class="mb-6 rounded-xl border p-5" aria-labelledby="fortschritt">
@@ -229,6 +234,7 @@
         <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
           <div class="h-full rounded-full bg-brand transition-[width]" style:width="{Math.round(fortschritt * 100)}%"></div>
         </div>
+        {#if d.bericht.wartet}<div class="mt-4"><Meldung art="warnung">Der Versand wartet. {d.bericht.wartet} Danach läuft er von selbst weiter.</Meldung></div>{/if}
         <dl class="m-0 mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
           <div><dt class="text-xs text-muted-foreground">Gesamt</dt><dd class="m-0 text-xl font-semibold">{zahl(d.bericht.total)}</dd></div>
           <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="m-0 text-xl font-semibold">{zahl(d.bericht.sent)}</dd></div>
@@ -249,9 +255,6 @@
         </section>
       {/if}
     {/if}
-    <section class="rounded-xl border p-5" aria-labelledby="inhalt-titel">
-      <h2 id="inhalt-titel" class="text-base">Inhalt</h2>
-      <pre class="m-0 font-sans text-sm whitespace-pre-wrap">{d.versand.text}</pre>
-    </section>
+    <Vorschau id={d.versand.id} betreff={d.versand.betreff} text={d.versand.text} html={d.versand.html ?? ''} mailserverId={d.versand.mailserver?.id ?? null} />
   {/if}
 {/if}

@@ -7,6 +7,7 @@ macro_rules! select_contact {
     ($where:literal) => {
         concat!(
             "SELECT id, mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, confirmed_at, confirm_ip, ",
+            // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung), Spiegel von Stufe B und die Suche nach der Adresse beim Anlegen (`contact_by_email`; die Verwaltung bekommt davon nur die Nummer zurück, die Sicht je Newsletter bauen `kontakt_gate` und `Umfang`)
             "unsubscribed_at, confirm_expires_at, unsubscribe_token FROM contacts WHERE ",
             $where
         )
@@ -186,6 +187,7 @@ impl Store {
         .fetch_one(&self.pool)
         .await?;
         if da > 0 {
+            // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
             let je: Vec<(String, i64)> = sqlx::query_as(
                 "SELECT status, COUNT(*) FROM contacts GROUP BY status ORDER BY status",
             )
@@ -255,6 +257,16 @@ impl Store {
         Ok(())
     }
 
+    /// Ob `signup` für diese Adresse jetzt keine Bestätigungs-Mail mehr schickt, weil der Empfänger sie eben erst
+    /// bekommen hat (Grenze je Empfänger). Ändert nichts; für die Rückfrage vor der Mail.
+    pub async fn bestaetigung_gesperrt(
+        &self,
+        contact_id: u64,
+        now: DateTime<Utc>,
+    ) -> Result<bool, StoreError> {
+        notify_gesperrt(&self.pool, contact_id, "bestaetigen", now).await
+    }
+
     /// Meldet eine Adresse an. Liefert das neue Bestätigungs-Token oder `None`, wenn die Adresse
     /// bereits angemeldet ist (dann ändert sich nichts). Bei einem bekannten Kontakt bleiben Status und
     /// Einwilligungsnachweis bis zur Bestätigung unverändert; die neue Anmeldung wird nur als offene
@@ -269,6 +281,7 @@ impl Store {
         let exp = millis(input.now + confirm_ttl());
         let mut tx = self.pool.begin().await?;
         let key = norm_key(&input.email);
+        // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
         let found: Option<(u64, String, String)> = sqlx::query_as(
             "SELECT id, status, email FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
         )
@@ -282,6 +295,7 @@ impl Store {
         match found {
             Some((_, status, _)) if status == STATUS_SUBSCRIBED => return Ok(None),
             None => {
+                // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
                 sqlx::query(
                     "INSERT INTO contacts (mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, \
                      request_source, request_consent_version, request_at, request_ip, \
@@ -315,6 +329,7 @@ impl Store {
                     return Ok(None);
                 }
                 // wartend, abgemeldet oder bereinigt: nur offene Anfrage mit neuem Bestätigungs-Token
+                // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
                 sqlx::query(
                     "UPDATE contacts SET request_source = ?, request_consent_version = ?, request_at = ?, \
                      request_ip = ?, confirm_token = ?, confirm_expires_at = ?, \
@@ -337,6 +352,45 @@ impl Store {
         Ok(Some((confirm, stored)))
     }
 
+    /// Was `adresse_aendern` mit dieser Adresse täte, ohne etwas zu ändern (für die Rückfrage vor der Mail).
+    pub async fn adresse_fall(&self, id: u64, email: &str) -> Result<AdressFall, StoreError> {
+        // nl-frei: Aufrufer hat `kontakt_gate` bestanden (Rückfrage vor der Mail)
+        let (status, alt, offen): (String, String, Option<String>) = sqlx::query_as(
+            "SELECT status, email, request_email FROM contacts WHERE id = ? AND mandant_id = ?",
+        )
+        .bind(id)
+        .bind(self.mandant)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+        if status != STATUS_SUBSCRIBED && status != STATUS_PENDING {
+            return Ok(AdressFall::Abgelehnt);
+        }
+        let key = norm_key(email);
+        if key == norm_key(&alt) {
+            return Ok(if offen.is_some() {
+                AdressFall::Verwerfen
+            } else {
+                AdressFall::Abgelehnt
+            });
+        }
+        // nl-frei: Personen-Ebene: nur die Zahl, ob die Adresse beim Kunden schon belegt ist (wie `adresse_aendern`)
+        let belegt: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND email_norm = ?",
+        )
+        .bind(self.mandant)
+        .bind(&key)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(if belegt > 0 {
+            AdressFall::Abgelehnt
+        } else if status == STATUS_PENDING {
+            AdressFall::Ersetzen { alt }
+        } else {
+            AdressFall::Wechsel { alt }
+        })
+    }
+
     /// Neue Adresse durch Mitarbeiter, sie braucht die Bestätigung. Bei Angemeldeten bleibt bis dahin die
     /// alte; eine nie bestätigte Adresse wird sofort ersetzt. Anmeldung und Einwilligung bleiben stehen.
     /// Liefert das Bestätigungs-Token oder `None`, wenn mit der bisherigen Adresse ein offener Wechsel
@@ -348,6 +402,7 @@ impl Store {
         now: DateTime<Utc>,
     ) -> Result<Option<String>, StoreError> {
         let mut tx = self.pool.begin().await?;
+        // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
         let (status, alt, offen): (String, String, Option<String>) = sqlx::query_as(
             "SELECT status, email, request_email FROM contacts WHERE id = ? AND mandant_id = ? FOR UPDATE",
         )
@@ -367,6 +422,7 @@ impl Store {
             if offen.is_none() {
                 return abgelehnt("Das ist schon die Adresse dieses Empfängers.");
             }
+            // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
             sqlx::query(
                 "UPDATE contacts SET request_email = NULL, confirm_token = NULL, \
                  confirm_expires_at = NULL WHERE id = ?",
@@ -378,6 +434,7 @@ impl Store {
             tx.commit().await?;
             return Ok(None);
         }
+        // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
         let belegt: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND email_norm = ?",
         )
@@ -429,6 +486,7 @@ impl Store {
         let mut tx = self.pool.begin().await?;
         let id = check_confirm(&mut *tx, token, now, true).await?;
         let (alt, neu): (String, Option<String>) =
+            // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
             sqlx::query_as("SELECT email, request_email FROM contacts WHERE id = ?")
                 .bind(id)
                 .fetch_one(&mut *tx)
@@ -436,6 +494,7 @@ impl Store {
         if let Some(neu) = neu {
             // Adresswechsel: nur die Adresse ändert sich, Anmeldung und Einwilligung bleiben stehen.
             adresse_notieren(&mut tx, id, &alt, &neu, Some(ip), now).await?;
+            // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
             sqlx::query(
                 "UPDATE contacts SET email = ?, request_email = NULL, confirm_token = NULL, \
                  confirm_expires_at = NULL WHERE id = ?",
@@ -451,6 +510,7 @@ impl Store {
             })?;
         } else {
             // Erst jetzt (Postfach nachgewiesen) wird die offene Anmeldung zum Nachweis.
+            // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
             sqlx::query(
                 "UPDATE contacts SET status = 'subscribed', source = COALESCE(request_source, source), \
                  consent_text_version = COALESCE(request_consent_version, consent_text_version), \
@@ -476,6 +536,7 @@ impl Store {
         if token.is_empty() {
             return Err(StoreError::NotFound);
         }
+        // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
         sqlx::query_scalar::<_, u64>("SELECT id FROM contacts WHERE unsubscribe_token = ?")
             .bind(token)
             .fetch_optional(&self.pool)
@@ -495,11 +556,13 @@ impl Store {
         }
         let mut tx = self.pool.begin().await?;
         let id: u64 =
+            // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
             sqlx::query_scalar("SELECT id FROM contacts WHERE unsubscribe_token = ? FOR UPDATE")
                 .bind(token)
                 .fetch_optional(&mut *tx)
                 .await?
                 .ok_or(StoreError::NotFound)?;
+        // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
         sqlx::query(
             "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
              status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, \
@@ -560,6 +623,16 @@ impl Store {
     }
 }
 
+/// Was eine neue Adresse für einen Empfänger bedeutet: nichts zu fragen (`Verwerfen`, `Abgelehnt`: es geht keine
+/// Mail raus), die nie bestätigte Adresse wird sofort ersetzt, oder die alte gilt bis zur Bestätigung weiter.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AdressFall {
+    Verwerfen,
+    Abgelehnt,
+    Ersetzen { alt: String },
+    Wechsel { alt: String },
+}
+
 async fn adresse_notieren(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     contact_id: u64,
@@ -596,8 +669,9 @@ pub(crate) fn millis(t: DateTime<Utc>) -> NaiveDateTime {
 /// Grenze je Empfänger und Mailart: höchstens eine Mail je [`notify_gap`] und [`NOTIFY_PER_DAY`] in
 /// 24 Stunden. Liefert `true` und vermerkt die Mail, wenn sie raus darf. Erwartet die Zeile des Kontakts
 /// gesperrt (`FOR UPDATE`), damit gleichzeitige Anfragen nacheinander zählen.
-async fn notify(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+/// Ob für diesen Empfänger gerade keine Mail dieser Art mehr rausgehen darf (Mindestabstand oder Tageshöchstzahl).
+async fn notify_gesperrt<'e, E: sqlx::MySqlExecutor<'e>>(
+    ex: E,
     contact_id: u64,
     kind: &str,
     now: DateTime<Utc>,
@@ -608,15 +682,25 @@ async fn notify(
     .bind(contact_id)
     .bind(kind)
     .bind(millis(now - Duration::days(1)))
-    .fetch_one(&mut **tx)
+    .fetch_one(ex)
     .await?;
-    if n >= NOTIFY_PER_DAY || last.is_some_and(|l| millis(now) - l < notify_gap()) {
+    Ok(n >= NOTIFY_PER_DAY || last.is_some_and(|l| millis(now) - l < notify_gap()))
+}
+
+async fn notify(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    contact_id: u64,
+    kind: &str,
+    now: DateTime<Utc>,
+) -> Result<bool, StoreError> {
+    if notify_gesperrt(&mut **tx, contact_id, kind, now).await? {
         return Ok(false);
     }
     sqlx::query("DELETE FROM notify_log WHERE sent_at < ? LIMIT 100")
         .bind(millis(now - Duration::days(2)))
         .execute(&mut **tx)
         .await?;
+    // nl-frei: Personen-Ebene: öffentliche Wege (Anmeldung, Bestätigung, Abmeldung) und Spiegel von Stufe B, keine Sicht der Verwaltung
     sqlx::query("INSERT INTO notify_log (contact_id, kind, sent_at) VALUES (?, ?, ?)")
         .bind(contact_id)
         .bind(kind)
