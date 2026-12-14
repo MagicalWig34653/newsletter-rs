@@ -43,7 +43,7 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !d}
-  <Laden />
+  <Laden form="kacheln" />
 {:else}
   {#if d.warnungen.length}
     <section class="mb-6 flex flex-col gap-2" aria-label="Warnungen">

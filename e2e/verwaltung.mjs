@@ -561,6 +561,7 @@ abbruchErwartet = false;
 vorschauKaputt = false;
 await vorschau.getByRole('button', { name: 'Erneut versuchen' }).click();
 await vorschau.getByText('Vorschau wird geladen …').waitFor();
+await vorschau.locator('[data-testid="platzhalter"][data-form="vorschau"]').waitFor();
 await inhalt.getByText('Nur ein Absatz').waitFor();
 assert.equal(await vorschau.getByRole('alert').count(), 0, 'Fehlermeldung bleibt nach dem Wiederholen');
 await p.unroute('**/verwaltung/api/versaende/vorschau', vorschauWeg);
@@ -612,6 +613,132 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
 await mail(annaDoch, betreff);
 await p.getByRole('button', { name: /Anhalten|Fortsetzen/ }).or(p.getByText('fertig verschickt')).first().waitFor();
 await ohneKontaktLinks(p);
+
+// ---------------------------------------------------------------- Laden: Platzhalter in Form des Inhalts (Karte 23B1B90B)
+{
+  const platz = p.getByTestId('platzhalter');
+  // Antworten auf `adresse` zurückhalten, `fn` sieht den Ladezustand, danach läuft die Anfrage weiter.
+  const haengt = async (adresse, fn) => {
+    let frei;
+    const tor = new Promise((ok) => (frei = ok));
+    const halten = async (r) => {
+      await tor;
+      // Nach `unroute` hat Playwright die Anfrage womöglich schon selbst weitergereicht.
+      await r.continue().catch(() => {});
+    };
+    await p.route(adresse, halten);
+    try {
+      await fn();
+    } finally {
+      frei();
+      await p.unroute(adresse, halten);
+    }
+  };
+  const api = (pfad) => new RegExp(`/verwaltung/api/${pfad}(\\?|$)`);
+  // Der Text zum Laden bleibt für Vorlesegeräte, ist aber nicht zu sehen.
+  const nurVorgelesen = async (text, wo) => {
+    const t = p.getByRole('status').filter({ hasText: text });
+    assert.ok((await t.count()) >= 1, `${wo}: kein Text für Vorlesegeräte`);
+    for (const k of await t.all()) assert.ok((await k.boundingBox()).width <= 1, `${wo}: Ladetext ist zu sehen`);
+  };
+
+  const versandNr = await (async () => {
+    await p.goto(`${BASE}/verwaltung/versaende`);
+    return (await p.locator('main a[href*="/versaende/"]:not([href$="/neu"])').first().getAttribute('href')).split('/').pop();
+  })();
+  await p.goto(`${BASE}/verwaltung/empfaenger`);
+  const kontaktNr = (await p.locator('main a[href*="/empfaenger/"]').first().getAttribute('href')).split('/').pop();
+
+  for (const [pfad, daten, titel, form] of [
+    ['', 'uebersicht', 'Übersicht', 'kacheln'],
+    ['/empfaenger', 'empfaenger', 'Empfänger', 'tabelle'],
+    [`/empfaenger/${kontaktNr}`, `empfaenger/${kontaktNr}`, 'Empfänger', 'formular'],
+    ['/versaende', 'versaende', 'Versände', 'liste'],
+    [`/versaende/${versandNr}`, `versaende/${versandNr}`, 'Versand', 'formular'],
+    ['/personen', 'benutzer', 'Personen & Rechte', 'liste'],
+    ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
+    ['/personen/protokoll', 'protokoll', 'Personen & Rechte', 'liste'],
+    ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
+    ['/kunden', 'mandanten', 'Kunden', 'liste'],
+    ['/server', 'installation', 'Server', 'formular'],
+    ['/einstellungen', 'einstellungen', 'Einstellungen', 'formular'],
+    ['/konto', 'konto/passkeys', 'Mein Konto', 'liste'],
+    ['/konto', 'konto/sitzungen', 'Mein Konto', 'liste'],
+  ]) {
+    const wo = `Laden ${pfad || '/'} (${daten})`;
+    await haengt(api(daten), async () => {
+      await p.goto(`${BASE}/verwaltung${pfad}`);
+      await platz.first().waitFor();
+      assert.equal(await platz.first().getAttribute('data-form'), form, `${wo}: falsche Form`);
+      assert.ok(await p.locator('h1').filter({ hasText: titel }).first().isVisible(), `${wo}: Überschrift fehlt`);
+      assert.ok(await p.getByRole('navigation', { name: 'Hauptnavigation' }).isVisible(), `${wo}: Navigation fehlt`);
+      await nurVorgelesen(/wird geladen/i, wo);
+    });
+    await platz.first().waitFor({ state: 'detached' });
+  }
+
+  // Sitzung und die Seiten hinter Links: auch dort die Form statt nur Text.
+  for (const [pfad, daten, form, text] of [
+    ['', 'sitzung', 'liste', /wird geladen/i],
+    ['/einrichten?token=gibtsnicht', 'einrichten', 'formular', /wird geprüft/],
+    ['/adresse?token=gibtsnicht', 'adresse', 'formular', /wird geprüft/],
+  ]) {
+    await haengt(api(daten), async () => {
+      await p.goto(`${BASE}/verwaltung${pfad}`);
+      await platz.first().waitFor();
+      assert.equal(await platz.first().getAttribute('data-form'), form, `${daten}: falsche Form`);
+      await nurVorgelesen(text, daten);
+    });
+    await platz.first().waitFor({ state: 'detached' });
+  }
+
+  // Erst nach ca. 200 ms; bei „Bewegung reduzieren“ steht der Platzhalter still.
+  await p.goto(`${BASE}/verwaltung/versaende`);
+  await h1(p, 'Versände');
+  await haengt(api('uebersicht'), async () => {
+    await p.evaluate(() => {
+      window.__start = performance.now();
+      new MutationObserver((_, o) => {
+        if (!document.querySelector('[data-testid="platzhalter"]')) return;
+        window.__nach = performance.now() - window.__start;
+        o.disconnect();
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await nav(p, 'Übersicht');
+    await platz.first().waitFor();
+    const nach = await p.evaluate(() => window.__nach);
+    assert.ok(nach >= 190, `Platzhalter schon nach ${nach} ms`);
+    const balken = p.locator('[data-slot="skeleton"]').first();
+    const bewegung = () => balken.evaluate((e) => getComputedStyle(e).animationName);
+    assert.notEqual(await bewegung(), 'none', 'Platzhalter ohne Bewegung');
+    await p.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await bewegung(), 'none', 'Bewegung trotz „Bewegung reduzieren“');
+    await p.emulateMedia({ reducedMotion: null });
+  });
+  await platz.first().waitFor({ state: 'detached' });
+
+  // Beim Aktualisieren bleibt der alte Inhalt stehen.
+  await p.goto(`${BASE}/verwaltung/empfaenger`);
+  const zeile = p.locator('main tbody tr').first();
+  await zeile.waitFor();
+  await haengt(api('empfaenger'), async () => {
+    await p.getByLabel('Status').selectOption('angemeldet');
+    await warte(600);
+    assert.ok(await zeile.isVisible(), 'alter Inhalt verschwindet beim Aktualisieren');
+    assert.equal(await platz.count(), 0, 'Platzhalter ersetzt den alten Inhalt');
+  });
+
+  // Ladefehler: Meldung statt endlosem Platzhalter.
+  abbruchErwartet = true;
+  const weg = (r) => r.abort();
+  await p.route(api('uebersicht'), weg);
+  await p.goto(`${BASE}/verwaltung`);
+  await p.getByRole('alert').waitFor();
+  await warte(400);
+  assert.equal(await platz.count(), 0, 'Platzhalter trotz Ladefehler');
+  await p.unroute(api('uebersicht'), weg);
+  abbruchErwartet = false;
+}
 
 // ---------------------------------------------------------------- Benutzer einladen, Rechte, Sperren
 await nav(p, 'Personen & Rechte');

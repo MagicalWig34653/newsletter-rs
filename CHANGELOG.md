@@ -6,6 +6,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Beim Laden zeigt die Verwaltung Platzhalter in der Form des Inhalts (Liste, Tabelle, Formular, Kacheln, Vorschau)
+  statt „Wird geladen …“; Überschrift und Navigation stehen sofort. Bei „Bewegung reduzieren“ ohne Animation.
 - Vor jeder Mail, die eine Aktion in der Verwaltung auslöst (Einladung, Link schicken, Adresse ändern, Empfänger
   hinzufügen, Test-Mails), erscheint eine Rückfrage mit Empfänger, Betreff, Absender und Gültigkeit des Links. Erst nach
   „Ja“ wird etwas angelegt oder verschickt; ein Doppelklick schickt nur eine Mail. Die Freigabe eines Versands nennt

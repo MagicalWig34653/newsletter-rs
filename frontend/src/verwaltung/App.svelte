@@ -39,7 +39,7 @@
 {:else if teil === '/adresse'}
   <Adresse />
 {:else if !app.geladen}
-  <main class="grid min-h-screen place-items-center"><Laden /></main>
+  <main class="mx-auto min-h-screen w-full max-w-3xl p-4 sm:p-8"><Laden /></main>
 {:else if !app.sitzung}
   <Anmelden />
 {:else}

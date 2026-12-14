@@ -129,7 +129,7 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !d}
-  <Laden />
+  <Laden form="tabelle" />
 {:else}
   <p class="text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} {d.gesamt === 1 ? 'Empfänger' : 'Empfänger'}</p>
   {#if d.empfaenger.length === 0}

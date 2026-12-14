@@ -71,7 +71,7 @@
     <Meldung>{fehler} Ihre Eingaben sind nicht verloren.</Meldung>
     <div><Button type="button" variant="outline" onclick={() => void laden()}>Erneut versuchen</Button></div>
   {:else if !v}
-    <Laden text="Vorschau wird geladen …" />
+    <Laden form="vorschau" text="Vorschau wird geladen …" />
   {:else}
     <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
       <dt class="text-muted-foreground">Von</dt>

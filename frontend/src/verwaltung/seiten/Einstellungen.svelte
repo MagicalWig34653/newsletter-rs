@@ -78,7 +78,7 @@
 {#if fehler}
   <Meldung>{fehler}</Meldung>
 {:else if !d}
-  <Laden />
+  <Laden form="formular" />
 {:else}
   <div class="grid gap-4 lg:grid-cols-2">
     <section class="rounded-xl border p-5" aria-labelledby="absender">

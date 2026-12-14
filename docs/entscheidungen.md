@@ -720,3 +720,13 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Platz, nach 200 Plätzen bekamen alle ein 429. Der Mailserver gehört zum Schlüssel, weil Absender und Fußzeile von
   ihm kommen. „Handy“ ist höchstens 390 Pixel breit und passt sich dem Fenster an, „Rechner“ bleibt 720 Pixel breit
   und lässt sich seitlich wischen, damit die Wahl auf dem Handy etwas ändert.
+
+## 2026-12-14 – Laden mit Platzhaltern in Form des Inhalts (Karte 23B1B90B)
+
+- **Entscheidung:** Eine Komponente (`Laden.svelte`) mit den Formen `liste`, `tabelle`, `formular`, `kacheln`,
+  `vorschau` auf dem `Skeleton`-Baustein von shadcn-svelte. Sichtbar erst nach 200 ms, bei „Bewegung reduzieren“
+  ohne Animation; der Text „Wird geladen …“ bleibt nur für Vorlesegeräte.
+- **Grund:** Lino 14.12.: kein bloßer Ladetext. Wenige Formen an einer Stelle statt eines Nachbaus je Seite.
+- **Entscheidung:** Bis die Sitzung da ist, zeigt die Verwaltung nur den Platzhalter, noch ohne Navigation und
+  Überschrift. Grund: Vorher steht nicht fest, ob jemand angemeldet ist und welche Bereiche die Person sehen darf.
+- **Offen:** Die öffentlichen Anmeldeseiten (`App.svelte`, „Einen Moment bitte …“) blieben auf Anweisung unberührt.
