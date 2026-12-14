@@ -36,8 +36,8 @@
   });
 
   const kachel = 'rounded-xl border bg-card p-4 sm:p-5';
-  // Mit und ohne Versand gleich hoch (so hoch wie die gefüllte Karte), damit die Zeile darunter nicht springt.
-  const versandHoehe = 'min-h-[10.7rem] sm:min-h-[7.4rem]';
+  // Mit und ohne Versand gleich hoch (mindestens so hoch wie die gefüllte Karte, auch mit den breiteren Schriften der CI), damit die Zeile darunter nicht springt.
+  const versandHoehe = 'min-h-[12.5rem] sm:min-h-[7.4rem]';
   // Beispielwerte für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text.
   const BEISPIEL: Daten = {
     angemeldet: 1234,
