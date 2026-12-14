@@ -56,6 +56,7 @@ SEITEN="anmelden anmelden-fehlgeschlagen anmelden-gesperrt bestaetigen bestaetig
   assistent-verbinden assistent-abgebrochen link-adresse-fehlt link-angefordert einrichten-erfolg konto-einzeln
   adresspflege-uebersicht nicht-freigegeben adresse-dialog adresse-fehler adresse-wartet adresse-abgelaufen
   adresse-bestaetigt adresse-bereinigt adresse-unbestaetigt adresse-protokoll
+  gruppen-newsletter-alle gruppen-newsletter-auswahl gruppen-newsletter-fehler gruppen-newsletter-gespeichert
   mail-rueckfrage-einladung mail-rueckfrage-einladung-konto mail-rueckfrage-einladung-schon-da mail-rueckfrage-link
   mail-rueckfrage-testmail mail-rueckfrage-anmeldeadresse mail-rueckfrage-empfaenger-neu mail-rueckfrage-empfaenger-offen mail-rueckfrage-empfaenger-abgemeldet mail-rueckfrage-empfaenger-bereinigt mail-rueckfrage-empfaenger-sperrfrist
   mail-rueckfrage-adresse-wechsel mail-rueckfrage-adresse-ersetzen mail-rueckfrage-mailserver
