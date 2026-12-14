@@ -99,7 +99,7 @@ angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `
   3. Der Link gilt 60 Minuten (entschieden für den Passwort-Link; seit der Umstellung auf Passkeys, Karte
      37B8D811, gilt das für den Link vom Server und den Link für einen neuen Passkey).
 - **Sitzung:** Cookie `nl_verwaltung` (`HttpOnly`, `SameSite=Strict`, `Secure` bei https, Pfad
-  `/verwaltung`), nur der Hash liegt in der Datenbank; Ende nach 30 min ohne Nutzung, spätestens nach 12 h.
+  `/verwaltung`), nur der Hash liegt in der Datenbank; Ende nach 8 h ohne Nutzung, spätestens nach 24 h; das Cookie hat dieselbe Höchstdauer (Max-Age), die Anmeldung übersteht also das Schließen des Browsers.
 - **CSRF:** Jede ändernde Anfrage ist JSON, kommt vom eigenen Ursprung und trägt das Sitzungs-Token
   `X-CSRF-Token`; sonst `403` ohne Änderung.
 - **Anmeldung:** nur Passkey (WebAuthn, auffindbare Schlüssel, Benutzerprüfung Pflicht), gleiche Antwort für

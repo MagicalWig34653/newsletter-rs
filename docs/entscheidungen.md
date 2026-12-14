@@ -638,6 +638,27 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Wartet eine Sendung erneut, setzt der nächste Versuch ihn wieder.
 - **Grund:** Sonst meldeten Versandseite und Übersicht bis zur letzten Mail „Der Versand wartet …“, obwohl er längst lief.
 
+## 2026-12-13 – Anmeldung in der Verwaltung hält länger (Karte A76DB4DA)
+
+- **Entscheidung:** Eine Sitzung endet nach 8 Stunden ohne Nutzung (vorher 30 Minuten), spätestens nach 24 Stunden
+  (vorher 12), auch bei ständiger Nutzung. Das Cookie bekommt `Max-Age` in Höhe der Höchstdauer (86400 s) statt eines
+  reinen Sitzungs-Cookies; so übersteht die Anmeldung das Schließen des Browsers und der PWA auf dem iPhone.
+  `HttpOnly`, `SameSite=Strict`, `Secure` (bei https) und der Pfad bleiben.
+- **Grund:** Lino (13.12.): Sitzungen in der PWA sollen mindestens 8 Stunden halten. Die Höchstdauer verhindert, dass
+  ein einmal gestohlenes Cookie dauerhaft gilt; das Cookie läuft nicht länger als die Sitzung auf dem Server.
+- **Bleibt:** erneute Bestätigung per Passkey bei heiklen Änderungen (5 Minuten), Sitzungsliste mit „Abmelden“, Sperren
+  und Einrichtungslink beenden alle Sitzungen sofort (die Sitzung wird bei jeder Anfrage gegen den Benutzer geprüft),
+  OAuth-Zugänge für Assistenten unverändert.
+- **Aufräumen:** Beim Anmelden werden auch Sitzungen gelöscht, die nur im Leerlauf abgelaufen sind (sonst blieben sie bis
+  zu 24 Stunden in der Tabelle); die Sitzungsliste im Konto zeigt nur Sitzungen, die noch nicht im Leerlauf abgelaufen
+  sind.
+- **Sicherheitsrückblick:** Ein gestohlenes Cookie ist jetzt bis zu 24 Stunden brauchbar statt 12, nach 8 Stunden Pause
+  nicht mehr. Dagegen stehen: Cookie nicht per Skript lesbar, nur über https gesendet, nie an andere Seiten
+  (`SameSite=Strict`), Token mit 256 Bit Zufall und nur als Hash gespeichert, neues Token je Anmeldung (keine
+  Sitzungsfixierung), Passkey-Bestätigung vor Änderungen an Zugängen und Adressen, Sperre wirkt sofort. Offene Grenze:
+  Die Sitzung ist nicht an das Gerät oder die Adresse gebunden; wer das Cookie hat, ist angemeldet, bis die Person die
+  Sitzung im Konto beendet.
+
 ## 2026-12-13 – Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07)
 
 - **Entscheidung:** Jede Aktion der Verwaltung, die eine Mail auslöst, fragt zuerst. Der Server prüft nach der
