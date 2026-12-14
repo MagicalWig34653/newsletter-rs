@@ -70,6 +70,7 @@ for teil in Port Datenbank Benutzer; do warte "2 von 3) · $teil"; taste Enter; 
 warte "2 von 3) · Secret"; schuss swarm-03b-datenbank-secret "deploy/swarm/setup.sh"; taste Enter
 warte "2 von 3) · Passwort"; schuss swarm-04-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
 warte "3 von 3"; schuss swarm-05-verwalter "deploy/swarm/setup.sh"; tippe chef@example.test; taste Enter
+warte "Noch ist nichts angelegt"; schuss swarm-05a-uebersicht "deploy/swarm/setup.sh"; taste Enter
 warte "Erreichbarkeit" 20; schuss swarm-05b-pruefung "deploy/swarm/setup.sh"; taste Enter
 warte "Anlegen" 60; schuss swarm-06-bestaetigung "deploy/swarm/setup.sh"; taste Enter
 warte "Den Port von außen sperren" 600
@@ -88,6 +89,7 @@ echo "== Anmeldung (Passkey) und Test-Mail über den Swarm (Browser-E2E)"
 # Den Mailserver trägt sonst die Verwaltung unter „Mailserver“ ein; hier direkt in der Datenbank (Mailpit ohne Anmeldung).
 docker exec "$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)" \
   mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) VALUES ('Testmailserver', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1); INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
+DB_CONTAINER="$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)" DB_NAME=newsletter DB_ROOT_PW=nur-smoke-root \
 E2E_OHNE_MCP=1 E2E_ZIELE_GESPERRT=1 BASE="$PUB" MAILPIT_API="$MAILPIT" VERWALTER_LINK="$LINK" node "$ROOT/e2e/verwaltung.mjs" >"$TMP/e2e.log" 2>&1 ||
   { cat "$TMP/e2e.log"; exit 1; }
 { echo "Browser-E2E gegen den echten Wegwerf-Swarm ($PUB, Docker $(docker version --format '{{.Server.Version}}')): Passkey einrichten, anmelden, Test-Mail an chef@example.test, Freigabe mit Code"; tail -3 "$TMP/e2e.log"; } > "$OUT/swarm-e2e-anmeldung-testmail.txt"

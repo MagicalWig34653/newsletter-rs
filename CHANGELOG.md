@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- `setup.sh` zeigt im Dialog vor dem Anlegen eine Übersicht aller Angaben; jeder Eintrag lässt sich dort ändern,
+  „Abbrechen“ legt nichts an. Eine vertippte E-Mail-Adresse oder ein leeres Passwort wird neu erfragt, statt die
+  Einrichtung abzubrechen.
 - Vor jeder Mail, die eine Aktion in der Verwaltung auslöst (Einladung, Link schicken, Adresse ändern, Empfänger
   hinzufügen, Test-Mails), erscheint eine Rückfrage mit Empfänger, Betreff, Absender und Gültigkeit des Links. Erst nach
   „Ja“ wird etwas angelegt oder verschickt; ein Doppelklick schickt nur eine Mail. Die Freigabe eines Versands nennt

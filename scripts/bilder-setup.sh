@@ -55,6 +55,7 @@ taste 'deploy/compose/setup.sh --tag sha-aaaaaaa' Enter
 warte "Zwei kurze Fragen"; schuss compose-01-willkommen "deploy/compose/setup.sh"; taste Enter
 warte "1 von 2"; schuss compose-02-adresse "deploy/compose/setup.sh"; tippe "http://localhost:$PORT"; taste Enter
 warte "2 von 2"; schuss compose-03-verwalter "deploy/compose/setup.sh"; tippe chef@example.test; taste Enter
+warte "Noch ist nichts angelegt"; schuss compose-03b-uebersicht "deploy/compose/setup.sh"; taste Enter
 warte "Anlegen"; schuss compose-04-bestaetigung "deploy/compose/setup.sh"; taste Enter
 warte "Prüfen:" 300
 sleep 2
@@ -75,6 +76,10 @@ docker compose -p "$PROJEKT" --env-file "$P/.env" -f "$P/deploy/compose/compose.
   sh -c 'mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE" -e "$1"' sh \
   "INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) VALUES ('Testmailserver', 'mailpit', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1); INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
 playwright_bereit
+# Der E2E lässt Sitzungen in der Datenbank altern: Container, Name und Root-Passwort der frischen Installation.
+db() { docker compose -p "$PROJEKT" --env-file "$P/.env" -f "$P/deploy/compose/compose.yaml" "$@"; }
+DB_CONTAINER="$(db ps -q db)" DB_NAME="$(db exec -T db printenv MARIADB_DATABASE)" \
+DB_ROOT_PW="$(sed -n 's/^MARIADB_ROOT_PASSWORD=//p' "$P/.env")" \
 E2E_OHNE_MCP=1 E2E_ZIELE_GESPERRT=1 BASE="http://localhost:$PORT" MAILPIT_API="http://localhost:$UI_PORT" VERWALTER_LINK="$LINK" node "$ROOT/e2e/verwaltung.mjs" >"$TMP/e2e.log" 2>&1 ||
   { cat "$TMP/e2e.log"; exit 1; }
 echo "Browser-E2E gegen die frische Instanz: grün"

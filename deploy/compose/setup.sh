@@ -72,6 +72,7 @@ fi
 einr_adresse
 einr_flags_pruefen
 einr_verwalter
+[ "$YES" = 1 ] || einr_uebersicht Adresse Zugang
 zufall() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
 
 # ---------------------------------------------------------------- .env aus der Vorlage bauen und prüfen

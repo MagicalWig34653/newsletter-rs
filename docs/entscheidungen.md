@@ -702,3 +702,15 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   Platz, nach 200 Plätzen bekamen alle ein 429. Der Mailserver gehört zum Schlüssel, weil Absender und Fußzeile von
   ihm kommen. „Handy“ ist höchstens 390 Pixel breit und passt sich dem Fenster an, „Rechner“ bleibt 720 Pixel breit
   und lässt sich seitlich wischen, damit die Wahl auf dem Handy etwas ändert.
+
+## 2026-12-14 – Übersicht vor dem Anlegen in `setup.sh` (Karte EF49591A)
+
+- **Entscheidung:** Die whiptail-Oberfläche aus Karte 1EC18CA9 (`deploy/swarm/lib.sh`) bleibt. Ergänzt ist das, was
+  gegenüber dem Setup-Menü des Formular-Backends fehlte: nach den zwei bzw. drei Fragen eine Übersicht, in der sich
+  jede Angabe ändern lässt, bevor etwas angelegt wird. Keine neuen Fragen. Nur im Dialog; im Zeilenmodus und mit
+  `--yes` bleibt der Ablauf gleich.
+- **Entscheidung:** Ungültige E-Mail-Adresse und leeres Passwort werden im interaktiven Lauf neu erfragt; aus einer
+  Option (`--admin-email`) brechen sie weiter ab.
+- **Entscheidung:** Website-Schlüssel und Turnstile-Geheimnis werden nicht abgefragt: sie gehören in die Verwaltung
+  (Einträge vom 6.12. und 11.12.); die Datei-Optionen bleiben für Läufe ohne Dialog.
+- **Grund:** Die Zusammenfassung stand bisher nur als Text hinter dem Dialog „Anlegen?“, ein Tippfehler hieß: von vorn.

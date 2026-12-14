@@ -134,8 +134,10 @@ db_ok() { # VAR WERT
     DB_SECRET) validate_text "$2" secretname ;;
   esac
 }
+declare -A DB_FRAGE=()
 db_angabe() { # VAR OPTION VORGABE Teil Frage
   local v="${!1}"
+  DB_FRAGE[$1]="$5" # die Übersicht fragt beim Ändern mit demselben Wortlaut
   if [ -z "$v" ]; then
     if [ "$YES" = 0 ]; then
       while :; do
@@ -155,10 +157,13 @@ db_angabe DB_NAME --db-name newsletter Datenbank "Name der Datenbank"
 db_angabe DB_USER --db-user newsletter Benutzer "Datenbank-Benutzer"
 db_angabe DB_SECRET --db-password-secret "${STACK_NAME}_db_password" Secret "Name des Swarm-Secrets für das DB-Passwort"
 DB_DA=0 DB_PW=""
-if docker secret inspect "$DB_SECRET" >/dev/null 2>&1; then
+db_secret_stand() { # DB_DA: gibt es das Secret schon? Dann bleibt es (wie Todolino).
+  DB_DA=0
+  docker secret inspect "$DB_SECRET" >/dev/null 2>&1 || return 0
   DB_DA=1
   echo "    Secret $DB_SECRET (Datenbank-Passwort) existiert bereits und bleibt unverändert."
-fi
+}
+db_secret_stand
 if [ -n "$DB_PW_FILE" ]; then # bei vorhandenem Secret nur für die Prüfung: ein Secret ist nicht lesbar
   [ -r "$DB_PW_FILE" ] || fail "Passwortdatei $DB_PW_FILE nicht lesbar"
   DB_PW="$(tr -d '\r' < "$DB_PW_FILE")"
@@ -169,6 +174,43 @@ elif [ "$DB_DA" = 0 ]; then
 fi
 einr_flags_pruefen
 einr_verwalter
+# Übersicht im Dialog: die Datenbankfelder
+declare -A DB_FELD=([Server]=DB_HOST [Port]=DB_PORT [Datenbank]=DB_NAME [Benutzer]=DB_USER [Secret]=DB_SECRET)
+db_anzeige() { # FELD
+  if [ "$1" != Passwort ]; then local v="${DB_FELD[$1]}"; printf '%s' "${!v}"
+  elif [ "$DB_DA" = 1 ]; then printf 'vorhandenes Secret bleibt'
+  elif [ -n "$DB_PW_FILE" ]; then printf 'aus Datei'
+  elif [ -n "$DB_PW" ]; then printf 'gesetzt'
+  else printf 'fehlt'; fi
+}
+db_passwort_aendern() { # Abbrechen behält den bisherigen Stand
+  if [ "$DB_DA" = 1 ]; then ui_msg "Passwort" "Das Secret $DB_SECRET gibt es schon; es bleibt unverändert."; return 0; fi
+  while ui_password "Übersicht · Passwort" "Passwort des DB-Benutzers $DB_USER"; do
+    if [ -n "$UI_OUT" ]; then DB_PW="$UI_OUT" DB_PW_FILE=""; return 0; fi
+    ui_msg "Pflichtangabe" "Das Passwort darf nicht leer sein."
+  done
+}
+db_aendern() { # FELD
+  [ "$1" != Passwort ] || { db_passwort_aendern; return 0; }
+  local var="${DB_FELD[$1]}"
+  while ui_input "Übersicht · $1" "${DB_FRAGE[$var]}" "${!var}"; do
+    if ! db_ok "$var" "$UI_OUT"; then ui_msg "Ungültige Eingabe" "$V_ERR"; continue; fi
+    printf -v "$var" '%s' "$UI_OUT"
+    if [ "$var" = DB_SECRET ]; then
+      db_secret_stand >/dev/null
+      if [ "$DB_DA" = 1 ]; then [ -n "$DB_PW_FILE" ] || DB_PW="" # ein getipptes Passwort gehört nicht zu diesem Secret
+      elif [ -z "$DB_PW" ]; then db_passwort_aendern; fi
+    fi
+    return 0
+  done
+}
+if [ "$YES" = 0 ]; then
+  while :; do
+    einr_uebersicht Adresse Server Port Datenbank Benutzer Secret Passwort Zugang
+    [ "$DB_DA" = 1 ] || [ -n "$DB_PW" ] || { ui_msg "Pflichtangabe" "Das Passwort des DB-Benutzers fehlt."; continue; }
+    break
+  done
+fi
 # Website-Anbindung (PHP-Bibliothek): Schlüssel und Turnstile-Geheimnis nur zusammen; ohne beide aus.
 [ -n "$TS_FILE" ] || [ -z "$WEB_KEY_FILE" ] || fail "--website-key-file braucht auch --turnstile-secret-file (Turnstile der Website)"
 [ -n "$WEB_KEY_FILE" ] || [ -z "$TS_FILE" ] || fail "--turnstile-secret-file braucht auch --website-key-file"
