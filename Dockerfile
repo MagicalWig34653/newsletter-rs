@@ -14,6 +14,8 @@ RUN npm run build
 FROM --platform=$BUILDPLATFORM rust:1-bookworm AS build
 ARG TARGETPLATFORM
 ARG BUILDPLATFORM
+# Commit des Builds (CI: github.sha); `newsletter --version` nennt ihn.
+ARG REVISION=lokal
 ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc \
     CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
     CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc \
@@ -36,13 +38,21 @@ COPY migrations ./migrations
 COPY --from=frontend /src/frontend/dist ./frontend/dist
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    t=$(cat /rust-target) && cargo build --release --locked --target "$t" && \
+    t=$(cat /rust-target) && NEWSLETTER_REVISION="$REVISION" cargo build --release --locked --target "$t" && \
     cp "target/$t/release/newsletter" /newsletter
 
 # 3) Schlankes Laufzeit-Abbild ohne Root
 FROM gcr.io/distroless/cc-debian12:nonroot
+ARG REVISION=lokal
+LABEL org.opencontainers.image.source="https://github.com/MagicalWig34653/newsletter-rs" \
+      org.opencontainers.image.revision="$REVISION"
 COPY --from=build /newsletter /usr/local/bin/newsletter
+# Änderungsliste: deploy/swarm/update.sh zeigt sie vor jedem Update.
+COPY CHANGELOG.md /usr/share/newsletter/CHANGELOG.md
 ENV NEWSLETTER_LISTEN=0.0.0.0:8080
 EXPOSE 8080
+# Das Abbild hat weder Shell noch curl; das Programm prüft /ready selbst.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+  CMD ["/usr/local/bin/newsletter", "healthcheck"]
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/local/bin/newsletter"]

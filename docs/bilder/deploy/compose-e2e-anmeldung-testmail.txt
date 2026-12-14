@@ -1,0 +1,2 @@
+Browser-E2E gegen die frische Compose-Installation (http://localhost:18080): Passkey einrichten, anmelden, Test-Mail an chef@example.test, Freigabe mit Code
+Verwaltung im Browser: grün.

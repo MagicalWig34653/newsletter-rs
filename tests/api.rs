@@ -7,6 +7,7 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::config::Texts;
+use newsletter::installation::Installation;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::proxy::TrustedProxies;
 use newsletter::store::{self, Store};
@@ -22,11 +23,19 @@ const PUBLIC: &str = "http://news.example.test";
 struct MemMailer {
     sent: Mutex<Vec<Mail>>,
     fail: Mutex<bool>,
+    /// Antwortzeit des Mailservers in Millisekunden.
+    delay_ms: Mutex<u64>,
 }
 
 #[async_trait::async_trait]
 impl Mailer for MemMailer {
-    async fn send(&self, mail: Mail) -> Result<(), SendError> {
+    async fn send(
+        &self,
+        _ms: &newsletter::mailserver::Mailserver,
+        mail: Mail,
+    ) -> Result<(), SendError> {
+        let delay = *self.delay_ms.lock().unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
         if *self.fail.lock().unwrap() {
             return Err(SendError::Temporary("SMTP weg".into()));
         }
@@ -60,23 +69,94 @@ async fn env_with(proxies: &str, signup_limit: u32) -> Env {
 }
 
 async fn env_texts(proxies: &str, signup_limit: u32, texts: Texts) -> Env {
+    env_full(proxies, signup_limit, texts, 1000).await
+}
+
+async fn env_full(proxies: &str, signup_limit: u32, texts: Texts, mails_per_hour: u32) -> Env {
+    env_opts(proxies, signup_limit, texts, mails_per_hour, None).await
+}
+
+async fn env_opts(
+    proxies: &str,
+    signup_limit: u32,
+    texts: Texts,
+    mails_per_hour: u32,
+    website: Option<newsletter::website::Zugang>,
+) -> Env {
     let st = store::testdb::fresh().await;
+    st.mailserver_anlegen(
+        newsletter::mailserver::MANDANT,
+        &newsletter::mailserver::test_eingabe(
+            "Praxis",
+            "127.0.0.1",
+            1025,
+            "newsletter@example.test",
+        ),
+        &newsletter::schluessel::test_schluessel(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
         Utc.with_ymd_and_hms(2026, 12, 3, 10, 0, 0).unwrap(),
     ));
     let n = now.clone();
+    // Die Website-Anbindung liegt seit Mandanten Stufe 2 je Kunde in der Datenbank.
+    let turnstile_url = website
+        .as_ref()
+        .map_or_else(String::new, |z| z.turnstile_url.clone());
+    newsletter::mandanten::website_uebernehmen(
+        &st,
+        website
+            .as_ref()
+            .map(|z| (z.schluessel.as_str(), z.turnstile_secret.as_str())),
+        &newsletter::schluessel::test_schluessel(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    // Die Texte stehen seit der .env-Bereinigung in den Angaben des Kunden (Verwaltung), nicht in der Umgebung.
+    let installation = Installation::neu(false, vec![], TrustedProxies::parse(proxies).unwrap());
+    newsletter::mandanten::angaben_setzen(
+        &st,
+        &newsletter::mandanten::Angaben {
+            ueberschrift: Some(texts.heading.clone()),
+            einleitung: Some(texts.intro.clone()),
+            knopf: Some(texts.button.clone()),
+            thema: Some(texts.topic.clone()),
+            ..Default::default()
+        },
+        &newsletter::schluessel::test_schluessel(),
+        None,
+        Utc::now(),
+    )
+    .await
+    .unwrap();
     let app = router(Options {
         store: st.clone(),
         mailer: mail.clone(),
         public_url: PUBLIC.into(),
-        consent_version: "2026-12".into(),
-        sender_name: "Beispielpraxis".into(),
-        accent_color: "#0054a3".into(),
-        texts,
-        trusted_proxies: TrustedProxies::parse(proxies).unwrap(),
+        schluessel: newsletter::schluessel::test_schluessel(),
+        installation: installation.clone(),
         signup_limit,
+        mail_limit_per_hour: mails_per_hour,
         clock: Arc::new(move || *n.lock().unwrap()),
+        mcp: newsletter::mcp::Server::fuer_test(
+            st.clone(),
+            mail.clone(),
+            newsletter::versand::Settings {
+                max_attempts: 3,
+                public_url: PUBLIC.into(),
+            },
+            installation,
+        ),
+        passkey: None,
+        turnstile_url,
+        versand: newsletter::versand::Settings {
+            max_attempts: 3,
+            public_url: PUBLIC.into(),
+        },
     });
     Env { app, st, mail, now }
 }
@@ -121,7 +201,17 @@ impl Env {
         self.req("POST", uri, Some("application/json"), &v.to_string(), None)
             .await
     }
-    fn sent(&self) -> Vec<Mail> {
+    /// Verschickte Mails, sobald sich ihre Zahl nicht mehr ändert (Versand läuft im Hintergrund).
+    async fn sent(&self) -> Vec<Mail> {
+        let mut n = usize::MAX;
+        for _ in 0..100 {
+            let m = self.mail.sent.lock().unwrap().len();
+            if m == n {
+                break;
+            }
+            n = m;
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
         self.mail.sent.lock().unwrap().clone()
     }
     fn advance(&self, d: Duration) {
@@ -136,7 +226,7 @@ impl Env {
     async fn signup_token(&self, email: &str) -> String {
         let r = self.post_json("/api/anmelden", form(email)).await;
         assert_eq!(r.status, 200, "{}", r.body);
-        token_from(&self.sent().last().unwrap().body)
+        token_from(&self.sent().await.last().unwrap().body)
     }
     async fn subscribed(&self, email: &str) -> store::Contact {
         let t = self.signup_token(email).await;
@@ -158,7 +248,7 @@ fn token_from(body: &str) -> String {
 }
 
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
-                   connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+                   connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 #[tokio::test]
 async fn healthz() {
@@ -175,6 +265,26 @@ async fn healthz_ohne_datenbank() {
     let e = env().await;
     e.st.pool().close().await;
     let r = e.get("/healthz").await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(r.json()["status"], "error");
+}
+
+/// Regelwerk HEALTH: /health nur Prozess (ohne Abhängigkeiten), /ready mit Datenbank und Schema.
+#[tokio::test]
+async fn health_und_ready() {
+    let e = env().await;
+    let r = e.get("/health").await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.json()["status"], "ok");
+    // Die Version steht für healthcheck.sh in beiden Antworten (keine Geheimnisse, nur die Programmversion).
+    assert_eq!(r.json()["version"], env!("CARGO_PKG_VERSION"));
+    let r = e.get("/ready").await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.json()["status"], "ok");
+    assert_eq!(r.json()["version"], env!("CARGO_PKG_VERSION"));
+    e.st.pool().close().await;
+    assert_eq!(e.get("/health").await.status, 200);
+    let r = e.get("/ready").await;
     assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(r.json()["status"], "error");
 }
@@ -272,7 +382,7 @@ async fn anmeldung_neue_adresse() {
     assert_eq!(c.status, "pending");
     assert_eq!(c.source, "website");
     assert_eq!(c.consent_text_version.as_deref(), Some("2026-12"));
-    let sent = e.sent();
+    let sent = e.sent().await;
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].to, "neu@example.test");
     for s in [
@@ -354,7 +464,7 @@ async fn anmeldung_ungueltige_eingaben() {
         )
         .await;
     assert!(r.status.is_client_error(), "zu großer Body: {}", r.status);
-    assert!(e.sent().is_empty());
+    assert!(e.sent().await.is_empty());
     assert!(e.st.contact_by_email("ok@example.test").await.is_err());
 }
 
@@ -367,31 +477,41 @@ async fn anmeldung_honeypot() {
     assert_eq!(r.status, 200);
     assert_eq!(r.json()["ergebnis"], "danke");
     assert!(e.st.contact_by_email("bot@example.test").await.is_err());
-    assert!(e.sent().is_empty());
+    assert!(e.sent().await.is_empty());
 }
 
 #[tokio::test]
 async fn gleiche_antwort_fuer_bekannte_adressen() {
     let e = env().await;
     let fresh = e.post_json("/api/anmelden", form("a@example.test")).await;
-    let t1 = token_from(&e.sent()[0].body);
+    let t1 = token_from(&e.sent().await[0].body);
+    // Sofort erneut: dieselbe Antwort, aber keine zweite Mail (Grenze je Empfänger, Audit F3).
+    let gleich = e.post_json("/api/anmelden", form("a@example.test")).await;
+    assert_eq!(
+        e.sent().await.len(),
+        1,
+        "innerhalb von 15 Minuten keine neue Mail"
+    );
+    assert_eq!((gleich.status, &gleich.body), (fresh.status, &fresh.body));
+    e.advance(Duration::minutes(16));
     let pending = e.post_json("/api/anmelden", form("a@example.test")).await;
-    assert_eq!(e.sent().len(), 2, "wartend: neue Mail");
-    let t2 = token_from(&e.sent()[1].body);
+    assert_eq!(e.sent().await.len(), 2, "wartend: neue Mail");
+    let t2 = token_from(&e.sent().await[1].body);
     assert_ne!(t1, t2);
 
     let c = e.st.confirm(&t2, e.now(), "192.0.2.1").await.unwrap();
     e.advance(Duration::hours(1));
     let subscribed = e.post_json("/api/anmelden", form("A@example.test")).await;
-    assert_eq!(e.sent().len(), 2, "angemeldet: keine Mail");
+    assert_eq!(e.sent().await.len(), 2, "angemeldet: keine Mail");
     assert_eq!(e.contact("a@example.test").await, c);
 
     e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.now())
         .await
         .unwrap();
     let unsub = e.post_json("/api/anmelden", form("a@example.test")).await;
-    assert_eq!(e.sent().len(), 3, "abgemeldet: neue Mail");
-    assert_eq!(e.contact("a@example.test").await.status, "pending");
+    assert_eq!(e.sent().await.len(), 3, "abgemeldet: neue Mail");
+    // Bis zur Bestätigung bleibt die Abmeldung stehen (Audit F2).
+    assert_eq!(e.contact("a@example.test").await.status, "unsubscribed");
 
     for (name, r) in [
         ("wartend", pending),
@@ -404,11 +524,13 @@ async fn gleiche_antwort_fuer_bekannte_adressen() {
 
 #[tokio::test]
 async fn anmeldung_mailfehler() {
+    // Ein Versandfehler wird nur protokolliert; die Antwort ist dieselbe wie für eine angemeldete
+    // Adresse (sonst wäre erkennbar, ob die Adresse bekannt ist, Audit F1).
     let e = env().await;
     *e.mail.fail.lock().unwrap() = true;
     let r = e.post_json("/api/anmelden", form("x@example.test")).await;
-    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(r.json()["fehler"], "stoerung");
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["ergebnis"], "danke");
 }
 
 #[tokio::test]
@@ -480,7 +602,7 @@ async fn bestaetigen_get_aendert_nichts() {
     assert_eq!(r.status, 200);
     assert_eq!(r.headers["cache-control"], "no-store");
     assert_eq!(e.contact("scan@example.test").await.status, "pending");
-    assert_eq!(e.sent().len(), 1);
+    assert_eq!(e.sent().await.len(), 1);
 }
 
 fn vereinstexte() -> Texts {
@@ -513,7 +635,7 @@ async fn willkommens_mail_mit_konfiguriertem_thema() {
     let tok = e.signup_token("thema@example.test").await;
     let r = e.post_json("/api/bestaetigen", json!({"token": tok})).await;
     assert_eq!(r.status, 200, "{}", r.body);
-    let w = e.sent().last().unwrap().clone();
+    let w = e.sent().await.last().unwrap().clone();
     assert!(
         w.body
             .contains("unseren Newsletter mit Neuigkeiten aus dem Verein."),
@@ -535,7 +657,7 @@ async fn bestaetigen_post() {
     assert_eq!(c.status, "subscribed");
     assert_eq!(c.confirmed_at.unwrap().to_string(), "2026-12-03 11:00:00");
 
-    let w = e.sent().last().unwrap().clone();
+    let w = e.sent().await.last().unwrap().clone();
     assert_eq!(w.to, "ja@example.test");
     assert!(w.subject.contains("Willkommen"));
     let link = format!("{PUBLIC}/abmelden?token={}", c.unsubscribe_token.unwrap());
@@ -701,7 +823,7 @@ async fn einwilligungsnachweis_mit_ip() {
         )
         .await;
     assert_eq!(r.status, 200);
-    let tok = token_from(&e.sent()[0].body);
+    let tok = token_from(&e.sent().await[0].body);
     let r = e
         .req(
             "POST",
@@ -725,14 +847,14 @@ fn linkform(email: &str) -> Value {
 async fn abmeldelink_fuer_angemeldete_adresse() {
     let e = env().await;
     let c = e.subscribed("vergessen@example.test").await;
-    let vorher = e.sent().len();
+    let vorher = e.sent().await.len();
     let r = e
         .post_json("/api/abmeldelink", linkform(" Vergessen@example.test "))
         .await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.json(), json!({"ergebnis": "gesendet"}));
     assert_eq!(r.headers["cache-control"], "no-store");
-    let sent = e.sent();
+    let sent = e.sent().await;
     assert_eq!(sent.len(), vorher + 1);
     let m = sent.last().unwrap();
     assert_eq!(m.to, "vergessen@example.test");
@@ -756,13 +878,13 @@ async fn abmeldelink_ohne_auskunft_ueber_adressen() {
         e.post_json("/api/abmeldelink", linkform("da@example.test"))
             .await
     };
-    let n = e.sent().len();
+    let n = e.sent().await.len();
     e.signup_token("wartet@example.test").await;
     let c = e.subscribed("weg@example.test").await;
     e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.now())
         .await
         .unwrap();
-    let n2 = e.sent().len();
+    let n2 = e.sent().await.len();
     assert!(n2 > n);
     for addr in [
         "unbekannt@example.test",
@@ -784,7 +906,7 @@ async fn abmeldelink_ohne_auskunft_ueber_adressen() {
         (angemeldet.status, &angemeldet.body),
         "Honeypot"
     );
-    assert_eq!(e.sent().len(), n2, "keine Mail");
+    assert_eq!(e.sent().await.len(), n2, "keine Mail");
 }
 
 #[tokio::test]
@@ -799,7 +921,7 @@ async fn abmeldelink_ungueltige_adresse() {
             "Bitte geben Sie eine gültige E-Mail-Adresse ein, zum Beispiel name@example.org."
         );
     }
-    assert!(e.sent().is_empty());
+    assert!(e.sent().await.is_empty());
 }
 
 #[tokio::test]
@@ -840,10 +962,13 @@ async fn bereinigte_adresse_ohne_abmeldelink_und_neu_anmelden_mit_double_opt_in(
         .post_json("/api/abmeldelink", linkform("bereinigt@example.test"))
         .await;
     assert_eq!(r.status, 200);
-    assert!(e.sent().is_empty(), "keine Mail an bereinigte Adresse");
+    assert!(
+        e.sent().await.is_empty(),
+        "keine Mail an bereinigte Adresse"
+    );
     let tok = e.signup_token("bereinigt@example.test").await;
-    assert_eq!(e.sent().len(), 1, "nur die Bestätigungs-Mail");
-    assert_eq!(e.contact("bereinigt@example.test").await.status, "pending");
+    assert_eq!(e.sent().await.len(), 1, "nur die Bestätigungs-Mail");
+    assert_eq!(e.contact("bereinigt@example.test").await.status, "cleaned");
     let r = e.post_json("/api/bestaetigen", json!({"token": tok})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(
@@ -897,4 +1022,558 @@ async fn proxy_liste_gefaelscht_und_zwei_stufen() {
         e.contact("kaputt@example.test").await.signup_ip.as_deref(),
         Some("192.0.2.1")
     );
+}
+
+impl Env {
+    /// POST mit beliebigem Content-Type und optionalem `Origin` (wie ein Browser einer fremden Seite).
+    async fn post_raw(
+        &self,
+        uri: &str,
+        ctype: Option<&str>,
+        origin: Option<&str>,
+        body: &str,
+    ) -> Resp {
+        let mut b = Request::builder().method("POST").uri(uri);
+        if let Some(c) = ctype {
+            b = b.header("content-type", c);
+        }
+        if let Some(o) = origin {
+            b = b.header("origin", o);
+        }
+        let mut r = b.body(Body::from(body.to_string())).unwrap();
+        r.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 9], 40000))));
+        let res = self.app.clone().oneshot(r).await.unwrap();
+        let status = res.status();
+        let headers = res.headers().clone();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        Resp {
+            status,
+            headers,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        }
+    }
+}
+
+/// F6: Fremde Webseiten dürfen über den Browser ihrer Besucher nichts auslösen (CSRF).
+#[tokio::test]
+async fn api_nimmt_keine_anfragen_fremder_webseiten_an() {
+    let e = env().await;
+    let abonniert = "f6-abonniert@example.test";
+    e.subscribed(abonniert).await;
+    let vorher = e.sent().await.len();
+    let neu = "f6-neu@example.test";
+    let anmelden = json!({"email": neu, "einwilligung": true}).to_string();
+    let link = json!({"email": abonniert}).to_string();
+
+    // Ohne Vorabfrage sendet ein Browser text/plain (oder Formular-Typen): 415.
+    for ctype in [
+        Some("text/plain"),
+        Some("text/plain;charset=UTF-8"),
+        Some("application/x-www-form-urlencoded"),
+        Some("multipart/form-data; boundary=x"),
+        None,
+    ] {
+        for (pfad, body) in [("/api/anmelden", &anmelden), ("/api/abmeldelink", &link)] {
+            let r = e.post_raw(pfad, ctype, None, body).await;
+            assert_eq!(
+                r.status,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "{pfad} {ctype:?}: {}",
+                r.body
+            );
+        }
+    }
+    // Fremder Ursprung, auch mit JSON: 403.
+    for origin in [
+        "http://fremd.example.test",
+        "null",
+        "http://news.example.test:8080",
+        "https://news.example.test",
+    ] {
+        for (pfad, body) in [("/api/anmelden", &anmelden), ("/api/abmeldelink", &link)] {
+            let r = e
+                .post_raw(pfad, Some("application/json"), Some(origin), body)
+                .await;
+            assert_eq!(
+                r.status,
+                StatusCode::FORBIDDEN,
+                "{pfad} {origin}: {}",
+                r.body
+            );
+        }
+    }
+    // Nichts angelegt, nichts verschickt.
+    assert!(
+        e.st.contact_by_email(neu).await.is_err(),
+        "Kontakt angelegt"
+    );
+    assert_eq!(e.sent().await.len(), vorher, "Mail verschickt");
+
+    // Bestätigen und Abmelden über die API sind ebenso geschützt.
+    let t = e.signup_token("f6-wartend@example.test").await;
+    let r = e
+        .post_raw(
+            "/api/bestaetigen",
+            Some("text/plain"),
+            None,
+            &json!({"token": t}).to_string(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(e.contact("f6-wartend@example.test").await.status, "pending");
+    let c = e.contact(abonniert).await;
+    let r = e
+        .post_raw(
+            "/api/abmelden",
+            Some("application/json"),
+            Some("http://fremd.example.test"),
+            &json!({"token": c.unsubscribe_token}).to_string(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(e.contact(abonniert).await.status, "subscribed");
+
+    // Eigene Oberfläche (gleicher Ursprung, JSON, auch mit charset) geht weiter.
+    let r = e
+        .post_raw(
+            "/api/anmelden",
+            Some("application/json; charset=utf-8"),
+            Some(PUBLIC),
+            &anmelden,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(e.contact(neu).await.status, "pending");
+
+    // Ein-Klick-Abmeldung (RFC 8058) kommt als Formular, oft mit fremdem oder ohne Origin: weiter erlaubt.
+    let tok = c.unsubscribe_token.unwrap();
+    let r = e
+        .post_raw(
+            &format!("/abmelden?token={tok}"),
+            Some("application/x-www-form-urlencoded"),
+            Some("null"),
+            "List-Unsubscribe=One-Click",
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(e.contact(abonniert).await.status, "unsubscribed");
+}
+
+/// F1: Weder Antwortzeit noch Status verraten, ob eine Adresse abonniert ist.
+#[tokio::test]
+async fn f1_antwort_verraet_keinen_abonnentenstatus() {
+    let e = env().await;
+    let dabei = "f1-dabei@example.test";
+    e.subscribed(dabei).await;
+    let vorher = e.sent().await.len();
+    // Langsamer Mailserver: die Antwort darf nicht auf den Versand warten.
+    *e.mail.delay_ms.lock().unwrap() = 3000;
+    let mal = |pfad: &'static str, email: &'static str| {
+        let e = &e;
+        async move {
+            let body = if pfad == "/api/anmelden" {
+                form(email)
+            } else {
+                json!({"email": email})
+            };
+            let t = std::time::Instant::now();
+            let r = e.post_json(pfad, body).await;
+            (r.status, r.body, t.elapsed())
+        }
+    };
+    for pfad in ["/api/anmelden", "/api/abmeldelink"] {
+        let (s1, b1, d1) = mal(pfad, dabei).await;
+        let (s2, b2, d2) = mal(pfad, "f1-unbekannt@example.test").await;
+        assert_eq!((s1, &b1), (s2, &b2), "{pfad}: gleiche Antwort");
+        assert_eq!(s1, StatusCode::OK, "{pfad}: {b1}");
+        for d in [d1, d2] {
+            assert!(d < std::time::Duration::from_millis(1500), "{pfad}: {d:?}");
+        }
+    }
+    // Die Mails gehen trotzdem raus: Bestätigung an die neue, Abmelde-Link an die angemeldete Adresse.
+    tokio::time::sleep(std::time::Duration::from_millis(3200)).await;
+    let sent = e.sent().await;
+    let an = |to: &str| sent[vorher..].iter().filter(|m| m.to == to).count();
+    assert_eq!(an("f1-unbekannt@example.test"), 1);
+    assert_eq!(an(dabei), 1);
+
+    // Mailserver weg: dieselbe Antwort für angemeldet und unbekannt, kein 503.
+    *e.mail.delay_ms.lock().unwrap() = 0;
+    *e.mail.fail.lock().unwrap() = true;
+    let (s1, b1, _) = mal("/api/anmelden", dabei).await;
+    let (s2, b2, _) = mal("/api/anmelden", "f1-neu@example.test").await;
+    assert_eq!((s1, &b1), (s2, &b2));
+    assert_eq!(s1, StatusCode::OK, "{b1}");
+}
+
+fn mails_an(sent: &[newsletter::mailer::Mail], to: &str) -> usize {
+    sent.iter().filter(|m| m.to == to).count()
+}
+
+/// F3: Je Empfänger höchstens eine Bestätigungs- bzw. Link-Mail je 15 Minuten und 5 je Tag,
+/// bei unveränderter Antwort; der Link der ersten Mail bleibt gültig.
+#[tokio::test]
+async fn f3_mailgrenze_je_empfaenger() {
+    let e = env().await;
+    let ziel = "f3-ziel@example.test";
+    for _ in 0..40 {
+        let r = e.post_json("/api/anmelden", form(ziel)).await;
+        assert_eq!(r.status, StatusCode::OK);
+        assert_eq!(r.json()["ergebnis"], "danke");
+    }
+    let sent = e.sent().await;
+    assert_eq!(mails_an(&sent, ziel), 1, "nur eine Mail im Zeitfenster");
+    let t1 = token_from(&sent[0].body);
+    e.st.check_confirm_token(&t1, e.now())
+        .await
+        .expect("erster Link gilt weiter");
+    e.advance(Duration::minutes(16));
+    e.post_json("/api/anmelden", form(ziel)).await;
+    assert_eq!(mails_an(&e.sent().await, ziel), 2, "nach 15 Minuten wieder");
+    for _ in 0..10 {
+        e.advance(Duration::minutes(16));
+        e.post_json("/api/anmelden", form(ziel)).await;
+    }
+    assert_eq!(mails_an(&e.sent().await, ziel), 5, "höchstens 5 je Tag");
+    e.advance(Duration::days(1));
+    e.post_json("/api/anmelden", form(ziel)).await;
+    assert_eq!(mails_an(&e.sent().await, ziel), 6, "am nächsten Tag wieder");
+
+    // Abmelde-Link an eine angemeldete Adresse: ebenso.
+    let abo = "f3-abo@example.test";
+    e.subscribed(abo).await;
+    let vorher = mails_an(&e.sent().await, abo);
+    for _ in 0..10 {
+        let r = e.post_json("/api/abmeldelink", linkform(abo)).await;
+        assert_eq!(r.status, StatusCode::OK);
+    }
+    assert_eq!(mails_an(&e.sent().await, abo), vorher + 1);
+}
+
+/// F3: Die Drossel je IP zählt IPv6-Adressen je /64 (ein Anschluss hat ein ganzes /64).
+#[tokio::test]
+async fn f3_drossel_ipv6_je_64() {
+    let e = env_with("192.0.2.1", 5).await;
+    let mut status = vec![];
+    for i in 1..=6 {
+        let r = e
+            .req(
+                "POST",
+                "/api/anmelden",
+                Some("application/json"),
+                &form(&format!("f3-v6-{i}@example.test")).to_string(),
+                Some(&format!("2001:db8:1:2::{i:x}")),
+            )
+            .await;
+        status.push(r.status.as_u16());
+    }
+    assert_eq!(status, [200, 200, 200, 200, 200, 429]);
+    let r = e
+        .req(
+            "POST",
+            "/api/anmelden",
+            Some("application/json"),
+            &form("f3-v6-anders@example.test").to_string(),
+            Some("2001:db8:1:3::1"),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "anderes /64");
+}
+
+/// F3: Gesamtgrenze für Bestätigungs- und Link-Mails je Stunde (bei unveränderter Antwort).
+#[tokio::test]
+async fn f3_gesamtgrenze_je_stunde() {
+    let e = env_full("", 1000, Texts::default(), 3).await;
+    for i in 0..5 {
+        let r = e
+            .post_json(
+                "/api/anmelden",
+                form(&format!("f3-gesamt-{i}@example.test")),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK);
+    }
+    assert_eq!(e.sent().await.len(), 3);
+    e.advance(Duration::minutes(61));
+    e.post_json("/api/anmelden", form("f3-gesamt-neu@example.test"))
+        .await;
+    assert_eq!(e.sent().await.len(), 4);
+}
+
+/// F5: Eindeutige Normalform der Adresse; eine ähnlich aussehende Adresse trifft keinen fremden Kontakt,
+/// und Mails gehen nur an die gespeicherte Adresse.
+#[tokio::test]
+async fn f5_normalform_und_versand_an_gespeicherte_adresse() {
+    let e = env().await;
+    let opfer = "victim@example.test";
+    let c = e.subscribed(opfer).await;
+    e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.now())
+        .await
+        .unwrap();
+    e.advance(Duration::hours(1));
+    let vorher = e.sent().await.len();
+    // Nicht-ASCII im lokalen Teil (İ U+0130, Kelvin-Zeichen U+212A): abgelehnt, nichts passiert.
+    for falsch in ["v\u{130}ctim@example.test", "victim\u{212A}@example.test"] {
+        let r = e.post_json("/api/anmelden", form(falsch)).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{falsch}: {}",
+            r.body
+        );
+        let r = e.post_json("/api/abmeldelink", linkform(falsch)).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{falsch}: {}",
+            r.body
+        );
+    }
+    assert_eq!(e.sent().await.len(), vorher, "keine Mail");
+    assert_eq!(e.contact(opfer).await.status, "unsubscribed");
+
+    // Groß/klein im ASCII-Teil ist dieselbe Adresse; die Mail geht an die gespeicherte Schreibweise.
+    let r = e
+        .post_json("/api/anmelden", form("VICTIM@Example.Test"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let sent = e.sent().await;
+    assert_eq!(sent.len(), vorher + 1);
+    assert_eq!(sent.last().unwrap().to, opfer);
+
+    // Internationalisierte Domain: gespeichert und angeschrieben in ASCII-Form (IDNA).
+    let r = e
+        .post_json("/api/anmelden", form("idn@B\u{dc}CHER.example.test"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let c = e.contact("idn@xn--bcher-kva.example.test").await;
+    assert_eq!(c.email, "idn@xn--bcher-kva.example.test");
+    assert_eq!(
+        e.sent().await.last().unwrap().to,
+        "idn@xn--bcher-kva.example.test"
+    );
+}
+
+// ---- Anmeldung über den Server der Website (PHP-Bibliothek, Schlüssel + Turnstile) ----
+
+const WEBSITE_KEY: &str = "beispiel-schluessel-0123456789abcdef";
+
+/// Nachgebildeter Turnstile-Dienst: Antwort `gut` gilt, `kaputt` ergibt 500. Merkt sich `remoteip`.
+async fn turnstile_attrappe() -> (String, Arc<Mutex<Vec<String>>>) {
+    use axum::extract::Form;
+    use std::collections::HashMap;
+    let gesehen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let g = gesehen.clone();
+    let app = axum::Router::new().route(
+        "/siteverify",
+        axum::routing::post(move |Form(f): Form<HashMap<String, String>>| {
+            let g = g.clone();
+            async move {
+                g.lock()
+                    .unwrap()
+                    .push(f.get("remoteip").cloned().unwrap_or_default());
+                let antwort = f.get("response").map(String::as_str).unwrap_or("");
+                if antwort == "kaputt" {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, "weg").into_response();
+                }
+                let ok = antwort == "gut"
+                    && f.get("secret").map(String::as_str) == Some("turnstile-geheim");
+                axum::Json(json!({"success": ok, "error-codes": if ok { json!([]) } else { json!(["invalid-input-response"]) }}))
+                    .into_response()
+            }
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/siteverify", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    (url, gesehen)
+}
+use axum::response::IntoResponse;
+
+async fn env_website(signup_limit: u32) -> (Env, Arc<Mutex<Vec<String>>>) {
+    let (url, gesehen) = turnstile_attrappe().await;
+    let z = newsletter::website::Zugang {
+        schluessel: WEBSITE_KEY.into(),
+        turnstile_secret: "turnstile-geheim".into(),
+        turnstile_url: url,
+    };
+    (
+        env_opts("", signup_limit, Texts::default(), 1000, Some(z)).await,
+        gesehen,
+    )
+}
+
+impl Env {
+    /// Signierte Anfrage wie die PHP-Bibliothek; `zeit_versatz` verschiebt den Zeitstempel (Sekunden).
+    async fn website(&self, v: Value, schluessel: &str, zeit_versatz: i64) -> Resp {
+        let body = v.to_string();
+        let zeit = self.now().timestamp() + zeit_versatz;
+        let sig = newsletter::website::signatur(schluessel, zeit, body.as_bytes());
+        let mut r = Request::builder()
+            .method("POST")
+            .uri("/api/website/anmelden")
+            .header("content-type", "application/json")
+            .header("x-newsletter-zeit", zeit.to_string())
+            .header("x-newsletter-signatur", sig)
+            .body(Body::from(body))
+            .unwrap();
+        // Die Verbindung kommt vom Server der Website (nicht in einer Proxy-Liste).
+        r.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 10], 40000))));
+        let res = self.app.clone().oneshot(r).await.unwrap();
+        let status = res.status();
+        let headers = res.headers().clone();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        Resp {
+            status,
+            headers,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        }
+    }
+}
+
+fn website_form(email: &str, leser_ip: &str, turnstile: &str) -> Value {
+    json!({"email": email, "einwilligung": true, "website": "", "quelle": "",
+           "leser_ip": leser_ip, "turnstile": turnstile})
+}
+
+#[tokio::test]
+async fn website_anmeldung_speichert_die_leser_ip_und_prueft_turnstile_mit_ihr() {
+    let (e, gesehen) = env_website(1000).await;
+    let r = e
+        .website(
+            website_form("w1@example.test", "198.51.100.50", "gut"),
+            WEBSITE_KEY,
+            0,
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["ergebnis"], "danke");
+    let c = e.contact("w1@example.test").await;
+    assert_eq!(c.signup_ip.as_deref(), Some("198.51.100.50"));
+    assert_eq!(c.source, "website");
+    assert_eq!(*gesehen.lock().unwrap(), vec!["198.51.100.50".to_string()]);
+    assert_eq!(e.sent().await.len(), 1, "Bestätigungs-Mail");
+}
+
+#[tokio::test]
+async fn website_anmeldung_ohne_gueltige_signatur_wird_abgewiesen() {
+    let (e, gesehen) = env_website(1000).await;
+    let f = website_form("w2@example.test", "198.51.100.51", "gut");
+    // falscher Schlüssel, Zeit zu alt, Zeit zu weit in der Zukunft
+    for (k, versatz) in [
+        ("falscher-schluessel-0123456789abcdef", 0),
+        (WEBSITE_KEY, -301),
+        (WEBSITE_KEY, 301),
+    ] {
+        let r = e.website(f.clone(), k, versatz).await;
+        assert_eq!(r.status, 401, "{k} {versatz}: {}", r.body);
+    }
+    // ohne Kopfzeilen
+    let r = e.post_json("/api/website/anmelden", f).await;
+    assert_eq!(r.status, 401, "{}", r.body);
+    assert!(e.st.contact_by_email("w2@example.test").await.is_err());
+    assert!(
+        gesehen.lock().unwrap().is_empty(),
+        "Turnstile erst nach der Signatur"
+    );
+    assert!(e.sent().await.is_empty());
+}
+
+#[tokio::test]
+async fn website_anmeldung_bei_turnstile_fehler() {
+    let (e, _) = env_website(1000).await;
+    // falsches und fehlendes Token: Leser kann es noch einmal versuchen
+    for t in ["schlecht", ""] {
+        let r = e
+            .website(
+                website_form("w3@example.test", "198.51.100.52", t),
+                WEBSITE_KEY,
+                0,
+            )
+            .await;
+        assert_eq!(r.status, 422, "{t:?}: {}", r.body);
+        assert_eq!(r.json()["feld"], "turnstile");
+    }
+    // Dienst nicht erreichbar: ablehnen (503), nichts speichern
+    let r = e
+        .website(
+            website_form("w3@example.test", "198.51.100.52", "kaputt"),
+            WEBSITE_KEY,
+            0,
+        )
+        .await;
+    assert_eq!(r.status, 503, "{}", r.body);
+    assert!(e.st.contact_by_email("w3@example.test").await.is_err());
+    assert!(e.sent().await.is_empty());
+}
+
+#[tokio::test]
+async fn website_anmeldung_prueft_eingaben_vor_turnstile() {
+    let (e, gesehen) = env_website(1000).await;
+    let mut f = website_form("keine-adresse", "198.51.100.53", "gut");
+    let r = e.website(f.clone(), WEBSITE_KEY, 0).await;
+    assert_eq!(r.status, 422);
+    assert_eq!(r.json()["feld"], "email");
+    f["email"] = json!("w4@example.test");
+    f["einwilligung"] = json!(false);
+    let r = e.website(f.clone(), WEBSITE_KEY, 0).await;
+    assert_eq!(r.json()["feld"], "einwilligung");
+    f["einwilligung"] = json!(true);
+    f["leser_ip"] = json!("kein-ip");
+    let r = e.website(f.clone(), WEBSITE_KEY, 0).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    // Honeypot: gleiche Antwort, nichts passiert
+    f["leser_ip"] = json!("198.51.100.53");
+    f["website"] = json!("http://spam.example.test");
+    let r = e.website(f, WEBSITE_KEY, 0).await;
+    assert_eq!(r.status, 200);
+    assert!(gesehen.lock().unwrap().is_empty());
+    assert!(e.sent().await.is_empty());
+}
+
+#[tokio::test]
+async fn website_anmeldung_drosselt_je_leser_ip() {
+    let (e, _) = env_website(2).await;
+    for i in 0..2 {
+        let r = e
+            .website(
+                website_form(&format!("d{i}@example.test"), "198.51.100.60", "gut"),
+                WEBSITE_KEY,
+                0,
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", r.body);
+    }
+    let r = e
+        .website(
+            website_form("d2@example.test", "198.51.100.60", "gut"),
+            WEBSITE_KEY,
+            0,
+        )
+        .await;
+    assert_eq!(r.status, 429);
+    // ein anderer Leser über denselben Website-Server ist nicht betroffen
+    let r = e
+        .website(
+            website_form("d3@example.test", "198.51.100.61", "gut"),
+            WEBSITE_KEY,
+            0,
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+}
+
+#[tokio::test]
+async fn website_anmeldung_ist_ohne_schluessel_aus() {
+    let e = env().await;
+    let r = e
+        .website(
+            website_form("w5@example.test", "198.51.100.54", "gut"),
+            WEBSITE_KEY,
+            0,
+        )
+        .await;
+    assert_eq!(r.status, 404, "{}", r.body);
 }

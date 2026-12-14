@@ -1,0 +1,152 @@
+[18:17:54 +  0s] Swarm-Smoke, Abbild newsletter-rs:abnahme (arm64), Host Darwin arm64
+[18:18:31 + 37s] Swarm bereit (Knoten 172.17.0.2, Docker 29.10.1)
+[18:18:41 + 47s] Test-MariaDB und Mailpit laufen (eigener Stack newsletter-test)
+[18:18:41 + 47s] 1. Trockenlauf
+Projektordner: <tmp>/srv/newsletter
+Env-Datei:     <tmp>/srv/newsletter/.env
+Stack:         newsletter
+==> Update ghcr.io/magicalwig34653/newsletter-rs:? -> ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa
+==> Änderungsliste (CHANGELOG.md im neuen Abbild)
+    [trocken] /usr/share/newsletter/CHANGELOG.md aus ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa zeigen
+==> Backup der Datenbank vor dem Update
+    [trocken] bash -c echo sicherung >> <tmp>/sicherungen
+    kein fester Vorgänger (bisher kein Tag): Rückweg ist erst nach dem nächsten Update möglich
+    [trocken] <tmp>/srv/newsletter/.env: NEWSLETTER_IMAGE_TAG_PREVIOUS=
+    [trocken] <tmp>/srv/newsletter/.env: NEWSLETTER_IMAGE_TAG=sha-aaaaaaa
+==> Migrationsjob newsletter_migrate mit sha-aaaaaaa (DB-Sperre)
+    [trocken] newsletter_migrate einmal laufen lassen und auf Abschluss warten
+==> Stack rollierend aktualisieren (start-first, Swarm rollt bei Fehler zurück)
+    [trocken] docker stack deploy --detach=true --with-registry-auth --prune -c <tmp>/srv/newsletter/deploy/swarm/stack.yaml newsletter
+==> Bereitschaft prüfen (/ready über den Healthcheck)
+    [trocken] warten, bis newsletter_app alle Repliken mit dem neuen Abbild bereit meldet
+==> fertig: sha-aaaaaaa (kein Rückweg, erstes Update mit festem Tag)
+[18:18:41 + 47s] Trockenlauf ändert nichts
+[18:18:41 + 47s] 2. Erstinstallation sha-aaaaaaa
+Projektordner: <tmp>/srv/newsletter
+Env-Datei:     <tmp>/srv/newsletter/.env
+Stack:         newsletter
+==> Update ghcr.io/magicalwig34653/newsletter-rs:? -> ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa
+==> Änderungsliste (CHANGELOG.md im neuen Abbild)
+# Änderungen
+
+Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). `deploy/swarm/update.sh` zeigt diese Liste
+vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`.
+
+## [Unveröffentlicht]
+
+### Neu
+- Swarm-Stack `deploy/swarm/stack.yaml` mit `update.sh` (Trockenlauf, Backup, Migrationsjob, Rückweg) nach dem
+  Regelwerk für Server-Projekte; Abbild `ghcr.io/magicalwig34653/newsletter-rs` für linux/amd64 und linux/arm64.
+- `GET /health` (Prozess lebt) und `GET /ready` (Datenbank erreichbar, Schema auf Stand); `/healthz` bleibt als
+  Alias von `/ready`.
+- `newsletter migrate` spielt die Migrationen als Einmal-Job ein; `NEWSLETTER_MIGRATE_ON_START=aus` schaltet das
+  Einspielen beim Start ab (im Swarm gesetzt).
+- Geheimnisse aus Dateien: `DATABASE_URL_FILE` und `SMTP_PASS_FILE` (Swarm-Secrets).
+- `newsletter --version` nennt Version und Commit.
+
+### Geändert
+- Umgebungsdatei: `.env.example` im Wurzelordner statt `deploy/beispiel.env`; Compose liegt unter
+  `deploy/compose/compose.yaml` und liest dieselbe `.env`.
+
+## [0.1.0] – 2026-12-03
+
+- Anmeldung mit Double-Opt-in, Abmeldung, Versand mit Drosselung, Assistent (MCP), Mailchimp-Import,
+  Verwalter-Oberfläche.
+==> Backup der Datenbank vor dem Update
+    kein fester Vorgänger (bisher kein Tag): Rückweg ist erst nach dem nächsten Update möglich
+==> Erstinstallation: Stack newsletter anlegen
+Creating network newsletter_intern
+Creating service newsletter_migrate
+Creating service newsletter_app
+==> Migrationsjob newsletter_migrate mit sha-aaaaaaa (DB-Sperre)
+    Migration abgeschlossen
+==> Stack rollierend aktualisieren (start-first, Swarm rollt bei Fehler zurück)
+Updating service newsletter_app (id: wo385zh2dsbqro93b1d43lupt)
+image ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa could not be accessed on a registry to record
+its digest. Each node will access ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa independently,
+possibly leading to different nodes running different
+versions of the image.
+
+Updating service newsletter_migrate (id: v2nzb0qdnuqkfep7zn8j78p91)
+image ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa could not be accessed on a registry to record
+its digest. Each node will access ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa independently,
+possibly leading to different nodes running different
+versions of the image.
+
+==> Bereitschaft prüfen (/ready über den Healthcheck)
+    bereit: 2/2 Repliken auf sha-aaaaaaa
+==> fertig: sha-aaaaaaa (kein Rückweg, erstes Update mit festem Tag)
+[18:18:50 + 56s] Stack läuft: newsletter_app 2/2 ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa;newsletter_migrate 0/0 ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa;
+[18:18:50 + 56s] 3. /ready und Anmeldung bis zur Bestätigungs-Mail
+[18:18:52 + 58s] Bestätigungs-Mail an swarm-smoke-1796408331@example.test liegt in Mailpit
+[18:18:52 + 58s] 4. Update auf sha-bbbbbbb und Rückweg
+Projektordner: <tmp>/srv/newsletter
+Env-Datei:     <tmp>/srv/newsletter/.env
+Stack:         newsletter
+==> Update ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa -> ghcr.io/magicalwig34653/newsletter-rs:sha-bbbbbbb
+==> Änderungsliste (CHANGELOG.md im neuen Abbild)
+# Änderungen
+
+Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). `deploy/swarm/update.sh` zeigt diese Liste
+vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`.
+
+## [Unveröffentlicht]
+
+### Neu
+- Swarm-Stack `deploy/swarm/stack.yaml` mit `update.sh` (Trockenlauf, Backup, Migrationsjob, Rückweg) nach dem
+  Regelwerk für Server-Projekte; Abbild `ghcr.io/magicalwig34653/newsletter-rs` für linux/amd64 und linux/arm64.
+- `GET /health` (Prozess lebt) und `GET /ready` (Datenbank erreichbar, Schema auf Stand); `/healthz` bleibt als
+  Alias von `/ready`.
+- `newsletter migrate` spielt die Migrationen als Einmal-Job ein; `NEWSLETTER_MIGRATE_ON_START=aus` schaltet das
+  Einspielen beim Start ab (im Swarm gesetzt).
+- Geheimnisse aus Dateien: `DATABASE_URL_FILE` und `SMTP_PASS_FILE` (Swarm-Secrets).
+- `newsletter --version` nennt Version und Commit.
+
+### Geändert
+- Umgebungsdatei: `.env.example` im Wurzelordner statt `deploy/beispiel.env`; Compose liegt unter
+  `deploy/compose/compose.yaml` und liest dieselbe `.env`.
+
+## [0.1.0] – 2026-12-03
+
+- Anmeldung mit Double-Opt-in, Abmeldung, Versand mit Drosselung, Assistent (MCP), Mailchimp-Import,
+  Verwalter-Oberfläche.
+==> Backup der Datenbank vor dem Update
+==> Migrationsjob newsletter_migrate mit sha-bbbbbbb (DB-Sperre)
+    Migration abgeschlossen
+==> Stack rollierend aktualisieren (start-first, Swarm rollt bei Fehler zurück)
+Updating service newsletter_migrate (id: v2nzb0qdnuqkfep7zn8j78p91)
+image ghcr.io/magicalwig34653/newsletter-rs:sha-bbbbbbb could not be accessed on a registry to record
+its digest. Each node will access ghcr.io/magicalwig34653/newsletter-rs:sha-bbbbbbb independently,
+possibly leading to different nodes running different
+versions of the image.
+
+Updating service newsletter_app (id: wo385zh2dsbqro93b1d43lupt)
+image ghcr.io/magicalwig34653/newsletter-rs:sha-bbbbbbb could not be accessed on a registry to record
+its digest. Each node will access ghcr.io/magicalwig34653/newsletter-rs:sha-bbbbbbb independently,
+possibly leading to different nodes running different
+versions of the image.
+
+==> Bereitschaft prüfen (/ready über den Healthcheck)
+    bereit: 2/2 Repliken auf sha-bbbbbbb
+==> fertig: sha-bbbbbbb (Rückweg auf sha-aaaaaaa: <tmp>/srv/newsletter/deploy/swarm/update.sh --rollback)
+Projektordner: <tmp>/srv/newsletter
+Env-Datei:     <tmp>/srv/newsletter/.env
+Stack:         newsletter
+==> Rollback: ghcr.io/magicalwig34653/newsletter-rs:sha-bbbbbbb -> ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa (ohne Migration; expand/contract hält das Schema passend)
+Updating service newsletter_app (id: wo385zh2dsbqro93b1d43lupt)
+image ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa could not be accessed on a registry to record
+its digest. Each node will access ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa independently,
+possibly leading to different nodes running different
+versions of the image.
+
+Updating service newsletter_migrate (id: v2nzb0qdnuqkfep7zn8j78p91)
+image ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa could not be accessed on a registry to record
+its digest. Each node will access ghcr.io/magicalwig34653/newsletter-rs:sha-aaaaaaa independently,
+possibly leading to different nodes running different
+versions of the image.
+
+==> Bereitschaft prüfen (/ready über den Healthcheck)
+    bereit: 2/2 Repliken auf sha-aaaaaaa
+==> fertig (rollback)
+[18:20:34 +160s] Update und Rückweg grün
+[18:20:34 +160s] SMOKE GRÜN (arm64)

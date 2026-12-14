@@ -2,6 +2,8 @@
 
 Stand 3. Dezember 2026, geprüft gegen `main` (Commit `ad33f9f`), 2. Fassung. Angaben wie `src/store.rs:150` verweisen auf
 Datei und Zeile in diesem Stand. Was noch nicht gebaut ist, steht ausdrücklich als **geplant** oder **offen** da.
+Ergänzt am 4. Dezember 2026 um Stufe 2, Fotos aus dem Chat (Abschnitt 1.5 und die Tabelle `fotos` in 2.1). Diese
+Teile sind gegen Commit `186266d` geprüft, ihre Zeilenangaben beziehen sich auf diesen Stand.
 
 **Kurz:** Ein einzelnes Rust-Programm (axum, tokio, sqlx, lettre) mit MariaDB. Es liefert die Seiten für
 Anmeldung, Bestätigung und Abmeldung, verschickt Bestätigungs-, Willkommens- und Newsletter-Mails über SMTP und
@@ -22,9 +24,10 @@ Umgebungsvariablen und liegt außerhalb des Repos.
 | Versand | `src/versand.rs` | Newsletter, Sendungen, Drosselung, Wiederholungen | gebaut |
 | Mailer | `src/mailer.rs` | Mails bauen, SMTP über lettre | gebaut |
 | Import | `src/import.rs` | Mailchimp-CSV lesen, zusammenführen, abgleichen | gebaut |
+| Fotos aus dem Chat | `src/fotos.rs` | Foto über den Download-Link eines Chat-Anhangs laden, verkleinern, in der Datenbank ablegen, unter `/fotos/` ausliefern (Abschnitt 1.5) | gebaut (Stufe 2) |
 | Oberfläche | `frontend/` | Svelte 5 + Tailwind, beim Build ins Programm eingebettet | gebaut |
-| MCP-Schnittstelle | – | Bedienung durch Claude (Import, Test-Mail, Freigabe, Bericht) | **geplant** |
-| Mitarbeiter-Oberfläche | – | Mitarbeiter pflegen Empfänger-Adressen; Rechte über Benutzergruppen, Passwort-Reset | **geplant** (Abschnitt 2.3) |
+| MCP-Schnittstelle | `src/mcp.rs`, `src/oauth.rs` | Bedienung durch Claude (Entwurf, Test-Mail, Freigabe, Anhalten, Bericht, Liste, Import): öffentlich unter `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`), `newsletter mcp` über stdio nur für lokale Tests | gebaut |
+| Mitarbeiter-Oberfläche | – | Mitarbeiter pflegen Empfänger-Adressen; Rechte über Benutzergruppen, Anmeldung per Passkey | **geplant** (Abschnitt 2.3) |
 
 ### 1.1 Anmeldung und Double-Opt-in
 
@@ -40,8 +43,8 @@ Umgebungsvariablen und liegt außerhalb des Repos.
 ### 1.2 Versand
 
 1. `newsletter campaign create` legt einen Entwurf an (Text, optional HTML); `campaign test ID ADRESSE` schickt
-   genau eine Test-Mail und ändert nichts.
-2. `campaign approve ID` legt in einer Transaktion je Kontakt mit Status `subscribed` genau eine Sendung an
+   genau eine Test-Mail; oben darin stehen die Empfängerzahl und ein zufälliger Freigabe-Code für genau diese Fassung.
+2. `campaign approve ID CODE` (nur mit diesem Code, nicht bei leerem Verteiler) legt in einer Transaktion je Kontakt mit Status `subscribed` genau eine Sendung an
    (`src/versand.rs:153-180`); der eindeutige Schlüssel `deliveries_once` verhindert Doppelte
    (`migrations/0003_campaigns.sql:26`). Ein zweiter Aufruf ändert nichts.
 3. Der Versand-Task läuft alle `NEWSLETTER_SEND_POLL_MS` (`src/versand.rs:454-468`). Je Datenbank läuft nur ein
@@ -81,6 +84,46 @@ Jede Mail hat eine Fußzeile mit persönlichem Abmelde-Link sowie `List-Unsubscr
   Wartende haben kein `confirmed_at` und werden daher inaktiv (siehe offene Frage 6).
 - Neue Kontakte bekommen einen Abmelde-Token; ein zweiter Lauf ändert nichts.
 
+### 1.5 Fotos aus dem Chat (Stufe 2)
+
+Für den ersten Versand reichen Fotos als `https://`-Link im HTML. Stufe 2 übernimmt Fotos, die die Person dem
+Assistenten im Chat schickt (Entscheidungen vom 4.12. in `docs/entscheidungen.md`). Der Assistent gibt dafür
+nicht die Bilddaten weiter, sondern den Download-Link des Chat-Anhangs: Ein Handyfoto wären als Werkzeug-Argument
+Millionen Zeichen Base64, einen Link geben Chat-Plattformen für Anhänge her.
+
+| Schritt | Was passiert | Beleg |
+|---|---|---|
+| 1 | Werkzeug `foto_uebernehmen` mit `link` (Download-Link des Anhangs) und `beschreibung` (Alternativtext, Pflicht, 1 bis 300 Zeichen). Recht `assistent.versenden` wie beim Entwurf. Ist keine Quelle eingetragen, lehnt das Werkzeug mit Hinweis ab | `src/mcp.rs:69`, `src/mcp.rs:349-364`, `src/fotos.rs:20` |
+| 2 | **Quellen:** Der Link muss zu einem Ursprung aus `NEWSLETTER_FOTO_QUELLEN` gehören (Schema, Name und Port, durch Komma getrennt; leer = Übernahme aus). Links mit Benutzername werden abgelehnt | `src/fotos.rs:28-43`, `src/fotos.rs:62` |
+| 3 | **Laden:** ohne Umleitungen (eine Weiterleitung gilt als Fehler), 20 s Zeitlimit, höchstens **15 MB** (15 × 1024 × 1024 Byte): Abbruch schon bei zu großem `Content-Length`, sonst beim Mitzählen der Daten. 403, 404 und 410 melden „Link abgelaufen“ | `src/fotos.rs:13`, `:19`, `:66-67`, `:81-87`, `:100-112` |
+| 4 | **Verarbeiten:** nur JPEG, PNG und WebP (am Inhalt erkannt, nicht an der Endung); HEIC wird mit Hinweis abgelehnt. Kanten über 12 000 Pixel werden nicht entpackt. Exif-Drehung angewendet, breitere Bilder auf 1200 Pixel verkleinert (nie vergrößert), als JPEG mit Qualität 82 neu gespeichert. Das neue Speichern entfernt Exif-Daten wie Aufnahmeort und Gerät | `src/fotos.rs:118-158` |
+| 5 | **Ablegen:** in der Tabelle `fotos` (Abschnitt 2.1) mit zufälligem Token aus 32 Byte (43 Zeichen), damit sich Fotos nicht durchzählen lassen | `src/fotos.rs:187-191`, `src/links.rs:3-8` |
+| 6 | **Antwort:** öffentlicher Link `<NEWSLETTER_PUBLIC_URL>/fotos/<token>.jpg` und ein fertiges `<img>` (höchstens 600 Pixel breit, Höhe passend, Alternativtext maskiert), das der Assistent mit `entwurf_speichern` in den HTML-Teil setzt | `src/fotos.rs:161-174`, `src/mcp.rs:366-379` |
+| 7 | **Prüfung beim Entwurf:** `<img src>` nur mit `https://` oder auf die eigene Adresse `/fotos/`; eingebettete (`data:`), lokale und `http://`-Bilder lehnt `entwurf_speichern` mit Erklärung ab | `src/mcp.rs:171`, `src/mcp.rs:505-529` |
+
+**Route `GET /fotos/<token>.jpg`** (`src/web.rs:190`, `src/web.rs:361-383`): öffentlich und ohne Anmeldung, weil
+Mail-Programme die Bilder beim Öffnen laden. Nur Namen aus 43 Zeichen mit `.jpg` werden nachgeschlagen, alles
+andere und gelöschte Fotos ergeben 404, ein Datenbankfehler 503. Antwort `image/jpeg` mit
+`Cache-Control: public, max-age=31536000, immutable`, denn ein Foto ändert sich unter seinem Namen nie.
+
+**Löschung nach 7 Tagen** (`src/fotos.rs:23-25`, `src/fotos.rs:229-238`): Fotos, die älter als 7 Tage sind und
+in keinem Newsletter vorkommen (der Token steht in keinem `campaigns.body_html`, gleich welcher Status), löscht
+das Programm. Es räumt nach jedem neuen Foto auf (`src/fotos.rs:192`) und stündlich im Versand-Task, das erste
+Mal direkt nach dem Start (`src/versand.rs:852-864`). Fotos in Newslettern bleiben, solange der Newsletter da
+ist; ein Löschen von Newslettern gibt es heute nicht. Grund: Mail-Programme laden Bilder auch Wochen nach dem
+Versand. Folge: Nimmt der Assistent ein Foto aus dem Entwurf wieder heraus, verschwindet es 7 Tage nach der
+Übernahme; ein Foto, das erst später als 7 Tage nach der Übernahme in einen Entwurf käme, wäre schon weg.
+
+**Grenzen:** Die Quelle ist an die Chat-Plattform gebunden, die beim Einsatz läuft; ihren Ursprung trägt man in
+`NEWSLETTER_FOTO_QUELLEN` ein. Die Download-Links der Anhänge sind oft nur kurz gültig, abgelaufene Links meldet das
+Werkzeug verständlich. Transparenz (PNG, WebP) geht bei der Umwandlung in JPEG verloren.
+
+**Belege:** E2E-Test `y_assistent_foto_aus_dem_chat_in_der_test_mail` (`tests/e2e.rs:2800`) mit einer
+nachgebauten Chat-Ablage: aus ohne Quelle, Ablehnung fremder Quelle, Umleitung, Nicht-Bild, abgelaufener Link und
+fehlender Beschreibung; Hochkant-Foto gedreht und auf 1200 Pixel verkleinert, ohne Exif; Foto in Entwurf und
+Test-Mail; nach 8 Tagen bleibt das Foto im Newsletter, das unbenutzte ist weg (404). Zur Prüfung der
+`<img>`-Quellen: `r_assistent_leerer_verteiler_und_fotos` (`tests/e2e.rs:1503`).
+
 ## 2. Datenmodell
 
 ### 2.1 Vorhanden
@@ -96,6 +139,20 @@ Jede Mail hat eine Fußzeile mit persönlichem Abmelde-Link sowie `List-Unsubscr
 | `unsubscribed_at` | Abmeldung bzw. Bereinigung |
 | `confirm_token`, `confirm_expires_at`, `unsubscribe_token` | je 43 Zeichen, eindeutig |
 
+**`fotos`** (`migrations/0012_fotos.sql`, Stufe 2, Abschnitt 1.5)
+
+| Spalte | Bedeutung |
+|---|---|
+| `id` | fortlaufend, nur intern |
+| `token` | 43 Zeichen, zufällig, eindeutig (`fotos_token`); Name in `/fotos/<token>.jpg` |
+| `breite`, `hoehe` | Pixel nach dem Verkleinern (Breite höchstens 1200) |
+| `daten` | JPEG ohne Exif-Daten (`MEDIUMBLOB`, bis 16 MB; nach dem Verkleinern meist 100 bis 300 KB) |
+| `created_at` | Zeitpunkt der Übernahme (UTC), Index `fotos_created` für die Löschung nach 7 Tagen |
+
+Keine Fremdschlüssel: Ob ein Foto gebraucht wird, ergibt sich daraus, ob sein Token im HTML eines Newsletters
+steht. Die Fotos liegen damit in der Datensicherung der Datenbank (Abschnitt 3.4), ein eigenes Volume braucht es
+nicht.
+
 **`campaigns`**: Betreff, `body_text`, `body_html`, Status `draft → approved → sending ⇄ paused → done`.
 **`deliveries`**: je Newsletter und Kontakt eine Zeile, Status `pending/sending/sent/failed/skipped`,
 `attempts`, `next_attempt_at`, `locked_at`, `last_error`, `sent_at`. Fremdschlüssel auf `campaigns` mit
@@ -108,7 +165,7 @@ erst löschen, wenn seine Sendungen weg sind (wichtig für Löschfristen, Abschn
   werden `signup_*` überschrieben und `confirmed_at`, `confirm_ip`, `unsubscribed_at` geleert
   (`src/store.rs:171`). Der Nachweis zeigt also immer nur die letzte Einwilligung.
 - **Kein Ereignisprotokoll** in der Datenbank (wer hat wann freigegeben, importiert, abgemeldet).
-- **Keine Zuordnung zu Personen**: Freigaben laufen per Shell, ohne Benutzer.
+- **Zuordnung zu Personen**: Über `/mcp` meldet sich jede Person mit ihrem Benutzer an (OAuth); Werkzeugaufrufe stehen mit Benutzer-ID im Protokoll (`event=mcp.tool`).
 
 ### 2.3 Geplant: Mitarbeiter-Benutzer und Benutzergruppen (nur Konzept)
 
@@ -116,15 +173,18 @@ Nichts davon ist gebaut und nichts davon ist für den ersten Versand nötig. **Z
 **Empfänger-Adressen** (ansehen, suchen, anlegen, ändern, abmelden). Newsletter schreiben, testen und
 freigeben gehört nicht dazu; das bleibt beim Unterkommando `campaign` bzw. der späteren Bedienung. Was ein
 Mitarbeiter darf, bestimmt allein seine **Benutzergruppe**. Mitarbeiter mit dem passenden Recht legen
-weitere Benutzer selbst an; jeder Benutzer kann sein Passwort per Mail zurücksetzen.
+weitere Benutzer selbst an. Angemeldet wird nur per Passkey (WebAuthn), ein Passwort gibt es nicht (Stand
+4.12.2026, siehe `docs/entscheidungen.md`).
 
 | Tabelle (geplant) | Spalten | Zweck |
 |---|---|---|
-| `users` | `id`, `email` (eindeutig), `name`, `password_hash` (Argon2id, NULL bis zum ersten Setzen), `created_by` → `users.id`, `created_at`, `last_login_at`, `disabled_at` | Mitarbeiter-Zugang. Keine Rechte am Benutzer selbst. |
+| `users` | `id`, `email` (eindeutig), `name`, `webauthn_handle` (16 Zufallsbytes, eindeutig), `created_by` → `users.id`, `created_at`, `last_login_at`, `disabled_at` | Mitarbeiter-Zugang. Keine Rechte am Benutzer selbst. |
+| `passkeys` | `id`, `user_id`, `credential_id` (eindeutig), `public_key` (P-256, SEC1), `sign_count`, `name`, `created_at`, `last_used_at` | Mehrere Passkeys je Benutzer; der letzte lässt sich nicht entfernen |
+| `passkey_challenges` | `challenge_hash`, `purpose` (`anmelden`/`registrieren`), `user_id`, `link_id`, `expires_at` | Einmalige Challenge, 5 Minuten |
 | `user_groups` | `id`, `name` (eindeutig), `description` | Benutzergruppe, z. B. „Adresspflege“, „Verwaltung“ |
 | `user_group_members` | `user_id`, `group_id`; PK aus beiden | Zugehörigkeit; ein Benutzer kann in mehreren Gruppen sein |
 | `user_group_rights` | `group_id`, `right`; PK aus beiden | Rechte der Gruppe, siehe Liste unten |
-| `password_resets` | `id`, `user_id`, `token_hash` (eindeutig), `expires_at`, `used_at`, `requested_ip` | Passwort-Reset und erste Passwortvergabe |
+| `setup_links` | `id`, `user_id`, `token_hash` (eindeutig), `expires_at`, `used_at`, `requested_ip` | Einrichtungslink für den ersten oder einen neuen Passkey |
 | `sessions` | `id`, `user_id`, `token_hash`, `created_at`, `expires_at`, `ip` | Anmeldung im Browser (Cookie `HttpOnly`, `Secure`, `SameSite=Strict`) |
 | `consent_events` | `id`, `contact_id`, `at`, `kind` (`signup`, `confirm`, `unsubscribe`, `import`, `clean`, `staff_add`, `staff_change`), `ip`, `source`, `consent_text_version`, `user_id` NULL, `note` | Verlauf des Nachweises statt Überschreiben (Lücke 2.2) |
 | `audit_log` | `id`, `at`, `user_id` NULL, `actor` (`web`, `cli`, `system`), `action`, `object_type`, `object_id`, `details` (JSON, ohne Adressen) | Protokoll: wer hat wann was geändert |
@@ -132,16 +192,19 @@ weitere Benutzer selbst an; jeder Benutzer kann sein Passwort per Mail zurückse
 **Rechte** (feste Liste im Programm, Zuordnung zur Gruppe in der Datenbank): `kontakte.lesen`,
 `kontakte.anlegen`, `kontakte.aendern`, `kontakte.abmelden`, `kontakte.export`, `benutzer.verwalten`
 (Benutzer anlegen, sperren, Gruppen zuweisen), `gruppen.verwalten`. Jede Route prüft genau ein Recht; ohne
-Gruppe darf ein Benutzer nichts. Der erste Benutzer entsteht über ein Unterkommando auf dem Server, damit es
-kein Standardpasswort gibt. Der letzte Benutzer mit `benutzer.verwalten` lässt sich nicht sperren.
+Gruppe darf ein Benutzer nichts. Der erste Benutzer entsteht über ein Unterkommando auf dem Server, das einen
+einmaligen Einrichtungslink ausgibt; es gibt keinen Standardzugang. Der letzte Benutzer mit `benutzer.verwalten` lässt sich nicht sperren.
 
 **Benutzer anlegen:** Wer `benutzer.verwalten` hat, legt Name, Adresse und Gruppen fest. Das Programm
-vergibt kein Passwort, sondern schickt denselben einmaligen Link wie beim Reset; der neue Benutzer setzt sein
-Passwort selbst.
+schickt eine Einladung mit einmaligem Link (48 Stunden); der neue Benutzer richtet darüber seinen Passkey ein.
 
-**Passwort-Reset:** Formular „Passwort vergessen“ nimmt die Adresse und antwortet immer gleich (kein Hinweis,
-ob es den Benutzer gibt). Der Link enthält 32 Zufallsbytes, gespeichert wird nur der Hash, gültig 60 Minuten,
-einmal verwendbar. Nach dem Setzen enden alle Sitzungen des Benutzers. Drosselung je Adresse und IP wie bei
+**Passkey:** ES256 mit `residentKey` und `userVerification` „required“, ohne Attestierung. Die Challenge
+gilt 5 Minuten, einmal und nur für ihren Zweck; Ursprung, RP-ID, Benutzerprüfung und Signatur werden geprüft,
+ein zurückfallender Zähler wird abgelehnt. Nach außen gibt es für jeden Fehler dieselbe Antwort.
+
+**Neuer Passkey:** „Kein Passkey zur Hand?“ nimmt die Adresse und antwortet immer gleich (kein Hinweis, ob es
+den Benutzer gibt); alternativ schickt ein Verwalter den Link. Der Link enthält 32 Zufallsbytes, gespeichert
+wird nur der Hash, einmal verwendbar; selbst angefordert gilt er 60 Minuten, vom Verwalter geschickt 48 Stunden. Nach dem Einlösen enden alle Sitzungen des Benutzers. Drosselung je Adresse und IP wie bei
 der Anmeldung der Leser.
 
 **Adressen, die Mitarbeiter anlegen oder ändern:**
@@ -188,6 +251,7 @@ Alle Werte aus Umgebungsvariablen (`src/config.rs:96`), vollständige Liste im R
 | Erscheinung | `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_SIGNUP_*`, `NEWSLETTER_TOPIC` |
 | Nachweis, Proxy | `NEWSLETTER_CONSENT_VERSION`, `NEWSLETTER_TRUSTED_PROXIES` |
 | Versand | `NEWSLETTER_SEND_PER_MINUTE/_HOUR/_DAY` (Standard 10/60/500, `src/config.rs:173-175`), `NEWSLETTER_SEND_MAX_ATTEMPTS`, `NEWSLETTER_SEND_POLL_MS` |
+| Fotos aus dem Chat | `NEWSLETTER_FOTO_QUELLEN`: erlaubte Ursprünge der Chat-Anhänge, durch Komma getrennt; leer = aus. Ein ungültiger Eintrag verhindert den Start, sobald `/mcp` an ist (`src/main.rs:102`, `src/main.rs:279-281`) |
 
 ### 3.3 Secrets
 
@@ -223,6 +287,9 @@ in dieses Netz kommt.
 Ein Formular auf einer fremden Domain kann also nicht direkt posten. Wege: (a) Link oder iframe auf die eigene
 Seite `/anmelden` (einfach, IP stimmt), (b) API auf derselben Domain über den Proxy einbinden, (c) die Website
 reicht serverseitig weiter – dann muss sie `X-Forwarded-For` setzen und als Proxy eingetragen sein.
+Weg (c) ist ohne eigene Technik abgedeckt und getestet: direkt, weitergereicht und gefälschte Angabe eines
+nicht eingetragenen Servers (E2E-Test `n2_weitergereichte_anmeldung_ueber_den_website_server`, README
+„Anmeldung über den Server der Website weiterreichen“, `docs/entscheidungen.md`).
 
 ## 4. Sicherheit und Datenschutz
 
@@ -251,7 +318,8 @@ belegen, wer wann welchen Newsletter bekam. Ein dauerhaftes Protokoll der Bedien
 
 ### 4.3 Löschfristen (offen, nicht gebaut)
 
-Heute wird nie etwas gelöscht. Vorschlag als täglicher Lauf im Versand-Task:
+Heute wird außer unbenutzten Fotos aus dem Chat (7 Tage, Abschnitt 1.5) nichts gelöscht. Vorschlag als
+täglicher Lauf im Versand-Task:
 
 | Daten | Vorschlag | Begründung |
 |---|---|---|

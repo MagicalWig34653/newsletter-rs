@@ -1,28 +1,14 @@
 //! Konfiguration aus Umgebungsvariablen.
 
-use std::fmt;
-
-/// Zugang zum SMTP-Server.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Smtp {
-    pub host: String,
-    pub port: u16,
-    pub user: String,
-    pub pass: String,
-    pub from: String,
-}
-
-impl fmt::Debug for Smtp {
-    // Das Passwort taucht nie in Logs auf.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Smtp")
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("user", &self.user)
-            .field("pass", &if self.pass.is_empty() { "" } else { "***" })
-            .field("from", &self.from)
-            .finish()
-    }
+/// Verschlüsselung zum SMTP-Server (`SMTP_TLS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmtpTls {
+    /// STARTTLS ist Pflicht; ohne TLS gehen weder Zugangsdaten noch Mails raus (Standard).
+    Required,
+    /// TLS von Anfang an (implizites TLS, Port 465; Standard bei diesem Port).
+    Wrapper,
+    /// Klartext, nur ausdrücklich und nur ohne Zugangsdaten (z. B. Mailpit zum Testen).
+    None,
 }
 
 /// Texte der Anmeldeseite und der Willkommens-Mail; jeder Einsatz liefert seine eigenen.
@@ -63,33 +49,146 @@ pub struct Config {
     /// Öffentliche Basisadresse für Links in Mails, ohne abschließenden Schrägstrich.
     pub public_url: String,
     pub consent_version: String,
-    pub sender_name: String,
     /// Akzentfarbe als `#rrggbb`.
     pub accent_color: String,
     /// Proxys, deren `X-Forwarded-For` zählt; leer = keinem Header trauen.
     pub trusted_proxies: crate::proxy::TrustedProxies,
     pub texts: Texts,
-    pub smtp: Smtp,
+    /// Schlüssel für die Passwörter der Mailserver (`NEWSLETTER_ENCRYPTION_KEY`, Pflicht).
+    pub schluessel: crate::schluessel::Schluessel,
+    /// Bisherige Werte `SMTP_*`, `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_SEND_PER_*`: nur noch Quelle der einmaligen
+    /// Übernahme als erster Mailserver ([`crate::mailserver::env_uebernehmen`]); `None`, wenn `SMTP_FROM` fehlt.
+    pub env_mailserver: Option<crate::mailserver::Eingabe>,
     pub sending: Sending,
+    /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`).
+    pub mcp_http: bool,
+    /// Migrationen beim Start einspielen (`NEWSLETTER_MIGRATE_ON_START`, Standard `an`). Im Swarm `aus`:
+    /// dort läuft `newsletter migrate` als Einmal-Job vor dem Ausrollen.
+    pub migrate_on_start: bool,
+    /// Passkeys (einziger Anmeldeweg); `None`, wenn die öffentliche Adresse keine RP-ID hergibt
+    /// (IP-Adresse oder http außerhalb von localhost) und nichts Abweichendes eingetragen ist.
+    pub passkey: Option<crate::passkey::Rp>,
+    /// Anmeldung über den Server der Website (`NEWSLETTER_WEBSITE_KEY` und `NEWSLETTER_TURNSTILE_SECRET`);
+    /// `None` = aus.
+    pub website: Option<crate::website::Zugang>,
+    /// Wo Turnstile-Antworten geprüft werden (`NEWSLETTER_TURNSTILE_VERIFY_URL`, für Tests).
+    pub turnstile_url: String,
+    /// Erlaubt Mailserver-Ziele im eigenen Rechner und in privaten Netzen (`NEWSLETTER_MAILSERVER_INTERN=an`).
+    /// Testhaken: nur der E2E-Bau (Feature `e2e`) liest ihn; im ausgelieferten Programm ist er immer aus.
+    pub mailserver_intern: bool,
+    /// Nur während eines Schlüsselwechsels: der bisherige Schlüssel (`NEWSLETTER_ENCRYPTION_KEY_OLD`).
+    pub schluessel_alt: Option<crate::schluessel::Schluessel>,
 }
 
-/// Einstellungen des Newsletter-Versands.
+/// Einstellungen des Newsletter-Versands (die Grenzen stehen je Mailserver in der Datenbank).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sending {
-    /// Höchstzahl Mails je Minute, Stunde und Tag; 0 = keine Grenze.
-    pub per_minute: u32,
-    pub per_hour: u32,
-    pub per_day: u32,
     /// Höchstzahl der Versuche je Empfänger bei vorübergehenden Fehlern.
     pub max_attempts: u32,
     /// Abstand der Versanddurchläufe in Millisekunden.
     pub poll_ms: u64,
 }
 
+/// Geheimnisse, die statt als Variable auch aus einer Datei kommen dürfen (`<NAME>_FILE`, z. B. ein
+/// Swarm-Secret unter `/run/secrets/…`).
+pub const GEHEIMNISSE: [&str; 7] = [
+    "DATABASE_URL",
+    "DB_PASSWORD",
+    "SMTP_PASS",
+    "NEWSLETTER_ENCRYPTION_KEY",
+    "NEWSLETTER_ENCRYPTION_KEY_OLD",
+    "NEWSLETTER_WEBSITE_KEY",
+    "NEWSLETTER_TURNSTILE_SECRET",
+];
+
+/// Liefert den Wert von `k` oder den Inhalt der Datei aus `k_FILE` (ohne Zeilenende am Schluss).
+/// Beides zugleich ist mehrdeutig und ein Fehler.
+pub fn geheimnis(get: &impl Fn(&str) -> Option<String>, k: &str) -> Result<Option<String>, String> {
+    let gesetzt = |n: &str| get(n).filter(|v| !v.trim().is_empty());
+    match (gesetzt(k), gesetzt(&format!("{k}_FILE"))) {
+        (Some(_), Some(_)) => Err(format!(
+            "{k} und {k}_FILE sind beide gesetzt; bitte nur eines"
+        )),
+        (Some(v), None) => Ok(Some(v)),
+        (None, Some(pfad)) => std::fs::read_to_string(&pfad)
+            .map(|v| Some(v.trim_end_matches(['\r', '\n']).to_string()))
+            .map_err(|e| format!("{k}_FILE {pfad:?} nicht lesbar: {e}")),
+        (None, None) => Ok(None),
+    }
+}
+
+/// Verbindung aus `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` und `DB_PASSWORD` (Swarm: nur das Passwort ist ein
+/// Secret). Ohne `DB_HOST` gilt `DATABASE_URL`; mit `DB_HOST` bleibt eine zusätzlich eingebundene `DATABASE_URL`
+/// unbeachtet (sie hält beim Rückweg das Abbild von davor am Laufen).
+fn url_aus_teilen(get: &impl Fn(&str) -> Option<String>) -> Result<Option<String>, String> {
+    let wert = |k: &str| get(k).filter(|v| !v.trim().is_empty());
+    let Some(host) = wert("DB_HOST") else {
+        return Ok(None);
+    };
+    let passwort = wert("DB_PASSWORD").ok_or("DB_PASSWORD fehlt (oder DB_PASSWORD_FILE)")?;
+    let kodiert = |s: &str| {
+        s.bytes()
+            .map(|b| match b {
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                    (b as char).to_string()
+                }
+                _ => format!("%{b:02X}"),
+            })
+            .collect::<String>()
+    };
+    let host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host
+    };
+    Ok(Some(format!(
+        "mysql://{}:{}@{host}:{}/{}",
+        kodiert(&wert("DB_USER").unwrap_or_else(|| "newsletter".into())),
+        kodiert(&passwort),
+        wert("DB_PORT").unwrap_or_else(|| "3306".into()),
+        kodiert(&wert("DB_NAME").unwrap_or_else(|| "newsletter".into())),
+    )))
+}
+
+/// Datenbank-Verbindung für die Unterkommandos, die nur die Datenbank brauchen (`*_FILE` wie überall).
+pub fn datenbank_url(get: &impl Fn(&str) -> Option<String>) -> Result<String, String> {
+    let passwort = geheimnis(get, "DB_PASSWORD")?;
+    let teile = url_aus_teilen(&|k| {
+        if k == "DB_PASSWORD" {
+            passwort.clone()
+        } else {
+            get(k)
+        }
+    })?;
+    match teile {
+        Some(url) => Ok(url),
+        None => geheimnis(get, "DATABASE_URL")?.ok_or_else(|| {
+            "Datenbank fehlt: DB_HOST und DB_PASSWORD_FILE (oder DATABASE_URL)".into()
+        }),
+    }
+}
+
 impl Config {
     /// Liest die Konfiguration aus den Umgebungsvariablen des Prozesses.
     pub fn from_env() -> Result<Self, String> {
-        Self::from_lookup(|k| std::env::var(k).ok())
+        Self::from_lookup_mit_dateien(|k| std::env::var(k).ok())
+    }
+
+    /// Wie [`Config::from_lookup`], löst aber vorher die [`GEHEIMNISSE`] über `*_FILE` auf.
+    pub fn from_lookup_mit_dateien(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let mut werte = std::collections::HashMap::new();
+        for k in GEHEIMNISSE {
+            if let Some(v) = geheimnis(&get, k)? {
+                werte.insert(k, v);
+            }
+        }
+        Self::from_lookup(|k| {
+            if GEHEIMNISSE.contains(&k) {
+                werte.get(k).cloned()
+            } else {
+                get(k)
+            }
+        })
     }
 
     /// Liest die Konfiguration über eine Nachschlagefunktion (für Tests).
@@ -112,35 +211,11 @@ impl Config {
             Ok(u) if matches!(u.scheme(), "http" | "https") && u.host_str().is_some() => {}
             _ => return Err(format!("NEWSLETTER_PUBLIC_URL ungültig: {public_url:?}")),
         }
-        let port_raw = val("SMTP_PORT", "25");
-        let port = match port_raw.parse::<u16>() {
-            Ok(p) if p > 0 => p,
-            _ => return Err(format!("SMTP_PORT ungültig: {port_raw:?}")),
-        };
         let accent = val("NEWSLETTER_ACCENT_COLOR", "#0054a3").to_ascii_lowercase();
         if crate::theme::parse_hex(&accent).is_none() {
             return Err(format!(
                 "NEWSLETTER_ACCENT_COLOR ungültig (erwartet #rrggbb): {accent:?}"
             ));
-        }
-        // Ausdrücklich leer gesetzte Pflichttexte sind ein Konfigurationsfehler, kein Standardwert.
-        let not_blank = |k: &str| match get(k) {
-            Some(v) if v.trim().is_empty() => Err(format!(
-                "{k} ist leer gesetzt; bitte einen Text eintragen oder die Variable weglassen"
-            )),
-            _ => Ok(()),
-        };
-        for k in [
-            "NEWSLETTER_SENDER_NAME",
-            "NEWSLETTER_SIGNUP_HEADING",
-            "NEWSLETTER_SIGNUP_INTRO",
-            "NEWSLETTER_SIGNUP_BUTTON",
-        ] {
-            not_blank(k)?;
-        }
-        let sender_name = val("NEWSLETTER_SENDER_NAME", "Beispielpraxis");
-        if sender_name.chars().any(char::is_control) {
-            return Err("NEWSLETTER_SENDER_NAME enthält Steuerzeichen".into());
         }
         let text = |k: &str, def: &str, max: usize| -> Result<String, String> {
             let v = val(k, def).trim().to_string();
@@ -159,8 +234,24 @@ impl Config {
             button: text("NEWSLETTER_SIGNUP_BUTTON", &d.button, MAX_BUTTON)?,
             topic: text("NEWSLETTER_TOPIC", &d.topic, MAX_TEXT)?,
         };
+        // Interne Stellschrauben sind fest. Nur der E2E-Bau (Feature `e2e`) liest sie aus der Umgebung, damit die
+        // Tests schnell laufen und eine Attrappe statt Turnstile prüfen; im ausgelieferten Programm gilt immer der Standard.
+        let fest = |k: &str, def: &str| {
+            if cfg!(feature = "e2e") {
+                val(k, def)
+            } else {
+                def.to_string()
+            }
+        };
         let num = |k: &str, def: u64, min: u64, max: u64| -> Result<u64, String> {
-            let raw = val(k, &def.to_string());
+            let raw = if matches!(
+                k,
+                "NEWSLETTER_SEND_MAX_ATTEMPTS" | "NEWSLETTER_SEND_POLL_MS"
+            ) {
+                fest(k, &def.to_string())
+            } else {
+                val(k, &def.to_string())
+            };
             match raw.trim().parse::<u64>() {
                 Ok(n) if (min..=max).contains(&n) => Ok(n),
                 _ => Err(format!(
@@ -170,9 +261,6 @@ impl Config {
         };
         let limit = |k: &str, def: u64| num(k, def, 0, 1_000_000).map(|n| n as u32);
         let sending = Sending {
-            per_minute: limit("NEWSLETTER_SEND_PER_MINUTE", 10)?,
-            per_hour: limit("NEWSLETTER_SEND_PER_HOUR", 60)?,
-            per_day: limit("NEWSLETTER_SEND_PER_DAY", 500)?,
             max_attempts: num("NEWSLETTER_SEND_MAX_ATTEMPTS", 4, 1, 20)? as u32,
             poll_ms: num("NEWSLETTER_SEND_POLL_MS", 5000, 50, 3_600_000)?,
         };
@@ -184,30 +272,195 @@ impl Config {
         let trusted_proxies = crate::proxy::TrustedProxies::parse(
             &get("NEWSLETTER_TRUSTED_PROXIES").unwrap_or_default(),
         )?;
-        let database_url = need("DATABASE_URL")?;
-        let from = need("SMTP_FROM")?;
-        if from.parse::<lettre::Address>().is_err() {
-            return Err(format!("SMTP_FROM ist keine gültige Adresse: {from:?}"));
+        let mcp_http = match val("NEWSLETTER_MCP_HTTP", "aus").trim() {
+            "an" => true,
+            "aus" => false,
+            v => {
+                return Err(format!(
+                    "NEWSLETTER_MCP_HTTP ungültig (erwartet an oder aus): {v:?}"
+                ));
+            }
+        };
+        if mcp_http {
+            // Tokens und Passwörter gehen über diese Adresse: nur https, http nur auf der eigenen Maschine.
+            let u = url::Url::parse(&public_url).expect("oben geprüft");
+            let lokal = matches!(
+                u.host(),
+                Some(url::Host::Domain("localhost"))
+                    | Some(url::Host::Ipv4(std::net::Ipv4Addr::LOCALHOST))
+                    | Some(url::Host::Ipv6(std::net::Ipv6Addr::LOCALHOST))
+            );
+            if u.scheme() != "https" && !lokal {
+                return Err(format!(
+                    "NEWSLETTER_MCP_HTTP=an braucht eine https-Adresse in NEWSLETTER_PUBLIC_URL: {public_url:?}"
+                ));
+            }
+            if u.path() != "/" || u.query().is_some() {
+                return Err(format!(
+                    "NEWSLETTER_MCP_HTTP=an braucht NEWSLETTER_PUBLIC_URL ohne Pfad: {public_url:?}"
+                ));
+            }
         }
+        let mailserver_intern = match fest("NEWSLETTER_MAILSERVER_INTERN", "aus").trim() {
+            "an" => true,
+            "aus" => false,
+            v => {
+                return Err(format!(
+                    "NEWSLETTER_MAILSERVER_INTERN ungültig (erwartet an oder aus): {v:?}"
+                ));
+            }
+        };
+        let migrate_on_start = match val("NEWSLETTER_MIGRATE_ON_START", "an").trim() {
+            "an" => true,
+            "aus" => false,
+            v => {
+                return Err(format!(
+                    "NEWSLETTER_MIGRATE_ON_START ungültig (erwartet an oder aus): {v:?}"
+                ));
+            }
+        };
+        let rp_id = get("NEWSLETTER_PASSKEY_RP_ID").filter(|v| !v.trim().is_empty());
+        let rp_origin = get("NEWSLETTER_PASSKEY_ORIGIN").filter(|v| !v.trim().is_empty());
+        let rp = crate::passkey::Rp::neu(
+            &public_url,
+            rp_id.as_deref(),
+            rp_origin.as_deref(),
+            "Newsletter",
+        );
+        let passkey = match rp {
+            Ok(rp) => Some(rp),
+            // Ausdrücklich eingetragen, aber falsch: nicht starten.
+            Err(e) if rp_id.is_some() || rp_origin.is_some() => return Err(e),
+            Err(_) => None,
+        };
+        let gesetzt = |k: &str| get(k).filter(|v| !v.trim().is_empty());
+        let website = match (
+            gesetzt("NEWSLETTER_WEBSITE_KEY"),
+            gesetzt("NEWSLETTER_TURNSTILE_SECRET"),
+        ) {
+            (None, None) => None,
+            (Some(_), None) => {
+                return Err(
+                    "NEWSLETTER_WEBSITE_KEY braucht auch NEWSLETTER_TURNSTILE_SECRET".into(),
+                );
+            }
+            (None, Some(_)) => {
+                return Err(
+                    "NEWSLETTER_TURNSTILE_SECRET braucht auch NEWSLETTER_WEBSITE_KEY".into(),
+                );
+            }
+            (Some(k), Some(t)) => {
+                if k.chars().count() < crate::website::MIN_SCHLUESSEL {
+                    return Err(format!(
+                        "NEWSLETTER_WEBSITE_KEY ist zu kurz (mindestens {} Zeichen)",
+                        crate::website::MIN_SCHLUESSEL
+                    ));
+                }
+                Some(crate::website::Zugang {
+                    schluessel: k,
+                    turnstile_secret: t,
+                    turnstile_url: fest(
+                        "NEWSLETTER_TURNSTILE_VERIFY_URL",
+                        crate::website::TURNSTILE_URL,
+                    ),
+                })
+            }
+        };
+        let database_url = match url_aus_teilen(&get)? {
+            Some(url) => url,
+            None => need("DATABASE_URL")?,
+        };
+        let schluessel = crate::schluessel::Schluessel::aus_text(&need("NEWSLETTER_ENCRYPTION_KEY").map_err(
+            |_| {
+                "NEWSLETTER_ENCRYPTION_KEY fehlt (oder NEWSLETTER_ENCRYPTION_KEY_FILE): Schlüssel für die Passwörter der \
+                 Mailserver, erzeugen mit: openssl rand -base64 32"
+                    .to_string()
+            },
+        )?)?;
+        let env_mailserver = env_mailserver(&get, &val, &limit)?;
         Ok(Config {
             listen: val("NEWSLETTER_LISTEN", "0.0.0.0:8080"),
             database_url,
             public_url,
             consent_version: val("NEWSLETTER_CONSENT_VERSION", "2026-12"),
-            sender_name,
             accent_color: accent,
             trusted_proxies,
             texts,
+            schluessel,
+            env_mailserver,
             sending,
-            smtp: Smtp {
-                host: val("SMTP_HOST", "localhost"),
-                port,
-                user: get("SMTP_USER").unwrap_or_default(),
-                pass: get("SMTP_PASS").unwrap_or_default(),
-                from,
-            },
+            mcp_http,
+            mailserver_intern,
+            migrate_on_start,
+            passkey,
+            website,
+            turnstile_url: fest(
+                "NEWSLETTER_TURNSTILE_VERIFY_URL",
+                crate::website::TURNSTILE_URL,
+            ),
+            schluessel_alt: gesetzt("NEWSLETTER_ENCRYPTION_KEY_OLD")
+                .map(|k| crate::schluessel::Schluessel::aus_text(&k))
+                .transpose()
+                .map_err(|e| format!("NEWSLETTER_ENCRYPTION_KEY_OLD: {e}"))?,
         })
     }
+}
+
+/// Die bisherigen Werte des Postausgangs als Eingabe für den ersten Mailserver; geprüft wie früher beim Start,
+/// damit eine falsche alte `.env` nicht still einen kaputten Mailserver anlegt. `None` ohne `SMTP_FROM`.
+fn env_mailserver(
+    get: &impl Fn(&str) -> Option<String>,
+    val: &impl Fn(&str, &str) -> String,
+    limit: &impl Fn(&str, u64) -> Result<u32, String>,
+) -> Result<Option<crate::mailserver::Eingabe>, String> {
+    let Some(from) = get("SMTP_FROM").filter(|v| !v.trim().is_empty()) else {
+        return Ok(None);
+    };
+    if from.parse::<lettre::Address>().is_err() {
+        return Err(format!("SMTP_FROM ist keine gültige Adresse: {from:?}"));
+    }
+    let port_raw = val("SMTP_PORT", "25");
+    let port = match port_raw.parse::<u16>() {
+        Ok(p) if p > 0 => p,
+        _ => return Err(format!("SMTP_PORT ungültig: {port_raw:?}")),
+    };
+    let user = get("SMTP_USER").unwrap_or_default();
+    let tls_raw = val("SMTP_TLS", if port == 465 { "wrapper" } else { "required" });
+    let tls = match tls_raw.trim().to_ascii_lowercase().as_str() {
+        "required" => "required",
+        "wrapper" => "wrapper",
+        "none" if user.is_empty() => "none",
+        "none" => {
+            return Err("SMTP_TLS=none ist mit SMTP_USER nicht erlaubt: Zugangsdaten gingen im \
+                        Klartext über das Netz; bitte required (STARTTLS) oder wrapper (Port 465) setzen"
+                .into());
+        }
+        _ => {
+            return Err(format!(
+                "SMTP_TLS ungültig (erwartet required, wrapper oder none): {tls_raw:?}"
+            ));
+        }
+    };
+    let name = val("NEWSLETTER_SENDER_NAME", "Newsletter");
+    if name.chars().any(char::is_control) {
+        return Err("NEWSLETTER_SENDER_NAME enthält Steuerzeichen".into());
+    }
+    let host = val("SMTP_HOST", "localhost");
+    Ok(Some(crate::mailserver::Eingabe {
+        bezeichnung: host.clone(),
+        host,
+        port: port.into(),
+        tls: tls.into(),
+        benutzer: user,
+        passwort: get("SMTP_PASS").filter(|p| !p.is_empty()),
+        absender_name: name,
+        absender_adresse: from,
+        antwort_an: String::new(),
+        pro_minute: limit("NEWSLETTER_SEND_PER_MINUTE", 10)?,
+        pro_stunde: limit("NEWSLETTER_SEND_PER_HOUR", 60)?,
+        pro_tag: limit("NEWSLETTER_SEND_PER_DAY", 500)?,
+        standard: true,
+    }))
 }
 
 #[cfg(test)]
@@ -215,6 +468,53 @@ mod tests {
     use super::*;
     use crate::proxy::TrustedProxies;
     use std::collections::HashMap;
+
+    /// Regelwerk SECRETS: Geheimnisse als Swarm-Secrets über `*_FILE`.
+    #[test]
+    fn geheimnisse_aus_dateien() {
+        let dir = std::env::temp_dir().join(format!("nl-cfg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("db");
+        let pw = dir.join("pw");
+        std::fs::write(&db, "mysql://u:p@db:3306/nl\n").unwrap();
+        std::fs::write(&pw, "geheim\n").unwrap();
+        let m: HashMap<String, String> = [
+            ("DATABASE_URL_FILE", db.to_str().unwrap()),
+            ("SMTP_PASS_FILE", pw.to_str().unwrap()),
+            ("SMTP_USER", "u"),
+            ("SMTP_FROM", "newsletter@example.test"),
+            (
+                "NEWSLETTER_ENCRYPTION_KEY",
+                "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+            ),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let c = Config::from_lookup_mit_dateien(|k| m.get(k).cloned()).unwrap();
+        assert_eq!(c.database_url, "mysql://u:p@db:3306/nl");
+        assert_eq!(
+            c.env_mailserver.unwrap().passwort.as_deref(),
+            Some("geheim")
+        );
+
+        // Beides zugleich ist mehrdeutig, eine fehlende Datei ein klarer Fehler.
+        let mut beide = m.clone();
+        beide.insert("DATABASE_URL".into(), "mysql://x@y/z".into());
+        let e = Config::from_lookup_mit_dateien(|k| beide.get(k).cloned()).unwrap_err();
+        assert!(
+            e.contains("DATABASE_URL") && e.contains("DATABASE_URL_FILE"),
+            "{e}"
+        );
+        let mut weg = m.clone();
+        weg.insert(
+            "SMTP_PASS_FILE".into(),
+            dir.join("fehlt").to_str().unwrap().into(),
+        );
+        let e = Config::from_lookup_mit_dateien(|k| weg.get(k).cloned()).unwrap_err();
+        assert!(e.contains("SMTP_PASS_FILE"), "{e}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn load(pairs: &[(&str, &str)]) -> Result<Config, String> {
         let m: HashMap<String, String> = pairs
@@ -224,10 +524,102 @@ mod tests {
         Config::from_lookup(|k| m.get(k).cloned())
     }
 
-    const MIN: [(&str, &str); 2] = [
+    const MIN: [(&str, &str); 3] = [
         ("DATABASE_URL", "mysql://u:p@127.0.0.1:3306/nl"),
         ("SMTP_FROM", "newsletter@example.test"),
+        (
+            "NEWSLETTER_ENCRYPTION_KEY",
+            "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+        ),
     ];
+
+    fn ms(c: Config) -> crate::mailserver::Eingabe {
+        c.env_mailserver.expect("SMTP_FROM gesetzt")
+    }
+
+    /// Ohne SMTP_FROM gibt es nichts zu übernehmen; SMTP_* ist keine Pflicht mehr.
+    #[test]
+    fn smtp_nur_noch_quelle_der_uebernahme() {
+        let c = load(&[
+            ("DATABASE_URL", "mysql://x@db/nl"),
+            (
+                "NEWSLETTER_ENCRYPTION_KEY",
+                "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+            ),
+        ])
+        .unwrap();
+        assert!(c.env_mailserver.is_none());
+        let e = ms(load(&MIN).unwrap());
+        assert!(e.standard);
+        assert_eq!(e.absender_name, "Newsletter");
+    }
+
+    #[test]
+    fn schluessel_ist_pflicht_und_wird_geprueft() {
+        let e = load(&MIN[..2]).unwrap_err();
+        assert!(
+            e.contains("NEWSLETTER_ENCRYPTION_KEY") && e.contains("openssl rand -base64 32"),
+            "{e}"
+        );
+        let mut p = MIN[..2].to_vec();
+        p.push(("NEWSLETTER_ENCRYPTION_KEY", "zu-kurz"));
+        let e = load(&p).unwrap_err();
+        assert!(e.contains("NEWSLETTER_ENCRYPTION_KEY"), "{e}");
+        assert!(
+            !format!("{:?}", load(&MIN).unwrap())
+                .contains("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+        );
+    }
+
+    /// F4 (Audit 03.12.): TLS ist Standard; Klartext nur ausdrücklich und ohne Zugangsdaten.
+    #[test]
+    fn mcp_http_nur_mit_https_und_ohne_pfad() {
+        let mit = |url: &str, wert: &str| {
+            let mut p = MIN.to_vec();
+            p.push(("NEWSLETTER_PUBLIC_URL", url));
+            p.push(("NEWSLETTER_MCP_HTTP", wert));
+            load(&p)
+        };
+        assert!(!load(&MIN).unwrap().mcp_http);
+        assert!(mit("https://news.example.test", "an").unwrap().mcp_http);
+        assert!(mit("https://news.example.test/", "an").unwrap().mcp_http);
+        assert!(mit("http://localhost:8080", "an").unwrap().mcp_http);
+        assert!(!mit("http://news.example.test", "aus").unwrap().mcp_http);
+        let e = mit("http://news.example.test", "an").unwrap_err();
+        assert!(e.contains("https"), "{e}");
+        let e = mit("https://example.test/news", "an").unwrap_err();
+        assert!(e.contains("ohne Pfad"), "{e}");
+        let e = mit("https://news.example.test", "ja").unwrap_err();
+        assert!(e.contains("NEWSLETTER_MCP_HTTP"), "{e}");
+    }
+
+    #[test]
+    fn smtp_tls() {
+        assert_eq!(ms(load(&MIN).unwrap()).tls, "required");
+        let mit = |extra: &[(&'static str, &'static str)]| {
+            let mut v = MIN.to_vec();
+            v.extend_from_slice(extra);
+            load(&v)
+        };
+        assert_eq!(ms(mit(&[("SMTP_PORT", "465")]).unwrap()).tls, "wrapper");
+        assert_eq!(ms(mit(&[("SMTP_PORT", "587")]).unwrap()).tls, "required");
+        assert_eq!(ms(mit(&[("SMTP_TLS", "wrapper")]).unwrap()).tls, "wrapper");
+        assert_eq!(
+            ms(mit(&[("SMTP_TLS", "REQUIRED")]).unwrap()).tls,
+            "required"
+        );
+        assert_eq!(ms(mit(&[("SMTP_TLS", "none")]).unwrap()).tls, "none");
+        let e = mit(&[
+            ("SMTP_TLS", "none"),
+            ("SMTP_USER", "nutzer"),
+            ("SMTP_PASS", "geheim"),
+        ])
+        .unwrap_err();
+        assert!(e.contains("SMTP_TLS") && e.contains("SMTP_USER"), "{e}");
+        assert!(!e.contains("geheim"), "{e}");
+        let e = mit(&[("SMTP_TLS", "opportunistic")]).unwrap_err();
+        assert!(e.contains("SMTP_TLS"), "{e}");
+    }
 
     #[test]
     fn standardwerte() {
@@ -236,13 +628,14 @@ mod tests {
         assert_eq!(c.database_url, "mysql://u:p@127.0.0.1:3306/nl");
         assert_eq!(c.public_url, "http://localhost:8080");
         assert_eq!(c.consent_version, "2026-12");
-        assert_eq!(c.sender_name, "Beispielpraxis");
         assert_eq!(c.accent_color, "#0054a3");
         assert_eq!(c.trusted_proxies, TrustedProxies::default());
-        assert_eq!(c.smtp.host, "localhost");
-        assert_eq!(c.smtp.port, 25);
-        assert_eq!(c.smtp.from, "newsletter@example.test");
-        assert_eq!(c.smtp.user, "");
+        let m = ms(c);
+        assert_eq!(m.host, "localhost");
+        assert_eq!(m.port, 25);
+        assert_eq!(m.absender_adresse, "newsletter@example.test");
+        assert_eq!(m.benutzer, "");
+        assert_eq!((m.pro_minute, m.pro_stunde, m.pro_tag), (10, 60, 500));
     }
 
     #[test]
@@ -260,25 +653,30 @@ mod tests {
             ("SMTP_USER", "nutzer"),
             ("SMTP_PASS", "geheim"),
             ("SMTP_FROM", "info@example.test"),
+            (
+                "NEWSLETTER_ENCRYPTION_KEY",
+                "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+            ),
         ])
         .unwrap();
         assert_eq!(c.listen, "127.0.0.1:9000");
         assert_eq!(c.public_url, "https://news.example.test");
         assert_eq!(c.consent_version, "2027-01");
-        assert_eq!(c.sender_name, "Praxis am See");
         assert_eq!(c.accent_color, "#aa3300");
         assert_eq!(
             c.trusted_proxies,
             TrustedProxies::parse("10.0.0.0/8,::1").unwrap()
         );
-        assert_eq!(c.smtp.host, "mail.example.test");
-        assert_eq!(c.smtp.port, 587);
-        assert_eq!(c.smtp.user, "nutzer");
-        assert_eq!(c.smtp.pass, "geheim");
         assert!(
             !format!("{c:?}").contains("geheim"),
             "Passwort im Debug-Text"
         );
+        let m = ms(c);
+        assert_eq!(m.absender_name, "Praxis am See");
+        assert_eq!(m.host, "mail.example.test");
+        assert_eq!(m.port, 587);
+        assert_eq!(m.benutzer, "nutzer");
+        assert_eq!(m.passwort.as_deref(), Some("geheim"));
     }
 
     #[test]
@@ -342,65 +740,83 @@ mod tests {
         assert_eq!(t.button.len(), 40);
     }
 
+    /// Die Stacks reichen die Übernahmewerte leer durch (kein Standardwert): leer heißt „nicht gesetzt“.
     #[test]
-    fn ausdruecklich_leere_texte_sind_ein_fehler() {
-        for k in [
-            "NEWSLETTER_SIGNUP_HEADING",
-            "NEWSLETTER_SIGNUP_INTRO",
-            "NEWSLETTER_SIGNUP_BUTTON",
-            "NEWSLETTER_SENDER_NAME",
-        ] {
-            for v in ["", "   "] {
-                let mut p = MIN.to_vec();
-                p.push((k, v));
-                let e = load(&p).expect_err(&format!("{k}={v:?} akzeptiert"));
-                assert!(e.contains(k) && e.contains("leer"), "{k}: {e}");
-            }
-        }
-        // Das Thema darf leer sein.
+    fn leere_inhaltsvariablen_gelten_als_nicht_gesetzt() {
         let mut p = MIN.to_vec();
-        p.push(("NEWSLETTER_TOPIC", " "));
-        assert_eq!(load(&p).unwrap().texts.topic, "");
+        p.extend([
+            ("NEWSLETTER_SIGNUP_HEADING", ""),
+            ("NEWSLETTER_SIGNUP_INTRO", "   "),
+            ("NEWSLETTER_SIGNUP_BUTTON", ""),
+            ("NEWSLETTER_TOPIC", " "),
+            ("NEWSLETTER_ACCENT_COLOR", ""),
+            ("NEWSLETTER_CONSENT_VERSION", ""),
+        ]);
+        let c = load(&p).unwrap();
+        assert_eq!(c.texts, Texts::default());
+        assert_eq!(c.accent_color, "#0054a3");
+        assert_eq!(c.consent_version, "2026-12");
+    }
+
+    /// Interne Stellschrauben sind fest; die Umgebung ändert sie nicht (nur der Testhaken des E2E-Baus).
+    #[cfg(not(feature = "e2e"))]
+    #[test]
+    fn interne_werte_gelten_nicht_aus_der_umgebung() {
+        let mut p = MIN.to_vec();
+        p.extend([
+            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "2"),
+            ("NEWSLETTER_SEND_POLL_MS", "200"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", "http://x.example.test/v"),
+            ("NEWSLETTER_WEBSITE_KEY", "0123456789abcdef0123456789abcdef"),
+            ("NEWSLETTER_TURNSTILE_SECRET", "geheim"),
+        ]);
+        let c = load(&p).unwrap();
+        assert_eq!((c.sending.max_attempts, c.sending.poll_ms), (4, 5000));
+        assert_eq!(c.turnstile_url, crate::website::TURNSTILE_URL);
+        assert_eq!(
+            c.website.unwrap().turnstile_url,
+            crate::website::TURNSTILE_URL
+        );
+    }
+
+    /// Mit dem Testhaken (nur im E2E-Bau) lassen sich die Werte setzen.
+    #[cfg(feature = "e2e")]
+    #[test]
+    fn testhaken_setzt_interne_werte() {
+        let mut p = MIN.to_vec();
+        p.extend([
+            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "2"),
+            ("NEWSLETTER_SEND_POLL_MS", "200"),
+        ]);
+        let c = load(&p).unwrap();
+        assert_eq!((c.sending.max_attempts, c.sending.poll_ms), (2, 200));
+        for (k, val) in [
+            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "0"),
+            ("NEWSLETTER_SEND_POLL_MS", "10"),
+        ] {
+            let mut p = MIN.to_vec();
+            p.push((k, val));
+            assert!(load(&p).expect_err(k).contains(k));
+        }
     }
 
     #[test]
     fn versand_standard_und_eigene_werte() {
-        let v = load(&MIN).unwrap().sending;
-        assert_eq!(
-            (
-                v.per_minute,
-                v.per_hour,
-                v.per_day,
-                v.max_attempts,
-                v.poll_ms
-            ),
-            (10, 60, 500, 4, 5000)
-        );
+        let c = load(&MIN).unwrap();
+        assert_eq!((c.sending.max_attempts, c.sending.poll_ms), (4, 5000));
         let mut p = MIN.to_vec();
         p.extend([
             ("NEWSLETTER_SEND_PER_MINUTE", "0"),
             ("NEWSLETTER_SEND_PER_HOUR", "100"),
             ("NEWSLETTER_SEND_PER_DAY", "0"),
-            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "2"),
-            ("NEWSLETTER_SEND_POLL_MS", "200"),
         ]);
-        let v = load(&p).unwrap().sending;
-        assert_eq!(
-            (
-                v.per_minute,
-                v.per_hour,
-                v.per_day,
-                v.max_attempts,
-                v.poll_ms
-            ),
-            (0, 100, 0, 2, 200)
-        );
+        let c = load(&p).unwrap();
+        let m = ms(c);
+        assert_eq!((m.pro_minute, m.pro_stunde, m.pro_tag), (0, 100, 0));
         for (k, val) in [
             ("NEWSLETTER_SEND_PER_MINUTE", "-1"),
             ("NEWSLETTER_SEND_PER_HOUR", "viele"),
             ("NEWSLETTER_SEND_PER_DAY", "1.5"),
-            ("NEWSLETTER_SEND_MAX_ATTEMPTS", "0"),
-            ("NEWSLETTER_SEND_POLL_MS", "10"),
         ] {
             let mut p = MIN.to_vec();
             p.push((k, val));
@@ -414,7 +830,7 @@ mod tests {
         let e = load(&[("SMTP_FROM", "a@example.test")]).unwrap_err();
         assert!(e.contains("DATABASE_URL"), "{e}");
         let e = load(&[("DATABASE_URL", "mysql://x@db/nl")]).unwrap_err();
-        assert!(e.contains("SMTP_FROM"), "{e}");
+        assert!(e.contains("NEWSLETTER_ENCRYPTION_KEY"), "{e}");
     }
 
     #[test]
@@ -436,6 +852,44 @@ mod tests {
             let e = load(&p).expect_err(&format!("{k}={v} akzeptiert"));
             assert!(e.contains(k), "{k}: {e}");
         }
+    }
+
+    /// Lino 5.12.: Anmeldung über den Server der Website nur mit Schlüssel und Turnstile zusammen.
+    #[test]
+    fn website_zugang_braucht_schluessel_und_turnstile() {
+        assert!(load(&MIN).unwrap().website.is_none());
+        let key = "beispiel-schluessel-0123456789abcdef";
+        let mut p = MIN.to_vec();
+        p.push(("NEWSLETTER_WEBSITE_KEY", key));
+        p.push(("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"));
+        let z = load(&p).unwrap().website.unwrap();
+        assert_eq!(z.schluessel, key);
+        assert_eq!(z.turnstile_secret, "turnstile-geheim");
+        assert_eq!(
+            z.turnstile_url,
+            "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+        );
+        let dbg = format!("{:?}", load(&p).unwrap());
+        assert!(
+            !dbg.contains(key) && !dbg.contains("turnstile-geheim"),
+            "{dbg}"
+        );
+        // nur eines von beiden, zu kurzer Schlüssel: nicht starten
+        let e = load(&[MIN[0], MIN[1], MIN[2], ("NEWSLETTER_WEBSITE_KEY", key)]).unwrap_err();
+        assert!(e.contains("NEWSLETTER_TURNSTILE_SECRET"), "{e}");
+        let e = load(&[MIN[0], MIN[1], MIN[2], ("NEWSLETTER_TURNSTILE_SECRET", "x")]).unwrap_err();
+        assert!(e.contains("NEWSLETTER_WEBSITE_KEY"), "{e}");
+        let e = load(&[
+            MIN[0],
+            MIN[1],
+            ("NEWSLETTER_WEBSITE_KEY", "zu-kurz"),
+            ("NEWSLETTER_TURNSTILE_SECRET", "x"),
+        ])
+        .unwrap_err();
+        assert!(e.contains("32"), "{e}");
+        // Geheimnisse auch als Datei
+        assert!(GEHEIMNISSE.contains(&"NEWSLETTER_WEBSITE_KEY"));
+        assert!(GEHEIMNISSE.contains(&"NEWSLETTER_TURNSTILE_SECRET"));
     }
 
     #[test]

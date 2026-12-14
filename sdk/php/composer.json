@@ -1,0 +1,13 @@
+{
+  "name": "newsletter/website-sdk",
+  "description": "PHP-Bibliothek für den Server einer Website: reicht Newsletter-Anmeldungen signiert, mit Leser-IP und Turnstile-Antwort an das Newsletter-System weiter.",
+  "type": "library",
+  "license": "MIT",
+  "require": {
+    "php": ">=8.2",
+    "ext-curl": "*",
+    "ext-json": "*",
+    "ext-mbstring": "*"
+  },
+  "autoload": { "psr-4": { "Newsletter\\": "src/" } }
+}

@@ -4,24 +4,61 @@ PLATFORMS  ?= linux/amd64,linux/arm64
 PLATFORM   ?= linux/arm64
 SMOKE_IMAGE ?= newsletter-rs:abnahme
 TEST_DB    ?= newsletter-rs-test-mariadb
+# Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
+BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: frontend test e2e bilder image image-lokal smoke image-aufraeumen
+.PHONY: frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung bilder-mailserver bilder-mandanten konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 frontend:
 	cd frontend && npm ci --no-audit --no-fund && npm run check && npm run build
 
-# Format, Lints und alle Rust-Tests gegen eine eigene MariaDB.
-test: frontend
+# Format, Lints, Betriebsskripte, PHP-Bibliothek und alle Rust-Tests gegen eine eigene MariaDB.
+test: frontend deploy-skripte php-test
 	cargo fmt --check
 	cargo clippy --all-targets --features e2e -- -D warnings
 	@bash -c 'set -e; source scripts/dienste.sh; trap "container_weg $(TEST_DB)" EXIT; \
 	  mariadb_start $(TEST_DB); cargo test'
+
+# PHP-Bibliothek für den Server der Website: Syntax und Einheitentests ohne Netz
+php-test:
+	@for f in sdk/php/src/*.php sdk/php/src/Exception/*.php sdk/php/tests/*.php; do php -l "$$f" >/dev/null || exit 1; done
+	php sdk/php/tests/client_test.php
+
+# setup.sh, settings.sh und update.sh --redeploy ohne Docker (Stubs), dazu shellcheck.
+deploy-skripte:
+	shellcheck -x deploy/swarm/*.sh deploy/compose/*.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh
+	$(BASH5) scripts/test-deploy-skripte.sh
 
 e2e: frontend
 	scripts/e2e.sh
 
 bilder: frontend
 	scripts/bilder.sh
+
+# Verwalter-Oberfläche: alle Seiten hell/dunkel, Desktop/Handy nach docs/bilder/verwaltung/.
+bilder-verwaltung: frontend
+	scripts/bilder-verwaltung.sh
+
+# Mailserver-Seite: leer, Liste, Bearbeiten, Test-Mail ok/Fehler, ohne Recht, Wahl im Newsletter (1280/390 px).
+bilder-mandanten: frontend
+	scripts/bilder-mandanten.sh
+
+bilder-mailserver: frontend
+	scripts/bilder-mailserver.sh
+
+# Konzept der Verwalter-Oberfläche als PDF (docs/konzept/verwaltung.pdf), ohne Docker.
+konzept-pdf:
+	scripts/konzept-pdf.sh
+
+# Update und Rückweg einer Installation vom Stand vor der Mailserver-Verwaltung (Compose und Wegwerf-Swarm).
+update-probe:
+	docker build -t newsletter-rs-update:neu .
+	scripts/update-probe.sh compose
+	scripts/update-probe.sh swarm
+
+# Ablauf mit dem Assistenten: Bilder der echten Mails und Mitschnitt der Antworten.
+bilder-assistent: frontend
+	scripts/bilder-assistent.sh
 
 # Multi-Arch-Build ohne Push.
 image:
@@ -34,6 +71,11 @@ image-lokal:
 
 smoke:
 	scripts/smoke.sh $(PLATFORM) $(SMOKE_IMAGE)
+
+# Swarm-Stack auf einem Wegwerf-Swarm (Container newsletter-rs-swarm-smoke): update.sh mit Trockenlauf,
+# Erstinstallation, Anmeldung bis zur Mail in Mailpit, Update und Rückweg.
+smoke-swarm:
+	scripts/swarm-smoke.sh $(SMOKE_IMAGE)
 
 image-aufraeumen:
 	scripts/image-lokal.sh aufraeumen

@@ -6,6 +6,7 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::io::Read;
 
 /// Herkunft importierter Kontakte.
 pub const SOURCE: &str = "mailchimp-import";
@@ -75,6 +76,149 @@ pub struct Gelesen {
     pub leer_gelassen: Vec<Hinweis>,
 }
 
+/// Der Inhalt eines Export-ZIPs.
+#[derive(Debug)]
+pub struct Export {
+    pub dateien: Vec<Gelesen>,
+    /// Dateien im ZIP, die nicht übernommen werden, mit Grund.
+    pub ausgelassen: Vec<String>,
+}
+
+/// Höchstgröße einer Datei im ZIP nach dem Entpacken.
+const MAX_ENTPACKT: u64 = 50 * 1024 * 1024;
+
+/// Liest das ZIP aus Mailchimp („Export audience“) ohne Entpacken. Der Dateiname sagt, welche
+/// Kontakte darin stehen (`subscribed_email_audience_export_….csv` usw.); ein CSV mit anderem
+/// Namen bricht ab, damit nichts unbemerkt fehlt.
+pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
+    let mut e = Export {
+        dateien: vec![],
+        ausgelassen: vec![],
+    };
+    for eintrag in zip_eintraege(daten).map_err(|f| format!("{name}: {f}"))? {
+        let pfad = eintrag.pfad.to_lowercase();
+        let datei = pfad.rsplit('/').next().unwrap_or("");
+        // Ordner, macOS-Beiwerk und alles, was kein CSV ist.
+        if !datei.ends_with(".csv") || datei.starts_with("._") || pfad.starts_with("__macosx/") {
+            continue;
+        }
+        let anzeige: String = eintrag.pfad.chars().filter(|c| !c.is_control()).collect();
+        let art = if pfad.starts_with("sms") {
+            e.ausgelassen.push(format!("{anzeige}: SMS-Daten"));
+            continue;
+        } else if datei.starts_with("subscribed") {
+            Art::Angemeldet
+        } else if datei.starts_with("unsubscribed") {
+            Art::Abgemeldet
+        } else if datei.starts_with("cleaned") {
+            Art::Bereinigt
+        } else if datei.starts_with("non") {
+            e.ausgelassen.push(format!(
+                "{anzeige}: nie für den Newsletter angemeldet (non-subscribed)"
+            ));
+            continue;
+        } else {
+            return Err(format!(
+                "{name}: {anzeige} ist keiner Art zuzuordnen (erwartet subscribed…, unsubscribed… \
+                 oder cleaned….csv). ZIP entpacken und die Dateien einzeln angeben."
+            ));
+        };
+        let inhalt = eintrag
+            .entpacken()
+            .map_err(|f| format!("{name}: {anzeige}: {f}"))?;
+        e.dateien.push(lesen(art, &anzeige, &inhalt, tz)?);
+    }
+    if e.dateien.is_empty() {
+        return Err(format!(
+            "{name}: keine Datei mit angemeldeten, abgemeldeten oder bereinigten Kontakten"
+        ));
+    }
+    Ok(e)
+}
+
+struct ZipEintrag<'a> {
+    pfad: String,
+    methode: u16,
+    crc: u32,
+    gepackt: &'a [u8],
+}
+
+impl ZipEintrag<'_> {
+    fn entpacken(&self) -> Result<Vec<u8>, String> {
+        let mut raus = vec![];
+        let gelesen = match self.methode {
+            0 => self.gepackt.take(MAX_ENTPACKT + 1).read_to_end(&mut raus),
+            8 => flate2::read::DeflateDecoder::new(self.gepackt)
+                .take(MAX_ENTPACKT + 1)
+                .read_to_end(&mut raus),
+            m => return Err(format!("Packverfahren {m} nicht unterstützt")),
+        };
+        gelesen.map_err(|e| format!("beschädigt ({e})"))?;
+        if raus.len() as u64 > MAX_ENTPACKT {
+            return Err("größer als 50 MB".into());
+        }
+        let mut crc = flate2::Crc::new();
+        crc.update(&raus);
+        if crc.sum() != self.crc {
+            return Err("beschädigt (Prüfsumme falsch)".into());
+        }
+        Ok(raus)
+    }
+}
+
+/// Liest das Inhaltsverzeichnis eines ZIPs (ohne ZIP64 und ohne Kennwort).
+// shortcut: Archive unter 4 GB mit höchstens 65534 Dateien, für Kontaktexporte weit genug.
+fn zip_eintraege(d: &[u8]) -> Result<Vec<ZipEintrag<'_>>, String> {
+    const KEIN_ZIP: &str =
+        "kein ZIP oder unvollständig (notfalls entpacken und die CSV-Dateien einzeln angeben)";
+    let stueck = |ab: usize, n: usize| d.get(ab..ab.checked_add(n)?);
+    let u16_bei = |ab| stueck(ab, 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let u32_bei = |ab| stueck(ab, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    // Das Schlussverzeichnis steht am Ende, dahinter höchstens ein Kommentar.
+    let ende = (0..d.len().saturating_sub(21))
+        .rev()
+        .take(1 << 16)
+        .find(|&i| {
+            stueck(i, 4) == Some(b"PK\x05\x06")
+                && u16_bei(i + 20).is_some_and(|k| i + 22 + usize::from(k) == d.len())
+        })
+        .ok_or(KEIN_ZIP)?;
+    let lies = || -> Option<Result<Vec<ZipEintrag<'_>>, String>> {
+        let anzahl = u16_bei(ende + 10)?;
+        let mut p = u32_bei(ende + 16)? as usize;
+        let mut v = vec![];
+        for _ in 0..anzahl {
+            if stueck(p, 4)? != b"PK\x01\x02" {
+                return None;
+            }
+            let flags = u16_bei(p + 8)?;
+            let (methode, crc) = (u16_bei(p + 10)?, u32_bei(p + 16)?);
+            let gross = u32_bei(p + 20)? as usize;
+            let n = usize::from(u16_bei(p + 28)?);
+            let rest = usize::from(u16_bei(p + 30)?) + usize::from(u16_bei(p + 32)?);
+            let lokal = u32_bei(p + 42)? as usize;
+            let pfad = String::from_utf8_lossy(stueck(p + 46, n)?).into_owned();
+            if flags & 1 != 0 {
+                return Some(Err("mit Kennwort geschützt".into()));
+            }
+            if stueck(lokal, 4)? != b"PK\x03\x04" {
+                return None;
+            }
+            let ab =
+                lokal + 30 + usize::from(u16_bei(lokal + 26)?) + usize::from(u16_bei(lokal + 28)?);
+            v.push(ZipEintrag {
+                pfad,
+                methode,
+                crc,
+                gepackt: stueck(ab, gross)?,
+            });
+            p += 46 + n + rest;
+        }
+        Some(Ok(v))
+    };
+    lies().unwrap_or_else(|| Err(KEIN_ZIP.into()))
+}
+
 /// Liest eine Export-Datei. Spalten werden über ihren Namen gefunden (Groß-/Kleinschreibung egal);
 /// nur „Email Address“ ist Pflicht. Ein Fehler im CSV-Aufbau bricht ab.
 pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, String> {
@@ -90,8 +234,35 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
                 .eq_ignore_ascii_case(name)
         })
     };
-    let email_i =
-        spalte("Email Address").ok_or_else(|| format!("{datei}: Spalte „Email Address“ fehlt"))?;
+    let Some(email_i) = ["Email Address", "E-Mail-Adresse", "E-Mail Address"]
+        .into_iter()
+        .find_map(spalte)
+    else {
+        // Gefundene Namen zeigen; ohne Kopfzeile stünde hier eine Adresse, die wird nicht gezeigt.
+        let gefunden: Vec<String> = kopf
+            .iter()
+            .take(8)
+            .map(|h| match h.trim_start_matches('\u{feff}').trim() {
+                h if h.contains('@') => maskieren(h).chars().take(1).chain(['…']).collect(),
+                h => h.chars().take(40).collect(),
+            })
+            .collect();
+        return Err(format!(
+            "{datei}: Spalte „Email Address“ fehlt. Erste Zeile enthält: {}. Erwartet wird die \
+             unveränderte CSV-Datei aus dem Mailchimp-Export (Trennzeichen Komma).",
+            gefunden.join(", ")
+        ));
+    };
+    // Abgemeldete im Feld der Angemeldeten würden wieder angeschrieben.
+    if art == Art::Angemeldet
+        && let Some(s) = ["UNSUB_TIME", "CLEAN_TIME"]
+            .into_iter()
+            .find(|s| spalte(s).is_some())
+    {
+        return Err(format!(
+            "{datei}: hat die Spalte {s}, enthält also keine angemeldeten Kontakte"
+        ));
+    }
     let inaktiv_name = match art {
         Art::Angemeldet => None,
         Art::Abgemeldet => Some("UNSUB_TIME"),
@@ -138,7 +309,8 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
             adresse: maskieren(email),
             grund,
         };
-        if !crate::web::valid_email(email) {
+        // Gespeichert wird die Normalform (Domain nach IDNA), wie bei der Anmeldung über die Seite.
+        let Some(email_n) = crate::web::normalize_email(email) else {
             let grund = if email.is_empty() {
                 "leere Adresse"
             } else {
@@ -146,7 +318,7 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
             };
             g.uebersprungen.push(hinweis(grund.into()));
             continue;
-        }
+        };
         let mut t = [None; 3];
         for (k, (name, i)) in zeiten.iter().enumerate() {
             let v = feld(*i);
@@ -177,7 +349,7 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
             art,
             datei: datei.to_string(),
             zeile,
-            email: email.to_string(),
+            email: email_n,
             optin_at: t[0],
             optin_ip,
             confirm_at: t[1],
@@ -214,7 +386,7 @@ pub fn zusammenfuehren(zeilen: Vec<Zeile>) -> (Vec<Zeile>, u64) {
     let mut reihe: Vec<Zeile> = vec![];
     let mut index: std::collections::HashMap<String, usize> = Default::default();
     for z in zeilen {
-        let key = z.email.to_lowercase();
+        let key = crate::store::norm_key(&z.email);
         match index.get(&key) {
             None => {
                 index.insert(key, reihe.len());
@@ -248,6 +420,8 @@ pub struct Optionen {
     pub ohne_bestaetigung_ueberspringen: bool,
     /// Ohne: Trockenlauf, nichts wird gespeichert.
     pub ausfuehren: bool,
+    /// Für welche Newsletter die Person importieren darf: Personen außerhalb bleiben unberührt.
+    pub umfang: crate::rechte::Umfang,
 }
 
 /// Gelesene Zeilen einer Datei.
@@ -274,6 +448,10 @@ pub struct Bericht {
     pub aktiv_geblieben: u64,
     pub uebersprungen: Vec<Hinweis>,
     pub leer_gelassen: Vec<Hinweis>,
+    /// Dateien aus dem ZIP, die nicht übernommen wurden, mit Grund.
+    pub ausgelassen: Vec<String>,
+    /// Adressen, die schon zu einem Newsletter außerhalb der Rechte der Person gehören: nicht angefasst.
+    pub fremd: u64,
 }
 
 impl Bericht {
@@ -314,6 +492,13 @@ impl Bericht {
             let _ = writeln!(t, "  {} → {}: {v}", status(von), status(nach));
         }
         let _ = writeln!(t, "Unverändert: {}", self.unveraendert);
+        if self.fremd > 0 {
+            let _ = writeln!(
+                t,
+                "Nicht angefasst (gehören zu einem Newsletter, für den dir das Recht fehlt): {}",
+                self.fremd
+            );
+        }
         let _ = writeln!(t, "Zusammengeführte Doppelte: {}", self.doppelte);
         let _ = writeln!(
             t,
@@ -335,15 +520,22 @@ impl Bericht {
                 );
             }
         };
+        if !self.ausgelassen.is_empty() {
+            let _ = writeln!(
+                t,
+                "Nicht übernommen (Dateien im ZIP): {}",
+                self.ausgelassen.len()
+            );
+            for d in &self.ausgelassen {
+                let _ = writeln!(t, "  {d}");
+            }
+        }
         liste(&mut t, "Übersprungene Zeilen", &self.uebersprungen);
         liste(&mut t, "Angaben leer gelassen", &self.leer_gelassen);
         if self.gespeichert {
             let _ = writeln!(t, "\nGespeichert.");
         } else {
-            let _ = writeln!(
-                t,
-                "\nTrockenlauf – nichts gespeichert. Zum Speichern mit --ausfuehren wiederholen."
-            );
+            let _ = writeln!(t, "\nTrockenlauf – nichts gespeichert.");
         }
         t
     }
@@ -400,21 +592,41 @@ pub async fn importieren(
                 continue;
             }
         }
+        // nl-frei: Import: das Recht für den Ziel-Newsletter ist geprüft, Fremde zählt der Bericht als „fremd“
         let bestand: Option<Bestand> = sqlx::query_as(
-            "SELECT id, status, confirmed_at FROM contacts WHERE email_norm = LOWER(?) FOR UPDATE",
+            "SELECT id, status, confirmed_at FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
         )
-        .bind(&z.email)
+        .bind(store.mandant())
+        .bind(crate::store::norm_key(&z.email))
         .fetch_optional(&mut *tx)
         .await?;
         let ziel = z.art.status();
+        if let Some(c) = &bestand
+            && opt.umfang != crate::rechte::Umfang::Alle
+        {
+            let q = format!(
+                "SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {}",
+                opt.umfang.kontakte("c")
+            );
+            let da: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(q))
+                .bind(c.id)
+                .fetch_one(&mut *tx)
+                .await?;
+            if da == 0 {
+                b.fremd += 1;
+                continue;
+            }
+        }
         let Some(c) = bestand else {
             *b.neu.entry(ziel.into()).or_default() += 1;
             if opt.ausfuehren {
+                // nl-frei: Import: das Recht für den Ziel-Newsletter ist geprüft, Fremde zählt der Bericht als „fremd“
                 sqlx::query(
-                    "INSERT INTO contacts (email, status, source, consent_text_version, signup_at, signup_ip, \
+                    "INSERT INTO contacts (mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, \
                      confirmed_at, confirm_ip, unsubscribed_at, unsubscribe_token, created_at) \
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 )
+                .bind(store.mandant())
                 .bind(&z.email)
                 .bind(ziel)
                 .bind(SOURCE)
@@ -460,10 +672,13 @@ pub async fn importieren(
         }
         if nach == STATUS_SUBSCRIBED {
             // Wartend → angemeldet: die Einwilligung stammt aus Mailchimp, also auch der Nachweis.
+            // nl-frei: Import: das Recht für den Ziel-Newsletter ist geprüft, Fremde zählt der Bericht als „fremd“
             sqlx::query(
                 "UPDATE contacts SET status = 'subscribed', source = ?, consent_text_version = ?, signup_at = ?, \
                  signup_ip = ?, confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
-                 confirm_expires_at = NULL, unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
+                 confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
+                 request_at = NULL, request_ip = NULL, request_email = NULL, unsubscribe_token = COALESCE(unsubscribe_token, ?) \
+                 WHERE id = ?",
             )
             .bind(SOURCE)
             .bind(&opt.einwilligung_version)
@@ -476,9 +691,10 @@ pub async fn importieren(
             .execute(&mut *tx)
             .await?;
         } else {
+            // nl-frei: Import: das Recht für den Ziel-Newsletter ist geprüft, Fremde zählt der Bericht als „fremd“
             sqlx::query(
                 "UPDATE contacts SET status = ?, unsubscribed_at = COALESCE(unsubscribed_at, ?), \
-                 confirm_token = NULL, confirm_expires_at = NULL, \
+                 confirm_token = NULL, confirm_expires_at = NULL, request_email = NULL, \
                  unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
             )
             .bind(nach)
@@ -490,6 +706,7 @@ pub async fn importieren(
         }
     }
     if opt.ausfuehren {
+        crate::newsletter::kunde_abgleichen(&mut tx, store.mandant()).await?;
         tx.commit().await?;
     } else {
         tx.rollback().await?;
@@ -522,7 +739,7 @@ LATITUDE,LONGITUDE,GMTOFF,DSTOFF,TIMEZONE,CC,REGION,LAST_CHANGED,LEID,EUID,NOTES
             "{g:?}"
         );
         let a = &g.zeilen[0];
-        assert_eq!(a.email, "Anna@Example.test");
+        assert_eq!(a.email, "Anna@example.test", "Domain in Normalform");
         assert_eq!(a.zeile, 2);
         assert_eq!(a.optin_at, ts("2024-01-02 03:04:05"));
         assert_eq!(a.optin_ip.as_deref(), Some("192.0.2.1"));

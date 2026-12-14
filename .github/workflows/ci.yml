@@ -1,11 +1,21 @@
+# CI-Lärm (Karte 5974F6C5): push nur auf main, Branches laufen über ihren Pull Request (kein Doppellauf).
+# Entwurfs-PRs bekommen nur test und gitleaks; e2e startet, sobald der PR bereit ist (ready_for_review).
+# Ein neuer Lauf für denselben PR bzw. Branch bricht den älteren ab. Von Hand: workflow_dispatch.
 name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -42,11 +52,18 @@ jobs:
           npm ci --no-audit --no-fund
           npm run check
           npm run build
+      - name: Betriebsskripte (setup.sh, settings.sh, update.sh --redeploy)
+        run: |
+          shellcheck -x deploy/swarm/*.sh deploy/compose/*.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh
+          scripts/test-deploy-skripte.sh
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --features e2e -- -D warnings
       - run: cargo test
+      # PHP-Bibliothek (sdk/php); PHP ist auf ubuntu-24.04 vorinstalliert
+      - run: php --version && make php-test
 
   e2e:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     services:
       mariadb:
@@ -72,6 +89,8 @@ jobs:
       PLAYWRIGHT_VERSION: 1.65.1
     steps:
       - uses: actions/checkout@v7
+      - name: Zweite Datenbank für die Browser-Tests mit eigenen Texten
+        run: docker run --rm --network host mariadb:11 mariadb -h127.0.0.1 -uroot -ptestpw -e "CREATE DATABASE IF NOT EXISTS browser_texte"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -85,35 +104,12 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
       - name: Chromium für Playwright
-        run: npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium
+        run: npx -y playwright@"${PLAYWRIGHT_VERSION}" install --with-deps chromium
       - name: Auf Mailpit warten
         run: |
-          for i in $(seq 1 50); do curl -fs "$E2E_MAILPIT_API/api/v1/info" >/dev/null && exit 0; sleep 0.2; done
+          for _ in $(seq 1 50); do curl -fs "$E2E_MAILPIT_API/api/v1/info" >/dev/null && exit 0; sleep 0.2; done
           echo "Mailpit nicht erreichbar"; exit 1
       - run: scripts/e2e.sh
-
-  image:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-24.04
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
-      - name: Image bauen (ohne Push)
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: ${{ matrix.platform }}
-          push: false
-          tags: newsletter-rs:ci
-          cache-from: type=gha,scope=${{ matrix.platform }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
 
   gitleaks:
     runs-on: ubuntu-24.04

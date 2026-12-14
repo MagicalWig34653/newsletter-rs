@@ -9,5 +9,8 @@ subscribed_*.csv
 unsubscribed_*.csv
 cleaned_*.csv
 
-# Umgebungsdatei eines Einsatzes (enthält Zugangsdaten)
-deploy/.env
+# Umgebungsdatei eines Einsatzes (enthält Zugangsdaten); nur die Vorlage .env.example ist eingecheckt
+.env
+.env.*
+!.env.example
+*.bak

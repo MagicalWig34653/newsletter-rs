@@ -1,0 +1,17 @@
+# Zusatz zu stack.yaml, nur für Installationen aus der Zeit, als die ganze Datenbank-Adresse ein Secret war: update.sh
+# bindet ihn ein, solange DATABASE_URL_SECRET in .env steht. Das jetzige Abbild liest DB_HOST usw. und lässt die
+# Adresse unbeachtet; nach dem Rückweg (update.sh --rollback) braucht das Abbild davor genau sie.
+services:
+  app:
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+    secrets:
+      - { source: database_url, target: database_url }
+  migrate:
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+    secrets:
+      - { source: database_url, target: database_url }
+
+secrets:
+  database_url: { external: true, name: "${DATABASE_URL_SECRET:?von update.sh gesetzt}" }

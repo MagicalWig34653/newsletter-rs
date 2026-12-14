@@ -1,13 +1,12 @@
 // Erzeugt Screenshots aller Seitenzustände (hell/dunkel, Desktop/Handy).
 // Aufruf nur über scripts/bilder.sh (setzt BASE, MAILPIT_API, OUT).
 import { chromium } from './node_modules/playwright/index.mjs';
+import { mailJa } from './mail-ja.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const BASE = process.env.BASE;
 const API = process.env.MAILPIT_API;
-// Zweite Instanz, deren Mailserver nicht erreichbar ist (für den Zustand „Störung“).
-const BASE_STOERUNG = process.env.BASE_STOERUNG;
 const OUT = process.env.OUT;
 mkdirSync(OUT, { recursive: true });
 
@@ -17,6 +16,7 @@ const schemes = { hell: 'light', dunkel: 'dark' };
 
 let ip = 1;
 const browser = await chromium.launch();
+mailJa(browser);
 
 async function neueSeite(scheme, viewport) {
   const ctx = await browser.newContext({
@@ -91,8 +91,13 @@ async function sonderfaelle(scheme, viewport, suffix) {
   await da.click('button[type=submit]');
   await bild(da, `abmeldelink-drosselung-${suffix}`, 'Einen Moment bitte');
 
+  // Störung (z. B. Datenbank weg): Ein Versandfehler zeigt sie nicht mehr (die Mail geht im Hintergrund
+  // raus), daher liefert hier der Browser selbst die Antwort des Programms bei einem Datenbankfehler.
   const s = await neueSeite(scheme, viewport);
-  await s.goto(`${BASE_STOERUNG}/anmelden`);
+  await s.route('**/api/anmelden', (r) =>
+    r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ fehler: 'stoerung' }) }),
+  );
+  await s.goto(`${BASE}/anmelden`);
   await s.fill('#email', addr('stoerung'));
   await s.click('#einwilligung');
   await s.click('button[type=submit]');

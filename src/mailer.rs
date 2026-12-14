@@ -1,6 +1,8 @@
 //! Mails: Inhalte der Bestätigungs- und Willkommens-Mail sowie Versand per SMTP.
 
-use crate::config::Smtp;
+use crate::config::SmtpTls;
+use crate::mailserver::Mailserver;
+use crate::schluessel::Schluessel;
 use crate::store::Contact;
 use lettre::message::Mailbox;
 
@@ -21,22 +23,28 @@ pub struct Mail {
 pub enum SendError {
     Temporary(String),
     Permanent(String),
+    /// Der Versand kann erst weiter, wenn jemand etwas ändert (Ziel freigeben, Passwort eintragen). Ein Newsletter
+    /// wartet dann ohne Obergrenze und ohne einen Versuch zu verbrauchen. Der Text nennt nur Grund und Weg; was daraus
+    /// folgt (Versand wartet, Test-Mail erneut senden), sagt der Aufrufer.
+    Wartet(String),
 }
 
 impl std::fmt::Display for SendError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SendError::Temporary(e) | SendError::Permanent(e) => f.write_str(e),
+            SendError::Temporary(e) | SendError::Permanent(e) | SendError::Wartet(e) => {
+                f.write_str(e)
+            }
         }
     }
 }
 
 impl std::error::Error for SendError {}
 
-/// Versendet Mails.
+/// Versendet Mails über einen Mailserver aus der Verwaltung (Absender, Antwort-an und Zugang kommen von dort).
 #[async_trait::async_trait]
 pub trait Mailer: Send + Sync {
-    async fn send(&self, mail: Mail) -> Result<(), SendError>;
+    async fn send(&self, ms: &Mailserver, mail: Mail) -> Result<(), SendError>;
 }
 
 /// Bestätigungs-Mail der Anmeldung.
@@ -133,8 +141,8 @@ pub fn campaign_mail(
         let fuss = format!(
             "<hr style=\"border:none;border-top:1px solid #cccccc;margin:32px 0 16px\">\
              <p style=\"font-size:13px;color:#666666\">{} <a href=\"{}\">Newsletter abbestellen</a></p>",
-            escape(&grund),
-            escape(&link)
+            crate::hilfe::html_escape(&grund),
+            crate::hilfe::html_escape(&link)
         );
         match h.to_ascii_lowercase().rfind("</body>") {
             Some(i) => format!("{}{fuss}{}", &h[..i], &h[i..]),
@@ -150,16 +158,10 @@ pub fn campaign_mail(
     }
 }
 
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
 /// Kopfzeilen, die der Mailer selbst setzt und die nicht überschrieben werden dürfen.
-const RESERVED: [&str; 8] = [
+const RESERVED: [&str; 9] = [
     "from",
+    "reply-to",
     "to",
     "subject",
     "date",
@@ -173,11 +175,34 @@ fn has_crlf(s: &str) -> bool {
     s.contains(['\r', '\n'])
 }
 
+/// Absender und Antwort-an eines Mailservers.
+pub fn absender(ms: &Mailserver) -> Result<(Mailbox, Option<Mailbox>), String> {
+    let from: lettre::Address = ms
+        .absender_adresse
+        .parse()
+        .map_err(|e| format!("Absenderadresse: {e}"))?;
+    let antwort = match ms.antwort_an.trim() {
+        "" => None,
+        a => Some(Mailbox::new(
+            None,
+            a.parse().map_err(|e| format!("Antwort-an: {e}"))?,
+        )),
+    };
+    Ok((Mailbox::new(Some(ms.absender_name.clone()), from), antwort))
+}
+
 /// Baut die Mail für den Versand; lehnt Kopfzeilen-Einschleusung ab.
-pub fn build(from: &Mailbox, mail: &Mail) -> Result<lettre::Message, String> {
+pub fn build(
+    from: &Mailbox,
+    antwort_an: Option<&Mailbox>,
+    mail: &Mail,
+) -> Result<lettre::Message, String> {
     use lettre::message::header::{ContentType, HeaderName, HeaderValue};
-    if has_crlf(&mail.to) || has_crlf(&mail.subject) {
-        return Err("Zeilenumbruch in Empfänger oder Betreff".into());
+    if has_crlf(&mail.to) {
+        return Err("Empfänger ungültig: Zeilenumbruch in der Adresse".into());
+    }
+    if has_crlf(&mail.subject) {
+        return Err("Zeilenumbruch im Betreff".into());
     }
     let to: lettre::Address = mail
         .to
@@ -187,6 +212,9 @@ pub fn build(from: &Mailbox, mail: &Mail) -> Result<lettre::Message, String> {
         .from(from.clone())
         .to(Mailbox::new(None, to))
         .subject(mail.subject.clone());
+    if let Some(a) = antwort_an {
+        b = b.reply_to(a.clone());
+    }
     for (k, v) in &mail.headers {
         let valid = !k.is_empty() && k.bytes().all(|c| (33..=126).contains(&c) && c != b':');
         if !valid || RESERVED.contains(&k.to_ascii_lowercase().as_str()) {
@@ -209,41 +237,133 @@ pub fn build(from: &Mailbox, mail: &Mail) -> Result<lettre::Message, String> {
     .map_err(|e| format!("Mail bauen: {e}"))
 }
 
-/// Versand über einen SMTP-Server (STARTTLS, wenn angeboten; Anmeldung, wenn Benutzer gesetzt).
+/// Ersetzt in Tests das System-DNS: Name und Port, Antwort sind die Adressen.
+pub type Aufloeser = std::sync::Arc<crate::mailserver::AufloeserFn>;
+
+type Verbindung = (
+    chrono::NaiveDateTime,
+    std::net::IpAddr,
+    lettre::AsyncSmtpTransport<lettre::Tokio1Executor>,
+);
+
+/// Versand über die Mailserver aus der Datenbank. TLS je Mailserver: STARTTLS als Pflicht, implizites TLS oder
+/// ausdrücklich Klartext; Anmeldung, wenn ein Benutzer gesetzt ist. Vor jedem Versand wird das Ziel einmal aufgelöst
+/// und geprüft (interne Ziele nur nach Freigabe des Betreibers); die Verbindung geht an genau diese Adresse, das
+/// Zertifikat wird weiter für den Namen geprüft. Die Verbindung je Mailserver wird wiederverwendet, solange Datensatz
+/// und Adresse gleich bleiben.
 pub struct SmtpMailer {
-    from: Mailbox,
-    transport: lettre::AsyncSmtpTransport<lettre::Tokio1Executor>,
+    schluessel: Schluessel,
+    installation: std::sync::Arc<crate::installation::Installation>,
+    aufloeser: Option<Aufloeser>,
+    cache: std::sync::Mutex<std::collections::HashMap<u64, Verbindung>>,
 }
 
 impl SmtpMailer {
-    pub fn new(cfg: &Smtp, sender_name: &str) -> Result<Self, String> {
+    pub fn new(
+        schluessel: Schluessel,
+        installation: std::sync::Arc<crate::installation::Installation>,
+    ) -> Self {
+        SmtpMailer {
+            schluessel,
+            installation,
+            aufloeser: None,
+            cache: Default::default(),
+        }
+    }
+
+    /// Nur für Tests: eigene Auflösung statt System-DNS.
+    pub fn mit_aufloeser(mut self, a: Aufloeser) -> Self {
+        self.aufloeser = Some(a);
+        self
+    }
+
+    fn transport(
+        &self,
+        ms: &Mailserver,
+        ip: std::net::IpAddr,
+    ) -> Result<lettre::AsyncSmtpTransport<lettre::Tokio1Executor>, String> {
         use lettre::transport::smtp::client::{Tls, TlsParameters};
-        let addr: lettre::Address = cfg.from.parse().map_err(|e| format!("SMTP_FROM: {e}"))?;
-        let tls = TlsParameters::new(cfg.host.clone()).map_err(|e| format!("TLS: {e}"))?;
+        if let Some((stand, alt, t)) = self.cache.lock().expect("Cache").get(&ms.id)
+            && *stand == ms.updated_at
+            && *alt == ip
+        {
+            return Ok(t.clone());
+        }
+        // Das Zertifikat gilt dem Namen des Mailservers, die Verbindung geht an die geprüfte Adresse.
+        let params = || TlsParameters::new(ms.host.clone()).map_err(|e| format!("TLS: {e}"));
+        let tls = match ms.tls {
+            SmtpTls::Required => Tls::Required(params()?),
+            SmtpTls::Wrapper => Tls::Wrapper(params()?),
+            SmtpTls::None => Tls::None,
+        };
         let mut b =
-            lettre::AsyncSmtpTransport::<lettre::Tokio1Executor>::builder_dangerous(&cfg.host)
-                .port(cfg.port)
-                .tls(Tls::Opportunistic(tls))
+            lettre::AsyncSmtpTransport::<lettre::Tokio1Executor>::builder_dangerous(ip.to_string())
+                .port(ms.port)
+                .tls(tls)
                 .timeout(Some(std::time::Duration::from_secs(30)));
-        if !cfg.user.is_empty() {
+        if !ms.benutzer.is_empty() {
+            let pw = match &ms.passwort {
+                None => {
+                    return Err(format!(
+                        "Das Passwort für den Mailserver „{}“ fehlt. Bitte unter „Mailserver“ eintragen.",
+                        ms.bezeichnung
+                    ));
+                }
+                Some(p) => self
+                    .schluessel
+                    .entschluesseln(p)
+                    .map_err(|e| e.to_string())?,
+            };
             b = b.credentials(lettre::transport::smtp::authentication::Credentials::new(
-                cfg.user.clone(),
-                cfg.pass.clone(),
+                ms.benutzer.clone(),
+                pw,
             ));
         }
-        Ok(SmtpMailer {
-            from: Mailbox::new(Some(sender_name.to_string()), addr),
-            transport: b.build(),
-        })
+        let t = b.build();
+        self.cache
+            .lock()
+            .expect("Cache")
+            .insert(ms.id, (ms.updated_at, ip, t.clone()));
+        Ok(t)
     }
 }
 
 #[async_trait::async_trait]
 impl Mailer for SmtpMailer {
-    async fn send(&self, mail: Mail) -> Result<(), SendError> {
+    async fn send(&self, ms: &Mailserver, mail: Mail) -> Result<(), SendError> {
         use lettre::AsyncTransport;
-        let msg = build(&self.from, &mail).map_err(SendError::Permanent)?;
-        self.transport.send(msg).await.map(|_| ()).map_err(|e| {
+        let (from, antwort) = absender(ms).map_err(SendError::Permanent)?;
+        let msg = build(&from, antwort.as_ref(), &mail).map_err(SendError::Permanent)?;
+        // Gesperrte Ziele und fehlende Passwörter lassen den Versand warten (kein Fehlversuch), damit er nach der
+        // Freigabe bzw. dem Eintragen von selbst weiterläuft.
+        if !ms.benutzer.is_empty() && ms.passwort.is_none() {
+            return Err(SendError::Wartet(format!(
+                "Das Passwort für den Mailserver „{}“ fehlt. Bitte unter „Mailserver“ eintragen.",
+                ms.bezeichnung
+            )));
+        }
+        let ip = match crate::mailserver::ziel_aufloesen(
+            &ms.host,
+            ms.port,
+            self.installation.interne_ziele(),
+            self.aufloeser.as_deref(),
+        )
+        .await
+        {
+            Ok(adressen) => adressen[0],
+            Err(crate::mailserver::ZielFehler::Intern) => {
+                return Err(SendError::Wartet(format!(
+                    "Der Mailserver „{}“ liegt im eigenen oder in einem privaten Netz. Der Betreiber muss ihn unter \
+                     „Server“ freigeben.",
+                    ms.bezeichnung
+                )));
+            }
+            Err(e) => return Err(SendError::Temporary(format!("SMTP: {e}"))),
+        };
+        let transport = self
+            .transport(ms, ip)
+            .map_err(|e| SendError::Temporary(format!("SMTP: {e}")))?;
+        transport.send(msg).await.map(|_| ()).map_err(|e| {
             // 5xx: endgültig; 4xx, Verbindungs- und sonstige Fehler: vorübergehend.
             if e.is_permanent() {
                 SendError::Permanent(format!("SMTP: {e}"))
@@ -263,7 +383,7 @@ mod tests {
     }
 
     fn raw(m: &Mail) -> String {
-        String::from_utf8(build(&from(), m).expect("build").formatted()).unwrap()
+        String::from_utf8(build(&from(), None, m).expect("build").formatted()).unwrap()
     }
 
     #[test]
@@ -291,6 +411,7 @@ mod tests {
     fn willkommens_mail_mit_abmeldung() {
         let c = Contact {
             id: 1,
+            mandant_id: 1,
             email: "b@example.test".into(),
             status: "subscribed".into(),
             source: "website".into(),
@@ -320,6 +441,7 @@ mod tests {
     fn kontakt() -> Contact {
         Contact {
             id: 2,
+            mandant_id: 1,
             email: "t@example.test".into(),
             status: "subscribed".into(),
             source: "website".into(),
@@ -396,6 +518,8 @@ mod tests {
     fn kampagne(html: Option<&str>) -> crate::versand::Campaign {
         crate::versand::Campaign {
             id: 7,
+            mandant_id: 1,
+            mailserver_id: Some(1),
             subject: "Neuigkeiten im Dezember".into(),
             body_text: "Hallo,\n\nhier sind unsere Neuigkeiten.".into(),
             body_html: html.map(str::to_string),
@@ -469,6 +593,17 @@ mod tests {
     }
 
     #[test]
+    fn newsletter_fusszeile_maskiert_apostroph_im_absender() {
+        let k = kampagne(Some("<html><body><p>Hallo</p></body></html>"));
+        let m = campaign_mail("Praxis 'Am See'", &k, &kontakt(), "https://n.example.test");
+        let html = m.html.as_deref().expect("HTML-Teil");
+        assert!(
+            html.contains("Newsletter von Praxis &#39;Am See&#39; abonniert"),
+            "{html}"
+        );
+    }
+
+    #[test]
     fn einschleusung_wird_abgelehnt() {
         let ok = Mail {
             to: "d@example.test".into(),
@@ -499,9 +634,12 @@ mod tests {
                 ..ok.clone()
             },
         ];
-        for m in cases {
-            assert!(build(&from(), &m).is_err(), "akzeptiert: {m:?}");
+        for m in &cases {
+            assert!(build(&from(), None, m).is_err(), "akzeptiert: {m:?}");
         }
-        build(&from(), &ok).unwrap();
+        build(&from(), None, &ok).unwrap();
+        // Ein Umbruch in der Adresse liegt an der Adresse, nicht am System.
+        let e = build(&from(), None, &cases[0]).unwrap_err();
+        assert!(e.starts_with("Empfänger ungültig"), "{e}");
     }
 }

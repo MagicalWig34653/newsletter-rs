@@ -17,6 +17,17 @@ pub fn confirm_link(public_url: &str, token: &str) -> String {
     link(public_url, "/bestaetigen", token)
 }
 
+/// Einrichtungslink der Verwalter-Oberfläche (erster Verwalter, Einladung, Wiederherstellung): Über ihn
+/// registriert die Person einen Passkey.
+pub fn einrichten_link(public_url: &str, token: &str) -> String {
+    link(public_url, "/verwaltung/einrichten", token)
+}
+
+/// Bestätigungslink für eine neue Anmelde-Adresse der Verwaltung.
+pub fn anmeldeadresse_link(public_url: &str, token: &str) -> String {
+    link(public_url, "/verwaltung/adresse", token)
+}
+
 /// Abmelde-Link und die Kopfzeilen `List-Unsubscribe` und `List-Unsubscribe-Post` (RFC 8058)
 /// für einen Kontakt. Für jede Mail an Abonnenten zu verwenden.
 pub fn unsubscribe(public_url: &str, token: &str) -> (String, Vec<(String, String)>) {

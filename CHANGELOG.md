@@ -1,0 +1,115 @@
+# Änderungen
+
+Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/). `deploy/swarm/update.sh` zeigt diese Liste
+vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`.
+
+## [Unveröffentlicht]
+
+### Neu
+- Vor jeder Mail, die eine Aktion in der Verwaltung auslöst (Einladung, Link schicken, Adresse ändern, Empfänger
+  hinzufügen, Test-Mails), erscheint eine Rückfrage mit Empfänger, Betreff, Absender und Gültigkeit des Links. Erst nach
+  „Ja“ wird etwas angelegt oder verschickt; ein Doppelklick schickt nur eine Mail. Die Freigabe eines Versands nennt
+  auf dem Knopf die Zahl der Empfänger. Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht (nicht bei „Neue
+  Adresse verwerfen“, nicht bei einer Einladung, die ohnehin scheitert, nicht bei einem Empfänger, der wegen der Grenze je
+  Empfänger gerade keine Bestätigungs-Mail bekommen darf), und ihr Hinweis passt zum Fall (neu, noch nicht bestätigt, abgemeldet, bereinigt).
+- Versandseite: Vorschau der Mail, umschaltbar zwischen HTML und Text, in Handy- und Rechner-Breite. Sie zeigt Betreff,
+  Absender und Fußzeile wie im echten Versand (Abmeldelink nur als Platzhalter), im Entwurf auch mit ungespeichertem
+  Stand. Das HTML läuft in einem abgeschotteten Rahmen ohne Skripte und Formulare.
+- Rechte je Newsletter: In der Verwaltung wählt jede Gruppe, für welche Newsletter ihre Rechte gelten (Vorgabe: alle).
+  Bestehende Gruppen sehen weiter alle Newsletter. Wer nur einen Newsletter darf, sieht Personen, Versände und Berichte
+  der anderen nicht; Zugriffe darauf gelten als „nicht gefunden“.
+- Die Gruppenansicht trennt Rechte „je Newsletter“ von Rechten „für den ganzen Kunden“, zeigt die Newsletter-Auswahl immer
+  (bei mehreren Newslettern) und sagt, was Mitglieder sehen. Rechte und Auswahl werden zusammen gespeichert.
+- Der Assistent (MCP) nimmt bei allen Werkzeugen den Parameter `newsletter` (Kennung, Name oder Nummer) und lehnt fremde
+  Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
+
+### Wichtig beim Update
+- Mailserver im eigenen Netz (z. B. ein Relay im selben Docker-Netz, auch ein beim ersten Start aus `SMTP_*`
+  übernommener) gehen nach diesem Update nur noch, wenn der Betreiber auf der Seite „Server“ den Schalter „Mailserver
+  mit privater Adresse erlauben“ einschaltet. Bis dahin wartet der Versand über sie (ohne Versuche zu verbrauchen, ohne
+  Fehler; Versandseite und Übersicht nennen den Grund, für jeden wartenden Newsletter) und läuft nach dem Einschalten
+  von selbst weiter. Eine Test-Mail dagegen nennt nur Grund und Weg und bittet, sie danach erneut zu senden. Das Passwort eines
+  Mailservers gilt nur für sein Ziel (Server, Port, Benutzer): Ändert man eines davon, verlangt die Maske es neu.
+- Abbild, Repliken, CPU/Speicher, Protokollstufe, Versandversuche, Versandtakt und Turnstile-Prüfadresse sind fest und
+  werden nicht mehr aus `.env` gelesen; entsprechende Zeilen können entfallen. `settings.sh --check` weist darauf hin
+  (Warnung, kein Fehler), `--unset NAME` entfernt sie.
+- `settings.sh` bietet nur noch an, was nach dem ersten Start wirkt. Texte der Anmeldeseite, Farbe, alter
+  Postausgang, Adressen, Website-Schlüssel und die Schalter der Seite „Server“ ändert man in der Verwaltung.
+- Mit mehreren Repliken gilt eine Änderung auf der Seite „Server“ ohne Neustart überall (nach höchstens 2 Sekunden).
+- `.env` ist nur noch Übernahmequelle: Texte der Anmeldeseite, Akzentfarbe, Einwilligungsversion, Rückmelde- und
+  Prüfadressen sowie die Schalter Assistenten-Zugang (`NEWSLETTER_MCP_HTTP`), Foto-Quellen und zusätzliche Proxy-Netze
+  übernimmt das Programm beim ersten Start in die Datenbank (Migration `0022`, einmalig, mit Marker). Danach gelten die
+  Werte aus der Verwaltung („Einstellungen“, neu „Server“ für Superadmins) und Änderungen wirken ohne Neustart. Die
+  alten Variablen können nach dem Update aus `.env` entfallen; das Programm meldet beim Start, welche übrig sind.
+  Private Netze gelten automatisch als Proxy.
+- Mehrere Newsletter, Stufe B (Datenmodell, noch unsichtbar): Migration `0021` legt `newsletters` und `abos` an; jeder
+  Kunde bekommt „Newsletter 1“ mit seinen bisherigen Texten, alle Anmeldungen werden mit Nachweisen und unveränderten
+  Links nach `abos` kopiert. `newsletter migrate` meldet Prüfzahlen und bricht bei Abweichung ab. Der Rückweg auf das
+  vorige Abbild geht weiter (es schreibt `contacts`, das nächste Update gleicht `abos` neu ab).
+- Datenbank ohne TLS: Die bisherige Vorgabe der Einrichtung (`?ssl-mode=required`) konnte das Programm nie erfüllen.
+  Host, Port, Name und Benutzer stehen jetzt in `.env`, nur das Passwort im Secret `<STACK>_db_password`; `update.sh`
+  stellt einen Bestand selbst um. `settings.sh` ändert die Datenbank und die übrigen Secrets. `--db-tls` entfällt.
+- Einrichtung im Swarm wie bei Todolino: `setup.sh` fragt auch Port, Datenbank, Benutzer und den Namen des Secrets und
+  prüft die Anmeldung, bevor es etwas anlegt (`--skip-checks`, `--db-password-secret`). `update.sh` wiederholt einen
+  von Docker mit „update out of sequence“ abgelehnten Schritt und nennt sonst den nächsten Befehl.
+- Neu ist der Schlüssel `NEWSLETTER_ENCRYPTION_KEY` (Swarm: Secret `<STACK>_encryption_key`, legt `update.sh` an;
+  Compose: in `.env` eintragen, `openssl rand -base64 32`). Ohne ihn startet das Programm nicht.
+- Der erste Start übernimmt `SMTP_*` samt Passwort, Absender und Grenzen einmalig als Standard-Mailserver (Swarm:
+  `update.sh` bindet dafür `<STACK>_smtp_pass` weiter ein). Danach „Test-Mail an mich“ schicken. Secret und `SMTP_*`
+  erst nach dem ersten Versand entfernen.
+- Rückweg auf das vorige Abbild: Swarm `update.sh --rollback`; Compose alten Tag und
+  `NEWSLETTER_MIGRATE_ON_START=aus` in `.env`. Deploy-Anleitung, „Rückweg hinter die Mailserver-Verwaltung“.
+
+### Neu
+- Die Anmeldung zur Verwaltung sieht aus wie bei thermoctl-fleet; sie geht weiter nur per Passkey. Nach 5
+  Fehlversuchen ist die Anmeldung von diesem Gerät 15 Minuten gesperrt (je Konto: 50 in 24 Stunden, dann 60 Minuten);
+  der Link per E-Mail geht auch dann.
+- *Mein Konto*: angemeldete Geräte ansehen und abmelden, Name ändern, Anmelde-Adresse ändern (gilt nach dem Klick in
+  der Mail an die neue Adresse).
+- Sensible Änderungen (Personen, Rechte, Einstellungen, Mailserver, eigene Passkeys und Anmelde-Adresse, Download der
+  Empfängerliste) fragen noch einmal nach dem Passkey, wenn die letzte Prüfung länger als 5 Minuten her ist.
+- *Verwaltung → Empfänger*: „Adresse ändern“ (Recht „Adresse eines Empfängers ändern“). Die neue Adresse bekommt
+  eine Bestätigungs-Mail; bis dahin gilt die alte. Nie bestätigte Adressen werden sofort ersetzt. Der Verlauf nennt
+  alte und neue Adresse.
+- *Verwaltung → Mailserver*: mehrere Mailserver mit Absender, Antwortadresse und Versandgrenzen anlegen, ändern,
+  löschen, zum Standard machen und mit „Test-Mail an mich“ prüfen (Recht „Mailserver einrichten“). Das Passwort
+  steht verschlüsselt in der Datenbank und wird nie angezeigt.
+- Jeder Newsletter wählt seinen Mailserver (*Versände → Test und Freigabe*); Vorgabe ist der Standard.
+- Grundlage für mehrere Mandanten: Tabelle `mandanten`, `mandant_id` an Kontakten, Newslettern, Gruppen, Fotos und
+  Protokoll (vorerst nur Mandant 1).
+- Betrieb auf Formular-Backend-Niveau: `deploy/swarm/lib.sh` gibt allen Skripten dieselbe Terminal-Oberfläche
+  (whiptail/dialog, sonst Zeilenmodus; `--yes`, `--no-tui`, `--no-color` für CI). `setup.sh` fragt nur noch Adresse,
+  Datenbank (Swarm) und die erste Person mit Zugang (Passwörter und Schlüssel werden erzeugt),
+  `update.sh` zeigt „Was ist neu“ und fragt genau einmal.
+- Compose komplett: `deploy/compose/{setup,settings,update,admin,healthcheck,backup,restore}.sh`; Beispiel für den
+  TLS-Proxy in `deploy/proxy/nginx.conf.example`. `healthcheck.sh` nennt die laufende Version.
+- `/health` und `/ready` melden die Programmversion.
+- Compose: `update.sh` legt den fehlenden `NEWSLETTER_ENCRYPTION_KEY` selbst an; `update.sh --rollback` geht über die
+  Mailserver-Umstellung zurück (`NEWSLETTER_MIGRATE_ON_START=aus`, beim nächsten Update wieder an).
+- Der Mailchimp-Import nimmt das Export-ZIP direkt an (*Verwaltung → Import* und `import mailchimp --zip`);
+  `UNSUB_TIME`/`CLEAN_TIME` im Feld der Angemeldeten wird abgelehnt.
+- *Verwaltung → Import* zeigt nach dem Probelauf Angemeldet, Abgemeldet und Bereinigt je in den Dateien, neu und
+  geändert; die ZIP-Datei ist der erste Weg, einzelne CSV-Dateien liegen zugeklappt darunter.
+- Swarm-Stack `deploy/swarm/stack.yaml` mit `update.sh` (Trockenlauf, Backup, Migrationsjob, Rückweg) nach dem
+  Regelwerk für Server-Projekte; Abbild `ghcr.io/magicalwig34653/newsletter-rs` für linux/amd64 und linux/arm64.
+- `GET /health` (Prozess lebt) und `GET /ready` (Datenbank erreichbar, Schema auf Stand); `/healthz` bleibt als
+  Alias von `/ready`.
+- `newsletter migrate` spielt die Migrationen als Einmal-Job ein; `NEWSLETTER_MIGRATE_ON_START=aus` schaltet das
+  Einspielen beim Start ab (im Swarm gesetzt).
+- Geheimnisse aus Dateien: `DATABASE_URL_FILE` und `SMTP_PASS_FILE` (Swarm-Secrets).
+- `newsletter --version` nennt Version und Commit.
+
+### Behoben
+- Neuinstallation im Swarm: Die Website-Anbindung aus den Secrets galt erst nach einem Neustart, weil das
+  Programm vor der Migration startete.
+
+### Geändert
+- `setup.sh` fragt nur noch die Technik ab (keine Absender- und Postausgangs-Optionen mehr); Versandgrenzen und
+  Absendername gelten je Mailserver statt aus `NEWSLETTER_SEND_PER_*` und `NEWSLETTER_SENDER_NAME`.
+- Umgebungsdatei: `.env.example` im Wurzelordner statt `deploy/beispiel.env`; Compose liegt unter
+  `deploy/compose/compose.yaml` und liest dieselbe `.env`.
+
+## [0.1.0] – 2026-12-03
+
+- Anmeldung mit Double-Opt-in, Abmeldung, Versand mit Drosselung, Assistent (MCP), Mailchimp-Import,
+  Verwalter-Oberfläche.

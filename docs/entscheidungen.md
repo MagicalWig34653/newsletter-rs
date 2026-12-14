@@ -1,0 +1,722 @@
+# Entscheidungen
+
+Kurze Einträge: Datum, Entscheidung, Grund. Neue Einträge unten anfügen.
+
+## 2026-12-04 – Erster Versand: Fotos nur als Link
+
+Entscheidung (Lino, 07:11): Für den ersten Versand reichen Fotos als `https://`-Link im HTML; Fotos aus dem
+Chat kommen in Stufe 2.
+Grund: Der erste Versand (Mo 7.12.) sollte nicht an einer neuen Ablage hängen.
+
+## 2026-12-04 – Stufe 2: Fotos aus dem Chat über den Download-Link des Anhangs
+
+Entscheidung: Neues Werkzeug `foto_uebernehmen` (Recht `assistent.versenden`). Der Assistent gibt den
+Download-Link des Fotos aus dem Chat weiter (z. B. den kurzlebigen Link eines Chat-Anhangs) und eine kurze
+Beschreibung als Alternativtext. Das Programm lädt das Foto selbst und liefert ein fertiges `<img>` für
+`entwurf_speichern`.
+Grund: Ein Assistent kann die Bytes eines Chat-Bildes nicht verlässlich als Werkzeug-Argument weitergeben
+(ein Handyfoto wären Millionen Zeichen Base64); einen Download-Link geben Chat-Plattformen für Anhänge her.
+
+## 2026-12-04 – Stufe 2: Quellen, Ablage, Größe, Löschfrist
+
+- **Nur eingetragene Quellen:** `NEWSLETTER_FOTO_QUELLEN` (Ursprünge, durch Komma getrennt); ohne Eintrag
+  ist die Übernahme aus. Keine Umleitungen, 20 s Zeitlimit, höchstens 15 MB. Grund: Das Programm ruft
+  sonst beliebige Adressen ab (auch interne Dienste im Servernetz).
+- **Ablage in der Datenbank** (Tabelle `fotos`), öffentlich unter `/fotos/<zufall>.jpg`. Grund: kein
+  zusätzliches Volume im Einsatz, die Fotos sind in der Datensicherung der Datenbank enthalten; ein
+  Foto ist nach dem Verkleinern meist 100–300 KB groß.
+- **Größe/Format:** Exif-Drehung angewendet, auf 1200 Pixel Breite verkleinert (600 Pixel in der Mail,
+  doppelt für scharfe Bildschirme), als JPEG (Qualität 82) neu gespeichert. Angenommen werden JPEG, PNG und
+  WebP; HEIC nicht (die Meldung sagt, was zu tun ist). Grund: Mail-Programme zeigen JPEG überall; das neue
+  Speichern entfernt Exif-Daten wie Aufnahmeort und Gerät.
+- **Löschfrist:** Fotos, die in keinem Newsletter vorkommen, löscht das Programm nach 7 Tagen (bei jedem
+  neuen Foto und stündlich). Fotos in Newslettern bleiben, solange der Newsletter da ist. Grund: Mail-Programme
+  laden Bilder beim Öffnen, auch Wochen nach dem Versand.
+- **Alternativtext ist Pflicht** (`beschreibung`, höchstens 300 Zeichen). Grund: Barrierefreiheit und
+  Anzeige, wenn ein Mail-Programm Bilder blockiert.
+
+## 2026-12-04 – Anmeldung nur per Passkey (Karte 37B8D811)
+
+- **Nur Passkey** (WebAuthn) für Verwaltung und OAuth-Anmeldung des Assistenten (`/mcp`); Passwort-Anmeldung,
+  `/verwaltung/passwort` und Argon2 sind entfernt. Grund: Auftrag; gleiche Bauart wie Todolino, thermoctl und
+  form-backend. Ohne Passwort gibt es nichts, was sich erraten, wiederverwenden oder abfischen lässt.
+- **Erster Verwalter** über `newsletter benutzer anlegen`, das einen einmaligen Einrichtungslink (60 Minuten)
+  ausgibt; weitere Personen per Einladung (48 Stunden). Grund: kein Standardzugang; Eingeladene öffnen die
+  Einladung oft nicht sofort.
+- **Mehrere Passkeys** je Konto, der letzte lässt sich nicht entfernen (`409`). Grund: sonst sperrt man sich mit
+  einem Klick aus.
+- **Neuer Passkey** über einen Link per Mail (einmal): selbst angefordert über „Kein Passkey zur Hand?“
+  (60 Minuten, Antwort immer gleich) oder von einem Verwalter geschickt (48 Stunden wie eine Einladung); das
+  Einlösen beendet alle Sitzungen.
+  Grund: ersetzt den Passwort-Reset mit gleicher Sicherheit (Zugriff aufs Postfach); ohne ihn wäre ein
+  verlorenes Handy beim einzigen Verwalter ein Server-Eingriff.
+- **Prüfung im Programm** (ES256 mit `p256`, CBOR mit `ciborium`) statt `webauthn-rs`. Grund: `webauthn-rs`
+  braucht OpenSSL und bricht den Multi-Arch-Build; der Umfang (nur ES256, ohne Attestierung) ist klein und
+  vollständig getestet.
+- **Regeln:** auffindbare Schlüssel und Benutzerprüfung Pflicht, keine Attestierung; Challenge 5 Minuten,
+  einmal, an Zweck und Person bzw. Link gebunden; zurückfallender Zähler wird abgelehnt; nach außen gleiche
+  Antwort für jeden Fehler, der Grund steht nur im Log. Grund: übliche Mindestanforderungen; die gleiche
+  Antwort verrät nicht, ob es eine Adresse oder einen Schlüssel gibt.
+- **Domain und Ursprung** kommen aus `NEWSLETTER_PUBLIC_URL` (überschreibbar mit `NEWSLETTER_PASSKEY_RP_ID` und
+  `NEWSLETTER_PASSKEY_ORIGIN`). Ohne `https://` und Namen (außer `localhost`) sind Passkeys aus, das Programm
+  warnt beim Start. Grund: Browser lassen Passkeys nur so zu; Tests laufen deshalb unter `http://localhost`.
+
+## 2026-12-04 Betrieb im Swarm wie Todolino/Timetrack
+
+- **Entscheidung:** Swarm-Stack `deploy/swarm/stack.yaml` mit `deploy/swarm/update.sh` (Trockenlauf, Backup,
+  Migrationsjob, rollierend, Rückweg) und Abbild `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64 + linux/arm64,
+  Tags `sha-<kurz>` und `latest` bei jedem Push auf `main`, Semver bei Releases `v1.2.3`).
+- **Grund:** Lino 4.12. ~18:10 „Mach dass es so läuft wie Timetrack oder Todolino“; damit ist auch das neue
+  GHCR-Paket `newsletter-rs` gewollt. Aufbau nach der Vorlage `vorlagen/server-projekt` des Regelwerks.
+
+## 2026-12-04 Eine `.env` im Wurzelordner für Swarm und Compose
+
+- **Entscheidung:** `.env.example` liegt im Wurzelordner und ersetzt `deploy/beispiel.env`. Compose zieht nach
+  `deploy/compose/compose.yaml` um und liest dieselbe `.env`; es behält eigene MariaDB und Mailpit für einen Host
+  ohne Swarm und hält die Passwörter weiter in `.env` (Regel COMPOSE ist „kann“).
+- **Grund:** Regeln ENV-WURZEL/ENV-ORT; keine zweite Env-Datei neben der neuen. Compose bleibt als zweiter Weg (F4).
+
+## 2026-12-04 Geheimnisse als `DATABASE_URL_FILE` und `SMTP_PASS_FILE`
+
+- **Entscheidung:** Das Programm liest `DATABASE_URL` und `SMTP_PASS` wahlweise aus einer Datei (`*_FILE`); beides
+  zugleich ist ein Fehler. Im Swarm sind das die Secrets `<STACK>_database_url` und `<STACK>_smtp_pass`.
+- **Grund:** Regel SECRETS. Die ganze Datenbank-URL als ein Secret statt Host/Nutzer/Passwort einzeln: kleinste
+  Änderung am Programm, Host und TLS-Optionen (`?ssl-mode=required`) stehen mit im Secret.
+
+## 2026-12-04 Migration als Einmal-Job, `/health` und `/ready`
+
+- **Entscheidung:** `newsletter migrate` spielt die Migrationen unter der bestehenden Sperre
+  `GET_LOCK('migration:<db>')` ein; im Swarm migrieren die Repliken nicht selbst (`NEWSLETTER_MIGRATE_ON_START=aus`).
+  `/health` prüft nur den Prozess, `/ready` Datenbank und Schema (alle Migrationen dieses Abbilds eingespielt, neuere
+  stören nicht). `/healthz` bleibt als Alias von `/ready`; `newsletter healthcheck` prüft `/ready`. Ohne Swarm
+  (Compose, Tests) bleibt das Einspielen beim Start der Standard.
+- **Grund:** Regeln MIGRATION-JOB und HEALTH. Weil `/ready` neuere Migrationen duldet, startet beim Rückweg das
+  vorige Abbild gegen das neuere Schema (expand/contract); vorher brach `sqlx` den Start dann ab.
+
+## 2026-12-04 Eine Replik
+
+- **Entscheidung:** `NEWSLETTER_REPLICAS=1` als Standard, `order: start-first` beim Update.
+- **Grund:** Die Drosselung der Anmeldungen zählt im Prozessspeicher (Konzept, Abschnitt 6); mehrere Repliken
+  hätten je eigene Zähler. Der Versand ist per `GET_LOCK('versand:<db>')` und `SKIP LOCKED` gegen Doppelläufe
+  geschützt, daher ist die kurze Überlappung zweier Instanzen beim Update unschädlich.
+
+## 2026-12-04 Entscheidungen in dieser Datei statt `docs/adr/`
+
+- **Entscheidung:** ADRs stehen hier in `docs/entscheidungen.md`.
+- **Grund:** Pflege-Takt des Orchestrators (Lino 4.12.) verlangt diese Datei; die Regel ADR ist „soll“.
+
+## 2026-12-03 – Leser-IP nur über eingetragene Proxys
+
+Entscheidung: `X-Forwarded-For` zählt nur, wenn die Verbindung von einer Adresse aus
+`NEWSLETTER_TRUSTED_PROXIES` kommt (CIDR, IPv4/IPv6), und wird von rechts gelesen (`src/proxy.rs`). Die alte
+Schaltvariable `NEWSLETTER_TRUST_PROXY` bricht den Start ab.
+Grund: Ein einfacher Schalter hätte jedem Absender erlaubt, eine fremde IP in Drosselung und
+Einwilligungsnachweis vorzutäuschen.
+
+## 2026-12-04 – Weitergereichte Anmeldung über den Website-Server: derselbe Weg (Karte 3B2615AD)
+
+Entscheidung: Reicht der Server der Website die Anmeldung weiter, wird er mit seiner festen Adresse in
+`NEWSLETTER_TRUSTED_PROXIES` eingetragen und setzt `X-Forwarded-For`. Kein zweiter Mechanismus (etwa ein
+gemeinsames Geheimnis oder signierter Kopf). Ohne feste, eigene Adresse des Website-Servers gilt der Link auf
+`/anmelden`.
+Grund: Die Proxy-Liste löst das Problem schon fälschungssicher (eine Angabe zählt nur von eingetragenen
+Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
+`n2_weitergereichte_anmeldung_ueber_den_website_server`.
+
+## 2026-12-04 – Mailchimp-Import nimmt das Export-ZIP direkt (Karte 8511A5E2)
+
+- **ZIP in derselben Importlösung** (`import::zip_lesen`, genutzt von `import mailchimp --zip` und der Seite
+  *Import*), die Art folgt aus dem Dateinamen. Grund: Der Export kommt als ZIP; Entpacken und Zuordnen von Hand
+  ist eine Fehlerquelle.
+- **Kleiner eigener ZIP-Leser mit `flate2`** (war schon im Abhängigkeitsbaum) statt des Crates `zip`. Grund:
+  `zip` bringt mehrere neue Crates mit; gebraucht werden nur Inhaltsverzeichnis, Deflate und Prüfsumme.
+- **Unbekanntes CSV im ZIP bricht ab**, `nonsubscribed_…` und SMS werden genannt, aber nicht übernommen.
+  Grund: Nichts fehlt unbemerkt, und niemand wird ohne Anmeldung angeschrieben.
+- **`UNSUB_TIME`/`CLEAN_TIME` im Feld der Angemeldeten wird abgelehnt.** Grund: Sonst würden Abgemeldete wieder
+  angeschrieben.
+- **Der Assistent (`import_mailchimp`) bleibt bei einzelnen CSV-Dateien.** Grund: Für den ersten Versand
+  genügen Verwaltung und Unterkommando.
+
+## 2026-12-05 Abbild nur über die CI, Werte in `.env` mit Leerzeichen quotiert
+
+- **Entscheidung:** Das Abbild für GHCR kommt weiter nur aus `.github/workflows/image.yml` (je Plattform nativ
+  gebaut, Smoke, Swarm-Smoke, dann Push per Digest; Tags `sha-<kurz>` und `latest`). Kein zweiter Push vom Mac,
+  auch wenn ein Auftrag `:<kurz>` ohne Präfix nennt.
+- **Grund:** Der Weg ist seit dem 4.12. entschieden (Eintrag „Betrieb im Swarm“, Linos Antwort auf F1); `update.sh`
+  und die Deploy-Anleitung erwarten `sha-<kurz>`. Ein zweiter Weg hätte abweichende Tags und Abbilder ohne Smoke.
+- **Entscheidung:** Werte mit Leerzeichen stehen in `.env.example` in Anführungszeichen; ein Test liest die
+  Vorlage wie `update.sh` mit Bash ein.
+- **Grund:** Der Anmeldetext ohne Anführungszeichen ließ den Swarm-Smoke scheitern (Image-Lauf 47488431213) und
+  hätte `update.sh` auf dem Server ebenso abbrechen lassen.
+
+## 2026-12-05 Erstinstallation und Einstellungen per `setup.sh` und `settings.sh`
+
+- **Entscheidung:** `deploy/swarm/setup.sh` legt bei der Erstinstallation `.env` (Modus 0600, aus `.env.example`)
+  und die Secrets `<STACK>_database_url` und `<STACK>_smtp_pass` an und ruft dann `update.sh` auf (erst
+  `--dry-run`). `deploy/swarm/settings.sh` ändert Werte per Menü oder `--set`, geprüft gegen
+  `deploy/swarm/config-registry.tsv`. Ausgerollt wird nur über `update.sh`, neu dafür `update.sh --redeploy`
+  (gleicher Stand, neue Werte, ohne Migration). Beide schreiben Werte mit Leerzeichen in Anführungszeichen und
+  überschreiben nie still eine vorhandene `.env` oder ein Secret. Vorbild: Formular-Backend, ohne dessen
+  Server-Key, Start-Passwort, Mandanten, Compose-Sonderfälle und Registry-Abfragen.
+- **Grund:** Lino im Review: setup.sh und settings.sh fehlten im Deploy-Branch. Der Handweg (`cp .env.example`,
+  `sed`, `docker secret create`) war fehleranfällig (nicht quotierte Werte ließen `update.sh` scheitern), und nach
+  einer Änderung an `.env` gab es nur ein `docker stack deploy` von Hand. Eine Tabelle für Prüfung und Menü hält
+  beide Skripte gleich; `scripts/test-deploy-skripte.sh` (in `make test` und der CI) und der Swarm-Smoke prüfen sie.
+
+## 2026-12-05 – Website-Anbindung über eine PHP-Bibliothek mit Schlüssel und Turnstile (Karte 3B2615AD)
+
+- **Entscheidung (Lino, Review BBE6748F):** Der Server der Website reicht Anmeldungen mit einer kleinen
+  PHP-Bibliothek (`sdk/php`, nach dem Muster des Formular-Backend-SDK) an `POST /api/website/anmelden` weiter.
+  Sie weist sich mit einem gemeinsamen Schlüssel aus (HMAC-SHA256 über Zeit und Inhalt, ±5 Minuten) und schickt
+  die Leser-IP und die Turnstile-Antwort mit. Das ersetzt für die Website den Eintrag vom 4.12. (Website-Server in
+  `NEWSLETTER_TRUSTED_PROXIES`); der Proxy-Weg für `/api/anmelden` bleibt für andere Einsätze bestehen.
+- **Grund:** Der Schlüssel hängt nicht an einer festen ausgehenden Adresse des Website-Servers (geteiltes
+  Hosting); Turnstile schützt das Formular vor Programmen, bevor eine Bestätigungs-Mail rausgeht.
+- **Entscheidung:** Turnstile (Cloudflare), keine Alternative. Das Programm prüft die Antwort selbst (mit der
+  Leser-IP) und lehnt ab, wenn Turnstile nicht erreichbar ist (`503`, nichts gespeichert).
+- **Grund:** Die Formulare der Website nutzen Turnstile schon über das Formular-Backend; Widget und Schlüsselpaar
+  sind also vorhanden, der Leser sieht dieselbe Prüfung. Ohne Prüfung durchzulassen hieße, dass ein Ausfall den
+  Schutz abschaltet.
+- **Entscheidung:** Im Swarm sind Schlüssel und Turnstile-Geheimnis immer Secrets (`<STACK>_website_key`,
+  `<STACK>_turnstile_secret`); eine leere Datei schaltet die Website-Anbindung aus. Ohne beide zusammen oder mit
+  einem Schlüssel unter 32 Zeichen startet das Programm nicht.
+
+## 2026-12-05 – Kein externes Netz `proxy`: Host-Port wie Todolino (Review D60DF04D an Karte E2CEA4FC)
+
+- **Entscheidung:** Der Stack hängt an keinem fremden Netz mehr. Er bringt sein Overlay-Netz `intern` mit und
+  veröffentlicht die App über das Routing Mesh auf `NEWSLETTER_SWARM_PORT` (Standard 38090; Todolino 38080). Der
+  TLS-Proxy des Servers leitet auf `127.0.0.1:38090`. `setup.sh` fragt den Port ab und braucht kein Docker-Netz.
+  Ersetzt den Eintrag darunter (setup.sh legt `proxy` an), noch vor jedem Deploy.
+- **Grund:** Lino: „Wozu überhaupt das Netz? Wie löst es z.b. Todolino?“ Todolino und das Formular-Backend kommen
+  ohne fremdes Netz aus; das Netz `proxy` war nur für einen Traefik im Swarm gedacht, den es auf dem Server nicht
+  braucht. Ein Host-Port ist dieselbe Einrichtung wie bei den anderen Diensten.
+- **Folge:** Über das Routing Mesh kommt der Proxy aus dem Netz `ingress` an; dieses Netz gehört in
+  `NEWSLETTER_TRUSTED_PROXIES`. Der Port ist auf allen Schnittstellen offen (Swarm kann nicht auf 127.0.0.1 binden)
+  und muss nach außen gesperrt sein (`DOCKER-USER`), sonst ließe sich die Leser-IP per direktem Aufruf vortäuschen.
+  Der Swarm-Smoke prüft die gespeicherte Leser-IP über diesen Weg.
+
+## 2026-12-05 – `setup.sh` legt das fehlende Overlay-Netz `proxy` an (Review an Karte E2CEA4FC)
+
+- **Entscheidung:** Fehlt das Netz `proxy`, legt `setup.sh` es zusammen mit den Secrets an
+  (`docker network create --driver overlay --attachable proxy`); der Trockenlauf zeigt das, danach nennt es den
+  Anschluss des zentralen Proxys (`docker service update --network-add proxy …`). Gibt es `proxy`, aber nicht als
+  `overlay/swarm`, bricht `setup.sh` ab, bevor etwas angelegt ist.
+- **Grund:** Beim ersten Versuch brach `setup.sh` mit „Overlay-Netz proxy fehlt“ ab, ohne weiterzuhelfen. Das
+  Formular-Backend legt sein Netz ebenso selbst an. Ein fremdes Netz gleichen Namens wird nie entfernt oder
+  umgebaut, weil andere Dienste daran hängen können.
+
+## 2026-12-05 Weniger CI-Läufe (Karte 5974F6C5)
+
+- **Entscheidung:** `ci.yml` läuft bei `push` nur auf `main`, Branches über ihren Pull Request; ein neuer Lauf
+  für denselben PR bzw. Branch bricht den älteren ab (`concurrency`, `cancel-in-progress`). Entwurfs-PRs bekommen
+  nur `test` und `gitleaks`, `e2e` startet mit „Ready for review“. Von Hand geht jeder Workflow per
+  `workflow_dispatch`.
+- **Entscheidung:** Der Multi-Arch-Build (`image.yml`) läuft nur für `main` und Release-Tags, nicht mehr für
+  Branches und PRs; auf `main` wird kein laufender Build abgebrochen, damit jeder Stand sein `sha-<kurz>` bekommt
+  (Eintrag „Betrieb im Swarm“). `deploy-branch.yml` bricht einen älteren Lauf ab, der neue überträgt den ganzen
+  Stand. Zeitpläne (`schedule`) gab es keine.
+- **Grund:** Jeder Push auf einen Branch mit PR startete CI und Image doppelt (push und pull_request), je
+  Iteration rund 2 × 6 Minuten Multi-Arch-Build auf zwei Runnern. Ein kaputtes Dockerfile fällt jetzt erst auf
+  `main` auf; der Smoke vor dem Push verhindert dort ein schlechtes Abbild in GHCR.
+
+## 2026-12-05 – Mandanten, Mailserver und Absender in der Verwaltung (Karte C1C8F813, Konzept `docs/konzept/mandanten.md`)
+
+- **Entscheidung:** Postausgang, Absender und Versandgrenzen stehen nicht mehr in der Umgebung, sondern als
+  Mailserver in der Datenbank (Tabelle `mailserver`); mehrere je Mandant, genau einer ist Standard. Jeder Newsletter
+  wählt seinen Mailserver (Vorgabe: Standard); Bestätigungs-, Willkommens-, Abmelde- und Rückmelde-Mails gehen über
+  den Standard. Alles hängt an einem Mandanten (`mandanten`, `mandant_id` in Kontakten, Newslettern, Gruppen, Fotos,
+  Protokoll); Stufe 1 arbeitet nur mit Mandant 1, Stufe 2 (eigene Teilkarte) bringt mehrere Mandanten.
+- **Grund:** Lino: „Das soll man alles je Mailserver einstellen können. Es soll nicht nur einen Mailserver geben.
+  Theoretisch soll das System viele Kunden, Mailserver, Newsletter usw. verwalten können.“ Die Spalte `mandant_id`
+  jetzt schon (mit Vorgabe 1) erspart später eine zweite Umstellung aller Tabellen.
+- **Entscheidung:** Neues Recht `mailserver.verwalten` (Gruppe „Verwaltung“ bekommt es per Migration). Die Auswahl im
+  Newsletter braucht nur `versand.bearbeiten` und zeigt nur Bezeichnung und Absender, keine Zugangsdaten.
+- **Entscheidung:** Das Passwort steht nur verschlüsselt in der Datenbank (AES-256-GCM, `v1:<Kennung>:<Nonce>:…`,
+  Schlüssel `NEWSLETTER_ENCRYPTION_KEY`, im Swarm als Secret `<STACK>_encryption_key`) und geht nie an die
+  Oberfläche; leer gelassen bleibt es beim Bearbeiten unverändert. Ohne gültigen Schlüssel startet das Programm
+  nicht. Passt der Schlüssel nicht (Kennung anders), zeigt die Verwaltung „Passwort neu eingeben“, statt still zu
+  scheitern. `setup.sh` erzeugt den Schlüssel, `update.sh` legt ihn bei bestehenden Installationen an, ersetzt ihn nie.
+- **Entscheidung:** Einmalige Übernahme beim ersten Start: Aus `SMTP_*`, `NEWSLETTER_SENDER_NAME` und
+  `NEWSLETTER_SEND_PER_*` entsteht der Standard-Mailserver, unter Zeilensperre und mit Zeitstempel am Mandanten.
+  Spätere Starts ändern nichts, auch mit anderen Werten (nur ein Hinweis im Protokoll). Die alten Variablen bleiben
+  als leere Gruppe „Einmalige Übernahme“ in `.env.example` und der Registry, damit alte `.env`-Dateien gültig bleiben.
+- **Grund:** Der Versand am Mo 7.12. darf nicht an einer neuen Einrichtung hängen; ein Update ohne Handarbeit muss
+  weiter verschicken. Eine Übernahme bei jedem Start würde Änderungen in der Verwaltung still überschreiben.
+- **Entscheidung:** Der Swarm-Stack bindet `<STACK>_smtp_pass` nicht mehr ein; das Passwort wird nach dem Update
+  einmal in der Verwaltung eingetragen (die Karte zeigt „Passwort fehlt“). Ein Rückweg über diese Fassung hinweg
+  braucht den alten Checkout von `deploy`; `smtp_pass` erst löschen, wenn die Test-Mail über den neuen Weg ankam.
+- **Entscheidung:** Der Mailserver gehört zum geprüften Stand eines Newsletters (Fingerabdruck der Test-Mail): Wer ihn
+  wechselt, muss eine neue Test-Mail schicken. Wählen lässt er sich nur im Entwurf. Löschen geht nicht beim Standard
+  und nicht, solange ein nicht fertiger Newsletter ihn nutzt; fertige Newsletter behalten ihren Bericht.
+- **Entscheidung:** Drosselung je Mailserver: Die Grenzen zählen die Sendungen aller Newsletter desselben
+  Mailservers; zwei Mailserver bremsen sich nicht gegenseitig.
+
+## 2026-12-06 – Deploy-Skripte auf Formular-Backend-Niveau (Karte 1EC18CA9)
+
+- **Entscheidung:** Alle Betriebsskripte (Swarm und Compose) laden `deploy/swarm/lib.sh`: Farben, Meldungen,
+  Terminal-Oberfläche (whiptail/dialog, sonst Zeilenmodus, ohne Terminal nur Optionen), gemeinsame Update-Hilfen. Die
+  Compose-Skripte sind dünne Hüllen oder eigene Skripte auf derselben Bibliothek; bestehende Pfade, Optionen und
+  `stack.yaml` bleiben unverändert (nur Ergänzungen).
+- **Grund:** Vorher gab es drei Kopien derselben Hilfen und für Compose nur eine Datei. Eine Bibliothek hält Bedienung
+  und Prüfungen gleich (221+ Skripttests, `shellcheck -x`).
+
+## 2026-12-06 – `setup.sh` fragt nur Serverdinge; der Absender gehört in die Verwaltung
+
+- **Entscheidung:** `setup.sh` fragt keinen Absendernamen. Der eigene Weg dafür aus diesem Branch (Einstellung
+  „Absendername“, Tabelle `settings`) ist vor dem Merge wieder entfallen: Seit dem 7.12. stehen Postausgang und
+  Absender als Mailserver in der Verwaltung (Eintrag vom 5.12.), eine zweite Lösung dafür gibt es nicht.
+- **Grund:** Lino am 6.12.: „Fragt auch noch nach Absender“ – das ist keine Serverfrage.
+
+## 2026-12-06 – Compose: Passwörter in `.env`, Sicherung und Rückspielen mit eigenen Skripten
+
+- **Entscheidung:** Unter Compose erzeugt `setup.sh` die Datenbank-Passwörter und schreibt sie in `.env` (0600,
+  nie in Ausgaben); `settings.sh` meldet Geheimnisse dort nicht als Fehler. `backup.sh` sichert per `mariadb-dump`
+  im Container (Passwort bleibt dort), `restore.sh` verlangt eine Bestätigung. `/health` und `/ready` nennen die Version.
+- **Grund:** Compose hat keine Docker-Secrets; die Alternative wäre ein zweites Secret-System. Die Version in der
+  Antwort macht `healthcheck.sh` und die Prüfung nach einem Update eindeutig.
+
+## 2026-12-06 – Nachbesserung Abnahme: Bilder aus echtem Swarm, kein Merge vor dem Versand
+
+- **Entscheidung:** Die Bilder des Swarm-Weges entstehen in einem echten Wegwerf-Swarm (`scripts/bilder-swarm.sh`),
+  nicht mehr mit Docker-Attrappe. Die Änderungsliste steht im Bestätigungsdialog selbst (blätterbar), nur Neues seit dem
+  laufenden Stand. k6/deploy-niveau wird erst nach Linos Review und nach dem Versand vom 7.12. nach `main` gemerged.
+- **Grund:** Abnahme f-8eada36c (Befunde 1–3, 9): Entscheidung ohne sichtbare Änderungen und nie echt gelaufener Swarm;
+  der Branch `deploy` speist den Kubus-Server.
+
+## 2026-12-07 – Update ohne Handarbeit und Rückweg (Karte C1C8F813)
+
+- **Entscheidung:** Solange das Secret `<STACK>_smtp_pass` existiert, bindet `update.sh` es über
+  `deploy/swarm/stack.smtp-pass.yaml` ein; die einmalige Übernahme nimmt damit auch das Passwort. Ersetzt den Punkt
+  vom 5.12. („Der Swarm-Stack bindet `<STACK>_smtp_pass` nicht mehr ein“). Neue Installationen haben das Secret nicht.
+- **Grund:** Auftrag 7.12. „Update ohne Handarbeit“: ohne Passwort gingen nach dem Update keine Bestätigungs-Mails und
+  kein Versand raus, bis jemand es in der Verwaltung einträgt. Wer das Stack ausrollt (auch neue Skripte), muss die
+  Zusatzdatei auf dieselbe Weise einbinden.
+- **Entscheidung:** `update.sh` legt den fehlenden Schlüssel an, bevor es `.env` oder den Stack ändert. Compose bricht
+  ohne `NEWSLETTER_ENCRYPTION_KEY` mit Anleitung ab (Compose hat kein Update-Skript, das ihn erzeugen könnte).
+- **Entscheidung:** Rückweg ohne Zurückspielen der Datenbank: Swarm `update.sh --rollback`, Compose alter Tag mit
+  `NEWSLETTER_MIGRATE_ON_START=aus` (dafür reicht `compose.yaml` die Variable durch). Die Befehle `campaign`,
+  `benutzer`, `import` des alten Abbilds laufen dabei nicht; Verwaltung und Assistent genügen für den Versand.
+- **Grund:** Das alte Abbild ist veröffentlicht und lässt sich nicht mehr ändern; Migration 14 nimmt nichts weg, was es
+  braucht. Belegt mit `scripts/update-probe.sh` (`docs/abnahme/update-probe.md`).
+
+## 2026-12-07 – Mandanten Stufe 2: mehrere Kunden (Karte 6C8D35D0, Konzept `docs/konzept/mandanten.md` §8)
+
+- **Entscheidung:** Der gewählte Kunde steht in keiner Sitzung, sondern geht mit jeder Anfrage mit (`X-Mandant`, beim
+  CSV-Download `?kunde=`) und wird jedes Mal gegen die Mitgliedschaft geprüft. Jeder Reiter merkt sich seine Wahl.
+- **Grund:** Zwei Reiter mit zwei Kunden dürfen sich nicht gegenseitig umschalten; sonst landet eine Eingabe beim
+  falschen Kunden.
+- **Entscheidung:** Zugang zu einem Kunden ist eine eigene Zeile (`mandant_mitglieder`); die Rechte kommen aus den
+  Gruppen dieses Kunden, Superadmins haben überall alle. Neues Recht `kunde.verwalten` (Farbe, Texte, Adressen,
+  Website-Anbindung). Wer den ersten Verwalter am Server anlegt, macht ihn zum Superadmin; die Migration macht die
+  älteste Person mit „Benutzer verwalten“ dazu. Sperrt mit nur einem Kunden jemand den letzten Superadmin, geht die
+  Rolle an die sperrende Person.
+- **Entscheidung (Schutz zwischen Kunden):** Wer einen Mailserver einrichtet, liest alle Mails darüber. Darum gehen
+  Einrichtungs- und Anmeldelinks von Superadmins und von Personen mit mehreren Kunden immer über den ersten Kunden.
+  Ein vorhandenes Konto mit einem weiteren Kunden verbinden dürfen nur Superadmins und die Kommandozeile; es gibt
+  dabei keinen neuen Link, nur eine Hinweis-Mail. Sobald es mehrere Kunden gibt, sperrt oder „verlinkt“ ein
+  Kunden-Verwalter weder Superadmins noch Personen mehrerer Kunden.
+- **Bekannte Grenze:** Ein böswilliger Kunden-Verwalter kann vorab ein Konto für eine fremde Adresse anlegen, das ein
+  Superadmin später anderswo verbindet. Kunden-Verwalter sind deshalb Vertrauenspersonen, keine Selbstbedienung.
+- **Entscheidung:** Nur der erste Kunde fällt auf die Werte der Umgebung zurück (Texte, Rückmeldung, Prüfadressen,
+  Import-Ordner des Assistenten). Bei weiteren Kunden ist leer wirklich leer.
+- **Entscheidung:** Öffentliche Seiten weiterer Kunden liegen unter `/k/<kennung>/` (Pfad statt eigener Adresse: kein
+  DNS, kein Zertifikat, kein Proxy-Eintrag je Kunde). Die Kennung bleibt beim Umbenennen, damit Links in
+  verschickten Mails gelten. Passkeys und Einrichtungslinks bleiben unter der einen Adresse.
+- **Entscheidung:** Website-Anmeldungen behalten ihre eine Adresse `/api/website/anmelden`; der Kunde ist der, dessen
+  Schlüssel zur Signatur passt. Die PHP-Bibliothek bleibt unverändert. `NEWSLETTER_WEBSITE_KEY` und
+  `NEWSLETTER_TURNSTILE_SECRET` werden einmalig für den ersten Kunden übernommen, danach gilt die Verwaltung.
+- **Entscheidung:** Der Assistent bekommt bei jedem Werkzeug `kunde` und das Werkzeug `kunden`. Gibt es nur einen
+  erlaubten, braucht es keine Angabe; sonst fragt er nach, statt zu raten.
+- **Entscheidung:** Schlüsselwechsel wie in §5; im Swarm bindet `update.sh` `stack.schluessel-alt.yaml` ein, solange
+  `<STACK>_encryption_key_old` existiert (dasselbe Muster wie beim alten Postausgangs-Passwort).
+- **Entscheidung:** Migration heißt `0020`: der offene Zweig `k6/deploy-niveau` bringt eine eigene `0014`, die neben
+  der vorhandenen umbenannt werden muss; 0015–0019 bleiben dafür frei.
+- **Rückweg:** Migration 20 fügt nur hinzu. Das Abbild davor trennt aber keine Kunden: zurück darauf nur, solange es
+  genau einen Kunden gibt, sonst bekäme ein Newsletter die Empfänger aller Kunden.
+
+## 2026-12-07 – Kunde sichtbar, Farbe wählbar (Abnahme Karte 6C8D35D0)
+
+- **Entscheidung:** Wer mehrere Kunden hat, sieht den aktiven Kunden auf dem Handy in der Kopfleiste und im Dialog
+  „Benutzer einladen“. Mit nur einem Kunden bleibt beides wie bisher.
+- **Grund:** Sonst landen Eingaben oder Zugänge beim falschen Kunden; mit einem Kunden wäre der Name nur Füllstoff.
+- **Entscheidung:** Akzentfarbe über das Farbfeld des Browsers neben dem Code, ohne eigene Farbauswahl.
+- **Grund:** Auf Handy und Desktop vorhanden, kein zusätzlicher Code; der Kontrast wird wie bisher in `theme.rs`
+  angepasst.
+
+## 2026-12-07 – Merge von k6/deploy-niveau nach `main`, zwei bzw. drei Fragen
+
+- **Entscheidung:** Lino am 7.12. 18:35 (Frage B9E36E71): PR #24 mergen. Ersetzt „erst nach dem Versand“ vom 6.12.
+- **Entscheidung:** `setup.sh` fragt unter Compose Adresse und erste Person, im Swarm zusätzlich die Datenbank. Keine
+  SMTP-Fragen und keine SMTP-Optionen mehr.
+- **Entscheidung:** `deploy/compose/update.sh` legt den fehlenden Schlüssel an und setzt beim Rückweg
+  `NEWSLETTER_MIGRATE_ON_START=aus`, beim nächsten Update wieder `an`. Ersetzt „Compose hat kein Update-Skript“ (7.12.).
+- **Grund:** Die Einrichtungsskripte aus beiden Branches sind zusammengeführt; was `main` in die Verwaltung gelegt hat,
+  fragt das Skript nicht noch einmal ab.
+
+## 2026-12-08 – Datenbank wie bei Todolino: Angaben in `.env`, nur das Passwort als Secret, ohne TLS (Karte 6A89D576)
+
+- **Entscheidung (Lino, 8.12.):** `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` in `.env`, Passwort im Secret
+  `<STACK>_db_password`, kein TLS, `--db-tls` entfällt. Ersetzt für den Swarm den Eintrag vom 4.12. „Die ganze
+  Datenbank-URL als ein Secret“. Die Namen der Secrets stehen als `*_SECRET` in `.env`; `settings.sh --secret-file`
+  legt zum Ändern ein neues an.
+- **Grund:** `setup.sh` verlangte TLS, das Programm ist ohne TLS gebaut: die Migration brach ab. Die Verbindung ließ
+  sich nicht ändern, weil das Secret nicht lesbar ist.
+- **Entscheidung:** `update.sh` stellt den Bestand in einem Einmal-Dienst mit Docker-Socket um (nur dort ist ein Secret
+  lesbar); er gibt Host, Port, Name und Benutzer aus, das Passwort geht nur per Pipe in das neue Secret. Für den
+  Rückweg auf das Abbild davor bleibt die alte Adresse ohne Zusätze eingebunden (`stack.database-url.yaml`).
+- **Entscheidung:** Scheitert die Migration, stellt `update.sh` den alten Tag in `.env` wieder her; sonst meldete der
+  nächste Lauf „läuft bereits“.
+
+## 2026-12-08 – Adresse eines Empfängers ändern (Karte 4C5531D9)
+
+- **Entscheidung:** Wie im technischen Konzept: Die neue Adresse braucht die Bestätigungs-Mail, bis dahin gilt die
+  alte. Kein zweiter Bestätigungsweg: derselbe Link, dieselbe Seite, dazu die Spalte `contacts.request_email`.
+- **Grund:** Mitarbeiter setzen nie ohne Bestätigung aktiv.
+- **Entscheidung (nach Abnahme):** Der Wechsel schreibt Anmeldung und Einwilligung nicht um. Alte und neue Adresse
+  stehen mit Zeit und IP der Bestätigung in `email_changes` und im Verlauf des Empfängers; das Protokoll bleibt
+  ohne Adressen. Die Zeilen hängen am Kontakt und gehen beim Löschen mit.
+- **Grund:** Sonst ginge verloren, woher die Person kommt und wohin frühere Newsletter gingen.
+- **Entscheidung:** Nie bestätigte Adressen werden sofort ersetzt. Abgemeldete und Bereinigte bekommen keine neue
+  Adresse; verworfen wird ein offener Wechsel durch Eintragen der bisherigen Adresse (Knopf in der Einzelansicht).
+- **Grund:** Bei „unbestätigt“ gibt es nichts, was weiter gelten müsste, und ein Rückweg auf das vorige Abbild kann
+  so keine unbestätigte Adresse aktivieren. Eine neue Adresse darf eine Abmeldung nicht aufheben.
+- **Entscheidung:** Keine Mengengrenze je Empfänger für diese Mail.
+- **Grund:** Nur angemeldete Personen mit eigenem Recht, jede Änderung steht im Protokoll; die 15-Minuten-Sperre
+  der öffentlichen Anmeldung würde das Verbessern eines Tippfehlers blockieren.
+- **Entscheidung:** „Unzustellbar“ zählt nur Sendungen seit der letzten Bestätigung.
+- **Grund:** Sonst bliebe die neue Adresse als unzustellbar markiert, bis der nächste Newsletter rausgeht.
+
+## 2026-12-08 – Einrichtung und Ausrollen: Nachbesserung zur Abnahme (Karte 6A89D576)
+
+- **Entscheidung:** Der Datenbank-Teil von `setup.sh` ist der von Todolino (`origin/deploy`): Host, Port, Name,
+  Benutzer, Secret-Name, `select 1` in `mariadb:12.3` vor dem Anlegen, „Trotzdem fortfahren?“, `--skip-checks`, ein
+  vorhandenes Datenbank-Secret bleibt. Nicht übernommen ist `CHECK_NETWORK`: Der Newsletter-Stack hängt an keinem
+  fremden Netz, die Angabe hätte keine Wirkung.
+- **Grund:** Vorlagenregel (Lino, 8.12.); ein falsches Passwort fiel erst im Migrationsjob auf.
+- **Entscheidung:** `update.sh` wiederholt `docker stack deploy` und die Aufrufe am Migrationsjob nur bei „update out
+  of sequence“, höchstens fünfmal; jeder andere Fehler bricht sofort ab und nennt den nächsten Befehl.
+- **Grund:** Swarm schreibt während eines Updates selbst am Dienst; ein neuer Versuch liest den Stand neu.
+
+## 2026-12-09 – Konzept Mehrere Newsletter, `.env` und Login (Karten 5E69F4C5, 6F928B30, 601B1325)
+
+- **Entscheidung (Lino hat am 10.12. alle fünf Fragen wie empfohlen beantwortet, Konzept am 10.12. 08:20 angenommen; `docs/konzept/mehrfach-newsletter.md`):** Der Newsletter ist eine
+  Liste unterhalb des Kunden (`newsletters`, `abos`); aus dem Bestand wird „Newsletter 1“. In der Oberfläche heißt die
+  Ausgabe „Versand“. Rechte je Newsletter über `gruppe_newsletter`. Kein dritter Baum, keine zweite Rechte-Lösung.
+- **Grund:** Lino 9.12. „nicht nur für genau einen Newsletter, alles was Sinn macht per PWA anpassbar“; die Gruppen
+  und Kunden aus Stufe 1/2 tragen die Rechte schon.
+- **Entschieden (Lino 10.12., Antwort 1):** Der Login übernimmt Optik und Ablauf von thermoctl-fleet; Passkey bleibt der
+  einzige Weg, Passwort und Authenticator-Code kommen nicht zurück (der Eintrag vom 4.12. „nur Passkey“ gilt weiter).
+- **Entscheidung:** Texte, Logo, Akzentfarbe, Website-Schlüssel und Turnstile gelten je Newsletter (Vorgabe vom Kunden);
+  sie stehen nicht mehr in der Umgebung (Übernahme einmalig wie bei Mailservern). Die `.env` hält nur 8 Start-Einträge plus 4
+  Sonderfälle; Replikas, Grenzen, Abbild und Protokollstufe sind fest im Stack, der öffentliche Assistenten-Zugang ist ein Schalter
+  der Verwaltung, das Proxy-Netz wird erkannt (Abschnitt 8 des Konzepts, zweite Fassung).
+
+## 2026-12-10 – Mehrfach-Newsletter Stufe B: `contacts` bleibt vorerst die Quelle, `abos` folgt (Karte 213FDC95)
+
+- **Entscheidung:** Migration `0021` fügt nur hinzu (`newsletters`, `abos`, `gruppe_newsletter`, `campaigns.newsletter_id`,
+  `user_groups.alle_newsletter`). „Newsletter 1“ je Kunde und das Kopieren von `contacts` nach `abos` macht
+  `newsletter::abgleichen` direkt nach den Migrationen unter derselben Sperre (`Store::migrate`); danach laufen
+  Prüfzahlen (Kontakte = Abos je Kunde, Status, Token, jede Ausgabe mit Newsletter), bei Abweichung bricht der
+  Migrationsjob ab. Jede Schreibstelle an Personen zieht das Abo in derselben Transaktion nach (`abo_abgleichen`).
+- **Abweichung vom Konzept (Abschnitt 3, Schritt 6):** Dort wird `abos` die Quelle und `contacts` gespiegelt. In
+  Stufe B liest noch kein Weg aus `abos`; die Quelle umzudrehen hätte alle Lese- und Schreibwege (Stufe C und D)
+  vorweggenommen. Die Richtung kehrt sich mit Stufe C um. Grund: weniger Risiko an der laufenden Installation, der
+  Rückweg bleibt trivial, weil das vorige Abbild weiter `contacts` schreibt und jedes Update (auch nach Rückweg)
+  `abos` neu abgleicht (nur Kunden mit genau einem Newsletter).
+- **Entscheidung:** Das Kopieren steht nur einmal im Programm (nicht zusätzlich in der SQL-Migration). Grund: zwei
+  Fassungen derselben Logik laufen auseinander.
+- **Entscheidung:** `cleaned` bleibt an der Person, im Abo steht „abgemeldet“; `abos` trägt auch IPs und die offene
+  Anfrage (`request_*`), damit kein Einwilligungsnachweis verloren geht.
+
+
+## 2026-12-11 – `.env` nur für das, was vor dem Start feststehen muss
+
+Entscheidung: Texte, Farbe, Adressen und Schalter stehen in der Datenbank. Newsletter 1 und Kunde 1 übernehmen die
+Werte der Umgebung einmalig (Marker `env_uebernommen` bzw. `angaben_uebernommen`); die Schalter der Installation
+(Assistenten-Zugang, Foto-Quellen, zusätzliche Proxys) liegen in der Tabelle `einstellungen` (Migration 0022) und
+werden im Speicher gehalten, daher gelten Änderungen ohne Neustart (ein Replikat).
+- Private Netze gelten automatisch als Proxy; `NEWSLETTER_TRUSTED_PROXIES` ist nur Übernahmequelle.
+- Die Übernahmevariablen bleiben in den Stacks durchgereicht (wie `SMTP_*`), damit das Update sie sieht; Entfernen
+  in einer späteren Aufräumfassung.
+- Der Browser-E2E-Lauf der Texte-Instanz hat eine eigene Datenbank `browser_texte`, weil zwei Instanzen mit
+  verschiedenen Texten sonst dieselbe Übernahme widersprüchlich besetzen.
+- Nachbesserung nach der Abnahme (11.12.): `.env.example` enthält nur Startwerte (15 statt 60 Zuweisungen); Inhalte,
+  Adressen, Schalter, feste Werte und Altlast stehen nicht mehr in Vorlage und Menü von `settings.sh`. Die Stacks
+  reichen sie mit Standardwerten weiter (Übernahme beim Update, Sonderfälle). Übernommene Proxy-Netze ohne die
+  automatisch erkannten privaten Netze. Offen (Aufräum-Fassung): Altlast-Variablen und Setup-Optionen entfernen.
+  Tabelle: `docs/abnahme/env-variablen-tabelle.md`.
+
+## 2026-12-11 – Nachbesserung zur Abnahme Stufe B (Karte 213FDC95)
+
+- **Sperre „zweiter Newsletter → Rückweg verweigert“ (Linos Antwort 5) gehört zu Stufe D** (Karte 326E3BDA, Seite
+  „Newsletter“ mit Anlegen). Erst dort kann ein zweiter Newsletter entstehen; dann bekommt `update.sh --rollback`
+  die Sperre, der Anlegen-Dialog die Warnung und `update-probe.sh` den Lauf „zweiten Newsletter anlegen → Rückweg
+  verweigert“. In Stufe B gibt es keinen Weg zu einem zweiten Newsletter, also nichts zu sperren.
+- **(Kommentar in `0021` sagt „unter derselben Sperre“; ihn nicht ändern, das änderte die Prüfsumme der Migration.)**
+- **Prüfzahlen laufen unter der Migrationssperre und mit drei Versuchen.** Im Swarm schreiben beim Update noch alte
+  Repliken `contacts` ohne `abos`; ein einzelner Abgleich könnte eine gleichzeitige Anmeldung verpassen. Der Job
+  gleicht bis zu dreimal neu ab, bevor er abbricht; die Meldung nennt den nächsten Schritt (erneut ausführen, Rückweg,
+  Sicherung).
+- **Bericht vor der Migration:** `Store::migrate` schreibt „Kontakte je Status“ ins Protokoll, bevor Migrationen laufen.
+- **Update-Probe:** Altdaten enthalten jetzt auch abgemeldet und bereinigt; ein alter Bestätigungslink wird nach Update und
+  Rückweg aufgerufen (`/api/bestaetigen`).
+
+
+## 2026-12-11 – Seite „Server“ mit mehreren Repliken, `settings.sh` nur mit wirksamen Werten (Karte 11D4B3AD)
+
+- **Entscheidung:** Jede Replik liest die Schalter der Installation alle 2 Sekunden neu aus `einstellungen`. Ergänzt den
+  Eintrag „`.env` nur für das, was vor dem Start feststehen muss“ (dort: ein Replikat).
+- **Grund:** Kleinster Weg ohne neuen Dienst: eine Abfrage mit vier Zeilen, und die Schalter bleiben für jede Anfrage
+  ohne Datenbankzugriff lesbar. Eine Replik bleibt der Standard (Drosselung zählt je Prozess).
+- **Entscheidung:** Variablen, die das Programm nur beim ersten Start liest, tragen in `config-registry.tsv` bei
+  `apply` den Wert `start`. `settings.sh` zeigt sie weder im Menü noch in `--list` und lehnt `--set` ab, auch den
+  Ersatz von Website-Schlüssel und Turnstile-Geheimnis. `--check` und `--unset` kennen sie weiter, `setup.sh` darf sie
+  beim Einrichten setzen.
+- **Grund:** Ein Wert, den man ändern kann und der nichts bewirkt, führt in die Irre; dieselbe Tabelle bleibt die
+  einzige Stelle.
+
+## 2026-12-10 – Linos Antworten auf die fünf Fragen zum Mehrfach-Newsletter (Karten 5E69F4C5, F083C570)
+
+Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
+1. **Login:** Optik und Ablauf von Fleet, **Passkey bleibt der einzige Weg**; kein Passwort, kein Authenticator-Code.
+2. **Begriffe:** In der Oberfläche heißt die Liste „Newsletter“, die einzelne Ausgabe „Versand“ (im Code weiter `campaigns`).
+3. **Bestätigung je Newsletter:** Jede Anmeldung bekommt ihre eigene Bestätigungs-Mail, auch bei bekannter Adresse.
+4. **Abmelden:** Der Link meldet nur diesen Newsletter ab; die Seite bietet danach „Auch von allen anderen abmelden“.
+5. **Rückweg:** Der einfache Rückweg gilt nur bis zum zweiten Newsletter (Warnung beim Anlegen), danach nur über die
+   Sicherung. Die Sperre baut Stufe D (Eintrag vom 11.12.).
+
+## 2026-12-12 – Interne Stellschrauben sind fest; Stacks reichen Inhalte leer durch
+
+- **Entscheidung:** Abbild, Repliken, CPU/Speicher, `RUST_LOG`, `NEWSLETTER_SEND_MAX_ATTEMPTS`,
+  `NEWSLETTER_SEND_POLL_MS` und `NEWSLETTER_TURNSTILE_VERIFY_URL` kommen nicht mehr aus der Umgebung. Die Tests
+  setzen Protokoll, Takt und Prüfadresse nur im E2E-Bau (Feature `e2e`). Löst den Teilsatz „nur für Sonderfälle
+  überschreibbar“ vom 11.12. ab (Konzept Mehrfach-Newsletter 8.2: **F**).
+- **Entscheidung:** Übernahmewerte für Inhalte und Schalter reichen die Stacks ohne Standardwert durch; eine leere
+  Variable gilt als nicht gesetzt (vorher brach ein leerer Text den Start ab).
+- **Grund:** Mit Standardwerten warnte das Programm ab dem zweiten Start bei jeder Installation.
+
+## 2026-12-10 – Anmeldung im Aussehen von thermoctl-fleet (Karte 601B1325)
+
+- **Entscheidung (Lino, 10.12.):** Nur das Aussehen von Fleet, der Passkey bleibt der einzige Weg. Kein Passwort,
+  kein TOTP.
+- **Grund:** Ergänzt „Anmeldung nur per Passkey“ vom 4.12.; ein zweiter Weg wäre ein zweites Angriffsziel.
+- **Entscheidung:** Sperre mit den Werten von Fleet: je Adresse 5 Fehlversuche in 15 Minuten → 15 Minuten, je Konto 50
+  in 24 Stunden → 60 Minuten mit Mail an die Verwaltung. Gezählt wird im Speicher des Programms (eine Replik, ein
+  Neustart hebt Sperren auf). Der Link per E-Mail geht auch während der Sperre.
+- **Grund:** Gleiches Verhalten in beiden Systemen; niemand wird endgültig ausgesperrt.
+- **Entscheidung:** Jeder gescheiterte Versuch zeigt denselben Satz („Anmeldung fehlgeschlagen. Bitte Passkey prüfen
+  oder einen Link per E-Mail anfordern.“), auch ein Abbruch im Dialog des Geräts.
+- **Grund:** Von außen nicht erkennbar, ob es ein Konto gibt; der nächste Schritt ist immer derselbe.
+- **Entscheidung:** Die erneute Bestätigung gilt 5 Minuten, eine frische Anmeldung zählt dazu. Sie ist nötig für
+  Personen, Gruppen, Rechte, Einstellungen, Mailserver, eigene Passkeys, die eigene Anmelde-Adresse und den Download
+  der Empfängerliste; nicht für das Schreiben und Senden von Newslettern (dafür gibt es die Test-Mail mit Code).
+- **Grund:** Das sind die Wege, auf denen eine offene Sitzung dauerhaft Zugang oder alle Adressen hergibt.
+- **Entscheidung:** Die Geräteliste nennt nur die Art des Geräts (Mac, iPhone, Windows-PC …) und die letzte Nutzung,
+  keine IP-Adresse und keine Browser-Kennung. Fleet (Karte DE463E28) hat noch keine solche Liste; dort ist der Stand
+  als Kommentar hinterlegt.
+- **Grund:** Reicht zum Wiedererkennen, speichert nichts Zusätzliches über die Person.
+- **Entscheidung:** Eine neue Anmelde-Adresse gilt erst nach dem Klick in der Mail an die neue Adresse (60 Minuten),
+  bis dahin gilt die alte.
+- **Grund:** Wie beim Adresswechsel eines Empfängers; ein Tippfehler sperrt niemanden aus.
+- **Entscheidung:** Beim Einrichten über den Link fragt die Seite keinen Gerätenamen mehr ab; der Passkey heißt nach
+  der Art des Geräts und lässt sich unter „Mein Konto“ umbenennen.
+- **Grund:** Ein Schritt weniger bis zur ersten Anmeldung.
+- **Entscheidung:** Migration 0023 (0021 und 0022 hat main inzwischen belegt).
+- **Grund:** Beide Zweige liefen gleichzeitig; beim Zusammenführen am 11.12. umnummeriert.
+
+## 2026-12-11 – Anmeldeseite ohne Zeilen, Kunden-Umschalter mit Pfeilabstand (Karten 601B1325, 6C8D35D0)
+
+- **Entscheidung (Lino, 11.12.):** Auf der Anmeldeseite entfallen „Ein guter Eindruck.“ und „Ein klarer Überblick.“;
+  „Ihre Newsletter.“ bleibt.
+- **Entscheidung:** Der Kunden-Umschalter in der Seitenleiste nutzt den eigenen Pfeil (`feld-auswahl`) wie die übrigen
+  Auswahlfelder, der Systempfeil saß zu nah am Rand. Das Browser-E2E prüft beides.
+- **Grund:** Eine Lösung für Auswahlfelder statt einer zweiten; mit dem Zusammenführen von PR #34 liegt die Migration
+  der Anmeldung als 0023 vor (0021, 0022 belegt von main).
+
+## 2026-12-11 – Stufe E: Rechte je Newsletter (Karte 439689C7)
+
+- **Entscheidung:** Eine zentrale Prüfung (`src/rechte.rs`) liefert je Person und Kunde einen `Zugriff` und je Recht einen
+  `Umfang` (alle Newsletter oder eine Auswahl). Kundenrechte gelten immer für alle, Superadmins haben alles, mehrere
+  Gruppen ergeben die Vereinigung. Alle Abfragen auf Kontakte, Abos und Versände bekommen ihren Filter aus dem Umfang.
+- **Grund:** Ein einziger Ort, an dem „darf Person P das für Newsletter N“ entschieden wird, lässt sich testen; der
+  Quelltext-Scan im Matrixtest findet jede neue Abfrage ohne Filter.
+- **Entscheidung:** Ein Objekt außerhalb des Umfangs gibt 404 („gibt es nicht“), nicht 403.
+- **Grund:** Sonst verriete schon die Antwort, dass es den Versand oder die Person bei einem anderen Newsletter gibt.
+- **Entscheidung:** Ungefilterte Abfragen sind nur mit `// nl-frei: <Grund>` erlaubt; der Scan scheitert sonst.
+- **Grund:** Die Ausnahme ist sichtbar und prüfbar, statt unbemerkt zu entstehen.
+- **Entscheidung:** `newsletter.bearbeiten` und `newsletter.verwalten` kommen erst mit Stufe D (Seite „Newsletter“).
+- **Grund:** Vorher gäbe es kein Recht mit Verbraucher; tote Rechte würden nur verwirren.
+- **Entscheidung:** Kontakt anlegen und Import prüfen das Recht für den Ziel-Newsletter; Abos in einem zweiten Newsletter
+  anlegt erst Stufe C/D. „Heute gesendet“ und die Mailserver-Grenzen bleiben je Kunde.
+- **Grund:** Die Grenzen des Mailservers gelten für alle Newsletter eines Kunden gemeinsam.
+- **Entscheidung:** Empfänger einer Freigabe sind die Abos des Newsletters der Kampagne, sobald der Kunde mehr als einen
+  Newsletter hat; bei einem Newsletter bleibt es bei `contacts`.
+- **Grund:** Der Spiegel von Stufe B gilt nur bei genau einem Newsletter.
+- **Entscheidung:** Update-Probe prüft jetzt gegen die höchste Migrationsnummer im Repo statt fest `21`.
+- **Grund:** Seit Migration `0022` brach die Probe auf `main` im Rückweg-Schritt ab.
+
+## 2026-12-11 – Stufe E, Nachbesserung nach der Abnahme (Karte 439689C7)
+
+- **Entscheidung:** Rechte und Newsletter-Auswahl einer Gruppe speichert die Oberfläche mit **einer** Anfrage
+  (`POST /verwaltung/api/gruppen/{id}/rechte` mit optionalem `newsletter`); der Server schreibt beides in einer Transaktion.
+  Die Route `/newsletter` verlangt jetzt auch die erneute Bestätigung.
+- **Grund:** Zwei Anfragen konnten halb gelingen: neue Rechte galten dann für alle Newsletter.
+- **Entscheidung:** Die Gruppenansicht zeigt die Newsletter-Auswahl immer (sobald der Kunde mehrere Newsletter hat), trennt die
+  Rechte in „nur für die gewählten Newsletter“ und „für den ganzen Kunden“ und nennt in einem Satz, was Mitglieder sehen
+  (Entwurf 18/19).
+- **Grund:** Sonst glaubt man, auch „Mailserver“ oder „Gruppen verwalten“ seien auf einen Newsletter beschränkt.
+- **Entscheidung:** Der Quelltext-Scan prüft alle Dateien unter `src/` (ohne Testteil); die bisher ungeprüften Abfragen (58 Stellen)
+  tragen jetzt `// nl-frei: Grund` (Versand-Ebene nach Prüfung, öffentliche Wege, Systemläufe, Kundenebene).
+- **Grund:** Die MCP- und Importwege führen ihre Abfragen in `versand.rs`, `store.rs` und `import.rs` aus.
+- **Entscheidung:** Nennt ein Werkzeug mit `id` zusätzlich `newsletter`, muss der Versand zu diesem Newsletter gehören,
+  sonst wird abgelehnt („gehört zu einem anderen Newsletter“).
+- **Grund:** Der Parameter wurde angeboten, aber still übergangen.
+- **Zu `newsletter.bearbeiten` / `newsletter.verwalten`:** Weiter Stufe D; Entscheidung über eine Folgekarte liegt beim Brain.
+
+## 2026-12-12 – Mailserver: Passwort gilt je Ziel, Ziele begrenzt (Karte D69E9A58)
+
+- **Entscheidung:** Ein gespeichertes Mailserver-Passwort gilt nur für Server, Port und Benutzer, für die es eingegeben
+  wurde (auch nicht beim Wechsel auf „ohne Verschlüsselung“). Ändert sich eines davon ohne neues Passwort, wird es
+  gelöscht; die Oberfläche zeigt „fehlt“ und verlangt es neu.
+- **Entscheidung:** Die Verwaltung nimmt keine Mailserver-Ziele im eigenen Rechner oder in privaten Netzen an (auch
+  nicht über Namen, die dorthin auflösen), beim Anlegen, Ändern und vor der Test-Mail. Ausnahme nur mit dem
+  Testhaken `NEWSLETTER_MAILSERVER_INTERN=an` (Tests mit Mailpit): Wie die anderen festen Werte (Eintrag vom 12.12.)
+  liest ihn nur der E2E-Bau, das ausgelieferte Programm nie; er steht nicht in Stacks, Vorlage und Registry und
+  nicht in der Verwaltung.
+- **Grund:** Kein Schalter in der Verwaltung und keiner im Betrieb, damit ihn kein Kunden-Verwalter und kein
+  versehentlich gesetzter Wert umlegen kann. Das Übernehmen aus `SMTP_*` beim ersten Start bleibt davon unberührt
+  (Betreiber-Angabe, kein Kunden-Eingriff).
+
+## 2026-12-12 – Mailserver im eigenen Netz: Freigabe durch den Betreiber, Ziel an die Verbindung gebunden (Karte D69E9A58, Nachbesserung)
+
+- **Entscheidung (ersetzt „kein Schalter im Betrieb“ vom selben Tag):** Der Betreiber (Superadmin) gibt auf der Seite
+  „Server“ den Schalter „Mailserver im eigenen Netz“ frei (`interne_mailserver` in `einstellungen`, gilt sofort, mit
+  Rückfrage, wirkt auf alle Repliken nach höchstens 2 Sekunden). Er gilt für die ganze Installation. Ohne Freigabe nimmt
+  das Programm nur öffentliche Ziele. Kunden-Verwalter ohne Superadmin-Recht sehen und ändern ihn nicht.
+- **Grund:** Ein Relay im Haus (Postfix im selben Docker-Netz) ist ein üblicher Betrieb; ohne Weg dorthin wäre die
+  Sperre für den Betreiber eine Sackgasse. Die Entscheidung liegt beim Betreiber, nicht bei einem Kunden.
+- **Entscheidung:** Das Ziel wird bei jedem Versand geprüft, nicht nur beim Einrichten (Kampagnen-Versand, Test-Mail
+  und alle Bestätigungs-Mails). Der Name wird einmal aufgelöst, die Prüfung gilt dieser Adresse, und die Verbindung
+  geht an genau diese Adresse (das Zertifikat wird weiter für den Namen geprüft). Damit hilft „erst öffentlich, dann
+  intern“ per DNS (Rebinding) nicht. Gesperrter Versand wartet (`SendError::Wartet`, siehe unten): nichts geht raus,
+  der Newsletter bleibt stehen, nach der Freigabe läuft er weiter.
+- **Entscheidung:** Ein schon gespeicherter Mailserver im eigenen Netz bleibt bearbeitbar, solange Server und Port
+  gleich bleiben (Bezeichnung, Absender, Grenzen, Benutzer). Ein neues oder geändertes Ziel wird geprüft.
+- **Entscheidung:** Weitere gesperrte Bereiche: IPv6 NAT64 `64:ff9b::/96`, 6to4 `2002::/16` und IPv4-kompatibel
+  `::a.b.c.d` mit der eingebetteten IPv4-Adresse, Site-Local `fec0::/10`.
+- **Entscheidung:** Die Maske „Mailserver“ verlangt das Passwort neu, sobald Server, Port, Benutzer oder
+  Verschlüsselung („keine“) geändert werden: Hinweis „bitte neu eingeben“ statt „Leer lassen“, kein Platzhalter
+  „gespeichert“, Speichern ohne Passwort bleibt aus. Fehlt es danach doch, meldet die Maske eine Warnung statt „ist
+  gespeichert“ in Grün.
+- **Folge beim Update:** Wer einen Mailserver im eigenen Netz benutzt (auch einen, der beim ersten Start aus
+  `SMTP_*` übernommen wurde), muss den Schalter nach dem Update einmal einschalten; bis dahin geht über ihn nichts
+  hinaus (Versand bleibt stehen, die Verwaltung sagt warum). Der Testhaken `NEWSLETTER_MAILSERVER_INTERN` bleibt
+  nur im E2E-Bau und ändert daran nichts.
+
+## 2026-12-13 – Wartender Versand: gesperrtes Ziel und fehlendes Passwort verbrauchen keine Versuche (Karte D69E9A58, Nachbesserung 2)
+
+- **Entscheidung:** Ein gesperrtes Ziel (Mailserver im eigenen Netz ohne Freigabe) und ein fehlendes Passwort sind kein
+  vorübergehender Fehler mehr, sondern ein eigener Zustand `SendError::Wartet`. Die Sendung bleibt `pending`, der
+  Versuchszähler wird zurückgenommen, `max_attempts` greift nie, und alle offenen Sendungen des Newsletters warten mit
+  (Pause 2 Minuten, ein Eintrag je Newsletter statt je Empfänger). Der Newsletter endet nicht im Fehler.
+- **Grund:** Mit `Temporary` waren die vier Versuche nach etwa 36 Minuten aufgebraucht, danach stand jede Sendung
+  endgültig auf `failed` ohne Weg zum erneuten Senden. Das widersprach der Zusage „bleibt stehen, läuft nach der
+  Freigabe weiter“ und sperrte den Betreiber nach dem Update aus (K5).
+- **Entscheidung:** Der Grund steht in `last_error` mit dem Vorsatz „Wartet: “ und kommt im Bericht als `wartet`. Die
+  Verwaltung zeigt ihn auf der Versandseite und als Warnung in der Übersicht (mit dem Weg: „Server“ bzw.
+  „Mailserver“). Schaltet der Betreiber das Ziel frei oder trägt jemand das Passwort ein, werden die wartenden
+  Sendungen in wenigen Sekunden geweckt statt erst nach der Pause.
+- **Grund:** „Die Verwaltung sagt warum“ muss auch ohne Blick ins Protokoll stimmen. Vorübergehend bleiben weiter
+  Verbindungs- und 4xx-Fehler sowie ein nicht auffindbarer Name; sie verbrauchen Versuche wie bisher.
+- **Entscheidung (Nachbesserung 3):** Der Wartetext in `SendError::Wartet` nennt nur Grund und Weg. Der Satz „Der Versand
+  wartet … Danach läuft er von selbst weiter.“ steht nur dort, wo wirklich ein Versand wartet (Versandseite, Übersicht, für
+  jeden wartenden Newsletter). Eine Test-Mail wartet auf nichts; ihre Meldung bittet, sie nach der Änderung erneut zu
+  senden. Der Grund steht auf allen offenen Sendungen des Newsletters, nicht nur auf der, die an die Sperre lief.
+- **Grund:** Derselbe Text erschien sonst in der Test-Mail-Meldung und versprach dort ein Weiterlaufen, das es nicht gibt.
+- **Entscheidung (Nachbesserung 4):** Beim Wecken (Freigabe durch den Betreiber, Passwort eingetragen, Mailserver
+  gewechselt) wird der Vermerk „Wartet: …“ an allen geweckten Sendungen geleert, auch wenn ihre Frist schon fällig war.
+  Wartet eine Sendung erneut, setzt der nächste Versuch ihn wieder.
+- **Grund:** Sonst meldeten Versandseite und Übersicht bis zur letzten Mail „Der Versand wartet …“, obwohl er längst lief.
+
+## 2026-12-13 – Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07)
+
+- **Entscheidung:** Jede Aktion der Verwaltung, die eine Mail auslöst, fragt zuerst. Der Server prüft nach der
+  Validierung die Kopfzeile `X-Mail-Bestaetigt: ja`; fehlt sie, antwortet er `428` mit den Angaben zur Mail (an wen,
+  Betreff, Absender, Gültigkeit des Links) und legt nichts an, sendet nichts. Die Oberfläche zeigt dafür einen
+  gemeinsamen Dialog (`MailBestaetigung.svelte`, Server `src/mailfrage.rs`) und wiederholt dieselbe Anfrage nach „Ja“
+  mit der Kopfzeile. „Zurück“ lässt alle Eingaben stehen.
+- **Grund:** Die Frage muss auch für Aufrufe gelten, die nicht über die Oberfläche kommen; eine reine Frontend-Frage
+  ließe sich umgehen und bräuchte je Aktion eigenen Zustand. Mit der Kopfzeile bleibt es eine Anfrage-Antwort-Schleife.
+- **Entscheidung:** Sieben Aktionen: Benutzer einladen, Link schicken, Anmelde-Adresse ändern, Empfänger hinzufügen
+  (auch Bestätigungs-Mail erneut), Empfänger-Adresse ändern, Test-Mail zu einem Newsletter und Test-Mail eines
+  Mailservers. Die beiden Test-Mails standen nicht auf der Karte; sie schicken ebenfalls eine Mail aus einer Aktion.
+- **Keine zweite Frage:** „Versand freigeben“ hat schon die Rückfrage mit dem Code aus der Test-Mail; dort nennt der
+  Knopf jetzt die Empfängerzahl („An n Empfänger freigeben und versenden“). „Fortsetzen“ ist schon freigegeben,
+  der Import schickt keine Mails. Nicht betroffen: Anmeldung auf der Website, Abmelde-Link, Kontosperre, Versandbericht
+  und der selbst angeforderte Link auf der Anmeldeseite.
+- **Entscheidung:** Ein Doppelklick schickt nur eine Mail: Die Oberfläche sperrt den Knopf, der Server hält dieselbe
+  Aktion derselben Person für denselben Kunden und dasselbe Ziel 3 Sekunden lang als erledigt (Antwort 200
+  `schon_gesendet`). Misslingt die Aktion, wird die Sperre sofort frei. Der Speicher liegt im Prozess; bei mehreren
+  Instanzen fängt der Server einen Doppelklick auf verschiedene Instanzen nicht ab, die Sperre des Knopfs bleibt.
+- **Entscheidung:** Hat die Adresse schon ein Konto bei einem anderen Kunden, steht das nur bei Superadmins in der
+  Frage („nur ein Hinweis, kein neuer Link“). Alle anderen dürfen das Konto nicht verbinden; für sie geht keine Mail
+  raus, also gibt es keine Frage (siehe Nachbesserung unten).
+- **Grund der 3 Sekunden:** Lang genug für Doppelklick und Wiederholung durch den Browser, kurz genug, dass eine
+  bewusst zweite Mail (z. B. nach geänderter Adresse) nicht hängen bleibt. Beim Mailserver-Test zählt ein geändertes
+  Ziel (Host, Port) als neue Aktion.
+
+### Nachbesserung zur Abnahme (Karte C7D02F07, 13.12.)
+
+- **Entscheidung:** Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht. Der Server sagt den Ausgang vorher, ohne
+  etwas zu ändern (`benutzer::einladung_fall`, `Store::adresse_fall`, Status des Kontakts), und fragt dann nicht:
+  Einladung einer Person, die schon zu diesem Kunden gehört, gesperrt ist oder deren Konto bei einem anderen Kunden die
+  Person nicht verbinden darf (Antwort gleich die Meldung); „Neue Adresse verwerfen“ (die bisherige Adresse bei offenem
+  Wechsel, sie schickt keine Mail); Empfänger hinzufügen, wenn die Adresse schon bestätigt ist.
+- **Grund:** Die Frage kündigte Mails an, die nie kamen („Jetzt geht eine E-Mail raus“, danach „schon einen Zugang“).
+  Wer nicht alle Kunden verwaltet, erfährt dadurch nichts Neues: die Meldung kam vorher auch, nur erst nach dem „Ja“.
+- **Entscheidung:** Der Hinweistext folgt dem Fall. Adresse eines angemeldeten Empfängers ändern: der Newsletter geht
+  bis zur Bestätigung an die bisherige Adresse (mit Adresse genannt). Nie bestätigte Adresse: wird sofort ersetzt (so
+  verhält sich `adresse_aendern`). Empfänger hinzufügen: neue Adresse oder schon eingetragen, aber nicht bestätigt.
+- **Entscheidung:** Kleinigkeiten: Der Knopf zum Link heißt „Link schicken“; der Dialogtext sagt „Erst wenn Sie … wählen,
+  geht die Mail raus; bis dahin ändert sich nichts“ (bei der Test-Mail wird nichts „angelegt“); wiederholte Test-Mail
+  innerhalb der Sperrfrist meldet „schon unterwegs“ statt „an undefined“.
+
+### Nachbesserung, zweite Runde (Karte C7D02F07, 13.12.)
+
+- **Entscheidung:** „Empfänger hinzufügen“ nennt den wahren Status der Adresse. Abgemeldet: „Diese Adresse hat sich
+  abgemeldet. Die Bestätigungs-Mail lädt sie ein, sich wieder anzumelden.“ Bereinigt: „… wurde bereinigt. Die
+  Bestätigungs-Mail versucht es noch einmal.“ Nur wartend heißt „noch nicht bestätigt“.
+- **Entscheidung:** Greift die Grenze je Empfänger (mindestens 15 Minuten zwischen zwei Bestätigungs-Mails, höchstens 5
+  in 24 Stunden; `notify`), geht keine Mail raus, also fragt der Server nicht (`Store::bestaetigung_gesperrt` prüft
+  dieselbe Regel wie `notify`, ohne etwas zu ändern). Die Antwort trägt `"grund": "sperrfrist"` (oder `"angemeldet"`),
+  und die Oberfläche sagt es: „… steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus: Zwischen zwei Mails liegen mindestens 15
+  Minuten, und je Adresse gehen höchstens 5 in 24 Stunden“ statt „ist bereits eingetragen“ (der Text nennt beide
+  Grenzen, weil die Antwort nicht verrät, welche greift; er behauptet nichts über die Zeit seit der letzten Mail). Der Satz „Die Rückfrage kommt nur, wenn wirklich eine Mail rausgeht“ gilt damit auch hier.
+- **Entscheidung:** Die eigene bisherige Anmelde-Adresse im Konto (auch in anderer Schreibweise) wird vor der Rückfrage
+  abgewiesen („Das ist schon Ihre Adresse.“).
+- **Grund:** Die Frage darf nichts Falsches über den Empfänger sagen und keine Mail ankündigen, die nicht kommt. Die
+  Rückfrage zu einer Adresse, die ein anderer Zugang besitzt, bleibt: dort soll die Antwort absichtlich nichts verraten.
+## 2026-12-13 – HTML-Vorschau der Mail auf der Versandseite (Karte FF6A109B)
+
+- **Entscheidung:** Der Server baut die Vorschau mit demselben Aufbau wie den Versand (`campaign_mail`, über
+  `versand::vorschau_mail`), nur mit einem Platzhalter-Token im Abmelde-Link. Das HTML liegt kurz (60 Minuten) im
+  Speicher des Programms (60 Minuten), gebunden an die anfordernde Person, und wird als eigenes Dokument unter
+  `/verwaltung/vorschau/<zufall>` in einen `iframe` mit leerer `sandbox` geladen. Dieses Dokument trägt eine eigene
+  Richtlinie (`default-src 'none'`, Stile im Dokument, Bilder nur `https:`, keine Formulare, `sandbox`). Die
+  Richtlinie der Oberfläche bekommt dafür `frame-src 'self'`. Anfordern (`POST /verwaltung/api/versaende/vorschau`)
+  braucht `versand.lesen`; ein Newsletter wird wie bei `versand_einzeln` auf Kunde und Umfang geprüft.
+- **Grund:** `srcdoc` erbt die strenge Richtlinie der Oberfläche; dann fehlten eingebettete Stile und Bilder. Ein
+  eigenes Dokument kann sie eigens setzen. Der Aufruf über den Browser kann den Kopf `X-Mandant` nicht senden, darum
+  zwei Schritte (Anfordern mit Kunde und Recht, Abholen mit Sitzung und Person). Im Speicher statt in der Datenbank,
+  weil eine ungespeicherte Vorschau nichts hinterlassen soll; bei mehreren Repliken (heute eine) müsste die Anfrage
+  dieselbe Replik treffen.
+- **Entscheidung:** `<base target="_blank">` wird ins Vorschau-HTML eingefügt, sonst bleibt es die verschickte Mail.
+  Grund: Klicks auf Links laden so nicht im Rahmen; die Sandbox ohne Pop-ups lässt sie ins Leere laufen.
+- **Entscheidung (Nachbesserung):** Derselbe Inhalt derselben Person bekommt dieselbe Adresse (Frist wird verlängert);
+  je Person gelten höchstens 12 Vorschauen, insgesamt 2000, darüber verdrängt die jüngste die älteste. Es gibt keine
+  Abweisung („Zu viele Vorschauen“) mehr. Die Oberfläche fragt nur neu an, wenn sich Nummer, Betreff, Text, HTML oder
+  Mailserver ändern (`$derived`-Schlüssel), nicht bei jeder Fortschrittsabfrage des laufenden Versands.
+- **Grund:** Bei laufendem Versand holt die Seite alle 5 Sekunden den Stand; jede dieser Abfragen belegte einen
+  Platz, nach 200 Plätzen bekamen alle ein 429. Der Mailserver gehört zum Schlüssel, weil Absender und Fußzeile von
+  ihm kommen. „Handy“ ist höchstens 390 Pixel breit und passt sich dem Fenster an, „Rechner“ bleibt 720 Pixel breit
+  und lässt sich seitlich wischen, damit die Wahl auf dem Handy etwas ändert.

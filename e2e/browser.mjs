@@ -235,6 +235,36 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   console.log('ok (h) „E-Mail“ wird auf schmalen Bildschirmen nicht getrennt');
 }
 
+{
+  // F6 (Audit 03.12.): Eine fremde Webseite lässt den Browser ihrer Besucher ohne Vorabfrage (no-cors,
+  // text/plain) an die API senden. Das darf weder einen Kontakt anlegen noch eine Mail auslösen.
+  const email = addr('fremd');
+  // Im Einsatz liegen fremde Seite und Newsletter beide im Internet. Hier liegt die API auf 127.0.0.1;
+  // damit Chromium den Abruf nicht schon als Zugriff ins lokale Netz sperrt, ist diese Sperre aus.
+  const fremd = await chromium.launch({ args: ['--disable-features=LocalNetworkAccessChecks'] });
+  const ctx = await fremd.newContext({ locale: 'de-DE' });
+  const p = await ctx.newPage();
+  await p.route('http://fremd.example.test/**', (r) =>
+    r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Fremde Seite</title><p>Hallo</p>' }),
+  );
+  await p.goto('http://fremd.example.test/');
+  const status = await p.evaluate(
+    async ([base, email]) => {
+      const opts = (body) => ({ method: 'POST', mode: 'no-cors', body: JSON.stringify(body) });
+      await fetch(`${base}/api/anmelden`, opts({ email, einwilligung: true }));
+      await fetch(`${base}/api/abmeldelink`, opts({ email }));
+      return 'gesendet';
+    },
+    [BASE, email],
+  );
+  assert.equal(status, 'gesendet');
+  await new Promise((r) => setTimeout(r, 1500));
+  const sr = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`)).json();
+  assert.equal(sr.messages_count, 0, 'Mail nach Anfrage einer fremden Seite');
+  await fremd.close();
+  console.log('ok (i) Anfragen fremder Webseiten lösen nichts aus');
+}
+
 await browser.close();
 // 404-Antworten der API meldet Chromium als Konsolenfehler ("Failed to load resource"); die sind erwartet.
 const echteFehler = fehler.filter((f) => !f.includes('Failed to load resource'));

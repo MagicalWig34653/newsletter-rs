@@ -1,4 +1,4 @@
-//! Unterkommando `newsletter healthcheck`: fragt `/healthz` des laufenden Programms ab.
+//! Unterkommando `newsletter healthcheck`: fragt `/ready` des laufenden Programms ab.
 //! Für Container-Healthchecks im Laufzeit-Abbild, das weder Shell noch curl enthält.
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -17,12 +17,12 @@ pub fn ziel(listen: &str) -> Result<String, String> {
     Ok(std::net::SocketAddr::new(ip, addr.port()).to_string())
 }
 
-/// Prüft `GET /healthz` unter `listen`; `Ok` nur bei Status 200.
+/// Prüft `GET /ready` unter `listen`; `Ok` nur bei Status 200.
 pub async fn pruefen(listen: &str) -> Result<(), String> {
     let ziel = ziel(listen)?;
     let abfrage = async {
         let mut s = tokio::net::TcpStream::connect(&ziel).await?;
-        s.write_all(b"GET /healthz HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        s.write_all(b"GET /ready HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n")
             .await?;
         let mut antwort = Vec::new();
         s.read_to_end(&mut antwort).await?;
@@ -36,7 +36,7 @@ pub async fn pruefen(listen: &str) -> Result<(), String> {
     let zeile = zeile.lines().next().unwrap_or_default();
     match zeile.split_whitespace().nth(1) {
         Some("200") => Ok(()),
-        _ => Err(format!("{ziel}/healthz: {zeile:?}")),
+        _ => Err(format!("{ziel}/ready: {zeile:?}")),
     }
 }
 
@@ -72,7 +72,7 @@ mod tests {
     async fn status_200_ist_gesund() {
         let (addr, h) = server("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok").await;
         pruefen(&addr).await.unwrap();
-        assert!(h.await.unwrap().starts_with("GET /healthz HTTP/1."));
+        assert!(h.await.unwrap().starts_with("GET /ready HTTP/1."));
     }
 
     #[tokio::test]

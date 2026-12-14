@@ -40,7 +40,9 @@ frei() { python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)
 
 log "Smoke $PLATTFORM, Abbild $ABBILD"
 log "Docker $(docker version --format '{{.Server.Version}}'), Host $(uname -sm)"
-INFO=$(docker image inspect --platform "$PLATTFORM" "$ABBILD" --format '{{.Os}}/{{.Architecture}} {{.Id}}' 2>/dev/null) ||
+# Ohne containerd-Abbildspeicher (z. B. CI) kennt inspect kein --platform; dann ist das Abbild einarchitektonisch.
+INFO=$(docker image inspect --platform "$PLATTFORM" "$ABBILD" --format '{{.Os}}/{{.Architecture}} {{.Id}}' 2>/dev/null ||
+  docker image inspect "$ABBILD" --format '{{.Os}}/{{.Architecture}} {{.Id}}' 2>/dev/null) ||
   fehler "Abbild $ABBILD für $PLATTFORM fehlt (erst scripts/image-lokal.sh bauen)"
 [[ "$INFO" == "$PLATTFORM "* ]] || fehler "Abbild meldet ${INFO%% *}, erwartet $PLATTFORM"
 log "Abbild: $INFO"
@@ -62,10 +64,12 @@ log "MariaDB und Mailpit (Test-Mailserver) bereit"
 
 PORT=$(frei)
 BASE=http://127.0.0.1:$PORT
+# SMTP_* legen beim ersten Start einmalig den Mailserver an (Übernahme); danach gilt die Verwaltung.
 docker run -d --name "$APP" --platform "$PLATTFORM" --network "$NETZ" -p "127.0.0.1:$PORT:8080" \
   -e DATABASE_URL="mysql://newsletter:$DB_PW@db:3306/newsletter" \
   -e NEWSLETTER_PUBLIC_URL="$BASE" -e NEWSLETTER_SENDER_NAME=Beispielpraxis \
-  -e SMTP_HOST=mailpit -e SMTP_PORT=1025 -e SMTP_FROM=newsletter@example.test \
+  -e NEWSLETTER_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+  -e SMTP_HOST=mailpit -e SMTP_PORT=1025 -e SMTP_TLS=none -e SMTP_FROM=newsletter@example.test \
   "$ABBILD" >/dev/null
 # Unter Emulation (fremde Architektur) startet das Programm langsamer.
 for _ in $(seq 1 240); do
@@ -85,6 +89,10 @@ MIGRIERT=$(docker exec "$DB" mariadb -unewsletter -p"$DB_PW" newsletter -N -e \
 [[ "$MIGRIERT" == "$ERWARTET" ]] || fehler "Migrationen: $MIGRIERT von $ERWARTET"
 log "Migrationen: $MIGRIERT von $ERWARTET eingespielt"
 
+# Mailpit liegt im eigenen Netz: wie im Betrieb gibt der Betreiber den Mailserver im eigenen Netz frei (Seite „Server“;
+# hier direkt in der Datenbank). Das Programm liest die Einstellung nach höchstens 2 Sekunden.
+docker exec "$DB" mariadb -unewsletter -p"$DB_PW" newsletter -e "INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
+sleep 3
 CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/anmelden")
 [[ "$CODE" == 200 ]] || fehler "GET /anmelden: $CODE"
 log "Anmeldeseite /anmelden: 200"

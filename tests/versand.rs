@@ -15,14 +15,24 @@ type Antwort = fn(&str) -> Result<(), SendError>;
 struct MemMailer {
     sent: Mutex<Vec<Mail>>,
     antwort: Mutex<Option<Antwort>>,
+    /// Mailserver je gesendeter Mail (Nummer, Absender).
+    ueber: Mutex<Vec<(u64, String)>>,
 }
 
 #[async_trait::async_trait]
 impl Mailer for MemMailer {
-    async fn send(&self, mail: Mail) -> Result<(), SendError> {
+    async fn send(
+        &self,
+        ms: &newsletter::mailserver::Mailserver,
+        mail: Mail,
+    ) -> Result<(), SendError> {
         if let Some(f) = *self.antwort.lock().unwrap() {
             f(&mail.to)?;
         }
+        self.ueber
+            .lock()
+            .unwrap()
+            .push((ms.id, ms.absender_adresse.clone()));
         // Kurze Pause, damit gleichzeitige Durchläufe sich wirklich überschneiden.
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         self.sent.lock().unwrap().push(mail);
@@ -48,13 +58,52 @@ fn t0() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 3, 10, 0, 0).unwrap()
 }
 
-fn settings(limits: Limits) -> Settings {
+fn settings() -> Settings {
     Settings {
-        limits,
         max_attempts: 4,
         public_url: PUBLIC.into(),
-        sender_name: "Beispielpraxis".into(),
     }
+}
+
+/// Mailserver ohne spürbare Grenzen anlegen.
+async fn mailserver(st: &Store, bezeichnung: &str, adresse: &str, standard: bool) -> u64 {
+    let mut e = newsletter::mailserver::test_eingabe(bezeichnung, "127.0.0.1", 1025, adresse);
+    e.standard = standard;
+    st.mailserver_anlegen(
+        newsletter::mailserver::MANDANT,
+        &e,
+        &newsletter::schluessel::test_schluessel(),
+        t0(),
+    )
+    .await
+    .unwrap()
+}
+
+/// Leere Datenbank mit einem Standard-Mailserver.
+async fn frisch() -> Store {
+    let st = testdb::fresh().await;
+    mailserver(&st, "Praxis", "newsletter@example.test", true).await;
+    st
+}
+
+/// Grenzen eines Mailservers direkt setzen (0 = keine Grenze).
+async fn grenzen(st: &Store, ms: u64, minute: u32, stunde: u32, tag: u32) {
+    sqlx::query("UPDATE mailserver SET pro_minute = ?, pro_stunde = ?, pro_tag = ? WHERE id = ?")
+        .bind(minute)
+        .bind(stunde)
+        .bind(tag)
+        .bind(ms)
+        .execute(st.pool())
+        .await
+        .unwrap();
+}
+
+async fn standard_id(st: &Store) -> u64 {
+    st.mailserver_standard(newsletter::mailserver::MANDANT)
+        .await
+        .unwrap()
+        .unwrap()
+        .id
 }
 
 fn ohne_grenze() -> Limits {
@@ -133,7 +182,7 @@ fn wiederholungsabstaende() {
 
 #[tokio::test]
 async fn zaehlung_der_sendungen_mit_fester_uhr() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     let k = kontakte(&st, 4).await;
     let id = neuer_newsletter(&st).await;
     st.approve_campaign(id, t0()).await.unwrap();
@@ -154,15 +203,19 @@ async fn zaehlung_der_sendungen_mit_fester_uhr() {
         .await
         .unwrap();
     }
-    let c = st.send_counts(t0()).await.unwrap();
+    let ms = standard_id(&st).await;
+    let c = st.send_counts_je_mailserver(t0()).await.unwrap()[&ms];
     assert_eq!((c.minute, c.hour, c.day), (1, 2, 3));
-    let c = st.send_counts(t0() + Duration::minutes(1)).await.unwrap();
+    let c = st
+        .send_counts_je_mailserver(t0() + Duration::minutes(1))
+        .await
+        .unwrap()[&ms];
     assert_eq!((c.minute, c.hour, c.day), (0, 2, 3));
 }
 
 #[tokio::test]
 async fn freigabe_ist_idempotent_und_nur_fuer_angemeldete() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     kontakte(&st, 3).await;
     kontakt(&st, "wartend@example.test", "pending").await;
     kontakt(&st, "weg@example.test", "unsubscribed").await;
@@ -181,7 +234,7 @@ async fn freigabe_ist_idempotent_und_nur_fuer_angemeldete() {
 
 #[tokio::test]
 async fn eindeutigkeit_verhindert_doppelte_sendung() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     let c = kontakt(&st, "a@example.test", "subscribed").await;
     let id = neuer_newsletter(&st).await;
     st.approve_campaign(id, t0()).await.unwrap();
@@ -198,7 +251,7 @@ async fn eindeutigkeit_verhindert_doppelte_sendung() {
 
 #[tokio::test]
 async fn entwurf_aendern_nur_vor_der_freigabe() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     let id = neuer_newsletter(&st).await;
     st.update_campaign(id, "Neuer Betreff", "Text", Some("<p>Text</p>"))
         .await
@@ -207,20 +260,19 @@ async fn entwurf_aendern_nur_vor_der_freigabe() {
     assert_eq!(c.subject, "Neuer Betreff");
     assert_eq!(c.body_html.as_deref(), Some("<p>Text</p>"));
     assert_eq!(c.status, "draft");
+    kontakte(&st, 1).await;
     st.approve_campaign(id, t0()).await.unwrap();
     assert!(st.update_campaign(id, "x", "y", None).await.is_err());
 }
 
 #[tokio::test]
 async fn versand_an_alle_angemeldeten_dann_erledigt() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     let k = kontakte(&st, 3).await;
     let id = neuer_newsletter(&st).await;
     st.approve_campaign(id, t0()).await.unwrap();
     let m = MemMailer::default();
-    let n = versand::run_once(&st, &m, &settings(ohne_grenze()), t0())
-        .await
-        .unwrap();
+    let n = versand::run_once(&st, &m, &settings(), t0()).await.unwrap();
     assert_eq!(n, 3);
     assert_eq!(m.an(), k);
     for mail in m.sent.lock().unwrap().iter() {
@@ -244,16 +296,14 @@ async fn versand_an_alle_angemeldeten_dann_erledigt() {
     assert_eq!((r.total, r.sent, r.pending, r.failed.len()), (3, 3, 0, 0));
     // Ein weiterer Durchlauf sendet nichts mehr.
     assert_eq!(
-        versand::run_once(&st, &m, &settings(ohne_grenze()), t0())
-            .await
-            .unwrap(),
+        versand::run_once(&st, &m, &settings(), t0()).await.unwrap(),
         0
     );
 }
 
 #[tokio::test]
 async fn abgemeldete_werden_uebersprungen() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     kontakte(&st, 2).await;
     kontakt(&st, "spaeter-weg@example.test", "subscribed").await;
     let id = neuer_newsletter(&st).await;
@@ -265,9 +315,7 @@ async fn abgemeldete_werden_uebersprungen() {
     .await
     .unwrap();
     let m = MemMailer::default();
-    versand::run_once(&st, &m, &settings(ohne_grenze()), t0())
-        .await
-        .unwrap();
+    versand::run_once(&st, &m, &settings(), t0()).await.unwrap();
     assert_eq!(m.an(), vec!["k0@example.test", "k1@example.test"]);
     let r = st.report(id).await.unwrap();
     assert_eq!((r.total, r.sent, r.skipped, r.pending), (3, 2, 1, 0));
@@ -276,16 +324,13 @@ async fn abgemeldete_werden_uebersprungen() {
 
 #[tokio::test]
 async fn drosselung_im_durchlauf() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     kontakte(&st, 5).await;
     let id = neuer_newsletter(&st).await;
     st.approve_campaign(id, t0()).await.unwrap();
     let m = MemMailer::default();
-    let s = settings(Limits {
-        per_minute: 2,
-        per_hour: 3,
-        per_day: 0,
-    });
+    grenzen(&st, standard_id(&st).await, 2, 3, 0).await;
+    let s = settings();
     assert_eq!(versand::run_once(&st, &m, &s, t0()).await.unwrap(), 2);
     assert_eq!(
         versand::run_once(&st, &m, &s, t0() + Duration::seconds(59))
@@ -318,13 +363,13 @@ async fn drosselung_im_durchlauf() {
 
 #[tokio::test]
 async fn voruebergehender_fehler_wird_mit_wachsendem_abstand_wiederholt() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     kontakt(&st, "a@example.test", "subscribed").await;
     let id = neuer_newsletter(&st).await;
     st.approve_campaign(id, t0()).await.unwrap();
     let m = MemMailer::default();
     *m.antwort.lock().unwrap() = Some(|_| Err(SendError::Temporary("451 später".into())));
-    let mut s = settings(ohne_grenze());
+    let mut s = settings();
     s.max_attempts = 3;
     let mut t = t0();
     for (versuch, abstand) in [(1, 1), (2, 5)] {
@@ -369,7 +414,7 @@ async fn voruebergehender_fehler_wird_mit_wachsendem_abstand_wiederholt() {
 
 #[tokio::test]
 async fn endgueltiger_fehler_sofort_fehlgeschlagen() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     kontakt(&st, "abgelehnt@example.test", "subscribed").await;
     kontakt(&st, "ok@example.test", "subscribed").await;
     let id = neuer_newsletter(&st).await;
@@ -382,9 +427,7 @@ async fn endgueltiger_fehler_sofort_fehlgeschlagen() {
             Ok(())
         }
     });
-    versand::run_once(&st, &m, &settings(ohne_grenze()), t0())
-        .await
-        .unwrap();
+    versand::run_once(&st, &m, &settings(), t0()).await.unwrap();
     let r = st.report(id).await.unwrap();
     assert_eq!((r.sent, r.pending), (1, 0));
     assert_eq!(r.failed.len(), 1);
@@ -394,14 +437,14 @@ async fn endgueltiger_fehler_sofort_fehlgeschlagen() {
 
 #[tokio::test]
 async fn anhalten_und_fortsetzen() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     kontakte(&st, 2).await;
     let id = neuer_newsletter(&st).await;
     st.approve_campaign(id, t0()).await.unwrap();
     st.pause_campaign(id).await.unwrap();
     assert_eq!(st.campaign(id).await.unwrap().status, "paused");
     let m = MemMailer::default();
-    let s = settings(ohne_grenze());
+    let s = settings();
     assert_eq!(versand::run_once(&st, &m, &s, t0()).await.unwrap(), 0);
     assert_eq!(st.campaign(id).await.unwrap().status, "paused");
     st.resume_campaign(id).await.unwrap();
@@ -413,8 +456,39 @@ async fn anhalten_und_fortsetzen() {
 }
 
 #[tokio::test]
+async fn anhalten_gleichzeitig_mit_versandbeginn_haelt_wirklich_an() {
+    // Der Versand setzt „freigegeben“ auf „im Versand“, während das Anhalten läuft.
+    // Das Anhalten darf dann nicht still ins Leere gehen und trotzdem Erfolg melden.
+    let st = frisch().await;
+    kontakte(&st, 2).await;
+    let id = neuer_newsletter(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    let mut tx = st.pool().begin().await.unwrap();
+    sqlx::query("SELECT id FROM campaigns WHERE id = ? FOR UPDATE")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let st2 = st.clone();
+    let anhalten = tokio::spawn(async move { st2.pause_campaign(id).await });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    sqlx::query("UPDATE campaigns SET status = 'sending' WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let ergebnis = anhalten.await.unwrap();
+    let status = st.campaign(id).await.unwrap().status;
+    assert!(
+        ergebnis.is_ok() && status == "paused",
+        "Anhalten meldet {ergebnis:?}, Zustand ist {status}"
+    );
+}
+
+#[tokio::test]
 async fn abgebrochener_versand_wird_nicht_wiederholt() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     kontakte(&st, 2).await;
     let id = neuer_newsletter(&st).await;
     st.approve_campaign(id, t0()).await.unwrap();
@@ -428,7 +502,7 @@ async fn abgebrochener_versand_wird_nicht_wiederholt() {
     .await
     .unwrap();
     let m = MemMailer::default();
-    let s = settings(ohne_grenze());
+    let s = settings();
     versand::run_once(&st, &m, &s, t0()).await.unwrap();
     assert_eq!(m.an(), vec!["k1@example.test"]);
     assert_eq!(
@@ -450,13 +524,13 @@ async fn abgebrochener_versand_wird_nicht_wiederholt() {
 
 #[tokio::test]
 async fn zwei_gleichzeitige_durchlaeufe_senden_nicht_doppelt() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     let mut k = kontakte(&st, 12).await;
     k.sort();
     let id = neuer_newsletter(&st).await;
     st.approve_campaign(id, t0()).await.unwrap();
     let m = Arc::new(MemMailer::default());
-    let s = settings(ohne_grenze());
+    let s = settings();
     let (a, b) = tokio::join!(
         versand::run_once(&st, m.as_ref(), &s, t0()),
         versand::run_once(&st, m.as_ref(), &s, t0())
@@ -467,19 +541,13 @@ async fn zwei_gleichzeitige_durchlaeufe_senden_nicht_doppelt() {
 
 #[tokio::test]
 async fn test_mail_nur_an_eine_adresse_ohne_statusaenderung() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     kontakte(&st, 2).await;
     let id = neuer_newsletter(&st).await;
     let m = MemMailer::default();
-    versand::send_test(
-        &st,
-        &m,
-        &settings(ohne_grenze()),
-        id,
-        "pruefer@example.test",
-    )
-    .await
-    .unwrap();
+    versand::send_test(&st, &m, &settings(), id, "pruefer@example.test")
+        .await
+        .unwrap();
     assert_eq!(m.an(), vec!["pruefer@example.test"]);
     let mail = m.sent.lock().unwrap()[0].clone();
     assert!(mail.subject.contains("Neuigkeiten"));
@@ -487,15 +555,34 @@ async fn test_mail_nur_an_eine_adresse_ohne_statusaenderung() {
     assert_eq!(st.campaign(id).await.unwrap().status, "draft");
     assert!(status_der_sendungen(&st, id).await.is_empty());
     assert!(
-        versand::send_test(&st, &m, &settings(ohne_grenze()), id, "keine adresse")
+        versand::send_test(&st, &m, &settings(), id, "keine adresse")
             .await
             .is_err()
     );
 }
 
 #[tokio::test]
+async fn test_mail_fehlschlag_sagt_was_passiert_ist_und_was_zu_tun_ist() {
+    let st = frisch().await;
+    let id = neuer_newsletter(&st).await;
+    let m = MemMailer::default();
+    *m.antwort.lock().unwrap() = Some(|_| Err(SendError::Temporary("Connection refused".into())));
+    let e = versand::send_test(&st, &m, &settings(), id, "pruefer@example.test")
+        .await
+        .unwrap_err();
+    for teil in [
+        "Test-Mail ist nicht rausgegangen",
+        "Connection refused",
+        "nichts an Abonnenten",
+        "erneut versuchen",
+    ] {
+        assert!(e.contains(teil), "{teil} fehlt: {e}");
+    }
+}
+
+#[tokio::test]
 async fn bereinigte_bekommen_nie_einen_newsletter() {
-    let st = testdb::fresh().await;
+    let st = frisch().await;
     kontakte(&st, 2).await;
     kontakt(&st, "bereinigt@example.test", "cleaned").await;
     kontakt(&st, "spaeter-bereinigt@example.test", "subscribed").await;
@@ -508,10 +595,537 @@ async fn bereinigte_bekommen_nie_einen_newsletter() {
     .await
     .unwrap();
     let m = MemMailer::default();
-    versand::run_once(&st, &m, &settings(ohne_grenze()), t0())
-        .await
-        .unwrap();
+    versand::run_once(&st, &m, &settings(), t0()).await.unwrap();
     assert_eq!(m.an(), vec!["k0@example.test", "k1@example.test"]);
     let r = st.report(id).await.unwrap();
     assert_eq!((r.total, r.sent, r.skipped, r.pending), (3, 2, 1, 0));
+}
+
+#[tokio::test]
+async fn freigabe_ohne_angemeldete_wird_abgelehnt_und_bleibt_entwurf() {
+    let st = frisch().await;
+    kontakt(&st, "weg@example.test", "unsubscribed").await;
+    kontakt(&st, "wartend@example.test", "pending").await;
+    let id = neuer_newsletter(&st).await;
+    let e = st.approve_campaign(id, t0()).await.unwrap_err().to_string();
+    assert!(e.contains("keine angemeldeten Kontakte"), "{e}");
+    let m = MemMailer::default();
+    versand::run_once(&st, &m, &settings(), t0()).await.unwrap();
+    assert_eq!(st.campaign(id).await.unwrap().status, "draft");
+    assert!(status_der_sendungen(&st, id).await.is_empty());
+    // Sobald es Angemeldete gibt, klappt die Freigabe desselben Entwurfs.
+    kontakte(&st, 1).await;
+    assert_eq!(st.approve_campaign(id, t0()).await.unwrap(), 1);
+}
+
+/// Freigabe-Code aus dem Text einer Test-Mail.
+fn code_aus(text: &str) -> String {
+    let i = text.find("Freigabe-Code: ").expect("kein Freigabe-Code") + "Freigabe-Code: ".len();
+    text[i..].chars().take_while(char::is_ascii_digit).collect()
+}
+
+#[tokio::test]
+async fn test_mail_traegt_code_empfaengerzahl_und_keinen_toten_abmeldelink() {
+    let st = frisch().await;
+    kontakte(&st, 2).await;
+    kontakt(&st, "weg@example.test", "unsubscribed").await;
+    let id = neuer_newsletter(&st).await;
+    let m = MemMailer::default();
+    let s = settings();
+    let (_, empfaenger) = versand::send_test(&st, &m, &s, id, "pruefer@example.test")
+        .await
+        .unwrap();
+    assert_eq!(empfaenger, 2);
+    let mail = m.sent.lock().unwrap()[0].clone();
+    let code = code_aus(&mail.body);
+    assert_eq!(code.len(), 6, "{}", mail.body);
+    assert!(
+        mail.body.contains("an 2 angemeldete Empfänger"),
+        "{}",
+        mail.body
+    );
+    assert!(!mail.body.contains("token=test"), "{}", mail.body);
+    assert!(
+        mail.body.contains("nur im echten Newsletter"),
+        "{}",
+        mail.body
+    );
+    let e = st
+        .approve_tested_campaign(id, "000000", t0())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("Freigabe-Code"), "{e}");
+    assert_eq!(
+        st.approve_tested_campaign(id, &code, t0()).await.unwrap(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn rueckmeldung_nach_dem_versand_genau_einmal() {
+    let st = frisch().await;
+    kontakte(&st, 2).await;
+    let id = neuer_newsletter(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    let m = MemMailer::default();
+    sqlx::query("UPDATE mandanten SET rueckmeldung_an = 'bericht@example.test' WHERE id = 1")
+        .execute(st.pool())
+        .await
+        .unwrap();
+    let s = settings();
+    versand::run_once(&st, &m, &s, t0()).await.unwrap();
+    versand::run_once(&st, &m, &s, t0()).await.unwrap();
+    let berichte: Vec<Mail> = m
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|x| x.to == "bericht@example.test")
+        .cloned()
+        .collect();
+    assert_eq!(berichte.len(), 1, "{berichte:?}");
+    assert!(
+        berichte[0].subject.contains("Neuigkeiten"),
+        "{}",
+        berichte[0].subject
+    );
+    assert!(berichte[0].body.contains("2 von 2"), "{}", berichte[0].body);
+    assert!(berichte[0].headers.is_empty());
+}
+
+#[tokio::test]
+async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
+    let st = frisch().await;
+    let id = neuer_newsletter(&st).await;
+    let c = st.campaign(id).await.unwrap();
+    let roh = [
+        (
+            "unbekannt@example.test",
+            "SMTP: permanent error (550): 5.1.1 <unbekannt@example.test>: Recipient address rejected: User unknown in virtual mailbox table",
+            "Postfach gibt es nicht",
+        ),
+        (
+            "voll@example.test",
+            "SMTP: permanent error (552): 5.2.2 Mailbox full",
+            "Postfach ist voll",
+        ),
+        (
+            "spaeter@example.test",
+            "SMTP: transient error (451): 4.7.1 Try again later",
+            "vorübergehend",
+        ),
+        (
+            "aus@example.test",
+            "SMTP: Connection error: Connection refused (os error 61)",
+            "Postausgang",
+        ),
+        (
+            "tippfehler@example.test",
+            "Empfänger ungültig: invalid email address",
+            "falsch geschrieben",
+        ),
+        (
+            "kaputt@example.test",
+            "Mail bauen: missing header",
+            "Newsletter-System",
+        ),
+        (
+            "umbruch@example.test",
+            "Empfänger ungültig: Zeilenumbruch in der Adresse",
+            "falsch geschrieben",
+        ),
+        (
+            "antwort@example.test",
+            "SMTP: response error: incomplete response",
+            "unverständlich",
+        ),
+        (
+            "intern@example.test",
+            "SMTP: internal client error: no recipient",
+            "Newsletter-System",
+        ),
+        (
+            "spam@example.test",
+            "SMTP: permanent error (554): 5.7.1 Message rejected as spam",
+            "abgelehnt",
+        ),
+        (
+            "unklar@example.test",
+            "Versand unterbrochen (Programm beendet); Zustellung unklar, nicht erneut gesendet",
+            "unterbrochen",
+        ),
+    ];
+    let r = versand::Report {
+        total: 13,
+        sent: 2,
+        failed: roh
+            .iter()
+            .map(|(e, f, _)| versand::FailedDelivery {
+                email: e.to_string(),
+                error: f.to_string(),
+            })
+            .collect(),
+        ..versand::Report::default()
+    };
+    let mail = versand::report_mail("Beispielpraxis", "bericht@example.test", &c, &r);
+    for (e, _, grund) in roh {
+        let zeile = mail
+            .body
+            .lines()
+            .find(|z| z.contains(e))
+            .unwrap_or_else(|| panic!("{e} fehlt:\n{}", mail.body));
+        assert!(zeile.contains(grund), "{zeile}");
+        // Ein Ausfall des eigenen Postausgangs oder des Systems liegt nicht am Empfänger.
+        if ["Postausgang", "Newsletter-System", "unverständlich"].contains(&grund) {
+            assert!(zeile.contains("nicht an der Adresse"), "{zeile}");
+        }
+        // Nur ein echter Verbindungsausfall heißt „nicht erreichbar“.
+        if grund != "Postausgang" {
+            assert!(
+                !zeile.contains("Postausgang war nicht erreichbar"),
+                "{zeile}"
+            );
+        }
+    }
+    for roh in [
+        "SMTP",
+        "550",
+        "552",
+        "451",
+        "5.1.1",
+        "error",
+        "Recipient",
+        "rejected",
+        "refused",
+        "invalid",
+        "missing",
+        "Connection",
+    ] {
+        assert!(!mail.body.contains(roh), "„{roh}“ in:\n{}", mail.body);
+    }
+    // Dieselbe Auskunft wie der Assistent: Adressen nicht selbst änderbar, Anmeldung auf der Website.
+    assert_eq!(
+        mail.body.matches("Anmeldung auf der Website").count(),
+        1,
+        "{}",
+        mail.body
+    );
+}
+
+#[tokio::test]
+async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
+    let st = frisch().await;
+    kontakte(&st, 1).await;
+    let id = neuer_newsletter(&st).await;
+    let m = MemMailer::default();
+    let s = settings();
+    versand::send_test(&st, &m, &s, id, "pruefer@example.test")
+        .await
+        .unwrap();
+    let code = code_aus(&m.sent.lock().unwrap()[0].body);
+    let falsch = if code == "000000" { "111111" } else { "000000" };
+    for noch in (1..=4).rev() {
+        let e = st
+            .approve_tested_campaign(id, falsch, t0())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("passt nicht") && e.contains(&format!("Noch {noch} ")),
+            "{e}"
+        );
+    }
+    let e = st
+        .approve_tested_campaign(id, falsch, t0())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("neue Test-Mail"), "{e}");
+    // Auch der richtige Code gilt jetzt nicht mehr.
+    let e = st
+        .approve_tested_campaign(id, &code, t0())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("neue Test-Mail"), "{e}");
+    assert_eq!(st.campaign(id).await.unwrap().status, "draft");
+    // Eine neue Test-Mail bringt einen neuen Code mit frischen Versuchen.
+    versand::send_test(&st, &m, &s, id, "pruefer@example.test")
+        .await
+        .unwrap();
+    let neu = code_aus(&m.sent.lock().unwrap()[1].body);
+    assert_eq!(st.approve_tested_campaign(id, &neu, t0()).await.unwrap(), 1);
+}
+
+#[test]
+fn hinweis_zu_adressen_nur_wenn_er_passt() {
+    let f = |e: &str| versand::FailedDelivery {
+        email: "x@example.test".into(),
+        error: e.into(),
+    };
+    for roh in [
+        "SMTP: permanent error (550): 5.1.1 User unknown",
+        "SMTP: permanent error (550): 5.1.2 domain not found",
+        "Empfänger ungültig: invalid email address",
+    ] {
+        assert!(
+            versand::hinweis_adressen(&[f(roh)])
+                .is_some_and(|h| h.contains("Anmeldung auf der Website")),
+            "{roh}"
+        );
+    }
+    for roh in [
+        "SMTP: permanent error (552): 5.2.2 Mailbox full",
+        "SMTP: transient error (451): 4.7.1 Try again later",
+        "Versand unterbrochen (Programm beendet); Zustellung unklar, nicht erneut gesendet",
+        "SMTP: permanent error (554): 5.7.1 Message rejected as spam",
+        "SMTP: Connection error: Connection refused (os error 61)",
+        "Mail bauen: missing header",
+    ] {
+        assert!(versand::hinweis_adressen(&[f(roh)]).is_none(), "{roh}");
+    }
+    // Keine Doppelung im vorübergehenden Grund; die Ablehnung nennt einen nächsten Schritt.
+    let g = versand::grund_einfach("SMTP: transient error (451): 4.7.1 Try again later");
+    assert!(!g.contains("weitere Versuche"), "{g}");
+    assert!(g.contains("nächsten Newsletter"), "{g}");
+    let g = versand::grund_einfach("SMTP: permanent error (554): 5.7.1 Message rejected as spam");
+    assert!(g.contains("technische Betreuung"), "{g}");
+}
+
+#[tokio::test]
+async fn zwei_mailserver_der_gewaehlte_wird_genutzt() {
+    let st = frisch().await;
+    let standard = standard_id(&st).await;
+    let zweiter = mailserver(&st, "Verein", "verein@example.test", false).await;
+    kontakte(&st, 2).await;
+    // Ohne Wahl: der Standard.
+    let a = neuer_newsletter(&st).await;
+    assert_eq!(st.campaign(a).await.unwrap().mailserver_id, Some(standard));
+    // Gewählt: der zweite.
+    let b = neuer_newsletter(&st).await;
+    st.campaign_mailserver_setzen(b, zweiter).await.unwrap();
+    assert_eq!(st.campaign(b).await.unwrap().mailserver_id, Some(zweiter));
+    st.approve_campaign(b, t0()).await.unwrap();
+    let m = MemMailer::default();
+    assert_eq!(
+        versand::run_once(&st, &m, &settings(), t0()).await.unwrap(),
+        2
+    );
+    let ueber = m.ueber.lock().unwrap().clone();
+    assert_eq!(
+        ueber,
+        vec![(zweiter, "verein@example.test".to_string()); 2],
+        "alle Mails über den gewählten Mailserver"
+    );
+    // Nach der Freigabe lässt sich der Mailserver nicht mehr ändern.
+    let e = st
+        .campaign_mailserver_setzen(b, standard)
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("nur im Entwurf"), "{e}");
+    // Unbekannter Mailserver.
+    assert!(st.campaign_mailserver_setzen(a, 999_999).await.is_err());
+}
+
+#[tokio::test]
+async fn grenzen_gelten_je_mailserver() {
+    let st = frisch().await;
+    let standard = standard_id(&st).await;
+    let zweiter = mailserver(&st, "Verein", "verein@example.test", false).await;
+    grenzen(&st, standard, 1, 0, 0).await;
+    grenzen(&st, zweiter, 2, 0, 0).await;
+    kontakte(&st, 3).await;
+    let a = neuer_newsletter(&st).await;
+    let b = neuer_newsletter(&st).await;
+    st.campaign_mailserver_setzen(b, zweiter).await.unwrap();
+    st.approve_campaign(a, t0()).await.unwrap();
+    st.approve_campaign(b, t0()).await.unwrap();
+    let m = MemMailer::default();
+    // Eine Minute: 1 über den Standard, 2 über den zweiten – keiner bremst den anderen.
+    assert_eq!(
+        versand::run_once(&st, &m, &settings(), t0()).await.unwrap(),
+        3
+    );
+    let mut ids: Vec<u64> = m.ueber.lock().unwrap().iter().map(|(id, _)| *id).collect();
+    ids.sort();
+    let mut erwartet = vec![standard, zweiter, zweiter];
+    erwartet.sort();
+    assert_eq!(ids, erwartet);
+    let z = st.send_counts_je_mailserver(t0()).await.unwrap();
+    assert_eq!(z[&standard].minute, 1);
+    assert_eq!(z[&zweiter].minute, 2);
+}
+
+/// Ein Versand, der auf den Betreiber (gesperrtes Ziel) oder die Verwalterin (Passwort) wartet, verbraucht keine
+/// Versuche und scheitert nie endgültig; nach der Freigabe läuft er von selbst weiter.
+#[tokio::test]
+async fn wartender_versand_bleibt_stehen_und_laeuft_nach_der_freigabe_weiter() {
+    let st = frisch().await;
+    kontakt(&st, "a@example.test", "subscribed").await;
+    kontakt(&st, "b@example.test", "subscribed").await;
+    let id = neuer_newsletter(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    let m = MemMailer::default();
+    *m.antwort.lock().unwrap() = Some(|_| {
+        Err(SendError::Wartet(
+            "Wartet: Der Mailserver liegt im privaten Netz.".into(),
+        ))
+    });
+    let mut s = settings();
+    s.max_attempts = 4;
+    // Weit länger als die 36 Minuten, nach denen vier Versuche aufgebraucht wären.
+    let mut t = t0();
+    for _ in 0..40 {
+        assert_eq!(versand::run_once(&st, &m, &s, t).await.unwrap(), 0);
+        t += Duration::minutes(5);
+    }
+    assert_eq!(
+        status_der_sendungen(&st, id).await,
+        vec!["pending", "pending"]
+    );
+    let versuche: Vec<u32> =
+        sqlx::query_scalar("SELECT attempts FROM deliveries WHERE campaign_id = ?")
+            .bind(id)
+            .fetch_all(st.pool())
+            .await
+            .unwrap();
+    assert_eq!(versuche, vec![0, 0], "Warten verbraucht keine Versuche");
+    let r = st.report(id).await.unwrap();
+    assert!(r.failed.is_empty());
+    assert_eq!(r.pending, 2);
+    assert!(r.wartet.as_deref().unwrap_or("").contains("privaten Netz"));
+    assert_ne!(st.campaign(id).await.unwrap().status, "done");
+    // Freigabe: der Mailer lässt wieder durch, derselbe Versand läuft zu Ende.
+    *m.antwort.lock().unwrap() = None;
+    assert_eq!(versand::run_once(&st, &m, &s, t).await.unwrap(), 2);
+    assert_eq!(m.an(), vec!["a@example.test", "b@example.test"]);
+    assert_eq!(st.campaign(id).await.unwrap().status, "done");
+    assert!(st.report(id).await.unwrap().wartet.is_none());
+}
+
+/// Die Test-Mail eines Entwurfs wartet auf nichts: Bei gesperrtem Ziel oder fehlendem Passwort sagt die Meldung
+/// den Grund und den Weg, verspricht aber keinen Versand, der „von selbst weiterläuft“.
+#[tokio::test]
+async fn test_mail_bei_wartegrund_verspricht_kein_weiterlaufen() {
+    let st = frisch().await;
+    let id = neuer_newsletter(&st).await;
+    let m = MemMailer::default();
+    *m.antwort.lock().unwrap() = Some(|_| {
+        Err(SendError::Wartet(
+            "Der Mailserver „Prüfung“ liegt im eigenen oder in einem privaten Netz. Der Betreiber muss ihn unter „Server“ freigeben.".into(),
+        ))
+    });
+    let e = versand::send_test(&st, &m, &settings(), id, "pruefer@example.test")
+        .await
+        .unwrap_err();
+    for teil in [
+        "Test-Mail ist nicht rausgegangen",
+        "privaten Netz",
+        "„Server“",
+        "nichts an Abonnenten",
+        "Test-Mail erneut senden",
+    ] {
+        assert!(e.contains(teil), "{teil} fehlt: {e}");
+    }
+    for nicht in ["Versand wartet", "von selbst", "In ein paar Minuten"] {
+        assert!(!e.contains(nicht), "{nicht} darf nicht stehen: {e}");
+    }
+}
+
+/// Nach der Freigabe gehen alle wartenden Sendungen eines Newsletters in wenigen Sekunden hinaus, nicht nur die,
+/// die an die Sperre gelaufen ist (die übrigen waren nur um die Wartepause verschoben).
+#[tokio::test]
+async fn freigabe_weckt_alle_wartenden_sendungen() {
+    let st = frisch().await;
+    kontakte(&st, 3).await;
+    let id = neuer_newsletter(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    let m = MemMailer::default();
+    *m.antwort.lock().unwrap() = Some(|_| {
+        Err(SendError::Wartet(
+            "Der Mailserver liegt im privaten Netz.".into(),
+        ))
+    });
+    assert_eq!(
+        versand::run_once(&st, &m, &settings(), t0()).await.unwrap(),
+        0
+    );
+    // Alle drei tragen den Grund, keine ist vor Ablauf der Wartepause fällig.
+    let gruende: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT last_error FROM deliveries WHERE campaign_id = ?")
+            .bind(id)
+            .fetch_all(st.pool())
+            .await
+            .unwrap();
+    assert!(
+        gruende
+            .iter()
+            .all(|g| g.as_deref().is_some_and(|g| g.starts_with("Wartet: "))),
+        "{gruende:?}"
+    );
+    *m.antwort.lock().unwrap() = None;
+    let jetzt = t0() + Duration::seconds(10);
+    assert_eq!(
+        versand::run_once(&st, &m, &settings(), jetzt)
+            .await
+            .unwrap(),
+        0,
+        "zu früh"
+    );
+    assert_eq!(st.wartende_aller_wecken(jetzt).await.unwrap(), 3);
+    assert_eq!(
+        versand::run_once(&st, &m, &settings(), jetzt + Duration::seconds(4))
+            .await
+            .unwrap(),
+        3
+    );
+    assert_eq!(st.campaign(id).await.unwrap().status, "done");
+}
+
+/// Nach dem Wecken meldet der Bericht kein „Wartet“ mehr, auch solange noch Sendungen offen sind: Der Vermerk
+/// an den offenen Sendungen wird beim Wecken geleert, nicht erst bei der letzten Mail.
+#[tokio::test]
+async fn wecken_nimmt_den_wartet_vermerk_von_allen_offenen_sendungen() {
+    let st = frisch().await;
+    kontakte(&st, 5).await;
+    let id = neuer_newsletter(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    let m = MemMailer::default();
+    *m.antwort.lock().unwrap() = Some(|_| {
+        Err(SendError::Wartet(
+            "Der Mailserver liegt im privaten Netz.".into(),
+        ))
+    });
+    versand::run_once(&st, &m, &settings(), t0()).await.unwrap();
+    let r = st.report(id).await.unwrap();
+    assert!(r.wartet.is_some(), "es wartet: {r:?}");
+    assert_eq!(r.pending, 5);
+
+    // Freigabe: alle fünf sind noch offen, aber nichts wartet mehr.
+    let jetzt = t0() + Duration::seconds(10);
+    assert_eq!(st.wartende_aller_wecken(jetzt).await.unwrap(), 5);
+    let r = st.report(id).await.unwrap();
+    assert_eq!(r.pending, 5);
+    assert_eq!(r.wartet, None, "Vermerk bleibt stehen: {r:?}");
+
+    // Gleiches für den eigenen Kunden (Eintragen des Passworts, Wechsel des Mailservers).
+    *m.antwort.lock().unwrap() = Some(|_| Err(SendError::Wartet("Das Passwort fehlt.".into())));
+    versand::run_once(&st, &m, &settings(), jetzt + Duration::seconds(4))
+        .await
+        .unwrap();
+    assert!(st.report(id).await.unwrap().wartet.is_some());
+    let spaeter = jetzt + Duration::seconds(20);
+    assert_eq!(st.wartende_wecken(spaeter).await.unwrap(), 5);
+    assert_eq!(st.report(id).await.unwrap().wartet, None);
+
+    // Nach dem Wecken läuft der Versand zu Ende; ein erneutes Warten setzt den Vermerk wieder.
+    *m.antwort.lock().unwrap() = None;
+    assert_eq!(
+        versand::run_once(&st, &m, &settings(), spaeter + Duration::seconds(4))
+            .await
+            .unwrap(),
+        5
+    );
+    assert_eq!(st.campaign(id).await.unwrap().status, "done");
 }

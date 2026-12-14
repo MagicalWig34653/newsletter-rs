@@ -1,0 +1,15 @@
+# CI
+
+Warum so: `docs/entscheidungen.md`, „Weniger CI-Läufe“ (Karte 5974F6C5).
+
+| Workflow | Läuft bei | Neuer Lauf bricht den älteren ab |
+|---|---|---|
+| `ci.yml` | Pull Request, Push auf `main`, von Hand | ja, je PR bzw. Branch |
+| `image.yml` (amd64 + arm64) | Push auf `main`, Release-Tag, von Hand | ja, außer auf `main` |
+| `deploy-branch.yml` | Push auf `main` mit geänderten Betriebsdateien | ja |
+
+- Entwurfs-PRs bekommen nur `test` und `gitleaks`; `e2e` startet mit „Ready for review“.
+- Branches ohne PR lösen nichts aus. Zeitpläne (`schedule`) gibt es keine.
+- Vor dem Push von Workflow-Änderungen: `actionlint` (muss ohne Meldung durchlaufen).
+- `gitleaks` prüft die Historie aller Branches: ein Fund auf einem Branch färbt jeden PR rot. Falschmeldungen
+  stehen mit Begründung in `.gitleaksignore`.

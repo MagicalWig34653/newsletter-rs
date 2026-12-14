@@ -1,0 +1,351 @@
+// Schnittstelle zur Verwaltungs-API: Sitzung, CSRF-Token, einfache Navigation.
+
+export type Benutzer = {
+  id: number;
+  email: string;
+  name: string;
+  gesperrt: boolean;
+  letzte_anmeldung: string | null;
+  angelegt: string;
+  eingerichtet: boolean;
+  gruppen: string[];
+  /** Nur in der Benutzerliste: ob „Sperren“ angeboten wird, sonst der Grund. */
+  sperrbar?: boolean;
+  sperr_grund?: string | null;
+};
+
+/** Ein Recht mit dem Namen, den die Oberfläche zeigt (einzige Quelle: der Server). */
+export type RechtName = { recht: string; beschreibung: string; bereich: string };
+
+/** Rechte nach Bereich gegliedert, Reihenfolge wie geliefert. */
+export function nachBereich(liste: RechtName[]): [string, RechtName[]][] {
+  const m = new Map<string, RechtName[]>();
+  for (const r of liste) m.set(r.bereich, [...(m.get(r.bereich) ?? []), r]);
+  return [...m.entries()];
+}
+
+export type KundeKurz = { id: number; name: string };
+
+export type Sitzung = {
+  benutzer: Benutzer;
+  rechte: string[];
+  rechte_namen: RechtName[];
+  csrf: string;
+  absender: string;
+  superadmin: boolean;
+  /** Der gewählte Kunde und alle, zu denen die Person Zugang hat. */
+  mandant: KundeKurz;
+  mandanten: KundeKurz[];
+};
+
+export type Antwort<T = Record<string, unknown>> = {
+  status: number;
+  daten: T;
+  fehler: string | null;
+  /** Die Person hat die Rückfrage vor einer Mail mit „Zurück“ beantwortet: nichts ist passiert, keine Meldung nötig. */
+  abgebrochen?: boolean;
+};
+
+export const BASIS = '/verwaltung';
+
+class Zustand {
+  sitzung = $state<Sitzung | null>(null);
+  geladen = $state(false);
+  hinweis = $state<string | null>(null);
+  pfad = $state(location.pathname);
+  suche = $state(location.search);
+  /** Name der geöffneten Einzelansicht (Betreff, Adresse) für den Pfad in der Kopfleiste. */
+  detail = $state<string | null>(null);
+
+  darf(recht: string): boolean {
+    if (recht === 'superadmin') return this.sitzung?.superadmin ?? false;
+    return this.sitzung?.rechte.includes(recht) ?? false;
+  }
+}
+
+export const app = new Zustand();
+
+/** Offene Rückfrage „bitte mit dem Passkey bestätigen“ (angezeigt von Bestaetigung.svelte). */
+class Nachfrage {
+  text = $state<string | null>(null);
+  #offen: Promise<boolean> | null = null;
+  #antworten: ((bestaetigt: boolean) => void) | null = null;
+
+  /** Mehrere Anfragen zugleich teilen sich eine Rückfrage. */
+  fragen(text: string): Promise<boolean> {
+    this.text = text;
+    this.#offen ??= new Promise((r) => (this.#antworten = r));
+    return this.#offen;
+  }
+
+  beenden(bestaetigt: boolean) {
+    this.text = null;
+    this.#antworten?.(bestaetigt);
+    this.#offen = null;
+    this.#antworten = null;
+  }
+}
+
+export const nachfrage = new Nachfrage();
+
+/** Was der Server über eine Mail sagt, bevor sie rausgeht (428 „mail_bestaetigung“). */
+export type MailAngaben = {
+  was: string;
+  inhalt: string;
+  an: string;
+  betreff: string;
+  absender: string;
+  gueltig: string | null;
+  hinweis: string | null;
+  knopf: string;
+};
+
+/** Offene Rückfrage „Jetzt geht eine E-Mail raus“ (angezeigt von MailBestaetigung.svelte), eine für alle Aktionen. */
+class MailRueckfrage {
+  angaben = $state<MailAngaben | null>(null);
+  #offen: Promise<boolean> | null = null;
+  #antworten: ((senden: boolean) => void) | null = null;
+
+  fragen(angaben: MailAngaben): Promise<boolean> {
+    this.angaben = angaben;
+    this.#offen ??= new Promise((r) => (this.#antworten = r));
+    return this.#offen;
+  }
+
+  beenden(senden: boolean) {
+    this.angaben = null;
+    this.#antworten?.(senden);
+    this.#offen = null;
+    this.#antworten = null;
+  }
+}
+
+export const mailfrage = new MailRueckfrage();
+
+// Welcher Kunde gewählt ist, merkt sich jeder Reiter für sich und schickt es mit jeder Anfrage mit.
+const KUNDE = 'nl-kunde';
+
+export function gewaehlterKunde(): string | null {
+  try {
+    return sessionStorage.getItem(KUNDE);
+  } catch {
+    return null;
+  }
+}
+
+function kundeMerken(id: number | null) {
+  try {
+    if (id == null) sessionStorage.removeItem(KUNDE);
+    else sessionStorage.setItem(KUNDE, String(id));
+  } catch {
+    /* ohne Speicher gilt der erste Kunde */
+  }
+}
+
+/** Anderen Kunden wählen: die Seite neu laden, damit nichts vom vorigen stehen bleibt. */
+export function kundeWechseln(id: number) {
+  kundeMerken(id);
+  location.assign(BASIS);
+}
+
+/** Fehlertext aus einer Antwort; technische Kürzel werden übersetzt. */
+function fehlertext(status: number, daten: Record<string, unknown>): string | null {
+  if (status >= 200 && status < 300) return null;
+  const f = typeof daten.fehler === 'string' ? daten.fehler : '';
+  if (status === 0) return 'Keine Verbindung zum Server. Bitte später noch einmal versuchen.';
+  if (f === 'recht') return 'Dafür fehlt Ihnen die Berechtigung.';
+  if (f === 'csrf') return 'Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte die Seite neu laden.';
+  if (f === 'sitzung') return 'Bitte neu anmelden.';
+  // Bei 5xx nur dann der allgemeine Text, wenn der Server keinen verständlichen mitschickt (z. B. Mailserver nicht erreichbar).
+  if (f === 'stoerung' || (status >= 500 && !f)) return 'Das hat nicht geklappt. Bitte später noch einmal versuchen.';
+  return f || 'Das hat nicht geklappt.';
+}
+
+export async function anfrage<T = Record<string, unknown>>(
+  methode: 'GET' | 'POST',
+  pfad: string,
+  inhalt?: unknown,
+  bestaetigt = false,
+  mailOk = false,
+): Promise<Antwort<T>> {
+  const kopf: Record<string, string> = {};
+  const kunde = gewaehlterKunde();
+  if (kunde) kopf['X-Mandant'] = kunde;
+  if (methode === 'POST') {
+    kopf['Content-Type'] = 'application/json';
+    if (app.sitzung) kopf['X-CSRF-Token'] = app.sitzung.csrf;
+    if (mailOk) kopf['X-Mail-Bestaetigt'] = 'ja';
+  }
+  let status = 0;
+  let daten: Record<string, unknown> = {};
+  try {
+    const r = await fetch(`${BASIS}/api/${pfad}`, {
+      method: methode,
+      headers: kopf,
+      body: methode === 'POST' ? JSON.stringify(inhalt ?? {}) : undefined,
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    status = r.status;
+    try {
+      daten = await r.json();
+    } catch {
+      /* keine JSON-Antwort */
+    }
+  } catch {
+    status = 0;
+  }
+  // Der gemerkte Kunde ist nicht (mehr) erlaubt, z. B. nach einem Wechsel der Person: ohne ihn neu laden.
+  if (status === 403 && daten.fehler === 'kunde' && kunde) {
+    kundeMerken(null);
+    location.reload();
+  }
+  if (status === 401 && daten.fehler === 'sitzung' && app.sitzung) {
+    app.sitzung = null;
+    app.hinweis = 'Die Sitzung ist abgelaufen. Bitte neu anmelden.';
+  }
+  // Sensible Änderung: erst mit dem Passkey bestätigen, dann dieselbe Anfrage noch einmal.
+  if (status === 403 && daten.fehler === 'bestaetigung' && !bestaetigt) {
+    if (await nachfrage.fragen(String(daten.text))) return anfrage<T>(methode, pfad, inhalt, true, mailOk);
+    return { status, daten: daten as T, fehler: 'Nicht gespeichert, weil Sie nicht bestätigt haben.' };
+  }
+  // Vor jeder Mail aus der Verwaltung: erst zeigen, was rausgeht, und nur nach „Ja“ dieselbe Anfrage noch einmal.
+  if (status === 428 && daten.fehler === 'mail_bestaetigung' && !mailOk) {
+    if (await mailfrage.fragen(daten.mail as MailAngaben)) return anfrage<T>(methode, pfad, inhalt, bestaetigt, true);
+    return { status: 0, daten: {} as T, fehler: null, abgebrochen: true };
+  }
+  return { status, daten: daten as T, fehler: fehlertext(status, daten) };
+}
+
+export async function sitzungLaden() {
+  const r = await anfrage<Sitzung>('GET', 'sitzung');
+  app.sitzung = r.status === 200 ? r.daten : null;
+  if (app.sitzung?.mandant) kundeMerken(app.sitzung.mandant.id);
+  app.geladen = true;
+}
+
+export async function abmelden() {
+  await anfrage('POST', 'abmelden');
+  app.sitzung = null;
+  app.hinweis = 'Sie sind abgemeldet.';
+  geheZu('/');
+}
+
+/** Pfad innerhalb der Verwaltung, ohne `/verwaltung` und ohne Schrägstrich am Ende. */
+export function teilpfad(): string {
+  const p = app.pfad.startsWith(BASIS) ? app.pfad.slice(BASIS.length) : app.pfad;
+  return p.replace(/\/+$/, '') || '/';
+}
+
+export function href(p: string): string {
+  return p === '/' ? BASIS : `${BASIS}${p}`;
+}
+
+export function geheZu(p: string, ersetzen = false) {
+  const ziel = p.startsWith(BASIS) ? p : href(p);
+  if (ersetzen) history.replaceState(null, '', ziel);
+  else history.pushState(null, '', ziel);
+  const u = new URL(ziel, location.origin);
+  if (u.pathname !== app.pfad) app.detail = null;
+  app.pfad = u.pathname;
+  app.suche = u.search;
+  window.scrollTo({ top: 0 });
+}
+
+/** Klicks auf eigene Verweise ohne Neuladen behandeln. */
+export function verweiseAbfangen(event: MouseEvent) {
+  if (event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const a = (event.target as Element).closest('a[href]') as HTMLAnchorElement | null;
+  if (!a || a.target || a.hasAttribute('download')) return;
+  const u = new URL(a.href, location.href);
+  if (u.origin !== location.origin || !u.pathname.startsWith(BASIS) || u.pathname.startsWith(`${BASIS}/api/`)) return;
+  event.preventDefault();
+  geheZu(u.pathname + u.search);
+}
+
+window.addEventListener('popstate', () => {
+  if (location.pathname !== app.pfad) app.detail = null;
+  app.pfad = location.pathname;
+  app.suche = location.search;
+});
+
+// Darstellung: System, Hell oder Dunkel, nur in diesem Browser gespeichert.
+export type Darstellung = 'system' | 'hell' | 'dunkel';
+const SCHLUESSEL = 'nl-darstellung';
+
+class Thema {
+  wahl = $state<Darstellung>(lesen());
+
+  setzen(w: Darstellung) {
+    this.wahl = w;
+    try {
+      localStorage.setItem(SCHLUESSEL, w);
+    } catch {
+      /* ohne Speicher nur für diese Seite */
+    }
+    anwenden(w);
+  }
+}
+
+function lesen(): Darstellung {
+  try {
+    const w = localStorage.getItem(SCHLUESSEL);
+    if (w === 'hell' || w === 'dunkel') return w;
+  } catch {
+    /* kein Speicher */
+  }
+  return 'system';
+}
+
+const dunkelMedia = window.matchMedia('(prefers-color-scheme: dark)');
+function anwenden(w: Darstellung) {
+  const dunkel = w === 'dunkel' || (w === 'system' && dunkelMedia.matches);
+  document.documentElement.classList.toggle('dark', dunkel);
+}
+dunkelMedia.addEventListener('change', () => anwenden(thema.wahl));
+
+export const thema = new Thema();
+anwenden(thema.wahl);
+
+// Anzeige von Zeiten (Server liefert UTC ohne Zone).
+const datumZeit = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+const nurDatum = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' });
+
+function alsDatum(s: string): Date {
+  return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
+}
+
+export function zeit(s: string | null | undefined): string {
+  return s ? datumZeit.format(alsDatum(s)) : '–';
+}
+
+export function datum(s: string | null | undefined): string {
+  return s ? nurDatum.format(alsDatum(s)) : '–';
+}
+
+export function uhrzeit(d: Date): string {
+  return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+}
+
+const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+/** Fassung des Einwilligungstexts lesbar: „2026-12“ → „Stand Dezember 2026“. */
+export function fassung(f: string | null | undefined): string {
+  if (!f?.trim()) return '–';
+  const m = f.trim().match(/^(\d{4})-(\d{2})$/);
+  return m && +m[2] >= 1 && +m[2] <= 12 ? `Stand ${MONATE[+m[2] - 1]} ${m[1]}` : `Stand ${f.trim()}`;
+}
+
+/** Leerer Text als Strich. */
+export function oderStrich(t: string | null | undefined): string {
+  return t?.trim() ? t : '–';
+}
+
+export function zahl(n: number | null | undefined): string {
+  return n == null ? '–' : n.toLocaleString('de-DE');
+}
+
+export function prozent(q: number | null | undefined): string {
+  return q == null ? '–' : `${(q * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %`;
+}
