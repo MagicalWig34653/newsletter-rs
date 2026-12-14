@@ -17,6 +17,8 @@
 
 - `make test` – Oberfläche prüfen/bauen, `cargo fmt --check`, `clippy -D warnings`, alle Rust-Tests gegen eigene MariaDB
 - `make e2e` – E2E-Tests (Rust und Browser) mit eigenen Containern `newsletter-rs-e2e-*`
+- `make icons` – Newsletter-Icon: Bilddateien aus `frontend/icon/*.svg` nach `frontend/public/icon/` (eingecheckt;
+  nach jeder Änderung an den SVG neu erzeugen). Nur für Verwaltung und Assistenten-Anmeldeseiten, nie für Kundenseiten
 - `make bilder` – Screenshots aller Seitenzustände nach `docs/bilder/stufe1/`
 - `make bilder-assistent` – Mails des Assistenten-Ablaufs als Bilder (`docs/bilder/assistent/`) und Mitschnitt
   (`docs/abnahme/assistent-ablauf.md`)

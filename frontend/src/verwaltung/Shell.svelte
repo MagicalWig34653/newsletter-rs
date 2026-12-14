@@ -170,6 +170,7 @@
       <!-- Handy: der Umschalter liegt in der Schublade, der aktive Kunde muss trotzdem zu sehen sein. -->
       {#if kunde}<strong class="block truncate text-sm lg:hidden"><span class="sr-only">Kunde: </span>{kunde}</strong>{/if}
       <nav class="flex min-w-0 items-center gap-1 text-sm text-muted-foreground" aria-label="Pfad">
+        <img class="mr-1 hidden size-6 shrink-0 rounded-md sm:block" src="/verwaltung/icon/kachel.svg" alt="" width="24" height="24" />
         <span class="hidden sm:inline">Newsletter</span>
         <ChevronRight size={14} class="hidden shrink-0 sm:inline" aria-hidden="true" />
         {#if app.detail && aktiv}

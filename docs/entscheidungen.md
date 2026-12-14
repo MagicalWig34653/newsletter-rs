@@ -867,3 +867,20 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   vier SVG-Ebenen: Umschlag hinten, Brief, Umschlag vorn, Tempo-Streifen; Hintergrundverlauf hell/dunkel; Schatten vom
   Werkzeug statt ins Bild gebacken). Geprüft mit `ictool` (Standard, Dunkel, Eingefärbt, Klar; Vorschauen `vorschau-*.png`) und
   `actool` (übersetzt ohne Warnung). Ebenen ohne Filter, damit Icon Composer sie sauber liest. Eingebaut ist nichts.
+
+## 2026-12-14 – Icon eingebaut (Karte 385C011C, Auftrag f-94335c87)
+
+- **Entscheidung (Lino, 14.12. 19:00, Review 2D115D45 angenommen):** Das Icon ist eingebaut: Tab 16 px mit der vereinfachten
+  Fassung (`frontend/icon/klein-16.svg`), ab 32 px die große (`gross.svg`), Handy-Symbol als Kachel mit Rand
+  (`kachel.svg`, 180 px), Manifest mit 192/512 px und einem „maskable“-Bild, dazu `favicon.ico` (16 und 32 px). Die
+  SVG-Quellen und das Icon-Composer-Paket (`Newsletter.icon`) liegen jetzt unter `frontend/icon/` (vorher
+  `docs/bilder/icon-nachbau/`, dort bleiben die Ansichten). `make icons` erzeugt die Bilder nach `frontend/public/icon/`
+  (eingecheckt, damit der Bau ohne Browser auskommt).
+- **Entscheidung:** Alles liegt unter `/verwaltung/icon/…`, nicht an der Wurzel (`/favicon.ico`, `/manifest.webmanifest`).
+  Eingebunden ist es nur in der Verwaltung (Tab, Anmeldeseite, Kopfzeile) und auf den Anmeldeseiten des Assistenten
+  (`src/oauth.rs`). Die Seiten für Leserinnen und Leser (`/anmelden`, `/k/<Kennung>/…`) zeigen es nicht.
+- **Grund:** Diese Seiten gehören dem Kunden (Kundenlogo, Karte 326E3BDA); ein Icon an der Wurzel würde ihm auch ohne
+  `link`-Element im Tab erscheinen, weil Browser `/favicon.ico` von selbst abrufen. Das Manifest startet bei
+  `/verwaltung/` (Handy-Verknüpfung der Verwaltung). Die Inhaltsrichtlinie bekommt `manifest-src 'self'`; ohne
+  sie blockiert der Browser das Manifest. Ein Dunkel-Bild für die Handy-Kachel gibt es nicht: Web-Verknüpfungen kennen keine
+  dunkle Fassung, nur App-Symbole (dafür steht `Newsletter.icon`, bereit für eine spätere App).

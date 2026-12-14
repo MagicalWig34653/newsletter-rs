@@ -1,0 +1,14 @@
+{
+  "name": "Newsletter-Verwaltung",
+  "short_name": "Newsletter",
+  "lang": "de",
+  "start_url": "/verwaltung/",
+  "scope": "/verwaltung/",
+  "display": "standalone",
+  "background_color": "#fff5e6",
+  "icons": [
+    { "src": "/verwaltung/icon/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/verwaltung/icon/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/verwaltung/icon/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
