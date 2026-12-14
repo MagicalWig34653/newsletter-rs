@@ -312,10 +312,12 @@ if [[ $REDEPLOY == 1 ]]; then
   dienst_da "${STACK}_app" || fail "${STACK}_app läuft nicht: erst installieren (setup.sh bzw. update.sh --tag)"
   # Neue Datenbank-Angaben zuerst am Migrationsjob prüfen: scheitert die Verbindung, bleibt die App unberührt.
   if verbindung_geaendert; then migrieren "$CUR"; fi
-  alt_vorlage="$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")"
+  # Ohne Placement: ändert sich nur die Vorliebe für einen Node, lässt Swarm passende Instanzen laufen.
+  vorlage='{{json .Spec.TaskTemplate.ContainerSpec}} {{json .Spec.TaskTemplate.Resources}} {{json .Spec.TaskTemplate.Networks}}'
+  alt_vorlage="$(docker service inspect --format "$vorlage" "${STACK}_app")"
   alt_tasks="$(docker service ps --filter desired-state=running -q "${STACK}_app" | sort)"
   wiederholt docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK" || ausrollen_fehlt
-  if [[ "$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")" != "$alt_vorlage" ]]; then
+  if [[ "$(docker service inspect --format "$vorlage" "${STACK}_app")" != "$alt_vorlage" ]]; then
     step "Warten, bis alle Repliken mit den neuen Werten laufen"
     for _ in $(seq 1 120); do
       state="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "${STACK}_app" 2>/dev/null || true)"
@@ -327,7 +329,7 @@ if [[ $REDEPLOY == 1 ]]; then
     [[ -z "$(comm -12 <(echo "$alt_tasks") <(docker service ps --filter desired-state=running -q "${STACK}_app" | sort))" ]] ||
       fail "${STACK}_app: nach 10 Minuten laufen noch Repliken mit den alten Werten (docker service ps ${STACK}_app)"
   else
-    echo "    keine Änderung an den Diensten"
+    echo "    keine neuen Instanzen der App nötig"
   fi
   step "Bereitschaft prüfen (/ready über den Healthcheck)"
   wait_ready

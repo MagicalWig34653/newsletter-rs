@@ -476,6 +476,10 @@ case "$1 ${2:-}" in
     case "$*" in
       *UpdateStatus*) echo completed ;;
       *Replicas*) echo 1 ;;
+      *"json .Spec.TaskTemplate}}"*) # ganze Vorlage: ändert sich beim Ausrollen nur in der Platzierung
+        if [ -n "${STUB_NUR_PLATZIERUNG:-}" ]; then
+          n=$(cat "$STUB_DIR/seq.vorlage" 2>/dev/null || echo 0); echo $((n + 1)) > "$STUB_DIR/seq.vorlage"; echo "vorlage-$n"
+        fi ;;
       *) exit 0 ;;
     esac ;;
   "service ps")
@@ -582,6 +586,13 @@ pruefe "ohne Node: Exit 0, kein Zusatz, kein Kennzeichen" bash -c '[ "$1" = 0 ] 
 node_lauf "$WORK/node-falsch.out" NEWSLETTER_BEVORZUGTER_NODE=gibtsnicht; rc=$?
 pruefe "unbekannter Node: Abbruch mit Erklärung" bash -c '[ "$1" != 0 ] && grep -q "gibtsnicht" "$2" && grep -q "docker node ls" "$2"' _ "$rc" "$WORK/node-falsch.out"
 pruefe "  nichts ausgerollt" nicht grep -q 'stack deploy\|service update\|node update' "$STUB_LOG"
+
+# Nur die Platzierung ändert sich (Vorliebe gesetzt oder entfernt): Swarm lässt passende Instanzen laufen.
+mkdir -p "$WORK/schnell"; printf '#!/bin/sh\nexit 0\n' > "$WORK/schnell/sleep"; chmod +x "$WORK/schnell/sleep"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
+rm -f "$STUB_DIR"/seq.*; : > "$STUB_LOG"
+STUB_NUR_PLATZIERUNG=1 STUB_TAG=sha-aaaaaaa PATH="$WORK/schnell:$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --redeploy --yes > "$WORK/platz.out" 2>&1 </dev/null; rc=$?
+pruefe "--redeploy, nur Platzierung geändert: wartet nicht auf neue Instanzen, Exit 0" gleich "$rc" 0
 
 # ---------------------------------------------------------------- Bestand: ganze Adresse als Secret
 echo "== update.sh: Umstellung vom Datenbank-Adress-Secret"
