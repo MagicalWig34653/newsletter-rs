@@ -12,6 +12,8 @@ NEWSLETTER_IMAGE_TAG	Abbild und Stack	readonly				128		update	0	Laufender Stand 
 NEWSLETTER_IMAGE_TAG_PREVIOUS	Abbild und Stack	readonly				128		update	0	Vorheriger Stand für den Rückweg; setzt update.sh.
 NEWSLETTER_MIGRATE_ON_START	Abbild und Stack	readonly				128		update	0	Nur Compose: „aus“ nach einem Rückweg (das ältere Abbild migriert nicht); setzt update.sh.
 NEWSLETTER_SWARM_PORT	Abbild und Stack	int	38090		1	65535		rollout	0	Host-Port, auf den der TLS-Proxy des Servers leitet (127.0.0.1:<Port>).
+NEWSLETTER_REPLICAS	Abbild und Stack	int	1		1	10		rollout	0	Zahl der Repliken der App im Swarm; Drosselung und Anmeldesperre zählen je Replik.
+NEWSLETTER_BEVORZUGTER_NODE	Abbild und Stack	text:host?				253		rollout	0	Swarm-Node (Name aus docker node ls), auf dem wenn möglich eine Replik läuft; fällt er aus, laufen alle auf den übrigen. Leer = keine Vorliebe.
 NEWSLETTER_BACKUP_COMMAND	Abbild und Stack	text:command?				1000		skript	0	Befehl, der vor jedem Update einen frischen Dump erzeugt (leer = update.sh fragt nach).
 NEWSLETTER_PUBLIC_URL	Darstellung	text:url				200		rollout	0	Öffentliche Adresse der Anmeldeseite und der Links in den Mails (https://…).
 NEWSLETTER_ACCENT_COLOR	Übernahme vom alten Stand	text:color	#0054a3			7		start	0	Nur Übernahme beim ersten Start (steht nicht mehr in der Vorlage), danach Verwaltung > Einstellungen: Akzentfarbe als #rrggbb.

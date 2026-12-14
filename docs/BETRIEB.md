@@ -62,7 +62,10 @@ Danach nicht mehr gebraucht: `DATABASE_URL_SECRET` leeren, `update.sh --redeploy
 - Abbild `ghcr.io/magicalwig34653/newsletter-rs`, Tags `sha-<kurz>` und `latest` (jeder Push auf `main`), Releases
   `1.2.3` und `1.2`. In `.env` steht immer ein fester Tag (`sha-<kurz>` oder `1.2.3`), gesetzt von `update.sh`.
 - Jedes Update: `deploy/swarm/update.sh --dry-run`, dann ohne. Rückweg: `deploy/swarm/update.sh --rollback`.
-- Eine Replik (Drosselung im Prozessspeicher, `docs/entscheidungen.md`).
+- Repliken: `NEWSLETTER_REPLICAS` (Standard 1, höchstens 10), bevorzugter Node: `NEWSLETTER_BEVORZUGTER_NODE`
+  (beide `deploy/swarm/settings.sh`, dann `update.sh --redeploy`). Jede Replik zählt Anmeldedrosselung, Sperre nach
+  falschen Anmeldungen, Mails je Stunde der Anmeldeseite und den Doppelklick-Schutz für sich; bei mehreren Repliken die
+  Grenze am Proxy setzen (`deploy/proxy/nginx.conf.example`). Versand und Migration sind per Datenbank-Sperre geschützt.
 
 ## Backup und Wiederherstellung
 

@@ -269,7 +269,6 @@ fn stacks_reichen_inhalte_nur_leer_durch() {
 #[test]
 fn stacks_haben_interne_stellschrauben_fest() {
     const FEST: &[&str] = &[
-        "NEWSLETTER_REPLICAS",
         "NEWSLETTER_CPU_LIMIT",
         "NEWSLETTER_MEMORY_LIMIT",
         "RUST_LOG",
@@ -303,4 +302,21 @@ fn stacks_haben_interne_stellschrauben_fest() {
         betrieb.contains("cfg!(feature = \"e2e\")"),
         "Testhaken fehlt in src/config.rs"
     );
+}
+
+/// Der Branch `deploy` bekommt die Dateien einzeln aufgezählt: fehlt eine Stack-Datei, die update.sh einbindet,
+/// scheitert das Ausrollen erst auf dem Server.
+#[test]
+fn deploy_branch_enthaelt_alle_stack_dateien() {
+    let workflow = lies(".github/workflows/deploy-branch.yml");
+    let ordner = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("deploy/swarm");
+    for eintrag in std::fs::read_dir(ordner).unwrap() {
+        let name = eintrag.unwrap().file_name().into_string().unwrap();
+        if name.ends_with(".yaml") {
+            assert!(
+                workflow.contains(&format!("deploy/swarm/{name}")),
+                "{name} fehlt in deploy-branch.yml"
+            );
+        }
+    }
 }

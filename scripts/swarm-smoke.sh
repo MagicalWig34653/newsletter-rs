@@ -49,7 +49,7 @@ fehler() {
 }
 aufraeumen() {
   unset DOCKER_HOST
-  docker rm -fv "$C" >/dev/null 2>&1 || true
+  docker rm -fv "$C" "$C-2" >/dev/null 2>&1 || true
   rm -rf "$TMP"
 }
 trap aufraeumen EXIT
@@ -97,7 +97,7 @@ P=$TMP/srv/newsletter
 mkdir -p "$P/deploy/swarm"
 cp .env.example "$P/"
 cp CHANGELOG.md "$P/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml deploy/swarm/stack.database-url.yaml "$P/deploy/swarm/"
+cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml deploy/swarm/stack.database-url.yaml deploy/swarm/stack.node.yaml "$P/deploy/swarm/"
 PUB=http://localhost:${APP##*:} # so erreicht auch der Browser des E2E den Stack (WebAuthn bindet an den Namen localhost)
 U=$P/deploy/swarm/update.sh
 S=$P/deploy/swarm/settings.sh
@@ -312,4 +312,51 @@ for i in 1 2 3 4 5; do # DB-Änderung und Ausrollen direkt hintereinander (Abnah
 done
 bereit || fehler "nach wiederholtem Ausrollen nicht bereit"
 log "5x DB-Änderung mit je zwei Ausrollen hintereinander: alle grün, App bereit"
+
+log "8. Zweiter Node: bevorzugt, Ausfall, Rückkehr, Repliken"
+MANAGER=$DOCKER_HOST
+unset DOCKER_HOST
+docker run -d --privileged --name "$C-2" --hostname smoke-zwei -e DOCKER_TLS_CERTDIR= -p 127.0.0.1::2375 "$DIND_IMAGE" >/dev/null
+ZWEI=tcp://$(docker port "$C-2" 2375/tcp | head -1)
+for _ in $(seq 1 120); do DOCKER_HOST=$ZWEI docker info >/dev/null 2>&1 && break; sleep 0.5; done
+{ docker save --platform "linux/$ARCH" "$ABBILD" 2>/dev/null || docker save "$ABBILD"; } | DOCKER_HOST=$ZWEI docker load -q >/dev/null ||
+  fehler "Abbild nicht auf den zweiten Node geladen"
+DOCKER_HOST=$ZWEI docker tag "$ABBILD" "$REPO:$TAG_B"
+DOCKER_HOST=$ZWEI docker swarm join --token "$(DOCKER_HOST=$MANAGER docker swarm join-token -q worker)" "$KNOTEN:2377" >/dev/null ||
+  fehler "zweiter Node tritt nicht bei"
+export DOCKER_HOST=$MANAGER
+EINS=$(docker info --format '{{.Name}}')
+laeuft_auf() { # Namen der Nodes, auf denen eine Replik läuft, je Replik eine Zeile
+  docker service ps --filter desired-state=running --format '{{.Node}} {{.CurrentState}}' "${STACK}_app" |
+    awk '$2 == "Running" { print $1 }'
+}
+warte_auf() { # Beschreibung Bedingung; bis zu 5 Minuten
+  local was="$1"; shift
+  for _ in $(seq 1 150); do "$@" && { log "$was: $(laeuft_auf | sort | uniq -c | tr '\n' ' ')"; return 0; }; sleep 2; done
+  docker node ls; docker service logs --tail 30 "${STACK}_node-waechter" 2>&1 || true
+  fehler "$was nicht erreicht: $(laeuft_auf | tr '\n' ' ')"
+}
+nur_auf() { [[ "$(laeuft_auf)" == "$1" ]]; }
+verteilt() { [[ "$(laeuft_auf | grep -c .)" == "$1" ]] && laeuft_auf | grep -qx "$2"; }
+
+"$S2" --set NEWSLETTER_BEVORZUGTER_NODE=smoke-zwei || fehler "settings.sh speichert den Node nicht"
+"$U2" --redeploy --yes || fehler "--redeploy mit bevorzugtem Node scheitert"
+warte_auf "eine Replik auf dem bevorzugten Node" nur_auf smoke-zwei
+bereit || fehler "auf dem zweiten Node nicht bereit"
+unset DOCKER_HOST; docker stop "$C-2" >/dev/null; export DOCKER_HOST=$MANAGER
+warte_auf "Node ausgefallen, Replik auf dem anderen" nur_auf "$EINS"
+bereit || fehler "nach dem Ausfall nicht bereit"
+unset DOCKER_HOST; docker start "$C-2" >/dev/null; export DOCKER_HOST=$MANAGER
+warte_auf "Node zurück, Replik wieder dort" nur_auf smoke-zwei
+bereit || fehler "nach der Rückkehr nicht bereit"
+"$S2" --set NEWSLETTER_REPLICAS=3 || fehler "settings.sh speichert die Repliken nicht"
+"$U2" --redeploy --yes || fehler "--redeploy mit drei Repliken scheitert"
+warte_auf "drei Repliken, mindestens eine auf dem bevorzugten Node" verteilt 3 smoke-zwei
+verteilt 3 "$EINS" || fehler "keine Replik auf dem anderen Node"
+bereit || fehler "mit drei Repliken nicht bereit"
+"$S2" --unset NEWSLETTER_BEVORZUGTER_NODE --unset NEWSLETTER_REPLICAS || fehler "settings.sh entfernt die Werte nicht"
+"$U2" --redeploy --yes || fehler "--redeploy ohne Node scheitert"
+[[ -z "$(docker service ls -q -f name="${STACK}_node-waechter")" ]] || fehler "Wächter läuft ohne bevorzugten Node weiter"
+eine() { [[ "$(laeuft_auf | grep -c .)" == 1 ]]; }
+warte_auf "wieder eine Replik, ohne Wächter" eine
 log "SMOKE GRÜN ($ARCH)"

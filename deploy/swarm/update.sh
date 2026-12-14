@@ -128,6 +128,22 @@ schluessel_sicherstellen() {
   openssl rand -base64 32 | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
 }
 
+# Bevorzugter Node: Kennzeichen nur am gewählten Node; Vorliebe und Wächter kommen aus stack.node.yaml.
+node_einbinden() {
+  local node="${NEWSLETTER_BEVORZUGTER_NODE:-}" kennzeichen="$STACK.bevorzugt" ziel id
+  [[ -n "$node" ]] || return 0
+  ziel="$(docker node inspect --format '{{.ID}}' "$node" 2>/dev/null)" ||
+    fail "NEWSLETTER_BEVORZUGTER_NODE=$node ist kein Node dieses Swarms (Namen: docker node ls); an den Diensten \
+ist nichts geändert. Ändern: deploy/swarm/settings.sh"
+  STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.node.yaml")
+  if [[ $DRY == 1 ]]; then trocken "Kennzeichen $kennzeichen am Node $node setzen, von anderen entfernen"; return; fi
+  for id in $(docker node ls -q --filter "node.label=$kennzeichen"); do
+    [[ "$id" == "$ziel" ]] || docker node update --label-rm "$kennzeichen" "$id" >/dev/null ||
+      fail "Kennzeichen $kennzeichen am Node $id nicht entfernt"
+  done
+  docker node update --label-add "$kennzeichen=ja" "$ziel" >/dev/null || fail "Node $node nicht gekennzeichnet"
+}
+
 # Compose-Dateien des Stacks. Solange das alte Secret <STACK>_smtp_pass existiert, wird es mit eingebunden: für die
 # einmalige Übernahme des Postausgangs samt Passwort und für den Rückweg auf das Abbild davor.
 stack_dateien() {
@@ -140,6 +156,7 @@ stack_dateien() {
   if docker secret inspect "${STACK}_encryption_key_old" >/dev/null 2>&1; then
     STACK_DATEIEN+=(-c "$SCRIPT_DIR/stack.schluessel-alt.yaml")
   fi
+  node_einbinden
 }
 
 # Läuft in einem Einmal-Dienst auf diesem Manager (docker:cli): nur dort ist der Inhalt eines Secrets lesbar. Er gibt
@@ -295,10 +312,12 @@ if [[ $REDEPLOY == 1 ]]; then
   dienst_da "${STACK}_app" || fail "${STACK}_app läuft nicht: erst installieren (setup.sh bzw. update.sh --tag)"
   # Neue Datenbank-Angaben zuerst am Migrationsjob prüfen: scheitert die Verbindung, bleibt die App unberührt.
   if verbindung_geaendert; then migrieren "$CUR"; fi
-  alt_vorlage="$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")"
+  # Ohne Placement: ändert sich nur die Vorliebe für einen Node, lässt Swarm passende Instanzen laufen.
+  vorlage='{{json .Spec.TaskTemplate.ContainerSpec}} {{json .Spec.TaskTemplate.Resources}} {{json .Spec.TaskTemplate.Networks}}'
+  alt_vorlage="$(docker service inspect --format "$vorlage" "${STACK}_app")"
   alt_tasks="$(docker service ps --filter desired-state=running -q "${STACK}_app" | sort)"
   wiederholt docker stack deploy --detach=true --with-registry-auth --prune "${STACK_DATEIEN[@]}" "$STACK" || ausrollen_fehlt
-  if [[ "$(docker service inspect --format '{{json .Spec.TaskTemplate}}' "${STACK}_app")" != "$alt_vorlage" ]]; then
+  if [[ "$(docker service inspect --format "$vorlage" "${STACK}_app")" != "$alt_vorlage" ]]; then
     step "Warten, bis alle Repliken mit den neuen Werten laufen"
     for _ in $(seq 1 120); do
       state="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "${STACK}_app" 2>/dev/null || true)"
@@ -310,7 +329,7 @@ if [[ $REDEPLOY == 1 ]]; then
     [[ -z "$(comm -12 <(echo "$alt_tasks") <(docker service ps --filter desired-state=running -q "${STACK}_app" | sort))" ]] ||
       fail "${STACK}_app: nach 10 Minuten laufen noch Repliken mit den alten Werten (docker service ps ${STACK}_app)"
   else
-    echo "    keine Änderung an den Diensten"
+    echo "    keine neuen Instanzen der App nötig"
   fi
   step "Bereitschaft prüfen (/ready über den Healthcheck)"
   wait_ready
