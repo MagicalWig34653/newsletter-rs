@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-40 61 1200 1200" width="1200" height="1200">
+  <title>Newsletter-Icon: offener Umschlag mit Brief (mit Rand für eine App-Kachel)</title>
+  <defs>
+    <linearGradient id="rueck" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b93a02"/><stop offset="1" stop-color="#cf4a03"/></linearGradient>
+    <linearGradient id="links" gradientUnits="userSpaceOnUse" x1="0" y1="540" x2="0" y2="1000">
+      <stop offset="0" stop-color="#ffac31"/><stop offset=".22" stop-color="#fe9a23"/><stop offset=".35" stop-color="#f58a1c"/><stop offset=".48" stop-color="#ea6b0d"/><stop offset=".67" stop-color="#c84909"/><stop offset=".91" stop-color="#c24006"/></linearGradient>
+    <linearGradient id="rechts" gradientUnits="userSpaceOnUse" x1="0" y1="540" x2="0" y2="1000">
+      <stop offset="0" stop-color="#ff8714"/><stop offset=".35" stop-color="#f97a10"/><stop offset=".57" stop-color="#df5d08"/><stop offset=".87" stop-color="#b13102"/><stop offset="1" stop-color="#a42c01"/></linearGradient>
+    <linearGradient id="klappe" gradientUnits="userSpaceOnUse" x1="0" y1="725" x2="0" y2="1030">
+      <stop offset="0" stop-color="#ffa72f"/><stop offset=".14" stop-color="#fe9e24"/><stop offset=".4" stop-color="#fc8a1a"/><stop offset=".75" stop-color="#e45e08"/><stop offset=".97" stop-color="#c84002"/></linearGradient>
+    <linearGradient id="klappeSeite" gradientUnits="userSpaceOnUse" x1="226" y1="0" x2="1042" y2="0"><stop offset=".3" stop-color="#c43000" stop-opacity="0"/><stop offset="1" stop-color="#c43000" stop-opacity=".3"/></linearGradient>
+    <linearGradient id="papier" x1=".2" y1="0" x2=".85" y2="1"><stop offset="0" stop-color="#fdf3e9"/><stop offset=".55" stop-color="#f8e4d2"/><stop offset="1" stop-color="#f1d3b9"/></linearGradient>
+    <linearGradient id="bild" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f98c1b"/><stop offset="1" stop-color="#d8560a"/></linearGradient>
+    <linearGradient id="berg" x1=".3" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#ffb04a"/><stop offset="1" stop-color="#f58a25"/></linearGradient>
+    <linearGradient id="zeile1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a88d77"/><stop offset="1" stop-color="#a38873"/></linearGradient>
+    <linearGradient id="zeile2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#98806b"/><stop offset="1" stop-color="#8c705e"/></linearGradient>
+    <linearGradient id="kante" gradientUnits="userSpaceOnUse" x1="0" y1="455" x2="0" y2="1025">
+      <stop offset="0" stop-color="#ffc04a" stop-opacity=".85"/><stop offset=".2" stop-color="#ffa83a" stop-opacity=".6"/><stop offset=".5" stop-color="#ff8f1c" stop-opacity=".2"/><stop offset=".85" stop-color="#8a2400" stop-opacity=".12"/><stop offset="1" stop-color="#9a3000" stop-opacity=".2"/></linearGradient>
+    <linearGradient id="tempo1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffa43f" stop-opacity="0"/><stop offset=".55" stop-color="#ffa43f"/><stop offset="1" stop-color="#ffa43f"/></linearGradient>
+    <linearGradient id="tempo2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff9a30" stop-opacity="0"/><stop offset=".5" stop-color="#ff9a30"/><stop offset="1" stop-color="#ff9433"/></linearGradient>
+    <linearGradient id="tempo3" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff8f2b" stop-opacity="0"/><stop offset=".55" stop-color="#ff8f2b"/><stop offset="1" stop-color="#fb8821"/></linearGradient>
+    <filter id="bodenschatten" x="-20%" y="-200%" width="140%" height="500%"><feGaussianBlur stdDeviation="11"/></filter>
+    <filter id="papierschatten" x="-10%" y="-10%" width="120%" height="125%"><feGaussianBlur stdDeviation="11"/></filter>
+    <filter id="streifenschatten" x="-10%" y="-60%" width="120%" height="240%"><feGaussianBlur stdDeviation="6"/></filter>
+    <clipPath id="huelle"><path d="M222 548Q222 515 250 498L318 455H948L1014 497Q1042 515 1042 548V965Q1042 1025 982 1025H282Q222 1025 222 965Z"/></clipPath>
+    <clipPath id="bildflaeche"><rect x="382" y="353" width="228" height="164" rx="20"/></clipPath>
+  </defs>
+
+  <!-- Bodenschatten: liegt direkt am Umschlag an -->
+  <ellipse cx="632" cy="1034" rx="400" ry="19" fill="#6b4a35" opacity=".34" filter="url(#bodenschatten)"/>
+
+  <!-- Rückseite des Umschlags -->
+  <path d="M222 548Q222 515 250 498L318 455H948L1014 497Q1042 515 1042 548V965Q1042 1025 982 1025H282Q222 1025 222 965Z" fill="url(#rueck)"/>
+  <!-- Schatten des Briefs auf der Innenseite -->
+  <g clip-path="url(#huelle)"><rect x="316" y="290" width="634" height="520" rx="54" fill="#3a0c00" opacity=".85" filter="url(#papierschatten)" transform="translate(0 6)"/></g>
+
+  <!-- Brief -->
+  <rect x="318" y="272" width="628" height="520" rx="52" fill="url(#papier)"/>
+  <g clip-path="url(#bildflaeche)">
+    <rect x="382" y="353" width="228" height="164" fill="url(#bild)"/>
+    <path d="M370 520L462 425L515 472L545 447L620 520Z" fill="url(#berg)"/>
+  </g>
+  <circle cx="549" cy="405" r="23" fill="#fcc352"/>
+  <rect x="645" y="384" width="238" height="31" rx="15.5" fill="url(#zeile1)"/>
+  <rect x="645" y="450" width="216" height="31" rx="15.5" fill="url(#zeile1)"/>
+  <rect x="403" y="553" width="445" height="31" rx="15.5" fill="url(#zeile2)"/>
+  <rect x="458" y="619" width="309" height="31" rx="15.5" fill="url(#zeile2)"/>
+
+  <!-- Vorderseite: Seitenlaschen und untere Klappe, an der Hülle abgeschnitten -->
+  <g clip-path="url(#huelle)">
+    <path d="M214 506L580 770L226 1000Z" fill="url(#links)"/>
+    <path d="M1050 506L684 770L1038 1000Z" fill="url(#rechts)"/>
+    <path d="M170 1048L588 738Q632 706 676 738L1094 1048Z" fill="url(#klappe)"/>
+    <path d="M170 1048L588 738Q632 706 676 738L1094 1048Z" fill="url(#klappeSeite)"/>
+    <!-- Lichtkante der Klappe, bis in die Ecken, an der Hülle abgeschnitten -->
+    <path d="M170 1045L588 737Q632 708 676 737L1094 1045" fill="none" stroke="#ffc060" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity=".5"/>
+    <!-- Kanten der Seitenlaschen -->
+    <path d="M214 506L562 752" fill="none" stroke="#ffb040" stroke-width="5" opacity=".5"/>
+    <path d="M1050 506L702 752" fill="none" stroke="#ff9c30" stroke-width="5" opacity=".45"/>
+    <!-- weiche Lichtkante und Tiefe am Rand der Hülle -->
+    <path d="M318 455L250 498Q222 515 222 548V965Q222 1025 282 1025H982Q1042 1025 1042 965V548Q1042 515 1014 497L948 455" fill="none" stroke="url(#kante)" stroke-width="16" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Tempo-Streifen mit Schatten auf dem Umschlag -->
+  <g clip-path="url(#huelle)" opacity=".3"><g filter="url(#streifenschatten)" fill="#6a1a00"><rect x="130" y="810" width="244" height="41" rx="20.5"/><rect x="150" y="731" width="178" height="40" rx="20"/><rect x="140" y="887" width="144" height="40" rx="20"/></g></g>
+  <rect x="100" y="702" width="228" height="40" rx="20" fill="url(#tempo1)"/>
+  <rect x="78" y="781" width="296" height="41" rx="20.5" fill="url(#tempo2)"/>
+  <rect x="95" y="858" width="189" height="40" rx="20" fill="url(#tempo3)"/>
+</svg>
