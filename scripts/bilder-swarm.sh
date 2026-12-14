@@ -68,10 +68,17 @@ warte "1 von 3"; schuss swarm-02-adresse "deploy/swarm/setup.sh"; tippe "$PUB"; 
 warte "2 von 3) · Server"; schuss swarm-03-datenbank-host "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter
 for teil in Port Datenbank Benutzer; do warte "2 von 3) · $teil"; taste Enter; done # Vorgaben übernehmen
 warte "2 von 3) · Secret"; schuss swarm-03b-datenbank-secret "deploy/swarm/setup.sh"; taste Enter
-warte "2 von 3) · Passwort"; schuss swarm-04-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
+warte "2 von 3) · Passwort"; schuss swarm-04-datenbank-passwort "deploy/swarm/setup.sh"; tippe nur-smoke-tset; taste Enter   # vertippt: die Prüfung schlägt echt fehl
 warte "3 von 3"; schuss swarm-05-verwalter "deploy/swarm/setup.sh"; tippe chef@example.test; taste Enter
-warte "Noch ist nichts angelegt"; schuss swarm-05a-uebersicht "deploy/swarm/setup.sh"; taste Enter
+warte "Noch ist nichts angelegt"; schuss swarm-05a-uebersicht "deploy/swarm/setup.sh"
+taste Up; sleep 0.2; taste Enter   # Trockenlauf (ein Eintrag über „Weiter“)
+warte "nichts wird angelegt" 120; schuss swarm-05a2-trockenlauf "deploy/swarm/setup.sh"; taste Tab; sleep 0.3; taste Enter
+warte "Noch ist nichts angelegt"; taste Enter
 warte "Erreichbarkeit" 20; schuss swarm-05b-pruefung "deploy/swarm/setup.sh"; taste Enter
+warte "Anmeldung an der Datenbank ist fehlgeschlagen" 120; schuss swarm-05c-pruefung-fehlgeschlagen "deploy/swarm/setup.sh"; taste Enter
+warte "Noch ist nichts angelegt"; for _ in 1 2 3; do taste Up; sleep 0.2; done; taste Enter   # DB-Passwort
+warte "Übersicht · DB-Passwort"; schuss swarm-05d-korrektur "deploy/swarm/setup.sh"; tippe nur-smoke-test; taste Enter
+warte "Noch ist nichts angelegt"; taste Enter
 warte "Anlegen" 60; schuss swarm-06-bestaetigung "deploy/swarm/setup.sh"; taste Enter
 warte "Den Port von außen sperren" 600
 warte "TLS-Proxy" 120; sleep 2

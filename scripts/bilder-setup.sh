@@ -55,7 +55,10 @@ taste 'deploy/compose/setup.sh --tag sha-aaaaaaa' Enter
 warte "Zwei kurze Fragen"; schuss compose-01-willkommen "deploy/compose/setup.sh"; taste Enter
 warte "1 von 2"; schuss compose-02-adresse "deploy/compose/setup.sh"; tippe "http://localhost:$PORT"; taste Enter
 warte "2 von 2"; schuss compose-03-verwalter "deploy/compose/setup.sh"; tippe chef@example.test; taste Enter
-warte "Noch ist nichts angelegt"; schuss compose-03b-uebersicht "deploy/compose/setup.sh"; taste Enter
+warte "Noch ist nichts angelegt"; schuss compose-03b-uebersicht "deploy/compose/setup.sh"
+taste Up; sleep 0.2; taste Enter   # Trockenlauf
+warte "nichts wird angelegt" 120; schuss compose-03c-trockenlauf "deploy/compose/setup.sh"; taste Tab; sleep 0.3; taste Enter
+warte "Noch ist nichts angelegt"; taste Enter
 warte "Anlegen"; schuss compose-04-bestaetigung "deploy/compose/setup.sh"; taste Enter
 warte "Prüfen:" 300
 sleep 2

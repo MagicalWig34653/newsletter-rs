@@ -714,3 +714,8 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Entscheidung:** Website-Schlüssel und Turnstile-Geheimnis werden nicht abgefragt: sie gehören in die Verwaltung
   (Einträge vom 6.12. und 11.12.); die Datei-Optionen bleiben für Läufe ohne Dialog.
 - **Grund:** Die Zusammenfassung stand bisher nur als Text hinter dem Dialog „Anlegen?“, ein Tippfehler hieß: von vorn.
+- **Nachbesserung zur Abnahme (14.12.):** Schlägt die Datenbankprüfung fehl, erklärt der Dialog die Ursache und führt
+  zurück zur Übersicht („Ändern“), danach wird ohne neue Rückfrage geprüft; die Prüfung steht dafür direkt hinter der
+  Übersicht. Die Felder heißen wie im Formular-Backend (DB-Host, DB-Port, DB-Benutzer). „Trockenlauf“ in der Übersicht
+  ruft dasselbe Skript mit `--dry-run --no-deploy`: angezeigt wird, was angelegt wird, nicht der Trockenlauf von
+  `update.sh` (er beschreibt ein vorhandenes System). Der Zeilenmodus bleibt wie bisher.

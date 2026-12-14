@@ -30,6 +30,7 @@ ROOT="$SETTINGS_ROOT"
 TEMPLATE="$ROOT/.env.example"
 declare -A WERT=()
 ZIEL="$ROOT/.env" TAG="" DRY=0 YES=0 NO_DEPLOY=0 ADMIN_EMAIL="" ADMIN_NAME="" EINR_VON=2
+AUFRUF=("$@") # für den Trockenlauf aus der Übersicht
 while [ $# -gt 0 ]; do
   wert="${2-}"
   case "$1" in
@@ -72,6 +73,10 @@ fi
 einr_adresse
 einr_flags_pruefen
 einr_verwalter
+trockenlauf_optionen() { # Aufruf von eben, die Angaben der Übersicht gelten (spätere Option gewinnt)
+  TL=("$BASE/setup.sh" ${AUFRUF[@]+"${AUFRUF[@]}"} --public-url "${WERT[NEWSLETTER_PUBLIC_URL]}")
+  [ -z "$ADMIN_EMAIL" ] || TL+=(--admin-email "$ADMIN_EMAIL" --admin-name "$ADMIN_NAME")
+}
 [ "$YES" = 1 ] || einr_uebersicht Adresse Zugang
 zufall() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
 
@@ -107,8 +112,8 @@ if [ "$DRY" = 1 ]; then
   step "fertig (Trockenlauf): nichts angelegt"; exit 0
 fi
 if [ "$YES" = 0 ]; then
-  if [ "$NO_DEPLOY" = 1 ]; then ui_yesno Anlegen ".env jetzt anlegen?" || fail "abgebrochen"
-  else ui_yesno Anlegen ".env anlegen und gleich starten (update.sh)?" || fail "abgebrochen"; fi
+  if [ "$NO_DEPLOY" = 1 ]; then ui_yesno Anlegen ".env jetzt anlegen?" || abbruch
+  else ui_yesno Anlegen ".env anlegen und gleich starten (update.sh)?" || abbruch; fi
 fi
 write_atomic "$ZIEL"
 ok "$ZIEL angelegt (Modus 0600)"

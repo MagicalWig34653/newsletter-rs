@@ -263,8 +263,8 @@ einr_unter() { # TEIL: Dialogtitel „Einrichtung (2 von 3) · Teil“ – ein T
   EINR_TITEL="Einrichtung ($EINR_SCHRITT von $EINR_VON) · $1"
 }
 frage() { # VORGABE Frage [verdeckt] -> REPLY
-  if [ "${3:-}" = verdeckt ]; then ui_password "$EINR_TITEL" "$2" || fail "abgebrochen"
-  else ui_input "$EINR_TITEL" "$2" "$1" || fail "abgebrochen"; fi
+  if [ "${3:-}" = verdeckt ]; then ui_password "$EINR_TITEL" "$2" || abbruch
+  else ui_input "$EINR_TITEL" "$2" "$1" || abbruch; fi
   REPLY="$UI_OUT"
 }
 passwort_fragen() { # TEXT -> PW_NEU (einmal, verdeckt: ein vorhandenes Passwort, kein neu erdachtes)
@@ -341,6 +341,21 @@ einr_aendern() { # FELD
     *) db_aendern "$1" ;;
   esac
 }
+abbruch() { printf '%s\n' "Abgebrochen, nichts angelegt." >&2; exit 1; } # gewollt, also kein „Fehler“
+# Trockenlauf wie im Menü des Formular-Backends: dasselbe Skript mit --dry-run und den Angaben aus der Übersicht.
+einr_trockenlauf() { # setup.sh füllt TL (trockenlauf_optionen): Skript und Optionen
+  local aus; aus="$(mktemp)"
+  trockenlauf_optionen
+  ui_size
+  { # nur das, was angelegt wird: ohne update.sh (dessen Trockenlauf meint ein vorhandenes System) und ohne Prüfschritt
+    printf '%s\n\n' '(Pfeiltasten blättern, Tab wechselt zu „Zurück“)'
+    NO_COLOR=1 "$BASH" "${TL[@]}" --dry-run --yes --no-color --no-deploy </dev/null 2>&1 |
+      grep -vE '^==> (Verbindungsprüfung|fertig)|übersprungen \(Trockenlauf\)' || true
+    printf '\n%s\n' 'Nach „Weiter“: Rückfrage, dann anlegen und starten.'
+  } | fold -s -w $((UI_W - 6)) >"$aus"
+  wt --title "Trockenlauf (nichts wird angelegt)" --ok-button Zurück --scrolltext --textbox "$aus" "$UI_H" "$UI_W" || true
+  rm -f "$aus"
+}
 einr_uebersicht() { # FELD...
   ui_mode
   [ "$UI_MODE" = tui ] || return 0
@@ -348,15 +363,18 @@ einr_uebersicht() { # FELD...
   while :; do
     local -a punkte=()
     for f in "$@"; do punkte+=("$f" "$(einr_anzeige "$f")"); done
-    punkte+=(Weiter "Angaben stimmen")
+    punkte+=(Trockenlauf "Zeigen, was angelegt wird" Weiter "Angaben stimmen")
     ui_size
     liste=$((${#punkte[@]} / 2)); hoehe=$((liste + 9))
     if [ "$hoehe" -gt "$UI_H" ]; then hoehe=$UI_H; liste=$((hoehe - 9)); fi
     wt --title "Übersicht" --ok-button Wählen --cancel-button Abbrechen --default-item Weiter \
       --menu "Noch ist nichts angelegt. Zum Ändern einen Eintrag wählen." "$hoehe" "$UI_W" "$liste" "${punkte[@]}" ||
-      fail "abgebrochen, nichts angelegt"
-    [ "$UI_OUT" != Weiter ] || return 0
-    einr_aendern "$UI_OUT"
+      abbruch
+    case "$UI_OUT" in
+      Weiter) return 0 ;;
+      Trockenlauf) einr_trockenlauf ;;
+      *) einr_aendern "$UI_OUT" ;;
+    esac
   done
 }
 
