@@ -3,8 +3,9 @@
 // Aufruf über scripts/icons.sh; die erzeugten Dateien sind eingecheckt, damit der Bau ohne Browser auskommt.
 //   klein-16.svg  -> favicon-16.png   (vereinfachte Fassung für 16 px: Verläufe und Tempo-Streifen verschwimmen dort)
 //   gross.svg     -> favicon-32.png   (große Fassung ab 32 px)
-//   kachel.svg    -> apple-touch-icon.png (180), icon-192.png, icon-512.png, icon-maskable-512.png, kachel.svg
-//                    (Kachel mit Rand ringsum: das Betriebssystem rundet die Ecken bzw. schneidet die Maske zu)
+//   kachel.svg    -> apple-touch-icon.png (180), icon-192.png, icon-512.png, kachel.svg
+//                    (Kachel mit Rand ringsum: das Betriebssystem rundet die Ecken)
+//   kachel-maskable.svg -> icon-maskable-512.png (Motiv auf 90 %: Das Handy schneidet eine Form zu, Sicherzone Radius 40 %)
 //   favicon.ico   = favicon-16.png und favicon-32.png in einer Datei (für Browser, die /favicon.ico verlangen)
 import { chromium } from './node_modules/playwright/index.mjs';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -46,7 +47,7 @@ const dateien = {
   'apple-touch-icon.png': await png('kachel.svg', 180),
   'icon-192.png': await png('kachel.svg', 192),
   'icon-512.png': await png('kachel.svg', 512),
-  'icon-maskable-512.png': await png('kachel.svg', 512),
+  'icon-maskable-512.png': await png('kachel-maskable.svg', 512),
 };
 await browser.close();
 

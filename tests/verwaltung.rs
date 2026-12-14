@@ -2883,3 +2883,46 @@ async fn verwaltung_verweist_auf_das_icon_die_kundenseiten_nicht() {
             .contains("manifest-src 'self'")
     );
 }
+
+/// Größter Abstand eines Motiv-Pixels von der Bildmitte, in Anteilen der Bildkante (Sicherzone: Radius 40 %). Der Hintergrund der Kachel
+/// ist ein senkrechter Verlauf: ein Pixel gehört zum Motiv, wenn es sich deutlich (mehr als der weiche Schatten) vom Pixel am linken Rand derselben Zeile abhebt.
+fn motiv_radius(png: &[u8]) -> f64 {
+    let bild = image::load_from_memory(png).unwrap().to_rgba8();
+    let (b, h) = bild.dimensions();
+    let (mx, my, kante) = (b as f64 / 2.0, h as f64 / 2.0, b as f64);
+    let mut weit = 0.0_f64;
+    for y in 0..h {
+        let grund = *bild.get_pixel(0, y);
+        for x in 0..b {
+            let p = bild.get_pixel(x, y);
+            let abstand: i32 = (0..3).map(|k| (p[k] as i32 - grund[k] as i32).abs()).sum();
+            if abstand > 90 {
+                let r = ((x as f64 + 0.5 - mx).powi(2) + (y as f64 + 0.5 - my).powi(2)).sqrt();
+                weit = weit.max(r / kante);
+            }
+        }
+    }
+    weit
+}
+
+/// Maskable-Icons beschneidet das Handy auf eine Form (Kreis): Das Motiv muss in die Sicherzone (40 % des Bildes als
+/// Radius), die Datei ist darum nicht dieselbe wie das normale 512-px-Icon.
+#[tokio::test]
+async fn maskable_icon_liegt_in_der_sicherzone() {
+    let e = env().await;
+    let normal = e.get(None, "/verwaltung/icon/icon-512.png").await;
+    let maskable = e.get(None, "/verwaltung/icon/icon-maskable-512.png").await;
+    assert_eq!(maskable.status, StatusCode::OK);
+    assert_ne!(
+        normal.bytes, maskable.bytes,
+        "maskable ist dieselbe Datei wie das normale Icon"
+    );
+    let r = motiv_radius(&maskable.bytes);
+    assert!(
+        r > 0.2 && r <= 0.40,
+        "Motiv reicht {:.1} % vom Mittelpunkt, erlaubt sind 40 %",
+        r * 100.0
+    );
+    // Das normale Icon darf großzügiger sein; der Test prüft damit auch, dass er das Motiv überhaupt findet.
+    assert!(motiv_radius(&normal.bytes) > 0.40);
+}
