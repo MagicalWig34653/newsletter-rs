@@ -713,9 +713,27 @@ await ohneKontaktLinks(p);
     assert.ok(nach >= 190, `Platzhalter schon nach ${nach} ms`);
     const balken = p.locator('[data-slot="skeleton"]').first();
     const bewegung = () => balken.evaluate((e) => getComputedStyle(e).animationName);
-    assert.notEqual(await bewegung(), 'none', 'Platzhalter ohne Bewegung');
+    // Dezent: der Platzhalter fliegt kurz ein (nur wenig Weg), die Balken pulsieren leise (nie unter halber Deckkraft).
+    const ein = () => platz.first().evaluate((e) => ({ name: getComputedStyle(e).animationName, dauer: getComputedStyle(e).animationDuration }));
+    const eingeflogen = await ein();
+    assert.equal(eingeflogen.name, 'platz-ein', 'Platzhalter fliegt nicht ein');
+    assert.ok(parseFloat(eingeflogen.dauer) > 0 && parseFloat(eingeflogen.dauer) <= 0.5, `Einfliegen nicht dezent: ${eingeflogen.dauer}`);
+    assert.equal(await bewegung(), 'platz-puls', 'Platzhalter pulsiert nicht');
+    const kurven = await p.evaluate(() => {
+      const aus = {};
+      for (const blatt of document.styleSheets)
+        for (const regel of blatt.cssRules)
+          if (regel.type === CSSRule.KEYFRAMES_RULE && ['platz-ein', 'platz-puls'].includes(regel.name))
+            aus[regel.name] = [...regel.cssRules].map((k) => k.style.cssText);
+      return aus;
+    });
+    const deckkraefte = kurven['platz-puls']?.map((t) => Number(/opacity:\s*([\d.]+)/.exec(t)?.[1])).filter((n) => !Number.isNaN(n));
+    assert.ok(deckkraefte?.length >= 2 && Math.min(...deckkraefte) >= 0.5, `Pulsieren nicht leise: ${JSON.stringify(kurven)}`);
+    const weg = Math.max(...(kurven['platz-ein'] ?? []).map((t) => Number(/translateY\((-?[\d.]+)px\)/.exec(t)?.[1] ?? 0)));
+    assert.ok(weg > 0 && weg <= 12, `Einfliegen nicht dezent (Weg ${weg}px): ${JSON.stringify(kurven)}`);
     await p.emulateMedia({ reducedMotion: 'reduce' });
-    assert.equal(await bewegung(), 'none', 'Bewegung trotz „Bewegung reduzieren“');
+    assert.equal(await bewegung(), 'none', 'Pulsieren trotz „Bewegung reduzieren“');
+    assert.equal((await ein()).name, 'none', 'Einfliegen trotz „Bewegung reduzieren“');
     await p.emulateMedia({ reducedMotion: null });
   });
   await platz.first().waitFor({ state: 'detached' });

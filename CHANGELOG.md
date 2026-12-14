@@ -7,7 +7,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ### Neu
 - Beim Laden zeigt die Verwaltung Platzhalter in der Form des Inhalts (Liste, Tabelle, Formular, Kacheln, Vorschau)
-  statt „Wird geladen …“; Überschrift und Navigation stehen sofort. Bei „Bewegung reduzieren“ ohne Animation.
+  statt „Wird geladen …“; Überschrift und Navigation stehen sofort. Die Platzhalter fliegen dezent ein und pulsieren
+  leise; bei „Bewegung reduzieren“ stehen sie still.
 - `setup.sh` zeigt im Dialog vor dem Anlegen eine Übersicht aller Angaben; jeder Eintrag lässt sich dort ändern.
   Ein Trockenlauf zeigt vorher, was angelegt wird; schlägt die Datenbankprüfung fehl, nennt der Dialog die Ursache
   und führt zurück zur Übersicht. „Abbrechen“ legt nichts an. Eine vertippte E-Mail-Adresse oder ein leeres Passwort wird neu erfragt, statt die

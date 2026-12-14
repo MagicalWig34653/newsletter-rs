@@ -32,7 +32,7 @@
 {/snippet}
 
 {#if zeigen}
-  <div aria-hidden="true" data-testid="platzhalter" data-form={form} class="w-full text-left">
+  <div aria-hidden="true" data-testid="platzhalter" data-form={form} class="platz-ein w-full text-left">
     {#if form === 'tabelle'}
       <!-- Wie die Empfängerliste: Zahl darüber, breit eine Tabelle, schmal Karten. -->
       <Skeleton class="mb-3 h-4 w-28" />
