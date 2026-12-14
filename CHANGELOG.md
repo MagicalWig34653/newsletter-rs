@@ -6,6 +6,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Verwaltung: „Entwürfe“ und „Versände“ sind getrennte Bereiche. Unter Entwürfe schreibt, testet und gibt man frei
+  (dort allein „Neuer Entwurf“); unter Versände steht nur Freigegebenes mit Empfängern, zugestellt und gescheitert, ein
+  Klick öffnet den Bericht. Nach der Freigabe landet man dort. Die Vorschau steht ab 1280 px rechts neben dem Text und
+  bleibt beim Scrollen sichtbar; auf dem Handy wechselt ein Umschalter oben zwischen Schreiben und Vorschau. Alte
+  Links `/versaende/<id>` führen weiter zum richtigen Bereich.
 - Swarm: Die Zahl der Instanzen ist einstellbar (`NEWSLETTER_REPLICAS`, Standard 1), und ein Node lässt sich bevorzugen
   (`NEWSLETTER_BEVORZUGTER_NODE`): Dort läuft wenn möglich eine Instanz, bei einem Ausfall laufen alle auf den übrigen.
   Anmeldedrosselung und Sperren zählen je Instanz; bei mehreren die Grenze am Proxy setzen (Proxy-Beispiel). Die

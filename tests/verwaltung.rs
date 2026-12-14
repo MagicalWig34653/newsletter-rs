@@ -1442,6 +1442,10 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     assert!(d["bericht"]["total"].is_number());
     let l = e.get(Some(&w), "/verwaltung/api/versaende").await.json();
     assert_eq!(l["versaende"][0]["id"], id);
+    // Die Liste „Versände“ zeigt je Zeile Empfängerzahl, Zugestelltes und Gescheitertes.
+    assert_eq!(l["versaende"][0]["empfaenger"], 1, "{l}");
+    assert!(l["versaende"][0]["zugestellt"].is_number(), "{l}");
+    assert!(l["versaende"][0]["gescheitert"].is_number(), "{l}");
     let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
     let z = log["zeilen"].as_array().unwrap();
     assert!(z.iter().any(|z| z["action"] == "versand.freigeben"));

@@ -51,7 +51,7 @@
         <Meldung art="warnung">
           {w.text}
           {#if w.versand && app.darf('versand.lesen')}
-            <a class="ml-1 font-medium underline underline-offset-4" href={href(`/versaende/${w.versand}`)}>Zum Versand</a>
+            <a class="ml-1 font-medium underline underline-offset-4" href={href(`/campaigns/${w.versand}`)}>Zum Versand</a>
           {/if}
         </Meldung>
       {/each}
@@ -90,7 +90,7 @@
         <div class="truncate text-lg font-medium">{l.betreff}</div>
         <div class="text-sm text-muted-foreground">Freigegeben am {datum(l.freigegeben)} · {l.zustand}</div>
         {#if app.darf('versand.lesen')}
-          <a class="mt-2 inline-block text-sm font-medium text-brand underline-offset-4 hover:underline" href={href(`/versaende/${l.id}`)}>Bericht ansehen</a>
+          <a class="mt-2 inline-block text-sm font-medium text-brand underline-offset-4 hover:underline" href={href(`/campaigns/${l.id}`)}>Bericht ansehen</a>
         {/if}
       </div>
       <dl class="m-0 grid grid-cols-3 gap-4 text-center sm:min-w-80">
@@ -100,7 +100,7 @@
       </dl>
     </div>
   {:else}
-    <p class="text-sm text-muted-foreground">Noch kein Newsletter freigegeben.</p>
+    <p class="text-sm text-muted-foreground">Noch kein Newsletter freigegeben.{#if app.darf('versand.lesen')} Geschrieben und freigegeben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.{/if}</p>
   {/if}
   <p class="mt-4 text-xs text-muted-foreground">Heute versendet: {zahl(d.heute_gesendet)} Mails · Bereinigt: {zahl(d.bereinigt)}</p>
 {/if}

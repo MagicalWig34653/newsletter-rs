@@ -499,8 +499,8 @@ await p.getByLabel('Suche').fill('zip-');
 await p.locator('table').getByText('zip-anna@example.test').waitFor();
 
 // ---------------------------------------------------------------- Versand: Entwurf, Test-Mail, Freigabe mit Code
-await nav(p, 'Versände');
-await h1(p, 'Versände');
+await nav(p, 'Entwürfe');
+await h1(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
 const betreff = `Neuigkeiten ${tag}`;
@@ -533,6 +533,7 @@ assert.ok((await rahmen.boundingBox()).width > breiteSchmal, 'Rechner-Breite nic
 {
   const groesse = p.viewportSize();
   await p.setViewportSize({ width: 390, height: 844 });
+  await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau', exact: true }).click(); // unter 1280 px schaltet man um
   await vorschau.getByRole('button', { name: 'Handy' }).click();
   const handyBreit = (await rahmen.boundingBox()).width;
   await vorschau.getByRole('button', { name: 'Rechner' }).click();
@@ -586,7 +587,7 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
 // Laufender Versand: die Seite holt den Fortschritt alle 5 Sekunden neu. Die Vorschau bleibt dabei stehen und
 // fragt nichts Neues an, solange sich die Mail nicht ändert (sonst belegte jede Abfrage einen Platz auf dem Server).
 {
-  const versandNr = p.url().match(/versaende\/(\d+)/)[1];
+  const versandNr = p.url().match(/campaigns\/(\d+)/)[1];
   const laufend = async (r) => {
     if (r.request().method() !== 'GET') return r.continue();
     const antwort = await r.fetch();
@@ -717,6 +718,7 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
 // Adresspflege: keine Versände in der Leiste, Direktaufruf zeigt „Nicht freigegeben“.
 const leiste = pp.getByRole('navigation', { name: 'Hauptnavigation' });
 assert.equal(await leiste.getByRole('link', { name: 'Versände' }).count(), 0);
+assert.equal(await leiste.getByRole('link', { name: 'Entwürfe' }).count(), 0);
 assert.equal(await leiste.getByRole('link', { name: 'Personen & Rechte' }).count(), 0);
 await pp.goto(`${BASE}/verwaltung/versaende`);
 await h1(pp, 'Nicht freigegeben');
@@ -1038,7 +1040,7 @@ await msDlg.getByRole('button', { name: 'Speichern' }).click();
 await msDlg.waitFor({ state: 'hidden' });
 
 // Newsletter wählt den Mailserver; die Test-Mail kommt vom gewählten Absender.
-await nav(p, 'Versände');
+await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
 const msBetreff = `Vereinsnachrichten ${tag}`;

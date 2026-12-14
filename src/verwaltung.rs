@@ -2077,10 +2077,35 @@ fn versand_json(c: &versand::Campaign) -> Value {
 async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("versand.lesen"));
     let umfang = s.zugriff.umfang("versand.lesen");
-    match a.o.store.fuer(s.mandant).list_campaigns(200, &umfang).await {
-        Ok(l) => ok(json!({"versaende": l.iter().map(versand_json).collect::<Vec<_>>()})),
-        Err(e) => failure("Versände lesen", e),
-    }
+    let st = a.o.store.fuer(s.mandant);
+    let l = match st.list_campaigns(200, &umfang).await {
+        Ok(l) => l,
+        Err(e) => return failure("Versände lesen", e),
+    };
+    // Zahlen je Versand (Empfänger, zugestellt, gescheitert) nur für Freigegebene; Entwürfe haben noch keine.
+    let ids: Vec<u64> = l
+        .iter()
+        .filter(|c| c.status != "draft")
+        .map(|c| c.id)
+        .collect();
+    let zahlen = match st.zaehlung(&ids).await {
+        Ok(z) => z,
+        Err(e) => return failure("Versände zählen", e),
+    };
+    let zeilen: Vec<Value> = l
+        .iter()
+        .map(|c| {
+            let mut v = versand_json(c);
+            if c.status != "draft" {
+                let (n, ok_, fehl) = zahlen.get(&c.id).copied().unwrap_or((0, 0, 0));
+                v["empfaenger"] = json!(n);
+                v["zugestellt"] = json!(ok_);
+                v["gescheitert"] = json!(fehl);
+            }
+            v
+        })
+        .collect();
+    ok(json!({"versaende": zeilen}))
 }
 
 async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
