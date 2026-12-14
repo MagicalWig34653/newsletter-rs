@@ -555,6 +555,24 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
 - **Entscheidung:** Update-Probe prüft jetzt gegen die höchste Migrationsnummer im Repo statt fest `21`.
 - **Grund:** Seit Migration `0022` brach die Probe auf `main` im Rückweg-Schritt ab.
 
+## 2026-12-11 – Stufe E, Nachbesserung nach der Abnahme (Karte 439689C7)
+
+- **Entscheidung:** Rechte und Newsletter-Auswahl einer Gruppe speichert die Oberfläche mit **einer** Anfrage
+  (`POST /verwaltung/api/gruppen/{id}/rechte` mit optionalem `newsletter`); der Server schreibt beides in einer Transaktion.
+  Die Route `/newsletter` verlangt jetzt auch die erneute Bestätigung.
+- **Grund:** Zwei Anfragen konnten halb gelingen: neue Rechte galten dann für alle Newsletter.
+- **Entscheidung:** Die Gruppenansicht zeigt die Newsletter-Auswahl immer (sobald der Kunde mehrere Newsletter hat), trennt die
+  Rechte in „nur für die gewählten Newsletter“ und „für den ganzen Kunden“ und nennt in einem Satz, was Mitglieder sehen
+  (Entwurf 18/19).
+- **Grund:** Sonst glaubt man, auch „Mailserver“ oder „Gruppen verwalten“ seien auf einen Newsletter beschränkt.
+- **Entscheidung:** Der Quelltext-Scan prüft alle Dateien unter `src/` (ohne Testteil); die bisher ungeprüften Abfragen (58 Stellen)
+  tragen jetzt `// nl-frei: Grund` (Versand-Ebene nach Prüfung, öffentliche Wege, Systemläufe, Kundenebene).
+- **Grund:** Die MCP- und Importwege führen ihre Abfragen in `versand.rs`, `store.rs` und `import.rs` aus.
+- **Entscheidung:** Nennt ein Werkzeug mit `id` zusätzlich `newsletter`, muss der Versand zu diesem Newsletter gehören,
+  sonst wird abgelehnt („gehört zu einem anderen Newsletter“).
+- **Grund:** Der Parameter wurde angeboten, aber still übergangen.
+- **Zu `newsletter.bearbeiten` / `newsletter.verwalten`:** Weiter Stufe D; Entscheidung über eine Folgekarte liegt beim Brain.
+
 ## 2026-12-12 – Mailserver: Passwort gilt je Ziel, Ziele begrenzt (Karte D69E9A58)
 
 - **Entscheidung:** Ein gespeichertes Mailserver-Passwort gilt nur für Server, Port und Benutzer, für die es eingegeben
@@ -619,6 +637,27 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   gewechselt) wird der Vermerk „Wartet: …“ an allen geweckten Sendungen geleert, auch wenn ihre Frist schon fällig war.
   Wartet eine Sendung erneut, setzt der nächste Versuch ihn wieder.
 - **Grund:** Sonst meldeten Versandseite und Übersicht bis zur letzten Mail „Der Versand wartet …“, obwohl er längst lief.
+
+## 2026-12-13 – Anmeldung in der Verwaltung hält länger (Karte A76DB4DA)
+
+- **Entscheidung:** Eine Sitzung endet nach 8 Stunden ohne Nutzung (vorher 30 Minuten), spätestens nach 24 Stunden
+  (vorher 12), auch bei ständiger Nutzung. Das Cookie bekommt `Max-Age` in Höhe der Höchstdauer (86400 s) statt eines
+  reinen Sitzungs-Cookies; so übersteht die Anmeldung das Schließen des Browsers und der PWA auf dem iPhone.
+  `HttpOnly`, `SameSite=Strict`, `Secure` (bei https) und der Pfad bleiben.
+- **Grund:** Lino (13.12.): Sitzungen in der PWA sollen mindestens 8 Stunden halten. Die Höchstdauer verhindert, dass
+  ein einmal gestohlenes Cookie dauerhaft gilt; das Cookie läuft nicht länger als die Sitzung auf dem Server.
+- **Bleibt:** erneute Bestätigung per Passkey bei heiklen Änderungen (5 Minuten), Sitzungsliste mit „Abmelden“, Sperren
+  und Einrichtungslink beenden alle Sitzungen sofort (die Sitzung wird bei jeder Anfrage gegen den Benutzer geprüft),
+  OAuth-Zugänge für Assistenten unverändert.
+- **Aufräumen:** Beim Anmelden werden auch Sitzungen gelöscht, die nur im Leerlauf abgelaufen sind (sonst blieben sie bis
+  zu 24 Stunden in der Tabelle); die Sitzungsliste im Konto zeigt nur Sitzungen, die noch nicht im Leerlauf abgelaufen
+  sind.
+- **Sicherheitsrückblick:** Ein gestohlenes Cookie ist jetzt bis zu 24 Stunden brauchbar statt 12, nach 8 Stunden Pause
+  nicht mehr. Dagegen stehen: Cookie nicht per Skript lesbar, nur über https gesendet, nie an andere Seiten
+  (`SameSite=Strict`), Token mit 256 Bit Zufall und nur als Hash gespeichert, neues Token je Anmeldung (keine
+  Sitzungsfixierung), Passkey-Bestätigung vor Änderungen an Zugängen und Adressen, Sperre wirkt sofort. Offene Grenze:
+  Die Sitzung ist nicht an das Gerät oder die Adresse gebunden; wer das Cookie hat, ist angemeldet, bis die Person die
+  Sitzung im Konto beendet.
 
 ## 2026-12-13 – Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07)
 

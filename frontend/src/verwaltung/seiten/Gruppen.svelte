@@ -58,16 +58,31 @@
     [...(entwurf[g.id] ?? [])].sort().join() !== [...g.rechte].sort().join() || nlGeaendert(g);
   const hatNlRecht = (g: Gruppe) => (entwurf[g.id] ?? []).some((r) => nlRechte.includes(r));
 
+  // Rechte und Newsletter-Auswahl gehen in einer Anfrage: Der Server speichert beides oder nichts.
   async function speichern(g: Gruppe) {
     laeuft = true;
-    let r = await anfrage('POST', `gruppen/${g.id}/rechte`, { rechte: entwurf[g.id] });
-    if (r.status === 200 && nlGeaendert(g)) {
-      r = await anfrage('POST', `gruppen/${g.id}/newsletter`, { alle: nlEntwurf[g.id].alle, ids: nlEntwurf[g.id].alle ? [] : nlEntwurf[g.id].ids });
-    }
+    const w = nlEntwurf[g.id];
+    const r = await anfrage('POST', `gruppen/${g.id}/rechte`, {
+      rechte: entwurf[g.id],
+      ...(mehrere && w ? { newsletter: { alle: w.alle, ids: w.alle ? [] : w.ids } } : {}),
+    });
     laeuft = false;
-    meldung = r.status === 200 ? { art: 'ok', text: `Rechte der Gruppe „${g.name}“ gespeichert.` } : { art: 'fehler', text: r.fehler ?? '' };
+    meldung =
+      r.status === 200
+        ? { art: 'ok', text: `Rechte der Gruppe „${g.name}“ gespeichert.` }
+        : { art: 'fehler', text: `${r.fehler ?? 'Das Speichern ist fehlgeschlagen.'} Es wurde nichts geändert.` };
     await laden();
   }
+
+  // Wen die Gruppe laut Auswahl sieht (für den Satz unter den Rechten).
+  const sichtbar = (g: Gruppe) => {
+    const w = nlEntwurf[g.id];
+    if (!w || w.alle) return 'Mitglieder sehen unter „Empfänger“ die Personen aller Newsletter, auch später angelegter.';
+    const namen = newsletter.filter((n) => w.ids.includes(n.id)).map((n) => n.name);
+    if (namen.length === 0) return '';
+    return `Mitglieder sehen unter „Empfänger“ nur Personen, die bei ${namen.join(' oder ')} angemeldet sind, und nur den Status dort.`;
+  };
+  const nlRecht = (r: RechtName) => nlRechte.includes(r.recht);
 
   async function anlegen(e: SubmitEvent) {
     e.preventDefault();
@@ -104,33 +119,35 @@
           <h3 id="gruppe-{g.id}">{g.name}</h3>
           <p class="m-0 text-sm text-muted-foreground">{g.beschreibung || 'Ohne Beschreibung'} · {g.mitglieder} {g.mitglieder === 1 ? 'Mitglied' : 'Mitglieder'}</p>
         </div>
-        {#each nachBereich(rechte) as [bereich, liste] (bereich)}
-        <fieldset class="m-0 border-0 p-0">
-          <legend class="mb-1 text-xs font-medium text-muted-foreground">{bereich}</legend>
-          <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-            {#each liste as r (r.recht)}
-              <li>
-                <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
-                  <input
-                    type="checkbox"
-                    class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
-                    checked={entwurf[g.id]?.includes(r.recht)}
-                    onchange={(e) => {
-                      const an = e.currentTarget.checked;
-                      const l = entwurf[g.id] ?? [];
-                      entwurf[g.id] = an ? [...l, r.recht] : l.filter((x) => x !== r.recht);
-                    }}
-                  />
-                  <span>{r.beschreibung}</span>
-                </label>
-              </li>
-            {/each}
-          </ul>
-        </fieldset>
-        {/each}
-        {#if mehrere && hatNlRecht(g) && nlEntwurf[g.id]}
-          <fieldset class="m-0 border-0 p-0" data-testid="gruppe-newsletter-{g.id}">
-            <legend class="mb-1 text-xs font-medium text-muted-foreground">Gilt für diese Newsletter</legend>
+        {#snippet rechteListe(bereiche: [string, RechtName[]][])}
+          {#each bereiche as [bereich, liste] (bereich)}
+            <fieldset class="m-0 border-0 p-0">
+              <legend class="mb-1 text-xs font-medium text-muted-foreground">{bereich}</legend>
+              <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+                {#each liste as r (r.recht)}
+                  <li>
+                    <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
+                      <input
+                        type="checkbox"
+                        class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
+                        checked={entwurf[g.id]?.includes(r.recht)}
+                        onchange={(e) => {
+                          const an = e.currentTarget.checked;
+                          const l = entwurf[g.id] ?? [];
+                          entwurf[g.id] = an ? [...l, r.recht] : l.filter((x) => x !== r.recht);
+                        }}
+                      />
+                      <span>{r.beschreibung}</span>
+                    </label>
+                  </li>
+                {/each}
+              </ul>
+            </fieldset>
+          {/each}
+        {/snippet}
+        {#if mehrere && nlEntwurf[g.id]}
+          <fieldset class="m-0 rounded-lg border p-3" data-testid="gruppe-newsletter-{g.id}">
+            <legend class="px-1 text-sm font-medium">Für welche Newsletter</legend>
             <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
               <input
                 type="radio"
@@ -139,7 +156,7 @@
                 checked={nlEntwurf[g.id].alle}
                 onchange={() => (nlEntwurf[g.id].alle = true)}
               />
-              <span>Alle Newsletter, auch später angelegte</span>
+              <span><span class="font-medium">Alle Newsletter</span><br /><span class="text-muted-foreground">auch später angelegte</span></span>
             </label>
             <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
               <input
@@ -149,7 +166,7 @@
                 checked={!nlEntwurf[g.id].alle}
                 onchange={() => (nlEntwurf[g.id].alle = false)}
               />
-              <span>Nur diese:</span>
+              <span class="font-medium">Nur diese:</span>
             </label>
             <ul class="m-0 ml-7 flex list-none flex-col gap-0.5 p-0">
               {#each newsletter as n (n.id)}
@@ -171,8 +188,19 @@
                 </li>
               {/each}
             </ul>
-            {#if !nlGueltig(g)}<p class="m-0 mt-1 text-sm text-destructive">Bitte mindestens einen Newsletter wählen.</p>{/if}
+            {#if !nlGueltig(g)}<p class="m-0 mt-1 text-sm text-destructive" role="alert">Bitte mindestens einen Newsletter wählen.</p>{/if}
           </fieldset>
+          <div class="flex flex-col gap-3">
+            <p class="m-0 text-sm font-medium">Rechte, die nur für die gewählten Newsletter gelten</p>
+            {@render rechteListe(nachBereich(rechte.filter(nlRecht)))}
+            <p class="m-0 mt-1 text-sm font-medium">Rechte für den ganzen Kunden (nicht je Newsletter)</p>
+            {@render rechteListe(nachBereich(rechte.filter((r) => !nlRecht(r))))}
+          </div>
+          {#if sichtbar(g)}
+            <p class="m-0 rounded-md bg-muted px-3 py-2 text-sm" data-testid="gruppe-sichtbar-{g.id}">{sichtbar(g)}</p>
+          {/if}
+        {:else}
+          {@render rechteListe(nachBereich(rechte))}
         {/if}
         <div><Button size="sm" disabled={laeuft || !geaendert(g) || !nlGueltig(g)} onclick={() => speichern(g)}>Rechte speichern</Button></div>
       </section>

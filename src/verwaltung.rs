@@ -658,7 +658,12 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
         ""
     };
     let mut r = ok(sitzung_json(a, &s).await);
-    let c = format!("{COOKIE}={token}; Path=/verwaltung; HttpOnly; SameSite=Strict{secure}");
+    // Mit Ablaufzeit statt reinem Sitzungs-Cookie: die Anmeldung übersteht das Schließen des Browsers (auch der
+    // PWA auf dem iPhone). Die Höchstdauer der Sitzung gilt unabhängig davon auf dem Server.
+    let alter = benutzer::sitzung_hoechstens().num_seconds();
+    let c = format!(
+        "{COOKIE}={token}; Path=/verwaltung; HttpOnly; SameSite=Strict; Max-Age={alter}{secure}"
+    );
     if let Ok(v) = HeaderValue::from_str(&c) {
         r.headers_mut().insert(header::SET_COOKIE, v);
     }
@@ -2965,7 +2970,8 @@ struct NeueGruppe {
     newsletter: Option<NewsletterWahl>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
+#[serde(default)]
 struct NewsletterWahl {
     alle: bool,
     #[serde(default)]
@@ -3018,6 +3024,7 @@ async fn gruppe_newsletter(
     body: Bytes,
 ) -> Response {
     let s = tor!(a, h, true, Some("gruppen.verwalten"));
+    bestaetigt!(a, s, "Sie ändern die Newsletter einer Gruppe.");
     let b: NewsletterWahl = match serde_json::from_slice(&body) {
         Ok(b) => b,
         Err(_) => return fehler(StatusCode::BAD_REQUEST, "Die Anfrage ist ungültig."),
@@ -3043,6 +3050,8 @@ async fn gruppe_newsletter(
 #[serde(default)]
 struct Rechtewahl {
     rechte: Vec<String>,
+    /// Newsletter-Auswahl der Gruppe; mit den Rechten zusammen in einer Transaktion gespeichert.
+    newsletter: Option<NewsletterWahl>,
 }
 
 async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
@@ -3051,8 +3060,10 @@ async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: By
     let b: Rechtewahl = koerper!(body);
     let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);
-    match benutzer::gruppe_rechte_setzen(&st, id, &r, Some(s.benutzer.id), (a.o.clock)()).await {
+    let nl = b.newsletter.as_ref().map(|n| (n.alle, n.ids.as_slice()));
+    match benutzer::gruppe_setzen(&st, id, &r, nl, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Rechte setzen", e),
     }
 }
