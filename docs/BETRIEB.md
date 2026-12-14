@@ -62,7 +62,7 @@ Danach nicht mehr gebraucht: `DATABASE_URL_SECRET` leeren, `update.sh --redeploy
 - Abbild `ghcr.io/magicalwig34653/newsletter-rs`, Tags `sha-<kurz>` und `latest` (jeder Push auf `main`), Releases
   `1.2.3` und `1.2`. In `.env` steht immer ein fester Tag (`sha-<kurz>` oder `1.2.3`), gesetzt von `update.sh`.
 - Jedes Update: `deploy/swarm/update.sh --dry-run`, dann ohne. Rückweg: `deploy/swarm/update.sh --rollback`.
-- Repliken: `NEWSLETTER_REPLICAS` (Standard 1, höchstens 10), bevorzugter Node: `NEWSLETTER_BEVORZUGTER_NODE` mit eigenem
+- Replikas: `NEWSLETTER_REPLICAS` (Standard 1, höchstens 10), bevorzugter Node: `NEWSLETTER_BEVORZUGTER_NODE` mit eigenem
   Dienst und eigenem Port (`NEWSLETTER_BEVORZUGT_PORT`, Standard 38091; Instanzen `NEWSLETTER_BEVORZUGT_REPLICAS`), alle in
   `deploy/swarm/settings.sh`, dann `update.sh --redeploy`. Der Proxy ruft den bevorzugten Port zuerst, den allgemeinen nur
   als Ersatz (`backup`); beide Ports von außen sperren. Jede Replik zählt Anmeldedrosselung, Sperre nach falschen

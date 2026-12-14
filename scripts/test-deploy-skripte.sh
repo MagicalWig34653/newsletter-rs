@@ -24,7 +24,7 @@ case "$1 ${2:-}" in
   "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") [ -z "${STUB_SECRET_FEHLER:-}" ] || exit 1; cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
   "ps -q") echo "${STUB_PS:-}" ;;
-  "node ls") for n in ${STUB_NODES:-}; do echo "$n|Ready|"; done ;;
+  "node ls") for n in ${STUB_NODES:-}; do case " ${STUB_NODES_DOWN:-} " in *" $n "*) echo "$n|Down|" ;; *) echo "$n|Ready|" ;; esac; done ;;
   "node inspect") for n in ${STUB_NODES:-}; do [ "$n" = "${@: -1}" ] && { echo "$n"; exit 0; }; done; exit 1 ;;
   "service inspect")
     case "$*" in
@@ -236,16 +236,16 @@ pruefe "  danach ohne Hinweis" bash -c '"$1" "$2" --env "$3" --check > "$4" 2>&1
 st --env "$E" --set NEWSLETTER_CPU_LIMIT=2.0 > "$WORK/fest.out" 2>&1; rc=$?
 pruefe "--set auf festen Wert: abgelehnt mit Erklärung" bash -c '[ "$1" = 2 ] && grep -q "fest" "$2"' _ "$rc" "$WORK/fest.out"
 
-echo "== Repliken und bevorzugter Node"
+echo "== Replikas und bevorzugter Node"
 neu
-pruefe "--set Repliken und Node: angenommen" st --env "$E" --set NEWSLETTER_REPLICAS=3 --set NEWSLETTER_BEVORZUGTER_NODE=knoten-2
+pruefe "--set Replikas und Node: angenommen" st --env "$E" --set NEWSLETTER_REPLICAS=3 --set NEWSLETTER_BEVORZUGTER_NODE=knoten-2
 pruefe "  gespeichert" bash -c 'grep -qx NEWSLETTER_REPLICAS=3 "$1" && grep -qx NEWSLETTER_BEVORZUGTER_NODE=knoten-2 "$1"' _ "$E"
 for w in 0 11 zwei; do
   pruefe "--set NEWSLETTER_REPLICAS=$w: abgelehnt" nicht st --env "$E" --set "NEWSLETTER_REPLICAS=$w"
 done
 pruefe "--set Node mit Leerzeichen: abgelehnt" nicht st --env "$E" --set "NEWSLETTER_BEVORZUGTER_NODE=a b"
 # Eigener Dienst mit eigenem Port auf dem bevorzugten Node (Abnahme f-74f4b880, Vorbild Todolino placement.sh)
-pruefe "--set Repliken und Port des bevorzugten Dienstes: angenommen" st --env "$E" --set NEWSLETTER_BEVORZUGT_REPLICAS=2 --set NEWSLETTER_BEVORZUGT_PORT=38095
+pruefe "--set Replikas und Port des bevorzugten Dienstes: angenommen" st --env "$E" --set NEWSLETTER_BEVORZUGT_REPLICAS=2 --set NEWSLETTER_BEVORZUGT_PORT=38095
 pruefe "  gespeichert" bash -c 'grep -qx NEWSLETTER_BEVORZUGT_REPLICAS=2 "$1" && grep -qx NEWSLETTER_BEVORZUGT_PORT=38095 "$1"' _ "$E"
 for w in 0 11 zwei; do
   pruefe "--set NEWSLETTER_BEVORZUGT_REPLICAS=$w: abgelehnt" nicht st --env "$E" --set "NEWSLETTER_BEVORZUGT_REPLICAS=$w"
@@ -261,7 +261,7 @@ pruefe "--check: bevorzugter Port gleich allgemeiner Port: Fehler" bash -c '[ "$
 neu
 st --env "$E" --set NEWSLETTER_BEVORZUGT_REPLICAS=2 > /dev/null 2>&1
 st --env "$E" --check > "$WORK/check.out" 2>&1; rc=$?
-pruefe "--check: Repliken des bevorzugten Dienstes ohne Node: Hinweis, kein Fehler" bash -c '[ "$1" = 0 ] && grep -q "WARNUNG.*NEWSLETTER_BEVORZUGT_REPLICAS.*NEWSLETTER_BEVORZUGTER_NODE" "$2"' _ "$rc" "$WORK/check.out"
+pruefe "--check: Replikas des bevorzugten Dienstes ohne Node: Hinweis, kein Fehler" bash -c '[ "$1" = 0 ] && grep -q "WARNUNG.*NEWSLETTER_BEVORZUGT_REPLICAS.*NEWSLETTER_BEVORZUGTER_NODE" "$2"' _ "$rc" "$WORK/check.out"
 neu
 st --env "$E" --set NEWSLETTER_BEVORZUGTER_NODE=knoten-9 > /dev/null 2>&1
 STUB_NODES="knoten-1 knoten-2" st --env "$E" --check > "$WORK/check.out" 2>&1; rc=$?
@@ -276,6 +276,11 @@ STUB_NODES="knoten-1 knoten-2" SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" 
 pruefe "Menü: Node aus der Liste gewählt, Auswahl gespeichert vorgemerkt" bash -c 'tr "\n" " " < "$1" | grep -F "[--menu]" | grep -F "[knoten-1]" | grep -qF "[knoten-2]"' _ "$STUB_LOG.wt"
 pruefe "  Auswahl nennt auch 'keiner' (freie Verteilung)" bash -c 'tr "\n" " " < "$1" | grep -F "[--menu]" | grep -qF "[keiner]"' _ "$STUB_LOG.wt"
 pruefe "  Hinweis zum Proxy steht im Dialog (bevorzugter Port zuerst, allgemeiner als backup)" bash -c 'grep -q "backup" "$1"' _ "$STUB_LOG.wt"
+# Nit 4 der Abnahme: ein ausgefallener Node heißt in der Auswahl nicht mehr wie ein gesunder
+neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
+printf '%s\n' '0|Abbild und Stack' '0|NEWSLETTER_BEVORZUGTER_NODE' '0|knoten-2' '1|' '1|' '0|' > "$STUB_DIR/wt.skript"
+STUB_NODES="knoten-1 knoten-2" STUB_NODES_DOWN="knoten-1" SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/node-menu-down.out" 2>&1 </dev/null
+pruefe "Menü: ausgefallener Node ist in der Auswahl gekennzeichnet (Status Down), der gesunde nicht" bash -c 'm="$(tr "\n" " " < "$1" | grep -F "[--menu]")"; grep -qF "[knoten-1] [Node nicht erreichbar (Status Down)]" <<<"$m" && grep -qF "[knoten-2] [Node im Swarm]" <<<"$m"' _ "$STUB_LOG.wt"
 neu; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
 printf '%s\n' '0|Abbild und Stack' '0|NEWSLETTER_BEVORZUGTER_NODE' '0|knoten-2' '1|' '0|Speichern' '0|' '0|' '0|' '1|' > "$STUB_DIR/wt.skript"
 STUB_NODES="knoten-1 knoten-2" SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/node-menu2.out" 2>&1 </dev/null
@@ -838,7 +843,7 @@ case "$1 ${2:-}" in
   "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
   "run --rm") if [ -n "${STUB_DB_FEHLER:-}" ] || [ "${MYSQL_PWD:-}" = falsch ]; then echo "ERROR 1045 (28000): Access denied for user 'newsletter'" >&2; exit 1; fi; printf '%s' "${MYSQL_PWD:-}" > "$STUB_DIR/mysql_pwd" ;;
   "ps -q") echo "${STUB_PS:-}" ;;
-  "node ls") for n in ${STUB_NODES:-}; do echo "$n|Ready|"; done ;;
+  "node ls") for n in ${STUB_NODES:-}; do case " ${STUB_NODES_DOWN:-} " in *" $n "*) echo "$n|Down|" ;; *) echo "$n|Ready|" ;; esac; done ;;
   "node inspect") for n in ${STUB_NODES:-}; do [ "$n" = "${@: -1}" ] && { echo "$n"; exit 0; }; done; exit 1 ;;
   "service inspect")
     case "$*" in
@@ -1060,10 +1065,10 @@ SY="$QUELLE/deploy/swarm/stack.yaml"; SNY="$QUELLE/deploy/swarm/stack.node.yaml"
 pruefe "stack.node.yaml: eigener Dienst app-bevorzugt" grep -q '^  app-bevorzugt:' "$SNY"
 pruefe "  fest auf dem Node (node.hostname ==)" grep -q 'node.hostname == \${NEWSLETTER_BEVORZUGTER_NODE' "$SNY"
 pruefe "  eigener Port, Standard 38091" grep -q 'published: \${NEWSLETTER_BEVORZUGT_PORT:-38091}' "$SNY"
-pruefe "  eigene Zahl Repliken, Standard 1" grep -q 'replicas: \${NEWSLETTER_BEVORZUGT_REPLICAS:-1}' "$SNY"
+pruefe "  eigene Zahl Replikas, Standard 1" grep -q 'replicas: \${NEWSLETTER_BEVORZUGT_REPLICAS:-1}' "$SNY"
 pruefe "  der allgemeine Dienst app meidet den Node (node.hostname !=)" grep -q 'node.hostname != \${NEWSLETTER_BEVORZUGTER_NODE' "$SNY"
 pruefe "  kein Wächter, kein Docker-Socket, keine Vorliebe (außerhalb von Kommentaren)" bash -c '! grep -v "^[[:space:]]*#" "$1" | grep -qi "waechter\|docker.sock\|preferences\|labels"' _ "$SNY"
-pruefe "stack.yaml: allgemeiner Dienst bleibt wie heute (Port NEWSLETTER_SWARM_PORT, Repliken NEWSLETTER_REPLICAS)" bash -c 'grep -q "published: \${NEWSLETTER_SWARM_PORT:-38090}" "$1" && grep -q "replicas: \${NEWSLETTER_REPLICAS:-1}" "$1"' _ "$SY"
+pruefe "stack.yaml: allgemeiner Dienst bleibt wie heute (Port NEWSLETTER_SWARM_PORT, Replikas NEWSLETTER_REPLICAS)" bash -c 'grep -q "published: \${NEWSLETTER_SWARM_PORT:-38090}" "$1" && grep -q "replicas: \${NEWSLETTER_REPLICAS:-1}" "$1"' _ "$SY"
 dienst_block() { # Datei Dienst Von Bis -> Zeilen ohne Kommentare
   awk -v d="$2" -v von="$3" -v bis="$4" '
     $0 ~ "^  " d ":$" { im = 1; next }
@@ -1089,8 +1094,8 @@ pruefe "  jeder proxy_pass geht auf den upstream" bash -c 'n="$(grep -E "^[^#]*p
 pruefe "  Ratelimit für die Anmeldung bleibt" grep -q 'limit_req_zone' "$NGX"
 pruefe "  sagt, was bei Compose und ohne bevorzugten Node gilt" bash -c 'grep -q "Compose" "$1" && grep -q "ohne bevorzugten Node" "$1"' _ "$NGX"
 
-echo "== setup.sh: bevorzugter Node und Repliken"
-pruefe "--help nennt Node, Repliken und Port" bash -c 'h="$("$1" "$2" --help)"; for o in --preferred-node --replicas --preferred-replicas --preferred-port; do grep -q -- "$o" <<<"$h" || exit 1; done' _ "$B" "$H/deploy/swarm/setup.sh"
+echo "== setup.sh: bevorzugter Node und Replikas"
+pruefe "--help nennt Node, Replikas und Port" bash -c 'h="$("$1" "$2" --help)"; for o in --preferred-node --replicas --preferred-replicas --preferred-port; do grep -q -- "$o" <<<"$h" || exit 1; done' _ "$B" "$H/deploy/swarm/setup.sh"
 SN="$WORK/setup-node"; projekt "$SN"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
 cat > "$SN/deploy/swarm/update.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -1098,7 +1103,7 @@ printf 'update.sh %s\n' "$*" >> "$STUB_LOG"
 EOF
 chmod +x "$SN/deploy/swarm/update.sh"
 STUB_NODES="knoten-1 knoten-2" "$B" "$SN/deploy/swarm/setup.sh" "${EINGABE[@]}" --preferred-node knoten-2 --preferred-port 38095 --replicas 2 --preferred-replicas 3 > "$WORK/setup-node.out" 2>&1; rc=$?
-pruefe "setup.sh mit Node, Port und Repliken: Exit 0" gleich "$rc" 0
+pruefe "setup.sh mit Node, Port und Replikas: Exit 0" gleich "$rc" 0
 for kv in NEWSLETTER_BEVORZUGTER_NODE=knoten-2 NEWSLETTER_BEVORZUGT_PORT=38095 NEWSLETTER_REPLICAS=2 NEWSLETTER_BEVORZUGT_REPLICAS=3; do
   pruefe "  .env: $kv" wert_ist "$SN/.env" "${kv%%=*}" "${kv#*=}"
 done

@@ -97,13 +97,13 @@ ausrollen_fehlt() { # nach gescheitertem stack deploy: was gilt und was zu tun i
 
 # Dienste des Stacks, auf die gewartet wird: app, mit bevorzugtem Node auch app-bevorzugt (setzt node_einbinden).
 DIENSTE=(app)
-wait_ready() { # bis alle Repliken aller Dienste mit dem Ziel-Abbild laufen und gesund sind (Healthcheck prüft /ready)
+wait_ready() { # bis alle Replikas aller Dienste mit dem Ziel-Abbild laufen und gesund sind (Healthcheck prüft /ready)
   local d
   for d in "${DIENSTE[@]}"; do wait_dienst "$d"; done
 }
 wait_dienst() { # Dienstname ohne Stack-Präfix
   local dienst="${STACK}_$1"
-  [[ $DRY == 1 ]] && { trocken "warten, bis $dienst alle Repliken mit dem neuen Abbild bereit meldet"; return; }
+  [[ $DRY == 1 ]] && { trocken "warten, bis $dienst alle Replikas mit dem neuen Abbild bereit meldet"; return; }
   local soll state tasks n bereit
   for _ in $(seq 1 120); do
     state="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "$dienst" 2>/dev/null || true)"
@@ -116,7 +116,7 @@ wait_dienst() { # Dienstname ohne Stack-Präfix
     n="$(grep -c . <<<"$tasks" || true)"
     bereit="$(grep -c "^$IMAGE:$NEWSLETTER_IMAGE_TAG\(@[^|]*\)\{0,1\}|Running" <<<"$tasks" || true)"
     if [[ "$state" != updating && $soll -gt 0 && $n == "$soll" && $bereit == "$soll" ]]; then
-      echo "    bereit ($1): $bereit/$soll Repliken auf $NEWSLETTER_IMAGE_TAG"
+      echo "    bereit ($1): $bereit/$soll Replikas auf $NEWSLETTER_IMAGE_TAG"
       return 0
     fi
     sleep 5
@@ -348,7 +348,7 @@ migrieren() { # Einmal-Job mit dem Abbild aus NEWSLETTER_IMAGE_TAG
 
 if [[ $REDEPLOY == 1 ]]; then
   # Nach einer Änderung an .env (settings.sh): gleiches Abbild, neue Werte. Ohne Migration und Backup, denn das Schema
-  # bleibt gleich; Swarm ersetzt die Repliken rollierend (start-first) und rollt bei Fehlern zurück.
+  # bleibt gleich; Swarm ersetzt die Replikas rollierend (start-first) und rollt bei Fehlern zurück.
   [[ $ROLLBACK == 0 && -z "$TAG" ]] || fail "--redeploy nimmt weder --tag noch --rollback (Update: update.sh --tag)"
   CUR="${NEWSLETTER_IMAGE_TAG:-}"
   fest "$CUR" || fail "kein fester NEWSLETTER_IMAGE_TAG in $ENV_FILE: erst installieren (setup.sh bzw. update.sh --tag)"
@@ -380,7 +380,7 @@ if [[ $REDEPLOY == 1 ]]; then
     [[ -z "${alt_vorlage[i]}" || "$(docker service inspect --format "$vorlage" "${STACK}_${DIENSTE[i]}")" == "${alt_vorlage[i]}" ]] || geaendert=1
   done
   if [[ $geaendert == 1 ]]; then
-    step "Warten, bis alle Repliken mit den neuen Werten laufen"
+    step "Warten, bis alle Replikas mit den neuen Werten laufen"
     for i in "${!DIENSTE[@]}"; do
       d="${STACK}_${DIENSTE[i]}"
       [[ -n "${alt_vorlage[i]}" && "$(docker service inspect --format "$vorlage" "$d")" != "${alt_vorlage[i]}" ]] || continue
@@ -393,7 +393,7 @@ if [[ $REDEPLOY == 1 ]]; then
           sleep 5
         done
         [[ -z "$(comm -12 <(echo "${alt_tasks[i]}") <(docker service ps --filter desired-state=running -q "$d" | sort))" ]] ||
-          fail "$d: nach 10 Minuten laufen noch Repliken mit den alten Werten (docker service ps $d)"
+          fail "$d: nach 10 Minuten laufen noch Replikas mit den alten Werten (docker service ps $d)"
       fi
       # Auch bei neuem Platz: erst weiter, wenn Swarm das Update (samt Umzug nicht mehr erlaubter Instanzen) abgeschlossen hat.
       for _ in $(seq 1 120); do

@@ -575,7 +575,7 @@ Nie im Checkout ändern: `update.sh` verweigert das Update bei lokalen Änderung
 `server/<host>-<datum>` committen, pushen und als Pull Request gegen `main` öffnen; nach dem Merge kommt die
 Änderung über den Branch `deploy` zurück.
 
-### Repliken und bevorzugter Node
+### Replikas und bevorzugter Node
 
 ```sh
 docker node ls                                                            # Namen der Nodes (settings.sh bietet sie zur Auswahl an)

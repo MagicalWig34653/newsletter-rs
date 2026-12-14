@@ -127,18 +127,24 @@ nodes_liste() { # Namen der Nodes des Swarms, einer je Zeile; Rückgabe 1, wenn 
   [ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null)" = true ] || return 1
   docker node ls --format '{{.Hostname}}|{{.Status}}|{{.ManagerStatus}}' 2>/dev/null | cut -d'|' -f1 | grep . || return 1
 }
+node_status() { # NAME -> Status des Nodes laut docker node ls (Ready, Down, …); leer, wenn nicht lesbar
+  docker node ls --format '{{.Hostname}}|{{.Status}}' 2>/dev/null | awk -F'|' -v n="$1" '$1 == n { print $2; exit }'
+}
 node_proxy_hinweis() { # Satz für Dialoge und Hilfe: was der Proxy mit einem bevorzugten Node tun muss
   printf '%s' "Auf dem gewählten Node läuft ein eigener Dienst mit eigenem Port (Standard 38091); der allgemeine Dienst bleibt auf den übrigen Nodes als Ersatz. Im TLS-Proxy: bevorzugter Port zuerst, allgemeiner Port nur als Ersatz (backup), dazu das Ratelimit für die Anmeldung (deploy/proxy/nginx.conf.example). Der Swarm braucht dafür mindestens zwei Nodes."
 }
 node_waehlen() { # TITEL AKTUELL -> UI_OUT (Name oder leer = keiner); Rückgabe 1 = abgebrochen, 2 = Liste nicht lesbar (Eingabefeld nutzen)
-  local titel="$1" aktuell="${2:-}" n liste=() eintraege=() text
+  local titel="$1" aktuell="${2:-}" n st liste=() eintraege=() text
   ui_mode
   [ "$UI_MODE" = tui ] || return 2
   while IFS= read -r n; do liste+=("$n"); done < <(nodes_liste) || true
   [ "${#liste[@]}" -gt 0 ] || return 2
   eintraege=(keiner "Der Swarm verteilt frei (wie bisher)")
   for n in "${liste[@]}"; do
-    if [ "$n" = "$aktuell" ]; then eintraege+=("$n" "Node (gewählt)"); else eintraege+=("$n" "Node im Swarm"); fi
+    st="$(node_status "$n")"
+    if [ -n "$st" ] && [ "$st" != Ready ]; then text="Node nicht erreichbar (Status $st)"; [ "$n" != "$aktuell" ] || text="$text, gewählt"
+    elif [ "$n" = "$aktuell" ]; then text="Node (gewählt)"; else text="Node im Swarm"; fi
+    eintraege+=("$n" "$text")
   done
   text="Welcher Node soll die Anfragen bevorzugt bekommen?"$'\n\n'"$(node_proxy_hinweis)"
   ui_hoehe "$text" $((${#liste[@]} + 10))

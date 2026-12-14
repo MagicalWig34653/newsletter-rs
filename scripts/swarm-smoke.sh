@@ -155,7 +155,7 @@ for s in "${STACK}_db_password" "${STACK}_encryption_key" "${STACK}_website_key"
 done
 ! docker secret inspect "${STACK}_smtp_pass" >/dev/null 2>&1 || fehler "Secret smtp_pass angelegt (gibt es nicht mehr)"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "Backup-Befehl lief nicht genau einmal"
-[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Repliken bereit"
+[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Replikas bereit"
 grep -q "^$PUB/verwaltung/einrichten" "$TMP/setup.out" || fehler "kein Einrichtungslink für den ersten Verwalter"
 "${SETUP[@]}" >/dev/null 2>&1 && fehler "zweiter Lauf von setup.sh hat nicht abgebrochen"
 log "Stack läuft: $(docker service ls --filter name=${STACK}_ --format '{{.Name}} {{.Replicas}} {{.Image}}' | tr '\n' ';')"
@@ -210,7 +210,7 @@ cp "$P/.env" "$TMP/env-vorher"
 "$U" --redeploy --dry-run || fehler "Trockenlauf von --redeploy scheitert"
 cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf von --redeploy hat .env geändert"
 "$U" --redeploy --yes || fehler "--redeploy scheitert"
-[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Repliken nach --redeploy"
+[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Replikas nach --redeploy"
 docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
   grep -qx 'NEWSLETTER_MCP_IMPORT_DIR=/tmp' || fehler "neuer Wert nicht an die App ausgerollt"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "--redeploy hat gesichert (ohne Migration nicht nötig)"
@@ -318,7 +318,7 @@ done
 bereit || fehler "nach wiederholtem Ausrollen nicht bereit"
 log "5x DB-Änderung mit je zwei Ausrollen hintereinander: alle grün, App bereit"
 
-log "8. Zweiter Node: eigener Dienst und eigener Port, Ausfall mit Ersatz, Rückkehr, Repliken, Rückweg"
+log "8. Zweiter Node: eigener Dienst und eigener Port, Ausfall mit Ersatz, Rückkehr, Replikas, Rückweg"
 MANAGER=$DOCKER_HOST
 unset DOCKER_HOST
 docker run -d --privileged --name "$C-2" --hostname smoke-zwei -e DOCKER_TLS_CERTDIR= -p 127.0.0.1::2375 "$DIND_IMAGE" >/dev/null
@@ -341,7 +341,7 @@ warte_auf() { # Beschreibung Bedingung; bis zu 5 Minuten
   docker node ls; docker service ls
   fehler "$was nicht erreicht: app [$(laeuft_auf app | tr '\n' ' ')] app-bevorzugt [$(laeuft_auf app-bevorzugt 2>/dev/null | tr '\n' ' ')]"
 }
-# nur_auf DIENST NODE ANZAHL: genau ANZAHL Repliken des Dienstes, alle auf NODE
+# nur_auf DIENST NODE ANZAHL: genau ANZAHL Replikas des Dienstes, alle auf NODE
 nur_auf() { local l; l=$(laeuft_auf "$1"); [[ "$(grep -c . <<<"$l")" == "$3" && "$(sort -u <<<"$l")" == "$2" ]]; }
 keiner() { [[ -z "$(laeuft_auf "$1" 2>/dev/null)" ]]; }
 bereit_bevorzugt() { for _ in $(seq 1 60); do curl -fs --max-time 5 "$APP_BEVORZUGT/ready" >/dev/null && return 0; sleep 2; done; return 1; }
@@ -385,12 +385,12 @@ bereit_bevorzugt || fehler "bevorzugter Port nach der Rückkehr nicht bereit"
 bereit || fehler "allgemeiner Port nach der Rückkehr nicht bereit"
 
 # Anzahl einstellbar
-"$S2" --set NEWSLETTER_BEVORZUGT_REPLICAS=2 --set NEWSLETTER_REPLICAS=2 || fehler "settings.sh speichert die Repliken nicht"
-"$U2" --redeploy --yes || fehler "--redeploy mit je zwei Repliken scheitert"
+"$S2" --set NEWSLETTER_BEVORZUGT_REPLICAS=2 --set NEWSLETTER_REPLICAS=2 || fehler "settings.sh speichert die Replikas nicht"
+"$U2" --redeploy --yes || fehler "--redeploy mit je zwei Replikas scheitert"
 warte_auf "bevorzugter Dienst zweimal auf dem Node" nur_auf app-bevorzugt smoke-zwei 2
 warte_auf "allgemeiner Dienst zweimal auf dem anderen Node" nur_auf app "$EINS" 2
-bereit || fehler "mit je zwei Repliken nicht bereit"
-bereit_bevorzugt || fehler "bevorzugter Port mit zwei Repliken nicht bereit"
+bereit || fehler "mit je zwei Replikas nicht bereit"
+bereit_bevorzugt || fehler "bevorzugter Port mit zwei Replikas nicht bereit"
 
 # Rückweg: ohne Node verschwindet der bevorzugte Dienst, nichts bleibt zurück (kein Wächter, keine Kennzeichen)
 "$S2" --unset NEWSLETTER_BEVORZUGTER_NODE --unset NEWSLETTER_BEVORZUGT_REPLICAS --unset NEWSLETTER_REPLICAS ||

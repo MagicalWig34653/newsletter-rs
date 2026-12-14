@@ -2,7 +2,7 @@
 # Das Programm lauscht nur lokal: Compose auf 127.0.0.1:8080 (NEWSLETTER_PORT), Swarm auf dem Host-Port
 # NEWSLETTER_SWARM_PORT (Standard 38090; von außen per Firewall sperren). Die Adresse des Proxys gehört in
 # NEWSLETTER_TRUSTED_PROXIES, sonst gilt jede Anmeldung als vom Proxy kommend (Drosselung nach Leser-IP).
-# Bremse für Anmeldungen je Leser-IP. Das Programm drosselt selbst, zählt aber je Replik: Bei mehreren Repliken
+# Bremse für Anmeldungen je Leser-IP. Das Programm drosselt selbst, zählt aber je Replik: Bei mehreren Replikas
 # (Swarm, NEWSLETTER_REPLICAS) gilt nur die Grenze hier für die ganze Installation. Beim Wechsel auf den Ersatz (siehe
 # unten) beginnen die Zähler der Anmeldesperre im Programm neu; die Grenze hier bleibt.
 limit_req_zone $binary_remote_addr zone=newsletter_anmeldung:10m rate=10r/m;
