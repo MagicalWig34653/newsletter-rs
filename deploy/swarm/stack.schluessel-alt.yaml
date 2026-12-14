@@ -1,0 +1,12 @@
+# Zusatz zu stack.yaml, nur während eines Schlüsselwechsels: update.sh bindet ihn ein, solange das Secret
+# <STACK>_encryption_key_old existiert. Der nächste Start verschlüsselt die Geheimnisse in der Datenbank mit dem neuen
+# Schlüssel; danach Secret und Zusatz entfernen (Deploy-Anleitung, Abschnitt „Schlüssel wechseln“).
+services:
+  app:
+    environment:
+      NEWSLETTER_ENCRYPTION_KEY_OLD_FILE: /run/secrets/encryption_key_old
+    secrets:
+      - { source: encryption_key_old, target: encryption_key_old }
+
+secrets:
+  encryption_key_old: { external: true, name: "${STACK:-newsletter}_encryption_key_old" }

@@ -2,6 +2,10 @@
 # Das Programm lauscht nur lokal: Compose auf 127.0.0.1:8080 (NEWSLETTER_PORT), Swarm auf dem Host-Port
 # NEWSLETTER_SWARM_PORT (Standard 38090; von außen per Firewall sperren). Die Adresse des Proxys gehört in
 # NEWSLETTER_TRUSTED_PROXIES, sonst gilt jede Anmeldung als vom Proxy kommend (Drosselung nach Leser-IP).
+# Bremse für Anmeldungen je Leser-IP. Das Programm drosselt selbst, zählt aber je Replik: Bei mehreren Repliken
+# (Swarm, NEWSLETTER_REPLICAS) gilt nur die Grenze hier für die ganze Installation.
+limit_req_zone $binary_remote_addr zone=newsletter_anmeldung:10m rate=10r/m;
+
 server {
     listen 80;
     server_name newsletter.example.test;
@@ -19,6 +23,19 @@ server {
 
     # Fotos für Newsletter werden verkleinert, die Obergrenze der Übernahme liegt bei 15 MB.
     client_max_body_size 16m;
+
+    # Nur die Wege, die Mails auslösen oder eine Anmeldung prüfen. /api/website/anmelden fehlt absichtlich: dort
+    # kommen alle Leser vom Server der Website, also von einer Adresse.
+    location ~ ^/(api/(anmelden|abmeldelink)|verwaltung/api/(anmelden|link-anfordern|passkey/optionen)|oauth/(register|token|passkey/optionen))$ {
+        limit_req          zone=newsletter_anmeldung burst=10 nodelay;
+        limit_req_status   429;
+        proxy_pass         http://127.0.0.1:8080;   # Swarm: http://127.0.0.1:38090
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Forwarded-For   $remote_addr;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
 
     location / {
         proxy_pass         http://127.0.0.1:8080;   # Swarm: http://127.0.0.1:38090
