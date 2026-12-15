@@ -1008,3 +1008,11 @@ Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `tem
 - **Grund:** Beim Anschauen der Handy-Verknüpfung fehlte das Icon oben links; die Buchstaben-Kachel passte nicht zum Icon im
   Tab und auf dem Startbildschirm. Eine helle Fassung genügt: Die Kachel hat einen eigenen Rand und steht auf hellem wie
   dunklem Grund.
+
+## 2026-12-15 – Abgemeldet bleibt abgemeldet bis zur neuen Bestätigung (Karte A15787B6)
+
+- **Entscheidung:** Eine Neuanmeldung ändert Status und Abmelde-Zeitpunkt nicht; erst der Klick auf den
+  Bestätigungs-Link meldet wieder an. Sperrzeitraum je Adresse ist die bestehende Grenze (`notify_gap`: 15 Minuten,
+  höchstens 5 Mails in 24 Stunden); innerhalb davon geht keine weitere Bestätigungs-Mail raus. So seit Audit F2/F3
+  (3.12.), jetzt zusammen per E2E `sec_abgemeldet_bleibt_bis_zur_bestaetigung` abgesichert.
+- **Grund:** Wer nur die Adresse kennt, darf weder eine Abmeldung aufheben noch das Postfach fluten.

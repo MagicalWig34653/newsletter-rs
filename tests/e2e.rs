@@ -2046,6 +2046,51 @@ async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
     assert_eq!(app.contact(&email).await.status, "unsubscribed", "{out}");
 }
 
+/// Karte A15787B6: Wer sich abgemeldet hat, bleibt ohne Klick abgemeldet (samt Zeitstempel). Zwei
+/// Neuanmeldungen direkt nacheinander schicken genau eine Bestätigungs-Mail; erst deren Link meldet wieder an.
+#[tokio::test]
+async fn sec_abgemeldet_bleibt_bis_zur_bestaetigung() {
+    let app = start().await;
+    let email = unique("abgemeldet-neu");
+    let abmelden = app.kontakt(&email, "subscribed").await;
+    let r = app
+        .post_json("/api/abmelden", json!({"token": abmelden}))
+        .await;
+    assert_eq!(r.status(), 200);
+    let vorher = app.contact(&email).await;
+    assert!(vorher.unsubscribed_at.is_some());
+
+    for _ in 0..2 {
+        let r = app
+            .post_json(
+                "/api/anmelden",
+                json!({"email": email, "einwilligung": true}),
+            )
+            .await;
+        assert_eq!(r.status(), 200);
+    }
+    let mail = app.mail_id(&email, "Bitte bestätigen Sie").await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(app.mail_count(&email).await, 1, "genau eine Mail");
+    let nachher = app.contact(&email).await;
+    assert_eq!(nachher.status, "unsubscribed");
+    assert_eq!(nachher.unsubscribed_at, vorher.unsubscribed_at);
+
+    // Der Link der einen Mail gilt und meldet wieder an.
+    let text = app.mail_text(&mail).await;
+    let link = text
+        .split_whitespace()
+        .find(|w| w.contains("/bestaetigen"))
+        .expect("Bestätigungs-Link");
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(link)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    let c = app.contact(&email).await;
+    assert_eq!(c.status, "subscribed");
+    assert_eq!(c.unsubscribed_at, None);
+}
+
 /// F3 (Audit 03.12.): Keine Mailflut an eine fremde Adresse: je Empfänger eine Bestätigungs-Mail im
 /// Zeitfenster; die Drossel je IP zählt IPv6 je /64.
 #[tokio::test]
