@@ -4,6 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
+  import Codefeld from './Codefeld.svelte';
   import { onMount } from 'svelte';
   import { anfrage, nachfrage } from './api.svelte';
   import Feld from './Feld.svelte';
@@ -84,9 +85,7 @@
             <Input id="bestaetigen-passwort" type="password" class="h-11" autocomplete="current-password" bind:value={passwort} />
           </Feld>
           {#if wege.zweistufig}
-            <Feld id="bestaetigen-code" titel="Code aus der App oder Wiederherstellungscode">
-              <Input id="bestaetigen-code" class="h-11" autocomplete="one-time-code" spellcheck="false" maxlength={20} bind:value={code} />
-            </Feld>
+            <Codefeld id="bestaetigen-code" titel="Code aus der App" bind:wert={code} wiederherstellung />
           {/if}
           <Button type="submit" class="h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" disabled={laeuft}>Mit Passwort bestätigen</Button>
         </form>

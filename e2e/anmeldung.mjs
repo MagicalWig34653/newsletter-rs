@@ -51,6 +51,15 @@ async function bild(p, name) {
 const h1 = (p, text) => p.locator('h1').filter({ hasText: text }).first().waitFor();
 const knopf = (p, name) => p.getByRole('button', { name, exact: true });
 
+/** Codefeld im Stil der Fleet-Anmeldung: sechs Kästchen über dem echten Eingabefeld, `n` davon gefüllt. */
+async function kaesten(p, n) {
+  await p.locator('.code-box').nth(5).waitFor();
+  assert.equal(await p.locator('.code-box').count(), 6);
+  await p.waitForFunction((n) => document.querySelectorAll('.code-box.filled').length === n, n);
+}
+/** Schrittanzeige „1 Anmelden – 2 Bestätigen“ steht auf Schritt 2. */
+const schritt2 = (p) => p.locator('[aria-label="Anmeldung, Schritt 2 von 2"]').waitFor();
+
 /** Text der neuesten Mail an die Adresse, die auf das Muster passt. */
 async function mail(muster, seit) {
   for (let i = 0; i < 100; i++) {
@@ -121,15 +130,17 @@ let seit = Date.now() - 1000;
 await anmeldeformular(q, passwort);
 await h1(q, 'Neues Gerät bestätigen');
 await q.getByText(/Keine E-Mail\? Schauen Sie im Spam-Ordner nach/).waitFor();
+await schritt2(q);
+await kaesten(q, 0);
 await bild(q, '07-neues-geraet-code');
 const code = await mail(/Anmelde-Code: (\d{6})/, seit);
+// Wie bei Fleet: Nach der sechsten Ziffer wird der Code von selbst geprüft, ein Knopf ist nicht nötig.
 await q.getByLabel('Anmelde-Code').fill(code === '000000' ? '111111' : '000000');
-await knopf(q, 'Bestätigen').click();
 await q.getByText(/Der Code stimmt nicht/).waitFor();
+await kaesten(q, 0);
 await bild(q, '08-code-falsch');
-await q.getByLabel('Anmelde-Code').fill(code);
 await q.getByLabel('Dieses Gerät 90 Tage merken').check();
-await knopf(q, 'Bestätigen').click();
+await q.getByLabel('Anmelde-Code').fill(code);
 await h1(q, 'Übersicht');
 // Gemerkt: ohne Sitzung wieder anmelden, ganz ohne Code.
 await q.context().clearCookies({ name: 'nl_verwaltung' });
@@ -165,9 +176,10 @@ await o.getByLabel('Passwort', { exact: true }).fill(passwort);
 seit = Date.now() - 1000;
 await knopf(o, 'Anmelden und verbinden').click();
 await o.getByLabel('Code aus der E-Mail').waitFor();
+await kaesten(o, 0);
 await bild(o, '10-assistent-code');
 await o.getByLabel('Code aus der E-Mail').fill(await mail(/Anmelde-Code: (\d{6})/, seit));
-await knopf(o, 'Anmelden und verbinden').click();
+await kaesten(o, 6);
 await o.waitForURL(/\/callback\?.*code=/);
 assistent.close();
 
@@ -181,8 +193,10 @@ await knopf(q, 'Zweite Stufe einschalten').click();
 const dialog = q.getByRole('dialog');
 await dialog.getByRole('img', { name: 'QR-Code für die Authenticator-App' }).waitFor();
 const geheimnis = (await dialog.getByTestId('geheimnis').innerText()).replace(/\s/g, '');
+await kaesten(q, 0);
 await bild(q, '12-zweite-stufe-qr');
 await dialog.getByLabel('Code aus der App').fill(totp(geheimnis));
+await kaesten(q, 6);
 await knopf(dialog, 'Einschalten').click();
 const liste = dialog.getByRole('list', { name: 'Wiederherstellungscodes' });
 await liste.waitFor();
@@ -197,9 +211,10 @@ await bild(q, '14-konto-zweistufig');
 const r = await neueSeite();
 await anmeldeformular(r, passwort);
 await h1(r, 'Code aus der App');
+await schritt2(r);
+await kaesten(r, 0);
 await bild(r, '15-anmelden-zweite-stufe');
 await r.getByLabel('Code', { exact: true }).fill(totp(geheimnis, 1));
-await knopf(r, 'Bestätigen').click();
 await h1(r, 'Übersicht');
 
 // ---------------------------------------------------------------- Erneute Bestätigung mit Passwort und Code
@@ -214,7 +229,8 @@ const frage = r.getByRole('dialog').filter({ hasText: 'Bitte bestätigen Sie' })
 await frage.getByLabel('Passwort', { exact: true }).waitFor();
 await bild(r, '16-bestaetigen-mit-passwort');
 await frage.getByLabel('Passwort', { exact: true }).fill(passwort);
-await frage.getByLabel('Code aus der App oder Wiederherstellungscode').fill(codes[0]);
+await frage.getByRole('button', { name: 'Wiederherstellungscode verwenden' }).click();
+await frage.getByLabel('Wiederherstellungscode').fill(codes[0]);
 await knopf(frage, 'Mit Passwort bestätigen').click();
 await r.getByText('Passwort gespeichert.').waitFor();
 
@@ -238,12 +254,15 @@ await s.waitForFunction(() => document.querySelector('#neues-passwort').value.le
 const zweites = await s.getByLabel('Neues Passwort').inputValue();
 await bild(s, '19-vergessen-neues-passwort');
 // Ein falscher App-Code wird am Codefeld gemeldet, nicht am Passwort.
-await s.getByLabel('Code aus der App oder Wiederherstellungscode').fill('00000-00000');
+await kaesten(s, 0);
+await s.getByLabel('Code aus der App', { exact: true }).fill('000000');
+await kaesten(s, 6);
 await knopf(s, 'Passwort speichern').click();
 await s.locator('#einrichten-code-fehler').filter({ hasText: 'Der Code stimmt nicht.' }).waitFor();
 assert.equal(await s.locator('#neues-passwort').getAttribute('aria-invalid'), null);
 await bild(s, '22-vergessen-code-falsch');
-await s.getByLabel('Code aus der App oder Wiederherstellungscode').fill(codes[1]);
+await s.getByRole('button', { name: 'Wiederherstellungscode verwenden' }).click();
+await s.getByLabel('Wiederherstellungscode').fill(codes[1]);
 await knopf(s, 'Passwort speichern').click();
 await h1(s, 'Passwort gespeichert');
 // Die alte Sitzung ist beendet.

@@ -107,3 +107,37 @@ input[type="email"], input[type="password"], input:not([type]) {
 input:focus-visible { outline: 2px solid var(--fokus); outline-offset: 2px; }
 .haken { display: flex; align-items: center; gap: 8px; min-height: 32px; font-weight: 400; }
 .haken input { width: 18px; height: 18px; margin: 0; }
+
+/* Codeeingabe wie bei der Fleet-Anmeldung: sechs Kästchen über dem echten Eingabefeld (oauth/code.js).
+   Ohne Skript bleibt es ein gewöhnliches Eingabefeld. */
+.schritte { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; font-size: 13px; color: var(--leise); }
+.schritt { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.nummer { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--rand); border-radius: 50%; font-size: 11px; }
+.schritt.aktiv { color: var(--text); }
+.schritt.aktiv .nummer { border-color: var(--fokus); font-weight: 650; }
+.schritt.erledigt .nummer { color: var(--fokus); }
+.schritte .linie { width: 31px; height: 1px; background: var(--rand); }
+.code-boxes { display: none; }
+.code-area input { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--rand); border-radius: 8px; background: var(--karte); color: var(--text); font: inherit; }
+.js .code-area:not(.wh) { position: relative; border-radius: 8px; }
+.js .code-area:not(.wh) input { position: absolute; inset: 0; z-index: 2; height: 100%; padding: 0; border: 0; opacity: 0.015; background: transparent; color: transparent; caret-color: transparent; font-size: 24px; cursor: text; }
+.js .code-area:not(.wh) .code-boxes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 9px; pointer-events: none; }
+.code-box { height: 54px; display: grid; place-items: center; border: 1px solid var(--rand); border-radius: 8px; background: var(--karte); color: var(--text); font-size: 25px; font-variant-numeric: tabular-nums; box-shadow: 0 2px 3px rgb(0 0 0 / 0.06); transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s; }
+.code-box:nth-child(3) { margin-right: 3px; }
+.code-box:nth-child(4) { margin-left: 3px; }
+.code-box:empty::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--rand); }
+.code-box.filled { border-color: var(--fokus); background: color-mix(in oklab, var(--fokus) 9%, var(--karte)); }
+.code-area:focus-within { outline: 2px solid color-mix(in oklab, var(--fokus) 55%, transparent); outline-offset: 4px; }
+.wh.code-area:focus-within { outline: 0; }
+.code-area:focus-within .code-box.current { border-color: var(--fokus); box-shadow: 0 0 0 1px var(--fokus); }
+.code-area:focus-within .code-box.current:empty::before { width: 1px; height: 23px; border-radius: 0; background: var(--fokus); }
+.code-area.pruefend .code-box { animation: pruefen 0.8s ease-in-out infinite; }
+@keyframes pruefen { 50% { background: color-mix(in oklab, var(--fokus) 22%, var(--karte)); } }
+@media (max-width: 480px) { .js .code-area:not(.wh) .code-boxes { gap: 6px; } }
+@media (prefers-reduced-motion: reduce) { .code-box { animation: none !important; transition: none; } }
+.textlink.wechsel { width: auto; min-height: 32px; margin-top: 4px; font-size: 14px; }
+@media (prefers-color-scheme: dark) {
+  .code-box { border-color: #52525b; background: #18181b; box-shadow: none; }
+  .code-box:empty::before { background: #52525b; }
+  .code-box.filled { border-color: var(--fokus); background: color-mix(in oklab, var(--fokus) 14%, #18181b); }
+}

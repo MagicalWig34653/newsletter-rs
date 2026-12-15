@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { KeyRound, Mail, ShieldCheck } from '@lucide/svelte';
+  import { ArrowLeft, KeyRound, Mail, ShieldCheck } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { anfrage, app, href, uhrzeit, type Sitzung } from './api.svelte';
   import AuthRahmen from './AuthRahmen.svelte';
+  import Codefeld from './Codefeld.svelte';
+  import Schritte from './Schritte.svelte';
   import Feld from './Feld.svelte';
   import Meldung from './Meldung.svelte';
   import { passkeyFehler, passkeyHolen, passkeysMoeglich } from './passkey';
@@ -17,6 +19,7 @@
   // Der zweite Schritt nach dem Passwort: Code aus der E-Mail (neues Gerät) oder aus der Authenticator-App.
   let schritt = $state<{ art: 'code' | 'zweitfaktor'; vorgang: string } | null>(null);
   let code = $state('');
+  let codefeld = $state<{ fokus: () => void }>();
   let merken = $state(false);
   let fehler = $state<string | null>(null);
   let laeuft = $state(false);
@@ -73,8 +76,8 @@
     } else angemeldet(r.daten as unknown as Sitzung);
   }
 
-  async function mitCode(e: SubmitEvent) {
-    e.preventDefault();
+  async function mitCode(e?: SubmitEvent) {
+    e?.preventDefault();
     if (laeuft || !schritt) return;
     if (!code.trim()) {
       fehler = 'Bitte den Code eintragen.';
@@ -86,7 +89,12 @@
     laeuft = false;
     if (r.status === 200) angemeldet(r.daten);
     else if (gesperrt(r.daten, 'passwort')) schritt = null;
-    else fehler = r.fehler;
+    else {
+      // Wie bei Fleet: Kästchen leeren, Fehler melden, gleich neu eintippen lassen.
+      fehler = r.fehler;
+      code = '';
+      codefeld?.fokus();
+    }
   }
 
   async function anmelden() {
@@ -142,30 +150,27 @@
 <AuthRahmen>
   {#if schritt}
     <form onsubmit={mitCode} novalidate>
+      <Schritte />
       {#if schritt.art === 'code'}
         <span class="symbol" aria-hidden="true"><Mail size={22} /></span>
         <h1>Neues Gerät bestätigen</h1>
         <p class="einleitung">Dieses Gerät kennen wir noch nicht. Wir haben einen sechsstelligen Code an <strong class="wrap-anywhere">{email.trim()}</strong> geschickt. Er gilt 10 Minuten.</p>
-        <Feld id="anmelde-code" titel="Anmelde-Code" hinweis="Keine E-Mail? Schauen Sie im Spam-Ordner nach. Für einen neuen Code gehen Sie zurück zur Anmeldung und melden sich noch einmal an." {fehler}>
-          <Input id="anmelde-code" class="h-11 tracking-[0.3em]" inputmode="numeric" autocomplete="one-time-code" maxlength={12} bind:value={code} aria-describedby={fehler ? 'anmelde-code-hinweis anmelde-code-fehler' : 'anmelde-code-hinweis'} />
-        </Feld>
-        <label class="mt-4 flex cursor-pointer items-start gap-2.5 text-sm">
+        <label class="mb-5 flex cursor-pointer items-start gap-2.5 text-sm">
           <input type="checkbox" class="mt-0.5 size-4.5 shrink-0" style:accent-color="var(--akzent, #0054a3)" bind:checked={merken} />
-          <span>Dieses Gerät 90 Tage merken<span class="block text-xs text-muted-foreground">Nur an Ihrem eigenen Gerät. Dort fragen wir dann nicht mehr nach einem Code.</span></span>
+          <span>Dieses Gerät 90 Tage merken<span class="block text-xs text-muted-foreground">Nur an Ihrem eigenen Gerät. Dort fragen wir dann nicht mehr nach einem Code. Bitte vor dem Code ankreuzen, er wird von selbst geprüft.</span></span>
         </label>
+        <Codefeld bind:this={codefeld} id="anmelde-code" titel="Anmelde-Code" bind:wert={code} fertig={() => mitCode()} pruefend={laeuft} {fehler} hinweis="Keine E-Mail? Schauen Sie im Spam-Ordner nach. Für einen neuen Code gehen Sie zurück zur Anmeldung und melden sich noch einmal an." />
       {:else}
         <span class="symbol" aria-hidden="true"><ShieldCheck size={22} /></span>
         <h1>Code aus der App</h1>
         <p class="einleitung">Öffnen Sie Ihre Authenticator-App und geben Sie den sechsstelligen Code für die Newsletter-Verwaltung ein.</p>
-        <Feld id="anmelde-code" titel="Code" hinweis="App nicht zur Hand? Geben Sie hier einen Ihrer Wiederherstellungscodes ein." {fehler}>
-          <Input id="anmelde-code" class="h-11 tracking-widest" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength={20} bind:value={code} aria-describedby={fehler ? 'anmelde-code-hinweis anmelde-code-fehler' : 'anmelde-code-hinweis'} />
-        </Feld>
+        <Codefeld bind:this={codefeld} id="anmelde-code" titel="Code" bind:wert={code} fertig={() => mitCode()} pruefend={laeuft} {fehler} wiederherstellung hinweis="App nicht zur Hand? Nehmen Sie einen Ihrer Wiederherstellungscodes." />
       {/if}
       <div class="mt-5">
-        <Button type="submit" class="knopf knopf-marke" disabled={laeuft}>{laeuft ? 'Wird geprüft …' : 'Bestätigen'}</Button>
+        <Button type="submit" class="knopf knopf-marke" disabled={laeuft}>{laeuft ? 'Code wird geprüft …' : 'Bestätigen & anmelden'}</Button>
       </div>
       <p class="hinweis !mt-5">
-        <a class="underline underline-offset-4 hover:text-foreground" href={href('/')} onclick={zurueck}>Zurück zur Anmeldung</a>
+        <a class="inline-flex items-center gap-1.5 underline underline-offset-4 hover:text-foreground" href={href('/')} onclick={zurueck}><ArrowLeft size={14} aria-hidden="true" />Zurück zur Anmeldung</a>
       </p>
     </form>
   {:else if !verloren}

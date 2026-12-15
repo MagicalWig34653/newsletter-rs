@@ -979,3 +979,22 @@ Ersetzt „Anmeldung nur per Passkey“ (4.12.) und „kein Passwort, kein Authe
   hat, wird abgemeldet. Ein neues Passwort oder ein neuer Passkey per Link verwirft vorgemerkte Adresswechsel und
   ältere Links; beide trennen verbundene Assistenten. Ein Passwort bleibt beim neuen Passkey bestehen.
 
+
+## 2026-12-15 – Codeeingabe im Design der Fleet-Anmeldung (Karte CE6D8F74, Rückgabe von Lino)
+
+Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `templates/ui/login.html` und `static/ui/auth.css|js` in thermoctl-fleet.
+
+- **Entscheidung:** Jede Codeeingabe der Anmeldung (Code aus der E-Mail bei neuem Gerät, Code aus der App beim Anmelden, beim
+  Einschalten der zweiten Stufe, bei der erneuten Bestätigung und beim neuen Passwort per Link, dazu die Assistenten-Anmeldeseite)
+  ist ein echtes Eingabefeld unter sechs Kästchen (`Codefeld.svelte`, auf der Assistentenseite `/oauth/code.js`). Auf den
+  Anmeldeseiten steht darüber die Schrittanzeige „✓ Anmelden – 2 Bestätigen“, daneben das Symbol und der Rückweg mit Pfeil.
+- **Nach der sechsten Ziffer wird der Code von selbst geprüft** (wo kein weiteres Feld mehr fehlt: Anmeldung, Assistentenseite).
+  Ein Knopf bleibt als Ausweg. Beim Einschalten der zweiten Stufe und im Formular „Neues Passwort“ gibt es keine Selbstprüfung,
+  weil dort der Knopf eine zweite Handlung (Einschalten, Passwort speichern) auslöst.
+- **„Dieses Gerät 90 Tage merken“ steht jetzt vor dem Code,** damit der Haken schon gesetzt ist, wenn die Selbstprüfung abschickt.
+  Er bleibt standardmäßig aus.
+- **Wiederherstellungscodes** (Buchstaben und Ziffern) haben ein eigenes Feld hinter „Wiederherstellungscode verwenden“; die
+  Kästchen nehmen nur Ziffern. So bleibt der Weg ohne App erhalten, ohne die Kästchen zu verbiegen.
+- **Überschriften bleiben** („Neues Gerät bestätigen“, „Code aus der App“) statt Fleets „Noch ein sicherer Schritt.“: Sie sagen,
+  was gefragt wird. Fleet-Farben (Grün) werden nicht übernommen; Akzent ist die Farbe des Kunden, hell und dunkel.
+- **Kein zweiter Weg:** Das alte einzeilige Feld (`Input` mit `tracking-widest`) ist überall ersetzt, nicht daneben geblieben.

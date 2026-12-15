@@ -13,10 +13,9 @@
   // „Mein Konto“: Passwort, zweite Stufe und gemerkte Geräte.
   import { Monitor, Smartphone } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, datum } from '../api.svelte';
-  import Feld from '../Feld.svelte';
+  import Codefeld from '../Codefeld.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import NeuesPasswort from '../NeuesPasswort.svelte';
@@ -264,9 +263,7 @@
           Scannen geht nicht? <a class="underline underline-offset-4" href={einrichten.uri}>In der App öffnen</a> oder diesen Schlüssel eingeben:
           <span class="mt-1 block font-mono text-sm break-all text-foreground" data-testid="geheimnis">{gruppiert}</span>
         </p>
-        <Feld id="stufe-code" titel="Code aus der App" hinweis="Die sechs Ziffern, die die App jetzt anzeigt." fehler={codeFehler}>
-          <Input id="stufe-code" inputmode="numeric" autocomplete="one-time-code" maxlength={8} bind:value={code} aria-describedby={codeFehler ? 'stufe-code-hinweis stufe-code-fehler' : 'stufe-code-hinweis'} />
-        </Feld>
+        <Codefeld id="stufe-code" titel="Code aus der App" bind:wert={code} fehler={codeFehler} hinweis="Die sechs Ziffern, die die App jetzt anzeigt." />
         <Dialog.Footer>
           <Button type="button" variant="outline" onclick={() => (einrichten = null)}>Abbrechen</Button>
           <Button type="submit" disabled={laeuft || !code.trim()}>Einschalten</Button>

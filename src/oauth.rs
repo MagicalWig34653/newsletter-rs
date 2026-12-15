@@ -566,7 +566,7 @@ async fn formular(
         None => anmelde_formular(&verborgen),
     };
     let skript = if zweiter_schritt.is_some() {
-        ""
+        "<script src=\"/oauth/code.js\"></script>"
     } else {
         "<script src=\"/oauth/passkey.js\"></script>"
     };
@@ -614,11 +614,16 @@ fn anmelde_formular(verborgen: &str) -> String {
 }
 
 fn code_formular(verborgen: &str, vorgang: &str, app: bool) -> String {
-    let (hinweis, feld, merken) = if app {
+    let schritte = "<div class=\"schritte\" role=\"group\" aria-label=\"Anmeldung, Schritt 2 von 2\">\
+         <span class=\"schritt erledigt\"><span class=\"nummer\">✓</span>Anmelden</span><span class=\"linie\"></span>\
+         <span class=\"schritt aktiv\" aria-current=\"step\"><span class=\"nummer\">2</span>Bestätigen</span></div>";
+    let (hinweis, feld, merken, hilfe, wechsel) = if app {
         (
-            "Bitte den Code aus Ihrer Authenticator-App eingeben (oder einen Wiederherstellungscode).",
+            "Bitte den Code aus Ihrer Authenticator-App eingeben.",
             "Code aus der App",
             "",
+            "Nach der sechsten Ziffer wird der Code automatisch geprüft. Einfügen ist auch möglich.",
+            "<button type=\"button\" class=\"textlink wechsel\" id=\"code-wechsel\" hidden>Wiederherstellungscode verwenden</button>",
         )
     } else {
         (
@@ -626,19 +631,27 @@ fn code_formular(verborgen: &str, vorgang: &str, app: bool) -> String {
             "Code aus der E-Mail",
             "<label class=\"haken\"><input type=\"checkbox\" name=\"merken\" value=\"1\"> \
              Dieses Gerät 90 Tage merken</label>\
-             <p class=\"hinweis\">Nur an Ihrem eigenen Gerät.</p>\
-             <p class=\"hinweis\">Keine E-Mail? Schauen Sie im Spam-Ordner nach. Für einen neuen Code gehen Sie \
-             zurück zur Anmeldung und melden sich noch einmal an.</p>",
+             <p class=\"hinweis\">Nur an Ihrem eigenen Gerät. Bitte vor dem Code ankreuzen, er wird von selbst geprüft.</p>",
+            "Nach der sechsten Ziffer wird der Code automatisch geprüft. Keine E-Mail? Schauen Sie im Spam-Ordner \
+             nach. Für einen neuen Code gehen Sie zurück zur Anmeldung und melden sich noch einmal an.",
+            "",
         )
     };
     format!(
-        "<p>{hinweis}</p>\
+        "{schritte}<p>{hinweis}</p>\
          <form method=\"post\" action=\"/oauth/authorize\">{verborgen}\
          <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
          <input type=\"hidden\" name=\"vorgang\" value=\"{vorgang}\">\
-         <label for=\"code\">{feld}</label>\
-         <input id=\"code\" name=\"code\" autocomplete=\"one-time-code\" required>{merken}\
-         <button type=\"submit\" class=\"primaer\">Anmelden und verbinden</button>\
+         {merken}\
+         <label for=\"code\" id=\"code-titel\">{feld}</label>\
+         <div class=\"code-area\" id=\"code-area\">\
+         <input id=\"code\" name=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" spellcheck=\"false\" \
+         aria-describedby=\"code-hilfe\" required>\
+         <div class=\"code-boxes\" aria-hidden=\"true\"><span class=\"code-box\"></span><span class=\"code-box\"></span>\
+         <span class=\"code-box\"></span><span class=\"code-box\"></span><span class=\"code-box\"></span>\
+         <span class=\"code-box\"></span></div></div>\
+         <p class=\"hinweis\" id=\"code-hilfe\" role=\"status\" aria-live=\"polite\">{hilfe}</p>{wechsel}\
+         <button type=\"submit\" class=\"primaer\" id=\"code-senden\">Anmelden und verbinden</button>\
          </form>\
          <form method=\"get\" action=\"/oauth/authorize\">{verborgen}\
          <button type=\"submit\" class=\"textlink\">Zurück zur Anmeldung</button>\
@@ -819,6 +832,44 @@ k.disabled=false;
 }});
 })();
 "#;
+
+/// Die sechs Kästchen der Codeeingabe (Vorbild: auth.js der Fleet-Anmeldung): Das echte Feld bleibt, die Kästchen
+/// spiegeln nur seinen Inhalt; nach der sechsten Ziffer geht das Formular von selbst ab.
+const CODE_JS: &str = r#"(function(){
+var a=document.getElementById('code-area'),c=document.getElementById('code'),f=c&&c.form;
+if(!a||!f)return;
+document.documentElement.classList.add('js');
+var b=a.querySelectorAll('.code-box'),w=document.getElementById('code-wechsel'),t=document.getElementById('code-titel'),h=document.getElementById('code-hilfe');
+var s=document.getElementById('code-senden'),an=false,tm=null,hilfe=h.textContent,titel=t.textContent,text=s.textContent;
+function sync(){for(var i=0;i<b.length;i++){var d=c.value[i]||'';b[i].textContent=d;b[i].classList.toggle('filled',i<c.value.length);
+var k=c.selectionStart===null?c.value.length:c.selectionStart;b[i].classList.toggle('current',i===Math.min(k,5));}}
+function ziffern(){return !a.classList.contains('wh')}
+c.addEventListener('input',function(){
+if(ziffern())c.value=c.value.replace(/\D/g,'').slice(0,6);
+sync();clearTimeout(tm);
+if(ziffern()&&c.value.length===6&&!an)tm=setTimeout(function(){if(c.value.length===6&&!an){an=true;a.classList.add('pruefend');c.readOnly=true;h.textContent='Code wird geprüft …';s.textContent='Code wird geprüft …';f.requestSubmit(s)}},220);
+});
+['focus','click','keyup','select'].forEach(function(n){c.addEventListener(n,sync)});
+if(w){w.hidden=false;w.addEventListener('click',function(){
+var wh=a.classList.toggle('wh');c.value='';c.inputMode=wh?'text':'numeric';
+c.setAttribute('autocapitalize',wh?'characters':'none');
+t.textContent=wh?'Wiederherstellungscode':titel;h.textContent=wh?'Einer der Codes, die Sie beim Einschalten der zweiten Stufe notiert haben. Jeder gilt nur einmal.':hilfe;
+w.textContent=wh?'Lieber den Code aus der App eingeben':'Wiederherstellungscode verwenden';sync();c.focus();});}
+window.addEventListener('pageshow',function(e){if(e.persisted){an=false;c.readOnly=false;a.classList.remove('pruefend');c.value='';s.textContent=text;h.textContent=hilfe;sync()}});
+sync();
+})();
+"#;
+
+pub(crate) async fn code_js() -> Response {
+    let mut r = CODE_JS.into_response();
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/javascript; charset=utf-8"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    r
+}
 
 pub(crate) async fn passkey_js() -> Response {
     let mut r = PASSKEY_JS.into_response();

@@ -1,11 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { KeyRound, RectangleEllipsis } from '@lucide/svelte';
-  import { Input } from '$lib/components/ui/input';
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, href, type Sitzung } from './api.svelte';
   import AuthRahmen from './AuthRahmen.svelte';
-  import Feld from './Feld.svelte';
+  import Codefeld from './Codefeld.svelte';
   import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
   import NeuesPasswort from './NeuesPasswort.svelte';
@@ -107,9 +106,7 @@
 
 {#snippet codefeld()}
   {#if person.zweistufig}
-    <Feld id="einrichten-code" titel="Code aus der App oder Wiederherstellungscode" hinweis="Ihre zweite Stufe bleibt eingeschaltet. Ein Link per E-Mail ersetzt sie nicht." fehler={codeFehler}>
-      <Input id="einrichten-code" class="h-11" autocomplete="one-time-code" spellcheck="false" maxlength={20} bind:value={code} oninput={() => (codeFehler = null)} aria-invalid={codeFehler ? true : undefined} aria-describedby={codeFehler ? 'einrichten-code-hinweis einrichten-code-fehler' : 'einrichten-code-hinweis'} />
-    </Feld>
+    <Codefeld id="einrichten-code" titel="Code aus der App" bind:wert={code} fehler={codeFehler} wiederherstellung hinweis="Ihre zweite Stufe bleibt eingeschaltet. Ein Link per E-Mail ersetzt sie nicht." />
   {/if}
 {/snippet}
 
