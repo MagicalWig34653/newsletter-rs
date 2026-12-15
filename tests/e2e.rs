@@ -4953,9 +4953,14 @@ async fn rueckfrage_dann_ja(app: &App, w: &Verwalter, pfad: &str, body: Value, a
         vorher,
         "{pfad}: Mail vor der Bestätigung"
     );
-    let ((s1, a), (s2, b)) =
-        tokio::join!(app.v_post(w, pfad, body.clone()), app.v_post(w, pfad, body));
+    let ((s1, a), (s2, b)) = tokio::join!(
+        app.v_post(w, pfad, body.clone()),
+        app.v_post(w, pfad, body.clone())
+    );
     assert_eq!((s1, s2), (200, 200), "{pfad}: {a} {b}");
+    // Der zweite Klick kann auch erst gelesen werden, wenn der erste schon fertig ist: ebenfalls kein Fehler.
+    let (s3, c) = app.v_post(w, pfad, body).await;
+    assert_eq!(s3, 200, "{pfad} nachträglich: {c}");
     for _ in 0..60 {
         if app.mail_anzahl(an).await > vorher {
             break;

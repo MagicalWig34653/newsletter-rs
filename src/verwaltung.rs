@@ -2092,7 +2092,19 @@ async fn empfaenger_adresse(
             format!("{id}:{email}"),
             bestaetigung_frage(&ms, &email, &b)
         )),
-        None => None,
+        None => {
+            // Zweiter Klick, nachdem der erste die nie bestätigte Adresse schon ersetzt hat: kein Fehler.
+            if let Some(r) = a.mail_klicks.doppelt(
+                &h,
+                s.benutzer.id,
+                s.mandant,
+                "empfaenger-adresse",
+                &format!("{id}:{email}"),
+            ) {
+                return r;
+            }
+            None
+        }
     };
     let token = match a
         .o
@@ -2844,7 +2856,16 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Err(e) => return failure("Benutzer lesen", e),
     };
     let klick = match fall {
-        benutzer::Einladung::Abgelehnt => None,
+        benutzer::Einladung::Abgelehnt => {
+            // Zweiter Klick, nachdem der erste die Person schon angelegt hat: kein Fehler.
+            if let Some(r) =
+                a.mail_klicks
+                    .doppelt(&h, s.benutzer.id, s.mandant, "einladen", &adresse)
+            {
+                return r;
+            }
+            None
+        }
         benutzer::Einladung::Verbinden => Some(mail_frage!(
             a,
             s,

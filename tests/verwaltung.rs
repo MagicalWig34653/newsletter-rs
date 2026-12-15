@@ -2319,6 +2319,22 @@ async fn einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail() {
     assert_eq!(n, 1, "{l}");
 }
 
+/// Der zweite „Ja“-Klick kann auch erst gelesen werden, wenn der erste schon fertig ist. Dann sieht er den neuen
+/// Stand und darf trotzdem keinen Fehler melden.
+#[tokio::test]
+async fn einladen_zweiter_klick_nach_dem_ersten_ist_kein_fehler() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let body = json!({"email": "neu@example.test", "name": "Neu", "gruppen": ["Adresspflege"]});
+    for _ in 0..2 {
+        let r = e
+            .post(Some(&w), "/verwaltung/api/benutzer", body.clone())
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    }
+    assert_eq!(e.sent().await.len(), 1);
+}
+
 #[tokio::test]
 async fn link_schicken_fragt_erst_zurueck() {
     let e = env().await;
@@ -2433,6 +2449,21 @@ async fn empfaenger_adresse_aendern_fragt_erst_zurueck() {
     let gesendet = e.sent().await;
     assert_eq!(gesendet.len(), 1, "{gesendet:?}");
     assert_eq!(gesendet[0].to, "neu@example.test");
+}
+
+#[tokio::test]
+async fn empfaenger_adresse_ersetzen_zweiter_klick_nach_dem_ersten_ist_kein_fehler() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    // Nie bestätigt: Die erste Anfrage ersetzt die Adresse sofort, die zweite findet sie schon vor.
+    let id = e.kontakt("tipp@example.test").await;
+    let uri = format!("/verwaltung/api/empfaenger/{id}/adresse");
+    let body = json!({"email": "richtig@example.test"});
+    for _ in 0..2 {
+        let r = e.post(Some(&w), &uri, body.clone()).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    }
+    assert_eq!(e.sent().await.len(), 1);
 }
 
 #[tokio::test]
