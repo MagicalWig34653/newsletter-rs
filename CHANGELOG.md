@@ -16,6 +16,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Klick öffnet den Bericht. Nach der Freigabe landet man dort. Die Vorschau steht ab 1280 px rechts neben dem Text und
   bleibt beim Scrollen sichtbar; auf dem Handy wechselt ein Umschalter oben zwischen Schreiben und Vorschau. Alte
   Links `/versaende/<id>` führen weiter zum richtigen Bereich.
+- Verwaltung: Das Newsletter-Icon steht oben links überall: in der Seitenleiste statt der Buchstaben-Kachel und auf dem
+  Handy auch in der Kopfleiste (vorher dort ausgeblendet).
 - Newsletter-Icon: Die Verwaltung und die Anmeldeseiten des Assistenten zeigen im Browser-Tab einen offenen Umschlag mit
   Brief (bei 16 px eine vereinfachte Fassung, ab 32 px die große). Auf dem Handy-Startbildschirm erscheint er als Kachel mit
   Rand, dazu gibt es ein Web-Manifest (192 und 512 px, auch als „maskable“); Kopfzeile und Anmeldeseite der Verwaltung

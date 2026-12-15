@@ -998,3 +998,12 @@ Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `tem
 - **Überschriften bleiben** („Neues Gerät bestätigen“, „Code aus der App“) statt Fleets „Noch ein sicherer Schritt.“: Sie sagen,
   was gefragt wird. Fleet-Farben (Grün) werden nicht übernommen; Akzent ist die Farbe des Kunden, hell und dunkel.
 - **Kein zweiter Weg:** Das alte einzeilige Feld (`Input` mit `tracking-widest`) ist überall ersetzt, nicht daneben geblieben.
+
+## 2026-12-14 – Icon oben links überall (Nacharbeit zu Karte 385C011C)
+
+- **Entscheidung:** Die Seitenleiste zeigt oben links das Newsletter-Icon (`/verwaltung/icon/kachel.svg`) statt der
+  Buchstaben-Kachel; der Kundenname daneben bleibt. In der Kopfleiste steht das Icon auch auf dem Handy (vorher erst ab
+  `sm`).
+- **Grund:** Beim Anschauen der Handy-Verknüpfung fehlte das Icon oben links; die Buchstaben-Kachel passte nicht zum Icon im
+  Tab und auf dem Startbildschirm. Eine helle Fassung genügt: Die Kachel hat einen eigenen Rand und steht auf hellem wie
+  dunklem Grund.
