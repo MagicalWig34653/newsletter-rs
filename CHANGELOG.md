@@ -6,6 +6,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Anmelden geht auch mit E-Mail-Adresse und Passwort; der Passkey bleibt gleichwertig. Auf einem neuen Gerät kommt
+  dabei ein Code per E-Mail, das Gerät lässt sich 90 Tage merken. Freiwillig: zweite Stufe mit Authenticator-App und
+  Wiederherstellungscodes (Pflicht für ein Passwort mit Rechten über alle Kunden). „Passwort vergessen“ per Link,
+  Geräteliste unter „Mein Konto“, Mail bei jeder Anmeldung von einem neuen Gerät. Notweg am Server:
+  `newsletter benutzer link` und `zweistufig-aus`. Neue Datenbank-Migration `0025`; vor dem Update wie gewohnt sichern.
 - Verwaltung: „Entwürfe“ und „Versände“ sind getrennte Bereiche. Unter Entwürfe schreibt, testet und gibt man frei
   (dort allein „Neuer Entwurf“); unter Versände steht nur Freigegebenes mit Empfängern, zugestellt und gescheitert, ein
   Klick öffnet den Bericht. Nach der Freigabe landet man dort. Die Vorschau steht ab 1280 px rechts neben dem Text und

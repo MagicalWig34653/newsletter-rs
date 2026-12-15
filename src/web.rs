@@ -233,6 +233,7 @@ pub fn router(o: Options) -> Router {
             get(crate::oauth::authorize_get).post(crate::oauth::authorize_post),
         )
         .route("/oauth/passkey.js", get(crate::oauth::passkey_js))
+        .route("/oauth/code.js", get(crate::oauth::code_js))
         .route("/oauth/stil.css", get(crate::oauth::stil_css))
         .route(
             "/oauth/passkey/optionen",

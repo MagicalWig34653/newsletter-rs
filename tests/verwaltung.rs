@@ -867,7 +867,7 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
         m.iter()
             .filter(|m| m.to == "pflege@example.test")
             .any(|m| m.body.contains("/verwaltung/einrichten?token=")
-                && m.subject.contains("Neuer Passkey"))
+                && m.subject.contains("Neuer Zugangslink"))
     );
 
     let r = e
@@ -2338,7 +2338,7 @@ async fn link_schicken_fragt_erst_zurueck() {
     let m = mail_frage(&e, &w, &uri, json!({})).await;
     assert_eq!(m["an"], "pflege@example.test");
     assert!(
-        m["betreff"].as_str().unwrap().contains("Neuer Passkey"),
+        m["betreff"].as_str().unwrap().contains("Neuer Zugangslink"),
         "{m}"
     );
     assert_eq!(m["gueltig"], "48 Stunden");

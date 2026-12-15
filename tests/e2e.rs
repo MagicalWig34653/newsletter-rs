@@ -8,6 +8,9 @@ use serde_json::{Value, json};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+#[path = "e2e_teile/anmeldung.rs"]
+mod anmeldung;
+
 /// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
 struct Proc(Child);
 
@@ -2578,7 +2581,10 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
         html.contains("E2E-Client") && html.contains("Mit Passkey anmelden"),
         "{html}"
     );
-    assert!(!html.contains("type=\"password\""), "{html}");
+    assert!(
+        html.contains("type=\"password\""),
+        "Passwort neben dem Passkey: {html}"
+    );
     // Wie /oauth/passkey.js: Optionen holen, das Gerät unterschreibt, das Formular geht ab.
     let o: Value = app
         .http

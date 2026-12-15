@@ -65,6 +65,17 @@ VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --e
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$VERWALTER_LINK \
   DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB:-browser} node "$ROOT/e2e/verwaltung.mjs" ||
   { cat "$TMP/app.log"; exit 1; }
+echo "Browser-E2E der Anmeldung mit Passwort …"
+kill "$APP_PID" 2>/dev/null || true
+wait "$APP_PID" 2>/dev/null || true
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ANMELDUNG:-browser_anmeldung}"
+app_start "$ROOT/target/debug/newsletter" "$TMP/anmeldung.log" NEWSLETTER_MCP_HTTP=an
+# Die erste Person vom Server hat Rechte über alle Kunden; die zweite ist eine normale Mitarbeiterin.
+app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef >/dev/null
+EINLADUNG=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API EINLADUNG=$EINLADUNG \
+  DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_ANMELDUNG:-browser_anmeldung} node "$ROOT/e2e/anmeldung.mjs" ||
+  { cat "$TMP/anmeldung.log"; exit 1; }
 fi
 
 echo "Browser-E2E zu Entwürfen und Versänden …"

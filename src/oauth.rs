@@ -511,11 +511,13 @@ fn scope_text(s: &str) -> &'static str {
     }
 }
 
+/// `zweiter_schritt`: (Kennung der Anmeldung, Code aus der App statt aus der Mail).
 async fn formular(
     a: &App,
     an: &Anfrage,
     p: &HashMap<String, String>,
     fehler: Option<&str>,
+    zweiter_schritt: Option<(&str, bool)>,
 ) -> String {
     let absender = a.absender_name(crate::mailserver::MANDANT).await;
     let ziel = url::Url::parse(&an.redirect_uri)
@@ -559,6 +561,15 @@ async fn formular(
             )
         })
         .unwrap_or_default();
+    let anmeldung = match zweiter_schritt {
+        Some((vorgang, app)) => code_formular(&verborgen, vorgang, app),
+        None => anmelde_formular(&verborgen),
+    };
+    let skript = if zweiter_schritt.is_some() {
+        "<script src=\"/oauth/code.js\"></script>"
+    } else {
+        "<script src=\"/oauth/passkey.js\"></script>"
+    };
     rahmen(
         "Assistent verbinden",
         &format!(
@@ -567,24 +578,85 @@ async fn formular(
              <p>Erlaubt wird nur, was Ihre Benutzergruppe darf:</p><ul>{rechte}</ul>\
              <p class=\"hinweis\">Den Namen der Anwendung hat sie selbst angegeben. Verbinden Sie nur, wenn \
              Sie das gerade selbst angestoßen haben.</p>{fehler}\
-             <div class=\"fehler\" role=\"alert\" id=\"passkey-meldung\" hidden>{WARNUNG}<span></span></div>\
-             <form method=\"post\" action=\"/oauth/authorize\" id=\"passkey-form\">{verborgen}\
-             <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
-             <input type=\"hidden\" name=\"passkey\" value=\"\">\
-             <button type=\"button\" id=\"passkey-knopf\" class=\"primaer\">{SCHLUESSEL}\
-             Mit Passkey anmelden und verbinden</button>\
-             <noscript><p>Für die Anmeldung mit Passkey braucht diese Seite JavaScript.</p></noscript>\
-             </form>\
+             {anmeldung}\
              <form method=\"post\" action=\"/oauth/authorize\">{verborgen}\
              <button type=\"submit\" name=\"entscheidung\" value=\"ablehnen\" class=\"zweitrangig\">\
              Ablehnen</button>\
              </form>\
-             <script src=\"/oauth/passkey.js\"></script>",
+             {skript}",
             name = crate::hilfe::html_escape(&an.client.name),
             absender = crate::hilfe::html_escape(&absender),
-            SCHLUESSEL = SCHLUESSEL,
-            WARNUNG = WARNUNG,
         ),
+    )
+}
+
+/// E-Mail und Passwort, darunter der Passkey: Reihenfolge und Gewicht wie auf der Anmeldeseite der Verwaltung.
+fn anmelde_formular(verborgen: &str) -> String {
+    format!(
+        "<div class=\"fehler\" role=\"alert\" id=\"passkey-meldung\" hidden>{WARNUNG}<span></span></div>\
+         <form method=\"post\" action=\"/oauth/authorize\">{verborgen}\
+         <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
+         <label for=\"email\">E-Mail-Adresse</label>\
+         <input id=\"email\" type=\"email\" name=\"email\" autocomplete=\"username\" required>\
+         <label for=\"passwort\">Passwort</label>\
+         <input id=\"passwort\" type=\"password\" name=\"passwort\" autocomplete=\"current-password\" required>\
+         <button type=\"submit\" class=\"primaer\">Anmelden und verbinden</button>\
+         </form>\
+         <p class=\"oder\">Lieber ohne Passwort?</p>\
+         <form method=\"post\" action=\"/oauth/authorize\" id=\"passkey-form\">{verborgen}\
+         <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
+         <input type=\"hidden\" name=\"passkey\" value=\"\">\
+         <button type=\"button\" id=\"passkey-knopf\" class=\"zweitrangig\">{SCHLUESSEL}\
+         Mit Passkey anmelden und verbinden</button>\
+         <noscript><p>Für die Anmeldung mit Passkey braucht diese Seite JavaScript.</p></noscript>\
+         </form>"
+    )
+}
+
+fn code_formular(verborgen: &str, vorgang: &str, app: bool) -> String {
+    let schritte = "<div class=\"schritte\" role=\"group\" aria-label=\"Anmeldung, Schritt 2 von 2\">\
+         <span class=\"schritt erledigt\"><span class=\"nummer\">✓</span>Anmelden</span><span class=\"linie\"></span>\
+         <span class=\"schritt aktiv\" aria-current=\"step\"><span class=\"nummer\">2</span>Bestätigen</span></div>";
+    let auto = if app { " data-auto=\"1\"" } else { "" };
+    let (hinweis, feld, merken, hilfe, wechsel) = if app {
+        (
+            "Bitte den Code aus Ihrer Authenticator-App eingeben.",
+            "Code aus der App",
+            "",
+            "Nach der sechsten Ziffer wird der Code automatisch geprüft. Einfügen ist auch möglich.",
+            "<button type=\"button\" class=\"textlink wechsel\" id=\"code-wechsel\" hidden>Wiederherstellungscode verwenden</button>",
+        )
+    } else {
+        (
+            "Wir haben Ihnen einen sechsstelligen Code per E-Mail geschickt. Er gilt 10 Minuten.",
+            "Code aus der E-Mail",
+            "<label class=\"haken\"><input type=\"checkbox\" name=\"merken\" value=\"1\"> \
+             Dieses Gerät 90 Tage merken</label>\
+             <p class=\"hinweis\">Nur an Ihrem eigenen Gerät.</p>",
+            "Keine E-Mail? Schauen Sie im Spam-Ordner \
+             nach. Für einen neuen Code gehen Sie zurück zur Anmeldung und melden sich noch einmal an.",
+            "",
+        )
+    };
+    format!(
+        "{schritte}<p>{hinweis}</p>\
+         <form method=\"post\" action=\"/oauth/authorize\">{verborgen}\
+         <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
+         <input type=\"hidden\" name=\"vorgang\" value=\"{vorgang}\">\
+         <label for=\"code\" id=\"code-titel\">{feld}</label>\
+         <div class=\"code-area\" id=\"code-area\"{auto}>\
+         <input id=\"code\" name=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" spellcheck=\"false\" \
+         aria-describedby=\"code-hilfe\" required>\
+         <div class=\"code-boxes\" aria-hidden=\"true\"><span class=\"code-box\"></span><span class=\"code-box\"></span>\
+         <span class=\"code-box\"></span><span class=\"code-box\"></span><span class=\"code-box\"></span>\
+         <span class=\"code-box\"></span></div></div>\
+         <p class=\"hinweis\" id=\"code-hilfe\" role=\"status\" aria-live=\"polite\">{hilfe}</p>{wechsel}{merken}\
+         <button type=\"submit\" class=\"primaer\" id=\"code-senden\">Anmelden und verbinden</button>\
+         </form>\
+         <form method=\"get\" action=\"/oauth/authorize\">{verborgen}\
+         <button type=\"submit\" class=\"textlink\">Zurück zur Anmeldung</button>\
+         </form>",
+        vorgang = crate::hilfe::html_escape(vorgang),
     )
 }
 
@@ -596,7 +668,7 @@ pub(crate) async fn authorize_get(
         return nicht_da();
     }
     match pruefe_anfrage(&a, &p).await {
-        Ok(an) => formular_antwort(StatusCode::OK, formular(&a, &an, &p, None).await, &an),
+        Ok(an) => formular_antwort(StatusCode::OK, formular(&a, &an, &p, None, None).await, &an),
         Err(f) => fehler_zurueck(f, &a.adressen.issuer),
     }
 }
@@ -608,19 +680,101 @@ fn db(e: crate::store::StoreError) -> sqlx::Error {
     }
 }
 
-/// Benutzer aus Konzept 2.3 (`crate::benutzer`): aktiv, Passkey stimmt; liefert die ID. Dieselbe Prüfung
-/// samt Sperre wie die Anmeldung der Verwaltung; der Grund einer Ablehnung geht nur ins Log.
-async fn anmelden(a: &App, ip: &str, passkey: &str) -> Result<Option<u64>, sqlx::Error> {
-    let Some(rp) = a.o.passkey.as_ref() else {
-        return Ok(None);
+enum Angemeldet {
+    /// Person und gegebenenfalls das Cookie für das gemerkte Gerät.
+    Ja(u64, Option<HeaderValue>),
+    /// Formular noch einmal: Status, Fehlertext, zweiter Schritt (Kennung, Code aus der App).
+    Noch(StatusCode, Option<&'static str>, Option<(String, bool)>),
+}
+
+const NICHT_GEKLAPPT: &str = "Die Anmeldung hat nicht geklappt. Bitte noch einmal versuchen.";
+
+/// Dieselbe Prüfung samt Sperre wie die Anmeldung der Verwaltung: Passkey, oder E-Mail und Passwort mit
+/// dem Code aus Mail oder App. Der Grund einer Ablehnung geht nur ins Log.
+async fn anmeldung_im_formular(
+    a: &App,
+    ip: &str,
+    h: &HeaderMap,
+    p: &HashMap<String, String>,
+) -> Result<Angemeldet, sqlx::Error> {
+    use crate::verwaltung::{Anmeldefehler, zugang};
+    let get = |k: &str| p.get(k).map(String::as_str).unwrap_or_default();
+    let abgelehnt = |e: Anmeldefehler, falsch: &'static str, schritt| match e {
+        Anmeldefehler::Store(e) => Err(db(e)),
+        Anmeldefehler::Gesperrt { .. } => Ok(Angemeldet::Noch(
+            StatusCode::TOO_MANY_REQUESTS,
+            Some("Zu viele Versuche. Die Anmeldung ist vorübergehend gesperrt."),
+            None,
+        )),
+        Anmeldefehler::NurZweiteStufe => Ok(Angemeldet::Noch(
+            StatusCode::FORBIDDEN,
+            Some(zugang::NUR_ZWEITE_STUFE),
+            None,
+        )),
+        Anmeldefehler::KeinCode => Ok(Angemeldet::Noch(
+            StatusCode::SERVICE_UNAVAILABLE,
+            Some(zugang::KEIN_CODE),
+            None,
+        )),
+        Anmeldefehler::ZuVieleCodes => Ok(Angemeldet::Noch(
+            StatusCode::TOO_MANY_REQUESTS,
+            Some(zugang::ZU_VIELE_CODES),
+            None,
+        )),
+        Anmeldefehler::Abgelehnt => Ok(Angemeldet::Noch(
+            StatusCode::UNAUTHORIZED,
+            Some(falsch),
+            schritt,
+        )),
     };
-    let Ok(cred) = serde_json::from_str::<Value>(passkey) else {
-        return Ok(None);
+    if !get("vorgang").is_empty() {
+        let vorgang = get("vorgang");
+        return match zugang::code_anmelden(a, ip, vorgang, get("code")).await {
+            Ok((uid, app)) => {
+                let cookie =
+                    zugang::geraet_nach_anmeldung(a, h, uid, app, !get("merken").is_empty())
+                        .await
+                        .map_err(db)?;
+                Ok(Angemeldet::Ja(uid, cookie))
+            }
+            Err(e) => {
+                let offen = crate::anmeldung::vorgang(&a.o.store, vorgang, (a.o.clock)())
+                    .await
+                    .map_err(db)?
+                    .map(|(_, _, hash)| (vorgang.to_string(), hash.is_none()));
+                abgelehnt(e, zugang::CODE_FALSCH, offen)
+            }
+        };
+    }
+    if !get("email").is_empty() {
+        let geraete = zugang::geraete_tokens(h);
+        return match zugang::passwort_anmelden(a, ip, get("email"), get("passwort"), &geraete).await
+        {
+            Ok(zugang::Schritt::Fertig(uid)) => Ok(Angemeldet::Ja(uid, None)),
+            Ok(zugang::Schritt::Code(v)) => {
+                Ok(Angemeldet::Noch(StatusCode::OK, None, Some((v, false))))
+            }
+            Ok(zugang::Schritt::ZweiteStufe(v)) => {
+                Ok(Angemeldet::Noch(StatusCode::OK, None, Some((v, true))))
+            }
+            Err(e) => abgelehnt(e, zugang::FALSCH, None),
+        };
+    }
+    let nein = Ok(Angemeldet::Noch(
+        StatusCode::UNAUTHORIZED,
+        Some(NICHT_GEKLAPPT),
+        None,
+    ));
+    let Some(rp) = a.o.passkey.as_ref() else {
+        return nein;
+    };
+    let Ok(cred) = serde_json::from_str::<Value>(get("passkey")) else {
+        return nein;
     };
     match crate::verwaltung::passkey_anmelden(a, rp, ip, &cred).await {
-        Ok(uid) => Ok(Some(uid)),
-        Err(crate::verwaltung::Anmeldefehler::Store(e)) => Err(db(e)),
-        Err(_) => Ok(None),
+        Ok(uid) => Ok(Angemeldet::Ja(uid, None)),
+        Err(Anmeldefehler::Store(e)) => Err(db(e)),
+        Err(_) => nein,
     }
 }
 
@@ -678,6 +832,44 @@ k.disabled=false;
 }});
 })();
 "#;
+
+/// Die sechs Kästchen der Codeeingabe (Vorbild: auth.js der Fleet-Anmeldung): Das echte Feld bleibt, die Kästchen
+/// spiegeln nur seinen Inhalt; nach der sechsten Ziffer geht das Formular von selbst ab.
+const CODE_JS: &str = r#"(function(){
+var a=document.getElementById('code-area'),c=document.getElementById('code'),f=c&&c.form;
+if(!a||!f)return;
+document.documentElement.classList.add('js');
+var b=a.querySelectorAll('.code-box'),w=document.getElementById('code-wechsel'),t=document.getElementById('code-titel'),h=document.getElementById('code-hilfe');
+var s=document.getElementById('code-senden'),an=false,tm=null,hilfe=h.textContent,titel=t.textContent,text=s.textContent;
+function sync(){for(var i=0;i<b.length;i++){var d=c.value[i]||'';b[i].textContent=d;b[i].classList.toggle('filled',i<c.value.length);
+var k=c.selectionStart===null?c.value.length:c.selectionStart;b[i].classList.toggle('current',i===Math.min(k,5));}}
+function ziffern(){return !a.classList.contains('wh')}
+c.addEventListener('input',function(){
+if(ziffern())c.value=c.value.replace(/\D/g,'').slice(0,6);
+sync();clearTimeout(tm);
+if(a.dataset.auto&&ziffern()&&c.value.length===6&&!an)tm=setTimeout(function(){if(c.value.length===6&&!an){an=true;a.classList.add('pruefend');c.readOnly=true;h.textContent='Code wird geprüft …';s.textContent='Code wird geprüft …';f.requestSubmit(s)}},220);
+});
+['focus','click','keyup','select'].forEach(function(n){c.addEventListener(n,sync)});
+if(w){w.hidden=false;w.addEventListener('click',function(){
+var wh=a.classList.toggle('wh');c.value='';c.inputMode=wh?'text':'numeric';
+c.setAttribute('autocapitalize',wh?'characters':'none');
+t.textContent=wh?'Wiederherstellungscode':titel;h.textContent=wh?'Einer der Codes, die Sie beim Einschalten der zweiten Stufe notiert haben. Jeder gilt nur einmal.':hilfe;
+w.textContent=wh?'Lieber den Code aus der App eingeben':'Wiederherstellungscode verwenden';sync();c.focus();});}
+window.addEventListener('pageshow',function(e){if(e.persisted){an=false;c.readOnly=false;a.classList.remove('pruefend');c.value='';s.textContent=text;h.textContent=hilfe;sync()}});
+sync();
+})();
+"#;
+
+pub(crate) async fn code_js() -> Response {
+    let mut r = CODE_JS.into_response();
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/javascript; charset=utf-8"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    r
+}
 
 pub(crate) async fn passkey_js() -> Response {
     let mut r = PASSKEY_JS.into_response();
@@ -808,20 +1000,24 @@ pub(crate) async fn authorize_post(
                 &an,
                 &p,
                 Some("Zu viele Versuche. Bitte eine Minute warten."),
+                None,
             )
             .await,
             &an,
         );
     }
-    let get = |k: &str| p.get(k).map(String::as_str).unwrap_or_default();
     let store = &a.o.store;
+    let uid = match anmeldung_im_formular(&a, &ip, &headers, &p).await {
+        Ok(Angemeldet::Ja(uid, cookie)) => (uid, cookie),
+        Ok(Angemeldet::Noch(status, text, schritt)) => {
+            let schritt = schritt.as_ref().map(|(v, app)| (v.as_str(), *app));
+            let f = formular(&a, &an, &p, text, schritt).await;
+            return formular_antwort(status, f, &an);
+        }
+        Err(e) => return fehler_zurueck(AnfrageFehler::Db(e), issuer),
+    };
+    let (uid, geraet) = uid;
     let res = async {
-        let Some(uid) = anmelden(&a, &ip, get("passkey")).await? else {
-            return Ok(Err((
-                StatusCode::UNAUTHORIZED,
-                "Die Anmeldung hat nicht geklappt. Bitte noch einmal versuchen.",
-            )));
-        };
         let scopes = gewaehrt(&an.scopes, &rechte(store, uid).await?);
         if scopes.is_empty() {
             return Ok(Err((
@@ -863,10 +1059,14 @@ pub(crate) async fn authorize_post(
         Ok(Ok(code)) => {
             let mut q = vec![("code", code.as_str())];
             q.extend(zurueck);
-            weiter(&zurueck_url(&an.redirect_uri, &q))
+            let mut r = weiter(&zurueck_url(&an.redirect_uri, &q));
+            if let Some(c) = geraet {
+                r.headers_mut().append(header::SET_COOKIE, c);
+            }
+            r
         }
         Ok(Err((status, text))) => {
-            formular_antwort(status, formular(&a, &an, &p, Some(text)).await, &an)
+            formular_antwort(status, formular(&a, &an, &p, Some(text), None).await, &an)
         }
         Err(e) => fehler_zurueck(AnfrageFehler::Db(e), issuer),
     }

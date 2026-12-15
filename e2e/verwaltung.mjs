@@ -144,7 +144,10 @@ async function passkeyEinrichten(p, l) {
   await p.getByRole('heading', { name: /^Willkommen, .+\.$/ }).waitFor();
   await p.getByText(/Sie wurden zur Newsletter-Verwaltung von .+ eingeladen\./).waitFor();
   await p.getByText(/Der Link gilt noch \d+ (Minuten|Stunden)\./).waitFor();
-  assert.equal(await p.locator('input').count(), 0, 'Einrichten ohne Eingabefelder');
+  // Wer ein Passwort nehmen darf, wählt zuerst; die erste Person (Rechte über alle Kunden) sieht nur den Passkey.
+  const wahl = p.getByRole('button', { name: /^Passkey\s*Ihr/ });
+  if (await wahl.count()) await wahl.click();
+  assert.equal(await p.locator('input').count(), 0, 'Passkey einrichten ohne Eingabefelder');
   await p.getByRole('button', { name: 'Passkey einrichten' }).click();
   await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
   await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
@@ -153,7 +156,6 @@ async function passkeyEinrichten(p, l) {
 async function anmelden(p) {
   await p.goto(`${BASE}/verwaltung`);
   await p.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
-  assert.equal(await p.locator('input[type=password]').count(), 0, 'kein Passwortfeld');
   await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 }
 
@@ -241,8 +243,8 @@ await p.setViewportSize({ width: 390, height: 844 });
 assert.equal(await p.getByText('Ihre Newsletter.').isVisible(), false, 'Bildseite auf dem Handy sichtbar');
 assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), 'Anmeldeseite läuft quer');
 await p.setViewportSize(vorher);
-// „Kein Passkey zur Hand?“: Der Knopf ist sofort bedienbar, ohne Adresse sagt die Seite, was fehlt.
-await p.getByText('Kein Passkey zur Hand?').waitFor();
+// „Passwort vergessen? Link per E-Mail anfordern“: Der Knopf ist sofort bedienbar, ohne Adresse sagt die Seite, was fehlt.
+await p.getByText('Lieber ohne Passwort?').waitFor();
 await p.getByRole('button', { name: 'Link per E-Mail anfordern' }).click();
 await p.getByRole('button', { name: 'Link anfordern' }).click();
 await p.getByText('Bitte Ihre E-Mail-Adresse eintragen.').waitFor();
@@ -302,7 +304,7 @@ await passkeyListe.getByText('Büro-PC').waitFor();
 // Wie Entwurf 28: Profil, Passkeys, angemeldete Geräte (die Rechte folgen danach), „Passkey hinzufügen“ groß unter der Liste.
 const kontoBreit = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });
-assert.deepEqual(await p.locator('section[aria-labelledby] h2').allTextContents(), ['Profil', 'Passkeys', 'Angemeldete Geräte', 'Rechte']);
+assert.deepEqual(await p.locator('section[aria-labelledby] h2').allTextContents(), ['Profil', 'Passkeys', 'Passwort', 'Zweite Stufe (freiwillig)', 'Gemerkte Geräte', 'Angemeldete Geräte', 'Rechte']);
 const hinzufuegen = await p.getByRole('button', { name: 'Passkey hinzufügen' }).boundingBox();
 const listenFeld = await passkeyListe.boundingBox();
 assert.ok(hinzufuegen.y > listenFeld.y + listenFeld.height && hinzufuegen.width > 250, `Passkey hinzufügen: ${JSON.stringify({ hinzufuegen, listenFeld })}`);
@@ -974,7 +976,7 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await p.getByRole('button', { name: 'Rita Rückfrage einen neuen Einrichtungslink schicken' }).click();
   await rueckfrage.waitFor();
   const linkText = await rueckfrage.innerText();
-  assert.ok(linkText.includes(`Jetzt geht eine E-Mail an ${rita} raus`) && linkText.includes('Neuer Passkey'), linkText);
+  assert.ok(linkText.includes(`Jetzt geht eine E-Mail an ${rita} raus`) && linkText.includes('Neuer Zugangslink'), linkText);
   await rueckfrage.getByRole('button', { name: 'Zurück' }).click();
   await warteRuhig();
   assert.equal(await anzahl(rita), 1, 'nach „Zurück“ keine zweite Mail');
@@ -1583,7 +1585,7 @@ const q = new URLSearchParams({
 });
 await oauth.goto(`${BASE}/oauth/authorize?${q}`);
 await oauth.getByText('Browser-Assistent').first().waitFor();
-assert.equal(await oauth.locator('input[type=password]').count(), 0, 'kein Passwortfeld');
+await oauth.getByLabel('Passwort', { exact: true }).waitFor(); // neben dem Passkey (e2e/anmeldung.mjs)
 const verlauf = [];
 oauth.on('console', (m) => verlauf.push(`Konsole: ${m.text()}`));
 oauth.on('requestfailed', (r) => verlauf.push(`fehlgeschlagen: ${r.url()} ${r.failure()?.errorText}`));
@@ -1673,7 +1675,7 @@ for (let versuch = 1; versuch <= 5; versuch++) {
   assert.equal(antwort.status(), versuch < 5 ? 401 : 429, `Versuch ${versuch}`);
   if (versuch < 5) await fremd.getByRole('alert').filter({ hasText: FEHLGESCHLAGEN }).waitFor();
 }
-await fremd.getByText(/Zu viele Versuche\. Die Anmeldung von diesem Gerät ist bis \d\d:\d\d Uhr gesperrt\./).waitFor();
+await fremd.getByText(/Zu viele Versuche\. Die Anmeldung über diesen Internetanschluss ist bis \d\d:\d\d Uhr gesperrt/).waitFor();
 assert.ok(await fremd.getByRole('button', { name: /Mit Passkey anmelden \(gesperrt bis \d\d:\d\d Uhr\)/ }).isDisabled());
 await fremd.getByText('Der Link funktioniert auch während der Sperre.', { exact: false }).waitFor();
 await fremd.getByRole('button', { name: 'Link per E-Mail anfordern' }).click();

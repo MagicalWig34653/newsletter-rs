@@ -633,3 +633,43 @@ async fn gesperrte_person_ist_trotz_langer_sitzung_sofort_draussen() {
         "Sperren beendet die Sitzung sofort, auch nach Stunden"
     );
 }
+
+/// Ein neuer Passkey über den Link ist eine Wiederherstellung: verbundene Assistenten und ältere Links fallen weg.
+#[tokio::test]
+async fn neuer_passkey_per_link_trennt_assistenten_und_alte_links() {
+    let st = testdb::fresh().await;
+    let rp = rp();
+    let (id, mut g) =
+        testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
+    sqlx::query("INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES ('c', 'c', '[]', NOW(3))")
+        .execute(st.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO oauth_tokens (token_hash, kind, family_id, client_id, user_id, resource, scope, created_at, expires_at) \
+         VALUES (?, 'refresh', ?, 'c', ?, 'r', 's', NOW(3), NOW(3) + INTERVAL 1 DAY)",
+    )
+    .bind("a".repeat(64))
+    .bind("f".repeat(43))
+    .bind(id)
+    .execute(st.pool())
+    .await
+    .unwrap();
+    let link = || async {
+        benutzer::link_anfordern(&st, "chef@example.test", "10.0.0.1", t0())
+            .await
+            .unwrap()
+            .expect("Link")
+            .1
+    };
+    let alt = link().await;
+    let neu = link().await;
+    testgeraet::einrichten(&st, &rp, &mut g, &neu, t0()).await;
+    let offen: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM oauth_tokens WHERE revoked_at IS NULL")
+            .fetch_one(st.pool())
+            .await
+            .unwrap();
+    assert_eq!(offen, 0, "Assistent getrennt");
+    assert!(benutzer::link_pruefen(&st, &alt, t0()).await.is_err());
+}

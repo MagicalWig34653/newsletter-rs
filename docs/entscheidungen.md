@@ -951,6 +951,55 @@ Löst die Lösung mit Vorliebe und Wächter aus PR 55 ab (der Eintrag zum Teil �
   90 %), nicht mehr dieselbe Datei wie das normale 512-px-Icon. Grund: Das Motiv reichte 41,1 % der Bildkante vom Mittelpunkt, die
   Sicherzone für Formmasken (Kreis) liegt bei 40 %; jetzt etwa 37 %. Der Test `maskable_icon_liegt_in_der_sicherzone` misst das.
 
+## 2026-12-14 – Anmeldung auch mit Passwort, zweite Stufe freiwillig, neue Geräte per Mail-Code (Karte CE6D8F74)
+
+Ersetzt „Anmeldung nur per Passkey“ (4.12.) und „kein Passwort, kein Authenticator-Code“ (Login-Punkt 1 vom 10.12.).
+
+- **Entscheidung (Lino, 14.12.):** Passwort neben dem Passkey, 2FA freiwillig. **Grund:** Praxismitarbeiter kommen
+  mit Passkeys noch nicht zurecht und sollen nicht an 2FA hängen bleiben.
+- **Vertraute Geräte statt vertrauter IP-Adressen.** Praxisanschlüsse wechseln ihre Adresse oft, und jeder im
+  Praxis-WLAN gälte als vertraut. Ein gemerktes Gerät ist ein Zufallswert im Cookie (in der Datenbank nur der
+  Hash), 90 Tage fest, unter „Mein Konto“ entfernbar.
+- **Zweite Stufe wird bei jeder Passwort-Anmeldung gefragt,** auch auf bekannten Geräten; dort bleibt nur die
+  Hinweis-Mail aus. Die Hinweis-Mail gibt es nur bei Passwort-Anmeldungen, nicht beim Passkey.
+- **Rechte über alle Kunden:** Passwort nur zusammen mit der zweiten Stufe, sonst Passkey.
+- **Ein Link per Mail ersetzt die zweite Stufe nicht;** ist sie aktiv, verlangt auch der Link ihren Code. Ein neues
+  Passwort über den Link beendet Sitzungen und Assistenten-Anmeldungen und vergisst alle Geräte.
+- **Sperre:** Fehlversuche beim Passwort zählen je eingegebener Adresse (auch ohne Konto, damit nichts verrät, ob
+  es eines gibt) und je Absender-Adresse; Die Zählung je eingegebener Adresse trifft Passkey und Link
+  nicht; die Sperre der Absender-Adresse (gemeinsamer Internetanschluss) trifft auch den Passkey und beim Link mit
+  zweiter Stufe die Prüfung des App-Codes. Codes zählen auf das Konto.
+- **Häufige Passwörter:** kleine lokale Wortliste samt Namen und Kundennamen, kein externer Dienst.
+- **Geheimnis der Authenticator-App** liegt verschlüsselt (`NEWSLETTER_ENCRYPTION_KEY`), Wiederherstellungscodes
+  nur als Hash. Der Code per Mail wird sofort verschickt, nicht über die Warteschlange: Nur so kann die Seite sagen,
+  dass der Mailserver gestört ist.
+- **Notweg ohne Mailserver:** `newsletter benutzer link` und `zweistufig-aus` am Server.
+- **Nachtrag Security-Review:** Laufende Prüfungen zählen für die Sperre mit (gleichzeitige Anfragen kämen sonst
+  vorbei). Wer beim Sperren der letzten Betreiberperson deren Rechte erbt und nur ein Passwort ohne zweite Stufe
+  hat, wird abgemeldet. Ein neues Passwort oder ein neuer Passkey per Link verwirft vorgemerkte Adresswechsel und
+  ältere Links; beide trennen verbundene Assistenten. Ein Passwort bleibt beim neuen Passkey bestehen.
+
+
+## 2026-12-15 – Codeeingabe im Design der Fleet-Anmeldung (Karte CE6D8F74, Rückgabe von Lino)
+
+Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `templates/ui/login.html` und `static/ui/auth.css|js` in thermoctl-fleet.
+
+- **Entscheidung:** Jede Codeeingabe der Anmeldung (Code aus der E-Mail bei neuem Gerät, Code aus der App beim Anmelden, beim
+  Einschalten der zweiten Stufe, bei der erneuten Bestätigung und beim neuen Passwort per Link, dazu die Assistenten-Anmeldeseite)
+  ist ein echtes Eingabefeld unter sechs Kästchen (`Codefeld.svelte`, auf der Assistentenseite `/oauth/code.js`). Auf den
+  Anmeldeseiten steht darüber die Schrittanzeige „✓ Anmelden – 2 Bestätigen“, daneben das Symbol und der Rückweg mit Pfeil.
+- **Selbstprüfung nur beim App-Code** (Anmeldung, Assistentenseite): Nach der sechsten Ziffer geht er von selbst ab, ein Knopf
+  bleibt als Ausweg. Der **Mail-Code** wird nicht von selbst geprüft; „Dieses Gerät 90 Tage merken“ steht unter dem Code und der
+  Knopf schickt ab. Grund: Wer zuerst den Code eintippte, war sonst schon angemeldet, ohne den Haken zu sehen. Auch beim Einschalten
+  der zweiten Stufe und im Formular „Neues Passwort“ gibt es keine Selbstprüfung, weil dort der Knopf eine zweite Handlung auslöst.
+- **Knopf und Rückweg wie Fleet:** Primärknopf mit Text links und Pfeil rechts, Rückweg linksbündig ohne Unterstreichung (Anmeldeseite;
+  die Assistentenseite behält ihre Kartenknöpfe).
+- **Wiederherstellungscodes** (Buchstaben und Ziffern) haben ein eigenes Feld hinter „Wiederherstellungscode verwenden“; die
+  Kästchen nehmen nur Ziffern. So bleibt der Weg ohne App erhalten, ohne die Kästchen zu verbiegen.
+- **Überschriften bleiben** („Neues Gerät bestätigen“, „Code aus der App“) statt Fleets „Noch ein sicherer Schritt.“: Sie sagen,
+  was gefragt wird. Fleet-Farben (Grün) werden nicht übernommen; Akzent ist die Farbe des Kunden, hell und dunkel.
+- **Kein zweiter Weg:** Das alte einzeilige Feld (`Input` mit `tracking-widest`) ist überall ersetzt, nicht daneben geblieben.
+
 ## 2026-12-14 – Icon oben links überall (Nacharbeit zu Karte 385C011C)
 
 - **Entscheidung:** Die Seitenleiste zeigt oben links das Newsletter-Icon (`/verwaltung/icon/kachel.svg`) statt der

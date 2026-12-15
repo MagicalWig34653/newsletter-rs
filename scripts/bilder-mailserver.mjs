@@ -39,6 +39,9 @@ async function einrichten(url) {
   const s = await ctx.newPage();
   await authenticator(s);
   await s.goto(url);
+  // Wer ein Passwort nehmen darf, wählt zuerst den Weg.
+  await s.getByRole('button', { name: /^Passkey/ }).first().waitFor();
+  if (await s.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await s.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
   await s.getByRole('button', { name: 'Passkey einrichten' }).click();
   await s.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
   return ctx;

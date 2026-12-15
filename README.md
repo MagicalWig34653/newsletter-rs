@@ -393,8 +393,19 @@ eigentliche Versand läuft wie immer im Hintergrund des Hauptprogramms.
 **Anbindung im Betrieb:** Connector-URL `https://<öffentliche Adresse>/mcp` in Claude oder Todolino eintragen
 und anmelden; Schritte und Schnellprobe in der [Deploy-Anleitung, Schritt 6](docs/deploy-anleitung.md#6-assistent-anbinden).
 Benutzer legt `newsletter benutzer anlegen --email … --name …` an; die Person richtet über den ausgegebenen
-Link (60 Minuten, einmal) ihren Passkey ein. Die Anmeldung auf der Seite „Assistent verbinden“ geht nur per
-Passkey, ein Passwort gibt es nicht.
+Link (60 Minuten, einmal) ein Passwort oder einen Passkey ein. Auf der Seite „Assistent verbinden“ geht beides.
+
+### Anmeldung: Passwort oder Passkey
+
+- **Passwort:** mindestens 12 Zeichen, keine Sonderzeichen-Pflicht, häufige und naheliegende Passwörter werden
+  abgewiesen (lokale Liste), gespeichert als Argon2id. Auf einem unbekannten Gerät kommt zusätzlich ein
+  sechsstelliger Code per E-Mail (10 Minuten, fünf Versuche); das Gerät lässt sich 90 Tage merken.
+- **Zweite Stufe (freiwillig):** Authenticator-App mit 10 Wiederherstellungscodes; sie ersetzt den Code per Mail.
+  Personen mit Rechten über alle Kunden dürfen ein Passwort nur mit zweiter Stufe nutzen.
+- **Passkey:** wie bisher, gleichwertig.
+- **Mailserver gestört:** Passkey und zweite Stufe gehen weiter. Sonst am Server:
+  `newsletter benutzer link --email <adresse>` gibt einen Anmelde-Link aus,
+  `newsletter benutzer zweistufig-aus --email <adresse>` schaltet die zweite Stufe ab.
 
 Für den Import über den Assistenten ein Verzeichnis des Servers schreibgeschützt in den App-Container
 einhängen (z. B. `- /srv/newsletter/import:/import:ro` unter `volumes:`) und `NEWSLETTER_MCP_IMPORT_DIR=/import`

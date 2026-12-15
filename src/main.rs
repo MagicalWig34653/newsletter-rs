@@ -366,12 +366,18 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
 const BENUTZER_HILFE: &str = "Aufruf:
   newsletter benutzer anlegen --email ADRESSE --name NAME [--gruppe GRUPPE …]
       Legt einen Zugang an (Standard-Gruppe: Verwaltung) und gibt einen einmaligen Einrichtungslink aus,
-      über den die Person ihren Passkey registriert (60 Minuten gültig). Für den ersten Verwalter.";
+      über den die Person Passkey oder Passwort einrichtet (60 Minuten gültig). Für den ersten Verwalter.
+  newsletter benutzer link --email ADRESSE
+      Notweg, wenn kein Mail-Code ankommt oder kein Gerät zur Hand ist: neuer Einrichtungslink (60 Minuten).
+  newsletter benutzer zweistufig-aus --email ADRESSE
+      Schaltet die zweite Stufe aus (Handy und Wiederherstellungscodes verloren) und beendet alle Anmeldungen.";
 
-/// Unterkommando `benutzer`: ersten Verwalter auf dem Server anlegen (kein Passwort, nur Passkey).
+/// Unterkommando `benutzer`: ersten Verwalter anlegen und Notwege vom Server aus (nie ein Passwort in der Befehlszeile).
 async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
-    if args.first().map(String::as_str) != Some("anlegen") {
-        return Err(BENUTZER_HILFE.into());
+    match args.first().map(String::as_str) {
+        Some("anlegen") => {}
+        Some(befehl @ ("link" | "zweistufig-aus")) => return notweg(cfg, befehl, &args[1..]).await,
+        _ => return Err(BENUTZER_HILFE.into()),
     }
     let (mut email, mut name, mut gruppen) = (None, None, vec![]);
     let mut it = args[1..].iter();
@@ -417,6 +423,35 @@ async fn benutzer(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         None => println!(
             "Dieses Konto gab es schon; es hat jetzt auch hier Zugang. Anmelden wie bisher."
         ),
+    }
+    Ok(())
+}
+
+/// Notweg am Server, wenn der Mail-Code nicht ankommt oder die zweite Stufe verloren ist.
+async fn notweg(cfg: &Config, befehl: &str, args: &[String]) -> Result<(), Fehler> {
+    let [schalter, email] = args else {
+        return Err(BENUTZER_HILFE.into());
+    };
+    if schalter != "--email" {
+        return Err(BENUTZER_HILFE.into());
+    }
+    let store = Store::connect(&cfg.database_url).await?;
+    let unbekannt = "Kein aktiver Zugang mit dieser Adresse.";
+    if befehl == "link" {
+        let (_, token) =
+            newsletter::benutzer::link_anfordern(&store, email, "server", chrono::Utc::now())
+                .await?
+                .ok_or(unbekannt)?;
+        println!(
+            "{}",
+            newsletter::links::einrichten_link(&cfg.public_url, &token)
+        );
+    } else {
+        let z = newsletter::anmeldung::zugang_nach_email(&store, email)
+            .await?
+            .ok_or(unbekannt)?;
+        newsletter::benutzer::zweite_stufe_vom_server_aus(&store, z.id, chrono::Utc::now()).await?;
+        println!("Zweite Stufe ist ausgeschaltet. Alle Anmeldungen dieser Person sind beendet.");
     }
     Ok(())
 }

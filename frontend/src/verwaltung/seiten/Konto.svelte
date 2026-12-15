@@ -9,6 +9,7 @@
   import Kopf from '../Kopf.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import KontoAnmeldung, { type Anmeldestand } from './KontoAnmeldung.svelte';
   import { geraetename, passkeyErzeugen, passkeyFehler, passkeysMoeglich } from '../passkey';
 
   type Passkey = { id: number; name: string; angelegt: string; zuletzt: string | null };
@@ -28,6 +29,9 @@
   let umFehler = $state<string | null>(null);
   let entfernenFrage = $state<Passkey | null>(null);
   const moeglich = passkeysMoeglich();
+  let anmeldestand = $state<Anmeldestand | null>(null);
+  // Mit Passwort darf auch der letzte Passkey weg (bei Rechten über alle Kunden nur mit zweiter Stufe).
+  const passwortTraegt = $derived(!!anmeldestand && anmeldestand.passwort && (anmeldestand.zweistufig || !anmeldestand.nur_mit_zweiter_stufe));
 
   async function laden() {
     const r = await anfrage<{ passkeys: Passkey[] }>('GET', 'konto/passkeys');
@@ -151,7 +155,7 @@
 
 </script>
 
-<Kopf titel="Mein Konto" text="Ihr Profil, Ihre Passkeys und Ihre angemeldeten Geräte." />
+<Kopf titel="Mein Konto" text="Ihr Profil, Ihre Anmeldung und Ihre Geräte." />
 
 <div class="grid gap-4 lg:grid-cols-2">
   <section class="rounded-xl border p-5" aria-labelledby="profil">
@@ -181,7 +185,11 @@
   </section>
   <section class="rounded-xl border p-5" aria-labelledby="passkeys">
     <h2 id="passkeys" class="text-base">Passkeys</h2>
-    <p class="text-sm text-muted-foreground">Legen Sie am besten für ein zweites Gerät (z. B. Ihr Handy) einen weiteren Passkey an, damit Sie bei Verlust nicht ausgesperrt sind.</p>
+    <p class="text-sm text-muted-foreground">
+      {passkeys?.length === 0
+        ? 'Mit einem Passkey melden Sie sich ohne Passwort an, mit Fingerabdruck, Gesicht oder PIN Ihres Geräts.'
+        : 'Legen Sie am besten für ein zweites Gerät (z. B. Ihr Handy) einen weiteren Passkey an, damit Sie bei Verlust nicht ausgesperrt sind.'}
+    </p>
     {#if !moeglich}<div class="mb-3"><Meldung art="warnung">Dieser Browser kann keine Passkeys anlegen. Bitte einen aktuellen Browser verwenden.</Meldung></div>{/if}
     {#if meldung}<div class="mb-3"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
     {#if ladeFehler}
@@ -201,21 +209,24 @@
             </div>
             <div class="flex gap-2">
               <Button variant="outline" size="sm" onclick={() => { umbenennen = p; umName = p.name; umFehler = null; }} aria-label="Passkey {p.name} umbenennen">Umbenennen</Button>
-              {#if passkeys.length > 1}
+              {#if passkeys.length > 1 || passwortTraegt}
                 <Button variant="destructive" size="sm" onclick={() => (entfernenFrage = p)} aria-label="Passkey {p.name} entfernen">Entfernen</Button>
               {/if}
             </div>
-            {#if passkeys.length === 1}
+            {#if passkeys.length === 1 && !passwortTraegt}
               <p class="m-0 flex basis-full items-start gap-1.5 border-t pt-2 text-xs text-muted-foreground">
                 <Info size={14} class="mt-px shrink-0" aria-hidden="true" />Ihr einziger Passkey lässt sich nicht entfernen, sonst könnten Sie sich nicht mehr anmelden.
               </p>
             {/if}
           </li>
+        {:else}
+          <li class="text-sm text-muted-foreground">Noch kein Passkey.</li>
         {/each}
       </ul>
     {/if}
     <Button class="mt-3 h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" disabled={!moeglich} onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Passkey hinzufügen</Button>
   </section>
+  <KontoAnmeldung passkeys={passkeys?.length ?? 0} bind:stand={anmeldestand} geaendert={geraeteLaden} />
   <section class="rounded-xl border p-5" aria-labelledby="geraete">
     <h2 id="geraete" class="text-base">Angemeldete Geräte</h2>
     {#if geraeteMeldung}<div class="mb-3"><Meldung art={geraeteMeldung.art}>{geraeteMeldung.text}</Meldung></div>{/if}
@@ -325,7 +336,7 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Passkey „{entfernenFrage?.name}“ entfernen?</Dialog.Title>
-      <Dialog.Description>Mit diesem Passkey können Sie sich danach nicht mehr anmelden. Ihre anderen Passkeys bleiben gültig.</Dialog.Description>
+      <Dialog.Description>Mit diesem Passkey können Sie sich danach nicht mehr anmelden. {passkeys && passkeys.length > 1 ? 'Ihre anderen Passkeys bleiben gültig.' : 'Danach melden Sie sich mit Ihrem Passwort an.'}</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (entfernenFrage = null)}>Abbrechen</Button>

@@ -1,14 +1,46 @@
 <script lang="ts">
-  // Vor sensiblen Änderungen noch einmal der Passkey (Server: 403 „bestaetigung“, siehe api.svelte.ts).
+  // Vor sensiblen Änderungen noch einmal Passkey oder Passwort (Server: 403 „bestaetigung“, siehe api.svelte.ts).
   import { KeyRound, Lock } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
+  import { Input } from '$lib/components/ui/input';
+  import Codefeld from './Codefeld.svelte';
+  import { onMount } from 'svelte';
   import { anfrage, nachfrage } from './api.svelte';
+  import Feld from './Feld.svelte';
   import Meldung from './Meldung.svelte';
   import { passkeyFehler, passkeyHolen } from './passkey';
 
   let fehler = $state<string | null>(null);
   let laeuft = $state(false);
+  // Welche Wege diese Person hat; bis die Antwort da ist, wird keiner angeboten.
+  let wege = $state<{ passkey: boolean; passwort: boolean; zweistufig: boolean } | null>(null);
+  let passwort = $state('');
+  let code = $state('');
+
+  onMount(async () => {
+    const r = await anfrage<{ passwort: boolean; zweistufig: boolean; passkeys: number; nur_mit_zweiter_stufe: boolean }>('GET', 'konto/anmeldung');
+    const d = r.daten;
+    wege =
+      r.status === 200
+        ? { passkey: d.passkeys > 0, passwort: d.passwort && (d.zweistufig || !d.nur_mit_zweiter_stufe), zweistufig: d.zweistufig }
+        : { passkey: true, passwort: false, zweistufig: false };
+  });
+
+  async function mitPasswort(e: SubmitEvent) {
+    e.preventDefault();
+    if (laeuft) return;
+    if (!passwort) {
+      fehler = 'Bitte das Passwort eintragen.';
+      return;
+    }
+    laeuft = true;
+    fehler = null;
+    const r = await anfrage('POST', 'bestaetigung', { passwort, code });
+    laeuft = false;
+    if (r.status === 200) nachfrage.beenden(true);
+    else fehler = r.fehler;
+  }
 
   async function bestaetigen() {
     if (laeuft) return;
@@ -44,9 +76,26 @@
       <Dialog.Description>{nachfrage.text}</Dialog.Description>
     </Dialog.Header>
     {#if fehler}<Meldung>{fehler}</Meldung>{/if}
-    <Button class="h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" disabled={laeuft} onclick={bestaetigen}>
-      <KeyRound size={17} aria-hidden="true" />{laeuft ? 'Warte auf den Passkey …' : 'Mit Passkey bestätigen'}
-    </Button>
+    {#if !wege}
+      <p class="m-0 text-sm text-muted-foreground" role="status">Einen Moment …</p>
+    {:else}
+      {#if wege.passwort}
+        <form class="flex flex-col gap-3" onsubmit={mitPasswort} novalidate>
+          <Feld id="bestaetigen-passwort" titel="Passwort">
+            <Input id="bestaetigen-passwort" type="password" class="h-11" autocomplete="current-password" bind:value={passwort} />
+          </Feld>
+          {#if wege.zweistufig}
+            <Codefeld id="bestaetigen-code" titel="Code aus der App" bind:wert={code} wiederherstellung />
+          {/if}
+          <Button type="submit" class="h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" disabled={laeuft}>Mit Passwort bestätigen</Button>
+        </form>
+      {/if}
+      {#if wege.passkey}
+        <Button variant={wege.passwort ? 'outline' : 'default'} class="h-11 w-full {wege.passwort ? '' : 'bg-brand text-brand-foreground hover:bg-brand/90'}" disabled={laeuft} onclick={bestaetigen}>
+          <KeyRound size={17} aria-hidden="true" />{laeuft && !wege.passwort ? 'Warte auf den Passkey …' : 'Mit Passkey bestätigen'}
+        </Button>
+      {/if}
+    {/if}
     <Button variant="outline" class="h-11 w-full" onclick={() => nachfrage.beenden(false)}>Abbrechen</Button>
     <p class="m-0 text-xs text-muted-foreground">Die Bestätigung gilt 5 Minuten, auch für weitere sensible Änderungen.</p>
   </Dialog.Content>
