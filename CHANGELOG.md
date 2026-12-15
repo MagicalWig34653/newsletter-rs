@@ -25,9 +25,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Warnungen der Übersicht stehen unter dem Inhalt, damit sie beim Eintreffen nichts verschieben; in den Einstellungen stehen
   Name, Absender und Adresse in einer Zeile (voller Wert im Tooltip), damit die Höhe nicht von ihrer Länge abhängt.
 - Swarm: Die Zahl der Instanzen ist einstellbar (`NEWSLETTER_REPLICAS`, Standard 1), und ein Node lässt sich bevorzugen
-  (`NEWSLETTER_BEVORZUGTER_NODE`): Dort läuft wenn möglich eine Instanz, bei einem Ausfall laufen alle auf den übrigen.
-  Anmeldedrosselung und Sperren zählen je Instanz; bei mehreren die Grenze am Proxy setzen (Proxy-Beispiel). Die
-  Mail-Vorschau der Verwaltung liegt dafür in der Datenbank.
+  (`NEWSLETTER_BEVORZUGTER_NODE`): Dort läuft ein eigener Dienst mit eigenem Port (`NEWSLETTER_BEVORZUGT_PORT`, Standard
+  38091, Instanzen `NEWSLETTER_BEVORZUGT_REPLICAS`), der allgemeine Dienst bleibt auf den übrigen Nodes als Ersatz.
+  Im Proxy zuerst der bevorzugte Port, der allgemeine nur als Ersatz (`backup`, Proxy-Beispiel). Ohne Eintrag ändert
+  sich nichts. Anmeldedrosselung und Sperren zählen je Instanz und beginnen beim Wechsel auf den Ersatz neu; die Grenze
+  für alle setzt der Proxy. Die Mail-Vorschau der Verwaltung liegt dafür in der Datenbank.
+- `setup.sh` und `settings.sh` bieten die vorhandenen Nodes zur Auswahl an (`--preferred-node`, `--replicas`,
+  `--preferred-replicas`, `--preferred-port`); `healthcheck.sh` prüft beide Dienste und meldet, wenn der Ersatz arbeitet;
+  `admin.sh anlegen` geht von jedem Manager aus, auch wenn die App auf einem anderen Node läuft.
 - `setup.sh` zeigt im Dialog vor dem Anlegen eine Übersicht aller Angaben; jeder Eintrag lässt sich dort ändern.
   Ein Trockenlauf zeigt vorher, was angelegt wird; schlägt die Datenbankprüfung fehl, nennt der Dialog die Ursache
   und führt zurück zur Übersicht. „Abbrechen“ legt nichts an. Eine vertippte E-Mail-Adresse oder ein leeres Passwort wird neu erfragt, statt die
