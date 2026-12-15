@@ -155,7 +155,7 @@
         <span class="symbol" aria-hidden="true"><Mail size={22} /></span>
         <h1>Neues Gerät bestätigen</h1>
         <p class="einleitung">Dieses Gerät kennen wir noch nicht. Wir haben einen sechsstelligen Code an <strong class="wrap-anywhere">{email.trim()}</strong> geschickt. Er gilt 10 Minuten.</p>
-        <Codefeld bind:this={codefeld} id="anmelde-code" titel="Anmelde-Code" bind:wert={code} pruefend={laeuft} {fehler} hinweis="Keine E-Mail? Schauen Sie im Spam-Ordner nach." />
+        <Codefeld bind:this={codefeld} id="anmelde-code" titel="Anmelde-Code" bind:wert={code} pruefend={laeuft} {fehler} hinweis="Keine E-Mail? Schauen Sie im Spam-Ordner nach. Für einen neuen Code melden Sie sich noch einmal an." />
         <label class="mt-4 flex cursor-pointer items-start gap-2.5 text-sm">
           <input type="checkbox" class="mt-0.5 size-4.5 shrink-0" style:accent-color="var(--akzent, #0054a3)" bind:checked={merken} />
           <span>Dieses Gerät 90 Tage merken<span class="block text-xs text-muted-foreground">Nur an Ihrem eigenen Gerät.</span></span>

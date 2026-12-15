@@ -988,11 +988,12 @@ Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `tem
   Einschalten der zweiten Stufe, bei der erneuten Bestätigung und beim neuen Passwort per Link, dazu die Assistenten-Anmeldeseite)
   ist ein echtes Eingabefeld unter sechs Kästchen (`Codefeld.svelte`, auf der Assistentenseite `/oauth/code.js`). Auf den
   Anmeldeseiten steht darüber die Schrittanzeige „✓ Anmelden – 2 Bestätigen“, daneben das Symbol und der Rückweg mit Pfeil.
-- **Nach der sechsten Ziffer wird der Code von selbst geprüft** (wo kein weiteres Feld mehr fehlt: Anmeldung, Assistentenseite).
-  Ein Knopf bleibt als Ausweg. Beim Einschalten der zweiten Stufe und im Formular „Neues Passwort“ gibt es keine Selbstprüfung,
-  weil dort der Knopf eine zweite Handlung (Einschalten, Passwort speichern) auslöst.
-- **„Dieses Gerät 90 Tage merken“ steht jetzt vor dem Code,** damit der Haken schon gesetzt ist, wenn die Selbstprüfung abschickt.
-  Er bleibt standardmäßig aus.
+- **Selbstprüfung nur beim App-Code** (Anmeldung, Assistentenseite): Nach der sechsten Ziffer geht er von selbst ab, ein Knopf
+  bleibt als Ausweg. Der **Mail-Code** wird nicht von selbst geprüft; „Dieses Gerät 90 Tage merken“ steht unter dem Code und der
+  Knopf schickt ab. Grund: Wer zuerst den Code eintippte, war sonst schon angemeldet, ohne den Haken zu sehen. Auch beim Einschalten
+  der zweiten Stufe und im Formular „Neues Passwort“ gibt es keine Selbstprüfung, weil dort der Knopf eine zweite Handlung auslöst.
+- **Knopf und Rückweg wie Fleet:** Primärknopf mit Text links und Pfeil rechts, Rückweg linksbündig ohne Unterstreichung (Anmeldeseite;
+  die Assistentenseite behält ihre Kartenknöpfe).
 - **Wiederherstellungscodes** (Buchstaben und Ziffern) haben ein eigenes Feld hinter „Wiederherstellungscode verwenden“; die
   Kästchen nehmen nur Ziffern. So bleibt der Weg ohne App erhalten, ohne die Kästchen zu verbiegen.
 - **Überschriften bleiben** („Neues Gerät bestätigen“, „Code aus der App“) statt Fleets „Noch ein sicherer Schritt.“: Sie sagen,
@@ -1007,7 +1008,3 @@ Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `tem
 - **Grund:** Beim Anschauen der Handy-Verknüpfung fehlte das Icon oben links; die Buchstaben-Kachel passte nicht zum Icon im
   Tab und auf dem Startbildschirm. Eine helle Fassung genügt: Die Kachel hat einen eigenen Rand und steht auf hellem wie
   dunklem Grund.
-- **Nachtrag (Abnahme f-0f8575b8):** Der Mail-Code wird nicht mehr von selbst geprüft; der Haken „90 Tage merken“ steht
-  unter dem Code und der Knopf schickt ab. Grund: Wer zuerst den Code eintippte, war schon angemeldet, ohne den Haken
-  zu sehen. Die Selbstprüfung bleibt beim App-Code (kein weiteres Feld). Primärknopf mit Pfeil rechts und linksbündiger
-  Rückweg ohne Unterstreichung wie bei Fleet (Anmeldeseite; die Assistentenseite behält ihre Kartenknöpfe).
