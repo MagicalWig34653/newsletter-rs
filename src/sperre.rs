@@ -1,7 +1,9 @@
 //! Sperre nach gescheiterten Anmeldungen (Konzept Mehrfach-Newsletter 9.4, Werte wie thermoctl-fleet):
 //! je Adresse 5 Fehlversuche in 15 Minuten → 15 Minuten gesperrt, je Konto 50 in 24 Stunden → 60 Minuten.
-//! Im Speicher: Jede Replik zählt für sich (Standard ist eine), ein Neustart hebt die Sperren auf. Bei mehreren
-//! Repliken begrenzt der TLS-Proxy (deploy/proxy/nginx.conf.example); kein gemeinsamer Zähler in der Datenbank.
+//! Im Speicher: Jede Replik zählt für sich (Standard ist eine), ein Neustart hebt die Sperren auf. Beim Wechsel auf den
+//! Ersatz (bevorzugter Node ausgefallen oder zurück, Swarm mit `app-bevorzugt` und `app`) beginnen die Zähler der
+//! Anmeldesperre neu, weil die andere Instanz sie nicht kennt. Bei mehreren Repliken begrenzt der TLS-Proxy
+//! (deploy/proxy/nginx.conf.example, Ratelimit für die Anmeldung); kein gemeinsamer Zähler in der Datenbank.
 
 use chrono::{DateTime, Duration, Utc};
 use std::collections::HashMap;

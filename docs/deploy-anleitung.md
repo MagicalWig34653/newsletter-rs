@@ -575,20 +575,30 @@ Nie im Checkout ändern: `update.sh` verweigert das Update bei lokalen Änderung
 `server/<host>-<datum>` committen, pushen und als Pull Request gegen `main` öffnen; nach dem Merge kommt die
 Änderung über den Branch `deploy` zurück.
 
-### Repliken und bevorzugter Node
+### Replikas und bevorzugter Node
 
 ```sh
-docker node ls                                                            # Namen der Nodes
+docker node ls                                                            # Namen der Nodes (settings.sh bietet sie zur Auswahl an)
 deploy/swarm/settings.sh --set NEWSLETTER_BEVORZUGTER_NODE=node-1 --set NEWSLETTER_REPLICAS=2
 deploy/swarm/update.sh --redeploy
-docker service ps newsletter_app                                          # wo die Instanzen laufen
+docker service ps newsletter_app-bevorzugt newsletter_app                 # wo die Replikas laufen
+deploy/swarm/healthcheck.sh                                               # beide Dienste, Hinweis, wenn der Ersatz arbeitet
 ```
 
-- Eine Instanz läuft, wenn möglich, auf dem bevorzugten Node, die übrigen auf den anderen. Fällt er aus, startet Swarm
-  alle auf den übrigen; kommt er zurück, holt der Dienst `newsletter_node-waechter` nach etwa einer Minute eine zurück
-  (ohne Unterbrechung). Nach einem Update dauert das ebenso lange, die Instanz wird dann zweimal ersetzt.
-- Der Wächter läuft nur, wenn ein Node eingetragen ist, und braucht den Docker-Socket eines Managers (volle Rechte über
-  den Swarm). Fällt ein Manager als bevorzugter Node aus, braucht der Swarm wie immer noch eine Mehrheit der Manager.
-- Die Datenbank muss von allen Nodes erreichbar sein.
-- Zurück zu freier Verteilung: `settings.sh --unset NEWSLETTER_BEVORZUGTER_NODE`, dann `update.sh --redeploy`.
+- Mit einem bevorzugten Node gibt es zwei Dienste: `newsletter_app-bevorzugt` läuft nur auf diesem Node und hat einen
+  eigenen Port (`NEWSLETTER_BEVORZUGT_PORT`, Standard 38091, Replikas `NEWSLETTER_BEVORZUGT_REPLICAS`);
+  `newsletter_app` läuft auf den übrigen Nodes als Ersatz auf dem allgemeinen Port (`NEWSLETTER_SWARM_PORT`, Standard
+  38090, Replikas `NEWSLETTER_REPLICAS`). Der Swarm braucht dafür mindestens zwei Nodes.
+- **TLS-Proxy anpassen** (nginx-Beispiel `deploy/proxy/nginx.conf.example`): bevorzugter Port zuerst, allgemeiner Port nur
+  als Ersatz (`backup`), dazu das Ratelimit für die Anmeldung. Fällt der Node aus, nimmt nginx den Ersatz ohne Eingriff;
+  kehrt er zurück, ruft nginx wieder den bevorzugten Port. Beide Ports von außen sperren.
+- Beim Wechsel auf den Ersatz beginnen die Zähler der Anmeldesperre (und die anderen je Replika geführten Zähler) neu;
+  das Ratelimit am Proxy gilt weiter.
+- Es gibt keinen Wächter und keinen Docker-Socket im Stack. Reste der ersten Fassung (Dienst `newsletter_node-waechter`,
+  Kennzeichen `newsletter.bevorzugt` am Node) räumt `update.sh` einmal von selbst ab.
+- Die Datenbank muss von allen Nodes erreichbar sein. `admin.sh anlegen` geht von jedem Manager aus, auch wenn die App
+  auf einem anderen Node läuft.
+- Zurück zu freier Verteilung: `settings.sh --unset NEWSLETTER_BEVORZUGTER_NODE`, dann `update.sh --redeploy`. Das Skript
+  rollt zuerst den allgemeinen Dienst ohne Einschränkung aus und entfernt danach `app-bevorzugt`; den Port 38091 dann aus
+  dem Proxy nehmen.
 

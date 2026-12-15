@@ -72,7 +72,7 @@ services:
     deploy:
       # Standard eine Replik: Drosselung und Anmeldesperre zählen je Replik (BETRIEB.md). Der Versand ist per
       # DB-Sperre gegen Doppelläufe geschützt, daher sind mehrere Instanzen und die Überlappung bei start-first
-      # unschädlich. Bevorzugter Node: stack.node.yaml.
+      # unschädlich. Mit bevorzugtem Node (stack.node.yaml) ist dies der allgemeine Dienst auf den übrigen Nodes.
       replicas: ${NEWSLETTER_REPLICAS:-1}
       update_config: { parallelism: 1, order: start-first, failure_action: rollback, monitor: 30s }
       rollback_config: { parallelism: 1, order: start-first }
