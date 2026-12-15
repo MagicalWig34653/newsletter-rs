@@ -17,6 +17,12 @@
 #   --test-addresses ADRESSEN  Prüfadressen für Test-Mails (kommagetrennt)
 #   --port PORT                Host-Port für den TLS-Proxy des Servers (Standard 38090)
 #   --trusted-proxies NETZE    Netz, aus dem der Proxy kommt (CIDR, kommagetrennt); im Swarm das Netz ingress
+#   --preferred-node NODE      bevorzugter Swarm-Node (Name aus docker node ls; im Dialog zur Auswahl): dort läuft ein eigener
+#                              Dienst mit eigenem Port, der allgemeine Dienst bleibt auf den übrigen Nodes als Ersatz.
+#                              Im TLS-Proxy: bevorzugter Port zuerst, allgemeiner Port nur als Ersatz (backup). Standard: keiner
+#   --replicas N               Zahl der Replikas des allgemeinen Dienstes (Standard 1)
+#   --preferred-replicas N     Zahl der Replikas des bevorzugten Dienstes (Standard 1; nur mit --preferred-node)
+#   --preferred-port PORT      Host-Port des bevorzugten Dienstes (Standard 38091; nur mit --preferred-node)
 #   --db-host HOST             MariaDB-Server                                                        (Pflicht)
 #   --db-port PORT             Standard 3306
 #   --db-name NAME             Standard newsletter
@@ -68,6 +74,10 @@ while [ $# -gt 0 ]; do
     --report-to) WERT[NEWSLETTER_REPORT_TO]="$wert" ;;
     --test-addresses) WERT[NEWSLETTER_MCP_TEST_ADDRESSES]="$wert" ;;
     --trusted-proxies) WERT[NEWSLETTER_TRUSTED_PROXIES]="$wert" ;;
+    --preferred-node) WERT[NEWSLETTER_BEVORZUGTER_NODE]="$wert" ;;
+    --replicas) WERT[NEWSLETTER_REPLICAS]="$wert" ;;
+    --preferred-replicas) WERT[NEWSLETTER_BEVORZUGT_REPLICAS]="$wert" ;;
+    --preferred-port) WERT[NEWSLETTER_BEVORZUGT_PORT]="$wert" ;;
     --port) WERT[NEWSLETTER_SWARM_PORT]="$wert" ;;
     --backup-command) WERT[NEWSLETTER_BACKUP_COMMAND]="$wert" ;;
     --stack) STACK_NAME="$wert" ;;
@@ -209,6 +219,8 @@ trockenlauf_optionen() { # Aufruf von eben, die Angaben der Übersicht gelten (s
   TL=("$SETUP_DIR/setup.sh" ${AUFRUF[@]+"${AUFRUF[@]}"} --public-url "${WERT[NEWSLETTER_PUBLIC_URL]}" --db-host "$DB_HOST"
       --db-port "$DB_PORT" --db-name "$DB_NAME" --db-user "$DB_USER" --db-password-secret "$DB_SECRET")
   [ -z "$ADMIN_EMAIL" ] || TL+=(--admin-email "$ADMIN_EMAIL" --admin-name "$ADMIN_NAME")
+  TL+=(--preferred-node "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" --replicas "${WERT[NEWSLETTER_REPLICAS]:-1}"
+    --preferred-replicas "${WERT[NEWSLETTER_BEVORZUGT_REPLICAS]:-1}")
   if [ "$DB_DA" = 0 ] && [ -z "$DB_PW_FILE" ]; then # der Trockenlauf meldet sich nirgends an: Platzhalter statt Passwort
     echo platzhalter >"$TMPD/trockenlauf"; TL+=(--db-password-file "$TMPD/trockenlauf")
   fi
@@ -262,7 +274,7 @@ db_pruefung() {
 }
 while :; do
   if [ "$YES" = 0 ]; then
-    einr_uebersicht Adresse DB-Host DB-Port Datenbank DB-Benutzer DB-Secret DB-Passwort Zugang
+    einr_uebersicht Adresse DB-Host DB-Port Datenbank DB-Benutzer DB-Secret DB-Passwort Zugang Node Replikas
     if [ "$DB_DA" = 0 ] && [ -z "$DB_PW" ]; then ui_msg "Pflichtangabe" "Das Passwort des DB-Benutzers fehlt."; continue; fi
   fi
   ! db_pruefung || break
@@ -320,9 +332,17 @@ fi
 step "Erstinstallation Stack $STACK_NAME in $ROOT"
 echo "    .env:        $ZIEL (Modus 0600)"
 for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_SWARM_PORT NEWSLETTER_TRUSTED_PROXIES \
-         NEWSLETTER_BACKUP_COMMAND; do
+         NEWSLETTER_BACKUP_COMMAND NEWSLETTER_REPLICAS; do
   printf '    %-30s %s\n' "$k" "$(show_val "$k" "${WERT[$k]-}")"
 done
+if [ -n "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" ]; then
+  for k in NEWSLETTER_BEVORZUGTER_NODE NEWSLETTER_BEVORZUGT_REPLICAS NEWSLETTER_BEVORZUGT_PORT; do
+    printf '    %-30s %s\n' "$k" "${WERT[$k]:-${T_DEF[$k]}}"
+  done
+  echo "    Bevorzugter Node: eigener Dienst mit eigenem Port auf ${WERT[NEWSLETTER_BEVORZUGTER_NODE]}; der allgemeine Dienst (Port ${WERT[NEWSLETTER_SWARM_PORT]:-38090}) läuft auf den übrigen Nodes als Ersatz."
+else
+  echo "    Bevorzugter Node: keiner, der Swarm verteilt frei (später: deploy/swarm/settings.sh)"
+fi
 secret_zweck() { # Secret -> Erklärung für leere Platzhalter
   case "$1" in
     "$WEB_SECRET"|"$TS_SECRET_NAME") [ -n "$WEB_KEY_FILE" ] || printf ' (leerer Platzhalter: Website-Anbindung aus, der Stack verlangt das Secret trotzdem)' ;;
@@ -372,6 +392,12 @@ echo "    $ZIEL angelegt (Modus 0600)"
 
 proxy_ziel() {
   echo
+  if [ -n "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" ]; then
+    echo "TLS-Proxy des Servers: zuerst auf http://127.0.0.1:${WERT[NEWSLETTER_BEVORZUGT_PORT]:-38091} leiten (bevorzugter Dienst auf ${WERT[NEWSLETTER_BEVORZUGTER_NODE]}),"
+    echo "http://127.0.0.1:${WERT[NEWSLETTER_SWARM_PORT]:-38090} nur als Ersatz (nginx: server ... backup), X-Forwarded-For setzen;"
+    echo "Beispiel mit upstream und Ratelimit: deploy/proxy/nginx.conf.example. Beide Ports von außen sperren (docs/BETRIEB.md)."
+    return 0
+  fi
   echo "TLS-Proxy des Servers: auf http://127.0.0.1:${WERT[NEWSLETTER_SWARM_PORT]:-38090} leiten, X-Forwarded-For setzen"
   echo "(nginx: proxy_set_header X-Forwarded-For \$remote_addr). Den Port von außen sperren (docs/BETRIEB.md)."
 }
@@ -395,15 +421,11 @@ step "Trockenlauf von update.sh"
 
 if [ -n "$ADMIN_EMAIL" ]; then
   step "Erste Person mit Zugang $ADMIN_EMAIL anlegen"
-  id="$(docker ps -q -f "label=com.docker.swarm.service.name=${STACK_NAME}_app" | head -1)"
-  if [ -n "$id" ]; then
-    docker exec "$id" /usr/local/bin/newsletter benutzer anlegen --email "$ADMIN_EMAIL" --name "$ADMIN_NAME" ||
-      fail "Zugang nicht angelegt (docker service logs ${STACK_NAME}_app)"
-    echo "    Den Link oben an $ADMIN_EMAIL geben: damit richtet die Person ihren Passkey ein (60 Minuten gültig)."
-    echo "    Danach unter \"Mailserver\" den Postausgang mit Absender einrichten; bis dahin gehen keine Mails hinaus."
-    proxy_ziel
-    exit 0
-  fi
-  echo "    Keine Replik auf diesem Knoten; auf dem Knoten mit ${STACK_NAME}_app ausführen:"
+  verwalter_im_swarm "$STACK_NAME" "$ADMIN_EMAIL" "$ADMIN_NAME" ||
+    fail "Zugang nicht angelegt (docker service logs ${STACK_NAME}_app); später: deploy/swarm/admin.sh anlegen --email $ADMIN_EMAIL --name \"$ADMIN_NAME\""
+  echo "    Den Link oben an $ADMIN_EMAIL geben: damit richtet die Person ihren Passkey ein (60 Minuten gültig)."
+  echo "    Danach unter \"Mailserver\" den Postausgang mit Absender einrichten; bis dahin gehen keine Mails hinaus."
+  proxy_ziel
+  exit 0
 fi
 naechster_schritt

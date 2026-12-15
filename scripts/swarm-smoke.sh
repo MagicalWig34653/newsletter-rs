@@ -18,6 +18,10 @@
 #   7. Bestand: Einrichtung mit den Skripten und dem veröffentlichten Abbild von ALT_REF mit Standardwerten (ganze
 #      Adresse samt ssl-mode=required als Secret, Migration scheitert), dann update.sh von heute (stellt selbst um),
 #      Rückweg auf das alte Abbild, wieder vor, Datenbank per settings.sh ändern (falsches und richtiges Passwort)
+#   8. Zweiter Node: bevorzugter Node = eigener Dienst app-bevorzugt mit eigenem Port 38091 nur dort, allgemeiner Dienst
+#      app (Port 38090) auf dem anderen Node; healthcheck.sh prüft beide; admin.sh auf einem Manager ohne lokale App
+#      (Einmal-Dienst); Ausfall des Nodes: bevorzugter Port tot, allgemeiner antwortet (Ersatz); Rückkehr; Anzahl je
+#      Dienst einstellbar; Rückweg ohne Node: app-bevorzugt verschwindet, kein Wächter
 # Alle Schritte mit Standardwerten, ohne Schalter, die Fehler umgehen.
 # Entfernt am Ende nur den eigenen Container samt Volumes. Mit SMOKE_LOG=DATEI zusätzlich als Beleg in eine Datei.
 set -euo pipefail
@@ -42,7 +46,7 @@ fehler() {
   log "FEHLER: $*"
   if [[ -n "${DOCKER_HOST:-}" ]]; then
     docker service ls 2>/dev/null || true
-    docker service ps --no-trunc "${STACK}_app" "${STACK}_migrate" 2>/dev/null | head -20 || true
+    docker service ps --no-trunc "${STACK}_app" "${STACK}_app-bevorzugt" "${STACK}_migrate" 2>/dev/null | head -20 || true
     docker service logs --tail 30 "${STACK}_app" 2>/dev/null || true
   fi
   exit 1
@@ -60,11 +64,12 @@ docker image inspect "$ABBILD" >/dev/null 2>&1 || fehler "Abbild $ABBILD fehlt (
 # Wegwerf-Swarm: Docker-Daemon ohne TLS nur auf 127.0.0.1 des Hosts, Mailpit-Oberfläche ebenso.
 aufraeumen
 docker run -d --privileged --name "$C" -e DOCKER_TLS_CERTDIR= \
-  -p 127.0.0.1::2375 -p 127.0.0.1::8025 -p 127.0.0.1::38090 "$DIND_IMAGE" >/dev/null
+  -p 127.0.0.1::2375 -p 127.0.0.1::8025 -p 127.0.0.1::38090 -p 127.0.0.1::38091 "$DIND_IMAGE" >/dev/null
 DOCKER_PORT=$(docker port "$C" 2375/tcp | head -1)
 MAILPIT=http://$(docker port "$C" 8025/tcp | head -1)
 # Der Port des Newsletters im Wegwerf-Swarm (Standard NEWSLETTER_SWARM_PORT), so wie ihn der TLS-Proxy erreicht.
 APP=http://$(docker port "$C" 38090/tcp | head -1)
+APP_BEVORZUGT=http://$(docker port "$C" 38091/tcp | head -1) # Port des bevorzugten Dienstes (Schritt 8)
 for _ in $(seq 1 120); do DOCKER_HOST=tcp://$DOCKER_PORT docker info >/dev/null 2>&1 && break; sleep 0.5; done
 for bild in "$ABBILD" mariadb:11 mariadb:12.3 axllent/mailpit:latest "$HELFER" "$REPO:sha-$ALT_REF"; do
   docker image inspect "$bild" >/dev/null 2>&1 || docker pull -q --platform "linux/$ARCH" "$bild" >/dev/null
@@ -150,7 +155,7 @@ for s in "${STACK}_db_password" "${STACK}_encryption_key" "${STACK}_website_key"
 done
 ! docker secret inspect "${STACK}_smtp_pass" >/dev/null 2>&1 || fehler "Secret smtp_pass angelegt (gibt es nicht mehr)"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "Backup-Befehl lief nicht genau einmal"
-[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Repliken bereit"
+[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Replikas bereit"
 grep -q "^$PUB/verwaltung/einrichten" "$TMP/setup.out" || fehler "kein Einrichtungslink für den ersten Verwalter"
 "${SETUP[@]}" >/dev/null 2>&1 && fehler "zweiter Lauf von setup.sh hat nicht abgebrochen"
 log "Stack läuft: $(docker service ls --filter name=${STACK}_ --format '{{.Name}} {{.Replicas}} {{.Image}}' | tr '\n' ';')"
@@ -205,7 +210,7 @@ cp "$P/.env" "$TMP/env-vorher"
 "$U" --redeploy --dry-run || fehler "Trockenlauf von --redeploy scheitert"
 cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf von --redeploy hat .env geändert"
 "$U" --redeploy --yes || fehler "--redeploy scheitert"
-[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Repliken nach --redeploy"
+[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Replikas nach --redeploy"
 docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
   grep -qx 'NEWSLETTER_MCP_IMPORT_DIR=/tmp' || fehler "neuer Wert nicht an die App ausgerollt"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "--redeploy hat gesichert (ohne Migration nicht nötig)"
@@ -313,7 +318,7 @@ done
 bereit || fehler "nach wiederholtem Ausrollen nicht bereit"
 log "5x DB-Änderung mit je zwei Ausrollen hintereinander: alle grün, App bereit"
 
-log "8. Zweiter Node: bevorzugt, Ausfall, Rückkehr, Repliken"
+log "8. Zweiter Node: eigener Dienst und eigener Port, Ausfall mit Ersatz, Rückkehr, Replikas, Rückweg"
 MANAGER=$DOCKER_HOST
 unset DOCKER_HOST
 docker run -d --privileged --name "$C-2" --hostname smoke-zwei -e DOCKER_TLS_CERTDIR= -p 127.0.0.1::2375 "$DIND_IMAGE" >/dev/null
@@ -326,37 +331,76 @@ DOCKER_HOST=$ZWEI docker swarm join --token "$(DOCKER_HOST=$MANAGER docker swarm
   fehler "zweiter Node tritt nicht bei"
 export DOCKER_HOST=$MANAGER
 EINS=$(docker info --format '{{.Name}}')
-laeuft_auf() { # Namen der Nodes, auf denen eine Replik läuft, je Replik eine Zeile
-  docker service ps --filter desired-state=running --format '{{.Node}} {{.CurrentState}}' "${STACK}_app" |
+laeuft_auf() { # DIENST: Namen der Nodes, auf denen eine Replik läuft, je Replik eine Zeile
+  docker service ps --filter desired-state=running --format '{{.Node}} {{.CurrentState}}' "${STACK}_$1" |
     awk '$2 == "Running" { print $1 }'
 }
 warte_auf() { # Beschreibung Bedingung; bis zu 5 Minuten
   local was="$1"; shift
-  for _ in $(seq 1 150); do "$@" && { log "$was: $(laeuft_auf | sort | uniq -c | tr '\n' ' ')"; return 0; }; sleep 2; done
-  docker node ls; docker service logs --tail 30 "${STACK}_node-waechter" 2>&1 || true
-  fehler "$was nicht erreicht: $(laeuft_auf | tr '\n' ' ')"
+  for _ in $(seq 1 150); do "$@" && { log "$was: app [$(laeuft_auf app | sort | uniq -c | tr '\n' ' ')] app-bevorzugt [$(laeuft_auf app-bevorzugt 2>/dev/null | sort | uniq -c | tr '\n' ' ')]"; return 0; }; sleep 2; done
+  docker node ls; docker service ls
+  fehler "$was nicht erreicht: app [$(laeuft_auf app | tr '\n' ' ')] app-bevorzugt [$(laeuft_auf app-bevorzugt 2>/dev/null | tr '\n' ' ')]"
 }
-nur_auf() { [[ "$(laeuft_auf)" == "$1" ]]; }
-verteilt() { [[ "$(laeuft_auf | grep -c .)" == "$1" ]] && laeuft_auf | grep -qx "$2"; }
+# nur_auf DIENST NODE ANZAHL: genau ANZAHL Replikas des Dienstes, alle auf NODE
+nur_auf() { local l; l=$(laeuft_auf "$1"); [[ "$(grep -c . <<<"$l")" == "$3" && "$(sort -u <<<"$l")" == "$2" ]]; }
+keiner() { [[ -z "$(laeuft_auf "$1" 2>/dev/null)" ]]; }
+bereit_bevorzugt() { for _ in $(seq 1 60); do curl -fs --max-time 5 "$APP_BEVORZUGT/ready" >/dev/null && return 0; sleep 2; done; return 1; }
+antwortet_nicht() { ! curl -fs --max-time 5 "$1/ready" >/dev/null; }
 
 "$S2" --set NEWSLETTER_BEVORZUGTER_NODE=smoke-zwei || fehler "settings.sh speichert den Node nicht"
 "$U2" --redeploy --yes || fehler "--redeploy mit bevorzugtem Node scheitert"
-warte_auf "eine Replik auf dem bevorzugten Node" nur_auf smoke-zwei
-bereit || fehler "auf dem zweiten Node nicht bereit"
+warte_auf "bevorzugter Dienst fest auf dem Node" nur_auf app-bevorzugt smoke-zwei 1
+warte_auf "allgemeiner Dienst auf dem anderen Node" nur_auf app "$EINS" 1
+bereit || fehler "allgemeiner Port nicht bereit"
+bereit_bevorzugt || fehler "bevorzugter Port nicht bereit"
+log "zwei Dienste: app-bevorzugt (Port 38091) auf smoke-zwei, app (Port 38090) auf $EINS, beide bereit"
+"$B2/deploy/swarm/healthcheck.sh" --url "$APP" --preferred-url "$APP_BEVORZUGT" >"$TMP/health2.out" 2>&1 || { cat "$TMP/health2.out"; fehler "healthcheck.sh mit Node scheitert"; }
+grep -q "smoke-zwei" "$TMP/health2.out" || { cat "$TMP/health2.out"; fehler "healthcheck.sh nennt den bevorzugten Node nicht"; }
+log "healthcheck.sh prüft beide Dienste"
+
+# admin.sh auf einem Manager ohne lokale App: der allgemeine Dienst ist kurz auf 0, die App läuft nur auf dem zweiten Node
+# (der Manager darf nicht „drain“ sein: dort liegen die Test-MariaDB und Mailpit)
+docker service scale "${STACK}_app=0" >/dev/null
+warte_auf "Manager ohne App (nur der bevorzugte Dienst auf dem zweiten Node)" keiner app
+"$B2/deploy/swarm/admin.sh" anlegen --email dritte@example.test --name Dritte >"$TMP/admin2.out" 2>&1 ||
+  { cat "$TMP/admin2.out"; fehler "admin.sh auf dem Manager ohne lokale App scheitert"; }
+grep -q "verwaltung/einrichten" "$TMP/admin2.out" || { cat "$TMP/admin2.out"; fehler "admin.sh gibt ohne lokale App keinen Einrichtungslink aus"; }
+[[ -z "$(docker service ls -q -f name="${STACK}_verwalter")" ]] || fehler "Einmal-Dienst für admin.sh bleibt stehen"
+log "admin.sh vom Manager ohne lokale App: Einrichtungslink, Einmal-Dienst wieder entfernt"
+docker service scale "${STACK}_app=1" >/dev/null
+warte_auf "allgemeiner Dienst wieder auf dem anderen Node" nur_auf app "$EINS" 1
+bereit || fehler "allgemeiner Port nach dem Zurückschalten nicht bereit"
+
+# Ausfall des bevorzugten Nodes: der bevorzugte Port antwortet nicht mehr, der allgemeine Dienst ersetzt ihn
 unset DOCKER_HOST; docker stop "$C-2" >/dev/null; export DOCKER_HOST=$MANAGER
-warte_auf "Node ausgefallen, Replik auf dem anderen" nur_auf "$EINS"
-bereit || fehler "nach dem Ausfall nicht bereit"
+warte_auf "Node ausgefallen, bevorzugter Dienst ohne Replik" keiner app-bevorzugt
+bereit || fehler "allgemeiner Dienst (Ersatz) nach dem Ausfall nicht bereit"
+antwortet_nicht "$APP_BEVORZUGT" || fehler "bevorzugter Port antwortet trotz Ausfall"
+"$B2/deploy/swarm/healthcheck.sh" --url "$APP" --preferred-url "$APP_BEVORZUGT" >"$TMP/health3.out" 2>&1 && { cat "$TMP/health3.out"; fehler "healthcheck.sh meldet grün trotz Ausfall des bevorzugten Dienstes"; }
+grep -qi "ersatz" "$TMP/health3.out" || { cat "$TMP/health3.out"; fehler "healthcheck.sh sagt nicht, dass der Ersatz arbeitet"; }
+log "Ausfall: bevorzugter Port tot, allgemeiner Port antwortet (Ersatz), healthcheck.sh meldet es"
 unset DOCKER_HOST; docker start "$C-2" >/dev/null; export DOCKER_HOST=$MANAGER
-warte_auf "Node zurück, Replik wieder dort" nur_auf smoke-zwei
-bereit || fehler "nach der Rückkehr nicht bereit"
-"$S2" --set NEWSLETTER_REPLICAS=3 || fehler "settings.sh speichert die Repliken nicht"
-"$U2" --redeploy --yes || fehler "--redeploy mit drei Repliken scheitert"
-warte_auf "drei Repliken, mindestens eine auf dem bevorzugten Node" verteilt 3 smoke-zwei
-verteilt 3 "$EINS" || fehler "keine Replik auf dem anderen Node"
-bereit || fehler "mit drei Repliken nicht bereit"
-"$S2" --unset NEWSLETTER_BEVORZUGTER_NODE --unset NEWSLETTER_REPLICAS || fehler "settings.sh entfernt die Werte nicht"
-"$U2" --redeploy --yes || fehler "--redeploy ohne Node scheitert"
-[[ -z "$(docker service ls -q -f name="${STACK}_node-waechter")" ]] || fehler "Wächter läuft ohne bevorzugten Node weiter"
-eine() { [[ "$(laeuft_auf | grep -c .)" == 1 ]]; }
-warte_auf "wieder eine Replik, ohne Wächter" eine
+warte_auf "Node zurück, bevorzugter Dienst wieder dort" nur_auf app-bevorzugt smoke-zwei 1
+bereit_bevorzugt || fehler "bevorzugter Port nach der Rückkehr nicht bereit"
+bereit || fehler "allgemeiner Port nach der Rückkehr nicht bereit"
+
+# Anzahl einstellbar
+"$S2" --set NEWSLETTER_BEVORZUGT_REPLICAS=2 --set NEWSLETTER_REPLICAS=2 || fehler "settings.sh speichert die Replikas nicht"
+"$U2" --redeploy --yes || fehler "--redeploy mit je zwei Replikas scheitert"
+warte_auf "bevorzugter Dienst zweimal auf dem Node" nur_auf app-bevorzugt smoke-zwei 2
+warte_auf "allgemeiner Dienst zweimal auf dem anderen Node" nur_auf app "$EINS" 2
+bereit || fehler "mit je zwei Replikas nicht bereit"
+bereit_bevorzugt || fehler "bevorzugter Port mit zwei Replikas nicht bereit"
+
+# Rückweg: ohne Node verschwindet der bevorzugte Dienst, nichts bleibt zurück (kein Wächter, keine Kennzeichen)
+"$S2" --unset NEWSLETTER_BEVORZUGTER_NODE --unset NEWSLETTER_BEVORZUGT_REPLICAS --unset NEWSLETTER_REPLICAS ||
+  fehler "settings.sh entfernt die Werte nicht"
+"$U2" --redeploy --yes >"$TMP/rueck.out" 2>&1 || { cat "$TMP/rueck.out"; fehler "--redeploy ohne Node scheitert"; }
+[[ -z "$(docker service ls -q -f name="${STACK}_app-bevorzugt")" ]] || fehler "app-bevorzugt läuft ohne bevorzugten Node weiter"
+[[ -z "$(docker service ls -q -f name="${STACK}_node-waechter")" ]] || fehler "Wächter-Dienst ist aufgetaucht"
+grep -q "38091" "$TMP/rueck.out" || { cat "$TMP/rueck.out"; fehler "update.sh weist nicht auf den Proxy-Port 38091 hin"; }
+eine_replik() { [[ "$(laeuft_auf app | grep -c .)" == 1 ]]; }
+warte_auf "wieder nur der allgemeine Dienst mit einer Replik" eine_replik
+bereit || fehler "nach dem Rückweg nicht bereit"
+warte_auf "Port 38091 antwortet nach dem Rückweg nicht mehr" antwortet_nicht "$APP_BEVORZUGT" # das Routing Mesh räumt kurz nach dem Dienst auf
 log "SMOKE GRÜN ($ARCH)"

@@ -1,46 +1,87 @@
-# Zusatz zu stack.yaml für einen bevorzugten Node (NEWSLETTER_BEVORZUGTER_NODE): update.sh bindet ihn ein und setzt
-# am gewählten Node das Kennzeichen <STACK>.bevorzugt. Swarm verteilt die Repliken dann gleichmäßig auf „mit“ und
-# „ohne“ Kennzeichen: Eine läuft, wenn möglich, auf dem Node; fällt er aus, laufen alle auf den übrigen (keine feste
-# Bindung). Von selbst holt Swarm nach der Rückkehr des Nodes nichts zurück, das übernimmt der Wächter.
+# Zusatz zu stack.yaml für einen bevorzugten Node (NEWSLETTER_BEVORZUGTER_NODE): update.sh bindet ihn nur dann ein.
+# Vorbild: Todolino stack.pinned.yaml. Statt einer Vorliebe gibt es zwei Dienste mit festem Platz:
+#   app-bevorzugt  läuft nur auf dem gewählten Node und hat einen eigenen Port (NEWSLETTER_BEVORZUGT_PORT, Standard 38091),
+#   app            ist der allgemeine Dienst, bleibt auf den übrigen Nodes und ist der Ersatz (Port NEWSLETTER_SWARM_PORT).
+# Der Proxy ruft den bevorzugten Port zuerst und den allgemeinen nur als Ersatz (nginx „backup“, deploy/proxy/nginx.conf.example).
+# Fällt der Node aus, antwortet der allgemeine Dienst weiter, ohne dass jemand eingreift; nach der Rückkehr des Nodes nimmt der
+# Proxy den bevorzugten Port von selbst wieder als erstes. Es gibt keinen Wächter und keinen Docker-Socket im Stack.
+# Umgebung, Secrets und Healthcheck von app-bevorzugt sind eine Kopie von app in stack.yaml (der Test in
+# scripts/test-deploy-skripte.sh bricht, wenn sie auseinanderlaufen), weil Compose Listen nicht über Dateien erbt.
+x-umgebung-bevorzugt: &umgebung
+  DB_HOST: ${DB_HOST:?DB_HOST fehlt (settings.sh)}
+  DB_PORT: ${DB_PORT:-3306}
+  DB_NAME: ${DB_NAME:-newsletter}
+  DB_USER: ${DB_USER:-newsletter}
+  DB_PASSWORD_FILE: /run/secrets/db_password
+  NEWSLETTER_LISTEN: 0.0.0.0:8080
+
 services:
   app:
     deploy:
       placement:
-        preferences:
-          - spread: node.labels.${STACK:-newsletter}.bevorzugt
+        constraints: ["node.hostname != ${NEWSLETTER_BEVORZUGTER_NODE:?von update.sh nur mit Node eingebunden}"]
 
-  # Alle 15 Sekunden: Ist der Node seit zwei Durchgängen bereit und läuft dort keine Replik, wird neu verteilt
-  # (start-first, ohne Unterbrechung). Danach 10 Minuten Pause, falls die Replik dort nicht starten kann.
-  # Braucht den Docker-Socket eines Managers, also volle Rechte über den Swarm; ohne bevorzugten Node gibt es ihn nicht.
-  node-waechter:
-    image: ${NEWSLETTER_HELFER_IMAGE:-docker:29-cli}
+  app-bevorzugt:
+    image: ghcr.io/magicalwig34653/newsletter-rs:${NEWSLETTER_IMAGE_TAG:?von update.sh gesetzt}
     environment:
-      NODE: ${NEWSLETTER_BEVORZUGTER_NODE:?von update.sh nur mit Node eingebunden}
-      DIENST: ${STACK:-newsletter}_app
-    entrypoint: ["sh", "-c"]
-    command:
-      - |
-        bereit=0 pause=0
-        while sleep 15; do
-          [ "$$pause" -gt 0 ] && pause=$$((pause - 1))
-          id=$$(docker node inspect -f '{{if and (eq .Status.State "ready") (eq .Spec.Availability "active")}}{{.ID}}{{end}}' "$$NODE")
-          if [ -z "$$id" ]; then bereit=0 pause=0; continue; fi
-          bereit=$$((bereit + 1))
-          [ "$$bereit" -ge 2 ] && [ "$$pause" -eq 0 ] || continue
-          stand=$$(docker service inspect -f '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "$$DIENST") || continue
-          case "$$stand" in updating | paused | rollback_started | rollback_paused) continue ;; esac
-          tasks=$$(docker service ps -q --filter desired-state=running "$$DIENST") || continue
-          [ -n "$$tasks" ] || continue
-          docker inspect -f '{{.NodeID}}' $$tasks | grep -qx "$$id" && continue
-          echo "Node $$NODE ist bereit und ohne Replik: verteile neu"
-          docker service update --detach --force "$$DIENST" >/dev/null && pause=40
-        done
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      <<: *umgebung
+      NEWSLETTER_MIGRATE_ON_START: "aus"
+      NEWSLETTER_PUBLIC_URL: ${NEWSLETTER_PUBLIC_URL:?in .env setzen}
+      NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-}
+      NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-}
+      NEWSLETTER_TRUSTED_PROXIES: ${NEWSLETTER_TRUSTED_PROXIES:-}
+      NEWSLETTER_TOPIC: ${NEWSLETTER_TOPIC:-}
+      NEWSLETTER_SIGNUP_HEADING: ${NEWSLETTER_SIGNUP_HEADING:-}
+      NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-}
+      NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-}
+      NEWSLETTER_ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
+      # Einmalige Übernahme des alten Postausgangs (das Passwort bringt stack.smtp-pass.yaml mit, siehe update.sh)
+      NEWSLETTER_SENDER_NAME: ${NEWSLETTER_SENDER_NAME:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_TLS: ${SMTP_TLS:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      NEWSLETTER_SEND_PER_MINUTE: ${NEWSLETTER_SEND_PER_MINUTE:-}
+      NEWSLETTER_SEND_PER_HOUR: ${NEWSLETTER_SEND_PER_HOUR:-}
+      NEWSLETTER_SEND_PER_DAY: ${NEWSLETTER_SEND_PER_DAY:-}
+      NEWSLETTER_REPORT_TO: ${NEWSLETTER_REPORT_TO:-}
+      NEWSLETTER_MCP_TEST_ADDRESSES: ${NEWSLETTER_MCP_TEST_ADDRESSES:-}
+      NEWSLETTER_MCP_IMPORT_DIR: ${NEWSLETTER_MCP_IMPORT_DIR:-}
+      NEWSLETTER_FOTO_QUELLEN: ${NEWSLETTER_FOTO_QUELLEN:-}
+      NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-}
+      NEWSLETTER_PASSKEY_RP_ID: ${NEWSLETTER_PASSKEY_RP_ID:-}
+      NEWSLETTER_PASSKEY_ORIGIN: ${NEWSLETTER_PASSKEY_ORIGIN:-}
+      # Anmeldung über den Server der Website (PHP-Bibliothek sdk/php): Schlüssel und Turnstile als Secrets
+      NEWSLETTER_WEBSITE_KEY_FILE: /run/secrets/website_key
+      NEWSLETTER_TURNSTILE_SECRET_FILE: /run/secrets/turnstile_secret
+    secrets:
+      - { source: db_password, target: db_password }
+      - { source: encryption_key, target: encryption_key }
+      - { source: website_key, target: website_key }
+      - { source: turnstile_secret, target: turnstile_secret }
+    networks: [intern]
+    # Eigener Port für den Proxy (Routing Mesh wie beim allgemeinen Dienst: auch dieser Port ist nach außen zu sperren).
+    ports:
+      - target: 8080
+        published: ${NEWSLETTER_BEVORZUGT_PORT:-38091}
+        protocol: tcp
+        mode: ingress
+    healthcheck:
+      # Das Abbild hat weder Shell noch curl; das Programm prüft /ready selbst (DB erreichbar, Schema auf Stand).
+      test: ["CMD", "/usr/local/bin/newsletter", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     deploy:
-      replicas: 1
+      # Feste Bindung an den Node. Läuft dort keine Replik (Node weg), bleibt der Dienst offen; der Proxy nimmt den Ersatz.
+      replicas: ${NEWSLETTER_BEVORZUGT_REPLICAS:-1}
       placement:
-        constraints: [node.role == manager]
-      restart_policy: { condition: any, delay: 10s }
+        constraints: ["node.hostname == ${NEWSLETTER_BEVORZUGTER_NODE:?von update.sh nur mit Node eingebunden}"]
+      update_config: { parallelism: 1, order: start-first, failure_action: rollback, monitor: 30s }
+      rollback_config: { parallelism: 1, order: start-first }
+      restart_policy: { condition: any, delay: 5s }
       resources:
-        limits: { cpus: "0.2", memory: 64M }
+        limits: { cpus: "1.0", memory: 256M }
+        reservations: { memory: 64M }
