@@ -617,6 +617,7 @@ fn code_formular(verborgen: &str, vorgang: &str, app: bool) -> String {
     let schritte = "<div class=\"schritte\" role=\"group\" aria-label=\"Anmeldung, Schritt 2 von 2\">\
          <span class=\"schritt erledigt\"><span class=\"nummer\">✓</span>Anmelden</span><span class=\"linie\"></span>\
          <span class=\"schritt aktiv\" aria-current=\"step\"><span class=\"nummer\">2</span>Bestätigen</span></div>";
+    let auto = if app { " data-auto=\"1\"" } else { "" };
     let (hinweis, feld, merken, hilfe, wechsel) = if app {
         (
             "Bitte den Code aus Ihrer Authenticator-App eingeben.",
@@ -631,8 +632,8 @@ fn code_formular(verborgen: &str, vorgang: &str, app: bool) -> String {
             "Code aus der E-Mail",
             "<label class=\"haken\"><input type=\"checkbox\" name=\"merken\" value=\"1\"> \
              Dieses Gerät 90 Tage merken</label>\
-             <p class=\"hinweis\">Nur an Ihrem eigenen Gerät. Bitte vor dem Code ankreuzen, er wird von selbst geprüft.</p>",
-            "Nach der sechsten Ziffer wird der Code automatisch geprüft. Keine E-Mail? Schauen Sie im Spam-Ordner \
+             <p class=\"hinweis\">Nur an Ihrem eigenen Gerät.</p>",
+            "Keine E-Mail? Schauen Sie im Spam-Ordner \
              nach. Für einen neuen Code gehen Sie zurück zur Anmeldung und melden sich noch einmal an.",
             "",
         )
@@ -642,15 +643,14 @@ fn code_formular(verborgen: &str, vorgang: &str, app: bool) -> String {
          <form method=\"post\" action=\"/oauth/authorize\">{verborgen}\
          <input type=\"hidden\" name=\"entscheidung\" value=\"zulassen\">\
          <input type=\"hidden\" name=\"vorgang\" value=\"{vorgang}\">\
-         {merken}\
          <label for=\"code\" id=\"code-titel\">{feld}</label>\
-         <div class=\"code-area\" id=\"code-area\">\
+         <div class=\"code-area\" id=\"code-area\"{auto}>\
          <input id=\"code\" name=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" spellcheck=\"false\" \
          aria-describedby=\"code-hilfe\" required>\
          <div class=\"code-boxes\" aria-hidden=\"true\"><span class=\"code-box\"></span><span class=\"code-box\"></span>\
          <span class=\"code-box\"></span><span class=\"code-box\"></span><span class=\"code-box\"></span>\
          <span class=\"code-box\"></span></div></div>\
-         <p class=\"hinweis\" id=\"code-hilfe\" role=\"status\" aria-live=\"polite\">{hilfe}</p>{wechsel}\
+         <p class=\"hinweis\" id=\"code-hilfe\" role=\"status\" aria-live=\"polite\">{hilfe}</p>{wechsel}{merken}\
          <button type=\"submit\" class=\"primaer\" id=\"code-senden\">Anmelden und verbinden</button>\
          </form>\
          <form method=\"get\" action=\"/oauth/authorize\">{verborgen}\
@@ -847,7 +847,7 @@ function ziffern(){return !a.classList.contains('wh')}
 c.addEventListener('input',function(){
 if(ziffern())c.value=c.value.replace(/\D/g,'').slice(0,6);
 sync();clearTimeout(tm);
-if(ziffern()&&c.value.length===6&&!an)tm=setTimeout(function(){if(c.value.length===6&&!an){an=true;a.classList.add('pruefend');c.readOnly=true;h.textContent='Code wird geprüft …';s.textContent='Code wird geprüft …';f.requestSubmit(s)}},220);
+if(a.dataset.auto&&ziffern()&&c.value.length===6&&!an)tm=setTimeout(function(){if(c.value.length===6&&!an){an=true;a.classList.add('pruefend');c.readOnly=true;h.textContent='Code wird geprüft …';s.textContent='Code wird geprüft …';f.requestSubmit(s)}},220);
 });
 ['focus','click','keyup','select'].forEach(function(n){c.addEventListener(n,sync)});
 if(w){w.hidden=false;w.addEventListener('click',function(){

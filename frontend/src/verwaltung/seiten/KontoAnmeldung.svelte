@@ -261,7 +261,7 @@
         <img class="mx-auto size-48 rounded-lg bg-white p-2" alt="QR-Code für die Authenticator-App" src="data:image/svg+xml;charset=utf-8,{encodeURIComponent(einrichten.qr)}" />
         <p class="m-0 text-center text-xs text-muted-foreground">
           Scannen geht nicht? <a class="underline underline-offset-4" href={einrichten.uri}>In der App öffnen</a> oder diesen Schlüssel eingeben:
-          <span class="mt-1 block font-mono text-sm break-all text-foreground" data-testid="geheimnis">{gruppiert}</span>
+          <span class="mt-1 block font-mono text-[13px] break-all text-foreground sm:text-sm" data-testid="geheimnis">{gruppiert}</span>
         </p>
         <Codefeld id="stufe-code" titel="Code aus der App" bind:wert={code} fehler={codeFehler} hinweis="Die sechs Ziffern, die die App jetzt anzeigt." />
         <Dialog.Footer>

@@ -134,13 +134,18 @@ await schritt2(q);
 await kaesten(q, 0);
 await bild(q, '07-neues-geraet-code');
 const code = await mail(/Anmelde-Code: (\d{6})/, seit);
-// Wie bei Fleet: Nach der sechsten Ziffer wird der Code von selbst geprüft, ein Knopf ist nicht nötig.
+// Der Mail-Code wird nicht von selbst geprüft (der Haken „Gerät merken“ kommt erst danach), sondern mit dem Knopf.
 await q.getByLabel('Anmelde-Code').fill(code === '000000' ? '111111' : '000000');
+await kaesten(q, 6);
+await knopf(q, 'Bestätigen & anmelden').click();
 await q.getByText(/Der Code stimmt nicht/).waitFor();
 await kaesten(q, 0);
 await bild(q, '08-code-falsch');
-await q.getByLabel('Dieses Gerät 90 Tage merken').check();
 await q.getByLabel('Anmelde-Code').fill(code);
+await warte(600);
+await q.locator('h1').filter({ hasText: 'Neues Gerät bestätigen' }).waitFor();
+await q.getByLabel('Dieses Gerät 90 Tage merken').check();
+await knopf(q, 'Bestätigen & anmelden').click();
 await h1(q, 'Übersicht');
 // Gemerkt: ohne Sitzung wieder anmelden, ganz ohne Code.
 await q.context().clearCookies({ name: 'nl_verwaltung' });
@@ -180,6 +185,7 @@ await kaesten(o, 0);
 await bild(o, '10-assistent-code');
 await o.getByLabel('Code aus der E-Mail').fill(await mail(/Anmelde-Code: (\d{6})/, seit));
 await kaesten(o, 6);
+await knopf(o, 'Anmelden und verbinden').click();
 await o.waitForURL(/\/callback\?.*code=/);
 assistent.close();
 

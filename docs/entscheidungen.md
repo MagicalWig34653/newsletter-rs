@@ -1007,3 +1007,7 @@ Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `tem
 - **Grund:** Beim Anschauen der Handy-Verknüpfung fehlte das Icon oben links; die Buchstaben-Kachel passte nicht zum Icon im
   Tab und auf dem Startbildschirm. Eine helle Fassung genügt: Die Kachel hat einen eigenen Rand und steht auf hellem wie
   dunklem Grund.
+- **Nachtrag (Abnahme f-0f8575b8):** Der Mail-Code wird nicht mehr von selbst geprüft; der Haken „90 Tage merken“ steht
+  unter dem Code und der Knopf schickt ab. Grund: Wer zuerst den Code eintippte, war schon angemeldet, ohne den Haken
+  zu sehen. Die Selbstprüfung bleibt beim App-Code (kein weiteres Feld). Primärknopf mit Pfeil rechts und linksbündiger
+  Rückweg ohne Unterstreichung wie bei Fleet (Anmeldeseite; die Assistentenseite behält ihre Kartenknöpfe).

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { ArrowLeft, KeyRound, Mail, ShieldCheck } from '@lucide/svelte';
+  import { ArrowLeft, ArrowRight, KeyRound, Mail, ShieldCheck } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { anfrage, app, href, uhrzeit, type Sitzung } from './api.svelte';
@@ -155,11 +155,11 @@
         <span class="symbol" aria-hidden="true"><Mail size={22} /></span>
         <h1>Neues Gerät bestätigen</h1>
         <p class="einleitung">Dieses Gerät kennen wir noch nicht. Wir haben einen sechsstelligen Code an <strong class="wrap-anywhere">{email.trim()}</strong> geschickt. Er gilt 10 Minuten.</p>
-        <label class="mb-5 flex cursor-pointer items-start gap-2.5 text-sm">
+        <Codefeld bind:this={codefeld} id="anmelde-code" titel="Anmelde-Code" bind:wert={code} pruefend={laeuft} {fehler} hinweis="Keine E-Mail? Schauen Sie im Spam-Ordner nach." />
+        <label class="mt-4 flex cursor-pointer items-start gap-2.5 text-sm">
           <input type="checkbox" class="mt-0.5 size-4.5 shrink-0" style:accent-color="var(--akzent, #0054a3)" bind:checked={merken} />
-          <span>Dieses Gerät 90 Tage merken<span class="block text-xs text-muted-foreground">Nur an Ihrem eigenen Gerät. Dort fragen wir dann nicht mehr nach einem Code. Bitte vor dem Code ankreuzen, er wird von selbst geprüft.</span></span>
+          <span>Dieses Gerät 90 Tage merken<span class="block text-xs text-muted-foreground">Nur an Ihrem eigenen Gerät.</span></span>
         </label>
-        <Codefeld bind:this={codefeld} id="anmelde-code" titel="Anmelde-Code" bind:wert={code} fertig={() => mitCode()} pruefend={laeuft} {fehler} hinweis="Keine E-Mail? Schauen Sie im Spam-Ordner nach. Für einen neuen Code gehen Sie zurück zur Anmeldung und melden sich noch einmal an." />
       {:else}
         <span class="symbol" aria-hidden="true"><ShieldCheck size={22} /></span>
         <h1>Code aus der App</h1>
@@ -167,10 +167,10 @@
         <Codefeld bind:this={codefeld} id="anmelde-code" titel="Code" bind:wert={code} fertig={() => mitCode()} pruefend={laeuft} {fehler} wiederherstellung hinweis="App nicht zur Hand? Nehmen Sie einen Ihrer Wiederherstellungscodes." />
       {/if}
       <div class="mt-5">
-        <Button type="submit" class="knopf knopf-marke" disabled={laeuft}>{laeuft ? 'Code wird geprüft …' : 'Bestätigen & anmelden'}</Button>
+        <Button type="submit" class="knopf knopf-marke justify-between" disabled={laeuft}><span>{laeuft ? 'Code wird geprüft …' : 'Bestätigen & anmelden'}</span><ArrowRight size={17} aria-hidden="true" /></Button>
       </div>
-      <p class="hinweis !mt-5">
-        <a class="inline-flex items-center gap-1.5 underline underline-offset-4 hover:text-foreground" href={href('/')} onclick={zurueck}><ArrowLeft size={14} aria-hidden="true" />Zurück zur Anmeldung</a>
+      <p class="hinweis !mt-5 !text-left">
+        <a class="inline-flex items-center gap-1.5 hover:text-foreground" href={href('/')} onclick={zurueck}><ArrowLeft size={14} aria-hidden="true" />Zurück zur Anmeldung</a>
       </p>
     </form>
   {:else if !verloren}
