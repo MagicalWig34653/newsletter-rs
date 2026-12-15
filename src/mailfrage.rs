@@ -13,7 +13,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// Kopfzeile, mit der die Oberfläche nach „Ja, senden“ die Rückfrage beantwortet.
@@ -101,26 +101,56 @@ impl Klicks {
         ziel: &str,
         frage: impl FnOnce() -> MailFrage,
     ) -> Result<Klick, Response> {
-        let bestaetigt = h
-            .get(KOPF)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| v == "ja");
-        if !bestaetigt {
+        if !bestaetigt(h) {
             return Err(frage().antwort());
         }
-        let schluessel = format!("{person}:{mandant}:{aktion}:{ziel}");
-        let jetzt = Instant::now();
-        let mut k = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        k.retain(|_, t| jetzt.duration_since(*t) < EINMAL);
+        let schluessel = schluessel(person, mandant, aktion, ziel);
+        let mut k = self.laufende();
         if k.contains_key(&schluessel) {
-            let doppelt: Value = json!({"ergebnis": "schon_gesendet", "doppelt": true});
-            return Err((StatusCode::OK, axum::Json(doppelt)).into_response());
+            return Err(schon_gesendet());
         }
-        k.insert(schluessel.clone(), jetzt);
+        k.insert(schluessel.clone(), Instant::now());
         Ok(Klick {
             karte: self.0.clone(),
             schluessel,
             behalten: false,
         })
     }
+
+    /// Für den Zweig ohne Mail: Hat dieselbe bestätigte Aktion die Lage eben erst verändert (Doppelklick, die
+    /// zweite Anfrage liest schon den neuen Stand), ist die Antwort „schon gesendet“ statt eines Fehlers.
+    /// Erst nach dem Lesen der Lage aufrufen: Die erste Anfrage hält ihren Klick fest, bevor sie etwas ändert.
+    pub fn doppelt(
+        &self,
+        h: &HeaderMap,
+        person: u64,
+        mandant: u64,
+        aktion: &str,
+        ziel: &str,
+    ) -> Option<Response> {
+        let schluessel = schluessel(person, mandant, aktion, ziel);
+        (bestaetigt(h) && self.laufende().contains_key(&schluessel)).then(schon_gesendet)
+    }
+
+    /// Die Klicks der letzten drei Sekunden; ältere fallen weg.
+    fn laufende(&self) -> MutexGuard<'_, HashMap<String, Instant>> {
+        let mut k = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        k.retain(|_, t| t.elapsed() < EINMAL);
+        k
+    }
+}
+
+fn bestaetigt(h: &HeaderMap) -> bool {
+    h.get(KOPF)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v == "ja")
+}
+
+fn schluessel(person: u64, mandant: u64, aktion: &str, ziel: &str) -> String {
+    format!("{person}:{mandant}:{aktion}:{ziel}")
+}
+
+fn schon_gesendet() -> Response {
+    let doppelt: Value = json!({"ergebnis": "schon_gesendet", "doppelt": true});
+    (StatusCode::OK, axum::Json(doppelt)).into_response()
 }

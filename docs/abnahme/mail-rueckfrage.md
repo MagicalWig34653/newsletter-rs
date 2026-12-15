@@ -39,7 +39,8 @@ Alle Bilder aus der echten App mit Testdaten (`make bilder-verwaltung`), je in v
 | – | Import | schickt keine Mails | – |
 
 Nicht betroffen (keine Aktion in der Verwaltung): Anmeldung auf der Website, Abmelde-Link, Kontosperre, Versandbericht,
-der selbst angeforderte Link auf der Anmeldeseite.
+der selbst angeforderte Link auf der Anmeldeseite („Passwort vergessen“), dazu seit der Anmeldung mit Passwort
+(Karte CE6D8F74) der Anmelde-Code auf einem neuen Gerät und der Hinweis „neues Gerät“.
 
 Echtes E2E mit Mailpit: `e2e::mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang` (alle sieben Aktionen: erst 428 und
 kein Postausgang, dann genau eine Mail, auch bei doppelt gesendeter Anfrage). Browser: Block „Rückfrage vor der Mail“ in

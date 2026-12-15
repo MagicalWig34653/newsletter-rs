@@ -1016,3 +1016,12 @@ Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `tem
   höchstens 5 Mails in 24 Stunden); innerhalb davon geht keine weitere Bestätigungs-Mail raus. So seit Audit F2/F3
   (3.12.), jetzt zusammen per E2E `sec_abgemeldet_bleibt_bis_zur_bestaetigung` abgesichert.
 - **Grund:** Wer nur die Adresse kennt, darf weder eine Abmeldung aufheben noch das Postfach fluten.
+
+## 2026-12-15 – Doppelklick: auch die nachträglich gelesene zweite Anfrage ist kein Fehler (Karte C7D02F07)
+
+- **Entscheidung:** Ändert eine bestätigte Aktion selbst die Lage, die über „Mail oder keine“ entscheidet (Einladen,
+  nie bestätigte Empfänger-Adresse ersetzen), prüft der Zweig ohne Mail zuerst den Klick der letzten drei Sekunden
+  (`Klicks::doppelt`) und antwortet „schon gesendet“.
+- **Grund:** Kam die zweite Anfrage erst nach dem Speichern der ersten an, meldete sie „hat schon einen Zugang“ bzw.
+  „ist schon die Adresse“, obwohl alles geklappt hatte. Der E2E-Lauf traf das einmal; die Tests schicken die zweite
+  Anfrage jetzt zusätzlich nacheinander.
