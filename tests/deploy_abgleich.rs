@@ -496,13 +496,18 @@ fn jeder_zusatz_wird_eingebunden() {
     }
 }
 
-/// Der Branch `deploy` bekommt die Dateien einzeln aufgezählt: fehlt eine Stack-Datei, die update.sh einbindet,
+/// Der Branch `deploy` bekommt die Dateien einzeln aufgezählt (deploy/branch/export.sh): fehlt eine Stack-Datei, die update.sh einbindet,
 /// scheitert das Ausrollen erst auf dem Server.
 #[test]
 fn deploy_branch_enthaelt_alle_stack_dateien() {
-    let workflow = ohne_kommentare(&lies(".github/workflows/deploy-branch.yml"));
+    assert!(
+        ohne_kommentare(&lies(".github/workflows/deploy-branch.yml"))
+            .contains("deploy/branch/export.sh ../deploy"),
+        "deploy-branch.yml überträgt nicht mit deploy/branch/export.sh"
+    );
+    let export = ohne_kommentare(&lies("deploy/branch/export.sh"));
     // nur die Kopierbefehle (samt Fortsetzungszeilen) zählen
-    let kopiert: String = workflow
+    let kopiert: String = export
         .replace("\\\n", " ")
         .lines()
         .filter(|z| z.trim_start().starts_with("cp "))
@@ -512,7 +517,7 @@ fn deploy_branch_enthaelt_alle_stack_dateien() {
     for datei in swarm_dateien() {
         assert!(
             kopiert.contains(&datei.as_str()),
-            "{datei} fehlt in deploy-branch.yml"
+            "{datei} fehlt in deploy/branch/export.sh"
         );
     }
 }

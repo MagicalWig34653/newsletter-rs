@@ -2,7 +2,7 @@
 # Smoke des Swarm-Stacks auf einem eigenen Wegwerf-Swarm (Docker in Docker, Container newsletter-rs-swarm-smoke):
 #   scripts/swarm-smoke.sh [ABBILD]        (Standard: newsletter-rs:abnahme, Plattform des Hosts)
 #
-# Der Projektordner wird wie ein Checkout des Branches deploy aufgebaut (.env.example, deploy/swarm/*), dann laufen
+# Der Projektordner wird wie ein Checkout des Branches deploy aufgebaut (deploy/branch/export.sh), dann laufen
 # setup.sh, settings.sh und update.sh genau wie auf dem Server, nur mit DOCKER_HOST auf den Wegwerf-Swarm:
 #   1. setup.sh --dry-run: zeigt alles, ändert nichts (keine .env, keine Secrets, kein Stack)
 #   2. Erstinstallation mit setup.sh --yes --tag sha-aaaaaaa auf einem Swarm ohne weitere Netze: .env (0600), Secrets
@@ -11,7 +11,8 @@
 #   3. Mailserver Mailpit eintragen (sonst in der Verwaltung), dann wie der TLS-Proxy des Servers über den
 #      veröffentlichten Port 38090: Anmeldung bis zur Bestätigungs-Mail in
 #      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Proxy-Netz = ingress)
-#   4. settings.sh --set (ein Wert des Programms), update.sh --redeploy: neue Werte kommen an
+#   4. settings.sh --set (ein Wert des Programms), update.sh --redeploy: neue Werte kommen an; fremde Deploy-Sperre
+#      und unerreichbarer Docker: beide Skripte brechen ab, .env unverändert
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
 #   6. healthcheck.sh, admin.sh und Browser-E2E (erste Person über den Link aus setup.sh, Einladung per Mail in Mailpit
 #      bis zur ersten Anmeldung der eingeladenen Person, Sperre, Test-Mail an chef@example.test)
@@ -99,10 +100,7 @@ log "Test-MariaDB und Mailpit laufen (eigener Stack newsletter-test)"
 
 # Projektordner wie der Checkout von deploy (kein Git: update.sh prüft lokale Änderungen nur in einem Checkout).
 P=$TMP/srv/newsletter
-mkdir -p "$P/deploy/swarm"
-cp .env.example "$P/"
-cp CHANGELOG.md "$P/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml deploy/swarm/stack.database-url.yaml deploy/swarm/stack.node.yaml "$P/deploy/swarm/"
+deploy/branch/export.sh "$P"
 PUB=http://localhost:${APP##*:} # so erreicht auch der Browser des E2E den Stack (WebAuthn bindet an den Namen localhost)
 U=$P/deploy/swarm/update.sh
 S=$P/deploy/swarm/settings.sh
@@ -215,6 +213,19 @@ docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{
   grep -qx 'NEWSLETTER_MCP_IMPORT_DIR=/tmp' || fehler "neuer Wert nicht an die App ausgerollt"
 [[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "--redeploy hat gesichert (ohne Migration nicht nötig)"
 log "Neue Werte laufen (1 Replik, fest)"
+# Deploy-Sperre im echten Swarm: fremde Sperre bzw. unerreichbarer Docker, nichts ändert sich
+cp "$P/.env" "$TMP/env-vorher"
+printf 'deployment in progress\n' | docker config create --label "holder=smoke-fremd" "${STACK}_deployment-lock" - >/dev/null
+for lauf in "$S --set NEWSLETTER_REPLICAS=2" "$U --redeploy --yes"; do
+  read -ra cmd <<<"$lauf"
+  "${cmd[@]}" >"$TMP/sperre.out" 2>&1 && fehler "lief trotz fremder Sperre: $lauf"
+  grep -q smoke-fremd "$TMP/sperre.out" || { cat "$TMP/sperre.out"; fehler "Halter nicht genannt: $lauf"; }
+  DOCKER_HOST=tcp://127.0.0.1:1 "${cmd[@]}" >"$TMP/sperre.out" 2>&1 && fehler "lief ohne erreichbaren Docker: $lauf"
+  grep -q "Docker ist nicht erreichbar" "$TMP/sperre.out" || { cat "$TMP/sperre.out"; fehler "Grund nicht genannt: $lauf"; }
+done
+cmp -s "$P/.env" "$TMP/env-vorher" || fehler ".env trotz Sperre geändert"
+docker config rm "${STACK}_deployment-lock" >/dev/null || fehler "fremde Sperre wurde entfernt"
+log "Sperre: zweiter Lauf und unerreichbarer Docker brechen ab, .env unverändert"
 
 log "5. Update auf $TAG_B und Rückweg"
 "$U" --tag "$TAG_B" --yes || fehler "Update scheitert"
@@ -268,8 +279,7 @@ ALT=("$B2/deploy/swarm/setup.sh" --yes --tag "sha-$ALT_REF" --public-url "$PUB" 
 grep -qi 'TLS' "$TMP/alt.out" || { cat "$TMP/alt.out"; fehler "alter Stand scheitert nicht an TLS"; }
 log "alter Stand mit Standardwerten: $(grep -i -m1 'TLS' "$TMP/alt.out" | sed 's/.*Datenbank: //' | cut -c1-120)"
 # „git pull“ des Branches deploy: neue Skripte und Vorlage, .env bleibt.
-cp .env.example CHANGELOG.md "$B2/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/*.yaml "$B2/deploy/swarm/"
+deploy/branch/export.sh "$B2"
 U2=$B2/deploy/swarm/update.sh S2=$B2/deploy/swarm/settings.sh
 app_bild() { docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "${STACK}_app"; }
 bereit() { for _ in $(seq 1 60); do curl -fs "$APP/ready" >/dev/null && return 0; sleep 2; done; return 1; }
