@@ -20,6 +20,8 @@ set -euo pipefail
 BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=deploy/swarm/lib.sh
 source "$BASE/../swarm/lib.sh"
+# shellcheck source=deploy/swarm/secrets.sh
+source "$BASE/../swarm/secrets.sh"
 TAG="" DRY=0 ROLLBACK=0 REDEPLOY=0 SKIP_BACKUP=0 YES=0 ENV_FILE="" NO_PULL="${NEWSLETTER_NO_PULL:-0}"
 CHANGELOG_PFAD=/usr/share/newsletter/CHANGELOG.md
 while [ $# -gt 0 ]; do

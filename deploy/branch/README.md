@@ -39,8 +39,8 @@ schicken. Bis dahin gehen keine Mails hinaus.
 - Einstellungen: `deploy/<swarm|compose>/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, dann `update.sh --redeploy`.
 - Update: `update.sh` zeigt „Was ist neu“, fragt einmal nach, sichert und rollt aus (`--dry-run` zeigt nur). Rückweg: `update.sh --rollback`.
 - Zustand und Version: `healthcheck.sh`. Weitere Zugänge: `admin.sh anlegen --email … --name …`.
-- Compose zusätzlich: `deploy/compose/backup.sh` (Sicherung nach `backups/`, `--keep N`) und
-  `deploy/compose/restore.sh <Datei>` (Rückspielen nach Bestätigung).
+- Sicherung: `scripts/backup-db.sh` (Compose: `deploy/compose/backup.sh`), nach `backups/`, `--keep N`; zurück mit
+  `scripts/restore-db.sh <Ordner>` (Compose: `deploy/compose/restore.sh <Ordner>`), nach Bestätigung.
 
 Bash 4.4 oder neuer; für die Oberfläche `whiptail` (`apt install whiptail`). Die Tabellen
 `deploy/swarm/config-registry.tsv` und `config-help.tsv` gehören zu `settings.sh`.

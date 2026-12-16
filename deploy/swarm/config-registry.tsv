@@ -1,5 +1,6 @@
-# Variablen der .env (Vorlage .env.example) für settings.sh und setup.sh. Handgepflegt; scripts/test-deploy-skripte.sh prüft, dass
-# jede Variable der Vorlage hier steht. Spalten durch Tabulator getrennt:
+# Variablen der .env, die das Programm selbst liest (Vorlage .env.example), für settings.sh und setup.sh; die Variablen
+# nur für Ausrollen, Datenbank und Compose stehen in config-extra.tsv (wie Todolino). Beide Tabellen sind handgepflegt.
+# scripts/test-deploy-skripte.sh prüft, dass jede Variable der Vorlage in einer der beiden steht. Spalten durch Tabulator getrennt:
 #   key group type default unit min max choices apply secret summary
 # type: int, number, choice, secret, readonly, text:<Regel>; ein ? am Ende (text:url?, choice?) = leer erlaubt.
 # default: was gilt, wenn die Variable fehlt (Default im Stack bzw. im Programm), nicht der Wert der Vorlage.
@@ -7,16 +8,6 @@
 #        update = setzt update.sh selbst, compose = nur Compose (im Swarm ohne Wirkung),
 #        start = nur beim ersten Start gelesen, danach gilt die Verwaltung: settings.sh bietet die Variable nicht an.
 #key	group	type	default	unit	min	max	choices	apply	secret	summary
-STACK	Abbild und Stack	text:stackname	newsletter			31		skript	0	Name des Swarm-Stacks; die Secrets heißen <STACK>_database_url, <STACK>_encryption_key, <STACK>_website_key und <STACK>_turnstile_secret.
-NEWSLETTER_IMAGE_TAG	Abbild und Stack	readonly				128		update	0	Laufender Stand (sha-<kurz> oder 1.2.3); setzt update.sh.
-NEWSLETTER_IMAGE_TAG_PREVIOUS	Abbild und Stack	readonly				128		update	0	Vorheriger Stand für den Rückweg; setzt update.sh.
-NEWSLETTER_MIGRATE_ON_START	Abbild und Stack	readonly				128		update	0	Nur Compose: „aus“ nach einem Rückweg (das ältere Abbild migriert nicht); setzt update.sh.
-NEWSLETTER_SWARM_PORT	Abbild und Stack	int	38090		1	65535		rollout	0	Host-Port, auf den der TLS-Proxy des Servers leitet (127.0.0.1:<Port>).
-NEWSLETTER_REPLICAS	Abbild und Stack	int	1		1	10		rollout	0	Zahl der Replikas des allgemeinen Dienstes (app) im Swarm; mit bevorzugtem Node läuft er auf den übrigen Nodes als Ersatz.
-NEWSLETTER_BEVORZUGTER_NODE	Abbild und Stack	text:host?				253		rollout	0	Swarm-Node (aus der Liste der vorhandenen Nodes), auf dem ein eigener Dienst mit eigenem Port läuft; der allgemeine Dienst bleibt auf den übrigen Nodes als Ersatz. Leer = alles wie bisher.
-NEWSLETTER_BEVORZUGT_REPLICAS	Abbild und Stack	int	1		1	10		rollout	0	Zahl der Replikas des bevorzugten Dienstes (app-bevorzugt) auf dem bevorzugten Node.
-NEWSLETTER_BEVORZUGT_PORT	Abbild und Stack	int	38091		1	65535		rollout	0	Host-Port des bevorzugten Dienstes; der TLS-Proxy ruft ihn zuerst (127.0.0.1:<Port>), den allgemeinen Port nur als Ersatz (backup).
-NEWSLETTER_BACKUP_COMMAND	Abbild und Stack	text:command?				1000		skript	0	Befehl, der vor jedem Update einen frischen Dump erzeugt (leer = update.sh fragt nach).
 NEWSLETTER_PUBLIC_URL	Darstellung	text:url				200		rollout	0	Öffentliche Adresse der Anmeldeseite und der Links in den Mails (https://…).
 NEWSLETTER_ACCENT_COLOR	Übernahme vom alten Stand	text:color	#0054a3			7		start	0	Nur Übernahme beim ersten Start (steht nicht mehr in der Vorlage), danach Verwaltung > Einstellungen: Akzentfarbe als #rrggbb.
 NEWSLETTER_CONSENT_VERSION	Übernahme vom alten Stand	text:token	2026-12			64		start	0	Nur Übernahme beim ersten Start (steht nicht mehr in der Vorlage), danach Verwaltung > Einstellungen: Stand des Einwilligungstextes; wird mit jeder Anmeldung gespeichert.
@@ -41,27 +32,9 @@ NEWSLETTER_FOTO_QUELLEN	Rückmeldung und Assistent	text:urls?				1000		start	0	�
 NEWSLETTER_MCP_HTTP	Rückmeldung und Assistent	choice?	aus				an|aus	start	0	Übernahmequelle beim Update (danach Verwaltung > Server): an = Assistenten-Zugang unter /mcp mit OAuth.
 NEWSLETTER_PASSKEY_RP_ID	Rückmeldung und Assistent	text:host?				253		rollout	0	Domain der Passkeys, nur wenn abweichend von NEWSLETTER_PUBLIC_URL.
 NEWSLETTER_PASSKEY_ORIGIN	Rückmeldung und Assistent	text:origin?				253		rollout	0	Ursprung der Verwaltung, nur wenn abweichend von NEWSLETTER_PUBLIC_URL.
-DB_PASSWORD	Geheimnisse	secret						rollout	1	Passwort des Datenbank-Benutzers; nur als Swarm-Secret (settings.sh --secret-file).
 DATABASE_URL	Geheimnisse	secret						rollout	1	Ganze Datenbank-Adresse (Compose und alte Abbilder); nie in dieser Datei.
 NEWSLETTER_ENCRYPTION_KEY	Geheimnisse	secret						rollout	1	Schlüssel für die Geheimnisse in der Datenbank (openssl rand -base64 32); im Swarm nur als Secret <STACK>_encryption_key. Wechsel nur wie in der Deploy-Anleitung.
 NEWSLETTER_ENCRYPTION_KEY_OLD	Geheimnisse	secret						rollout	1	Nur beim Schlüsselwechsel: der bisherige Schlüssel; im Swarm nur als Secret <STACK>_encryption_key_old.
 SMTP_PASS	Geheimnisse	secret						start	1	Nur Compose, nur Übernahme beim ersten Start: Passwort des alten Postausgangs. Im Swarm kommt es aus dem alten Secret <STACK>_smtp_pass (stack.smtp-pass.yaml).
 NEWSLETTER_WEBSITE_KEY	Geheimnisse	secret						start	1	Schlüssel der Website-Anbindung (PHP-Bibliothek); im Swarm nur als Secret <STACK>_website_key, leer = aus.
 NEWSLETTER_TURNSTILE_SECRET	Geheimnisse	secret						start	1	Geheimer Turnstile-Schlüssel der Website; im Swarm nur als Secret <STACK>_turnstile_secret.
-COMPOSE_PROJECT_NAME	Nur für Sonderfälle	text:stackname	newsletter			31		compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Projektname für Docker Compose.
-NEWSLETTER_PLATFORM	Nur für Sonderfälle	choice	linux/amd64				linux/amd64|linux/arm64	compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Plattform des Abbilds unter Compose.
-NEWSLETTER_PORT	Nur Compose	int	8080		1	65535		compose	0	Port auf dem Host unter Compose.
-MAILPIT_UI_PORT	Nur für Sonderfälle	int	8025		1	65535		compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Port der Mailpit-Oberfläche unter Compose.
-DB_HOST	Datenbank	text:host?				253		rollout	0	Host der MariaDB (von allen Swarm-Knoten erreichbar).
-DB_PORT	Datenbank	int	3306		1	65535		rollout	0	Port der MariaDB.
-DB_NAME	Datenbank	text:dbident?	newsletter			64		rollout	0	Name der Datenbank.
-DB_USER	Datenbank	text:dbuser?	newsletter			80		rollout	0	Datenbank-Benutzer; das Passwort liegt im Swarm-Secret.
-DB_PASSWORD_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem DB-Passwort (leer: <STACK>_db_password).
-ENCRYPTION_KEY_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem Schlüssel der Mailserver-Passwörter.
-WEBSITE_KEY_SECRET	Secret-Namen	text:secretname?				64		start	0	Name des Swarm-Secrets mit dem Schlüssel der Website-Anbindung.
-TURNSTILE_SECRET_SECRET	Secret-Namen	text:secretname?				64		start	0	Name des Swarm-Secrets mit dem Turnstile-Geheimnis.
-DATABASE_URL_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Nur Bestand: alte Datenbank-Adresse für den Rückweg; setzt update.sh.
-MARIADB_DATABASE	Nur für Sonderfälle	text:dbident	newsletter			64		compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Datenbank der mitgelieferten MariaDB (Compose).
-MARIADB_USER	Nur für Sonderfälle	text:dbident	newsletter			64		compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Benutzer der mitgelieferten MariaDB (Compose).
-MARIADB_PASSWORD	Nur Compose	secret						compose	1	Passwort der MariaDB unter Compose; im Swarm leer lassen.
-MARIADB_ROOT_PASSWORD	Nur Compose	secret						compose	1	Root-Passwort der MariaDB unter Compose; im Swarm leer lassen.
