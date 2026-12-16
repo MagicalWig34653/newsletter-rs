@@ -1,24 +1,17 @@
 //! Benutzer, Gruppen, Rechte, Sitzungen, Einrichtungslinks und Passkeys gegen eine echte MariaDB.
 //! Das Gerät ist der virtuelle Authenticator `newsletter::passkey::testgeraet`.
 
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use newsletter::benutzer::{self, RECHTE};
-use newsletter::passkey::{self, Fehler, Rp, testgeraet};
+use newsletter::passkey::{self, Fehler, testgeraet};
 use newsletter::store::{Store, StoreError, testdb};
 use serde_json::Value;
 
 fn t0() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 4, 9, 0, 0).unwrap()
-}
-
-fn rp() -> Rp {
-    Rp::neu(
-        "https://news.example.test",
-        None,
-        None,
-        "Beispielpraxis Newsletter",
-    )
-    .unwrap()
 }
 
 /// Benutzer ohne Passkey (Einladung offen).
@@ -62,7 +55,7 @@ async fn standardgruppen_und_feste_rechte() {
 #[tokio::test]
 async fn passkey_anmelden_rechte_und_sperre() {
     let st = testdb::fresh().await;
-    let rp = rp();
+    let rp = aufbau::rp("https://news.example.test");
     let (id, mut chef) =
         testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
     let (pflege, mut pg) = testgeraet::person(
@@ -112,7 +105,7 @@ async fn passkey_anmelden_rechte_und_sperre() {
 #[tokio::test]
 async fn anmeldung_prueft_challenge_ursprung_signatur_und_zaehler() {
     let st = testdb::fresh().await;
-    let rp = rp();
+    let rp = aufbau::rp("https://news.example.test");
     let (id, mut g) =
         testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
 
@@ -178,7 +171,7 @@ async fn anmeldung_prueft_challenge_ursprung_signatur_und_zaehler() {
 #[tokio::test]
 async fn einrichtungslink_einmal_gueltig_und_beendet_sitzungen() {
     let st = testdb::fresh().await;
-    let rp = rp();
+    let rp = aufbau::rp("https://news.example.test");
     let (id, mut g) =
         testgeraet::person(&st, &rp, "r@example.test", "R", &["Verwaltung"], t0()).await;
     let (sitzung, _) = benutzer::sitzung_anlegen(&st, id, "192.0.2.1", t0())
@@ -245,7 +238,7 @@ async fn einrichtungslink_einmal_gueltig_und_beendet_sitzungen() {
 #[tokio::test]
 async fn neuer_benutzer_richtet_passkey_ueber_einladung_ein() {
     let st = testdb::fresh().await;
-    let rp = rp();
+    let rp = aufbau::rp("https://news.example.test");
     let chef = person(&st, "chef@example.test", "Chef", &["Verwaltung"]).await;
     let (id, token) = benutzer::anlegen(
         &st,
@@ -303,7 +296,7 @@ async fn neuer_benutzer_richtet_passkey_ueber_einladung_ein() {
 #[tokio::test]
 async fn mehrere_passkeys_letzter_bleibt() {
     let st = testdb::fresh().await;
-    let rp = rp();
+    let rp = aufbau::rp("https://news.example.test");
     let (id, mut g) =
         testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
     let (andere, _) =
@@ -396,7 +389,7 @@ async fn letzter_verwalter_nicht_sperrbar() {
         .find(|g| g.name == "Verwaltung")
         .unwrap()
         .id;
-    let e = benutzer::gruppe_rechte_setzen(&st, gid, &["kontakte.lesen"], Some(a), t0())
+    let e = benutzer::gruppe_setzen(&st, gid, &["kontakte.lesen"], None, Some(a), t0())
         .await
         .unwrap_err();
     assert!(matches!(e, StoreError::State(_)), "{e}");
@@ -638,7 +631,7 @@ async fn gesperrte_person_ist_trotz_langer_sitzung_sofort_draussen() {
 #[tokio::test]
 async fn neuer_passkey_per_link_trennt_assistenten_und_alte_links() {
     let st = testdb::fresh().await;
-    let rp = rp();
+    let rp = aufbau::rp("https://news.example.test");
     let (id, mut g) =
         testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
     sqlx::query("INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES ('c', 'c', '[]', NOW(3))")

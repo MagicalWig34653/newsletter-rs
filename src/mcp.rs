@@ -71,6 +71,7 @@ pub struct Server {
 
 impl Server {
     /// Ein Server ohne eigene Adressen und Ordner, für Tests der HTTP-Wege.
+    #[cfg(any(test, feature = "testhilfen"))]
     pub fn fuer_test(
         store: Store,
         mailer: Arc<dyn Mailer>,

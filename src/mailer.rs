@@ -272,6 +272,7 @@ impl SmtpMailer {
     }
 
     /// Nur für Tests: eigene Auflösung statt System-DNS.
+    #[cfg(any(test, feature = "testhilfen"))]
     pub fn mit_aufloeser(mut self, a: Aufloeser) -> Self {
         self.aufloeser = Some(a);
         self

@@ -2,6 +2,10 @@
 //! Anmeldung per Passkey (virtueller Authenticator `passkey::testgeraet`), genau ein Recht je Route, CSRF,
 //! Sitzungsablauf, letzter Verwalter, eigene Passkeys und die Abläufe.
 
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+use aufbau::{MemMailer, datenbank, options, rp};
+
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -10,12 +14,10 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::benutzer::{self, RECHTE};
 use newsletter::installation::Installation;
-use newsletter::mailer::{Mail, Mailer, SendError};
-use newsletter::passkey::Rp;
+use newsletter::mailer::Mail;
 use newsletter::passkey::testgeraet::{self, Geraet};
 use newsletter::proxy::TrustedProxies;
 use newsletter::store::{self, SignupInput, Store};
-use newsletter::versand::Settings;
 use newsletter::web::{Options, router};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -24,31 +26,6 @@ use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
 const PUBLIC: &str = "http://news.example.test";
-
-fn rp() -> Rp {
-    Rp {
-        id: "news.example.test".into(),
-        origin: PUBLIC.into(),
-        name: "Beispielpraxis Newsletter".into(),
-    }
-}
-
-#[derive(Default)]
-struct MemMailer {
-    sent: Mutex<Vec<Mail>>,
-}
-
-#[async_trait::async_trait]
-impl Mailer for MemMailer {
-    async fn send(
-        &self,
-        _ms: &newsletter::mailserver::Mailserver,
-        mail: Mail,
-    ) -> Result<(), SendError> {
-        self.sent.lock().unwrap().push(mail);
-        Ok(())
-    }
-}
 
 struct Env {
     app: Router,
@@ -80,20 +57,7 @@ struct Wer {
 }
 
 async fn env() -> Env {
-    let st = store::testdb::fresh().await;
-    st.mailserver_anlegen(
-        newsletter::mailserver::MANDANT,
-        &newsletter::mailserver::test_eingabe(
-            "Praxis",
-            "127.0.0.1",
-            1025,
-            "newsletter@example.test",
-        ),
-        &newsletter::schluessel::test_schluessel(),
-        Utc::now(),
-    )
-    .await
-    .unwrap();
+    let st = datenbank("newsletter@example.test").await;
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
         Utc.with_ymd_and_hms(2026, 12, 4, 10, 0, 0).unwrap(),
@@ -101,29 +65,9 @@ async fn env() -> Env {
     let n = now.clone();
     let installation = Installation::neu(false, vec![], TrustedProxies::default());
     let app = router(Options {
-        store: st.clone(),
-        mailer: mail.clone(),
-        public_url: PUBLIC.into(),
-        schluessel: newsletter::schluessel::test_schluessel(),
-        installation: installation.clone(),
-        signup_limit: 1000,
-        mail_limit_per_hour: 1000,
         clock: Arc::new(move || *n.lock().unwrap()),
-        versand: Settings {
-            max_attempts: 3,
-            public_url: PUBLIC.into(),
-        },
-        mcp: newsletter::mcp::Server::fuer_test(
-            st.clone(),
-            mail.clone(),
-            Settings {
-                max_attempts: 3,
-                public_url: PUBLIC.into(),
-            },
-            installation,
-        ),
-        passkey: Some(rp()),
-        turnstile_url: String::new(),
+        passkey: Some(rp(PUBLIC)),
+        ..options(&st, mail.clone(), PUBLIC, installation)
     });
     Env { app, st, mail, now }
 }
@@ -216,7 +160,7 @@ impl Env {
     async fn verwalter_mit_geraet(&self) -> (u64, Wer, Geraet) {
         let (id, g) = testgeraet::person(
             &self.st,
-            &rp(),
+            &rp(PUBLIC),
             "chef@example.test",
             "Chef",
             &["Verwaltung"],
@@ -319,7 +263,7 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
     // Unbekanntes Gerät, falsche Signatur und fremder Ursprung sehen gleich aus.
     let mut fremd = Geraet::neu(PUBLIC);
     let (andere, _) = e.mit_rechten("Andere", &["kontakte.lesen"]).await;
-    let o = newsletter::passkey::registrierung_beginnen(&e.st, &rp(), andere, None, e.t())
+    let o = newsletter::passkey::registrierung_beginnen(&e.st, &rp(PUBLIC), andere, None, e.t())
         .await
         .unwrap();
     fremd.erzeugen(&o);
@@ -1746,7 +1690,7 @@ async fn viele_fehlversuche_sperren_das_konto_und_melden_es_der_verwaltung() {
     e.verwalter().await;
     let (_, mut g) = testgeraet::person(
         &e.st,
-        &rp(),
+        &rp(PUBLIC),
         "opfer@example.test",
         "Olga Opfer",
         &["Adresspflege"],
@@ -1915,7 +1859,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
     // Der Passkey einer anderen Person zählt nicht.
     let (_, mut fremd) = testgeraet::person(
         &e.st,
-        &rp(),
+        &rp(PUBLIC),
         "fremd@example.test",
         "Fremd",
         &["Verwaltung"],
