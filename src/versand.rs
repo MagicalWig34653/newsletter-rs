@@ -238,6 +238,9 @@ impl Store {
 
     /// Gibt einen Entwurf frei: legt für jeden angemeldeten Kontakt genau eine Sendung an und liefert
     /// deren Zahl. Ist der Newsletter schon freigegeben, ändert ein weiterer Aufruf nichts (0).
+    /// Ohne Freigabe-Code, darum nur für Tests; das Programm gibt über
+    /// [`Store::approve_tested_campaign`] frei.
+    #[cfg(any(test, feature = "testhilfen"))]
     pub async fn approve_campaign(&self, id: u64, now: DateTime<Utc>) -> Result<u64, StoreError> {
         let mut tx = self.pool().begin().await?;
         let c = lock_campaign(&mut tx, self.mandant(), id).await?;
@@ -268,7 +271,7 @@ impl Store {
 
     /// Freigabe nur für genau die zuletzt getestete Fassung: `freigabe_code` muss der Code aus der
     /// letzten Test-Mail sein, und der Inhalt darf sich seitdem nicht geändert haben. Liefert die Zahl
-    /// der Sendungen. Anders als [`Store::approve_campaign`] ist eine zweite Freigabe ein Fehler.
+    /// der Sendungen. Eine zweite Freigabe ist ein Fehler.
     pub async fn approve_tested_campaign(
         &self,
         id: u64,

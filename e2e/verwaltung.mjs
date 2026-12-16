@@ -875,6 +875,8 @@ await ohneKontaktLinks(p);
       await p.goto(`${BASE}/verwaltung${pfad}`);
       const karten = p.locator('[data-testid="platzhalter"] .grid > :is(div, li)');
       await karten.nth(1).waitFor();
+      // Die Platzhalter fliegen ein (`platz-ein`, 8 px): erst messen, wenn sie stehen.
+      await p.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.animationName === 'platz-ein').map((x) => x.finished)));
       const [a, b] = [await karten.nth(0).boundingBox(), await karten.nth(1).boundingBox()];
       assert.ok(Math.abs(a.y - b.y) < 1 && b.x > a.x + a.width - 1, `${name}: Platzhalter nicht in zwei Spalten (${JSON.stringify([a, b])})`);
     } finally {

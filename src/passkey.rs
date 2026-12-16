@@ -787,9 +787,10 @@ pub async fn entfernen(
     Ok(())
 }
 
-/// Virtueller Authenticator in Software für Tests (wie `testdb` immer mitgebaut, damit Integrations- und
-/// E2E-Tests ihn nutzen können). Er antwortet wie ein echtes Gerät auf `create()` und `get()`: ES256,
+/// Virtueller Authenticator in Software für Tests (wie `testdb` nur mit dem Feature `testhilfen`, das die
+/// Tests einschalten). Er antwortet wie ein echtes Gerät auf `create()` und `get()`: ES256,
 /// Benutzer anwesend und geprüft, Zähler zählt hoch. Nur für Tests; kein Produktionspfad ruft ihn auf.
+#[cfg(any(test, feature = "testhilfen"))]
 pub mod testgeraet {
     use super::{B64, Value, json};
     use base64::Engine;

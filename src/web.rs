@@ -545,11 +545,6 @@ fn clean_source(s: &str) -> String {
     s.trim().chars().take(MAX_SOURCE).collect()
 }
 
-/// Einfache, strenge Prüfung: genau eine Adresse ohne Namen, Domain mit Punkt, in Normalform darstellbar.
-pub fn valid_email(s: &str) -> bool {
-    normalize_email(s).is_some()
-}
-
 /// Eindeutige Normalform einer Adresse: lokaler Teil nur ASCII (Schreibweise bleibt), Domain nach IDNA
 /// in ASCII und klein. `None` bei ungültiger Adresse. Gespeichert, verglichen und angeschrieben wird nur
 /// diese Form; so trifft eine ähnlich aussehende Adresse (z. B. mit `İ`) keinen fremden Kontakt.
