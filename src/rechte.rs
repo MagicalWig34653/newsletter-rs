@@ -2,7 +2,7 @@
 //! für Newsletter N?“ Verwaltung und Assistent (MCP) fragen nur hier; jede Abfrage von Empfängern und Versänden
 //! nimmt ihren Filter aus dem [`Umfang`], den diese Prüfung liefert. `tests/rechte.rs` fällt durch, sobald eine
 //! Abfrage auf Kontakte, Abos, Versände oder Sendungen in irgendeiner Datei unter `src/` ohne diesen Filter (oder
-//! ohne die begründete Markierung `// nl-frei: Grund`) hinzukommt.
+//! ohne die Markierung `// nl-frei:` mit benannter Prüfung) hinzukommt.
 //!
 //! Zwei Arten von Rechten: *Newsletter-Rechte* ([`NEWSLETTER_RECHTE`]) gelten nur für die Newsletter der Gruppe
 //! (`user_groups.alle_newsletter` oder Zeilen in `gruppe_newsletter`); *Kundenrechte* gelten für den ganzen Kunden.
@@ -57,6 +57,7 @@ impl Umfang {
         match self {
             Umfang::Alle => "TRUE".into(),
             Umfang::Auswahl(s) if s.is_empty() => "FALSE".into(),
+            // nl-frei: das ist der Filter selbst (`Umfang::kontakte`)
             Umfang::Auswahl(s) => format!(
                 "EXISTS (SELECT 1 FROM abos nl_a WHERE nl_a.contact_id = {alias}.id AND nl_a.newsletter_id IN ({}))",
                 Self::liste(s)

@@ -1383,7 +1383,7 @@ async fn bestaetigen(
 /// Bedingung „unzustellbar“: Die letzte abgeschlossene Sendung an den Kontakt ist endgültig gescheitert.
 /// Die letzte Sendung schlug endgültig fehl. Sendungen vor der letzten Bestätigung (der Anmeldung oder einer
 /// neuen Adresse) zählen nicht: Das Postfach ist seither nachgewiesen.
-// nl-frei: Zustand der Person selbst (ihre Adresse ist unzustellbar), nicht eines Newsletters; Aufrufer filtern mit dem Umfang
+// nl-frei: Zustand der Person selbst (Adresse unzustellbar); die Abfragen damit filtern mit `Umfang::kontakte`
 const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM deliveries d WHERE d.contact_id = c.id \
      AND d.status = 'failed' AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) \
      AND NOT EXISTS (SELECT 1 FROM email_changes e WHERE e.contact_id = c.id AND e.at > d.next_attempt_at) AND d.id = (SELECT MAX(d2.id) FROM deliveries d2 WHERE d2.contact_id = c.id \
@@ -1436,7 +1436,7 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
     let letzter = match letzter {
         Some((id, betreff, status, freigabe, fertig)) => {
             let r = st.report(id).await?;
-            // nl-frei: der Versand `id` stammt aus dem Umfang (oben gefiltert)
+            // nl-frei: der Versand `id` stammt aus dem Umfang (oben mit `Umfang::versaende` gefiltert)
             let abgemeldet: i64 = sqlx::query_scalar(
                 "SELECT COUNT(*) FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
                  WHERE d.campaign_id = ? AND d.status = 'sent' AND c.status = 'unsubscribed' \
@@ -3456,7 +3456,7 @@ async fn mailserver_liste(State(a): St, h: HeaderMap) -> Response {
 
 /// Auswahl für Newsletter: nur Bezeichnung und Absender, für alle, die Newsletter schreiben.
 async fn mailserver_auswahl(State(a): St, h: HeaderMap) -> Response {
-    // nl-frei: Mailserver gehören dem Kunden, die Liste zeigt nur Bezeichnung und Absender
+    // nl-frei: Kundenebene: Mailserver-Liste (nur Bezeichnung und Absender), `versand.bearbeiten` genügt
     let s = tor!(a, h, false, Some("versand.bearbeiten"));
     match a.o.store.mailserver_liste(s.mandant).await {
         Ok(l) => ok(json!({"mailserver": l.iter().map(|m| json!({

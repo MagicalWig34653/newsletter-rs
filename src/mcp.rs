@@ -288,7 +288,7 @@ impl Server {
         };
         if genannt {
             let wunsch = self.newsletter_waehlen(umfang, a).await?;
-            // nl-frei: der Versand ist schon gegen den Umfang geprüft, gelesen wird nur sein Newsletter
+            // nl-frei: oben gegen `Umfang::versaende` geprüft, gelesen wird nur der Newsletter des Versands
             let tatsaechlich: Option<u64> = sqlx::query_scalar(
                 "SELECT newsletter_id FROM campaigns WHERE id = ? AND mandant_id = ?",
             )
