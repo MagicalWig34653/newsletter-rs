@@ -684,7 +684,7 @@ enum Angemeldet {
     /// Person und gegebenenfalls das Cookie für das gemerkte Gerät.
     Ja(u64, Option<HeaderValue>),
     /// Formular noch einmal: Status, Fehlertext, zweiter Schritt (Kennung, Code aus der App).
-    Noch(StatusCode, Option<&'static str>, Option<(String, bool)>),
+    Noch(StatusCode, Option<String>, Option<(String, bool)>),
 }
 
 const NICHT_GEKLAPPT: &str = "Die Anmeldung hat nicht geklappt. Bitte noch einmal versuchen.";
@@ -699,33 +699,14 @@ async fn anmeldung_im_formular(
 ) -> Result<Angemeldet, sqlx::Error> {
     use crate::verwaltung::{Anmeldefehler, zugang};
     let get = |k: &str| p.get(k).map(String::as_str).unwrap_or_default();
-    let abgelehnt = |e: Anmeldefehler, falsch: &'static str, schritt| match e {
-        Anmeldefehler::Store(e) => Err(db(e)),
-        Anmeldefehler::Gesperrt { .. } => Ok(Angemeldet::Noch(
-            StatusCode::TOO_MANY_REQUESTS,
-            Some("Zu viele Versuche. Die Anmeldung ist vorübergehend gesperrt."),
-            None,
-        )),
-        Anmeldefehler::NurZweiteStufe => Ok(Angemeldet::Noch(
-            StatusCode::FORBIDDEN,
-            Some(zugang::NUR_ZWEITE_STUFE),
-            None,
-        )),
-        Anmeldefehler::KeinCode => Ok(Angemeldet::Noch(
-            StatusCode::SERVICE_UNAVAILABLE,
-            Some(zugang::KEIN_CODE),
-            None,
-        )),
-        Anmeldefehler::ZuVieleCodes => Ok(Angemeldet::Noch(
-            StatusCode::TOO_MANY_REQUESTS,
-            Some(zugang::ZU_VIELE_CODES),
-            None,
-        )),
-        Anmeldefehler::Abgelehnt => Ok(Angemeldet::Noch(
-            StatusCode::UNAUTHORIZED,
-            Some(falsch),
-            schritt,
-        )),
+    let abgelehnt = |e: Anmeldefehler,
+                     falsch: &str,
+                     schritt: Option<(String, bool)>|
+     -> Result<Angemeldet, sqlx::Error> {
+        // Zum zweiten Schritt geht es nur nach einer falschen Eingabe zurück, nicht nach Sperre oder Ausfall.
+        let schritt = schritt.filter(|_| matches!(e, Anmeldefehler::Abgelehnt));
+        let (status, text) = e.antwort(falsch).map_err(db)?;
+        Ok(Angemeldet::Noch(status, Some(text), schritt))
     };
     if !get("vorgang").is_empty() {
         let vorgang = get("vorgang");
@@ -762,7 +743,7 @@ async fn anmeldung_im_formular(
     }
     let nein = Ok(Angemeldet::Noch(
         StatusCode::UNAUTHORIZED,
-        Some(NICHT_GEKLAPPT),
+        Some(NICHT_GEKLAPPT.to_string()),
         None,
     ));
     let Some(rp) = a.o.passkey.as_ref() else {
@@ -773,8 +754,7 @@ async fn anmeldung_im_formular(
     };
     match crate::verwaltung::passkey_anmelden(a, rp, ip, &cred).await {
         Ok(uid) => Ok(Angemeldet::Ja(uid, None)),
-        Err(Anmeldefehler::Store(e)) => Err(db(e)),
-        Err(_) => nein,
+        Err(e) => abgelehnt(e, NICHT_GEKLAPPT, None),
     }
 }
 
@@ -1011,7 +991,7 @@ pub(crate) async fn authorize_post(
         Ok(Angemeldet::Ja(uid, cookie)) => (uid, cookie),
         Ok(Angemeldet::Noch(status, text, schritt)) => {
             let schritt = schritt.as_ref().map(|(v, app)| (v.as_str(), *app));
-            let f = formular(&a, &an, &p, text, schritt).await;
+            let f = formular(&a, &an, &p, text.as_deref(), schritt).await;
             return formular_antwort(status, f, &an);
         }
         Err(e) => return fehler_zurueck(AnfrageFehler::Db(e), issuer),

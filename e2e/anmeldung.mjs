@@ -308,6 +308,14 @@ await t.getByText(/Zu viele Versuche\. Die Anmeldung über diesen Internetanschl
 await t.getByText(/Nutzen Sie eine Authenticator-App, geht das erst ab \d\d:\d\d Uhr/).waitFor();
 assert.ok(await t.getByRole('button', { name: /^Anmelden/ }).isDisabled());
 await bild(t, '20-gesperrt');
+// Der Assistent nennt dieselbe Sperre, mit ihrem Ende.
+const u = await neueSeite();
+await u.goto(`${BASE}/oauth/authorize?${anfrageOauth}`);
+await u.getByLabel('E-Mail-Adresse').fill(WER);
+await u.getByLabel('Passwort', { exact: true }).fill(passwort);
+await knopf(u, 'Anmelden und verbinden').click();
+await u.getByText(/^Zu viele Versuche\. Die Anmeldung ist bis \d\d:\d\d Uhr gesperrt\.$/).waitFor();
+await bild(u, '23-assistent-gesperrt');
 assert.ok(zweites !== passwort);
 
 assert.deepEqual(fehler, []);
