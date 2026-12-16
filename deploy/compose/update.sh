@@ -80,6 +80,11 @@ if [ "$ROLLBACK" = 1 ]; then
   step "Rückweg: $IMAGE:${CUR:-?} -> $IMAGE:$PREV (das Datenbankschema wird nicht zurückgesetzt)"
   confirm "Zurück auf $PREV?"
   schluessel_sicherstellen
+  if [ "$DRY" = 1 ]; then trocken "prüfen: trennt $PREV die Kunden? Sonst nur bei genau einem Kunden"
+  elif trennung_entfaellt "$IMAGE:$PREV" "$IMAGE:$CUR"; then
+    bericht="$(C run --rm -T -e RUST_LOG=info app migrate 2>&1)" || true  # die Zahl steht vor jeder Migration da
+    kunden_sperre "$(kunden_aus_bericht <<<"$bericht")" "$PREV"
+  fi
   # Das ältere Abbild kennt neuere Migrationen nicht und würde sonst nicht starten (docs/deploy-anleitung.md).
   set_env NEWSLETTER_MIGRATE_ON_START aus
   export NEWSLETTER_MIGRATE_ON_START=aus

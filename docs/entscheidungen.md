@@ -1135,3 +1135,19 @@ Lino: „Warum steht da oben die Mail Adresse?“
   Nachladen des laufenden Versands oder eine Aktion, bleibt die Seite stehen. Lässt sich die Sitzung nicht abfragen,
   steht dort „Gerade nicht erreichbar“ statt der Anmeldeseite. Kein automatisches Wiederholen (nur beim Versand, der
   ohnehin alle 5 Sekunden nachlädt).
+
+## 2026-12-16 – Rückweg vor die Kundentrennung gesperrt (Karte C7A6E12A)
+
+- **Entscheidung:** `update.sh --rollback` (Compose und Swarm) bricht ab, wenn das Zielabbild Kunden nicht trennt, das
+  laufende es tut und die Datenbank mehr als einen Kunden hat oder die Zahl nicht feststellbar ist. Kein Schalter zum
+  Übergehen. Setzt „zurück darauf nur, solange es genau einen Kunden gibt“ (Mandanten Stufe 2) technisch durch.
+- **Trennt das Abbild?** Steht `mandant_mitglieder` im Programm (`docker create` und `docker cp`). Grund: gilt auch für
+  schon veröffentlichte Abbilder; ein neues Label hätte sie alle als „trennt nicht“ gewertet, Tags haben keine Reihenfolge.
+- **Kundenzahl:** die Zeile „Vor der Migration: N Kunden“ von `newsletter migrate` mit dem laufenden Abbild (Compose
+  `run --rm`, Swarm der vorhandene Migrationsjob). Grund: kein neues Kommando (ältere Abbilder starten bei unbekannten
+  Befehlen den Server), kein zweiter Datenbankzugang. Die Update-Probe hält die Zeile gegen das echte Programm fest.
+  Nach dem Zurückspielen einer älteren Sicherung bringt diese Abfrage die Datenbank wieder auf das laufende Schema;
+  das alte Abbild läuft damit wie beim normalen Rückweg.
+- **Mitgliedschaften:** Jedes `migrate` gibt Personen ohne Kunden die Mitgliedschaft beim ersten Kunden. Grund: Die
+  Verwaltung entfernt nie die letzte Mitgliedschaft, ohne Zeile ist also nur, wer aus einem Rückweg stammt.
+- **Nicht dabei:** Die Sperre ab dem zweiten Newsletter (Eintrag vom 11.12.) gibt es weiterhin nicht.

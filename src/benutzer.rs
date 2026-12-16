@@ -423,6 +423,19 @@ async fn gruppen_ids(
     Ok(ids)
 }
 
+/// Wer keinem Kunden angehört, stammt aus einem Rückweg: Das Abbild vor der Kundentrennung legt Personen ohne
+/// Mitgliedschaft an. Sie gehören zum ersten Kunden (wie bei Migration 0020). Läuft bei jedem `migrate`.
+pub async fn mitgliedschaften_nachziehen(st: &Store) -> Result<(), StoreError> {
+    sqlx::query(
+        "INSERT IGNORE INTO mandant_mitglieder (mandant_id, user_id) \
+         SELECT (SELECT MIN(id) FROM mandanten), u.id FROM users u \
+         WHERE NOT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id)",
+    )
+    .execute(st.pool())
+    .await?;
+    Ok(())
+}
+
 /// Setzt die Gruppen beim Kunden und macht die Person dort zum Mitglied.
 async fn mitgliedschaft(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
