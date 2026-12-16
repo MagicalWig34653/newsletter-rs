@@ -1158,3 +1158,13 @@ Entscheidung: Start, Dienste, Aufräumen und Bild-Prüfliste stehen in `scripts/
 Darstellung und Bildschirmfoto in `scripts/browser-hilfen.mjs` (bisher `mail-ja.mjs`, auch von den E2E-Tests
 genutzt). `make bilder-icon` und seine Skripte sind entfernt (Karte 385C011C erledigt).
 Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
+
+## 2026-12-16 – Links zu Datenschutz und Impressum je Kunde (Karte 92CD8770)
+
+- **Entscheidung:** Zwei optionale Adressen je Kunde (`mandanten.datenschutz_url`, `impressum_url`, Migration
+  `0026`), gepflegt unter „Einstellungen“ bei der Anmeldeseite, ausgeliefert über `/api/einstellungen`. Nur ganze
+  Adressen mit `https://` oder `http://`. Die Links stehen unter jeder öffentlichen Seite des Kunden (Anmeldung,
+  Bestätigung, Abmeldung, Fehlerseiten) und öffnen in einem neuen Tab. Ohne Eintrag steht dort nichts, auch beim
+  ersten Kunden gibt es keine Vorgabe aus der Umgebung.
+- **Grund:** Die Anmeldeseite sammelt Adressen; das Impressum muss von jeder Seite erreichbar sein. Je Kunde, weil
+  Verantwortlicher der Kunde ist, nicht der einzelne Newsletter. Die Mail-Fußzeile bleibt unverändert.

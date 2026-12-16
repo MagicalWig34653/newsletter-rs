@@ -526,6 +526,8 @@ async fn settings(State(a): St, Query(q): Query<KundeParam>) -> Response {
             "einleitung": texte.intro,
             "knopf": texte.button,
             "thema": texte.topic,
+            "datenschutz_url": m.datenschutz_url,
+            "impressum_url": m.impressum_url,
         }),
     )
 }

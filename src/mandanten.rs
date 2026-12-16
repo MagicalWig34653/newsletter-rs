@@ -43,6 +43,9 @@ pub struct Mandant {
     pub einleitung: Option<String>,
     pub knopf: Option<String>,
     pub thema: Option<String>,
+    /// Links unter den öffentlichen Seiten; ohne Eintrag steht dort keiner.
+    pub datenschutz_url: Option<String>,
+    pub impressum_url: Option<String>,
     /// Adressen für die Rückmeldung nach einem Versand, durch Komma getrennt.
     pub rueckmeldung_an: Option<String>,
     /// Adressen, an die der Assistent Test-Mails schickt, durch Komma getrennt.
@@ -57,7 +60,7 @@ macro_rules! select_mandant {
     ($rest:literal) => {
         concat!(
             "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
-            "pruefadressen, website_schluessel, turnstile_secret FROM mandanten ",
+            "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url FROM mandanten ",
             $rest
         )
     };
@@ -125,10 +128,24 @@ pub struct Angaben {
     pub einleitung: Option<String>,
     pub knopf: Option<String>,
     pub thema: Option<String>,
+    pub datenschutz_url: Option<String>,
+    pub impressum_url: Option<String>,
     pub rueckmeldung_an: Option<String>,
     pub pruefadressen: Option<String>,
     pub website_schluessel: Option<String>,
     pub turnstile_secret: Option<String>,
+}
+
+/// Länge der Spalten `datenschutz_url` und `impressum_url`.
+const MAX_ADRESSE: usize = 500;
+
+/// Nur ganze Web-Adressen: was hier steht, wird öffentlich verlinkt (kein `javascript:`, kein relativer Pfad).
+fn webadresse(s: &str) -> bool {
+    let klein = s.to_ascii_lowercase();
+    (klein.starts_with("https://") || klein.starts_with("http://"))
+        && s.chars().count() <= MAX_ADRESSE
+        && !s.chars().any(|c| c.is_whitespace() || c.is_control())
+        && url::Url::parse(s).is_ok_and(|u| u.host_str().is_some())
 }
 
 impl Angaben {
@@ -158,6 +175,18 @@ impl Angaben {
                     && f[1..].chars().all(|c| c.is_ascii_hexdigit()));
             if !gut {
                 return Err("Akzentfarbe: bitte in der Form #0054a3.".into());
+            }
+        }
+        for (feld, name) in [
+            (&mut self.datenschutz_url, "Datenschutz"),
+            (&mut self.impressum_url, "Impressum"),
+        ] {
+            let Some(v) = feld else { continue };
+            *v = v.trim().to_string();
+            if !v.is_empty() && !webadresse(v) {
+                return Err(format!(
+                    "{name}: bitte die ganze Adresse mit https:// am Anfang, ohne Leerzeichen (höchstens {MAX_ADRESSE} Zeichen)."
+                ));
             }
         }
         for feld in [&mut self.rueckmeldung_an, &mut self.pruefadressen] {
@@ -387,12 +416,18 @@ pub async fn angaben_setzen(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 9] = [
+    let spalten: [(&str, &str, Option<String>); 11] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
         ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
         ("einleitung", "Einleitung", a.einleitung.clone()),
         ("knopf", "Knopf", a.knopf.clone()),
         ("thema", "Thema", a.thema.clone()),
+        (
+            "datenschutz_url",
+            "Datenschutz-Link",
+            a.datenschutz_url.clone(),
+        ),
+        ("impressum_url", "Impressum-Link", a.impressum_url.clone()),
         ("rueckmeldung_an", "Rückmeldung", a.rueckmeldung_an.clone()),
         ("pruefadressen", "Prüfadressen", a.pruefadressen.clone()),
         (

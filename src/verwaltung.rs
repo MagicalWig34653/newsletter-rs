@@ -3255,6 +3255,8 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "name": k.name,
             "anmeldeseite": format!("{}/anmelden", k.basis(&o.public_url)),
             "akzentfarbe": farbe,
+            "datenschutz_url": k.datenschutz_url,
+            "impressum_url": k.impressum_url,
             "website": k.website_schluessel.is_some(),
             "turnstile": k.turnstile_secret.is_some(),
         },
@@ -3264,7 +3266,8 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         v["eigene"] = json!({
             "akzentfarbe": k.akzentfarbe, "ueberschrift": k.ueberschrift, "einleitung": k.einleitung,
             "knopf": k.knopf, "thema": k.thema, "rueckmeldung_an": k.rueckmeldung_an,
-            "pruefadressen": k.pruefadressen,
+            "pruefadressen": k.pruefadressen, "datenschutz_url": k.datenschutz_url,
+            "impressum_url": k.impressum_url,
         });
     }
     ok(v)

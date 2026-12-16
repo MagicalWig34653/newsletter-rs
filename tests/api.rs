@@ -354,6 +354,8 @@ async fn einstellungen_und_farben() {
             "einleitung": "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.",
             "knopf": "Anmelden",
             "thema": "",
+            "datenschutz_url": null,
+            "impressum_url": null,
         })
     );
     let r = e.get("/thema.css").await;
