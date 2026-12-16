@@ -354,8 +354,22 @@ Ist ein Geheimnis weder mit dem alten noch mit dem neuen Schlüssel lesbar, bric
 
 ## Rückweg
 
-**Mehrere Kunden:** Ein Abbild von vor Mandanten Stufe 2 trennt keine Kunden. Zurück darauf nur, solange es in der
-Verwaltung genau einen Kunden gibt, sonst ginge ein Newsletter an die Empfänger aller Kunden.
+### Rückweg bei mehreren Kunden
+
+Ein Abbild von vor Mandanten Stufe 2 trennt keine Kunden: ein Newsletter ginge dort an die Empfänger aller Kunden.
+`update.sh --rollback` (Compose und Swarm) prüft das und bricht auf ein solches Abbild mit Begründung ab, sobald die
+Datenbank mehr als einen Kunden hat, oder wenn sich die Zahl nicht feststellen lässt. Geändert ist dann nichts.
+
+- Die Prüfung sieht am Programm im Zielabbild nach, ob es Kunden trennt; Rückwege zwischen Abbildern mit
+  Kundentrennung laufen wie bisher.
+- Die Kundenzahl kommt aus `newsletter migrate` mit dem laufenden Abbild (im Swarm der Job `<STACK>_migrate`). Dabei
+  wird die Datenbank auf dessen Schema gebracht, was im Normalfall schon so ist.
+- Stattdessen: mit `update.sh --tag` auf ein korrigiertes Abbild gehen oder mit `--rollback --tag` auf ein früheres,
+  das Kunden schon trennt. Als Letztes die Sicherung von vor dem zweiten Kunden zurückspielen (alles seither ist weg).
+- Die Sperre wirkt nur über `update.sh`. Den Tag deshalb nicht von Hand in `.env` zurücksetzen.
+
+Benutzer, die ein altes Abbild nach einem Rückweg anlegt, bekommen beim erneuten Update die Mitgliedschaft beim
+ersten (dann einzigen) Kunden.
 
 **Erste Einrichtung geht schief:** `C stop` (Daten bleiben erhalten) und im Proxy den Eintrag entfernen. Das
 bisherige Verfahren läuft unverändert weiter.
@@ -368,15 +382,9 @@ nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht
 `C exec -T app /usr/local/bin/newsletter campaign pause <Nummer>`. Schon verschickte Mails bleiben verschickt.
 
 **Update geht schief, zurück auf das vorige Abbild (Compose, Daten bleiben):** `deploy/compose/update.sh --rollback`.
-Von Hand bleibt der Checkout, nur `.env` ändert sich:
-
-```sh
-# in .env: NEWSLETTER_IMAGE_TAG=<voriger Tag, z. B. sha-df20f23>
-#          NEWSLETTER_MIGRATE_ON_START=aus      (sonst startet das ältere Abbild nicht gegen die neuere Datenbank)
-C up -d app
-```
-
-`update.sh` setzt beides selbst; von Hand beim nächsten Update die Zeile `NEWSLETTER_MIGRATE_ON_START` entfernen. Was dabei gilt, steht unter
+Das Skript setzt den alten Tag und `NEWSLETTER_MIGRATE_ON_START=aus` in `.env` (sonst startet das ältere Abbild nicht
+gegen die neuere Datenbank), das nächste Update schaltet die Migrationen wieder ein. Bei mehreren Kunden siehe
+[Rückweg bei mehreren Kunden](#rückweg-bei-mehreren-kunden). Was dabei sonst gilt, steht unter
 [Rückweg hinter die Mailserver-Verwaltung](#rückweg-hinter-die-mailserver-verwaltung).
 
 **Daten kaputt:** Sicherung zurückspielen (vor jedem Update sichern, Schritt 9):
@@ -538,7 +546,8 @@ Scheitert der Healthcheck des neuen Stands, rollt Swarm von selbst zurück (`fai
 - **Update zurücknehmen:** `deploy/swarm/update.sh --rollback` setzt auf `NEWSLETTER_IMAGE_TAG_PREVIOUS` zurück,
   ohne Migration. Das geht, weil Migrationen expand/contract sind und `/ready` neuere Migrationen duldet.
 - **Auf einen bestimmten Stand:** `deploy/swarm/update.sh --rollback --tag sha-<kurz>` (vor der Mailserver-Verwaltung:
-  `sha-df20f23`).
+  `sha-df20f23`). Bei mehr als einem Kunden bricht ein Rückweg vor die Kundentrennung ab
+  ([Rückweg bei mehreren Kunden](#rückweg-bei-mehreren-kunden)).
 - **Daten kaputt:** Stack anhalten (`docker service scale newsletter_app=0`), Datenbank aus der Sicherung
   zurückspielen (leere Datenbank, dann den Dump einspielen), danach `update.sh --rollback --tag <Stand der Sicherung>`.
 - **Hinter die Mailserver-Verwaltung zurück:** derselbe Befehl, siehe nächster Abschnitt.
