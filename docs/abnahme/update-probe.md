@@ -148,3 +148,62 @@ seit `0022`; sie vergleicht jetzt mit der höchsten Migrationsnummer im Repo.
 [09:41:52] Erneut aktualisiert: 8 Kontakte, 5 Newsletter, 12 versendet, 0 offen
 [09:42:31] UPDATE-PROBE GRÜN (swarm)
 ```
+
+## 16.12.2026: Rückweg-Sperre ab dem zweiten Kunden (Karte C7A6E12A)
+
+Beide Wege nehmen den Rückweg jetzt über `update.sh`; eine im alten Abbild angelegte Person hat nach dem erneuten
+Update ihre Kunden-Mitgliedschaft, und mit zwei Kunden bricht der Rückweg ab.
+
+### Compose
+
+```text
+[14:44:31] Update-Probe compose: ghcr.io/magicalwig34653/newsletter-rs:sha-df20f23 -> newsletter-rs-update:neu (arm64)
+[14:44:31] Compose: Installation Stand df20f23 (ghcr.io/magicalwig34653/newsletter-rs:sha-df20f23)
+[14:44:38] Altdaten: 3 angemeldete Empfänger, 1 abgemeldeter, 1 bereinigter, 1 unbestätigter, 1 fertiger Versand, 1 Versand an der Tagesgrenze, 1 Entwurf
+[14:44:41] Altstand: 6 Kontakte, 3 Newsletter, 4 versendet, 2 offen
+[14:44:41] Update ohne Schlüssel: muss vor jeder Änderung abbrechen
+[14:44:42] Update mit Schlüssel (eine Zeile in .env wie in der Anleitung)
+[14:44:43] Prüfen: Daten, übernommener Mailserver, Anmeldung, Weiterversand
+[14:44:44] Newsletter 1: Prüfzahlen nach dem Update
+[14:44:44] Mailserver: mailpit|1025|required|Praxis am Beispielweg|newsletter@example.test|100|1000|4|1|postausgang|Passwort verschlüsselt
+[14:44:53] Neuer Stand läuft: 7 Kontakte, 3 Newsletter, 6 versendet, 0 offen
+[14:44:53] Rückweg mit einem Kunden: update.sh --rollback --tag sha-df20f23
+[14:45:01] Prüfen auf dem alten Abbild mit migrierter Datenbank: Anmeldung, neuer Versand über die Verwaltung
+[14:45:01] Erwartet: Befehle im alten Abbild lehnen ab: 2026-12-16T13:45:01.393047Z ERROR newsletter: Abbruch: Datenbank: migration 14 was previously applied but is missing in the resolved migrations
+[14:45:06] Rückweg läuft: 8 Kontakte, 5 Newsletter, 9 versendet, 0 offen
+[14:45:06] Erneutes Update
+[14:45:06] Prüfen nach erneutem Update: Mailserver unverändert, Entwurf aus dem Rückweg geht raus
+[14:45:06] Newsletter 1: Prüfzahlen nach Rückweg und erneutem Update
+[14:45:12] Erneut aktualisiert: 8 Kontakte, 5 Newsletter, 12 versendet, 0 offen
+[14:45:12] Zweiter Kunde: update.sh --rollback auf sha-df20f23 muss abbrechen
+    Fehler: Rückweg abgebrochen: Die Datenbank hat 2 Kunden, das Abbild sha-df20f23 trennt keine Kunden. Ein Newsletter ginge dort an die Empfänger aller Kunden. Stattdessen mit update.sh --tag auf ein korrigiertes Abbild gehen (docs/deploy-anleitung.md, Abschnitt Rückweg).
+[14:45:13] UPDATE-PROBE GRÜN (compose)
+```
+
+### Swarm
+
+```text
+[15:09:49] Update-Probe swarm: ghcr.io/magicalwig34653/newsletter-rs:sha-df20f23 -> newsletter-rs-update:neu (arm64)
+[15:09:50] Swarm: Wegwerf-Swarm newsletter-rs-update-swarm
+[15:10:26] Installation Stand df20f23 mit dem alten setup.sh
+[15:11:15] Altdaten: 3 angemeldete Empfänger, 1 abgemeldeter, 1 bereinigter, 1 unbestätigter, 1 fertiger Versand, 1 Versand an der Tagesgrenze, 1 Entwurf
+[15:11:19] Altstand: 6 Kontakte, 3 Newsletter, 4 versendet, 2 offen
+[15:11:19] Update mit dem neuen Checkout: update.sh --dry-run, dann update.sh --tag sha-0000neu --yes (keine Handarbeit)
+[15:12:08] Prüfen: Daten, übernommener Mailserver, Anmeldung, Weiterversand
+[15:12:09] Newsletter 1: Prüfzahlen nach dem Update
+[15:12:09] Mailserver: 172.17.0.11|1025|required|Praxis am Beispielweg|newsletter@example.test|100|1000|4|1|postausgang|Passwort verschlüsselt
+[15:12:14] Neuer Stand läuft: 7 Kontakte, 3 Newsletter, 6 versendet, 0 offen
+[15:12:14] Rückweg: update.sh --rollback
+[15:12:58] Prüfen auf dem alten Abbild mit migrierter Datenbank: Anmeldung, neuer Versand über die Verwaltung
+[15:12:59] Erwartet: Befehle im alten Abbild lehnen ab: 2026-12-16T14:12:59.872642Z ERROR newsletter: Abbruch: Datenbank: migration 14 was previously applied but is missing in the resolved migrations
+[15:13:03] Rückweg läuft: 8 Kontakte, 5 Newsletter, 9 versendet, 0 offen
+[15:13:03] Erneutes Update
+[15:13:51] Prüfen nach erneutem Update: Mailserver unverändert, Entwurf aus dem Rückweg geht raus
+[15:13:51] Newsletter 1: Prüfzahlen nach Rückweg und erneutem Update
+[15:13:53] Erneut aktualisiert: 8 Kontakte, 5 Newsletter, 12 versendet, 0 offen
+[15:13:53] Zweiter Kunde: update.sh --rollback auf sha-df20f23 muss abbrechen
+    Fehler: Rückweg abgebrochen: Die Datenbank hat 2 Kunden, das Abbild sha-df20f23 trennt keine Kunden. Ein Newsletter ginge dort an die Empfänger aller Kunden. Stattdessen mit update.sh --tag auf ein korrigiertes Abbild gehen (docs/deploy-anleitung.md, Abschnitt Rückweg).
+[15:14:00] Aufräumen nach bestandener Test-Mail wie in der Anleitung: altes Secret smtp_pass entfernen
+[15:14:39] Ohne altes Secret läuft der Stack weiter: 8 Kontakte, 5 Newsletter, 12 versendet, 0 offen
+[15:14:39] UPDATE-PROBE GRÜN (swarm)
+```

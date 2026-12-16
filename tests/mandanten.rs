@@ -1746,3 +1746,44 @@ async fn vorschau_gehoert_dem_kunden_mit_dessen_absender_und_link() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn migrate_zieht_mitgliedschaft_fuer_benutzer_aus_dem_rueckweg_nach() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let zweiter = e.kunde(&chef, "Zweite Praxis").await;
+    let neu = |email: &'static str| {
+        sqlx::query("INSERT INTO users (email, name) VALUES (?, 'Test')").bind(email)
+    };
+    // Wie das Abbild vor der Kundentrennung: Person ohne Zeile in mandant_mitglieder.
+    let alt = neu("rueckweg@example.test")
+        .execute(e.st.pool())
+        .await
+        .unwrap()
+        .last_insert_id();
+    // Wer schon zu einem Kunden gehört, bleibt genau dort.
+    let nur_zweiter = neu("zweite@example.test")
+        .execute(e.st.pool())
+        .await
+        .unwrap()
+        .last_insert_id();
+    sqlx::query("INSERT INTO mandant_mitglieder (mandant_id, user_id) VALUES (?, ?)")
+        .bind(zweiter)
+        .bind(nur_zweiter)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+
+    e.st.migrate().await.unwrap();
+    e.st.migrate().await.unwrap();
+
+    let kunden = |id: u64| {
+        sqlx::query_scalar::<_, u64>(
+            "SELECT mandant_id FROM mandant_mitglieder WHERE user_id = ? ORDER BY mandant_id",
+        )
+        .bind(id)
+        .fetch_all(e.st.pool())
+    };
+    assert_eq!(kunden(alt).await.unwrap(), vec![1]);
+    assert_eq!(kunden(nur_zweiter).await.unwrap(), vec![zweiter]);
+}

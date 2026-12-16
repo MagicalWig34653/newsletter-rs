@@ -294,6 +294,33 @@ was_ist_neu() { # IMAGE TAG [LAUFENDER_TAG]: Liste zeigen (Zeilenmodus) oder fü
 
 # ---------------------------------------------------------------- Compose (deploy/compose/*.sh)
 # compose_init liest die .env im Projektordner (zwei Ebenen über deploy/compose) und setzt ROOT, ENV_FILE, COMPOSE_FILE.
+# Rückweg-Sperre: Abbilder vor der Kundentrennung kennen die Tabelle mandant_mitglieder nicht (am Programm selbst
+# geprüft, damit es auch für schon veröffentlichte Abbilder gilt) und schickten jeden Newsletter an alle Kunden.
+trennt_kunden() { # ABBILD -> 0: trennt, 1: trennt nicht; nicht prüfbar: Abbruch
+  local cid tmp rc=0
+  cid="$(docker create "$1")" && [ -n "$cid" ] || fail "Rückweg abgebrochen: Abbild $1 nicht prüfbar (Meldung von Docker oben)"
+  tmp="$(mktemp -d)"
+  if docker cp "$cid:/usr/local/bin/newsletter" "$tmp/programm" >/dev/null; then grep -q mandant_mitglieder "$tmp/programm" || rc=1
+  else rc=2; fi
+  docker rm "$cid" >/dev/null 2>&1 || true
+  rm -rf "$tmp"
+  [ "$rc" != 2 ] || fail "Rückweg abgebrochen: Abbild $1 nicht prüfbar (Meldung von Docker oben)"
+  return "$rc"
+}
+# Zählen nur, wenn der Rückweg die Trennung wirklich aufheben würde.
+trennung_entfaellt() { # ZIEL LAUFEND
+  ! trennt_kunden "$1" && trennt_kunden "$2"
+}
+# Die Kundenzahl steht in der Ausgabe von „newsletter migrate“ (auch schon veröffentlichter Abbilder).
+kunden_aus_bericht() { sed -n 's/.*Vor der Migration: \([0-9][0-9]*\) Kunden.*/\1/p' | tail -n 1; }
+kunden_sperre() { # KUNDENZAHL ZIEL
+  [ -n "$1" ] || fail "Rückweg abgebrochen: Zahl der Kunden nicht feststellbar (läuft die Datenbank?). $2 trennt keine \
+Kunden, darum geht es ohne die Zahl nicht zurück."
+  [ "$1" -le 1 ] || fail "Rückweg abgebrochen: Die Datenbank hat $1 Kunden, das Abbild $2 trennt keine Kunden. Ein \
+Newsletter ginge dort an die Empfänger aller Kunden. Stattdessen mit update.sh --tag auf ein korrigiertes Abbild \
+gehen (docs/deploy-anleitung.md, Abschnitt Rückweg)."
+}
+
 compose_init() { # DEPLOY_DIR (Ordner des aufrufenden Skripts)
   ROOT="$(cd "$1/../.." && pwd)"
   COMPOSE_FILE="$ROOT/deploy/compose/compose.yaml"

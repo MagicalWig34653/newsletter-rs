@@ -206,6 +206,7 @@ impl Store {
             } else {
                 1
             };
+            // „Vor der Migration: N Kunden“ liest die Rückweg-Sperre von update.sh (kunden_aus_bericht).
             let text: Vec<String> = je.iter().map(|(s, n)| format!("{s} {n}")).collect();
             tracing::info!(
                 "Vor der Migration: {kunden} Kunden, Kontakte je Status: {}",
@@ -220,6 +221,7 @@ impl Store {
             .run(&self.pool)
             .await
             .map_err(|e| StoreError::Db(e.into()))?;
+        crate::benutzer::mitgliedschaften_nachziehen(self).await?;
         // Newsletter 1 je Kunde, Abos aus contacts, Ausgaben zuordnen. Im Swarm laufen beim Update noch alte
         // Repliken, die `contacts` ohne `abos` schreiben: eine Abweichung wird darum erst nach erneutem Abgleich
         // gemeldet (drei Versuche).

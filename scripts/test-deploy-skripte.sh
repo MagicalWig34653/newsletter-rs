@@ -512,7 +512,7 @@ case "$1 ${2:-}" in
   "info --format") echo true ;;
   "secret inspect") [ -n "${STUB_SECRETS:-}" ] || exit 0; for s in $STUB_SECRETS; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3" ;;
-  "service logs") printf '%s\n' "${STUB_UMSTELLUNG:-}" ;;
+  "service logs") case "$*" in *t-neu*) [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;; *) printf '%s\n' "${STUB_UMSTELLUNG:-}" ;; esac ;;
   "image inspect") exit 0 ;;
   "node inspect") case "$*" in *knoten-2) echo knoten-2 ;; *) exit 1 ;; esac ;;
   "node ls") if [ -n "${STUB_EIN_NODE:-}" ]; then printf 'nid2\n'; else printf 'nid2\nnid9\n'; fi ;;
@@ -523,10 +523,14 @@ case "$1 ${2:-}" in
     if [ "$2" = "${STUB_SEQ_BEI:-}" ] && [ "$n" -le "${STUB_SEQ:-0}" ]; then
       echo "failed to update service newsletter_app: Error response from daemon: rpc error: code = Unknown desc = ${STUB_SEQ_TEXT:-update out of sequence}" >&2; exit 1
     fi ;;
-  "create "*) case "$2" in *sha-aaaaaaa) echo cid-alt ;; *) echo cid ;; esac ;;
-  "cp cid:"*) tar -c -f - -C "$STUB_DIR/cl" CHANGELOG.md ;;
-  "cp cid-alt:"*) tar -c -f - -C "$STUB_DIR/cl-alt" CHANGELOG.md ;;
+  "create "*) case "$2" in *sha-aaaaaaa) echo cid-alt ;; *sha-0000alt) echo cid-0000alt ;; *) echo cid ;; esac ;;
+  "cp cid:"*CHANGELOG*) tar -c -f - -C "$STUB_DIR/cl" CHANGELOG.md ;;
+  "cp cid-alt:"*CHANGELOG*) tar -c -f - -C "$STUB_DIR/cl-alt" CHANGELOG.md ;;
   "rm cid"*) ;;
+  "cp cid"*)
+    case "$2" in *:/usr/local/bin/newsletter)
+      if [ "${2%%:*}" = "${STUB_OHNE_CID:-keins}" ]; then echo alt > "$3"; else echo "x mandant_mitglieder x" > "$3"; fi ;;
+    esac ;;
   "service inspect")
     case "$*" in
       *node-waechter*) [ -n "${STUB_WAECHTER_DA:-}" ] || exit 1; exit 0 ;;
@@ -702,6 +706,22 @@ pruefe "  und den alten Vorgänger" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG_PREV
 : > "$STUB_LOG"; up > "$WORK/mig-2.out" 2>&1; rc=$?
 pruefe "zweiter Lauf führt es zu Ende (ohne erneute Umstellung)" bash -c '[ "$1" = 0 ] && ! grep -q "service create" "$2" && grep -q "stack deploy" "$2"' _ "$rc" "$STUB_LOG"
 
+# Rückweg-Sperre (Karte C7A6E12A): die Kundenzahl kommt aus dem Migrationsjob mit dem laufenden Abbild
+ssperre() { # Kunden Ausgabe
+  : > "$STUB_LOG"; cp "$U/.env" "$WORK/ssperre.env"
+  STUB_TAG=sha-0000alt STUB_KUNDEN="$1" STUB_OHNE_CID=cid-0000alt STUB_SECRETS="newsletter_encryption_key" PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --rollback --tag sha-0000alt --yes > "$2" 2>&1 </dev/null
+}
+ssperre 3 "$WORK/ssperre3.out"; rc=$?
+pruefe "Swarm Rückweg ohne Kundentrennung bei 3 Kunden: bricht ab" nicht gleich "$rc" 0
+pruefe "  nennt Grund und Kundenzahl" bash -c 'grep -q "3 Kunden" "$1" && grep -q "trennt keine Kunden" "$1"' _ "$WORK/ssperre3.out"
+pruefe "  nicht ausgerollt, .env unverändert" bash -c '! grep -q "stack deploy" "$1" && cmp -s "$2" "$3"' _ "$STUB_LOG" "$U/.env" "$WORK/ssperre.env"
+pruefe "  gezählt mit dem laufenden Abbild" grep -q 'service update.*--image ghcr.io/magicalwig34653/newsletter-rs:sha-bbbbbbb.*newsletter_migrate' "$STUB_LOG"
+ssperre "" "$WORK/ssperre0.out"; rc=$?
+pruefe "  Kundenzahl nicht feststellbar: bricht ab" bash -c '[ "$1" != 0 ] && grep -q "nicht feststellbar" "$2" && ! grep -q "stack deploy" "$3"' _ "$rc" "$WORK/ssperre0.out" "$STUB_LOG"
+ssperre 1 "$WORK/ssperre1.out"; rc=$?
+pruefe "Swarm Rückweg ohne Kundentrennung bei 1 Kunden: läuft" bash -c '[ "$1" = 0 ] && grep -q "stack deploy" "$2" && grep -qx "NEWSLETTER_IMAGE_TAG=sha-0000alt" "$3"' _ "$rc" "$STUB_LOG" "$U/.env"
+cp "$WORK/ssperre.env" "$U/.env"
+
 # ---------------------------------------------------------------- settings.sh: Datenbank und Geheimnisse
 echo "== settings.sh: Datenbank und Geheimnisse"
 sett() { PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/settings.sh" --env "$U/.env" "$@" </dev/null; }
@@ -737,6 +757,9 @@ case "$*" in
   *"ps --format"*|*"ps -q"*) echo cid ;;
   *"inspect --format"*) echo healthy ;;
   *"image inspect"*) exit 0 ;;
+  "create "*) echo "cid-${2##*:}" ;;
+  "cp cid-"*":/usr/local/bin/newsletter"*) case "$2" in cid-"${STUB_OHNE_TRENNUNG:-keins}":*) echo alt > "$3" ;; *) echo "x mandant_mitglieder x" > "$3" ;; esac ;;
+  *" run --rm "*"app migrate") [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;;
 esac
 exit 0
 EOF
@@ -783,6 +806,23 @@ PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --tag sha-ccccccc --skip-
 pruefe "compose update.sh --no-pull (lokales Abbild): Exit 0" gleich "$rc" 0
 pruefe "  zieht nicht, startet aber" bash -c '! grep -q "pull" "$1" && grep -q "up -d" "$1"' _ "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --rollback --yes --skip-backup --no-pull > /dev/null 2>&1
+# Rückweg-Sperre (Karte C7A6E12A): Abbild ohne Kundentrennung nur bei genau einem Kunden
+csperre() { # Kunden Ziel-ohne-Trennung Ausgabe
+  : > "$STUB_LOG"; cp "$CP/.env" "$WORK/csperre.env"
+  STUB_KUNDEN="$1" STUB_OHNE_TRENNUNG="$2" PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --rollback --tag sha-0000alt --yes > "$3" 2>&1 </dev/null
+}
+csperre 2 sha-0000alt "$WORK/csperre2.out"; rc=$?
+pruefe "compose Rückweg ohne Kundentrennung bei 2 Kunden: bricht ab" nicht gleich "$rc" 0
+pruefe "  nennt Grund und Kundenzahl" bash -c 'grep -q "2 Kunden" "$1" && grep -q "trennt keine Kunden" "$1"' _ "$WORK/csperre2.out"
+pruefe "  nichts geändert" bash -c 'cmp -s "$1" "$2" && ! grep -q "up -d" "$3"' _ "$CP/.env" "$WORK/csperre.env" "$STUB_LOG"
+csperre "" sha-0000alt "$WORK/csperre0.out"; rc=$?
+pruefe "  Kundenzahl nicht feststellbar: bricht ab" bash -c '[ "$1" != 0 ] && grep -q "nicht feststellbar" "$2" && cmp -s "$3" "$4"' _ "$rc" "$WORK/csperre0.out" "$CP/.env" "$WORK/csperre.env"
+csperre 1 sha-0000alt "$WORK/csperre1.out"; rc=$?
+pruefe "compose Rückweg ohne Kundentrennung bei 1 Kunden: läuft" bash -c '[ "$1" = 0 ] && grep -qx "NEWSLETTER_IMAGE_TAG=sha-0000alt" "$2"' _ "$rc" "$CP/.env"
+cp "$WORK/csperre.env" "$CP/.env"
+csperre 2 keins "$WORK/csperre-neu.out"; rc=$?
+pruefe "compose Rückweg auf Abbild mit Kundentrennung: läuft ohne zu zählen" bash -c '[ "$1" = 0 ] && ! grep -q "app migrate" "$2"' _ "$rc" "$STUB_LOG"
+cp "$WORK/csperre.env" "$CP/.env"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/admin.sh" anlegen --email verwalter@example.test --name "Verwalter Beispiel" > "$WORK/cadmin.out" 2>&1; rc=$?
 pruefe "compose admin.sh anlegen: Exit 0" gleich "$rc" 0
 pruefe "  ruft benutzer anlegen im App-Container" grep -q 'exec.* app .*newsletter benutzer anlegen --email verwalter@example.test' "$STUB_LOG"

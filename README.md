@@ -524,9 +524,12 @@ Die Wiederherstellung regelmäßig probehalber in einen Test-Stack einspielen.
    gleichzeitig startende Instanzen warten dabei aufeinander.
 3. Prüfen: `C ps` zeigt `app` als `healthy`, `C logs app` zeigt keine Fehler, die Anmeldeseite lädt.
 
-Rückweg: Migrationen gehen nur vorwärts, sie nehmen aber nichts weg, was das vorige Abbild braucht. Also den alten
-Tag eintragen, `NEWSLETTER_MIGRATE_ON_START=aus` setzen und `C up -d app`; die Befehle `campaign`, `benutzer` und
-`import` laufen dann nicht ([Deploy-Anleitung](docs/deploy-anleitung.md#rückweg-hinter-die-mailserver-verwaltung)).
+Rückweg: Migrationen gehen nur vorwärts, sie nehmen aber nichts weg, was das vorige Abbild braucht. Also
+`deploy/compose/update.sh --rollback` (setzt den alten Tag und `NEWSLETTER_MIGRATE_ON_START=aus`); die Befehle
+`campaign`, `benutzer` und `import` laufen dann nicht
+([Deploy-Anleitung](docs/deploy-anleitung.md#rückweg-hinter-die-mailserver-verwaltung)). Bei mehr als einem Kunden
+sperrt das Skript den Rückweg vor die Kundentrennung
+([Rückweg bei mehreren Kunden](docs/deploy-anleitung.md#rückweg-bei-mehreren-kunden)).
 Die Sicherung aus Schritt 1 zurückspielen muss man nur, wenn Daten beschädigt sind.
 
 ### Abbild bauen und abnehmen

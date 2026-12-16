@@ -329,25 +329,37 @@ deploy_stack() {
   proxy_hinweis
 }
 
-migrieren() { # Einmal-Job mit dem Abbild aus NEWSLETTER_IMAGE_TAG
+migrieren() { # TAG [bericht]: Einmal-Job; mit „bericht“ steht die Ausgabe dieses Laufs in BERICHT, auch wenn er scheitert
   step "Migrationsjob ${STACK}_migrate mit $1 (DB-Sperre)"
   if [[ $DRY == 1 ]]; then echo "    [trocken] ${STACK}_migrate einmal laufen lassen und auf Abschluss warten"; return; fi
   wiederholt docker service scale --detach "${STACK}_migrate=0" >/dev/null || fail "Migrationsjob ${STACK}_migrate nicht angehalten, nichts migriert: erneut ausführen"
-  local s="" vorher VERBINDUNG
+  local s="" task="" vorher VERBINDUNG
   vorher="$(docker service ps -q "${STACK}_migrate")"
   verbindung_args
+  [[ -z "${2:-}" ]] || VERBINDUNG+=(--env-add RUST_LOG=info)
   wiederholt docker service update --detach --force --image "$IMAGE:$1" --replicas 1 "${VERBINDUNG[@]}" "${STACK}_migrate" >/dev/null ||
     fail "Migrationsjob ${STACK}_migrate nicht gestartet (Meldung von Docker oben), nichts migriert: erneut ausführen"
   for _ in $(seq 1 120); do
     # nur Tasks dieses Laufs: ein altes „Complete“ darf eine neue Verbindung nicht bestätigen
     s="$(docker service ps --format '{{.ID}} {{.CurrentState}}' "${STACK}_migrate" |
-      while read -r id rest; do grep -qx "$id" <<<"$vorher" || echo "$rest"; done | sed -n 1p)" # kein head: SIGPIPE
+      while read -r id rest; do grep -qx "$id" <<<"$vorher" || echo "$id $rest"; done | sed -n 1p)" # kein head: SIGPIPE
+    task="${s%% *}" s="${s#* }"
     case "$s" in
       Complete*) break ;;
-      Failed*|Rejected*) docker service logs --tail 30 "${STACK}_migrate" >&2 || true; fail "Migration fehlgeschlagen ($s)" ;;
+      Failed*|Rejected*) [[ -z "${2:-}" ]] || break; docker service logs --tail 30 "${STACK}_migrate" >&2 || true; fail "Migration fehlgeschlagen ($s)" ;;
     esac
     sleep 5
   done
+  if [[ -n "${2:-}" ]]; then
+    BERICHT=""
+    for _ in $(seq 1 15); do # das Protokoll kommt mit etwas Verzug an
+      BERICHT="$(docker service logs --raw "$task" 2>&1 || true)"
+      [[ -z "$task" || "$BERICHT" == *"Vor der Migration"* ]] && break
+      sleep 1
+    done
+    wiederholt docker service scale --detach "${STACK}_migrate=0" >/dev/null || warn "${STACK}_migrate nicht auf 0 gesetzt"
+    return 0
+  fi
   [[ "$s" == Complete* ]] || fail "Migration nicht abgeschlossen ($s): docker service logs ${STACK}_migrate"
   wiederholt docker service scale --detach "${STACK}_migrate=0" >/dev/null || warn "${STACK}_migrate nicht auf 0 gesetzt (der Job ist fertig)"
   echo "    Migration abgeschlossen"
@@ -430,6 +442,11 @@ if [[ $ROLLBACK == 1 ]]; then
   confirm "Zurück auf $PREV?"
   db_umstellen
   stack_dateien
+  if [[ $DRY == 1 ]]; then trocken "prüfen: trennt $PREV die Kunden? Sonst nur bei genau einem Kunden"
+  elif trennung_entfaellt "$IMAGE:$PREV" "$IMAGE:${NEWSLETTER_IMAGE_TAG:-}"; then
+    migrieren "$NEWSLETTER_IMAGE_TAG" bericht
+    kunden_sperre "$(kunden_aus_bericht <<<"$BERICHT")" "$PREV"
+  fi
   set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "${NEWSLETTER_IMAGE_TAG:-}"
   set_env NEWSLETTER_IMAGE_TAG "$PREV"
   export NEWSLETTER_IMAGE_TAG="$PREV"
