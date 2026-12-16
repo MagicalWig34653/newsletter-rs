@@ -1167,3 +1167,13 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
   merkt sich den Absender, Turnstile besteht immer). `test_eingabe`, `fuer_test` und `mit_aufloeser` gehören zu den
   Testhilfen, `gruppe_rechte_setzen` ist gelöscht (`gruppe_setzen`).
 - **Grund:** Jedes neue Feld in `Options` hieß fünf Stellen ändern.
+
+## 2026-12-16 – Links zu Datenschutz und Impressum je Kunde (Karte 92CD8770)
+
+- **Entscheidung:** Zwei optionale Adressen je Kunde (`mandanten.datenschutz_url`, `impressum_url`, Migration
+  `0026`), gepflegt unter „Einstellungen“ bei der Anmeldeseite, ausgeliefert über `/api/einstellungen`. Nur ganze
+  Adressen mit `https://` oder `http://`. Die Links stehen unter jeder öffentlichen Seite des Kunden (Anmeldung,
+  Bestätigung, Abmeldung, Fehlerseiten) und öffnen in einem neuen Tab. Ohne Eintrag steht dort nichts, auch beim
+  ersten Kunden gibt es keine Vorgabe aus der Umgebung.
+- **Grund:** Die Anmeldeseite sammelt Adressen; das Impressum muss von jeder Seite erreichbar sein. Je Kunde, weil
+  Verantwortlicher der Kunde ist, nicht der einzelne Newsletter. Die Mail-Fußzeile bleibt unverändert.
