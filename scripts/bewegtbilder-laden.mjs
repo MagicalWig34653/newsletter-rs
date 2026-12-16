@@ -2,7 +2,7 @@
 // am Handy (dunkel), als animiertes WebP. Aufruf nur über scripts/bewegtbilder-laden.sh (setzt BASE, MAILPIT_API,
 // OUT, VERWALTER_LINK, DB_CONTAINER, TMP). Braucht img2webp (libwebp). Nur Testdaten unter example.test.
 import { chromium } from './node_modules/playwright/index.mjs';
-import { mailJa } from './mail-ja.mjs';
+import { mailJa } from './browser-hilfen.mjs';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';

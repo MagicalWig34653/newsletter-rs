@@ -1,0 +1,117 @@
+// Gemeinsame Hilfen der Browser-Skripte (Bilder und E2E): Rückfrage vor Mails, Mailpit, Passkey, Darstellung, Bild.
+
+// Browser-Skripte, die nicht die Rückfrage vor einer Mail zeigen wollen, beantworten sie mit „Ja“: Jede ändernde
+// Anfrage der Seite geht mit der Kopfzeile `X-Mail-Bestaetigt: ja` an die Verwaltung (wie nach „Ja, senden“).
+// Mit `zustand.zeigen = true` bleibt die Rückfrage stehen, so prüfen die Tests den Dialog selbst.
+// Aufrufe über `context.request` laufen nicht über die Seite; sie setzen die Kopfzeile selbst.
+export function mailJa(browser, zustand = { zeigen: false }) {
+  const neu = browser.newContext.bind(browser);
+  browser.newContext = async (...args) => {
+    const ctx = await neu(...args);
+    await ctx.route('**/verwaltung/api/**', (route) => {
+      const r = route.request();
+      if (zustand.zeigen || r.method() !== 'POST') return route.continue();
+      return route.continue({ headers: { ...r.headers(), 'x-mail-bestaetigt': 'ja' } });
+    });
+    return ctx;
+  };
+  return zustand;
+}
+
+export const warte = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Zugriff auf die Mails in Mailpit (`api` = dessen Adresse). */
+export function postfach(api) {
+  const mailListe = async (to, subject) => {
+    const sr = await (await fetch(`${api}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json();
+    return (sr.messages ?? []).filter((x) => x.Subject.includes(subject));
+  };
+  /** Text der neuesten Mail an `to` mit `subject`; mit `nach` nur eine mit anderer ID. */
+  const mail = async (to, subject, nach = new Set()) => {
+    for (let i = 0; i < 200; i++) {
+      const m = (await mailListe(to, subject)).find((x) => !nach.has(x.ID));
+      if (m) return (await (await fetch(`${api}/api/v1/message/${m.ID}`)).json()).Text;
+      await warte(100);
+    }
+    throw new Error(`Mail „${subject}“ an ${to} nicht gefunden`);
+  };
+  const bekannte = async (to, subject) => new Set((await mailListe(to, subject)).map((x) => x.ID));
+  return { mail, bekannte };
+}
+
+export function link(text, path) {
+  const m = text.match(new RegExp(`https?://\\S+${path}\\?token=[A-Za-z0-9_%-]+`));
+  if (!m) throw new Error(`kein Link ${path} in:\n${text}`);
+  return m[0];
+}
+
+/** Virtueller Authenticator (CDP WebAuthn) für eine Seite, wie ein Gerät mit Fingerabdruck. */
+export async function authenticator(p, schluessel = [], geprueft = true) {
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: geprueft, automaticPresenceSimulation: true },
+  });
+  for (const credential of schluessel) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+  return async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials;
+}
+
+/** Passkey über den Einrichtungslink anlegen; liefert wie `authenticator` den Zugriff auf die Schlüssel. */
+export async function passkeyEinrichten(s, url) {
+  const schluessel = await authenticator(s);
+  await s.goto(url);
+  // Wer ein Passwort nehmen darf, wählt zuerst den Weg.
+  await s.getByRole('button', { name: /^Passkey/ }).first().waitFor();
+  if (await s.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await s.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
+  await s.getByRole('button', { name: 'Passkey einrichten' }).click();
+  await s.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+  return schluessel;
+}
+
+/** Aufrufe der Verwaltung mit der Sitzung des Kontexts; `vorher` läuft vor jeder Änderung. */
+export async function verwaltungsApi(ctx, base, vorher = () => {}) {
+  const rq = ctx.request;
+  const { csrf } = await (await rq.get(`${base}/verwaltung/api/sitzung`)).json();
+  const post = async (pfad, data = {}, kopf = {}) => {
+    vorher();
+    const a = await rq.post(`${base}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: base, 'X-Mail-Bestaetigt': 'ja', ...kopf } });
+    if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
+    return a.json();
+  };
+  const get = async (pfad) => (await rq.get(`${base}/verwaltung/api/${pfad}`)).json();
+  return { rq, post, get };
+}
+
+/** Neue Seite in Darstellung `modus` (hell/dunkel) und Gerät (`handy` oder Rechner) mit deutscher Oberfläche. */
+export async function darstellung(browser, modus, geraet, viewport, storageState) {
+  const handy = geraet === 'handy';
+  const ctx = await browser.newContext({
+    colorScheme: modus === 'dunkel' ? 'dark' : 'light',
+    viewport,
+    deviceScaleFactor: handy ? 2 : 1,
+    isMobile: handy,
+    hasTouch: handy,
+    locale: 'de-DE',
+    timezoneId: 'Europe/Berlin',
+    storageState,
+  });
+  await ctx.addInitScript((m) => localStorage.setItem('nl-darstellung', m), modus);
+  return ctx.newPage();
+}
+
+/** Bildschirmfoto ohne Fokus und Hover. `voll`: ganze Seite, sonst nur das Fenster. */
+export async function foto(p, file, { voll, handy }) {
+  await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  // Maus aus dem Bild: sonst zeigt der zuletzt geklickte Knopf seinen Hover-Zustand (wirkt im Dunkeln grau).
+  if (!handy) { const v = p.viewportSize(); await p.mouse.move(v.width - 2, v.height - 2); }
+  const vp = p.viewportSize();
+  if (voll) {
+    // Ganze Seite: Fenster so hoch wie der Inhalt, damit feste Teile (Seitenleiste) bis unten reichen.
+    const hoehe = await p.evaluate(() => document.documentElement.scrollHeight);
+    if (hoehe > vp.height) await p.setViewportSize({ width: vp.width, height: hoehe });
+    await p.waitForTimeout(150);
+  }
+  await p.screenshot({ path: file, animations: 'disabled' });
+  if (voll) await p.setViewportSize(vp);
+  console.log('  ' + file);
+}
