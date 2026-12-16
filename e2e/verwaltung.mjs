@@ -509,6 +509,9 @@ assert.deepEqual(
   },
   'Empfängerliste bei 1280 und 390 px',
 );
+// Die lange Adresse verschiebt die Spaltenbreiten der ganzen Tabelle; das kann der Lade-Platzhalter nicht kennen.
+// Für die Messung „nichts springt“ weiter unten wieder kürzen.
+sqlAusfuehren(`UPDATE contacts SET email = 'kurz-${tag}@example.test' WHERE email = '${lang}'`);
 await nav(p, 'Empfänger');
 
 // ---------------------------------------------------------------- Adresse eines Empfängers ändern
