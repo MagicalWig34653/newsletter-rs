@@ -1189,6 +1189,19 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
   Sitzung trägt damit unter https ebenfalls `Secure`.
 - **Grund:** Text und Cookie-Merkmale standen doppelt und liefen auseinander.
 
+## 2026-12-16 – Ein Sicherungsweg und Betriebsskripte wie die Vorlage (Karte 1EC18CA9)
+
+- **Entscheidung:** Sichern und Zurückspielen gibt es nur in `scripts/backup-db.sh` und `restore-db.sh` (Zugang in
+  `db-common.sh`: Swarm per Einmal-Dienst auf die externe MariaDB, Compose im `db`-Container); `deploy/compose/backup.sh`
+  und `restore.sh` rufen sie nur auf. `update.sh` sichert damit vor jedem Update, außer bei der Erstinstallation;
+  `NEWSLETTER_BACKUP_COMMAND` ersetzt das. Das Ausrollen steht in `scripts/swarm-deploy.sh` (nur eingebunden, kein
+  zweiter Einstieg), Platzierung, Geheimnisse und Änderungsliste in `placement.sh`, `secrets.sh`, `changes.sh`,
+  Einstellungen des Ausrollens in `config-extra.tsv`.
+- **Grund:** Lino (8.12.): Todolino ist die Vorgabe, alles daraus muss drin sein. Ohne eingebaute Sicherung hing der
+  Schutz vor einem Update an einem Befehl, den jeder Betreiber selbst schreiben musste.
+- **Bewusst anders als die Vorlage:** kein `bootstrap_token` (erste Person per `admin.sh`), keine Config mit
+  Prüfskript (`newsletter healthcheck`), `database_url` nur noch für den Rückweg.
+
 ## 2026-12-16 – Mehrere Newsletter, Stufe C: öffentliche Wege je Newsletter (Karte CD5DB3F6)
 
 - **Quelle:** Anmeldung, Bestätigung und Abmeldung arbeiten auf `abos` (`src/abos.rs`); `contacts` spiegelt die Person
@@ -1197,8 +1210,8 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
   `newsletter migrate` gleicht nur diese Kunden ab. Grund: keine zweite Fassung der Anmeldung, der Rückweg bleibt bis zum
   zweiten Newsletter möglich, und eine Abmeldung bei einem von mehreren Newslettern übersteht jedes Update.
 - **Namen und Texte:** Bei nur einem Newsletter bleiben Mails, Seiten und Texte wie bisher (Texte des Kunden; „Newsletter 1“
-  taucht nirgends auf), bis auf das Wort für den Abmeldeweg (nächster Punkt). Ab zwei nennen Mails und Seiten den Newsletter; seine eigenen Texte und sein Absender gelten,
-  leere Felder kommen vom Kunden.
+  taucht nirgends auf), bis auf das Wort für den Abmeldeweg (nächster Punkt). Ab zwei nennen Mails und Seiten den
+  Newsletter; seine eigenen Texte und sein Absender gelten, leere Felder kommen vom Kunden.
 - **Ein Wort für den Abmeldeweg:** überall „abmelden“ (Mail-Fuß, Betreff, Seite, Knopf, Ergebnis), nicht daneben
   „abbestellen“; so steht es in Konzept und Entwurf 15. Gilt auch bei nur einem Newsletter.
 - **Einwilligung:** In der Auswahl ist der Haken je Newsletter die Einwilligung, nichts ist vorab angekreuzt (außer dem

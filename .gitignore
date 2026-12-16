@@ -14,3 +14,4 @@ cleaned_*.csv
 .env.*
 !.env.example
 *.bak
+backups/

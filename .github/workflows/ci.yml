@@ -53,9 +53,7 @@ jobs:
           npm run check
           npm run build
       - name: Betriebsskripte (setup.sh, settings.sh, update.sh --redeploy)
-        run: |
-          shellcheck -x deploy/swarm/*.sh deploy/compose/*.sh deploy/branch/export.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh
-          scripts/test-deploy-skripte.sh
+        run: make deploy-skripte
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --features e2e -- -D warnings
       - run: cargo test

@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # SPERRE_MELDUNG liest der Aufrufer
-# Deploy-Sperre: update.sh und settings.sh laufen nie gleichzeitig (wie bei Todolino, Swarm-Config <STACK>_deployment-lock).
-# Gesourct von update.sh und settings.sh. sperre_nehmen gibt bei gehaltener Sperre 1 zurück und setzt SPERRE_MELDUNG.
+# Deploy-Sperre: update.sh, settings.sh und restore-db.sh laufen nie gleichzeitig (wie bei Todolino, Swarm-Config <STACK>_deployment-lock).
+# Gesourct von update.sh, settings.sh und restore-db.sh. sperre_nehmen gibt bei gehaltener Sperre 1 zurück und setzt SPERRE_MELDUNG.
 # Die Sperre ist eine Swarm-Config: docker config create ist atomar und gilt auf allen Managern. Der Halter steht als
 # Label holder an der Config (wer, wo, seit wann). Ohne Swarm-Manager (Compose, Entwicklung, Trockenlauf) gibt es keine Sperre.
 # Ist Docker im Swarm-Betrieb nicht erreichbar, bricht der Lauf ab (wie bei Todolino): nie still ohne Sperre.
@@ -28,7 +28,7 @@ Docker-Dienst starten bzw. als root oder mit Zugriff auf den Docker-Socket (Grup
   local da
   da="$(docker config inspect --format '{{index .Spec.Labels "holder"}}' "$SPERRE_NAME" 2>/dev/null)" || {
     SPERRE_MELDUNG="Sperre $SPERRE_NAME nicht angelegt (Manager-Rechte? docker config create)."; SPERRE_NAME=""; return 1; }
-  SPERRE_MELDUNG="Ein anderer Lauf von update.sh oder settings.sh hält die Deploy-Sperre: ${da:-Halter unbekannt}.
+  SPERRE_MELDUNG="Ein anderer Lauf von update.sh, settings.sh oder restore-db.sh hält die Deploy-Sperre: ${da:-Halter unbekannt}.
 Erst warten, bis er fertig ist. Ist er sicher beendet (Rechner aus, Abbruch mit kill -9): docker config rm $SPERRE_NAME"
   SPERRE_NAME=""; return 1
 }

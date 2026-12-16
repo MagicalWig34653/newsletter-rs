@@ -192,7 +192,7 @@ verwalter_im_swarm() { # STACK E-MAIL NAME
   fail "Verwalter nicht angelegt (${zustand:-keine Antwort}); Meldung des Programms oben"
 }
 
-# ---------------------------------------------------------------- Tags, .env, Änderungsliste (update.sh beider Wege)
+# ---------------------------------------------------------------- Tags und .env (update.sh beider Wege)
 # Wandernde Tags taugen nicht als Ziel: latest, edge und Semver ohne Patch (1.2 folgt dem neuesten 1.2.x).
 fest() { [[ -n "$1" && "$1" != latest && "$1" != edge && ! "$1" =~ ^v?[0-9]+(\.[0-9]+)?$ ]]; }
 
@@ -200,15 +200,6 @@ set_env() { # SCHLÜSSEL WERT: Zeile in ENV_FILE ersetzen oder anhängen (DRY=1:
   if [ "${DRY:-0}" = 1 ]; then trocken "$ENV_FILE: $1=$2"; return; fi
   if grep -q "^$1=" "$ENV_FILE"; then sed -i.bak "s|^$1=.*|$1=$2|" "$ENV_FILE" && rm -f "$ENV_FILE.bak"
   else echo "$1=$2" >> "$ENV_FILE"; fi
-}
-
-neuer_schluessel() { head -c 32 /dev/urandom | base64 | tr -d '\n'; } # Schlüssel der Mailserver-Passwörter
-
-secret_namen() { # Namen der Swarm-Secrets des Stacks (STACK): aus .env, sonst <STACK>_<Zweck>
-  export DB_PASSWORD_SECRET="${DB_PASSWORD_SECRET:-${STACK}_db_password}"
-  export ENCRYPTION_KEY_SECRET="${ENCRYPTION_KEY_SECRET:-${STACK}_encryption_key}"
-  export WEBSITE_KEY_SECRET="${WEBSITE_KEY_SECRET:-${STACK}_website_key}"
-  export TURNSTILE_SECRET_SECRET="${TURNSTILE_SECRET_SECRET:-${STACK}_turnstile_secret}"
 }
 
 neuester_tag() { # IMAGE -> TAG (sha-<kurz> des Builds hinter :latest)
@@ -221,75 +212,6 @@ neuester_tag() { # IMAGE -> TAG (sha-<kurz> des Builds hinter :latest)
 
 tag_schema() { # TAG: Abbilder heißen :sha-<kurz>; ein nackter SHA wäre ein Tag, den es nicht gibt
   [[ ! "$1" =~ ^[0-9a-f]{7,40}$ ]] || fail "Tag $1 gibt es nicht: Abbilder heißen sha-<kurzer SHA>, also --tag sha-${1:0:7}"
-}
-
-# Änderungsliste: nur Einträge, die das laufende Abbild noch nicht kennt. Stufen nach der Überschrift darüber:
-# „Breaking“ rot, „Handgriffe“/„Migration“ gelb, alles andere (Neu, Geändert, Behoben) grün. Eintrag = „- “-Zeile
-# samt Folgezeilen; als bekannt gilt, wessen erste Zeile im alten CHANGELOG steht.
-NEU_PLAIN="" NEU_STUFE=""
-neu_filtern() { # ALTDATEI NEUDATEI BREITE -> Zeilen „STUFE<TAB>TEXT“ (K Kopf, B, H, N)
-  awk -v W="$3" '
-    function stufe(t) { t = tolower(t); if (t ~ /breaking|inkompatibel/) return "B"; if (t ~ /handgriff|migration|manuell/) return "H"; return "N" }
-    function wrap(txt, st,   n, i, w, z, first) {
-      n = split(txt, w, " "); z = ""; first = 1
-      for (i = 1; i <= n; i++) {
-        if (z != "" && length(z) + 1 + length(w[i]) > W) { print st "\t" z; z = "  " w[i] }
-        else z = (z == "" ? w[i] : z " " w[i])
-      }
-      if (z != "") print st "\t" z
-    }
-    function flush(   st) {
-      if (ent == "") return
-      if (!(erste in alt)) {
-        if (!vk) { print "K\t" ver; vk = 1 }
-        st = stufe(sub_)
-        if (sub_ != "" && !sk) { print st "\t### " sub_; sk = 1 }
-        wrap(ent, st)
-      }
-      ent = ""; erste = ""
-    }
-    FNR == NR { if ($0 ~ /^- /) alt[$0] = 1; next }
-    /^## / { flush(); ver = substr($0, 4); vk = 0; sub_ = ""; sk = 0; ok = 1; next }
-    /^### / { flush(); sub_ = substr($0, 5); sk = 0; next }
-    !ok { next }
-    /^- / { flush(); erste = $0; ent = $0; next }
-    /^[ \t]+[^ \t]/ { if (ent != "") { x = $0; sub(/^[ \t]+/, "", x); ent = ent " " x } ; next }
-    { flush() }
-    END { flush() }
-  ' "$1" "$2"
-}
-
-was_ist_neu() { # IMAGE TAG [LAUFENDER_TAG]: Liste zeigen (Zeilenmodus) oder für den Bestätigungsdialog bereithalten (NEU_PLAIN)
-  step "Was ist neu"
-  NEU_PLAIN="" NEU_STUFE=""
-  if [ "${DRY:-0}" = 1 ]; then trocken "$CHANGELOG_PFAD aus $1:$2 zeigen (nur Neues gegenüber ${3:-dem laufenden Stand})"; return 0; fi
-  local neu alt id breite liste st z pair
-  neu="$(mktemp)" alt="$(mktemp)" liste="$(mktemp)"
-  for pair in "$2:$neu" "${3:-}:$alt"; do
-    [ -n "${pair%%:*}" ] || continue
-    docker image inspect "$1:${pair%%:*}" >/dev/null 2>&1 || docker pull -q "$1:${pair%%:*}" >/dev/null 2>&1 || continue
-    id="$(docker create "$1:${pair%%:*}")"
-    docker cp "$id:$CHANGELOG_PFAD" - 2>/dev/null | tar -xO >"${pair#*:}" 2>/dev/null || true
-    docker rm "$id" >/dev/null
-  done
-  ui_mode
-  breite="$(( $(tput cols 2>/dev/null || echo 80) - 12 ))"
-  if [ "$UI_MODE" = tui ]; then ui_size; breite=$((UI_W - 10)); fi
-  if [ ! -s "$neu" ]; then hinweis "(keine Änderungsliste im Abbild)"; rm -f "$neu" "$alt" "$liste"; return 0; fi
-  neu_filtern "$alt" "$neu" "$breite" >"$liste"
-  if [ ! -s "$liste" ]; then hinweis "(keine neuen Einträge gegenüber dem laufenden Stand)"; rm -f "$neu" "$alt" "$liste"; return 0; fi
-  while IFS=$'\t' read -r st z; do
-    case "$st" in B) NEU_STUFE=B ;; H) [ "$NEU_STUFE" = B ] || NEU_STUFE=H ;; N) [ -n "$NEU_STUFE" ] || NEU_STUFE=N ;; esac
-    [ "$UI_MODE" != tui ] || continue
-    case "$st" in
-      K) printf '    %s## %s%s\n' "$C_FETT" "$z" "$C_AUS" ;;
-      B) printf '    %s%s%s\n' "$C_ROT$C_FETT" "$z" "$C_AUS" ;;
-      H) printf '    %s%s%s\n' "$C_GELB" "$z" "$C_AUS" ;;
-      *) printf '    %s%s%s\n' "$C_GRUEN" "$z" "$C_AUS" ;;
-    esac
-  done <"$liste"
-  [ "$UI_MODE" != tui ] || NEU_PLAIN="$(awk -F'\t' '{print ($1=="K" ? "## " $2 : $2)}' "$liste")"
-  rm -f "$neu" "$alt" "$liste"
 }
 
 # ---------------------------------------------------------------- Compose (deploy/compose/*.sh)
@@ -524,3 +446,41 @@ einr_flags_pruefen() { # Werte aus Optionen prüfen; Meldung nennt die Option
     validate "$k" "${WERT[$k]}" || fail "$opt ${WERT[$k]}: $V_ERR"
   done
 }
+
+# ---------------------------------------------------------------- Änderungsliste und Geheimnisse (eigene Dateien, wie Todolino)
+# Einmal-Dienst auf diesem Manager: nur dort sind Secret-Inhalt und eigene Ordner erreichbar (update.sh, backup-db.sh,
+# restore-db.sh). Danach DIENST_STAND (letzter Zustand) und DIENST_LOG; das Skript im Dienst meldet FERTIG oder FEHLER.
+# Rückgabe 1 = nicht gestartet. EINMAL_VERSUCHE: höchstens so viele Abfragen im Abstand von 2 Sekunden.
+dienst_aktiv() { # NAME: gibt es den Einmal-Dienst und ist sein Auftrag noch nicht beendet?
+  docker service inspect "$1" >/dev/null 2>&1 || return 1
+  case "$(docker service ps --format '{{.CurrentState}}' "$1" 2>/dev/null | sed -n 1p)" in Complete*|Failed*|Rejected*|Shutdown*) return 1 ;; esac
+}
+einmal_dienst() { # NAME Argumente für „docker service create“ samt Abbild und Befehl
+  local name="$1" knoten; shift
+  DIENST_STAND="" DIENST_LOG=""
+  knoten="$(docker info --format '{{.Swarm.NodeID}}')"
+  if dienst_aktiv "$name"; then # ein laufender Auftrag wird nie abgebrochen, sein Protokoll nie für den neuen gehalten
+    printf '%s läuft noch (docker service ps %s). Hängt er: docker service rm %s\n' "$name" "$name" "$name" >&2
+    return 1
+  fi
+  docker service rm "$name" >/dev/null 2>&1 || true
+  docker service create --detach --quiet --name "$name" --restart-condition none --constraint "node.id==$knoten" "$@" >/dev/null ||
+    return 1
+  for _ in $(seq 1 "${EINMAL_VERSUCHE:-90}"); do
+    DIENST_STAND="$(docker service ps --format '{{.CurrentState}}' "$name" 2>/dev/null | sed -n 1p)"
+    case "$DIENST_STAND" in Complete*|Failed*|Rejected*) break ;; esac
+    sleep 2
+  done
+  case "$DIENST_STAND" in # ohne Protokoll ist das der einzige Hinweis (z. B. Ordner auf dem Node nicht da)
+    Failed*|Rejected*) DIENST_STAND+=": $(docker service ps --no-trunc --format '{{.Error}}' "$name" 2>/dev/null | sed -n 1p)" ;;
+  esac
+  for _ in $(seq 1 15); do # das Protokoll kommt mit etwas Verzug an
+    DIENST_LOG="$(docker service logs --raw "$name" 2>&1 || true)"
+    grep -q '^FERTIG\|^FEHLER' <<<"$DIENST_LOG" && break
+    sleep 1
+  done
+  docker service rm "$name" >/dev/null 2>&1 || true
+}
+
+# shellcheck source=deploy/swarm/changes.sh
+source "$(dirname "${BASH_SOURCE[0]}")/changes.sh"
