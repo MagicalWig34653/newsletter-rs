@@ -9,14 +9,12 @@
 # Pflichtangaben als Option kommen. Eine vorhandene .env oder vorhandene Secrets werden nie überschrieben.
 # Vor dem Anlegen prüft es die Anmeldung an der Datenbank (select 1), wie die Einrichtung von Todolino.
 # Später ändern: deploy/swarm/settings.sh (Werte), deploy/swarm/update.sh (Update, Rückweg).
+# Empfänger der Versandberichte, Prüfadressen und zusätzliche Proxys pflegt man nur in der Verwaltung.
 #
 # Aufruf: deploy/swarm/setup.sh [Optionen]
 #   --public-url URL           öffentliche Adresse, z. B. https://newsletter.example.test           (Pflicht; auch --domain
 #                              mit nur dem Namen, dann https://)
-#   --report-to ADRESSEN       Empfänger der Versandberichte (kommagetrennt)
-#   --test-addresses ADRESSEN  Prüfadressen für Test-Mails (kommagetrennt)
 #   --port PORT                Host-Port für den TLS-Proxy des Servers (Standard 38090)
-#   --trusted-proxies NETZE    Netz, aus dem der Proxy kommt (CIDR, kommagetrennt); im Swarm das Netz ingress
 #   --preferred-node NODE      bevorzugter Swarm-Node (Name aus docker node ls; im Dialog zur Auswahl): dort läuft ein eigener
 #                              Dienst mit eigenem Port, der allgemeine Dienst bleibt auf den übrigen Nodes als Ersatz.
 #                              Im TLS-Proxy: bevorzugter Port zuerst, allgemeiner Port nur als Ersatz (backup). Standard: keiner
@@ -71,9 +69,7 @@ while [ $# -gt 0 ]; do
   wert="${2-}"
   case "$1" in
     --public-url|--domain) WERT[NEWSLETTER_PUBLIC_URL]="$wert" ;;
-    --report-to) WERT[NEWSLETTER_REPORT_TO]="$wert" ;;
-    --test-addresses) WERT[NEWSLETTER_MCP_TEST_ADDRESSES]="$wert" ;;
-    --trusted-proxies) WERT[NEWSLETTER_TRUSTED_PROXIES]="$wert" ;;
+    --report-to|--test-addresses|--trusted-proxies) option_entfallen "$1" ;;
     --preferred-node) WERT[NEWSLETTER_BEVORZUGTER_NODE]="$wert" ;;
     --replicas) WERT[NEWSLETTER_REPLICAS]="$wert" ;;
     --preferred-replicas) WERT[NEWSLETTER_BEVORZUGT_REPLICAS]="$wert" ;;
@@ -331,8 +327,7 @@ fi
 # ---------------------------------------------------------------- Übersicht
 step "Erstinstallation Stack $STACK_NAME in $ROOT"
 echo "    .env:        $ZIEL (Modus 0600)"
-for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_SWARM_PORT NEWSLETTER_TRUSTED_PROXIES \
-         NEWSLETTER_BACKUP_COMMAND NEWSLETTER_REPLICAS; do
+for k in NEWSLETTER_PUBLIC_URL NEWSLETTER_SWARM_PORT NEWSLETTER_BACKUP_COMMAND NEWSLETTER_REPLICAS; do
   printf '    %-30s %s\n' "$k" "$(show_val "$k" "${WERT[$k]-}")"
 done
 if [ -n "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" ]; then

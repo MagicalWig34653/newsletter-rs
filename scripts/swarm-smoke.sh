@@ -111,7 +111,6 @@ openssl rand -hex 32 >"$TMP/website-key"
 printf 'nur-smoke-test\n' >"$TMP/turnstile"
 SETUP=("$P/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
   --public-url "$PUB"
-  --report-to pruefer@example.test --test-addresses pruefer@example.test --trusted-proxies "$INGRESS"
   --db-host "$KNOTEN" --db-password-file "$TMP/db-pw"
   --website-key-file "$TMP/website-key" --turnstile-secret-file "$TMP/turnstile"
   --backup-command "echo sicherung >> $TMP/sicherungen")
@@ -273,7 +272,9 @@ printf '%s\n' "$PW_ALT" >"$TMP/db-pw-alt"
 B2=$TMP/srv/bestand
 mkdir -p "$B2"
 git archive "$ALT_REF" .env.example CHANGELOG.md deploy/swarm | tar -x -C "$B2" || fehler "Stand $ALT_REF fehlt (git fetch)"
+# Der alte Stand fragt Versandbericht, Prüfadressen und Proxy-Netz noch ab: nach dem Update müssen sie weiter gelten.
 ALT=("$B2/deploy/swarm/setup.sh" --yes --tag "sha-$ALT_REF" --public-url "$PUB" --trusted-proxies "$INGRESS"
+  --report-to pruefer@example.test --test-addresses pruefer@example.test
   --db-host "$KNOTEN" --db-password-file "$TMP/db-pw-alt" --backup-command true)
 "${ALT[@]}" >"$TMP/alt.out" 2>&1 && fehler "alter Stand lief mit Standardwerten durch (erwartet: Migration scheitert)"
 grep -qi 'TLS' "$TMP/alt.out" || { cat "$TMP/alt.out"; fehler "alter Stand scheitert nicht an TLS"; }
@@ -295,6 +296,13 @@ docker service logs "${STACK}_app" >"$TMP/app.log" 2>&1 || true
 docker service logs "${STACK}_migrate" >"$TMP/migrate.log" 2>&1 || true
 ohne_passwort "$TMP/umstellung.out" "$B2/.env" "$TMP/app.log" "$TMP/migrate.log" || fehler "Passwort sichtbar"
 log "umgestellt und bereit auf $(app_bild | sed 's/@.*//'); Passwort nirgends in Ausgabe, .env oder Logs"
+for kv in NEWSLETTER_REPORT_TO=pruefer@example.test NEWSLETTER_MCP_TEST_ADDRESSES=pruefer@example.test \
+  "NEWSLETTER_TRUSTED_PROXIES=$INGRESS"; do
+  grep -qx "$kv" "$B2/.env" || fehler ".env hat ${kv%%=*} beim Update verloren"
+  docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
+    grep -qx "$kv" || fehler "App bekommt ${kv%%=*} nach dem Update nicht mehr"
+done
+log "Bestand: Versandbericht, Prüfadressen und Proxy-Netz bleiben in .env und kommen in der App an"
 "$U2" --rollback --yes || fehler "Rückweg scheitert"
 [[ "$(app_bild)" == "$REPO:sha-$ALT_REF"* ]] || fehler "App nach dem Rückweg nicht auf sha-$ALT_REF"
 bereit || fehler "altes Abbild nach dem Rückweg nicht bereit"

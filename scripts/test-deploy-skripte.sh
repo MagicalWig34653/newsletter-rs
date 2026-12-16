@@ -1186,6 +1186,7 @@ echo "== Abgleich: was setup.sh setzt, lässt sich mit settings.sh ändern"
 # Optionen aus dem ersten case-Block von setup.sh: "Optionen VARIABLE" (VARIABLE nur, wenn die Zeile WERT[..] setzt).
 setup_optionen() {
   sed -n '/^ *case "\$1" in$/,/^ *esac$/{p;/^ *esac$/q;}' "$1" |
+    grep -v 'option_entfallen' | # schreibt nichts: die Verwaltung pflegt den Wert
     sed -n 's/^ *\(-[-a-z|]*\)) *\(WERT\[\([A-Z_]*\)\]\)\{0,1\}.*/\1 \3/p'
 }
 # Optionen ohne .env-Wert: steuern nur diesen Lauf, oder ein anderes Skript ändert sie.
