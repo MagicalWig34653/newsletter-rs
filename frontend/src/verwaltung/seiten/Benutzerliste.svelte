@@ -144,7 +144,7 @@
         <div class="mt-auto flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onclick={() => { bearbeiten = b; wahl = [...b.gruppen]; }} aria-label="Gruppen von {b.name} ändern">Gruppen ändern</Button>
           {#if !b.gesperrt && b.id !== ich}
-            <Button variant="outline" size="sm" disabled={laeuft} onclick={() => linkSchicken(b)} aria-label="{b.name} einen neuen Einrichtungslink schicken">{b.eingerichtet ? 'Link für neuen Passkey' : 'Einladung erneut schicken'}</Button>
+            <Button variant="outline" size="sm" disabled={laeuft} onclick={() => linkSchicken(b)} aria-label="{b.name} einen neuen Einrichtungslink schicken">{b.eingerichtet ? 'Neuen Einrichtungslink schicken' : 'Einladung erneut schicken'}</Button>
           {/if}
           {#if b.gesperrt}
             <Button variant="outline" size="sm" disabled={laeuft} onclick={() => sperren(b, false)} aria-label="{b.name} entsperren">Entsperren</Button>

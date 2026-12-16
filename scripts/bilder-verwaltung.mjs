@@ -837,5 +837,27 @@ for (const modus of Object.keys(modi)) {
   }
 }
 
+// Erfolgsmeldung nach dem „Ja“ (ganz am Ende, damit die eingeladene Person in keinem anderen Bild steht). Jede Fassung
+// lädt dieselbe Person neu ein; die Pause liegt über der Doppelklick-Sperre.
+for (const modus of Object.keys(modi)) {
+  for (const geraet of Object.keys(geraete)) {
+    const p = await kontext(modus, geraet, zustand);
+    bestaetigungFrisch();
+    await geh(p, '/personen', 'Personen & Rechte');
+    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('dialog').getByLabel('Name').fill('Nora Neu');
+    await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('nora.neu@example.test');
+    await p.getByRole('button', { name: 'Einladen', exact: true }).click();
+    // Die Rückfrage davor bestätigt mailFrage selbst.
+    await p.getByText('Nora Neu ist angelegt').waitFor();
+    await p.getByRole('dialog').waitFor({ state: 'detached' });
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await bild(p, 'einladung-erfolg', modus, geraet, false, ['[role="status"]']);
+    await p.context().close();
+    sql("DELETE FROM users WHERE email = 'nora.neu@example.test'");
+    await new Promise((ok) => setTimeout(ok, 3500));
+  }
+}
+
 await browser.close();
 console.log(`${fertig.length} Bilder.`);

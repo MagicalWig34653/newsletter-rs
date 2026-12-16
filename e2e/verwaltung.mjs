@@ -989,6 +989,8 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   assert.match(await p.getByText('Rita Rückfrage bekommt eine E-Mail').innerText(), /Passwort oder Passkey/);
   await warteRuhig();
   assert.equal(await anzahl(rita), 2, 'Einladung und genau ein neuer Link');
+  // Der Knopf verspricht nicht nur einen Passkey: die Mail danach erlaubt Passwort oder Passkey.
+  assert.ok(await p.getByRole('button', { name: /einen neuen Einrichtungslink schicken/ }).filter({ hasText: 'Neuen Einrichtungslink schicken' }).count() > 0, 'Knopf „Neuen Einrichtungslink schicken“');
   // Wer schon zu diesem Kunden gehört, bekommt keine Mail: keine Rückfrage, gleich die Meldung des Servers.
   await p.getByRole('button', { name: 'Benutzer einladen' }).click();
   await formular.getByLabel('Name').fill('Doppelt Eingeladen');
