@@ -1167,3 +1167,22 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
   merkt sich den Absender, Turnstile besteht immer). `test_eingabe`, `fuer_test` und `mit_aufloeser` gehören zu den
   Testhilfen, `gruppe_rechte_setzen` ist gelöscht (`gruppe_setzen`).
 - **Grund:** Jedes neue Feld in `Options` hieß fünf Stellen ändern.
+
+## 2026-12-16 – Mehrere Newsletter, Stufe C: öffentliche Wege je Newsletter (Karte CD5DB3F6)
+
+- **Quelle:** Anmeldung, Bestätigung und Abmeldung arbeiten auf `abos` (`src/abos.rs`); `contacts` spiegelt die Person
+  in derselben Transaktion: angemeldet, sobald ein Abo angemeldet ist, sonst bereinigt, sonst abgemeldet vor wartend.
+  Bei genau einem Newsletter ist der Spiegel eins zu eins; Import und Verwaltung schreiben dort weiter `contacts`, und
+  `newsletter migrate` gleicht nur diese Kunden ab. Grund: keine zweite Fassung der Anmeldung, der Rückweg bleibt bis zum
+  zweiten Newsletter möglich, und eine Abmeldung bei einem von mehreren Newslettern übersteht jedes Update.
+- **Namen und Texte:** Bei nur einem Newsletter bleiben Mails, Seiten und Texte wie bisher (Texte des Kunden; „Newsletter 1“
+  taucht nirgends auf). Ab zwei nennen Mails und Seiten den Newsletter; seine eigenen Texte und sein Absender gelten,
+  leere Felder kommen vom Kunden.
+- **Einwilligung:** In der Auswahl ist der Haken je Newsletter die Einwilligung, nichts ist vorab angekreuzt (außer dem
+  Newsletter, dessen Seite `/anmelden/<kennung>` man öffnet). Grenze für Bestätigungs-Mails je Person und Newsletter.
+- **Ohne Angabe** (ältere Aufrufer, Website ohne `newsletter`): der einzige öffentliche, sonst der Standard.
+- **Verwaltung „Abmelden“:** nur die Abos der erlaubten Newsletter; wer alle darf, meldet die Person ganz ab (Karte 339BEF4F).
+- **Noch nicht (Stufe D):** Farbe und Logo je Newsletter, Website-Schlüssel und Turnstile je Newsletter, eigener
+  Mailserver je Newsletter. Der Import schreibt bei mehreren Newslettern noch keine Abos; das muss Stufe D vor dem
+  Anlegen eines zweiten Newsletters ergänzen.
+- **Zum Tag-Entwurf (Karte BD23868F):** Es gab keinen; die öffentlichen Wege schreiben Abos, das bleibt auch mit Tags.

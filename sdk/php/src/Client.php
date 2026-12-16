@@ -62,6 +62,7 @@ final class Client
      * @param string $quelle Herkunft, z. B. `website-fusszeile` (Standard `website`)
      * @param string $honeypot Inhalt eines versteckten Feldes; gefüllt = Programm, es passiert nichts
      * @param string|null $leserIp IP des Lesers; null = aus `$_SERVER` über {@see LeserIp}
+     * @param string $newsletter Kennung des Newsletters; leer = der Standard-Newsletter
      * @throws KonfigurationException|AbgelehntException|TransportException
      */
     public function anmelden(
@@ -71,6 +72,7 @@ final class Client
         string $quelle = '',
         string $honeypot = '',
         ?string $leserIp = null,
+        string $newsletter = '',
     ): Ergebnis {
         $ip = $leserIp === null
             ? LeserIp::ermitteln($_SERVER, $this->vertrauteProxys, $this->proxyKopf)
@@ -85,7 +87,7 @@ final class Client
             'quelle' => $quelle,
             'leser_ip' => $ip,
             'turnstile' => $turnstile,
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        ] + ($newsletter === '' ? [] : ['newsletter' => $newsletter]), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $zeit = ($this->uhr)();
         $antwort = $this->transport->senden($this->url, [
             'Content-Type: application/json',

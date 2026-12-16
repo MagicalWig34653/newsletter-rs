@@ -1,0 +1,604 @@
+//! Mehrfach-Newsletter Stufe C (Konzept `docs/konzept/mehrfach-newsletter.md`, 2.1, 2.2, 4.3): Auswahlseite,
+//! `/anmelden/<kennung>`, Bestätigung und Abmeldung je Abo, Website-Weg mit `newsletter`, Versand je Newsletter.
+//! HTTP gegen eine echte MariaDB (`TEST_DATABASE_URL`), Mails im Speicher.
+
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+use aufbau::{MemMailer, datenbank, options, settings};
+#[path = "gemeinsam/turnstile.rs"]
+mod turnstile;
+use turnstile::turnstile_attrappe;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode};
+use chrono::{DateTime, Duration, TimeZone, Utc};
+use http_body_util::BodyExt;
+use newsletter::installation::Installation;
+use newsletter::mailer::Mail;
+use newsletter::proxy::TrustedProxies;
+use newsletter::store::Store;
+use newsletter::versand;
+use newsletter::web::{Options, router};
+use serde_json::{Value, json};
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use tower::ServiceExt;
+
+const PUBLIC: &str = "http://news.example.test";
+const WEBSITE_KEY: &str = "beispiel-schluessel-0123456789abcdef";
+const PRAXIS: &str = "Praxis-Neuigkeiten";
+const REZEPTE: &str = "Rezepte & Tipps";
+
+struct Env {
+    app: Router,
+    st: Store,
+    mail: Arc<MemMailer>,
+    now: Arc<Mutex<DateTime<Utc>>>,
+}
+
+async fn sql(st: &Store, q: &str) {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(q.to_string()))
+        .execute(st.pool())
+        .await
+        .unwrap_or_else(|e| panic!("{e}: {q}"));
+}
+
+/// Drei Newsletter beim ersten Kunden: „praxis“ (Standard), „rezepte“ und das nicht öffentliche „intern“.
+/// Angelegt wird direkt in der Datenbank; die Verwaltung dafür kommt mit Stufe D.
+async fn env() -> Env {
+    let st = datenbank("newsletter@example.test").await;
+    sql(
+        &st,
+        "UPDATE newsletters SET kennung = 'praxis', name = 'Praxis-Neuigkeiten', \
+           beschreibung = 'Neues aus der Praxis, etwa einmal im Monat' WHERE mandant_id = 1;
+         INSERT INTO newsletters (mandant_id, kennung, name, beschreibung, ueberschrift, einleitung, thema) VALUES \
+           (1, 'rezepte', 'Rezepte & Tipps', 'Monatliche Ernährungstipps', 'Rezepte aus der Küche', \
+            'Jeden Monat ein Rezept.', 'Ernährungstipps');
+         INSERT INTO newsletters (mandant_id, kennung, name, oeffentlich) VALUES (1, 'intern', 'Nur Team', 0)",
+    )
+    .await;
+    let (url, _) = turnstile_attrappe().await;
+    newsletter::mandanten::website_uebernehmen(
+        &st,
+        Some((WEBSITE_KEY, "turnstile-geheim")),
+        &newsletter::schluessel::test_schluessel(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let mail = Arc::new(MemMailer::default());
+    let now = Arc::new(Mutex::new(
+        Utc.with_ymd_and_hms(2026, 12, 16, 10, 0, 0).unwrap(),
+    ));
+    let n = now.clone();
+    let installation = Installation::neu(false, vec![], TrustedProxies::parse("").unwrap());
+    let app = router(Options {
+        clock: Arc::new(move || *n.lock().unwrap()),
+        turnstile_url: url,
+        ..options(&st, mail.clone(), PUBLIC, installation)
+    });
+    Env { app, st, mail, now }
+}
+
+impl Env {
+    async fn req(
+        &self,
+        method: &str,
+        uri: &str,
+        headers: &[(&str, String)],
+        body: String,
+    ) -> (StatusCode, String) {
+        let mut b = Request::builder().method(method).uri(uri);
+        for (k, v) in headers {
+            b = b.header(*k, v);
+        }
+        let mut r = b.body(Body::from(body)).unwrap();
+        r.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 1], 40000))));
+        let res = self.app.clone().oneshot(r).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    async fn get(&self, uri: &str) -> (StatusCode, String) {
+        self.req("GET", uri, &[], String::new()).await
+    }
+
+    async fn get_json(&self, uri: &str) -> Value {
+        let (s, b) = self.get(uri).await;
+        assert_eq!(s, 200, "{uri}: {b}");
+        serde_json::from_str(&b).unwrap()
+    }
+
+    async fn post(&self, uri: &str, v: Value) -> (StatusCode, Value) {
+        let (s, b) = self
+            .req(
+                "POST",
+                uri,
+                &[("content-type", "application/json".into())],
+                v.to_string(),
+            )
+            .await;
+        (s, serde_json::from_str(&b).unwrap_or(Value::String(b)))
+    }
+
+    async fn anmelden(&self, email: &str, newsletter: &[&str]) -> (StatusCode, Value) {
+        self.post(
+            "/api/anmelden",
+            json!({"email": email, "einwilligung": true, "newsletters": newsletter}),
+        )
+        .await
+    }
+
+    /// Verschickte Mails, sobald sich ihre Zahl nicht mehr ändert; danach ist der Speicher leer.
+    async fn mails(&self) -> Vec<Mail> {
+        let mut n = usize::MAX;
+        for _ in 0..100 {
+            let m = self.mail.sent.lock().unwrap().len();
+            if m == n {
+                break;
+            }
+            n = m;
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        std::mem::take(&mut *self.mail.sent.lock().unwrap())
+    }
+
+    fn now(&self) -> DateTime<Utc> {
+        *self.now.lock().unwrap()
+    }
+
+    fn vor(&self, d: Duration) {
+        *self.now.lock().unwrap() += d;
+    }
+
+    /// Status des Abos (oder `None`, wenn es keines gibt).
+    async fn abo(&self, email: &str, kennung: &str) -> Option<String> {
+        sqlx::query_scalar(
+            "SELECT a.status FROM abos a JOIN contacts c ON c.id = a.contact_id \
+             JOIN newsletters n ON n.id = a.newsletter_id WHERE c.email = ? AND n.kennung = ?",
+        )
+        .bind(email)
+        .bind(kennung)
+        .fetch_optional(self.st.pool())
+        .await
+        .unwrap()
+    }
+
+    /// Meldet an, bestätigt jede Mail und liefert je Newsletter-Name das Abmelde-Token aus der Willkommens-Mail.
+    async fn angemeldet(&self, email: &str, newsletter: &[&str]) -> Vec<(String, String)> {
+        let (s, b) = self.anmelden(email, newsletter).await;
+        assert_eq!(s, 200, "{b}");
+        let mut tokens = vec![];
+        for m in self.mails().await {
+            let (s, b) = self
+                .post(
+                    "/api/bestaetigen",
+                    json!({"token": token(&m.body, "bestaetigen")}),
+                )
+                .await;
+            assert_eq!(s, 200, "{b}");
+            let w = self.mails().await.pop().expect("Willkommens-Mail");
+            tokens.push((
+                b["newsletter"].as_str().unwrap_or_default().to_string(),
+                token(&w.body, "abmelden"),
+            ));
+        }
+        assert_eq!(tokens.len(), newsletter.len(), "eine Mail je Newsletter");
+        tokens
+    }
+}
+
+/// Token aus dem ersten Link `…/<seite>?token=…` einer Mail.
+fn token(body: &str, seite: &str) -> String {
+    let marke = format!("/{seite}?token=");
+    let i = body
+        .find(&marke)
+        .unwrap_or_else(|| panic!("kein Link {marke} in:\n{body}"))
+        + marke.len();
+    body[i..]
+        .split(|c: char| c.is_whitespace() || c == '"')
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+fn von<'a>(tokens: &'a [(String, String)], name: &str) -> &'a str {
+    &tokens.iter().find(|t| t.0 == name).expect(name).1
+}
+
+#[tokio::test]
+async fn auswahlseite_und_einzelseite_zeigen_nur_oeffentliche_newsletter() {
+    let e = env().await;
+    let v = e.get_json("/api/einstellungen").await;
+    let liste: Vec<(&str, &str)> = v["liste"]
+        .as_array()
+        .expect("liste")
+        .iter()
+        .map(|n| (n["kennung"].as_str().unwrap(), n["name"].as_str().unwrap()))
+        .collect();
+    assert_eq!(liste, [("praxis", PRAXIS), ("rezepte", REZEPTE)]);
+    assert_eq!(v["liste"][1]["beschreibung"], "Monatliche Ernährungstipps");
+    assert_eq!(v["newsletter"], Value::Null);
+
+    // Die Seite eines Newsletters hat dessen Texte, leere Felder die des Kunden.
+    let v = e.get_json("/api/einstellungen?newsletter=rezepte").await;
+    assert_eq!(v["newsletter"], "rezepte");
+    assert_eq!(v["ueberschrift"], "Rezepte aus der Küche");
+    assert_eq!(v["einleitung"], "Jeden Monat ein Rezept.");
+    assert_eq!(v["knopf"], "Anmelden");
+
+    for unbekannt in ["intern", "gibtsnicht"] {
+        let (s, _) = e
+            .get(&format!("/api/einstellungen?newsletter={unbekannt}"))
+            .await;
+        assert_eq!(s, 404, "{unbekannt}");
+        let (s, _) = e.get(&format!("/anmelden/{unbekannt}")).await;
+        assert_eq!(s, 404, "{unbekannt}");
+    }
+    let (s, b) = e.get("/anmelden/rezepte").await;
+    assert_eq!(s, 200, "{b}");
+    assert!(b.contains("<div id=\"app\">"), "{b}");
+
+    // Weitere Kunden unter /k/<kennung>/.
+    let k = newsletter::mandanten::anlegen(&e.st, "Zweiter Kunde", None, e.now())
+        .await
+        .unwrap();
+    let kennung: String = sqlx::query_scalar("SELECT kennung FROM mandanten WHERE id = ?")
+        .bind(k)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        e.get(&format!("/k/{kennung}/anmelden/newsletter-1"))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        e.get(&format!("/k/{kennung}/anmelden/rezepte")).await.0,
+        404
+    );
+}
+
+#[tokio::test]
+async fn jeder_gewaehlte_newsletter_hat_eine_eigene_bestaetigung() {
+    let e = env().await;
+    sql(
+        &e.st,
+        "UPDATE newsletters SET absender_name = 'Küchenteam' WHERE kennung = 'rezepte'",
+    )
+    .await;
+    let (s, antwort) = e
+        .anmelden("anna@example.test", &["praxis", "rezepte"])
+        .await;
+    assert_eq!(s, 200, "{antwort}");
+    let mails = e.mails().await;
+    assert_eq!(mails.len(), 2, "{mails:?}");
+    let praxis = mails
+        .iter()
+        .find(|m| m.subject.contains(PRAXIS))
+        .expect("Praxis");
+    let rezepte = mails
+        .iter()
+        .find(|m| m.subject.contains(REZEPTE))
+        .expect("Rezepte");
+    assert!(
+        rezepte.body.contains(REZEPTE) && rezepte.body.contains("Küchenteam"),
+        "{}",
+        rezepte.body
+    );
+    assert_ne!(
+        token(&praxis.body, "bestaetigen"),
+        token(&rezepte.body, "bestaetigen")
+    );
+
+    // Ein Klick bestätigt nur diesen Newsletter.
+    let t = token(&rezepte.body, "bestaetigen");
+    let v = e.get_json(&format!("/api/bestaetigen?token={t}")).await;
+    assert_eq!(v["newsletter"], REZEPTE);
+    let (s, v) = e.post("/api/bestaetigen", json!({"token": t})).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["newsletter"], REZEPTE);
+    assert_eq!(v["thema"], "Ernährungstipps");
+    assert_eq!(
+        e.abo("anna@example.test", "rezepte").await.as_deref(),
+        Some("subscribed")
+    );
+    assert_eq!(
+        e.abo("anna@example.test", "praxis").await.as_deref(),
+        Some("pending")
+    );
+    let w = e.mails().await;
+    assert_eq!(w.len(), 1);
+    assert!(w[0].subject.contains(REZEPTE), "{}", w[0].subject);
+
+    // Erneut beide wählen: nur für den offenen geht eine Mail raus, die Antwort bleibt gleich.
+    e.vor(Duration::minutes(16));
+    let (s, zweite) = e
+        .anmelden("anna@example.test", &["praxis", "rezepte"])
+        .await;
+    assert_eq!((s, &zweite), (StatusCode::OK, &antwort));
+    let mails = e.mails().await;
+    assert_eq!(mails.len(), 1, "{mails:?}");
+    assert!(mails[0].subject.contains(PRAXIS));
+}
+
+#[tokio::test]
+async fn bekannte_adresse_bekommt_je_newsletter_sofort_eine_mail() {
+    let e = env().await;
+    e.angemeldet("bert@example.test", &["praxis"]).await;
+    // Ohne Wartezeit: die Sperre gegen Mail-Fluten gilt je Newsletter.
+    let (s, b) = e.anmelden("bert@example.test", &["rezepte"]).await;
+    assert_eq!(s, 200, "{b}");
+    let mails = e.mails().await;
+    assert_eq!(mails.len(), 1, "{mails:?}");
+    assert!(mails[0].subject.contains(REZEPTE));
+    assert_eq!(
+        e.abo("bert@example.test", "praxis").await.as_deref(),
+        Some("subscribed")
+    );
+    assert_eq!(
+        e.abo("bert@example.test", "rezepte").await.as_deref(),
+        Some("pending")
+    );
+}
+
+#[tokio::test]
+async fn ohne_oeffentliche_auswahl_keine_anmeldung() {
+    let e = env().await;
+    for (wahl, was) in [
+        (vec![], "mindestens"),
+        (vec!["intern"], "nicht zur Auswahl"),
+        (vec!["praxis", "gibtsnicht"], "nicht zur Auswahl"),
+    ] {
+        let (s, v) = e.anmelden("carla@example.test", &wahl).await;
+        assert_eq!(s, 422, "{wahl:?}: {v}");
+        assert_eq!(v["feld"], "newsletter");
+        assert!(v["fehler"].as_str().unwrap().contains(was), "{v}");
+    }
+    assert!(e.mails().await.is_empty());
+    assert!(e.st.contact_by_email("carla@example.test").await.is_err());
+    // Ohne das Feld (ältere Aufrufer): der Standard-Newsletter.
+    let (s, v) = e
+        .post(
+            "/api/anmelden",
+            json!({"email": "carla@example.test", "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(
+        e.abo("carla@example.test", "praxis").await.as_deref(),
+        Some("pending")
+    );
+    assert_eq!(e.abo("carla@example.test", "rezepte").await, None);
+}
+
+#[tokio::test]
+async fn abmelden_je_abo_dann_auf_wunsch_von_allen() {
+    let e = env().await;
+    let t = e
+        .angemeldet("dora@example.test", &["praxis", "rezepte"])
+        .await;
+    let rezepte = von(&t, REZEPTE).to_string();
+    assert_ne!(rezepte, von(&t, PRAXIS));
+
+    let v = e.get_json(&format!("/api/abmelden?token={rezepte}")).await;
+    assert_eq!(v["newsletter"], REZEPTE);
+    let (s, v) = e.post("/api/abmelden", json!({"token": rezepte})).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["newsletter"], REZEPTE);
+    assert_eq!(v["weitere"], json!([PRAXIS]));
+    assert_eq!(
+        e.abo("dora@example.test", "rezepte").await.as_deref(),
+        Some("unsubscribed")
+    );
+    assert_eq!(
+        e.abo("dora@example.test", "praxis").await.as_deref(),
+        Some("subscribed")
+    );
+    assert_eq!(
+        e.st.contact_by_email("dora@example.test")
+            .await
+            .unwrap()
+            .status,
+        "subscribed"
+    );
+
+    // Abgemeldet bleibt abgemeldet, auch über `newsletter migrate` (Karte 339BEF4F).
+    e.st.migrate().await.expect("Migration");
+    assert_eq!(
+        e.abo("dora@example.test", "rezepte").await.as_deref(),
+        Some("unsubscribed")
+    );
+    assert_eq!(
+        e.abo("dora@example.test", "praxis").await.as_deref(),
+        Some("subscribed")
+    );
+
+    let (s, v) = e
+        .post("/api/abmelden", json!({"token": rezepte, "alle": true}))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["weitere"], json!([]));
+    assert_eq!(
+        e.abo("dora@example.test", "praxis").await.as_deref(),
+        Some("unsubscribed")
+    );
+    assert_eq!(
+        e.st.contact_by_email("dora@example.test")
+            .await
+            .unwrap()
+            .status,
+        "unsubscribed"
+    );
+}
+
+#[tokio::test]
+async fn ein_klick_abmeldung_gilt_je_abo() {
+    let e = env().await;
+    let t = e
+        .angemeldet("emil@example.test", &["praxis", "rezepte"])
+        .await;
+    let (s, b) = e
+        .req(
+            "POST",
+            &format!("/abmelden?token={}", von(&t, REZEPTE)),
+            &[("content-type", "application/x-www-form-urlencoded".into())],
+            "List-Unsubscribe=One-Click".into(),
+        )
+        .await;
+    assert_eq!(s, 200, "{b}");
+    assert!(b.contains("Rezepte &amp; Tipps"), "{b}");
+    assert_eq!(
+        e.abo("emil@example.test", "rezepte").await.as_deref(),
+        Some("unsubscribed")
+    );
+    assert_eq!(
+        e.abo("emil@example.test", "praxis").await.as_deref(),
+        Some("subscribed")
+    );
+}
+
+#[tokio::test]
+async fn versand_geht_an_die_abos_seines_newsletters_mit_deren_abmeldelink() {
+    let e = env().await;
+    let beide = e
+        .angemeldet("fritz@example.test", &["praxis", "rezepte"])
+        .await;
+    e.angemeldet("gina@example.test", &["praxis"]).await;
+    let spaeter = e.angemeldet("hans@example.test", &["rezepte"]).await;
+    let rezepte: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE kennung = 'rezepte'")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let id =
+        e.st.create_campaign_fuer("Kürbissuppe", "Heute Suppe.", None, rezepte, e.now())
+            .await
+            .unwrap();
+    assert_eq!(e.st.approve_campaign(id, e.now()).await.unwrap(), 2);
+    // Nach der Freigabe abgemeldet: keine Mail mehr.
+    e.post("/api/abmelden", json!({"token": von(&spaeter, REZEPTE)}))
+        .await;
+    versand::run_once(&e.st, e.mail.as_ref(), &settings(PUBLIC), e.now())
+        .await
+        .unwrap();
+    let mails = e.mails().await;
+    assert_eq!(mails.len(), 1, "{mails:?}");
+    assert_eq!(mails[0].to, "fritz@example.test");
+    assert_eq!(token(&mails[0].body, "abmelden"), von(&beide, REZEPTE));
+    assert!(
+        mails[0].body.contains("Von „Rezepte & Tipps“ abmelden"),
+        "{}",
+        mails[0].body
+    );
+    let kopf = mails[0]
+        .headers
+        .iter()
+        .find(|h| h.0 == "List-Unsubscribe")
+        .expect("List-Unsubscribe");
+    assert!(kopf.1.contains(von(&beide, REZEPTE)), "{kopf:?}");
+}
+
+#[tokio::test]
+async fn abmeldelink_nennt_jeden_angemeldeten_newsletter() {
+    let e = env().await;
+    let t = e
+        .angemeldet("ida@example.test", &["praxis", "rezepte"])
+        .await;
+    let (s, v) = e
+        .post("/api/abmeldelink", json!({"email": "ida@example.test"}))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let mails = e.mails().await;
+    assert_eq!(mails.len(), 1);
+    for (name, tok) in &t {
+        assert!(
+            mails[0].body.contains(name.as_str()) && mails[0].body.contains(tok.as_str()),
+            "{name} fehlt in:\n{}",
+            mails[0].body
+        );
+    }
+}
+
+#[tokio::test]
+async fn website_weg_mit_und_ohne_newsletter() {
+    let e = env().await;
+    let website = async |email: &str, newsletter: Option<&str>| {
+        let mut v = json!({"email": email, "einwilligung": true, "leser_ip": "198.51.100.7", "turnstile": "gut"});
+        if let Some(n) = newsletter {
+            v["newsletter"] = json!(n);
+        }
+        let body = v.to_string();
+        let zeit = e.now().timestamp();
+        let sig = newsletter::website::signatur(WEBSITE_KEY, zeit, body.as_bytes());
+        e.req(
+            "POST",
+            "/api/website/anmelden",
+            &[
+                ("content-type", "application/json".into()),
+                ("x-newsletter-zeit", zeit.to_string()),
+                ("x-newsletter-signatur", sig),
+            ],
+            body,
+        )
+        .await
+    };
+    let (s, b) = website("jana@example.test", Some("rezepte")).await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(
+        e.abo("jana@example.test", "rezepte").await.as_deref(),
+        Some("pending")
+    );
+    assert_eq!(e.abo("jana@example.test", "praxis").await, None);
+    let mails = e.mails().await;
+    assert_eq!(mails.len(), 1);
+    assert!(mails[0].subject.contains(REZEPTE));
+
+    // Ohne Feld: der Standard-Newsletter (bisherige Aufrufer bleiben unverändert).
+    let (s, b) = website("kurt@example.test", None).await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(
+        e.abo("kurt@example.test", "praxis").await.as_deref(),
+        Some("pending")
+    );
+    assert_eq!(e.abo("kurt@example.test", "rezepte").await, None);
+
+    for falsch in ["intern", "gibtsnicht"] {
+        let (s, b) = website("lea@example.test", Some(falsch)).await;
+        assert_eq!(s, 404, "{falsch}: {b}");
+    }
+    assert!(e.st.contact_by_email("lea@example.test").await.is_err());
+}
+
+#[tokio::test]
+async fn ein_newsletter_bleibt_wie_bisher_auch_nach_geaenderten_kundentexten() {
+    let e = env().await;
+    sql(&e.st, "DELETE FROM newsletters WHERE kennung <> 'praxis'").await;
+    sql(
+        &e.st,
+        "UPDATE newsletters SET ueberschrift = 'Alte Kopie' WHERE kennung = 'praxis';
+         UPDATE mandanten SET ueberschrift = 'Neues aus der Beispielpraxis' WHERE id = 1",
+    )
+    .await;
+    for uri in ["/api/einstellungen", "/api/einstellungen?newsletter=praxis"] {
+        let v = e.get_json(uri).await;
+        assert_eq!(v["ueberschrift"], "Neues aus der Beispielpraxis", "{uri}");
+    }
+    let (s, b) = e
+        .post(
+            "/api/anmelden",
+            json!({"email": "mara@example.test", "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(s, 200, "{b}");
+    let mails = e.mails().await;
+    assert_eq!(
+        mails[0].subject,
+        "Bitte bestätigen Sie Ihre Newsletter-Anmeldung"
+    );
+    assert!(!mails[0].body.contains(PRAXIS), "{}", mails[0].body);
+}

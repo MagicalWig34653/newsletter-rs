@@ -47,14 +47,33 @@ pub trait Mailer: Send + Sync {
     async fn send(&self, ms: &Mailserver, mail: Mail) -> Result<(), SendError>;
 }
 
-/// Bestätigungs-Mail der Anmeldung.
-pub fn confirm_mail(sender_name: &str, to: &str, link: &str) -> Mail {
+/// Text des Abmelde-Links; bei mehreren Newslettern nennt er den, um den es geht.
+pub fn abmelde_text(liste: Option<&str>) -> String {
+    match liste {
+        Some(name) => format!("Von „{name}“ abmelden"),
+        None => "Newsletter abbestellen".into(),
+    }
+}
+
+/// Bestätigungs-Mail der Anmeldung. `liste` ist der Name des Newsletters, wenn der Kunde mehrere hat.
+pub fn confirm_mail(sender_name: &str, liste: Option<&str>, to: &str, link: &str) -> Mail {
+    let (subject, wofuer) = match liste {
+        Some(name) => (
+            format!("Bitte bestätigen Sie Ihre Anmeldung: {name}"),
+            format!("„{name}“ von {sender_name}"),
+        ),
+        None => (
+            "Bitte bestätigen Sie Ihre Newsletter-Anmeldung".into(),
+            format!("Newsletter von {sender_name}"),
+        ),
+    };
+    let an = if liste.is_some() { "an" } else { "am" };
     Mail {
         to: to.to_string(),
-        subject: "Bitte bestätigen Sie Ihre Newsletter-Anmeldung".into(),
+        subject,
         body: format!(
             "Guten Tag,\n\n\
-             vielen Dank für Ihr Interesse am Newsletter von {sender_name}.\n\n\
+             vielen Dank für Ihr Interesse {an} {wofuer}.\n\n\
              Bitte bestätigen Sie Ihre Anmeldung über diesen Link:\n\
              {link}\n\n\
              Der Link ist 7 Tage gültig. Wenn Sie sich nicht angemeldet haben, können Sie diese E-Mail einfach \
@@ -69,7 +88,13 @@ pub fn confirm_mail(sender_name: &str, to: &str, link: &str) -> Mail {
 
 /// Willkommens-Mail nach der Bestätigung, mit Abmelde-Link und List-Unsubscribe-Kopfzeilen.
 /// `topic` sagt, worüber der Newsletter informiert; leer ergibt einen Satz ohne Zusatz.
-pub fn welcome_mail(sender_name: &str, topic: &str, contact: &Contact, public_url: &str) -> Mail {
+pub fn welcome_mail(
+    sender_name: &str,
+    liste: Option<&str>,
+    topic: &str,
+    contact: &Contact,
+    public_url: &str,
+) -> Mail {
     let (link, headers) = crate::links::unsubscribe(
         public_url,
         contact.unsubscribe_token.as_deref().unwrap_or_default(),
@@ -79,13 +104,25 @@ pub fn welcome_mail(sender_name: &str, topic: &str, contact: &Contact, public_ur
     } else {
         format!(" mit {topic}")
     };
+    let (subject, was, diesen) = match liste {
+        Some(name) => (
+            format!("Willkommen: {name}"),
+            format!("den Newsletter „{name}“"),
+            "diesen",
+        ),
+        None => (
+            format!("Willkommen beim Newsletter von {sender_name}"),
+            "unseren Newsletter".to_string(),
+            "den",
+        ),
+    };
     Mail {
         to: contact.email.clone(),
-        subject: format!("Willkommen beim Newsletter von {sender_name}"),
+        subject,
         body: format!(
             "Guten Tag,\n\n\
-             Ihre Anmeldung ist bestätigt. Ab jetzt erhalten Sie unseren Newsletter{topic}.\n\n\
-             Sie können den Newsletter jederzeit hier abbestellen:\n\
+             Ihre Anmeldung ist bestätigt. Ab jetzt erhalten Sie {was}{topic}.\n\n\
+             Sie können {diesen} Newsletter jederzeit hier abbestellen:\n\
              {link}\n\n\
              Freundliche Grüße\n\
              Ihr Team von {sender_name}\n"
@@ -95,24 +132,44 @@ pub fn welcome_mail(sender_name: &str, topic: &str, contact: &Contact, public_ur
     }
 }
 
-/// Neuer Abmelde-Link auf Anfrage, mit List-Unsubscribe-Kopfzeilen.
-pub fn unsubscribe_link_mail(sender_name: &str, contact: &Contact, public_url: &str) -> Mail {
-    let (link, headers) = crate::links::unsubscribe(
+/// Neuer Abmelde-Link auf Anfrage, mit List-Unsubscribe-Kopfzeilen. `abos` (Name, Token) ist nur bei mehreren
+/// Newslettern gefüllt: dann je angemeldetem Newsletter ein Link und keine Ein-Klick-Kopfzeilen (welchen auch?).
+pub fn unsubscribe_link_mail(
+    sender_name: &str,
+    contact: &Contact,
+    public_url: &str,
+    abos: &[(String, String)],
+) -> Mail {
+    let (link, mut headers) = crate::links::unsubscribe(
         public_url,
         contact.unsubscribe_token.as_deref().unwrap_or_default(),
     );
+    let text = if abos.is_empty() {
+        format!(
+            "Sie haben einen neuen Link zum Abbestellen unseres Newsletters angefordert.\n\n\
+             Hier können Sie den Newsletter abbestellen:\n\
+             {link}\n\n\
+             Wenn Sie den Newsletter weiter erhalten möchten, müssen Sie nichts tun."
+        )
+    } else {
+        headers.clear();
+        let links: Vec<String> = abos
+            .iter()
+            .map(|(name, token)| {
+                let link = crate::links::unsubscribe(public_url, token).0;
+                format!("{}:\n{link}", abmelde_text(Some(name)))
+            })
+            .collect();
+        format!(
+            "Sie haben neue Links zum Abbestellen angefordert.\n\n{}\n\n\
+             Wenn Sie die Newsletter weiter erhalten möchten, müssen Sie nichts tun.",
+            links.join("\n\n")
+        )
+    };
     Mail {
         to: contact.email.clone(),
         subject: "Newsletter abbestellen".into(),
-        body: format!(
-            "Guten Tag,\n\n\
-             Sie haben einen neuen Link zum Abbestellen unseres Newsletters angefordert.\n\n\
-             Hier können Sie den Newsletter abbestellen:\n\
-             {link}\n\n\
-             Wenn Sie den Newsletter weiter erhalten möchten, müssen Sie nichts tun.\n\n\
-             Freundliche Grüße\n\
-             Ihr Team von {sender_name}\n"
-        ),
+        body: format!("Guten Tag,\n\n{text}\n\nFreundliche Grüße\nIhr Team von {sender_name}\n"),
         headers,
         html: None,
     }
@@ -122,6 +179,7 @@ pub fn unsubscribe_link_mail(sender_name: &str, contact: &Contact, public_url: &
 /// persönlichem Abmelde-Link (Text und HTML) und die List-Unsubscribe-Kopfzeilen.
 pub fn campaign_mail(
     sender_name: &str,
+    liste: Option<&str>,
     c: &crate::versand::Campaign,
     contact: &Contact,
     public_url: &str,
@@ -130,19 +188,28 @@ pub fn campaign_mail(
         public_url,
         contact.unsubscribe_token.as_deref().unwrap_or_default(),
     );
-    let grund = format!(
-        "Sie erhalten diese E-Mail, weil Sie den Newsletter von {sender_name} abonniert haben."
-    );
+    let grund = match liste {
+        Some(name) => {
+            format!(
+                "Sie erhalten diese E-Mail, weil Sie „{name}“ von {sender_name} abonniert haben."
+            )
+        }
+        None => format!(
+            "Sie erhalten diese E-Mail, weil Sie den Newsletter von {sender_name} abonniert haben."
+        ),
+    };
+    let abmelden = abmelde_text(liste);
     let body = format!(
-        "{}\n\n-- \n{grund}\nNewsletter abbestellen: {link}\n",
+        "{}\n\n-- \n{grund}\n{abmelden}: {link}\n",
         c.body_text.trim_end()
     );
     let html = c.body_html.as_deref().map(|h| {
         let fuss = format!(
             "<hr style=\"border:none;border-top:1px solid #cccccc;margin:32px 0 16px\">\
-             <p style=\"font-size:13px;color:#666666\">{} <a href=\"{}\">Newsletter abbestellen</a></p>",
+             <p style=\"font-size:13px;color:#666666\">{} <a href=\"{}\">{}</a></p>",
             crate::hilfe::html_escape(&grund),
-            crate::hilfe::html_escape(&link)
+            crate::hilfe::html_escape(&link),
+            crate::hilfe::html_escape(&abmelden)
         );
         match h.to_ascii_lowercase().rfind("</body>") {
             Some(i) => format!("{}{fuss}{}", &h[..i], &h[i..]),
@@ -391,6 +458,7 @@ mod tests {
     fn bestaetigungs_mail() {
         let m = confirm_mail(
             "Praxis am See",
+            None,
             "a@example.test",
             "http://x.example.test/bestaetigen?token=t",
         );
@@ -425,7 +493,7 @@ mod tests {
             confirm_expires_at: None,
             unsubscribe_token: Some("abc".into()),
         };
-        let m = welcome_mail("Beispielpraxis", "", &c, "https://n.example.test");
+        let m = welcome_mail("Beispielpraxis", None, "", &c, "https://n.example.test");
         assert_eq!(m.to, "b@example.test");
         assert_eq!(m.subject, "Willkommen beim Newsletter von Beispielpraxis");
         assert!(
@@ -459,7 +527,13 @@ mod tests {
 
     #[test]
     fn willkommens_mail_ohne_thema() {
-        let m = welcome_mail("Beispielpraxis", "", &kontakt(), "https://n.example.test");
+        let m = welcome_mail(
+            "Beispielpraxis",
+            None,
+            "",
+            &kontakt(),
+            "https://n.example.test",
+        );
         assert!(
             m.body
                 .contains("Ab jetzt erhalten Sie unseren Newsletter.\n"),
@@ -473,6 +547,7 @@ mod tests {
     fn willkommens_mail_mit_thema() {
         let m = welcome_mail(
             "Beispielpraxis",
+            None,
             "Neuigkeiten aus dem Verein",
             &kontakt(),
             "https://n.example.test",
@@ -535,6 +610,7 @@ mod tests {
     fn newsletter_nur_text_mit_fusszeile_und_kopfzeilen() {
         let m = campaign_mail(
             "Beispielpraxis",
+            None,
             &kampagne(None),
             &kontakt(),
             "https://n.example.test",
@@ -571,7 +647,13 @@ mod tests {
         let k = kampagne(Some(
             "<html><body><p>Hallo &amp; willkommen</p></body></html>",
         ));
-        let m = campaign_mail("Beispielpraxis", &k, &kontakt(), "https://n.example.test");
+        let m = campaign_mail(
+            "Beispielpraxis",
+            None,
+            &k,
+            &kontakt(),
+            "https://n.example.test",
+        );
         let html = m.html.as_deref().expect("HTML-Teil");
         assert!(html.contains("<p>Hallo &amp; willkommen</p>"), "{html}");
         assert!(
@@ -596,7 +678,13 @@ mod tests {
     #[test]
     fn newsletter_fusszeile_maskiert_apostroph_im_absender() {
         let k = kampagne(Some("<html><body><p>Hallo</p></body></html>"));
-        let m = campaign_mail("Praxis 'Am See'", &k, &kontakt(), "https://n.example.test");
+        let m = campaign_mail(
+            "Praxis 'Am See'",
+            None,
+            &k,
+            &kontakt(),
+            "https://n.example.test",
+        );
         let html = m.html.as_deref().expect("HTML-Teil");
         assert!(
             html.contains("Newsletter von Praxis &#39;Am See&#39; abonniert"),

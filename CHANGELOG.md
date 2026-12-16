@@ -6,6 +6,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Mehrere Newsletter, Stufe C (öffentliche Wege): Gibt es mehrere öffentliche Newsletter, zeigt `/anmelden` eine
+  Auswahl; `/anmelden/<kennung>` ist die Seite eines Newsletters. Jeder gewählte Newsletter wird einzeln bestätigt und
+  einzeln abbestellt, danach auf Wunsch alle. Der Website-Weg (auch PHP, `newsletter:`) nimmt den Newsletter entgegen;
+  ohne Angabe bleibt alles wie bisher. Anlegen lässt sich ein zweiter Newsletter noch nicht (Stufe D).
 - Betrieb: `update.sh --rollback` auf ein Abbild von vor der Kundentrennung bricht ab, sobald es mehr als einen Kunden
   gibt. Wer nach einem Rückweg im alten Abbild angelegt wurde, gehört nach dem erneuten Update zum ersten Kunden
   ([Rückweg bei mehreren Kunden](docs/deploy-anleitung.md#rückweg-bei-mehreren-kunden)).

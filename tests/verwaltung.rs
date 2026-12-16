@@ -2039,7 +2039,7 @@ fn erwartete_mail(c: &newsletter::versand::Campaign) -> Mail {
         confirm_expires_at: None,
         unsubscribe_token: Some("vorschau".into()),
     };
-    newsletter::mailer::campaign_mail("Beispielpraxis", c, &k, PUBLIC)
+    newsletter::mailer::campaign_mail("Beispielpraxis", None, c, &k, PUBLIC)
 }
 
 #[tokio::test]

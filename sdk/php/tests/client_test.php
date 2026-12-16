@@ -96,6 +96,15 @@ pruefe($daten['einwilligung'] === true && $daten['email'] === 'leser@example.tes
 pruefe(in_array('X-Newsletter-Zeit: 1796454000', $a['kopf'], true), 'Kopf Zeit');
 pruefe(in_array('X-Newsletter-Signatur: ' . Signatur::berechne(KEY, 1796454000, $a['body']), $a['kopf'], true), 'Kopf Signatur');
 pruefe(in_array('Content-Type: application/json', $a['kopf'], true), 'Kopf JSON');
+pruefe(!array_key_exists('newsletter', $daten), 'ohne Angabe kein Feld newsletter (bisherige Aufrufer unverändert)');
+
+// Ein bestimmter Newsletter: Kennung geht signiert mit.
+$t = new Attrappe(200, '{"ergebnis":"danke"}');
+$c = new Client('https://news.example.test', Schluessel::ausText(KEY), transport: $t, uhr: fn() => 1796454000);
+$c->anmelden('leser@example.test', true, 'token-1', leserIp: '198.51.100.10', newsletter: 'rezepte');
+$a = $t->anfragen[0];
+pruefe((json_decode($a['body'], true)['newsletter'] ?? null) === 'rezepte', 'Body mit Newsletter');
+pruefe(in_array('X-Newsletter-Signatur: ' . Signatur::berechne(KEY, 1796454000, $a['body']), $a['kopf'], true), 'Newsletter ist Teil der Signatur');
 
 $_SERVER['REMOTE_ADDR'] = '198.51.100.11';
 $t = new Attrappe(200, '{"ergebnis":"danke"}');

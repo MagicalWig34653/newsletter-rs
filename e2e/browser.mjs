@@ -1,11 +1,13 @@
 // Browser-E2E: Anmeldung, Bestätigung, Abmeldung und ungültiger Link durch die echte Oberfläche.
-// Aufruf über scripts/e2e.sh (setzt BASE, BASE_TEXTE und MAILPIT_API).
+// Aufruf über scripts/e2e.sh (setzt BASE, BASE_TEXTE, BASE_ABOS und MAILPIT_API).
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 
 const BASE = process.env.BASE;
 // Zweite Instanz mit eigenen Texten aus der Konfiguration (NEWSLETTER_SIGNUP_* und NEWSLETTER_TOPIC).
 const BASE_TEXTE = process.env.BASE_TEXTE;
+// Dritte Instanz mit zwei öffentlichen Newslettern („Praxis-Neuigkeiten“, „Rezepte & Tipps“).
+const BASE_ABOS = process.env.BASE_ABOS;
 const API = process.env.MAILPIT_API;
 const browser = await chromium.launch();
 const fehler = [];
@@ -263,6 +265,55 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   assert.equal(sr.messages_count, 0, 'Mail nach Anfrage einer fremden Seite');
   await fremd.close();
   console.log('ok (i) Anfragen fremder Webseiten lösen nichts aus');
+}
+
+// (j) Mehrere Newsletter: Auswahlseite, eigene Bestätigung je Newsletter, Abmeldung je Abo und von allen
+{
+  const p = await neueSeite();
+  const email = addr('j');
+  await p.goto(`${BASE_ABOS}/anmelden`);
+  const praxis = p.getByRole('checkbox', { name: /Praxis-Neuigkeiten/ });
+  const rezepte = p.getByRole('checkbox', { name: /Rezepte & Tipps/ });
+  await rezepte.waitFor();
+  assert.equal(await p.getByRole('checkbox').count(), 2);
+  assert.equal(await praxis.getAttribute('aria-checked'), 'false', 'nichts vorab angekreuzt');
+  await p.fill('#email', email);
+  await p.click('button[type=submit]');
+  await p.locator('#fehler').filter({ hasText: 'mindestens einen Newsletter' }).waitFor();
+  await praxis.click();
+  await rezepte.click();
+  await p.click('button[type=submit]');
+  await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
+  await p.getByText('je gewähltem Newsletter eine eigene').waitFor();
+
+  let abmelden;
+  for (const name of ['Praxis-Neuigkeiten', 'Rezepte & Tipps']) {
+    await p.goto(link(await mail(email, `Bitte bestätigen Sie Ihre Anmeldung: ${name}`), '/bestaetigen'));
+    await p.getByText(`„${name}“`).waitFor();
+    await p.click('button[type=submit]');
+    await h1(p).filter({ hasText: 'Sie sind angemeldet' }).waitFor();
+    await p.getByText(`„${name}“`).waitFor();
+    abmelden = link(await mail(email, `Willkommen: ${name}`), '/abmelden');
+  }
+
+  await p.goto(abmelden);
+  await p.getByText('„Rezepte & Tipps“').waitFor();
+  await p.getByRole('button', { name: 'Newsletter abbestellen' }).click();
+  await h1(p).filter({ hasText: 'Sie sind abgemeldet' }).waitFor();
+  await p.getByText('Sie erhalten noch:').waitFor();
+  await p.getByRole('listitem').filter({ hasText: 'Praxis-Neuigkeiten' }).waitFor();
+  await p.getByRole('button', { name: 'Auch von allen anderen Newslettern abmelden' }).click();
+  await p.getByText('Sie erhalten von uns keine Newsletter mehr.').waitFor();
+  assert.equal(await p.getByRole('button', { name: /allen anderen/ }).count(), 0);
+
+  // Die Seite eines Newsletters: seine Texte, er ist angekreuzt, weitere lassen sich aufklappen.
+  await p.goto(`${BASE_ABOS}/anmelden/rezepte`);
+  await h1(p).filter({ hasText: 'Rezepte aus der Küche' }).waitFor();
+  assert.equal(await rezepte.getAttribute('aria-checked'), 'true');
+  assert.equal(await praxis.isVisible(), false);
+  await p.getByRole('button', { name: 'Weitere Newsletter anzeigen' }).click();
+  await praxis.waitFor();
+  console.log('ok (j) Auswahlseite, Bestätigung und Abmeldung je Newsletter');
 }
 
 await browser.close();

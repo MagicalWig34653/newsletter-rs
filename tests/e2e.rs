@@ -3485,13 +3485,21 @@ async fn php_anmelden(
     email: &str,
     remote_addr: &str,
     token: &str,
+    newsletter: &str,
 ) -> Value {
     let out = tokio::process::Command::new("php")
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/sdk/php/tests/e2e_anmelden.php"
         ))
-        .args([base, schluessel_datei, email, remote_addr, token])
+        .args([
+            base,
+            schluessel_datei,
+            email,
+            remote_addr,
+            token,
+            newsletter,
+        ])
         .output()
         .await
         .expect("php starten");
@@ -3530,7 +3538,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
 
     // Leser 198.51.100.70 meldet sich auf der Website an; der Website-Server (127.0.0.1) reicht weiter.
     let e = unique("php");
-    let r = php_anmelden(&app.base, datei, &e, "198.51.100.70", "gut").await;
+    let r = php_anmelden(&app.base, datei, &e, "198.51.100.70", "gut", "").await;
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(
         app.contact(&e).await.signup_ip.as_deref(),
@@ -3551,7 +3559,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
 
     // Turnstile nicht bestanden: Feld `turnstile`, nichts gespeichert
     let e2 = unique("php-turnstile");
-    let r = php_anmelden(&app.base, datei, &e2, "198.51.100.71", "schlecht").await;
+    let r = php_anmelden(&app.base, datei, &e2, "198.51.100.71", "schlecht", "").await;
     assert_eq!(r["ok"], false, "{r}");
     assert_eq!(r["feld"], "turnstile", "{r}");
     assert!(app.store.contact_by_email(&e2).await.is_err());
@@ -3568,11 +3576,139 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
         &e3,
         "198.51.100.72",
         "gut",
+        "",
     )
     .await;
     assert_eq!(r["ausnahme"], "AbgelehntException", "{r}");
     assert_eq!(gesehen.lock().unwrap().len(), vorher);
     assert!(app.store.contact_by_email(&e3).await.is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Mehrfach-Newsletter Stufe C (Karte CD5DB3F6) mit dem laufenden Programm und echten Mails: Website-Weg mit
+/// `newsletter`, eigene Bestätigung je Newsletter, Versand an die Abos, Ein-Klick-Abmeldung nur dieses Newsletters.
+#[tokio::test]
+async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo() {
+    let (turnstile, _) = turnstile_attrappe().await;
+    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("abo")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = "e2e-website-schluessel-0123456789abcdef";
+    let datei = dir.join("website-key");
+    std::fs::write(&datei, format!("{key}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&datei, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", key),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+        ],
+    )
+    .await;
+    // Die Verwaltung für weitere Newsletter kommt mit Stufe D; bis dahin direkt in der Datenbank.
+    sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name, beschreibung) \
+         VALUES (1, 'rezepte', 'Rezepte & Tipps', 'Monatliche Ernährungstipps')",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(app.get("/anmelden/rezepte").await.status(), 200);
+    assert_eq!(app.get("/anmelden/gibtsnicht").await.status(), 404);
+
+    // Website: Anmeldung für „rezepte“ über die PHP-Bibliothek.
+    let e = unique("abo");
+    let datei = datei.to_str().unwrap();
+    let r = php_anmelden(&app.base, datei, &e, "198.51.100.73", "gut", "rezepte").await;
+    assert_eq!(r["ok"], true, "{r}");
+    let id = app
+        .mail_id(&e, "Bitte bestätigen Sie Ihre Anmeldung: Rezepte & Tipps")
+        .await;
+    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    app.mail_id(&e, "Willkommen: Rezepte & Tipps").await;
+
+    // Öffentliche Seite: dazu „Newsletter 1“, sofort und mit eigener Mail.
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": e, "einwilligung": true, "newsletters": ["newsletter-1"]}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let id = app
+        .mail_id(&e, "Bitte bestätigen Sie Ihre Anmeldung: Newsletter 1")
+        .await;
+    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    app.post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    app.mail_id(&e, "Willkommen: Newsletter 1").await;
+
+    // Versand an „rezepte“: Die laufende App verschickt ihn mit dem Abmelde-Link dieses Abos.
+    let rezepte: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE kennung = 'rezepte'")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    let campaign = app
+        .store
+        .create_campaign_fuer(
+            "Kuerbissuppe",
+            "Heute Suppe.",
+            None,
+            rezepte,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    app.store
+        .approve_campaign(campaign, chrono::Utc::now())
+        .await
+        .unwrap();
+    let id = app.mail_id(&e, "Kuerbissuppe").await;
+    assert!(
+        app.mail_text(&id)
+            .await
+            .contains("Von „Rezepte & Tipps“ abmelden")
+    );
+
+    // Ein Klick aus dem Mail-Programm (RFC 8058): nur dieses Abo.
+    let h = app.mail_headers(&id).await;
+    let url = h["List-Unsubscribe"][0]
+        .as_str()
+        .unwrap()
+        .trim_start_matches('<')
+        .split('>')
+        .next()
+        .unwrap()
+        .to_string();
+    let r = app
+        .http
+        .post(url)
+        .form(&[("List-Unsubscribe", "One-Click")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let abos: Vec<(String, String)> = sqlx::query_as(
+        "SELECT n.kennung, a.status FROM abos a JOIN newsletters n ON n.id = a.newsletter_id \
+         JOIN contacts c ON c.id = a.contact_id WHERE c.email = ? ORDER BY n.kennung",
+    )
+    .bind(&e)
+    .fetch_all(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        abos,
+        [
+            ("newsletter-1".to_string(), "subscribed".to_string()),
+            ("rezepte".to_string(), "unsubscribed".to_string()),
+        ]
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

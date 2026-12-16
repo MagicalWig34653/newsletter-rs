@@ -1,5 +1,6 @@
 //! HTTP: JSON-API für die Oberfläche, Auslieferung der Oberfläche, Ein-Klick-Abmeldung und Healthcheck.
 
+use crate::abos::Newsletter;
 use crate::links;
 use crate::mailer::{self, Mailer};
 use crate::mailserver::Mailserver;
@@ -248,6 +249,7 @@ pub fn router(o: Options) -> Router {
         .route("/healthz", get(ready))
         .route("/", get(|| async { Redirect::to("/anmelden") }))
         .route("/anmelden", get(spa))
+        .route("/anmelden/{newsletter}", get(newsletter_spa))
         .route("/bestaetigen", get(spa))
         // POST auf den Abmelde-Link: Ein-Klick-Abmeldung der Mail-Programme (RFC 8058), ohne JavaScript.
         .route("/abmelden", get(spa).post(one_click))
@@ -256,6 +258,10 @@ pub fn router(o: Options) -> Router {
         .route("/thema.css", get(theme_css))
         // Die öffentlichen Seiten weiterer Kunden.
         .route("/k/{kennung}/anmelden", get(kunden_spa))
+        .route(
+            "/k/{kennung}/anmelden/{newsletter}",
+            get(kunden_newsletter_spa),
+        )
         .route("/k/{kennung}/bestaetigen", get(kunden_spa))
         .route("/k/{kennung}/abmelden", get(kunden_spa).post(one_click))
         .route("/k/{kennung}/thema.css", get(kunden_thema_css))
@@ -423,6 +429,40 @@ async fn kunden_spa(State(a): St, uri: axum::http::Uri, Path(kennung): Path<Stri
     r
 }
 
+/// Die Seite eines Newsletters; nicht öffentliche und unbekannte gibt es nicht.
+async fn newsletter_spa(State(a): St, uri: axum::http::Uri, Path(nl): Path<String>) -> Response {
+    match oeffentlich(&a, crate::mailserver::MANDANT, &nl).await {
+        Ok(true) => spa().await,
+        Ok(false) => not_found(uri).await,
+        Err(e) => failure("Newsletter lesen", e),
+    }
+}
+
+async fn kunden_newsletter_spa(
+    state: St,
+    uri: axum::http::Uri,
+    Path((kennung, nl)): Path<(String, String)>,
+) -> Response {
+    let a = &state.0;
+    let m = match a.kunde(&kennung).await {
+        Ok(m) => m,
+        Err(r) if r.status() == StatusCode::NOT_FOUND => return not_found(uri).await,
+        Err(r) => return r,
+    };
+    match oeffentlich(a, m.id, &nl).await {
+        Ok(true) => kunden_spa(state, uri, Path(kennung)).await,
+        Ok(false) => not_found(uri).await,
+        Err(e) => failure("Newsletter lesen", e),
+    }
+}
+
+async fn oeffentlich(a: &App, mandant: u64, kennung: &str) -> Result<bool, StoreError> {
+    let liste = a.o.store.fuer(mandant).newsletter_liste().await?;
+    Ok(liste
+        .iter()
+        .any(|n| n.oeffentlich == 1 && n.kennung == kennung))
+}
+
 /// Unbekannte Seiten: Status 404 mit der Oberfläche (sie zeigt „Seite nicht gefunden“);
 /// unbekannte API-Pfade bekommen nur den Status.
 async fn not_found(uri: axum::http::Uri) -> Response {
@@ -509,6 +549,8 @@ async fn farbe_css(a: &App, kennung: &str) -> Response {
 #[serde(default)]
 struct KundeParam {
     kunde: String,
+    /// Kennung des Newsletters der Seite `/anmelden/<kennung>`.
+    newsletter: String,
 }
 
 async fn settings(State(a): St, Query(q): Query<KundeParam>) -> Response {
@@ -516,18 +558,40 @@ async fn settings(State(a): St, Query(q): Query<KundeParam>) -> Response {
         Ok(m) => m,
         Err(r) => return r,
     };
-    let texte = m.texte();
-    api(
-        StatusCode::OK,
-        json!({
-            "absender": a.absender_name(m.id).await,
-            "akzentfarbe": m.farbe(),
-            "ueberschrift": texte.heading,
-            "einleitung": texte.intro,
-            "knopf": texte.button,
-            "thema": texte.topic,
-        }),
-    )
+    let liste = match a.o.store.fuer(m.id).newsletter_liste().await {
+        Ok(l) => l,
+        Err(e) => return failure("Newsletter lesen", e),
+    };
+    let offen: Vec<&Newsletter> = liste.iter().filter(|n| n.oeffentlich == 1).collect();
+    let seite = offen.iter().find(|n| n.kennung == q.newsletter);
+    if seite.is_none() && !q.newsletter.is_empty() {
+        return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
+    }
+    // Texte: die der Seite eines Newsletters, sonst die des einzigen öffentlichen, sonst die des Kunden.
+    let texte = seite
+        .or(match offen.as_slice() {
+            [einer] => Some(einer),
+            _ => None,
+        })
+        .map_or_else(|| m.texte(), |n| n.texte(&m));
+    let mut v = json!({
+        "absender": a.absender_name(m.id).await,
+        "akzentfarbe": m.farbe(),
+        "ueberschrift": texte.heading,
+        "einleitung": texte.intro,
+        "knopf": texte.button,
+        "thema": texte.topic,
+    });
+    // Bei nur einem Newsletter bleibt die Antwort wie vor der Trennung (sein Name ist ein interner Vorgabename);
+    // die leere Liste heißt „zurzeit keine Anmeldung“.
+    if liste.len() > 1 || offen.is_empty() {
+        v["newsletter"] = json!(seite.map(|n| &n.kennung));
+        v["liste"] = offen
+            .iter()
+            .map(|n| json!({"kennung": n.kennung, "name": n.name, "beschreibung": n.beschreibung.as_deref().unwrap_or_default()}))
+            .collect();
+    }
+    api(StatusCode::OK, v)
 }
 
 #[derive(Deserialize, Default)]
@@ -539,6 +603,8 @@ struct SignupBody {
     quelle: String,
     /// Kennung des Kunden (Anmeldeseite unter `/k/<kennung>/`); leer: der erste.
     kunde: String,
+    /// Angekreuzte Newsletter (Kennungen); ohne das Feld der einzige öffentliche bzw. der Standard.
+    newsletters: Option<Vec<String>>,
 }
 
 fn clean_source(s: &str) -> String {
@@ -676,13 +742,68 @@ async fn signup(
     if !b.website.is_empty() {
         return thanks();
     }
-    let (email, source) = match check_signup(&b) {
+    let email = match check_email(&b) {
         Ok(v) => v,
         Err(r) => return r,
     };
-    match a.kunde(&b.kunde).await {
-        Ok(m) => store_signup(&a, &m, email, source, ip, now).await,
+    let kunde = match a.kunde(&b.kunde).await {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let wahl = match wahl(&a, &kunde, b.newsletters.as_deref()).await {
+        Ok(w) => w,
+        Err(r) => return r,
+    };
+    match check_einwilligung(&b) {
+        Ok(source) => store_signup(&a, &kunde, wahl, email, source, ip, now).await,
         Err(r) => r,
+    }
+}
+
+/// Die Newsletter, für die angemeldet wird.
+async fn wahl(
+    a: &App,
+    kunde: &Mandant,
+    gewuenscht: Option<&[String]>,
+) -> Result<Vec<Newsletter>, Response> {
+    let liste =
+        a.o.store
+            .fuer(kunde.id)
+            .newsletter_liste()
+            .await
+            .map_err(|e| failure("Newsletter lesen", e))?;
+    let offen: Vec<&Newsletter> = liste.iter().filter(|n| n.oeffentlich == 1).collect();
+    let ablehnen = |text: &str| {
+        Err(api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": text, "feld": "newsletter"}),
+        ))
+    };
+    let nicht_zur_wahl =
+        "Dieser Newsletter steht nicht zur Auswahl. Bitte laden Sie die Seite neu.";
+    match gewuenscht {
+        None => match offen.as_slice() {
+            [einer] => Ok(vec![(*einer).clone()]),
+            _ => match offen.iter().find(|n| n.standard == 1) {
+                Some(n) => Ok(vec![(*n).clone()]),
+                None => ablehnen(nicht_zur_wahl),
+            },
+        },
+        Some([]) => ablehnen("Bitte wählen Sie mindestens einen Newsletter."),
+        Some(kennungen) => {
+            let gewaehlt: Vec<Newsletter> = offen
+                .iter()
+                .filter(|n| kennungen.contains(&n.kennung))
+                .map(|n| (*n).clone())
+                .collect();
+            if kennungen
+                .iter()
+                .any(|k| !gewaehlt.iter().any(|n| &n.kennung == k))
+            {
+                return ablehnen(nicht_zur_wahl);
+            }
+            Ok(gewaehlt)
+        }
     }
 }
 
@@ -690,14 +811,18 @@ fn thanks() -> Response {
     api(StatusCode::OK, json!({"ergebnis": "danke"}))
 }
 
-/// Prüft Adresse und Einwilligung; liefert Normalform der Adresse und Quelle.
-fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
-    let Some(email) = normalize_email(b.email.trim()) else {
-        return Err(api(
+/// Prüft die Adresse und liefert ihre Normalform.
+fn check_email(b: &SignupBody) -> Result<String, Response> {
+    normalize_email(b.email.trim()).ok_or_else(|| {
+        api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": INVALID_EMAIL, "feld": "email"}),
-        ));
-    };
+        )
+    })
+}
+
+/// Prüft die Einwilligung und liefert die Quelle.
+fn check_einwilligung(b: &SignupBody) -> Result<String, Response> {
     if !b.einwilligung {
         return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -708,48 +833,55 @@ fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
     if source.is_empty() {
         source = "website".into();
     }
-    Ok((email, source))
+    Ok(source)
 }
 
-/// Speichert die Anmeldung und verschickt die Bestätigungs-Mail im Hintergrund.
+/// Speichert die Anmeldung und verschickt je Newsletter eine Bestätigungs-Mail im Hintergrund.
 async fn store_signup(
     a: &App,
     kunde: &Mandant,
+    mut wahl: Vec<Newsletter>,
     email: String,
     source: String,
     ip: String,
     now: DateTime<Utc>,
 ) -> Response {
-    if !a.allow_mail(now) {
+    // Die Gesamtgrenze zählt je Mail; was darüber liegt, fällt still weg (gleiche Antwort).
+    wahl.retain(|_| a.allow_mail(now));
+    if wahl.is_empty() {
         return thanks();
     }
     let input = SignupInput {
         email,
         source,
-        consent_version: match crate::newsletter::einwilligung_version(&a.o.store.fuer(kunde.id))
-            .await
-        {
-            Ok(v) => v,
-            Err(e) => return failure("Einwilligungsversion lesen", e),
-        },
+        // Je Newsletter seine eigene Version, siehe `signup_abos`.
+        consent_version: String::new(),
         ip,
         now,
     };
-    let token = match a.o.store.fuer(kunde.id).signup(&input).await {
+    let abos: Vec<(u64, String)> = wahl.iter().map(|n| (n.id, n.einwilligung())).collect();
+    let (stored, tokens) = match a.o.store.fuer(kunde.id).signup_abos(&input, &abos).await {
         Ok(t) => t,
         Err(e) => return failure("Anmeldung speichern", e),
     };
-    // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mail geht im Hintergrund raus,
+    // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mails gehen im Hintergrund raus,
     // immer an die gespeicherte Adresse des Kontakts.
-    if let Some((tok, stored)) = token
+    if !tokens.is_empty()
         && let Some(ms) = a.standard_mailserver("Bestätigungs-Mail", kunde.id).await
     {
-        let mail = mailer::confirm_mail(
-            &ms.absender_name,
-            &stored,
-            &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
-        );
-        a.outbox.send("Bestätigungs-Mail", ms, mail);
+        for (id, token) in tokens {
+            let Some(n) = wahl.iter().find(|n| n.id == id) else {
+                continue;
+            };
+            let ms = n.absender(&ms);
+            let mail = mailer::confirm_mail(
+                &ms.absender_name,
+                n.liste(),
+                &stored,
+                &links::confirm_link(&kunde.basis(&a.o.public_url), &token),
+            );
+            a.outbox.send("Bestätigungs-Mail", ms, mail);
+        }
     }
     thanks()
 }
@@ -761,6 +893,8 @@ struct WebsiteBody {
     form: SignupBody,
     leser_ip: String,
     turnstile: String,
+    /// Kennung des Newsletters; ohne sie der Standard (bisherige Aufrufer).
+    newsletter: String,
 }
 
 /// Anmeldung, die der Server der Website weiterreicht (siehe [`crate::website`]). Gedrosselt und
@@ -823,9 +957,23 @@ async fn website_signup(
     if !b.form.website.is_empty() {
         return thanks();
     }
-    let (email, source) = match check_signup(&b.form) {
-        Ok(v) => v,
-        Err(r) => return r,
+    let (email, source) =
+        match check_email(&b.form).and_then(|e| check_einwilligung(&b.form).map(|s| (e, s))) {
+            Ok(v) => v,
+            Err(r) => return r,
+        };
+    let liste = match a.o.store.fuer(kunde.id).newsletter_liste().await {
+        Ok(l) => l,
+        Err(e) => return failure("Newsletter lesen", e),
+    };
+    let Some(newsletter) = liste.into_iter().find(|n| {
+        if b.newsletter.is_empty() {
+            n.standard == 1
+        } else {
+            n.oeffentlich == 1 && n.kennung == b.newsletter
+        }
+    }) else {
+        return api(StatusCode::NOT_FOUND, json!({"fehler": "newsletter"}));
     };
     match crate::website::turnstile(&z, b.turnstile.trim(), &ip).await {
         crate::website::Turnstile::Bestanden => {}
@@ -842,7 +990,7 @@ async fn website_signup(
             );
         }
     }
-    store_signup(&a, &kunde, email, source, ip, now).await
+    store_signup(&a, &kunde, vec![newsletter], email, source, ip, now).await
 }
 
 #[derive(Deserialize, Default)]
@@ -897,10 +1045,21 @@ async fn unsubscribe_link(
     {
         Ok(c) => {
             if let Some(ms) = a.standard_mailserver("Abmelde-Link", kunde.id).await {
+                let st = a.o.store.fuer(kunde.id);
+                let abos = match st.newsletter_liste().await {
+                    Ok(l) if l.len() > 1 => st.abmelde_links(c.id).await,
+                    Ok(_) => Ok(vec![]),
+                    Err(e) => Err(e),
+                };
+                let abos = match abos {
+                    Ok(a) => a,
+                    Err(e) => return failure("Abmelde-Link", e),
+                };
                 let mail = mailer::unsubscribe_link_mail(
                     &ms.absender_name,
                     &c,
                     &kunde.basis(&a.o.public_url),
+                    &abos,
                 );
                 // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.
                 a.outbox.send("Abmelde-Link", ms, mail);
@@ -916,18 +1075,33 @@ async fn unsubscribe_link(
 #[serde(default)]
 struct TokenParam {
     token: String,
+    /// Nur beim Abmelden: auch von allen anderen Newslettern.
+    alle: bool,
 }
 
-fn token_body(body: &Bytes) -> String {
-    serde_json::from_slice::<TokenParam>(body)
-        .map(|t| t.token)
-        .unwrap_or_default()
+fn token_body(body: &Bytes) -> TokenParam {
+    serde_json::from_slice::<TokenParam>(body).unwrap_or_default()
+}
+
+/// Der Newsletter eines Links, wenn die Seiten ihn nennen sollen (Kunde mit mehreren).
+async fn benannt(a: &App, id: Option<u64>) -> Result<Option<Newsletter>, StoreError> {
+    match id {
+        Some(id) => Ok(Some(a.o.store.newsletter(id).await?).filter(|n| n.liste().is_some())),
+        None => Ok(None),
+    }
 }
 
 async fn check_confirm(State(a): St, Query(q): Query<TokenParam>) -> Response {
-    match a.o.store.check_confirm_token(&q.token, (a.o.clock)()).await {
-        Ok(()) => api(StatusCode::OK, json!({"ok": true})),
-        Err(e) => invalid_link("bestaetigen", e),
+    let nl = match a.o.store.bestaetigung(&q.token, (a.o.clock)()).await {
+        Ok(id) => benannt(&a, id).await,
+        Err(e) => return invalid_link("bestaetigen", e),
+    };
+    match nl {
+        Ok(n) => api(
+            StatusCode::OK,
+            json!({"ok": true, "newsletter": n.map(|n| n.name)}),
+        ),
+        Err(e) => failure("Newsletter lesen", e),
     }
 }
 
@@ -938,10 +1112,10 @@ async fn confirm(
     body: Bytes,
 ) -> Response {
     let ip = client_ip(&headers, peer, &a.o.installation.proxys());
-    let c = match a
+    let (c, id) = match a
         .o
         .store
-        .confirm(&token_body(&body), (a.o.clock)(), &ip)
+        .confirm_abo(&token_body(&body).token, (a.o.clock)(), &ip)
         .await
     {
         Ok(c) => c,
@@ -951,10 +1125,25 @@ async fn confirm(
         Ok(m) => m,
         Err(e) => return failure("Kunde lesen", e),
     };
+    // Beim Wechsel der Adresse gehört der Link zu keinem Newsletter.
+    let nl = match id {
+        Some(id) => match a.o.store.newsletter(id).await {
+            Ok(n) => Some(n),
+            Err(e) => return failure("Newsletter lesen", e),
+        },
+        None => None,
+    };
+    let thema = nl
+        .as_ref()
+        .map_or_else(|| kunde.texte(), |n| n.texte(&kunde))
+        .topic;
+    let liste = nl.as_ref().and_then(Newsletter::liste);
     if let Some(ms) = a.standard_mailserver("Willkommens-Mail", kunde.id).await {
+        let ms = nl.as_ref().map_or_else(|| ms.clone(), |n| n.absender(&ms));
         let mail = mailer::welcome_mail(
             &ms.absender_name,
-            &kunde.texte().topic,
+            liste,
+            &thema,
             &c,
             &kunde.basis(&a.o.public_url),
         );
@@ -970,53 +1159,81 @@ async fn confirm(
             Err(e) => tracing::error!("Willkommens-Mail senden: {e}"),
         }
     }
-    api(StatusCode::OK, json!({"ergebnis": "bestaetigt"}))
+    api(
+        StatusCode::OK,
+        json!({"ergebnis": "bestaetigt", "newsletter": liste, "thema": thema}),
+    )
 }
 
 async fn check_unsubscribe(State(a): St, Query(q): Query<TokenParam>) -> Response {
-    match a.o.store.check_unsubscribe_token(&q.token).await {
-        Ok(()) => api(StatusCode::OK, json!({"ok": true})),
-        Err(e) => invalid_link("abmelden", e),
+    let nl = match a.o.store.abmeldung(&q.token).await {
+        Ok(id) => benannt(&a, id).await,
+        Err(e) => return invalid_link("abmelden", e),
+    };
+    match nl {
+        Ok(n) => api(
+            StatusCode::OK,
+            json!({"ok": true, "newsletter": n.map(|n| n.name)}),
+        ),
+        Err(e) => failure("Newsletter lesen", e),
     }
 }
 
 async fn unsubscribe(State(a): St, body: Bytes) -> Response {
-    match a
-        .o
-        .store
-        .unsubscribe(&token_body(&body), (a.o.clock)())
-        .await
-    {
-        Ok(_) => api(StatusCode::OK, json!({"ergebnis": "abgemeldet"})),
-        Err(e) => invalid_link("abmelden", e),
+    let b = token_body(&body);
+    let r = match a.o.store.abmelden(&b.token, (a.o.clock)(), b.alle).await {
+        Ok(r) => r,
+        Err(e) => return invalid_link("abmelden", e),
+    };
+    match benannt(&a, r.newsletter).await {
+        Ok(n) => api(
+            StatusCode::OK,
+            json!({"ergebnis": "abgemeldet", "newsletter": n.map(|n| n.name), "weitere": r.weitere}),
+        ),
+        Err(e) => failure("Newsletter lesen", e),
     }
 }
 
 /// Ein-Klick-Abmeldung (RFC 8058): POST auf den Link aus `List-Unsubscribe`, Token in der URL.
 /// Antwortet mit einer kleinen Seite ohne Skript, falls ein Mensch sie sieht.
 async fn one_click(State(a): St, Query(q): Query<TokenParam>) -> Response {
-    let page = |status: StatusCode, title: &str, text: &str| {
+    let page = |status: StatusCode, title: &str, text: &str, zur: &str| {
         let html = format!(
             "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
              <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title></head>\
-             <body><main><h1>{title}</h1><p>{text}</p><p><a href=\"/anmelden\">Zur Anmeldung</a></p></main></body></html>"
+             <body><main><h1>{title}</h1><p>{text}</p><p><a href=\"{zur}/anmelden\">Zur Anmeldung</a></p></main></body></html>"
         );
         let mut r = (status, Html(html)).into_response();
         r.headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         r
     };
-    match a.o.store.unsubscribe(&q.token, (a.o.clock)()).await {
-        Ok(_) => page(
-            StatusCode::OK,
-            "Sie sind abgemeldet",
-            "Sie erhalten ab jetzt keinen Newsletter mehr von uns.",
-        ),
+    match a.o.store.abmelden(&q.token, (a.o.clock)(), false).await {
+        Ok(r) => {
+            let text = match benannt(&a, r.newsletter).await {
+                Ok(Some(n)) => format!(
+                    "Von „{}“ bekommen Sie keine E-Mails mehr.",
+                    crate::hilfe::html_escape(&n.name)
+                ),
+                Ok(None) => "Sie erhalten ab jetzt keinen Newsletter mehr von uns.".into(),
+                Err(e) => {
+                    tracing::error!("Ein-Klick-Abmeldung: Newsletter lesen: {e}");
+                    "Sie sind abgemeldet.".into()
+                }
+            };
+            // Weitere Kunden haben ihre Anmeldeseite unter /k/<kennung>/.
+            let zur = match a.o.store.fuer(r.contact.mandant_id).kunde().await {
+                Ok(m) => m.basis(""),
+                Err(_) => String::new(),
+            };
+            page(StatusCode::OK, "Sie sind abgemeldet", &text, &zur)
+        }
         Err(StoreError::NotFound | StoreError::Expired) => page(
             StatusCode::NOT_FOUND,
             "Dieser Link ist nicht mehr gültig",
             "Wir können diesen Link zum Abbestellen leider nicht zuordnen.",
+            "",
         ),
         Err(e @ (StoreError::Db(_) | StoreError::State(_))) => {
             tracing::error!("Ein-Klick-Abmeldung: {e}");
@@ -1024,6 +1241,7 @@ async fn one_click(State(a): St, Query(q): Query<TokenParam>) -> Response {
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Das hat leider nicht geklappt",
                 "Bitte versuchen Sie es später noch einmal.",
+                "",
             )
         }
     }

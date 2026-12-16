@@ -1893,24 +1893,24 @@ async fn empfaenger_anlegen(
     let Some(email) = crate::web::normalize_email(b.email.trim()) else {
         return keine_adresse();
     };
-    if let Err(r) = ziel_pruefen(&a, &s, "kontakte.anlegen", b.newsletter).await {
-        return r;
-    }
+    let ziel = match ziel_pruefen(&a, &s, "kontakte.anlegen", b.newsletter).await {
+        Ok(n) => n,
+        Err(r) => return r,
+    };
+    let newsletter = match a.o.store.newsletter(ziel).await {
+        Ok(n) => n,
+        Err(e) => return store_fehler("Newsletter lesen", e),
+    };
     let now = (a.o.clock)();
     // Nie direkt aktiv (Entscheidung 9): normaler Ablauf mit Bestätigungs-Mail, Herkunft „mitarbeiter“.
     let input = crate::store::SignupInput {
         email: email.clone(),
         source: "mitarbeiter".into(),
-        consent_version: match crate::newsletter::einwilligung_version(&a.o.store.fuer(s.mandant))
-            .await
-        {
-            Ok(v) => v,
-            Err(e) => return failure("Einwilligungsversion lesen", e),
-        },
+        consent_version: newsletter.einwilligung(),
         ip: client_ip(&h, peer, &a.o.installation.proxys()),
         now,
     };
-    let ms = standard_ms!(a, s.mandant);
+    let ms = newsletter.absender(&standard_ms!(a, s.mandant));
     let st = a.o.store.fuer(s.mandant);
     let kunde = match st.kunde().await {
         Ok(k) => k,
@@ -1919,6 +1919,11 @@ async fn empfaenger_anlegen(
     // Keine Mail, also keine Rückfrage: schon bestätigt (`signup` ändert nichts) oder die letzte Bestätigungs-Mail
     // ist noch keine 15 Minuten her bzw. die Tageshöchstzahl erreicht (`signup` schickt dann nichts).
     let vorhanden = match st.contact_by_email(&email).await {
+        // Bei mehreren Newslettern zählt, wie es um diesen steht.
+        Ok(c) if newsletter.liste().is_some() => match st.abo_status(c.id, ziel).await {
+            Ok(status) => Some((c.id, status.unwrap_or(c.status))),
+            Err(e) => return store_fehler("Empfänger lesen", e),
+        },
         Ok(c) => Some((c.id, c.status)),
         Err(StoreError::NotFound) => None,
         Err(e) => return store_fehler("Empfänger lesen", e),
@@ -1928,7 +1933,7 @@ async fn empfaenger_anlegen(
         if status == crate::store::STATUS_SUBSCRIBED {
             grund = Some("angemeldet");
         } else {
-            match st.bestaetigung_gesperrt(*id, now).await {
+            match st.bestaetigung_gesperrt(*id, ziel, now).await {
                 Ok(true) => grund = Some("sperrfrist"),
                 Ok(false) => {}
                 Err(e) => return failure("Empfänger lesen", e),
@@ -1946,6 +1951,7 @@ async fn empfaenger_anlegen(
             email,
             bestaetigung_frage(
                 &ms,
+                newsletter.liste(),
                 &email,
                 &BestFall::Anmeldung {
                     vorhanden: vorhanden.map(|v| v.1)
@@ -1953,14 +1959,19 @@ async fn empfaenger_anlegen(
             )
         ))
     };
-    let token = match st.signup(&input).await {
+    let (stored, mut tokens) = match st
+        .signup_abos(&input, &[(ziel, input.consent_version.clone())])
+        .await
+    {
         Ok(t) => t,
         Err(e) => return failure("Empfänger anlegen", e),
     };
+    let token = tokens.pop();
     let gesendet = token.is_some();
-    if let Some((tok, stored)) = token {
+    if let Some((_, tok)) = token {
         let mail = crate::mailer::confirm_mail(
             &ms.absender_name,
+            newsletter.liste(),
             &stored,
             &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
         );
@@ -1990,7 +2001,12 @@ enum BestFall {
 }
 
 /// Rückfrage vor der Bestätigungs-Mail an einen Empfänger (neue Adresse oder neue Anmeldung).
-fn bestaetigung_frage(ms: &crate::mailserver::Mailserver, an: &str, fall: &BestFall) -> MailFrage {
+fn bestaetigung_frage(
+    ms: &crate::mailserver::Mailserver,
+    liste: Option<&str>,
+    an: &str,
+    fall: &BestFall,
+) -> MailFrage {
     let hinweis = match fall {
         BestFall::Anmeldung { vorhanden: None } => {
             "Newsletter gehen erst nach der Bestätigung an die Adresse.".to_string()
@@ -2021,7 +2037,7 @@ fn bestaetigung_frage(ms: &crate::mailserver::Mailserver, an: &str, fall: &BestF
         was: "Bestätigungs-Mail",
         inhalt: "Ein Link, mit dem die Adresse die Anmeldung zum Newsletter bestätigt.".into(),
         an: an.to_string(),
-        betreff: crate::mailer::confirm_mail(&ms.absender_name, an, "").subject,
+        betreff: crate::mailer::confirm_mail(&ms.absender_name, liste, an, "").subject,
         absender: MailFrage::absender_von(ms),
         gueltig: Some("7 Tage".into()),
         hinweis: Some(hinweis),
@@ -2091,7 +2107,7 @@ async fn empfaenger_adresse(
             h,
             "empfaenger-adresse",
             format!("{id}:{email}"),
-            bestaetigung_frage(&ms, &email, &b)
+            bestaetigung_frage(&ms, None, &email, &b)
         )),
         None => {
             // Zweiter Klick, nachdem der erste die nie bestätigte Adresse schon ersetzt hat: kein Fehler.
@@ -2138,6 +2154,7 @@ async fn empfaenger_adresse(
     };
     let mail = crate::mailer::confirm_mail(
         &ms.absender_name,
+        None,
         &email,
         &links::confirm_link(&kunde.basis(&a.o.public_url), &token),
     );
@@ -2154,48 +2171,14 @@ async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
     if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.umfang("kontakte.abmelden")).await {
         return r;
     }
-    let now = (a.o.clock)();
-    // nl-frei: oben durch `kontakt_gate` geprüft
-    let r = sqlx::query(
-        "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
-         status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
-         request_email = NULL, request_ip = NULL, request_source = NULL, request_consent_version = NULL \
-         WHERE id = ? AND mandant_id = ? AND status <> 'cleaned'",
-    )
-    .bind(millis(now))
-    .bind(id)
-    .bind(s.mandant)
-    .execute(a.o.store.pool())
-    .await;
-    match r {
-        Ok(r) if r.rows_affected() > 0 => {
-            let abgleich = match a.o.store.pool().acquire().await {
-                Ok(mut c) => crate::newsletter::abo_abgleichen(&mut c, id).await,
-                Err(e) => Err(e),
-            };
-            if let Err(e) = abgleich {
-                return failure("Abo nachziehen", e);
-            }
-        }
-        Ok(_) => {
-            // nl-frei: oben durch `kontakt_gate` geprüft
-            let da = sqlx::query_scalar::<_, i64>(
-                "SELECT COUNT(*) FROM contacts WHERE id = ? AND mandant_id = ?",
-            )
-            .bind(id)
-            .bind(s.mandant)
-            .fetch_one(a.o.store.pool())
-            .await;
-            return match da {
-                Ok(0) => store_fehler("Empfänger abmelden", StoreError::NotFound),
-                Ok(_) => fehler(
-                    StatusCode::CONFLICT,
-                    "Dieser Empfänger ist bereinigt und bekommt ohnehin keine Mails.",
-                ),
-                Err(e) => failure("Empfänger lesen", e),
-            };
-        }
-        Err(e) => return failure("Empfänger abmelden", e),
+    let st = a.o.store.fuer(s.mandant);
+    match st
+        .abmelden_im_umfang(id, &s.zugriff.umfang("kontakte.abmelden"), (a.o.clock)())
+        .await
+    {
+        Ok(()) => {}
+        Err(StoreError::State(t)) => return fehler(StatusCode::CONFLICT, &t),
+        Err(e) => return store_fehler("Empfänger abmelden", e),
     }
     log(&a, &s, "kontakt.abmelden", ("contact", Some(id)), "").await;
     ok(json!({"ergebnis": "abgemeldet"}))
@@ -2417,6 +2400,25 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Ok(m) => m,
         Err(e) => return store_fehler("Mailserver lesen", e),
     };
+    let newsletter = match b.id {
+        Some(id) => st.newsletter_von_versand(id).await,
+        // Ein neuer Entwurf: der Newsletter, in dem er angelegt würde, sonst der Standard.
+        None => match crate::rechte::ziel_newsletter(&st, &s.zugriff.umfang("versand.lesen"), None)
+            .await
+        {
+            Ok(Some(n)) => a.o.store.newsletter(n).await,
+            Ok(None) => st
+                .newsletter_liste()
+                .await
+                .and_then(|l| l.into_iter().next().ok_or(StoreError::NotFound)),
+            Err(e) => Err(e),
+        },
+    };
+    let newsletter = match newsletter {
+        Ok(n) => n,
+        Err(e) => return store_fehler("Newsletter lesen", e),
+    };
+    let ms = ms.map(|m| newsletter.absender(&m));
     let name = match &ms {
         Some(m) => m.absender_name.clone(),
         None => match st.kunde().await {
@@ -2424,7 +2426,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             Err(e) => return store_fehler("Kunde lesen", e),
         },
     };
-    let mail = versand::vorschau_mail(&name, &c, &basis);
+    let mail = versand::vorschau_mail(&name, newsletter.liste(), &c, &basis);
     let url = match mail.html.as_deref() {
         Some(html) => {
             let html = versand::vorschau_html(html);
