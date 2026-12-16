@@ -1177,3 +1177,12 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
   ersten Kunden gibt es keine Vorgabe aus der Umgebung.
 - **Grund:** Die Anmeldeseite sammelt Adressen; das Impressum muss von jeder Seite erreichbar sein. Je Kunde, weil
   Verantwortlicher der Kunde ist, nicht der einzelne Newsletter. Die Mail-Fußzeile bleibt unverändert.
+
+## 2026-12-16 – Empfängerliste am Handy, „Eingetragen am“ statt „Angemeldet“ (Karte 6D29DD73)
+
+- **Entscheidung:** In der schmalen Ansicht steht die Adresse allein in der ersten Zeile und bricht bei Bedarf um;
+  Status, Herkunft und Datum stehen darunter. Suchfeld und Status-Auswahl sind beide 40 px hoch.
+- **Entscheidung:** Das Datum aus `signup_at` heißt in Liste und Einzelansicht „Eingetragen am“, der erste Eintrag im
+  Verlauf „Eingetragen (Herkunft: …)“. Die Spaltennamen der heruntergeladenen Tabelle (`angemeldet_am`) bleiben.
+- **Grund:** Die Adresse ist die wichtigste Angabe und wurde abgeschnitten. Bei unbestätigten Empfängern ist das Datum
+  der Tag der Eintragung; niemand Unbestätigtes soll als „angemeldet“ erscheinen.
