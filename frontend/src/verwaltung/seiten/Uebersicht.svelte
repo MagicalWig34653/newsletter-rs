@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { anfrage, app, datum, href, prozent, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
@@ -29,11 +30,13 @@
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
 
-  onMount(async () => {
+  async function laden() {
+    fehler = null;
     const r = await anfrage<Daten>('GET', 'uebersicht');
     if (r.status === 200) d = r.daten;
     else fehler = r.fehler;
-  });
+  }
+  onMount(laden);
 
   const kachel = 'rounded-xl border bg-card p-4 sm:p-5';
   // Mit und ohne Versand gleich hoch (mindestens so hoch wie die gefüllte Karte, auch mit den breiteren Schriften der CI), damit die Zeile darunter nicht springt.
@@ -112,7 +115,7 @@
 {/snippet}
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !d}
   <Laden form="kacheln">{@render inhalt(BEISPIEL)}</Laden>
 {:else}

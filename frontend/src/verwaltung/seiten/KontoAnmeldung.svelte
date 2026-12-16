@@ -16,6 +16,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, datum } from '../api.svelte';
   import Codefeld from '../Codefeld.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import NeuesPasswort from '../NeuesPasswort.svelte';
@@ -45,6 +46,7 @@
   const gruppiert = $derived(einrichten?.geheimnis.replace(/(.{4})/g, '$1 ').trim() ?? '');
 
   async function laden() {
+    ladeFehler = null;
     const r = await anfrage<Anmeldestand>('GET', 'konto/anmeldung');
     if (r.status === 200) stand = r.daten;
     else ladeFehler = r.fehler;
@@ -139,7 +141,7 @@
   <h2 id="passwort" class="text-base">Passwort</h2>
   {#if passwortMeldung}<div class="mb-3"><Meldung art={passwortMeldung.art}>{passwortMeldung.text}</Meldung></div>{/if}
   {#if ladeFehler}
-    <Meldung>{ladeFehler}</Meldung>
+    <Ladefehler text={ladeFehler} erneut={laden} />
   {:else if !stand}
     <Laden zeilen={2} />
   {:else}

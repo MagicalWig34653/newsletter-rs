@@ -6,6 +6,7 @@
   import { anfrage, app, fassung, href, oderStrich, sitzungLaden } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
@@ -44,6 +45,7 @@
   const farbfehler = $derived(meldung?.art === 'fehler' && meldung.text.startsWith('Akzentfarbe') ? meldung.text : null);
 
   async function laden() {
+    fehler = null;
     const r = await anfrage<Daten>('GET', 'einstellungen');
     if (r.status !== 200) {
       fehler = r.fehler;
@@ -112,7 +114,7 @@
 </div>
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !d}
   <Laden form="formular">
     <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">{@render karten(BEISPIEL)}</div>

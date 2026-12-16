@@ -1123,3 +1123,15 @@ Lino: „Warum steht da oben die Mail Adresse?“
   `subscribed_by_email`) ist gelöscht.
 - **Grund:** Das ausgelieferte Programm soll keine Wege enthalten, die nur Tests nutzen. Verschieben nach `tests/`
   ginge nicht, weil auch die Einheitentests in `src/` die Hilfen brauchen.
+
+## 2026-12-16 – Gewählter Kunde nach neuer Anmeldung; „Erneut versuchen“ bei Ladefehlern (Karte 6665C074)
+
+- **Gewählter Kunde:** Nach Anmeldung oder Einrichtung im selben Reiter gilt die gemerkte Wahl weiter, wenn die Person
+  zu diesem Kunden gehört; dann holt die Oberfläche Stand und Rechte für ihn neu (`angemeldet` in `api.svelte.ts`,
+  einziger Weg für alle Anmeldungen). Abmelden vergisst die Wahl. Grund: Die Antwort auf die Anmeldung nennt immer den
+  ersten Kunden; nach einer abgelaufenen Sitzung soll man beim selben Kunden weiterarbeiten.
+- **Ladefehler:** Eine Anzeige (`Ladefehler.svelte`) mit „Erneut versuchen“ für alle Seiten; der Knopf lädt nur den
+  betroffenen Teil, Filter und Eingaben bleiben. Was es nicht gibt (404), bekommt keinen Knopf. Scheitert nur das
+  Nachladen des laufenden Versands oder eine Aktion, bleibt die Seite stehen. Lässt sich die Sitzung nicht abfragen,
+  steht dort „Gerade nicht erreichbar“ statt der Anmeldeseite. Kein automatisches Wiederholen (nur beim Versand, der
+  ohnehin alle 5 Sekunden nachlädt).

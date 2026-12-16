@@ -2,16 +2,17 @@
   import { onMount } from 'svelte';
   import { KeyRound, RectangleEllipsis } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { anfrage, app, geheZu, href, type Sitzung } from './api.svelte';
+  import { anfrage, angemeldet, app, geheZu, href, type Sitzung } from './api.svelte';
   import AuthRahmen from './AuthRahmen.svelte';
   import Codefeld from './Codefeld.svelte';
+  import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
   import NeuesPasswort from './NeuesPasswort.svelte';
   import { geraetename, passkeyErzeugen, passkeyFehler, passkeysMoeglich } from './passkey';
 
   const token = new URLSearchParams(app.suche).get('token') ?? '';
-  let zustand = $state<'pruefen' | 'gueltig' | 'ungueltig' | 'fertig'>('pruefen');
+  let zustand = $state<'pruefen' | 'gueltig' | 'ungueltig' | 'ausfall' | 'fertig'>('pruefen');
   let grund = $state('');
   let person = $state({ name: '', email: '', eingerichtet: false, passkeys: true, absender: '', noch_minuten: 0, zweistufig: false, passwort_erlaubt: false, hat_passwort: false });
   // Passwort oder Passkey: Die Person wählt; ohne Passwort-Erlaubnis bleibt nur der Passkey.
@@ -30,7 +31,8 @@
     return m === 1 ? '1 Minute' : `${m} Minuten`;
   });
 
-  onMount(async () => {
+  async function pruefen() {
+    zustand = 'pruefen';
     document.title = 'Anmeldung einrichten · Newsletter-Verwaltung';
     if (!token) {
       zustand = 'ungueltig';
@@ -42,6 +44,9 @@
       person = r.daten;
       if (!person.passwort_erlaubt) wahl = 'passkey';
       zustand = 'gueltig';
+    } else if (r.status === 0 || r.status >= 500) {
+      zustand = 'ausfall';
+      grund = r.fehler ?? '';
     } else {
       zustand = 'ungueltig';
       grund =
@@ -51,11 +56,11 @@
             ? 'Der Link wurde schon verwendet oder ist ungültig.'
             : (r.fehler ?? '');
     }
-  });
+  }
+  onMount(pruefen);
 
-  function fertig(sitzung: Sitzung, mit: 'passwort' | 'passkey') {
-    app.hinweis = null;
-    app.sitzung = sitzung;
+  async function fertig(sitzung: Sitzung, mit: 'passwort' | 'passkey') {
+    await angemeldet(sitzung);
     fertigMit = mit;
     zustand = 'fertig';
   }
@@ -73,9 +78,9 @@
     laeuft = true;
     fehler = codeFehler = null;
     const r = await anfrage<Sitzung>('POST', 'einrichten/passwort', { token, passwort, code });
-    laeuft = false;
-    if (r.status === 200) fertig(r.daten, 'passwort');
+    if (r.status === 200) await fertig(r.daten, 'passwort');
     else melden(r);
+    laeuft = false;
   }
 
   async function einrichten() {
@@ -96,7 +101,7 @@
         return;
       }
       const r = await anfrage<Sitzung>('POST', 'einrichten', { token, name: geraetename(), credential: antwort, code });
-      if (r.status === 200) fertig(r.daten, 'passkey');
+      if (r.status === 200) await fertig(r.daten, 'passkey');
       else melden(r);
     } finally {
       laeuft = false;
@@ -113,6 +118,9 @@
 <AuthRahmen>
   {#if zustand === 'pruefen'}
     <Laden form="formular" karten={0} text="Link wird geprüft …" />
+  {:else if zustand === 'ausfall'}
+    <h1>Link noch nicht geprüft</h1>
+    <div class="meldung"><Ladefehler text={grund} erneut={pruefen} /></div>
   {:else if zustand === 'ungueltig'}
     <h1>Link nicht gültig</h1>
     <div class="meldung"><Meldung>{grund}</Meldung></div>

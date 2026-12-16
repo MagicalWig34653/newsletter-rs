@@ -6,6 +6,7 @@
   import { anfrage, app, BASIS, datum, geheZu, href, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
   import Feld from '../Feld.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import Status from '../Status.svelte';
@@ -127,7 +128,7 @@
 </div>
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !d}
   <Laden form="tabelle" zeilen={8} />
 {:else}

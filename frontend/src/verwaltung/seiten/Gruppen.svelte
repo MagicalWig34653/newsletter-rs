@@ -7,6 +7,7 @@
   import { anfrage, nachBereich, type RechtName } from '../api.svelte';
   import { Skeleton } from '$lib/components/ui/skeleton';
   import Feld from '../Feld.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
@@ -36,6 +37,7 @@
   let neuFehler = $state<string | null>(null);
 
   async function laden() {
+    fehler = null;
     const r = await anfrage<{ gruppen: Gruppe[]; rechte: RechtName[]; newsletter: Newsletter[]; newsletter_rechte: string[] }>('GET', 'gruppen');
     if (r.status === 200) {
       gruppen = r.daten.gruppen;
@@ -109,7 +111,7 @@
 {#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !gruppen}
   <Laden form="liste">
     <!-- Zwei Spalten wie die Karten; die Höhe hängt von den Rechten und Newslettern ab und ist nur geschätzt. -->
