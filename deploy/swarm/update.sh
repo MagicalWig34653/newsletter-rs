@@ -28,6 +28,8 @@ TAG="" STACK_ARG="" DRY=0 ROLLBACK=0 REDEPLOY=0 SKIP_BACKUP=0 YES=0
 CHANGELOG_PFAD=/usr/share/newsletter/CHANGELOG.md
 # shellcheck source=deploy/swarm/lib.sh
 source "$SCRIPT_DIR/lib.sh"
+# shellcheck source=deploy/swarm/lock.sh
+source "$SCRIPT_DIR/lock.sh"
 
 run() { if [[ $DRY == 1 ]]; then trocken "$*"; else "$@"; fi; }
 
@@ -56,6 +58,11 @@ set -a
 set +a
 STACK="${STACK_ARG:-${STACK:-newsletter}}"
 export STACK
+# Deploy-Sperre: nie zugleich mit settings.sh oder einem zweiten update.sh (Trockenlauf ändert nichts und braucht sie nicht).
+if [[ $DRY == 0 ]]; then
+  trap sperre_geben EXIT
+  sperre_nehmen "$STACK" "update.sh" || fail "$SPERRE_MELDUNG"
+fi
 secret_namen
 IMAGE="ghcr.io/magicalwig34653/newsletter-rs"  # fest: das Abbild ist das Produkt
 echo "Projektordner: $ROOT"

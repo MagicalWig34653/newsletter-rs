@@ -72,7 +72,7 @@ projekt() { # Ordner -> Projektordner wie der Checkout von deploy
   mkdir -p "$1/deploy/swarm"
   cp "$QUELLE/.env.example" "$1/"
   local f
-  for f in lib.sh setup.sh settings.sh update.sh admin.sh healthcheck.sh stack.yaml stack.node.yaml stack.smtp-pass.yaml config-registry.tsv config-help.tsv; do
+  for f in lib.sh lock.sh setup.sh settings.sh update.sh admin.sh healthcheck.sh stack.yaml stack.node.yaml stack.smtp-pass.yaml config-registry.tsv config-help.tsv; do
     cp "$QUELLE/deploy/swarm/$f" "$1/deploy/swarm/" 2>/dev/null || true
   done
   mkdir -p "$1/deploy/compose"
@@ -107,7 +107,7 @@ pruefe "  Sicherung ist der alte Stand" bash -c 'cmp -s "$(ls "$1".bak.* | head 
 pruefe "  Modus .env 600" gleich "$(modus "$E")" 600
 pruefe "  Modus Sicherung 600" gleich "$(modus "$(ls "$E".bak.* | head -1)")" 600
 pruefe "  --get liefert den Wert" gleich "$(st --env "$E" --get NEWSLETTER_SWARM_PORT)" 38100
-pruefe "  --set rollt nicht aus (kein docker-Aufruf)" nicht test -s "$STUB_LOG"
+pruefe "  --set rollt nicht aus (nur die Sperre ruft docker, nie stack, service oder secret)" bash -c '! grep -vE "^docker (info --format|config (create|inspect|rm) )" "$1" | grep -q .' _ "$STUB_LOG"
 cp "$E" "$WORK/vorher"
 pruefe "--set keine Zahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SWARM_PORT=abc; [ $? = 3 ]' _ "$B" "$S" "$E"
 pruefe "--set außerhalb der Grenzen: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SWARM_PORT=70000; [ $? = 3 ]' _ "$B" "$S" "$E"
@@ -1182,6 +1182,49 @@ pruefe "BETRIEB.md: Zähler der Anmeldesperre beginnen beim Wechsel auf den Ersa
 pruefe "sperre.rs: Doku nennt den Wechsel auf den Ersatz" grep -qi 'Ersatz' "$QUELLE/src/sperre.rs"
 pruefe "Konzept 8.2: die vier Variablen" bash -c 'for k in NEWSLETTER_REPLICAS NEWSLETTER_BEVORZUGTER_NODE NEWSLETTER_BEVORZUGT_REPLICAS NEWSLETTER_BEVORZUGT_PORT; do grep -q "^| \`$k\`" "$1" || exit 1; done' _ "$QUELLE/docs/konzept/mehrfach-newsletter.md"
 
+
+# ---------------------------------------------------------------- Deploy-Sperre
+echo "== Deploy-Sperre (update.sh und settings.sh nie gleichzeitig)"
+SP="$WORK/sperre"; projekt "$SP"
+# eigene Docker-Attrappe, nur für die Sperre: eine Swarm-Config, die sich nur anlegen lässt, wenn es sie nicht gibt;
+# das Label holder (wer hält sie) steht in der Datei
+SPBIN="$WORK/binsperre"; mkdir -p "$SPBIN"
+cat > "$SPBIN/docker" <<'EOF3'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "$STUB_LOG"
+case "$1 ${2:-}" in
+  "info --format") echo true ;;
+  "config create")
+    n="${@: -2:1}"; [ ! -e "$STUB_DIR/config.$n" ] || exit 1
+    lab=""; for a in "$@"; do case "$a" in holder=*) lab="${a#holder=}" ;; esac; done
+    printf '%s' "$lab" > "$STUB_DIR/config.$n" ;;
+  "config inspect") [ -e "$STUB_DIR/config.${@: -1}" ] || exit 1; cat "$STUB_DIR/config.${@: -1}" ;;
+  "config rm") [ -e "$STUB_DIR/config.$3" ] || exit 1; rm -f "$STUB_DIR/config.$3" ;;
+  *) exit 0 ;;
+esac
+EOF3
+chmod +x "$SPBIN/docker"
+SPPATH="$SPBIN:$PATH"; unset SETTINGS_MODE; : > "$STUB_LOG"
+SE="$SP/.env"; cp "$SP/.env.example" "$SE"; chmod 600 "$SE"
+SPERRE="$STUB_DIR/config.newsletter_deployment-lock"; rm -f "$SPERRE"
+printf 'update.sh --redeploy von anna@rechner-eins (PID 4711) seit 2026-12-16 06:00' > "$SPERRE"
+vorher="$(cksum < "$SE")"
+PATH="$SPPATH" timeout 60 "$B" "$SP/deploy/swarm/update.sh" --env-file "$SE" --redeploy --yes > "$WORK/sperre-update.out" 2>&1; rc=$?
+pruefe "update.sh bei gehaltener Sperre: bricht ab (Exit 1)" gleich "$rc" 1
+pruefe "  nennt den Halter" enthaelt "$WORK/sperre-update.out" "anna@rechner-eins"
+pruefe "  nennt, wie die Sperre bei totem Halter fällt" enthaelt "$WORK/sperre-update.out" "docker config rm newsletter_deployment-lock"
+pruefe "  .env unverändert" gleich "$(cksum < "$SE")" "$vorher"
+pruefe "  Sperre des anderen bleibt liegen" test -e "$SPERRE"
+PATH="$SPPATH" timeout 60 "$B" "$SP/deploy/swarm/settings.sh" --env "$SE" --set NEWSLETTER_REPLICAS=3 > "$WORK/sperre-settings.out" 2>&1; rc=$?
+pruefe "settings.sh bei gehaltener Sperre: bricht ab (Exit 1)" gleich "$rc" 1
+pruefe "  nennt den Halter" enthaelt "$WORK/sperre-settings.out" "anna@rechner-eins"
+pruefe "  .env unverändert" gleich "$(cksum < "$SE")" "$vorher"
+pruefe "  keine Sicherungsdatei angelegt" bash -c '! ls "$1".bak.* >/dev/null 2>&1' _ "$SE"
+pruefe "  Sperre des anderen bleibt liegen" test -e "$SPERRE"
+rm -f "$SPERRE"
+PATH="$SPPATH" timeout 60 "$B" "$SP/deploy/swarm/settings.sh" --env "$SE" --set NEWSLETTER_REPLICAS=3 > "$WORK/sperre-frei.out" 2>&1; rc=$?
+pruefe "settings.sh bei freier Sperre: speichert (Exit 0)" gleich "$rc" 0
+pruefe "  nahm die Sperre und gab sie wieder zurück" bash -c 'grep -q "config create .*newsletter_deployment-lock" "$1" && grep -q "config rm newsletter_deployment-lock" "$1" && [ ! -e "$2" ]' _ "$STUB_LOG" "$SPERRE"
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"
 [ "$fehler" = 0 ]

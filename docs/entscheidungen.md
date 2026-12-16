@@ -1048,3 +1048,15 @@ Lino: „Warum steht da oben die Mail Adresse?“
   ungültigen Werten. Bestehende Installationen (Übernahme erledigt) sind davon nicht betroffen.
 - **Kopf der Seitenleiste:** Name des aktiven Kunden. Der erste heißt ab Werk „Standard“; ist er der einzige und nicht
   umbenannt, steht nur „Newsletter“. `absender` in der Sitzungs-Antwort ist damit entfallen.
+
+## 2026-12-16 – Deploy-Sperre: update.sh und settings.sh nie gleichzeitig (Karte 75B24F4F)
+
+- **Entscheidung:** `deploy/swarm/lock.sh` (Vorbild Todolino, `scripts/swarm-deploy.sh`) nimmt die Swarm-Config
+  `<STACK>_deployment-lock`; `docker config create` ist atomar und gilt auf allen Managern. Der Halter (Skript, Benutzer,
+  Rechner, PID, Zeit) steht als Label `holder` an der Config und kommt in die Meldung des zweiten Laufs.
+  `update.sh` hält die Sperre den ganzen Lauf (außer `--dry-run`), `settings.sh` nur beim Schreiben der `.env`
+  (liest sie unter der Sperre neu, damit ein inzwischen gesetzter Tag nicht überschrieben wird). Das Ausrollen aus
+  dem Menü ruft `update.sh --redeploy`, das die Sperre selbst nimmt: kein Leerlauf und kein Selbstblockieren.
+- **Grund:** Beide Skripte schreiben die `.env`; ein Update während einer Einstellungsänderung konnte Tag oder Werte verlieren.
+- **Bleibt liegen:** Nach hartem Abbruch (kill -9, Rechner aus) nennt die Meldung `docker config rm <STACK>_deployment-lock`;
+  bewusst keine automatische Freigabe (wie Todolino). Ohne Swarm-Manager (Compose, Entwicklung) gibt es keine Sperre.
