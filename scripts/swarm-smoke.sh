@@ -30,7 +30,7 @@ cd "$(dirname "$0")/.."
 
 ABBILD=${1:-newsletter-rs:abnahme}
 DIND_IMAGE=${DIND_IMAGE:-docker:29-dind}
-C=newsletter-rs-swarm-smoke
+C=${CONTAINER_PRAEFIX:-newsletter-rs}-swarm-smoke # eigener Präfix: zwei Läufe stören sich nicht
 REPO=ghcr.io/magicalwig34653/newsletter-rs
 TAG_A=sha-aaaaaaa
 TAG_B=sha-bbbbbbb
@@ -145,6 +145,10 @@ grep -q 'Anmeldung erfolgreich' "$TMP/setup.out" || fehler "setup.sh hat die Dat
 grep -qF "127.0.0.1:38090" "$TMP/setup.out" || fehler "setup.sh nennt das Ziel des TLS-Proxys nicht"
 [[ "$(stat -c %a "$P/.env" 2>/dev/null || stat -f %Lp "$P/.env")" == 600 ]] || fehler ".env nicht mit Modus 600 angelegt"
 grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env ohne NEWSLETTER_IMAGE_TAG=$TAG_A"
+# Standardweg: außer den Pflichtangaben (und dem Stand) steht in .env, was die Vorlage vorgibt.
+abweichend=$(comm -13 <(grep -E '^[A-Z_]+=' "$P/.env.example" | sort) <(grep -E '^[A-Z_]+=' "$P/.env" | sort) | cut -d= -f1 | tr '\n' ' ')
+[[ "$abweichend" == "DB_HOST DB_PASSWORD_SECRET NEWSLETTER_IMAGE_TAG NEWSLETTER_PUBLIC_URL " ]] ||
+  fehler "Standardlauf ändert mehr als die Pflichtangaben: $abweichend"
 ! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$P/.env" || fehler "Schlüssel der Mailserver-Passwörter steht in .env"
 ! grep -q 'nur-smoke-test' "$P/.env" || fehler "DB-Passwort steht in .env"
 for s in "${STACK}_db_password" "${STACK}_encryption_key" "${STACK}_website_key" "${STACK}_turnstile_secret"; do
