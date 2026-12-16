@@ -76,6 +76,8 @@ docker image inspect "$ABBILD" >/dev/null 2>&1 || fehler "Abbild $ABBILD fehlt (
 # Wegwerf-Swarm: Docker-Daemon ohne TLS nur auf 127.0.0.1 des Hosts, Mailpit-Oberfläche ebenso.
 aufraeumen
 # $TMP liegt im Wegwerf-Swarm unter demselben Pfad: die Sicherung bindet ihren Ordner in einen Einmal-Dienst ein.
+# Er muss vorher da sein (aufraeumen hat ihn eben entfernt), sonst legt Docker ihn auf Linux als root an.
+mkdir -m 700 "$TMP"
 docker run -d --privileged --name "$C" -e DOCKER_TLS_CERTDIR= -v "$TMP:$TMP" \
   -p 127.0.0.1::2375 -p 127.0.0.1::8025 -p 127.0.0.1::38090 -p 127.0.0.1::38091 -p 127.0.0.1::38092 "$DIND_IMAGE" >/dev/null
 DOCKER_PORT=$(docker port "$C" 2375/tcp | head -1)
