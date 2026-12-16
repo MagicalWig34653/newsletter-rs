@@ -1099,3 +1099,12 @@ Lino: „Warum steht da oben die Mail Adresse?“
   `settings.sh --list` die Variable führt, oder eine benannte Ausnahme (Lauf-Schalter, `--tag`, erste Person).
   Ausnahme ohne Abdeckung: `--website-key-file` und `--turnstile-secret-file` (Werte liegen nach der Einrichtung je
   Newsletter in der Verwaltung; nicht Teil dieser Karte).
+
+## 2026-12-16 – Swarm-Smoke: Standardlauf nur mit Pflichtangaben, Sonderwerte in einem zweiten Lauf (Karte 6FCA7229, Abweichung D2)
+
+- **Entscheidung:** `scripts/swarm-smoke.sh` richtet zuerst nur mit `--public-url`, `--db-host` und `--db-password-file`
+  ein (dazu `--tag`, weil sonst statt des Abbilds unter Test der veröffentlichte Stand liefe); die erste Person entsteht
+  wie von `setup.sh` genannt mit `admin.sh`. Ein zweiter Lauf im selben Skript (Schritt 6b) richtet neu ein, mit
+  abweichendem Port, zwei Replikas, Website-Anbindung, Sicherungsbefehl und `--admin-email`.
+- **Grund:** Mit gesetzten Sonderwerten wurde der Standardweg nie als Ganzes durchlaufen (Linos Vorgabe vom 8.12.).
+  Ein Skript statt zweier: Aufbau, Wegwerf-Swarm und CI-Schritt bleiben einmal vorhanden.
