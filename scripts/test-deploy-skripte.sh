@@ -294,8 +294,7 @@ pruefe "Menü ohne lesbaren Swarm: Eingabefeld statt Liste" bash -c 'grep -F "[-
 # ---------------------------------------------------------------- setup.sh
 echo "== setup.sh"
 EINGABE=(--public-url https://newsletter.example.test
-  --report-to pruefer@example.test --test-addresses "pruefer@example.test,zweite@example.test"
-  --trusted-proxies 10.0.0.0/8 --db-host db.example.test --db-user newsletter --db-name newsletter
+  --db-host db.example.test --db-user newsletter --db-name newsletter
   --db-password-file "$WORK/db-pw" --backup-command 'echo sicherung >> /srv/newsletter/backups/log'
   --website-key-file "$WORK/website-key" --turnstile-secret-file "$WORK/turnstile"
   --port 38091 --tag sha-aaaaaaa --yes)
@@ -317,7 +316,7 @@ pruefe "  keine .env angelegt" nicht test -e "$T/.env"
 pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
 pruefe "  nichts ausgerollt (nur lesende service-Aufrufe)" nicht grep -qE 'stack deploy|service (rm|create|update|scale)|node update' "$STUB_LOG"
 pruefe "  zeigt den Trockenlauf von update.sh" enthaelt "$WORK/trocken.out" "[trocken]"
-pruefe "  zeigt die Werte der .env" enthaelt "$WORK/trocken.out" "zweite@example.test"
+pruefe "  zeigt die Werte der .env" enthaelt "$WORK/trocken.out" "https://newsletter.example.test"
 pruefe "  nennt das Secret für den Schlüssel" enthaelt "$WORK/trocken.out" "newsletter_encryption_key"
 pruefe "  zeigt nie ein Passwort" bash -c '! grep -q "p@ss\|p%40ss\|webschluessel\|turnstile geheim" "$1"' _ "$WORK/trocken.out"
 pruefe "  keine Reste im Projektordner" bash -c 'find "$1" | sort | cmp -s - "$2"' _ "$T" "$WORK/trocken.vorher"
@@ -335,10 +334,8 @@ pruefe "  .env angelegt, Modus 600" gleich "$(modus "$I/.env" 2>/dev/null)" 600
 pruefe "  .env lässt sich per Bash lesen (set -a; . .env)" lies_wie_update "$I/.env" STACK
 pruefe "  fragt keinen Absender ab (Mailserver in der Verwaltung)" wert_ist "$I/.env" NEWSLETTER_SENDER_NAME ""
 pruefe "  öffentliche Adresse" wert_ist "$I/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
-pruefe "  Proxy-Netz" wert_ist "$I/.env" NEWSLETTER_TRUSTED_PROXIES 10.0.0.0/8
 pruefe "  fragt keinen Postausgang ab" wert_ist "$I/.env" SMTP_HOST ""
 pruefe "  keine Übernahme beim ersten Start (SMTP_FROM leer)" wert_ist "$I/.env" SMTP_FROM ""
-pruefe "  Prüfadressen" wert_ist "$I/.env" NEWSLETTER_MCP_TEST_ADDRESSES "pruefer@example.test,zweite@example.test"
 pruefe "  Backup-Befehl" wert_ist "$I/.env" NEWSLETTER_BACKUP_COMMAND 'echo sicherung >> /srv/newsletter/backups/log'
 pruefe "  keine Inhalte in der .env (Texte stehen in der Verwaltung)" nicht grep -qE '^(NEWSLETTER_SIGNUP_|NEWSLETTER_ACCENT_COLOR|NEWSLETTER_TOPIC)' "$I/.env"
 pruefe "  kein Passwort in der .env" bash -c '! grep -q "p@ss\|p%40ss\|mysql://" "$1"' _ "$I/.env"
@@ -1183,6 +1180,102 @@ pruefe "BETRIEB.md: Zähler der Anmeldesperre beginnen beim Wechsel auf den Ersa
 pruefe "sperre.rs: Doku nennt den Wechsel auf den Ersatz" grep -qi 'Ersatz' "$QUELLE/src/sperre.rs"
 pruefe "Konzept 8.2: die vier Variablen" bash -c 'for k in NEWSLETTER_REPLICAS NEWSLETTER_BEVORZUGTER_NODE NEWSLETTER_BEVORZUGT_REPLICAS NEWSLETTER_BEVORZUGT_PORT; do grep -q "^| \`$k\`" "$1" || exit 1; done' _ "$QUELLE/docs/konzept/mehrfach-newsletter.md"
 
+
+# ---------------------------------------------------------------- Abgleich setup.sh ↔ settings.sh (D1, Karte 582D19AF)
+echo "== Abgleich: was setup.sh setzt, lässt sich mit settings.sh ändern"
+# Optionen aus dem ersten case-Block von setup.sh: "Optionen VARIABLE" (VARIABLE nur, wenn die Zeile WERT[..] setzt).
+setup_optionen() {
+  sed -n '/^ *case "\$1" in$/,/^ *esac$/{p;/^ *esac$/q;}' "$1" |
+    grep -v 'option_entfallen' | # schreibt nichts: die Verwaltung pflegt den Wert
+    sed -n 's/^ *\(-[-a-z|]*\)) *\(WERT\[\([A-Z_]*\)\]\)\{0,1\}.*/\1 \3/p'
+}
+# Optionen ohne .env-Wert: steuern nur diesen Lauf, oder ein anderes Skript ändert sie.
+ohne_env_wert() {
+  case "$1" in
+    --keep-secrets|--skip-checks|--env-file|--yes|--no-tui|--no-color|--dry-run|--no-deploy|-h) ;;
+    --tag) ;;                        # update.sh --tag
+    --admin-email|--admin-name) ;;   # admin.sh
+    --website-key-file|--turnstile-secret-file) ;; # nach der Einrichtung in der Verwaltung (je Newsletter)
+    *) return 1 ;;
+  esac
+}
+variable_zu() { # Optionen, die setup.sh nicht über WERT[..] setzt
+  case "$1" in
+    --db-host) echo DB_HOST ;;
+    --db-port) echo DB_PORT ;;
+    --db-name) echo DB_NAME ;;
+    --db-user) echo DB_USER ;;
+    --db-password-secret|--db-password-file) echo DB_PASSWORD_SECRET ;;
+    --encryption-key-file) echo ENCRYPTION_KEY_SECRET ;;
+    --stack) echo STACK ;;
+  esac
+}
+AG="$WORK/abgleich"; projekt "$AG"; cp "$AG/.env.example" "$AG/.env"; chmod 600 "$AG/.env"
+for m in swarm compose; do
+  SETTINGS_MODE=$m timeout 60 "$B" "$AG/deploy/swarm/settings.sh" --env "$AG/.env" --list > "$WORK/abgleich-$m.list" 2>&1
+  pruefe "$m setup.sh: Optionen gefunden" test "$(setup_optionen "$AG/deploy/$m/setup.sh" | wc -l)" -ge 8
+  while read -r opt var; do
+    opt1="${opt%%|*}"; ohne_env_wert "$opt1" && continue
+    var="${var:-$(variable_zu "$opt1")}"
+    pruefe "$m setup.sh $opt: settings.sh ändert ${var:-(unbekannt, in variable_zu/ohne_env_wert einordnen)}" \
+      grep -q "^${var:-?} " "$WORK/abgleich-$m.list"
+  done < <(setup_optionen "$AG/deploy/$m/setup.sh")
+done
+
+# Die drei Werte pflegt nur noch die Verwaltung. Alte Aufrufe brechen nicht ab, sagen aber, wo der Wert hingehört.
+echo "== setup.sh: Versandbericht, Prüfadressen und Proxy-Netze nur in der Verwaltung"
+DREI='NEWSLETTER_REPORT_TO|NEWSLETTER_MCP_TEST_ADDRESSES|NEWSLETTER_TRUSTED_PROXIES'
+ALTE=(--report-to pruefer@example.test --test-addresses "pruefer@example.test,zweite@example.test" --trusted-proxies 10.0.0.0/8)
+for m in swarm compose; do
+  "$B" "$AG/deploy/$m/setup.sh" --help > "$WORK/hilfe-$m.out" 2>&1
+  pruefe "$m setup.sh --help bietet die drei Optionen nicht an" nicht grep -qE -- '--(report-to|test-addresses|trusted-proxies)' "$WORK/hilfe-$m.out"
+done
+ALT1="$WORK/alte-optionen"; projekt "$ALT1"; cp "$I/deploy/swarm/update.sh" "$ALT1/deploy/swarm/update.sh"; : > "$STUB_LOG"
+"$B" "$ALT1/deploy/swarm/setup.sh" "${EINGABE[@]}" "${ALTE[@]}" > "$WORK/alte.out" 2>&1 </dev/null; rc=$?
+pruefe "swarm setup.sh mit den alten Optionen: Exit 0 (kein Abbruch)" gleich "$rc" 0
+pruefe "  schreibt die drei Werte nicht in die .env" nicht grep -qE "^($DREI)=." "$ALT1/.env"
+for o in --report-to --test-addresses --trusted-proxies; do
+  pruefe "  sagt: $o entfällt, in der Verwaltung pflegen" grep -q -- "$o.*Verwaltung" "$WORK/alte.out"
+done
+ALT2="$WORK/alte-optionen-compose"; projekt "$ALT2"; : > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$ALT2/deploy/compose/setup.sh" --yes --domain newsletter.example.test --no-deploy "${ALTE[@]}" > "$WORK/alte-c.out" 2>&1 </dev/null; rc=$?
+pruefe "compose setup.sh mit den alten Optionen: Exit 0 (kein Abbruch)" gleich "$rc" 0
+pruefe "  schreibt die drei Werte nicht in die .env" nicht grep -qE "^($DREI)=." "$ALT2/.env"
+for o in --report-to --test-addresses --trusted-proxies; do
+  pruefe "  sagt: $o entfällt, in der Verwaltung pflegen" grep -q -- "$o.*Verwaltung" "$WORK/alte-c.out"
+done
+
+# Bestehende Installationen verlieren nichts: die Werte bleiben in der .env und werden weiter durchgereicht.
+echo "== Bestand mit den drei Werten in der .env: kein Verlust, kein Abbruch"
+drei_zeilen() {
+  printf '%s\n' 'NEWSLETTER_REPORT_TO=pruefer@example.test' \
+    'NEWSLETTER_MCP_TEST_ADDRESSES="pruefer@example.test,zweite@example.test"' 'NEWSLETTER_TRUSTED_PROXIES=10.0.0.0/8'
+}
+drei_da() { [ "$(grep -E "^($DREI)=" "$1")" = "$(drei_zeilen)" ]; }
+BS="$WORK/bestand"; projekt "$BS"; cp "$WORK/env-install" "$BS/.env"
+printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$BS/.env"; drei_zeilen >> "$BS/.env"; cp "$BS/.env" "$WORK/env-bestand"
+: > "$STUB_LOG"
+"$B" "$BS/deploy/swarm/setup.sh" "${EINGABE[@]}" "${ALTE[@]}" > "$WORK/bestand-setup.out" 2>&1 </dev/null
+pruefe "erneutes setup.sh: .env unverändert" cmp -s "$BS/.env" "$WORK/env-bestand"
+pruefe "  wegen der vorhandenen .env, nicht wegen der Werte" bash -c 'grep -q "gibt es schon" "$1" && ! grep -q "unbekannte Option" "$1"' _ "$WORK/bestand-setup.out"
+pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
+"$B" "$BS/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/bestand-update.out" 2>&1 </dev/null; rc=$?
+pruefe "update.sh --redeploy --dry-run: Exit 0" gleich "$rc" 0
+pruefe "  .env unverändert" cmp -s "$BS/.env" "$WORK/env-bestand"
+pruefe "settings.sh --check: Exit 0" "$B" "$BS/deploy/swarm/settings.sh" --env "$BS/.env" --check
+pruefe "settings.sh speichert einen anderen Wert" "$B" "$BS/deploy/swarm/settings.sh" --env "$BS/.env" --set NEWSLETTER_SWARM_PORT=38101
+pruefe "  die drei Zeilen bleiben" drei_da "$BS/.env"
+BC="$WORK/bestand-compose"; projekt "$BC"; cp "$BC/.env.example" "$BC/.env"; chmod 600 "$BC/.env"
+sed -i.x '/^NEWSLETTER_IMAGE_TAG=$/d;s/^MARIADB_PASSWORD=.*/MARIADB_PASSWORD=pw1/;s/^MARIADB_ROOT_PASSWORD=.*/MARIADB_ROOT_PASSWORD=pw2/' "$BC/.env"; rm -f "$BC/.env.x"
+printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$BC/.env"; drei_zeilen >> "$BC/.env"; : > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$BC/deploy/compose/update.sh" --tag sha-bbbbbbb --yes --skip-backup > "$WORK/bestand-c.out" 2>&1 </dev/null; rc=$?
+pruefe "compose update.sh auf neuen Stand: Exit 0" gleich "$rc" 0
+pruefe "  die drei Zeilen bleiben" drei_da "$BC/.env"
+for f in swarm/stack.yaml swarm/stack.node.yaml compose/compose.yaml; do
+  for k in NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_TRUSTED_PROXIES; do
+    pruefe "$f reicht $k weiter durch (Übernahme beim Update)" grep -qF "$k: \${$k:-}" "$QUELLE/deploy/$f"
+  done
+done
 
 # ---------------------------------------------------------------- Deploy-Sperre
 echo "== Deploy-Sperre (update.sh und settings.sh nie gleichzeitig)"

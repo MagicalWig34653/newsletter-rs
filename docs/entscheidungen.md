@@ -1091,3 +1091,26 @@ Lino: „Warum steht da oben die Mail Adresse?“
 - **Entscheidung:** Jede Sitzung endet über `benutzer::sitzungen_loeschen` (alle einer Person außer höchstens einer,
   eine eigene, die zum Cookie, die abgelaufenen). Ein Quelltext-Test lässt kein zweites `DELETE` unter `src/` zu.
 - **Grund:** Zehn Stellen in zwei Dateien mit eigenem SQL.
+
+## 2026-12-16 – `setup.sh` setzt Versandbericht, Prüfadressen und Proxy-Netze nicht mehr (Karte 582D19AF, Abweichung D1)
+
+- **Entscheidung:** `--report-to`, `--test-addresses` und `--trusted-proxies` entfallen in beiden `setup.sh`. Alte Aufrufe
+  brechen nicht ab: Die Option wird mit Hinweis auf die Verwaltung ignoriert, nichts landet in `.env`.
+- **Grund:** Die Werte gelten nach dem ersten Start nur noch in der Verwaltung (Einträge vom 11.12.), `settings.sh`
+  lehnt sie ab. Linos Vorgabe vom 8.12.: was `setup.sh` setzt, muss `settings.sh` ändern können. Löst die dort offene
+  Aufräumfassung „Setup-Optionen entfernen“ für diese drei.
+- **Bestand:** `config-registry.tsv` und die Stacks reichen die drei Variablen unverändert weiter (Übernahme beim
+  Update); eine vorhandene `.env` wird nicht angefasst.
+- **Abgleich als Test:** `scripts/test-deploy-skripte.sh` verlangt für jede Option beider `setup.sh`, dass
+  `settings.sh --list` die Variable führt, oder eine benannte Ausnahme (Lauf-Schalter, `--tag`, erste Person).
+  Ausnahme ohne Abdeckung: `--website-key-file` und `--turnstile-secret-file` (Werte liegen nach der Einrichtung je
+  Newsletter in der Verwaltung; nicht Teil dieser Karte).
+
+## 2026-12-16 – Testhilfen nur mit Feature `testhilfen` (Karte 5FEFC819)
+
+- **Entscheidung:** `testdb`, `testgeraet`, `test_schluessel` und die Freigabe ohne Code (`approve_campaign`) werden
+  nur mit `cfg(test)` oder dem Feature `testhilfen` gebaut. Die Tests schalten es über die eigene dev-dependency ein;
+  Abbild und `cargo build` bleiben ohne. `tests/auslieferung.rs` prüft das. Ungenutztes (`valid_email`,
+  `subscribed_by_email`) ist gelöscht.
+- **Grund:** Das ausgelieferte Programm soll keine Wege enthalten, die nur Tests nutzen. Verschieben nach `tests/`
+  ginge nicht, weil auch die Einheitentests in `src/` die Hilfen brauchen.
