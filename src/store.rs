@@ -603,18 +603,6 @@ impl Store {
         Ok(c)
     }
 
-    /// Kontakt einer angemeldeten Adresse; sonst `NotFound`.
-    pub async fn subscribed_by_email(&self, email: &str) -> Result<Contact, StoreError> {
-        sqlx::query_as::<_, Contact>(select_contact!(
-            "mandant_id = ? AND email_norm = ? AND status = 'subscribed'"
-        ))
-        .bind(self.mandant)
-        .bind(norm_key(email))
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(StoreError::NotFound)
-    }
-
     pub async fn contact_by_email(&self, email: &str) -> Result<Contact, StoreError> {
         sqlx::query_as::<_, Contact>(select_contact!("mandant_id = ? AND email_norm = ?"))
             .bind(self.mandant)
@@ -750,7 +738,7 @@ pub(crate) async fn contact_by_id<'e, E: sqlx::MySqlExecutor<'e>>(
 }
 
 /// Hilfen für Tests mit echter Datenbank: je Test eine frische Datenbank.
-#[doc(hidden)]
+#[cfg(any(test, feature = "testhilfen"))]
 pub mod testdb {
     use super::Store;
 
@@ -1099,10 +1087,6 @@ mod tests {
         .execute(s.pool())
         .await
         .expect("Status cleaned erlaubt");
-        assert!(matches!(
-            s.subscribed_by_email("bereinigt@example.test").await,
-            Err(StoreError::NotFound)
-        ));
         let tok = signup(&s, "bereinigt@example.test", t0()).await;
         let c = s.contact_by_email("bereinigt@example.test").await.unwrap();
         assert_eq!(
