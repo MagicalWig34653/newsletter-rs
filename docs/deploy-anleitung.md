@@ -187,7 +187,7 @@ E-Mail-Adresse und Passwort (siehe README, „Anmeldung: Passwort oder Passkey�
 3. Unter „Konto“ gleich einen zweiten Passkey anlegen (z. B. Handy oder Sicherheitsschlüssel). Der letzte
    Passkey lässt sich nicht entfernen.
 4. Weitere Personen lädt man unter „Personen & Rechte“ ein; die Einladung gilt 48 Stunden. Hat jemand kein
-   Gerät mehr mit Passkey, schickt ein Verwalter mit „Link für neuen Passkey“ einen neuen Link (48 Stunden),
+   Gerät mehr mit Passkey, schickt ein Verwalter mit „Neuen Einrichtungslink schicken“ einen neuen Link (48 Stunden),
    oder die Person fordert ihn auf der Anmeldeseite unter „Kein Passkey zur Hand?“ selbst an (60 Minuten).
 5. Sperrt man sich ganz aus (kein Verwalter hat mehr einen Passkey), legt Schritt 1 mit derselben Adresse
    einen neuen Link an.
