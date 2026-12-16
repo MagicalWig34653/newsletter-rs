@@ -563,6 +563,65 @@ async fn x_gesperrt_und_keine_antwort_verraet_ein_konto() {
     assert_eq!((r.status, &r.v), (401, &b.v));
 }
 
+/// Karte 6187D96D: Eine Sperre nennen Verwaltung und Anmeldeseite des Assistenten mit demselben Satz samt Ende.
+#[tokio::test]
+async fn x_sperre_gleicher_text_in_verwaltung_und_beim_assistenten() {
+    let app = start_anmeldung(&[("NEWSLETTER_MCP_HTTP", "an")]).await;
+    let email = mitarbeiterin(&app).await;
+    let ip = "10.12.0.1";
+    let mut b = browser(&app, ip);
+    for _ in 0..4 {
+        assert_eq!(b.anmelden(&email, NEUES_PASSWORT).await.status, 401);
+    }
+    let r = b.anmelden(&email, NEUES_PASSWORT).await;
+    assert_eq!(r.status, 429, "{}", r.v);
+    // Auf die volle Minute aufgerundet, in deutscher Zeit, wie die Oberfläche der Verwaltung.
+    let bis = chrono::DateTime::parse_from_rfc3339(r.v["gesperrt_bis"].as_str().unwrap()).unwrap();
+    let bis = (bis + chrono::Duration::seconds(59))
+        .with_timezone(&chrono_tz::Europe::Berlin)
+        .format("%H:%M");
+    let text = format!("Zu viele Versuche. Die Anmeldung ist bis {bis} Uhr gesperrt.");
+    assert_eq!(r.v["fehler"], text);
+
+    let redirect = "https://claude.example.test/api/mcp/auth_callback";
+    let client: Value = app
+        .http
+        .post(format!("{}/oauth/register", app.base))
+        .json(&json!({"client_name": "Assistent", "redirect_uris": [redirect]}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let resource = format!("{}/mcp", app.base);
+    let challenge = base64::Engine::encode(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        Sha256::digest(b"dieser-verifier-ist-lang-genug-fuer-pkce-1234567890"),
+    );
+    let r = app
+        .http
+        .post(format!("{}/oauth/authorize", app.base))
+        .header("x-forwarded-for", ip)
+        .form(&[
+            ("response_type", "code"),
+            ("client_id", client["client_id"].as_str().unwrap()),
+            ("redirect_uri", redirect),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+            ("resource", resource.as_str()),
+            ("entscheidung", "zulassen"),
+            ("email", email.as_str()),
+            ("passwort", PASSWORT),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 429);
+    let seite = r.text().await.unwrap();
+    assert!(seite.contains(&text), "{text} fehlt: {seite}");
+}
+
 #[tokio::test]
 async fn x_sperre_je_konto_nach_fuenfzig_versuchen() {
     let app = start_anmeldung(&[]).await;

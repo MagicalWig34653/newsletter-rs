@@ -301,15 +301,41 @@ async fn spa(uri: Uri) -> Response {
 
 // ---------------------------------------------------------------- Tor: Sitzung, CSRF, Recht
 
-fn cookie_token(h: &HeaderMap) -> String {
+/// Die Werte aller Cookies dieses Namens, in der Reihenfolge der Anfrage.
+fn cookie_werte<'a>(h: &'a HeaderMap, name: &'a str) -> impl Iterator<Item = &'a str> {
     h.get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|p| p.trim().split_once('='))
-        .find(|(k, _)| *k == COOKIE)
-        .map(|(_, v)| v.to_string())
+        .filter(move |(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
+/// Ein Cookie der Verwaltung: für Skripte unlesbar, nur bei Anfragen der eigenen Seite, unter https `Secure`.
+/// `alter` in Sekunden; 0 löscht es.
+fn cookie(a: &App, name: &str, wert: &str, pfad: &str, alter: i64) -> Option<HeaderValue> {
+    let secure = if a.o.public_url.starts_with("https://") {
+        "; Secure"
+    } else {
+        ""
+    };
+    HeaderValue::from_str(&format!(
+        "{name}={wert}; Path={pfad}; HttpOnly; SameSite=Strict; Max-Age={alter}{secure}"
+    ))
+    .ok()
+}
+
+/// Setzt das Cookie der Sitzung; mit leerem Token und `alter` 0 löscht es.
+fn sitzungs_cookie(a: &App, token: &str, alter: i64) -> Option<HeaderValue> {
+    cookie(a, COOKIE, token, "/verwaltung", alter)
+}
+
+fn cookie_token(h: &HeaderMap) -> String {
+    cookie_werte(h, COOKIE)
+        .next()
         .unwrap_or_default()
+        .to_string()
 }
 
 fn fehler(status: StatusCode, text: &str) -> Response {
@@ -554,6 +580,31 @@ pub(crate) enum Anmeldefehler {
     Store(StoreError),
 }
 
+impl Anmeldefehler {
+    /// Status und Text nach außen, für die Verwaltung wie für die Anmeldeseite des Assistenten. `falsch` ist der
+    /// Satz zu `Abgelehnt` (er hängt vom Weg ab); ein Datenbankfehler kommt als `Err` zurück.
+    pub(crate) fn antwort(self, falsch: &str) -> Result<(StatusCode, String), StoreError> {
+        let (status, text) = match self {
+            Self::Abgelehnt => (StatusCode::UNAUTHORIZED, falsch),
+            Self::Gesperrt { bis, .. } => {
+                // Auf die volle Minute aufgerundet: Zur genannten Uhrzeit geht es wirklich wieder.
+                let bis = (bis + chrono::Duration::seconds(59))
+                    .with_timezone(&chrono_tz::Europe::Berlin)
+                    .format("%H:%M");
+                return Ok((
+                    StatusCode::TOO_MANY_REQUESTS,
+                    format!("Zu viele Versuche. Die Anmeldung ist bis {bis} Uhr gesperrt."),
+                ));
+            }
+            Self::NurZweiteStufe => (StatusCode::FORBIDDEN, zugang::NUR_ZWEITE_STUFE),
+            Self::KeinCode => (StatusCode::SERVICE_UNAVAILABLE, zugang::KEIN_CODE),
+            Self::ZuVieleCodes => (StatusCode::TOO_MANY_REQUESTS, zugang::ZU_VIELE_CODES),
+            Self::Store(e) => return Err(e),
+        };
+        Ok((status, text.to_string()))
+    }
+}
+
 fn adress_schluessel(ip: &str) -> String {
     format!("adresse:{}", limit_key(ip))
 }
@@ -652,15 +703,22 @@ async fn konto_sperre_melden(a: &App, user_id: u64) {
     }
 }
 
-fn gesperrt(bis: DateTime<Utc>, konto: bool) -> Response {
-    api(
-        StatusCode::TOO_MANY_REQUESTS,
-        json!({
-            "fehler": "Zu viele Versuche. Die Anmeldung ist vorübergehend gesperrt.",
-            "gesperrt_bis": bis.to_rfc3339_opts(SecondsFormat::Secs, true),
-            "konto": konto,
-        }),
-    )
+/// Antwort der Verwaltung auf eine gescheiterte Anmeldung; bei einer Sperre mit ihrem Ende für die Oberfläche.
+fn anmeldefehler(e: Anmeldefehler, falsch: &str) -> Response {
+    let sperre = match e {
+        Anmeldefehler::Gesperrt { bis, konto } => Some((bis, konto)),
+        _ => None,
+    };
+    let (status, text) = match e.antwort(falsch) {
+        Ok(a) => a,
+        Err(e) => return failure("Anmelden", e),
+    };
+    let mut j = json!({"fehler": text});
+    if let Some((bis, konto)) = sperre {
+        j["gesperrt_bis"] = json!(bis.to_rfc3339_opts(SecondsFormat::Secs, true));
+        j["konto"] = json!(konto);
+    }
+    api(status, j)
 }
 
 /// Passkey-Einstellungen oder `503`, wenn die öffentliche Adresse keine RP-ID hergibt.
@@ -735,19 +793,11 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
         Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
         Err(e) => return failure("Sitzung lesen", e),
     };
-    let secure = if a.o.public_url.starts_with("https://") {
-        "; Secure"
-    } else {
-        ""
-    };
     let mut r = ok(sitzung_json(&s));
     // Mit Ablaufzeit statt reinem Sitzungs-Cookie: die Anmeldung übersteht das Schließen des Browsers (auch der
     // PWA auf dem iPhone). Die Höchstdauer der Sitzung gilt unabhängig davon auf dem Server.
     let alter = benutzer::sitzung_hoechstens().num_seconds();
-    let c = format!(
-        "{COOKIE}={token}; Path=/verwaltung; HttpOnly; SameSite=Strict; Max-Age={alter}{secure}"
-    );
-    if let Ok(v) = HeaderValue::from_str(&c) {
+    if let Some(v) = sitzungs_cookie(a, &token, alter) {
         r.headers_mut().insert(header::SET_COOKIE, v);
     }
     r
@@ -764,7 +814,7 @@ async fn passkey_optionen(
         .sperren
         .gesperrt_bis(&adress_schluessel(&ip), (a.o.clock)())
     {
-        return gesperrt(bis, false);
+        return anmeldefehler(Anmeldefehler::Gesperrt { bis, konto: false }, ABGELEHNT);
     }
     match crate::passkey::anmeldung_beginnen(&a.o.store, rp, (a.o.clock)()).await {
         Ok(o) => ok(o),
@@ -797,11 +847,7 @@ async fn anmelden(
     let b: Anmeldung = koerper!(body);
     match passkey_anmelden(&a, rp, &ip, &b.credential).await {
         Ok(uid) => mit_sitzung(&a, uid, &ip, &h).await,
-        Err(Anmeldefehler::Abgelehnt) => fehler(StatusCode::UNAUTHORIZED, ABGELEHNT),
-        Err(Anmeldefehler::Gesperrt { bis, konto }) => gesperrt(bis, konto),
-        Err(Anmeldefehler::Store(e)) => failure("Passkey prüfen", e),
-        // Kommen beim Passkey nicht vor.
-        Err(_) => fehler(StatusCode::UNAUTHORIZED, ABGELEHNT),
+        Err(e) => anmeldefehler(e, ABGELEHNT),
     }
 }
 
@@ -811,12 +857,9 @@ async fn abmelden(State(a): St, h: HeaderMap) -> Response {
         return failure("Abmelden", e);
     }
     let mut r = ok(json!({"ergebnis": "abgemeldet"}));
-    r.headers_mut().insert(
-        header::SET_COOKIE,
-        HeaderValue::from_static(
-            "nl_verwaltung=; Path=/verwaltung; HttpOnly; SameSite=Strict; Max-Age=0",
-        ),
-    );
+    if let Some(v) = sitzungs_cookie(&a, "", 0) {
+        r.headers_mut().insert(header::SET_COOKIE, v);
+    }
     r
 }
 
