@@ -6,6 +6,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Betrieb: `update.sh` und `settings.sh` laufen im Swarm nie gleichzeitig (Sperre `<STACK>_deployment-lock`); ein zweiter
+  Lauf bricht ab und nennt, wer die Sperre hält.
 - Anmelden geht auch mit E-Mail-Adresse und Passwort; der Passkey bleibt gleichwertig. Auf einem neuen Gerät kommt
   dabei ein Code per E-Mail, das Gerät lässt sich 90 Tage merken. Freiwillig: zweite Stufe mit Authenticator-App und
   Wiederherstellungscodes (Pflicht für ein Passwort mit Rechten über alle Kunden). „Passwort vergessen“ per Link,

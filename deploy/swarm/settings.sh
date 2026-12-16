@@ -35,6 +35,8 @@ TSV_HELP="$SETTINGS_DIR/config-help.tsv"
 ENV_FILE=""
 # shellcheck source=deploy/swarm/lib.sh
 source "$SETTINGS_DIR/lib.sh"
+# shellcheck source=deploy/swarm/lock.sh
+source "$SETTINGS_DIR/lock.sh"
 # Wer anderes ausrollt (Compose), setzt SETTINGS_UPDATE_SH auf sein update.sh.
 SETTINGS_UPDATE_SH="${SETTINGS_UPDATE_SH:-$SETTINGS_DIR/update.sh}"
 
@@ -336,7 +338,7 @@ print_check() { # Rückgabe 1 bei Fehlern
 
 # ---------------------------------------------------------------- Schreiben
 declare -a NEW_LINES=() TMPFILES=()
-cleanup() { local f; for f in ${TMPFILES[@]+"${TMPFILES[@]}"}; do rm -f "$f"; done; }
+cleanup() { sperre_geben; local f; for f in ${TMPFILES[@]+"${TMPFILES[@]}"}; do rm -f "$f"; done; }
 
 build_new_lines() {
   local k i last first
@@ -380,10 +382,17 @@ write_env() {
   [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
   [ ! -L "$ENV_FILE" ] || die "Die .env darf kein Symlink sein"
   local ts bak n=1
+  local stack_name; stack_name="$(eff_value STACK || true)"
+  # Nie zugleich mit update.sh: die Sperre gilt nur für das Schreiben, das Ausrollen nimmt update.sh selbst.
+  if ! sperre_nehmen "${stack_name:-newsletter}" "settings.sh"; then
+    if [ -n "${UI_MODE:-}" ]; then ui_msg Gesperrt "$SPERRE_MELDUNG"; else echo "Fehler: $SPERRE_MELDUNG" >&2; fi
+    return 1
+  fi
+  env_load # unter der Sperre neu lesen: update.sh kann den Tag seit dem Start geändert haben
   build_new_lines
   BACKUP_PATH=""
   if [ "${NEW_LINES[*]-}" = "${ENV_LINES[*]-}" ] && [ "${#NEW_LINES[@]}" = "${#ENV_LINES[@]}" ]; then
-    PEND_SET=(); PEND_UNSET=(); return 0
+    PEND_SET=(); PEND_UNSET=(); sperre_geben; return 0
   fi
   ts="$(date +%Y%m%d-%H%M%S)"; bak="$ENV_FILE.bak.$ts"
   while [ -e "$bak" ]; do bak="$ENV_FILE.bak.$ts-$n"; n=$((n + 1)); done
@@ -392,6 +401,7 @@ write_env() {
   write_atomic "$ENV_FILE"
   PEND_SET=(); PEND_UNSET=()
   env_load
+  sperre_geben
 }
 
 redact_line() { # Zeile ohne Geheimnis
@@ -686,7 +696,7 @@ main() {
     echo "Nicht gespeichert. Zusammengehörige Werte in einem Aufruf setzen (mehrere --set)." >&2
     return 3
   fi
-  write_env
+  write_env || return 1
   if [ -n "$BACKUP_PATH" ]; then
     echo "Sicherung:   $BACKUP_PATH"
     echo "Gespeichert: $ENV_FILE (wirksam nach dem Ausrollen: deploy/swarm/update.sh --redeploy)"
