@@ -1099,3 +1099,12 @@ Lino: „Warum steht da oben die Mail Adresse?“
   `settings.sh --list` die Variable führt, oder eine benannte Ausnahme (Lauf-Schalter, `--tag`, erste Person).
   Ausnahme ohne Abdeckung: `--website-key-file` und `--turnstile-secret-file` (Werte liegen nach der Einrichtung je
   Newsletter in der Verwaltung; nicht Teil dieser Karte).
+
+## 2026-12-16 – Testhilfen nur mit Feature `testhilfen` (Karte 5FEFC819)
+
+- **Entscheidung:** `testdb`, `testgeraet`, `test_schluessel` und die Freigabe ohne Code (`approve_campaign`) werden
+  nur mit `cfg(test)` oder dem Feature `testhilfen` gebaut. Die Tests schalten es über die eigene dev-dependency ein;
+  Abbild und `cargo build` bleiben ohne. `tests/auslieferung.rs` prüft das. Ungenutztes (`valid_email`,
+  `subscribed_by_email`) ist gelöscht.
+- **Grund:** Das ausgelieferte Programm soll keine Wege enthalten, die nur Tests nutzen. Verschieben nach `tests/`
+  ginge nicht, weil auch die Einheitentests in `src/` die Hilfen brauchen.

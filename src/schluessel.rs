@@ -124,6 +124,7 @@ fn hex8(b: &[u8]) -> String {
 }
 
 /// Fester Schlüssel für Tests (nie im Betrieb).
+#[cfg(any(test, feature = "testhilfen"))]
 pub fn test_schluessel() -> Schluessel {
     Schluessel::aus_text("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=").expect("Testschlüssel")
 }
