@@ -13,12 +13,13 @@ sperre_nehmen() { # STACK ZWECK; Rückgabe 1 = keine Sperre bekommen (SPERRE_MEL
   [[ "${SETTINGS_MODE:-swarm}" != compose ]] || return 0
   command -v docker >/dev/null 2>&1 || return 0
   local aus
-  if ! aus="$(docker info --format '{{.Swarm.ControlAvailable}}' 2>&1)"; then
+  # Erreichbarkeit über "docker version": "docker info --format" endet bei toter Verbindung bis CLI 28 mit 0
+  if ! aus="$(docker version --format '{{.Server.Version}}' 2>&1)"; then
     SPERRE_MELDUNG="Docker ist nicht erreichbar, ohne Deploy-Sperre wird nichts geändert: $(printf '%s\n' "$aus" | tail -n 1)
 Docker-Dienst starten bzw. als root oder mit Zugriff auf den Docker-Socket (Gruppe docker) ausführen."
     return 1
   fi
-  grep -qx true <<<"$aus" || return 0
+  [ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null)" = true ] || return 0
   SPERRE_NAME="${stack}_deployment-lock"
   halter="$zweck von ${USER:-?}@$(hostname -s 2>/dev/null || echo ?) (PID $$) seit $(date '+%Y-%m-%d %H:%M')"
   if printf 'deployment in progress\n' | docker config create --label "holder=$halter" "$SPERRE_NAME" - >/dev/null 2>&1; then
