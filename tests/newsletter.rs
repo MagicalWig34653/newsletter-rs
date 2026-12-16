@@ -234,19 +234,30 @@ async fn rueckweg_und_erneutes_update_ziehen_nach() {
            (10, 1, 'rueck@example.test', 'subscribed', 'website', 'U1010101010101010101010101010101010101010aa');
          UPDATE contacts SET status = 'unsubscribed', unsubscribed_at = '2026-12-09 10:00:00' WHERE id = 1;
          INSERT INTO mandanten (id, name, kennung) VALUES (3, 'Dritter Kunde', 'dritter');
+         INSERT INTO contacts (id, mandant_id, email, status, source, unsubscribe_token) VALUES
+           (11, 3, 'rueck@example.test', 'subscribed', 'website', 'U1111111111111111111111111111111111111111bb');
          INSERT INTO campaigns (id, mandant_id, subject, body_text, status) VALUES (10, 1, 'Nach Rückweg', 'Text', 'draft');",
     )
     .await;
     st.migrate().await.expect("erneutes Update");
     let p = nl::pruefen(&st).await.unwrap();
     assert!(p.abweichungen.is_empty(), "{:?}", p.abweichungen);
-    let (n, status): (i64, String) = sqlx::query_as(
-        "SELECT COUNT(*), MAX(a.status) FROM abos a WHERE a.contact_id IN (1, 10) AND a.status IN ('unsubscribed', 'subscribed')",
+    // Jeder Kontakt hat sein Abo beim Newsletter seines eigenen Kunden, auch dieselbe Adresse bei zwei Kunden.
+    let abos: Vec<(u64, u64, String)> = sqlx::query_as(
+        "SELECT a.contact_id, n.mandant_id, a.status FROM abos a JOIN newsletters n ON n.id = a.newsletter_id \
+         WHERE a.contact_id IN (1, 10, 11) ORDER BY a.contact_id",
     )
-    .fetch_one(&pool)
+    .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!((n, status.as_str()), (2, "unsubscribed"));
+    assert_eq!(
+        abos,
+        [
+            (1, 1, "unsubscribed".to_string()),
+            (10, 1, "subscribed".to_string()),
+            (11, 3, "subscribed".to_string()),
+        ]
+    );
     let kunde3: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM newsletters WHERE mandant_id = 3 AND name = 'Newsletter 1'",
     )

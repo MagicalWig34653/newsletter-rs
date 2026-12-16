@@ -395,9 +395,20 @@ async fn daten_der_kunden_sind_getrennt() {
     let chef = e.chef().await;
     let m2 = e.kunde(&chef, "Beispielverein").await;
     let zwei = chef.bei(m2);
-    e.mailserver(&zwei, "verein@example.test", "Beispielverein")
+    let ms_verein = e
+        .mailserver(&zwei, "verein@example.test", "Beispielverein")
         .await;
 
+    // Kunde 1 hat zusätzlich einen eigenen Kontakt, den der Verein nie sehen darf.
+    let nur_praxis = e
+        .post(
+            Some(&chef),
+            "/verwaltung/api/empfaenger",
+            json!({"email": "nur-praxis@example.test"}),
+        )
+        .await
+        .ok()["id"]
+        .clone();
     // Dieselbe Adresse bei beiden Kunden.
     let gleich = json!({"email": "doppelt@example.test"});
     let k1 = e
@@ -414,6 +425,26 @@ async fn daten_der_kunden_sind_getrennt() {
     let l = e.get(Some(&zwei), "/verwaltung/api/empfaenger").await.ok();
     assert_eq!(l["gesamt"], 1);
     assert_eq!(l["empfaenger"][0]["id"], k2);
+    // Empfänger des anderen Kunden weder lesen noch ändern: Adresse bleibt, wie sie war.
+    assert_eq!(
+        e.post(
+            Some(&zwei),
+            &format!("/verwaltung/api/empfaenger/{nur_praxis}/adresse"),
+            json!({"email": "uebernommen@example.test"})
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    let p = e
+        .get(
+            Some(&chef),
+            &format!("/verwaltung/api/empfaenger/{nur_praxis}"),
+        )
+        .await
+        .ok();
+    assert!(p.to_string().contains("nur-praxis@example.test"), "{p}");
+    assert!(!p.to_string().contains("uebernommen@example.test"), "{p}");
     assert_eq!(
         e.get(Some(&zwei), &format!("/verwaltung/api/empfaenger/{k1}"))
             .await
@@ -438,6 +469,21 @@ async fn daten_der_kunden_sind_getrennt() {
         )
         .await;
     assert_eq!(csv.body.lines().count(), 2, "{}", csv.body);
+    assert!(csv.body.contains("doppelt@example.test"), "{}", csv.body);
+    assert!(
+        !csv.body.contains("nur-praxis@example.test"),
+        "{}",
+        csv.body
+    );
+    let csv1 = e
+        .get(Some(&chef), "/verwaltung/api/empfaenger.csv?kunde=1")
+        .await;
+    assert_eq!(csv1.body.lines().count(), 3, "{}", csv1.body);
+    assert!(
+        csv1.body.contains("nur-praxis@example.test"),
+        "{}",
+        csv1.body
+    );
 
     // Newsletter des einen Kunden gibt es beim anderen nicht.
     let v1 = e
@@ -476,6 +522,49 @@ async fn daten_der_kunden_sind_getrennt() {
     );
     let u = e.get(Some(&zwei), "/verwaltung/api/uebersicht").await.ok();
     assert_eq!(u["unbestaetigt"], 1);
+
+    // Mailserver-Wahl über die Kundengrenze: ein eigener Versand darf keinen Server des anderen Kunden bekommen.
+    let v2 = e
+        .post(
+            Some(&zwei),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Nur Verein", "text": "Hallo"}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let r = e
+        .post(
+            Some(&zwei),
+            &format!("/verwaltung/api/versaende/{v2}/mailserver"),
+            json!({"mailserver": 1}),
+        )
+        .await;
+    assert!(
+        !r.status.is_success(),
+        "fremder Mailserver gewählt: {}",
+        r.body
+    );
+    let gewaehlt: Option<u64> =
+        sqlx::query_scalar("SELECT mailserver_id FROM campaigns WHERE id = ?")
+            .bind(v2)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+    assert_ne!(
+        gewaehlt,
+        Some(1),
+        "Versand des Vereins hängt am Server des anderen Kunden"
+    );
+    let r = e
+        .post(
+            Some(&zwei),
+            &format!("/verwaltung/api/versaende/{v2}/mailserver"),
+            json!({"mailserver": ms_verein}),
+        )
+        .await;
+    assert!(r.status.is_success(), "eigener Mailserver: {}", r.body);
 
     // Mailserver: weder sehen noch ändern, löschen, testen.
     let l = e.get(Some(&zwei), "/verwaltung/api/mailserver").await.ok();
@@ -532,6 +621,52 @@ async fn daten_der_kunden_sind_getrennt() {
         .status,
         StatusCode::NOT_FOUND
     );
+    assert_eq!(
+        e.post(
+            Some(&zwei),
+            &format!("/verwaltung/api/gruppen/{gid}/newsletter"),
+            json!({"alle": false, "ids": [1]})
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    // Konten des anderen Kunden: sperren, entsperren, Link und Gruppen führen ins Leere, nichts ändert sich.
+    let konto = e
+        .post(
+            Some(&chef),
+            "/verwaltung/api/benutzer",
+            json!({"email": "praxiskonto@example.test", "name": "Praxiskonto", "gruppen": ["Verwaltung"]}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    for (pfad, body) in [
+        ("sperren", json!({})),
+        ("entsperren", json!({})),
+        ("link", json!({})),
+        ("gruppen", json!({"gruppen": []})),
+    ] {
+        let r = e
+            .post(
+                Some(&zwei),
+                &format!("/verwaltung/api/benutzer/{konto}/{pfad}"),
+                body,
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{pfad}: {}", r.body);
+    }
+    let l = e.get(Some(&chef), "/verwaltung/api/benutzer").await.ok();
+    let zeile = l["benutzer"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == konto)
+        .expect("Konto beim ersten Kunden")
+        .clone();
+    assert_eq!(zeile["gruppen"], json!(["Verwaltung"]), "{zeile}");
+    assert_eq!(zeile["gesperrt"], false, "{zeile}");
     let p = e.get(Some(&zwei), "/verwaltung/api/protokoll").await.ok();
     assert!(!p.to_string().contains("Nur Praxis"), "{p}");
 
@@ -548,7 +683,7 @@ async fn daten_der_kunden_sind_getrennt() {
     let l = e.get(Some(&zwei), "/verwaltung/api/empfaenger").await.ok();
     assert_eq!(l["gesamt"], 2, "{l}");
     let l = e.get(Some(&chef), "/verwaltung/api/empfaenger").await.ok();
-    assert_eq!(l["gesamt"], 1, "{l}");
+    assert_eq!(l["gesamt"], 2, "{l}");
 }
 
 #[tokio::test]
@@ -568,6 +703,24 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
         .bind(format!("{wer}@example.test"))
         .bind(format!("tok-{wer}"))
         .execute(e.st.pool())
+        .await
+        .unwrap();
+    }
+    // Beide Kunden haben eine eigene Rückmeldungsadresse; der Bericht geht nur an die des Versandkunden.
+    for (kunde, adresse) in [
+        (1u64, "rueckmeldung@example.test"),
+        (m2, "verein-bericht@example.test"),
+    ] {
+        newsletter::mandanten::angaben_setzen(
+            &e.st.fuer(kunde),
+            &newsletter::mandanten::Angaben {
+                rueckmeldung_an: Some(adresse.into()),
+                ..Default::default()
+            },
+            &test_schluessel(),
+            None,
+            Utc::now(),
+        )
         .await
         .unwrap();
     }
@@ -622,7 +775,12 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
             .all(|(_, m)| m.to != "praxis-leser@example.test"),
         "Empfänger des anderen Kunden angeschrieben"
     );
-    // Die Rückmeldung aus der Server-Konfiguration gehört dem ersten Kunden, nicht diesem.
+    // Die Rückmeldung gehört dem Kunden des Versands (positiv), die des ersten Kunden bleibt still.
+    assert!(
+        alle.iter()
+            .any(|(_, m)| m.to == "verein-bericht@example.test"),
+        "keine Rückmeldung an den Kunden des Versands"
+    );
     assert!(
         alle.iter()
             .all(|(_, m)| m.to != "rueckmeldung@example.test"),
@@ -956,6 +1114,86 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     let (von, _) = e.mail_an("web@example.test").await;
     assert_eq!(von, "verein@example.test");
 
+    // Falsche Signatur (fremder Schlüssel, geänderter Inhalt, veraltete Zeit): abgelehnt, nirgends ein Kontakt.
+    let fremd = "w".repeat(40);
+    let neu = json!({"email": "falsch@example.test", "einwilligung": true,
+                     "leser_ip": "198.51.100.5", "turnstile": "antwort"})
+    .to_string();
+    let jetzt = Utc::now().timestamp();
+    let signiert = |key: &str, zeit: i64, signiert_body: &str| {
+        Request::builder()
+            .method("POST")
+            .uri("/api/website/anmelden")
+            .header("content-type", "application/json")
+            .header("x-newsletter-zeit", jetzt.to_string())
+            .header(
+                "x-newsletter-signatur",
+                newsletter::website::signatur(key, zeit, signiert_body.as_bytes()),
+            )
+    };
+    let geaendert = neu.replace("falsch@", "anders@");
+    for (name, b) in [
+        ("fremder Schlüssel", signiert(&fremd, jetzt, &neu)),
+        (
+            "geänderter Inhalt",
+            signiert(&schluessel, jetzt, &geaendert),
+        ),
+        ("andere Zeit", signiert(&schluessel, jetzt - 3600, &neu)),
+    ] {
+        let r = e.send(b, neu.clone()).await;
+        assert!(
+            r.status.is_client_error(),
+            "{name}: {} {}",
+            r.status,
+            r.body
+        );
+    }
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM contacts WHERE email LIKE '%falsch@%' OR email LIKE '%anders@%'",
+    )
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(n, 0, "Anmeldung mit falscher Signatur angelegt");
+
+    // Dieselbe Adresse beim ersten Kunden: der Abmeldelink des Vereins trifft nur den Kontakt des Vereins.
+    e.post(
+        None,
+        "/api/anmelden",
+        json!({"email": "mitglied@example.test", "einwilligung": true}),
+    )
+    .await
+    .ok();
+    let zeilen: Vec<(u64, String, String)> = sqlx::query_as(
+        "SELECT mandant_id, status, unsubscribe_token FROM contacts WHERE email = 'mitglied@example.test' ORDER BY mandant_id",
+    )
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(zeilen.len(), 2, "{zeilen:?}");
+    assert_eq!((zeilen[0].0, zeilen[1].0), (1, m2));
+    let r = e
+        .send(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/k/beispielverein/abmelden?token={}", zeilen[1].2)),
+            String::new(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let danach: Vec<(u64, String)> = sqlx::query_as(
+        "SELECT mandant_id, status FROM contacts WHERE email = 'mitglied@example.test' ORDER BY mandant_id",
+    )
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(danach[1].1, "unsubscribed", "{danach:?}");
+    assert_eq!(
+        danach[0].1, zeilen[0].1,
+        "Kontakt des ersten Kunden verändert: {danach:?}"
+    );
+    assert_ne!(danach[0].1, "unsubscribed");
+
     // Nur wer den Kunden verwalten darf, ändert seine Seite.
     let (uid, _) = benutzer::anlegen(
         &e.st,
@@ -1115,6 +1353,53 @@ async fn assistent_arbeitet_je_kunde() {
     )
     .await;
     assert!(f && !t.contains("Vom Verein"), "{t}");
+
+    // Der Versand des Vereins ist für den ersten Kunden unerreichbar: auch mit gültiger ID und gültigem Code.
+    let verein_id: u64 =
+        sqlx::query_scalar("SELECT id FROM campaigns WHERE subject = 'Vom Verein'")
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+    let aufrufe = [
+        ("bericht", json!({"id": verein_id})),
+        ("test_mail_senden", json!({"id": verein_id})),
+        (
+            "freigeben",
+            json!({"id": verein_id, "freigabe_code": "000000"}),
+        ),
+        ("anhalten", json!({"id": verein_id})),
+        ("fortsetzen", json!({"id": verein_id})),
+        (
+            "entwurf_speichern",
+            json!({"id": verein_id, "betreff": "Übernommen", "text": "x"}),
+        ),
+    ];
+    for (wer, kunde) in [(uid, None), (chef.id, Some("Standard"))] {
+        for (name, args) in &aufrufe {
+            let mut a = args.clone();
+            if let Some(k) = kunde {
+                a["kunde"] = json!(k);
+            }
+            let (f, t) = werkzeug(&s, Some(wer), name, a).await;
+            assert!(f && t.contains("gibt es nicht"), "{wer} {name}: {t}");
+        }
+    }
+    let (betreff, status): (String, String) =
+        sqlx::query_as("SELECT subject, status FROM campaigns WHERE id = ?")
+            .bind(verein_id)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!((betreff.as_str(), status.as_str()), ("Vom Verein", "draft"));
+    // Positiv: dieselben Aufrufe beim richtigen Kunden finden den Versand.
+    let (f, t) = werkzeug(
+        &s,
+        Some(chef.id),
+        "bericht",
+        json!({"kunde": "Beispielverein", "id": verein_id}),
+    )
+    .await;
+    assert!(!f, "{t}");
 }
 
 #[tokio::test]
@@ -1254,6 +1539,39 @@ async fn schalter_der_installation_nur_fuer_superadmin_mit_bestaetigung_und_prot
         .ok();
     assert_eq!(i["foto_quellen"], "https://chat.example.test");
     assert_eq!(i["proxys"], "203.0.113.7");
+    // Auch ein angemeldeter Verwalter mit allen Rechten, der nicht alle Kunden verwaltet, kommt nicht heran.
+    let (uid, _) = benutzer::anlegen(
+        &e.st,
+        "verwalter@example.test",
+        "Verwalter",
+        &["Verwaltung"],
+        None,
+        benutzer::link_ttl(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let v = e.sitzung(uid).await;
+    assert_eq!(
+        e.get(Some(&v), "/verwaltung/api/sitzung").await.ok()["superadmin"],
+        false
+    );
+    let r = e.get(Some(&v), "/verwaltung/api/installation").await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = e
+        .post(
+            Some(&v),
+            "/verwaltung/api/installation",
+            json!({"foto_quellen": "https://fremd.example.test", "proxys": "203.0.113.99", "bestaetigt": true}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let i = e
+        .get(Some(&chef), "/verwaltung/api/installation")
+        .await
+        .ok();
+    assert_eq!(i["foto_quellen"], "https://chat.example.test", "{i}");
+    assert_eq!(i["proxys"], "203.0.113.7", "{i}");
     let protokoll: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM audit_log WHERE action = 'installation.einstellungen'",
     )

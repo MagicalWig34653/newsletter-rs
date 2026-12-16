@@ -1027,3 +1027,11 @@ Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `tem
   Anfrage jetzt zusätzlich nacheinander.
 - **Frist ab Ende statt ab Klick:** Eine laufende Aktion bleibt gesperrt, die drei Sekunden zählen ab ihrem Ende.
   Grund: Dauerte sie länger (langsamer Mailserver, im E2E-Lauf 3,4 s Datenbank), ging die Test-Mail zweimal raus.
+
+## 2026-12-16 – Kundentrennung: Tests mit Gegenprobe statt leerer Prüfungen (Karte 123A58D4)
+
+- **Entscheidung:** Jede Prüfung „kommt beim anderen Kunden nicht an“ steht neben einem Positivfall mit
+  bestätigtem Kontakt bzw. Rückmeldungsadresse des anderen Kunden (E2E `z_zwei_kunden…`, `mandanten.rs`). Zu jedem
+  neuen Fall wurde die Trennung im Code kurz entfernt und der Test rot gesehen; nur Tests geändert.
+- **Grund:** Der E2E-Test bestätigte `patient` nie, die Rückmeldungsadresse des ersten Kunden war nie gesetzt: beide
+  Prüfungen wären auch bei kaputter Trennung grün geblieben.
