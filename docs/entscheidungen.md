@@ -1178,6 +1178,17 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
 - **Grund:** Die Anmeldeseite sammelt Adressen; das Impressum muss von jeder Seite erreichbar sein. Je Kunde, weil
   Verantwortlicher der Kunde ist, nicht der einzelne Newsletter. Die Mail-Fußzeile bleibt unverändert.
 
+## 2026-12-16 – Anmeldefehler und Cookies an einer Stelle (Karte 6187D96D)
+
+- **Entscheidung:** `Anmeldefehler::antwort` in `src/verwaltung.rs` ist die einzige Zuordnung zu Status und Text,
+  für die Verwaltung und die Anmeldeseite des Assistenten. Eine Sperre heißt dort „… bis HH:MM Uhr gesperrt.“
+  (deutsche Zeit, auf die volle Minute aufgerundet), auch beim Passkey des Assistenten, der bisher nur „hat nicht
+  geklappt“ sagte. Die Oberfläche der Verwaltung baut ihre ausführlichere Meldung (Konto oder Anschluss) weiter
+  selbst aus `gesperrt_bis` und `konto`.
+- **Entscheidung:** Cookies liest nur `cookie_werte`, gesetzt und gelöscht wird nur über `cookie`; das Löschen der
+  Sitzung trägt damit unter https ebenfalls `Secure`.
+- **Grund:** Text und Cookie-Merkmale standen doppelt und liefen auseinander.
+
 ## 2026-12-16 – Ein Sicherungsweg und Betriebsskripte wie die Vorlage (Karte 1EC18CA9)
 
 - **Entscheidung:** Sichern und Zurückspielen gibt es nur in `scripts/backup-db.sh` und `restore-db.sh` (Zugang in
