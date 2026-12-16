@@ -76,7 +76,7 @@ echo "== Branch deploy: jedes Skript startet aus dem ausgelieferten Dateisatz"
 D="$WORK/deploy-branch"; projekt "$D"
 for s in "$QUELLE"/deploy/swarm/*.sh "$QUELLE"/deploy/compose/*.sh; do
   s="${s#"$QUELLE"/}"
-  [ "$s" != deploy/swarm/lib.sh ] && [ "$s" != deploy/swarm/lock.sh ] || continue # nur eingebunden
+  case "$s" in deploy/swarm/lib.sh | deploy/swarm/lock.sh) continue ;; esac # nur eingebunden
   pruefe "$s --help" bash -c 'out="$(timeout 60 "$1" "$2" --help 2>&1)" || { echo "$out"; exit 1; }' _ "$B" "$D/$s"
 done
 
