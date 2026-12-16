@@ -63,6 +63,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Der Assistent (MCP) nimmt bei allen Werkzeugen den Parameter `newsletter` (Kennung, Name oder Nummer) und lehnt fremde
   Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
 
+### Behoben
+- Ein Absendername mit E-Mail-Adresse oder `<` `>` lässt sich nicht mehr speichern. Das gilt auch beim ersten Start aus
+  `NEWSLETTER_SENDER_NAME`: Er bricht dann mit einer Erklärung ab, dort gehört nur der Name hin. Vorhandene Einträge
+  bleiben unverändert; „Mailserver“ und Übersicht weisen darauf hin.
+- Oben in der Seitenleiste steht der Name des Kunden statt des Absendernamens.
+- Seite „Mailserver“: Eine lange Absenderzeile macht sie am Handy nicht mehr breiter als den Bildschirm, und eine
+  Ablehnung beim Speichern ist im Dialog ohne Scrollen zu sehen.
+
 ### Wichtig beim Update
 - Mailserver im eigenen Netz (z. B. ein Relay im selben Docker-Netz, auch ein beim ersten Start aus `SMTP_*`
   übernommener) gehen nach diesem Update nur noch, wenn der Betreiber auf der Seite „Server“ den Schalter „Mailserver
