@@ -1197,8 +1197,10 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
   `newsletter migrate` gleicht nur diese Kunden ab. Grund: keine zweite Fassung der Anmeldung, der Rückweg bleibt bis zum
   zweiten Newsletter möglich, und eine Abmeldung bei einem von mehreren Newslettern übersteht jedes Update.
 - **Namen und Texte:** Bei nur einem Newsletter bleiben Mails, Seiten und Texte wie bisher (Texte des Kunden; „Newsletter 1“
-  taucht nirgends auf). Ab zwei nennen Mails und Seiten den Newsletter; seine eigenen Texte und sein Absender gelten,
+  taucht nirgends auf), bis auf das Wort für den Abmeldeweg (nächster Punkt). Ab zwei nennen Mails und Seiten den Newsletter; seine eigenen Texte und sein Absender gelten,
   leere Felder kommen vom Kunden.
+- **Ein Wort für den Abmeldeweg:** überall „abmelden“ (Mail-Fuß, Betreff, Seite, Knopf, Ergebnis), nicht daneben
+  „abbestellen“; so steht es in Konzept und Entwurf 15. Gilt auch bei nur einem Newsletter.
 - **Einwilligung:** In der Auswahl ist der Haken je Newsletter die Einwilligung, nichts ist vorab angekreuzt (außer dem
   Newsletter, dessen Seite `/anmelden/<kennung>` man öffnet). Grenze für Bestätigungs-Mails je Person und Newsletter.
 - **Ohne Angabe** (ältere Aufrufer, Website ohne `newsletter`): der einzige öffentliche, sonst der Standard.

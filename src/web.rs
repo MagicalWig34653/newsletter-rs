@@ -1234,7 +1234,7 @@ async fn one_click(State(a): St, Query(q): Query<TokenParam>) -> Response {
         Err(StoreError::NotFound | StoreError::Expired) => page(
             StatusCode::NOT_FOUND,
             "Dieser Link ist nicht mehr gültig",
-            "Wir können diesen Link zum Abbestellen leider nicht zuordnen.",
+            "Wir können diesen Abmelde-Link leider nicht zuordnen.",
             "",
         ),
         Err(e @ (StoreError::Db(_) | StoreError::State(_))) => {

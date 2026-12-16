@@ -8,8 +8,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ### Neu
 - Mehrere Newsletter, Stufe C (öffentliche Wege): Gibt es mehrere öffentliche Newsletter, zeigt `/anmelden` eine
   Auswahl; `/anmelden/<kennung>` ist die Seite eines Newsletters. Jeder gewählte Newsletter wird einzeln bestätigt und
-  einzeln abbestellt, danach auf Wunsch alle. Der Website-Weg (auch PHP, `newsletter:`) nimmt den Newsletter entgegen;
+  einzeln abgemeldet, danach auf Wunsch alle. Der Website-Weg (auch PHP, `newsletter:`) nimmt den Newsletter entgegen;
   ohne Angabe bleibt alles wie bisher. Anlegen lässt sich ein zweiter Newsletter noch nicht (Stufe D).
+- Der Abmeldeweg heißt überall „abmelden“ (Mail-Fuß, Betreff „Vom Newsletter abmelden“, Abmeldeseite), nicht mehr
+  teils „abbestellen“.
 - Verwaltung: Je Kunde lassen sich unter „Einstellungen“ ein Link zur Datenschutzerklärung und einer zum Impressum
   eintragen (`https://…`). Sie stehen dann unten auf der Anmeldeseite und den Seiten zum Bestätigen und Abmelden;
   ohne Eintrag erscheint dort nichts. Neue Datenbank-Migration `0026`; vor dem Update wie gewohnt sichern.

@@ -8,7 +8,7 @@ direkt im Mail-Programm.
 
 - **Mehrere Newsletter je Kunde:** Sind mehrere öffentlich, zeigt `/anmelden` eine Auswahl mit Haken je Newsletter;
   `/anmelden/<kennung>` ist die Seite eines Newsletters (nicht öffentliche: `404`). Jeder gewählte Newsletter wird mit
-  einer eigenen Mail bestätigt, hat seinen eigenen Abmelde-Link und lässt sich einzeln abbestellen; die Abmeldeseite
+  einer eigenen Mail bestätigt, hat seinen eigenen Abmelde-Link und lässt sich einzeln abmelden; die Abmeldeseite
   bietet danach „Auch von allen anderen Newslettern abmelden“. Mit nur einem Newsletter sieht alles aus wie unten
   beschrieben. Ein zweiter Newsletter lässt sich noch nicht in der Verwaltung anlegen (Stufe D).
 - **Anmeldung** unter `/anmelden`: E-Mail-Adresse, Pflicht-Häkchen zur Einwilligung, verstecktes Feld gegen
@@ -29,7 +29,7 @@ direkt im Mail-Programm.
   Programm selbst, ohne JavaScript. `newsletter::links::unsubscribe` liefert Link und Kopfzeilen für jede
   künftige Mail.
 - **Neuer Abmelde-Link**: Ist ein Abmelde-Link ungültig oder wird `/abmelden` ohne Link aufgerufen, kann man
-  seine E-Mail-Adresse eingeben und bekommt einen neuen Link per Mail („Newsletter abbestellen“, mit
+  seine E-Mail-Adresse eingeben und bekommt einen neuen Link per Mail („Vom Newsletter abmelden“, mit
   `List-Unsubscribe`). Mail nur an angemeldete Adressen; die Antwort ist für jede gültige Adresse gleich, damit
   niemand erfährt, ob eine Adresse bekannt ist. Verstecktes Feld gegen Spam-Programme, höchstens 5 Anfragen je
   IP und Minute (IPv6 je /64); je Empfänger dieselbe Grenze wie bei der Bestätigungs-Mail.

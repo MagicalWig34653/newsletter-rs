@@ -419,7 +419,7 @@ async fn e_neuer_abmeldelink_per_mail() {
         r.json::<Value>().await.unwrap(),
         json!({"ergebnis": "gesendet"})
     );
-    let id = app.mail_id(&email, "Newsletter abbestellen").await;
+    let id = app.mail_id(&email, "Vom Newsletter abmelden").await;
     let h = app.mail_headers(&id).await;
     assert_eq!(h["List-Unsubscribe-Post"][0], "List-Unsubscribe=One-Click");
     let l = link(&app.mail_text(&id).await, "/abmelden");

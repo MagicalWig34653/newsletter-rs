@@ -51,7 +51,7 @@ pub trait Mailer: Send + Sync {
 pub fn abmelde_text(liste: Option<&str>) -> String {
     match liste {
         Some(name) => format!("Von „{name}“ abmelden"),
-        None => "Newsletter abbestellen".into(),
+        None => "Vom Newsletter abmelden".into(),
     }
 }
 
@@ -104,16 +104,16 @@ pub fn welcome_mail(
     } else {
         format!(" mit {topic}")
     };
-    let (subject, was, diesen) = match liste {
+    let (subject, was, abmeldesatz) = match liste {
         Some(name) => (
             format!("Willkommen: {name}"),
             format!("den Newsletter „{name}“"),
-            "diesen",
+            "Sie können sich von diesem Newsletter jederzeit hier abmelden:",
         ),
         None => (
             format!("Willkommen beim Newsletter von {sender_name}"),
             "unseren Newsletter".to_string(),
-            "den",
+            "Sie können sich jederzeit hier vom Newsletter abmelden:",
         ),
     };
     Mail {
@@ -122,7 +122,7 @@ pub fn welcome_mail(
         body: format!(
             "Guten Tag,\n\n\
              Ihre Anmeldung ist bestätigt. Ab jetzt erhalten Sie {was}{topic}.\n\n\
-             Sie können {diesen} Newsletter jederzeit hier abbestellen:\n\
+             {abmeldesatz}\n\
              {link}\n\n\
              Freundliche Grüße\n\
              Ihr Team von {sender_name}\n"
@@ -146,8 +146,8 @@ pub fn unsubscribe_link_mail(
     );
     let text = if abos.is_empty() {
         format!(
-            "Sie haben einen neuen Link zum Abbestellen unseres Newsletters angefordert.\n\n\
-             Hier können Sie den Newsletter abbestellen:\n\
+            "Sie haben einen neuen Abmelde-Link für unseren Newsletter angefordert.\n\n\
+             Hier können Sie sich abmelden:\n\
              {link}\n\n\
              Wenn Sie den Newsletter weiter erhalten möchten, müssen Sie nichts tun."
         )
@@ -161,14 +161,14 @@ pub fn unsubscribe_link_mail(
             })
             .collect();
         format!(
-            "Sie haben neue Links zum Abbestellen angefordert.\n\n{}\n\n\
+            "Sie haben neue Abmelde-Links angefordert.\n\n{}\n\n\
              Wenn Sie die Newsletter weiter erhalten möchten, müssen Sie nichts tun.",
             links.join("\n\n")
         )
     };
     Mail {
         to: contact.email.clone(),
-        subject: "Newsletter abbestellen".into(),
+        subject: "Vom Newsletter abmelden".into(),
         body: format!("Guten Tag,\n\n{text}\n\nFreundliche Grüße\nIhr Team von {sender_name}\n"),
         headers,
         html: None,
@@ -474,6 +474,34 @@ mod tests {
             assert!(m.body.contains(s), "{s:?} fehlt in\n{}", m.body);
         }
         assert!(m.headers.is_empty());
+    }
+
+    /// Der Weg heißt überall gleich („abmelden“): Mail-Fuß, Betreff, Abmeldeseite, Knopf und Ergebnis.
+    #[test]
+    fn der_abmeldeweg_nutzt_nur_ein_wort() {
+        let abos = [("Rezepte".to_string(), "def".to_string())];
+        let mut texte = vec![
+            (
+                "App.svelte",
+                include_str!("../frontend/src/App.svelte").to_string(),
+            ),
+            ("web.rs", include_str!("web.rs").to_string()),
+            ("Abmelde-Link im Fuß", abmelde_text(None)),
+        ];
+        for (liste, abos) in [(None, &[][..]), (Some("Rezepte"), &abos[..])] {
+            let url = "https://n.example.test";
+            let w = welcome_mail("Beispielpraxis", liste, "", &kontakt(), url);
+            let l = unsubscribe_link_mail("Beispielpraxis", &kontakt(), url, abos);
+            texte.push(("Willkommen", w.body));
+            texte.push(("Abmeldelink-Mail", format!("{}\n{}", l.subject, l.body)));
+        }
+        for (wo, text) in texte {
+            let zeilen: Vec<&str> = text
+                .lines()
+                .filter(|z| z.to_lowercase().contains("bbestell"))
+                .collect();
+            assert!(zeilen.is_empty(), "{wo}: {zeilen:#?}");
+        }
     }
 
     #[test]

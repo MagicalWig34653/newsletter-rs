@@ -811,7 +811,7 @@ async fn abmeldelink_fuer_angemeldete_adresse() {
     assert_eq!(sent.len(), vorher + 1);
     let m = sent.last().unwrap();
     assert_eq!(m.to, "vergessen@example.test");
-    assert_eq!(m.subject, "Newsletter abbestellen");
+    assert_eq!(m.subject, "Vom Newsletter abmelden");
     let (link, headers) =
         newsletter::links::unsubscribe(PUBLIC, c.unsubscribe_token.as_deref().unwrap());
     assert!(m.body.contains(&link), "{}", m.body);

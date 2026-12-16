@@ -111,7 +111,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await anmeldenUndBestaetigen(p, email);
   const l = link(await mail(email, 'Willkommen'), '/abmelden');
   await p.goto(l);
-  await h1(p).filter({ hasText: 'Newsletter abbestellen' }).waitFor();
+  await h1(p).filter({ hasText: 'Vom Newsletter abmelden' }).waitFor();
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Sie sind abgemeldet' }).waitFor();
   console.log('ok (c) Abmeldung im Browser');
@@ -136,10 +136,10 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   const email = addr('e');
   await anmeldenUndBestaetigen(p, email);
   await p.goto(`${BASE}/abmelden`);
-  await p.getByText('dann schicken wir Ihnen einen Link zum Abbestellen').waitFor();
+  await p.getByText('dann schicken wir Ihnen einen Abmelde-Link').waitFor();
   await p.goto(`${BASE}/abmelden?token=gibtsnicht`);
   await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
-  await p.getByText('dann schicken wir Ihnen einen neuen Link zum Abbestellen').waitFor();
+  await p.getByText('dann schicken wir Ihnen einen neuen Abmelde-Link').waitFor();
   await p.fill('#email', 'keine-adresse');
   await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
@@ -148,8 +148,8 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.fill('#email', email);
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
-  await p.goto(link(await mail(email, 'Newsletter abbestellen'), '/abmelden'));
-  await h1(p).filter({ hasText: 'Newsletter abbestellen' }).waitFor();
+  await p.goto(link(await mail(email, 'Vom Newsletter abmelden'), '/abmelden'));
+  await h1(p).filter({ hasText: 'Vom Newsletter abmelden' }).waitFor();
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Sie sind abgemeldet' }).waitFor();
   console.log('ok (e) neuer Abmelde-Link im Browser');
@@ -182,7 +182,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.getByText('Von Ihrem Internetanschluss kamen gerade sehr viele Anfragen.').waitFor();
   assert.equal(await p.getByText('Anmeldungen').count(), 0, 'Anmeldetext auf der Abmeldeseite');
   await p.getByRole('link', { name: 'Zurück zum Formular' }).click();
-  await p.getByText('dann schicken wir Ihnen einen Link zum Abbestellen').waitFor();
+  await p.getByText('dann schicken wir Ihnen einen Abmelde-Link').waitFor();
   console.log('ok (g) Drosselung beim neuen Abmelde-Link');
 }
 
@@ -230,7 +230,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
   await ungetrennt(p, 'Link ungültig');
   await p.goto(`${BASE}/abmelden`);
-  await h1(p).filter({ hasText: 'Newsletter abbestellen' }).waitFor();
+  await h1(p).filter({ hasText: 'Vom Newsletter abmelden' }).waitFor();
   await ungetrennt(p, 'Abmelde-Link anfordern');
   await p.fill('#email', addr('h2'));
   await p.click('button[type=submit]');
@@ -300,7 +300,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
 
   await p.goto(abmelden);
   await p.getByText('„Rezepte & Tipps“').waitFor();
-  await p.getByRole('button', { name: 'Newsletter abbestellen' }).click();
+  await p.getByRole('button', { name: 'Abmelden', exact: true }).click();
   await h1(p).filter({ hasText: 'Sie sind abgemeldet' }).waitFor();
   await p.getByText('Sie erhalten noch:').waitFor();
   await p.getByRole('listitem').filter({ hasText: 'Praxis-Neuigkeiten' }).waitFor();

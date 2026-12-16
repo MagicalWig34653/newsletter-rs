@@ -2096,7 +2096,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
         seite.body.replace("<base target=\"_blank\">", ""),
         soll.html.clone().unwrap()
     );
-    assert!(seite.body.contains("Newsletter abbestellen"));
+    assert!(seite.body.contains("Vom Newsletter abmelden"));
     assert!(!seite.body.contains("GEHEIMER-TOKEN"));
     assert!(!v.to_string().contains("GEHEIMER-TOKEN"));
 
@@ -2136,7 +2136,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     assert!(r["text"].as_str().unwrap().starts_with("Neuer Text"));
     let seite = e.get(Some(&w), r["url"].as_str().unwrap()).await;
     assert!(seite.body.contains("Neu im Entwurf"), "{}", seite.body);
-    assert!(seite.body.contains("Newsletter abbestellen"));
+    assert!(seite.body.contains("Vom Newsletter abmelden"));
     assert_eq!(e.st.campaign(id).await.unwrap().subject, "Sommerfest");
 
     // Neuer Entwurf ohne ID, nur Text: keine HTML-Fassung, kein Dokument.

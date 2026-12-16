@@ -37,9 +37,9 @@
     danke: 'Bitte prüfen Sie Ihr Postfach',
     bestaetigen: 'Anmeldung bestätigen',
     bestaetigt: 'Sie sind angemeldet',
-    abmelden: 'Newsletter abbestellen',
+    abmelden: 'Vom Newsletter abmelden',
     abgemeldet: 'Sie sind abgemeldet',
-    abmeldelink: 'Newsletter abbestellen',
+    abmeldelink: 'Vom Newsletter abmelden',
     'abmeldelink-danke': 'Bitte prüfen Sie Ihr Postfach',
     'link-ungueltig': 'Dieser Link ist nicht mehr gültig',
     geschlossen: 'Zurzeit keine Anmeldung',
@@ -64,7 +64,7 @@
   let weitereZeigen = $state(!seite);
   // Name des Newsletters, um den es bei Bestätigung und Abmeldung geht (leer, wenn es nur einen gibt).
   let newsletter = $state('');
-  // Nach der Abmeldung: was die Person noch erhält, und ob sie gerade alles abbestellt hat.
+  // Nach der Abmeldung: was die Person noch erhält, und ob sie gerade alles abgemeldet hat.
   let weitere = $state<string[]>([]);
   let alleAbgemeldet = $state(false);
 
@@ -283,7 +283,7 @@
 
 {#snippet linkFormular(neu: boolean)}
   <p class={absatz}>
-    Geben Sie Ihre <span class="whitespace-nowrap">E-Mail-Adresse</span> ein, dann schicken wir Ihnen einen {neu ? 'neuen ' : ''}Link zum Abbestellen.
+    Geben Sie Ihre <span class="whitespace-nowrap">E-Mail-Adresse</span> ein, dann schicken wir Ihnen einen {neu ? 'neuen ' : ''}Abmelde-Link.
   </p>
   {@render fehlerHinweis()}
   <form method="post" class="mt-7" onsubmit={linkAnfordern}>
@@ -292,7 +292,7 @@
       <label for="website">Dieses Feld bitte leer lassen</label>
       <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
     </div>
-    <Button type="submit" class={`${knopf} mt-7`} disabled={sendet}>Link zum Abbestellen senden</Button>
+    <Button type="submit" class={`${knopf} mt-7`} disabled={sendet}>Abmelde-Link senden</Button>
   </form>
 {/snippet}
 
@@ -377,7 +377,7 @@
       {#if mehrere}
         <p class="mt-5 text-[0.975rem] text-muted-foreground">
           Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit dem Klick auf den Link darin sind Sie
-          angemeldet. Abbestellen können Sie jeden Newsletter jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>.
+          angemeldet. Von jedem Newsletter können Sie sich jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span> abmelden.
         </p>
       {/if}
     {:else if ansicht === 'danke' && mehrere}
@@ -412,14 +412,14 @@
         Vielen Dank! Ab jetzt erhalten Sie {newsletter ? `den Newsletter „${newsletter}“` : 'unseren Newsletter'}{texte.thema ? ' mit ' : ''}{@render ungetrennt(texte.thema)}. Zur Begrüßung
         haben wir Ihnen eine kurze <span class="whitespace-nowrap">E-Mail</span> geschickt.
       </p>
-      <p class={leise}>Abbestellen können Sie den Newsletter jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>.</p>
+      <p class={leise}>Abmelden können Sie sich jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>.</p>
     {:else if ansicht === 'abmelden'}
       <p class={absatz}>
         Möchten Sie {newsletter ? `den Newsletter „${newsletter}“` : newsletterVon} nicht mehr erhalten? Dann klicken Sie bitte auf den Knopf.
       </p>
       <!-- Ohne JavaScript schickt der Knopf das Formular direkt an den Abmelde-Link (wird im Programm verarbeitet). -->
       <form method="post" action={`${basis}/abmelden?token=${encodeURIComponent(token)}`} class="mt-7" onsubmit={abmelden}>
-        <Button type="submit" class={knopf} disabled={sendet}>Newsletter abbestellen</Button>
+        <Button type="submit" class={knopf} disabled={sendet}>Abmelden</Button>
       </form>
     {:else if ansicht === 'abgemeldet'}
       {#if alleAbgemeldet}
@@ -450,13 +450,13 @@
       {@render linkFormular(false)}
     {:else if ansicht === 'abmeldelink-danke'}
       <p class={absatz}>
-        Wenn diese Adresse für unseren Newsletter angemeldet ist, haben wir Ihnen eine <span class="whitespace-nowrap">E-Mail</span> mit einem Link zum
-        Abbestellen geschickt. Bitte klicken Sie auf den Link darin.
+        Wenn diese Adresse für unseren Newsletter angemeldet ist, haben wir Ihnen eine <span class="whitespace-nowrap">E-Mail</span> mit einem
+        Abmelde-Link geschickt. Bitte klicken Sie auf den Link darin.
       </p>
       <p class={leise}>Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach.</p>
     {:else if ansicht === 'link-ungueltig'}
       {#if art === 'abmelden'}
-        <p class={absatz}>Wir können diesen Link zum Abbestellen leider nicht zuordnen.</p>
+        <p class={absatz}>Wir können diesen Abmelde-Link leider nicht zuordnen.</p>
         {@render linkFormular(true)}
       {:else}
         <p class={absatz}>
