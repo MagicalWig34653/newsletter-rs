@@ -333,11 +333,14 @@ async fn ohne_sitzung_401_und_sitzung_laeuft_ab() {
             .unwrap();
         (id, Wer { token, csrf })
     };
+    let r = e
+        .post(Some(&w), "/verwaltung/api/abmelden", json!({}))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    // Gelöscht wird mit denselben Merkmalen wie gesetzt.
     assert_eq!(
-        e.post(Some(&w), "/verwaltung/api/abmelden", json!({}))
-            .await
-            .status,
-        StatusCode::OK
+        r.headers["set-cookie"],
+        "nl_verwaltung=; Path=/verwaltung; HttpOnly; SameSite=Strict; Max-Age=0"
     );
     assert_eq!(
         e.get(Some(&w), "/verwaltung/api/sitzung").await.status,

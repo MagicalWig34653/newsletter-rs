@@ -1168,6 +1168,27 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
   Testhilfen, `gruppe_rechte_setzen` ist gelöscht (`gruppe_setzen`).
 - **Grund:** Jedes neue Feld in `Options` hieß fünf Stellen ändern.
 
+## 2026-12-16 – Links zu Datenschutz und Impressum je Kunde (Karte 92CD8770)
+
+- **Entscheidung:** Zwei optionale Adressen je Kunde (`mandanten.datenschutz_url`, `impressum_url`, Migration
+  `0026`), gepflegt unter „Einstellungen“ bei der Anmeldeseite, ausgeliefert über `/api/einstellungen`. Nur ganze
+  Adressen mit `https://` oder `http://`. Die Links stehen unter jeder öffentlichen Seite des Kunden (Anmeldung,
+  Bestätigung, Abmeldung, Fehlerseiten) und öffnen in einem neuen Tab. Ohne Eintrag steht dort nichts, auch beim
+  ersten Kunden gibt es keine Vorgabe aus der Umgebung.
+- **Grund:** Die Anmeldeseite sammelt Adressen; das Impressum muss von jeder Seite erreichbar sein. Je Kunde, weil
+  Verantwortlicher der Kunde ist, nicht der einzelne Newsletter. Die Mail-Fußzeile bleibt unverändert.
+
+## 2026-12-16 – Anmeldefehler und Cookies an einer Stelle (Karte 6187D96D)
+
+- **Entscheidung:** `Anmeldefehler::antwort` in `src/verwaltung.rs` ist die einzige Zuordnung zu Status und Text,
+  für die Verwaltung und die Anmeldeseite des Assistenten. Eine Sperre heißt dort „… bis HH:MM Uhr gesperrt.“
+  (deutsche Zeit, auf die volle Minute aufgerundet), auch beim Passkey des Assistenten, der bisher nur „hat nicht
+  geklappt“ sagte. Die Oberfläche der Verwaltung baut ihre ausführlichere Meldung (Konto oder Anschluss) weiter
+  selbst aus `gesperrt_bis` und `konto`.
+- **Entscheidung:** Cookies liest nur `cookie_werte`, gesetzt und gelöscht wird nur über `cookie`; das Löschen der
+  Sitzung trägt damit unter https ebenfalls `Secure`.
+- **Grund:** Text und Cookie-Merkmale standen doppelt und liefen auseinander.
+
 ## 2026-12-16 – Mehrere Newsletter, Stufe C: öffentliche Wege je Newsletter (Karte CD5DB3F6)
 
 - **Quelle:** Anmeldung, Bestätigung und Abmeldung arbeiten auf `abos` (`src/abos.rs`); `contacts` spiegelt die Person
@@ -1185,4 +1206,4 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
 - **Noch nicht (Stufe D):** Farbe und Logo je Newsletter, Website-Schlüssel und Turnstile je Newsletter, eigener
   Mailserver je Newsletter. Der Import schreibt bei mehreren Newslettern noch keine Abos; das muss Stufe D vor dem
   Anlegen eines zweiten Newsletters ergänzen.
-- **Zum Tag-Entwurf (Karte BD23868F):** Es gab keinen; die öffentlichen Wege schreiben Abos, das bleibt auch mit Tags.
+- **Tags (Karte BD23868F):** Die Zuordnung Person ↔ Newsletter ist in `src/abos.rs` gekapselt; ein Tag-Modell setzt darauf auf.

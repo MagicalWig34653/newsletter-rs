@@ -81,6 +81,8 @@
 
   let ansicht = $state<Ansicht>('laden');
   let absender = $state('');
+  // Links zu Datenschutz und Impressum, nur die beim Kunden eingetragenen.
+  let rechtliches = $state<{ name: string; adresse: string }[]>([]);
   let art = $state<'bestaetigen' | 'abmelden'>('bestaetigen');
   let email = $state('');
   let einwilligung = $state(false);
@@ -128,6 +130,10 @@
         if (typeof v === 'string' && (v || k === 'thema')) texte[k] = v;
       }
       if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
+      rechtliches = [
+        { name: 'Datenschutz', adresse: r.daten.datenschutz_url },
+        { name: 'Impressum', adresse: r.daten.impressum_url },
+      ].filter((l): l is { name: string; adresse: string } => typeof l.adresse === 'string' && l.adresse !== '');
       return r;
     });
     if (pfad === '/anmelden' || seite) {
@@ -481,6 +487,15 @@
         an.
       </p>
       <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
+    {/if}
+
+    {#if ansicht !== 'laden' && rechtliches.length}
+      <nav aria-label="Rechtliches" class="mt-8 flex flex-wrap gap-x-6 gap-y-1 border-t border-border pt-3 text-[0.975rem]">
+        {#each rechtliches as l (l.name)}
+          <!-- Neuer Tab: die eingetragene Adresse im Formular bleibt stehen. -->
+          <a class={`${link} inline-block py-1`} href={l.adresse} target="_blank" rel="noopener">{l.name}</a>
+        {/each}
+      </nav>
     {/if}
   </Card>
 </main>

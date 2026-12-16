@@ -88,7 +88,7 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | POST | `/abmelden?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
 | GET | `/thema.css` | Farben aus der Konfiguration |
 | GET | `/k/{kennung}/anmelden`, `…/bestaetigen`, `…/abmelden`, `…/thema.css` | dasselbe für weitere Kunden |
-| GET | `/api/einstellungen` | Absendername, Akzentfarbe, Texte der Anmeldeseite und die öffentlichen Newsletter |
+| GET | `/api/einstellungen` | Absendername, Akzentfarbe, Texte der Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
 | POST | `/api/anmelden` | Anmeldung (JSON) |
 | GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
 | GET/POST | `/api/abmelden` | Link prüfen / abmelden |

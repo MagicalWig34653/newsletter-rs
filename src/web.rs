@@ -581,6 +581,8 @@ async fn settings(State(a): St, Query(q): Query<KundeParam>) -> Response {
         "einleitung": texte.intro,
         "knopf": texte.button,
         "thema": texte.topic,
+        "datenschutz_url": m.datenschutz_url,
+        "impressum_url": m.impressum_url,
     });
     // Bei nur einem Newsletter bleibt die Antwort wie vor der Trennung (sein Name ist ein interner Vorgabename);
     // die leere Liste heißt „zurzeit keine Anmeldung“.

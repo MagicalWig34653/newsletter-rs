@@ -627,6 +627,142 @@ async fn rechte_entzogen_oder_gesperrt_wirkt_sofort() {
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
 }
 
+/// Unter https trägt das Cookie der Sitzung beim Setzen wie beim Löschen dieselben Merkmale, samt `Secure`.
+#[tokio::test]
+async fn sitzungs_cookie_unter_https_wird_wie_gesetzt_geloescht() {
+    let e = env().await;
+    e.benutzer("p@example.test", ALLE).await;
+    let o = e
+        .send(
+            "POST",
+            "/verwaltung/api/passkey/optionen",
+            &[("content-type", "application/json"), ("origin", PUBLIC)],
+            "{}",
+        )
+        .await;
+    let pk = e
+        .geraete
+        .lock()
+        .unwrap()
+        .get_mut("p@example.test")
+        .unwrap()
+        .holen(&o.json());
+    let r = e
+        .send(
+            "POST",
+            "/verwaltung/api/anmelden",
+            &[("content-type", "application/json"), ("origin", PUBLIC)],
+            &json!({"credential": pk}).to_string(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let gesetzt = r.header("set-cookie");
+    let cookie = gesetzt.split(';').next().unwrap().to_string();
+    let csrf = r.json()["csrf"].as_str().unwrap().to_string();
+    let r = e
+        .send(
+            "POST",
+            "/verwaltung/api/abmelden",
+            &[
+                ("content-type", "application/json"),
+                ("origin", PUBLIC),
+                ("cookie", &cookie),
+                ("x-csrf-token", &csrf),
+            ],
+            "{}",
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let merkmale = "Path=/verwaltung; HttpOnly; SameSite=Strict; Max-Age";
+    assert!(
+        gesetzt.ends_with(&format!("{merkmale}=86400; Secure")),
+        "{gesetzt}"
+    );
+    assert_eq!(
+        r.header("set-cookie"),
+        format!("nl_verwaltung=; {merkmale}=0; Secure")
+    );
+}
+
+/// Beide Anmeldewege nennen eine Sperre mit demselben Satz samt Ende (deutsche Zeit, auf die volle Minute
+/// aufgerundet), bei Passwort und Passkey, für die Adresse wie für das Konto.
+#[tokio::test]
+async fn sperre_nennt_auf_beiden_wegen_denselben_text_mit_ende() {
+    let e = env().await;
+    e.benutzer("p@example.test", ALLE).await;
+    let client = e.register().await;
+    let vor = |d: Duration| *e.now.lock().unwrap() += d;
+    let assistent = async |felder: &[(&str, &str)]| {
+        let ch = challenge(VERIFIER);
+        let mut f = vec![
+            ("response_type", "code"),
+            ("client_id", client.as_str()),
+            ("redirect_uri", REDIRECT),
+            ("code_challenge", ch.as_str()),
+            ("code_challenge_method", "S256"),
+            ("resource", RESOURCE),
+            ("entscheidung", "zulassen"),
+        ];
+        f.extend_from_slice(felder);
+        e.post_form("/oauth/authorize", &f).await
+    };
+    let verwaltung = async |pfad: &str, body: Value| {
+        e.send(
+            "POST",
+            pfad,
+            &[("content-type", "application/json"), ("origin", PUBLIC)],
+            &body.to_string(),
+        )
+        .await
+    };
+    let falsch = [
+        ("email", "p@example.test"),
+        ("passwort", "falsch-aber-lang"),
+    ];
+    let beide_nennen = async |text: &str| {
+        let pk = e.passkey("p@example.test").await;
+        for felder in [&falsch[..], &[("passkey", pk.as_str())]] {
+            let r = assistent(felder).await;
+            assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+            assert!(r.body.contains(text), "{text} fehlt: {}", r.body);
+        }
+        let r = verwaltung(
+            "/verwaltung/api/anmelden/passwort",
+            json!({"email": "p@example.test", "passwort": "falsch-aber-lang"}),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+        assert_eq!(r.json()["fehler"], text);
+        assert!(r.json()["gesperrt_bis"].is_string(), "{}", r.body);
+    };
+
+    // Adresse: 5 Fehlversuche, 15 Minuten.
+    vor(Duration::seconds(30));
+    for _ in 0..5 {
+        assistent(&falsch).await;
+    }
+    beide_nennen("Zu viele Versuche. Die Anmeldung ist bis 11:16 Uhr gesperrt.").await;
+
+    // Konto: 50 Fehlversuche in 24 Stunden, 60 Minuten; dabei unter der Schwelle der Adresse bleiben.
+    for i in 0..45 {
+        if i % 4 == 0 {
+            vor(Duration::minutes(16));
+        }
+        assistent(&falsch).await;
+    }
+    vor(Duration::minutes(16));
+    let r = verwaltung(
+        "/verwaltung/api/anmelden/passwort",
+        json!({"email": "p@example.test", "passwort": "falsch-aber-lang"}),
+    )
+    .await;
+    assert_eq!(r.json()["konto"], true, "{}", r.body);
+    let text = r.json()["fehler"].as_str().unwrap().to_string();
+    assert!(text.contains(" Uhr gesperrt."), "{text}");
+    let r = assistent(&falsch).await;
+    assert!(r.body.contains(&text), "{text} fehlt: {}", r.body);
+}
+
 #[tokio::test]
 async fn anmeldeseite_und_falscher_passkey() {
     let e = env().await;

@@ -10,14 +10,25 @@
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
-  type Eigene = Record<'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'rueckmeldung_an' | 'pruefadressen', string | null>;
+  type Eigene = Record<
+    'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'rueckmeldung_an' | 'pruefadressen',
+    string | null
+  >;
   type Daten = {
     absender: string;
     einwilligung_version: string;
     texte: { ueberschrift: string; einleitung: string; knopf: string; thema: string };
     versuche: number;
     rueckmeldung_an: number;
-    kunde: { name: string; anmeldeseite: string; akzentfarbe: string; website: boolean; turnstile: boolean };
+    kunde: {
+      name: string;
+      anmeldeseite: string;
+      akzentfarbe: string;
+      datenschutz_url: string | null;
+      impressum_url: string | null;
+      website: boolean;
+      turnstile: boolean;
+    };
     /** Nur mit dem Recht, sie zu ändern. */
     eigene?: Eigene;
   };
@@ -30,19 +41,33 @@
     texte: { ueberschrift: '', einleitung: '', knopf: '', thema: '' },
     versuche: 4,
     rueckmeldung_an: 0,
-    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', website: false, turnstile: false },
+    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false, turnstile: false },
   };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
   let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let laeuft = $state(false);
-  let f = $state<Record<keyof Eigene, string>>({ akzentfarbe: '', ueberschrift: '', einleitung: '', knopf: '', thema: '', rueckmeldung_an: '', pruefadressen: '' });
+  let f = $state<Record<keyof Eigene, string>>({
+    akzentfarbe: '',
+    ueberschrift: '',
+    einleitung: '',
+    knopf: '',
+    thema: '',
+    datenschutz_url: '',
+    impressum_url: '',
+    rueckmeldung_an: '',
+    pruefadressen: '',
+  });
   let websiteSchluessel = $state('');
   let turnstile = $state('');
 
   // Das Auswahlfeld kennt nur #rrggbb; sonst zeigt es die geltende Farbe.
   const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
-  const farbfehler = $derived(meldung?.art === 'fehler' && meldung.text.startsWith('Akzentfarbe') ? meldung.text : null);
+  // Der Server nennt das Feld am Anfang der Meldung; so steht sie auch dort.
+  const feldfehler = (name: string) => (meldung?.art === 'fehler' && meldung.text.startsWith(name) ? meldung.text : null);
+  const farbfehler = $derived(feldfehler('Akzentfarbe'));
+  const datenschutzfehler = $derived(feldfehler('Datenschutz'));
+  const impressumfehler = $derived(feldfehler('Impressum'));
 
   async function laden() {
     fehler = null;
@@ -109,7 +134,7 @@
 
 <div class="mb-4">
   <Meldung art="info">
-    Absender, Postfach und Versandgrenzen stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a href={href('/mailserver')}>zu den Mailservern</a>{:else} unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}.
+    Absender, Postfach und Versandgrenzen stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a href={href('/mailserver')}>zu den Mailservern</a>{:else}{' '}unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}.
   </Meldung>
 </div>
 
@@ -131,6 +156,8 @@
           <dt class="text-muted-foreground">Einleitung</dt><dd class="m-0 whitespace-pre-wrap">{oderStrich(d.texte.einleitung)}</dd>
           <dt class="text-muted-foreground">Knopf</dt><dd class="m-0">{oderStrich(d.texte.knopf)}</dd>
           <dt class="text-muted-foreground">Thema</dt><dd class="m-0">{oderStrich(d.texte.thema)}</dd>
+          <dt class="text-muted-foreground">Datenschutzerklärung</dt><dd class="m-0 [overflow-wrap:anywhere]">{oderStrich(d.kunde.datenschutz_url ?? '')}</dd>
+          <dt class="text-muted-foreground">Impressum</dt><dd class="m-0 [overflow-wrap:anywhere]">{oderStrich(d.kunde.impressum_url ?? '')}</dd>
         </dl>
       </section>
     {:else}
@@ -160,6 +187,12 @@
               <Input id="thema" autocomplete="off" placeholder={d.texte.thema} bind:value={f.thema} />
             </Feld>
           </div>
+          <Feld id="datenschutz" titel="Link zur Datenschutzerklärung" hinweis="Link unten auf der Anmeldeseite und den Seiten zum Bestätigen und Abmelden. Leer: kein Link." fehler={datenschutzfehler}>
+            <Input id="datenschutz" type="url" autocomplete="off" placeholder="https://" bind:value={f.datenschutz_url} aria-invalid={datenschutzfehler ? 'true' : undefined} />
+          </Feld>
+          <Feld id="impressum" titel="Link zum Impressum" hinweis="Steht an derselben Stelle. Leer: kein Link." fehler={impressumfehler}>
+            <Input id="impressum" type="url" autocomplete="off" placeholder="https://" bind:value={f.impressum_url} aria-invalid={impressumfehler ? 'true' : undefined} />
+          </Feld>
         </section>
 
         <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="adressen">

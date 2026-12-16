@@ -29,13 +29,8 @@ pub(crate) enum Schritt {
 
 /// Die Geräte-Kennungen aus dem Cookie.
 pub(crate) fn geraete_tokens(h: &HeaderMap) -> Vec<String> {
-    h.get_all(header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(';'))
-        .filter_map(|p| p.trim().split_once('='))
-        .filter(|(k, _)| *k == GERAET_COOKIE)
-        .flat_map(|(_, v)| v.split('.'))
+    cookie_werte(h, GERAET_COOKIE)
+        .flat_map(|v| v.split('.'))
         .filter(|t| !t.is_empty())
         .take(GERAETE_IM_COOKIE)
         .map(String::from)
@@ -45,18 +40,14 @@ pub(crate) fn geraete_tokens(h: &HeaderMap) -> Vec<String> {
 fn geraet_cookie(a: &App, neu: &str, alt: &[String]) -> Option<HeaderValue> {
     let mut t = vec![neu.to_string()];
     t.extend(alt.iter().take(GERAETE_IM_COOKIE - 1).cloned());
-    let secure = if a.o.public_url.starts_with("https://") {
-        "; Secure"
-    } else {
-        ""
-    };
     // Path=/: auch die Anmeldung des Assistenten (/oauth) erkennt das Gerät.
-    HeaderValue::from_str(&format!(
-        "{GERAET_COOKIE}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}",
-        t.join("."),
-        anmeldung::GERAET_TAGE * 24 * 3600
-    ))
-    .ok()
+    cookie(
+        a,
+        GERAET_COOKIE,
+        &t.join("."),
+        "/",
+        anmeldung::GERAET_TAGE * 24 * 3600,
+    )
 }
 
 /// Sperre für Passwörter: je eingegebener Adresse, ob es dazu ein Konto gibt oder nicht. Getrennt von der
@@ -290,17 +281,6 @@ fn code_mail(sender: &str, to: &str, code: &str) -> crate::mailer::Mail {
     }
 }
 
-fn anmeldefehler(e: Anmeldefehler) -> Response {
-    match e {
-        Anmeldefehler::Abgelehnt => fehler(StatusCode::UNAUTHORIZED, FALSCH),
-        Anmeldefehler::Gesperrt { bis, konto } => gesperrt(bis, konto),
-        Anmeldefehler::NurZweiteStufe => fehler(StatusCode::FORBIDDEN, NUR_ZWEITE_STUFE),
-        Anmeldefehler::KeinCode => fehler(StatusCode::SERVICE_UNAVAILABLE, KEIN_CODE),
-        Anmeldefehler::ZuVieleCodes => fehler(StatusCode::TOO_MANY_REQUESTS, ZU_VIELE_CODES),
-        Anmeldefehler::Store(e) => failure("Anmelden", e),
-    }
-}
-
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Passwortanmeldung {
@@ -320,7 +300,7 @@ pub(super) async fn anmelden_passwort(
         Ok(Schritt::Fertig(uid)) => mit_sitzung(&a, uid, &ip, &h).await,
         Ok(Schritt::Code(v)) => ok(json!({"schritt": "code", "vorgang": v})),
         Ok(Schritt::ZweiteStufe(v)) => ok(json!({"schritt": "zweitfaktor", "vorgang": v})),
-        Err(e) => anmeldefehler(e),
+        Err(e) => anmeldefehler(e, FALSCH),
     }
 }
 
@@ -342,8 +322,7 @@ pub(super) async fn anmelden_code(
     let b: Codeeingabe = koerper!(body);
     let (uid, app) = match code_anmelden(&a, &ip, &b.vorgang, &b.code).await {
         Ok(x) => x,
-        Err(Anmeldefehler::Abgelehnt) => return fehler(StatusCode::UNAUTHORIZED, CODE_FALSCH),
-        Err(e) => return anmeldefehler(e),
+        Err(e) => return anmeldefehler(e, CODE_FALSCH),
     };
     let cookie = match geraet_nach_anmeldung(&a, &h, uid, app, b.merken).await {
         Ok(c) => c,
@@ -424,13 +403,13 @@ pub(super) async fn zweite_stufe_fuer_link(
     }
     let adresse = adress_schluessel(ip);
     let konto = format!("konto:{uid}");
-    let _versuch = gesperrt_pruefen(a, &adresse, &konto).map_err(anmeldefehler)?;
+    let _versuch = gesperrt_pruefen(a, &adresse, &konto).map_err(|e| anmeldefehler(e, FALSCH))?;
     match anmeldung::zweite_stufe_pruefen(&a.o.store, &a.o.schluessel, uid, code, (a.o.clock)())
         .await
     {
         Ok(true) => Ok(()),
         Ok(false) => match fehlschlag(a, &adresse, Some(&konto), Some(uid)).await {
-            Anmeldefehler::Gesperrt { bis, konto } => Err(gesperrt(bis, konto)),
+            e @ Anmeldefehler::Gesperrt { .. } => Err(anmeldefehler(e, FALSCH)),
             _ => Err(am_codefeld("Der Code stimmt nicht.")),
         },
         Err(e) => Err(failure("Code prüfen", e)),
@@ -702,13 +681,13 @@ pub(super) async fn bestaetigen_mit_passwort(
     let uid = s.benutzer.id;
     let adresse = adress_schluessel(ip);
     let konto = format!("konto:{uid}");
-    let _versuch = gesperrt_pruefen(a, &adresse, &konto).map_err(anmeldefehler)?;
+    let _versuch = gesperrt_pruefen(a, &adresse, &konto).map_err(|e| anmeldefehler(e, FALSCH))?;
     let z = zugang_oder_antwort(a, uid).await?;
     if z.superadmin && !z.zweistufig {
         return Err(fehler(StatusCode::UNPROCESSABLE_ENTITY, NUR_ZWEITE_STUFE));
     }
     let falsch = |e: Anmeldefehler| match e {
-        Anmeldefehler::Gesperrt { bis, konto } => gesperrt(bis, konto),
+        e @ Anmeldefehler::Gesperrt { .. } => anmeldefehler(e, FALSCH),
         _ => fehler(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Die Bestätigung hat nicht geklappt. Bitte Passwort und Code prüfen.",

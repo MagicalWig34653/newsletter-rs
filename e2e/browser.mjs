@@ -64,6 +64,8 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   assert.equal(await p.getByTestId('marke').innerText(), 'Beispielpraxis');
   assert.equal(await p.getByTestId('einleitung').innerText(), t.einleitung);
   assert.equal(await p.locator('form b').count(), 0, 'HTML aus der Konfiguration');
+  // Ohne Eintrag unter „Einstellungen“ keine (leeren) Links zu Datenschutz und Impressum.
+  assert.equal(await p.locator('main a').count(), 0, 'Link ohne Eintrag');
   assert.equal((await p.locator('button[type=submit]').innerText()).trim(), t.knopf);
   await p.fill('#email', email);
   await p.click('#einwilligung');
