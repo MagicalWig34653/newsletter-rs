@@ -18,7 +18,13 @@
   const teil = $derived(teilpfad());
   const aktiv = $derived(teil === '/konto' ? null : bereichZu(teil));
   const eintraege = $derived(BEREICHE.filter((b) => sichtbar(b, (r) => app.darf(r))));
-  const name = $derived(app.sitzung?.absender ?? '');
+  // Kopf der Seitenleiste: der aktive Kunde. Der erste heißt ab Werk „Standard“; allein und nicht umbenannt ist das
+  // kein Name, dann steht dort nur „Newsletter“.
+  const name = $derived.by(() => {
+    const s = app.sitzung;
+    if (!s || (s.mandanten.length < 2 && s.mandant.name === 'Standard')) return 'Newsletter';
+    return s.mandant.name;
+  });
   // Nur wer mehrere Kunden hat, kann sie verwechseln.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
 

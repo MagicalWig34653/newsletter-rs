@@ -1035,3 +1035,16 @@ Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `tem
   neuen Fall wurde die Trennung im Code kurz entfernt und der Test rot gesehen; nur Tests geändert.
 - **Grund:** Der E2E-Test bestätigte `patient` nie, die Rückmeldungsadresse des ersten Kunden war nie gesetzt: beide
   Prüfungen wären auch bei kaputter Trennung grün geblieben.
+
+## 2026-12-16 – Absendername ohne Adresse, Seitenleiste nennt den Kunden (Karte 046F640A)
+
+Lino: „Warum steht da oben die Mail Adresse?“
+
+- **Eine Prüfung** (`mailserver.rs`) für Speichern, einmalige Übernahme und Hinweise: `<`, `>` oder eine
+  E-Mail-Adresse (Wort der Form `a@b.de`) im Absendernamen wird abgelehnt. „Praxis @ Muster“ bleibt erlaubt.
+  Grund: Postfächer zeigen sonst „Name <Adresse>“ vor der Adresse, das wirkt wie eine Fälschung.
+- **Bestand wird nicht geändert,** nur benannt (Karte in „Mailserver“, Warnung auf der Übersicht).
+- **Übernahme mit so einem Namen:** Das Programm startet beim ersten Mal nicht und nennt die Variable, wie bei anderen
+  ungültigen Werten. Bestehende Installationen (Übernahme erledigt) sind davon nicht betroffen.
+- **Kopf der Seitenleiste:** Name des aktiven Kunden. Der erste heißt ab Werk „Standard“; ist er der einzige und nicht
+  umbenannt, steht nur „Newsletter“. `absender` in der Sitzungs-Antwort ist damit entfallen.

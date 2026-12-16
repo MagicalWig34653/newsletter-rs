@@ -4026,17 +4026,160 @@ async fn ms_zum_standard_machen() {
     assert_eq!(s, 200);
 }
 
-/// Ohne Mailserver steht im Seitenkopf trotzdem ein Name (sonst wäre das Logo leer): „Newsletter“.
+/// Der Seitenkopf nennt den Kunden (Karte 046F640A), nicht den Absender: die Sitzung liefert nur den Kunden,
+/// auch ohne Mailserver.
 #[tokio::test]
 async fn ms_ohne_mailserver_hat_der_kopf_einen_namen() {
     let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
     let w = app.verwalter(&["Verwaltung"]).await;
     let (s, j) = app.v_get(&w, "sitzung").await;
     assert_eq!(s, 200, "{j}");
-    assert_eq!(j["absender"], "Newsletter", "{j}");
+    assert_eq!(j["mandant"]["name"], "Standard", "{j}");
+    assert!(j.get("absender").is_none(), "{j}");
     let (s, l) = app.v_get(&w, "mailserver").await;
     assert_eq!(s, 200);
     assert_eq!(l["mailserver"], json!([]));
+}
+
+/// Ein Absendername mit E-Mail-Adresse oder spitzen Klammern wirkt in Postfächern wie eine Fälschung
+/// (Karte 046F640A): Anlegen und Ändern lehnen ihn ab und sagen, was ins Feld gehört.
+#[tokio::test]
+async fn ms_absendername_mit_adresse_wird_abgelehnt() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let id = l["mailserver"][0]["id"].as_u64().unwrap();
+    for name in [
+        "Name <a@example.test>",
+        "a@example.test",
+        "Praxis (info@example.test)",
+        "Praxis <",
+        "> Praxis",
+    ] {
+        let mut e = app.ms_eingabe("Zweiter", "zwei@example.test", false);
+        e["absender_name"] = json!(name);
+        for pfad in ["mailserver".to_string(), format!("mailserver/{id}")] {
+            e["standard"] = json!(pfad != "mailserver");
+            let (s, j) = app.v_post(&w, &pfad, e.clone()).await;
+            assert_eq!(s, 422, "{pfad} {name:?}: {j}");
+            let text = j["fehler"].as_str().unwrap_or_default();
+            assert!(text.contains("Praxis Muster"), "{pfad} {name:?}: {j}");
+        }
+    }
+    let (_, nachher) = app.v_get(&w, "mailserver").await;
+    assert_eq!(nachher, l, "abgelehnte Eingaben ändern nichts");
+    // Ein „@“ ohne Adresse ist ein Name.
+    let mut e = app.ms_eingabe("Zweiter", "zwei@example.test", false);
+    e["absender_name"] = json!("Praxis @ Muster");
+    let (s, j) = app.v_post(&w, "mailserver", e).await;
+    assert_eq!(s, 200, "{j}");
+}
+
+/// Bestehende Einträge mit Adresse im Absendernamen: Hinweis in „Mailserver“ und auf der Übersicht, geändert
+/// wird nichts, auch nicht beim nächsten Start.
+#[tokio::test]
+async fn ms_bestehender_absendername_mit_adresse_bekommt_hinweis() {
+    let db = testdb::fresh_url().await;
+    let app = start_with(Some(db.clone()), None, &[]).await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let hinweise = |u: &Value| {
+        u["warnungen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|x| x["art"] == "absendername")
+            .map(|x| x["text"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(l["mailserver"][0]["absender_hinweis"], Value::Null, "{l}");
+    let (s, u) = app.v_get(&w, "uebersicht").await;
+    assert_eq!(s, 200, "{u}");
+    assert!(hinweise(&u).is_empty(), "{u}");
+
+    // So wie vor dieser Prüfung gespeichert.
+    let alt = "Newsletter <newsletter@example.test>";
+    sqlx::query("UPDATE mailserver SET absender_name = ?")
+        .bind(alt)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    drop(app);
+    let app = start_with(Some(db), None, &[]).await;
+
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let m = &l["mailserver"][0];
+    assert_eq!(m["absender_name"], alt, "nichts still geändert");
+    let h = m["absender_hinweis"].as_str().unwrap_or_default();
+    assert!(h.contains("Praxis Muster"), "{l}");
+    let (_, u) = app.v_get(&w, "uebersicht").await;
+    let h = hinweise(&u);
+    assert_eq!(h.len(), 1, "{u}");
+    assert!(
+        h[0].contains(m["bezeichnung"].as_str().unwrap()) && h[0].contains("Praxis Muster"),
+        "{u}"
+    );
+}
+
+/// Auch die einmalige Übernahme aus `NEWSLETTER_SENDER_NAME` nimmt keinen Namen mit Adresse an: Das Programm
+/// startet nicht und sagt, welcher Wert zu ändern ist; mit dem Namen allein läuft es.
+#[tokio::test]
+async fn ms_uebernahme_lehnt_adresse_im_absendernamen_ab() {
+    let db = testdb::fresh_url().await;
+    let (smtp_host, smtp_port) = {
+        let s = env("E2E_SMTP_ADDR");
+        let (h, p) = s.rsplit_once(':').unwrap();
+        (h.to_string(), p.to_string())
+    };
+    let port = free_port();
+    let log = std::env::temp_dir().join(format!("newsletter-e2e-uebernahme-{port}.log"));
+    let datei = std::fs::File::create(&log).unwrap();
+    let mut child = Proc(
+        Command::new(env!("CARGO_BIN_EXE_newsletter"))
+            .env_clear()
+            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
+            .env("DATABASE_URL", &db)
+            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
+            .env("NEWSLETTER_PUBLIC_URL", format!("http://127.0.0.1:{port}"))
+            .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
+            .env("NEWSLETTER_SENDER_NAME", "Name <a@example.test>")
+            .env("SMTP_HOST", smtp_host)
+            .env("SMTP_PORT", smtp_port)
+            .env("SMTP_TLS", "none")
+            .env("SMTP_FROM", "newsletter@example.test")
+            .env("RUST_LOG", "warn")
+            .stdout(datei.try_clone().unwrap())
+            .stderr(datei)
+            .spawn()
+            .expect("Programm starten"),
+    );
+    let mut ende = None;
+    for _ in 0..600 {
+        ende = child.0.try_wait().unwrap();
+        if ende.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let ausgabe = std::fs::read_to_string(&log).unwrap();
+    let _ = std::fs::remove_file(&log);
+    let ende = ende.unwrap_or_else(|| panic!("Programm läuft mit Adresse im Namen: {ausgabe}"));
+    assert!(!ende.success(), "{ausgabe}");
+    assert!(
+        ausgabe.contains("NEWSLETTER_SENDER_NAME") && ausgabe.contains("Praxis Muster"),
+        "{ausgabe}"
+    );
+
+    // Nichts halb gespeichert: mit dem Namen allein entsteht der Mailserver.
+    let app = start_with(
+        Some(db),
+        None,
+        &[("NEWSLETTER_SENDER_NAME", "Beispielpraxis")],
+    )
+    .await;
+    let liste = app.store.mailserver_liste(1).await.unwrap();
+    assert_eq!(liste.len(), 1, "{liste:?}");
+    assert_eq!(liste[0].absender_name, "Beispielpraxis");
 }
 
 /// Die Zeile „Anmeldung“ an der Karte und der Hinweis darüber sagen dasselbe: Passwort gespeichert, fehlt oder

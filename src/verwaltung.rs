@@ -500,14 +500,12 @@ async fn log(a: &App, s: &Sitzung, action: &str, object: (&str, Option<u64>), de
     }
 }
 
-async fn sitzung_json(a: &App, s: &Sitzung) -> Value {
+fn sitzung_json(s: &Sitzung) -> Value {
     json!({
         "benutzer": s.benutzer,
         "rechte": s.rechte,
         "rechte_namen": benutzer::rechte_namen(Some(&s.rechte)),
         "csrf": s.csrf,
-        // Ohne Mailserver gibt es noch keinen Absender; der Kopf der Verwaltung braucht trotzdem einen Namen.
-        "absender": Some(a.absender_name(s.mandant).await).filter(|n| !n.is_empty()).unwrap_or_else(|| "Newsletter".into()),
         "superadmin": s.benutzer.superadmin,
         "mandant": s.mandanten.iter().find(|(id, _)| *id == s.mandant).map(|(id, name)| json!({"id": id, "name": name})),
         "mandanten": s.mandanten.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
@@ -534,7 +532,7 @@ macro_rules! standard_ms {
 
 async fn sitzung(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, None);
-    ok(sitzung_json(&a, &s).await)
+    ok(sitzung_json(&s))
 }
 
 /// Gleiche Antwort für jede gescheiterte Anmeldung; der Grund steht nur im Log.
@@ -742,7 +740,7 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
     } else {
         ""
     };
-    let mut r = ok(sitzung_json(a, &s).await);
+    let mut r = ok(sitzung_json(&s));
     // Mit Ablaufzeit statt reinem Sitzungs-Cookie: die Anmeldung übersteht das Schließen des Browsers (auch der
     // PWA auf dem iPhone). Die Höchstdauer der Sitzung gilt unabhängig davon auf dem Server.
     let alter = benutzer::sitzung_hoechstens().num_seconds();
@@ -1493,6 +1491,9 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
         warnungen.push(json!({"art": "mailserver", "text": versand::KEIN_MAILSERVER}));
     }
     for m in &server {
+        if m.absender_mit_adresse() {
+            warnungen.push(json!({"art": "absendername", "text": format!("Beim Mailserver „{}“ enthält der Absendername eine E-Mail-Adresse oder die Zeichen < >. In Postfächern wirkt das wie eine Fälschung. Bitte unter „Mailserver“ nur den Namen eintragen, zum Beispiel „Praxis Muster“.", m.bezeichnung)}));
+        }
         let c = zaehler.get(&m.id).copied().unwrap_or_default();
         let lim = m.grenzen;
         if (lim.per_day > 0 && c.day >= u64::from(lim.per_day))

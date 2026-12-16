@@ -147,7 +147,7 @@ daran, sie zu entfernen). Ohne `SMTP_FROM` entsteht nichts, dann den Mailserver 
 | `SMTP_HOST` / `SMTP_PORT` | `localhost` / `25` | SMTP-Server |
 | `SMTP_TLS` | `required` (Port 465: `wrapper`) | `required`: STARTTLS ist Pflicht; `wrapper`: TLS von Anfang an (Port 465); `none`: Klartext, nur ohne `SMTP_USER` (z. B. Mailpit), sonst startet das Programm nicht |
 | `SMTP_USER` / `SMTP_PASS` | leer | Anmeldung am SMTP-Server; das Passwort wird verschlüsselt übernommen |
-| `NEWSLETTER_SENDER_NAME` | `Newsletter` | Absendername |
+| `NEWSLETTER_SENDER_NAME` | `Newsletter` | Absendername (nur der Name, ohne E-Mail-Adresse und `<` `>`) |
 | `NEWSLETTER_SEND_PER_MINUTE` / `NEWSLETTER_SEND_PER_HOUR` / `NEWSLETTER_SEND_PER_DAY` | `10` / `60` / `500` | Versandgrenzen; `0` = keine Grenze |
 
 ## Leser-IP hinter Proxys

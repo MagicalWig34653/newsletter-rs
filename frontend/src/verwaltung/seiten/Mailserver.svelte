@@ -22,6 +22,7 @@
     passwort_problem: string | null;
     passwort_status: 'gespeichert' | 'fehlt' | 'nicht lesbar' | '';
     absender_name: string;
+    absender_hinweis: string | null;
     absender_adresse: string;
     antwort_an: string;
     pro_minute: number;
@@ -252,6 +253,7 @@
           </div>
           <div class="truncate text-sm text-muted-foreground">{m.absender_name} &lt;{m.absender_adresse}&gt;</div>
         </div>
+        {#if m.absender_hinweis}<Meldung art="warnung">{m.absender_hinweis}</Meldung>{/if}
         {#if m.passwort_fehlt}
           <Meldung art="warnung">Passwort fehlt – bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.</Meldung>
         {:else if m.passwort_problem}
@@ -298,7 +300,7 @@
       </Feld>
       <fieldset class="m-0 grid gap-4 border-0 p-0">
         <legend class="mb-1 text-sm font-semibold">Absender</legend>
-        <Feld id="ms-absender-name" titel="Name" hinweis="So erscheint der Absender im Postfach der Empfänger.">
+        <Feld id="ms-absender-name" titel="Name" hinweis="So erscheint der Absender im Postfach der Empfänger. Nur der Name, z. B. „Praxis Muster“.">
           <Input id="ms-absender-name" autocomplete="off" bind:value={f.absender_name} aria-describedby="ms-absender-name-hinweis" />
         </Feld>
         <Feld id="ms-absender-adresse" titel="E-Mail-Adresse">

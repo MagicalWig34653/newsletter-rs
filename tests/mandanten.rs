@@ -334,7 +334,8 @@ async fn superadmin_legt_kunden_an_benennt_um_und_andere_duerfen_das_nicht() {
         .await
         .ok();
     assert_eq!(s["mandant"]["name"], "Beispielverein", "{s}");
-    assert_eq!(s["absender"], "Beispielverein");
+    // Der Seitenkopf nimmt den Kundennamen; die Sitzung nennt keinen Absender mehr.
+    assert!(s.get("absender").is_none(), "{s}");
     assert_eq!(
         namen(&s, "mandanten", "name"),
         ["Standard", "Beispielverein"]

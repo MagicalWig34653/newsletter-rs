@@ -282,6 +282,11 @@ await iconPruefen(p, 'header img[src$="kachel.svg"]');
   await p.getByRole('button', { name: 'Schließen', exact: true }).click();
   await p.setViewportSize(vorherGroesse);
 }
+// Der Kopf der Seitenleiste nennt den Kunden, nicht den Absender (Karte 046F640A). Der erste Kunde heißt ab Werk
+// „Standard“: solange er allein und nicht umbenannt ist, steht dort nur „Newsletter“.
+const kopf = (s) => s.locator('aside[aria-label="Seitenleiste"] a strong');
+assert.equal(await kopf(p).innerText(), 'Newsletter');
+assert.equal(await p.locator('aside[aria-label="Seitenleiste"]').getByText('Beispielpraxis').count(), 0, 'Absendername im Kopf');
 assert.equal(await p.locator('html').getAttribute('lang'), 'de');
 await ohneKontaktLinks(p);
 // Sitzungs-Cookie ist HttpOnly und SameSite=Strict.
@@ -682,7 +687,8 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
   await vorschau.getByText('Vorschau wird geladen …').waitFor({ state: 'detached' });
   await warte(11500); // mindestens zwei Abfragen im Abstand von 5 Sekunden
   p.off('request', zaehlen);
-  await p.unroute(`**/verwaltung/api/versaende/${versandNr}`, laufend);
+  // Eine gerade laufende Abfrage zu Ende beantworten lassen, sonst wirft ihr `fulfill` („Route is already handled“).
+  await p.unrouteAll({ behavior: 'wait' });
   assert.ok(fortschrittsAbfragen >= 3, `Fortschritt nicht regelmäßig geholt (${fortschrittsAbfragen})`);
   assert.equal(vorschauAnfragen, 1, `Vorschau bei laufendem Versand ${vorschauAnfragen}-mal angefragt statt einmal`);
   await p.reload();
@@ -1137,6 +1143,30 @@ await p.getByText('Standard', { exact: true }).first().waitFor();
 // Löschen des einzigen (Standard-)Mailservers ist gesperrt.
 assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} löschen` }).isDisabled(), 'Standard löschbar');
 
+// Absendername mit E-Mail-Adresse (Karte 046F640A): So ein Eintrag aus der Zeit vor der Prüfung bleibt stehen, mit
+// Hinweis in „Mailserver“ und auf der Übersicht; Speichern geht erst mit dem Namen allein.
+{
+  const name = msListe[0].absender_name;
+  sqlAusfuehren(`UPDATE mailserver SET absender_name = 'Newsletter <newsletter@example.test>' WHERE id = ${msListe[0].id}`);
+  await nav(p, 'Übersicht');
+  await h1(p, 'Übersicht');
+  const warnung = p.getByRole('region', { name: 'Warnungen' });
+  await warnung.getByText(`Beim Mailserver „${msListe[0].bezeichnung}“ enthält der Absendername eine E-Mail-Adresse`).waitFor();
+  await warnung.getByRole('link', { name: 'Zu den Mailservern' }).click();
+  await h1(p, 'Mailserver');
+  const hinweis = p.getByText('Der Absendername enthält eine E-Mail-Adresse');
+  await hinweis.waitFor();
+  await p.getByText('Newsletter <newsletter@example.test> <').waitFor();
+  await p.getByRole('button', { name: `${msListe[0].bezeichnung} bearbeiten` }).click();
+  const dlg = p.getByRole('dialog');
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await dlg.getByRole('alert').filter({ hasText: 'Praxis Muster' }).waitFor();
+  await dlg.getByLabel('Name', { exact: true }).fill(name);
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await dlg.waitFor({ state: 'hidden' });
+  await hinweis.waitFor({ state: 'hidden' });
+}
+
 // Im ausgelieferten Abbild gibt der Betreiber Mailserver im eigenen Netz vorab frei (Mailpit liegt dort); hier zuerst
 // wieder sperren, damit die Ablehnung geprüft wird.
 if (ZIELE_GESPERRT) {
@@ -1357,6 +1387,14 @@ const umschalter = (s) => s.getByRole('combobox', { name: 'Kunde' });
 assert.equal(await umschalter(p).count(), 0, 'Umschalter ohne zweiten Kunden');
 await nav(p, 'Kunden');
 await h1(p, 'Kunden');
+// Ein umbenannter erster Kunde steht sofort im Kopf der Seitenleiste.
+for (const [alt, neu] of [['Standard', 'Beispielpraxis am Park'], ['Beispielpraxis am Park', 'Standard']]) {
+  await p.getByRole('button', { name: `${alt} umbenennen` }).click();
+  await p.getByRole('dialog').getByLabel('Name').fill(neu);
+  await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+  await p.getByText(`Umbenannt in ${neu}.`).waitFor();
+  await kopf(p).filter({ hasText: neu === 'Standard' ? 'Newsletter' : neu }).waitFor();
+}
 await p.getByRole('button', { name: 'Neuer Kunde' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
 await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
@@ -1375,6 +1413,7 @@ assert.equal(feld.aussehen, 'none', 'Umschalter zeigt den Systempfeil dicht am R
 assert.ok(feld.rechts >= 28, `Umschalter lässt rechts ${feld.rechts}px für den Pfeil`);
 await umschalter(p).selectOption({ label: 'Beispielverein Nord' });
 await h1(p, 'Übersicht');
+await kopf(p).filter({ hasText: 'Beispielverein Nord' }).waitFor();
 await nav(p, 'Empfänger');
 await h1(p, 'Empfänger');
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
@@ -1519,6 +1558,8 @@ await vp.context().close();
 // Eine zweite Person mit demselben Konto anlegen heißt: weiterer Zugang, kein neuer Link.
 await umschalter(p).selectOption({ label: 'Standard' });
 await h1(p, 'Übersicht');
+// Mit mehreren Kunden zählt der Name, auch „Standard“: so heißt er im Umschalter.
+await kopf(p).filter({ hasText: 'Standard' }).waitFor();
 await nav(p, 'Personen & Rechte');
 await p.getByRole('button', { name: 'Benutzer einladen' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Vera Vorstand');
