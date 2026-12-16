@@ -441,8 +441,8 @@
         </div>
       {/if}
       <p class={absatz}>
-        Möchten Sie den Newsletter später wieder erhalten? Dann können Sie sich jederzeit
-        <a class={link} href={`${basis}/anmelden`}>neu anmelden</a>.
+        Möchten Sie {newsletter || alleAbgemeldet ? 'später wieder E-Mails von uns' : 'den Newsletter später wieder'} erhalten?
+        Dann können Sie sich jederzeit <a class={link} href={`${basis}/anmelden`}>neu anmelden</a>.
       </p>
     {:else if ansicht === 'geschlossen'}
       <p class={absatz}>Hier ist gerade keine Anmeldung möglich.</p>
