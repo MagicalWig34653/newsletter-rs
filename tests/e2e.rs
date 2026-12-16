@@ -4427,6 +4427,64 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     danach.mail_id(&spaeter, "Bitte bestätigen Sie").await;
 }
 
+/// Ändert die Verwaltung die Adresse eines Empfängers beim zweiten Kunden, führt der Bestätigungs-Link auf dessen
+/// Seite (Name und Farbe), nicht auf die allgemeine des ersten Kunden.
+#[tokio::test]
+async fn z_adresswechsel_beim_zweiten_kunden_verlinkt_auf_seine_seite() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let verein = a["id"].as_u64().unwrap();
+    let (s, a) = app
+        .k_post(
+            &chef,
+            verein,
+            "mailserver",
+            app.ms_eingabe("Beispielverein", "verein@example.test", true),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+
+    let alt = unique("mitglied");
+    let (s, a) = app
+        .k_post(&chef, verein, "empfaenger", json!({"email": alt}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let id = a["id"].as_u64().unwrap();
+    let mail = app.mail_id(&alt, "Bitte bestätigen Sie").await;
+    let l = link(&app.mail_text(&mail).await, "/k/beispielverein/bestaetigen");
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+
+    let neu = unique("mitglied-neu");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            verein,
+            &format!("empfaenger/{id}/adresse"),
+            json!({"email": neu}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let mail = app.mail_id(&neu, "Bitte bestätigen Sie").await;
+    let l = link(&app.mail_text(&mail).await, "/bestaetigen");
+    assert!(
+        l.starts_with(&format!("{}/k/beispielverein/bestaetigen?token=", app.base)),
+        "{l}"
+    );
+    assert_eq!(reqwest::get(&l).await.unwrap().status(), 200);
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.kunde_von(&neu).await, verein);
+}
+
 /// Swarm wie Todolino: Host, Port, Name und Benutzer als Variablen, nur das Passwort aus einer Datei (Secret).
 /// Das alte URL-Secret (samt `ssl-mode=required`) darf nach der Umstellung noch eingebunden sein und stört nicht.
 #[tokio::test]
