@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Einrichtung: `setup.sh` setzt Empfänger der Versandberichte, Prüfadressen und zusätzliche Proxys nicht mehr
+  (`--report-to`, `--test-addresses`, `--trusted-proxies` werden mit Hinweis ignoriert). Gepflegt werden sie nur in der
+  Verwaltung („Einstellungen“ und „Server“). Vorhandene Einträge in `.env` bleiben und gelten wie bisher.
 - Betrieb: `update.sh` und `settings.sh` laufen im Swarm nie gleichzeitig (Sperre `<STACK>_deployment-lock`); ein zweiter
   Lauf bricht ab und nennt, wer die Sperre hält. Ist Docker nicht erreichbar, ändern beide nichts
   ([Betrieb](docs/BETRIEB.md#deploy-sperre-swarm)).

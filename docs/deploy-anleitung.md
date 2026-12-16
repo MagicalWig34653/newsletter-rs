@@ -16,7 +16,8 @@ Die Schritte 5 bis 8 (Durchklicken, Assistent, echter Postausgang, Import) gelte
 
 Für Compose: Läuft der vorhandene Reverse-Proxy selbst als Container, erreicht
 er `127.0.0.1` des Hosts nicht: dann `app` in einer eigenen Override-Datei zusätzlich in das Netz des Proxys hängen
-und in `NEWSLETTER_TRUSTED_PROXIES` dieses Netz eintragen (nur, wenn darin außer dem Proxy niemand Fremdes ist).
+und das Netz in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ eintragen, falls es kein privates Netz ist
+(private Netze gelten automatisch; nur eintragen, wenn darin außer dem Proxy niemand Fremdes ist).
 Es darf immer nur **eine Instanz** von `app` laufen.
 
 ## Schnellweg: drei Befehle
@@ -79,10 +80,10 @@ C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 | `NEWSLETTER_PUBLIC_URL` | ja | öffentliche Adresse mit `https://`; nur Anfragen von diesem Ursprung werden angenommen |
 | `NEWSLETTER_ENCRYPTION_KEY` | ja | Schlüssel für die Mailserver-Passwörter in der Datenbank; neben die Sicherung legen (ohne ihn müssen die Passwörter neu eingegeben werden) |
 | `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_TOPIC`, `NEWSLETTER_CONSENT_VERSION` | | Farbe, Texte, Stand des Einwilligungstexts |
-| `NEWSLETTER_TRUSTED_PROXIES` | | Adresse, von der der Proxy beim Programm ankommt (Schritt 4) |
+| `NEWSLETTER_TRUSTED_PROXIES` | | Nur Übernahme beim ersten Start; gepflegt in der Verwaltung unter „Server“ (Schritt 4) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_FROM`, `NEWSLETTER_SENDER_NAME` | | Nur für den Probelauf: `mailpit`, `1025`, `none`, eine Absenderadresse unter `example.test` und ein Name. Beim ersten Start entsteht daraus einmalig der Mailserver „mailpit“ (Gruppe „Einmalige Übernahme“ in `.env.example`); danach gelten die Werte nicht mehr. Leer lassen = Mailserver gleich in der Verwaltung anlegen |
-| `NEWSLETTER_REPORT_TO` | | Rückmeldung nach dem Versand; leer = keine Mail |
-| `NEWSLETTER_MCP_TEST_ADDRESSES` | | Prüfadressen; ohne Eintrag keine Test-Mail und damit keine Freigabe |
+| `NEWSLETTER_REPORT_TO` | | Nur Übernahme beim ersten Start; gepflegt in der Verwaltung unter „Einstellungen“ („Bericht nach dem Versand an“) |
+| `NEWSLETTER_MCP_TEST_ADDRESSES` | | Nur Übernahme beim ersten Start; gepflegt unter „Einstellungen“ („Test-Mails des Assistenten an“). Ohne Eintrag keine Test-Mail und damit keine Freigabe |
 | `NEWSLETTER_MCP_IMPORT_DIR` | | Import-Ordner im Container; leer = Import über den Assistenten aus |
 | `NEWSLETTER_FOTO_QUELLEN` | | Ursprung der Download-Links von Chat-Anhängen (z. B. `https://chat.example.test`); leer = Fotos aus dem Chat aus |
 | `NEWSLETTER_MCP_HTTP` | | `an` schaltet den öffentlichen Assistenten-Zugang `/mcp` mit OAuth ein (Schritt 6); leer oder `aus` = kein Zugang. Braucht `https://` in `NEWSLETTER_PUBLIC_URL` |
@@ -104,8 +105,9 @@ vom eigenen Rechner `ssh -L 8025:127.0.0.1:8025 <server>`, dann `http://127.0.0.
 ## 4. Reverse-Proxy
 
 Der Proxy leitet die öffentliche Adresse auf `127.0.0.1:<NEWSLETTER_PORT>` weiter und setzt `X-Forwarded-For`
-(Caddy von selbst; nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). Dann in
-`NEWSLETTER_TRUSTED_PROXIES` die Adresse eintragen, von der der Proxy ankommt, meist das Gateway:
+(Caddy von selbst; nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). Kommt der Proxy aus einem
+privaten Netz (Regelfall), ist nichts einzutragen. Sonst in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ die
+Adresse eintragen, von der er ankommt, meist das Gateway:
 
 ```sh
 docker network inspect newsletter_default --format '{{(index .IPAM.Config 0).Gateway}}'
@@ -405,9 +407,9 @@ Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
   und veröffentlicht die App über das Routing Mesh auf dem Host-Port `NEWSLETTER_SWARM_PORT` (Standard `38090`,
   `setup.sh --port`). Der TLS-Proxy des Servers (TLS 1.3) leitet die öffentliche Adresse auf
   `http://127.0.0.1:38090` und setzt `X-Forwarded-For` (nginx: `proxy_set_header X-Forwarded-For $remote_addr;`).
-- **Leser-IP:** Über das Routing Mesh kommt der Proxy aus dem Netz `ingress` beim Programm an. Dieses Netz in
-  `NEWSLETTER_TRUSTED_PROXIES` eintragen (`setup.sh --trusted-proxies`):
-  `docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}'` (meist `10.0.0.0/24`).
+- **Leser-IP:** Über das Routing Mesh kommt der Proxy aus dem Netz `ingress` beim Programm an (meist `10.0.0.0/24`,
+  `docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}'`). Als privates Netz gilt es automatisch;
+  nur ein öffentliches Netz trägt man in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ ein.
 - **Port von außen sperren:** Swarm veröffentlicht auf allen Schnittstellen, und Docker umgeht `ufw`. Sonst kann
   jemand den Port direkt aufrufen und eine fremde Leser-IP vortäuschen. Regel in der Kette `DOCKER-USER`, z. B.
   `iptables -I DOCKER-USER -i <äußere Schnittstelle> -p tcp --dport 38090 -j DROP` (wie bei Todolino auf 38080).
@@ -424,8 +426,8 @@ deploy/swarm/setup.sh --dry-run --tag sha-<kurz>   # fragt alles ab, zeigt .env,
 deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Secrets an, dann update.sh
 ```
 
-`setup.sh` fragt nur die Technik ab: öffentliche Adresse, Prüfadressen, Host-Port (`NEWSLETTER_SWARM_PORT`),
-Netz des Proxys (`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank (Host, Port, Name, Benutzer, Name
+`setup.sh` fragt nur die Technik ab: öffentliche Adresse, Host-Port (`NEWSLETTER_SWARM_PORT`), Sicherungsbefehl und
+die Datenbank (Host, Port, Name, Benutzer, Name
 des Secrets, Passwort; wie Todolino); Passwörter verdeckt. Vor dem Anlegen prüft es die Anmeldung an der Datenbank
 (`select 1` in einem Wegwerf-Container `mariadb:12.3`). Scheitert sie, fragt es „Trotzdem fortfahren?“, mit `--yes`
 bricht es ab, ohne etwas anzulegen; `--skip-checks` überspringt die Prüfung. Ein vorhandenes Datenbank-Secret bleibt
@@ -446,8 +448,7 @@ Ohne Rückfrage (alle Angaben als Optionen, Passwörter aus Dateien mit Modus 60
 
 ```sh
 deploy/swarm/setup.sh --yes --tag sha-<kurz> \
-  --public-url https://newsletter.example.test --report-to pruefer@example.test \
-  --test-addresses pruefer@example.test --port 38090 --trusted-proxies 10.0.0.0/24 \
+  --public-url https://newsletter.example.test --port 38090 \
   --db-host db.example.test --db-password-file /root/newsletter-db-pw \
   --website-key-file /root/newsletter-website-key --turnstile-secret-file /root/newsletter-turnstile \
   --admin-email verwaltung@example.test --admin-name "Verwaltung"
