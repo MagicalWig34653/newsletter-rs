@@ -369,25 +369,28 @@ build_new_lines() {
 # Schreibt NEW_LINES atomar mit Modus 0600 nach DATEI (temporäre Datei im selben Ordner, dann mv).
 write_atomic() { # DATEI
   local tmp
-  tmp="$(umask 077; mktemp "$(dirname "$1")/.settings.XXXXXX")"
+  # jeder Schritt einzeln geprüft: unter "write_env || …" wirkt set -e nicht
+  tmp="$(umask 077; mktemp "$(dirname "$1")/.settings.XXXXXX")" || return 1
   TMPFILES+=("$tmp")
-  if [ "${#NEW_LINES[@]}" -gt 0 ]; then printf '%s\n' "${NEW_LINES[@]}" > "$tmp"; else : > "$tmp"; fi
-  chmod 600 "$tmp"
+  if [ "${#NEW_LINES[@]}" -gt 0 ]; then printf '%s\n' "${NEW_LINES[@]}" > "$tmp" || return 1; else : > "$tmp" || return 1; fi
+  chmod 600 "$tmp" || return 1
   [ ! -e "$1" ] || chown --reference="$1" "$tmp" 2>/dev/null || true
   mv -f "$tmp" "$1"
 }
 
 BACKUP_PATH=""
-write_env() {
+nicht_gespeichert() { # TEXT: Meldung im Menü bzw. auf stderr, Sperre zurückgeben
+  if [ -n "${UI_MODE:-}" ]; then ui_msg "Nicht gespeichert" "$1"$'\n\n'"Die Änderungen bleiben vorgemerkt."
+  else echo "Fehler: $1"$'\n'"Nicht gespeichert." >&2; fi
+  sperre_geben
+}
+write_env() { # Rückgabe 1 = nicht gespeichert (Meldung ist ausgegeben)
   [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
   [ ! -L "$ENV_FILE" ] || die "Die .env darf kein Symlink sein"
   local ts bak n=1
   local stack_name; stack_name="$(eff_value STACK || true)"
   # Nie zugleich mit update.sh: die Sperre gilt nur für das Schreiben, das Ausrollen nimmt update.sh selbst.
-  if ! sperre_nehmen "${stack_name:-newsletter}" "settings.sh"; then
-    if [ -n "${UI_MODE:-}" ]; then ui_msg Gesperrt "$SPERRE_MELDUNG"; else echo "Fehler: $SPERRE_MELDUNG" >&2; fi
-    return 1
-  fi
+  sperre_nehmen "${stack_name:-newsletter}" "settings.sh" || { nicht_gespeichert "$SPERRE_MELDUNG"; return 1; }
   env_load # unter der Sperre neu lesen: update.sh kann den Tag seit dem Start geändert haben
   build_new_lines
   BACKUP_PATH=""
@@ -396,9 +399,9 @@ write_env() {
   fi
   ts="$(date +%Y%m%d-%H%M%S)"; bak="$ENV_FILE.bak.$ts"
   while [ -e "$bak" ]; do bak="$ENV_FILE.bak.$ts-$n"; n=$((n + 1)); done
-  ( umask 077; cp -p "$ENV_FILE" "$bak" ); chmod 600 "$bak"
+  { ( umask 077; cp -p "$ENV_FILE" "$bak" ) && chmod 600 "$bak" && write_atomic "$ENV_FILE"; } ||
+    { nicht_gespeichert "$ENV_FILE ließ sich nicht schreiben (Rechte am Projektordner, freier Platz?)."; return 1; }
   BACKUP_PATH="$bak"
-  write_atomic "$ENV_FILE"
   PEND_SET=(); PEND_UNSET=()
   env_load
   sperre_geben
@@ -547,7 +550,7 @@ save_flow() {
     return 1
   fi
   ui_yesno Speichern "Änderungen in $ENV_FILE speichern? Vorher wird eine Sicherung angelegt." || return 1
-  write_env
+  write_env || return 1
   ui_msg Gespeichert "Sicherung: ${BACKUP_PATH:-keine nötig}"$'\n'"Datei: $ENV_FILE"$'\n\n'"Die Dienste laufen noch mit den alten Werten; wirksam nach Anwenden (update.sh --redeploy)."
 }
 apply_now() {
