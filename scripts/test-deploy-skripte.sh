@@ -68,16 +68,17 @@ lies_wie_update() { # Datei Variable -> Wert, wie update.sh die .env liest; Fehl
 }
 wert_ist() { [ "$(lies_wie_update "$1" "$2")" = "$3" ]; }
 
-projekt() { # Ordner -> Projektordner wie der Checkout von deploy
-  mkdir -p "$1/deploy/swarm"
-  cp "$QUELLE/.env.example" "$1/"
-  local f
-  for f in lib.sh lock.sh setup.sh settings.sh update.sh admin.sh healthcheck.sh stack.yaml stack.node.yaml stack.smtp-pass.yaml config-registry.tsv config-help.tsv; do
-    cp "$QUELLE/deploy/swarm/$f" "$1/deploy/swarm/" 2>/dev/null || true
-  done
-  mkdir -p "$1/deploy/compose"
-  cp "$QUELLE"/deploy/compose/* "$1/deploy/compose/" 2>/dev/null || true
-}
+# genau der Dateisatz des Branches deploy (deploy/branch/export.sh): fehlt dort eine Datei, fehlt sie auch hier
+projekt() { "$B" "$QUELLE/deploy/branch/export.sh" "$1"; }
+
+# ---------------------------------------------------------------- Branch deploy
+echo "== Branch deploy: jedes Skript startet aus dem ausgelieferten Dateisatz"
+D="$WORK/deploy-branch"; projekt "$D"
+for s in "$QUELLE"/deploy/swarm/*.sh "$QUELLE"/deploy/compose/*.sh; do
+  s="${s#"$QUELLE"/}"
+  [ "$s" != deploy/swarm/lib.sh ] && [ "$s" != deploy/swarm/lock.sh ] || continue # nur eingebunden
+  pruefe "$s --help" bash -c 'out="$(timeout 60 "$1" "$2" --help 2>&1)" || { echo "$out"; exit 1; }' _ "$B" "$D/$s"
+done
 
 # ---------------------------------------------------------------- settings.sh
 P="$WORK/einstellungen"; projekt "$P"
@@ -464,7 +465,7 @@ STUB_SECRETS="newsletter_encryption_key newsletter_smtp_pass" "$B" "$R/deploy/sw
 pruefe "  altes Secret smtp_pass vorhanden: für Übernahme und Rückweg mit eingebunden" enthaelt "$WORK/redeploy3.out" "stack.smtp-pass.yaml"
 pruefe "stack.smtp-pass.yaml: gültiges YAML, SMTP_PASS_FILE" \
   bash -c 'ruby -ryaml -e "YAML.parse_file(ARGV[0])" "$1" && grep -q "SMTP_PASS_FILE: /run/secrets/smtp_pass" "$1"' _ "$QUELLE/deploy/swarm/stack.smtp-pass.yaml"
-pruefe "Branch deploy bekommt stack.smtp-pass.yaml" grep -q "deploy/swarm/stack.smtp-pass.yaml" "$QUELLE/.github/workflows/deploy-branch.yml"
+pruefe "Branch deploy bekommt stack.smtp-pass.yaml" test -f "$D/deploy/swarm/stack.smtp-pass.yaml"
 
 echo "== update.sh: Schlüssel vor jeder Änderung"
 K="$WORK/schluessel"; projekt "$K"; cp "$WORK/env-install" "$K/.env"
