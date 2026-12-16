@@ -1060,3 +1060,16 @@ Lino: „Warum steht da oben die Mail Adresse?“
 - **Grund:** Beide Skripte schreiben die `.env`; ein Update während einer Einstellungsänderung konnte Tag oder Werte verlieren.
 - **Bleibt liegen:** Nach hartem Abbruch (kill -9, Rechner aus) nennt die Meldung `docker config rm <STACK>_deployment-lock`;
   bewusst keine automatische Freigabe (wie Todolino). Ohne Swarm-Manager (Compose, Entwicklung) gibt es keine Sperre.
+
+## 2026-12-16 – Geschärfte Tests: Rechte-Matrix, Quelltextregel, Deploy-Abgleich (Karte D54C007B)
+
+- **Entscheidung:** Ein `// nl-frei:` zählt nur mit benannter Prüfung: eine der Prüffunktionen, ein Recht in
+  Backticks oder der Anfang „Systemlauf“ bzw. „Öffentlicher Weg“. Die Regel liest alle Dateien unter `src/` ohne
+  Testmodule (auch den Code dahinter).
+- **Entscheidung:** Jede Route in `verwaltung.rs` steht im Test mit ihrem Recht und dem genauen Erfolgsstatus; eine
+  nicht eingeordnete Route lässt ihn scheitern.
+- **Entscheidung:** Der Deploy-Abgleich zählt als „durchgereicht“ nur die Umgebung des Programm-Dienstes (samt der
+  Zusätze, die `update.sh` einbindet), Kommentare zählen nirgends, er prüft auch die Gegenrichtung, und jede Ausnahme
+  steht mit Grund da; eine unnötig gewordene Ausnahme ist ein Fehler.
+- **Grund:** Vorher blieben eingebaute Fehler grün (falsches Recht beim Testversand und im Assistenten,
+  auskommentierte Variable in Compose, Variable beim falschen Dienst, Code hinter einem Testmodul).

@@ -467,6 +467,7 @@ unter [Bedienung durch den Assistenten](#bedienung-durch-den-assistenten-mcp)):
 | `MARIADB_PASSWORD` | – (Pflicht) | Passwort des Nutzers; nur Buchstaben und Ziffern, da es in der URL steht |
 | `MARIADB_ROOT_PASSWORD` | – (Pflicht) | Root-Passwort der Datenbank |
 | `MAILPIT_UI_PORT` | `8025` | Oberfläche von Mailpit auf `127.0.0.1` (nur Test) |
+| `COMPOSE_PROJECT_NAME` | `newsletter` | Projektname für Docker Compose (bestimmt auch den Netznamen) |
 
 Pflicht sind außerdem `NEWSLETTER_PUBLIC_URL` und `NEWSLETTER_ENCRYPTION_KEY`; fehlt eine Pflichtangabe, bricht
 `docker compose` mit ihrem Namen ab.

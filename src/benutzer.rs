@@ -375,7 +375,7 @@ pub async fn protokollieren<'e, E: sqlx::MySqlExecutor<'e>>(
 
 /// Letzte Protokollzeilen, neueste zuerst.
 pub async fn protokoll(st: &Store, limit: u32) -> Result<Vec<Protokollzeile>, StoreError> {
-    // nl-frei: Protokoll: Kundenebene (gruppen.verwalten), nur Bezeichnungen von Versänden
+    // nl-frei: Protokoll: Kundenrecht `benutzer.verwalten`, von Versänden nur die Bezeichnung
     let rows = sqlx::query(
         "SELECT a.at, a.user_id, u.name, a.actor, a.action, a.object_type, a.object_id, a.details, \
          CASE a.object_type WHEN 'user' THEN ou.name WHEN 'group' THEN og.name WHEN 'campaign' THEN oc.subject END \
