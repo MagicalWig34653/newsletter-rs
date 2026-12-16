@@ -290,11 +290,8 @@ pub async fn passwort_speichern(
         .bind(user_id)
         .execute(&mut **tx)
         .await?;
-    sqlx::query("DELETE FROM sessions WHERE user_id = ? AND id <> ?")
-        .bind(user_id)
-        .bind(behalten.unwrap_or(0))
-        .execute(&mut **tx)
-        .await?;
+    let sitzungen = crate::benutzer::Sitzungen::Person { user_id, behalten };
+    crate::benutzer::sitzungen_loeschen(&mut **tx, sitzungen).await?;
     offene_wege_schliessen(tx, user_id).await?;
     alles_vergessen(tx, user_id).await
 }
