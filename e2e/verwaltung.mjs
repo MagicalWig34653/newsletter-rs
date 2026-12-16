@@ -668,8 +668,10 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
 // fragt nichts Neues an, solange sich die Mail nicht ändert (sonst belegte jede Abfrage einen Platz auf dem Server).
 {
   const versandNr = p.url().match(/campaigns\/(\d+)/)[1];
+  let ausfall = false;
   const laufend = async (r) => {
     if (r.request().method() !== 'GET') return r.continue();
+    if (ausfall) return r.abort();
     const antwort = await r.fetch();
     const daten = await antwort.json();
     daten.versand.status = 'sending';
@@ -687,6 +689,16 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
   await vorschau.getByText('Vorschau wird geladen …').waitFor({ state: 'detached' });
   await warte(11500); // mindestens zwei Abfragen im Abstand von 5 Sekunden
   p.off('request', zaehlen);
+  // Kurzer Ausfall beim Nachladen (Karte 6665C074): Der Bericht bleibt stehen, darüber Hinweis und „Erneut versuchen“;
+  // sobald das Nachladen wieder klappt, verschwindet der Hinweis von selbst.
+  abbruchErwartet = true;
+  ausfall = true;
+  await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).waitFor({ timeout: 8000 });
+  assert.ok(await p.getByRole('heading', { name: 'Fortschritt' }).isVisible(), 'Bericht verschwindet beim kurzen Ausfall');
+  await p.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
+  ausfall = false;
+  await p.getByRole('alert').waitFor({ state: 'detached', timeout: 8000 });
+  abbruchErwartet = false;
   // Eine gerade laufende Abfrage zu Ende beantworten lassen, sonst wirft ihr `fulfill` („Route is already handled“).
   await p.unrouteAll({ behavior: 'wait' });
   assert.ok(fortschrittsAbfragen >= 3, `Fortschritt nicht regelmäßig geholt (${fortschrittsAbfragen})`);
@@ -897,16 +909,80 @@ await ohneKontaktLinks(p);
     assert.equal(await platz.count(), 0, 'Platzhalter ersetzt den alten Inhalt');
   });
 
-  // Ladefehler: Meldung statt endlosem Platzhalter.
+  // Ladefehler (Karte 6665C074): Meldung statt endlosem Platzhalter; „Erneut versuchen“ holt die Seite, sobald der
+  // Server wieder da ist – auf jeder Seite, die beim Öffnen etwas lädt.
   abbruchErwartet = true;
   const weg = (r) => r.abort();
-  await p.route(api('uebersicht'), weg);
-  await p.goto(`${BASE}/verwaltung`);
-  await p.getByRole('alert').waitFor();
-  await warte(400);
-  assert.equal(await platz.count(), 0, 'Platzhalter trotz Ladefehler');
-  await p.unroute(api('uebersicht'), weg);
+  const knopf = p.getByRole('button', { name: 'Erneut versuchen' });
+  const erneut = async (pfad, endpunkt, status = 200) => {
+    const adresse = new RegExp(`/verwaltung/api/${endpunkt}(\\?|$)`);
+    await p.route(adresse, weg);
+    await p.goto(`${BASE}/verwaltung${pfad}`);
+    await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).first().waitFor();
+    await warte(400);
+    assert.equal(await platz.count(), 0, `${pfad}: Platzhalter trotz Ladefehler`);
+    await p.unroute(adresse, weg);
+    await Promise.all([
+      p.waitForResponse((r) => adresse.test(r.url()) && r.status() === status, { timeout: 10_000 }),
+      knopf.first().click({ timeout: 5000 }),
+    ]);
+    await knopf.waitFor({ state: 'detached' });
+    await platz.first().waitFor({ state: 'detached' });
+    if (status === 200) assert.equal(await p.getByRole('alert').count(), 0, `${pfad}: Fehler bleibt nach „Erneut versuchen“`);
+  };
+  await p.goto(`${BASE}/verwaltung/empfaenger`);
+  const einerNr = (await p.locator('main tbody tr a').first().getAttribute('href')).split('/').pop();
+  await p.goto(`${BASE}/verwaltung/campaigns`);
+  const fertigNr = (await p.locator('main a[href*="/campaigns/"]').first().getAttribute('href')).split('/').pop();
+  await p.goto(`${BASE}/verwaltung/drafts`);
+  const entwurfNr = (await p.locator('main a[href*="/drafts/"]:not([href$="/neu"])').first().getAttribute('href')).split('/').pop();
+  await erneut('', 'uebersicht');
+  await erneut('/empfaenger', 'empfaenger');
+  await erneut(`/empfaenger/${einerNr}`, `empfaenger/${einerNr}`);
+  await erneut('/drafts', 'versaende');
+  await erneut(`/drafts/${entwurfNr}`, `versaende/${entwurfNr}`);
+  await erneut('/campaigns', 'versaende');
+  await erneut(`/campaigns/${fertigNr}`, `versaende/${fertigNr}`);
+  await erneut(`/versaende/${fertigNr}`, `versaende/${fertigNr}`);
+  await erneut('/personen', 'benutzer');
+  await erneut('/personen/gruppen', 'gruppen');
+  await erneut('/personen/protokoll', 'protokoll');
+  await erneut('/einstellungen', 'einstellungen');
+  await erneut('/mailserver', 'mailserver');
+  await erneut('/kunden', 'mandanten');
+  await erneut('/server', 'installation');
+  await erneut('/konto', 'konto/passkeys');
+  await erneut('/konto', 'konto/sitzungen');
+  await erneut('/konto', 'konto/anmeldung');
+  // Links aus Mails: Ein kurzer Ausfall macht den Link nicht „ungültig“.
+  await erneut('/einrichten?token=gibt-es-nicht', 'einrichten', 404);
+  await p.getByText('Der Link wurde schon verwendet oder ist ungültig.').waitFor();
+  await erneut('/adresse?token=gibt-es-nicht', 'adresse', 404);
+  await p.getByText('Der Link wurde schon verwendet oder ist ungültig.').waitFor();
+  // Die Sitzungsabfrage selbst: nicht so tun, als wäre die Person abgemeldet.
+  await erneut('', 'sitzung');
+  await h1(p, 'Übersicht');
+  // Was es nicht gibt, lässt sich auch nicht erneut versuchen.
+  await p.goto(`${BASE}/verwaltung/campaigns/999999`);
+  await p.getByText('Diesen Versand gibt es nicht.').waitFor();
+  assert.equal(await knopf.count(), 0, '„Erneut versuchen“ bei „gibt es nicht“');
+  // Scheitert eine Aktion, bleibt die Seite stehen.
+  await p.goto(`${BASE}/verwaltung/empfaenger?status=angemeldet`);
+  const aktivNr = (await p.locator('main tbody tr a').first().getAttribute('href')).split('/').pop();
+  await p.goto(`${BASE}/verwaltung/empfaenger/${aktivNr}`);
+  await p.getByRole('button', { name: 'Empfänger abmelden' }).waitFor();
+  const titel = await p.locator('h1').innerText();
+  const abmeldeAdresse = new RegExp(`/verwaltung/api/empfaenger/${aktivNr}/abmelden$`);
+  await p.route(abmeldeAdresse, weg);
+  await p.getByRole('button', { name: 'Empfänger abmelden' }).click();
+  await p.getByRole('dialog').getByRole('button', { name: 'Empfänger abmelden' }).click();
+  await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).waitFor({ timeout: 5000 });
+  assert.equal(await p.locator('h1').innerText(), titel, 'Seite nach gescheiterter Aktion verschwunden');
+  await p.getByRole('dialog').waitFor({ state: 'detached' });
+  await p.getByRole('button', { name: 'Empfänger abmelden' }).waitFor();
+  await p.unroute(abmeldeAdresse, weg);
   abbruchErwartet = false;
+  await nav(p, 'Übersicht');
 }
 
 // ---------------------------------------------------------------- Benutzer einladen, Rechte, Sperren
@@ -1589,6 +1665,75 @@ await p.getByText('hatte schon ein Konto').waitFor();
 await nav(p, 'Empfänger');
 await p.getByText(annaDoch).first().waitFor();
 assert.ok(!(await p.locator('main').innerText()).includes(mitglied));
+
+// ---------------------------------------------------------------- Gewählter Kunde nach erneuter Anmeldung (Karte 6665C074)
+// Kopfzeile, Umschalter und der mit jeder Anfrage geschickte Kunde müssen übereinstimmen (ohne Neuladen geprüft).
+{
+  const nora = `verw-nora-${tag}@example.test`;
+  let noraLink;
+  for (const kunde of ['Standard', 'Beispielverein Nord']) {
+    await umschalter(p).selectOption({ label: kunde });
+    await h1(p, 'Übersicht');
+    await nav(p, 'Personen & Rechte');
+    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('dialog').getByLabel('Name').fill('Nora Nord');
+    await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(nora);
+    await p.getByRole('dialog').getByLabel('Verwaltung').check();
+    await p.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
+    await p.getByText(kunde === 'Standard' ? 'Nora Nord ist angelegt' : 'hatte schon ein Konto').waitFor();
+    // Den Link sofort lesen: Die zweite Mail („auch Zugang“) hat keinen.
+    noraLink ??= link(await mail(nora, 'Zugang'), '/verwaltung/einrichten');
+  }
+  await umschalter(p).selectOption({ label: 'Standard' });
+  await h1(p, 'Übersicht');
+
+  const k = await neueSeite();
+  const kg = await geraet(k, chefPasskey);
+  const stimmt = async (name, wann) => {
+    await nav(k, 'Übersicht');
+    await h1(k, 'Übersicht');
+    const [antwort] = await Promise.all([
+      k.waitForResponse((r) => /\/verwaltung\/api\/empfaenger(\?|$)/.test(r.url())),
+      nav(k, 'Empfänger'),
+    ]);
+    assert.equal(await kopf(k).innerText(), name, `${wann}: Kopfzeile`);
+    assert.equal(await umschalter(k).locator('option:checked').innerText(), name, `${wann}: Umschalter`);
+    assert.equal(antwort.request().headers()['x-mandant'], await umschalter(k).inputValue(), `${wann}: Anfrage geht an einen anderen Kunden`);
+  };
+  const neuAnmelden = async () => {
+    await k.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
+    await k.getByRole('button', { name: 'Abmelden', exact: true }).waitFor();
+    chefPasskey = await kg.schluessel();
+  };
+  await anmelden(k);
+  await h1(k, 'Übersicht');
+  chefPasskey = await kg.schluessel();
+  await umschalter(k).selectOption({ label: 'Beispielverein Nord' });
+  await h1(k, 'Übersicht');
+  await stimmt('Beispielverein Nord', 'nach dem Umschalten');
+
+  // Sitzung abgelaufen (Cookie weg), neu anmelden im selben Reiter: Die Wahl gilt weiter, auch in der Kopfzeile.
+  await k.context().clearCookies();
+  await nav(k, 'Übersicht');
+  await k.getByText('Die Sitzung ist abgelaufen. Bitte neu anmelden.').waitFor();
+  await neuAnmelden();
+  await stimmt('Beispielverein Nord', 'nach abgelaufener Sitzung');
+
+  // Abmelden vergisst die Wahl.
+  await k.getByRole('button', { name: 'Abmelden', exact: true }).click();
+  await k.getByText('Sie sind abgemeldet.').waitFor();
+  assert.equal(await k.evaluate(() => sessionStorage.getItem('nl-kunde')), null, 'Abmelden vergisst den Kunden nicht');
+  await neuAnmelden();
+  await stimmt('Standard', 'nach dem Abmelden');
+
+  // Einrichten im selben Reiter: eine zweite Person mit denselben zwei Kunden öffnet ihren Link.
+  await umschalter(k).selectOption({ label: 'Beispielverein Nord' });
+  await h1(k, 'Übersicht');
+  await passkeyEinrichten(k, noraLink);
+  await h1(k, 'Übersicht');
+  await stimmt('Beispielverein Nord', 'nach dem Einrichten');
+  await k.context().close();
+}
 
 // ---------------------------------------------------------------- Darstellung, Handy, Tastatur
 await p.getByRole('button', { name: 'Darstellung ändern' }).click();
