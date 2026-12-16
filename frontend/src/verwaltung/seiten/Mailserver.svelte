@@ -22,6 +22,7 @@
     passwort_problem: string | null;
     passwort_status: 'gespeichert' | 'fehlt' | 'nicht lesbar' | '';
     absender_name: string;
+    absender_hinweis: string | null;
     absender_adresse: string;
     antwort_an: string;
     pro_minute: number;
@@ -100,6 +101,11 @@
   }
 
   const ganz = (t: string) => (/^\d+$/.test(t.trim()) ? Number(t.trim()) : -1);
+
+  // Die Ablehnung steht ganz unten im Dialog, hinter dem festen Fußbereich: in die Mitte holen.
+  function zeigen(el: HTMLElement) {
+    el.scrollIntoView({ block: 'center' });
+  }
 
   async function speichern(e: SubmitEvent) {
     e.preventDefault();
@@ -244,7 +250,7 @@
   <ul class="m-0 grid list-none gap-3 p-0 2xl:grid-cols-2">
     {#each liste as m (m.id)}
       {@const sperre = loeschSperre(m)}
-      <li class="flex flex-col gap-3 rounded-xl border p-4">
+      <li class="flex min-w-0 flex-col gap-3 rounded-xl border p-4">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <strong class="truncate">{m.bezeichnung}</strong>
@@ -252,6 +258,7 @@
           </div>
           <div class="truncate text-sm text-muted-foreground">{m.absender_name} &lt;{m.absender_adresse}&gt;</div>
         </div>
+        {#if m.absender_hinweis}<Meldung art="warnung">{m.absender_hinweis}</Meldung>{/if}
         {#if m.passwort_fehlt}
           <Meldung art="warnung">Passwort fehlt – bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.</Meldung>
         {:else if m.passwort_problem}
@@ -298,7 +305,7 @@
       </Feld>
       <fieldset class="m-0 grid gap-4 border-0 p-0">
         <legend class="mb-1 text-sm font-semibold">Absender</legend>
-        <Feld id="ms-absender-name" titel="Name" hinweis="So erscheint der Absender im Postfach der Empfänger.">
+        <Feld id="ms-absender-name" titel="Name" hinweis="So erscheint der Absender im Postfach der Empfänger. Nur der Name, z. B. „Praxis Muster“.">
           <Input id="ms-absender-name" autocomplete="off" bind:value={f.absender_name} aria-describedby="ms-absender-name-hinweis" />
         </Feld>
         <Feld id="ms-absender-adresse" titel="E-Mail-Adresse">
@@ -347,7 +354,7 @@
           Standard: neue Newsletter und alle Bestätigungs-Mails gehen hierüber
         </label>
       {/if}
-      {#if formFehler}<Meldung>{formFehler}</Meldung>{/if}
+      {#if formFehler}<div use:zeigen><Meldung>{formFehler}</Meldung></div>{/if}
       <!-- Bleibt beim Scrollen unten sichtbar, damit „Speichern“ auch auf kleinen Bildschirmen erreichbar ist. -->
       <Dialog.Footer class="sticky -bottom-4 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
         <Button type="button" variant="outline" onclick={() => (offen = false)}>Abbrechen</Button>

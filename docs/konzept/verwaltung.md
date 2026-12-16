@@ -19,8 +19,8 @@ Technisch dieselbe Grundlage wie thermoctl: Svelte 5, Tailwind 4, shadcn-svelte 
 Design-Tokens in `oklch`, Dunkelmodus über die Klasse `dark` am `<html>` (Wahl „System / Hell / Dunkel“ im
 Browser gespeichert), Fokusrahmen 2 px, Sprunglink „Zum Inhalt“, Schublade mit Fokusführung und `inert`.
 
-**Kein Fremd-Branding:** Name in der Leiste ist der konfigurierte Absender (`NEWSLETTER_SENDER_NAME`, im
-Beispiel „Beispielpraxis“) mit dem Zusatz „Newsletter“; Akzentfarbe ist die konfigurierte
+**Kein Fremd-Branding:** Name in der Leiste ist der Name des aktiven Kunden mit dem Zusatz „Newsletter“ (der
+erste Kunde heißt ab Werk „Standard“; allein und nicht umbenannt steht nur „Newsletter“), nie der Absender; Akzentfarbe ist die konfigurierte
 (`NEWSLETTER_ACCENT_COLOR`, Beispiel `#0054a3`), nicht das Türkis von thermoctl. Keine Logos, kein Fußzeilen-
 Hinweis von thermoctl.
 

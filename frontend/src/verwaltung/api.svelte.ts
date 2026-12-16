@@ -31,7 +31,6 @@ export type Sitzung = {
   rechte: string[];
   rechte_namen: RechtName[];
   csrf: string;
-  absender: string;
   superadmin: boolean;
   /** Der gewählte Kunde und alle, zu denen die Person Zugang hat. */
   mandant: KundeKurz;

@@ -124,6 +124,9 @@
       {#each d.warnungen as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
         <Meldung art="warnung">
           {w.text}
+          {#if w.art === 'absendername' && app.darf('mailserver.verwalten')}
+            <a class="ml-1 font-medium underline underline-offset-4" href={href('/mailserver')}>Zu den Mailservern</a>
+          {/if}
           {#if w.versand && app.darf('versand.lesen')}
             <a class="ml-1 font-medium underline underline-offset-4" href={href(`/campaigns/${w.versand}`)}>Zum Versand</a>
           {/if}
