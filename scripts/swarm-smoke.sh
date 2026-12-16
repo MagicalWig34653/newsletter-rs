@@ -1,21 +1,28 @@
 #!/usr/bin/env bash
 # Smoke des Swarm-Stacks auf einem eigenen Wegwerf-Swarm (Docker in Docker, Container newsletter-rs-swarm-smoke):
 #   scripts/swarm-smoke.sh [ABBILD]        (Standard: newsletter-rs:abnahme, Plattform des Hosts)
+#   CONTAINER_PRAEFIX=newsletter-rs-…      eigene Container-Namen, wenn schon ein anderer Lauf läuft
+#
+# Zwei Läufe: der Standardlauf (1–6) richtet nur mit den Pflichtangaben ein (--public-url, --db-host,
+# --db-password-file; --tag setzt allein das Abbild unter Test ein), der zweite Lauf (6b) mit den Sonderwerten.
+# Die Schritte 7 und 8 prüfen Bestand und zweiten Node.
 #
 # Der Projektordner wird wie ein Checkout des Branches deploy aufgebaut (deploy/branch/export.sh), dann laufen
 # setup.sh, settings.sh und update.sh genau wie auf dem Server, nur mit DOCKER_HOST auf den Wegwerf-Swarm:
 #   1. setup.sh --dry-run: zeigt alles, ändert nichts (keine .env, keine Secrets, kein Stack)
-#   2. Erstinstallation mit setup.sh --yes --tag sha-aaaaaaa auf einem Swarm ohne weitere Netze: .env (0600), Secrets
-#      (Schlüssel der Mailserver-Passwörter nur als Secret), Backup-Befehl, Migrationsjob, Stack, /ready, erster
-#      Verwalter (Einrichtungslink); kein Netz außer dem eigenen
+#   2. Erstinstallation nur mit Pflichtangaben auf einem Swarm ohne weitere Netze: .env (0600, außer den Pflichtangaben
+#      wie die Vorlage), Secrets (Schlüssel der Mailserver-Passwörter nur als Secret), Migrationsjob, Stack, erster
+#      Verwalter wie von setup.sh genannt mit admin.sh (Einrichtungslink); kein Netz außer dem eigenen
 #   3. Mailserver Mailpit eintragen (sonst in der Verwaltung), dann wie der TLS-Proxy des Servers über den
 #      veröffentlichten Port 38090: Anmeldung bis zur Bestätigungs-Mail in
-#      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Proxy-Netz = ingress)
+#      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Netz ingress gilt ohne Eintrag)
 #   4. settings.sh --set (ein Wert des Programms), update.sh --redeploy: neue Werte kommen an; fremde Deploy-Sperre
 #      und unerreichbarer Docker: beide Skripte brechen ab, .env unverändert
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
-#   6. healthcheck.sh, admin.sh und Browser-E2E (erste Person über den Link aus setup.sh, Einladung per Mail in Mailpit
+#   6. healthcheck.sh, admin.sh und Browser-E2E (erste Person über den Link aus Schritt 2, Einladung per Mail in Mailpit
 #      bis zur ersten Anmeldung der eingeladenen Person, Sperre, Test-Mail an chef@example.test)
+#   6b. Zweiter Lauf, neue Erstinstallation mit Sonderwerten: --port, --replicas, --website-key-file,
+#      --turnstile-secret-file, --backup-command (läuft vor Installation und Update), --admin-email/--admin-name
 #   7. Bestand: Einrichtung mit den Skripten und dem veröffentlichten Abbild von ALT_REF mit Standardwerten (ganze
 #      Adresse samt ssl-mode=required als Secret, Migration scheitert), dann update.sh von heute (stellt selbst um),
 #      Rückweg auf das alte Abbild, wieder vor, Datenbank per settings.sh ändern (falsches und richtiges Passwort)
@@ -23,14 +30,14 @@
 #      app (Port 38090) auf dem anderen Node; healthcheck.sh prüft beide; admin.sh auf einem Manager ohne lokale App
 #      (Einmal-Dienst); Ausfall des Nodes: bevorzugter Port tot, allgemeiner antwortet (Ersatz); Rückkehr; Anzahl je
 #      Dienst einstellbar; Rückweg ohne Node: app-bevorzugt verschwindet, kein Wächter
-# Alle Schritte mit Standardwerten, ohne Schalter, die Fehler umgehen.
+# Keine Schalter, die Fehler umgehen.
 # Entfernt am Ende nur den eigenen Container samt Volumes. Mit SMOKE_LOG=DATEI zusätzlich als Beleg in eine Datei.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ABBILD=${1:-newsletter-rs:abnahme}
 DIND_IMAGE=${DIND_IMAGE:-docker:29-dind}
-C=newsletter-rs-swarm-smoke
+C=${CONTAINER_PRAEFIX:-newsletter-rs}-swarm-smoke # eigener Präfix: zwei Läufe stören sich nicht
 REPO=ghcr.io/magicalwig34653/newsletter-rs
 TAG_A=sha-aaaaaaa
 TAG_B=sha-bbbbbbb
@@ -65,12 +72,13 @@ docker image inspect "$ABBILD" >/dev/null 2>&1 || fehler "Abbild $ABBILD fehlt (
 # Wegwerf-Swarm: Docker-Daemon ohne TLS nur auf 127.0.0.1 des Hosts, Mailpit-Oberfläche ebenso.
 aufraeumen
 docker run -d --privileged --name "$C" -e DOCKER_TLS_CERTDIR= \
-  -p 127.0.0.1::2375 -p 127.0.0.1::8025 -p 127.0.0.1::38090 -p 127.0.0.1::38091 "$DIND_IMAGE" >/dev/null
+  -p 127.0.0.1::2375 -p 127.0.0.1::8025 -p 127.0.0.1::38090 -p 127.0.0.1::38091 -p 127.0.0.1::38092 "$DIND_IMAGE" >/dev/null
 DOCKER_PORT=$(docker port "$C" 2375/tcp | head -1)
 MAILPIT=http://$(docker port "$C" 8025/tcp | head -1)
 # Der Port des Newsletters im Wegwerf-Swarm (Standard NEWSLETTER_SWARM_PORT), so wie ihn der TLS-Proxy erreicht.
 APP=http://$(docker port "$C" 38090/tcp | head -1)
 APP_BEVORZUGT=http://$(docker port "$C" 38091/tcp | head -1) # Port des bevorzugten Dienstes (Schritt 8)
+APP_SONDER=http://$(docker port "$C" 38092/tcp | head -1)     # abweichender Port des zweiten Laufs (6b)
 for _ in $(seq 1 120); do DOCKER_HOST=tcp://$DOCKER_PORT docker info >/dev/null 2>&1 && break; sleep 0.5; done
 for bild in "$ABBILD" mariadb:11 mariadb:12.3 axllent/mailpit:latest "$HELFER" "$REPO:sha-$ALT_REF"; do
   docker image inspect "$bild" >/dev/null 2>&1 || docker pull -q --platform "linux/$ARCH" "$bild" >/dev/null
@@ -106,21 +114,15 @@ U=$P/deploy/swarm/update.sh
 S=$P/deploy/swarm/settings.sh
 # Passwort der Wegwerf-MariaDB aus scripts/swarm-smoke-dienste.yaml.
 printf 'nur-smoke-test\n' >"$TMP/db-pw"
-# Website-Anbindung an: Schlüssel und Turnstile-Geheimnis kommen als Secret an und gelten (Prüfung in Schritt 3).
-openssl rand -hex 32 >"$TMP/website-key"
-printf 'nur-smoke-test\n' >"$TMP/turnstile"
+# Standardlauf: nur die Pflichtangaben. --tag gehört zum Testaufbau (das Abbild unter Test statt des Builds hinter latest).
 SETUP=("$P/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
-  --public-url "$PUB"
-  --db-host "$KNOTEN" --db-password-file "$TMP/db-pw"
-  --website-key-file "$TMP/website-key" --turnstile-secret-file "$TMP/turnstile"
-  --backup-command "echo sicherung >> $TMP/sicherungen")
+  --public-url "$PUB" --db-host "$KNOTEN" --db-password-file "$TMP/db-pw")
 
 log "1. Trockenlauf der Erstinstallation (setup.sh --dry-run)"
 "${SETUP[@]}" --dry-run || fehler "Trockenlauf scheitert"
 [[ ! -e "$P/.env" ]] || fehler "Trockenlauf hat .env angelegt"
 [[ -z "$(docker secret ls -q)" ]] || fehler "Trockenlauf hat Secrets angelegt"
 [[ -z "$(docker stack ls --format '{{.Name}}' | grep -x "$STACK" || true)" ]] || fehler "Trockenlauf hat den Stack angelegt"
-[[ ! -e "$TMP/sicherungen" ]] || fehler "Trockenlauf hat gesichert"
 log "Trockenlauf ändert nichts"
 
 log "1b. Erstinstallation mit falschem DB-Passwort: die Verbindungsprüfung hält vor dem Anlegen an"
@@ -134,8 +136,7 @@ grep -q 'Anmeldung fehlgeschlagen' "$TMP/setup-falsch.out" || fehler "keine Meld
 log "falsches Passwort: Abbruch, keine .env, keine Secrets"
 
 log "2. Erstinstallation $TAG_A (setup.sh --yes)"
-"${SETUP[@]}" --admin-email chef@example.test --admin-name Chef | tee "$TMP/setup.out" ||
-  fehler "Erstinstallation scheitert"
+"${SETUP[@]}" | tee "$TMP/setup.out" || fehler "Erstinstallation scheitert"
 # Außer dem eigenen Netz des Stacks (dem des Test-Stacks und docker_gwbridge, das Docker beim ersten Dienst selbst
 # anlegt) entsteht keins; ein vorhandenes braucht es nicht.
 neu=$(comm -13 <(echo "$NETZE_VORHER") <(docker network ls --format '{{.Name}}' | sort) |
@@ -145,15 +146,23 @@ grep -q 'Anmeldung erfolgreich' "$TMP/setup.out" || fehler "setup.sh hat die Dat
 grep -qF "127.0.0.1:38090" "$TMP/setup.out" || fehler "setup.sh nennt das Ziel des TLS-Proxys nicht"
 [[ "$(stat -c %a "$P/.env" 2>/dev/null || stat -f %Lp "$P/.env")" == 600 ]] || fehler ".env nicht mit Modus 600 angelegt"
 grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env ohne NEWSLETTER_IMAGE_TAG=$TAG_A"
+# Standardweg: außer den Pflichtangaben (und dem Stand) steht in .env, was die Vorlage vorgibt.
+abweichend=$(comm -13 <(grep -E '^[A-Z_]+=' "$P/.env.example" | sort) <(grep -E '^[A-Z_]+=' "$P/.env" | sort) | cut -d= -f1 | tr '\n' ' ')
+[[ "$abweichend" == "DB_HOST DB_PASSWORD_SECRET NEWSLETTER_IMAGE_TAG NEWSLETTER_IMAGE_TAG_PREVIOUS NEWSLETTER_PUBLIC_URL " ]] ||
+  fehler "Standardlauf ändert mehr als die Pflichtangaben: $abweichend"
 ! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$P/.env" || fehler "Schlüssel der Mailserver-Passwörter steht in .env"
 ! grep -q 'nur-smoke-test' "$P/.env" || fehler "DB-Passwort steht in .env"
 for s in "${STACK}_db_password" "${STACK}_encryption_key" "${STACK}_website_key" "${STACK}_turnstile_secret"; do
   docker secret inspect "$s" >/dev/null || fehler "Secret $s fehlt"
 done
 ! docker secret inspect "${STACK}_smtp_pass" >/dev/null 2>&1 || fehler "Secret smtp_pass angelegt (gibt es nicht mehr)"
-[[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "Backup-Befehl lief nicht genau einmal"
+grep -q 'Website-Anbindung: aus' "$TMP/setup.out" || fehler "setup.sh nennt die Website-Anbindung nicht als aus"
 [[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Replikas bereit"
-grep -q "^$PUB/verwaltung/einrichten" "$TMP/setup.out" || fehler "kein Einrichtungslink für den ersten Verwalter"
+# Ohne --admin-email nennt setup.sh admin.sh als nächsten Schritt: genau so entsteht die erste Person.
+grep -q 'deploy/swarm/admin.sh anlegen' "$TMP/setup.out" || fehler "setup.sh nennt den nächsten Schritt nicht"
+"$P/deploy/swarm/admin.sh" anlegen --email chef@example.test --name Chef >"$TMP/chef.out" 2>&1 ||
+  { cat "$TMP/chef.out"; fehler "admin.sh für die erste Person scheitert"; }
+grep -q "$PUB/verwaltung/einrichten" "$TMP/chef.out" || { cat "$TMP/chef.out"; fehler "kein Einrichtungslink für den ersten Verwalter"; }
 "${SETUP[@]}" >/dev/null 2>&1 && fehler "zweiter Lauf von setup.sh hat nicht abgebrochen"
 log "Stack läuft: $(docker service ls --filter name=${STACK}_ --format '{{.Name}} {{.Replicas}} {{.Image}}' | tr '\n' ';')"
 
@@ -191,11 +200,11 @@ ip=$(docker exec "$DB_ID" mariadb -N -unewsletter -pnur-smoke-test newsletter \
   -e "SELECT signup_ip FROM contacts WHERE email='$ADRESSE'" 2>/dev/null)
 [[ "$ip" == 203.0.113.7 ]] || fehler "gespeicherte Anmelde-IP ist '$ip' statt der Leser-IP 203.0.113.7 (Netz ingress: $INGRESS)"
 log "Leser-IP 203.0.113.7 gespeichert (Proxy-Netz ingress $INGRESS)"
-# Website-Anbindung ist aus den Secrets an: ohne Signatur 401 (aus wäre 404).
-code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
-  -H 'content-type: application/json' -d '{}' "$APP/api/website/anmelden")
-[[ "$code" == 401 ]] || fehler "Website-Anmeldung ohne Signatur: $code statt 401"
-log "Website-Anbindung aktiv, ohne Signatur abgewiesen"
+# Ohne Schlüssel ist die Website-Anbindung aus (404); an wäre 401 ohne Signatur (6b).
+website_code() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "$1/api/website/anmelden"; }
+code=$(website_code "$APP")
+[[ "$code" == 404 ]] || fehler "Website-Anmeldung ohne Schlüssel: $code statt 404"
+log "Website-Anbindung aus (Standard)"
 
 log "4. Einstellungen ändern (settings.sh --set) und neu ausrollen (update.sh --redeploy)"
 "$S" --set NEWSLETTER_MCP_IMPORT_DIR=/tmp ||
@@ -210,7 +219,6 @@ cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf von --redeploy hat .en
 [[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Replikas nach --redeploy"
 docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
   grep -qx 'NEWSLETTER_MCP_IMPORT_DIR=/tmp' || fehler "neuer Wert nicht an die App ausgerollt"
-[[ "$(wc -l <"$TMP/sicherungen")" -eq 1 ]] || fehler "--redeploy hat gesichert (ohne Migration nicht nötig)"
 log "Neue Werte laufen (1 Replik, fest)"
 # Deploy-Sperre im echten Swarm: fremde Sperre bzw. unerreichbarer Docker, nichts ändert sich
 cp "$P/.env" "$TMP/env-vorher"
@@ -227,7 +235,8 @@ docker config rm "${STACK}_deployment-lock" >/dev/null || fehler "fremde Sperre 
 log "Sperre: zweiter Lauf und unerreichbarer Docker brechen ab, .env unverändert"
 
 log "5. Update auf $TAG_B und Rückweg"
-"$U" --tag "$TAG_B" --yes || fehler "Update scheitert"
+"$U" --tag "$TAG_B" --yes 2>&1 | tee "$TMP/update.out" || fehler "Update scheitert"
+grep -q 'Kein NEWSLETTER_BACKUP_COMMAND eingetragen' "$TMP/update.out" || fehler "update.sh sagt nicht, dass niemand sichert"
 grep -qx "NEWSLETTER_IMAGE_TAG_PREVIOUS=$TAG_A" "$P/.env" || fehler "Vorgänger nicht gemerkt"
 [[ "$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' ${STACK}_app)" == "$REPO:$TAG_B"* ]] ||
   fehler "App läuft nicht auf $TAG_B"
@@ -236,14 +245,13 @@ grep -qx "NEWSLETTER_IMAGE_TAG_PREVIOUS=$TAG_A" "$P/.env" || fehler "Vorgänger 
   fehler "App nach dem Rückweg nicht auf $TAG_A"
 grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env nach dem Rückweg nicht auf $TAG_A"
 h "$APP/ready" >/dev/null || fehler "/ready nach dem Rückweg nicht 200"
-[[ "$(wc -l <"$TMP/sicherungen")" -eq 2 ]] || fehler "Update ohne Backup"
 log "Update und Rückweg grün"
 
 log "6. healthcheck.sh, Einladung bis zur ersten Anmeldung und Test-Mail (Browser-E2E), admin.sh"
 "$P/deploy/swarm/healthcheck.sh" --url "$APP" | tee "$TMP/health.out" || fehler "healthcheck.sh scheitert"
 grep -q "$TAG_A" "$TMP/health.out" || fehler "healthcheck.sh nennt den laufenden Stand nicht"
-LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/setup.out" | head -1)
-[[ -n "$LINK" ]] || fehler "kein Einrichtungslink der ersten Person in der Ausgabe von setup.sh"
+LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/chef.out" | head -1)
+[[ -n "$LINK" ]] || fehler "kein Einrichtungslink der ersten Person in der Ausgabe von admin.sh"
 # shellcheck source=scripts/dienste.sh
 ROOT=$PWD
 source scripts/dienste.sh
@@ -257,13 +265,45 @@ tail -1 "$TMP/e2e.log"
 "$P/deploy/swarm/admin.sh" anlegen --email zweite@example.test --name Zweite >"$TMP/admin.out" 2>&1 ||
   { cat "$TMP/admin.out"; fehler "admin.sh scheitert"; }
 grep -q "verwaltung/einrichten" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
-log "Von null: Einrichtungslink aus setup.sh, Passkey, Einladung per Mail, erste Anmeldung der eingeladenen Person, Test-Mail: grün"
-log "7. Bestand $ALT_REF: ganze Datenbank-Adresse mit ssl-mode=required als Secret"
-docker stack rm "$STACK" >/dev/null
-for _ in $(seq 1 60); do [[ -z "$(docker network ls -q -f name="${STACK}_intern")" ]] && break; sleep 2; done
-docker secret ls --format '{{.Name}}' | grep "^${STACK}_" | xargs -r docker secret rm >/dev/null
+log "Von null: Einrichtungslink aus admin.sh, Passkey, Einladung per Mail, erste Anmeldung der eingeladenen Person, Test-Mail: grün"
 DB_ID=$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)
 sql() { docker exec -i "$DB_ID" mariadb -uroot -pnur-smoke-root -N "$@"; }
+stack_weg() { # Stack und seine Secrets weg, für die nächste Erstinstallation
+  docker stack rm "$STACK" >/dev/null
+  for _ in $(seq 1 60); do [[ -z "$(docker network ls -q -f name="${STACK}_intern")" ]] && break; sleep 2; done
+  docker secret ls --format '{{.Name}}' | grep "^${STACK}_" | xargs -r docker secret rm >/dev/null
+}
+
+log "6b. Zweiter Lauf: Erstinstallation mit Sonderwerten"
+stack_weg
+sql -e "DROP DATABASE newsletter; CREATE DATABASE newsletter;" || fehler "Test-Datenbank nicht geleert"
+P2=$TMP/srv/sonder
+deploy/branch/export.sh "$P2"
+openssl rand -hex 32 >"$TMP/website-key"
+printf 'nur-smoke-test\n' >"$TMP/turnstile"
+SONDER=("$P2/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
+  --public-url "$PUB" --db-host "$KNOTEN" --db-password-file "$TMP/db-pw"
+  --port 38092 --replicas 2 --website-key-file "$TMP/website-key" --turnstile-secret-file "$TMP/turnstile"
+  --backup-command "echo sicherung >> $TMP/sicherungen" --admin-email chef@example.test --admin-name Chef)
+sicherungen() { [[ -e "$TMP/sicherungen" ]] && grep -c . "$TMP/sicherungen" || echo 0; }
+"${SONDER[@]}" --dry-run >/dev/null || fehler "Trockenlauf mit Sonderwerten scheitert"
+[[ ! -e "$P2/.env" && "$(sicherungen)" == 0 ]] || fehler "Trockenlauf mit Sonderwerten hat etwas geändert oder gesichert"
+"${SONDER[@]}" | tee "$TMP/sonder.out" || fehler "Erstinstallation mit Sonderwerten scheitert"
+grep -q 'Website-Anbindung: an' "$TMP/sonder.out" || fehler "setup.sh nennt die Website-Anbindung nicht als an"
+grep -q "$PUB/verwaltung/einrichten" "$TMP/sonder.out" || fehler "kein Einrichtungslink aus --admin-email"
+for kv in NEWSLETTER_SWARM_PORT=38092 NEWSLETTER_REPLICAS=2; do
+  grep -qx "$kv" "$P2/.env" || fehler ".env ohne $kv"
+done
+[[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "2/2" ]] || fehler "nicht 2/2 Replikas bereit"
+h "$APP_SONDER/ready" >/dev/null || fehler "/ready auf dem abweichenden Port antwortet nicht"
+[[ "$(website_code "$APP_SONDER")" == 401 ]] || fehler "Website-Anbindung nicht an (401 ohne Signatur erwartet)"
+[[ "$(sicherungen)" == 1 ]] || fehler "Backup-Befehl lief bei der Installation nicht genau einmal"
+"$P2/deploy/swarm/update.sh" --tag "$TAG_B" --yes || fehler "Update mit Sonderwerten scheitert"
+[[ "$(sicherungen)" == 2 ]] || fehler "Update ohne Backup"
+log "Sonderwerte: Port 38092, 2 Replikas, Website-Anbindung an, Sicherung vor Installation und Update, Einrichtungslink"
+
+log "7. Bestand $ALT_REF: ganze Datenbank-Adresse mit ssl-mode=required als Secret"
+stack_weg
 # Passwort mit Sonderzeichen: Kodierung in der alten Adresse und Zerlegen müssen stimmen.
 PW_ALT='Zx9 p@ss/w%rt?#:1'
 sql -e "DROP DATABASE newsletter; CREATE DATABASE newsletter; ALTER USER 'newsletter'@'%' IDENTIFIED BY '$PW_ALT';" ||
