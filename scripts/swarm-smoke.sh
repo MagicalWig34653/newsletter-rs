@@ -18,7 +18,8 @@
 #      Mailpit (nie echte Adressen), gespeichert ist die Leser-IP aus X-Forwarded-For (Netz ingress gilt ohne Eintrag)
 #   4. settings.sh --set (ein Wert des Programms), update.sh --redeploy: neue Werte kommen an; fremde Deploy-Sperre
 #      und unerreichbarer Docker: beide Skripte brechen ab, .env unverändert
-#   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
+#   5. Update --tag sha-bbbbbbb (rollierend, start-first, vorher die eingebaute Sicherung), danach --rollback zurück auf
+#      sha-aaaaaaa; 5b. backup-db.sh, eine Zeile ändern, restore-db.sh (auch in restore_probe): der alte Stand ist da
 #   6. healthcheck.sh, admin.sh und Browser-E2E (erste Person über den Link aus Schritt 2, Einladung per Mail in Mailpit
 #      bis zur ersten Anmeldung der eingeladenen Person, Sperre, Test-Mail an chef@example.test)
 #   6b. Zweiter Lauf, neue Erstinstallation mit Sonderwerten: --port, --replicas, --website-key-file,
@@ -45,7 +46,10 @@ ALT_REF=6f02386
 HELFER=docker:29-cli
 STACK=newsletter
 ARCH=$(docker version --format '{{.Server.Arch}}')
-TMP=$(mktemp -d)
+# Unter $HOME, nicht in $TMPDIR: der Wegwerf-Swarm bindet den Ordner ein, und Docker in einer VM (colima auf dem Mac)
+# sieht vom Host nur das Heimatverzeichnis.
+mkdir -p "$HOME/.cache"
+TMP=$(mktemp -d "$HOME/.cache/newsletter-rs-smoke.XXXXXX")
 
 if [[ -n "${SMOKE_LOG:-}" ]]; then exec > >(tee "$SMOKE_LOG") 2>&1; fi
 START=$(date +%s)
@@ -71,7 +75,10 @@ docker image inspect "$ABBILD" >/dev/null 2>&1 || fehler "Abbild $ABBILD fehlt (
 
 # Wegwerf-Swarm: Docker-Daemon ohne TLS nur auf 127.0.0.1 des Hosts, Mailpit-Oberfläche ebenso.
 aufraeumen
-docker run -d --privileged --name "$C" -e DOCKER_TLS_CERTDIR= \
+# $TMP liegt im Wegwerf-Swarm unter demselben Pfad: die Sicherung bindet ihren Ordner in einen Einmal-Dienst ein.
+# Er muss vorher da sein (aufraeumen hat ihn eben entfernt), sonst legt Docker ihn auf Linux als root an.
+mkdir -m 700 "$TMP"
+docker run -d --privileged --name "$C" -e DOCKER_TLS_CERTDIR= -v "$TMP:$TMP" \
   -p 127.0.0.1::2375 -p 127.0.0.1::8025 -p 127.0.0.1::38090 -p 127.0.0.1::38091 -p 127.0.0.1::38092 "$DIND_IMAGE" >/dev/null
 DOCKER_PORT=$(docker port "$C" 2375/tcp | head -1)
 MAILPIT=http://$(docker port "$C" 8025/tcp | head -1)
@@ -236,7 +243,9 @@ log "Sperre: zweiter Lauf und unerreichbarer Docker brechen ab, .env unveränder
 
 log "5. Update auf $TAG_B und Rückweg"
 "$U" --tag "$TAG_B" --yes 2>&1 | tee "$TMP/update.out" || fehler "Update scheitert"
-grep -q 'Kein NEWSLETTER_BACKUP_COMMAND eingetragen' "$TMP/update.out" || fehler "update.sh sagt nicht, dass niemand sichert"
+grep -q 'Sicherung vorher: scripts/backup-db.sh' "$TMP/update.out" || fehler "update.sh nennt die eingebaute Sicherung nicht"
+VOR_UPDATE=$(compgen -G "$P/backups/newsletter-*" | head -1 || true)
+grep -qF "$ADRESSE" "$VOR_UPDATE/database.sql" 2>/dev/null || fehler "Update ohne Sicherung der Datenbank"
 grep -qx "NEWSLETTER_IMAGE_TAG_PREVIOUS=$TAG_A" "$P/.env" || fehler "Vorgänger nicht gemerkt"
 [[ "$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' ${STACK}_app)" == "$REPO:$TAG_B"* ]] ||
   fehler "App läuft nicht auf $TAG_B"
@@ -246,6 +255,24 @@ grep -qx "NEWSLETTER_IMAGE_TAG_PREVIOUS=$TAG_A" "$P/.env" || fehler "Vorgänger 
 grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env nach dem Rückweg nicht auf $TAG_A"
 h "$APP/ready" >/dev/null || fehler "/ready nach dem Rückweg nicht 200"
 log "Update und Rückweg grün"
+
+log "5b. Sichern, eine Zeile ändern, zurückspielen"
+sql() { docker exec -i "$DB_ID" mariadb -uroot -pnur-smoke-root -N "$@"; }
+stand() { sql newsletter -e "SELECT signup_ip FROM contacts WHERE email='$ADRESSE'"; }
+"$P/scripts/backup-db.sh" "$TMP/sicherung" || fehler "backup-db.sh scheitert"
+(cd "$TMP/sicherung" && shasum -a 256 -c SHA256SUMS >/dev/null) || fehler "Prüfsummen der Sicherung stimmen nicht"
+sql newsletter -e "UPDATE contacts SET signup_ip='192.0.2.99' WHERE email='$ADRESSE'" || fehler "Zeile nicht geändert"
+[[ "$(stand)" == 192.0.2.99 ]] || fehler "Änderung nicht angekommen"
+# Probe in eine neue Datenbank: die App läuft weiter, die laufende bleibt.
+sql -e "GRANT ALL ON \`restore\\_%\`.* TO 'newsletter'@'%';" || fehler "Recht für restore_… nicht vergeben"
+"$P/scripts/restore-db.sh" "$TMP/sicherung" restore_probe --yes || fehler "restore-db.sh in restore_probe scheitert"
+[[ "$(sql restore_probe -e "SELECT signup_ip FROM contacts WHERE email='$ADRESSE'")" == 203.0.113.7 && "$(stand)" == 192.0.2.99 ]] ||
+  fehler "restore_probe hat nicht den alten Stand (oder die laufende Datenbank wurde geändert)"
+"$P/scripts/restore-db.sh" "$TMP/sicherung" --yes || fehler "restore-db.sh scheitert"
+[[ "$(stand)" == 203.0.113.7 ]] || fehler "nach dem Zurückspielen nicht der alte Stand: $(stand)"
+h "$APP/ready" >/dev/null || fehler "/ready nach dem Zurückspielen nicht 200"
+[[ -z "$(docker service ls -q -f name="${STACK}_sicherung" -f name="${STACK}_zurueckspielen")" ]] || fehler "Einmal-Dienst für Sicherung oder Zurückspielen blieb liegen"
+log "Zurückgespielt: alter Stand, /ready 200, Probe in restore_probe"
 
 log "6. healthcheck.sh, Einladung bis zur ersten Anmeldung und Test-Mail (Browser-E2E), admin.sh"
 "$P/deploy/swarm/healthcheck.sh" --url "$APP" | tee "$TMP/health.out" || fehler "healthcheck.sh scheitert"
@@ -266,8 +293,6 @@ tail -1 "$TMP/e2e.log"
   { cat "$TMP/admin.out"; fehler "admin.sh scheitert"; }
 grep -q "verwaltung/einrichten" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
 log "Von null: Einrichtungslink aus admin.sh, Passkey, Einladung per Mail, erste Anmeldung der eingeladenen Person, Test-Mail: grün"
-DB_ID=$(docker ps -q -f label=com.docker.swarm.service.name=newsletter-test_db | head -1)
-sql() { docker exec -i "$DB_ID" mariadb -uroot -pnur-smoke-root -N "$@"; }
 stack_weg() { # Stack und seine Secrets weg, für die nächste Erstinstallation
   docker stack rm "$STACK" >/dev/null
   for _ in $(seq 1 60); do [[ -z "$(docker network ls -q -f name="${STACK}_intern")" ]] && break; sleep 2; done

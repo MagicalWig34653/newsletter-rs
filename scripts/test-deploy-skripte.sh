@@ -74,9 +74,9 @@ projekt() { "$B" "$QUELLE/deploy/branch/export.sh" "$1"; }
 # ---------------------------------------------------------------- Branch deploy
 echo "== Branch deploy: jedes Skript startet aus dem ausgelieferten Dateisatz"
 D="$WORK/deploy-branch"; projekt "$D"
-for s in "$QUELLE"/deploy/swarm/*.sh "$QUELLE"/deploy/compose/*.sh; do
+for s in "$QUELLE"/deploy/swarm/*.sh "$QUELLE"/deploy/compose/*.sh "$QUELLE"/scripts/{backup,restore}-db.sh; do
   s="${s#"$QUELLE"/}"
-  case "$s" in deploy/swarm/lib.sh | deploy/swarm/lock.sh) continue ;; esac # nur eingebunden
+  case "${s##*/}" in lib.sh|lock.sh|changes.sh|placement.sh|secrets.sh) continue ;; esac # nur eingebunden
   pruefe "$s --help" bash -c 'out="$(timeout 60 "$1" "$2" --help 2>&1)" || { echo "$out"; exit 1; }' _ "$B" "$D/$s"
 done
 
@@ -87,14 +87,16 @@ neu() { rm -f "$E" "$E".bak.*; cp "$P/.env.example" "$E"; chmod 600 "$E"; : > "$
 st() { timeout 60 "$B" "$S" "$@"; }
 
 echo "== Tabellen"
-pruefe "jede Variable der Vorlage steht in config-registry.tsv" \
+pruefe "jede Variable der Vorlage steht in config-registry.tsv oder config-extra.tsv" \
   bash -c 'for k in $(grep -oE "^[A-Z][A-Z0-9_]*=" "$1/.env.example" | tr -d =); do
-             awk -F"\t" -v k="$k" "\$1 == k { f = 1 } END { exit !f }" "$1/deploy/swarm/config-registry.tsv" || { echo "$k"; exit 1; }
+             awk -F"\t" -v k="$k" "\$1 == k { f = 1 } END { exit !f }" "$1"/deploy/swarm/config-{registry,extra}.tsv || { echo "$k"; exit 1; }
            done' _ "$P"
-pruefe "jede Zeile der Tabelle hat 11 Spalten" \
-  awk -F'\t' '!/^#/ && NF && NF != 11 { bad = 1 } END { exit bad }' "$P/deploy/swarm/config-registry.tsv"
+pruefe "jede Zeile der Tabellen hat 11 Spalten" \
+  awk -F'\t' '!/^#/ && NF && NF != 11 { bad = 1 } END { exit bad }' "$P"/deploy/swarm/config-{registry,extra}.tsv
+pruefe "keine Variable steht in beiden Tabellen oder doppelt" \
+  awk -F'\t' '!/^#/ && NF && n[$1]++ { print $1; bad = 1 } END { exit bad }' "$P"/deploy/swarm/config-{registry,extra}.tsv
 pruefe "Tabelle kennt nur Variablen der Vorlage und der Stacks (außer Geheimnisse und Zustand von update.sh)" \
-  bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1/deploy/swarm/config-registry.tsv"); do
+  bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1"/deploy/swarm/config-{registry,extra}.tsv); do
              [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = DATABASE_URL_SECRET ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
            done' _ "$P"
 
@@ -512,7 +514,7 @@ case "$1 ${2:-}" in
   "info --format") echo true ;;
   "secret inspect") [ -n "${STUB_SECRETS:-}" ] || exit 0; for s in $STUB_SECRETS; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3" ;;
-  "service logs") case "$*" in *t-neu*) [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;; *) printf '%s\n' "${STUB_UMSTELLUNG:-}" ;; esac ;;
+  "service logs") case "$*" in *_sicherung*) echo FERTIG ;; *t-neu*) [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;; *) printf '%s\n' "${STUB_UMSTELLUNG:-}" ;; esac ;;
   "image inspect") exit 0 ;;
   "node inspect") case "$*" in *knoten-2) echo knoten-2 ;; *) exit 1 ;; esac ;;
   "node ls") if [ -n "${STUB_EIN_NODE:-}" ]; then printf 'nid2\n'; else printf 'nid2\nnid9\n'; fi ;;
@@ -626,12 +628,19 @@ printf 'NEWSLETTER_BACKUP_COMMAND='"'"'echo gesichert'"'"'\n' >> "$U/.env"
 PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --yes > "$WORK/update-yes.out" 2>&1 </dev/null; rc=$?
 pruefe "update --yes mit Backup-Befehl ohne Eingabe: Exit 0" gleich "$rc" 0
 pruefe "  Backup-Befehl lief" enthaelt "$WORK/update-yes.out" "gesichert"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-bbbbbbb\nNEWSLETTER_IMAGE_TAG_PREVIOUS=sha-aaaaaaa\n' >> "$U/.env"; : > "$STUB_LOG"
+sed -i.x '/^NEWSLETTER_BACKUP_COMMAND=/d' "$U/.env"; rm -f "$U/.env.x"
+PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --yes > "$WORK/update-gleich.out" 2>&1 </dev/null; rc=$?
+pruefe "gleicher Stand ohne --force: nichts zu tun" bash -c '[ "$1" = 0 ] && grep -q -- "--force" "$2" && ! grep -q "stack deploy" "$3"' _ "$rc" "$WORK/update-gleich.out" "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --force --yes > "$WORK/update-force.out" 2>&1 </dev/null; rc=$?
+pruefe "  --force: sichert, migriert und rollt trotzdem aus" bash -c '[ "$1" = 0 ] && grep -q newsletter_sicherung "$2" && grep -q "service update .*newsletter_migrate" "$2" && grep -q "stack deploy" "$2"' _ "$rc" "$STUB_LOG"
+pruefe "  Rücksprungziel bleibt der Vorgänger" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG_PREVIOUS sha-aaaaaaa
 
 echo "== update.sh: bevorzugter Node (eigener Dienst, eigener Port)"
 # Echter Swarm (Smoke, Schritt 8): ändert sich nur der Platz, bleibt eine erlaubte Instanz stehen; darauf darf --redeploy
 # nicht als „neue Instanz“ warten, sondern nur das Ende des Updates abwarten.
 pruefe "  --redeploy wartet nur bei Container/Grenzen/Netzen auf neue Instanzen, bei reinem Platz auf das Update-Ende" bash -c '
-  f="$1/deploy/swarm/update.sh"
+  f="$1/scripts/swarm-deploy.sh"
   grep -q "^  vorlage_c=.*ContainerSpec.*Resources.*Networks" "$f" && ! grep "^  vorlage_c=" "$f" | grep -q Placement &&
   grep -q "Auch bei neuem Platz: erst weiter, wenn Swarm das Update" "$f"' _ "$U"
 node_lauf() { # Datei Zeilen für .env...
@@ -750,8 +759,8 @@ pruefe "Proxy-Beispiel vorhanden" test -f "$QUELLE/deploy/proxy/nginx.conf.examp
 cat > "$BIN2/docker" <<'EOF'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
+for a in "$@"; do case "$a" in *:/sicherung) o="${a%:/sicherung}"; case "$*" in *mariadb-dump*) echo "-- MariaDB dump (Stub)" > "$o/database.sql"; (cd "$o" && { sha256sum database.sql 2>/dev/null || shasum -a 256 database.sql; } > SHA256SUMS) ;; esac; echo FERTIG ;; esac; done
 case "$*" in
-  *"exec -T db"*) cat >/dev/null 2>&1 <&0 || true; echo "-- MariaDB dump (Stub)" ;;
   "info --format"*) echo true ;;
   "compose version"*) echo "Docker Compose version v2" ;;
   *"ps --format"*|*"ps -q"*) echo cid ;;
@@ -770,21 +779,20 @@ printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$CP/.env"; sed -i.x '/^NEWSLETTE
 : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" --keep 2 > "$WORK/backup.out" 2>&1 </dev/null; rc=$?
 pruefe "backup.sh: Exit 0" gleich "$rc" 0
-pruefe "  Datei backups/newsletter-*.sql.gz" bash -c 'ls "$1"/backups/newsletter-*.sql.gz >/dev/null' _ "$CP"
-pruefe "  Modus 600" bash -c '[ "$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")" = 600 ]' _ "$(ls "$CP"/backups/newsletter-*.sql.gz | head -1)"
-pruefe "  Inhalt gzip-lesbar" bash -c 'gzip -dc "$1" | grep -q MariaDB' _ "$(ls "$CP"/backups/newsletter-*.sql.gz | head -1)"
+pruefe "  Ordner backups/newsletter-*/ mit database.sql" bash -c 'ls "$1"/backups/newsletter-*/database.sql >/dev/null' _ "$CP"
+pruefe "  Modus 700" bash -c 'd=$(ls -d "$1"/backups/newsletter-*/ | head -1); [ "$(stat -c %a "$d" 2>/dev/null || stat -f %Lp "$d")" = 700 ]' _ "$CP"
 pruefe "  Passwort nie als Argument an docker" bash -c '! grep -q "pw1\|pw2" "$1"' _ "$STUB_LOG"
-for i in 1 2 3; do touch -t 20200101000$i "$CP/backups/newsletter-2020010100000$i.sql.gz"; done
+for i in 1 2 3; do mkdir "$CP/backups/newsletter-20200101-00000$i"; done
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" --keep 2 > /dev/null 2>&1 </dev/null
-pruefe "  --keep 2 räumt ältere weg" gleich "$(ls "$CP"/backups/newsletter-*.sql.gz | wc -l | tr -d ' ')" 2
-BK="$(ls "$CP"/backups/newsletter-*.sql.gz | tail -1)"
+pruefe "  --keep 2 räumt ältere weg" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 2
+BK="$(ls -d "$CP"/backups/newsletter-* | tail -1)"
 : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/restore.sh" "$BK" > "$WORK/restore.out" 2>&1 </dev/null; rc=$?
 pruefe "restore.sh ohne Bestätigung und ohne Terminal: bricht ab" nicht gleich "$rc" 0
-pruefe "  rührt die Datenbank nicht an" nicht grep -q 'exec -T db' "$STUB_LOG"
+pruefe "  rührt die Datenbank nicht an" nicht grep -q '/sicherung' "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/restore.sh" "$BK" --yes > "$WORK/restore2.out" 2>&1 </dev/null; rc=$?
 pruefe "restore.sh --yes: Exit 0" gleich "$rc" 0
-pruefe "  spielt in db ein" grep -q 'exec -T db' "$STUB_LOG"
+pruefe "  spielt in db ein" grep -q '/sicherung' "$STUB_LOG"
 pruefe "  hält die App vorher an" grep -q 'stop app' "$STUB_LOG"
 pruefe "  und startet sie danach" grep -q 'up -d app\|start app' "$STUB_LOG"
 pruefe "  fehlende Datei: Fehler" bash -c '! PATH="$1:$PATH" "$2" "$3" "$4/gibt-es-nicht.sql.gz" --yes' _ "$BIN2" "$B" "$CP/deploy/compose/restore.sh" "$WORK"
@@ -1123,7 +1131,7 @@ pruefe "Update-, Rückroll-, Neustart-Regeln und Grenzen von app-bevorzugt wie i
 
 echo "== Proxy-Beispiel: bevorzugter Port zuerst, allgemeiner als backup"
 NGX="$QUELLE/deploy/proxy/nginx.conf.example"
-STANDARD() { awk -F'\t' -v k="$1" '$1 == k { print $4 }' "$QUELLE/deploy/swarm/config-registry.tsv"; }
+STANDARD() { awk -F'\t' -v k="$1" '$1 == k { print $4 }' "$QUELLE"/deploy/swarm/config-{registry,extra}.tsv; }
 pruefe "upstream mit dem bevorzugten Port als erstem Server" bash -c 'awk "/^upstream /,/^}/" "$1" | grep -E "^[[:space:]]*server " | head -1 | grep -q "127.0.0.1:$2 "' _ "$NGX" "$(STANDARD NEWSLETTER_BEVORZUGT_PORT)"
 pruefe "  allgemeiner Port nur als backup" bash -c 'awk "/^upstream /,/^}/" "$1" | grep -E "^[[:space:]]*server " | grep -q "127.0.0.1:$2 .*backup"' _ "$NGX" "$(STANDARD NEWSLETTER_SWARM_PORT)"
 pruefe "  Zahlen stimmen mit den Standardwerten der Tabelle überein" bash -c '[ "$1" = 38091 ] && [ "$2" = 38090 ]' _ "$(STANDARD NEWSLETTER_BEVORZUGT_PORT)" "$(STANDARD NEWSLETTER_SWARM_PORT)"
@@ -1233,6 +1241,7 @@ setup_optionen() {
 ohne_env_wert() {
   case "$1" in
     --keep-secrets|--skip-checks|--env-file|--yes|--no-tui|--no-color|--dry-run|--no-deploy|-h) ;;
+    --non-interactive|--answers-file|--reconfigure|--swarm-init) ;; # Ablauf; die Werte der Datei heißen wie in .env
     --tag) ;;                        # update.sh --tag
     --admin-email|--admin-name) ;;   # admin.sh
     --website-key-file|--turnstile-secret-file) ;; # nach der Einrichtung in der Verwaltung (je Newsletter)
@@ -1420,6 +1429,156 @@ printf '#!/usr/bin/env bash\ncase "$1" in info) echo false ;; version) echo 28.0
 PATH="$OFFBIN:$PATH" timeout 60 "$B" "$SP/deploy/swarm/settings.sh" --env "$SE" --set NEWSLETTER_REPLICAS=4 > "$WORK/ohne-swarm.out" 2>&1; rc=$?
 pruefe "Entwicklung ohne Swarm: speichert weiter (keine Sperre)" gleich "$rc" 0
 pruefe "BETRIEB.md nennt die Sperre und den Befehl zum Entfernen" bash -c 'grep -q "deployment-lock" "$1" && grep -q "docker config rm <STACK>_deployment-lock" "$1"' _ "$QUELLE/docs/BETRIEB.md"
+
+# ---------------------------------------------------------------- Ein Sicherungsweg, Vorlagen-Optionen (Karte 1EC18CA9)
+BIN3="$WORK/bin3"; mkdir -p "$BIN3"
+cat > "$BIN3/docker" <<'EOF'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "$STUB_LOG"
+# Client-Container: den eingebundenen Ordner füllen, wie es mariadb-dump darin täte
+for a in "$@"; do
+  case "$a" in type=bind,source=*,target=/sicherung) o="${a#type=bind,source=}"; o="${o%,target=/sicherung}"
+    case "$*" in *mariadb-dump*) echo "-- dump" > "$o/database.sql"; (cd "$o" && { sha256sum database.sql 2>/dev/null || shasum -a 256 database.sql; } > SHA256SUMS) ;; esac ;;
+  esac
+done
+case "$1 ${2:-}" in
+  "info --format")
+    an=1; [ "${STUB_SWARM:-active}" != inactive ] || [ -e "$STUB_DIR/swarm-an" ] || an=0
+    case "$*" in *NodeID*) echo nid2 ;; *LocalNodeState*) [ "$an" = 1 ] && echo active || echo inactive ;; *) [ "$an" = 1 ] && echo true || echo false ;; esac ;;
+  "swarm init") touch "$STUB_DIR/swarm-an" ;;
+  "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
+  "secret create") cat > "$STUB_DIR/secret.$3" ;;
+  "node ls") echo nid2 ;;
+  "service ps")
+    case "$*" in
+      *Image*) echo "ghcr.io/magicalwig34653/newsletter-rs:${STUB_TAG:-sha-bbbbbbb}|Running 2 seconds ago" ;;
+      *" -q "*) echo t-alt ;;
+      *'{{.ID}}'*) echo "t-neu Complete 1 second ago" ;;
+      *'{{.Error}}'*) echo "${STUB_JOB_ERROR:-}" ;;
+      *) echo "${STUB_JOB:-Complete 1 second ago}" ;;
+    esac ;;
+  "service logs") echo "${STUB_JOB_LOG:-FERTIG}" ;;
+  "service inspect")
+    case "$*" in *app-bevorzugt*|*node-waechter*) exit 1 ;; *_zurueckspielen*) [ -n "${STUB_RESTORE:-}" ] || exit 1 ;; *UpdateStatus*) echo completed ;; *Replicas*) echo "${STUB_REPLICAS:-1}" ;; esac ;;
+esac
+exit 0
+EOF
+chmod +x "$BIN3/docker"
+SI="$WORK/sichern"; projekt "$SI"
+neue_env() { cp "$WORK/env-install" "$SI/.env"; sed -i.x '/^NEWSLETTER_BACKUP_COMMAND=/d' "$SI/.env"; rm -f "$SI/.env.x"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$SI/.env"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*; }
+SECS="newsletter_db_password newsletter_encryption_key"
+x() { STUB_SECRETS="$SECS" PATH="$BIN3:$PATH" timeout 60 "$B" "$SI/$1" "${@:2}" </dev/null; }
+
+echo "== Ein Sicherungsweg: scripts/backup-db.sh und restore-db.sh (externe Datenbank)"
+neue_env
+x scripts/backup-db.sh "$WORK/s1" > "$WORK/bk.out" 2>&1; rc=$?
+pruefe "backup-db.sh: Exit 0" gleich "$rc" 0
+pruefe "  Dump und Prüfsummen im neuen Ordner" bash -c '[ -s "$1/database.sql" ] && [ -s "$1/SHA256SUMS" ]' _ "$WORK/s1"
+pruefe "  Einmal-Dienst mit dem DB-Secret auf diesem Manager" bash -c 'grep -q "source=newsletter_db_password,target=db_password" "$1" && grep -q "node.id==nid2" "$1"' _ "$STUB_LOG"
+pruefe "  sichert die Datenbank aus .env" enthaelt "$STUB_LOG" "DB_H=db.example.test"
+pruefe "  entfernt den Einmal-Dienst wieder" grep -q '^docker service rm newsletter_sicherung' "$STUB_LOG"
+pruefe "  kein Passwort in docker-Argumenten oder Ausgabe" nicht grep -q 'p@ss' "$STUB_LOG" "$WORK/bk.out"
+pruefe "  vorhandener Ordner wird nicht überschrieben" nicht x scripts/backup-db.sh "$WORK/s1"
+STUB_JOB="Failed 1 second ago" STUB_JOB_LOG="ERROR 1045" x scripts/backup-db.sh "$WORK/s2" > "$WORK/bk2.out" 2>&1; rc=$?
+pruefe "  gescheiterte Sicherung: Fehler mit Meldung" bash -c '[ "$1" != 0 ] && grep -q "ERROR 1045" "$2"' _ "$rc" "$WORK/bk2.out"
+pruefe "  und kein halber Ordner" nicht test -e "$WORK/s2"
+
+neue_env
+x scripts/restore-db.sh "$WORK/s1" > "$WORK/rs0.out" 2>&1; rc=$?
+pruefe "restore-db.sh ohne Bestätigung: bricht ab, ohne etwas anzufassen" bash -c '[ "$1" != 0 ] && ! grep -qE "service (create|scale)" "$2"' _ "$rc" "$STUB_LOG"
+STUB_TAG=sha-aaaaaaa x scripts/restore-db.sh "$WORK/s1" --yes > "$WORK/rs1.out" 2>&1; rc=$?
+pruefe "restore-db.sh --yes: Exit 0" gleich "$rc" 0
+pruefe "  hält die App vorher an und startet sie danach" bash -c 'awk "/service scale.*newsletter_app=0/ { a = NR } /service create .*newsletter_zurueckspielen/ { b = NR } /service scale.*newsletter_app=1/ { c = NR } END { exit !(a && b > a && c > b) }" "$1"' _ "$STUB_LOG"
+: > "$STUB_LOG"
+x scripts/restore-db.sh "$WORK/s1" restore_probe --yes > "$WORK/rs2.out" 2>&1; rc=$?
+pruefe "  in eine neue Datenbank restore_…: App läuft weiter" bash -c '[ "$1" = 0 ] && grep -q "ZIEL_DB=restore_probe" "$2" && ! grep -q "service scale" "$2"' _ "$rc" "$STUB_LOG"
+pruefe "  andere Namen werden abgelehnt" nicht x scripts/restore-db.sh "$WORK/s1" mysql --yes
+echo alt | gzip > "$WORK/alt.sql.gz"; : > "$STUB_LOG"
+STUB_TAG=sha-aaaaaaa x scripts/restore-db.sh "$WORK/alt.sql.gz" --yes > "$WORK/rs3.out" 2>&1; rc=$?
+pruefe "  alte Sicherung .sql.gz lässt sich weiter zurückspielen" bash -c '[ "$1" = 0 ] && grep -q "DATEI=alt.sql.gz" "$2"' _ "$rc" "$STUB_LOG"
+
+neue_env; cp -r "$WORK/s1" "$WORK/s4"; echo kaputt >> "$WORK/s4/database.sql"
+x scripts/restore-db.sh "$WORK/s4" --yes > "$WORK/rs4.out" 2>&1; rc=$?
+pruefe "  beschädigte Sicherung: Abbruch, bevor die App angehalten wird" bash -c '[ "$1" != 0 ] && grep -q "Prüfsumme" "$2" && ! grep -qE "service (create|scale)" "$3"' _ "$rc" "$WORK/rs4.out" "$STUB_LOG"
+neue_env
+STUB_REPLICAS=0 STUB_TAG=sha-aaaaaaa x scripts/restore-db.sh "$WORK/s1" --yes > "$WORK/rs5.out" 2>&1; rc=$?
+pruefe "  zweiter Versuch nach einem Fehlschlag (App auf 0): startet die Zahl aus .env" bash -c 'grep -q "service scale.*newsletter_app=1" "$1"' _ "$STUB_LOG"
+neue_env
+STUB_RESTORE=1 STUB_JOB="Running 2 seconds ago" x scripts/backup-db.sh "$WORK/s5" > "$WORK/bk5.out" 2>&1; rc=$?
+pruefe "  keine Sicherung, während zurückgespielt wird" bash -c '[ "$1" != 0 ] && ! grep -q "service create" "$2" && [ ! -e "$3" ]' _ "$rc" "$STUB_LOG" "$WORK/s5"
+neue_env
+STUB_JOB="Running 2 seconds ago" x scripts/backup-db.sh "$WORK/s6" > "$WORK/bk6.out" 2>&1; rc=$?
+pruefe "  läuft schon eine Sicherung: wird nicht abgebrochen" bash -c '[ "$1" != 0 ] && grep -q "läuft noch" "$2" && ! grep -q "service rm newsletter_sicherung" "$3"' _ "$rc" "$WORK/bk6.out" "$STUB_LOG"
+
+neue_env
+STUB_JOB="Running 2 seconds ago" x scripts/restore-db.sh "$WORK/s1" --yes > "$WORK/rs7.out" 2>&1; rc=$?
+pruefe "  kein Zurückspielen, während eine Sicherung läuft" bash -c '[ "$1" != 0 ] && grep -q "läuft eine Sicherung" "$2" && ! grep -qE "service (create|scale)" "$3"' _ "$rc" "$WORK/rs7.out" "$STUB_LOG"
+
+neue_env
+STUB_JOB="Rejected 1 second ago" STUB_JOB_ERROR="bind source path does not exist" STUB_JOB_LOG=" " x scripts/backup-db.sh "$WORK/s8" > "$WORK/bk8.out" 2>&1; rc=$?
+pruefe "  vom Swarm abgelehnter Dienst: die Meldung von Docker wird genannt" bash -c '[ "$1" != 0 ] && grep -q "bind source path does not exist" "$2"' _ "$rc" "$WORK/bk8.out"
+
+echo "== update.sh: eingebaute Sicherung, NEWSLETTER_BACKUP_COMMAND überschreibt"
+neue_env
+x deploy/swarm/update.sh --tag sha-bbbbbbb --yes > "$WORK/up-bk.out" 2>&1; rc=$?
+pruefe "update.sh ohne Backup-Befehl: Exit 0" gleich "$rc" 0
+pruefe "  sichert mit backup-db.sh vor der Migration" bash -c 'awk "/service create .*newsletter_sicherung/ { a = NR } /service update .*newsletter_migrate/ { b = NR } END { exit !(a && b > a) }" "$1"' _ "$STUB_LOG"
+pruefe "  nach backups/" bash -c 'ls "$1"/backups/newsletter-*/database.sql >/dev/null' _ "$SI"
+neue_env; printf "NEWSLETTER_BACKUP_COMMAND='echo gesichert >> %s'\n" "$WORK/eigene" >> "$SI/.env"
+x deploy/swarm/update.sh --tag sha-bbbbbbb --yes > "$WORK/up-cmd.out" 2>&1; rc=$?
+pruefe "  mit Backup-Befehl: der Befehl läuft, backup-db.sh nicht" bash -c '[ "$1" = 0 ] && grep -q gesichert "$2" && ! grep -q newsletter_sicherung "$3"' _ "$rc" "$WORK/eigene" "$STUB_LOG"
+neue_env
+x deploy/swarm/update.sh --tag sha-bbbbbbb --yes --skip-backup > "$WORK/up-skip.out" 2>&1; rc=$?
+pruefe "  --skip-backup: keine Sicherung" bash -c '[ "$1" = 0 ] && ! grep -q newsletter_sicherung "$2"' _ "$rc" "$STUB_LOG"
+neue_env
+STUB_JOB="Failed 1 second ago" STUB_JOB_LOG=ERROR x deploy/swarm/update.sh --tag sha-bbbbbbb --yes > "$WORK/up-kaputt.out" 2>&1; rc=$?
+pruefe "  scheitert die Sicherung, wird nicht ausgerollt" bash -c '[ "$1" != 0 ] && ! grep -q "stack deploy" "$2" && grep -qx "NEWSLETTER_IMAGE_TAG=sha-aaaaaaa" "$3"' _ "$rc" "$STUB_LOG" "$SI/.env"
+
+echo "== settings.sh --generate und --secret"
+neue_env
+SECS="newsletter_db_password" x deploy/swarm/settings.sh --env "$SI/.env" --generate NEWSLETTER_ENCRYPTION_KEY > "$WORK/gen.out" 2>&1; rc=$?
+pruefe "--generate: fehlendes Secret wird erzeugt (32 Byte, Base64)" bash -c '[ "$1" = 0 ] && [ "$(openssl base64 -d -A < "$2" | wc -c | tr -d " ")" = 32 ]' _ "$rc" "$STUB_DIR/secret.newsletter_encryption_key"
+pruefe "  Wert erscheint nirgends" bash -c '! grep -qF "$(cat "$1")" "$2" "$3" "$4"' _ "$STUB_DIR/secret.newsletter_encryption_key" "$WORK/gen.out" "$STUB_LOG" "$SI/.env"
+neue_env
+x deploy/swarm/settings.sh --env "$SI/.env" --generate NEWSLETTER_ENCRYPTION_KEY > "$WORK/gen2.out" 2>&1; rc=$?
+pruefe "  vorhandenes Secret bleibt" bash -c '[ "$1" = 0 ] && ! grep -q "secret create" "$2"' _ "$rc" "$STUB_LOG"
+pruefe "  andere Variablen: abgelehnt" nicht x deploy/swarm/settings.sh --env "$SI/.env" --generate DB_PASSWORD
+neue_env
+printf 'getippt geheim\n' | STUB_SECRETS="$SECS" PATH="$BIN3:$PATH" "$B" "$SI/deploy/swarm/settings.sh" --env "$SI/.env" --secret DB_PASSWORD > "$WORK/sec.out" 2>&1; rc=$?
+n="$(sed -n 's/^DB_PASSWORD_SECRET=//p' "$SI/.env")"
+pruefe "--secret DB_PASSWORD: Wert von stdin in ein neues Secret, Name in .env" bash -c '[ "$1" = 0 ] && [ "$(cat "$2/secret.$3")" = "getippt geheim" ] && [ "$3" != newsletter_db_password ]' _ "$rc" "$STUB_DIR" "$n"
+pruefe "  Wert nie in Ausgabe, .env oder docker-Argumenten" nicht grep -q 'getippt geheim' "$WORK/sec.out" "$SI/.env" "$STUB_LOG"
+
+echo "== setup.sh --non-interactive, --answers-file, --reconfigure, --swarm-init"
+A="$WORK/antworten"; projekt "$A"; cp "$I/deploy/swarm/update.sh" "$A/deploy/swarm/update.sh"
+printf '%s\n' 'NEWSLETTER_PUBLIC_URL=https://antwort.example.test' 'DB_HOST=db.example.test' 'DB_PASSWORD=antwort geheim' \
+  'NEWSLETTER_SWARM_PORT=38100' 'BOESE=$(touch '"$WORK"'/boese2)' > "$WORK/antworten.env"
+su() { PATH="$BIN3:$PATH" timeout 60 "$B" "$A/deploy/swarm/setup.sh" "$@" </dev/null; }
+rm -f "$STUB_DIR"/secret.* "$STUB_DIR/swarm-an"; : > "$STUB_LOG"
+STUB_SWARM=inactive su --non-interactive --answers-file "$WORK/antworten.env" --tag sha-aaaaaaa > "$WORK/sw.out" 2>&1; rc=$?
+pruefe "ohne aktiven Swarm und ohne --swarm-init: Abbruch, nennt die Option" bash -c '[ "$1" != 0 ] && grep -q -- "--swarm-init" "$2" && ! grep -q "^docker swarm init" "$3" && [ ! -e "$4" ]' _ "$rc" "$WORK/sw.out" "$STUB_LOG" "$A/.env"
+: > "$STUB_LOG"
+STUB_SWARM=inactive su --non-interactive --swarm-init --answers-file "$WORK/antworten.env" --tag sha-aaaaaaa > "$WORK/antw.out" 2>&1; rc=$?
+pruefe "--swarm-init: docker swarm init, dann Einrichtung" bash -c '[ "$1" = 0 ] && grep -q "^docker swarm init" "$2"' _ "$rc" "$STUB_LOG"
+pruefe "--answers-file: Werte stehen in .env" bash -c 'grep -qx NEWSLETTER_PUBLIC_URL=https://antwort.example.test "$1" && grep -qx NEWSLETTER_SWARM_PORT=38100 "$1" && grep -qx DB_HOST=db.example.test "$1"' _ "$A/.env"
+pruefe "  Passwort nur im Secret" bash -c '[ "$(cat "$1")" = "antwort geheim" ] && ! grep -q "antwort geheim" "$2" "$3" "$4"' _ "$STUB_DIR/secret.newsletter_db_password" "$A/.env" "$WORK/antw.out" "$STUB_LOG"
+pruefe "  die Datei wird gelesen, nie ausgeführt" nicht test -e "$WORK/boese2"
+STUB_SECRETS="newsletter_db_password newsletter_encryption_key newsletter_website_key newsletter_turnstile_secret"
+export STUB_SECRETS
+pruefe "ohne --reconfigure bleibt eine vorhandene .env unangetastet" nicht su --non-interactive --answers-file "$WORK/antworten.env"
+printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$A/.env"; : > "$STUB_LOG"
+su --non-interactive --reconfigure --port 38200 > "$WORK/reconf.out" 2>&1; rc=$?
+pruefe "--reconfigure: neuer Wert, übrige bleiben (auch Stand und Secrets)" bash -c '[ "$1" = 0 ] && grep -qx NEWSLETTER_SWARM_PORT=38200 "$2" && grep -qx NEWSLETTER_PUBLIC_URL=https://antwort.example.test "$2" && grep -qx NEWSLETTER_IMAGE_TAG=sha-aaaaaaa "$2" && ! grep -q "secret create" "$3"' _ "$rc" "$A/.env" "$STUB_LOG"
+pruefe "  rollt mit update.sh --redeploy aus" grep -q '^update.sh .*--redeploy' "$STUB_LOG"
+printf 'neu geheim\n' > "$WORK/neu-pw"
+su --non-interactive --reconfigure --db-password-file "$WORK/neu-pw" > "$WORK/reconf2.out" 2>&1
+pruefe "  neues Passwort bei vorhandenem Secret: sagt, dass es nicht gespeichert wird" enthaelt "$WORK/reconf2.out" "--secret DB_PASSWORD"
+# Übersicht: den bevorzugten Node abwählen
+printf 'NEWSLETTER_BEVORZUGTER_NODE=knoten-2\n' >> "$A/.env"
+rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '%s\n' '0|' '0|Node' '0|keiner' '0|Weiter' '1|' '0|' > "$STUB_DIR/wt.skript"
+STUB_NODES="knoten-1 knoten-2" NEWSLETTER_UI=tui SETTINGS_ROWS=30 SETTINGS_COLS=100 timeout 60 "$B" "$A/deploy/swarm/setup.sh" --reconfigure --no-deploy > "$WORK/reconf3.out" 2>&1 </dev/null; rc=$?
+pruefe "  --reconfigure: in der Übersicht abgewählter Node verschwindet aus .env" bash -c '[ "$1" = 0 ] && ! grep -q "^NEWSLETTER_BEVORZUGTER_NODE=knoten-2" "$2"' _ "$rc" "$A/.env"
+unset STUB_SECRETS
 
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"

@@ -88,8 +88,12 @@ docker config rm <STACK>_deployment-lock
 
 ## Backup und Wiederherstellung
 
-- `NEWSLETTER_BACKUP_COMMAND` in `.env` erzeugt vor jedem Update einen Dump (z. B. `mariadb-dump` gegen die externe
-  MariaDB in eine verschlüsselte Datei außerhalb des Servers). Dazu täglich per cron; enthält Personendaten.
+- Vor jedem Update sichert `update.sh` selbst: `scripts/backup-db.sh` (Swarm, externe MariaDB) bzw.
+  `deploy/compose/backup.sh`, nach `backups/`. `NEWSLETTER_BACKUP_COMMAND` in `.env` ersetzt das im Swarm und in Compose
+  durch einen eigenen Befehl. Dazu täglich per cron; enthält Personendaten, also auch verschlüsselt außerhalb des Servers
+  aufbewahren.
+- Zurückspielen: `scripts/restore-db.sh <Ordner>` (Compose: `deploy/compose/restore.sh <Ordner>`), Einzelheiten in der
+  Deploy-Anleitung, Abschnitt „Sicherung“.
 - Wiederherstellung einmal je Quartal in eine leere Datenbank proben und das Datum hier eintragen: noch keine Probe.
 
 ## Endpunkte

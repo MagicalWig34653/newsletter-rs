@@ -8,6 +8,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ### Neu
 - Verwaltung: In der Empfängerliste ist die Adresse am Handy ganz zu lesen, Suche und Status stehen bündig. Das Datum
   heißt „Eingetragen am“ statt „Angemeldet“, weil es auch bei unbestätigten Adressen steht.
+- Betrieb: `update.sh` sichert vor jedem Update selbst (`scripts/backup-db.sh`, auch für die externe MariaDB im Swarm);
+  zurückspielen mit `scripts/restore-db.sh`. `NEWSLETTER_BACKUP_COMMAND` ersetzt die eingebaute Sicherung wie bisher.
+  Compose-Sicherungen sind jetzt Ordner mit Prüfsummen; alte `.sql.gz` lassen sich weiter zurückspielen.
+- Betrieb: `settings.sh --secret KEY` (Wert verdeckt bzw. über stdin) und `--generate NEWSLETTER_ENCRYPTION_KEY`;
+  `update.sh --force` rollt denselben Stand erneut aus.
+- Einrichtung: `setup.sh --non-interactive`, `--answers-file`, `--reconfigure` und `--swarm-init`.
 - Verwaltung: Je Kunde lassen sich unter „Einstellungen“ ein Link zur Datenschutzerklärung und einer zum Impressum
   eintragen (`https://…`). Sie stehen dann unten auf der Anmeldeseite und den Seiten zum Bestätigen und Abmelden;
   ohne Eintrag erscheint dort nichts. Neue Datenbank-Migration `0026`; vor dem Update wie gewohnt sichern.

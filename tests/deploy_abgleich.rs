@@ -165,10 +165,12 @@ fn holen_die_stacks() -> Namen {
     aus
 }
 
-/// Die Variablen der Vorlage (`NAME=…`; eine Erwähnung im Kommentar zählt nicht).
+/// Die Variablen der Vorlage: `NAME=…` und die auskommentierte Vorgabe `# NAME=…` (vor dem Start nicht nötig);
+/// eine Erwähnung mitten in einem Kommentar zählt nicht.
 fn vorlage() -> Namen {
-    ohne_kommentare(&lies(".env.example"))
+    lies(".env.example")
         .lines()
+        .map(|z| z.strip_prefix("# ").unwrap_or(z))
         .filter_map(|z| z.split_once('='))
         .map(|(k, _)| k.to_string())
         .filter(|k| ganz_name(k))
@@ -488,8 +490,16 @@ fn stacks_haben_interne_stellschrauben_fest() {
 /// Ein Zusatz, den update.sh nicht einbindet, käme nie an: die Prüfungen oben dürften ihn dann nicht mitzählen.
 #[test]
 fn jeder_zusatz_wird_eingebunden() {
-    let skripte = ohne_kommentare(&lies("deploy/swarm/update.sh"))
-        + &ohne_kommentare(&lies("deploy/swarm/lib.sh"));
+    // update.sh bindet die Zusätze über scripts/swarm-deploy.sh (stack_dateien) und placement.sh ein
+    let skripte: String = [
+        "deploy/swarm/update.sh",
+        "deploy/swarm/lib.sh",
+        "deploy/swarm/placement.sh",
+        "scripts/swarm-deploy.sh",
+    ]
+    .iter()
+    .map(|d| ohne_kommentare(&lies(d)))
+    .collect();
     for datei in swarm_dateien() {
         let name = datei.rsplit('/').next().unwrap();
         assert!(skripte.contains(name), "update.sh bindet {name} nicht ein");
