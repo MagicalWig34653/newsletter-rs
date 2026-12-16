@@ -2106,6 +2106,11 @@ async fn empfaenger_adresse(
             None
         }
     };
+    // Vor der Änderung gelesen: Scheitert das, bleibt kein Wechsel ohne Mail zurück.
+    let kunde = match a.o.store.fuer(s.mandant).kunde().await {
+        Ok(k) => k,
+        Err(e) => return failure("Kunde lesen", e),
+    };
     let token = match a
         .o
         .store
@@ -2133,7 +2138,7 @@ async fn empfaenger_adresse(
     let mail = crate::mailer::confirm_mail(
         &ms.absender_name,
         &email,
-        &links::confirm_link(&a.o.public_url, &token),
+        &links::confirm_link(&kunde.basis(&a.o.public_url), &token),
     );
     if let Some(k) = klick {
         k.fertig();
