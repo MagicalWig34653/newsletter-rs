@@ -70,6 +70,20 @@ Danach nicht mehr gebraucht: `DATABASE_URL_SECRET` leeren, `update.sh --redeploy
   zurück) beginnen diese Zähler neu**; die Grenze für die ganze Installation setzt das Ratelimit am Proxy
   (`deploy/proxy/nginx.conf.example`). Versand und Migration sind per Datenbank-Sperre geschützt.
 
+## Deploy-Sperre (Swarm)
+
+`update.sh` (auch `--rollback`) und das Speichern in `settings.sh` nehmen die Swarm-Config `<STACK>_deployment-lock`.
+Ein zweiter Lauf bricht ab, nennt Skript, Benutzer, Rechner, PID und Zeit des ersten und ändert nichts. Ist Docker
+nicht erreichbar (Dienst aus, kein Zugriff auf den Socket), wird ebenfalls nichts geändert. `--dry-run`, Compose und
+Rechner ohne Swarm-Manager brauchen keine Sperre.
+
+Nach einem harten Abbruch (`kill -9`, Rechner aus) bleibt die Sperre liegen. Erst prüfen, dass wirklich kein Lauf mehr
+arbeitet (`docker config inspect <STACK>_deployment-lock` zeigt den Halter), dann entfernen:
+
+```sh
+docker config rm <STACK>_deployment-lock
+```
+
 ## Backup und Wiederherstellung
 
 - `NEWSLETTER_BACKUP_COMMAND` in `.env` erzeugt vor jedem Update einen Dump (z. B. `mariadb-dump` gegen die externe

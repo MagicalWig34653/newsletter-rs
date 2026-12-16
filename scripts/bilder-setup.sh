@@ -31,12 +31,8 @@ aufraeumen() {
 }
 trap aufraeumen EXIT
 
-# Projektordner wie der Branch deploy (feste Dateiliste aus .github/workflows/deploy-branch.yml)
-mkdir -p "$P/deploy/swarm" "$P/deploy/compose" "$P/deploy/proxy"
-cp .env.example CHANGELOG.md "$P/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml "$P/deploy/swarm/"
-cp deploy/compose/* "$P/deploy/compose/"
-cp deploy/proxy/* "$P/deploy/proxy/"
+# Projektordner wie der Branch deploy
+deploy/branch/export.sh "$P"
 # lokal gebautes Abbild statt ghcr.io, eigene Ports und Projektname
 # Zeilen, die nicht (mehr) in der Vorlage stehen, hängt das Skript an.
 {

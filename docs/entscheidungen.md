@@ -1073,3 +1073,14 @@ Lino: „Warum steht da oben die Mail Adresse?“
   steht mit Grund da; eine unnötig gewordene Ausnahme ist ein Fehler.
 - **Grund:** Vorher blieben eingebaute Fehler grün (falsches Recht beim Testversand und im Assistenten,
   auskommentierte Variable in Compose, Variable beim falschen Dienst, Code hinter einem Testmodul).
+
+## 2026-12-16 – Deploy-Sperre nachgebessert: eine Dateiliste, Abbruch ohne Docker (Karte 75B24F4F, Abnahme f-a9172650)
+
+- **Dateisatz des Branches `deploy`** steht nur noch in `deploy/branch/export.sh`; Workflow, `test-deploy-skripte.sh`
+  und `bilder-setup.sh` nutzen ihn. Grund: Der Workflow hatte eine eigene Liste ohne `lock.sh`, der Test kopierte
+  seine eigene mit: alles grün, auf dem Server startete kein Skript.
+- **Docker nicht erreichbar** (`docker info` scheitert) ist nicht „kein Swarm“: `update.sh` und `settings.sh` brechen
+  mit Meldung ab, wie bei Todolino. Ohne Sperre läuft nur noch Compose, ein Rechner ohne `docker`-Befehl oder mit
+  Docker ohne Swarm-Manager (Entwicklung). Ändert den vorigen Eintrag in diesem Punkt nur für den Fehlerfall.
+- **„Gespeichert“ nur nach wirklichem Schreiben:** gehaltene Sperre, unerreichbarer Docker oder Schreibfehler melden
+  „Nicht gespeichert“, die Änderungen bleiben im Menü vorgemerkt, ausgerollt wird nichts.
