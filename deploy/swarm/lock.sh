@@ -1,3 +1,5 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034  # SPERRE_MELDUNG liest der Aufrufer
 # Deploy-Sperre: update.sh und settings.sh laufen nie gleichzeitig (wie bei Todolino, Swarm-Config <STACK>_deployment-lock).
 # Gesourct von update.sh und settings.sh. sperre_nehmen gibt bei gehaltener Sperre 1 zurück und setzt SPERRE_MELDUNG.
 # Die Sperre ist eine Swarm-Config: docker config create ist atomar und gilt auf allen Managern. Der Halter steht als
