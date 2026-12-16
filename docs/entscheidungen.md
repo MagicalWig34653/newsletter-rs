@@ -1151,3 +1151,12 @@ Lino: „Warum steht da oben die Mail Adresse?“
 - **Mitgliedschaften:** Jedes `migrate` gibt Personen ohne Kunden die Mitgliedschaft beim ersten Kunden. Grund: Die
   Verwaltung entfernt nie die letzte Mitgliedschaft, ohne Zeile ist also nur, wer aus einem Rückweg stammt.
 - **Nicht dabei:** Die Sperre ab dem zweiten Newsletter (Eintrag vom 11.12.) gibt es weiterhin nicht.
+
+## 2026-12-16 – Test-Aufbau an einer Stelle (Karte 9E9598C9)
+
+- **Entscheidung:** Den Aufbau der Anwendung für die HTTP-Tests gibt es nur in `tests/gemeinsam/aufbau.rs` (`options`,
+  `datenbank`, `rp`, Mails im Speicher); Abweichungen per `Options { feld, ..options(…) }`. Die Turnstile-Attrappe steht
+  in `tests/gemeinsam/turnstile.rs` (auch für E2E). Eigenes bleibt nur, was sich wirklich anders verhält (Mandanten:
+  merkt sich den Absender, Turnstile besteht immer). `test_eingabe`, `fuer_test` und `mit_aufloeser` gehören zu den
+  Testhilfen, `gruppe_rechte_setzen` ist gelöscht (`gruppe_setzen`).
+- **Grund:** Jedes neue Feld in `Options` hieß fünf Stellen ändern.

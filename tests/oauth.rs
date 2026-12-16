@@ -2,6 +2,10 @@
 //! Anmeldung per Passkey (virtueller Authenticator `passkey::testgeraet`) mit Zustimmung, Code-Tausch mit PKCE, Refresh-Rotation und die Prüfung am Endpunkt.
 //! Gegen eine echte MariaDB (TEST_DATABASE_URL), Mails im Speicher.
 
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+use aufbau::{MemMailer, datenbank, options, rp};
+
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -10,11 +14,9 @@ use base64::Engine;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::installation::Installation;
-use newsletter::mailer::{Mail, Mailer, SendError};
-use newsletter::passkey::Rp;
 use newsletter::passkey::testgeraet::{self, Geraet};
 use newsletter::proxy::TrustedProxies;
-use newsletter::store::{self, Store};
+use newsletter::store::Store;
 use newsletter::web::{Options, router};
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -26,27 +28,6 @@ const PUBLIC: &str = "https://news.example.test";
 const RESOURCE: &str = "https://news.example.test/mcp";
 const REDIRECT: &str = "https://claude.example.test/api/mcp/auth_callback";
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk_dBjftJeZ4CVP";
-
-fn rp() -> Rp {
-    Rp::neu(PUBLIC, None, None, "Beispielpraxis Newsletter").unwrap()
-}
-
-#[derive(Default)]
-struct MemMailer {
-    sent: Mutex<Vec<Mail>>,
-}
-
-#[async_trait::async_trait]
-impl Mailer for MemMailer {
-    async fn send(
-        &self,
-        _ms: &newsletter::mailserver::Mailserver,
-        mail: Mail,
-    ) -> Result<(), SendError> {
-        self.sent.lock().unwrap().push(mail);
-        Ok(())
-    }
-}
 
 struct Env {
     app: Router,
@@ -78,56 +59,21 @@ impl Resp {
 }
 
 async fn env_mit(mcp: bool) -> Env {
-    let st = store::testdb::fresh().await;
-    st.mailserver_anlegen(
-        newsletter::mailserver::MANDANT,
-        &newsletter::mailserver::test_eingabe(
-            "Praxis",
-            "127.0.0.1",
-            1025,
-            "newsletter@example.test",
-        ),
-        &newsletter::schluessel::test_schluessel(),
-        Utc::now(),
-    )
-    .await
-    .unwrap();
+    let st = datenbank("newsletter@example.test").await;
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
         Utc.with_ymd_and_hms(2026, 12, 4, 10, 0, 0).unwrap(),
     ));
     let n = now.clone();
-    let settings = newsletter::versand::Settings {
-        max_attempts: 3,
-        public_url: PUBLIC.into(),
-    };
     sqlx::query("UPDATE mandanten SET pruefadressen = 'pruefung@example.test' WHERE id = 1")
         .execute(st.pool())
         .await
         .unwrap();
     let installation = Installation::neu(mcp, vec![], TrustedProxies::default());
-    let server = Arc::new(newsletter::mcp::Server {
-        store: st.clone(),
-        mailer: mail.clone(),
-        settings: settings.clone(),
-        pruefadressen: vec![],
-        rueckmeldung: vec![],
-        import_dir: None,
-        installation: installation.clone(),
-    });
     let app = router(Options {
-        store: st.clone(),
-        mailer: mail.clone(),
-        public_url: PUBLIC.into(),
-        schluessel: newsletter::schluessel::test_schluessel(),
-        installation: installation.clone(),
-        signup_limit: 1000,
-        mail_limit_per_hour: 1000,
         clock: Arc::new(move || *n.lock().unwrap()),
-        mcp: server,
-        versand: settings,
-        passkey: Some(rp()),
-        turnstile_url: String::new(),
+        passkey: Some(rp(PUBLIC)),
+        ..options(&st, mail.clone(), PUBLIC, installation.clone())
     });
     Env {
         app,
@@ -210,7 +156,8 @@ impl Env {
         benutzer::gruppe_anlegen(&self.st, &gruppe, "", rechte, None, now)
             .await
             .unwrap();
-        let (id, g) = testgeraet::person(&self.st, &rp(), email, "Test", &[&gruppe], now).await;
+        let (id, g) =
+            testgeraet::person(&self.st, &rp(PUBLIC), email, "Test", &[&gruppe], now).await;
         self.geraete.lock().unwrap().insert(email.to_string(), g);
         id
     }
@@ -771,7 +718,7 @@ async fn anmeldeseite_und_falscher_passkey() {
     let mut fremd = Geraet::neu(PUBLIC);
     let x = e.benutzer("x@example.test", ALLE).await;
     let jetzt = *e.now.lock().unwrap();
-    let o = newsletter::passkey::registrierung_beginnen(&e.st, &rp(), x, None, jetzt)
+    let o = newsletter::passkey::registrierung_beginnen(&e.st, &rp(PUBLIC), x, None, jetzt)
         .await
         .unwrap();
     fremd.erzeugen(&o);

@@ -2,6 +2,10 @@
 //! Speicher: Kunden anlegen und umschalten, Trennung der Daten, Verwalter je Kunde, eigene Anmeldeseite mit
 //! Texten, Farbe und Website-Schlüssel, Assistent und Schlüsselwechsel.
 
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+use aufbau::{datenbank, options, rp, settings};
+
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -12,12 +16,11 @@ use newsletter::benutzer;
 use newsletter::installation::Installation;
 use newsletter::mailer::{Mail, Mailer, SendError};
 use newsletter::mailserver::{Mailserver, test_eingabe};
-use newsletter::passkey::Rp;
 use newsletter::passkey::testgeraet;
 use newsletter::proxy::TrustedProxies;
 use newsletter::schluessel::{Schluessel, test_schluessel};
 use newsletter::store::{self, Store};
-use newsletter::versand::{self, Settings};
+use newsletter::versand;
 use newsletter::web::{Options, router};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -25,14 +28,6 @@ use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
 const PUBLIC: &str = "http://news.example.test";
-
-fn rp() -> Rp {
-    Rp {
-        id: "news.example.test".into(),
-        origin: PUBLIC.into(),
-        name: "Beispielpraxis Newsletter".into(),
-    }
-}
 
 /// Merkt sich Absenderadresse und Mail.
 #[derive(Default)]
@@ -52,7 +47,7 @@ impl Mailer for MemMailer {
 }
 
 /// Attrappe der Turnstile-Prüfung: besteht immer.
-async fn turnstile_attrappe() -> String {
+async fn turnstile_immer_gut() -> String {
     let app = Router::new().route(
         "/",
         axum::routing::post(|| async { axum::Json(json!({"success": true})) }),
@@ -104,49 +99,17 @@ impl Wer {
 }
 
 async fn env() -> Env {
-    let st = store::testdb::fresh().await;
-    st.mailserver_anlegen(
-        1,
-        &test_eingabe("Praxis", "127.0.0.1", 1025, "praxis@example.test"),
-        &test_schluessel(),
-        Utc::now(),
-    )
-    .await
-    .unwrap();
+    let st = datenbank("praxis@example.test").await;
     let mail = Arc::new(MemMailer::default());
     let installation = Installation::neu(false, vec![], TrustedProxies::default());
     // Die Testmailserver liegen auf 127.0.0.1.
     installation.interne_ziele_erlauben(true);
     let app = router(Options {
-        store: st.clone(),
-        mailer: mail.clone(),
-        public_url: PUBLIC.into(),
-        schluessel: test_schluessel(),
-        installation: installation.clone(),
-        signup_limit: 1000,
-        mail_limit_per_hour: 1000,
-        clock: Arc::new(Utc::now),
-        versand: settings(),
-        mcp: newsletter::mcp::Server::fuer_test(
-            st.clone(),
-            mail.clone(),
-            Settings {
-                max_attempts: 3,
-                public_url: PUBLIC.into(),
-            },
-            installation,
-        ),
-        passkey: Some(rp()),
-        turnstile_url: turnstile_attrappe().await,
+        passkey: Some(rp(PUBLIC)),
+        turnstile_url: turnstile_immer_gut().await,
+        ..options(&st, mail.clone(), PUBLIC, installation)
     });
     Env { app, st, mail }
-}
-
-fn settings() -> Settings {
-    Settings {
-        max_attempts: 3,
-        public_url: PUBLIC.into(),
-    }
 }
 
 impl Env {
@@ -218,7 +181,7 @@ impl Env {
     async fn chef(&self) -> Wer {
         let (id, _) = testgeraet::person(
             &self.st,
-            &rp(),
+            &rp(PUBLIC),
             "chef@example.test",
             "Chef",
             &["Verwaltung"],
@@ -759,7 +722,7 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
         .await
         .ok();
     assert_eq!(n["sendungen"], 1);
-    versand::run_once(&e.st, e.mail.as_ref(), &settings(), Utc::now())
+    versand::run_once(&e.st, e.mail.as_ref(), &settings(PUBLIC), Utc::now())
         .await
         .unwrap();
     let (von, m) = e.mail_an("verein-leser@example.test").await;
@@ -1253,7 +1216,7 @@ async fn assistent_arbeitet_je_kunde() {
     let s = newsletter::mcp::Server {
         store: e.st.clone(),
         mailer: e.mail.clone(),
-        settings: settings(),
+        settings: settings(PUBLIC),
         pruefadressen: vec![],
         rueckmeldung: vec![],
         import_dir: Some(std::env::temp_dir()),

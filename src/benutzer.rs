@@ -907,17 +907,6 @@ pub async fn gruppe_anlegen(
     Ok(gid)
 }
 
-/// Setzt die Rechte einer Gruppe.
-pub async fn gruppe_rechte_setzen(
-    st: &Store,
-    gid: u64,
-    rechte: &[&str],
-    von: Option<u64>,
-    now: DateTime<Utc>,
-) -> Result<(), StoreError> {
-    gruppe_setzen(st, gid, rechte, None, von, now).await
-}
-
 /// Rechte und, wenn angegeben, die Newsletter-Auswahl einer Gruppe in **einer** Transaktion: entweder gilt beides
 /// oder nichts (kein Zwischenstand, in dem neue Rechte für alle Newsletter gelten).
 pub async fn gruppe_setzen(

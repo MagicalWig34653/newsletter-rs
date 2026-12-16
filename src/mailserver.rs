@@ -789,6 +789,7 @@ pub fn test_mail(m: &Mailserver, an: &str) -> crate::mailer::Mail {
 }
 
 /// Eingabe für Tests: Mailserver ohne Anmeldung und Verschlüsselung, Grenzen großzügig (nie im Betrieb).
+#[cfg(any(test, feature = "testhilfen"))]
 pub fn test_eingabe(bezeichnung: &str, host: &str, port: u16, absender_adresse: &str) -> Eingabe {
     Eingabe {
         bezeichnung: bezeichnung.into(),
