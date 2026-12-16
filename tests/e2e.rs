@@ -3031,6 +3031,77 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         app.mails_an(&nur_eins).await.is_empty(),
         "kein Abo bei Newsletter 2"
     );
+
+    // Positivfall für die eingeschränkte Person: im erlaubten Newsletter 1 Entwurf, Test-Mail und Freigabe.
+    let betreff1 = format!("Erster {}", &pruefer[14..20]);
+    let (err, text, d) = werkzeug(
+        &t_eins,
+        "entwurf_speichern",
+        json!({"betreff": betreff1, "text": "Nur für den ersten Newsletter.\n"}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    let id1 = d["id"].as_u64().expect("ID");
+    let ziel: u64 = sqlx::query_scalar("SELECT newsletter_id FROM campaigns WHERE id = ?")
+        .bind(id1)
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(ziel, n1);
+    let (err, text, _) = werkzeug(&t_eins, "test_mail_senden", json!({"id": id1})).await;
+    assert!(!err, "{text}");
+    let mid = app.mail_id(&pruefer, &format!("[Test] {betreff1}")).await;
+    let code1 = code_aus(&app.mail_text(&mid).await);
+
+    // Ein gültiger Freigabe-Code öffnet nichts im fremden Newsletter: Zweiter Versand in Newsletter 2 mit echtem Code.
+    let betreff2 = format!("Dritter {}", &pruefer[14..20]);
+    let (err, text, d) = werkzeug(
+        &t_alle,
+        "entwurf_speichern",
+        json!({"newsletter": "zweiter", "betreff": betreff2, "text": "Wieder nur für den zweiten.\n"}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    let id2 = d["id"].as_u64().expect("ID");
+    let (err, text, _) = werkzeug(&t_alle, "test_mail_senden", json!({"id": id2})).await;
+    assert!(!err, "{text}");
+    let mid = app.mail_id(&pruefer, &format!("[Test] {betreff2}")).await;
+    let code2 = code_aus(&app.mail_text(&mid).await);
+    let (err, text, _) = werkzeug(
+        &t_eins,
+        "freigeben",
+        json!({"id": id2, "freigabe_code": code2}),
+    )
+    .await;
+    assert!(err && text.contains("gibt es"), "{text}");
+    let status: String = sqlx::query_scalar("SELECT status FROM campaigns WHERE id = ?")
+        .bind(id2)
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(status, "draft", "fremder Versand wurde freigegeben");
+    assert_eq!(app.mails_an(&nur_zwei).await.len(), 1);
+
+    // Freigabe im erlaubten Newsletter: nur die Abos von Newsletter 1 bekommen die Mail.
+    let (err, text, d) = werkzeug(
+        &t_eins,
+        "freigeben",
+        json!({"id": id1, "freigabe_code": code1}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["empfaenger"], 2, "nur_eins und beide: {d}");
+    app.mail_id(&nur_eins, &betreff1).await;
+    app.mail_id(&beide, &betreff1).await;
+    app.warte_auf_bericht(&id1.to_string(), |b| b["sent"] == 2)
+        .await;
+    assert!(
+        app.mails_an(&nur_zwei)
+            .await
+            .iter()
+            .all(|m| m["Subject"] != json!(betreff1)),
+        "kein Abo bei Newsletter 1"
+    );
 }
 
 /// Swarm-Betrieb (Regelwerk MIGRATION-JOB, SECRETS, HEALTH): Die Repliken migrieren nicht selbst
@@ -4061,6 +4132,39 @@ impl App {
             .as_u16()
     }
 
+    /// Status des Kontakts `email` bei Kunde `kunde` (gleiche Adresse kann bei zwei Kunden stehen).
+    async fn status_von(&self, email: &str, kunde: u64) -> String {
+        sqlx::query_scalar("SELECT status FROM contacts WHERE email = ? AND mandant_id = ?")
+            .bind(email)
+            .bind(kunde)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap()
+    }
+
+    /// Wartet, bis an `to` eine Mail mit Betreff-Anfang `betreff` liegt, deren Text einen Link mit `pfad` enthält;
+    /// `ohne_k` verlangt, dass es kein Link unter `/k/…` ist (der Link von Kunde 1 hat keine Kennung im Pfad).
+    async fn mail_mit_link(&self, to: &str, betreff: &str, pfad: &str, ohne_k: bool) -> String {
+        for _ in 0..600 {
+            for m in self.mails_an(to).await {
+                if !m["Subject"]
+                    .as_str()
+                    .is_some_and(|s| s.starts_with(betreff))
+                {
+                    continue;
+                }
+                let text = self.mail_text(m["ID"].as_str().unwrap()).await;
+                let pass =
+                    text.contains(&format!("{pfad}?token=")) && (!ohne_k || !text.contains("/k/"));
+                if pass {
+                    return link(&text, pfad);
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("keine Mail {betreff:?} mit Link {pfad} an {to}");
+    }
+
     async fn kunde_von(&self, email: &str) -> u64 {
         sqlx::query_scalar("SELECT mandant_id FROM contacts WHERE email = ?")
             .bind(email)
@@ -4068,6 +4172,21 @@ impl App {
             .await
             .unwrap()
     }
+}
+
+/// Wartet über das Werkzeug `bericht`, bis der Versand `id` des Kunden `kunde` `soll` Mails verschickt hat.
+async fn mcp_bericht_wartet(m: &mut Mcp, kunde: &str, id: u64, soll: u64) {
+    let mut letzte = Value::Null;
+    for _ in 0..600 {
+        let (f, t, d) = m.werkzeug("bericht", json!({"kunde": kunde, "id": id}));
+        assert!(!f, "{t}");
+        if d["sent"] == soll || d["gesendet"] == soll {
+            return;
+        }
+        letzte = d;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("Versand {id} erreicht {soll} nicht: {letzte}");
 }
 
 /// Mandanten Stufe 2 mit dem echten Programm: zweiter Kunde mit eigenem Absender, eigener Anmeldeseite und
@@ -4143,6 +4262,31 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         .post_json("/api/bestaetigen", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
+    // Auch der Kontakt von Kunde 1 ist bestätigt; sonst bewiese „keine Mail an patient“ unten nichts.
+    let id = app.mail_id(&patient, "Bitte bestätigen Sie").await;
+    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.status_von(&patient, 1).await, "subscribed");
+    // Dieselbe Adresse bei beiden Kunden: zwei getrennte Kontakte, je mit eigener Bestätigung.
+    let gleich = unique("gleich");
+    assert_eq!(app.website_anmelden(&gleich, SCHLUESSEL_ERSTER).await, 200);
+    assert_eq!(app.website_anmelden(&gleich, SCHLUESSEL_VEREIN).await, 200);
+    for (kunde, pfad) in [
+        (1, "/bestaetigen"),
+        (verein, "/k/beispielverein/bestaetigen"),
+    ] {
+        let l = app
+            .mail_mit_link(&gleich, "Bitte bestätigen Sie", pfad, kunde == 1)
+            .await;
+        let r = app
+            .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+            .await;
+        assert_eq!(r.status(), 200, "{kunde}");
+        assert_eq!(app.status_von(&gleich, kunde).await, "subscribed");
+    }
 
     // Der Assistent arbeitet für den genannten Kunden; versendet wird nur an dessen Empfänger.
     let mut m = app.mcp(&[]);
@@ -4167,17 +4311,81 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         json!({"kunde": "Beispielverein", "id": nr, "freigabe_code": code}),
     );
     assert!(!f, "{t}");
-    assert_eq!(d["empfaenger"], 1, "{t}");
+    // Nur die zwei bestätigten Kontakte des Vereins; patient (Kunde 1) und gleich bei Kunde 1 zählen nicht.
+    assert_eq!(d["empfaenger"], 2, "{t}");
     let id = app.mail_id(&mitglied, &betreff).await;
     let kopf = app.mail_headers(&id).await.to_string();
     assert!(kopf.contains("verein@example.test"), "{kopf}");
     assert!(kopf.contains("/k/beispielverein/abmelden"), "{kopf}");
+    let gleich_id = app.mail_id(&gleich, &betreff).await;
+    let kopf = app.mail_headers(&gleich_id).await.to_string();
+    assert!(kopf.contains("/k/beispielverein/abmelden"), "{kopf}");
+    mcp_bericht_wartet(&mut m, "Beispielverein", nr, 2).await;
     assert!(
         app.mails_an(&patient)
             .await
             .iter()
             .all(|m| m["Subject"] != json!(betreff)),
         "Newsletter beim Empfänger des anderen Kunden"
+    );
+    assert_eq!(
+        app.mails_an(&gleich)
+            .await
+            .iter()
+            .filter(|m| m["Subject"] == json!(betreff))
+            .count(),
+        1,
+        "dieselbe Adresse bei Kunde 1 bekam den Newsletter des Vereins mit"
+    );
+
+    // Abmelden mit dem Link des Vereins trifft nur den Kontakt des Vereins; bei Kunde 1 bleibt die Adresse angemeldet.
+    let l = link(
+        &app.mail_text(&gleich_id).await,
+        "/k/beispielverein/abmelden",
+    );
+    let r = app
+        .post_json("/api/abmelden", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.status_von(&gleich, verein).await, "unsubscribed");
+    assert_eq!(app.status_von(&gleich, 1).await, "subscribed");
+    assert_eq!(app.status_von(&mitglied, verein).await, "subscribed");
+
+    // Umgekehrt: Versand von Kunde 1 erreicht patient und gleich (dort noch angemeldet), nie den Verein.
+    let praxis: String = sqlx::query_scalar("SELECT name FROM mandanten WHERE id = 1")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    let pruefer1 = unique("praxispruefer");
+    app.pruefadressen(&pruefer1).await;
+    let betreff1 = format!("Praxisinfo {}", &unique("p")[4..14]);
+    let (f, t, d) = m.werkzeug(
+        "entwurf_speichern",
+        json!({"kunde": praxis, "betreff": betreff1, "text": "Hallo Praxis"}),
+    );
+    assert!(!f, "{t}");
+    let nr1 = d["id"].as_u64().unwrap();
+    let (f, t, _) = m.werkzeug("test_mail_senden", json!({"kunde": praxis, "id": nr1}));
+    assert!(!f, "{t}");
+    let id = app.mail_id(&pruefer1, "[Test]").await;
+    let code = code_aus(&app.mail_text(&id).await);
+    let (f, t, d) = m.werkzeug(
+        "freigeben",
+        json!({"kunde": praxis, "id": nr1, "freigabe_code": code}),
+    );
+    assert!(!f, "{t}");
+    assert_eq!(d["empfaenger"], 2, "patient und gleich bei Kunde 1: {t}");
+    app.mail_id(&patient, &betreff1).await;
+    let id = app.mail_id(&gleich, &betreff1).await;
+    let kopf = app.mail_headers(&id).await.to_string();
+    assert!(!kopf.contains("/k/beispielverein"), "{kopf}");
+    mcp_bericht_wartet(&mut m, &praxis, nr1, 2).await;
+    assert!(
+        app.mails_an(&mitglied)
+            .await
+            .iter()
+            .all(|m| m["Subject"] != json!(betreff1)),
+        "Newsletter von Kunde 1 beim Empfänger des Vereins"
     );
     drop(m);
 
