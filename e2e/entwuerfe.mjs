@@ -3,7 +3,7 @@
 // Nur Adressen unter example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
-import { mailJa } from '../scripts/mail-ja.mjs';
+import { mailJa } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK, 'BASE, MAILPIT_API oder VERWALTER_LINK fehlt');

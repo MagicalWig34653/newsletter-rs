@@ -6,32 +6,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 source scripts/dienste.sh
-DB_NAME=${BILDER_DB_NAME:-${CONTAINER_PRAEFIX:-newsletter-rs-bilder-verw}-mariadb}
-MP_NAME=${BILDER_MP_NAME:-${CONTAINER_PRAEFIX:-newsletter-rs-bilder-verw}-mailpit}
 OUT=${OUT:-$ROOT/docs/bilder/verwaltung}
-TMP=$(mktemp -d)
-APP_PID=""
+bilder_rahmen newsletter-rs-bilder-verw
 
-aufraeumen() {
-  if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; fi
-  container_weg "$DB_NAME" "$MP_NAME"
-  rm -rf "$TMP"
-}
-trap aufraeumen EXIT
-touch "$TMP/beginn"
-sleep 1
-
-playwright_bereit
-mariadb_start "$DB_NAME"
 # Wie ein echter Mailserver: Adressen unter alt.example.test gibt es nicht (Fehlschläge im Bericht).
-mailpit_start "$MP_NAME" --smtp-allowed-recipients '^[^@]+@example\.test$'
-cargo build --features e2e  # mit dem Testhaken für Mailpit im eigenen Netz
-neue_db "$DB_NAME" bilder
+bilder_dienste --smtp-allowed-recipients '^[^@]+@example\.test$'
 # Vertrauen in den Proxy: jede Test-Anmeldung bekommt eine eigene Absender-IP (Drosselung).
 # Grenzen stimmig und klein: Der erste Versand (8 Mails) passt hinein, der zweite bleibt mitten im Lauf stehen.
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" \
   NEWSLETTER_SEND_PER_MINUTE=12 NEWSLETTER_SEND_PER_HOUR=12 NEWSLETTER_SEND_PER_DAY=500 NEWSLETTER_MCP_HTTP=an
-VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+VERWALTER_LINK=$(verwalter_link chef@example.test)
 # Das Mailchimp-ZIP der Testdateien je Durchlauf mit eigenen Adressen.
 python3 -I - tests/fixtures/mailchimp/audience_export.zip "$TMP/zips" <<'PY'
 import os, sys, zipfile
@@ -61,16 +45,15 @@ SEITEN="anmelden anmelden-fehlgeschlagen anmelden-gesperrt bestaetigen bestaetig
   mail-rueckfrage-testmail mail-rueckfrage-anmeldeadresse mail-rueckfrage-empfaenger-neu mail-rueckfrage-empfaenger-offen mail-rueckfrage-empfaenger-abgemeldet mail-rueckfrage-empfaenger-bereinigt mail-rueckfrage-empfaenger-sperrfrist
   mail-rueckfrage-adresse-wechsel mail-rueckfrage-adresse-ersetzen mail-rueckfrage-mailserver
   vorschau-schmal vorschau-breit vorschau-text vorschau-ohne-html vorschau-mailserver vorschau-laedt vorschau-fehler"
-fehlt=0
 for modus in hell dunkel; do
   for n in $SEITEN; do
     for f in "$OUT/$n-$modus.png" "$OUT/$n-$modus-handy.png"; do
-      [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }
+      bild_neu "$f"
     done
   done
   for n in navigation adresspflege-navigation; do
-    f=$OUT/$n-$modus-handy.png; [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; fehlt=1; }
+    f=$OUT/$n-$modus-handy.png; bild_neu "$f"
   done
 done
-[[ $fehlt == 0 ]] || { echo "Bilder fehlen." >&2; exit 1; }
+bilder_vollstaendig
 echo "fertig."

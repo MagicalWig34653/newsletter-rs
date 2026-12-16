@@ -5,7 +5,7 @@
 // die den zweiten Versand mitten im Lauf hält („läuft“); Teil 2 ohne Grenzen, damit die Versände nach der Freigabe
 // wirklich durchlaufen und jede Darstellung ihren eigenen, unterscheidbaren Newsletter bekommt.
 import { chromium } from './node_modules/playwright/index.mjs';
-import { mailJa } from './mail-ja.mjs';
+import { darstellung, foto, link, mailJa, passkeyEinrichten, postfach, verwaltungsApi, warte } from './browser-hilfen.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,55 +18,20 @@ mkdirSync(OUT, { recursive: true });
 const sql = (befehl) => execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', '-ptestpw', 'bilder', '-e', befehl]);
 const bestaetigungFrisch = () => sql('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
 const CHEF = 'chef@example.test';
-const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await chromium.launch({ args: ['--lang=de-DE'] });
 mailJa(browser);
 
-async function mail(to, subject, nach = new Set()) {
-  const q = encodeURIComponent(`to:"${to}"`);
-  for (let i = 0; i < 200; i++) {
-    const sr = await (await fetch(`${API}/api/v1/search?query=${q}`)).json();
-    const m = (sr.messages ?? []).find((x) => x.Subject.includes(subject) && !nach.has(x.ID));
-    if (m) return (await (await fetch(`${API}/api/v1/message/${m.ID}`)).json()).Text;
-    await warte(100);
-  }
-  throw new Error(`Mail „${subject}“ an ${to} nicht gefunden`);
-}
-const bekannte = async (to, subject) => {
-  const sr = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json();
-  return new Set((sr.messages ?? []).filter((x) => x.Subject.includes(subject)).map((x) => x.ID));
-};
-const link = (text, path) => text.match(new RegExp(`https?://\\S+${path}\\?token=[A-Za-z0-9_%-]+`))[0];
-
-async function authenticator(p) {
-  const cdp = await p.context().newCDPSession(p);
-  await cdp.send('WebAuthn.enable');
-  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
-  });
-  return async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials;
-}
+const { mail, bekannte } = postfach(API);
 
 // Teil 1: Verwalter richtet seinen Passkey ein und die Sitzung wird gemerkt; Teil 2 meldet sich damit wieder an.
 let daten;
 if (TEIL === '1') {
   daten = await browser.newContext();
   const ersteSeite = await daten.newPage();
-  await authenticator(ersteSeite);
-  await ersteSeite.goto(VERWALTER_LINK);
-  await ersteSeite.getByRole('button', { name: 'Passkey einrichten' }).click();
-  await ersteSeite.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+  await passkeyEinrichten(ersteSeite, VERWALTER_LINK);
   await ersteSeite.close();
 } else daten = await browser.newContext({ storageState: STATE });
-const rq = daten.request;
-const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
-const post = async (pfad, data = {}) => {
-  bestaetigungFrisch();
-  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE, 'X-Mail-Bestaetigt': 'ja' } });
-  if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
-  return a.json();
-};
-const get = async (pfad) => (await rq.get(`${BASE}/verwaltung/api/${pfad}`)).json();
+const { rq, post, get } = await verwaltungsApi(daten, BASE, bestaetigungFrisch);
 if (TEIL === '1') await post('mandanten/1', { name: 'Beispielpraxis' });
 const zustand = await daten.storageState({ path: STATE });
 
@@ -74,27 +39,14 @@ const zustand = await daten.storageState({ path: STATE });
 const RECHNER = { width: 1280, height: 800 };
 const HANDY = { width: 390, height: 844 };
 const geraete = { rechner: RECHNER, handy: HANDY };
-const modi = { hell: 'light', dunkel: 'dark' };
+const modi = ['hell', 'dunkel'];
 const h1 = (p, t) => p.locator('h1').filter({ hasText: t }).first().waitFor();
 const geh = async (p, pfad, titel) => {
   await p.goto(`${BASE}/verwaltung${pfad}`);
   await h1(p, titel);
 };
 
-async function kontext(modus, geraet) {
-  const ctx = await browser.newContext({
-    colorScheme: modi[modus],
-    viewport: geraete[geraet],
-    deviceScaleFactor: geraet === 'handy' ? 2 : 1,
-    isMobile: geraet === 'handy',
-    hasTouch: geraet === 'handy',
-    locale: 'de-DE',
-    timezoneId: 'Europe/Berlin',
-    storageState: zustand,
-  });
-  await ctx.addInitScript((m) => localStorage.setItem('nl-darstellung', m), modus);
-  return ctx.newPage();
-}
+const kontext = (modus, geraet) => darstellung(browser, modus, geraet, geraete[geraet], zustand);
 
 /** `voll`: ganze Seite; sonst nur das, was ohne Scrollen im Fenster steht (so sieht es die Person). */
 async function bild(p, name, modus, geraet, { voll = false, markiere = [] } = {}) {
@@ -102,21 +54,10 @@ async function bild(p, name, modus, geraet, { voll = false, markiere = [] } = {}
   await p.waitForTimeout(250);
   for (const q of markiere) await p.locator(q).first().waitFor({ timeout: 10_000 });
   await p.evaluate((sel) => { for (const q of sel) for (const e of document.querySelectorAll(q)) { e.style.outline = '3px solid #e11d48'; e.style.outlineOffset = '4px'; e.dataset.markiert = '1'; } }, markiere);
-  await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-  if (geraet !== 'handy') await p.mouse.move(RECHNER.width - 2, RECHNER.height - 2);
-  const file = join(OUT, `${name}-${modus}-${geraet}.png`);
-  if (voll) {
-    const vp = p.viewportSize();
-    const hoehe = await p.evaluate(() => document.documentElement.scrollHeight);
-    if (hoehe > vp.height) await p.setViewportSize({ width: vp.width, height: hoehe });
-    await p.waitForTimeout(150);
-    await p.screenshot({ path: file, animations: 'disabled' });
-    await p.setViewportSize(vp);
-  } else await p.screenshot({ path: file, animations: 'disabled' });
+  await foto(p, join(OUT, `${name}-${modus}-${geraet}.png`), { voll, handy: geraet === 'handy' });
   await p.evaluate(() => document.querySelectorAll('[data-markiert]').forEach((e) => { e.style.outline = ''; e.style.outlineOffset = ''; delete e.dataset.markiert; }));
-  console.log('  ' + file);
 }
-const alle = async (f) => { for (const m of Object.keys(modi)) for (const g of Object.keys(geraete)) { const p = await kontext(m, g); await f(p, m, g); await p.context().close(); } };
+const alle = async (f) => { for (const m of modi) for (const g of Object.keys(geraete)) { const p = await kontext(m, g); await f(p, m, g); await p.context().close(); } };
 const vorschauTab = async (p) => {
   const k = p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau', exact: true });
   if (await k.isVisible()) await k.click();
@@ -235,7 +176,7 @@ if (TEIL === '2') {
 // 6) Nach der Freigabe: die Person landet bei den Versänden und sieht den Fortschritt (je Darstellung ein eigener Entwurf).
 const betreffe = ['Praxis am 2. Januar geschlossen', 'Neue Telefonnummer ab Februar', 'Erinnerung: Vorsorgetermin vereinbaren', 'Dank für ein gutes Jahr'];
 let nr = 0;
-for (const m of Object.keys(modi)) {
+for (const m of modi) {
   for (const g of Object.keys(geraete)) {
     const betreff = betreffe[nr++];
     const v = await post('versaende', { betreff, text: `Guten Tag,\n\n${betreff}. Alles Weitere erfahren Sie bei uns in der Praxis.${gruss}` });

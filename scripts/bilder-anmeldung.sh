@@ -5,24 +5,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 source scripts/dienste.sh
-DB_NAME=${CONTAINER_PRAEFIX:-newsletter-rs-bilder-anm}-mariadb
-MP_NAME=${CONTAINER_PRAEFIX:-newsletter-rs-bilder-anm}-mailpit
 OUT=${OUT:-$ROOT/docs/bilder/anmeldung}
-TMP=$(mktemp -d)
-APP_PID=""
+bilder_rahmen newsletter-rs-bilder-anm
 
-aufraeumen() {
-  if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; fi
-  container_weg "$DB_NAME" "$MP_NAME"
-  rm -rf "$TMP"
-}
-trap aufraeumen EXIT
-
-playwright_bereit
-mariadb_start "$DB_NAME"
-mailpit_start "$MP_NAME"
-cargo build --features e2e
-neue_db "$DB_NAME" bilder
+bilder_dienste
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_MCP_HTTP=an
 # Die erste Person vom Server hat Rechte über alle Kunden; die zweite ist eine normale Mitarbeiterin.
 app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef >/dev/null
