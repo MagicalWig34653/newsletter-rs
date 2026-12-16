@@ -7,6 +7,7 @@
   import { anfrage, app, datum, nachBereich, sitzungLaden, zeit } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import KontoAnmeldung, { type Anmeldestand } from './KontoAnmeldung.svelte';
@@ -34,6 +35,7 @@
   const passwortTraegt = $derived(!!anmeldestand && anmeldestand.passwort && (anmeldestand.zweistufig || !anmeldestand.nur_mit_zweiter_stufe));
 
   async function laden() {
+    ladeFehler = null;
     const r = await anfrage<{ passkeys: Passkey[] }>('GET', 'konto/passkeys');
     if (r.status === 200) passkeys = r.daten.passkeys;
     else ladeFehler = r.fehler;
@@ -86,6 +88,7 @@
   let geraeteMeldung = $state<Meldetext | null>(null);
 
   async function geraeteLaden() {
+    geraeteFehler = null;
     const r = await anfrage<{ sitzungen: Angemeldet[] }>('GET', 'konto/sitzungen');
     if (r.status === 200) geraete = r.daten.sitzungen;
     else geraeteFehler = r.fehler;
@@ -193,7 +196,7 @@
     {#if !moeglich}<div class="mb-3"><Meldung art="warnung">Dieser Browser kann keine Passkeys anlegen. Bitte einen aktuellen Browser verwenden.</Meldung></div>{/if}
     {#if meldung}<div class="mb-3"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
     {#if ladeFehler}
-      <Meldung>{ladeFehler}</Meldung>
+      <Ladefehler text={ladeFehler} erneut={laden} />
     {:else if !passkeys}
       <Laden zeilen={2} />
     {:else}
@@ -231,7 +234,7 @@
     <h2 id="geraete" class="text-base">Angemeldete Geräte</h2>
     {#if geraeteMeldung}<div class="mb-3"><Meldung art={geraeteMeldung.art}>{geraeteMeldung.text}</Meldung></div>{/if}
     {#if geraeteFehler}
-      <Meldung>{geraeteFehler}</Meldung>
+      <Ladefehler text={geraeteFehler} erneut={geraeteLaden} />
     {:else if !geraete}
       <Laden zeilen={2} />
     {:else}

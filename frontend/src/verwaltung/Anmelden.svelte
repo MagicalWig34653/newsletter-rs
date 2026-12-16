@@ -3,7 +3,7 @@
   import { ArrowLeft, ArrowRight, KeyRound, Mail, ShieldCheck } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
-  import { anfrage, app, href, uhrzeit, type Sitzung } from './api.svelte';
+  import { anfrage, angemeldet, app, href, uhrzeit, type Sitzung } from './api.svelte';
   import AuthRahmen from './AuthRahmen.svelte';
   import Codefeld from './Codefeld.svelte';
   import Schritte from './Schritte.svelte';
@@ -49,11 +49,6 @@
     clearTimeout(wecker);
     wecker = setTimeout(() => (sperre = null), Math.max(0, bis.getTime() - Date.now()));
     return true;
-  }
-
-  function angemeldet(sitzung: Sitzung) {
-    app.hinweis = null;
-    app.sitzung = sitzung;
   }
 
   async function mitPasswort(e: SubmitEvent) {

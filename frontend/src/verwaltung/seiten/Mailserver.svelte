@@ -7,6 +7,7 @@
   import { anfrage, zahl } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
@@ -75,6 +76,7 @@
   }
 
   async function laden() {
+    fehler = null;
     const r = await anfrage<{ mailserver: Mailserver[] }>('GET', 'mailserver');
     if (r.status === 200) liste = r.daten.mailserver;
     else fehler = r.fehler;
@@ -236,7 +238,7 @@
 {#if meldung && meldung.bei === undefined}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !liste}
   <Laden />
 {:else if liste.length === 0}

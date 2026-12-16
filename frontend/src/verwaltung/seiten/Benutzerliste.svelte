@@ -6,6 +6,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, datum, type Benutzer } from '../api.svelte';
   import Feld from '../Feld.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
@@ -46,6 +47,7 @@
   let sperrFrage = $state<Benutzer | null>(null);
 
   async function laden() {
+    fehler = null;
     const r = await anfrage<{ benutzer: Benutzer[]; gruppen: string[]; ich: number }>('GET', 'benutzer');
     if (r.status === 200) {
       benutzer = r.daten.benutzer;
@@ -161,7 +163,7 @@
 {/snippet}
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !benutzer}
   <Laden form="liste">
     <ul class="m-0 grid list-none items-start gap-3 p-0 md:grid-cols-2">

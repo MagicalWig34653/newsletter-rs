@@ -4,19 +4,21 @@
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, datum, href } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
-  import Meldung from '../Meldung.svelte';
 
   type V = { id: number; betreff: string; status: string; angelegt: string };
   let liste = $state<V[] | null>(null);
   let fehler = $state<string | null>(null);
 
-  onMount(async () => {
+  async function laden() {
+    fehler = null;
     const r = await anfrage<{ versaende: V[] }>('GET', 'versaende');
     // Nur was noch nicht freigegeben ist; neueste zuerst (die Liste kommt so vom Server).
     if (r.status === 200) liste = r.daten.versaende.filter((v) => v.status === 'draft');
     else fehler = r.fehler;
-  });
+  }
+  onMount(laden);
 </script>
 
 <Kopf titel="Entwürfe" text="Newsletter schreiben, in der Vorschau ansehen, Test-Mail schicken und freigeben. Nach der Freigabe steht er unter „Versände“.">
@@ -28,7 +30,7 @@
 </Kopf>
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !liste}
   <Laden />
 {:else if liste.length === 0}

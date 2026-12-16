@@ -6,6 +6,7 @@
   import { Input } from '$lib/components/ui/input';
   import { anfrage, app, fassung, href, zeit } from '../api.svelte';
   import Feld from '../Feld.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import Status from '../Status.svelte';
@@ -33,17 +34,23 @@
   let k = $state<Kontakt | null>(null);
   let verlauf = $state<Eintrag[]>([]);
   let fehler = $state<string | null>(null);
+  let nichtDa = $state(false);
+  let aktionsfehler = $state<string | null>(null);
   let frage = $state(false);
   let laeuft = $state(false);
   let ok = $state<string | null>(null);
 
   async function laden() {
+    fehler = null;
     const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[] }>('GET', `empfaenger/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       k = r.daten.kontakt;
       app.detail = k.email;
       verlauf = r.daten.verlauf;
-    } else fehler = r.status === 404 ? 'Diesen Empfänger gibt es nicht.' : r.fehler;
+    } else {
+      nichtDa = r.status === 404;
+      fehler = nichtDa ? 'Diesen Empfänger gibt es nicht.' : r.fehler;
+    }
   }
   onMount(laden);
 
@@ -53,7 +60,7 @@
 
   async function adresse(email: string) {
     laeuft = true;
-    ok = wechselFehler = null;
+    ok = wechselFehler = aktionsfehler = null;
     const r = await anfrage<{ ergebnis: string; email?: string }>('POST', `empfaenger/${encodeURIComponent(id)}/adresse`, { email });
     laeuft = false;
     if (r.abgebrochen) return;
@@ -67,18 +74,19 @@
           ? 'Die neue Adresse ist verworfen. Der Link aus der Mail gilt nicht mehr.'
           : `${ersetzt ? 'Adresse geändert. ' : ''}Bestätigungs-Mail an ${r.daten.email} verschickt.`;
     } else if (wechsel) wechselFehler = r.fehler;
-    else fehler = r.fehler;
+    else aktionsfehler = r.fehler;
   }
 
   async function abmelden() {
     laeuft = true;
+    ok = aktionsfehler = null;
     const r = await anfrage('POST', `empfaenger/${encodeURIComponent(id)}/abmelden`);
     laeuft = false;
     frage = false;
     if (r.status === 200) {
       ok = 'Abgemeldet. Die Adresse bekommt keine Newsletter mehr.';
       await laden();
-    } else fehler = r.fehler;
+    } else aktionsfehler = r.fehler;
   }
 
   const punkt: Record<string, string> = {
@@ -94,7 +102,7 @@
 <a class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/empfaenger')}><ArrowLeft size={16} aria-hidden="true" />Alle Empfänger</a>
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} endgueltig={nichtDa} />
 {:else if !k}
   <h1 class="mb-6">Empfänger</h1>
   <Laden form="formular" />
@@ -116,6 +124,7 @@
     {/if}
   </div>
   {#if ok}<div class="mb-4"><Meldung art="ok">{ok}</Meldung></div>{/if}
+  {#if aktionsfehler}<div class="mb-4"><Meldung>{aktionsfehler}</Meldung></div>{/if}
   {#if k.neue_adresse}
     <div class="mb-4">
       <Meldung art="warnung">

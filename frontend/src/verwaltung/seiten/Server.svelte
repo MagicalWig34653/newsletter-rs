@@ -5,6 +5,7 @@
   import { anfrage } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
@@ -28,11 +29,13 @@
     proxys = daten.proxys;
   }
 
-  onMount(async () => {
+  async function laden() {
+    fehler = null;
     const r = await anfrage<Daten>('GET', 'installation');
     if (r.status === 200) uebernehmen(r.daten);
     else fehler = r.fehler;
-  });
+  }
+  onMount(laden);
 
   async function speichern(e: SubmitEvent) {
     e.preventDefault();
@@ -65,7 +68,7 @@
 <Kopf titel="Server" text="Einstellungen der ganzen Installation. Texte, Farben und Adressen eines Kunden stehen unter „Einstellungen“." />
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !d}
   <Laden form="formular" />
 {:else}

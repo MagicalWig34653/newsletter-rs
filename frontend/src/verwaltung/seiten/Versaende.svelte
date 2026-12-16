@@ -2,21 +2,23 @@
   import { onMount } from 'svelte';
   import { anfrage, href, zahl, zeit } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
-  import Meldung from '../Meldung.svelte';
 
   type V = { id: number; betreff: string; status: string; zustand: string; freigegeben: string | null; fertig: string | null; empfaenger?: number; zugestellt?: number; gescheitert?: number };
   let liste = $state<V[] | null>(null);
   let fehler = $state<string | null>(null);
 
-  onMount(async () => {
+  async function laden() {
+    fehler = null;
     const r = await anfrage<{ versaende: V[] }>('GET', 'versaende');
     if (r.status !== 200) return void (fehler = r.fehler);
     // Nur Freigegebenes (läuft, angehalten, fertig), das zuletzt Freigegebene zuerst.
     liste = r.daten.versaende
       .filter((v) => v.status !== 'draft')
       .sort((a, b) => (b.freigegeben ?? '').localeCompare(a.freigegeben ?? '') || b.id - a.id);
-  });
+  }
+  onMount(laden);
 
   const stil: Record<string, string> = {
     approved: 'border-brand/40 text-brand',
@@ -29,7 +31,7 @@
 <Kopf titel="Versände" text="Was verschickt wurde oder gerade rausgeht, das Neueste zuerst. Ein Klick öffnet den Bericht." />
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !liste}
   <Laden />
 {:else if liste.length === 0}

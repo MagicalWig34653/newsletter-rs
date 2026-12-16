@@ -50,6 +50,8 @@ export const BASIS = '/verwaltung';
 class Zustand {
   sitzung = $state<Sitzung | null>(null);
   geladen = $state(false);
+  /** Die Sitzung ließ sich gerade nicht abfragen (Netz, Server). */
+  ausfall = $state<string | null>(null);
   hinweis = $state<string | null>(null);
   /** Rückmeldung, die erst die nächste Seite zeigt (z. B. „Freigegeben“ nach dem Wechsel zu den Versänden); wird dort abgeholt. */
   meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
@@ -220,13 +222,31 @@ export async function anfrage<T = Record<string, unknown>>(
 
 export async function sitzungLaden() {
   const r = await anfrage<Sitzung>('GET', 'sitzung');
-  app.sitzung = r.status === 200 ? r.daten : null;
-  if (app.sitzung?.mandant) kundeMerken(app.sitzung.mandant.id);
+  // Kurzer Ausfall: nicht so tun, als wäre die Person abgemeldet; eine bekannte Sitzung bleibt stehen.
+  const weg = r.status === 0 || r.status >= 500;
+  app.ausfall = weg && !app.sitzung ? r.fehler : null;
+  if (!weg) {
+    app.sitzung = r.status === 200 ? r.daten : null;
+    if (app.sitzung?.mandant) kundeMerken(app.sitzung.mandant.id);
+  }
   app.geladen = true;
+}
+
+/**
+ * Nach Anmeldung oder Einrichtung, im selben Reiter vielleicht mit gemerktem Kunden: Die Antwort darauf nennt immer
+ * den ersten Kunden. Gehört die Person zum gemerkten, gilt er weiter (Stand und Rechte für ihn holen), sonst der der Antwort.
+ */
+export async function angemeldet(s: Sitzung) {
+  app.hinweis = null;
+  const gemerkt = gewaehlterKunde();
+  if (gemerkt !== String(s.mandant.id) && s.mandanten.some((m) => String(m.id) === gemerkt)) return sitzungLaden();
+  kundeMerken(s.mandant.id);
+  app.sitzung = s;
 }
 
 export async function abmelden() {
   await anfrage('POST', 'abmelden');
+  kundeMerken(null);
   app.sitzung = null;
   app.hinweis = 'Sie sind abgemeldet.';
   geheZu('/');
