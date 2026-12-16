@@ -298,7 +298,8 @@ was_ist_neu() { # IMAGE TAG [LAUFENDER_TAG]: Liste zeigen (Zeilenmodus) oder fü
 # geprüft, damit es auch für schon veröffentlichte Abbilder gilt) und schickten jeden Newsletter an alle Kunden.
 trennt_kunden() { # ABBILD -> 0: trennt, 1: trennt nicht; nicht prüfbar: Abbruch
   local cid tmp rc=0
-  cid="$(docker create "$1")" && [ -n "$cid" ] || fail "Rückweg abgebrochen: Abbild $1 nicht prüfbar (Meldung von Docker oben)"
+  cid="$(docker create "$1")" || cid=""
+  [ -n "$cid" ] || fail "Rückweg abgebrochen: Abbild $1 nicht prüfbar (Meldung von Docker oben)"
   tmp="$(mktemp -d)"
   if docker cp "$cid:/usr/local/bin/newsletter" "$tmp/programm" >/dev/null; then grep -q mandant_mitglieder "$tmp/programm" || rc=1
   else rc=2; fi
