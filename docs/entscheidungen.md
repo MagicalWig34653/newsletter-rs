@@ -1152,6 +1152,13 @@ Lino: „Warum steht da oben die Mail Adresse?“
   Verwaltung entfernt nie die letzte Mitgliedschaft, ohne Zeile ist also nur, wer aus einem Rückweg stammt.
 - **Nicht dabei:** Die Sperre ab dem zweiten Newsletter (Eintrag vom 11.12.) gibt es weiterhin nicht.
 
+## 2026-12-16 – Gemeinsamer Rahmen der Bild-Skripte (Karte 87B30BD9)
+
+Entscheidung: Start, Dienste, Aufräumen und Bild-Prüfliste stehen in `scripts/dienste.sh`; Mailpit, Passkey,
+Darstellung und Bildschirmfoto in `scripts/browser-hilfen.mjs` (bisher `mail-ja.mjs`, auch von den E2E-Tests
+genutzt). `make bilder-icon` und seine Skripte sind entfernt (Karte 385C011C erledigt).
+Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
+
 ## 2026-12-16 – Test-Aufbau an einer Stelle (Karte 9E9598C9)
 
 - **Entscheidung:** Den Aufbau der Anwendung für die HTTP-Tests gibt es nur in `tests/gemeinsam/aufbau.rs` (`options`,

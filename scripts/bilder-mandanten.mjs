@@ -1,7 +1,7 @@
 // Screenshots der Seiten für mehrere Kunden (hell/dunkel, Desktop/Handy) mit Testdaten.
 // Aufruf nur über scripts/bilder-mandanten.sh (setzt BASE, MAILPIT_API, SMTP, OUT, VERWALTER_LINK).
 import { chromium } from './node_modules/playwright/index.mjs';
-import { mailJa } from './mail-ja.mjs';
+import { link, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from './browser-hilfen.mjs';
 import { mkdirSync } from 'node:fs';
 
 const { BASE, MAILPIT_API: API, SMTP, OUT, VERWALTER_LINK } = process.env;
@@ -12,25 +12,11 @@ mailJa(browser);
 // Chef richtet den Passkey ein; danach genügt dessen Sitzung (Cookie) für alle Bilder.
 const erst = await browser.newContext({ locale: 'de-DE' });
 const p = await erst.newPage();
-const cdp = await erst.newCDPSession(p);
-await cdp.send('WebAuthn.enable');
-await cdp.send('WebAuthn.addVirtualAuthenticator', {
-  options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
-});
-await p.goto(VERWALTER_LINK);
-// Wer ein Passwort nehmen darf, wählt zuerst den Weg.
-await p.getByRole('button', { name: /^Passkey/ }).first().waitFor();
-if (await p.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await p.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
-await p.getByRole('button', { name: 'Passkey einrichten' }).click();
-await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+await passkeyEinrichten(p, VERWALTER_LINK);
 
-const rq = erst.request;
-const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
-async function post(pfad, data, kunde = 1) {
-  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE, 'X-Mandant': String(kunde), 'X-Mail-Bestaetigt': 'ja' } });
-  if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
-  return a.json();
-}
+const api = await verwaltungsApi(erst, BASE);
+const rq = api.rq;
+const post = (pfad, data, kunde = 1) => api.post(pfad, data, { 'X-Mandant': String(kunde) });
 await post('mandanten/1', { name: 'Beispielpraxis' });
 const { id: verein } = await post('mandanten', { name: 'Beispielverein' });
 await post('mandanten', { name: 'Musterwerkstatt' });
@@ -53,31 +39,10 @@ await rq.post(`${BASE}/api/anmelden`, { data: { email: 'paula.patientin@example.
 const zustand = await erst.storageState();
 
 // Die eingeladene Person richtet ihren Passkey über den Link aus der Einladungs-Mail ein.
-async function einladungslink(an) {
-  for (let i = 0; i < 60; i++) {
-    const { messages } = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:${an}`)}`)).json();
-    for (const m of messages) {
-      const { Text } = await (await fetch(`${API}/api/v1/message/${m.ID}`)).json();
-      const treffer = Text.match(/https?:\/\/\S+\/verwaltung\/einrichten\S+/);
-      if (treffer) return treffer[0];
-    }
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  throw new Error(`keine Einladung an ${an}`);
-}
+const { mail } = postfach(API);
 const veraKontext = await browser.newContext({ locale: 'de-DE' });
 const v = await veraKontext.newPage();
-const vcdp = await veraKontext.newCDPSession(v);
-await vcdp.send('WebAuthn.enable');
-await vcdp.send('WebAuthn.addVirtualAuthenticator', {
-  options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
-});
-await v.goto(await einladungslink('vera.vorstand@example.test'));
-// Wer ein Passwort nehmen darf, wählt zuerst den Weg.
-await v.getByRole('button', { name: /^Passkey/ }).first().waitFor();
-if (await v.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await v.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
-await v.getByRole('button', { name: 'Passkey einrichten' }).click();
-await v.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+await passkeyEinrichten(v, link(await mail('vera.vorstand@example.test', 'Zugang'), '/verwaltung/einrichten'));
 const veraZustand = await veraKontext.storageState();
 
 // Roter Rahmen um das Geprüfte, unten ein Satz dazu (nur im Bild, nicht in der App).

@@ -93,3 +93,45 @@ neue_db() {
   fi
   APP_DB_URL="$TEST_DATABASE_URL/$2"
 }
+
+# Rahmen der Bild-Skripte (aus dem Projektverzeichnis, $ROOT gesetzt).
+
+# bilder_rahmen PRAEFIX -> setzt DB_NAME, MP_NAME, TMP, APP_PID; beim Ende werden Programm, Container und TMP entfernt.
+# Bilder, die neuer als $TMP/beginn sind, stammen aus diesem Lauf (siehe bild_neu).
+bilder_rahmen() {
+  DB_NAME=${BILDER_DB_NAME:-${CONTAINER_PRAEFIX:-$1}-mariadb}
+  MP_NAME=${BILDER_MP_NAME:-${CONTAINER_PRAEFIX:-$1}-mailpit}
+  TMP=$(mktemp -d)
+  APP_PID=""
+  trap 'app_stopp; container_weg "$DB_NAME" "$MP_NAME"; rm -rf "$TMP"' EXIT
+  touch "$TMP/beginn"
+  sleep 1
+}
+
+# bilder_dienste [MAILPIT-OPTIONEN …] -> Playwright, eigene MariaDB und Mailpit, Programm gebaut, leere Datenbank „bilder“.
+bilder_dienste() {
+  playwright_bereit
+  mariadb_start "$DB_NAME"
+  mailpit_start "$MP_NAME" "$@"
+  cargo build --features e2e ${CARGO_JOBS:+-j "$CARGO_JOBS"} # mit dem Testhaken für Mailpit im eigenen Netz
+  neue_db "$DB_NAME" bilder
+}
+
+app_stopp() {
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+}
+
+# verwalter_link E-MAIL -> legt die Person an und gibt ihren Einrichtungslink aus (nach app_start).
+verwalter_link() {
+  app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email "$1" --name "Clara Chef"
+}
+
+# bild_neu DATEI… -> jedes erwartete Bild muss in diesem Lauf neu geschrieben worden sein; danach bilder_vollstaendig.
+FEHLT=0
+bild_neu() {
+  local f
+  for f in "$@"; do [[ "$f" -nt "$TMP/beginn" ]] || { echo "fehlt: $f" >&2; FEHLT=1; }; done
+}
+bilder_vollstaendig() {
+  [[ $FEHLT == 0 ]] || { echo "Bilder fehlen." >&2; exit 1; }
+}

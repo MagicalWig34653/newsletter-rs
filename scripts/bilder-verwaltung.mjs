@@ -3,7 +3,7 @@
 // Mailpit lehnt Adressen unter alt.example.test ab (wie ein echter Mailserver), damit der Bericht Fehlschläge zeigt.
 // Die Stundengrenze (NEWSLETTER_SEND_PER_HOUR=12, nach 8 Mails des ersten Versands) hält einen zweiten Versand mitten im Lauf an („läuft“).
 import { chromium } from './node_modules/playwright/index.mjs';
-import { mailJa } from './mail-ja.mjs';
+import { authenticator, darstellung, foto, link, mailJa, passkeyEinrichten, postfach, verwaltungsApi, warte } from './browser-hilfen.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,30 +33,8 @@ const VERA = 'vera.vorstand@example.test';
 // Deutsche Browser-Oberfläche (Dateiwähler, Datumsfelder).
 const browser = await chromium.launch({ args: ['--lang=de-DE'] });
 const mailFrage = mailJa(browser);
-const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function mailListe(to, subject) {
-  const q = encodeURIComponent(`to:"${to}"`);
-  const sr = await (await fetch(`${API}/api/v1/search?query=${q}`)).json();
-  return (sr.messages ?? []).filter((x) => x.Subject.includes(subject));
-}
-
-/** Neueste Mail an `to` mit `subject`; mit `nach` nur eine, die nach dieser ID kam. */
-async function mail(to, subject, nach = new Set()) {
-  for (let i = 0; i < 200; i++) {
-    const m = (await mailListe(to, subject)).find((x) => !nach.has(x.ID));
-    if (m) return (await (await fetch(`${API}/api/v1/message/${m.ID}`)).json()).Text;
-    await warte(100);
-  }
-  throw new Error(`Mail „${subject}“ an ${to} nicht gefunden`);
-}
-const bekannte = async (to, subject) => new Set((await mailListe(to, subject)).map((x) => x.ID));
-
-function link(text, path) {
-  const m = text.match(new RegExp(`https?://\\S+${path}\\?token=[A-Za-z0-9_%-]+`));
-  if (!m) throw new Error(`kein Link ${path} in:\n${text}`);
-  return m[0];
-}
+const { mail, bekannte } = postfach(API);
 
 // Mailchimp-Datei aus der Vorlage mit anderen Adressen.
 function csv(vorlage, adressen, ersetze) {
@@ -65,46 +43,14 @@ function csv(vorlage, adressen, ersetze) {
 }
 
 // ---------------------------------------------------------------- Testdaten
-/** Virtueller Authenticator (CDP WebAuthn) für eine Seite, wie ein Gerät mit Fingerabdruck. */
-async function authenticator(p, schluessel = [], geprueft = true) {
-  const cdp = await p.context().newCDPSession(p);
-  await cdp.send('WebAuthn.enable');
-  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: geprueft,
-      automaticPresenceSimulation: true,
-    },
-  });
-  for (const credential of schluessel) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
-  return async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials;
-}
-
 // Erster Verwalter richtet über den Link vom Server seinen Passkey ein (wie auf dem Server).
 const daten = await browser.newContext();
 const ersteSeite = await daten.newPage();
-const chefSchluessel = await authenticator(ersteSeite);
-await ersteSeite.goto(VERWALTER_LINK);
-// Wer ein Passwort nehmen darf, wählt zuerst den Weg.
-await ersteSeite.getByRole('button', { name: /^Passkey/ }).first().waitFor();
-if (await ersteSeite.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await ersteSeite.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
-await ersteSeite.getByRole('button', { name: 'Passkey einrichten' }).click();
-await ersteSeite.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+const chefSchluessel = await passkeyEinrichten(ersteSeite, VERWALTER_LINK);
 const CHEF_PASSKEY = await chefSchluessel();
-const rq = daten.request;
-const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
-const post = async (pfad, data = {}) => {
-  bestaetigungFrisch();
-  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE, 'X-Mail-Bestaetigt': 'ja' } });
-  if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
-  return a.json();
-};
+const { rq, post, get } = await verwaltungsApi(daten, BASE, bestaetigungFrisch);
 // Ein Name für dasselbe: der Kunde heißt wie der Absender (Kopfzeile und Seitentexte).
 await post('mandanten/1', { name: 'Beispielpraxis' });
-const get = async (pfad) => (await rq.get(`${BASE}/verwaltung/api/${pfad}`)).json();
 const [erster] = (await get('konto/passkeys')).passkeys;
 await post(`konto/passkeys/${erster.id}/name`, { name: 'Büro-PC' });
 const versand = async (id) => (await get(`versaende/${id}`)).versand;
@@ -187,13 +133,7 @@ const vSommer = await post('versaende', {
 await post('benutzer', { name: 'Paula Pflege', email: PAULA, gruppen: ['Adresspflege'] });
 const pdaten = await browser.newContext();
 const paulaSeite = await pdaten.newPage();
-await authenticator(paulaSeite);
-await paulaSeite.goto(link(await mail(PAULA, 'Zugang'), '/verwaltung/einrichten'));
-// Wer ein Passwort nehmen darf, wählt zuerst den Weg.
-await paulaSeite.getByRole('button', { name: /^Passkey/ }).first().waitFor();
-if (await paulaSeite.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await paulaSeite.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
-await paulaSeite.getByRole('button', { name: 'Passkey einrichten' }).click();
-await paulaSeite.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+await passkeyEinrichten(paulaSeite, link(await mail(PAULA, 'Zugang'), '/verwaltung/einrichten'));
 await paulaSeite.close();
 const zustandPaula = await pdaten.storageState();
 // Das Konto bei einem anderen Kunden: ein Benutzer ohne Zugang zu diesem Kunden. Einen zweiten Kunden selbst legen wir
@@ -240,23 +180,10 @@ const ASSISTENT_URL = `${BASE}/oauth/authorize?${new URLSearchParams({
 
 // ---------------------------------------------------------------- Bilder
 const geraete = { desktop: DESKTOP, handy: HANDY };
-const modi = { hell: 'light', dunkel: 'dark' };
+const modi = ['hell', 'dunkel'];
 const fertig = [];
 
-async function kontext(modus, geraet, angemeldet) {
-  const ctx = await browser.newContext({
-    colorScheme: modi[modus],
-    viewport: geraete[geraet],
-    deviceScaleFactor: geraet === 'handy' ? 2 : 1,
-    isMobile: geraet === 'handy',
-    hasTouch: geraet === 'handy',
-    locale: 'de-DE',
-    timezoneId: 'Europe/Berlin',
-    storageState: angemeldet || undefined,
-  });
-  await ctx.addInitScript((m) => localStorage.setItem('nl-darstellung', m), modus);
-  return ctx.newPage();
-}
+const kontext = (modus, geraet, angemeldet) => darstellung(browser, modus, geraet, geraete[geraet], angemeldet || undefined);
 
 async function bild(p, name, modus, geraet, voll = true, markiere = [], warteAufLaden = true) {
   // Warten, bis keine Ladeanzeige mehr steht (kein networkidle: Schriften und Abfragen laufen nicht ewig).
@@ -267,24 +194,10 @@ async function bild(p, name, modus, geraet, voll = true, markiere = [], warteAuf
   await p.evaluate((sel) => { for (const q of sel) for (const e of document.querySelectorAll(q)) { e.style.outline = '3px solid #e11d48'; e.style.outlineOffset = '4px'; e.dataset.markiert = '1'; } }, markiere);
   // Ganzseitenbild von oben: sonst liegen Kopfzeile und Sprunglink mitten im Bild.
   if (voll) await p.evaluate(() => window.scrollTo(0, 0));
-  await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-  // Maus aus dem Bild: sonst zeigt der zuletzt geklickte Knopf seinen Hover-Zustand (wirkt im Dunkeln grau).
-  if (geraet !== 'handy') { const v = p.viewportSize(); await p.mouse.move(v.width - 2, v.height - 2); }
   const file = join(OUT, `${name}-${modus}${geraet === 'handy' ? '-handy' : ''}.png`);
-  if (voll) {
-    // Ganze Seite: Fenster so hoch wie der Inhalt, damit feste Teile (Seitenleiste) bis unten reichen.
-    const vp = p.viewportSize();
-    const hoehe = await p.evaluate(() => document.documentElement.scrollHeight);
-    if (hoehe > vp.height) await p.setViewportSize({ width: vp.width, height: hoehe });
-    await p.waitForTimeout(150);
-    await p.screenshot({ path: file, animations: 'disabled' });
-    await p.setViewportSize(vp);
-  } else {
-    await p.screenshot({ path: file, animations: 'disabled' });
-  }
+  await foto(p, file, { voll, handy: geraet === 'handy' });
   await p.evaluate(() => document.querySelectorAll('[data-markiert]').forEach((e) => { e.style.outline = ''; e.style.outlineOffset = ''; delete e.dataset.markiert; }));
   fertig.push(file);
-  console.log('  ' + file);
 }
 
 const h1 = (p, t) => p.locator('h1').filter({ hasText: t }).first().waitFor();
@@ -298,7 +211,7 @@ const vorschauZeigen = async (p) => {
   if (await knopf.isVisible()) await knopf.click();
 };
 
-for (const modus of Object.keys(modi)) {
+for (const modus of modi) {
   for (const geraet of Object.keys(geraete)) {
     const aus = await kontext(modus, geraet, null);
     // Anmelden ohne Passwort; abgebrochene Prüfung am Gerät (Fingerabdruck nicht erkannt).
@@ -677,7 +590,7 @@ for (const modus of Object.keys(modi)) {
 
 // Zum Schluss (damit Listen und Übersicht oben unverändert bleiben): Freigabe im Browser, je Darstellung ein
 // eigener Entwurf. Die Stundengrenze ist erreicht, der Versand wartet also mit 0 verschickten Mails.
-for (const modus of Object.keys(modi)) {
+for (const modus of modi) {
   for (const geraet of Object.keys(geraete)) {
     // Gleicher Betreff für alle vier Bilder; bekannte() unterscheidet die Test-Mails der Durchläufe.
     const betreff = 'Praxis am 2. Januar geschlossen';
@@ -704,7 +617,7 @@ const neue = {
   'hell-handy': ['Lea Labor', 'lea.labor@example.test'],
   'dunkel-handy': ['Ben Empfang', 'ben.empfang@example.test'],
 };
-for (const modus of Object.keys(modi)) {
+for (const modus of modi) {
   for (const geraet of Object.keys(geraete)) {
     let [name, email, einladung] = neue[`${modus}-${geraet}`];
     if (!einladung) {
@@ -737,7 +650,7 @@ const bereinigt = (await get('empfaenger?status=bereinigt')).empfaenger.find((e)
 const unbestaetigt = (await get('empfaenger?suche=frank.neu')).empfaenger[0];
 const wechselnde = ['gerda', 'heinz', 'ines', 'jonas'];
 let nr = 0;
-for (const modus of Object.keys(modi)) {
+for (const modus of modi) {
   for (const geraet of Object.keys(geraete)) {
     const [alt, neuA] = [`${wechselnde[nr]}.alt@example.test`, `${wechselnde[nr]}.neu@example.test`];
     const kopf = { 'X-Forwarded-For': `198.51.100.${200 + nr++}`, Origin: BASE };
@@ -796,7 +709,7 @@ for (const modus of Object.keys(modi)) {
 // Ein zweiter Newsletter kommt erst jetzt dazu: Mit mehreren Newslettern gelten Empfänger und Freigabe je Newsletter,
 // die übrigen Bilder zeigen den Kunden mit einem Newsletter.
 sql("INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter', 'Rezepte & Tipps')");
-for (const modus of Object.keys(modi)) {
+for (const modus of modi) {
   for (const geraet of Object.keys(geraete)) {
     const p = await kontext(modus, geraet, zustand);
     await geh(p, '/personen/gruppen', 'Personen & Rechte');
@@ -839,7 +752,7 @@ for (const modus of Object.keys(modi)) {
 
 // Erfolgsmeldung nach dem „Ja“ (ganz am Ende, damit die eingeladene Person in keinem anderen Bild steht). Jede Fassung
 // lädt dieselbe Person neu ein; die Pause liegt über der Doppelklick-Sperre.
-for (const modus of Object.keys(modi)) {
+for (const modus of modi) {
   for (const geraet of Object.keys(geraete)) {
     const p = await kontext(modus, geraet, zustand);
     bestaetigungFrisch();
