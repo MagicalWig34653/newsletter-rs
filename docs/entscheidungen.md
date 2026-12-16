@@ -1086,6 +1086,12 @@ Lino: „Warum steht da oben die Mail Adresse?“
 - **„Gespeichert“ nur nach wirklichem Schreiben:** gehaltene Sperre, unerreichbarer Docker oder Schreibfehler melden
   „Nicht gespeichert“, die Änderungen bleiben im Menü vorgemerkt, ausgerollt wird nichts.
 
+## 2026-12-16 – Sitzungen löschen an einer Stelle (Karte 02AD964D)
+
+- **Entscheidung:** Jede Sitzung endet über `benutzer::sitzungen_loeschen` (alle einer Person außer höchstens einer,
+  eine eigene, die zum Cookie, die abgelaufenen). Ein Quelltext-Test lässt kein zweites `DELETE` unter `src/` zu.
+- **Grund:** Zehn Stellen in zwei Dateien mit eigenem SQL.
+
 ## 2026-12-16 – `setup.sh` setzt Versandbericht, Prüfadressen und Proxy-Netze nicht mehr (Karte 582D19AF, Abweichung D1)
 
 - **Entscheidung:** `--report-to`, `--test-addresses` und `--trusted-proxies` entfallen in beiden `setup.sh`. Alte Aufrufe
