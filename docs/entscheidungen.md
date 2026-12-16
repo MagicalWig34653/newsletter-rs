@@ -1079,7 +1079,8 @@ Lino: „Warum steht da oben die Mail Adresse?“
 - **Dateisatz des Branches `deploy`** steht nur noch in `deploy/branch/export.sh`; Workflow, `test-deploy-skripte.sh`
   und `bilder-setup.sh` nutzen ihn. Grund: Der Workflow hatte eine eigene Liste ohne `lock.sh`, der Test kopierte
   seine eigene mit: alles grün, auf dem Server startete kein Skript.
-- **Docker nicht erreichbar** (`docker info` scheitert) ist nicht „kein Swarm“: `update.sh` und `settings.sh` brechen
+- **Docker nicht erreichbar** (`docker version` scheitert; `docker info --format` endet bis CLI 28 auch dann mit 0,
+  so fiel es erst im Image-Lauf der CI auf) ist nicht „kein Swarm“: `update.sh` und `settings.sh` brechen
   mit Meldung ab, wie bei Todolino. Ohne Sperre läuft nur noch Compose, ein Rechner ohne `docker`-Befehl oder mit
   Docker ohne Swarm-Manager (Entwicklung). Ändert den vorigen Eintrag in diesem Punkt nur für den Fehlerfall.
 - **„Gespeichert“ nur nach wirklichem Schreiben:** gehaltene Sperre, unerreichbarer Docker oder Schreibfehler melden

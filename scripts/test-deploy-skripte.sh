@@ -108,7 +108,7 @@ pruefe "  Sicherung ist der alte Stand" bash -c 'cmp -s "$(ls "$1".bak.* | head 
 pruefe "  Modus .env 600" gleich "$(modus "$E")" 600
 pruefe "  Modus Sicherung 600" gleich "$(modus "$(ls "$E".bak.* | head -1)")" 600
 pruefe "  --get liefert den Wert" gleich "$(st --env "$E" --get NEWSLETTER_SWARM_PORT)" 38100
-pruefe "  --set rollt nicht aus (nur die Sperre ruft docker, nie stack, service oder secret)" bash -c '! grep -vE "^docker (info --format|config (create|inspect|rm) )" "$1" | grep -q .' _ "$STUB_LOG"
+pruefe "  --set rollt nicht aus (nur die Sperre ruft docker, nie stack, service oder secret)" bash -c '! grep -vE "^docker (info --format|version --format|config (create|inspect|rm) )" "$1" | grep -q .' _ "$STUB_LOG"
 cp "$E" "$WORK/vorher"
 pruefe "--set keine Zahl: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SWARM_PORT=abc; [ $? = 3 ]' _ "$B" "$S" "$E"
 pruefe "--set außerhalb der Grenzen: Exit 3" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SWARM_PORT=70000; [ $? = 3 ]' _ "$B" "$S" "$E"
@@ -1259,24 +1259,31 @@ fi
 
 # Docker nicht erreichbar (Befund 3): im Swarm-Betrieb Abbruch wie beim Vorbild, nie still ohne Sperre
 OFFBIN="$WORK/bindockeraus"; mkdir -p "$OFFBIN"
-cat > "$OFFBIN/docker" <<'EOF4'
+# zwei Arten: CLI 29 meldet Exit 1; CLI bis 28 meldet bei "docker info" Exit 0 (Server der CI: 28.0.4)
+for art in "1:permission denied while trying to connect to the Docker daemon socket" "0:Cannot connect to the Docker daemon at tcp://127.0.0.1:1"; do
+  info_rc=${art%%:*} grund=${art#*:}
+  cat > "$OFFBIN/docker" <<EOF4
 #!/usr/bin/env bash
-printf 'docker %s\n' "$*" >> "$STUB_LOG"
-echo false; echo "permission denied while trying to connect to the Docker daemon socket" >&2; exit 1
+printf 'docker %s\n' "\$*" >> "\$STUB_LOG"
+[ "\$1" != info ] || echo false
+echo "$grund" >&2
+[ "\$1" != info ] || exit $info_rc
+exit 1
 EOF4
-chmod +x "$OFFBIN/docker"
-cp "$SP/.env.example" "$SE"; chmod 600 "$SE"; rm -f "$SE".bak.*; vorher="$(cksum < "$SE")"
-for s in "settings.sh --env $SE --set NEWSLETTER_REPLICAS=3" "update.sh --env-file $SE --redeploy --yes"; do
-  read -ra cmd <<<"$s"
-  PATH="$OFFBIN:$PATH" timeout 60 "$B" "$SP/deploy/swarm/${cmd[0]}" "${cmd[@]:1}" > "$WORK/docker-aus.out" 2>&1; rc=$?
-  pruefe "${cmd[0]} ohne erreichbaren Docker: bricht ab (Exit 1)" gleich "$rc" 1
-  pruefe "  nennt den Grund" bash -c 'grep -q "Docker ist nicht erreichbar" "$1" && grep -q "permission denied" "$1"' _ "$WORK/docker-aus.out"
-  pruefe "  .env unverändert, keine Sicherung" bash -c '[ "$1" = "$2" ] && ! ls "$3".bak.* >/dev/null 2>&1' _ "$(cksum < "$SE")" "$vorher" "$SE"
+  chmod +x "$OFFBIN/docker"
+  cp "$SP/.env.example" "$SE"; chmod 600 "$SE"; rm -f "$SE".bak.*; vorher="$(cksum < "$SE")"
+  for s in "settings.sh --env $SE --set NEWSLETTER_REPLICAS=3" "update.sh --env-file $SE --redeploy --yes"; do
+    read -ra cmd <<<"$s"
+    PATH="$OFFBIN:$PATH" timeout 60 "$B" "$SP/deploy/swarm/${cmd[0]}" "${cmd[@]:1}" > "$WORK/docker-aus.out" 2>&1; rc=$?
+    pruefe "${cmd[0]} ohne erreichbaren Docker (info Exit $info_rc): bricht ab (Exit 1)" gleich "$rc" 1
+    pruefe "  nennt den Grund" bash -c 'grep -q "Docker ist nicht erreichbar" "$1" && grep -qF "$2" "$1"' _ "$WORK/docker-aus.out" "$grund"
+    pruefe "  .env unverändert, keine Sicherung" bash -c '[ "$1" = "$2" ] && ! ls "$3".bak.* >/dev/null 2>&1' _ "$(cksum < "$SE")" "$vorher" "$SE"
+  done
 done
 PATH="$OFFBIN:$PATH" timeout 60 "$B" "$SP/deploy/compose/settings.sh" --env "$SE" --set NEWSLETTER_REPLICAS=3 > "$WORK/docker-aus-compose.out" 2>&1; rc=$?
 pruefe "Compose ohne erreichbaren Docker: speichert weiter (keine Sperre)" gleich "$rc" 0
 # Entwicklung: Docker läuft, aber ohne Swarm
-printf '#!/usr/bin/env bash\ncase "$1" in info) echo false ;; *) exit 1 ;; esac\n' > "$OFFBIN/docker"
+printf '#!/usr/bin/env bash\ncase "$1" in info) echo false ;; version) echo 28.0.4 ;; *) exit 1 ;; esac\n' > "$OFFBIN/docker"
 PATH="$OFFBIN:$PATH" timeout 60 "$B" "$SP/deploy/swarm/settings.sh" --env "$SE" --set NEWSLETTER_REPLICAS=4 > "$WORK/ohne-swarm.out" 2>&1; rc=$?
 pruefe "Entwicklung ohne Swarm: speichert weiter (keine Sperre)" gleich "$rc" 0
 pruefe "BETRIEB.md nennt die Sperre und den Befehl zum Entfernen" bash -c 'grep -q "deployment-lock" "$1" && grep -q "docker config rm <STACK>_deployment-lock" "$1"' _ "$QUELLE/docs/BETRIEB.md"
