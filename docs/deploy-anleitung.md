@@ -293,12 +293,12 @@ angeben. Eine falsche Wahl verschiebt nur die gespeicherten Nachweiszeiten um di
 ## 9. Sicherung
 
 ```sh
-C exec -T db sh -c 'exec mariadb-dump --single-transaction -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"' \
-  | gzip > /srv/newsletter/sicherung-$(date +%F).sql.gz
+deploy/compose/backup.sh          # nach backups/newsletter-<Zeit>/ (Dump, Zeilenzahlen, Prüfsummen), die letzten 14
 ```
 
-Das läuft nicht von selbst: ab dem echten Import täglich einplanen (z. B. per cron).
-Enthält personenbezogene Daten: verschlüsselt und außerhalb des Servers aufbewahren.
+`deploy/compose/update.sh` sichert vor jedem Update selbst. Für die Zeit dazwischen läuft nichts von selbst: ab dem
+echten Import täglich einplanen (z. B. per cron). Die Sicherung enthält personenbezogene Daten: verschlüsselt und
+außerhalb des Servers aufbewahren. Der Schlüssel `NEWSLETTER_ENCRYPTION_KEY` steht nicht darin.
 
 ## 10. Späteres Update
 
@@ -387,14 +387,10 @@ gegen die neuere Datenbank), das nächste Update schaltet die Migrationen wieder
 [Rückweg bei mehreren Kunden](#rückweg-bei-mehreren-kunden). Was dabei sonst gilt, steht unter
 [Rückweg hinter die Mailserver-Verwaltung](#rückweg-hinter-die-mailserver-verwaltung).
 
-**Daten kaputt:** Sicherung zurückspielen (vor jedem Update sichern, Schritt 9):
+**Daten kaputt:** Sicherung zurückspielen (entsteht vor jedem Update, Schritt 9):
 
 ```sh
-C stop app
-# erst leeren, sonst bleiben Tabellen aus neueren Versionen stehen und das nächste Update scheitert
-C exec -T db sh -c 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "DROP DATABASE \`$MARIADB_DATABASE\`; CREATE DATABASE \`$MARIADB_DATABASE\`"'
-gunzip -c /srv/newsletter/sicherung-<datum>.sql.gz \
-  | C exec -T db sh -c 'exec mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"'
+deploy/compose/restore.sh backups/newsletter-<Zeit>   # fragt nach, hält die App an, ersetzt die Datenbank
 # NEWSLETTER_IMAGE_TAG in .env auf den vorherigen Tag setzen, dann:
 C up -d app
 ```
@@ -548,8 +544,8 @@ Scheitert der Healthcheck des neuen Stands, rollt Swarm von selbst zurück (`fai
 - **Auf einen bestimmten Stand:** `deploy/swarm/update.sh --rollback --tag sha-<kurz>` (vor der Mailserver-Verwaltung:
   `sha-df20f23`). Bei mehr als einem Kunden bricht ein Rückweg vor die Kundentrennung ab
   ([Rückweg bei mehreren Kunden](#rückweg-bei-mehreren-kunden)).
-- **Daten kaputt:** Stack anhalten (`docker service scale newsletter_app=0`), Datenbank aus der Sicherung
-  zurückspielen (leere Datenbank, dann den Dump einspielen), danach `update.sh --rollback --tag <Stand der Sicherung>`.
+- **Daten kaputt:** `scripts/restore-db.sh backups/newsletter-<Zeit>` (siehe [Sicherung](#sicherung)), danach bei
+  Bedarf `update.sh --rollback --tag <Stand der Sicherung>`.
 - **Hinter die Mailserver-Verwaltung zurück:** derselbe Befehl, siehe nächster Abschnitt.
 - **Swarm-Weg ganz zurücknehmen:** `docker stack rm newsletter` (die Datenbank bleibt), im Proxy den Eintrag
   entfernen; das bisherige Verfahren läuft unverändert weiter.
@@ -571,13 +567,25 @@ Durchgespielt mit `make update-probe` (Protokoll: `docs/abnahme/update-probe.md`
 
 ### Sicherung
 
-- `NEWSLETTER_BACKUP_COMMAND` in `.env` läuft vor jedem Update, z. B.
-  `NEWSLETTER_BACKUP_COMMAND='mariadb-dump --single-transaction -h <db-host> -u newsletter -p"$(cat /root/newsletter-db-pw)" newsletter | gzip > /srv/newsletter/backups/vor-update-$(date +%F-%H%M).sql.gz'`
-  (in einfachen Anführungszeichen, denn `update.sh` liest `.env` als Shell-Datei; `settings.sh --set` und
-  `setup.sh --backup-command` schreiben das so)
-  (`backups/` ist im Branch `deploy` ignoriert). Ohne Eintrag fragt `update.sh` nach, ob von Hand gesichert wurde.
-- Zusätzlich täglich per cron; die Dumps enthalten Personendaten: verschlüsselt und außerhalb des Servers
-  aufbewahren. Wiederherstellung einmal je Quartal proben und in `docs/BETRIEB.md` eintragen.
+`update.sh` sichert vor jedem Update selbst, mit `scripts/backup-db.sh`: ein Einmal-Dienst auf diesem Manager liest die
+externe MariaDB mit dem Secret `<STACK>_db_password` und legt Dump, Zeilenzahlen und Prüfsummen unter
+`backups/newsletter-<Zeit>/` ab (Modus 0700, die letzten 14; `backups/` ist in Git ignoriert). Scheitert die Sicherung,
+wird nichts geändert.
+
+```sh
+scripts/backup-db.sh                                        # jetzt sichern (auch täglich per cron)
+scripts/restore-db.sh backups/newsletter-<Zeit>             # ersetzt die Datenbank; hält die App an, startet sie wieder
+scripts/restore-db.sh backups/newsletter-<Zeit> restore_probe   # Probe in eine neue Datenbank, die App läuft weiter
+```
+
+- Für `restore_probe` braucht der Datenbank-Benutzer das Recht `CREATE` darauf
+  (`GRANT ALL PRIVILEGES ON \`restore\\_%\`.* TO newsletter@'%';`); zum Ersetzen der eigenen Datenbank genügen seine
+  Rechte.
+- Eigener Weg statt der eingebauten Sicherung: `NEWSLETTER_BACKUP_COMMAND` in `.env` (Exitcode 0 = gelungen), in
+  einfachen Anführungszeichen, denn `update.sh` liest `.env` als Shell-Datei; `settings.sh --set` und
+  `setup.sh --backup-command` schreiben das so.
+- Die Dumps enthalten Personendaten: verschlüsselt auch außerhalb des Servers aufbewahren. Wiederherstellung einmal je
+  Quartal proben und in `docs/BETRIEB.md` eintragen.
 
 ### Änderungen auf dem Server
 

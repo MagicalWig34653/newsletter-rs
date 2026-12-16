@@ -1188,3 +1188,16 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
 - **Entscheidung:** Cookies liest nur `cookie_werte`, gesetzt und gelöscht wird nur über `cookie`; das Löschen der
   Sitzung trägt damit unter https ebenfalls `Secure`.
 - **Grund:** Text und Cookie-Merkmale standen doppelt und liefen auseinander.
+
+## 2026-12-16 – Ein Sicherungsweg und Betriebsskripte wie die Vorlage (Karte 1EC18CA9)
+
+- **Entscheidung:** Sichern und Zurückspielen gibt es nur in `scripts/backup-db.sh` und `restore-db.sh` (Zugang in
+  `db-common.sh`: Swarm per Einmal-Dienst auf die externe MariaDB, Compose im `db`-Container); `deploy/compose/backup.sh`
+  und `restore.sh` rufen sie nur auf. `update.sh` sichert damit vor jedem Update, außer bei der Erstinstallation;
+  `NEWSLETTER_BACKUP_COMMAND` ersetzt das. Das Ausrollen steht in `scripts/swarm-deploy.sh` (nur eingebunden, kein
+  zweiter Einstieg), Platzierung, Geheimnisse und Änderungsliste in `placement.sh`, `secrets.sh`, `changes.sh`,
+  Einstellungen des Ausrollens in `config-extra.tsv`.
+- **Grund:** Lino (8.12.): Todolino ist die Vorgabe, alles daraus muss drin sein. Ohne eingebaute Sicherung hing der
+  Schutz vor einem Update an einem Befehl, den jeder Betreiber selbst schreiben musste.
+- **Bewusst anders als die Vorlage:** kein `bootstrap_token` (erste Person per `admin.sh`), keine Config mit
+  Prüfskript (`newsletter healthcheck`), `database_url` nur noch für den Rückweg.

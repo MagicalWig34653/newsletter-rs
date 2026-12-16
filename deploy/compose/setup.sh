@@ -91,8 +91,8 @@ if [ "${#CHK_ERR[@]}" -gt 0 ]; then print_check >&2 || true; fail "die Angaben e
 # Compose kennt keine Docker-Secrets: die Geheimnisse stehen in der .env (Modus 0600), nie im Repo.
 for i in "${!NEW_LINES[@]}"; do
   case "${NEW_LINES[$i]}" in
-    MARIADB_PASSWORD=*|MARIADB_ROOT_PASSWORD=*) [ "$DRY" = 1 ] && NEW_LINES[i]="${NEW_LINES[$i]%%=*}=***" || NEW_LINES[i]="${NEW_LINES[$i]%%=*}=$(zufall)" ;;
-    NEWSLETTER_ENCRYPTION_KEY=*) [ "$DRY" = 1 ] && NEW_LINES[i]="NEWSLETTER_ENCRYPTION_KEY=***" || NEW_LINES[i]="NEWSLETTER_ENCRYPTION_KEY=$(neuer_schluessel)" ;;
+    MARIADB_PASSWORD=*|MARIADB_ROOT_PASSWORD=*|"# MARIADB_PASSWORD="|"# MARIADB_ROOT_PASSWORD=") k="${NEW_LINES[$i]#\# }" k="${k%%=*}"; [ "$DRY" = 1 ] && NEW_LINES[i]="$k=***" || NEW_LINES[i]="$k=$(zufall)" ;;
+    NEWSLETTER_ENCRYPTION_KEY=*|"# NEWSLETTER_ENCRYPTION_KEY=") [ "$DRY" = 1 ] && NEW_LINES[i]="NEWSLETTER_ENCRYPTION_KEY=***" || NEW_LINES[i]="NEWSLETTER_ENCRYPTION_KEY=$(neuer_schluessel)" ;;
   esac
 done
 
