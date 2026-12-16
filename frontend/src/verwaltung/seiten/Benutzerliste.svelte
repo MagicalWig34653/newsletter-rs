@@ -68,7 +68,7 @@
         art: 'ok',
         text: r.daten.vorhanden
           ? `${neuName.trim()} hatte schon ein Konto und hat jetzt auch hier Zugang. Eine E-Mail sagt Bescheid; angemeldet wird wie bisher.`
-          : `${neuName.trim()} ist angelegt und bekommt eine E-Mail mit einem Link zum Einrichten des Passkeys (48 Stunden gültig).`,
+          : `${neuName.trim()} ist angelegt und bekommt eine E-Mail mit einem Link zum Einrichten von Passwort oder Passkey (48 Stunden gültig).`,
       };
       neuName = '';
       neuEmail = '';
@@ -95,7 +95,7 @@
     if (r.abgebrochen) return;
     meldung =
       r.status === 200
-        ? { art: 'ok', text: `${b.name} bekommt eine E-Mail mit einem neuen Link für einen Passkey (48 Stunden gültig).` }
+        ? { art: 'ok', text: `${b.name} bekommt eine E-Mail mit einem neuen Link für Passwort oder Passkey (48 Stunden gültig).` }
         : { art: 'fehler', text: r.fehler ?? '' };
   }
 
@@ -181,7 +181,7 @@
     <form class="grid gap-4" onsubmit={anlegen} novalidate>
       <Dialog.Header>
         <Dialog.Title>Benutzer {kunde ? `für ${kunde} ` : ''}einladen</Dialog.Title>
-        <Dialog.Description>{kunde ? `Zugang für den Kunden ${kunde}. ` : ''}Die Person bekommt eine E-Mail mit einem Link, über den sie ihren Passkey einrichtet (Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
+        <Dialog.Description>{kunde ? `Zugang für den Kunden ${kunde}. ` : ''}Die Person bekommt eine E-Mail mit einem Link, über den sie ein Passwort oder einen Passkey einrichtet (Passkey: Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
       </Dialog.Header>
       <Feld id="neu-name" titel="Name" fehler={neuFehler.name}>
         <Input id="neu-name" autocomplete="off" bind:value={neuName} aria-invalid={neuFehler.name ? 'true' : undefined} />

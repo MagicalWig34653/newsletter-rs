@@ -951,6 +951,8 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   const formular = p.getByRole('dialog', { name: /einladen/ });
   await formular.getByLabel('Name').fill('Rita Rückfrage');
   await formular.getByLabel('E-Mail-Adresse').fill(rita);
+  // Formular, Rückfrage und Erfolgsmeldung sagen dasselbe: Über den Link geht Passwort oder Passkey.
+  assert.match(await formular.innerText(), /Passwort oder einen Passkey/);
   await formular.getByRole('button', { name: 'Einladen', exact: true }).click();
   await rueckfrage.waitFor();
   const angaben = await rueckfrage.innerText();
@@ -968,6 +970,7 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await rueckfrage.waitFor();
   await rueckfrage.getByRole('button', { name: 'Einladen und E-Mail senden' }).dblclick();
   await p.getByText('Rita Rückfrage ist angelegt').waitFor();
+  assert.match(await p.getByText('Rita Rückfrage ist angelegt').innerText(), /Passwort oder Passkey/);
   await mail(rita, 'Zugang');
   await warteRuhig();
   assert.equal(await anzahl(rita), 1, 'genau eine Einladung nach dem Doppelklick');
@@ -983,6 +986,7 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await p.getByRole('button', { name: 'Rita Rückfrage einen neuen Einrichtungslink schicken' }).click();
   await rueckfrage.getByRole('button', { name: 'Link schicken' }).dblclick();
   await p.getByText('Rita Rückfrage bekommt eine E-Mail').waitFor();
+  assert.match(await p.getByText('Rita Rückfrage bekommt eine E-Mail').innerText(), /Passwort oder Passkey/);
   await warteRuhig();
   assert.equal(await anzahl(rita), 2, 'Einladung und genau ein neuer Link');
   // Wer schon zu diesem Kunden gehört, bekommt keine Mail: keine Rückfrage, gleich die Meldung des Servers.

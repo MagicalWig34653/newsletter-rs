@@ -1025,3 +1025,5 @@ Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `tem
 - **Grund:** Kam die zweite Anfrage erst nach dem Speichern der ersten an, meldete sie „hat schon einen Zugang“ bzw.
   „ist schon die Adresse“, obwohl alles geklappt hatte. Der E2E-Lauf traf das einmal; die Tests schicken die zweite
   Anfrage jetzt zusätzlich nacheinander.
+- **Frist ab Ende statt ab Klick:** Eine laufende Aktion bleibt gesperrt, die drei Sekunden zählen ab ihrem Ende.
+  Grund: Dauerte sie länger (langsamer Mailserver, im E2E-Lauf 3,4 s Datenbank), ging die Test-Mail zweimal raus.
