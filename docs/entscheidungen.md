@@ -1158,3 +1158,12 @@ Entscheidung: Start, Dienste, Aufräumen und Bild-Prüfliste stehen in `scripts/
 Darstellung und Bildschirmfoto in `scripts/browser-hilfen.mjs` (bisher `mail-ja.mjs`, auch von den E2E-Tests
 genutzt). `make bilder-icon` und seine Skripte sind entfernt (Karte 385C011C erledigt).
 Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
+
+## 2026-12-16 – Test-Aufbau an einer Stelle (Karte 9E9598C9)
+
+- **Entscheidung:** Den Aufbau der Anwendung für die HTTP-Tests gibt es nur in `tests/gemeinsam/aufbau.rs` (`options`,
+  `datenbank`, `rp`, Mails im Speicher); Abweichungen per `Options { feld, ..options(…) }`. Die Turnstile-Attrappe steht
+  in `tests/gemeinsam/turnstile.rs` (auch für E2E). Eigenes bleibt nur, was sich wirklich anders verhält (Mandanten:
+  merkt sich den Absender, Turnstile besteht immer). `test_eingabe`, `fuer_test` und `mit_aufloeser` gehören zu den
+  Testhilfen, `gruppe_rechte_setzen` ist gelöscht (`gruppe_setzen`).
+- **Grund:** Jedes neue Feld in `Options` hieß fünf Stellen ändern.

@@ -8,6 +8,9 @@ use serde_json::{Value, json};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+#[path = "gemeinsam/turnstile.rs"]
+mod turnstile;
+use turnstile::turnstile_attrappe;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
 
@@ -3472,33 +3475,6 @@ async fn m_import_nimmt_das_zip_aus_mailchimp() {
         assert_eq!(app.contact(e).await.status, s, "{e}");
     }
     assert_eq!(app.alle_kontakte().await.len(), 5);
-}
-
-/// Nachgebildeter Turnstile-Dienst für das Programm als Prozess: Antwort `gut` gilt, merkt sich `remoteip`.
-async fn turnstile_attrappe() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
-    use axum::extract::Form;
-    use std::collections::HashMap;
-    use std::sync::{Arc, Mutex};
-    let gesehen = Arc::new(Mutex::new(Vec::<String>::new()));
-    let g = gesehen.clone();
-    let app = axum::Router::new().route(
-        "/siteverify",
-        axum::routing::post(move |Form(f): Form<HashMap<String, String>>| {
-            let g = g.clone();
-            async move {
-                g.lock()
-                    .unwrap()
-                    .push(f.get("remoteip").cloned().unwrap_or_default());
-                let ok = f.get("response").map(String::as_str) == Some("gut")
-                    && f.get("secret").map(String::as_str) == Some("turnstile-geheim");
-                axum::Json(json!({"success": ok}))
-            }
-        }),
-    );
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/siteverify", l.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
-    (url, gesehen)
 }
 
 /// Ruft die PHP-Bibliothek wie der Server der Website auf (`sdk/php/tests/e2e_anmelden.php`), ohne die Laufzeit

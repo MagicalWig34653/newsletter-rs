@@ -5,6 +5,9 @@
 #[path = "gemeinsam/quellen.rs"]
 mod quellen;
 use quellen::{alle_quellen, ohne_testmodule, quelle};
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+use aufbau::{MemMailer, datenbank, options, rp};
 
 use axum::Router;
 use axum::body::Body;
@@ -14,42 +17,17 @@ use chrono::Utc;
 use http_body_util::BodyExt;
 use newsletter::benutzer::{self, RECHTE};
 use newsletter::installation::Installation;
-use newsletter::mailer::{Mail, Mailer, SendError};
-use newsletter::mailserver::{Mailserver, test_eingabe};
-use newsletter::passkey::Rp;
 use newsletter::proxy::TrustedProxies;
 use newsletter::rechte::{NEWSLETTER_RECHTE, Umfang};
-use newsletter::schluessel::test_schluessel;
-use newsletter::store::{self, Store};
-use newsletter::versand::Settings;
+use newsletter::store::Store;
 use newsletter::web::{Options, router};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tower::ServiceExt;
 
 const PUBLIC: &str = "http://news.example.test";
-
-#[derive(Default)]
-struct MemMailer {
-    sent: Mutex<Vec<Mail>>,
-}
-
-#[async_trait::async_trait]
-impl Mailer for MemMailer {
-    async fn send(&self, _ms: &Mailserver, mail: Mail) -> Result<(), SendError> {
-        self.sent.lock().unwrap().push(mail);
-        Ok(())
-    }
-}
-
-fn settings() -> Settings {
-    Settings {
-        max_attempts: 3,
-        public_url: PUBLIC.into(),
-    }
-}
 
 struct Resp {
     status: StatusCode,
@@ -81,47 +59,18 @@ struct Env {
     n2: u64,
 }
 
-fn rp() -> Rp {
-    Rp {
-        id: "news.example.test".into(),
-        origin: PUBLIC.into(),
-        name: "Beispielpraxis Newsletter".into(),
-    }
-}
-
 impl Env {
     async fn neu() -> Env {
-        let st = store::testdb::fresh().await;
-        st.mailserver_anlegen(
-            1,
-            &test_eingabe("Praxis", "127.0.0.1", 1025, "praxis@example.test"),
-            &test_schluessel(),
-            Utc::now(),
-        )
-        .await
-        .unwrap();
+        let st = datenbank("praxis@example.test").await;
         let mail = Arc::new(MemMailer::default());
         let installation = Installation::neu(false, vec![], TrustedProxies::default());
-        let mcp = newsletter::mcp::Server::fuer_test(
-            st.clone(),
-            mail.clone(),
-            settings(),
-            installation.clone(),
-        );
-        let app = router(Options {
-            store: st.clone(),
-            mailer: mail.clone(),
-            public_url: PUBLIC.into(),
-            schluessel: test_schluessel(),
-            installation,
-            signup_limit: 1000,
-            mail_limit_per_hour: 1000,
-            clock: Arc::new(Utc::now),
-            versand: settings(),
-            mcp: mcp.clone(),
-            passkey: Some(rp()),
+        let o = Options {
+            passkey: Some(rp(PUBLIC)),
             turnstile_url: "http://127.0.0.1:9/".into(),
-        });
+            ..options(&st, mail.clone(), PUBLIC, installation)
+        };
+        let mcp = o.mcp.clone();
+        let app = router(o);
         let n1: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard = 1")
             .fetch_one(st.pool())
             .await
