@@ -208,6 +208,8 @@ export async function messen(p, BASE, a, breit) {
   let vorher;
   try {
     await p.goto(`${BASE}/verwaltung${a.pfad}`);
+    // Erst die Seite selbst: Der Platzhalter der noch ladenden Sitzung hat auch die Form „liste“, aber keine Überschrift.
+    await p.locator('main h1').first().waitFor();
     await (a.oeffnen?.(p) ?? Promise.resolve());
     await p.locator(a.platz).first().waitFor();
     await hinscrollen();

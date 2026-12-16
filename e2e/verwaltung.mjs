@@ -450,6 +450,70 @@ const csvText = Buffer.concat(csv).toString('utf8');
 assert.ok(csvText.startsWith('email;status;'), csvText.slice(0, 80));
 assert.ok(csvText.includes(anna));
 
+// ---------------------------------------------------------------- Liste am Handy: Adresse ganz, Filter gerade, „Eingetragen am“
+// Lange Adresse, noch unbestätigt: Ihr Datum ist der Tag der Eintragung, nicht der Anmeldung.
+const lang = `wilhelmine.musterfrau-hinterwaldberg.${tag}@praxis-beispielhausen.example.test`;
+await nav(p, 'Empfänger');
+await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
+await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(lang);
+await p.getByRole('dialog').getByRole('button', { name: 'Hinzufügen' }).click();
+await p.getByText(`${lang} ist eingetragen`).waitFor();
+await p.getByLabel('Suche').fill(lang);
+await p.getByText('1 Empfänger', { exact: true }).waitFor();
+/** Lage von Suchfeld, Auswahl und Lupe in Pixeln. */
+const filterzeile = async () => {
+  const lage = (ort) => p.locator(ort).evaluate((e) => e.getBoundingClientRect().toJSON());
+  const [suche, wahl, lupe] = [await lage('#suche'), await lage('#status'), await lage('label[for="suche"] + svg')];
+  return { suche, wahl, lupeDaneben: Math.round(Math.abs(lupe.y + lupe.height / 2 - (suche.y + suche.height / 2))) };
+};
+const zeileBreit = await filterzeile();
+const spalte = (await p.locator('main table th').allTextContents()).at(-1);
+const fenster = p.viewportSize();
+await p.setViewportSize({ width: 390, height: 844 });
+const karte = p.locator('main ul').getByRole('link').filter({ hasText: lang });
+await karte.getByText('unbestätigt').waitFor();
+const zeileHandy = await filterzeile();
+const adresseGanz = await karte.getByText(lang, { exact: true }).evaluate((e) => {
+  const r = e.getBoundingClientRect();
+  return e.scrollWidth <= e.clientWidth && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth;
+});
+await karte.click();
+await h1(p, lang);
+await p.getByRole('heading', { name: 'Verlauf' }).waitFor();
+const einzeln = {
+  begriffe: await p.locator('main dt').allTextContents(),
+  verlauf: await p.locator('main ol li > div:first-of-type').filter({ hasText: /^\S+ \(Herkunft:/ }).innerText(),
+};
+await p.setViewportSize(fenster);
+assert.deepEqual(
+  {
+    spalte,
+    hoehen: [zeileBreit.suche.height, zeileBreit.wahl.height, zeileHandy.suche.height, zeileHandy.wahl.height],
+    obenBuendig: zeileBreit.suche.y === zeileBreit.wahl.y,
+    // Am Handy stehen die Felder untereinander: gleiche Kanten links und rechts.
+    handyBuendig: zeileHandy.suche.x === zeileHandy.wahl.x && zeileHandy.suche.width === zeileHandy.wahl.width,
+    lupeDaneben: [zeileBreit.lupeDaneben, zeileHandy.lupeDaneben],
+    adresseGanz,
+    einzelDatum: einzeln.begriffe[1],
+    einzelVerlauf: einzeln.verlauf,
+  },
+  {
+    spalte: 'Eingetragen am',
+    hoehen: [40, 40, 40, 40],
+    obenBuendig: true,
+    handyBuendig: true,
+    lupeDaneben: [0, 0],
+    adresseGanz: true,
+    einzelDatum: 'Eingetragen am',
+    einzelVerlauf: 'Eingetragen (Herkunft: Von Mitarbeitern eingetragen)',
+  },
+  'Empfängerliste bei 1280 und 390 px',
+);
+// Die lange Adresse verschiebt die Spaltenbreiten der ganzen Tabelle; das kann der Lade-Platzhalter nicht kennen.
+// Für die Messung „nichts springt“ weiter unten wieder kürzen.
+sqlAusfuehren(`UPDATE contacts SET email = 'kurz-${tag}@example.test' WHERE email = '${lang}'`);
+await nav(p, 'Empfänger');
+
 // ---------------------------------------------------------------- Adresse eines Empfängers ändern
 // Angemeldet: Die alte Adresse gilt weiter, bis die neue über die Bestätigungs-Mail bestätigt ist.
 const annaNeu = `verw-anna-neu-${tag}@example.test`;

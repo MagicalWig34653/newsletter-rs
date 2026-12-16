@@ -1817,7 +1817,7 @@ async fn empfaenger_daten(
     let mut verlauf: Vec<(NaiveDateTime, Value)> = vec![];
     let t = |i: usize| r.get::<Option<NaiveDateTime>, _>(i);
     if let Some(at) = t(4) {
-        verlauf.push((at, json!({"art": "anmeldung", "text": format!("Angemeldet (Herkunft: {})", herkunft_text(&r.get::<String, _>(2))), "ip": r.get::<Option<String>, _>(5)})));
+        verlauf.push((at, json!({"art": "anmeldung", "text": format!("Eingetragen (Herkunft: {})", herkunft_text(&r.get::<String, _>(2))), "ip": r.get::<Option<String>, _>(5)})));
     }
     if let Some(at) = t(6) {
         verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));

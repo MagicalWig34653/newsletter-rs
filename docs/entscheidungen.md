@@ -1202,6 +1202,15 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
 - **Bewusst anders als die Vorlage:** kein `bootstrap_token` (erste Person per `admin.sh`), keine Config mit
   Prüfskript (`newsletter healthcheck`), `database_url` nur noch für den Rückweg.
 
+## 2026-12-16 – Empfängerliste am Handy, „Eingetragen am“ statt „Angemeldet“ (Karte 6D29DD73)
+
+- **Entscheidung:** In der schmalen Ansicht steht die Adresse allein in der ersten Zeile und bricht bei Bedarf um;
+  Status, Herkunft und Datum stehen darunter. Suchfeld und Status-Auswahl sind beide 40 px hoch.
+- **Entscheidung:** Das Datum aus `signup_at` heißt in Liste und Einzelansicht „Eingetragen am“, der erste Eintrag im
+  Verlauf „Eingetragen (Herkunft: …)“. Die Spaltennamen der heruntergeladenen Tabelle (`angemeldet_am`) bleiben.
+- **Grund:** Die Adresse ist die wichtigste Angabe und wurde abgeschnitten. Bei unbestätigten Empfängern ist das Datum
+  der Tag der Eintragung; niemand Unbestätigtes soll als „angemeldet“ erscheinen.
+
 ## 2026-12-16 – Mehrere Newsletter, Stufe C: öffentliche Wege je Newsletter (Karte CD5DB3F6)
 
 - **Quelle:** Anmeldung, Bestätigung und Abmeldung arbeiten auf `abos` (`src/abos.rs`); `contacts` spiegelt die Person

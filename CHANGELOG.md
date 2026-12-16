@@ -12,6 +12,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   ohne Angabe bleibt alles wie bisher. Anlegen lässt sich ein zweiter Newsletter noch nicht (Stufe D).
 - Der Abmeldeweg heißt überall „abmelden“ (Mail-Fuß, Betreff „Vom Newsletter abmelden“, Abmeldeseite), nicht mehr
   teils „abbestellen“.
+- Verwaltung: In der Empfängerliste ist die Adresse am Handy ganz zu lesen, Suche und Status stehen bündig. Das Datum
+  heißt „Eingetragen am“ statt „Angemeldet“, weil es auch bei unbestätigten Adressen steht.
 - Betrieb: `update.sh` sichert vor jedem Update selbst (`scripts/backup-db.sh`, auch für die externe MariaDB im Swarm);
   zurückspielen mit `scripts/restore-db.sh`. `NEWSLETTER_BACKUP_COMMAND` ersetzt die eingebaute Sicherung wie bisher.
   Compose-Sicherungen sind jetzt Ordner mit Prüfsummen; alte `.sql.gz` lassen sich weiter zurückspielen.

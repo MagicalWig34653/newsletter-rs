@@ -117,7 +117,7 @@
   <div class="relative flex-1">
     <label for="suche" class="mb-1.5 block text-sm font-medium">Suche</label>
     <Search size={16} class="pointer-events-none absolute bottom-3 left-3 text-muted-foreground" aria-hidden="true" />
-    <Input id="suche" type="search" class="pl-9" placeholder="Teil der Adresse" autocomplete="off" bind:value={suche} oninput={() => (seite = 1)} />
+    <Input id="suche" type="search" class="h-10 pl-9" placeholder="Teil der Adresse" autocomplete="off" bind:value={suche} oninput={() => (seite = 1)} />
   </div>
   <div class="sm:w-56">
     <label for="status" class="mb-1.5 block text-sm font-medium">Status</label>
@@ -144,22 +144,24 @@
   {:else}
     <!-- Breit: Tabelle -->
     <div class="hidden overflow-hidden rounded-xl border md:block">
+      <!-- Unter 1280 px engerer Innenabstand: „Eingetragen am“ ist breiter als das Datum, der Platz darf den anderen Spalten
+           nicht fehlen (sonst bricht die Zeile um). -->
       <table class="w-full text-sm">
         <thead class="bg-muted/50 text-left text-muted-foreground">
           <tr>
-            <th scope="col" class="px-4 py-2.5 font-medium">Adresse</th>
-            <th scope="col" class="px-4 py-2.5 font-medium">Status</th>
-            <th scope="col" class="px-4 py-2.5 font-medium">Herkunft</th>
-            <th scope="col" class="px-4 py-2.5 font-medium">Angemeldet</th>
+            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Adresse</th>
+            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Status</th>
+            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Herkunft</th>
+            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium whitespace-nowrap">Eingetragen am</th>
           </tr>
         </thead>
         <tbody>
           {#each d.empfaenger as e (e.id)}
             <tr class="border-t hover:bg-muted/40">
-              <td class="px-4 py-2.5"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
-              <td class="px-4 py-2.5"><Status status={e.status} unzustellbar={e.unzustellbar} /></td>
-              <td class="px-4 py-2.5 text-muted-foreground">{e.herkunft_text}</td>
-              <td class="px-4 py-2.5 text-muted-foreground">{datum(e.angemeldet_am)}</td>
+              <td class="px-3 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
+              <td class="px-3 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} /></td>
+              <td class="px-3 py-2.5 xl:px-4 text-muted-foreground">{e.herkunft_text}</td>
+              <td class="px-3 py-2.5 xl:px-4 text-muted-foreground">{datum(e.angemeldet_am)}</td>
             </tr>
           {/each}
         </tbody>
@@ -169,12 +171,12 @@
     <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
       {#each d.empfaenger as e (e.id)}
         <li>
-          <a class="flex items-center justify-between gap-3 rounded-xl border p-3 hover:bg-muted" href={href(`/empfaenger/${e.id}`)}>
-            <span class="min-w-0">
-              <span class="block truncate font-medium">{e.email}</span>
-              <span class="block text-xs text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
+          <a class="block rounded-xl border p-3 hover:bg-muted" href={href(`/empfaenger/${e.id}`)}>
+            <span class="block font-medium [overflow-wrap:anywhere]">{e.email}</span>
+            <span class="mt-1 flex items-center gap-2">
+              <Status status={e.status} unzustellbar={e.unzustellbar} />
+              <span class="min-w-0 text-xs text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
             </span>
-            <Status status={e.status} unzustellbar={e.unzustellbar} />
           </a>
         </li>
       {/each}
