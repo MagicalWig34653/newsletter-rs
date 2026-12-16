@@ -102,6 +102,11 @@
 
   const ganz = (t: string) => (/^\d+$/.test(t.trim()) ? Number(t.trim()) : -1);
 
+  // Die Ablehnung steht ganz unten im Dialog, hinter dem festen Fußbereich: in die Mitte holen.
+  function zeigen(el: HTMLElement) {
+    el.scrollIntoView({ block: 'center' });
+  }
+
   async function speichern(e: SubmitEvent) {
     e.preventDefault();
     laeuft = true;
@@ -245,7 +250,7 @@
   <ul class="m-0 grid list-none gap-3 p-0 2xl:grid-cols-2">
     {#each liste as m (m.id)}
       {@const sperre = loeschSperre(m)}
-      <li class="flex flex-col gap-3 rounded-xl border p-4">
+      <li class="flex min-w-0 flex-col gap-3 rounded-xl border p-4">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <strong class="truncate">{m.bezeichnung}</strong>
@@ -349,7 +354,7 @@
           Standard: neue Newsletter und alle Bestätigungs-Mails gehen hierüber
         </label>
       {/if}
-      {#if formFehler}<Meldung>{formFehler}</Meldung>{/if}
+      {#if formFehler}<div use:zeigen><Meldung>{formFehler}</Meldung></div>{/if}
       <!-- Bleibt beim Scrollen unten sichtbar, damit „Speichern“ auch auf kleinen Bildschirmen erreichbar ist. -->
       <Dialog.Footer class="sticky -bottom-4 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
         <Button type="button" variant="outline" onclick={() => (offen = false)}>Abbrechen</Button>

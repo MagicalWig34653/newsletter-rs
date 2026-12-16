@@ -753,9 +753,11 @@ await ohneKontaktLinks(p);
     const wo = `Laden ${pfad || '/'} (${daten})`;
     await haengt(api(daten), async () => {
       await p.goto(`${BASE}/verwaltung${pfad}`);
+      // Zuerst die Seite selbst: Der Platzhalter der noch ladenden Sitzung hat auch die Form „liste“, aber keine
+      // Überschrift; unter Last griff die Prüfung sonst diesen.
+      await p.locator('h1').filter({ hasText: titel }).first().waitFor();
       await platz.first().waitFor();
       assert.equal(await platz.first().getAttribute('data-form'), form, `${wo}: falsche Form`);
-      assert.ok(await p.locator('h1').filter({ hasText: titel }).first().isVisible(), `${wo}: Überschrift fehlt`);
       assert.ok(await p.getByRole('navigation', { name: 'Hauptnavigation' }).isVisible(), `${wo}: Navigation fehlt`);
       await nurVorgelesen(/wird geladen/i, wo);
     });
@@ -1157,10 +1159,26 @@ assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} lösche
   const hinweis = p.getByText('Der Absendername enthält eine E-Mail-Adresse');
   await hinweis.waitFor();
   await p.getByText('Newsletter <newsletter@example.test> <').waitFor();
+  // Am Handy darf die lange Absenderzeile die Seite nicht breiter machen: sonst ist „Speichern“ im Dialog nicht zu
+  // treffen und genau diese Reparatur geht nicht.
+  const vorherBreit = p.viewportSize();
+  await p.setViewportSize({ width: 390, height: 844 });
+  const quer = await p.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(quer <= 390, `Mailserver läuft am Handy quer: ${quer} px`);
+  await p.setViewportSize(vorherBreit);
   await p.getByRole('button', { name: `${msListe[0].bezeichnung} bearbeiten` }).click();
   const dlg = p.getByRole('dialog');
   await dlg.getByRole('button', { name: 'Speichern' }).click();
-  await dlg.getByRole('alert').filter({ hasText: 'Praxis Muster' }).waitFor();
+  const ablehnung = dlg.getByRole('alert').filter({ hasText: 'Praxis Muster' });
+  await ablehnung.waitFor();
+  // Die Ablehnung steht ganz unten im Formular: Sie muss ohne Scrollen zu sehen sein, nicht hinter dem Fußbereich.
+  assert.ok(
+    await ablehnung.evaluate((a) => {
+      const r = a.getBoundingClientRect();
+      return a.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 4));
+    }),
+    'Ablehnung ist im Dialog verdeckt',
+  );
   await dlg.getByLabel('Name', { exact: true }).fill(name);
   await dlg.getByRole('button', { name: 'Speichern' }).click();
   await dlg.waitFor({ state: 'hidden' });
