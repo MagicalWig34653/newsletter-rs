@@ -144,22 +144,24 @@
   {:else}
     <!-- Breit: Tabelle -->
     <div class="hidden overflow-hidden rounded-xl border md:block">
+      <!-- Unter 1280 px engerer Innenabstand: „Eingetragen am“ ist breiter als das Datum, der Platz darf den anderen Spalten
+           nicht fehlen (sonst bricht die Zeile um). -->
       <table class="w-full text-sm">
         <thead class="bg-muted/50 text-left text-muted-foreground">
           <tr>
-            <th scope="col" class="px-4 py-2.5 font-medium">Adresse</th>
-            <th scope="col" class="px-4 py-2.5 font-medium">Status</th>
-            <th scope="col" class="px-4 py-2.5 font-medium">Herkunft</th>
-            <th scope="col" class="px-4 py-2.5 font-medium whitespace-nowrap">Eingetragen am</th>
+            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Adresse</th>
+            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Status</th>
+            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Herkunft</th>
+            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium whitespace-nowrap">Eingetragen am</th>
           </tr>
         </thead>
         <tbody>
           {#each d.empfaenger as e (e.id)}
             <tr class="border-t hover:bg-muted/40">
-              <td class="px-4 py-2.5"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
-              <td class="px-4 py-2.5"><Status status={e.status} unzustellbar={e.unzustellbar} /></td>
-              <td class="px-4 py-2.5 text-muted-foreground">{e.herkunft_text}</td>
-              <td class="px-4 py-2.5 text-muted-foreground">{datum(e.angemeldet_am)}</td>
+              <td class="px-3 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
+              <td class="px-3 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} /></td>
+              <td class="px-3 py-2.5 xl:px-4 text-muted-foreground">{e.herkunft_text}</td>
+              <td class="px-3 py-2.5 xl:px-4 text-muted-foreground">{datum(e.angemeldet_am)}</td>
             </tr>
           {/each}
         </tbody>
