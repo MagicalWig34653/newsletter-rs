@@ -3,8 +3,9 @@
 #   scripts/swarm-smoke.sh [ABBILD]        (Standard: newsletter-rs:abnahme, Plattform des Hosts)
 #   CONTAINER_PRAEFIX=newsletter-rs-…      eigene Container-Namen, wenn schon ein anderer Lauf läuft
 #
-# Zwei Läufe: der Standardlauf (1–6, 7, 8) richtet nur mit den Pflichtangaben ein (--public-url, --db-host,
+# Zwei Läufe: der Standardlauf (1–6) richtet nur mit den Pflichtangaben ein (--public-url, --db-host,
 # --db-password-file; --tag setzt allein das Abbild unter Test ein), der zweite Lauf (6b) mit den Sonderwerten.
+# Die Schritte 7 und 8 prüfen Bestand und zweiten Node.
 #
 # Der Projektordner wird wie ein Checkout des Branches deploy aufgebaut (deploy/branch/export.sh), dann laufen
 # setup.sh, settings.sh und update.sh genau wie auf dem Server, nur mit DOCKER_HOST auf den Wegwerf-Swarm:
@@ -18,7 +19,7 @@
 #   4. settings.sh --set (ein Wert des Programms), update.sh --redeploy: neue Werte kommen an; fremde Deploy-Sperre
 #      und unerreichbarer Docker: beide Skripte brechen ab, .env unverändert
 #   5. Update --tag sha-bbbbbbb (rollierend, start-first), danach --rollback zurück auf sha-aaaaaaa
-#   6. healthcheck.sh, admin.sh und Browser-E2E (erste Person über den Link aus setup.sh, Einladung per Mail in Mailpit
+#   6. healthcheck.sh, admin.sh und Browser-E2E (erste Person über den Link aus Schritt 2, Einladung per Mail in Mailpit
 #      bis zur ersten Anmeldung der eingeladenen Person, Sperre, Test-Mail an chef@example.test)
 #   6b. Zweiter Lauf, neue Erstinstallation mit Sonderwerten: --port, --replicas, --website-key-file,
 #      --turnstile-secret-file, --backup-command (läuft vor Installation und Update), --admin-email/--admin-name
@@ -29,7 +30,7 @@
 #      app (Port 38090) auf dem anderen Node; healthcheck.sh prüft beide; admin.sh auf einem Manager ohne lokale App
 #      (Einmal-Dienst); Ausfall des Nodes: bevorzugter Port tot, allgemeiner antwortet (Ersatz); Rückkehr; Anzahl je
 #      Dienst einstellbar; Rückweg ohne Node: app-bevorzugt verschwindet, kein Wächter
-# Alle Schritte mit Standardwerten, ohne Schalter, die Fehler umgehen.
+# Keine Schalter, die Fehler umgehen.
 # Entfernt am Ende nur den eigenen Container samt Volumes. Mit SMOKE_LOG=DATEI zusätzlich als Beleg in eine Datei.
 set -euo pipefail
 cd "$(dirname "$0")/.."
