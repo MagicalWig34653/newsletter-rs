@@ -252,7 +252,7 @@ elif [ "$DB_DA" = 0 ] && [ -z "$DB_PW" ]; then
   einr_unter "Passwort"; passwort_fragen "Passwort des DB-Benutzers $DB_USER"; DB_PW="$PW_NEU"
 fi
 einr_flags_pruefen
-[ "$RECONFIGURE" = 1 ] && [ -z "$ADMIN_EMAIL" ] || einr_verwalter
+if [ "$RECONFIGURE" = 0 ] || [ -n "$ADMIN_EMAIL" ]; then einr_verwalter; fi
 # Übersicht im Dialog: die Datenbankfelder
 declare -A DB_FELD=([DB-Host]=DB_HOST [DB-Port]=DB_PORT [Datenbank]=DB_NAME [DB-Benutzer]=DB_USER [DB-Secret]=DB_SECRET)
 db_anzeige() { # FELD
@@ -352,7 +352,7 @@ done
 [ -n "$WEB_KEY_FILE" ] || [ -z "$TS_FILE" ] || fail "--turnstile-secret-file braucht auch --website-key-file"
 WEB_KEY=$'\n' TS_SECRET=$'\n' # eine Zeile ohne Inhalt: Website-Anbindung aus (Docker nimmt keine leeren Secrets)
 if [ -z "$WEB_KEY_FILE" ] && [ -n "$ANTW_WEB$ANTW_TS" ]; then
-  [ -n "$ANTW_WEB" ] && [ -n "$ANTW_TS" ] || fail "NEWSLETTER_WEBSITE_KEY und NEWSLETTER_TURNSTILE_SECRET nur zusammen"
+  { [ -n "$ANTW_WEB" ] && [ -n "$ANTW_TS" ]; } || fail "NEWSLETTER_WEBSITE_KEY und NEWSLETTER_TURNSTILE_SECRET nur zusammen"
   WEB_KEY_FILE="$TMPD/website" TS_FILE="$TMPD/turnstile"
   (umask 077; printf '%s' "$ANTW_WEB" > "$WEB_KEY_FILE"; printf '%s' "$ANTW_TS" > "$TS_FILE")
 fi
