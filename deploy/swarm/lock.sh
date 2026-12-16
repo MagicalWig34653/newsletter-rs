@@ -4,14 +4,21 @@
 # Gesourct von update.sh und settings.sh. sperre_nehmen gibt bei gehaltener Sperre 1 zurück und setzt SPERRE_MELDUNG.
 # Die Sperre ist eine Swarm-Config: docker config create ist atomar und gilt auf allen Managern. Der Halter steht als
 # Label holder an der Config (wer, wo, seit wann). Ohne Swarm-Manager (Compose, Entwicklung, Trockenlauf) gibt es keine Sperre.
+# Ist Docker im Swarm-Betrieb nicht erreichbar, bricht der Lauf ab (wie bei Todolino): nie still ohne Sperre.
 # Bleibt sie nach einem harten Abbruch (kill -9, Rechner aus) liegen, nennt die Meldung den Befehl zum Entfernen.
 SPERRE_NAME="" SPERRE_PID="" SPERRE_MELDUNG=""
 
-sperre_nehmen() { # STACK ZWECK; Rückgabe 1 = gehalten (SPERRE_MELDUNG nennt Halter)
+sperre_nehmen() { # STACK ZWECK; Rückgabe 1 = keine Sperre bekommen (SPERRE_MELDUNG nennt Halter bzw. Grund)
   local stack="$1" zweck="$2" halter
   [[ "${SETTINGS_MODE:-swarm}" != compose ]] || return 0
   command -v docker >/dev/null 2>&1 || return 0
-  [[ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null || true)" == true ]] || return 0
+  local aus
+  if ! aus="$(docker info --format '{{.Swarm.ControlAvailable}}' 2>&1)"; then
+    SPERRE_MELDUNG="Docker ist nicht erreichbar, ohne Deploy-Sperre wird nichts geändert: $(printf '%s\n' "$aus" | tail -n 1)
+Docker-Dienst starten bzw. als root oder mit Zugriff auf den Docker-Socket (Gruppe docker) ausführen."
+    return 1
+  fi
+  grep -qx true <<<"$aus" || return 0
   SPERRE_NAME="${stack}_deployment-lock"
   halter="$zweck von ${USER:-?}@$(hostname -s 2>/dev/null || echo ?) (PID $$) seit $(date '+%Y-%m-%d %H:%M')"
   if printf 'deployment in progress\n' | docker config create --label "holder=$halter" "$SPERRE_NAME" - >/dev/null 2>&1; then

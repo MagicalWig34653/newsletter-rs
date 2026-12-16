@@ -1226,6 +1226,61 @@ rm -f "$SPERRE"
 PATH="$SPPATH" timeout 60 "$B" "$SP/deploy/swarm/settings.sh" --env "$SE" --set NEWSLETTER_REPLICAS=3 > "$WORK/sperre-frei.out" 2>&1; rc=$?
 pruefe "settings.sh bei freier Sperre: speichert (Exit 0)" gleich "$rc" 0
 pruefe "  nahm die Sperre und gab sie wieder zurück" bash -c 'grep -q "config create .*newsletter_deployment-lock" "$1" && grep -q "config rm newsletter_deployment-lock" "$1" && [ ! -e "$2" ]' _ "$STUB_LOG" "$SPERRE"
+# Menü (Abnahme f-a9172650, Befund 2): gehaltene Sperre darf weder „Gespeichert“ melden noch ausrollen
+sperre_menu() { # Protokoll-Name, Zeilen des whiptail-Skripts
+  local name="$1"; shift
+  cp "$SP/.env.example" "$SE"; chmod 600 "$SE"; rm -f "$SE".bak.* "$STUB_DIR/wt.n" "$STUB_LOG.wt"
+  printf 'update.sh --redeploy von anna@rechner-eins (PID 4711) seit 2026-12-16 06:00' > "$SPERRE"
+  printf '%s\n' "$@" > "$STUB_DIR/wt.skript"; vorher="$(cksum < "$SE")"
+  PATH="$SPPATH" SETTINGS_ROWS=40 SETTINGS_COLS=120 timeout 60 "$B" "$SP/deploy/swarm/settings.sh" --env "$SE" > "$WORK/$name.out" 2>&1 </dev/null
+  cp "$STUB_LOG.wt" "$WORK/$name.wt"
+}
+# Gruppe, Port ändern, zurück; Speichern bzw. Anwenden: Übersicht, Ja, Meldung; Beenden, verwerfen
+for weg in Speichern Anwenden; do
+  sperre_menu "sperre-$weg" '0|Abbild und Stack' '0|NEWSLETTER_SWARM_PORT' '0|38107' '1|' "0|$weg" '0|' '0|' '0|' '1|' '0|'
+  pruefe "Menü $weg bei gehaltener Sperre: meldet 'Nicht gespeichert' mit Halter" bash -c 'm="$(tr "\n" " " < "$1")"; grep -qF "[--title] [Nicht gespeichert]" <<<"$m" && grep -qF "anna@rechner-eins" <<<"$m"' _ "$WORK/sperre-$weg.wt"
+  pruefe "  nie 'Gespeichert'" nicht grep -qF '[--title] [Gespeichert]' "$WORK/sperre-$weg.wt"
+  pruefe "  bietet kein Ausrollen an" nicht grep -qF '[--title] [Anwenden]' "$WORK/sperre-$weg.wt"
+  pruefe "  Änderung bleibt vorgemerkt (Rückfrage beim Beenden)" grep -qF '[--title] [Beenden]' "$WORK/sperre-$weg.wt"
+  pruefe "  .env unverändert" gleich "$(cksum < "$SE")" "$vorher"
+done
+rm -f "$SPERRE"
+
+# Schreibfehler (hier: Projektordner nicht beschreibbar) ist ebenfalls kein „Gespeichert“
+if [ "$(id -u)" != 0 ]; then
+  cp "$SP/.env.example" "$SE"; chmod 600 "$SE"; rm -f "$SE".bak.*; vorher="$(cksum < "$SE")"
+  chmod 500 "$SP"
+  PATH="$SPPATH" timeout 60 "$B" "$SP/deploy/swarm/settings.sh" --env "$SE" --set NEWSLETTER_REPLICAS=3 > "$WORK/schreibfehler.out" 2>&1; rc=$?
+  chmod 700 "$SP"
+  pruefe "Schreibfehler: Exit 1" gleich "$rc" 1
+  pruefe "  meldet nicht 'Gespeichert'" nicht grep -q '^Gespeichert' "$WORK/schreibfehler.out"
+  pruefe "  .env unverändert, Sperre zurückgegeben" bash -c '[ "$1" = "$2" ] && [ ! -e "$3" ]' _ "$(cksum < "$SE")" "$vorher" "$SPERRE"
+fi
+
+# Docker nicht erreichbar (Befund 3): im Swarm-Betrieb Abbruch wie beim Vorbild, nie still ohne Sperre
+OFFBIN="$WORK/bindockeraus"; mkdir -p "$OFFBIN"
+cat > "$OFFBIN/docker" <<'EOF4'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "$STUB_LOG"
+echo false; echo "permission denied while trying to connect to the Docker daemon socket" >&2; exit 1
+EOF4
+chmod +x "$OFFBIN/docker"
+cp "$SP/.env.example" "$SE"; chmod 600 "$SE"; rm -f "$SE".bak.*; vorher="$(cksum < "$SE")"
+for s in "settings.sh --env $SE --set NEWSLETTER_REPLICAS=3" "update.sh --env-file $SE --redeploy --yes"; do
+  read -ra cmd <<<"$s"
+  PATH="$OFFBIN:$PATH" timeout 60 "$B" "$SP/deploy/swarm/${cmd[0]}" "${cmd[@]:1}" > "$WORK/docker-aus.out" 2>&1; rc=$?
+  pruefe "${cmd[0]} ohne erreichbaren Docker: bricht ab (Exit 1)" gleich "$rc" 1
+  pruefe "  nennt den Grund" bash -c 'grep -q "Docker ist nicht erreichbar" "$1" && grep -q "permission denied" "$1"' _ "$WORK/docker-aus.out"
+  pruefe "  .env unverändert, keine Sicherung" bash -c '[ "$1" = "$2" ] && ! ls "$3".bak.* >/dev/null 2>&1' _ "$(cksum < "$SE")" "$vorher" "$SE"
+done
+PATH="$OFFBIN:$PATH" timeout 60 "$B" "$SP/deploy/compose/settings.sh" --env "$SE" --set NEWSLETTER_REPLICAS=3 > "$WORK/docker-aus-compose.out" 2>&1; rc=$?
+pruefe "Compose ohne erreichbaren Docker: speichert weiter (keine Sperre)" gleich "$rc" 0
+# Entwicklung: Docker läuft, aber ohne Swarm
+printf '#!/usr/bin/env bash\ncase "$1" in info) echo false ;; *) exit 1 ;; esac\n' > "$OFFBIN/docker"
+PATH="$OFFBIN:$PATH" timeout 60 "$B" "$SP/deploy/swarm/settings.sh" --env "$SE" --set NEWSLETTER_REPLICAS=4 > "$WORK/ohne-swarm.out" 2>&1; rc=$?
+pruefe "Entwicklung ohne Swarm: speichert weiter (keine Sperre)" gleich "$rc" 0
+pruefe "BETRIEB.md nennt die Sperre und den Befehl zum Entfernen" bash -c 'grep -q "deployment-lock" "$1" && grep -q "docker config rm <STACK>_deployment-lock" "$1"' _ "$QUELLE/docs/BETRIEB.md"
+
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"
 [ "$fehler" = 0 ]
