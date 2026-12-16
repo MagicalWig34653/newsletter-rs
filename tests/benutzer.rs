@@ -673,3 +673,32 @@ async fn neuer_passkey_per_link_trennt_assistenten_und_alte_links() {
     assert_eq!(offen, 0, "Assistent getrennt");
     assert!(benutzer::link_pruefen(&st, &alt, t0()).await.is_err());
 }
+
+/// Sperren trennt auch die verbundenen Assistenten; nach dem Entsperren gelten sie nicht wieder.
+#[tokio::test]
+async fn sperren_widerruft_assistenten_zugang() {
+    let st = testdb::fresh().await;
+    let chef = person(&st, "chef.t@example.test", "C", &["Verwaltung"]).await;
+    let id = person(&st, "assi.t@example.test", "A", &["Verwaltung"]).await;
+    sqlx::query("INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES ('c', 'c', '[]', NOW(3))")
+        .execute(st.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO oauth_tokens (token_hash, kind, family_id, client_id, user_id, resource, scope, created_at, expires_at) \
+         VALUES (?, 'refresh', ?, 'c', ?, 'r', 's', NOW(3), NOW(3) + INTERVAL 1 DAY)",
+    )
+    .bind("b".repeat(64))
+    .bind("g".repeat(43))
+    .bind(id)
+    .execute(st.pool())
+    .await
+    .unwrap();
+    benutzer::sperren(&st, id, Some(chef), t0()).await.unwrap();
+    let offen: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM oauth_tokens WHERE revoked_at IS NULL")
+            .fetch_one(st.pool())
+            .await
+            .unwrap();
+    assert_eq!(offen, 0, "Assistent getrennt");
+}

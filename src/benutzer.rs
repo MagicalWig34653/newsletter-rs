@@ -660,6 +660,7 @@ pub async fn sperren(
         .execute(&mut *tx)
         .await?;
     crate::anmeldung::alles_vergessen(&mut tx, id).await?;
+    crate::anmeldung::assistenten_trennen(&mut tx, id, now).await?;
     protokollieren(
         &mut *tx,
         st.mandant(),

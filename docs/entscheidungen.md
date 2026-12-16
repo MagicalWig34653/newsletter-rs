@@ -1025,3 +1025,11 @@ Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `tem
 - **Grund:** Kam die zweite Anfrage erst nach dem Speichern der ersten an, meldete sie „hat schon einen Zugang“ bzw.
   „ist schon die Adresse“, obwohl alles geklappt hatte. Der E2E-Lauf traf das einmal; die Tests schicken die zweite
   Anfrage jetzt zusätzlich nacheinander.
+
+## 2026-12-16 – Härtung: je Regel eine Stelle (Karte D3B24607)
+
+- **Entscheidung:** Eingaben aus öffentlichen Formularen werden an einer Stelle bereinigt (`clean_source`), die CSV-Quotierung
+  an einer (`csv_feld`), die Drossel-Schlüssel an einer (`limit_key`, auch für die Assistent-Anmeldung), das Trennen verbundener
+  Assistenten an einer (`anmeldung::assistenten_trennen`, auch beim Sperren). Eine unverständliche Antwort des Postausgangs gilt
+  als endgültig und wird nicht wiederholt, wie es der Bericht sagt.
+- **Grund:** Doppelte Regeln liefen auseinander; jede Regel hat jetzt einen Test.

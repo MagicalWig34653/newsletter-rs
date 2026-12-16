@@ -208,3 +208,52 @@ async fn zweite_aufloesung_wuerde_nach_innen_zeigen() {
         log.lock().unwrap()
     );
 }
+
+/// Antwortet der Postausgang unverständlich, ist unklar, ob die Mail raus ist: endgültig, nicht wiederholen.
+#[tokio::test]
+async fn unverstaendliche_antwort_ist_endgueltig() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let Ok((s, _)) = l.accept().await else { return };
+        let (r, mut w) = s.into_split();
+        let mut r = BufReader::new(r).lines();
+        let _ = w.write_all(b"220 test ESMTP\r\n").await;
+        let mut daten = false;
+        while let Ok(Some(line)) = r.next_line().await {
+            let cmd = line.to_ascii_uppercase();
+            let antwort: &[u8] = if daten {
+                if line != "." {
+                    continue;
+                }
+                b"x9z unsinn\r\n"
+            } else if cmd.starts_with("EHLO") {
+                b"250-test\r\n250 OK\r\n"
+            } else if cmd.starts_with("DATA") {
+                daten = true;
+                b"354 los\r\n"
+            } else {
+                b"250 ok\r\n"
+            };
+            if w.write_all(antwort).await.is_err() {
+                return;
+            }
+            if antwort.starts_with(b"x9z") {
+                return; // Verbindung bricht mitten in der Antwort ab
+            }
+        }
+    });
+    let m = mailer(
+        true,
+        Arc::new(|_, _| vec!["127.0.0.1".parse::<IpAddr>().unwrap()]),
+    );
+    let e = tokio::time::timeout(
+        Duration::from_secs(30),
+        m.send(&mailserver("mail.example.test", port), mail()),
+    )
+    .await
+    .expect("Zeitlimit")
+    .unwrap_err();
+    assert!(matches!(e, SendError::Permanent(_)), "{e:?}");
+}

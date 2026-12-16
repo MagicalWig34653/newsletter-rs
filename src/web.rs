@@ -542,7 +542,13 @@ struct SignupBody {
 }
 
 fn clean_source(s: &str) -> String {
-    s.trim().chars().take(MAX_SOURCE).collect()
+    s.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(MAX_SOURCE)
+        .collect()
 }
 
 /// Einfache, strenge Prüfung: genau eine Adresse ohne Namen, Domain mit Punkt, in Normalform darstellbar.
