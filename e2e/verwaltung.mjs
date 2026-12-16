@@ -1574,6 +1574,14 @@ await p.getByLabel('Akzentfarbe').fill('#2e7d32');
 await p.getByLabel('Überschrift').fill('Neues vom Verein');
 await p.getByLabel('Einleitung').fill('Termine und Berichte per E-Mail.');
 await p.getByLabel('Knopf').fill('Dabei sein');
+// Datenschutz und Impressum (Karte 92CD8770): nur ganze Adressen mit http(s); die Meldung steht am Feld.
+await p.getByLabel('Link zur Datenschutzerklärung').fill('javascript:alert(1)');
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.locator('#datenschutz-fehler').filter({ hasText: 'https://' }).waitFor();
+const DATENSCHUTZ = 'https://verein.example.test/datenschutz';
+const IMPRESSUM = 'https://verein.example.test/impressum';
+await p.getByLabel('Link zur Datenschutzerklärung').fill(DATENSCHUTZ);
+await p.getByLabel('Link zum Impressum').fill(IMPRESSUM);
 await p.getByLabel('Website-Schlüssel').fill('verein-schluessel-0123456789abcdef01');
 await p.getByLabel('Turnstile-Geheimnis').fill('verein-turnstile');
 await p.getByRole('button', { name: 'Speichern' }).click();
@@ -1605,6 +1613,20 @@ await leserin.getByText('Termine und Berichte per E-Mail.').waitFor();
 assert.equal(await leserin.getByTestId('marke').innerText(), 'Beispielverein');
 const knopfFarbe = await leserin.getByRole('button', { name: 'Dabei sein' }).evaluate((e) => getComputedStyle(e).backgroundColor);
 assert.equal(knopfFarbe, 'rgb(46, 125, 50)', 'Akzentfarbe des Kunden');
+// Unter dem Formular stehen genau die eingetragenen Links, in neuem Tab (die Eingaben bleiben stehen).
+const rechtliches = (s) => s.getByRole('navigation', { name: 'Rechtliches' });
+const linksVon = (s) => rechtliches(s).getByRole('link').evaluateAll((a) => a.map((x) => [x.textContent.trim(), x.getAttribute('href'), x.target]));
+await rechtliches(leserin).waitFor();
+assert.deepEqual(await linksVon(leserin), [['Datenschutz', DATENSCHUTZ, '_blank'], ['Impressum', IMPRESSUM, '_blank']]);
+const unterDemFormular = (await rechtliches(leserin).boundingBox()).y > (await leserin.locator('form').boundingBox()).y;
+assert.ok(unterDemFormular, 'Links stehen nicht unter dem Formular');
+// Der erste Kunde hat nichts eingetragen: dort keine Links, auch keine leeren.
+await leserin.goto(`${BASE}/anmelden`);
+await leserin.locator('form').waitFor();
+assert.equal(await rechtliches(leserin).count(), 0, 'Links des anderen Kunden');
+assert.equal(await leserin.locator('main a').count(), 0, 'Link ohne Eintrag');
+await leserin.goto(anmeldeseite);
+await rechtliches(leserin).waitFor();
 const mitglied = `mitglied-${tag}@example.test`;
 await leserin.getByLabel('E-Mail-Adresse').fill(mitglied);
 await leserin.getByRole('checkbox').check();
@@ -1618,6 +1640,20 @@ const willkommen = await mail(mitglied, 'Willkommen');
 await leserin.goto(link(willkommen, '/k/beispielverein/abmelden'));
 await leserin.getByRole('button', { name: /abbestellen|abmelden/i }).click();
 await h1(leserin, 'Sie sind abgemeldet');
+// Auch nach dem Formular (Bestätigen, Abmelden) bleiben die Links erreichbar.
+assert.equal((await linksVon(leserin)).length, 2);
+// Nur eines eingetragen: nur dieser Link. Beide leer: die Zeile verschwindet.
+for (const [datenschutz, erwartet] of [['', [['Impressum', IMPRESSUM, '_blank']]], [null, []]]) {
+  await p.getByLabel(datenschutz === null ? 'Link zum Impressum' : 'Link zur Datenschutzerklärung').fill('');
+  await p.getByRole('button', { name: 'Speichern' }).click();
+  await p.getByText('Gespeichert.').waitFor();
+  const s = await neueSeite();
+  await s.goto(anmeldeseite);
+  await s.locator('form').waitFor();
+  assert.deepEqual(await linksVon(s), erwartet);
+  assert.equal(await rechtliches(s).count(), erwartet.length ? 1 : 0, 'leere Zeile');
+  await s.context().close();
+}
 assert.equal(
   await leserin.getByRole('link', { name: 'neu anmelden' }).or(leserin.getByRole('link', { name: 'Zur Anmeldung' })).first().getAttribute('href'),
   '/k/beispielverein/anmelden',

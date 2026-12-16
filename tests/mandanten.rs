@@ -973,6 +973,73 @@ async fn verwalter_je_kunde_einladen() {
     assert_eq!(zeile["gruppen"], json!(["Adresspflege"]));
 }
 
+/// Karte 92CD8770: Adressen je Kunde; öffentlich nur, was eingetragen ist.
+async fn datenschutz_und_impressum(e: &Env, zwei: &Wer) {
+    let ziel = "/verwaltung/api/einstellungen";
+    let oeffentlich = "/api/einstellungen?kunde=beispielverein";
+    let adresse = "https://verein.example.test/datenschutz";
+    let s = e.get(None, oeffentlich).await.ok();
+    assert_eq!(s["datenschutz_url"], Value::Null, "{s}");
+    assert_eq!(s["impressum_url"], Value::Null, "{s}");
+    e.post(
+        Some(zwei),
+        ziel,
+        json!({"datenschutz_url": format!("  {adresse} "), "impressum_url": "http://verein.example.test/impressum?a=1&b=2"}),
+    )
+    .await
+    .ok();
+    let s = e.get(None, oeffentlich).await.ok();
+    assert_eq!(s["datenschutz_url"], adresse, "{s}");
+    assert_eq!(
+        s["impressum_url"],
+        "http://verein.example.test/impressum?a=1&b=2"
+    );
+    // Der andere Kunde bleibt ohne.
+    let eins = e.get(None, "/api/einstellungen").await.ok();
+    assert_eq!(eins["datenschutz_url"], Value::Null, "{eins}");
+    let v = e.get(Some(zwei), ziel).await.ok();
+    assert_eq!(v["eigene"]["datenschutz_url"], adresse, "{v}");
+    assert_eq!(v["kunde"]["datenschutz_url"], adresse, "{v}");
+
+    let lang = format!("https://verein.example.test/{}", "a".repeat(500));
+    for wert in [
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "mailto:info@verein.example.test",
+        "//verein.example.test/datenschutz",
+        "verein.example.test/datenschutz",
+        "https://",
+        "https:verein.example.test",
+        "https://verein.example.test/mit leerzeichen",
+        "https://verein.example.test/zwei\nzeilen",
+        lang.as_str(),
+    ] {
+        for feld in ["datenschutz_url", "impressum_url"] {
+            let r = e.post(Some(zwei), ziel, json!({feld: wert})).await;
+            assert_eq!(
+                r.status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{feld} {wert}: {}",
+                r.body
+            );
+        }
+    }
+    assert_eq!(
+        e.get(None, oeffentlich).await.ok()["datenschutz_url"],
+        adresse
+    );
+    // Weglassen heißt „bleibt“, leer heißt „entfernen“.
+    e.post(Some(zwei), ziel, json!({"datenschutz_url": ""}))
+        .await
+        .ok();
+    let s = e.get(None, oeffentlich).await.ok();
+    assert_eq!(s["datenschutz_url"], Value::Null, "{s}");
+    assert_eq!(
+        s["impressum_url"],
+        "http://verein.example.test/impressum?a=1&b=2"
+    );
+}
+
 #[tokio::test]
 async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     let e = env().await;
@@ -1038,6 +1105,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     assert_eq!(s["knopf"], "Mitlesen");
     let eins = e.get(None, "/api/einstellungen").await.ok();
     assert_eq!(eins["ueberschrift"], "Newsletter");
+    datenschutz_und_impressum(&e, &zwei).await;
     assert_eq!(eins["absender"], "Beispielpraxis");
     let seite = e.get(None, "/k/beispielverein/anmelden").await;
     assert_eq!(seite.status, StatusCode::OK);
