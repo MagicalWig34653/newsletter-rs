@@ -476,10 +476,19 @@ einr_uebersicht() { # FELD...
   done
 }
 
+# Entfallene Optionen (nur noch Verwaltung): alte Aufrufe laufen weiter, der Wert landet nicht in der .env.
+option_entfallen() { # OPTION
+  local wo
+  case "$1" in
+    --report-to) wo='„Einstellungen“ bei „Bericht nach dem Versand an“' ;;
+    --test-addresses) wo='„Einstellungen“ bei „Test-Mails des Assistenten an“' ;;
+    *) wo='„Server“ bei „Zusätzliche Proxys“ (private Netze gelten ohnehin)' ;;
+  esac
+  warn "$1 entfällt, der Wert wird ignoriert: nach der Anmeldung in der Verwaltung unter $wo eintragen."
+}
 einr_flags_pruefen() { # Werte aus Optionen prüfen; Meldung nennt die Option
   local p k opt
-  for p in NEWSLETTER_REPORT_TO:--report-to NEWSLETTER_MCP_TEST_ADDRESSES:--test-addresses NEWSLETTER_SWARM_PORT:--port \
-           NEWSLETTER_PORT:--port NEWSLETTER_TRUSTED_PROXIES:--trusted-proxies NEWSLETTER_BACKUP_COMMAND:--backup-command \
+  for p in NEWSLETTER_SWARM_PORT:--port NEWSLETTER_PORT:--port NEWSLETTER_BACKUP_COMMAND:--backup-command \
            NEWSLETTER_BEVORZUGTER_NODE:--preferred-node NEWSLETTER_REPLICAS:--replicas \
            NEWSLETTER_BEVORZUGT_REPLICAS:--preferred-replicas NEWSLETTER_BEVORZUGT_PORT:--preferred-port; do
     k="${p%%:*}" opt="${p#*:}"

@@ -7,8 +7,8 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 
 - Docker Swarm, kein vorhandenes Netz nötig (wie Todolino). Die App ist auf dem Host-Port `NEWSLETTER_SWARM_PORT`
   (Standard 38090, Routing Mesh) veröffentlicht; der TLS-Proxy des Servers (TLS 1.3, X25519MLKEM768) leitet auf
-  `http://127.0.0.1:38090` und setzt `X-Forwarded-For`. `NEWSLETTER_TRUSTED_PROXIES` = Netz `ingress`
-  (`docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}'`). Den Port von außen sperren
+  `http://127.0.0.1:38090` und setzt `X-Forwarded-For`. Das Netz `ingress` gilt als privates Netz automatisch als
+  Proxy (ein öffentliches Netz: Verwaltung „Server“ › „Zusätzliche Proxys“). Den Port von außen sperren
   (Kette `DOCKER-USER`, Docker umgeht `ufw`), sonst ließe sich die Leser-IP per direktem Aufruf vortäuschen.
 - MariaDB (extern, möglichst mit TLS), Datenbank und Benutzer angelegt.
 - Postausgang mit SPF und DKIM für die Absenderdomain. Eingetragen wird er nach der Erstinstallation in der
@@ -16,10 +16,12 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 
 ## Erstinstallation und Einstellungen
 
-- Erstinstallation: `deploy/swarm/setup.sh` (fragt nur Infrastruktur ab: Adresse, Datenbank, Prüfadressen, Port;
+- Erstinstallation: `deploy/swarm/setup.sh` (fragt nur Infrastruktur ab: Adresse, Datenbank, Port;
   legt `.env` mit Modus 0600 und die Secrets an, erzeugt den Schlüssel der Mailserver-Passwörter, rollt mit
   `update.sh` aus). Erst `--dry-run`; vorhandene `.env` oder Secrets bleiben unangetastet. Danach in der Verwaltung
-  den ersten Mailserver anlegen und „Test-Mail an mich“ schicken.
+  den ersten Mailserver anlegen und „Test-Mail an mich“ schicken. Unter „Einstellungen“ die Empfänger des
+  Versandberichts und die Prüfadressen für Test-Mails eintragen (die stehen nicht in `.env`; alte Einträge dort werden
+  beim ersten Start übernommen).
 - Bestehende Installation (vor den Mailservern): keine Handarbeit. Das erste Update legt den fehlenden Schlüssel als
   Secret an und bindet `<STACK>_smtp_pass` weiter ein; der erste Start übernimmt `SMTP_*` samt Passwort, Absender und
   Grenzen aus `.env` einmalig als Standard-Mailserver. Danach „Test-Mail an mich“. Secret und `SMTP_*` erst nach dem
