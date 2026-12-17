@@ -1245,6 +1245,13 @@ const gKarte = p.locator('section').filter({ has: p.getByRole('heading', { name:
 await gKarte.getByText('Rechte für den ganzen Kunden (nicht je Newsletter)').waitFor();
 await gKarte.getByText('Rechte, die nur für die gewählten Newsletter gelten').waitFor();
 await gKarte.getByText('Mitglieder sehen unter „Empfänger“ die Personen aller Newsletter').waitFor();
+// Die zwei Rechte zum Newsletter selbst: der Name je Newsletter, die Kennung für den ganzen Kunden.
+const gText = await gKarte.innerText();
+const [jeNewsletter, ganzerKunde] = gText.split('Rechte für den ganzen Kunden');
+assert.ok(jeNewsletter.includes('Name eines Newsletters ändern'), 'Name ändern fehlt je Newsletter');
+assert.ok(ganzerKunde.includes('Kennung eines Newsletters ändern'), 'Kennung ändern fehlt beim ganzen Kunden');
+assert.ok(await gKarte.getByLabel('Name eines Newsletters ändern').isChecked(), 'Adresspflege ohne „Name ändern“');
+assert.ok(!(await gKarte.getByLabel('Kennung eines Newsletters ändern (Kurzname in Adressen und im Chat)').isChecked()), 'Adresspflege darf die Kennung ändern');
 await gKarte.getByLabel('Nur diese:').check();
 await gKarte.getByLabel('Rezepte und Tipps').check();
 await gKarte.getByText('nur Personen, die bei Rezepte und Tipps angemeldet sind').waitFor();

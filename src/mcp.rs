@@ -95,7 +95,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match werkzeug {
         "bericht" | "newsletter_liste" | "kunden" => Some("assistent.lesen"),
         "entwurf_speichern" | "test_mail_senden" | "freigeben" | "anhalten" | "fortsetzen"
-        | "import_mailchimp" | "foto_uebernehmen" => Some("assistent.versenden"),
+        | "import_mailchimp" | "foto_uebernehmen" | "newsletter_aendern" => {
+            Some("assistent.versenden")
+        }
         _ => None,
     }
 }
@@ -366,6 +368,7 @@ impl Server {
             "newsletter_liste" => s.liste(args, &u).await,
             "import_mailchimp" => s.import(args, &u).await,
             "foto_uebernehmen" => s.foto(args).await,
+            "newsletter_aendern" => s.aendern(args, &z, user).await,
             _ => Err(format!("unbekanntes Werkzeug {name:?}")),
         }
     }
@@ -416,6 +419,45 @@ impl Server {
             }
             m => fehler(id, -32601, &format!("unbekannte Methode {m:?}")),
         })
+    }
+
+    /// Name (`newsletter.bearbeiten`) und Kennung (`newsletter.verwalten`) eines Newsletters. Der Assistent
+    /// braucht dazu wie beim Versand sein Recht `assistent.versenden` für diesen Newsletter.
+    async fn aendern(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
+        let feld = |f: &str| match &a[f] {
+            Value::Null => Ok(None),
+            Value::String(t) => Ok(Some(t.as_str())),
+            _ => Err(format!("{f} muss ein Text sein")),
+        };
+        let (name, kennung) = (feld("name")?, feld("kennung")?);
+        if name.is_none() && kennung.is_none() {
+            return Err("Gib name, kennung oder beides an.".into());
+        }
+        let mut umfang = z.umfang("assistent.versenden");
+        for (gefragt, recht) in [
+            (name, "newsletter.bearbeiten"),
+            (kennung, "newsletter.verwalten"),
+        ] {
+            if gefragt.is_some() {
+                if !z.hat(recht) {
+                    return Err("Dafür fehlt dir das Recht.".into());
+                }
+                umfang = umfang.schnitt(&z.umfang(recht));
+            }
+        }
+        let id = self.newsletter_waehlen(&umfang, a).await?;
+        crate::newsletter::aendern(
+            &self.store,
+            id,
+            name,
+            kennung,
+            user,
+            "mcp",
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(("Gespeichert.".into(), json!({"id": id})))
     }
 
     async fn entwurf(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
@@ -926,6 +968,17 @@ fn werkzeuge() -> Value {
                 "ohne_bestaetigung": {"type": "string", "enum": ["uebernehmen", "ueberspringen"],
                                       "description": "Angemeldete ohne Bestätigungszeit (Standard uebernehmen)"},
                 "ausfuehren_code": {"type": "string", "description": "Code aus dem Probelauf; nur dann wird gespeichert"}
+            }},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "newsletter_aendern",
+            "title": "Name oder Kennung eines Newsletters ändern",
+            "description": "Ändert den Namen oder die Kennung (Kurzname in Adressen und im Chat) eines Newsletters. \
+                            Nur auf ausdrücklichen Wunsch der Person.",
+            "inputSchema": {"type": "object", "properties": {
+                "name": {"type": "string", "description": "Neuer Name (höchstens 200 Zeichen)"},
+                "kennung": {"type": "string", "description": "Neue Kennung: Kleinbuchstaben, Ziffern, Bindestriche (höchstens 40)"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }

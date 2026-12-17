@@ -476,6 +476,10 @@ async fn jede_route_genau_ein_recht() {
         )
         .await
         .unwrap();
+    let nl: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE mandant_id = 1")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
     let server = |name: &str| {
         json!({"bezeichnung": name, "host": "192.0.2.25", "port": 587, "tls": "required",
                "absender_name": "Beispielpraxis", "absender_adresse": "post@example.test"})
@@ -518,6 +522,8 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rechte": []}), OK),
         ("POST", "/verwaltung/api/gruppen/{id}/rechte", gid, "gruppen.verwalten", json!({"rechte": []}), OK),
         ("POST", "/verwaltung/api/gruppen/{id}/newsletter", gid, "gruppen.verwalten", json!({"alle": true}), OK),
+        ("POST", "/verwaltung/api/newsletter/{id}/name", nl, "newsletter.bearbeiten", json!({"name": "Neuer Name"}), OK),
+        ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/einstellungen", 0, "kunde.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", leer.clone(), OK),

@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Zwei neue Rechte in „Gruppen und Rechte“: „Name eines Newsletters ändern“ (je Newsletter) und „Kennung eines
+  Newsletters ändern“ (ganzer Kunde). Geändert wird vorerst im Chat mit dem Assistenten. Die Gruppe „Verwaltung“
+  bekommt beide, „Adresspflege“ das erste. Neue Datenbank-Migration `0027`; vor dem Update wie gewohnt sichern.
 - Verwaltung: In der Empfängerliste ist die Adresse am Handy ganz zu lesen, Suche und Status stehen bündig. Das Datum
   heißt „Eingetragen am“ statt „Angemeldet“, weil es auch bei unbestätigten Adressen steht.
 - Betrieb: `update.sh` sichert vor jedem Update selbst (`scripts/backup-db.sh`, auch für die externe MariaDB im Swarm);

@@ -197,6 +197,14 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
         .route(
+            "/verwaltung/api/newsletter/{id}/name",
+            post(newsletter_name),
+        )
+        .route(
+            "/verwaltung/api/newsletter/{id}/kennung",
+            post(newsletter_kennung),
+        )
+        .route(
             "/verwaltung/api/gruppen/{id}/newsletter",
             post(gruppe_newsletter),
         )
@@ -3267,6 +3275,58 @@ async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: By
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Rechte setzen", e),
+    }
+}
+
+// ---------------------------------------------------------------- Newsletter (Name und Kennung)
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Name {
+    name: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Kennung {
+    kennung: String,
+}
+
+async fn newsletter_name(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("newsletter.bearbeiten"));
+    // Ein Newsletter außerhalb des Umfangs gibt es für die Person nicht.
+    if !s.zugriff.umfang("newsletter.bearbeiten").enthaelt(id) {
+        return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
+    }
+    let b: Name = koerper!(body);
+    newsletter_aendern(&a, &s, id, Some(&b.name), None).await
+}
+
+async fn newsletter_kennung(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    // Kundenrecht: gilt für alle Newsletter des Kunden.
+    let s = tor!(a, h, true, Some("newsletter.verwalten"));
+    let b: Kennung = koerper!(body);
+    newsletter_aendern(&a, &s, id, None, Some(&b.kennung)).await
+}
+
+async fn newsletter_aendern(
+    a: &App,
+    s: &Sitzung,
+    id: u64,
+    name: Option<&str>,
+    kennung: Option<&str>,
+) -> Response {
+    let st = a.o.store.fuer(s.mandant);
+    let von = Some(s.benutzer.id);
+    match crate::newsletter::aendern(&st, id, name, kennung, von, "web", (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => store_fehler("Newsletter ändern", e),
     }
 }
 

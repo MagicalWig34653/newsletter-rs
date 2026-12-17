@@ -27,6 +27,7 @@ const GRUPPEN: &[(&str, &str, &[&str])] = &[
             "kontakte.anlegen",
             "kontakte.aendern",
             "kontakte.abmelden",
+            "newsletter.bearbeiten",
         ],
     ),
 ];
