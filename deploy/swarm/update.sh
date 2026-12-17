@@ -6,8 +6,9 @@
 #
 # Vor jedem Update sichert scripts/backup-db.sh die Datenbank nach backups/; NEWSLETTER_BACKUP_COMMAND ersetzt das.
 #
-# Ablauf: .env laden -> Tag bestimmen -> Änderungsliste zeigen -> Sicherung -> Tag in .env schreiben (alter Tag bleibt als
-# NEWSLETTER_IMAGE_TAG_PREVIOUS) -> Migrationsjob mit neuem Abbild (hält die DB-Sperre) -> Stack rollierend -> /ready.
+# Ablauf: .env laden -> Tag bestimmen -> Änderungsliste zeigen -> Sicherung -> Migrationsjob mit neuem Abbild (hält die
+# DB-Sperre) -> Stack rollierend -> /ready -> Tag in .env schreiben (alter Tag bleibt als NEWSLETTER_IMAGE_TAG_PREVIOUS).
+# Bricht etwas davor ab, bleibt .env beim bisherigen Stand.
 #
 # Aufruf: deploy/swarm/update.sh [Optionen]
 #   --tag TAG         sha-<kurzer Commit-SHA> oder Release 1.2.3 (Standard: der Build hinter latest)
@@ -170,9 +171,7 @@ if [[ $REDEPLOY == 1 ]]; then
 fi
 
 if [[ $ROLLBACK == 1 ]]; then
-  PREV="${TAG:-${NEWSLETTER_IMAGE_TAG_PREVIOUS:-}}"
-  [[ -n "$PREV" ]] || fail "kein NEWSLETTER_IMAGE_TAG_PREVIOUS in $ENV_FILE (noch kein Update mit festem Tag): Rückweg nur mit --rollback --tag sha-<alter SHA>"
-  fest "$PREV" || fail "Rücksprungziel $PREV wandert (latest/edge/1.2): Rückweg nur mit --rollback --tag sha-<alter SHA> oder 1.2.3"
+  rueckweg_ziel
   step "Rollback: $IMAGE:${NEWSLETTER_IMAGE_TAG:-?} -> $IMAGE:$PREV (ohne Migration; expand/contract hält das Schema passend)"
   confirm "Zurück auf $PREV?"
   db_umstellen
@@ -182,27 +181,16 @@ if [[ $ROLLBACK == 1 ]]; then
     migrieren "$NEWSLETTER_IMAGE_TAG" bericht
     kunden_sperre "$(kunden_aus_bericht <<<"$BERICHT")" "$PREV"
   fi
-  set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "${NEWSLETTER_IMAGE_TAG:-}"
-  set_env NEWSLETTER_IMAGE_TAG "$PREV"
+  CUR="${NEWSLETTER_IMAGE_TAG:-}"
   export NEWSLETTER_IMAGE_TAG="$PREV"
-  deploy_stack
+  WIEDERHOLEN="$0 --rollback --tag $PREV"
+  deploy_stack stand_merken "$PREV" "$CUR"
   step "fertig (rollback)"
   exit 0
 fi
 
-if [[ -z "$TAG" ]]; then
-  step "Tag bestimmen: sha-<kurzer Commit-SHA> hinter $IMAGE:latest (Label org.opencontainers.image.revision)"
-  if [[ $DRY == 1 ]]; then
-    trocken "docker pull $IMAGE:latest und Label revision lesen"
-    TAG="sha-<kurzer SHA hinter latest>"
-  else
-    TAG="$(neuester_tag "$IMAGE")"
-  fi
-fi
-tag_schema "$TAG"
 CUR="${NEWSLETTER_IMAGE_TAG:-}"
-[[ $DRY == 1 && "$TAG" == "sha-<kurzer SHA hinter latest>" ]] || fest "$TAG" \
-  || fail "Update braucht einen festen Tag (sha-<kurzer SHA> oder Release 1.2.3), nicht ${TAG:-leer}"
+ziel_tag
 [[ "$TAG" != "$CUR" || $FORCE == 1 ]] || { echo "läuft bereits auf $TAG, nichts zu tun (--force rollt trotzdem aus)"; exit 0; }
 if [[ -z "$CUR" ]]; then
   step "Installation: $IMAGE:$TAG"
@@ -232,16 +220,10 @@ if [[ $SKIP_BACKUP == 0 && ( -n "$CUR" || -n "${NEWSLETTER_BACKUP_COMMAND:-}" ) 
 fi
 stack_dateien
 schluessel_sicherstellen
-ALT_PREVIOUS="${NEWSLETTER_IMAGE_TAG_PREVIOUS:-}"
-if [[ "$TAG" == "$CUR" ]]; then RUECKWEG="gleicher Stand erneut ausgerollt" # der Vorgänger bleibt das Rücksprungziel
-elif fest "$CUR"; then set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "$CUR"; RUECKWEG="Rückweg auf $CUR: $0 --rollback"
-else
-  [[ -z "$CUR" ]] || echo "    kein fester Vorgänger (bisher $CUR): Rückweg ist erst nach dem nächsten Update möglich"
-  set_env NEWSLETTER_IMAGE_TAG_PREVIOUS ""
-  if [[ -z "$CUR" ]]; then RUECKWEG="Installation"; else RUECKWEG="Rückweg erst nach dem nächsten Update, bisher $CUR"; fi
-fi
-set_env NEWSLETTER_IMAGE_TAG "$TAG"
+vorgaenger_bei_update "$TAG"
 export NEWSLETTER_IMAGE_TAG="$TAG"
+WIEDERHOLEN="$0 --tag $TAG"
+[[ $FORCE == 0 ]] || WIEDERHOLEN+=" --force"
 
 if [[ $DRY == 0 ]] && ! dienst_da "${STACK}_migrate"; then
   # Erstinstallation: Dienste und Netz anlegen; die App meldet bis zur Migration nicht bereit.
@@ -249,13 +231,9 @@ if [[ $DRY == 0 ]] && ! dienst_da "${STACK}_migrate"; then
   wiederholt docker stack deploy --detach=true --with-registry-auth "${STACK_DATEIEN[@]}" "$STACK" ||
     fail "Stack nicht angelegt (Meldung von Docker oben): beheben, dann erneut ausführen"
 fi
-# Scheitert die Migration, zeigt .env wieder den laufenden Stand: der nächste Lauf wiederholt das Update.
-if ! (migrieren "$TAG"); then
-  set_env NEWSLETTER_IMAGE_TAG "$CUR"
-  set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "$ALT_PREVIOUS"
+(migrieren "$TAG") ||
   fail "Update abgebrochen, die App ist unverändert. Datenbank-Angaben ändern: deploy/swarm/settings.sh, dann erneut"
-fi
 
 step "Stack rollierend aktualisieren (start-first, Swarm rollt bei Fehler zurück)"
-deploy_stack
+deploy_stack stand_merken "$TAG" "$VORGAENGER"
 step "fertig: $TAG ($RUECKWEG)"

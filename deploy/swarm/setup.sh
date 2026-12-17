@@ -310,9 +310,9 @@ db_pruefung() {
     echo "    Datenbank: Passwort liegt nur im vorhandenen Secret vor, Anmeldetest übersprungen."
     return 0
   fi
-  echo "    Datenbank: mariadb:12.3 Wegwerf-Container, 'select 1' gegen ${DB_HOST}:${DB_PORT}/${DB_NAME} ..."
+  echo "    Datenbank: $DB_CLIENT_IMAGE Wegwerf-Container, 'select 1' gegen ${DB_HOST}:${DB_PORT}/${DB_NAME} ..."
   local meldung grund
-  if meldung="$(MYSQL_PWD="$DB_PW" docker run --rm -e MYSQL_PWD mariadb:12.3 \
+  if meldung="$(MYSQL_PWD="$DB_PW" docker run --rm -e MYSQL_PWD "$DB_CLIENT_IMAGE" \
       mariadb -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -N -e 'select 1' "$DB_NAME" 2>&1 >/dev/null)"; then
     echo "    Datenbank erreichbar, Anmeldung erfolgreich."
     return 0
