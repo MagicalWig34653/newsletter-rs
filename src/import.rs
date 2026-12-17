@@ -464,6 +464,7 @@ impl Bericht {
                 "subscribed" => "angemeldet",
                 "unsubscribed" => "abgemeldet",
                 "cleaned" => "bereinigt",
+                "ohne" => "kein newsletter",
                 x => x,
             }
             .to_string()
@@ -655,7 +656,8 @@ pub async fn importieren(
                 }
                 _ => Some(ziel),
             }
-        } else if c.status == crate::store::STATUS_PENDING {
+        } else if c.status == crate::store::STATUS_PENDING || c.status == crate::store::STATUS_OHNE
+        {
             Some(ziel)
         } else {
             None

@@ -17,6 +17,14 @@ pub fn confirm_link(public_url: &str, token: &str) -> String {
     link(public_url, "/bestaetigen", token)
 }
 
+/// Ziele der Links in der Vormerk-Mail: bestätigen und austragen (derselbe Token).
+pub fn vormerkung_links(public_url: &str, token: &str) -> (String, String) {
+    (
+        link(public_url, "/vormerkung/bestaetigen", token),
+        link(public_url, "/vormerkung/abmelden", token),
+    )
+}
+
 /// Einrichtungslink der Verwalter-Oberfläche (erster Verwalter, Einladung, Wiederherstellung): Über ihn
 /// registriert die Person einen Passkey.
 pub fn einrichten_link(public_url: &str, token: &str) -> String {

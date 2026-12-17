@@ -68,6 +68,33 @@ pub fn confirm_mail(sender_name: &str, to: &str, link: &str) -> Mail {
     }
 }
 
+/// Bestätigungs-Mail einer Vormerkung: Betreff und Text des Tags (sonst neutrale Vorschläge), darunter immer
+/// die Links zum Bestätigen und Austragen.
+pub fn vormerk_mail(
+    sender_name: &str,
+    to: &str,
+    tag: &crate::tags::Tag,
+    links: (String, String),
+) -> Mail {
+    let fuellen = |s: &str| {
+        s.replace("{{tag}}", &tag.name)
+            .replace("{{kunde}}", sender_name)
+    };
+    let text = fuellen(tag.mail_text.as_deref().unwrap_or(crate::tags::MAIL_TEXT));
+    let (ja, nein) = links;
+    Mail {
+        to: to.to_string(),
+        subject: fuellen(
+            tag.mail_betreff
+                .as_deref()
+                .unwrap_or(crate::tags::MAIL_BETREFF),
+        ),
+        body: format!("{text}\n\nBestätigen:\n{ja}\n\nAustragen:\n{nein}\n"),
+        headers: vec![],
+        html: None,
+    }
+}
+
 /// Willkommens-Mail nach der Bestätigung, mit Abmelde-Link und List-Unsubscribe-Kopfzeilen.
 /// `topic` sagt, worüber der Newsletter informiert; leer ergibt einen Satz ohne Zusatz.
 pub fn welcome_mail(sender_name: &str, topic: &str, contact: &Contact, public_url: &str) -> Mail {

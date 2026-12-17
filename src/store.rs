@@ -19,6 +19,8 @@ pub const STATUS_SUBSCRIBED: &str = "subscribed";
 pub const STATUS_UNSUBSCRIBED: &str = "unsubscribed";
 /// Dauerhaft unzustellbar (z. B. aus einem Import); bekommt wie abgemeldet nie eine Mail.
 pub const STATUS_CLEANED: &str = "cleaned";
+/// Nur vorgemerkt (Tag), kein Newsletter; bekommt nie einen Versand.
+pub const STATUS_OHNE: &str = "ohne";
 
 /// Mindestabstand zweier Bestätigungs- bzw. Abmelde-Link-Mails an denselben Empfänger.
 pub fn notify_gap() -> Duration {
@@ -414,6 +416,11 @@ impl Store {
         .await?
         .ok_or(StoreError::NotFound)?;
         let abgelehnt = |t: &str| Err(StoreError::State(t.into()));
+        if status == STATUS_OHNE {
+            return abgelehnt(
+                "Diese Adresse ist nur vorgemerkt. Die Person kann sich mit der neuen Adresse selbst vormerken.",
+            );
+        }
         if status != STATUS_SUBSCRIBED && status != STATUS_PENDING {
             return abgelehnt(
                 "Abgemeldete und nicht mehr erreichbare Empfänger bekommen keine neue Adresse.",
