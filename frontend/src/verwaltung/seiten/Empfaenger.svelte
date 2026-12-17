@@ -101,6 +101,9 @@
 
   const seiten = $derived(d ? Math.max(1, Math.ceil(d.gesamt / d.pro_seite)) : 1);
 
+  // Die Spalte erst, wenn etwas darin steht: leer nimmt sie den Adressen bei mittlerer Breite den Platz.
+  const mitTags = $derived(!!d?.empfaenger.some((e) => e.tags?.length));
+
   let ladeAbbruch = $state<string | null>(null);
 
   /** Die Adressen sind sensibel: erst bestätigen lassen (falls nötig), dann den Download starten. */
@@ -186,7 +189,7 @@
             <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Adresse</th>
             <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Status</th>
             <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Herkunft</th>
-            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Tags</th>
+            {#if mitTags}<th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
             <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium whitespace-nowrap">Eingetragen am</th>
           </tr>
         </thead>
@@ -196,9 +199,11 @@
               <td class="px-3 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
               <td class="px-3 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} /></td>
               <td class="px-3 py-2.5 xl:px-4 text-muted-foreground">{e.herkunft_text}</td>
-              <td class="px-3 py-2.5 xl:px-4">
-                <span class="flex flex-wrap gap-1">{#each e.tags ?? [] as t (t.id)}<TagMarke name={t.name} />{/each}</span>
-              </td>
+              {#if mitTags}
+                <td class="px-3 py-2.5 xl:px-4">
+                  <span class="flex flex-wrap gap-1">{#each e.tags ?? [] as t (t.id)}<TagMarke name={t.name} />{/each}</span>
+                </td>
+              {/if}
               <td class="px-3 py-2.5 xl:px-4 text-muted-foreground">{datum(e.angemeldet_am)}</td>
             </tr>
           {/each}
