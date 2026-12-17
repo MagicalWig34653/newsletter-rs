@@ -12,12 +12,12 @@ Beispielwerte hier: Tag „Kartenverkauf“, Kennung `kartenverkauf`.
 |---|---|---|
 | Bekommen Vorgemerkte den Newsletter? | Nein. Kein Häkchen „auch Newsletter“. | Eigene Einwilligung; Auftrag sagt „nur einen Tag“. |
 | Wann entsteht ein Empfänger? | Erst beim Bestätigen. Vorher nur eine Zeile in `tag_anmeldungen`. | Offene Newsletter-Anmeldungen und deren Token bleiben unberührt. |
-| Status neuer Adressen | Neuer Status `ohne` (Anzeige „Kein Newsletter“) | `pending`/`unsubscribed` wären falsch und verfälschten Zahlen. |
+| Status neuer Adressen | Neuer Status `ohne` (Anzeige „kein newsletter“) | `pending`/`unsubscribed` wären falsch und verfälschten Zahlen. |
 | Tags gelten | je Kunde (`mandant_id`) | Empfänger sind je Kunde eindeutig. |
 | Was nennt Website/SDK/MCP? | unveränderliche `kennung` | Umbenennen bricht die Website nicht. |
 | Versand an einen Tag (Shop-Eröffnung) | Vorgesehen, Skizze in Abschnitt 11. Bau bis 18.12. 09:00 nur, wenn nach A und B Zeit bleibt, sonst Folgekarte. | Lino 17.12.: zweite, eigene Mail, wenn der Shop eröffnet ist. |
-| Wo ist das Formular? | Nur auf der Website (PHP-SDK). Keine Formularseite, kein öffentlicher Anmelde-Endpunkt ohne Signatur. | Lino 17.12. 21:11. |
-| Woher kommt der Einwilligungstext? | Der Aufrufer schickt Version (Pflicht) und Wortlaut (optional); beides wird protokolliert. Kein Standardtext. | Lino 17.12. 21:11. |
+| Wo ist das Formular? | Nur auf der Website (PHP-SDK). Keine Formularseite, kein öffentlicher Anmelde-Endpunkt ohne Signatur. | Lino 17.12. 21:12. |
+| Woher kommt der Einwilligungstext? | Der Aufrufer schickt Version (Pflicht) und Wortlaut (optional); beides wird protokolliert. Kein Standardtext. | Lino 17.12. 21:12. |
 | Tags per MCP | lesen, setzen **und** anlegen, umbenennen, löschen | Was die Person in der Verwaltung kann, kann auch der Assistent. |
 | Wo verwaltet man Tags? | Eigene Seite „Tags“ (Variante A, empfohlen) statt Fenster in „Empfänger“ (Variante B) | A ist sichtbar, hat Platz für Mail-Text und Zustände; B versteckt den Einstieg. |
 
@@ -143,7 +143,12 @@ bei `tag=` zusätzlich `tag_seit`; vorhandene Spalten bleiben. Formelschutz wie 
 
 ## 6. Oberfläche (bestehendes Design, vorhandene Bausteine)
 
-Mockups aller Ansichten: Abschnitt 12. Status `ohne` heißt überall gleich **„Kein Newsletter“** (Marke und Filter).
+Mockups aller Ansichten: Abschnitt 12. Sie bilden die echte App nach (`Shell.svelte`, `navigation.ts`, `Empfaenger.svelte`):
+Leiste mit Symbolen, Kunden-Logo und Namen oben, Einträge Übersicht, Empfänger, **Tags**, Entwürfe, Versände, Import,
+darunter Verwaltung und unten Person mit Abmelden. **Platz und Symbol von „Tags“:** Gruppe Newsletter, direkt unter
+„Empfänger“ (vor „Entwürfe“), Symbol „Tag“ (Lucide `Tag`), Beschreibung in `navigation.ts`, Recht `kontakte.lesen`.
+Die Empfänger-Tabelle behält ihre Spalten Adresse, Status, Herkunft und „Eingetragen am“; neu ist nur die Spalte „Tags“
+(zwischen Herkunft und „Eingetragen am“). Status `ohne` heißt überall gleich **„kein newsletter“** (Marke und Filter).
 
 Jede Ansicht: Laden (`Laden`/Skeleton), Fehler (`Ladefehler` mit „Erneut versuchen“), Leer, ohne Recht; 390 px und
 Rechner; hell und dunkel. Keine Fachwörter wie „Token“ oder „Slug“.
@@ -157,13 +162,13 @@ Rechner; hell und dunkel. Keine Fachwörter wie „Token“ oder „Slug“.
   Ohne `newsletter.verwalten`: Liste ohne Knöpfe, Satz „Sie dürfen Tags ansehen, aber nicht ändern.“
   Löschen mit Rückfrage: „Tag „X“ bei 3 Personen entfernen und löschen? Die Adressen selbst bleiben. Die Website kann
   danach niemanden mehr dafür eintragen.“ Doppelter Name: „Diesen Tag gibt es schon.“
-- **Empfänger:** Auswahl „Tag: alle“, Statusfilter „Kein Newsletter“, Tag-Marken je Zeile (umbrechend), Export folgt
+- **Empfänger:** Auswahl „Tag: alle“, Statusfilter „kein newsletter“, Tag-Marken je Zeile (umbrechend), Export folgt
   dem Filter. Leer mit Filter: „Niemand hat diesen Tag.“ mit „Filter zurücksetzen“.
 - **Empfänger einzeln:** Karte „Tags“ (Marken mit Entfernen, Auswahl „Tag hinzufügen“; ohne Recht nur lesen; ohne
   angelegte Tags Verweis auf die Seite Tags) und „Vormerkungen“ (Datum, bestätigt, zurückgenommen, Wortlaut).
 - **Mail-Link-Ziele** (`App.svelte`, wie beim Newsletter): Knopf „Bestätigen“ bzw. „Austragen“, danach „Ihr Eintrag
-  ist bestätigt.“ bzw. „Sie sind ausgetragen.“; ungültiger oder abgelaufener Link: „Dieser Link ist nicht mehr gültig. Bitte tragen Sie sich auf der
-  Website noch einmal ein.“
+  ist bestätigt.“ bzw. „Sie sind ausgetragen.“; ungültiger oder abgelaufener Bestätigen-Link: „Dieser Link ist nicht mehr gültig. Bitte tragen Sie sich auf der
+  Website noch einmal ein.“; ungültiger Austragen-Link: „Dieser Link ist nicht mehr gültig. Wenn Sie keine Mails mehr möchten, schreiben Sie uns kurz.“
   Kein Formular, keine Einwilligungstexte.
 
 ## 7. PHP-SDK (`sdk/php`)
@@ -312,6 +317,10 @@ Entwürfe im bestehenden Design (keine Bildschirmfotos des Programms), Beispield
 <div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Sagt, was die Person tun kann.</p><img src="bilder/tags-konzept/18-link-ungueltig-rechner.png" alt="18-link-ungueltig, Rechner" style="max-width:100%"></div>
 
 <div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Sagt, was die Person tun kann.</p><img src="bilder/tags-konzept/18-link-ungueltig-handy.png" alt="18-link-ungueltig, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Austragen-Link ungültig: eigener Satz, passt zum Austragen.</p><img src="bilder/tags-konzept/18b-austragen-ungueltig-rechner.png" alt="18b-austragen-ungueltig, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Austragen-Link ungültig: eigener Satz, passt zum Austragen.</p><img src="bilder/tags-konzept/18b-austragen-ungueltig-handy.png" alt="18b-austragen-ungueltig, Handy" style="max-width:100%"></div>
 
 <div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Zum Vergleich: Einstieg liegt versteckt in „Empfänger“ (nicht empfohlen).</p><img src="bilder/tags-konzept/19-variante-b-rechner.png" alt="19-variante-b, Rechner" style="max-width:100%"></div>
 

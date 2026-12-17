@@ -1257,7 +1257,7 @@ Versand an einen Tag (Konzept Abschnitt 11); gebaut bis 18.12. 09:00 nur, wenn Z
 Grund: Die meisten Interessenten bekommen den Haupt-Newsletter ohnehin; wer nur vorgemerkt ist, hat nur dafür
 eingewilligt.
 
-## 2026-12-17 – Vormerken nur über das PHP-SDK, Texte vom Aufrufer (Lino 21:11, Karte 1214D1B3)
+## 2026-12-17 – Vormerken nur über das PHP-SDK, Texte vom Aufrufer (Lino 21:12, Karte 1214D1B3)
 
 Entscheidung (Lino): Keine eigene Formularseite im Newslettersystem, nur Schnittstelle und SDK-Methode. Die
 Formulierungen kommen später von der Website; Version (Pflicht) und Wortlaut (optional) werden protokolliert. Die
@@ -1270,3 +1270,12 @@ Die Ziele der Mail-Links (bestätigen, austragen) bleiben im Newslettersystem.
 - MCP kann Tags auch anlegen, umbenennen und löschen (`tag_speichern`, `tag_loeschen`). Grund: Assistent und
   Verwaltung können dasselbe. Ersetzt „nur lesen und setzen“.
 - Eigene Seite „Tags“ statt Fenster in „Empfänger“. Grund: sichtbarer Einstieg, Platz für Mail-Text und Zustände.
+
+## 2026-12-17 – Konzept-Mockups an die echte App angeglichen (Karte 1214D1B3, Abnahme f-4d757765)
+
+- **Entscheidung:** Die Skizzen bilden Leiste (Symbole, Kunden-Logo, Entwürfe, Person und Abmelden) und die
+  Empfänger-Tabelle (Spalte Herkunft, „Eingetragen am“) nach `Shell.svelte`, `navigation.ts` und `Empfaenger.svelte`
+  nach. „Tags“ steht in der Gruppe Newsletter unter „Empfänger“ mit dem Symbol „Tag“, nur eine neue Spalte „Tags“.
+- **Entscheidung:** Das Status-Etikett heißt kleingeschrieben „kein newsletter“ wie „angemeldet“; der ungültige
+  Austragen-Link hat einen eigenen Satz. Grund: Konsistenz mit `Status.svelte`, der Satz „auf der Website noch einmal
+  eintragen“ passt dort nicht.
