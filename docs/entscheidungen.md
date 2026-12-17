@@ -1241,3 +1241,11 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
 - **Grund:** Er findet Newsletter über Name oder Kennung.
 - **Entscheidung:** „Verwaltung“ bekommt beide Rechte, „Adresspflege“ `newsletter.bearbeiten` (Konzept Abschnitt 5),
   auch bei neu angelegten Kunden.
+
+## 2026-12-17 – Tags und Vormerk-Formular (Karte 1214D1B3, Konzept `docs/konzept-interessentenliste.md`)
+
+Entscheidung (Autor des Konzepts, Prüfung durch einen dritten Agenten steht aus): Vormerken setzt nur einen Tag,
+nie ein Newsletter-Abo. Neue Adressen bekommen den Status `ohne` und entstehen erst beim Bestätigen; offene Anfragen
+und Einwilligungsnachweis stehen in `tag_anmeldungen`. Tags gelten je Kunde, Website und MCP nennen die
+unveränderliche Kennung. Keine neuen Rechte. Versand an einen Tag ist nicht Teil.
+Grund: eigene Einwilligung je Zweck; bestehende Anmeldungen bleiben unberührt; Rückweg aufs vorige Abbild bleibt möglich.
