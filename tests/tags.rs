@@ -518,9 +518,13 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         e.vormerken(&email, "kartenverkauf").await.ok();
         let t = token(&e.sent().await.last().unwrap().body, "bestaetigen");
         // GET ändert nichts.
-        e.get(None, &format!("/api/interesse/bestaetigen?token={t}"))
-            .await
-            .ok();
+        // Die Seite hinter dem Link nennt den Tag.
+        assert_eq!(
+            e.get(None, &format!("/api/interesse/bestaetigen?token={t}"))
+                .await
+                .ok()["tag"],
+            "Kartenverkauf"
+        );
         assert_eq!(
             e.zahl("SELECT COUNT(*) FROM contact_tags WHERE herkunft = 'x'")
                 .await,
@@ -626,9 +630,12 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
     // Widerruf ändert den Newsletter-Status nicht.
     let vorher = e.st.contact_by_email("sub@example.test").await.unwrap();
-    e.get(None, &format!("/api/interesse/abmelden?token={token}"))
-        .await
-        .ok();
+    assert_eq!(
+        e.get(None, &format!("/api/interesse/abmelden?token={token}"))
+            .await
+            .ok()["tag"],
+        "Kartenverkauf"
+    );
     for _ in 0..2 {
         assert_eq!(
             e.post(None, "/api/interesse/abmelden", json!({"token": token}))

@@ -1299,3 +1299,5 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   und statt der leeren Newsletter-Nachweise steht der Verweis auf „Vormerkungen“.
 - **Grund:** Beide Knöpfe könnten bei `ohne` nur scheitern (kein Abo; der Server lehnt das Ändern ab). Einwilligungs-
   und Formulartexte gehören der Website (Lino 17.12.).
+- **Ergänzung:** `GET /api/interesse/bestaetigen` und `…/abmelden` nennen dazu den Tag-Namen (`tag`). Grund: Das
+  abgenommene Mockup zeigt ihn; ohne ihn weiß die Person nicht, was sie bestätigt oder wovon sie sich austrägt.

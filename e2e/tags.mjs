@@ -150,6 +150,7 @@ const neinLink = link(text, '/vormerkung/abmelden');
 const leser = await neueSeite();
 await leser.goto(jaLink);
 await h1(leser, 'Eintrag bestätigen');
+await leser.getByText('Kartenverkauf', { exact: true }).waitFor();
 await bilder(leser, 'link-bestaetigen');
 assert.equal(await leser.locator('input, textarea, select').count(), 0, 'Auf der Link-Seite steht ein Formularfeld');
 await leser.getByRole('button', { name: 'Bestätigen' }).click();
@@ -249,6 +250,7 @@ await p.reload();
 // ---------------------------------------------------------------- Mail-Link: austragen, ungültige Links
 await leser.goto(neinLink);
 await h1(leser, 'Austragen');
+await leser.getByText('Kartenverkauf', { exact: true }).waitFor();
 await bilder(leser, 'link-austragen');
 await leser.getByRole('button', { name: 'Austragen' }).click();
 await h1(leser, 'Sie sind ausgetragen.');
