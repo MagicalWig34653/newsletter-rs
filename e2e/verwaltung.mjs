@@ -725,7 +725,7 @@ await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
 await p.getByRole('alert').waitFor();
 await p.getByLabel('Code aus der Test-Mail').fill(code);
 await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
-await p.getByText(/Freigegeben\. (1 Mail wird|([02-9]|\d\d+) Mails werden) nach und nach verschickt\./).waitFor();
+await p.getByText(/Freigegeben\. (1 Mail wird|(?!1 )\d+ Mails werden) nach und nach verschickt\./).waitFor();
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'Text' }).waitFor(); // nach der Freigabe nur zum Ansehen
 // Laufender Versand: die Seite holt den Fortschritt alle 5 Sekunden neu. Die Vorschau bleibt dabei stehen und

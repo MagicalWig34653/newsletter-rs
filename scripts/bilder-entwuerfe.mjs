@@ -189,7 +189,7 @@ for (const m of modi) {
     await bild(p, 'entwurf-getestet', m, g, { markiere: ['[aria-labelledby=freigabe]'] });
     await p.getByLabel('Code aus der Test-Mail').fill(code);
     await p.getByRole('button', { name: /freigeben und versenden/i }).click();
-    await p.getByText(/Freigegeben\. .* Mails werden nach und nach verschickt\./).waitFor();
+    await p.getByText(/Freigegeben\. .*nach und nach verschickt\./).waitFor();
     await p.waitForURL(new RegExp(`/verwaltung/campaigns/${v.id}$`));
     await bild(p, 'versand-freigegeben', m, g, { markiere: ['[aria-labelledby=fortschritt]'] });
     // Der Entwurf ist aus „Entwürfe“ verschwunden und steht unter „Versände“.

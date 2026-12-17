@@ -603,7 +603,7 @@ for (const modus of modi) {
     const code = (await mail(CHEF, betreff, alt)).match(/\b(\d{6})\b/)[1];
     await p.getByLabel('Code aus der Test-Mail').fill(code);
     await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
-    await p.getByText(/Freigegeben\. .* Mails werden nach und nach verschickt\./).waitFor();
+    await p.getByText(/Freigegeben\. .*nach und nach verschickt\./).waitFor();
     await bild(p, 'versand-freigegeben', modus, geraet);
     await p.context().close();
   }
