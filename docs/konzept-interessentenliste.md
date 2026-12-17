@@ -224,6 +224,6 @@ den Tag dazu, ihr Abo bleibt unverändert. Die Shop-Mail ist ein **eigener Versa
   Newsletter-Abmeldung. Fußzeile: „Sie bekommen diese E-Mail, weil Sie sich für „{Name}“ vorgemerkt haben.“
 - **Heute schon nötig und in Abschnitt 2 enthalten:** `contact_id`, Wortlaut, Bestätigung, Widerruf und dauerhaft
   gültiger Token je Anmeldung. Eine weitere Änderung an 0028 braucht es nicht.
-- Bis dahin: CSV-Export mit `tag=`. Er enthält auch von Hand gesetzte Tags und Zurückgenommene nicht; wer ihn für den
+- Bis dahin: CSV-Export mit `tag=`. Er enthält auch von Hand gesetzte Tags, aber keine zurückgenommenen Vormerkungen; wer ihn für den
   Versand in einem anderen Programm nutzt, verliert den Austragen-Link. Deshalb Folgekarte vor der Shop-Eröffnung:
   „Versand an einen Tag“.
