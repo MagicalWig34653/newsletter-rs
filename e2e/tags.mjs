@@ -203,6 +203,25 @@ await tags.getByRole('button', { name: 'Tag „Sommerfest“ entfernen' }).click
 await tags.getByText('Sommerfest', { exact: true }).filter({ hasNot: p.locator('option') }).first().waitFor({ state: 'hidden' });
 assert.equal(await tags.getByRole('button', { name: /Sommerfest/ }).count(), 0);
 
+// Laden die wählbaren Tags nicht, bietet die Karte „Erneut versuchen“ an.
+await p.route(liste, (route) => route.fulfill({ status: 500, json: {} }));
+await p.reload();
+await h1(p, LESER);
+await tags.getByRole('alert').filter({ hasText: 'Die Tags konnten nicht geladen werden.' }).waitFor();
+await bilder(p, 'einzeln-fehler');
+await p.unroute(liste);
+await tags.getByRole('button', { name: 'Erneut versuchen' }).click();
+await tags.getByLabel('Tag hinzufügen').waitFor();
+assert.equal(await tags.getByRole('alert').count(), 0);
+// Ein alter Link auf einen gelöschten Tag zeigt wieder alle.
+await p.goto(`${BASE}/verwaltung/empfaenger?tag=999999`);
+await h1(p, 'Empfänger');
+await p.getByRole('row', { name: new RegExp(LESER) }).waitFor();
+assert.equal(await p.getByLabel('Tag', { exact: true }).locator('option:checked').innerText(), 'Alle');
+assert.equal(new URL(p.url()).search, '');
+await p.getByRole('link', { name: LESER }).first().click();
+await h1(p, LESER);
+
 // Ohne Änderungsrechte: dieselben Seiten nur zum Ansehen (der Server prüft die Rechte selbst).
 const sitzung = (url) => url.pathname.endsWith('/api/sitzung');
 await p.route(sitzung, async (route) => {
@@ -243,6 +262,14 @@ await h1(leser, 'Dieser Link ist nicht mehr gültig.');
 await leser.getByText('Wenn Sie keine Mails mehr möchten, antworten Sie auf die Mail, die Sie bekommen haben.').waitFor();
 assert.equal(await leser.locator('input, a[href*="/anmelden"]').count(), 0);
 await bilder(leser, 'link-austragen-ungueltig');
+
+// Störung auf der Link-Seite: ein Satz, kein Weg zur Newsletter-Anmeldung.
+await leser.route('**/api/interesse/**', (route) => route.fulfill({ status: 500, json: {} }));
+await leser.goto(jaLink);
+await h1(leser, 'Das hat leider nicht geklappt');
+assert.equal(await leser.locator('a[href*="/anmelden"]').count(), 0);
+await bilder(leser, 'link-stoerung');
+await leser.unroute('**/api/interesse/**');
 
 // ---------------------------------------------------------------- Löschen mit Rückfrage
 await nav(p, 'Tags');
