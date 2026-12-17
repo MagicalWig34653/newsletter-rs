@@ -6,6 +6,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Interessentenliste: Die eigene Website kann Personen über die PHP-Bibliothek (`vormerken`) für ein Angebot
+  vormerken. Erst der Klick in der Mail setzt den Tag, zum Newsletter meldet das niemanden an. Verwaltung und
+  Assistent können Tags pflegen, danach filtern und exportieren. Neuer Status „kein newsletter“. Neue
+  Datenbank-Migration `0028`; vor dem Update wie gewohnt sichern.
 - Zwei neue Rechte in „Gruppen und Rechte“: „Name eines Newsletters im Chat ändern“ (je Newsletter) und „Kennung (Kurzname) eines
   Newsletters im Chat ändern“ (ganzer Kunde). Geändert wird vorerst im Chat mit dem Assistenten. Die Gruppe „Verwaltung“
   bekommt beide, „Adresspflege“ das erste. Neue Datenbank-Migration `0027`; vor dem Update wie gewohnt sichern.

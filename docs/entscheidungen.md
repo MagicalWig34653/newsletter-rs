@@ -1279,3 +1279,15 @@ Die Ziele der Mail-Links (bestätigen, austragen) bleiben im Newslettersystem.
 - **Entscheidung:** Das Status-Etikett heißt kleingeschrieben „kein newsletter“ wie „angemeldet“; der ungültige
   Austragen-Link hat einen eigenen Satz. Grund: Konsistenz mit `Status.svelte`, der Satz „auf der Website noch einmal
   eintragen“ passt dort nicht.
+
+## 2026-12-17 – Umsetzung Interessentenliste, Server (Karte 1214D1B3)
+
+Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
+
+- `/api/website/anmelden` lehnt eine Anfrage mit `tag` ab (400). Grund: Eine verwechselte Adresse soll niemanden
+  zum Newsletter anmelden, der sich nur vormerken wollte.
+- „Abmelden“ durch die Verwaltung gibt es bei „kein newsletter“ nicht (409). Grund: Es ist nichts abzumelden, und
+  „abgemeldet“ wäre ein falscher Nachweis.
+- Die Werkzeuge des Assistenten brauchen sein Recht **und** das Recht der Verwaltung (Schnittmenge). Grund: Über den
+  Chat geht nie mehr als in der Oberfläche.
+- Austragen vor dem Bestätigen verwirft die offene Anfrage. Grund: Der zweite Link derselben Mail muss immer wirken.

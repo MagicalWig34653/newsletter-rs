@@ -9,7 +9,7 @@ use Newsletter\Exception\KonfigurationException;
 use Newsletter\Exception\TransportException;
 
 /**
- * Reicht Newsletter-Anmeldungen vom Server der Website an das Newsletter-System weiter.
+ * Reicht Newsletter-Anmeldungen und Vormerkungen vom Server der Website an das Newsletter-System weiter.
  *
  * Der Leser spricht nur mit der Website; die Adresse des Newsletter-Systems bleibt verborgen. Jede Anfrage ist mit dem
  * gemeinsamen Schlüssel signiert und trägt die IP des Lesers und seine Turnstile-Antwort. Das Newsletter-System prüft
@@ -17,7 +17,7 @@ use Newsletter\Exception\TransportException;
  */
 final class Client
 {
-    private const PFAD = '/api/website/anmelden';
+    private const PFAD = '/api/website/';
 
     private readonly string $url;
     private readonly Transport $transport;
@@ -72,22 +72,67 @@ final class Client
         string $honeypot = '',
         ?string $leserIp = null,
     ): Ergebnis {
+        return $this->senden('anmelden', [
+            'email' => $email,
+            'einwilligung' => $einwilligung,
+            'website' => $honeypot,
+            'quelle' => $quelle,
+        ], $turnstile, $leserIp);
+    }
+
+    /**
+     * Merkt einen Leser für ein Angebot vor (Interessentenliste), ohne ihn zum Newsletter anzumelden. Bei `ok` ist die
+     * Bestätigungs-Mail unterwegs; erst der Klick darin setzt den Tag.
+     *
+     * Die Texte des Formulars stellt die Website: Sie übergibt, welcher Fassung der Leser zugestimmt hat; das
+     * Newsletter-System protokolliert sie als Nachweis.
+     *
+     * @param string $tag Kennung des Tags (aus der Verwaltung des Newsletter-Systems)
+     * @param string $einwilligungVersion Fassung der angezeigten Einwilligung (1 bis 64 Zeichen)
+     * @param string $turnstile Antwort des Turnstile-Widgets (`cf-turnstile-response`)
+     * @param string $einwilligungText angezeigter Wortlaut (bis 1000 Zeichen)
+     * @param string $quelle Herkunft, z. B. `website-angebot` (Standard `website`)
+     * @param string $honeypot Inhalt eines versteckten Feldes; gefüllt = Programm, es passiert nichts
+     * @param string|null $leserIp IP des Lesers; null = aus `$_SERVER` über {@see LeserIp}
+     * @throws KonfigurationException|AbgelehntException|TransportException
+     */
+    public function vormerken(
+        string $tag,
+        string $email,
+        bool $einwilligung,
+        string $einwilligungVersion,
+        string $turnstile,
+        string $einwilligungText = '',
+        string $quelle = '',
+        string $honeypot = '',
+        ?string $leserIp = null,
+    ): Ergebnis {
+        return $this->senden('interesse', [
+            'tag' => $tag,
+            'email' => $email,
+            'einwilligung' => $einwilligung,
+            'einwilligung_version' => $einwilligungVersion,
+            'einwilligung_text' => $einwilligungText,
+            'website' => $honeypot,
+            'quelle' => $quelle,
+        ], $turnstile, $leserIp);
+    }
+
+    /** @param array<string, string|bool> $daten */
+    private function senden(string $weg, array $daten, string $turnstile, ?string $leserIp): Ergebnis
+    {
         $ip = $leserIp === null
             ? LeserIp::ermitteln($_SERVER, $this->vertrauteProxys, $this->proxyKopf)
             : LeserIp::normalisieren(trim($leserIp));
         if ($ip === null) {
             throw new KonfigurationException('IP des Lesers fehlt oder ist ungültig');
         }
-        $body = json_encode([
-            'email' => $email,
-            'einwilligung' => $einwilligung,
-            'website' => $honeypot,
-            'quelle' => $quelle,
-            'leser_ip' => $ip,
-            'turnstile' => $turnstile,
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $body = json_encode(
+            $daten + ['leser_ip' => $ip, 'turnstile' => $turnstile],
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+        );
         $zeit = ($this->uhr)();
-        $antwort = $this->transport->senden($this->url, [
+        $antwort = $this->transport->senden($this->url . $weg, [
             'Content-Type: application/json',
             'Accept: application/json',
             'X-Newsletter-Zeit: ' . $zeit,
