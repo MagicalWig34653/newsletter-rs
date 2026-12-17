@@ -6,8 +6,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
-- Zwei neue Rechte in „Gruppen und Rechte“: „Name eines Newsletters ändern“ (je Newsletter) und „Kennung eines
-  Newsletters ändern“ (ganzer Kunde). Geändert wird vorerst im Chat mit dem Assistenten. Die Gruppe „Verwaltung“
+- Zwei neue Rechte in „Gruppen und Rechte“: „Name eines Newsletters im Chat ändern“ (je Newsletter) und „Kennung (Kurzname) eines
+  Newsletters im Chat ändern“ (ganzer Kunde). Geändert wird vorerst im Chat mit dem Assistenten. Die Gruppe „Verwaltung“
   bekommt beide, „Adresspflege“ das erste. Neue Datenbank-Migration `0027`; vor dem Update wie gewohnt sichern.
 - Verwaltung: In der Empfängerliste ist die Adresse am Handy ganz zu lesen, Suche und Status stehen bündig. Das Datum
   heißt „Eingetragen am“ statt „Angemeldet“, weil es auch bei unbestätigten Adressen steht.
