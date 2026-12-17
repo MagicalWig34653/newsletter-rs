@@ -1826,3 +1826,15 @@ async fn bestehende_gruppen_sehen_alle_newsletter() {
     }
     let _ = &e.mail;
 }
+
+/// Für Name und Kennung gibt es noch keine Seite: Das Recht sagt selbst, wo man ändert und was man dazu braucht.
+#[test]
+fn newsletter_rechte_nennen_den_chat() {
+    for recht in ["newsletter.bearbeiten", "newsletter.verwalten"] {
+        let text = benutzer::recht_name(recht);
+        assert!(
+            text.contains("im Chat") && text.contains("Chat-Recht"),
+            "{recht}: {text}"
+        );
+    }
+}

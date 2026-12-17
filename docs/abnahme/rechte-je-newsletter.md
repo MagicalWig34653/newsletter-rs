@@ -15,7 +15,7 @@ Neue. Mit nur einem Newsletter gibt es die Auswahl und die Trennung der Rechte n
 
 ![Neue Rechte, dunkel, Handy](../bilder/verwaltung/gruppen-newsletter-rechte-dunkel-handy.png)
 
-*Hier prüfen (rot umrandet):* „Name eines Newsletters ändern“ gilt je Newsletter, „Kennung eines Newsletters ändern“ für
+*Hier prüfen (rot umrandet):* „Name eines Newsletters im Chat ändern“ gilt je Newsletter, „Kennung (Kurzname) eines Newsletters im Chat ändern“ für
 den ganzen Kunden.
 
 ## 1. „Alle Newsletter“ (Vorgabe)

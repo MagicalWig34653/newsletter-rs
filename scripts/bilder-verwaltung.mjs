@@ -718,7 +718,7 @@ for (const modus of modi) {
     await karte.scrollIntoViewIfNeeded();
     await bild(p, 'gruppen-newsletter-alle', modus, geraet, true, ['[data-testid^="gruppe-newsletter-"]']);
     // Die zwei Rechte zum Newsletter selbst, in der Karte „Adresspflege“ markiert.
-    for (const name of ['Name eines Newsletters ändern', 'Kennung eines Newsletters ändern']) {
+    for (const name of ['Name eines Newsletters im Chat', 'Kennung (Kurzname) eines Newsletters']) {
       await karte.locator('label', { hasText: name }).evaluate((e) => e.setAttribute('data-neu', ''));
     }
     await bild(p, 'gruppen-newsletter-rechte', modus, geraet, true, ['[data-neu]']);
