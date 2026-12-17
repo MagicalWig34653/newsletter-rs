@@ -166,7 +166,7 @@
   {/if}
 </div>
 
-{#if tagFehler}<div class="mb-4"><Ladefehler text={`Die Tags konnten nicht geladen werden. ${tagFehler}`} erneut={tagsLaden} /></div>{/if}
+{#if tagFehler}<div class="mb-4"><Ladefehler text="Die Tags konnten nicht geladen werden." erneut={tagsLaden} /></div>{/if}
 
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />

@@ -97,7 +97,7 @@
 {#if tags && !darf}<p class="text-sm text-muted-foreground">Sie dürfen Tags ansehen, aber nicht ändern.</p>{/if}
 
 {#if fehler}
-  <Ladefehler text={`Die Tags konnten nicht geladen werden. ${fehler}`} erneut={laden} />
+  <Ladefehler text="Die Tags konnten nicht geladen werden." erneut={laden} />
 {:else if !tags}
   <Laden form="liste" zeilen={3} />
 {:else if tags.length === 0}

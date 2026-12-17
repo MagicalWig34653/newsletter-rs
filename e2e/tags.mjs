@@ -100,7 +100,9 @@ await h1(p, 'Tags');
 await p.getByTestId('platzhalter').waitFor();
 await bilder(p, 'tags-laden');
 loslassen();
-await p.getByRole('alert').filter({ hasText: 'Die Tags konnten nicht geladen werden.' }).waitFor();
+const meldung = p.getByRole('alert').filter({ hasText: 'Die Tags konnten nicht geladen werden.' });
+await meldung.waitFor();
+assert.doesNotMatch(await meldung.innerText(), /nicht geklappt/, 'Fehler doppelt gesagt');
 await bilder(p, 'tags-fehler');
 await p.unroute(liste);
 await p.getByRole('button', { name: 'Erneut versuchen' }).click();
@@ -141,7 +143,6 @@ await bilder(p, 'tag-bearbeiten');
 await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').fill('Bitte bestätigen: {{tag}} bei {{kunde}}');
 await dialog(p).getByRole('button', { name: 'Speichern' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
-await bilder(p, 'tags-liste');
 
 // ---------------------------------------------------------------- Vormerken, Mail-Link: bestätigen
 await vormerken('kartenverkauf', LESER);
@@ -209,12 +210,20 @@ assert.equal(await tags.getByRole('button', { name: /Sommerfest/ }).count(), 0);
 await p.route(liste, (route) => route.fulfill({ status: 500, json: {} }));
 await p.reload();
 await h1(p, LESER);
-await tags.getByRole('alert').filter({ hasText: 'Die Tags konnten nicht geladen werden.' }).waitFor();
+// Die Marken stehen noch da: die Meldung meint nur die Auswahl zum Hinzufügen.
+const auswahlFehlt = tags.getByRole('alert').filter({ hasText: 'Die Tags zum Hinzufügen konnten nicht geladen werden.' });
+await auswahlFehlt.waitFor();
+assert.doesNotMatch(await auswahlFehlt.innerText(), /nicht geklappt/, 'Fehler doppelt gesagt');
 await bilder(p, 'einzeln-fehler');
 await p.unroute(liste);
 await tags.getByRole('button', { name: 'Erneut versuchen' }).click();
 await tags.getByLabel('Tag hinzufügen').waitFor();
 assert.equal(await tags.getByRole('alert').count(), 0);
+await p.route(liste, (route) => route.fulfill({ status: 500, json: {} }));
+await p.goto(`${BASE}/verwaltung/empfaenger`);
+await meldung.waitFor();
+assert.doesNotMatch(await meldung.innerText(), /nicht geklappt/, 'Fehler doppelt gesagt');
+await p.unroute(liste);
 // Ein alter Link auf einen gelöschten Tag zeigt wieder alle.
 await p.goto(`${BASE}/verwaltung/empfaenger?tag=999999`);
 await h1(p, 'Empfänger');
@@ -274,8 +283,26 @@ assert.equal(await leser.locator('a[href*="/anmelden"]').count(), 0);
 await bilder(leser, 'link-stoerung');
 await leser.unroute('**/api/interesse/**');
 
-// ---------------------------------------------------------------- Löschen mit Rückfrage
+// ---------------------------------------------------------------- Liste mit Vorgemerkten: Einzahl und Mehrzahl
+for (const [tag, name, email] of [
+  ['kartenverkauf', 'Kartenverkauf', 'tags-anna@example.test'],
+  ['kartenverkauf', 'Kartenverkauf', 'tags-ben@example.test'],
+  ['kartenverkauf', 'Kartenverkauf', 'tags-cem@example.test'],
+  ['sommerfest', 'Sommerfest', 'tags-dana@example.test'],
+]) {
+  await vormerken(tag, email);
+  const betreff = tag === 'kartenverkauf' ? 'Bitte bestätigen: Kartenverkauf' : `Bitte bestätigen: ${name}`;
+  await leser.goto(link(await mail(email, betreff), '/vormerkung/bestaetigen'));
+  await leser.getByRole('button', { name: 'Bestätigen' }).click();
+  await h1(leser, 'Ihr Eintrag ist bestätigt.');
+}
+await nav(p, 'Übersicht');
 await nav(p, 'Tags');
+await zeile('Kartenverkauf').getByRole('link', { name: '3 Personen' }).waitFor();
+await zeile('Sommerfest').getByRole('link', { name: '1 Person' }).waitFor();
+await bilder(p, 'tags-liste');
+
+// ---------------------------------------------------------------- Löschen mit Rückfrage
 await zeile('Sommerfest').getByRole('button', { name: /bearbeiten/i }).click();
 await dialog(p).getByRole('button', { name: 'Löschen' }).click();
 await dialog(p).getByText('Tag „Sommerfest“ löschen?').waitFor();

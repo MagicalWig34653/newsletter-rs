@@ -135,7 +135,7 @@ die neuen Routen.
 | bestehend: Empfänger-Liste und `empfaenger.csv` | neuer Parameter `tag=<id>`, Status `ohne` (Filterwert `ohne`); Zeilen mit `tags:[{id,name}]` |
 | bestehend: Empfänger einzeln | dazu `tags:[{id,name,seit,herkunft}]`, `vormerkungen:[{tag_name,signup_at,confirmed_at,widerrufen_at,quelle,einwilligung_version,einwilligung_text}]` |
 | `POST /api/website/interesse` | Abschnitt 3 |
-| `GET/POST /api/interesse/bestaetigen`, `GET/POST /api/interesse/abmelden` | nur Token aus der Mail |
+| `GET/POST /api/interesse/bestaetigen`, `GET/POST /api/interesse/abmelden` | nur Token aus der Mail; GET antwortet `{"ok":true,"tag":<Name>}` (die Seite nennt den Tag) |
 | Seiten (Ziele der Mail-Links) | `/vormerkung/bestaetigen`, `/vormerkung/abmelden`, je auch unter `/k/{kunde}/…` |
 
 Fehler wie bisher `{"fehler": "<deutscher Satz>", "feld"?}`. CSV bekommt am Ende die Spalte `tags` (Namen mit `, `),
