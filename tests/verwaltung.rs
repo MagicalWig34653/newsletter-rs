@@ -480,6 +480,10 @@ async fn jede_route_genau_ein_recht() {
         .fetch_one(e.st.pool())
         .await
         .unwrap();
+    // Zwei Tags: eines zum Ändern und Setzen, eines zum Löschen.
+    let neuer_tag = |name: &str| newsletter::tags::eingabe(name, "", "").unwrap();
+    let tag = e.st.tag_anlegen(&neuer_tag("Kurs"), None).await.unwrap();
+    let tag2 = e.st.tag_anlegen(&neuer_tag("Weg"), None).await.unwrap();
     let server = |name: &str| {
         json!({"bezeichnung": name, "host": "192.0.2.25", "port": 587, "tls": "required",
                "absender_name": "Beispielpraxis", "absender_adresse": "post@example.test"})
@@ -499,6 +503,11 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/empfaenger/{id}/abmelden", k, "kontakte.abmelden", leer.clone(), OK),
         ("POST", "/verwaltung/api/empfaenger/{id}/adresse", k2, "kontakte.aendern", json!({"email": "anders@example.test"}), OK),
         ("GET", "/verwaltung/api/empfaenger.csv", 0, "kontakte.export", leer.clone(), OK),
+        ("GET", "/verwaltung/api/tags", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/tags", 0, "newsletter.verwalten", json!({"name": "Angelegt"}), OK),
+        ("POST", "/verwaltung/api/tags/{id}", tag, "newsletter.verwalten", json!({"name": "Umbenannt"}), OK),
+        ("POST", "/verwaltung/api/tags/{id}/loeschen", tag2, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/empfaenger/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": true}), OK),
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),

@@ -22,6 +22,7 @@ pub mod rechte;
 pub mod schluessel;
 pub mod sperre;
 pub mod store;
+pub mod tags;
 pub mod theme;
 pub mod versand;
 pub mod verwaltung;

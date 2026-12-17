@@ -1,0 +1,1080 @@
+//! Tags und Interessentenliste (Konzept `docs/konzept-interessentenliste.md`) gegen eine echte MariaDB, Mails im
+//! Speicher: Migration, Verwaltungs-Schnittstelle, Vormerkung über das SDK, Double-Opt-in, Fälle mit Status `ohne`,
+//! Rechte, Kundentrennung, CSV und MCP.
+
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+use aufbau::{MemMailer, datenbank, options, rp};
+#[path = "gemeinsam/turnstile.rs"]
+mod turnstile;
+use turnstile::turnstile_attrappe;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode};
+use chrono::{DateTime, Duration, TimeZone, Utc};
+use http_body_util::BodyExt;
+use newsletter::benutzer;
+use newsletter::installation::Installation;
+use newsletter::mailer::Mail;
+use newsletter::mailserver::MANDANT;
+use newsletter::passkey::testgeraet;
+use newsletter::proxy::TrustedProxies;
+use newsletter::store::{self, SignupInput, Store};
+use newsletter::web::{Options, router};
+use serde_json::{Value, json};
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use tower::ServiceExt;
+
+const PUBLIC: &str = "http://news.example.test";
+const KEY: &str = "beispiel-schluessel-0123456789abcdef";
+
+struct Env {
+    app: Router,
+    st: Store,
+    mail: Arc<MemMailer>,
+    now: Arc<Mutex<DateTime<Utc>>>,
+    mcp: Arc<newsletter::mcp::Server>,
+}
+
+#[derive(Debug)]
+struct Resp {
+    status: StatusCode,
+    body: String,
+}
+
+impl Resp {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body)
+            .unwrap_or_else(|e| panic!("kein JSON ({e}): {}", self.body))
+    }
+    fn ok(&self) -> Value {
+        assert_eq!(self.status, StatusCode::OK, "{}", self.body);
+        self.json()
+    }
+}
+
+#[derive(Clone)]
+struct Wer {
+    id: u64,
+    token: String,
+    csrf: String,
+}
+
+async fn env() -> Env {
+    let st = datenbank("newsletter@example.test").await;
+    let mail = Arc::new(MemMailer::default());
+    let now = Arc::new(Mutex::new(
+        Utc.with_ymd_and_hms(2026, 12, 17, 10, 0, 0).unwrap(),
+    ));
+    let n = now.clone();
+    let (turnstile_url, _) = turnstile_attrappe().await;
+    newsletter::mandanten::website_uebernehmen(
+        &st,
+        Some((KEY, "turnstile-geheim")),
+        &newsletter::schluessel::test_schluessel(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let installation = Installation::neu(false, vec![], TrustedProxies::default());
+    let o = options(&st, mail.clone(), PUBLIC, installation);
+    let mcp = o.mcp.clone();
+    let app = router(Options {
+        clock: Arc::new(move || *n.lock().unwrap()),
+        passkey: Some(rp(PUBLIC)),
+        turnstile_url,
+        ..o
+    });
+    Env {
+        app,
+        st,
+        mail,
+        now,
+        mcp,
+    }
+}
+
+impl Env {
+    fn t(&self) -> DateTime<Utc> {
+        *self.now.lock().unwrap()
+    }
+
+    fn weiter(&self, d: Duration) {
+        *self.now.lock().unwrap() += d;
+    }
+
+    async fn send(&self, mut r: Request<Body>) -> Resp {
+        r.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 1], 40000))));
+        let res = self.app.clone().oneshot(r).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        Resp {
+            status,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        }
+    }
+
+    async fn get(&self, w: Option<&Wer>, uri: &str) -> Resp {
+        let mut b = Request::builder().method("GET").uri(uri);
+        if let Some(w) = w {
+            b = b.header("cookie", format!("nl_verwaltung={}", w.token));
+        }
+        self.send(b.body(Body::empty()).unwrap()).await
+    }
+
+    async fn post(&self, w: Option<&Wer>, uri: &str, v: Value) -> Resp {
+        let mut b = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("origin", PUBLIC)
+            .header("x-mail-bestaetigt", "ja");
+        if let Some(w) = w {
+            b = b
+                .header("cookie", format!("nl_verwaltung={}", w.token))
+                .header("x-csrf-token", &w.csrf);
+        }
+        self.send(b.body(Body::from(v.to_string())).unwrap()).await
+    }
+
+    /// Signierte Anfrage wie die PHP-Bibliothek.
+    async fn signiert(&self, pfad: &str, v: Value) -> Resp {
+        let body = v.to_string();
+        let zeit = self.t().timestamp();
+        let sig = newsletter::website::signatur(KEY, zeit, body.as_bytes());
+        let r = Request::builder()
+            .method("POST")
+            .uri(pfad)
+            .header("content-type", "application/json")
+            .header("x-newsletter-zeit", zeit.to_string())
+            .header("x-newsletter-signatur", sig)
+            .body(Body::from(body))
+            .unwrap();
+        self.send(r).await
+    }
+
+    async fn vormerken(&self, email: &str, tag: &str) -> Resp {
+        self.signiert("/api/website/interesse", form(email, tag))
+            .await
+    }
+
+    async fn sent(&self) -> Vec<Mail> {
+        let mut n = usize::MAX;
+        for _ in 0..100 {
+            let m = self.mail.sent.lock().unwrap().len();
+            if m == n {
+                break;
+            }
+            n = m;
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        }
+        self.mail.sent.lock().unwrap().clone()
+    }
+
+    async fn mit_rechten(&self, name: &str, rechte: &[&str]) -> Wer {
+        benutzer::gruppe_anlegen(&self.st, name, "", rechte, None, self.t())
+            .await
+            .unwrap();
+        let (id, _) = benutzer::anlegen(
+            &self.st,
+            &format!("{}@example.test", name.to_lowercase()),
+            name,
+            &[name],
+            None,
+            benutzer::link_ttl(),
+            self.t(),
+        )
+        .await
+        .unwrap();
+        self.sitzung(id).await
+    }
+
+    async fn sitzung(&self, id: u64) -> Wer {
+        let (token, csrf) = benutzer::sitzung_anlegen(&self.st, id, "192.0.2.1", self.t())
+            .await
+            .unwrap();
+        Wer { id, token, csrf }
+    }
+
+    /// Verwalter mit frisch bestätigtem Passkey (für den Export).
+    async fn verwalter(&self) -> Wer {
+        let (id, _) = testgeraet::person(
+            &self.st,
+            &rp(PUBLIC),
+            "chef@example.test",
+            "Chef",
+            &["Verwaltung"],
+            self.t(),
+        )
+        .await;
+        self.sitzung(id).await
+    }
+
+    async fn tag(&self, w: &Wer, name: &str) -> u64 {
+        self.post(Some(w), "/verwaltung/api/tags", json!({"name": name}))
+            .await
+            .ok()["id"]
+            .as_u64()
+            .unwrap()
+    }
+
+    async fn anmeldung(&self, email: &str) -> String {
+        self.st
+            .signup(&SignupInput {
+                email: email.into(),
+                source: "website".into(),
+                consent_version: "2026-12".into(),
+                ip: "192.0.2.9".into(),
+                now: self.t(),
+            })
+            .await
+            .unwrap()
+            .expect("Token")
+            .0
+    }
+
+    async fn zahl(&self, sql: &'static str) -> i64 {
+        sqlx::query_scalar(sql)
+            .fetch_one(self.st.pool())
+            .await
+            .unwrap()
+    }
+
+    /// Vormerken, Mail lesen, bestätigen; liefert das Token.
+    async fn eingetragen(&self, email: &str, tag: &str) -> String {
+        self.weiter(Duration::minutes(16));
+        self.vormerken(email, tag).await.ok();
+        let t = token(&self.sent().await.last().unwrap().body, "bestaetigen");
+        self.post(None, "/api/interesse/bestaetigen", json!({"token": t}))
+            .await
+            .ok();
+        t
+    }
+
+    async fn mcp(&self, user: Option<u64>, werkzeug: &str, args: Value) -> (bool, Value, String) {
+        let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                         "params": {"name": werkzeug, "arguments": args}});
+        let a = self.mcp.handle_fuer(&msg.to_string(), user).await.unwrap();
+        let r = &a["result"];
+        (
+            r["isError"] == json!(true),
+            r["structuredContent"].clone(),
+            r["content"][0]["text"].as_str().unwrap_or_default().into(),
+        )
+    }
+}
+
+fn form(email: &str, tag: &str) -> Value {
+    json!({"email": email, "einwilligung": true, "website": "", "quelle": "shop-seite",
+           "leser_ip": "198.51.100.7", "turnstile": "gut", "tag": tag,
+           "einwilligung_version": "v-7", "einwilligung_text": "PLATZHALTER_EINWILLIGUNG"})
+}
+
+/// Token aus dem Link `…/vormerkung/<art>?token=…` der Mail.
+fn token(body: &str, art: &str) -> String {
+    let marke = format!("/vormerkung/{art}?token=");
+    let rest = body
+        .split_once(&marke)
+        .unwrap_or_else(|| panic!("kein Link {art}: {body}"))
+        .1;
+    rest.chars().take(43).collect()
+}
+
+#[tokio::test]
+async fn migration_laesst_den_status_ohne_zu() {
+    let st = store::testdb::fresh().await;
+    for sql in [
+        "INSERT INTO contacts (mandant_id, email, status, source) VALUES (1, 'a@example.test', 'ohne', 'x')",
+        "INSERT INTO abos (contact_id, newsletter_id, status) SELECT c.id, n.id, 'ohne' FROM contacts c JOIN newsletters n ON n.mandant_id = c.mandant_id",
+        "INSERT INTO tags (mandant_id, kennung, name) VALUES (1, 'a', 'A')",
+    ] {
+        sqlx::query(sql).execute(st.pool()).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let id = e.tag(&w, "Kartenverkauf für Öffnung").await;
+    let l = e.get(Some(&w), "/verwaltung/api/tags").await.ok();
+    assert_eq!(
+        l[0],
+        json!({"id": id, "kennung": "kartenverkauf-fuer-oeffnung", "name": "Kartenverkauf für Öffnung",
+               "mail_betreff": null, "mail_text": null, "anzahl": 0})
+    );
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/tags",
+            json!({"name": "kartenverkauf für öffnung"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(r.json()["fehler"], "Diesen Tag gibt es schon.");
+    assert_eq!(r.json()["feld"], "name");
+    let r = e
+        .post(Some(&w), "/verwaltung/api/tags", json!({"name": "  "}))
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/tags",
+            json!({"name": "B", "kennung": "Nicht Gut"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    // Gleiche abgeleitete Kennung bekommt eine Nummer.
+    e.tag(&w, "Kartenverkauf fuer Oeffnung").await;
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tags WHERE kennung = 'kartenverkauf-fuer-oeffnung-2'")
+            .await,
+        1
+    );
+
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/tags/{id}"),
+        json!({"name": "Karten", "mail_betreff": "Ihr Eintrag {{tag}}", "mail_text": ""}),
+    )
+    .await
+    .ok();
+    let l = e.get(Some(&w), "/verwaltung/api/tags").await.ok();
+    let t = l
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == id)
+        .unwrap()
+        .clone();
+    assert_eq!(t["name"], "Karten");
+    assert_eq!(
+        t["kennung"], "kartenverkauf-fuer-oeffnung",
+        "Kennung bleibt"
+    );
+    assert_eq!(t["mail_betreff"], "Ihr Eintrag {{tag}}");
+    assert_eq!(t["mail_text"], Value::Null);
+
+    e.eingetragen("leser@example.test", "kartenverkauf-fuer-oeffnung")
+        .await;
+    assert_eq!(e.sent().await.last().unwrap().subject, "Ihr Eintrag Karten");
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/tags/{id}/loeschen"),
+        json!({}),
+    )
+    .await
+    .ok();
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 1);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE tag_id IS NULL AND tag_name = 'Karten' AND confirmed_at IS NOT NULL")
+            .await,
+        1,
+        "Nachweis bleibt"
+    );
+    for a in ["tag.anlegen", "tag.aendern", "tag.loeschen"] {
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_log WHERE action = ?")
+            .bind(a)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+        assert!(n > 0, "{a} fehlt im Protokoll");
+    }
+    assert_eq!(
+        e.vormerken("x@example.test", "kartenverkauf-fuer-oeffnung")
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn schnittstelle_prueft_tag_version_und_trennt_von_der_anmeldung() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Kartenverkauf").await;
+    for (feld, wert, status) in [
+        ("einwilligung_version", json!(""), 422),
+        ("einwilligung_version", json!("x".repeat(65)), 422),
+        ("einwilligung_text", json!("x".repeat(1001)), 422),
+        ("einwilligung", json!(false), 422),
+        ("email", json!("kaputt"), 422),
+        ("turnstile", json!("schlecht"), 422),
+        ("tag", json!("gibt-es-nicht"), 404),
+    ] {
+        let mut f = form("a@example.test", "kartenverkauf");
+        f[feld] = wert;
+        let r = e.signiert("/api/website/interesse", f).await;
+        assert_eq!(r.status.as_u16(), status, "{feld}: {}", r.body);
+    }
+    let r = e
+        .post(
+            None,
+            "/api/website/interesse",
+            form("a@example.test", "kartenverkauf"),
+        )
+        .await;
+    assert_eq!(
+        r.status,
+        StatusCode::UNAUTHORIZED,
+        "ohne Signatur: {}",
+        r.body
+    );
+    // Eine signierte Vormerkung wird nie als Newsletter-Anmeldung eingespielt.
+    let r = e
+        .signiert(
+            "/api/website/anmelden",
+            form("a@example.test", "kartenverkauf"),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    let mut bot = form("bot@example.test", "kartenverkauf");
+    bot["website"] = json!("http://spam.example.test");
+    e.signiert("/api/website/interesse", bot).await.ok();
+    assert_eq!(e.sent().await.len(), 0);
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 0);
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM tag_anmeldungen").await, 0);
+
+    assert_eq!(
+        e.vormerken("a@example.test", "kartenverkauf").await.ok(),
+        json!({"ergebnis": "danke"})
+    );
+    let m = e.sent().await;
+    assert_eq!(m.len(), 1);
+    assert_eq!(m[0].to, "a@example.test");
+    assert_eq!(m[0].subject, "Bitte bestätigen: Kartenverkauf");
+    assert!(
+        m[0].body.starts_with(
+            "Bitte bestätigen Sie Ihren Eintrag „Kartenverkauf“. Wenn Sie das nicht waren, müssen Sie nichts tun."
+        ),
+        "{}",
+        m[0].body
+    );
+    let t = token(&m[0].body, "bestaetigen");
+    assert_eq!(token(&m[0].body, "abmelden"), t);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE einwilligung_version = 'v-7' AND einwilligung_text = 'PLATZHALTER_EINWILLIGUNG' AND quelle = 'shop-seite' AND signup_ip = '198.51.100.7' AND confirmed_at IS NULL")
+            .await,
+        1
+    );
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM contacts").await,
+        0,
+        "erst beim Bestätigen"
+    );
+
+    // Mindestabstand: keine zweite Mail; danach erneuert sich Token und Wortlaut.
+    e.vormerken("A@example.test", "kartenverkauf").await.ok();
+    assert_eq!(e.sent().await.len(), 1);
+    e.weiter(Duration::minutes(16));
+    let mut f = form("a@example.test", "kartenverkauf");
+    f["einwilligung_version"] = json!("v-8");
+    e.signiert("/api/website/interesse", f).await.ok();
+    let m = e.sent().await;
+    assert_eq!(m.len(), 2);
+    let neu = token(&m[1].body, "bestaetigen");
+    assert_ne!(neu, t);
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM tag_anmeldungen").await, 1);
+    let alt = e
+        .get(None, &format!("/api/interesse/bestaetigen?token={t}"))
+        .await;
+    assert_eq!(alt.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Kartenverkauf").await;
+    let kontakt = |email: &'static str| {
+        let st = e.st.clone();
+        async move { st.contact_by_email(email).await.unwrap() }
+    };
+    // subscribed, pending, unsubscribed, cleaned anlegen
+    for x in ["sub", "weg", "kaputt"] {
+        let t = e.anmeldung(&format!("{x}@example.test")).await;
+        e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
+    }
+    let weg = kontakt("weg@example.test").await;
+    e.st.unsubscribe(weg.unsubscribe_token.as_deref().unwrap(), e.t())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE contacts SET status = 'cleaned' WHERE email = 'kaputt@example.test'")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    e.anmeldung("wartet@example.test").await;
+
+    for x in ["sub", "weg", "kaputt", "wartet", "neu"] {
+        let email = format!("{x}@example.test");
+        let vorher = e.st.contact_by_email(&email).await.ok();
+        e.weiter(Duration::minutes(16));
+        e.vormerken(&email, "kartenverkauf").await.ok();
+        let t = token(&e.sent().await.last().unwrap().body, "bestaetigen");
+        // GET ändert nichts.
+        e.get(None, &format!("/api/interesse/bestaetigen?token={t}"))
+            .await
+            .ok();
+        assert_eq!(
+            e.zahl("SELECT COUNT(*) FROM contact_tags WHERE herkunft = 'x'")
+                .await,
+            0
+        );
+        for _ in 0..2 {
+            assert_eq!(
+                e.post(None, "/api/interesse/bestaetigen", json!({"token": t}))
+                    .await
+                    .ok()["ergebnis"],
+                "bestaetigt",
+                "{x}"
+            );
+        }
+        let nachher = e.st.contact_by_email(&email).await.unwrap();
+        match vorher {
+            Some(v) => assert_eq!(v, nachher, "{x}: Kontakt unverändert"),
+            None => {
+                assert_eq!(nachher.status, "ohne");
+                assert_eq!(nachher.source, "shop-seite");
+                assert_eq!(nachher.signup_ip.as_deref(), Some("198.51.100.7"));
+                assert!(nachher.signup_at.is_some() && nachher.confirmed_at.is_none());
+            }
+        }
+    }
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 5);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM contact_tags WHERE herkunft = 'formular'")
+            .await,
+        5
+    );
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM abos WHERE status = 'ohne'")
+            .await,
+        1
+    );
+    // Wer den Tag schon nachweislich hat, bekommt keine Mail.
+    let n = e.sent().await.len();
+    e.weiter(Duration::minutes(16));
+    e.vormerken("neu@example.test", "kartenverkauf").await.ok();
+    assert_eq!(e.sent().await.len(), n);
+
+    // Abgelaufen: 410, und die offene Zeile verschwindet 30 Tage danach.
+    e.vormerken("spaet@example.test", "kartenverkauf")
+        .await
+        .ok();
+    let t = token(&e.sent().await.last().unwrap().body, "bestaetigen");
+    e.weiter(Duration::days(8));
+    let r = e
+        .post(None, "/api/interesse/bestaetigen", json!({"token": t}))
+        .await;
+    assert_eq!(r.status, StatusCode::GONE, "{}", r.body);
+    assert!(e.st.contact_by_email("spaet@example.test").await.is_err());
+    e.weiter(Duration::days(30));
+    e.vormerken("andere@example.test", "kartenverkauf")
+        .await
+        .ok();
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE email = 'spaet@example.test'")
+            .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Kartenverkauf").await;
+    let t = e.anmeldung("sub@example.test").await;
+    let c = e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
+    let url = format!("/verwaltung/api/empfaenger/{}/tags", c.id);
+    e.post(Some(&w), &url, json!({"tag_id": tag, "aktiv": true}))
+        .await
+        .ok();
+    let d = e
+        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{}", c.id))
+        .await
+        .ok();
+    assert_eq!(d["tags"][0]["herkunft"], "verwaltung");
+    assert_eq!(d["tags"][0]["name"], "Kartenverkauf");
+    assert_eq!(d["vormerkungen"], json!([]));
+    // Von Hand gesetzt: kein Nachweis, also kommt die Mail, und das Bestätigen schafft ihn.
+    let token = e.eingetragen("sub@example.test", "kartenverkauf").await;
+    let d = e
+        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{}", c.id))
+        .await
+        .ok();
+    assert_eq!(d["tags"][0]["herkunft"], "formular");
+    let v = &d["vormerkungen"][0];
+    assert_eq!(v["tag_name"], "Kartenverkauf");
+    assert_eq!(v["einwilligung_version"], "v-7");
+    assert_eq!(v["einwilligung_text"], "PLATZHALTER_EINWILLIGUNG");
+    assert_eq!(v["quelle"], "shop-seite");
+    assert!(
+        v["signup_at"].is_string() && v["confirmed_at"].is_string() && v["widerrufen_at"].is_null()
+    );
+
+    // Newsletter abmelden entfernt keine Tags.
+    e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.t())
+        .await
+        .unwrap();
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
+    // Widerruf ändert den Newsletter-Status nicht.
+    let vorher = e.st.contact_by_email("sub@example.test").await.unwrap();
+    e.get(None, &format!("/api/interesse/abmelden?token={token}"))
+        .await
+        .ok();
+    for _ in 0..2 {
+        assert_eq!(
+            e.post(None, "/api/interesse/abmelden", json!({"token": token}))
+                .await
+                .ok()["ergebnis"],
+            "ausgetragen"
+        );
+    }
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE widerrufen_at IS NOT NULL")
+            .await,
+        1
+    );
+    assert_eq!(
+        e.st.contact_by_email("sub@example.test").await.unwrap(),
+        vorher
+    );
+    // Der alte Bestätigen-Link setzt den Tag nicht wieder.
+    let r = e
+        .post(None, "/api/interesse/bestaetigen", json!({"token": token}))
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
+    let r = e
+        .post(None, "/api/interesse/abmelden", json!({"token": "falsch"}))
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    // Austragen vor dem Bestätigen nimmt die offene Anfrage zurück.
+    e.weiter(Duration::minutes(16));
+    e.vormerken("offen@example.test", "kartenverkauf")
+        .await
+        .ok();
+    let t = self::token(&e.sent().await.last().unwrap().body, "abmelden");
+    e.post(None, "/api/interesse/abmelden", json!({"token": t}))
+        .await
+        .ok();
+    let r = e
+        .post(None, "/api/interesse/bestaetigen", json!({"token": t}))
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+}
+
+#[tokio::test]
+async fn status_ohne_im_bestand() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Kartenverkauf").await;
+    e.eingetragen("nur@example.test", "kartenverkauf").await;
+    let c = e.st.contact_by_email("nur@example.test").await.unwrap();
+    assert_eq!(c.status, "ohne");
+
+    // Versand: nur Angemeldete.
+    let v =
+        e.st.create_campaign("Betreff", "Text", None, e.t())
+            .await
+            .unwrap();
+    assert_eq!(e.st.count_empfaenger(v).await.unwrap(), 0);
+    // Abmeldelink: keine Mail.
+    let n = e.sent().await.len();
+    e.post(
+        None,
+        "/api/abmeldelink",
+        json!({"email": "nur@example.test"}),
+    )
+    .await
+    .ok();
+    assert_eq!(e.sent().await.len(), n);
+    // Adresse ändern: abgelehnt mit eigenem Satz.
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/empfaenger/{}/adresse", c.id),
+            json!({"email": "neu@example.test"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(
+        r.json()["fehler"],
+        "Diese Adresse ist nur vorgemerkt. Die Person kann sich mit der neuen Adresse selbst vormerken."
+    );
+    // „Abmelden“ durch Mitarbeiter: es gibt kein Abo.
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/empfaenger/{}/abmelden", c.id),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    // Empfänger hinzufügen: Bestätigungs-Mail, keine zweite Zeile.
+    e.weiter(Duration::minutes(16));
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/empfaenger",
+            json!({"email": "nur@example.test"}),
+        )
+        .await
+        .ok();
+    assert_eq!(r["bestaetigung_gesendet"], true);
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 1);
+    // Newsletter-Anmeldung: normaler Double-Opt-in, Tags bleiben.
+    e.weiter(Duration::minutes(16));
+    let t = e.anmeldung("nur@example.test").await;
+    let c = e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
+    assert_eq!(c.status, "subscribed");
+    assert!(c.unsubscribe_token.is_some());
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
+    assert_eq!(e.st.count_empfaenger(v).await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn import_behandelt_ohne_wie_noch_nicht_angemeldet() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Kartenverkauf").await;
+    e.eingetragen("an@example.test", "kartenverkauf").await;
+    e.eingetragen("ab@example.test", "kartenverkauf").await;
+    let datei = |art: &str, name: &str, email: &str| {
+        json!({"art": art, "name": name, "inhalt": format!(
+            "Email Address,OPTIN_TIME,OPTIN_IP,CONFIRM_TIME,CONFIRM_IP\n{email},2024-01-02 03:04:05,192.0.2.1,2024-01-02 03:10:00,192.0.2.2\n")})
+    };
+    let w = e.sitzung(w.id).await; // der Import verlangt eine frische Bestätigung
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/import",
+            json!({"dateien": [datei("angemeldet", "subscribed.csv", "an@example.test"),
+                               datei("abgemeldet", "unsubscribed.csv", "ab@example.test")],
+                   "ausfuehren": true}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        e.st.contact_by_email("an@example.test")
+            .await
+            .unwrap()
+            .status,
+        "subscribed"
+    );
+    assert_eq!(
+        e.st.contact_by_email("ab@example.test")
+            .await
+            .unwrap()
+            .status,
+        "unsubscribed"
+    );
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 2);
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 2);
+}
+
+#[tokio::test]
+async fn liste_filtert_nach_tag_und_status_und_export_hat_spalten() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let karten = e.tag(&w, "Kartenverkauf").await;
+    let b = e.tag(&w, "=Beta").await;
+    e.eingetragen("nur@example.test", "kartenverkauf").await;
+    let t = e.anmeldung("sub@example.test").await;
+    let sub = e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/empfaenger/{}/tags", sub.id),
+        json!({"tag_id": b, "aktiv": true}),
+    )
+    .await
+    .ok();
+
+    let l = e
+        .get(
+            Some(&w),
+            &format!("/verwaltung/api/empfaenger?tag={karten}"),
+        )
+        .await
+        .ok();
+    assert_eq!(l["gesamt"], 1);
+    assert_eq!(l["empfaenger"][0]["email"], "nur@example.test");
+    assert_eq!(l["empfaenger"][0]["status"], "ohne");
+    assert_eq!(
+        l["empfaenger"][0]["tags"],
+        json!([{"id": karten, "name": "Kartenverkauf"}])
+    );
+    let l = e
+        .get(Some(&w), "/verwaltung/api/empfaenger?status=ohne")
+        .await
+        .ok();
+    assert_eq!(l["gesamt"], 1);
+    let l = e.get(Some(&w), "/verwaltung/api/tags").await.ok();
+    assert!(
+        l.as_array().unwrap().iter().all(|t| t["anzahl"] == 1),
+        "{l}"
+    );
+
+    let w = e.sitzung(w.id).await; // der Export verlangt eine frische Bestätigung
+    let csv = e.get(Some(&w), "/verwaltung/api/empfaenger.csv").await;
+    assert_eq!(csv.status, StatusCode::OK, "{}", csv.body);
+    let mut z = csv.body.lines();
+    assert_eq!(
+        z.next().unwrap(),
+        "email;status;unzustellbar;herkunft;angemeldet_am;bestaetigt_am;abgemeldet_am;tags"
+    );
+    assert!(
+        z.next().unwrap().ends_with(";Kartenverkauf"),
+        "{}",
+        csv.body
+    );
+    assert!(
+        z.next().unwrap().ends_with(";'=Beta"),
+        "Formelschutz: {}",
+        csv.body
+    );
+    let csv = e
+        .get(
+            Some(&w),
+            &format!("/verwaltung/api/empfaenger.csv?tag={karten}&status=ohne"),
+        )
+        .await;
+    assert_eq!(
+        csv.body.lines().next().unwrap(),
+        "email;status;unzustellbar;herkunft;angemeldet_am;bestaetigt_am;abgemeldet_am;tags;tag_seit"
+    );
+    assert_eq!(csv.body.lines().count(), 2);
+    assert!(
+        csv.body
+            .lines()
+            .nth(1)
+            .unwrap()
+            .contains(";Kartenverkauf;2026-12-17 "),
+        "{}",
+        csv.body
+    );
+}
+
+#[tokio::test]
+async fn rechte_und_kundentrennung_mit_gegenprobe() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Kartenverkauf").await;
+    e.eingetragen("nur@example.test", "kartenverkauf").await;
+    let c = e.st.contact_by_email("nur@example.test").await.unwrap();
+    let setzen = format!("/verwaltung/api/empfaenger/{}/tags", c.id);
+    let an = json!({"tag_id": tag, "aktiv": true});
+
+    let leser = e.mit_rechten("Leser", &["kontakte.lesen"]).await;
+    e.get(Some(&leser), "/verwaltung/api/tags").await.ok();
+    for (url, v) in [
+        ("/verwaltung/api/tags".to_string(), json!({"name": "X"})),
+        (format!("/verwaltung/api/tags/{tag}"), json!({"name": "X"})),
+        (format!("/verwaltung/api/tags/{tag}/loeschen"), json!({})),
+        (setzen.clone(), an.clone()),
+    ] {
+        let r = e.post(Some(&leser), &url, v).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{url}: {}", r.body);
+    }
+    let fremd = e.mit_rechten("Ohne", &["versand.lesen"]).await;
+    assert_eq!(
+        e.get(Some(&fremd), "/verwaltung/api/tags").await.status,
+        StatusCode::FORBIDDEN
+    );
+    let pflege = e
+        .mit_rechten("Pflege", &["kontakte.lesen", "kontakte.aendern"])
+        .await;
+    e.post(Some(&pflege), &setzen, an.clone()).await.ok();
+
+    // Anderer Kunde: sieht den Tag nicht und kann ihn weder ändern noch setzen.
+    let zwei = newsletter::mandanten::anlegen(&e.st, "Zweitpraxis", None, e.t())
+        .await
+        .unwrap();
+    let st2 = e.st.fuer(zwei);
+    benutzer::gruppe_anlegen(
+        &st2,
+        "Zwei",
+        "",
+        &["kontakte.lesen", "kontakte.aendern", "newsletter.verwalten"],
+        None,
+        e.t(),
+    )
+    .await
+    .unwrap();
+    let (id2, _) = benutzer::anlegen(
+        &st2,
+        "zwei@example.test",
+        "Zwei",
+        &["Zwei"],
+        None,
+        benutzer::link_ttl(),
+        e.t(),
+    )
+    .await
+    .unwrap();
+    let w2 = e.sitzung(id2).await;
+    assert_eq!(
+        e.get(Some(&w2), "/verwaltung/api/tags").await.ok(),
+        json!([])
+    );
+    for (url, v) in [
+        (format!("/verwaltung/api/tags/{tag}"), json!({"name": "X"})),
+        (format!("/verwaltung/api/tags/{tag}/loeschen"), json!({})),
+        (setzen.clone(), an.clone()),
+    ] {
+        let r = e.post(Some(&w2), &url, v).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{url}: {}", r.body);
+    }
+    let l = e
+        .get(Some(&w2), &format!("/verwaltung/api/empfaenger?tag={tag}"))
+        .await
+        .ok();
+    assert_eq!(l["gesamt"], 0);
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM tags").await, 1);
+    assert!(MANDANT != zwei);
+}
+
+#[tokio::test]
+async fn mcp_werkzeuge_mit_rechten() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let t = e.anmeldung("sub@example.test").await;
+    e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
+
+    let (err, d, text) = e
+        .mcp(None, "tag_speichern", json!({"name": "Kartenverkauf"}))
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["kennung"], "kartenverkauf");
+    assert!(text.contains("kartenverkauf"), "{text}");
+    let (err, _, text) = e
+        .mcp(
+            None,
+            "tag_speichern",
+            json!({"tag": "kartenverkauf", "name": "Karten", "mail_betreff": "Hallo {{tag}}"}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    let (err, _, text) = e
+        .mcp(
+            None,
+            "tag_setzen",
+            json!({"email": "sub@example.test", "tag": "Karten", "aktiv": true}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM contact_tags WHERE herkunft = 'assistent'")
+            .await,
+        1
+    );
+    let (err, _, _) = e
+        .mcp(
+            None,
+            "tag_setzen",
+            json!({"email": "fremd@example.test", "tag": "kartenverkauf", "aktiv": true}),
+        )
+        .await;
+    assert!(err, "legt nie Adressen an");
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 1);
+    let (_, d, _) = e.mcp(None, "tags", json!({})).await;
+    assert_eq!(
+        d["tags"][0],
+        json!({"name": "Karten", "kennung": "kartenverkauf", "anzahl": 1})
+    );
+    let (_, d, _) = e
+        .mcp(None, "interessenten", json!({"tag": "kartenverkauf"}))
+        .await;
+    assert_eq!(d["anzahl"], 1);
+    let (_, d, _) = e
+        .mcp(
+            None,
+            "interessenten",
+            json!({"tag": "kartenverkauf", "format": "liste"}),
+        )
+        .await;
+    assert_eq!(d["interessenten"][0]["email"], "sub@example.test");
+    let (_, d, _) = e
+        .mcp(
+            None,
+            "interessenten",
+            json!({"tag": "kartenverkauf", "format": "csv"}),
+        )
+        .await;
+    assert!(
+        d["csv"]
+            .as_str()
+            .unwrap()
+            .contains("sub@example.test;subscribed;"),
+        "{d}"
+    );
+
+    // Rechte: lesen allein reicht weder zum Ändern noch zum Export.
+    let leser = e
+        .mit_rechten("Assi", &["assistent.lesen", "kontakte.lesen"])
+        .await;
+    let (err, _, text) = e.mcp(Some(leser.id), "tags", json!({})).await;
+    assert!(!err, "{text}");
+    for (werkzeug, args) in [
+        ("tag_speichern", json!({"name": "X"})),
+        (
+            "tag_setzen",
+            json!({"email": "sub@example.test", "tag": "kartenverkauf", "aktiv": false}),
+        ),
+        (
+            "tag_loeschen",
+            json!({"tag": "kartenverkauf", "bestaetigt": true}),
+        ),
+        (
+            "interessenten",
+            json!({"tag": "kartenverkauf", "format": "csv"}),
+        ),
+    ] {
+        let (err, _, text) = e.mcp(Some(leser.id), werkzeug, args).await;
+        assert!(err, "{werkzeug}: {text}");
+    }
+    let ohne_kontakte = e.mit_rechten("Nur", &["assistent.lesen"]).await;
+    let (err, _, _) = e.mcp(Some(ohne_kontakte.id), "tags", json!({})).await;
+    assert!(err);
+    let (err, _, text) = e.mcp(Some(w.id), "tags", json!({})).await;
+    assert!(!err, "{text}");
+
+    let (err, d, text) = e
+        .mcp(None, "tag_loeschen", json!({"tag": "kartenverkauf"}))
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["anzahl"], 1);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tags").await,
+        1,
+        "nur Rückfrage"
+    );
+    let (err, _, text) = e
+        .mcp(
+            None,
+            "tag_loeschen",
+            json!({"tag": "kartenverkauf", "bestaetigt": true}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM tags").await, 0);
+}
+
+#[tokio::test]
+async fn seiten_der_mail_links_gibt_es_je_kunde() {
+    let e = env().await;
+    for uri in ["/vormerkung/bestaetigen", "/vormerkung/abmelden"] {
+        let r = e.get(None, uri).await;
+        assert_eq!(r.status, StatusCode::OK, "{uri}");
+    }
+    let r = e.get(None, "/k/gibt-es-nicht/vormerkung/abmelden").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}

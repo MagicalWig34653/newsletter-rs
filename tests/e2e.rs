@@ -3570,12 +3570,21 @@ async fn php_anmelden(
     remote_addr: &str,
     token: &str,
 ) -> Value {
+    php_treiber(
+        "e2e_anmelden.php",
+        &[base, schluessel_datei, email, remote_addr, token],
+    )
+    .await
+}
+
+/// Startet einen der Treiber in `sdk/php/tests/` und liest seine JSON-Ausgabe.
+async fn php_treiber(skript: &str, args: &[&str]) -> Value {
     let out = tokio::process::Command::new("php")
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/sdk/php/tests/e2e_anmelden.php"
+        .arg(format!(
+            "{}/sdk/php/tests/{skript}",
+            env!("CARGO_MANIFEST_DIR")
         ))
-        .args([base, schluessel_datei, email, remote_addr, token])
+        .args(args)
         .output()
         .await
         .expect("php starten");
@@ -3657,6 +3666,173 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
     assert_eq!(r["ausnahme"], "AbgelehntException", "{r}");
     assert_eq!(gesehen.lock().unwrap().len(), vorher);
     assert!(app.store.contact_by_email(&e3).await.is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Karte 1214D1B3: Die Website merkt Personen über die PHP-Bibliothek für ein Angebot vor. Erst der Klick in der
+/// Mail setzt den Tag; zum Newsletter meldet er nicht an. Dazu alle fünf Werkzeuge des Assistenten.
+#[tokio::test]
+async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
+    let (turnstile, _) = turnstile_attrappe().await;
+    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = "e2e-website-schluessel-0123456789abcdef";
+    let datei = dir.join("website-key");
+    std::fs::write(&datei, format!("{key}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&datei, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let datei = datei.to_str().unwrap();
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", key),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+        ],
+    )
+    .await;
+    let mut mcp = app.mcp(&[]);
+    let (err, text, d) = mcp.werkzeug("tag_speichern", json!({"name": "Kurs"}));
+    assert!(!err, "{text}");
+    let kennung = d["kennung"].as_str().unwrap().to_string();
+    let vormerken = |email: &str, ip: &str| {
+        let args = [&app.base, datei, &kennung, email, ip, "gut"].map(str::to_string);
+        async move {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            php_treiber("e2e_vormerken.php", &args).await
+        }
+    };
+    let anzahl = |mcp: &mut Mcp| {
+        let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Kurs"}));
+        assert!(!err, "{text}");
+        d["anzahl"].as_u64().unwrap()
+    };
+
+    // Vormerken: eine Mail, noch kein Tag, kein Newsletter.
+    let neu = unique("vormerkung");
+    let r = vormerken(&neu, "198.51.100.80").await;
+    assert_eq!(r["ok"], true, "{r}");
+    let mid = app.mail_id(&neu, "Bitte bestätigen: Kurs").await;
+    let mail = app.mail_text(&mid).await;
+    assert!(app.store.contact_by_email(&neu).await.is_err());
+    assert_eq!(anzahl(&mut mcp), 0);
+
+    // Von Hand gesetzt, danach selbst vorgemerkt: Die Mail kommt trotzdem, der Nachweis entsteht.
+    let hand = unique("vonhand");
+    app.kontakt(&hand, "subscribed").await;
+    let (err, text, _) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"email": hand, "tag": "Kurs", "aktiv": true}),
+    );
+    assert!(!err, "{text}");
+    let r = vormerken(&hand, "198.51.100.81").await;
+    assert_eq!(r["ok"], true, "{r}");
+    let hand_mid = app.mail_id(&hand, "Bitte bestätigen: Kurs").await;
+    let hand_mail = app.mail_text(&hand_mid).await;
+
+    // Bestätigen wie auf der Seite hinter dem Link.
+    for text in [&mail, &hand_mail] {
+        let l = link(text, "/vormerkung/bestaetigen");
+        assert!(l.starts_with(&app.base), "{l}");
+        assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
+        let r = app
+            .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+            .await;
+        assert_eq!(r.status(), 200);
+        assert_eq!(
+            r.json::<Value>().await.unwrap(),
+            json!({"ergebnis": "bestaetigt"})
+        );
+    }
+    assert_eq!(app.contact(&neu).await.status, "ohne");
+    assert_eq!(app.contact(&hand).await.status, "subscribed");
+    assert_eq!(anzahl(&mut mcp), 2);
+
+    // Filtern, Nachweis und Export in der Verwaltung.
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let (s, t) = app.v_get(&w, "tags").await;
+    assert_eq!(s, 200, "{t}");
+    let t = t[0].clone();
+    assert_eq!(
+        (t["name"].as_str(), t["anzahl"].as_u64()),
+        (Some("Kurs"), Some(2))
+    );
+    let tag_id = t["id"].as_u64().unwrap();
+    let (s, l) = app.v_get(&w, &format!("empfaenger?tag={tag_id}")).await;
+    assert_eq!(s, 200, "{l}");
+    for e in [&neu, &hand] {
+        assert!(l.to_string().contains(e.as_str()), "{l}");
+    }
+    let id = app.contact(&hand).await.id;
+    let (s, p) = app.v_get(&w, &format!("empfaenger/{id}")).await;
+    assert_eq!(s, 200, "{p}");
+    let v = &p["vormerkungen"][0];
+    assert!(v["confirmed_at"].is_string(), "{p}");
+    assert_eq!(v["einwilligung_version"], "PLATZHALTER_VERSION", "{p}");
+    assert_eq!(v["einwilligung_text"], "PLATZHALTER_EINWILLIGUNG", "{p}");
+    let csv = app
+        .http
+        .get(format!(
+            "{}/verwaltung/api/empfaenger.csv?tag={tag_id}",
+            app.base
+        ))
+        .header("cookie", format!("nl_verwaltung={}", w.token))
+        .header("x-mail-bestaetigt", "ja")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(csv.status(), 200);
+    let csv = csv.text().await.unwrap();
+    assert!(csv.contains(&neu) && csv.contains("tag_seit"), "{csv}");
+
+    // Dasselbe über den Assistenten.
+    let (err, text, _) = mcp.werkzeug("tags", json!({}));
+    assert!(!err && text.contains("Kurs"), "{text}");
+    for format in ["liste", "csv"] {
+        let (err, text, _) =
+            mcp.werkzeug("interessenten", json!({"tag": "Kurs", "format": format}));
+        assert!(!err && text.contains(&neu), "{format}: {text}");
+    }
+
+    // Ein Newsletter an alle erreicht die nur vorgemerkte Adresse nicht.
+    let betreff = format!("Neuigkeiten {}", unique("interesse"));
+    let nl = app.newsletter(&betreff);
+    assert_eq!(app.freigeben(&nl).await, "1");
+    app.warte_auf_bericht(&nl, |b| b["status"] == "done").await;
+    app.mail_id(&hand, &betreff).await;
+    let an_neu = app.mails_an(&neu).await;
+    assert_eq!(an_neu.len(), 1, "nur die Vormerk-Mail: {an_neu:?}");
+
+    // Austragen über den Link derselben Mail.
+    let l = link(&mail, "/vormerkung/abmelden");
+    assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
+    let r = app
+        .post_json("/api/interesse/abmelden", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(
+        r.json::<Value>().await.unwrap(),
+        json!({"ergebnis": "ausgetragen"})
+    );
+    assert_eq!(anzahl(&mut mcp), 1);
+
+    // Löschen erst nach Rückfrage.
+    let (err, text, _) = mcp.werkzeug("tag_loeschen", json!({"tag": "Kurs"}));
+    assert!(!err && text.contains("1 Person"), "{text}");
+    assert_eq!(anzahl(&mut mcp), 1);
+    let (err, text, _) = mcp.werkzeug("tag_loeschen", json!({"tag": "Kurs", "bestaetigt": true}));
+    assert!(!err, "{text}");
+    let (err, text, d) = mcp.werkzeug("tags", json!({}));
+    assert!(!err, "{text}");
+    assert_eq!(d["tags"], json!([]));
+
+    // Unbekannter Tag: eine Ausnahme für die Website, nichts gespeichert.
+    let fremd = unique("ohnetag");
+    let r = vormerken(&fremd, "198.51.100.82").await;
+    assert_eq!(r["ausnahme"], "AbgelehntException", "{r}");
+    assert!(app.store.contact_by_email(&fremd).await.is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

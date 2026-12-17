@@ -1241,3 +1241,53 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
 - **Grund:** Er findet Newsletter über Name oder Kennung.
 - **Entscheidung:** „Verwaltung“ bekommt beide Rechte, „Adresspflege“ `newsletter.bearbeiten` (Konzept Abschnitt 5),
   auch bei neu angelegten Kunden.
+
+## 2026-12-17 – Tags und Vormerk-Formular (Karte 1214D1B3, Konzept `docs/konzept-interessentenliste.md`)
+
+Entscheidung (Autor des Konzepts, Prüfung durch einen dritten Agenten steht aus): Vormerken setzt nur einen Tag,
+nie ein Newsletter-Abo. Neue Adressen bekommen den Status `ohne` und entstehen erst beim Bestätigen; offene Anfragen
+und Einwilligungsnachweis stehen in `tag_anmeldungen`. Tags gelten je Kunde, Website und MCP nennen die
+unveränderliche Kennung. Keine neuen Rechte. Versand an einen Tag: siehe nächster Eintrag.
+Grund: eigene Einwilligung je Zweck; bestehende Anmeldungen bleiben unberührt; Rückweg aufs vorige Abbild bleibt möglich.
+
+## 2026-12-17 – Vorgemerkte bekommen eine eigene Mail, nicht den Haupt-Newsletter (Lino 21:10, Karte 1214D1B3)
+
+Entscheidung (Lino): Wenn der Shop eröffnet, geht eine zweite, eigene Mail an die Interessenten. Umsetzung als
+Versand an einen Tag (Konzept Abschnitt 11); gebaut bis 18.12. 09:00 nur, wenn Zeit bleibt, sonst Folgekarte.
+Grund: Die meisten Interessenten bekommen den Haupt-Newsletter ohnehin; wer nur vorgemerkt ist, hat nur dafür
+eingewilligt.
+
+## 2026-12-17 – Vormerken nur über das PHP-SDK, Texte vom Aufrufer (Lino 21:12, Karte 1214D1B3)
+
+Entscheidung (Lino): Keine eigene Formularseite im Newslettersystem, nur Schnittstelle und SDK-Methode. Die
+Formulierungen kommen später von der Website; Version (Pflicht) und Wortlaut (optional) werden protokolliert. Die
+Bestätigungs-Mail hat nur neutrale, je Tag anpassbare Platzhalter. Gilt vor den früheren Einträgen dieses Tages.
+Die Ziele der Mail-Links (bestätigen, austragen) bleiben im Newslettersystem.
+
+## 2026-12-17 – Nachbesserung zur Abnahme des Konzepts (Karte 1214D1B3)
+
+- Ein von Hand gesetzter Tag verhindert die Bestätigungs-Mail nicht; erst der eigene Klick schafft den Nachweis.
+- MCP kann Tags auch anlegen, umbenennen und löschen (`tag_speichern`, `tag_loeschen`). Grund: Assistent und
+  Verwaltung können dasselbe. Ersetzt „nur lesen und setzen“.
+- Eigene Seite „Tags“ statt Fenster in „Empfänger“. Grund: sichtbarer Einstieg, Platz für Mail-Text und Zustände.
+
+## 2026-12-17 – Konzept-Mockups an die echte App angeglichen (Karte 1214D1B3, Abnahme f-4d757765)
+
+- **Entscheidung:** Die Skizzen bilden Leiste (Symbole, Kunden-Logo, Entwürfe, Person und Abmelden) und die
+  Empfänger-Tabelle (Spalte Herkunft, „Eingetragen am“) nach `Shell.svelte`, `navigation.ts` und `Empfaenger.svelte`
+  nach. „Tags“ steht in der Gruppe Newsletter unter „Empfänger“ mit dem Symbol „Tag“, nur eine neue Spalte „Tags“.
+- **Entscheidung:** Das Status-Etikett heißt kleingeschrieben „kein newsletter“ wie „angemeldet“; der ungültige
+  Austragen-Link hat einen eigenen Satz. Grund: Konsistenz mit `Status.svelte`, der Satz „auf der Website noch einmal
+  eintragen“ passt dort nicht.
+
+## 2026-12-17 – Umsetzung Interessentenliste, Server (Karte 1214D1B3)
+
+Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
+
+- `/api/website/anmelden` lehnt eine Anfrage mit `tag` ab (400). Grund: Eine verwechselte Adresse soll niemanden
+  zum Newsletter anmelden, der sich nur vormerken wollte.
+- „Abmelden“ durch die Verwaltung gibt es bei „kein newsletter“ nicht (409). Grund: Es ist nichts abzumelden, und
+  „abgemeldet“ wäre ein falscher Nachweis.
+- Die Werkzeuge des Assistenten brauchen sein Recht **und** das Recht der Verwaltung (Schnittmenge). Grund: Über den
+  Chat geht nie mehr als in der Oberfläche.
+- Austragen vor dem Bestätigen verwirft die offene Anfrage. Grund: Der zweite Link derselben Mail muss immer wirken.

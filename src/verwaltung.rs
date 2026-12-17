@@ -137,6 +137,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(empfaenger_liste).post(empfaenger_anlegen),
         )
         .route("/verwaltung/api/empfaenger.csv", get(empfaenger_csv))
+        .route("/verwaltung/api/tags", get(tags::liste).post(tags::anlegen))
+        .route("/verwaltung/api/tags/{id}", post(tags::aendern))
+        .route("/verwaltung/api/tags/{id}/loeschen", post(tags::loeschen))
+        .route("/verwaltung/api/empfaenger/{id}/tags", post(tags::setzen))
         .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
         .route(
             "/verwaltung/api/empfaenger/{id}/abmelden",
@@ -497,6 +501,8 @@ macro_rules! koerper {
         }
     };
 }
+
+mod tags;
 
 /// Fehler der Datenbankschicht als Antwort.
 fn store_fehler(was: &str, e: StoreError) -> Response {
@@ -1598,15 +1604,17 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct Filter {
-    suche: String,
-    status: String,
-    seite: u32,
+pub(crate) struct Filter {
+    pub(crate) suche: String,
+    pub(crate) status: String,
+    /// Nur Personen mit diesem Tag.
+    pub(crate) tag: Option<u64>,
+    pub(crate) seite: u32,
     /// Nur für den Download-Link, der keinen Kopf `X-Mandant` mitschicken kann.
-    kunde: Option<u64>,
+    pub(crate) kunde: Option<u64>,
 }
 
-fn filter_sql(
+pub(crate) fn filter_sql(
     f: &Filter,
     mandant: u64,
     umfang: &Umfang,
@@ -1619,7 +1627,14 @@ fn filter_sql(
         "abgemeldet" => wo.push("c.status = 'unsubscribed'".into()),
         "bereinigt" => wo.push("c.status = 'cleaned'".into()),
         "unzustellbar" => wo.push(UNZUSTELLBAR.into()),
+        "ohne" => wo.push("c.status = 'ohne'".into()),
         _ => return Err(fehler(StatusCode::BAD_REQUEST, "Unbekannter Status.")),
+    }
+    if let Some(tag) = f.tag {
+        wo.push(format!(
+            "EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id \
+             WHERE ct.contact_id = c.id AND t.id = {tag} AND t.mandant_id = {mandant})"
+        ));
     }
     let suche = f.suche.trim().to_ascii_lowercase();
     let muster = if suche.is_empty() {
@@ -1682,9 +1697,23 @@ async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -
         Ok(n) => n,
         Err(e) => return failure("Empfänger zählen", e),
     };
+    let ids: Vec<u64> = rows.iter().map(|r| r.get(0)).collect();
+    let tags = match a.o.store.fuer(s.mandant).tags_von(&ids).await {
+        Ok(t) => t,
+        Err(e) => return store_fehler("Tags lesen", e),
+    };
     let liste: Vec<Value> = rows
         .iter()
-        .map(|r| empf_json(r, r.get::<i64, _>(7) != 0))
+        .map(|r| {
+            let mut v = empf_json(r, r.get::<i64, _>(7) != 0);
+            v["tags"] = tags
+                .get(&r.get::<u64, _>(0))
+                .into_iter()
+                .flatten()
+                .map(|t| json!({"id": t["id"], "name": t["name"]}))
+                .collect();
+            v
+        })
         .collect();
     ok(json!({"empfaenger": liste, "gesamt": gesamt, "seite": seite, "pro_seite": SEITE}))
 }
@@ -1703,36 +1732,33 @@ fn csv_feld(s: &str) -> String {
     }
 }
 
-async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>) -> Response {
-    if let Some(m) = f.kunde {
-        h.insert("x-mandant", HeaderValue::from(m));
-    }
-    let s = tor!(a, h, false, Some("kontakte.export"));
-    if let Err(r) = bestaetigt(&a, &s, BESTAETIGUNG_EXPORT) {
-        return r;
-    }
-    let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.export")) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
+/// Die Empfängerliste als CSV (Verwaltung und Assistent); `wo` und `muster` kommen aus [`filter_sql`].
+pub(crate) async fn csv_text(
+    st: &Store,
+    wo: &str,
+    muster: Option<String>,
+    tag: Option<u64>,
+) -> Result<(String, usize), StoreError> {
     let q =
         format!("SELECT {EMPF_SPALTEN}, ({UNZUSTELLBAR}) FROM contacts c WHERE {wo} ORDER BY c.id");
     let mut sel = sqlx::query(sqlx::AssertSqlSafe(q));
     if let Some(m) = muster {
         sel = sel.bind(m);
     }
-    let rows = match sel.fetch_all(a.o.store.pool()).await {
-        Ok(r) => r,
-        Err(e) => return failure("Export", e),
-    };
+    let rows = sel.fetch_all(st.pool()).await?;
+    let ids: Vec<u64> = rows.iter().map(|r| r.get(0)).collect();
+    let tags = st.tags_von(&ids).await?;
     let zeit = |t: Option<NaiveDateTime>| {
         t.map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string())
             .unwrap_or_default()
     };
     let mut out = String::from(
-        "email;status;unzustellbar;herkunft;angemeldet_am;bestaetigt_am;abgemeldet_am\n",
+        "email;status;unzustellbar;herkunft;angemeldet_am;bestaetigt_am;abgemeldet_am;tags",
     );
+    out.push_str(if tag.is_some() { ";tag_seit\n" } else { "\n" });
     for r in &rows {
+        let eigene = tags.get(&r.get::<u64, _>(0)).map_or(&[][..], Vec::as_slice);
+        let namen: Vec<&str> = eigene.iter().filter_map(|t| t["name"].as_str()).collect();
         out.push_str(
             &[
                 csv_feld(&r.get::<String, _>(1)),
@@ -1746,17 +1772,45 @@ async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>)
                 zeit(r.get(4)),
                 zeit(r.get(5)),
                 zeit(r.get(6)),
+                csv_feld(&namen.join(", ")),
             ]
             .join(";"),
         );
+        if let Some(tag) = tag {
+            let seit = eigene
+                .iter()
+                .find(|t| t["id"] == tag)
+                .and_then(|t| serde_json::from_value::<NaiveDateTime>(t["seit"].clone()).ok());
+            out.push(';');
+            out.push_str(&zeit(seit));
+        }
         out.push('\n');
     }
+    Ok((out, rows.len()))
+}
+
+async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>) -> Response {
+    if let Some(m) = f.kunde {
+        h.insert("x-mandant", HeaderValue::from(m));
+    }
+    let s = tor!(a, h, false, Some("kontakte.export"));
+    if let Err(r) = bestaetigt(&a, &s, BESTAETIGUNG_EXPORT) {
+        return r;
+    }
+    let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.export")) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (out, zeilen) = match csv_text(&a.o.store.fuer(s.mandant), &wo, muster, f.tag).await {
+        Ok(v) => v,
+        Err(e) => return store_fehler("Export", e),
+    };
     log(
         &a,
         &s,
         "kontakt.export",
         ("contact", None),
-        &format!("{} Zeilen", rows.len()),
+        &format!("{zeilen} Zeilen"),
     )
     .await;
     let mut r = out.into_response();
@@ -1869,7 +1923,7 @@ async fn empfaenger_daten(
         verlauf.push((at, json!({"art": "sendung", "status": status, "text": text, "versand": s.get::<u64, _>(5)})));
     }
     let aenderungen = sqlx::query(
-        "SELECT a.at, a.action, u.name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id \
+        "SELECT a.at, a.action, u.name, a.details FROM audit_log a LEFT JOIN users u ON u.id = a.user_id \
          WHERE a.object_type = 'contact' AND a.object_id = ? ORDER BY a.id",
     )
     .bind(id)
@@ -1884,6 +1938,8 @@ async fn empfaenger_daten(
             "kontakt.abmelden" => "abgemeldet",
             "kontakt.aendern" => "neue Adresse eingetragen, Bestätigungs-Mail verschickt",
             "kontakt.aendern_verwerfen" => "neue Adresse verworfen",
+            "kontakt.tag_setzen" => "ein Tag gesetzt",
+            "kontakt.tag_entfernen" => "ein Tag entfernt",
             _ => "geändert",
         };
         verlauf.push((
@@ -1910,6 +1966,8 @@ async fn empfaenger_daten(
         );
         verlauf.push((z.get(0), json!({"art": art, "text": text, "ip": ip})));
     }
+    let tags = st.tags_von(&[id]).await?.remove(&id).unwrap_or_default();
+    let vormerkungen = st.vormerkungen(id, &r.get::<String, _>(0)).await?;
     verlauf.sort_by_key(|(t, _)| *t);
     let verlauf: Vec<Value> = verlauf
         .into_iter()
@@ -1936,6 +1994,8 @@ async fn empfaenger_daten(
             "neue_adresse": neue_adresse,
         },
         "verlauf": verlauf,
+        "tags": tags,
+        "vormerkungen": vormerkungen,
     }))
 }
 
@@ -2061,6 +2121,9 @@ fn bestaetigung_frage(ms: &crate::mailserver::Mailserver, an: &str, fall: &BestF
             crate::store::STATUS_CLEANED => "Mails an diese Adresse sind früher nicht angekommen, sie wurde \
                  bereinigt. Die Bestätigungs-Mail versucht es noch einmal. Newsletter gehen erst nach der \
                  Bestätigung an sie."
+                .to_string(),
+            crate::store::STATUS_OHNE => "Diese Adresse ist bisher nur vorgemerkt. Newsletter gehen erst nach \
+                 der Bestätigung an sie."
                 .to_string(),
             _ => "Die Adresse steht schon in der Liste, ist aber noch nicht bestätigt. Newsletter gehen erst nach \
                  der Bestätigung an sie."
@@ -2217,7 +2280,7 @@ async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
         "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
          status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
          request_email = NULL, request_ip = NULL, request_source = NULL, request_consent_version = NULL \
-         WHERE id = ? AND mandant_id = ? AND status <> 'cleaned'",
+         WHERE id = ? AND mandant_id = ? AND status NOT IN ('cleaned', 'ohne')",
     )
     .bind(millis(now))
     .bind(id)
@@ -2236,16 +2299,20 @@ async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
         }
         Ok(_) => {
             // nl-frei: oben durch `kontakt_gate` geprüft
-            let da = sqlx::query_scalar::<_, i64>(
-                "SELECT COUNT(*) FROM contacts WHERE id = ? AND mandant_id = ?",
+            let da = sqlx::query_scalar::<_, String>(
+                "SELECT status FROM contacts WHERE id = ? AND mandant_id = ?",
             )
             .bind(id)
             .bind(s.mandant)
-            .fetch_one(a.o.store.pool())
+            .fetch_optional(a.o.store.pool())
             .await;
             return match da {
-                Ok(0) => store_fehler("Empfänger abmelden", StoreError::NotFound),
-                Ok(_) => fehler(
+                Ok(None) => store_fehler("Empfänger abmelden", StoreError::NotFound),
+                Ok(Some(st)) if st == crate::store::STATUS_OHNE => fehler(
+                    StatusCode::CONFLICT,
+                    "Diese Adresse ist nur vorgemerkt und bekommt keinen Newsletter.",
+                ),
+                Ok(Some(_)) => fehler(
                     StatusCode::CONFLICT,
                     "Dieser Empfänger ist bereinigt und bekommt ohnehin keine Mails.",
                 ),
