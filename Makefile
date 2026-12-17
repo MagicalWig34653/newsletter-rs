@@ -45,7 +45,7 @@ bilder-verwaltung: frontend
 
 # Tags und Vormerkung: alle Zustände (390 px und Rechner, hell und dunkel) nach docs/bilder/tags/, nebenbei Browser-Test.
 bilder-tags: frontend
-	E2E_NUR_TAGS=1 BILDER=$(CURDIR)/docs/bilder/tags scripts/e2e.sh
+	E2E_NUR_TAGS=1 TAGS_BILDER=$(CURDIR)/docs/bilder/tags scripts/e2e.sh
 
 # Anmeldung mit Passwort: Einladung, Code, zweite Stufe, Konto, Sperre nach docs/bilder/anmeldung/.
 bilder-anmeldung: frontend

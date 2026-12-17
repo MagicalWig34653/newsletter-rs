@@ -1,6 +1,6 @@
 // Browser-E2E: Seite „Tags“, Filter und Empfänger-Ansichten, Vormerkung über die Mail-Links, leer/Fehler/ohne Recht.
 // Aufruf über scripts/e2e.sh (eigene Instanz mit Website-Schlüssel; setzt BASE, MAILPIT_API, VERWALTER_LINK,
-// WEBSITE_KEY, TURNSTILE_PORT). Mit BILDER=<Ordner> entstehen dabei die Bilder (390 px und Rechner, hell und dunkel).
+// WEBSITE_KEY, TURNSTILE_PORT). Mit TAGS_BILDER=<Ordner> entstehen dabei die Bilder (390 px und Rechner, hell und dunkel).
 // Nur Adressen unter example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 import { mkdirSync } from 'node:fs';
 import { foto, link, mailJa, passkeyEinrichten, postfach } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, MAILPIT_API: API, VERWALTER_LINK, WEBSITE_KEY, TURNSTILE_PORT, BILDER } = process.env;
+const { BASE, MAILPIT_API: API, VERWALTER_LINK, WEBSITE_KEY, TURNSTILE_PORT, TAGS_BILDER: BILDER } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK && WEBSITE_KEY && TURNSTILE_PORT, 'Umgebung unvollständig');
 const RECHNER = { width: 1280, height: 800 };
 const HANDY = { width: 390, height: 844 };
@@ -54,6 +54,7 @@ async function bilder(p, name) {
     for (const modus of ['hell', 'dunkel']) {
       await p.emulateMedia({ colorScheme: modus === 'dunkel' ? 'dark' : 'light' });
       const offen = await dialog(p).isVisible();
+      await p.waitForTimeout(400); // Farbübergänge (Dialog) zu Ende
       await foto(p, `${BILDER}/${name}-${geraet}-${modus}.png`, { voll: !offen, handy: geraet === 'handy' });
     }
   }
