@@ -403,16 +403,30 @@ impl Store {
     }
 
     /// Ob der Bestätigen-Link gilt; ändert nichts.
+    /// Liefert den Namen des Tags für die Seite hinter dem Link.
     pub async fn vormerkung_pruefen(
         &self,
         token: &str,
         now: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
+    ) -> Result<String, StoreError> {
         let z: Option<Anfrage> = sqlx::query_as(sqlx::AssertSqlSafe(ANFRAGE.to_string()))
             .bind(token)
             .fetch_optional(self.pool())
             .await?;
-        z.ok_or(StoreError::NotFound)?.gueltig(now).map(|_| ())
+        z.ok_or(StoreError::NotFound)?.gueltig(now)?;
+        self.tag_zum_link(token).await
+    }
+
+    /// Heutiger Name des Tags; ist er gelöscht, der von damals.
+    async fn tag_zum_link(&self, token: &str) -> Result<String, StoreError> {
+        sqlx::query_scalar(
+            "SELECT COALESCE(t.name, a.tag_name) FROM tag_anmeldungen a \
+             LEFT JOIN tags t ON t.id = a.tag_id WHERE a.token = ?",
+        )
+        .bind(token)
+        .fetch_optional(self.pool())
+        .await?
+        .ok_or(StoreError::NotFound)
     }
 
     /// Bestätigt eine Vormerkung: legt die Person bei Bedarf mit Status `ohne` an und setzt den Tag. Bei einer
@@ -476,13 +490,8 @@ impl Store {
     }
 
     /// Ob der Austragen-Link bekannt ist (er läuft nicht ab).
-    pub async fn austragen_pruefen(&self, token: &str) -> Result<(), StoreError> {
-        sqlx::query_scalar::<_, u64>("SELECT id FROM tag_anmeldungen WHERE token = ?")
-            .bind(token)
-            .fetch_optional(self.pool())
-            .await?
-            .map(|_| ())
-            .ok_or(StoreError::NotFound)
+    pub async fn austragen_pruefen(&self, token: &str) -> Result<String, StoreError> {
+        self.tag_zum_link(token).await
     }
 
     /// Nimmt die Vormerkung zurück: entfernt den Tag und vermerkt den Widerruf. Newsletter-Status, Kontakt und

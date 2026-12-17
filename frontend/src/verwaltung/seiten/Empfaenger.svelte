@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { Download, Plus, Search } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -10,8 +11,9 @@
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import Status from '../Status.svelte';
+  import TagMarke from '../TagMarke.svelte';
 
-  type Zeile = { id: number; email: string; status: string; herkunft: string; herkunft_text: string; angemeldet_am: string | null; bestaetigt_am: string | null; abgemeldet_am: string | null; unzustellbar: boolean };
+  type Zeile = { id: number; email: string; status: string; herkunft: string; herkunft_text: string; angemeldet_am: string | null; bestaetigt_am: string | null; abgemeldet_am: string | null; unzustellbar: boolean; tags?: { id: number; name: string }[] };
   type Daten = { empfaenger: Zeile[]; gesamt: number; seite: number; pro_seite: number };
 
   const FILTER = [
@@ -20,12 +22,16 @@
     { id: 'unbestaetigt', titel: 'Unbestätigt' },
     { id: 'abgemeldet', titel: 'Abgemeldet' },
     { id: 'bereinigt', titel: 'Bereinigt' },
+    { id: 'ohne', titel: 'Kein Newsletter' },
     { id: 'unzustellbar', titel: 'Unzustellbar' },
   ];
 
   const q = new URLSearchParams(app.suche);
   let suche = $state(q.get('suche') ?? '');
   let status = $state(q.get('status') ?? 'alle');
+  let tag = $state(q.get('tag') ?? 'alle');
+  let tags = $state<{ id: number; name: string }[]>([]);
+  let tagFehler = $state<string | null>(null);
   let seite = $state(Number(q.get('seite') ?? '1') || 1);
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -37,7 +43,7 @@
   let ok = $state<string | null>(null);
 
   const parameter = $derived(
-    new URLSearchParams({ ...(suche.trim() ? { suche: suche.trim() } : {}), ...(status !== 'alle' ? { status } : {}) }).toString(),
+    new URLSearchParams({ ...(suche.trim() ? { suche: suche.trim() } : {}), ...(status !== 'alle' ? { status } : {}), ...(tag !== 'alle' ? { tag } : {}) }).toString(),
   );
 
   async function laden() {
@@ -48,6 +54,26 @@
     const r = await anfrage<Daten>('GET', `empfaenger?${p}`);
     if (r.status === 200) d = r.daten;
     else fehler = r.fehler;
+  }
+
+  async function tagsLaden() {
+    tagFehler = null;
+    const r = await anfrage<{ id: number; name: string }[]>('GET', 'tags');
+    if (r.status !== 200) {
+      tagFehler = r.fehler;
+      return;
+    }
+    tags = r.daten;
+    // Ein alter Link auf einen gelöschten Tag: wieder alle zeigen.
+    if (tag !== 'alle' && !tags.some((t) => String(t.id) === tag)) tag = 'alle';
+  }
+  onMount(tagsLaden);
+
+  function zuruecksetzen() {
+    suche = '';
+    status = 'alle';
+    tag = 'alle';
+    seite = 1;
   }
 
   let zeitgeber: ReturnType<typeof setTimeout> | undefined;
@@ -79,6 +105,9 @@
   }
 
   const seiten = $derived(d ? Math.max(1, Math.ceil(d.gesamt / d.pro_seite)) : 1);
+
+  // Die Spalte erst, wenn etwas darin steht: leer nimmt sie den Adressen bei mittlerer Breite den Platz.
+  const mitTags = $derived(!!d?.empfaenger.some((e) => e.tags?.length));
 
   let ladeAbbruch = $state<string | null>(null);
 
@@ -125,7 +154,19 @@
       {#each FILTER as f (f.id)}<option value={f.id}>{f.titel}</option>{/each}
     </select>
   </div>
+  {#if tags.length}
+    <div class="sm:w-56">
+      <label for="tag" class="mb-1.5 block text-sm font-medium">Tag</label>
+      <!-- Werte als Text wie in der Adresse (`?tag=3`). -->
+      <select id="tag" class="feld-auswahl h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={tag} onchange={() => (seite = 1)}>
+        <option value="alle">Alle</option>
+        {#each tags as t (t.id)}<option value={String(t.id)}>{t.name}</option>{/each}
+      </select>
+    </div>
+  {/if}
 </div>
+
+{#if tagFehler}<div class="mb-4"><Ladefehler text={`Die Tags konnten nicht geladen werden. ${tagFehler}`} erneut={tagsLaden} /></div>{/if}
 
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
@@ -136,9 +177,10 @@
   <p class="text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} {d.gesamt === 1 ? 'Empfänger' : 'Empfänger'}</p>
   {#if d.empfaenger.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-      <p class="m-0">Keine Empfänger für diese Auswahl.</p>
+      <!-- Liegt es nur am Tag, sagt der Satz das. -->
+      <p class="m-0">{tag !== 'alle' && status === 'alle' && !suche.trim() ? 'Niemand hat diesen Tag.' : 'Keine Empfänger für diese Auswahl.'}</p>
       {#if parameter}
-        <Button variant="outline" class="mt-3" onclick={() => { suche = ''; status = 'alle'; seite = 1; }}>Suche und Filter zurücksetzen</Button>
+        <Button variant="outline" class="mt-3" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
       {/if}
     </div>
   {:else}
@@ -152,6 +194,7 @@
             <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Adresse</th>
             <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Status</th>
             <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Herkunft</th>
+            {#if mitTags}<th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
             <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium whitespace-nowrap">Eingetragen am</th>
           </tr>
         </thead>
@@ -161,6 +204,11 @@
               <td class="px-3 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
               <td class="px-3 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} /></td>
               <td class="px-3 py-2.5 xl:px-4 text-muted-foreground">{e.herkunft_text}</td>
+              {#if mitTags}
+                <td class="px-3 py-2.5 xl:px-4">
+                  <span class="flex flex-wrap gap-1">{#each e.tags ?? [] as t (t.id)}<TagMarke name={t.name} />{/each}</span>
+                </td>
+              {/if}
               <td class="px-3 py-2.5 xl:px-4 text-muted-foreground">{datum(e.angemeldet_am)}</td>
             </tr>
           {/each}
@@ -177,6 +225,9 @@
               <Status status={e.status} unzustellbar={e.unzustellbar} />
               <span class="min-w-0 text-xs text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
             </span>
+            {#if e.tags?.length}
+              <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} />{/each}</span>
+            {/if}
           </a>
         </li>
       {/each}

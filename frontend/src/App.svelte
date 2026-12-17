@@ -18,6 +18,11 @@
     | 'abgemeldet'
     | 'abmeldelink'
     | 'abmeldelink-danke'
+    | 'vormerkung-bestaetigen'
+    | 'vormerkung-bestaetigt'
+    | 'vormerkung-austragen'
+    | 'vormerkung-ausgetragen'
+    | 'vormerkung-ungueltig'
     | 'link-ungueltig'
     | 'zuviele'
     | 'stoerung'
@@ -43,6 +48,11 @@
     abmeldelink: 'Newsletter abbestellen',
     'abmeldelink-danke': 'Bitte prüfen Sie Ihr Postfach',
     'link-ungueltig': 'Dieser Link ist nicht mehr gültig',
+    'vormerkung-bestaetigen': 'Eintrag bestätigen',
+    'vormerkung-bestaetigt': 'Ihr Eintrag ist bestätigt.',
+    'vormerkung-austragen': 'Austragen',
+    'vormerkung-ausgetragen': 'Sie sind ausgetragen.',
+    'vormerkung-ungueltig': 'Dieser Link ist nicht mehr gültig.',
     zuviele: 'Einen Moment bitte',
     stoerung: 'Das hat leider nicht geklappt',
     unbekannt: 'Seite nicht gefunden',
@@ -60,6 +70,9 @@
   // Links zu Datenschutz und Impressum, nur die beim Kunden eingetragenen.
   let rechtliches = $state<{ name: string; adresse: string }[]>([]);
   let art = $state<'bestaetigen' | 'abmelden'>('bestaetigen');
+  // Links aus der Mail zur Vormerkung (`/vormerkung/…`): welcher Schritt und für welchen Tag.
+  const vormerkung = pfad === '/vormerkung/bestaetigen' ? 'bestaetigen' : pfad === '/vormerkung/abmelden' ? 'abmelden' : null;
+  let tag = $state('');
   let email = $state('');
   let einwilligung = $state(false);
   let website = $state('');
@@ -95,6 +108,10 @@
     }
   }
 
+  function vormerkFehler(status: number) {
+    zeige(status === 404 || status === 410 ? 'vormerkung-ungueltig' : 'stoerung');
+  }
+
   onMount(async () => {
     const einst = api('GET', `/api/einstellungen${kunde ? `?kunde=${kunde}` : ''}`).then((r) => {
       if (typeof r.daten.absender === 'string') absender = r.daten.absender;
@@ -108,7 +125,12 @@
         { name: 'Impressum', adresse: r.daten.impressum_url },
       ].filter((l): l is { name: string; adresse: string } => typeof l.adresse === 'string' && l.adresse !== '');
     });
-    if (pfad === '/anmelden') {
+    if (vormerkung) {
+      const [r] = await Promise.all([api('GET', `/api/interesse/${vormerkung}?token=${encodeURIComponent(token)}`), einst]);
+      if (typeof r.daten.tag === 'string') tag = r.daten.tag;
+      if (r.status === 200) zeige(vormerkung === 'bestaetigen' ? 'vormerkung-bestaetigen' : 'vormerkung-austragen');
+      else vormerkFehler(r.status);
+    } else if (pfad === '/anmelden') {
       await einst;
       zeige('anmelden');
     } else if (pfad === '/abmelden' && !token) {
@@ -189,6 +211,16 @@
     sendet = false;
     if (r.status === 200) zeige('abgemeldet');
     else linkFehler(r.status, 'abmelden');
+  }
+
+  async function vormerken(e: SubmitEvent) {
+    e.preventDefault();
+    if (sendet || !vormerkung) return;
+    sendet = true;
+    const r = await api('POST', `/api/interesse/${vormerkung}`, { token });
+    sendet = false;
+    if (r.status === 200) zeige(vormerkung === 'bestaetigen' ? 'vormerkung-bestaetigt' : 'vormerkung-ausgetragen');
+    else vormerkFehler(r.status);
   }
 
   const knopf =
@@ -337,6 +369,21 @@
         Möchten Sie den Newsletter später wieder erhalten? Dann können Sie sich jederzeit
         <a class={link} href={`${basis}/anmelden`}>neu anmelden</a>.
       </p>
+    {:else if ansicht === 'vormerkung-bestaetigen' || ansicht === 'vormerkung-austragen'}
+      {#if tag}<p class={absatz}>{tag}</p>{/if}
+      <form method="post" class="mt-7" onsubmit={vormerken}>
+        <Button type="submit" class={knopf} disabled={sendet}>{ansicht === 'vormerkung-bestaetigen' ? 'Bestätigen' : 'Austragen'}</Button>
+      </form>
+    {:else if ansicht === 'vormerkung-bestaetigt' || ansicht === 'vormerkung-ausgetragen'}
+      <p class={leise}>Sie können diese Seite schließen.</p>
+    {:else if ansicht === 'vormerkung-ungueltig'}
+      <p class={absatz}>
+        {#if vormerkung === 'bestaetigen'}
+          Bitte tragen Sie sich auf der Website noch einmal ein.
+        {:else}
+          Wenn Sie keine Mails mehr möchten, antworten Sie auf die Mail, die Sie bekommen haben.
+        {/if}
+      </p>
     {:else if ansicht === 'abmeldelink'}
       {@render linkFormular(false)}
     {:else if ansicht === 'abmeldelink-danke'}
@@ -371,7 +418,7 @@
       <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
     {:else if ansicht === 'stoerung'}
       <p class={absatz}>Gerade gibt es eine Störung bei uns. Bitte versuchen Sie es später noch einmal.</p>
-      <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
+      {#if !vormerkung}<p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>{/if}
     {:else if ansicht === 'unbekannt'}
       <p class={absatz}>
         Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse oder melden Sie sich hier für unseren Newsletter

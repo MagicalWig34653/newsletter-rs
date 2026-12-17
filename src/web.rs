@@ -993,7 +993,7 @@ async fn website_interesse(
 
 async fn vormerkung_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
     match a.o.store.vormerkung_pruefen(&q.token, (a.o.clock)()).await {
-        Ok(()) => api(StatusCode::OK, json!({"ok": true})),
+        Ok(tag) => api(StatusCode::OK, json!({"ok": true, "tag": tag})),
         Err(e) => invalid_link("vormerkung", e),
     }
 }
@@ -1018,7 +1018,7 @@ async fn vormerkung_bestaetigen(
 
 async fn austragen_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
     match a.o.store.austragen_pruefen(&q.token).await {
-        Ok(()) => api(StatusCode::OK, json!({"ok": true})),
+        Ok(tag) => api(StatusCode::OK, json!({"ok": true, "tag": tag})),
         Err(e) => invalid_link("austragen", e),
     }
 }
