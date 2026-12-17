@@ -30,6 +30,8 @@
     knopf: 'Anmelden',
     thema: '',
   });
+  // Gültigkeit des Bestätigungslinks in Tagen; kommt nur vom Server, damit es genau einen Wert gibt.
+  let fristTage = $state(0);
 
   const titel: Record<Exclude<Ansicht, 'anmelden'>, string> = {
     laden: 'Newsletter',
@@ -100,6 +102,7 @@
         const v = r.daten[k];
         if (typeof v === 'string' && (v || k === 'thema')) texte[k] = v;
       }
+      if (typeof r.daten.frist_tage === 'number') fristTage = r.daten.frist_tage;
       rechtliches = [
         { name: 'Datenschutz', adresse: r.daten.datenschutz_url },
         { name: 'Impressum', adresse: r.daten.impressum_url },
@@ -288,6 +291,7 @@
             aria-describedby={fehlerFeld === 'einwilligung' ? 'fehler' : undefined}
             class="mt-0.5 size-6 rounded-[5px] border-[1.5px] border-input bg-card dark:bg-card data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground dark:data-[state=checked]:bg-primary aria-invalid:border-destructive [&_[data-slot=checkbox-indicator]>svg]:size-5"
           />
+          <!-- Wer diesen Satz ändert, setzt `STANDARD_EINWILLIGUNG` (src/newsletter.rs) hoch: Er ist der Nachweis. -->
           <Label for="einwilligung" class="block cursor-pointer text-[1.0625rem] leading-normal font-normal">
             Ich möchte {newsletterVon} per <span class="whitespace-nowrap">E-Mail</span> erhalten. Die Abmeldung ist jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>
             möglich.
@@ -305,7 +309,7 @@
         Ihre Anmeldung zu bestätigen. Erst dann erhalten Sie unseren Newsletter.
       </p>
       <p class={leise}>
-        Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach. Der Link ist 7 Tage gültig. Wenn Sie schon
+        Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach. {#if fristTage}Der Link ist {fristTage} Tage gültig.{/if} Wenn Sie schon
         angemeldet sind, schicken wir Ihnen keine weitere <span class="whitespace-nowrap">E-Mail</span>.
       </p>
     {:else if ansicht === 'bestaetigen'}
@@ -350,7 +354,7 @@
           Haben Sie Ihre Anmeldung bereits bestätigt? Dann ist alles erledigt und Sie müssen nichts weiter tun.
         </p>
         <p class={absatz}>
-          Ansonsten ist der Link abgelaufen (er gilt 7 Tage) oder wurde durch eine neuere <span class="whitespace-nowrap">E-Mail</span> ersetzt. Sie können sich
+          Ansonsten ist der Link abgelaufen {#if fristTage}(er gilt {fristTage} Tage){/if} oder wurde durch eine neuere <span class="whitespace-nowrap">E-Mail</span> ersetzt. Sie können sich
           einfach noch einmal anmelden.
         </p>
         <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>

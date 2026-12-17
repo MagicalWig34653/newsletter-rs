@@ -29,6 +29,7 @@
     'gruppe.anlegen': 'Gruppe angelegt',
     'gruppe.rechte': 'Rechte einer Gruppe geändert',
     'gruppe.newsletter': 'Newsletter einer Gruppe geändert',
+    'newsletter.aendern': 'Name oder Kennung eines Newsletters geändert',
     'kontakt.anlegen': 'Empfänger hinzugefügt',
     'kontakt.abmelden': 'Empfänger abgemeldet',
     'kontakt.aendern': 'Neue Adresse eingetragen',

@@ -1410,6 +1410,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         "bericht",
         "newsletter_liste",
         "import_mailchimp",
+        "newsletter_aendern",
     ] {
         assert!(namen.contains(&n), "{n} fehlt: {namen:?}");
     }
@@ -2801,12 +2802,16 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             .unwrap();
         }
     }
-    let recht = &["assistent.lesen", "assistent.versenden"];
     let alle_gruppe = newsletter::benutzer::gruppe_anlegen(
         &app.store,
         "AlleNewsletter",
         "",
-        recht,
+        &[
+            "assistent.lesen",
+            "assistent.versenden",
+            "newsletter.bearbeiten",
+            "newsletter.verwalten",
+        ],
         None,
         chrono::Utc::now(),
     )
@@ -2816,7 +2821,11 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         &app.store,
         "NurEins",
         "",
-        recht,
+        &[
+            "assistent.lesen",
+            "assistent.versenden",
+            "newsletter.bearbeiten",
+        ],
         None,
         chrono::Utc::now(),
     )
@@ -2838,7 +2847,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         origin: app.base.clone(),
         name: "E2E".into(),
     };
-    let (_, mut g_alle) = newsletter::passkey::testgeraet::person(
+    let (alle_id, mut g_alle) = newsletter::passkey::testgeraet::person(
         &app.store,
         &rp,
         &unique("rechtealle"),
@@ -2847,7 +2856,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         chrono::Utc::now(),
     )
     .await;
-    let (_, mut g_eins) = newsletter::passkey::testgeraet::person(
+    let (eins_id, mut g_eins) = newsletter::passkey::testgeraet::person(
         &app.store,
         &rp,
         &unique("rechteeins"),
@@ -3104,6 +3113,81 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             .iter()
             .all(|m| m["Subject"] != json!(betreff1)),
         "kein Abo bei Newsletter 1"
+    );
+
+    // Name (`newsletter.bearbeiten`, je Newsletter) und Kennung (`newsletter.verwalten`) über den Assistenten.
+    for (args, grund) in [
+        (
+            json!({"newsletter": "zweiter", "name": "Gekapert"}),
+            "gibt es für dich nicht",
+        ),
+        (
+            json!({"newsletter": "newsletter-1", "kennung": "gekapert"}),
+            "fehlt dir das Recht",
+        ),
+    ] {
+        let (err, text, _) = werkzeug(&t_eins, "newsletter_aendern", args.clone()).await;
+        assert!(err && text.contains(grund), "{args}: {text}");
+    }
+    let (err, text, _) = werkzeug(
+        &t_eins,
+        "newsletter_aendern",
+        json!({"name": "Praxisbrief"}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    let (err, text, _) = werkzeug(
+        &t_alle,
+        "newsletter_aendern",
+        json!({"newsletter": "zweiter", "kennung": "rezepte"}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    let (err, text, _) = werkzeug(&t_alle, "kunden", json!({})).await;
+    assert!(
+        !err && text.contains("Praxisbrief (newsletter-1)") && text.contains("(rezepte)"),
+        "{text}"
+    );
+
+    // Dasselbe über die Verwaltung des laufenden Programms.
+    for (person, n, pfad, body, status) in [
+        (eins_id, n2, "name", json!({"name": "Gekapert"}), 404),
+        (eins_id, n1, "kennung", json!({"kennung": "gekapert"}), 403),
+        (eins_id, n1, "name", json!({"name": "Sprechstunde"}), 200),
+        (alle_id, n2, "kennung", json!({"kennung": "kueche"}), 200),
+    ] {
+        let (token, csrf) = newsletter::benutzer::sitzung_anlegen(
+            &app.store,
+            person,
+            "127.0.0.1",
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+        let r = app
+            .http
+            .post(format!("{}/verwaltung/api/newsletter/{n}/{pfad}", app.base))
+            .header("cookie", format!("nl_verwaltung={token}"))
+            .header("x-csrf-token", csrf)
+            .header("origin", &app.base)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), status, "{n} {pfad} {body}");
+    }
+    let namen: Vec<(String, String)> =
+        sqlx::query_as("SELECT name, kennung FROM newsletters ORDER BY id")
+            .fetch_all(app.store.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        namen,
+        [
+            ("Sprechstunde", "newsletter-1"),
+            ("Zweiter Newsletter", "kueche")
+        ]
+        .map(|(n, k)| (n.to_string(), k.to_string()))
     );
 }
 

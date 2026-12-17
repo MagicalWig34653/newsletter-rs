@@ -528,6 +528,7 @@ async fn settings(State(a): St, Query(q): Query<KundeParam>) -> Response {
             "thema": texte.topic,
             "datenschutz_url": m.datenschutz_url,
             "impressum_url": m.impressum_url,
+            "frist_tage": crate::store::confirm_ttl().num_days(),
         }),
     )
 }

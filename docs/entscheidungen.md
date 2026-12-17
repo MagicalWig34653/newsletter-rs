@@ -1227,3 +1227,17 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
   Meldung ab, statt den Stack-Namen `newsletter` anzunehmen.
 - **Grund:** Jedes Skript las die Datei anders (`admin.sh` nahm den ersten Eintrag und endete ohne Datei still). Ein
   geratener Stack-Name könnte auf einem Manager mit mehreren Stacks den falschen treffen.
+
+## 2026-12-17 – `newsletter.bearbeiten` und `newsletter.verwalten` vor Stufe D (Karte 90E4E155)
+
+- **Entscheidung:** Die beiden Rechte sind gebaut (ersetzt „kommen erst mit Stufe D“ vom 11.12.; Folgekarte vom Brain).
+  Damit keines ins Leere geht, sichern sie ab, was heute schon wirkt: `newsletter.bearbeiten` den Namen (je
+  Newsletter), `newsletter.verwalten` die Kennung (ganzer Kunde). Beides über die Verwaltungs-Schnittstelle und das
+  Werkzeug `newsletter_aendern` (`newsletter::aendern`); Stufe D baut ihre Seite darauf auf.
+- **Grund:** Anlegen und Archivieren brauchen die Rückweg-Sperre der Stufe D, Texte und Prüfadressen liest das Programm
+  noch beim Kunden. Dafür jetzt Wege zu bauen, wäre eine zweite Lösung.
+- **Entscheidung:** Der Assistent braucht zusätzlich `assistent.versenden` (beim Namen für denselben Newsletter).
+  Name und Kennung sind beim Kunden eindeutig, auch gegeneinander.
+- **Grund:** Er findet Newsletter über Name oder Kennung.
+- **Entscheidung:** „Verwaltung“ bekommt beide Rechte, „Adresspflege“ `newsletter.bearbeiten` (Konzept Abschnitt 5),
+  auch bei neu angelegten Kunden.

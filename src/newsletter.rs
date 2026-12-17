@@ -188,6 +188,86 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
     Ok(p)
 }
 
+/// Ändert Name und Kennung eines Newsletters dieses Kunden; `None` lässt den Wert, wie er ist. Die Rechte prüft
+/// der Aufrufer (`newsletter.bearbeiten` für den Namen, `newsletter.verwalten` für die Kennung). Beide Werte bleiben
+/// beim Kunden eindeutig, auch gegeneinander: Der Assistent findet einen Newsletter über Name oder Kennung.
+pub async fn aendern(
+    st: &Store,
+    id: u64,
+    name: Option<&str>,
+    kennung: Option<&str>,
+    von: Option<u64>,
+    kanal: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let name = name.map(str::trim);
+    if name
+        .is_some_and(|n| n.is_empty() || n.chars().count() > 200 || n.chars().any(char::is_control))
+    {
+        return Err(StoreError::State(
+            "Bitte einen Namen mit 1 bis 200 Zeichen ohne Zeilenumbruch eingeben.".into(),
+        ));
+    }
+    if kennung.is_some_and(|k| {
+        k.is_empty()
+            || k.len() > 40
+            || k.starts_with('-')
+            || k.ends_with('-')
+            || !k
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    }) {
+        return Err(StoreError::State(
+            "Die Kennung darf 1 bis 40 Kleinbuchstaben, Ziffern und Bindestriche enthalten, \
+             nicht am Anfang oder Ende einen Bindestrich."
+                .into(),
+        ));
+    }
+    let mut tx = st.pool().begin().await?;
+    // Alle Zeilen des Kunden sperren: So können zwei Änderungen nicht denselben Namen vergeben.
+    let alle: Vec<(u64, String, String)> = sqlx::query_as(
+        "SELECT id, kennung, name FROM newsletters WHERE mandant_id = ? ORDER BY id FOR UPDATE",
+    )
+    .bind(st.mandant())
+    .fetch_all(&mut *tx)
+    .await?;
+    let (_, alte_kennung, alter_name) = alle
+        .iter()
+        .find(|(n, _, _)| *n == id)
+        .ok_or(StoreError::NotFound)?;
+    let vergeben = |wert: &str| {
+        let wert = wert.to_lowercase();
+        alle.iter()
+            .any(|(n, k, nm)| *n != id && (k.to_lowercase() == wert || nm.to_lowercase() == wert))
+    };
+    if let Some(w) = [name, kennung].into_iter().flatten().find(|w| vergeben(w)) {
+        return Err(StoreError::State(format!(
+            "„{w}“ gehört schon zu einem anderen Newsletter."
+        )));
+    }
+    let neuer_name = name.unwrap_or(alter_name);
+    let neue_kennung = kennung.unwrap_or(alte_kennung);
+    sqlx::query("UPDATE newsletters SET name = ?, kennung = ? WHERE id = ?")
+        .bind(neuer_name)
+        .bind(neue_kennung)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    crate::benutzer::protokollieren(
+        &mut *tx,
+        st.mandant(),
+        von,
+        kanal,
+        "newsletter.aendern",
+        ("newsletter", Some(id)),
+        &format!("Name: {neuer_name}; Kennung: {neue_kennung}"),
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Einwilligungsversion, wenn der Newsletter keine eigene hat.
 pub const STANDARD_EINWILLIGUNG: &str = "2026-12";
 

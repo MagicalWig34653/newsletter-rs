@@ -19,6 +19,7 @@ pub const NEWSLETTER_RECHTE: &[&str] = &[
     "kontakte.abmelden",
     "kontakte.export",
     "import.ausfuehren",
+    "newsletter.bearbeiten",
     "versand.lesen",
     "versand.bearbeiten",
     "versand.freigeben",
@@ -71,6 +72,16 @@ impl Umfang {
             Umfang::Alle => "TRUE".into(),
             Umfang::Auswahl(s) if s.is_empty() => "FALSE".into(),
             Umfang::Auswahl(s) => format!("{alias}.newsletter_id IN ({})", Self::liste(s)),
+        }
+    }
+
+    /// Newsletter, für die beide Umfänge gelten.
+    pub fn schnitt(&self, andere: &Umfang) -> Umfang {
+        match (self, andere) {
+            (Umfang::Alle, u) | (u, Umfang::Alle) => u.clone(),
+            (Umfang::Auswahl(a), Umfang::Auswahl(b)) => {
+                Umfang::Auswahl(a.intersection(b).copied().collect())
+            }
         }
     }
 
