@@ -2080,7 +2080,7 @@ fn bestaetigung_frage(ms: &crate::mailserver::Mailserver, an: &str, fall: &BestF
         an: an.to_string(),
         betreff: crate::mailer::confirm_mail(&ms.absender_name, an, "").subject,
         absender: MailFrage::absender_von(ms),
-        gueltig: Some("7 Tage".into()),
+        gueltig: Some(format!("{} Tage", crate::store::confirm_ttl().num_days())),
         hinweis: Some(hinweis),
         knopf: "Bestätigungs-Mail senden",
     }
