@@ -1256,3 +1256,10 @@ Entscheidung (Lino): Wenn der Shop eröffnet, geht eine zweite, eigene Mail an d
 Versand an einen Tag (Konzept Abschnitt 11); gebaut bis 18.12. 09:00 nur, wenn Zeit bleibt, sonst Folgekarte.
 Grund: Die meisten Interessenten bekommen den Haupt-Newsletter ohnehin; wer nur vorgemerkt ist, hat nur dafür
 eingewilligt.
+
+## 2026-12-17 – Vormerken nur über das PHP-SDK, Texte vom Aufrufer (Lino 21:11, Karte 1214D1B3)
+
+Entscheidung (Lino): Keine eigene Formularseite im Newslettersystem, nur Schnittstelle und SDK-Methode. Die
+Formulierungen kommen später von der Website; Version (Pflicht) und Wortlaut (optional) werden protokolliert. Die
+Bestätigungs-Mail hat nur neutrale, je Tag anpassbare Platzhalter. Gilt vor den früheren Einträgen dieses Tages.
+Die Ziele der Mail-Links (bestätigen, austragen) bleiben im Newslettersystem.
