@@ -1250,7 +1250,7 @@ und Einwilligungsnachweis stehen in `tag_anmeldungen`. Tags gelten je Kunde, Web
 unveränderliche Kennung. Keine neuen Rechte. Versand an einen Tag: siehe nächster Eintrag.
 Grund: eigene Einwilligung je Zweck; bestehende Anmeldungen bleiben unberührt; Rückweg aufs vorige Abbild bleibt möglich.
 
-## 2026-12-17 – Vorgemerkte bekommen eine eigene Mail, nicht den Haupt-Newsletter (Lino 21:09, Karte 1214D1B3)
+## 2026-12-17 – Vorgemerkte bekommen eine eigene Mail, nicht den Haupt-Newsletter (Lino 21:10, Karte 1214D1B3)
 
 Entscheidung (Lino): Wenn der Shop eröffnet, geht eine zweite, eigene Mail an die Interessenten. Umsetzung als
 Versand an einen Tag (Konzept Abschnitt 11); gebaut bis 18.12. 09:00 nur, wenn Zeit bleibt, sonst Folgekarte.
@@ -1263,3 +1263,10 @@ Entscheidung (Lino): Keine eigene Formularseite im Newslettersystem, nur Schnitt
 Formulierungen kommen später von der Website; Version (Pflicht) und Wortlaut (optional) werden protokolliert. Die
 Bestätigungs-Mail hat nur neutrale, je Tag anpassbare Platzhalter. Gilt vor den früheren Einträgen dieses Tages.
 Die Ziele der Mail-Links (bestätigen, austragen) bleiben im Newslettersystem.
+
+## 2026-12-17 – Nachbesserung zur Abnahme des Konzepts (Karte 1214D1B3)
+
+- Ein von Hand gesetzter Tag verhindert die Bestätigungs-Mail nicht; erst der eigene Klick schafft den Nachweis.
+- MCP kann Tags auch anlegen, umbenennen und löschen (`tag_speichern`, `tag_loeschen`). Grund: Assistent und
+  Verwaltung können dasselbe. Ersetzt „nur lesen und setzen“.
+- Eigene Seite „Tags“ statt Fenster in „Empfänger“. Grund: sichtbarer Einstieg, Platz für Mail-Text und Zustände.

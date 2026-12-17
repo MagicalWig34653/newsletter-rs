@@ -12,13 +12,14 @@ Beispielwerte hier: Tag „Kartenverkauf“, Kennung `kartenverkauf`.
 |---|---|---|
 | Bekommen Vorgemerkte den Newsletter? | Nein. Kein Häkchen „auch Newsletter“. | Eigene Einwilligung; Auftrag sagt „nur einen Tag“. |
 | Wann entsteht ein Empfänger? | Erst beim Bestätigen. Vorher nur eine Zeile in `tag_anmeldungen`. | Offene Newsletter-Anmeldungen und deren Token bleiben unberührt. |
-| Status neuer Adressen | Neuer Status `ohne` (Anzeige „kein Newsletter“) | `pending`/`unsubscribed` wären falsch und verfälschten Zahlen. |
+| Status neuer Adressen | Neuer Status `ohne` (Anzeige „Kein Newsletter“) | `pending`/`unsubscribed` wären falsch und verfälschten Zahlen. |
 | Tags gelten | je Kunde (`mandant_id`) | Empfänger sind je Kunde eindeutig. |
 | Was nennt Website/SDK/MCP? | unveränderliche `kennung` | Umbenennen bricht die Website nicht. |
 | Versand an einen Tag (Shop-Eröffnung) | Vorgesehen, Skizze in Abschnitt 11. Bau bis 18.12. 09:00 nur, wenn nach A und B Zeit bleibt, sonst Folgekarte. | Lino 17.12.: zweite, eigene Mail, wenn der Shop eröffnet ist. |
 | Wo ist das Formular? | Nur auf der Website (PHP-SDK). Keine Formularseite, kein öffentlicher Anmelde-Endpunkt ohne Signatur. | Lino 17.12. 21:11. |
 | Woher kommt der Einwilligungstext? | Der Aufrufer schickt Version (Pflicht) und Wortlaut (optional); beides wird protokolliert. Kein Standardtext. | Lino 17.12. 21:11. |
-| Tags anlegen per MCP | nein, nur lesen und setzen | So beauftragt. |
+| Tags per MCP | lesen, setzen **und** anlegen, umbenennen, löschen | Was die Person in der Verwaltung kann, kann auch der Assistent. |
+| Wo verwaltet man Tags? | Eigene Seite „Tags“ (Variante A, empfohlen) statt Fenster in „Empfänger“ (Variante B) | A ist sichtbar, hat Platz für Mail-Text und Zustände; B versteckt den Einstieg. |
 
 ## 2. Datenmodell – `migrations/0028_tags.sql` (nur Hinzufügen)
 
@@ -83,7 +84,9 @@ Newsletter 1 auch die Vorgemerkten.
    Unbekannter Tag: 404. Ein Schalter je Tag ist nicht nötig: nur wer den Website-Schlüssel hat, kommt durch.
    `/api/website/anmelden` lehnt Anfragen **mit** Feld `tag` ab (400), damit eine signierte Vormerkung nie als
    Newsletter-Anmeldung eingespielt werden kann.
-2. Antwort immer `{"ergebnis":"danke"}`. Hat die Adresse den Tag schon: keine Mail. Sonst offene Zeile anlegen oder
+2. Antwort immer `{"ergebnis":"danke"}`. Keine Mail **nur**, wenn die Adresse den Tag hat **und** dafür
+   eine bestätigte, nicht zurückgenommene Zeile besteht. Ein von Hand oder per Assistent gesetzter Tag hat keinen
+   Nachweis: dann kommt die Mail, und das Bestätigen legt ihn an (`contact_tags.herkunft` wird `formular`). Sonst offene Zeile anlegen oder
    erneuern (neuer Token, neue Version und Wortlaut); innerhalb des bestehenden Mindestabstands zweier Bestätigungs-Mails: nichts.
    Nebenbei offene Zeilen löschen, die seit 30 Tagen abgelaufen sind.
 3. Bestätigungs-Mail, Absender und Gestaltung des Kunden. Nur neutrale Platzhalter, je Tag anpassbar (`mail_betreff`,
@@ -94,8 +97,8 @@ Newsletter 1 auch die Vorgemerkten.
    bestätigt – wie beim Newsletter). In einer Transaktion: Kontakt je `(mandant_id, email_norm)` suchen, sonst mit
    `status='ohne'`, `signup_at/ip`, `source` anlegen (Doppelklick und Parallelfälle: `INSERT … ON DUPLICATE KEY UPDATE
    id=id`); **bestehender Kontakt: kein Feld ändert sich**, auch nicht bei `unsubscribed` oder `cleaned`. Dann
-   `contact_tags` (INSERT IGNORE), Zeile mit `confirmed_at`, `confirm_ip`, `contact_id`, `offen=NULL`,
-   `abo_abgleichen`. Zweiter Aufruf: wieder Erfolg. Abgelaufen: „Dieser Link ist abgelaufen.“
+   `contact_tags` (`INSERT … ON DUPLICATE KEY UPDATE herkunft='formular'`), Zeile mit `confirmed_at`, `confirm_ip`, `contact_id`, `offen=NULL`,
+   `abo_abgleichen`. Zweiter Aufruf: wieder Erfolg. Abgelaufen: Text wie in Abschnitt 6.
 5. `/vormerkung/abmelden?token=` (gleicher Token, läuft nicht ab), Knopf „Austragen“: entfernt den Tag,
    setzt `widerrufen_at`. Kontakt und Protokoll bleiben als Nachweis (wie bei Abgemeldeten).
 
@@ -140,6 +143,8 @@ bei `tag=` zusätzlich `tag_seit`; vorhandene Spalten bleiben. Formelschutz wie 
 
 ## 6. Oberfläche (bestehendes Design, vorhandene Bausteine)
 
+Mockups aller Ansichten: Abschnitt 12. Status `ohne` heißt überall gleich **„Kein Newsletter“** (Marke und Filter).
+
 Jede Ansicht: Laden (`Laden`/Skeleton), Fehler (`Ladefehler` mit „Erneut versuchen“), Leer, ohne Recht; 390 px und
 Rechner; hell und dunkel. Keine Fachwörter wie „Token“ oder „Slug“.
 
@@ -147,16 +152,18 @@ Rechner; hell und dunkel. Keine Fachwörter wie „Token“ oder „Slug“.
   Kartenverkauf vorgemerkt hat“. Je Tag: Name, Anzahl („1 Person“ / „3 Personen“, Klick führt zur gefilterten Liste),
   am Handy untereinander.
   Leer: „Noch keine Tags. Legen Sie einen an, zum Beispiel „Kartenverkauf“.“ Knopf „Neuer Tag“.
-  Dialog: Name; Kennung nur zum Lesen („für die Website“); „Bestätigungs-Mail“ mit Betreff und Text (leer = neutraler
-  Platzhalter, darunter die Ersetzungen).
+  Dialog: Name; „Für die Website“ (die `kennung`, nur lesen, mit „Kopieren“: „Damit trägt Ihre Website Personen ein.“);
+  Betreff und Text der Bestätigungs-Mail (leer = neutraler Vorschlag); „Löschen“, „Abbrechen“, „Speichern“.
+  Ohne `newsletter.verwalten`: Liste ohne Knöpfe, Satz „Sie dürfen Tags ansehen, aber nicht ändern.“
   Löschen mit Rückfrage: „Tag „X“ bei 3 Personen entfernen und löschen? Die Adressen selbst bleiben. Die Website kann
   danach niemanden mehr dafür eintragen.“ Doppelter Name: „Diesen Tag gibt es schon.“
-- **Empfänger:** Auswahl „Tag: alle“, Statusfilter „Ohne Newsletter“, Tag-Marken je Zeile (umbrechend), Export folgt
-  dem Filter. Leer mit Filter: „Niemand hat diesen Tag.“
+- **Empfänger:** Auswahl „Tag: alle“, Statusfilter „Kein Newsletter“, Tag-Marken je Zeile (umbrechend), Export folgt
+  dem Filter. Leer mit Filter: „Niemand hat diesen Tag.“ mit „Filter zurücksetzen“.
 - **Empfänger einzeln:** Karte „Tags“ (Marken mit Entfernen, Auswahl „Tag hinzufügen“; ohne Recht nur lesen; ohne
   angelegte Tags Verweis auf die Seite Tags) und „Vormerkungen“ (Datum, bestätigt, zurückgenommen, Wortlaut).
 - **Mail-Link-Ziele** (`App.svelte`, wie beim Newsletter): Knopf „Bestätigen“ bzw. „Austragen“, danach „Ihr Eintrag
-  ist bestätigt.“ bzw. „Sie sind ausgetragen.“; ungültiger oder abgelaufener Link: „Dieser Link ist nicht mehr gültig.“
+  ist bestätigt.“ bzw. „Sie sind ausgetragen.“; ungültiger oder abgelaufener Link: „Dieser Link ist nicht mehr gültig. Bitte tragen Sie sich auf der
+  Website noch einmal ein.“
   Kein Formular, keine Einwilligungstexte.
 
 ## 7. PHP-SDK (`sdk/php`)
@@ -180,6 +187,8 @@ Rechteprüfung wie bei den bestehenden Werkzeugen, zusätzlich die Empfänger-Re
 |---|---|---|---|
 | `tags` | – | Name, Kennung, Anzahl | `assistent.lesen`, `kontakte.lesen` |
 | `tag_setzen` | `email`, `tag`, `aktiv` | nur vorhandene Empfänger; legt nie Adressen an | `assistent.versenden`, `kontakte.aendern` |
+| `tag_speichern` | `tag`? (leer = neu), `name`, `mail_betreff`?, `mail_text`? | legt an oder ändert; Antwort nennt den Namen für die Website | `assistent.versenden`, `newsletter.verwalten` |
+| `tag_loeschen` | `tag`, `bestaetigt` | ohne `bestaetigt=true` nur die Rückfrage mit Anzahl; dann löschen | `assistent.versenden`, `newsletter.verwalten` |
 | `interessenten` | `tag`, `format` = `anzahl`\|`liste`\|`csv`, `seite` | Anzahl; Liste (100 je Seite); CSV wie in der Verwaltung | `assistent.lesen`, `kontakte.lesen`; csv: `kontakte.export` |
 
 ## 9. Testplan (zuerst rot)
@@ -189,7 +198,7 @@ Rechteprüfung wie bei den bestehenden Werkzeugen, zusätzlich die Empfänger-Re
   abgelaufen; Widerruf; Mindestabstand; Fälle aus Abschnitt 2; Rechte und Kundentrennung mit Gegenprobe; CSV.
 - **E2E (`tests/e2e.rs`, MariaDB + Mailpit):** Tag anlegen → vormerken (signiert, `/api/website/interesse`) → Mail in Mailpit → bestätigen → Filter und
   Export → Newsletter-Versand erreicht die vorgemerkte Adresse **nicht** → austragen. MCP alle
-  drei Werkzeuge.
+  fünf Werkzeuge. Von Hand gesetzter Tag + eigene Vormerkung → Mail kommt, Nachweis entsteht.
 - **SDK:** `client_test.php` (Pfad, Body, Signatur, Antworten) und `tests/e2e_vormerken.php` gegen den laufenden
   Server mit Mailpit, eingehängt wie `e2e_anmelden.php`.
 - **Browser (`e2e/tags.mjs`):** Seite Tags, Filter, Empfänger einzeln, Mail-Link-Ziele; leer und Fehler;
@@ -226,3 +235,84 @@ den Tag dazu, ihr Abo bleibt unverändert. Die Shop-Mail ist ein **eigener Versa
 - Bis dahin: CSV-Export mit `tag=`. Er enthält auch von Hand gesetzte Tags, aber keine zurückgenommenen Vormerkungen; wer ihn für den
   Versand in einem anderen Programm nutzt, verliert den Austragen-Link. Deshalb Folgekarte vor der Shop-Eröffnung:
   „Versand an einen Tag“.
+
+## 12. Mockups
+
+Entwürfe im bestehenden Design (keine Bildschirmfotos des Programms), Beispieldaten; Quelle
+`docs/konzept/interessentenliste-skizzen.mjs`. Das Anmeldeformular selbst fehlt absichtlich: es gehört der Website.
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Ist auf einen Blick klar, wofür Tags da sind und wie viele Personen jeder hat?</p><img src="bilder/tags-konzept/01-tags-rechner.png" alt="01-tags, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Ist auf einen Blick klar, wofür Tags da sind und wie viele Personen jeder hat?</p><img src="bilder/tags-konzept/01-tags-handy.png" alt="01-tags, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Weiß man ohne Erklärung, was zu tun ist?</p><img src="bilder/tags-konzept/02-tags-leer-rechner.png" alt="02-tags-leer, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Weiß man ohne Erklärung, was zu tun ist?</p><img src="bilder/tags-konzept/02-tags-leer-handy.png" alt="02-tags-leer, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Platzhalter in Form der Liste.</p><img src="bilder/tags-konzept/03-tags-laden-rechner.png" alt="03-tags-laden, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Platzhalter in Form der Liste.</p><img src="bilder/tags-konzept/03-tags-laden-handy.png" alt="03-tags-laden, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Verständlicher Fehler mit nächstem Schritt.</p><img src="bilder/tags-konzept/04-tags-fehler-rechner.png" alt="04-tags-fehler, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Verständlicher Fehler mit nächstem Schritt.</p><img src="bilder/tags-konzept/04-tags-fehler-handy.png" alt="04-tags-fehler, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Nur ansehen, ohne Knöpfe.</p><img src="bilder/tags-konzept/05-tags-ohne-recht-rechner.png" alt="05-tags-ohne-recht, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Nur ansehen, ohne Knöpfe.</p><img src="bilder/tags-konzept/05-tags-ohne-recht-handy.png" alt="05-tags-ohne-recht, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Alles zu einem Tag an einer Stelle; Mail-Text ist nur ein neutraler Vorschlag.</p><img src="bilder/tags-konzept/06-tag-dialog-rechner.png" alt="06-tag-dialog, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Alles zu einem Tag an einer Stelle; Mail-Text ist nur ein neutraler Vorschlag.</p><img src="bilder/tags-konzept/06-tag-dialog-handy.png" alt="06-tag-dialog, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Meldung direkt am Feld.</p><img src="bilder/tags-konzept/07-tag-doppelt-rechner.png" alt="07-tag-doppelt, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Meldung direkt am Feld.</p><img src="bilder/tags-konzept/07-tag-doppelt-handy.png" alt="07-tag-doppelt, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Rückfrage sagt, was passiert und was bleibt.</p><img src="bilder/tags-konzept/08-tag-loeschen-rechner.png" alt="08-tag-loeschen, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Rückfrage sagt, was passiert und was bleibt.</p><img src="bilder/tags-konzept/08-tag-loeschen-handy.png" alt="08-tag-loeschen, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Filter „Tag“ neben Status; Marken je Adresse.</p><img src="bilder/tags-konzept/09-empfaenger-filter-rechner.png" alt="09-empfaenger-filter, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Filter „Tag“ neben Status; Marken je Adresse.</p><img src="bilder/tags-konzept/09-empfaenger-filter-handy.png" alt="09-empfaenger-filter, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Leerer Treffer mit Rückweg.</p><img src="bilder/tags-konzept/10-empfaenger-leer-rechner.png" alt="10-empfaenger-leer, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Leerer Treffer mit Rückweg.</p><img src="bilder/tags-konzept/10-empfaenger-leer-handy.png" alt="10-empfaenger-leer, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Tags ändern und Nachweis lesen.</p><img src="bilder/tags-konzept/11-einzeln-rechner.png" alt="11-einzeln, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Tags ändern und Nachweis lesen.</p><img src="bilder/tags-konzept/11-einzeln-handy.png" alt="11-einzeln, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Nur lesen.</p><img src="bilder/tags-konzept/12-einzeln-ohne-recht-rechner.png" alt="12-einzeln-ohne-recht, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Nur lesen.</p><img src="bilder/tags-konzept/12-einzeln-ohne-recht-handy.png" alt="12-einzeln-ohne-recht, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Neutrale Mail ohne Werbe- oder Einwilligungstext.</p><img src="bilder/tags-konzept/13-mail-rechner.png" alt="13-mail, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Neutrale Mail ohne Werbe- oder Einwilligungstext.</p><img src="bilder/tags-konzept/13-mail-handy.png" alt="13-mail, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Ein Knopf, kein Formular.</p><img src="bilder/tags-konzept/14-link-bestaetigen-rechner.png" alt="14-link-bestaetigen, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Ein Knopf, kein Formular.</p><img src="bilder/tags-konzept/14-link-bestaetigen-handy.png" alt="14-link-bestaetigen, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Erfolg nach dem Bestätigen.</p><img src="bilder/tags-konzept/15-link-bestaetigt-rechner.png" alt="15-link-bestaetigt, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Erfolg nach dem Bestätigen.</p><img src="bilder/tags-konzept/15-link-bestaetigt-handy.png" alt="15-link-bestaetigt, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Ein Knopf.</p><img src="bilder/tags-konzept/16-link-austragen-rechner.png" alt="16-link-austragen, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Ein Knopf.</p><img src="bilder/tags-konzept/16-link-austragen-handy.png" alt="16-link-austragen, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Erfolg nach dem Austragen.</p><img src="bilder/tags-konzept/17-link-ausgetragen-rechner.png" alt="17-link-ausgetragen, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Erfolg nach dem Austragen.</p><img src="bilder/tags-konzept/17-link-ausgetragen-handy.png" alt="17-link-ausgetragen, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Sagt, was die Person tun kann.</p><img src="bilder/tags-konzept/18-link-ungueltig-rechner.png" alt="18-link-ungueltig, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Sagt, was die Person tun kann.</p><img src="bilder/tags-konzept/18-link-ungueltig-handy.png" alt="18-link-ungueltig, Handy" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Zum Vergleich: Einstieg liegt versteckt in „Empfänger“ (nicht empfohlen).</p><img src="bilder/tags-konzept/19-variante-b-rechner.png" alt="19-variante-b, Rechner" style="max-width:100%"></div>
+
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Zum Vergleich: Einstieg liegt versteckt in „Empfänger“ (nicht empfohlen).</p><img src="bilder/tags-konzept/19-variante-b-handy.png" alt="19-variante-b, Handy" style="max-width:100%"></div>
