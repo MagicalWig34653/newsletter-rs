@@ -57,10 +57,11 @@
       <div class="hidden overflow-hidden rounded-xl border md:block">
         <div class="flex h-10 items-center bg-muted/50 px-4"><Skeleton class="h-4 w-24" /></div>
         {#each { length: 20 }, i (i)}
-          <div class="grid h-[45px] grid-cols-[2fr_1fr_2fr_1fr] items-center gap-4 border-t px-4">
+          <div class="grid h-[45px] grid-cols-[2fr_1fr_1fr_1.5fr_1fr] items-center gap-4 border-t px-4">
             <Skeleton class="h-4 w-4/5" />
             <Skeleton class="h-6 w-20 rounded-full" />
             <Skeleton class="h-4 w-3/5" />
+            <Skeleton class="h-6 w-24 rounded-full" />
             <Skeleton class="h-4 w-20" />
           </div>
         {/each}

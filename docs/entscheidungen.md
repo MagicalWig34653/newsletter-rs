@@ -1291,3 +1291,11 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
 - Die Werkzeuge des Assistenten brauchen sein Recht **und** das Recht der Verwaltung (Schnittmenge). Grund: Über den
   Chat geht nie mehr als in der Oberfläche.
 - Austragen vor dem Bestätigen verwirft die offene Anfrage. Grund: Der zweite Link derselben Mail muss immer wirken.
+
+## 2026-12-17 – Oberfläche zu Tags: nur Anzeige und Bedienung, keine eigenen Texte für Leser (Karte C9CA7EA2)
+
+- **Entscheidung:** Die Seiten `/vormerkung/…` sind ein Knopf ohne Formular in `frontend/src/App.svelte` (wie beim
+  Newsletter). Empfänger mit Status `ohne` haben in der Verwaltung weder „Adresse ändern“ noch „Empfänger abmelden“,
+  und statt der leeren Newsletter-Nachweise steht der Verweis auf „Vormerkungen“.
+- **Grund:** Beide Knöpfe könnten bei `ohne` nur scheitern (kein Abo; der Server lehnt das Ändern ab). Einwilligungs-
+  und Formulartexte gehören der Website (Lino 17.12.).
