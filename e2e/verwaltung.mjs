@@ -725,7 +725,7 @@ await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
 await p.getByRole('alert').waitFor();
 await p.getByLabel('Code aus der Test-Mail').fill(code);
 await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
-await p.getByText(/Freigegeben\. \d+ Mails werden nach und nach verschickt\./).waitFor();
+await p.getByText(/Freigegeben\. (1 Mail wird|([02-9]|\d\d+) Mails werden) nach und nach verschickt\./).waitFor();
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'Text' }).waitFor(); // nach der Freigabe nur zum Ansehen
 // Laufender Versand: die Seite holt den Fortschritt alle 5 Sekunden neu. Die Vorschau bleibt dabei stehen und
@@ -839,6 +839,17 @@ await ohneKontaktLinks(p);
     });
     await platz.first().waitFor({ state: 'detached' });
   }
+
+  // Einzahl: Steht überall die 1, passt jeder Text dazu.
+  await p.route(api('uebersicht'), async (route) => {
+    const antwort = await route.fetch();
+    const d = { ...(await antwort.json()), angemeldet: 1, unbestaetigt: 1, abgemeldet: 1, heute_gesendet: 1 };
+    await route.fulfill({ response: antwort, json: d });
+  });
+  await p.goto(`${BASE}/verwaltung`);
+  for (const text of ['bekommt den Newsletter', 'wartet auf die Bestätigung', 'bekommt nichts mehr', 'Heute versendet: 1 Mail ·'])
+    await p.getByText(text).waitFor({ timeout: 5000 });
+  await p.unroute(api('uebersicht'));
 
   // Sitzung und die Seiten hinter Links: auch dort die Form statt nur Text.
   for (const [pfad, daten, form, text] of [

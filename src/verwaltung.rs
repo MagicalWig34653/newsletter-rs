@@ -1504,7 +1504,12 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
                 warnungen.push(json!({"art": "angehalten", "text": format!("Der Versand „{betreff}“ ist angehalten."), "versand": id}));
             }
             if fehl > 0 {
-                warnungen.push(json!({"art": "fehlschlaege", "text": format!("{fehl} Sendungen von „{betreff}“ sind endgültig gescheitert."), "versand": id}));
+                let (sendung, ist) = if fehl == 1 {
+                    ("Sendung", "ist")
+                } else {
+                    ("Sendungen", "sind")
+                };
+                warnungen.push(json!({"art": "fehlschlaege", "text": format!("{fehl} {sendung} von „{betreff}“ {ist} endgültig gescheitert."), "versand": id}));
             }
             json!({
                 "id": id, "betreff": betreff, "status": status, "zustand": versand::zustand(&status),
@@ -1566,7 +1571,8 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
         n as u64
     };
     if unzustellbar > 0 {
-        warnungen.push(json!({"art": "unzustellbar", "text": format!("{unzustellbar} Empfänger sind zurzeit nicht erreichbar.")}));
+        let ist = if unzustellbar == 1 { "ist" } else { "sind" };
+        warnungen.push(json!({"art": "unzustellbar", "text": format!("{unzustellbar} Empfänger {ist} zurzeit nicht erreichbar.")}));
     }
     Ok(json!({
         "angemeldet": n("subscribed"),

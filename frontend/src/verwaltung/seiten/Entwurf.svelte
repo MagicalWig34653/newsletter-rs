@@ -129,7 +129,7 @@
     if (r.status === 200) {
       code = '';
       // Freigegeben heißt: ab jetzt ein Versand. Die Person sieht dort den Fortschritt.
-      app.meldung = { art: 'ok', text: `Freigegeben. ${zahl(r.daten.sendungen)} Mails werden nach und nach verschickt.` };
+      app.meldung = { art: 'ok', text: `Freigegeben. ${r.daten.sendungen === 1 ? '1 Mail wird' : `${zahl(r.daten.sendungen)} Mails werden`} nach und nach verschickt.` };
       geheZu(`/campaigns/${id}`, true);
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
