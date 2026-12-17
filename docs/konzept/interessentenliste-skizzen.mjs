@@ -20,7 +20,7 @@ main{flex:1;min-width:0}.top{border-bottom:1px solid var(--line);padding:16px 28
 h1{margin:0 0 4px;font-size:30px;letter-spacing:-.01em}h2{font-size:18px;margin:0 0 10px}p{margin:0 0 12px}.m{color:var(--mut)}.klein{font-size:13px}
 .kopf{display:flex;justify-content:space-between;gap:16px;align-items:flex-end;margin-bottom:20px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 16px;border:1px solid var(--line);border-radius:10px;font-weight:600;background:var(--card);white-space:nowrap}
-.btn.p{background:var(--pri);color:var(--prifg);border-color:var(--pri)}.btn.r{color:var(--bad)}
+.btn svg.bs{width:16px;height:16px;margin-right:8px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}.suche{position:relative}.suche svg{position:absolute;left:12px;bottom:12px;width:16px;height:16px;fill:none;stroke:var(--mut);stroke-width:2}.suche .inp{padding-left:36px}.btn.p{background:var(--pri);color:var(--prifg);border-color:var(--pri)}.btn.r{color:var(--bad)}
 .zeile{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.feld{display:block;margin-bottom:14px}.feld>label{display:block;font-weight:600;margin-bottom:5px}
 .inp{border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:40px;background:var(--card)}
 .sel:after{content:"▾";float:right;margin-left:14px}
@@ -51,35 +51,45 @@ const ico = {
   'Mailserver': '<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/>',
   'Kunden': '<rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"/>',
   'Einstellungen': '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 2.5"/>',
+  'Server': '<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><circle cx="12" cy="17.5" r="1.5"/>',
+  'Download': '<path d="M12 3v12M7 10l5 5 5-5M4 19h16"/>',
+  'Plus': '<path d="M12 5v14M5 12h14"/>',
+  'Lupe': '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
   'Konto': '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   'Abmelden': '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   'Darstellung': '<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16" cy="10" r="1"/>',
 };
 const sym = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ico[n]}</svg>`;
+const bs = (n) => `<svg class="bs" viewBox="0 0 24 24" aria-hidden="true">${ico[n]}</svg>`;
 const eintrag = (n, an) => `<span class="l ${n === an ? 'an' : ''}">${sym(n)}${n}</span>`;
 // Leiste wie Shell.svelte/navigation.ts; „Tags“ steht in der Gruppe Newsletter direkt unter „Empfänger“.
 const nav = (an) => `<aside><div class="logo"><span class="kachel">B</span><span style="line-height:1.2;display:block"><b style="margin:0;display:block">Beispielpraxis</b><span class="m klein" style="display:block;padding:0">Newsletter</span></span></div><small>Newsletter</small>${
   ['Übersicht', 'Empfänger', 'Tags', 'Entwürfe', 'Versände', 'Import'].map((n) => eintrag(n, an)).join('')
-}<small>Verwaltung</small>${['Personen & Rechte', 'Mailserver', 'Kunden', 'Einstellungen'].map((n) => eintrag(n, an)).join('')
+}<small>Verwaltung</small>${['Personen & Rechte', 'Mailserver', 'Kunden', 'Server', 'Einstellungen'].map((n) => eintrag(n, an)).join('')
 }<div class="unten"><span class="l">${sym('Konto')}Clara Chef</span><span class="l">${sym('Abmelden')}Abmelden</span></div></aside>`;
 const app = (an, inhalt, handy) => `<div class="app">${nav(an)}<main><div class="top"><span class="pf">${handy ? '☰ &nbsp;' : ''}<span class="kachel k">B</span>${handy ? '' : 'Newsletter › '}${an}</span>${sym('Darstellung')}</div><div class="in">${inhalt}</div></main></div>`;
 const kopf = (h, t, knoepfe = '') => `<div class="kopf"><div><h1>${h}</h1><div class="m">${t}</div></div><div class="zeile">${knoepfe}</div></div>`;
-const tagsKopf = (k = '<span class="btn p">+ Neuer Tag</span>') => kopf('Tags', 'Merkmale an Adressen, zum Beispiel wer sich für den Kartenverkauf vorgemerkt hat.', k);
+const tagsKopf = (k = `<span class="btn p">${bs('Plus')}Neuer Tag</span>`) => kopf('Tags', 'Merkmale an Adressen, zum Beispiel wer sich für den Kartenverkauf vorgemerkt hat.', k);
 const tab = (sp, th, zeilen) => `<div class="tab" style="--sp:${sp}"><div class="tr th">${th.map((x) => `<div>${x}</div>`).join('')}</div>${zeilen.map((z) => `<div class="tr">${z.map((x) => `<div>${x}</div>`).join('')}</div>`).join('')}</div>`;
 const tagTab = (knopf = true) => tab('1fr 150px 130px', ['Name', 'Adressen', ''], [['Kartenverkauf', '3'], ['Sommerfest', '2'], ['Adventsmarkt', '0']].map(([n, z]) => [
   `<b>${n}</b>`, `<a>${z} Personen</a>`, knopf ? '<span class="btn">Bearbeiten</span>' : '']));
 const filter = (handy, tag) => `<div class="filter ${handy ? '' : 'zeile'}" style="align-items:flex-end">
-  <div class="feld" style="flex:1"><label>Suche</label><div class="inp m">Teil der Adresse</div></div>
+  <div class="feld suche" style="flex:1"><label>Suche</label>${sym('Lupe')}<div class="inp m">Teil der Adresse</div></div>
   <div class="feld" style="min-width:170px"><label>Status</label><div class="inp sel">Alle</div></div>
   <div class="feld" style="min-width:190px"><label>Tag</label><div class="inp sel">${tag}</div></div></div>`;
-const empfKopf = kopf('Empfänger', 'Wer den Newsletter bekommt und wer nicht.', '<span class="btn">Als Tabelle herunterladen</span><span class="btn p">+ Empfänger hinzufügen</span>');
+const empfKopf = kopf('Empfänger', 'Wer den Newsletter bekommt und wer nicht.', `<span class="btn">${bs('Download')}Als Tabelle herunterladen</span><span class="btn p">${bs('Plus')}Empfänger hinzufügen</span>`);
 const marke = '<span class="chip tag">Kartenverkauf</span>';
 const sommer = '<span class="chip tag">Sommerfest</span>';
-const liste = tab('1.4fr 120px 110px 1fr 90px', ['Adresse', 'Status', 'Herkunft', 'Tags', 'Eingetragen am'], [
-  ['anna@example.test', '<span class="chip ok">angemeldet</span>', 'Anmeldeseite', marke, '01.07.2026'],
-  ['bert@example.test', '<span class="chip">kein newsletter</span>', 'Website', `${marke} ${sommer}`, '17.12.2026'],
-  ['clara@example.test', '<span class="chip">abgemeldet</span>', 'Anmeldeseite', `${marke} ${sommer}`, '10.01.2025'],
-].map(([a, ...r]) => [`<b>${a}</b>`, ...r]));
+const daten = [
+  ['anna@example.test', '<span class="chip ok">angemeldet</span>', 'Anmeldeseite', [marke], '01.07.2026'],
+  ['bert@example.test', '<span class="chip">kein newsletter</span>', 'Website', [marke, sommer], '17.12.2026'],
+  ['clara@example.test', '<span class="chip">abgemeldet</span>', 'Anmeldeseite', [marke, sommer], '10.01.2025'],
+];
+// Rechner: Tabelle wie Empfaenger.svelte (Herkunft und Datum grau), neu nur die Spalte „Tags“.
+// Handy: Karte wie Empfaenger.svelte:171–181 (Adresse; darunter Status und „Herkunft · Datum“ klein und grau); neu nur eine Zeile mit den Tags.
+const liste = (handy) => handy
+  ? daten.map(([a, st, h, t, d]) => `<div class="karte" style="padding:12px;margin-bottom:8px"><b style="display:block">${a}</b><div class="zeile" style="gap:8px;margin-top:4px;flex-wrap:nowrap">${st}<span class="m" style="font-size:12px">${h} · ${d}</span></div><div class="zeile" style="gap:6px;margin-top:8px">${t.join(' ')}</div></div>`).join('')
+  : tab('1.4fr 120px 110px 1fr 90px', ['Adresse', 'Status', 'Herkunft', 'Tags', 'Eingetragen am'], daten.map(([a, st, h, t, d]) => [`<b>${a}</b>`, st, `<span class="m">${h}</span>`, t.join(' '), `<span class="m">${d}</span>`]));
 const einzeln = (darf) => `<p class="m">‹ Empfänger</p><h1 style="font-size:24px">bert@example.test</h1><p><span class="chip">kein newsletter</span></p>
   <div class="karte"><h2>Tags</h2><div class="zeile"><span class="chip tag">Kartenverkauf${darf ? ' &nbsp;✕' : ''}</span><span class="chip tag">Sommerfest${darf ? ' &nbsp;✕' : ''}</span></div>
   <p class="m klein" style="margin-top:8px">„Sommerfest“ wurde von Hand gesetzt, ohne eigene Bestätigung.</p>
@@ -104,8 +114,8 @@ const ansichten = [
     <div class="ende" style="justify-content:space-between"><span class="btn r">Löschen</span><span class="zeile"><span class="btn">Abbrechen</span><span class="btn p">Speichern</span></span></div>`), h)],
   ['07-tag-doppelt', 'Neuer Tag: Name schon vergeben', (h) => app('Tags', dialog(`<h2>Neuer Tag</h2><div class="feld"><label>Name</label><div class="inp" style="border-color:var(--bad)">Kartenverkauf</div><div class="klein" style="color:var(--bad)">Diesen Tag gibt es schon.</div></div><div class="ende"><span class="btn">Abbrechen</span><span class="btn p">Anlegen</span></div>`), h)],
   ['08-tag-loeschen', 'Tag löschen: Rückfrage', (h) => app('Tags', dialog(`<h2>Tag „Kartenverkauf“ löschen?</h2><p>Er wird bei 3 Personen entfernt. Die Adressen selbst bleiben. Die Website kann danach niemanden mehr dafür eintragen.</p><div class="ende"><span class="btn">Abbrechen</span><span class="btn r">Löschen</span></div>`), h)],
-  ['09-empfaenger-filter', 'Empfänger nach Tag gefiltert', (h) => app('Empfänger', empfKopf + filter(h, 'Kartenverkauf') + '<p class="m">3 Empfänger</p>' + liste, h)],
-  ['10-empfaenger-leer', 'Empfänger: Filter ohne Treffer', (h) => app('Empfänger', empfKopf + filter(h, 'Adventsmarkt') + '<div class="karte leer"><p><b>Niemand hat diesen Tag.</b></p><span class="btn">Filter zurücksetzen</span></div>', h)],
+  ['09-empfaenger-filter', 'Empfänger nach Tag gefiltert', (h) => app('Empfänger', empfKopf + filter(h, 'Kartenverkauf') + '<p class="m">3 Empfänger</p>' + liste(h), h)],
+  ['10-empfaenger-leer', 'Empfänger: Filter ohne Treffer', (h) => app('Empfänger', empfKopf + filter(h, 'Adventsmarkt') + '<div class="karte leer"><p><b>Niemand hat diesen Tag.</b></p><span class="btn">Suche und Filter zurücksetzen</span></div>', h)],
   ['11-einzeln', 'Empfänger einzeln: Tags und Vormerkungen', (h) => app('Empfänger', einzeln(true), h)],
   ['12-einzeln-ohne-recht', 'Empfänger einzeln ohne Änderungsrecht', (h) => app('Empfänger', einzeln(false), h)],
   ['13-mail', 'Bestätigungs-Mail (neutraler Vorschlag)', () => seite('<p class="m klein">Betreff: Bitte bestätigen: Kartenverkauf</p><p>Bitte bestätigen Sie Ihren Eintrag „Kartenverkauf“. Wenn Sie das nicht waren, müssen Sie nichts tun.</p><p><span class="btn p">Bestätigen</span></p><p class="m klein">Später wieder austragen: <a>Austragen</a></p>')],
@@ -114,8 +124,8 @@ const ansichten = [
   ['16-link-austragen', 'Link aus der Mail: austragen', () => seite('<h2>Austragen</h2><p>Kartenverkauf</p><span class="btn p">Austragen</span>')],
   ['17-link-ausgetragen', 'Nach dem Austragen', () => seite('<h2>Sie sind ausgetragen.</h2><p class="m">Sie können diese Seite schließen.</p>')],
   ['18-link-ungueltig', 'Link ungültig oder abgelaufen (Bestätigen)', () => seite('<h2>Dieser Link ist nicht mehr gültig.</h2><p class="m">Bitte tragen Sie sich auf der Website noch einmal ein.</p>')],
-  ['18b-austragen-ungueltig', 'Austragen-Link ungültig oder abgelaufen', () => seite('<h2>Dieser Link ist nicht mehr gültig.</h2><p class="m">Wenn Sie keine Mails mehr möchten, schreiben Sie uns kurz.</p>')],
-  ['19-variante-b', 'Variante B (nicht empfohlen): Tags nur als Fenster in „Empfänger“', (h) => app('Empfänger', empfKopf + filter(h, 'alle') + liste + `<div class="schleier"><div class="dlg"><h2>Tags verwalten</h2>${['Kartenverkauf', 'Sommerfest'].map((n) => `<div class="zeile" style="justify-content:space-between;margin-bottom:10px"><b>${n}</b><span class="btn">Bearbeiten</span></div>`).join('')}<div class="ende"><span class="btn">Schließen</span><span class="btn p">+ Neuer Tag</span></div></div></div>`, h).replace(eintrag('Tags', ''), '')],
+  ['18b-austragen-ungueltig', 'Austragen-Link ungültig oder abgelaufen', () => seite('<h2>Dieser Link ist nicht mehr gültig.</h2><p class="m">Wenn Sie keine Mails mehr möchten, antworten Sie auf die Mail, die Sie bekommen haben.</p>')],
+  ['19-variante-b', 'Variante B (nicht empfohlen): Tags nur als Fenster in „Empfänger“', (h) => app('Empfänger', empfKopf + filter(h, 'alle') + liste(h) + `<div class="schleier"><div class="dlg"><h2>Tags verwalten</h2>${['Kartenverkauf', 'Sommerfest'].map((n) => `<div class="zeile" style="justify-content:space-between;margin-bottom:10px"><b>${n}</b><span class="btn">Bearbeiten</span></div>`).join('')}<div class="ende"><span class="btn">Schließen</span><span class="btn p">+ Neuer Tag</span></div></div></div>`, h).replace(eintrag('Tags', ''), '')],
 ];
 
 const browser = await chromium.launch();

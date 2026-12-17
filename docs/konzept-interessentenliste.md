@@ -148,7 +148,7 @@ Leiste mit Symbolen, Kunden-Logo und Namen oben, Einträge Übersicht, Empfänge
 darunter Verwaltung und unten Person mit Abmelden. **Platz und Symbol von „Tags“:** Gruppe Newsletter, direkt unter
 „Empfänger“ (vor „Entwürfe“), Symbol „Tag“ (Lucide `Tag`), Beschreibung in `navigation.ts`, Recht `kontakte.lesen`.
 Die Empfänger-Tabelle behält ihre Spalten Adresse, Status, Herkunft und „Eingetragen am“; neu ist nur die Spalte „Tags“
-(zwischen Herkunft und „Eingetragen am“). Status `ohne` heißt überall gleich **„kein newsletter“** (Marke und Filter).
+(zwischen Herkunft und „Eingetragen am“). Am Handy bleibt die Karte wie in der App (Adresse; darunter Status und klein, grau „Herkunft · Datum“); neu ist nur eine Zeile mit den Tag-Marken darunter. Status `ohne` heißt überall gleich **„kein newsletter“** (Marke und Filter).
 
 Jede Ansicht: Laden (`Laden`/Skeleton), Fehler (`Ladefehler` mit „Erneut versuchen“), Leer, ohne Recht; 390 px und
 Rechner; hell und dunkel. Keine Fachwörter wie „Token“ oder „Slug“.
@@ -163,12 +163,12 @@ Rechner; hell und dunkel. Keine Fachwörter wie „Token“ oder „Slug“.
   Löschen mit Rückfrage: „Tag „X“ bei 3 Personen entfernen und löschen? Die Adressen selbst bleiben. Die Website kann
   danach niemanden mehr dafür eintragen.“ Doppelter Name: „Diesen Tag gibt es schon.“
 - **Empfänger:** Auswahl „Tag: alle“, Statusfilter „kein newsletter“, Tag-Marken je Zeile (umbrechend), Export folgt
-  dem Filter. Leer mit Filter: „Niemand hat diesen Tag.“ mit „Filter zurücksetzen“.
+  dem Filter. Leer mit Filter: „Niemand hat diesen Tag.“ mit „Suche und Filter zurücksetzen“.
 - **Empfänger einzeln:** Karte „Tags“ (Marken mit Entfernen, Auswahl „Tag hinzufügen“; ohne Recht nur lesen; ohne
   angelegte Tags Verweis auf die Seite Tags) und „Vormerkungen“ (Datum, bestätigt, zurückgenommen, Wortlaut).
 - **Mail-Link-Ziele** (`App.svelte`, wie beim Newsletter): Knopf „Bestätigen“ bzw. „Austragen“, danach „Ihr Eintrag
   ist bestätigt.“ bzw. „Sie sind ausgetragen.“; ungültiger oder abgelaufener Bestätigen-Link: „Dieser Link ist nicht mehr gültig. Bitte tragen Sie sich auf der
-  Website noch einmal ein.“; ungültiger Austragen-Link: „Dieser Link ist nicht mehr gültig. Wenn Sie keine Mails mehr möchten, schreiben Sie uns kurz.“
+  Website noch einmal ein.“; ungültiger Austragen-Link: „Dieser Link ist nicht mehr gültig. Wenn Sie keine Mails mehr möchten, antworten Sie auf die Mail, die Sie bekommen haben.“
   Kein Formular, keine Einwilligungstexte.
 
 ## 7. PHP-SDK (`sdk/php`)
