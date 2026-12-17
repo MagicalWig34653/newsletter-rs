@@ -154,7 +154,7 @@ impl Server {
         let t = self.store.tag(id).await.map_err(fehler)?;
         Ok((
             format!(
-                "Tag „{}“ gespeichert. Die Website trägt Personen mit dem Namen „{}“ ein.",
+                "Tag „{}“ gespeichert. Kennung: {}. Mit ihr trägt die Website Personen ein.",
                 t.name, t.kennung
             ),
             json!({"name": t.name, "kennung": t.kennung}),
@@ -257,12 +257,12 @@ impl Server {
 }
 
 pub(super) fn werkzeuge() -> Vec<Value> {
-    let tag = json!({"type": "string", "description": "Name oder Website-Name (Kennung) des Tags (siehe tags)"});
+    let tag = json!({"type": "string", "description": "Kennung oder Name des Tags (siehe tags)"});
     let lesend = json!({"readOnlyHint": true, "openWorldHint": false});
     let aendernd = |weg: bool| json!({"readOnlyHint": false, "destructiveHint": weg, "idempotentHint": true, "openWorldHint": false});
     vec![
         json!({"name": "tags", "title": "Tags auflisten",
-            "description": "Die Tags (Merkmale an Adressen) mit Name, Kennung für die Website und Zahl der Personen.",
+            "description": "Die Tags (Merkmale an Adressen) mit Name, Kennung (für die Website) und Zahl der Personen.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": lesend}),
         json!({"name": "tag_setzen", "title": "Tag bei einer Adresse setzen oder entfernen",
@@ -275,7 +275,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "annotations": aendernd(false)}),
         json!({"name": "tag_speichern", "title": "Tag anlegen oder ändern",
             "description": "Legt einen Tag an (ohne tag) oder ändert Name und Bestätigungs-Mail eines vorhandenen. \
-                            Die Antwort nennt den Namen für die Website; er bleibt beim Umbenennen gleich.",
+                            Die Antwort nennt die Kennung, mit der die Website Personen einträgt; sie bleibt beim Umbenennen gleich.",
             "inputSchema": {"type": "object", "properties": {
                 "tag": tag, "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
                 "mail_betreff": {"type": "string", "description": "Betreff der Bestätigungs-Mail; leer = neutraler Vorschlag. {{tag}} und {{kunde}} werden ersetzt"},

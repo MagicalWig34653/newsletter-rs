@@ -81,14 +81,14 @@ final class Client
     }
 
     /**
-     * Merkt einen Leser für ein Angebot vor (Interessentenliste), ohne ihn zum Newsletter anzumelden. Bei `ok` ist die
-     * Bestätigungs-Mail unterwegs; erst der Klick darin setzt den Tag.
+     * Merkt einen Leser für ein Angebot vor (Interessentenliste), ohne ihn zum Newsletter anzumelden. Erst der Klick in
+     * der Bestätigungs-Mail setzt den Tag. `ok` heißt angenommen, nicht in jedem Fall verschickt (siehe README).
      *
-     * Die Texte des Formulars stellt die Website: Sie übergibt, welcher Fassung der Leser zugestimmt hat; das
+     * Die Texte des Formulars stellt die Website: Sie übergibt, welcher Version der Leser zugestimmt hat; das
      * Newsletter-System protokolliert sie als Nachweis.
      *
      * @param string $tag Kennung des Tags (aus der Verwaltung des Newsletter-Systems)
-     * @param string $einwilligungVersion Fassung der angezeigten Einwilligung (1 bis 64 Zeichen)
+     * @param string $einwilligungVersion Version der angezeigten Einwilligung (1 bis 64 Zeichen)
      * @param string $turnstile Antwort des Turnstile-Widgets (`cf-turnstile-response`)
      * @param string $einwilligungText angezeigter Wortlaut (bis 1000 Zeichen)
      * @param string $quelle Herkunft, z. B. `website-angebot` (Standard `website`)
