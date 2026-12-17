@@ -29,14 +29,13 @@ while [ $# -gt 0 ]; do
 done
 command -v curl >/dev/null || fail "curl fehlt"
 TAG="" PORT="" NODE="" PORT_BEV="" STACK=""
-wert() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 | tr -d "'\""; } # der letzte Eintrag gilt, wie beim Einlesen mit Bash
 if [ -f "$ENV_FILE" ]; then
-  TAG="$(wert NEWSLETTER_IMAGE_TAG)"
-  if [ "$MODE" = compose ]; then PORT="$(wert NEWSLETTER_PORT)"; PORT="${PORT:-8080}"
+  TAG="$(env_wert NEWSLETTER_IMAGE_TAG)"
+  if [ "$MODE" = compose ]; then PORT="$(env_wert NEWSLETTER_PORT)"; PORT="${PORT:-8080}"
   else
-    PORT="$(wert NEWSLETTER_SWARM_PORT)"; PORT="${PORT:-38090}"
-    NODE="$(wert NEWSLETTER_BEVORZUGTER_NODE)"; PORT_BEV="$(wert NEWSLETTER_BEVORZUGT_PORT)"; PORT_BEV="${PORT_BEV:-38091}"
-    STACK="$(wert STACK)"; STACK="${STACK:-newsletter}"
+    PORT="$(env_wert NEWSLETTER_SWARM_PORT)"; PORT="${PORT:-38090}"
+    NODE="$(env_wert NEWSLETTER_BEVORZUGTER_NODE)"; PORT_BEV="$(env_wert NEWSLETTER_BEVORZUGT_PORT)"; PORT_BEV="${PORT_BEV:-38091}"
+    STACK="$(env_wert STACK)"; STACK="${STACK:-newsletter}"
   fi
 fi
 [ -n "$URL" ] || URL="http://127.0.0.1:${PORT:-$([ "$MODE" = compose ] && echo 8080 || echo 38090)}"

@@ -537,9 +537,10 @@ case "$1 ${2:-}" in
     case "$*" in
       *node-waechter*) [ -n "${STUB_WAECHTER_DA:-}" ] || exit 1; exit 0 ;;
       *app-bevorzugt*) [ -e "$STUB_DIR/pinned" ] || [ -n "${STUB_BEVORZUGT_DA:-}" ] || exit 1 ;;
+      *_migrate*) [ -z "${STUB_ERST:-}" ] || exit 1 ;;
     esac
     case "$*" in
-      *UpdateStatus*) echo completed ;;
+      *UpdateStatus*) echo "${STUB_UPDATE:-completed}" ;;
       *Replicas*) echo 1 ;;
       *) exit 0 ;;
     esac ;;
@@ -596,7 +597,49 @@ pruefe "  höchstens fünf Versuche" gleich "$(grep -c '^docker stack deploy' "$
 STUB_SEQ_TEXT="secret not found" STUB_TAG=sha-aaaaaaa seq_lauf deploy 99 "$WORK/seq-anders.out" --redeploy; rc=$?
 pruefe "--redeploy: anderer Fehler wird nicht wiederholt, aber erklärt" bash -c '[ "$1" != 0 ] && grep -q "secret not found" "$2" && grep -q "update.sh --redeploy" "$2" && [ "$(grep -c "^docker stack deploy" "$3")" = 1 ]' _ "$rc" "$WORK/seq-anders.out" "$STUB_LOG"
 seq_lauf deploy 99 "$WORK/seq-up.out" --tag sha-bbbbbbb --skip-backup; rc=$?
-pruefe "Update: scheitert das Ausrollen nach der Migration, nennt es --redeploy" bash -c '[ "$1" != 0 ] && grep -q "update.sh --redeploy" "$2"' _ "$rc" "$WORK/seq-up.out"
+pruefe "Update: scheitert das Ausrollen nach der Migration, nennt es denselben Update-Befehl" bash -c '[ "$1" != 0 ] && grep -q "update.sh --tag sha-bbbbbbb" "$2" && ! grep -q -- "--redeploy" "$2"' _ "$rc" "$WORK/seq-up.out"
+
+echo "== update.sh: der gemerkte Stand ändert sich erst nach Erfolg (Swarm)"
+stand() { grep -E '^NEWSLETTER_(IMAGE_TAG|IMAGE_TAG_PREVIOUS|MIGRATE_ON_START)=.' "$1" | sort; }
+stand_ist() { gleich "$(stand "$1")" "$(cat "$WORK/stand.vorher")"; }
+ausgang() { # IMAGE_TAG [VORGAENGER]: Stand vor dem Lauf
+  cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=%s\n' "$1" >> "$U/.env"
+  [ -z "${2:-}" ] || printf 'NEWSLETTER_IMAGE_TAG_PREVIOUS=%s\n' "$2" >> "$U/.env"
+  stand "$U/.env" > "$WORK/stand.vorher"; rm -f "$STUB_DIR"/seq.*; : > "$STUB_LOG"
+}
+swarm_up() { # Ausgabedatei Argumente...
+  local aus="$1"; shift
+  NEWSLETTER_WARTEN=0 PATH="$BIN2:$PATH" timeout 60 "$B" "$U/deploy/swarm/update.sh" "$@" --skip-backup --yes > "$aus" 2>&1 </dev/null
+}
+stack_kaputt() { STUB_SEQ_BEI=deploy STUB_SEQ=99 STUB_SEQ_TEXT="secret not found" swarm_up "$@"; }
+ausgang sha-aaaaaaa sha-9999999
+stack_kaputt "$WORK/st-deploy.out" --tag sha-bbbbbbb; rc=$?
+pruefe "stack deploy scheitert: Abbruch" nicht gleich "$rc" 0
+pruefe "  .env nennt weiter den bisherigen Stand und Vorgänger" stand_ist "$U/.env"
+swarm_up "$WORK/st-deploy2.out" --tag sha-bbbbbbb; rc=$?
+pruefe "  zweiter Lauf holt das Update nach" bash -c '[ "$1" = 0 ] && grep -qx NEWSLETTER_IMAGE_TAG=sha-bbbbbbb "$2" && grep -qx NEWSLETTER_IMAGE_TAG_PREVIOUS=sha-aaaaaaa "$2"' _ "$rc" "$U/.env"
+ausgang sha-aaaaaaa
+STUB_UPDATE=rollback_completed swarm_up "$WORK/st-rollt.out" --tag sha-bbbbbbb; rc=$?
+pruefe "Swarm rollt das neue Abbild zurück: Abbruch, .env bleibt" bash -c '[ "$1" != 0 ] && grep -q "zurückgerollt" "$2"' _ "$rc" "$WORK/st-rollt.out"
+pruefe "  .env nennt weiter den bisherigen Stand" stand_ist "$U/.env"
+pruefe "  nennt den Befehl zum Wiederholen" enthaelt "$WORK/st-rollt.out" "update.sh --tag sha-bbbbbbb"
+ausgang sha-aaaaaaa
+STUB_MIGRATION="Failed 1 second ago" swarm_up "$WORK/st-mig.out" --tag sha-bbbbbbb; rc=$?
+pruefe "Migration scheitert: Abbruch, .env nennt weiter den bisherigen Stand" bash -c '[ "$1" != 0 ]' _ "$rc"
+pruefe "  Stand unverändert" stand_ist "$U/.env"
+ausgang ""
+STUB_ERST=1 stack_kaputt "$WORK/st-erst.out" --tag sha-bbbbbbb; rc=$?
+pruefe "erste Einrichtung, stack deploy scheitert: Abbruch" bash -c '[ "$1" != 0 ] && grep -q "Stack nicht angelegt" "$2"' _ "$rc" "$WORK/st-erst.out"
+pruefe "  .env merkt sich keinen Stand" stand_ist "$U/.env"
+STUB_ERST=1 swarm_up "$WORK/st-erst2.out" --tag sha-bbbbbbb; rc=$?
+pruefe "  zweiter Lauf installiert" bash -c '[ "$1" = 0 ] && grep -qx NEWSLETTER_IMAGE_TAG=sha-bbbbbbb "$2" && grep -q "^docker stack deploy" "$3"' _ "$rc" "$U/.env" "$STUB_LOG"
+ausgang sha-bbbbbbb sha-aaaaaaa
+STUB_TAG=sha-aaaaaaa stack_kaputt "$WORK/st-zurueck.out" --rollback; rc=$?
+pruefe "Rückweg, stack deploy scheitert: Abbruch" nicht gleich "$rc" 0
+pruefe "  .env nennt weiter Stand und Rücksprungziel" stand_ist "$U/.env"
+pruefe "  nennt den Befehl zum Wiederholen" enthaelt "$WORK/st-zurueck.out" "update.sh --rollback --tag sha-aaaaaaa"
+STUB_TAG=sha-aaaaaaa swarm_up "$WORK/st-zurueck2.out" --rollback; rc=$?
+pruefe "  zweiter Lauf geht zurück" bash -c '[ "$1" = 0 ] && grep -qx NEWSLETTER_IMAGE_TAG=sha-aaaaaaa "$2" && grep -qx NEWSLETTER_IMAGE_TAG_PREVIOUS=sha-bbbbbbb "$2"' _ "$rc" "$U/.env"
 cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
 # Dialog: die Liste steht im selben (einzigen) Bestätigungsdialog, nicht davor
 cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"
@@ -764,12 +807,19 @@ case "$*" in
   "info --format"*) echo true ;;
   "compose version"*) echo "Docker Compose version v2" ;;
   *"ps --format"*|*"ps -q"*) echo cid ;;
-  *"inspect --format"*) echo healthy ;;
+  *"inspect --format"*) echo "${STUB_GESUND:-healthy}" ;;
   *"image inspect"*) exit 0 ;;
   "create "*) echo "cid-${2##*:}" ;;
   "cp cid-"*":/usr/local/bin/newsletter"*) case "$2" in cid-"${STUB_OHNE_TRENNUNG:-keins}":*) echo alt > "$3" ;; *) echo "x mandant_mitglieder x" > "$3" ;; esac ;;
   *" run --rm "*"app migrate") [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;;
 esac
+if [ "$1" = compose ]; then
+  printf 'compose-env tag=%s migrate=%s\n' "${NEWSLETTER_IMAGE_TAG:-}" "${NEWSLETTER_MIGRATE_ON_START:-}" >> "$STUB_LOG"
+  case "$*" in
+    *" pull "*) [ "${STUB_COMPOSE_FEHLER:-}" != pull ] || { echo "Netz weg" >&2; exit 1; } ;;
+    *" up -d"*) [ "${STUB_COMPOSE_FEHLER:-}" != up ] || { echo "Port belegt" >&2; exit 1; } ;;
+  esac
+fi
 exit 0
 EOF
 chmod +x "$BIN2/docker"
@@ -841,14 +891,16 @@ pruefe "compose settings.sh --set" "$B" "$CP/deploy/compose/settings.sh" --env "
 # Gesundheitsprüfung mit Version gegen einen kleinen Testserver
 PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 python3 -I - "$PORT" > /dev/null 2>&1 <<'PY' &
-import http.server, sys
+import http.server, socketserver, sys
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         ok = self.path in ("/health", "/ready")
         self.send_response(200 if ok else 404); self.send_header("Content-Type", "application/json"); self.end_headers()
         self.wfile.write(b'{"status":"ok","version":"9.8.7"}' if ok else b"{}")
     def log_message(self, *a): pass
-http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+class S(http.server.HTTPServer):
+    def server_bind(self): socketserver.TCPServer.server_bind(self)  # ohne Namensauflösung: die dauert auf manchen Rechnern länger als der sleep
+S(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 PY
 SERVER=$!; sleep 1
 "$B" "$CP/deploy/compose/healthcheck.sh" --url "http://127.0.0.1:$PORT" > "$WORK/health.out" 2>&1; rc=$?
@@ -1047,6 +1099,45 @@ pruefe "ohne Terminal und ohne --yes: bricht ab mit Hinweis" bash -c '[ "$1" != 
 pruefe "--yes --domain nur mit Domain und Datenbank: Exit 0" gleich "$rc" 0
 pruefe "  https://<domain>" wert_ist "$NF/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
 
+echo "== compose update.sh: der gemerkte Stand ändert sich erst nach Erfolg"
+CF="$WORK/compose-fehler"; projekt "$CF"
+ausgang_c() { # IMAGE_TAG [VORGAENGER]
+  cp "$CP/.env" "$CF/.env"; sed -i.x '/^NEWSLETTER_IMAGE_TAG/d;/^NEWSLETTER_MIGRATE_ON_START=/d' "$CF/.env"; rm -f "$CF/.env.x"
+  [ -z "$1" ] || printf 'NEWSLETTER_IMAGE_TAG=%s\n' "$1" >> "$CF/.env"
+  [ -z "${2:-}" ] || printf 'NEWSLETTER_IMAGE_TAG_PREVIOUS=%s\n' "$2" >> "$CF/.env"
+  stand "$CF/.env" > "$WORK/stand.vorher"; : > "$STUB_LOG"
+}
+upc() { # Ausgabedatei Argumente...
+  local aus="$1"; shift
+  PATH="$BIN2:$PATH" timeout 60 "$B" "$CF/deploy/compose/update.sh" "$@" --skip-backup --yes > "$aus" 2>&1 </dev/null
+}
+for schritt in pull up; do
+  ausgang_c sha-aaaaaaa sha-9999999
+  STUB_COMPOSE_FEHLER=$schritt upc "$WORK/cf-$schritt.out" --tag sha-bbbbbbb; rc=$?
+  pruefe "compose $schritt scheitert: Abbruch" nicht gleich "$rc" 0
+  pruefe "  .env nennt weiter den bisherigen Stand und Vorgänger" stand_ist "$CF/.env"
+  pruefe "  sagt, was zu tun ist" enthaelt "$WORK/cf-$schritt.out" "erneut ausführen"
+  : > "$STUB_LOG"; upc "$WORK/cf-$schritt-2.out" --tag sha-bbbbbbb; rc=$?
+  pruefe "  zweiter Lauf holt das Update nach" bash -c '[ "$1" = 0 ] && grep -qx NEWSLETTER_IMAGE_TAG=sha-bbbbbbb "$2" && grep -qx NEWSLETTER_IMAGE_TAG_PREVIOUS=sha-aaaaaaa "$2"' _ "$rc" "$CF/.env"
+  pruefe "  compose bekommt dabei den neuen Stand" bash -c 'grep -q "compose-env tag=sha-bbbbbbb" "$1" && grep -q " pull app" "$1" && grep -q " up -d" "$1"' _ "$STUB_LOG"
+done
+ausgang_c ""
+STUB_COMPOSE_FEHLER=up upc "$WORK/cf-erst.out" --tag sha-bbbbbbb; rc=$?
+pruefe "compose erste Installation scheitert: .env merkt sich keinen Stand" bash -c '[ "$1" != 0 ] && ! grep -q "^NEWSLETTER_IMAGE_TAG=." "$2"' _ "$rc" "$CF/.env"
+upc "$WORK/cf-erst2.out" --tag sha-bbbbbbb; rc=$?
+pruefe "  zweiter Lauf installiert" bash -c '[ "$1" = 0 ] && grep -qx NEWSLETTER_IMAGE_TAG=sha-bbbbbbb "$2"' _ "$rc" "$CF/.env"
+ausgang_c sha-bbbbbbb sha-aaaaaaa
+STUB_COMPOSE_FEHLER=up upc "$WORK/cf-zurueck.out" --rollback; rc=$?
+pruefe "compose Rückweg, up scheitert: Stand, Rücksprungziel und Migrationen unverändert" bash -c '[ "$1" != 0 ]' _ "$rc"
+pruefe "  .env unverändert" stand_ist "$CF/.env"
+: > "$STUB_LOG"; upc "$WORK/cf-zurueck2.out" --rollback; rc=$?
+pruefe "  zweiter Lauf geht zurück, Migrationen aus" bash -c '[ "$1" = 0 ] && grep -qx NEWSLETTER_IMAGE_TAG=sha-aaaaaaa "$2" && grep -qx NEWSLETTER_MIGRATE_ON_START=aus "$2" && grep -q "compose-env tag=sha-aaaaaaa migrate=aus" "$3"' _ "$rc" "$CF/.env" "$STUB_LOG"
+# Läuft der neue Container, meldet aber nicht bereit, ist er trotzdem der laufende Stand: --rollback muss auf den alten führen.
+mkdir -p "$WORK/ohne-warten"; printf '#!/bin/sh\nexit 0\n' > "$WORK/ohne-warten/sleep"; chmod +x "$WORK/ohne-warten/sleep"
+ausgang_c sha-aaaaaaa
+STUB_GESUND=unhealthy PATH="$WORK/ohne-warten:$PATH" upc "$WORK/cf-krank.out" --tag sha-bbbbbbb; rc=$?
+pruefe "compose neuer Container nicht bereit: Abbruch" nicht gleich "$rc" 0
+pruefe "  .env nennt den laufenden neuen Stand, Rückweg auf den alten" bash -c 'grep -qx NEWSLETTER_IMAGE_TAG=sha-bbbbbbb "$1" && grep -qx NEWSLETTER_IMAGE_TAG_PREVIOUS=sha-aaaaaaa "$1"' _ "$CF/.env"
 # Compose-Einrichtung
 CS="$WORK/compose-setup"; projekt "$CS"; : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CS/deploy/compose/setup.sh" --yes --domain newsletter.example.test --no-deploy > "$WORK/cs.out" 2>&1 </dev/null; rc=$?
@@ -1188,6 +1279,13 @@ pruefe "  nennt den Link nur einmal" gleich "$(grep -c 'Einrichtungslink: https'
 : > "$STUB_LOG"
 STUB_PS="" STUB_JOB="Failed 1 second ago" STUB_JOB_LOG="FEHLER Datenbank nicht erreichbar" "$B" "$AD/deploy/swarm/admin.sh" anlegen --email chef@example.test --name Chef > "$WORK/admin3.out" 2>&1; rc=$?
 pruefe "Einmal-Dienst scheitert: Exit ungleich 0 mit der Meldung des Programms, Dienst entfernt" bash -c '[ "$1" != 0 ] && grep -q "Datenbank nicht erreichbar" "$2" && grep -q "^docker service rm newsletter_verwalter" "$3"' _ "$rc" "$WORK/admin3.out" "$STUB_LOG"
+
+rm "$AD/.env"; : > "$STUB_LOG"
+STUB_PS=abc123 "$B" "$AD/deploy/swarm/admin.sh" anlegen --email chef@example.test --name Chef > "$WORK/admin4.out" 2>&1; rc=$?
+pruefe "ohne .env: Abbruch mit Meldung statt stillem Ende, kein Verwalter angelegt" bash -c '[ "$1" != 0 ] && grep -q "Fehler:.*\.env fehlt" "$2" && ! grep -q "benutzer anlegen" "$3"' _ "$rc" "$WORK/admin4.out" "$STUB_LOG"
+printf 'STACK=alt\nSTACK="kunde-a"\n' > "$AD/.env"; : > "$STUB_LOG"
+STUB_PS=abc123 "$B" "$AD/deploy/swarm/admin.sh" anlegen --email chef@example.test --name Chef > "$WORK/admin5.out" 2>&1; rc=$?
+pruefe "doppelter Eintrag in .env: der letzte gilt, wie in den anderen Skripten" bash -c '[ "$1" = 0 ] && grep -q "service.name=kunde-a_app" "$2"' _ "$rc" "$STUB_LOG"
 
 echo "== healthcheck.sh (Swarm): beide Dienste, Hinweis auf den Ersatz"
 CB="$WORK/curlbin"; mkdir -p "$CB"

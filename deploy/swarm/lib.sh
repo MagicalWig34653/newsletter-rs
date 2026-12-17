@@ -192,6 +192,17 @@ verwalter_im_swarm() { # STACK E-MAIL NAME
   fail "Verwalter nicht angelegt (${zustand:-keine Antwort}); Meldung des Programms oben"
 }
 
+# ---------------------------------------------------------------- Werte aus .env
+# Ein Wert aus der .env, ohne sie einzulesen: der letzte Eintrag gilt, wie beim Einlesen mit Bash. Leer, wenn die
+# Datei oder der Eintrag fehlt.
+env_wert() { # SCHLÜSSEL [DATEI]
+  local datei="${2:-$ENV_FILE}"
+  [ -f "$datei" ] || return 0
+  sed -n "s/^$1=//p" "$datei" | tail -n 1 | tr -d "'\""
+}
+# MariaDB-Client für Einrichtung, Sicherung und Rückspielen: eine Fassung an einer Stelle.
+DB_CLIENT_IMAGE=mariadb:12.3
+
 # ---------------------------------------------------------------- Tags und .env (update.sh beider Wege)
 # Wandernde Tags taugen nicht als Ziel: latest, edge und Semver ohne Patch (1.2 folgt dem neuesten 1.2.x).
 fest() { [[ -n "$1" && "$1" != latest && "$1" != edge && ! "$1" =~ ^v?[0-9]+(\.[0-9]+)?$ ]]; }
@@ -212,6 +223,41 @@ neuester_tag() { # IMAGE -> TAG (sha-<kurz> des Builds hinter :latest)
 
 tag_schema() { # TAG: Abbilder heißen :sha-<kurz>; ein nackter SHA wäre ein Tag, den es nicht gibt
   [[ ! "$1" =~ ^[0-9a-f]{7,40}$ ]] || fail "Tag $1 gibt es nicht: Abbilder heißen sha-<kurzer SHA>, also --tag sha-${1:0:7}"
+}
+
+# ---------------------------------------------------------------- Stand beim Update (update.sh beider Wege)
+# NEWSLETTER_IMAGE_TAG und …_PREVIOUS in .env nennen nur, was wirklich ausgerollt ist: docker bekommt den neuen Stand
+# über die Umgebung (sie geht der .env vor), stand_merken schreibt ihn erst danach. Nach einem Abbruch holt derselbe
+# Befehl das Update nach.
+rueckweg_ziel() { # -> PREV aus --tag oder dem gemerkten Vorgänger (liest TAG)
+  PREV="${TAG:-${NEWSLETTER_IMAGE_TAG_PREVIOUS:-}}"
+  [ -n "$PREV" ] || fail "kein NEWSLETTER_IMAGE_TAG_PREVIOUS in $ENV_FILE (noch kein Update mit festem Tag): Rückweg nur mit --rollback --tag sha-<alter SHA>"
+  fest "$PREV" || fail "Rücksprungziel $PREV wandert (latest/edge/1.2): Rückweg nur mit --rollback --tag sha-<alter SHA> oder 1.2.3"
+}
+ziel_tag() { # -> TAG aus --tag, sonst der Build hinter latest; fest, sonst Abbruch
+  if [ -z "$TAG" ]; then
+    step "Tag bestimmen: sha-<kurzer Commit-SHA> hinter $IMAGE:latest (Label org.opencontainers.image.revision)"
+    if [ "$DRY" = 1 ]; then
+      trocken "docker pull $IMAGE:latest und Label revision lesen"
+      TAG="sha-<kurzer SHA hinter latest>"
+      return 0
+    fi
+    TAG="$(neuester_tag "$IMAGE")"
+  fi
+  tag_schema "$TAG"
+  fest "$TAG" || fail "Update braucht einen festen Tag (sha-<kurzer SHA> oder Release 1.2.3), nicht ${TAG:-leer}"
+}
+vorgaenger_bei_update() { # NEU (liest CUR) -> VORGAENGER, RUECKWEG
+  if [ "$1" = "$CUR" ]; then # der Vorgänger bleibt das Rücksprungziel
+    VORGAENGER="${NEWSLETTER_IMAGE_TAG_PREVIOUS:-}" RUECKWEG="gleicher Stand erneut ausgerollt"
+  elif fest "$CUR"; then VORGAENGER="$CUR" RUECKWEG="Rückweg auf $CUR: $0 --rollback"
+  elif [ -z "$CUR" ]; then VORGAENGER="" RUECKWEG="Installation"
+  else VORGAENGER="" RUECKWEG="Rückweg erst nach dem nächsten Update, bisher $CUR"
+  fi
+}
+stand_merken() { # TAG VORGAENGER: erst aufrufen, wenn TAG wirklich ausgerollt ist
+  set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "$2"
+  set_env NEWSLETTER_IMAGE_TAG "$1"
 }
 
 # ---------------------------------------------------------------- Compose (deploy/compose/*.sh)

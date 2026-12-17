@@ -1210,3 +1210,20 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
   Verlauf „Eingetragen (Herkunft: …)“. Die Spaltennamen der heruntergeladenen Tabelle (`angemeldet_am`) bleiben.
 - **Grund:** Die Adresse ist die wichtigste Angabe und wurde abgeschnitten. Bei unbestätigten Empfängern ist das Datum
   der Tag der Eintragung; niemand Unbestätigtes soll als „angemeldet“ erscheinen.
+
+## 2026-12-17 – `.env` nennt nur ausgerollte Stände (Karte E2AC4AAC)
+
+- **Entscheidung:** `update.sh` gibt docker den neuen Tag über die Umgebung und schreibt `NEWSLETTER_IMAGE_TAG` samt
+  `…_PREVIOUS` erst nach Erfolg. Swarm: wenn alle Dienste bereit sind. Compose: wenn `up -d` gelungen ist, auch falls
+  der Container danach nicht bereit wird (er läuft ja; so führt `--rollback` zum Vorgänger).
+- **Grund:** Vorher stand nach einem Abbruch schon der neue Tag in `.env`, das nächste Update meldete „schon aktuell“
+  und `--rollback` zeigte auf den falschen Stand. Wird `update.sh` während des Wartens im Swarm abgebrochen, bleibt der
+  alte Tag stehen; derselbe Befehl bringt `.env` und Swarm wieder zusammen.
+
+## 2026-12-17 – `.env`-Werte nur über `env_wert`, `admin.sh` braucht die `.env` (Karte 74615383)
+
+- **Entscheidung:** Skripte lesen einzelne Werte mit `env_wert` aus `deploy/swarm/lib.sh`; der letzte Eintrag gilt.
+  Die MariaDB-Fassung des Clients steht dort als `DB_CLIENT_IMAGE`. `deploy/swarm/admin.sh` bricht ohne `.env` mit
+  Meldung ab, statt den Stack-Namen `newsletter` anzunehmen.
+- **Grund:** Jedes Skript las die Datei anders (`admin.sh` nahm den ersten Eintrag und endete ohne Datei still). Ein
+  geratener Stack-Name könnte auf einem Manager mit mehreren Stacks den falschen treffen.

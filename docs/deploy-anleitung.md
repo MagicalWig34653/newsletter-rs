@@ -537,6 +537,11 @@ deploy/swarm/update.sh                              # Backup -> Migration -> rol
 Scheitert der Healthcheck des neuen Stands, rollt Swarm von selbst zurück (`failure_action: rollback`) und
 `update.sh` bricht mit Fehler ab.
 
+`NEWSLETTER_IMAGE_TAG` in `.env` wechselt erst, wenn der neue Stand ausgerollt ist. Nach einem Abbruch (Abbild,
+Migration, Ausrollen) steht dort weiter der alte: Ursache beheben und denselben Befehl erneut ausführen. Unter Compose
+gilt das ebenso; startet dort der neue Container und wird nicht bereit, steht er als aktueller Stand in `.env`, und
+`update.sh --rollback` führt zurück.
+
 ### Rückweg
 
 - **Update zurücknehmen:** `deploy/swarm/update.sh --rollback` setzt auf `NEWSLETTER_IMAGE_TAG_PREVIOUS` zurück,
