@@ -78,7 +78,7 @@
     tagsFehler = null;
     const r = await anfrage<{ id: number; name: string }[]>('GET', 'tags');
     if (r.status === 200) alleTags = r.daten;
-    else tagsFehler = `Die Tags konnten nicht geladen werden. ${r.fehler}`;
+    else tagsFehler = 'Die Tags zum Hinzufügen konnten nicht geladen werden.';
   }
   onMount(tagsLaden);
 
