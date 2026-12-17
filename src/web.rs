@@ -852,10 +852,17 @@ fn website_leser(a: &App, b: &WebsiteBody, now: DateTime<Utc>) -> Result<String,
     Ok(ip)
 }
 
+const ANMELDUNG_GESTOERT: &str =
+    "Die Anmeldung ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
+/// Auch für falsche Version oder Wortlaut: ein Fehler der Website, den der Leser nicht beheben kann; `feld` nennt ihn.
+const VORMERKEN_GESTOERT: &str =
+    "Das Vormerken ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
+
 async fn turnstile_tor(
     z: &crate::website::Zugang,
     antwort: &str,
     ip: &str,
+    gestoert: &str,
 ) -> Result<(), Response> {
     match crate::website::turnstile(z, antwort.trim(), ip).await {
         crate::website::Turnstile::Bestanden => Ok(()),
@@ -865,7 +872,7 @@ async fn turnstile_tor(
         )),
         crate::website::Turnstile::NichtErreichbar => Err(api(
             StatusCode::SERVICE_UNAVAILABLE,
-            json!({"fehler": "Die Anmeldung ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal."}),
+            json!({"fehler": gestoert}),
         )),
     }
 }
@@ -897,7 +904,7 @@ async fn website_signup(
         Ok(v) => v,
         Err(r) => return r,
     };
-    if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip).await {
+    if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, ANMELDUNG_GESTOERT).await {
         return r;
     }
     store_signup(&a, &kunde, email, source, ip, now).await
@@ -941,19 +948,13 @@ async fn website_interesse(
     };
     let version = b.einwilligung_version.trim();
     if version.is_empty() || version.chars().count() > 64 {
-        return abgelehnt(
-            "einwilligung_version",
-            "Die Version der Einwilligung fehlt oder ist zu lang.",
-        );
+        return abgelehnt("einwilligung_version", VORMERKEN_GESTOERT);
     }
     let wortlaut = b.einwilligung_text.trim();
     if wortlaut.chars().count() > 1000 {
-        return abgelehnt(
-            "einwilligung_text",
-            "Der Wortlaut der Einwilligung ist zu lang.",
-        );
+        return abgelehnt("einwilligung_text", VORMERKEN_GESTOERT);
     }
-    if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip).await {
+    if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, VORMERKEN_GESTOERT).await {
         return r;
     }
     let st = a.o.store.fuer(kunde.id);

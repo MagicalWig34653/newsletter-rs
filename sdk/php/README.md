@@ -69,7 +69,7 @@ Mit `leserIp:` lässt sie sich auch direkt übergeben.
 
 Jemand kann sich für ein Angebot vormerken lassen, ohne den Newsletter zu bestellen. Den Tag legt man vorher in der
 Verwaltung an; seine Kennung steht im Aufruf. Die Texte des Formulars (Einwilligung, Datenschutzhinweis) stellt die
-Website selbst. Sie übergibt, welcher Fassung der Leser zugestimmt hat; das Newsletter-System speichert das als
+Website selbst. Sie übergibt, welcher Version der Leser zugestimmt hat; das Newsletter-System speichert das als
 Nachweis.
 
 ```php
@@ -77,7 +77,7 @@ $e = $client->vormerken(
     'KENNUNG_DES_TAGS',
     (string)($_POST['email'] ?? ''),
     isset($_POST['einwilligung']),
-    'PLATZHALTER_VERSION',                    // Fassung der angezeigten Einwilligung
+    'PLATZHALTER_VERSION',                    // Version der angezeigten Einwilligung
     (string)($_POST['cf-turnstile-response'] ?? ''),
     einwilligungText: 'PLATZHALTER_EINWILLIGUNG',   // der angezeigte Wortlaut
     quelle: 'website',
@@ -85,8 +85,20 @@ $e = $client->vormerken(
 );
 ```
 
-Ergebnisse und Ausnahmen sind dieselben wie beim Anmelden. Die Bestätigungs-Mail kommt bei jeder gültigen Anfrage;
-erst der Klick darin setzt den Tag. Ein unbekannter Tag, und ein Newsletter-System ohne diesen Weg, geben eine
+Ergebnisse und Ausnahmen sind dieselben wie beim Anmelden. Erst der Klick in der Bestätigungs-Mail setzt den Tag.
+
+Auch bei `ok = true` geht nicht immer eine Mail raus:
+
+- Die Adresse hat diesen Tag schon selbst bestätigt und sich nicht ausgetragen.
+- Für diese Adresse und diesen Tag ist noch eine Anfrage offen, deren Mail vor weniger als 15 Minuten rausging.
+- Die Gesamtgrenze für Bestätigungs-Mails je Stunde ist erreicht.
+- Das versteckte Feld (Honeypot) war gefüllt.
+- Im Newsletter-System ist kein Mailserver eingerichtet.
+
+Die Antwort ist jedes Mal dieselbe, damit niemand erfährt, ob eine Adresse bekannt ist. Beim Ausprobieren also eine
+neue Adresse nehmen oder 15 Minuten warten.
+
+ Ein unbekannter Tag, und ein Newsletter-System ohne diesen Weg, geben eine
 `AbgelehntException` (404).
 
 ## Ergebnisse und Fehler

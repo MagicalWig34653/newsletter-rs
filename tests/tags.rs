@@ -413,6 +413,23 @@ async fn schnittstelle_prueft_tag_version_und_trennt_von_der_anmeldung() {
         let r = e.signiert("/api/website/interesse", f).await;
         assert_eq!(r.status.as_u16(), status, "{feld}: {}", r.body);
     }
+    // Die Meldung kann beim Leser landen: kein Entwickler-Satz, und vom Vormerken statt von der Anmeldung.
+    let spaeter =
+        "Das Vormerken ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
+    for (feld, wert, status) in [
+        ("einwilligung_version", json!(""), 422),
+        ("einwilligung_text", json!("x".repeat(1001)), 422),
+        ("turnstile", json!("kaputt"), 503),
+    ] {
+        let mut f = form("a@example.test", "kartenverkauf");
+        f[feld] = wert;
+        let r = e.signiert("/api/website/interesse", f).await;
+        assert_eq!(r.status.as_u16(), status, "{feld}: {}", r.body);
+        assert_eq!(r.json()["fehler"], spaeter, "{feld}");
+        if status == 422 {
+            assert_eq!(r.json()["feld"], feld);
+        }
+    }
     let r = e
         .post(
             None,
@@ -961,7 +978,20 @@ async fn mcp_werkzeuge_mit_rechten() {
         .await;
     assert!(!err, "{text}");
     assert_eq!(d["kennung"], "kartenverkauf");
-    assert!(text.contains("kartenverkauf"), "{text}");
+    // Ein Ding, ein Wort: die Kennung heißt nie „Name“ (Abnahme f-b4957a03, Befund 1).
+    assert_eq!(
+        text,
+        "Tag „Kartenverkauf“ gespeichert. Kennung: kartenverkauf. Mit ihr trägt die Website Personen ein."
+    );
+    let liste = e
+        .mcp
+        .handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string())
+        .await
+        .unwrap()
+        .to_string();
+    for anders in ["Website-Name", "Namen für die Website"] {
+        assert!(!liste.contains(anders), "{anders}: {liste}");
+    }
     let (err, _, text) = e
         .mcp(
             None,
