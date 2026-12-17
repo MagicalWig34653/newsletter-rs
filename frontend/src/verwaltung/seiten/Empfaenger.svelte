@@ -59,8 +59,13 @@
   async function tagsLaden() {
     tagFehler = null;
     const r = await anfrage<{ id: number; name: string }[]>('GET', 'tags');
-    if (r.status === 200) tags = r.daten;
-    else tagFehler = r.fehler;
+    if (r.status !== 200) {
+      tagFehler = r.fehler;
+      return;
+    }
+    tags = r.daten;
+    // Ein alter Link auf einen gelöschten Tag: wieder alle zeigen.
+    if (tag !== 'alle' && !tags.some((t) => String(t.id) === tag)) tag = 'alle';
   }
   onMount(tagsLaden);
 

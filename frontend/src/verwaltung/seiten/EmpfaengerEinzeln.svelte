@@ -47,6 +47,7 @@
   let vormerkungen = $state<Vormerkung[]>([]);
   let alleTags = $state<{ id: number; name: string }[] | null>(null);
   let tagFehler = $state<string | null>(null);
+  let tagsFehler = $state<string | null>(null);
   const waehlbar = $derived((alleTags ?? []).filter((t) => !tags.some((x) => x.id === t.id)));
   const darfTags = $derived(app.darf('kontakte.aendern'));
   let verlauf = $state<Eintrag[]>([]);
@@ -74,10 +75,10 @@
   onMount(laden);
 
   async function tagsLaden() {
-    tagFehler = null;
+    tagsFehler = null;
     const r = await anfrage<{ id: number; name: string }[]>('GET', 'tags');
     if (r.status === 200) alleTags = r.daten;
-    else tagFehler = `Die Tags konnten nicht geladen werden. ${r.fehler}`;
+    else tagsFehler = `Die Tags konnten nicht geladen werden. ${r.fehler}`;
   }
   onMount(tagsLaden);
 
@@ -201,6 +202,8 @@
       {#if tagFehler}<div class="mt-3"><Meldung>{tagFehler}</Meldung></div>{/if}
       {#if !darfTags}
         <p class="mt-3 mb-0 text-sm text-muted-foreground">Sie dürfen Tags ansehen, aber nicht ändern.</p>
+      {:else if tagsFehler}
+        <div class="mt-3"><Ladefehler text={tagsFehler} erneut={tagsLaden} /></div>
       {:else if alleTags && alleTags.length === 0}
         <p class="mt-3 mb-0 text-sm text-muted-foreground">Legen Sie zuerst unter <a class="underline hover:text-foreground" href={href('/tags')}>Tags</a> einen an.</p>
       {:else if waehlbar.length}
