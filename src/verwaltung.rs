@@ -1604,17 +1604,17 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct Filter {
-    suche: String,
-    status: String,
+pub(crate) struct Filter {
+    pub(crate) suche: String,
+    pub(crate) status: String,
     /// Nur Personen mit diesem Tag.
-    tag: Option<u64>,
-    seite: u32,
+    pub(crate) tag: Option<u64>,
+    pub(crate) seite: u32,
     /// Nur für den Download-Link, der keinen Kopf `X-Mandant` mitschicken kann.
-    kunde: Option<u64>,
+    pub(crate) kunde: Option<u64>,
 }
 
-fn filter_sql(
+pub(crate) fn filter_sql(
     f: &Filter,
     mandant: u64,
     umfang: &Umfang,
@@ -1732,33 +1732,22 @@ fn csv_feld(s: &str) -> String {
     }
 }
 
-async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>) -> Response {
-    if let Some(m) = f.kunde {
-        h.insert("x-mandant", HeaderValue::from(m));
-    }
-    let s = tor!(a, h, false, Some("kontakte.export"));
-    if let Err(r) = bestaetigt(&a, &s, BESTAETIGUNG_EXPORT) {
-        return r;
-    }
-    let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.export")) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
+/// Die Empfängerliste als CSV (Verwaltung und Assistent); `wo` und `muster` kommen aus [`filter_sql`].
+pub(crate) async fn csv_text(
+    st: &Store,
+    wo: &str,
+    muster: Option<String>,
+    tag: Option<u64>,
+) -> Result<(String, usize), StoreError> {
     let q =
         format!("SELECT {EMPF_SPALTEN}, ({UNZUSTELLBAR}) FROM contacts c WHERE {wo} ORDER BY c.id");
     let mut sel = sqlx::query(sqlx::AssertSqlSafe(q));
     if let Some(m) = muster {
         sel = sel.bind(m);
     }
-    let rows = match sel.fetch_all(a.o.store.pool()).await {
-        Ok(r) => r,
-        Err(e) => return failure("Export", e),
-    };
+    let rows = sel.fetch_all(st.pool()).await?;
     let ids: Vec<u64> = rows.iter().map(|r| r.get(0)).collect();
-    let tags = match a.o.store.fuer(s.mandant).tags_von(&ids).await {
-        Ok(t) => t,
-        Err(e) => return store_fehler("Tags lesen", e),
-    };
+    let tags = st.tags_von(&ids).await?;
     let zeit = |t: Option<NaiveDateTime>| {
         t.map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string())
             .unwrap_or_default()
@@ -1766,7 +1755,7 @@ async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>)
     let mut out = String::from(
         "email;status;unzustellbar;herkunft;angemeldet_am;bestaetigt_am;abgemeldet_am;tags",
     );
-    out.push_str(if f.tag.is_some() { ";tag_seit\n" } else { "\n" });
+    out.push_str(if tag.is_some() { ";tag_seit\n" } else { "\n" });
     for r in &rows {
         let eigene = tags.get(&r.get::<u64, _>(0)).map_or(&[][..], Vec::as_slice);
         let namen: Vec<&str> = eigene.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -1787,7 +1776,7 @@ async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>)
             ]
             .join(";"),
         );
-        if let Some(tag) = f.tag {
+        if let Some(tag) = tag {
             let seit = eigene
                 .iter()
                 .find(|t| t["id"] == tag)
@@ -1797,12 +1786,31 @@ async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>)
         }
         out.push('\n');
     }
+    Ok((out, rows.len()))
+}
+
+async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>) -> Response {
+    if let Some(m) = f.kunde {
+        h.insert("x-mandant", HeaderValue::from(m));
+    }
+    let s = tor!(a, h, false, Some("kontakte.export"));
+    if let Err(r) = bestaetigt(&a, &s, BESTAETIGUNG_EXPORT) {
+        return r;
+    }
+    let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.export")) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (out, zeilen) = match csv_text(&a.o.store.fuer(s.mandant), &wo, muster, f.tag).await {
+        Ok(v) => v,
+        Err(e) => return store_fehler("Export", e),
+    };
     log(
         &a,
         &s,
         "kontakt.export",
         ("contact", None),
-        &format!("{} Zeilen", rows.len()),
+        &format!("{zeilen} Zeilen"),
     )
     .await;
     let mut r = out.into_response();
