@@ -27,7 +27,7 @@ wiederholt() { # docker-Befehl...
 }
 ausrollen_fehlt() { # nach gescheitertem stack deploy: was gilt und was zu tun ist
   fail "Ausrollen nicht abgeschlossen (Meldung von Docker oben). Nicht geänderte Dienste laufen mit den bisherigen Werten weiter." \
-    "In einer Minute erneut ausführen: $0 --redeploy; bleibt es dabei: docker service ps ${STACK}_app"
+    "In einer Minute erneut ausführen: ${WIEDERHOLEN:-$0 --redeploy}; bleibt es dabei: docker service ps ${STACK}_app"
 }
 
 # Dienste des Stacks, auf die gewartet wird: app, mit bevorzugtem Node auch app-bevorzugt (setzt node_einbinden).
@@ -43,7 +43,7 @@ wait_dienst() { # Dienstname ohne Stack-Präfix
   for _ in $(seq 1 120); do
     state="$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "$dienst" 2>/dev/null || true)"
     case "$state" in
-      rollback_*|paused) fail "$dienst: Update $state (Swarm hat zurückgerollt oder angehalten)" ;;
+      rollback_*|paused) fail "$dienst: Update $state (Swarm hat zurückgerollt oder angehalten)${WIEDERHOLEN:+; erneut ausführen: $WIEDERHOLEN}" ;;
     esac
     soll="$(docker service inspect --format '{{.Spec.Mode.Replicated.Replicas}}' "$dienst")"
     # Ein Task gilt in Swarm erst als Running, wenn sein Healthcheck gesund meldet.
@@ -56,7 +56,7 @@ wait_dienst() { # Dienstname ohne Stack-Präfix
     fi
     sleep 5
   done
-  fail "$dienst: nach 10 Minuten nicht bereit (docker service ps $dienst)"
+  fail "$dienst: nach 10 Minuten nicht bereit (docker service ps $dienst)${WIEDERHOLEN:+; erneut ausführen: $WIEDERHOLEN}"
 }
 
 # Compose-Dateien des Stacks. Solange das alte Secret <STACK>_smtp_pass existiert, wird es mit eingebunden: für die
@@ -103,10 +103,11 @@ verbindung_geaendert() { # weicht die Datenbank der laufenden App von .env ab?
   return 1
 }
 
-deploy_stack() {
+deploy_stack() { # [BEFEHL...]: läuft, sobald alle Dienste bereit sind
   wiederholt docker stack deploy --detach=true --with-registry-auth ${PRUNE:+"$PRUNE"} "${STACK_DATEIEN[@]}" "$STACK" || ausrollen_fehlt
   step "Bereitschaft prüfen (/ready über den Healthcheck)"
   wait_ready
+  [[ $# == 0 ]] || "$@"
   bevorzugt_abbauen
   proxy_hinweis
 }

@@ -1511,6 +1511,53 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
 }
 
 #[tokio::test]
+async fn uebersicht_einzahl_bei_genau_einem_unzustellbaren() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let id = e.kontakt("anna@example.test").await;
+    sqlx::query("UPDATE contacts SET status = 'subscribed' WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let c =
+        e.st.create_campaign("Betreff", "Text", None, e.t())
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) VALUES (?, ?, 'failed', ?)")
+        .bind(c)
+        .bind(id)
+        .bind(e.t().naive_utc())
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE campaigns SET status = 'done', approved_at = ? WHERE id = ?")
+        .bind(e.t().naive_utc())
+        .bind(c)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let u = e.get(Some(&w), "/verwaltung/api/uebersicht").await.json();
+    let warnung = |art: &str| {
+        u["warnungen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["art"] == art)
+            .unwrap_or_else(|| panic!("{art} fehlt: {u}"))["text"]
+            .clone()
+    };
+    assert_eq!(
+        warnung("unzustellbar"),
+        "1 Empfänger ist zurzeit nicht erreichbar."
+    );
+    assert_eq!(
+        warnung("fehlschlaege"),
+        "1 Sendung von „Betreff“ ist endgültig gescheitert."
+    );
+}
+
+#[tokio::test]
 async fn import_probelauf_speichert_nichts() {
     let e = env().await;
     let (_, w) = e.verwalter().await;

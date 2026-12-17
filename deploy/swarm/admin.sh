@@ -29,7 +29,8 @@ if [ "$MODE" = compose ]; then
   compose_exec app /usr/local/bin/newsletter benutzer anlegen --email "$EMAIL" --name "$NAME"
 else
   ENV_FILE="${ENV_FILE:-$(cd "$DIR/../.." && pwd)/.env}"
-  STACK="$(sed -n 's/^STACK=//p' "$ENV_FILE" 2>/dev/null | head -1 | tr -d "'\"")"
+  [ -f "$ENV_FILE" ] || fail "$ENV_FILE fehlt: ohne sie ist der Name des Stacks nicht bekannt. Mit --env-file die .env der Einrichtung angeben."
+  STACK="$(env_wert STACK)"
   step "Verwalter $EMAIL anlegen (Swarm)"
   verwalter_im_swarm "${STACK:-newsletter}" "$EMAIL" "$NAME"
 fi

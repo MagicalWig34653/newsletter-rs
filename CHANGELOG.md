@@ -90,6 +90,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Oben in der Seitenleiste steht der Name des Kunden statt des Absendernamens.
 - Seite „Mailserver“: Eine lange Absenderzeile macht sie am Handy nicht mehr breiter als den Bildschirm, und eine
   Ablehnung beim Speichern ist im Dialog ohne Scrollen zu sehen.
+- Betrieb: Bricht ein Update oder Rückweg ab, bleibt in `.env` der bisherige Stand stehen. Derselbe Befehl holt es nach;
+  vorher meldete er „schon aktuell“. `admin.sh` ohne `.env` sagt jetzt, was fehlt.
+- Verwaltung: Bei genau einem Fall steht auf der Übersicht und nach der Freigabe die Einzahl („1 Empfänger ist …“,
+  „1 Mail“).
 
 ### Wichtig beim Update
 - Mailserver im eigenen Netz (z. B. ein Relay im selben Docker-Netz, auch ein beim ersten Start aus `SMTP_*`
