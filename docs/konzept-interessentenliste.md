@@ -13,7 +13,7 @@ Beispielwerte hier: Tag „Kartenverkauf“, Kennung `kartenverkauf`.
 | Status neuer Adressen | Neuer Status `ohne` (Anzeige „kein Newsletter“) | `pending`/`unsubscribed` wären falsch und verfälschten Zahlen. |
 | Tags gelten | je Kunde (`mandant_id`) | Empfänger sind je Kunde eindeutig. |
 | Was nennt Website/SDK/MCP? | unveränderliche `kennung` | Umbenennen bricht die Website nicht. |
-| Versand an einen Tag | **nicht Teil** | Nicht beauftragt. Benachrichtigt wird vorerst über den CSV-Export; eigene Folgekarte. |
+| Versand an einen Tag (Shop-Eröffnung) | Vorgesehen, Skizze in Abschnitt 11. Bau bis 18.12. 09:00 nur, wenn nach A und B Zeit bleibt, sonst Folgekarte. | Lino 17.12.: zweite, eigene Mail, wenn der Shop eröffnet ist. |
 | Tags anlegen per MCP | nein, nur lesen und setzen | So beauftragt. |
 
 ## 2. Datenmodell – `migrations/0028_tags.sql` (nur Hinzufügen)
@@ -81,7 +81,7 @@ Newsletter 1 auch die Vorgemerkten.
    erneuern (neuer Token, neuer Wortlaut); innerhalb des bestehenden Mindestabstands zweier Bestätigungs-Mails: nichts.
    Nebenbei offene Zeilen löschen, die seit 30 Tagen abgelaufen sind.
 3. Mail, Betreff „Bitte bestätigen: Vormerkung für Kartenverkauf“, Absender und Gestaltung des Kunden:
-   „Sie möchten informiert werden, sobald es Neuigkeiten zu „Kartenverkauf“ gibt. Bitte bestätigen Sie das:
+   „Sie möchten eine E-Mail bekommen, wenn es bei „Kartenverkauf“ losgeht. Bitte bestätigen Sie das:
    [Vormerkung bestätigen]. Das ist keine Newsletter-Anmeldung. Wenn Sie das nicht waren, müssen Sie nichts tun.
    Später wieder austragen: [Link]“.
 4. `/vormerkung/bestaetigen?token=` zeigt einen Knopf (GET ändert nichts, `POST /api/interesse/bestaetigen`
@@ -97,8 +97,12 @@ Newsletter 1 auch die Vorgemerkten.
 Alle Links mit `kunde.basis(…)`, also auch unter `/k/<kennung>/`.
 
 **Standard-Einwilligungstext** (je Tag änderbar; die Website zeigt denselben Wortlaut, Beispiel im SDK-README):
-> Ich möchte per E-Mail informiert werden, sobald es Neuigkeiten zu „{Name}“ gibt. Dafür darf meine E-Mail-Adresse
-> gespeichert werden. Ich kann das jederzeit widerrufen. Den Newsletter erhalte ich dadurch nicht.
+> Ich möchte eine eigene E-Mail bekommen, wenn es bei „{Name}“ losgeht, zum Beispiel wenn der Shop eröffnet. Dafür
+> darf meine E-Mail-Adresse gespeichert werden. Ich kann das jederzeit widerrufen. Den Newsletter bestelle ich damit
+> nicht.
+
+Der Wortlaut deckt die spätere Mail ab; wer ihn je Tag ändert, muss die Benachrichtigung darin nennen (Hinweis unter
+dem Feld: „Nennen Sie, welche E-Mail die Person bekommt.“).
 
 **Protokoll:** öffentliche Schritte stehen in `tag_anmeldungen` (Wortlaut, Zeit, IP, Quelle, Bestätigung, Widerruf),
 sichtbar auf der Empfänger-Seite. Verwaltungs- und Assistenten-Aktionen (Tag anlegen/ändern/löschen, setzen/entfernen)
@@ -205,3 +209,21 @@ Verwaltung, `Status.svelte`, `Empfaenger.svelte`, `EmpfaengerEinzeln.svelte`, ö
 `e2e/**`, `scripts/**`, `Makefile`, `docs/bilder/tags/**`.
 
 B baut gegen den Vertrag in Abschnitt 5 und nimmt die Browser-Tests nach dem Merge von A auf dessen Stand ab.
+
+## 11. Spätere Mail zur Shop-Eröffnung (Skizze, nicht Teil der Stränge A und B)
+
+Vorgemerkte bekommen den Haupt-Newsletter nicht; die meisten sind laut Lino ohnehin schon Abonnenten und bekommen nur
+den Tag dazu, ihr Abo bleibt unverändert. Die Shop-Mail ist ein **eigener Versand an einen Tag**:
+
+- **Kein zweiter Newsletter mit eigenen Abos**, sondern ein Versand wie bisher mit Empfängerkreis „Tag“: später
+  `campaigns.tag_id` (NULL = wie heute). Editor, Test-Mail, Freigabe, Drosselung und Bericht bleiben dieselben.
+- **Empfänger:** Tag gesetzt **und** bestätigte, nicht zurückgenommene Zeile in `tag_anmeldungen`, Status nicht
+  `cleaned`. Ein `unsubscribed` beim Haupt-Newsletter schließt nicht aus (eigene Einwilligung). Von Hand gesetzte
+  Tags haben keinen Nachweis und bekommen die Mail nicht; die Versandseite nennt beide Zahlen.
+- **Austragen:** Link und One-Click-Kopfzeile führen auf `/vormerkung/abmelden` (Token der Anmeldung), nicht auf die
+  Newsletter-Abmeldung. Fußzeile: „Sie bekommen diese E-Mail, weil Sie sich für „{Name}“ vorgemerkt haben.“
+- **Heute schon nötig und in Abschnitt 2 enthalten:** `contact_id`, Wortlaut, Bestätigung, Widerruf und dauerhaft
+  gültiger Token je Anmeldung. Eine weitere Änderung an 0028 braucht es nicht.
+- Bis dahin: CSV-Export mit `tag=`. Er enthält auch von Hand gesetzte Tags und Zurückgenommene nicht; wer ihn für den
+  Versand in einem anderen Programm nutzt, verliert den Austragen-Link. Deshalb Folgekarte vor der Shop-Eröffnung:
+  „Versand an einen Tag“.
