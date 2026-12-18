@@ -71,7 +71,7 @@ pub struct Server {
     /// Foto-Quellen der Installation (Verwaltung, ohne Neustart; leer = aus).
     pub installation: Arc<crate::installation::Installation>,
     /// Encryption key of the installation; proves the answer when checking a customer address.
-    pub schluessel: crate::schluessel::Schluessel,
+    pub key: crate::schluessel::Schluessel,
 }
 
 impl Server {
@@ -91,7 +91,7 @@ impl Server {
             rueckmeldung: Vec::new(),
             import_dir: None,
             installation,
-            schluessel: crate::schluessel::test_schluessel(),
+            key: crate::schluessel::test_schluessel(),
         })
     }
 }
@@ -243,7 +243,7 @@ impl Server {
             rueckmeldung: m.rueckmeldung(),
             import_dir: self.import_dir.clone(),
             installation: self.installation.clone(),
-            schluessel: self.schluessel.clone(),
+            key: self.key.clone(),
         };
         Ok((server, zugriff))
     }
@@ -402,7 +402,7 @@ impl Server {
             ));
         };
         let target = self.installation.link_check_target();
-        match crate::link_address::check_subdomain(host, &self.schluessel, &target).await {
+        match crate::link_address::check_subdomain(host, &self.key, &target).await {
             Ok(()) => Ok((
                 format!("Die Adresse {url} von {} funktioniert.", m.name),
                 json!({"mode": mode, "url": url, "ok": true}),

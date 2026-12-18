@@ -239,7 +239,7 @@
         </section>
 
         {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert Anmeldeseite, Adressen und Website-Anbindung zusammen.</span></div>
+        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
       </form>
     {/if}
     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={laden} />

@@ -36,12 +36,12 @@ impl App {
             .unwrap()
     }
 
-    async fn k_get(&self, w: &Verwalter, kunde: u64, pfad: &str) -> (u16, Value) {
+    async fn customer_get(&self, w: &Verwalter, customer: u64, path: &str) -> (u16, Value) {
         let r = self
             .http
-            .get(format!("{}/verwaltung/api/{pfad}", self.base))
+            .get(format!("{}/verwaltung/api/{path}", self.base))
             .header("cookie", format!("nl_verwaltung={}", w.token))
-            .header("x-mandant", kunde.to_string())
+            .header("x-mandant", customer.to_string())
             .send()
             .await
             .unwrap();
@@ -70,7 +70,7 @@ async fn without_system_address(app: &App, id: &str) {
 }
 
 #[tokio::test]
-async fn kd_two_customers_with_own_addresses() {
+async fn cd_two_customers_with_own_addresses() {
     let app = start_with(
         None,
         None,
@@ -161,7 +161,7 @@ async fn kd_two_customers_with_own_addresses() {
     assert_eq!(s, 200, "{a}");
 
     // Settings and the customer list show the address.
-    let (s, e) = app.k_get(&chef, verein, "einstellungen").await;
+    let (s, e) = app.customer_get(&chef, verein, "einstellungen").await;
     assert_eq!(s, 200, "{e}");
     assert_eq!(e["link_address"]["mode"], "subdomain", "{e}");
     assert_eq!(e["link_address"]["host"], VEREIN_HOST, "{e}");
@@ -188,7 +188,7 @@ async fn kd_two_customers_with_own_addresses() {
         )
         .await;
     assert_eq!(r.status(), 200);
-    assert_eq!(app.kunde_von(&member).await, verein);
+    assert_eq!(app.customer_of(&member).await, verein);
     let id = app.mail_id(&member, "Bitte bestätigen Sie").await;
     without_system_address(&app, &id).await;
     let l = link(&app.mail_text(&id).await, "/bestaetigen");
@@ -245,7 +245,7 @@ async fn kd_two_customers_with_own_addresses() {
         )
         .await;
     assert_eq!(r.status(), 200);
-    assert_eq!(app.kunde_von(&patient).await, 1);
+    assert_eq!(app.customer_of(&patient).await, 1);
     let id = app.mail_id(&patient, "Bitte bestätigen Sie").await;
     without_system_address(&app, &id).await;
     let l = link(&app.mail_text(&id).await, "/bestaetigen");
@@ -421,7 +421,7 @@ impl App {
 }
 
 #[tokio::test]
-async fn kd_way_a_page_on_the_website_confirms_and_unsubscribes() {
+async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
     const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
     const KEY_VEREIN: &str = "verein-website-schluessel-0123456789abcdef";
     let app = start_with(
@@ -569,7 +569,7 @@ async fn php_site(system_url: &str, key: &str) -> PhpSite {
 }
 
 #[tokio::test]
-async fn kd_way_a_links_from_the_mail_on_the_website_page() {
+async fn cd_way_a_links_from_the_mail_on_the_website_page() {
     const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
     let app = start_with(
         None,

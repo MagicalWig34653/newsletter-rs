@@ -235,7 +235,7 @@
             <li class="text-sm [overflow-wrap:anywhere]">
               <p class="m-0"><strong>{v.tag_name}</strong> · {v.confirmed_at ? `bestätigt am ${zeit(v.confirmed_at)}` : v.ohne_bestaetigung ? 'ohne Bestätigungs-Mail eingetragen' : 'noch nicht bestätigt'}{v.widerrufen_at ? ` · ausgetragen am ${zeit(v.widerrufen_at)}` : ''}</p>
               <p class="mt-1 mb-0 text-xs text-muted-foreground">Eingetragen am {zeit(v.signup_at)} · über die Website{v.quelle && v.quelle !== 'website' ? ` (${v.quelle})` : ''}</p>
-              <p class="m-0 text-xs text-muted-foreground">Fassung der Einwilligung: {v.einwilligung_version}</p>
+              {#if !v.einwilligung_version.startsWith('weg-')}<p class="m-0 text-xs text-muted-foreground">Fassung der Einwilligung: {v.einwilligung_version}</p>{/if}
               {#if v.einwilligung_text}<p class="m-0 text-xs text-muted-foreground">Wortlaut: {v.einwilligung_text}</p>{/if}
             </li>
           {/each}
