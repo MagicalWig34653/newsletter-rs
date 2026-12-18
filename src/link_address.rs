@@ -9,6 +9,7 @@ use chrono::{DateTime, Utc};
 
 pub const MODE_SYSTEM: &str = "system";
 pub const MODE_SUBDOMAIN: &str = "subdomain";
+pub const MODE_WEBSITE: &str = "website";
 
 /// Path the check calls on the entered address; answered on every host (the address is not saved yet).
 pub const CHECK_PATH: &str = "/.well-known/newsletter-link-check";
@@ -89,6 +90,101 @@ pub fn normalize_host(input: &str, system_host: &str) -> Result<String, String> 
         );
     }
     Ok(h)
+}
+
+/// Checks an entered page on the customer's website (way A): `https://…/newsletter.php` without parameters.
+/// `allow_http` only with the E2E test hook.
+pub fn normalize_page_url(input: &str, allow_http: bool) -> Result<String, String> {
+    const HELP: &str = "Bitte die vollständige Adresse der Seite eintragen, zum Beispiel https://www.ihre-praxis.de/newsletter.php.";
+    let u = url::Url::parse(input.trim())
+        .map_err(|_| format!("Das ist keine gültige Adresse. {HELP}"))?;
+    let scheme_ok = u.scheme() == "https" || (allow_http && u.scheme() == "http");
+    if !scheme_ok || u.host_str().is_none() {
+        return Err(format!("Die Adresse muss mit https:// beginnen. {HELP}"));
+    }
+    if !u.username().is_empty() || u.query().is_some() || u.fragment().is_some() {
+        return Err(format!(
+            "Die Adresse darf keine Parameter enthalten. {HELP}"
+        ));
+    }
+    if !u.path().ends_with(".php") {
+        return Err(format!(
+            "Die Adresse muss auf die PHP-Seite zeigen (endet auf .php). {HELP}"
+        ));
+    }
+    Ok(u.to_string())
+}
+
+/// Saves a checked page on the customer's website as the address in mails.
+pub async fn set_website(
+    st: &Store,
+    mandant: u64,
+    url: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE mandanten SET link_mode = 'website', link_url = ?, link_checked_at = ? WHERE id = ?",
+    )
+    .bind(url)
+    .bind(now)
+    .bind(mandant)
+    .execute(st.pool())
+    .await?;
+    Ok(())
+}
+
+/// Answer the page on the website gives to a check challenge (HMAC-SHA256 with the website key, hex).
+pub fn website_check_answer(website_key: &str, challenge: &str) -> String {
+    use hmac::{KeyInit, Mac};
+    let mut m = hmac::Hmac::<sha2::Sha256>::new_from_slice(website_key.as_bytes())
+        .expect("HMAC takes any key length");
+    m.update(b"link-check\n");
+    m.update(challenge.as_bytes());
+    m.finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Calls the page on the customer's website and checks that it answers with the customer's website key.
+pub async fn check_website(
+    url: &str,
+    website_key: &str,
+    target: &CheckTarget,
+) -> Result<(), String> {
+    let challenge = crate::links::new_token();
+    let expected = website_check_answer(website_key, &challenge);
+    let full = format!("{url}?aktion=pruefen&c={challenge}");
+    let request = match target {
+        CheckTarget::Local(_) => client(None).get(&full),
+        CheckTarget::Public { internal_allowed } => {
+            let parsed = url::Url::parse(url).map_err(|e| e.to_string())?;
+            let host = parsed.host_str().unwrap_or_default().to_string();
+            let addrs = crate::mailserver::ziel_aufloesen(&host, 443, *internal_allowed, None)
+                .await
+                .map_err(|_| {
+                    format!("Die Adresse {host} lässt sich nicht erreichen. Bitte die Adresse der Seite prüfen.")
+                })?;
+            client(Some((&host, std::net::SocketAddr::new(addrs[0], 443)))).get(&full)
+        }
+    };
+    let response = request.send().await.map_err(|_| {
+        format!("Die Seite {url} antwortet nicht. Bitte prüfen, ob newsletter.php hochgeladen ist und die Adresse stimmt.")
+    })?;
+    let status = response.status();
+    let body = response.text().await.unwrap_or_default();
+    if status.is_success() && body.trim() == expected {
+        return Ok(());
+    }
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Err(format!(
+            "Unter {url} gibt es keine Seite. Bitte den Upload und die Adresse ansehen."
+        ));
+    }
+    Err("Die Seite antwortet, aber der Schlüssel passt nicht. Bitte den Pfad zur Schlüsseldatei in newsletter.php \
+         ansehen oder eine neue Schlüsseldatei erzeugen."
+        .into())
 }
 
 /// Which customer a host belongs to.

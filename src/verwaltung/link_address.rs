@@ -2,7 +2,7 @@
 //! Right `kunde.verwalten` with a fresh passkey confirmation; saved only after a passed check.
 
 use super::{bestaetigt, fehler, koerper, log, ok, store_fehler, tor};
-use crate::link_address::{self, MODE_SUBDOMAIN, MODE_SYSTEM};
+use crate::link_address::{self, MODE_SUBDOMAIN, MODE_SYSTEM, MODE_WEBSITE};
 use crate::mandanten::Mandant;
 use crate::store::StoreError;
 use crate::web::{App, St};
@@ -18,6 +18,8 @@ use serde_json::{Value, json};
 struct Body {
     mode: String,
     host: String,
+    /// Page on the website (way A).
+    url: String,
 }
 
 /// State of the address for the settings page, the customer list and the assistant.
@@ -26,6 +28,7 @@ pub(crate) async fn state(a: &App, k: &Mandant) -> Result<Value, StoreError> {
     let host = k
         .link_url
         .as_deref()
+        .filter(|_| k.link_mode == MODE_SUBDOMAIN)
         .and_then(|u| u.strip_prefix("https://"))
         .map(String::from);
     let earlier: Vec<&String> = hosts.iter().filter(|h| Some(*h) != host.as_ref()).collect();
@@ -69,6 +72,32 @@ pub(super) async fn save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
             }
             link_address::set_subdomain(&a.o.store, s.mandant, &host, now).await
+        }
+        MODE_WEBSITE => {
+            let target = a.o.installation.link_check_target();
+            let local = matches!(target, link_address::CheckTarget::Local(_));
+            let url = match link_address::normalize_page_url(&b.url, local) {
+                Ok(u) => u,
+                Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+            };
+            let k = match a.o.store.fuer(s.mandant).kunde().await {
+                Ok(k) => k,
+                Err(e) => return store_fehler("Kunde lesen", e),
+            };
+            let Some(key) = k
+                .website_schluessel
+                .as_deref()
+                .and_then(|v| a.o.schluessel.entschluesseln(v).ok())
+            else {
+                return fehler(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "Es gibt noch keinen Schlüssel für die Website. Bitte zuerst die Schlüsseldatei erzeugen.",
+                );
+            };
+            if let Err(t) = link_address::check_website(&url, &key, &target).await {
+                return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
+            }
+            link_address::set_website(&a.o.store, s.mandant, &url, now).await
         }
         _ => return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Bitte einen Weg wählen."),
     };

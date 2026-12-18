@@ -577,6 +577,7 @@ async fn kd_way_a_links_from_the_mail_on_the_website_page() {
         &[
             ("NEWSLETTER_WEBSITE_KEY", KEY),
             ("NEWSLETTER_TURNSTILE_SECRET", "t"),
+            ("NEWSLETTER_LINK_CHECK_LOCAL", "an"),
         ],
     )
     .await;
@@ -590,11 +591,39 @@ async fn kd_way_a_links_from_the_mail_on_the_website_page() {
         .unwrap();
     assert_eq!(answer.status(), 200);
     assert_eq!(answer.headers()["referrer-policy"], "no-referrer");
-    sqlx::query("UPDATE mandanten SET link_mode = 'website', link_url = ? WHERE id = 1")
-        .bind(&site.url)
-        .execute(app.store.pool())
-        .await
-        .unwrap();
+    // Setup in the administration: a wrong key fails the check, the right one passes.
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "website", "url": "https://www.example.test/seite"}),
+        )
+        .await;
+    assert_eq!(s, 422, "not a .php page: {a}");
+    let other = php_site(&app.base, "anderer-schluessel-0123456789abcdef01234").await;
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "website", "url": other.url}),
+        )
+        .await;
+    assert_eq!(s, 422, "{a}");
+    assert!(a["fehler"].as_str().unwrap().contains("Schlüssel"), "{a}");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "website", "url": site.url}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    assert_eq!(a["link_address"]["mode"], "website", "{a}");
+    assert_eq!(a["link_address"]["url"], site.url, "{a}");
 
     let reader = unique("website-a");
     let r = app
