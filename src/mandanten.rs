@@ -135,6 +135,8 @@ pub struct Angaben {
     pub pruefadressen: Option<String>,
     pub website_schluessel: Option<String>,
     pub turnstile_secret: Option<String>,
+    /// Gehört zum Anmeldeformular (Standard-Newsletter), nicht zum Kunden.
+    pub bestaetigungsmail: Option<bool>,
 }
 
 /// Länge der Spalten `datenschutz_url` und `impressum_url`.
@@ -460,6 +462,16 @@ pub async fn angaben_setzen(
             .execute(&mut *tx)
             .await?;
         geaendert.push(name);
+    }
+    if let Some(an) = a.bestaetigungsmail {
+        sqlx::query(
+            "UPDATE newsletters SET bestaetigungsmail = ? WHERE mandant_id = ? AND standard = 1",
+        )
+        .bind(an)
+        .bind(st.mandant())
+        .execute(&mut *tx)
+        .await?;
+        geaendert.push(crate::newsletter::mail_wort(an));
     }
     protokollieren(
         &mut *tx,

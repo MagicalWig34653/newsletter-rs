@@ -96,12 +96,13 @@ impl Server {
 /// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
 pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match werkzeug {
-        "bericht" | "newsletter_liste" | "kunden" | "tags" | "interessenten" => {
+        "bericht" | "newsletter_liste" | "kunden" | "tags" | "interessenten" | "optin_ways" => {
             Some("assistent.lesen")
         }
         "entwurf_speichern" | "test_mail_senden" | "freigeben" | "anhalten" | "fortsetzen"
         | "import_mailchimp" | "foto_uebernehmen" | "newsletter_aendern" | "tag_setzen"
-        | "tag_speichern" | "tag_loeschen" => Some("assistent.versenden"),
+        | "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
+        | "optin_way_test" | "optin_way_publish" => Some("assistent.versenden"),
         _ => None,
     }
 }
@@ -380,6 +381,11 @@ impl Server {
             "tag_speichern" => s.tag_speichern(args, &z, user).await,
             "tag_loeschen" => s.tag_loeschen(args, &z, user).await,
             "interessenten" => s.interessenten(args, &z, user).await,
+            "optin_ways" => s.optin_ways(&z).await,
+            "optin_way_save" => s.optin_way_save(args, &z, user).await,
+            "optin_way_delete" => s.optin_way_delete(args, &z, user).await,
+            "optin_way_test" => s.optin_way_test(args, &z, user).await,
+            "optin_way_publish" => s.optin_way_publish(args, &z, user).await,
             _ => Err(format!("unbekanntes Werkzeug {name:?}")),
         }
     }
@@ -441,15 +447,16 @@ impl Server {
             _ => Err(format!("{f} muss ein Text sein")),
         };
         let (name, kennung) = (feld("name")?, feld("kennung")?);
-        if name.is_none() && kennung.is_none() {
-            return Err("Gib name, kennung oder beides an.".into());
+        let mail = wahrheit(a, "bestaetigungsmail")?;
+        if name.is_none() && kennung.is_none() && mail.is_none() {
+            return Err("Gib name, kennung oder bestaetigungsmail an.".into());
         }
         let mut umfang = z.umfang("assistent.versenden");
         for (gefragt, recht) in [
-            (name, "newsletter.bearbeiten"),
-            (kennung, "newsletter.verwalten"),
+            (name.is_some(), "newsletter.bearbeiten"),
+            (kennung.is_some() || mail.is_some(), "newsletter.verwalten"),
         ] {
-            if gefragt.is_some() {
+            if gefragt {
                 if !z.hat(recht) {
                     return Err("Dafür fehlt dir das Recht.".into());
                 }
@@ -462,13 +469,24 @@ impl Server {
             id,
             name,
             kennung,
+            mail,
             user,
             "mcp",
             chrono::Utc::now(),
         )
         .await
         .map_err(|e| e.to_string())?;
-        Ok(("Gespeichert.".into(), json!({"id": id})))
+        let mut daten = json!({"id": id});
+        let mut meldung = "Gespeichert.".to_string();
+        if let Some(an) = mail {
+            daten["bestaetigungsmail"] = json!(an);
+            meldung.push_str(if an {
+                " Anmeldungen brauchen wieder den Klick in der Bestätigungs-Mail."
+            } else {
+                " Anmeldungen über das Formular gelten ab sofort ohne Bestätigungs-Mail."
+            });
+        }
+        Ok((meldung, daten))
     }
 
     async fn entwurf(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
@@ -867,6 +885,14 @@ fn fehler(id: Value, code: i64, text: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": text}})
 }
 
+fn wahrheit(a: &Value, feld: &str) -> Result<Option<bool>, String> {
+    match &a[feld] {
+        Value::Null => Ok(None),
+        Value::Bool(b) => Ok(Some(*b)),
+        _ => Err(format!("{feld} muss true oder false sein")),
+    }
+}
+
 fn text<'a>(a: &'a Value, feld: &str) -> Result<&'a str, String> {
     a[feld].as_str().ok_or_else(|| format!("{feld} fehlt"))
 }
@@ -985,12 +1011,14 @@ fn werkzeuge() -> Value {
         },
         {
             "name": "newsletter_aendern",
-            "title": "Name oder Kennung eines Newsletters ändern",
-            "description": "Ändert den Namen oder die Kennung (Kurzname in Adressen und im Chat) eines Newsletters. \
-                            Nur auf ausdrücklichen Wunsch der Person.",
+            "title": "Newsletter ändern: Name, Kennung, Bestätigungs-Mail",
+            "description": "Ändert den Namen oder die Kennung (Kurzname in Adressen und im Chat) eines Newsletters \
+                            oder ob sein Anmeldeformular eine Bestätigungs-Mail verschickt. Nur auf ausdrücklichen Wunsch \
+                            der Person.",
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "description": "Neuer Name (höchstens 200 Zeichen)"},
-                "kennung": {"type": "string", "description": "Neue Kennung: Kleinbuchstaben, Ziffern, Bindestriche (höchstens 40)"}
+                "kennung": {"type": "string", "description": "Neue Kennung: Kleinbuchstaben, Ziffern, Bindestriche (höchstens 40)"},
+                "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Neue Anmeldungen bestätigen per Klick in einer Mail. false: sie gelten sofort, ohne Mail; Abgemeldete bekommen weiterhin die Bestätigungs-Mail"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }
@@ -998,7 +1026,11 @@ fn werkzeuge() -> Value {
     for w in liste.as_array_mut().into_iter().flatten() {
         w["inputSchema"]["properties"]["kunde"] = kunde.clone();
         let name = w["name"].as_str().unwrap_or_default();
-        if name != "foto_uebernehmen" && !name.starts_with("tag") && name != "interessenten" {
+        if name != "foto_uebernehmen"
+            && !name.starts_with("tag")
+            && name != "interessenten"
+            && !name.starts_with("optin")
+        {
             w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
         }
     }

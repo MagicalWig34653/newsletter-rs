@@ -141,6 +141,11 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/tags/{id}", post(tags::aendern))
         .route("/verwaltung/api/tags/{id}/loeschen", post(tags::loeschen))
         .route("/verwaltung/api/empfaenger/{id}/tags", post(tags::setzen))
+        .route("/verwaltung/api/ways", get(ways::list).post(ways::create))
+        .route("/verwaltung/api/ways/{id}", post(ways::update))
+        .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
+        .route("/verwaltung/api/ways/{id}/test", post(ways::test))
+        .route("/verwaltung/api/ways/{id}/publish", post(ways::publish))
         .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
         .route(
             "/verwaltung/api/empfaenger/{id}/abmelden",
@@ -503,6 +508,8 @@ macro_rules! koerper {
 }
 
 mod tags;
+mod ways;
+pub(crate) use ways::way_with_snippet;
 
 /// Fehler der Datenbankschicht als Antwort.
 fn store_fehler(was: &str, e: StoreError) -> Response {
@@ -1943,7 +1950,7 @@ async fn empfaenger_daten(
     // nl-frei: Aufrufer hat `kontakt_gate` bestanden
     let r = sqlx::query(
         "SELECT email, status, source, consent_text_version, signup_at, signup_ip, confirmed_at, confirm_ip, \
-         unsubscribed_at, request_at, request_source, created_at, request_email, confirm_expires_at \
+         unsubscribed_at, request_at, request_source, created_at, request_email, confirm_expires_at, ohne_bestaetigung \
          FROM contacts WHERE id = ? AND mandant_id = ?",
     )
     .bind(id)
@@ -1961,7 +1968,12 @@ async fn empfaenger_daten(
     let mut verlauf: Vec<(NaiveDateTime, Value)> = vec![];
     let t = |i: usize| r.get::<Option<NaiveDateTime>, _>(i);
     if let Some(at) = t(4) {
-        verlauf.push((at, json!({"art": "anmeldung", "text": format!("Eingetragen (Herkunft: {})", herkunft_text(&r.get::<String, _>(2))), "ip": r.get::<Option<String>, _>(5)})));
+        let ohne = if r.get::<bool, _>(14) {
+            ", ohne Bestätigungs-Mail"
+        } else {
+            ""
+        };
+        verlauf.push((at, json!({"art": "anmeldung", "text": format!("Eingetragen (Herkunft: {}){ohne}", herkunft_text(&r.get::<String, _>(2))), "ip": r.get::<Option<String>, _>(5)})));
     }
     if let Some(at) = t(6) {
         verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
@@ -2063,6 +2075,7 @@ async fn empfaenger_daten(
             "angemeldet_am": t(4), "anmelde_ip": r.get::<Option<String>, _>(5),
             "bestaetigt_am": t(6), "bestaetigungs_ip": r.get::<Option<String>, _>(7),
             "abgemeldet_am": t(8),
+            "ohne_bestaetigung": r.get::<bool, _>(14),
             "angelegt": r.get::<NaiveDateTime, _>(11),
             "unzustellbar": unzustellbar > 0,
             "neue_adresse_abgelaufen": neue_adresse.is_some()
@@ -3509,7 +3522,8 @@ async fn newsletter_aendern(
 ) -> Response {
     let st = a.o.store.fuer(s.mandant);
     let von = Some(s.benutzer.id);
-    match crate::newsletter::aendern(&st, id, name, kennung, von, "web", (a.o.clock)()).await {
+    match crate::newsletter::aendern(&st, id, name, kennung, None, von, "web", (a.o.clock)()).await
+    {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Newsletter ändern", e),
@@ -3532,8 +3546,14 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(e) => return failure("Einwilligungsversion lesen", e),
     };
+    let bestaetigungsmail =
+        match crate::newsletter::bestaetigungsmail(&o.store.fuer(s.mandant)).await {
+            Ok(v) => v,
+            Err(e) => return failure("Einstellung der Bestätigungs-Mail lesen", e),
+        };
     let darf = s.rechte.iter().any(|r| r == "kunde.verwalten");
     let mut v = json!({
+        "bestaetigungsmail": bestaetigungsmail,
         "absender": a.absender_name(k.id).await,
         "oeffentliche_adresse": o.public_url,
         "akzentfarbe": farbe,

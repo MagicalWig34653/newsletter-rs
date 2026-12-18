@@ -26,7 +26,7 @@ await new Promise((r) => turnstile.listen(Number(TURNSTILE_PORT), '127.0.0.1', r
 
 const browser = await chromium.launch();
 mailJa(browser);
-const { mail } = postfach(API);
+const { mail, bekannte: knownMessages } = postfach(API);
 const fehler = [];
 async function neueSeite() {
   const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: RECHNER });
@@ -63,10 +63,10 @@ async function bilder(p, name) {
 }
 
 /** Signierte Vormerkung, wie sie die PHP-Bibliothek der Website schickt. */
-async function vormerken(tag, email) {
+async function vormerken(tag, email, leser_ip = '198.51.100.7') {
   const body = JSON.stringify({
-    email, einwilligung: true, tag, einwilligung_version: 'PLATZHALTER_VERSION',
-    einwilligung_text: 'PLATZHALTER_EINWILLIGUNG', quelle: 'website', leser_ip: '198.51.100.7', turnstile: 'gut',
+    email, einwilligung: true, tag, einwilligung_version: 'Stand Dezember 2026',
+    einwilligung_text: 'Ich möchte per E-Mail an diese Termine erinnert werden.', quelle: 'website', leser_ip, turnstile: 'gut',
   });
   const zeit = Math.floor(Date.now() / 1000);
   const signatur = 'v1=' + createHmac('sha256', WEBSITE_KEY).update(`v1\n${zeit}\n`).update(body).digest('hex');
@@ -195,8 +195,8 @@ const tags = p.getByRole('region', { name: 'Tags' });
 const vormerkungen = p.getByRole('region', { name: 'Vormerkungen' });
 await tags.getByText('Kartenverkauf', { exact: true }).waitFor();
 await vormerkungen.getByText(/bestätigt am/).waitFor();
-await vormerkungen.getByText(/PLATZHALTER_VERSION/).waitFor();
-await vormerkungen.getByText(/PLATZHALTER_EINWILLIGUNG/).waitFor();
+await vormerkungen.getByText(/Stand Dezember 2026/).waitFor();
+await vormerkungen.getByText(/Ich möchte per E-Mail an diese Termine erinnert werden./).waitFor();
 assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 0);
 assert.equal(await p.getByRole('button', { name: 'Empfänger abmelden' }).count(), 0);
 await tags.getByLabel('Tag hinzufügen').selectOption({ label: 'Sommerfest' });
@@ -301,6 +301,272 @@ await nav(p, 'Tags');
 await zeile('Kartenverkauf').getByRole('link', { name: '3 Personen' }).waitFor();
 await zeile('Sommerfest').getByRole('link', { name: '1 Person' }).waitFor();
 await bilder(p, 'tags-liste');
+
+// ---------------------------------------------------------------- Bestätigungs-Mail abschalten (Karte 07198739)
+
+/** Nur der Ausschnitt (Abschnitt oder Dialog), in vier Fassungen, groß genug zum Lesen. */
+async function ausschnitt(seite, ziel, name) {
+  for (const [geraet, vp] of [['rechner', { width: 1280, height: 1100 }], ['handy', { width: 390, height: 1100 }]]) {
+    await seite.setViewportSize(vp);
+    assert.ok(await seite.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} läuft auf ${geraet} quer`);
+    if (!BILDER) continue;
+    for (const modus of ['hell', 'dunkel']) {
+      await seite.emulateMedia({ colorScheme: modus === 'dunkel' ? 'dark' : 'light' });
+      await seite.waitForTimeout(400);
+      await ziel.screenshot({ path: `${BILDER}/${name}-${geraet}-${modus}.png` });
+    }
+  }
+  await seite.emulateMedia({ colorScheme: 'light' });
+  await seite.setViewportSize(RECHNER);
+}
+
+// Je Tag: Vorgabe an, mit der Tastatur aus, bleibt nach dem Neuladen.
+const schalter = (ort) => ort.getByRole('switch', { name: 'Bestätigungs-Mail' });
+await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
+assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'true');
+await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').waitFor();
+await ausschnitt(p, dialog(p), 'mail-tag-an');
+await schalter(dialog(p)).focus();
+await p.keyboard.press('Space');
+assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'false');
+await dialog(p).getByText(/Es geht keine Mail raus, also auch kein Link zum Austragen/).waitFor();
+assert.equal(await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').count(), 0);
+assert.match(await schalter(dialog(p)).getAttribute('aria-describedby'), /tag-mail-hinweis/);
+await ausschnitt(p, dialog(p), 'mail-tag-aus');
+await dialog(p).getByRole('button', { name: 'Speichern' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
+await p.reload();
+await zeile('Adventsmarkt').getByText('ohne Bestätigungs-Mail').waitFor();
+assert.equal(await zeile('Kartenverkauf').getByText('ohne Bestätigungs-Mail').count(), 0);
+await ausschnitt(p, p.locator('main'), 'mail-tag-liste');
+await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
+assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'false');
+await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
+
+// Ohne Mail: sofort eingetragen, in der Ansicht der Person als solches benannt.
+const sofort = `tags-sofort-${lauf}@example.test`;
+await vormerken('adventsmarkt', sofort, '198.51.100.8');
+await zeile('Adventsmarkt').getByRole('link', { name: '0 Personen' }).waitFor();
+await p.reload();
+await zeile('Adventsmarkt').getByRole('link', { name: '1 Person' }).click();
+await p.getByRole('link', { name: sofort }).first().click();
+await h1(p, sofort);
+await vormerkungen.getByText('ohne Bestätigungs-Mail eingetragen', { exact: false }).waitFor();
+await ausschnitt(p, vormerkungen, 'mail-nachweis-tag');
+
+// Anmeldeformular: Einstellungen, Vorgabe an, mit der Tastatur aus.
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+const form = p.getByRole('region', { name: 'Anmeldeseite ändern' });
+assert.equal(await schalter(form).getAttribute('aria-checked'), 'true');
+await ausschnitt(p, form, 'mail-newsletter-an');
+await schalter(form).focus();
+await p.keyboard.press('Space');
+await form.getByText(/Wer sich anmeldet, ist sofort angemeldet/).waitFor();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+await p.getByText('Gespeichert.').waitFor();
+await p.reload();
+await h1(p, 'Einstellungen');
+assert.equal(await schalter(form).getAttribute('aria-checked'), 'false');
+await ausschnitt(p, form, 'mail-newsletter-aus');
+
+// Die Anmeldeseite sagt, dass nichts zu bestätigen ist, und es kommt keine Mail.
+const gast = await neueSeite();
+await gast.goto(`${BASE}/anmelden`);
+const direkt = `tags-direkt-${lauf}@example.test`;
+await gast.getByLabel(/E-Mail-Adresse/).fill(direkt);
+await gast.getByRole('checkbox').click();
+await gast.locator('form button[type=submit]').click();
+await h1(gast, 'Vielen Dank!');
+await gast.getByText('Ihre Anmeldung ist eingegangen.', { exact: false }).waitFor();
+await bilder(gast, 'mail-seite-sofort');
+await gast.context().close();
+await nav(p, 'Empfänger');
+await p.getByRole('link', { name: direkt }).first().click();
+await h1(p, direkt);
+await p.getByText('Nein, ohne Bestätigungs-Mail angemeldet').waitFor();
+await ausschnitt(p, p.locator('main'), 'mail-nachweis-newsletter');
+const post = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${direkt}"`)}`)).json();
+assert.equal(post.messages_count, 0, 'trotz „aus“ ging eine Mail raus');
+await nav(p, 'Tags');
+await h1(p, 'Tags');
+
+// Website forms: from setup and a private test to release and the recipient tag.
+const navigation = (await leiste.getByRole('link').allInnerTexts()).map((text) => text.trim());
+assert.equal(navigation.indexOf('Formulare'), navigation.indexOf('Tags') + 1);
+const formsUrl = (url) => url.pathname.endsWith('/api/ways');
+let finishLoading;
+const loading = new Promise((resolve) => (finishLoading = resolve));
+await p.route(formsUrl, async (route) => {
+  await loading;
+  await route.fulfill({ status: 500, json: {} });
+});
+await nav(p, 'Formulare');
+await h1(p, 'Formulare');
+await p.getByTestId('platzhalter').waitFor();
+await bilder(p, 'forms-loading');
+finishLoading();
+await p.getByRole('alert').filter({ hasText: 'Die Formulare konnten nicht geladen werden.' }).waitFor();
+await bilder(p, 'forms-error');
+await p.unroute(formsUrl);
+await p.getByRole('button', { name: 'Erneut versuchen' }).click();
+await p.getByText('Noch keine Formulare.').waitFor();
+assert.equal(await p.getByRole('button', { name: 'Neues Formular' }).count(), 1);
+await bilder(p, 'forms-empty');
+
+const editor = dialog(p);
+const domainName = 'Website Kartenverkauf';
+const phpName = 'Vormerken im Shop';
+const formRow = (name) => p.getByRole('listitem').filter({ hasText: name });
+const openForm = (name) => formRow(name).getByRole('button', { name: /Einbau und Test/ }).click();
+const fillForm = async (name, integration) => {
+  await p.getByRole('button', { name: 'Neues Formular' }).click();
+  await editor.getByLabel('Name', { exact: true }).fill(name);
+  await editor.getByLabel('Anbindung').selectOption(integration);
+  await editor.getByLabel('Tag', { exact: true }).selectOption({ label: 'Kartenverkauf' });
+};
+
+await fillForm(phpName, 'php');
+const mailSwitch = editor.getByRole('switch', { name: 'Bestätigungs-Mail', exact: true });
+assert.equal(await mailSwitch.getAttribute('aria-checked'), 'true');
+await mailSwitch.focus();
+await p.keyboard.press('Space');
+assert.equal(await mailSwitch.getAttribute('aria-checked'), 'false');
+await bilder(p, 'forms-php-setup');
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText(`Code für „${phpName}“`).waitFor();
+await editor.getByText(/öffentlichen Webordner.*signup\.php/).waitFor();
+const phpCode = await editor.getByLabel('Code für die Website').inputValue();
+assert.match(phpCode, /^<\?php/);
+assert.match(phpCode, /submitForm/);
+await bilder(p, 'forms-php-code');
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+await formRow(phpName).getByText(/ohne Bestätigungs-Mail/).waitFor();
+
+await fillForm(domainName, 'domain');
+const turnstileSwitch = editor.getByRole('switch', { name: /Sicherheitsprüfung/ });
+await turnstileSwitch.click();
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText('Für die Sicherheitsprüfung fehlt der Websiteschlüssel von Cloudflare Turnstile.').waitFor();
+await bilder(p, 'forms-turnstile-error');
+await turnstileSwitch.click();
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText(`Code für „${domainName}“`).waitFor();
+await editor.getByText(/innerhalb von <body>/).waitFor();
+const code = await editor.getByLabel('Code für die Website').inputValue();
+assert.ok(code.includes(`${BASE}/api/ways/`));
+await editor.getByRole('button', { name: 'Code kopieren' }).click();
+await editor.getByRole('button', { name: 'Kopiert' }).waitFor();
+assert.equal(await p.evaluate(() => navigator.clipboard.readText()), code);
+assert.doesNotMatch(code, /\.sofort|\.fehler/);
+await bilder(p, 'forms-domain-code');
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+
+await formRow(domainName).getByRole('button', { name: /bearbeiten/i }).click();
+await editor.getByRole('link', { name: 'Bestätigungs-Mail bearbeiten' }).click();
+await editor.getByRole('heading', { name: 'Bestätigungs-Mail bearbeiten' }).waitFor();
+const subject = 'Ihr Eintrag zum Kartenverkauf';
+const mailText = 'Danke für Ihr Interesse. Bitte bestätigen Sie Ihre Vormerkung für den Kartenverkauf.';
+await editor.getByLabel('Betreff der Bestätigungs-Mail').fill(subject);
+await editor.getByLabel('Text der Bestätigungs-Mail').fill(mailText);
+await bilder(p, 'forms-mail-edit');
+await editor.getByRole('button', { name: 'Speichern' }).click();
+await h1(p, 'Formulare');
+
+const testEmail = 'kartenverkauf-test@example.test';
+await openForm(domainName);
+await editor.getByRole('button', { name: 'Test vorbereiten' }).click();
+await editor.getByLabel('Testadresse').fill(testEmail);
+await editor.getByRole('button', { name: 'Testadresse festlegen' }).click();
+await editor.getByText(testEmail, { exact: true }).waitFor();
+assert.equal(await editor.getByRole('button', { name: 'Für alle freischalten' }).count(), 0);
+await bilder(p, 'forms-test-address');
+
+const website = createServer((_, response) => {
+  response.setHeader('Content-Type', 'text/html; charset=utf-8');
+  response.end(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Beispielpraxis · Test-Website</title><style>:root{color-scheme:light dark}body{font-family:system-ui;max-width:36rem;margin:2rem auto;padding:0 1rem}
+label{display:block;margin:.6rem 0}button{padding:.5rem 1rem}</style></head>
+<body><p>Test-Website · Beispielpraxis</p><h1>Kartenverkauf</h1><p>Wir sagen Bescheid, sobald es losgeht.</p>${code}</body></html>`);
+});
+await new Promise((resolve) => website.listen(0, '127.0.0.1', resolve));
+try {
+  const guest = await neueSeite();
+  const websiteUrl = `http://127.0.0.1:${website.address().port}/`;
+  await guest.goto(websiteUrl);
+  const enter = async (address) => {
+    await guest.getByLabel('E-Mail-Adresse').fill(address);
+    await guest.getByRole('checkbox').check();
+    await guest.getByRole('button', { name: 'Eintragen' }).click();
+  };
+  await enter('blocked-before-release@example.test');
+  await guest.getByRole('status').filter({ hasText: /noch im Test/ }).waitFor();
+  await enter(testEmail);
+  await guest.getByRole('status').filter({ hasText: /Fast geschafft: Bitte bestätigen Sie Ihre Adresse/ }).waitFor();
+  await bilder(guest, 'forms-website-confirmation');
+
+  const testMail = await mail(testEmail, subject);
+  assert.ok(testMail.includes(mailText));
+  if (BILDER) {
+    const [messageId] = await knownMessages(testEmail, subject);
+    const mailbox = await browser.newContext();
+    const message = await mailbox.newPage();
+    await message.goto(`${API}/view/${messageId}`);
+    await message.getByText(subject, { exact: true }).first().waitFor();
+    await bilder(message, 'forms-delivered-mail');
+    await mailbox.close();
+  }
+  await guest.goto(link(testMail, '/vormerkung/bestaetigen'));
+  await guest.getByRole('button', { name: 'Bestätigen' }).click();
+  await h1(guest, 'Ihr Eintrag ist bestätigt.');
+
+  await editor.getByRole('button', { name: 'Test prüfen' }).click();
+  await editor.getByText(/Der Testeintrag war erfolgreich/).waitFor();
+  await bilder(p, 'forms-ready-to-publish');
+  await editor.getByRole('button', { name: 'Für alle freischalten' }).click();
+  await formRow(domainName).getByText('Für alle frei', { exact: true }).waitFor();
+  await p.getByRole('status').filter({ hasText: /ist für alle frei/ }).waitFor();
+  await bilder(p, 'forms-published');
+
+  await guest.goto(websiteUrl);
+  const publicEmail = 'kartenverkauf-leser@example.test';
+  await enter(publicEmail);
+  await guest.getByRole('status').filter({ hasText: /Fast geschafft/ }).waitFor();
+  await guest.goto(link(await mail(publicEmail, subject), '/vormerkung/bestaetigen'));
+  await guest.getByRole('button', { name: 'Bestätigen' }).click();
+  await h1(guest, 'Ihr Eintrag ist bestätigt.');
+  await guest.context().close();
+
+  await formRow(domainName).getByRole('link', { name: /Kartenverkauf/ }).click();
+  await h1(p, 'Empfänger');
+  await p.getByRole('link', { name: publicEmail }).first().click();
+  await h1(p, publicEmail);
+  await p.getByText('Kartenverkauf', { exact: true }).first().waitFor();
+  await bilder(p, 'forms-recipient-tag');
+} finally {
+  website.closeAllConnections();
+  await new Promise((resolve) => website.close(resolve));
+}
+
+await p.route(sitzung, async (route) => {
+  const response = await route.fetch();
+  const session = await response.json();
+  session.rechte = ['kontakte.lesen'];
+  if (session.benutzer?.superadmin !== undefined) session.benutzer.superadmin = false;
+  if (session.superadmin !== undefined) session.superadmin = false;
+  await route.fulfill({ response, json: session });
+});
+await p.goto(`${BASE}/verwaltung/formulare`);
+await p.getByText('Sie dürfen Formulare ansehen, aber nicht ändern.').waitFor();
+await formRow(domainName).getByRole('button', { name: /Code für.*anzeigen/ }).waitFor();
+assert.equal(await p.getByRole('button', { name: /Neues Formular|bearbeiten|Einbau und Test/i }).count(), 0);
+await bilder(p, 'forms-read-only');
+await p.unroute(sitzung);
+await p.reload();
+await nav(p, 'Tags');
+await h1(p, 'Tags');
 
 // ---------------------------------------------------------------- Löschen mit Rückfrage
 await zeile('Sommerfest').getByRole('button', { name: /bearbeiten/i }).click();

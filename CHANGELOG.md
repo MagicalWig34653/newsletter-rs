@@ -6,6 +6,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Formulare je Kunde mit PHP-SDK oder eigener Domain, passendem Code und Einbauanleitung. Neue Formulare starten
+  mit einer Testadresse und werden nach einem erfolgreichen Eintrag für alle freigeschaltet. Die Bestätigungs-Mail
+  ist je Formular einstellbar. Betreff und Text des Kunden sind aus dem Formular erreichbar. Alle Schritte stehen
+  auch im Chat mit dem Assistenten zur Verfügung. Neue Datenbank-Migrationen `0030` und `0031`.
 - Verwaltung: „Bereinigt“ heißt jetzt überall „Dauerhaft ausgeschlossen“. Die leere Startseite führt zum ersten
   Entwurf. Nach der Test-Mail ist Schritt 1 abgehakt und der Code dran; ein Entwurf nur mit Text zeigt die Vorschau als
   Text. Unter „Versände“ steht der Zustand neben dem Betreff, „gescheitert“ erst ab 1 und bei angehaltenem Versand,
@@ -17,6 +21,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Mailserver-Passwörter bleiben lesbar. Unter Compose auch `--rotate MARIADB_PASSWORD`.
 - Betrieb: Erzeugte Schlüssel stehen einmal in `schluessel-sichern.txt` (0600) zum Wegsichern; den Schlüssel der
   Website-Anbindung erzeugt `setup.sh` selbst, wenn nur das Turnstile-Geheimnis angegeben ist.
+- „Bestätigungs-Mail“ lässt sich je Anmeldeformular abschalten: für die Newsletter-Anmeldung unter „Einstellungen“,
+  für das Vormerken je Tag unter „Tags“, beides auch im Chat mit dem Assistenten. Vorgabe bleibt an. Aus: Der Eintrag
+  gilt sofort, es geht keine Mail raus, der Einwilligungsnachweis wird trotzdem gespeichert. Wer sich früher
+  abgemeldet oder ausgetragen hat, bekommt weiterhin die Bestätigungs-Mail. Die PHP-Bibliothek meldet `sofort`.
+  Neue Datenbank-Migration `0029`; vor dem Update wie gewohnt sichern.
 - Interessentenliste: Die eigene Website kann Personen über die PHP-Bibliothek (`vormerken`) für ein Angebot
   vormerken. Erst der Klick in der Mail setzt den Tag, zum Newsletter meldet das niemanden an. Verwaltung und
   Assistent können Tags pflegen, danach filtern und exportieren. Neuer Status „kein newsletter“. Neue

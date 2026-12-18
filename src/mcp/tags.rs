@@ -68,11 +68,21 @@ impl Server {
         let l = self.store.tags(&u).await.map_err(fehler)?;
         let zeilen: Vec<String> = l
             .iter()
-            .map(|t| format!("{} ({}): {}", t.name, t.kennung, personen(t.anzahl)))
+            .map(|t| {
+                let ohne = if t.bestaetigungsmail {
+                    ""
+                } else {
+                    ", ohne Bestätigungs-Mail"
+                };
+                format!("{} ({}): {}{ohne}", t.name, t.kennung, personen(t.anzahl))
+            })
             .collect();
         let daten: Vec<Value> = l
             .iter()
-            .map(|t| json!({"name": t.name, "kennung": t.kennung, "anzahl": t.anzahl}))
+            .map(|t| {
+                json!({"name": t.name, "kennung": t.kennung, "anzahl": t.anzahl,
+                       "bestaetigungsmail": t.bestaetigungsmail})
+            })
             .collect();
         let meldung = if zeilen.is_empty() {
             "Noch keine Tags.".into()
@@ -134,12 +144,13 @@ impl Server {
             Some(s) => s.to_string(),
             None => bisher.and_then(Clone::clone).unwrap_or_default(),
         };
-        let e = crate::tags::eingabe(
+        let mut e = crate::tags::eingabe(
             text(a, "name")?,
             &feld("mail_betreff", alt.as_ref().map(|t| &t.mail_betreff)),
             &feld("mail_text", alt.as_ref().map(|t| &t.mail_text)),
         )
         .map_err(|(_, t)| t.to_string())?;
+        e.bestaetigungsmail = super::wahrheit(a, "bestaetigungsmail")?;
         let (id, aktion) = match &alt {
             Some(t) => {
                 self.store.tag_aendern(t.id, &e).await.map_err(fehler)?;
@@ -150,14 +161,23 @@ impl Server {
                 "tag.anlegen",
             ),
         };
-        self.protokoll(user, aktion, ("tag", id), &e.name).await;
+        let details = match e.bestaetigungsmail {
+            Some(an) => format!("{}; {}", e.name, crate::newsletter::mail_wort(an)),
+            None => e.name.clone(),
+        };
+        self.protokoll(user, aktion, ("tag", id), &details).await;
         let t = self.store.tag(id).await.map_err(fehler)?;
+        let ohne = if t.bestaetigungsmail {
+            ""
+        } else {
+            " Einträge gelten sofort, ohne Bestätigungs-Mail."
+        };
         Ok((
             format!(
-                "Tag „{}“ gespeichert. Kennung: {}. Mit ihr trägt die Website Personen ein.",
+                "Tag „{}“ gespeichert. Kennung: {}. Mit ihr trägt die Website Personen ein.{ohne}",
                 t.name, t.kennung
             ),
-            json!({"name": t.name, "kennung": t.kennung}),
+            json!({"name": t.name, "kennung": t.kennung, "bestaetigungsmail": t.bestaetigungsmail}),
         ))
     }
 
@@ -256,11 +276,211 @@ impl Server {
     }
 }
 
+/// Opt-in ways (card B21060E7): same rights as tags.
+impl Server {
+    pub(super) async fn optin_ways(&self, z: &Zugriff) -> Ergebnis {
+        umfang(z, "assistent.lesen", "kontakte.lesen")?;
+        let l = self.store.ways().await.map_err(|e| e.to_string())?;
+        let url = &self.settings.public_url;
+        let lines: Vec<String> = l
+            .iter()
+            .map(|w| {
+                let ts = if w.turnstile { ", mit Turnstile" } else { "" };
+                let status = if w.published {
+                    "für alle frei"
+                } else {
+                    "Test"
+                };
+                format!("{}: {status}, setzt Tag „{}“{ts}", w.name, w.tag_name)
+            })
+            .collect();
+        let data: Vec<Value> = l
+            .iter()
+            .map(|w| crate::verwaltung::way_with_snippet(url, w))
+            .collect();
+        let msg = if lines.is_empty() {
+            "Noch keine Formulare.".into()
+        } else {
+            lines.join("\n")
+        };
+        Ok((msg, json!({"ways": data})))
+    }
+
+    pub(super) async fn optin_way_save(
+        &self,
+        a: &Value,
+        z: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        umfang(z, "assistent.versenden", "newsletter.verwalten")?;
+        let not_found = |e: StoreError| match e {
+            StoreError::NotFound => "Dieses Formular gibt es nicht (siehe optin_ways).".to_string(),
+            e => e.to_string(),
+        };
+        let old = match a["way"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+            Some(w) => Some(self.store.way_find(w).await.map_err(not_found)?),
+            None => None,
+        };
+        let tag = self.tag_wahl(a, &Umfang::Alle).await?;
+        let e = crate::ways::WayInput {
+            name: text(a, "name")?.to_string(),
+            tag_id: tag.id,
+            integration: serde_json::from_value(a["integration"].clone())
+                .map_err(|_| "Bitte wählen Sie `php` oder `domain`.".to_string())?,
+            confirmation_mail: super::wahrheit(a, "confirmation_mail")?,
+            turnstile: super::wahrheit(a, "turnstile")?
+                .unwrap_or(old.as_ref().is_some_and(|w| w.turnstile)),
+            turnstile_site_key: a["turnstile_site_key"]
+                .as_str()
+                .map(String::from)
+                .or_else(|| old.as_ref().and_then(|w| w.turnstile_site_key.clone())),
+        };
+        crate::ways::check(&e).map_err(|(_, t)| t.to_string())?;
+        let (id, action) = match &old {
+            Some(w) => {
+                self.store.way_update(w.id, &e).await.map_err(not_found)?;
+                (w.id, "form.update")
+            }
+            None => (
+                self.store.way_create(&e).await.map_err(not_found)?,
+                "form.create",
+            ),
+        };
+        self.protokoll(user, action, ("form", id), &e.name).await;
+        let w = self
+            .store
+            .ways()
+            .await
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|w| w.id == id)
+            .ok_or("Formular nicht gefunden")?;
+        let data = crate::verwaltung::way_with_snippet(&self.settings.public_url, &w);
+        Ok((
+            format!(
+                "Formular „{}“ gespeichert. Es setzt den Tag „{}“. {}\n\n{}",
+                w.name,
+                w.tag_name,
+                crate::ways::install_instructions(w.integration),
+                data["snippet"].as_str().unwrap_or_default()
+            ),
+            data,
+        ))
+    }
+
+    pub(super) async fn optin_way_test(
+        &self,
+        args: &Value,
+        access: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        umfang(access, "assistent.versenden", "newsletter.verwalten")?;
+        let way = self
+            .store
+            .way_find(text(args, "way")?)
+            .await
+            .map_err(|error| error.to_string())?;
+        self.store
+            .way_test(way.id, text(args, "email")?, chrono::Utc::now())
+            .await
+            .map_err(|error| error.to_string())?;
+        self.protokoll(user, "form.test", ("form", way.id), "")
+            .await;
+        Ok((
+            "Tragen Sie die Testadresse auf der Website ein. Wenn eine Mail kommt, bestätigen Sie den Eintrag darin.".into(),
+            json!({"status": "test"}),
+        ))
+    }
+
+    pub(super) async fn optin_way_publish(
+        &self,
+        args: &Value,
+        access: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        umfang(access, "assistent.versenden", "newsletter.verwalten")?;
+        let way = self
+            .store
+            .way_find(text(args, "way")?)
+            .await
+            .map_err(|error| error.to_string())?;
+        self.store
+            .way_publish(way.id)
+            .await
+            .map_err(|error| error.to_string())?;
+        self.protokoll(user, "form.publish", ("form", way.id), "")
+            .await;
+        Ok((
+            format!("„{}“ ist für alle frei.", way.name),
+            json!({"status": "published"}),
+        ))
+    }
+
+    pub(super) async fn optin_way_delete(
+        &self,
+        a: &Value,
+        z: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        umfang(z, "assistent.versenden", "newsletter.verwalten")?;
+        let w = self
+            .store
+            .way_find(text(a, "way")?)
+            .await
+            .map_err(|_| "Dieses Formular gibt es nicht (siehe optin_ways).".to_string())?;
+        self.store
+            .way_delete(w.id)
+            .await
+            .map_err(|e| e.to_string())?;
+        self.protokoll(user, "form.delete", ("form", w.id), &w.name)
+            .await;
+        Ok((
+            format!("Formular „{}“ gelöscht. Der Tag bleibt.", w.name),
+            json!({"deleted": w.name}),
+        ))
+    }
+}
+
 pub(super) fn werkzeuge() -> Vec<Value> {
     let tag = json!({"type": "string", "description": "Kennung oder Name des Tags (siehe tags)"});
     let lesend = json!({"readOnlyHint": true, "openWorldHint": false});
     let aendernd = |weg: bool| json!({"readOnlyHint": false, "destructiveHint": weg, "idempotentHint": true, "openWorldHint": false});
     vec![
+        json!({"name": "optin_ways", "title": "Formulare auflisten",
+            "description": "Die Anmeldeformulare für Websites (Opt-in-Wege) mit Tag, Turnstile und dem Code zum Einbauen.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": lesend}),
+        json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
+            "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Wer sich darüber einträgt und \
+                            bestätigt, bekommt den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Betreff und Text \
+                            werden je Kunde beim gewählten Tag gepflegt (tag_speichern). Neue Formulare starten im Test.",
+            "inputSchema": {"type": "object", "properties": {
+                "way": {"type": "string", "description": "Name des Formulars, das geändert wird (siehe optin_ways)"},
+                "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
+                "tag": tag.clone(),
+                "integration": {"type": "string", "enum": ["domain", "php"], "description": "Eigene Domain (HTML) oder PHP-SDK. Beim Anlegen wählbar."},
+                "confirmation_mail": {"type": "boolean", "description": "Bestätigungs-Mail für dieses Formular verwenden (Vorgabe an)"},
+                "turnstile": {"type": "boolean", "description": "Sicherheitsprüfung Cloudflare Turnstile verlangen (Vorgabe aus)"},
+                "turnstile_site_key": {"type": "string", "description": "Websiteschlüssel von Turnstile; nötig, wenn turnstile an ist"}
+            }, "required": ["name", "tag"]},
+            "annotations": aendernd(false)}),
+        json!({"name": "optin_way_test", "title": "Testadresse fürs Formular zulassen",
+            "description": "Vor der Freischaltung nimmt das Formular nur diese Adresse an. Der Test läuft auf der Website und setzt den Tag wie im späteren Betrieb.",
+            "inputSchema": {"type": "object", "properties": {
+                "way": {"type": "string", "description": "Name oder Nummer des Formulars"},
+                "email": {"type": "string", "description": "Eigene, frische Testadresse"}
+            }, "required": ["way", "email"]}, "annotations": aendernd(false)}),
+        json!({"name": "optin_way_publish", "title": "Formular für alle freischalten",
+            "description": "Schaltet ein Formular nach einem erfolgreichen Eintrag der Testadresse frei. Der eingebundene Code bleibt gleich.",
+            "inputSchema": {"type": "object", "properties": {
+                "way": {"type": "string", "description": "Name oder Nummer des Formulars"}
+            }, "required": ["way"]}, "annotations": aendernd(false)}),
+        json!({"name": "optin_way_delete", "title": "Formular löschen",
+            "description": "Löscht ein Anmeldeformular; eingebaute Codes nehmen danach nichts mehr an. Tag und Einträge bleiben.",
+            "inputSchema": {"type": "object", "properties": {
+                "way": {"type": "string", "description": "Name des Formulars (siehe optin_ways)"}
+            }, "required": ["way"]},
+            "annotations": aendernd(true)}),
         json!({"name": "tags", "title": "Tags auflisten",
             "description": "Die Tags (Merkmale an Adressen) mit Name, Kennung (für die Website) und Zahl der Personen.",
             "inputSchema": {"type": "object", "properties": {}},
@@ -274,12 +494,13 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             }, "required": ["email", "tag", "aktiv"]},
             "annotations": aendernd(false)}),
         json!({"name": "tag_speichern", "title": "Tag anlegen oder ändern",
-            "description": "Legt einen Tag an (ohne tag) oder ändert Name und Bestätigungs-Mail eines vorhandenen. \
+            "description": "Legt einen Tag an (ohne tag) oder ändert Name, Bestätigungs-Mail und ihren Text. \
                             Die Antwort nennt die Kennung, mit der die Website Personen einträgt; sie bleibt beim Umbenennen gleich.",
             "inputSchema": {"type": "object", "properties": {
                 "tag": tag, "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
                 "mail_betreff": {"type": "string", "description": "Betreff der Bestätigungs-Mail; leer = neutraler Vorschlag. {{tag}} und {{kunde}} werden ersetzt"},
-                "mail_text": {"type": "string", "description": "Text der Bestätigungs-Mail; die Links zum Bestätigen und Austragen kommen automatisch dazu"}
+                "mail_text": {"type": "string", "description": "Text der Bestätigungs-Mail; die Links zum Bestätigen und Austragen kommen automatisch dazu"},
+                "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Die Person bestätigt per Klick in einer Mail. false: Einträge über die Website gelten sofort, ohne Mail und ohne Austragen-Link. Nur auf ausdrücklichen Wunsch abschalten"}
             }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "tag_loeschen", "title": "Tag löschen",

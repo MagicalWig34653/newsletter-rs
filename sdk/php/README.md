@@ -50,7 +50,9 @@ try {
         quelle: 'website',
         honeypot: (string)($_POST['website'] ?? ''),   // verstecktes Feld; Programme füllen es aus
     );
-    if ($e->ok) {
+    if ($e->ok && $e->sofort) {
+        // „Vielen Dank, Ihre Anmeldung ist eingegangen.“ Es ist keine Bestätigung nötig (siehe unten).
+    } elseif ($e->ok) {
         // „Fast geschafft: Bitte bestätigen Sie die Anmeldung über den Link in der E-Mail.“
     } else {
         // $e->meldung dem Leser zeigen; $e->feld nennt das Feld (email, einwilligung, turnstile)
@@ -64,6 +66,25 @@ try {
 Die IP des Lesers kommt ohne Angabe aus `$_SERVER['REMOTE_ADDR']`. Eine Kopfzeile wie `X-Forwarded-For` zählt
 nur, wenn `REMOTE_ADDR` in `vertrauteProxys` liegt; sonst könnte jeder Leser eine fremde IP vortäuschen.
 Mit `leserIp:` lässt sie sich auch direkt übergeben.
+
+## Ein Formular aus der Verwaltung einbauen
+
+Wählen Sie unter „Formulare“ die Anbindung „PHP-SDK“. Der Code-Dialog enthält die vollständige Datei
+`signup.php` für den öffentlichen Webordner Ihrer Website. Das Beispiel lädt die Bibliothek aus
+`newsletter-sdk/src` neben dem öffentlichen Ordner und liest den Website-Schlüssel aus der
+Serverumgebung (`NEWSLETTER_WEBSITE_KEY`).
+
+In einem bestehenden PHP-Handler können Sie denselben Aufruf verwenden. Die Formular-ID steht im
+Code-Dialog. Geben Sie den auf Ihrer Seite angezeigten Einwilligungstext mit:
+
+```php
+$result = $client->submitForm($formId, $email, $consent, $consentText, $turnstile, $honeypot);
+```
+
+`ok` zeigt einen angenommenen Eintrag an. `immediate` ist bei einem Formular ohne Bestätigungs-Mail
+wahr. Bei einem abgelehnten Eintrag ist `message` der Text für die Person auf der Website. Stellen Sie
+in der Verwaltung zuerst eine Testadresse ein. Sobald der Testeintrag bestätigt ist, können Sie das
+Formular für alle freischalten. Die eingebundene Datei bleibt dabei dieselbe.
 
 ## Vormerken (Interessentenliste)
 
@@ -85,7 +106,8 @@ $e = $client->vormerken(
 );
 ```
 
-Ergebnisse und Ausnahmen sind dieselben wie beim Anmelden. Erst der Klick in der Bestätigungs-Mail setzt den Tag.
+Ergebnisse und Ausnahmen sind dieselben wie beim Anmelden. Erst der Klick in der Bestätigungs-Mail setzt den Tag,
+außer die Bestätigungs-Mail ist für diesen Tag abgeschaltet (`$e->sofort`, siehe unten).
 
 Auch bei `ok = true` geht nicht immer eine Mail raus:
 
@@ -98,8 +120,17 @@ Auch bei `ok = true` geht nicht immer eine Mail raus:
 Die Antwort ist jedes Mal dieselbe, damit niemand erfährt, ob eine Adresse bekannt ist. Beim Ausprobieren also eine
 neue Adresse nehmen oder 15 Minuten warten.
 
- Ein unbekannter Tag, und ein Newsletter-System ohne diesen Weg, geben eine
-`AbgelehntException` (404).
+Ein unbekannter Tag, und ein Newsletter-System ohne diesen Weg, geben eine `AbgelehntException` (404).
+
+## Ohne Bestätigungs-Mail
+
+Die Bestätigungs-Mail lässt sich in der Verwaltung je Formular abschalten (Newsletter-Anmeldung und jeder Tag;
+Vorgabe an). Dann gilt der Eintrag sofort, es geht keine Mail raus, und `$e->sofort` ist `true`. Zeigen Sie in diesem
+Fall keinen Hinweis auf das Postfach als Bedingung.
+
+`sofort` beschreibt nur die Einstellung des Formulars, nie die Adresse. Wer sich früher abgemeldet oder ausgetragen
+hat, bekommt trotzdem die Bestätigungs-Mail und ist erst nach dem Klick wieder dabei. Ein Satz wie „Haben Sie sich
+früher abgemeldet, finden Sie eine E-Mail in Ihrem Postfach.“ deckt das ab.
 
 ## Ergebnisse und Fehler
 

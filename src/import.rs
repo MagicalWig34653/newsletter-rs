@@ -691,7 +691,7 @@ pub async fn importieren(
             // Wartend → angemeldet: die Einwilligung stammt aus Mailchimp, also auch der Nachweis.
             // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
             sqlx::query(
-                "UPDATE contacts SET status = 'subscribed', source = ?, consent_text_version = ?, signup_at = ?, \
+                "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = 0, source = ?, consent_text_version = ?, signup_at = ?, \
                  signup_ip = ?, confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
                  confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
                  request_at = NULL, request_ip = NULL, request_email = NULL, unsubscribe_token = COALESCE(unsubscribe_token, ?) \

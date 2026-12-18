@@ -12,6 +12,7 @@
     | 'laden'
     | 'anmelden'
     | 'danke'
+    | 'angemeldet'
     | 'bestaetigen'
     | 'bestaetigt'
     | 'abmelden'
@@ -41,6 +42,7 @@
   const titel: Record<Exclude<Ansicht, 'anmelden'>, string> = {
     laden: 'Newsletter',
     danke: 'Bitte prüfen Sie Ihr Postfach',
+    angemeldet: 'Vielen Dank!',
     bestaetigen: 'Anmeldung bestätigen',
     bestaetigt: 'Sie sind angemeldet',
     abmelden: 'Newsletter abbestellen',
@@ -161,7 +163,7 @@
       kunde,
     });
     sendet = false;
-    if (r.status === 200) zeige('danke');
+    if (r.status === 200) zeige(r.daten.sofort === true ? 'angemeldet' : 'danke');
     else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
     else if (r.status === 429) {
       zuvieleBei = 'anmelden';
@@ -344,6 +346,14 @@
       <p class={leise}>
         Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach. {#if fristTage}Der Link ist {fristTage} Tage gültig.{/if} Wenn Sie schon
         angemeldet sind, schicken wir Ihnen keine weitere <span class="whitespace-nowrap">E-Mail</span>.
+      </p>
+    {:else if ansicht === 'angemeldet'}
+      <p class={absatz}>
+        Ihre Anmeldung ist eingegangen. Ab jetzt erhalten Sie unseren Newsletter{texte.thema ? ' mit ' : ''}{@render ungetrennt(texte.thema)}.
+      </p>
+      <p class={leise}>
+        Haben Sie sich früher abgemeldet? Dann haben wir Ihnen eine <span class="whitespace-nowrap">E-Mail</span> geschickt; erst der Klick darin meldet Sie wieder an.
+        Abbestellen können Sie jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>.
       </p>
     {:else if ansicht === 'bestaetigen'}
       <p class={absatz}>Bitte bestätigen Sie mit einem Klick, dass Sie unseren Newsletter per <span class="whitespace-nowrap">E-Mail</span> erhalten möchten.</p>

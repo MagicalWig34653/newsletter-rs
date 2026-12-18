@@ -15,6 +15,7 @@
   import Empfaenger from './seiten/Empfaenger.svelte';
   import EmpfaengerEinzeln from './seiten/EmpfaengerEinzeln.svelte';
   import Tags from './seiten/Tags.svelte';
+  import Forms from './seiten/Forms.svelte';
   import Entwuerfe from './seiten/Entwuerfe.svelte';
   import Entwurf from './seiten/Entwurf.svelte';
   import Versaende from './seiten/Versaende.svelte';
@@ -79,6 +80,8 @@
         {#if teile[1]}<EmpfaengerEinzeln id={teile[1]} />{:else}<Empfaenger />{/if}
       {:else if bereich.id === 'tags'}
         <Tags />
+      {:else if bereich.id === 'forms'}
+        <Forms />
       {:else if bereich.id === 'entwuerfe'}
         {#if teile[1]}<Entwurf id={teile[1]} />{:else}<Entwuerfe />{/if}
       {:else if bereich.id === 'versaende'}
