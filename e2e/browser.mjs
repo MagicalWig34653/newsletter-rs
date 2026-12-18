@@ -58,6 +58,12 @@ const VEREIN = {
 
 async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.goto(`${t.base}/anmelden?quelle=browser`);
+  // Am Rechner ist der Knopf so breit wie das E-Mail-Feld (wie schon am Handy).
+  await p.getByRole('button', { name: t.knopf }).waitFor();
+  const feld = await p.locator('input[type=email]').boundingBox();
+  const absenden = await p.getByRole('button', { name: t.knopf }).boundingBox();
+  assert.ok(p.viewportSize().width >= 1024, 'Prüfung braucht ein Rechnerfenster');
+  assert.ok(Math.abs(absenden.width - feld.width) <= 1 && Math.abs(absenden.x - feld.x) <= 1, `Knopf ${JSON.stringify(absenden)} nicht so breit wie das Feld ${JSON.stringify(feld)}`);
   await p.getByRole('heading', { level: 1, name: t.ueberschrift, exact: true }).waitFor();
   assert.equal(await p.getByTestId('marke').innerText(), 'Beispielpraxis');
   assert.equal(await p.getByTestId('einleitung').innerText(), t.einleitung);
