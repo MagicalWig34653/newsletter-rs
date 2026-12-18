@@ -33,7 +33,7 @@ ol{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px}
 </style>`;
 
 const blatt = (h) => `${stil}<div class="blatt">${h}</div>`;
-const seiteApp = (an, h, handy) => stil + app(an, h, handy);
+const seiteApp = (an, h, handy, leiste) => stil + app(an, h, handy, leiste);
 
 const url = (art, host, rest) => `<div class="u ${art}">https://<wbr><b class="h">${host}</b><wbr>${rest}</div>`;
 const mail = (titel, art, host, rest, hinweis) => `<div class="karte"><h2>${titel}</h2>
@@ -59,15 +59,23 @@ const dnsSchritte = `<ol><li>DNS-Eintrag beim Anbieter der Domain anlegen:
   <div class="dns"><span>Art</span>CNAME<span>Name</span>news.beispielpraxis.example.test<span>Ziel</span>${SYSTEM}</div></li>
   <li>Im Reverse-Proxy: diese Adresse an den Newsletter weiterleiten und das Zertifikat ausstellen lassen.</li>
   <li>Hier „Prüfen und speichern“.</li></ol>`;
-const seitenSchritte = (schluessel = true) => `<ol><li><b>Paket für die Website herunterladen</b> und dort hochladen: die Datei newsletter.php und der Ordner newsletter-sdk.<br><span class="btn" style="margin-top:6px">Paket herunterladen</span></li>
-  <li>Den Website-Schlüssel auf dem Website-Server in eine Datei außerhalb des Web-Ordners legen und ihren Pfad oben in newsletter.php eintragen.<br>${schluessel ? '<span class="gut">✓ Im Newsletter-System ist der Schlüssel hinterlegt</span>' : '<b class="schlecht">✗ Im Newsletter-System fehlt der Schlüssel noch</b>'} (Abschnitt darunter).</li>
+// Stand des Website-Schlüssels in Schritt 2: 'da' (hinterlegt), 'fehlt' oder 'neu' (gerade erzeugt).
+const STAND = {
+  da: '<span class="gut">✓ Der Schlüssel ist hier hinterlegt.</span> Liegt er schon auf der Website, ist nichts zu tun.<br><a>Neuen Schlüssel erzeugen</a> <span class="m klein">Der bisherige gilt dann sofort nicht mehr.</span>',
+  fehlt: '<b class="schlecht">✗ Es gibt noch keinen Schlüssel.</b> Der Knopf erzeugt ihn, speichert ihn hier und lädt ihn als Datei herunter.<br><span class="btn" style="margin-top:6px">Schlüsseldatei erzeugen</span>',
+  neu: '<span class="gut">✓ newsletter-schluessel.txt ist heruntergeladen.</span> Diese Datei gibt es nur dieses eine Mal.',
+};
+const seitenSchritte = (stand = 'da') => `<ol><li><b>Paket für die Website herunterladen</b> und dort hochladen: die Datei newsletter.php und der Ordner newsletter-sdk.<br><span class="btn" style="margin-top:6px">Paket herunterladen</span></li>
+  <li>Die Schlüsseldatei auf den Website-Server legen, außerhalb des Web-Ordners, und ihren Pfad oben in newsletter.php eintragen.<br>${STAND[stand]}</li>
   <li>Adresse der Seite eintragen, dann „Prüfen und speichern“.</li></ol>`;
 const seitenFeld = `<div class="feld"><label>Adresse der Seite auf Ihrer Website</label><div class="inp" style="word-break:break-all">https://${WEBSITE}/newsletter.php</div></div>`;
-// Abschnitt, den es heute schon gibt (Einstellungen.svelte); hier liegt der Schlüssel.
+// Abschnitt, den es heute schon gibt (Einstellungen.svelte); sein „Speichern“ steht am Ende des Formulars.
 const websiteAbschnitt = (schluessel = true) => `<div class="karte" style="max-width:720px;margin-top:14px"><h2>Anmeldung über die eigene Website</h2>
   <p class="m">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Beide Werte werden verschlüsselt gespeichert und nie wieder angezeigt.</p>
   <div class="feld"><label>Website-Schlüssel</label><div class="inp m">${schluessel ? 'hinterlegt – leer = unverändert' : '&nbsp;'}</div>
-  <div class="m klein">Mindestens 32 Zeichen, derselbe Wert wie auf dem Server der Website.</div></div>${schluessel ? '' : '<span class="btn p">Speichern</span>'}</div>`;
+  <div class="m klein">Mindestens 32 Zeichen, derselbe Wert wie auf dem Server der Website. Noch keiner da? Oben bei „Seite auf Ihrer Website“ erzeugen.</div></div>
+  <div class="feld" style="margin:0"><label>Turnstile-Geheimnis</label><div class="inp m">${schluessel ? 'hinterlegt – leer = unverändert' : '&nbsp;'}</div>
+  <div class="m klein">Geheimer Schlüssel des Turnstile-Widgets. Nur für das Anmeldeformular nötig.</div></div></div>`;
 
 const ansichten = [
   ['01-mail', 'Die Bestätigungs-Mail: welche Adresse im Link steht', () => blatt(
@@ -95,12 +103,14 @@ const ansichten = [
     + seitenSchritte() + seitenFeld + `<span class="btn" style="opacity:.6">Wird geprüft …</span>
     <div style="margin-top:14px"><div class="sk" style="width:60%"></div><div class="sk" style="width:35%;margin-top:10px"></div></div>`) + websiteAbschnitt(), h)],
   ['11-pruefung-fehler-website', 'Weg A: Prüfung fehlgeschlagen, Schlüssel fehlt', (h) => seiteApp('Einstellungen', einstKopf() + karte(wahlen('a')
-    + seitenSchritte(false) + seitenFeld + `<span class="btn p">Prüfen und speichern</span>
-    <div class="hinweis" style="margin-top:12px"><p><b class="schlecht">Es fehlt der Website-Schlüssel.</b></p>
-    <p class="klein">Bitte unten unter „Website-Schlüssel“ eintragen, speichern und noch einmal prüfen.</p>
+    + seitenSchritte('fehlt') + seitenFeld + `<span class="btn p">Prüfen und speichern</span>
+    <div class="hinweis" style="margin-top:12px"><p><b class="schlecht">Es gibt noch keinen Website-Schlüssel.</b></p>
+    <p class="klein">Bitte in Schritt 2 „Schlüsseldatei erzeugen“, die Datei auf den Website-Server legen und noch einmal prüfen.</p>
     <p class="klein" style="margin:0">Bis dahin ändert sich nichts.</p></div>`) + websiteAbschnitt(false), h)],
+  ['12-schluessel-erzeugt', 'Weg A: Schlüsseldatei erzeugt', (h) => seiteApp('Einstellungen', einstKopf() + karte(wahlen('a')
+    + seitenSchritte('neu') + seitenFeld + `<span class="btn p">Prüfen und speichern</span>`) + websiteAbschnitt(), h)],
   ['08-ohne-recht', 'Ansehen ohne Änderungsrecht', (h) => seiteApp('Einstellungen', einstKopf() + karte(
-    `<p><b>Seite auf Ihrer Website</b></p><p class="u">https://${WEBSITE}/newsletter.php</p><p class="m klein" style="margin:0">Sie dürfen die Adresse ansehen, aber nicht ändern.</p>`), h)],
+    `<p><b>Seite auf Ihrer Website</b></p><p class="u">https://${WEBSITE}/newsletter.php</p><p class="m klein" style="margin:0">Sie dürfen die Adresse ansehen, aber nicht ändern.</p>`), h, { verwaltung: ['Einstellungen'], person: 'Rolf Redaktion' })],
   ['09-uebersicht', 'Übersicht: solange keine Adresse eingerichtet ist', (h) => seiteApp('Übersicht', kopf('Übersicht', 'Zahlen und Warnungen auf einen Blick.')
     + `<p class="m">Fall 1, bestehender Kunde: Mails gehen weiter, mit Warnung.</p>
     <div class="warn"><b>Links in E-Mails zeigen auf ${SYSTEM}.</b><br><span class="klein">Richten Sie eine eigene Adresse ein.</span><br><span class="btn" style="margin-top:8px">Adresse einrichten</span></div>

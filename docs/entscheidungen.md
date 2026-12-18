@@ -1353,3 +1353,6 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   Ersetzt „Die Ziele der Mail-Links bleiben im Newslettersystem“ (17.12.) und für diese Kunden „Pfad statt eigener
   Adresse“ (7.12.). Gebaut wird erst nach Linos Ja zum Konzept `konzept/kundendomain.md`.
 - **Grund:** Leser sollen nur den Kunden sehen.
+- **Vorschlag zum Website-Schlüssel (18.12., mit dem Konzept zu bestätigen):** Die Verwaltung erzeugt ihn auf Knopfdruck
+  und gibt ihn einmal als Datei heraus. Für Weg A genügt der Schlüssel allein; die Kopplung an das Turnstile-Geheimnis
+  entfällt. Grund: Ein Verwalter beim Kunden kommt an den von `setup.sh` erzeugten Schlüssel nicht heran.

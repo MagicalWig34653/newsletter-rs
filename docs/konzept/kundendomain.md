@@ -13,7 +13,7 @@ Je Kunde wird **eine Adresse in E-Mails** eingestellt, auf einem von zwei Wegen:
 |---|---|---|
 | Link in der Mail | `https://www.beispielpraxis.example.test/newsletter.php?aktion=bestaetigen&token=…` | `https://news.beispielpraxis.example.test/bestaetigen?token=…` |
 | Seite im Aussehen | der Website | des Newsletter-Systems mit Farbe und Name des Kunden |
-| Einrichten | PHP-Datei in die Website legen, Website-Schlüssel | DNS-Eintrag und Eintrag im Reverse-Proxy |
+| Einrichten | Paket und Schlüsseldatei auf die Website legen | DNS-Eintrag und Eintrag im Reverse-Proxy |
 | Passt, wenn | die Website PHP kann | die Website kein PHP kann oder nicht angefasst werden soll |
 
 **Empfehlung:** beide bauen, Weg A zuerst; für den ersten Kunden Weg A. Was zu entscheiden ist, steht als
@@ -49,9 +49,18 @@ heute nur die System-Adresse; die Links zu Datenschutz und Impressum gehören sc
   `vormerken`) bleibt, wie sie ist.
 - **Einrichten in drei Schritten,** so stehen sie in der Verwaltung: (1) „Paket herunterladen“ (`newsletter.php`,
   Ordner `newsletter-sdk`, kurze Anleitung; die System-Adresse ist darin schon eingetragen) und auf die Website
-  laden. (2) Den Website-Schlüssel dort in eine Datei außerhalb des Web-Ordners legen und ihren Pfad in
-  `newsletter.php` eintragen; derselbe Schlüssel steht in der Verwaltung im Abschnitt „Anmeldung über die eigene
-  Website“ (fehlt er, sagt Schritt 2 das und führt dorthin). (3) Adresse eintragen, „Prüfen und speichern“.
+  laden. (2) Die Schlüsseldatei außerhalb des Web-Ordners ablegen und ihren Pfad in `newsletter.php`
+  eintragen. (3) Adresse eintragen, „Prüfen und speichern“.
+- **Woher der Schlüssel kommt (neu):** Gibt es noch keinen, erzeugt ihn „Schlüsseldatei erzeugen“ in Schritt 2,
+  speichert ihn verschlüsselt und lädt ihn als `newsletter-schluessel.txt` herunter. Niemand muss ihn ausdenken
+  oder abtippen. Anzeigen lässt er sich danach nicht mehr; ist die Datei weg, erzeugt man einen neuen, und der
+  alte gilt sofort nicht mehr (mit Rückfrage). Die Datei ist bewusst nicht im Paket, damit der Schlüssel nicht
+  im Web-Ordner landet. Liegt auf der Website schon einer (Anmeldung über die Website, heute von `setup.sh`
+  erzeugt), bleibt er.
+- **Der Schlüssel allein genügt** für diese Seiten. Heute speichert die Verwaltung ihn nur zusammen mit dem
+  Turnstile-Geheimnis; diese Kopplung entfällt. Turnstile braucht weiter nur das Anmeldeformular (ohne Geheimnis
+  nimmt der Server keine Anmeldung über die Website an). Der Abschnitt „Anmeldung über die eigene Website“
+  bleibt, zum Eintragen eines eigenen Schlüssels.
 - **Ablauf:** Öffnen zeigt nur die Seite mit Knopf (Mail-Prüfprogramme rufen Links vorab auf), erst der Knopf
   bestätigt oder meldet ab. Die Ein-Klick-Abmeldung der Mail-Programme (POST ohne Knopf) nimmt dieselbe Seite
   an, ohne Weiterleitung und ohne Formular-Schutz der Website davor.
@@ -65,9 +74,13 @@ heute nur die System-Adresse; die Links zu Datenschutz und Impressum gehören sc
 - **Grenze:** Ist die Website nicht erreichbar, gehen Bestätigen und Abmelden so lange nicht. Zieht die Website
   um, muss die Seite unter derselben Adresse bleiben, sonst sind die Links alter Mails tot.
 
-| Weg A eingerichtet | Prüfung fehlgeschlagen (Weg A) | Fehlerfälle auf der Website |
-|---|---|---|
-| ![](../bilder/kundendomain-konzept/04-einstellung-website-rechner.png) | ![](../bilder/kundendomain-konzept/11-pruefung-fehler-website-rechner.png) | ![](../bilder/kundendomain-konzept/10-link-fehler-rechner.png) |
+| Weg A eingerichtet | Prüfung fehlgeschlagen (Weg A) |
+|---|---|
+| ![](../bilder/kundendomain-konzept/04-einstellung-website-rechner.png) | ![](../bilder/kundendomain-konzept/11-pruefung-fehler-website-rechner.png) |
+
+| Schlüsseldatei erzeugt | Fehlerfälle auf der Website |
+|---|---|
+| ![](../bilder/kundendomain-konzept/12-schluessel-erzeugt-rechner.png) | ![](../bilder/kundendomain-konzept/10-link-fehler-rechner.png) |
 
 ## 4. Weg B: eigene Unteradresse
 
@@ -96,8 +109,9 @@ Passkey-Bestätigung). Die Seite „Kunden“ zeigt die Adresse mit an.
 - **Prüfen:** Ein Knopf, „Prüfen und speichern“. Der Server ruft die eingetragene Adresse selbst auf (nur `https`, keine Weiterleitung, keine
   internen Netze; dieselbe Zielprüfung wie beim Mailserver). Weg A: Die Seite beantwortet eine Zufallszahl mit
   einer Signatur, das zeigt, dass Seite und Schlüssel passen. Weg B: Die App erkennt ihre eigene Antwort. Schlägt
-  die Prüfung fehl, sagt die Meldung, woran es liegt (bei Weg A: Schlüssel fehlt, Seite nicht gefunden oder
-  Schlüssel passt nicht), und die Schritte (bei Weg B mit den DNS-Werten) bleiben zum Vergleichen stehen.
+  die Prüfung fehl, sagt die Meldung, woran es liegt und was zu tun ist (bei Weg A: Schlüssel fehlt → in Schritt 2
+  erzeugen; Seite nicht gefunden → Upload und Adresse ansehen; Schlüssel passt nicht → Pfad in `newsletter.php`
+  ansehen oder neue Schlüsseldatei erzeugen), und die Schritte (bei Weg B mit den DNS-Werten) bleiben zum Vergleichen stehen.
 - **Erst nach bestandener Prüfung** verwenden neue Mails die Adresse. Nie fällt sie still auf die
   System-Adresse zurück: Geht später etwas kaputt, bleibt die Einstellung stehen und die Übersicht warnt.
 - **Kann der Server die eigene Adresse nicht erreichen** (bei manchen Netzen), darf nur ein Superadmin sie nach
@@ -123,9 +137,13 @@ das Ziel für ihn erreicht. Der Einbau folgt direkt nach Stufe 1 (eigene Karte, 
 |---|---|
 | ![](../bilder/kundendomain-konzept/09-uebersicht-rechner.png) | ![](../bilder/kundendomain-konzept/05-einstellung-dns-rechner.png) |
 
-| Am Handy: noch nichts eingerichtet | Am Handy: Weg A | Am Handy: Weg B |
-|---|---|---|
-| ![](../bilder/kundendomain-konzept/03-einstellung-leer-handy.png) | ![](../bilder/kundendomain-konzept/04-einstellung-website-handy.png) | ![](../bilder/kundendomain-konzept/05-einstellung-dns-handy.png) |
+| Am Handy: noch nichts eingerichtet | Am Handy: Weg A |
+|---|---|
+| ![](../bilder/kundendomain-konzept/03-einstellung-leer-handy.png) | ![](../bilder/kundendomain-konzept/04-einstellung-website-handy.png) |
+
+| Am Handy: Weg B | Am Handy: Weg A, Schlüssel fehlt |
+|---|---|
+| ![](../bilder/kundendomain-konzept/05-einstellung-dns-handy.png) | ![](../bilder/kundendomain-konzept/11-pruefung-fehler-website-handy.png) |
 
 **Assistent (MCP):** `kunden` nennt Weg, Adresse und Stand; neu `adresse_pruefen`. Ändern nur in der Verwaltung,
 weil es dort eine Passkey-Bestätigung braucht (wie bei Website-Schlüssel und Mailserver).
@@ -163,7 +181,7 @@ Ein Test prüft je Mail-Art, dass die System-Adresse nirgends im Quelltext der M
 
 | Stufe | Inhalt | Schätzung (Agentenzeit mit Tests, Bildern, Abnahme) |
 |---|---|---|
-| 1 | Einstellung je Kunde, eine Stelle für alle Links, Weg A mit SDK-Seite und Paket zum Herunterladen, Fotos, Prüfung, Warnung/Sperre | 3–4 Stunden |
+| 1 | Einstellung je Kunde, eine Stelle für alle Links, Weg A mit SDK-Seite, Paket und Schlüsseldatei, Fotos, Prüfung, Warnung/Sperre | 3–4 Stunden |
 | direkt danach | **Einbau auf der Website des ersten Kunden** (Karte 86B745C3 im Projekt dieser Website) | etwa 1 Stunde, Hochladen durch dich |
 | 2 | Weg B mit Host-Zuordnung, Prüfung, Proxy-Anleitung, MCP | 2–3 Stunden |
 

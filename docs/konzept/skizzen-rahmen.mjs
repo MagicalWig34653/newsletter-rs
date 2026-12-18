@@ -57,11 +57,11 @@ export const sym = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ico[n]}
 export const bs = (n) => `<svg class="bs" viewBox="0 0 24 24" aria-hidden="true">${ico[n]}</svg>`;
 export const eintrag = (n, an) => `<span class="l ${n === an ? 'an' : ''}">${sym(n)}${n}</span>`;
 // Leiste wie Shell.svelte/navigation.ts; „Tags“ steht in der Gruppe Newsletter direkt unter „Empfänger“.
-const nav = (an) => `<aside><div class="logo"><span class="kachel">B</span><span style="line-height:1.2;display:block"><b style="margin:0;display:block">Beispielpraxis</b><span class="m klein" style="display:block;padding:0">Newsletter</span></span></div><small>Newsletter</small>${
+const nav = (an, { verwaltung = ['Personen & Rechte', 'Mailserver', 'Kunden', 'Server', 'Einstellungen'], person = 'Clara Chef' } = {}) => `<aside><div class="logo"><span class="kachel">B</span><span style="line-height:1.2;display:block"><b style="margin:0;display:block">Beispielpraxis</b><span class="m klein" style="display:block;padding:0">Newsletter</span></span></div><small>Newsletter</small>${
   ['Übersicht', 'Empfänger', 'Tags', 'Entwürfe', 'Versände', 'Import'].map((n) => eintrag(n, an)).join('')
-}<small>Verwaltung</small>${['Personen & Rechte', 'Mailserver', 'Kunden', 'Server', 'Einstellungen'].map((n) => eintrag(n, an)).join('')
-}<div class="unten"><span class="l">${sym('Konto')}Clara Chef</span><span class="l">${sym('Abmelden')}Abmelden</span></div></aside>`;
-export const app = (an, inhalt, handy) => `<div class="app">${nav(an)}<main><div class="top"><span class="pf">${handy ? '☰ &nbsp;' : ''}<span class="kachel k">B</span>${handy ? '' : 'Newsletter › '}${an}</span>${sym('Darstellung')}</div><div class="in">${inhalt}</div></main></div>`;
+}<small>Verwaltung</small>${verwaltung.map((n) => eintrag(n, an)).join('')
+}<div class="unten"><span class="l">${sym('Konto')}${person}</span><span class="l">${sym('Abmelden')}Abmelden</span></div></aside>`;
+export const app = (an, inhalt, handy, leiste) => `<div class="app">${nav(an, leiste)}<main><div class="top"><span class="pf">${handy ? '☰ &nbsp;' : ''}<span class="kachel k">B</span>${handy ? '' : 'Newsletter › '}${an}</span>${sym('Darstellung')}</div><div class="in">${inhalt}</div></main></div>`;
 export const kopf = (h, t, knoepfe = '') => `<div class="kopf"><div><h1>${h}</h1><div class="m">${t}</div></div><div class="zeile">${knoepfe}</div></div>`;
 
 // Je Ansicht [Datei, Überschrift, Inhalt(handy), knapp = nur so hoch wie der Inhalt] ein Blatt Rechner und eines Handy, jeweils hell und dunkel.
