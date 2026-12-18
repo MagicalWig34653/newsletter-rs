@@ -70,6 +70,8 @@ pub struct Server {
     pub import_dir: Option<PathBuf>,
     /// Foto-Quellen der Installation (Verwaltung, ohne Neustart; leer = aus).
     pub installation: Arc<crate::installation::Installation>,
+    /// Encryption key of the installation; proves the answer when checking a customer address.
+    pub key: crate::schluessel::Schluessel,
 }
 
 impl Server {
@@ -89,6 +91,7 @@ impl Server {
             rueckmeldung: Vec::new(),
             import_dir: None,
             installation,
+            key: crate::schluessel::test_schluessel(),
         })
     }
 }
@@ -96,9 +99,13 @@ impl Server {
 /// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
 pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match werkzeug {
-        "bericht" | "newsletter_liste" | "kunden" | "tags" | "interessenten" | "optin_ways" => {
-            Some("assistent.lesen")
-        }
+        "bericht"
+        | "newsletter_liste"
+        | "kunden"
+        | "tags"
+        | "interessenten"
+        | "optin_ways"
+        | "customer_link_check" => Some("assistent.lesen"),
         "entwurf_speichern" | "test_mail_senden" | "freigeben" | "anhalten" | "fortsetzen"
         | "import_mailchimp" | "foto_uebernehmen" | "newsletter_aendern" | "tag_setzen"
         | "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
@@ -117,6 +124,15 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 }
 
 mod tags;
+
+/// Way of the address in mails as the assistant names it.
+fn link_mode(m: &Mandant) -> &str {
+    if m.link_mode.is_empty() {
+        crate::link_address::MODE_SYSTEM
+    } else {
+        &m.link_mode
+    }
+}
 
 type Ergebnis = Result<(String, Value), String>;
 
@@ -227,6 +243,7 @@ impl Server {
             rueckmeldung: m.rueckmeldung(),
             import_dir: self.import_dir.clone(),
             installation: self.installation.clone(),
+            key: self.key.clone(),
         };
         Ok((server, zugriff))
     }
@@ -352,7 +369,52 @@ impl Server {
         if mehrere {
             text.push_str(" Bei mehreren Newslettern gib newsletter an.");
         }
-        Ok((text, json!({"kunden": namen, "newsletter": je_kunde})))
+        let mut adressen = serde_json::Map::new();
+        for m in &erlaubt {
+            let url = m.basis(&self.settings.public_url);
+            text.push_str(&format!(" Adresse in E-Mails von {}: {url}.", m.name));
+            adressen.insert(m.name.clone(), json!({"mode": link_mode(m), "url": url}));
+        }
+        Ok((
+            text,
+            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen}),
+        ))
+    }
+
+    /// Checks whether the address in mails of the customer works (changing it is only possible in the admin UI,
+    /// it needs a passkey confirmation).
+    async fn customer_link_check(&self) -> Ergebnis {
+        let m = self.store.kunde().await.map_err(|e| e.to_string())?;
+        let url = m.basis(&self.settings.public_url);
+        let mode = link_mode(&m);
+        let host = m
+            .link_url
+            .as_deref()
+            .and_then(|u| u.strip_prefix("https://"));
+        let Some(host) = host else {
+            return Ok((
+                format!(
+                    "{} verschickt Links über die Adresse des Newsletter-Systems ({url}). Eine eigene Adresse \
+                     richtet man in der Verwaltung unter Einstellungen → Adresse in E-Mails ein.",
+                    m.name
+                ),
+                json!({"mode": mode, "url": url, "ok": true}),
+            ));
+        };
+        let target = self.installation.link_check_target();
+        match crate::link_address::check_subdomain(host, &self.key, &target).await {
+            Ok(()) => Ok((
+                format!("Die Adresse {url} von {} funktioniert.", m.name),
+                json!({"mode": mode, "url": url, "ok": true}),
+            )),
+            Err(t) => Ok((
+                format!(
+                    "Die Adresse {url} von {} funktioniert gerade nicht: {t}",
+                    m.name
+                ),
+                json!({"mode": mode, "url": url, "ok": false, "problem": t}),
+            )),
+        }
     }
 
     async fn werkzeug(&self, user: Option<u64>, name: &str, args: &Value) -> Ergebnis {
@@ -382,6 +444,7 @@ impl Server {
             "tag_loeschen" => s.tag_loeschen(args, &z, user).await,
             "interessenten" => s.interessenten(args, &z, user).await,
             "optin_ways" => s.optin_ways(&z).await,
+            "customer_link_check" => s.customer_link_check().await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,
             "optin_way_delete" => s.optin_way_delete(args, &z, user).await,
             "optin_way_test" => s.optin_way_test(args, &z, user).await,
@@ -1039,6 +1102,15 @@ fn werkzeuge() -> Value {
             w["inputSchema"]["properties"]["kunde"] = kunde.clone();
             l.push(w);
         }
+        l.push(json!({
+            "name": "customer_link_check",
+            "title": "Adresse in E-Mails prüfen",
+            "description": "Prüft, ob die Adresse, über die die Links in den Mails eines Kunden laufen, gerade funktioniert. Ändern geht nur in der Verwaltung.",
+            "inputSchema": {"type": "object", "properties": {
+                "kunde": {"type": "string", "description": "Name des Kunden (siehe kunden)"}
+            }},
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }));
         l.push(json!({
             "name": "kunden",
             "title": "Kunden auflisten",

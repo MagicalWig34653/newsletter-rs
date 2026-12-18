@@ -157,6 +157,25 @@ pub fn verarbeiten(daten: &[u8]) -> Result<Foto, String> {
     })
 }
 
+/// Photos in a newsletter point to the customer's own address when it has one (the system address must not appear in
+/// mails to readers). `basis` is [`crate::mandanten::Mandant::basis`]; on the system address nothing changes.
+pub fn to_customer_address(
+    c: &crate::versand::Campaign,
+    public_url: &str,
+    basis: &str,
+) -> crate::versand::Campaign {
+    let mut c = c.clone();
+    // Way A (page on the website) has no photo proxy yet: photos stay on the system address.
+    if basis.starts_with(public_url) || crate::links::is_website_page(basis) {
+        return c;
+    }
+    let from = format!("{}/fotos/", public_url.trim_end_matches('/'));
+    let to = format!("{}/fotos/", basis.trim_end_matches('/'));
+    c.body_text = c.body_text.replace(&from, &to);
+    c.body_html = c.body_html.map(|h| h.replace(&from, &to));
+    c
+}
+
 /// Öffentlicher Link eines gespeicherten Fotos.
 pub fn link(public_url: &str, token: &str) -> String {
     format!("{}/fotos/{token}.jpg", public_url.trim_end_matches('/'))

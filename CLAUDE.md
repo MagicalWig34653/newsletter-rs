@@ -30,6 +30,8 @@
   `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)
   Mit `FRAMES=<Ordner>` bleiben die Einzelbilder erhalten; `scripts/bewegtbilder-vergleich.mjs` setzt zwei Aufnahmen (alter
   und neuer Stand) zu Vorher/Nachher-Clips zusammen (braucht ffmpeg und img2webp)
+- `make customer-domain-images` – Bilder zur Adresse in E-Mails (Einstellungen, Formular-Dialog, Leserseite auf der
+  Kunden-Adresse), hell und dunkel, Handy und Rechner (`docs/bilder/kundendomain/`)
 - `make bilder-mandanten` – Bilder der Kunden-Oberfläche, hell und dunkel (`docs/bilder/mandanten/`)
 - `make bilder-node` – Masken zum bevorzugten Node (settings.sh-Auswahl, setup.sh-Übersicht, Trockenlauf) hell und dunkel
   nach `docs/bilder/deploy/swarm-node-*.png`

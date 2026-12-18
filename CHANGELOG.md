@@ -6,6 +6,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Adresse in E-Mails: Je Kunde eine Standard-Adresse für die Links zum Bestätigen und Abmelden, als eigene
+  Unteradresse (DNS) oder als Seite auf der eigenen Website (PHP-Bibliothek). Jedes Formular kann für den
+  Bestätigungs-Link eine eigene Adresse wählen. Ohne Einstellung bleibt die Adresse des Newsletter-Systems.
+  Neue Datenbank-Migration `0032`; vor dem Update wie gewohnt sichern.
 - Formulare je Kunde mit PHP-SDK oder eigener Domain, passendem Code und Einbauanleitung. Neue Formulare starten
   mit einer Testadresse und werden nach einem erfolgreichen Eintrag für alle freigeschaltet. Die Bestätigungs-Mail
   ist je Formular einstellbar. Betreff und Text des Kunden sind aus dem Formular erreichbar. Alle Schritte stehen

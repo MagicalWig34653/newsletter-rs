@@ -216,6 +216,7 @@ async fn run() -> Result<(), Fehler> {
         newsletter::proxy::TrustedProxies::default(),
     );
     installation.interne_ziele_erlauben(cfg.mailserver_intern);
+    installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
     if store.schema_aktuell().await? {
         env_uebernehmen(&cfg, &store, &installation).await?;
     } else {
@@ -466,6 +467,7 @@ fn mcp_server(
     Ok(newsletter::mcp::Server {
         store,
         mailer,
+        key: cfg.schluessel.clone(),
         settings: versand_settings(cfg),
         pruefadressen: Vec::new(),
         rueckmeldung: Vec::new(),

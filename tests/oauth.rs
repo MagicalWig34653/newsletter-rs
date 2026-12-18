@@ -556,6 +556,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
         w,
         vec![
             "bericht".to_string(),
+            "customer_link_check".to_string(),
             "interessenten".to_string(),
             "kunden".to_string(),
             "newsletter_liste".to_string(),
