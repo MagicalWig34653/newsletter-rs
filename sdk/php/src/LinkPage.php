@@ -18,10 +18,10 @@ use Newsletter\Exception\TransportException;
 final class LinkPage
 {
     private const ACTIONS = [
-        'bestaetigen' => ['Anmeldung bestätigen', 'Bitte bestätigen Sie Ihre Anmeldung zum Newsletter.', 'Anmeldung bestätigen'],
-        'abmelden' => ['Newsletter abbestellen', 'Möchten Sie den Newsletter abbestellen?', 'Abbestellen'],
-        'vormerken-bestaetigen' => ['Eintrag bestätigen', 'Bitte bestätigen Sie Ihren Eintrag.', 'Eintrag bestätigen'],
-        'vormerken-austragen' => ['Eintrag löschen', 'Möchten Sie Ihren Eintrag löschen?', 'Eintrag löschen'],
+        'confirm' => ['Anmeldung bestätigen', 'Bitte bestätigen Sie Ihre Anmeldung zum Newsletter.', 'Anmeldung bestätigen'],
+        'unsubscribe' => ['Newsletter abbestellen', 'Möchten Sie den Newsletter abbestellen?', 'Abbestellen'],
+        'preregister-confirm' => ['Eintrag bestätigen', 'Bitte bestätigen Sie Ihren Eintrag.', 'Eintrag bestätigen'],
+        'preregister-remove' => ['Eintrag löschen', 'Möchten Sie Ihren Eintrag löschen?', 'Eintrag löschen'],
     ];
     private const DONE = [
         'bestaetigt' => ['Vielen Dank', 'Ihre Anmeldung ist bestätigt.'],
@@ -67,14 +67,14 @@ final class LinkPage
      * @param array<string, mixed> $server `$_SERVER`
      * @return array{status: int, state: string, title: string, text: string, button: ?string, action: string,
      *     token: string, raw: ?string}
-     *   `state`: `ask` (show the button as a POST form with `aktion` and `token`), `done`, `invalid`, `expired`,
+     *   `state`: `ask` (show the button as a POST form with `action` and `token`), `done`, `invalid`, `expired`,
      *   `error` or `check` (answer `raw` as plain text: check of the address by the newsletter system).
      */
     public function handle(array $get, array $post, array $server): array
     {
-        $action = is_string($get['aktion'] ?? null) ? $get['aktion'] : (is_string($post['aktion'] ?? null) ? $post['aktion'] : '');
+        $action = is_string($get['action'] ?? null) ? $get['action'] : (is_string($post['action'] ?? null) ? $post['action'] : '');
         $token = is_string($post['token'] ?? null) ? $post['token'] : (is_string($get['token'] ?? null) ? $get['token'] : '');
-        if ($action === 'pruefen') {
+        if ($action === 'check') {
             $challenge = is_string($get['c'] ?? null) ? $get['c'] : '';
             return $this->result(200, 'check', '', '', null, $action, '', hash_hmac('sha256', "link-check\n" . $challenge, $this->key->wert()));
         }
@@ -84,7 +84,7 @@ final class LinkPage
         $run = strtoupper((string)($server['REQUEST_METHOD'] ?? 'GET')) === 'POST';
         $ip = LeserIp::ermitteln($server, $this->trustedProxies, $this->proxyHeader) ?? '';
         try {
-            [$status, $data] = $this->call(['aktion' => $action, 'token' => $token, 'leser_ip' => $ip, 'ausfuehren' => $run]);
+            [$status, $data] = $this->call(['action' => $action, 'token' => $token, 'leser_ip' => $ip, 'run' => $run]);
         } catch (TransportException) {
             return $this->result(503, 'error', 'Das hat leider nicht geklappt', 'Bitte versuchen Sie es später noch einmal.', null, $action, $token);
         }

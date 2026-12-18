@@ -155,7 +155,7 @@ pub async fn check_website(
 ) -> Result<(), String> {
     let challenge = crate::links::new_token();
     let expected = website_check_answer(website_key, &challenge);
-    let full = format!("{url}?aktion=pruefen&c={challenge}");
+    let full = format!("{url}?action=check&c={challenge}");
     let request = match target {
         CheckTarget::Local(_) => client(None).get(&full),
         CheckTarget::Public { internal_allowed } => {

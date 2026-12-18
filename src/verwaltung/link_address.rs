@@ -215,7 +215,7 @@ pub(super) async fn new_key(State(a): St, h: HeaderMap, body: Bytes) -> Response
         "",
     )
     .await;
-    ok(json!({"key": key, "file_name": "newsletter-schluessel.txt"}))
+    ok(json!({"key": key, "file_name": "newsletter-key.txt"}))
 }
 
 /// An address of another customer is refused before the check (the check would pass on it).

@@ -1080,7 +1080,7 @@ async fn store_interest(
             .standard_mailserver("Interest confirmation email", kunde.id)
             .await
     {
-        let links = links::vormerkung_links(
+        let links = links::preregistration_links(
             &kunde.confirm_basis(&a.o.public_url, form_host),
             &kunde.basis(&a.o.public_url),
             &token,
@@ -1474,11 +1474,11 @@ async fn welcome(a: &App, c: &crate::store::Contact) -> Result<(), Response> {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct WebsiteLinkBody {
-    aktion: String,
+    action: String,
     token: String,
     leser_ip: String,
     /// false: only check (opening the page), true: carry out (the reader pressed the button or one-click POST).
-    ausfuehren: bool,
+    run: bool,
 }
 
 /// Way A: the page on the customer's website forwards a reader link (signed with the website key). The token must
@@ -1502,12 +1502,12 @@ async fn website_link(
         Err(e) => failure("Link der Website", e),
     };
     if !matches!(
-        b.aktion.as_str(),
-        "bestaetigen" | "abmelden" | "vormerken-bestaetigen" | "vormerken-austragen"
+        b.action.as_str(),
+        "confirm" | "unsubscribe" | "preregister-confirm" | "preregister-remove"
     ) {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"fehler": "aktion"}),
+            json!({"fehler": "action"}),
         );
     }
     match crate::link_address::token_customer(&a.o.store, &b.token).await {
@@ -1521,36 +1521,36 @@ async fn website_link(
         .map(|i| i.to_string())
         .unwrap_or_default();
     let st = &a.o.store;
-    match (b.aktion.as_str(), b.ausfuehren) {
-        ("bestaetigen", false) => result(
+    match (b.action.as_str(), b.run) {
+        ("confirm", false) => result(
             st.check_confirm_token(&b.token, now)
                 .await
                 .map(|()| "gueltig"),
         ),
-        ("bestaetigen", true) => match st.confirm(&b.token, now, &ip).await {
+        ("confirm", true) => match st.confirm(&b.token, now, &ip).await {
             Ok(c) => match welcome(&a, &c).await {
                 Ok(()) => result(Ok("bestaetigt")),
                 Err(r) => r,
             },
             Err(e) => result(Err(e)),
         },
-        ("abmelden", false) => result(
+        ("unsubscribe", false) => result(
             st.check_unsubscribe_token(&b.token)
                 .await
                 .map(|()| "gueltig"),
         ),
-        ("abmelden", true) => result(st.unsubscribe(&b.token, now).await.map(|_| "abgemeldet")),
-        ("vormerken-bestaetigen", false) => result(
+        ("unsubscribe", true) => result(st.unsubscribe(&b.token, now).await.map(|_| "abgemeldet")),
+        ("preregister-confirm", false) => result(
             st.vormerkung_pruefen(&b.token, now)
                 .await
                 .map(|_| "gueltig"),
         ),
-        ("vormerken-bestaetigen", true) => result(
+        ("preregister-confirm", true) => result(
             st.vormerkung_bestaetigen(&b.token, now, &ip)
                 .await
                 .map(|()| "bestaetigt"),
         ),
-        ("vormerken-austragen", false) => {
+        ("preregister-remove", false) => {
             result(st.austragen_pruefen(&b.token).await.map(|_| "gueltig"))
         }
         _ => result(st.austragen(&b.token, now).await.map(|()| "ausgetragen")),
