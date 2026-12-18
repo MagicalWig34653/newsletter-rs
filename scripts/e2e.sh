@@ -100,6 +100,7 @@ if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ENTWUERFE:-browser_entwuerfe}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/entwuerfe.log"
 ENTWUERFE_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
-BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$ENTWUERFE_LINK node "$ROOT/e2e/entwuerfe.mjs" ||
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$ENTWUERFE_LINK \
+  DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_ENTWUERFE:-browser_entwuerfe} node "$ROOT/e2e/entwuerfe.mjs" ||
   { cat "$TMP/entwuerfe.log"; exit 1; }
 echo "E2E grün."

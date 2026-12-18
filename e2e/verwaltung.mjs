@@ -655,6 +655,9 @@ await p.getByRole('navigation', { name: 'Pfad' }).getByText(betreff).waitFor();
 assert.ok(await p.getByRole('button', { name: 'Freigeben und versenden' }).isDisabled(), 'ohne Test keine Freigabe');
 // HTML-Vorschau: ohne HTML-Fassung ein Hinweis; mit ungespeichertem HTML die Mail im Rahmen ohne Skripte.
 const vorschau = p.getByRole('region', { name: 'Vorschau' });
+// Nur Text: die Vorschau beginnt auf „Text“; unter „HTML“ steht der Hinweis.
+await vorschau.locator('pre').waitFor();
+await vorschau.getByRole('button', { name: 'HTML', exact: true }).click();
 await vorschau.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
 await p.getByText('HTML-Fassung (freiwillig)').click();
 await p.getByLabel('HTML', { exact: true }).fill(
