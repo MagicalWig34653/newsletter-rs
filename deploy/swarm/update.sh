@@ -85,7 +85,7 @@ fi
 
 # Schlüsselwechsel abgeschlossen: die App ist bereit, also hat sie beim Start alles neu verschlüsselt.
 wechsel_fertig() {
-  [[ $DRY == 0 && -n "${ENCRYPTION_KEY_OLD_SECRET:-}" ]] || return 0
+  [[ $DRY == 0 && -n "$(env_wert ENCRYPTION_KEY_OLD_SECRET "$ENV_FILE")" ]] || return 0
   set_env ENCRYPTION_KEY_OLD_SECRET ""
   echo "    Schlüsselwechsel fertig; das alte Secret $ENCRYPTION_KEY_OLD_SECRET bleibt liegen (docker secret rm, wenn kein Rückweg mehr nötig ist)."
 }

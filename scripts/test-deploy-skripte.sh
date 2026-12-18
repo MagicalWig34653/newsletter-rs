@@ -1698,7 +1698,9 @@ pruefe "--rotate DB_PASSWORD im Swarm: abgelehnt mit Erklärung" bash -c '! STUB
 echo 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa' >> "$SR/.env"
 STUB_SECRETS="$neu_name newsletter_encryption_key" "$B" "$SR/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/rot-re.out" 2>&1
 pruefe "update.sh bindet den alten Schlüssel mit ein" enthaelt "$WORK/rot-re.out" "stack.schluessel-alt.yaml"
-pruefe "stack.schluessel-alt.yaml nimmt den Namen aus .env" grep -qF 'name: "${ENCRYPTION_KEY_OLD_SECRET:-' "$QUELLE/deploy/swarm/stack.schluessel-alt.yaml"
+pruefe "stack.schluessel-alt.yaml nimmt den Namen aus .env" grep -qF 'name: "${ENCRYPTION_KEY_OLD_SECRET:?' "$QUELLE/deploy/swarm/stack.schluessel-alt.yaml"
+# docker stack deploy löst ${A:-${B}} falsch auf (Swarm-Smoke 18.12.: „secret not found: …_old}“)
+pruefe "kein Stack verschachtelt eine Ersetzung" bash -c '! grep -E "[$][{][^}]*[$][{]" "$1"/deploy/swarm/stack*.yaml' _ "$QUELLE"
 
 echo "== setup.sh erzeugt Schlüssel selbst und legt sie zum Wegsichern ab"
 I661="$WORK/erzeugt"; projekt "$I661"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*

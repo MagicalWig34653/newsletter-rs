@@ -69,6 +69,7 @@ stack_dateien() {
   fi
   # Schlüsselwechsel: solange der alte Schlüssel als Secret daliegt, bekommt ihn das Programm mit.
   if [[ -n "${ENCRYPTION_KEY_OLD_SECRET:-}" ]] || docker secret inspect "${STACK}_encryption_key_old" >/dev/null 2>&1; then
+    export ENCRYPTION_KEY_OLD_SECRET="${ENCRYPTION_KEY_OLD_SECRET:-${STACK}_encryption_key_old}" # von Hand angelegt
     STACK_DATEIEN+=(-c "$SWARM_DIR/stack.schluessel-alt.yaml")
   fi
   node_einbinden
