@@ -47,6 +47,11 @@ heute nur die System-Adresse; die Links zu Datenschutz und Impressum gehören sc
 - **SDK neu:** `Newsletter\Seite` liefert für die Anfrage Überschrift, Inhalt und Status; die Website setzt das
   in ihr eigenes Layout. Dazu eine fertige Beispiel-Datei `newsletter.php`. Die Anmeldung (`Client::anmelden`,
   `vormerken`) bleibt, wie sie ist.
+- **Einrichten in drei Schritten,** so stehen sie in der Verwaltung: (1) „Paket herunterladen“ (`newsletter.php`,
+  Ordner `newsletter-sdk`, kurze Anleitung; die System-Adresse ist darin schon eingetragen) und auf die Website
+  laden. (2) Den Website-Schlüssel dort in eine Datei außerhalb des Web-Ordners legen und ihren Pfad in
+  `newsletter.php` eintragen; derselbe Schlüssel steht in der Verwaltung im Abschnitt „Anmeldung über die eigene
+  Website“ (fehlt er, sagt Schritt 2 das und führt dorthin). (3) Adresse eintragen, „Prüfen und speichern“.
 - **Ablauf:** Öffnen zeigt nur die Seite mit Knopf (Mail-Prüfprogramme rufen Links vorab auf), erst der Knopf
   bestätigt oder meldet ab. Die Ein-Klick-Abmeldung der Mail-Programme (POST ohne Knopf) nimmt dieselbe Seite
   an, ohne Weiterleitung und ohne Formular-Schutz der Website davor.
@@ -90,7 +95,8 @@ Passkey-Bestätigung). Die Seite „Kunden“ zeigt die Adresse mit an.
 
 - **Prüfen:** Ein Knopf, „Prüfen und speichern“. Der Server ruft die eingetragene Adresse selbst auf (nur `https`, keine Weiterleitung, keine
   internen Netze; dieselbe Zielprüfung wie beim Mailserver). Weg A: Die Seite beantwortet eine Zufallszahl mit
-  einer Signatur, das zeigt, dass Seite und Schlüssel passen. Weg B: Die App erkennt ihre eigene Antwort.
+  einer Signatur, das zeigt, dass Seite und Schlüssel passen. Weg B: Die App erkennt ihre eigene Antwort. Schlägt
+  die Prüfung fehl, bleiben die Schritte (bei Weg B mit den DNS-Werten) zum Vergleichen stehen.
 - **Erst nach bestandener Prüfung** verwenden neue Mails die Adresse. Nie fällt sie still auf die
   System-Adresse zurück: Geht später etwas kaputt, bleibt die Einstellung stehen und die Übersicht warnt.
 - **Kann der Server die eigene Adresse nicht erreichen** (bei manchen Netzen), darf nur ein Superadmin sie nach
@@ -99,6 +105,10 @@ Passkey-Bestätigung). Die Seite „Kunden“ zeigt die Adresse mit an.
   stünde der Versand). Für neue Kunden geht ohne Adresse keine Mail an Leser raus: Versände warten (wie heute
   beim gesperrten Mailserver), Anmeldungen werden nicht angenommen. Sobald ein bestehender Kunde eingerichtet
   ist, gilt für ihn dasselbe. (Frage 2)
+
+**Was das für den ersten Kunden heißt:** Er ist Bestandskunde. Nach dem Update steht in seinen Mails **weiter die
+System-Adresse**, bis die Seite auf seiner Website liegt und „Prüfen und speichern“ bestanden ist. Erst dann ist
+das Ziel für ihn erreicht. Der Einbau folgt direkt nach Stufe 1 (eigene Karte, Abschnitt 9).
 
 | Noch nichts eingerichtet | Prüfung fehlgeschlagen |
 |---|---|
@@ -116,7 +126,8 @@ Passkey-Bestätigung). Die Seite „Kunden“ zeigt die Adresse mit an.
 |---|---|---|
 | ![](../bilder/kundendomain-konzept/03-einstellung-leer-handy.png) | ![](../bilder/kundendomain-konzept/04-einstellung-website-handy.png) | ![](../bilder/kundendomain-konzept/05-einstellung-dns-handy.png) |
 
-**Assistent (MCP):** `kunden` nennt Weg, Adresse und Stand; neu `adresse_pruefen`. Ändern nur in der Verwaltung.
+**Assistent (MCP):** `kunden` nennt Weg, Adresse und Stand; neu `adresse_pruefen`. Ändern nur in der Verwaltung,
+weil es dort eine Passkey-Bestätigung braucht (wie bei Website-Schlüssel und Mailserver).
 
 ## 6. Wo die System-Adresse sonst durchsickern könnte
 
@@ -151,20 +162,26 @@ Ein Test prüft je Mail-Art, dass die System-Adresse nirgends im Quelltext der M
 
 | Stufe | Inhalt | Schätzung (Agentenzeit mit Tests, Bildern, Abnahme) |
 |---|---|---|
-| 1 | Einstellung je Kunde, eine Stelle für alle Links, Weg A mit SDK-Seite, Fotos, Prüfung, Warnung/Sperre | 3–4 Stunden |
+| 1 | Einstellung je Kunde, eine Stelle für alle Links, Weg A mit SDK-Seite und Paket zum Herunterladen, Fotos, Prüfung, Warnung/Sperre | 3–4 Stunden |
+| direkt danach | **Einbau auf der Website des ersten Kunden** (Karte 86B745C3 im Projekt dieser Website) | etwa 1 Stunde, Hochladen durch dich |
 | 2 | Weg B mit Host-Zuordnung, Prüfung, Proxy-Anleitung, MCP | 2–3 Stunden |
 
-Dazu außerhalb dieses Repos: die Seite in die Website des Kunden einbauen (Weg A) bzw. DNS und Proxy (Weg B).
+Der Einbau liegt außerhalb dieses Repos. Reihenfolge: Update einspielen, Seite hochladen, „Prüfen und speichern“;
+dazwischen gilt für den ersten Kunden noch die System-Adresse. Weg B braucht statt der Seite DNS und Proxy.
 
 Tests zuerst rot; E2E gegen MariaDB und Mailpit mit PHP-Seite und zwei Kunden mit eigenen Adressen: Link aus
 der Mail bestätigt, Ein-Klick-Abmeldung, fremdes Token abgelehnt, unbekannter Host 404, alter Link gültig.
 
+<div style="break-before: page"></div>
+
 ## 10. Fragen
 
 1. **Welchen Weg bekommt der erste Kunde?** Empfehlung: A, die Seite auf der Website.
-2. **Was gilt, solange nichts eingerichtet ist?** Empfehlung: bestehende Kunden verschicken mit Warnung weiter,
-   neue Kunden erst nach der Einrichtung. Alternativen: nur warnen; oder für alle sofort sperren (dann steht der
-   Versand ab dem Update, bis eingerichtet ist).
+2. **Was gilt, solange nichts eingerichtet ist?** Das trifft den ersten Kunden sofort.
+   - **a (Empfehlung):** Bestehende Kunden verschicken mit Warnung weiter, neue erst nach der Einrichtung. Beim
+     ersten Kunden steht bis zum Einbau auf seiner Website **weiter die System-Adresse** in den Mails.
+   - **b:** Für alle sofort sperren. Nie mehr die System-Adresse, aber ab dem Update gehen an seine Leser keine
+     Mails raus und Anmeldungen werden nicht angenommen, bis die Seite eingebaut ist.
 3. **Sollen auch Fotos in Newslettern über die Kunden-Adresse laufen?** Empfehlung: ja.
 4. **Dürfen Mails an Verwalter die System-Adresse behalten?** Empfehlung: ja, sonst gehen die Passkeys nicht.
 5. **Den änderbaren Pfad `/k/…` streichen?** Empfehlung: ja.

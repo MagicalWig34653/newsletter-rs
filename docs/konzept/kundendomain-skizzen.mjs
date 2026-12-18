@@ -59,6 +59,15 @@ const dnsSchritte = `<ol><li>DNS-Eintrag beim Anbieter der Domain anlegen:
   <div class="dns"><span>Art</span>CNAME<span>Name</span>news.beispielpraxis.example.test<span>Ziel</span>${SYSTEM}</div></li>
   <li>Im Reverse-Proxy: diese Adresse an den Newsletter weiterleiten und das Zertifikat ausstellen lassen.</li>
   <li>Hier „Prüfen und speichern“.</li></ol>`;
+const seitenSchritte = `<ol><li><b>Paket für die Website herunterladen</b> und dort hochladen: die Datei newsletter.php und der Ordner newsletter-sdk.<br><span class="btn" style="margin-top:6px">Paket herunterladen</span></li>
+  <li>Den Website-Schlüssel auf dem Website-Server in eine Datei außerhalb des Web-Ordners legen und ihren Pfad oben in newsletter.php eintragen.<br><span class="gut">✓ Hier ist der Schlüssel hinterlegt</span> (Abschnitt darunter).</li>
+  <li>Adresse der Seite eintragen, dann „Prüfen und speichern“.</li></ol>`;
+const seitenFeld = `<div class="feld"><label>Adresse der Seite auf Ihrer Website</label><div class="inp" style="word-break:break-all">https://${WEBSITE}/newsletter.php</div></div>`;
+// Abschnitt, den es heute schon gibt (Einstellungen.svelte); hier liegt der Schlüssel.
+const websiteAbschnitt = `<div class="karte" style="max-width:720px;margin-top:14px"><h2>Anmeldung über die eigene Website</h2>
+  <p class="m">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Beide Werte werden verschlüsselt gespeichert und nie wieder angezeigt.</p>
+  <div class="feld"><label>Website-Schlüssel</label><div class="inp m">hinterlegt – leer = unverändert</div>
+  <div class="m klein">Mindestens 32 Zeichen, derselbe Wert wie auf dem Server der Website.</div></div></div>`;
 
 const ansichten = [
   ['01-mail', 'Die Bestätigungs-Mail: welche Adresse im Link steht', () => blatt(
@@ -70,23 +79,20 @@ const ansichten = [
     <div><h2>Weg B: eigene Unteradresse</h2>${fenster(`${EIGENE}/bestaetigen…`, newsletterSeite(knopf))}</div></div>`), true],
   ['03-einstellung-leer', 'Einstellungen: noch nichts eingerichtet', (h) => seiteApp('Einstellungen', einstKopf() + karte(status + wahlen('')), h)],
   ['04-einstellung-website', 'Weg A: Seite auf der Website, geprüft', (h) => seiteApp('Einstellungen', einstKopf() + karte(wahlen('a')
-    + `<div class="feld"><label>Adresse der Seite auf Ihrer Website</label><div class="inp" style="word-break:break-all">https://${WEBSITE}/newsletter.php</div>
-    <div class="m klein">Die Seite liegt der PHP-Bibliothek bei. Sie nutzt den Website-Schlüssel weiter unten.</div></div>
-    <span class="btn p">Prüfen und speichern</span>
-    <div class="ok-kasten"><b class="gut">✓ Seite gefunden, Schlüssel passt. Gespeichert.</b><br><span class="klein">Neue Mails verwenden diese Adresse.</span></div>`), h)],
+    + seitenSchritte + seitenFeld + `<span class="btn p">Prüfen und speichern</span>
+    <div class="ok-kasten"><b class="gut">✓ Seite gefunden, Schlüssel passt. Gespeichert.</b><br><span class="klein">Neue Mails verwenden diese Adresse.</span></div>`) + websiteAbschnitt, h)],
   ['05-einstellung-dns', 'Weg B: eigene Unteradresse, geprüft', (h) => seiteApp('Einstellungen', einstKopf() + karte(wahlen('b')
     + `<div class="feld"><label>Unteradresse</label><div class="inp">${EIGENE}</div></div>` + dnsSchritte
     + `<span class="btn p">Prüfen und speichern</span>
     <div class="ok-kasten"><b class="gut">✓ Die Adresse kommt beim Newsletter an. Gespeichert.</b><br><span class="klein">Neue Mails verwenden diese Adresse.</span></div>`), h)],
   ['06-pruefung-fehler', 'Prüfung fehlgeschlagen: nichts ändert sich', (h) => seiteApp('Einstellungen', einstKopf() + karte(wahlen('b')
-    + `<div class="feld"><label>Unteradresse</label><div class="inp" style="border-color:var(--bad)">${EIGENE}</div></div>
-    <div class="hinweis"><p><b class="schlecht">Unter dieser Adresse antwortet nicht der Newsletter.</b></p>
-    <p class="klein">Bitte DNS-Eintrag und Reverse-Proxy prüfen. Ein neuer DNS-Eintrag braucht manchmal einige Stunden.</p>
-    <p class="klein" style="margin:0">Bis dahin ändert sich nichts.</p></div>
-    <p style="margin:14px 0 0"><span class="btn p">Prüfen und speichern</span></p>`), h)],
+    + `<div class="feld"><label>Unteradresse</label><div class="inp" style="border-color:var(--bad)">${EIGENE}</div></div>` + dnsSchritte
+    + `<span class="btn p">Prüfen und speichern</span>
+    <div class="hinweis" style="margin-top:12px"><p><b class="schlecht">Unter dieser Adresse antwortet nicht der Newsletter.</b></p>
+    <p class="klein">Bitte die Werte oben beim DNS-Anbieter und im Reverse-Proxy vergleichen. Ein neuer DNS-Eintrag braucht manchmal einige Stunden.</p>
+    <p class="klein" style="margin:0">Bis dahin ändert sich nichts.</p></div>`), h)],
   ['07-pruefung-laeuft', 'Prüfung läuft', (h) => seiteApp('Einstellungen', einstKopf() + karte(wahlen('a')
-    + `<div class="feld"><label>Adresse der Seite auf Ihrer Website</label><div class="inp" style="word-break:break-all">https://${WEBSITE}/newsletter.php</div></div>
-    <span class="btn" style="opacity:.6">Wird geprüft …</span>
+    + seitenSchritte + seitenFeld + `<span class="btn" style="opacity:.6">Wird geprüft …</span>
     <div style="margin-top:14px"><div class="sk" style="width:60%"></div><div class="sk" style="width:35%;margin-top:10px"></div></div>`), h)],
   ['08-ohne-recht', 'Ansehen ohne Änderungsrecht', (h) => seiteApp('Einstellungen', einstKopf() + karte(
     `<p><b>Seite auf Ihrer Website</b></p><p class="u">https://${WEBSITE}/newsletter.php</p><p class="m klein" style="margin:0">Sie dürfen die Adresse ansehen, aber nicht ändern.</p>`), h)],
