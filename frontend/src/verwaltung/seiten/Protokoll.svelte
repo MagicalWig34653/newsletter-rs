@@ -1,18 +1,20 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { anfrage, app, href, zeit } from '../api.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
-  import Meldung from '../Meldung.svelte';
 
   type Zeile = { at: string; benutzer: string | null; actor: string; action: string; object_type: string; object_id: number | null; objekt: string | null; details: string };
   let zeilen = $state<Zeile[] | null>(null);
   let fehler = $state<string | null>(null);
 
-  onMount(async () => {
+  async function laden() {
+    fehler = null;
     const r = await anfrage<{ zeilen: Zeile[] }>('GET', 'protokoll');
     if (r.status === 200) zeilen = r.daten.zeilen;
     else fehler = r.fehler;
-  });
+  }
+  onMount(laden);
 
   const WAS: Record<string, string> = {
     'benutzer.anlegen': 'Benutzer eingeladen',
@@ -27,6 +29,7 @@
     'gruppe.anlegen': 'Gruppe angelegt',
     'gruppe.rechte': 'Rechte einer Gruppe geändert',
     'gruppe.newsletter': 'Newsletter einer Gruppe geändert',
+    'newsletter.aendern': 'Name oder Kennung eines Newsletters geändert',
     'kontakt.anlegen': 'Empfänger hinzugefügt',
     'kontakt.abmelden': 'Empfänger abgemeldet',
     'kontakt.aendern': 'Neue Adresse eingetragen',
@@ -47,7 +50,7 @@
 <p class="text-sm text-muted-foreground">Wer wann was geändert hat. Ohne E-Mail-Adressen von Empfängern.</p>
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !zeilen}
   <Laden />
 {:else if zeilen.length === 0}

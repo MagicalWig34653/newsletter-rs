@@ -6,6 +6,7 @@
   import { Textarea } from '$lib/components/ui/textarea';
   import { anfrage, app, geheZu, href, zahl, zeit } from '../api.svelte';
   import Feld from '../Feld.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import Spalten from '../Spalten.svelte';
@@ -23,6 +24,7 @@
 
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
+  let nichtDa = $state(false);
   let betreff = $state('');
   let text = $state('');
   let html = $state('');
@@ -54,6 +56,7 @@
   const msText = (m: MsKurz) => `${m.bezeichnung}${m.standard ? ' (Standard)' : ''}`;
 
   async function laden() {
+    fehler = null;
     const r = await anfrage<Daten>('GET', `versaende/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       // Freigegebenes gehört zu den Versänden.
@@ -65,7 +68,10 @@
         text = d.versand.text;
         html = d.versand.html ?? '';
       }
-    } else fehler = r.status === 404 ? 'Diesen Entwurf gibt es nicht.' : r.fehler;
+    } else {
+      nichtDa = r.status === 404;
+      fehler = nichtDa ? 'Diesen Entwurf gibt es nicht.' : r.fehler;
+    }
   }
 
   onMount(() => {
@@ -123,7 +129,7 @@
     if (r.status === 200) {
       code = '';
       // Freigegeben heißt: ab jetzt ein Versand. Die Person sieht dort den Fortschritt.
-      app.meldung = { art: 'ok', text: `Freigegeben. ${zahl(r.daten.sendungen)} Mails werden nach und nach verschickt.` };
+      app.meldung = { art: 'ok', text: `Freigegeben. ${r.daten.sendungen === 1 ? '1 Mail wird' : `${zahl(r.daten.sendungen)} Mails werden`} nach und nach verschickt.` };
       geheZu(`/campaigns/${id}`, true);
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
@@ -132,7 +138,7 @@
 <a class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/drafts')}><ArrowLeft size={16} aria-hidden="true" />Alle Entwürfe</a>
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} endgueltig={nichtDa} />
 {:else if !neu && !d}
   <h1 class="mb-6">Entwurf</h1>
   <Laden form="formular" />

@@ -5,6 +5,19 @@ Oberfläche aus `make bilder-verwaltung`, hell und dunkel, Desktop (1280 px) und
 Neue. Mit nur einem Newsletter gibt es die Auswahl und die Trennung der Rechte nicht (Browser-Test in
 `e2e/verwaltung.mjs`).
 
+## 0. Zwei neue Rechte (17.12.2026)
+
+![Neue Rechte, hell, Desktop](../bilder/verwaltung/gruppen-newsletter-rechte-hell.png)
+
+![Neue Rechte, hell, Handy](../bilder/verwaltung/gruppen-newsletter-rechte-hell-handy.png)
+
+![Neue Rechte, dunkel, Desktop](../bilder/verwaltung/gruppen-newsletter-rechte-dunkel.png)
+
+![Neue Rechte, dunkel, Handy](../bilder/verwaltung/gruppen-newsletter-rechte-dunkel-handy.png)
+
+*Hier prüfen (rot umrandet):* „Name eines Newsletters im Chat ändern“ gilt je Newsletter, „Kennung (Kurzname) eines Newsletters im Chat ändern“ für
+den ganzen Kunden.
+
 ## 1. „Alle Newsletter“ (Vorgabe)
 
 ![Gruppe gilt für alle Newsletter, hell, Desktop](../bilder/verwaltung/gruppen-newsletter-alle-hell.png)

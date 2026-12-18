@@ -67,12 +67,12 @@
       </div>
       <div class="flex flex-col gap-2 md:hidden">
         {#each { length: zeilen }, i (i)}
-          <div class="flex h-[66px] items-center justify-between gap-3 rounded-xl border p-3">
-            <div class="flex min-w-0 flex-1 flex-col">
-              {@render zeile('h-6', 'h-4 w-2/3 max-w-72')}
-              {@render zeile('h-4', 'h-2.5 w-1/2 max-w-48')}
+          <div class="flex h-[78px] flex-col gap-1 rounded-xl border p-3">
+            {@render zeile('h-6', 'h-4 w-2/3 max-w-72')}
+            <div class="flex items-center gap-2">
+              <Skeleton class="h-6 w-20 shrink-0 rounded-full" />
+              <Skeleton class="h-2.5 w-1/2 max-w-48" />
             </div>
-            <Skeleton class="h-6 w-20 shrink-0 rounded-full" />
           </div>
         {/each}
       </div>

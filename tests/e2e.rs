@@ -8,6 +8,9 @@ use serde_json::{Value, json};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+#[path = "gemeinsam/turnstile.rs"]
+mod turnstile;
+use turnstile::turnstile_attrappe;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
 
@@ -1407,6 +1410,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         "bericht",
         "newsletter_liste",
         "import_mailchimp",
+        "newsletter_aendern",
     ] {
         assert!(namen.contains(&n), "{n} fehlt: {namen:?}");
     }
@@ -1739,6 +1743,70 @@ async fn q_assistent_import_mailchimp_mit_probelauf() {
     assert_eq!(d["gespeichert"], true, "{d}");
     assert_eq!(app.contact(IMPORT_AKTIV[0]).await.status, "subscribed");
     assert_eq!(app.contact(IMPORT_INAKTIV[0]).await.status, "unsubscribed");
+}
+
+/// Der Import über den Assistenten wirkt nur auf den gewählten Newsletter (Prüfrunde, Fund S9).
+#[tokio::test]
+async fn q_assistent_import_wirkt_nur_auf_den_gewaehlten_newsletter() {
+    let app = start().await;
+    let ordner = format!("{}/tests/fixtures/mailchimp", env!("CARGO_MANIFEST_DIR"));
+    let n1: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard = 1")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    let n2 = sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter', 'Zweiter Newsletter')",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap()
+    .last_insert_id();
+    // Gustav steht in der Abmelde-Datei, ist aber nur bei Newsletter 1 angemeldet.
+    app.kontakt("import-gustav@example.test", "subscribed")
+        .await;
+    sqlx::query(
+        "DELETE FROM abos WHERE contact_id = (SELECT id FROM contacts WHERE email = 'import-gustav@example.test')",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO abos (contact_id, newsletter_id, status) \
+         SELECT id, ?, 'subscribed' FROM contacts WHERE email = 'import-gustav@example.test'",
+    )
+    .bind(n1)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_IMPORT_DIR", &ordner)]);
+    let dateien = json!({"angemeldet": "angemeldet.csv", "abgemeldet": "abgemeldet.csv",
+                         "bereinigt": "bereinigt.csv", "newsletter": "zweiter"});
+    let (err, text, d) = mcp.werkzeug("import_mailchimp", dateien.clone());
+    assert!(!err, "{text}");
+    let mut echt = dateien.clone();
+    echt["ausfuehren_code"] = d["ausfuehren_code"].clone();
+    let (err, text, d) = mcp.werkzeug("import_mailchimp", echt);
+    assert!(!err, "{text}");
+    assert!(d["fremd"].as_u64().unwrap() >= 1, "{d}");
+    assert_eq!(
+        app.contact("import-gustav@example.test").await.status,
+        "subscribed"
+    );
+    let abos = |email: &'static str| {
+        let st = app.store.clone();
+        async move {
+            sqlx::query_scalar::<_, u64>(
+                "SELECT a.newsletter_id FROM abos a JOIN contacts c ON c.id = a.contact_id \
+                 WHERE c.email = ? ORDER BY a.newsletter_id",
+            )
+            .bind(email)
+            .fetch_all(st.pool())
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(abos(IMPORT_AKTIV[0]).await, vec![n2]);
+    assert_eq!(abos("import-gustav@example.test").await, vec![n1]);
 }
 
 #[tokio::test]
@@ -2798,12 +2866,16 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             .unwrap();
         }
     }
-    let recht = &["assistent.lesen", "assistent.versenden"];
     let alle_gruppe = newsletter::benutzer::gruppe_anlegen(
         &app.store,
         "AlleNewsletter",
         "",
-        recht,
+        &[
+            "assistent.lesen",
+            "assistent.versenden",
+            "newsletter.bearbeiten",
+            "newsletter.verwalten",
+        ],
         None,
         chrono::Utc::now(),
     )
@@ -2813,7 +2885,11 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         &app.store,
         "NurEins",
         "",
-        recht,
+        &[
+            "assistent.lesen",
+            "assistent.versenden",
+            "newsletter.bearbeiten",
+        ],
         None,
         chrono::Utc::now(),
     )
@@ -2835,7 +2911,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         origin: app.base.clone(),
         name: "E2E".into(),
     };
-    let (_, mut g_alle) = newsletter::passkey::testgeraet::person(
+    let (alle_id, mut g_alle) = newsletter::passkey::testgeraet::person(
         &app.store,
         &rp,
         &unique("rechtealle"),
@@ -2844,7 +2920,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         chrono::Utc::now(),
     )
     .await;
-    let (_, mut g_eins) = newsletter::passkey::testgeraet::person(
+    let (eins_id, mut g_eins) = newsletter::passkey::testgeraet::person(
         &app.store,
         &rp,
         &unique("rechteeins"),
@@ -3030,6 +3106,152 @@ async fn y_remote_mcp_rechte_je_newsletter() {
     assert!(
         app.mails_an(&nur_eins).await.is_empty(),
         "kein Abo bei Newsletter 2"
+    );
+
+    // Positivfall für die eingeschränkte Person: im erlaubten Newsletter 1 Entwurf, Test-Mail und Freigabe.
+    let betreff1 = format!("Erster {}", &pruefer[14..20]);
+    let (err, text, d) = werkzeug(
+        &t_eins,
+        "entwurf_speichern",
+        json!({"betreff": betreff1, "text": "Nur für den ersten Newsletter.\n"}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    let id1 = d["id"].as_u64().expect("ID");
+    let ziel: u64 = sqlx::query_scalar("SELECT newsletter_id FROM campaigns WHERE id = ?")
+        .bind(id1)
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(ziel, n1);
+    let (err, text, _) = werkzeug(&t_eins, "test_mail_senden", json!({"id": id1})).await;
+    assert!(!err, "{text}");
+    let mid = app.mail_id(&pruefer, &format!("[Test] {betreff1}")).await;
+    let code1 = code_aus(&app.mail_text(&mid).await);
+
+    // Ein gültiger Freigabe-Code öffnet nichts im fremden Newsletter: Zweiter Versand in Newsletter 2 mit echtem Code.
+    let betreff2 = format!("Dritter {}", &pruefer[14..20]);
+    let (err, text, d) = werkzeug(
+        &t_alle,
+        "entwurf_speichern",
+        json!({"newsletter": "zweiter", "betreff": betreff2, "text": "Wieder nur für den zweiten.\n"}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    let id2 = d["id"].as_u64().expect("ID");
+    let (err, text, _) = werkzeug(&t_alle, "test_mail_senden", json!({"id": id2})).await;
+    assert!(!err, "{text}");
+    let mid = app.mail_id(&pruefer, &format!("[Test] {betreff2}")).await;
+    let code2 = code_aus(&app.mail_text(&mid).await);
+    let (err, text, _) = werkzeug(
+        &t_eins,
+        "freigeben",
+        json!({"id": id2, "freigabe_code": code2}),
+    )
+    .await;
+    assert!(err && text.contains("gibt es"), "{text}");
+    let status: String = sqlx::query_scalar("SELECT status FROM campaigns WHERE id = ?")
+        .bind(id2)
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(status, "draft", "fremder Versand wurde freigegeben");
+    assert_eq!(app.mails_an(&nur_zwei).await.len(), 1);
+
+    // Freigabe im erlaubten Newsletter: nur die Abos von Newsletter 1 bekommen die Mail.
+    let (err, text, d) = werkzeug(
+        &t_eins,
+        "freigeben",
+        json!({"id": id1, "freigabe_code": code1}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["empfaenger"], 2, "nur_eins und beide: {d}");
+    app.mail_id(&nur_eins, &betreff1).await;
+    app.mail_id(&beide, &betreff1).await;
+    app.warte_auf_bericht(&id1.to_string(), |b| b["sent"] == 2)
+        .await;
+    assert!(
+        app.mails_an(&nur_zwei)
+            .await
+            .iter()
+            .all(|m| m["Subject"] != json!(betreff1)),
+        "kein Abo bei Newsletter 1"
+    );
+
+    // Name (`newsletter.bearbeiten`, je Newsletter) und Kennung (`newsletter.verwalten`) über den Assistenten.
+    for (args, grund) in [
+        (
+            json!({"newsletter": "zweiter", "name": "Gekapert"}),
+            "gibt es für dich nicht",
+        ),
+        (
+            json!({"newsletter": "newsletter-1", "kennung": "gekapert"}),
+            "fehlt dir das Recht",
+        ),
+    ] {
+        let (err, text, _) = werkzeug(&t_eins, "newsletter_aendern", args.clone()).await;
+        assert!(err && text.contains(grund), "{args}: {text}");
+    }
+    let (err, text, _) = werkzeug(
+        &t_eins,
+        "newsletter_aendern",
+        json!({"name": "Praxisbrief"}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    let (err, text, _) = werkzeug(
+        &t_alle,
+        "newsletter_aendern",
+        json!({"newsletter": "zweiter", "kennung": "rezepte"}),
+    )
+    .await;
+    assert!(!err, "{text}");
+    let (err, text, _) = werkzeug(&t_alle, "kunden", json!({})).await;
+    assert!(
+        !err && text.contains("Praxisbrief (newsletter-1)") && text.contains("(rezepte)"),
+        "{text}"
+    );
+
+    // Dasselbe über die Verwaltung des laufenden Programms.
+    for (person, n, pfad, body, status) in [
+        (eins_id, n2, "name", json!({"name": "Gekapert"}), 404),
+        (eins_id, n1, "kennung", json!({"kennung": "gekapert"}), 403),
+        (eins_id, n1, "name", json!({"name": "Sprechstunde"}), 200),
+        (alle_id, n2, "kennung", json!({"kennung": "kueche"}), 200),
+    ] {
+        let (token, csrf) = newsletter::benutzer::sitzung_anlegen(
+            &app.store,
+            person,
+            "127.0.0.1",
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+        let r = app
+            .http
+            .post(format!("{}/verwaltung/api/newsletter/{n}/{pfad}", app.base))
+            .header("cookie", format!("nl_verwaltung={token}"))
+            .header("x-csrf-token", csrf)
+            .header("origin", &app.base)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), status, "{n} {pfad} {body}");
+    }
+    let namen: Vec<(String, String)> =
+        sqlx::query_as("SELECT name, kennung FROM newsletters ORDER BY id")
+            .fetch_all(app.store.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        namen,
+        [
+            ("Sprechstunde", "newsletter-1"),
+            ("Zweiter Newsletter", "kueche")
+        ]
+        .map(|(n, k)| (n.to_string(), k.to_string()))
     );
 }
 
@@ -3403,33 +3625,6 @@ async fn m_import_nimmt_das_zip_aus_mailchimp() {
     assert_eq!(app.alle_kontakte().await.len(), 5);
 }
 
-/// Nachgebildeter Turnstile-Dienst für das Programm als Prozess: Antwort `gut` gilt, merkt sich `remoteip`.
-async fn turnstile_attrappe() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
-    use axum::extract::Form;
-    use std::collections::HashMap;
-    use std::sync::{Arc, Mutex};
-    let gesehen = Arc::new(Mutex::new(Vec::<String>::new()));
-    let g = gesehen.clone();
-    let app = axum::Router::new().route(
-        "/siteverify",
-        axum::routing::post(move |Form(f): Form<HashMap<String, String>>| {
-            let g = g.clone();
-            async move {
-                g.lock()
-                    .unwrap()
-                    .push(f.get("remoteip").cloned().unwrap_or_default());
-                let ok = f.get("response").map(String::as_str) == Some("gut")
-                    && f.get("secret").map(String::as_str) == Some("turnstile-geheim");
-                axum::Json(json!({"success": ok}))
-            }
-        }),
-    );
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/siteverify", l.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
-    (url, gesehen)
-}
-
 /// Ruft die PHP-Bibliothek wie der Server der Website auf (`sdk/php/tests/e2e_anmelden.php`), ohne die Laufzeit
 /// zu blockieren: Die Turnstile-Attrappe läuft im selben Test und muss währenddessen antworten.
 async fn php_anmelden(
@@ -3439,12 +3634,21 @@ async fn php_anmelden(
     remote_addr: &str,
     token: &str,
 ) -> Value {
+    php_treiber(
+        "e2e_anmelden.php",
+        &[base, schluessel_datei, email, remote_addr, token],
+    )
+    .await
+}
+
+/// Startet einen der Treiber in `sdk/php/tests/` und liest seine JSON-Ausgabe.
+async fn php_treiber(skript: &str, args: &[&str]) -> Value {
     let out = tokio::process::Command::new("php")
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/sdk/php/tests/e2e_anmelden.php"
+        .arg(format!(
+            "{}/sdk/php/tests/{skript}",
+            env!("CARGO_MANIFEST_DIR")
         ))
-        .args([base, schluessel_datei, email, remote_addr, token])
+        .args(args)
         .output()
         .await
         .expect("php starten");
@@ -3526,6 +3730,173 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
     assert_eq!(r["ausnahme"], "AbgelehntException", "{r}");
     assert_eq!(gesehen.lock().unwrap().len(), vorher);
     assert!(app.store.contact_by_email(&e3).await.is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Karte 1214D1B3: Die Website merkt Personen über die PHP-Bibliothek für ein Angebot vor. Erst der Klick in der
+/// Mail setzt den Tag; zum Newsletter meldet er nicht an. Dazu alle fünf Werkzeuge des Assistenten.
+#[tokio::test]
+async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
+    let (turnstile, _) = turnstile_attrappe().await;
+    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = "e2e-website-schluessel-0123456789abcdef";
+    let datei = dir.join("website-key");
+    std::fs::write(&datei, format!("{key}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&datei, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let datei = datei.to_str().unwrap();
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", key),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+        ],
+    )
+    .await;
+    let mut mcp = app.mcp(&[]);
+    let (err, text, d) = mcp.werkzeug("tag_speichern", json!({"name": "Kurs"}));
+    assert!(!err, "{text}");
+    let kennung = d["kennung"].as_str().unwrap().to_string();
+    let vormerken = |email: &str, ip: &str| {
+        let args = [&app.base, datei, &kennung, email, ip, "gut"].map(str::to_string);
+        async move {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            php_treiber("e2e_vormerken.php", &args).await
+        }
+    };
+    let anzahl = |mcp: &mut Mcp| {
+        let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Kurs"}));
+        assert!(!err, "{text}");
+        d["anzahl"].as_u64().unwrap()
+    };
+
+    // Vormerken: eine Mail, noch kein Tag, kein Newsletter.
+    let neu = unique("vormerkung");
+    let r = vormerken(&neu, "198.51.100.80").await;
+    assert_eq!(r["ok"], true, "{r}");
+    let mid = app.mail_id(&neu, "Bitte bestätigen: Kurs").await;
+    let mail = app.mail_text(&mid).await;
+    assert!(app.store.contact_by_email(&neu).await.is_err());
+    assert_eq!(anzahl(&mut mcp), 0);
+
+    // Von Hand gesetzt, danach selbst vorgemerkt: Die Mail kommt trotzdem, der Nachweis entsteht.
+    let hand = unique("vonhand");
+    app.kontakt(&hand, "subscribed").await;
+    let (err, text, _) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"email": hand, "tag": "Kurs", "aktiv": true}),
+    );
+    assert!(!err, "{text}");
+    let r = vormerken(&hand, "198.51.100.81").await;
+    assert_eq!(r["ok"], true, "{r}");
+    let hand_mid = app.mail_id(&hand, "Bitte bestätigen: Kurs").await;
+    let hand_mail = app.mail_text(&hand_mid).await;
+
+    // Bestätigen wie auf der Seite hinter dem Link.
+    for text in [&mail, &hand_mail] {
+        let l = link(text, "/vormerkung/bestaetigen");
+        assert!(l.starts_with(&app.base), "{l}");
+        assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
+        let r = app
+            .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+            .await;
+        assert_eq!(r.status(), 200);
+        assert_eq!(
+            r.json::<Value>().await.unwrap(),
+            json!({"ergebnis": "bestaetigt"})
+        );
+    }
+    assert_eq!(app.contact(&neu).await.status, "ohne");
+    assert_eq!(app.contact(&hand).await.status, "subscribed");
+    assert_eq!(anzahl(&mut mcp), 2);
+
+    // Filtern, Nachweis und Export in der Verwaltung.
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let (s, t) = app.v_get(&w, "tags").await;
+    assert_eq!(s, 200, "{t}");
+    let t = t[0].clone();
+    assert_eq!(
+        (t["name"].as_str(), t["anzahl"].as_u64()),
+        (Some("Kurs"), Some(2))
+    );
+    let tag_id = t["id"].as_u64().unwrap();
+    let (s, l) = app.v_get(&w, &format!("empfaenger?tag={tag_id}")).await;
+    assert_eq!(s, 200, "{l}");
+    for e in [&neu, &hand] {
+        assert!(l.to_string().contains(e.as_str()), "{l}");
+    }
+    let id = app.contact(&hand).await.id;
+    let (s, p) = app.v_get(&w, &format!("empfaenger/{id}")).await;
+    assert_eq!(s, 200, "{p}");
+    let v = &p["vormerkungen"][0];
+    assert!(v["confirmed_at"].is_string(), "{p}");
+    assert_eq!(v["einwilligung_version"], "PLATZHALTER_VERSION", "{p}");
+    assert_eq!(v["einwilligung_text"], "PLATZHALTER_EINWILLIGUNG", "{p}");
+    let csv = app
+        .http
+        .get(format!(
+            "{}/verwaltung/api/empfaenger.csv?tag={tag_id}",
+            app.base
+        ))
+        .header("cookie", format!("nl_verwaltung={}", w.token))
+        .header("x-mail-bestaetigt", "ja")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(csv.status(), 200);
+    let csv = csv.text().await.unwrap();
+    assert!(csv.contains(&neu) && csv.contains("tag_seit"), "{csv}");
+
+    // Dasselbe über den Assistenten.
+    let (err, text, _) = mcp.werkzeug("tags", json!({}));
+    assert!(!err && text.contains("Kurs"), "{text}");
+    for format in ["liste", "csv"] {
+        let (err, text, _) =
+            mcp.werkzeug("interessenten", json!({"tag": "Kurs", "format": format}));
+        assert!(!err && text.contains(&neu), "{format}: {text}");
+    }
+
+    // Ein Newsletter an alle erreicht die nur vorgemerkte Adresse nicht.
+    let betreff = format!("Neuigkeiten {}", unique("interesse"));
+    let nl = app.newsletter(&betreff);
+    assert_eq!(app.freigeben(&nl).await, "1");
+    app.warte_auf_bericht(&nl, |b| b["status"] == "done").await;
+    app.mail_id(&hand, &betreff).await;
+    let an_neu = app.mails_an(&neu).await;
+    assert_eq!(an_neu.len(), 1, "nur die Vormerk-Mail: {an_neu:?}");
+
+    // Austragen über den Link derselben Mail.
+    let l = link(&mail, "/vormerkung/abmelden");
+    assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
+    let r = app
+        .post_json("/api/interesse/abmelden", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(
+        r.json::<Value>().await.unwrap(),
+        json!({"ergebnis": "ausgetragen"})
+    );
+    assert_eq!(anzahl(&mut mcp), 1);
+
+    // Löschen erst nach Rückfrage.
+    let (err, text, _) = mcp.werkzeug("tag_loeschen", json!({"tag": "Kurs"}));
+    assert!(!err && text.contains("1 Person"), "{text}");
+    assert_eq!(anzahl(&mut mcp), 1);
+    let (err, text, _) = mcp.werkzeug("tag_loeschen", json!({"tag": "Kurs", "bestaetigt": true}));
+    assert!(!err, "{text}");
+    let (err, text, d) = mcp.werkzeug("tags", json!({}));
+    assert!(!err, "{text}");
+    assert_eq!(d["tags"], json!([]));
+
+    // Unbekannter Tag: eine Ausnahme für die Website, nichts gespeichert.
+    let fremd = unique("ohnetag");
+    let r = vormerken(&fremd, "198.51.100.82").await;
+    assert_eq!(r["ausnahme"], "AbgelehntException", "{r}");
+    assert!(app.store.contact_by_email(&fremd).await.is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -3955,17 +4326,160 @@ async fn ms_zum_standard_machen() {
     assert_eq!(s, 200);
 }
 
-/// Ohne Mailserver steht im Seitenkopf trotzdem ein Name (sonst wäre das Logo leer): „Newsletter“.
+/// Der Seitenkopf nennt den Kunden (Karte 046F640A), nicht den Absender: die Sitzung liefert nur den Kunden,
+/// auch ohne Mailserver.
 #[tokio::test]
 async fn ms_ohne_mailserver_hat_der_kopf_einen_namen() {
     let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
     let w = app.verwalter(&["Verwaltung"]).await;
     let (s, j) = app.v_get(&w, "sitzung").await;
     assert_eq!(s, 200, "{j}");
-    assert_eq!(j["absender"], "Newsletter", "{j}");
+    assert_eq!(j["mandant"]["name"], "Standard", "{j}");
+    assert!(j.get("absender").is_none(), "{j}");
     let (s, l) = app.v_get(&w, "mailserver").await;
     assert_eq!(s, 200);
     assert_eq!(l["mailserver"], json!([]));
+}
+
+/// Ein Absendername mit E-Mail-Adresse oder spitzen Klammern wirkt in Postfächern wie eine Fälschung
+/// (Karte 046F640A): Anlegen und Ändern lehnen ihn ab und sagen, was ins Feld gehört.
+#[tokio::test]
+async fn ms_absendername_mit_adresse_wird_abgelehnt() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let id = l["mailserver"][0]["id"].as_u64().unwrap();
+    for name in [
+        "Name <a@example.test>",
+        "a@example.test",
+        "Praxis (info@example.test)",
+        "Praxis <",
+        "> Praxis",
+    ] {
+        let mut e = app.ms_eingabe("Zweiter", "zwei@example.test", false);
+        e["absender_name"] = json!(name);
+        for pfad in ["mailserver".to_string(), format!("mailserver/{id}")] {
+            e["standard"] = json!(pfad != "mailserver");
+            let (s, j) = app.v_post(&w, &pfad, e.clone()).await;
+            assert_eq!(s, 422, "{pfad} {name:?}: {j}");
+            let text = j["fehler"].as_str().unwrap_or_default();
+            assert!(text.contains("Praxis Muster"), "{pfad} {name:?}: {j}");
+        }
+    }
+    let (_, nachher) = app.v_get(&w, "mailserver").await;
+    assert_eq!(nachher, l, "abgelehnte Eingaben ändern nichts");
+    // Ein „@“ ohne Adresse ist ein Name.
+    let mut e = app.ms_eingabe("Zweiter", "zwei@example.test", false);
+    e["absender_name"] = json!("Praxis @ Muster");
+    let (s, j) = app.v_post(&w, "mailserver", e).await;
+    assert_eq!(s, 200, "{j}");
+}
+
+/// Bestehende Einträge mit Adresse im Absendernamen: Hinweis in „Mailserver“ und auf der Übersicht, geändert
+/// wird nichts, auch nicht beim nächsten Start.
+#[tokio::test]
+async fn ms_bestehender_absendername_mit_adresse_bekommt_hinweis() {
+    let db = testdb::fresh_url().await;
+    let app = start_with(Some(db.clone()), None, &[]).await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let hinweise = |u: &Value| {
+        u["warnungen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|x| x["art"] == "absendername")
+            .map(|x| x["text"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(l["mailserver"][0]["absender_hinweis"], Value::Null, "{l}");
+    let (s, u) = app.v_get(&w, "uebersicht").await;
+    assert_eq!(s, 200, "{u}");
+    assert!(hinweise(&u).is_empty(), "{u}");
+
+    // So wie vor dieser Prüfung gespeichert.
+    let alt = "Newsletter <newsletter@example.test>";
+    sqlx::query("UPDATE mailserver SET absender_name = ?")
+        .bind(alt)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    drop(app);
+    let app = start_with(Some(db), None, &[]).await;
+
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    let m = &l["mailserver"][0];
+    assert_eq!(m["absender_name"], alt, "nichts still geändert");
+    let h = m["absender_hinweis"].as_str().unwrap_or_default();
+    assert!(h.contains("Praxis Muster"), "{l}");
+    let (_, u) = app.v_get(&w, "uebersicht").await;
+    let h = hinweise(&u);
+    assert_eq!(h.len(), 1, "{u}");
+    assert!(
+        h[0].contains(m["bezeichnung"].as_str().unwrap()) && h[0].contains("Praxis Muster"),
+        "{u}"
+    );
+}
+
+/// Auch die einmalige Übernahme aus `NEWSLETTER_SENDER_NAME` nimmt keinen Namen mit Adresse an: Das Programm
+/// startet nicht und sagt, welcher Wert zu ändern ist; mit dem Namen allein läuft es.
+#[tokio::test]
+async fn ms_uebernahme_lehnt_adresse_im_absendernamen_ab() {
+    let db = testdb::fresh_url().await;
+    let (smtp_host, smtp_port) = {
+        let s = env("E2E_SMTP_ADDR");
+        let (h, p) = s.rsplit_once(':').unwrap();
+        (h.to_string(), p.to_string())
+    };
+    let port = free_port();
+    let log = std::env::temp_dir().join(format!("newsletter-e2e-uebernahme-{port}.log"));
+    let datei = std::fs::File::create(&log).unwrap();
+    let mut child = Proc(
+        Command::new(env!("CARGO_BIN_EXE_newsletter"))
+            .env_clear()
+            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
+            .env("DATABASE_URL", &db)
+            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
+            .env("NEWSLETTER_PUBLIC_URL", format!("http://127.0.0.1:{port}"))
+            .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
+            .env("NEWSLETTER_SENDER_NAME", "Name <a@example.test>")
+            .env("SMTP_HOST", smtp_host)
+            .env("SMTP_PORT", smtp_port)
+            .env("SMTP_TLS", "none")
+            .env("SMTP_FROM", "newsletter@example.test")
+            .env("RUST_LOG", "warn")
+            .stdout(datei.try_clone().unwrap())
+            .stderr(datei)
+            .spawn()
+            .expect("Programm starten"),
+    );
+    let mut ende = None;
+    for _ in 0..600 {
+        ende = child.0.try_wait().unwrap();
+        if ende.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let ausgabe = std::fs::read_to_string(&log).unwrap();
+    let _ = std::fs::remove_file(&log);
+    let ende = ende.unwrap_or_else(|| panic!("Programm läuft mit Adresse im Namen: {ausgabe}"));
+    assert!(!ende.success(), "{ausgabe}");
+    assert!(
+        ausgabe.contains("NEWSLETTER_SENDER_NAME") && ausgabe.contains("Praxis Muster"),
+        "{ausgabe}"
+    );
+
+    // Nichts halb gespeichert: mit dem Namen allein entsteht der Mailserver.
+    let app = start_with(
+        Some(db),
+        None,
+        &[("NEWSLETTER_SENDER_NAME", "Beispielpraxis")],
+    )
+    .await;
+    let liste = app.store.mailserver_liste(1).await.unwrap();
+    assert_eq!(liste.len(), 1, "{liste:?}");
+    assert_eq!(liste[0].absender_name, "Beispielpraxis");
 }
 
 /// Die Zeile „Anmeldung“ an der Karte und der Hinweis darüber sagen dasselbe: Passwort gespeichert, fehlt oder
@@ -4061,6 +4575,39 @@ impl App {
             .as_u16()
     }
 
+    /// Status des Kontakts `email` bei Kunde `kunde` (gleiche Adresse kann bei zwei Kunden stehen).
+    async fn status_von(&self, email: &str, kunde: u64) -> String {
+        sqlx::query_scalar("SELECT status FROM contacts WHERE email = ? AND mandant_id = ?")
+            .bind(email)
+            .bind(kunde)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap()
+    }
+
+    /// Wartet, bis an `to` eine Mail mit Betreff-Anfang `betreff` liegt, deren Text einen Link mit `pfad` enthält;
+    /// `ohne_k` verlangt, dass es kein Link unter `/k/…` ist (der Link von Kunde 1 hat keine Kennung im Pfad).
+    async fn mail_mit_link(&self, to: &str, betreff: &str, pfad: &str, ohne_k: bool) -> String {
+        for _ in 0..600 {
+            for m in self.mails_an(to).await {
+                if !m["Subject"]
+                    .as_str()
+                    .is_some_and(|s| s.starts_with(betreff))
+                {
+                    continue;
+                }
+                let text = self.mail_text(m["ID"].as_str().unwrap()).await;
+                let pass =
+                    text.contains(&format!("{pfad}?token=")) && (!ohne_k || !text.contains("/k/"));
+                if pass {
+                    return link(&text, pfad);
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("keine Mail {betreff:?} mit Link {pfad} an {to}");
+    }
+
     async fn kunde_von(&self, email: &str) -> u64 {
         sqlx::query_scalar("SELECT mandant_id FROM contacts WHERE email = ?")
             .bind(email)
@@ -4068,6 +4615,21 @@ impl App {
             .await
             .unwrap()
     }
+}
+
+/// Wartet über das Werkzeug `bericht`, bis der Versand `id` des Kunden `kunde` `soll` Mails verschickt hat.
+async fn mcp_bericht_wartet(m: &mut Mcp, kunde: &str, id: u64, soll: u64) {
+    let mut letzte = Value::Null;
+    for _ in 0..600 {
+        let (f, t, d) = m.werkzeug("bericht", json!({"kunde": kunde, "id": id}));
+        assert!(!f, "{t}");
+        if d["sent"] == soll || d["gesendet"] == soll {
+            return;
+        }
+        letzte = d;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("Versand {id} erreicht {soll} nicht: {letzte}");
 }
 
 /// Mandanten Stufe 2 mit dem echten Programm: zweiter Kunde mit eigenem Absender, eigener Anmeldeseite und
@@ -4143,6 +4705,31 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         .post_json("/api/bestaetigen", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
+    // Auch der Kontakt von Kunde 1 ist bestätigt; sonst bewiese „keine Mail an patient“ unten nichts.
+    let id = app.mail_id(&patient, "Bitte bestätigen Sie").await;
+    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.status_von(&patient, 1).await, "subscribed");
+    // Dieselbe Adresse bei beiden Kunden: zwei getrennte Kontakte, je mit eigener Bestätigung.
+    let gleich = unique("gleich");
+    assert_eq!(app.website_anmelden(&gleich, SCHLUESSEL_ERSTER).await, 200);
+    assert_eq!(app.website_anmelden(&gleich, SCHLUESSEL_VEREIN).await, 200);
+    for (kunde, pfad) in [
+        (1, "/bestaetigen"),
+        (verein, "/k/beispielverein/bestaetigen"),
+    ] {
+        let l = app
+            .mail_mit_link(&gleich, "Bitte bestätigen Sie", pfad, kunde == 1)
+            .await;
+        let r = app
+            .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+            .await;
+        assert_eq!(r.status(), 200, "{kunde}");
+        assert_eq!(app.status_von(&gleich, kunde).await, "subscribed");
+    }
 
     // Der Assistent arbeitet für den genannten Kunden; versendet wird nur an dessen Empfänger.
     let mut m = app.mcp(&[]);
@@ -4167,17 +4754,81 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         json!({"kunde": "Beispielverein", "id": nr, "freigabe_code": code}),
     );
     assert!(!f, "{t}");
-    assert_eq!(d["empfaenger"], 1, "{t}");
+    // Nur die zwei bestätigten Kontakte des Vereins; patient (Kunde 1) und gleich bei Kunde 1 zählen nicht.
+    assert_eq!(d["empfaenger"], 2, "{t}");
     let id = app.mail_id(&mitglied, &betreff).await;
     let kopf = app.mail_headers(&id).await.to_string();
     assert!(kopf.contains("verein@example.test"), "{kopf}");
     assert!(kopf.contains("/k/beispielverein/abmelden"), "{kopf}");
+    let gleich_id = app.mail_id(&gleich, &betreff).await;
+    let kopf = app.mail_headers(&gleich_id).await.to_string();
+    assert!(kopf.contains("/k/beispielverein/abmelden"), "{kopf}");
+    mcp_bericht_wartet(&mut m, "Beispielverein", nr, 2).await;
     assert!(
         app.mails_an(&patient)
             .await
             .iter()
             .all(|m| m["Subject"] != json!(betreff)),
         "Newsletter beim Empfänger des anderen Kunden"
+    );
+    assert_eq!(
+        app.mails_an(&gleich)
+            .await
+            .iter()
+            .filter(|m| m["Subject"] == json!(betreff))
+            .count(),
+        1,
+        "dieselbe Adresse bei Kunde 1 bekam den Newsletter des Vereins mit"
+    );
+
+    // Abmelden mit dem Link des Vereins trifft nur den Kontakt des Vereins; bei Kunde 1 bleibt die Adresse angemeldet.
+    let l = link(
+        &app.mail_text(&gleich_id).await,
+        "/k/beispielverein/abmelden",
+    );
+    let r = app
+        .post_json("/api/abmelden", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.status_von(&gleich, verein).await, "unsubscribed");
+    assert_eq!(app.status_von(&gleich, 1).await, "subscribed");
+    assert_eq!(app.status_von(&mitglied, verein).await, "subscribed");
+
+    // Umgekehrt: Versand von Kunde 1 erreicht patient und gleich (dort noch angemeldet), nie den Verein.
+    let praxis: String = sqlx::query_scalar("SELECT name FROM mandanten WHERE id = 1")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    let pruefer1 = unique("praxispruefer");
+    app.pruefadressen(&pruefer1).await;
+    let betreff1 = format!("Praxisinfo {}", &unique("p")[4..14]);
+    let (f, t, d) = m.werkzeug(
+        "entwurf_speichern",
+        json!({"kunde": praxis, "betreff": betreff1, "text": "Hallo Praxis"}),
+    );
+    assert!(!f, "{t}");
+    let nr1 = d["id"].as_u64().unwrap();
+    let (f, t, _) = m.werkzeug("test_mail_senden", json!({"kunde": praxis, "id": nr1}));
+    assert!(!f, "{t}");
+    let id = app.mail_id(&pruefer1, "[Test]").await;
+    let code = code_aus(&app.mail_text(&id).await);
+    let (f, t, d) = m.werkzeug(
+        "freigeben",
+        json!({"kunde": praxis, "id": nr1, "freigabe_code": code}),
+    );
+    assert!(!f, "{t}");
+    assert_eq!(d["empfaenger"], 2, "patient und gleich bei Kunde 1: {t}");
+    app.mail_id(&patient, &betreff1).await;
+    let id = app.mail_id(&gleich, &betreff1).await;
+    let kopf = app.mail_headers(&id).await.to_string();
+    assert!(!kopf.contains("/k/beispielverein"), "{kopf}");
+    mcp_bericht_wartet(&mut m, &praxis, nr1, 2).await;
+    assert!(
+        app.mails_an(&mitglied)
+            .await
+            .iter()
+            .all(|m| m["Subject"] != json!(betreff1)),
+        "Newsletter von Kunde 1 beim Empfänger des Vereins"
     );
     drop(m);
 
@@ -4217,6 +4868,64 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     );
     assert_eq!(danach.kunde_von(&spaeter).await, verein);
     danach.mail_id(&spaeter, "Bitte bestätigen Sie").await;
+}
+
+/// Ändert die Verwaltung die Adresse eines Empfängers beim zweiten Kunden, führt der Bestätigungs-Link auf dessen
+/// Seite (Name und Farbe), nicht auf die allgemeine des ersten Kunden.
+#[tokio::test]
+async fn z_adresswechsel_beim_zweiten_kunden_verlinkt_auf_seine_seite() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let verein = a["id"].as_u64().unwrap();
+    let (s, a) = app
+        .k_post(
+            &chef,
+            verein,
+            "mailserver",
+            app.ms_eingabe("Beispielverein", "verein@example.test", true),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+
+    let alt = unique("mitglied");
+    let (s, a) = app
+        .k_post(&chef, verein, "empfaenger", json!({"email": alt}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let id = a["id"].as_u64().unwrap();
+    let mail = app.mail_id(&alt, "Bitte bestätigen Sie").await;
+    let l = link(&app.mail_text(&mail).await, "/k/beispielverein/bestaetigen");
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+
+    let neu = unique("mitglied-neu");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            verein,
+            &format!("empfaenger/{id}/adresse"),
+            json!({"email": neu}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let mail = app.mail_id(&neu, "Bitte bestätigen Sie").await;
+    let l = link(&app.mail_text(&mail).await, "/bestaetigen");
+    assert!(
+        l.starts_with(&format!("{}/k/beispielverein/bestaetigen?token=", app.base)),
+        "{l}"
+    );
+    assert_eq!(reqwest::get(&l).await.unwrap().status(), 200);
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.kunde_von(&neu).await, verein);
 }
 
 /// Swarm wie Todolino: Host, Port, Name und Benutzer als Variablen, nur das Passwort aus einer Datei (Secret).

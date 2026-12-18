@@ -29,6 +29,14 @@ pub const RECHTE: &[(&str, &str)] = &[
         "Empfängerliste als Tabelle herunterladen",
     ),
     ("import.ausfuehren", "Adressen aus Mailchimp übernehmen"),
+    (
+        "newsletter.bearbeiten",
+        "Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
+    ),
+    (
+        "newsletter.verwalten",
+        "Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
+    ),
     ("versand.lesen", "Newsletter und Berichte ansehen"),
     (
         "versand.bearbeiten",
@@ -375,7 +383,7 @@ pub async fn protokollieren<'e, E: sqlx::MySqlExecutor<'e>>(
 
 /// Letzte Protokollzeilen, neueste zuerst.
 pub async fn protokoll(st: &Store, limit: u32) -> Result<Vec<Protokollzeile>, StoreError> {
-    // nl-frei: Protokoll: Kundenebene (gruppen.verwalten), nur Bezeichnungen von Versänden
+    // nl-frei: Protokoll: Kundenrecht `benutzer.verwalten`, von Versänden nur die Bezeichnung
     let rows = sqlx::query(
         "SELECT a.at, a.user_id, u.name, a.actor, a.action, a.object_type, a.object_id, a.details, \
          CASE a.object_type WHEN 'user' THEN ou.name WHEN 'group' THEN og.name WHEN 'campaign' THEN oc.subject END \
@@ -421,6 +429,19 @@ async fn gruppen_ids(
         ids.push(id.ok_or_else(|| StoreError::State(format!("Gruppe „{n}“ gibt es nicht.")))?);
     }
     Ok(ids)
+}
+
+/// Wer keinem Kunden angehört, stammt aus einem Rückweg: Das Abbild vor der Kundentrennung legt Personen ohne
+/// Mitgliedschaft an. Sie gehören zum ersten Kunden (wie bei Migration 0020). Läuft bei jedem `migrate`.
+pub async fn mitgliedschaften_nachziehen(st: &Store) -> Result<(), StoreError> {
+    sqlx::query(
+        "INSERT IGNORE INTO mandant_mitglieder (mandant_id, user_id) \
+         SELECT (SELECT MIN(id) FROM mandanten), u.id FROM users u \
+         WHERE NOT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id)",
+    )
+    .execute(st.pool())
+    .await?;
+    Ok(())
 }
 
 /// Setzt die Gruppen beim Kunden und macht die Person dort zum Mitglied.
@@ -647,18 +668,12 @@ pub async fn sperren(
         .fetch_one(&mut *tx)
         .await?;
         if befoerdert > 0 && nur_passwort > 0 {
-            sqlx::query("DELETE FROM sessions WHERE user_id = ?")
-                .bind(von)
-                .execute(&mut *tx)
-                .await?;
+            sitzungen_loeschen(&mut *tx, Sitzungen::alle(von)).await?;
             crate::anmeldung::alles_vergessen(&mut tx, von).await?;
             crate::anmeldung::assistenten_trennen(&mut tx, von, now).await?;
         }
     }
-    sqlx::query("DELETE FROM sessions WHERE user_id = ?")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    sitzungen_loeschen(&mut *tx, Sitzungen::alle(id)).await?;
     crate::anmeldung::alles_vergessen(&mut tx, id).await?;
     crate::anmeldung::assistenten_trennen(&mut tx, id, now).await?;
     protokollieren(
@@ -683,10 +698,7 @@ pub async fn zweite_stufe_vom_server_aus(
 ) -> Result<(), StoreError> {
     crate::anmeldung::zweite_stufe_aus(st, user_id).await?;
     let mut tx = st.pool().begin().await?;
-    sqlx::query("DELETE FROM sessions WHERE user_id = ?")
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
+    sitzungen_loeschen(&mut *tx, Sitzungen::alle(user_id)).await?;
     crate::anmeldung::alles_vergessen(&mut tx, user_id).await?;
     let mandant = konto_mandant(&mut *tx, user_id).await?;
     protokollieren(
@@ -904,17 +916,6 @@ pub async fn gruppe_anlegen(
     Ok(gid)
 }
 
-/// Setzt die Rechte einer Gruppe.
-pub async fn gruppe_rechte_setzen(
-    st: &Store,
-    gid: u64,
-    rechte: &[&str],
-    von: Option<u64>,
-    now: DateTime<Utc>,
-) -> Result<(), StoreError> {
-    gruppe_setzen(st, gid, rechte, None, von, now).await
-}
-
 /// Rechte und, wenn angegeben, die Newsletter-Auswahl einer Gruppe in **einer** Transaktion: entweder gilt beides
 /// oder nichts (kein Zwischenstand, in dem neue Rechte für alle Newsletter gelten).
 pub async fn gruppe_setzen(
@@ -1070,6 +1071,55 @@ pub async fn gruppe_newsletter_setzen(
     Ok(())
 }
 
+/// Welche Sitzungen enden.
+pub(crate) enum Sitzungen<'a> {
+    /// Alle der Person, außer `behalten`.
+    Person { user_id: u64, behalten: Option<u64> },
+    /// Eine bestimmte, nur wenn sie der Person gehört.
+    Eine { user_id: u64, sid: u64 },
+    /// Die zu diesem Cookie-Token.
+    Token(&'a str),
+    /// Zum Zeitpunkt abgelaufene (auch nur im Leerlauf), höchstens 100 je Aufruf.
+    Abgelaufen(DateTime<Utc>),
+}
+
+impl Sitzungen<'_> {
+    pub(crate) fn alle(user_id: u64) -> Self {
+        Self::Person {
+            user_id,
+            behalten: None,
+        }
+    }
+}
+
+/// Die einzige Stelle, die Sitzungen löscht. Liefert die Anzahl.
+pub(crate) async fn sitzungen_loeschen(
+    db: impl sqlx::Executor<'_, Database = sqlx::MySql>,
+    welche: Sitzungen<'_>,
+) -> sqlx::Result<u64> {
+    let abfrage = match welche {
+        // Ids beginnen bei 1: `id <> 0` behält keine.
+        Sitzungen::Person { user_id, behalten } => {
+            sqlx::query("DELETE FROM sessions WHERE user_id = ? AND id <> ?")
+                .bind(user_id)
+                .bind(behalten.unwrap_or(0))
+        }
+        Sitzungen::Eine { user_id, sid } => {
+            sqlx::query("DELETE FROM sessions WHERE id = ? AND user_id = ?")
+                .bind(sid)
+                .bind(user_id)
+        }
+        Sitzungen::Token(token) => sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
+            .bind(crate::hilfe::sha256_hex(token.as_bytes())),
+        Sitzungen::Abgelaufen(now) => {
+            sqlx::query("DELETE FROM sessions WHERE expires_at < ? OR last_seen < ? LIMIT 100")
+                .bind(millis(now))
+                .bind(millis(now - sitzung_leerlauf()))
+        }
+    };
+    Ok(abfrage.execute(db).await?.rows_affected())
+}
+
 /// Neue Sitzung; liefert Cookie-Token und CSRF-Token.
 pub async fn sitzung_anlegen(
     st: &Store,
@@ -1081,11 +1131,7 @@ pub async fn sitzung_anlegen(
     let csrf = crate::links::new_token();
     let mut tx = st.pool().begin().await?;
     // Abgelaufene Sitzungen nebenbei entfernen, auch die, die nur im Leerlauf abgelaufen sind.
-    sqlx::query("DELETE FROM sessions WHERE expires_at < ? OR last_seen < ? LIMIT 100")
-        .bind(millis(now))
-        .bind(millis(now - sitzung_leerlauf()))
-        .execute(&mut *tx)
-        .await?;
+    sitzungen_loeschen(&mut *tx, Sitzungen::Abgelaufen(now)).await?;
     sqlx::query(
         "INSERT INTO sessions (user_id, token_hash, csrf, created_at, last_seen, expires_at, ip, confirmed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
@@ -1140,10 +1186,7 @@ pub async fn sitzung(
     };
     let jetzt = millis(now);
     if jetzt > exp || jetzt - last > sitzung_leerlauf() {
-        sqlx::query("DELETE FROM sessions WHERE id = ?")
-            .bind(sid)
-            .execute(st.pool())
-            .await?;
+        sitzungen_loeschen(st.pool(), Sitzungen::Eine { user_id: uid, sid }).await?;
         return Ok(None);
     }
     sqlx::query("UPDATE sessions SET last_seen = ? WHERE id = ?")
@@ -1168,10 +1211,7 @@ pub async fn sitzung(
 }
 
 pub async fn sitzung_beenden(st: &Store, token: &str) -> Result<(), StoreError> {
-    sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
-        .bind(crate::hilfe::sha256_hex(token.as_bytes()))
-        .execute(st.pool())
-        .await?;
+    sitzungen_loeschen(st.pool(), Sitzungen::Token(token)).await?;
     Ok(())
 }
 
@@ -1265,22 +1305,17 @@ pub async fn angemeldete_geraete(
 
 /// Meldet eine eigene Sitzung ab.
 pub async fn geraet_abmelden(st: &Store, user_id: u64, sid: u64) -> Result<(), StoreError> {
-    let n = sqlx::query("DELETE FROM sessions WHERE id = ? AND user_id = ?")
-        .bind(sid)
-        .bind(user_id)
-        .execute(st.pool())
-        .await?
-        .rows_affected();
+    let n = sitzungen_loeschen(st.pool(), Sitzungen::Eine { user_id, sid }).await?;
     (n == 1).then_some(()).ok_or(StoreError::NotFound)
 }
 
 /// Meldet alle Sitzungen der Person außer `behalten` ab.
 pub async fn andere_abmelden(st: &Store, user_id: u64, behalten: u64) -> Result<(), StoreError> {
-    sqlx::query("DELETE FROM sessions WHERE user_id = ? AND id <> ?")
-        .bind(user_id)
-        .bind(behalten)
-        .execute(st.pool())
-        .await?;
+    let alle_anderen = Sitzungen::Person {
+        user_id,
+        behalten: Some(behalten),
+    };
+    sitzungen_loeschen(st.pool(), alle_anderen).await?;
     Ok(())
 }
 
@@ -1556,10 +1591,7 @@ pub async fn einrichten(
         .bind(pid)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM sessions WHERE user_id = ?")
-        .bind(uid)
-        .execute(&mut *tx)
-        .await?;
+    sitzungen_loeschen(&mut *tx, Sitzungen::alle(uid)).await?;
     crate::anmeldung::alles_vergessen(&mut tx, uid).await?;
     // Ein neuer Passkey über den Link ist auch eine Wiederherstellung.
     crate::anmeldung::offene_wege_schliessen(&mut tx, uid).await?;
@@ -1587,7 +1619,7 @@ pub const BEREICHE: &[&str] = &["Empfänger", "Newsletter", "Assistent im Chat",
 pub fn bereich(recht: &str) -> &'static str {
     match recht.split('.').next().unwrap_or_default() {
         "kontakte" | "import" => "Empfänger",
-        "versand" => "Newsletter",
+        "versand" | "newsletter" => "Newsletter",
         "assistent" => "Assistent im Chat",
         _ => "Verwaltung",
     }

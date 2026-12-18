@@ -1,96 +1,41 @@
 // Screenshots der Mailserver-Seite (hell/dunkel, 1280 und 390 Pixel). Aufruf nur über scripts/bilder-mailserver.sh
 // (setzt BASE, MAILPIT_API, SMTP_ADDR, OUT, VERWALTER_LINK). Das Programm startet ohne Mailserver.
 import { chromium } from './node_modules/playwright/index.mjs';
-import { mailJa } from './mail-ja.mjs';
+import { darstellung, foto, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from './browser-hilfen.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, OUT, VERWALTER_LINK, PHASE } = process.env;
 mkdirSync(OUT, { recursive: true });
 const geraete = { desktop: { width: 1280, height: 800 }, handy: { width: 390, height: 844 } };
-const modi = { hell: 'light', dunkel: 'dark' };
+const modi = ['hell', 'dunkel'];
 const CHEF = 'chef@example.test';
 const PAULA = 'paula.pflege@example.test';
 const browser = await chromium.launch({ args: ['--lang=de-DE'] });
 mailJa(browser);
-const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function mail(to, subject) {
-  for (let i = 0; i < 200; i++) {
-    const sr = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json();
-    const m = (sr.messages ?? []).find((x) => x.Subject.includes(subject));
-    if (m) return (await (await fetch(`${API}/api/v1/message/${m.ID}`)).json()).Text;
-    await warte(100);
-  }
-  throw new Error(`Mail „${subject}“ an ${to} nicht gefunden`);
-}
-
-async function authenticator(p) {
-  const cdp = await p.context().newCDPSession(p);
-  await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
-  });
-}
+const { mail } = postfach(API);
 
 /** Passkey über einen Einrichtungslink anlegen; liefert den angemeldeten Zustand. */
 async function einrichten(url) {
   const ctx = await browser.newContext();
   const s = await ctx.newPage();
-  await authenticator(s);
-  await s.goto(url);
-  // Wer ein Passwort nehmen darf, wählt zuerst den Weg.
-  await s.getByRole('button', { name: /^Passkey/ }).first().waitFor();
-  if (await s.getByRole('button', { name: /^Passkey\s*Ihr/ }).count()) await s.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
-  await s.getByRole('button', { name: 'Passkey einrichten' }).click();
-  await s.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+  await passkeyEinrichten(s, url);
   return ctx;
 }
 
 const chef = await einrichten(VERWALTER_LINK);
 const zustand = await chef.storageState();
-const rq = chef.request;
-const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
-const post = async (pfad, data = {}) => {
-  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE, 'X-Mail-Bestaetigt': 'ja' } });
-  if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
-  return a.json();
-};
+const { rq, post } = await verwaltungsApi(chef, BASE);
 
-async function kontext(modus, geraet, angemeldet) {
-  const ctx = await browser.newContext({
-    colorScheme: modi[modus],
-    viewport: geraete[geraet],
-    deviceScaleFactor: geraet === 'handy' ? 2 : 1,
-    isMobile: geraet === 'handy',
-    hasTouch: geraet === 'handy',
-    locale: 'de-DE',
-    timezoneId: 'Europe/Berlin',
-    storageState: angemeldet,
-  });
-  await ctx.addInitScript((m) => localStorage.setItem('nl-darstellung', m), modus);
-  return ctx.newPage();
-}
+const kontext = (modus, geraet, angemeldet) => darstellung(browser, modus, geraet, geraete[geraet], angemeldet);
 
 /** Bild der ganzen Seite (voll) oder nur des Fensters (Dialoge). */
 async function bild(p, name, modus, geraet, voll = true) {
   await p.getByText('Wird geladen …').waitFor({ state: 'detached' });
   await p.waitForTimeout(200);
-  await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-  if (geraet !== 'handy') { const v = p.viewportSize(); await p.mouse.move(v.width - 2, v.height - 2); }
-  const file = join(OUT, `mailserver-${name}-${modus}${geraet === 'handy' ? '-handy' : ''}.png`);
-  if (voll) {
-    await p.evaluate(() => window.scrollTo(0, 0));
-    const vp = p.viewportSize();
-    const hoehe = await p.evaluate(() => document.documentElement.scrollHeight);
-    if (hoehe > vp.height) await p.setViewportSize({ width: vp.width, height: hoehe });
-    await p.waitForTimeout(150);
-    await p.screenshot({ path: file, animations: 'disabled' });
-    await p.setViewportSize(vp);
-  } else {
-    await p.screenshot({ path: file, animations: 'disabled' });
-  }
-  console.log('  ' + file);
+  if (voll) await p.evaluate(() => window.scrollTo(0, 0));
+  await foto(p, join(OUT, `mailserver-${name}-${modus}${geraet === 'handy' ? '-handy' : ''}.png`), { voll, handy: geraet === 'handy' });
 }
 
 const h1 = (p, t) => p.locator('h1').filter({ hasText: t }).first().waitFor();
@@ -98,7 +43,7 @@ const geh = async (p, pfad, titel) => {
   await p.goto(`${BASE}/verwaltung${pfad}`);
   await h1(p, titel);
 };
-const alle = Object.keys(modi).flatMap((modus) => Object.keys(geraete).map((geraet) => [modus, geraet]));
+const alle = modi.flatMap((modus) => Object.keys(geraete).map((geraet) => [modus, geraet]));
 
 // Zweite Phase (nach Neustart mit einem anderen Schlüssel): gespeicherte Passwörter lassen sich nicht mehr lesen.
 if (PHASE === 'unlesbar') {

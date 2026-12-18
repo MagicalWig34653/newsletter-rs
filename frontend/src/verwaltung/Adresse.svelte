@@ -5,22 +5,27 @@
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, href, sitzungLaden } from './api.svelte';
   import AuthRahmen from './AuthRahmen.svelte';
+  import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
 
   const token = new URLSearchParams(app.suche).get('token') ?? '';
-  let zustand = $state<'pruefen' | 'gueltig' | 'ungueltig' | 'fertig'>('pruefen');
+  let zustand = $state<'pruefen' | 'gueltig' | 'ungueltig' | 'ausfall' | 'fertig'>('pruefen');
   let email = $state('');
   let grund = $state('');
   let fehler = $state<string | null>(null);
   let laeuft = $state(false);
 
-  onMount(async () => {
+  async function pruefen() {
+    zustand = 'pruefen';
     document.title = 'Neue Anmelde-Adresse · Newsletter-Verwaltung';
     const r = await anfrage<{ email: string }>('GET', `adresse?token=${encodeURIComponent(token)}`);
     if (r.status === 200) {
       email = r.daten.email;
       zustand = 'gueltig';
+    } else if (r.status === 0 || r.status >= 500) {
+      zustand = 'ausfall';
+      grund = r.fehler ?? '';
     } else {
       zustand = 'ungueltig';
       grund =
@@ -30,7 +35,8 @@
             ? 'Der Link wurde schon verwendet oder ist ungültig.'
             : (r.fehler ?? '');
     }
-  });
+  }
+  onMount(pruefen);
 
   async function bestaetigen() {
     if (laeuft) return;
@@ -51,6 +57,9 @@
 <AuthRahmen>
   {#if zustand === 'pruefen'}
     <Laden form="formular" karten={0} text="Link wird geprüft …" />
+  {:else if zustand === 'ausfall'}
+    <h1>Link noch nicht geprüft</h1>
+    <div class="meldung"><Ladefehler text={grund} erneut={pruefen} /></div>
   {:else if zustand === 'ungueltig'}
     <h1>Link nicht gültig</h1>
     <div class="meldung"><Meldung>{grund}</Meldung></div>

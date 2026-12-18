@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung bilder-entwuerfe bilder-icon bilder-anmeldung bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung bilder-entwuerfe bilder-anmeldung bilder-tags bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -30,7 +30,7 @@ php-test:
 
 # setup.sh, settings.sh und update.sh --redeploy ohne Docker (Stubs), dazu shellcheck.
 deploy-skripte:
-	shellcheck -x deploy/swarm/*.sh deploy/compose/*.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh
+	shellcheck -x deploy/swarm/*.sh deploy/compose/*.sh deploy/branch/export.sh scripts/db-common.sh scripts/backup-db.sh scripts/restore-db.sh scripts/swarm-deploy.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh
 	$(BASH5) scripts/test-deploy-skripte.sh
 
 e2e: frontend
@@ -43,6 +43,10 @@ bilder: frontend
 bilder-verwaltung: frontend
 	scripts/bilder-verwaltung.sh
 
+# Tags und Vormerkung: alle Zustände (390 px und Rechner, hell und dunkel) nach docs/bilder/tags/, nebenbei Browser-Test.
+bilder-tags: frontend
+	E2E_NUR_TAGS=1 TAGS_BILDER=$(CURDIR)/docs/bilder/tags scripts/e2e.sh
+
 # Anmeldung mit Passwort: Einladung, Code, zweite Stufe, Konto, Sperre nach docs/bilder/anmeldung/.
 bilder-anmeldung: frontend
 	scripts/bilder-anmeldung.sh
@@ -50,10 +54,6 @@ bilder-anmeldung: frontend
 # Entwürfe und Versände: leere Listen, Listen, Vorschau neben dem Text bzw. hinter dem Umschalter, Bericht (1280/390 px).
 bilder-entwuerfe: frontend
 	scripts/bilder-entwuerfe.sh
-
-# Newsletter-Icon oben links: Seitenleiste (Rechner), Kopfleiste und Schublade (Handy), hell und dunkel.
-bilder-icon: frontend
-	scripts/bilder-icon.sh
 
 # Mailserver-Seite: leer, Liste, Bearbeiten, Test-Mail ok/Fehler, ohne Recht, Wahl im Newsletter (1280/390 px).
 bilder-mandanten: frontend

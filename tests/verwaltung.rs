@@ -2,6 +2,10 @@
 //! Anmeldung per Passkey (virtueller Authenticator `passkey::testgeraet`), genau ein Recht je Route, CSRF,
 //! Sitzungsablauf, letzter Verwalter, eigene Passkeys und die Abläufe.
 
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+use aufbau::{MemMailer, datenbank, options, rp};
+
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -10,44 +14,18 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::benutzer::{self, RECHTE};
 use newsletter::installation::Installation;
-use newsletter::mailer::{Mail, Mailer, SendError};
-use newsletter::passkey::Rp;
+use newsletter::mailer::Mail;
 use newsletter::passkey::testgeraet::{self, Geraet};
 use newsletter::proxy::TrustedProxies;
 use newsletter::store::{self, SignupInput, Store};
-use newsletter::versand::Settings;
 use newsletter::web::{Options, router};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
 const PUBLIC: &str = "http://news.example.test";
-
-fn rp() -> Rp {
-    Rp {
-        id: "news.example.test".into(),
-        origin: PUBLIC.into(),
-        name: "Beispielpraxis Newsletter".into(),
-    }
-}
-
-#[derive(Default)]
-struct MemMailer {
-    sent: Mutex<Vec<Mail>>,
-}
-
-#[async_trait::async_trait]
-impl Mailer for MemMailer {
-    async fn send(
-        &self,
-        _ms: &newsletter::mailserver::Mailserver,
-        mail: Mail,
-    ) -> Result<(), SendError> {
-        self.sent.lock().unwrap().push(mail);
-        Ok(())
-    }
-}
 
 struct Env {
     app: Router,
@@ -79,20 +57,7 @@ struct Wer {
 }
 
 async fn env() -> Env {
-    let st = store::testdb::fresh().await;
-    st.mailserver_anlegen(
-        newsletter::mailserver::MANDANT,
-        &newsletter::mailserver::test_eingabe(
-            "Praxis",
-            "127.0.0.1",
-            1025,
-            "newsletter@example.test",
-        ),
-        &newsletter::schluessel::test_schluessel(),
-        Utc::now(),
-    )
-    .await
-    .unwrap();
+    let st = datenbank("newsletter@example.test").await;
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
         Utc.with_ymd_and_hms(2026, 12, 4, 10, 0, 0).unwrap(),
@@ -100,29 +65,9 @@ async fn env() -> Env {
     let n = now.clone();
     let installation = Installation::neu(false, vec![], TrustedProxies::default());
     let app = router(Options {
-        store: st.clone(),
-        mailer: mail.clone(),
-        public_url: PUBLIC.into(),
-        schluessel: newsletter::schluessel::test_schluessel(),
-        installation: installation.clone(),
-        signup_limit: 1000,
-        mail_limit_per_hour: 1000,
         clock: Arc::new(move || *n.lock().unwrap()),
-        versand: Settings {
-            max_attempts: 3,
-            public_url: PUBLIC.into(),
-        },
-        mcp: newsletter::mcp::Server::fuer_test(
-            st.clone(),
-            mail.clone(),
-            Settings {
-                max_attempts: 3,
-                public_url: PUBLIC.into(),
-            },
-            installation,
-        ),
-        passkey: Some(rp()),
-        turnstile_url: String::new(),
+        passkey: Some(rp(PUBLIC)),
+        ..options(&st, mail.clone(), PUBLIC, installation)
     });
     Env { app, st, mail, now }
 }
@@ -215,7 +160,7 @@ impl Env {
     async fn verwalter_mit_geraet(&self) -> (u64, Wer, Geraet) {
         let (id, g) = testgeraet::person(
             &self.st,
-            &rp(),
+            &rp(PUBLIC),
             "chef@example.test",
             "Chef",
             &["Verwaltung"],
@@ -318,7 +263,7 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
     // Unbekanntes Gerät, falsche Signatur und fremder Ursprung sehen gleich aus.
     let mut fremd = Geraet::neu(PUBLIC);
     let (andere, _) = e.mit_rechten("Andere", &["kontakte.lesen"]).await;
-    let o = newsletter::passkey::registrierung_beginnen(&e.st, &rp(), andere, None, e.t())
+    let o = newsletter::passkey::registrierung_beginnen(&e.st, &rp(PUBLIC), andere, None, e.t())
         .await
         .unwrap();
     fremd.erzeugen(&o);
@@ -388,11 +333,14 @@ async fn ohne_sitzung_401_und_sitzung_laeuft_ab() {
             .unwrap();
         (id, Wer { token, csrf })
     };
+    let r = e
+        .post(Some(&w), "/verwaltung/api/abmelden", json!({}))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    // Gelöscht wird mit denselben Merkmalen wie gesetzt.
     assert_eq!(
-        e.post(Some(&w), "/verwaltung/api/abmelden", json!({}))
-            .await
-            .status,
-        StatusCode::OK
+        r.headers["set-cookie"],
+        "nl_verwaltung=; Path=/verwaltung; HttpOnly; SameSite=Strict; Max-Age=0"
     );
     assert_eq!(
         e.get(Some(&w), "/verwaltung/api/sitzung").await.status,
@@ -400,173 +348,271 @@ async fn ohne_sitzung_401_und_sitzung_laeuft_ab() {
     );
 }
 
-/// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur
-/// diesem Recht nicht `403`.
+/// Alle Routen aus `verwaltung::routes()` als (Methode, Pfad), aus dem Quelltext gelesen: eine neue Route fällt auf.
+fn routen_im_quelltext() -> BTreeSet<(&'static str, String)> {
+    let (_, ab) = include_str!("../src/verwaltung.rs")
+        .split_once("fn routes() -> Router<Arc<App>> {")
+        .expect("routes()");
+    let (rumpf, _) = ab.split_once("\n}\n").expect("Ende von routes()");
+    for anders in [".nest(", ".merge(", ".route_service(", ".fallback("] {
+        assert!(!rumpf.contains(anders), "{anders} liest dieser Test nicht");
+    }
+    let mut aus = BTreeSet::new();
+    for teil in rumpf.split(".route(").skip(1) {
+        let mut zitat = teil.splitn(3, '"').skip(1);
+        let (pfad, rest) = (zitat.next().expect("Pfad"), zitat.next().expect("Handler"));
+        for anders in ["put(", "patch(", "delete(", "head(", "options(", "any("] {
+            assert!(
+                !rest.contains(anders),
+                "{pfad}: {anders} liest dieser Test nicht"
+            );
+        }
+        for (wort, methode) in [("get(", "GET"), ("post(", "POST")] {
+            if rest.contains(wort) {
+                aus.insert((methode, pfad.to_string()));
+            }
+        }
+    }
+    aus
+}
+
+/// Ohne Anmeldung erreichbar: Oberfläche, Anmelden, Einrichten und Links aus Mails.
+const OEFFENTLICH: &[(&str, &str)] = &[
+    ("GET", "/verwaltung"),
+    ("GET", "/verwaltung/"),
+    ("GET", "/verwaltung/thema.js"),
+    ("GET", "/verwaltung/icon/{datei}"),
+    ("GET", "/verwaltung/{*rest}"),
+    ("GET", "/verwaltung/vorschau/{token}"),
+    ("POST", "/verwaltung/api/passkey/optionen"),
+    ("POST", "/verwaltung/api/anmelden"),
+    ("POST", "/verwaltung/api/anmelden/passwort"),
+    ("POST", "/verwaltung/api/anmelden/code"),
+    ("GET", "/verwaltung/api/passwort-vorschlag"),
+    ("POST", "/verwaltung/api/einrichten/passwort"),
+    ("GET", "/verwaltung/api/einrichten"),
+    ("POST", "/verwaltung/api/einrichten"),
+    ("POST", "/verwaltung/api/einrichten/optionen"),
+    ("POST", "/verwaltung/api/link-anfordern"),
+    ("GET", "/verwaltung/api/adresse"),
+    ("POST", "/verwaltung/api/adresse"),
+];
+
+/// Für jede angemeldete Person, ohne besonderes Recht: nur das eigene Konto.
+const ANGEMELDET: &[(&str, &str)] = &[
+    ("GET", "/verwaltung/api/sitzung"),
+    ("POST", "/verwaltung/api/abmelden"),
+    ("GET", "/verwaltung/api/konto/anmeldung"),
+    ("POST", "/verwaltung/api/konto/passwort"),
+    ("POST", "/verwaltung/api/konto/passwort/entfernen"),
+    ("POST", "/verwaltung/api/konto/zweistufig/beginnen"),
+    ("POST", "/verwaltung/api/konto/zweistufig/aktivieren"),
+    ("POST", "/verwaltung/api/konto/zweistufig/aus"),
+    ("POST", "/verwaltung/api/konto/geraete/{id}/entfernen"),
+    ("GET", "/verwaltung/api/konto/passkeys"),
+    ("POST", "/verwaltung/api/konto/passkeys"),
+    ("POST", "/verwaltung/api/konto/passkeys/optionen"),
+    ("POST", "/verwaltung/api/konto/passkeys/{id}/name"),
+    ("POST", "/verwaltung/api/konto/passkeys/{id}/entfernen"),
+    ("GET", "/verwaltung/api/konto/sitzungen"),
+    ("POST", "/verwaltung/api/konto/sitzungen/andere-abmelden"),
+    ("POST", "/verwaltung/api/konto/sitzungen/{id}/abmelden"),
+    ("POST", "/verwaltung/api/konto/name"),
+    ("POST", "/verwaltung/api/konto/adresse"),
+    ("GET", "/verwaltung/api/bestaetigung"),
+    ("POST", "/verwaltung/api/bestaetigung"),
+    ("POST", "/verwaltung/api/bestaetigung/optionen"),
+];
+
+/// Nur für den Betreiber (Superadmin); kein Recht einer Gruppe reicht.
+const SUPERADMIN: &[(&str, &str)] = &[
+    ("GET", "/verwaltung/api/mandanten"),
+    ("POST", "/verwaltung/api/mandanten"),
+    ("POST", "/verwaltung/api/mandanten/{id}"),
+    ("GET", "/verwaltung/api/installation"),
+    ("POST", "/verwaltung/api/installation"),
+];
+
+/// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
+/// erwartete Status. Jede Route aus `verwaltung::routes()` steht in genau einer der vier Listen.
 #[tokio::test]
 async fn jede_route_genau_ein_recht() {
     let e = env().await;
-    let (chef, _) = e.verwalter().await;
+    // Die zuerst am Server eingerichtete Person wird Betreiber (Superadmin); alle folgenden sind es nicht.
+    e.verwalter().await;
     let k = e.kontakt("leser@example.test").await;
+    let k2 = e.kontakt("wechsel@example.test").await;
     let c =
         e.st.create_campaign("Betreff", "Text", None, e.t())
             .await
             .unwrap();
-    let gid = benutzer::gruppen(&e.st).await.unwrap()[0].id;
-    let routen: Vec<(&str, String, &str)> = vec![
-        ("GET", "/verwaltung/api/uebersicht".into(), "kontakte.lesen"),
-        ("GET", "/verwaltung/api/empfaenger".into(), "kontakte.lesen"),
-        (
-            "GET",
-            format!("/verwaltung/api/empfaenger/{k}"),
-            "kontakte.lesen",
-        ),
-        (
-            "POST",
-            "/verwaltung/api/empfaenger".into(),
-            "kontakte.anlegen",
-        ),
-        (
-            "POST",
-            format!("/verwaltung/api/empfaenger/{k}/abmelden"),
-            "kontakte.abmelden",
-        ),
-        (
-            "POST",
-            format!("/verwaltung/api/empfaenger/{k}/adresse"),
-            "kontakte.aendern",
-        ),
-        (
-            "GET",
-            "/verwaltung/api/empfaenger.csv".into(),
-            "kontakte.export",
-        ),
-        ("GET", "/verwaltung/api/versaende".into(), "versand.lesen"),
-        (
-            "POST",
-            "/verwaltung/api/versaende/vorschau".into(),
-            "versand.lesen",
-        ),
-        (
-            "GET",
-            format!("/verwaltung/api/versaende/{c}"),
-            "versand.lesen",
-        ),
-        (
-            "POST",
-            "/verwaltung/api/versaende".into(),
-            "versand.bearbeiten",
-        ),
-        (
-            "POST",
-            format!("/verwaltung/api/versaende/{c}"),
-            "versand.bearbeiten",
-        ),
-        (
-            "POST",
-            format!("/verwaltung/api/versaende/{c}/test"),
-            "versand.bearbeiten",
-        ),
-        (
-            "POST",
-            format!("/verwaltung/api/versaende/{c}/freigeben"),
-            "versand.freigeben",
-        ),
-        (
-            "POST",
-            format!("/verwaltung/api/versaende/{c}/anhalten"),
-            "versand.freigeben",
-        ),
-        (
-            "POST",
-            format!("/verwaltung/api/versaende/{c}/fortsetzen"),
-            "versand.freigeben",
-        ),
-        ("POST", "/verwaltung/api/import".into(), "import.ausfuehren"),
-        (
-            "GET",
-            "/verwaltung/api/benutzer".into(),
-            "benutzer.verwalten",
-        ),
-        (
-            "POST",
-            "/verwaltung/api/benutzer".into(),
-            "benutzer.verwalten",
-        ),
-        (
-            "POST",
-            format!("/verwaltung/api/benutzer/{chef}/sperren"),
-            "benutzer.verwalten",
-        ),
-        (
-            "POST",
-            format!("/verwaltung/api/benutzer/{chef}/entsperren"),
-            "benutzer.verwalten",
-        ),
-        (
-            "POST",
-            format!("/verwaltung/api/benutzer/{chef}/gruppen"),
-            "benutzer.verwalten",
-        ),
-        (
-            "POST",
-            format!("/verwaltung/api/benutzer/{chef}/link"),
-            "benutzer.verwalten",
-        ),
-        (
-            "GET",
-            "/verwaltung/api/protokoll".into(),
-            "benutzer.verwalten",
-        ),
-        ("GET", "/verwaltung/api/gruppen".into(), "gruppen.verwalten"),
-        (
-            "POST",
-            "/verwaltung/api/gruppen".into(),
-            "gruppen.verwalten",
-        ),
-        (
-            "POST",
-            format!("/verwaltung/api/gruppen/{gid}/rechte"),
-            "gruppen.verwalten",
-        ),
-        (
-            "GET",
-            "/verwaltung/api/einstellungen".into(),
-            "einstellungen.lesen",
-        ),
+    // Ziel für Änderungen an Personen und Gruppen, und ein zweiter Mailserver zum Löschen.
+    let (ziel, _) = e.mit_rechten("Ziel", &[]).await;
+    let gid = benutzer::gruppen(&e.st)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|g| g.name == "Ziel")
+        .unwrap()
+        .id;
+    let ms: u64 = sqlx::query_scalar("SELECT id FROM mailserver WHERE standard = 1")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let ms2 =
+        e.st.mailserver_anlegen(
+            newsletter::mailserver::MANDANT,
+            &newsletter::mailserver::Eingabe {
+                standard: false,
+                ..newsletter::mailserver::test_eingabe(
+                    "Zweiter",
+                    "127.0.0.1",
+                    1025,
+                    "zweiter@example.test",
+                )
+            },
+            &newsletter::schluessel::test_schluessel(),
+            e.t(),
+        )
+        .await
+        .unwrap();
+    let nl: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE mandant_id = 1")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    // Zwei Tags: eines zum Ändern und Setzen, eines zum Löschen.
+    let neuer_tag = |name: &str| newsletter::tags::eingabe(name, "", "").unwrap();
+    let tag = e.st.tag_anlegen(&neuer_tag("Kurs"), None).await.unwrap();
+    let tag2 = e.st.tag_anlegen(&neuer_tag("Weg"), None).await.unwrap();
+    let server = |name: &str| {
+        json!({"bezeichnung": name, "host": "192.0.2.25", "port": 587, "tls": "required",
+               "absender_name": "Beispielpraxis", "absender_adresse": "post@example.test"})
+    };
+    let entwurf = json!({"betreff": "Neu", "text": "Hallo"});
+    let leer = json!({});
+    const OK: StatusCode = StatusCode::OK;
+    // Der Zustand lässt die Aktion nicht zu (falscher Code, nicht freigegeben): das Recht war schon geprüft.
+    const ZUSTAND: StatusCode = StatusCode::CONFLICT;
+    // (Methode, Route, `{id}`, Recht, Körper, Status mit dem Recht)
+    #[rustfmt::skip]
+    let routen: Vec<(&str, &str, u64, &str, Value, StatusCode)> = vec![
+        ("GET", "/verwaltung/api/uebersicht", 0, "kontakte.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/empfaenger", 0, "kontakte.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/empfaenger/{id}", k, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/empfaenger", 0, "kontakte.anlegen", json!({"email": "neu@example.test"}), OK),
+        ("POST", "/verwaltung/api/empfaenger/{id}/abmelden", k, "kontakte.abmelden", leer.clone(), OK),
+        ("POST", "/verwaltung/api/empfaenger/{id}/adresse", k2, "kontakte.aendern", json!({"email": "anders@example.test"}), OK),
+        ("GET", "/verwaltung/api/empfaenger.csv", 0, "kontakte.export", leer.clone(), OK),
+        ("GET", "/verwaltung/api/tags", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/tags", 0, "newsletter.verwalten", json!({"name": "Angelegt"}), OK),
+        ("POST", "/verwaltung/api/tags/{id}", tag, "newsletter.verwalten", json!({"name": "Umbenannt"}), OK),
+        ("POST", "/verwaltung/api/tags/{id}/loeschen", tag2, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/empfaenger/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": true}), OK),
+        ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
+        ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
+        ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
+        ("POST", "/verwaltung/api/versaende/{id}/test", c, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/versaende/{id}/mailserver", c, "versand.bearbeiten", json!({"mailserver": ms}), OK),
+        ("GET", "/verwaltung/api/mailserver/auswahl", 0, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/versaende/{id}/freigeben", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
+        ("POST", "/verwaltung/api/versaende/{id}/anhalten", c, "versand.freigeben", leer.clone(), ZUSTAND),
+        ("POST", "/verwaltung/api/versaende/{id}/fortsetzen", c, "versand.freigeben", leer.clone(), ZUSTAND),
+        ("POST", "/verwaltung/api/import", 0, "import.ausfuehren", json!({"ausfuehren": false, "dateien": [{"art": "angemeldet", "name": "x.csv", "inhalt": "Email Address\nimport@example.test\n"}]}), OK),
+        ("GET", "/verwaltung/api/benutzer", 0, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/benutzer", 0, "benutzer.verwalten", json!({"email": "eingeladen@example.test", "name": "Neu", "gruppen": ["Ziel"]}), OK),
+        ("POST", "/verwaltung/api/benutzer/{id}/sperren", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/benutzer/{id}/entsperren", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/benutzer/{id}/gruppen", ziel, "benutzer.verwalten", json!({"gruppen": ["Ziel"]}), OK),
+        ("POST", "/verwaltung/api/benutzer/{id}/link", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/protokoll", 0, "benutzer.verwalten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rechte": []}), OK),
+        ("POST", "/verwaltung/api/gruppen/{id}/rechte", gid, "gruppen.verwalten", json!({"rechte": []}), OK),
+        ("POST", "/verwaltung/api/gruppen/{id}/newsletter", gid, "gruppen.verwalten", json!({"alle": true}), OK),
+        ("POST", "/verwaltung/api/newsletter/{id}/name", nl, "newsletter.bearbeiten", json!({"name": "Neuer Name"}), OK),
+        ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
+        ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/einstellungen", 0, "kunde.verwalten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", server("Dritter"), OK),
+        ("POST", "/verwaltung/api/mailserver/{id}", ms2, "mailserver.verwalten", server("Umbenannt"), OK),
+        ("POST", "/verwaltung/api/mailserver/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/mailserver/{id}/standard", ms, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/mailserver/{id}/loeschen", ms2, "mailserver.verwalten", leer.clone(), OK),
     ];
-    for (i, (m, pfad, recht)) in routen.iter().enumerate() {
+
+    // Vollständigkeit: jede Route des Programms genau einmal eingeordnet, keine erfundene dabei.
+    let mut eingeordnet = BTreeSet::new();
+    let mit_recht = routen.iter().map(|r| (r.0, r.1));
+    for (m, p) in mit_recht.chain([OEFFENTLICH, ANGEMELDET, SUPERADMIN].concat()) {
+        assert!(eingeordnet.insert((m, p.to_string())), "{m} {p} doppelt");
+    }
+    let im_programm = routen_im_quelltext();
+    let fehlt: Vec<_> = im_programm.difference(&eingeordnet).collect();
+    let zu_viel: Vec<_> = eingeordnet.difference(&im_programm).collect();
+    assert!(
+        fehlt.is_empty() && zu_viel.is_empty(),
+        "nicht eingeordnet: {fehlt:?}\ngibt es nicht: {zu_viel:?}"
+    );
+
+    // Ohne Anmeldung gibt es außer den öffentlichen Routen nichts.
+    let ruf = |w: Option<Wer>, methode: &'static str, pfad: String, body: Value| {
+        let e = &e;
+        async move {
+            if methode == "GET" {
+                e.get(w.as_ref(), &pfad).await
+            } else {
+                e.post(w.as_ref(), &pfad, body).await
+            }
+        }
+    };
+    let geschuetzt = routen.iter().map(|r| (r.0, r.1));
+    for (m, p) in geschuetzt.chain([ANGEMELDET, SUPERADMIN].concat()) {
+        let r = ruf(None, m, p.replace("{id}", "1"), json!({})).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{m} {p}: {}", r.body);
+    }
+    // Auch alle Rechte zusammen machen niemanden zum Betreiber.
+    let alle: Vec<&str> = RECHTE.iter().map(|(r, _)| *r).collect();
+    let (_, alles) = e.mit_rechten("Alles", &alle).await;
+    for (m, p) in SUPERADMIN {
+        let r = ruf(Some(alles.clone()), m, p.replace("{id}", "1"), json!({})).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{m} {p}: {}", r.body);
+        assert_eq!(r.json(), json!({"fehler": "recht"}), "{m} {p}");
+    }
+
+    let mut falsch = vec![];
+    for (i, (m, p, id, recht, body, soll)) in routen.into_iter().enumerate() {
+        let pfad = p.replace("{id}", &id.to_string());
         let andere: Vec<&str> = RECHTE
             .iter()
             .map(|(r, _)| *r)
-            .filter(|r| r != recht)
+            .filter(|r| *r != recht)
             .collect();
         let (_, ohne) = e.mit_rechten(&format!("Ohne{i}"), &andere).await;
         let (_, nur) = e.mit_rechten(&format!("Nur{i}"), &[recht]).await;
-        let e = &e;
-        let r = |w: Wer| async move {
-            if *m == "GET" {
-                e.get(Some(&w), pfad).await
-            } else {
-                e.post(Some(&w), pfad, json!({})).await
-            }
-        };
-        let a = r(ohne).await;
+        let a = ruf(Some(ohne), m, pfad.clone(), body.clone()).await;
         assert_eq!(
             a.status,
             StatusCode::FORBIDDEN,
             "{m} {pfad} ohne {recht}: {}",
             a.body
         );
-        assert_eq!(a.json()["fehler"], "recht");
-        assert_eq!(a.json()["recht"], *recht);
-        let b = r(nur).await;
-        assert!(
-            b.status != StatusCode::FORBIDDEN && b.status != StatusCode::UNAUTHORIZED,
-            "{m} {pfad} mit {recht}: {} {}",
-            b.status,
-            b.body
+        assert_eq!(
+            a.json(),
+            json!({"fehler": "recht", "recht": recht}),
+            "{m} {pfad}"
         );
+        let b = ruf(Some(nur), m, pfad.clone(), body).await;
+        if b.status != soll {
+            falsch.push(format!(
+                "{m} {pfad} mit {recht}: {} statt {soll}: {}",
+                b.status, b.body
+            ));
+        }
     }
+    assert!(falsch.is_empty(), "{}", falsch.join("\n"));
 }
 
 #[tokio::test]
@@ -1480,6 +1526,53 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
 }
 
 #[tokio::test]
+async fn uebersicht_einzahl_bei_genau_einem_unzustellbaren() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let id = e.kontakt("anna@example.test").await;
+    sqlx::query("UPDATE contacts SET status = 'subscribed' WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let c =
+        e.st.create_campaign("Betreff", "Text", None, e.t())
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) VALUES (?, ?, 'failed', ?)")
+        .bind(c)
+        .bind(id)
+        .bind(e.t().naive_utc())
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE campaigns SET status = 'done', approved_at = ? WHERE id = ?")
+        .bind(e.t().naive_utc())
+        .bind(c)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let u = e.get(Some(&w), "/verwaltung/api/uebersicht").await.json();
+    let warnung = |art: &str| {
+        u["warnungen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["art"] == art)
+            .unwrap_or_else(|| panic!("{art} fehlt: {u}"))["text"]
+            .clone()
+    };
+    assert_eq!(
+        warnung("unzustellbar"),
+        "1 Empfänger ist zurzeit nicht erreichbar."
+    );
+    assert_eq!(
+        warnung("fehlschlaege"),
+        "1 Sendung von „Betreff“ ist endgültig gescheitert."
+    );
+}
+
+#[tokio::test]
 async fn import_probelauf_speichert_nichts() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
@@ -1662,7 +1755,7 @@ async fn viele_fehlversuche_sperren_das_konto_und_melden_es_der_verwaltung() {
     e.verwalter().await;
     let (_, mut g) = testgeraet::person(
         &e.st,
-        &rp(),
+        &rp(PUBLIC),
         "opfer@example.test",
         "Olga Opfer",
         &["Adresspflege"],
@@ -1831,7 +1924,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
     // Der Passkey einer anderen Person zählt nicht.
     let (_, mut fremd) = testgeraet::person(
         &e.st,
-        &rp(),
+        &rp(PUBLIC),
         "fremd@example.test",
         "Fremd",
         &["Verwaltung"],

@@ -11,6 +11,10 @@
 #   --info KEY        ausführliche Erklärung einer Variablen
 #   --secret-file KEY=PFAD  Geheimnis ersetzen (DB_PASSWORD, NEWSLETTER_ENCRYPTION_KEY): neues Swarm-Secret
 #                     aus der Datei, sein Name kommt in die .env
+#   --secret KEY      wie --secret-file, der Wert kommt von stdin (am Terminal verdeckt mit Wiederholung)
+#   --generate KEY    nur NEWSLETTER_ENCRYPTION_KEY: legt das fehlende Secret mit einem Zufallsschlüssel an
+#   --rotate KEY      neuer Zufallswert: NEWSLETTER_ENCRYPTION_KEY (Passwörter bleiben lesbar) und unter Compose
+#                     MARIADB_PASSWORD; danach update.sh --redeploy
 #   --check           gesamte Datei prüfen (Typ, Grenzen, Abhängigkeiten, unbekannte Variablen, Geheimnisse, Quotierung)
 #   --no-color        ohne Farben (auch NO_COLOR=1); --no-tui: Rückfragen als Zeile
 #   -h, --help        diese Hilfe
@@ -20,7 +24,7 @@
 # geschrieben; im Swarm sind sie Docker-Secrets (setup.sh legt sie an, --secret-file bzw. Menü „Geheimnisse“ ersetzt sie). Gespeichert wird atomar mit Modus 0600, vorher entsteht eine
 # Sicherung <Datei>.bak.JJJJMMTT-HHMMSS. Werte mit Leerzeichen oder Sonderzeichen stehen in Anführungszeichen, denn
 # update.sh liest die .env per Bash. Ausgerollt wird nur im Menü ("Anwenden") nach Bestätigung (update.sh --redeploy);
-# --set, --unset und --secret-file rollen nie aus.
+# --set, --unset, --secret, --secret-file und --generate rollen nie aus.
 set -euo pipefail
 
 if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
@@ -31,10 +35,15 @@ fi
 SETTINGS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SETTINGS_ROOT="$(cd "$SETTINGS_DIR/../.." && pwd)"
 TSV_REGISTRY="$SETTINGS_DIR/config-registry.tsv"
+TSV_EXTRA="$SETTINGS_DIR/config-extra.tsv"
 TSV_HELP="$SETTINGS_DIR/config-help.tsv"
 ENV_FILE=""
 # shellcheck source=deploy/swarm/lib.sh
 source "$SETTINGS_DIR/lib.sh"
+# shellcheck source=deploy/swarm/lock.sh
+source "$SETTINGS_DIR/lock.sh"
+# shellcheck source=deploy/swarm/secrets.sh
+source "$SETTINGS_DIR/secrets.sh"
 # Wer anderes ausrollt (Compose), setzt SETTINGS_UPDATE_SH auf sein update.sh.
 SETTINGS_UPDATE_SH="${SETTINGS_UPDATE_SH:-$SETTINGS_DIR/update.sh}"
 
@@ -46,7 +55,7 @@ declare -A T_GROUP_SEEN=() T_GROUP=() T_TYPE=() T_DEF=() T_UNIT=() T_MIN=() T_MA
 
 load_tables() {
   local k g ty d u mn mx ch ap se sm t
-  [ -r "$TSV_REGISTRY" ] || die "Tabelle fehlt: $TSV_REGISTRY"
+  for t in "$TSV_EXTRA" "$TSV_REGISTRY"; do [ -r "$t" ] || die "Tabelle fehlt: $t"; done
   # Unit Separator als Trenner: Tabulatoren würden leere Felder zusammenziehen.
   while IFS=$'\x1f' read -r k g ty d u mn mx ch ap se sm; do
     [ -n "$k" ] || continue
@@ -57,7 +66,7 @@ load_tables() {
     [ "$ap" != start ] || continue
     KEYS+=("$k")
     [ -n "${T_GROUP_SEEN[$g]+x}" ] || { GRUPPEN+=("$g"); T_GROUP_SEEN[$g]=1; }
-  done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 11 { $1 = $1; print }' "$TSV_REGISTRY")
+  done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 11 { $1 = $1; print }' "$TSV_EXTRA" "$TSV_REGISTRY")
   [ -r "$TSV_HELP" ] || return 0
   while IFS=$'\x1f' read -r k t; do
     [ -n "$k" ] && T_HELP[$k]="${t//\\n/$'\n'}"
@@ -85,7 +94,7 @@ secret_hint() {
     printf '%s ist ein Geheimnis: Es steht in der .env (Modus 0600) und wird hier nie angezeigt oder geändert. Von Hand ändern, danach update.sh --redeploy.' "$1"
     return 0
   fi
-  printf '%s ist ein Geheimnis und steht nie in der .env. Im Swarm ist es ein Docker-Secret. Ersetzen: settings.sh --secret-file %s=<Datei> oder im Menü.' "$1" "$1"
+  printf '%s ist ein Geheimnis und steht nie in der .env. Im Swarm ist es ein Docker-Secret. Ersetzen: settings.sh --secret %s (Eingabe), --secret-file %s=<Datei> oder im Menü.' "$1" "$1" "$1"
 }
 
 # ---------------------------------------------------------------- Env-Datei lesen
@@ -336,7 +345,7 @@ print_check() { # Rückgabe 1 bei Fehlern
 
 # ---------------------------------------------------------------- Schreiben
 declare -a NEW_LINES=() TMPFILES=()
-cleanup() { local f; for f in ${TMPFILES[@]+"${TMPFILES[@]}"}; do rm -f "$f"; done; }
+cleanup() { sperre_geben; local f; for f in ${TMPFILES[@]+"${TMPFILES[@]}"}; do rm -f "$f"; done; }
 
 build_new_lines() {
   local k i last first
@@ -367,31 +376,42 @@ build_new_lines() {
 # Schreibt NEW_LINES atomar mit Modus 0600 nach DATEI (temporäre Datei im selben Ordner, dann mv).
 write_atomic() { # DATEI
   local tmp
-  tmp="$(umask 077; mktemp "$(dirname "$1")/.settings.XXXXXX")"
+  # jeder Schritt einzeln geprüft: unter "write_env || …" wirkt set -e nicht
+  tmp="$(umask 077; mktemp "$(dirname "$1")/.settings.XXXXXX")" || return 1
   TMPFILES+=("$tmp")
-  if [ "${#NEW_LINES[@]}" -gt 0 ]; then printf '%s\n' "${NEW_LINES[@]}" > "$tmp"; else : > "$tmp"; fi
-  chmod 600 "$tmp"
+  if [ "${#NEW_LINES[@]}" -gt 0 ]; then printf '%s\n' "${NEW_LINES[@]}" > "$tmp" || return 1; else : > "$tmp" || return 1; fi
+  chmod 600 "$tmp" || return 1
   [ ! -e "$1" ] || chown --reference="$1" "$tmp" 2>/dev/null || true
   mv -f "$tmp" "$1"
 }
 
 BACKUP_PATH=""
-write_env() {
+nicht_gespeichert() { # TEXT: Meldung im Menü bzw. auf stderr, Sperre zurückgeben
+  if [ -n "${UI_MODE:-}" ]; then ui_msg "Nicht gespeichert" "$1"$'\n\n'"Die Änderungen bleiben vorgemerkt."
+  else echo "Fehler: $1"$'\n'"Nicht gespeichert." >&2; fi
+  sperre_geben
+}
+write_env() { # Rückgabe 1 = nicht gespeichert (Meldung ist ausgegeben)
   [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
   [ ! -L "$ENV_FILE" ] || die "Die .env darf kein Symlink sein"
   local ts bak n=1
+  local stack_name; stack_name="$(eff_value STACK || true)"
+  # Nie zugleich mit update.sh: die Sperre gilt nur für das Schreiben, das Ausrollen nimmt update.sh selbst.
+  sperre_nehmen "${stack_name:-newsletter}" "settings.sh" || { nicht_gespeichert "$SPERRE_MELDUNG"; return 1; }
+  env_load # unter der Sperre neu lesen: update.sh kann den Tag seit dem Start geändert haben
   build_new_lines
   BACKUP_PATH=""
   if [ "${NEW_LINES[*]-}" = "${ENV_LINES[*]-}" ] && [ "${#NEW_LINES[@]}" = "${#ENV_LINES[@]}" ]; then
-    PEND_SET=(); PEND_UNSET=(); return 0
+    PEND_SET=(); PEND_UNSET=(); sperre_geben; return 0
   fi
   ts="$(date +%Y%m%d-%H%M%S)"; bak="$ENV_FILE.bak.$ts"
   while [ -e "$bak" ]; do bak="$ENV_FILE.bak.$ts-$n"; n=$((n + 1)); done
-  ( umask 077; cp -p "$ENV_FILE" "$bak" ); chmod 600 "$bak"
+  { ( umask 077; cp -p "$ENV_FILE" "$bak" ) && chmod 600 "$bak" && write_atomic "$ENV_FILE"; } ||
+    { nicht_gespeichert "$ENV_FILE ließ sich nicht schreiben (Rechte am Projektordner, freier Platz?)."; return 1; }
   BACKUP_PATH="$bak"
-  write_atomic "$ENV_FILE"
   PEND_SET=(); PEND_UNSET=()
   env_load
+  sperre_geben
 }
 
 redact_line() { # Zeile ohne Geheimnis
@@ -419,51 +439,18 @@ review_text() { # Änderungen, Diff und Prüfung (ohne Geheimnisse)
   echo; echo "PRÜFUNG"; print_check | sed 's/^/  /' || true
 }
 
-# ---------------------------------------------------------------- Geheimnisse (Swarm-Secrets)
-# Ein Secret lässt sich nicht ändern: neuer Name, Eintrag in .env, danach ausrollen. Das alte bleibt liegen.
-# Der Wert geht per Pipe an docker und steht nie in Argumenten, in der Datei oder in Ausgaben.
-SECRET_KEYS=(DB_PASSWORD NEWSLETTER_ENCRYPTION_KEY)
-GEHEIM_ERR=""
-secret_ersetzen() { # KEY WERT -> neues Secret, Name zum Speichern vorgemerkt
-  local ref basis stack name
-  case "$1" in
-    DB_PASSWORD) ref=DB_PASSWORD_SECRET basis=db_password ;;
-    NEWSLETTER_ENCRYPTION_KEY) ref=ENCRYPTION_KEY_SECRET basis=encryption_key ;;
-    *)
-      GEHEIM_ERR="ersetzen lassen sich nur: ${SECRET_KEYS[*]}"
-      ! nur_start "$1" || GEHEIM_ERR="$(start_hint "$1")"
-      return 2 ;;
-  esac
-  [ "${SETTINGS_MODE:-swarm}" != compose ] || { GEHEIM_ERR="unter Compose steht das Passwort in der .env"; return 2; }
-  [ -n "$2" ] || { GEHEIM_ERR="$1: leerer Wert"; return 3; }
-  if [ "$1" = NEWSLETTER_ENCRYPTION_KEY ]; then
-    [ "$(printf '%s' "$2" | openssl base64 -d -A 2>/dev/null | wc -c | tr -d ' ')" = 32 ] ||
-      { GEHEIM_ERR="kein Base64-Schlüssel mit 32 Byte (openssl rand -base64 32)"; return 3; }
-  fi
-  stack="$(eff_value STACK)"; name="${stack:-newsletter}_${basis}_$(date +%y%m%d%H%M%S)"
-  printf '%s' "$2" | docker secret create "$name" - >/dev/null || { GEHEIM_ERR="Secret $name nicht angelegt"; return 1; }
-  queue_set "$ref" "$name"
-  echo "$1: neues Secret $name (Wert wird nicht angezeigt)"
-  [ "$1" != NEWSLETTER_ENCRYPTION_KEY ] ||
-    echo "Achtung: gespeicherte Mailserver-Passwörter sind damit unlesbar; in der Verwaltung neu eingeben."
-}
-secret_aus_datei() { # KEY=PFAD
-  local k="${1%%=*}" p="${1#*=}" wert
-  [[ $1 == ?*=* ]] || { echo "Format: --secret-file KEY=PFAD" >&2; return 64; }
-  [ -r "$p" ] || { echo "Datei $p nicht lesbar" >&2; return 3; }
-  wert="$(tr -d '\r' < "$p")"
-  secret_ersetzen "$k" "$wert" || { echo "$GEHEIM_ERR" >&2; return 3; }
-}
 secret_menu() {
   local k
   while :; do
     ui_size
     wt --title "Geheimnisse ersetzen" --cancel-button Abbrechen --menu "Der alte Wert wird nie angezeigt. Esc: zurück" "$UI_H" "$UI_W" 5 \
       DB_PASSWORD "Passwort des Datenbank-Benutzers" \
-      NEWSLETTER_ENCRYPTION_KEY "Schlüssel der Mailserver-Passwörter (macht gespeicherte unlesbar)" || return 0
+      NEWSLETTER_ENCRYPTION_KEY "Schlüssel der Mailserver-Passwörter neu erzeugen" || return 0
     k="$UI_OUT"
     if [ "$k" = NEWSLETTER_ENCRYPTION_KEY ]; then
-      ui_yesno "$k" "Gespeicherte Mailserver-Passwörter werden unlesbar. Trotzdem ersetzen?" --defaultno || continue
+      ui_yesno "$k" "Neuen Zufallsschlüssel erzeugen? Gespeicherte Passwörter bleiben lesbar, sie werden beim Ausrollen neu verschlüsselt." --defaultno || continue
+      if secret_rotieren "$k" >/dev/null; then save_flow || true; else ui_msg "$k" "$GEHEIM_ERR"; fi
+      continue
     fi
     wt --title "$k" --passwordbox "Neuer Wert (leer = abbrechen):" "$UI_H" "$UI_W" || continue
     [ -n "$UI_OUT" ] || continue
@@ -537,7 +524,7 @@ save_flow() {
     return 1
   fi
   ui_yesno Speichern "Änderungen in $ENV_FILE speichern? Vorher wird eine Sicherung angelegt." || return 1
-  write_env
+  write_env || return 1
   ui_msg Gespeichert "Sicherung: ${BACKUP_PATH:-keine nötig}"$'\n'"Datei: $ENV_FILE"$'\n\n'"Die Dienste laufen noch mit den alten Werten; wirksam nach Anwenden (update.sh --redeploy)."
 }
 apply_now() {
@@ -588,7 +575,7 @@ main_menu() {
 }
 
 # ---------------------------------------------------------------- Kommandozeile
-usage() { sed -n '4,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 cli_list() {
   local k v src
@@ -641,7 +628,7 @@ main() {
     case "$1" in
       --env|--env-file) ENV_FILE="${2:?--env braucht einen Pfad}"; shift 2 ;;
       --list|--check) actions+=("${1#--}"); shift ;;
-      --get|--set|--unset|--info|--secret-file) actions+=("${1#--}:${2:?$1 braucht einen Wert}"); shift 2 ;;
+      --get|--set|--unset|--info|--secret-file|--secret|--generate|--rotate) actions+=("${1#--}:${2:?$1 braucht einen Wert}"); shift 2 ;;
       --no-tui) NO_TUI=1; shift ;;
       --no-color) NO_COLOR=1; lib_farben; shift ;;
       -h|--help) usage; exit 0 ;;
@@ -658,7 +645,7 @@ main() {
     [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
     ui_init; main_menu; return 0
   fi
-  for act in "${actions[@]}"; do case "$act" in set:*|unset:*|secret-file:*) mutate=1 ;; esac; done
+  for act in "${actions[@]}"; do case "$act" in set:*|unset:*|secret-file:*|secret:*|rotate:*) mutate=1 ;; esac; done
   if [ "$mutate" = 1 ]; then
     [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
     check_all; before="$(print_check || true)"
@@ -672,6 +659,9 @@ main() {
       set:*) cli_set "${act#set:}" || { rc=$?; break; } ;;
       unset:*) cli_unset "${act#unset:}" || { rc=$?; break; } ;;
       secret-file:*) secret_aus_datei "${act#secret-file:}" || { rc=$?; break; } ;;
+      secret:*) secret_eingeben "${act#secret:}" || { rc=$?; break; } ;;
+      rotate:*) secret_rotieren "${act#rotate:}" || { rc=$?; break; } ;;
+      generate:*) secret_erzeugen "${act#generate:}" || { rc=$?; break; } ;;
     esac
   done
   [ "$rc" = 0 ] || return "$rc"
@@ -686,7 +676,7 @@ main() {
     echo "Nicht gespeichert. Zusammengehörige Werte in einem Aufruf setzen (mehrere --set)." >&2
     return 3
   fi
-  write_env
+  write_env || return 1
   if [ -n "$BACKUP_PATH" ]; then
     echo "Sicherung:   $BACKUP_PATH"
     echo "Gespeichert: $ENV_FILE (wirksam nach dem Ausrollen: deploy/swarm/update.sh --redeploy)"

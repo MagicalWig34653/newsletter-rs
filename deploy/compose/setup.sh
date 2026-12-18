@@ -9,7 +9,8 @@
 # Aufruf: deploy/compose/setup.sh [Optionen]
 #   --domain NAME | --public-url URL   öffentliche Adresse (Pflicht; Name allein ergibt https://NAME)
 #   --port PORT                lokaler Port für den TLS-Proxy (Standard 8080, nur 127.0.0.1)
-#   --report-to / --test-addresses / --trusted-proxies / --backup-command   wie im Swarm (deploy/swarm/setup.sh --help)
+#   --backup-command BEFEHL    Sicherung vor jedem Update (NEWSLETTER_BACKUP_COMMAND)
+# Empfänger der Versandberichte, Prüfadressen und zusätzliche Proxys pflegt man nur in der Verwaltung.
 #   --tag TAG                  Stand (sha-<kurz> oder 1.2.3; Standard: der Build hinter latest)
 #   --admin-email ADRESSE --admin-name NAME   erste Person mit Zugang anlegen
 #   --env-file DATEI           Ziel (Standard: .env im Projektordner)
@@ -35,9 +36,7 @@ while [ $# -gt 0 ]; do
   wert="${2-}"
   case "$1" in
     --public-url|--domain) WERT[NEWSLETTER_PUBLIC_URL]="$wert" ;;
-    --report-to) WERT[NEWSLETTER_REPORT_TO]="$wert" ;;
-    --test-addresses) WERT[NEWSLETTER_MCP_TEST_ADDRESSES]="$wert" ;;
-    --trusted-proxies) WERT[NEWSLETTER_TRUSTED_PROXIES]="$wert" ;;
+    --report-to|--test-addresses|--trusted-proxies) option_entfallen "$1" ;;
     --port) WERT[NEWSLETTER_PORT]="$wert" ;;
     --backup-command) WERT[NEWSLETTER_BACKUP_COMMAND]="$wert" ;;
     --tag) TAG="$wert" ;;
@@ -92,8 +91,8 @@ if [ "${#CHK_ERR[@]}" -gt 0 ]; then print_check >&2 || true; fail "die Angaben e
 # Compose kennt keine Docker-Secrets: die Geheimnisse stehen in der .env (Modus 0600), nie im Repo.
 for i in "${!NEW_LINES[@]}"; do
   case "${NEW_LINES[$i]}" in
-    MARIADB_PASSWORD=*|MARIADB_ROOT_PASSWORD=*) [ "$DRY" = 1 ] && NEW_LINES[i]="${NEW_LINES[$i]%%=*}=***" || NEW_LINES[i]="${NEW_LINES[$i]%%=*}=$(zufall)" ;;
-    NEWSLETTER_ENCRYPTION_KEY=*) [ "$DRY" = 1 ] && NEW_LINES[i]="NEWSLETTER_ENCRYPTION_KEY=***" || NEW_LINES[i]="NEWSLETTER_ENCRYPTION_KEY=$(neuer_schluessel)" ;;
+    MARIADB_PASSWORD=*|MARIADB_ROOT_PASSWORD=*|"# MARIADB_PASSWORD="|"# MARIADB_ROOT_PASSWORD=") k="${NEW_LINES[$i]#\# }" k="${k%%=*}"; [ "$DRY" = 1 ] && NEW_LINES[i]="$k=***" || NEW_LINES[i]="$k=$(zufall)" ;;
+    NEWSLETTER_ENCRYPTION_KEY=*|"# NEWSLETTER_ENCRYPTION_KEY=") [ "$DRY" = 1 ] && NEW_LINES[i]="NEWSLETTER_ENCRYPTION_KEY=***" || NEW_LINES[i]="NEWSLETTER_ENCRYPTION_KEY=$(neuer_schluessel)" ;;
   esac
 done
 
@@ -117,8 +116,9 @@ if [ "$YES" = 0 ]; then
 fi
 write_atomic "$ZIEL"
 ok "$ZIEL angelegt (Modus 0600)"
+schluessel_ablegen "$(dirname "$ZIEL")" NEWSLETTER_ENCRYPTION_KEY "$(env_wert NEWSLETTER_ENCRYPTION_KEY "$ZIEL")"
 proxy_ziel() { # der Port steht in der erzeugten .env (auch wenn er aus der Umgebung kam), sonst gilt der Standard
-  local port; port="$(sed -n 's/^NEWSLETTER_PORT=//p' "$ZIEL" | tail -1)"; port="${port//[\"\']/}"
+  local port; port="$(env_wert NEWSLETTER_PORT "$ZIEL")"
   hinweis "TLS-Proxy des Servers: auf http://127.0.0.1:${port:-${WERT[NEWSLETTER_PORT]:-8080}} leiten (deploy/proxy/nginx.conf.example)."
 }
 if [ "$NO_DEPLOY" = 1 ]; then

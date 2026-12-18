@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { anfrage, app, datum, href, prozent, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
@@ -29,11 +30,13 @@
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
 
-  onMount(async () => {
+  async function laden() {
+    fehler = null;
     const r = await anfrage<Daten>('GET', 'uebersicht');
     if (r.status === 200) d = r.daten;
     else fehler = r.fehler;
-  });
+  }
+  onMount(laden);
 
   const kachel = 'rounded-xl border bg-card p-4 sm:p-5';
   // Mit und ohne Versand gleich hoch (mindestens so hoch wie die gefüllte Karte, auch mit den breiteren Schriften der CI), damit die Zeile darunter nicht springt.
@@ -69,17 +72,17 @@
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=angemeldet')}>
       <div class="text-sm text-muted-foreground">Angemeldet</div>
       <div class="mt-1 text-3xl font-semibold tracking-tight" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></div>
-      <div class="mt-1 text-xs text-muted-foreground">bekommen den Newsletter</div>
+      <div class="mt-1 text-xs text-muted-foreground">{d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter</div>
     </a>
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unbestaetigt')}>
       <div class="text-sm text-muted-foreground">Unbestätigt</div>
       <div class="mt-1 text-3xl font-semibold tracking-tight"><span class="laden-wert">{zahl(d.unbestaetigt)}</span></div>
-      <div class="mt-1 text-xs text-muted-foreground">warten auf die Bestätigung</div>
+      <div class="mt-1 text-xs text-muted-foreground">{d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung</div>
     </a>
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=abgemeldet')}>
       <div class="text-sm text-muted-foreground">Abgemeldet</div>
       <div class="mt-1 text-3xl font-semibold tracking-tight"><span class="laden-wert">{zahl(d.abgemeldet)}</span></div>
-      <div class="mt-1 text-xs text-muted-foreground">bekommen nichts mehr</div>
+      <div class="mt-1 text-xs text-muted-foreground">{d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr</div>
     </a>
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unzustellbar')}>
       <div class="text-sm text-muted-foreground">Unzustellbar</div>
@@ -108,11 +111,11 @@
   {:else}
     <div class="{kachel} {versandHoehe}"><p class="m-0 text-sm text-muted-foreground">Noch kein Newsletter freigegeben.{#if app.darf('versand.lesen')}{' '}Geschrieben und freigegeben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.{/if}</p></div>
   {/if}
-  <p class="mt-4 text-xs text-muted-foreground">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> Mails · Bereinigt: <span class="laden-wert">{zahl(d.bereinigt)}</span></p>
+  <p class="mt-4 text-xs text-muted-foreground">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · Bereinigt: <span class="laden-wert">{zahl(d.bereinigt)}</span></p>
 {/snippet}
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !d}
   <Laden form="kacheln">{@render inhalt(BEISPIEL)}</Laden>
 {:else}
@@ -124,6 +127,9 @@
       {#each d.warnungen as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
         <Meldung art="warnung">
           {w.text}
+          {#if w.art === 'absendername' && app.darf('mailserver.verwalten')}
+            <a class="ml-1 font-medium underline underline-offset-4" href={href('/mailserver')}>Zu den Mailservern</a>
+          {/if}
           {#if w.versand && app.darf('versand.lesen')}
             <a class="ml-1 font-medium underline underline-offset-4" href={href(`/campaigns/${w.versand}`)}>Zum Versand</a>
           {/if}

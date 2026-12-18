@@ -2,8 +2,9 @@
 # Update des Compose-Betriebs auf ein neues Abbild (zweiter Weg ohne Swarm; Ablauf wie deploy/swarm/update.sh).
 #
 # Ablauf: .env laden -> Tag bestimmen -> „Was ist neu“ zeigen -> eine Bestätigung -> Sicherung (backup.sh oder
-# NEWSLETTER_BACKUP_COMMAND) -> Tag in .env (alter Tag bleibt als NEWSLETTER_IMAGE_TAG_PREVIOUS) -> Abbild ziehen,
-# App ersetzen (kurze Unterbrechung; das Programm spielt die Migrationen beim Start ein) -> warten, bis sie gesund meldet.
+# NEWSLETTER_BACKUP_COMMAND) -> Abbild ziehen, App ersetzen (kurze Unterbrechung; das Programm spielt die Migrationen
+# beim Start ein) -> Tag in .env (alter Tag bleibt als NEWSLETTER_IMAGE_TAG_PREVIOUS) -> warten, bis sie gesund meldet.
+# Scheitert das Ziehen oder Ersetzen, bleibt .env beim bisherigen Stand.
 #
 # Aufruf: deploy/compose/update.sh [Optionen]
 #   --tag TAG         sha-<kurzer Commit-SHA> oder Release 1.2.3 (Standard: der Build hinter latest)
@@ -20,8 +21,11 @@ set -euo pipefail
 BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=deploy/swarm/lib.sh
 source "$BASE/../swarm/lib.sh"
+# shellcheck source=deploy/swarm/secrets.sh
+source "$BASE/../swarm/secrets.sh"
 TAG="" DRY=0 ROLLBACK=0 REDEPLOY=0 SKIP_BACKUP=0 YES=0 ENV_FILE="" NO_PULL="${NEWSLETTER_NO_PULL:-0}"
 CHANGELOG_PFAD=/usr/share/newsletter/CHANGELOG.md
+AUFRUF=("$@")
 while [ $# -gt 0 ]; do
   case "$1" in
     --tag) TAG="${2:?Wert fehlt für --tag}"; shift 2 ;;
@@ -55,10 +59,17 @@ schluessel_sicherstellen() {
   ! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$ENV_FILE" || return 0
   step "NEWSLETTER_ENCRYPTION_KEY fehlt in $ENV_FILE (Update vom alten Stand): wird einmal erzeugt"
   if [ "$DRY" = 1 ]; then trocken "Schlüssel erzeugen und eintragen"; return 0; fi
-  set_env NEWSLETTER_ENCRYPTION_KEY "$(neuer_schluessel)"
+  local wert; wert="$(neuer_schluessel)"
+  set_env NEWSLETTER_ENCRYPTION_KEY "$wert"
+  schluessel_ablegen "$(dirname "$ENV_FILE")" NEWSLETTER_ENCRYPTION_KEY "$wert"
 }
-migrationen_an() { # nach einem Rückweg stehen sie auf „aus“; ein Update braucht sie wieder
-  ! grep -qx 'NEWSLETTER_MIGRATE_ON_START=aus' "$ENV_FILE" || { set_env NEWSLETTER_MIGRATE_ON_START an; export NEWSLETTER_MIGRATE_ON_START=an; }
+wechsel_fertig() { # die App ist bereit, hat also beim Start mit dem neuen Schlüssel neu verschlüsselt
+  [ "$DRY" != 1 ] && grep -q '^NEWSLETTER_ENCRYPTION_KEY_OLD=.' "$ENV_FILE" || return 0
+  set_env NEWSLETTER_ENCRYPTION_KEY_OLD ""
+  echo "    Schlüsselwechsel fertig."
+}
+nicht_ausgerollt() { # nach gescheitertem pull oder up: an .env hat sich nichts am Stand geändert
+  fail "Abgebrochen (Meldung von Docker oben). In $ENV_FILE steht weiter ${CUR:-kein Stand}: Ursache beheben, dann erneut ausführen."
 }
 
 if [ "$REDEPLOY" = 1 ]; then
@@ -69,37 +80,38 @@ if [ "$REDEPLOY" = 1 ]; then
   schluessel_sicherstellen
   run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d
   compose_bereit
+  wechsel_fertig
   step "fertig: $CUR mit den Werten aus $ENV_FILE"
   exit 0
 fi
 
 if [ "$ROLLBACK" = 1 ]; then
-  PREV="${TAG:-${NEWSLETTER_IMAGE_TAG_PREVIOUS:-}}"
-  [ -n "$PREV" ] || fail "kein NEWSLETTER_IMAGE_TAG_PREVIOUS in $ENV_FILE: Rückweg nur mit --rollback --tag sha-<alter SHA>"
-  fest "$PREV" || fail "Rücksprungziel $PREV wandert (latest/edge/1.2): Rückweg nur mit --tag sha-<alter SHA> oder 1.2.3"
+  rueckweg_ziel
   step "Rückweg: $IMAGE:${CUR:-?} -> $IMAGE:$PREV (das Datenbankschema wird nicht zurückgesetzt)"
   confirm "Zurück auf $PREV?"
   schluessel_sicherstellen
+  if [ "$DRY" = 1 ]; then trocken "prüfen: trennt $PREV die Kunden? Sonst nur bei genau einem Kunden"
+  elif trennung_entfaellt "$IMAGE:$PREV" "$IMAGE:$CUR"; then
+    bericht="$(C run --rm -T -e RUST_LOG=info app migrate 2>&1)" || true  # die Zahl steht vor jeder Migration da
+    kunden_sperre "$(kunden_aus_bericht <<<"$bericht")" "$PREV"
+  fi
   # Das ältere Abbild kennt neuere Migrationen nicht und würde sonst nicht starten (docs/deploy-anleitung.md).
+  export NEWSLETTER_MIGRATE_ON_START=aus NEWSLETTER_IMAGE_TAG="$PREV"
+  run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d app || nicht_ausgerollt
   set_env NEWSLETTER_MIGRATE_ON_START aus
-  export NEWSLETTER_MIGRATE_ON_START=aus
-  set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "$CUR"
-  set_env NEWSLETTER_IMAGE_TAG "$PREV"
-  export NEWSLETTER_IMAGE_TAG="$PREV"
-  run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d app
+  stand_merken "$PREV" "$CUR"
   compose_bereit
   step "fertig (Rückweg auf $PREV)"
   exit 0
 fi
 
-if [ -z "$TAG" ]; then
-  step "Tag bestimmen: sha-<kurzer Commit-SHA> hinter $IMAGE:latest"
-  if [ "$DRY" = 1 ]; then trocken "docker pull $IMAGE:latest und Label revision lesen"; TAG="sha-<kurzer SHA hinter latest>"
-  else TAG="$(neuester_tag "$IMAGE")"; fi
+AUS_KANAL="${TAG:-kanal}"
+ziel_tag
+if [ "$AUS_KANAL" = kanal ] && [ -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ] && { [ "$TAG" != "$CUR" ] || [ "$(kanal)" = rolling ]; }; then
+  rc=0; skripte_zum_kanal "$TAG" || rc=$?
+  [ "$rc" != 10 ] || NEWSLETTER_SKRIPTE_GEWECHSELT=1 exec "$BASH" "$BASE/update.sh" ${AUFRUF[@]+"${AUFRUF[@]}"}
+  [ "$rc" = 0 ] || exit "$rc"
 fi
-tag_schema "$TAG"
-[ "$DRY" = 1 ] && [ "$TAG" = "sha-<kurzer SHA hinter latest>" ] || fest "$TAG" \
-  || fail "Update braucht einen festen Tag (sha-<kurzer SHA> oder Release 1.2.3), nicht ${TAG:-leer}"
 [ "$TAG" != "$CUR" ] || { echo "läuft bereits auf $TAG, nichts zu tun"; exit 0; }
 if [ -z "$CUR" ]; then
   step "Installation: $IMAGE:$TAG"
@@ -124,16 +136,16 @@ if [ "$SKIP_BACKUP" = 0 ]; then
   if [ -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]; then run bash -c "$NEWSLETTER_BACKUP_COMMAND"
   else run "$BASE/backup.sh" --env-file "$ENV_FILE"; fi
 fi
-if fest "$CUR"; then set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "$CUR"; RUECKWEG="Rückweg auf $CUR: $0 --rollback"
-else
-  set_env NEWSLETTER_IMAGE_TAG_PREVIOUS ""
-  if [ -z "$CUR" ]; then RUECKWEG="Installation"; else RUECKWEG="Rückweg erst nach dem nächsten Update, bisher $CUR"; fi
-fi
-set_env NEWSLETTER_IMAGE_TAG "$TAG"
+vorgaenger_bei_update "$TAG"
 export NEWSLETTER_IMAGE_TAG="$TAG"
-migrationen_an
+MIGRATIONEN_AN=0 # nach einem Rückweg stehen sie auf „aus“; ein Update braucht sie wieder
+if grep -qx 'NEWSLETTER_MIGRATE_ON_START=aus' "$ENV_FILE"; then MIGRATIONEN_AN=1; export NEWSLETTER_MIGRATE_ON_START=an; fi
 if [ -z "$CUR" ]; then step "Abbild ziehen und App starten"; else step "Abbild ziehen und App ersetzen (kurze Unterbrechung)"; fi
-[ "$NO_PULL" = 1 ] || run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull app
-run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d
+[ "$NO_PULL" = 1 ] || run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull app || nicht_ausgerollt
+run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d || nicht_ausgerollt
+# Ab hier läuft der neue Container, auch wenn er nicht gesund meldet: --rollback führt auf den Vorgänger.
+[ "$MIGRATIONEN_AN" = 0 ] || set_env NEWSLETTER_MIGRATE_ON_START an
+stand_merken "$TAG" "$VORGAENGER"
 compose_bereit
+wechsel_fertig
 step "fertig: $TAG ($RUECKWEG)"

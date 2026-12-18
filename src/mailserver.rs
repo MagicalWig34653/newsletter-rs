@@ -53,6 +53,11 @@ impl Mailserver {
         !self.benutzer.is_empty() && self.passwort.is_none()
     }
 
+    /// Ob der gespeicherte Absendername die heutige Prüfung nicht bestünde.
+    pub fn absender_mit_adresse(&self) -> bool {
+        name_mit_adresse(&self.absender_name)
+    }
+
     /// Für die Oberfläche: alles außer dem Passwort; stattdessen nur, ob eines gespeichert ist und ob es sich
     /// mit dem aktuellen Schlüssel lesen lässt.
     pub fn json(&self, s: &Schluessel, in_benutzung: u64) -> serde_json::Value {
@@ -78,6 +83,11 @@ impl Mailserver {
                 (None, false) => "",
             },
             "absender_name": self.absender_name,
+            // Früher gespeicherte Namen werden nicht geändert, nur benannt.
+            "absender_hinweis": self.absender_mit_adresse().then_some(
+                "Der Absendername enthält eine E-Mail-Adresse oder die Zeichen < >. In Postfächern wirkt das wie \
+                 eine Fälschung. Bitte über „Bearbeiten“ nur den Namen eintragen, zum Beispiel „Praxis Muster“.",
+            ),
             "absender_adresse": self.absender_adresse,
             "antwort_an": self.antwort_an,
             "pro_minute": self.grenzen.per_minute,
@@ -258,6 +268,19 @@ fn ungueltig(t: &str) -> StoreError {
     StoreError::State(t.to_string())
 }
 
+/// Steht im Absendernamen eine E-Mail-Adresse oder eine spitze Klammer? Postfächer zeigen dann „Name <a@b>“ vor der
+/// eigentlichen Adresse, was wie eine Fälschung wirkt. Ein „@“ ohne Adresse dahinter („Praxis @ Muster“) ist ein Name.
+fn name_mit_adresse(name: &str) -> bool {
+    name.contains(['<', '>'])
+        || name
+            .split(|c: char| c.is_whitespace() || "()[],;:\"'„“".contains(c))
+            .any(|wort| {
+                wort.split_once('@').is_some_and(|(vorn, hinten)| {
+                    !vorn.is_empty() && hinten.trim_end_matches('.').contains('.')
+                })
+            })
+}
+
 fn adresse_ok(a: &str) -> bool {
     !a.contains(['\r', '\n']) && a.parse::<lettre::Address>().is_ok()
 }
@@ -289,6 +312,12 @@ impl Eingabe {
         {
             return Err(ungueltig(
                 "Bitte einen Absendernamen mit höchstens 200 Zeichen eingeben.",
+            ));
+        }
+        if name_mit_adresse(&e.absender_name) {
+            return Err(ungueltig(
+                "In den Absendernamen gehört nur der Name, zum Beispiel „Praxis Muster“: keine E-Mail-Adresse \
+                 und keine Zeichen < >. Die Adresse steht im Feld „E-Mail-Adresse“.",
             ));
         }
         if !adresse_ok(&e.absender_adresse) {
@@ -430,7 +459,7 @@ impl Store {
 
     /// Zahl der nicht fertig verschickten Newsletter, die diesen Mailserver nutzen (auch über „Standard“).
     pub async fn mailserver_in_benutzung(&self, m: &Mailserver) -> Result<u64, StoreError> {
-        // nl-frei: Mailserver-Ebene: Kundenrecht, zählt Versände je Mailserver
+        // nl-frei: Kundenebene (`mailserver.verwalten`): zählt Versände je Mailserver
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM campaigns WHERE mandant_id = ? AND status <> 'done' \
              AND (mailserver_id = ? OR (mailserver_id IS NULL AND ?))",
@@ -622,7 +651,7 @@ impl Store {
         &self,
         now: DateTime<Utc>,
     ) -> Result<std::collections::HashMap<u64, crate::versand::SendCounts>, StoreError> {
-        // nl-frei: Mailserver-Ebene: Kundenrecht, zählt Versände je Mailserver
+        // nl-frei: Kundenebene (`mailserver.verwalten`): Mengengrenzen je Mailserver, nur Zahlen
         let zeilen: Vec<(Option<u64>, i64, i64, i64)> = sqlx::query_as(
             "SELECT COALESCE(c.mailserver_id, s.id) AS ms, \
                CAST(COALESCE(SUM(d.status = 'sending' OR d.sent_at > ?), 0) AS SIGNED), \
@@ -694,7 +723,7 @@ pub async fn env_uebernehmen(
     if let (Some(e), 0) = (env, vorhanden) {
         let (e, _) = e.pruefen().map_err(|f| {
             StoreError::State(format!(
-                "Werte aus SMTP_* lassen sich nicht übernehmen: {f}"
+                "Werte aus SMTP_* und NEWSLETTER_SENDER_NAME lassen sich nicht übernehmen: {f}"
             ))
         })?;
         let passwort = e
@@ -724,7 +753,7 @@ pub async fn env_uebernehmen(
         .execute(&mut *tx)
         .await?;
         let id = r.last_insert_id();
-        // nl-frei: Mailserver-Ebene: Kundenrecht, zählt Versände je Mailserver
+        // nl-frei: Systemlauf: Übernahme des Mailservers aus der Umgebung beim Start
         sqlx::query(
             "UPDATE campaigns SET mailserver_id = ? WHERE mandant_id = ? AND mailserver_id IS NULL",
         )
@@ -760,6 +789,7 @@ pub fn test_mail(m: &Mailserver, an: &str) -> crate::mailer::Mail {
 }
 
 /// Eingabe für Tests: Mailserver ohne Anmeldung und Verschlüsselung, Grenzen großzügig (nie im Betrieb).
+#[cfg(any(test, feature = "testhilfen"))]
 pub fn test_eingabe(bezeichnung: &str, host: &str, port: u16, absender_adresse: &str) -> Eingabe {
     Eingabe {
         bezeichnung: bezeichnung.into(),
@@ -884,6 +914,28 @@ mod tests {
         };
         assert!(falsch(&|e| e.absender_adresse = "kein-at".into()).contains("Absenderadresse"));
         assert!(falsch(&|e| e.absender_name = "A\r\nBcc: x".into()).contains("Absendernamen"));
+        for name in [
+            "Praxis <",
+            "a@example.test",
+            "Praxis,a@example.test",
+            "mailto:a@example.test",
+            "„a@example.test.“",
+        ] {
+            assert!(
+                falsch(&|e| e.absender_name = name.into()).contains("Praxis Muster"),
+                "{name}"
+            );
+        }
+        for name in [
+            "Praxis Muster",
+            "Praxis @ Muster",
+            "Dr. med. A. Muster & Co.",
+            "Café@Home",
+        ] {
+            let mut e = test_eingabe("x", "mail.example.org", 25, "a@example.test");
+            e.absender_name = name.into();
+            assert!(e.pruefen().is_ok(), "{name}");
+        }
         assert!(falsch(&|e| e.port = 0).contains("Port"));
         assert!(falsch(&|e| e.host = "smtp example".into()).contains("Mailservers"));
         assert!(falsch(&|e| e.tls = "none".into()).contains("Verschlüsselung"));

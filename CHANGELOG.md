@@ -6,6 +6,39 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Betrieb: Release-Kanal wählbar (`NEWSLETTER_RELEASE_KANAL`): `stable` holt das neueste GitHub-Release, `rolling`
+  den letzten Stand von main. Neue Installationen stehen auf `stable`, bestehende bleiben auf `rolling`.
+- Betrieb: Schlüsselwechsel ohne Handarbeit (`settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY`), gespeicherte
+  Mailserver-Passwörter bleiben lesbar. Unter Compose auch `--rotate MARIADB_PASSWORD`.
+- Betrieb: Erzeugte Schlüssel stehen einmal in `schluessel-sichern.txt` (0600) zum Wegsichern; den Schlüssel der
+  Website-Anbindung erzeugt `setup.sh` selbst, wenn nur das Turnstile-Geheimnis angegeben ist.
+- Interessentenliste: Die eigene Website kann Personen über die PHP-Bibliothek (`vormerken`) für ein Angebot
+  vormerken. Erst der Klick in der Mail setzt den Tag, zum Newsletter meldet das niemanden an. Verwaltung und
+  Assistent können Tags pflegen, danach filtern und exportieren. Neuer Status „kein newsletter“. Neue
+  Datenbank-Migration `0028`; vor dem Update wie gewohnt sichern.
+- Zwei neue Rechte in „Gruppen und Rechte“: „Name eines Newsletters im Chat ändern“ (je Newsletter) und „Kennung (Kurzname) eines
+  Newsletters im Chat ändern“ (ganzer Kunde). Geändert wird vorerst im Chat mit dem Assistenten. Die Gruppe „Verwaltung“
+  bekommt beide, „Adresspflege“ das erste. Neue Datenbank-Migration `0027`; vor dem Update wie gewohnt sichern.
+- Verwaltung: In der Empfängerliste ist die Adresse am Handy ganz zu lesen, Suche und Status stehen bündig. Das Datum
+  heißt „Eingetragen am“ statt „Angemeldet“, weil es auch bei unbestätigten Adressen steht.
+- Betrieb: `update.sh` sichert vor jedem Update selbst (`scripts/backup-db.sh`, auch für die externe MariaDB im Swarm);
+  zurückspielen mit `scripts/restore-db.sh`. `NEWSLETTER_BACKUP_COMMAND` ersetzt die eingebaute Sicherung wie bisher.
+  Compose-Sicherungen sind jetzt Ordner mit Prüfsummen; alte `.sql.gz` lassen sich weiter zurückspielen.
+- Betrieb: `settings.sh --secret KEY` (Wert verdeckt bzw. über stdin) und `--generate NEWSLETTER_ENCRYPTION_KEY`;
+  `update.sh --force` rollt denselben Stand erneut aus.
+- Einrichtung: `setup.sh --non-interactive`, `--answers-file`, `--reconfigure` und `--swarm-init`.
+- Verwaltung: Je Kunde lassen sich unter „Einstellungen“ ein Link zur Datenschutzerklärung und einer zum Impressum
+  eintragen (`https://…`). Sie stehen dann unten auf der Anmeldeseite und den Seiten zum Bestätigen und Abmelden;
+  ohne Eintrag erscheint dort nichts. Neue Datenbank-Migration `0026`; vor dem Update wie gewohnt sichern.
+- Betrieb: `update.sh --rollback` auf ein Abbild von vor der Kundentrennung bricht ab, sobald es mehr als einen Kunden
+  gibt. Wer nach einem Rückweg im alten Abbild angelegt wurde, gehört nach dem erneuten Update zum ersten Kunden
+  ([Rückweg bei mehreren Kunden](docs/deploy-anleitung.md#rückweg-bei-mehreren-kunden)).
+- Einrichtung: `setup.sh` setzt Empfänger der Versandberichte, Prüfadressen und zusätzliche Proxys nicht mehr
+  (`--report-to`, `--test-addresses`, `--trusted-proxies` werden mit Hinweis ignoriert). Gepflegt werden sie nur in der
+  Verwaltung („Einstellungen“ und „Server“). Vorhandene Einträge in `.env` bleiben und gelten wie bisher.
+- Betrieb: `update.sh` und `settings.sh` laufen im Swarm nie gleichzeitig (Sperre `<STACK>_deployment-lock`); ein zweiter
+  Lauf bricht ab und nennt, wer die Sperre hält. Ist Docker nicht erreichbar, ändern beide nichts
+  ([Betrieb](docs/BETRIEB.md#deploy-sperre-swarm)).
 - Anmelden geht auch mit E-Mail-Adresse und Passwort; der Passkey bleibt gleichwertig. Auf einem neuen Gerät kommt
   dabei ein Code per E-Mail, das Gerät lässt sich 90 Tage merken. Freiwillig: zweite Stufe mit Authenticator-App und
   Wiederherstellungscodes (Pflicht für ein Passwort mit Rechten über alle Kunden). „Passwort vergessen“ per Link,
@@ -62,6 +95,21 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   (bei mehreren Newslettern) und sagt, was Mitglieder sehen. Rechte und Auswahl werden zusammen gespeichert.
 - Der Assistent (MCP) nimmt bei allen Werkzeugen den Parameter `newsletter` (Kennung, Name oder Nummer) und lehnt fremde
   Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
+
+### Behoben
+- Sicherheit: mehrere kleine Härtungen. Bitte zeitnah aktualisieren.
+- Versand: Antwortet der Postausgang unverständlich, wird die Mail nicht erneut verschickt, damit niemand sie
+  doppelt bekommt.
+- Ein Absendername mit E-Mail-Adresse oder `<` `>` lässt sich nicht mehr speichern. Das gilt auch beim ersten Start aus
+  `NEWSLETTER_SENDER_NAME`: Er bricht dann mit einer Erklärung ab, dort gehört nur der Name hin. Vorhandene Einträge
+  bleiben unverändert; „Mailserver“ und Übersicht weisen darauf hin.
+- Oben in der Seitenleiste steht der Name des Kunden statt des Absendernamens.
+- Seite „Mailserver“: Eine lange Absenderzeile macht sie am Handy nicht mehr breiter als den Bildschirm, und eine
+  Ablehnung beim Speichern ist im Dialog ohne Scrollen zu sehen.
+- Betrieb: Bricht ein Update oder Rückweg ab, bleibt in `.env` der bisherige Stand stehen. Derselbe Befehl holt es nach;
+  vorher meldete er „schon aktuell“. `admin.sh` ohne `.env` sagt jetzt, was fehlt.
+- Verwaltung: Bei genau einem Fall steht auf der Übersicht und nach der Freigabe die Einzahl („1 Empfänger ist …“,
+  „1 Mail“).
 
 ### Wichtig beim Update
 - Mailserver im eigenen Netz (z. B. ein Relay im selben Docker-Netz, auch ein beim ersten Start aus `SMTP_*`

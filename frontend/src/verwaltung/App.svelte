@@ -9,9 +9,12 @@
   import MailBestaetigung from './MailBestaetigung.svelte';
   import Shell from './Shell.svelte';
   import Laden from './Laden.svelte';
+  import Ladefehler from './Ladefehler.svelte';
+  import AuthRahmen from './AuthRahmen.svelte';
   import Uebersicht from './seiten/Uebersicht.svelte';
   import Empfaenger from './seiten/Empfaenger.svelte';
   import EmpfaengerEinzeln from './seiten/EmpfaengerEinzeln.svelte';
+  import Tags from './seiten/Tags.svelte';
   import Entwuerfe from './seiten/Entwuerfe.svelte';
   import Entwurf from './seiten/Entwurf.svelte';
   import Versaende from './seiten/Versaende.svelte';
@@ -43,6 +46,19 @@
   <Adresse />
 {:else if !app.geladen}
   <main class="mx-auto min-h-screen w-full max-w-3xl p-4 sm:p-8"><Laden /></main>
+{:else if !app.sitzung && app.ausfall}
+  <AuthRahmen>
+    <h1>Gerade nicht erreichbar</h1>
+    <div class="meldung">
+      <Ladefehler
+        text={app.ausfall}
+        erneut={() => {
+          app.geladen = false;
+          void sitzungLaden();
+        }}
+      />
+    </div>
+  </AuthRahmen>
 {:else if !app.sitzung}
   <Anmelden />
 {:else}
@@ -61,6 +77,8 @@
         <Uebersicht />
       {:else if bereich.id === 'empfaenger'}
         {#if teile[1]}<EmpfaengerEinzeln id={teile[1]} />{:else}<Empfaenger />{/if}
+      {:else if bereich.id === 'tags'}
+        <Tags />
       {:else if bereich.id === 'entwuerfe'}
         {#if teile[1]}<Entwurf id={teile[1]} />{:else}<Entwuerfe />{/if}
       {:else if bereich.id === 'versaende'}

@@ -256,6 +256,11 @@ pruefe_rueckweg() {
   warte "Versand mit dem alten Abbild" "SELECT status FROM campaigns WHERE id=$D" "done"
   [[ "$(mails alt-1@example.test "Rundbrief nach Rueckweg")" == 1 ]] || fehler "Mail vom alten Abbild fehlt"
   F=$(entwurf_verwaltung "Entwurf aus dem Rueckweg")
+  # Eine Person, die das alte Abbild anlegt: es kennt keine Kunden-Mitgliedschaft.
+  verwaltung benutzer '{"email":"rueck-person@example.test","name":"Neu im Rückweg","gruppen":["Adresspflege"]}' >/dev/null ||
+    fehler "Einladen mit dem alten Abbild"
+  [[ "$(sql "SELECT COUNT(*) FROM users u JOIN mandant_mitglieder k ON k.user_id=u.id WHERE u.email='rueck-person@example.test'")" == 0 ]] ||
+    fehler "altes Abbild legt schon Mitgliedschaften an: Probe prüft nichts"
   log "Rückweg läuft: $(stand)"
 }
 
@@ -266,10 +271,30 @@ pruefe_erneut() {
   [[ "$(sql "SELECT COUNT(*) FROM abos a JOIN contacts c ON c.id=a.contact_id WHERE c.email='rueck-1@example.test'")" == 1 ]] ||
     fehler "Person aus dem Rückweg fehlt in abos"
   [[ "$(sql "SELECT COUNT(*) FROM mailserver")" == 1 ]] || fehler "Mailserver doppelt übernommen"
+  [[ "$(sql "SELECT GROUP_CONCAT(k.mandant_id) FROM users u JOIN mandant_mitglieder k ON k.user_id=u.id WHERE u.email='rueck-person@example.test'")" == 1 ]] ||
+    fehler "Person aus dem Rückweg hat keine Kunden-Mitgliedschaft"
+  [[ "$(sql "SELECT COUNT(*) FROM users u WHERE NOT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id=u.id)")" == 0 ]] ||
+    fehler "Benutzer ohne Kunden-Mitgliedschaft"
   freigeben "$F" "Entwurf aus dem Rueckweg"
   warte "Versand nach erneutem Update" "SELECT status FROM campaigns WHERE id=$F" "done"
   [[ "$(mails alt-1@example.test "Entwurf aus dem Rueckweg")" == 1 ]] || fehler "Mail nach erneutem Update fehlt"
   log "Erneut aktualisiert: $(stand)"
+}
+
+# Ab dem zweiten Kunden verweigert update.sh den Rückweg auf ein Abbild ohne Kundentrennung und ändert nichts.
+pruefe_sperre() { # compose|swarm
+  log "Zweiter Kunde: update.sh --rollback auf $TAG_ALT muss abbrechen"
+  sql "INSERT INTO mandanten (name, kennung, created_at) VALUES ('Zweite Praxis', 'zweite', UTC_TIMESTAMP(3))"
+  local vorher
+  vorher=$(docker inspect -f '{{.Config.Image}}' "$APP_C")
+  if "$P/deploy/$1/update.sh" --rollback --tag "$TAG_ALT" --yes >"$TMP/sperre.out" 2>&1; then fehler "Rückweg trotz zwei Kunden"; fi
+  sed 's/^/    /' "$TMP/sperre.out"
+  grep -q "2 Kunden" "$TMP/sperre.out" && grep -q "trennt keine Kunden" "$TMP/sperre.out" || fehler "Abbruch ohne Begründung"
+  grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_NEU" "$P/.env" || fehler ".env trotz Abbruch geändert"
+  bereit "nach der Sperre"
+  [[ "$(docker inspect -f '{{.Config.Image}}' "$APP_C")" == "$vorher" ]] || fehler "App trotz Abbruch ersetzt"
+  # das Zählen (migrate) legt dem neuen Kunden seinen Newsletter an
+  sql "DELETE n FROM newsletters n JOIN mandanten m ON m.id=n.mandant_id WHERE m.kennung='zweite'; DELETE FROM mandanten WHERE kennung='zweite'"
 }
 
 compose_probe() {
@@ -310,10 +335,8 @@ compose_probe() {
   bereit "neuer Stand"
   pruefe_neu
 
-  log "Rückweg: nur .env (alter Tag, NEWSLETTER_MIGRATE_ON_START=aus), Checkout bleibt"
-  env_setzen NEWSLETTER_IMAGE_TAG $TAG_ALT
-  env_setzen NEWSLETTER_MIGRATE_ON_START aus
-  dc up -d >/dev/null 2>&1 || fehler "Rückweg scheitert"
+  log "Rückweg mit einem Kunden: update.sh --rollback --tag $TAG_ALT"
+  "$P/deploy/compose/update.sh" --rollback --tag "$TAG_ALT" --yes || fehler "Rückweg scheitert"
   bereit "Rückweg"
   [[ "$(docker inspect -f '{{.Config.Image}}' "$APP_C")" == "$REPO:$TAG_ALT" ]] || fehler "App nicht auf $TAG_ALT"
   pruefe_rueckweg
@@ -324,6 +347,7 @@ compose_probe() {
   dc up -d >/dev/null 2>&1 || fehler "erneutes Update scheitert"
   bereit "erneutes Update"
   pruefe_erneut
+  pruefe_sperre compose
 }
 
 swarm_probe() {
@@ -399,6 +423,7 @@ swarm_probe() {
   "$P/deploy/swarm/update.sh" --tag "$TAG_NEU" --yes >/dev/null 2>&1 || fehler "erneutes Update scheitert"
   bereit "erneutes Update"
   pruefe_erneut
+  pruefe_sperre swarm
 
   log "Aufräumen nach bestandener Test-Mail wie in der Anleitung: altes Secret smtp_pass entfernen"
   docker service update --secret-rm newsletter_smtp_pass --env-rm SMTP_PASS_FILE newsletter_app >/dev/null || fehler "secret-rm"

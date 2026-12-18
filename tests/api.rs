@@ -1,5 +1,12 @@
 //! Tests der HTTP-Schnittstelle gegen eine echte MariaDB (TEST_DATABASE_URL), Mails im Speicher.
 
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+use aufbau::{MemMailer, datenbank, options};
+#[path = "gemeinsam/turnstile.rs"]
+mod turnstile;
+use turnstile::turnstile_attrappe;
+
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -8,7 +15,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::config::Texts;
 use newsletter::installation::Installation;
-use newsletter::mailer::{Mail, Mailer, SendError};
+use newsletter::mailer::Mail;
 use newsletter::proxy::TrustedProxies;
 use newsletter::store::{self, Store};
 use newsletter::web::{Options, router};
@@ -18,31 +25,6 @@ use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
 const PUBLIC: &str = "http://news.example.test";
-
-#[derive(Default)]
-struct MemMailer {
-    sent: Mutex<Vec<Mail>>,
-    fail: Mutex<bool>,
-    /// Antwortzeit des Mailservers in Millisekunden.
-    delay_ms: Mutex<u64>,
-}
-
-#[async_trait::async_trait]
-impl Mailer for MemMailer {
-    async fn send(
-        &self,
-        _ms: &newsletter::mailserver::Mailserver,
-        mail: Mail,
-    ) -> Result<(), SendError> {
-        let delay = *self.delay_ms.lock().unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
-        if *self.fail.lock().unwrap() {
-            return Err(SendError::Temporary("SMTP weg".into()));
-        }
-        self.sent.lock().unwrap().push(mail);
-        Ok(())
-    }
-}
 
 struct Env {
     app: Router,
@@ -83,20 +65,7 @@ async fn env_opts(
     mails_per_hour: u32,
     website: Option<newsletter::website::Zugang>,
 ) -> Env {
-    let st = store::testdb::fresh().await;
-    st.mailserver_anlegen(
-        newsletter::mailserver::MANDANT,
-        &newsletter::mailserver::test_eingabe(
-            "Praxis",
-            "127.0.0.1",
-            1025,
-            "newsletter@example.test",
-        ),
-        &newsletter::schluessel::test_schluessel(),
-        Utc::now(),
-    )
-    .await
-    .unwrap();
+    let st = datenbank("newsletter@example.test").await;
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
         Utc.with_ymd_and_hms(2026, 12, 3, 10, 0, 0).unwrap(),
@@ -134,29 +103,11 @@ async fn env_opts(
     .await
     .unwrap();
     let app = router(Options {
-        store: st.clone(),
-        mailer: mail.clone(),
-        public_url: PUBLIC.into(),
-        schluessel: newsletter::schluessel::test_schluessel(),
-        installation: installation.clone(),
         signup_limit,
         mail_limit_per_hour: mails_per_hour,
         clock: Arc::new(move || *n.lock().unwrap()),
-        mcp: newsletter::mcp::Server::fuer_test(
-            st.clone(),
-            mail.clone(),
-            newsletter::versand::Settings {
-                max_attempts: 3,
-                public_url: PUBLIC.into(),
-            },
-            installation,
-        ),
-        passkey: None,
         turnstile_url,
-        versand: newsletter::versand::Settings {
-            max_attempts: 3,
-            public_url: PUBLIC.into(),
-        },
+        ..options(&st, mail.clone(), PUBLIC, installation)
     });
     Env { app, st, mail, now }
 }
@@ -354,6 +305,10 @@ async fn einstellungen_und_farben() {
             "einleitung": "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.",
             "knopf": "Anmelden",
             "thema": "",
+            "datenschutz_url": null,
+            "impressum_url": null,
+            // Die Frist der Seiten kommt aus demselben Wert wie die der Links und Mails.
+            "frist_tage": newsletter::store::confirm_ttl().num_days(),
         })
     );
     let r = e.get("/thema.css").await;
@@ -1370,38 +1325,6 @@ async fn f5_normalform_und_versand_an_gespeicherte_adresse() {
 // ---- Anmeldung über den Server der Website (PHP-Bibliothek, Schlüssel + Turnstile) ----
 
 const WEBSITE_KEY: &str = "beispiel-schluessel-0123456789abcdef";
-
-/// Nachgebildeter Turnstile-Dienst: Antwort `gut` gilt, `kaputt` ergibt 500. Merkt sich `remoteip`.
-async fn turnstile_attrappe() -> (String, Arc<Mutex<Vec<String>>>) {
-    use axum::extract::Form;
-    use std::collections::HashMap;
-    let gesehen = Arc::new(Mutex::new(Vec::<String>::new()));
-    let g = gesehen.clone();
-    let app = axum::Router::new().route(
-        "/siteverify",
-        axum::routing::post(move |Form(f): Form<HashMap<String, String>>| {
-            let g = g.clone();
-            async move {
-                g.lock()
-                    .unwrap()
-                    .push(f.get("remoteip").cloned().unwrap_or_default());
-                let antwort = f.get("response").map(String::as_str).unwrap_or("");
-                if antwort == "kaputt" {
-                    return (StatusCode::INTERNAL_SERVER_ERROR, "weg").into_response();
-                }
-                let ok = antwort == "gut"
-                    && f.get("secret").map(String::as_str) == Some("turnstile-geheim");
-                axum::Json(json!({"success": ok, "error-codes": if ok { json!([]) } else { json!(["invalid-input-response"]) }}))
-                    .into_response()
-            }
-        }),
-    );
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/siteverify", l.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
-    (url, gesehen)
-}
-use axum::response::IntoResponse;
 
 async fn env_website(signup_limit: u32) -> (Env, Arc<Mutex<Vec<String>>>) {
     let (url, gesehen) = turnstile_attrappe().await;

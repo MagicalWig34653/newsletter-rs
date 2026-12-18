@@ -4,6 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, href, zahl, zeit } from '../api.svelte';
   import Laden from '../Laden.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
   import Spalten from '../Spalten.svelte';
   import Vorschau from '../Vorschau.svelte';
@@ -17,6 +18,7 @@
 
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
+  let nichtDa = $state(false);
   let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let laeuft = $state(false);
 
@@ -26,8 +28,17 @@
       // Ein Entwurf gehört zu den Entwürfen.
       if (r.daten.versand.status === 'draft') return geheZu(`/drafts/${id}`, true);
       d = r.daten;
+      fehler = null;
       app.detail = d.versand.betreff;
-    } else fehler = r.status === 404 ? 'Diesen Versand gibt es nicht.' : r.fehler;
+    } else {
+      nichtDa = r.status === 404;
+      fehler = nichtDa ? 'Diesen Versand gibt es nicht.' : r.fehler;
+    }
+  }
+
+  function erneut() {
+    fehler = null;
+    void laden();
   }
 
   onMount(() => {
@@ -60,13 +71,15 @@
 
 <a class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/campaigns')}><ArrowLeft size={16} aria-hidden="true" />Alle Versände</a>
 
-{#if fehler}
-  <Meldung>{fehler}</Meldung>
+{#if fehler && !d}
+  <Ladefehler text={fehler} {erneut} endgueltig={nichtDa} />
 {:else if !d}
   <h1 class="mb-6">Versand</h1>
   <Laden form="formular" />
 {:else}
   {@const b = d}
+  <!-- Ein Ausfall beim Nachladen: der letzte Stand bleibt stehen; klappt das Nachladen wieder, verschwindet der Hinweis. -->
+  {#if fehler}<div class="mb-4"><Ladefehler text="{fehler} Angezeigt wird der letzte Stand." {erneut} /></div>{/if}
   <div class="mb-6">
     <h1 class="break-words">{d.versand.betreff}</h1>
     <p class="m-0 text-muted-foreground">{d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>

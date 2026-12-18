@@ -53,9 +53,7 @@ jobs:
           npm run check
           npm run build
       - name: Betriebsskripte (setup.sh, settings.sh, update.sh --redeploy)
-        run: |
-          shellcheck -x deploy/swarm/*.sh deploy/compose/*.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh
-          scripts/test-deploy-skripte.sh
+        run: make deploy-skripte
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --features e2e -- -D warnings
       - run: cargo test
@@ -89,8 +87,8 @@ jobs:
       PLAYWRIGHT_VERSION: 1.65.1
     steps:
       - uses: actions/checkout@v7
-      - name: Weitere Datenbanken für die Browser-Tests (eigene Texte, Entwürfe, Anmeldung mit Passwort)
-        run: docker run --rm --network host mariadb:11 mariadb -h127.0.0.1 -uroot -ptestpw -e "CREATE DATABASE IF NOT EXISTS browser_texte; CREATE DATABASE IF NOT EXISTS browser_entwuerfe; CREATE DATABASE IF NOT EXISTS browser_anmeldung"
+      - name: Weitere Datenbanken für die Browser-Tests (eigene Texte, Entwürfe, Anmeldung mit Passwort, Tags)
+        run: docker run --rm --network host mariadb:11 mariadb -h127.0.0.1 -uroot -ptestpw -e "CREATE DATABASE IF NOT EXISTS browser_texte; CREATE DATABASE IF NOT EXISTS browser_entwuerfe; CREATE DATABASE IF NOT EXISTS browser_anmeldung; CREATE DATABASE IF NOT EXISTS browser_tags"
       - uses: actions/setup-node@v7
         with:
           node-version: 24

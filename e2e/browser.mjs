@@ -62,11 +62,15 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   assert.equal(await p.getByTestId('marke').innerText(), 'Beispielpraxis');
   assert.equal(await p.getByTestId('einleitung').innerText(), t.einleitung);
   assert.equal(await p.locator('form b').count(), 0, 'HTML aus der Konfiguration');
+  // Ohne Eintrag unter „Einstellungen“ keine (leeren) Links zu Datenschutz und Impressum.
+  assert.equal(await p.locator('main a').count(), 0, 'Link ohne Eintrag');
   assert.equal((await p.locator('button[type=submit]').innerText()).trim(), t.knopf);
   await p.fill('#email', email);
   await p.click('#einwilligung');
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
+  // Die Frist kommt vom Server (`frist_tage`), wie die in der Mail.
+  await p.getByText('Der Link ist 7 Tage gültig.').waitFor();
 
   const l = link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen');
   await p.goto(l);

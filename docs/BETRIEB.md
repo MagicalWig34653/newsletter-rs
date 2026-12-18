@@ -7,8 +7,8 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 
 - Docker Swarm, kein vorhandenes Netz nötig (wie Todolino). Die App ist auf dem Host-Port `NEWSLETTER_SWARM_PORT`
   (Standard 38090, Routing Mesh) veröffentlicht; der TLS-Proxy des Servers (TLS 1.3, X25519MLKEM768) leitet auf
-  `http://127.0.0.1:38090` und setzt `X-Forwarded-For`. `NEWSLETTER_TRUSTED_PROXIES` = Netz `ingress`
-  (`docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}'`). Den Port von außen sperren
+  `http://127.0.0.1:38090` und setzt `X-Forwarded-For`. Das Netz `ingress` gilt als privates Netz automatisch als
+  Proxy (ein öffentliches Netz: Verwaltung „Server“ › „Zusätzliche Proxys“). Den Port von außen sperren
   (Kette `DOCKER-USER`, Docker umgeht `ufw`), sonst ließe sich die Leser-IP per direktem Aufruf vortäuschen.
 - MariaDB (extern, möglichst mit TLS), Datenbank und Benutzer angelegt.
 - Postausgang mit SPF und DKIM für die Absenderdomain. Eingetragen wird er nach der Erstinstallation in der
@@ -16,10 +16,12 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 
 ## Erstinstallation und Einstellungen
 
-- Erstinstallation: `deploy/swarm/setup.sh` (fragt nur Infrastruktur ab: Adresse, Datenbank, Prüfadressen, Port;
+- Erstinstallation: `deploy/swarm/setup.sh` (fragt nur Infrastruktur ab: Adresse, Datenbank, Port;
   legt `.env` mit Modus 0600 und die Secrets an, erzeugt den Schlüssel der Mailserver-Passwörter, rollt mit
   `update.sh` aus). Erst `--dry-run`; vorhandene `.env` oder Secrets bleiben unangetastet. Danach in der Verwaltung
-  den ersten Mailserver anlegen und „Test-Mail an mich“ schicken.
+  den ersten Mailserver anlegen und „Test-Mail an mich“ schicken. Unter „Einstellungen“ die Empfänger des
+  Versandberichts und die Prüfadressen für Test-Mails eintragen (die stehen nicht in `.env`; alte Einträge dort werden
+  beim ersten Start übernommen).
 - Bestehende Installation (vor den Mailservern): keine Handarbeit. Das erste Update legt den fehlenden Schlüssel als
   Secret an und bindet `<STACK>_smtp_pass` weiter ein; der erste Start übernimmt `SMTP_*` samt Passwort, Absender und
   Grenzen aus `.env` einmalig als Standard-Mailserver. Danach „Test-Mail an mich“. Secret und `SMTP_*` erst nach dem
@@ -35,9 +37,23 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 | Secret | Inhalt |
 |---|---|
 | `<STACK>_db_password` | Passwort des Datenbank-Benutzers. Host, Port, Name und Benutzer stehen in `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`); die Verbindung ist ohne TLS |
-| `<STACK>_encryption_key` | Schlüssel der Mailserver-Passwörter in der Datenbank (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen oder ersetzen: ohne ihn müssen alle Mailserver-Passwörter neu eingegeben werden. Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
+| `<STACK>_encryption_key` | Schlüssel der Mailserver-Passwörter in der Datenbank (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen, ersetzen nur mit `settings.sh --rotate`: ohne ihn müssen alle Mailserver-Passwörter neu eingegeben werden. Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
 | `<STACK>_website_key` | Schlüssel der Website-Anbindung (PHP-Bibliothek `sdk/php`, mindestens 32 Zeichen); eine leere Zeile = aus |
 | `<STACK>_turnstile_secret` | Geheimer Turnstile-Schlüssel des Formulars der Website; eine leere Zeile = aus |
+
+### Wer erzeugt was
+
+| Geheimnis | Woher | Ändern |
+|---|---|---|
+| DB-Passwort (Swarm) | vergibt der Datenbankserver, Eingabe verdeckt in `setup.sh` | dort ändern, dann `settings.sh --secret DB_PASSWORD` |
+| DB-Passwörter (Compose) | `setup.sh` erzeugt sie | `deploy/compose/settings.sh --rotate MARIADB_PASSWORD` |
+| Schlüssel der Mailserver-Passwörter | `setup.sh` erzeugt ihn | `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` |
+| Website-Schlüssel | `setup.sh` erzeugt ihn (oder `--website-key-file`) | in der Verwaltung |
+| Turnstile-Geheimnis | kommt von Cloudflare | in der Verwaltung |
+| SMTP-Passwort | kommt vom Mailanbieter | in der Verwaltung unter „Mailserver“ |
+
+Selbst erzeugte Schlüssel stehen einmal in `schluessel-sichern.txt` neben der `.env` (0600): in die Sicherung bzw. den
+Passwortspeicher übernehmen, dann die Datei löschen. Nach jedem Ändern: `update.sh --redeploy`.
 
 Ändern (Datenbank, Passwörter, Schlüssel): `deploy/swarm/settings.sh` (Menü: „Datenbank“, „Passwörter“) oder
 
@@ -59,6 +75,13 @@ Danach nicht mehr gebraucht: `DATABASE_URL_SECRET` leeren, `update.sh --redeploy
 
 ## Abbild und Updates
 
+**Release-Kanal** (`NEWSLETTER_RELEASE_KANAL` in `.env`, ändern mit `settings.sh --set`): `stable` nimmt das neueste
+GitHub-Release (Abbild `1.2.3`) und holt die dazu passenden Skripte (Tag `deploy-1.2.3`), `rolling` den letzten Stand
+von main (`sha-<kurz>`). Ohne die Zeile gilt `rolling`. Ein Wechsel auf `stable` geht nie auf einen älteren Stand
+zurück: ist das neueste Release älter als das laufende Abbild, bleibt alles, bis das nächste erscheint.
+`update.sh --tag` geht in beiden Kanälen. Vor `git pull`: `git checkout deploy` (unter `stable` steht der Ordner auf
+dem Release-Tag).
+
 - Abbild `ghcr.io/magicalwig34653/newsletter-rs`, Tags `sha-<kurz>` und `latest` (jeder Push auf `main`), Releases
   `1.2.3` und `1.2`. In `.env` steht immer ein fester Tag (`sha-<kurz>` oder `1.2.3`), gesetzt von `update.sh`.
 - Jedes Update: `deploy/swarm/update.sh --dry-run`, dann ohne. Rückweg: `deploy/swarm/update.sh --rollback`.
@@ -70,10 +93,28 @@ Danach nicht mehr gebraucht: `DATABASE_URL_SECRET` leeren, `update.sh --redeploy
   zurück) beginnen diese Zähler neu**; die Grenze für die ganze Installation setzt das Ratelimit am Proxy
   (`deploy/proxy/nginx.conf.example`). Versand und Migration sind per Datenbank-Sperre geschützt.
 
+## Deploy-Sperre (Swarm)
+
+`update.sh` (auch `--rollback`) und das Speichern in `settings.sh` nehmen die Swarm-Config `<STACK>_deployment-lock`.
+Ein zweiter Lauf bricht ab, nennt Skript, Benutzer, Rechner, PID und Zeit des ersten und ändert nichts. Ist Docker
+nicht erreichbar (Dienst aus, kein Zugriff auf den Socket), wird ebenfalls nichts geändert. `--dry-run`, Compose und
+Rechner ohne Swarm-Manager brauchen keine Sperre.
+
+Nach einem harten Abbruch (`kill -9`, Rechner aus) bleibt die Sperre liegen. Erst prüfen, dass wirklich kein Lauf mehr
+arbeitet (`docker config inspect <STACK>_deployment-lock` zeigt den Halter), dann entfernen:
+
+```sh
+docker config rm <STACK>_deployment-lock
+```
+
 ## Backup und Wiederherstellung
 
-- `NEWSLETTER_BACKUP_COMMAND` in `.env` erzeugt vor jedem Update einen Dump (z. B. `mariadb-dump` gegen die externe
-  MariaDB in eine verschlüsselte Datei außerhalb des Servers). Dazu täglich per cron; enthält Personendaten.
+- Vor jedem Update sichert `update.sh` selbst: `scripts/backup-db.sh` (Swarm, externe MariaDB) bzw.
+  `deploy/compose/backup.sh`, nach `backups/`. `NEWSLETTER_BACKUP_COMMAND` in `.env` ersetzt das im Swarm und in Compose
+  durch einen eigenen Befehl. Dazu täglich per cron; enthält Personendaten, also auch verschlüsselt außerhalb des Servers
+  aufbewahren.
+- Zurückspielen: `scripts/restore-db.sh <Ordner>` (Compose: `deploy/compose/restore.sh <Ordner>`), Einzelheiten in der
+  Deploy-Anleitung, Abschnitt „Sicherung“.
 - Wiederherstellung einmal je Quartal in eine leere Datenbank proben und das Datum hier eintragen: noch keine Probe.
 
 ## Endpunkte

@@ -34,6 +34,7 @@ fn opt(ausfuehren: bool) -> Optionen {
         ohne_bestaetigung_ueberspringen: false,
         ausfuehren,
         umfang: newsletter::rechte::Umfang::Alle,
+        ziel: None,
     }
 }
 

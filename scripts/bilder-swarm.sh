@@ -62,7 +62,7 @@ D="export DOCKER_HOST=tcp://$DOCKER_PORT"
 
 echo "== Swarm: setup.sh (drei Themen) bis zum laufenden Stack"
 fenster 24 "$D"
-taste "deploy/swarm/setup.sh --tag sha-aaaaaaa --test-addresses chef@example.test" Enter
+taste "deploy/swarm/setup.sh --tag sha-aaaaaaa" Enter
 warte "Drei kurze Fragen"; schuss swarm-01-willkommen "deploy/swarm/setup.sh"; taste Enter
 warte "1 von 3"; schuss swarm-02-adresse "deploy/swarm/setup.sh"; tippe "$PUB"; taste Enter
 warte "2 von 3) · Server"; schuss swarm-03-datenbank-host "deploy/swarm/setup.sh"; tippe "$KNOTEN"; taste Enter

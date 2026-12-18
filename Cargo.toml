@@ -9,6 +9,9 @@ publish = false
 [features]
 # Echte End-to-End-Tests (Programm als Prozess, MariaDB, Mailpit): cargo test --features e2e --test e2e
 e2e = []
+# Testhilfen (Test-Datenbank, Software-Passkey, fester Schlüssel). Nur die Tests schalten sie ein (dev-dependencies);
+# das ausgelieferte Programm wird ohne sie gebaut.
+testhilfen = []
 
 [dependencies]
 aes-gcm = "0.10"
@@ -41,6 +44,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
 
 [dev-dependencies]
+newsletter = { path = ".", features = ["testhilfen"] }
 async-trait = "0.1"
 http-body-util = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

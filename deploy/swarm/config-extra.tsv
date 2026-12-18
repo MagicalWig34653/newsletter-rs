@@ -1,0 +1,32 @@
+# Deploy-Variablen (Ausrollen, Datenbank, Secret-Namen, Compose) zusätzlich zu config-registry.tsv, gleiche Spalten:
+#key	group	type	default	unit	min	max	choices	apply	secret	summary
+STACK	Abbild und Stack	text:stackname	newsletter			31		skript	0	Name des Swarm-Stacks; die Secrets heißen <STACK>_db_password, <STACK>_encryption_key, <STACK>_website_key und <STACK>_turnstile_secret.
+NEWSLETTER_IMAGE_TAG	Abbild und Stack	readonly				128		update	0	Laufender Stand (sha-<kurz> oder 1.2.3); setzt update.sh.
+NEWSLETTER_IMAGE_TAG_PREVIOUS	Abbild und Stack	readonly				128		update	0	Vorheriger Stand für den Rückweg; setzt update.sh.
+NEWSLETTER_MIGRATE_ON_START	Abbild und Stack	readonly				128		update	0	Nur Compose: „aus“ nach einem Rückweg (das ältere Abbild migriert nicht); setzt update.sh.
+NEWSLETTER_SWARM_PORT	Abbild und Stack	int	38090		1	65535		rollout	0	Host-Port, auf den der TLS-Proxy des Servers leitet (127.0.0.1:<Port>).
+NEWSLETTER_REPLICAS	Abbild und Stack	int	1		1	10		rollout	0	Zahl der Replikas des allgemeinen Dienstes (app) im Swarm; mit bevorzugtem Node läuft er auf den übrigen Nodes als Ersatz.
+NEWSLETTER_BEVORZUGTER_NODE	Abbild und Stack	text:host?				253		rollout	0	Swarm-Node (aus der Liste der vorhandenen Nodes), auf dem ein eigener Dienst mit eigenem Port läuft; der allgemeine Dienst bleibt auf den übrigen Nodes als Ersatz. Leer = alles wie bisher.
+NEWSLETTER_BEVORZUGT_REPLICAS	Abbild und Stack	int	1		1	10		rollout	0	Zahl der Replikas des bevorzugten Dienstes (app-bevorzugt) auf dem bevorzugten Node.
+NEWSLETTER_BEVORZUGT_PORT	Abbild und Stack	int	38091		1	65535		rollout	0	Host-Port des bevorzugten Dienstes; der TLS-Proxy ruft ihn zuerst (127.0.0.1:<Port>), den allgemeinen Port nur als Ersatz (backup).
+NEWSLETTER_BACKUP_COMMAND	Abbild und Stack	text:command?				1000		skript	0	Befehl, der vor jedem Update einen frischen Dump erzeugt (leer = eingebaute Sicherung scripts/backup-db.sh).
+NEWSLETTER_RELEASE_KANAL	Abbild und Stack	choice	rolling				stable|rolling	skript	0	Kanal der Updates: stable = neuestes GitHub-Release, rolling = letzter Stand von main.
+DB_HOST	Datenbank	text:host?				253		rollout	0	Host der MariaDB (von allen Swarm-Knoten erreichbar).
+DB_PORT	Datenbank	int	3306		1	65535		rollout	0	Port der MariaDB.
+DB_NAME	Datenbank	text:dbident?	newsletter			64		rollout	0	Name der Datenbank.
+DB_USER	Datenbank	text:dbuser?	newsletter			80		rollout	0	Datenbank-Benutzer; das Passwort liegt im Swarm-Secret.
+DB_PASSWORD	Geheimnisse	secret						rollout	1	Passwort des Datenbank-Benutzers; nur als Swarm-Secret (settings.sh --secret-file).
+DB_PASSWORD_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem DB-Passwort (leer: <STACK>_db_password).
+ENCRYPTION_KEY_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem Schlüssel der Mailserver-Passwörter.
+ENCRYPTION_KEY_OLD_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Nur während eines Schlüsselwechsels: Secret des bisherigen Schlüssels; setzt settings.sh, leert update.sh.
+WEBSITE_KEY_SECRET	Secret-Namen	text:secretname?				64		start	0	Name des Swarm-Secrets mit dem Schlüssel der Website-Anbindung.
+TURNSTILE_SECRET_SECRET	Secret-Namen	text:secretname?				64		start	0	Name des Swarm-Secrets mit dem Turnstile-Geheimnis.
+DATABASE_URL_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Nur Bestand: alte Datenbank-Adresse für den Rückweg; setzt update.sh.
+COMPOSE_PROJECT_NAME	Nur für Sonderfälle	text:stackname	newsletter			31		compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Projektname für Docker Compose.
+NEWSLETTER_PLATFORM	Nur für Sonderfälle	choice	linux/amd64				linux/amd64|linux/arm64	compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Plattform des Abbilds unter Compose.
+MAILPIT_UI_PORT	Nur für Sonderfälle	int	8025		1	65535		compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Port der Mailpit-Oberfläche unter Compose.
+MARIADB_DATABASE	Nur für Sonderfälle	text:dbident	newsletter			64		compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Datenbank der mitgelieferten MariaDB (Compose).
+MARIADB_USER	Nur für Sonderfälle	text:dbident	newsletter			64		compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Benutzer der mitgelieferten MariaDB (Compose).
+NEWSLETTER_PORT	Nur Compose	int	8080		1	65535		compose	0	Port auf dem Host unter Compose.
+MARIADB_PASSWORD	Nur Compose	secret						compose	1	Passwort der MariaDB unter Compose; im Swarm leer lassen.
+MARIADB_ROOT_PASSWORD	Nur Compose	secret						compose	1	Root-Passwort der MariaDB unter Compose; im Swarm leer lassen.

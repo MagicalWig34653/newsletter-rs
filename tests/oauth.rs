@@ -2,6 +2,10 @@
 //! Anmeldung per Passkey (virtueller Authenticator `passkey::testgeraet`) mit Zustimmung, Code-Tausch mit PKCE, Refresh-Rotation und die Prüfung am Endpunkt.
 //! Gegen eine echte MariaDB (TEST_DATABASE_URL), Mails im Speicher.
 
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+use aufbau::{MemMailer, datenbank, options, rp};
+
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -10,11 +14,9 @@ use base64::Engine;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::installation::Installation;
-use newsletter::mailer::{Mail, Mailer, SendError};
-use newsletter::passkey::Rp;
 use newsletter::passkey::testgeraet::{self, Geraet};
 use newsletter::proxy::TrustedProxies;
-use newsletter::store::{self, Store};
+use newsletter::store::Store;
 use newsletter::web::{Options, router};
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -26,27 +28,6 @@ const PUBLIC: &str = "https://news.example.test";
 const RESOURCE: &str = "https://news.example.test/mcp";
 const REDIRECT: &str = "https://claude.example.test/api/mcp/auth_callback";
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk_dBjftJeZ4CVP";
-
-fn rp() -> Rp {
-    Rp::neu(PUBLIC, None, None, "Beispielpraxis Newsletter").unwrap()
-}
-
-#[derive(Default)]
-struct MemMailer {
-    sent: Mutex<Vec<Mail>>,
-}
-
-#[async_trait::async_trait]
-impl Mailer for MemMailer {
-    async fn send(
-        &self,
-        _ms: &newsletter::mailserver::Mailserver,
-        mail: Mail,
-    ) -> Result<(), SendError> {
-        self.sent.lock().unwrap().push(mail);
-        Ok(())
-    }
-}
 
 struct Env {
     app: Router,
@@ -78,56 +59,21 @@ impl Resp {
 }
 
 async fn env_mit(mcp: bool) -> Env {
-    let st = store::testdb::fresh().await;
-    st.mailserver_anlegen(
-        newsletter::mailserver::MANDANT,
-        &newsletter::mailserver::test_eingabe(
-            "Praxis",
-            "127.0.0.1",
-            1025,
-            "newsletter@example.test",
-        ),
-        &newsletter::schluessel::test_schluessel(),
-        Utc::now(),
-    )
-    .await
-    .unwrap();
+    let st = datenbank("newsletter@example.test").await;
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
         Utc.with_ymd_and_hms(2026, 12, 4, 10, 0, 0).unwrap(),
     ));
     let n = now.clone();
-    let settings = newsletter::versand::Settings {
-        max_attempts: 3,
-        public_url: PUBLIC.into(),
-    };
     sqlx::query("UPDATE mandanten SET pruefadressen = 'pruefung@example.test' WHERE id = 1")
         .execute(st.pool())
         .await
         .unwrap();
     let installation = Installation::neu(mcp, vec![], TrustedProxies::default());
-    let server = Arc::new(newsletter::mcp::Server {
-        store: st.clone(),
-        mailer: mail.clone(),
-        settings: settings.clone(),
-        pruefadressen: vec![],
-        rueckmeldung: vec![],
-        import_dir: None,
-        installation: installation.clone(),
-    });
     let app = router(Options {
-        store: st.clone(),
-        mailer: mail.clone(),
-        public_url: PUBLIC.into(),
-        schluessel: newsletter::schluessel::test_schluessel(),
-        installation: installation.clone(),
-        signup_limit: 1000,
-        mail_limit_per_hour: 1000,
         clock: Arc::new(move || *n.lock().unwrap()),
-        mcp: server,
-        versand: settings,
-        passkey: Some(rp()),
-        turnstile_url: String::new(),
+        passkey: Some(rp(PUBLIC)),
+        ..options(&st, mail.clone(), PUBLIC, installation.clone())
     });
     Env {
         app,
@@ -227,7 +173,8 @@ impl Env {
         benutzer::gruppe_anlegen(&self.st, &gruppe, "", rechte, None, now)
             .await
             .unwrap();
-        let (id, g) = testgeraet::person(&self.st, &rp(), email, "Test", &[&gruppe], now).await;
+        let (id, g) =
+            testgeraet::person(&self.st, &rp(PUBLIC), email, "Test", &[&gruppe], now).await;
         self.geraete.lock().unwrap().insert(email.to_string(), g);
         id
     }
@@ -609,8 +556,10 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
         w,
         vec![
             "bericht".to_string(),
+            "interessenten".to_string(),
             "kunden".to_string(),
-            "newsletter_liste".to_string()
+            "newsletter_liste".to_string(),
+            "tags".to_string()
         ]
     );
     let r = e
@@ -695,6 +644,142 @@ async fn rechte_entzogen_oder_gesperrt_wirkt_sofort() {
         )
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+}
+
+/// Unter https trägt das Cookie der Sitzung beim Setzen wie beim Löschen dieselben Merkmale, samt `Secure`.
+#[tokio::test]
+async fn sitzungs_cookie_unter_https_wird_wie_gesetzt_geloescht() {
+    let e = env().await;
+    e.benutzer("p@example.test", ALLE).await;
+    let o = e
+        .send(
+            "POST",
+            "/verwaltung/api/passkey/optionen",
+            &[("content-type", "application/json"), ("origin", PUBLIC)],
+            "{}",
+        )
+        .await;
+    let pk = e
+        .geraete
+        .lock()
+        .unwrap()
+        .get_mut("p@example.test")
+        .unwrap()
+        .holen(&o.json());
+    let r = e
+        .send(
+            "POST",
+            "/verwaltung/api/anmelden",
+            &[("content-type", "application/json"), ("origin", PUBLIC)],
+            &json!({"credential": pk}).to_string(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let gesetzt = r.header("set-cookie");
+    let cookie = gesetzt.split(';').next().unwrap().to_string();
+    let csrf = r.json()["csrf"].as_str().unwrap().to_string();
+    let r = e
+        .send(
+            "POST",
+            "/verwaltung/api/abmelden",
+            &[
+                ("content-type", "application/json"),
+                ("origin", PUBLIC),
+                ("cookie", &cookie),
+                ("x-csrf-token", &csrf),
+            ],
+            "{}",
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let merkmale = "Path=/verwaltung; HttpOnly; SameSite=Strict; Max-Age";
+    assert!(
+        gesetzt.ends_with(&format!("{merkmale}=86400; Secure")),
+        "{gesetzt}"
+    );
+    assert_eq!(
+        r.header("set-cookie"),
+        format!("nl_verwaltung=; {merkmale}=0; Secure")
+    );
+}
+
+/// Beide Anmeldewege nennen eine Sperre mit demselben Satz samt Ende (deutsche Zeit, auf die volle Minute
+/// aufgerundet), bei Passwort und Passkey, für die Adresse wie für das Konto.
+#[tokio::test]
+async fn sperre_nennt_auf_beiden_wegen_denselben_text_mit_ende() {
+    let e = env().await;
+    e.benutzer("p@example.test", ALLE).await;
+    let client = e.register().await;
+    let vor = |d: Duration| *e.now.lock().unwrap() += d;
+    let assistent = async |felder: &[(&str, &str)]| {
+        let ch = challenge(VERIFIER);
+        let mut f = vec![
+            ("response_type", "code"),
+            ("client_id", client.as_str()),
+            ("redirect_uri", REDIRECT),
+            ("code_challenge", ch.as_str()),
+            ("code_challenge_method", "S256"),
+            ("resource", RESOURCE),
+            ("entscheidung", "zulassen"),
+        ];
+        f.extend_from_slice(felder);
+        e.post_form("/oauth/authorize", &f).await
+    };
+    let verwaltung = async |pfad: &str, body: Value| {
+        e.send(
+            "POST",
+            pfad,
+            &[("content-type", "application/json"), ("origin", PUBLIC)],
+            &body.to_string(),
+        )
+        .await
+    };
+    let falsch = [
+        ("email", "p@example.test"),
+        ("passwort", "falsch-aber-lang"),
+    ];
+    let beide_nennen = async |text: &str| {
+        let pk = e.passkey("p@example.test").await;
+        for felder in [&falsch[..], &[("passkey", pk.as_str())]] {
+            let r = assistent(felder).await;
+            assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+            assert!(r.body.contains(text), "{text} fehlt: {}", r.body);
+        }
+        let r = verwaltung(
+            "/verwaltung/api/anmelden/passwort",
+            json!({"email": "p@example.test", "passwort": "falsch-aber-lang"}),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+        assert_eq!(r.json()["fehler"], text);
+        assert!(r.json()["gesperrt_bis"].is_string(), "{}", r.body);
+    };
+
+    // Adresse: 5 Fehlversuche, 15 Minuten.
+    vor(Duration::seconds(30));
+    for _ in 0..5 {
+        assistent(&falsch).await;
+    }
+    beide_nennen("Zu viele Versuche. Die Anmeldung ist bis 11:16 Uhr gesperrt.").await;
+
+    // Konto: 50 Fehlversuche in 24 Stunden, 60 Minuten; dabei unter der Schwelle der Adresse bleiben.
+    for i in 0..45 {
+        if i % 4 == 0 {
+            vor(Duration::minutes(16));
+        }
+        assistent(&falsch).await;
+    }
+    vor(Duration::minutes(16));
+    let r = verwaltung(
+        "/verwaltung/api/anmelden/passwort",
+        json!({"email": "p@example.test", "passwort": "falsch-aber-lang"}),
+    )
+    .await;
+    assert_eq!(r.json()["konto"], true, "{}", r.body);
+    let text = r.json()["fehler"].as_str().unwrap().to_string();
+    assert!(text.contains(" Uhr gesperrt."), "{text}");
+    let r = assistent(&falsch).await;
+    assert!(r.body.contains(&text), "{text} fehlt: {}", r.body);
 }
 
 #[tokio::test]
@@ -788,7 +873,7 @@ async fn anmeldeseite_und_falscher_passkey() {
     let mut fremd = Geraet::neu(PUBLIC);
     let x = e.benutzer("x@example.test", ALLE).await;
     let jetzt = *e.now.lock().unwrap();
-    let o = newsletter::passkey::registrierung_beginnen(&e.st, &rp(), x, None, jetzt)
+    let o = newsletter::passkey::registrierung_beginnen(&e.st, &rp(PUBLIC), x, None, jetzt)
         .await
         .unwrap();
     fremd.erzeugen(&o);

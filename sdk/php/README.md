@@ -1,4 +1,4 @@
-# PHP-Bibliothek: Newsletter-Anmeldung über den Server der Website
+# PHP-Bibliothek: Newsletter-Anmeldung und Vormerkung über den Server der Website
 
 Der Leser füllt das Newsletter-Formular auf der Website aus; der Server der Website reicht die Anmeldung an das
 Newsletter-System weiter. Der Leser sieht die Adresse des Newsletter-Systems nie.
@@ -65,6 +65,42 @@ Die IP des Lesers kommt ohne Angabe aus `$_SERVER['REMOTE_ADDR']`. Eine Kopfzeil
 nur, wenn `REMOTE_ADDR` in `vertrauteProxys` liegt; sonst könnte jeder Leser eine fremde IP vortäuschen.
 Mit `leserIp:` lässt sie sich auch direkt übergeben.
 
+## Vormerken (Interessentenliste)
+
+Jemand kann sich für ein Angebot vormerken lassen, ohne den Newsletter zu bestellen. Den Tag legt man vorher in der
+Verwaltung an; seine Kennung steht im Aufruf. Die Texte des Formulars (Einwilligung, Datenschutzhinweis) stellt die
+Website selbst. Sie übergibt, welcher Version der Leser zugestimmt hat; das Newsletter-System speichert das als
+Nachweis.
+
+```php
+$e = $client->vormerken(
+    'KENNUNG_DES_TAGS',
+    (string)($_POST['email'] ?? ''),
+    isset($_POST['einwilligung']),
+    'PLATZHALTER_VERSION',                    // Version der angezeigten Einwilligung
+    (string)($_POST['cf-turnstile-response'] ?? ''),
+    einwilligungText: 'PLATZHALTER_EINWILLIGUNG',   // der angezeigte Wortlaut
+    quelle: 'website',
+    honeypot: (string)($_POST['website'] ?? ''),
+);
+```
+
+Ergebnisse und Ausnahmen sind dieselben wie beim Anmelden. Erst der Klick in der Bestätigungs-Mail setzt den Tag.
+
+Auch bei `ok = true` geht nicht immer eine Mail raus:
+
+- Die Adresse hat diesen Tag schon selbst bestätigt und sich nicht ausgetragen.
+- Für diese Adresse und diesen Tag ist noch eine Anfrage offen, deren Mail vor weniger als 15 Minuten rausging.
+- Die Gesamtgrenze für Bestätigungs-Mails je Stunde ist erreicht.
+- Das versteckte Feld (Honeypot) war gefüllt.
+- Im Newsletter-System ist kein Mailserver eingerichtet.
+
+Die Antwort ist jedes Mal dieselbe, damit niemand erfährt, ob eine Adresse bekannt ist. Beim Ausprobieren also eine
+neue Adresse nehmen oder 15 Minuten warten.
+
+ Ein unbekannter Tag, und ein Newsletter-System ohne diesen Weg, geben eine
+`AbgelehntException` (404).
+
 ## Ergebnisse und Fehler
 
 | Fall | Ergebnis |
@@ -85,6 +121,10 @@ Alle Ausnahmen erben von `NewsletterException`.
 `X-Newsletter-Zeit: <Unix-Sekunden>` und `X-Newsletter-Signatur: v1=<hex>`, wobei `<hex>` HMAC-SHA256 mit dem
 Schlüssel über `"v1\n<Zeit>\n<Inhalt>"` ist.
 
+Vormerken: `POST <Adresse>/api/website/interesse` mit JSON `{"tag", "email", "einwilligung",
+"einwilligung_version", "einwilligung_text", "website", "quelle", "leser_ip", "turnstile"}` und denselben
+Kopfzeilen.
+
 ## Tests
 
 ```sh
@@ -92,4 +132,5 @@ php sdk/php/tests/client_test.php   # ohne Netz, Teil von make test
 ```
 
 Der E2E-Test `p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an` (`make e2e`) ruft die
-Bibliothek als Prozess gegen das laufende Programm auf.
+Bibliothek als Prozess gegen das laufende Programm auf, `v_interessentenliste_mit_double_opt_in_bis_zum_austragen`
+ebenso für `vormerken()`.

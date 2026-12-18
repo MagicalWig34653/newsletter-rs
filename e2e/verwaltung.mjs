@@ -9,7 +9,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
-import { mailJa } from '../scripts/mail-ja.mjs';
+import { mailJa } from '../scripts/browser-hilfen.mjs';
 import { ansichten as sprungAnsichten, messen as sprungMessen, tabelle as sprungTabelle } from './laden-sprung.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -282,6 +282,11 @@ await iconPruefen(p, 'header img[src$="kachel.svg"]');
   await p.getByRole('button', { name: 'Schließen', exact: true }).click();
   await p.setViewportSize(vorherGroesse);
 }
+// Der Kopf der Seitenleiste nennt den Kunden, nicht den Absender (Karte 046F640A). Der erste Kunde heißt ab Werk
+// „Standard“: solange er allein und nicht umbenannt ist, steht dort nur „Newsletter“.
+const kopf = (s) => s.locator('aside[aria-label="Seitenleiste"] a strong');
+assert.equal(await kopf(p).innerText(), 'Newsletter');
+assert.equal(await p.locator('aside[aria-label="Seitenleiste"]').getByText('Beispielpraxis').count(), 0, 'Absendername im Kopf');
 assert.equal(await p.locator('html').getAttribute('lang'), 'de');
 await ohneKontaktLinks(p);
 // Sitzungs-Cookie ist HttpOnly und SameSite=Strict.
@@ -444,6 +449,70 @@ const csv = await (await download.createReadStream()).toArray();
 const csvText = Buffer.concat(csv).toString('utf8');
 assert.ok(csvText.startsWith('email;status;'), csvText.slice(0, 80));
 assert.ok(csvText.includes(anna));
+
+// ---------------------------------------------------------------- Liste am Handy: Adresse ganz, Filter gerade, „Eingetragen am“
+// Lange Adresse, noch unbestätigt: Ihr Datum ist der Tag der Eintragung, nicht der Anmeldung.
+const lang = `wilhelmine.musterfrau-hinterwaldberg.${tag}@praxis-beispielhausen.example.test`;
+await nav(p, 'Empfänger');
+await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
+await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(lang);
+await p.getByRole('dialog').getByRole('button', { name: 'Hinzufügen' }).click();
+await p.getByText(`${lang} ist eingetragen`).waitFor();
+await p.getByLabel('Suche').fill(lang);
+await p.getByText('1 Empfänger', { exact: true }).waitFor();
+/** Lage von Suchfeld, Auswahl und Lupe in Pixeln. */
+const filterzeile = async () => {
+  const lage = (ort) => p.locator(ort).evaluate((e) => e.getBoundingClientRect().toJSON());
+  const [suche, wahl, lupe] = [await lage('#suche'), await lage('#status'), await lage('label[for="suche"] + svg')];
+  return { suche, wahl, lupeDaneben: Math.round(Math.abs(lupe.y + lupe.height / 2 - (suche.y + suche.height / 2))) };
+};
+const zeileBreit = await filterzeile();
+const spalte = (await p.locator('main table th').allTextContents()).at(-1);
+const fenster = p.viewportSize();
+await p.setViewportSize({ width: 390, height: 844 });
+const karte = p.locator('main ul').getByRole('link').filter({ hasText: lang });
+await karte.getByText('unbestätigt').waitFor();
+const zeileHandy = await filterzeile();
+const adresseGanz = await karte.getByText(lang, { exact: true }).evaluate((e) => {
+  const r = e.getBoundingClientRect();
+  return e.scrollWidth <= e.clientWidth && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth;
+});
+await karte.click();
+await h1(p, lang);
+await p.getByRole('heading', { name: 'Verlauf' }).waitFor();
+const einzeln = {
+  begriffe: await p.locator('main dt').allTextContents(),
+  verlauf: await p.locator('main ol li > div:first-of-type').filter({ hasText: /^\S+ \(Herkunft:/ }).innerText(),
+};
+await p.setViewportSize(fenster);
+assert.deepEqual(
+  {
+    spalte,
+    hoehen: [zeileBreit.suche.height, zeileBreit.wahl.height, zeileHandy.suche.height, zeileHandy.wahl.height],
+    obenBuendig: zeileBreit.suche.y === zeileBreit.wahl.y,
+    // Am Handy stehen die Felder untereinander: gleiche Kanten links und rechts.
+    handyBuendig: zeileHandy.suche.x === zeileHandy.wahl.x && zeileHandy.suche.width === zeileHandy.wahl.width,
+    lupeDaneben: [zeileBreit.lupeDaneben, zeileHandy.lupeDaneben],
+    adresseGanz,
+    einzelDatum: einzeln.begriffe[1],
+    einzelVerlauf: einzeln.verlauf,
+  },
+  {
+    spalte: 'Eingetragen am',
+    hoehen: [40, 40, 40, 40],
+    obenBuendig: true,
+    handyBuendig: true,
+    lupeDaneben: [0, 0],
+    adresseGanz: true,
+    einzelDatum: 'Eingetragen am',
+    einzelVerlauf: 'Eingetragen (Herkunft: Von Mitarbeitern eingetragen)',
+  },
+  'Empfängerliste bei 1280 und 390 px',
+);
+// Die lange Adresse verschiebt die Spaltenbreiten der ganzen Tabelle; das kann der Lade-Platzhalter nicht kennen.
+// Für die Messung „nichts springt“ weiter unten wieder kürzen.
+sqlAusfuehren(`UPDATE contacts SET email = 'kurz-${tag}@example.test' WHERE email = '${lang}'`);
+await nav(p, 'Empfänger');
 
 // ---------------------------------------------------------------- Adresse eines Empfängers ändern
 // Angemeldet: Die alte Adresse gilt weiter, bis die neue über die Bestätigungs-Mail bestätigt ist.
@@ -656,15 +725,17 @@ await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
 await p.getByRole('alert').waitFor();
 await p.getByLabel('Code aus der Test-Mail').fill(code);
 await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
-await p.getByText(/Freigegeben\. \d+ Mails werden nach und nach verschickt\./).waitFor();
+await p.getByText(/Freigegeben\. (1 Mail wird|(?!1 )\d+ Mails werden) nach und nach verschickt\./).waitFor();
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'Text' }).waitFor(); // nach der Freigabe nur zum Ansehen
 // Laufender Versand: die Seite holt den Fortschritt alle 5 Sekunden neu. Die Vorschau bleibt dabei stehen und
 // fragt nichts Neues an, solange sich die Mail nicht ändert (sonst belegte jede Abfrage einen Platz auf dem Server).
 {
   const versandNr = p.url().match(/campaigns\/(\d+)/)[1];
+  let ausfall = false;
   const laufend = async (r) => {
     if (r.request().method() !== 'GET') return r.continue();
+    if (ausfall) return r.abort();
     const antwort = await r.fetch();
     const daten = await antwort.json();
     daten.versand.status = 'sending';
@@ -682,7 +753,18 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
   await vorschau.getByText('Vorschau wird geladen …').waitFor({ state: 'detached' });
   await warte(11500); // mindestens zwei Abfragen im Abstand von 5 Sekunden
   p.off('request', zaehlen);
-  await p.unroute(`**/verwaltung/api/versaende/${versandNr}`, laufend);
+  // Kurzer Ausfall beim Nachladen (Karte 6665C074): Der Bericht bleibt stehen, darüber Hinweis und „Erneut versuchen“;
+  // sobald das Nachladen wieder klappt, verschwindet der Hinweis von selbst.
+  abbruchErwartet = true;
+  ausfall = true;
+  await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).waitFor({ timeout: 8000 });
+  assert.ok(await p.getByRole('heading', { name: 'Fortschritt' }).isVisible(), 'Bericht verschwindet beim kurzen Ausfall');
+  await p.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
+  ausfall = false;
+  await p.getByRole('alert').waitFor({ state: 'detached', timeout: 8000 });
+  abbruchErwartet = false;
+  // Eine gerade laufende Abfrage zu Ende beantworten lassen, sonst wirft ihr `fulfill` („Route is already handled“).
+  await p.unrouteAll({ behavior: 'wait' });
   assert.ok(fortschrittsAbfragen >= 3, `Fortschritt nicht regelmäßig geholt (${fortschrittsAbfragen})`);
   assert.equal(vorschauAnfragen, 1, `Vorschau bei laufendem Versand ${vorschauAnfragen}-mal angefragt statt einmal`);
   await p.reload();
@@ -747,14 +829,27 @@ await ohneKontaktLinks(p);
     const wo = `Laden ${pfad || '/'} (${daten})`;
     await haengt(api(daten), async () => {
       await p.goto(`${BASE}/verwaltung${pfad}`);
+      // Zuerst die Seite selbst: Der Platzhalter der noch ladenden Sitzung hat auch die Form „liste“, aber keine
+      // Überschrift; unter Last griff die Prüfung sonst diesen.
+      await p.locator('h1').filter({ hasText: titel }).first().waitFor();
       await platz.first().waitFor();
       assert.equal(await platz.first().getAttribute('data-form'), form, `${wo}: falsche Form`);
-      assert.ok(await p.locator('h1').filter({ hasText: titel }).first().isVisible(), `${wo}: Überschrift fehlt`);
       assert.ok(await p.getByRole('navigation', { name: 'Hauptnavigation' }).isVisible(), `${wo}: Navigation fehlt`);
       await nurVorgelesen(/wird geladen/i, wo);
     });
     await platz.first().waitFor({ state: 'detached' });
   }
+
+  // Einzahl: Steht überall die 1, passt jeder Text dazu.
+  await p.route(api('uebersicht'), async (route) => {
+    const antwort = await route.fetch();
+    const d = { ...(await antwort.json()), angemeldet: 1, unbestaetigt: 1, abgemeldet: 1, heute_gesendet: 1 };
+    await route.fulfill({ response: antwort, json: d });
+  });
+  await p.goto(`${BASE}/verwaltung`);
+  for (const text of ['bekommt den Newsletter', 'wartet auf die Bestätigung', 'bekommt nichts mehr', 'Heute versendet: 1 Mail ·'])
+    await p.getByText(text).waitFor({ timeout: 5000 });
+  await p.unroute(api('uebersicht'));
 
   // Sitzung und die Seiten hinter Links: auch dort die Form statt nur Text.
   for (const [pfad, daten, form, text] of [
@@ -867,6 +962,8 @@ await ohneKontaktLinks(p);
       await p.goto(`${BASE}/verwaltung${pfad}`);
       const karten = p.locator('[data-testid="platzhalter"] .grid > :is(div, li)');
       await karten.nth(1).waitFor();
+      // Die Platzhalter fliegen ein (`platz-ein`, 8 px): erst messen, wenn sie stehen.
+      await p.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.animationName === 'platz-ein').map((x) => x.finished)));
       const [a, b] = [await karten.nth(0).boundingBox(), await karten.nth(1).boundingBox()];
       assert.ok(Math.abs(a.y - b.y) < 1 && b.x > a.x + a.width - 1, `${name}: Platzhalter nicht in zwei Spalten (${JSON.stringify([a, b])})`);
     } finally {
@@ -887,16 +984,80 @@ await ohneKontaktLinks(p);
     assert.equal(await platz.count(), 0, 'Platzhalter ersetzt den alten Inhalt');
   });
 
-  // Ladefehler: Meldung statt endlosem Platzhalter.
+  // Ladefehler (Karte 6665C074): Meldung statt endlosem Platzhalter; „Erneut versuchen“ holt die Seite, sobald der
+  // Server wieder da ist – auf jeder Seite, die beim Öffnen etwas lädt.
   abbruchErwartet = true;
   const weg = (r) => r.abort();
-  await p.route(api('uebersicht'), weg);
-  await p.goto(`${BASE}/verwaltung`);
-  await p.getByRole('alert').waitFor();
-  await warte(400);
-  assert.equal(await platz.count(), 0, 'Platzhalter trotz Ladefehler');
-  await p.unroute(api('uebersicht'), weg);
+  const knopf = p.getByRole('button', { name: 'Erneut versuchen' });
+  const erneut = async (pfad, endpunkt, status = 200) => {
+    const adresse = new RegExp(`/verwaltung/api/${endpunkt}(\\?|$)`);
+    await p.route(adresse, weg);
+    await p.goto(`${BASE}/verwaltung${pfad}`);
+    await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).first().waitFor();
+    await warte(400);
+    assert.equal(await platz.count(), 0, `${pfad}: Platzhalter trotz Ladefehler`);
+    await p.unroute(adresse, weg);
+    await Promise.all([
+      p.waitForResponse((r) => adresse.test(r.url()) && r.status() === status, { timeout: 10_000 }),
+      knopf.first().click({ timeout: 5000 }),
+    ]);
+    await knopf.waitFor({ state: 'detached' });
+    await platz.first().waitFor({ state: 'detached' });
+    if (status === 200) assert.equal(await p.getByRole('alert').count(), 0, `${pfad}: Fehler bleibt nach „Erneut versuchen“`);
+  };
+  await p.goto(`${BASE}/verwaltung/empfaenger`);
+  const einerNr = (await p.locator('main tbody tr a').first().getAttribute('href')).split('/').pop();
+  await p.goto(`${BASE}/verwaltung/campaigns`);
+  const fertigNr = (await p.locator('main a[href*="/campaigns/"]').first().getAttribute('href')).split('/').pop();
+  await p.goto(`${BASE}/verwaltung/drafts`);
+  const entwurfNr = (await p.locator('main a[href*="/drafts/"]:not([href$="/neu"])').first().getAttribute('href')).split('/').pop();
+  await erneut('', 'uebersicht');
+  await erneut('/empfaenger', 'empfaenger');
+  await erneut(`/empfaenger/${einerNr}`, `empfaenger/${einerNr}`);
+  await erneut('/drafts', 'versaende');
+  await erneut(`/drafts/${entwurfNr}`, `versaende/${entwurfNr}`);
+  await erneut('/campaigns', 'versaende');
+  await erneut(`/campaigns/${fertigNr}`, `versaende/${fertigNr}`);
+  await erneut(`/versaende/${fertigNr}`, `versaende/${fertigNr}`);
+  await erneut('/personen', 'benutzer');
+  await erneut('/personen/gruppen', 'gruppen');
+  await erneut('/personen/protokoll', 'protokoll');
+  await erneut('/einstellungen', 'einstellungen');
+  await erneut('/mailserver', 'mailserver');
+  await erneut('/kunden', 'mandanten');
+  await erneut('/server', 'installation');
+  await erneut('/konto', 'konto/passkeys');
+  await erneut('/konto', 'konto/sitzungen');
+  await erneut('/konto', 'konto/anmeldung');
+  // Links aus Mails: Ein kurzer Ausfall macht den Link nicht „ungültig“.
+  await erneut('/einrichten?token=gibt-es-nicht', 'einrichten', 404);
+  await p.getByText('Der Link wurde schon verwendet oder ist ungültig.').waitFor();
+  await erneut('/adresse?token=gibt-es-nicht', 'adresse', 404);
+  await p.getByText('Der Link wurde schon verwendet oder ist ungültig.').waitFor();
+  // Die Sitzungsabfrage selbst: nicht so tun, als wäre die Person abgemeldet.
+  await erneut('', 'sitzung');
+  await h1(p, 'Übersicht');
+  // Was es nicht gibt, lässt sich auch nicht erneut versuchen.
+  await p.goto(`${BASE}/verwaltung/campaigns/999999`);
+  await p.getByText('Diesen Versand gibt es nicht.').waitFor();
+  assert.equal(await knopf.count(), 0, '„Erneut versuchen“ bei „gibt es nicht“');
+  // Scheitert eine Aktion, bleibt die Seite stehen.
+  await p.goto(`${BASE}/verwaltung/empfaenger?status=angemeldet`);
+  const aktivNr = (await p.locator('main tbody tr a').first().getAttribute('href')).split('/').pop();
+  await p.goto(`${BASE}/verwaltung/empfaenger/${aktivNr}`);
+  await p.getByRole('button', { name: 'Empfänger abmelden' }).waitFor();
+  const titel = await p.locator('h1').innerText();
+  const abmeldeAdresse = new RegExp(`/verwaltung/api/empfaenger/${aktivNr}/abmelden$`);
+  await p.route(abmeldeAdresse, weg);
+  await p.getByRole('button', { name: 'Empfänger abmelden' }).click();
+  await p.getByRole('dialog').getByRole('button', { name: 'Empfänger abmelden' }).click();
+  await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).waitFor({ timeout: 5000 });
+  assert.equal(await p.locator('h1').innerText(), titel, 'Seite nach gescheiterter Aktion verschwunden');
+  await p.getByRole('dialog').waitFor({ state: 'detached' });
+  await p.getByRole('button', { name: 'Empfänger abmelden' }).waitFor();
+  await p.unroute(abmeldeAdresse, weg);
   abbruchErwartet = false;
+  await nav(p, 'Übersicht');
 }
 
 // ---------------------------------------------------------------- Benutzer einladen, Rechte, Sperren
@@ -951,6 +1112,8 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   const formular = p.getByRole('dialog', { name: /einladen/ });
   await formular.getByLabel('Name').fill('Rita Rückfrage');
   await formular.getByLabel('E-Mail-Adresse').fill(rita);
+  // Formular, Rückfrage und Erfolgsmeldung sagen dasselbe: Über den Link geht Passwort oder Passkey.
+  assert.match(await formular.innerText(), /Passwort oder einen Passkey/);
   await formular.getByRole('button', { name: 'Einladen', exact: true }).click();
   await rueckfrage.waitFor();
   const angaben = await rueckfrage.innerText();
@@ -968,6 +1131,7 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await rueckfrage.waitFor();
   await rueckfrage.getByRole('button', { name: 'Einladen und E-Mail senden' }).dblclick();
   await p.getByText('Rita Rückfrage ist angelegt').waitFor();
+  assert.match(await p.getByText('Rita Rückfrage ist angelegt').innerText(), /Passwort oder Passkey/);
   await mail(rita, 'Zugang');
   await warteRuhig();
   assert.equal(await anzahl(rita), 1, 'genau eine Einladung nach dem Doppelklick');
@@ -983,8 +1147,11 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await p.getByRole('button', { name: 'Rita Rückfrage einen neuen Einrichtungslink schicken' }).click();
   await rueckfrage.getByRole('button', { name: 'Link schicken' }).dblclick();
   await p.getByText('Rita Rückfrage bekommt eine E-Mail').waitFor();
+  assert.match(await p.getByText('Rita Rückfrage bekommt eine E-Mail').innerText(), /Passwort oder Passkey/);
   await warteRuhig();
   assert.equal(await anzahl(rita), 2, 'Einladung und genau ein neuer Link');
+  // Der Knopf verspricht nicht nur einen Passkey: die Mail danach erlaubt Passwort oder Passkey.
+  assert.ok(await p.getByRole('button', { name: /einen neuen Einrichtungslink schicken/ }).filter({ hasText: 'Neuen Einrichtungslink schicken' }).count() > 0, 'Knopf „Neuen Einrichtungslink schicken“');
   // Wer schon zu diesem Kunden gehört, bekommt keine Mail: keine Rückfrage, gleich die Meldung des Servers.
   await p.getByRole('button', { name: 'Benutzer einladen' }).click();
   await formular.getByLabel('Name').fill('Doppelt Eingeladen');
@@ -1078,6 +1245,13 @@ const gKarte = p.locator('section').filter({ has: p.getByRole('heading', { name:
 await gKarte.getByText('Rechte für den ganzen Kunden (nicht je Newsletter)').waitFor();
 await gKarte.getByText('Rechte, die nur für die gewählten Newsletter gelten').waitFor();
 await gKarte.getByText('Mitglieder sehen unter „Empfänger“ die Personen aller Newsletter').waitFor();
+// Die zwei Rechte zum Newsletter selbst: der Name je Newsletter, die Kennung für den ganzen Kunden.
+const gText = await gKarte.innerText();
+const [jeNewsletter, ganzerKunde] = gText.split('Rechte für den ganzen Kunden');
+assert.ok(jeNewsletter.includes('Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Name ändern fehlt je Newsletter');
+assert.ok(ganzerKunde.includes('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Kennung ändern fehlt beim ganzen Kunden');
+assert.ok(await gKarte.getByLabel('Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)').isChecked(), 'Adresspflege ohne „Name ändern“');
+assert.ok(!(await gKarte.getByLabel('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)').isChecked()), 'Adresspflege darf die Kennung ändern');
 await gKarte.getByLabel('Nur diese:').check();
 await gKarte.getByLabel('Rezepte und Tipps').check();
 await gKarte.getByText('nur Personen, die bei Rezepte und Tipps angemeldet sind').waitFor();
@@ -1130,6 +1304,46 @@ assert.ok(!JSON.stringify(msListe).includes('v1:'), 'Passwort (auch verschlüsse
 await p.getByText('Standard', { exact: true }).first().waitFor();
 // Löschen des einzigen (Standard-)Mailservers ist gesperrt.
 assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} löschen` }).isDisabled(), 'Standard löschbar');
+
+// Absendername mit E-Mail-Adresse (Karte 046F640A): So ein Eintrag aus der Zeit vor der Prüfung bleibt stehen, mit
+// Hinweis in „Mailserver“ und auf der Übersicht; Speichern geht erst mit dem Namen allein.
+{
+  const name = msListe[0].absender_name;
+  sqlAusfuehren(`UPDATE mailserver SET absender_name = 'Newsletter <newsletter@example.test>' WHERE id = ${msListe[0].id}`);
+  await nav(p, 'Übersicht');
+  await h1(p, 'Übersicht');
+  const warnung = p.getByRole('region', { name: 'Warnungen' });
+  await warnung.getByText(`Beim Mailserver „${msListe[0].bezeichnung}“ enthält der Absendername eine E-Mail-Adresse`).waitFor();
+  await warnung.getByRole('link', { name: 'Zu den Mailservern' }).click();
+  await h1(p, 'Mailserver');
+  const hinweis = p.getByText('Der Absendername enthält eine E-Mail-Adresse');
+  await hinweis.waitFor();
+  await p.getByText('Newsletter <newsletter@example.test> <').waitFor();
+  // Am Handy darf die lange Absenderzeile die Seite nicht breiter machen: sonst ist „Speichern“ im Dialog nicht zu
+  // treffen und genau diese Reparatur geht nicht.
+  const vorherBreit = p.viewportSize();
+  await p.setViewportSize({ width: 390, height: 844 });
+  const quer = await p.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(quer <= 390, `Mailserver läuft am Handy quer: ${quer} px`);
+  await p.setViewportSize(vorherBreit);
+  await p.getByRole('button', { name: `${msListe[0].bezeichnung} bearbeiten` }).click();
+  const dlg = p.getByRole('dialog');
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  const ablehnung = dlg.getByRole('alert').filter({ hasText: 'Praxis Muster' });
+  await ablehnung.waitFor();
+  // Die Ablehnung steht ganz unten im Formular: Sie muss ohne Scrollen zu sehen sein, nicht hinter dem Fußbereich.
+  assert.ok(
+    await ablehnung.evaluate((a) => {
+      const r = a.getBoundingClientRect();
+      return a.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 4));
+    }),
+    'Ablehnung ist im Dialog verdeckt',
+  );
+  await dlg.getByLabel('Name', { exact: true }).fill(name);
+  await dlg.getByRole('button', { name: 'Speichern' }).click();
+  await dlg.waitFor({ state: 'hidden' });
+  await hinweis.waitFor({ state: 'hidden' });
+}
 
 // Im ausgelieferten Abbild gibt der Betreiber Mailserver im eigenen Netz vorab frei (Mailpit liegt dort); hier zuerst
 // wieder sperren, damit die Ablehnung geprüft wird.
@@ -1351,6 +1565,14 @@ const umschalter = (s) => s.getByRole('combobox', { name: 'Kunde' });
 assert.equal(await umschalter(p).count(), 0, 'Umschalter ohne zweiten Kunden');
 await nav(p, 'Kunden');
 await h1(p, 'Kunden');
+// Ein umbenannter erster Kunde steht sofort im Kopf der Seitenleiste.
+for (const [alt, neu] of [['Standard', 'Beispielpraxis am Park'], ['Beispielpraxis am Park', 'Standard']]) {
+  await p.getByRole('button', { name: `${alt} umbenennen` }).click();
+  await p.getByRole('dialog').getByLabel('Name').fill(neu);
+  await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+  await p.getByText(`Umbenannt in ${neu}.`).waitFor();
+  await kopf(p).filter({ hasText: neu === 'Standard' ? 'Newsletter' : neu }).waitFor();
+}
 await p.getByRole('button', { name: 'Neuer Kunde' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
 await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
@@ -1369,6 +1591,7 @@ assert.equal(feld.aussehen, 'none', 'Umschalter zeigt den Systempfeil dicht am R
 assert.ok(feld.rechts >= 28, `Umschalter lässt rechts ${feld.rechts}px für den Pfeil`);
 await umschalter(p).selectOption({ label: 'Beispielverein Nord' });
 await h1(p, 'Übersicht');
+await kopf(p).filter({ hasText: 'Beispielverein Nord' }).waitFor();
 await nav(p, 'Empfänger');
 await h1(p, 'Empfänger');
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
@@ -1433,6 +1656,14 @@ await p.getByLabel('Akzentfarbe').fill('#2e7d32');
 await p.getByLabel('Überschrift').fill('Neues vom Verein');
 await p.getByLabel('Einleitung').fill('Termine und Berichte per E-Mail.');
 await p.getByLabel('Knopf').fill('Dabei sein');
+// Datenschutz und Impressum (Karte 92CD8770): nur ganze Adressen mit http(s); die Meldung steht am Feld.
+await p.getByLabel('Link zur Datenschutzerklärung').fill('javascript:alert(1)');
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.locator('#datenschutz-fehler').filter({ hasText: 'https://' }).waitFor();
+const DATENSCHUTZ = 'https://verein.example.test/datenschutz';
+const IMPRESSUM = 'https://verein.example.test/impressum';
+await p.getByLabel('Link zur Datenschutzerklärung').fill(DATENSCHUTZ);
+await p.getByLabel('Link zum Impressum').fill(IMPRESSUM);
 await p.getByLabel('Website-Schlüssel').fill('verein-schluessel-0123456789abcdef01');
 await p.getByLabel('Turnstile-Geheimnis').fill('verein-turnstile');
 await p.getByRole('button', { name: 'Speichern' }).click();
@@ -1464,6 +1695,20 @@ await leserin.getByText('Termine und Berichte per E-Mail.').waitFor();
 assert.equal(await leserin.getByTestId('marke').innerText(), 'Beispielverein');
 const knopfFarbe = await leserin.getByRole('button', { name: 'Dabei sein' }).evaluate((e) => getComputedStyle(e).backgroundColor);
 assert.equal(knopfFarbe, 'rgb(46, 125, 50)', 'Akzentfarbe des Kunden');
+// Unter dem Formular stehen genau die eingetragenen Links, in neuem Tab (die Eingaben bleiben stehen).
+const rechtliches = (s) => s.getByRole('navigation', { name: 'Rechtliches' });
+const linksVon = (s) => rechtliches(s).getByRole('link').evaluateAll((a) => a.map((x) => [x.textContent.trim(), x.getAttribute('href'), x.target]));
+await rechtliches(leserin).waitFor();
+assert.deepEqual(await linksVon(leserin), [['Datenschutz', DATENSCHUTZ, '_blank'], ['Impressum', IMPRESSUM, '_blank']]);
+const unterDemFormular = (await rechtliches(leserin).boundingBox()).y > (await leserin.locator('form').boundingBox()).y;
+assert.ok(unterDemFormular, 'Links stehen nicht unter dem Formular');
+// Der erste Kunde hat nichts eingetragen: dort keine Links, auch keine leeren.
+await leserin.goto(`${BASE}/anmelden`);
+await leserin.locator('form').waitFor();
+assert.equal(await rechtliches(leserin).count(), 0, 'Links des anderen Kunden');
+assert.equal(await leserin.locator('main a').count(), 0, 'Link ohne Eintrag');
+await leserin.goto(anmeldeseite);
+await rechtliches(leserin).waitFor();
 const mitglied = `mitglied-${tag}@example.test`;
 await leserin.getByLabel('E-Mail-Adresse').fill(mitglied);
 await leserin.getByRole('checkbox').check();
@@ -1477,6 +1722,20 @@ const willkommen = await mail(mitglied, 'Willkommen');
 await leserin.goto(link(willkommen, '/k/beispielverein/abmelden'));
 await leserin.getByRole('button', { name: /abbestellen|abmelden/i }).click();
 await h1(leserin, 'Sie sind abgemeldet');
+// Auch nach dem Formular (Bestätigen, Abmelden) bleiben die Links erreichbar.
+assert.equal((await linksVon(leserin)).length, 2);
+// Nur eines eingetragen: nur dieser Link. Beide leer: die Zeile verschwindet.
+for (const [datenschutz, erwartet] of [['', [['Impressum', IMPRESSUM, '_blank']]], [null, []]]) {
+  await p.getByLabel(datenschutz === null ? 'Link zum Impressum' : 'Link zur Datenschutzerklärung').fill('');
+  await p.getByRole('button', { name: 'Speichern' }).click();
+  await p.getByText('Gespeichert.').waitFor();
+  const s = await neueSeite();
+  await s.goto(anmeldeseite);
+  await s.locator('form').waitFor();
+  assert.deepEqual(await linksVon(s), erwartet);
+  assert.equal(await rechtliches(s).count(), erwartet.length ? 1 : 0, 'leere Zeile');
+  await s.context().close();
+}
 assert.equal(
   await leserin.getByRole('link', { name: 'neu anmelden' }).or(leserin.getByRole('link', { name: 'Zur Anmeldung' })).first().getAttribute('href'),
   '/k/beispielverein/anmelden',
@@ -1513,6 +1772,8 @@ await vp.context().close();
 // Eine zweite Person mit demselben Konto anlegen heißt: weiterer Zugang, kein neuer Link.
 await umschalter(p).selectOption({ label: 'Standard' });
 await h1(p, 'Übersicht');
+// Mit mehreren Kunden zählt der Name, auch „Standard“: so heißt er im Umschalter.
+await kopf(p).filter({ hasText: 'Standard' }).waitFor();
 await nav(p, 'Personen & Rechte');
 await p.getByRole('button', { name: 'Benutzer einladen' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Vera Vorstand');
@@ -1522,6 +1783,75 @@ await p.getByText('hatte schon ein Konto').waitFor();
 await nav(p, 'Empfänger');
 await p.getByText(annaDoch).first().waitFor();
 assert.ok(!(await p.locator('main').innerText()).includes(mitglied));
+
+// ---------------------------------------------------------------- Gewählter Kunde nach erneuter Anmeldung (Karte 6665C074)
+// Kopfzeile, Umschalter und der mit jeder Anfrage geschickte Kunde müssen übereinstimmen (ohne Neuladen geprüft).
+{
+  const nora = `verw-nora-${tag}@example.test`;
+  let noraLink;
+  for (const kunde of ['Standard', 'Beispielverein Nord']) {
+    await umschalter(p).selectOption({ label: kunde });
+    await h1(p, 'Übersicht');
+    await nav(p, 'Personen & Rechte');
+    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('dialog').getByLabel('Name').fill('Nora Nord');
+    await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(nora);
+    await p.getByRole('dialog').getByLabel('Verwaltung').check();
+    await p.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
+    await p.getByText(kunde === 'Standard' ? 'Nora Nord ist angelegt' : 'hatte schon ein Konto').waitFor();
+    // Den Link sofort lesen: Die zweite Mail („auch Zugang“) hat keinen.
+    noraLink ??= link(await mail(nora, 'Zugang'), '/verwaltung/einrichten');
+  }
+  await umschalter(p).selectOption({ label: 'Standard' });
+  await h1(p, 'Übersicht');
+
+  const k = await neueSeite();
+  const kg = await geraet(k, chefPasskey);
+  const stimmt = async (name, wann) => {
+    await nav(k, 'Übersicht');
+    await h1(k, 'Übersicht');
+    const [antwort] = await Promise.all([
+      k.waitForResponse((r) => /\/verwaltung\/api\/empfaenger(\?|$)/.test(r.url())),
+      nav(k, 'Empfänger'),
+    ]);
+    assert.equal(await kopf(k).innerText(), name, `${wann}: Kopfzeile`);
+    assert.equal(await umschalter(k).locator('option:checked').innerText(), name, `${wann}: Umschalter`);
+    assert.equal(antwort.request().headers()['x-mandant'], await umschalter(k).inputValue(), `${wann}: Anfrage geht an einen anderen Kunden`);
+  };
+  const neuAnmelden = async () => {
+    await k.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
+    await k.getByRole('button', { name: 'Abmelden', exact: true }).waitFor();
+    chefPasskey = await kg.schluessel();
+  };
+  await anmelden(k);
+  await h1(k, 'Übersicht');
+  chefPasskey = await kg.schluessel();
+  await umschalter(k).selectOption({ label: 'Beispielverein Nord' });
+  await h1(k, 'Übersicht');
+  await stimmt('Beispielverein Nord', 'nach dem Umschalten');
+
+  // Sitzung abgelaufen (Cookie weg), neu anmelden im selben Reiter: Die Wahl gilt weiter, auch in der Kopfzeile.
+  await k.context().clearCookies();
+  await nav(k, 'Übersicht');
+  await k.getByText('Die Sitzung ist abgelaufen. Bitte neu anmelden.').waitFor();
+  await neuAnmelden();
+  await stimmt('Beispielverein Nord', 'nach abgelaufener Sitzung');
+
+  // Abmelden vergisst die Wahl.
+  await k.getByRole('button', { name: 'Abmelden', exact: true }).click();
+  await k.getByText('Sie sind abgemeldet.').waitFor();
+  assert.equal(await k.evaluate(() => sessionStorage.getItem('nl-kunde')), null, 'Abmelden vergisst den Kunden nicht');
+  await neuAnmelden();
+  await stimmt('Standard', 'nach dem Abmelden');
+
+  // Einrichten im selben Reiter: eine zweite Person mit denselben zwei Kunden öffnet ihren Link.
+  await umschalter(k).selectOption({ label: 'Beispielverein Nord' });
+  await h1(k, 'Übersicht');
+  await passkeyEinrichten(k, noraLink);
+  await h1(k, 'Übersicht');
+  await stimmt('Beispielverein Nord', 'nach dem Einrichten');
+  await k.context().close();
+}
 
 // ---------------------------------------------------------------- Darstellung, Handy, Tastatur
 await p.getByRole('button', { name: 'Darstellung ändern' }).click();

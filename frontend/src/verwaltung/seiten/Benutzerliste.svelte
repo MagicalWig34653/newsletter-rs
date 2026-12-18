@@ -6,6 +6,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, datum, type Benutzer } from '../api.svelte';
   import Feld from '../Feld.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
@@ -46,6 +47,7 @@
   let sperrFrage = $state<Benutzer | null>(null);
 
   async function laden() {
+    fehler = null;
     const r = await anfrage<{ benutzer: Benutzer[]; gruppen: string[]; ich: number }>('GET', 'benutzer');
     if (r.status === 200) {
       benutzer = r.daten.benutzer;
@@ -68,7 +70,7 @@
         art: 'ok',
         text: r.daten.vorhanden
           ? `${neuName.trim()} hatte schon ein Konto und hat jetzt auch hier Zugang. Eine E-Mail sagt Bescheid; angemeldet wird wie bisher.`
-          : `${neuName.trim()} ist angelegt und bekommt eine E-Mail mit einem Link zum Einrichten des Passkeys (48 Stunden gültig).`,
+          : `${neuName.trim()} ist angelegt und bekommt eine E-Mail mit einem Link zum Einrichten von Passwort oder Passkey (48 Stunden gültig).`,
       };
       neuName = '';
       neuEmail = '';
@@ -95,7 +97,7 @@
     if (r.abgebrochen) return;
     meldung =
       r.status === 200
-        ? { art: 'ok', text: `${b.name} bekommt eine E-Mail mit einem neuen Link für einen Passkey (48 Stunden gültig).` }
+        ? { art: 'ok', text: `${b.name} bekommt eine E-Mail mit einem neuen Link für Passwort oder Passkey (48 Stunden gültig).` }
         : { art: 'fehler', text: r.fehler ?? '' };
   }
 
@@ -144,7 +146,7 @@
         <div class="mt-auto flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onclick={() => { bearbeiten = b; wahl = [...b.gruppen]; }} aria-label="Gruppen von {b.name} ändern">Gruppen ändern</Button>
           {#if !b.gesperrt && b.id !== ich}
-            <Button variant="outline" size="sm" disabled={laeuft} onclick={() => linkSchicken(b)} aria-label="{b.name} einen neuen Einrichtungslink schicken">{b.eingerichtet ? 'Link für neuen Passkey' : 'Einladung erneut schicken'}</Button>
+            <Button variant="outline" size="sm" disabled={laeuft} onclick={() => linkSchicken(b)} aria-label="{b.name} einen neuen Einrichtungslink schicken">{b.eingerichtet ? 'Neuen Einrichtungslink schicken' : 'Einladung erneut schicken'}</Button>
           {/if}
           {#if b.gesperrt}
             <Button variant="outline" size="sm" disabled={laeuft} onclick={() => sperren(b, false)} aria-label="{b.name} entsperren">Entsperren</Button>
@@ -161,7 +163,7 @@
 {/snippet}
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !benutzer}
   <Laden form="liste">
     <ul class="m-0 grid list-none items-start gap-3 p-0 md:grid-cols-2">
@@ -181,7 +183,7 @@
     <form class="grid gap-4" onsubmit={anlegen} novalidate>
       <Dialog.Header>
         <Dialog.Title>Benutzer {kunde ? `für ${kunde} ` : ''}einladen</Dialog.Title>
-        <Dialog.Description>{kunde ? `Zugang für den Kunden ${kunde}. ` : ''}Die Person bekommt eine E-Mail mit einem Link, über den sie ihren Passkey einrichtet (Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
+        <Dialog.Description>{kunde ? `Zugang für den Kunden ${kunde}. ` : ''}Die Person bekommt eine E-Mail mit einem Link, über den sie ein Passwort oder einen Passkey einrichtet (Passkey: Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
       </Dialog.Header>
       <Feld id="neu-name" titel="Name" fehler={neuFehler.name}>
         <Input id="neu-name" autocomplete="off" bind:value={neuName} aria-invalid={neuFehler.name ? 'true' : undefined} />

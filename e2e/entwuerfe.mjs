@@ -3,7 +3,7 @@
 // Nur Adressen unter example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
-import { mailJa } from '../scripts/mail-ja.mjs';
+import { mailJa } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK, 'BASE, MAILPIT_API oder VERWALTER_LINK fehlt');
@@ -210,7 +210,7 @@ await p.getByRole('button', { name: /Freigeben und versenden|freigeben und verse
 // Die Person landet bei den Versänden und sieht den Fortschritt.
 await p.waitForURL(new RegExp(`/verwaltung/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
-await p.getByText(/Freigegeben\. \d+ Mails? werden? nach und nach verschickt\./).waitFor();
+await p.getByText(/Freigegeben\. 1 Mail wird nach und nach verschickt\./).waitFor();
 await p.getByRole('link', { name: 'Alle Versände' }).waitFor();
 // Ein Schritt zurück führt zur Liste, nicht auf den Entwurf, der gleich wieder zum Versand weiterleitet.
 await p.goBack();

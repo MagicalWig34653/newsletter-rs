@@ -6,6 +6,8 @@
 # Welches Secret gerade gilt, steht in .env (*_SECRET); settings.sh --secret-file legt ein neues an und trägt es ein.
 # Mailserver und Absender stehen in der Datenbank (Verwaltung, „Mailserver“); SMTP_FROM, SMTP_HOST usw. und NEWSLETTER_SENDER_NAME
 # liest das Programm nur beim allerersten Start dieser Fassung, um den alten Postausgang zu übernehmen.
+# Abweichung VORLAGE-STACK[configs]: kein Prüfskript als Config nötig, die Bereitschaftsprüfung steckt im Programm.
+# Abweichung VORLAGE-SECRET[bootstrap_token]: die erste Person entsteht per admin.sh (Passkey-Link), ohne Start-Geheimnis.
 x-umgebung: &umgebung
   DB_HOST: ${DB_HOST:?DB_HOST fehlt (settings.sh)}
   DB_PORT: ${DB_PORT:-3306}

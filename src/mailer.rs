@@ -3,7 +3,7 @@
 use crate::config::SmtpTls;
 use crate::mailserver::Mailserver;
 use crate::schluessel::Schluessel;
-use crate::store::Contact;
+use crate::store::{Contact, confirm_ttl};
 use lettre::message::Mailbox;
 
 /// Eine zu versendende Mail (nur Text).
@@ -49,6 +49,7 @@ pub trait Mailer: Send + Sync {
 
 /// Bestätigungs-Mail der Anmeldung.
 pub fn confirm_mail(sender_name: &str, to: &str, link: &str) -> Mail {
+    let tage = confirm_ttl().num_days();
     Mail {
         to: to.to_string(),
         subject: "Bitte bestätigen Sie Ihre Newsletter-Anmeldung".into(),
@@ -57,11 +58,38 @@ pub fn confirm_mail(sender_name: &str, to: &str, link: &str) -> Mail {
              vielen Dank für Ihr Interesse am Newsletter von {sender_name}.\n\n\
              Bitte bestätigen Sie Ihre Anmeldung über diesen Link:\n\
              {link}\n\n\
-             Der Link ist 7 Tage gültig. Wenn Sie sich nicht angemeldet haben, können Sie diese E-Mail einfach \
+             Der Link ist {tage} Tage gültig. Wenn Sie sich nicht angemeldet haben, können Sie diese E-Mail einfach \
              ignorieren. Sie erhalten dann keine weiteren Nachrichten von uns.\n\n\
              Freundliche Grüße\n\
              Ihr Team von {sender_name}\n"
         ),
+        headers: vec![],
+        html: None,
+    }
+}
+
+/// Bestätigungs-Mail einer Vormerkung: Betreff und Text des Tags (sonst neutrale Vorschläge), darunter immer
+/// die Links zum Bestätigen und Austragen.
+pub fn vormerk_mail(
+    sender_name: &str,
+    to: &str,
+    tag: &crate::tags::Tag,
+    links: (String, String),
+) -> Mail {
+    let fuellen = |s: &str| {
+        s.replace("{{tag}}", &tag.name)
+            .replace("{{kunde}}", sender_name)
+    };
+    let text = fuellen(tag.mail_text.as_deref().unwrap_or(crate::tags::MAIL_TEXT));
+    let (ja, nein) = links;
+    Mail {
+        to: to.to_string(),
+        subject: fuellen(
+            tag.mail_betreff
+                .as_deref()
+                .unwrap_or(crate::tags::MAIL_BETREFF),
+        ),
+        body: format!("{text}\n\nBestätigen:\n{ja}\n\nAustragen:\n{nein}\n"),
         headers: vec![],
         html: None,
     }
@@ -272,6 +300,7 @@ impl SmtpMailer {
     }
 
     /// Nur für Tests: eigene Auflösung statt System-DNS.
+    #[cfg(any(test, feature = "testhilfen"))]
     pub fn mit_aufloeser(mut self, a: Aufloeser) -> Self {
         self.aufloeser = Some(a);
         self

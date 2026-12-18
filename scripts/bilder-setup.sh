@@ -31,12 +31,8 @@ aufraeumen() {
 }
 trap aufraeumen EXIT
 
-# Projektordner wie der Branch deploy (feste Dateiliste aus .github/workflows/deploy-branch.yml)
-mkdir -p "$P/deploy/swarm" "$P/deploy/compose" "$P/deploy/proxy"
-cp .env.example CHANGELOG.md "$P/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml "$P/deploy/swarm/"
-cp deploy/compose/* "$P/deploy/compose/"
-cp deploy/proxy/* "$P/deploy/proxy/"
+# Projektordner wie der Branch deploy
+deploy/branch/export.sh "$P"
 # lokal gebautes Abbild statt ghcr.io, eigene Ports und Projektname
 # Zeilen, die nicht (mehr) in der Vorlage stehen, hängt das Skript an.
 {
@@ -119,7 +115,7 @@ fenster 24
 taste 'deploy/compose/settings.sh' Enter; warte "Gruppe" 30; schuss compose-14-einstellungen "deploy/compose/settings.sh"
 taste Escape; sleep 1
 fenster 24
-DATEI=$(find "$P/backups" -type f | head -1)
+DATEI=$(find "$P/backups" -mindepth 1 -maxdepth 1 -type d | head -1)
 taste "deploy/compose/restore.sh $DATEI" Enter
 warte "<Nein>" 60
 schuss compose-15-restore-frage "deploy/compose/restore.sh"   # Standard ist Nein (--defaultno)

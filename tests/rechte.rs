@@ -2,6 +2,13 @@
 //! Speicher: Matrix aus Rechten × Newsletter × Personen für Verwaltung (HTTP) und Assistent (MCP), dazu ein
 //! Quelltext-Test, der jede Abfrage ohne Newsletter-Filter findet. Nur erfundene Daten (`example.test`).
 
+#[path = "gemeinsam/quellen.rs"]
+mod quellen;
+use quellen::{alle_quellen, ohne_testmodule, quelle};
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+use aufbau::{MemMailer, datenbank, options, rp};
+
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -10,42 +17,17 @@ use chrono::Utc;
 use http_body_util::BodyExt;
 use newsletter::benutzer::{self, RECHTE};
 use newsletter::installation::Installation;
-use newsletter::mailer::{Mail, Mailer, SendError};
-use newsletter::mailserver::{Mailserver, test_eingabe};
-use newsletter::passkey::Rp;
 use newsletter::proxy::TrustedProxies;
 use newsletter::rechte::{NEWSLETTER_RECHTE, Umfang};
-use newsletter::schluessel::test_schluessel;
-use newsletter::store::{self, Store};
-use newsletter::versand::Settings;
+use newsletter::store::Store;
 use newsletter::web::{Options, router};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tower::ServiceExt;
 
 const PUBLIC: &str = "http://news.example.test";
-
-#[derive(Default)]
-struct MemMailer {
-    sent: Mutex<Vec<Mail>>,
-}
-
-#[async_trait::async_trait]
-impl Mailer for MemMailer {
-    async fn send(&self, _ms: &Mailserver, mail: Mail) -> Result<(), SendError> {
-        self.sent.lock().unwrap().push(mail);
-        Ok(())
-    }
-}
-
-fn settings() -> Settings {
-    Settings {
-        max_attempts: 3,
-        public_url: PUBLIC.into(),
-    }
-}
 
 struct Resp {
     status: StatusCode,
@@ -77,47 +59,18 @@ struct Env {
     n2: u64,
 }
 
-fn rp() -> Rp {
-    Rp {
-        id: "news.example.test".into(),
-        origin: PUBLIC.into(),
-        name: "Beispielpraxis Newsletter".into(),
-    }
-}
-
 impl Env {
     async fn neu() -> Env {
-        let st = store::testdb::fresh().await;
-        st.mailserver_anlegen(
-            1,
-            &test_eingabe("Praxis", "127.0.0.1", 1025, "praxis@example.test"),
-            &test_schluessel(),
-            Utc::now(),
-        )
-        .await
-        .unwrap();
+        let st = datenbank("praxis@example.test").await;
         let mail = Arc::new(MemMailer::default());
         let installation = Installation::neu(false, vec![], TrustedProxies::default());
-        let mcp = newsletter::mcp::Server::fuer_test(
-            st.clone(),
-            mail.clone(),
-            settings(),
-            installation.clone(),
-        );
-        let app = router(Options {
-            store: st.clone(),
-            mailer: mail.clone(),
-            public_url: PUBLIC.into(),
-            schluessel: test_schluessel(),
-            installation,
-            signup_limit: 1000,
-            mail_limit_per_hour: 1000,
-            clock: Arc::new(Utc::now),
-            versand: settings(),
-            mcp: mcp.clone(),
-            passkey: Some(rp()),
+        let o = Options {
+            passkey: Some(rp(PUBLIC)),
             turnstile_url: "http://127.0.0.1:9/".into(),
-        });
+            ..options(&st, mail.clone(), PUBLIC, installation)
+        };
+        let mcp = o.mcp.clone();
+        let app = router(o);
         let n1: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard = 1")
             .fetch_one(st.pool())
             .await
@@ -232,15 +185,35 @@ impl Env {
     }
 }
 
-/// Die Welt der Matrix: drei Personen mit Abos, zwei Versände, fünf Personen mit Gruppen.
+/// Eine Person der Matrix mit dem, was sie laut ihren Gruppen darf.
+struct Person {
+    wer: Wer,
+    name: String,
+    /// Newsletter-Recht → Newsletter, für die es gilt.
+    rechte: BTreeMap<&'static str, BTreeSet<u64>>,
+}
+
+impl Person {
+    fn darf(&self, recht: &str, newsletter: u64) -> bool {
+        self.rechte[recht].contains(&newsletter)
+    }
+
+    fn sieht(&self, recht: &str, newsletter: &[u64]) -> bool {
+        newsletter.iter().any(|n| self.darf(recht, *n))
+    }
+}
+
+/// Die Welt der Matrix: drei Personen mit Abos, zwei Versände, fünfzehn Personen mit Gruppen.
 struct Welt {
     e: Env,
     /// (E-Mail, ID, Newsletter)
     kontakte: Vec<(&'static str, u64, Vec<u64>)>,
     /// (ID, Newsletter)
     versaende: Vec<(u64, u64)>,
-    /// (Person, Newsletter, für die jedes Newsletter-Recht gilt)
-    personen: Vec<(Wer, BTreeSet<u64>)>,
+    /// Zuerst vier mit allen Rechten (alle, nur1, nur2, beide), dann je Newsletter-Recht eine Person, die genau
+    /// dieses Recht für Newsletter 1 hat und alle anderen für Newsletter 2. So fällt auf, wenn eine Route oder ein
+    /// Werkzeug den Umfang des falschen Rechts nimmt.
+    personen: Vec<Person>,
 }
 
 async fn welt() -> Welt {
@@ -260,16 +233,42 @@ async fn welt() -> Welt {
     e.gruppe("Alle", NEWSLETTER_RECHTE, None).await;
     e.gruppe("Nur1", NEWSLETTER_RECHTE, Some(&[n1])).await;
     e.gruppe("Nur2", NEWSLETTER_RECHTE, Some(&[n2])).await;
-    let alle = e.person("alle@example.test", &["Alle"]).await;
-    let nur1 = e.person("nur1@example.test", &["Nur1"]).await;
-    let nur2 = e.person("nur2@example.test", &["Nur2"]).await;
-    let beide = e.person("beide@example.test", &["Nur1", "Nur2"]).await;
-    let personen = vec![
-        (alle, BTreeSet::from([n1, n2])),
-        (nur1, BTreeSet::from([n1])),
-        (nur2, BTreeSet::from([n2])),
-        (beide, BTreeSet::from([n1, n2])),
-    ];
+    let mut personen = vec![];
+    for (name, gruppen, newsletter) in [
+        ("alle", vec!["Alle"], BTreeSet::from([n1, n2])),
+        ("nur1", vec!["Nur1"], BTreeSet::from([n1])),
+        ("nur2", vec!["Nur2"], BTreeSet::from([n2])),
+        ("beide", vec!["Nur1", "Nur2"], BTreeSet::from([n1, n2])),
+    ] {
+        personen.push(Person {
+            wer: e.person(&format!("{name}@example.test"), &gruppen).await,
+            name: name.into(),
+            rechte: NEWSLETTER_RECHTE
+                .iter()
+                .map(|r| (*r, newsletter.clone()))
+                .collect(),
+        });
+    }
+    for (i, recht) in NEWSLETTER_RECHTE.iter().enumerate() {
+        let (eins, rest) = (format!("Eins{i}"), format!("Rest{i}"));
+        let andere: Vec<&str> = NEWSLETTER_RECHTE
+            .iter()
+            .filter(|r| *r != recht)
+            .copied()
+            .collect();
+        e.gruppe(&eins, &[recht], Some(&[n1])).await;
+        e.gruppe(&rest, &andere, Some(&[n2])).await;
+        personen.push(Person {
+            wer: e
+                .person(&format!("einzeln{i}@example.test"), &[&eins, &rest])
+                .await,
+            name: format!("{recht} nur für 1, Rest nur für 2"),
+            rechte: NEWSLETTER_RECHTE
+                .iter()
+                .map(|r| (*r, BTreeSet::from([if r == recht { n1 } else { n2 }])))
+                .collect(),
+        });
+    }
     Welt {
         kontakte: vec![
             ("a@example.test", a, vec![n1]),
@@ -282,47 +281,67 @@ async fn welt() -> Welt {
     }
 }
 
-fn sieht(erlaubt: &BTreeSet<u64>, newsletter: &[u64]) -> bool {
-    newsletter.iter().any(|n| erlaubt.contains(n))
+/// Der erwartete Status: `200`, sonst genau der genannte Ablehnungs-Status.
+fn soll(darf: bool, sonst: StatusCode) -> StatusCode {
+    if darf { StatusCode::OK } else { sonst }
+}
+
+impl Env {
+    async fn kontakt_status(&self, id: u64) -> String {
+        sqlx::query_scalar("SELECT status FROM contacts WHERE id = ?")
+            .bind(id)
+            .fetch_one(self.st.pool())
+            .await
+            .unwrap()
+    }
 }
 
 #[tokio::test]
 async fn matrix_empfaenger_je_newsletter_und_person() {
     let w = welt().await;
-    for (p, erlaubt) in &w.personen {
-        // Liste, Export und Übersicht zeigen nur Personen mit Abo in einem erlaubten Newsletter.
-        let erwartet: BTreeSet<&str> = w
-            .kontakte
-            .iter()
-            .filter(|(_, _, n)| sieht(erlaubt, n))
-            .map(|(m, _, _)| *m)
-            .collect();
-        let liste = w.e.get(p, "/verwaltung/api/empfaenger").await.json();
+    for p in &w.personen {
+        let mit_recht = |recht: &str| -> BTreeSet<&str> {
+            w.kontakte
+                .iter()
+                .filter(|(_, _, n)| p.sieht(recht, n))
+                .map(|(m, _, _)| *m)
+                .collect()
+        };
+        // Liste und Übersicht folgen `kontakte.lesen`, der Export folgt `kontakte.export`.
+        let erwartet = mit_recht("kontakte.lesen");
+        let liste = w.e.get(&p.wer, "/verwaltung/api/empfaenger").await.json();
         let da: BTreeSet<&str> = liste["empfaenger"]
             .as_array()
             .unwrap()
             .iter()
             .map(|r| r["email"].as_str().unwrap())
             .collect();
-        assert_eq!(da, erwartet, "Liste von {}", p.id);
-        assert_eq!(liste["gesamt"], erwartet.len());
-        let csv = w.e.get(p, "/verwaltung/api/empfaenger.csv").await.body;
-        for (m, _, n) in &w.kontakte {
-            assert_eq!(csv.contains(m), sieht(erlaubt, n), "CSV {m} für {}", p.id);
+        assert_eq!(da, erwartet, "Liste: {}", p.name);
+        assert_eq!(liste["gesamt"], erwartet.len(), "{}", p.name);
+        let csv = w.e.get(&p.wer, "/verwaltung/api/empfaenger.csv").await;
+        assert_eq!(csv.status, StatusCode::OK, "CSV: {}", p.name);
+        let export = mit_recht("kontakte.export");
+        for (m, _, _) in &w.kontakte {
+            assert_eq!(
+                csv.body.contains(m),
+                export.contains(m),
+                "CSV {m}: {}",
+                p.name
+            );
         }
-        let ueb = w.e.get(p, "/verwaltung/api/uebersicht").await.json();
-        assert_eq!(ueb["angemeldet"], erwartet.len(), "Übersicht von {}", p.id);
+        let ueb = w.e.get(&p.wer, "/verwaltung/api/uebersicht").await.json();
+        assert_eq!(ueb["angemeldet"], erwartet.len(), "Übersicht: {}", p.name);
         // Einzelansicht: fremde Personen gibt es nicht (404, nicht 403).
-        for (m, id, n) in &w.kontakte {
+        for (m, id, _) in &w.kontakte {
             let r =
-                w.e.get(p, &format!("/verwaltung/api/empfaenger/{id}"))
+                w.e.get(&p.wer, &format!("/verwaltung/api/empfaenger/{id}"))
                     .await;
-            let soll = if sieht(erlaubt, n) {
-                StatusCode::OK
-            } else {
-                StatusCode::NOT_FOUND
-            };
-            assert_eq!(r.status, soll, "Einzelansicht {m} für {}", p.id);
+            assert_eq!(
+                r.status,
+                soll(erwartet.contains(m), StatusCode::NOT_FOUND),
+                "Einzelansicht {m}: {}",
+                p.name
+            );
         }
     }
 }
@@ -330,51 +349,44 @@ async fn matrix_empfaenger_je_newsletter_und_person() {
 #[tokio::test]
 async fn matrix_aktionen_an_empfaengern_nur_in_erlaubten_newslettern() {
     let w = welt().await;
-    for (p, erlaubt) in &w.personen {
+    for p in &w.personen {
         for (m, id, n) in &w.kontakte {
             // Abmelden
+            let darf = p.sieht("kontakte.abmelden", n);
             let r =
                 w.e.post(
-                    p,
+                    &p.wer,
                     &format!("/verwaltung/api/empfaenger/{id}/abmelden"),
                     json!({}),
                 )
                 .await;
-            let status: String = sqlx::query_scalar("SELECT status FROM contacts WHERE id = ?")
+            assert_eq!(
+                r.status,
+                soll(darf, StatusCode::NOT_FOUND),
+                "abmelden {m}: {}",
+                p.name
+            );
+            let status = if darf { "unsubscribed" } else { "subscribed" };
+            assert_eq!(w.e.kontakt_status(*id).await, status, "{m}: {}", p.name);
+            sqlx::query("UPDATE contacts SET status = 'subscribed' WHERE id = ?")
                 .bind(id)
-                .fetch_one(w.e.st.pool())
+                .execute(w.e.st.pool())
                 .await
                 .unwrap();
-            if sieht(erlaubt, n) {
-                assert_eq!(r.status, StatusCode::OK, "abmelden {m} durch {}", p.id);
-                assert_eq!(status, "unsubscribed");
-                sqlx::query("UPDATE contacts SET status = 'subscribed' WHERE id = ?")
-                    .bind(id)
-                    .execute(w.e.st.pool())
-                    .await
-                    .unwrap();
-            } else {
-                assert_eq!(
-                    r.status,
-                    StatusCode::NOT_FOUND,
-                    "abmelden {m} durch {}",
-                    p.id
-                );
-                assert_eq!(status, "subscribed", "{m} blieb unberührt");
-            }
             // Adresse ändern: fremde Personen gibt es nicht
+            let darf = p.sieht("kontakte.aendern", n);
             let r =
                 w.e.post(
-                    p,
+                    &p.wer,
                     &format!("/verwaltung/api/empfaenger/{id}/adresse"),
-                    json!({"email": format!("neu-{id}@example.test")}),
+                    json!({"email": format!("neu-{}-{id}@example.test", p.wer.id)}),
                 )
                 .await;
             assert_eq!(
-                r.status == StatusCode::NOT_FOUND,
-                !sieht(erlaubt, n),
-                "adresse {m} durch {}: {}",
-                p.id,
+                r.status,
+                soll(darf, StatusCode::NOT_FOUND),
+                "adresse {m}: {}: {}",
+                p.name,
                 r.body
             );
             sqlx::query(
@@ -389,10 +401,61 @@ async fn matrix_aktionen_an_empfaengern_nur_in_erlaubten_newslettern() {
 }
 
 #[tokio::test]
+async fn matrix_anlegen_und_import_je_newsletter_und_person() {
+    let w = welt().await;
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    // Ein fremder Ziel-Newsletter ist eine klare Ablehnung mit dem Namen des Rechts.
+    let fremd = |recht: &str| json!({"fehler": "newsletter", "recht": recht});
+    for p in &w.personen {
+        for n in [n1, n2] {
+            let r =
+                w.e.post(
+                    &p.wer,
+                    "/verwaltung/api/empfaenger",
+                    json!({"email": format!("anlegen-{}-{n}@example.test", p.wer.id), "newsletter": n}),
+                )
+                .await;
+            let darf = p.darf("kontakte.anlegen", n);
+            assert_eq!(
+                r.status,
+                soll(darf, StatusCode::FORBIDDEN),
+                "anlegen in {n}: {}: {}",
+                p.name,
+                r.body
+            );
+            if !darf {
+                assert_eq!(r.json(), fremd("kontakte.anlegen"), "{}", p.name);
+            }
+            let r = w
+                .e
+                .post(
+                    &p.wer,
+                    "/verwaltung/api/import",
+                    json!({"newsletter": n, "ausfuehren": false, "dateien": [
+                        {"art": "angemeldet", "name": "x.csv", "inhalt": "Email Address\nimport@example.test\n"}]}),
+                )
+                .await;
+            let darf = p.darf("import.ausfuehren", n);
+            assert_eq!(
+                r.status,
+                soll(darf, StatusCode::FORBIDDEN),
+                "Import in {n}: {}: {}",
+                p.name,
+                r.body
+            );
+            if !darf {
+                assert_eq!(r.json(), fremd("import.ausfuehren"), "{}", p.name);
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn matrix_versaende_je_newsletter_und_person() {
     let w = welt().await;
-    for (p, erlaubt) in &w.personen {
-        let liste = w.e.get(p, "/verwaltung/api/versaende").await.json();
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    for p in &w.personen {
+        let liste = w.e.get(&p.wer, "/verwaltung/api/versaende").await.json();
         let da: BTreeSet<u64> = liste["versaende"]
             .as_array()
             .unwrap()
@@ -402,56 +465,157 @@ async fn matrix_versaende_je_newsletter_und_person() {
         let erwartet: BTreeSet<u64> = w
             .versaende
             .iter()
-            .filter(|(_, n)| erlaubt.contains(n))
+            .filter(|(_, n)| p.darf("versand.lesen", *n))
             .map(|(v, _)| *v)
             .collect();
-        assert_eq!(da, erwartet, "Versände von {}", p.id);
-        for (v, n) in &w.versaende {
-            let darf = erlaubt.contains(n);
-            let nicht_da = |r: &Resp| r.status == StatusCode::NOT_FOUND;
-            let r = w.e.get(p, &format!("/verwaltung/api/versaende/{v}")).await;
-            assert_eq!(!nicht_da(&r), darf, "lesen {v} durch {}", p.id);
+        assert_eq!(da, erwartet, "Versände: {}", p.name);
+    }
+    // Je Person und Newsletter ein frischer Entwurf: jede Aktion mit ihrem erwarteten Status.
+    for p in &w.personen {
+        for n in [n1, n2] {
+            let v =
+                w.e.st
+                    .create_campaign_fuer("Matrix", "Text", None, n, Utc::now())
+                    .await
+                    .unwrap();
+            let url = format!("/verwaltung/api/versaende/{v}");
+            let pruefe = |recht: &'static str, weg: &'static str, r: &Resp| {
+                assert_eq!(
+                    r.status,
+                    soll(p.darf(recht, n), StatusCode::NOT_FOUND),
+                    "{weg} in Newsletter {n}: {}: {}",
+                    p.name,
+                    r.body
+                );
+            };
+            let stand = || async { w.e.st.campaign(v).await.unwrap() };
+
+            let r = w.e.get(&p.wer, &url).await;
+            pruefe("versand.lesen", "lesen", &r);
             let r =
                 w.e.post(
-                    p,
-                    &format!("/verwaltung/api/versaende/{v}"),
-                    json!({"betreff": "Neu", "text": "Neu"}),
+                    &p.wer,
+                    "/verwaltung/api/versaende/vorschau",
+                    json!({"id": v}),
                 )
                 .await;
-            assert_eq!(!nicht_da(&r), darf, "ändern {v} durch {}", p.id);
-            for weg in ["anhalten", "fortsetzen", "freigeben"] {
-                let r =
-                    w.e.post(
-                        p,
-                        &format!("/verwaltung/api/versaende/{v}/{weg}"),
-                        json!({"code": "000000"}),
-                    )
-                    .await;
-                assert_eq!(!nicht_da(&r), darf, "{weg} {v} durch {}", p.id);
-            }
+            pruefe("versand.lesen", "vorschau", &r);
             let r =
-                w.e.post(p, &format!("/verwaltung/api/versaende/{v}/test"), json!({}))
+                w.e.post(&p.wer, &url, json!({"betreff": "Neu", "text": "Neu"}))
                     .await;
-            assert_eq!(!nicht_da(&r), darf, "test {v} durch {}", p.id);
+            pruefe("versand.bearbeiten", "ändern", &r);
+            let betreff = if p.darf("versand.bearbeiten", n) {
+                "Neu"
+            } else {
+                "Matrix"
+            };
+            assert_eq!(stand().await.subject, betreff, "{}", p.name);
             let r =
                 w.e.post(
-                    p,
-                    &format!("/verwaltung/api/versaende/{v}/mailserver"),
+                    &p.wer,
+                    &format!("{url}/mailserver"),
                     json!({"mailserver": 1}),
                 )
                 .await;
-            assert_eq!(!nicht_da(&r), darf, "mailserver {v} durch {}", p.id);
+            pruefe("versand.bearbeiten", "mailserver", &r);
+            let r = w.e.post(&p.wer, &format!("{url}/test"), json!({})).await;
+            pruefe("versand.bearbeiten", "test", &r);
+
+            let code = w.e.st.mark_tested(&stand().await).await.unwrap();
+            let r =
+                w.e.post(&p.wer, &format!("{url}/freigeben"), json!({"code": code}))
+                    .await;
+            pruefe("versand.freigeben", "freigeben", &r);
+            if !p.darf("versand.freigeben", n) {
+                assert_eq!(stand().await.status, "draft", "{}", p.name);
+                w.e.st
+                    .approve_tested_campaign(v, &code, Utc::now())
+                    .await
+                    .unwrap();
+            }
+            let r =
+                w.e.post(&p.wer, &format!("{url}/anhalten"), json!({}))
+                    .await;
+            pruefe("versand.freigeben", "anhalten", &r);
+            if !p.darf("versand.freigeben", n) {
+                assert_eq!(stand().await.status, "approved", "{}", p.name);
+                w.e.st.pause_campaign(v).await.unwrap();
+            }
+            assert_eq!(stand().await.status, "paused", "{}", p.name);
+            let r =
+                w.e.post(&p.wer, &format!("{url}/fortsetzen"), json!({}))
+                    .await;
+            pruefe("versand.freigeben", "fortsetzen", &r);
+            let danach = if p.darf("versand.freigeben", n) {
+                "sending"
+            } else {
+                "paused"
+            };
+            assert_eq!(stand().await.status, danach, "{}", p.name);
         }
     }
+}
+
+#[tokio::test]
+async fn freigabe_ueber_http_geht_nur_mit_umfang() {
+    let w = welt().await;
+    let (v1, _) = w.versaende[0];
+    let [_, nur1, nur2, ..] = &w.personen[..] else {
+        panic!()
+    };
+    let url = format!("/verwaltung/api/versaende/{v1}");
+    let r = w.e.post(&nur1.wer, &format!("{url}/test"), json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["empfaenger_bei_freigabe"], 2, "a und c");
+    let code = {
+        let mails = w.e.mail.sent.lock().unwrap();
+        let (_, nach) = mails
+            .last()
+            .expect("Test-Mail")
+            .body
+            .split_once("Freigabe-Code: ")
+            .expect("Code in der Test-Mail");
+        nach.split_whitespace().next().unwrap().to_string()
+    };
+    let sendungen = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT c.email FROM deliveries d JOIN contacts c ON c.id = d.contact_id WHERE d.campaign_id = ? ORDER BY c.email",
+        )
+        .bind(v1)
+        .fetch_all(w.e.st.pool())
+        .await
+        .unwrap()
+    };
+    // Auch mit dem richtigen Code gibt es den Versand für Newsletter 2 allein nicht.
+    let r =
+        w.e.post(
+            &nur2.wer,
+            &format!("{url}/freigeben"),
+            json!({"code": code}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert!(sendungen().await.is_empty());
+    let r =
+        w.e.post(
+            &nur1.wer,
+            &format!("{url}/freigeben"),
+            json!({"code": code}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json(), json!({"sendungen": 2}));
+    assert_eq!(sendungen().await, ["a@example.test", "c@example.test"]);
 }
 
 #[tokio::test]
 async fn versand_anlegen_nur_fuer_erlaubte_newsletter() {
     let w = welt().await;
     let (n1, n2) = (w.e.n1, w.e.n2);
-    let [(alle, _), (nur1, _), (nur2, _), (beide, _)] = &w.personen[..] else {
+    let [alle, nur1, nur2, beide, ..] = &w.personen[..] else {
         panic!()
     };
+    let (alle, nur1, nur2, beide) = (&alle.wer, &nur1.wer, &nur2.wer, &beide.wer);
     let entwurf = |nl: Option<u64>| {
         let mut v = json!({"betreff": "Neu", "text": "Hallo"});
         if let Some(n) = nl {
@@ -584,7 +748,7 @@ async fn freigabe_geht_nur_an_die_abos_des_newsletters() {
 #[tokio::test]
 async fn import_fasst_fremde_newsletter_nicht_an() {
     let w = welt().await;
-    let (nur1, _) = &w.personen[1];
+    let nur1 = &w.personen[1].wer;
     // b@ gehört nur zu Newsletter 2: die Person mit Rechten für Newsletter 1 darf ihn nicht abmelden.
     let r = w
         .e
@@ -620,6 +784,97 @@ async fn import_fasst_fremde_newsletter_nicht_an() {
         )
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+}
+
+/// Abos einer Person (Newsletter-IDs), nach ID sortiert.
+async fn abos_von(st: &Store, email: &str) -> Vec<u64> {
+    sqlx::query_scalar(
+        "SELECT a.newsletter_id FROM abos a JOIN contacts c ON c.id = a.contact_id \
+         WHERE c.email = ? ORDER BY a.newsletter_id",
+    )
+    .bind(email)
+    .fetch_all(st.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn import_wirkt_nur_auf_den_gewaehlten_newsletter() {
+    let w = welt().await;
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    // Die Person mit Recht für alle Newsletter wählt Newsletter 1: b@ gehört nur zu Newsletter 2 und bleibt.
+    let alle = &w.personen[0].wer;
+    let r = w
+        .e
+        .post(
+            alle,
+            "/verwaltung/api/import",
+            json!({"ausfuehren": true, "newsletter": n1, "dateien": [{
+                "art": "abgemeldet", "name": "weg.csv",
+                "inhalt": "Email Address,UNSUB_TIME\nb@example.test,2026-12-01 10:00:00\na@example.test,2026-12-01 10:00:00\n"}]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["fremd"], 1, "{}", r.body);
+    let status = |m: &'static str| {
+        let st = w.e.st.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT status FROM contacts WHERE email = ?")
+                .bind(m)
+                .fetch_one(st.pool())
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(status("b@example.test").await, "subscribed");
+    assert_eq!(status("a@example.test").await, "unsubscribed");
+    // Eine neue Adresse bekommt ihr Abo nur im gewählten Newsletter.
+    let r =
+        w.e.post(
+            alle,
+            "/verwaltung/api/import",
+            json!({"ausfuehren": true, "newsletter": n2, "dateien": [{
+                "art": "angemeldet", "name": "neu.csv",
+                "inhalt": "Email Address,CONFIRM_TIME\nneu@example.test,2026-12-01 10:00:00\n"}]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(abos_von(&w.e.st, "neu@example.test").await, vec![n2]);
+}
+
+#[tokio::test]
+async fn empfaenger_hinzufuegen_wirkt_nur_auf_den_gewaehlten_newsletter() {
+    let w = welt().await;
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    let alle = &w.personen[0].wer;
+    // b@ gehört nur zu Newsletter 2: in Newsletter 1 bleibt die Person unberührt, die Antwort nennt keine ID.
+    let r =
+        w.e.post(
+            alle,
+            "/verwaltung/api/empfaenger",
+            json!({"email": "b@example.test", "newsletter": n1}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.json()["id"].is_null(), "{}", r.body);
+    assert_eq!(r.json()["bestaetigung_gesendet"], false, "{}", r.body);
+    let angefragt: Option<i64> =
+        sqlx::query_scalar("SELECT request_at FROM contacts WHERE email = 'b@example.test'")
+            .fetch_one(w.e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(angefragt, None);
+    assert_eq!(abos_von(&w.e.st, "b@example.test").await, vec![n2]);
+    // Eine neue Adresse bekommt ihr Abo nur im gewählten Newsletter.
+    let r =
+        w.e.post(
+            alle,
+            "/verwaltung/api/empfaenger",
+            json!({"email": "neu@example.test", "newsletter": n2}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(abos_von(&w.e.st, "neu@example.test").await, vec![n2]);
 }
 
 #[tokio::test]
@@ -727,7 +982,7 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
     assert!(g.rechte.iter().any(|r| r == "kontakte.export"));
     assert_eq!(g.newsletter, vec![n2]);
     // Ohne das Recht kein Zugriff.
-    let (nur1, _) = &w.personen[1];
+    let nur1 = &w.personen[1].wer;
     let r =
         w.e.post(
             nur1,
@@ -763,9 +1018,10 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
     let (n1, n2) = (w.e.n1, w.e.n2);
     let (v1, _) = w.versaende[0];
     let (v2, _) = w.versaende[1];
-    let [(alle, _), (nur1, _), (nur2, _), (beide, _)] = &w.personen[..] else {
+    let [alle, nur1, nur2, beide, ..] = &w.personen[..] else {
         panic!()
     };
+    let (alle, nur1, nur2, beide) = (&alle.wer, &nur1.wer, &nur2.wer, &beide.wer);
     let e = &w.e;
     // Liste: nur die eigenen Versände
     let (f, t) = werkzeug(e, nur1, "newsletter_liste", json!({})).await;
@@ -783,9 +1039,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
     .await;
     assert!(!f && t.contains("Zwei") && !t.contains("Eins"), "{t}");
     // Fremde Newsletter lehnt jedes Werkzeug ab
-    let fremd = |t: &str| {
-        t.contains("nicht gefunden") || t.contains("gibt es nicht") || t.contains("für dich nicht")
-    };
+    let nur_eins = e.zur_wahl(n1).await;
     for (name, args) in [
         ("bericht", json!({"id": v2})),
         ("test_mail_senden", json!({"id": v2})),
@@ -806,11 +1060,17 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
             json!({"newsletter": "zweiter", "angemeldet": "x.csv"}),
         ),
     ] {
+        // Mit `id` gibt es den Versand nicht, mit genanntem Newsletter gibt es den Newsletter nicht.
+        let soll = if args["id"].is_null() {
+            nur_eins.clone()
+        } else {
+            nicht_da(v2)
+        };
         let (f, t) = werkzeug(e, nur1, name, args).await;
-        assert!(f && fremd(&t), "{name} für Newsletter 2 durch nur1: {t}");
+        assert_eq!((f, t), (true, soll), "{name} für Newsletter 2 durch nur1");
     }
     let (f, t) = werkzeug(e, nur2, "bericht", json!({"id": v1})).await;
-    assert!(f && fremd(&t), "{t}");
+    assert_eq!((f, t), (true, nicht_da(v1)));
     // Eigene Newsletter gehen
     let (f, t) = werkzeug(e, nur1, "bericht", json!({"id": v1})).await;
     assert!(!f, "{t}");
@@ -834,12 +1094,15 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         ),
     ] {
         let (f, t) = werkzeug(e, beide, name, args).await;
-        assert!(f && t.contains("anderen Newsletter"), "{name}: {t}");
+        let soll = format!(
+            "Der Versand {v1} gehört zu einem anderen Newsletter als dem genannten. Lass den Parameter weg oder nimm den passenden."
+        );
+        assert_eq!((f, t), (true, soll), "{name}");
     }
     let (f, t) = werkzeug(e, beide, "bericht", json!({"id": v1, "newsletter": n1})).await;
     assert!(!f, "{t}");
     let (f, t) = werkzeug(e, nur1, "bericht", json!({"id": v1, "newsletter": n2})).await;
-    assert!(f && t.contains("für dich nicht"), "{t}");
+    assert_eq!((f, t), (true, nur_eins));
     // Eigene Newsletter gehen
     let (f, t) = werkzeug(e, nur1, "bericht", json!({"id": v1})).await;
     assert!(!f, "{t}");
@@ -898,7 +1161,10 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         .unwrap();
     for t in l["result"]["tools"].as_array().unwrap() {
         let name = t["name"].as_str().unwrap();
-        if matches!(name, "kunden" | "foto_uebernehmen") {
+        // Tags und Interessenten gehören zum Kunden, nicht zu einem Newsletter.
+        if matches!(name, "kunden" | "foto_uebernehmen" | "interessenten")
+            || name.starts_with("tag")
+        {
             continue;
         }
         assert!(
@@ -908,11 +1174,424 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
     }
 }
 
+fn nicht_da(id: u64) -> String {
+    format!("Newsletter {id} gibt es nicht. Die vorhandenen zeigt das Werkzeug newsletter_liste.")
+}
+
+impl Env {
+    /// Die Meldung für einen fremden Newsletter, wenn die Person nur `newsletter` zur Wahl hat.
+    async fn zur_wahl(&self, newsletter: u64) -> String {
+        let (name, kennung): (String, String) =
+            sqlx::query_as("SELECT name, kennung FROM newsletters WHERE id = ?")
+                .bind(newsletter)
+                .fetch_one(self.st.pool())
+                .await
+                .unwrap();
+        format!("Diesen Newsletter gibt es für dich nicht. Zur Wahl: {name} ({kennung}).")
+    }
+}
+
+#[tokio::test]
+async fn matrix_assistent_je_newsletter_und_person() {
+    let w = welt().await;
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    let e = &w.e;
+    sqlx::query("UPDATE mandanten SET pruefadressen = 'pruefung@example.test' WHERE id = 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    // Die Liste folgt `assistent.lesen` (vor den Entwürfen unten, sie zeigt nur die letzten 20).
+    for p in &w.personen {
+        let (f, t) = werkzeug(e, &p.wer, "newsletter_liste", json!({})).await;
+        assert!(!f, "{}: {t}", p.name);
+        for (betreff, n) in [("„Eins“", n1), ("„Zwei“", n2)] {
+            let darf = p.darf("assistent.lesen", n);
+            assert_eq!(
+                t.contains(betreff),
+                darf,
+                "Liste {betreff}: {}: {t}",
+                p.name
+            );
+        }
+    }
+    for p in &w.personen {
+        for n in [n1, n2] {
+            let andere = if n == n1 { n2 } else { n1 };
+            let v =
+                e.st.create_campaign_fuer("Matrix", "Text", None, n, Utc::now())
+                    .await
+                    .unwrap();
+            // Antwort: erlaubt beginnt sie mit `gut`, sonst ist sie genau `nicht_da`.
+            let pruefe = |recht: &str, weg: &str, (f, t): (bool, String), gut: String| {
+                if p.darf(recht, n) {
+                    assert!(!f && t.starts_with(&gut), "{weg} in {n}: {}: {t}", p.name);
+                } else {
+                    assert_eq!((f, t), (true, nicht_da(v)), "{weg} in {n}: {}", p.name);
+                }
+            };
+            let status = || async { e.st.campaign(v).await.unwrap().status };
+            let r = werkzeug(e, &p.wer, "bericht", json!({"id": v})).await;
+            pruefe("assistent.lesen", "bericht", r, format!("Newsletter {v}: "));
+            let senden = "assistent.versenden";
+            let r = werkzeug(
+                e,
+                &p.wer,
+                "entwurf_speichern",
+                json!({"id": v, "betreff": "Neu", "text": "T"}),
+            )
+            .await;
+            pruefe(senden, "entwurf", r, format!("Entwurf {v} gespeichert."));
+            let r = werkzeug(e, &p.wer, "test_mail_senden", json!({"id": v})).await;
+            pruefe(senden, "test", r, "Test-Mail „[Test] ".into());
+
+            let code =
+                e.st.mark_tested(&e.st.campaign(v).await.unwrap())
+                    .await
+                    .unwrap();
+            let args = json!({"id": v, "freigabe_code": code});
+            let r = werkzeug(e, &p.wer, "freigeben", args).await;
+            pruefe(
+                senden,
+                "freigeben",
+                r,
+                format!("Newsletter {v} freigegeben für "),
+            );
+            if !p.darf(senden, n) {
+                assert_eq!(status().await, "draft");
+                e.st.approve_tested_campaign(v, &code, Utc::now())
+                    .await
+                    .unwrap();
+            }
+            let r = werkzeug(e, &p.wer, "anhalten", json!({"id": v})).await;
+            pruefe(
+                senden,
+                "anhalten",
+                r,
+                format!("Versand von Newsletter {v} angehalten."),
+            );
+            if !p.darf(senden, n) {
+                assert_eq!(status().await, "approved");
+                e.st.pause_campaign(v).await.unwrap();
+            }
+            let r = werkzeug(e, &p.wer, "fortsetzen", json!({"id": v})).await;
+            pruefe(
+                senden,
+                "fortsetzen",
+                r,
+                format!("Versand von Newsletter {v} läuft weiter."),
+            );
+
+            // Neuer Entwurf und Import nennen den Ziel-Newsletter.
+            let args = json!({"newsletter": n, "betreff": "Neu", "text": "T"});
+            let (f, t) = werkzeug(e, &p.wer, "entwurf_speichern", args).await;
+            if p.darf(senden, n) {
+                assert!(!f && t.starts_with("Entwurf "), "{}: {t}", p.name);
+            } else if p.sieht(senden, &[n1, n2]) {
+                assert_eq!((f, t), (true, e.zur_wahl(andere).await), "{}", p.name);
+            }
+            let args = json!({"newsletter": n, "angemeldet": "x.csv"});
+            let (f, t) = werkzeug(e, &p.wer, "import_mailchimp", args).await;
+            let soll = if p.darf(senden, n) {
+                "Import über den Assistenten ist nicht eingerichtet (der Import-Ordner ist auf dem Server nicht eingehängt).".into()
+            } else {
+                e.zur_wahl(andere).await
+            };
+            assert_eq!((f, t), (true, soll), "Import in {n}: {}", p.name);
+        }
+    }
+}
+
+// ------------------------------------------------------------- newsletter.bearbeiten und newsletter.verwalten
+
+async fn name_und_kennung(e: &Env, n: u64) -> (String, String) {
+    sqlx::query_as("SELECT name, kennung FROM newsletters WHERE id = ?")
+        .bind(n)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap()
+}
+
+/// Recht × Newsletter × Person, Verwaltung und Assistent: den Namen ändert nur `newsletter.bearbeiten` für diesen
+/// Newsletter, die Kennung nur das Kundenrecht `newsletter.verwalten`. Ohne Recht bleibt alles, wie es war.
+#[tokio::test]
+async fn matrix_newsletter_aendern_je_newsletter_und_person() {
+    let mut w = welt().await;
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    // Dazu Personen mit dem Kundenrecht: Die Auswahl der Gruppe (nur Newsletter 1) schränkt es nicht ein.
+    w.e.gruppe("Verwalten", &["newsletter.verwalten"], Some(&[n1]))
+        .await;
+    w.e.gruppe("Chat", &["assistent.versenden"], None).await;
+    let mut personen: Vec<(Person, bool)> = vec![];
+    for p in w.personen.drain(..) {
+        personen.push((p, false));
+    }
+    for (name, gruppen) in [
+        ("verwalten", vec!["Verwalten"]),
+        ("verwalten-chat", vec!["Verwalten", "Chat"]),
+    ] {
+        let mut rechte: BTreeMap<&'static str, BTreeSet<u64>> = NEWSLETTER_RECHTE
+            .iter()
+            .map(|r| (*r, BTreeSet::new()))
+            .collect();
+        if gruppen.contains(&"Chat") {
+            rechte.insert("assistent.versenden", BTreeSet::from([n1, n2]));
+        }
+        let wer = w.e.person(&format!("{name}@example.test"), &gruppen).await;
+        personen.push((
+            Person {
+                wer,
+                name: name.into(),
+                rechte,
+            },
+            true,
+        ));
+    }
+    let e = &w.e;
+    let mut lauf = 0;
+    for (p, verwaltet) in &personen {
+        for n in [n1, n2] {
+            lauf += 1;
+            let wer = &p.name;
+            let darf = p.darf("newsletter.bearbeiten", n);
+            let irgendwo = !p.rechte["newsletter.bearbeiten"].is_empty();
+            let sonst = if irgendwo {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::FORBIDDEN
+            };
+
+            // Verwaltung: Name.
+            let vorher = name_und_kennung(e, n).await;
+            let neu = format!("Name {lauf}");
+            let r = e
+                .post(
+                    &p.wer,
+                    &format!("/verwaltung/api/newsletter/{n}/name"),
+                    json!({"name": neu}),
+                )
+                .await;
+            assert_eq!(r.status, soll(darf, sonst), "Name {n}: {wer}: {}", r.body);
+            let soll_name = if darf { neu } else { vorher.0.clone() };
+            assert_eq!(
+                name_und_kennung(e, n).await,
+                (soll_name, vorher.1.clone()),
+                "Name {n}: {wer}"
+            );
+
+            // Verwaltung: Kennung.
+            let vorher = name_und_kennung(e, n).await;
+            let neu = format!("kennung-{lauf}");
+            let r = e
+                .post(
+                    &p.wer,
+                    &format!("/verwaltung/api/newsletter/{n}/kennung"),
+                    json!({"kennung": neu}),
+                )
+                .await;
+            assert_eq!(
+                r.status,
+                soll(*verwaltet, StatusCode::FORBIDDEN),
+                "Kennung {n}: {wer}: {}",
+                r.body
+            );
+            let soll_kennung = if *verwaltet { neu } else { vorher.1.clone() };
+            assert_eq!(
+                name_und_kennung(e, n).await,
+                (vorher.0.clone(), soll_kennung),
+                "Kennung {n}: {wer}"
+            );
+
+            // Assistent: zusätzlich braucht er sein Recht für den Newsletter (beim Namen) bzw. überhaupt.
+            let vorher = name_und_kennung(e, n).await;
+            let neu = format!("Chat {lauf}");
+            let (f, t) = werkzeug(
+                e,
+                &p.wer,
+                "newsletter_aendern",
+                json!({"newsletter": n, "name": neu}),
+            )
+            .await;
+            let chat = darf && p.darf("assistent.versenden", n);
+            assert_eq!(!f, chat, "MCP Name {n}: {wer}: {t}");
+            if !chat {
+                assert!(
+                    t.starts_with("Diesen Newsletter gibt es für dich nicht")
+                        || t == "Dafür fehlt dir das Recht.",
+                    "MCP Name {n}: {wer}: {t}"
+                );
+            }
+            let soll_name = if chat { neu } else { vorher.0.clone() };
+            assert_eq!(
+                name_und_kennung(e, n).await.0,
+                soll_name,
+                "MCP Name {n}: {wer}"
+            );
+
+            let vorher = name_und_kennung(e, n).await;
+            let neu = format!("chat-{lauf}");
+            let (f, t) = werkzeug(
+                e,
+                &p.wer,
+                "newsletter_aendern",
+                json!({"newsletter": n, "kennung": neu}),
+            )
+            .await;
+            let chat = *verwaltet && p.darf("assistent.versenden", n);
+            assert_eq!(!f, chat, "MCP Kennung {n}: {wer}: {t}");
+            let soll_kennung = if chat { neu } else { vorher.1.clone() };
+            assert_eq!(
+                name_und_kennung(e, n).await.1,
+                soll_kennung,
+                "MCP Kennung {n}: {wer}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn newsletter_aendern_prueft_eingaben_und_kunde() {
+    let w = welt().await;
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    let e = &w.e;
+    e.gruppe(
+        "Beides",
+        &[
+            "newsletter.bearbeiten",
+            "newsletter.verwalten",
+            "assistent.versenden",
+        ],
+        None,
+    )
+    .await;
+    let wer = e.person("beides@example.test", &["Beides"]).await;
+    let name_url = format!("/verwaltung/api/newsletter/{n1}/name");
+    let kennung_url = format!("/verwaltung/api/newsletter/{n1}/kennung");
+    let vorher = name_und_kennung(e, n1).await;
+    let zweiter = name_und_kennung(e, n2).await;
+    // Leer, zu lang, Zeilenumbruch, und doppelt: Der Assistent findet Newsletter über Name oder Kennung.
+    let lang = "x".repeat(201);
+    for name in [
+        "",
+        "   ",
+        lang.as_str(),
+        "a\nb",
+        zweiter.0.as_str(),
+        zweiter.1.as_str(),
+    ] {
+        let r = e.post(&wer, &name_url, json!({"name": name})).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Name {name:?}: {}",
+            r.body
+        );
+    }
+    let lang = "x".repeat(41);
+    for kennung in [
+        "",
+        "Mit Leerzeichen",
+        "Groß",
+        "-vorn",
+        "a/b",
+        lang.as_str(),
+        zweiter.1.as_str(),
+    ] {
+        let r = e
+            .post(&wer, &kennung_url, json!({"kennung": kennung}))
+            .await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Kennung {kennung:?}: {}",
+            r.body
+        );
+    }
+    assert_eq!(name_und_kennung(e, n1).await, vorher);
+    // Beides zugleich: Scheitert eines, bleibt auch das andere.
+    let (f, t) = werkzeug(
+        e,
+        &wer,
+        "newsletter_aendern",
+        json!({"newsletter": n1, "name": "Neu", "kennung": "a/b"}),
+    )
+    .await;
+    assert!(f, "{t}");
+    assert_eq!(name_und_kennung(e, n1).await, vorher);
+    let (f, t) = werkzeug(e, &wer, "newsletter_aendern", json!({"newsletter": n1})).await;
+    assert!(f, "{t}");
+    // Ein Newsletter eines anderen Kunden ist nicht da.
+    let k2 = sqlx::query("INSERT INTO mandanten (name, kennung) VALUES ('Zweiter Kunde', 'zwei')")
+        .execute(e.st.pool())
+        .await
+        .unwrap()
+        .last_insert_id();
+    let fremd = sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (?, 'fremd', 'Fremd')",
+    )
+    .bind(k2)
+    .execute(e.st.pool())
+    .await
+    .unwrap()
+    .last_insert_id();
+    for (pfad, body) in [
+        ("name", json!({"name": "Gekapert"})),
+        ("kennung", json!({"kennung": "gekapert"})),
+    ] {
+        let r = e
+            .post(
+                &wer,
+                &format!("/verwaltung/api/newsletter/{fremd}/{pfad}"),
+                body,
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{pfad}: {}", r.body);
+    }
+    assert_eq!(
+        name_und_kennung(e, fremd).await,
+        ("Fremd".to_string(), "fremd".to_string())
+    );
+    // Die Änderung steht im Protokoll.
+    let r = e
+        .post(&wer, &name_url, json!({"name": "  Rezepte  "}))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(name_und_kennung(e, n1).await.0, "Rezepte");
+    let zeilen: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'newsletter.aendern' AND object_id = ?",
+    )
+    .bind(n1)
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(zeilen, 1);
+}
+
+/// Konzept Abschnitt 5: Die Gruppen, die es schon gibt, bekommen die neuen Rechte.
+#[tokio::test]
+async fn bestehende_gruppen_bekommen_die_neuen_rechte() {
+    let e = Env::neu().await;
+    let mut ist: Vec<(String, String)> = sqlx::query_as(
+        "SELECT g.name, r.`right` FROM user_group_rights r JOIN user_groups g ON g.id = r.group_id \
+         WHERE g.mandant_id = 1 AND r.`right` LIKE 'newsletter.%'",
+    )
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    ist.sort();
+    let soll = [
+        ("Adresspflege", "newsletter.bearbeiten"),
+        ("Verwaltung", "newsletter.bearbeiten"),
+        ("Verwaltung", "newsletter.verwalten"),
+    ];
+    assert_eq!(ist, soll.map(|(g, r)| (g.to_string(), r.to_string())));
+}
+
 // -------------------------------------------------------------------------------- keine Abfrage ohne Filter
 
 /// Jedes Recht ist entweder ein Newsletter-Recht (gilt je Newsletter) oder ein Kundenrecht (gilt für den ganzen
 /// Kunden). Ein neues Recht muss hier eingeordnet werden, sonst fällt dieser Test durch.
 const KUNDENRECHTE: &[&str] = &[
+    "newsletter.verwalten",
     "benutzer.verwalten",
     "gruppen.verwalten",
     "mailserver.verwalten",
@@ -933,73 +1612,201 @@ fn jedes_recht_ist_eingeordnet() {
     }
 }
 
-/// Jede Quelldatei unter `src/`: eine neue Datei mit Abfragen fällt dem Scan sofort auf.
-fn alle_quellen() -> Vec<String> {
-    let mut d: Vec<String> = std::fs::read_dir(format!("{}/src", env!("CARGO_MANIFEST_DIR")))
-        .unwrap()
-        .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter(|n| n.ends_with(".rs"))
-        .collect();
-    d.sort();
-    d
+fn ist_kommentar(zeile: &str) -> bool {
+    zeile.trim_start().starts_with("//")
 }
 
-fn quelle(datei: &str) -> String {
-    std::fs::read_to_string(format!("{}/src/{datei}", env!("CARGO_MANIFEST_DIR"))).unwrap()
-}
-
-/// Die Abfragen auf Personen, Versände, Abos und Sendungen in den Dateien, die Rechte durchsetzen: Jede nimmt ihren
-/// Filter aus dem `Umfang` oder trägt `// nl-frei: <Grund>` (der Versand ist schon geprüft, Kundenebene, Systemlauf).
-#[test]
-fn keine_abfrage_ohne_newsletter_filter() {
-    let tabellen = ["contacts", "abos", "campaigns", "deliveries"];
-    let mut fehlt = vec![];
-    for datei in alle_quellen() {
-        let datei = datei.as_str();
-        let text = quelle(datei);
-        // Der Testteil am Ende einer Datei legt Testdaten an und ist kein Abfragepfad.
-        let text = text
-            .split("\n#[cfg(test)]")
-            .next()
-            .unwrap_or_default()
-            .to_string();
-        let zeilen: Vec<&str> = text.lines().collect();
-        for (i, z) in zeilen.iter().enumerate() {
-            let trifft = ["FROM", "JOIN", "UPDATE", "INTO"].iter().any(|k| {
-                tabellen.iter().any(|t| {
-                    z.contains(&format!("{k} {t} "))
-                        || z.contains(&format!("{k} {t}\""))
-                        || z.ends_with(&format!("{k} {t}"))
-                })
-            });
-            if !trifft || z.trim_start().starts_with("//") {
+/// Wörter (klein) und Satzzeichen mit ihrer Zeile; Leerraum, Zeilenfortsetzung, `\n` und Backticks trennen nur.
+fn zerlegen(zeilen: &[&str]) -> Vec<(usize, String)> {
+    let mut aus = vec![];
+    for (i, z) in zeilen.iter().enumerate() {
+        if ist_kommentar(z) {
+            continue;
+        }
+        let z = z.replace("\\n", " ").replace("\\t", " ");
+        let mut wort = String::new();
+        for c in z.chars().chain([' ']) {
+            if c.is_alphanumeric() || c == '_' {
+                wort.extend(c.to_lowercase());
                 continue;
             }
-            // Die Anweisung: ab der Zeile mit `sqlx::query` davor bis zum `.await` danach.
-            let von = (0..=i)
-                .rev()
-                .find(|&j| zeilen[j].contains("sqlx::query") || zeilen[j].starts_with("const "))
-                .unwrap_or(i);
-            let bis = (i..zeilen.len())
-                .find(|&j| zeilen[j].contains(".await") || zeilen[j].trim_end().ends_with("\";"))
-                .unwrap_or(i);
-            let anweisung = zeilen[von..=bis].join("\n").to_lowercase();
-            let davor = zeilen[von.saturating_sub(3)..von].join("\n");
-            // `{wo}` baut `filter_sql`, das den Umfang einsetzt.
-            if !(anweisung.contains("umfang")
-                || anweisung.contains("{wo}")
-                || anweisung.contains("nl-frei:")
-                || davor.contains("nl-frei:"))
-            {
-                fehlt.push(format!("{datei}:{}: {}", i + 1, z.trim()));
+            if !wort.is_empty() {
+                aus.push((i, std::mem::take(&mut wort)));
             }
+            if !(c.is_whitespace() || c == '\\' || c == '`') {
+                aus.push((i, c.to_string()));
+            }
+        }
+    }
+    aus
+}
+
+/// Steht an Stelle `i` eine Tabelle mit Abonnentendaten hinter FROM, JOIN, UPDATE, INTO oder in einer Komma-Liste?
+fn ist_tabellenzugriff(w: &[(usize, String)], i: usize) -> bool {
+    if !["contacts", "abos", "campaigns", "deliveries"].contains(&w[i].1.as_str()) || i == 0 {
+        return false;
+    }
+    match w[i - 1].1.as_str() {
+        "from" | "join" | "update" | "into" => true,
+        "," => w[..i - 1]
+            .iter()
+            .rev()
+            .take(8)
+            .map(|(_, x)| x.as_str())
+            .take_while(|x| {
+                (*x == "," || x.chars().all(|c| c.is_alphanumeric() || c == '_'))
+                    && !["select", "where", "by", "set", "values"].contains(x)
+            })
+            .any(|x| x == "from"),
+        _ => false,
+    }
+}
+
+/// Prüfungen, die ein Freigabe-Kommentar nennen darf (dazu die Namen der Rechte).
+const PRUEFUNGEN: &[&str] = &[
+    "kontakt_gate",
+    "versand_gate",
+    "versand_pruefen",
+    "ziel_pruefen",
+    "ziel_newsletter",
+    "newsletter_waehlen",
+    "list_campaigns",
+    "Umfang::kontakte",
+    "Umfang::versaende",
+];
+
+/// `nl-frei:` gilt nur mit benannter Prüfung: eine aus [`PRUEFUNGEN`] oder ein Recht in Backticks. Wo gar keine
+/// Person fragt, beginnt der Grund mit „Systemlauf“ oder „Öffentlicher Weg“.
+fn freigabe_benannt(text: &str) -> bool {
+    text.split("nl-frei:").skip(1).any(|grund| {
+        let grund = grund.trim_start();
+        let kommentar = grund.lines().next().unwrap_or_default();
+        grund.starts_with("Systemlauf")
+            || grund.starts_with("Öffentlicher Weg")
+            || kommentar
+                .split('`')
+                .skip(1)
+                .step_by(2)
+                .any(|name| PRUEFUNGEN.contains(&name) || RECHTE.iter().any(|(r, _)| *r == name))
+    })
+}
+
+/// Zeilennummern (1-basiert) der Abfragen ohne Filter in einer Quelldatei.
+fn abfragen_ohne_filter(text: &str) -> Vec<usize> {
+    let text = ohne_testmodule(text);
+    let zeilen: Vec<&str> = text.lines().collect();
+    // Eine Anweisung endet an einer Zeile mit `;`, `{` oder `}` am Ende (Kommentarzeilen zählen nicht).
+    let ende = |j: usize| {
+        let code = zeilen[j]
+            .split(" // ")
+            .next()
+            .unwrap_or_default()
+            .trim_end();
+        !ist_kommentar(zeilen[j]) && code.ends_with([';', '{', '}'])
+    };
+    let woerter = zerlegen(&zeilen);
+    let mut fehlt: Vec<usize> = (0..woerter.len())
+        .filter(|&i| ist_tabellenzugriff(&woerter, i))
+        .filter_map(|i| {
+            let h = woerter[i].0;
+            // Von der Zeile nach dem Ende der vorigen Anweisung (samt Kommentar davor) bis zum eigenen Ende.
+            let von = (0..h).rev().find(|&j| ende(j)).map_or(0, |j| j + 1);
+            let bis = (h..zeilen.len()).find(|&j| ende(j)).unwrap_or(h);
+            let anweisung = &zeilen[von..=bis];
+            // `{wo}` baut `filter_sql`, das den Umfang einsetzt.
+            let gefiltert = anweisung.iter().filter(|z| !ist_kommentar(z)).any(|z| {
+                z.contains(".kontakte(") || z.contains(".versaende(") || z.contains("{wo}")
+            });
+            (!gefiltert && !freigabe_benannt(&anweisung.join("\n"))).then_some(h + 1)
+        })
+        .collect();
+    fehlt.dedup();
+    fehlt
+}
+
+/// Die Abfragen auf Personen, Versände, Abos und Sendungen: Jede nimmt ihren Filter aus dem `Umfang` oder trägt
+/// `// nl-frei: <Prüfung>` (der Versand ist schon geprüft, Systemlauf, öffentlicher Weg).
+#[test]
+fn keine_abfrage_ohne_newsletter_filter() {
+    let mut fehlt = vec![];
+    for datei in alle_quellen() {
+        let text = quelle(&datei);
+        let zeilen: Vec<&str> = text.lines().collect();
+        for n in abfragen_ohne_filter(&text) {
+            fehlt.push(format!("{datei}:{n}: {}", zeilen[n - 1].trim()));
         }
     }
     assert!(
         fehlt.is_empty(),
-        "Abfragen ohne Newsletter-Filter (Umfang) und ohne `// nl-frei: Grund`:\n{}",
+        "Abfragen ohne Newsletter-Filter (Umfang) und ohne `// nl-frei: <Prüfung>`:\n{}",
         fehlt.join("\n")
     );
+}
+
+/// Belegt, dass die Regel fehlschlagen kann: jede Schreibweise einer ungefilterten Abfrage wird gefunden.
+#[test]
+fn regel_findet_ungefilterte_abfragen() {
+    let funktion =
+        |rumpf: &str| format!("async fn f(st: &Store, umfang: &Umfang) {{\n{rumpf}\n}}\n");
+    let durchgerutscht: Vec<&str> = [
+        (
+            "Kleinschreibung",
+            funktion("    sqlx::query(\"select email from contacts\").fetch_all(p).await;"),
+        ),
+        (
+            "Zeilenumbruch",
+            funktion("    sqlx::query(\n        \"SELECT email FROM \\\n         contacts\",\n    )\n    .fetch_all(p)\n    .await;"),
+        ),
+        (
+            "Backticks",
+            funktion("    sqlx::query(\"SELECT email FROM `contacts`\").fetch_all(p).await;"),
+        ),
+        (
+            "Komma-Verbund",
+            funktion("    sqlx::query(\"SELECT 1 FROM mandanten m, contacts c\").fetch_all(p).await;"),
+        ),
+        (
+            "Abfrage hinter einem Testmodul",
+            format!(
+                "use x;\n#[cfg(test)]\nmod tests {{\n    fn a() {{}}\n}}\n{}",
+                funktion("    sqlx::query(\"SELECT email FROM contacts\").fetch_all(p).await;")
+            ),
+        ),
+        (
+            "Wort Umfang ohne Filter",
+            funktion("    // Umfang egal\n    sqlx::query(\"SELECT email FROM contacts\").bind(umfang_id).fetch_all(p).await;"),
+        ),
+        (
+            "Freigabe ohne benannte Prüfung",
+            funktion("    // nl-frei: ist schon geprüft\n    sqlx::query(\"SELECT email FROM contacts\").fetch_all(p).await;"),
+        ),
+        (
+            "Freigabe der Abfrage davor",
+            funktion("    // nl-frei: `versand_gate`\n    sqlx::query(\"SELECT 1 FROM campaigns\").fetch_all(p).await;\n    let x = 1;\n    sqlx::query(\"SELECT email FROM contacts\").fetch_all(p).await;"),
+        ),
+        (
+            "Abfrage ohne sqlx::query nach einer gefilterten",
+            funktion("    sqlx::query(q).bind(umfang.kontakte(\"c\")).fetch_all(p).await;\n    let q = \"SELECT email FROM contacts\";"),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, text)| abfragen_ohne_filter(text).is_empty())
+    .map(|(name, _)| name)
+    .collect();
+    assert!(
+        durchgerutscht.is_empty(),
+        "nicht gefunden: {durchgerutscht:?}"
+    );
+
+    for gut in [
+        funktion("    let q = format!(\"SELECT email FROM contacts c WHERE {}\", umfang.kontakte(\"c\"));"),
+        funktion("    // nl-frei: `versand_gate` hat den Versand geprüft\n    sqlx::query(\"SELECT 1 FROM campaigns\").fetch_all(p).await;"),
+        funktion("    // nl-frei: Systemlauf, keine Person\n    sqlx::query(\"SELECT 1 FROM deliveries\").fetch_all(p).await;"),
+        funktion("    // nl-frei: Kundenrecht `mailserver.verwalten`\n    let n = sqlx::query(\n        \"SELECT 1 FROM campaigns\",\n    )\n    .fetch_all(p)\n    .await;"),
+        "// SELECT email FROM contacts\n#[cfg(test)]\nmod tests {\n    const Q: &str = \"SELECT 1 FROM abos\";\n}\n".to_string(),
+    ] {
+        assert_eq!(abfragen_ohne_filter(&gut), Vec::<usize>::new(), "{gut}");
+    }
 }
 
 /// Der Rumpf eines Werkzeugs (alles nach der Signatur) reicht den Umfang an eine Prüfung oder Abfrage weiter.
@@ -1021,7 +1828,12 @@ fn werkzeug_ohne_weitergabe_des_umfangs_faellt_durch() {
 /// Jede Route mit einem Newsletter-Recht und jedes Werkzeug des Assistenten fragt den `Umfang`.
 #[test]
 fn jede_route_und_jedes_werkzeug_nutzt_den_umfang() {
-    let text = quelle("verwaltung.rs");
+    let text: String = alle_quellen()
+        .iter()
+        .filter(|d| *d == "verwaltung.rs" || d.starts_with("verwaltung/"))
+        .map(|d| ohne_testmodule(&quelle(d)))
+        .collect::<Vec<_>>()
+        .join("\n");
     let teile: Vec<&str> = text.split("\nasync fn ").skip(1).collect();
     let mut ohne = vec![];
     let mut geprueft = 0;
@@ -1039,7 +1851,7 @@ fn jede_route_und_jedes_werkzeug_nutzt_den_umfang() {
             || rumpf.contains("filter_sql(")
             || rumpf.contains("_gate(")
             || rumpf.contains("ziel_pruefen(")
-            || rumpf.contains("nl-frei:"))
+            || freigabe_benannt(rumpf))
         {
             ohne.push(name.to_string());
         }
@@ -1063,14 +1875,10 @@ fn jede_route_und_jedes_werkzeug_nutzt_den_umfang() {
         "liste",
         "import",
     ] {
-        let start = mcp
-            .find(&format!("async fn {name}("))
+        let (_, rest) = mcp
+            .split_once(&format!("async fn {name}("))
             .unwrap_or_else(|| panic!("{name}"));
-        let rest = &mcp[start..];
-        let ende = rest[10..]
-            .find("\n    async fn ")
-            .map_or(rest.len(), |e| e + 10);
-        let werkzeug = &rest[..ende];
+        let werkzeug = rest.split("\n    async fn ").next().unwrap_or(rest);
         let (kopf, _) = werkzeug.split_once("{\n").expect("Rumpf");
         assert!(
             kopf.contains("Umfang"),
@@ -1111,4 +1919,16 @@ async fn bestehende_gruppen_sehen_alle_newsletter() {
         assert!(g.newsletter.is_empty());
     }
     let _ = &e.mail;
+}
+
+/// Für Name und Kennung gibt es noch keine Seite: Das Recht sagt selbst, wo man ändert und was man dazu braucht.
+#[test]
+fn newsletter_rechte_nennen_den_chat() {
+    for recht in ["newsletter.bearbeiten", "newsletter.verwalten"] {
+        let text = benutzer::recht_name(recht);
+        assert!(
+            text.contains("im Chat") && text.contains("Chat-Recht"),
+            "{recht}: {text}"
+        );
+    }
 }

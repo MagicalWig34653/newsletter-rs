@@ -39,8 +39,8 @@ Mandant (Kunde)
 Die Migration legt den Mandanten 1 an (Name „Standard“) und setzt bei allen vorhandenen Zeilen
 `mandant_id = 1`. Vorhandene Daten bleiben gültig, nichts geht verloren.
 
-**Was die Seiten zeigen:** Die Anmeldeseite und die Verwaltung zeigen den Absendernamen des Standard-Mailservers
-(in Stufe 2 den Namen des Mandanten). Bestätigungs-, Willkommens- und Abmelde-Mails gehen über den
+**Was die Seiten zeigen:** Die Anmeldeseite zeigt den Absendernamen des Standard-Mailservers, die Seitenleiste der
+Verwaltung den Namen des aktiven Kunden. Bestätigungs-, Willkommens- und Abmelde-Mails gehen über den
 Standard-Mailserver, ein Newsletter und seine Rückmeldung über den Mailserver des Newsletters.
 
 ## 2. Rechte
@@ -65,7 +65,8 @@ Standard-Mailserver, ein Newsletter und seine Rückmeldung über den Mailserver 
   über zwei Mailserver bremsen sich nicht gegenseitig.
 - Verschlüsselung wie bisher: STARTTLS (Standard), TLS ab Verbindungsbeginn (Port 465) oder ohne – ohne
   Verschlüsselung nur ohne Benutzer und Passwort (Testserver).
-- Prüfungen beim Speichern: gültige Absenderadresse, Absendername ohne Zeilenumbruch, Port 1–65535.
+- Prüfungen beim Speichern: gültige Absenderadresse, Absendername ohne Zeilenumbruch, ohne `<`, `>` und ohne
+  E-Mail-Adresse, Port 1–65535. Die Prüfung gilt auch für die einmalige Übernahme.
 
 ## 4. Einmalige Übernahme der bisherigen Werte
 

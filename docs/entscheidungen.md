@@ -1025,6 +1025,318 @@ Lino: „Codeeingabe passt nicht. Da soll das Design von Fleet.“ Vorlage: `tem
 - **Grund:** Kam die zweite Anfrage erst nach dem Speichern der ersten an, meldete sie „hat schon einen Zugang“ bzw.
   „ist schon die Adresse“, obwohl alles geklappt hatte. Der E2E-Lauf traf das einmal; die Tests schicken die zweite
   Anfrage jetzt zusätzlich nacheinander.
+- **Frist ab Ende statt ab Klick:** Eine laufende Aktion bleibt gesperrt, die drei Sekunden zählen ab ihrem Ende.
+  Grund: Dauerte sie länger (langsamer Mailserver, im E2E-Lauf 3,4 s Datenbank), ging die Test-Mail zweimal raus.
+
+## 2026-12-16 – Kundentrennung: Tests mit Gegenprobe statt leerer Prüfungen (Karte 123A58D4)
+
+- **Entscheidung:** Jede Prüfung „kommt beim anderen Kunden nicht an“ steht neben einem Positivfall mit
+  bestätigtem Kontakt bzw. Rückmeldungsadresse des anderen Kunden (E2E `z_zwei_kunden…`, `mandanten.rs`). Zu jedem
+  neuen Fall wurde die Trennung im Code kurz entfernt und der Test rot gesehen; nur Tests geändert.
+- **Grund:** Der E2E-Test bestätigte `patient` nie, die Rückmeldungsadresse des ersten Kunden war nie gesetzt: beide
+  Prüfungen wären auch bei kaputter Trennung grün geblieben.
+
+## 2026-12-16 – Absendername ohne Adresse, Seitenleiste nennt den Kunden (Karte 046F640A)
+
+Lino: „Warum steht da oben die Mail Adresse?“
+
+- **Eine Prüfung** (`mailserver.rs`) für Speichern, einmalige Übernahme und Hinweise: `<`, `>` oder eine
+  E-Mail-Adresse (Wort der Form `a@b.de`) im Absendernamen wird abgelehnt. „Praxis @ Muster“ bleibt erlaubt.
+  Grund: Postfächer zeigen sonst „Name <Adresse>“ vor der Adresse, das wirkt wie eine Fälschung.
+- **Bestand wird nicht geändert,** nur benannt (Karte in „Mailserver“, Warnung auf der Übersicht).
+- **Übernahme mit so einem Namen:** Das Programm startet beim ersten Mal nicht und nennt die Variable, wie bei anderen
+  ungültigen Werten. Bestehende Installationen (Übernahme erledigt) sind davon nicht betroffen.
+- **Kopf der Seitenleiste:** Name des aktiven Kunden. Der erste heißt ab Werk „Standard“; ist er der einzige und nicht
+  umbenannt, steht nur „Newsletter“. `absender` in der Sitzungs-Antwort ist damit entfallen.
+
+## 2026-12-16 – Deploy-Sperre: update.sh und settings.sh nie gleichzeitig (Karte 75B24F4F)
+
+- **Entscheidung:** `deploy/swarm/lock.sh` (Vorbild Todolino, `scripts/swarm-deploy.sh`) nimmt die Swarm-Config
+  `<STACK>_deployment-lock`; `docker config create` ist atomar und gilt auf allen Managern. Der Halter (Skript, Benutzer,
+  Rechner, PID, Zeit) steht als Label `holder` an der Config und kommt in die Meldung des zweiten Laufs.
+  `update.sh` hält die Sperre den ganzen Lauf (außer `--dry-run`), `settings.sh` nur beim Schreiben der `.env`
+  (liest sie unter der Sperre neu, damit ein inzwischen gesetzter Tag nicht überschrieben wird). Das Ausrollen aus
+  dem Menü ruft `update.sh --redeploy`, das die Sperre selbst nimmt: kein Leerlauf und kein Selbstblockieren.
+- **Grund:** Beide Skripte schreiben die `.env`; ein Update während einer Einstellungsänderung konnte Tag oder Werte verlieren.
+- **Bleibt liegen:** Nach hartem Abbruch (kill -9, Rechner aus) nennt die Meldung `docker config rm <STACK>_deployment-lock`;
+  bewusst keine automatische Freigabe (wie Todolino). Ohne Swarm-Manager (Compose, Entwicklung) gibt es keine Sperre.
+
+## 2026-12-16 – Geschärfte Tests: Rechte-Matrix, Quelltextregel, Deploy-Abgleich (Karte D54C007B)
+
+- **Entscheidung:** Ein `// nl-frei:` zählt nur mit benannter Prüfung: eine der Prüffunktionen, ein Recht in
+  Backticks oder der Anfang „Systemlauf“ bzw. „Öffentlicher Weg“. Die Regel liest alle Dateien unter `src/` ohne
+  Testmodule (auch den Code dahinter).
+- **Entscheidung:** Jede Route in `verwaltung.rs` steht im Test mit ihrem Recht und dem genauen Erfolgsstatus; eine
+  nicht eingeordnete Route lässt ihn scheitern.
+- **Entscheidung:** Der Deploy-Abgleich zählt als „durchgereicht“ nur die Umgebung des Programm-Dienstes (samt der
+  Zusätze, die `update.sh` einbindet), Kommentare zählen nirgends, er prüft auch die Gegenrichtung, und jede Ausnahme
+  steht mit Grund da; eine unnötig gewordene Ausnahme ist ein Fehler.
+- **Grund:** Vorher blieben eingebaute Fehler grün (falsches Recht beim Testversand und im Assistenten,
+  auskommentierte Variable in Compose, Variable beim falschen Dienst, Code hinter einem Testmodul).
+
+## 2026-12-16 – Deploy-Sperre nachgebessert: eine Dateiliste, Abbruch ohne Docker (Karte 75B24F4F, Abnahme f-a9172650)
+
+- **Dateisatz des Branches `deploy`** steht nur noch in `deploy/branch/export.sh`; Workflow, `test-deploy-skripte.sh`
+  und `bilder-setup.sh` nutzen ihn. Grund: Der Workflow hatte eine eigene Liste ohne `lock.sh`, der Test kopierte
+  seine eigene mit: alles grün, auf dem Server startete kein Skript.
+- **Docker nicht erreichbar** (`docker version` scheitert; `docker info --format` endet bis CLI 28 auch dann mit 0,
+  so fiel es erst im Image-Lauf der CI auf) ist nicht „kein Swarm“: `update.sh` und `settings.sh` brechen
+  mit Meldung ab, wie bei Todolino. Ohne Sperre läuft nur noch Compose, ein Rechner ohne `docker`-Befehl oder mit
+  Docker ohne Swarm-Manager (Entwicklung). Ändert den vorigen Eintrag in diesem Punkt nur für den Fehlerfall.
+- **„Gespeichert“ nur nach wirklichem Schreiben:** gehaltene Sperre, unerreichbarer Docker oder Schreibfehler melden
+  „Nicht gespeichert“, die Änderungen bleiben im Menü vorgemerkt, ausgerollt wird nichts.
+
+## 2026-12-16 – Sitzungen löschen an einer Stelle (Karte 02AD964D)
+
+- **Entscheidung:** Jede Sitzung endet über `benutzer::sitzungen_loeschen` (alle einer Person außer höchstens einer,
+  eine eigene, die zum Cookie, die abgelaufenen). Ein Quelltext-Test lässt kein zweites `DELETE` unter `src/` zu.
+- **Grund:** Zehn Stellen in zwei Dateien mit eigenem SQL.
+
+## 2026-12-16 – `setup.sh` setzt Versandbericht, Prüfadressen und Proxy-Netze nicht mehr (Karte 582D19AF, Abweichung D1)
+
+- **Entscheidung:** `--report-to`, `--test-addresses` und `--trusted-proxies` entfallen in beiden `setup.sh`. Alte Aufrufe
+  brechen nicht ab: Die Option wird mit Hinweis auf die Verwaltung ignoriert, nichts landet in `.env`.
+- **Grund:** Die Werte gelten nach dem ersten Start nur noch in der Verwaltung (Einträge vom 11.12.), `settings.sh`
+  lehnt sie ab. Linos Vorgabe vom 8.12.: was `setup.sh` setzt, muss `settings.sh` ändern können. Löst die dort offene
+  Aufräumfassung „Setup-Optionen entfernen“ für diese drei.
+- **Bestand:** `config-registry.tsv` und die Stacks reichen die drei Variablen unverändert weiter (Übernahme beim
+  Update); eine vorhandene `.env` wird nicht angefasst.
+- **Abgleich als Test:** `scripts/test-deploy-skripte.sh` verlangt für jede Option beider `setup.sh`, dass
+  `settings.sh --list` die Variable führt, oder eine benannte Ausnahme (Lauf-Schalter, `--tag`, erste Person).
+  Ausnahme ohne Abdeckung: `--website-key-file` und `--turnstile-secret-file` (Werte liegen nach der Einrichtung je
+  Newsletter in der Verwaltung; nicht Teil dieser Karte).
+
+## 2026-12-16 – Swarm-Smoke: Standardlauf nur mit Pflichtangaben, Sonderwerte in einem zweiten Lauf (Karte 6FCA7229, Abweichung D2)
+
+- **Entscheidung:** `scripts/swarm-smoke.sh` richtet zuerst nur mit `--public-url`, `--db-host` und `--db-password-file`
+  ein (dazu `--tag`, weil sonst statt des Abbilds unter Test der veröffentlichte Stand liefe); die erste Person entsteht
+  wie von `setup.sh` genannt mit `admin.sh`. Ein zweiter Lauf im selben Skript (Schritt 6b) richtet neu ein, mit
+  abweichendem Port, zwei Replikas, Website-Anbindung, Sicherungsbefehl und `--admin-email`.
+- **Grund:** Mit gesetzten Sonderwerten wurde der Standardweg nie als Ganzes durchlaufen (Linos Vorgabe vom 8.12.).
+  Ein Skript statt zweier: Aufbau, Wegwerf-Swarm und CI-Schritt bleiben einmal vorhanden.
+
+## 2026-12-16 – Testhilfen nur mit Feature `testhilfen` (Karte 5FEFC819)
+
+- **Entscheidung:** `testdb`, `testgeraet`, `test_schluessel` und die Freigabe ohne Code (`approve_campaign`) werden
+  nur mit `cfg(test)` oder dem Feature `testhilfen` gebaut. Die Tests schalten es über die eigene dev-dependency ein;
+  Abbild und `cargo build` bleiben ohne. `tests/auslieferung.rs` prüft das. Ungenutztes (`valid_email`,
+  `subscribed_by_email`) ist gelöscht.
+- **Grund:** Das ausgelieferte Programm soll keine Wege enthalten, die nur Tests nutzen. Verschieben nach `tests/`
+  ginge nicht, weil auch die Einheitentests in `src/` die Hilfen brauchen.
+
+## 2026-12-16 – Gewählter Kunde nach neuer Anmeldung; „Erneut versuchen“ bei Ladefehlern (Karte 6665C074)
+
+- **Gewählter Kunde:** Nach Anmeldung oder Einrichtung im selben Reiter gilt die gemerkte Wahl weiter, wenn die Person
+  zu diesem Kunden gehört; dann holt die Oberfläche Stand und Rechte für ihn neu (`angemeldet` in `api.svelte.ts`,
+  einziger Weg für alle Anmeldungen). Abmelden vergisst die Wahl. Grund: Die Antwort auf die Anmeldung nennt immer den
+  ersten Kunden; nach einer abgelaufenen Sitzung soll man beim selben Kunden weiterarbeiten.
+- **Ladefehler:** Eine Anzeige (`Ladefehler.svelte`) mit „Erneut versuchen“ für alle Seiten; der Knopf lädt nur den
+  betroffenen Teil, Filter und Eingaben bleiben. Was es nicht gibt (404), bekommt keinen Knopf. Scheitert nur das
+  Nachladen des laufenden Versands oder eine Aktion, bleibt die Seite stehen. Lässt sich die Sitzung nicht abfragen,
+  steht dort „Gerade nicht erreichbar“ statt der Anmeldeseite. Kein automatisches Wiederholen (nur beim Versand, der
+  ohnehin alle 5 Sekunden nachlädt).
+
+## 2026-12-16 – Rückweg vor die Kundentrennung gesperrt (Karte C7A6E12A)
+
+- **Entscheidung:** `update.sh --rollback` (Compose und Swarm) bricht ab, wenn das Zielabbild Kunden nicht trennt, das
+  laufende es tut und die Datenbank mehr als einen Kunden hat oder die Zahl nicht feststellbar ist. Kein Schalter zum
+  Übergehen. Setzt „zurück darauf nur, solange es genau einen Kunden gibt“ (Mandanten Stufe 2) technisch durch.
+- **Trennt das Abbild?** Steht `mandant_mitglieder` im Programm (`docker create` und `docker cp`). Grund: gilt auch für
+  schon veröffentlichte Abbilder; ein neues Label hätte sie alle als „trennt nicht“ gewertet, Tags haben keine Reihenfolge.
+- **Kundenzahl:** die Zeile „Vor der Migration: N Kunden“ von `newsletter migrate` mit dem laufenden Abbild (Compose
+  `run --rm`, Swarm der vorhandene Migrationsjob). Grund: kein neues Kommando (ältere Abbilder starten bei unbekannten
+  Befehlen den Server), kein zweiter Datenbankzugang. Die Update-Probe hält die Zeile gegen das echte Programm fest.
+  Nach dem Zurückspielen einer älteren Sicherung bringt diese Abfrage die Datenbank wieder auf das laufende Schema;
+  das alte Abbild läuft damit wie beim normalen Rückweg.
+- **Mitgliedschaften:** Jedes `migrate` gibt Personen ohne Kunden die Mitgliedschaft beim ersten Kunden. Grund: Die
+  Verwaltung entfernt nie die letzte Mitgliedschaft, ohne Zeile ist also nur, wer aus einem Rückweg stammt.
+- **Nicht dabei:** Die Sperre ab dem zweiten Newsletter (Eintrag vom 11.12.) gibt es weiterhin nicht.
+
+## 2026-12-16 – Gemeinsamer Rahmen der Bild-Skripte (Karte 87B30BD9)
+
+Entscheidung: Start, Dienste, Aufräumen und Bild-Prüfliste stehen in `scripts/dienste.sh`; Mailpit, Passkey,
+Darstellung und Bildschirmfoto in `scripts/browser-hilfen.mjs` (bisher `mail-ja.mjs`, auch von den E2E-Tests
+genutzt). `make bilder-icon` und seine Skripte sind entfernt (Karte 385C011C erledigt).
+Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
+
+## 2026-12-16 – Test-Aufbau an einer Stelle (Karte 9E9598C9)
+
+- **Entscheidung:** Den Aufbau der Anwendung für die HTTP-Tests gibt es nur in `tests/gemeinsam/aufbau.rs` (`options`,
+  `datenbank`, `rp`, Mails im Speicher); Abweichungen per `Options { feld, ..options(…) }`. Die Turnstile-Attrappe steht
+  in `tests/gemeinsam/turnstile.rs` (auch für E2E). Eigenes bleibt nur, was sich wirklich anders verhält (Mandanten:
+  merkt sich den Absender, Turnstile besteht immer). `test_eingabe`, `fuer_test` und `mit_aufloeser` gehören zu den
+  Testhilfen, `gruppe_rechte_setzen` ist gelöscht (`gruppe_setzen`).
+- **Grund:** Jedes neue Feld in `Options` hieß fünf Stellen ändern.
+
+## 2026-12-16 – Links zu Datenschutz und Impressum je Kunde (Karte 92CD8770)
+
+- **Entscheidung:** Zwei optionale Adressen je Kunde (`mandanten.datenschutz_url`, `impressum_url`, Migration
+  `0026`), gepflegt unter „Einstellungen“ bei der Anmeldeseite, ausgeliefert über `/api/einstellungen`. Nur ganze
+  Adressen mit `https://` oder `http://`. Die Links stehen unter jeder öffentlichen Seite des Kunden (Anmeldung,
+  Bestätigung, Abmeldung, Fehlerseiten) und öffnen in einem neuen Tab. Ohne Eintrag steht dort nichts, auch beim
+  ersten Kunden gibt es keine Vorgabe aus der Umgebung.
+- **Grund:** Die Anmeldeseite sammelt Adressen; das Impressum muss von jeder Seite erreichbar sein. Je Kunde, weil
+  Verantwortlicher der Kunde ist, nicht der einzelne Newsletter. Die Mail-Fußzeile bleibt unverändert.
+
+## 2026-12-16 – Anmeldefehler und Cookies an einer Stelle (Karte 6187D96D)
+
+- **Entscheidung:** `Anmeldefehler::antwort` in `src/verwaltung.rs` ist die einzige Zuordnung zu Status und Text,
+  für die Verwaltung und die Anmeldeseite des Assistenten. Eine Sperre heißt dort „… bis HH:MM Uhr gesperrt.“
+  (deutsche Zeit, auf die volle Minute aufgerundet), auch beim Passkey des Assistenten, der bisher nur „hat nicht
+  geklappt“ sagte. Die Oberfläche der Verwaltung baut ihre ausführlichere Meldung (Konto oder Anschluss) weiter
+  selbst aus `gesperrt_bis` und `konto`.
+- **Entscheidung:** Cookies liest nur `cookie_werte`, gesetzt und gelöscht wird nur über `cookie`; das Löschen der
+  Sitzung trägt damit unter https ebenfalls `Secure`.
+- **Grund:** Text und Cookie-Merkmale standen doppelt und liefen auseinander.
+
+## 2026-12-16 – Ein Sicherungsweg und Betriebsskripte wie die Vorlage (Karte 1EC18CA9)
+
+- **Entscheidung:** Sichern und Zurückspielen gibt es nur in `scripts/backup-db.sh` und `restore-db.sh` (Zugang in
+  `db-common.sh`: Swarm per Einmal-Dienst auf die externe MariaDB, Compose im `db`-Container); `deploy/compose/backup.sh`
+  und `restore.sh` rufen sie nur auf. `update.sh` sichert damit vor jedem Update, außer bei der Erstinstallation;
+  `NEWSLETTER_BACKUP_COMMAND` ersetzt das. Das Ausrollen steht in `scripts/swarm-deploy.sh` (nur eingebunden, kein
+  zweiter Einstieg), Platzierung, Geheimnisse und Änderungsliste in `placement.sh`, `secrets.sh`, `changes.sh`,
+  Einstellungen des Ausrollens in `config-extra.tsv`.
+- **Grund:** Lino (8.12.): Todolino ist die Vorgabe, alles daraus muss drin sein. Ohne eingebaute Sicherung hing der
+  Schutz vor einem Update an einem Befehl, den jeder Betreiber selbst schreiben musste.
+- **Bewusst anders als die Vorlage:** kein `bootstrap_token` (erste Person per `admin.sh`), keine Config mit
+  Prüfskript (`newsletter healthcheck`), `database_url` nur noch für den Rückweg.
+
+## 2026-12-16 – Empfängerliste am Handy, „Eingetragen am“ statt „Angemeldet“ (Karte 6D29DD73)
+
+- **Entscheidung:** In der schmalen Ansicht steht die Adresse allein in der ersten Zeile und bricht bei Bedarf um;
+  Status, Herkunft und Datum stehen darunter. Suchfeld und Status-Auswahl sind beide 40 px hoch.
+- **Entscheidung:** Das Datum aus `signup_at` heißt in Liste und Einzelansicht „Eingetragen am“, der erste Eintrag im
+  Verlauf „Eingetragen (Herkunft: …)“. Die Spaltennamen der heruntergeladenen Tabelle (`angemeldet_am`) bleiben.
+- **Grund:** Die Adresse ist die wichtigste Angabe und wurde abgeschnitten. Bei unbestätigten Empfängern ist das Datum
+  der Tag der Eintragung; niemand Unbestätigtes soll als „angemeldet“ erscheinen.
+
+## 2026-12-17 – `.env` nennt nur ausgerollte Stände (Karte E2AC4AAC)
+
+- **Entscheidung:** `update.sh` gibt docker den neuen Tag über die Umgebung und schreibt `NEWSLETTER_IMAGE_TAG` samt
+  `…_PREVIOUS` erst nach Erfolg. Swarm: wenn alle Dienste bereit sind. Compose: wenn `up -d` gelungen ist, auch falls
+  der Container danach nicht bereit wird (er läuft ja; so führt `--rollback` zum Vorgänger).
+- **Grund:** Vorher stand nach einem Abbruch schon der neue Tag in `.env`, das nächste Update meldete „schon aktuell“
+  und `--rollback` zeigte auf den falschen Stand. Wird `update.sh` während des Wartens im Swarm abgebrochen, bleibt der
+  alte Tag stehen; derselbe Befehl bringt `.env` und Swarm wieder zusammen.
+
+## 2026-12-17 – `.env`-Werte nur über `env_wert`, `admin.sh` braucht die `.env` (Karte 74615383)
+
+- **Entscheidung:** Skripte lesen einzelne Werte mit `env_wert` aus `deploy/swarm/lib.sh`; der letzte Eintrag gilt.
+  Die MariaDB-Fassung des Clients steht dort als `DB_CLIENT_IMAGE`. `deploy/swarm/admin.sh` bricht ohne `.env` mit
+  Meldung ab, statt den Stack-Namen `newsletter` anzunehmen.
+- **Grund:** Jedes Skript las die Datei anders (`admin.sh` nahm den ersten Eintrag und endete ohne Datei still). Ein
+  geratener Stack-Name könnte auf einem Manager mit mehreren Stacks den falschen treffen.
+
+## 2026-12-17 – `newsletter.bearbeiten` und `newsletter.verwalten` vor Stufe D (Karte 90E4E155)
+
+- **Entscheidung:** Die beiden Rechte sind gebaut (ersetzt „kommen erst mit Stufe D“ vom 11.12.; Folgekarte vom Brain).
+  Damit keines ins Leere geht, sichern sie ab, was heute schon wirkt: `newsletter.bearbeiten` den Namen (je
+  Newsletter), `newsletter.verwalten` die Kennung (ganzer Kunde). Beides über die Verwaltungs-Schnittstelle und das
+  Werkzeug `newsletter_aendern` (`newsletter::aendern`); Stufe D baut ihre Seite darauf auf.
+- **Grund:** Anlegen und Archivieren brauchen die Rückweg-Sperre der Stufe D, Texte und Prüfadressen liest das Programm
+  noch beim Kunden. Dafür jetzt Wege zu bauen, wäre eine zweite Lösung.
+- **Entscheidung:** Der Assistent braucht zusätzlich `assistent.versenden` (beim Namen für denselben Newsletter).
+  Name und Kennung sind beim Kunden eindeutig, auch gegeneinander.
+- **Grund:** Er findet Newsletter über Name oder Kennung.
+- **Entscheidung:** „Verwaltung“ bekommt beide Rechte, „Adresspflege“ `newsletter.bearbeiten` (Konzept Abschnitt 5),
+  auch bei neu angelegten Kunden.
+
+## 2026-12-17 – Tags und Vormerk-Formular (Karte 1214D1B3, Konzept `docs/konzept-interessentenliste.md`)
+
+Entscheidung (Autor des Konzepts, Prüfung durch einen dritten Agenten steht aus): Vormerken setzt nur einen Tag,
+nie ein Newsletter-Abo. Neue Adressen bekommen den Status `ohne` und entstehen erst beim Bestätigen; offene Anfragen
+und Einwilligungsnachweis stehen in `tag_anmeldungen`. Tags gelten je Kunde, Website und MCP nennen die
+unveränderliche Kennung. Keine neuen Rechte. Versand an einen Tag: siehe nächster Eintrag.
+Grund: eigene Einwilligung je Zweck; bestehende Anmeldungen bleiben unberührt; Rückweg aufs vorige Abbild bleibt möglich.
+
+## 2026-12-17 – Vorgemerkte bekommen eine eigene Mail, nicht den Haupt-Newsletter (Lino 21:10, Karte 1214D1B3)
+
+Entscheidung (Lino): Wenn der Shop eröffnet, geht eine zweite, eigene Mail an die Interessenten. Umsetzung als
+Versand an einen Tag (Konzept Abschnitt 11); gebaut bis 18.12. 09:00 nur, wenn Zeit bleibt, sonst Folgekarte.
+Grund: Die meisten Interessenten bekommen den Haupt-Newsletter ohnehin; wer nur vorgemerkt ist, hat nur dafür
+eingewilligt.
+
+## 2026-12-17 – Vormerken nur über das PHP-SDK, Texte vom Aufrufer (Lino 21:12, Karte 1214D1B3)
+
+Entscheidung (Lino): Keine eigene Formularseite im Newslettersystem, nur Schnittstelle und SDK-Methode. Die
+Formulierungen kommen später von der Website; Version (Pflicht) und Wortlaut (optional) werden protokolliert. Die
+Bestätigungs-Mail hat nur neutrale, je Tag anpassbare Platzhalter. Gilt vor den früheren Einträgen dieses Tages.
+Die Ziele der Mail-Links (bestätigen, austragen) bleiben im Newslettersystem.
+
+## 2026-12-17 – Nachbesserung zur Abnahme des Konzepts (Karte 1214D1B3)
+
+- Ein von Hand gesetzter Tag verhindert die Bestätigungs-Mail nicht; erst der eigene Klick schafft den Nachweis.
+- MCP kann Tags auch anlegen, umbenennen und löschen (`tag_speichern`, `tag_loeschen`). Grund: Assistent und
+  Verwaltung können dasselbe. Ersetzt „nur lesen und setzen“.
+- Eigene Seite „Tags“ statt Fenster in „Empfänger“. Grund: sichtbarer Einstieg, Platz für Mail-Text und Zustände.
+
+## 2026-12-17 – Konzept-Mockups an die echte App angeglichen (Karte 1214D1B3, Abnahme f-4d757765)
+
+- **Entscheidung:** Die Skizzen bilden Leiste (Symbole, Kunden-Logo, Entwürfe, Person und Abmelden) und die
+  Empfänger-Tabelle (Spalte Herkunft, „Eingetragen am“) nach `Shell.svelte`, `navigation.ts` und `Empfaenger.svelte`
+  nach. „Tags“ steht in der Gruppe Newsletter unter „Empfänger“ mit dem Symbol „Tag“, nur eine neue Spalte „Tags“.
+- **Entscheidung:** Das Status-Etikett heißt kleingeschrieben „kein newsletter“ wie „angemeldet“; der ungültige
+  Austragen-Link hat einen eigenen Satz. Grund: Konsistenz mit `Status.svelte`, der Satz „auf der Website noch einmal
+  eintragen“ passt dort nicht.
+
+## 2026-12-17 – Umsetzung Interessentenliste, Server (Karte 1214D1B3)
+
+Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
+
+- `/api/website/anmelden` lehnt eine Anfrage mit `tag` ab (400). Grund: Eine verwechselte Adresse soll niemanden
+  zum Newsletter anmelden, der sich nur vormerken wollte.
+- „Abmelden“ durch die Verwaltung gibt es bei „kein newsletter“ nicht (409). Grund: Es ist nichts abzumelden, und
+  „abgemeldet“ wäre ein falscher Nachweis.
+- Die Werkzeuge des Assistenten brauchen sein Recht **und** das Recht der Verwaltung (Schnittmenge). Grund: Über den
+  Chat geht nie mehr als in der Oberfläche.
+- Austragen vor dem Bestätigen verwirft die offene Anfrage. Grund: Der zweite Link derselben Mail muss immer wirken.
+
+## 2026-12-17 – Oberfläche zu Tags: nur Anzeige und Bedienung, keine eigenen Texte für Leser (Karte C9CA7EA2)
+
+- **Entscheidung:** Die Seiten `/vormerkung/…` sind ein Knopf ohne Formular in `frontend/src/App.svelte` (wie beim
+  Newsletter). Empfänger mit Status `ohne` haben in der Verwaltung weder „Adresse ändern“ noch „Empfänger abmelden“,
+  und statt der leeren Newsletter-Nachweise steht der Verweis auf „Vormerkungen“.
+- **Grund:** Beide Knöpfe könnten bei `ohne` nur scheitern (kein Abo; der Server lehnt das Ändern ab). Einwilligungs-
+  und Formulartexte gehören der Website (Lino 17.12.).
+- **Ergänzung:** `GET /api/interesse/bestaetigen` und `…/abmelden` nennen dazu den Tag-Namen (`tag`). Grund: Das
+  abgenommene Mockup zeigt ihn; ohne ihn weiß die Person nicht, was sie bestätigt oder wovon sie sich austrägt.
+
+## 2026-12-18 – Secrets im Deploy: Schlüsselwechsel, erzeugte Schlüssel, Release-Kanal (Karten 661F1EA8, 76AD2CF7)
+
+- **Entscheidung:** `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` legt ein neues Secret an, merkt das bisherige in
+  `ENCRYPTION_KEY_OLD_SECRET` und überlässt das Neuverschlüsseln dem vorhandenen Start des Programms; `update.sh` leert
+  den Eintrag, sobald die App bereit ist. Website-Schlüssel, Turnstile und SMTP ändert man weiter nur in der Verwaltung.
+- **Grund:** Vorher machte ein neuer Schlüssel alle Mailserver-Passwörter unlesbar, der richtige Weg war Handarbeit mit
+  `docker secret create` und `stack rm`. Ein zweiter Weg für Werte der Verwaltung wäre eine doppelte Lösung.
+- **Entscheidung:** Selbst erzeugte Schlüssel stehen einmal in `schluessel-sichern.txt` (0600) neben der `.env`.
+- **Grund:** Ein Swarm-Secret lässt sich nicht lesen; ohne Kopie gibt es keine Sicherung und keine Website-Anbindung.
+- **Entscheidung:** `NEWSLETTER_RELEASE_KANAL` steht als `stable` in der Vorlage (neue Installationen), ohne Zeile gilt
+  `rolling` (Bestand). Skripte zum Release über Tags `deploy-<Version>` aus `deploy-branch.yml`; `image.yml` bewegt
+  `latest` bei Release-Tags nicht mehr.
+- **Grund:** Lino (14.12.): Kanal wählbar; der Branch `deploy` folgt main, die Skripte müssen aber zum Release passen.
+
+## 2026-12-18 – Import und „Empfänger hinzufügen“ wirken nur auf den gewählten Newsletter (Karte BF7B5858)
+
+- **Entscheidung:** `importieren` bekommt den gewählten Newsletter (`Optionen.ziel`). Personen ohne Abo darin zählen als „fremd“
+  und bleiben unberührt, auch für Personen mit Recht auf alle Newsletter; neue Adressen bekommen ihr Abo nur im gewählten
+  Newsletter (`newsletter::abo_anlegen`). „Empfänger hinzufügen“ macht es genauso und nennt für Personen anderer Newsletter
+  keine ID. Die Kommandozeile (`ziel: None`) bleibt kundenweit.
+- **Entscheidung:** `schluessel_wechseln` nimmt `newsletters.website_schluessel` und `newsletters.turnstile_secret` mit; die
+  Spalten existieren seit Migration 0021, also entstehen sie nicht erst später.
+- **Grund:** Vor Stufe D genügte der Umfang der Person; mit „alle Newsletter“ hätte ein Import für Newsletter 1 Personen von
+  Newsletter 2 an- oder abgemeldet. Ein Schlüsselwechsel mit anschließendem Entfernen des alten Schlüssels hätte die Spalten
+  unlesbar gemacht.
+- **Offen (Stufe C/D):** Statusänderungen bestehender Personen stehen weiter an `contacts`; je Newsletter getrennte Abo-Stände
+  pflegt erst die Stufe, die Abos in einem zweiten Newsletter anlegt.
+
+## 2026-12-18 – Zustell-Analyse: Rückläufer lesen, eine Seite „Zustellung“ (Karte FBE7AD78)
+
+- **Entscheidung:** Die Zustell-Analyse liest Rückläufer (Zustellberichte) per POP3 aus dem Absender-Postfach, nur lesend.
+  Ersetzt „Rückläufer nicht Teil“ aus `konzept/mandanten.md` und `konzept/mehrfach-newsletter.md`. Sie teilt sich die Seite
+  „Zustellung“ mit dem Zustellbarkeits-Check (B4361309). Kein Öffnungs- oder Klick-Tracking. Konzept:
+  `konzept/zustellung.md`.
+- **Grund:** `sent` heißt nur „vom Postausgang angenommen“; warum Mails nicht ankamen, steht fast immer erst im Rückläufer.
 
 ## 2026-12-16 – Härtung: je Regel eine Stelle (Karte D3B24607)
 

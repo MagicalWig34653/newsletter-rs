@@ -16,7 +16,8 @@ Die Schritte 5 bis 8 (Durchklicken, Assistent, echter Postausgang, Import) gelte
 
 Für Compose: Läuft der vorhandene Reverse-Proxy selbst als Container, erreicht
 er `127.0.0.1` des Hosts nicht: dann `app` in einer eigenen Override-Datei zusätzlich in das Netz des Proxys hängen
-und in `NEWSLETTER_TRUSTED_PROXIES` dieses Netz eintragen (nur, wenn darin außer dem Proxy niemand Fremdes ist).
+und das Netz in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ eintragen, falls es kein privates Netz ist
+(private Netze gelten automatisch; nur eintragen, wenn darin außer dem Proxy niemand Fremdes ist).
 Es darf immer nur **eine Instanz** von `app` laufen.
 
 ## Schnellweg: drei Befehle
@@ -79,10 +80,10 @@ C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 | `NEWSLETTER_PUBLIC_URL` | ja | öffentliche Adresse mit `https://`; nur Anfragen von diesem Ursprung werden angenommen |
 | `NEWSLETTER_ENCRYPTION_KEY` | ja | Schlüssel für die Mailserver-Passwörter in der Datenbank; neben die Sicherung legen (ohne ihn müssen die Passwörter neu eingegeben werden) |
 | `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_TOPIC`, `NEWSLETTER_CONSENT_VERSION` | | Farbe, Texte, Stand des Einwilligungstexts |
-| `NEWSLETTER_TRUSTED_PROXIES` | | Adresse, von der der Proxy beim Programm ankommt (Schritt 4) |
+| `NEWSLETTER_TRUSTED_PROXIES` | | Nur Übernahme beim ersten Start; gepflegt in der Verwaltung unter „Server“ (Schritt 4) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_FROM`, `NEWSLETTER_SENDER_NAME` | | Nur für den Probelauf: `mailpit`, `1025`, `none`, eine Absenderadresse unter `example.test` und ein Name. Beim ersten Start entsteht daraus einmalig der Mailserver „mailpit“ (Gruppe „Einmalige Übernahme“ in `.env.example`); danach gelten die Werte nicht mehr. Leer lassen = Mailserver gleich in der Verwaltung anlegen |
-| `NEWSLETTER_REPORT_TO` | | Rückmeldung nach dem Versand; leer = keine Mail |
-| `NEWSLETTER_MCP_TEST_ADDRESSES` | | Prüfadressen; ohne Eintrag keine Test-Mail und damit keine Freigabe |
+| `NEWSLETTER_REPORT_TO` | | Nur Übernahme beim ersten Start; gepflegt in der Verwaltung unter „Einstellungen“ („Bericht nach dem Versand an“) |
+| `NEWSLETTER_MCP_TEST_ADDRESSES` | | Nur Übernahme beim ersten Start; gepflegt unter „Einstellungen“ („Test-Mails des Assistenten an“). Ohne Eintrag keine Test-Mail und damit keine Freigabe |
 | `NEWSLETTER_MCP_IMPORT_DIR` | | Import-Ordner im Container; leer = Import über den Assistenten aus |
 | `NEWSLETTER_FOTO_QUELLEN` | | Ursprung der Download-Links von Chat-Anhängen (z. B. `https://chat.example.test`); leer = Fotos aus dem Chat aus |
 | `NEWSLETTER_MCP_HTTP` | | `an` schaltet den öffentlichen Assistenten-Zugang `/mcp` mit OAuth ein (Schritt 6); leer oder `aus` = kein Zugang. Braucht `https://` in `NEWSLETTER_PUBLIC_URL` |
@@ -104,8 +105,9 @@ vom eigenen Rechner `ssh -L 8025:127.0.0.1:8025 <server>`, dann `http://127.0.0.
 ## 4. Reverse-Proxy
 
 Der Proxy leitet die öffentliche Adresse auf `127.0.0.1:<NEWSLETTER_PORT>` weiter und setzt `X-Forwarded-For`
-(Caddy von selbst; nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). Dann in
-`NEWSLETTER_TRUSTED_PROXIES` die Adresse eintragen, von der der Proxy ankommt, meist das Gateway:
+(Caddy von selbst; nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). Kommt der Proxy aus einem
+privaten Netz (Regelfall), ist nichts einzutragen. Sonst in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ die
+Adresse eintragen, von der er ankommt, meist das Gateway:
 
 ```sh
 docker network inspect newsletter_default --format '{{(index .IPAM.Config 0).Gateway}}'
@@ -187,7 +189,7 @@ E-Mail-Adresse und Passwort (siehe README, „Anmeldung: Passwort oder Passkey�
 3. Unter „Konto“ gleich einen zweiten Passkey anlegen (z. B. Handy oder Sicherheitsschlüssel). Der letzte
    Passkey lässt sich nicht entfernen.
 4. Weitere Personen lädt man unter „Personen & Rechte“ ein; die Einladung gilt 48 Stunden. Hat jemand kein
-   Gerät mehr mit Passkey, schickt ein Verwalter mit „Link für neuen Passkey“ einen neuen Link (48 Stunden),
+   Gerät mehr mit Passkey, schickt ein Verwalter mit „Neuen Einrichtungslink schicken“ einen neuen Link (48 Stunden),
    oder die Person fordert ihn auf der Anmeldeseite unter „Kein Passkey zur Hand?“ selbst an (60 Minuten).
 5. Sperrt man sich ganz aus (kein Verwalter hat mehr einen Passkey), legt Schritt 1 mit derselben Adresse
    einen neuen Link an.
@@ -291,19 +293,19 @@ angeben. Eine falsche Wahl verschiebt nur die gespeicherten Nachweiszeiten um di
 ## 9. Sicherung
 
 ```sh
-C exec -T db sh -c 'exec mariadb-dump --single-transaction -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"' \
-  | gzip > /srv/newsletter/sicherung-$(date +%F).sql.gz
+deploy/compose/backup.sh          # nach backups/newsletter-<Zeit>/ (Dump, Zeilenzahlen, Prüfsummen), die letzten 14
 ```
 
-Das läuft nicht von selbst: ab dem echten Import täglich einplanen (z. B. per cron).
-Enthält personenbezogene Daten: verschlüsselt und außerhalb des Servers aufbewahren.
+`deploy/compose/update.sh` sichert vor jedem Update selbst. Für die Zeit dazwischen läuft nichts von selbst: ab dem
+echten Import täglich einplanen (z. B. per cron). Die Sicherung enthält personenbezogene Daten: verschlüsselt und
+außerhalb des Servers aufbewahren. Der Schlüssel `NEWSLETTER_ENCRYPTION_KEY` steht nicht darin.
 
 ## 10. Späteres Update
 
 Erst sichern (Schritt 9), dann:
 
 ```sh
-git pull --ff-only                               # Betriebsdateien aus deploy
+git checkout -q deploy && git pull --ff-only     # Betriebsdateien aus deploy
 # NEWSLETTER_IMAGE_TAG in .env auf den neuen Tag setzen (sha-<kurz> aus GHCR)
 C up -d app
 ```
@@ -328,32 +330,34 @@ Mit `NEWSLETTER_ENCRYPTION_KEY` liegen die Mailserver-Passwörter, Website-Schl�
 verschlüsselt in der Datenbank. Gewechselt wird, indem das Programm einmal beide Schlüssel bekommt: Beim Start
 verschlüsselt es alles mit dem neuen neu und meldet die Zahl im Log. Vorher die Datenbank sichern.
 
-Compose: in `.env` den bisherigen Wert als `NEWSLETTER_ENCRYPTION_KEY_OLD` eintragen, `NEWSLETTER_ENCRYPTION_KEY`
-mit `openssl rand -base64 32` neu setzen, `C up -d`. Steht im Log „Schlüsselwechsel: … neu verschlüsselt“, die
-Zeile `NEWSLETTER_ENCRYPTION_KEY_OLD` wieder leeren und noch einmal `C up -d`.
-
-Swarm (Secrets lassen sich nicht ändern, darum eine kurze Unterbrechung; der bisherige Schlüssel muss aus der
-Sicherung vorliegen):
-
 ```sh
-docker stack rm newsletter
-docker secret create newsletter_encryption_key_old /root/schluessel-alt
-docker secret rm newsletter_encryption_key
-openssl rand -base64 32 | tr -d '\n' > /root/schluessel-neu   # auch zur Sicherung legen
-docker secret create newsletter_encryption_key /root/schluessel-neu
-deploy/swarm/update.sh --tag sha-<kurz>                       # bindet stack.schluessel-alt.yaml mit ein
-docker service logs newsletter_app | grep Schlüsselwechsel
-docker service update --secret-rm newsletter_encryption_key_old --env-rm NEWSLETTER_ENCRYPTION_KEY_OLD_FILE newsletter_app
-docker secret rm newsletter_encryption_key_old && rm /root/schluessel-alt /root/schluessel-neu
+deploy/swarm/settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY    # Compose: deploy/compose/settings.sh
+deploy/swarm/update.sh --redeploy                              # Compose: deploy/compose/update.sh
 ```
 
-Ist ein Geheimnis weder mit dem alten noch mit dem neuen Schlüssel lesbar, bricht der Start ab und ändert nichts.
+Der bisherige Schlüssel bleibt bis zum Ausrollen eingetragen; die App verschlüsselt beim Start alles neu und meldet die
+Zahl im Log, danach leert `update.sh` den Eintrag. Den neuen Schlüssel aus `schluessel-sichern.txt` wegsichern. Ist ein
+Geheimnis weder mit dem alten noch mit dem neuen Schlüssel lesbar, bricht der Start ab und ändert nichts.
 
 
 ## Rückweg
 
-**Mehrere Kunden:** Ein Abbild von vor Mandanten Stufe 2 trennt keine Kunden. Zurück darauf nur, solange es in der
-Verwaltung genau einen Kunden gibt, sonst ginge ein Newsletter an die Empfänger aller Kunden.
+### Rückweg bei mehreren Kunden
+
+Ein Abbild von vor Mandanten Stufe 2 trennt keine Kunden: ein Newsletter ginge dort an die Empfänger aller Kunden.
+`update.sh --rollback` (Compose und Swarm) prüft das und bricht auf ein solches Abbild mit Begründung ab, sobald die
+Datenbank mehr als einen Kunden hat, oder wenn sich die Zahl nicht feststellen lässt. Geändert ist dann nichts.
+
+- Die Prüfung sieht am Programm im Zielabbild nach, ob es Kunden trennt; Rückwege zwischen Abbildern mit
+  Kundentrennung laufen wie bisher.
+- Die Kundenzahl kommt aus `newsletter migrate` mit dem laufenden Abbild (im Swarm der Job `<STACK>_migrate`). Dabei
+  wird die Datenbank auf dessen Schema gebracht, was im Normalfall schon so ist.
+- Stattdessen: mit `update.sh --tag` auf ein korrigiertes Abbild gehen oder mit `--rollback --tag` auf ein früheres,
+  das Kunden schon trennt. Als Letztes die Sicherung von vor dem zweiten Kunden zurückspielen (alles seither ist weg).
+- Die Sperre wirkt nur über `update.sh`. Den Tag deshalb nicht von Hand in `.env` zurücksetzen.
+
+Benutzer, die ein altes Abbild nach einem Rückweg anlegt, bekommen beim erneuten Update die Mitgliedschaft beim
+ersten (dann einzigen) Kunden.
 
 **Erste Einrichtung geht schief:** `C stop` (Daten bleiben erhalten) und im Proxy den Eintrag entfernen. Das
 bisherige Verfahren läuft unverändert weiter.
@@ -366,25 +370,15 @@ nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht
 `C exec -T app /usr/local/bin/newsletter campaign pause <Nummer>`. Schon verschickte Mails bleiben verschickt.
 
 **Update geht schief, zurück auf das vorige Abbild (Compose, Daten bleiben):** `deploy/compose/update.sh --rollback`.
-Von Hand bleibt der Checkout, nur `.env` ändert sich:
-
-```sh
-# in .env: NEWSLETTER_IMAGE_TAG=<voriger Tag, z. B. sha-df20f23>
-#          NEWSLETTER_MIGRATE_ON_START=aus      (sonst startet das ältere Abbild nicht gegen die neuere Datenbank)
-C up -d app
-```
-
-`update.sh` setzt beides selbst; von Hand beim nächsten Update die Zeile `NEWSLETTER_MIGRATE_ON_START` entfernen. Was dabei gilt, steht unter
+Das Skript setzt den alten Tag und `NEWSLETTER_MIGRATE_ON_START=aus` in `.env` (sonst startet das ältere Abbild nicht
+gegen die neuere Datenbank), das nächste Update schaltet die Migrationen wieder ein. Bei mehreren Kunden siehe
+[Rückweg bei mehreren Kunden](#rückweg-bei-mehreren-kunden). Was dabei sonst gilt, steht unter
 [Rückweg hinter die Mailserver-Verwaltung](#rückweg-hinter-die-mailserver-verwaltung).
 
-**Daten kaputt:** Sicherung zurückspielen (vor jedem Update sichern, Schritt 9):
+**Daten kaputt:** Sicherung zurückspielen (entsteht vor jedem Update, Schritt 9):
 
 ```sh
-C stop app
-# erst leeren, sonst bleiben Tabellen aus neueren Versionen stehen und das nächste Update scheitert
-C exec -T db sh -c 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "DROP DATABASE \`$MARIADB_DATABASE\`; CREATE DATABASE \`$MARIADB_DATABASE\`"'
-gunzip -c /srv/newsletter/sicherung-<datum>.sql.gz \
-  | C exec -T db sh -c 'exec mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" "$MARIADB_DATABASE"'
+deploy/compose/restore.sh backups/newsletter-<Zeit>   # fragt nach, hält die App an, ersetzt die Datenbank
 # NEWSLETTER_IMAGE_TAG in .env auf den vorherigen Tag setzen, dann:
 C up -d app
 ```
@@ -405,9 +399,9 @@ Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
   und veröffentlicht die App über das Routing Mesh auf dem Host-Port `NEWSLETTER_SWARM_PORT` (Standard `38090`,
   `setup.sh --port`). Der TLS-Proxy des Servers (TLS 1.3) leitet die öffentliche Adresse auf
   `http://127.0.0.1:38090` und setzt `X-Forwarded-For` (nginx: `proxy_set_header X-Forwarded-For $remote_addr;`).
-- **Leser-IP:** Über das Routing Mesh kommt der Proxy aus dem Netz `ingress` beim Programm an. Dieses Netz in
-  `NEWSLETTER_TRUSTED_PROXIES` eintragen (`setup.sh --trusted-proxies`):
-  `docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}'` (meist `10.0.0.0/24`).
+- **Leser-IP:** Über das Routing Mesh kommt der Proxy aus dem Netz `ingress` beim Programm an (meist `10.0.0.0/24`,
+  `docker network inspect ingress --format '{{(index .IPAM.Config 0).Subnet}}'`). Als privates Netz gilt es automatisch;
+  nur ein öffentliches Netz trägt man in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ ein.
 - **Port von außen sperren:** Swarm veröffentlicht auf allen Schnittstellen, und Docker umgeht `ufw`. Sonst kann
   jemand den Port direkt aufrufen und eine fremde Leser-IP vortäuschen. Regel in der Kette `DOCKER-USER`, z. B.
   `iptables -I DOCKER-USER -i <äußere Schnittstelle> -p tcp --dport 38090 -j DROP` (wie bei Todolino auf 38080).
@@ -424,8 +418,8 @@ deploy/swarm/setup.sh --dry-run --tag sha-<kurz>   # fragt alles ab, zeigt .env,
 deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Secrets an, dann update.sh
 ```
 
-`setup.sh` fragt nur die Technik ab: öffentliche Adresse, Prüfadressen, Host-Port (`NEWSLETTER_SWARM_PORT`),
-Netz des Proxys (`NEWSLETTER_TRUSTED_PROXIES`), Sicherungsbefehl und die Datenbank (Host, Port, Name, Benutzer, Name
+`setup.sh` fragt nur die Technik ab: öffentliche Adresse, Host-Port (`NEWSLETTER_SWARM_PORT`), Sicherungsbefehl und
+die Datenbank (Host, Port, Name, Benutzer, Name
 des Secrets, Passwort; wie Todolino); Passwörter verdeckt. Vor dem Anlegen prüft es die Anmeldung an der Datenbank
 (`select 1` in einem Wegwerf-Container `mariadb:12.3`). Scheitert sie, fragt es „Trotzdem fortfahren?“, mit `--yes`
 bricht es ab, ohne etwas anzulegen; `--skip-checks` überspringt die Prüfung. Ein vorhandenes Datenbank-Secret bleibt
@@ -446,8 +440,7 @@ Ohne Rückfrage (alle Angaben als Optionen, Passwörter aus Dateien mit Modus 60
 
 ```sh
 deploy/swarm/setup.sh --yes --tag sha-<kurz> \
-  --public-url https://newsletter.example.test --report-to pruefer@example.test \
-  --test-addresses pruefer@example.test --port 38090 --trusted-proxies 10.0.0.0/24 \
+  --public-url https://newsletter.example.test --port 38090 \
   --db-host db.example.test --db-password-file /root/newsletter-db-pw \
   --website-key-file /root/newsletter-website-key --turnstile-secret-file /root/newsletter-turnstile \
   --admin-email verwaltung@example.test --admin-name "Verwaltung"
@@ -524,7 +517,7 @@ steht in der Verwaltung. Secrets ändern: [BETRIEB.md](BETRIEB.md#secrets-nie-in
 ### Update
 
 ```sh
-cd /srv/newsletter && git pull --ff-only            # Betriebsdateien aus deploy
+cd /srv/newsletter && git checkout -q deploy && git pull --ff-only   # Betriebsdateien aus deploy
 deploy/swarm/update.sh --dry-run                    # Änderungsliste, Schritte
 deploy/swarm/update.sh                              # Backup -> Migration -> rollierend (start-first) -> /ready
 ```
@@ -532,14 +525,20 @@ deploy/swarm/update.sh                              # Backup -> Migration -> rol
 Scheitert der Healthcheck des neuen Stands, rollt Swarm von selbst zurück (`failure_action: rollback`) und
 `update.sh` bricht mit Fehler ab.
 
+`NEWSLETTER_IMAGE_TAG` in `.env` wechselt erst, wenn der neue Stand ausgerollt ist. Nach einem Abbruch (Abbild,
+Migration, Ausrollen) steht dort weiter der alte: Ursache beheben und denselben Befehl erneut ausführen. Unter Compose
+gilt das ebenso; startet dort der neue Container und wird nicht bereit, steht er als aktueller Stand in `.env`, und
+`update.sh --rollback` führt zurück.
+
 ### Rückweg
 
 - **Update zurücknehmen:** `deploy/swarm/update.sh --rollback` setzt auf `NEWSLETTER_IMAGE_TAG_PREVIOUS` zurück,
   ohne Migration. Das geht, weil Migrationen expand/contract sind und `/ready` neuere Migrationen duldet.
 - **Auf einen bestimmten Stand:** `deploy/swarm/update.sh --rollback --tag sha-<kurz>` (vor der Mailserver-Verwaltung:
-  `sha-df20f23`).
-- **Daten kaputt:** Stack anhalten (`docker service scale newsletter_app=0`), Datenbank aus der Sicherung
-  zurückspielen (leere Datenbank, dann den Dump einspielen), danach `update.sh --rollback --tag <Stand der Sicherung>`.
+  `sha-df20f23`). Bei mehr als einem Kunden bricht ein Rückweg vor die Kundentrennung ab
+  ([Rückweg bei mehreren Kunden](#rückweg-bei-mehreren-kunden)).
+- **Daten kaputt:** `scripts/restore-db.sh backups/newsletter-<Zeit>` (siehe [Sicherung](#sicherung)), danach bei
+  Bedarf `update.sh --rollback --tag <Stand der Sicherung>`.
 - **Hinter die Mailserver-Verwaltung zurück:** derselbe Befehl, siehe nächster Abschnitt.
 - **Swarm-Weg ganz zurücknehmen:** `docker stack rm newsletter` (die Datenbank bleibt), im Proxy den Eintrag
   entfernen; das bisherige Verfahren läuft unverändert weiter.
@@ -561,13 +560,25 @@ Durchgespielt mit `make update-probe` (Protokoll: `docs/abnahme/update-probe.md`
 
 ### Sicherung
 
-- `NEWSLETTER_BACKUP_COMMAND` in `.env` läuft vor jedem Update, z. B.
-  `NEWSLETTER_BACKUP_COMMAND='mariadb-dump --single-transaction -h <db-host> -u newsletter -p"$(cat /root/newsletter-db-pw)" newsletter | gzip > /srv/newsletter/backups/vor-update-$(date +%F-%H%M).sql.gz'`
-  (in einfachen Anführungszeichen, denn `update.sh` liest `.env` als Shell-Datei; `settings.sh --set` und
-  `setup.sh --backup-command` schreiben das so)
-  (`backups/` ist im Branch `deploy` ignoriert). Ohne Eintrag fragt `update.sh` nach, ob von Hand gesichert wurde.
-- Zusätzlich täglich per cron; die Dumps enthalten Personendaten: verschlüsselt und außerhalb des Servers
-  aufbewahren. Wiederherstellung einmal je Quartal proben und in `docs/BETRIEB.md` eintragen.
+`update.sh` sichert vor jedem Update selbst, mit `scripts/backup-db.sh`: ein Einmal-Dienst auf diesem Manager liest die
+externe MariaDB mit dem Secret `<STACK>_db_password` und legt Dump, Zeilenzahlen und Prüfsummen unter
+`backups/newsletter-<Zeit>/` ab (Modus 0700, die letzten 14; `backups/` ist in Git ignoriert). Scheitert die Sicherung,
+wird nichts geändert.
+
+```sh
+scripts/backup-db.sh                                        # jetzt sichern (auch täglich per cron)
+scripts/restore-db.sh backups/newsletter-<Zeit>             # ersetzt die Datenbank; hält die App an, startet sie wieder
+scripts/restore-db.sh backups/newsletter-<Zeit> restore_probe   # Probe in eine neue Datenbank, die App läuft weiter
+```
+
+- Für `restore_probe` braucht der Datenbank-Benutzer das Recht `CREATE` darauf
+  (`GRANT ALL PRIVILEGES ON \`restore\\_%\`.* TO newsletter@'%';`); zum Ersetzen der eigenen Datenbank genügen seine
+  Rechte.
+- Eigener Weg statt der eingebauten Sicherung: `NEWSLETTER_BACKUP_COMMAND` in `.env` (Exitcode 0 = gelungen), in
+  einfachen Anführungszeichen, denn `update.sh` liest `.env` als Shell-Datei; `settings.sh --set` und
+  `setup.sh --backup-command` schreiben das so.
+- Die Dumps enthalten Personendaten: verschlüsselt auch außerhalb des Servers aufbewahren. Wiederherstellung einmal je
+  Quartal proben und in `docs/BETRIEB.md` eintragen.
 
 ### Änderungen auf dem Server
 

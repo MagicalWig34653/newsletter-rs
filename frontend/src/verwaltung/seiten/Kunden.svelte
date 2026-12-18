@@ -7,6 +7,7 @@
   import { anfrage, app, kundeWechseln, sitzungLaden } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
@@ -23,6 +24,7 @@
   let namenFehler = $state<string | null>(null);
 
   async function laden() {
+    fehler = null;
     const r = await anfrage<{ mandanten: Kunde[] }>('GET', 'mandanten');
     if (r.status === 200) kunden = r.daten.mandanten;
     else fehler = r.fehler;
@@ -65,7 +67,7 @@
 {#if meldung}<div class="mb-4"><Meldung art="ok">{meldung}</Meldung></div>{/if}
 
 {#if fehler}
-  <Meldung>{fehler}</Meldung>
+  <Ladefehler text={fehler} erneut={laden} />
 {:else if !kunden}
   <Laden />
 {:else}

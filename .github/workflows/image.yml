@@ -124,6 +124,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
+          # Ein Release-Tag bewegt latest nicht: latest ist immer der letzte Stand von main (Kanal rolling).
+          flavor: latest=false
           tags: |
             type=sha,prefix=sha-,format=short
             type=raw,value=latest,enable={{is_default_branch}}

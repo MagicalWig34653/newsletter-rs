@@ -1,24 +1,17 @@
 //! Benutzer, Gruppen, Rechte, Sitzungen, Einrichtungslinks und Passkeys gegen eine echte MariaDB.
 //! Das Gerät ist der virtuelle Authenticator `newsletter::passkey::testgeraet`.
 
+#[path = "gemeinsam/aufbau.rs"]
+mod aufbau;
+
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use newsletter::benutzer::{self, RECHTE};
-use newsletter::passkey::{self, Fehler, Rp, testgeraet};
+use newsletter::passkey::{self, Fehler, testgeraet};
 use newsletter::store::{Store, StoreError, testdb};
 use serde_json::Value;
 
 fn t0() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 4, 9, 0, 0).unwrap()
-}
-
-fn rp() -> Rp {
-    Rp::neu(
-        "https://news.example.test",
-        None,
-        None,
-        "Beispielpraxis Newsletter",
-    )
-    .unwrap()
 }
 
 /// Benutzer ohne Passkey (Einladung offen).
@@ -62,7 +55,7 @@ async fn standardgruppen_und_feste_rechte() {
 #[tokio::test]
 async fn passkey_anmelden_rechte_und_sperre() {
     let st = testdb::fresh().await;
-    let rp = rp();
+    let rp = aufbau::rp("https://news.example.test");
     let (id, mut chef) =
         testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
     let (pflege, mut pg) = testgeraet::person(
@@ -112,7 +105,7 @@ async fn passkey_anmelden_rechte_und_sperre() {
 #[tokio::test]
 async fn anmeldung_prueft_challenge_ursprung_signatur_und_zaehler() {
     let st = testdb::fresh().await;
-    let rp = rp();
+    let rp = aufbau::rp("https://news.example.test");
     let (id, mut g) =
         testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
 
@@ -178,7 +171,7 @@ async fn anmeldung_prueft_challenge_ursprung_signatur_und_zaehler() {
 #[tokio::test]
 async fn einrichtungslink_einmal_gueltig_und_beendet_sitzungen() {
     let st = testdb::fresh().await;
-    let rp = rp();
+    let rp = aufbau::rp("https://news.example.test");
     let (id, mut g) =
         testgeraet::person(&st, &rp, "r@example.test", "R", &["Verwaltung"], t0()).await;
     let (sitzung, _) = benutzer::sitzung_anlegen(&st, id, "192.0.2.1", t0())
@@ -245,7 +238,7 @@ async fn einrichtungslink_einmal_gueltig_und_beendet_sitzungen() {
 #[tokio::test]
 async fn neuer_benutzer_richtet_passkey_ueber_einladung_ein() {
     let st = testdb::fresh().await;
-    let rp = rp();
+    let rp = aufbau::rp("https://news.example.test");
     let chef = person(&st, "chef@example.test", "Chef", &["Verwaltung"]).await;
     let (id, token) = benutzer::anlegen(
         &st,
@@ -303,7 +296,7 @@ async fn neuer_benutzer_richtet_passkey_ueber_einladung_ein() {
 #[tokio::test]
 async fn mehrere_passkeys_letzter_bleibt() {
     let st = testdb::fresh().await;
-    let rp = rp();
+    let rp = aufbau::rp("https://news.example.test");
     let (id, mut g) =
         testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
     let (andere, _) =
@@ -396,7 +389,7 @@ async fn letzter_verwalter_nicht_sperrbar() {
         .find(|g| g.name == "Verwaltung")
         .unwrap()
         .id;
-    let e = benutzer::gruppe_rechte_setzen(&st, gid, &["kontakte.lesen"], Some(a), t0())
+    let e = benutzer::gruppe_setzen(&st, gid, &["kontakte.lesen"], None, Some(a), t0())
         .await
         .unwrap_err();
     assert!(matches!(e, StoreError::State(_)), "{e}");
@@ -638,7 +631,7 @@ async fn gesperrte_person_ist_trotz_langer_sitzung_sofort_draussen() {
 #[tokio::test]
 async fn neuer_passkey_per_link_trennt_assistenten_und_alte_links() {
     let st = testdb::fresh().await;
-    let rp = rp();
+    let rp = aufbau::rp("https://news.example.test");
     let (id, mut g) =
         testgeraet::person(&st, &rp, "chef@example.test", "Chef", &["Verwaltung"], t0()).await;
     sqlx::query("INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES ('c', 'c', '[]', NOW(3))")
@@ -672,6 +665,113 @@ async fn neuer_passkey_per_link_trennt_assistenten_und_alte_links() {
             .unwrap();
     assert_eq!(offen, 0, "Assistent getrennt");
     assert!(benutzer::link_pruefen(&st, &alt, t0()).await.is_err());
+}
+
+/// Sitzungen enden nur über `benutzer::sitzungen_loeschen`: kein zweites `DELETE` unter `src/`.
+#[test]
+fn sitzungen_loescht_nur_eine_stelle() {
+    fn lesen(ordner: &std::path::Path, treffer: &mut Vec<(String, String)>) {
+        for eintrag in std::fs::read_dir(ordner).unwrap() {
+            let pfad = eintrag.unwrap().path();
+            if pfad.is_dir() {
+                lesen(&pfad, treffer);
+                continue;
+            }
+            let text = std::fs::read_to_string(&pfad).unwrap_or_default();
+            // Die zuletzt begonnene Funktion vor jedem Treffer.
+            let mut funktion = String::new();
+            for zeile in text.lines() {
+                if let Some((_, nach)) = zeile.split_once("fn ") {
+                    funktion = nach.split(['(', '<']).next().unwrap().to_string();
+                }
+                if zeile.contains("DELETE FROM sessions") {
+                    let datei = pfad.file_name().unwrap().to_string_lossy();
+                    treffer.push((datei.into_owned(), funktion.clone()));
+                }
+            }
+        }
+    }
+    let mut treffer = Vec::new();
+    lesen(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut treffer,
+    );
+    assert!(!treffer.is_empty());
+    for t in &treffer {
+        assert_eq!(
+            t,
+            &("benutzer.rs".to_string(), "sitzungen_loeschen".to_string()),
+            "alle Treffer: {treffer:?}"
+        );
+    }
+}
+
+/// Jeder Anlass löscht die Zeile wirklich; dass die Sitzung nur nicht mehr gilt, genügt nicht.
+#[tokio::test]
+async fn beendete_sitzungen_stehen_nicht_mehr_in_der_tabelle() {
+    let st = testdb::fresh().await;
+    let a = person(&st, "a@example.test", "A", &["Verwaltung"]).await;
+    let b = person(&st, "b@example.test", "B", &["Verwaltung"]).await;
+    let anmelden = async |id| {
+        benutzer::sitzung_anlegen(&st, id, "192.0.2.1", t0())
+            .await
+            .unwrap()
+            .0
+    };
+    let zeilen = async |id: u64| -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = ?")
+            .bind(id)
+            .fetch_one(st.pool())
+            .await
+            .unwrap()
+    };
+    let sql = async |abfrage: &'static str, id: u64| {
+        sqlx::query(abfrage)
+            .bind(id)
+            .execute(st.pool())
+            .await
+            .unwrap();
+    };
+
+    // Beim Lesen abgelaufen.
+    let token = anmelden(b).await;
+    let spaeter = t0() + Duration::hours(9);
+    assert!(
+        benutzer::sitzung(&st, &token, spaeter)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(zeilen(b).await, 0, "abgelaufen");
+
+    // Neues Passwort: nur die genannte Sitzung bleibt.
+    anmelden(b).await;
+    anmelden(b).await;
+    let behalten: u64 = sqlx::query_scalar("SELECT MAX(id) FROM sessions")
+        .fetch_one(st.pool())
+        .await
+        .unwrap();
+    let mut tx = st.pool().begin().await.unwrap();
+    newsletter::anmeldung::passwort_speichern(&mut tx, b, None, Some(behalten))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(zeilen(b).await, 1, "neues Passwort");
+
+    // Zweite Stufe vom Server aus abgeschaltet.
+    benutzer::zweite_stufe_vom_server_aus(&st, b, t0())
+        .await
+        .unwrap();
+    assert_eq!(zeilen(b).await, 0, "zweite Stufe aus");
+
+    // Sperren des letzten Superadmins: auch die handelnde Person (nur Passwort) muss sich neu anmelden.
+    sql("UPDATE users SET superadmin = (id = ?)", a).await;
+    sql("UPDATE users SET passwort_hash = 'x' WHERE id = ?", b).await;
+    anmelden(a).await;
+    anmelden(b).await;
+    benutzer::sperren(&st, a, Some(b), t0()).await.unwrap();
+    assert_eq!(zeilen(a).await, 0, "gesperrt");
+    assert_eq!(zeilen(b).await, 0, "neu Superadmin");
 }
 
 /// Sperren trennt auch die verbundenen Assistenten; nach dem Entsperren gelten sie nicht wieder.

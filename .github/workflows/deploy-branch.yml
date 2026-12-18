@@ -4,6 +4,8 @@ name: Deploy branch
 on:
   push:
     branches: [main]
+    # Je Release ein Skriptstand (Tag deploy-<Version>) für den Kanal stable; paths gilt für Tags nicht.
+    tags: ['v*.*.*']
     paths:
       - ".env.example"
       - "CHANGELOG.md"
@@ -11,6 +13,10 @@ on:
       - "deploy/compose/**"
       - "deploy/proxy/**"
       - "deploy/branch/**"
+      - "scripts/db-common.sh"
+      - "scripts/backup-db.sh"
+      - "scripts/restore-db.sh"
+      - "scripts/swarm-deploy.sh"
       - "docs/BETRIEB.md"
       - "docs/deploy-anleitung.md"
       - ".github/workflows/deploy-branch.yml"
@@ -18,7 +24,7 @@ permissions:
   contents: write
 # Ein neuer Lauf überträgt den ganzen Stand von main, ein älterer laufender ist damit überflüssig.
 concurrency:
-  group: deploy-branch
+  group: deploy-branch-${{ github.ref_type }}
   cancel-in-progress: true
 jobs:
   sync:
@@ -34,26 +40,22 @@ jobs:
           else
             git init --quiet -b deploy ../deploy && git -C ../deploy remote add origin "$url"
           fi
-          # Feste Liste: nie Quellcode, .env, Secrets oder Backups exportieren.
+          # Dateiliste: deploy/branch/export.sh (dieselbe nutzt scripts/test-deploy-skripte.sh).
           find ../deploy -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          mkdir -p ../deploy/deploy/swarm ../deploy/deploy/compose ../deploy/deploy/proxy ../deploy/docs
-          cp -p .env.example CHANGELOG.md ../deploy/
-          cp -p deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml deploy/swarm/stack.database-url.yaml deploy/swarm/stack.schluessel-alt.yaml deploy/swarm/stack.node.yaml \
-            deploy/swarm/lib.sh deploy/swarm/update.sh \
-            deploy/swarm/setup.sh deploy/swarm/settings.sh deploy/swarm/admin.sh deploy/swarm/healthcheck.sh \
-            deploy/swarm/config-registry.tsv deploy/swarm/config-help.tsv ../deploy/deploy/swarm/
-          cp -p deploy/compose/compose.yaml deploy/compose/setup.sh deploy/compose/settings.sh deploy/compose/update.sh \
-            deploy/compose/admin.sh deploy/compose/healthcheck.sh deploy/compose/backup.sh deploy/compose/restore.sh \
-            ../deploy/deploy/compose/
-          cp -p deploy/proxy/* ../deploy/deploy/proxy/
-          cp -p docs/BETRIEB.md docs/deploy-anleitung.md ../deploy/docs/
-          cp deploy/branch/README.md ../deploy/README.md
-          cp deploy/branch/gitignore ../deploy/.gitignore
+          deploy/branch/export.sh ../deploy
           cd ../deploy
           # Name im deploy-Checkout setzen (der Commit entsteht hier, nicht im Quell-Checkout).
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            # Release: Commit neben dem Branch, nur unter dem Tag erreichbar; der Branch deploy folgt weiter main.
+            version="deploy-${GITHUB_REF_NAME#v}"
+            git diff --cached --quiet || git commit --quiet -m "deploy: Release ${GITHUB_REF_NAME}"
+            git tag "$version"
+            git push origin "refs/tags/$version"
+            exit 0
+          fi
           if git diff --cached --quiet; then echo "deploy ist aktuell"; exit 0; fi
           git commit --quiet -m "deploy: Stand von main ${GITHUB_SHA::7}"
           git push origin HEAD:deploy

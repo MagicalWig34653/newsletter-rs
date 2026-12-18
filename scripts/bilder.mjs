@@ -1,7 +1,7 @@
 // Erzeugt Screenshots aller Seitenzustände (hell/dunkel, Desktop/Handy).
 // Aufruf nur über scripts/bilder.sh (setzt BASE, MAILPIT_API, OUT).
 import { chromium } from './node_modules/playwright/index.mjs';
-import { mailJa } from './mail-ja.mjs';
+import { link, mailJa, postfach } from './browser-hilfen.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -40,22 +40,7 @@ async function bild(page, name, titel) {
 let n = 0;
 const addr = (tag) => `bilder-${tag}-${Date.now().toString(36)}-${n++}@example.test`;
 
-async function mail(to, subject) {
-  const q = encodeURIComponent(`to:"${to}"`);
-  for (let i = 0; i < 100; i++) {
-    const sr = await (await fetch(`${API}/api/v1/search?query=${q}`)).json();
-    const m = sr.messages?.find((x) => x.Subject.startsWith(subject));
-    if (m) return (await (await fetch(`${API}/api/v1/message/${m.ID}`)).json()).Text;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`Mail ${subject} an ${to} nicht gefunden`);
-}
-
-function link(text, path) {
-  const m = text.match(new RegExp(`https?://\\S+${path}\\?token=[A-Za-z0-9_%-]+`));
-  if (!m) throw new Error(`kein Link ${path} in:\n${text}`);
-  return m[0];
-}
+const { mail } = postfach(API);
 
 async function bestaetigungsLink(page) {
   const email = addr('b');

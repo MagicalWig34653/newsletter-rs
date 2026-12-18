@@ -1450,6 +1450,7 @@ dependencies = [
  "image",
  "lettre",
  "mime_guess",
+ "newsletter",
  "p256",
  "qrcode",
  "rand 0.9.5",

@@ -8,6 +8,7 @@ Alle Bilder aus der echten App mit Testdaten (`make bilder-verwaltung`), je in v
 | Bild | Hier prüfen |
 |---|---|
 | `mail-rueckfrage-einladung` | Die Überschrift nennt die Adresse, der Rahmen zeigt An, Betreff, Absender und wie lange der Link gilt. Zwei Knöpfe: „Einladen und E-Mail senden“ und „Zurück“. Noch ist nichts angelegt. |
+| `einladung-erfolg` | Nach „Einladen und E-Mail senden“: die rot umrandete grüne Meldung sagt, dass die Person angelegt ist und einen Link für Passwort oder Passkey bekommt; darunter steht sie mit „Einladung offen“ in der Liste. |
 | `mail-rueckfrage-einladung-konto` | Die Adresse hat schon ein Konto bei einem **anderen** Kunden (sichtbar nur für die, die alle Kunden verwalten): der markierte Hinweis sagt „nur ein Hinweis, kein neuer Link“; keine Gültigkeitszeile. |
 | `mail-rueckfrage-einladung-schon-da` | Die Person gehört schon zu diesem Kunden: **keine Rückfrage**, gleich die rote Meldung „Diese Adresse hat schon einen Zugang.“ im Einladen-Dialog, es geht keine Mail raus. |
 | `mail-rueckfrage-link` | Gleiche Anordnung vor „Link schicken“ (neuer Einrichtungslink an eine bestehende Person). |

@@ -83,7 +83,7 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | POST | `/abmelden?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
 | GET | `/thema.css` | Farben aus der Konfiguration |
 | GET | `/k/{kennung}/anmelden`, `…/bestaetigen`, `…/abmelden`, `…/thema.css` | dasselbe für weitere Kunden |
-| GET | `/api/einstellungen` | Absendername, Akzentfarbe und Texte der Anmeldeseite |
+| GET | `/api/einstellungen` | Absendername, Akzentfarbe, Texte der Anmeldeseite, Links zu Datenschutz und Impressum |
 | POST | `/api/anmelden` | Anmeldung (JSON) |
 | GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
 | GET/POST | `/api/abmelden` | Link prüfen / abmelden |
@@ -147,7 +147,7 @@ daran, sie zu entfernen). Ohne `SMTP_FROM` entsteht nichts, dann den Mailserver 
 | `SMTP_HOST` / `SMTP_PORT` | `localhost` / `25` | SMTP-Server |
 | `SMTP_TLS` | `required` (Port 465: `wrapper`) | `required`: STARTTLS ist Pflicht; `wrapper`: TLS von Anfang an (Port 465); `none`: Klartext, nur ohne `SMTP_USER` (z. B. Mailpit), sonst startet das Programm nicht |
 | `SMTP_USER` / `SMTP_PASS` | leer | Anmeldung am SMTP-Server; das Passwort wird verschlüsselt übernommen |
-| `NEWSLETTER_SENDER_NAME` | `Newsletter` | Absendername |
+| `NEWSLETTER_SENDER_NAME` | `Newsletter` | Absendername (nur der Name, ohne E-Mail-Adresse und `<` `>`) |
 | `NEWSLETTER_SEND_PER_MINUTE` / `NEWSLETTER_SEND_PER_HOUR` / `NEWSLETTER_SEND_PER_DAY` | `10` / `60` / `500` | Versandgrenzen; `0` = keine Grenze |
 
 ## Leser-IP hinter Proxys
@@ -338,6 +338,7 @@ Werkzeuge:
 | `newsletter_liste` | die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
 | `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
 | `foto_uebernehmen` | Foto aus dem Chat über den Download-Link des Anhangs übernehmen; liefert ein fertiges `<img>` für `entwurf_speichern` |
+| `newsletter_aendern` | Name (Recht „Name eines Newsletters ändern“) oder Kennung (Recht „Kennung eines Newsletters ändern“) eines Newsletters ändern |
 
 Jede Antwort kommt als Text und strukturiert; die strukturierte Fassung enthält den Text zusätzlich im Feld
 `meldung`, weil manche Clients dem Modell nur sie weitergeben.
@@ -428,12 +429,13 @@ Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 |---|---|---|
 | `NEWSLETTER_ENCRYPTION_KEY_OLD`, `NEWSLETTER_ENCRYPTION_KEY_OLD_FILE` | – | Nur beim Schlüsselwechsel: der bisherige Schlüssel ([Deploy-Anleitung](docs/deploy-anleitung.md#schlüssel-wechseln)) |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD_FILE` | –, `3306`, `newsletter`, `newsletter` | Datenbank in Einzelteilen (Swarm); mit `DB_HOST` bleibt `DATABASE_URL` unbeachtet. Ohne TLS |
-| `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `WEBSITE_KEY_SECRET`, `TURNSTILE_SECRET_SECRET` | `<STACK>_<Zweck>` | Namen der Swarm-Secrets in `.env`; `settings.sh --secret-file` trägt ein neues für Datenbank-Passwort und Schlüssel ein |
+| `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `WEBSITE_KEY_SECRET`, `TURNSTILE_SECRET_SECRET`, `ENCRYPTION_KEY_OLD_SECRET` | `<STACK>_<Zweck>` | Namen der Swarm-Secrets in `.env`; `settings.sh --secret-file` trägt ein neues für Datenbank-Passwort und Schlüssel ein, `--rotate` hält den bisherigen Schlüssel bis zum Ausrollen in `ENCRYPTION_KEY_OLD_SECRET` |
 | `DATABASE_URL_SECRET` | – | Nur Bestand: alte Datenbank-Adresse für den Rückweg, setzt `update.sh` |
 | `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` bzw. der Schlüssel der Mailserver-Passwörter aus einer Datei (Swarm-Secret); nie beides zugleich |
 | `SMTP_PASS_FILE` | – | `SMTP_PASS` aus einer Datei, nur für die einmalige Übernahme; der Swarm-Stack nutzt es nicht mehr |
 | `NEWSLETTER_WEBSITE_KEY_FILE`, `NEWSLETTER_TURNSTILE_SECRET_FILE` | – | Schlüssel der Website-Anbindung bzw. Turnstile-Geheimnis aus einer Datei (Swarm-Secret); leere Datei = Website-Anbindung aus |
 | `NEWSLETTER_SWARM_PORT` | `38090` | Host-Port der App (Routing Mesh, wie Todolino 38080); der TLS-Proxy des Servers leitet auf `127.0.0.1:38090`. Kein fremdes Docker-Netz nötig; Port von außen sperren |
+| `NEWSLETTER_RELEASE_KANAL` | `rolling` (Vorlage: `stable`) | Woher `update.sh` den Stand holt: `stable` = neuestes GitHub-Release, `rolling` = letzter Stand von main |
 | `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: keine Migration beim Start, `/ready` meldet 503 bis `newsletter migrate` lief (im Stack gesetzt) |
 
 ### Stack aus Programm, MariaDB und Mailpit (Compose, ein Host ohne Swarm)
@@ -467,6 +469,7 @@ unter [Bedienung durch den Assistenten](#bedienung-durch-den-assistenten-mcp)):
 | `MARIADB_PASSWORD` | – (Pflicht) | Passwort des Nutzers; nur Buchstaben und Ziffern, da es in der URL steht |
 | `MARIADB_ROOT_PASSWORD` | – (Pflicht) | Root-Passwort der Datenbank |
 | `MAILPIT_UI_PORT` | `8025` | Oberfläche von Mailpit auf `127.0.0.1` (nur Test) |
+| `COMPOSE_PROJECT_NAME` | `newsletter` | Projektname für Docker Compose (bestimmt auch den Netznamen) |
 
 Pflicht sind außerdem `NEWSLETTER_PUBLIC_URL` und `NEWSLETTER_ENCRYPTION_KEY`; fehlt eine Pflichtangabe, bricht
 `docker compose` mit ihrem Namen ab.
@@ -523,9 +526,12 @@ Die Wiederherstellung regelmäßig probehalber in einen Test-Stack einspielen.
    gleichzeitig startende Instanzen warten dabei aufeinander.
 3. Prüfen: `C ps` zeigt `app` als `healthy`, `C logs app` zeigt keine Fehler, die Anmeldeseite lädt.
 
-Rückweg: Migrationen gehen nur vorwärts, sie nehmen aber nichts weg, was das vorige Abbild braucht. Also den alten
-Tag eintragen, `NEWSLETTER_MIGRATE_ON_START=aus` setzen und `C up -d app`; die Befehle `campaign`, `benutzer` und
-`import` laufen dann nicht ([Deploy-Anleitung](docs/deploy-anleitung.md#rückweg-hinter-die-mailserver-verwaltung)).
+Rückweg: Migrationen gehen nur vorwärts, sie nehmen aber nichts weg, was das vorige Abbild braucht. Also
+`deploy/compose/update.sh --rollback` (setzt den alten Tag und `NEWSLETTER_MIGRATE_ON_START=aus`); die Befehle
+`campaign`, `benutzer` und `import` laufen dann nicht
+([Deploy-Anleitung](docs/deploy-anleitung.md#rückweg-hinter-die-mailserver-verwaltung)). Bei mehr als einem Kunden
+sperrt das Skript den Rückweg vor die Kundentrennung
+([Rückweg bei mehreren Kunden](docs/deploy-anleitung.md#rückweg-bei-mehreren-kunden)).
 Die Sicherung aus Schritt 1 zurückspielen muss man nur, wenn Daten beschädigt sind.
 
 ### Abbild bauen und abnehmen
