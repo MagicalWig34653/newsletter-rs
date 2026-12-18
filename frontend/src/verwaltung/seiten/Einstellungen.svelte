@@ -6,6 +6,7 @@
   import { anfrage, app, fassung, href, oderStrich, sitzungLaden } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
+  import LinkAddressCard, { type LinkAddress } from '../LinkAddressCard.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import MailSchalter from '../MailSchalter.svelte';
@@ -31,6 +32,7 @@
       website: boolean;
       turnstile: boolean;
     };
+    link_address: LinkAddress;
     /** Nur mit dem Recht, sie zu ändern. */
     eigene?: Eigene;
   };
@@ -45,6 +47,7 @@
     versuche: 4,
     rueckmeldung_an: 0,
     kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false, turnstile: false },
+    link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [] },
   };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -239,5 +242,6 @@
         <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert Anmeldeseite, Adressen und Website-Anbindung zusammen.</span></div>
       </form>
     {/if}
+    <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={laden} />
   </div>
 {/if}

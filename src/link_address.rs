@@ -121,6 +121,7 @@ pub async fn lookup(st: &Store, host: &str) -> Result<HostMatch, StoreError> {
 pub async fn hosts(st: &Store, mandant: u64) -> Result<Vec<String>, StoreError> {
     Ok(sqlx::query_scalar(
         "SELECT h.host FROM customer_hosts h JOIN mandanten m ON m.id = h.mandant_id WHERE h.mandant_id = ? \
+         AND NOT EXISTS (SELECT 1 FROM optin_ways w WHERE w.mandant_id = h.mandant_id AND w.link_host = h.host) \
          ORDER BY (m.link_url = CONCAT('https://', h.host)) DESC, h.created_at DESC",
     )
     .bind(mandant)

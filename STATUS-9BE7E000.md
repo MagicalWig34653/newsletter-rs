@@ -17,7 +17,7 @@
 1. ERLEDIGT Backend: Überschreibung je Formular (`optin_ways.link_host`, `POST /verwaltung/api/ways/{id}/link-address`), E2E grün. Offen dazu: Feld im Formular-Dialog.
    Formulars, sonst Kunden-Standard; Abmeldelinks immer Kunden-Standard. E2E: Formular mit eigener Adresse +
    Formular mit Standard.
-2. Oberfläche: Karte „Adresse in E-Mails“ auf der Kunden-/Einstellungsseite, Feld im Formular-Dialog; Bilder.
+2. ERLEDIGT Oberfläche: Karte „Adresse in E-Mails“ (LinkAddressCard.svelte in Einstellungen), Feld im Formular-Dialog (Forms.svelte). Offen: Bilder.
 3. Fotos beim Versand auf Kunden-Adresse umschreiben.
 4. Doku/Proxy-Anleitung, entscheidungen.md-Eintrag, `make test`, PR, Merge, Release-Image.
 5. Danach Weg A (SDK).
