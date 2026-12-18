@@ -261,6 +261,7 @@ pub async fn token_customer(st: &Store, token: &str) -> Result<Option<u64>, Stor
     if token.is_empty() {
         return Ok(None);
     }
+    // nl-frei: Öffentlicher Weg (reader link without a session; only the customer of the token is read)
     Ok(sqlx::query_scalar(
         "SELECT mandant_id FROM contacts WHERE confirm_token = ? OR unsubscribe_token = ? \
          UNION ALL SELECT mandant_id FROM tag_anmeldungen WHERE token = ? LIMIT 1",
