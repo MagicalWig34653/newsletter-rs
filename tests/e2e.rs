@@ -5800,7 +5800,10 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     assert_eq!(app.mail_anzahl(&eben).await, 1, "keine zweite Mail");
 
     // 10. Abgemeldet und dauerhaft ausgeschlossen (noch nie angeschrieben): die Rückfrage nennt den wahren Status.
-    for (status, wort) in [("unsubscribed", "abgemeldet"), ("cleaned", "dauerhaft ausgeschlossen")] {
+    for (status, wort) in [
+        ("unsubscribed", "abgemeldet"),
+        ("cleaned", "dauerhaft ausgeschlossen"),
+    ] {
         let adr = unique(status);
         sqlx::query(
             "INSERT INTO contacts (email, status, source, unsubscribe_token) VALUES (?, ?, 'test', ?)",
