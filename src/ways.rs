@@ -48,6 +48,8 @@ pub struct Way {
     pub published: bool,
     pub test_email: Option<String>,
     pub tested: bool,
+    /// Own address for the confirmation link of this form; `None`: the customer's address.
+    pub link_host: Option<String>,
 }
 
 impl Way {
@@ -112,7 +114,7 @@ const TEST_PROOF: &str = "EXISTS (
 
 const COLUMNS: &str = "w.id, w.public_id, w.name, w.tag_id, t.name AS tag_name, w.turnstile, \
                        w.turnstile_site_key, COALESCE(w.confirmation_mail, t.bestaetigungsmail) AS confirmation_mail, \
-                       w.integration, w.published, w.test_email";
+                       w.integration, w.published, w.test_email, w.link_host";
 
 fn conflict(e: sqlx::Error) -> StoreError {
     match e.as_database_error() {

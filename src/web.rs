@@ -1054,7 +1054,7 @@ async fn website_interesse(
         ip,
         now,
     };
-    match store_interest(&a, &kunde, &tag, v).await {
+    match store_interest(&a, &kunde, &tag, v, None).await {
         Ok(immediate) => danke(immediate),
         Err(error) => failure("Vormerkung speichern", error),
     }
@@ -1066,6 +1066,7 @@ async fn store_interest(
     kunde: &Mandant,
     tag: &crate::tags::Tag,
     v: crate::tags::Vormerkung,
+    form_host: Option<&str>,
 ) -> Result<bool, StoreError> {
     if !a.allow_mail(v.now) {
         return Ok(!tag.bestaetigungsmail);
@@ -1078,7 +1079,11 @@ async fn store_interest(
             .standard_mailserver("Interest confirmation email", kunde.id)
             .await
     {
-        let links = links::vormerkung_links(&kunde.basis(&a.o.public_url), &token);
+        let links = links::vormerkung_links(
+            &kunde.confirm_basis(&a.o.public_url, form_host),
+            &kunde.basis(&a.o.public_url),
+            &token,
+        );
         let mail = mailer::vormerk_mail(&ms.absender_name, &email, tag, links);
         a.outbox.send("Interest confirmation email", ms, mail);
     }
@@ -1283,7 +1288,7 @@ async fn submit_way(
         ip,
         now,
     };
-    match store_interest(a, customer, &tag, record).await {
+    match store_interest(a, customer, &tag, record, way.link_host.as_deref()).await {
         Ok(immediate) => form_thanks(immediate),
         Err(error) => failure("Save opt-in form entry", error),
     }

@@ -146,6 +146,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
         .route("/verwaltung/api/ways/{id}/test", post(ways::test))
         .route("/verwaltung/api/ways/{id}/publish", post(ways::publish))
+        .route(
+            "/verwaltung/api/ways/{id}/link-address",
+            post(link_address::save_form),
+        )
         .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
         .route(
             "/verwaltung/api/empfaenger/{id}/abmelden",

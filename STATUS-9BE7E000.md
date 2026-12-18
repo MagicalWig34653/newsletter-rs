@@ -14,7 +14,7 @@
 - E2E `kd_two_customers_with_own_addresses` (tests/e2e_teile/customer_domains.rs) grün.
 
 ## Offen (Nachtrag Lino 16:50: Standard je Kunde + Überschreibung je Formular)
-1. Überschreibung je Opt-in-Formular (optin_ways, PR #104 Anbindungswahl): Bestätigungslink = Adresse des
+1. ERLEDIGT Backend: Überschreibung je Formular (`optin_ways.link_host`, `POST /verwaltung/api/ways/{id}/link-address`), E2E grün. Offen dazu: Feld im Formular-Dialog.
    Formulars, sonst Kunden-Standard; Abmeldelinks immer Kunden-Standard. E2E: Formular mit eigener Adresse +
    Formular mit Standard.
 2. Oberfläche: Karte „Adresse in E-Mails“ auf der Kunden-/Einstellungsseite, Feld im Formular-Dialog; Bilder.

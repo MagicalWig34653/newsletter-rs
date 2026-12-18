@@ -171,6 +171,62 @@ pub async fn set_subdomain(
     Ok(())
 }
 
+/// Own address for the confirmation link of one opt-in form (`None`: the customer's address again). A new host is
+/// added to the customer's hosts; one of another customer is refused.
+pub async fn set_form_host(
+    st: &Store,
+    mandant: u64,
+    way: u64,
+    host: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let mut tx = st.pool().begin().await?;
+    if let Some(host) = host {
+        let owner: Option<u64> =
+            sqlx::query_scalar("SELECT mandant_id FROM customer_hosts WHERE host = ? FOR UPDATE")
+                .bind(host)
+                .fetch_optional(&mut *tx)
+                .await?;
+        match owner {
+            Some(m) if m != mandant => {
+                return Err(StoreError::State(
+                    "Diese Adresse gehört schon zu einem anderen Kunden.".into(),
+                ));
+            }
+            Some(_) => {}
+            None => {
+                sqlx::query(
+                    "INSERT INTO customer_hosts (host, mandant_id, created_at) VALUES (?, ?, ?)",
+                )
+                .bind(host)
+                .bind(mandant)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+    }
+    let r = sqlx::query("UPDATE optin_ways SET link_host = ? WHERE id = ? AND mandant_id = ?")
+        .bind(host)
+        .bind(way)
+        .bind(mandant)
+        .execute(&mut *tx)
+        .await?;
+    if r.rows_affected() == 0 {
+        let exists: Option<u64> =
+            sqlx::query_scalar("SELECT id FROM optin_ways WHERE id = ? AND mandant_id = ?")
+                .bind(way)
+                .bind(mandant)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if exists.is_none() {
+            return Err(StoreError::NotFound);
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Back to the address of the newsletter system. Earlier hosts stay with the customer (old mails).
 pub async fn set_system(st: &Store, mandant: u64) -> Result<(), StoreError> {
     sqlx::query(
@@ -186,7 +242,8 @@ pub async fn set_system(st: &Store, mandant: u64) -> Result<(), StoreError> {
 pub async fn remove_host(st: &Store, mandant: u64, host: &str) -> Result<(), StoreError> {
     let r = sqlx::query(
         "DELETE h FROM customer_hosts h JOIN mandanten m ON m.id = h.mandant_id \
-         WHERE h.host = ? AND h.mandant_id = ? AND NOT (m.link_url <=> CONCAT('https://', h.host))",
+         WHERE h.host = ? AND h.mandant_id = ? AND NOT (m.link_url <=> CONCAT('https://', h.host)) \
+         AND NOT EXISTS (SELECT 1 FROM optin_ways w WHERE w.mandant_id = h.mandant_id AND w.link_host = h.host)",
     )
     .bind(host)
     .bind(mandant)

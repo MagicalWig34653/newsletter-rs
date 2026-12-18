@@ -71,7 +71,15 @@ async fn without_system_address(app: &App, id: &str) {
 
 #[tokio::test]
 async fn kd_two_customers_with_own_addresses() {
-    let app = start_with(None, None, &[("NEWSLETTER_LINK_CHECK_LOCAL", "an")]).await;
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_LINK_CHECK_LOCAL", "an"),
+            ("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1"),
+        ],
+    )
+    .await;
     let chef = app.verwalter(&["Verwaltung"]).await;
     let (s, a) = app
         .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
@@ -256,6 +264,67 @@ async fn kd_two_customers_with_own_addresses() {
         .await;
     assert_eq!(r.status(), 200);
 
+    // Forms: one with its own address for the confirmation link, one with the customer's default.
+    let mut mcp = app.mcp(&[]);
+    let (f, t, _) = mcp.werkzeug("tag_speichern", json!({"name": "Kurse"}));
+    assert!(!f, "{t}");
+    let mut forms = Vec::new();
+    for name in ["Kursseite", "Startseite"] {
+        let (f, t, w) = mcp.werkzeug(
+            "optin_way_save",
+            json!({"name": name, "tag": "Kurse", "integration": "domain"}),
+        );
+        assert!(!f, "{t}");
+        let email = unique("kurs");
+        let (f, t, _) = mcp.werkzeug("optin_way_test", json!({"way": name, "email": email}));
+        assert!(!f, "{t}");
+        forms.push((w, email));
+    }
+    let own = "anmeldung.beispielpraxis.example.test";
+    let path = format!("ways/{}/link-address", forms[0].0["id"]);
+    let (s, a) = app
+        .k_post(&chef, 1, &path, json!({"host": VEREIN_HOST}))
+        .await;
+    assert_eq!(s, 422, "host of another customer: {a}");
+    let (s, a) = app.k_post(&chef, 1, &path, json!({"host": own})).await;
+    assert_eq!(s, 200, "{a}");
+    for ((w, email), confirm_host) in forms.iter().zip([own, PRAXIS_HOST]) {
+        let r = app
+            .post_json(
+                &format!("/api/ways/{}", w["public_id"].as_str().unwrap()),
+                json!({"email": email, "consent": true}),
+            )
+            .await;
+        assert_eq!(r.status(), 200);
+        let id = app.mail_id(email, "Bitte bestätigen").await;
+        without_system_address(&app, &id).await;
+        let text = app.mail_text(&id).await;
+        let confirm = link(&text, "/vormerkung/bestaetigen");
+        assert!(
+            confirm.starts_with(&format!(
+                "https://{confirm_host}/vormerkung/bestaetigen?token="
+            )),
+            "{confirm}"
+        );
+        // Unsubscribe links always use the customer's default address.
+        let leave = link(&text, "/vormerkung/abmelden");
+        assert!(
+            leave.starts_with(&format!("https://{PRAXIS_HOST}/vormerkung/abmelden?token=")),
+            "{leave}"
+        );
+        let r = app
+            .host_post_json(
+                confirm_host,
+                "/api/interesse/bestaetigen",
+                json!({"token": token(&confirm)}),
+            )
+            .await;
+        assert_eq!(r.status(), 200, "{confirm_host}");
+    }
+    // The form's address belongs to the customer and serves its pages.
+    assert_eq!(app.host_get(own, "/anmelden").await.status(), 200);
+    drop(mcp);
+
     // On a customer address only the public pages exist; administration, MCP and website API are 404.
     for p in [
         "/verwaltung",
@@ -302,12 +371,15 @@ async fn kd_two_customers_with_own_addresses() {
         .await;
     assert_eq!(s, 200, "{a}");
     let again = unique("zurueck");
+    // Another reader (the signup limit counts per IP and minute).
     let r = app
-        .post_json(
-            "/api/anmelden",
-            json!({"email": again, "einwilligung": true, "kunde": "beispielverein"}),
-        )
-        .await;
+        .http
+        .post(format!("{}/api/anmelden", app.base))
+        .header("x-forwarded-for", "198.51.100.40")
+        .json(&json!({"email": again, "einwilligung": true, "kunde": "beispielverein"}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), 200);
     link(
         &app.mail_text(&app.mail_id(&again, "Bitte bestätigen Sie").await)

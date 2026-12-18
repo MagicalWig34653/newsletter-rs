@@ -88,6 +88,58 @@ pub(super) async fn save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     respond(&a, s.mandant).await
 }
 
+/// Own address for the confirmation link of one form ("Formulare", form dialog); empty: the customer's address.
+pub(super) async fn save_form(
+    State(a): St,
+    axum::extract::Path(way): axum::extract::Path<u64>,
+    h: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("kunde.verwalten"));
+    bestaetigt!(a, s, "Sie ändern die Adresse eines Formulars.");
+    let b: Body = koerper!(body);
+    let host = if b.host.trim().is_empty() {
+        None
+    } else {
+        let host = match link_address::normalize_host(
+            &b.host,
+            &crate::host_routing::system_host(&a.o.public_url),
+        ) {
+            Ok(h) => h,
+            Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        };
+        if let Err(t) = owner_check(&a, s.mandant, &host).await {
+            return t;
+        }
+        if let Err(t) = link_address::check_subdomain(
+            &host,
+            &a.o.schluessel,
+            &a.o.installation.link_check_target(),
+        )
+        .await
+        {
+            return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
+        }
+        Some(host)
+    };
+    match link_address::set_form_host(&a.o.store, s.mandant, way, host.as_deref(), (a.o.clock)())
+        .await
+    {
+        Ok(()) => {}
+        Err(StoreError::State(t)) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => return store_fehler("Adresse des Formulars speichern", e),
+    }
+    log(
+        &a,
+        &s,
+        "adresse_formular",
+        ("optin_way", Some(way)),
+        host.as_deref().unwrap_or("Standard des Kunden"),
+    )
+    .await;
+    ok(json!({"ergebnis": "gespeichert", "link_host": host}))
+}
+
 /// An address of another customer is refused before the check (the check would pass on it).
 async fn owner_check(a: &App, mandant: u64, host: &str) -> Result<(), Response> {
     match link_address::lookup(&a.o.store, host).await {

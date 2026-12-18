@@ -14,3 +14,8 @@ CREATE TABLE customer_hosts (
     created_at  DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     CONSTRAINT fk_customer_hosts_mandant FOREIGN KEY (mandant_id) REFERENCES mandanten (id) ON DELETE CASCADE
 );
+
+-- An opt-in form may override the customer's address for its confirmation link (Lino 18.12.: "Überschreibungen
+-- pro Formular"); NULL = the customer's address. The host is also in customer_hosts (same customer).
+ALTER TABLE optin_ways
+  ADD COLUMN link_host VARCHAR(253) CHARACTER SET ascii COLLATE ascii_general_ci NULL;

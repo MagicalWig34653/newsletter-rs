@@ -90,6 +90,14 @@ impl Mandant {
         self.system_basis(public_url)
     }
 
+    /// Base of a confirmation link: the form's own address if it has one, otherwise [`Mandant::basis`].
+    pub fn confirm_basis(&self, public_url: &str, form_host: Option<&str>) -> String {
+        match form_host {
+            Some(h) => format!("https://{h}"),
+            None => self.basis(public_url),
+        }
+    }
+
     /// The public pages on the system address; they stay valid for links in older mails.
     pub fn system_basis(&self, public_url: &str) -> String {
         match &self.kennung {
