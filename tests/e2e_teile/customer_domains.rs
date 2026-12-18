@@ -510,3 +510,154 @@ async fn kd_way_a_page_on_the_website_confirms_and_unsubscribes() {
         .await;
     assert_eq!((s, a["ergebnis"].as_str()), (404, Some("ungueltig")), "{a}");
 }
+
+/// The example page of the SDK served by PHP's built-in server, as on the customer's website.
+struct PhpSite {
+    _child: Proc,
+    url: String,
+    _dir: std::path::PathBuf,
+}
+
+async fn php_site(system_url: &str, key: &str) -> PhpSite {
+    let dir = std::env::temp_dir().join(unique("website-a"));
+    let public = dir.join("public");
+    std::fs::create_dir_all(&public).unwrap();
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/sdk/php/examples/newsletter.php"
+        ),
+        public.join("newsletter.php"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/sdk/php"),
+        public.join("newsletter-sdk"),
+    )
+    .unwrap();
+    let key_file = dir.join("newsletter-schluessel.txt");
+    std::fs::write(&key_file, key).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let port = free_port();
+    let child = Proc(
+        Command::new("php")
+            .args(["-S", &format!("127.0.0.1:{port}"), "-t"])
+            .arg(&public)
+            .env("NEWSLETTER_SYSTEM_URL", system_url)
+            .env("NEWSLETTER_KEY_FILE", &key_file)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("php -S"),
+    );
+    let url = format!("http://127.0.0.1:{port}/newsletter.php");
+    for _ in 0..100 {
+        if reqwest::get(format!("{url}?aktion=pruefen&c=x"))
+            .await
+            .is_ok()
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    PhpSite {
+        _child: child,
+        url,
+        _dir: dir,
+    }
+}
+
+#[tokio::test]
+async fn kd_way_a_links_from_the_mail_on_the_website_page() {
+    const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", KEY),
+            ("NEWSLETTER_TURNSTILE_SECRET", "t"),
+        ],
+    )
+    .await;
+    let site = php_site(&app.base, KEY).await;
+    // The check answer proves that page and key belong together.
+    let answer = app
+        .http
+        .get(format!("{}?aktion=pruefen&c=abc", site.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 200);
+    assert_eq!(answer.headers()["referrer-policy"], "no-referrer");
+    sqlx::query("UPDATE mandanten SET link_mode = 'website', link_url = ? WHERE id = 1")
+        .bind(&site.url)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+
+    let reader = unique("website-a");
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": reader, "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let id = app.mail_id(&reader, "Bitte bestätigen Sie").await;
+    let text = app.mail_text(&id).await;
+    let start = text.find(&site.url).expect("link to the website page");
+    let l = text[start..].split_whitespace().next().unwrap().to_string();
+    assert!(
+        l.starts_with(&format!("{}?aktion=bestaetigen&token=", site.url)),
+        "{l}"
+    );
+    without_system_address(&app, &id).await;
+    // Opening shows the button only; the button confirms.
+    let page = app.http.get(&l).send().await.unwrap().text().await.unwrap();
+    assert!(
+        page.contains("Anmeldung bestätigen") && page.contains("method=\"post\""),
+        "{page}"
+    );
+    assert_eq!(app.contact(&reader).await.status, "pending");
+    let r = app
+        .http
+        .post(&site.url)
+        .form(&[("aktion", "bestaetigen"), ("token", &token(&l))])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(
+        r.text()
+            .await
+            .unwrap()
+            .contains("Ihre Anmeldung ist bestätigt")
+    );
+    assert_eq!(app.contact(&reader).await.status, "subscribed");
+
+    // One-click unsubscribe of the mail programs on the website page.
+    let id = app.mail_id(&reader, "Willkommen").await;
+    without_system_address(&app, &id).await;
+    let h = app.mail_headers(&id).await;
+    let lu = h["List-Unsubscribe"][0]
+        .as_str()
+        .unwrap()
+        .trim_matches(['<', '>'])
+        .to_string();
+    assert!(
+        lu.starts_with(&format!("{}?aktion=abmelden&token=", site.url)),
+        "{lu}"
+    );
+    let r = app
+        .http
+        .post(&lu)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("List-Unsubscribe=One-Click")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(r.text().await.unwrap().contains("Sie sind abgemeldet"));
+    assert_eq!(app.contact(&reader).await.status, "unsubscribed");
+}

@@ -31,6 +31,6 @@ Punkt 1 (Formular-Überschreibung) im Backend, dann Oberfläche.
 
 ## Stand 17:55 (nach Merge von #105 = d26f67e)
 - Weg B + Formular-Überschreibung gemergt (#105, d26f67e), CI grün; Image-Lauf 50338955004 auf main.
-- Weg A auf Branch brain/9BE7E000-way-a: Schritt 1 Links `newsletter.php?aktion=…` und Schritt 2 `POST /api/website/link` (E2E kd_way_a_… grün) erledigt.
+- Weg A auf Branch brain/9BE7E000-way-a: Schritt 1 Links `newsletter.php?aktion=…` und Schritt 2 `POST /api/website/link` (E2E kd_way_a_… grün), Schritt 3 SDK `Newsletter\LinkPage` + `sdk/php/examples/newsletter.php` (E2E kd_way_a_links_… mit php -S grün) erledigt. Offen: Modus website in Verwaltung (Prüfung, Schlüsseldatei, UI), Fotos über die Seite.
 - Nächste Schritte Weg A: POST /api/website/link (signiert, website_tor), SDK `Newsletter\Seite` + Beispiel
   newsletter.php, Modus `website` in link-address (Prüfung `?aktion=pruefen&c=`), Schlüsseldatei erzeugen, UI, E2E mit php -S.
