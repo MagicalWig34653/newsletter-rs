@@ -9,4 +9,4 @@ services:
       - { source: encryption_key_old, target: encryption_key_old }
 
 secrets:
-  encryption_key_old: { external: true, name: "${STACK:-newsletter}_encryption_key_old" }
+  encryption_key_old: { external: true, name: "${ENCRYPTION_KEY_OLD_SECRET:?von update.sh gesetzt}" }
