@@ -1399,3 +1399,23 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   erfolgreiche Test ist ein echter Tag-Eintrag, bei eingeschalteter Mail erst nach dem Klick auf den Bestätigungslink.
   Danach lässt sich das Formular für alle freischalten. Der eingebundene Code bleibt dabei gleich. **Grund:** So kann
   der Kunde die Website und die tatsächliche Bestätigung prüfen, bevor Besucher sich eintragen können.
+
+## 2026-12-18 – Adresse in E-Mails: Standard je Kunde, Überschreibung je Formular, Weg B zuerst (Karte 9BE7E000)
+
+- **Entscheidung (Lino):** Je Kunde eine Standard-Adresse mit Wahl DNS (Weg B, eigene Unteradresse) oder SDK (Weg A,
+  folgt); die Adresse des Newsletter-Systems bleibt ohne Warnung wählbar und ist die Vorgabe. Bestehende Kunden
+  verschicken nach dem Update wie bisher. Jedes Formular kann für seinen Bestätigungslink eine eigene Adresse haben;
+  Abmeldelinks (Fuß, `List-Unsubscribe`, Willkommens-Mail, Austragen) laufen immer über den Kunden-Standard. Der
+  änderbare Pfad `/k/…` kommt später; die Hosts liegen in einer eigenen Tabelle und verbauen ihn nicht.
+- **Umsetzung:** `Mandant::basis` ist die eine Stelle für alle Leser-Links, `Mandant::confirm_basis` nimmt die Adresse
+  des Formulars dazu. Eine Middleware vor dem Routing ordnet Hosts zu (`src/host_routing.rs`); auf einer Kunden-Adresse
+  nur dessen öffentliche Seiten, Tokens anderer Kunden gelten dort als ungültig, unbekannte Hosts 404, sobald eine
+  Adresse eingetragen ist. Fotos im Newsletter werden beim Versand auf die Kunden-Adresse umgeschrieben (Frage 3),
+  Mails an Verwalter behalten die System-Adresse (Frage 4, Passkeys).
+- **Entscheidung:** Ändern (Standard und Formular) nur in der Verwaltung mit Recht `kunde.verwalten` und
+  Passkey-Bestätigung, wie Website-Schlüssel und Mailserver. Der Assistent nennt die Adressen (`kunden`) und prüft sie
+  (`customer_link_check`). **Grund:** Eine neue Adresse bindet einen fremden Host an den Kunden.
+- **Entscheidung:** Die Prüfung ruft die Unteradresse per https ohne Weiterleitung auf (Ziel nicht im privaten Netz,
+  wie beim Mailserver) und erwartet eine HMAC-Antwort mit dem Installationsschlüssel. Die Superadmin-Übernahme ohne
+  bestandene Prüfung aus dem Konzept ist nicht gebaut.
+- **Ersetzt:** „Die Ziele der Mail-Links bleiben im Newslettersystem“ (17.12.) und „Pfad statt eigener Adresse“ (7.12.).
