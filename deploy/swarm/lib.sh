@@ -574,7 +574,7 @@ einmal_dienst() { # NAME Argumente für „docker service create“ samt Abbild 
   esac
   for _ in $(seq 1 15); do # das Protokoll kommt mit etwas Verzug an
     DIENST_LOG="$(docker service logs --raw "$name" 2>&1 || true)"
-    grep -q '^FERTIG\|^FEHLER' <<<"$DIENST_LOG" && break
+    grep -Eq "${EINMAL_LOG_PATTERN:-^(FERTIG|FEHLER)}" <<<"$DIENST_LOG" && break
     sleep 1
   done
   docker service rm "$name" >/dev/null 2>&1 || true

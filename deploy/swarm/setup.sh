@@ -204,11 +204,10 @@ STACK_NAME="${STACK_NAME:-newsletter}"
 validate STACK "$STACK_NAME" || fail "--stack $STACK_NAME: $V_ERR"
 WERT[STACK]="$STACK_NAME"
 if [ "$YES" = 0 ]; then
-  ui_msg "Newsletter einrichten" "Drei kurze Fragen: Adresse, Datenbank, erste Person mit Zugang."$'\n\n'"Alles andere bekommt einen Standard. Postausgang und Absender richten Sie nach der Anmeldung in der Verwaltung unter \"Mailserver\" ein; weitere Werte später mit deploy/swarm/settings.sh."
+  ui_msg "Newsletter einrichten" "Sie richten die Adresse und die Datenbank ein und können den ersten Zugang anlegen."$'\n\n'"Alles andere bekommt einen Standard. Postausgang und Absender richten Sie nach der Anmeldung in der Verwaltung unter \"Mailserver\" ein; weitere Werte später mit deploy/swarm/settings.sh."
 fi
 einr_adresse
-# Schritt Datenbank, wie Todolino: Host, Port, Name, Benutzer, Name des Secrets und Passwort. Was als Option kam, wird
-# nicht gefragt.
+# Database setup asks for connection details and the password. The secret name is set by configuration.
 db_ok() { # VAR WERT
   V_ERR="Pflichtangabe"
   [ -n "$2" ] || return 1
@@ -217,7 +216,6 @@ db_ok() { # VAR WERT
     DB_PORT) V_ERR="Port 1 bis 65535"; [[ $2 =~ ^[0-9]{1,5}$ ]] && [ "$2" -ge 1 ] && [ "$2" -le 65535 ] ;;
     DB_NAME) validate_text "$2" dbident ;;
     DB_USER) V_ERR="Buchstaben, Ziffern, _ . -"; [[ $2 =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] ;;
-    DB_SECRET) validate_text "$2" secretname ;;
   esac
 }
 declare -A DB_FRAGE=()
@@ -241,7 +239,8 @@ db_angabe DB_HOST --db-host "" Server "MariaDB-Server (Host)"$'\n'"Gibt es Daten
 db_angabe DB_PORT --db-port 3306 Port "Port der MariaDB"
 db_angabe DB_NAME --db-name newsletter Datenbank "Name der Datenbank"
 db_angabe DB_USER --db-user newsletter Benutzer "Datenbank-Benutzer"
-db_angabe DB_SECRET --db-password-secret "${STACK_NAME}_db_password" Secret "Name des Swarm-Secrets für das DB-Passwort"
+DB_SECRET="${DB_SECRET:-${STACK_NAME}_db_password}"
+validate_text "$DB_SECRET" secretname || fail "--db-password-secret: $V_ERR"
 DB_DA=0 DB_PW=""
 db_secret_stand() { # DB_DA: gibt es das Secret schon? Dann bleibt es (wie Todolino).
   DB_DA=0
@@ -287,7 +286,7 @@ create_database() {
 einr_flags_pruefen
 if [ "$RECONFIGURE" = 0 ] || [ -n "$ADMIN_EMAIL" ]; then einr_verwalter; fi
 # Übersicht im Dialog: die Datenbankfelder
-declare -A DB_FELD=([DB-Host]=DB_HOST [DB-Port]=DB_PORT [Datenbank]=DB_NAME [DB-Benutzer]=DB_USER [DB-Secret]=DB_SECRET)
+declare -A DB_FELD=([DB-Host]=DB_HOST [DB-Port]=DB_PORT [Datenbank]=DB_NAME [DB-Benutzer]=DB_USER)
 db_anzeige() { # FELD
   if [ "$1" != DB-Passwort ]; then local v="${DB_FELD[$1]}"; printf '%s' "${!v}"
   elif [ "$DB_DA" = 1 ]; then printf 'vorhandenes Secret bleibt'
@@ -308,11 +307,6 @@ db_aendern() { # FELD
   while ui_input "Übersicht · $1" "${DB_FRAGE[$var]}" "${!var}"; do
     if ! db_ok "$var" "$UI_OUT"; then ui_msg "Ungültige Eingabe" "$V_ERR"; continue; fi
     printf -v "$var" '%s' "$UI_OUT"
-    if [ "$var" = DB_SECRET ]; then
-      db_secret_stand >/dev/null
-      if [ "$DB_DA" = 1 ]; then [ -n "$DB_PW_FILE" ] || DB_PW="" # ein getipptes Passwort gehört nicht zu diesem Secret
-      elif [ -z "$DB_PW" ]; then db_passwort_aendern; fi
-    fi
     return 0
   done
 }
@@ -400,7 +394,7 @@ db_pruefung() {
 }
 while :; do
   if [ "$YES" = 0 ]; then
-    einr_uebersicht Adresse DB-Host DB-Port Datenbank DB-Benutzer DB-Secret DB-Passwort Zugang Node Replikas
+    einr_uebersicht Adresse DB-Host DB-Port Datenbank DB-Benutzer DB-Passwort Zugang Node Replikas
     if [ "$DB_DA" = 0 ] && [ -z "$DB_PW" ] && [ -z "$DB_ADMIN" ]; then ui_msg "Pflichtangabe" "Das Passwort des DB-Benutzers fehlt."; continue; fi
   fi
   ! db_pruefung || break

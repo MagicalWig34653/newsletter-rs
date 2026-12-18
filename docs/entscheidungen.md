@@ -1315,6 +1315,26 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   `rolling` (Bestand). Skripte zum Release über Tags `deploy-<Version>` aus `deploy-branch.yml`; `image.yml` bewegt
   `latest` bei Release-Tags nicht mehr.
 - **Grund:** Lino (14.12.): Kanal wählbar; der Branch `deploy` folgt main, die Skripte müssen aber zum Release passen.
+- **Abgleich mit 6F928B30:** Die Änderung an denselben Startdateien (`.env.example`, `config-registry.tsv`,
+  `settings.sh`, `setup.sh`) baut auf dem abgeschlossenen .env-Umbau auf. Die Vorlage enthält weiterhin die zwölf
+  Start- und Sonderwerte. Darunter sind Adresse, Datenbankverbindung und Secret-Namen. Inhalte, Absender,
+  Website-Zugang, Turnstile und Assistenten-Freigabe bleiben in der Verwaltung. Ältere Werte bleiben für die einmalige
+  Übernahme und den Rückweg lesbar. Die Test- und Probelaufvorgaben ändern die Vorlage für neue Installationen nicht.
+- **Abgleich mit der Todolino-Vorlage 7F49288E:** Newsletter übernimmt den Ablauf mit maskierter Eingabe,
+  Secret-Inventur, Sperre, Prüfung und kontrolliertem Ausrollen. Die Dateien sind an Newsletter angepasst:
+  `setup.sh` vergibt den Namen des Datenbank-Secrets automatisch und überlässt SMTP der Verwaltung.
+  `settings.sh` unterstützt auch die Rotation des Verschlüsselungsschlüssels für gespeicherte Mailserver-Passwörter.
+  `update.sh`, `lib.sh`, `lock.sh`, `placement.sh`, `changes.sh` und `healthcheck.sh` verwenden den
+  Newsletter-Stack mit eigenem Migrationsjob, Release-Kanal, Rückweg und optionalem bevorzugten Node.
+  Stack-Dateien und Startvariablen folgen der Newsletter-Konfiguration.
+- **Entscheidung:** Ein Wechsel des Datenbank-Ziels prüft und migriert das neue Ziel. Bei gleichem Ziel prüft ein
+  Wechsel der Zugangsdaten nur die Anmeldung aus dem Swarm-Netz. So lässt sich das Passwort auch nach einem
+  Rückweg ändern, wenn die Datenbank bereits neuere Migrationen kennt. Der laufende Dienst wird erst nach
+  erfolgreicher Prüfung ausgerollt.
+- **Entscheidung:** Der Name des neuen Datenbank-Secrets enthält einen Zeitstempel. Die Ausgabe nennt das alte
+  Secret zum Aufräumen, sobald kein Dienst und kein Rückweg es mehr braucht. Anders als in
+  der Todolino-Vorlage löscht Newsletter es nicht automatisch. Ein abgebrochener Wechsel, ein Swarm-Rückweg oder
+  ein mitbenutzender Dienst kann es weiterhin benötigen.
 
 ## 2026-12-18 – Import und „Empfänger hinzufügen“ wirken nur auf den gewählten Newsletter (Karte BF7B5858)
 
