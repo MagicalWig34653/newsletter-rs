@@ -65,9 +65,9 @@ heute nur die System-Adresse; die Links zu Datenschutz und Impressum gehören sc
 - **Grenze:** Ist die Website nicht erreichbar, gehen Bestätigen und Abmelden so lange nicht. Zieht die Website
   um, muss die Seite unter derselben Adresse bleiben, sonst sind die Links alter Mails tot.
 
-| Weg A eingerichtet | Fehlerfälle auf der Website |
-|---|---|
-| ![](../bilder/kundendomain-konzept/04-einstellung-website-rechner.png) | ![](../bilder/kundendomain-konzept/10-link-fehler-rechner.png) |
+| Weg A eingerichtet | Prüfung fehlgeschlagen (Weg A) | Fehlerfälle auf der Website |
+|---|---|---|
+| ![](../bilder/kundendomain-konzept/04-einstellung-website-rechner.png) | ![](../bilder/kundendomain-konzept/11-pruefung-fehler-website-rechner.png) | ![](../bilder/kundendomain-konzept/10-link-fehler-rechner.png) |
 
 ## 4. Weg B: eigene Unteradresse
 
@@ -96,7 +96,8 @@ Passkey-Bestätigung). Die Seite „Kunden“ zeigt die Adresse mit an.
 - **Prüfen:** Ein Knopf, „Prüfen und speichern“. Der Server ruft die eingetragene Adresse selbst auf (nur `https`, keine Weiterleitung, keine
   internen Netze; dieselbe Zielprüfung wie beim Mailserver). Weg A: Die Seite beantwortet eine Zufallszahl mit
   einer Signatur, das zeigt, dass Seite und Schlüssel passen. Weg B: Die App erkennt ihre eigene Antwort. Schlägt
-  die Prüfung fehl, bleiben die Schritte (bei Weg B mit den DNS-Werten) zum Vergleichen stehen.
+  die Prüfung fehl, sagt die Meldung, woran es liegt (bei Weg A: Schlüssel fehlt, Seite nicht gefunden oder
+  Schlüssel passt nicht), und die Schritte (bei Weg B mit den DNS-Werten) bleiben zum Vergleichen stehen.
 - **Erst nach bestandener Prüfung** verwenden neue Mails die Adresse. Nie fällt sie still auf die
   System-Adresse zurück: Geht später etwas kaputt, bleibt die Einstellung stehen und die Übersicht warnt.
 - **Kann der Server die eigene Adresse nicht erreichen** (bei manchen Netzen), darf nur ein Superadmin sie nach
@@ -110,7 +111,7 @@ Passkey-Bestätigung). Die Seite „Kunden“ zeigt die Adresse mit an.
 System-Adresse**, bis die Seite auf seiner Website liegt und „Prüfen und speichern“ bestanden ist. Erst dann ist
 das Ziel für ihn erreicht. Der Einbau folgt direkt nach Stufe 1 (eigene Karte, Abschnitt 9).
 
-| Noch nichts eingerichtet | Prüfung fehlgeschlagen |
+| Noch nichts eingerichtet | Prüfung fehlgeschlagen (Weg B) |
 |---|---|
 | ![](../bilder/kundendomain-konzept/03-einstellung-leer-rechner.png) | ![](../bilder/kundendomain-konzept/06-pruefung-fehler-rechner.png) |
 
