@@ -3,10 +3,14 @@
 // Nur Adressen unter example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mailJa } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, MAILPIT_API: API, VERWALTER_LINK } = process.env;
-assert.ok(BASE && API && VERWALTER_LINK, 'BASE, MAILPIT_API oder VERWALTER_LINK fehlt');
+const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(BASE && API && VERWALTER_LINK && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, VERWALTER_LINK, DB_CONTAINER oder DB_NAME fehlt');
+// Zustände, die der Versand nur bei echten Störungen schreibt (gescheitert, ausgeschlossen), direkt in die Datenbank.
+const sql = (befehl) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', befehl]);
 const REDAKTION = 'redaktion@example.test';
 const tag = Date.now().toString(36);
 const RECHNER = { width: 1280, height: 800 };
@@ -40,6 +44,8 @@ async function mail(to, subject) {
 }
 
 const h1 = (p, text) => p.locator('h1').filter({ hasText: text }).first().waitFor();
+const stil = (ziel, eigenschaft) => ziel.evaluate((el, e) => getComputedStyle(el)[e], eigenschaft);
+const schriftgroesse = async (ziel) => parseFloat(await stil(ziel, 'fontSize'));
 /** Umschalter oben auf dem Handy (Schreiben bzw. Bericht / Vorschau). */
 const umschalter = (p, name) => p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name, exact: true });
 
@@ -64,8 +70,40 @@ await p.getByRole('button', { name: 'Passkey einrichten' }).click();
 await p.getByRole('heading', { name: 'Passkey eingerichtet' }).click();
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
-// Noch kein Versand: der Leertext hat zwischen den Sätzen ein Leerzeichen (Svelte kappt es am Rand von {#if}).
-await p.getByText(/Noch kein Newsletter freigegeben\. Geschrieben und freigegeben wird unter Entwürfe\./).waitFor();
+// ---------------------------------------------------------------- Startseite ohne Empfänger und ohne Entwurf
+await p.getByText('Noch kein Newsletter verschickt.', { exact: true }).waitFor();
+await p.getByText('Vor dem Versand kommt eine Test-Mail an Sie.', { exact: true }).waitFor();
+assert.equal(await p.getByRole('link', { name: 'Ersten Entwurf schreiben' }).getAttribute('href'), '/verwaltung/drafts/neu');
+const kachelZahl = p.getByTestId('zahl-angemeldet');
+const kachelName = p.getByRole('link', { name: /^Angemeldet/ }).getByText('Angemeldet', { exact: true });
+assert.equal(await stil(kachelZahl, 'color'), await stil(kachelName, 'color'), 'Null ohne Empfänger ist nicht grau');
+const fusszeile = p.getByText(/^Heute versendet:/);
+assert.match(await fusszeile.innerText(), /Dauerhaft ausgeschlossen: 0/);
+assert.ok((await schriftgroesse(fusszeile)) >= 14, 'Fußzeile der Übersicht ist zu klein');
+// Am Handy ist der Erklärtext in den Kacheln größer als am Rechner.
+const erklaerung = p.getByText('bekommen den Newsletter', { exact: true });
+assert.equal(await schriftgroesse(erklaerung), 12);
+await p.setViewportSize(HANDY);
+assert.equal(await schriftgroesse(erklaerung), 14, 'Erklärtext der Kachel am Handy nicht größer');
+// Am Handy bricht die Fußzeile vor „Dauerhaft ausgeschlossen“ um, nicht zwischen Wort und Zahl.
+const rest = await fusszeile.evaluate((el) => {
+  const r = document.createRange();
+  const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = t.nextNode()) && !n.data.includes('Dauerhaft')) {}
+  r.setStart(n, n.data.indexOf('Dauerhaft'));
+  r.setEnd(el, el.childNodes.length);
+  return r.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight);
+});
+assert.ok(rest < 1.5, `„Dauerhaft ausgeschlossen: N“ ist umgebrochen (${rest} Zeilen)`);
+// Die leere Karte hat am Handy die feste Höhe des letzten Versands; der Inhalt steht darin mittig.
+const karte = p.getByText('Noch kein Newsletter verschickt.', { exact: true }).locator('xpath=../..');
+const [oben, unten] = await karte.evaluate((el) => {
+  const k = el.getBoundingClientRect();
+  return [el.firstElementChild.getBoundingClientRect().top - k.top, k.bottom - el.lastElementChild.getBoundingClientRect().bottom];
+});
+assert.ok(Math.abs(oben - unten) <= 2, `Inhalt der leeren Karte nicht mittig: ${oben} oben, ${unten} unten`);
+await p.setViewportSize(RECHNER);
 
 // Ein angemeldeter Empfänger, damit die Freigabe jemanden erreicht.
 await nav(p, 'Empfänger');
@@ -80,6 +118,10 @@ await leser.goto(bestaetigung);
 await leser.click('button[type=submit]');
 await h1(leser, 'Sie sind angemeldet');
 await leser.context().close();
+// Mit Empfänger ist die Zahl wieder schwarz (bzw. weiß), Grau gilt nur für die leere Startseite.
+await nav(p, 'Übersicht');
+await p.getByTestId('zahl-angemeldet').getByText('1', { exact: true }).waitFor();
+assert.notEqual(await stil(kachelZahl, 'color'), await stil(kachelName, 'color'), 'Zahl mit Empfängern ist grau');
 
 // ---------------------------------------------------------------- Zwei Punkte in der Leiste, leere Listen
 const leiste = p.getByRole('navigation', { name: 'Hauptnavigation' });
@@ -124,6 +166,21 @@ await h1(p, betreff);
 await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
 const entwurfNr = p.url().match(/drafts\/(\d+)$/)[1];
 await p.getByRole('link', { name: 'Alle Entwürfe' }).waitFor();
+
+// Nur Text: die Vorschau steht auf „Text“; mit HTML-Fassung auf „HTML“, ohne wieder auf „Text“.
+{
+  const fassung = (name) => vorschau.getByRole('button', { name, exact: true }).getAttribute('aria-pressed');
+  await vorschau.locator('pre').waitFor();
+  assert.equal(await fassung('Text'), 'true', 'Entwurf nur mit Text: Vorschau steht nicht auf „Text“');
+  await p.getByText('HTML-Fassung (freiwillig)').click();
+  await p.getByLabel('HTML', { exact: true }).fill('<p>Guten Tag</p>');
+  await vorschau.locator('iframe').waitFor();
+  assert.equal(await fassung('HTML'), 'true', 'Mit HTML-Fassung steht die Vorschau nicht auf „HTML“');
+  await p.getByLabel('HTML', { exact: true }).fill('');
+  await vorschau.locator('pre').waitFor();
+  assert.equal(await fassung('Text'), 'true');
+  await p.getByText('HTML-Fassung (freiwillig)').click();
+}
 
 // Beim Scrollen bleibt die Vorschau im Bild („Test und Freigabe“ steht darunter im linken Teil).
 {
@@ -195,14 +252,41 @@ await h1(p, betreff);
 await p.goto(`${BASE}/verwaltung/campaigns/${zweiterNr}`);
 await p.waitForURL(new RegExp(`/verwaltung/drafts/${zweiterNr}$`));
 
+// Mit Entwurf, aber ohne Versand: kein „Ersten Entwurf schreiben“ mehr.
+await nav(p, 'Übersicht');
+await p.getByText(/Noch kein Newsletter freigegeben\. Geschrieben und freigegeben wird unter Entwürfe\./).waitFor();
+assert.equal(await p.getByRole('link', { name: 'Ersten Entwurf schreiben' }).count(), 0);
+
 // ---------------------------------------------------------------- Test-Mail und Freigabe, danach unter Versände
 // Wie die Person: über die Liste in den Entwurf, damit der Verlauf stimmt (Liste → Entwurf).
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: new RegExp(betreff) }).first().click();
 await p.waitForURL(new RegExp(`/verwaltung/drafts/${entwurfNr}$`));
 await h1(p, betreff);
+const freigabe = p.getByRole('region', { name: 'Test und Freigabe' });
+const schritt = (n) => freigabe.getByRole('listitem').nth(n - 1);
+const aktuell = async (n) => {
+  await freigabe.locator(`li[aria-current="step"]:nth-child(${n})`).waitFor();
+  assert.equal(await freigabe.locator('li[aria-current="step"]').count(), 1);
+};
+await aktuell(1);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(`Test-Mail an ${REDAKTION} verschickt.`).waitFor();
+// Nach der Test-Mail: Schritt 1 abgehakt, Schritt 2 hervorgehoben, „Erneut senden“ nur noch als kleiner Link.
+await aktuell(2);
+assert.match(await schritt(1).innerText(), /Erledigt/i);
+const erneut = freigabe.getByRole('button', { name: 'Erneut senden' });
+assert.ok((await schriftgroesse(erneut)) <= 14 && (await stil(erneut, 'textDecorationLine')) === 'underline', '„Erneut senden“ ist kein kleiner Link');
+assert.equal(await stil(erneut, 'borderTopWidth'), '0px');
+assert.equal(await p.getByRole('button', { name: 'Test-Mail an mich' }).count(), 0);
+assert.ok((await stil(schritt(2), 'fontWeight')) > (await stil(schritt(3), 'fontWeight')), 'Schritt 2 nicht hervorgehoben');
+// Geänderter Text braucht eine neue Test-Mail: wieder Schritt 1 mit Knopf.
+await p.getByLabel('Betreff').fill(`${betreff} geändert`);
+await aktuell(1);
+await p.getByRole('button', { name: 'Test-Mail an mich' }).waitFor();
+assert.equal(await erneut.count(), 0);
+await p.reload();
+await aktuell(2);
 const code = (await mail(REDAKTION, betreff)).match(/\b(\d{6})\b/)?.[1];
 assert.ok(code, 'kein Code in der Test-Mail');
 await p.getByLabel('Code aus der Test-Mail').fill(code);
@@ -249,9 +333,17 @@ await zeile.waitFor();
 const zeilenText = await zeile.innerText();
 assert.match(zeilenText, /1 Empfänger/, zeilenText);
 assert.match(zeilenText, /zugestellt/, zeilenText);
-assert.match(zeilenText, /gescheitert/, zeilenText);
+assert.doesNotMatch(zeilenText, /gescheitert|offen/, zeilenText);
 assert.equal(await p.getByRole('link', { name: `Zweiter Entwurf ${tag}` }).count(), 0, 'Entwurf steht unter Versände');
 assert.equal(await p.getByRole('link', { name: 'Neuer Entwurf' }).count(), 0, 'Knopf „Neuer Entwurf“ steht unter Versände');
+// Am Handy steht der Zustand rechts neben dem Betreff.
+await p.setViewportSize(HANDY);
+{
+  const b = await zeile.getByText(betreff, { exact: true }).boundingBox();
+  const z = await zeile.getByTestId('zustand').boundingBox();
+  assert.ok(z.x >= b.x + b.width - 1 && z.y < b.y + b.height && z.y + z.height > b.y, `Zustand nicht neben dem Betreff: ${JSON.stringify({ b, z })}`);
+}
+await p.setViewportSize(RECHNER);
 // Die Übersicht verweist auf den neuen Pfad, nicht auf den alten.
 await nav(p, 'Übersicht');
 assert.equal(await p.getByRole('link', { name: 'Bericht ansehen' }).getAttribute('href'), `/verwaltung/campaigns/${entwurfNr}`);
@@ -270,6 +362,39 @@ await h1(p, 'Versände');
 // Ein freigegebener Versand unter /drafts/<id> führt zum Bericht.
 await p.goto(`${BASE}/verwaltung/drafts/${entwurfNr}`);
 await p.waitForURL(new RegExp(`/verwaltung/campaigns/${entwurfNr}$`));
+
+// ---------------------------------------------------------------- Ab einer gescheiterten Sendung steht die Zahl da
+await nav(p, 'Versände');
+sql(`UPDATE deliveries SET status = 'failed' WHERE campaign_id = ${entwurfNr}`);
+await p.reload();
+await zeile.getByText('1 gescheitert').waitFor();
+
+// ---------------------------------------------------------------- Angehalten: wie viele noch offen sind
+// Mengengrenze 1 pro Stunde: die nächste Mail bleibt liegen, der Versand lässt sich in Ruhe anhalten.
+await nav(p, 'Mailserver');
+await p.getByRole('button', { name: / bearbeiten$/ }).first().click();
+await p.getByLabel('pro Stunde').fill('1');
+await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+await p.getByRole('dialog').waitFor({ state: 'detached' });
+sql(`UPDATE deliveries SET status = 'sent' WHERE campaign_id = ${entwurfNr}`);
+await p.goto(`${BASE}/verwaltung/drafts/${zweiterNr}`);
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+const code2 = (await mail(REDAKTION, `Zweiter Entwurf ${tag}`)).match(/\b(\d{6})\b/)?.[1];
+await p.getByLabel('Code aus der Test-Mail').fill(code2);
+await p.getByRole('button', { name: /freigeben und versenden/i }).click();
+await p.waitForURL(new RegExp(`/verwaltung/campaigns/${zweiterNr}$`));
+await p.getByRole('button', { name: 'Anhalten' }).click();
+await p.getByRole('button', { name: 'Fortsetzen' }).waitFor();
+await nav(p, 'Versände');
+await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByText('noch 1 offen').waitFor();
+
+// ---------------------------------------------------------------- Ein Wort für „cleaned“: dauerhaft ausgeschlossen
+sql(`UPDATE contacts SET status = 'cleaned' WHERE email = '${leserAdresse}'`);
+await nav(p, 'Empfänger');
+await p.getByLabel('Status').selectOption({ label: 'Dauerhaft ausgeschlossen' });
+await p.getByRole('row', { name: new RegExp(leserAdresse) }).getByText('dauerhaft ausgeschlossen', { exact: true }).waitFor();
+await nav(p, 'Übersicht');
+await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
 
 assert.deepEqual(fehler, [], `Konsolenfehler: ${fehler.join(' | ')}`);
 await browser.close();

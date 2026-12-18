@@ -1495,6 +1495,8 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     assert_eq!(l["versaende"][0]["empfaenger"], 1, "{l}");
     assert!(l["versaende"][0]["zugestellt"].is_number(), "{l}");
     assert!(l["versaende"][0]["gescheitert"].is_number(), "{l}");
+    // Angehalten: die Liste sagt, wie viele noch offen sind.
+    assert_eq!(l["versaende"][0]["offen"], 1, "{l}");
     let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
     let z = log["zeilen"].as_array().unwrap();
     assert!(z.iter().any(|z| z["action"] == "versand.freigeben"));
@@ -1510,6 +1512,13 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
     assert_eq!(u["unbestaetigt"], 1);
     assert_eq!(u["angemeldet"], 0);
     assert!(u["warnungen"].is_array());
+    // Die leere Startseite bietet „Ersten Entwurf schreiben“ nur an, solange es keinen gibt.
+    assert_eq!(u["hat_entwurf"], false, "{u}");
+    e.st.create_campaign("Betreff", "Text", None, e.t())
+        .await
+        .unwrap();
+    let u = e.get(Some(&w), "/verwaltung/api/uebersicht").await.json();
+    assert_eq!(u["hat_entwurf"], true, "{u}");
     let s = e.get(Some(&w), "/verwaltung/api/einstellungen").await;
     let j = s.json();
     assert_eq!(j["absender"], "Beispielpraxis");
@@ -2814,7 +2823,7 @@ async fn empfaenger_hinzufuegen_bereinigt_nennt_die_bereinigung() {
     )
     .await;
     let h = m["hinweis"].as_str().unwrap();
-    assert!(h.contains("bereinigt"), "{m}");
+    assert!(h.contains("dauerhaft ausgeschlossen"), "{m}");
     assert!(!h.contains("noch nicht bestätigt"), "{m}");
 }
 
@@ -3053,4 +3062,31 @@ async fn maskable_icon_liegt_in_der_sicherzone() {
     );
     // Das normale Icon darf großzügiger sein; der Test prüft damit auch, dass er das Motiv überhaupt findet.
     assert!(motiv_radius(&normal.bytes) > 0.40);
+}
+
+/// Der Zustand `cleaned` heißt überall gleich: „dauerhaft ausgeschlossen“ (nicht „bereinigt“).
+#[tokio::test]
+async fn abmelden_bei_ausgeschlossener_adresse_sagt_dauerhaft_ausgeschlossen() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let id = e.kontakt("anna@example.test").await;
+    sqlx::query("UPDATE contacts SET status = 'cleaned' WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/empfaenger/{id}/abmelden"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert!(
+        r.body
+            .contains("Dieser Empfänger ist dauerhaft ausgeschlossen"),
+        "{}",
+        r.body
+    );
 }

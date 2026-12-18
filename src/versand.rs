@@ -369,11 +369,11 @@ impl Store {
         )
     }
 
-    /// Zahlen je Versand für die Liste: (Empfänger, zugestellt, gescheitert), ohne Bericht je Versand.
+    /// Zahlen je Versand für die Liste: (Empfänger, zugestellt, gescheitert, offen), ohne Bericht je Versand.
     pub async fn zaehlung(
         &self,
         ids: &[u64],
-    ) -> Result<std::collections::HashMap<u64, (u64, u64, u64)>, StoreError> {
+    ) -> Result<std::collections::HashMap<u64, (u64, u64, u64, u64)>, StoreError> {
         let mut zahlen = std::collections::HashMap::new();
         if ids.is_empty() {
             return Ok(zahlen);
@@ -387,12 +387,13 @@ impl Store {
         .fetch_all(self.pool())
         .await?;
         for (id, status, n) in rows {
-            let z = zahlen.entry(id).or_insert((0, 0, 0));
+            let z = zahlen.entry(id).or_insert((0, 0, 0, 0));
             let n = n as u64;
             z.0 += n;
             match status.as_str() {
                 "sent" => z.1 += n,
                 "failed" => z.2 += n,
+                "pending" | "sending" => z.3 += n,
                 _ => {}
             }
         }

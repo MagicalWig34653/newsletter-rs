@@ -21,7 +21,7 @@
     { id: 'angemeldet', titel: 'Angemeldet' },
     { id: 'unbestaetigt', titel: 'Unbestätigt' },
     { id: 'abgemeldet', titel: 'Abgemeldet' },
-    { id: 'bereinigt', titel: 'Bereinigt' },
+    { id: 'bereinigt', titel: 'Dauerhaft ausgeschlossen' },
     { id: 'ohne', titel: 'Kein Newsletter' },
     { id: 'unzustellbar', titel: 'Unzustellbar' },
   ];
@@ -191,25 +191,25 @@
       <table class="w-full text-sm">
         <thead class="bg-muted/50 text-left text-muted-foreground">
           <tr>
-            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Adresse</th>
-            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Status</th>
-            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Herkunft</th>
-            {#if mitTags}<th scope="col" class="px-3 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
-            <th scope="col" class="px-3 py-2.5 xl:px-4 font-medium whitespace-nowrap">Eingetragen am</th>
+            <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Adresse</th>
+            <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Status</th>
+            <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Herkunft</th>
+            {#if mitTags}<th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
+            <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium whitespace-nowrap">Eingetragen am</th>
           </tr>
         </thead>
         <tbody>
           {#each d.empfaenger as e (e.id)}
             <tr class="border-t hover:bg-muted/40">
-              <td class="px-3 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
-              <td class="px-3 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} /></td>
-              <td class="px-3 py-2.5 xl:px-4 text-muted-foreground">{e.herkunft_text}</td>
+              <td class="px-2 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
+              <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig /></td>
+              <td class="px-2 py-2.5 xl:px-4 text-muted-foreground">{e.herkunft_text}</td>
               {#if mitTags}
-                <td class="px-3 py-2.5 xl:px-4">
+                <td class="px-2 py-2.5 xl:px-4">
                   <span class="flex flex-wrap gap-1">{#each e.tags ?? [] as t (t.id)}<TagMarke name={t.name} />{/each}</span>
                 </td>
               {/if}
-              <td class="px-3 py-2.5 xl:px-4 text-muted-foreground">{datum(e.angemeldet_am)}</td>
+              <td class="px-2 py-2.5 xl:px-4 text-muted-foreground">{datum(e.angemeldet_am)}</td>
             </tr>
           {/each}
         </tbody>
@@ -222,8 +222,9 @@
           <a class="block rounded-xl border p-3 hover:bg-muted" href={href(`/empfaenger/${e.id}`)}>
             <span class="block font-medium [overflow-wrap:anywhere]">{e.email}</span>
             <span class="mt-1 flex items-center gap-2">
-              <Status status={e.status} unzustellbar={e.unzustellbar} />
-              <span class="min-w-0 text-xs text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
+              <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />
+              <!-- Zwei enge Zeilen sind so hoch wie die Marke: Ein Umbruch macht die Karte nicht höher. -->
+              <span class="min-w-0 text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
             </span>
             {#if e.tags?.length}
               <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} />{/each}</span>

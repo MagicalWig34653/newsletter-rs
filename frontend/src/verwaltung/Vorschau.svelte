@@ -13,7 +13,9 @@
   type Antwort = { betreff: string; absender: string | null; text: string; hat_html: boolean; url: string | null };
   let v = $state<Antwort | null>(null);
   let fehler = $state<string | null>(null);
-  let ansicht = $state<'html' | 'text'>('html');
+  // Ohne eigene Wahl zeigt die Vorschau, was die Mail hat: nur Text, dann „Text“.
+  let wahl = $state<'html' | 'text' | null>(null);
+  const ansicht = $derived(wahl ?? (html.trim() ? 'html' : 'text'));
   let breite = $state<'handy' | 'rechner'>('handy');
   let zaehler = 0;
   let rahmenBreite = $state(0);
@@ -55,8 +57,8 @@
     <h2 id="vorschau-titel" class="m-0 text-base">Vorschau</h2>
     <div class="flex flex-wrap gap-2">
       <div class="flex gap-1" role="group" aria-label="Fassung">
-        <button type="button" class={reiter} aria-pressed={ansicht === 'html'} onclick={() => (ansicht = 'html')}>HTML</button>
-        <button type="button" class={reiter} aria-pressed={ansicht === 'text'} onclick={() => (ansicht = 'text')}>Text</button>
+        <button type="button" class={reiter} aria-pressed={ansicht === 'html'} onclick={() => (wahl = 'html')}>HTML</button>
+        <button type="button" class={reiter} aria-pressed={ansicht === 'text'} onclick={() => (wahl = 'text')}>Text</button>
       </div>
       <!-- Solange die Vorschau lädt, steht die Gruppe unsichtbar schon da: Sonst rutscht sie am Handy in eine zweite Zeile
            und der Inhalt springt nach unten. -->

@@ -333,7 +333,8 @@
           <label for="website">Dieses Feld bitte leer lassen</label>
           <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
         </div>
-        <Button type="submit" class={knopf} disabled={sendet}>{@render ungetrennt(texte.knopf)}</Button>
+        <!-- So breit wie das E-Mail-Feld, auch am Rechner. -->
+        <Button type="submit" class={`${knopf} sm:w-full`} disabled={sendet}>{@render ungetrennt(texte.knopf)}</Button>
       </form>
     {:else if ansicht === 'danke'}
       <p class={absatz}>

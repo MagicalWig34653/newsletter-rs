@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { Button } from '$lib/components/ui/button';
   import { anfrage, app, datum, href, prozent, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -24,6 +25,7 @@
     bereinigt: number;
     unzustellbar: number;
     letzter_versand: Letzter | null;
+    hat_entwurf: boolean;
     heute_gesendet: number;
     warnungen: { art: string; text: string; versand?: number }[];
   };
@@ -59,6 +61,7 @@
       zustellquote: 0.99,
       abmeldequote: 0.01,
     },
+    hat_entwurf: false,
     heute_gesendet: 1234,
     warnungen: [],
   };
@@ -67,27 +70,29 @@
 <Kopf titel="Übersicht" text="Wie es um den Newsletter steht." />
 
 {#snippet inhalt(d: Daten)}
+  <!-- Noch gar keine Empfänger: die Nullen treten zurück, der nächste Schritt steht darunter. -->
+  {@const zahlfarbe = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0 ? 'text-muted-foreground' : ''}
   <h2 class="text-base font-semibold">Auf einen Blick</h2>
   <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=angemeldet')}>
       <div class="text-sm text-muted-foreground">Angemeldet</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></div>
-      <div class="mt-1 text-xs text-muted-foreground">{d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter</div>
+      <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></div>
+      <div class="mt-1 text-sm text-muted-foreground sm:text-xs">{d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter</div>
     </a>
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unbestaetigt')}>
       <div class="text-sm text-muted-foreground">Unbestätigt</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight"><span class="laden-wert">{zahl(d.unbestaetigt)}</span></div>
-      <div class="mt-1 text-xs text-muted-foreground">{d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung</div>
+      <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.unbestaetigt)}</span></div>
+      <div class="mt-1 text-sm text-muted-foreground sm:text-xs">{d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung</div>
     </a>
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=abgemeldet')}>
       <div class="text-sm text-muted-foreground">Abgemeldet</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight"><span class="laden-wert">{zahl(d.abgemeldet)}</span></div>
-      <div class="mt-1 text-xs text-muted-foreground">{d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr</div>
+      <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.abgemeldet)}</span></div>
+      <div class="mt-1 text-sm text-muted-foreground sm:text-xs">{d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr</div>
     </a>
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unzustellbar')}>
       <div class="text-sm text-muted-foreground">Unzustellbar</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight"><span class="laden-wert">{zahl(d.unzustellbar)}</span></div>
-      <div class="mt-1 text-xs text-muted-foreground">letzte Sendung gescheitert</div>
+      <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.unzustellbar)}</span></div>
+      <div class="mt-1 text-sm text-muted-foreground sm:text-xs">letzte Sendung gescheitert</div>
     </a>
   </div>
 
@@ -108,10 +113,20 @@
         <div><dt class="text-xs text-muted-foreground">Abmeldequote</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.abmeldequote)}</span></dd></div>
       </dl>
     </div>
+  {:else if !d.hat_entwurf}
+    <div class="{kachel} {versandHoehe} flex flex-col items-start justify-center gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <p class="m-0 font-medium">Noch kein Newsletter verschickt.</p>
+        <p class="m-0 text-sm text-muted-foreground">Vor dem Versand kommt eine Test-Mail an Sie.</p>
+      </div>
+      {#if app.darf('versand.bearbeiten')}
+        <Button href={href('/drafts/neu')}>Ersten Entwurf schreiben</Button>
+      {/if}
+    </div>
   {:else}
     <div class="{kachel} {versandHoehe}"><p class="m-0 text-sm text-muted-foreground">Noch kein Newsletter freigegeben.{#if app.darf('versand.lesen')}{' '}Geschrieben und freigegeben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.{/if}</p></div>
   {/if}
-  <p class="mt-4 text-xs text-muted-foreground">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · Bereinigt: <span class="laden-wert">{zahl(d.bereinigt)}</span></p>
+  <p class="mt-4 text-sm text-muted-foreground">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · <span class="whitespace-nowrap">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
 {/snippet}
 
 {#if fehler}

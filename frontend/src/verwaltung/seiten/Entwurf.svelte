@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { ArrowLeft, Send } from '@lucide/svelte';
+  import { onMount, type Snippet } from 'svelte';
+  import { ArrowLeft, Check, Send } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
@@ -81,6 +81,8 @@
   });
 
   const bearbeitbar = $derived(app.darf('versand.bearbeiten'));
+  // Test-Mail zum aktuellen Stand ist raus: ab jetzt ist der Code dran (Schritt 2).
+  const getestet = $derived(!!d?.versand.getestet && !geaendert);
 
   async function speichern(e?: SubmitEvent) {
     e?.preventDefault();
@@ -190,12 +192,32 @@
             {:else}
               <Meldung art="warnung">Es ist noch kein Mailserver eingerichtet. Ohne ihn geht keine Test-Mail hinaus.</Meldung>
             {/if}
-            <ol class="m-0 flex list-decimal flex-col gap-1 pl-5 text-sm text-muted-foreground">
-              <li>Test-Mail an die eigene Adresse ({app.sitzung?.benutzer.email}) schicken und prüfen.</li>
-              <li>Den sechsstelligen Code aus der Test-Mail hier eingeben.</li>
-              <li>Danach geht der Newsletter an {zahl(d.empfaenger_bei_freigabe)} angemeldete Empfänger.</li>
+            {#snippet schritt(nr: number, erledigt: boolean, aktuell: boolean, inhalt: Snippet)}
+              <li class="flex gap-2.5 {aktuell ? 'font-semibold' : 'text-muted-foreground'}" aria-current={aktuell ? 'step' : undefined}>
+                <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-full border text-xs font-semibold {erledigt ? 'border-ok/40 text-ok' : aktuell ? 'border-primary bg-primary text-primary-foreground' : ''}">
+                  {#if erledigt}<Check size={12} />{:else}{nr}{/if}
+                </span>
+                <span class="min-w-0">{@render inhalt()}</span>
+              </li>
+            {/snippet}
+            {#snippet eins()}
+              {#if getestet}
+                <span class="sr-only">Erledigt: </span>Test-Mail verschickt.
+                <button type="button" class="ml-1 cursor-pointer border-0 bg-transparent p-0 py-1 text-sm font-normal underline underline-offset-4 hover:text-foreground disabled:opacity-50" disabled={laeuft} onclick={testen}>Erneut senden</button>
+              {:else}
+                Test-Mail an die eigene Adresse ({app.sitzung?.benutzer.email}) schicken und prüfen.
+              {/if}
+            {/snippet}
+            {#snippet zwei()}Den sechsstelligen Code aus der Test-Mail hier eingeben.{/snippet}
+            {#snippet drei()}Danach geht der Newsletter an {zahl(d!.empfaenger_bei_freigabe)} angemeldete Empfänger.{/snippet}
+            <ol class="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+              {@render schritt(1, getestet, !getestet, eins)}
+              {@render schritt(2, false, getestet, zwei)}
+              {@render schritt(3, false, false, drei)}
             </ol>
-            <Button variant="outline" disabled={laeuft} onclick={testen}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
+            {#if !getestet}
+              <Button variant="outline" disabled={laeuft} onclick={testen}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
+            {/if}
             {#if app.darf('versand.freigeben')}
               <form class="flex flex-col gap-3" onsubmit={freigeben} novalidate>
                 <Feld id="code" titel="Code aus der Test-Mail" hinweis={d.versand.getestet ? 'Der Code gilt für den aktuellen Stand des Entwurfs.' : 'Erst nach einer Test-Mail mit dem aktuellen Stand möglich.'}>
