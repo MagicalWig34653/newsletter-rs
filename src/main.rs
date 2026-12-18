@@ -467,7 +467,7 @@ fn mcp_server(
     Ok(newsletter::mcp::Server {
         store,
         mailer,
-        schluessel: cfg.schluessel.clone(),
+        key: cfg.schluessel.clone(),
         settings: versand_settings(cfg),
         pruefadressen: Vec::new(),
         rueckmeldung: Vec::new(),

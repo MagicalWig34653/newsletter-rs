@@ -27,7 +27,7 @@
   // svelte-ignore state_referenced_locally
   let host = $state(value.host ?? '');
   let running = $state(false);
-  let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+  let message = $state<{ art: 'ok' | 'error'; text: string } | null>(null);
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
@@ -41,7 +41,7 @@
         text: mode === 'system' ? 'Gespeichert. Neue Mails verwenden die Adresse des Newsletter-Systems.' : 'Geprüft und gespeichert. Neue Mails verwenden diese Adresse.',
       };
       await saved();
-    } else message = { art: 'fehler', text: r.fehler ?? '' };
+    } else message = { art: 'error', text: r.fehler ?? '' };
   }
 
   // The key file is offered once as a download; it is never shown again.
@@ -52,7 +52,7 @@
     running = false;
     confirmKey = false;
     if (r.status !== 200) {
-      message = { art: 'fehler', text: r.fehler ?? '' };
+      message = { art: 'error', text: r.fehler ?? '' };
       return;
     }
     const a = document.createElement('a');
@@ -72,7 +72,7 @@
     if (r.status === 200) {
       message = { art: 'ok', text: `${h} ist entfernt.` };
       await saved();
-    } else message = { art: 'fehler', text: r.fehler ?? '' };
+    } else message = { art: 'error', text: r.fehler ?? '' };
   }
 </script>
 
@@ -136,8 +136,9 @@
           <Input id="link-page" bind:value={pageUrl} oninput={() => (message = null)} placeholder="https://www.ihre-praxis.de/newsletter.php" autocomplete="off" spellcheck={false} />
         </Feld>
       {/if}
-      {#if message}<Meldung art={message.art}>{message.text}</Meldung>{/if}
+      {#if message}<Meldung art={message.art === 'error' ? 'fehler' : 'ok'}>{message.text}</Meldung>{/if}
       <div><Button type="submit" disabled={running}>{running ? 'Wird geprüft …' : mode === 'system' ? 'Übernehmen' : 'Prüfen und speichern'}</Button></div>
+      <p class="m-0 text-xs text-muted-foreground">Dieser Knopf speichert nur diese Karte. Die Felder oberhalb haben einen eigenen Speichern-Knopf.</p>
     </form>
     {#if value.earlier_hosts.length}
       <div class="grid gap-2 text-sm">
