@@ -146,6 +146,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
         .route("/verwaltung/api/ways/{id}/test", post(ways::test))
         .route("/verwaltung/api/ways/{id}/publish", post(ways::publish))
+        .route(
+            "/verwaltung/api/ways/{id}/link-address",
+            post(link_address::save_form),
+        )
         .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
         .route(
             "/verwaltung/api/empfaenger/{id}/abmelden",
@@ -220,6 +224,11 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route(
             "/verwaltung/api/einstellungen",
             get(einstellungen).post(einstellungen_speichern),
+        )
+        .route("/verwaltung/api/link-address", post(link_address::save))
+        .route(
+            "/verwaltung/api/link-address/remove",
+            post(link_address::remove),
         )
         .route(
             "/verwaltung/api/mandanten",
@@ -507,6 +516,7 @@ macro_rules! koerper {
     };
 }
 
+mod link_address;
 mod tags;
 mod ways;
 pub(crate) use ways::way_with_snippet;
@@ -3509,6 +3519,10 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "turnstile": k.turnstile_secret.is_some(),
         },
     });
+    match link_address::state(&a, &k).await {
+        Ok(l) => v["link_address"] = l,
+        Err(e) => return failure("Adresse in E-Mails lesen", e),
+    }
     if darf {
         // Zum Bearbeiten: die eigenen Eingaben (leer = Vorgabe). Geheimnisse nie.
         v["eigene"] = json!({

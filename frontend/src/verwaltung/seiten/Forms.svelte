@@ -30,6 +30,8 @@
     status: 'test' | 'published';
     test_email: string | null;
     tested: boolean;
+    /** Own address for the confirmation link; null: the customer's address (Einstellungen). */
+    link_host: string | null;
   };
   type Tag = { id: number; name: string };
 
@@ -38,6 +40,7 @@
   let loadError = $state(false);
   let notice = $state('');
   const canEdit = $derived(hasPermission('newsletter.verwalten'));
+  const canSetAddress = $derived(hasPermission('kunde.verwalten'));
   const integrationLabel = (value: Integration) => value === 'php' ? 'PHP-SDK' : 'Eigene Domain';
 
   async function load() {
@@ -66,6 +69,7 @@
   let turnstile = $state(false);
   let siteKey = $state('');
   let email = $state('');
+  let linkHost = $state('');
   let fieldErrors = $state<Record<string, string>>({});
   let dialogError = $state('');
   let busy = $state(false);
@@ -81,6 +85,7 @@
     turnstile = way?.turnstile ?? false;
     siteKey = way?.turnstile_site_key ?? '';
     email = way?.test_email ?? '';
+    linkHost = way?.link_host ?? '';
     fieldErrors = {};
     dialogError = '';
     copied = false;
@@ -123,8 +128,21 @@
     }
   }
 
-  function save(event: SubmitEvent) {
+  async function save(event: SubmitEvent) {
     event.preventDefault();
+    // Own address first: it is checked before anything is saved.
+    if (step === 'edit' && selected && linkHost.trim() !== (selected.link_host ?? '')) {
+      busy = true;
+      fieldErrors = {};
+      dialogError = '';
+      const r = await request('POST', `ways/${selected.id}/link-address`, { host: linkHost.trim() });
+      busy = false;
+      if (r.cancelled) return;
+      if (r.status !== 200) {
+        fieldErrors = { link_host: r.error ?? 'Bitte versuchen Sie es noch einmal.' };
+        return;
+      }
+    }
     void submit(step === 'create' ? 'ways' : `ways/${selected!.id}`, {
       name: name.trim(), tag_id: tagId, integration, confirmation_mail: confirmationMail,
       turnstile, turnstile_site_key: siteKey.trim() || null,
@@ -203,7 +221,7 @@
           </div>
           <span class="mt-1 block text-sm text-muted-foreground">
             {integrationLabel(way.integration)} · Setzt den Tag <a class="underline underline-offset-2" href={href(`/empfaenger?tag=${way.tag_id}`)}>„{way.tag_name}“</a>
-            · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : ''}
+            · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : ''}{way.link_host ? ` · Bestätigung über ${way.link_host}` : ''}
           </span>
         </div>
         <div class="flex shrink-0 flex-wrap gap-2">
@@ -332,6 +350,11 @@
         {#if turnstile}
           <Field id="form-site-key" label="Websiteschlüssel von Turnstile" hint="Steht in Cloudflare unter Turnstile bei Ihrer Website." error={fieldErrors.turnstile_site_key}>
             <Input id="form-site-key" class="h-10 font-mono" maxlength={100} autocomplete="off" bind:value={siteKey} aria-invalid={fieldErrors.turnstile_site_key ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_site_key ? 'form-site-key-hinweis form-site-key-fehler' : 'form-site-key-hinweis'} />
+          </Field>
+        {/if}
+        {#if step === 'edit' && canSetAddress}
+          <Field id="form-link-host" label="Adresse im Bestätigungslink" hint="Leer lassen für die Adresse aus den Einstellungen. Eine eigene Unteradresse wird beim Speichern geprüft; die Abmeldelinks bleiben bei der Adresse aus den Einstellungen." error={fieldErrors.link_host}>
+            <Input id="form-link-host" class="h-10" maxlength={253} autocomplete="off" spellcheck={false} placeholder="Adresse aus den Einstellungen" bind:value={linkHost} aria-invalid={fieldErrors.link_host ? 'true' : undefined} aria-describedby={fieldErrors.link_host ? 'form-link-host-hinweis form-link-host-fehler' : 'form-link-host-hinweis'} />
           </Field>
         {/if}
         {#if dialogError}<Alert>{dialogError}</Alert>{/if}

@@ -17,11 +17,16 @@ pub fn confirm_link(public_url: &str, token: &str) -> String {
     link(public_url, "/bestaetigen", token)
 }
 
-/// Ziele der Links in der Vormerk-Mail: bestätigen und austragen (derselbe Token).
-pub fn vormerkung_links(public_url: &str, token: &str) -> (String, String) {
+/// Ziele der Links in der Vormerk-Mail: bestätigen (Adresse des Formulars) und austragen (Adresse des Kunden),
+/// derselbe Token.
+pub fn vormerkung_links(
+    confirm_base: &str,
+    unsubscribe_base: &str,
+    token: &str,
+) -> (String, String) {
     (
-        link(public_url, "/vormerkung/bestaetigen", token),
-        link(public_url, "/vormerkung/abmelden", token),
+        link(confirm_base, "/vormerkung/bestaetigen", token),
+        link(unsubscribe_base, "/vormerkung/abmelden", token),
     )
 }
 

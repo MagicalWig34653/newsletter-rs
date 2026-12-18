@@ -121,3 +121,21 @@ docker config rm <STACK>_deployment-lock
 
 - `/health`: Prozess lebt. `/ready`: Datenbank erreichbar, alle Migrationen des Abbilds eingespielt. `/healthz`:
   Alias von `/ready`. Der Healthcheck im Stack ruft `newsletter healthcheck` (prüft `/ready`).
+- `/.well-known/newsletter-link-check`: Antwort für „Prüfen und speichern“ der Adresse in E-Mails; auf jeder Adresse.
+
+## Adresse in E-Mails (Kunden-Unteradresse)
+
+Je Kunde stellt die Verwaltung unter **Einstellungen → Adresse in E-Mails** ein, über welche Adresse die Links in Mails
+an Leser laufen: wie bisher die Adresse des Systems oder eine eigene Unteradresse (`news.…`). Ein Formular kann
+für seinen Bestätigungslink eine eigene Unteradresse haben; Abmeldelinks laufen immer über die Adresse des Kunden.
+
+1. Der Kunde legt die Unteradresse per CNAME (oder A/AAAA) auf den Server.
+2. Der Betreiber trägt sie im Reverse-Proxy ein, mit Zertifikat und `Host` unverändert weitergereicht
+   (Beispiel am Ende von `deploy/proxy/nginx.conf.example`). Hinter einem zweiten Proxy zählt `X-Forwarded-Host`
+   nur von Adressen aus `NEWSLETTER_TRUSTED_PROXIES`.
+3. In der Verwaltung „Prüfen und speichern“: Der Server ruft `https://<unteradresse>/.well-known/newsletter-link-check`
+   auf und erkennt seine eigene Antwort. Erst danach verwenden neue Mails die Adresse.
+
+Sobald ein Kunde eine Unteradresse hat, antwortet das Programm auf unbekannten Adressen nur noch mit 404
+(`/health` und `/ready` bleiben offen). Auf einer Kunden-Adresse gibt es nur dessen öffentliche Seiten. Frühere
+Unteradressen gelten für alte Mails weiter, bis sie in der Verwaltung entfernt werden.

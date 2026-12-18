@@ -1289,6 +1289,7 @@ async fn assistent_arbeitet_je_kunde() {
         rueckmeldung: vec![],
         import_dir: Some(std::env::temp_dir()),
         installation: Installation::neu(false, vec![], TrustedProxies::default()),
+        schluessel: newsletter::schluessel::test_schluessel(),
     };
     sqlx::query("UPDATE mandanten SET pruefadressen = 'pruefung@example.test' WHERE id = 1")
         .execute(e.st.pool())

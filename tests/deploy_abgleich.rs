@@ -208,6 +208,7 @@ const TESTHAKEN: (&str, &[&str]) = (
         "NEWSLETTER_SEND_POLL_MS",
         "NEWSLETTER_TURNSTILE_VERIFY_URL",
         "NEWSLETTER_MAILSERVER_INTERN",
+        "NEWSLETTER_LINK_CHECK_LOCAL",
     ],
 );
 const BAUWERT: (&str, &[&str]) = (
@@ -472,6 +473,7 @@ fn stacks_haben_interne_stellschrauben_fest() {
         "NEWSLETTER_SEND_POLL_MS",
         "NEWSLETTER_TURNSTILE_VERIFY_URL",
         "NEWSLETTER_MAILSERVER_INTERN",
+        "NEWSLETTER_LINK_CHECK_LOCAL",
         "NEWSLETTER_IMAGE",
     ];
     for datei in swarm_dateien().into_iter().chain([COMPOSE.to_string()]) {

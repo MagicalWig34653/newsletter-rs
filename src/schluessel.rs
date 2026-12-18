@@ -76,6 +76,26 @@ impl Schluessel {
         &self.kennung
     }
 
+    /// HMAC-SHA256 (hex) over `label` and `data`, keyed with a key derived from this one; proves that an answer
+    /// comes from an installation with the same key (check of a customer address).
+    pub fn mac(&self, label: &str, data: &str) -> String {
+        use hmac::Mac;
+        let derived = sha2::Sha256::new()
+            .chain_update(b"newsletter-mac\n")
+            .chain_update(self.key)
+            .finalize();
+        let mut m = <hmac::Hmac<sha2::Sha256> as hmac::KeyInit>::new_from_slice(&derived)
+            .expect("HMAC takes any key length");
+        m.update(label.as_bytes());
+        m.update(b"\n");
+        m.update(data.as_bytes());
+        m.finalize()
+            .into_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
     /// Verschlüsselt mit einer neuen Zufalls-Nonce.
     pub fn verschluesseln(&self, klartext: &str) -> String {
         let mut nonce = [0u8; 12];

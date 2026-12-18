@@ -50,6 +50,9 @@ pub struct Installation {
     interne_ziele: AtomicBool,
     /// Testhaken des E2E-Baus (`NEWSLETTER_MAILSERVER_INTERN`), unabhängig von der Datenbank.
     interne_ziele_test: AtomicBool,
+    /// Test hook of the E2E build (`NEWSLETTER_LINK_CHECK_LOCAL`): the check of a customer address connects to
+    /// this listening address instead of the entered one.
+    link_check_local: RwLock<Option<String>>,
     foto_quellen: RwLock<Vec<String>>,
     /// Zusätze zu den automatisch erkannten privaten Netzen.
     zusatz: RwLock<TrustedProxies>,
@@ -62,6 +65,7 @@ impl Installation {
             mcp_http: AtomicBool::new(mcp_http),
             interne_ziele: AtomicBool::new(false),
             interne_ziele_test: AtomicBool::new(false),
+            link_check_local: RwLock::new(None),
             foto_quellen: RwLock::new(foto_quellen),
             zusatz: RwLock::new(zusatz),
         })
@@ -113,6 +117,21 @@ impl Installation {
     /// Testhaken: schaltet interne Mailserver-Ziele frei (`NEWSLETTER_MAILSERVER_INTERN=an`, nur im E2E-Bau).
     pub fn interne_ziele_erlauben(&self, an: bool) {
         self.interne_ziele_test.store(an, Ordering::Relaxed);
+    }
+
+    /// Test hook: check customer addresses against the program's own listening address (E2E build only).
+    pub fn link_check_local(&self, listen: Option<String>) {
+        *self.link_check_local.write().expect("Sperre") = listen;
+    }
+
+    /// Where the check of a customer address connects.
+    pub fn link_check_target(&self) -> crate::link_address::CheckTarget {
+        match self.link_check_local.read().expect("Sperre").clone() {
+            Some(listen) => crate::link_address::CheckTarget::Local(listen),
+            None => crate::link_address::CheckTarget::Public {
+                internal_allowed: self.interne_ziele(),
+            },
+        }
     }
 
     /// Sind Mailserver-Ziele im eigenen Rechner und in privaten Netzen erlaubt? Nur nach Freigabe des Betreibers.

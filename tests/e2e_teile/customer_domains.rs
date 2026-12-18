@@ -1,0 +1,398 @@
+//! Customer link addresses, way B (own subdomain per customer; card 9BE7E000): mail links only point to the
+//! customer's address, the app maps the host to the customer, unknown hosts get 404, old links keep working.
+
+use super::*;
+
+const PRAXIS_HOST: &str = "news.beispielpraxis.example.test";
+const VEREIN_HOST: &str = "news.beispielverein.example.test";
+
+impl App {
+    /// Request against the running program, but with the given `Host` header (as the reverse proxy passes it on).
+    async fn on_host(
+        &self,
+        host: &str,
+        method: reqwest::Method,
+        path: &str,
+    ) -> reqwest::RequestBuilder {
+        self.http
+            .request(method, format!("{}{path}", self.base))
+            .header("host", host)
+    }
+
+    async fn host_get(&self, host: &str, path: &str) -> reqwest::Response {
+        self.on_host(host, reqwest::Method::GET, path)
+            .await
+            .send()
+            .await
+            .unwrap()
+    }
+
+    async fn host_post_json(&self, host: &str, path: &str, v: Value) -> reqwest::Response {
+        self.on_host(host, reqwest::Method::POST, path)
+            .await
+            .json(&v)
+            .send()
+            .await
+            .unwrap()
+    }
+
+    async fn k_get(&self, w: &Verwalter, kunde: u64, pfad: &str) -> (u16, Value) {
+        let r = self
+            .http
+            .get(format!("{}/verwaltung/api/{pfad}", self.base))
+            .header("cookie", format!("nl_verwaltung={}", w.token))
+            .header("x-mandant", kunde.to_string())
+            .send()
+            .await
+            .unwrap();
+        let s = r.status().as_u16();
+        (s, r.json().await.unwrap_or(Value::Null))
+    }
+
+    async fn mail_raw(&self, id: &str) -> String {
+        self.http
+            .get(format!("{}/api/v1/message/{id}/raw", self.mailpit))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap()
+    }
+}
+
+/// The address of the newsletter system must not appear anywhere in a mail to readers.
+async fn without_system_address(app: &App, id: &str) {
+    let raw = app.mail_raw(id).await;
+    let system = app.base.trim_start_matches("http://");
+    assert!(!raw.contains(system), "system address in mail:\n{raw}");
+    assert!(!raw.contains("/k/"), "customer path in mail:\n{raw}");
+}
+
+#[tokio::test]
+async fn kd_two_customers_with_own_addresses() {
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_LINK_CHECK_LOCAL", "an"),
+            ("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1"),
+        ],
+    )
+    .await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let verein = a["id"].as_u64().unwrap();
+    let (s, a) = app
+        .k_post(
+            &chef,
+            verein,
+            "mailserver",
+            app.ms_eingabe("Beispielverein", "verein@example.test", true),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+
+    // A link sent before the setup (system address with /k/…) has to keep working afterwards.
+    let early = unique("frueh");
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": early, "einwilligung": true, "kunde": "beispielverein"}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let early_link = link(
+        &app.mail_text(&app.mail_id(&early, "Bitte bestätigen Sie").await)
+            .await,
+        "/k/beispielverein/bestaetigen",
+    );
+
+    // As long as nobody has a customer address, every host works as before.
+    assert_eq!(
+        app.host_get("irgendwas.example.test", "/anmelden")
+            .await
+            .status(),
+        200
+    );
+
+    // Setup: check and save. Invalid inputs and a host of another customer are refused.
+    for bad in ["", "127.0.0.1", "news.example.test:8443", "nicht gültig"] {
+        let (s, a) = app
+            .k_post(
+                &chef,
+                1,
+                "link-address",
+                json!({"mode": "subdomain", "host": bad}),
+            )
+            .await;
+        assert_eq!(s, 422, "{bad}: {a}");
+    }
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "subdomain", "host": format!("https://{}/", PRAXIS_HOST.to_uppercase())}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    assert_eq!(a["link_address"]["host"], PRAXIS_HOST, "{a}");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            verein,
+            "link-address",
+            json!({"mode": "subdomain", "host": PRAXIS_HOST}),
+        )
+        .await;
+    assert_eq!(s, 422, "{a}");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            verein,
+            "link-address",
+            json!({"mode": "subdomain", "host": VEREIN_HOST}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+
+    // Settings and the customer list show the address.
+    let (s, e) = app.k_get(&chef, verein, "einstellungen").await;
+    assert_eq!(s, 200, "{e}");
+    assert_eq!(e["link_address"]["mode"], "subdomain", "{e}");
+    assert_eq!(e["link_address"]["host"], VEREIN_HOST, "{e}");
+    assert_eq!(
+        e["kunde"]["anmeldeseite"],
+        format!("https://{VEREIN_HOST}/anmelden"),
+        "{e}"
+    );
+
+    // Signup on the customer's own address: the contact belongs to that customer, the link uses the address.
+    let member = unique("mitglied");
+    let page = app.host_get(VEREIN_HOST, "/anmelden").await;
+    assert_eq!(page.status(), 200);
+    let html = page.text().await.unwrap();
+    assert!(
+        html.contains("beispielverein"),
+        "customer marker missing:\n{html}"
+    );
+    let r = app
+        .host_post_json(
+            VEREIN_HOST,
+            "/api/anmelden",
+            json!({"email": member, "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.kunde_von(&member).await, verein);
+    let id = app.mail_id(&member, "Bitte bestätigen Sie").await;
+    without_system_address(&app, &id).await;
+    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    assert!(
+        l.starts_with(&format!("https://{VEREIN_HOST}/bestaetigen?token=")),
+        "{l}"
+    );
+    // The link from the mail, opened and confirmed on the customer's address.
+    let path = l.trim_start_matches(&format!("https://{VEREIN_HOST}"));
+    assert_eq!(app.host_get(VEREIN_HOST, path).await.status(), 200);
+    let r = app
+        .host_post_json(VEREIN_HOST, "/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.status_von(&member, verein).await, "subscribed");
+
+    // Welcome mail: one-click unsubscribe of the mail programs on the customer's address.
+    let id = app.mail_id(&member, "Willkommen").await;
+    without_system_address(&app, &id).await;
+    let h = app.mail_headers(&id).await;
+    let lu = h["List-Unsubscribe"][0]
+        .as_str()
+        .unwrap()
+        .trim_matches(['<', '>'])
+        .to_string();
+    assert!(
+        lu.starts_with(&format!("https://{VEREIN_HOST}/abmelden?token=")),
+        "{lu}"
+    );
+    let r = app
+        .on_host(
+            VEREIN_HOST,
+            reqwest::Method::POST,
+            lu.trim_start_matches(&format!("https://{VEREIN_HOST}")),
+        )
+        .await
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("List-Unsubscribe=One-Click")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let body = r.text().await.unwrap();
+    assert!(!body.contains("/k/"), "{body}");
+    assert_eq!(app.status_von(&member, verein).await, "unsubscribed");
+
+    // The first customer on its own address.
+    let patient = unique("patient");
+    let r = app
+        .host_post_json(
+            PRAXIS_HOST,
+            "/api/anmelden",
+            json!({"email": patient, "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.kunde_von(&patient).await, 1);
+    let id = app.mail_id(&patient, "Bitte bestätigen Sie").await;
+    without_system_address(&app, &id).await;
+    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    assert!(
+        l.starts_with(&format!("https://{PRAXIS_HOST}/bestaetigen?token=")),
+        "{l}"
+    );
+    // A token only counts on its own customer's address (or the system address).
+    let r = app
+        .host_post_json(VEREIN_HOST, "/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 404);
+    assert_eq!(app.status_von(&patient, 1).await, "pending");
+    let r = app
+        .host_post_json(PRAXIS_HOST, "/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+
+    // Forms: one with its own address for the confirmation link, one with the customer's default.
+    let mut mcp = app.mcp(&[]);
+    let (f, t, _) = mcp.werkzeug("tag_speichern", json!({"name": "Kurse"}));
+    assert!(!f, "{t}");
+    let mut forms = Vec::new();
+    for name in ["Kursseite", "Startseite"] {
+        let (f, t, w) = mcp.werkzeug(
+            "optin_way_save",
+            json!({"name": name, "tag": "Kurse", "integration": "domain"}),
+        );
+        assert!(!f, "{t}");
+        let email = unique("kurs");
+        let (f, t, _) = mcp.werkzeug("optin_way_test", json!({"way": name, "email": email}));
+        assert!(!f, "{t}");
+        forms.push((w, email));
+    }
+    let own = "anmeldung.beispielpraxis.example.test";
+    let path = format!("ways/{}/link-address", forms[0].0["id"]);
+    let (s, a) = app
+        .k_post(&chef, 1, &path, json!({"host": VEREIN_HOST}))
+        .await;
+    assert_eq!(s, 422, "host of another customer: {a}");
+    let (s, a) = app.k_post(&chef, 1, &path, json!({"host": own})).await;
+    assert_eq!(s, 200, "{a}");
+    for ((w, email), confirm_host) in forms.iter().zip([own, PRAXIS_HOST]) {
+        let r = app
+            .post_json(
+                &format!("/api/ways/{}", w["public_id"].as_str().unwrap()),
+                json!({"email": email, "consent": true}),
+            )
+            .await;
+        assert_eq!(r.status(), 200);
+        let id = app.mail_id(email, "Bitte bestätigen").await;
+        without_system_address(&app, &id).await;
+        let text = app.mail_text(&id).await;
+        let confirm = link(&text, "/vormerkung/bestaetigen");
+        assert!(
+            confirm.starts_with(&format!(
+                "https://{confirm_host}/vormerkung/bestaetigen?token="
+            )),
+            "{confirm}"
+        );
+        // Unsubscribe links always use the customer's default address.
+        let leave = link(&text, "/vormerkung/abmelden");
+        assert!(
+            leave.starts_with(&format!("https://{PRAXIS_HOST}/vormerkung/abmelden?token=")),
+            "{leave}"
+        );
+        let r = app
+            .host_post_json(
+                confirm_host,
+                "/api/interesse/bestaetigen",
+                json!({"token": token(&confirm)}),
+            )
+            .await;
+        assert_eq!(r.status(), 200, "{confirm_host}");
+    }
+    // The form's address belongs to the customer and serves its pages.
+    assert_eq!(app.host_get(own, "/anmelden").await.status(), 200);
+    drop(mcp);
+
+    // On a customer address only the public pages exist; administration, MCP and website API are 404.
+    for p in [
+        "/verwaltung",
+        "/verwaltung/api/sitzung",
+        "/mcp",
+        "/api/website/anmelden",
+        "/k/beispielverein/anmelden",
+    ] {
+        assert_eq!(app.host_get(VEREIN_HOST, p).await.status(), 404, "{p}");
+    }
+    let r = app.host_get(VEREIN_HOST, "/").await;
+    assert_eq!(r.status(), 303);
+    assert_eq!(r.headers()["location"], "/anmelden");
+
+    // Unknown host: 404 without names or links; health checks stay open.
+    let r = app.host_get("fremd.example.test", "/anmelden").await;
+    assert_eq!(r.status(), 404);
+    let body = r.text().await.unwrap();
+    assert!(
+        !body.contains("Beispiel") && !body.contains("href"),
+        "{body}"
+    );
+    assert_eq!(
+        app.host_get("fremd.example.test", "/health").await.status(),
+        200
+    );
+    assert_eq!(
+        app.host_get("fremd.example.test", "/ready").await.status(),
+        200
+    );
+
+    // The system address works as before, including the old link with /k/….
+    assert_eq!(app.get("/anmelden").await.status(), 200);
+    assert_eq!(app.get("/k/beispielverein/anmelden").await.status(), 200);
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&early_link)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.status_von(&early, verein).await, "subscribed");
+
+    // Back to the system address: new mails use it again; the subdomain keeps working for old links.
+    let (s, a) = app
+        .k_post(&chef, verein, "link-address", json!({"mode": "system"}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let again = unique("zurueck");
+    // Another reader (the signup limit counts per IP and minute).
+    let r = app
+        .http
+        .post(format!("{}/api/anmelden", app.base))
+        .header("x-forwarded-for", "198.51.100.40")
+        .json(&json!({"email": again, "einwilligung": true, "kunde": "beispielverein"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    link(
+        &app.mail_text(&app.mail_id(&again, "Bitte bestätigen Sie").await)
+            .await,
+        "/k/beispielverein/bestaetigen",
+    );
+    assert_eq!(app.host_get(VEREIN_HOST, "/anmelden").await.status(), 200);
+
+    // The assistant names the address and can check it.
+    let mut m = app.mcp(&[]);
+    let (f, t, _) = m.werkzeug("kunden", json!({}));
+    assert!(!f && t.contains(PRAXIS_HOST), "{t}");
+    let (f, t, d) = m.werkzeug("customer_link_check", json!({"kunde": "Beispielverein"}));
+    assert!(!f, "{t}");
+    assert_eq!(d["mode"], "system", "{t}");
+}
