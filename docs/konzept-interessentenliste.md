@@ -225,6 +225,8 @@ B baut gegen den Vertrag in Abschnitt 5 und nimmt die Browser-Tests nach dem Mer
 
 ## 11. Spätere Mail zur Shop-Eröffnung (Skizze, nicht Teil der Stränge A und B)
 
+**Gebaut am 18.12.2026 (Karte 03B32A13);** maßgeblich ist der Eintrag in `docs/entscheidungen.md`.
+
 Vorgemerkte bekommen den Haupt-Newsletter nicht; die meisten sind laut Lino ohnehin schon Abonnenten und bekommen nur
 den Tag dazu, ihr Abo bleibt unverändert. Die Shop-Mail ist ein **eigener Versand an einen Tag**:
 

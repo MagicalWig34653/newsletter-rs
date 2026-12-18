@@ -279,7 +279,10 @@ pub fn router(o: Options) -> Router {
         .route("/abmelden", get(spa).post(one_click))
         // Ziele der Links in der Vormerk-Mail.
         .route("/vormerkung/bestaetigen", get(spa))
-        .route("/vormerkung/abmelden", get(spa))
+        .route(
+            "/vormerkung/abmelden",
+            get(spa).post(one_click_preregistration),
+        )
         .route("/assets/{*path}", get(asset))
         .route("/fotos/{datei}", get(foto))
         .route("/thema.css", get(theme_css))
@@ -288,7 +291,10 @@ pub fn router(o: Options) -> Router {
         .route("/k/{kennung}/bestaetigen", get(kunden_spa))
         .route("/k/{kennung}/abmelden", get(kunden_spa).post(one_click))
         .route("/k/{kennung}/vormerkung/bestaetigen", get(kunden_spa))
-        .route("/k/{kennung}/vormerkung/abmelden", get(kunden_spa))
+        .route(
+            "/k/{kennung}/vormerkung/abmelden",
+            get(kunden_spa).post(one_click_preregistration),
+        )
         .route("/k/{kennung}/thema.css", get(kunden_thema_css))
         // Server zu Server mit Signatur, daher ohne die Ursprungsprüfung der Browser-API.
         .route("/api/website/anmelden", post(website_signup))
@@ -1576,6 +1582,65 @@ async fn unsubscribe(State(a): St, body: Bytes) -> Response {
     }
 }
 
+/// Back to the signup page of the same customer (on its own address without `/k/…`).
+fn signup_path(
+    uri: &axum::http::Uri,
+    host: Option<&Extension<CustomerHost>>,
+    page: &str,
+) -> String {
+    match host {
+        Some(_) => "/anmelden".to_string(),
+        None => format!(
+            "{}/anmelden",
+            uri.path().strip_suffix(page).unwrap_or_default()
+        ),
+    }
+}
+
+fn one_click_page(signup: &str, status: StatusCode, title: &str, text: &str) -> Response {
+    let html = format!(
+        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title></head>\
+         <body><main><h1>{title}</h1><p>{text}</p><p><a href=\"{signup}\">Zur Anmeldung</a></p></main></body></html>"
+    );
+    let mut r = (status, Html(html)).into_response();
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// One-click removal (RFC 8058) for mails to a tag.
+async fn one_click_preregistration(
+    State(a): St,
+    uri: axum::http::Uri,
+    host: Option<Extension<CustomerHost>>,
+    Query(q): Query<TokenParam>,
+) -> Response {
+    let signup = signup_path(&uri, host.as_ref(), "/vormerkung/abmelden");
+    match a.o.store.austragen(&q.token, (a.o.clock)()).await {
+        Ok(()) => one_click_page(
+            &signup,
+            StatusCode::OK,
+            "Sie sind ausgetragen",
+            "Diese Mails bekommen Sie nicht mehr. Ein Newsletter-Abo bleibt bestehen.",
+        ),
+        Err(e) => {
+            tracing::warn!("one-click removal: {e}");
+            let status = match e {
+                crate::store::StoreError::NotFound => StatusCode::NOT_FOUND,
+                _ => StatusCode::SERVICE_UNAVAILABLE,
+            };
+            one_click_page(
+                &signup,
+                status,
+                "Das hat leider nicht geklappt",
+                "Wir konnten den Eintrag mit diesem Link nicht löschen.",
+            )
+        }
+    }
+}
+
 /// Ein-Klick-Abmeldung (RFC 8058): POST auf den Link aus `List-Unsubscribe`, Token in der URL.
 /// Antwortet mit einer kleinen Seite ohne Skript, falls ein Mensch sie sieht.
 async fn one_click(
@@ -1584,26 +1649,8 @@ async fn one_click(
     host: Option<Extension<CustomerHost>>,
     Query(q): Query<TokenParam>,
 ) -> Response {
-    // Back to the signup page of the same customer (on its own address without `/k/…`).
-    let signup = match host {
-        Some(_) => "/anmelden".to_string(),
-        None => format!(
-            "{}/anmelden",
-            uri.path().strip_suffix("/abmelden").unwrap_or_default()
-        ),
-    };
-    let page = |status: StatusCode, title: &str, text: &str| {
-        let html = format!(
-            "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
-             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-             <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title></head>\
-             <body><main><h1>{title}</h1><p>{text}</p><p><a href=\"{signup}\">Zur Anmeldung</a></p></main></body></html>"
-        );
-        let mut r = (status, Html(html)).into_response();
-        r.headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        r
-    };
+    let signup = signup_path(&uri, host.as_ref(), "/abmelden");
+    let page = |status, title, text| one_click_page(&signup, status, title, text);
     match a.o.store.unsubscribe(&q.token, (a.o.clock)()).await {
         Ok(_) => page(
             StatusCode::OK,

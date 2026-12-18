@@ -1646,3 +1646,389 @@ async fn optin_ways_in_mcp() {
     let (_, d, _) = e.mcp(Some(w.id), "optin_ways", json!({})).await;
     assert_eq!(d["ways"], json!([]));
 }
+
+// ---------------------------------------------------------------- Sending to a tag (card 03B32A13)
+
+/// Runs the delivery loop once and returns the mails it sent.
+async fn run_delivery(e: &Env) -> Vec<Mail> {
+    e.sent().await;
+    let before = e.mail.sent.lock().unwrap().len();
+    newsletter::versand::run_once(&e.st, &*e.mail, &aufbau::settings(PUBLIC), e.t())
+        .await
+        .unwrap();
+    e.mail.sent.lock().unwrap().split_off(before)
+}
+
+/// Sends the test mail for draft `id` and returns the release code and the mail.
+async fn test_and_code(e: &Env, w: &Wer, id: u64) -> (String, Mail) {
+    e.weiter(Duration::minutes(2));
+    e.post(
+        Some(w),
+        &format!("/verwaltung/api/versaende/{id}/test"),
+        json!({}),
+    )
+    .await
+    .ok();
+    let m = e.sent().await.last().unwrap().clone();
+    let code = m.body.split_once("Freigabe-Code: ").unwrap().1[..6].to_string();
+    (code, m)
+}
+
+/// Two confirmed entries (one also a subscriber), one tag set by hand, one left again, one excluded, one
+/// subscriber without the tag.
+async fn audience(e: &Env, w: &Wer) -> u64 {
+    let tag = e.tag(w, "Shop").await;
+    let t = e.anmeldung("both@example.test").await;
+    e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
+    e.eingetragen("both@example.test", "shop").await;
+    e.eingetragen("interested@example.test", "shop").await;
+    let left = e.eingetragen("left@example.test", "shop").await;
+    e.st.austragen(&left, e.t()).await.unwrap();
+    e.eingetragen("cleaned@example.test", "shop").await;
+    sqlx::query("UPDATE contacts SET status = 'cleaned' WHERE email = 'cleaned@example.test'")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    for email in ["hand@example.test", "plain@example.test"] {
+        let t = e.anmeldung(email).await;
+        e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
+    }
+    let hand = e.st.contact_by_email("hand@example.test").await.unwrap().id;
+    e.post(
+        Some(w),
+        &format!("/verwaltung/api/empfaenger/{hand}/tags"),
+        json!({"tag_id": tag, "aktiv": true}),
+    )
+    .await
+    .ok();
+    tag
+}
+
+fn recipients_of(mails: &[Mail]) -> Vec<String> {
+    let mut to: Vec<String> = mails
+        .iter()
+        .filter(|m| m.subject == "Shop offen")
+        .map(|m| m.to.clone())
+        .collect();
+    to.sort();
+    to
+}
+
+#[tokio::test]
+async fn send_to_a_tag_reaches_only_people_with_their_own_entry() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = audience(&e, &w).await;
+
+    let choices = e.get(Some(&w), "/verwaltung/api/versaende/tags").await.ok();
+    assert_eq!(
+        choices["tags"],
+        json!([{"id": tag, "name": "Shop", "recipients": 2, "without_proof": 1}])
+    );
+
+    let id = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Shop offen", "text": "Wir sind da.", "html": "<p>Wir sind da.</p>", "tag": tag}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let d = e
+        .get(Some(&w), &format!("/verwaltung/api/versaende/{id}"))
+        .await
+        .ok();
+    assert_eq!(d["versand"]["tag"], json!({"id": tag, "name": "Shop"}));
+    assert_eq!(d["empfaenger_bei_freigabe"], 2);
+    assert_eq!(d["without_proof"], 1);
+
+    // Preview shows the footer the reader gets, also for a not yet saved choice.
+    let p = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": id, "betreff": "Shop offen", "text": "Wir sind da.", "tag": tag}),
+        )
+        .await
+        .ok();
+    let text = p["text"].as_str().unwrap();
+    assert!(text.contains("für „Shop“ eingetragen"), "{text}");
+    assert!(text.contains("/vormerkung/abmelden?token="), "{text}");
+    let p = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": id, "betreff": "Shop offen", "text": "Wir sind da.", "tag": 0}),
+        )
+        .await
+        .ok();
+    assert!(p["text"].as_str().unwrap().contains("abonniert"), "{p}");
+
+    let (code, test_mail) = test_and_code(&e, &w, id).await;
+    assert!(
+        test_mail.body.contains("an 2 Personen mit dem Tag „Shop“"),
+        "{}",
+        test_mail.body
+    );
+    assert!(test_mail.headers.is_empty());
+    assert!(!test_mail.body.contains("token="), "{}", test_mail.body);
+
+    let n = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/versaende/{id}/freigeben"),
+            json!({"code": code}),
+        )
+        .await
+        .ok();
+    assert_eq!(n["sendungen"], 2);
+    let mails = run_delivery(&e).await;
+    assert_eq!(
+        recipients_of(&mails),
+        ["both@example.test", "interested@example.test"]
+    );
+
+    let m = mails.iter().find(|m| m.to == "both@example.test").unwrap();
+    assert!(m.body.contains("Austragen: "), "{}", m.body);
+    assert!(!m.body.contains("/abmelden?token=") || m.body.contains("/vormerkung/abmelden?token="));
+    let t = token(&m.body, "abmelden");
+    let header = &m
+        .headers
+        .iter()
+        .find(|(k, _)| k == "List-Unsubscribe")
+        .unwrap()
+        .1;
+    assert_eq!(header, &format!("<{PUBLIC}/vormerkung/abmelden?token={t}>"));
+    let html = m.html.as_deref().unwrap();
+    assert!(
+        html.contains(&format!("{PUBLIC}/vormerkung/abmelden?token={t}")),
+        "{html}"
+    );
+
+    // One-click removal of mail programs (RFC 8058): leaves the list, keeps the newsletter.
+    let r = e
+        .send(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/vormerkung/abmelden?token={t}"))
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("List-Unsubscribe=One-Click"))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body.contains("ausgetragen"), "{}", r.body);
+    let c = e.st.contact_by_email("both@example.test").await.unwrap();
+    assert_eq!(c.status, "subscribed");
+    let choices = e.get(Some(&w), "/verwaltung/api/versaende/tags").await.ok();
+    assert_eq!(choices["tags"][0]["recipients"], 1);
+
+    // The list shows whom the mail went to.
+    let l = e.get(Some(&w), "/verwaltung/api/versaende").await.ok();
+    assert_eq!(l["versaende"][0]["tag"]["name"], "Shop");
+    assert_eq!(l["versaende"][0]["empfaenger"], 2);
+}
+
+#[tokio::test]
+async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_the_audience() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = audience(&e, &w).await;
+    let id = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Shop offen", "text": "Wir sind da."}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let one = format!("/verwaltung/api/versaende/{id}");
+    let approve = format!("{one}/freigeben");
+    let (old_code, _) = test_and_code(&e, &w, id).await;
+    let save = json!({"betreff": "Shop offen", "text": "Wir sind da.", "tag": tag});
+    e.post(Some(&w), &one, save).await.ok();
+    let r = e.post(Some(&w), &approve, json!({"code": old_code})).await;
+    assert_ne!(r.status, StatusCode::OK, "{}", r.body);
+
+    // Saving without naming the choice keeps it.
+    e.post(
+        Some(&w),
+        &one,
+        json!({"betreff": "Shop offen", "text": "Wir sind da!"}),
+    )
+    .await
+    .ok();
+    assert_eq!(
+        e.get(Some(&w), &one).await.ok()["versand"]["tag"]["id"],
+        tag
+    );
+
+    // Leaving between approval and delivery: nothing is sent to that person.
+    // The test mail ignores a second click within three seconds (real time).
+    tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
+    let (code, _) = test_and_code(&e, &w, id).await;
+    e.post(Some(&w), &approve, json!({"code": code})).await.ok();
+    let c =
+        e.st.contact_by_email("interested@example.test")
+            .await
+            .unwrap();
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/empfaenger/{}/tags", c.id),
+        json!({"tag_id": tag, "aktiv": false}),
+    )
+    .await
+    .ok();
+    assert_eq!(
+        recipients_of(&run_delivery(&e).await),
+        ["both@example.test"]
+    );
+    assert_eq!(e.get(Some(&w), &one).await.ok()["bericht"]["skipped"], 1);
+
+    // A deleted tag leaves a draft without recipients, never the whole list.
+    let id = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Noch eins", "text": "x", "tag": tag}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let (code, _) = test_and_code(&e, &w, id).await;
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/tags/{tag}/loeschen"),
+        json!({}),
+    )
+    .await
+    .ok();
+    let d = e
+        .get(Some(&w), &format!("/verwaltung/api/versaende/{id}"))
+        .await
+        .ok();
+    assert_eq!(d["versand"]["tag"], json!({"id": tag, "name": null}));
+    assert_eq!(d["empfaenger_bei_freigabe"], 0);
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/versaende/{id}/freigeben"),
+            json!({"code": code}),
+        )
+        .await;
+    assert_ne!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body.contains("Tag"), "{}", r.body);
+}
+
+#[tokio::test]
+async fn tag_send_needs_rights_for_all_newsletters_and_a_tag_of_the_same_customer() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    let draft = json!({"betreff": "Shop offen", "text": "x", "tag": 4711});
+    let r = e.post(Some(&w), "/verwaltung/api/versaende", draft).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+
+    // Restricted to one newsletter: tags belong to the whole customer, so no tag send.
+    let standard: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard = 1")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let narrow = e
+        .mit_rechten("Eng", &["versand.lesen", "versand.bearbeiten"])
+        .await;
+    sqlx::query("UPDATE user_groups SET alle_newsletter = 0 WHERE name = 'Eng'")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO gruppe_newsletter (group_id, newsletter_id) SELECT id, ? FROM user_groups WHERE name = 'Eng'",
+    )
+    .bind(standard)
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        e.get(Some(&narrow), "/verwaltung/api/versaende/tags")
+            .await
+            .ok()["tags"],
+        json!([])
+    );
+    let r = e
+        .post(
+            Some(&narrow),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Shop offen", "text": "x", "tag": tag}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    // Also not for testing a tag draft somebody else made.
+    let id = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Shop offen", "text": "x", "tag": tag}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let r = e
+        .post(
+            Some(&narrow),
+            &format!("/verwaltung/api/versaende/{id}/test"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+}
+
+#[tokio::test]
+async fn send_to_a_tag_through_the_assistant() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    audience(&e, &w).await;
+    let (err, d, text) = e
+        .mcp(
+            None,
+            "entwurf_speichern",
+            json!({"betreff": "Shop offen", "text": "Wir sind da.", "tag": "Shop"}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert!(text.contains("2 Personen mit dem Tag „Shop“"), "{text}");
+    let id = d["id"].as_u64().unwrap();
+    let (err, _, text) = e
+        .mcp(
+            None,
+            "entwurf_speichern",
+            json!({"id": id, "betreff": "Shop offen", "text": "x", "tag": "Gibt es nicht"}),
+        )
+        .await;
+    assert!(err, "{text}");
+    let (err, d, text) = e.mcp(None, "bericht", json!({"id": id})).await;
+    assert!(!err, "{text}");
+    assert!(text.contains("2 Personen mit dem Tag „Shop“"), "{text}");
+    assert!(text.contains("1 "), "{text}");
+    assert_eq!(d["tag"], "Shop");
+    let (err, _, text) = e.mcp(None, "newsletter_liste", json!({})).await;
+    assert!(!err, "{text}");
+    assert!(text.contains("Tag „Shop“"), "{text}");
+
+    // An empty string goes back to all subscribers.
+    let (err, _, text) = e
+        .mcp(
+            None,
+            "entwurf_speichern",
+            json!({"id": id, "betreff": "Shop offen", "text": "x", "tag": ""}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    let (_, d, _) = e.mcp(None, "bericht", json!({"id": id})).await;
+    assert!(d["tag"].is_null(), "{d}");
+}

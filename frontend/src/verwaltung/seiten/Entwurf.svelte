@@ -18,9 +18,10 @@
     if (neu) app.detail = 'Neuer Entwurf';
   });
 
-  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; getestet: boolean; mailserver: MsKurz | null };
+  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; getestet: boolean; mailserver: MsKurz | null; tag: { id: number; name: string | null } | null };
   type MsKurz = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
-  type Daten = { versand: V; empfaenger_bei_freigabe: number };
+  type Daten = { versand: V; empfaenger_bei_freigabe: number; without_proof: number };
+  type TagChoice = { id: number; name: string; recipients: number; without_proof: number };
 
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -34,6 +35,34 @@
   let code = $state('');
   let geaendert = $state(false);
   let auswahl = $state<MsKurz[]>([]);
+  // Empfängerkreis: 0 = alle Abonnenten, sonst ein Tag. Ohne Recht für alle Newsletter bleibt die Liste leer.
+  let tag = $state(0);
+  let tagChoices = $state<TagChoice[]>([]);
+  let mayChoose = $state(false);
+
+  async function loadTags() {
+    const r = await anfrage<{ allowed: boolean; tags: TagChoice[] }>('GET', 'versaende/tags');
+    if (r.status !== 200) return;
+    tagChoices = r.daten.tags;
+    mayChoose = r.daten.allowed;
+  }
+
+  const people = (n: number) => (n === 1 ? '1 Person' : `${zahl(n)} Personen`);
+  const savedTagName = $derived(d?.versand.tag ? (d.versand.tag.name ?? 'gelöschter Tag') : null);
+  const chosen = $derived(tagChoices.find((t) => t.id === tag));
+  const tagGone = $derived(mayChoose && tag > 0 && !chosen);
+  const showChoice = $derived(mayChoose && (tagChoices.length > 0 || tag > 0));
+  const savedGone = $derived(!!d?.versand.tag && d.versand.tag.name === null);
+  const nobody = $derived(!!d?.versand.tag && d.empfaenger_bei_freigabe === 0);
+
+  function audienceHint() {
+    if (tagGone) return 'Diesen Tag gibt es nicht mehr. Bitte neu wählen.';
+    if (!chosen) return 'Alle, die den Newsletter abonniert haben.';
+    const more = chosen.without_proof;
+    const byHand = more === 0 ? '' : more === 1 ? ' 1 weitere Person hat den Tag nur von Hand bekommen und erhält die Mail nicht.' : ` ${zahl(more)} weitere Personen haben den Tag nur von Hand bekommen und erhalten die Mail nicht.`;
+    const none = chosen.recipients === 0 ? ' Freigeben geht erst, wenn sich jemand eingetragen hat.' : '';
+    return `Nur wer sich selbst für diesen Tag eingetragen hat. Jede Mail hat einen Link zum Austragen.${byHand}${none}`;
+  }
 
   async function auswahlLaden() {
     const r = await anfrage<{ mailserver: MsKurz[] }>('GET', 'mailserver/auswahl');
@@ -67,6 +96,7 @@
         betreff = d.versand.betreff;
         text = d.versand.text;
         html = d.versand.html ?? '';
+        tag = d.versand.tag?.id ?? 0;
       }
     } else {
       nichtDa = r.status === 404;
@@ -75,6 +105,7 @@
   }
 
   onMount(() => {
+    if (app.darf('versand.bearbeiten')) void loadTags();
     if (neu) return;
     void laden();
     if (app.darf('versand.bearbeiten')) void auswahlLaden();
@@ -89,7 +120,8 @@
     laeuft = true;
     feldFehler = {};
     meldung = null;
-    const inhalt = { betreff, text, html: html.trim() ? html : null };
+    // Ohne Auswahlliste bleibt der gespeicherte Empfängerkreis unverändert.
+    const inhalt = { betreff, text, html: html.trim() ? html : null, tag: mayChoose ? tag : undefined };
     const r = neu
       ? await anfrage('POST', 'versaende', inhalt)
       : await anfrage('POST', `versaende/${id}`, inhalt);
@@ -101,7 +133,7 @@
         return;
       }
       meldung = { art: 'ok', text: 'Gespeichert. Für die Freigabe bitte eine neue Test-Mail schicken.' };
-      await laden();
+      await Promise.all([laden(), loadTags()]);
     } else if (r.status === 422 && typeof r.daten.feld === 'string') {
       feldFehler = { [r.daten.feld]: r.fehler ?? '' };
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
@@ -158,10 +190,21 @@
       {#snippet links()}
         <form class="flex flex-col gap-4 rounded-xl border p-5" onsubmit={speichern} novalidate>
           <h2 class="m-0 text-base">Inhalt</h2>
+          {#if showChoice}
+            <Feld id="audience" label="Empfänger" hint={audienceHint()}>
+              <select id="audience" class="h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm" bind:value={tag} onchange={() => (geaendert = true)} disabled={laeuft} aria-describedby="audience-hinweis">
+                <option value={0}>Alle Abonnenten</option>
+                {#each tagChoices as t (t.id)}<option value={t.id}>Tag „{t.name}“ ({people(t.recipients)})</option>{/each}
+                {#if tagGone}<option value={tag}>Gelöschter Tag</option>{/if}
+              </select>
+            </Feld>
+          {:else if savedTagName}
+            <p class="m-0 text-sm">Empfänger: nur Tag „{savedTagName}“. Ändern darf das eine Person mit Rechten für alle Newsletter.</p>
+          {/if}
           <Feld id="betreff" titel="Betreff" fehler={feldFehler.betreff}>
             <Input id="betreff" bind:value={betreff} oninput={() => (geaendert = true)} maxlength={255} aria-invalid={feldFehler.betreff ? 'true' : undefined} aria-describedby={feldFehler.betreff ? 'betreff-fehler' : undefined} />
           </Feld>
-          <Feld id="text" titel="Text" hinweis="Reiner Text. Der Abmeldelink wird automatisch angehängt." fehler={feldFehler.text}>
+          <Feld id="text" titel="Text" hinweis={tag > 0 ? 'Reiner Text. Der Link zum Austragen wird automatisch angehängt.' : 'Reiner Text. Der Abmeldelink wird automatisch angehängt.'} fehler={feldFehler.text}>
             <Textarea id="text" rows={14} bind:value={text} oninput={() => (geaendert = true)} aria-invalid={feldFehler.text ? 'true' : undefined} aria-describedby="text-hinweis{feldFehler.text ? ' text-fehler' : ''}" />
           </Feld>
           <details class="rounded-lg border px-3 py-2">
@@ -209,7 +252,15 @@
               {/if}
             {/snippet}
             {#snippet zwei()}Den sechsstelligen Code aus der Test-Mail hier eingeben.{/snippet}
-            {#snippet drei()}Danach geht der Newsletter an {zahl(d!.empfaenger_bei_freigabe)} angemeldete Empfänger.{/snippet}
+            {#snippet drei()}
+              {#if savedGone}
+                Freigeben geht erst, wenn oben neue Empfänger gewählt und gespeichert sind.
+              {:else if savedTagName}
+                Danach geht der Newsletter an {people(d!.empfaenger_bei_freigabe)} mit dem Tag „{savedTagName}“.
+              {:else}
+                Danach geht der Newsletter an {zahl(d!.empfaenger_bei_freigabe)} angemeldete Empfänger.
+              {/if}
+            {/snippet}
             <ol class="m-0 flex list-none flex-col gap-2 p-0 text-sm">
               {@render schritt(1, getestet, !getestet, eins)}
               {@render schritt(2, false, getestet, zwei)}
@@ -223,7 +274,7 @@
                 <Feld id="code" titel="Code aus der Test-Mail" hinweis={d.versand.getestet ? 'Der Code gilt für den aktuellen Stand des Entwurfs.' : 'Erst nach einer Test-Mail mit dem aktuellen Stand möglich.'}>
                   <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!d.versand.getestet || geaendert} aria-describedby="code-hinweis" />
                 </Feld>
-                <Button type="submit" disabled={laeuft || !d.versand.getestet || geaendert || code.trim().length !== 6}>An {zahl(d.empfaenger_bei_freigabe)} Empfänger freigeben und versenden</Button>
+                <Button type="submit" disabled={laeuft || !d.versand.getestet || geaendert || nobody || code.trim().length !== 6}>An {zahl(d.empfaenger_bei_freigabe)} Empfänger freigeben und versenden</Button>
               </form>
             {:else}
               <p class="m-0 text-sm text-muted-foreground">Freigeben darf eine Person mit dem Recht „Versand freigeben“.</p>
@@ -232,7 +283,7 @@
         {/if}
       {/snippet}
       {#snippet rechts()}
-        <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} mailserverId={d?.versand.mailserver?.id ?? null} />
+        <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tag={mayChoose ? tag : undefined} mailserverId={d?.versand.mailserver?.id ?? null} />
       {/snippet}
     </Spalten>
   {:else if neu}

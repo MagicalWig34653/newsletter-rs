@@ -34,12 +34,13 @@ const API: [&str; 7] = [
 ];
 
 /// Paths that carry a reader token: on a customer address a token only counts for that customer.
-const TOKEN_PATHS: [&str; 5] = [
+const TOKEN_PATHS: [&str; 6] = [
     "/api/bestaetigen",
     "/api/abmelden",
     "/api/interesse/bestaetigen",
     "/api/interesse/abmelden",
     "/abmelden",
+    "/vormerkung/abmelden",
 ];
 
 /// Always open (health checks of the platform, check of an address that is not saved yet).

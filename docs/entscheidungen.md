@@ -1455,3 +1455,16 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   `?action=check&c=…` und erwartet eine HMAC-Antwort mit dem Website-Schlüssel. „Schlüsseldatei erzeugen“ speichert
   den Schlüssel verschlüsselt und gibt ihn einmal als Datei aus; ersetzen nur nach ausdrücklichem Ja. **Noch offen:**
   Fotos über die Seite (bleiben bei Weg A auf der System-Adresse), Paket-Download aus der Verwaltung.
+
+## 2026-12-18 – Versand an einen Tag (Karte 03B32A13)
+
+- **Entscheidung:** Kein zweiter Newsletter mit eigenen Abos, sondern derselbe Versand mit Empfängerkreis „Tag“
+  (`campaigns.tag_id`, Migration 0033, nur Hinzufügen). Entwurf, Test-Mail, Freigabe, Drosselung und Bericht bleiben.
+- **Empfänger:** Tag an der Adresse **und** eigene, nicht zurückgenommene Eintragung, nicht dauerhaft ausgeschlossen;
+  das Newsletter-Abo spielt keine Rolle (eigene Einwilligung). Von Hand gesetzte Tags bekommen nichts; die Zahl wird
+  genannt. Eintragungen ohne Bestätigungs-Mail zählen: Der Schalter „ohne Mail“ heißt „gilt sofort“.
+- **Sicherheit:** Austragen (Link, One-Click) wirkt auch zwischen Freigabe und Versand. Ein gelöschter Tag lässt den
+  Entwurf ohne Empfänger (kein Fremdschlüssel), er fällt nie auf alle Abonnenten zurück. Ein anderer Empfängerkreis
+  braucht eine neue Test-Mail.
+- **Rechte:** Tags gehören dem ganzen Kunden, darum nur mit dem jeweiligen Recht für alle Newsletter.
+- **Gruppen** (BD23868F) sind nicht Teil davon.

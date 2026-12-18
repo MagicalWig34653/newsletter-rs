@@ -146,6 +146,45 @@ pub fn unsubscribe_link_mail(sender_name: &str, contact: &Contact, public_url: &
     }
 }
 
+/// Footer of a campaign mail: why the reader gets it and the link that stops it.
+pub struct ReaderFooter {
+    pub link: String,
+    pub headers: Vec<(String, String)>,
+    pub label: &'static str,
+    pub reason: String,
+}
+
+/// For tag campaigns `token` belongs to the entry for the tag, otherwise to the subscription.
+pub fn reader_footer(
+    sender_name: &str,
+    c: &crate::versand::Campaign,
+    public_url: &str,
+    token: &str,
+) -> ReaderFooter {
+    if c.tag_id.is_some() {
+        let (link, headers) = crate::links::preregistration_unsubscribe(public_url, token);
+        ReaderFooter {
+            link,
+            headers,
+            label: "Austragen",
+            reason: format!(
+                "Sie erhalten diese E-Mail, weil Sie sich bei {sender_name} für „{}“ eingetragen haben.",
+                c.tag_label()
+            ),
+        }
+    } else {
+        let (link, headers) = crate::links::unsubscribe(public_url, token);
+        ReaderFooter {
+            link,
+            headers,
+            label: "Newsletter abbestellen",
+            reason: format!(
+                "Sie erhalten diese E-Mail, weil Sie den Newsletter von {sender_name} abonniert haben."
+            ),
+        }
+    }
+}
+
 /// Newsletter-Mail an einen Kontakt: Betreff und Texte aus dem Newsletter, dazu eine Fußzeile mit
 /// persönlichem Abmelde-Link (Text und HTML) und die List-Unsubscribe-Kopfzeilen.
 pub fn campaign_mail(
@@ -154,22 +193,26 @@ pub fn campaign_mail(
     contact: &Contact,
     public_url: &str,
 ) -> Mail {
-    let (link, headers) = crate::links::unsubscribe(
+    let ReaderFooter {
+        link,
+        headers,
+        label,
+        reason,
+    } = reader_footer(
+        sender_name,
+        c,
         public_url,
         contact.unsubscribe_token.as_deref().unwrap_or_default(),
     );
-    let grund = format!(
-        "Sie erhalten diese E-Mail, weil Sie den Newsletter von {sender_name} abonniert haben."
-    );
     let body = format!(
-        "{}\n\n-- \n{grund}\nNewsletter abbestellen: {link}\n",
+        "{}\n\n-- \n{reason}\n{label}: {link}\n",
         c.body_text.trim_end()
     );
     let html = c.body_html.as_deref().map(|h| {
         let fuss = format!(
             "<hr style=\"border:none;border-top:1px solid #cccccc;margin:32px 0 16px\">\
-             <p style=\"font-size:13px;color:#666666\">{} <a href=\"{}\">Newsletter abbestellen</a></p>",
-            crate::hilfe::html_escape(&grund),
+             <p style=\"font-size:13px;color:#666666\">{} <a href=\"{}\">{label}</a></p>",
+            crate::hilfe::html_escape(&reason),
             crate::hilfe::html_escape(&link)
         );
         match h.to_ascii_lowercase().rfind("</body>") {
@@ -586,6 +629,8 @@ mod tests {
             created_at: chrono::NaiveDateTime::default(),
             approved_at: None,
             finished_at: None,
+            tag_id: None,
+            tag_name: None,
         }
     }
 

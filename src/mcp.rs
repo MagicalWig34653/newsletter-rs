@@ -34,9 +34,12 @@ Schickt die Person ein Foto im Chat, gib foto_uebernehmen den Download-Link dies
 Beschreibung dessen, was zu sehen ist; das zurückgegebene html setzt du an die passende Stelle des HTML-Teils. \
 Lässt sich das Foto nicht übernehmen, sag der Person den Grund aus der Antwort; sonst geht auch ein Link auf ein \
 öffentlich erreichbares Bild (z. B. aus der Mediathek der Website), oder du lässt das Foto weg und sagst es ihr. \
+Soll er nur an die Personen eines Tags gehen (z. B. alle, die sich für die Shop-Eröffnung eingetragen haben), \
+gib bei entwurf_speichern tag an (Namen zeigt tags). Er erreicht nur, wer sich selbst eingetragen hat; die \
+Antwort nennt die Zahl und wie viele den Tag nur von Hand haben. \
 2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
 Person. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
-3. freigeben erst, wenn die Person die Test-Mail gesehen hat, ausdrücklich den Versand an alle verlangt \
+3. freigeben erst, wenn die Person die Test-Mail gesehen hat, ausdrücklich den Versand an alle genannten Empfänger verlangt \
 und dir den Freigabe-Code aus der Test-Mail nennt. Jede Änderung braucht eine neue Test-Mail und damit \
 einen neuen Code. \
 4. Der Versand läuft in Portionen im Hintergrund, je nach Zahl der Empfänger Minuten bis Stunden; nenn \
@@ -559,10 +562,25 @@ impl Server {
         if let Some(h) = html {
             fotos_pruefen(h, &self.settings.public_url)?;
         }
+        // Audience: missing = unchanged, "" = all subscribers, otherwise name or identifier of a tag.
+        let tag = match a["tag"].as_str().map(str::trim) {
+            None => None,
+            Some("") => Some(None),
+            Some(t) => {
+                tag_send_allowed(umfang)?;
+                let found = self.store.tag_finden(t).await;
+                Some(Some(
+                    found
+                        .map_err(|_| format!("Den Tag „{t}“ gibt es nicht."))?
+                        .id,
+                ))
+            }
+        };
         let id = match a.get("id").filter(|v| !v.is_null()) {
             Some(v) => {
                 let id = v.as_u64().ok_or("id muss eine Zahl sein")?;
                 self.versand_pruefen(id, a, umfang).await?;
+                self.tag_draft_gate(id, umfang).await?;
                 self.store
                     .update_campaign(id, betreff, inhalt, html)
                     .await
@@ -577,15 +595,45 @@ impl Server {
                     .map_err(|e| e.to_string())?
             }
         };
+        if let Some(tag) = tag {
+            self.store
+                .set_campaign_tag(id, tag)
+                .await
+                .map_err(|e| meldung(e, id))?;
+        }
+        let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
+        let audience = match c.tag_id {
+            Some(_) => format!(" Er geht nur an {}.", self.audience_text(&c).await?),
+            None => String::new(),
+        };
         Ok((
-            format!("Entwurf {id} gespeichert. Als Nächstes eine Test-Mail senden."),
+            format!("Entwurf {id} gespeichert.{audience} Als Nächstes eine Test-Mail senden."),
             json!({"id": id}),
         ))
+    }
+
+    async fn tag_draft_gate(&self, id: u64, umfang: &Umfang) -> Result<(), String> {
+        let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
+        match c.tag_id {
+            Some(_) => tag_send_allowed(umfang),
+            None => Ok(()),
+        }
+    }
+
+    /// Who would get this draft now, in words.
+    async fn audience_text(&self, c: &versand::Campaign) -> Result<String, String> {
+        let n = self.store.audience(c).await.map_err(|e| e.to_string())?;
+        let mut t = versand::audience_phrase(c, n.recipients);
+        if let Some(more) = versand::without_proof_phrase(n.without_proof) {
+            t.push_str(&format!(". {}", more.trim_end_matches('.')));
+        }
+        Ok(t)
     }
 
     async fn test_mail(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
+        self.tag_draft_gate(id, umfang).await?;
         if self.pruefadressen.is_empty() {
             return Err(
                 "Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).".into(),
@@ -612,11 +660,17 @@ impl Server {
                     e
                 }
             })?;
-        let folge = if n == 0 {
-            "Achtung: Es gibt noch keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
-                .to_string()
-        } else {
-            format!("Bei Freigabe geht der Newsletter an {n} angemeldete Empfänger.")
+        let folge = match (n, c.tag_id) {
+            (0, None) => "Achtung: Es gibt noch keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
+                .to_string(),
+            (0, Some(_)) => format!(
+                "Achtung: Niemand hat sich selbst für den Tag „{}“ eingetragen; freigeben geht erst, wenn das jemand tut.",
+                c.tag_label()
+            ),
+            _ => format!(
+                "Bei Freigabe geht der Newsletter an {}.",
+                versand::audience_phrase(&c, n)
+            ),
         };
         Ok((
             format!(
@@ -633,11 +687,14 @@ impl Server {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let code = text(a, "freigabe_code")?;
+        self.tag_draft_gate(id, umfang).await?;
         let n = self
             .store
             .approve_tested_campaign(id, code, chrono::Utc::now())
             .await
             .map_err(|e| meldung(e, id))?;
+        let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
+        let audience = versand::audience_phrase(&c, n);
         let danach = if self.rueckmeldung.is_empty() {
             "Eine Rückmeldung per Mail ist nicht eingerichtet; ob alles raus ist, zeigt bericht."
                 .to_string()
@@ -649,7 +706,7 @@ impl Server {
         };
         Ok((
             format!(
-                "Newsletter {id} freigegeben für {n} angemeldete Empfänger. Der Versand läuft in \
+                "Newsletter {id} freigegeben für {audience}. Der Versand läuft in \
                  Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, anhalten stoppt den \
                  Rest. {danach}"
             ),
@@ -686,15 +743,14 @@ impl Server {
             versand::zustand(&r.status),
             zahlen(&r)
         );
+        let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
         if r.status == "draft" {
-            let n = self
-                .store
-                .count_empfaenger(id)
-                .await
-                .map_err(|e| e.to_string())?;
             t.push_str(&format!(
-                " Bei Freigabe jetzt an {n} angemeldete Empfänger."
+                " Bei Freigabe jetzt an {}.",
+                self.audience_text(&c).await?
             ));
+        } else if c.tag_id.is_some() {
+            t.push_str(&format!(" Empfänger: Tag „{}“.", c.tag_label()));
         }
         for f in &r.failed {
             t.push_str(&format!(
@@ -709,6 +765,7 @@ impl Server {
         }
         // Dem Assistenten nur den einfachen Grund geben, nie den Rohtext des Mailservers.
         let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;
+        v["tag"] = c.tag_id.map_or(Value::Null, |_| json!(c.tag_label()));
         v["failed"] = r
             .failed
             .iter()
@@ -741,7 +798,11 @@ impl Server {
                 zeit_de(c.created_at),
                 zahlen(&r)
             ));
-            v.push(json!({"id": c.id, "betreff": c.subject, "status": c.status,
+            if c.tag_id.is_some() {
+                t.push_str(&format!(" Nur an Tag „{}“.", c.tag_label()));
+            }
+            v.push(json!({"tag": c.tag_id.map(|_| c.tag_label()),
+                          "id": c.id, "betreff": c.subject, "status": c.status,
                           "angelegt": c.created_at.to_string(), "gesendet": r.sent, "gesamt": r.total}));
         }
         if v.is_empty() {
@@ -967,6 +1028,15 @@ fn nummer(a: &Value, feld: &str) -> Result<u64, String> {
 }
 
 /// Beschreibung der Werkzeuge für `tools/list`.
+/// Tags belong to the whole customer: sending to one needs the right for all newsletters.
+fn tag_send_allowed(umfang: &Umfang) -> Result<(), String> {
+    if *umfang == Umfang::Alle {
+        Ok(())
+    } else {
+        Err("An einen Tag senden darf nur, wer dieses Recht für alle Newsletter hat.".into())
+    }
+}
+
 fn werkzeuge() -> Value {
     let id =
         json!({"type": "integer", "description": "Nummer des Newsletters (aus newsletter_liste)"});
@@ -982,7 +1052,8 @@ fn werkzeuge() -> Value {
                 "id": id,
                 "betreff": {"type": "string", "description": "Betreff, eine Zeile"},
                 "text": {"type": "string", "description": "Inhalt als Text; die Abmelde-Fußzeile kommt automatisch dazu"},
-                "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen"}
+                "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen"},
+                "tag": {"type": "string", "description": "Optional: Name oder Kennung eines Tags (siehe tags). Dann geht der Newsletter nur an Personen, die sich selbst für diesen Tag eingetragen haben. Leer (\"\") = wieder an alle Abonnenten; weglassen = unverändert"}
             }, "required": ["betreff", "text"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         },
@@ -1001,7 +1072,8 @@ fn werkzeuge() -> Value {
         {
             "name": "freigeben",
             "title": "Newsletter an alle freigeben",
-            "description": "Verschickt den Newsletter an ALLE angemeldeten Kontakte, in Portionen im Hintergrund. \
+            "description": "Verschickt den Newsletter an ALLE Empfänger des Entwurfs (alle angemeldeten Kontakte oder, wenn ein \
+                            Tag gewählt ist, nur dessen Personen), in Portionen im Hintergrund. \
                             Bereits verschickte Mails lassen sich nicht zurückholen; den Rest kann anhalten stoppen. \
                             Nur aufrufen, wenn die Person die Test-Mail gesehen, den Versand an alle ausdrücklich \
                             verlangt und den Freigabe-Code aus der Test-Mail genannt hat.",
