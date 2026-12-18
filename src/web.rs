@@ -1453,7 +1453,7 @@ async fn welcome(a: &App, c: &crate::store::Contact) -> Result<(), Response> {
         let mail = mailer::welcome_mail(
             &ms.absender_name,
             &kunde.texte().topic,
-            &c,
+            c,
             &kunde.basis(&a.o.public_url),
         );
         match tokio::time::timeout(
