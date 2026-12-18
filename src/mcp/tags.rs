@@ -68,11 +68,21 @@ impl Server {
         let l = self.store.tags(&u).await.map_err(fehler)?;
         let zeilen: Vec<String> = l
             .iter()
-            .map(|t| format!("{} ({}): {}", t.name, t.kennung, personen(t.anzahl)))
+            .map(|t| {
+                let ohne = if t.bestaetigungsmail {
+                    ""
+                } else {
+                    ", ohne Bestätigungs-Mail"
+                };
+                format!("{} ({}): {}{ohne}", t.name, t.kennung, personen(t.anzahl))
+            })
             .collect();
         let daten: Vec<Value> = l
             .iter()
-            .map(|t| json!({"name": t.name, "kennung": t.kennung, "anzahl": t.anzahl}))
+            .map(|t| {
+                json!({"name": t.name, "kennung": t.kennung, "anzahl": t.anzahl,
+                       "bestaetigungsmail": t.bestaetigungsmail})
+            })
             .collect();
         let meldung = if zeilen.is_empty() {
             "Noch keine Tags.".into()
@@ -134,12 +144,13 @@ impl Server {
             Some(s) => s.to_string(),
             None => bisher.and_then(Clone::clone).unwrap_or_default(),
         };
-        let e = crate::tags::eingabe(
+        let mut e = crate::tags::eingabe(
             text(a, "name")?,
             &feld("mail_betreff", alt.as_ref().map(|t| &t.mail_betreff)),
             &feld("mail_text", alt.as_ref().map(|t| &t.mail_text)),
         )
         .map_err(|(_, t)| t.to_string())?;
+        e.bestaetigungsmail = super::wahrheit(a, "bestaetigungsmail")?;
         let (id, aktion) = match &alt {
             Some(t) => {
                 self.store.tag_aendern(t.id, &e).await.map_err(fehler)?;
@@ -150,14 +161,23 @@ impl Server {
                 "tag.anlegen",
             ),
         };
-        self.protokoll(user, aktion, ("tag", id), &e.name).await;
+        let details = match e.bestaetigungsmail {
+            Some(an) => format!("{}; {}", e.name, crate::newsletter::mail_wort(an)),
+            None => e.name.clone(),
+        };
+        self.protokoll(user, aktion, ("tag", id), &details).await;
         let t = self.store.tag(id).await.map_err(fehler)?;
+        let ohne = if t.bestaetigungsmail {
+            ""
+        } else {
+            " Einträge gelten sofort, ohne Bestätigungs-Mail."
+        };
         Ok((
             format!(
-                "Tag „{}“ gespeichert. Kennung: {}. Mit ihr trägt die Website Personen ein.",
+                "Tag „{}“ gespeichert. Kennung: {}. Mit ihr trägt die Website Personen ein.{ohne}",
                 t.name, t.kennung
             ),
-            json!({"name": t.name, "kennung": t.kennung}),
+            json!({"name": t.name, "kennung": t.kennung, "bestaetigungsmail": t.bestaetigungsmail}),
         ))
     }
 
@@ -274,12 +294,13 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             }, "required": ["email", "tag", "aktiv"]},
             "annotations": aendernd(false)}),
         json!({"name": "tag_speichern", "title": "Tag anlegen oder ändern",
-            "description": "Legt einen Tag an (ohne tag) oder ändert Name und Bestätigungs-Mail eines vorhandenen. \
+            "description": "Legt einen Tag an (ohne tag) oder ändert Name, Bestätigungs-Mail und ihren Text. \
                             Die Antwort nennt die Kennung, mit der die Website Personen einträgt; sie bleibt beim Umbenennen gleich.",
             "inputSchema": {"type": "object", "properties": {
                 "tag": tag, "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
                 "mail_betreff": {"type": "string", "description": "Betreff der Bestätigungs-Mail; leer = neutraler Vorschlag. {{tag}} und {{kunde}} werden ersetzt"},
-                "mail_text": {"type": "string", "description": "Text der Bestätigungs-Mail; die Links zum Bestätigen und Austragen kommen automatisch dazu"}
+                "mail_text": {"type": "string", "description": "Text der Bestätigungs-Mail; die Links zum Bestätigen und Austragen kommen automatisch dazu"},
+                "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Die Person bestätigt per Klick in einer Mail. false: Einträge über die Website gelten sofort, ohne Mail und ohne Austragen-Link. Nur auf ausdrücklichen Wunsch abschalten"}
             }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "tag_loeschen", "title": "Tag löschen",

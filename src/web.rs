@@ -710,7 +710,17 @@ async fn signup(
 }
 
 fn thanks() -> Response {
-    api(StatusCode::OK, json!({"ergebnis": "danke"}))
+    danke(false)
+}
+
+/// Antwort auf Anmeldung und Vormerkung. `sofort`: Das Formular gilt ohne Bestätigungs-Mail. Das hängt nur an
+/// seiner Einstellung, nie an der Adresse: die Antwort verrät nicht, wer schon gespeichert ist.
+fn danke(sofort: bool) -> Response {
+    let mut v = json!({"ergebnis": "danke"});
+    if sofort {
+        v["sofort"] = json!(true);
+    }
+    api(StatusCode::OK, v)
 }
 
 /// Prüft Adresse und Einwilligung; liefert Normalform der Adresse und Quelle.
@@ -743,8 +753,13 @@ async fn store_signup(
     ip: String,
     now: DateTime<Utc>,
 ) -> Response {
+    let st = a.o.store.fuer(kunde.id);
+    let sofort = match crate::newsletter::bestaetigungsmail(&st).await {
+        Ok(mail) => !mail,
+        Err(e) => return failure("Einstellung der Bestätigungs-Mail lesen", e),
+    };
     if !a.allow_mail(now) {
-        return thanks();
+        return danke(sofort);
     }
     let input = SignupInput {
         email,
@@ -758,7 +773,12 @@ async fn store_signup(
         ip,
         now,
     };
-    let token = match a.o.store.fuer(kunde.id).signup(&input).await {
+    let token = if sofort {
+        st.signup_sofort(&input).await
+    } else {
+        st.signup(&input).await
+    };
+    let token = match token {
         Ok(t) => t,
         Err(e) => return failure("Anmeldung speichern", e),
     };
@@ -774,7 +794,7 @@ async fn store_signup(
         );
         a.outbox.send("Bestätigungs-Mail", ms, mail);
     }
-    thanks()
+    danke(sofort)
 }
 
 #[derive(Deserialize, Default)]
@@ -974,7 +994,7 @@ async fn website_interesse(
         Err(e) => return failure("Tag lesen", e),
     };
     if !a.allow_mail(now) {
-        return thanks();
+        return danke(!tag.bestaetigungsmail);
     }
     let v = crate::tags::Vormerkung {
         email: email.clone(),
@@ -995,7 +1015,7 @@ async fn website_interesse(
         let mail = mailer::vormerk_mail(&ms.absender_name, &email, &tag, links);
         a.outbox.send("Vormerk-Mail", ms, mail);
     }
-    thanks()
+    danke(!tag.bestaetigungsmail)
 }
 
 async fn vormerkung_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {

@@ -441,15 +441,16 @@ impl Server {
             _ => Err(format!("{f} muss ein Text sein")),
         };
         let (name, kennung) = (feld("name")?, feld("kennung")?);
-        if name.is_none() && kennung.is_none() {
-            return Err("Gib name, kennung oder beides an.".into());
+        let mail = wahrheit(a, "bestaetigungsmail")?;
+        if name.is_none() && kennung.is_none() && mail.is_none() {
+            return Err("Gib name, kennung oder bestaetigungsmail an.".into());
         }
         let mut umfang = z.umfang("assistent.versenden");
         for (gefragt, recht) in [
-            (name, "newsletter.bearbeiten"),
-            (kennung, "newsletter.verwalten"),
+            (name.is_some(), "newsletter.bearbeiten"),
+            (kennung.is_some() || mail.is_some(), "newsletter.verwalten"),
         ] {
-            if gefragt.is_some() {
+            if gefragt {
                 if !z.hat(recht) {
                     return Err("Dafür fehlt dir das Recht.".into());
                 }
@@ -462,13 +463,24 @@ impl Server {
             id,
             name,
             kennung,
+            mail,
             user,
             "mcp",
             chrono::Utc::now(),
         )
         .await
         .map_err(|e| e.to_string())?;
-        Ok(("Gespeichert.".into(), json!({"id": id})))
+        let mut daten = json!({"id": id});
+        let mut meldung = "Gespeichert.".to_string();
+        if let Some(an) = mail {
+            daten["bestaetigungsmail"] = json!(an);
+            meldung.push_str(if an {
+                " Anmeldungen brauchen wieder den Klick in der Bestätigungs-Mail."
+            } else {
+                " Anmeldungen über das Formular gelten ab sofort ohne Bestätigungs-Mail."
+            });
+        }
+        Ok((meldung, daten))
     }
 
     async fn entwurf(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
@@ -867,6 +879,14 @@ fn fehler(id: Value, code: i64, text: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": text}})
 }
 
+fn wahrheit(a: &Value, feld: &str) -> Result<Option<bool>, String> {
+    match &a[feld] {
+        Value::Null => Ok(None),
+        Value::Bool(b) => Ok(Some(*b)),
+        _ => Err(format!("{feld} muss true oder false sein")),
+    }
+}
+
 fn text<'a>(a: &'a Value, feld: &str) -> Result<&'a str, String> {
     a[feld].as_str().ok_or_else(|| format!("{feld} fehlt"))
 }
@@ -985,12 +1005,14 @@ fn werkzeuge() -> Value {
         },
         {
             "name": "newsletter_aendern",
-            "title": "Name oder Kennung eines Newsletters ändern",
-            "description": "Ändert den Namen oder die Kennung (Kurzname in Adressen und im Chat) eines Newsletters. \
-                            Nur auf ausdrücklichen Wunsch der Person.",
+            "title": "Newsletter ändern: Name, Kennung, Bestätigungs-Mail",
+            "description": "Ändert den Namen oder die Kennung (Kurzname in Adressen und im Chat) eines Newsletters \
+                            oder ob sein Anmeldeformular eine Bestätigungs-Mail verschickt. Nur auf ausdrücklichen Wunsch \
+                            der Person.",
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "description": "Neuer Name (höchstens 200 Zeichen)"},
-                "kennung": {"type": "string", "description": "Neue Kennung: Kleinbuchstaben, Ziffern, Bindestriche (höchstens 40)"}
+                "kennung": {"type": "string", "description": "Neue Kennung: Kleinbuchstaben, Ziffern, Bindestriche (höchstens 40)"},
+                "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Neue Anmeldungen bestätigen per Klick in einer Mail. false: sie gelten sofort, ohne Mail; Abgemeldete bekommen weiterhin die Bestätigungs-Mail"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }

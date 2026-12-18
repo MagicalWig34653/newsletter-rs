@@ -356,6 +356,74 @@ impl Store {
         Ok(Some((confirm, stored)))
     }
 
+    /// Anmeldung über ein Formular ohne Bestätigungs-Mail: sofort angemeldet, der Nachweis steht ohne
+    /// Bestätigungszeit und mit `ohne_bestaetigung`. Wer abgemeldet oder unzustellbar ist, kommt nur per Klick
+    /// zurück ([`Store::signup`]), sonst höbe jeder, der die Adresse kennt, eine Abmeldung auf.
+    pub async fn signup_sofort(
+        &self,
+        input: &SignupInput,
+    ) -> Result<Option<(String, String)>, StoreError> {
+        let unsub = crate::links::new_token();
+        let now = millis(input.now);
+        let mut tx = self.pool.begin().await?;
+        // nl-frei: Öffentlicher Weg: Anmeldung ohne Bestätigungs-Mail, keine Sicht der Verwaltung
+        let found: Option<(u64, String)> = sqlx::query_as(
+            "SELECT id, status FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
+        )
+        .bind(self.mandant)
+        .bind(norm_key(&input.email))
+        .fetch_optional(&mut *tx)
+        .await?;
+        let id = match found {
+            None => {
+                // nl-frei: Öffentlicher Weg: Anmeldung ohne Bestätigungs-Mail, keine Sicht der Verwaltung
+                sqlx::query(
+                    "INSERT INTO contacts (mandant_id, email, status, ohne_bestaetigung, source, consent_text_version, \
+                     signup_at, signup_ip, unsubscribe_token) VALUES (?, ?, 'subscribed', 1, ?, ?, ?, ?, ?)",
+                )
+                .bind(self.mandant)
+                .bind(&input.email)
+                .bind(&input.source)
+                .bind(&input.consent_version)
+                .bind(now)
+                .bind(&input.ip)
+                .bind(&unsub)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query_scalar("SELECT LAST_INSERT_ID()")
+                    .fetch_one(&mut *tx)
+                    .await?
+            }
+            Some((_, status)) if status == STATUS_SUBSCRIBED => return Ok(None),
+            Some((id, status)) if status == STATUS_PENDING || status == STATUS_OHNE => {
+                // nl-frei: Öffentlicher Weg: Anmeldung ohne Bestätigungs-Mail, keine Sicht der Verwaltung
+                sqlx::query(
+                    "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = 1, source = ?, \
+                     consent_text_version = ?, signup_at = ?, signup_ip = ?, confirmed_at = NULL, confirm_ip = NULL, \
+                     confirm_token = NULL, confirm_expires_at = NULL, request_source = NULL, \
+                     request_consent_version = NULL, request_at = NULL, request_ip = NULL, \
+                     unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
+                )
+                .bind(&input.source)
+                .bind(&input.consent_version)
+                .bind(now)
+                .bind(&input.ip)
+                .bind(&unsub)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+                id
+            }
+            Some(_) => {
+                tx.rollback().await?;
+                return self.signup(input).await;
+            }
+        };
+        crate::newsletter::abo_abgleichen(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(None)
+    }
+
     /// Was `adresse_aendern` mit dieser Adresse täte, ohne etwas zu ändern (für die Rückfrage vor der Mail).
     pub async fn adresse_fall(&self, id: u64, email: &str) -> Result<AdressFall, StoreError> {
         // nl-frei: Aufrufer hat `kontakt_gate` bestanden (Rückfrage vor der Mail)
@@ -523,7 +591,7 @@ impl Store {
             // Erst jetzt (Postfach nachgewiesen) wird die offene Anmeldung zum Nachweis.
             // nl-frei: Öffentlicher Weg: Anmeldung, Bestätigung, Abmeldung und Spiegel von Stufe B, keine Sicht der Verwaltung
             sqlx::query(
-                "UPDATE contacts SET status = 'subscribed', source = COALESCE(request_source, source), \
+                "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = 0, source = COALESCE(request_source, source), \
                  consent_text_version = COALESCE(request_consent_version, consent_text_version), \
                  signup_at = COALESCE(request_at, signup_at), signup_ip = COALESCE(request_ip, signup_ip), \
                  confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \

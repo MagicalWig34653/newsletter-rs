@@ -63,10 +63,10 @@ async function bilder(p, name) {
 }
 
 /** Signierte Vormerkung, wie sie die PHP-Bibliothek der Website schickt. */
-async function vormerken(tag, email) {
+async function vormerken(tag, email, leser_ip = '198.51.100.7') {
   const body = JSON.stringify({
-    email, einwilligung: true, tag, einwilligung_version: 'PLATZHALTER_VERSION',
-    einwilligung_text: 'PLATZHALTER_EINWILLIGUNG', quelle: 'website', leser_ip: '198.51.100.7', turnstile: 'gut',
+    email, einwilligung: true, tag, einwilligung_version: 'Stand Dezember 2026',
+    einwilligung_text: 'Ich möchte per E-Mail an diese Termine erinnert werden.', quelle: 'website', leser_ip, turnstile: 'gut',
   });
   const zeit = Math.floor(Date.now() / 1000);
   const signatur = 'v1=' + createHmac('sha256', WEBSITE_KEY).update(`v1\n${zeit}\n`).update(body).digest('hex');
@@ -195,8 +195,8 @@ const tags = p.getByRole('region', { name: 'Tags' });
 const vormerkungen = p.getByRole('region', { name: 'Vormerkungen' });
 await tags.getByText('Kartenverkauf', { exact: true }).waitFor();
 await vormerkungen.getByText(/bestätigt am/).waitFor();
-await vormerkungen.getByText(/PLATZHALTER_VERSION/).waitFor();
-await vormerkungen.getByText(/PLATZHALTER_EINWILLIGUNG/).waitFor();
+await vormerkungen.getByText(/Stand Dezember 2026/).waitFor();
+await vormerkungen.getByText(/Ich möchte per E-Mail an diese Termine erinnert werden./).waitFor();
 assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 0);
 assert.equal(await p.getByRole('button', { name: 'Empfänger abmelden' }).count(), 0);
 await tags.getByLabel('Tag hinzufügen').selectOption({ label: 'Sommerfest' });
@@ -301,6 +301,95 @@ await nav(p, 'Tags');
 await zeile('Kartenverkauf').getByRole('link', { name: '3 Personen' }).waitFor();
 await zeile('Sommerfest').getByRole('link', { name: '1 Person' }).waitFor();
 await bilder(p, 'tags-liste');
+
+// ---------------------------------------------------------------- Bestätigungs-Mail abschalten (Karte 07198739)
+
+/** Nur der Ausschnitt (Abschnitt oder Dialog), in vier Fassungen, groß genug zum Lesen. */
+async function ausschnitt(seite, ziel, name) {
+  for (const [geraet, vp] of [['rechner', { width: 1280, height: 1100 }], ['handy', { width: 390, height: 1100 }]]) {
+    await seite.setViewportSize(vp);
+    assert.ok(await seite.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} läuft auf ${geraet} quer`);
+    if (!BILDER) continue;
+    for (const modus of ['hell', 'dunkel']) {
+      await seite.emulateMedia({ colorScheme: modus === 'dunkel' ? 'dark' : 'light' });
+      await seite.waitForTimeout(400);
+      await ziel.screenshot({ path: `${BILDER}/${name}-${geraet}-${modus}.png` });
+    }
+  }
+  await seite.emulateMedia({ colorScheme: 'light' });
+  await seite.setViewportSize(RECHNER);
+}
+
+// Je Tag: Vorgabe an, mit der Tastatur aus, bleibt nach dem Neuladen.
+const schalter = (ort) => ort.getByRole('switch', { name: 'Bestätigungs-Mail' });
+await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
+assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'true');
+await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').waitFor();
+await ausschnitt(p, dialog(p), 'mail-tag-an');
+await schalter(dialog(p)).focus();
+await p.keyboard.press('Space');
+assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'false');
+await dialog(p).getByText(/Es geht keine Mail raus, also auch kein Link zum Austragen/).waitFor();
+assert.equal(await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').count(), 0);
+assert.match(await schalter(dialog(p)).getAttribute('aria-describedby'), /tag-mail-hinweis/);
+await ausschnitt(p, dialog(p), 'mail-tag-aus');
+await dialog(p).getByRole('button', { name: 'Speichern' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
+await p.reload();
+await zeile('Adventsmarkt').getByText('ohne Bestätigungs-Mail').waitFor();
+assert.equal(await zeile('Kartenverkauf').getByText('ohne Bestätigungs-Mail').count(), 0);
+await ausschnitt(p, p.locator('main'), 'mail-tag-liste');
+await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
+assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'false');
+await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
+
+// Ohne Mail: sofort eingetragen, in der Ansicht der Person als solches benannt.
+const sofort = `tags-sofort-${lauf}@example.test`;
+await vormerken('adventsmarkt', sofort, '198.51.100.8');
+await zeile('Adventsmarkt').getByRole('link', { name: '0 Personen' }).waitFor();
+await p.reload();
+await zeile('Adventsmarkt').getByRole('link', { name: '1 Person' }).click();
+await p.getByRole('link', { name: sofort }).first().click();
+await h1(p, sofort);
+await vormerkungen.getByText('ohne Bestätigungs-Mail eingetragen', { exact: false }).waitFor();
+await ausschnitt(p, vormerkungen, 'mail-nachweis-tag');
+
+// Anmeldeformular: Einstellungen, Vorgabe an, mit der Tastatur aus.
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+const form = p.getByRole('region', { name: 'Anmeldeseite ändern' });
+assert.equal(await schalter(form).getAttribute('aria-checked'), 'true');
+await ausschnitt(p, form, 'mail-newsletter-an');
+await schalter(form).focus();
+await p.keyboard.press('Space');
+await form.getByText(/Wer sich anmeldet, ist sofort angemeldet/).waitFor();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+await p.getByText('Gespeichert.').waitFor();
+await p.reload();
+await h1(p, 'Einstellungen');
+assert.equal(await schalter(form).getAttribute('aria-checked'), 'false');
+await ausschnitt(p, form, 'mail-newsletter-aus');
+
+// Die Anmeldeseite sagt, dass nichts zu bestätigen ist, und es kommt keine Mail.
+const gast = await neueSeite();
+await gast.goto(`${BASE}/anmelden`);
+const direkt = `tags-direkt-${lauf}@example.test`;
+await gast.getByLabel(/E-Mail-Adresse/).fill(direkt);
+await gast.getByRole('checkbox').click();
+await gast.locator('form button[type=submit]').click();
+await h1(gast, 'Vielen Dank!');
+await gast.getByText('Ihre Anmeldung ist eingegangen.', { exact: false }).waitFor();
+await bilder(gast, 'mail-seite-sofort');
+await gast.context().close();
+await nav(p, 'Empfänger');
+await p.getByRole('link', { name: direkt }).first().click();
+await h1(p, direkt);
+await p.getByText('Nein, ohne Bestätigungs-Mail angemeldet').waitFor();
+await ausschnitt(p, p.locator('main'), 'mail-nachweis-newsletter');
+const post = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${direkt}"`)}`)).json();
+assert.equal(post.messages_count, 0, 'trotz „aus“ ging eine Mail raus');
+await nav(p, 'Tags');
+await h1(p, 'Tags');
 
 // ---------------------------------------------------------------- Löschen mit Rückfrage
 await zeile('Sommerfest').getByRole('button', { name: /bearbeiten/i }).click();

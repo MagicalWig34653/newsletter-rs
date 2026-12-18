@@ -10,9 +10,10 @@
   import Feld from '../Feld.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import MailSchalter from '../MailSchalter.svelte';
   import Meldung from '../Meldung.svelte';
 
-  type Tag = { id: number; kennung: string; name: string; mail_betreff: string | null; mail_text: string | null; anzahl: number };
+  type Tag = { id: number; kennung: string; name: string; mail_betreff: string | null; mail_text: string | null; bestaetigungsmail: boolean; anzahl: number };
 
   // Der neutrale Vorschlag des Programms, wenn die Felder leer bleiben.
   const BETREFF = 'Bitte bestätigen: {{tag}}';
@@ -39,6 +40,7 @@
   let name = $state('');
   let betreff = $state('');
   let text = $state('');
+  let mailAn = $state(true);
   let nameFehler = $state<string | null>(null);
   let dialogFehler = $state<string | null>(null);
   let laeuft = $state(false);
@@ -50,6 +52,7 @@
     name = t?.name ?? '';
     betreff = t?.mail_betreff ?? '';
     text = t?.mail_text ?? '';
+    mailAn = t?.bestaetigungsmail ?? true;
     nameFehler = dialogFehler = null;
     kopiert = false;
     offen = true;
@@ -71,7 +74,7 @@
   function speichern(e: SubmitEvent) {
     e.preventDefault();
     if (schritt === 'neu') void senden('tags', { name: name.trim() });
-    else void senden(`tags/${gewaehlt!.id}`, { name: name.trim(), mail_betreff: betreff.trim() || null, mail_text: text.trim() || null });
+    else void senden(`tags/${gewaehlt!.id}`, { name: name.trim(), mail_betreff: betreff.trim() || null, mail_text: text.trim() || null, bestaetigungsmail: mailAn });
   }
 
   async function kopieren() {
@@ -122,7 +125,7 @@
         <tbody>
           {#each tags as t (t.id)}
             <tr class="border-t hover:bg-muted/40">
-              <td class="px-4 py-2.5 font-medium [overflow-wrap:anywhere]">{t.name}</td>
+              <td class="px-4 py-2.5 font-medium [overflow-wrap:anywhere]">{t.name}{#if !t.bestaetigungsmail}<span class="block text-xs font-normal text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}</td>
               <td class="px-4 py-2.5"><a class="underline underline-offset-2" href={href(`/empfaenger?tag=${t.id}`)}>{personen(t.anzahl)}</a></td>
               {#if darf}
                 <td class="px-4 py-2 text-right">
@@ -139,6 +142,7 @@
         <li class="flex items-center justify-between gap-3 rounded-xl border p-3">
           <div class="min-w-0">
             <span class="block font-medium [overflow-wrap:anywhere]">{t.name}</span>
+            {#if !t.bestaetigungsmail}<span class="block text-xs text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}
             <a class="inline-block py-1.5 text-sm underline underline-offset-2" href={href(`/empfaenger?tag=${t.id}`)}>{personen(t.anzahl)}</a>
           </div>
           {#if darf}
@@ -179,12 +183,20 @@
               <Button type="button" variant="outline" class="h-10" onclick={kopieren}>{kopiert ? 'Kopiert' : 'Kopieren'}</Button>
             </div>
           </Feld>
+          <MailSchalter
+            id="tag-mail"
+            bind:an={mailAn}
+            wenn_an="Wer sich über die Website vormerkt, bekommt eine E-Mail; der Tag gilt erst nach dem Klick darin."
+            wenn_aus="Wer sich über die Website vormerkt, hat den Tag sofort. Es geht keine Mail raus, also auch kein Link zum Austragen. Zeitpunkt, IP-Adresse und Einwilligung werden weiter gespeichert; dass die Adresse der Person gehört, ist aber nicht nachgewiesen. Wer sich früher ausgetragen hat, bekommt weiterhin die Bestätigungs-Mail."
+          />
+          {#if mailAn}
           <Feld id="tag-betreff" titel="Betreff der Bestätigungs-Mail">
             <Input id="tag-betreff" class="h-10" maxlength={200} autocomplete="off" placeholder={BETREFF} bind:value={betreff} />
           </Feld>
           <Feld id="tag-text" titel="Text der Bestätigungs-Mail" hinweis={'Leer lassen für diesen Vorschlag. {{tag}} wird durch den Namen ersetzt. Die Links „Bestätigen“ und „Austragen“ kommen automatisch dazu.'}>
             <Textarea id="tag-text" class="min-h-24" maxlength={2000} placeholder={TEXT} bind:value={text} aria-describedby="tag-text-hinweis" />
           </Feld>
+          {/if}
         {/if}
         {#if dialogFehler}<Meldung>{dialogFehler}</Meldung>{/if}
         <Dialog.Footer class={schritt === 'bearbeiten' ? 'sm:justify-between' : ''}>

@@ -305,7 +305,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
     assert_eq!(
         l[0],
         json!({"id": id, "kennung": "kartenverkauf-fuer-oeffnung", "name": "Kartenverkauf für Öffnung",
-               "mail_betreff": null, "mail_text": null, "anzahl": 0})
+               "mail_betreff": null, "mail_text": null, "anzahl": 0, "bestaetigungsmail": true})
     );
     let r = e
         .post(
@@ -1025,7 +1025,7 @@ async fn mcp_werkzeuge_mit_rechten() {
     let (_, d, _) = e.mcp(None, "tags", json!({})).await;
     assert_eq!(
         d["tags"][0],
-        json!({"name": "Karten", "kennung": "kartenverkauf", "anzahl": 1})
+        json!({"name": "Karten", "kennung": "kartenverkauf", "anzahl": 1, "bestaetigungsmail": true})
     );
     let (_, d, _) = e
         .mcp(None, "interessenten", json!({"tag": "kartenverkauf"}))
@@ -1114,4 +1114,283 @@ async fn seiten_der_mail_links_gibt_es_je_kunde() {
     }
     let r = e.get(None, "/k/gibt-es-nicht/vormerkung/abmelden").await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+// ---------------------------------------------------------------- Bestätigungs-Mail abschaltbar (Karte 07198739)
+
+async fn mail_aus_newsletter(e: &Env, w: &Wer) {
+    e.post(
+        Some(w),
+        "/verwaltung/api/einstellungen",
+        json!({"bestaetigungsmail": false}),
+    )
+    .await
+    .ok();
+}
+
+fn anmeldeform(email: &str) -> Value {
+    json!({"email": email, "einwilligung": true, "website": "", "quelle": "shop-seite",
+           "leser_ip": "198.51.100.7", "turnstile": "gut"})
+}
+
+#[tokio::test]
+async fn bestaetigungsmail_ist_vorgabe_an_und_bleibt_gespeichert() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let lesen = || async {
+        e.get(Some(&w), "/verwaltung/api/einstellungen").await.ok()["bestaetigungsmail"].clone()
+    };
+    assert_eq!(lesen().await, json!(true));
+    mail_aus_newsletter(&e, &w).await;
+    assert_eq!(lesen().await, json!(false));
+    // Ein Speichern ohne das Feld lässt den Schalter stehen.
+    e.post(
+        Some(&w),
+        "/verwaltung/api/einstellungen",
+        json!({"knopf": "Los"}),
+    )
+    .await
+    .ok();
+    assert_eq!(lesen().await, json!(false));
+
+    let id = e.tag(&w, "Kurs").await;
+    let an = || async {
+        e.get(Some(&w), "/verwaltung/api/tags").await.ok()[0]["bestaetigungsmail"].clone()
+    };
+    assert_eq!(an().await, json!(true));
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/tags/{id}"),
+        json!({"name": "Kurs", "bestaetigungsmail": false}),
+    )
+    .await
+    .ok();
+    assert_eq!(an().await, json!(false));
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/tags/{id}"),
+        json!({"name": "Kurse"}),
+    )
+    .await
+    .ok();
+    assert_eq!(an().await, json!(false));
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE details LIKE '%Bestätigungs-Mail aus%'")
+            .await,
+        2
+    );
+}
+
+#[tokio::test]
+async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    // Vorgabe: Mail geht raus, die Antwort sagt es.
+    assert_eq!(
+        e.signiert("/api/website/anmelden", anmeldeform("vor@example.test"))
+            .await
+            .ok(),
+        json!({"ergebnis": "danke"})
+    );
+    assert_eq!(e.sent().await.len(), 1);
+
+    mail_aus_newsletter(&e, &w).await;
+    // Neu, noch unbestätigt und nur vorgemerkt: alle sofort angemeldet, keine Mail.
+    for adresse in ["neu@example.test", "vor@example.test"] {
+        e.weiter(Duration::minutes(16));
+        assert_eq!(
+            e.signiert("/api/website/anmelden", anmeldeform(adresse))
+                .await
+                .ok(),
+            json!({"ergebnis": "danke", "sofort": true})
+        );
+        let c = e.st.contact_by_email(adresse).await.unwrap();
+        assert_eq!(c.status, "subscribed", "{adresse}");
+        assert_eq!(c.signup_ip.as_deref(), Some("198.51.100.7"));
+        assert_eq!(c.signup_at, Some(e.t().naive_utc()));
+        assert_eq!(c.source, "shop-seite");
+        assert_eq!(c.consent_text_version.as_deref(), Some("2026-12"));
+        assert_eq!(c.confirmed_at, None, "nicht als bestätigt ausgeben");
+        assert!(c.unsubscribe_token.is_some(), "Abmelden muss gehen");
+    }
+    assert_eq!(e.sent().await.len(), 1);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM contacts WHERE ohne_bestaetigung = 1")
+            .await,
+        2
+    );
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM abos WHERE status = 'subscribed' AND ohne_bestaetigung = 1")
+            .await,
+        2
+    );
+
+    // Die eigene Anmeldeseite ohne Website-Server verhält sich gleich.
+    let r = e
+        .post(
+            None,
+            "/api/anmelden",
+            json!({"email": "seite@example.test", "einwilligung": true, "website": ""}),
+        )
+        .await;
+    assert_eq!(r.ok(), json!({"ergebnis": "danke", "sofort": true}));
+    assert_eq!(
+        e.st.contact_by_email("seite@example.test")
+            .await
+            .unwrap()
+            .status,
+        "subscribed"
+    );
+    assert_eq!(e.sent().await.len(), 1);
+
+    // Wer sich abgemeldet hat, kommt nur per Klick zurück: sonst hebt jeder die Abmeldung eines anderen auf.
+    let c = e.st.contact_by_email("neu@example.test").await.unwrap();
+    e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.t())
+        .await
+        .unwrap();
+    e.weiter(Duration::minutes(16));
+    // Die Antwort verrät nicht, was bei dieser Adresse gespeichert ist.
+    assert_eq!(
+        e.signiert("/api/website/anmelden", anmeldeform("neu@example.test"))
+            .await
+            .ok(),
+        json!({"ergebnis": "danke", "sofort": true})
+    );
+    assert_eq!(
+        e.st.contact_by_email("neu@example.test")
+            .await
+            .unwrap()
+            .status,
+        "unsubscribed"
+    );
+    assert_eq!(e.sent().await.len(), 2);
+}
+
+#[tokio::test]
+async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let id = e.tag(&w, "Kurs").await;
+    e.tag(&w, "Fest").await;
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/tags/{id}"),
+        json!({"name": "Kurs", "bestaetigungsmail": false}),
+    )
+    .await
+    .ok();
+    for _ in 0..2 {
+        assert_eq!(
+            e.vormerken("a@example.test", "kurs").await.ok(),
+            json!({"ergebnis": "danke", "sofort": true})
+        );
+        e.weiter(Duration::minutes(16));
+    }
+    assert_eq!(e.sent().await.len(), 0);
+    let c = e.st.contact_by_email("a@example.test").await.unwrap();
+    assert_eq!(c.status, "ohne", "kein Newsletter");
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE ohne_bestaetigung = 1 AND confirmed_at IS NULL AND offen IS NULL AND contact_id IS NOT NULL AND tag_name = 'Kurs' AND einwilligung_version = 'v-7' AND einwilligung_text = 'PLATZHALTER_EINWILLIGUNG' AND signup_ip = '198.51.100.7' AND signup_at IS NOT NULL AND quelle = 'shop-seite'")
+            .await,
+        1
+    );
+    let v = e.st.vormerkungen(c.id, &c.email).await.unwrap();
+    assert_eq!(v[0]["ohne_bestaetigung"], json!(true));
+
+    // Der andere Tag behält die Mail.
+    assert_eq!(
+        e.vormerken("a@example.test", "fest").await.ok(),
+        json!({"ergebnis": "danke"})
+    );
+    assert_eq!(e.sent().await.len(), 1);
+
+    // Eine offene Anfrage von vorher wird beim Abschalten sofort wirksam; ihr Link bleibt harmlos.
+    let t = token(&e.sent().await[0].body, "bestaetigen");
+    let fest = e.st.tag_finden("fest").await.unwrap().id;
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/tags/{fest}"),
+        json!({"name": "Fest", "bestaetigungsmail": false}),
+    )
+    .await
+    .ok();
+    e.vormerken("a@example.test", "fest").await.ok();
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 2);
+    e.post(None, "/api/interesse/bestaetigen", json!({"token": t}))
+        .await
+        .ok();
+
+    // Ausgetragen: zurück nur per Klick.
+    let t = token_aus_austragen(&e, "kurs").await;
+    e.st.austragen(&t, e.t()).await.unwrap();
+    e.weiter(Duration::minutes(16));
+    e.vormerken("a@example.test", "kurs").await.ok();
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
+    assert_eq!(e.sent().await.len(), 2);
+}
+
+/// Ohne Mail gibt es keinen Link; für den Widerruf im Test das gespeicherte Token.
+async fn token_aus_austragen(e: &Env, kennung: &str) -> String {
+    let tag = e.st.tag_finden(kennung).await.unwrap().id;
+    sqlx::query_scalar("SELECT token FROM tag_anmeldungen WHERE tag_id = ? ORDER BY id LIMIT 1")
+        .bind(tag)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn bestaetigungsmail_im_mcp_einstellbar() {
+    let e = env().await;
+    let (err, d, text) = e
+        .mcp(
+            None,
+            "tag_speichern",
+            json!({"name": "Kurs", "bestaetigungsmail": false}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["bestaetigungsmail"], json!(false));
+    assert!(text.contains("ohne Bestätigungs-Mail"), "{text}");
+    let (_, d, _) = e.mcp(None, "tags", json!({})).await;
+    assert_eq!(d["tags"][0]["bestaetigungsmail"], json!(false));
+
+    let (err, d, text) = e
+        .mcp(
+            None,
+            "newsletter_aendern",
+            json!({"bestaetigungsmail": false}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["bestaetigungsmail"], json!(false));
+    assert_eq!(
+        e.zahl("SELECT CAST(bestaetigungsmail AS SIGNED) FROM newsletters WHERE standard = 1")
+            .await,
+        0
+    );
+    let (err, _, text) = e
+        .mcp(
+            None,
+            "newsletter_aendern",
+            json!({"bestaetigungsmail": "nein"}),
+        )
+        .await;
+    assert!(err, "{text}");
+    // Ohne das Recht, Newsletter zu verwalten, bleibt der Schalter.
+    let w = e
+        .mit_rechten(
+            "Schreiber",
+            &["assistent.versenden", "newsletter.bearbeiten"],
+        )
+        .await;
+    let (err, _, text) = e
+        .mcp(
+            Some(w.id),
+            "newsletter_aendern",
+            json!({"bestaetigungsmail": true}),
+        )
+        .await;
+    assert!(err, "{text}");
 }

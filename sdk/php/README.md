@@ -50,7 +50,9 @@ try {
         quelle: 'website',
         honeypot: (string)($_POST['website'] ?? ''),   // verstecktes Feld; Programme füllen es aus
     );
-    if ($e->ok) {
+    if ($e->ok && $e->sofort) {
+        // „Vielen Dank, Ihre Anmeldung ist eingegangen.“ Es ist keine Bestätigung nötig (siehe unten).
+    } elseif ($e->ok) {
         // „Fast geschafft: Bitte bestätigen Sie die Anmeldung über den Link in der E-Mail.“
     } else {
         // $e->meldung dem Leser zeigen; $e->feld nennt das Feld (email, einwilligung, turnstile)
@@ -85,7 +87,8 @@ $e = $client->vormerken(
 );
 ```
 
-Ergebnisse und Ausnahmen sind dieselben wie beim Anmelden. Erst der Klick in der Bestätigungs-Mail setzt den Tag.
+Ergebnisse und Ausnahmen sind dieselben wie beim Anmelden. Erst der Klick in der Bestätigungs-Mail setzt den Tag,
+außer die Bestätigungs-Mail ist für diesen Tag abgeschaltet (`$e->sofort`, siehe unten).
 
 Auch bei `ok = true` geht nicht immer eine Mail raus:
 
@@ -98,8 +101,17 @@ Auch bei `ok = true` geht nicht immer eine Mail raus:
 Die Antwort ist jedes Mal dieselbe, damit niemand erfährt, ob eine Adresse bekannt ist. Beim Ausprobieren also eine
 neue Adresse nehmen oder 15 Minuten warten.
 
- Ein unbekannter Tag, und ein Newsletter-System ohne diesen Weg, geben eine
-`AbgelehntException` (404).
+Ein unbekannter Tag, und ein Newsletter-System ohne diesen Weg, geben eine `AbgelehntException` (404).
+
+## Ohne Bestätigungs-Mail
+
+Die Bestätigungs-Mail lässt sich in der Verwaltung je Formular abschalten (Newsletter-Anmeldung und jeder Tag;
+Vorgabe an). Dann gilt der Eintrag sofort, es geht keine Mail raus, und `$e->sofort` ist `true`. Zeigen Sie in diesem
+Fall keinen Hinweis auf das Postfach als Bedingung.
+
+`sofort` beschreibt nur die Einstellung des Formulars, nie die Adresse. Wer sich früher abgemeldet oder ausgetragen
+hat, bekommt trotzdem die Bestätigungs-Mail und ist erst nach dem Klick wieder dabei. Ein Satz wie „Haben Sie sich
+früher abgemeldet, finden Sie eine E-Mail in Ihrem Postfach.“ deckt das ab.
 
 ## Ergebnisse und Fehler
 

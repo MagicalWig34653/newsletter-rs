@@ -51,11 +51,11 @@ macro_rules! kopie_kopf {
         // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
         "INSERT INTO abos (contact_id, newsletter_id, status, source, consent_text_version, signup_at, \
        signup_ip, confirmed_at, confirm_ip, unsubscribed_at, confirm_token, confirm_expires_at, unsubscribe_token, \
-       request_at, request_ip, request_source, request_consent_version, created_at) \
+       request_at, request_ip, request_source, request_consent_version, created_at, ohne_bestaetigung) \
      SELECT c.id, n.id, IF(c.status = 'cleaned', 'unsubscribed', c.status), c.source, c.consent_text_version, \
        c.signup_at, c.signup_ip, c.confirmed_at, c.confirm_ip, c.unsubscribed_at, c.confirm_token, \
        c.confirm_expires_at, c.unsubscribe_token, c.request_at, c.request_ip, c.request_source, \
-       c.request_consent_version, c.created_at "
+       c.request_consent_version, c.created_at, c.ohne_bestaetigung "
     };
 }
 const KOPIE: &str = concat!(
@@ -70,7 +70,7 @@ const AKTUALISIERT: &str = " ON DUPLICATE KEY UPDATE status = VALUES(status), so
        unsubscribed_at = VALUES(unsubscribed_at), confirm_token = VALUES(confirm_token), \
        confirm_expires_at = VALUES(confirm_expires_at), unsubscribe_token = VALUES(unsubscribe_token), \
        request_at = VALUES(request_at), request_ip = VALUES(request_ip), request_source = VALUES(request_source), \
-       request_consent_version = VALUES(request_consent_version)";
+       request_consent_version = VALUES(request_consent_version), ohne_bestaetigung = VALUES(ohne_bestaetigung)";
 
 /// Zieht das Abo einer Person nach (Spiegel, solange ein Kunde genau einen Newsletter hat).
 pub async fn abo_abgleichen(conn: &mut MySqlConnection, contact: u64) -> Result<(), sqlx::Error> {
@@ -228,14 +228,25 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
     Ok(p)
 }
 
-/// Ändert Name und Kennung eines Newsletters dieses Kunden; `None` lässt den Wert, wie er ist. Die Rechte prüft
+/// Wortlaut fürs Protokoll.
+pub fn mail_wort(an: bool) -> &'static str {
+    if an {
+        "Bestätigungs-Mail an"
+    } else {
+        "Bestätigungs-Mail aus"
+    }
+}
+
+/// Ändert Name, Kennung und Bestätigungs-Mail eines Newsletters dieses Kunden; `None` lässt den Wert, wie er ist. Die Rechte prüft
 /// der Aufrufer (`newsletter.bearbeiten` für den Namen, `newsletter.verwalten` für die Kennung). Beide Werte bleiben
 /// beim Kunden eindeutig, auch gegeneinander: Der Assistent findet einen Newsletter über Name oder Kennung.
+#[allow(clippy::too_many_arguments)]
 pub async fn aendern(
     st: &Store,
     id: u64,
     name: Option<&str>,
     kennung: Option<&str>,
+    bestaetigungsmail: Option<bool>,
     von: Option<u64>,
     kanal: &str,
     now: DateTime<Utc>,
@@ -287,9 +298,13 @@ pub async fn aendern(
     }
     let neuer_name = name.unwrap_or(alter_name);
     let neue_kennung = kennung.unwrap_or(alte_kennung);
-    sqlx::query("UPDATE newsletters SET name = ?, kennung = ? WHERE id = ?")
+    sqlx::query(
+        "UPDATE newsletters SET name = ?, kennung = ?, bestaetigungsmail = COALESCE(?, bestaetigungsmail) \
+         WHERE id = ?",
+    )
         .bind(neuer_name)
         .bind(neue_kennung)
+        .bind(bestaetigungsmail)
         .bind(id)
         .execute(&mut *tx)
         .await?;
@@ -300,7 +315,10 @@ pub async fn aendern(
         kanal,
         "newsletter.aendern",
         ("newsletter", Some(id)),
-        &format!("Name: {neuer_name}; Kennung: {neue_kennung}"),
+        &format!(
+            "Name: {neuer_name}; Kennung: {neue_kennung}{}",
+            bestaetigungsmail.map_or(String::new(), |an| format!("; {}", mail_wort(an)))
+        ),
         now,
     )
     .await?;
@@ -320,6 +338,17 @@ pub async fn einwilligung_version(st: &Store) -> Result<String, StoreError> {
     .fetch_optional(st.pool())
     .await?;
     Ok(v.flatten().unwrap_or_else(|| STANDARD_EINWILLIGUNG.into()))
+}
+
+/// Ob das Anmeldeformular des Standard-Newsletters eine Bestätigungs-Mail verlangt (Vorgabe ja).
+pub async fn bestaetigungsmail(st: &Store) -> Result<bool, StoreError> {
+    let v: Option<bool> = sqlx::query_scalar(
+        "SELECT bestaetigungsmail FROM newsletters WHERE mandant_id = ? AND standard = 1",
+    )
+    .bind(st.mandant())
+    .fetch_optional(st.pool())
+    .await?;
+    Ok(v.unwrap_or(true))
 }
 
 /// Übernimmt Werte der Umgebung einmalig in „Newsletter 1“ und in die Angaben des ersten Kunden (seine Vorgabe
