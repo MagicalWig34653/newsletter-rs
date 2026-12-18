@@ -12,6 +12,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   ohne Angabe bleibt alles wie bisher. Anlegen lässt sich ein zweiter Newsletter noch nicht (Stufe D).
 - Der Abmeldeweg heißt überall „abmelden“ (Mail-Fuß, Betreff „Vom Newsletter abmelden“, Abmeldeseite), nicht mehr
   teils „abbestellen“.
+- Betrieb: Release-Kanal wählbar (`NEWSLETTER_RELEASE_KANAL`): `stable` holt das neueste GitHub-Release, `rolling`
+  den letzten Stand von main. Neue Installationen stehen auf `stable`, bestehende bleiben auf `rolling`.
+- Betrieb: Schlüsselwechsel ohne Handarbeit (`settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY`), gespeicherte
+  Mailserver-Passwörter bleiben lesbar. Unter Compose auch `--rotate MARIADB_PASSWORD`.
+- Betrieb: Erzeugte Schlüssel stehen einmal in `schluessel-sichern.txt` (0600) zum Wegsichern; den Schlüssel der
+  Website-Anbindung erzeugt `setup.sh` selbst, wenn nur das Turnstile-Geheimnis angegeben ist.
 - Interessentenliste: Die eigene Website kann Personen über die PHP-Bibliothek (`vormerken`) für ein Angebot
   vormerken. Erst der Klick in der Mail setzt den Tag, zum Newsletter meldet das niemanden an. Verwaltung und
   Assistent können Tags pflegen, danach filtern und exportieren. Neuer Status „kein newsletter“. Neue

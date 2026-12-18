@@ -289,6 +289,10 @@ fn env_vorlage_nennt_was_die_stacks_holen_bis_auf_begruendete_ausnahmen() {
         &vorlage(),
         &[
             (
+                "trägt nur settings.sh --rotate ein, update.sh leert es nach dem Ausrollen",
+                &["ENCRYPTION_KEY_OLD_SECRET"],
+            ),
+            (
                 "Übernahme beim ersten Start nach dem Update, danach gilt die Verwaltung",
                 &[
                     "NEWSLETTER_ACCENT_COLOR",

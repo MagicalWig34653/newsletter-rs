@@ -116,6 +116,7 @@ if [ "$YES" = 0 ]; then
 fi
 write_atomic "$ZIEL"
 ok "$ZIEL angelegt (Modus 0600)"
+schluessel_ablegen "$(dirname "$ZIEL")" NEWSLETTER_ENCRYPTION_KEY "$(env_wert NEWSLETTER_ENCRYPTION_KEY "$ZIEL")"
 proxy_ziel() { # der Port steht in der erzeugten .env (auch wenn er aus der Umgebung kam), sonst gilt der Standard
   local port; port="$(env_wert NEWSLETTER_PORT "$ZIEL")"
   hinweis "TLS-Proxy des Servers: auf http://127.0.0.1:${port:-${WERT[NEWSLETTER_PORT]:-8080}} leiten (deploy/proxy/nginx.conf.example)."

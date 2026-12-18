@@ -67,6 +67,7 @@ lies_wie_update() { # Datei Variable -> Wert, wie update.sh die .env liest; Fehl
   printf '%s' "$out"
 }
 wert_ist() { [ "$(lies_wie_update "$1" "$2")" = "$3" ]; }
+env_von() { sed -n "s/^$1=//p" "$2" | tail -n 1 | tr -d "'\""; } # KEY DATEI
 
 # genau der Dateisatz des Branches deploy (deploy/branch/export.sh): fehlt dort eine Datei, fehlt sie auch hier
 projekt() { "$B" "$QUELLE/deploy/branch/export.sh" "$1"; }
@@ -97,7 +98,7 @@ pruefe "keine Variable steht in beiden Tabellen oder doppelt" \
   awk -F'\t' '!/^#/ && NF && n[$1]++ { print $1; bad = 1 } END { exit bad }' "$P"/deploy/swarm/config-{registry,extra}.tsv
 pruefe "Tabelle kennt nur Variablen der Vorlage und der Stacks (außer Geheimnisse und Zustand von update.sh)" \
   bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1"/deploy/swarm/config-{registry,extra}.tsv); do
-             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = DATABASE_URL_SECRET ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
+             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = DATABASE_URL_SECRET ] || [ "$k" = ENCRYPTION_KEY_OLD_SECRET ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
            done' _ "$P"
 
 echo "== settings.sh --set"
@@ -1678,6 +1679,116 @@ STUB_NODES="knoten-1 knoten-2" NEWSLETTER_UI=tui SETTINGS_ROWS=30 SETTINGS_COLS=
 pruefe "  --reconfigure: in der Übersicht abgewählter Node verschwindet aus .env" bash -c '[ "$1" = 0 ] && ! grep -q "^NEWSLETTER_BEVORZUGTER_NODE=knoten-2" "$2"' _ "$rc" "$A/.env"
 unset STUB_SECRETS
 
+# ---------------------------------------------------------------- Karte 661F1EA8: Schlüsselwechsel, erzeugte Schlüssel
+echo "== Schlüsselwechsel ohne Handarbeit (settings.sh --rotate)"
+SR="$WORK/rotation"; projekt "$SR"; cp "$WORK/env-install" "$SR/.env"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
+rot() { STUB_SECRETS="${STUB_SECRETS:-newsletter_encryption_key}" timeout 60 "$B" "$SR/deploy/swarm/settings.sh" --env "$SR/.env" "$@"; }
+rot --rotate NEWSLETTER_ENCRYPTION_KEY > "$WORK/rot.out" 2>&1; rc=$?
+neu_name="$(env_von ENCRYPTION_KEY_SECRET "$SR/.env")"
+pruefe "--rotate: Exit 0" gleich "$rc" 0
+pruefe "  neues Secret mit eigenem Namen" bash -c '[[ $1 == newsletter_encryption_key_[0-9]* ]]' _ "$neu_name"
+pruefe "  32 Byte Base64" zweiunddreissig "$STUB_DIR/secret.$neu_name"
+pruefe "  der bisherige Schlüssel bleibt für die Neuverschlüsselung eingetragen" wert_ist "$SR/.env" ENCRYPTION_KEY_OLD_SECRET newsletter_encryption_key
+pruefe "  Wert nie in Ausgabe oder .env" bash -c 'k="$(cat "$1")"; ! grep -qF -- "$k" "$2" "$3"' _ "$STUB_DIR/secret.$neu_name" "$WORK/rot.out" "$SR/.env"
+pruefe "  Meldung: Passwörter bleiben lesbar" bash -c 'grep -q "bleiben lesbar" "$1" && ! grep -q "unlesbar" "$1"' _ "$WORK/rot.out"
+sleep 1
+rot --rotate NEWSLETTER_ENCRYPTION_KEY > /dev/null 2>&1
+pruefe "  zweiter Wechsel vor dem Ausrollen: alter Stand bleibt der alte" wert_ist "$SR/.env" ENCRYPTION_KEY_OLD_SECRET newsletter_encryption_key
+pruefe "--rotate DB_PASSWORD im Swarm: abgelehnt mit Erklärung" bash -c '! STUB_SECRETS= "$1" "$2" --env "$3" --rotate DB_PASSWORD > "$4" 2>&1 && grep -q -- "--secret DB_PASSWORD" "$4"' _ "$B" "$SR/deploy/swarm/settings.sh" "$SR/.env" "$WORK/rot-db.out"
+echo 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa' >> "$SR/.env"
+STUB_SECRETS="$neu_name newsletter_encryption_key" "$B" "$SR/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/rot-re.out" 2>&1
+pruefe "update.sh bindet den alten Schlüssel mit ein" enthaelt "$WORK/rot-re.out" "stack.schluessel-alt.yaml"
+pruefe "stack.schluessel-alt.yaml nimmt den Namen aus .env" grep -qF 'name: "${ENCRYPTION_KEY_OLD_SECRET:?' "$QUELLE/deploy/swarm/stack.schluessel-alt.yaml"
+# docker stack deploy löst ${A:-${B}} falsch auf (Swarm-Smoke 18.12.: „secret not found: …_old}“)
+pruefe "kein Stack verschachtelt eine Ersetzung" bash -c '! grep -E "[$][{][^}]*[$][{]" "$1"/deploy/swarm/stack*.yaml' _ "$QUELLE"
+
+echo "== setup.sh erzeugt Schlüssel selbst und legt sie zum Wegsichern ab"
+I661="$WORK/erzeugt"; projekt "$I661"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
+X=(); for a in "${EINGABE[@]}"; do [ "$a" = --website-key-file ] || [ "$a" = "$WORK/website-key" ] || X+=("$a"); done
+"$B" "$I661/deploy/swarm/setup.sh" "${X[@]}" --no-deploy > "$WORK/erzeugt.out" 2>&1 </dev/null; rc=$?
+pruefe "nur Turnstile-Geheimnis angegeben: Exit 0" gleich "$rc" 0
+pruefe "  Website-Schlüssel selbst erzeugt (mindestens 32 Zeichen)" bash -c '[ "$(tr -d "\n" < "$1" | wc -c)" -ge 32 ]' _ "$STUB_DIR/secret.newsletter_website_key"
+ABLAGE="$I661/schluessel-sichern.txt"
+pruefe "  Ablagedatei mit Modus 0600" gleich "$(modus "$ABLAGE" 2>/dev/null)" 600
+pruefe "  darin der Schlüssel der Mailserver-Passwörter" grep -qF -- "NEWSLETTER_ENCRYPTION_KEY=$(cat "$STUB_DIR/secret.newsletter_encryption_key")" "$ABLAGE"
+pruefe "  darin der Website-Schlüssel" grep -qF -- "NEWSLETTER_WEBSITE_KEY=$(cat "$STUB_DIR/secret.newsletter_website_key")" "$ABLAGE"
+pruefe "  Werte nie in Ausgabe oder .env" bash -c '! grep -qF -- "$(cat "$1")" "$3" "$4" && ! grep -qF -- "$(cat "$2")" "$3" "$4"' _ "$STUB_DIR/secret.newsletter_encryption_key" "$STUB_DIR/secret.newsletter_website_key" "$WORK/erzeugt.out" "$I661/.env"
+pruefe "  Ausgabe nennt die Datei und das Löschen" bash -c 'grep -q "schluessel-sichern.txt" "$1" && grep -q "löschen" "$1"' _ "$WORK/erzeugt.out"
+pruefe "  Branch deploy ignoriert die Datei" grep -qx 'schluessel-sichern.txt' "$I661/.gitignore"
+
+echo "== Compose: Schlüssel und Datenbank-Passwort rotieren"
+CR="$WORK/rot-compose"; projekt "$CR"; : > "$STUB_LOG"
+PATH="$BIN2:$PATH" "$B" "$CR/deploy/compose/setup.sh" --yes --domain newsletter.example.test --no-deploy > "$WORK/cr-setup.out" 2>&1 </dev/null
+ALT_KEY="$(env_von NEWSLETTER_ENCRYPTION_KEY "$CR/.env")"; ALT_PW="$(env_von MARIADB_PASSWORD "$CR/.env")"
+pruefe "Compose setup.sh: Schlüssel auch in der Ablagedatei" grep -qF -- "NEWSLETTER_ENCRYPTION_KEY=$ALT_KEY" "$CR/schluessel-sichern.txt"
+PATH="$BIN2:$PATH" "$B" "$CR/deploy/compose/settings.sh" --env "$CR/.env" --rotate NEWSLETTER_ENCRYPTION_KEY > "$WORK/cr.out" 2>&1; rc=$?
+pruefe "--rotate NEWSLETTER_ENCRYPTION_KEY: Exit 0" gleich "$rc" 0
+pruefe "  neuer Schlüssel" bash -c '[ -n "$1" ] && [ "$1" != "$2" ]' _ "$(env_von NEWSLETTER_ENCRYPTION_KEY "$CR/.env")" "$ALT_KEY"
+pruefe "  alter Schlüssel als ..._OLD" gleich "$(env_von NEWSLETTER_ENCRYPTION_KEY_OLD "$CR/.env")" "$ALT_KEY"
+pruefe "  .env bleibt 0600" gleich "$(modus "$CR/.env")" 600
+: > "$STUB_LOG"; rm -f "$STUB_DIR/stdin"
+PATH="$BIN2:$PATH" "$B" "$CR/deploy/compose/settings.sh" --env "$CR/.env" --rotate MARIADB_PASSWORD > "$WORK/cr2.out" 2>&1; rc=$?
+NEU_PW="$(env_von MARIADB_PASSWORD "$CR/.env")"
+pruefe "--rotate MARIADB_PASSWORD: Exit 0" gleich "$rc" 0
+pruefe "  neues Passwort in .env" bash -c '[ -n "$1" ] && [ "$1" != "$2" ]' _ "$NEU_PW" "$ALT_PW"
+pruefe "  Datenbank bekommt es per stdin (ALTER USER)" bash -c 'grep -q "exec -T db" "$1" && ! grep -qF -- "$2" "$1"' _ "$STUB_LOG" "$NEU_PW"
+pruefe "  Werte nie in der Ausgabe" bash -c '! grep -qF -- "$1" "$2" "$3"' _ "$NEU_PW" "$WORK/cr.out" "$WORK/cr2.out"
+# ---------------------------------------------------------------- Release-Kanal stable/rolling (Karte 76AD2CF7)
+echo "== Release-Kanal"
+KB="$WORK/bin-kanal"; mkdir -p "$KB"
+cat > "$KB/curl" <<'XX'
+#!/usr/bin/env bash
+u="${@: -1}"
+[ -z "${STUB_CURL_FEHLER:-}" ] || exit 22
+case "$u" in
+  */releases/latest) printf '{\n  "url": "x",\n  "tag_name": "v%s",\n  "name": "Release"\n}\n' "${STUB_RELEASE:-1.2.0}" ;;
+  */compare/*) printf '{\n "status": "%s",\n "files": [{"status": "modified"}]\n}\n' "${STUB_COMPARE:-ahead}"; echo "$u" >> "$STUB_LOG" ;;
+esac
+XX
+cat > "$KB/docker" <<'XX'
+#!/usr/bin/env bash
+case "$1 ${2:-}" in "image inspect") echo cafe1234567 ;; esac
+XX
+chmod +x "$KB"/*
+ziel() { # KANAL LAUFEND -> bestimmter Tag (Meldungen nach $WORK/kanal.out)
+  PATH="$KB:$PATH" NEWSLETTER_RELEASE_KANAL="$1" "$B" -c 'set -euo pipefail; source "$1"; CUR="$2" TAG="" DRY=0 IMAGE=ghcr.io/x/y; ziel_tag >&2; printf %s "$TAG"' _ "$QUELLE/deploy/swarm/lib.sh" "$2" 2>"$WORK/kanal.out"
+}
+pruefe "stable, Erstinstallation: neuestes Release" gleich "$(ziel stable "")" 1.2.0
+pruefe "rolling: Build hinter latest" gleich "$(ziel rolling "")" sha-cafe123
+pruefe "ohne Angabe (Bestand): rolling" gleich "$(ziel "" sha-aaaaaaa)" sha-cafe123
+pruefe "stable, älteres Release läuft: neues" gleich "$(ziel stable 1.1.9)" 1.2.0
+pruefe "stable, 1.10.0 läuft, 1.9.0 ist neuestes Release: bleibt" gleich "$(STUB_RELEASE=1.9.0 ziel stable 1.10.0)" 1.10.0
+pruefe "  Meldung: nächstes Release abwarten" enthaelt "$WORK/kanal.out" "nächste Release abwarten"
+pruefe "rolling -> stable, Release enthält den laufenden Stand: Release" gleich "$(STUB_COMPARE=ahead ziel stable sha-aaaaaaa)" 1.2.0
+pruefe "rolling -> stable, Release ist älter: bleibt (kein stiller Rückschritt)" gleich "$(STUB_COMPARE=behind ziel stable sha-aaaaaaa)" sha-aaaaaaa
+pruefe "  Vergleich laufender Stand ... Release" grep -q 'compare/aaaaaaa...v1.2.0' "$STUB_LOG"
+pruefe "stable ohne GitHub: Abbruch mit Hinweis auf --tag" bash -c '! STUB_CURL_FEHLER=1 PATH="$1:$PATH" NEWSLETTER_RELEASE_KANAL=stable "$2" -c "set -euo pipefail; source \"\$1\"; CUR= TAG= DRY=0; ziel_tag" _ "$3" > "$4" 2>&1 && grep -q -- "--tag" "$4"' _ "$KB" "$B" "$QUELLE/deploy/swarm/lib.sh" "$WORK/kanal.out"
+pruefe "Vorlage: neue Installationen sind stable" grep -qx 'NEWSLETTER_RELEASE_KANAL=stable' "$QUELLE/.env.example"
+neu
+pruefe "settings.sh: Kanal wählbar" st --env "$E" --set NEWSLETTER_RELEASE_KANAL=rolling
+pruefe "  gespeichert" wert_ist "$E" NEWSLETTER_RELEASE_KANAL rolling
+pruefe "  anderer Wert abgelehnt" nicht st --env "$E" --set NEWSLETTER_RELEASE_KANAL=beta
+
+# Skripte passen zum Release: der Checkout wechselt auf das Tag deploy-<Version> und für rolling zurück.
+GO="$WORK/git-origin"; GK="$WORK/git-checkout"
+g() { git -c user.name=t -c user.email=t@example.test "$@"; }
+( g init -q -b deploy "$GO" && cd "$GO" && echo alt > stand && g add stand && g commit -qm r && g tag deploy-1.2.0 && echo neu > stand && g commit -qam main ) >/dev/null 2>&1
+g clone -q "$GO" "$GK" 2>/dev/null
+kanal_wechsel() { # KANAL TAG -> Rückgabe von skripte_zum_kanal
+  NEWSLETTER_RELEASE_KANAL="$1" "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; skripte_zum_kanal "$3"' _ "$QUELLE/deploy/swarm/lib.sh" "$GK" "$2" >"$WORK/wechsel.out" 2>&1
+}
+kanal_wechsel stable 1.2.0; rc=$?
+pruefe "stable: Checkout auf deploy-1.2.0, Neustart verlangt" bash -c '[ "$1" = 10 ] && [ "$(cat "$2/stand")" = alt ]' _ "$rc" "$GK"
+kanal_wechsel stable 1.2.0; rc=$?
+pruefe "  schon dort: nichts zu tun" gleich "$rc" 0
+kanal_wechsel stable 0.9.0; rc=$?
+pruefe "  Release ohne Skriptstand: Skripte bleiben, mit Hinweis" bash -c '[ "$1" = 0 ] && grep -q "deploy-0.9.0" "$2"' _ "$rc" "$WORK/wechsel.out"
+kanal_wechsel rolling sha-cafe123; rc=$?
+pruefe "zurück auf rolling: Branch deploy auf neuestem Stand" bash -c '[ "$1" = 10 ] && [ "$(cat "$2/stand")" = neu ]' _ "$rc" "$GK"
+
+pruefe "image.yml: ein Release-Tag verschiebt latest nicht" grep -q 'latest=false' "$QUELLE/.github/workflows/image.yml"
+pruefe "deploy-branch.yml: Release bekommt seinen Skriptstand deploy-<Version>" \
+  bash -c 'grep -q "tags: \[.v\*\.\*\.\*.\]" "$1" && grep -q "deploy-\${GITHUB_REF_NAME#v}" "$1"' _ "$QUELLE/.github/workflows/deploy-branch.yml"
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"
 [ "$fehler" = 0 ]

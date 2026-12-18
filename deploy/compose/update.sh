@@ -25,6 +25,7 @@ source "$BASE/../swarm/lib.sh"
 source "$BASE/../swarm/secrets.sh"
 TAG="" DRY=0 ROLLBACK=0 REDEPLOY=0 SKIP_BACKUP=0 YES=0 ENV_FILE="" NO_PULL="${NEWSLETTER_NO_PULL:-0}"
 CHANGELOG_PFAD=/usr/share/newsletter/CHANGELOG.md
+AUFRUF=("$@")
 while [ $# -gt 0 ]; do
   case "$1" in
     --tag) TAG="${2:?Wert fehlt für --tag}"; shift 2 ;;
@@ -58,7 +59,14 @@ schluessel_sicherstellen() {
   ! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$ENV_FILE" || return 0
   step "NEWSLETTER_ENCRYPTION_KEY fehlt in $ENV_FILE (Update vom alten Stand): wird einmal erzeugt"
   if [ "$DRY" = 1 ]; then trocken "Schlüssel erzeugen und eintragen"; return 0; fi
-  set_env NEWSLETTER_ENCRYPTION_KEY "$(neuer_schluessel)"
+  local wert; wert="$(neuer_schluessel)"
+  set_env NEWSLETTER_ENCRYPTION_KEY "$wert"
+  schluessel_ablegen "$(dirname "$ENV_FILE")" NEWSLETTER_ENCRYPTION_KEY "$wert"
+}
+wechsel_fertig() { # die App ist bereit, hat also beim Start mit dem neuen Schlüssel neu verschlüsselt
+  [ "$DRY" != 1 ] && grep -q '^NEWSLETTER_ENCRYPTION_KEY_OLD=.' "$ENV_FILE" || return 0
+  set_env NEWSLETTER_ENCRYPTION_KEY_OLD ""
+  echo "    Schlüsselwechsel fertig."
 }
 nicht_ausgerollt() { # nach gescheitertem pull oder up: an .env hat sich nichts am Stand geändert
   fail "Abgebrochen (Meldung von Docker oben). In $ENV_FILE steht weiter ${CUR:-kein Stand}: Ursache beheben, dann erneut ausführen."
@@ -72,6 +80,7 @@ if [ "$REDEPLOY" = 1 ]; then
   schluessel_sicherstellen
   run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d
   compose_bereit
+  wechsel_fertig
   step "fertig: $CUR mit den Werten aus $ENV_FILE"
   exit 0
 fi
@@ -96,7 +105,13 @@ if [ "$ROLLBACK" = 1 ]; then
   exit 0
 fi
 
+AUS_KANAL="${TAG:-kanal}"
 ziel_tag
+if [ "$AUS_KANAL" = kanal ] && [ -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ] && { [ "$TAG" != "$CUR" ] || [ "$(kanal)" = rolling ]; }; then
+  rc=0; skripte_zum_kanal "$TAG" || rc=$?
+  [ "$rc" != 10 ] || NEWSLETTER_SKRIPTE_GEWECHSELT=1 exec "$BASH" "$BASE/update.sh" ${AUFRUF[@]+"${AUFRUF[@]}"}
+  [ "$rc" = 0 ] || exit "$rc"
+fi
 [ "$TAG" != "$CUR" ] || { echo "läuft bereits auf $TAG, nichts zu tun"; exit 0; }
 if [ -z "$CUR" ]; then
   step "Installation: $IMAGE:$TAG"
@@ -132,4 +147,5 @@ run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d || nicht_ausg
 [ "$MIGRATIONEN_AN" = 0 ] || set_env NEWSLETTER_MIGRATE_ON_START an
 stand_merken "$TAG" "$VORGAENGER"
 compose_bereit
+wechsel_fertig
 step "fertig: $TAG ($RUECKWEG)"

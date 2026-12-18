@@ -33,7 +33,8 @@
 #                              openssl rand -base64 32. Nur angeben, um einen vorhandenen Schlüssel zu übernehmen.
 #   --website-key-file DATEI   Schlüssel der Website-Anbindung (PHP-Bibliothek, mind. 32 Zeichen; openssl rand -hex 32)
 #   --turnstile-secret-file DATEI  geheimer Turnstile-Schlüssel der Website (nur zusammen mit --website-key-file;
-#                              ohne beide ist die Website-Anbindung aus)
+#                              ohne beide ist die Website-Anbindung aus). Ohne --website-key-file erzeugt setup.sh den
+#                              Website-Schlüssel selbst und legt ihn in schluessel-sichern.txt (0600) ab
 #   --backup-command BEFEHL    Sicherung vor jedem Update (NEWSLETTER_BACKUP_COMMAND)
 #   --stack NAME               Stackname (Standard newsletter)
 #   --tag TAG                  Stand für update.sh (sha-<kurz> oder 1.2.3; Standard: der Build hinter latest)
@@ -349,12 +350,17 @@ while :; do
 done
 # Website-Anbindung (PHP-Bibliothek): Schlüssel und Turnstile-Geheimnis nur zusammen; ohne beide aus.
 [ -n "$TS_FILE" ] || [ -z "$WEB_KEY_FILE" ] || fail "--website-key-file braucht auch --turnstile-secret-file (Turnstile der Website)"
-[ -n "$WEB_KEY_FILE" ] || [ -z "$TS_FILE" ] || fail "--turnstile-secret-file braucht auch --website-key-file"
 WEB_KEY=$'\n' TS_SECRET=$'\n' # eine Zeile ohne Inhalt: Website-Anbindung aus (Docker nimmt keine leeren Secrets)
-if [ -z "$WEB_KEY_FILE" ] && [ -n "$ANTW_WEB$ANTW_TS" ]; then
-  { [ -n "$ANTW_WEB" ] && [ -n "$ANTW_TS" ]; } || fail "NEWSLETTER_WEBSITE_KEY und NEWSLETTER_TURNSTILE_SECRET nur zusammen"
-  WEB_KEY_FILE="$TMPD/website" TS_FILE="$TMPD/turnstile"
-  (umask 077; printf '%s' "$ANTW_WEB" > "$WEB_KEY_FILE"; printf '%s' "$ANTW_TS" > "$TS_FILE")
+if [ -z "$WEB_KEY_FILE" ] && [ -z "$TS_FILE" ] && [ -n "$ANTW_WEB$ANTW_TS" ]; then
+  [ -n "$ANTW_TS" ] || fail "NEWSLETTER_WEBSITE_KEY braucht auch NEWSLETTER_TURNSTILE_SECRET"
+  TS_FILE="$TMPD/turnstile"; (umask 077; printf '%s' "$ANTW_TS" > "$TS_FILE")
+  if [ -n "$ANTW_WEB" ]; then WEB_KEY_FILE="$TMPD/website"; (umask 077; printf '%s' "$ANTW_WEB" > "$WEB_KEY_FILE"); fi
+fi
+# Nur das Turnstile-Geheimnis kommt von außen (Cloudflare); der Schlüssel für die Website wird selbst erzeugt.
+WEB_NEU=""
+if [ -z "$WEB_KEY_FILE" ] && [ -n "$TS_FILE" ]; then
+  command -v openssl >/dev/null || fail "openssl fehlt (für den Website-Schlüssel)"
+  WEB_KEY_FILE="$TMPD/website" WEB_NEU=1; (umask 077; openssl rand -hex 32 > "$WEB_KEY_FILE")
 fi
 if [ -n "$WEB_KEY_FILE" ]; then
   [ -r "$WEB_KEY_FILE" ] || fail "Schlüsseldatei $WEB_KEY_FILE nicht lesbar"
@@ -365,7 +371,7 @@ if [ -n "$WEB_KEY_FILE" ]; then
 fi
 
 # Schlüssel für die Mailserver-Passwörter: neu erzeugt oder aus einer Datei übernommen (Base64, genau 32 Byte).
-ENC_KEY=""
+ENC_KEY="" ENC_NEU=""
 if [ -z "$ENC_FILE" ] && [ -n "$ANTW_ENC" ]; then
   ENC_FILE="$TMPD/schluessel"; (umask 077; printf '%s' "$ANTW_ENC" > "$ENC_FILE")
 fi
@@ -408,6 +414,7 @@ done
 if [ -n "${ANLEGEN[$ENC_SECRET]+x}" ] && [ -z "$ENC_KEY" ] && [ "$DRY" = 0 ]; then
   command -v openssl >/dev/null || fail "openssl fehlt (für den Schlüssel der Mailserver-Passwörter)"
   ENC_KEY="$(openssl rand -base64 32)"
+  ENC_NEU=1
 fi
 
 # ---------------------------------------------------------------- Übersicht
@@ -474,6 +481,9 @@ for s in "${ALLE_SECRETS[@]}"; do
   esac
   printf '%s' "$wert" | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
   echo "    Secret $s angelegt$(secret_zweck "$s")"
+  # Selbst erzeugte Werte braucht man außerhalb von Docker (Sicherung, Website): einmal in eine 0600-Datei.
+  if [ "$s" = "$ENC_SECRET" ] && [ -n "$ENC_NEU" ]; then schluessel_ablegen "$(dirname "$ZIEL")" NEWSLETTER_ENCRYPTION_KEY "$wert"
+  elif [ "$s" = "$WEB_SECRET" ] && [ -n "$WEB_NEU" ]; then schluessel_ablegen "$(dirname "$ZIEL")" NEWSLETTER_WEBSITE_KEY "$wert"; fi
 done
 wert="" DB_PW="" ENC_KEY="" WEB_KEY="" TS_SECRET=""
 if [ "$RECONFIGURE" = 1 ]; then
