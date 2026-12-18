@@ -46,15 +46,24 @@ pub async fn newsletter_1_anlegen(
 
 /// Spalten, die von `contacts` nach `abos` laufen. „bereinigt“ steht im Abo als abgemeldet.
 // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
-const KOPIE: &str = "INSERT INTO abos (contact_id, newsletter_id, status, source, consent_text_version, signup_at, \
+macro_rules! kopie_kopf {
+    () => {
+        // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+        "INSERT INTO abos (contact_id, newsletter_id, status, source, consent_text_version, signup_at, \
        signup_ip, confirmed_at, confirm_ip, unsubscribed_at, confirm_token, confirm_expires_at, unsubscribe_token, \
        request_at, request_ip, request_source, request_consent_version, created_at) \
      SELECT c.id, n.id, IF(c.status = 'cleaned', 'unsubscribed', c.status), c.source, c.consent_text_version, \
        c.signup_at, c.signup_ip, c.confirmed_at, c.confirm_ip, c.unsubscribed_at, c.confirm_token, \
        c.confirm_expires_at, c.unsubscribe_token, c.request_at, c.request_ip, c.request_source, \
-       c.request_consent_version, c.created_at \
-     FROM contacts c JOIN newsletters n ON n.mandant_id = c.mandant_id AND n.standard = 1 \
-     WHERE (SELECT COUNT(*) FROM newsletters x WHERE x.mandant_id = c.mandant_id) = 1";
+       c.request_consent_version, c.created_at "
+    };
+}
+const KOPIE: &str = concat!(
+    kopie_kopf!(),
+    // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+    "FROM contacts c JOIN newsletters n ON n.mandant_id = c.mandant_id AND n.standard = 1 \
+     WHERE (SELECT COUNT(*) FROM newsletters x WHERE x.mandant_id = c.mandant_id) = 1"
+);
 const AKTUALISIERT: &str = " ON DUPLICATE KEY UPDATE status = VALUES(status), source = VALUES(source), \
        consent_text_version = VALUES(consent_text_version), signup_at = VALUES(signup_at), \
        signup_ip = VALUES(signup_ip), confirmed_at = VALUES(confirmed_at), confirm_ip = VALUES(confirm_ip), \
@@ -67,6 +76,37 @@ const AKTUALISIERT: &str = " ON DUPLICATE KEY UPDATE status = VALUES(status), so
 pub async fn abo_abgleichen(conn: &mut MySqlConnection, contact: u64) -> Result<(), sqlx::Error> {
     let q = format!("{KOPIE} AND c.id = ?{AKTUALISIERT}");
     sqlx::query(sqlx::AssertSqlSafe(q))
+        .bind(contact)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Hat der Kunde mehr als einen Newsletter? Nur dann trennt „gewählter Newsletter“ Personen; bei einem gehört jede
+/// Person des Kunden dazu (der Spiegel von Stufe B).
+pub async fn hat_mehrere(conn: &mut MySqlConnection, mandant: u64) -> Result<bool, sqlx::Error> {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM newsletters WHERE mandant_id = ?")
+        .bind(mandant)
+        .fetch_one(conn)
+        .await?;
+    Ok(n > 1)
+}
+
+/// Legt das Abo einer neuen Person im gewählten Newsletter an (Stand der Person, noch ohne Abos). Bei einem
+/// Kunden mit genau einem Newsletter ist das dasselbe wie `abo_abgleichen`; mit mehreren legt nur dieser Weg
+/// das Abo an, und zwar nur im gewählten.
+pub async fn abo_anlegen(
+    conn: &mut MySqlConnection,
+    contact: u64,
+    newsletter: u64,
+) -> Result<(), sqlx::Error> {
+    // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
+    let q = format!(
+        "{}FROM contacts c JOIN newsletters n ON n.mandant_id = c.mandant_id AND n.id = ? WHERE c.id = ?{AKTUALISIERT}",
+        kopie_kopf!()
+    );
+    sqlx::query(sqlx::AssertSqlSafe(q))
+        .bind(newsletter)
         .bind(contact)
         .execute(conn)
         .await?;

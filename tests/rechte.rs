@@ -786,6 +786,97 @@ async fn import_fasst_fremde_newsletter_nicht_an() {
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
 }
 
+/// Abos einer Person (Newsletter-IDs), nach ID sortiert.
+async fn abos_von(st: &Store, email: &str) -> Vec<u64> {
+    sqlx::query_scalar(
+        "SELECT a.newsletter_id FROM abos a JOIN contacts c ON c.id = a.contact_id \
+         WHERE c.email = ? ORDER BY a.newsletter_id",
+    )
+    .bind(email)
+    .fetch_all(st.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn import_wirkt_nur_auf_den_gewaehlten_newsletter() {
+    let w = welt().await;
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    // Die Person mit Recht für alle Newsletter wählt Newsletter 1: b@ gehört nur zu Newsletter 2 und bleibt.
+    let alle = &w.personen[0].wer;
+    let r = w
+        .e
+        .post(
+            alle,
+            "/verwaltung/api/import",
+            json!({"ausfuehren": true, "newsletter": n1, "dateien": [{
+                "art": "abgemeldet", "name": "weg.csv",
+                "inhalt": "Email Address,UNSUB_TIME\nb@example.test,2026-12-01 10:00:00\na@example.test,2026-12-01 10:00:00\n"}]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["fremd"], 1, "{}", r.body);
+    let status = |m: &'static str| {
+        let st = w.e.st.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT status FROM contacts WHERE email = ?")
+                .bind(m)
+                .fetch_one(st.pool())
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(status("b@example.test").await, "subscribed");
+    assert_eq!(status("a@example.test").await, "unsubscribed");
+    // Eine neue Adresse bekommt ihr Abo nur im gewählten Newsletter.
+    let r =
+        w.e.post(
+            alle,
+            "/verwaltung/api/import",
+            json!({"ausfuehren": true, "newsletter": n2, "dateien": [{
+                "art": "angemeldet", "name": "neu.csv",
+                "inhalt": "Email Address,CONFIRM_TIME\nneu@example.test,2026-12-01 10:00:00\n"}]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(abos_von(&w.e.st, "neu@example.test").await, vec![n2]);
+}
+
+#[tokio::test]
+async fn empfaenger_hinzufuegen_wirkt_nur_auf_den_gewaehlten_newsletter() {
+    let w = welt().await;
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    let alle = &w.personen[0].wer;
+    // b@ gehört nur zu Newsletter 2: in Newsletter 1 bleibt die Person unberührt, die Antwort nennt keine ID.
+    let r =
+        w.e.post(
+            alle,
+            "/verwaltung/api/empfaenger",
+            json!({"email": "b@example.test", "newsletter": n1}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.json()["id"].is_null(), "{}", r.body);
+    assert_eq!(r.json()["bestaetigung_gesendet"], false, "{}", r.body);
+    let angefragt: Option<i64> =
+        sqlx::query_scalar("SELECT request_at FROM contacts WHERE email = 'b@example.test'")
+            .fetch_one(w.e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(angefragt, None);
+    assert_eq!(abos_von(&w.e.st, "b@example.test").await, vec![n2]);
+    // Eine neue Adresse bekommt ihr Abo nur im gewählten Newsletter.
+    let r =
+        w.e.post(
+            alle,
+            "/verwaltung/api/empfaenger",
+            json!({"email": "neu@example.test", "newsletter": n2}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(abos_von(&w.e.st, "neu@example.test").await, vec![n2]);
+}
+
 #[tokio::test]
 async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
     let w = welt().await;

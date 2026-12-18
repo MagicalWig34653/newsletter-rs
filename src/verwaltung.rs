@@ -2010,9 +2010,10 @@ async fn empfaenger_anlegen(
     let Some(email) = crate::web::normalize_email(b.email.trim()) else {
         return keine_adresse();
     };
-    if let Err(r) = ziel_pruefen(&a, &s, "kontakte.anlegen", b.newsletter).await {
-        return r;
-    }
+    let ziel = match ziel_pruefen(&a, &s, "kontakte.anlegen", b.newsletter).await {
+        Ok(n) => n,
+        Err(r) => return r,
+    };
     let now = (a.o.clock)();
     // Nie direkt aktiv (Entscheidung 9): normaler Ablauf mit Bestätigungs-Mail, Herkunft „mitarbeiter“.
     let input = crate::store::SignupInput {
@@ -2040,6 +2041,34 @@ async fn empfaenger_anlegen(
         Err(StoreError::NotFound) => None,
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
+    // Eine Person, die es nur bei einem anderen Newsletter gibt, bleibt unberührt; die Antwort nennt keine ID.
+    let mehrere = match st.pool().acquire().await {
+        Ok(mut c) => crate::newsletter::hat_mehrere(&mut c, s.mandant).await,
+        Err(e) => Err(e),
+    };
+    let mehrere = match mehrere {
+        Ok(m) => m,
+        Err(e) => return failure("Newsletter lesen", e),
+    };
+    if let Some((id, _)) = vorhanden.as_ref().filter(|_| mehrere) {
+        let filter = crate::rechte::Umfang::Auswahl([ziel].into()).kontakte("c");
+        // nl-frei: das ist der Filter selbst (`Umfang::kontakte`)
+        let q = format!("SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {filter}");
+        match sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(q))
+            .bind(id)
+            .fetch_one(st.pool())
+            .await
+        {
+            Ok(0) => {
+                return ok(
+                    json!({"id": null, "bestaetigung_gesendet": false, "grund": "vorhanden"}),
+                );
+            }
+            Ok(_) => {}
+            Err(e) => return failure("Empfänger lesen", e),
+        }
+    }
+    let neu = vorhanden.is_none();
     let mut grund = None;
     if let Some((id, status)) = &vorhanden {
         if status == crate::store::STATUS_SUBSCRIBED {
@@ -2090,6 +2119,17 @@ async fn empfaenger_anlegen(
         Ok(c) => c.id,
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
+    // Eine neue Person bekommt ihr Abo im gewählten Newsletter (bei nur einem Newsletter hat `signup` es schon).
+    if neu {
+        let angelegt = async {
+            let mut c = st.pool().acquire().await?;
+            crate::newsletter::abo_anlegen(&mut c, id, ziel).await
+        }
+        .await;
+        if let Err(e) = angelegt {
+            return failure("Abo anlegen", e);
+        }
+    }
     log(&a, &s, "kontakt.anlegen", ("contact", Some(id)), "").await;
     ok(
         json!({"id": id, "bestaetigung_gesendet": gesendet, "grund": if gesendet { None } else { grund }}),
@@ -2822,9 +2862,10 @@ struct ImportAuftrag {
 async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("import.ausfuehren"));
     let b: ImportAuftrag = koerper!(body);
-    if let Err(r) = ziel_pruefen(&a, &s, "import.ausfuehren", b.newsletter).await {
-        return r;
-    }
+    let ziel = match ziel_pruefen(&a, &s, "import.ausfuehren", b.newsletter).await {
+        Ok(n) => n,
+        Err(r) => return r,
+    };
     if b.dateien.is_empty() {
         return fehler(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -2884,6 +2925,7 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         ohne_bestaetigung_ueberspringen: b.ohne_bestaetigung_ueberspringen,
         ausfuehren: b.ausfuehren,
         umfang: s.zugriff.umfang("import.ausfuehren"),
+        ziel: Some(ziel),
     };
     let st = a.o.store.fuer(s.mandant);
     match import::importieren(&st, gelesen, &opt, (a.o.clock)()).await {

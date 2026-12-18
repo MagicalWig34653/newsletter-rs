@@ -768,6 +768,7 @@ impl Server {
             ohne_bestaetigung_ueberspringen: ohne,
             ausfuehren,
             umfang: umfang.clone(),
+            ziel: Some(ziel),
         };
         let b = import::importieren(&self.store, gelesen, &opt, chrono::Utc::now())
             .await
