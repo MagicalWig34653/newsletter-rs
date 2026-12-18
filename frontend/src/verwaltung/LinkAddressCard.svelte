@@ -75,9 +75,9 @@
       </fieldset>
       {#if mode === 'subdomain'}
         <Feld id="link-host" titel="Unteradresse" hinweis="Nur die Adresse, ohne https:// und ohne Pfad.">
-          <Input id="link-host" bind:value={host} placeholder="news.ihre-praxis.de" autocomplete="off" spellcheck={false} />
+          <Input id="link-host" bind:value={host} oninput={() => (message = null)} placeholder="news.ihre-praxis.de" autocomplete="off" spellcheck={false} />
         </Feld>
-        <ol class="m-0 grid gap-2 pl-5 text-sm">
+        <ol class="m-0 grid list-decimal gap-2 pl-5 text-sm">
           <li>Beim Anbieter Ihrer Domain einen DNS-Eintrag anlegen: <strong>{host.trim() || 'news.ihre-praxis.de'}</strong> als CNAME auf <strong>{value.system_host}</strong>.</li>
           <li>Der Betreiber des Servers trägt die Adresse im Reverse-Proxy ein (mit Zertifikat).</li>
           <li>Hier „Prüfen und speichern“ drücken. Erst nach bestandener Prüfung verwenden neue Mails die Adresse.</li>
