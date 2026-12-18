@@ -88,7 +88,11 @@ is_secret() { # Tabelle entscheidet; unbekannte Namen mit PASS/SECRET/TOKEN/KEY 
 }
 is_readonly() { is_known "$1" && [ "${T_TYPE[$1]}" = readonly ]; }
 nur_start() { is_known "$1" && [ "${T_APPLY[$1]}" = start ]; }
-start_hint() { printf '%s wirkt nur beim ersten Start; ändern in der Verwaltung (alten Eintrag entfernen: --unset %s).' "$1" "$1"; }
+start_hint() { # die Seite nennt die Tabelle („Verwaltung > Server“); Postausgang und Grenzen liegen beim Mailserver
+  local seite=Mailserver
+  [[ ${T_SUM[$1]-} =~ Verwaltung\ \>\ ([[:alpha:]]+) ]] && seite="${BASH_REMATCH[1]}"
+  printf '%s wirkt nur beim ersten Start; ändern in der Verwaltung unter „%s“ (alten Eintrag entfernen: --unset %s).' "$1" "$seite" "$1"
+}
 secret_hint() {
   if [ "${SETTINGS_MODE:-swarm}" = compose ]; then
     printf '%s ist ein Geheimnis: Es steht in der .env (Modus 0600) und wird hier nie angezeigt oder geändert. Von Hand ändern, danach update.sh --redeploy.' "$1"
@@ -676,10 +680,15 @@ main() {
     echo "Nicht gespeichert. Zusammengehörige Werte in einem Aufruf setzen (mehrere --set)." >&2
     return 3
   fi
+  local k ausrollen=""
+  for k in ${PEND_SET[@]+"${!PEND_SET[@]}"} ${PEND_UNSET[@]+"${!PEND_UNSET[@]}"}; do
+    nur_start "$k" || ist_fest "$k" || ausrollen=1
+  done
   write_env || return 1
   if [ -n "$BACKUP_PATH" ]; then
     echo "Sicherung:   $BACKUP_PATH"
-    echo "Gespeichert: $ENV_FILE (wirksam nach dem Ausrollen: deploy/swarm/update.sh --redeploy)"
+    if [ -n "$ausrollen" ]; then echo "Gespeichert: $ENV_FILE (wirksam nach dem Ausrollen: deploy/swarm/update.sh --redeploy)"
+    else echo "Gespeichert: $ENV_FILE (kein Ausrollen nötig: diese Zeilen wirken nicht mehr)"; fi
   else echo "Unverändert: $ENV_FILE"; fi
 }
 

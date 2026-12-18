@@ -49,7 +49,7 @@ async function internSchalter(p, an) {
     void d.accept();
   });
   await p.getByRole('button', { name: 'Speichern' }).click();
-  await p.getByText('Gespeichert. Die Änderung gilt sofort').waitFor();
+  await p.getByText('Gespeichert. Die Änderung gilt nach wenigen Sekunden').waitFor();
   assert.ok(frage.includes(an ? 'Mailserver im eigenen Netz erlauben' : 'Mailserver im eigenen Netz wieder sperren'), `Rückfrage fehlt: ${frage}`);
   await p.reload();
   await h1(p, 'Server');
@@ -1983,7 +1983,7 @@ assert.ok(dialog.includes('Foto-Quellen ändern'), `Rückfrage fehlt: ${dialog}`
 assert.ok(!(await p.getByText('Gespeichert.').isVisible()), 'ohne Bestätigung gespeichert');
 p.once('dialog', (d) => void d.accept());
 await p.getByRole('button', { name: 'Speichern' }).click();
-await p.getByText('Gespeichert. Die Änderung gilt sofort').waitFor();
+await p.getByText('Gespeichert. Die Änderung gilt nach wenigen Sekunden').waitFor();
 await p.reload();
 await h1(p, 'Server');
 assert.equal(await p.getByLabel('Erlaubte Quellen').inputValue(), 'https://chat.example.test');

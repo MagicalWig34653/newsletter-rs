@@ -47,7 +47,7 @@
       quellen.trim() !== d.foto_quellen ? 'Foto-Quellen ändern' : '',
       proxys.trim() !== d.proxys ? 'Proxy-Adressen ändern' : '',
     ].filter(Boolean);
-    if (!confirm(`Wirklich ${was.join(' und ')}? Die Änderung gilt sofort für die ganze Installation.`)) return;
+    if (!confirm(`Wirklich ${was.join(' und ')}? Die Änderung gilt für die ganze Installation, nach wenigen Sekunden überall.`)) return;
     laeuft = true;
     meldung = null;
     const r = await anfrage<Daten>('POST', 'installation', {
@@ -60,7 +60,7 @@
     laeuft = false;
     if (r.status === 200) {
       uebernehmen(r.daten);
-      meldung = { art: 'ok', text: 'Gespeichert. Die Änderung gilt sofort, ein Neustart ist nicht nötig.' };
+      meldung = { art: 'ok', text: 'Gespeichert. Die Änderung gilt nach wenigen Sekunden, ein Neustart ist nicht nötig.' };
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
 </script>

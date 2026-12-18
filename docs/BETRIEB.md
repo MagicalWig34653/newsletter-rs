@@ -9,14 +9,15 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
   (Standard 38090, Routing Mesh) veröffentlicht; der TLS-Proxy des Servers (TLS 1.3, X25519MLKEM768) leitet auf
   `http://127.0.0.1:38090` und setzt `X-Forwarded-For`. Das Netz `ingress` gilt als privates Netz automatisch als
   Proxy (ein öffentliches Netz: Verwaltung „Server“ › „Zusätzliche Proxys“). Den Port von außen sperren
-  (Kette `DOCKER-USER`, Docker umgeht `ufw`), sonst ließe sich die Leser-IP per direktem Aufruf vortäuschen.
-- MariaDB (extern, möglichst mit TLS), Datenbank und Benutzer angelegt.
+  (`sudo deploy/swarm/firewall.sh sperren`; Docker umgeht `ufw`), sonst ließe sich die Leser-IP per direktem Aufruf vortäuschen.
+- MariaDB (extern). Die Verbindung ist ohne TLS, also nur über ein vertrauenswürdiges Netz. Datenbank und Benutzer
+  legt `setup.sh` auf Wunsch an.
 - Postausgang mit SPF und DKIM für die Absenderdomain. Eingetragen wird er nach der Erstinstallation in der
   Verwaltung unter „Mailserver“ (Server, Port, Verschlüsselung, Zugang, Absender, Grenzen), nicht in `.env`.
 
 ## Erstinstallation und Einstellungen
 
-- Erstinstallation: `deploy/swarm/setup.sh` (fragt nur Infrastruktur ab: Adresse, Datenbank, Port;
+- Erstinstallation: `deploy/swarm/setup.sh` (fragt Adresse, Datenbank und erste Person mit Zugang;
   legt `.env` mit Modus 0600 und die Secrets an, erzeugt den Schlüssel der Mailserver-Passwörter, rollt mit
   `update.sh` aus). Erst `--dry-run`; vorhandene `.env` oder Secrets bleiben unangetastet. Danach in der Verwaltung
   den ersten Mailserver anlegen und „Test-Mail an mich“ schicken. Unter „Einstellungen“ die Empfänger des

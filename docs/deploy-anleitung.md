@@ -2,8 +2,8 @@
 
 Für die erste Einrichtung auf dem Server. Erst läuft alles gegen den Testmailserver Mailpit (es geht keine
 Mail raus), danach wird auf den echten Postausgang umgestellt. Hintergründe stehen in der
-[README](../README.md#betrieb), offene Entscheidungen im
-[Konzept, Abschnitt 6](konzept/technisches-konzept.md).
+[README](https://github.com/MagicalWig34653/newsletter-rs#betrieb), offene Entscheidungen im
+[Konzept, Abschnitt 6](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/konzept/technisches-konzept.md).
 
 Es gibt zwei Wege, beide lesen dieselbe Umgebungsdatei `.env` im Projektordner (Rechte `600`):
 
@@ -20,13 +20,34 @@ und das Netz in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ 
 (private Netze gelten automatisch; nur eintragen, wenn darin außer dem Proxy niemand Fremdes ist).
 Es darf immer nur **eine Instanz** von `app` laufen.
 
+## Von null zum ersten Versand
+
+Eine Seite in der Reihenfolge, in der es nacheinander geht (Swarm; Compose: `deploy/compose/…`).
+
+1. **DNS:** Der Name der öffentlichen Adresse zeigt auf den Server.
+2. **Dateien:** `git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter`
+3. **Einrichten:** `sudo deploy/swarm/setup.sh` fragt Adresse, Datenbank und erste Person mit Zugang. Gibt es Datenbank und
+   Benutzer noch nicht: in der Meldung zur Prüfung „Anlegen“ wählen (oder `--db-admin-user root --db-admin-password-file DATEI`).
+4. **Proxy:** `proxy-nginx.conf` aus dem Projektordner übernehmen bzw. die genannten Zoraxy-Felder eintragen, Zertifikat holen.
+5. **Port sperren:** die Rückfrage bejahen (oder `sudo deploy/swarm/firewall.sh sperren`).
+6. **Schlüssel wegsichern:** `schluessel-sichern.txt` in den Passwortspeicher übernehmen, dann die Datei löschen.
+7. **Prüfen:** `sudo deploy/swarm/healthcheck.sh --einrichtung` zeigt, was noch offen ist.
+8. **Anmelden:** Einrichtungslink öffnen (60 Minuten gültig; neu: `deploy/swarm/admin.sh anlegen …`), Passkey anlegen, unter
+   „Konto“ einen zweiten.
+9. **Mailserver:** in der Verwaltung anlegen, SPF, DKIM und DMARC beim Absender-Anbieter eintragen (die Seite prüft SPF und
+   DMARC), „Test-Mail an mich“ schicken; im Kopf der Mail `dkim=pass` ansehen.
+10. **Einstellungen:** Prüfadresse für Test-Mails und Empfänger des Versandberichts eintragen; Assistent unter „Server“ einschalten.
+11. **Probelauf** (Schritt 5 unten), dann Kontakte importieren und den ersten Newsletter als Test an die Prüfadresse senden.
+
+Die „Übersicht“ der Verwaltung zeigt unter „Noch offen“, was davon fehlt.
+
 ## Schnellweg: drei Befehle
 
 Compose (alles in einem) oder Swarm (externe MariaDB) – beide mit Terminal-Oberfläche, ohne Terminal mit Optionen:
 
 ```sh
 git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
-deploy/compose/setup.sh        # oder deploy/swarm/setup.sh: zwei bzw. drei Fragen, Passwörter werden erzeugt
+deploy/compose/setup.sh        # oder deploy/swarm/setup.sh: zwei bzw. drei Fragen
 deploy/compose/healthcheck.sh  # Zustand und Version
 ```
 
@@ -34,7 +55,7 @@ Im Dialog (whiptail) folgt vor dem Anlegen eine Übersicht: Jeder Eintrag lässt
 nichts an. Ohne whiptail bzw. dialog fragt das Skript Zeile für Zeile.
 
 Danach im Browser den Link für den Passkey öffnen und unter *Mailserver* den Postausgang mit Absender anlegen. Die
-Fragen und ihre Begründung: `docs/deploy-fragen.md`; Bilder jeder Maske: `docs/bilder/deploy/`. Weitere Skripte:
+Fragen und ihre Begründung: [deploy-fragen.md](https://github.com/MagicalWig34653/newsletter-rs/blob/main/docs/deploy-fragen.md). Weitere Skripte:
 `update.sh` (Was ist neu, eine Bestätigung), `settings.sh`, `admin.sh`, nur Compose: `backup.sh`, `restore.sh`;
 TLS-Proxy-Beispiel `deploy/proxy/nginx.conf.example`. Die ausführlichen Schritte stehen unten.
 
@@ -86,7 +107,7 @@ C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 | `NEWSLETTER_MCP_TEST_ADDRESSES` | | Nur Übernahme beim ersten Start; gepflegt unter „Einstellungen“ („Test-Mails des Assistenten an“). Ohne Eintrag keine Test-Mail und damit keine Freigabe |
 | `NEWSLETTER_MCP_IMPORT_DIR` | | Import-Ordner im Container; leer = Import über den Assistenten aus |
 | `NEWSLETTER_FOTO_QUELLEN` | | Ursprung der Download-Links von Chat-Anhängen (z. B. `https://chat.example.test`); leer = Fotos aus dem Chat aus |
-| `NEWSLETTER_MCP_HTTP` | | `an` schaltet den öffentlichen Assistenten-Zugang `/mcp` mit OAuth ein (Schritt 6); leer oder `aus` = kein Zugang. Braucht `https://` in `NEWSLETTER_PUBLIC_URL` |
+| `NEWSLETTER_MCP_HTTP` | | Nur Übernahme beim ersten Start; danach in der Verwaltung unter „Server“ („Assistenten-Zugang“, Schritt 6) |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | | Nur nötig, wenn die Verwaltung nicht unter `NEWSLETTER_PUBLIC_URL` läuft. Passkeys brauchen `https://` und einen Namen (keine IP-Adresse) |
 
 ## 3. Starten und prüfen (Probelauf mit Mailpit)
@@ -107,11 +128,10 @@ vom eigenen Rechner `ssh -L 8025:127.0.0.1:8025 <server>`, dann `http://127.0.0.
 Der Proxy leitet die öffentliche Adresse auf `127.0.0.1:<NEWSLETTER_PORT>` weiter und setzt `X-Forwarded-For`
 (Caddy von selbst; nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). Kommt der Proxy aus einem
 privaten Netz (Regelfall), ist nichts einzutragen. Sonst in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ die
-Adresse eintragen, von der er ankommt, meist das Gateway:
+Adresse eintragen, von der er ankommt, meist das Gateway (wirkt ohne Neustart):
 
 ```sh
 docker network inspect newsletter_default --format '{{(index .IPAM.Config 0).Gateway}}'
-C up -d app
 ```
 
 ## 5. Durchklicken
@@ -141,8 +161,8 @@ nur, was ihre Benutzergruppe darf (`assistent.lesen`, `assistent.versenden`; die
 Versendet wird weiterhin nur mit dem Freigabe-Code aus der Test-Mail. Der Reverse-Proxy braucht keine eigene
 Regel: `/mcp`, `/oauth/…` und `/.well-known/…` gehen wie alle anderen Pfade an das Programm.
 
-1. In `.env` `NEWSLETTER_MCP_HTTP=an` setzen, dann `C up -d app`. Im Log steht
-   `MCP-Endpunkt: https://…/mcp (OAuth)`.
+1. In der Verwaltung unter „Server“ den Assistenten-Zugang einschalten (braucht `https://`; wirkt ohne Neustart, die
+   Seite zeigt die Adresse `https://…/mcp`).
 2. Benutzer anlegen, falls noch nicht geschehen (siehe [Verwaltung und Passkeys](#verwaltung-und-passkeys)):
    ```sh
    C exec -T app /usr/local/bin/newsletter benutzer anlegen --email <adresse> --name "<name>"
@@ -362,8 +382,8 @@ ersten (dann einzigen) Kunden.
 **Erste Einrichtung geht schief:** `C stop` (Daten bleiben erhalten) und im Proxy den Eintrag entfernen. Das
 bisherige Verfahren läuft unverändert weiter.
 
-**Assistenten-Zugang abschalten:** `NEWSLETTER_MCP_HTTP` in `.env` leeren oder auf `aus` setzen, dann
-`C up -d app`. `/mcp`, `/oauth/…` und die Metadaten antworten danach mit 404, bestehende Anmeldungen gelten
+**Assistenten-Zugang abschalten:** in der Verwaltung unter „Server“ ausschalten (`NEWSLETTER_MCP_HTTP` in `.env`
+wirkt nach dem ersten Start nicht mehr). `/mcp`, `/oauth/…` und die Metadaten antworten danach mit 404, bestehende Anmeldungen gelten
 nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht (Datenbankänderungen siehe unten).
 
 **Laufender Versand mit Fehler:** im Chat „anhalten“, oder
@@ -404,8 +424,10 @@ Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
   nur ein öffentliches Netz trägt man in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ ein.
 - **Port von außen sperren:** Swarm veröffentlicht auf allen Schnittstellen, und Docker umgeht `ufw`. Sonst kann
   jemand den Port direkt aufrufen und eine fremde Leser-IP vortäuschen. Regel in der Kette `DOCKER-USER`, z. B.
-  `iptables -I DOCKER-USER -i <äußere Schnittstelle> -p tcp --dport 38090 -j DROP` (wie bei Todolino auf 38080).
-- Externe MariaDB: Datenbank und Nutzer anlegen, z. B.
+  `sudo deploy/swarm/firewall.sh sperren` (IPv4 und IPv6, bleibt nach einem Neustart; `pruefen`, `entfernen`;
+  `setup.sh` fragt danach, ohne Terminal `--firewall`). Mit mehreren Nodes auf jedem ausführen.
+- Externe MariaDB. Datenbank und Benutzer legt `setup.sh` auf Wunsch selbst an (Verwalter-Zugang einmal eingeben, er
+  wird nicht gespeichert). Von Hand:
   `CREATE DATABASE newsletter; CREATE USER 'newsletter'@'%' IDENTIFIED BY '<passwort>'; GRANT ALL ON newsletter.* TO 'newsletter'@'%';`
 - Die Punkte aus „Vorher klären“ oben (Adresse, Postausgang, Absender, Prüfadressen).
 
@@ -418,9 +440,9 @@ deploy/swarm/setup.sh --dry-run --tag sha-<kurz>   # fragt alles ab, zeigt .env,
 deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Secrets an, dann update.sh
 ```
 
-`setup.sh` fragt nur die Technik ab: öffentliche Adresse, Host-Port (`NEWSLETTER_SWARM_PORT`), Sicherungsbefehl und
-die Datenbank (Host, Port, Name, Benutzer, Name
-des Secrets, Passwort; wie Todolino); Passwörter verdeckt. Vor dem Anlegen prüft es die Anmeldung an der Datenbank
+`setup.sh` fragt drei Dinge: öffentliche Adresse, Datenbank (Host, Port, Name, Benutzer, Name des Secrets, Passwort)
+und die erste Person mit Zugang; Passwörter verdeckt. Alles andere bekommt einen Standard (Host-Port 38090, ohne
+Sicherungsbefehl), änderbar in der Übersicht, mit Optionen oder später mit `settings.sh`. Vor dem Anlegen prüft es die Anmeldung an der Datenbank
 (`select 1` in einem Wegwerf-Container `mariadb:12.3`). Scheitert sie, fragt es „Trotzdem fortfahren?“, mit `--yes`
 bricht es ab, ohne etwas anzulegen; `--skip-checks` überspringt die Prüfung. Ein vorhandenes Datenbank-Secret bleibt
 unverändert. Daraus entstehen die

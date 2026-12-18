@@ -218,6 +218,12 @@ pruefe "  Datei unverändert" cmp -s "$E" "$WORK/vorher"
 echo 'NEWSLETTER_SIGNUP_HEADING=Alt' >> "$E"
 pruefe "--check: alte Einträge in der .env bleiben erlaubt" st --env "$E" --check
 pruefe "--unset räumt einen alten Eintrag weg" st --env "$E" --unset NEWSLETTER_SIGNUP_HEADING
+printf 'NEWSLETTER_SIGNUP_HEADING=Alt\nNEWSLETTER_TRUSTED_PROXIES=203.0.113.7\n' >> "$E"
+st --env "$E" --unset NEWSLETTER_SIGNUP_HEADING > "$WORK/unset.out" 2>&1
+pruefe "  --unset eines Übernahmewerts verlangt kein Ausrollen" bash -c 'grep -q "kein Ausrollen nötig" "$1" && ! grep -q "redeploy" "$1"' _ "$WORK/unset.out"
+st --env "$E" --set NEWSLETTER_TRUSTED_PROXIES=203.0.113.8 > "$WORK/unset.out" 2>&1
+pruefe "  Hinweis nennt die Seite der Verwaltung" grep -q 'Verwaltung unter „Server“' "$WORK/unset.out"
+st --env "$E" --unset NEWSLETTER_TRUSTED_PROXIES >/dev/null 2>&1
 pruefe "  Zeile auskommentiert" grep -q '^# NEWSLETTER_SIGNUP_HEADING=' "$E"
 
 echo "== Früher mitgelieferte, jetzt feste Werte in einer älteren .env"
