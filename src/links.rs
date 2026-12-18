@@ -7,12 +7,12 @@ pub fn new_token() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// Action names of the page on the customer's website (way A, `newsletter.php?aktion=…`) for the reader paths.
+/// Action names of the page on the customer's website (way A, `newsletter.php?action=…`) for the reader paths.
 const WEBSITE_ACTIONS: [(&str, &str); 4] = [
-    ("/bestaetigen", "bestaetigen"),
-    ("/abmelden", "abmelden"),
-    ("/vormerkung/bestaetigen", "vormerken-bestaetigen"),
-    ("/vormerkung/abmelden", "vormerken-austragen"),
+    ("/bestaetigen", "confirm"),
+    ("/abmelden", "unsubscribe"),
+    ("/vormerkung/bestaetigen", "preregister-confirm"),
+    ("/vormerkung/abmelden", "preregister-remove"),
 ];
 
 /// Is `base` a page on the customer's website (way A) instead of a site of this program?
@@ -25,7 +25,7 @@ fn link(public_url: &str, path: &str, token: &str) -> String {
     if is_website_page(public_url)
         && let Some((_, action)) = WEBSITE_ACTIONS.iter().find(|(p, _)| *p == path)
     {
-        return format!("{public_url}?aktion={action}&token={tok}");
+        return format!("{public_url}?action={action}&token={tok}");
     }
     format!("{}{path}?token={tok}", public_url.trim_end_matches('/'))
 }
@@ -37,7 +37,7 @@ pub fn confirm_link(public_url: &str, token: &str) -> String {
 
 /// Targets of the links in the pre-registration mail: confirm (address of the form) and unsubscribe (address of the
 /// customer), same token.
-pub fn vormerkung_links(
+pub fn preregistration_links(
     confirm_base: &str,
     unsubscribe_base: &str,
     token: &str,
@@ -119,16 +119,16 @@ mod tests {
         let page = "https://www.beispielpraxis.example.test/newsletter.php";
         assert_eq!(
             confirm_link(page, "xyz"),
-            format!("{page}?aktion=bestaetigen&token=xyz")
+            format!("{page}?action=confirm&token=xyz")
         );
         let (l, h) = unsubscribe(page, "a b");
-        assert_eq!(l, format!("{page}?aktion=abmelden&token=a+b"));
+        assert_eq!(l, format!("{page}?action=unsubscribe&token=a+b"));
         assert_eq!(h[0].1, format!("<{l}>"));
         assert_eq!(
-            vormerkung_links(page, page, "t"),
+            preregistration_links(page, page, "t"),
             (
-                format!("{page}?aktion=vormerken-bestaetigen&token=t"),
-                format!("{page}?aktion=vormerken-austragen&token=t")
+                format!("{page}?action=preregister-confirm&token=t"),
+                format!("{page}?action=preregister-remove&token=t")
             )
         );
     }

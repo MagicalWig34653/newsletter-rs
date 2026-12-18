@@ -47,9 +47,11 @@ async function decorate(p, name) {
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) n.textContent = n.textContent.replace(re, (m, scheme) => `${scheme ? 'https://' : ''}newsletter.example.test`);
     for (const i of document.querySelectorAll('input')) if (re.test(i.value)) i.value = i.value.replace(re, 'newsletter.example.test');
+    document.getElementById('shot-hint')?.remove();
     const bar = document.createElement('div');
+    bar.id = 'shot-hint';
     bar.textContent = hint;
-    bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;font:14px system-ui;padding:8px 12px;background:#0054a3;color:#fff;text-align:center';
+    bar.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;font:14px system-ui;padding:8px 12px;background:#0054a3;color:#fff;text-align:center';
     document.body.append(bar);
   }, { port: PORT, hint: HINTS[name.slice(0, 2)] ?? '' });
 }
@@ -61,7 +63,7 @@ async function shot(p, name, mode, device, marked) {
     const el = p.locator(marked).first();
     await el.scrollIntoViewIfNeeded();
     await el.evaluate((e) => { e.style.outline = '3px solid #e11d48'; e.style.outlineOffset = '4px'; });
-    await el.evaluate((e, block) => e.scrollIntoView({ block }), device === 'handy' ? 'start' : 'center');
+    await el.evaluate((e, block) => e.scrollIntoView({ block }), device === 'handy' && !marked.includes('alert') ? 'start' : 'center');
   }
   const file = join(OUT, `${name}-${mode}${device === 'handy' ? '-handy' : ''}.png`);
   await foto(p, file, { voll: false, handy: device === 'handy' });
@@ -82,7 +84,7 @@ for (const mode of ['hell', 'dunkel']) {
     await p.locator('#link-host').fill('news.beispielpraxis');
     await p.getByRole('button', { name: 'Prüfen und speichern' }).click();
     await p.locator(`${card} [role="alert"]`).waitFor();
-    await shot(p, '02-einstellungen-fehler', mode, device, card);
+    await shot(p, '02-einstellungen-fehler', mode, device, `${card} [role="alert"]`);
     await p.locator('#link-host').fill('news.beispielpraxis.example.test');
     await shot(p, '03-einstellungen-dns-eingabe', mode, device, card);
     fresh();
@@ -97,7 +99,7 @@ for (const mode of ['hell', 'dunkel']) {
     fresh();
     await p.getByRole('button', { name: 'Prüfen und speichern' }).click();
     await p.locator(`${card} [role="alert"]`).waitFor();
-    await shot(p, '09-einstellungen-website-fehler', mode, device, card);
+    await shot(p, '09-einstellungen-website-fehler', mode, device, `${card} [role="alert"]`);
 
     fresh();
     await p.goto(`${BASE}/verwaltung/formulare`);
@@ -116,7 +118,9 @@ for (const mode of ['hell', 'dunkel']) {
     await reader.getByRole('button').first().waitFor();
     // Screenshots have no address bar: show the address the reader sees above the page.
     await reader.evaluate((url) => {
-      const bar = document.createElement('div');
+      document.getElementById('shot-hint')?.remove();
+    const bar = document.createElement('div');
+    bar.id = 'shot-hint';
       bar.textContent = `Adresse im Browser: ${url}`;
       bar.style.cssText = 'font:14px system-ui;padding:8px 12px;background:#e11d48;color:#fff;text-align:center';
       document.body.prepend(bar);
