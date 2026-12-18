@@ -97,6 +97,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
 
 ### Behoben
+- Sicherheit: mehrere kleine Härtungen. Bitte zeitnah aktualisieren.
+- Versand: Antwortet der Postausgang unverständlich, wird die Mail nicht erneut verschickt, damit niemand sie
+  doppelt bekommt.
 - Ein Absendername mit E-Mail-Adresse oder `<` `>` lässt sich nicht mehr speichern. Das gilt auch beim ersten Start aus
   `NEWSLETTER_SENDER_NAME`: Er bricht dann mit einer Erklärung ab, dort gehört nur der Name hin. Vorhandene Einträge
   bleiben unverändert; „Mailserver“ und Übersicht weisen darauf hin.
