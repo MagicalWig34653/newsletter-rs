@@ -84,7 +84,7 @@
         </ol>
       {/if}
       {#if message}<Meldung art={message.art}>{message.text}</Meldung>{/if}
-      <div><Button type="submit" disabled={running}>{running ? 'Wird geprüft …' : mode === 'subdomain' ? 'Prüfen und speichern' : 'Speichern'}</Button></div>
+      <div><Button type="submit" disabled={running}>{running ? 'Wird geprüft …' : mode === 'subdomain' ? 'Prüfen und speichern' : 'Übernehmen'}</Button></div>
     </form>
     {#if value.earlier_hosts.length}
       <div class="grid gap-2 text-sm">
