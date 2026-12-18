@@ -396,3 +396,327 @@ async fn kd_two_customers_with_own_addresses() {
     assert!(!f, "{t}");
     assert_eq!(d["mode"], "system", "{t}");
 }
+
+impl App {
+    /// Signed call of the page on the customer's website (way A) to the newsletter system.
+    async fn website_link(&self, key: &str, body: Value) -> (u16, Value) {
+        let body = body.to_string();
+        let time = chrono::Utc::now().timestamp();
+        let r = self
+            .http
+            .post(format!("{}/api/website/link", self.base))
+            .header("content-type", "application/json")
+            .header("x-newsletter-zeit", time.to_string())
+            .header(
+                "x-newsletter-signatur",
+                newsletter::website::signatur(key, time, body.as_bytes()),
+            )
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        let s = r.status().as_u16();
+        (s, r.json().await.unwrap_or(Value::Null))
+    }
+}
+
+#[tokio::test]
+async fn kd_way_a_page_on_the_website_confirms_and_unsubscribes() {
+    const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
+    const KEY_VEREIN: &str = "verein-website-schluessel-0123456789abcdef";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", KEY),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+        ],
+    )
+    .await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let verein = a["id"].as_u64().unwrap();
+    let (s, a) = app
+        .k_post(
+            &chef,
+            verein,
+            "einstellungen",
+            json!({"website_schluessel": KEY_VEREIN, "turnstile_secret": "turnstile-geheim"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+
+    let reader = unique("seite");
+    let l = app.signup_link(&reader).await;
+    let tok = token(&l);
+    let call = |aktion: &str, run: bool| json!({"aktion": aktion, "token": tok, "leser_ip": "198.51.100.80", "ausfuehren": run});
+
+    // Wrong key: refused. Token of another customer: unknown on that customer's page.
+    let (s, _) = app
+        .website_link(
+            "falscher-schluessel-0123456789abcdef0123",
+            call("bestaetigen", true),
+        )
+        .await;
+    assert_eq!(s, 401);
+    let (s, a) = app
+        .website_link(KEY_VEREIN, call("bestaetigen", true))
+        .await;
+    assert_eq!((s, a["ergebnis"].as_str()), (404, Some("ungueltig")), "{a}");
+
+    // Opening the page only checks (mail scanners open links), the button confirms.
+    let (s, a) = app.website_link(KEY, call("bestaetigen", false)).await;
+    assert_eq!((s, a["ergebnis"].as_str()), (200, Some("gueltig")), "{a}");
+    assert_eq!(app.contact(&reader).await.status, "pending");
+    let (s, a) = app.website_link(KEY, call("bestaetigen", true)).await;
+    assert_eq!(
+        (s, a["ergebnis"].as_str()),
+        (200, Some("bestaetigt")),
+        "{a}"
+    );
+    let c = app.contact(&reader).await;
+    assert_eq!(c.status, "subscribed");
+    assert_eq!(c.confirm_ip.as_deref(), Some("198.51.100.80"));
+    app.mail_id(&reader, "Willkommen").await;
+
+    // Unsubscribe with the token from the welcome mail.
+    let unsub = c.unsubscribe_token.clone().unwrap();
+    let body = json!({"aktion": "abmelden", "token": unsub, "leser_ip": "198.51.100.80", "ausfuehren": false});
+    let (s, a) = app.website_link(KEY, body.clone()).await;
+    assert_eq!((s, a["ergebnis"].as_str()), (200, Some("gueltig")), "{a}");
+    let mut run = body;
+    run["ausfuehren"] = json!(true);
+    let (s, a) = app.website_link(KEY, run).await;
+    assert_eq!(
+        (s, a["ergebnis"].as_str()),
+        (200, Some("abgemeldet")),
+        "{a}"
+    );
+    assert_eq!(app.contact(&reader).await.status, "unsubscribed");
+
+    // Unknown action and unknown token.
+    let (s, _) = app
+        .website_link(KEY, json!({"aktion": "loeschen", "token": "x"}))
+        .await;
+    assert_eq!(s, 422);
+    let (s, a) = app
+        .website_link(
+            KEY,
+            json!({"aktion": "abmelden", "token": "gibtsnicht", "ausfuehren": true}),
+        )
+        .await;
+    assert_eq!((s, a["ergebnis"].as_str()), (404, Some("ungueltig")), "{a}");
+}
+
+/// The example page of the SDK served by PHP's built-in server, as on the customer's website.
+struct PhpSite {
+    _child: Proc,
+    url: String,
+    _dir: std::path::PathBuf,
+}
+
+async fn php_site(system_url: &str, key: &str) -> PhpSite {
+    let dir = std::env::temp_dir().join(unique("website-a"));
+    let public = dir.join("public");
+    std::fs::create_dir_all(&public).unwrap();
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/sdk/php/examples/newsletter.php"
+        ),
+        public.join("newsletter.php"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/sdk/php"),
+        public.join("newsletter-sdk"),
+    )
+    .unwrap();
+    let key_file = dir.join("newsletter-schluessel.txt");
+    std::fs::write(&key_file, key).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let port = free_port();
+    let child = Proc(
+        Command::new("php")
+            .args(["-S", &format!("127.0.0.1:{port}"), "-t"])
+            .arg(&public)
+            .env("NEWSLETTER_SYSTEM_URL", system_url)
+            .env("NEWSLETTER_KEY_FILE", &key_file)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("php -S"),
+    );
+    let url = format!("http://127.0.0.1:{port}/newsletter.php");
+    for _ in 0..100 {
+        if reqwest::get(format!("{url}?aktion=pruefen&c=x"))
+            .await
+            .is_ok()
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    PhpSite {
+        _child: child,
+        url,
+        _dir: dir,
+    }
+}
+
+#[tokio::test]
+async fn kd_way_a_links_from_the_mail_on_the_website_page() {
+    const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", KEY),
+            ("NEWSLETTER_TURNSTILE_SECRET", "t"),
+            ("NEWSLETTER_LINK_CHECK_LOCAL", "an"),
+        ],
+    )
+    .await;
+    let site = php_site(&app.base, KEY).await;
+    // The check answer proves that page and key belong together.
+    let answer = app
+        .http
+        .get(format!("{}?aktion=pruefen&c=abc", site.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 200);
+    assert_eq!(answer.headers()["referrer-policy"], "no-referrer");
+    // Setup in the administration: a wrong key fails the check, the right one passes.
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "website", "url": "https://www.example.test/seite"}),
+        )
+        .await;
+    assert_eq!(s, 422, "not a .php page: {a}");
+    let other = php_site(&app.base, "anderer-schluessel-0123456789abcdef01234").await;
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "website", "url": other.url}),
+        )
+        .await;
+    assert_eq!(s, 422, "{a}");
+    assert!(a["fehler"].as_str().unwrap().contains("Schlüssel"), "{a}");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "website", "url": site.url}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    assert_eq!(a["link_address"]["mode"], "website", "{a}");
+    assert_eq!(a["link_address"]["url"], site.url, "{a}");
+
+    let reader = unique("website-a");
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": reader, "einwilligung": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let id = app.mail_id(&reader, "Bitte bestätigen Sie").await;
+    let text = app.mail_text(&id).await;
+    let start = text.find(&site.url).expect("link to the website page");
+    let l = text[start..].split_whitespace().next().unwrap().to_string();
+    assert!(
+        l.starts_with(&format!("{}?aktion=bestaetigen&token=", site.url)),
+        "{l}"
+    );
+    without_system_address(&app, &id).await;
+    // Opening shows the button only; the button confirms.
+    let page = app.http.get(&l).send().await.unwrap().text().await.unwrap();
+    assert!(
+        page.contains("Anmeldung bestätigen") && page.contains("method=\"post\""),
+        "{page}"
+    );
+    assert_eq!(app.contact(&reader).await.status, "pending");
+    let r = app
+        .http
+        .post(&site.url)
+        .form(&[("aktion", "bestaetigen"), ("token", &token(&l))])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(
+        r.text()
+            .await
+            .unwrap()
+            .contains("Ihre Anmeldung ist bestätigt")
+    );
+    assert_eq!(app.contact(&reader).await.status, "subscribed");
+
+    // One-click unsubscribe of the mail programs on the website page.
+    let id = app.mail_id(&reader, "Willkommen").await;
+    without_system_address(&app, &id).await;
+    let h = app.mail_headers(&id).await;
+    let lu = h["List-Unsubscribe"][0]
+        .as_str()
+        .unwrap()
+        .trim_matches(['<', '>'])
+        .to_string();
+    assert!(
+        lu.starts_with(&format!("{}?aktion=abmelden&token=", site.url)),
+        "{lu}"
+    );
+    let r = app
+        .http
+        .post(&lu)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("List-Unsubscribe=One-Click")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(r.text().await.unwrap().contains("Sie sind abgemeldet"));
+    assert_eq!(app.contact(&reader).await.status, "unsubscribed");
+
+    // A new key file: only after an explicit yes, because the old key stops working at once.
+    let (s, a) = app.k_post(&chef, 1, "link-address/key", json!({})).await;
+    assert_eq!(s, 409, "{a}");
+    let (s, a) = app
+        .k_post(&chef, 1, "link-address/key", json!({"replace": true}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let new_key = a["key"].as_str().unwrap().to_string();
+    assert!(new_key.len() >= 32, "{a}");
+    assert_eq!(a["file_name"], "newsletter-schluessel.txt");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "website", "url": site.url}),
+        )
+        .await;
+    assert_eq!(s, 422, "old key on the page: {a}");
+    let renewed = php_site(&app.base, &new_key).await;
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "website", "url": renewed.url}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+}

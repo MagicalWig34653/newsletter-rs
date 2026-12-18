@@ -551,6 +551,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/einstellungen", 0, "kunde.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/link-address", 0, "kunde.verwalten", json!({"mode": "system"}), OK),
+        ("POST", "/verwaltung/api/link-address/key", 0, "kunde.verwalten", json!({"replace": true}), OK),
         ("POST", "/verwaltung/api/link-address/remove", 0, "kunde.verwalten", json!({"host": "alt.example.test"}), StatusCode::NOT_FOUND),
         ("GET", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", server("Dritter"), OK),

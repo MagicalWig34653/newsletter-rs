@@ -47,7 +47,7 @@
     versuche: 4,
     rueckmeldung_an: 0,
     kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false, turnstile: false },
-    link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [] },
+    link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [], website_url: null, website_key: false },
   };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);

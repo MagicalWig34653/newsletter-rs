@@ -7,8 +7,26 @@ pub fn new_token() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// Action names of the page on the customer's website (way A, `newsletter.php?aktion=…`) for the reader paths.
+const WEBSITE_ACTIONS: [(&str, &str); 4] = [
+    ("/bestaetigen", "bestaetigen"),
+    ("/abmelden", "abmelden"),
+    ("/vormerkung/bestaetigen", "vormerken-bestaetigen"),
+    ("/vormerkung/abmelden", "vormerken-austragen"),
+];
+
+/// Is `base` a page on the customer's website (way A) instead of a site of this program?
+pub fn is_website_page(base: &str) -> bool {
+    base.ends_with(".php")
+}
+
 fn link(public_url: &str, path: &str, token: &str) -> String {
     let tok: String = url::form_urlencoded::byte_serialize(token.as_bytes()).collect();
+    if is_website_page(public_url)
+        && let Some((_, action)) = WEBSITE_ACTIONS.iter().find(|(p, _)| *p == path)
+    {
+        return format!("{public_url}?aktion={action}&token={tok}");
+    }
     format!("{}{path}?token={tok}", public_url.trim_end_matches('/'))
 }
 
@@ -94,6 +112,25 @@ mod tests {
     fn token_wird_kodiert_und_schraegstrich_entfernt() {
         let (link, _) = unsubscribe("http://localhost:8080/", "a b>");
         assert_eq!(link, "http://localhost:8080/abmelden?token=a+b%3E");
+    }
+
+    #[test]
+    fn links_to_a_page_on_the_website_use_the_action_parameter() {
+        let page = "https://www.beispielpraxis.example.test/newsletter.php";
+        assert_eq!(
+            confirm_link(page, "xyz"),
+            format!("{page}?aktion=bestaetigen&token=xyz")
+        );
+        let (l, h) = unsubscribe(page, "a b");
+        assert_eq!(l, format!("{page}?aktion=abmelden&token=a+b"));
+        assert_eq!(h[0].1, format!("<{l}>"));
+        assert_eq!(
+            vormerkung_links(page, page, "t"),
+            (
+                format!("{page}?aktion=vormerken-bestaetigen&token=t"),
+                format!("{page}?aktion=vormerken-austragen&token=t")
+            )
+        );
     }
 
     #[test]

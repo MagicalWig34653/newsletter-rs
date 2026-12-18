@@ -231,6 +231,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(link_address::remove),
         )
         .route(
+            "/verwaltung/api/link-address/key",
+            post(link_address::new_key),
+        )
+        .route(
             "/verwaltung/api/mandanten",
             get(mandanten_liste).post(mandant_anlegen),
         )

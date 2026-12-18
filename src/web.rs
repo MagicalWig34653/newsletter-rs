@@ -293,6 +293,7 @@ pub fn router(o: Options) -> Router {
         // Server zu Server mit Signatur, daher ohne die Ursprungsprüfung der Browser-API.
         .route("/api/website/anmelden", post(website_signup))
         .route("/api/website/interesse", post(website_interesse))
+        .route("/api/website/link", post(website_link))
         // Opt-in ways: posted from any website by the embed code, open to every origin (no cookies involved).
         .route("/api/ways/{public_id}", post(way_signup))
         .route("/api/website/forms", post(website_form_signup))
@@ -1436,15 +1437,23 @@ async fn confirm(
         Ok(c) => c,
         Err(e) => return invalid_link("bestaetigen", e),
     };
+    if let Err(r) = welcome(&a, &c).await {
+        return r;
+    }
+    api(StatusCode::OK, json!({"ergebnis": "bestaetigt"}))
+}
+
+/// Welcome mail after a confirmation (only a greeting: the subscription counts even if it fails).
+async fn welcome(a: &App, c: &crate::store::Contact) -> Result<(), Response> {
     let kunde = match a.o.store.fuer(c.mandant_id).kunde().await {
         Ok(m) => m,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return Err(failure("Kunde lesen", e)),
     };
     if let Some(ms) = a.standard_mailserver("Willkommens-Mail", kunde.id).await {
         let mail = mailer::welcome_mail(
             &ms.absender_name,
             &kunde.texte().topic,
-            &c,
+            c,
             &kunde.basis(&a.o.public_url),
         );
         match tokio::time::timeout(
@@ -1459,7 +1468,93 @@ async fn confirm(
             Err(e) => tracing::error!("Willkommens-Mail senden: {e}"),
         }
     }
-    api(StatusCode::OK, json!({"ergebnis": "bestaetigt"}))
+    Ok(())
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct WebsiteLinkBody {
+    aktion: String,
+    token: String,
+    leser_ip: String,
+    /// false: only check (opening the page), true: carry out (the reader pressed the button or one-click POST).
+    ausfuehren: bool,
+}
+
+/// Way A: the page on the customer's website forwards a reader link (signed with the website key). The token must
+/// belong to the customer of the key. Same store functions as the pages of this program.
+async fn website_link(
+    State(a): St,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let (kunde, _, now) = match website_tor(&a, uri, &headers, &body).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let b = serde_json::from_slice::<WebsiteLinkBody>(&body).unwrap_or_default();
+    let invalid = |status: StatusCode| api(status, json!({"ergebnis": "ungueltig"}));
+    let result = |r: Result<&str, StoreError>| match r {
+        Ok(e) => api(StatusCode::OK, json!({"ergebnis": e})),
+        Err(StoreError::NotFound) => invalid(StatusCode::NOT_FOUND),
+        Err(StoreError::Expired) => api(StatusCode::GONE, json!({"ergebnis": "abgelaufen"})),
+        Err(e) => failure("Link der Website", e),
+    };
+    if !matches!(
+        b.aktion.as_str(),
+        "bestaetigen" | "abmelden" | "vormerken-bestaetigen" | "vormerken-austragen"
+    ) {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "aktion"}),
+        );
+    }
+    match crate::link_address::token_customer(&a.o.store, &b.token).await {
+        Ok(Some(m)) if m == kunde.id => {}
+        Ok(_) => return invalid(StatusCode::NOT_FOUND),
+        Err(e) => return failure("Link zuordnen", e),
+    }
+    let ip = b
+        .leser_ip
+        .parse::<std::net::IpAddr>()
+        .map(|i| i.to_string())
+        .unwrap_or_default();
+    let st = &a.o.store;
+    match (b.aktion.as_str(), b.ausfuehren) {
+        ("bestaetigen", false) => result(
+            st.check_confirm_token(&b.token, now)
+                .await
+                .map(|()| "gueltig"),
+        ),
+        ("bestaetigen", true) => match st.confirm(&b.token, now, &ip).await {
+            Ok(c) => match welcome(&a, &c).await {
+                Ok(()) => result(Ok("bestaetigt")),
+                Err(r) => r,
+            },
+            Err(e) => result(Err(e)),
+        },
+        ("abmelden", false) => result(
+            st.check_unsubscribe_token(&b.token)
+                .await
+                .map(|()| "gueltig"),
+        ),
+        ("abmelden", true) => result(st.unsubscribe(&b.token, now).await.map(|_| "abgemeldet")),
+        ("vormerken-bestaetigen", false) => result(
+            st.vormerkung_pruefen(&b.token, now)
+                .await
+                .map(|_| "gueltig"),
+        ),
+        ("vormerken-bestaetigen", true) => result(
+            st.vormerkung_bestaetigen(&b.token, now, &ip)
+                .await
+                .map(|()| "bestaetigt"),
+        ),
+        ("vormerken-austragen", false) => {
+            result(st.austragen_pruefen(&b.token).await.map(|_| "gueltig"))
+        }
+        _ => result(st.austragen(&b.token, now).await.map(|()| "ausgetragen")),
+    }
 }
 
 async fn check_unsubscribe(State(a): St, Query(q): Query<TokenParam>) -> Response {
