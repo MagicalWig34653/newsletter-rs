@@ -139,3 +139,8 @@ für seinen Bestätigungslink eine eigene Unteradresse haben; Abmeldelinks laufe
 Sobald ein Kunde eine Unteradresse hat, antwortet das Programm auf unbekannten Adressen nur noch mit 404
 (`/health` und `/ready` bleiben offen). Auf einer Kunden-Adresse gibt es nur dessen öffentliche Seiten. Frühere
 Unteradressen gelten für alte Mails weiter, bis sie in der Verwaltung entfernt werden.
+
+**Seite auf der Website (Weg A):** `newsletter.php` aus `sdk/php/examples/` und den Ordner `sdk/php` (als
+`newsletter-sdk`) auf die Website laden, die Schlüsseldatei aus der Verwaltung außerhalb des Web-Ordners ablegen
+(`chmod 600`) und ihren Pfad in `newsletter.php` eintragen; dann in der Verwaltung die Adresse der Seite eintragen und
+„Prüfen und speichern“.
