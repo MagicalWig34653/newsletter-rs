@@ -396,3 +396,117 @@ async fn kd_two_customers_with_own_addresses() {
     assert!(!f, "{t}");
     assert_eq!(d["mode"], "system", "{t}");
 }
+
+impl App {
+    /// Signed call of the page on the customer's website (way A) to the newsletter system.
+    async fn website_link(&self, key: &str, body: Value) -> (u16, Value) {
+        let body = body.to_string();
+        let time = chrono::Utc::now().timestamp();
+        let r = self
+            .http
+            .post(format!("{}/api/website/link", self.base))
+            .header("content-type", "application/json")
+            .header("x-newsletter-zeit", time.to_string())
+            .header(
+                "x-newsletter-signatur",
+                newsletter::website::signatur(key, time, body.as_bytes()),
+            )
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        let s = r.status().as_u16();
+        (s, r.json().await.unwrap_or(Value::Null))
+    }
+}
+
+#[tokio::test]
+async fn kd_way_a_page_on_the_website_confirms_and_unsubscribes() {
+    const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
+    const KEY_VEREIN: &str = "verein-website-schluessel-0123456789abcdef";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", KEY),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+        ],
+    )
+    .await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let verein = a["id"].as_u64().unwrap();
+    let (s, a) = app
+        .k_post(
+            &chef,
+            verein,
+            "einstellungen",
+            json!({"website_schluessel": KEY_VEREIN, "turnstile_secret": "turnstile-geheim"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+
+    let reader = unique("seite");
+    let l = app.signup_link(&reader).await;
+    let tok = token(&l);
+    let call = |aktion: &str, run: bool| json!({"aktion": aktion, "token": tok, "leser_ip": "198.51.100.80", "ausfuehren": run});
+
+    // Wrong key: refused. Token of another customer: unknown on that customer's page.
+    let (s, _) = app
+        .website_link(
+            "falscher-schluessel-0123456789abcdef0123",
+            call("bestaetigen", true),
+        )
+        .await;
+    assert_eq!(s, 401);
+    let (s, a) = app
+        .website_link(KEY_VEREIN, call("bestaetigen", true))
+        .await;
+    assert_eq!((s, a["ergebnis"].as_str()), (404, Some("ungueltig")), "{a}");
+
+    // Opening the page only checks (mail scanners open links), the button confirms.
+    let (s, a) = app.website_link(KEY, call("bestaetigen", false)).await;
+    assert_eq!((s, a["ergebnis"].as_str()), (200, Some("gueltig")), "{a}");
+    assert_eq!(app.contact(&reader).await.status, "pending");
+    let (s, a) = app.website_link(KEY, call("bestaetigen", true)).await;
+    assert_eq!(
+        (s, a["ergebnis"].as_str()),
+        (200, Some("bestaetigt")),
+        "{a}"
+    );
+    let c = app.contact(&reader).await;
+    assert_eq!(c.status, "subscribed");
+    assert_eq!(c.confirm_ip.as_deref(), Some("198.51.100.80"));
+    app.mail_id(&reader, "Willkommen").await;
+
+    // Unsubscribe with the token from the welcome mail.
+    let unsub = c.unsubscribe_token.clone().unwrap();
+    let body = json!({"aktion": "abmelden", "token": unsub, "leser_ip": "198.51.100.80", "ausfuehren": false});
+    let (s, a) = app.website_link(KEY, body.clone()).await;
+    assert_eq!((s, a["ergebnis"].as_str()), (200, Some("gueltig")), "{a}");
+    let mut run = body;
+    run["ausfuehren"] = json!(true);
+    let (s, a) = app.website_link(KEY, run).await;
+    assert_eq!(
+        (s, a["ergebnis"].as_str()),
+        (200, Some("abgemeldet")),
+        "{a}"
+    );
+    assert_eq!(app.contact(&reader).await.status, "unsubscribed");
+
+    // Unknown action and unknown token.
+    let (s, _) = app
+        .website_link(KEY, json!({"aktion": "loeschen", "token": "x"}))
+        .await;
+    assert_eq!(s, 422);
+    let (s, a) = app
+        .website_link(
+            KEY,
+            json!({"aktion": "abmelden", "token": "gibtsnicht", "ausfuehren": true}),
+        )
+        .await;
+    assert_eq!((s, a["ergebnis"].as_str()), (404, Some("ungueltig")), "{a}");
+}
