@@ -92,16 +92,41 @@ verbindung_args() {
   else VERBINDUNG+=(--env-rm DATABASE_URL_FILE); fi
 }
 
-verbindung_geaendert() { # weicht die Datenbank der laufenden App von .env ab?
-  local ist soll
-  ist="$(docker service inspect --format \
-    '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{println .SecretName}}{{end}}' \
-    "${STACK}_app")"
-  for soll in "DB_HOST=$DB_HOST" "DB_PORT=${DB_PORT:-3306}" "DB_NAME=${DB_NAME:-newsletter}" \
-    "DB_USER=${DB_USER:-newsletter}" "$DB_PASSWORD_SECRET"; do
-    grep -qxF -- "$soll" <<<"$ist" || return 0
-  done
-  return 1
+check_database_credentials() {
+  local job="${STACK}_db_login"
+  step "Anmeldung an der Datenbank aus dem Swarm prüfen"
+  if [[ $DRY == 1 ]]; then trocken "Anmeldung an der Datenbank mit den neuen Zugangsdaten prüfen"; return; fi
+  # The password stays in the task. Emit only the result of the SQL probe.
+  # shellcheck disable=SC2016
+  if ! EINMAL_LOG_PATTERN='^DB_LOGIN_(OK|FAILED)$' einmal_dienst "$job" --network "${STACK}_intern" \
+    --secret "source=$DB_PASSWORD_SECRET,target=db_password" "$DB_CLIENT_IMAGE" \
+    bash -c '
+      set -e
+      password=$(cat /run/secrets/db_password)
+      printf -v cr "\r"
+      printf -v lf "\n"
+      while [[ $password == *"$cr" || $password == *"$lf" ]]; do password=${password%?}; done
+      if MYSQL_PWD="$password" mariadb --protocol=tcp --skip-ssl-verify-server-cert --connect-timeout=5 \
+        -h "$1" -P "$2" -u "$3" --database="$4" -e "SELECT 1" >/dev/null 2>&1; then
+        echo DB_LOGIN_OK
+      else
+        echo DB_LOGIN_FAILED
+        exit 1
+      fi
+    ' db-login "$DB_HOST" "${DB_PORT:-3306}" "${DB_USER:-newsletter}" "${DB_NAME:-newsletter}"; then
+    fail "Datenbankprüfung konnte nicht gestartet werden. An den App-Diensten wurde nichts ausgerollt. Docker-Meldung oben prüfen und erneut ausführen."
+  fi
+  if grep -qx DB_LOGIN_FAILED <<<"$DIENST_LOG"; then
+    fail "Anmeldung an der Datenbank fehlgeschlagen. Host, Port, Datenbank, Benutzer und Passwort prüfen; Passwort bei Bedarf mit deploy/swarm/settings.sh --secret DB_PASSWORD ändern und deploy/swarm/update.sh --redeploy erneut ausführen. An den App-Diensten wurde nichts ausgerollt."
+  fi
+  if [[ "$DIENST_STAND" != Complete* ]] || ! grep -qx DB_LOGIN_OK <<<"$DIENST_LOG"; then
+    fail "Datenbankprüfung wurde nicht abgeschlossen. Swarm-Netz und Verfügbarkeit des MariaDB-Abbilds prüfen, dann deploy/swarm/update.sh --redeploy erneut ausführen. An den App-Diensten wurde nichts ausgerollt."
+  fi
+}
+
+active_database_secret() {
+  docker service inspect --format \
+    '{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{if eq .File.Name "db_password"}}{{.SecretName}}{{end}}{{end}}' "${STACK}_app"
 }
 
 deploy_stack() { # [BEFEHL...]: läuft, sobald alle Dienste bereit sind
@@ -152,8 +177,18 @@ migrieren() { # TAG [bericht]: Einmal-Job; mit „bericht“ steht die Ausgabe d
 neu_ausrollen() { # TAG: laufenden Stand mit den Werten aus .env ausrollen (update.sh --redeploy)
   local CUR="$1" vorlage vorlage_c geaendert i d state laufend alt_vorlage alt_container alt_tasks
   dienst_da "${STACK}_app" || fail "${STACK}_app läuft nicht: erst installieren (setup.sh bzw. update.sh --tag)"
-  # Neue Datenbank-Angaben zuerst am Migrationsjob prüfen: scheitert die Verbindung, bleibt die App unberührt.
-  if verbindung_geaendert; then migrieren "$CUR"; fi
+  local active_env previous_secret
+  active_env="$(docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app")"
+  previous_secret="$(active_database_secret)"
+  # Only a new database may need schema changes. The active image can be older than the schema after a rollback.
+  if ! grep -qxF -- "DB_HOST=$DB_HOST" <<<"$active_env" ||
+    ! grep -qxF -- "DB_PORT=${DB_PORT:-3306}" <<<"$active_env" ||
+    ! grep -qxF -- "DB_NAME=${DB_NAME:-newsletter}" <<<"$active_env"; then
+    migrieren "$CUR"
+  elif [[ "$previous_secret" != "$DB_PASSWORD_SECRET" ]] ||
+    ! grep -qxF -- "DB_USER=${DB_USER:-newsletter}" <<<"$active_env"; then
+    check_database_credentials
+  fi
   # Dienste, deren Vorlage (Container, Grenzen, Netze, Platz) sich ändert, bekommen neue Instanzen; darauf wird gewartet.
   vorlage='{{json .Spec.TaskTemplate.ContainerSpec}} {{json .Spec.TaskTemplate.Resources}} {{json .Spec.TaskTemplate.Networks}} {{json .Spec.TaskTemplate.Placement}}'
   # Der Platz allein ersetzt keine Instanz, solange sie auf ihrem Node weiter erlaubt ist (Swarm lässt sie dann laufen):
@@ -203,5 +238,9 @@ neu_ausrollen() { # TAG: laufenden Stand mit den Werten aus .env ausrollen (upda
   step "Bereitschaft prüfen (/ready über den Healthcheck)"
   wait_ready
   bevorzugt_abbauen
+  if [[ $DRY == 0 && -n "$previous_secret" && "$previous_secret" != "$DB_PASSWORD_SECRET" ]]; then
+    echo "    Das bisherige Datenbank-Secret $previous_secret bleibt für den Rückweg erhalten."
+    echo "    Wenn kein Dienst und kein Rückweg es mehr braucht: docker secret rm $previous_secret"
+  fi
   proxy_hinweis
 }

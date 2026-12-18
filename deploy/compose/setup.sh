@@ -83,6 +83,10 @@ zufall() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
 ENV_FILE="$TMPD/env"
 cp "$TEMPLATE" "$ENV_FILE"; chmod 600 "$ENV_FILE"
 env_load
+# Use the Docker server architecture when it differs from the template default.
+case "$(docker version --format '{{.Server.Arch}}' 2>/dev/null || true)" in
+  arm64|aarch64) WERT[NEWSLETTER_PLATFORM]=linux/arm64 ;;
+esac
 for k in "${!WERT[@]}"; do queue_set "$k" "${WERT[$k]}"; done
 build_new_lines
 printf '%s\n' "${NEW_LINES[@]}" > "$ENV_FILE"
@@ -119,7 +123,11 @@ ok "$ZIEL angelegt (Modus 0600)"
 schluessel_ablegen "$(dirname "$ZIEL")" NEWSLETTER_ENCRYPTION_KEY "$(env_wert NEWSLETTER_ENCRYPTION_KEY "$ZIEL")"
 proxy_ziel() { # der Port steht in der erzeugten .env (auch wenn er aus der Umgebung kam), sonst gilt der Standard
   local port; port="$(env_wert NEWSLETTER_PORT "$ZIEL")"
-  hinweis "TLS-Proxy des Servers: auf http://127.0.0.1:${port:-${WERT[NEWSLETTER_PORT]:-8080}} leiten (deploy/proxy/nginx.conf.example)."
+  local public_url="${WERT[NEWSLETTER_PUBLIC_URL]}" config_path; config_path="$(dirname "$ZIEL")/proxy-nginx.conf"
+  port="${port:-${WERT[NEWSLETTER_PORT]:-8080}}"
+  hinweis "TLS-Proxy des Servers: auf http://127.0.0.1:$port leiten."
+  if write_nginx_config "$config_path" "$public_url" "$port"; then hinweis "Fertige nginx-Datei: $config_path (Zertifikatspfade prüfen)."; fi
+  print_zoraxy_settings "$public_url" "$port"
 }
 if [ "$NO_DEPLOY" = 1 ]; then
   step "fertig ohne Starten. Weiter mit: deploy/compose/update.sh --dry-run${TAG:+ --tag $TAG}, danach ohne --dry-run"

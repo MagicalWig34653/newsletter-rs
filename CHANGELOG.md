@@ -6,6 +6,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Erste Schritte: Die Übersicht zeigt unter „Noch offen“, was nach der Installation fehlt; ohne Mailserver steht das
+  oben. „Mailserver“ erklärt SPF, DKIM und DMARC und wie man sie in der Test-Mail prüft.
+- Betrieb: Das Datenbank-Passwort lässt sich im Swarm auch nach einem Rückweg wechseln. Stimmt es nicht, bleibt der
+  laufende Dienst unberührt. `setup.sh` fragt nicht mehr nach dem Namen des Secrets.
 - Adresse in E-Mails: Je Kunde eine Standard-Adresse für die Links zum Bestätigen und Abmelden, als eigene
   Unteradresse (DNS) oder als Seite auf der eigenen Website (PHP-Bibliothek). Jedes Formular kann für den
   Bestätigungs-Link eine eigene Adresse wählen. Ohne Einstellung bleibt die Adresse des Newsletter-Systems.

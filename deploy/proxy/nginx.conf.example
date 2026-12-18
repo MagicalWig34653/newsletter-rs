@@ -1,7 +1,8 @@
 # Beispiel für den TLS-Proxy des Servers (nginx). Adresse und Zertifikatspfade anpassen; nichts davon gehört ins Repo.
 # Das Programm lauscht nur lokal: Compose auf 127.0.0.1:8080 (NEWSLETTER_PORT), Swarm auf dem Host-Port
-# NEWSLETTER_SWARM_PORT (Standard 38090; von außen per Firewall sperren). Die Adresse des Proxys gehört in
-# NEWSLETTER_TRUSTED_PROXIES, sonst gilt jede Anmeldung als vom Proxy kommend (Drosselung nach Leser-IP).
+# NEWSLETTER_SWARM_PORT (Standard 38090; von außen per Firewall sperren). Ein Proxy aus einem privaten
+# Netz gilt von selbst; nur einen mit öffentlicher Adresse trägt man in der Verwaltung unter „Server“ bei
+# „Zusätzliche Proxys“ ein, sonst gilt jede Anmeldung als vom Proxy kommend (Drosselung nach Leser-IP).
 # Bremse für Anmeldungen je Leser-IP. Das Programm drosselt selbst, zählt aber je Replik: Bei mehreren Replikas
 # (Swarm, NEWSLETTER_REPLICAS) gilt nur die Grenze hier für die ganze Installation. Beim Wechsel auf den Ersatz (siehe
 # unten) beginnen die Zähler der Anmeldesperre im Programm neu; die Grenze hier bleibt.
@@ -34,8 +35,8 @@ server {
     ssl_certificate_key /etc/ssl/newsletter.example.test/privkey.pem;
     ssl_protocols       TLSv1.3;
 
-    # Fotos für Newsletter werden verkleinert, die Obergrenze der Übernahme liegt bei 15 MB.
-    client_max_body_size 16m;
+    # Fotos (bis 15 MB) und der Import (bis 20 MiB) in der Verwaltung.
+    client_max_body_size 21m;
 
     # Nur die Wege, die Mails auslösen oder eine Anmeldung prüfen. /api/website/anmelden fehlt absichtlich: dort
     # kommen alle Leser vom Server der Website, also von einer Adresse.
@@ -59,7 +60,8 @@ server {
         # Eigene Leser-IP setzen, nie eine vom Client mitgeschickte durchreichen.
         proxy_set_header   X-Forwarded-For   $remote_addr;
         proxy_set_header   X-Forwarded-Proto $scheme;
-        proxy_read_timeout 60s;
+        # Large imports can take several minutes before returning a result.
+        proxy_read_timeout 600s;
     }
 }
 
