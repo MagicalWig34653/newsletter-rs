@@ -1337,3 +1337,11 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   „Zustellung“ mit dem Zustellbarkeits-Check (B4361309). Kein Öffnungs- oder Klick-Tracking. Konzept:
   `konzept/zustellung.md`.
 - **Grund:** `sent` heißt nur „vom Postausgang angenommen“; warum Mails nicht ankamen, steht fast immer erst im Rückläufer.
+
+## 2026-12-16 – Härtung: je Regel eine Stelle (Karte D3B24607)
+
+- **Entscheidung:** Eingaben aus öffentlichen Formularen werden an einer Stelle bereinigt (`clean_source`), die CSV-Quotierung
+  an einer (`csv_feld`), die Drossel-Schlüssel an einer (`limit_key`, auch für die Assistent-Anmeldung), das Trennen verbundener
+  Assistenten an einer (`anmeldung::assistenten_trennen`, auch beim Sperren). Eine unverständliche Antwort des Postausgangs gilt
+  als endgültig und wird nicht wiederholt, wie es der Bericht sagt.
+- **Grund:** Doppelte Regeln liefen auseinander; jede Regel hat jetzt einen Test.

@@ -675,6 +675,7 @@ pub async fn sperren(
     }
     sitzungen_loeschen(&mut *tx, Sitzungen::alle(id)).await?;
     crate::anmeldung::alles_vergessen(&mut tx, id).await?;
+    crate::anmeldung::assistenten_trennen(&mut tx, id, now).await?;
     protokollieren(
         &mut *tx,
         st.mandant(),

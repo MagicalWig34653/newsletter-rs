@@ -559,7 +559,13 @@ struct SignupBody {
 }
 
 fn clean_source(s: &str) -> String {
-    s.trim().chars().take(MAX_SOURCE).collect()
+    s.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(MAX_SOURCE)
+        .collect()
 }
 
 /// Eindeutige Normalform einer Adresse: lokaler Teil nur ASCII (Schreibweise bleibt), Domain nach IDNA

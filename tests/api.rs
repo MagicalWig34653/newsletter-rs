@@ -361,6 +361,18 @@ async fn anmeldung_quelle() {
     assert!(c.source.starts_with("flyer-x"));
 }
 
+/// Steuerzeichen in der Herkunft werden nicht gespeichert (sie landen sonst im CSV-Export).
+#[tokio::test]
+async fn anmeldung_quelle_ohne_steuerzeichen() {
+    let e = env().await;
+    let mut f = form("s@example.test");
+    f["quelle"] = json!("flyer\r=1+1\n\tmehr");
+    assert_eq!(e.post_json("/api/anmelden", f).await.status, 200);
+    let c = e.contact("s@example.test").await;
+    assert!(!c.source.chars().any(char::is_control), "{:?}", c.source);
+    assert!(c.source.starts_with("flyer"));
+}
+
 #[tokio::test]
 async fn anmeldung_ungueltige_eingaben() {
     let e = env().await;

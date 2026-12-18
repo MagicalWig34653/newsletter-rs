@@ -393,8 +393,9 @@ impl Mailer for SmtpMailer {
             .transport(ms, ip)
             .map_err(|e| SendError::Temporary(format!("SMTP: {e}")))?;
         transport.send(msg).await.map(|_| ()).map_err(|e| {
-            // 5xx: endgültig; 4xx, Verbindungs- und sonstige Fehler: vorübergehend.
-            if e.is_permanent() {
+            // 5xx und unverständliche Antworten: endgültig (ob die Mail raus ist, ist unklar, nicht wiederholen);
+            // 4xx, Verbindungs- und sonstige Fehler: vorübergehend.
+            if e.is_permanent() || e.is_response() {
                 SendError::Permanent(format!("SMTP: {e}"))
             } else {
                 SendError::Temporary(format!("SMTP: {e}"))

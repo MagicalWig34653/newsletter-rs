@@ -115,13 +115,30 @@ fn query_of(location: &str) -> std::collections::HashMap<String, String> {
 
 impl Env {
     async fn send(&self, method: &str, uri: &str, headers: &[(&str, &str)], body: &str) -> Resp {
+        self.send_von(
+            SocketAddr::from(([192, 0, 2, 1], 40000)),
+            method,
+            uri,
+            headers,
+            body,
+        )
+        .await
+    }
+
+    async fn send_von(
+        &self,
+        peer: SocketAddr,
+        method: &str,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> Resp {
         let mut b = Request::builder().method(method).uri(uri);
         for (k, v) in headers {
             b = b.header(*k, *v);
         }
         let mut r = b.body(Body::from(body.to_string())).unwrap();
-        r.extensions_mut()
-            .insert(ConnectInfo(SocketAddr::from(([192, 0, 2, 1], 40000))));
+        r.extensions_mut().insert(ConnectInfo(peer));
         let res = self.app.clone().oneshot(r).await.unwrap();
         let status = res.status();
         let headers = res.headers().clone();
@@ -1207,4 +1224,28 @@ async fn schalter_fuer_den_assistenten_wirkt_ohne_neustart() {
         .await
         .unwrap();
     assert_eq!(e.mcp(None, ping).await.status, StatusCode::NOT_FOUND);
+}
+
+/// Die Drossel der Registrierung zählt IPv6 je /64: wechselnde Adressen aus demselben Netz helfen nicht.
+#[tokio::test]
+async fn registrierung_wird_je_ipv6_netz_gedrosselt() {
+    let e = env_mit(true).await;
+    let mut letzte = StatusCode::CREATED;
+    for i in 0..25u16 {
+        let peer = SocketAddr::from((
+            std::net::Ipv6Addr::new(0x2001, 0xdb8, 0, 1, 0, 0, 0, i + 1),
+            40000,
+        ));
+        letzte = e
+            .send_von(
+                peer,
+                "POST",
+                "/oauth/register",
+                &[("content-type", "application/json")],
+                &json!({"client_name": "Claude", "redirect_uris": [REDIRECT]}).to_string(),
+            )
+            .await
+            .status;
+    }
+    assert_eq!(letzte, StatusCode::TOO_MANY_REQUESTS);
 }

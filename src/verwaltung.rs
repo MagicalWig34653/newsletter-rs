@@ -1725,7 +1725,7 @@ fn csv_feld(s: &str) -> String {
     } else {
         s.to_string()
     };
-    if s.contains([';', '"', '\n']) {
+    if s.contains([';', '"', '\n', '\r']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
         s
@@ -3645,7 +3645,14 @@ pub fn herkunft_text(source: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::herkunft_text;
+    use super::{csv_feld, herkunft_text};
+
+    #[test]
+    fn csv_feld_quotiert_wagenruecklauf_und_schuetzt_formeln() {
+        assert_eq!(csv_feld("a\r=1+1"), "\"a\r=1+1\"");
+        assert_eq!(csv_feld("=1+1"), "'=1+1");
+        assert_eq!(csv_feld("a;b"), "\"a;b\"");
+    }
 
     #[test]
     fn herkunft_als_klartext() {
