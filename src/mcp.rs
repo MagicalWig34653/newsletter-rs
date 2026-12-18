@@ -51,6 +51,9 @@ Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „
 kommen über die Anmeldung auf der Website dazu (außer der einmaligen Übernahme aus Mailchimp über \
 import_mailchimp), wer eine neue Adresse hat, meldet sich dort damit an. Schlag \
 keinen anderen Weg vor und nenn keine Quellen oder Listen, die du nicht aus den Werkzeugen kennst. \
+Tags sind Merkmale an Adressen (z. B. wer sich für etwas vorgemerkt hat): tags zeigt sie, \
+interessenten die Personen dazu, tag_setzen, tag_speichern und tag_loeschen ändern sie nur auf ausdrücklichen \
+Wunsch; ein Tag meldet niemanden für den Newsletter an. \
 Import aus Mailchimp: erst import_mailchimp ohne ausfuehren_code (Probelauf), Ergebnis der Person \
 zeigen, nach ihrer Zustimmung mit dem ausfuehren_code des Probelaufs wiederholen.";
 
@@ -93,9 +96,12 @@ impl Server {
 /// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
 pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match werkzeug {
-        "bericht" | "newsletter_liste" | "kunden" => Some("assistent.lesen"),
+        "bericht" | "newsletter_liste" | "kunden" | "tags" | "interessenten" => {
+            Some("assistent.lesen")
+        }
         "entwurf_speichern" | "test_mail_senden" | "freigeben" | "anhalten" | "fortsetzen"
-        | "import_mailchimp" | "foto_uebernehmen" => Some("assistent.versenden"),
+        | "import_mailchimp" | "foto_uebernehmen" | "newsletter_aendern" | "tag_setzen"
+        | "tag_speichern" | "tag_loeschen" => Some("assistent.versenden"),
         _ => None,
     }
 }
@@ -108,6 +114,8 @@ pub fn adressliste(liste: &str) -> Vec<String> {
         .filter(|a| !a.is_empty())
         .collect()
 }
+
+mod tags;
 
 type Ergebnis = Result<(String, Value), String>;
 
@@ -366,6 +374,12 @@ impl Server {
             "newsletter_liste" => s.liste(args, &u).await,
             "import_mailchimp" => s.import(args, &u).await,
             "foto_uebernehmen" => s.foto(args).await,
+            "newsletter_aendern" => s.aendern(args, &z, user).await,
+            "tags" => s.tags_liste(&z).await,
+            "tag_setzen" => s.tag_setzen(args, &z, user).await,
+            "tag_speichern" => s.tag_speichern(args, &z, user).await,
+            "tag_loeschen" => s.tag_loeschen(args, &z, user).await,
+            "interessenten" => s.interessenten(args, &z, user).await,
             _ => Err(format!("unbekanntes Werkzeug {name:?}")),
         }
     }
@@ -416,6 +430,45 @@ impl Server {
             }
             m => fehler(id, -32601, &format!("unbekannte Methode {m:?}")),
         })
+    }
+
+    /// Name (`newsletter.bearbeiten`) und Kennung (`newsletter.verwalten`) eines Newsletters. Der Assistent
+    /// braucht dazu wie beim Versand sein Recht `assistent.versenden` für diesen Newsletter.
+    async fn aendern(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
+        let feld = |f: &str| match &a[f] {
+            Value::Null => Ok(None),
+            Value::String(t) => Ok(Some(t.as_str())),
+            _ => Err(format!("{f} muss ein Text sein")),
+        };
+        let (name, kennung) = (feld("name")?, feld("kennung")?);
+        if name.is_none() && kennung.is_none() {
+            return Err("Gib name, kennung oder beides an.".into());
+        }
+        let mut umfang = z.umfang("assistent.versenden");
+        for (gefragt, recht) in [
+            (name, "newsletter.bearbeiten"),
+            (kennung, "newsletter.verwalten"),
+        ] {
+            if gefragt.is_some() {
+                if !z.hat(recht) {
+                    return Err("Dafür fehlt dir das Recht.".into());
+                }
+                umfang = umfang.schnitt(&z.umfang(recht));
+            }
+        }
+        let id = self.newsletter_waehlen(&umfang, a).await?;
+        crate::newsletter::aendern(
+            &self.store,
+            id,
+            name,
+            kennung,
+            user,
+            "mcp",
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(("Gespeichert.".into(), json!({"id": id})))
     }
 
     async fn entwurf(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
@@ -715,6 +768,7 @@ impl Server {
             ohne_bestaetigung_ueberspringen: ohne,
             ausfuehren,
             umfang: umfang.clone(),
+            ziel: Some(ziel),
         };
         let b = import::importieren(&self.store, gelesen, &opt, chrono::Utc::now())
             .await
@@ -928,15 +982,31 @@ fn werkzeuge() -> Value {
                 "ausfuehren_code": {"type": "string", "description": "Code aus dem Probelauf; nur dann wird gespeichert"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "newsletter_aendern",
+            "title": "Name oder Kennung eines Newsletters ändern",
+            "description": "Ändert den Namen oder die Kennung (Kurzname in Adressen und im Chat) eines Newsletters. \
+                            Nur auf ausdrücklichen Wunsch der Person.",
+            "inputSchema": {"type": "object", "properties": {
+                "name": {"type": "string", "description": "Neuer Name (höchstens 200 Zeichen)"},
+                "kennung": {"type": "string", "description": "Neue Kennung: Kleinbuchstaben, Ziffern, Bindestriche (höchstens 40)"}
+            }},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }
     ]);
     for w in liste.as_array_mut().into_iter().flatten() {
         w["inputSchema"]["properties"]["kunde"] = kunde.clone();
-        if w["name"] != "foto_uebernehmen" {
+        let name = w["name"].as_str().unwrap_or_default();
+        if name != "foto_uebernehmen" && !name.starts_with("tag") && name != "interessenten" {
             w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
         }
     }
     if let Some(l) = liste.as_array_mut() {
+        for mut w in tags::werkzeuge() {
+            w["inputSchema"]["properties"]["kunde"] = kunde.clone();
+            l.push(w);
+        }
         l.push(json!({
             "name": "kunden",
             "title": "Kunden auflisten",

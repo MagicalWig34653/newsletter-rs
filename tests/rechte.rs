@@ -815,6 +815,97 @@ async fn import_fasst_fremde_newsletter_nicht_an() {
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
 }
 
+/// Abos einer Person (Newsletter-IDs), nach ID sortiert.
+async fn abos_von(st: &Store, email: &str) -> Vec<u64> {
+    sqlx::query_scalar(
+        "SELECT a.newsletter_id FROM abos a JOIN contacts c ON c.id = a.contact_id \
+         WHERE c.email = ? ORDER BY a.newsletter_id",
+    )
+    .bind(email)
+    .fetch_all(st.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn import_wirkt_nur_auf_den_gewaehlten_newsletter() {
+    let w = welt().await;
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    // Die Person mit Recht für alle Newsletter wählt Newsletter 1: b@ gehört nur zu Newsletter 2 und bleibt.
+    let alle = &w.personen[0].wer;
+    let r = w
+        .e
+        .post(
+            alle,
+            "/verwaltung/api/import",
+            json!({"ausfuehren": true, "newsletter": n1, "dateien": [{
+                "art": "abgemeldet", "name": "weg.csv",
+                "inhalt": "Email Address,UNSUB_TIME\nb@example.test,2026-12-01 10:00:00\na@example.test,2026-12-01 10:00:00\n"}]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["fremd"], 1, "{}", r.body);
+    let status = |m: &'static str| {
+        let st = w.e.st.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT status FROM contacts WHERE email = ?")
+                .bind(m)
+                .fetch_one(st.pool())
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(status("b@example.test").await, "subscribed");
+    assert_eq!(status("a@example.test").await, "unsubscribed");
+    // Eine neue Adresse bekommt ihr Abo nur im gewählten Newsletter.
+    let r =
+        w.e.post(
+            alle,
+            "/verwaltung/api/import",
+            json!({"ausfuehren": true, "newsletter": n2, "dateien": [{
+                "art": "angemeldet", "name": "neu.csv",
+                "inhalt": "Email Address,CONFIRM_TIME\nneu@example.test,2026-12-01 10:00:00\n"}]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(abos_von(&w.e.st, "neu@example.test").await, vec![n2]);
+}
+
+#[tokio::test]
+async fn empfaenger_hinzufuegen_wirkt_nur_auf_den_gewaehlten_newsletter() {
+    let w = welt().await;
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    let alle = &w.personen[0].wer;
+    // b@ gehört nur zu Newsletter 2: in Newsletter 1 bleibt die Person unberührt, die Antwort nennt keine ID.
+    let r =
+        w.e.post(
+            alle,
+            "/verwaltung/api/empfaenger",
+            json!({"email": "b@example.test", "newsletter": n1}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.json()["id"].is_null(), "{}", r.body);
+    assert_eq!(r.json()["bestaetigung_gesendet"], false, "{}", r.body);
+    let angefragt: Option<i64> =
+        sqlx::query_scalar("SELECT request_at FROM contacts WHERE email = 'b@example.test'")
+            .fetch_one(w.e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(angefragt, None);
+    assert_eq!(abos_von(&w.e.st, "b@example.test").await, vec![n2]);
+    // Eine neue Adresse bekommt ihr Abo nur im gewählten Newsletter.
+    let r =
+        w.e.post(
+            alle,
+            "/verwaltung/api/empfaenger",
+            json!({"email": "neu@example.test", "newsletter": n2}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(abos_von(&w.e.st, "neu@example.test").await, vec![n2]);
+}
+
 #[tokio::test]
 async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
     let w = welt().await;
@@ -1099,7 +1190,10 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         .unwrap();
     for t in l["result"]["tools"].as_array().unwrap() {
         let name = t["name"].as_str().unwrap();
-        if matches!(name, "kunden" | "foto_uebernehmen") {
+        // Tags und Interessenten gehören zum Kunden, nicht zu einem Newsletter.
+        if matches!(name, "kunden" | "foto_uebernehmen" | "interessenten")
+            || name.starts_with("tag")
+        {
             continue;
         }
         assert!(
@@ -1236,11 +1330,297 @@ async fn matrix_assistent_je_newsletter_und_person() {
     }
 }
 
+// ------------------------------------------------------------- newsletter.bearbeiten und newsletter.verwalten
+
+async fn name_und_kennung(e: &Env, n: u64) -> (String, String) {
+    sqlx::query_as("SELECT name, kennung FROM newsletters WHERE id = ?")
+        .bind(n)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap()
+}
+
+/// Recht × Newsletter × Person, Verwaltung und Assistent: den Namen ändert nur `newsletter.bearbeiten` für diesen
+/// Newsletter, die Kennung nur das Kundenrecht `newsletter.verwalten`. Ohne Recht bleibt alles, wie es war.
+#[tokio::test]
+async fn matrix_newsletter_aendern_je_newsletter_und_person() {
+    let mut w = welt().await;
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    // Dazu Personen mit dem Kundenrecht: Die Auswahl der Gruppe (nur Newsletter 1) schränkt es nicht ein.
+    w.e.gruppe("Verwalten", &["newsletter.verwalten"], Some(&[n1]))
+        .await;
+    w.e.gruppe("Chat", &["assistent.versenden"], None).await;
+    let mut personen: Vec<(Person, bool)> = vec![];
+    for p in w.personen.drain(..) {
+        personen.push((p, false));
+    }
+    for (name, gruppen) in [
+        ("verwalten", vec!["Verwalten"]),
+        ("verwalten-chat", vec!["Verwalten", "Chat"]),
+    ] {
+        let mut rechte: BTreeMap<&'static str, BTreeSet<u64>> = NEWSLETTER_RECHTE
+            .iter()
+            .map(|r| (*r, BTreeSet::new()))
+            .collect();
+        if gruppen.contains(&"Chat") {
+            rechte.insert("assistent.versenden", BTreeSet::from([n1, n2]));
+        }
+        let wer = w.e.person(&format!("{name}@example.test"), &gruppen).await;
+        personen.push((
+            Person {
+                wer,
+                name: name.into(),
+                rechte,
+            },
+            true,
+        ));
+    }
+    let e = &w.e;
+    let mut lauf = 0;
+    for (p, verwaltet) in &personen {
+        for n in [n1, n2] {
+            lauf += 1;
+            let wer = &p.name;
+            let darf = p.darf("newsletter.bearbeiten", n);
+            let irgendwo = !p.rechte["newsletter.bearbeiten"].is_empty();
+            let sonst = if irgendwo {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::FORBIDDEN
+            };
+
+            // Verwaltung: Name.
+            let vorher = name_und_kennung(e, n).await;
+            let neu = format!("Name {lauf}");
+            let r = e
+                .post(
+                    &p.wer,
+                    &format!("/verwaltung/api/newsletter/{n}/name"),
+                    json!({"name": neu}),
+                )
+                .await;
+            assert_eq!(r.status, soll(darf, sonst), "Name {n}: {wer}: {}", r.body);
+            let soll_name = if darf { neu } else { vorher.0.clone() };
+            assert_eq!(
+                name_und_kennung(e, n).await,
+                (soll_name, vorher.1.clone()),
+                "Name {n}: {wer}"
+            );
+
+            // Verwaltung: Kennung.
+            let vorher = name_und_kennung(e, n).await;
+            let neu = format!("kennung-{lauf}");
+            let r = e
+                .post(
+                    &p.wer,
+                    &format!("/verwaltung/api/newsletter/{n}/kennung"),
+                    json!({"kennung": neu}),
+                )
+                .await;
+            assert_eq!(
+                r.status,
+                soll(*verwaltet, StatusCode::FORBIDDEN),
+                "Kennung {n}: {wer}: {}",
+                r.body
+            );
+            let soll_kennung = if *verwaltet { neu } else { vorher.1.clone() };
+            assert_eq!(
+                name_und_kennung(e, n).await,
+                (vorher.0.clone(), soll_kennung),
+                "Kennung {n}: {wer}"
+            );
+
+            // Assistent: zusätzlich braucht er sein Recht für den Newsletter (beim Namen) bzw. überhaupt.
+            let vorher = name_und_kennung(e, n).await;
+            let neu = format!("Chat {lauf}");
+            let (f, t) = werkzeug(
+                e,
+                &p.wer,
+                "newsletter_aendern",
+                json!({"newsletter": n, "name": neu}),
+            )
+            .await;
+            let chat = darf && p.darf("assistent.versenden", n);
+            assert_eq!(!f, chat, "MCP Name {n}: {wer}: {t}");
+            if !chat {
+                assert!(
+                    t.starts_with("Diesen Newsletter gibt es für dich nicht")
+                        || t == "Dafür fehlt dir das Recht.",
+                    "MCP Name {n}: {wer}: {t}"
+                );
+            }
+            let soll_name = if chat { neu } else { vorher.0.clone() };
+            assert_eq!(
+                name_und_kennung(e, n).await.0,
+                soll_name,
+                "MCP Name {n}: {wer}"
+            );
+
+            let vorher = name_und_kennung(e, n).await;
+            let neu = format!("chat-{lauf}");
+            let (f, t) = werkzeug(
+                e,
+                &p.wer,
+                "newsletter_aendern",
+                json!({"newsletter": n, "kennung": neu}),
+            )
+            .await;
+            let chat = *verwaltet && p.darf("assistent.versenden", n);
+            assert_eq!(!f, chat, "MCP Kennung {n}: {wer}: {t}");
+            let soll_kennung = if chat { neu } else { vorher.1.clone() };
+            assert_eq!(
+                name_und_kennung(e, n).await.1,
+                soll_kennung,
+                "MCP Kennung {n}: {wer}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn newsletter_aendern_prueft_eingaben_und_kunde() {
+    let w = welt().await;
+    let (n1, n2) = (w.e.n1, w.e.n2);
+    let e = &w.e;
+    e.gruppe(
+        "Beides",
+        &[
+            "newsletter.bearbeiten",
+            "newsletter.verwalten",
+            "assistent.versenden",
+        ],
+        None,
+    )
+    .await;
+    let wer = e.person("beides@example.test", &["Beides"]).await;
+    let name_url = format!("/verwaltung/api/newsletter/{n1}/name");
+    let kennung_url = format!("/verwaltung/api/newsletter/{n1}/kennung");
+    let vorher = name_und_kennung(e, n1).await;
+    let zweiter = name_und_kennung(e, n2).await;
+    // Leer, zu lang, Zeilenumbruch, und doppelt: Der Assistent findet Newsletter über Name oder Kennung.
+    let lang = "x".repeat(201);
+    for name in [
+        "",
+        "   ",
+        lang.as_str(),
+        "a\nb",
+        zweiter.0.as_str(),
+        zweiter.1.as_str(),
+    ] {
+        let r = e.post(&wer, &name_url, json!({"name": name})).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Name {name:?}: {}",
+            r.body
+        );
+    }
+    let lang = "x".repeat(41);
+    for kennung in [
+        "",
+        "Mit Leerzeichen",
+        "Groß",
+        "-vorn",
+        "a/b",
+        lang.as_str(),
+        zweiter.1.as_str(),
+    ] {
+        let r = e
+            .post(&wer, &kennung_url, json!({"kennung": kennung}))
+            .await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Kennung {kennung:?}: {}",
+            r.body
+        );
+    }
+    assert_eq!(name_und_kennung(e, n1).await, vorher);
+    // Beides zugleich: Scheitert eines, bleibt auch das andere.
+    let (f, t) = werkzeug(
+        e,
+        &wer,
+        "newsletter_aendern",
+        json!({"newsletter": n1, "name": "Neu", "kennung": "a/b"}),
+    )
+    .await;
+    assert!(f, "{t}");
+    assert_eq!(name_und_kennung(e, n1).await, vorher);
+    let (f, t) = werkzeug(e, &wer, "newsletter_aendern", json!({"newsletter": n1})).await;
+    assert!(f, "{t}");
+    // Ein Newsletter eines anderen Kunden ist nicht da.
+    let k2 = sqlx::query("INSERT INTO mandanten (name, kennung) VALUES ('Zweiter Kunde', 'zwei')")
+        .execute(e.st.pool())
+        .await
+        .unwrap()
+        .last_insert_id();
+    let fremd = sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (?, 'fremd', 'Fremd')",
+    )
+    .bind(k2)
+    .execute(e.st.pool())
+    .await
+    .unwrap()
+    .last_insert_id();
+    for (pfad, body) in [
+        ("name", json!({"name": "Gekapert"})),
+        ("kennung", json!({"kennung": "gekapert"})),
+    ] {
+        let r = e
+            .post(
+                &wer,
+                &format!("/verwaltung/api/newsletter/{fremd}/{pfad}"),
+                body,
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{pfad}: {}", r.body);
+    }
+    assert_eq!(
+        name_und_kennung(e, fremd).await,
+        ("Fremd".to_string(), "fremd".to_string())
+    );
+    // Die Änderung steht im Protokoll.
+    let r = e
+        .post(&wer, &name_url, json!({"name": "  Rezepte  "}))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(name_und_kennung(e, n1).await.0, "Rezepte");
+    let zeilen: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'newsletter.aendern' AND object_id = ?",
+    )
+    .bind(n1)
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(zeilen, 1);
+}
+
+/// Konzept Abschnitt 5: Die Gruppen, die es schon gibt, bekommen die neuen Rechte.
+#[tokio::test]
+async fn bestehende_gruppen_bekommen_die_neuen_rechte() {
+    let e = Env::neu().await;
+    let mut ist: Vec<(String, String)> = sqlx::query_as(
+        "SELECT g.name, r.`right` FROM user_group_rights r JOIN user_groups g ON g.id = r.group_id \
+         WHERE g.mandant_id = 1 AND r.`right` LIKE 'newsletter.%'",
+    )
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    ist.sort();
+    let soll = [
+        ("Adresspflege", "newsletter.bearbeiten"),
+        ("Verwaltung", "newsletter.bearbeiten"),
+        ("Verwaltung", "newsletter.verwalten"),
+    ];
+    assert_eq!(ist, soll.map(|(g, r)| (g.to_string(), r.to_string())));
+}
+
 // -------------------------------------------------------------------------------- keine Abfrage ohne Filter
 
 /// Jedes Recht ist entweder ein Newsletter-Recht (gilt je Newsletter) oder ein Kundenrecht (gilt für den ganzen
 /// Kunden). Ein neues Recht muss hier eingeordnet werden, sonst fällt dieser Test durch.
 const KUNDENRECHTE: &[&str] = &[
+    "newsletter.verwalten",
     "benutzer.verwalten",
     "gruppen.verwalten",
     "mailserver.verwalten",
@@ -1568,4 +1948,16 @@ async fn bestehende_gruppen_sehen_alle_newsletter() {
         assert!(g.newsletter.is_empty());
     }
     let _ = &e.mail;
+}
+
+/// Für Name und Kennung gibt es noch keine Seite: Das Recht sagt selbst, wo man ändert und was man dazu braucht.
+#[test]
+fn newsletter_rechte_nennen_den_chat() {
+    for recht in ["newsletter.bearbeiten", "newsletter.verwalten"] {
+        let text = benutzer::recht_name(recht);
+        assert!(
+            text.contains("im Chat") && text.contains("Chat-Recht"),
+            "{recht}: {text}"
+        );
+    }
 }

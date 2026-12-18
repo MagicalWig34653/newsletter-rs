@@ -236,7 +236,8 @@ impl Store {
                  ON DUPLICATE KEY UPDATE request_source = VALUES(request_source), \
                    request_consent_version = VALUES(request_consent_version), request_at = VALUES(request_at), \
                    request_ip = VALUES(request_ip), confirm_token = VALUES(confirm_token), \
-                   confirm_expires_at = VALUES(confirm_expires_at)",
+                   confirm_expires_at = VALUES(confirm_expires_at), \
+                   unsubscribe_token = COALESCE(unsubscribe_token, VALUES(unsubscribe_token))",
             )
             .bind(id)
             .bind(newsletter)
@@ -401,7 +402,7 @@ impl Store {
                 sqlx::query(
                     "UPDATE abos SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
                      status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL \
-                     WHERE contact_id = ? AND id = COALESCE(?, id)",
+                     WHERE contact_id = ? AND id = COALESCE(?, id) AND status <> 'ohne'",
                 )
                 .bind(millis(now))
                 .bind(id)
@@ -474,10 +475,17 @@ impl Store {
                 "Dieser Empfänger ist bereinigt und bekommt ohnehin keine Mails.".into(),
             ));
         }
+        if status == crate::store::STATUS_OHNE {
+            return Err(StoreError::State(
+                "Diese Adresse ist nur vorgemerkt und bekommt keinen Newsletter.".into(),
+            ));
+        }
         abo_abgleichen(&mut tx, contact).await?;
         // nl-frei: Aufrufer hat `kontakt_gate` bestanden
         let abos: Vec<(u64, u64)> =
-            sqlx::query_as("SELECT id, newsletter_id FROM abos WHERE contact_id = ? FOR UPDATE")
+            sqlx::query_as(
+                "SELECT id, newsletter_id FROM abos WHERE contact_id = ? AND status <> 'ohne' FOR UPDATE",
+            )
                 .bind(contact)
                 .fetch_all(&mut *tx)
                 .await?;
@@ -702,13 +710,13 @@ async fn abmelde_ziel(
 }
 
 /// Schreibt den Stand der Person nach `contacts`: angemeldet, sobald ein Abo angemeldet ist; sonst bleibt
-/// „bereinigt“; sonst abgemeldet vor wartend. Nachweis und Zeiten kommen vom maßgeblichen Abo (bei einem
+/// „bereinigt“; sonst abgemeldet vor wartend vor „ohne“ (nur vorgemerkt). Nachweis und Zeiten kommen vom maßgeblichen Abo (bei einem
 /// Newsletter ist das eine genaue Kopie). Ohne Abo ändert sich nichts.
 pub async fn person_spiegeln(conn: &mut MySqlConnection, contact: u64) -> Result<(), sqlx::Error> {
     // nl-frei: Systemlauf: Spiegel der Person nach einer Änderung an ihren Abos
     let abo: Option<u64> = sqlx::query_scalar(
         "SELECT a.id FROM abos a JOIN newsletters n ON n.id = a.newsletter_id WHERE a.contact_id = ? \
-         ORDER BY FIELD(a.status, 'subscribed', 'unsubscribed', 'pending'), n.standard IS NULL, \
+         ORDER BY FIELD(a.status, 'subscribed', 'unsubscribed', 'pending', 'ohne'), n.standard IS NULL, \
            a.unsubscribed_at DESC, a.id LIMIT 1",
     )
     .bind(contact)

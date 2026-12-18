@@ -137,6 +137,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(empfaenger_liste).post(empfaenger_anlegen),
         )
         .route("/verwaltung/api/empfaenger.csv", get(empfaenger_csv))
+        .route("/verwaltung/api/tags", get(tags::liste).post(tags::anlegen))
+        .route("/verwaltung/api/tags/{id}", post(tags::aendern))
+        .route("/verwaltung/api/tags/{id}/loeschen", post(tags::loeschen))
+        .route("/verwaltung/api/empfaenger/{id}/tags", post(tags::setzen))
         .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
         .route(
             "/verwaltung/api/empfaenger/{id}/abmelden",
@@ -196,6 +200,14 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(gruppen_liste).post(gruppe_anlegen),
         )
         .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
+        .route(
+            "/verwaltung/api/newsletter/{id}/name",
+            post(newsletter_name),
+        )
+        .route(
+            "/verwaltung/api/newsletter/{id}/kennung",
+            post(newsletter_kennung),
+        )
         .route(
             "/verwaltung/api/gruppen/{id}/newsletter",
             post(gruppe_newsletter),
@@ -489,6 +501,8 @@ macro_rules! koerper {
         }
     };
 }
+
+mod tags;
 
 /// Fehler der Datenbankschicht als Antwort.
 fn store_fehler(was: &str, e: StoreError) -> Response {
@@ -1504,7 +1518,12 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
                 warnungen.push(json!({"art": "angehalten", "text": format!("Der Versand „{betreff}“ ist angehalten."), "versand": id}));
             }
             if fehl > 0 {
-                warnungen.push(json!({"art": "fehlschlaege", "text": format!("{fehl} Sendungen von „{betreff}“ sind endgültig gescheitert."), "versand": id}));
+                let (sendung, ist) = if fehl == 1 {
+                    ("Sendung", "ist")
+                } else {
+                    ("Sendungen", "sind")
+                };
+                warnungen.push(json!({"art": "fehlschlaege", "text": format!("{fehl} {sendung} von „{betreff}“ {ist} endgültig gescheitert."), "versand": id}));
             }
             json!({
                 "id": id, "betreff": betreff, "status": status, "zustand": versand::zustand(&status),
@@ -1566,7 +1585,8 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
         n as u64
     };
     if unzustellbar > 0 {
-        warnungen.push(json!({"art": "unzustellbar", "text": format!("{unzustellbar} Empfänger sind zurzeit nicht erreichbar.")}));
+        let ist = if unzustellbar == 1 { "ist" } else { "sind" };
+        warnungen.push(json!({"art": "unzustellbar", "text": format!("{unzustellbar} Empfänger {ist} zurzeit nicht erreichbar.")}));
     }
     Ok(json!({
         "angemeldet": n("subscribed"),
@@ -1584,15 +1604,17 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct Filter {
-    suche: String,
-    status: String,
-    seite: u32,
+pub(crate) struct Filter {
+    pub(crate) suche: String,
+    pub(crate) status: String,
+    /// Nur Personen mit diesem Tag.
+    pub(crate) tag: Option<u64>,
+    pub(crate) seite: u32,
     /// Nur für den Download-Link, der keinen Kopf `X-Mandant` mitschicken kann.
-    kunde: Option<u64>,
+    pub(crate) kunde: Option<u64>,
 }
 
-fn filter_sql(
+pub(crate) fn filter_sql(
     f: &Filter,
     mandant: u64,
     umfang: &Umfang,
@@ -1605,7 +1627,14 @@ fn filter_sql(
         "abgemeldet" => wo.push("c.status = 'unsubscribed'".into()),
         "bereinigt" => wo.push("c.status = 'cleaned'".into()),
         "unzustellbar" => wo.push(UNZUSTELLBAR.into()),
+        "ohne" => wo.push("c.status = 'ohne'".into()),
         _ => return Err(fehler(StatusCode::BAD_REQUEST, "Unbekannter Status.")),
+    }
+    if let Some(tag) = f.tag {
+        wo.push(format!(
+            "EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id \
+             WHERE ct.contact_id = c.id AND t.id = {tag} AND t.mandant_id = {mandant})"
+        ));
     }
     let suche = f.suche.trim().to_ascii_lowercase();
     let muster = if suche.is_empty() {
@@ -1668,9 +1697,23 @@ async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -
         Ok(n) => n,
         Err(e) => return failure("Empfänger zählen", e),
     };
+    let ids: Vec<u64> = rows.iter().map(|r| r.get(0)).collect();
+    let tags = match a.o.store.fuer(s.mandant).tags_von(&ids).await {
+        Ok(t) => t,
+        Err(e) => return store_fehler("Tags lesen", e),
+    };
     let liste: Vec<Value> = rows
         .iter()
-        .map(|r| empf_json(r, r.get::<i64, _>(7) != 0))
+        .map(|r| {
+            let mut v = empf_json(r, r.get::<i64, _>(7) != 0);
+            v["tags"] = tags
+                .get(&r.get::<u64, _>(0))
+                .into_iter()
+                .flatten()
+                .map(|t| json!({"id": t["id"], "name": t["name"]}))
+                .collect();
+            v
+        })
         .collect();
     ok(json!({"empfaenger": liste, "gesamt": gesamt, "seite": seite, "pro_seite": SEITE}))
 }
@@ -1689,36 +1732,33 @@ fn csv_feld(s: &str) -> String {
     }
 }
 
-async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>) -> Response {
-    if let Some(m) = f.kunde {
-        h.insert("x-mandant", HeaderValue::from(m));
-    }
-    let s = tor!(a, h, false, Some("kontakte.export"));
-    if let Err(r) = bestaetigt(&a, &s, BESTAETIGUNG_EXPORT) {
-        return r;
-    }
-    let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.export")) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
+/// Die Empfängerliste als CSV (Verwaltung und Assistent); `wo` und `muster` kommen aus [`filter_sql`].
+pub(crate) async fn csv_text(
+    st: &Store,
+    wo: &str,
+    muster: Option<String>,
+    tag: Option<u64>,
+) -> Result<(String, usize), StoreError> {
     let q =
         format!("SELECT {EMPF_SPALTEN}, ({UNZUSTELLBAR}) FROM contacts c WHERE {wo} ORDER BY c.id");
     let mut sel = sqlx::query(sqlx::AssertSqlSafe(q));
     if let Some(m) = muster {
         sel = sel.bind(m);
     }
-    let rows = match sel.fetch_all(a.o.store.pool()).await {
-        Ok(r) => r,
-        Err(e) => return failure("Export", e),
-    };
+    let rows = sel.fetch_all(st.pool()).await?;
+    let ids: Vec<u64> = rows.iter().map(|r| r.get(0)).collect();
+    let tags = st.tags_von(&ids).await?;
     let zeit = |t: Option<NaiveDateTime>| {
         t.map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string())
             .unwrap_or_default()
     };
     let mut out = String::from(
-        "email;status;unzustellbar;herkunft;angemeldet_am;bestaetigt_am;abgemeldet_am\n",
+        "email;status;unzustellbar;herkunft;angemeldet_am;bestaetigt_am;abgemeldet_am;tags",
     );
+    out.push_str(if tag.is_some() { ";tag_seit\n" } else { "\n" });
     for r in &rows {
+        let eigene = tags.get(&r.get::<u64, _>(0)).map_or(&[][..], Vec::as_slice);
+        let namen: Vec<&str> = eigene.iter().filter_map(|t| t["name"].as_str()).collect();
         out.push_str(
             &[
                 csv_feld(&r.get::<String, _>(1)),
@@ -1732,17 +1772,45 @@ async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>)
                 zeit(r.get(4)),
                 zeit(r.get(5)),
                 zeit(r.get(6)),
+                csv_feld(&namen.join(", ")),
             ]
             .join(";"),
         );
+        if let Some(tag) = tag {
+            let seit = eigene
+                .iter()
+                .find(|t| t["id"] == tag)
+                .and_then(|t| serde_json::from_value::<NaiveDateTime>(t["seit"].clone()).ok());
+            out.push(';');
+            out.push_str(&zeit(seit));
+        }
         out.push('\n');
     }
+    Ok((out, rows.len()))
+}
+
+async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>) -> Response {
+    if let Some(m) = f.kunde {
+        h.insert("x-mandant", HeaderValue::from(m));
+    }
+    let s = tor!(a, h, false, Some("kontakte.export"));
+    if let Err(r) = bestaetigt(&a, &s, BESTAETIGUNG_EXPORT) {
+        return r;
+    }
+    let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.export")) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (out, zeilen) = match csv_text(&a.o.store.fuer(s.mandant), &wo, muster, f.tag).await {
+        Ok(v) => v,
+        Err(e) => return store_fehler("Export", e),
+    };
     log(
         &a,
         &s,
         "kontakt.export",
         ("contact", None),
-        &format!("{} Zeilen", rows.len()),
+        &format!("{zeilen} Zeilen"),
     )
     .await;
     let mut r = out.into_response();
@@ -1855,7 +1923,7 @@ async fn empfaenger_daten(
         verlauf.push((at, json!({"art": "sendung", "status": status, "text": text, "versand": s.get::<u64, _>(5)})));
     }
     let aenderungen = sqlx::query(
-        "SELECT a.at, a.action, u.name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id \
+        "SELECT a.at, a.action, u.name, a.details FROM audit_log a LEFT JOIN users u ON u.id = a.user_id \
          WHERE a.object_type = 'contact' AND a.object_id = ? ORDER BY a.id",
     )
     .bind(id)
@@ -1870,6 +1938,8 @@ async fn empfaenger_daten(
             "kontakt.abmelden" => "abgemeldet",
             "kontakt.aendern" => "neue Adresse eingetragen, Bestätigungs-Mail verschickt",
             "kontakt.aendern_verwerfen" => "neue Adresse verworfen",
+            "kontakt.tag_setzen" => "ein Tag gesetzt",
+            "kontakt.tag_entfernen" => "ein Tag entfernt",
             _ => "geändert",
         };
         verlauf.push((
@@ -1896,6 +1966,8 @@ async fn empfaenger_daten(
         );
         verlauf.push((z.get(0), json!({"art": art, "text": text, "ip": ip})));
     }
+    let tags = st.tags_von(&[id]).await?.remove(&id).unwrap_or_default();
+    let vormerkungen = st.vormerkungen(id, &r.get::<String, _>(0)).await?;
     verlauf.sort_by_key(|(t, _)| *t);
     let verlauf: Vec<Value> = verlauf
         .into_iter()
@@ -1922,6 +1994,8 @@ async fn empfaenger_daten(
             "neue_adresse": neue_adresse,
         },
         "verlauf": verlauf,
+        "tags": tags,
+        "vormerkungen": vormerkungen,
     }))
 }
 
@@ -1971,6 +2045,34 @@ async fn empfaenger_anlegen(
         Err(StoreError::NotFound) => None,
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
+    // Eine Person, die es nur bei einem anderen Newsletter gibt, bleibt unberührt; die Antwort nennt keine ID.
+    let mehrere = match st.pool().acquire().await {
+        Ok(mut c) => crate::newsletter::hat_mehrere(&mut c, s.mandant).await,
+        Err(e) => Err(e),
+    };
+    let mehrere = match mehrere {
+        Ok(m) => m,
+        Err(e) => return failure("Newsletter lesen", e),
+    };
+    if let Some((id, _)) = vorhanden.as_ref().filter(|_| mehrere) {
+        let filter = crate::rechte::Umfang::Auswahl([ziel].into()).kontakte("c");
+        // nl-frei: das ist der Filter selbst (`Umfang::kontakte`)
+        let q = format!("SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {filter}");
+        match sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(q))
+            .bind(id)
+            .fetch_one(st.pool())
+            .await
+        {
+            Ok(0) => {
+                return ok(
+                    json!({"id": null, "bestaetigung_gesendet": false, "grund": "vorhanden"}),
+                );
+            }
+            Ok(_) => {}
+            Err(e) => return failure("Empfänger lesen", e),
+        }
+    }
+    let neu = vorhanden.is_none();
     let mut grund = None;
     if let Some((id, status)) = &vorhanden {
         if status == crate::store::STATUS_SUBSCRIBED {
@@ -2027,6 +2129,17 @@ async fn empfaenger_anlegen(
         Ok(c) => c.id,
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
+    // Eine neue Person bekommt ihr Abo im gewählten Newsletter (bei nur einem Newsletter hat `signup` es schon).
+    if neu {
+        let angelegt = async {
+            let mut c = st.pool().acquire().await?;
+            crate::newsletter::abo_anlegen(&mut c, id, ziel).await
+        }
+        .await;
+        if let Err(e) = angelegt {
+            return failure("Abo anlegen", e);
+        }
+    }
     log(&a, &s, "kontakt.anlegen", ("contact", Some(id)), "").await;
     ok(
         json!({"id": id, "bestaetigung_gesendet": gesendet, "grund": if gesendet { None } else { grund }}),
@@ -2064,6 +2177,9 @@ fn bestaetigung_frage(
                  bereinigt. Die Bestätigungs-Mail versucht es noch einmal. Newsletter gehen erst nach der \
                  Bestätigung an sie."
                 .to_string(),
+            crate::store::STATUS_OHNE => "Diese Adresse ist bisher nur vorgemerkt. Newsletter gehen erst nach \
+                 der Bestätigung an sie."
+                .to_string(),
             _ => "Die Adresse steht schon in der Liste, ist aber noch nicht bestätigt. Newsletter gehen erst nach \
                  der Bestätigung an sie."
                 .to_string(),
@@ -2082,7 +2198,7 @@ fn bestaetigung_frage(
         an: an.to_string(),
         betreff: crate::mailer::confirm_mail(&ms.absender_name, liste, an, "").subject,
         absender: MailFrage::absender_von(ms),
-        gueltig: Some("7 Tage".into()),
+        gueltig: Some(format!("{} Tage", crate::store::confirm_ttl().num_days())),
         hinweis: Some(hinweis),
         knopf: "Bestätigungs-Mail senden",
     }
@@ -2743,9 +2859,10 @@ struct ImportAuftrag {
 async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("import.ausfuehren"));
     let b: ImportAuftrag = koerper!(body);
-    if let Err(r) = ziel_pruefen(&a, &s, "import.ausfuehren", b.newsletter).await {
-        return r;
-    }
+    let ziel = match ziel_pruefen(&a, &s, "import.ausfuehren", b.newsletter).await {
+        Ok(n) => n,
+        Err(r) => return r,
+    };
     if b.dateien.is_empty() {
         return fehler(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -2805,6 +2922,7 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         ohne_bestaetigung_ueberspringen: b.ohne_bestaetigung_ueberspringen,
         ausfuehren: b.ausfuehren,
         umfang: s.zugriff.umfang("import.ausfuehren"),
+        ziel: Some(ziel),
     };
     let st = a.o.store.fuer(s.mandant);
     match import::importieren(&st, gelesen, &opt, (a.o.clock)()).await {
@@ -3263,6 +3381,58 @@ async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: By
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Rechte setzen", e),
+    }
+}
+
+// ---------------------------------------------------------------- Newsletter (Name und Kennung)
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Name {
+    name: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Kennung {
+    kennung: String,
+}
+
+async fn newsletter_name(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("newsletter.bearbeiten"));
+    // Ein Newsletter außerhalb des Umfangs gibt es für die Person nicht.
+    if !s.zugriff.umfang("newsletter.bearbeiten").enthaelt(id) {
+        return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
+    }
+    let b: Name = koerper!(body);
+    newsletter_aendern(&a, &s, id, Some(&b.name), None).await
+}
+
+async fn newsletter_kennung(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    // Kundenrecht: gilt für alle Newsletter des Kunden.
+    let s = tor!(a, h, true, Some("newsletter.verwalten"));
+    let b: Kennung = koerper!(body);
+    newsletter_aendern(&a, &s, id, None, Some(&b.kennung)).await
+}
+
+async fn newsletter_aendern(
+    a: &App,
+    s: &Sitzung,
+    id: u64,
+    name: Option<&str>,
+    kennung: Option<&str>,
+) -> Response {
+    let st = a.o.store.fuer(s.mandant);
+    let von = Some(s.benutzer.id);
+    match crate::newsletter::aendern(&st, id, name, kennung, von, "web", (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => store_fehler("Newsletter ändern", e),
     }
 }
 

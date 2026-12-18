@@ -144,6 +144,41 @@ wirft(
     'keine Verbindung'
 );
 
+// Vormerken (Interessentenliste): eigener Weg, gleiche Signatur und Auswertung
+$t = new Attrappe(200, '{"ergebnis":"danke"}');
+$c = new Client('https://news.example.test/', Schluessel::ausText(KEY), transport: $t, uhr: fn() => 1796454000);
+$e = $c->vormerken('kurs', 'leser@example.test', true, 'v1', 'token-2', einwilligungText: 'PLATZHALTER', quelle: 'kursseite', leserIp: '198.51.100.12');
+pruefe($e->ok && $e->status === 200, 'Vormerken Erfolg');
+$a = $t->anfragen[0];
+pruefe($a['url'] === 'https://news.example.test/api/website/interesse', 'Vormerken URL: ' . $a['url']);
+pruefe(json_decode($a['body'], true) === [
+    'tag' => 'kurs',
+    'email' => 'leser@example.test',
+    'einwilligung' => true,
+    'einwilligung_version' => 'v1',
+    'einwilligung_text' => 'PLATZHALTER',
+    'website' => '',
+    'quelle' => 'kursseite',
+    'leser_ip' => '198.51.100.12',
+    'turnstile' => 'token-2',
+], 'Vormerken Body: ' . $a['body']);
+pruefe(in_array('X-Newsletter-Signatur: ' . Signatur::berechne(KEY, 1796454000, $a['body']), $a['kopf'], true), 'Vormerken Signatur');
+
+foreach ([[422, 'einwilligung'], [429, null], [503, null]] as [$s, $feld]) {
+    $t = new Attrappe($s, json_encode(['fehler' => 'x', 'feld' => $feld]));
+    $e = (new Client('https://news.example.test', Schluessel::ausText(KEY), transport: $t))->vormerken('kurs', 'l@example.test', true, 'v1', 't');
+    pruefe(!$e->ok && $e->status === $s && $e->meldung !== '', "Vormerken Status $s als Ergebnis");
+}
+// 404: unbekannter Tag oder Newsletter-System ohne diesen Weg
+foreach ([400, 401, 404] as $s) {
+    $t = new Attrappe($s, '{"fehler":"tag"}');
+    wirft(
+        fn() => (new Client('https://news.example.test', Schluessel::ausText(KEY), transport: $t))->vormerken('kurs', 'l@example.test', true, 'v1', 't'),
+        AbgelehntException::class,
+        "Vormerken Status $s"
+    );
+}
+
 // 4. Konfiguration
 wirft(fn() => new Client('http://news.example.test', Schluessel::ausText(KEY)), KonfigurationException::class, 'http ohne localhost');
 new Client('http://127.0.0.1:8080', Schluessel::ausText(KEY)); // für Tests erlaubt

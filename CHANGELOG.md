@@ -12,6 +12,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   ohne Angabe bleibt alles wie bisher. Anlegen lässt sich ein zweiter Newsletter noch nicht (Stufe D).
 - Der Abmeldeweg heißt überall „abmelden“ (Mail-Fuß, Betreff „Vom Newsletter abmelden“, Abmeldeseite), nicht mehr
   teils „abbestellen“.
+- Interessentenliste: Die eigene Website kann Personen über die PHP-Bibliothek (`vormerken`) für ein Angebot
+  vormerken. Erst der Klick in der Mail setzt den Tag, zum Newsletter meldet das niemanden an. Verwaltung und
+  Assistent können Tags pflegen, danach filtern und exportieren. Neuer Status „kein newsletter“. Neue
+  Datenbank-Migration `0028`; vor dem Update wie gewohnt sichern.
+- Zwei neue Rechte in „Gruppen und Rechte“: „Name eines Newsletters im Chat ändern“ (je Newsletter) und „Kennung (Kurzname) eines
+  Newsletters im Chat ändern“ (ganzer Kunde). Geändert wird vorerst im Chat mit dem Assistenten. Die Gruppe „Verwaltung“
+  bekommt beide, „Adresspflege“ das erste. Neue Datenbank-Migration `0027`; vor dem Update wie gewohnt sichern.
 - Verwaltung: In der Empfängerliste ist die Adresse am Handy ganz zu lesen, Suche und Status stehen bündig. Das Datum
   heißt „Eingetragen am“ statt „Angemeldet“, weil es auch bei unbestätigten Adressen steht.
 - Betrieb: `update.sh` sichert vor jedem Update selbst (`scripts/backup-db.sh`, auch für die externe MariaDB im Swarm);
@@ -96,6 +103,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Oben in der Seitenleiste steht der Name des Kunden statt des Absendernamens.
 - Seite „Mailserver“: Eine lange Absenderzeile macht sie am Handy nicht mehr breiter als den Bildschirm, und eine
   Ablehnung beim Speichern ist im Dialog ohne Scrollen zu sehen.
+- Betrieb: Bricht ein Update oder Rückweg ab, bleibt in `.env` der bisherige Stand stehen. Derselbe Befehl holt es nach;
+  vorher meldete er „schon aktuell“. `admin.sh` ohne `.env` sagt jetzt, was fehlt.
+- Verwaltung: Bei genau einem Fall steht auf der Übersicht und nach der Freigabe die Einzahl („1 Empfänger ist …“,
+  „1 Mail“).
 
 ### Wichtig beim Update
 - Mailserver im eigenen Netz (z. B. ein Relay im selben Docker-Netz, auch ein beim ersten Start aus `SMTP_*`

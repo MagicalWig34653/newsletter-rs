@@ -18,6 +18,11 @@
     | 'abgemeldet'
     | 'abmeldelink'
     | 'abmeldelink-danke'
+    | 'vormerkung-bestaetigen'
+    | 'vormerkung-bestaetigt'
+    | 'vormerkung-austragen'
+    | 'vormerkung-ausgetragen'
+    | 'vormerkung-ungueltig'
     | 'link-ungueltig'
     | 'geschlossen'
     | 'zuviele'
@@ -31,6 +36,8 @@
     knopf: 'Anmelden',
     thema: '',
   });
+  // Gültigkeit des Bestätigungslinks in Tagen; kommt nur vom Server, damit es genau einen Wert gibt.
+  let fristTage = $state(0);
 
   const titel: Record<Exclude<Ansicht, 'anmelden'>, string> = {
     laden: 'Newsletter',
@@ -43,6 +50,11 @@
     'abmeldelink-danke': 'Bitte prüfen Sie Ihr Postfach',
     'link-ungueltig': 'Dieser Link ist nicht mehr gültig',
     geschlossen: 'Zurzeit keine Anmeldung',
+    'vormerkung-bestaetigen': 'Eintrag bestätigen',
+    'vormerkung-bestaetigt': 'Ihr Eintrag ist bestätigt.',
+    'vormerkung-austragen': 'Austragen',
+    'vormerkung-ausgetragen': 'Sie sind ausgetragen.',
+    'vormerkung-ungueltig': 'Dieser Link ist nicht mehr gültig.',
     zuviele: 'Einen Moment bitte',
     stoerung: 'Das hat leider nicht geklappt',
     unbekannt: 'Seite nicht gefunden',
@@ -84,6 +96,9 @@
   // Links zu Datenschutz und Impressum, nur die beim Kunden eingetragenen.
   let rechtliches = $state<{ name: string; adresse: string }[]>([]);
   let art = $state<'bestaetigen' | 'abmelden'>('bestaetigen');
+  // Links aus der Mail zur Vormerkung (`/vormerkung/…`): welcher Schritt und für welchen Tag.
+  const vormerkung = pfad === '/vormerkung/bestaetigen' ? 'bestaetigen' : pfad === '/vormerkung/abmelden' ? 'abmelden' : null;
+  let tag = $state('');
   let email = $state('');
   let einwilligung = $state(false);
   let website = $state('');
@@ -119,6 +134,10 @@
     }
   }
 
+  function vormerkFehler(status: number) {
+    zeige(status === 404 || status === 410 ? 'vormerkung-ungueltig' : 'stoerung');
+  }
+
   onMount(async () => {
     const q = new URLSearchParams();
     if (kunde) q.set('kunde', kunde);
@@ -130,13 +149,19 @@
         if (typeof v === 'string' && (v || k === 'thema')) texte[k] = v;
       }
       if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
+      if (typeof r.daten.frist_tage === 'number') fristTage = r.daten.frist_tage;
       rechtliches = [
         { name: 'Datenschutz', adresse: r.daten.datenschutz_url },
         { name: 'Impressum', adresse: r.daten.impressum_url },
       ].filter((l): l is { name: string; adresse: string } => typeof l.adresse === 'string' && l.adresse !== '');
       return r;
     });
-    if (pfad === '/anmelden' || seite) {
+    if (vormerkung) {
+      const [r] = await Promise.all([api('GET', `/api/interesse/${vormerkung}?token=${encodeURIComponent(token)}`), einst]);
+      if (typeof r.daten.tag === 'string') tag = r.daten.tag;
+      if (r.status === 200) zeige(vormerkung === 'bestaetigen' ? 'vormerkung-bestaetigen' : 'vormerkung-austragen');
+      else vormerkFehler(r.status);
+    } else if (pfad === '/anmelden' || seite) {
       const r = await einst;
       if (seite && r.status === 404) zeige('unbekannt');
       else if (Array.isArray(r.daten.liste) && !liste.length) zeige('geschlossen');
@@ -227,6 +252,16 @@
     await zeige('abgemeldet');
     // Der Knopf „Auch von allen anderen …“ verschwindet; der Fokus geht auf die Überschrift.
     if (alle) ueberschrift?.focus();
+  }
+
+  async function vormerken(e: SubmitEvent) {
+    e.preventDefault();
+    if (sendet || !vormerkung) return;
+    sendet = true;
+    const r = await api('POST', `/api/interesse/${vormerkung}`, { token });
+    sendet = false;
+    if (r.status === 200) zeige(vormerkung === 'bestaetigen' ? 'vormerkung-bestaetigt' : 'vormerkung-ausgetragen');
+    else vormerkFehler(r.status);
   }
 
   const knopf =
@@ -362,6 +397,7 @@
               aria-describedby={fehlerFeld === 'einwilligung' ? 'fehler' : undefined}
               class={haken}
             />
+            <!-- Wer diesen Satz ändert, setzt `STANDARD_EINWILLIGUNG` (src/newsletter.rs) hoch: Er ist der Nachweis. -->
             <Label for="einwilligung" class="block cursor-pointer text-[1.0625rem] leading-normal font-normal">
               Ich möchte {newsletterVon} per <span class="whitespace-nowrap">E-Mail</span> erhalten. Die Abmeldung ist jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>
               möglich.
@@ -386,7 +422,7 @@
         klicken Sie in jeder auf den Link, um die Anmeldung zu bestätigen.
       </p>
       <p class={leise}>
-        Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach. Die Links sind 7 Tage gültig. Für
+        Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach. {#if fristTage}Die Links sind {fristTage} Tage gültig.{/if} Für
         Newsletter, für die Sie schon angemeldet sind, schicken wir Ihnen keine weitere <span class="whitespace-nowrap">E-Mail</span>.
       </p>
     {:else if ansicht === 'danke'}
@@ -395,7 +431,7 @@
         Ihre Anmeldung zu bestätigen. Erst dann erhalten Sie unseren Newsletter.
       </p>
       <p class={leise}>
-        Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach. Der Link ist 7 Tage gültig. Wenn Sie schon
+        Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach. {#if fristTage}Der Link ist {fristTage} Tage gültig.{/if} Wenn Sie schon
         angemeldet sind, schicken wir Ihnen keine weitere <span class="whitespace-nowrap">E-Mail</span>.
       </p>
     {:else if ansicht === 'bestaetigen'}
@@ -446,6 +482,21 @@
       </p>
     {:else if ansicht === 'geschlossen'}
       <p class={absatz}>Hier ist gerade keine Anmeldung möglich.</p>
+    {:else if ansicht === 'vormerkung-bestaetigen' || ansicht === 'vormerkung-austragen'}
+      {#if tag}<p class={absatz}>{tag}</p>{/if}
+      <form method="post" class="mt-7" onsubmit={vormerken}>
+        <Button type="submit" class={knopf} disabled={sendet}>{ansicht === 'vormerkung-bestaetigen' ? 'Bestätigen' : 'Austragen'}</Button>
+      </form>
+    {:else if ansicht === 'vormerkung-bestaetigt' || ansicht === 'vormerkung-ausgetragen'}
+      <p class={leise}>Sie können diese Seite schließen.</p>
+    {:else if ansicht === 'vormerkung-ungueltig'}
+      <p class={absatz}>
+        {#if vormerkung === 'bestaetigen'}
+          Bitte tragen Sie sich auf der Website noch einmal ein.
+        {:else}
+          Wenn Sie keine Mails mehr möchten, antworten Sie auf die Mail, die Sie bekommen haben.
+        {/if}
+      </p>
     {:else if ansicht === 'abmeldelink'}
       {@render linkFormular(false)}
     {:else if ansicht === 'abmeldelink-danke'}
@@ -463,7 +514,7 @@
           Haben Sie Ihre Anmeldung bereits bestätigt? Dann ist alles erledigt und Sie müssen nichts weiter tun.
         </p>
         <p class={absatz}>
-          Ansonsten ist der Link abgelaufen (er gilt 7 Tage) oder wurde durch eine neuere <span class="whitespace-nowrap">E-Mail</span> ersetzt. Sie können sich
+          Ansonsten ist der Link abgelaufen {#if fristTage}(er gilt {fristTage} Tage){/if} oder wurde durch eine neuere <span class="whitespace-nowrap">E-Mail</span> ersetzt. Sie können sich
           einfach noch einmal anmelden.
         </p>
         <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
@@ -480,7 +531,7 @@
       <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
     {:else if ansicht === 'stoerung'}
       <p class={absatz}>Gerade gibt es eine Störung bei uns. Bitte versuchen Sie es später noch einmal.</p>
-      <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
+      {#if !vormerkung}<p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>{/if}
     {:else if ansicht === 'unbekannt'}
       <p class={absatz}>
         Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse oder melden Sie sich hier für unseren Newsletter

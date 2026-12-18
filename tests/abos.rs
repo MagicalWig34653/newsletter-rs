@@ -602,3 +602,61 @@ async fn ein_newsletter_bleibt_wie_bisher_auch_nach_geaenderten_kundentexten() {
     );
     assert!(!mails[0].body.contains(PRAXIS), "{}", mails[0].body);
 }
+
+/// Vorgemerkt (Status `ohne`, Karte 1214D1B3) mit dem Abo, das der Spiegel bei nur einem Newsletter anlegt: ohne
+/// Abmelde-Link.
+async fn vorgemerkt(e: &Env, email: &str) {
+    sql(
+        &e.st,
+        &format!(
+            "INSERT INTO contacts (mandant_id, email, status, source) VALUES (1, '{email}', 'ohne', 'website');
+             INSERT INTO abos (contact_id, newsletter_id, status, source) SELECT c.id, n.id, 'ohne', 'website' \
+               FROM contacts c JOIN newsletters n ON n.kennung = 'praxis' WHERE c.email = '{email}'"
+        ),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn vorgemerkte_person_bekommt_mit_der_anmeldung_einen_abmelde_link() {
+    let e = env().await;
+    vorgemerkt(&e, "vorgemerkt@example.test").await;
+    let tokens = e.angemeldet("vorgemerkt@example.test", &["praxis"]).await;
+    let (s, b) = e
+        .post("/api/abmelden", json!({"token": von(&tokens, PRAXIS)}))
+        .await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(
+        e.abo("vorgemerkt@example.test", "praxis").await.as_deref(),
+        Some("unsubscribed")
+    );
+}
+
+#[tokio::test]
+async fn ein_abo_ohne_zaehlt_weder_beim_spiegeln_noch_beim_abmelden() {
+    let e = env().await;
+    vorgemerkt(&e, "nur-rezepte@example.test").await;
+    let tokens = e.angemeldet("nur-rezepte@example.test", &["rezepte"]).await;
+    let person =
+        e.st.contact_by_email("nur-rezepte@example.test")
+            .await
+            .unwrap();
+    assert_eq!(person.status, "subscribed");
+    let (s, b) = e
+        .post(
+            "/api/abmelden",
+            json!({"token": von(&tokens, REZEPTE), "alle": true}),
+        )
+        .await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(
+        e.abo("nur-rezepte@example.test", "praxis").await.as_deref(),
+        Some("ohne")
+    );
+    assert_eq!(
+        e.abo("nur-rezepte@example.test", "rezepte")
+            .await
+            .as_deref(),
+        Some("unsubscribed")
+    );
+}

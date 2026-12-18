@@ -1,0 +1,300 @@
+//! Werkzeuge zu Tags und Interessentenliste (Konzept Interessentenliste §8). Zusätzlich zum Recht des
+//! Assistenten braucht jedes dasselbe Recht wie in der Verwaltung.
+
+use super::{Ergebnis, Server, text};
+use crate::rechte::{Umfang, Zugriff};
+use crate::store::StoreError;
+use crate::tags::Tag;
+use crate::verwaltung::{Filter, csv_text, filter_sql};
+use serde_json::{Value, json};
+
+const SEITE: u32 = 100;
+
+const KEIN_RECHT: &str = "Dafür fehlt dir das Recht.";
+
+/// Der Umfang, in dem die Person beides darf: das Recht des Assistenten und das der Verwaltung.
+fn umfang(z: &Zugriff, assistent: &str, recht: &str) -> Result<Umfang, String> {
+    if z.hat(assistent) && z.hat(recht) {
+        Ok(z.umfang(assistent).schnitt(&z.umfang(recht)))
+    } else {
+        Err(KEIN_RECHT.into())
+    }
+}
+
+fn fehler(e: StoreError) -> String {
+    match e {
+        StoreError::NotFound => "Diesen Tag gibt es nicht (siehe tags).".into(),
+        e => e.to_string(),
+    }
+}
+
+fn personen(n: i64) -> String {
+    format!("{n} {}", if n == 1 { "Person" } else { "Personen" })
+}
+
+impl Server {
+    async fn protokoll(&self, user: Option<u64>, aktion: &str, objekt: (&str, u64), details: &str) {
+        if let Err(e) = crate::benutzer::protokollieren(
+            self.store.pool(),
+            self.store.mandant(),
+            user,
+            "mcp",
+            aktion,
+            (objekt.0, Some(objekt.1)),
+            details,
+            chrono::Utc::now(),
+        )
+        .await
+        {
+            tracing::error!("Protokoll schreiben: {e}");
+        }
+    }
+
+    /// Der Tag zum Argument `tag` (Kennung oder Name) mit der Zahl der Personen im Umfang.
+    async fn tag_wahl(&self, a: &Value, u: &Umfang) -> Result<Tag, String> {
+        let gesucht = self
+            .store
+            .tag_finden(text(a, "tag")?)
+            .await
+            .map_err(fehler)?;
+        let alle = self.store.tags(u).await.map_err(fehler)?;
+        alle.into_iter()
+            .find(|t| t.id == gesucht.id)
+            .ok_or_else(|| fehler(StoreError::NotFound))
+    }
+
+    pub(super) async fn tags_liste(&self, z: &Zugriff) -> Ergebnis {
+        let u = umfang(z, "assistent.lesen", "kontakte.lesen")?;
+        let l = self.store.tags(&u).await.map_err(fehler)?;
+        let zeilen: Vec<String> = l
+            .iter()
+            .map(|t| format!("{} ({}): {}", t.name, t.kennung, personen(t.anzahl)))
+            .collect();
+        let daten: Vec<Value> = l
+            .iter()
+            .map(|t| json!({"name": t.name, "kennung": t.kennung, "anzahl": t.anzahl}))
+            .collect();
+        let meldung = if zeilen.is_empty() {
+            "Noch keine Tags.".into()
+        } else {
+            zeilen.join("\n")
+        };
+        Ok((meldung, json!({"tags": daten})))
+    }
+
+    pub(super) async fn tag_setzen(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
+        let u = umfang(z, "assistent.versenden", "kontakte.aendern")?;
+        let aktiv = a["aktiv"]
+            .as_bool()
+            .ok_or("aktiv (true oder false) fehlt")?;
+        let tag = self.tag_wahl(a, &Umfang::Alle).await?;
+        let fremd =
+            "Diese Adresse steht nicht in der Liste. Neue Adressen legt dieses Werkzeug nicht an.";
+        let c = match self.store.contact_by_email(text(a, "email")?.trim()).await {
+            Ok(c) => c,
+            Err(StoreError::NotFound) => return Err(fremd.into()),
+            Err(e) => return Err(fehler(e)),
+        };
+        if !crate::rechte::kontakt_im_umfang(&self.store, c.id, &u)
+            .await
+            .map_err(fehler)?
+        {
+            return Err(fremd.into());
+        }
+        self.store
+            .tag_setzen(c.id, tag.id, aktiv, "assistent", chrono::Utc::now())
+            .await
+            .map_err(fehler)?;
+        let (aktion, wie) = if aktiv {
+            ("kontakt.tag_setzen", "gesetzt")
+        } else {
+            ("kontakt.tag_entfernen", "entfernt")
+        };
+        self.protokoll(user, aktion, ("contact", c.id), &tag.name)
+            .await;
+        Ok((
+            format!("Tag „{}“ bei {} {wie}.", tag.name, c.email),
+            json!({"tag": tag.kennung, "email": c.email, "aktiv": aktiv}),
+        ))
+    }
+
+    pub(super) async fn tag_speichern(
+        &self,
+        a: &Value,
+        z: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        umfang(z, "assistent.versenden", "newsletter.verwalten")?;
+        let alt = match a["tag"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+            Some(_) => Some(self.tag_wahl(a, &Umfang::Alle).await?),
+            None => None,
+        };
+        // Weggelassene Mail-Angaben bleiben, leere stellen den neutralen Vorschlag wieder her.
+        let feld = |f: &str, bisher: Option<&Option<String>>| match a[f].as_str() {
+            Some(s) => s.to_string(),
+            None => bisher.and_then(Clone::clone).unwrap_or_default(),
+        };
+        let e = crate::tags::eingabe(
+            text(a, "name")?,
+            &feld("mail_betreff", alt.as_ref().map(|t| &t.mail_betreff)),
+            &feld("mail_text", alt.as_ref().map(|t| &t.mail_text)),
+        )
+        .map_err(|(_, t)| t.to_string())?;
+        let (id, aktion) = match &alt {
+            Some(t) => {
+                self.store.tag_aendern(t.id, &e).await.map_err(fehler)?;
+                (t.id, "tag.aendern")
+            }
+            None => (
+                self.store.tag_anlegen(&e, None).await.map_err(fehler)?,
+                "tag.anlegen",
+            ),
+        };
+        self.protokoll(user, aktion, ("tag", id), &e.name).await;
+        let t = self.store.tag(id).await.map_err(fehler)?;
+        Ok((
+            format!(
+                "Tag „{}“ gespeichert. Kennung: {}. Mit ihr trägt die Website Personen ein.",
+                t.name, t.kennung
+            ),
+            json!({"name": t.name, "kennung": t.kennung}),
+        ))
+    }
+
+    pub(super) async fn tag_loeschen(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
+        umfang(z, "assistent.versenden", "newsletter.verwalten")?;
+        let tag = self.tag_wahl(a, &Umfang::Alle).await?;
+        let daten = json!({"tag": tag.kennung, "anzahl": tag.anzahl});
+        if a["bestaetigt"].as_bool() != Some(true) {
+            return Ok((
+                format!(
+                    "Tag „{}“ bei {} entfernen und löschen? Die Adressen selbst bleiben. Die Website kann danach \
+                     niemanden mehr dafür eintragen. Erst nach der Zustimmung der Person mit bestaetigt=true aufrufen.",
+                    tag.name,
+                    personen(tag.anzahl)
+                ),
+                daten,
+            ));
+        }
+        self.store.tag_loeschen(tag.id).await.map_err(fehler)?;
+        self.protokoll(user, "tag.loeschen", ("tag", tag.id), &tag.name)
+            .await;
+        Ok((format!("Tag „{}“ gelöscht.", tag.name), daten))
+    }
+
+    pub(super) async fn interessenten(
+        &self,
+        a: &Value,
+        z: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let mut u = umfang(z, "assistent.lesen", "kontakte.lesen")?;
+        let format = a["format"].as_str().unwrap_or("anzahl");
+        if !["anzahl", "liste", "csv"].contains(&format) {
+            return Err("format ist anzahl, liste oder csv.".into());
+        }
+        if format == "csv" {
+            u = u.schnitt(&umfang(z, "assistent.lesen", "kontakte.export")?);
+        }
+        let tag = self.tag_wahl(a, &u).await?;
+        let daten = json!({"tag": tag.kennung, "anzahl": tag.anzahl});
+        let meldung = format!("{} mit dem Tag „{}“.", personen(tag.anzahl), tag.name);
+        if format == "anzahl" {
+            return Ok((meldung, daten));
+        }
+        let filter = Filter {
+            tag: Some(tag.id),
+            ..Default::default()
+        };
+        let (wo, _) = filter_sql(&filter, self.store.mandant(), &u)
+            .map_err(|_| "Filter ungültig".to_string())?;
+        let mut daten = daten;
+        if format == "csv" {
+            let (csv, zeilen) = csv_text(&self.store, &wo, None, Some(tag.id))
+                .await
+                .map_err(fehler)?;
+            self.protokoll(
+                user,
+                "kontakt.export",
+                ("tag", tag.id),
+                &format!("{zeilen} Zeilen"),
+            )
+            .await;
+            daten["csv"] = json!(csv);
+            return Ok((format!("{meldung}\n{csv}"), daten));
+        }
+        let seite = u32::try_from(a["seite"].as_u64().unwrap_or(1))
+            .unwrap_or(1)
+            .max(1);
+        // `wo` enthält den Kunden und den Umfang.
+        let q = format!(
+            "SELECT c.email, c.status FROM contacts c WHERE {wo} ORDER BY c.id DESC LIMIT ? OFFSET ?"
+        );
+        let l: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(q))
+            .bind(SEITE)
+            .bind((seite - 1).saturating_mul(SEITE))
+            .fetch_all(self.store.pool())
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = |s: &str| match s {
+            "subscribed" => "angemeldet",
+            "pending" => "unbestätigt",
+            "unsubscribed" => "abgemeldet",
+            "cleaned" => "bereinigt",
+            _ => "kein newsletter",
+        };
+        let zeilen: Vec<String> = l
+            .iter()
+            .map(|(e, s)| format!("{e} ({})", status(s)))
+            .collect();
+        daten["seite"] = json!(seite);
+        daten["interessenten"] = l
+            .iter()
+            .map(|(e, s)| json!({"email": e, "status": s}))
+            .collect();
+        Ok((format!("{meldung}\n{}", zeilen.join("\n")), daten))
+    }
+}
+
+pub(super) fn werkzeuge() -> Vec<Value> {
+    let tag = json!({"type": "string", "description": "Kennung oder Name des Tags (siehe tags)"});
+    let lesend = json!({"readOnlyHint": true, "openWorldHint": false});
+    let aendernd = |weg: bool| json!({"readOnlyHint": false, "destructiveHint": weg, "idempotentHint": true, "openWorldHint": false});
+    vec![
+        json!({"name": "tags", "title": "Tags auflisten",
+            "description": "Die Tags (Merkmale an Adressen) mit Name, Kennung (für die Website) und Zahl der Personen.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": lesend}),
+        json!({"name": "tag_setzen", "title": "Tag bei einer Adresse setzen oder entfernen",
+            "description": "Setzt oder entfernt einen Tag bei einer vorhandenen Adresse. Legt nie Adressen an und \
+                            verschickt nichts.",
+            "inputSchema": {"type": "object", "properties": {
+                "email": {"type": "string", "description": "Adresse, die schon in der Liste steht"},
+                "tag": tag, "aktiv": {"type": "boolean", "description": "true setzen, false entfernen"}
+            }, "required": ["email", "tag", "aktiv"]},
+            "annotations": aendernd(false)}),
+        json!({"name": "tag_speichern", "title": "Tag anlegen oder ändern",
+            "description": "Legt einen Tag an (ohne tag) oder ändert Name und Bestätigungs-Mail eines vorhandenen. \
+                            Die Antwort nennt die Kennung, mit der die Website Personen einträgt; sie bleibt beim Umbenennen gleich.",
+            "inputSchema": {"type": "object", "properties": {
+                "tag": tag, "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
+                "mail_betreff": {"type": "string", "description": "Betreff der Bestätigungs-Mail; leer = neutraler Vorschlag. {{tag}} und {{kunde}} werden ersetzt"},
+                "mail_text": {"type": "string", "description": "Text der Bestätigungs-Mail; die Links zum Bestätigen und Austragen kommen automatisch dazu"}
+            }, "required": ["name"]},
+            "annotations": aendernd(false)}),
+        json!({"name": "tag_loeschen", "title": "Tag löschen",
+            "description": "Ohne bestaetigt=true nur die Rückfrage mit der Zahl der Personen; mit bestaetigt=true wird \
+                            der Tag gelöscht. Die Adressen bleiben.",
+            "inputSchema": {"type": "object", "properties": {
+                "tag": tag, "bestaetigt": {"type": "boolean"}
+            }, "required": ["tag"]},
+            "annotations": aendernd(true)}),
+        json!({"name": "interessenten", "title": "Personen mit einem Tag",
+            "description": "Wer einen Tag hat: als Anzahl, Liste (100 je Seite) oder CSV.",
+            "inputSchema": {"type": "object", "properties": {
+                "tag": tag, "format": {"type": "string", "enum": ["anzahl", "liste", "csv"]},
+                "seite": {"type": "integer", "description": "Seite der Liste, ab 1"}
+            }, "required": ["tag"]},
+            "annotations": lesend}),
+    ]
+}

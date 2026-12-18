@@ -725,7 +725,7 @@ await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
 await p.getByRole('alert').waitFor();
 await p.getByLabel('Code aus der Test-Mail').fill(code);
 await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
-await p.getByText(/Freigegeben\. \d+ Mails werden nach und nach verschickt\./).waitFor();
+await p.getByText(/Freigegeben\. (1 Mail wird|(?!1 )\d+ Mails werden) nach und nach verschickt\./).waitFor();
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'Text' }).waitFor(); // nach der Freigabe nur zum Ansehen
 // Laufender Versand: die Seite holt den Fortschritt alle 5 Sekunden neu. Die Vorschau bleibt dabei stehen und
@@ -839,6 +839,17 @@ await ohneKontaktLinks(p);
     });
     await platz.first().waitFor({ state: 'detached' });
   }
+
+  // Einzahl: Steht überall die 1, passt jeder Text dazu.
+  await p.route(api('uebersicht'), async (route) => {
+    const antwort = await route.fetch();
+    const d = { ...(await antwort.json()), angemeldet: 1, unbestaetigt: 1, abgemeldet: 1, heute_gesendet: 1 };
+    await route.fulfill({ response: antwort, json: d });
+  });
+  await p.goto(`${BASE}/verwaltung`);
+  for (const text of ['bekommt den Newsletter', 'wartet auf die Bestätigung', 'bekommt nichts mehr', 'Heute versendet: 1 Mail ·'])
+    await p.getByText(text).waitFor({ timeout: 5000 });
+  await p.unroute(api('uebersicht'));
 
   // Sitzung und die Seiten hinter Links: auch dort die Form statt nur Text.
   for (const [pfad, daten, form, text] of [
@@ -1234,6 +1245,13 @@ const gKarte = p.locator('section').filter({ has: p.getByRole('heading', { name:
 await gKarte.getByText('Rechte für den ganzen Kunden (nicht je Newsletter)').waitFor();
 await gKarte.getByText('Rechte, die nur für die gewählten Newsletter gelten').waitFor();
 await gKarte.getByText('Mitglieder sehen unter „Empfänger“ die Personen aller Newsletter').waitFor();
+// Die zwei Rechte zum Newsletter selbst: der Name je Newsletter, die Kennung für den ganzen Kunden.
+const gText = await gKarte.innerText();
+const [jeNewsletter, ganzerKunde] = gText.split('Rechte für den ganzen Kunden');
+assert.ok(jeNewsletter.includes('Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Name ändern fehlt je Newsletter');
+assert.ok(ganzerKunde.includes('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Kennung ändern fehlt beim ganzen Kunden');
+assert.ok(await gKarte.getByLabel('Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)').isChecked(), 'Adresspflege ohne „Name ändern“');
+assert.ok(!(await gKarte.getByLabel('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)').isChecked()), 'Adresspflege darf die Kennung ändern');
 await gKarte.getByLabel('Nur diese:').check();
 await gKarte.getByLabel('Rezepte und Tipps').check();
 await gKarte.getByText('nur Personen, die bei Rezepte und Tipps angemeldet sind').waitFor();

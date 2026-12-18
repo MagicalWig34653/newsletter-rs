@@ -34,8 +34,8 @@ else
   SQL_CONTAINER=$(docker ps -q --filter ancestor=mariadb:11 | head -1)
 fi
 
-# E2E_NUR_ENTWUERFE=1: nur das Browser-Skript zu Entwürfen und Versänden (für die Arbeit daran).
-if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
+# E2E_NUR_ENTWUERFE=1 bzw. E2E_NUR_TAGS=1: nur das Browser-Skript zu Entwürfen und Versänden bzw. zu Tags.
+if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
 cargo test --features e2e --test e2e -- --test-threads=2
@@ -45,7 +45,7 @@ fi
 
 echo "Browser-E2E-Tests …"
 playwright_bereit
-if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
+if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}" ]]; then
 # Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was konfiguriert ist. Eigene Datenbank, denn die
 # Werte der Umgebung gehen beim ersten Start einmal in die Datenbank (danach gilt die Verwaltung).
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXTE:-browser_texte}"
@@ -92,6 +92,22 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API EINLADUNG=$EINLADUNG \
   DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_ANMELDUNG:-browser_anmeldung} node "$ROOT/e2e/anmeldung.mjs" ||
   { cat "$TMP/anmeldung.log"; exit 1; }
 fi
+
+if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
+echo "Browser-E2E zu Tags und Vormerkung …"
+# Eigene Instanz mit Website-Schlüssel und Turnstile-Attrappe (startet das Browser-Skript selbst).
+if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TAGS:-browser_tags}"
+TURNSTILE_PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+WEBSITE_KEY=website-schluessel-nur-fuer-tests-0123456789
+app_start "$ROOT/target/debug/newsletter" "$TMP/tags.log" NEWSLETTER_WEBSITE_KEY="$WEBSITE_KEY" \
+  NEWSLETTER_TURNSTILE_SECRET=turnstile-geheim NEWSLETTER_TURNSTILE_VERIFY_URL="http://127.0.0.1:$TURNSTILE_PORT/"
+TAGS_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef)
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TAGS_LINK WEBSITE_KEY=$WEBSITE_KEY \
+  TURNSTILE_PORT=$TURNSTILE_PORT node "$ROOT/e2e/tags.mjs" ||
+  { cat "$TMP/tags.log"; exit 1; }
+fi
+if [[ -n "${E2E_NUR_TAGS:-}" ]]; then echo "E2E (nur Tags) grün."; exit 0; fi
 
 echo "Browser-E2E zu Entwürfen und Versänden …"
 # Eigene Instanz mit leerer Datenbank: die Listen beginnen leer.

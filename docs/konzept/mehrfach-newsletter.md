@@ -271,8 +271,12 @@ Newsletter-Parameter aller Assistenten-Werkzeuge (`newsletter`: Kennung, Name od
 bei der Freigabe. Ein Objekt außerhalb des Umfangs gibt „nicht gefunden“ (404), nie „verboten“. Der Matrixtest
 (`tests/rechte.rs`) prüft je Recht × Newsletter × Person über die HTTP-Schnittstelle und scannt den Quelltext: jede
 Abfrage auf `contacts`, `abos`, `campaigns` oder `deliveries` in einer Datei unter `src/` trägt einen Newsletter-Filter oder die Markierung `// nl-frei: Grund`. Bilder der Gruppenansicht: `docs/abnahme/rechte-je-newsletter.md`.
-**Noch nicht gebaut:** `newsletter.bearbeiten` und `newsletter.verwalten` (kein Verbraucher vor Stufe D), Abos in einem
-zweiten Newsletter anlegen (Stufe C/D).
+**Stand 17.12.2026 (Karte 90E4E155):** `newsletter.bearbeiten` (Name) und `newsletter.verwalten` (Kennung) sind gebaut,
+über `POST /verwaltung/api/newsletter/{id}/name` bzw. `…/kennung` und das Assistenten-Werkzeug `newsletter_aendern`;
+Migration `0027` gibt sie den vorhandenen Gruppen. Die übrigen Angaben (Texte, Mails, Prüfadressen, anlegen,
+archivieren, Sichtbarkeit) kommen mit Stufe D und hängen an denselben Rechten; die Beschreibungen in `RECHTE` wachsen
+dann mit.
+**Noch nicht gebaut:** Seite „Newsletter“ und Abos in einem zweiten Newsletter anlegen (Stufe C/D).
 
 ## 6. Was Listmonk hat, übernehmen wir, lassen wir weg
 

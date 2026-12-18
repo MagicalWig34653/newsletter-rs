@@ -603,7 +603,7 @@ for (const modus of modi) {
     const code = (await mail(CHEF, betreff, alt)).match(/\b(\d{6})\b/)[1];
     await p.getByLabel('Code aus der Test-Mail').fill(code);
     await p.getByRole('button', { name: 'Freigeben und versenden' }).click();
-    await p.getByText(/Freigegeben\. .* Mails werden nach und nach verschickt\./).waitFor();
+    await p.getByText(/Freigegeben\. .*nach und nach verschickt\./).waitFor();
     await bild(p, 'versand-freigegeben', modus, geraet);
     await p.context().close();
   }
@@ -717,6 +717,11 @@ for (const modus of modi) {
     await karte.getByText('Alle Newsletter').waitFor();
     await karte.scrollIntoViewIfNeeded();
     await bild(p, 'gruppen-newsletter-alle', modus, geraet, true, ['[data-testid^="gruppe-newsletter-"]']);
+    // Die zwei Rechte zum Newsletter selbst, in der Karte „Adresspflege“ markiert.
+    for (const name of ['Name eines Newsletters im Chat', 'Kennung (Kurzname) eines Newsletters']) {
+      await karte.locator('label', { hasText: name }).evaluate((e) => e.setAttribute('data-neu', ''));
+    }
+    await bild(p, 'gruppen-newsletter-rechte', modus, geraet, true, ['[data-neu]']);
     await karte.getByLabel('Nur diese:').check();
     await karte.getByLabel('Rezepte & Tipps').check();
     await karte.getByText('Mitglieder sehen unter „Empfänger“ nur Personen, die bei Rezepte & Tipps angemeldet sind').waitFor();

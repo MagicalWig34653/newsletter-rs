@@ -29,6 +29,14 @@ pub const RECHTE: &[(&str, &str)] = &[
         "Empfängerliste als Tabelle herunterladen",
     ),
     ("import.ausfuehren", "Adressen aus Mailchimp übernehmen"),
+    (
+        "newsletter.bearbeiten",
+        "Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
+    ),
+    (
+        "newsletter.verwalten",
+        "Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
+    ),
     ("versand.lesen", "Newsletter und Berichte ansehen"),
     (
         "versand.bearbeiten",
@@ -1610,7 +1618,7 @@ pub const BEREICHE: &[&str] = &["Empfänger", "Newsletter", "Assistent im Chat",
 pub fn bereich(recht: &str) -> &'static str {
     match recht.split('.').next().unwrap_or_default() {
         "kontakte" | "import" => "Empfänger",
-        "versand" => "Newsletter",
+        "versand" | "newsletter" => "Newsletter",
         "assistent" => "Assistent im Chat",
         _ => "Verwaltung",
     }

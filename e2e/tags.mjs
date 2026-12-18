@@ -1,0 +1,318 @@
+// Browser-E2E: Seite „Tags“, Filter und Empfänger-Ansichten, Vormerkung über die Mail-Links, leer/Fehler/ohne Recht.
+// Aufruf über scripts/e2e.sh (eigene Instanz mit Website-Schlüssel; setzt BASE, MAILPIT_API, VERWALTER_LINK,
+// WEBSITE_KEY, TURNSTILE_PORT). Mit TAGS_BILDER=<Ordner> entstehen dabei die Bilder (390 px und Rechner, hell und dunkel).
+// Nur Adressen unter example.test.
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { createServer } from 'node:http';
+import { mkdirSync } from 'node:fs';
+import { foto, link, mailJa, passkeyEinrichten, postfach } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, MAILPIT_API: API, VERWALTER_LINK, WEBSITE_KEY, TURNSTILE_PORT, TAGS_BILDER: BILDER } = process.env;
+assert.ok(BASE && API && VERWALTER_LINK && WEBSITE_KEY && TURNSTILE_PORT, 'Umgebung unvollständig');
+const RECHNER = { width: 1280, height: 800 };
+const HANDY = { width: 390, height: 844 };
+const lauf = Date.now().toString(36);
+const LESER = `tags-leser-${lauf}@example.test`;
+if (BILDER) mkdirSync(BILDER, { recursive: true });
+
+// Turnstile-Attrappe: jede Antwort „gut“ besteht.
+const turnstile = createServer((_, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  res.end('{"success":true}');
+});
+await new Promise((r) => turnstile.listen(Number(TURNSTILE_PORT), '127.0.0.1', r));
+
+const browser = await chromium.launch();
+mailJa(browser);
+const { mail } = postfach(API);
+const fehler = [];
+async function neueSeite() {
+  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: RECHNER });
+  const p = await ctx.newPage();
+  // 4xx/500 werden in den Fehlerfällen absichtlich erzeugt.
+  p.on('console', (m) => m.type() === 'error' && !/status of (4\d\d|500)/.test(m.text()) && fehler.push(m.text()));
+  p.on('pageerror', (e) => fehler.push(String(e)));
+  return p;
+}
+
+const h1 = (p, text) => p.locator('h1').filter({ hasText: text }).first().waitFor();
+const dialog = (p) => p.getByRole('dialog');
+async function nav(p, name) {
+  const knopf = p.getByRole('button', { name: 'Navigation öffnen' });
+  if (await knopf.isVisible()) await knopf.click();
+  await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name, exact: true }).click();
+}
+
+/** Aktueller Zustand in vier Fassungen; prüft dabei, dass am Handy nichts quer läuft. */
+async function bilder(p, name) {
+  for (const [geraet, vp] of [['rechner', RECHNER], ['handy', HANDY]]) {
+    await p.setViewportSize(vp);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} läuft auf ${geraet} quer`);
+    if (!BILDER) continue;
+    for (const modus of ['hell', 'dunkel']) {
+      await p.emulateMedia({ colorScheme: modus === 'dunkel' ? 'dark' : 'light' });
+      const offen = await dialog(p).isVisible();
+      await p.waitForTimeout(400); // Farbübergänge (Dialog) zu Ende
+      await foto(p, `${BILDER}/${name}-${geraet}-${modus}.png`, { voll: !offen, handy: geraet === 'handy' });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(RECHNER);
+}
+
+/** Signierte Vormerkung, wie sie die PHP-Bibliothek der Website schickt. */
+async function vormerken(tag, email) {
+  const body = JSON.stringify({
+    email, einwilligung: true, tag, einwilligung_version: 'PLATZHALTER_VERSION',
+    einwilligung_text: 'PLATZHALTER_EINWILLIGUNG', quelle: 'website', leser_ip: '198.51.100.7', turnstile: 'gut',
+  });
+  const zeit = Math.floor(Date.now() / 1000);
+  const signatur = 'v1=' + createHmac('sha256', WEBSITE_KEY).update(`v1\n${zeit}\n`).update(body).digest('hex');
+  const r = await fetch(`${BASE}/api/website/interesse`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Newsletter-Zeit': String(zeit), 'X-Newsletter-Signatur': signatur },
+    body,
+  });
+  assert.equal(r.status, 200, `Vormerkung: ${r.status} ${await r.text()}`);
+}
+
+const p = await neueSeite();
+await passkeyEinrichten(p, VERWALTER_LINK);
+await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await h1(p, 'Übersicht');
+
+// ---------------------------------------------------------------- Leiste, Laden, Fehler, leer
+const leiste = p.getByRole('navigation', { name: 'Hauptnavigation' });
+const punkte = (await leiste.getByRole('link').allInnerTexts()).map((t) => t.trim());
+assert.equal(punkte.indexOf('Tags'), punkte.indexOf('Empfänger') + 1, `„Tags“ steht nicht unter „Empfänger“: ${punkte}`);
+
+const liste = (url) => url.pathname.endsWith('/api/tags');
+let loslassen;
+const gehalten = new Promise((r) => (loslassen = r));
+await p.route(liste, async (route) => {
+  await gehalten;
+  await route.fulfill({ status: 500, json: {} });
+});
+await nav(p, 'Tags');
+await h1(p, 'Tags');
+await p.getByTestId('platzhalter').waitFor();
+await bilder(p, 'tags-laden');
+loslassen();
+const meldung = p.getByRole('alert').filter({ hasText: 'Die Tags konnten nicht geladen werden.' });
+await meldung.waitFor();
+assert.doesNotMatch(await meldung.innerText(), /nicht geklappt/, 'Fehler doppelt gesagt');
+await bilder(p, 'tags-fehler');
+await p.unroute(liste);
+await p.getByRole('button', { name: 'Erneut versuchen' }).click();
+await p.getByText('Noch keine Tags.').waitFor();
+await p.getByText('Legen Sie einen an, zum Beispiel „Kartenverkauf“.').waitFor();
+assert.equal(await p.getByRole('button', { name: 'Neuer Tag' }).count(), 1, 'Knopf „Neuer Tag“ nicht genau einmal');
+await bilder(p, 'tags-leer');
+
+// ---------------------------------------------------------------- Anlegen, doppelter Name
+async function anlegen(name) {
+  await p.getByRole('button', { name: 'Neuer Tag' }).click();
+  await dialog(p).getByLabel('Name').fill(name);
+  await dialog(p).getByRole('button', { name: 'Anlegen' }).click();
+}
+for (const name of ['Kartenverkauf', 'Sommerfest', 'Adventsmarkt']) {
+  await anlegen(name);
+  await dialog(p).waitFor({ state: 'hidden' });
+  await p.getByRole('row', { name: new RegExp(name) }).waitFor();
+}
+await anlegen('Kartenverkauf');
+await dialog(p).getByText('Diesen Tag gibt es schon.').waitFor();
+await bilder(p, 'tag-doppelt');
+await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
+const zeile = (name) => p.getByRole('row', { name: new RegExp(name) });
+assert.match(await zeile('Kartenverkauf').innerText(), /0 Personen/);
+
+// ---------------------------------------------------------------- Bearbeiten: Kennung zum Kopieren, Mail-Text
+await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+await zeile('Kartenverkauf').getByRole('button', { name: /bearbeiten/i }).click();
+const fuerWebsite = dialog(p).getByLabel('Für die Website');
+assert.equal(await fuerWebsite.inputValue(), 'kartenverkauf');
+assert.equal(await fuerWebsite.getAttribute('readonly'), '');
+await dialog(p).getByRole('button', { name: 'Kopieren' }).click();
+await dialog(p).getByRole('button', { name: 'Kopiert' }).waitFor();
+assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'kartenverkauf');
+assert.doesNotMatch(await dialog(p).innerText(), /Token|Slug|Kennung/);
+await bilder(p, 'tag-bearbeiten');
+await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').fill('Bitte bestätigen: {{tag}} bei {{kunde}}');
+await dialog(p).getByRole('button', { name: 'Speichern' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
+
+// ---------------------------------------------------------------- Vormerken, Mail-Link: bestätigen
+await vormerken('kartenverkauf', LESER);
+const text = await mail(LESER, 'Bitte bestätigen: Kartenverkauf');
+const jaLink = link(text, '/vormerkung/bestaetigen');
+const neinLink = link(text, '/vormerkung/abmelden');
+const leser = await neueSeite();
+await leser.goto(jaLink);
+await h1(leser, 'Eintrag bestätigen');
+await leser.getByText('Kartenverkauf', { exact: true }).waitFor();
+await bilder(leser, 'link-bestaetigen');
+assert.equal(await leser.locator('input, textarea, select').count(), 0, 'Auf der Link-Seite steht ein Formularfeld');
+await leser.getByRole('button', { name: 'Bestätigen' }).click();
+await h1(leser, 'Ihr Eintrag ist bestätigt.');
+await bilder(leser, 'link-bestaetigt');
+
+// ---------------------------------------------------------------- Zahl und gefilterte Liste
+await nav(p, 'Übersicht');
+await nav(p, 'Tags');
+await zeile('Kartenverkauf').getByRole('link', { name: '1 Person' }).click();
+await h1(p, 'Empfänger');
+assert.match(new URL(p.url()).search, /tag=\d+/);
+const filter = p.getByLabel('Tag', { exact: true });
+assert.equal(await filter.locator('option:checked').innerText(), 'Kartenverkauf');
+const empfZeile = p.getByRole('row', { name: new RegExp(LESER) });
+await empfZeile.waitFor();
+assert.match(await empfZeile.innerText(), /kein newsletter/);
+assert.match(await empfZeile.innerText(), /Kartenverkauf/);
+await bilder(p, 'empfaenger-tag');
+// Am Handy: Tag-Marke auf der Karte.
+await p.setViewportSize(HANDY);
+await p.getByRole('listitem').filter({ hasText: LESER }).getByText('Kartenverkauf').waitFor();
+await p.setViewportSize(RECHNER);
+// Der Export folgt dem Filter; der Statusfilter kennt „kein newsletter“.
+const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Als Tabelle herunterladen' }).click()]);
+assert.match(download.url(), /tag=\d+/);
+await p.getByLabel('Status').selectOption({ label: 'Kein Newsletter' });
+await p.getByText('1 Empfänger').waitFor();
+await p.getByLabel('Status').selectOption({ label: 'Alle' });
+await filter.selectOption({ label: 'Adventsmarkt' });
+await p.getByText('Niemand hat diesen Tag.').waitFor();
+await bilder(p, 'empfaenger-tag-leer');
+await p.getByRole('button', { name: 'Suche und Filter zurücksetzen' }).click();
+assert.equal(await filter.locator('option:checked').innerText(), 'Alle');
+
+// ---------------------------------------------------------------- Empfänger einzeln
+await p.getByRole('link', { name: LESER }).first().click();
+await h1(p, LESER);
+const tags = p.getByRole('region', { name: 'Tags' });
+const vormerkungen = p.getByRole('region', { name: 'Vormerkungen' });
+await tags.getByText('Kartenverkauf', { exact: true }).waitFor();
+await vormerkungen.getByText(/bestätigt am/).waitFor();
+await vormerkungen.getByText(/PLATZHALTER_VERSION/).waitFor();
+await vormerkungen.getByText(/PLATZHALTER_EINWILLIGUNG/).waitFor();
+assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 0);
+assert.equal(await p.getByRole('button', { name: 'Empfänger abmelden' }).count(), 0);
+await tags.getByLabel('Tag hinzufügen').selectOption({ label: 'Sommerfest' });
+await tags.getByText('„Sommerfest“ wurde von Hand gesetzt, ohne eigene Bestätigung.').waitFor();
+await bilder(p, 'einzeln');
+await tags.getByRole('button', { name: 'Tag „Sommerfest“ entfernen' }).click();
+await tags.getByText('Sommerfest', { exact: true }).filter({ hasNot: p.locator('option') }).first().waitFor({ state: 'hidden' });
+assert.equal(await tags.getByRole('button', { name: /Sommerfest/ }).count(), 0);
+
+// Laden die wählbaren Tags nicht, bietet die Karte „Erneut versuchen“ an.
+await p.route(liste, (route) => route.fulfill({ status: 500, json: {} }));
+await p.reload();
+await h1(p, LESER);
+// Die Marken stehen noch da: die Meldung meint nur die Auswahl zum Hinzufügen.
+const auswahlFehlt = tags.getByRole('alert').filter({ hasText: 'Die Tags zum Hinzufügen konnten nicht geladen werden.' });
+await auswahlFehlt.waitFor();
+assert.doesNotMatch(await auswahlFehlt.innerText(), /nicht geklappt/, 'Fehler doppelt gesagt');
+await bilder(p, 'einzeln-fehler');
+await p.unroute(liste);
+await tags.getByRole('button', { name: 'Erneut versuchen' }).click();
+await tags.getByLabel('Tag hinzufügen').waitFor();
+assert.equal(await tags.getByRole('alert').count(), 0);
+await p.route(liste, (route) => route.fulfill({ status: 500, json: {} }));
+await p.goto(`${BASE}/verwaltung/empfaenger`);
+await meldung.waitFor();
+assert.doesNotMatch(await meldung.innerText(), /nicht geklappt/, 'Fehler doppelt gesagt');
+await p.unroute(liste);
+// Ein alter Link auf einen gelöschten Tag zeigt wieder alle.
+await p.goto(`${BASE}/verwaltung/empfaenger?tag=999999`);
+await h1(p, 'Empfänger');
+await p.getByRole('row', { name: new RegExp(LESER) }).waitFor();
+assert.equal(await p.getByLabel('Tag', { exact: true }).locator('option:checked').innerText(), 'Alle');
+assert.equal(new URL(p.url()).search, '');
+await p.getByRole('link', { name: LESER }).first().click();
+await h1(p, LESER);
+
+// Ohne Änderungsrechte: dieselben Seiten nur zum Ansehen (der Server prüft die Rechte selbst).
+const sitzung = (url) => url.pathname.endsWith('/api/sitzung');
+await p.route(sitzung, async (route) => {
+  const antwort = await route.fetch();
+  const s = await antwort.json();
+  s.rechte = ['kontakte.lesen'];
+  if (s.benutzer?.superadmin !== undefined) s.benutzer.superadmin = false;
+  if (s.superadmin !== undefined) s.superadmin = false;
+  await route.fulfill({ response: antwort, json: s });
+});
+await p.reload();
+await h1(p, LESER);
+await tags.getByText('Sie dürfen Tags ansehen, aber nicht ändern.').waitFor();
+assert.equal(await tags.getByRole('button').count(), 0);
+assert.equal(await tags.getByRole('combobox').count(), 0);
+await bilder(p, 'einzeln-ohne-recht');
+await nav(p, 'Tags');
+await p.getByText('Sie dürfen Tags ansehen, aber nicht ändern.').waitFor();
+await zeile('Kartenverkauf').waitFor();
+assert.equal(await p.getByRole('button', { name: /Neuer Tag|bearbeiten/i }).count(), 0);
+await bilder(p, 'tags-ohne-recht');
+await p.unroute(sitzung);
+await p.reload();
+
+// ---------------------------------------------------------------- Mail-Link: austragen, ungültige Links
+await leser.goto(neinLink);
+await h1(leser, 'Austragen');
+await leser.getByText('Kartenverkauf', { exact: true }).waitFor();
+await bilder(leser, 'link-austragen');
+await leser.getByRole('button', { name: 'Austragen' }).click();
+await h1(leser, 'Sie sind ausgetragen.');
+await bilder(leser, 'link-ausgetragen');
+await leser.goto(`${BASE}/vormerkung/bestaetigen?token=falsch`);
+await h1(leser, 'Dieser Link ist nicht mehr gültig.');
+await leser.getByText('Bitte tragen Sie sich auf der Website noch einmal ein.').waitFor();
+await bilder(leser, 'link-ungueltig');
+await leser.goto(`${BASE}/vormerkung/abmelden?token=falsch`);
+await h1(leser, 'Dieser Link ist nicht mehr gültig.');
+await leser.getByText('Wenn Sie keine Mails mehr möchten, antworten Sie auf die Mail, die Sie bekommen haben.').waitFor();
+assert.equal(await leser.locator('input, a[href*="/anmelden"]').count(), 0);
+await bilder(leser, 'link-austragen-ungueltig');
+
+// Störung auf der Link-Seite: ein Satz, kein Weg zur Newsletter-Anmeldung.
+await leser.route('**/api/interesse/**', (route) => route.fulfill({ status: 500, json: {} }));
+await leser.goto(jaLink);
+await h1(leser, 'Das hat leider nicht geklappt');
+assert.equal(await leser.locator('a[href*="/anmelden"]').count(), 0);
+await bilder(leser, 'link-stoerung');
+await leser.unroute('**/api/interesse/**');
+
+// ---------------------------------------------------------------- Liste mit Vorgemerkten: Einzahl und Mehrzahl
+for (const [tag, name, email] of [
+  ['kartenverkauf', 'Kartenverkauf', 'tags-anna@example.test'],
+  ['kartenverkauf', 'Kartenverkauf', 'tags-ben@example.test'],
+  ['kartenverkauf', 'Kartenverkauf', 'tags-cem@example.test'],
+  ['sommerfest', 'Sommerfest', 'tags-dana@example.test'],
+]) {
+  await vormerken(tag, email);
+  const betreff = tag === 'kartenverkauf' ? 'Bitte bestätigen: Kartenverkauf' : `Bitte bestätigen: ${name}`;
+  await leser.goto(link(await mail(email, betreff), '/vormerkung/bestaetigen'));
+  await leser.getByRole('button', { name: 'Bestätigen' }).click();
+  await h1(leser, 'Ihr Eintrag ist bestätigt.');
+}
+await nav(p, 'Übersicht');
+await nav(p, 'Tags');
+await zeile('Kartenverkauf').getByRole('link', { name: '3 Personen' }).waitFor();
+await zeile('Sommerfest').getByRole('link', { name: '1 Person' }).waitFor();
+await bilder(p, 'tags-liste');
+
+// ---------------------------------------------------------------- Löschen mit Rückfrage
+await zeile('Sommerfest').getByRole('button', { name: /bearbeiten/i }).click();
+await dialog(p).getByRole('button', { name: 'Löschen' }).click();
+await dialog(p).getByText('Tag „Sommerfest“ löschen?').waitFor();
+await dialog(p).getByText(/Die Adressen selbst bleiben\. Die Website kann danach niemanden mehr dafür eintragen\./).waitFor();
+await bilder(p, 'tag-loeschen');
+await dialog(p).getByRole('button', { name: 'Löschen' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
+await zeile('Sommerfest').waitFor({ state: 'hidden' });
+
+assert.deepEqual(fehler, [], `Konsolenfehler: ${fehler.join(' | ')}`);
+await browser.close();
+turnstile.close();
+console.log('Tags: grün.');

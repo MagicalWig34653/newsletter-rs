@@ -422,6 +422,9 @@ pub struct Optionen {
     pub ausfuehren: bool,
     /// Für welche Newsletter die Person importieren darf: Personen außerhalb bleiben unberührt.
     pub umfang: crate::rechte::Umfang,
+    /// Der gewählte Newsletter: nur Personen mit Abo darin werden angefasst, neue Adressen bekommen ihr Abo dort.
+    /// `None` (Kommandozeile): der ganze Kunde.
+    pub ziel: Option<u64>,
 }
 
 /// Gelesene Zeilen einer Datei.
@@ -464,6 +467,7 @@ impl Bericht {
                 "subscribed" => "angemeldet",
                 "unsubscribed" => "abgemeldet",
                 "cleaned" => "bereinigt",
+                "ohne" => "kein newsletter",
                 x => x,
             }
             .to_string()
@@ -579,6 +583,12 @@ pub async fn importieren(
     b.doppelte = doppelte;
     let now = crate::store::millis(now);
     let mut tx = store.pool().begin().await?;
+    let umfang = match opt.ziel {
+        Some(n) if crate::newsletter::hat_mehrere(&mut tx, store.mandant()).await? => opt
+            .umfang
+            .schnitt(&crate::rechte::Umfang::Auswahl([n].into())),
+        _ => opt.umfang.clone(),
+    };
     for z in zeilen {
         if z.art == Art::Angemeldet && z.confirm_at.is_none() {
             b.ohne_bestaetigungszeit += 1;
@@ -602,11 +612,11 @@ pub async fn importieren(
         .await?;
         let ziel = z.art.status();
         if let Some(c) = &bestand
-            && opt.umfang != crate::rechte::Umfang::Alle
+            && umfang != crate::rechte::Umfang::Alle
         {
             let q = format!(
                 "SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {}",
-                opt.umfang.kontakte("c")
+                umfang.kontakte("c")
             );
             let da: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(q))
                 .bind(c.id)
@@ -640,6 +650,12 @@ pub async fn importieren(
                 .bind(now)
                 .execute(&mut *tx)
                 .await?;
+                if let Some(n) = opt.ziel {
+                    let id: u64 = sqlx::query_scalar("SELECT LAST_INSERT_ID()")
+                        .fetch_one(&mut *tx)
+                        .await?;
+                    crate::newsletter::abo_anlegen(&mut tx, id, n).await?;
+                }
             }
             continue;
         };
@@ -655,7 +671,8 @@ pub async fn importieren(
                 }
                 _ => Some(ziel),
             }
-        } else if c.status == crate::store::STATUS_PENDING {
+        } else if c.status == crate::store::STATUS_PENDING || c.status == crate::store::STATUS_OHNE
+        {
             Some(ziel)
         } else {
             None

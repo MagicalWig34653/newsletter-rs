@@ -47,15 +47,24 @@ pub async fn newsletter_1_anlegen(
 
 /// Spalten, die von `contacts` nach `abos` laufen. „bereinigt“ steht im Abo als abgemeldet.
 // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
-const KOPIE: &str = "INSERT INTO abos (contact_id, newsletter_id, status, source, consent_text_version, signup_at, \
+macro_rules! kopie_kopf {
+    () => {
+        // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+        "INSERT INTO abos (contact_id, newsletter_id, status, source, consent_text_version, signup_at, \
        signup_ip, confirmed_at, confirm_ip, unsubscribed_at, confirm_token, confirm_expires_at, unsubscribe_token, \
        request_at, request_ip, request_source, request_consent_version, created_at) \
      SELECT c.id, n.id, IF(c.status = 'cleaned', 'unsubscribed', c.status), c.source, c.consent_text_version, \
        c.signup_at, c.signup_ip, c.confirmed_at, c.confirm_ip, c.unsubscribed_at, c.confirm_token, \
        c.confirm_expires_at, c.unsubscribe_token, c.request_at, c.request_ip, c.request_source, \
-       c.request_consent_version, c.created_at \
-     FROM contacts c JOIN newsletters n ON n.mandant_id = c.mandant_id AND n.standard = 1 \
-     WHERE (SELECT COUNT(*) FROM newsletters x WHERE x.mandant_id = c.mandant_id) = 1";
+       c.request_consent_version, c.created_at "
+    };
+}
+const KOPIE: &str = concat!(
+    kopie_kopf!(),
+    // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
+    "FROM contacts c JOIN newsletters n ON n.mandant_id = c.mandant_id AND n.standard = 1 \
+     WHERE (SELECT COUNT(*) FROM newsletters x WHERE x.mandant_id = c.mandant_id) = 1"
+);
 const AKTUALISIERT: &str = " ON DUPLICATE KEY UPDATE status = VALUES(status), source = VALUES(source), \
        consent_text_version = VALUES(consent_text_version), signup_at = VALUES(signup_at), \
        signup_ip = VALUES(signup_ip), confirmed_at = VALUES(confirmed_at), confirm_ip = VALUES(confirm_ip), \
@@ -68,6 +77,37 @@ const AKTUALISIERT: &str = " ON DUPLICATE KEY UPDATE status = VALUES(status), so
 pub async fn abo_abgleichen(conn: &mut MySqlConnection, contact: u64) -> Result<(), sqlx::Error> {
     let q = format!("{KOPIE} AND c.id = ?{AKTUALISIERT}");
     sqlx::query(sqlx::AssertSqlSafe(q))
+        .bind(contact)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Hat der Kunde mehr als einen Newsletter? Nur dann trennt „gewählter Newsletter“ Personen; bei einem gehört jede
+/// Person des Kunden dazu (der Spiegel von Stufe B).
+pub async fn hat_mehrere(conn: &mut MySqlConnection, mandant: u64) -> Result<bool, sqlx::Error> {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM newsletters WHERE mandant_id = ?")
+        .bind(mandant)
+        .fetch_one(conn)
+        .await?;
+    Ok(n > 1)
+}
+
+/// Legt das Abo einer neuen Person im gewählten Newsletter an (Stand der Person, noch ohne Abos). Bei einem
+/// Kunden mit genau einem Newsletter ist das dasselbe wie `abo_abgleichen`; mit mehreren legt nur dieser Weg
+/// das Abo an, und zwar nur im gewählten.
+pub async fn abo_anlegen(
+    conn: &mut MySqlConnection,
+    contact: u64,
+    newsletter: u64,
+) -> Result<(), sqlx::Error> {
+    // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
+    let q = format!(
+        "{}FROM contacts c JOIN newsletters n ON n.mandant_id = c.mandant_id AND n.id = ? WHERE c.id = ?{AKTUALISIERT}",
+        kopie_kopf!()
+    );
+    sqlx::query(sqlx::AssertSqlSafe(q))
+        .bind(newsletter)
         .bind(contact)
         .execute(conn)
         .await?;
@@ -187,6 +227,86 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
         ));
     }
     Ok(p)
+}
+
+/// Ändert Name und Kennung eines Newsletters dieses Kunden; `None` lässt den Wert, wie er ist. Die Rechte prüft
+/// der Aufrufer (`newsletter.bearbeiten` für den Namen, `newsletter.verwalten` für die Kennung). Beide Werte bleiben
+/// beim Kunden eindeutig, auch gegeneinander: Der Assistent findet einen Newsletter über Name oder Kennung.
+pub async fn aendern(
+    st: &Store,
+    id: u64,
+    name: Option<&str>,
+    kennung: Option<&str>,
+    von: Option<u64>,
+    kanal: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let name = name.map(str::trim);
+    if name
+        .is_some_and(|n| n.is_empty() || n.chars().count() > 200 || n.chars().any(char::is_control))
+    {
+        return Err(StoreError::State(
+            "Bitte einen Namen mit 1 bis 200 Zeichen ohne Zeilenumbruch eingeben.".into(),
+        ));
+    }
+    if kennung.is_some_and(|k| {
+        k.is_empty()
+            || k.len() > 40
+            || k.starts_with('-')
+            || k.ends_with('-')
+            || !k
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    }) {
+        return Err(StoreError::State(
+            "Die Kennung darf 1 bis 40 Kleinbuchstaben, Ziffern und Bindestriche enthalten, \
+             nicht am Anfang oder Ende einen Bindestrich."
+                .into(),
+        ));
+    }
+    let mut tx = st.pool().begin().await?;
+    // Alle Zeilen des Kunden sperren: So können zwei Änderungen nicht denselben Namen vergeben.
+    let alle: Vec<(u64, String, String)> = sqlx::query_as(
+        "SELECT id, kennung, name FROM newsletters WHERE mandant_id = ? ORDER BY id FOR UPDATE",
+    )
+    .bind(st.mandant())
+    .fetch_all(&mut *tx)
+    .await?;
+    let (_, alte_kennung, alter_name) = alle
+        .iter()
+        .find(|(n, _, _)| *n == id)
+        .ok_or(StoreError::NotFound)?;
+    let vergeben = |wert: &str| {
+        let wert = wert.to_lowercase();
+        alle.iter()
+            .any(|(n, k, nm)| *n != id && (k.to_lowercase() == wert || nm.to_lowercase() == wert))
+    };
+    if let Some(w) = [name, kennung].into_iter().flatten().find(|w| vergeben(w)) {
+        return Err(StoreError::State(format!(
+            "„{w}“ gehört schon zu einem anderen Newsletter."
+        )));
+    }
+    let neuer_name = name.unwrap_or(alter_name);
+    let neue_kennung = kennung.unwrap_or(alte_kennung);
+    sqlx::query("UPDATE newsletters SET name = ?, kennung = ? WHERE id = ?")
+        .bind(neuer_name)
+        .bind(neue_kennung)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    crate::benutzer::protokollieren(
+        &mut *tx,
+        st.mandant(),
+        von,
+        kanal,
+        "newsletter.aendern",
+        ("newsletter", Some(id)),
+        &format!("Name: {neuer_name}; Kennung: {neue_kennung}"),
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Einwilligungsversion, wenn der Newsletter keine eigene hat.

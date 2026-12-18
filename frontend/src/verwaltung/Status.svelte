@@ -6,6 +6,7 @@
     pending: 'unbestätigt',
     unsubscribed: 'abgemeldet',
     cleaned: 'bereinigt',
+    ohne: 'kein newsletter',
   };
   const stil = $derived(
     unzustellbar

@@ -382,7 +382,10 @@ impl Config {
             listen: val("NEWSLETTER_LISTEN", "0.0.0.0:8080"),
             database_url,
             public_url,
-            consent_version: val("NEWSLETTER_CONSENT_VERSION", "2026-12"),
+            consent_version: val(
+                "NEWSLETTER_CONSENT_VERSION",
+                crate::newsletter::STANDARD_EINWILLIGUNG,
+            ),
             accent_color: accent,
             trusted_proxies,
             texts,

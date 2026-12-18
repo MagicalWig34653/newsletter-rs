@@ -199,6 +199,14 @@ pub fn router(o: Options) -> Router {
         .route("/api/bestaetigen", get(check_confirm).post(confirm))
         .route("/api/abmelden", get(check_unsubscribe).post(unsubscribe))
         .route("/api/abmeldelink", post(unsubscribe_link))
+        .route(
+            "/api/interesse/bestaetigen",
+            get(vormerkung_pruefen).post(vormerkung_bestaetigen),
+        )
+        .route(
+            "/api/interesse/abmelden",
+            get(austragen_pruefen).post(austragen),
+        )
         .route_layer(axum::middleware::from_fn_with_state(
             app.clone(),
             same_origin_json,
@@ -253,6 +261,9 @@ pub fn router(o: Options) -> Router {
         .route("/bestaetigen", get(spa))
         // POST auf den Abmelde-Link: Ein-Klick-Abmeldung der Mail-Programme (RFC 8058), ohne JavaScript.
         .route("/abmelden", get(spa).post(one_click))
+        // Ziele der Links in der Vormerk-Mail.
+        .route("/vormerkung/bestaetigen", get(spa))
+        .route("/vormerkung/abmelden", get(spa))
         .route("/assets/{*path}", get(asset))
         .route("/fotos/{datei}", get(foto))
         .route("/thema.css", get(theme_css))
@@ -264,9 +275,12 @@ pub fn router(o: Options) -> Router {
         )
         .route("/k/{kennung}/bestaetigen", get(kunden_spa))
         .route("/k/{kennung}/abmelden", get(kunden_spa).post(one_click))
+        .route("/k/{kennung}/vormerkung/bestaetigen", get(kunden_spa))
+        .route("/k/{kennung}/vormerkung/abmelden", get(kunden_spa))
         .route("/k/{kennung}/thema.css", get(kunden_thema_css))
         // Server zu Server mit Signatur, daher ohne die Ursprungsprüfung der Browser-API.
         .route("/api/website/anmelden", post(website_signup))
+        .route("/api/website/interesse", post(website_interesse))
         .merge(api_routes)
         .merge(mcp_routes)
         .merge(crate::verwaltung::routes())
@@ -583,6 +597,7 @@ async fn settings(State(a): St, Query(q): Query<KundeParam>) -> Response {
         "thema": texte.topic,
         "datenschutz_url": m.datenschutz_url,
         "impressum_url": m.impressum_url,
+        "frist_tage": crate::store::confirm_ttl().num_days(),
     });
     // Bei nur einem Newsletter bleibt die Antwort wie vor der Trennung (sein Name ist ein interner Vorgabename);
     // die leere Liste heißt „zurzeit keine Anmeldung“.
@@ -838,6 +853,12 @@ fn check_einwilligung(b: &SignupBody) -> Result<String, Response> {
     Ok(source)
 }
 
+/// Adresse und Einwilligung zusammen; liefert Adresse und Quelle.
+fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
+    let email = check_email(b)?;
+    Ok((email, check_einwilligung(b)?))
+}
+
 /// Speichert die Anmeldung und verschickt je Newsletter eine Bestätigungs-Mail im Hintergrund.
 async fn store_signup(
     a: &App,
@@ -897,20 +918,24 @@ struct WebsiteBody {
     turnstile: String,
     /// Kennung des Newsletters; ohne sie der Standard (bisherige Aufrufer).
     newsletter: String,
+    /// Kennung des Tags; nur bei einer Vormerkung.
+    tag: Option<String>,
+    einwilligung_version: String,
+    einwilligung_text: String,
 }
 
-/// Anmeldung, die der Server der Website weiterreicht (siehe [`crate::website`]). Gedrosselt und
-/// gespeichert wird mit der IP des Lesers, nicht mit der des Website-Servers.
-async fn website_signup(
-    State(a): St,
+/// Prüft die Signatur eines Website-Servers. Jeder Kunde hat seinen eigenen Schlüssel: wessen Schlüssel zur
+/// Signatur passt, dem gehört die Anfrage. Ohne jeden Schlüssel gibt es den Weg nicht (404).
+async fn website_tor(
+    a: &App,
     uri: axum::http::Uri,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Result<(Mandant, crate::website::Zugang, DateTime<Utc>), Response> {
     // Jeder Kunde hat seinen eigenen Schlüssel: wessen Schlüssel zur Signatur passt, dem gehört die Anmeldung.
     let kunden = match mandanten::liste(&a.o.store).await {
         Ok(l) => l,
-        Err(e) => return failure("Website-Schlüssel lesen", e),
+        Err(e) => return Err(failure("Website-Schlüssel lesen", e)),
     };
     let lesen = |wert: &Option<String>| {
         let wert = wert.as_deref()?;
@@ -924,7 +949,7 @@ async fn website_signup(
         .filter_map(|m| lesen(&m.website_schluessel).map(|k| (m, k)))
         .collect();
     if zugaenge.is_empty() {
-        return not_found(uri).await;
+        return Err(not_found(uri).await);
     }
     let now = (a.o.clock)();
     let kopf = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
@@ -933,12 +958,12 @@ async fn website_signup(
             k,
             kopf("x-newsletter-zeit"),
             kopf("x-newsletter-signatur"),
-            &body,
+            body,
             now.timestamp(),
         )
     }) else {
         tracing::warn!("Website-Anmeldung mit ungültiger Signatur abgewiesen");
-        return api(StatusCode::UNAUTHORIZED, json!({"fehler": "signatur"}));
+        return Err(api(StatusCode::UNAUTHORIZED, json!({"fehler": "signatur"})));
     };
     let z = crate::website::Zugang {
         schluessel,
@@ -946,24 +971,79 @@ async fn website_signup(
         turnstile_secret: lesen(&kunde.turnstile_secret).unwrap_or_default(),
         turnstile_url: a.o.turnstile_url.clone(),
     };
-    let Ok(b) = serde_json::from_slice::<WebsiteBody>(&body) else {
-        return api(StatusCode::BAD_REQUEST, json!({"fehler": "inhalt"}));
-    };
+    Ok((kunde, z, now))
+}
+
+/// IP des Lesers, Drossel und Honeypot. `Err` ist die fertige Antwort.
+fn website_leser(a: &App, b: &WebsiteBody, now: DateTime<Utc>) -> Result<String, Response> {
     let Ok(leser) = b.leser_ip.trim().parse::<std::net::IpAddr>() else {
-        return api(StatusCode::BAD_REQUEST, json!({"fehler": "leser_ip"}));
+        return Err(api(StatusCode::BAD_REQUEST, json!({"fehler": "leser_ip"})));
     };
     let ip = leser.to_string();
     if !a.allow(&limit_key(&ip), now) {
-        return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
+        return Err(api(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"fehler": "zuviele"}),
+        ));
     }
     if !b.form.website.is_empty() {
-        return thanks();
+        return Err(thanks());
     }
-    let (email, source) =
-        match check_email(&b.form).and_then(|e| check_einwilligung(&b.form).map(|s| (e, s))) {
-            Ok(v) => v,
-            Err(r) => return r,
-        };
+    Ok(ip)
+}
+
+const ANMELDUNG_GESTOERT: &str =
+    "Die Anmeldung ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
+/// Auch für falsche Version oder Wortlaut: ein Fehler der Website, den der Leser nicht beheben kann; `feld` nennt ihn.
+const VORMERKEN_GESTOERT: &str =
+    "Das Vormerken ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
+
+async fn turnstile_tor(
+    z: &crate::website::Zugang,
+    antwort: &str,
+    ip: &str,
+    gestoert: &str,
+) -> Result<(), Response> {
+    match crate::website::turnstile(z, antwort.trim(), ip).await {
+        crate::website::Turnstile::Bestanden => Ok(()),
+        crate::website::Turnstile::NichtBestanden => Err(api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "Die Sicherheitsprüfung hat nicht geklappt. Bitte versuchen Sie es noch einmal.", "feld": "turnstile"}),
+        )),
+        crate::website::Turnstile::NichtErreichbar => Err(api(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"fehler": gestoert}),
+        )),
+    }
+}
+
+/// Anmeldung, die der Server der Website weiterreicht (siehe [`crate::website`]). Gedrosselt und
+/// gespeichert wird mit der IP des Lesers, nicht mit der des Website-Servers.
+async fn website_signup(
+    State(a): St,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let (kunde, z, now) = match website_tor(&a, uri, &headers, &body).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Ok(b) = serde_json::from_slice::<WebsiteBody>(&body) else {
+        return api(StatusCode::BAD_REQUEST, json!({"fehler": "inhalt"}));
+    };
+    // Eine Vormerkung (mit `tag`) wird nie als Newsletter-Anmeldung eingespielt.
+    if b.tag.is_some() {
+        return api(StatusCode::BAD_REQUEST, json!({"fehler": "tag"}));
+    }
+    let ip = match website_leser(&a, &b, now) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (email, source) = match check_signup(&b.form) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
     let liste = match a.o.store.fuer(kunde.id).newsletter_liste().await {
         Ok(l) => l,
         Err(e) => return failure("Newsletter lesen", e),
@@ -977,22 +1057,136 @@ async fn website_signup(
     }) else {
         return api(StatusCode::NOT_FOUND, json!({"fehler": "newsletter"}));
     };
-    match crate::website::turnstile(&z, b.turnstile.trim(), &ip).await {
-        crate::website::Turnstile::Bestanden => {}
-        crate::website::Turnstile::NichtBestanden => {
-            return api(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                json!({"fehler": "Die Sicherheitsprüfung hat nicht geklappt. Bitte versuchen Sie es noch einmal.", "feld": "turnstile"}),
-            );
-        }
-        crate::website::Turnstile::NichtErreichbar => {
-            return api(
-                StatusCode::SERVICE_UNAVAILABLE,
-                json!({"fehler": "Die Anmeldung ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal."}),
-            );
-        }
+    if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, ANMELDUNG_GESTOERT).await {
+        return r;
     }
     store_signup(&a, &kunde, vec![newsletter], email, source, ip, now).await
+}
+
+/// Vormerkung für einen Tag, die der Server der Website weiterreicht (Konzept Interessentenliste §3). Sie setzt
+/// nach der Bestätigung nur den Tag.
+async fn website_interesse(
+    State(a): St,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let (kunde, z, now) = match website_tor(&a, uri, &headers, &body).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Ok(b) = serde_json::from_slice::<WebsiteBody>(&body) else {
+        return api(StatusCode::BAD_REQUEST, json!({"fehler": "inhalt"}));
+    };
+    let ip = match website_leser(&a, &b, now) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    // Eigener Satz: die Meldung der Newsletter-Anmeldung passt hier nicht.
+    if !b.form.einwilligung {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "Bitte bestätigen Sie die Einwilligung mit dem Häkchen.", "feld": "einwilligung"}),
+        );
+    }
+    let (email, quelle) = match check_signup(&b.form) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let abgelehnt = |feld: &str, text: &str| {
+        api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": text, "feld": feld}),
+        )
+    };
+    let version = b.einwilligung_version.trim();
+    if version.is_empty() || version.chars().count() > 64 {
+        return abgelehnt("einwilligung_version", VORMERKEN_GESTOERT);
+    }
+    let wortlaut = b.einwilligung_text.trim();
+    if wortlaut.chars().count() > 1000 {
+        return abgelehnt("einwilligung_text", VORMERKEN_GESTOERT);
+    }
+    if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, VORMERKEN_GESTOERT).await {
+        return r;
+    }
+    let st = a.o.store.fuer(kunde.id);
+    let wunsch = b.tag.as_deref().unwrap_or_default();
+    // Nur die Kennung: ein umbenannter Name trifft nie versehentlich einen anderen Tag.
+    let tag = match st.tag_finden(wunsch).await {
+        Ok(t) if t.kennung == wunsch => t,
+        Ok(_) | Err(StoreError::NotFound) => {
+            return api(StatusCode::NOT_FOUND, json!({"fehler": "tag"}));
+        }
+        Err(e) => return failure("Tag lesen", e),
+    };
+    if !a.allow_mail(now) {
+        return thanks();
+    }
+    let v = crate::tags::Vormerkung {
+        email: email.clone(),
+        version: version.into(),
+        text: (!wortlaut.is_empty()).then(|| wortlaut.into()),
+        quelle,
+        ip,
+        now,
+    };
+    let token = match st.vormerken(&tag, &v).await {
+        Ok(t) => t,
+        Err(e) => return failure("Vormerkung speichern", e),
+    };
+    if let Some(token) = token
+        && let Some(ms) = a.standard_mailserver("Vormerk-Mail", kunde.id).await
+    {
+        let links = links::vormerkung_links(&kunde.basis(&a.o.public_url), &token);
+        let mail = mailer::vormerk_mail(&ms.absender_name, &email, &tag, links);
+        a.outbox.send("Vormerk-Mail", ms, mail);
+    }
+    thanks()
+}
+
+async fn vormerkung_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
+    match a.o.store.vormerkung_pruefen(&q.token, (a.o.clock)()).await {
+        Ok(tag) => api(StatusCode::OK, json!({"ok": true, "tag": tag})),
+        Err(e) => invalid_link("vormerkung", e),
+    }
+}
+
+async fn vormerkung_bestaetigen(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let ip = client_ip(&headers, peer, &a.o.installation.proxys());
+    match a
+        .o
+        .store
+        .vormerkung_bestaetigen(&token_body(&body).token, (a.o.clock)(), &ip)
+        .await
+    {
+        Ok(()) => api(StatusCode::OK, json!({"ergebnis": "bestaetigt"})),
+        Err(e) => invalid_link("vormerkung", e),
+    }
+}
+
+async fn austragen_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
+    match a.o.store.austragen_pruefen(&q.token).await {
+        Ok(tag) => api(StatusCode::OK, json!({"ok": true, "tag": tag})),
+        Err(e) => invalid_link("austragen", e),
+    }
+}
+
+async fn austragen(State(a): St, body: Bytes) -> Response {
+    match a
+        .o
+        .store
+        .austragen(&token_body(&body).token, (a.o.clock)())
+        .await
+    {
+        Ok(()) => api(StatusCode::OK, json!({"ergebnis": "ausgetragen"})),
+        Err(e) => invalid_link("austragen", e),
+    }
 }
 
 #[derive(Deserialize, Default)]

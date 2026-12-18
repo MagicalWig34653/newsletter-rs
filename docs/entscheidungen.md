@@ -1211,6 +1211,119 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
 - **Grund:** Die Adresse ist die wichtigste Angabe und wurde abgeschnitten. Bei unbestätigten Empfängern ist das Datum
   der Tag der Eintragung; niemand Unbestätigtes soll als „angemeldet“ erscheinen.
 
+## 2026-12-17 – `.env` nennt nur ausgerollte Stände (Karte E2AC4AAC)
+
+- **Entscheidung:** `update.sh` gibt docker den neuen Tag über die Umgebung und schreibt `NEWSLETTER_IMAGE_TAG` samt
+  `…_PREVIOUS` erst nach Erfolg. Swarm: wenn alle Dienste bereit sind. Compose: wenn `up -d` gelungen ist, auch falls
+  der Container danach nicht bereit wird (er läuft ja; so führt `--rollback` zum Vorgänger).
+- **Grund:** Vorher stand nach einem Abbruch schon der neue Tag in `.env`, das nächste Update meldete „schon aktuell“
+  und `--rollback` zeigte auf den falschen Stand. Wird `update.sh` während des Wartens im Swarm abgebrochen, bleibt der
+  alte Tag stehen; derselbe Befehl bringt `.env` und Swarm wieder zusammen.
+
+## 2026-12-17 – `.env`-Werte nur über `env_wert`, `admin.sh` braucht die `.env` (Karte 74615383)
+
+- **Entscheidung:** Skripte lesen einzelne Werte mit `env_wert` aus `deploy/swarm/lib.sh`; der letzte Eintrag gilt.
+  Die MariaDB-Fassung des Clients steht dort als `DB_CLIENT_IMAGE`. `deploy/swarm/admin.sh` bricht ohne `.env` mit
+  Meldung ab, statt den Stack-Namen `newsletter` anzunehmen.
+- **Grund:** Jedes Skript las die Datei anders (`admin.sh` nahm den ersten Eintrag und endete ohne Datei still). Ein
+  geratener Stack-Name könnte auf einem Manager mit mehreren Stacks den falschen treffen.
+
+## 2026-12-17 – `newsletter.bearbeiten` und `newsletter.verwalten` vor Stufe D (Karte 90E4E155)
+
+- **Entscheidung:** Die beiden Rechte sind gebaut (ersetzt „kommen erst mit Stufe D“ vom 11.12.; Folgekarte vom Brain).
+  Damit keines ins Leere geht, sichern sie ab, was heute schon wirkt: `newsletter.bearbeiten` den Namen (je
+  Newsletter), `newsletter.verwalten` die Kennung (ganzer Kunde). Beides über die Verwaltungs-Schnittstelle und das
+  Werkzeug `newsletter_aendern` (`newsletter::aendern`); Stufe D baut ihre Seite darauf auf.
+- **Grund:** Anlegen und Archivieren brauchen die Rückweg-Sperre der Stufe D, Texte und Prüfadressen liest das Programm
+  noch beim Kunden. Dafür jetzt Wege zu bauen, wäre eine zweite Lösung.
+- **Entscheidung:** Der Assistent braucht zusätzlich `assistent.versenden` (beim Namen für denselben Newsletter).
+  Name und Kennung sind beim Kunden eindeutig, auch gegeneinander.
+- **Grund:** Er findet Newsletter über Name oder Kennung.
+- **Entscheidung:** „Verwaltung“ bekommt beide Rechte, „Adresspflege“ `newsletter.bearbeiten` (Konzept Abschnitt 5),
+  auch bei neu angelegten Kunden.
+
+## 2026-12-17 – Tags und Vormerk-Formular (Karte 1214D1B3, Konzept `docs/konzept-interessentenliste.md`)
+
+Entscheidung (Autor des Konzepts, Prüfung durch einen dritten Agenten steht aus): Vormerken setzt nur einen Tag,
+nie ein Newsletter-Abo. Neue Adressen bekommen den Status `ohne` und entstehen erst beim Bestätigen; offene Anfragen
+und Einwilligungsnachweis stehen in `tag_anmeldungen`. Tags gelten je Kunde, Website und MCP nennen die
+unveränderliche Kennung. Keine neuen Rechte. Versand an einen Tag: siehe nächster Eintrag.
+Grund: eigene Einwilligung je Zweck; bestehende Anmeldungen bleiben unberührt; Rückweg aufs vorige Abbild bleibt möglich.
+
+## 2026-12-17 – Vorgemerkte bekommen eine eigene Mail, nicht den Haupt-Newsletter (Lino 21:10, Karte 1214D1B3)
+
+Entscheidung (Lino): Wenn der Shop eröffnet, geht eine zweite, eigene Mail an die Interessenten. Umsetzung als
+Versand an einen Tag (Konzept Abschnitt 11); gebaut bis 18.12. 09:00 nur, wenn Zeit bleibt, sonst Folgekarte.
+Grund: Die meisten Interessenten bekommen den Haupt-Newsletter ohnehin; wer nur vorgemerkt ist, hat nur dafür
+eingewilligt.
+
+## 2026-12-17 – Vormerken nur über das PHP-SDK, Texte vom Aufrufer (Lino 21:12, Karte 1214D1B3)
+
+Entscheidung (Lino): Keine eigene Formularseite im Newslettersystem, nur Schnittstelle und SDK-Methode. Die
+Formulierungen kommen später von der Website; Version (Pflicht) und Wortlaut (optional) werden protokolliert. Die
+Bestätigungs-Mail hat nur neutrale, je Tag anpassbare Platzhalter. Gilt vor den früheren Einträgen dieses Tages.
+Die Ziele der Mail-Links (bestätigen, austragen) bleiben im Newslettersystem.
+
+## 2026-12-17 – Nachbesserung zur Abnahme des Konzepts (Karte 1214D1B3)
+
+- Ein von Hand gesetzter Tag verhindert die Bestätigungs-Mail nicht; erst der eigene Klick schafft den Nachweis.
+- MCP kann Tags auch anlegen, umbenennen und löschen (`tag_speichern`, `tag_loeschen`). Grund: Assistent und
+  Verwaltung können dasselbe. Ersetzt „nur lesen und setzen“.
+- Eigene Seite „Tags“ statt Fenster in „Empfänger“. Grund: sichtbarer Einstieg, Platz für Mail-Text und Zustände.
+
+## 2026-12-17 – Konzept-Mockups an die echte App angeglichen (Karte 1214D1B3, Abnahme f-4d757765)
+
+- **Entscheidung:** Die Skizzen bilden Leiste (Symbole, Kunden-Logo, Entwürfe, Person und Abmelden) und die
+  Empfänger-Tabelle (Spalte Herkunft, „Eingetragen am“) nach `Shell.svelte`, `navigation.ts` und `Empfaenger.svelte`
+  nach. „Tags“ steht in der Gruppe Newsletter unter „Empfänger“ mit dem Symbol „Tag“, nur eine neue Spalte „Tags“.
+- **Entscheidung:** Das Status-Etikett heißt kleingeschrieben „kein newsletter“ wie „angemeldet“; der ungültige
+  Austragen-Link hat einen eigenen Satz. Grund: Konsistenz mit `Status.svelte`, der Satz „auf der Website noch einmal
+  eintragen“ passt dort nicht.
+
+## 2026-12-17 – Umsetzung Interessentenliste, Server (Karte 1214D1B3)
+
+Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
+
+- `/api/website/anmelden` lehnt eine Anfrage mit `tag` ab (400). Grund: Eine verwechselte Adresse soll niemanden
+  zum Newsletter anmelden, der sich nur vormerken wollte.
+- „Abmelden“ durch die Verwaltung gibt es bei „kein newsletter“ nicht (409). Grund: Es ist nichts abzumelden, und
+  „abgemeldet“ wäre ein falscher Nachweis.
+- Die Werkzeuge des Assistenten brauchen sein Recht **und** das Recht der Verwaltung (Schnittmenge). Grund: Über den
+  Chat geht nie mehr als in der Oberfläche.
+- Austragen vor dem Bestätigen verwirft die offene Anfrage. Grund: Der zweite Link derselben Mail muss immer wirken.
+
+## 2026-12-17 – Oberfläche zu Tags: nur Anzeige und Bedienung, keine eigenen Texte für Leser (Karte C9CA7EA2)
+
+- **Entscheidung:** Die Seiten `/vormerkung/…` sind ein Knopf ohne Formular in `frontend/src/App.svelte` (wie beim
+  Newsletter). Empfänger mit Status `ohne` haben in der Verwaltung weder „Adresse ändern“ noch „Empfänger abmelden“,
+  und statt der leeren Newsletter-Nachweise steht der Verweis auf „Vormerkungen“.
+- **Grund:** Beide Knöpfe könnten bei `ohne` nur scheitern (kein Abo; der Server lehnt das Ändern ab). Einwilligungs-
+  und Formulartexte gehören der Website (Lino 17.12.).
+- **Ergänzung:** `GET /api/interesse/bestaetigen` und `…/abmelden` nennen dazu den Tag-Namen (`tag`). Grund: Das
+  abgenommene Mockup zeigt ihn; ohne ihn weiß die Person nicht, was sie bestätigt oder wovon sie sich austrägt.
+
+## 2026-12-18 – Import und „Empfänger hinzufügen“ wirken nur auf den gewählten Newsletter (Karte BF7B5858)
+
+- **Entscheidung:** `importieren` bekommt den gewählten Newsletter (`Optionen.ziel`). Personen ohne Abo darin zählen als „fremd“
+  und bleiben unberührt, auch für Personen mit Recht auf alle Newsletter; neue Adressen bekommen ihr Abo nur im gewählten
+  Newsletter (`newsletter::abo_anlegen`). „Empfänger hinzufügen“ macht es genauso und nennt für Personen anderer Newsletter
+  keine ID. Die Kommandozeile (`ziel: None`) bleibt kundenweit.
+- **Entscheidung:** `schluessel_wechseln` nimmt `newsletters.website_schluessel` und `newsletters.turnstile_secret` mit; die
+  Spalten existieren seit Migration 0021, also entstehen sie nicht erst später.
+- **Grund:** Vor Stufe D genügte der Umfang der Person; mit „alle Newsletter“ hätte ein Import für Newsletter 1 Personen von
+  Newsletter 2 an- oder abgemeldet. Ein Schlüsselwechsel mit anschließendem Entfernen des alten Schlüssels hätte die Spalten
+  unlesbar gemacht.
+- **Offen (Stufe C/D):** Statusänderungen bestehender Personen stehen weiter an `contacts`; je Newsletter getrennte Abo-Stände
+  pflegt erst die Stufe, die Abos in einem zweiten Newsletter anlegt.
+
+## 2026-12-18 – Zustell-Analyse: Rückläufer lesen, eine Seite „Zustellung“ (Karte FBE7AD78)
+
+- **Entscheidung:** Die Zustell-Analyse liest Rückläufer (Zustellberichte) per POP3 aus dem Absender-Postfach, nur lesend.
+  Ersetzt „Rückläufer nicht Teil“ aus `konzept/mandanten.md` und `konzept/mehrfach-newsletter.md`. Sie teilt sich die Seite
+  „Zustellung“ mit dem Zustellbarkeits-Check (B4361309). Kein Öffnungs- oder Klick-Tracking. Konzept:
+  `konzept/zustellung.md`.
+- **Grund:** `sent` heißt nur „vom Postausgang angenommen“; warum Mails nicht ankamen, steht fast immer erst im Rückläufer.
+
 ## 2026-12-16 – Mehrere Newsletter, Stufe C: öffentliche Wege je Newsletter (Karte CD5DB3F6)
 
 - **Quelle:** Anmeldung, Bestätigung und Abmeldung arbeiten auf `abos` (`src/abos.rs`); `contacts` spiegelt die Person
@@ -1228,6 +1341,10 @@ Grund: Eine Stelle statt Kopien je Skript; keine zweite Hilfsdatei.
 - **Ohne Angabe** (ältere Aufrufer, Website ohne `newsletter`): der einzige öffentliche, sonst der Standard.
 - **Verwaltung „Abmelden“:** nur die Abos der erlaubten Newsletter; wer alle darf, meldet die Person ganz ab (Karte 339BEF4F).
 - **Noch nicht (Stufe D):** Farbe und Logo je Newsletter, Website-Schlüssel und Turnstile je Newsletter, eigener
-  Mailserver je Newsletter. Der Import schreibt bei mehreren Newslettern noch keine Abos; das muss Stufe D vor dem
-  Anlegen eines zweiten Newsletters ergänzen.
-- **Tags (Karte BD23868F):** Die Zuordnung Person ↔ Newsletter ist in `src/abos.rs` gekapselt; ein Tag-Modell setzt darauf auf.
+  Mailserver je Newsletter. Import und „Empfänger hinzufügen“ legen für neue Personen das Abo im
+  gewählten Newsletter an (Karte BF7B5858); ändert der Import den Stand einer bekannten Person, steht das bei mehreren
+  Newslettern noch an `contacts`. Stufe D muss das vor dem Anlegen eines zweiten Newsletters in die Abos ziehen.
+- **Zusammen mit der Vormerkung (Status `ohne`):** Ein `ohne`-Abo ist kein Abo: Abmelden ändert es nicht, und beim
+  Spiegeln zählt jedes andere Abo mehr. Die Anmeldung gibt einer vorgemerkten Person ihren Abmelde-Link.
+- **Tags (Karten BD23868F, 1214D1B3):** Tags hängen an der Person und ändern kein Abo; die Zuordnung Person ↔ Newsletter
+  bleibt in `src/abos.rs` gekapselt.

@@ -6,7 +6,7 @@
 # Nie ein Passwort in Argumenten oder Ausgaben. Braucht lib.sh.
 # shellcheck source=deploy/swarm/secrets.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../deploy/swarm/secrets.sh"
-CLIENT_IMAGE=mariadb:12.3
+CLIENT_IMAGE=$DB_CLIENT_IMAGE # aus deploy/swarm/lib.sh
 
 # Anmeldung im Container: Compose bringt das Root-Passwort in der Umgebung mit, im Swarm liegt es im Secret.
 # shellcheck disable=SC2016  # die Variablen löst die Shell im Container auf

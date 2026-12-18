@@ -27,6 +27,7 @@ const GRUPPEN: &[(&str, &str, &[&str])] = &[
             "kontakte.anlegen",
             "kontakte.aendern",
             "kontakte.abmelden",
+            "newsletter.bearbeiten",
         ],
     ),
 ];
@@ -242,8 +243,8 @@ pub async fn je_kennung(st: &Store, kennung: &str) -> Result<Mandant, StoreError
         .ok_or(StoreError::NotFound)
 }
 
-/// Kennung aus dem Namen: Kleinbuchstaben, Ziffern und Bindestriche.
-fn kennung_aus(name: &str) -> String {
+/// Kennung aus dem Namen: Kleinbuchstaben, Ziffern und Bindestriche; `leer`, wenn nichts übrig bleibt.
+pub(crate) fn kennung_aus(name: &str, leer: &str) -> String {
     let mut k = String::new();
     for c in name.to_lowercase().chars() {
         match c {
@@ -258,11 +259,7 @@ fn kennung_aus(name: &str) -> String {
     }
     k.truncate(36);
     let k = k.trim_end_matches('-');
-    if k.is_empty() {
-        "kunde".into()
-    } else {
-        k.into()
-    }
+    if k.is_empty() { leer.into() } else { k.into() }
 }
 
 async fn name_pruefen(
@@ -299,7 +296,7 @@ pub async fn anlegen(
 ) -> Result<u64, StoreError> {
     let mut tx = st.pool().begin().await?;
     let name = name_pruefen(&mut tx, name, 0).await?;
-    let basis = kennung_aus(&name);
+    let basis = kennung_aus(&name, "kunde");
     let mut kennung = basis.clone();
     let mut n = 1;
     loop {
@@ -558,6 +555,9 @@ pub async fn schluessel_wechseln(
         ("mandanten", "website_schluessel"),
         ("mandanten", "turnstile_secret"),
         ("users", "totp_geheimnis"),
+        // Je Newsletter eine eigene Website-Anbindung (Kopie von „Newsletter 1“, später eigene Werte).
+        ("newsletters", "website_schluessel"),
+        ("newsletters", "turnstile_secret"),
     ] {
         let q = format!(
             "SELECT id, {spalte} FROM {tabelle} WHERE {spalte} IS NOT NULL AND {spalte} <> '' FOR UPDATE"
@@ -593,8 +593,11 @@ mod tests {
 
     #[test]
     fn kennung_ist_adresstauglich() {
-        assert_eq!(kennung_aus("Beispielverein Süd"), "beispielverein-sued");
-        assert_eq!(kennung_aus("  A & B GmbH!  "), "a-b-gmbh");
-        assert_eq!(kennung_aus("…"), "kunde");
+        assert_eq!(
+            kennung_aus("Beispielverein Süd", "kunde"),
+            "beispielverein-sued"
+        );
+        assert_eq!(kennung_aus("  A & B GmbH!  ", "kunde"), "a-b-gmbh");
+        assert_eq!(kennung_aus("…", "kunde"), "kunde");
     }
 }

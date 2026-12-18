@@ -476,6 +476,14 @@ async fn jede_route_genau_ein_recht() {
         )
         .await
         .unwrap();
+    let nl: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE mandant_id = 1")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    // Zwei Tags: eines zum Ändern und Setzen, eines zum Löschen.
+    let neuer_tag = |name: &str| newsletter::tags::eingabe(name, "", "").unwrap();
+    let tag = e.st.tag_anlegen(&neuer_tag("Kurs"), None).await.unwrap();
+    let tag2 = e.st.tag_anlegen(&neuer_tag("Weg"), None).await.unwrap();
     let server = |name: &str| {
         json!({"bezeichnung": name, "host": "192.0.2.25", "port": 587, "tls": "required",
                "absender_name": "Beispielpraxis", "absender_adresse": "post@example.test"})
@@ -495,6 +503,11 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/empfaenger/{id}/abmelden", k, "kontakte.abmelden", leer.clone(), OK),
         ("POST", "/verwaltung/api/empfaenger/{id}/adresse", k2, "kontakte.aendern", json!({"email": "anders@example.test"}), OK),
         ("GET", "/verwaltung/api/empfaenger.csv", 0, "kontakte.export", leer.clone(), OK),
+        ("GET", "/verwaltung/api/tags", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/tags", 0, "newsletter.verwalten", json!({"name": "Angelegt"}), OK),
+        ("POST", "/verwaltung/api/tags/{id}", tag, "newsletter.verwalten", json!({"name": "Umbenannt"}), OK),
+        ("POST", "/verwaltung/api/tags/{id}/loeschen", tag2, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/empfaenger/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": true}), OK),
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
@@ -518,6 +531,8 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rechte": []}), OK),
         ("POST", "/verwaltung/api/gruppen/{id}/rechte", gid, "gruppen.verwalten", json!({"rechte": []}), OK),
         ("POST", "/verwaltung/api/gruppen/{id}/newsletter", gid, "gruppen.verwalten", json!({"alle": true}), OK),
+        ("POST", "/verwaltung/api/newsletter/{id}/name", nl, "newsletter.bearbeiten", json!({"name": "Neuer Name"}), OK),
+        ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/einstellungen", 0, "kunde.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", leer.clone(), OK),
@@ -1508,6 +1523,53 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
             s.body
         );
     }
+}
+
+#[tokio::test]
+async fn uebersicht_einzahl_bei_genau_einem_unzustellbaren() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let id = e.kontakt("anna@example.test").await;
+    sqlx::query("UPDATE contacts SET status = 'subscribed' WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let c =
+        e.st.create_campaign("Betreff", "Text", None, e.t())
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) VALUES (?, ?, 'failed', ?)")
+        .bind(c)
+        .bind(id)
+        .bind(e.t().naive_utc())
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE campaigns SET status = 'done', approved_at = ? WHERE id = ?")
+        .bind(e.t().naive_utc())
+        .bind(c)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let u = e.get(Some(&w), "/verwaltung/api/uebersicht").await.json();
+    let warnung = |art: &str| {
+        u["warnungen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["art"] == art)
+            .unwrap_or_else(|| panic!("{art} fehlt: {u}"))["text"]
+            .clone()
+    };
+    assert_eq!(
+        warnung("unzustellbar"),
+        "1 Empfänger ist zurzeit nicht erreichbar."
+    );
+    assert_eq!(
+        warnung("fehlschlaege"),
+        "1 Sendung von „Betreff“ ist endgültig gescheitert."
+    );
 }
 
 #[tokio::test]
