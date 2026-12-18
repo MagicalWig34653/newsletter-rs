@@ -28,9 +28,35 @@ await post('ways', { name: 'Kursseite', tag_id: tag.id ?? tag.tag?.id });
 const state = await data.storageState();
 
 const done = [];
+// "Here check:" line per image (what the person deciding should look at), shown above the page.
+const HINTS = {
+  '01': 'Hier prüfen: Die Karte „Adresse in E-Mails“ zeigt, welche Adresse die Links in Mails gerade nutzen.',
+  '02': 'Hier prüfen: Die Fehlermeldung sagt in einfachen Worten, was noch fehlt (DNS-Eintrag).',
+  '03': 'Hier prüfen: Die Anleitung nennt die Schritte für die eigene Unteradresse.',
+  '04': 'Hier prüfen: Nach dem Speichern steht die neue Adresse unter „Gilt gerade“.',
+  '05': 'Hier prüfen: Das Formular kann für den Bestätigungslink eine eigene Adresse haben.',
+  '06': 'Hier prüfen: Die Formularliste zeigt je Formular, über welche Adresse bestätigt wird.',
+  '07': 'Hier prüfen: Die Anmeldeseite läuft auf der Adresse des Kunden.',
+  '08': 'Hier prüfen: Seite auf der eigenen Website (SDK) mit Schlüsseldatei; „Prüfen und speichern“ gilt nur für diese Karte.',
+  '09': 'Hier prüfen: Bei falscher Seite oder falschem Schlüssel steht verständlich, was zu tun ist.',
+};
+async function decorate(p, name) {
+  // Show an example domain instead of the local test address, then add the "Here check" line.
+  await p.evaluate(({ port, hint }) => {
+    const re = new RegExp(`(https?://)?localhost(:${port})?`, 'g');
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) n.textContent = n.textContent.replace(re, (m, scheme) => `${scheme ? 'https://' : ''}newsletter.example.test`);
+    for (const i of document.querySelectorAll('input')) if (re.test(i.value)) i.value = i.value.replace(re, 'newsletter.example.test');
+    const bar = document.createElement('div');
+    bar.textContent = hint;
+    bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;font:14px system-ui;padding:8px 12px;background:#0054a3;color:#fff;text-align:center';
+    document.body.append(bar);
+  }, { port: PORT, hint: HINTS[name.slice(0, 2)] ?? '' });
+}
 async function shot(p, name, mode, device, marked) {
   await p.getByText('Wird geladen …').first().waitFor({ state: 'detached' }).catch(() => {});
   await p.waitForTimeout(200);
+  await decorate(p, name);
   if (marked) {
     const el = p.locator(marked).first();
     await el.scrollIntoViewIfNeeded();
