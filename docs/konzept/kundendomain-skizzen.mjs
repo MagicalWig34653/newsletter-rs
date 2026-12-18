@@ -93,7 +93,7 @@ const ansichten = [
     <p class="klein" style="margin:0">Bis dahin ändert sich nichts.</p></div>`), h)],
   ['07-pruefung-laeuft', 'Prüfung läuft', (h) => seiteApp('Einstellungen', einstKopf() + karte(wahlen('a')
     + seitenSchritte() + seitenFeld + `<span class="btn" style="opacity:.6">Wird geprüft …</span>
-    <div style="margin-top:14px"><div class="sk" style="width:60%"></div><div class="sk" style="width:35%;margin-top:10px"></div></div>`), h)],
+    <div style="margin-top:14px"><div class="sk" style="width:60%"></div><div class="sk" style="width:35%;margin-top:10px"></div></div>`) + websiteAbschnitt(), h)],
   ['11-pruefung-fehler-website', 'Weg A: Prüfung fehlgeschlagen, Schlüssel fehlt', (h) => seiteApp('Einstellungen', einstKopf() + karte(wahlen('a')
     + seitenSchritte(false) + seitenFeld + `<span class="btn p">Prüfen und speichern</span>
     <div class="hinweis" style="margin-top:12px"><p><b class="schlecht">Es fehlt der Website-Schlüssel.</b></p>
