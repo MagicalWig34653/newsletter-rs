@@ -13,12 +13,17 @@
     system_url: string;
     system_host: string;
     earlier_hosts: string[];
+    website_url: string | null;
+    website_key: boolean;
   };
 
   let { value, editable, saved }: { value: LinkAddress; editable: boolean; saved: () => Promise<void> } = $props();
 
   // svelte-ignore state_referenced_locally
-  let mode = $state<'system' | 'subdomain'>(value.mode === 'subdomain' ? 'subdomain' : 'system');
+  let mode = $state<'system' | 'subdomain' | 'website'>(value.mode);
+  // svelte-ignore state_referenced_locally
+  let pageUrl = $state(value.website_url ?? '');
+  let confirmKey = $state(false);
   // svelte-ignore state_referenced_locally
   let host = $state(value.host ?? '');
   let running = $state(false);
@@ -28,7 +33,7 @@
     e.preventDefault();
     running = true;
     message = null;
-    const r = await anfrage('POST', 'link-address', { mode, host: host.trim() });
+    const r = await anfrage('POST', 'link-address', { mode, host: host.trim(), url: pageUrl.trim() });
     running = false;
     if (r.status === 200) {
       message = {
@@ -37,6 +42,26 @@
       };
       await saved();
     } else message = { art: 'fehler', text: r.fehler ?? '' };
+  }
+
+  // The key file is offered once as a download; it is never shown again.
+  async function newKey() {
+    running = true;
+    message = null;
+    const r = await anfrage<{ key: string; file_name: string }>('POST', 'link-address/key', { replace: value.website_key });
+    running = false;
+    confirmKey = false;
+    if (r.status !== 200) {
+      message = { art: 'fehler', text: r.fehler ?? '' };
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([r.daten.key], { type: 'text/plain' }));
+    a.download = r.daten.file_name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    message = { art: 'ok', text: 'Die Schlüsseldatei ist heruntergeladen. Legen Sie sie außerhalb des Web-Ordners ab und tragen Sie ihren Pfad in newsletter.php ein.' };
+    await saved();
   }
 
   async function remove(h: string) {
@@ -72,6 +97,10 @@
           <input type="radio" name="link-mode" value="subdomain" bind:group={mode} class="mt-1" />
           <span>Eigene Unteradresse (DNS)<span class="block text-xs text-muted-foreground">Zum Beispiel news.ihre-praxis.de. Die Seiten sehen aus wie hier, mit Ihrer Farbe und Ihrem Namen.</span></span>
         </label>
+        <label class="flex items-start gap-2 text-sm">
+          <input type="radio" name="link-mode" value="website" bind:group={mode} class="mt-1" />
+          <span>Seite auf Ihrer Website (SDK)<span class="block text-xs text-muted-foreground">Zum Beispiel www.ihre-praxis.de/newsletter.php. Die Seite sieht aus wie Ihre Website; sie braucht PHP.</span></span>
+        </label>
       </fieldset>
       {#if mode === 'subdomain'}
         <Feld id="link-host" titel="Unteradresse" hinweis="Nur die Adresse, ohne https:// und ohne Pfad.">
@@ -83,8 +112,32 @@
           <li>Hier „Prüfen und speichern“ drücken. Erst nach bestandener Prüfung verwenden neue Mails die Adresse.</li>
         </ol>
       {/if}
+      {#if mode === 'website'}
+        <ol class="m-0 grid list-decimal gap-3 pl-5 text-sm">
+          <li>Die Datei newsletter.php und den Ordner newsletter-sdk (PHP-Bibliothek des Newsletter-Systems) auf Ihre Website laden.</li>
+          <li>
+            Die Schlüsseldatei außerhalb des Web-Ordners ablegen und ihren Pfad in newsletter.php eintragen.
+            <span class="mt-2 flex flex-wrap items-center gap-2">
+              {#if !value.website_key}
+                <Button type="button" variant="outline" size="sm" disabled={running} onclick={newKey}>Schlüsseldatei erzeugen</Button>
+              {:else if !confirmKey}
+                <span class="text-xs text-muted-foreground">Ein Schlüssel ist eingerichtet.</span>
+                <Button type="button" variant="outline" size="sm" disabled={running} onclick={() => (confirmKey = true)}>Neue Schlüsseldatei erzeugen</Button>
+              {:else}
+                <span class="text-xs">Der bisherige Schlüssel gilt dann sofort nicht mehr.</span>
+                <Button type="button" variant="destructive" size="sm" disabled={running} onclick={newKey}>Neu erzeugen</Button>
+                <Button type="button" variant="outline" size="sm" onclick={() => (confirmKey = false)}>Abbrechen</Button>
+              {/if}
+            </span>
+          </li>
+          <li>Die Adresse der Seite eintragen und „Prüfen und speichern“ drücken.</li>
+        </ol>
+        <Feld id="link-page" titel="Adresse der Seite" hinweis="Vollständig, mit https:// und newsletter.php.">
+          <Input id="link-page" bind:value={pageUrl} oninput={() => (message = null)} placeholder="https://www.ihre-praxis.de/newsletter.php" autocomplete="off" spellcheck={false} />
+        </Feld>
+      {/if}
       {#if message}<Meldung art={message.art}>{message.text}</Meldung>{/if}
-      <div><Button type="submit" disabled={running}>{running ? 'Wird geprüft …' : mode === 'subdomain' ? 'Prüfen und speichern' : 'Übernehmen'}</Button></div>
+      <div><Button type="submit" disabled={running}>{running ? 'Wird geprüft …' : mode === 'system' ? 'Übernehmen' : 'Prüfen und speichern'}</Button></div>
     </form>
     {#if value.earlier_hosts.length}
       <div class="grid gap-2 text-sm">
