@@ -234,8 +234,60 @@ rueckweg_ziel() { # -> PREV aus --tag oder dem gemerkten Vorgänger (liest TAG)
   [ -n "$PREV" ] || fail "kein NEWSLETTER_IMAGE_TAG_PREVIOUS in $ENV_FILE (noch kein Update mit festem Tag): Rückweg nur mit --rollback --tag sha-<alter SHA>"
   fest "$PREV" || fail "Rücksprungziel $PREV wandert (latest/edge/1.2): Rückweg nur mit --rollback --tag sha-<alter SHA> oder 1.2.3"
 }
-ziel_tag() { # -> TAG aus --tag, sonst der Build hinter latest; fest, sonst Abbruch
-  if [ -z "$TAG" ]; then
+# ---------------------------------------------------------------- Release-Kanal (NEWSLETTER_RELEASE_KANAL)
+# rolling (auch ohne Angabe, wie bisher): der Build hinter latest, also der letzte Stand von main.
+# stable: das neueste GitHub-Release (Entwürfe und Vorabversionen zählen nicht), Abbild-Tag 1.2.3.
+GITHUB_REPO_API="https://api.github.com/repos/MagicalWig34653/newsletter-rs"
+kanal() { printf '%s' "${NEWSLETTER_RELEASE_KANAL:-rolling}"; }
+github() { curl -fsSL --max-time 20 -H 'Accept: application/vnd.github+json' "$GITHUB_REPO_API/$1"; }
+nicht_aelter() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; } # Version $1 >= $2
+stable_ziel() { # -> TAG (liest CUR); nie still auf einen älteren Stand, denn die Datenbank ist evtl. schon weiter
+  local rel stand=""
+  rel="$(github releases/latest | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | sed -n 1p)" || rel=""
+  [ -n "$rel" ] || fail "Kanal stable: neuestes Release bei GitHub nicht abrufbar; später erneut oder gezielt --tag 1.2.3"
+  TAG="$rel"
+  case "${CUR:-}" in
+    "") return 0 ;;
+    sha-*)
+      stand="$(github "compare/${CUR#sha-}...v$rel" | grep -o '"status"[^,}]*' | sed -n 1p)" || stand=""
+      case "$stand" in
+        *ahead*|*identical*) return 0 ;;
+        *behind*|*diverged*) ;;
+        *) fail "Kanal stable: ob Release $rel den laufenden Stand $CUR enthält, ist nicht feststellbar; gezielt --tag $rel" ;;
+      esac ;;
+    *) ! nicht_aelter "$rel" "$CUR" || return 0 ;;
+  esac
+  TAG="$CUR"
+  hinweis "Kanal stable: Release $rel enthält den laufenden Stand $CUR noch nicht; nichts geändert, das nächste Release abwarten."
+}
+# Skripte und Stack-Datei müssen zum Release passen, der Branch deploy folgt aber main: deploy-branch.yml legt je
+# Release das Tag deploy-<Version> an. Rückgabe 10 = Checkout gewechselt, der Aufrufer startet sich neu.
+skripte_zum_kanal() { # TAG
+  git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  if [ "$(kanal)" = stable ]; then
+    local ref="deploy-$1"
+    git -C "$ROOT" fetch -q origin "refs/tags/$ref:refs/tags/$ref" 2>/dev/null ||
+      { hinweis "Kein Skriptstand $ref (Release von vor dem Kanal): die Skripte bleiben, wie sie sind."; return 0; }
+    [ "$(git -C "$ROOT" rev-parse HEAD)" != "$(git -C "$ROOT" rev-parse "$ref^{commit}")" ] || return 0
+    [ "${DRY:-0}" != 1 ] || { trocken "git checkout $ref (Skripte zum Release)"; return 0; }
+    git -C "$ROOT" checkout -q --detach "$ref" || fail "Skripte nicht auf $ref gewechselt (git status in $ROOT)"
+    ok "Skripte auf dem Stand des Release ($ref)"
+    return 10
+  fi
+  git -C "$ROOT" symbolic-ref -q HEAD >/dev/null && return 0 # rolling: auf einem Branch bleibt alles
+  [ "${DRY:-0}" != 1 ] || { trocken "git checkout deploy && git pull"; return 0; }
+  { git -C "$ROOT" checkout -q deploy && git -C "$ROOT" pull -q --ff-only; } ||
+    fail "Skripte nicht zurück auf den Branch deploy (git status in $ROOT)"
+  ok "Skripte wieder auf dem Branch deploy"
+  return 10
+}
+
+ziel_tag() { # -> TAG aus --tag, sonst je Kanal; fest, sonst Abbruch
+  if [ -z "$TAG" ] && [ "$(kanal)" = stable ]; then
+    step "Tag bestimmen: neuestes GitHub-Release (Kanal stable)"
+    if [ "${DRY:-0}" = 1 ]; then trocken "neuestes Release bei GitHub abfragen"; TAG="<neuestes Release>"; return 0; fi
+    stable_ziel
+  elif [ -z "$TAG" ]; then
     step "Tag bestimmen: sha-<kurzer Commit-SHA> hinter $IMAGE:latest (Label org.opencontainers.image.revision)"
     if [ "$DRY" = 1 ]; then
       trocken "docker pull $IMAGE:latest und Label revision lesen"

@@ -15,3 +15,4 @@ cleaned_*.csv
 !.env.example
 *.bak
 backups/
+schluessel-sichern.txt
