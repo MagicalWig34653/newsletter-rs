@@ -582,13 +582,13 @@ pub async fn importieren(
     let (zeilen, doppelte) = zusammenfuehren(alle);
     b.doppelte = doppelte;
     let now = crate::store::millis(now);
+    let mut tx = store.pool().begin().await?;
     let umfang = match opt.ziel {
-        Some(n) => opt
+        Some(n) if crate::newsletter::hat_mehrere(&mut tx, store.mandant()).await? => opt
             .umfang
             .schnitt(&crate::rechte::Umfang::Auswahl([n].into())),
-        None => opt.umfang.clone(),
+        _ => opt.umfang.clone(),
     };
-    let mut tx = store.pool().begin().await?;
     for z in zeilen {
         if z.art == Art::Angemeldet && z.confirm_at.is_none() {
             b.ohne_bestaetigungszeit += 1;

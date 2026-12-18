@@ -82,6 +82,16 @@ pub async fn abo_abgleichen(conn: &mut MySqlConnection, contact: u64) -> Result<
     Ok(())
 }
 
+/// Hat der Kunde mehr als einen Newsletter? Nur dann trennt „gewählter Newsletter“ Personen; bei einem gehört jede
+/// Person des Kunden dazu (der Spiegel von Stufe B).
+pub async fn hat_mehrere(conn: &mut MySqlConnection, mandant: u64) -> Result<bool, sqlx::Error> {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM newsletters WHERE mandant_id = ?")
+        .bind(mandant)
+        .fetch_one(conn)
+        .await?;
+    Ok(n > 1)
+}
+
 /// Legt das Abo einer neuen Person im gewählten Newsletter an (Stand der Person, noch ohne Abos). Bei einem
 /// Kunden mit genau einem Newsletter ist das dasselbe wie `abo_abgleichen`; mit mehreren legt nur dieser Weg
 /// das Abo an, und zwar nur im gewählten.

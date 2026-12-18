@@ -2042,7 +2042,15 @@ async fn empfaenger_anlegen(
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
     // Eine Person, die es nur bei einem anderen Newsletter gibt, bleibt unberührt; die Antwort nennt keine ID.
-    if let Some((id, _)) = &vorhanden {
+    let mehrere = match st.pool().acquire().await {
+        Ok(mut c) => crate::newsletter::hat_mehrere(&mut c, s.mandant).await,
+        Err(e) => Err(e),
+    };
+    let mehrere = match mehrere {
+        Ok(m) => m,
+        Err(e) => return failure("Newsletter lesen", e),
+    };
+    if let Some((id, _)) = vorhanden.as_ref().filter(|_| mehrere) {
         let filter = crate::rechte::Umfang::Auswahl([ziel].into()).kontakte("c");
         // nl-frei: das ist der Filter selbst (`Umfang::kontakte`)
         let q = format!("SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {filter}");
