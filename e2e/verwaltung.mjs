@@ -911,6 +911,9 @@ await ohneKontaktLinks(p);
     await p.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await bewegung(), 'none', 'Pulsieren trotz „Bewegung reduzieren“');
     assert.equal((await ein()).name, 'none', 'Einfliegen trotz „Bewegung reduzieren“');
+    // Still, but visible: without the pulse every bar keeps a grey fill (also the values inside the real layout).
+    const fills = await platz.first().locator('[data-slot="skeleton"], .laden-wert').evaluateAll((all) => all.map((e) => getComputedStyle(e).backgroundColor));
+    assert.ok(fills.length > 0 && !fills.includes('rgba(0, 0, 0, 0)'), `Invisible placeholders with reduced motion: ${JSON.stringify(fills)}`);
     await p.emulateMedia({ reducedMotion: null });
   });
   await platz.first().waitFor({ state: 'detached' });

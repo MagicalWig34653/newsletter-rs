@@ -238,6 +238,8 @@
    (`laden-wert`) und Knöpfe werden zu Balken in Textgröße. So brechen Zeilen bei jeder Breite wie im fertigen Inhalt um. */
 .laden-text .laden-wert {
   border-radius: 0.25rem;
+  /* Resting fill: stays visible when the pulse is off (reduced motion, screenshots without animations). */
+  background-color: color-mix(in oklab, var(--foreground) 10%, transparent);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   animation: platz-puls 2.4s ease-in-out infinite;

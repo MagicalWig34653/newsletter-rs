@@ -102,6 +102,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
 
 ### Behoben
+- Verwaltung: Bei „Bewegung reduzieren“ sind die Lade-Platzhalter an der Stelle der Werte wieder zu sehen.
 - Sicherheit: mehrere kleine Härtungen. Bitte zeitnah aktualisieren.
 - Versand: Antwortet der Postausgang unverständlich, wird die Mail nicht erneut verschickt, damit niemand sie
   doppelt bekommt.
