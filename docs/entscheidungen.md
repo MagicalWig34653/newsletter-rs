@@ -1315,3 +1315,17 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   `rolling` (Bestand). Skripte zum Release über Tags `deploy-<Version>` aus `deploy-branch.yml`; `image.yml` bewegt
   `latest` bei Release-Tags nicht mehr.
 - **Grund:** Lino (14.12.): Kanal wählbar; der Branch `deploy` folgt main, die Skripte müssen aber zum Release passen.
+
+## 2026-12-18 – Import und „Empfänger hinzufügen“ wirken nur auf den gewählten Newsletter (Karte BF7B5858)
+
+- **Entscheidung:** `importieren` bekommt den gewählten Newsletter (`Optionen.ziel`). Personen ohne Abo darin zählen als „fremd“
+  und bleiben unberührt, auch für Personen mit Recht auf alle Newsletter; neue Adressen bekommen ihr Abo nur im gewählten
+  Newsletter (`newsletter::abo_anlegen`). „Empfänger hinzufügen“ macht es genauso und nennt für Personen anderer Newsletter
+  keine ID. Die Kommandozeile (`ziel: None`) bleibt kundenweit.
+- **Entscheidung:** `schluessel_wechseln` nimmt `newsletters.website_schluessel` und `newsletters.turnstile_secret` mit; die
+  Spalten existieren seit Migration 0021, also entstehen sie nicht erst später.
+- **Grund:** Vor Stufe D genügte der Umfang der Person; mit „alle Newsletter“ hätte ein Import für Newsletter 1 Personen von
+  Newsletter 2 an- oder abgemeldet. Ein Schlüsselwechsel mit anschließendem Entfernen des alten Schlüssels hätte die Spalten
+  unlesbar gemacht.
+- **Offen (Stufe C/D):** Statusänderungen bestehender Personen stehen weiter an `contacts`; je Newsletter getrennte Abo-Stände
+  pflegt erst die Stufe, die Abos in einem zweiten Newsletter anlegt.

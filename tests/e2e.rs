@@ -1745,6 +1745,70 @@ async fn q_assistent_import_mailchimp_mit_probelauf() {
     assert_eq!(app.contact(IMPORT_INAKTIV[0]).await.status, "unsubscribed");
 }
 
+/// Der Import über den Assistenten wirkt nur auf den gewählten Newsletter (Prüfrunde, Fund S9).
+#[tokio::test]
+async fn q_assistent_import_wirkt_nur_auf_den_gewaehlten_newsletter() {
+    let app = start().await;
+    let ordner = format!("{}/tests/fixtures/mailchimp", env!("CARGO_MANIFEST_DIR"));
+    let n1: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard = 1")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    let n2 = sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter', 'Zweiter Newsletter')",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap()
+    .last_insert_id();
+    // Gustav steht in der Abmelde-Datei, ist aber nur bei Newsletter 1 angemeldet.
+    app.kontakt("import-gustav@example.test", "subscribed")
+        .await;
+    sqlx::query(
+        "DELETE FROM abos WHERE contact_id = (SELECT id FROM contacts WHERE email = 'import-gustav@example.test')",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO abos (contact_id, newsletter_id, status) \
+         SELECT id, ?, 'subscribed' FROM contacts WHERE email = 'import-gustav@example.test'",
+    )
+    .bind(n1)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_IMPORT_DIR", &ordner)]);
+    let dateien = json!({"angemeldet": "angemeldet.csv", "abgemeldet": "abgemeldet.csv",
+                         "bereinigt": "bereinigt.csv", "newsletter": "zweiter"});
+    let (err, text, d) = mcp.werkzeug("import_mailchimp", dateien.clone());
+    assert!(!err, "{text}");
+    let mut echt = dateien.clone();
+    echt["ausfuehren_code"] = d["ausfuehren_code"].clone();
+    let (err, text, d) = mcp.werkzeug("import_mailchimp", echt);
+    assert!(!err, "{text}");
+    assert!(d["fremd"].as_u64().unwrap() >= 1, "{d}");
+    assert_eq!(
+        app.contact("import-gustav@example.test").await.status,
+        "subscribed"
+    );
+    let abos = |email: &'static str| {
+        let st = app.store.clone();
+        async move {
+            sqlx::query_scalar::<_, u64>(
+                "SELECT a.newsletter_id FROM abos a JOIN contacts c ON c.id = a.contact_id \
+                 WHERE c.email = ? ORDER BY a.newsletter_id",
+            )
+            .bind(email)
+            .fetch_all(st.pool())
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(abos(IMPORT_AKTIV[0]).await, vec![n2]);
+    assert_eq!(abos("import-gustav@example.test").await, vec![n1]);
+}
+
 #[tokio::test]
 async fn w_healthcheck_unterkommando() {
     // Für den Container-Healthcheck: das Abbild enthält weder Shell noch curl.

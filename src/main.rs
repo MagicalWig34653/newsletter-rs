@@ -530,6 +530,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         ausfuehren: false,
         // Die Kommandozeile gehört dem Betreiber des Servers: alle Newsletter.
         umfang: newsletter::rechte::Umfang::Alle,
+        ziel: None,
     };
     let mut zips: Vec<String> = vec![];
     let mut json = false;

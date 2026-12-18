@@ -1453,6 +1453,15 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
         .execute(st.pool())
         .await
         .unwrap();
+    // Die Website-Anbindung je Newsletter (Kopie von „Newsletter 1“ und später eigene Werte je Newsletter).
+    sqlx::query(
+        "UPDATE newsletters SET website_schluessel = ?, turnstile_secret = ? WHERE mandant_id = 1",
+    )
+    .bind(alt.verschluesseln("nl-web-key"))
+    .bind(alt.verschluesseln("nl-turn-key"))
+    .execute(st.pool())
+    .await
+    .unwrap();
     // Das Geheimnis einer Authenticator-App (zweite Stufe).
     sqlx::query("INSERT INTO users (email, name, created_at, totp_geheimnis) VALUES ('t@example.test', 'T', NOW(), ?)")
         .bind(alt.verschluesseln("totp-geheim"))
@@ -1462,7 +1471,15 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
     let n = newsletter::mandanten::schluessel_wechseln(&st, &alt, &neu)
         .await
         .unwrap();
-    assert_eq!(n, 4);
+    assert_eq!(n, 6);
+    let (nw, nt): (String, String) = sqlx::query_as(
+        "SELECT website_schluessel, turnstile_secret FROM newsletters WHERE mandant_id = 1",
+    )
+    .fetch_one(st.pool())
+    .await
+    .unwrap();
+    assert_eq!(neu.entschluesseln(&nw).unwrap(), "nl-web-key");
+    assert_eq!(neu.entschluesseln(&nt).unwrap(), "nl-turn-key");
     let totp: String =
         sqlx::query_scalar("SELECT totp_geheimnis FROM users WHERE email = 't@example.test'")
             .fetch_one(st.pool())
