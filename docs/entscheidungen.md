@@ -1315,3 +1315,11 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   unlesbar gemacht.
 - **Offen (Stufe C/D):** Statusänderungen bestehender Personen stehen weiter an `contacts`; je Newsletter getrennte Abo-Stände
   pflegt erst die Stufe, die Abos in einem zweiten Newsletter anlegt.
+
+## 2026-12-18 – Zustell-Analyse: Rückläufer lesen, eine Seite „Zustellung“ (Karte FBE7AD78)
+
+- **Entscheidung:** Die Zustell-Analyse liest Rückläufer (Zustellberichte) per POP3 aus dem Absender-Postfach, nur lesend.
+  Ersetzt „Rückläufer nicht Teil“ aus `konzept/mandanten.md` und `konzept/mehrfach-newsletter.md`. Sie teilt sich die Seite
+  „Zustellung“ mit dem Zustellbarkeits-Check (B4361309). Kein Öffnungs- oder Klick-Tracking. Konzept:
+  `konzept/zustellung.md`.
+- **Grund:** `sent` heißt nur „vom Postausgang angenommen“; warum Mails nicht ankamen, steht fast immer erst im Rückläufer.
