@@ -422,6 +422,9 @@ pub struct Optionen {
     pub ausfuehren: bool,
     /// Für welche Newsletter die Person importieren darf: Personen außerhalb bleiben unberührt.
     pub umfang: crate::rechte::Umfang,
+    /// Der gewählte Newsletter: nur Personen mit Abo darin werden angefasst, neue Adressen bekommen ihr Abo dort.
+    /// `None` (Kommandozeile): der ganze Kunde.
+    pub ziel: Option<u64>,
 }
 
 /// Gelesene Zeilen einer Datei.
@@ -579,6 +582,12 @@ pub async fn importieren(
     let (zeilen, doppelte) = zusammenfuehren(alle);
     b.doppelte = doppelte;
     let now = crate::store::millis(now);
+    let umfang = match opt.ziel {
+        Some(n) => opt
+            .umfang
+            .schnitt(&crate::rechte::Umfang::Auswahl([n].into())),
+        None => opt.umfang.clone(),
+    };
     let mut tx = store.pool().begin().await?;
     for z in zeilen {
         if z.art == Art::Angemeldet && z.confirm_at.is_none() {
@@ -603,11 +612,11 @@ pub async fn importieren(
         .await?;
         let ziel = z.art.status();
         if let Some(c) = &bestand
-            && opt.umfang != crate::rechte::Umfang::Alle
+            && umfang != crate::rechte::Umfang::Alle
         {
             let q = format!(
                 "SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {}",
-                opt.umfang.kontakte("c")
+                umfang.kontakte("c")
             );
             let da: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(q))
                 .bind(c.id)
@@ -641,6 +650,12 @@ pub async fn importieren(
                 .bind(now)
                 .execute(&mut *tx)
                 .await?;
+                if let Some(n) = opt.ziel {
+                    let id: u64 = sqlx::query_scalar("SELECT LAST_INSERT_ID()")
+                        .fetch_one(&mut *tx)
+                        .await?;
+                    crate::newsletter::abo_anlegen(&mut tx, id, n).await?;
+                }
             }
             continue;
         };

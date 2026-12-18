@@ -1301,3 +1301,17 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   und Formulartexte gehören der Website (Lino 17.12.).
 - **Ergänzung:** `GET /api/interesse/bestaetigen` und `…/abmelden` nennen dazu den Tag-Namen (`tag`). Grund: Das
   abgenommene Mockup zeigt ihn; ohne ihn weiß die Person nicht, was sie bestätigt oder wovon sie sich austrägt.
+
+## 2026-12-18 – Import und „Empfänger hinzufügen“ wirken nur auf den gewählten Newsletter (Karte BF7B5858)
+
+- **Entscheidung:** `importieren` bekommt den gewählten Newsletter (`Optionen.ziel`). Personen ohne Abo darin zählen als „fremd“
+  und bleiben unberührt, auch für Personen mit Recht auf alle Newsletter; neue Adressen bekommen ihr Abo nur im gewählten
+  Newsletter (`newsletter::abo_anlegen`). „Empfänger hinzufügen“ macht es genauso und nennt für Personen anderer Newsletter
+  keine ID. Die Kommandozeile (`ziel: None`) bleibt kundenweit.
+- **Entscheidung:** `schluessel_wechseln` nimmt `newsletters.website_schluessel` und `newsletters.turnstile_secret` mit; die
+  Spalten existieren seit Migration 0021, also entstehen sie nicht erst später.
+- **Grund:** Vor Stufe D genügte der Umfang der Person; mit „alle Newsletter“ hätte ein Import für Newsletter 1 Personen von
+  Newsletter 2 an- oder abgemeldet. Ein Schlüsselwechsel mit anschließendem Entfernen des alten Schlüssels hätte die Spalten
+  unlesbar gemacht.
+- **Offen (Stufe C/D):** Statusänderungen bestehender Personen stehen weiter an `contacts`; je Newsletter getrennte Abo-Stände
+  pflegt erst die Stufe, die Abos in einem zweiten Newsletter anlegt.

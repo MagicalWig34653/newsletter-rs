@@ -555,6 +555,9 @@ pub async fn schluessel_wechseln(
         ("mandanten", "website_schluessel"),
         ("mandanten", "turnstile_secret"),
         ("users", "totp_geheimnis"),
+        // Je Newsletter eine eigene Website-Anbindung (Kopie von „Newsletter 1“, später eigene Werte).
+        ("newsletters", "website_schluessel"),
+        ("newsletters", "turnstile_secret"),
     ] {
         let q = format!(
             "SELECT id, {spalte} FROM {tabelle} WHERE {spalte} IS NOT NULL AND {spalte} <> '' FOR UPDATE"
