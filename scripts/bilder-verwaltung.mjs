@@ -340,7 +340,7 @@ for (const modus of modi) {
     await vor.locator('iframe').contentFrame().getByRole('heading', { name: 'Einladung zum Sommerfest' }).waitFor();
     await bild(p, 'vorschau-breit', modus, geraet, true, vorschauBereich);
     await vor.getByRole('button', { name: 'Text', exact: true }).click();
-    await vor.getByText('Newsletter abbestellen:').waitFor();
+    await vor.getByText('Vom Newsletter abmelden:').waitFor();
     await bild(p, 'vorschau-text', modus, geraet, true, vorschauBereich);
     await geh(p, `/drafts/${v2.id}`, 'Sprechzeiten ab Januar');
     await vorschauZeigen(p);

@@ -61,6 +61,10 @@ try {
 }
 ```
 
+Hat der Kunde mehrere Newsletter, wählt `newsletter:` einen davon über seine Kennung (z. B. `newsletter: 'rezepte'`).
+Ohne Angabe gilt wie bisher der Standard-Newsletter. Eine unbekannte oder nicht öffentliche Kennung lehnt das
+Newsletter-System ab (`AbgelehntException`, 404).
+
 Die IP des Lesers kommt ohne Angabe aus `$_SERVER['REMOTE_ADDR']`. Eine Kopfzeile wie `X-Forwarded-For` zählt
 nur, wenn `REMOTE_ADDR` in `vertrauteProxys` liegt; sonst könnte jeder Leser eine fremde IP vortäuschen.
 Mit `leserIp:` lässt sie sich auch direkt übergeben.
@@ -117,7 +121,7 @@ Alle Ausnahmen erben von `NewsletterException`.
 ## Protokoll
 
 `POST <Adresse>/api/website/anmelden` mit JSON
-`{"email", "einwilligung", "website", "quelle", "leser_ip", "turnstile"}` und den Kopfzeilen
+`{"email", "einwilligung", "website", "quelle", "leser_ip", "turnstile"}` (dazu optional `"newsletter"`) und den Kopfzeilen
 `X-Newsletter-Zeit: <Unix-Sekunden>` und `X-Newsletter-Signatur: v1=<hex>`, wobei `<hex>` HMAC-SHA256 mit dem
 Schlüssel über `"v1\n<Zeit>\n<Inhalt>"` ist.
 

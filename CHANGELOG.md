@@ -6,6 +6,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Mehrere Newsletter, Stufe C (öffentliche Wege): Gibt es mehrere öffentliche Newsletter, zeigt `/anmelden` eine
+  Auswahl; `/anmelden/<kennung>` ist die Seite eines Newsletters. Jeder gewählte Newsletter wird einzeln bestätigt und
+  einzeln abgemeldet, danach auf Wunsch alle. Der Website-Weg (auch PHP, `newsletter:`) nimmt den Newsletter entgegen;
+  ohne Angabe bleibt alles wie bisher. Anlegen lässt sich ein zweiter Newsletter noch nicht (Stufe D).
+- Der Abmeldeweg heißt überall „abmelden“ (Mail-Fuß, Betreff „Vom Newsletter abmelden“, Abmeldeseite), nicht mehr
+  teils „abbestellen“.
 - Betrieb: Release-Kanal wählbar (`NEWSLETTER_RELEASE_KANAL`): `stable` holt das neueste GitHub-Release, `rolling`
   den letzten Stand von main. Neue Installationen stehen auf `stable`, bestehende bleiben auf `rolling`.
 - Betrieb: Schlüsselwechsel ohne Handarbeit (`settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY`), gespeicherte

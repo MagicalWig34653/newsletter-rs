@@ -24,6 +24,7 @@
     | 'vormerkung-ausgetragen'
     | 'vormerkung-ungueltig'
     | 'link-ungueltig'
+    | 'geschlossen'
     | 'zuviele'
     | 'stoerung'
     | 'unbekannt';
@@ -43,11 +44,12 @@
     danke: 'Bitte prüfen Sie Ihr Postfach',
     bestaetigen: 'Anmeldung bestätigen',
     bestaetigt: 'Sie sind angemeldet',
-    abmelden: 'Newsletter abbestellen',
+    abmelden: 'Vom Newsletter abmelden',
     abgemeldet: 'Sie sind abgemeldet',
-    abmeldelink: 'Newsletter abbestellen',
+    abmeldelink: 'Vom Newsletter abmelden',
     'abmeldelink-danke': 'Bitte prüfen Sie Ihr Postfach',
     'link-ungueltig': 'Dieser Link ist nicht mehr gültig',
+    geschlossen: 'Zurzeit keine Anmeldung',
     'vormerkung-bestaetigen': 'Eintrag bestätigen',
     'vormerkung-bestaetigt': 'Ihr Eintrag ist bestätigt.',
     'vormerkung-austragen': 'Austragen',
@@ -64,6 +66,30 @@
   const kunde = window.location.pathname.match(/^\/k\/([a-z0-9-]+)(?=\/|$)/)?.[1] ?? '';
   const basis = kunde ? `/k/${kunde}` : '';
   const pfad = window.location.pathname.slice(basis.length).replace(/\/+$/, '') || '/';
+  // /anmelden/<kennung>: die Seite eines Newsletters, er ist vorausgewählt.
+  const seite = pfad.match(/^\/anmelden\/([a-z0-9-]+)$/)?.[1] ?? '';
+
+  type Newsletter = { kennung: string; name: string; beschreibung: string };
+  // Öffentliche Newsletter; mit mehr als einem wird aus dem Formular eine Auswahl.
+  let liste = $state<Newsletter[]>([]);
+  let gewaehlt = $state<string[]>(seite ? [seite] : []);
+  let weitereZeigen = $state(!seite);
+  // Name des Newsletters, um den es bei Bestätigung und Abmeldung geht (leer, wenn es nur einen gibt).
+  let newsletter = $state('');
+  // Nach der Abmeldung: was die Person noch erhält, und ob sie gerade alles abgemeldet hat.
+  let weitere = $state<string[]>([]);
+  let alleAbgemeldet = $state(false);
+
+  const mehrere = $derived(liste.length > 1);
+  const angezeigt = $derived(
+    [...liste]
+      .sort((a, b) => Number(b.kennung === seite) - Number(a.kennung === seite))
+      .filter((n) => weitereZeigen || n.kennung === seite),
+  );
+
+  function waehle(kennung: string, an: boolean) {
+    gewaehlt = an ? [...gewaehlt, kennung] : gewaehlt.filter((k) => k !== kennung);
+  }
 
   let ansicht = $state<Ansicht>('laden');
   let absender = $state('');
@@ -113,32 +139,40 @@
   }
 
   onMount(async () => {
-    const einst = api('GET', `/api/einstellungen${kunde ? `?kunde=${kunde}` : ''}`).then((r) => {
+    const q = new URLSearchParams();
+    if (kunde) q.set('kunde', kunde);
+    if (seite) q.set('newsletter', seite);
+    const einst = api('GET', `/api/einstellungen${q.size ? `?${q}` : ''}`).then((r) => {
       if (typeof r.daten.absender === 'string') absender = r.daten.absender;
       for (const k of ['ueberschrift', 'einleitung', 'knopf', 'thema'] as const) {
         const v = r.daten[k];
         if (typeof v === 'string' && (v || k === 'thema')) texte[k] = v;
       }
+      if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
       if (typeof r.daten.frist_tage === 'number') fristTage = r.daten.frist_tage;
       rechtliches = [
         { name: 'Datenschutz', adresse: r.daten.datenschutz_url },
         { name: 'Impressum', adresse: r.daten.impressum_url },
       ].filter((l): l is { name: string; adresse: string } => typeof l.adresse === 'string' && l.adresse !== '');
+      return r;
     });
     if (vormerkung) {
       const [r] = await Promise.all([api('GET', `/api/interesse/${vormerkung}?token=${encodeURIComponent(token)}`), einst]);
       if (typeof r.daten.tag === 'string') tag = r.daten.tag;
       if (r.status === 200) zeige(vormerkung === 'bestaetigen' ? 'vormerkung-bestaetigen' : 'vormerkung-austragen');
       else vormerkFehler(r.status);
-    } else if (pfad === '/anmelden') {
-      await einst;
-      zeige('anmelden');
+    } else if (pfad === '/anmelden' || seite) {
+      const r = await einst;
+      if (seite && r.status === 404) zeige('unbekannt');
+      else if (Array.isArray(r.daten.liste) && !liste.length) zeige('geschlossen');
+      else zeige('anmelden');
     } else if (pfad === '/abmelden' && !token) {
       await einst;
       zeige('abmeldelink');
     } else if (pfad === '/bestaetigen' || pfad === '/abmelden') {
       const a = pfad === '/bestaetigen' ? 'bestaetigen' : 'abmelden';
       const [r] = await Promise.all([api('GET', `/api/${a}?token=${encodeURIComponent(token)}`), einst]);
+      if (typeof r.daten.newsletter === 'string') newsletter = r.daten.newsletter;
       if (r.status === 200) zeige(a);
       else linkFehler(r.status, a);
     } else {
@@ -155,10 +189,12 @@
     fehlerFeld = '';
     const r = await api('POST', '/api/anmelden', {
       email: email.trim(),
-      einwilligung,
+      // In der Auswahl sind die Haken selbst die Einwilligung.
+      einwilligung: mehrere ? gewaehlt.length > 0 : einwilligung,
       website,
       quelle: params.get('quelle') ?? '',
       kunde,
+      newsletters: mehrere ? gewaehlt : seite ? [seite] : undefined,
     });
     sendet = false;
     if (r.status === 200) zeige('danke');
@@ -199,18 +235,23 @@
     sendet = true;
     const r = await api('POST', '/api/bestaetigen', { token });
     sendet = false;
-    if (r.status === 200) zeige('bestaetigt');
-    else linkFehler(r.status, 'bestaetigen');
+    if (r.status !== 200) return linkFehler(r.status, 'bestaetigen');
+    if (typeof r.daten.thema === 'string') texte.thema = r.daten.thema;
+    zeige('bestaetigt');
   }
 
-  async function abmelden(e: SubmitEvent) {
+  async function abmelden(e: SubmitEvent, alle = false) {
     e.preventDefault();
     if (sendet) return;
     sendet = true;
-    const r = await api('POST', '/api/abmelden', { token });
+    const r = await api('POST', '/api/abmelden', { token, alle });
     sendet = false;
-    if (r.status === 200) zeige('abgemeldet');
-    else linkFehler(r.status, 'abmelden');
+    if (r.status !== 200) return linkFehler(r.status, 'abmelden');
+    weitere = Array.isArray(r.daten.weitere) ? (r.daten.weitere as string[]) : [];
+    alleAbgemeldet = alle;
+    await zeige('abgemeldet');
+    // Der Knopf „Auch von allen anderen …“ verschwindet; der Fokus geht auf die Überschrift.
+    if (alle) ueberschrift?.focus();
   }
 
   async function vormerken(e: SubmitEvent) {
@@ -227,6 +268,8 @@
     'h-auto min-h-[54px] w-full rounded-md px-6 py-3 text-[1.0625rem] font-semibold leading-snug whitespace-normal hover:bg-primary-hover sm:w-auto sm:min-w-56';
   const absatz = 'mb-5';
   const leise = 'mb-5 text-[0.975rem] text-muted-foreground';
+  const haken =
+    'mt-0.5 size-6 rounded-[5px] border-[1.5px] border-input bg-card dark:bg-card data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground dark:data-[state=checked]:bg-primary aria-invalid:border-destructive [&_[data-slot=checkbox-indicator]>svg]:size-5';
   const link = 'text-primary underline decoration-1 underline-offset-[0.18em] hover:text-primary-hover';
   // Zerlegt Text so, dass Wörter wie „E-Mail“ als Ganzes (ohne Trennung am Bindestrich) ausgegeben werden.
   function ohneTrennung(text: string): { text: string; fest: boolean }[] {
@@ -275,7 +318,7 @@
 
 {#snippet linkFormular(neu: boolean)}
   <p class={absatz}>
-    Geben Sie Ihre <span class="whitespace-nowrap">E-Mail-Adresse</span> ein, dann schicken wir Ihnen einen {neu ? 'neuen ' : ''}Link zum Abbestellen.
+    Geben Sie Ihre <span class="whitespace-nowrap">E-Mail-Adresse</span> ein, dann schicken wir Ihnen einen {neu ? 'neuen ' : ''}Abmelde-Link.
   </p>
   {@render fehlerHinweis()}
   <form method="post" class="mt-7" onsubmit={linkAnfordern}>
@@ -284,7 +327,7 @@
       <label for="website">Dieses Feld bitte leer lassen</label>
       <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
     </div>
-    <Button type="submit" class={`${knopf} mt-7`} disabled={sendet}>Link zum Abbestellen senden</Button>
+    <Button type="submit" class={`${knopf} mt-7`} disabled={sendet}>Abmelde-Link senden</Button>
   </form>
 {/snippet}
 
@@ -312,29 +355,76 @@
       <p class={absatz} data-testid="einleitung">{@render ungetrennt(texte.einleitung)}</p>
       {@render fehlerHinweis()}
       <form method="post" action={`${basis}/anmelden`} class="mt-7" onsubmit={anmelden}>
-        {@render emailFeld()}
-        <div class="mt-6 mb-7 grid grid-cols-[auto_1fr] items-start gap-3.5">
-          <Checkbox
-            id="einwilligung"
-            name="einwilligung"
-            value="ja"
-            bind:checked={einwilligung}
-            aria-invalid={fehlerFeld === 'einwilligung' ? 'true' : undefined}
-            aria-describedby={fehlerFeld === 'einwilligung' ? 'fehler' : undefined}
-            class="mt-0.5 size-6 rounded-[5px] border-[1.5px] border-input bg-card dark:bg-card data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground dark:data-[state=checked]:bg-primary aria-invalid:border-destructive [&_[data-slot=checkbox-indicator]>svg]:size-5"
-          />
-          <!-- Wer diesen Satz ändert, setzt `STANDARD_EINWILLIGUNG` (src/newsletter.rs) hoch: Er ist der Nachweis. -->
-          <Label for="einwilligung" class="block cursor-pointer text-[1.0625rem] leading-normal font-normal">
-            Ich möchte {newsletterVon} per <span class="whitespace-nowrap">E-Mail</span> erhalten. Die Abmeldung ist jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>
-            möglich.
-          </Label>
-        </div>
+        {#if mehrere}
+          <fieldset class="mb-6" aria-describedby={fehlerFeld === 'newsletter' ? 'fehler' : undefined}>
+            <legend class="mb-2 font-semibold">
+              Das möchte ich {absender ? `von ${absender} ` : ''}per <span class="whitespace-nowrap">E-Mail</span> erhalten:
+            </legend>
+            <div class="divide-y divide-border rounded-lg border border-border px-4">
+              {#each angezeigt as n (n.kennung)}
+                <div class="grid grid-cols-[auto_1fr] items-start gap-3.5 py-4">
+                  <Checkbox
+                    id={`nl-${n.kennung}`}
+                    checked={gewaehlt.includes(n.kennung)}
+                    onCheckedChange={(an) => waehle(n.kennung, an)}
+                    aria-invalid={fehlerFeld === 'newsletter' ? 'true' : undefined}
+                    class={haken}
+                  />
+                  <Label for={`nl-${n.kennung}`} class="block cursor-pointer text-[1.0625rem] leading-normal font-normal">
+                    <span class="block font-semibold break-words">{n.name}</span>
+                    {#if n.beschreibung}<span class="block text-muted-foreground">{@render ungetrennt(n.beschreibung)}</span>{/if}
+                  </Label>
+                </div>
+              {/each}
+            </div>
+            {#if !weitereZeigen}
+              <button type="button" class={`${link} mt-3 min-h-11 cursor-pointer`} onclick={() => (weitereZeigen = true)}>
+                Weitere Newsletter anzeigen
+              </button>
+            {/if}
+          </fieldset>
+          {@render emailFeld()}
+          <div class="mb-7"></div>
+        {:else}
+          {@render emailFeld()}
+          <div class="mt-6 mb-7 grid grid-cols-[auto_1fr] items-start gap-3.5">
+            <Checkbox
+              id="einwilligung"
+              name="einwilligung"
+              value="ja"
+              bind:checked={einwilligung}
+              aria-invalid={fehlerFeld === 'einwilligung' ? 'true' : undefined}
+              aria-describedby={fehlerFeld === 'einwilligung' ? 'fehler' : undefined}
+              class={haken}
+            />
+            <!-- Wer diesen Satz ändert, setzt `STANDARD_EINWILLIGUNG` (src/newsletter.rs) hoch: Er ist der Nachweis. -->
+            <Label for="einwilligung" class="block cursor-pointer text-[1.0625rem] leading-normal font-normal">
+              Ich möchte {newsletterVon} per <span class="whitespace-nowrap">E-Mail</span> erhalten. Die Abmeldung ist jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>
+              möglich.
+            </Label>
+          </div>
+        {/if}
         <div class="versteckt" aria-hidden="true">
           <label for="website">Dieses Feld bitte leer lassen</label>
           <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
         </div>
         <Button type="submit" class={knopf} disabled={sendet}>{@render ungetrennt(texte.knopf)}</Button>
       </form>
+      {#if mehrere}
+        <p class="mt-5 text-[0.975rem] text-muted-foreground">
+          Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit dem Klick auf den Link darin sind Sie
+          angemeldet. Von jedem Newsletter können Sie sich jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span> abmelden.
+        </p>
+      {/if}
+    {:else if ansicht === 'danke' && mehrere}
+      <p class={absatz}>
+        Vielen Dank für Ihr Interesse! Wir schicken Ihnen je gewähltem Newsletter eine eigene <span class="whitespace-nowrap">E-Mail</span>. Bitte
+        klicken Sie in jeder auf den Link, um die Anmeldung zu bestätigen.
+      </p>
+      <p class={leise}>
+        Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach. {#if fristTage}Die Links sind {fristTage} Tage gültig.{/if} Für
+        Newsletter, für die Sie schon angemeldet sind, schicken wir Ihnen keine weitere <span class="whitespace-nowrap">E-Mail</span>.
+      </p>
     {:else if ansicht === 'danke'}
       <p class={absatz}>
         Vielen Dank für Ihr Interesse! Wir haben Ihnen eine <span class="whitespace-nowrap">E-Mail</span> geschickt. Bitte klicken Sie auf den Link darin, um
@@ -345,30 +435,53 @@
         angemeldet sind, schicken wir Ihnen keine weitere <span class="whitespace-nowrap">E-Mail</span>.
       </p>
     {:else if ansicht === 'bestaetigen'}
-      <p class={absatz}>Bitte bestätigen Sie mit einem Klick, dass Sie unseren Newsletter per <span class="whitespace-nowrap">E-Mail</span> erhalten möchten.</p>
+      <p class={absatz}>
+        Bitte bestätigen Sie mit einem Klick, dass Sie {newsletter ? `den Newsletter „${newsletter}“` : 'unseren Newsletter'} per <span
+          class="whitespace-nowrap">E-Mail</span
+        > erhalten möchten.
+      </p>
       <form method="post" class="mt-7" onsubmit={bestaetigen}>
         <Button type="submit" class={knopf} disabled={sendet}>Anmeldung bestätigen</Button>
       </form>
     {:else if ansicht === 'bestaetigt'}
       <p class={absatz}>
-        Vielen Dank! Ab jetzt erhalten Sie unseren Newsletter{texte.thema ? ' mit ' : ''}{@render ungetrennt(texte.thema)}. Zur Begrüßung
+        Vielen Dank! Ab jetzt erhalten Sie {newsletter ? `den Newsletter „${newsletter}“` : 'unseren Newsletter'}{texte.thema ? ' mit ' : ''}{@render ungetrennt(texte.thema)}. Zur Begrüßung
         haben wir Ihnen eine kurze <span class="whitespace-nowrap">E-Mail</span> geschickt.
       </p>
-      <p class={leise}>Abbestellen können Sie den Newsletter jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>.</p>
+      <p class={leise}>Abmelden können Sie sich jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>.</p>
     {:else if ansicht === 'abmelden'}
       <p class={absatz}>
-        Möchten Sie {newsletterVon} nicht mehr erhalten? Dann klicken Sie bitte auf den Knopf.
+        Möchten Sie {newsletter ? `den Newsletter „${newsletter}“` : newsletterVon} nicht mehr erhalten? Dann klicken Sie bitte auf den Knopf.
       </p>
       <!-- Ohne JavaScript schickt der Knopf das Formular direkt an den Abmelde-Link (wird im Programm verarbeitet). -->
       <form method="post" action={`${basis}/abmelden?token=${encodeURIComponent(token)}`} class="mt-7" onsubmit={abmelden}>
-        <Button type="submit" class={knopf} disabled={sendet}>Newsletter abbestellen</Button>
+        <Button type="submit" class={knopf} disabled={sendet}>Abmelden</Button>
       </form>
     {:else if ansicht === 'abgemeldet'}
-      <p class={absatz}>Sie erhalten ab jetzt keinen Newsletter mehr von uns.</p>
+      {#if alleAbgemeldet}
+        <p class={absatz}>Sie erhalten von uns keine Newsletter mehr.</p>
+      {:else if newsletter}
+        <p class={absatz}>Von „{newsletter}“ bekommen Sie keine <span class="whitespace-nowrap">E-Mails</span> mehr.</p>
+      {:else}
+        <p class={absatz}>Sie erhalten ab jetzt keinen Newsletter mehr von uns.</p>
+      {/if}
+      {#if weitere.length}
+        <div class="mb-5 rounded-lg border border-border p-4">
+          <p class="mb-2 font-semibold">Sie erhalten noch:</p>
+          <ul class="mb-4 text-muted-foreground">
+            {#each weitere as name, i (i)}<li class="break-words">{name}</li>{/each}
+          </ul>
+          <form method="post" onsubmit={(e) => abmelden(e, true)}>
+            <Button type="submit" class={knopf} disabled={sendet}>Auch von allen anderen Newslettern abmelden</Button>
+          </form>
+        </div>
+      {/if}
       <p class={absatz}>
-        Möchten Sie den Newsletter später wieder erhalten? Dann können Sie sich jederzeit
-        <a class={link} href={`${basis}/anmelden`}>neu anmelden</a>.
+        Möchten Sie {newsletter || alleAbgemeldet ? 'später wieder E-Mails von uns' : 'den Newsletter später wieder'} erhalten?
+        Dann können Sie sich jederzeit <a class={link} href={`${basis}/anmelden`}>neu anmelden</a>.
       </p>
+    {:else if ansicht === 'geschlossen'}
+      <p class={absatz}>Hier ist gerade keine Anmeldung möglich.</p>
     {:else if ansicht === 'vormerkung-bestaetigen' || ansicht === 'vormerkung-austragen'}
       {#if tag}<p class={absatz}>{tag}</p>{/if}
       <form method="post" class="mt-7" onsubmit={vormerken}>
@@ -388,13 +501,13 @@
       {@render linkFormular(false)}
     {:else if ansicht === 'abmeldelink-danke'}
       <p class={absatz}>
-        Wenn diese Adresse für unseren Newsletter angemeldet ist, haben wir Ihnen eine <span class="whitespace-nowrap">E-Mail</span> mit einem Link zum
-        Abbestellen geschickt. Bitte klicken Sie auf den Link darin.
+        Wenn diese Adresse für unseren Newsletter angemeldet ist, haben wir Ihnen eine <span class="whitespace-nowrap">E-Mail</span> mit einem
+        Abmelde-Link geschickt. Bitte klicken Sie auf den Link darin.
       </p>
       <p class={leise}>Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach.</p>
     {:else if ansicht === 'link-ungueltig'}
       {#if art === 'abmelden'}
-        <p class={absatz}>Wir können diesen Link zum Abbestellen leider nicht zuordnen.</p>
+        <p class={absatz}>Wir können diesen Abmelde-Link leider nicht zuordnen.</p>
         {@render linkFormular(true)}
       {:else}
         <p class={absatz}>

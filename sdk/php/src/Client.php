@@ -62,6 +62,7 @@ final class Client
      * @param string $quelle Herkunft, z. B. `website-fusszeile` (Standard `website`)
      * @param string $honeypot Inhalt eines versteckten Feldes; gefüllt = Programm, es passiert nichts
      * @param string|null $leserIp IP des Lesers; null = aus `$_SERVER` über {@see LeserIp}
+     * @param string $newsletter Kennung des Newsletters; leer = der Standard-Newsletter
      * @throws KonfigurationException|AbgelehntException|TransportException
      */
     public function anmelden(
@@ -71,13 +72,14 @@ final class Client
         string $quelle = '',
         string $honeypot = '',
         ?string $leserIp = null,
+        string $newsletter = '',
     ): Ergebnis {
         return $this->senden('anmelden', [
             'email' => $email,
             'einwilligung' => $einwilligung,
             'website' => $honeypot,
             'quelle' => $quelle,
-        ], $turnstile, $leserIp);
+        ] + ($newsletter === '' ? [] : ['newsletter' => $newsletter]), $turnstile, $leserIp);
     }
 
     /**
