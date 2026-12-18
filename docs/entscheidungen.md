@@ -1345,3 +1345,11 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   Assistenten an einer (`anmeldung::assistenten_trennen`, auch beim Sperren). Eine unverständliche Antwort des Postausgangs gilt
   als endgültig und wird nicht wiederholt, wie es der Bericht sagt.
 - **Grund:** Doppelte Regeln liefen auseinander; jede Regel hat jetzt einen Test.
+
+## 2026-12-18 – Links in Mails nur über die Kunden-Domain: Konzept, noch nicht abgenommen (Karte 9BE7E000)
+
+- **Entscheidung (Lino, 18.12.):** In Mails an Leser steht nie die Adresse des Newsletter-Systems; die Links laufen über
+  eine Domain des Kunden, per PHP-SDK oder nach Wahl per eigenem DNS-Eintrag. Zertifikate stellt der Reverse-Proxy aus.
+  Ersetzt „Die Ziele der Mail-Links bleiben im Newslettersystem“ (17.12.) und für diese Kunden „Pfad statt eigener
+  Adresse“ (7.12.). Gebaut wird erst nach Linos Ja zum Konzept `konzept/kundendomain.md`.
+- **Grund:** Leser sollen nur den Kunden sehen.
