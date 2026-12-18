@@ -1018,6 +1018,10 @@ await ohneKontaktLinks(p);
     const adresse = new RegExp(`/verwaltung/api/${endpunkt}(\\?|$)`);
     await p.route(adresse, weg);
     await p.goto(`${BASE}/verwaltung${pfad}`);
+    // Loading the passkeys triggers a second request for the sign-in settings.
+    if (endpunkt === 'konto/anmeldung') {
+      await p.getByRole('list', { name: 'Ihre Passkeys' }).waitFor();
+    }
     await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).first().waitFor();
     // Other sections can finish loading independently of the failed request.
     await platz.first().waitFor({ state: 'detached', timeout: 5000 });
