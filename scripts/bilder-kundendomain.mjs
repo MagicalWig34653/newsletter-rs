@@ -64,6 +64,15 @@ for (const mode of ['hell', 'dunkel']) {
     await p.getByText('Geprüft und gespeichert.').waitFor();
     await shot(p, '04-einstellungen-gespeichert', mode, device, card);
 
+    // Way A: page on the website, before a key exists, and with a wrong address.
+    await p.getByLabel('Seite auf Ihrer Website (SDK)').check();
+    await shot(p, '08-einstellungen-website', mode, device, card);
+    await p.locator('#link-page').fill('https://www.beispielpraxis.example.test/newsletter');
+    fresh();
+    await p.getByRole('button', { name: 'Prüfen und speichern' }).click();
+    await p.locator(`${card} [role="alert"]`).waitFor();
+    await shot(p, '09-einstellungen-website-fehler', mode, device, card);
+
     fresh();
     await p.goto(`${BASE}/verwaltung/formulare`);
     await p.getByRole('button', { name: '„Kursseite“ bearbeiten' }).click();

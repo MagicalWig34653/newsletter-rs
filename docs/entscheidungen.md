@@ -1419,3 +1419,10 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   wie beim Mailserver) und erwartet eine HMAC-Antwort mit dem Installationsschlüssel. Die Superadmin-Übernahme ohne
   bestandene Prüfung aus dem Konzept ist nicht gebaut.
 - **Ersetzt:** „Die Ziele der Mail-Links bleiben im Newslettersystem“ (17.12.) und „Pfad statt eigener Adresse“ (7.12.).
+- **Weg A (Nachtrag, gleicher Tag):** Seite auf der Website über das PHP-SDK (`Newsletter\LinkPage`, Beispiel
+  `sdk/php/examples/newsletter.php`). Links in Mails dann `…/newsletter.php?aktion=…&token=…` (eine Stelle:
+  `links.rs`). Die Seite fragt signiert `POST /api/website/link` (nur prüfen beim Öffnen, ausführen erst per Knopf
+  oder Ein-Klick-POST); der Token muss zum Kunden des Schlüssels gehören. „Prüfen und speichern“ ruft
+  `?aktion=pruefen&c=…` und erwartet eine HMAC-Antwort mit dem Website-Schlüssel. „Schlüsseldatei erzeugen“ speichert
+  den Schlüssel verschlüsselt und gibt ihn einmal als Datei aus; ersetzen nur nach ausdrücklichem Ja. **Noch offen:**
+  Fotos über die Seite (bleiben bei Weg A auf der System-Adresse), Paket-Download aus der Verwaltung.

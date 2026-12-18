@@ -90,15 +90,15 @@
       <fieldset class="m-0 grid gap-2 border-0 p-0">
         <legend class="mb-1 text-sm font-medium">Weg</legend>
         <label class="flex items-start gap-2 text-sm">
-          <input type="radio" name="link-mode" value="system" bind:group={mode} class="mt-1" />
+          <input type="radio" name="link-mode" value="system" bind:group={mode} onchange={() => (message = null)} class="mt-1" />
           <span>Adresse des Newsletter-Systems<span class="block text-xs text-muted-foreground">Wie bisher, ohne Einrichtung: {value.system_url}</span></span>
         </label>
         <label class="flex items-start gap-2 text-sm">
-          <input type="radio" name="link-mode" value="subdomain" bind:group={mode} class="mt-1" />
+          <input type="radio" name="link-mode" value="subdomain" bind:group={mode} onchange={() => (message = null)} class="mt-1" />
           <span>Eigene Unteradresse (DNS)<span class="block text-xs text-muted-foreground">Zum Beispiel news.ihre-praxis.de. Die Seiten sehen aus wie hier, mit Ihrer Farbe und Ihrem Namen.</span></span>
         </label>
         <label class="flex items-start gap-2 text-sm">
-          <input type="radio" name="link-mode" value="website" bind:group={mode} class="mt-1" />
+          <input type="radio" name="link-mode" value="website" bind:group={mode} onchange={() => (message = null)} class="mt-1" />
           <span>Seite auf Ihrer Website (SDK)<span class="block text-xs text-muted-foreground">Zum Beispiel www.ihre-praxis.de/newsletter.php. Die Seite sieht aus wie Ihre Website; sie braucht PHP.</span></span>
         </label>
       </fieldset>
