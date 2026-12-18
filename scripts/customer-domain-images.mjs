@@ -118,9 +118,7 @@ for (const mode of ['hell', 'dunkel']) {
     await reader.getByRole('button').first().waitFor();
     // Screenshots have no address bar: show the address the reader sees above the page.
     await reader.evaluate((url) => {
-      document.getElementById('shot-hint')?.remove();
-    const bar = document.createElement('div');
-    bar.id = 'shot-hint';
+      const bar = document.createElement('div');
       bar.textContent = `Adresse im Browser: ${url}`;
       bar.style.cssText = 'font:14px system-ui;padding:8px 12px;background:#e11d48;color:#fff;text-align:center';
       document.body.prepend(bar);
