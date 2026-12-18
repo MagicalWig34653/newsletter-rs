@@ -163,7 +163,7 @@
     if (r.abgebrochen) return;
     meldung =
       r.status === 200
-        ? { art: 'ok', bei: m.id, text: r.daten.doppelt ? `Die Test-Mail über „${m.bezeichnung}“ ist schon unterwegs. Kommt sie an, ist alles richtig eingerichtet.` : `Die Test-Mail über „${m.bezeichnung}“ ist an ${r.daten.an} unterwegs. Kommt sie an, ist alles richtig eingerichtet.` }
+        ? { art: 'ok', bei: m.id, text: r.daten.doppelt ? `Die Test-Mail über „${m.bezeichnung}“ ist schon unterwegs. Schauen Sie in Ihr Postfach.` : `Die Test-Mail über „${m.bezeichnung}“ ist an ${r.daten.an} unterwegs. Schauen Sie in Ihr Postfach.` }
         : { art: 'fehler', bei: m.id, text: `Test-Mail über „${m.bezeichnung}“ hat nicht geklappt: ${r.fehler}` };
   }
 
@@ -293,6 +293,13 @@
       </li>
     {/each}
   </ul>
+  <aside class="mt-6 rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="sender-domain-heading">
+    <h2 id="sender-domain-heading" class="m-0 text-base font-semibold">Absender-Domain vorbereiten</h2>
+    <p class="mb-0 mt-2 text-sm text-muted-foreground">
+      Richten Sie SPF, DKIM und DMARC nach der Anleitung Ihres Mail-Anbieters ein.
+      Schicken Sie sich danach eine Test-Mail. In den Kopfzeilen zeigt „dkim=pass“, dass der empfangende Mailserver die Signatur bestätigt hat.
+    </p>
+  </aside>
 {/if}
 
 <Dialog.Root bind:open={offen}>

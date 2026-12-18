@@ -18,6 +18,14 @@
     zustellquote: number | null;
     abmeldequote: number | null;
   };
+  const setupTasks = {
+    mail_server: { text: 'Richten Sie den Postausgang ein, damit der Newsletter Mails senden kann.', path: '/mailserver', label: 'Mailserver einrichten' },
+    test_email: { text: 'Schicken Sie sich eine Test-Mail über den Standard-Mailserver und prüfen Sie Ihr Postfach.', path: '/mailserver', label: 'Test-Mail schicken' },
+    assistant_test_address: { text: 'Hinterlegen Sie, an wen der Assistent Test-Mails schicken darf.', path: '/einstellungen', label: 'Adresse für Test-Mails eintragen' },
+    report_address: { text: 'Legen Sie fest, wer den Bericht nach dem Versand per E-Mail erhält.', path: '/einstellungen', label: 'Adresse für Versandberichte eintragen' },
+    backup_passkey: { text: 'Legen Sie einen Passkey auf einem zweiten Gerät an, damit Sie sich auch bei einem Geräteverlust anmelden können.', path: '/konto', label: 'Zweiten Passkey hinzufügen' },
+  };
+  type SetupTask = keyof typeof setupTasks;
   type Daten = {
     angemeldet: number;
     unbestaetigt: number;
@@ -28,6 +36,7 @@
     hat_entwurf: boolean;
     heute_gesendet: number;
     warnungen: { art: string; text: string; versand?: number }[];
+    setup_tasks?: SetupTask[];
   };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -64,6 +73,7 @@
     hat_entwurf: false,
     heute_gesendet: 1234,
     warnungen: [],
+    setup_tasks: [],
   };
 </script>
 
@@ -134,12 +144,30 @@
 {:else if !d}
   <Laden form="kacheln">{@render inhalt(BEISPIEL)}</Laden>
 {:else}
+  {@const pendingTasks = d.setup_tasks?.filter((task) => Object.hasOwn(setupTasks, task)) ?? []}
+  {@const needsMailServer = pendingTasks.includes('mail_server')}
+  {@const warnings = d.warnungen.filter((warning) => warning.art !== 'mailserver' || !needsMailServer)}
   <div class="inhalt-ein">
   {@render inhalt(d)}
 
-  {#if d.warnungen.length}
+  {#if pendingTasks.length}
+    <section class="mt-6" aria-labelledby="setup-heading">
+      <h2 id="setup-heading" class="text-base font-semibold">Noch offen</h2>
+      <ul class="m-0 list-none divide-y rounded-xl border bg-card px-4 sm:px-5">
+        {#each pendingTasks as task (task)}
+          {@const details = setupTasks[task]}
+          <li class="py-3 text-sm">
+            <p class="m-0 text-muted-foreground">{details.text}</p>
+            <a class="mt-1 inline-flex min-h-8 items-center font-medium text-brand underline underline-offset-4" href={href(details.path)}>{details.label}</a>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if warnings.length}
     <section class="mt-6 flex flex-col gap-2" aria-label="Warnungen">
-      {#each d.warnungen as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
+      {#each warnings as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
         <Meldung art="warnung">
           {w.text}
           {#if w.art === 'absendername' && app.darf('mailserver.verwalten')}

@@ -5846,3 +5846,47 @@ async fn zweite_replik_liefert_die_vorschau_der_ersten() {
     assert_eq!(r.status(), 200);
     assert!(r.text().await.unwrap().contains("Aus Replik eins"));
 }
+
+#[tokio::test]
+async fn setup_checklist_clears_after_test_email_and_respects_permissions() {
+    let app = start().await;
+    let admin = app.verwalter(&["Verwaltung"]).await;
+    let reader = app.verwalter(&["Adresspflege"]).await;
+    let (status, overview) = app.v_get(&reader, "uebersicht").await;
+    assert_eq!(status, 200, "{overview}");
+    assert_eq!(overview["setup_tasks"], json!([]));
+
+    let (status, overview) = app.v_get(&admin, "uebersicht").await;
+    assert_eq!(status, 200, "{overview}");
+    assert_eq!(
+        overview["setup_tasks"],
+        json!(["test_email", "assistant_test_address", "report_address"])
+    );
+
+    let (_, list) = app.v_get(&admin, "mailserver").await;
+    let server = &list["mailserver"][0];
+    let id = server["id"].as_u64().unwrap();
+    let (status, result) = app
+        .v_post(&admin, &format!("mailserver/{id}/test"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{result}");
+    let name = server["bezeichnung"].as_str().unwrap();
+    app.mail_id(&admin.email, &format!("Test-Mail über „{name}“"))
+        .await;
+
+    let (status, overview) = app.v_get(&admin, "uebersicht").await;
+    assert_eq!(status, 200, "{overview}");
+    assert_eq!(
+        overview["setup_tasks"],
+        json!(["assistant_test_address", "report_address"])
+    );
+}
+
+#[tokio::test]
+async fn setup_checklist_links_to_first_mail_server_when_none_is_configured() {
+    let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
+    let admin = app.verwalter(&["Verwaltung"]).await;
+    let (status, overview) = app.v_get(&admin, "uebersicht").await;
+    assert_eq!(status, 200, "{overview}");
+    assert_eq!(overview["setup_tasks"][0], "mail_server");
+}

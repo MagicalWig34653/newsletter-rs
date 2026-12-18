@@ -28,14 +28,16 @@ Eine Seite in der Reihenfolge, in der es nacheinander geht (Swarm; Compose: `dep
 2. **Dateien:** `git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter`
 3. **Einrichten:** `sudo deploy/swarm/setup.sh` fragt Adresse, Datenbank und erste Person mit Zugang. Gibt es Datenbank und
    Benutzer noch nicht: in der Meldung zur Prüfung „Anlegen“ wählen (oder `--db-admin-user root --db-admin-password-file DATEI`).
-4. **Proxy:** `proxy-nginx.conf` aus dem Projektordner übernehmen bzw. die genannten Zoraxy-Felder eintragen, Zertifikat holen.
-5. **Port sperren:** die Rückfrage bejahen (oder `sudo deploy/swarm/firewall.sh sperren`).
+4. **Proxy:** `proxy-nginx.conf` aus dem Projektordner übernehmen oder die genannten Zoraxy-Felder eintragen, dann das
+   Zertifikat holen. Für große Importe in Zoraxy beim Ziel unter „Advanced Options“ den „Response Timeout“ auf
+   600 Sekunden setzen. [Zoraxy-Einstellung](https://github.com/tobychui/zoraxy/blob/main/src/web/snippet/upstreams.html#L122-L142)
+5. **Port sperren:** die Rückfrage bejahen (oder `sudo deploy/swarm/firewall.sh block`).
 6. **Schlüssel wegsichern:** `schluessel-sichern.txt` in den Passwortspeicher übernehmen, dann die Datei löschen.
-7. **Prüfen:** `sudo deploy/swarm/healthcheck.sh --einrichtung` zeigt, was noch offen ist.
+7. **Prüfen:** `sudo deploy/swarm/healthcheck.sh --setup` zeigt, was noch offen ist.
 8. **Anmelden:** Einrichtungslink öffnen (60 Minuten gültig; neu: `deploy/swarm/admin.sh anlegen …`), Passkey anlegen, unter
    „Konto“ einen zweiten.
-9. **Mailserver:** in der Verwaltung anlegen, SPF, DKIM und DMARC beim Absender-Anbieter eintragen (die Seite prüft SPF und
-   DMARC), „Test-Mail an mich“ schicken; im Kopf der Mail `dkim=pass` ansehen.
+9. **Mailserver:** in der Verwaltung anlegen, SPF, DKIM und DMARC nach Anleitung des Mail-Anbieters einrichten und
+   „Test-Mail an mich“ schicken. In den Kopfzeilen der Mail zeigt `dkim=pass` das Ergebnis der Signaturprüfung.
 10. **Einstellungen:** Prüfadresse für Test-Mails und Empfänger des Versandberichts eintragen; Assistent unter „Server“ einschalten.
 11. **Probelauf** (Schritt 5 unten), dann Kontakte importieren und den ersten Newsletter als Test an die Prüfadresse senden.
 
@@ -424,7 +426,7 @@ Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
   nur ein öffentliches Netz trägt man in der Verwaltung unter „Server“ bei „Zusätzliche Proxys“ ein.
 - **Port von außen sperren:** Swarm veröffentlicht auf allen Schnittstellen, und Docker umgeht `ufw`. Sonst kann
   jemand den Port direkt aufrufen und eine fremde Leser-IP vortäuschen. Regel in der Kette `DOCKER-USER`, z. B.
-  `sudo deploy/swarm/firewall.sh sperren` (IPv4 und IPv6, bleibt nach einem Neustart; `pruefen`, `entfernen`;
+  `sudo deploy/swarm/firewall.sh block` (IPv4 und IPv6, mit systemd auch nach einem Neustart; `check`, `remove`;
   `setup.sh` fragt danach, ohne Terminal `--firewall`). Mit mehreren Nodes auf jedem ausführen.
 - Externe MariaDB. Datenbank und Benutzer legt `setup.sh` auf Wunsch selbst an (Verwalter-Zugang einmal eingeben, er
   wird nicht gespeichert). Von Hand:
@@ -436,15 +438,17 @@ Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
 ```sh
 git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter
 cd /srv/newsletter
-deploy/swarm/setup.sh --dry-run --tag sha-<kurz>   # fragt alles ab, zeigt .env, Secrets und update.sh-Trockenlauf
-deploy/swarm/setup.sh --tag sha-<kurz>             # legt .env (0600) und die Secrets an, dann update.sh
+deploy/swarm/setup.sh --dry-run   # zeigt, welche Angaben, Secrets und Dienste eingerichtet würden
+deploy/swarm/setup.sh             # legt .env (0600) und die Secrets an, dann update.sh
 ```
 
 `setup.sh` fragt drei Dinge: öffentliche Adresse, Datenbank (Host, Port, Name, Benutzer, Name des Secrets, Passwort)
 und die erste Person mit Zugang; Passwörter verdeckt. Alles andere bekommt einen Standard (Host-Port 38090, ohne
 Sicherungsbefehl), änderbar in der Übersicht, mit Optionen oder später mit `settings.sh`. Vor dem Anlegen prüft es die Anmeldung an der Datenbank
-(`select 1` in einem Wegwerf-Container `mariadb:12.3`). Scheitert sie, fragt es „Trotzdem fortfahren?“, mit `--yes`
-bricht es ab, ohne etwas anzulegen; `--skip-checks` überspringt die Prüfung. Ein vorhandenes Datenbank-Secret bleibt
+(`select 1` in einem Wegwerf-Container `mariadb:12.3`). Scheitert sie, können Sie im Dialog die Angaben korrigieren
+oder Datenbank und Benutzer anlegen lassen. Dabei geben Sie einmal den Verwalter-Zugang ein. Das Skript erzeugt
+das Passwort für den Newsletter-Benutzer und prüft die Anmeldung damit. Mit `--yes` bricht das Skript bei einem
+Anmeldefehler ab. `--skip-checks` überspringt die Prüfung. Ein vorhandenes Datenbank-Secret bleibt
 unverändert. Daraus entstehen die
 `.env` im Projektordner (auch `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`) und die Secrets `newsletter_db_password`
 (nur das Passwort; die Verbindung ist ohne TLS), `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, neu erzeugt oder aus
@@ -468,22 +472,10 @@ deploy/swarm/setup.sh --yes --tag sha-<kurz> \
   --admin-email verwaltung@example.test --admin-name "Verwaltung"
 ```
 
-`--admin-email`/`--admin-name` legen nach dem Ausrollen den ersten Verwalter an (Einrichtungslink für einen
-Passkey, 60 Minuten gültig); ohne sie nennt `setup.sh` den Befehl als nächsten Schritt. Dieser Verwalter legt
-danach in der Verwaltung unter „Mailserver“ den Postausgang mit Absender an und schickt „Test-Mail an mich“; bis
-dahin gehen keine Mails hinaus.
-
-Handweg (gleiches Ergebnis, nur wenn `setup.sh` nicht passt):
-
-```sh
-cp .env.example .env && chmod 600 .env       # Werte setzen; Werte mit Leerzeichen in Anführungszeichen
-docker secret create newsletter_db_password /root/newsletter-db-passwort      # DB_HOST usw. stehen in .env
-openssl rand -base64 32 | tr -d '\n' | docker secret create newsletter_encryption_key -
-docker secret create newsletter_website_key /root/newsletter-website-key        # ohne Website-Anbindung: printf '\n' | … -
-docker secret create newsletter_turnstile_secret /root/newsletter-turnstile     # ebenso
-deploy/swarm/settings.sh --check
-deploy/swarm/update.sh --dry-run --tag sha-<kurz> && deploy/swarm/update.sh --tag sha-<kurz>
-```
+`--tag` legt bei Bedarf den Stand fest. Ohne die Option gilt der Release-Kanal aus `.env`.
+`--admin-email` und `--admin-name` legen nach dem Ausrollen den ersten Zugang an. Im Dialog können Sie das auf später
+verschieben und erst den Proxy einrichten. Der Einrichtungslink gilt 60 Minuten. Danach richtet die erste Person in
+der Verwaltung unter „Mailserver“ den Postausgang mit Absender ein und schickt „Test-Mail an mich“.
 
 Für den Probelauf ohne echten Versand in der Verwaltung zuerst einen Mailserver auf einen Mailpit anlegen (Server
 des Mailpits, Port 1025, Verschlüsselung „Keine“, ohne Benutzer) und erst nach Schritt 5 („Durchklicken“) den

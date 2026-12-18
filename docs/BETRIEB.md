@@ -9,7 +9,7 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
   (Standard 38090, Routing Mesh) veröffentlicht; der TLS-Proxy des Servers (TLS 1.3, X25519MLKEM768) leitet auf
   `http://127.0.0.1:38090` und setzt `X-Forwarded-For`. Das Netz `ingress` gilt als privates Netz automatisch als
   Proxy (ein öffentliches Netz: Verwaltung „Server“ › „Zusätzliche Proxys“). Den Port von außen sperren
-  (`sudo deploy/swarm/firewall.sh sperren`; Docker umgeht `ufw`), sonst ließe sich die Leser-IP per direktem Aufruf vortäuschen.
+  (`sudo deploy/swarm/firewall.sh block`; Docker umgeht `ufw`), sonst ließe sich die Leser-IP per direktem Aufruf vortäuschen.
 - MariaDB (extern). Die Verbindung ist ohne TLS, also nur über ein vertrauenswürdiges Netz. Datenbank und Benutzer
   legt `setup.sh` auf Wunsch an.
 - Postausgang mit SPF und DKIM für die Absenderdomain. Eingetragen wird er nach der Erstinstallation in der
@@ -46,7 +46,7 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 
 | Geheimnis | Woher | Ändern |
 |---|---|---|
-| DB-Passwort (Swarm) | vergibt der Datenbankserver, Eingabe verdeckt in `setup.sh` | dort ändern, dann `settings.sh --secret DB_PASSWORD` |
+| DB-Passwort (Swarm) | verdeckte Eingabe in `setup.sh`. Legt das Skript den Benutzer selbst an, erzeugt es das Passwort | auf dem Datenbankserver ändern, dann `settings.sh --secret DB_PASSWORD` |
 | DB-Passwörter (Compose) | `setup.sh` erzeugt sie | `deploy/compose/settings.sh --rotate MARIADB_PASSWORD` |
 | Schlüssel der Mailserver-Passwörter | `setup.sh` erzeugt ihn | `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` |
 | Website-Schlüssel | `setup.sh` erzeugt ihn (oder `--website-key-file`) | in der Verwaltung |
@@ -59,7 +59,7 @@ Passwortspeicher übernehmen, dann die Datei löschen. Nach jedem Ändern: `upda
 Ändern (Datenbank, Passwörter, Schlüssel): `deploy/swarm/settings.sh` (Menü: „Datenbank“, „Passwörter“) oder
 
 ```sh
-deploy/swarm/settings.sh --set DB_HOST=<server> --secret-file DB_PASSWORD=<datei>   # auch DB_PORT, DB_NAME, DB_USER
+deploy/swarm/settings.sh --set DB_HOST=<server> --secret DB_PASSWORD   # fragt das Passwort verdeckt ab
 deploy/swarm/update.sh --redeploy
 ```
 

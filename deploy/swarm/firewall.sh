@@ -1,72 +1,83 @@
 #!/usr/bin/env bash
-# Sperrt den Port des Newsletters auf der äußeren Netzwerkschnittstelle. Swarm und Docker veröffentlichen auf allen
-# Schnittstellen und umgehen ufw; wer den Port direkt erreicht, kann eine fremde Leser-IP vortäuschen. Der TLS-Proxy
-# auf demselben Server (127.0.0.1) bleibt erreichbar. IPv4 über die Kette DOCKER-USER, IPv6 über INPUT (dort nimmt
-# Docker selbst an). Mit systemd legt ein kleiner Dienst die Regeln nach jedem Neustart von Server oder Docker neu an.
-# Gilt für diesen Server; im Swarm mit mehreren Nodes auf jedem ausführen.
-#
-# Aufruf (als root): deploy/swarm/firewall.sh sperren|pruefen|entfernen [--port PORT ...] [--interface NAME]
-#   sperren    Regeln anlegen und dauerhaft machen
-#   anwenden   nur anlegen (so ruft es der Dienst auf)
-#   pruefen    Exit 0, wenn die Regeln aktiv sind
-#   entfernen  Regeln und Dienst wieder weg
-#   --port     Standard 38090, mehrfach möglich
-#   --interface  Standard: die Schnittstelle der Standardroute
+# Block the published Swarm ports on the external interface while keeping the local TLS proxy reachable.
+# The service reapplies the rules when Docker starts. Run this on every Swarm node.
 set -euo pipefail
-SELBST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/firewall.sh"
+SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/firewall.sh"
 UNIT_DIR="${NEWSLETTER_SYSTEMD_DIR:-/etc/systemd/system}"
 UNIT=newsletter-firewall.service
 fail() { echo "Fehler: $*" >&2; exit 1; }
+usage() {
+  cat <<'HELP'
+Aufruf (als root): deploy/swarm/firewall.sh block|apply|check|remove [--port PORT ...] [--interface NAME]
+  block      Ports sperren und Regeln nach Neustarts wieder anwenden
+  apply      Ports sperren (für den Start durch systemd)
+  check      Prüfen, ob die Regeln aktiv sind
+  remove     Regeln und den Dienst zum Wiederanwenden entfernen
+  --port     Standard 38090, mehrfach möglich
+  --interface  Standard: die Schnittstelle der Standardroute
+HELP
+}
 
-TAT="${1-}"; [ $# -eq 0 ] || shift
-PORTS=() IF=""
+ACTION="${1-}"
+case "$ACTION" in
+  block|apply|check|remove) shift ;;
+  -h|--help) usage; exit 0 ;;
+  *) usage >&2; exit 1 ;;
+esac
+PORTS=() INTERFACE=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --port) [[ ${2-} =~ ^[0-9]{1,5}$ ]] || fail "--port braucht eine Zahl"; PORTS+=("$2"); shift 2 ;;
-    --interface) [[ ${2-} =~ ^[A-Za-z0-9_.:@-]+$ ]] || fail "--interface braucht den Namen der Schnittstelle"; IF="$2"; shift 2 ;;
+    --port)
+      [[ ${2-} =~ ^[0-9]{1,5}$ ]] || fail "--port braucht einen Port von 1 bis 65535"
+      port=$((10#$2))
+      (( port > 0 && port <= 65535 )) || fail "--port braucht einen Port von 1 bis 65535"
+      PORTS+=("$port"); shift 2 ;;
+    --interface) [[ ${2-} =~ ^[A-Za-z0-9_.:@-]+$ ]] || fail "--interface braucht den Namen der Schnittstelle"; INTERFACE="$2"; shift 2 ;;
     *) fail "unbekannte Option $1" ;;
   esac
 done
-case "$TAT" in
-  sperren|anwenden|pruefen|entfernen) ;;
-  *) sed -n '2,/^set -euo/{/^#/p;}' "$SELBST" | sed 's/^# \{0,1\}//'; [[ $TAT == -h || $TAT == --help ]]; exit ;;
-esac
 [ ${#PORTS[@]} -gt 0 ] || PORTS=(38090)
 root="${NEWSLETTER_FIREWALL_ROOT:-$([ "$(id -u)" = 0 ] && echo 1 || echo 0)}"
-ARGUMENTE=""; for p in "${PORTS[@]}"; do ARGUMENTE+=" --port $p"; done
-[ "$root" = 1 ] || fail "braucht root: sudo $SELBST $TAT$ARGUMENTE${IF:+ --interface $IF}"
+PORT_ARGS=""; for port in "${PORTS[@]}"; do PORT_ARGS+=" --port $port"; done
+[ "$root" = 1 ] || fail "braucht root: sudo $SCRIPT_PATH $ACTION$PORT_ARGS${INTERFACE:+ --interface $INTERFACE}"
 command -v iptables >/dev/null || fail "iptables fehlt"
-[ -n "$IF" ] || IF="$(ip route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)"
-[ -n "$IF" ] || fail "äußere Schnittstelle nicht erkannt: mit --interface angeben"
+[ -n "$INTERFACE" ] || INTERFACE="$(ip route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | sed -n '1p')"
+[ -n "$INTERFACE" ] || fail "äußere Schnittstelle nicht erkannt: mit --interface angeben"
 
-KETTEN=("iptables DOCKER-USER")
-command -v ip6tables >/dev/null && KETTEN+=("ip6tables INPUT")
-regel() { # BEFEHL KETTE AKTION PORT
-  "$1" "$3" "$2" -i "$IF" -p tcp --dport "$4" -j DROP
+CHAINS=("iptables DOCKER-USER")
+command -v ip6tables >/dev/null && CHAINS+=("ip6tables INPUT")
+manage_rule() { # COMMAND CHAIN ACTION PORT
+  "$1" "$3" "$2" -i "$INTERFACE" -p tcp --dport "$4" -j DROP
 }
-fuer_alle() { # FUNKTION: je Kette und Port
-  local k p r=0
-  for k in "${KETTEN[@]}"; do
-    for p in "${PORTS[@]}"; do "$1" "${k% *}" "${k#* }" "$p" || r=1; done
+for_each_rule() { # FUNCTION
+  local chain port status=0
+  for chain in "${CHAINS[@]}"; do
+    for port in "${PORTS[@]}"; do "$1" "${chain% *}" "${chain#* }" "$port" || status=1; done
   done
-  return "$r"
+  return "$status"
 }
-da() { regel "$1" "$2" -C "$3" 2>/dev/null; }
-an() { da "$@" || regel "$1" "$2" -I "$3" || fail "Regel nicht angelegt ($1 $2, Port $3); läuft Docker?"; }
-ab() { local n=0; while da "$@" && [ "$n" -lt 10 ]; do regel "$1" "$2" -D "$3" || return 1; n=$((n + 1)); done; }
-systemd_da() { [ -d "$UNIT_DIR" ] && command -v systemctl >/dev/null; }
+rule_exists() { manage_rule "$1" "$2" -C "$3" 2>/dev/null; }
+add_rule() { rule_exists "$@" || manage_rule "$1" "$2" -I "$3" || fail "Regel nicht angelegt ($1 $2, Port $3). Prüfen Sie, ob Docker läuft."; }
+remove_rule() {
+  local count=0
+  while rule_exists "$@" && [ "$count" -lt 10 ]; do
+    manage_rule "$1" "$2" -D "$3" || return 1
+    count=$((count + 1))
+  done
+}
+uses_systemd() { [ -d "$UNIT_DIR" ] && command -v systemctl >/dev/null; }
 
-case "$TAT" in
-  pruefen)
-    fuer_alle da || { echo "Port ${PORTS[*]} auf $IF nicht gesperrt" >&2; exit 1; }
-    echo "Port ${PORTS[*]} auf $IF gesperrt" ;;
-  anwenden) fuer_alle an ;;
-  sperren)
-    fuer_alle an
-    fuer_alle da || fail "Regel angelegt, aber nicht wiederzufinden (iptables -S DOCKER-USER)"
-    echo "Port ${PORTS[*]} auf $IF nach außen gesperrt (geprüft)."
-    if systemd_da; then
-      cat > "$UNIT_DIR/$UNIT" <<UNITDATEI
+case "$ACTION" in
+  check)
+    for_each_rule rule_exists || { echo "Port ${PORTS[*]} auf $INTERFACE nicht gesperrt" >&2; exit 1; }
+    echo "Port ${PORTS[*]} auf $INTERFACE gesperrt" ;;
+  apply) for_each_rule add_rule ;;
+  block)
+    for_each_rule add_rule
+    for_each_rule rule_exists || fail "Regel angelegt, aber nicht wiederzufinden (iptables -S DOCKER-USER)"
+    echo "Port ${PORTS[*]} auf $INTERFACE nach außen gesperrt (geprüft)."
+    if uses_systemd; then
+      cat > "$UNIT_DIR/$UNIT" <<UNIT_FILE
 [Unit]
 Description=Newsletter: Port nach außen sperren
 After=docker.service
@@ -76,22 +87,22 @@ PartOf=docker.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=$(command -v bash) $SELBST anwenden$ARGUMENTE --interface $IF
+ExecStart=$(command -v bash) "$SCRIPT_PATH" apply$PORT_ARGS --interface $INTERFACE
 
 [Install]
 WantedBy=multi-user.target docker.service
-UNITDATEI
-      { systemctl daemon-reload && systemctl enable "$UNIT" >/dev/null; } || fail "$UNIT nicht eingeschaltet: die Regel gilt nur bis zum Neustart"
+UNIT_FILE
+      { systemctl daemon-reload && systemctl enable "$UNIT" >/dev/null; } || fail "Dienst $UNIT nicht eingeschaltet. Die Regel gilt nur bis zum Neustart."
       echo "Dauerhaft über $UNIT_DIR/$UNIT."
     else
-      echo "Achtung: kein systemd. Die Regel gilt nur bis zum Neustart; danach erneut: $SELBST anwenden$ARGUMENTE --interface $IF" >&2
+      echo "Achtung: kein systemd. Die Regel gilt nur bis zum Neustart. Danach erneut ausführen: $SCRIPT_PATH apply$PORT_ARGS --interface $INTERFACE" >&2
     fi ;;
-  entfernen)
-    fuer_alle ab
-    if systemd_da && [ -f "$UNIT_DIR/$UNIT" ]; then
+  remove)
+    for_each_rule remove_rule
+    if uses_systemd && [ -f "$UNIT_DIR/$UNIT" ]; then
       systemctl disable "$UNIT" >/dev/null 2>&1 || true
-      rm -f "${UNIT_DIR:?}/${UNIT:?}"
+      rm -f "${UNIT_DIR:?}/$UNIT"
       systemctl daemon-reload
     fi
-    echo "Sperre für Port ${PORTS[*]} auf $IF entfernt." ;;
+    echo "Sperre für Port ${PORTS[*]} auf $INTERFACE entfernt." ;;
 esac

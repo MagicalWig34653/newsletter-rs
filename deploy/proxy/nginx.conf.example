@@ -60,6 +60,7 @@ server {
         # Eigene Leser-IP setzen, nie eine vom Client mitgeschickte durchreichen.
         proxy_set_header   X-Forwarded-For   $remote_addr;
         proxy_set_header   X-Forwarded-Proto $scheme;
-        proxy_read_timeout 60s;
+        # Large imports can take several minutes before returning a result.
+        proxy_read_timeout 600s;
     }
 }

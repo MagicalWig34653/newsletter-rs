@@ -1829,56 +1829,69 @@ STUB_DB_FEHLT=1 "$B" "$M1B/deploy/swarm/setup.sh" --yes --domain newsletter.exam
 pruefe "ohne Verwalter-Zugang: bricht ab" nicht gleich "$rc" 0
 pruefe "  nennt das fertige SQL ohne Passwort" bash -c 'grep -q "CREATE DATABASE" "$1" && grep -q "<passwort>" "$1"' _ "$WORK/m1b.out"
 
+rm -f "$STUB_DIR/sql"
+STUB_DB_FEHLT=1 tui_setup provision-db swarm "${FRAGEN[@]}" '0|Weiter' '0|' '0|Anlegen' '0|root' '0|fixture-admin' '0|'; rc=$?
+pruefe "Interactive database creation succeeds" gleich "$rc" 0
+pruefe "  creates the database only once" gleich "$(grep -c 'CREATE DATABASE' "$STUB_DIR/sql")" 1
+pruefe "  generates a new user password rather than saving the failed password" bash -c '[ "$(wc -c < "$1")" -ge 32 ] && ! grep -qF dbpw "$1"' _ "$STUB_DIR/secret.newsletter_db_password"
+pruefe "  verifies the generated password with a new connection" gleich "$(grep -c -- "select 1" "$STUB_LOG")" 2
+
 echo "== setup.sh schreibt die Proxy-Datei (M2)"
 P1="$M1/proxy-nginx.conf"
 pruefe "Proxy-Datei mit dem eigenen Namen" grep -q 'server_name newsletter.example.test;' "$P1"
 pruefe "  leitet auf den Port aus .env" grep -q 'server 127.0.0.1:38090;' "$P1"
 pruefe "  ohne bevorzugten Node kein zweiter Server" nicht grep -q '127.0.0.1:38091' "$P1"
 pruefe "  Importgröße passt (S4)" grep -q 'client_max_body_size 21m;' "$P1"
+pruefe "  allows 600 seconds for large imports (S7)" grep -q 'proxy_read_timeout 600s;' "$P1"
 pruefe "  Zoraxy-Felder genannt" grep -q 'Zoraxy' "$WORK/m1.out"
 M2="$WORK/m2"; projekt "$M2"; rm -f "$STUB_DIR"/secret.*
-STUB_NODES="knoten-1 knoten-2" "$B" "$M2/deploy/swarm/setup.sh" --yes --domain post.example.test --db-host db.example.test --db-password-file "$WORK/db-pw-x" \
+STUB_NODES="knoten-1 knoten-2" "$B" "$M2/deploy/swarm/setup.sh" --yes --public-url https://post.example.test:8443 --db-host db.example.test --db-password-file "$WORK/db-pw-x" \
   --skip-checks --no-deploy --preferred-node knoten-2 --port 39000 --preferred-port 39001 > "$WORK/m2.out" 2>&1 </dev/null
 pruefe "bevorzugter Node: erst dessen Port, allgemeiner als Ersatz" bash -c 'grep -q "server 127.0.0.1:39001 " "$1" && grep -q "server 127.0.0.1:39000 backup;" "$1" && grep -q "server_name post.example.test;" "$1"' _ "$M2/proxy-nginx.conf"
+pruefe "A custom HTTPS port is used in the TLS listener and redirect" bash -c 'grep -qF "listen 8443 ssl;" "$1" && grep -qF '\''https://$host:8443$request_uri'\'' "$1"' _ "$M2/proxy-nginx.conf"
 
 echo "== Port nach außen sperren (M3)"
 BIN4="$WORK/bin-fw"; mkdir -p "$BIN4"
 for c in iptables ip6tables systemctl; do
-  printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >> "$STUB_LOG"\na="$*"; case "$a" in "-C "*) [ -e "$STUB_DIR/fw-offen" ] && exit 1; grep -qF -- "%s -I ${a#-C }" "$STUB_LOG" ;; esac\n' "$c" "$c" > "$BIN4/$c"
+  printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >> "$STUB_LOG"\na="$*"; case "$a" in "-C "*) [ -e "$STUB_DIR/fw-offen" ] && exit 1; [[ -n ${FW_OPEN_PORT:-} && $a == *"--dport $FW_OPEN_PORT "* ]] && exit 1; grep -qF -- "%s -I ${a#-C }" "$STUB_LOG" ;; esac\n' "$c" "$c" > "$BIN4/$c"
 done
 printf '#!/usr/bin/env bash\necho "default via 192.0.2.1 dev eth9 proto static"\n' > "$BIN4/ip"; chmod +x "$BIN4"/*
 M3="$WORK/m3"; projekt "$M3"; : > "$STUB_LOG"; rm -f "$STUB_DIR/fw-offen"; mkdir -p "$WORK/systemd"
 fw() { PATH="$BIN4:$PATH" NEWSLETTER_FIREWALL_ROOT=1 NEWSLETTER_SYSTEMD_DIR="$WORK/systemd" "$B" "$M3/deploy/swarm/firewall.sh" "$@"; }
-fw sperren --port 38090 > "$WORK/fw.out" 2>&1; rc=$?
-pruefe "firewall.sh sperren: Exit 0, Schnittstelle selbst erkannt" bash -c '[ "$1" = 0 ] && grep -q "iptables -I DOCKER-USER -i eth9 -p tcp --dport 38090 -j DROP" "$2"' _ "$rc" "$STUB_LOG"
+fw block --port 38090 > "$WORK/fw.out" 2>&1; rc=$?
+pruefe "firewall.sh block: Exit 0, Schnittstelle selbst erkannt" bash -c '[ "$1" = 0 ] && grep -q "iptables -I DOCKER-USER -i eth9 -p tcp --dport 38090 -j DROP" "$2"' _ "$rc" "$STUB_LOG"
 pruefe "  auch IPv6 gesperrt" grep -q 'ip6tables -I INPUT -i eth9 -p tcp --dport 38090 -j DROP' "$STUB_LOG"
-pruefe "  dauerhaft: Dienst legt die Regel nach Neustart wieder an" grep -q 'ExecStart=.*firewall.sh anwenden --port 38090 --interface eth9' "$WORK/systemd/newsletter-firewall.service"
+pruefe "  dauerhaft: Dienst legt die Regel nach Neustart wieder an" grep -q 'ExecStart=.*firewall.sh" apply --port 38090 --interface eth9' "$WORK/systemd/newsletter-firewall.service"
 pruefe "  Dienst eingeschaltet" grep -q 'systemctl enable newsletter-firewall.service' "$STUB_LOG"
-: > "$STUB_LOG.alt"; cp "$STUB_LOG" "$STUB_LOG.alt"; fw anwenden --port 38090 --interface eth9 >/dev/null 2>&1
+: > "$STUB_LOG.alt"; cp "$STUB_LOG" "$STUB_LOG.alt"; fw apply --port 38090 --interface eth9 >/dev/null 2>&1
 pruefe "  zweimal anwenden legt die Regel nicht doppelt an" gleich "$(grep -c 'iptables -I DOCKER-USER' "$STUB_LOG")" "$(grep -c 'iptables -I DOCKER-USER' "$STUB_LOG.alt")"
-pruefe "  prüfen: Exit 0, wenn die Regel da ist" fw pruefen --port 38090
+pruefe "  prüfen: Exit 0, wenn die Regel da ist" fw check --port 38090
 touch "$STUB_DIR/fw-offen"
-pruefe "  prüfen: Fehler, wenn sie fehlt" nicht fw pruefen --port 38090
+pruefe "  prüfen: Fehler, wenn sie fehlt" nicht fw check --port 38090
 rm -f "$STUB_DIR/fw-offen"
-pruefe "  ohne root: Abbruch mit sudo-Befehl" bash -c '! out=$(PATH="$1:$PATH" NEWSLETTER_FIREWALL_ROOT=0 "$2" "$3" sperren --port 38090 2>&1) && grep -q sudo <<<"$out"' _ "$BIN4" "$B" "$M3/deploy/swarm/firewall.sh"
+pruefe "  ohne root: Abbruch mit sudo-Befehl" bash -c '! out=$(PATH="$1:$PATH" NEWSLETTER_FIREWALL_ROOT=0 "$2" "$3" block --port 38090 2>&1) && grep -q sudo <<<"$out"' _ "$BIN4" "$B" "$M3/deploy/swarm/firewall.sh"
 M3S="$WORK/m3s"; projekt "$M3S"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
 PATH="$BIN4:$PATH" NEWSLETTER_FIREWALL_ROOT=1 NEWSLETTER_SYSTEMD_DIR="$WORK/systemd" "$B" "$M3S/deploy/swarm/setup.sh" --yes --domain newsletter.example.test \
   --db-host db.example.test --db-password-file "$WORK/db-pw-x" --skip-checks --no-deploy --firewall > "$WORK/m3s.out" 2>&1 </dev/null
 pruefe "setup.sh --firewall sperrt den Port" grep -q 'iptables -I DOCKER-USER -i eth9 -p tcp --dport 38090 -j DROP' "$STUB_LOG"
-pruefe "setup.sh ohne --firewall nennt den Befehl" grep -q 'sudo deploy/swarm/firewall.sh sperren --port 38090' "$WORK/m1.out"
+pruefe "setup.sh ohne --firewall nennt den Befehl" grep -q 'sudo deploy/swarm/firewall.sh block --port 38090' "$WORK/m1.out"
 
 echo "== Checkliste: was noch fehlt (M6)"
 BIN5="$WORK/bin-hc"; mkdir -p "$BIN5"
 printf '#!/usr/bin/env bash\ncase "${*: -1}" in https://*) [ -z "${STUB_OEFFENTLICH_TOT:-}" ] || exit 22 ;; esac\necho "{\\"status\\":\\"ok\\"}"\n' > "$BIN5/curl"; chmod +x "$BIN5/curl"
 touch "$STUB_DIR/fw-offen"
-STUB_OEFFENTLICH_TOT=1 PATH="$BIN5:$BIN4:$PATH" NEWSLETTER_FIREWALL_ROOT=1 "$B" "$M1/deploy/swarm/healthcheck.sh" --einrichtung > "$WORK/m6.out" 2>&1; rc=$?
+STUB_OEFFENTLICH_TOT=1 PATH="$BIN5:$BIN4:$PATH" NEWSLETTER_FIREWALL_ROOT=1 "$B" "$M1/deploy/swarm/healthcheck.sh" --setup > "$WORK/m6.out" 2>&1; rc=$?
 rm -f "$STUB_DIR/fw-offen"
-pruefe "healthcheck.sh --einrichtung: intern bereit, Exit 0" bash -c '[ "$1" = 0 ] && grep -q "Noch offen" "$2"' _ "$rc" "$WORK/m6.out"
+pruefe "healthcheck.sh --setup: intern bereit, Exit 0" bash -c '[ "$1" = 0 ] && grep -q "Noch offen" "$2"' _ "$rc" "$WORK/m6.out"
 pruefe "  öffentliche Adresse antwortet nicht" grep -q 'offen: .*https://newsletter.example.test' "$WORK/m6.out"
 pruefe "  Port noch nicht gesperrt" grep -q 'offen: .*38090' "$WORK/m6.out"
 pruefe "  Schlüsseldatei noch nicht weggesichert" grep -q 'offen: .*schluessel-sichern.txt' "$WORK/m6.out"
 pruefe "  keine tägliche Sicherung" grep -q 'offen: .*Sicherung' "$WORK/m6.out"
 pruefe "  verweist auf die Liste in der Verwaltung" grep -q '/verwaltung' "$WORK/m6.out"
+
+fw block --port 39000 --port 39001 >/dev/null 2>&1
+FW_OPEN_PORT=39001 PATH="$BIN5:$BIN4:$PATH" NEWSLETTER_FIREWALL_ROOT=1 "$B" "$M2/deploy/swarm/healthcheck.sh" --setup > "$WORK/m6-preferred.out" 2>&1; rc=$?
+pruefe "Setup check reports an unblocked preferred port even when the general port is blocked" grep -q 'offen: .*39001' "$WORK/m6-preferred.out"
 
 echo "== Compose auf ARM (S3)"
 S3="$WORK/s3"; projekt "$S3"

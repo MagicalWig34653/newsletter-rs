@@ -1338,6 +1338,15 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   `konzept/zustellung.md`.
 - **Grund:** `sent` heißt nur „vom Postausgang angenommen“; warum Mails nicht ankamen, steht fast immer erst im Rückläufer.
 
+## 2026-12-18 – Einrichtungsübersicht und Absender-Hinweise (Karte 498B4CF0)
+
+- **Entscheidung:** `healthcheck.sh` führt durch die Prüfungen am Server. In der Verwaltung zeigt „Noch offen“ die
+  Aufgaben, die die angemeldete Person erledigen kann. Eine Test-Mail zählt, sobald der Standard-Mailserver sie angenommen hat.
+- **Entscheidung:** „Mailserver“ nennt SPF, DKIM und DMARC und erklärt die Prüfung in der Test-Mail. Die automatische
+  Prüfung kommt mit B4361309 auf die Seite „Zustellung“ (Abstimmung mit dem Brain am 18.12.).
+- **Grund:** Die Einrichtungsübersicht kann nur die Annahme durch den Mailserver erkennen. Für die automatischen
+  Prüfergebnisse gibt es einen gemeinsamen Ort.
+
 ## 2026-12-16 – Härtung: je Regel eine Stelle (Karte D3B24607)
 
 - **Entscheidung:** Eingaben aus öffentlichen Formularen werden an einer Stelle bereinigt (`clean_source`), die CSV-Quotierung

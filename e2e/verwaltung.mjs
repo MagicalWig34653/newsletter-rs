@@ -217,6 +217,25 @@ const p = await neueSeite();
 const chefGeraet = await geraet(p);
 await passkeyEinrichten(p, VERWALTER_LINK);
 await h1(p, 'Übersicht');
+const setup = p.getByRole('region', { name: 'Noch offen' });
+const overviewApi = '**/verwaltung/api/uebersicht';
+// During a rolling update, an older replica may answer without setup tasks.
+await p.route(overviewApi, async (route) => {
+  const response = await route.fetch();
+  const overview = await response.json();
+  delete overview.setup_tasks;
+  await route.fulfill({ response, json: overview });
+});
+await p.reload();
+await p.getByRole('heading', { name: 'Auf einen Blick' }).waitFor({ timeout: 5000 });
+assert.equal(await setup.count(), 0);
+await p.unroute(overviewApi);
+await p.reload();
+await setup.getByRole('heading', { name: 'Noch offen' }).waitFor({ timeout: 5000 });
+await setup.getByRole('link', { name: 'Test-Mail schicken' }).click();
+await h1(p, 'Mailserver');
+const senderDomain = p.getByRole('complementary', { name: 'Absender-Domain vorbereiten' });
+await senderDomain.getByText('SPF, DKIM und DMARC', { exact: false }).waitFor({ timeout: 5000 });
 // Der Link gilt nur einmal.
 await p.goto(VERWALTER_LINK);
 await p.getByText('Der Link wurde schon verwendet oder ist ungültig.').waitFor();
@@ -1000,8 +1019,8 @@ await ohneKontaktLinks(p);
     await p.route(adresse, weg);
     await p.goto(`${BASE}/verwaltung${pfad}`);
     await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).first().waitFor();
-    await warte(400);
-    assert.equal(await platz.count(), 0, `${pfad}: Platzhalter trotz Ladefehler`);
+    // Other sections can finish loading independently of the failed request.
+    await platz.first().waitFor({ state: 'detached', timeout: 5000 });
     await p.unroute(adresse, weg);
     await Promise.all([
       p.waitForResponse((r) => adresse.test(r.url()) && r.status() === status, { timeout: 10_000 }),
