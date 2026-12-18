@@ -49,7 +49,7 @@ async function internSchalter(p, an) {
     void d.accept();
   });
   await p.getByRole('button', { name: 'Speichern' }).click();
-  await p.getByText('Gespeichert. Die Änderung gilt sofort').waitFor();
+  await p.getByText('Gespeichert. Die Änderung gilt nach wenigen Sekunden').waitFor();
   assert.ok(frage.includes(an ? 'Mailserver im eigenen Netz erlauben' : 'Mailserver im eigenen Netz wieder sperren'), `Rückfrage fehlt: ${frage}`);
   await p.reload();
   await h1(p, 'Server');
@@ -217,6 +217,28 @@ const p = await neueSeite();
 const chefGeraet = await geraet(p);
 await passkeyEinrichten(p, VERWALTER_LINK);
 await h1(p, 'Übersicht');
+const setup = p.getByRole('region', { name: 'Noch offen' });
+const overviewApi = '**/verwaltung/api/uebersicht';
+// During a rolling update, an older replica may answer without setup tasks.
+await p.route(overviewApi, async (route) => {
+  const response = await route.fetch();
+  const overview = await response.json();
+  delete overview.setup_tasks;
+  await route.fulfill({ response, json: overview });
+});
+await p.reload();
+await p.getByRole('heading', { name: 'Auf einen Blick' }).waitFor({ timeout: 5000 });
+assert.equal(await setup.count(), 0);
+await p.unroute(overviewApi);
+await p.reload();
+await setup.getByRole('heading', { name: 'Noch offen' }).waitFor({ timeout: 5000 });
+await setup.getByRole('link', { name: 'Mailserver für Test-Mail öffnen' }).click();
+await h1(p, 'Mailserver');
+const senderDomain = p.getByRole('complementary', { name: 'Absender-Domain vorbereiten' });
+for (const result of ['spf=pass', 'dkim=pass', 'dmarc=pass']) {
+  await senderDomain.getByText(result, { exact: true }).waitFor({ timeout: 5000 });
+}
+await senderDomain.getByText(/Original anzeigen.*Nachrichtenquelle/).waitFor({ timeout: 5000 });
 // Der Link gilt nur einmal.
 await p.goto(VERWALTER_LINK);
 await p.getByText('Der Link wurde schon verwendet oder ist ungültig.').waitFor();
@@ -999,9 +1021,13 @@ await ohneKontaktLinks(p);
     const adresse = new RegExp(`/verwaltung/api/${endpunkt}(\\?|$)`);
     await p.route(adresse, weg);
     await p.goto(`${BASE}/verwaltung${pfad}`);
+    // Loading the passkeys triggers a second request for the sign-in settings.
+    if (endpunkt === 'konto/anmeldung') {
+      await p.getByRole('list', { name: 'Ihre Passkeys' }).waitFor();
+    }
     await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).first().waitFor();
-    await warte(400);
-    assert.equal(await platz.count(), 0, `${pfad}: Platzhalter trotz Ladefehler`);
+    // Other sections can finish loading independently of the failed request.
+    await platz.first().waitFor({ state: 'detached', timeout: 5000 });
     await p.unroute(adresse, weg);
     await Promise.all([
       p.waitForResponse((r) => adresse.test(r.url()) && r.status() === status, { timeout: 10_000 }),
@@ -1387,7 +1413,7 @@ if (ZIELE_GESPERRT) {
 } else {
   await msDlg.waitFor({ state: 'hidden' });
 }
-await p.getByRole('button', { name: 'Test-Mail über Verein an mich schicken' }).click();
+await p.getByRole('button', { name: 'Test-Mail an mich (Verein)' }).click();
 if (ZIELE_GESPERRT) {
   // Auch ein schon gespeichertes internes Ziel bekommt keine Test-Mail.
   await p.getByText('liegt im eigenen oder in einem privaten Netz').first().waitFor();
@@ -1407,7 +1433,7 @@ if (ZIELE_GESPERRT) {
   await msDlg.getByLabel('Verschlüsselung').selectOption('none');
   await msDlg.getByRole('button', { name: 'Anlegen' }).click();
   await msDlg.waitFor({ state: 'hidden' });
-  await p.getByRole('button', { name: 'Test-Mail über Freigabe an mich schicken' }).click();
+  await p.getByRole('button', { name: 'Test-Mail an mich (Freigabe)' }).click();
   await p.getByText('Die Test-Mail über „Freigabe“ ist an').waitFor();
   const frei = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"freigabe@example.test"`)}`)).json();
   assert.ok(frei.messages?.length >= 1, 'Test-Mail nach der Freigabe nicht in Mailpit');
@@ -1422,7 +1448,7 @@ if (ZIELE_GESPERRT) {
 
 // Bei 1280 px stehen alle Knöpfe einer Karte in einer Zeile (kein einzelner Knopf in einer zweiten Zeile).
 {
-  const karten = p.locator('li').filter({ has: p.getByRole('button', { name: /Test-Mail über/ }) });
+  const karten = p.locator('li').filter({ has: p.getByRole('button', { name: /^Test-Mail an mich/ }) });
   const n = await karten.count();
   assert.ok(n >= 2, `Karten: ${n}`);
   for (let i = 0; i < n; i++) {
@@ -1459,7 +1485,7 @@ await msDlg.getByLabel('Port').fill('1');
 await msDlg.getByLabel('Verschlüsselung').selectOption('none');
 await msDlg.getByRole('button', { name: 'Anlegen' }).click();
 await msDlg.waitFor({ state: 'hidden' });
-await p.getByRole('button', { name: 'Test-Mail über Kaputt an mich schicken' }).click();
+await p.getByRole('button', { name: 'Test-Mail an mich (Kaputt)' }).click();
 await p.getByRole('alert').filter({ hasText: 'Test-Mail über „Kaputt“ hat nicht geklappt: Der Mailserver ist nicht erreichbar' }).waitFor();
 // Die erwartete 502 dieses Falls meldet der Browser in der Konsole; genau diese eine aus der Fehlerliste nehmen.
 const erwartet502 = fehler.findIndex((t) => /status of 502/.test(t));
@@ -1983,7 +2009,7 @@ assert.ok(dialog.includes('Foto-Quellen ändern'), `Rückfrage fehlt: ${dialog}`
 assert.ok(!(await p.getByText('Gespeichert.').isVisible()), 'ohne Bestätigung gespeichert');
 p.once('dialog', (d) => void d.accept());
 await p.getByRole('button', { name: 'Speichern' }).click();
-await p.getByText('Gespeichert. Die Änderung gilt sofort').waitFor();
+await p.getByText('Gespeichert. Die Änderung gilt nach wenigen Sekunden').waitFor();
 await p.reload();
 await h1(p, 'Server');
 assert.equal(await p.getByLabel('Erlaubte Quellen').inputValue(), 'https://chat.example.test');

@@ -20,7 +20,7 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use base64::Engine;
 use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::Row;
 use std::net::SocketAddr;
@@ -1470,10 +1470,64 @@ const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM de
 async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
     let umfang = s.zugriff.umfang("kontakte.lesen");
-    match uebersicht_daten(&a, &a.o.store.fuer(s.mandant), &umfang).await {
+    match uebersicht_daten(&a, &a.o.store.fuer(s.mandant), &umfang, &s).await {
         Ok(v) => ok(v),
         Err(e) => failure("Übersicht", e),
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SetupTask {
+    MailServer,
+    TestEmail,
+    AssistantTestAddress,
+    ReportAddress,
+    BackupPasskey,
+}
+
+/// Show setup tasks only to people who can complete them.
+async fn setup_tasks(
+    store: &Store,
+    session: &Sitzung,
+    default_mail_server: Option<u64>,
+) -> Result<Vec<SetupTask>, StoreError> {
+    let mut tasks = Vec::new();
+    if session.zugriff.hat("mailserver.verwalten") {
+        if let Some(id) = default_mail_server {
+            // A successful submission is recorded with empty details. Delivery to the inbox is unknown.
+            let tested: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM audit_log WHERE mandant_id = ? AND object_type = 'mailserver' \
+                 AND object_id = ? AND action = 'mailserver.test' AND details = '')",
+            )
+            .bind(session.mandant)
+            .bind(id)
+            .fetch_one(store.pool())
+            .await?;
+            if !tested {
+                tasks.push(SetupTask::TestEmail);
+            }
+        } else {
+            tasks.push(SetupTask::MailServer);
+        }
+    }
+    if session.zugriff.hat("kunde.verwalten") && session.zugriff.hat("einstellungen.lesen") {
+        let customer = store.kunde().await?;
+        if customer.pruefadressen().is_empty() {
+            tasks.push(SetupTask::AssistantTestAddress);
+        }
+        if customer.rueckmeldung().is_empty() {
+            tasks.push(SetupTask::ReportAddress);
+        }
+    }
+    if crate::passkey::liste(store, session.benutzer.id)
+        .await?
+        .len()
+        == 1
+    {
+        tasks.push(SetupTask::BackupPasskey);
+    }
+    Ok(tasks)
 }
 
 /// id, Betreff, Status, Freigabe, Ende.
@@ -1485,7 +1539,12 @@ type LetzterVersand = (
     Option<NaiveDateTime>,
 );
 
-async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value, StoreError> {
+async fn uebersicht_daten(
+    a: &App,
+    st: &Store,
+    umfang: &Umfang,
+    session: &Sitzung,
+) -> Result<Value, StoreError> {
     let zahlen: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT c.status, COUNT(*) FROM contacts c WHERE c.mandant_id = ? AND {} GROUP BY c.status",
         umfang.kontakte("c")
@@ -1578,6 +1637,13 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
     }
     let zaehler = st.send_counts_je_mailserver((a.o.clock)()).await?;
     let server = st.mailserver_liste(st.mandant()).await?;
+    let default_mail_server = server.iter().find(|mail_server| mail_server.standard);
+    let setup_tasks = setup_tasks(
+        st,
+        session,
+        default_mail_server.map(|mail_server| mail_server.id),
+    )
+    .await?;
     if server.is_empty() {
         warnungen.push(json!({"art": "mailserver", "text": versand::KEIN_MAILSERVER}));
     }
@@ -1627,6 +1693,7 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
         "hat_entwurf": hat_entwurf,
         "heute_gesendet": heute,
         "warnungen": warnungen,
+        "setup_tasks": setup_tasks,
     }))
 }
 

@@ -28,6 +28,9 @@
 #   --db-password-secret NAME  Name des Swarm-Secrets für das DB-Passwort (Standard <STACK>_db_password; ein vorhandenes
 #                              Secret bleibt unverändert)
 #   --db-password-file DATEI   Passwort des DB-Benutzers (sonst verdeckte Abfrage)
+#   --db-admin-user NAME       Datenbank und Benutzer selbst anlegen, mit diesem Verwalter-Zugang (z. B. root); das
+#   --db-admin-password-file DATEI  Passwort des Benutzers wird erzeugt, der Verwalter-Zugang nicht gespeichert
+#   --firewall                 den Port nach außen sperren (deploy/swarm/firewall.sh, braucht root; im Dialog Rückfrage)
 #   --skip-checks              die Datenbank vor dem Anlegen nicht prüfen
 #   --encryption-key-file DATEI  Schlüssel für die Mailserver-Passwörter (Base64, 32 Byte); Standard: neu erzeugt mit
 #                              openssl rand -base64 32. Nur angeben, um einen vorhandenen Schlüssel zu übernehmen.
@@ -71,6 +74,7 @@ ZIEL="$ROOT/.env" STACK_NAME="" TAG="" DRY=0 YES=0 NO_DEPLOY=0 KEEP=0
 DB_HOST="" DB_PORT="" DB_NAME="" DB_USER="" DB_SECRET="" DB_PW_FILE="" SKIP_CHECKS=0 ENC_FILE=""
 WEB_KEY_FILE="" TS_FILE=""
 ADMIN_EMAIL="" ADMIN_NAME=""
+DB_ADMIN="" DB_ADMIN_FILE="" DB_ADMIN_PW="" DB_PASSWORD_GENERATED="" FIREWALL=0
 ANTWORTEN="" RECONFIGURE=0 SWARM_INIT=0 ANTW_PW="" ANTW_ENC="" ANTW_WEB="" ANTW_TS=""
 
 AUFRUF=("$@") # für den Trockenlauf aus der Übersicht
@@ -93,6 +97,8 @@ while [ $# -gt 0 ]; do
     --db-user) DB_USER="$wert" ;;
     --db-password-secret) DB_SECRET="$wert" ;;
     --db-password-file) DB_PW_FILE="$wert" ;;
+    --db-admin-user) DB_ADMIN="$wert" ;;
+    --db-admin-password-file) DB_ADMIN_FILE="$wert" ;;
     --website-key-file) WEB_KEY_FILE="$wert" ;;
     --turnstile-secret-file) TS_FILE="$wert" ;;
     --tag) TAG="$wert" ;;
@@ -100,11 +106,12 @@ while [ $# -gt 0 ]; do
     --admin-name) ADMIN_NAME="$wert" ;;
     --env-file) ZIEL="$wert" ;;
     --answers-file) ANTWORTEN="$wert" ;;
-    --keep-secrets|--skip-checks|--no-deploy|--dry-run|--yes|--non-interactive|--reconfigure|--swarm-init|--no-tui|--no-color|-h|--help) ;;
+    --keep-secrets|--firewall|--skip-checks|--no-deploy|--dry-run|--yes|--non-interactive|--reconfigure|--swarm-init|--no-tui|--no-color|-h|--help) ;;
     *) fail "unbekannte Option $1 (--help)" ;;
   esac
   case "$1" in
     --keep-secrets) KEEP=1; shift ;;
+    --firewall) FIREWALL=1; shift ;;
     --skip-checks) SKIP_CHECKS=1; shift ;;
     --no-deploy) NO_DEPLOY=1; shift ;;
     --dry-run) DRY=1; shift ;;
@@ -197,11 +204,10 @@ STACK_NAME="${STACK_NAME:-newsletter}"
 validate STACK "$STACK_NAME" || fail "--stack $STACK_NAME: $V_ERR"
 WERT[STACK]="$STACK_NAME"
 if [ "$YES" = 0 ]; then
-  ui_msg "Newsletter einrichten" "Drei kurze Fragen: Adresse, Datenbank, erste Person mit Zugang."$'\n\n'"Alles andere bekommt einen Standard. Postausgang und Absender richten Sie nach der Anmeldung in der Verwaltung unter \"Mailserver\" ein; weitere Werte später mit deploy/swarm/settings.sh."
+  ui_msg "Newsletter einrichten" "Sie richten die Adresse und die Datenbank ein und können den ersten Zugang anlegen."$'\n\n'"Alles andere bekommt einen Standard. Postausgang und Absender richten Sie nach der Anmeldung in der Verwaltung unter \"Mailserver\" ein; weitere Werte später mit deploy/swarm/settings.sh."
 fi
 einr_adresse
-# Schritt Datenbank, wie Todolino: Host, Port, Name, Benutzer, Name des Secrets und Passwort. Was als Option kam, wird
-# nicht gefragt.
+# Database setup asks for connection details and the password. The secret name is set by configuration.
 db_ok() { # VAR WERT
   V_ERR="Pflichtangabe"
   [ -n "$2" ] || return 1
@@ -210,7 +216,6 @@ db_ok() { # VAR WERT
     DB_PORT) V_ERR="Port 1 bis 65535"; [[ $2 =~ ^[0-9]{1,5}$ ]] && [ "$2" -ge 1 ] && [ "$2" -le 65535 ] ;;
     DB_NAME) validate_text "$2" dbident ;;
     DB_USER) V_ERR="Buchstaben, Ziffern, _ . -"; [[ $2 =~ ^[A-Za-z][A-Za-z0-9_.-]{0,79}$ ]] ;;
-    DB_SECRET) validate_text "$2" secretname ;;
   esac
 }
 declare -A DB_FRAGE=()
@@ -230,11 +235,12 @@ db_angabe() { # VAR OPTION VORGABE Teil Frage
   printf -v "$1" '%s' "$v"
 }
 einr_schritt
-db_angabe DB_HOST --db-host "" Server "MariaDB-Server (Host)"$'\n'"Datenbank und Benutzer müssen dort bereits angelegt sein."
+db_angabe DB_HOST --db-host "" Server "MariaDB-Server (Host)"$'\n'"Gibt es Datenbank und Benutzer noch nicht, legt setup.sh sie auf Wunsch an."
 db_angabe DB_PORT --db-port 3306 Port "Port der MariaDB"
 db_angabe DB_NAME --db-name newsletter Datenbank "Name der Datenbank"
 db_angabe DB_USER --db-user newsletter Benutzer "Datenbank-Benutzer"
-db_angabe DB_SECRET --db-password-secret "${STACK_NAME}_db_password" Secret "Name des Swarm-Secrets für das DB-Passwort"
+DB_SECRET="${DB_SECRET:-${STACK_NAME}_db_password}"
+validate_text "$DB_SECRET" secretname || fail "--db-password-secret: $V_ERR"
 DB_DA=0 DB_PW=""
 db_secret_stand() { # DB_DA: gibt es das Secret schon? Dann bleibt es (wie Todolino).
   DB_DA=0
@@ -248,14 +254,39 @@ if [ -n "$DB_PW_FILE" ]; then # bei vorhandenem Secret nur für die Prüfung: ei
   [ -r "$DB_PW_FILE" ] || fail "Passwortdatei $DB_PW_FILE nicht lesbar"
   DB_PW="$(tr -d '\r' < "$DB_PW_FILE")"
   [ -n "$DB_PW" ] || fail "--db-password-file $DB_PW_FILE ist leer"
-elif [ "$DB_DA" = 0 ] && [ -z "$DB_PW" ]; then
+elif [ "$DB_DA" = 0 ] && [ -z "$DB_PW" ] && [ -z "$DB_ADMIN" ]; then
   [ "$YES" = 0 ] || fail "Passwort des DB-Benutzers $DB_USER fehlt (--db-password-file oder DB_PASSWORD in --answers-file)"
   einr_unter "Passwort"; passwort_fragen "Passwort des DB-Benutzers $DB_USER"; DB_PW="$PW_NEU"
 fi
+if [ -n "$DB_ADMIN" ]; then
+  [ -r "$DB_ADMIN_FILE" ] || fail "--db-admin-user braucht --db-admin-password-file (lesbare Datei)"
+  DB_ADMIN_PW="$(tr -d '\r\n' < "$DB_ADMIN_FILE")"
+fi
+# Create the database and user. An existing user keeps their password.
+database_creation_sql() { # PASSWORD
+  printf "CREATE DATABASE IF NOT EXISTS \`%s\`;\nCREATE USER IF NOT EXISTS '%s'@'%%' IDENTIFIED BY '%s';\nGRANT ALL PRIVILEGES ON \`%s\`.* TO '%s'@'%%';\n" \
+    "$DB_NAME" "$DB_USER" "$1" "$DB_NAME" "$DB_USER"
+}
+create_database() {
+  local password="$DB_PW" generated="" status=0
+  if [ -z "$password" ]; then
+    command -v openssl >/dev/null || fail "openssl fehlt (für das Datenbank-Passwort)"
+    password="$(openssl rand -hex 24)" || fail "Datenbank-Passwort konnte nicht erzeugt werden"
+    generated=1
+  fi
+  [[ $password != *[\'\\]* ]] || { warn "Das Passwort enthält ' oder \\: Benutzer bitte von Hand anlegen."; return 1; }
+  echo "    Datenbank $DB_NAME und Benutzer $DB_USER anlegen (als $DB_ADMIN) ..."
+  database_creation_sql "$password" | MYSQL_PWD="$DB_ADMIN_PW" docker run --rm -i -e MYSQL_PWD "$DB_CLIENT_IMAGE" \
+    mariadb -h "$DB_HOST" -P "$DB_PORT" -u "$DB_ADMIN" >/dev/null 2>&1 || status=$?
+  DB_ADMIN="" DB_ADMIN_PW=""
+  [ "$status" = 0 ] || { warn "Datenbank konnte nicht angelegt werden. Prüfen Sie den Verwalter-Zugang und seine Rechte."; return 1; }
+  DB_PW="$password" DB_PASSWORD_GENERATED="$generated"
+  ok "Datenbank und Benutzer angelegt"
+}
 einr_flags_pruefen
 if [ "$RECONFIGURE" = 0 ] || [ -n "$ADMIN_EMAIL" ]; then einr_verwalter; fi
 # Übersicht im Dialog: die Datenbankfelder
-declare -A DB_FELD=([DB-Host]=DB_HOST [DB-Port]=DB_PORT [Datenbank]=DB_NAME [DB-Benutzer]=DB_USER [DB-Secret]=DB_SECRET)
+declare -A DB_FELD=([DB-Host]=DB_HOST [DB-Port]=DB_PORT [Datenbank]=DB_NAME [DB-Benutzer]=DB_USER)
 db_anzeige() { # FELD
   if [ "$1" != DB-Passwort ]; then local v="${DB_FELD[$1]}"; printf '%s' "${!v}"
   elif [ "$DB_DA" = 1 ]; then printf 'vorhandenes Secret bleibt'
@@ -276,11 +307,6 @@ db_aendern() { # FELD
   while ui_input "Übersicht · $1" "${DB_FRAGE[$var]}" "${!var}"; do
     if ! db_ok "$var" "$UI_OUT"; then ui_msg "Ungültige Eingabe" "$V_ERR"; continue; fi
     printf -v "$var" '%s' "$UI_OUT"
-    if [ "$var" = DB_SECRET ]; then
-      db_secret_stand >/dev/null
-      if [ "$DB_DA" = 1 ]; then [ -n "$DB_PW_FILE" ] || DB_PW="" # ein getipptes Passwort gehört nicht zu diesem Secret
-      elif [ -z "$DB_PW" ]; then db_passwort_aendern; fi
-    fi
     return 0
   done
 }
@@ -298,6 +324,9 @@ trockenlauf_optionen() { # Aufruf von eben, die Angaben der Übersicht gelten (s
 PRUEFEN=""
 db_pruefung() {
   step "Verbindungsprüfung"
+  if [ "$SKIP_CHECKS" = 1 ] && [ "$DRY" = 0 ] && [ -n "$DB_ADMIN" ] && [ "$DB_DA" = 0 ]; then
+    create_database || fail "Einrichtung der Datenbank abgebrochen, keine Newsletter-Konfiguration geschrieben"
+  fi
   if [ "$SKIP_CHECKS" = 1 ] || [ "$DRY" = 1 ]; then
     echo "    übersprungen ($([ "$DRY" = 1 ] && echo Trockenlauf || echo --skip-checks))."
     return 0
@@ -305,6 +334,9 @@ db_pruefung() {
   if [ -z "$PRUEFEN" ]; then # nur einmal fragen, nach einer Korrektur wird gleich wieder geprüft
     PRUEFEN=1
     [ "$YES" = 1 ] || ui_yesno Verbindungsprüfung "Datenbank jetzt auf Erreichbarkeit prüfen?" --defaultyes || PRUEFEN=0
+  fi
+  if [ -n "$DB_ADMIN" ] && [ "$DB_DA" = 0 ]; then
+    create_database || { [ "$YES" = 0 ] || fail "Einrichtung der Datenbank abgebrochen, keine Newsletter-Konfiguration geschrieben"; DB_ADMIN=""; return 1; }
   fi
   [ "$PRUEFEN" = 1 ] || return 0
   if [ -z "$DB_PW" ]; then
@@ -321,6 +353,10 @@ db_pruefung() {
   grund="$(printf '%s\n' "$meldung" | grep -m1 '^ERROR' || printf '%s\n' "$meldung" | tail -1)"
   warn "Datenbank nicht erreichbar oder Anmeldung fehlgeschlagen (Host, Port, Benutzer, Passwort, Datenbank, Firewall)."
   [ -z "$grund" ] || warn "$grund"
+  if [ "$DB_DA" = 0 ]; then
+    hinweis "Fehlen Datenbank und Benutzer: mit --db-admin-user und --db-admin-password-file legt setup.sh beide an, von Hand so:"
+    database_creation_sql "<passwort>" | sed 's/^/      /'
+  fi
   [ "$YES" = 0 ] || fail "Verbindungsprüfung fehlgeschlagen, nichts angelegt (mit --skip-checks überspringbar)"
   ui_mode
   if [ "$UI_MODE" != tui ]; then
@@ -336,15 +372,30 @@ db_pruefung() {
   esac
   local text="$ursache"$'\n\n'"Meldung: ${grund:-keine}"$'\n\n'"Prüfen Sie DB-Host, DB-Port, Datenbank, DB-Benutzer, DB-Passwort und die Firewall. Noch ist nichts angelegt."
   ui_hoehe "$text" 10
+  local choices=(Ändern "Angaben korrigieren, dann neu prüfen" Trotzdem "Ohne erfolgreiche Prüfung anlegen")
+  [ "$DB_DA" = 1 ] || choices+=(Anlegen "Datenbank und Benutzer mit einem Verwalter-Zugang anlegen")
   wt --title "Datenbankprüfung fehlgeschlagen" --ok-button Wählen --cancel-button Abbrechen --default-item Ändern \
-    --menu "$text" "$UI_HE" "$UI_W" 2 Ändern "Angaben korrigieren, dann neu prüfen" Trotzdem "Ohne erfolgreiche Prüfung anlegen" ||
+    --menu "$text" "$UI_HE" "$UI_W" "$((${#choices[@]} / 2))" "${choices[@]}" ||
     abbruch
+  if [ "$UI_OUT" = Anlegen ]; then
+    ui_input "Datenbank anlegen" "Verwalter der MariaDB (z. B. root)" root || return 1
+    DB_ADMIN="$UI_OUT"
+    ui_password "Datenbank anlegen" "Passwort von $DB_ADMIN" || { DB_ADMIN=""; return 1; }
+    local previous_password="$DB_PW"
+    DB_ADMIN_PW="$UI_OUT" DB_PW="" UI_OUT=""
+    if ! create_database; then
+      DB_PW="$previous_password"
+      ui_msg "Datenbank anlegen" "Das hat nicht geklappt (Meldung im Terminal)."
+      return 1
+    fi
+    db_pruefung; return
+  fi
   [ "$UI_OUT" = Trotzdem ]
 }
 while :; do
   if [ "$YES" = 0 ]; then
-    einr_uebersicht Adresse DB-Host DB-Port Datenbank DB-Benutzer DB-Secret DB-Passwort Zugang Node Replikas
-    if [ "$DB_DA" = 0 ] && [ -z "$DB_PW" ]; then ui_msg "Pflichtangabe" "Das Passwort des DB-Benutzers fehlt."; continue; fi
+    einr_uebersicht Adresse DB-Host DB-Port Datenbank DB-Benutzer DB-Passwort Zugang Node Replikas
+    if [ "$DB_DA" = 0 ] && [ -z "$DB_PW" ] && [ -z "$DB_ADMIN" ]; then ui_msg "Pflichtangabe" "Das Passwort des DB-Benutzers fehlt."; continue; fi
   fi
   ! db_pruefung || break
 done
@@ -483,6 +534,7 @@ for s in "${ALLE_SECRETS[@]}"; do
   echo "    Secret $s angelegt$(secret_zweck "$s")"
   # Selbst erzeugte Werte braucht man außerhalb von Docker (Sicherung, Website): einmal in eine 0600-Datei.
   if [ "$s" = "$ENC_SECRET" ] && [ -n "$ENC_NEU" ]; then schluessel_ablegen "$(dirname "$ZIEL")" NEWSLETTER_ENCRYPTION_KEY "$wert"
+  elif [ "$s" = "$DB_SECRET" ] && [ -n "$DB_PASSWORD_GENERATED" ]; then schluessel_ablegen "$(dirname "$ZIEL")" DB_PASSWORD "$wert"
   elif [ "$s" = "$WEB_SECRET" ] && [ -n "$WEB_NEU" ]; then schluessel_ablegen "$(dirname "$ZIEL")" NEWSLETTER_WEBSITE_KEY "$wert"; fi
 done
 wert="" DB_PW="" ENC_KEY="" WEB_KEY="" TS_SECRET=""
@@ -500,18 +552,39 @@ else
 fi
 
 proxy_ziel() {
+  local public_url="${WERT[NEWSLETTER_PUBLIC_URL]}" port="${WERT[NEWSLETTER_SWARM_PORT]:-38090}" preferred_port="" config_path
+  config_path="$(dirname "$ZIEL")/proxy-nginx.conf"
+  [ -z "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" ] || preferred_port="${WERT[NEWSLETTER_BEVORZUGT_PORT]:-38091}"
   echo
-  if [ -n "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" ]; then
-    echo "TLS-Proxy des Servers: zuerst auf http://127.0.0.1:${WERT[NEWSLETTER_BEVORZUGT_PORT]:-38091} leiten (bevorzugter Dienst auf ${WERT[NEWSLETTER_BEVORZUGTER_NODE]}),"
-    echo "http://127.0.0.1:${WERT[NEWSLETTER_SWARM_PORT]:-38090} nur als Ersatz (nginx: server ... backup), X-Forwarded-For setzen;"
-    echo "Beispiel mit upstream und Ratelimit: deploy/proxy/nginx.conf.example. Beide Ports von außen sperren (docs/BETRIEB.md)."
-    return 0
+  if [ -n "$preferred_port" ]; then
+    echo "TLS-Proxy des Servers: zuerst auf http://127.0.0.1:$preferred_port leiten (bevorzugter Dienst auf ${WERT[NEWSLETTER_BEVORZUGTER_NODE]}),"
+    echo "http://127.0.0.1:$port nur als Ersatz (nginx: server ... backup), X-Forwarded-For setzen."
+  else
+    echo "TLS-Proxy des Servers: auf http://127.0.0.1:$port leiten, X-Forwarded-For setzen."
   fi
-  echo "TLS-Proxy des Servers: auf http://127.0.0.1:${WERT[NEWSLETTER_SWARM_PORT]:-38090} leiten, X-Forwarded-For setzen"
-  echo "(nginx: proxy_set_header X-Forwarded-For \$remote_addr). Den Port von außen sperren (docs/BETRIEB.md)."
+  if write_nginx_config "$config_path" "$public_url" "$port" ${preferred_port:+"$preferred_port"}; then
+    echo "    Fertige nginx-Datei: $config_path (Zertifikatspfade prüfen)."
+  fi
+  print_zoraxy_settings "$public_url" "${preferred_port:-$port}"
+  offer_firewall "$port" ${preferred_port:+"$preferred_port"}
+}
+# Apply the firewall only when explicitly selected. Otherwise show the command.
+PROXY_GUIDANCE_SHOWN=""
+offer_firewall() { # PORT [PREFERRED_PORT]
+  local args=() port command="deploy/swarm/firewall.sh block" root
+  PROXY_GUIDANCE_SHOWN=1
+  for port in "$@"; do args+=(--port "$port"); command+=" --port $port"; done
+  root="${NEWSLETTER_FIREWALL_ROOT:-$([ "$(id -u)" = 0 ] && echo 1 || echo 0)}"
+  if [ "$FIREWALL" = 1 ] || { [ "$YES" = 0 ] && [ "$root" = 1 ] &&
+    ui_yesno Firewall "Port $* nach außen sperren? Sonst kann jemand die App am Proxy vorbei aufrufen und eine fremde Leser-IP vortäuschen. Die Regel bleibt nach einem Neustart." --defaultyes; }; then
+    "$BASH" "$SETUP_DIR/firewall.sh" block "${args[@]}" || warn "Port nicht gesperrt; später: sudo $command"
+  else
+    echo "    Port nach außen sperren (dringend): sudo $command"
+  fi
+  [ -z "${WERT[NEWSLETTER_BEVORZUGTER_NODE]:-}" ] || echo "    Auf jedem Node des Swarms ausführen."
 }
 naechster_schritt() {
-  proxy_ziel
+  [ -n "$PROXY_GUIDANCE_SHOWN" ] || proxy_ziel
   echo "Nächster Schritt: erste Person mit Zugang anlegen (Einrichtungslink für einen Passkey, 60 Minuten gültig):"
   echo "  deploy/swarm/admin.sh anlegen --email <adresse> --name \"<name>\"   (oder: benutzer anlegen im Container)"
   echo "Danach meldet sich die Person an und richtet unter \"Mailserver\" den Postausgang mit Absender ein (Test-Mail)."
@@ -527,6 +600,12 @@ fi
 step "Trockenlauf von update.sh"
 "${UPDATE[@]}" --env-file "$ZIEL" --dry-run ${LAUF[@]+"${LAUF[@]}"}
 "${UPDATE[@]}" --env-file "$ZIEL" ${LAUF[@]+"${LAUF[@]}"} --yes
+# Check the proxy and port before issuing a short-lived sign-in link.
+proxy_ziel
+"$BASH" "$SETUP_DIR/healthcheck.sh" --env-file "$ZIEL" --setup || warn "die App meldet sich noch nicht (deploy/swarm/healthcheck.sh)"
+if [ -n "$ADMIN_EMAIL" ] && [ "$YES" = 0 ]; then
+  ui_yesno "Zugang anlegen" "Der Einrichtungslink gilt nur 60 Minuten. Ist die öffentliche Adresse schon erreichbar? Wenn Sie den Proxy zuerst einrichten möchten, wählen Sie Nein." --defaultno || ADMIN_EMAIL=""
+fi
 
 if [ -n "$ADMIN_EMAIL" ]; then
   step "Erste Person mit Zugang $ADMIN_EMAIL anlegen"
@@ -534,8 +613,7 @@ if [ -n "$ADMIN_EMAIL" ]; then
     fail "Zugang nicht angelegt (docker service logs ${STACK_NAME}_app); später: deploy/swarm/admin.sh anlegen --email $ADMIN_EMAIL --name \"$ADMIN_NAME\""
   echo "    Den Link oben an $ADMIN_EMAIL geben: damit richtet die Person ihren Passkey ein (60 Minuten gültig)."
   echo "    Danach unter \"Mailserver\" den Postausgang mit Absender einrichten; bis dahin gehen keine Mails hinaus."
-  proxy_ziel
   exit 0
 fi
-if [ "$RECONFIGURE" = 1 ]; then proxy_ziel; exit 0; fi
+if [ "$RECONFIGURE" = 1 ]; then exit 0; fi
 naechster_schritt

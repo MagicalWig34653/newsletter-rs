@@ -163,7 +163,7 @@
     if (r.abgebrochen) return;
     meldung =
       r.status === 200
-        ? { art: 'ok', bei: m.id, text: r.daten.doppelt ? `Die Test-Mail über „${m.bezeichnung}“ ist schon unterwegs. Kommt sie an, ist alles richtig eingerichtet.` : `Die Test-Mail über „${m.bezeichnung}“ ist an ${r.daten.an} unterwegs. Kommt sie an, ist alles richtig eingerichtet.` }
+        ? { art: 'ok', bei: m.id, text: r.daten.doppelt ? `Die Test-Mail über „${m.bezeichnung}“ ist schon unterwegs. Schauen Sie in Ihr Postfach.` : `Die Test-Mail über „${m.bezeichnung}“ ist an ${r.daten.an} unterwegs. Schauen Sie in Ihr Postfach.` }
         : { art: 'fehler', bei: m.id, text: `Test-Mail über „${m.bezeichnung}“ hat nicht geklappt: ${r.fehler}` };
   }
 
@@ -252,6 +252,7 @@
   <ul class="m-0 grid list-none gap-3 p-0 2xl:grid-cols-2">
     {#each liste as m (m.id)}
       {@const sperre = loeschSperre(m)}
+      {@const testLabel = testLaeuft === m.id ? 'Wird geschickt …' : 'Test-Mail an mich'}
       <li class="flex min-w-0 flex-col gap-3 rounded-xl border p-4">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
@@ -274,8 +275,8 @@
           <dt class="text-muted-foreground">Höchstens</dt><dd class="m-0">{grenze(m.pro_minute)} pro Minute, {grenze(m.pro_stunde)} pro Stunde, {grenze(m.pro_tag)} pro Tag</dd>
         </dl>
         <div class="mt-auto flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" disabled={testLaeuft !== null} onclick={() => testen(m)} aria-label="Test-Mail über {m.bezeichnung} an mich schicken">
-            <Send size={14} aria-hidden="true" />{testLaeuft === m.id ? 'Wird geschickt …' : 'Test-Mail an mich'}
+          <Button variant="outline" size="sm" disabled={testLaeuft !== null} onclick={() => testen(m)} aria-label="{testLabel} ({m.bezeichnung})">
+            <Send size={14} aria-hidden="true" />{testLabel}
           </Button>
           <Button variant="outline" size="sm" onclick={() => bearbeiten(m)} aria-label="{m.bezeichnung} bearbeiten">Bearbeiten</Button>
           {#if !m.standard}
@@ -293,6 +294,22 @@
       </li>
     {/each}
   </ul>
+  <aside class="mt-6 rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="sender-domain-heading">
+    <h2 id="sender-domain-heading" class="m-0 text-base font-semibold">Absender-Domain vorbereiten</h2>
+    <p class="mb-0 mt-2 text-sm text-muted-foreground">
+      Richten Sie bei Ihrer Absender-Domain (dem Teil der Adresse nach dem @) nach Anleitung Ihres Mail-Anbieters drei Schutzmaßnahmen ein:
+    </p>
+    <ul class="mb-0 mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+      <li><strong>SPF</strong> legt fest, welche Server für die Domain senden dürfen.</li>
+      <li><strong>DKIM</strong> fügt eine digitale Unterschrift hinzu. So kann der empfangende Server prüfen, ob die Mail unterwegs verändert wurde.</li>
+      <li><strong>DMARC</strong> legt fest, wie Empfänger mit Mails umgehen sollen, deren Absender-Domain sie nicht bestätigen können.</li>
+    </ul>
+    <p class="mb-0 mt-3 text-sm text-muted-foreground">
+      Schicken Sie sich danach eine Test-Mail. Wählen Sie in Ihrem Mailprogramm „Original anzeigen“ oder „Nachrichtenquelle“.
+      Suchen Sie dort in den Kopfzeilen (den technischen Angaben) nach <code>spf=pass</code>, <code>dkim=pass</code> und
+      <code>dmarc=pass</code>. Daran sehen Sie, welche Prüfungen der empfangende Server bestätigt hat.
+    </p>
+  </aside>
 {/if}
 
 <Dialog.Root bind:open={offen}>

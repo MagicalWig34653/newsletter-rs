@@ -399,7 +399,7 @@ printf 'zweites nur-smoke\n' >"$TMP/pw-neu"
 "$S2" --set DB_USER=nl2 --secret-file "DB_PASSWORD=$TMP/pw-falsch" || fehler "settings.sh speichert nicht"
 "$U2" --redeploy --yes >"$TMP/falsch.out" 2>&1 && fehler "--redeploy mit falschem Passwort lief durch"
 bereit || fehler "App nach falschem Passwort nicht mehr bereit"
-log "falsches Passwort: Abbruch am Migrationsjob, App läuft weiter"
+log "falsches Passwort: Datenbankprüfung bricht ab, App läuft weiter"
 sleep 1 # eigener Secret-Name je Sekunde
 "$S2" --secret-file "DB_PASSWORD=$TMP/pw-neu" || fehler "settings.sh speichert nicht"
 "$U2" --redeploy --yes || fehler "--redeploy mit neuem Benutzer scheitert"

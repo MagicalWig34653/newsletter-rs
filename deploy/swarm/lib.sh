@@ -574,7 +574,7 @@ einmal_dienst() { # NAME Argumente für „docker service create“ samt Abbild 
   esac
   for _ in $(seq 1 15); do # das Protokoll kommt mit etwas Verzug an
     DIENST_LOG="$(docker service logs --raw "$name" 2>&1 || true)"
-    grep -q '^FERTIG\|^FEHLER' <<<"$DIENST_LOG" && break
+    grep -Eq "${EINMAL_LOG_PATTERN:-^(FERTIG|FEHLER)}" <<<"$DIENST_LOG" && break
     sleep 1
   done
   docker service rm "$name" >/dev/null 2>&1 || true
@@ -582,3 +582,39 @@ einmal_dienst() { # NAME Argumente für „docker service create“ samt Abbild 
 
 # shellcheck source=deploy/swarm/changes.sh
 source "$(dirname "${BASH_SOURCE[0]}")/changes.sh"
+
+public_url_authority() {
+  local authority="${1#*://}"
+  printf '%s' "${authority%%/*}"
+}
+
+# Render the shared nginx template with the instance hostname and ports.
+write_nginx_config() { # DESTINATION PUBLIC_URL PORT [PREFERRED_PORT]
+  local template server authority tls_port=443 redirect_port=""
+  template="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/proxy/nginx.conf.example"
+  [ -r "$template" ] || return 1
+  authority="$(public_url_authority "$2")"
+  if [[ $2 == https://* && $authority == *:* ]]; then
+    tls_port="${authority##*:}"
+    [ "$tls_port" = 443 ] || redirect_port=":$tls_port"
+  fi
+  if [ -n "${4:-}" ]; then server="    server 127.0.0.1:$4 max_fails=1 fail_timeout=10s;\n    server 127.0.0.1:$3 backup;"
+  else server="    server 127.0.0.1:$3;"; fi
+  awk -v host="${authority%%:*}" -v server="$server" -v tls_port="$tls_port" -v redirect_port="$redirect_port" '
+    /^upstream newsletter \{/ { print; print server; in_upstream=1; next }
+    in_upstream { if (/^\}/) { in_upstream=0; print }; next }
+    /^# Swarm ohne bevorzugten Node|^# Dazu im upstream/ { next }
+    /^server \{/ && tls_port == 80 && !redirect_removed { skip_redirect=1; redirect_removed=1; next }
+    skip_redirect { if (/^\}/) skip_redirect=0; next }
+    { sub(/listen 443 ssl;/, "listen " tls_port " ssl;"); sub(/https:\/\/\$host\$request_uri/, "https://$host" redirect_port "$request_uri"); gsub(/newsletter\.example\.test/, host); print }' "$template" > "$1"
+}
+print_zoraxy_settings() { # PUBLIC_URL PORT
+  local authority hostname
+  authority="$(public_url_authority "$1")"; hostname="${authority%%:*}"
+  echo "    Zoraxy (statt nginx): HTTP Proxy → neue Regel; Matching Keyword / Domain: $hostname; Target: 127.0.0.1:$2;"
+  echo "    Proxy Target require TLS Connection: aus; unter TLS/SSL: Zertifikat per ACME für $hostname, HTTP nach HTTPS umleiten."
+  if [[ $1 == https://* && $authority == *:* && ${authority##*:} != 443 ]]; then
+    echo "    Zoraxy muss HTTPS für diese Adresse an Port ${authority##*:} annehmen."
+  fi
+  echo "    Für große Importe: beim Ziel unter Advanced Options → Response Timeout 600 Sekunden eintragen."
+}

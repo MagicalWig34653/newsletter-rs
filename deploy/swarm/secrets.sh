@@ -66,7 +66,11 @@ secret_ersetzen() { # KEY WERT -> neues Secret, Name zum Speichern vorgemerkt
   fi
   stack="$(eff_value STACK)"; name="${stack:-newsletter}_${basis}_$(date +%y%m%d%H%M%S)"
   local alt=""
-  if [ "$1" = NEWSLETTER_ENCRYPTION_KEY ] && [ -z "$(eff_value ENCRYPTION_KEY_OLD_SECRET)" ]; then
+  if [ "$1" = DB_PASSWORD ]; then
+    alt="$(eff_value DB_PASSWORD_SECRET)"
+    alt="${alt:-${stack:-newsletter}_db_password}"
+    docker secret inspect "$alt" >/dev/null 2>&1 || alt=""
+  elif [ -z "$(eff_value ENCRYPTION_KEY_OLD_SECRET)" ]; then
     # Der Name, mit dem die Datenbank gerade verschlüsselt ist; ein zweiter Wechsel vor dem Ausrollen ändert daran nichts.
     alt="$(eff_value ENCRYPTION_KEY_SECRET)"; alt="${alt:-${stack:-newsletter}_encryption_key}"
     docker secret inspect "$alt" >/dev/null 2>&1 || alt=""
@@ -74,7 +78,12 @@ secret_ersetzen() { # KEY WERT -> neues Secret, Name zum Speichern vorgemerkt
   printf '%s' "$2" | docker secret create "$name" - >/dev/null || { GEHEIM_ERR="Secret $name nicht angelegt"; return 1; }
   queue_set "$ref" "$name"
   echo "$1: neues Secret $name (Wert wird nicht angezeigt)"
-  [ "$1" = NEWSLETTER_ENCRYPTION_KEY ] || return 0
+  if [ "$1" = DB_PASSWORD ]; then
+    if [ -n "$alt" ]; then
+      echo "Das bisherige Datenbank-Secret $alt bleibt erhalten. Erst entfernen, wenn es kein Dienst und kein Rückweg mehr braucht."
+    fi
+    return 0
+  fi
   [ -z "$alt" ] || queue_set ENCRYPTION_KEY_OLD_SECRET "$alt"
   echo "Gespeicherte Mailserver-Passwörter bleiben lesbar: beim nächsten Ausrollen (update.sh --redeploy) bekommt das"
   echo "Programm beide Schlüssel und verschlüsselt alles neu."
