@@ -165,7 +165,8 @@ pub fn to_customer_address(
     basis: &str,
 ) -> crate::versand::Campaign {
     let mut c = c.clone();
-    if basis.starts_with(public_url) {
+    // Way A (page on the website) has no photo proxy yet: photos stay on the system address.
+    if basis.starts_with(public_url) || crate::links::is_website_page(basis) {
         return c;
     }
     let from = format!("{}/fotos/", public_url.trim_end_matches('/'));
