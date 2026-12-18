@@ -13,6 +13,8 @@ mod turnstile;
 use turnstile::turnstile_attrappe;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
+#[path = "e2e_teile/customer_domains.rs"]
+mod customer_domains;
 
 /// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
 struct Proc(Child);

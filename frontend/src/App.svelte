@@ -63,8 +63,12 @@
   const params = new URLSearchParams(window.location.search);
   const token = params.get('token') ?? '';
   // Öffentliche Seiten weiterer Kunden liegen unter /k/<kennung>/…; der erste Kunde hat sie ganz oben.
-  const kunde = window.location.pathname.match(/^\/k\/([a-z0-9-]+)(?=\/|$)/)?.[1] ?? '';
-  const basis = kunde ? `/k/${kunde}` : '';
+  // Auf der eigenen Adresse eines Kunden (news.…) fehlt /k/…; der Server nennt den Kunden dann im Kopf der Seite.
+  const ausPfad = window.location.pathname.match(/^\/k\/([a-z0-9-]+)(?=\/|$)/)?.[1] ?? '';
+  const kunde =
+    ausPfad ||
+    (document.querySelector('meta[name="newsletter-customer"]')?.getAttribute('content') ?? '');
+  const basis = ausPfad ? `/k/${ausPfad}` : '';
   const pfad = window.location.pathname.slice(basis.length).replace(/\/+$/, '') || '/';
 
   let ansicht = $state<Ansicht>('laden');

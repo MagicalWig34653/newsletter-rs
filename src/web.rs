@@ -1,10 +1,12 @@
 //! HTTP: JSON-API für die Oberfläche, Auslieferung der Oberfläche, Ein-Klick-Abmeldung und Healthcheck.
 
+use crate::link_address::CustomerHost;
 use crate::links;
 use crate::mailer::{self, Mailer};
 use crate::mailserver::Mailserver;
 use crate::mandanten::{self, Mandant};
 use crate::store::{SignupInput, Store, StoreError};
+use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -161,6 +163,18 @@ impl App {
         }
     }
 
+    /// The customer of a request: on a customer address always that customer, otherwise as asked (see [`App::kunde`]).
+    async fn kunde_von(
+        &self,
+        host: &Option<Extension<CustomerHost>>,
+        kennung: &str,
+    ) -> Result<Mandant, Response> {
+        match host {
+            Some(Extension(c)) => self.kunde(c.kennung.as_deref().unwrap_or_default()).await,
+            None => self.kunde(kennung).await,
+        }
+    }
+
     /// Der Kunde zu einer Kennung aus Adresse oder Formular; leer: der erste. Unbekannt: 404.
     async fn kunde(&self, kennung: &str) -> Result<Mandant, Response> {
         let gefunden = if kennung.is_empty() {
@@ -249,11 +263,15 @@ pub fn router(o: Options) -> Router {
         )
         .route("/oauth/token", post(crate::oauth::token))
         .route("/oauth/revoke", post(crate::oauth::revoke));
-    Router::new()
+    let routes = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
         // Alias aus der Zeit vor dem Regelwerk, prüft wie /ready.
         .route("/healthz", get(ready))
+        .route(
+            crate::link_address::CHECK_PATH,
+            get(crate::host_routing::check_answer),
+        )
         .route("/", get(|| async { Redirect::to("/anmelden") }))
         .route("/anmelden", get(spa))
         .route("/bestaetigen", get(spa))
@@ -284,7 +302,14 @@ pub fn router(o: Options) -> Router {
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
-        .with_state(app)
+        .with_state(app.clone());
+    // The host mapping runs before routing (it rewrites customer addresses to `/k/<kennung>/…`).
+    Router::new()
+        .fallback_service(routes)
+        .layer(axum::middleware::from_fn_with_state(
+            app,
+            crate::host_routing::gate,
+        ))
 }
 
 /// Schutz vor Anfragen fremder Webseiten (CSRF): POST auf die API nur als JSON (`415` sonst; ein fremder
@@ -308,8 +333,13 @@ async fn same_origin_json(
                 json!({"fehler": "Bitte versuchen Sie es noch einmal."}),
             );
         }
+        let customer_origin = req
+            .extensions()
+            .get::<crate::link_address::CustomerHost>()
+            .map(|c| format!("https://{}", c.host));
         if let Some(o) = h.get(header::ORIGIN)
             && o.as_bytes() != a.origin.as_bytes()
+            && customer_origin.is_none_or(|c| o.as_bytes() != c.as_bytes())
         {
             tracing::warn!("API-Anfrage von fremdem Ursprung abgelehnt: {o:?}");
             return api(
@@ -421,7 +451,12 @@ async fn spa() -> Response {
 }
 
 /// Die Oberfläche mit Farbe des Kunden aus der Adresse.
-async fn kunden_spa(State(a): St, uri: axum::http::Uri, Path(kennung): Path<String>) -> Response {
+async fn kunden_spa(
+    State(a): St,
+    uri: axum::http::Uri,
+    host: Option<Extension<CustomerHost>>,
+    Path(kennung): Path<String>,
+) -> Response {
     let m = match a.kunde(&kennung).await {
         Ok(m) => m,
         Err(r) if r.status() == StatusCode::NOT_FOUND => return not_found(uri).await,
@@ -430,10 +465,20 @@ async fn kunden_spa(State(a): St, uri: axum::http::Uri, Path(kennung): Path<Stri
     let Some(f) = Assets::get("index.html") else {
         return spa().await;
     };
-    let html = String::from_utf8_lossy(&f.data).replace(
-        "href=\"/thema.css\"",
-        &format!("href=\"/k/{}/thema.css\"", m.kennung.unwrap_or_default()),
-    );
+    let kennung = m.kennung.unwrap_or_default();
+    let html = String::from_utf8_lossy(&f.data);
+    // On the customer's own address the paths have no `/k/…`; the page learns the customer from the meta tag.
+    let html = if host.is_some() {
+        html.replace(
+            "<head>",
+            &format!("<head><meta name=\"newsletter-customer\" content=\"{kennung}\">"),
+        )
+    } else {
+        html.replace(
+            "href=\"/thema.css\"",
+            &format!("href=\"/k/{kennung}/thema.css\""),
+        )
+    };
     let mut r = Html(html).into_response();
     r.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
@@ -528,8 +573,12 @@ struct KundeParam {
     kunde: String,
 }
 
-async fn settings(State(a): St, Query(q): Query<KundeParam>) -> Response {
-    let m = match a.kunde(&q.kunde).await {
+async fn settings(
+    State(a): St,
+    host: Option<Extension<CustomerHost>>,
+    Query(q): Query<KundeParam>,
+) -> Response {
+    let m = match a.kunde_von(&host, &q.kunde).await {
         Ok(m) => m,
         Err(r) => return r,
     };
@@ -684,6 +733,7 @@ impl App {
 async fn signup(
     State(a): St,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    host: Option<Extension<CustomerHost>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -706,7 +756,7 @@ async fn signup(
         Ok(v) => v,
         Err(r) => return r,
     };
-    match a.kunde(&b.kunde).await {
+    match a.kunde_von(&host, &b.kunde).await {
         Ok(m) => store_signup(&a, &m, email, source, ip, now).await,
         Err(r) => r,
     }
@@ -1291,6 +1341,7 @@ struct LinkBody {
 async fn unsubscribe_link(
     State(a): St,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    host: Option<Extension<CustomerHost>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -1317,7 +1368,7 @@ async fn unsubscribe_link(
     if !a.allow_mail(now) {
         return sent();
     }
-    let kunde = match a.kunde(&b.kunde).await {
+    let kunde = match a.kunde_von(&host, &b.kunde).await {
         Ok(m) => m,
         Err(r) => return r,
     };
@@ -1427,13 +1478,26 @@ async fn unsubscribe(State(a): St, body: Bytes) -> Response {
 
 /// Ein-Klick-Abmeldung (RFC 8058): POST auf den Link aus `List-Unsubscribe`, Token in der URL.
 /// Antwortet mit einer kleinen Seite ohne Skript, falls ein Mensch sie sieht.
-async fn one_click(State(a): St, Query(q): Query<TokenParam>) -> Response {
+async fn one_click(
+    State(a): St,
+    uri: axum::http::Uri,
+    host: Option<Extension<CustomerHost>>,
+    Query(q): Query<TokenParam>,
+) -> Response {
+    // Back to the signup page of the same customer (on its own address without `/k/…`).
+    let signup = match host {
+        Some(_) => "/anmelden".to_string(),
+        None => format!(
+            "{}/anmelden",
+            uri.path().strip_suffix("/abmelden").unwrap_or_default()
+        ),
+    };
     let page = |status: StatusCode, title: &str, text: &str| {
         let html = format!(
             "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
              <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title></head>\
-             <body><main><h1>{title}</h1><p>{text}</p><p><a href=\"/anmelden\">Zur Anmeldung</a></p></main></body></html>"
+             <body><main><h1>{title}</h1><p>{text}</p><p><a href=\"{signup}\">Zur Anmeldung</a></p></main></body></html>"
         );
         let mut r = (status, Html(html)).into_response();
         r.headers_mut()

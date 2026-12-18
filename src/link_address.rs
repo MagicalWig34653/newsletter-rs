@@ -1,0 +1,324 @@
+//! Address in mails per customer (card 9BE7E000, concept `docs/konzept/kundendomain.md`).
+//!
+//! Every reader link is built from [`crate::mandanten::Mandant::basis`]; this module stores which address that is
+//! and maps incoming hosts to customers. Ways: `system` (address of the newsletter system, as before),
+//! `subdomain` (own subdomain of the customer, way B). The website page (way A) is planned as `website`.
+
+use crate::store::{Store, StoreError};
+use chrono::{DateTime, Utc};
+
+pub const MODE_SYSTEM: &str = "system";
+pub const MODE_SUBDOMAIN: &str = "subdomain";
+
+/// Path the check calls on the entered address; answered on every host (the address is not saved yet).
+pub const CHECK_PATH: &str = "/.well-known/newsletter-link-check";
+
+/// The customer a host belongs to.
+#[derive(Debug, Clone)]
+pub struct CustomerHost {
+    pub mandant: u64,
+    /// Path segment of the customer on the system address (`/k/<kennung>`); `None` for the first customer.
+    pub kennung: Option<String>,
+    pub host: String,
+}
+
+/// Result of looking up a host.
+#[derive(Debug, Clone)]
+pub enum HostMatch {
+    /// The host belongs to a customer.
+    Customer(CustomerHost),
+    /// Unknown host while at least one customer address exists.
+    Unknown,
+    /// No customer has an address yet: everything stays as before.
+    NoneConfigured,
+}
+
+/// Host without port, lowercase (`Host` header or `X-Forwarded-Host`).
+pub fn host_only(value: &str) -> String {
+    let v = value.trim().to_ascii_lowercase();
+    if let Some(rest) = v.strip_prefix('[') {
+        // IPv6 literal: "[::1]:8080"
+        return rest.split(']').next().unwrap_or_default().to_string();
+    }
+    v.split(':')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('.')
+        .to_string()
+}
+
+/// Checks and normalizes an entered subdomain (`https://News.Example.test/` → `news.example.test`).
+pub fn normalize_host(input: &str, system_host: &str) -> Result<String, String> {
+    const HELP: &str = "Bitte nur die Adresse eintragen, zum Beispiel news.ihre-praxis.de.";
+    let mut h = input.trim().to_ascii_lowercase();
+    for scheme in ["https://", "http://"] {
+        if let Some(rest) = h.strip_prefix(scheme) {
+            h = rest.to_string();
+        }
+    }
+    let h = h.trim_end_matches('/').trim_end_matches('.').to_string();
+    if h.is_empty() {
+        return Err(format!("Die Adresse fehlt. {HELP}"));
+    }
+    if h.contains(['/', '?', '#', ':', '@']) {
+        return Err(format!(
+            "Die Adresse darf keinen Pfad und keinen Port enthalten. {HELP}"
+        ));
+    }
+    if h.parse::<std::net::IpAddr>().is_ok() {
+        return Err(format!("Eine IP-Adresse geht hier nicht. {HELP}"));
+    }
+    let labels: Vec<&str> = h.split('.').collect();
+    let label_ok = |l: &&str| {
+        !l.is_empty()
+            && l.len() <= 63
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+            && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    };
+    if h.len() > 253 || labels.len() < 3 || !labels.iter().all(label_ok) {
+        return Err(format!(
+            "Das ist keine gültige Unteradresse. Sie braucht einen eigenen Teil vor der Domain. {HELP}"
+        ));
+    }
+    if h == system_host {
+        return Err(
+            "Das ist die Adresse des Newsletter-Systems selbst. Bitte eine Adresse Ihrer eigenen \
+                    Domain eintragen."
+                .into(),
+        );
+    }
+    Ok(h)
+}
+
+/// Which customer a host belongs to.
+pub async fn lookup(st: &Store, host: &str) -> Result<HostMatch, StoreError> {
+    let row: Option<(u64, Option<String>)> = sqlx::query_as(
+        "SELECT h.mandant_id, m.kennung FROM customer_hosts h JOIN mandanten m ON m.id = h.mandant_id \
+         WHERE h.host = ?",
+    )
+    .bind(host)
+    .fetch_optional(st.pool())
+    .await?;
+    if let Some((mandant, kennung)) = row {
+        return Ok(HostMatch::Customer(CustomerHost {
+            mandant,
+            kennung,
+            host: host.to_string(),
+        }));
+    }
+    let any: Option<u64> = sqlx::query_scalar("SELECT mandant_id FROM customer_hosts LIMIT 1")
+        .fetch_optional(st.pool())
+        .await?;
+    Ok(if any.is_some() {
+        HostMatch::Unknown
+    } else {
+        HostMatch::NoneConfigured
+    })
+}
+
+/// Hosts of a customer, the current one first.
+pub async fn hosts(st: &Store, mandant: u64) -> Result<Vec<String>, StoreError> {
+    Ok(sqlx::query_scalar(
+        "SELECT h.host FROM customer_hosts h JOIN mandanten m ON m.id = h.mandant_id WHERE h.mandant_id = ? \
+         ORDER BY (m.link_url = CONCAT('https://', h.host)) DESC, h.created_at DESC",
+    )
+    .bind(mandant)
+    .fetch_all(st.pool())
+    .await?)
+}
+
+/// Saves a checked subdomain as the address in mails. Refused if the host belongs to another customer.
+pub async fn set_subdomain(
+    st: &Store,
+    mandant: u64,
+    host: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let mut tx = st.pool().begin().await?;
+    let owner: Option<u64> =
+        sqlx::query_scalar("SELECT mandant_id FROM customer_hosts WHERE host = ? FOR UPDATE")
+            .bind(host)
+            .fetch_optional(&mut *tx)
+            .await?;
+    match owner {
+        Some(m) if m != mandant => {
+            return Err(StoreError::State(
+                "Diese Adresse gehört schon zu einem anderen Kunden.".into(),
+            ));
+        }
+        Some(_) => {}
+        None => {
+            sqlx::query(
+                "INSERT INTO customer_hosts (host, mandant_id, created_at) VALUES (?, ?, ?)",
+            )
+            .bind(host)
+            .bind(mandant)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    sqlx::query(
+        "UPDATE mandanten SET link_mode = 'subdomain', link_url = ?, link_checked_at = ? WHERE id = ?",
+    )
+    .bind(format!("https://{host}"))
+    .bind(now)
+    .bind(mandant)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Back to the address of the newsletter system. Earlier hosts stay with the customer (old mails).
+pub async fn set_system(st: &Store, mandant: u64) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE mandanten SET link_mode = 'system', link_url = NULL, link_checked_at = NULL WHERE id = ?",
+    )
+    .bind(mandant)
+    .execute(st.pool())
+    .await?;
+    Ok(())
+}
+
+/// Removes an earlier host that is not the current address; links of old mails on it stop working.
+pub async fn remove_host(st: &Store, mandant: u64, host: &str) -> Result<(), StoreError> {
+    let r = sqlx::query(
+        "DELETE h FROM customer_hosts h JOIN mandanten m ON m.id = h.mandant_id \
+         WHERE h.host = ? AND h.mandant_id = ? AND NOT (m.link_url <=> CONCAT('https://', h.host))",
+    )
+    .bind(host)
+    .bind(mandant)
+    .execute(st.pool())
+    .await?;
+    if r.rows_affected() == 0 {
+        return Err(StoreError::NotFound);
+    }
+    Ok(())
+}
+
+/// The customer a reader token (confirm, unsubscribe, tag signup) belongs to.
+pub async fn token_customer(st: &Store, token: &str) -> Result<Option<u64>, StoreError> {
+    if token.is_empty() {
+        return Ok(None);
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT mandant_id FROM contacts WHERE confirm_token = ? OR unsubscribe_token = ? \
+         UNION ALL SELECT mandant_id FROM tag_anmeldungen WHERE token = ? LIMIT 1",
+    )
+    .bind(token)
+    .bind(token)
+    .bind(token)
+    .fetch_optional(st.pool())
+    .await?)
+}
+
+/// Answer of this installation to a check challenge (HMAC with the encryption key).
+pub fn check_answer(key: &crate::schluessel::Schluessel, challenge: &str) -> String {
+    key.mac("link-check", challenge)
+}
+
+/// Where the check connects: normally the entered address via https; with the E2E test hook the program's own
+/// listening address (the `Host` header still names the entered address).
+#[derive(Debug, Clone)]
+pub enum CheckTarget {
+    Public { internal_allowed: bool },
+    Local(String),
+}
+
+fn client(resolve: Option<(&str, std::net::SocketAddr)>) -> reqwest::Client {
+    let mut b = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("newsletter-link-check");
+    if let Some((host, addr)) = resolve {
+        b = b.resolve(host, addr);
+    }
+    b.build().expect("HTTP client")
+}
+
+/// Calls the entered subdomain and checks that this installation answers there. Error texts in plain words.
+pub async fn check_subdomain(
+    host: &str,
+    key: &crate::schluessel::Schluessel,
+    target: &CheckTarget,
+) -> Result<(), String> {
+    let challenge = crate::links::new_token();
+    let expected = check_answer(key, &challenge);
+    let request = match target {
+        CheckTarget::Local(listen) => client(None)
+            .get(format!("http://{listen}{CHECK_PATH}?c={challenge}"))
+            .header(reqwest::header::HOST, host),
+        CheckTarget::Public { internal_allowed } => {
+            let addrs = crate::mailserver::ziel_aufloesen(host, 443, *internal_allowed, None)
+                .await
+                .map_err(|e| match e {
+                    crate::mailserver::ZielFehler::NichtGefunden => format!(
+                        "Die Adresse {host} ist im DNS noch nicht zu finden. Bitte den DNS-Eintrag anlegen \
+                         (das dauert manchmal bis zu einer Stunde) und dann noch einmal prüfen."
+                    ),
+                    crate::mailserver::ZielFehler::Intern => format!(
+                        "Die Adresse {host} zeigt auf ein privates Netz. Bitte den DNS-Eintrag auf die öffentliche \
+                         Adresse des Servers setzen."
+                    ),
+                })?;
+            client(Some((host, std::net::SocketAddr::new(addrs[0], 443))))
+                .get(format!("https://{host}{CHECK_PATH}?c={challenge}"))
+        }
+    };
+    let response = request.send().await.map_err(|e| {
+        if e.is_timeout() || e.is_connect() {
+            format!(
+                "Unter {host} antwortet kein Server. Bitte den DNS-Eintrag und die Regel im Reverse-Proxy prüfen."
+            )
+        } else {
+            format!(
+                "Unter {host} gibt es noch kein gültiges Zertifikat oder keine sichere Verbindung. Bitte im \
+                 Reverse-Proxy das Zertifikat für diese Adresse einrichten."
+            )
+        }
+    })?;
+    let status = response.status();
+    let body = response.text().await.unwrap_or_default();
+    if status.is_success() && body.trim() == expected {
+        return Ok(());
+    }
+    Err(format!(
+        "Unter {host} antwortet ein Server, aber nicht dieses Newsletter-System. Bitte im Reverse-Proxy die Regel \
+         für {host} auf den Newsletter setzen und den ursprünglichen Host weitergeben."
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_only_strips_port_and_case() {
+        assert_eq!(host_only("News.Example.test:443"), "news.example.test");
+        assert_eq!(host_only("127.0.0.1:8080"), "127.0.0.1");
+        assert_eq!(host_only("[::1]:8080"), "::1");
+        assert_eq!(host_only("example.test."), "example.test");
+    }
+
+    #[test]
+    fn normalize_accepts_subdomains_only() {
+        assert_eq!(
+            normalize_host(" https://News.Beispiel.example.test/ ", "nl.example.test").unwrap(),
+            "news.beispiel.example.test"
+        );
+        for bad in [
+            "",
+            "127.0.0.1",
+            "example.test",
+            "news.example.test:8443",
+            "news.example.test/pfad",
+            "nicht gültig.example.test",
+            "-x.example.test",
+            "nl.example.test",
+        ] {
+            assert!(normalize_host(bad, "nl.example.test").is_err(), "{bad}");
+        }
+    }
+}

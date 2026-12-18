@@ -1,0 +1,137 @@
+//! Card "Adresse in E-Mails" under Einstellungen (card 9BE7E000): which address the links in reader mails use.
+//! Right `kunde.verwalten` with a fresh passkey confirmation; saved only after a passed check.
+
+use super::{bestaetigt, fehler, koerper, log, ok, store_fehler, tor};
+use crate::link_address::{self, MODE_SUBDOMAIN, MODE_SYSTEM};
+use crate::mandanten::Mandant;
+use crate::store::StoreError;
+use crate::web::{App, St};
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Body {
+    mode: String,
+    host: String,
+}
+
+/// State of the address for the settings page, the customer list and the assistant.
+pub(crate) async fn state(a: &App, k: &Mandant) -> Result<Value, StoreError> {
+    let hosts = link_address::hosts(&a.o.store, k.id).await?;
+    let host = k
+        .link_url
+        .as_deref()
+        .and_then(|u| u.strip_prefix("https://"))
+        .map(String::from);
+    let earlier: Vec<&String> = hosts.iter().filter(|h| Some(*h) != host.as_ref()).collect();
+    let system_host = crate::host_routing::system_host(&a.o.public_url);
+    Ok(json!({
+        "mode": if k.link_mode.is_empty() { MODE_SYSTEM } else { k.link_mode.as_str() },
+        "host": host,
+        "url": k.basis(&a.o.public_url),
+        "system_url": k.system_basis(&a.o.public_url),
+        "system_host": system_host,
+        "earlier_hosts": earlier,
+    }))
+}
+
+/// "Prüfen und speichern": checks the entered subdomain and saves it, or switches back to the system address.
+pub(super) async fn save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("kunde.verwalten"));
+    bestaetigt!(a, s, "Sie ändern die Adresse in E-Mails.");
+    let b: Body = koerper!(body);
+    let now = (a.o.clock)();
+    let result = match b.mode.as_str() {
+        MODE_SYSTEM => link_address::set_system(&a.o.store, s.mandant).await,
+        MODE_SUBDOMAIN => {
+            let host = match link_address::normalize_host(
+                &b.host,
+                &crate::host_routing::system_host(&a.o.public_url),
+            ) {
+                Ok(h) => h,
+                Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+            };
+            if let Err(t) = owner_check(&a, s.mandant, &host).await {
+                return t;
+            }
+            if let Err(t) = link_address::check_subdomain(
+                &host,
+                &a.o.schluessel,
+                &a.o.installation.link_check_target(),
+            )
+            .await
+            {
+                return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
+            }
+            link_address::set_subdomain(&a.o.store, s.mandant, &host, now).await
+        }
+        _ => return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Bitte einen Weg wählen."),
+    };
+    match result {
+        Ok(()) => {}
+        Err(StoreError::State(t)) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => return store_fehler("Adresse in E-Mails speichern", e),
+    }
+    log(
+        &a,
+        &s,
+        "adresse_in_mails",
+        ("mandant", Some(s.mandant)),
+        &format!("{} {}", b.mode, b.host.trim()),
+    )
+    .await;
+    respond(&a, s.mandant).await
+}
+
+/// An address of another customer is refused before the check (the check would pass on it).
+async fn owner_check(a: &App, mandant: u64, host: &str) -> Result<(), Response> {
+    match link_address::lookup(&a.o.store, host).await {
+        Ok(link_address::HostMatch::Customer(c)) if c.mandant != mandant => Err(fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Diese Adresse gehört schon zu einem anderen Kunden.",
+        )),
+        Ok(_) => Ok(()),
+        Err(e) => Err(store_fehler("Adresse lesen", e)),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RemoveBody {
+    host: String,
+}
+
+/// Removes an earlier address; links in older mails that use it stop working.
+pub(super) async fn remove(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("kunde.verwalten"));
+    bestaetigt!(a, s, "Sie entfernen eine frühere Adresse.");
+    let b: RemoveBody = koerper!(body);
+    if let Err(e) = link_address::remove_host(&a.o.store, s.mandant, b.host.trim()).await {
+        return store_fehler("Adresse entfernen", e);
+    }
+    log(
+        &a,
+        &s,
+        "adresse_entfernt",
+        ("mandant", Some(s.mandant)),
+        b.host.trim(),
+    )
+    .await;
+    respond(&a, s.mandant).await
+}
+
+async fn respond(a: &App, mandant: u64) -> Response {
+    let k = match a.o.store.fuer(mandant).kunde().await {
+        Ok(k) => k,
+        Err(e) => return store_fehler("Kunde lesen", e),
+    };
+    match state(a, &k).await {
+        Ok(v) => ok(json!({"ergebnis": "gespeichert", "link_address": v})),
+        Err(e) => store_fehler("Adresse lesen", e),
+    }
+}

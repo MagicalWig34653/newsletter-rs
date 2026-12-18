@@ -76,6 +76,9 @@ pub struct Config {
     /// Erlaubt Mailserver-Ziele im eigenen Rechner und in privaten Netzen (`NEWSLETTER_MAILSERVER_INTERN=an`).
     /// Testhaken: nur der E2E-Bau (Feature `e2e`) liest ihn; im ausgelieferten Programm ist er immer aus.
     pub mailserver_intern: bool,
+    /// Test hook (`NEWSLETTER_LINK_CHECK_LOCAL=an`, E2E build only): the check of a customer address connects to
+    /// the program's own listening address and sends the entered address as `Host`.
+    pub link_check_local: bool,
     /// Nur während eines Schlüsselwechsels: der bisherige Schlüssel (`NEWSLETTER_ENCRYPTION_KEY_OLD`).
     pub schluessel_alt: Option<crate::schluessel::Schluessel>,
 }
@@ -301,6 +304,7 @@ impl Config {
                 ));
             }
         }
+        let link_check_local = fest("NEWSLETTER_LINK_CHECK_LOCAL", "aus").trim() == "an";
         let mailserver_intern = match fest("NEWSLETTER_MAILSERVER_INTERN", "aus").trim() {
             "an" => true,
             "aus" => false,
@@ -394,6 +398,7 @@ impl Config {
             sending,
             mcp_http,
             mailserver_intern,
+            link_check_local,
             migrate_on_start,
             passkey,
             website,
