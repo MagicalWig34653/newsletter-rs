@@ -2823,7 +2823,7 @@ async fn empfaenger_hinzufuegen_bereinigt_nennt_die_bereinigung() {
     )
     .await;
     let h = m["hinweis"].as_str().unwrap();
-    assert!(h.contains("bereinigt"), "{m}");
+    assert!(h.contains("dauerhaft ausgeschlossen"), "{m}");
     assert!(!h.contains("noch nicht bestätigt"), "{m}");
 }
 

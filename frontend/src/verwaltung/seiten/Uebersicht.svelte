@@ -114,7 +114,7 @@
       </dl>
     </div>
   {:else if !d.hat_entwurf}
-    <div class="{kachel} {versandHoehe} flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="{kachel} {versandHoehe} flex flex-col items-start justify-center gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <p class="m-0 font-medium">Noch kein Newsletter verschickt.</p>
         <p class="m-0 text-sm text-muted-foreground">Vor dem Versand kommt eine Test-Mail an Sie.</p>
@@ -126,7 +126,7 @@
   {:else}
     <div class="{kachel} {versandHoehe}"><p class="m-0 text-sm text-muted-foreground">Noch kein Newsletter freigegeben.{#if app.darf('versand.lesen')}{' '}Geschrieben und freigegeben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.{/if}</p></div>
   {/if}
-  <p class="mt-4 text-sm text-muted-foreground">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></p>
+  <p class="mt-4 text-sm text-muted-foreground">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · <span class="whitespace-nowrap">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
 {/snippet}
 
 {#if fehler}

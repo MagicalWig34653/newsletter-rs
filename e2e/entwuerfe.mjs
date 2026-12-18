@@ -85,6 +85,24 @@ const erklaerung = p.getByText('bekommen den Newsletter', { exact: true });
 assert.equal(await schriftgroesse(erklaerung), 12);
 await p.setViewportSize(HANDY);
 assert.equal(await schriftgroesse(erklaerung), 14, 'Erklärtext der Kachel am Handy nicht größer');
+// Am Handy bricht die Fußzeile vor „Dauerhaft ausgeschlossen“ um, nicht zwischen Wort und Zahl.
+const rest = await fusszeile.evaluate((el) => {
+  const r = document.createRange();
+  const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = t.nextNode()) && !n.data.includes('Dauerhaft')) {}
+  r.setStart(n, n.data.indexOf('Dauerhaft'));
+  r.setEnd(el, el.childNodes.length);
+  return r.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight);
+});
+assert.ok(rest < 1.5, `„Dauerhaft ausgeschlossen: N“ ist umgebrochen (${rest} Zeilen)`);
+// Die leere Karte hat am Handy die feste Höhe des letzten Versands; der Inhalt steht darin mittig.
+const karte = p.getByText('Noch kein Newsletter verschickt.', { exact: true }).locator('xpath=../..');
+const [oben, unten] = await karte.evaluate((el) => {
+  const k = el.getBoundingClientRect();
+  return [el.firstElementChild.getBoundingClientRect().top - k.top, k.bottom - el.lastElementChild.getBoundingClientRect().bottom];
+});
+assert.ok(Math.abs(oben - unten) <= 2, `Inhalt der leeren Karte nicht mittig: ${oben} oben, ${unten} unten`);
 await p.setViewportSize(RECHNER);
 
 // Ein angemeldeter Empfänger, damit die Freigabe jemanden erreicht.

@@ -5799,8 +5799,8 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(app.mail_anzahl(&eben).await, 1, "keine zweite Mail");
 
-    // 10. Abgemeldet und bereinigt (noch nie angeschrieben): die Rückfrage nennt den wahren Status.
-    for (status, wort) in [("unsubscribed", "abgemeldet"), ("cleaned", "bereinigt")] {
+    // 10. Abgemeldet und dauerhaft ausgeschlossen (noch nie angeschrieben): die Rückfrage nennt den wahren Status.
+    for (status, wort) in [("unsubscribed", "abgemeldet"), ("cleaned", "dauerhaft ausgeschlossen")] {
         let adr = unique(status);
         sqlx::query(
             "INSERT INTO contacts (email, status, source, unsubscribe_token) VALUES (?, ?, 'test', ?)",
