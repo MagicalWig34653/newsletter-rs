@@ -7,6 +7,7 @@
 #
 # Aufruf: deploy/swarm/healthcheck.sh [Optionen]
 #   --preferred-url URL  Basisadresse des bevorzugten Dienstes (nur mit bevorzugtem Node; zusammen mit --url von einem anderen Rechner)
+#   --einrichtung    danach zeigen, was zur fertigen Einrichtung noch fehlt (öffentliche Adresse, Port, Sicherung)
 #   --url URL        nur diese Basisadresse prüfen (Standard: http://127.0.0.1:<Port aus .env>, Swarm NEWSLETTER_SWARM_PORT, Compose NEWSLETTER_PORT)
 #   --env-file DATEI .env (Standard: im Projektordner)
 #   --no-color       ohne Farben (auch NO_COLOR=1)
@@ -16,14 +17,15 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/lib.sh"
 MODE="${NEWSLETTER_MODE:-swarm}"
 ROOT="$(cd "$DIR/../.." && pwd)"
-ENV_FILE="$ROOT/.env" URL="" URL_GEGEBEN="" URL_BEV=""
+ENV_FILE="$ROOT/.env" URL="" URL_GEGEBEN="" URL_BEV="" EINRICHTUNG=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --url) URL="${2:?Wert fehlt für --url}"; URL_GEGEBEN=1; shift 2 ;;
     --preferred-url) URL_BEV="${2:?Wert fehlt für --preferred-url}"; shift 2 ;;
+    --einrichtung) EINRICHTUNG=1; shift ;;
     --env-file) ENV_FILE="${2:?Wert fehlt für --env-file}"; shift 2 ;;
     --no-color) NO_COLOR=1; lib_farben; shift ;;
-    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "unbekannte Option $1 (--help)" ;;
   esac
 done
@@ -85,5 +87,26 @@ else
 fi
 [ -z "$VERSION" ] || echo "    Version: $VERSION"
 [ -z "$TAG" ] || echo "    Abbild:  $TAG (laut .env)"
+# Checkliste nach der Einrichtung: offene Punkte ändern den Exit-Code nicht, der gilt nur der laufenden App.
+checkliste() {
+  local oeffentlich befehl
+  step "Noch offen"
+  oeffentlich="$(env_wert NEWSLETTER_PUBLIC_URL)"; oeffentlich="${oeffentlich%/}"
+  if curl -fsS --max-time 10 "$oeffentlich/ready" >/dev/null 2>&1; then ok "erreichbar unter $oeffentlich"
+  else echo "    offen: $oeffentlich antwortet nicht (DNS, Zertifikat, TLS-Proxy; Vorlage proxy-nginx.conf)"; fi
+  if [ "$MODE" = swarm ]; then
+    befehl="sudo deploy/swarm/firewall.sh sperren --port $PORT${NODE:+ --port $PORT_BEV}"
+    if "$BASH" "$DIR/firewall.sh" pruefen --port "$PORT" >/dev/null 2>&1; then ok "Port $PORT nach außen gesperrt"
+    else echo "    offen: Port $PORT ist nicht nachweislich gesperrt ($befehl; prüfen nur als root)"; fi
+    if [ -n "$(env_wert NEWSLETTER_BACKUP_COMMAND)" ] || [ -e /etc/cron.d/newsletter-sicherung ]; then ok "Sicherung eingerichtet"
+    else echo "    offen: Sicherung der Datenbank (täglich: scripts/backup-db.sh; vor Updates: NEWSLETTER_BACKUP_COMMAND)"; fi
+  elif [ ! -e /etc/cron.d/newsletter-sicherung ]; then
+    echo "    offen: tägliche Sicherung (deploy/compose/backup.sh)"
+  fi
+  [ ! -e "$(dirname "$ENV_FILE")/schluessel-sichern.txt" ] ||
+    echo "    offen: Schlüssel aus schluessel-sichern.txt wegsichern, dann die Datei löschen"
+  echo "    Mailserver, Test-Mail, Prüfadresse und zweiter Passkey: $oeffentlich/verwaltung (Übersicht)"
+}
+[ "$EINRICHTUNG" = 0 ] || checkliste
 [ "$rc" = 0 ] && step "gesund: $URL${NODE:+ und $URL_BEV (bevorzugt)}" || echo "Fehler: nicht bereit" >&2
 exit "$rc"

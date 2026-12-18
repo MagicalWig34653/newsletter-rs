@@ -1344,6 +1344,7 @@ ohne_env_wert() {
     --tag) ;;                        # update.sh --tag
     --admin-email|--admin-name) ;;   # admin.sh
     --website-key-file|--turnstile-secret-file) ;; # nach der Einrichtung in der Verwaltung (je Newsletter)
+    --db-admin-user|--db-admin-password-file|--firewall) ;; # einmalig beim Einrichten, nichts davon steht in .env
     *) return 1 ;;
   esac
 }
@@ -1789,6 +1790,96 @@ pruefe "zurück auf rolling: Branch deploy auf neuestem Stand" bash -c '[ "$1" =
 pruefe "image.yml: ein Release-Tag verschiebt latest nicht" grep -q 'latest=false' "$QUELLE/.github/workflows/image.yml"
 pruefe "deploy-branch.yml: Release bekommt seinen Skriptstand deploy-<Version>" \
   bash -c 'grep -q "tags: \[.v\*\.\*\.\*.\]" "$1" && grep -q "deploy-\${GITHUB_REF_NAME#v}" "$1"' _ "$QUELLE/.github/workflows/deploy-branch.yml"
+# ---------------------------------------------------------------- Einrichtung komplett (Karte 498B4CF0)
+BIN6="$WORK/bin-neu"; mkdir -p "$BIN6"
+cat > "$BIN6/docker" <<'EOF'
+#!/usr/bin/env bash
+case "$1 ${2:-}" in
+  "run --rm") printf 'docker %s\n' "$*" >> "$STUB_LOG"
+    case " $* " in *" -i "*) cat >> "$STUB_DIR/sql" ;; *) [ -z "${STUB_DB_FEHLT:-}" ] || [ -s "$STUB_DIR/sql" ] || { echo "ERROR 1045 (28000): Access denied" >&2; exit 1; } ;; esac ;;
+  "version --format") echo "${STUB_ARCH:-amd64}" ;;
+  *) exec "$STUB_DOCKER" "$@" ;;
+esac
+EOF
+chmod +x "$BIN6/docker"
+export STUB_DOCKER="$WORK/bin/docker"
+PATH_VORHER="$PATH"; export PATH="$BIN6:$PATH"
+echo "== setup.sh legt Datenbank und Benutzer an (M1)"
+M1="$WORK/m1"; projekt "$M1"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.* "$STUB_DIR/sql"
+printf 'verwalter-geheim-123\n' > "$WORK/db-admin-pw"
+STUB_DB_FEHLT=1 "$B" "$M1/deploy/swarm/setup.sh" --yes --domain newsletter.example.test --db-host db.example.test --no-deploy \
+  --db-admin-user root --db-admin-password-file "$WORK/db-admin-pw" > "$WORK/m1.out" 2>&1 </dev/null; rc=$?
+pruefe "mit Verwalter-Zugang ohne DB-Passwort: Exit 0" gleich "$rc" 0
+pruefe "  legt die Datenbank an" grep -qF 'CREATE DATABASE IF NOT EXISTS `newsletter`' "$STUB_DIR/sql"
+pruefe "  legt den Benutzer mit dem erzeugten Passwort an" grep -qF "CREATE USER IF NOT EXISTS 'newsletter'@'%' IDENTIFIED BY '$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)'" "$STUB_DIR/sql"
+pruefe "  erzeugtes Passwort mindestens 32 Zeichen" bash -c '[ "$(wc -c < "$1")" -ge 32 ]' _ "$STUB_DIR/secret.newsletter_db_password"
+pruefe "  Rechte nur auf diese Datenbank" grep -qF "GRANT ALL PRIVILEGES ON \`newsletter\`.* TO 'newsletter'@'%'" "$STUB_DIR/sql"
+pruefe "  Passwort zum Wegsichern abgelegt" grep -q '^DB_PASSWORD=' "$M1/schluessel-sichern.txt"
+pruefe "  Verwalter-Passwort nirgends gespeichert oder ausgegeben" bash -c '! grep -rqF verwalter-geheim-123 "$1" "$2" "$3" "$4"' _ "$M1" "$WORK/m1.out" "$STUB_LOG" "$STUB_DIR"
+M1B="$WORK/m1b"; projekt "$M1B"; rm -f "$STUB_DIR"/secret.* "$STUB_DIR/sql"
+printf 'x\n' > "$WORK/db-pw-x"
+STUB_DB_FEHLT=1 "$B" "$M1B/deploy/swarm/setup.sh" --yes --domain newsletter.example.test --db-host db.example.test --no-deploy \
+  --db-password-file "$WORK/db-pw-x" > "$WORK/m1b.out" 2>&1 </dev/null; rc=$?
+pruefe "ohne Verwalter-Zugang: bricht ab" nicht gleich "$rc" 0
+pruefe "  nennt das fertige SQL ohne Passwort" bash -c 'grep -q "CREATE DATABASE" "$1" && grep -q "<passwort>" "$1"' _ "$WORK/m1b.out"
+
+echo "== setup.sh schreibt die Proxy-Datei (M2)"
+P1="$M1/proxy-nginx.conf"
+pruefe "Proxy-Datei mit dem eigenen Namen" grep -q 'server_name newsletter.example.test;' "$P1"
+pruefe "  leitet auf den Port aus .env" grep -q 'server 127.0.0.1:38090;' "$P1"
+pruefe "  ohne bevorzugten Node kein zweiter Server" nicht grep -q '127.0.0.1:38091' "$P1"
+pruefe "  Importgröße passt (S4)" grep -q 'client_max_body_size 21m;' "$P1"
+pruefe "  Zoraxy-Felder genannt" grep -q 'Zoraxy' "$WORK/m1.out"
+M2="$WORK/m2"; projekt "$M2"; rm -f "$STUB_DIR"/secret.*
+STUB_NODES="knoten-1 knoten-2" "$B" "$M2/deploy/swarm/setup.sh" --yes --domain post.example.test --db-host db.example.test --db-password-file "$WORK/db-pw-x" \
+  --skip-checks --no-deploy --preferred-node knoten-2 --port 39000 --preferred-port 39001 > "$WORK/m2.out" 2>&1 </dev/null
+pruefe "bevorzugter Node: erst dessen Port, allgemeiner als Ersatz" bash -c 'grep -q "server 127.0.0.1:39001 " "$1" && grep -q "server 127.0.0.1:39000 backup;" "$1" && grep -q "server_name post.example.test;" "$1"' _ "$M2/proxy-nginx.conf"
+
+echo "== Port nach außen sperren (M3)"
+BIN4="$WORK/bin-fw"; mkdir -p "$BIN4"
+for c in iptables ip6tables systemctl; do
+  printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >> "$STUB_LOG"\na="$*"; case "$a" in "-C "*) [ -e "$STUB_DIR/fw-offen" ] && exit 1; grep -qF -- "%s -I ${a#-C }" "$STUB_LOG" ;; esac\n' "$c" "$c" > "$BIN4/$c"
+done
+printf '#!/usr/bin/env bash\necho "default via 192.0.2.1 dev eth9 proto static"\n' > "$BIN4/ip"; chmod +x "$BIN4"/*
+M3="$WORK/m3"; projekt "$M3"; : > "$STUB_LOG"; rm -f "$STUB_DIR/fw-offen"; mkdir -p "$WORK/systemd"
+fw() { PATH="$BIN4:$PATH" NEWSLETTER_FIREWALL_ROOT=1 NEWSLETTER_SYSTEMD_DIR="$WORK/systemd" "$B" "$M3/deploy/swarm/firewall.sh" "$@"; }
+fw sperren --port 38090 > "$WORK/fw.out" 2>&1; rc=$?
+pruefe "firewall.sh sperren: Exit 0, Schnittstelle selbst erkannt" bash -c '[ "$1" = 0 ] && grep -q "iptables -I DOCKER-USER -i eth9 -p tcp --dport 38090 -j DROP" "$2"' _ "$rc" "$STUB_LOG"
+pruefe "  auch IPv6 gesperrt" grep -q 'ip6tables -I INPUT -i eth9 -p tcp --dport 38090 -j DROP' "$STUB_LOG"
+pruefe "  dauerhaft: Dienst legt die Regel nach Neustart wieder an" grep -q 'ExecStart=.*firewall.sh anwenden --port 38090 --interface eth9' "$WORK/systemd/newsletter-firewall.service"
+pruefe "  Dienst eingeschaltet" grep -q 'systemctl enable newsletter-firewall.service' "$STUB_LOG"
+: > "$STUB_LOG.alt"; cp "$STUB_LOG" "$STUB_LOG.alt"; fw anwenden --port 38090 --interface eth9 >/dev/null 2>&1
+pruefe "  zweimal anwenden legt die Regel nicht doppelt an" gleich "$(grep -c 'iptables -I DOCKER-USER' "$STUB_LOG")" "$(grep -c 'iptables -I DOCKER-USER' "$STUB_LOG.alt")"
+pruefe "  prüfen: Exit 0, wenn die Regel da ist" fw pruefen --port 38090
+touch "$STUB_DIR/fw-offen"
+pruefe "  prüfen: Fehler, wenn sie fehlt" nicht fw pruefen --port 38090
+rm -f "$STUB_DIR/fw-offen"
+pruefe "  ohne root: Abbruch mit sudo-Befehl" bash -c '! out=$(PATH="$1:$PATH" NEWSLETTER_FIREWALL_ROOT=0 "$2" "$3" sperren --port 38090 2>&1) && grep -q sudo <<<"$out"' _ "$BIN4" "$B" "$M3/deploy/swarm/firewall.sh"
+M3S="$WORK/m3s"; projekt "$M3S"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
+PATH="$BIN4:$PATH" NEWSLETTER_FIREWALL_ROOT=1 NEWSLETTER_SYSTEMD_DIR="$WORK/systemd" "$B" "$M3S/deploy/swarm/setup.sh" --yes --domain newsletter.example.test \
+  --db-host db.example.test --db-password-file "$WORK/db-pw-x" --skip-checks --no-deploy --firewall > "$WORK/m3s.out" 2>&1 </dev/null
+pruefe "setup.sh --firewall sperrt den Port" grep -q 'iptables -I DOCKER-USER -i eth9 -p tcp --dport 38090 -j DROP' "$STUB_LOG"
+pruefe "setup.sh ohne --firewall nennt den Befehl" grep -q 'sudo deploy/swarm/firewall.sh sperren --port 38090' "$WORK/m1.out"
+
+echo "== Checkliste: was noch fehlt (M6)"
+BIN5="$WORK/bin-hc"; mkdir -p "$BIN5"
+printf '#!/usr/bin/env bash\ncase "${*: -1}" in https://*) [ -z "${STUB_OEFFENTLICH_TOT:-}" ] || exit 22 ;; esac\necho "{\\"status\\":\\"ok\\"}"\n' > "$BIN5/curl"; chmod +x "$BIN5/curl"
+touch "$STUB_DIR/fw-offen"
+STUB_OEFFENTLICH_TOT=1 PATH="$BIN5:$BIN4:$PATH" NEWSLETTER_FIREWALL_ROOT=1 "$B" "$M1/deploy/swarm/healthcheck.sh" --einrichtung > "$WORK/m6.out" 2>&1; rc=$?
+rm -f "$STUB_DIR/fw-offen"
+pruefe "healthcheck.sh --einrichtung: intern bereit, Exit 0" bash -c '[ "$1" = 0 ] && grep -q "Noch offen" "$2"' _ "$rc" "$WORK/m6.out"
+pruefe "  öffentliche Adresse antwortet nicht" grep -q 'offen: .*https://newsletter.example.test' "$WORK/m6.out"
+pruefe "  Port noch nicht gesperrt" grep -q 'offen: .*38090' "$WORK/m6.out"
+pruefe "  Schlüsseldatei noch nicht weggesichert" grep -q 'offen: .*schluessel-sichern.txt' "$WORK/m6.out"
+pruefe "  keine tägliche Sicherung" grep -q 'offen: .*Sicherung' "$WORK/m6.out"
+pruefe "  verweist auf die Liste in der Verwaltung" grep -q '/verwaltung' "$WORK/m6.out"
+
+echo "== Compose auf ARM (S3)"
+S3="$WORK/s3"; projekt "$S3"
+STUB_ARCH=arm64 "$B" "$S3/deploy/compose/setup.sh" --yes --domain newsletter.example.test --no-deploy > "$WORK/s3.out" 2>&1 </dev/null
+pruefe "Server mit arm64: Plattform in .env angepasst" gleich "$(env_von NEWSLETTER_PLATFORM "$S3/.env")" linux/arm64
+export PATH="$PATH_VORHER"
+
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"
 [ "$fehler" = 0 ]

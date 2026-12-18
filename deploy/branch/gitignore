@@ -4,3 +4,4 @@
 *.bak
 backups/
 schluessel-sichern.txt
+proxy-nginx.conf

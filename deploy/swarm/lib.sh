@@ -582,3 +582,21 @@ einmal_dienst() { # NAME Argumente für „docker service create“ samt Abbild 
 
 # shellcheck source=deploy/swarm/changes.sh
 source "$(dirname "${BASH_SOURCE[0]}")/changes.sh"
+
+# Fertige nginx-Datei aus der Vorlage deploy/proxy/nginx.conf.example: Name und Port(s) eingesetzt.
+proxy_datei() { # ZIEL HOST PORT [PORT_BEVORZUGT]
+  local vorlage server
+  vorlage="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/proxy/nginx.conf.example"
+  [ -r "$vorlage" ] || return 1
+  if [ -n "${4:-}" ]; then server="    server 127.0.0.1:$4 max_fails=1 fail_timeout=10s;\n    server 127.0.0.1:$3 backup;"
+  else server="    server 127.0.0.1:$3;"; fi
+  awk -v host="$2" -v server="$server" '
+    /^upstream newsletter \{/ { print; print server; in_up=1; next }
+    in_up { if (/^\}/) { in_up=0; print }; next }
+    /^# Swarm ohne bevorzugten Node|^# Dazu im upstream/ { next }
+    { gsub(/newsletter\.example\.test/, host); print }' "$vorlage" > "$1"
+}
+zoraxy_felder() { # HOST PORT
+  echo "    Zoraxy (statt nginx): HTTP Proxy → neue Regel; Matching Keyword / Domain: $1; Target: 127.0.0.1:$2;"
+  echo "    Proxy Target require TLS Connection: aus; unter TLS/SSL: Zertifikat per ACME für $1, HTTP nach HTTPS umleiten."
+}

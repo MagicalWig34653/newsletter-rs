@@ -16,3 +16,4 @@ cleaned_*.csv
 *.bak
 backups/
 schluessel-sichern.txt
+proxy-nginx.conf
