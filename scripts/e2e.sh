@@ -45,6 +45,12 @@ fi
 echo "Browser-E2E-Tests …"
 playwright_bereit
 if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}" ]]; then
+echo "Browser-E2E: erste Einrichtung ohne Mailserver …"
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETUP:-browser_setup}"
+APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/setup.log"
+SETUP_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email einrichtung@example.test --name Einrichtung)
+VERWALTER_LINK=$SETUP_LINK node "$ROOT/e2e/setup.mjs" || { cat "$TMP/setup.log"; exit 1; }
+app_stopp
 # Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was konfiguriert ist. Eigene Datenbank, denn die
 # Werte der Umgebung gehen beim ersten Start einmal in die Datenbank (danach gilt die Verwaltung).
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXTE:-browser_texte}"

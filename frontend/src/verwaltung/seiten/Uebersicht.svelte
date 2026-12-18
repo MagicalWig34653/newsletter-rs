@@ -20,7 +20,7 @@
   };
   const setupTasks = {
     mail_server: { text: 'Richten Sie den Postausgang ein, damit der Newsletter Mails senden kann.', path: '/mailserver', label: 'Mailserver einrichten' },
-    test_email: { text: 'Schicken Sie sich eine Test-Mail über den Standard-Mailserver und prüfen Sie Ihr Postfach.', path: '/mailserver', label: 'Test-Mail schicken' },
+    test_email: { text: 'Schicken Sie sich eine Test-Mail über den Standard-Mailserver und prüfen Sie Ihr Postfach.', path: '/mailserver', label: 'Mailserver für Test-Mail öffnen' },
     assistant_test_address: { text: 'Hinterlegen Sie, an wen der Assistent Test-Mails schicken darf.', path: '/einstellungen', label: 'Adresse für Test-Mails eintragen' },
     report_address: { text: 'Legen Sie fest, wer den Bericht nach dem Versand per E-Mail erhält.', path: '/einstellungen', label: 'Adresse für Versandberichte eintragen' },
     backup_passkey: { text: 'Legen Sie einen Passkey auf einem zweiten Gerät an, damit Sie sich auch bei einem Geräteverlust anmelden können.', path: '/konto', label: 'Zweiten Passkey hinzufügen' },
@@ -79,7 +79,7 @@
 
 <Kopf titel="Übersicht" text="Wie es um den Newsletter steht." />
 
-{#snippet inhalt(d: Daten)}
+{#snippet inhalt(d: Daten, mailServerMissing = false)}
   <!-- Noch gar keine Empfänger: die Nullen treten zurück, der nächste Schritt steht darunter. -->
   {@const zahlfarbe = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0 ? 'text-muted-foreground' : ''}
   <h2 class="text-base font-semibold">Auf einen Blick</h2>
@@ -127,9 +127,11 @@
     <div class="{kachel} {versandHoehe} flex flex-col items-start justify-center gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <p class="m-0 font-medium">Noch kein Newsletter verschickt.</p>
-        <p class="m-0 text-sm text-muted-foreground">Vor dem Versand kommt eine Test-Mail an Sie.</p>
+        {#if !mailServerMissing}
+          <p class="m-0 text-sm text-muted-foreground">Vor dem Versand kommt eine Test-Mail an Sie.</p>
+        {/if}
       </div>
-      {#if app.darf('versand.bearbeiten')}
+      {#if !mailServerMissing && app.darf('versand.bearbeiten')}
         <Button href={href('/drafts/neu')}>Ersten Entwurf schreiben</Button>
       {/if}
     </div>
@@ -139,6 +141,25 @@
   <p class="mt-4 text-sm text-muted-foreground">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · <span class="whitespace-nowrap">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
 {/snippet}
 
+{#snippet setupChecklist(pendingTasks: SetupTask[], first: boolean)}
+  <section class={first ? 'mb-8' : 'mt-6'} aria-labelledby="setup-heading">
+    <h2 id="setup-heading" class="text-base font-semibold">Noch offen</h2>
+    <ul class="m-0 list-none divide-y rounded-xl border bg-card px-4 sm:px-5">
+      {#each pendingTasks as task (task)}
+        {@const details = setupTasks[task]}
+        <li class="py-3 text-sm">
+          <p class="m-0 text-muted-foreground">{details.text}</p>
+          {#if task === 'mail_server'}
+            <Button class="mt-2" href={href(details.path)}>{details.label}</Button>
+          {:else}
+            <a class="mt-1 inline-flex min-h-8 items-center font-medium text-brand underline underline-offset-4" href={href(details.path)}>{details.label}</a>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/snippet}
+
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
 {:else if !d}
@@ -146,24 +167,12 @@
 {:else}
   {@const pendingTasks = d.setup_tasks?.filter((task) => Object.hasOwn(setupTasks, task)) ?? []}
   {@const needsMailServer = pendingTasks.includes('mail_server')}
+  {@const mailServerMissing = needsMailServer || d.warnungen.some((warning) => warning.art === 'mailserver')}
   {@const warnings = d.warnungen.filter((warning) => warning.art !== 'mailserver' || !needsMailServer)}
   <div class="inhalt-ein">
-  {@render inhalt(d)}
-
-  {#if pendingTasks.length}
-    <section class="mt-6" aria-labelledby="setup-heading">
-      <h2 id="setup-heading" class="text-base font-semibold">Noch offen</h2>
-      <ul class="m-0 list-none divide-y rounded-xl border bg-card px-4 sm:px-5">
-        {#each pendingTasks as task (task)}
-          {@const details = setupTasks[task]}
-          <li class="py-3 text-sm">
-            <p class="m-0 text-muted-foreground">{details.text}</p>
-            <a class="mt-1 inline-flex min-h-8 items-center font-medium text-brand underline underline-offset-4" href={href(details.path)}>{details.label}</a>
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
+  {#if needsMailServer}{@render setupChecklist(pendingTasks, true)}{/if}
+  {@render inhalt(d, mailServerMissing)}
+  {#if !needsMailServer && pendingTasks.length}{@render setupChecklist(pendingTasks, false)}{/if}
 
   {#if warnings.length}
     <section class="mt-6 flex flex-col gap-2" aria-label="Warnungen">

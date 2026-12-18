@@ -232,10 +232,13 @@ assert.equal(await setup.count(), 0);
 await p.unroute(overviewApi);
 await p.reload();
 await setup.getByRole('heading', { name: 'Noch offen' }).waitFor({ timeout: 5000 });
-await setup.getByRole('link', { name: 'Test-Mail schicken' }).click();
+await setup.getByRole('link', { name: 'Mailserver für Test-Mail öffnen' }).click();
 await h1(p, 'Mailserver');
 const senderDomain = p.getByRole('complementary', { name: 'Absender-Domain vorbereiten' });
-await senderDomain.getByText('SPF, DKIM und DMARC', { exact: false }).waitFor({ timeout: 5000 });
+for (const result of ['spf=pass', 'dkim=pass', 'dmarc=pass']) {
+  await senderDomain.getByText(result, { exact: true }).waitFor({ timeout: 5000 });
+}
+await senderDomain.getByText(/Original anzeigen.*Nachrichtenquelle/).waitFor({ timeout: 5000 });
 // Der Link gilt nur einmal.
 await p.goto(VERWALTER_LINK);
 await p.getByText('Der Link wurde schon verwendet oder ist ungültig.').waitFor();
@@ -1410,7 +1413,7 @@ if (ZIELE_GESPERRT) {
 } else {
   await msDlg.waitFor({ state: 'hidden' });
 }
-await p.getByRole('button', { name: 'Test-Mail über Verein an mich schicken' }).click();
+await p.getByRole('button', { name: 'Test-Mail an mich (Verein)' }).click();
 if (ZIELE_GESPERRT) {
   // Auch ein schon gespeichertes internes Ziel bekommt keine Test-Mail.
   await p.getByText('liegt im eigenen oder in einem privaten Netz').first().waitFor();
@@ -1430,7 +1433,7 @@ if (ZIELE_GESPERRT) {
   await msDlg.getByLabel('Verschlüsselung').selectOption('none');
   await msDlg.getByRole('button', { name: 'Anlegen' }).click();
   await msDlg.waitFor({ state: 'hidden' });
-  await p.getByRole('button', { name: 'Test-Mail über Freigabe an mich schicken' }).click();
+  await p.getByRole('button', { name: 'Test-Mail an mich (Freigabe)' }).click();
   await p.getByText('Die Test-Mail über „Freigabe“ ist an').waitFor();
   const frei = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"freigabe@example.test"`)}`)).json();
   assert.ok(frei.messages?.length >= 1, 'Test-Mail nach der Freigabe nicht in Mailpit');
@@ -1445,7 +1448,7 @@ if (ZIELE_GESPERRT) {
 
 // Bei 1280 px stehen alle Knöpfe einer Karte in einer Zeile (kein einzelner Knopf in einer zweiten Zeile).
 {
-  const karten = p.locator('li').filter({ has: p.getByRole('button', { name: /Test-Mail über/ }) });
+  const karten = p.locator('li').filter({ has: p.getByRole('button', { name: /^Test-Mail an mich/ }) });
   const n = await karten.count();
   assert.ok(n >= 2, `Karten: ${n}`);
   for (let i = 0; i < n; i++) {
@@ -1482,7 +1485,7 @@ await msDlg.getByLabel('Port').fill('1');
 await msDlg.getByLabel('Verschlüsselung').selectOption('none');
 await msDlg.getByRole('button', { name: 'Anlegen' }).click();
 await msDlg.waitFor({ state: 'hidden' });
-await p.getByRole('button', { name: 'Test-Mail über Kaputt an mich schicken' }).click();
+await p.getByRole('button', { name: 'Test-Mail an mich (Kaputt)' }).click();
 await p.getByRole('alert').filter({ hasText: 'Test-Mail über „Kaputt“ hat nicht geklappt: Der Mailserver ist nicht erreichbar' }).waitFor();
 // Die erwartete 502 dieses Falls meldet der Browser in der Konsole; genau diese eine aus der Fehlerliste nehmen.
 const erwartet502 = fehler.findIndex((t) => /status of 502/.test(t));
