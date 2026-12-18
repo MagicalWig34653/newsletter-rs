@@ -5846,3 +5846,183 @@ async fn zweite_replik_liefert_die_vorschau_der_ersten() {
     assert_eq!(r.status(), 200);
     assert!(r.text().await.unwrap().contains("Aus Replik eins"));
 }
+
+/// Karte 07198739: Bestätigungs-Mail je Formular abschaltbar. Website über die PHP-Bibliothek, Schalter über den
+/// Assistenten: Aus heißt sofort angemeldet bzw. vorgemerkt, ohne eine einzige Mail.
+#[tokio::test]
+async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
+    let (turnstile, _) = turnstile_attrappe().await;
+    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = "e2e-website-schluessel-0123456789abcdef";
+    let datei = dir.join("website-key");
+    std::fs::write(&datei, format!("{key}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&datei, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let datei = datei.to_str().unwrap();
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", key),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+        ],
+    )
+    .await;
+    let mut mcp = app.mcp(&[]);
+    let (err, text, d) = mcp.werkzeug("tag_speichern", json!({"name": "Kurs"}));
+    assert!(!err, "{text}");
+    let kennung = d["kennung"].as_str().unwrap().to_string();
+
+    // Vorgabe: Mail unterwegs.
+    let vorher = unique("mit-mail");
+    let r = php_anmelden(&app.base, datei, &vorher, "198.51.100.90", "gut").await;
+    assert_eq!(
+        (&r["ok"], &r["sofort"]),
+        (&json!(true), &json!(false)),
+        "{r}"
+    );
+    app.mail_id(&vorher, "Bitte bestätigen Sie").await;
+
+    let (err, text, _) = mcp.werkzeug("newsletter_aendern", json!({"bestaetigungsmail": false}));
+    assert!(!err, "{text}");
+    let (err, text, _) = mcp.werkzeug(
+        "tag_speichern",
+        json!({"tag": kennung, "name": "Kurs", "bestaetigungsmail": false}),
+    );
+    assert!(!err, "{text}");
+
+    let neu = unique("sofort");
+    let r = php_anmelden(&app.base, datei, &neu, "198.51.100.91", "gut").await;
+    assert_eq!(
+        (&r["ok"], &r["sofort"]),
+        (&json!(true), &json!(true)),
+        "{r}"
+    );
+    let c = app.contact(&neu).await;
+    assert_eq!(c.status, "subscribed");
+    assert_eq!(c.signup_ip.as_deref(), Some("198.51.100.91"));
+
+    let vorgemerkt = unique("sofort-vormerkung");
+    let r = php_treiber(
+        "e2e_vormerken.php",
+        &[
+            &app.base,
+            datei,
+            &kennung,
+            &vorgemerkt,
+            "198.51.100.92",
+            "gut",
+        ],
+    )
+    .await;
+    assert_eq!(
+        (&r["ok"], &r["sofort"]),
+        (&json!(true), &json!(true)),
+        "{r}"
+    );
+    let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Kurs"}));
+    assert!(!err, "{text}");
+    assert_eq!(d["anzahl"], 1);
+
+    // Keine Mail an die beiden, auch nach einer Weile.
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert_eq!(app.mails_an(&neu).await.len(), 0);
+    assert_eq!(app.mails_an(&vorgemerkt).await.len(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Card B21060E7: second opt-in way per customer. Create the way (MCP), take the embed code, sign up from a foreign
+/// origin like the browser does (`text/plain`, no preflight), confirm from the Mailpit mail, tag is set. Turnstile
+/// per way is optional.
+#[tokio::test]
+async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
+    let (turnstile, _) = turnstile_attrappe().await;
+    let app = start_with(
+        None,
+        None,
+        &[
+            (
+                "NEWSLETTER_WEBSITE_KEY",
+                "e2e-website-schluessel-0123456789abcdef",
+            ),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+        ],
+    )
+    .await;
+    let mut mcp = app.mcp(&[]);
+    let (err, text, _) = mcp.werkzeug("tag_speichern", json!({"name": "Shop-Eröffnung"}));
+    assert!(!err, "{text}");
+    let (err, text, d) = mcp.werkzeug(
+        "optin_way_save",
+        json!({"name": "Shop", "tag": "Shop-Eröffnung"}),
+    );
+    assert!(!err, "{text}");
+    let snippet = d["snippet"].as_str().unwrap();
+    let action = snippet
+        .split("action=\"")
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .unwrap()
+        .to_string();
+    assert!(
+        action.starts_with(&format!("{}/api/ways/", app.base)),
+        "{action}"
+    );
+
+    let send = |body: Value| {
+        let http = app.http.clone();
+        let action = action.clone();
+        async move {
+            http.post(&action)
+                .header("content-type", "text/plain")
+                .header("origin", "https://shop.example.test")
+                .body(body.to_string())
+                .send()
+                .await
+                .unwrap()
+        }
+    };
+    let email = unique("weg");
+    let r = send(json!({"email": email, "consent": true, "consent_text": "Ja, informiert mich.", "website": "", "turnstile": ""})).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(
+        r.headers()["access-control-allow-origin"].to_str().unwrap(),
+        "*"
+    );
+    assert_eq!(
+        r.json::<Value>().await.unwrap(),
+        json!({"ergebnis": "danke"})
+    );
+    let id = app
+        .mail_id(&email, "Bitte bestätigen: Shop-Eröffnung")
+        .await;
+    let text = app.mail_text(&id).await;
+    let l = link(&text, "/vormerkung/bestaetigen");
+    let r = app
+        .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Shop-Eröffnung"}));
+    assert!(!err, "{text}");
+    assert_eq!(d["anzahl"], 1, "{text}");
+    assert_eq!(app.contact(&email).await.status, "ohne");
+
+    // Turnstile on: without an answer refused, with a valid answer accepted.
+    let (err, text, _) = mcp.werkzeug(
+        "optin_way_save",
+        json!({"way": "Shop", "name": "Shop", "tag": "Shop-Eröffnung", "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel"}),
+    );
+    assert!(!err, "{text}");
+    let zweite = unique("weg-ts");
+    let r = send(json!({"email": zweite, "consent": true})).await;
+    assert_eq!(r.status(), 422);
+    let r = send(json!({"email": zweite, "consent": true, "turnstile": "gut"})).await;
+    assert_eq!(r.status(), 200);
+    app.mail_id(&zweite, "Bitte bestätigen: Shop-Eröffnung")
+        .await;
+}

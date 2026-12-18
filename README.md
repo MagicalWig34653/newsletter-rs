@@ -6,6 +6,12 @@ direkt im Mail-Programm.
 
 ## Funktionsumfang (Stufe 1)
 
+- **Formulare (Opt-in-Wege)** je Kunde unter „Formulare“: Name, Tag und optional die Sicherheitsprüfung Cloudflare
+  Turnstile. Die Verwaltung liefert einen Codeausschnitt für jede Website (ohne PHP); er schickt an
+  `POST /api/ways/<kennung>` und zeigt die Antwort direkt auf der Seite. Der Eintrag läuft über dieselbe Vormerkung wie
+  die Interessentenliste: Bestätigungs-Mail nach dem Schalter des Tags, nach dem Klick ist der Tag gesetzt.
+- **Bestätigungs-Mail** je Anmeldeformular abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“,
+  Vormerken je Tag unter „Tags“. Aus: Der Eintrag gilt sofort und ohne Mail; der Einwilligungsnachweis wird gespeichert.
 - **Anmeldung** unter `/anmelden`: E-Mail-Adresse, Pflicht-Häkchen zur Einwilligung, verstecktes Feld gegen
   Spam-Programme, optionale Herkunft über `?quelle=…`. Gespeichert werden Status `pending`, Zeitpunkt der
   Anmeldung, IP-Adresse, Herkunft und Version des Einwilligungstexts (siehe [Einwilligungsnachweis](#einwilligungsnachweis)). Neue, wartende und bereits angemeldete Adressen
@@ -183,7 +189,7 @@ und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /ap
 - **Turnstile:** Das Formular der Website zeigt das Turnstile-Widget; dessen Antwort geht als `turnstile` mit.
   Das Programm prüft sie mit `NEWSLETTER_TURNSTILE_SECRET` und der Leser-IP bei Cloudflare. Nicht bestanden:
   `422` mit `feld: "turnstile"`; Turnstile nicht erreichbar: `503`, nichts gespeichert.
-- Danach wie `/api/anmelden`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail.
+- Danach wie `/api/anmelden`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail (abschaltbar, dann `"sofort": true` in der Antwort).
 
 Beleg: Rust-Tests `website_anmeldung_*` (`tests/api.rs`), PHP-Tests `sdk/php/tests/client_test.php` und E2E-Test
 `p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an` (PHP-Bibliothek als Prozess gegen das
@@ -338,6 +344,7 @@ Werkzeuge:
 | `newsletter_liste` | die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
 | `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
 | `foto_uebernehmen` | Foto aus dem Chat über den Download-Link des Anhangs übernehmen; liefert ein fertiges `<img>` für `entwurf_speichern` |
+| `optin_ways` / `optin_way_save` / `optin_way_delete` | Formulare für Websites auflisten, anlegen oder ändern (Antwort mit Codeausschnitt) und löschen |
 | `newsletter_aendern` | Name (Recht „Name eines Newsletters ändern“) oder Kennung (Recht „Kennung eines Newsletters ändern“) eines Newsletters ändern |
 
 Jede Antwort kommt als Text und strukturiert; die strukturierte Fassung enthält den Text zusätzlich im Feld

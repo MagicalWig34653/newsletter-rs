@@ -26,5 +26,6 @@ pub mod tags;
 pub mod theme;
 pub mod versand;
 pub mod verwaltung;
+pub mod ways;
 pub mod web;
 pub mod website;

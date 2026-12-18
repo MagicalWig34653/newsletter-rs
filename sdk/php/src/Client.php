@@ -56,7 +56,8 @@ final class Client
     }
 
     /**
-     * Meldet einen Leser an. Bei `ok` ist die Bestätigungs-Mail unterwegs (Double-Opt-in).
+     * Meldet einen Leser an. Bei `ok` ist die Bestätigungs-Mail unterwegs (Double-Opt-in), oder mit `sofort` gilt die
+     * Anmeldung schon (Formular ohne Bestätigungs-Mail).
      *
      * @param string $turnstile Antwort des Turnstile-Widgets (`cf-turnstile-response`)
      * @param string $quelle Herkunft, z. B. `website-fusszeile` (Standard `website`)
@@ -82,7 +83,8 @@ final class Client
 
     /**
      * Merkt einen Leser für ein Angebot vor (Interessentenliste), ohne ihn zum Newsletter anzumelden. Erst der Klick in
-     * der Bestätigungs-Mail setzt den Tag. `ok` heißt angenommen, nicht in jedem Fall verschickt (siehe README).
+     * der Bestätigungs-Mail setzt den Tag, außer der Tag verlangt keine (`sofort`). `ok` heißt angenommen, nicht in
+     * jedem Fall verschickt (siehe README).
      *
      * Die Texte des Formulars stellt die Website: Sie übergibt, welcher Version der Leser zugestimmt hat; das
      * Newsletter-System protokolliert sie als Nachweis.
@@ -148,7 +150,7 @@ final class Client
         $fehler = is_string($daten['fehler'] ?? null) ? $daten['fehler'] : '';
         $feld = is_string($daten['feld'] ?? null) ? $daten['feld'] : null;
         return match (true) {
-            $status === 200 => new Ergebnis(true, 200),
+            $status === 200 => new Ergebnis(true, 200, sofort: ($daten['sofort'] ?? null) === true),
             $status === 422 => new Ergebnis(false, 422, $feld, $fehler !== '' ? $fehler : 'Bitte prüfen Sie Ihre Eingaben.'),
             $status === 429 => new Ergebnis(false, 429, null, 'Zu viele Versuche. Bitte warten Sie einen Moment und versuchen Sie es dann noch einmal.'),
             $status === 503 => new Ergebnis(false, 503, null, $fehler !== '' ? $fehler : 'Die Anmeldung ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.'),
