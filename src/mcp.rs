@@ -96,12 +96,14 @@ impl Server {
 /// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
 pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match werkzeug {
-        "bericht" | "newsletter_liste" | "kunden" | "tags" | "interessenten" => {
+        "bericht" | "newsletter_liste" | "kunden" | "tags" | "interessenten" | "optin_ways" => {
             Some("assistent.lesen")
         }
         "entwurf_speichern" | "test_mail_senden" | "freigeben" | "anhalten" | "fortsetzen"
         | "import_mailchimp" | "foto_uebernehmen" | "newsletter_aendern" | "tag_setzen"
-        | "tag_speichern" | "tag_loeschen" => Some("assistent.versenden"),
+        | "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete" => {
+            Some("assistent.versenden")
+        }
         _ => None,
     }
 }
@@ -380,6 +382,9 @@ impl Server {
             "tag_speichern" => s.tag_speichern(args, &z, user).await,
             "tag_loeschen" => s.tag_loeschen(args, &z, user).await,
             "interessenten" => s.interessenten(args, &z, user).await,
+            "optin_ways" => s.optin_ways(&z).await,
+            "optin_way_save" => s.optin_way_save(args, &z, user).await,
+            "optin_way_delete" => s.optin_way_delete(args, &z, user).await,
             _ => Err(format!("unbekanntes Werkzeug {name:?}")),
         }
     }
@@ -1020,7 +1025,11 @@ fn werkzeuge() -> Value {
     for w in liste.as_array_mut().into_iter().flatten() {
         w["inputSchema"]["properties"]["kunde"] = kunde.clone();
         let name = w["name"].as_str().unwrap_or_default();
-        if name != "foto_uebernehmen" && !name.starts_with("tag") && name != "interessenten" {
+        if name != "foto_uebernehmen"
+            && !name.starts_with("tag")
+            && name != "interessenten"
+            && !name.starts_with("optin")
+        {
             w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
         }
     }

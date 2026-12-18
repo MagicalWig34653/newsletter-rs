@@ -141,6 +141,9 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/tags/{id}", post(tags::aendern))
         .route("/verwaltung/api/tags/{id}/loeschen", post(tags::loeschen))
         .route("/verwaltung/api/empfaenger/{id}/tags", post(tags::setzen))
+        .route("/verwaltung/api/ways", get(ways::list).post(ways::create))
+        .route("/verwaltung/api/ways/{id}", post(ways::update))
+        .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
         .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
         .route(
             "/verwaltung/api/empfaenger/{id}/abmelden",
@@ -503,6 +506,8 @@ macro_rules! koerper {
 }
 
 mod tags;
+mod ways;
+pub(crate) use ways::way_with_snippet;
 
 /// Fehler der Datenbankschicht als Antwort.
 fn store_fehler(was: &str, e: StoreError) -> Response {

@@ -1372,3 +1372,19 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
 - **Ausnahme:** Wer sich früher abgemeldet (Newsletter) oder ausgetragen (Tag) hat, bekommt weiterhin die
   Bestätigungs-Mail; Grund: Sonst könnte jeder mit einer fremden Adresse deren Abmeldung aufheben. `sofort` in der
   Antwort hängt nur vom Formular ab, nie von der Adresse.
+
+## 2026-12-18 – Zweiter Opt-in-Weg je Kunde: „Formulare“ auf der Interessentenliste (Karte B21060E7)
+
+- **Entscheidung:** Ein Opt-in-Weg (Oberfläche: „Formular“) gehört zu einem Kunden und hat Name, Tag und optional
+  Turnstile (mit Websiteschlüssel; das Geheimnis bleibt das des Kunden). Der Eintrag läuft durch dieselbe Vormerkung
+  wie die PHP-Bibliothek (`store_interest`, `tag_anmeldungen`, Double-Opt-in, Mail-Links): kein zweiter Weg zum Tag.
+  Quelle ist der Name des Formulars, Fassung `weg-<kennung>`, Wortlaut der Text neben dem Häkchen.
+- **Entscheidung:** Die Bestätigungs-Mail (Karte 07198739) bleibt ein Schalter am Tag; das Formular zeigt ihn nur an
+  und verweist auf „Tags“. **Grund:** Ein zweiter Schalter am Formular für dieselbe Einwilligung wäre doppelt; wer je
+  Formular verschieden will, nimmt je Formular einen eigenen Tag.
+- **Entscheidung:** Der Codeausschnitt schickt direkt aus dem Browser (`text/plain`, keine CORS-Vorabfrage,
+  `Access-Control-Allow-Origin: *`, keine Cookies) an `POST /api/ways/<kennung>`. Leser-IP aus der Verbindung,
+  Drossel und verstecktes Feld wie bei der Anmeldeseite. Ergänzt den Eintrag vom 17.12. „Vormerken nur über das
+  PHP-SDK“: Websites ohne PHP brauchen den Code (Lino, Karte B21060E7); das SDK bleibt für Server-Anbindungen.
+- **Entscheidung:** Rechte wie bei Tags (`kontakte.lesen` ansehen, `newsletter.verwalten` ändern); MCP-Namen englisch
+  (`optin_ways`, `optin_way_save`, `optin_way_delete`), Tabelle `optin_ways` (Migration 0030, nur Hinzufügen).

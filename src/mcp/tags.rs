@@ -276,11 +276,142 @@ impl Server {
     }
 }
 
+/// Opt-in ways (card B21060E7): same rights as tags.
+impl Server {
+    pub(super) async fn optin_ways(&self, z: &Zugriff) -> Ergebnis {
+        umfang(z, "assistent.lesen", "kontakte.lesen")?;
+        let l = self.store.ways().await.map_err(|e| e.to_string())?;
+        let url = &self.settings.public_url;
+        let lines: Vec<String> = l
+            .iter()
+            .map(|w| {
+                let ts = if w.turnstile { ", mit Turnstile" } else { "" };
+                format!("{}: setzt Tag „{}“{ts}", w.name, w.tag_name)
+            })
+            .collect();
+        let data: Vec<Value> = l
+            .iter()
+            .map(|w| crate::verwaltung::way_with_snippet(url, w))
+            .collect();
+        let msg = if lines.is_empty() {
+            "Noch keine Formulare.".into()
+        } else {
+            lines.join("\n")
+        };
+        Ok((msg, json!({"ways": data})))
+    }
+
+    pub(super) async fn optin_way_save(
+        &self,
+        a: &Value,
+        z: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        umfang(z, "assistent.versenden", "newsletter.verwalten")?;
+        let not_found = |e: StoreError| match e {
+            StoreError::NotFound => "Dieses Formular gibt es nicht (siehe optin_ways).".to_string(),
+            e => e.to_string(),
+        };
+        let old = match a["way"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+            Some(w) => Some(self.store.way_find(w).await.map_err(not_found)?),
+            None => None,
+        };
+        let tag = self.tag_wahl(a, &Umfang::Alle).await?;
+        let e = crate::ways::WayInput {
+            name: text(a, "name")?.to_string(),
+            tag_id: tag.id,
+            turnstile: super::wahrheit(a, "turnstile")?
+                .unwrap_or(old.as_ref().is_some_and(|w| w.turnstile)),
+            turnstile_site_key: a["turnstile_site_key"]
+                .as_str()
+                .map(String::from)
+                .or_else(|| old.as_ref().and_then(|w| w.turnstile_site_key.clone())),
+        };
+        crate::ways::check(&e).map_err(|(_, t)| t.to_string())?;
+        let (id, action) = match &old {
+            Some(w) => {
+                self.store.way_update(w.id, &e).await.map_err(not_found)?;
+                (w.id, "formular.aendern")
+            }
+            None => (
+                self.store.way_create(&e).await.map_err(not_found)?,
+                "formular.anlegen",
+            ),
+        };
+        self.protokoll(user, action, ("formular", id), &e.name)
+            .await;
+        let w = self
+            .store
+            .ways()
+            .await
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|w| w.id == id)
+            .ok_or("Formular nicht gefunden")?;
+        let data = crate::verwaltung::way_with_snippet(&self.settings.public_url, &w);
+        Ok((
+            format!(
+                "Formular „{}“ gespeichert; es setzt den Tag „{}“. Code für die Website:\n{}",
+                w.name,
+                w.tag_name,
+                data["snippet"].as_str().unwrap_or_default()
+            ),
+            data,
+        ))
+    }
+
+    pub(super) async fn optin_way_delete(
+        &self,
+        a: &Value,
+        z: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        umfang(z, "assistent.versenden", "newsletter.verwalten")?;
+        let w = self
+            .store
+            .way_find(text(a, "way")?)
+            .await
+            .map_err(|_| "Dieses Formular gibt es nicht (siehe optin_ways).".to_string())?;
+        self.store
+            .way_delete(w.id)
+            .await
+            .map_err(|e| e.to_string())?;
+        self.protokoll(user, "formular.loeschen", ("formular", w.id), &w.name)
+            .await;
+        Ok((
+            format!("Formular „{}“ gelöscht. Der Tag bleibt.", w.name),
+            json!({"deleted": w.name}),
+        ))
+    }
+}
+
 pub(super) fn werkzeuge() -> Vec<Value> {
     let tag = json!({"type": "string", "description": "Kennung oder Name des Tags (siehe tags)"});
     let lesend = json!({"readOnlyHint": true, "openWorldHint": false});
     let aendernd = |weg: bool| json!({"readOnlyHint": false, "destructiveHint": weg, "idempotentHint": true, "openWorldHint": false});
     vec![
+        json!({"name": "optin_ways", "title": "Formulare auflisten",
+            "description": "Die Anmeldeformulare für Websites (Opt-in-Wege) mit Tag, Turnstile und dem Code zum Einbauen.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": lesend}),
+        json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
+            "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Wer sich darüber einträgt und \
+                            bestätigt, bekommt den Tag. Die Bestätigungs-Mail folgt dem Schalter des Tags. Die Antwort enthält den \
+                            Code für die Website; er bleibt beim Ändern gleich.",
+            "inputSchema": {"type": "object", "properties": {
+                "way": {"type": "string", "description": "Name des Formulars, das geändert wird (siehe optin_ways)"},
+                "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
+                "tag": tag.clone(),
+                "turnstile": {"type": "boolean", "description": "Sicherheitsprüfung Cloudflare Turnstile verlangen (Vorgabe aus)"},
+                "turnstile_site_key": {"type": "string", "description": "Websiteschlüssel von Turnstile; nötig, wenn turnstile an ist"}
+            }, "required": ["name", "tag"]},
+            "annotations": aendernd(false)}),
+        json!({"name": "optin_way_delete", "title": "Formular löschen",
+            "description": "Löscht ein Anmeldeformular; eingebaute Codes nehmen danach nichts mehr an. Tag und Einträge bleiben.",
+            "inputSchema": {"type": "object", "properties": {
+                "way": {"type": "string", "description": "Name des Formulars (siehe optin_ways)"}
+            }, "required": ["way"]},
+            "annotations": aendernd(true)}),
         json!({"name": "tags", "title": "Tags auflisten",
             "description": "Die Tags (Merkmale an Adressen) mit Name, Kennung (für die Website) und Zahl der Personen.",
             "inputSchema": {"type": "object", "properties": {}},

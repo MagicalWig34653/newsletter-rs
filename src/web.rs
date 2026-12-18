@@ -275,6 +275,8 @@ pub fn router(o: Options) -> Router {
         // Server zu Server mit Signatur, daher ohne die Ursprungsprüfung der Browser-API.
         .route("/api/website/anmelden", post(website_signup))
         .route("/api/website/interesse", post(website_interesse))
+        // Opt-in ways: posted from any website by the embed code, open to every origin (no cookies involved).
+        .route("/api/ways/{public_id}", post(way_signup))
         .merge(api_routes)
         .merge(mcp_routes)
         .merge(crate::verwaltung::routes())
@@ -993,18 +995,30 @@ async fn website_interesse(
         }
         Err(e) => return failure("Tag lesen", e),
     };
-    if !a.allow_mail(now) {
-        return danke(!tag.bestaetigungsmail);
-    }
     let v = crate::tags::Vormerkung {
-        email: email.clone(),
+        email,
         version: version.into(),
         text: (!wortlaut.is_empty()).then(|| wortlaut.into()),
         quelle,
         ip,
         now,
     };
-    let token = match st.vormerken(&tag, &v).await {
+    store_interest(&a, &kunde, &tag, v).await
+}
+
+/// Stores an entry for a tag and sends the confirmation mail; shared by the PHP library and the opt-in ways.
+async fn store_interest(
+    a: &App,
+    kunde: &Mandant,
+    tag: &crate::tags::Tag,
+    v: crate::tags::Vormerkung,
+) -> Response {
+    if !a.allow_mail(v.now) {
+        return danke(!tag.bestaetigungsmail);
+    }
+    let st = a.o.store.fuer(kunde.id);
+    let email = v.email.clone();
+    let token = match st.vormerken(tag, &v).await {
         Ok(t) => t,
         Err(e) => return failure("Vormerkung speichern", e),
     };
@@ -1012,10 +1026,124 @@ async fn website_interesse(
         && let Some(ms) = a.standard_mailserver("Vormerk-Mail", kunde.id).await
     {
         let links = links::vormerkung_links(&kunde.basis(&a.o.public_url), &token);
-        let mail = mailer::vormerk_mail(&ms.absender_name, &email, &tag, links);
+        let mail = mailer::vormerk_mail(&ms.absender_name, &email, tag, links);
         a.outbox.send("Vormerk-Mail", ms, mail);
     }
     danke(!tag.bestaetigungsmail)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct WayBody {
+    email: String,
+    consent: bool,
+    consent_text: String,
+    /// Honeypot: people never fill it.
+    website: String,
+    turnstile: String,
+}
+
+/// Entry from an opt-in way's embed code (card B21060E7). Same checks and double opt-in as the PHP library, but
+/// the reader's IP comes from the connection and Turnstile is optional per way.
+async fn way_signup(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(public_id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let mut r = way_signup_inner(&a, peer, &public_id, &headers, &body).await;
+    r.headers_mut()
+        .insert("access-control-allow-origin", HeaderValue::from_static("*"));
+    r
+}
+
+async fn way_signup_inner(
+    a: &App,
+    peer: SocketAddr,
+    public_id: &str,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Response {
+    let now = (a.o.clock)();
+    let ip = client_ip(headers, peer, &a.o.installation.proxys());
+    if !a.allow(&limit_key(&ip), now) {
+        return api(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"fehler": "Zu viele Versuche. Bitte warten Sie kurz."}),
+        );
+    }
+    let (mandant, way) = match a.o.store.way_public(public_id).await {
+        Ok(v) => v,
+        Err(StoreError::NotFound) => {
+            return api(
+                StatusCode::NOT_FOUND,
+                json!({"fehler": "Dieses Formular gibt es nicht mehr."}),
+            );
+        }
+        Err(e) => return failure("Formular lesen", e),
+    };
+    let Ok(b) = serde_json::from_slice::<WayBody>(body) else {
+        return api(
+            StatusCode::BAD_REQUEST,
+            json!({"fehler": VORMERKEN_GESTOERT}),
+        );
+    };
+    if !b.website.is_empty() {
+        return thanks();
+    }
+    let Some(email) = normalize_email(b.email.trim()) else {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": INVALID_EMAIL, "feld": "email"}),
+        );
+    };
+    if !b.consent {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "Bitte bestätigen Sie die Einwilligung mit dem Häkchen.", "feld": "consent"}),
+        );
+    }
+    let kunden = match mandanten::liste(&a.o.store).await {
+        Ok(l) => l,
+        Err(e) => return failure("Kunden lesen", e),
+    };
+    let Some(kunde) = kunden.into_iter().find(|m| m.id == mandant) else {
+        return api(
+            StatusCode::NOT_FOUND,
+            json!({"fehler": "Dieses Formular gibt es nicht mehr."}),
+        );
+    };
+    if way.turnstile {
+        let z = crate::website::Zugang {
+            schluessel: String::new(),
+            // Without the customer's secret no check passes.
+            turnstile_secret: kunde
+                .turnstile_secret
+                .as_deref()
+                .and_then(|w| a.o.schluessel.entschluesseln(w).ok())
+                .unwrap_or_default(),
+            turnstile_url: a.o.turnstile_url.clone(),
+        };
+        if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, VORMERKEN_GESTOERT).await {
+            return r;
+        }
+    }
+    let st = a.o.store.fuer(kunde.id);
+    let tag = match st.tag(way.tag_id).await {
+        Ok(t) => t,
+        Err(e) => return failure("Tag lesen", e),
+    };
+    let wording: String = b.consent_text.trim().chars().take(1000).collect();
+    let v = crate::tags::Vormerkung {
+        email,
+        version: format!("weg-{}", way.public_id),
+        text: (!wording.is_empty()).then_some(wording),
+        quelle: clean_source(&way.name),
+        ip,
+        now,
+    };
+    store_interest(a, &kunde, &tag, v).await
 }
 
 async fn vormerkung_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {

@@ -391,6 +391,68 @@ assert.equal(post.messages_count, 0, 'trotz „aus“ ging eine Mail raus');
 await nav(p, 'Tags');
 await h1(p, 'Tags');
 
+// ---------------------------------------------------------------- Formulare: Weg anlegen, Code, Eintrag von einer fremden Website (Karte B21060E7)
+const fpunkte = (await leiste.getByRole('link').allInnerTexts()).map((t) => t.trim());
+assert.equal(fpunkte.indexOf('Formulare'), fpunkte.indexOf('Tags') + 1, `„Formulare“ steht nicht unter „Tags“: ${fpunkte}`);
+const wege = (url) => url.pathname.endsWith('/api/ways');
+await p.route(wege, (route) => route.fulfill({ status: 500, json: {} }));
+await nav(p, 'Formulare');
+await h1(p, 'Formulare');
+await p.getByRole('alert').filter({ hasText: 'Die Formulare konnten nicht geladen werden.' }).waitFor();
+await bilder(p, 'formulare-fehler');
+await p.unroute(wege);
+await p.getByRole('button', { name: 'Erneut versuchen' }).click();
+await p.getByText('Noch keine Formulare.').waitFor();
+assert.equal(await p.getByRole('button', { name: 'Neues Formular' }).count(), 1, 'Knopf „Neues Formular“ nicht genau einmal');
+await bilder(p, 'formulare-leer');
+await p.getByRole('button', { name: 'Neues Formular' }).click();
+await dialog(p).getByLabel('Name').fill('Website Kartenverkauf');
+await dialog(p).getByLabel('Tag').selectOption({ label: 'Kartenverkauf' });
+const ts = dialog(p).getByRole('switch', { name: /Sicherheitsprüfung/ });
+await ts.click();
+await dialog(p).getByRole('button', { name: 'Anlegen' }).click();
+await dialog(p).getByText('Für die Sicherheitsprüfung fehlt der Websiteschlüssel von Cloudflare Turnstile.').waitFor();
+await bilder(p, 'formular-turnstile-fehlt');
+await ts.click();
+await dialog(p).getByRole('button', { name: 'Anlegen' }).click();
+// Nach dem Anlegen zeigt der Dialog gleich den Code.
+await dialog(p).getByText('Code für „Website Kartenverkauf“').waitFor();
+const code = await dialog(p).getByLabel('Code für die Website').inputValue();
+assert.match(code, new RegExp(`${BASE}/api/ways/`));
+await bilder(p, 'formular-code');
+await p.keyboard.press('Escape');
+await dialog(p).waitFor({ state: 'hidden' });
+await p.getByText('Setzt den Tag').waitFor();
+await bilder(p, 'formulare-liste');
+
+// Eine fremde Seite (anderer Ursprung) mit eingebautem Code.
+const website = createServer((_, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.end(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Beispielpraxis</title><style>body{font-family:system-ui;max-width:36rem;margin:2rem auto;padding:0 1rem}
+label{display:block;margin:.6rem 0}button{padding:.5rem 1rem}</style></head>
+<body><h1>Beispielpraxis</h1><p>Kartenverkauf: Wir sagen Bescheid, sobald es losgeht.</p>${code}</body></html>`);
+});
+await new Promise((r) => website.listen(0, '127.0.0.1', r));
+const gastSeite = await neueSeite();
+await gastSeite.goto(`http://127.0.0.1:${website.address().port}/`);
+const WEG_LESER = `formular-leser-${lauf}@example.test`;
+await gastSeite.getByLabel('E-Mail-Adresse').fill(WEG_LESER);
+await gastSeite.getByRole('checkbox').check();
+await gastSeite.getByRole('button', { name: 'Eintragen' }).click();
+await gastSeite.getByText('Fast geschafft: Bitte bestätigen Sie Ihre Adresse').waitFor();
+await bilder(gastSeite, 'formular-website-danke');
+const wegText = await mail(WEG_LESER, 'Bitte bestätigen: Kartenverkauf');
+await gastSeite.goto(link(wegText, '/vormerkung/bestaetigen'));
+await gastSeite.getByRole('button', { name: 'Bestätigen' }).click();
+await h1(gastSeite, 'Ihr Eintrag ist bestätigt.');
+await gastSeite.context().close();
+website.close();
+await nav(p, 'Empfänger');
+await p.getByRole('link', { name: WEG_LESER }).first().waitFor();
+await nav(p, 'Tags');
+await h1(p, 'Tags');
+
 // ---------------------------------------------------------------- Löschen mit Rückfrage
 await zeile('Sommerfest').getByRole('button', { name: /bearbeiten/i }).click();
 await dialog(p).getByRole('button', { name: 'Löschen' }).click();

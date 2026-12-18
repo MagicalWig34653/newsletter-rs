@@ -1394,3 +1394,234 @@ async fn bestaetigungsmail_im_mcp_einstellbar() {
         .await;
     assert!(err, "{text}");
 }
+
+/// Card B21060E7: an opt-in way posts from any website without the PHP library (plain `text/plain` body, so no
+/// CORS preflight) and runs through the same double opt-in as the interest list.
+async fn way_post(e: &Env, public_id: &str, v: Value) -> (Resp, Option<String>) {
+    let mut r = Request::builder()
+        .method("POST")
+        .uri(format!("/api/ways/{public_id}"))
+        .header("content-type", "text/plain;charset=UTF-8")
+        .header("origin", "https://shop.example.test")
+        .body(Body::from(v.to_string()))
+        .unwrap();
+    r.extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([198, 51, 100, 8], 40000))));
+    let res = e.app.clone().oneshot(r).await.unwrap();
+    let cors = res
+        .headers()
+        .get("access-control-allow-origin")
+        .map(|v| v.to_str().unwrap().to_string());
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (
+        Resp {
+            status,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        },
+        cors,
+    )
+}
+
+#[tokio::test]
+async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop-Eröffnung").await;
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/ways",
+            json!({"name": "Shop", "tag_id": tag}),
+        )
+        .await
+        .ok();
+    let id = r["id"].as_u64().unwrap();
+    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    let way = &l[0];
+    let public_id = way["public_id"].as_str().unwrap().to_string();
+    assert_eq!(public_id.len(), 22);
+    assert_eq!(way["tag_name"], json!("Shop-Eröffnung"));
+    assert_eq!(way["confirmation_mail"], json!(true));
+    let snippet = way["snippet"].as_str().unwrap();
+    assert!(
+        snippet.contains(&format!("{PUBLIC}/api/ways/{public_id}")),
+        "{snippet}"
+    );
+    assert!(
+        !snippet.contains("challenges.cloudflare.com"),
+        "without Turnstile: {snippet}"
+    );
+
+    // Same name twice is refused with the field.
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/ways",
+            json!({"name": "Shop", "tag_id": tag}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(r.json()["feld"], json!("name"));
+
+    // Test signup from the snippet.
+    let (r, cors) = way_post(
+        &e,
+        &public_id,
+        json!({"email": "leser@example.test", "consent": true, "consent_text": "Ja, informiert mich.", "website": ""}),
+    )
+    .await;
+    assert_eq!(r.ok(), json!({"ergebnis": "danke"}));
+    assert_eq!(cors.as_deref(), Some("*"));
+    let mails = e.sent().await;
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, "leser@example.test");
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
+    let t = token(&mails[0].body, "bestaetigen");
+    e.post(None, "/api/interesse/bestaetigen", json!({"token": t}))
+        .await
+        .ok();
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE quelle = 'Shop' AND einwilligung_version LIKE 'weg-%' AND einwilligung_text = 'Ja, informiert mich.' AND signup_ip = '198.51.100.8' AND confirmed_at IS NOT NULL")
+            .await,
+        1
+    );
+
+    // Without consent, with the honeypot and for an unknown way.
+    let (r, _) = way_post(
+        &e,
+        &public_id,
+        json!({"email": "b@example.test", "consent": false}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(r.json()["feld"], json!("consent"));
+    let (r, _) = way_post(
+        &e,
+        "AAAAAAAAAAAAAAAAAAAAAA",
+        json!({"email": "b@example.test", "consent": true}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // Turnstile per way: needs the site key; then the answer is checked.
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/ways/{id}"),
+            json!({"name": "Shop", "tag_id": tag, "turnstile": true}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(r.json()["feld"], json!("turnstile_site_key"));
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/ways/{id}"),
+        json!({"name": "Shop", "tag_id": tag, "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel"}),
+    )
+    .await
+    .ok();
+    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    assert!(
+        l[0]["snippet"]
+            .as_str()
+            .unwrap()
+            .contains("0x4AAAA-beispiel")
+    );
+    e.weiter(Duration::minutes(16));
+    let (r, _) = way_post(
+        &e,
+        &public_id,
+        json!({"email": "c@example.test", "consent": true}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(r.json()["feld"], json!("turnstile"));
+    let (r, _) = way_post(
+        &e,
+        &public_id,
+        json!({"email": "c@example.test", "consent": true, "turnstile": "gut"}),
+    )
+    .await;
+    r.ok();
+
+    // The confirmation mail follows the tag's switch (Card 07198739): off means the tag is set at once.
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/tags/{tag}"),
+        json!({"name": "Shop-Eröffnung", "bestaetigungsmail": false}),
+    )
+    .await
+    .ok();
+    let (r, _) = way_post(
+        &e,
+        &public_id,
+        json!({"email": "d@example.test", "consent": true, "turnstile": "gut"}),
+    )
+    .await;
+    assert_eq!(r.ok(), json!({"ergebnis": "danke", "sofort": true}));
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 2);
+
+    // Customer separation: another customer's admin does not see or change the way.
+    let fremd = e.mit_rechten("Lesen", &["kontakte.lesen"]).await;
+    let r = e
+        .post(
+            Some(&fremd),
+            &format!("/verwaltung/api/ways/{id}/delete"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+
+    // Deleting the way stops the form; the tag stays.
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/ways/{id}/delete"),
+        json!({}),
+    )
+    .await
+    .ok();
+    let (r, _) = way_post(
+        &e,
+        &public_id,
+        json!({"email": "e@example.test", "consent": true, "turnstile": "gut"}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    e.st.tag(tag).await.unwrap();
+}
+
+#[tokio::test]
+async fn optin_ways_in_mcp() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Kurs").await;
+    let (err, d, text) = e
+        .mcp(
+            Some(w.id),
+            "optin_way_save",
+            json!({"name": "Kursformular", "tag": "kurs"}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert!(d["snippet"].as_str().unwrap().contains("/api/ways/"), "{d}");
+    let (err, d, text) = e.mcp(Some(w.id), "optin_ways", json!({})).await;
+    assert!(!err, "{text}");
+    assert_eq!(d["ways"][0]["name"], json!("Kursformular"));
+    assert!(text.contains("Kursformular"), "{text}");
+    let (err, _, text) = e
+        .mcp(
+            Some(w.id),
+            "optin_way_save",
+            json!({"way": "Kursformular", "name": "Kurs 2026", "tag": "kurs", "turnstile": false}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    let (err, _, text) = e
+        .mcp(Some(w.id), "optin_way_delete", json!({"way": "Kurs 2026"}))
+        .await;
+    assert!(!err, "{text}");
+    let (_, d, _) = e.mcp(Some(w.id), "optin_ways", json!({})).await;
+    assert_eq!(d["ways"], json!([]));
+}
