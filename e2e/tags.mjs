@@ -46,11 +46,52 @@ async function nav(p, name) {
 }
 
 /** Aktueller Zustand in vier Fassungen; prüft dabei, dass am Handy nichts quer läuft. */
+// "Hier prüfen" line per image of the forms flow: what the person deciding should look at.
+const FORM_HINTS = {
+  'forms-loading': 'Hier prüfen: Beim Laden steht ein Platzhalter statt einer leeren Seite.',
+  'forms-error': 'Hier prüfen: Der Ladefehler sagt verständlich, was passiert ist.',
+  'forms-empty': 'Hier prüfen: Ohne Formulare erklärt die Seite, wie es losgeht.',
+  'forms-php-setup': 'Hier prüfen: Anbindung (PHP-Bibliothek oder eigene Domain), Tag und Mail-Schalter im Dialog.',
+  'forms-php-code': 'Hier prüfen: Der Code nennt Datei, Ordner und Umgebungsvariable zum Einbauen.',
+  'forms-turnstile-error': 'Hier prüfen: Die Meldung zur Sicherheitsprüfung ist verständlich.',
+  'forms-domain-code': 'Hier prüfen: Die Anleitung sagt, wo im Website-Editor der Code hinkommt.',
+  'forms-mail-edit': 'Hier prüfen: Betreff und Text der Bestätigungs-Mail lassen sich hier ändern.',
+  'forms-test-address': 'Hier prüfen: Der Test läuft mit einer Testadresse, bevor das Formular für alle frei ist.',
+  'forms-website-confirmation': 'Hier prüfen: Diese Seite sieht ein Besucher nach dem Eintragen auf der Website (Test-Website).',
+  'forms-delivered-mail': 'Hier prüfen: Die Bestätigungs-Mail mit Link zum Bestätigen und Austragen.',
+  'forms-ready-to-publish': 'Hier prüfen: Nach bestandenem Test lässt sich das Formular für alle freischalten.',
+  'forms-published': 'Hier prüfen: Die Liste zeigt „Für alle frei“ am Formular.',
+  'forms-recipient-tag': 'Hier prüfen: Die Vormerkung zeigt Tag, Herkunft und Wortlaut, ohne interne Kennung.',
+  'forms-read-only': 'Hier prüfen: Ohne Recht zum Ändern gibt es keine Knöpfe zum Anlegen oder Ändern.',
+};
+async function hint(p, name) {
+  const text = FORM_HINTS[name];
+  if (!text) return;
+  await p.evaluate((t) => {
+    document.getElementById('shot-hint')?.remove();
+    const bar = document.createElement('div');
+    bar.id = 'shot-hint';
+    bar.textContent = t;
+    bar.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;font:14px system-ui;padding:8px 12px;background:#0054a3;color:#fff;text-align:center';
+    document.body.append(bar);
+    // Show an example address instead of the local test address.
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) n.textContent = n.textContent.replace('127.0.0.1', '198.51.100.7');
+  }, text);
+  if (name === 'forms-recipient-tag') {
+    await p.evaluate(() => {
+      const h = [...document.querySelectorAll('h2,h3')].find((e) => e.textContent.trim() === 'Vormerkungen');
+      const card = h?.closest('section,div[class*="rounded"]');
+      if (card) { card.style.outline = '3px solid #e11d48'; card.style.outlineOffset = '4px'; }
+    });
+  }
+}
 async function bilder(p, name) {
   for (const [geraet, vp] of [['rechner', RECHNER], ['handy', HANDY]]) {
     await p.setViewportSize(vp);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} läuft auf ${geraet} quer`);
     if (!BILDER) continue;
+    await hint(p, name);
     for (const modus of ['hell', 'dunkel']) {
       await p.emulateMedia({ colorScheme: modus === 'dunkel' ? 'dark' : 'light' });
       const offen = await dialog(p).isVisible();
@@ -60,6 +101,7 @@ async function bilder(p, name) {
   }
   await p.emulateMedia({ colorScheme: 'light' });
   await p.setViewportSize(RECHNER);
+  if (BILDER) await p.evaluate(() => document.getElementById('shot-hint')?.remove());
 }
 
 /** Signierte Vormerkung, wie sie die PHP-Bibliothek der Website schickt. */
