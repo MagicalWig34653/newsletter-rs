@@ -5,7 +5,7 @@
     subscribed: 'angemeldet',
     pending: 'unbestätigt',
     unsubscribed: 'abgemeldet',
-    cleaned: 'bereinigt',
+    cleaned: 'dauerhaft ausgeschlossen',
     ohne: 'kein newsletter',
   };
   const stil = $derived(

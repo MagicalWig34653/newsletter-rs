@@ -6,6 +6,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Verwaltung: „Bereinigt“ heißt jetzt überall „Dauerhaft ausgeschlossen“. Die leere Startseite führt zum ersten
+  Entwurf. Nach der Test-Mail ist Schritt 1 abgehakt und der Code dran; ein Entwurf nur mit Text zeigt die Vorschau als
+  Text. Unter „Versände“ steht der Zustand neben dem Betreff, „gescheitert“ erst ab 1 und bei angehaltenem Versand,
+  wie viele noch offen sind.
+- Anmeldeseite: Der Knopf ist auch am Rechner so breit wie das E-Mail-Feld.
 - Betrieb: Release-Kanal wählbar (`NEWSLETTER_RELEASE_KANAL`): `stable` holt das neueste GitHub-Release, `rolling`
   den letzten Stand von main. Neue Installationen stehen auf `stable`, bestehende bleiben auf `rolling`.
 - Betrieb: Schlüsselwechsel ohne Handarbeit (`settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY`), gespeicherte

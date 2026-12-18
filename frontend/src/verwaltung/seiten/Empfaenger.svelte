@@ -21,7 +21,7 @@
     { id: 'angemeldet', titel: 'Angemeldet' },
     { id: 'unbestaetigt', titel: 'Unbestätigt' },
     { id: 'abgemeldet', titel: 'Abgemeldet' },
-    { id: 'bereinigt', titel: 'Bereinigt' },
+    { id: 'bereinigt', titel: 'Dauerhaft ausgeschlossen' },
     { id: 'ohne', titel: 'Kein Newsletter' },
     { id: 'unzustellbar', titel: 'Unzustellbar' },
   ];

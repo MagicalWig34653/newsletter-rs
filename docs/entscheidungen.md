@@ -1345,3 +1345,15 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   Assistenten an einer (`anmeldung::assistenten_trennen`, auch beim Sperren). Eine unverständliche Antwort des Postausgangs gilt
   als endgültig und wird nicht wiederholt, wie es der Bericht sagt.
 - **Grund:** Doppelte Regeln liefen auseinander; jede Regel hat jetzt einen Test.
+
+## 2026-12-18 – Angenommene Vorschläge aus den Pflege-Reviews (Karte 94EE8AE8)
+
+- **Entscheidung (Lino, Reviews 066B072B, D2B3C896, AF6DDD74):** Der Zustand `cleaned` heißt für Menschen „dauerhaft
+  ausgeschlossen“ (Übersicht, Empfängerliste, Import-Bericht, Meldungen, Assistent); in Datenbank, Filter-Parameter,
+  CLI und Mailchimp-Import bleibt `cleaned` bzw. `bereinigt`. „Versände“ zeigt „gescheitert“ erst ab 1 und ersetzt
+  damit die Regel vom 14.12.; bei angehaltenem Versand steht „noch N offen“ (wartend oder gerade im Versand).
+- **Entscheidung:** „Noch kein Newsletter verschickt“ mit „Ersten Entwurf schreiben“ steht nur, solange es weder
+  Versand noch Entwurf gibt (sonst wie bisher der Hinweis auf „Entwürfe“). Die Nullen sind nur grau, solange es gar
+  keine Empfänger gibt. **Grund:** „Ersten Entwurf“ wäre neben einem vorhandenen Entwurf falsch.
+- **Entscheidung:** Die Vorschau zeigt ohne eigene Wahl „Text“, solange es keine HTML-Fassung gibt, sonst „HTML“.
+  „Erneut senden“ steht als Link in der abgehakten Zeile von Schritt 1.

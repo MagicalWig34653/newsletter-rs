@@ -240,7 +240,7 @@ impl Server {
             "subscribed" => "angemeldet",
             "pending" => "unbestätigt",
             "unsubscribed" => "abgemeldet",
-            "cleaned" => "bereinigt",
+            "cleaned" => "dauerhaft ausgeschlossen",
             _ => "kein newsletter",
         };
         let zeilen: Vec<String> = l

@@ -1490,6 +1490,14 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
     .bind(st.mandant())
     .fetch_optional(st.pool())
     .await?;
+    // Die leere Startseite bietet den ersten Entwurf nur an, solange es keinen gibt.
+    let hat_entwurf: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT EXISTS (SELECT 1 FROM campaigns k WHERE k.mandant_id = ? AND k.status = 'draft' AND {})",
+        umfang.versaende("k")
+    )))
+    .bind(st.mandant())
+    .fetch_one(st.pool())
+    .await?;
     let letzter = match letzter {
         Some((id, betreff, status, freigabe, fertig)) => {
             let r = st.report(id).await?;
@@ -1595,6 +1603,7 @@ async fn uebersicht_daten(a: &App, st: &Store, umfang: &Umfang) -> Result<Value,
         "bereinigt": n("cleaned"),
         "unzustellbar": unzustellbar,
         "letzter_versand": letzter,
+        "hat_entwurf": hat_entwurf,
         "heute_gesendet": heute,
         "warnungen": warnungen,
     }))
@@ -2158,8 +2167,8 @@ fn bestaetigung_frage(ms: &crate::mailserver::Mailserver, an: &str, fall: &BestF
             crate::store::STATUS_UNSUBSCRIBED => "Diese Adresse hat sich abgemeldet. Die Bestätigungs-Mail lädt \
                  sie ein, sich wieder anzumelden. Bis sie bestätigt, bekommt sie keinen Newsletter."
                 .to_string(),
-            crate::store::STATUS_CLEANED => "Mails an diese Adresse sind früher nicht angekommen, sie wurde \
-                 bereinigt. Die Bestätigungs-Mail versucht es noch einmal. Newsletter gehen erst nach der \
+            crate::store::STATUS_CLEANED => "Mails an diese Adresse sind früher nicht angekommen, sie ist \
+                 dauerhaft ausgeschlossen. Die Bestätigungs-Mail versucht es noch einmal. Newsletter gehen erst nach der \
                  Bestätigung an sie."
                 .to_string(),
             crate::store::STATUS_OHNE => "Diese Adresse ist bisher nur vorgemerkt. Newsletter gehen erst nach \
@@ -2354,7 +2363,7 @@ async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
                 ),
                 Ok(Some(_)) => fehler(
                     StatusCode::CONFLICT,
-                    "Dieser Empfänger ist bereinigt und bekommt ohnehin keine Mails.",
+                    "Dieser Empfänger ist dauerhaft ausgeschlossen und bekommt ohnehin keine Mails.",
                 ),
                 Err(e) => failure("Empfänger lesen", e),
             };
@@ -2387,7 +2396,7 @@ async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(l) => l,
         Err(e) => return failure("Versände lesen", e),
     };
-    // Zahlen je Versand (Empfänger, zugestellt, gescheitert) nur für Freigegebene; Entwürfe haben noch keine.
+    // Zahlen je Versand (Empfänger, zugestellt, gescheitert, offen) nur für Freigegebene; Entwürfe haben noch keine.
     let ids: Vec<u64> = l
         .iter()
         .filter(|c| c.status != "draft")
@@ -2402,10 +2411,11 @@ async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
         .map(|c| {
             let mut v = versand_json(c);
             if c.status != "draft" {
-                let (n, ok_, fehl) = zahlen.get(&c.id).copied().unwrap_or((0, 0, 0));
+                let (n, ok_, fehl, offen) = zahlen.get(&c.id).copied().unwrap_or_default();
                 v["empfaenger"] = json!(n);
                 v["zugestellt"] = json!(ok_);
                 v["gescheitert"] = json!(fehl);
+                v["offen"] = json!(offen);
             }
             v
         })
