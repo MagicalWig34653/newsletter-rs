@@ -518,6 +518,8 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/ways", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/ways", 0, "newsletter.verwalten", json!({"name": "Neu", "tag_id": tag}), OK),
         ("POST", "/verwaltung/api/ways/{id}", weg, "newsletter.verwalten", json!({"name": "Anders", "tag_id": tag}), OK),
+        ("POST", "/verwaltung/api/ways/{id}/test", weg, "newsletter.verwalten", json!({"email": "test@example.test"}), OK),
+        ("POST", "/verwaltung/api/ways/{id}/publish", weg, "newsletter.verwalten", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/ways/{id}/delete", weg2, "newsletter.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/empfaenger/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": true}), OK),
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),

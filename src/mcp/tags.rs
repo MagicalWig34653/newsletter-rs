@@ -286,7 +286,12 @@ impl Server {
             .iter()
             .map(|w| {
                 let ts = if w.turnstile { ", mit Turnstile" } else { "" };
-                format!("{}: setzt Tag „{}“{ts}", w.name, w.tag_name)
+                let status = if w.published {
+                    "für alle frei"
+                } else {
+                    "Test"
+                };
+                format!("{}: {status}, setzt Tag „{}“{ts}", w.name, w.tag_name)
             })
             .collect();
         let data: Vec<Value> = l
@@ -320,6 +325,9 @@ impl Server {
         let e = crate::ways::WayInput {
             name: text(a, "name")?.to_string(),
             tag_id: tag.id,
+            integration: serde_json::from_value(a["integration"].clone())
+                .map_err(|_| "Bitte wählen Sie `php` oder `domain`.".to_string())?,
+            confirmation_mail: super::wahrheit(a, "confirmation_mail")?,
             turnstile: super::wahrheit(a, "turnstile")?
                 .unwrap_or(old.as_ref().is_some_and(|w| w.turnstile)),
             turnstile_site_key: a["turnstile_site_key"]
@@ -331,15 +339,14 @@ impl Server {
         let (id, action) = match &old {
             Some(w) => {
                 self.store.way_update(w.id, &e).await.map_err(not_found)?;
-                (w.id, "formular.aendern")
+                (w.id, "form.update")
             }
             None => (
                 self.store.way_create(&e).await.map_err(not_found)?,
-                "formular.anlegen",
+                "form.create",
             ),
         };
-        self.protokoll(user, action, ("formular", id), &e.name)
-            .await;
+        self.protokoll(user, action, ("form", id), &e.name).await;
         let w = self
             .store
             .ways()
@@ -351,12 +358,61 @@ impl Server {
         let data = crate::verwaltung::way_with_snippet(&self.settings.public_url, &w);
         Ok((
             format!(
-                "Formular „{}“ gespeichert; es setzt den Tag „{}“. Code für die Website:\n{}",
+                "Formular „{}“ gespeichert. Es setzt den Tag „{}“. {}\n\n{}",
                 w.name,
                 w.tag_name,
+                crate::ways::install_instructions(w.integration),
                 data["snippet"].as_str().unwrap_or_default()
             ),
             data,
+        ))
+    }
+
+    pub(super) async fn optin_way_test(
+        &self,
+        args: &Value,
+        access: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        umfang(access, "assistent.versenden", "newsletter.verwalten")?;
+        let way = self
+            .store
+            .way_find(text(args, "way")?)
+            .await
+            .map_err(|error| error.to_string())?;
+        self.store
+            .way_test(way.id, text(args, "email")?, chrono::Utc::now())
+            .await
+            .map_err(|error| error.to_string())?;
+        self.protokoll(user, "form.test", ("form", way.id), "")
+            .await;
+        Ok((
+            "Tragen Sie die Testadresse auf der Website ein. Wenn eine Mail kommt, bestätigen Sie den Eintrag darin.".into(),
+            json!({"status": "test"}),
+        ))
+    }
+
+    pub(super) async fn optin_way_publish(
+        &self,
+        args: &Value,
+        access: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        umfang(access, "assistent.versenden", "newsletter.verwalten")?;
+        let way = self
+            .store
+            .way_find(text(args, "way")?)
+            .await
+            .map_err(|error| error.to_string())?;
+        self.store
+            .way_publish(way.id)
+            .await
+            .map_err(|error| error.to_string())?;
+        self.protokoll(user, "form.publish", ("form", way.id), "")
+            .await;
+        Ok((
+            format!("„{}“ ist für alle frei.", way.name),
+            json!({"status": "published"}),
         ))
     }
 
@@ -376,7 +432,7 @@ impl Server {
             .way_delete(w.id)
             .await
             .map_err(|e| e.to_string())?;
-        self.protokoll(user, "formular.loeschen", ("formular", w.id), &w.name)
+        self.protokoll(user, "form.delete", ("form", w.id), &w.name)
             .await;
         Ok((
             format!("Formular „{}“ gelöscht. Der Tag bleibt.", w.name),
@@ -396,16 +452,29 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "annotations": lesend}),
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
             "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Wer sich darüber einträgt und \
-                            bestätigt, bekommt den Tag. Die Bestätigungs-Mail folgt dem Schalter des Tags. Die Antwort enthält den \
-                            Code für die Website; er bleibt beim Ändern gleich.",
+                            bestätigt, bekommt den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Betreff und Text \
+                            werden je Kunde beim gewählten Tag gepflegt (tag_speichern). Neue Formulare starten im Test.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name des Formulars, das geändert wird (siehe optin_ways)"},
                 "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
                 "tag": tag.clone(),
+                "integration": {"type": "string", "enum": ["domain", "php"], "description": "Eigene Domain (HTML) oder PHP-SDK. Beim Anlegen wählbar."},
+                "confirmation_mail": {"type": "boolean", "description": "Bestätigungs-Mail für dieses Formular verwenden (Vorgabe an)"},
                 "turnstile": {"type": "boolean", "description": "Sicherheitsprüfung Cloudflare Turnstile verlangen (Vorgabe aus)"},
                 "turnstile_site_key": {"type": "string", "description": "Websiteschlüssel von Turnstile; nötig, wenn turnstile an ist"}
             }, "required": ["name", "tag"]},
             "annotations": aendernd(false)}),
+        json!({"name": "optin_way_test", "title": "Testadresse fürs Formular zulassen",
+            "description": "Vor der Freischaltung nimmt das Formular nur diese Adresse an. Der Test läuft auf der Website und setzt den Tag wie im späteren Betrieb.",
+            "inputSchema": {"type": "object", "properties": {
+                "way": {"type": "string", "description": "Name oder Nummer des Formulars"},
+                "email": {"type": "string", "description": "Eigene, frische Testadresse"}
+            }, "required": ["way", "email"]}, "annotations": aendernd(false)}),
+        json!({"name": "optin_way_publish", "title": "Formular für alle freischalten",
+            "description": "Schaltet ein Formular nach einem erfolgreichen Eintrag der Testadresse frei. Der eingebundene Code bleibt gleich.",
+            "inputSchema": {"type": "object", "properties": {
+                "way": {"type": "string", "description": "Name oder Nummer des Formulars"}
+            }, "required": ["way"]}, "annotations": aendernd(false)}),
         json!({"name": "optin_way_delete", "title": "Formular löschen",
             "description": "Löscht ein Anmeldeformular; eingebaute Codes nehmen danach nichts mehr an. Tag und Einträge bleiben.",
             "inputSchema": {"type": "object", "properties": {

@@ -244,6 +244,15 @@ export async function angemeldet(s: Sitzung) {
   app.sitzung = s;
 }
 
+export function hasPermission(permission: string): boolean {
+  return app.darf(permission);
+}
+
+export async function adminRequest<T>(method: 'GET' | 'POST', path: string, payload?: unknown) {
+  const { status, daten: data, fehler: error, abgebrochen: cancelled } = await anfrage<T>(method, path, payload);
+  return { status, data, error, cancelled };
+}
+
 export async function abmelden() {
   await anfrage('POST', 'abmelden');
   kundeMerken(null);

@@ -2,7 +2,11 @@
   import { Switch } from 'bits-ui';
 
   // Schalter „Bestätigungs-Mail“ (Anmeldeseite und je Tag). Der Hilfetext sagt, was der gewählte Stand bedeutet.
-  let { id, an = $bindable(true), wenn_an, wenn_aus }: { id: string; an?: boolean; wenn_an: string; wenn_aus: string } = $props();
+  let { id, enabled = $bindable(), enabledHint, disabledHint, an = $bindable(true), wenn_an, wenn_aus }: {
+    id: string; enabled?: boolean; enabledHint?: string; disabledHint?: string;
+    an?: boolean; wenn_an?: string; wenn_aus?: string;
+  } = $props();
+  const checked = $derived(enabled ?? an);
 </script>
 
 <div class="flex flex-col gap-1.5">
@@ -11,15 +15,19 @@
     <span class="flex items-center gap-2">
       <Switch.Root
         {id}
-        bind:checked={an}
+        {checked}
+        onCheckedChange={(value) => {
+          if (enabled === undefined) an = value;
+          else enabled = value;
+        }}
         aria-labelledby="{id}-titel"
         aria-describedby="{id}-hinweis"
         class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
       >
         <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
       </Switch.Root>
-      <span class="w-8 text-sm" aria-hidden="true">{an ? 'An' : 'Aus'}</span>
+      <span class="w-8 text-sm" aria-hidden="true">{checked ? 'An' : 'Aus'}</span>
     </span>
   </div>
-  <p id="{id}-hinweis" class="m-0 text-xs text-muted-foreground">{an ? wenn_an : wenn_aus}</p>
+  <p id="{id}-hinweis" class="m-0 text-xs text-muted-foreground">{checked ? (enabledHint ?? wenn_an) : (disabledHint ?? wenn_aus)}</p>
 </div>

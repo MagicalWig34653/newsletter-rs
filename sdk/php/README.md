@@ -67,6 +67,25 @@ Die IP des Lesers kommt ohne Angabe aus `$_SERVER['REMOTE_ADDR']`. Eine Kopfzeil
 nur, wenn `REMOTE_ADDR` in `vertrauteProxys` liegt; sonst könnte jeder Leser eine fremde IP vortäuschen.
 Mit `leserIp:` lässt sie sich auch direkt übergeben.
 
+## Ein Formular aus der Verwaltung einbauen
+
+Wählen Sie unter „Formulare“ die Anbindung „PHP-SDK“. Der Code-Dialog enthält die vollständige Datei
+`signup.php` für den öffentlichen Webordner Ihrer Website. Das Beispiel lädt die Bibliothek aus
+`newsletter-sdk/src` neben dem öffentlichen Ordner und liest den Website-Schlüssel aus der
+Serverumgebung (`NEWSLETTER_WEBSITE_KEY`).
+
+In einem bestehenden PHP-Handler können Sie denselben Aufruf verwenden. Die Formular-ID steht im
+Code-Dialog. Geben Sie den auf Ihrer Seite angezeigten Einwilligungstext mit:
+
+```php
+$result = $client->submitForm($formId, $email, $consent, $consentText, $turnstile, $honeypot);
+```
+
+`ok` zeigt einen angenommenen Eintrag an. `immediate` ist bei einem Formular ohne Bestätigungs-Mail
+wahr. Bei einem abgelehnten Eintrag ist `message` der Text für die Person auf der Website. Stellen Sie
+in der Verwaltung zuerst eine Testadresse ein. Sobald der Testeintrag bestätigt ist, können Sie das
+Formular für alle freischalten. Die eingebundene Datei bleibt dabei dieselbe.
+
 ## Vormerken (Interessentenliste)
 
 Jemand kann sich für ein Angebot vormerken lassen, ohne den Newsletter zu bestellen. Den Tag legt man vorher in der
