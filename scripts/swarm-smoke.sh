@@ -24,6 +24,7 @@
 #      bis zur ersten Anmeldung der eingeladenen Person, Sperre, Test-Mail an chef@example.test)
 #   6b. Zweiter Lauf, neue Erstinstallation mit Sonderwerten: --port, --replicas, --website-key-file,
 #      --turnstile-secret-file, --backup-command (läuft vor Installation und Update), --admin-email/--admin-name
+#   6c. Schlüsselwechsel: settings.sh --rotate, --redeploy (App verschlüsselt neu), Rückweg
 #   7. Bestand: Einrichtung mit den Skripten und dem veröffentlichten Abbild von ALT_REF mit Standardwerten (ganze
 #      Adresse samt ssl-mode=required als Secret, Migration scheitert), dann update.sh von heute (stellt selbst um),
 #      Rückweg auf das alte Abbild, wieder vor, Datenbank per settings.sh ändern (falsches und richtiges Passwort)
@@ -326,6 +327,21 @@ h "$APP_SONDER/ready" >/dev/null || fehler "/ready auf dem abweichenden Port ant
 "$P2/deploy/swarm/update.sh" --tag "$TAG_B" --yes || fehler "Update mit Sonderwerten scheitert"
 [[ "$(sicherungen)" == 2 ]] || fehler "Update ohne Backup"
 log "Sonderwerte: Port 38092, 2 Replikas, Website-Anbindung an, Sicherung vor Installation und Update, Einrichtungslink"
+
+log "6c. Schlüsselwechsel per settings.sh --rotate, danach Rückweg"
+"$P2/deploy/swarm/settings.sh" --rotate NEWSLETTER_ENCRYPTION_KEY >"$TMP/rotation.out" 2>&1 || { cat "$TMP/rotation.out"; fehler "--rotate scheitert"; }
+grep -qx "ENCRYPTION_KEY_OLD_SECRET=${STACK}_encryption_key" "$P2/.env" || fehler "alter Schlüssel nicht eingetragen"
+grep -q '^NEWSLETTER_ENCRYPTION_KEY=' "$P2/schluessel-sichern.txt" || fehler "neuer Schlüssel nicht zum Wegsichern abgelegt"
+"$P2/deploy/swarm/update.sh" --redeploy --yes >"$TMP/rotation2.out" 2>&1 || { cat "$TMP/rotation2.out"; fehler "Ausrollen nach dem Wechsel scheitert"; }
+docker service logs "${STACK}_app" >"$TMP/rotation.log" 2>&1 || true
+grep -Eq 'Schlüsselwechsel: [1-9][0-9]* Geheimnisse neu verschlüsselt' "$TMP/rotation.log" ||
+  { tail -20 "$TMP/rotation.log"; fehler "App hat nichts neu verschlüsselt"; }
+grep -qx 'ENCRYPTION_KEY_OLD_SECRET=' "$P2/.env" || fehler "alter Schlüssel nach dem Ausrollen noch eingetragen"
+"$P2/deploy/swarm/update.sh" --redeploy --yes >/dev/null 2>&1 || fehler "Ausrollen ohne alten Schlüssel scheitert"
+[[ "$(website_code "$APP_SONDER")" == 401 ]] || fehler "Website-Anbindung nach dem Wechsel nicht an (verschlüsselte Werte unlesbar?)"
+"$P2/deploy/swarm/update.sh" --rollback --yes >/dev/null 2>&1 || fehler "Rückweg nach dem Schlüsselwechsel scheitert"
+h "$APP_SONDER/ready" >/dev/null || fehler "nach dem Rückweg nicht bereit"
+log "Schlüsselwechsel: neu verschlüsselt, alter Schlüssel ausgehängt, Website-Anbindung an, Rückweg bereit"
 
 log "7. Bestand $ALT_REF: ganze Datenbank-Adresse mit ssl-mode=required als Secret"
 stack_weg

@@ -37,9 +37,23 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 | Secret | Inhalt |
 |---|---|
 | `<STACK>_db_password` | Passwort des Datenbank-Benutzers. Host, Port, Name und Benutzer stehen in `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`); die Verbindung ist ohne TLS |
-| `<STACK>_encryption_key` | Schlüssel der Mailserver-Passwörter in der Datenbank (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen oder ersetzen: ohne ihn müssen alle Mailserver-Passwörter neu eingegeben werden. Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
+| `<STACK>_encryption_key` | Schlüssel der Mailserver-Passwörter in der Datenbank (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen, ersetzen nur mit `settings.sh --rotate`: ohne ihn müssen alle Mailserver-Passwörter neu eingegeben werden. Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
 | `<STACK>_website_key` | Schlüssel der Website-Anbindung (PHP-Bibliothek `sdk/php`, mindestens 32 Zeichen); eine leere Zeile = aus |
 | `<STACK>_turnstile_secret` | Geheimer Turnstile-Schlüssel des Formulars der Website; eine leere Zeile = aus |
+
+### Wer erzeugt was
+
+| Geheimnis | Woher | Ändern |
+|---|---|---|
+| DB-Passwort (Swarm) | vergibt der Datenbankserver, Eingabe verdeckt in `setup.sh` | dort ändern, dann `settings.sh --secret DB_PASSWORD` |
+| DB-Passwörter (Compose) | `setup.sh` erzeugt sie | `deploy/compose/settings.sh --rotate MARIADB_PASSWORD` |
+| Schlüssel der Mailserver-Passwörter | `setup.sh` erzeugt ihn | `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` |
+| Website-Schlüssel | `setup.sh` erzeugt ihn (oder `--website-key-file`) | in der Verwaltung |
+| Turnstile-Geheimnis | kommt von Cloudflare | in der Verwaltung |
+| SMTP-Passwort | kommt vom Mailanbieter | in der Verwaltung unter „Mailserver“ |
+
+Selbst erzeugte Schlüssel stehen einmal in `schluessel-sichern.txt` neben der `.env` (0600): in die Sicherung bzw. den
+Passwortspeicher übernehmen, dann die Datei löschen. Nach jedem Ändern: `update.sh --redeploy`.
 
 Ändern (Datenbank, Passwörter, Schlüssel): `deploy/swarm/settings.sh` (Menü: „Datenbank“, „Passwörter“) oder
 
@@ -60,6 +74,13 @@ eingebunden (`DATABASE_URL_SECRET`); dieses alte Abbild nutzt sie, spätere Änd
 Danach nicht mehr gebraucht: `DATABASE_URL_SECRET` leeren, `update.sh --redeploy`, die Secrets `…_database_url*` löschen.
 
 ## Abbild und Updates
+
+**Release-Kanal** (`NEWSLETTER_RELEASE_KANAL` in `.env`, ändern mit `settings.sh --set`): `stable` nimmt das neueste
+GitHub-Release (Abbild `1.2.3`) und holt die dazu passenden Skripte (Tag `deploy-1.2.3`), `rolling` den letzten Stand
+von main (`sha-<kurz>`). Ohne die Zeile gilt `rolling`. Ein Wechsel auf `stable` geht nie auf einen älteren Stand
+zurück: ist das neueste Release älter als das laufende Abbild, bleibt alles, bis das nächste erscheint.
+`update.sh --tag` geht in beiden Kanälen. Vor `git pull`: `git checkout deploy` (unter `stable` steht der Ordner auf
+dem Release-Tag).
 
 - Abbild `ghcr.io/magicalwig34653/newsletter-rs`, Tags `sha-<kurz>` und `latest` (jeder Push auf `main`), Releases
   `1.2.3` und `1.2`. In `.env` steht immer ein fester Tag (`sha-<kurz>` oder `1.2.3`), gesetzt von `update.sh`.

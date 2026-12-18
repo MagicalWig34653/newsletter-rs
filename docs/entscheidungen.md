@@ -1301,3 +1301,17 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   und Formulartexte gehören der Website (Lino 17.12.).
 - **Ergänzung:** `GET /api/interesse/bestaetigen` und `…/abmelden` nennen dazu den Tag-Namen (`tag`). Grund: Das
   abgenommene Mockup zeigt ihn; ohne ihn weiß die Person nicht, was sie bestätigt oder wovon sie sich austrägt.
+
+## 2026-12-18 – Secrets im Deploy: Schlüsselwechsel, erzeugte Schlüssel, Release-Kanal (Karten 661F1EA8, 76AD2CF7)
+
+- **Entscheidung:** `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` legt ein neues Secret an, merkt das bisherige in
+  `ENCRYPTION_KEY_OLD_SECRET` und überlässt das Neuverschlüsseln dem vorhandenen Start des Programms; `update.sh` leert
+  den Eintrag, sobald die App bereit ist. Website-Schlüssel, Turnstile und SMTP ändert man weiter nur in der Verwaltung.
+- **Grund:** Vorher machte ein neuer Schlüssel alle Mailserver-Passwörter unlesbar, der richtige Weg war Handarbeit mit
+  `docker secret create` und `stack rm`. Ein zweiter Weg für Werte der Verwaltung wäre eine doppelte Lösung.
+- **Entscheidung:** Selbst erzeugte Schlüssel stehen einmal in `schluessel-sichern.txt` (0600) neben der `.env`.
+- **Grund:** Ein Swarm-Secret lässt sich nicht lesen; ohne Kopie gibt es keine Sicherung und keine Website-Anbindung.
+- **Entscheidung:** `NEWSLETTER_RELEASE_KANAL` steht als `stable` in der Vorlage (neue Installationen), ohne Zeile gilt
+  `rolling` (Bestand). Skripte zum Release über Tags `deploy-<Version>` aus `deploy-branch.yml`; `image.yml` bewegt
+  `latest` bei Release-Tags nicht mehr.
+- **Grund:** Lino (14.12.): Kanal wählbar; der Branch `deploy` folgt main, die Skripte müssen aber zum Release passen.

@@ -39,6 +39,7 @@ source "$SCRIPT_DIR/secrets.sh"
 # shellcheck source=scripts/swarm-deploy.sh
 source "$ROOT/scripts/swarm-deploy.sh"
 
+AUFRUF=("$@")
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --tag) TAG="${2:?Wert fehlt für --tag}"; shift 2 ;;
@@ -81,6 +82,13 @@ if command -v git >/dev/null && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>
     fail "lokale Änderungen im deploy-Checkout: erst als PR zurückgeben (Deploy-Anleitung, Abschnitt Swarm)"
   fi
 fi
+
+# Schlüsselwechsel abgeschlossen: die App ist bereit, also hat sie beim Start alles neu verschlüsselt.
+wechsel_fertig() {
+  [[ $DRY == 0 && -n "${ENCRYPTION_KEY_OLD_SECRET:-}" ]] || return 0
+  set_env ENCRYPTION_KEY_OLD_SECRET ""
+  echo "    Schlüsselwechsel fertig; das alte Secret $ENCRYPTION_KEY_OLD_SECRET bleibt liegen (docker secret rm, wenn kein Rückweg mehr nötig ist)."
+}
 
 confirm() { # eine Frage; mit --yes und im Trockenlauf ohne Rückfrage
   [[ $DRY == 1 ]] && return 0
@@ -166,6 +174,7 @@ if [[ $REDEPLOY == 1 ]]; then
   schluessel_sicherstellen
   if [[ $DRY == 1 ]]; then deploy_stack; step "fertig (Trockenlauf)"; exit 0; fi
   neu_ausrollen "$CUR"
+  wechsel_fertig
   step "fertig: $CUR mit den Werten aus $ENV_FILE"
   exit 0
 fi
@@ -190,7 +199,17 @@ if [[ $ROLLBACK == 1 ]]; then
 fi
 
 CUR="${NEWSLETTER_IMAGE_TAG:-}"
+AUS_KANAL="${TAG:-kanal}"
 ziel_tag
+# Die Skripte passen zum Kanal (stable: Stand des Release; rolling: Branch deploy). Nur ohne --tag, einmal je Aufruf.
+if [[ $AUS_KANAL == kanal && -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" && ( "$TAG" != "$CUR" || "$(kanal)" == rolling ) ]]; then
+  rc=0; skripte_zum_kanal "$TAG" || rc=$?
+  if [[ $rc == 10 ]]; then
+    sperre_geben
+    NEWSLETTER_SKRIPTE_GEWECHSELT=1 exec "$BASH" "$0" ${AUFRUF[@]+"${AUFRUF[@]}"}
+  fi
+  [[ $rc == 0 ]] || exit "$rc"
+fi
 [[ "$TAG" != "$CUR" || $FORCE == 1 ]] || { echo "läuft bereits auf $TAG, nichts zu tun (--force rollt trotzdem aus)"; exit 0; }
 if [[ -z "$CUR" ]]; then
   step "Installation: $IMAGE:$TAG"
@@ -236,4 +255,5 @@ fi
 
 step "Stack rollierend aktualisieren (start-first, Swarm rollt bei Fehler zurück)"
 deploy_stack stand_merken "$TAG" "$VORGAENGER"
+wechsel_fertig
 step "fertig: $TAG ($RUECKWEG)"

@@ -68,7 +68,7 @@ stack_dateien() {
     STACK_DATEIEN+=(-c "$SWARM_DIR/stack.smtp-pass.yaml")
   fi
   # Schlüsselwechsel: solange der alte Schlüssel als Secret daliegt, bekommt ihn das Programm mit.
-  if docker secret inspect "${STACK}_encryption_key_old" >/dev/null 2>&1; then
+  if [[ -n "${ENCRYPTION_KEY_OLD_SECRET:-}" ]] || docker secret inspect "${STACK}_encryption_key_old" >/dev/null 2>&1; then
     STACK_DATEIEN+=(-c "$SWARM_DIR/stack.schluessel-alt.yaml")
   fi
   node_einbinden
