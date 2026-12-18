@@ -1464,14 +1464,21 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert_eq!(r.json()["feld"], json!("name"));
 
-    // Test signup from the snippet.
+    assert_eq!(way["status"], "test");
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/ways/{id}/test"),
+        json!({"email": "leser@example.test"}),
+    )
+    .await
+    .ok();
     let (r, cors) = way_post(
         &e,
         &public_id,
         json!({"email": "leser@example.test", "consent": true, "consent_text": "Ja, informiert mich.", "website": ""}),
     )
     .await;
-    assert_eq!(r.ok(), json!({"ergebnis": "danke"}));
+    assert_eq!(r.ok()["immediate"], false);
     assert_eq!(cors.as_deref(), Some("*"));
     let mails = e.sent().await;
     assert_eq!(mails.len(), 1);
@@ -1487,6 +1494,14 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
             .await,
         1
     );
+
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/ways/{id}/publish"),
+        json!({}),
+    )
+    .await
+    .ok();
 
     // Without consent, with the honeypot and for an unknown way.
     let (r, _) = way_post(
@@ -1546,11 +1561,14 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     .await;
     r.ok();
 
-    // The confirmation mail follows the tag's switch (Card 07198739): off means the tag is set at once.
+    // This form can turn off mail while the tag keeps its own choice.
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/tags/{tag}"),
-        json!({"name": "Shop-Eröffnung", "bestaetigungsmail": false}),
+        &format!("/verwaltung/api/ways/{id}"),
+        json!({
+            "name": "Shop", "tag_id": tag, "confirmation_mail": false,
+            "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel",
+        }),
     )
     .await
     .ok();
@@ -1560,7 +1578,10 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
         json!({"email": "d@example.test", "consent": true, "turnstile": "gut"}),
     )
     .await;
-    assert_eq!(r.ok(), json!({"ergebnis": "danke", "sofort": true}));
+    let response = r.ok();
+    assert_eq!(response["immediate"], true);
+    assert_eq!(response["sofort"], true);
+    assert!(e.st.tag(tag).await.unwrap().bestaetigungsmail);
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 2);
 
     // Customer separation: another customer's admin does not see or change the way.

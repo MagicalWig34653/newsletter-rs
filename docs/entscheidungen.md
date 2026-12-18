@@ -1379,12 +1379,23 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   Turnstile (mit Websiteschlüssel; das Geheimnis bleibt das des Kunden). Der Eintrag läuft durch dieselbe Vormerkung
   wie die PHP-Bibliothek (`store_interest`, `tag_anmeldungen`, Double-Opt-in, Mail-Links): kein zweiter Weg zum Tag.
   Quelle ist der Name des Formulars, Fassung `weg-<kennung>`, Wortlaut der Text neben dem Häkchen.
-- **Entscheidung:** Die Bestätigungs-Mail (Karte 07198739) bleibt ein Schalter am Tag; das Formular zeigt ihn nur an
-  und verweist auf „Tags“. **Grund:** Ein zweiter Schalter am Formular für dieselbe Einwilligung wäre doppelt; wer je
-  Formular verschieden will, nimmt je Formular einen eigenen Tag.
+- **Entscheidung nach der Abnahme:** Jedes Formular entscheidet selbst, ob es die Bestätigungs-Mail verschickt.
+  Zwei Formulare dürfen denselben Tag setzen und sich beim Versand unterscheiden. Alte Formulare erben einmalig die
+  bisherige Wahl ihres Tags und bleiben freigeschaltet. Betreff und Text werden weiterhin beim Tag des Kunden gepflegt.
+  Der Formular-Dialog öffnet genau diesen Editor. **Grund:** Die Freigabe und der Mail-Schalter betreffen den
+  Anmeldeweg, der Text betrifft den gemeinsamen Zweck des Tags.
 - **Entscheidung:** Der Codeausschnitt schickt direkt aus dem Browser (`text/plain`, keine CORS-Vorabfrage,
   `Access-Control-Allow-Origin: *`, keine Cookies) an `POST /api/ways/<kennung>`. Leser-IP aus der Verbindung,
   Drossel und verstecktes Feld wie bei der Anmeldeseite. Ergänzt den Eintrag vom 17.12. „Vormerken nur über das
   PHP-SDK“: Websites ohne PHP brauchen den Code (Lino, Karte B21060E7); das SDK bleibt für Server-Anbindungen.
 - **Entscheidung:** Rechte wie bei Tags (`kontakte.lesen` ansehen, `newsletter.verwalten` ändern); MCP-Namen englisch
   (`optin_ways`, `optin_way_save`, `optin_way_delete`), Tabelle `optin_ways` (Migration 0030, nur Hinzufügen).
+
+- **Entscheidung nach der Abnahme:** Beim Anlegen wird die Anbindung gewählt. „Eigene Domain“ liefert einen
+  HTML-Ausschnitt für den Seiteninhalt. „PHP-SDK“ liefert eine PHP-Datei, die über den vorhandenen Website-Schlüssel
+  signiert. Beide Anbindungen setzen über dieselbe Vormerkung nur den Tag. Der PHP-Weg bindet die Formular-ID in die
+  Signatur ein und ist auf den Kunden des Schlüssels beschränkt.
+- **Entscheidung nach der Abnahme:** Neue Formulare nehmen im Test nur eine festgelegte eigene Adresse an. Der
+  erfolgreiche Test ist ein echter Tag-Eintrag, bei eingeschalteter Mail erst nach dem Klick auf den Bestätigungslink.
+  Danach lässt sich das Formular für alle freischalten. Der eingebundene Code bleibt dabei gleich. **Grund:** So kann
+  der Kunde die Website und die tatsächliche Bestätigung prüfen, bevor Besucher sich eintragen können.

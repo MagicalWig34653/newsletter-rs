@@ -101,9 +101,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         }
         "entwurf_speichern" | "test_mail_senden" | "freigeben" | "anhalten" | "fortsetzen"
         | "import_mailchimp" | "foto_uebernehmen" | "newsletter_aendern" | "tag_setzen"
-        | "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete" => {
-            Some("assistent.versenden")
-        }
+        | "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
+        | "optin_way_test" | "optin_way_publish" => Some("assistent.versenden"),
         _ => None,
     }
 }
@@ -385,6 +384,8 @@ impl Server {
             "optin_ways" => s.optin_ways(&z).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,
             "optin_way_delete" => s.optin_way_delete(args, &z, user).await,
+            "optin_way_test" => s.optin_way_test(args, &z, user).await,
+            "optin_way_publish" => s.optin_way_publish(args, &z, user).await,
             _ => Err(format!("unbekanntes Werkzeug {name:?}")),
         }
     }

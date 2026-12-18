@@ -277,6 +277,7 @@ pub fn router(o: Options) -> Router {
         .route("/api/website/interesse", post(website_interesse))
         // Opt-in ways: posted from any website by the embed code, open to every origin (no cookies involved).
         .route("/api/ways/{public_id}", post(way_signup))
+        .route("/api/website/forms", post(website_form_signup))
         .merge(api_routes)
         .merge(mcp_routes)
         .merge(crate::verwaltung::routes())
@@ -1003,7 +1004,10 @@ async fn website_interesse(
         ip,
         now,
     };
-    store_interest(&a, &kunde, &tag, v).await
+    match store_interest(&a, &kunde, &tag, v).await {
+        Ok(immediate) => danke(immediate),
+        Err(error) => failure("Vormerkung speichern", error),
+    }
 }
 
 /// Stores an entry for a tag and sends the confirmation mail; shared by the PHP library and the opt-in ways.
@@ -1012,24 +1016,23 @@ async fn store_interest(
     kunde: &Mandant,
     tag: &crate::tags::Tag,
     v: crate::tags::Vormerkung,
-) -> Response {
+) -> Result<bool, StoreError> {
     if !a.allow_mail(v.now) {
-        return danke(!tag.bestaetigungsmail);
+        return Ok(!tag.bestaetigungsmail);
     }
     let st = a.o.store.fuer(kunde.id);
     let email = v.email.clone();
-    let token = match st.vormerken(tag, &v).await {
-        Ok(t) => t,
-        Err(e) => return failure("Vormerkung speichern", e),
-    };
+    let token = st.vormerken(tag, &v).await?;
     if let Some(token) = token
-        && let Some(ms) = a.standard_mailserver("Vormerk-Mail", kunde.id).await
+        && let Some(ms) = a
+            .standard_mailserver("Interest confirmation email", kunde.id)
+            .await
     {
         let links = links::vormerkung_links(&kunde.basis(&a.o.public_url), &token);
         let mail = mailer::vormerk_mail(&ms.absender_name, &email, tag, links);
-        a.outbox.send("Vormerk-Mail", ms, mail);
+        a.outbox.send("Interest confirmation email", ms, mail);
     }
-    danke(!tag.bestaetigungsmail)
+    Ok(!tag.bestaetigungsmail)
 }
 
 #[derive(Deserialize, Default)]
@@ -1041,6 +1044,15 @@ struct WayBody {
     /// Honeypot: people never fill it.
     website: String,
     turnstile: String,
+}
+
+#[derive(Deserialize)]
+struct WebsiteFormBody {
+    form_id: String,
+    #[serde(alias = "leser_ip")]
+    reader_ip: std::net::IpAddr,
+    #[serde(flatten)]
+    entry: WayBody,
 }
 
 /// Entry from an opt-in way's embed code (card B21060E7). Same checks and double opt-in as the PHP library, but
@@ -1073,69 +1085,147 @@ async fn way_signup_inner(
             json!({"fehler": "Zu viele Versuche. Bitte warten Sie kurz."}),
         );
     }
-    let (mandant, way) = match a.o.store.way_public(public_id).await {
-        Ok(v) => v,
-        Err(StoreError::NotFound) => {
-            return api(
-                StatusCode::NOT_FOUND,
-                json!({"fehler": "Dieses Formular gibt es nicht mehr."}),
-            );
+    let (customer_id, way) = match a.o.store.way_public(public_id).await {
+        Ok((customer_id, way)) if way.integration == crate::ways::Integration::Domain => {
+            (customer_id, way)
         }
-        Err(e) => return failure("Formular lesen", e),
+        Ok(_) | Err(StoreError::NotFound) => return form_not_found(),
+        Err(error) => return failure("Read opt-in form", error),
     };
-    let Ok(b) = serde_json::from_slice::<WayBody>(body) else {
-        return api(
-            StatusCode::BAD_REQUEST,
-            json!({"fehler": VORMERKEN_GESTOERT}),
+    let Ok(entry) = serde_json::from_slice::<WayBody>(body) else {
+        return form_error(StatusCode::BAD_REQUEST, VORMERKEN_GESTOERT);
+    };
+    let customers = match mandanten::liste(&a.o.store).await {
+        Ok(customers) => customers,
+        Err(error) => return failure("Read form customer", error),
+    };
+    let Some(customer) = customers
+        .into_iter()
+        .find(|customer| customer.id == customer_id)
+    else {
+        return form_not_found();
+    };
+    submit_way(a, &customer, way, entry, ip, now).await
+}
+
+/// The form ID is part of the signed body, and a website key can only submit for its own customer.
+async fn website_form_signup(
+    State(a): St,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let (customer, _, now) = match website_tor(&a, uri, &headers, &body).await {
+        Ok(context) => context,
+        Err(response) => return response,
+    };
+    let Ok(request) = serde_json::from_slice::<WebsiteFormBody>(&body) else {
+        return form_error(StatusCode::BAD_REQUEST, VORMERKEN_GESTOERT);
+    };
+    let ip = request.reader_ip.to_string();
+    if !a.allow(&limit_key(&ip), now) {
+        return form_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Zu viele Versuche. Bitte warten Sie kurz.",
         );
-    };
-    if !b.website.is_empty() {
-        return thanks();
     }
-    let Some(email) = normalize_email(b.email.trim()) else {
-        return api(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"fehler": INVALID_EMAIL, "feld": "email"}),
-        );
+    let way = match a.o.store.way_public(&request.form_id).await {
+        Ok((customer_id, way))
+            if customer_id == customer.id && way.integration == crate::ways::Integration::Php =>
+        {
+            way
+        }
+        Ok(_) | Err(StoreError::NotFound) => return form_not_found(),
+        Err(error) => return failure("Read opt-in form", error),
     };
-    if !b.consent {
-        return api(
+    submit_way(&a, &customer, way, request.entry, ip, now).await
+}
+
+fn form_not_found() -> Response {
+    form_error(
+        StatusCode::NOT_FOUND,
+        "Dieses Formular ist nicht verfügbar.",
+    )
+}
+
+fn form_error(status: StatusCode, message: &str) -> Response {
+    // Older snippets read the German error key.
+    api(status, json!({"message": message, "fehler": message}))
+}
+
+fn form_field_error(field: &str, message: &str) -> Response {
+    api(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({"message": message, "field": field, "fehler": message, "feld": field}),
+    )
+}
+
+fn form_thanks(immediate: bool) -> Response {
+    // The German keys keep the already installed snippets working.
+    let mut result = json!({"ok": true, "immediate": immediate, "ergebnis": "danke"});
+    if immediate {
+        result["sofort"] = json!(true);
+    }
+    api(StatusCode::OK, result)
+}
+
+async fn submit_way(
+    a: &App,
+    customer: &Mandant,
+    way: crate::ways::Way,
+    entry: WayBody,
+    ip: String,
+    now: DateTime<Utc>,
+) -> Response {
+    if !entry.website.is_empty() {
+        return form_thanks(!way.confirmation_mail);
+    }
+    let Some(email) = normalize_email(entry.email.trim()) else {
+        return form_field_error("email", INVALID_EMAIL);
+    };
+    if !way.published && way.test_email.as_deref() != Some(&crate::store::norm_key(&email)) {
+        return form_error(
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"fehler": "Bitte bestätigen Sie die Einwilligung mit dem Häkchen.", "feld": "consent"}),
+            "Dieses Formular ist noch im Test. Eine Anmeldung für alle ist noch nicht möglich.",
         );
     }
-    let kunden = match mandanten::liste(&a.o.store).await {
-        Ok(l) => l,
-        Err(e) => return failure("Kunden lesen", e),
-    };
-    let Some(kunde) = kunden.into_iter().find(|m| m.id == mandant) else {
-        return api(
-            StatusCode::NOT_FOUND,
-            json!({"fehler": "Dieses Formular gibt es nicht mehr."}),
+    if !entry.consent {
+        return form_field_error(
+            "consent",
+            "Bitte bestätigen Sie die Einwilligung mit dem Häkchen.",
         );
-    };
+    }
     if way.turnstile {
-        let z = crate::website::Zugang {
+        let access = crate::website::Zugang {
             schluessel: String::new(),
-            // Without the customer's secret no check passes.
-            turnstile_secret: kunde
+            turnstile_secret: customer
                 .turnstile_secret
                 .as_deref()
-                .and_then(|w| a.o.schluessel.entschluesseln(w).ok())
+                .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
                 .unwrap_or_default(),
             turnstile_url: a.o.turnstile_url.clone(),
         };
-        if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, VORMERKEN_GESTOERT).await {
-            return r;
+        match crate::website::turnstile(&access, entry.turnstile.trim(), &ip).await {
+            crate::website::Turnstile::Bestanden => {}
+            crate::website::Turnstile::NichtBestanden => {
+                return form_field_error(
+                    "turnstile",
+                    "Die Sicherheitsprüfung hat nicht geklappt. Bitte versuchen Sie es noch einmal.",
+                );
+            }
+            crate::website::Turnstile::NichtErreichbar => {
+                return form_error(StatusCode::SERVICE_UNAVAILABLE, VORMERKEN_GESTOERT);
+            }
         }
     }
-    let st = a.o.store.fuer(kunde.id);
-    let tag = match st.tag(way.tag_id).await {
-        Ok(t) => t,
-        Err(e) => return failure("Tag lesen", e),
+    let store = a.o.store.fuer(customer.id);
+    let mut tag = match store.tag(way.tag_id).await {
+        Ok(tag) => tag,
+        Err(error) => return failure("Read opt-in form tag", error),
     };
-    let wording: String = b.consent_text.trim().chars().take(1000).collect();
-    let v = crate::tags::Vormerkung {
+    tag.bestaetigungsmail = way.confirmation_mail;
+    let wording: String = entry.consent_text.trim().chars().take(1000).collect();
+    let record = crate::tags::Vormerkung {
         email,
         version: format!("weg-{}", way.public_id),
         text: (!wording.is_empty()).then_some(wording),
@@ -1143,7 +1233,10 @@ async fn way_signup_inner(
         ip,
         now,
     };
-    store_interest(a, &kunde, &tag, v).await
+    match store_interest(a, customer, &tag, record).await {
+        Ok(immediate) => form_thanks(immediate),
+        Err(error) => failure("Save opt-in form entry", error),
+    }
 }
 
 async fn vormerkung_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {

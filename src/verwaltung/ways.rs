@@ -3,7 +3,7 @@
 
 use super::{koerper, log, ok, store_fehler, tor};
 use crate::store::StoreError;
-use crate::ways::{FieldError, Way, WayInput};
+use crate::ways::{Integration, Way, WayInput};
 use crate::web::{St, api};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -19,6 +19,8 @@ struct Body {
     tag_id: u64,
     turnstile: bool,
     turnstile_site_key: Option<String>,
+    integration: Option<Integration>,
+    confirmation_mail: Option<bool>,
 }
 
 fn input(b: Body) -> Result<WayInput, Response> {
@@ -27,15 +29,17 @@ fn input(b: Body) -> Result<WayInput, Response> {
         tag_id: b.tag_id,
         turnstile: b.turnstile,
         turnstile_site_key: b.turnstile_site_key,
+        integration: b.integration,
+        confirmation_mail: b.confirmation_mail,
     };
     crate::ways::check(&e).map_err(field_error)?;
     Ok(e)
 }
 
-fn field_error((field, text): FieldError) -> Response {
+fn field_error((field, text): (&str, &str)) -> Response {
     api(
         StatusCode::UNPROCESSABLE_ENTITY,
-        json!({"fehler": text, "feld": field}),
+        json!({"fehler": text, "feld": field, "field": field}),
     )
 }
 
@@ -43,7 +47,10 @@ fn way_error(what: &str, e: StoreError) -> Response {
     match e {
         StoreError::State(t) => {
             let field = if t.contains("Tag") { "tag_id" } else { "name" };
-            api(StatusCode::CONFLICT, json!({"fehler": t, "feld": field}))
+            api(
+                StatusCode::CONFLICT,
+                json!({"fehler": t, "feld": field, "field": field}),
+            )
         }
         e => store_fehler(what, e),
     }
@@ -53,6 +60,8 @@ fn way_error(what: &str, e: StoreError) -> Response {
 pub(crate) fn way_with_snippet(public_url: &str, w: &Way) -> Value {
     let mut v = json!(w);
     v["snippet"] = json!(crate::ways::snippet(public_url, w));
+    v["install_instructions"] = json!(crate::ways::install_instructions(w.integration));
+    v["status"] = json!(w.status());
     v
 }
 
@@ -64,7 +73,7 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
                 .map(|w| way_with_snippet(&a.o.public_url, w))
                 .collect::<Vec<_>>()
         )),
-        Err(e) => store_fehler("Formulare lesen", e),
+        Err(e) => store_fehler("List opt-in forms", e),
     }
 }
 
@@ -77,10 +86,10 @@ pub(super) async fn create(State(a): St, h: HeaderMap, body: Bytes) -> Response 
     };
     match a.o.store.fuer(s.mandant).way_create(&e).await {
         Ok(id) => {
-            log(&a, &s, "formular.anlegen", ("formular", Some(id)), &e.name).await;
+            log(&a, &s, "form.create", ("form", Some(id)), &e.name).await;
             ok(json!({"id": id}))
         }
-        Err(e) => way_error("Formular anlegen", e),
+        Err(e) => way_error("Create opt-in form", e),
     }
 }
 
@@ -98,10 +107,46 @@ pub(super) async fn update(
     };
     match a.o.store.fuer(s.mandant).way_update(id, &e).await {
         Ok(()) => {
-            log(&a, &s, "formular.aendern", ("formular", Some(id)), &e.name).await;
+            log(&a, &s, "form.update", ("form", Some(id)), &e.name).await;
             ok(json!({"id": id}))
         }
-        Err(e) => way_error("Formular ändern", e),
+        Err(e) => way_error("Update opt-in form", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct TestBody {
+    email: String,
+}
+
+pub(super) async fn test(
+    State(a): St,
+    headers: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let session = tor!(a, headers, true, Some("newsletter.verwalten"));
+    let body: TestBody = koerper!(body);
+    let store = a.o.store.fuer(session.mandant);
+    match store.way_test(id, &body.email, (a.o.clock)()).await {
+        Ok(()) => {
+            log(&a, &session, "form.test", ("form", Some(id)), "").await;
+            ok(json!({}))
+        }
+        Err(StoreError::State(message)) => field_error(("email", &message)),
+        Err(error) => store_fehler("Set opt-in form test address", error),
+    }
+}
+
+pub(super) async fn publish(State(a): St, headers: HeaderMap, Path(id): Path<u64>) -> Response {
+    let session = tor!(a, headers, true, Some("newsletter.verwalten"));
+    match a.o.store.fuer(session.mandant).way_publish(id).await {
+        Ok(()) => {
+            log(&a, &session, "form.publish", ("form", Some(id)), "").await;
+            ok(json!({}))
+        }
+        Err(StoreError::State(message)) => api(StatusCode::CONFLICT, json!({"fehler": message})),
+        Err(error) => store_fehler("Publish opt-in form", error),
     }
 }
 
@@ -109,9 +154,9 @@ pub(super) async fn delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> R
     let s = tor!(a, h, true, Some("newsletter.verwalten"));
     match a.o.store.fuer(s.mandant).way_delete(id).await {
         Ok(()) => {
-            log(&a, &s, "formular.loeschen", ("formular", Some(id)), "").await;
+            log(&a, &s, "form.delete", ("form", Some(id)), "").await;
             ok(json!({"ergebnis": "geloescht"}))
         }
-        Err(e) => way_error("Formular löschen", e),
+        Err(e) => way_error("Delete opt-in form", e),
     }
 }

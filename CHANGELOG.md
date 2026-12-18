@@ -6,11 +6,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
-- Formulare (Opt-in-Wege) je Kunde: unter „Formulare“ ein Anmeldeformular anlegen, einen Tag wählen und den Code für
-  die eigene Website kopieren. Wer sich einträgt, sieht die Bestätigung direkt auf der Seite und bekommt die
-  Bestätigungs-Mail des Tags; nach dem Klick ist der Tag gesetzt. Die Sicherheitsprüfung Cloudflare Turnstile ist je
-  Formular wählbar. Auch im Chat mit dem Assistenten (`optin_ways`, `optin_way_save`, `optin_way_delete`). Neue
-  Datenbank-Migration `0030`.
+- Formulare je Kunde mit PHP-SDK oder eigener Domain, passendem Code und Einbauanleitung. Neue Formulare starten
+  mit einer Testadresse und werden nach einem erfolgreichen Eintrag für alle freigeschaltet. Die Bestätigungs-Mail
+  ist je Formular einstellbar. Betreff und Text des Kunden sind aus dem Formular erreichbar. Alle Schritte stehen
+  auch im Chat mit dem Assistenten zur Verfügung. Neue Datenbank-Migrationen `0030` und `0031`.
 - Verwaltung: „Bereinigt“ heißt jetzt überall „Dauerhaft ausgeschlossen“. Die leere Startseite führt zum ersten
   Entwurf. Nach der Test-Mail ist Schritt 1 abgehakt und der Code dran; ein Entwurf nur mit Text zeigt die Vorschau als
   Text. Unter „Versände“ steht der Zustand neben dem Betreff, „gescheitert“ erst ab 1 und bei angehaltenem Versand,

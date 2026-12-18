@@ -120,6 +120,31 @@ final class Client
         ], $turnstile, $leserIp);
     }
 
+    public static function forWebsite(string $baseUrl, string $websiteKey): self
+    {
+        return new self($baseUrl, Schluessel::ausText($websiteKey));
+    }
+
+    /** @return array{ok: bool, immediate: bool, message: string} */
+    public function submitForm(
+        string $formId,
+        string $email,
+        bool $consent,
+        string $consentText,
+        string $turnstile = '',
+        string $honeypot = '',
+        ?string $readerIp = null,
+    ): array {
+        $result = $this->senden('forms', [
+            'form_id' => $formId,
+            'email' => $email,
+            'consent' => $consent,
+            'consent_text' => $consentText,
+            'website' => $honeypot,
+        ], $turnstile, $readerIp);
+        return ['ok' => $result->ok, 'immediate' => $result->sofort, 'message' => $result->meldung];
+    }
+
     /** @param array<string, string|bool> $daten */
     private function senden(string $weg, array $daten, string $turnstile, ?string $leserIp): Ergebnis
     {

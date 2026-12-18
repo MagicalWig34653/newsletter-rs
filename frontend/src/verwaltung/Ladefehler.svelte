@@ -5,17 +5,19 @@
   import { Button } from '$lib/components/ui/button';
   import Meldung from './Meldung.svelte';
 
-  let { text, erneut, endgueltig = false }: { text: string; erneut: () => unknown; endgueltig?: boolean } = $props();
+  let { message, retry, text, erneut, endgueltig = false }: {
+    message?: string; retry?: () => unknown; text?: string; erneut?: () => unknown; endgueltig?: boolean;
+  } = $props();
 
   function klick() {
     // Der Knopf verschwindet gleich; der Fokus bleibt beim Inhalt.
     document.getElementById('inhalt')?.focus({ preventScroll: true });
-    void erneut();
+    void (retry ?? erneut)?.();
   }
 </script>
 
 <Meldung>
-  <p class="m-0">{text}</p>
+  <p class="m-0">{message ?? text}</p>
   {#if !endgueltig}
     <Button class="mt-2 min-h-10 text-foreground" variant="outline" onclick={klick}><RotateCw size={16} aria-hidden="true" />Erneut versuchen</Button>
   {/if}

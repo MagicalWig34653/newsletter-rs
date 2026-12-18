@@ -26,7 +26,7 @@ await new Promise((r) => turnstile.listen(Number(TURNSTILE_PORT), '127.0.0.1', r
 
 const browser = await chromium.launch();
 mailJa(browser);
-const { mail } = postfach(API);
+const { mail, bekannte: knownMessages } = postfach(API);
 const fehler = [];
 async function neueSeite() {
   const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: RECHNER });
@@ -391,65 +391,180 @@ assert.equal(post.messages_count, 0, 'trotz „aus“ ging eine Mail raus');
 await nav(p, 'Tags');
 await h1(p, 'Tags');
 
-// ---------------------------------------------------------------- Formulare: Weg anlegen, Code, Eintrag von einer fremden Website (Karte B21060E7)
-const fpunkte = (await leiste.getByRole('link').allInnerTexts()).map((t) => t.trim());
-assert.equal(fpunkte.indexOf('Formulare'), fpunkte.indexOf('Tags') + 1, `„Formulare“ steht nicht unter „Tags“: ${fpunkte}`);
-const wege = (url) => url.pathname.endsWith('/api/ways');
-await p.route(wege, (route) => route.fulfill({ status: 500, json: {} }));
+// Website forms: from setup and a private test to release and the recipient tag.
+const navigation = (await leiste.getByRole('link').allInnerTexts()).map((text) => text.trim());
+assert.equal(navigation.indexOf('Formulare'), navigation.indexOf('Tags') + 1);
+const formsUrl = (url) => url.pathname.endsWith('/api/ways');
+let finishLoading;
+const loading = new Promise((resolve) => (finishLoading = resolve));
+await p.route(formsUrl, async (route) => {
+  await loading;
+  await route.fulfill({ status: 500, json: {} });
+});
 await nav(p, 'Formulare');
 await h1(p, 'Formulare');
+await p.getByTestId('platzhalter').waitFor();
+await bilder(p, 'forms-loading');
+finishLoading();
 await p.getByRole('alert').filter({ hasText: 'Die Formulare konnten nicht geladen werden.' }).waitFor();
-await bilder(p, 'formulare-fehler');
-await p.unroute(wege);
+await bilder(p, 'forms-error');
+await p.unroute(formsUrl);
 await p.getByRole('button', { name: 'Erneut versuchen' }).click();
 await p.getByText('Noch keine Formulare.').waitFor();
-assert.equal(await p.getByRole('button', { name: 'Neues Formular' }).count(), 1, 'Knopf „Neues Formular“ nicht genau einmal');
-await bilder(p, 'formulare-leer');
-await p.getByRole('button', { name: 'Neues Formular' }).click();
-await dialog(p).getByLabel('Name').fill('Website Kartenverkauf');
-await dialog(p).getByLabel('Tag').selectOption({ label: 'Kartenverkauf' });
-const ts = dialog(p).getByRole('switch', { name: /Sicherheitsprüfung/ });
-await ts.click();
-await dialog(p).getByRole('button', { name: 'Anlegen' }).click();
-await dialog(p).getByText('Für die Sicherheitsprüfung fehlt der Websiteschlüssel von Cloudflare Turnstile.').waitFor();
-await bilder(p, 'formular-turnstile-fehlt');
-await ts.click();
-await dialog(p).getByRole('button', { name: 'Anlegen' }).click();
-// Nach dem Anlegen zeigt der Dialog gleich den Code.
-await dialog(p).getByText('Code für „Website Kartenverkauf“').waitFor();
-const code = await dialog(p).getByLabel('Code für die Website').inputValue();
-assert.match(code, new RegExp(`${BASE}/api/ways/`));
-await bilder(p, 'formular-code');
-await p.keyboard.press('Escape');
-await dialog(p).waitFor({ state: 'hidden' });
-await p.getByText('Setzt den Tag').waitFor();
-await bilder(p, 'formulare-liste');
+assert.equal(await p.getByRole('button', { name: 'Neues Formular' }).count(), 1);
+await bilder(p, 'forms-empty');
 
-// Eine fremde Seite (anderer Ursprung) mit eingebautem Code.
-const website = createServer((_, res) => {
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.end(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Beispielpraxis</title><style>body{font-family:system-ui;max-width:36rem;margin:2rem auto;padding:0 1rem}
+const editor = dialog(p);
+const domainName = 'Website Kartenverkauf';
+const phpName = 'Vormerken im Shop';
+const formRow = (name) => p.getByRole('listitem').filter({ hasText: name });
+const openForm = (name) => formRow(name).getByRole('button', { name: /Einbau und Test/ }).click();
+const fillForm = async (name, integration) => {
+  await p.getByRole('button', { name: 'Neues Formular' }).click();
+  await editor.getByLabel('Name', { exact: true }).fill(name);
+  await editor.getByLabel('Anbindung').selectOption(integration);
+  await editor.getByLabel('Tag', { exact: true }).selectOption({ label: 'Kartenverkauf' });
+};
+
+await fillForm(phpName, 'php');
+const mailSwitch = editor.getByRole('switch', { name: 'Bestätigungs-Mail', exact: true });
+assert.equal(await mailSwitch.getAttribute('aria-checked'), 'true');
+await mailSwitch.focus();
+await p.keyboard.press('Space');
+assert.equal(await mailSwitch.getAttribute('aria-checked'), 'false');
+await bilder(p, 'forms-php-setup');
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText(`Code für „${phpName}“`).waitFor();
+await editor.getByText(/öffentlichen Webordner.*signup\.php/).waitFor();
+const phpCode = await editor.getByLabel('Code für die Website').inputValue();
+assert.match(phpCode, /^<\?php/);
+assert.match(phpCode, /submitForm/);
+await bilder(p, 'forms-php-code');
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+await formRow(phpName).getByText(/ohne Bestätigungs-Mail/).waitFor();
+
+await fillForm(domainName, 'domain');
+const turnstileSwitch = editor.getByRole('switch', { name: /Sicherheitsprüfung/ });
+await turnstileSwitch.click();
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText('Für die Sicherheitsprüfung fehlt der Websiteschlüssel von Cloudflare Turnstile.').waitFor();
+await bilder(p, 'forms-turnstile-error');
+await turnstileSwitch.click();
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText(`Code für „${domainName}“`).waitFor();
+await editor.getByText(/innerhalb von <body>/).waitFor();
+const code = await editor.getByLabel('Code für die Website').inputValue();
+assert.ok(code.includes(`${BASE}/api/ways/`));
+await editor.getByRole('button', { name: 'Code kopieren' }).click();
+await editor.getByRole('button', { name: 'Kopiert' }).waitFor();
+assert.equal(await p.evaluate(() => navigator.clipboard.readText()), code);
+assert.doesNotMatch(code, /\.sofort|\.fehler/);
+await bilder(p, 'forms-domain-code');
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+
+await formRow(domainName).getByRole('button', { name: /bearbeiten/i }).click();
+await editor.getByRole('link', { name: 'Bestätigungs-Mail bearbeiten' }).click();
+await editor.getByRole('heading', { name: 'Bestätigungs-Mail bearbeiten' }).waitFor();
+const subject = 'Ihr Eintrag zum Kartenverkauf';
+const mailText = 'Danke für Ihr Interesse. Bitte bestätigen Sie Ihre Vormerkung für den Kartenverkauf.';
+await editor.getByLabel('Betreff der Bestätigungs-Mail').fill(subject);
+await editor.getByLabel('Text der Bestätigungs-Mail').fill(mailText);
+await bilder(p, 'forms-mail-edit');
+await editor.getByRole('button', { name: 'Speichern' }).click();
+await h1(p, 'Formulare');
+
+const testEmail = 'kartenverkauf-test@example.test';
+await openForm(domainName);
+await editor.getByRole('button', { name: 'Test vorbereiten' }).click();
+await editor.getByLabel('Testadresse').fill(testEmail);
+await editor.getByRole('button', { name: 'Testadresse festlegen' }).click();
+await editor.getByText(testEmail, { exact: true }).waitFor();
+assert.equal(await editor.getByRole('button', { name: 'Für alle freischalten' }).count(), 0);
+await bilder(p, 'forms-test-address');
+
+const website = createServer((_, response) => {
+  response.setHeader('Content-Type', 'text/html; charset=utf-8');
+  response.end(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Beispielpraxis · Test-Website</title><style>:root{color-scheme:light dark}body{font-family:system-ui;max-width:36rem;margin:2rem auto;padding:0 1rem}
 label{display:block;margin:.6rem 0}button{padding:.5rem 1rem}</style></head>
-<body><h1>Beispielpraxis</h1><p>Kartenverkauf: Wir sagen Bescheid, sobald es losgeht.</p>${code}</body></html>`);
+<body><p>Test-Website · Beispielpraxis</p><h1>Kartenverkauf</h1><p>Wir sagen Bescheid, sobald es losgeht.</p>${code}</body></html>`);
 });
-await new Promise((r) => website.listen(0, '127.0.0.1', r));
-const gastSeite = await neueSeite();
-await gastSeite.goto(`http://127.0.0.1:${website.address().port}/`);
-const WEG_LESER = `formular-leser-${lauf}@example.test`;
-await gastSeite.getByLabel('E-Mail-Adresse').fill(WEG_LESER);
-await gastSeite.getByRole('checkbox').check();
-await gastSeite.getByRole('button', { name: 'Eintragen' }).click();
-await gastSeite.getByText('Fast geschafft: Bitte bestätigen Sie Ihre Adresse').waitFor();
-await bilder(gastSeite, 'formular-website-danke');
-const wegText = await mail(WEG_LESER, 'Bitte bestätigen: Kartenverkauf');
-await gastSeite.goto(link(wegText, '/vormerkung/bestaetigen'));
-await gastSeite.getByRole('button', { name: 'Bestätigen' }).click();
-await h1(gastSeite, 'Ihr Eintrag ist bestätigt.');
-await gastSeite.context().close();
-website.close();
-await nav(p, 'Empfänger');
-await p.getByRole('link', { name: WEG_LESER }).first().waitFor();
+await new Promise((resolve) => website.listen(0, '127.0.0.1', resolve));
+try {
+  const guest = await neueSeite();
+  const websiteUrl = `http://127.0.0.1:${website.address().port}/`;
+  await guest.goto(websiteUrl);
+  const enter = async (address) => {
+    await guest.getByLabel('E-Mail-Adresse').fill(address);
+    await guest.getByRole('checkbox').check();
+    await guest.getByRole('button', { name: 'Eintragen' }).click();
+  };
+  await enter('blocked-before-release@example.test');
+  await guest.getByRole('status').filter({ hasText: /noch im Test/ }).waitFor();
+  await enter(testEmail);
+  await guest.getByRole('status').filter({ hasText: /Fast geschafft: Bitte bestätigen Sie Ihre Adresse/ }).waitFor();
+  await bilder(guest, 'forms-website-confirmation');
+
+  const testMail = await mail(testEmail, subject);
+  assert.ok(testMail.includes(mailText));
+  if (BILDER) {
+    const [messageId] = await knownMessages(testEmail, subject);
+    const mailbox = await browser.newContext();
+    const message = await mailbox.newPage();
+    await message.goto(`${API}/view/${messageId}`);
+    await message.getByText(subject, { exact: true }).first().waitFor();
+    await bilder(message, 'forms-delivered-mail');
+    await mailbox.close();
+  }
+  await guest.goto(link(testMail, '/vormerkung/bestaetigen'));
+  await guest.getByRole('button', { name: 'Bestätigen' }).click();
+  await h1(guest, 'Ihr Eintrag ist bestätigt.');
+
+  await editor.getByRole('button', { name: 'Test prüfen' }).click();
+  await editor.getByText(/Der Testeintrag war erfolgreich/).waitFor();
+  await bilder(p, 'forms-ready-to-publish');
+  await editor.getByRole('button', { name: 'Für alle freischalten' }).click();
+  await formRow(domainName).getByText('Für alle frei', { exact: true }).waitFor();
+  await p.getByRole('status').filter({ hasText: /ist für alle frei/ }).waitFor();
+  await bilder(p, 'forms-published');
+
+  await guest.goto(websiteUrl);
+  const publicEmail = 'kartenverkauf-leser@example.test';
+  await enter(publicEmail);
+  await guest.getByRole('status').filter({ hasText: /Fast geschafft/ }).waitFor();
+  await guest.goto(link(await mail(publicEmail, subject), '/vormerkung/bestaetigen'));
+  await guest.getByRole('button', { name: 'Bestätigen' }).click();
+  await h1(guest, 'Ihr Eintrag ist bestätigt.');
+  await guest.context().close();
+
+  await formRow(domainName).getByRole('link', { name: /Kartenverkauf/ }).click();
+  await h1(p, 'Empfänger');
+  await p.getByRole('link', { name: publicEmail }).first().click();
+  await h1(p, publicEmail);
+  await p.getByText('Kartenverkauf', { exact: true }).first().waitFor();
+  await bilder(p, 'forms-recipient-tag');
+} finally {
+  website.closeAllConnections();
+  await new Promise((resolve) => website.close(resolve));
+}
+
+await p.route(sitzung, async (route) => {
+  const response = await route.fetch();
+  const session = await response.json();
+  session.rechte = ['kontakte.lesen'];
+  if (session.benutzer?.superadmin !== undefined) session.benutzer.superadmin = false;
+  if (session.superadmin !== undefined) session.superadmin = false;
+  await route.fulfill({ response, json: session });
+});
+await p.goto(`${BASE}/verwaltung/formulare`);
+await p.getByText('Sie dürfen Formulare ansehen, aber nicht ändern.').waitFor();
+await formRow(domainName).getByRole('button', { name: /Code für.*anzeigen/ }).waitFor();
+assert.equal(await p.getByRole('button', { name: /Neues Formular|bearbeiten|Einbau und Test/i }).count(), 0);
+await bilder(p, 'forms-read-only');
+await p.unroute(sitzung);
+await p.reload();
 await nav(p, 'Tags');
 await h1(p, 'Tags');
 
