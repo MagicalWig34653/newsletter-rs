@@ -675,7 +675,12 @@ pub async fn send_test(
         .await
         .map_err(|e| e.to_string())?
         .ok_or(KEIN_MAILSERVER)?;
-    let mut m = crate::mailer::campaign_mail(&ms.absender_name, &c, &probe, &basis);
+    let mut m = crate::mailer::campaign_mail(
+        &ms.absender_name,
+        &crate::fotos::to_customer_address(&c, &s.public_url, &basis),
+        &probe,
+        &basis,
+    );
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
     let folge = if empfaenger == 0 {
@@ -1058,7 +1063,12 @@ async fn pass(
         let basis = kunden
             .get(&campaign.mandant_id)
             .map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
-        let mail = crate::mailer::campaign_mail(&ms.absender_name, &campaign, &contact, &basis);
+        let mail = crate::mailer::campaign_mail(
+            &ms.absender_name,
+            &crate::fotos::to_customer_address(&campaign, &s.public_url, &basis),
+            &contact,
+            &basis,
+        );
         let attempt = attempts + 1;
         let q = match mailer.send(ms, mail).await {
             Ok(()) => {

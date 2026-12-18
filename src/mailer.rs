@@ -545,6 +545,35 @@ mod tests {
         assert!(r.contains("Content-Type: text/plain; charset=utf-8"), "{r}");
     }
 
+    #[test]
+    fn photos_follow_the_customer_address() {
+        let k = kampagne(Some("<img src=\"https://n.example.test/fotos/a.jpg\">"));
+        let own = crate::fotos::to_customer_address(
+            &k,
+            "https://n.example.test",
+            "https://news.p.example.test",
+        );
+        let m = campaign_mail(
+            "Beispielpraxis",
+            &own,
+            &kontakt(),
+            "https://news.p.example.test",
+        );
+        let html = m.html.unwrap();
+        assert!(
+            html.contains("https://news.p.example.test/fotos/a.jpg"),
+            "{html}"
+        );
+        assert!(!html.contains("n.example.test/"), "{html}");
+        // Without an own address the system address stays (also for /k/… of further customers).
+        let same = crate::fotos::to_customer_address(
+            &k,
+            "https://n.example.test",
+            "https://n.example.test/k/verein",
+        );
+        assert_eq!(same, k);
+    }
+
     fn kampagne(html: Option<&str>) -> crate::versand::Campaign {
         crate::versand::Campaign {
             id: 7,
