@@ -689,4 +689,34 @@ async fn kd_way_a_links_from_the_mail_on_the_website_page() {
     assert_eq!(r.status(), 200);
     assert!(r.text().await.unwrap().contains("Sie sind abgemeldet"));
     assert_eq!(app.contact(&reader).await.status, "unsubscribed");
+
+    // A new key file: only after an explicit yes, because the old key stops working at once.
+    let (s, a) = app.k_post(&chef, 1, "link-address/key", json!({})).await;
+    assert_eq!(s, 409, "{a}");
+    let (s, a) = app
+        .k_post(&chef, 1, "link-address/key", json!({"replace": true}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let new_key = a["key"].as_str().unwrap().to_string();
+    assert!(new_key.len() >= 32, "{a}");
+    assert_eq!(a["file_name"], "newsletter-schluessel.txt");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "website", "url": site.url}),
+        )
+        .await;
+    assert_eq!(s, 422, "old key on the page: {a}");
+    let renewed = php_site(&app.base, &new_key).await;
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "website", "url": renewed.url}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
 }

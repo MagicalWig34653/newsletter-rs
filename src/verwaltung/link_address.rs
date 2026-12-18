@@ -169,6 +169,53 @@ pub(super) async fn save_form(
     ok(json!({"ergebnis": "gespeichert", "link_host": host}))
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct KeyBody {
+    replace: bool,
+}
+
+/// "Schlüsseldatei erzeugen": a new website key, stored encrypted and handed out once as a file. An existing key
+/// is only replaced after an explicit yes (it stops working at once).
+pub(super) async fn new_key(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("kunde.verwalten"));
+    bestaetigt!(a, s, "Sie erzeugen einen neuen Schlüssel für die Website.");
+    let b: KeyBody = koerper!(body);
+    let k = match a.o.store.fuer(s.mandant).kunde().await {
+        Ok(k) => k,
+        Err(e) => return store_fehler("Kunde lesen", e),
+    };
+    if k.website_schluessel.is_some() && !b.replace {
+        return fehler(
+            StatusCode::CONFLICT,
+            "Es gibt schon einen Schlüssel. Ein neuer ersetzt ihn sofort; die Seite auf der Website braucht dann die \
+             neue Datei.",
+        );
+    }
+    let key = {
+        use base64::Engine;
+        let bytes: [u8; 36] = rand::random();
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+    };
+    if let Err(e) = sqlx::query("UPDATE mandanten SET website_schluessel = ? WHERE id = ?")
+        .bind(a.o.schluessel.verschluesseln(&key))
+        .bind(s.mandant)
+        .execute(a.o.store.pool())
+        .await
+    {
+        return store_fehler("Schlüssel speichern", e.into());
+    }
+    log(
+        &a,
+        &s,
+        "website_schluessel_erzeugt",
+        ("mandant", Some(s.mandant)),
+        "",
+    )
+    .await;
+    ok(json!({"key": key, "file_name": "newsletter-schluessel.txt"}))
+}
+
 /// An address of another customer is refused before the check (the check would pass on it).
 async fn owner_check(a: &App, mandant: u64, host: &str) -> Result<(), Response> {
     match link_address::lookup(&a.o.store, host).await {
