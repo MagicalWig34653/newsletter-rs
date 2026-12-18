@@ -4610,7 +4610,7 @@ impl App {
         panic!("keine Mail {betreff:?} mit Link {pfad} an {to}");
     }
 
-    async fn kunde_von(&self, email: &str) -> u64 {
+    async fn customer_of(&self, email: &str) -> u64 {
         sqlx::query_scalar("SELECT mandant_id FROM contacts WHERE email = ?")
             .bind(email)
             .fetch_one(self.store.pool())
@@ -4699,8 +4699,8 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         app.website_anmelden(&mitglied, SCHLUESSEL_VEREIN).await,
         200
     );
-    assert_eq!(app.kunde_von(&patient).await, 1);
-    assert_eq!(app.kunde_von(&mitglied).await, verein);
+    assert_eq!(app.customer_of(&patient).await, 1);
+    assert_eq!(app.customer_of(&mitglied).await, verein);
     let id = app.mail_id(&mitglied, "Bitte bestätigen Sie").await;
     let l = link(&app.mail_text(&id).await, "/k/beispielverein/bestaetigen");
     let r = app
@@ -4868,7 +4868,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         danach.website_anmelden(&spaeter, SCHLUESSEL_VEREIN).await,
         200
     );
-    assert_eq!(danach.kunde_von(&spaeter).await, verein);
+    assert_eq!(danach.customer_of(&spaeter).await, verein);
     danach.mail_id(&spaeter, "Bitte bestätigen Sie").await;
 }
 
@@ -4927,7 +4927,7 @@ async fn z_adresswechsel_beim_zweiten_kunden_verlinkt_auf_seine_seite() {
         .post_json("/api/bestaetigen", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
-    assert_eq!(app.kunde_von(&neu).await, verein);
+    assert_eq!(app.customer_of(&neu).await, verein);
 }
 
 /// Swarm wie Todolino: Host, Port, Name und Benutzer als Variablen, nur das Passwort aus einer Datei (Secret).

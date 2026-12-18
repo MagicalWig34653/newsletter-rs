@@ -35,8 +35,8 @@ pub fn confirm_link(public_url: &str, token: &str) -> String {
     link(public_url, "/bestaetigen", token)
 }
 
-/// Ziele der Links in der Vormerk-Mail: bestätigen (Adresse des Formulars) und austragen (Adresse des Kunden),
-/// derselbe Token.
+/// Targets of the links in the pre-registration mail: confirm (address of the form) and unsubscribe (address of the
+/// customer), same token.
 pub fn vormerkung_links(
     confirm_base: &str,
     unsubscribe_base: &str,

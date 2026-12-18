@@ -62,8 +62,8 @@
 
   const params = new URLSearchParams(window.location.search);
   const token = params.get('token') ?? '';
-  // Öffentliche Seiten weiterer Kunden liegen unter /k/<kennung>/…; der erste Kunde hat sie ganz oben.
-  // Auf der eigenen Adresse eines Kunden (news.…) fehlt /k/…; der Server nennt den Kunden dann im Kopf der Seite.
+  // Public pages of further customers live under /k/<id>/…; the first customer has them at the root.
+  // On a customer's own address (news.…) there is no /k/…; the server then names the customer in the page head.
   const ausPfad = window.location.pathname.match(/^\/k\/([a-z0-9-]+)(?=\/|$)/)?.[1] ?? '';
   const kunde =
     ausPfad ||

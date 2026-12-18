@@ -164,7 +164,7 @@ impl App {
     }
 
     /// The customer of a request: on a customer address always that customer, otherwise as asked (see [`App::kunde`]).
-    async fn kunde_von(
+    async fn customer_of(
         &self,
         host: &Option<Extension<CustomerHost>>,
         kennung: &str,
@@ -579,7 +579,7 @@ async fn settings(
     host: Option<Extension<CustomerHost>>,
     Query(q): Query<KundeParam>,
 ) -> Response {
-    let m = match a.kunde_von(&host, &q.kunde).await {
+    let m = match a.customer_of(&host, &q.kunde).await {
         Ok(m) => m,
         Err(r) => return r,
     };
@@ -757,7 +757,7 @@ async fn signup(
         Ok(v) => v,
         Err(r) => return r,
     };
-    match a.kunde_von(&host, &b.kunde).await {
+    match a.customer_of(&host, &b.kunde).await {
         Ok(m) => store_signup(&a, &m, email, source, ip, now).await,
         Err(r) => r,
     }
@@ -1374,7 +1374,7 @@ async fn unsubscribe_link(
     if !a.allow_mail(now) {
         return sent();
     }
-    let kunde = match a.kunde_von(&host, &b.kunde).await {
+    let kunde = match a.customer_of(&host, &b.kunde).await {
         Ok(m) => m,
         Err(r) => return r,
     };
