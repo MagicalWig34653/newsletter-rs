@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tagsLabel, type AudienceTag, type TagMatch } from '../audience';
   import { onMount } from 'svelte';
   import { ArrowLeft, Pause, Play } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
@@ -12,7 +13,7 @@
   // Bericht eines freigegebenen Newsletters („Versand“): Stand, Zahlen, Nicht zustellbare, Vorschau daneben.
   let { id }: { id: string } = $props();
 
-  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number } | null; tag: { id: number; name: string | null } | null };
+  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number } | null; tags: AudienceTag[]; tag_match: TagMatch | null };
   type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[]; wartet: string | null };
   type Daten = { versand: V; bericht: Bericht; hinweis: string | null };
 
@@ -82,7 +83,7 @@
   {#if fehler}<div class="mb-4"><Ladefehler text="{fehler} Angezeigt wird der letzte Stand." {erneut} /></div>{/if}
   <div class="mb-6">
     <h1 class="break-words">{d.versand.betreff}</h1>
-    {#if d.versand.tag}<p class="m-0 text-sm">Empfänger: Tag „{d.versand.tag.name ?? 'gelöscht'}“</p>{/if}
+    {#if d.versand.tags.length}<p class="m-0 text-sm">Empfänger: {tagsLabel(d.versand.tags, d.versand.tag_match)}</p>{/if}
     <p class="m-0 text-muted-foreground">{d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
   </div>
 

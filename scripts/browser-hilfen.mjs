@@ -42,7 +42,7 @@ export function postfach(api) {
 }
 
 export function link(text, path) {
-  const m = text.match(new RegExp(`https?://\\S+${path}\\?token=[A-Za-z0-9_%-]+`));
+  const m = text.match(new RegExp(`https?://\\S+${path}\\?token=[A-Za-z0-9_%-]+(?:\\.\\d+)?`));
   if (!m) throw new Error(`kein Link ${path} in:\n${text}`);
   return m[0];
 }

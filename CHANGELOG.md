@@ -18,6 +18,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter-Auswahl einer Gruppe werden zusammen gespeichert oder gar nicht.
 
 ### Neu
+- Versand an mehrere Tags: Im Entwurf, beim Assistenten und über MCP lassen sich mehrere Tags wählen, verknüpft mit
+  „oder“ (mindestens einer) oder „und“ (alle). „Austragen“ in einer solchen Mail entfernt alle Tags, an die sie ging.
+  Das MCP-Feld `tag` von `entwurf_speichern` heißt jetzt `tags` (Liste) mit `tag_match`.
 - Die Adresse für Bestätigungen je Formular lässt sich auch im Chat mit dem Assistenten ansehen und ändern.
 - Weg über die eigene Website: Alle Namen in Bibliothek und Schnittstelle sind englisch. Eine schon eingebaute ältere
   Fassung funktioniert weiter; wer die Dateien neu herunterlädt, ersetzt `newsletter.php` und `newsletter-sdk` zusammen.

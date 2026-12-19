@@ -8,7 +8,7 @@
   // Vorschau der Mail wie sie rausgeht (Aufbau vom Server, derselbe wie beim Versand). Das HTML läuft in einem
   // `iframe` mit leerer `sandbox` und eigener Richtlinie: kein Skript, keine Formulare, Klicks bleiben im Rahmen.
   // `mailserverId` gehört dazu, weil der Absender (Von, Fußzeile) vom gewählten Mailserver kommt.
-  let { id, betreff, text, html, mailserverId = null, tag }: { id: number | null; betreff: string; text: string; html: string; mailserverId?: number | null; tag?: number } = $props();
+  let { id, betreff, text, html, mailserverId = null, tags, match }: { id: number | null; betreff: string; text: string; html: string; mailserverId?: number | null; tags?: number[]; match?: 'any' | 'all' } = $props();
 
   type Antwort = { betreff: string; absender: string | null; text: string; hat_html: boolean; url: string | null };
   let v = $state<Antwort | null>(null);
@@ -24,7 +24,7 @@
   async function laden() {
     const mein = ++zaehler;
     fehler = null;
-    const r = await anfrage<Antwort>('POST', 'versaende/vorschau', { id, betreff, text, html, tag });
+    const r = await anfrage<Antwort>('POST', 'versaende/vorschau', { id, betreff, text, html, tags, tag_match: match });
     if (mein !== zaehler) return; // eine neuere Anfrage ist unterwegs
     if (r.status === 200) {
       v = r.daten;
@@ -37,7 +37,7 @@
 
   // Neu holen nur, wenn sich die Mail ändert, nicht bei jedem Neuladen der Seite drumherum (bei laufendem Versand
   // alle paar Sekunden): `$derived` meldet nur dann weiter, wenn der Wert ein anderer ist.
-  const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId, tag]));
+  const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId, tags, match]));
   // Beim Tippen nach kurzer Pause neu holen; sonst bei jeder Änderung eine Anfrage.
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {

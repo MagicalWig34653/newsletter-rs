@@ -6360,3 +6360,114 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
     assert_eq!(data["anzahl"], 1, "{data}");
     assert!(app.mails_an(&email).await.is_empty());
 }
+
+/// Card 03B32A13: a campaign to several tags, "or" and "and", from the signup on the website to the inbox, through
+/// the assistant, and the unsubscribe link of such a mail leaves every tag of the mail.
+#[tokio::test]
+async fn z_send_to_several_tags_reaches_the_right_inboxes() {
+    let (turnstile, _) = turnstile_attrappe().await;
+    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = "e2e-website-schluessel-0123456789abcdef";
+    let file = dir.join("website-key");
+    std::fs::write(&file, format!("{key}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let file = file.to_str().unwrap();
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", key),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+        ],
+    )
+    .await;
+    let tester = unique("tagtester");
+    app.pruefadressen(&tester).await;
+    let mut mcp = app.mcp(&[]);
+    let mut ids = vec![];
+    for name in ["Shop", "Kurs"] {
+        let (err, text, d) = mcp.werkzeug("tag_speichern", json!({ "name": name }));
+        assert!(!err, "{text}");
+        ids.push(d["kennung"].as_str().unwrap().to_string());
+    }
+
+    let (both, shop, course) = (unique("both"), unique("shop"), unique("course"));
+    for (n, (email, tag)) in [(&both, 0), (&both, 1), (&shop, 0), (&course, 1)]
+        .into_iter()
+        .enumerate()
+    {
+        let ip = format!("198.51.100.{}", 120 + n);
+        let args = [&app.base, file, &ids[tag], email, &ip, "gut"];
+        let r = php_treiber("e2e_preregister.php", &args).await;
+        assert_eq!(r["ok"], true, "{r}");
+        let subject = format!("Bitte bestätigen: {}", ["Shop", "Kurs"][tag]);
+        let mail = app.mail_text(&app.mail_id(email, &subject).await).await;
+        let l = link(&mail, "/vormerkung/bestaetigen");
+        let r = app
+            .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+            .await;
+        assert_eq!(r.status(), 200);
+    }
+
+    let mut unsubscribe = None;
+    for (word, expected, phrase) in [
+        ("all", vec![&both], "mit den Tags „Kurs“ und „Shop“"),
+        (
+            "any",
+            vec![&both, &shop, &course],
+            "mit dem Tag „Kurs“ oder „Shop“",
+        ),
+    ] {
+        let subject = format!("Tags {word} {}", &tester[..8]);
+        let draft = json!({"betreff": subject, "text": "Guten Tag,\n\nNeues.\n",
+                           "tags": ["Shop", "Kurs"], "tag_match": word});
+        let (err, text, d) = mcp.werkzeug("entwurf_speichern", draft);
+        assert!(!err, "{text}");
+        let id = d["id"].as_u64().expect("id");
+        let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
+        assert!(!err && text.contains(phrase), "{text}");
+        let mail = app
+            .mail_text(&app.mail_id(&tester, &format!("[Test] {subject}")).await)
+            .await;
+        let (err, text, _) = mcp.werkzeug(
+            "freigeben",
+            json!({"id": id, "freigabe_code": code_aus(&mail)}),
+        );
+        assert!(!err && text.contains(phrase), "{text}");
+        app.warte_auf_bericht(&id.to_string(), |b| b["status"] == "done")
+            .await;
+        for person in [&both, &shop, &course] {
+            if expected.contains(&person) {
+                let mid = app.mail_id(person, &subject).await;
+                if word == "any" && person == &both {
+                    unsubscribe = Some(link(&app.mail_text(&mid).await, "/vormerkung/abmelden"));
+                }
+            } else {
+                // The report is done, so a missing mail is never sent later: only the two signup mails.
+                let got = app.mails_an(person).await;
+                assert!(
+                    !format!("{got:?}").contains(&subject),
+                    "{person} must not get {word}: {got:?}"
+                );
+            }
+        }
+    }
+
+    // One click leaves every tag of the mail.
+    let l = unsubscribe.unwrap();
+    assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
+    let t = l.split_once("token=").unwrap().1;
+    let r = app
+        .post_json("/api/interesse/abmelden", json!({ "token": t }))
+        .await;
+    assert_eq!(r.status(), 200);
+    for (tag, left) in [("Shop", 1), ("Kurs", 1)] {
+        let (err, text, d) = mcp.werkzeug("interessenten", json!({ "tag": tag }));
+        assert!(!err, "{text}");
+        assert_eq!(d["anzahl"], left, "{tag}: {text}");
+    }
+}
