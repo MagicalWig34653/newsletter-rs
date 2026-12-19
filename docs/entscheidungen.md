@@ -1492,3 +1492,10 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   braucht eine neue Test-Mail.
 - **Rechte:** Tags gehören dem ganzen Kunden, darum nur mit dem jeweiligen Recht für alle Newsletter.
 - **Gruppen** (BD23868F) sind nicht Teil davon.
+
+## 2026-12-19 – Kurzname je Kunde und englische Pfade: ein Konzept, noch nicht entschieden (Karten 088F4FEA, E6D09A52)
+
+- **Vorschlag, wartet auf Lino:** `docs/konzept/address-and-paths.md` – Liste alt → neu, änderbarer Kurzname mit
+  dauerhaft gültigen früheren Adressen, eine Stelle für alle alten Pfade, Umstellung in zwei Updates.
+- **Grund für ein Konzept:** Die Pfade sollen nur einmal wechseln; bis zu Linos Antworten wird nichts gebaut. Die
+  eigene Domain je Kunde (9BE7E000) bleibt, wie sie ist.
