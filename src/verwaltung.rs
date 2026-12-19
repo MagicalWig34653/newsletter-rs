@@ -387,23 +387,16 @@ fn fehler(status: StatusCode, text: &str) -> Response {
     api(status, json!({"fehler": text}))
 }
 
-/// Prüft eine ändernde Anfrage auf JSON und eigenen Ursprung (vor jeder Sitzungsprüfung).
+/// The shared CSRF check with the admin UI's error codes (before any session check).
 fn json_vom_eigenen_ursprung(a: &App, h: &HeaderMap) -> Result<(), Response> {
-    let json = h
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(';').next())
-        .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"));
-    if !json {
-        return Err(fehler(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json"));
-    }
-    if let Some(o) = h.get(header::ORIGIN)
-        && o.as_bytes() != a.origin.as_bytes()
-    {
-        tracing::warn!("Verwaltung: Anfrage von fremdem Ursprung abgelehnt: {o:?}");
-        return Err(fehler(StatusCode::FORBIDDEN, "csrf"));
-    }
-    Ok(())
+    crate::web::check_json_from_origin(h, &[&a.origin]).map_err(|status| {
+        let code = if status == StatusCode::FORBIDDEN {
+            "csrf"
+        } else {
+            "json"
+        };
+        fehler(status, code)
+    })
 }
 
 /// Das Tor jeder geschützten Route: Sitzung (`401`), bei `aendert` JSON, Ursprung und CSRF-Token (`415`/`403`),
@@ -2432,52 +2425,16 @@ async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
     if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.umfang("kontakte.abmelden")).await {
         return r;
     }
-    let now = (a.o.clock)();
-    // nl-frei: oben durch `kontakt_gate` geprüft
-    let r = sqlx::query(
-        "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
-         status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
-         request_email = NULL, request_ip = NULL, request_source = NULL, request_consent_version = NULL \
-         WHERE id = ? AND mandant_id = ? AND status NOT IN ('cleaned', 'ohne')",
-    )
-    .bind(millis(now))
-    .bind(id)
-    .bind(s.mandant)
-    .execute(a.o.store.pool())
-    .await;
-    match r {
-        Ok(r) if r.rows_affected() > 0 => {
-            let abgleich = match a.o.store.pool().acquire().await {
-                Ok(mut c) => crate::newsletter::abo_abgleichen(&mut c, id).await,
-                Err(e) => Err(e),
-            };
-            if let Err(e) = abgleich {
-                return failure("Abo nachziehen", e);
-            }
-        }
-        Ok(_) => {
-            // nl-frei: oben durch `kontakt_gate` geprüft
-            let da = sqlx::query_scalar::<_, String>(
-                "SELECT status FROM contacts WHERE id = ? AND mandant_id = ?",
-            )
-            .bind(id)
-            .bind(s.mandant)
-            .fetch_optional(a.o.store.pool())
-            .await;
-            return match da {
-                Ok(None) => store_fehler("Empfänger abmelden", StoreError::NotFound),
-                Ok(Some(st)) if st == crate::store::STATUS_OHNE => fehler(
-                    StatusCode::CONFLICT,
-                    "Diese Adresse ist nur vorgemerkt und bekommt keinen Newsletter.",
-                ),
-                Ok(Some(_)) => fehler(
-                    StatusCode::CONFLICT,
-                    "Dieser Empfänger ist dauerhaft ausgeschlossen und bekommt ohnehin keine Mails.",
-                ),
-                Err(e) => failure("Empfänger lesen", e),
-            };
-        }
-        Err(e) => return failure("Empfänger abmelden", e),
+    if let Err(e) =
+        a.o.store
+            .fuer(s.mandant)
+            .unsubscribe_contact(id, (a.o.clock)())
+            .await
+    {
+        return match e {
+            StoreError::State(t) => fehler(StatusCode::CONFLICT, &t),
+            e => store_fehler("Empfänger abmelden", e),
+        };
     }
     log(&a, &s, "kontakt.abmelden", ("contact", Some(id)), "").await;
     ok(json!({"ergebnis": "abgemeldet"}))
@@ -2838,7 +2795,7 @@ async fn campaign_tags(State(a): St, h: HeaderMap) -> Response {
     ok(json!({"allowed": true, "tags": rows}))
 }
 
-fn entwurf_pruefen(b: &Entwurf) -> Result<(), Response> {
+fn entwurf_pruefen(b: &Entwurf, public_url: &str) -> Result<(), Response> {
     if b.betreff.trim().is_empty() {
         return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -2851,13 +2808,23 @@ fn entwurf_pruefen(b: &Entwurf) -> Result<(), Response> {
             json!({"fehler": "Bitte einen Text eingeben.", "feld": "text"}),
         ));
     }
+    if let Some(h) = &b.html
+        && !crate::fotos::images_allowed(h, public_url)
+    {
+        return Err(api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "Ein Bild wird so nicht bei allen ankommen: Jedes Bild braucht eine Adresse, die mit \
+                   https:// beginnt, zum Beispiel aus der Mediathek Ihrer Website. Eingefügte Bilddaten und \
+                   http://-Adressen gehen nicht.", "feld": "html"}),
+        ));
+    }
     Ok(())
 }
 
 async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
     let b: Entwurf = koerper!(body);
-    if let Err(r) = entwurf_pruefen(&b) {
+    if let Err(r) = entwurf_pruefen(&b, &a.o.public_url) {
         return r;
     }
     let ziel = match ziel_pruefen(&a, &s, "versand.bearbeiten", b.newsletter).await {
@@ -2898,7 +2865,7 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
         return r;
     }
     let b: Entwurf = koerper!(body);
-    if let Err(r) = entwurf_pruefen(&b) {
+    if let Err(r) = entwurf_pruefen(&b, &a.o.public_url) {
         return r;
     }
     let html = b.html.as_deref().filter(|h| !h.trim().is_empty());
@@ -3088,7 +3055,7 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         );
     }
     let tz: chrono_tz::Tz = if b.zeitzone.is_empty() {
-        chrono_tz::Europe::Berlin
+        import::DEFAULT_TIMEZONE
     } else {
         match b.zeitzone.parse() {
             Ok(t) => t,

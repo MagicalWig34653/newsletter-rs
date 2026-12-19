@@ -387,38 +387,43 @@ fn english_fields(
         .collect()
 }
 
-/// Schutz vor Anfragen fremder Webseiten (CSRF): POST auf die API nur als JSON (`415` sonst; ein fremder
-/// Ursprung braucht dafür eine Vorabfrage, die ohne CORS-Freigabe scheitert) und, falls der Browser einen
-/// `Origin` mitschickt, nur vom eigenen Ursprung (`403` sonst). Abgelehnte Anfragen ändern nichts.
+/// The one rule against requests of foreign websites (CSRF): a changing request is JSON (`415` otherwise; a
+/// foreign origin then needs a preflight, which fails without CORS) and, if the browser sends an `Origin`, comes
+/// from one of `allowed` (`403` otherwise).
+pub(crate) fn check_json_from_origin(h: &HeaderMap, allowed: &[&str]) -> Result<(), StatusCode> {
+    let json = h
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"));
+    if !json {
+        return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    if let Some(o) = h.get(header::ORIGIN)
+        && !allowed.iter().any(|a| o.as_bytes() == a.as_bytes())
+    {
+        tracing::warn!("Request from foreign origin rejected: {o:?}");
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(())
+}
+
+/// Public API: POSTs only from the own or the customer's address. Rejected requests change nothing.
 async fn same_origin_json(
     State(a): St,
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
     if req.method() == axum::http::Method::POST {
-        let h = req.headers();
-        let json = h
-            .get(header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(';').next())
-            .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"));
-        if !json {
-            return api(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                json!({"fehler": "Bitte versuchen Sie es noch einmal."}),
-            );
-        }
         let customer_origin = req
             .extensions()
             .get::<crate::link_address::CustomerHost>()
             .map(|c| format!("https://{}", c.host));
-        if let Some(o) = h.get(header::ORIGIN)
-            && o.as_bytes() != a.origin.as_bytes()
-            && customer_origin.is_none_or(|c| o.as_bytes() != c.as_bytes())
-        {
-            tracing::warn!("API-Anfrage von fremdem Ursprung abgelehnt: {o:?}");
+        let mut allowed = vec![a.origin.as_str()];
+        allowed.extend(customer_origin.as_deref());
+        if let Err(status) = check_json_from_origin(req.headers(), &allowed) {
             return api(
-                StatusCode::FORBIDDEN,
+                status,
                 json!({"fehler": "Bitte versuchen Sie es noch einmal."}),
             );
         }

@@ -875,10 +875,13 @@ impl Server {
         let ordner = self.import_dir.as_ref().ok_or(
             "Import über den Assistenten ist nicht eingerichtet (der Import-Ordner ist auf dem Server nicht eingehängt).",
         )?;
-        let tz_name = a["zeitzone"].as_str().unwrap_or("UTC");
-        let tz: chrono_tz::Tz = tz_name
-            .parse()
-            .map_err(|_| format!("unbekannte Zeitzone {tz_name:?}"))?;
+        let tz = match a["zeitzone"].as_str() {
+            None => import::DEFAULT_TIMEZONE,
+            Some(name) => name
+                .parse()
+                .map_err(|_| format!("unbekannte Zeitzone {name:?}"))?,
+        };
+        let tz_name = tz.name();
         let ohne = match a["ohne_bestaetigung"].as_str().unwrap_or("uebernehmen") {
             "uebernehmen" => false,
             "ueberspringen" => true,
@@ -995,32 +998,17 @@ fn meldung(e: crate::store::StoreError, id: u64) -> String {
     }
 }
 
-/// Bilder im HTML nur als https-Link oder als eigenes Foto aus dem Chat: eingebettete (data:), lokale
-/// oder unverschlüsselte Bilder zeigen Mail-Programme nicht oder nicht verlässlich an.
+/// The shared image rule with the hint for the assistant.
 fn fotos_pruefen(html: &str, public_url: &str) -> Result<(), String> {
-    let eigene = crate::fotos::link(public_url, "").to_ascii_lowercase();
-    let eigene = eigene.trim_end_matches(".jpg");
-    let klein = html.to_ascii_lowercase();
-    let mut rest = klein.as_str();
-    while let Some(i) = rest.find("<img") {
-        rest = &rest[i + 4..];
-        let ende = rest.find('>').unwrap_or(rest.len());
-        let tag = &rest[..ende];
-        let src = tag.find("src").map(|j| {
-            tag[j + 3..]
-                .trim_start()
-                .trim_start_matches('=')
-                .trim_start()
-                .trim_start_matches(['"', '\''])
-        });
-        if !src.is_some_and(|s| s.starts_with("https://") || s.starts_with(eigene)) {
-            return Err("Fotos gehen nur als Link auf ein öffentlich erreichbares Bild, das mit https:// \
-                        beginnt (z. B. aus der Mediathek der Website). Ein Foto aus dem Chat übernimmt \
-                        foto_uebernehmen; sonst bitte um einen Link oder lass das Foto weg."
-                .into());
-        }
+    if crate::fotos::images_allowed(html, public_url) {
+        return Ok(());
     }
-    Ok(())
+    Err(
+        "Fotos gehen nur als Link auf ein öffentlich erreichbares Bild, das mit https:// \
+         beginnt (z. B. aus der Mediathek der Website). Ein Foto aus dem Chat übernimmt \
+         foto_uebernehmen; sonst bitte um einen Link oder lass das Foto weg."
+            .into(),
+    )
 }
 
 fn fehler(id: Value, code: i64, text: &str) -> Value {
@@ -1155,7 +1143,7 @@ fn werkzeuge() -> Value {
                 "angemeldet": {"type": "string", "description": "Dateiname der Angemeldeten im Import-Ordner"},
                 "abgemeldet": {"type": "string", "description": "Dateiname der Abgemeldeten"},
                 "bereinigt": {"type": "string", "description": "Dateiname der Bereinigten"},
-                "zeitzone": {"type": "string", "description": "Zeitzone der Zeitangaben, z. B. Europe/Berlin (Standard UTC)"},
+                "zeitzone": {"type": "string", "description": "Zeitzone der Zeitangaben, z. B. Europe/Berlin (Standard Europe/Berlin)"},
                 "ohne_bestaetigung": {"type": "string", "enum": ["uebernehmen", "ueberspringen"],
                                       "description": "Angemeldete ohne Bestätigungszeit (Standard uebernehmen)"},
                 "ausfuehren_code": {"type": "string", "description": "Code aus dem Probelauf; nur dann wird gespeichert"}

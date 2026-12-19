@@ -30,6 +30,7 @@
   let text = $state('');
   let html = $state('');
   let feldFehler = $state<Record<string, string>>({});
+  let htmlOpen = $state(false);
   let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let laeuft = $state(false);
   let code = $state('');
@@ -147,6 +148,8 @@
       await Promise.all([laden(), loadTags()]);
     } else if (r.status === 422 && typeof r.daten.feld === 'string') {
       feldFehler = { [r.daten.feld]: r.fehler ?? '' };
+      // A closed section would hide the message.
+      if (r.daten.feld === 'html') htmlOpen = true;
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
 
@@ -226,11 +229,11 @@
           <Feld id="text" titel="Text" hinweis={tag > 0 ? 'Reiner Text. Der Link zum Austragen wird automatisch angehängt.' : 'Reiner Text. Der Abmeldelink wird automatisch angehängt.'} fehler={feldFehler.text}>
             <Textarea id="text" rows={14} bind:value={text} oninput={() => (geaendert = true)} aria-invalid={feldFehler.text ? 'true' : undefined} aria-describedby="text-hinweis{feldFehler.text ? ' text-fehler' : ''}" />
           </Feld>
-          <details class="rounded-lg border px-3 py-2">
+          <details class="rounded-lg border px-3 py-2" bind:open={htmlOpen}>
             <summary class="cursor-pointer text-sm font-medium">HTML-Fassung (freiwillig)</summary>
             <div class="mt-3">
-              <Feld id="html" titel="HTML" hinweis="Leer lassen, dann geht nur der Text hinaus.">
-                <Textarea id="html" rows={8} class="font-mono text-xs" bind:value={html} oninput={() => (geaendert = true)} aria-describedby="html-hinweis" />
+              <Feld id="html" titel="HTML" hinweis="Leer lassen, dann geht nur der Text hinaus." fehler={feldFehler.html}>
+                <Textarea id="html" rows={8} class="font-mono text-xs" bind:value={html} oninput={() => (geaendert = true)} aria-invalid={feldFehler.html ? 'true' : undefined} aria-describedby="html-hinweis{feldFehler.html ? ' html-fehler' : ''}" />
               </Feld>
             </div>
           </details>

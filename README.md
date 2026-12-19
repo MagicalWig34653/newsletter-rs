@@ -285,7 +285,7 @@ Datei und Zeilennummer und einem Exit-Code ≠ 0 ab.
 `Email Address` (auch `E-Mail-Adresse`), fehlende und unbekannte Spalten sind in Ordnung. Eine Datei mit
 `UNSUB_TIME` oder `CLEAN_TIME` wird nicht als Angemeldete angenommen. BOM, CRLF und Felder in Anführungszeichen
 mit Kommas oder Zeilenumbrüchen werden verarbeitet. Zeitangaben (`YYYY-MM-DD HH:MM:SS`) gelten in der Zeitzone
-aus `--zeitzone` (Standard UTC) und werden in UTC gespeichert.
+aus `--zeitzone` (Standard Europe/Berlin, wie in der Verwaltung und beim Assistenten) und werden in UTC gespeichert.
 
 **Regeln:**
 

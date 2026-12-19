@@ -1506,3 +1506,13 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   der Verwaltung (`link_address::Checker`). Recht wie dort (`kunde.verwalten`) und `assistent.versenden`. Die
   Passkey-Rückfrage der Verwaltung gibt es im MCP nicht; geschützt ist der Schritt durch die Prüfung der Adresse.
 - **Benennung:** Beide Wege heißen überall „Eigene Domain (DNS)“ und „Über Ihre Website (SDK)“; Fehler stehen am Feld.
+
+## 2026-12-19 – Eine Regel, eine Stelle: Abmelden, Ursprung, Import-Zeitzone, Bilder (Karte B30C77D5)
+
+- **Entscheidung:** Abgemeldet wird nur im Store (`mark_unsubscribed`), die Prüfung „JSON und eigener Ursprung“ steht in
+  `web::check_json_from_origin`, die Import-Zeitzone ist überall `import::DEFAULT_TIMEZONE` (Europe/Berlin), die
+  Bild-Regel ist `fotos::images_allowed` und gilt beim Speichern über Assistent, Verwaltung und Kommandozeile. Hex nur aus
+  `hilfe.rs`.
+- **Grund:** Die Kopien waren auseinandergelaufen (offene Anfrage blieb nach Abmelden per Link stehen, 1–2 Stunden
+  andere Einwilligungszeiten, Bilder ohne `https://` gingen durch). Umgebungsvariablen an `config.rs` vorbei bleiben
+  wie in der Befundliste „später“.

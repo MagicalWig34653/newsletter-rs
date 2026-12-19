@@ -641,20 +641,39 @@ impl Store {
                 .fetch_optional(&mut *tx)
                 .await?
                 .ok_or(StoreError::NotFound)?;
-        // nl-frei: Öffentlicher Weg: Anmeldung, Bestätigung, Abmeldung und Spiegel von Stufe B, keine Sicht der Verwaltung
-        sqlx::query(
-            "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
-             status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, \
-             request_email = NULL WHERE id = ?",
-        )
-        .bind(millis(now))
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-        crate::newsletter::abo_abgleichen(&mut tx, id).await?;
+        mark_unsubscribed(&mut tx, id, now).await?;
         let c = contact_by_id(&mut *tx, id).await?;
         tx.commit().await?;
         Ok(c)
+    }
+
+    /// Unsubscribes a contact of this customer on behalf of the admin UI. Permanently excluded and
+    /// pre-registered-only addresses keep their state. The caller has checked the contact against its scope.
+    pub async fn unsubscribe_contact(&self, id: u64, now: DateTime<Utc>) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        // nl-frei: the caller checked the contact with `kontakt_gate`
+        let status: String = sqlx::query_scalar(
+            "SELECT status FROM contacts WHERE id = ? AND mandant_id = ? FOR UPDATE",
+        )
+        .bind(id)
+        .bind(self.mandant)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+        if status == STATUS_OHNE {
+            return Err(StoreError::State(
+                "Diese Adresse ist nur vorgemerkt und bekommt keinen Newsletter.".into(),
+            ));
+        }
+        if status == "cleaned" {
+            return Err(StoreError::State(
+                "Dieser Empfänger ist dauerhaft ausgeschlossen und bekommt ohnehin keine Mails."
+                    .into(),
+            ));
+        }
+        mark_unsubscribed(&mut tx, id, now).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Kontakt einer angemeldeten Adresse für eine Mail mit neuem Abmelde-Link. `NotFound`, wenn die
@@ -698,6 +717,27 @@ pub enum AdressFall {
     Abgelehnt,
     Ersetzen { alt: String },
     Wechsel { alt: String },
+}
+
+/// The only place that unsubscribes: keeps the first time of unsubscribing and drops open requests.
+async fn mark_unsubscribed(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    id: u64,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    // nl-frei: callers resolve the contact by its own token or check it with `kontakt_gate`
+    sqlx::query(
+        "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
+         status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
+         request_email = NULL, request_ip = NULL, request_source = NULL, request_consent_version = NULL \
+         WHERE id = ?",
+    )
+    .bind(millis(now))
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
+    crate::newsletter::abo_abgleichen(tx, id).await?;
+    Ok(())
 }
 
 async fn adresse_notieren(
