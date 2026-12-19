@@ -1532,3 +1532,13 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
 - **Grund:** Die Kopien waren auseinandergelaufen (offene Anfrage blieb nach Abmelden per Link stehen, 1–2 Stunden
   andere Einwilligungszeiten, Bilder ohne `https://` gingen durch). Umgebungsvariablen an `config.rs` vorbei bleiben
   wie in der Befundliste „später“.
+
+## 2026-12-19 – Zustellbarkeit: Domain-Prüfung auf „Zustellung“, Spam-Einschätzung am Entwurf (Karte B4361309, Konzept)
+
+- **Entscheidung (angenommen am 19.12. ohne Anmerkung, gebaut wird wie empfohlen):** Je Mailserver SPF, DKIM, DMARC, Rückwärtsauflösung,
+  Sperrlisten und MX auf der Seite „Zustellung“ (Versand-Adresse aus der Prüf-Mail; Sperrlisten mit Gegenprobe, Fehler-Antworten
+  gelten als „nicht geprüft“; vorgeschlagen nur SpamCop, Spamhaus frei nur nicht-gewerblich); der
+  Erklärkasten auf „Mailserver“ zieht dorthin um. DKIM über eine Prüf-Mail an die eigene Absenderadresse, abgeholt mit
+  dem POP3-Abruf der Zustell-Analyse. Spam-Einschätzung aus eigenen Regeln am Entwurf, warnt nur. Kein fremder
+  Prüfdienst, kein `rspamd` (fragt in der Grundeinstellung fremde Listen ab). Konzept: `konzept/zustellbarkeit.md`.
+- **Grund:** Inhalte bleiben im Haus, und jede Prüfung gibt es an genau einer Stelle.
