@@ -12,17 +12,22 @@ werden hier nicht noch einmal vorgeschlagen.
 - **Rollen statt Einzelhäkchen:** Je Kunde gibt man einer Person eine Rolle: Verwaltung, Redaktion, Adresspflege,
   Nur ansehen. Eigene Rollen bleiben möglich.
 - **Alles auf der Seite der Person:** je Kunde die Rolle und in Worten, was sie darf.
-- **Sicherer:** Niemand vergibt mehr, als sie oder er selbst darf.
+- **Sicherer:** Niemand vergibt mehr, als man selbst darf, und im Chat geht nie mehr als in der
+  Oberfläche.
 
 ## Fragen (Bilder dazu weiter unten)
 
 1. **„Gruppen“ in „Rollen“ umbenennen**, mit den vier fertigen Rollen? Empfehlung: ja. (Bild „Reiter Rollen“.)
-2. Soll **Redaktion** Newsletter selbst **freigeben** (verschicken) dürfen? Empfehlung: nein, das macht Verwaltung.
-3. **Niemand vergibt mehr, als sie oder er selbst darf?** Empfehlung: ja. (Bild „Niemand vergibt mehr“.)
+2. Soll **Redaktion** Newsletter selbst **freigeben** (verschicken) dürfen? Empfehlung: nein, das macht Verwaltung. Dafür
+   muss sich der **Chat** mit ändern: Heute erlaubt das eine Chat-Häkchen „schreiben“ dort auch das Verschicken.
+   (Abschnitt 6.)
+3. **Niemand vergibt oder ändert mehr, als man selbst darf?** Empfehlung: ja. (Bild „Niemand vergibt mehr“.)
 4. Soll man **„Alle Kunden verwalten“ in der Oberfläche** einer zweiten Person geben und nehmen können? Empfehlung: ja,
    mit Bestätigung; die letzte solche Person bleibt.
 5. Rollen auch **im Assistenten** ändern? Empfehlung: ja, mit demselben Code per E-Mail wie beim Löschen
    (Frage 5 im anderen Konzept). „Alle Kunden verwalten“ nie im Assistenten.
+6. Darf die **Verwaltung eines Kunden** Personen **bei ihrem Kunden selbst entfernen**? Empfehlung: ja. (Im anderen
+   Konzept kann das bisher nur, wer alle Kunden verwaltet.)
 
 ## Was es heute gibt
 
@@ -41,12 +46,42 @@ werden hier nicht noch einmal vorgeschlagen.
 | | Mitarbeiter | Verwaltung eines Kunden | Alle Kunden verwalten |
 |---|---|---|---|
 | Sieht | nur seine Kunden, je nach Rolle | alles bei seinem Kunden | alle Kunden |
-| Lädt Personen ein | nein | ja, bei seinem Kunden | ja, überall |
-| Gibt Rollen | nein | bis zu den eigenen Rechten | alle |
-| Fügt vorhandene Person einem weiteren Kunden hinzu, verschiebt, entfernt | nein | nein | ja |
+| Legt Personen an (mit mindestens einer Rolle) | nein | ja, bei seinem Kunden | ja, überall |
+| Gibt und nimmt Rollen | nein | bis zu den eigenen Rechten | alle |
+| Ändert, sperrt, setzt zurück oder entfernt Personen, die mehr dürfen | nein | nein | ja |
+| Entfernt eine Person bei diesem Kunden (Frage 6) | nein | ja, wenn die Person nicht mehr darf | ja |
+| Fügt vorhandene Person einem weiteren Kunden hinzu oder verschiebt sie | nein | nein | ja |
 | Legt Kunden an, löscht sie, ändert Server-Einstellungen | nein | nein | ja |
 
-Die letzten beiden Zeilen gelten heute schon oder kommen aus dem anderen Konzept.
+Die letzten beiden Zeilen gelten heute schon oder kommen aus dem anderen Konzept. „Verwaltung eines Kunden“ heißt:
+jede Person mit dem Recht „Personen anlegen“; hat sie weniger Rechte als die Rolle „Verwaltung“, gelten ihre.
+
+## Die vier fertigen Rollen
+
+| Recht | Verwaltung | Redaktion | Adresspflege | Nur ansehen |
+|---|---|---|---|---|
+| Empfänger und Übersicht ansehen | ja | ja | ja | ja |
+| Empfänger hinzufügen | ja | – | ja | – |
+| Adresse eines Empfängers ändern | ja | – | ja | – |
+| Empfänger abmelden | ja | – | ja | – |
+| Empfängerliste herunterladen | ja | – | – | – |
+| Adressen aus Mailchimp übernehmen | ja | – | – | – |
+| Newsletter und Berichte ansehen | ja | ja | – | ja |
+| Newsletter schreiben und Test-Mails schicken | ja | ja | – | – |
+| Freigeben (verschicken), anhalten, fortsetzen | ja | – (Frage 2) | – | – |
+| Name eines Newsletters ändern | ja | ja | ja | – |
+| Kennung eines Newsletters ändern | ja | – | – | – |
+| Im Chat nachfragen | ja | ja | – | ja |
+| Im Chat arbeiten, soweit die anderen Rechte es erlauben | ja | ja | – | – |
+| Personen anlegen, sperren, Rollen geben | ja | – | – | – |
+| Rollen anlegen und ändern | ja | – | – | – |
+| Mailserver und Absender einrichten | ja | – | – | – |
+| Einstellungen ansehen | ja | – | – | – |
+| Farbe, Texte der Anmeldeseite, Website-Anbindung ändern | ja | – | – | – |
+
+„Verwaltung“ und „Adresspflege“ gibt es schon, ihre Rechte bleiben genau so. „Redaktion“ und „Nur ansehen“ sind neu.
+Alle vier gelten für alle Newsletter. „Adresspflege“ darf heute Newsletter-Namen ändern; das geht nur im Chat, und
+dorthin hat die Rolle keinen Zugang.
 
 ## 1. Rolle je Kunde, sichtbar
 
@@ -56,8 +91,11 @@ Die letzten beiden Zeilen gelten heute schon oder kommen aus dem anderen Konzept
 ![Seite je Person, Handy](../bilder/rights-concept/02-person-handy.png)
 
 Die Seite je Person aus dem anderen Konzept bekommt statt der zwei Abschnitte „Gruppen“ und „Kunden“ **eine Karte je
-Kunde**. Wer nur einen Kunden verwaltet, sieht nur dessen Karte, ohne „Verschieben“, „Entfernen“, „Weiterer Kunde“
-und „Alle Kunden verwalten“.
+Kunde**. Wer nur einen Kunden verwaltet, sieht nur dessen Karte, mit „Rollen ändern“ und „Entfernen“ (Abschnitt 3). Aus „Benutzer“ wird überall **„Personen“**, wie in der Überschrift der Seite (auch der Knopf „Person anlegen“,
+im anderen Konzept noch „Benutzer anlegen“).
+
+**Für welche Newsletter** eine Rolle gilt, gehört zur Rolle, nicht zur Person; die Karte sagt das so. Wer jemandem nur
+einen Newsletter geben will, legt dafür eine eigene Rolle an (im Beispiel „Ansehen Vereinsnachrichten“).
 
 ![Rollen wählen, Rechner](../bilder/rights-concept/03-role-picker-rechner.png)
 ![Rollen wählen, Handy](../bilder/rights-concept/03-role-picker-handy.png)
@@ -77,21 +115,43 @@ und „Alle Kunden verwalten“.
 
 - „Redaktion“ und „Nur ansehen“ kommen bei allen Kunden dazu. Bestehende Personen behalten genau ihre Rechte.
 - „Verwaltung“ lässt sich nicht löschen.
-- Die Auswahl „für welche Newsletter“ bleibt, wie sie ist.
+- Die Auswahl „für welche Newsletter“ bleibt in der Rolle, wie heute in der Gruppe.
 - Beim Anlegen einer Person (anderes Konzept) heißt das Feld dann „Rollen“ statt „Gruppen“.
 
-## 3. Grenzen beim Vergeben
+## 3. Grenzen beim Vergeben, Ändern und Entfernen
 
 ![Niemand vergibt mehr, Rechner](../bilder/rights-concept/08-limited-rechner.png)
 ![Niemand vergibt mehr, Handy](../bilder/rights-concept/08-limited-handy.png)
 
-Gilt beim Einladen, beim Ändern der Rollen und beim Bearbeiten einer Rolle, auch für die Newsletter-Auswahl und im
-Assistenten.
+Gilt beim Anlegen, beim Geben und Wegnehmen von Rollen, beim Bearbeiten und Löschen einer Rolle, auch für die
+Newsletter-Auswahl und im Assistenten.
+
+![Person darf mehr, Rechner](../bilder/rights-concept/17-more-rights-rechner.png)
+![Person darf mehr, Handy](../bilder/rights-concept/17-more-rights-handy.png)
+
+Wer **weniger** darf als eine Person, kann an ihr nichts ändern: keine Rolle nehmen, nicht entfernen, nicht sperren,
+nicht zurücksetzen.
+
+![Sicht der Verwaltung eines Kunden, Rechner](../bilder/rights-concept/15-own-customer-rechner.png)
+![Sicht der Verwaltung eines Kunden, Handy](../bilder/rights-concept/15-own-customer-handy.png)
+![Entfernen, Rechner](../bilder/rights-concept/16-remove-confirm-rechner.png)
+![Entfernen, Handy](../bilder/rights-concept/16-remove-confirm-handy.png)
+
+- **Entfernen** ist ein eigener Knopf (Frage 6). Heute geschieht es versteckt: alle Häkchen weg, und bei Personen mit
+  weiteren Kunden endet die Zuordnung. Ist es der einzige Kunde, wird der Zugang gesperrt, wie im anderen Konzept. Die
+  Verwaltung erfährt dabei nichts über andere Kunden der Person.
+- **Ohne Rolle** kann man nicht mehr speichern. Wer heute schon keine hat, bleibt sichtbar mit „keine Rolle“, sieht
+  nichts und wird gebeten, sich an die Verwaltung zu wenden (Bild „Ohne Rolle“).
+- Sperren und Zurücksetzen bei Personen mit mehreren Kunden bleiben wie heute dem vorbehalten, der alle verwaltet.
 
 ## 4. Alle Kunden verwalten
 
 ![Geben, Rechner](../bilder/rights-concept/09-all-customers-rechner.png)
 ![Geben, Handy](../bilder/rights-concept/09-all-customers-handy.png)
+![Recht vorhanden, Rechner](../bilder/rights-concept/09b-has-all-rechner.png)
+![Recht vorhanden, Handy](../bilder/rights-concept/09b-has-all-handy.png)
+![Wegnehmen, Rechner](../bilder/rights-concept/09c-take-confirm-rechner.png)
+![Wegnehmen, Handy](../bilder/rights-concept/09c-take-confirm-handy.png)
 ![Letzte Person, Rechner](../bilder/rights-concept/10-last-one-rechner.png)
 ![Letzte Person, Handy](../bilder/rights-concept/10-last-one-handy.png)
 
@@ -107,6 +167,17 @@ Die Seite „Server“ sowie „Kunde anlegen“ und „umbenennen“ nutzen das
 Änderungen; das eigene Bestätigungsfeld der Server-Seite entfällt. Dasselbe gilt für das Stilllegen, Löschen,
 Verschieben und Entfernen aus dem anderen Konzept. Der zweite Teil der Karte 043A3814 (Newsletter-Auswahl einer
 Gruppe mit Bestätigung, alles in einem Schritt) ist schon gebaut.
+
+## 6. Im Chat nie mehr als in der Oberfläche
+
+Heute prüft der Assistent beim Verschicken nur das Chat-Häkchen „Newsletter schreiben, testen, freigeben und anhalten“,
+nicht das Recht zum Freigeben. Eine „Redaktion“ könnte also entweder im Chat gar nicht schreiben oder dort auch
+verschicken. Vorschlag: Jede Aktion im Chat braucht **beides**, das Chat-Häkchen **und** das Recht, das dieselbe Aktion
+in der Oberfläche braucht (Verschicken und Anhalten: „freigeben“; Mailchimp: „übernehmen“; Schreiben: „schreiben“).
+
+- „Verwaltung“ merkt davon nichts.
+- **Folge:** Wer eine eigene Gruppe mit dem Chat-Häkchen, aber ohne „freigeben“ hat, kann danach im Chat nicht mehr
+  verschicken. Das Chat-Häkchen heißt dann nur noch „Im Chat arbeiten, soweit die anderen Häkchen es erlauben“.
 
 ## Fehler, Laden, ohne Rolle
 
@@ -136,14 +207,15 @@ Schätzung für den Bau durch Agenten, je mit Tests (erst rot), E2E, Bildern und
 |---|---|---|---|
 | Rolle je Kunde sichtbar | S | 2–3 h | „Darf / darf nicht“ auf der Seite der Person und in der Liste |
 | Rollen verwalten | M | 3–4 h | Umbenennen der Beschriftung, zwei neue Vorlagen, Rolle umbenennen und löschen |
-| Grenzen beim Vergeben | S | 2–3 h | eine zentrale Prüfung, Matrix-Test erweitern |
+| Grenzen beim Vergeben und Entfernen | M | 3–4 h | eine zentrale Prüfung, Entfernen-Knopf, Matrix-Test erweitern |
+| Chat richtet sich nach den Rechten | S | 2–3 h | jedes Werkzeug prüft zusätzlich das Recht der Oberfläche, Häkchen umbenennen, Test je Werkzeug |
 | Alle Kunden verwalten | S | 2–3 h | geben, nehmen, letzte Person, Hinweis-Mail |
 | Eine Art zu bestätigen | S | 1–2 h | Server-Seite und Kunden (043A3814) |
 | Assistent | S | 2–3 h | Rollen ansehen und ändern |
-| **Zusammen** | **L** | **12–18 h** | |
+| **Zusammen** | **L** | **15–22 h** | |
 
-**Empfehlung:** bauen, **nach** 8466046A (die Seite je Person ist die Grundlage). Die Grenze beim Vergeben und die
-Bestätigung auf der Server-Seite sind unabhängig davon und können zuerst kommen.
+**Empfehlung:** bauen, **nach** 8466046A (die Seite je Person ist die Grundlage). Die Grenze beim Vergeben, der Chat und
+die Bestätigung auf der Server-Seite sind unabhängig davon und können zuerst kommen.
 
 ## Für den Bau
 
