@@ -1621,3 +1621,14 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
   nicht; „Bestätigungs-Mail aus“ gilt je Kunde (Einstellung des Standard-Newsletters).
 - **Namen:** Die vor der Regel „Code nur Englisch“ geschriebenen deutschen Namen aus Stufe C sind unverändert übernommen;
   Neues ist englisch. Umbenennen gehört zur laufenden Umstellung des Altcodes.
+
+## 2026-12-19 – Release-Kanal aus der Vorlage, neuer Name (Karte 7DB10F41)
+
+- **Entscheidung:** `NEWSLETTER_RELEASE_CHANNEL` (vorher `…_KANAL`) steht nicht mehr in `.env.example`. Ohne Zeile gilt
+  `stable`, solange noch kein Stand gemerkt ist, und `update.sh` trägt das dann ein; Bestand ohne Zeile bleibt
+  `rolling`. Ersetzt den Vorlagen-Eintrag vom 18.12. Ändern weiter mit `settings.sh`, nicht in der Verwaltung.
+  **Grund:** Der Wert muss vor dem Start nicht feststehen; die Verwaltung kann ihn nicht liefern, `update.sh` liest ihn
+  ohne laufendes Programm.
+- **Alter Name:** wird gelesen, die `.env` wird nicht umgeschrieben. Checkt `stable` Skripte eines älteren Releases
+  aus, die nur den alten Namen kennen, schreibt das Update ihn dazu. **Grund:** sonst fiele die Installation dort auf
+  `rolling`.

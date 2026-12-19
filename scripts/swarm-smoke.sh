@@ -156,7 +156,7 @@ grep -qF "127.0.0.1:38090" "$TMP/setup.out" || fehler "setup.sh nennt das Ziel d
 grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_A" "$P/.env" || fehler ".env ohne NEWSLETTER_IMAGE_TAG=$TAG_A"
 # Standardweg: außer den Pflichtangaben (und dem Stand) steht in .env, was die Vorlage vorgibt.
 abweichend=$(comm -13 <(grep -E '^[A-Z_]+=' "$P/.env.example" | sort) <(grep -E '^[A-Z_]+=' "$P/.env" | sort) | cut -d= -f1 | tr '\n' ' ')
-[[ "$abweichend" == "DB_HOST DB_PASSWORD_SECRET NEWSLETTER_IMAGE_TAG NEWSLETTER_IMAGE_TAG_PREVIOUS NEWSLETTER_PUBLIC_URL " ]] ||
+[[ "$abweichend" == "DB_HOST DB_PASSWORD_SECRET NEWSLETTER_IMAGE_TAG NEWSLETTER_IMAGE_TAG_PREVIOUS NEWSLETTER_PUBLIC_URL NEWSLETTER_RELEASE_CHANNEL " ]] ||
   fehler "Standardlauf ändert mehr als die Pflichtangaben: $abweichend"
 ! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$P/.env" || fehler "Schlüssel der Mailserver-Passwörter steht in .env"
 ! grep -q 'nur-smoke-test' "$P/.env" || fehler "DB-Passwort steht in .env"
