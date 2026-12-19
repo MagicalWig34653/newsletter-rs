@@ -169,6 +169,24 @@ impl Store {
             .ok_or(StoreError::NotFound)
     }
 
+    /// Whether the website of `customer` may still submit the form `public_id`, which belongs to another one now.
+    pub async fn was_form_customer(
+        &self,
+        public_id: &str,
+        customer: u64,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Result<bool, StoreError> {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM former_form_customers WHERE public_id = ? AND customer_id = ? AND valid_until > ?",
+        )
+        .bind(public_id)
+        .bind(customer)
+        .bind(crate::store::millis(now))
+        .fetch_one(self.pool())
+        .await?;
+        Ok(n > 0)
+    }
+
     /// Public lookup across customers. The test proof is needed only in administration.
     pub async fn way_public(&self, public_id: &str) -> Result<(u64, Way), StoreError> {
         let q = format!(

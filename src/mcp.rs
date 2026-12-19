@@ -145,7 +145,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
         .collect()
 }
 
-mod personen;
+mod assign;
 mod tags;
 
 /// Way of the address in mails as the assistant names it.
@@ -449,9 +449,10 @@ impl Server {
     async fn werkzeug(&self, user: Option<u64>, name: &str, args: &Value) -> Ergebnis {
         match name {
             "kunden" => return self.kunden(user).await,
-            // Personen gelten über alle Kunden: keine Kundenwahl, nur Superadmins.
-            "personen" => return self.personen(user).await,
-            "person_kunde" => return self.person_kunde(args, user).await,
+            // People and assignments reach across all customers: no customer selection, superadmins only.
+            "people" => return self.people(user).await,
+            "person_customers" => return self.person_customers(args, user).await,
+            "customer_assign" => return self.customer_assign(args, user).await,
             _ => {}
         }
         if scope(name).is_none() {
@@ -1261,7 +1262,7 @@ fn werkzeuge() -> Value {
             w["inputSchema"]["properties"]["kunde"] = kunde.clone();
             l.push(w);
         }
-        l.extend(personen::werkzeuge());
+        l.extend(assign::tools());
         l.push(json!({
             "name": "customer_link_check",
             "title": "Adresse in E-Mails prüfen",

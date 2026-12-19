@@ -1728,6 +1728,8 @@ const PRUEFUNGEN: &[&str] = &[
     "list_campaigns",
     "Umfang::kontakte",
     "Umfang::versaende",
+    // Assigning to another customer: only who manages all customers gets that far.
+    "superadmin_gate",
 ];
 
 /// `nl-frei:` gilt nur mit benannter Prüfung: eine aus [`PRUEFUNGEN`] oder ein Recht in Backticks. Wo gar keine

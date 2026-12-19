@@ -205,11 +205,14 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(benutzer_gruppen),
         )
         .route("/verwaltung/api/protokoll", get(protokoll))
-        .route("/verwaltung/api/personen/{id}", get(personen::lesen))
+        .route("/verwaltung/api/people/{id}", get(assign::person))
         .route(
-            "/verwaltung/api/personen/{id}/kunden",
-            post(personen::aendern),
+            "/verwaltung/api/people/{id}/customers",
+            post(assign::person_change),
         )
+        .route("/verwaltung/api/assign/targets", get(assign::targets))
+        .route("/verwaltung/api/assign/preview", post(assign::preview))
+        .route("/verwaltung/api/assign", post(assign::apply))
         .route(
             "/verwaltung/api/gruppen",
             get(gruppen_liste).post(gruppe_anlegen),
@@ -533,8 +536,8 @@ macro_rules! koerper {
     };
 }
 
+mod assign;
 mod link_address;
-mod personen;
 mod tags;
 mod ways;
 pub(crate) use ways::way_with_snippet;
