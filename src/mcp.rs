@@ -15,6 +15,7 @@
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
 
 use crate::import::{self, Art, Optionen};
+use crate::link_address::{AddressError, Checker};
 use crate::mailer::Mailer;
 use crate::mailserver::MANDANT;
 use crate::mandanten::Mandant;
@@ -405,11 +406,7 @@ impl Server {
         let m = self.store.kunde().await.map_err(|e| e.to_string())?;
         let url = m.basis(&self.settings.public_url);
         let mode = link_mode(&m);
-        let host = m
-            .link_url
-            .as_deref()
-            .and_then(|u| u.strip_prefix("https://"));
-        let Some(host) = host else {
+        if mode == crate::link_address::MODE_SYSTEM {
             return Ok((
                 format!(
                     "{} verschickt Links über die Adresse des Newsletter-Systems ({url}). Eine eigene Adresse \
@@ -418,20 +415,30 @@ impl Server {
                 ),
                 json!({"mode": mode, "url": url, "ok": true}),
             ));
-        };
-        let target = self.installation.link_check_target();
-        match crate::link_address::check_subdomain(host, &self.key, &target).await {
+        }
+        match self.link_checker().saved(&m).await {
             Ok(()) => Ok((
                 format!("Die Adresse {url} von {} funktioniert.", m.name),
                 json!({"mode": mode, "url": url, "ok": true}),
             )),
-            Err(t) => Ok((
+            Err(AddressError::Input { message, .. }) => Ok((
                 format!(
-                    "Die Adresse {url} von {} funktioniert gerade nicht: {t}",
+                    "Die Adresse {url} von {} funktioniert gerade nicht: {message}",
                     m.name
                 ),
-                json!({"mode": mode, "url": url, "ok": false, "problem": t}),
+                json!({"mode": mode, "url": url, "ok": false, "problem": message}),
             )),
+            Err(AddressError::Store(e)) => Err(e.to_string()),
+        }
+    }
+
+    /// The same address check as in the administration.
+    fn link_checker(&self) -> Checker<'_> {
+        Checker {
+            store: &self.store,
+            key: &self.key,
+            target: self.installation.link_check_target(),
+            public_url: &self.settings.public_url,
         }
     }
 

@@ -396,9 +396,17 @@ async fn cd_two_customers_with_own_addresses() {
     assert_eq!(app.host_get(VEREIN_HOST, "/anmelden").await.status(), 200);
 
     // The assistant names the address and can check it.
-    let mut m = app.mcp(&[]);
+    let mut m = app.mcp(&[
+        ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ("NEWSLETTER_LISTEN", app.base.trim_start_matches("http://")),
+    ]);
     let (f, t, _) = m.werkzeug("kunden", json!({}));
     assert!(!f && t.contains(PRAXIS_HOST), "{t}");
+    let (failed, message, result) =
+        m.werkzeug("customer_link_check", json!({"customer": "Standard"}));
+    assert!(!failed, "{message}");
+    assert_eq!(result["mode"], "subdomain", "{message}");
+    assert_eq!(result["ok"], true, "{message}");
     let (failed, message, result) =
         m.werkzeug("customer_link_check", json!({"customer": "Beispielverein"}));
     assert!(!failed, "{message}");
@@ -726,6 +734,51 @@ async fn cd_way_a_links_from_the_mail_on_the_website_page() {
         )
         .await;
     assert_eq!(s, 200, "{a}");
+}
+
+#[tokio::test]
+async fn cd_assistant_checks_the_website_page() {
+    const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", KEY),
+            ("NEWSLETTER_TURNSTILE_SECRET", "t"),
+            ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ],
+    )
+    .await;
+    let site = php_site(&app.base, KEY).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let body = json!({"mode": "website", "url": site.url});
+    let (s, a) = app.k_post(&chef, 1, "link-address", body.clone()).await;
+    assert_eq!(s, 200, "{a}");
+
+    // The test hook is needed by the assistant too (it runs as its own process).
+    let mut m = app.mcp(&[
+        ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ("NEWSLETTER_LISTEN", app.base.trim_start_matches("http://")),
+    ]);
+    let check = json!({});
+    let (failed, message, result) = m.werkzeug("customer_link_check", check.clone());
+    assert!(!failed && message.contains("funktioniert."), "{message}");
+    assert_eq!(result["mode"], "website", "{message}");
+    assert_eq!(result["ok"], true, "{message}");
+
+    // A new key file that is not uploaded yet: the page still answers with the old key.
+    let (s, a) = app
+        .k_post(&chef, 1, "link-address/key", json!({"replace": true}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let (s, admin) = app.k_post(&chef, 1, "link-address", body).await;
+    assert_eq!(s, 422, "{admin}");
+    let (failed, message, result) = m.werkzeug("customer_link_check", check);
+    assert!(!failed, "{message}");
+    assert_eq!(result["ok"], false, "{message}");
+    assert!(message.contains("Schlüssel passt nicht"), "{message}");
+    // The same answer as in the administration.
+    assert_eq!(result["problem"], admin["error"], "{message}");
 }
 
 #[tokio::test]
