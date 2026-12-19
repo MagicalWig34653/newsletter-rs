@@ -1545,3 +1545,4 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   überschreiten, und der Chat durfte mehr als die Oberfläche.
 - **Folge:** Eigene Gruppen mit Chat-Recht ohne Verwaltungsrecht (etwa ohne „Versände freigeben“) verlieren das
   jeweilige Werkzeug, bis das Häkchen gesetzt ist.
+Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperson deren Rechte erbt“ zur Anmeldung.

@@ -946,11 +946,13 @@ async fn x_zuruecksetzen_beendet_adresswechsel_und_alte_links() {
     assert_eq!(r.status, 404, "der ältere Link ist verbraucht: {}", r.v);
 }
 
+/// The administration of one customer cannot lock out the person who manages all customers, and so cannot take over
+/// those rights.
 #[tokio::test]
-async fn x_wer_betreiber_wird_braucht_sofort_die_zweite_stufe() {
+async fn x_administration_cannot_lock_out_the_superadmin() {
     let app = start_anmeldung(&[]).await;
-    let betrieb = unique("betrieb");
-    einladen(&app, &betrieb, "Betrieb");
+    let owner = unique("owner");
+    einladen(&app, &owner, "Owner");
     let email = unique("kim");
     let t = einladen(&app, &email, "Kim Beispiel");
     let mut b = browser(&app, "10.14.0.1");
@@ -961,29 +963,25 @@ async fn x_wer_betreiber_wird_braucht_sofort_die_zweite_stufe() {
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
-    // Eine zweite, noch offene Anmeldung mit Mail-Code.
-    let mut c = browser(&app, "10.14.0.2");
-    let r = c.anmelden(&email, PASSWORT).await;
-    assert_eq!(r.v["schritt"], "code", "{}", r.v);
-    let vorgang = r.v["vorgang"].clone();
-    let code = mail_code(&app, &email, 1).await;
 
-    // Kim sperrt die letzte Person mit Rechten über alle Kunden und erbt diese Rechte.
-    let liste = b.get("benutzer").await;
-    let id = liste.v["benutzer"]
+    let list = b.get("benutzer").await;
+    let entry = list.v["benutzer"]
         .as_array()
-        .unwrap_or_else(|| panic!("{}", liste.v))
+        .unwrap_or_else(|| panic!("{}", list.v))
         .iter()
-        .find(|u| u["email"] == betrieb.as_str())
-        .unwrap()["id"]
-        .as_u64()
+        .find(|u| u["email"] == owner.as_str())
         .unwrap();
-    let r = b.post(&format!("benutzer/{id}/sperren"), json!({})).await;
-    assert_eq!(r.status, 200, "{}", r.v);
-
-    assert!(!b.angemeldet().await, "Sitzung ohne zweite Stufe endet");
-    let r = c
-        .post("anmelden/code", json!({"vorgang": vorgang, "code": code}))
-        .await;
-    assert_eq!(r.status, 401, "{}", r.v);
+    assert_eq!(entry["changeable"], false, "{entry}");
+    let id = entry["id"].as_u64().unwrap();
+    for action in ["sperren", "remove"] {
+        let r = b.post(&format!("benutzer/{id}/{action}"), json!({})).await;
+        assert_eq!(r.status, 403, "{action}: {}", r.v);
+    }
+    assert!(b.angemeldet().await);
+    let superadmins: Vec<String> =
+        sqlx::query_scalar("SELECT email FROM users WHERE superadmin <> 0 AND disabled_at IS NULL")
+            .fetch_all(app.store.pool())
+            .await
+            .unwrap();
+    assert_eq!(superadmins, [owner]);
 }

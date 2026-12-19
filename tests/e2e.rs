@@ -6467,7 +6467,11 @@ async fn z_rights_limits_for_granting_and_removing() {
             .await;
         assert_eq!(status, 403, "{action}: {v}");
     }
-    assert_eq!(app.v_get(&publisher, "sitzung").await.0, 200, "still signed in");
+    assert_eq!(
+        app.v_get(&publisher, "sitzung").await.0,
+        200,
+        "still signed in"
+    );
 
     let (status, v) = app
         .v_post(
