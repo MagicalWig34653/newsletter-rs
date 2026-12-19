@@ -224,21 +224,20 @@ pub async fn hosts(st: &Store, mandant: u64) -> Result<Vec<String>, StoreError> 
     .await?)
 }
 
-/// Saves a checked subdomain as the address in mails. Refused if the host belongs to another customer.
-pub async fn set_subdomain(
-    st: &Store,
-    mandant: u64,
+/// Adds a host to the customer's hosts unless it is already there. Refused if it belongs to another customer.
+async fn claim_host(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    customer: u64,
     host: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    let mut tx = st.pool().begin().await?;
     let owner: Option<u64> =
         sqlx::query_scalar("SELECT mandant_id FROM customer_hosts WHERE host = ? FOR UPDATE")
             .bind(host)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?;
     match owner {
-        Some(m) if m != mandant => {
+        Some(m) if m != customer => {
             return Err(StoreError::State(
                 "Diese Adresse gehört schon zu einem anderen Kunden.".into(),
             ));
@@ -249,12 +248,24 @@ pub async fn set_subdomain(
                 "INSERT INTO customer_hosts (host, mandant_id, created_at) VALUES (?, ?, ?)",
             )
             .bind(host)
-            .bind(mandant)
+            .bind(customer)
             .bind(now)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
     }
+    Ok(())
+}
+
+/// Saves a checked subdomain as the address in mails. Refused if the host belongs to another customer.
+pub async fn set_subdomain(
+    st: &Store,
+    mandant: u64,
+    host: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let mut tx = st.pool().begin().await?;
+    claim_host(&mut tx, mandant, host, now).await?;
     sqlx::query(
         "UPDATE mandanten SET link_mode = 'subdomain', link_url = ?, link_checked_at = ? WHERE id = ?",
     )
@@ -397,29 +408,7 @@ pub async fn set_form_address(
 ) -> Result<(), StoreError> {
     let mut tx = st.pool().begin().await?;
     if let Some(host) = host {
-        let owner: Option<u64> =
-            sqlx::query_scalar("SELECT mandant_id FROM customer_hosts WHERE host = ? FOR UPDATE")
-                .bind(host)
-                .fetch_optional(&mut *tx)
-                .await?;
-        match owner {
-            Some(m) if m != mandant => {
-                return Err(StoreError::State(
-                    "Diese Adresse gehört schon zu einem anderen Kunden.".into(),
-                ));
-            }
-            Some(_) => {}
-            None => {
-                sqlx::query(
-                    "INSERT INTO customer_hosts (host, mandant_id, created_at) VALUES (?, ?, ?)",
-                )
-                .bind(host)
-                .bind(mandant)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-            }
-        }
+        claim_host(&mut tx, mandant, host, now).await?;
     }
     let r = sqlx::query(
         "UPDATE optin_ways SET link_host = ?, link_page = ? WHERE id = ? AND mandant_id = ?",
