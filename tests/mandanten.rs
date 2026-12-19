@@ -1509,7 +1509,7 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
 }
 
 #[tokio::test]
-async fn superadmin_rolle_geht_mit_nur_einem_kunden_an_die_handelnde_person() {
+async fn only_a_superadmin_touches_a_superadmin_even_with_one_customer() {
     let st = store::testdb::fresh().await;
     let person = |email: &'static str| {
         let st = st.clone();
@@ -1532,13 +1532,13 @@ async fn superadmin_rolle_geht_mit_nur_einem_kunden_an_die_handelnde_person() {
     let b = person("b@example.test").await;
     assert!(benutzer::ist_superadmin(&st, a).await.unwrap());
     assert!(!benutzer::ist_superadmin(&st, b).await.unwrap());
-    benutzer::sperren(&st, a, Some(b), Utc::now())
-        .await
-        .unwrap();
     assert!(
-        benutzer::ist_superadmin(&st, b).await.unwrap(),
-        "sonst könnte niemand mehr Kunden anlegen"
+        benutzer::sperren(&st, a, Some(b), Utc::now())
+            .await
+            .is_err()
     );
+    assert!(benutzer::aktiv(&st, a).await.unwrap());
+    assert!(!benutzer::ist_superadmin(&st, b).await.unwrap());
 }
 
 #[tokio::test]

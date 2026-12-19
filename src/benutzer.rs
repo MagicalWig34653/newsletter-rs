@@ -7,6 +7,7 @@
 //! Datenbank. Ohne Gruppe darf ein Benutzer nichts, ein gesperrter Benutzer ebenfalls nichts. Der letzte
 //! aktive Benutzer eines Kunden mit `benutzer.verwalten` lässt sich weder sperren noch entrechten.
 
+use crate::rechte::{self, Zugriff};
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use sqlx::Row;
@@ -52,7 +53,7 @@ pub const RECHTE: &[(&str, &str)] = &[
     ),
     (
         "assistent.versenden",
-        "Im Chat: Newsletter schreiben, testen, freigeben und anhalten, Adressen übernehmen",
+        "Im Chat arbeiten, soweit die anderen Häkchen es erlauben",
     ),
     (
         "benutzer.verwalten",
@@ -220,13 +221,8 @@ pub async fn rechte(st: &Store, user_id: u64) -> Result<Vec<String>, StoreError>
 
 /// Aktiver Superadmin?
 pub async fn ist_superadmin(st: &Store, user_id: u64) -> Result<bool, StoreError> {
-    let n: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM users WHERE id = ? AND superadmin <> 0 AND disabled_at IS NULL",
-    )
-    .bind(user_id)
-    .fetch_one(st.pool())
-    .await?;
-    Ok(n > 0)
+    let mut conn = st.pool().acquire().await?;
+    rechte::is_superadmin(&mut conn, user_id, false).await
 }
 
 /// Die Kunden, zu denen die Person Zugang hat (Superadmin: alle), als (ID, Name).
@@ -290,6 +286,11 @@ async fn verwalter_zahl(
 const LETZTER: &str = "Das geht nicht: Danach gäbe es niemanden mehr, der Benutzer verwalten darf.";
 const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
 const ANDERSWO: &str = "Diese Person hat auch Zugang bei anderen Kunden oder verwaltet alle. Hier lassen sich nur ihre Gruppen ändern.";
+const SELF_REMOVE: &str = "Das geht nicht: Sich selbst kann man nicht entfernen.";
+pub const PERSON_EXCEEDS: &str = "Diese Person darf mehr als Sie. Ändern, sperren oder entfernen kann sie nur, wer mindestens so viel darf.";
+const GROUP_EXCEEDS: &str = "Diese Gruppe darf mehr als Sie. Vergeben und ändern kann sie nur, wer mindestens so viel darf.";
+const NEEDS_GROUP: &str =
+    "Bitte mindestens eine Gruppe wählen. Wer keinen Zugang mehr haben soll, wird entfernt.";
 const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
 
 /// Aktive Benutzer des Kunden mit `benutzer.verwalten`, aufsteigend.
@@ -350,6 +351,182 @@ async fn konto_pruefen(st: &Store, id: u64, von: Option<u64>) -> Result<(), Stor
         return Err(StoreError::State(ANDERSWO.into()));
     }
     Ok(())
+}
+
+/// What the acting person may do at the customer; without one the operator acts at the server (CLI).
+async fn actor_access(
+    conn: &mut sqlx::MySqlConnection,
+    customer: u64,
+    actor: Option<u64>,
+) -> Result<Zugriff, StoreError> {
+    match actor {
+        None => Ok(Zugriff::alles()),
+        Some(a) => rechte::load_access(conn, customer, a, false).await,
+    }
+}
+
+/// Is `person` within what the actor may do? Superadmins only within a superadmin.
+async fn person_within(
+    conn: &mut sqlx::MySqlConnection,
+    customer: u64,
+    actor: Option<u64>,
+    person: u64,
+) -> Result<bool, StoreError> {
+    let Some(a) = actor else { return Ok(true) };
+    if a == person || rechte::is_superadmin(conn, a, false).await? {
+        return Ok(true);
+    }
+    if rechte::is_superadmin(conn, person, true).await? {
+        return Ok(false);
+    }
+    let theirs = rechte::load_access(conn, customer, person, true).await?;
+    Ok(actor_access(conn, customer, actor).await?.covers(&theirs))
+}
+
+async fn require_person(
+    conn: &mut sqlx::MySqlConnection,
+    customer: u64,
+    actor: Option<u64>,
+    person: u64,
+) -> Result<(), StoreError> {
+    if person_within(conn, customer, actor, person).await? {
+        Ok(())
+    } else {
+        Err(StoreError::Forbidden(PERSON_EXCEEDS.into()))
+    }
+}
+
+/// Every one of these groups must be within `mine`.
+async fn require_groups(
+    conn: &mut sqlx::MySqlConnection,
+    customer: u64,
+    mine: &Zugriff,
+    ids: &[u64],
+) -> Result<(), StoreError> {
+    for id in ids {
+        if !mine.covers(&rechte::group_access(conn, customer, *id).await?) {
+            return Err(StoreError::Forbidden(GROUP_EXCEEDS.into()));
+        }
+    }
+    Ok(())
+}
+
+/// May `actor` change, lock, reset or remove this member of the customer? Also asked before a mail dialog
+/// opens; every change checks again in its own transaction.
+pub async fn check_person(st: &Store, actor: u64, person: u64) -> Result<(), StoreError> {
+    let mut conn = st.pool().acquire().await?;
+    require_person(&mut conn, st.mandant(), Some(actor), person).await
+}
+
+/// May `actor` hand out these groups? At least one is needed.
+pub async fn check_grant(st: &Store, actor: u64, names: &[&str]) -> Result<(), StoreError> {
+    if names.is_empty() {
+        return Err(StoreError::State(NEEDS_GROUP.into()));
+    }
+    let mut conn = st.pool().acquire().await?;
+    let ids = gruppen_ids(&mut conn, st.mandant(), names).await?;
+    let mine = actor_access(&mut conn, st.mandant(), Some(actor)).await?;
+    require_groups(&mut conn, st.mandant(), &mine, &ids).await
+}
+
+/// Which people and groups of the customer the actor may touch, for the lists of the administration.
+pub struct Reach {
+    pub own: Zugriff,
+    pub people: std::collections::BTreeSet<u64>,
+    pub groups: std::collections::BTreeSet<u64>,
+}
+
+pub async fn reach(
+    st: &Store,
+    actor: u64,
+    people: &[u64],
+    groups: &[u64],
+) -> Result<Reach, StoreError> {
+    let mut conn = st.pool().acquire().await?;
+    let mut r = Reach {
+        own: actor_access(&mut conn, st.mandant(), Some(actor)).await?,
+        people: Default::default(),
+        groups: Default::default(),
+    };
+    for id in people {
+        if person_within(&mut conn, st.mandant(), Some(actor), *id).await? {
+            r.people.insert(*id);
+        }
+    }
+    for id in groups {
+        if r.own
+            .covers(&rechte::group_access(&mut conn, st.mandant(), *id).await?)
+        {
+            r.groups.insert(*id);
+        }
+    }
+    Ok(r)
+}
+
+/// Removes a person from this customer. Who is nowhere else gets locked instead (an account always belongs to a
+/// customer); the caller cannot tell the difference.
+pub async fn remove_from_customer(
+    st: &Store,
+    id: u64,
+    actor: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    if actor == Some(id) {
+        return Err(StoreError::State(SELF_REMOVE.into()));
+    }
+    let mut tx = st.pool().begin().await?;
+    riegel(&mut tx).await?;
+    let (member, others): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(CASE WHEN mandant_id = ? THEN 1 END), COUNT(CASE WHEN mandant_id <> ? THEN 1 END) \
+         FROM mandant_mitglieder WHERE user_id = ?",
+    )
+    .bind(st.mandant())
+    .bind(st.mandant())
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if member == 0 {
+        return Err(StoreError::NotFound);
+    }
+    require_person(&mut tx, st.mandant(), actor, id).await?;
+    if others == 0 {
+        drop(tx);
+        match sperren(st, id, actor, now).await {
+            // Already locked.
+            Ok(()) | Err(StoreError::NotFound) => {}
+            Err(e) => return Err(e),
+        }
+        return log_removal(st.pool(), st.mandant(), actor, id, now).await;
+    }
+    let before = [(st.mandant(), verwalter_zahl(&mut tx, st.mandant()).await?)];
+    log_removal(&mut *tx, st.mandant(), actor, id, now).await?;
+    mitgliedschaft(&mut tx, st.mandant(), id, &[]).await?;
+    sqlx::query("DELETE FROM mandant_mitglieder WHERE user_id = ? AND mandant_id = ?")
+        .bind(id)
+        .bind(st.mandant())
+        .execute(&mut *tx)
+        .await?;
+    mit_verwalter(tx, &before).await
+}
+
+async fn log_removal<'e, E: sqlx::MySqlExecutor<'e>>(
+    ex: E,
+    customer: u64,
+    actor: Option<u64>,
+    id: u64,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    protokollieren(
+        ex,
+        customer,
+        actor,
+        "web",
+        "benutzer.entfernen",
+        ("user", Some(id)),
+        "",
+        now,
+    )
+    .await
 }
 
 /// Schreibt eine Zeile ins Protokoll. `details` darf keine Adressen enthalten.
@@ -414,7 +591,7 @@ pub async fn protokoll(st: &Store, limit: u32) -> Result<Vec<Protokollzeile>, St
 }
 
 async fn gruppen_ids(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    tx: &mut sqlx::MySqlConnection,
     mandant: u64,
     namen: &[&str],
 ) -> Result<Vec<u64>, StoreError> {
@@ -424,7 +601,7 @@ async fn gruppen_ids(
             sqlx::query_scalar("SELECT id FROM user_groups WHERE mandant_id = ? AND name = ?")
                 .bind(mandant)
                 .bind(n)
-                .fetch_optional(&mut **tx)
+                .fetch_optional(&mut *tx)
                 .await?;
         ids.push(id.ok_or_else(|| StoreError::State(format!("Gruppe „{n}“ gibt es nicht.")))?);
     }
@@ -549,8 +726,14 @@ pub async fn anlegen(
         Some(v) => ist_superadmin(st, v).await?,
         None => true,
     };
+    if von.is_some() && gruppen.is_empty() {
+        return Err(StoreError::State(NEEDS_GROUP.into()));
+    }
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
+    let mine = actor_access(&mut tx, st.mandant(), von).await?;
+    let ids = gruppen_ids(&mut tx, st.mandant(), gruppen).await?;
+    require_groups(&mut tx, st.mandant(), &mine, &ids).await?;
     let vorhanden: Option<(u64, i64, i64)> = sqlx::query_as(
         "SELECT u.id, EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id AND k.mandant_id = ?), \
          u.disabled_at IS NOT NULL FROM users u WHERE u.email_norm = ? FOR UPDATE",
@@ -629,6 +812,7 @@ pub async fn sperren(
     konto_pruefen(st, id, von).await?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
+    require_person(&mut tx, st.mandant(), von, id).await?;
     let kunden: Vec<u64> =
         sqlx::query_scalar("SELECT mandant_id FROM mandant_mitglieder WHERE user_id = ?")
             .bind(id)
@@ -646,32 +830,6 @@ pub async fn sperren(
         .rows_affected();
     if n == 0 {
         return Err(StoreError::NotFound);
-    }
-    // Sperrt jemand den letzten Superadmin (nur mit einem Kunden möglich), geht die Rolle an die handelnde
-    // Person über, damit weiter jemand Kunden anlegen kann.
-    if let Some(von) = von {
-        let befoerdert = sqlx::query(
-            "UPDATE users SET superadmin = 1 WHERE id = ? \
-             AND EXISTS (SELECT 1 FROM (SELECT id FROM users WHERE id = ? AND superadmin <> 0) g) \
-             AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM users WHERE superadmin <> 0 AND disabled_at IS NULL) s)",
-        )
-        .bind(von)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        // Was mit Passwort ohne zweite Stufe angemeldet wurde, darf die neuen Rechte nicht bekommen.
-        let nur_passwort: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM users WHERE id = ? AND passwort_hash IS NOT NULL AND totp_seit IS NULL",
-        )
-        .bind(von)
-        .fetch_one(&mut *tx)
-        .await?;
-        if befoerdert > 0 && nur_passwort > 0 {
-            sitzungen_loeschen(&mut *tx, Sitzungen::alle(von)).await?;
-            crate::anmeldung::alles_vergessen(&mut tx, von).await?;
-            crate::anmeldung::assistenten_trennen(&mut tx, von, now).await?;
-        }
     }
     sitzungen_loeschen(&mut *tx, Sitzungen::alle(id)).await?;
     crate::anmeldung::alles_vergessen(&mut tx, id).await?;
@@ -725,6 +883,8 @@ pub async fn entsperren(
 ) -> Result<(), StoreError> {
     konto_pruefen(st, id, von).await?;
     let mut tx = st.pool().begin().await?;
+    riegel(&mut tx).await?;
+    require_person(&mut tx, st.mandant(), von, id).await?;
     let n =
         sqlx::query("UPDATE users SET disabled_at = NULL WHERE id = ? AND disabled_at IS NOT NULL")
             .bind(id)
@@ -749,8 +909,7 @@ pub async fn entsperren(
     Ok(())
 }
 
-/// Setzt die Gruppen eines Benutzers beim Kunden. Ohne Gruppe verliert, wer noch anderswo Mitglied ist, den
-/// Zugang zu diesem Kunden ganz.
+/// Setzt die Gruppen eines Benutzers beim Kunden, mindestens eine ([`remove_from_customer`] entfernt).
 pub async fn gruppen_setzen(
     st: &Store,
     id: u64,
@@ -758,6 +917,9 @@ pub async fn gruppen_setzen(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    if gruppen.is_empty() {
+        return Err(StoreError::State(NEEDS_GROUP.into()));
+    }
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
     let da: i64 = sqlx::query_scalar(
@@ -770,20 +932,12 @@ pub async fn gruppen_setzen(
     if da == 0 {
         return Err(StoreError::NotFound);
     }
+    require_person(&mut tx, st.mandant(), von, id).await?;
+    let mine = actor_access(&mut tx, st.mandant(), von).await?;
+    let ids = gruppen_ids(&mut tx, st.mandant(), gruppen).await?;
+    require_groups(&mut tx, st.mandant(), &mine, &ids).await?;
     let vorher = [(st.mandant(), verwalter_zahl(&mut tx, st.mandant()).await?)];
     mitgliedschaft(&mut tx, st.mandant(), id, gruppen).await?;
-    if gruppen.is_empty() {
-        sqlx::query(
-            "DELETE FROM mandant_mitglieder WHERE user_id = ? AND mandant_id = ? AND EXISTS \
-             (SELECT 1 FROM (SELECT mandant_id FROM mandant_mitglieder WHERE user_id = ? AND mandant_id <> ?) a)",
-        )
-        .bind(id)
-        .bind(st.mandant())
-        .bind(id)
-        .bind(st.mandant())
-        .execute(&mut *tx)
-        .await?;
-    }
     let det = format!("Gruppen: {}", gruppen.join(", "));
     protokollieren(
         &mut *tx,
@@ -898,6 +1052,8 @@ pub async fn create_group_with_scope(
         ));
     }
     let mut tx = st.pool().begin().await?;
+    riegel(&mut tx).await?;
+    let mine = actor_access(&mut tx, st.mandant(), von).await?;
     let gid =
         sqlx::query("INSERT INTO user_groups (mandant_id, name, description) VALUES (?, ?, ?)")
             .bind(st.mandant())
@@ -916,6 +1072,8 @@ pub async fn create_group_with_scope(
     if let Some((alle, ids)) = newsletter {
         set_newsletter_scope(&mut tx, st.mandant(), gid, alle, ids, von, now).await?;
     }
+    // Checked as written; dropping the transaction takes everything back.
+    require_groups(&mut tx, st.mandant(), &mine, &[gid]).await?;
     let det = rechte_text(rechte);
     protokollieren(
         &mut *tx,
@@ -954,11 +1112,14 @@ pub async fn gruppe_setzen(
     if da == 0 {
         return Err(StoreError::NotFound);
     }
+    let mine = actor_access(&mut tx, st.mandant(), von).await?;
+    require_groups(&mut tx, st.mandant(), &mine, &[gid]).await?;
     let vorher = [(st.mandant(), verwalter_zahl(&mut tx, st.mandant()).await?)];
     rechte_schreiben(&mut tx, gid, rechte).await?;
     if let Some((alle, ids)) = newsletter {
         set_newsletter_scope(&mut tx, st.mandant(), gid, alle, ids, von, now).await?;
     }
+    require_groups(&mut tx, st.mandant(), &mine, &[gid]).await?;
     let det = rechte_text(rechte);
     protokollieren(
         &mut *tx,
@@ -1495,6 +1656,7 @@ pub async fn link_neu(
         ));
     }
     let mut tx = st.pool().begin().await?;
+    require_person(&mut tx, st.mandant(), von, user_id).await?;
     let token = link_eintragen(&mut tx, user_id, None, einladung_ttl(), now).await?;
     protokollieren(
         &mut *tx,
