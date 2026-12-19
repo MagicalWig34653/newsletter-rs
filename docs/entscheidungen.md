@@ -1456,3 +1456,26 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   `?action=check&c=…` und erwartet eine HMAC-Antwort mit dem Website-Schlüssel. „Schlüsseldatei erzeugen“ speichert
   den Schlüssel verschlüsselt und gibt ihn einmal als Datei aus; ersetzen nur nach ausdrücklichem Ja. **Noch offen:**
   Fotos über die Seite (bleiben bei Weg A auf der System-Adresse), Paket-Download aus der Verwaltung.
+
+## 2026-12-19 – Formular-Dialog: Adresse und Einbau getrennt, je Formular beides wählbar (Karten 9BE7E000, 77339CAF)
+
+- **Entscheidung (Lino zu E9A596BD):** Je Formular lässt sich beides wählen, eigene Domain (DNS) und Seite auf der
+  Website (SDK). Das Feld „Adresse für Bestätigungen“ steht beim Anlegen und beim Bearbeiten gleich im Dialog; die
+  Vorauswahl ist „Standard des Kunden (Adresse, Weg)“, ohne gesetzten Standard die Adresse des Newsletter-Systems (ohne
+  Warnung). Der Einbau (HTML-Code oder PHP-Bibliothek, Wert `domain` bzw. `php` in API und MCP) heißt im Dialog getrennt
+  „Einbau auf Ihrer Website“. Es gibt keine zweite Adresswahl beim Bearbeiten.
+- **Umsetzung:** `optin_ways.link_page` (Migration 0033) neben `link_host`, beide schließen sich aus;
+  `POST /verwaltung/api/ways/{id}/link-address` nimmt `mode` (`default`, `subdomain`, `website`). Beim Anlegen wird das
+  Formular zuerst gespeichert und danach die Adresse gesetzt; scheitert sie, bleibt das Formular und der Dialog springt
+  ins Bearbeiten mit der Meldung. `GET /verwaltung/api/link-address` liefert den Standard des Kunden (Recht
+  `kontakte.lesen`) für die erste Wahl.
+- **Weg A, Nachtrag zum 18.12.:** Fotos laufen über die Seite (`?action=photo&id=<Token>` →
+  `POST /api/website/photo`, nur Fotos des Kunden des Schlüssels); `rewrite_photo_links` ist die eine Stelle für das
+  Umschreiben. Die Dateien für die Website kommen als ZIP aus der Verwaltung (`GET /verwaltung/api/website-files`,
+  aus `sdk/php` im Abbild). Die Schnittstelle `/api/website/link` und das PHP-SDK von Weg A haben englische Namen
+  (`reader_ip`, `result` mit `valid|confirmed|unsubscribed|removed|invalid|expired`, `ConfigurationException`,
+  `RejectedException`); Links in schon verschickten Mails bleiben gültig, eine schon eingebaute `newsletter.php` muss neu
+  heruntergeladen werden. **Grund:** „Code nur Englisch“ (18.12.); v0.11.0 ist erst einen Tag alt.
+- **Noch deutsch (bewusst nicht angefasst):** Der übrige Teil des PHP-SDK (`Client::anmelden`, `Schluessel` …), die
+  Wire-Felder von `/api/website/anmelden|interesse` und das Antwortfeld `fehler` der Verwaltungs-API; das wird mit
+  dem Altcode umgestellt, nicht stückweise hier.
