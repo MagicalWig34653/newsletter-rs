@@ -1501,3 +1501,10 @@ zum Weitergeben. **Grund:** Ein gemeinsames Review, weil alle drei dieselben Zus
 
 **Entschieden:** Der Rahmen der Konzept-Mockups liegt in `docs/konzept/mockup-lib.mjs` und wird von allen
 Skizzen-Skripten benutzt. **Grund:** keine zweite Kopie von Farben, Leiste und Blattaufbau.
+
+## 2026-12-19 – Konzept „Rechte je Kunde“ baut auf „Kunden und Personen“ auf (Karte 7425E3BB)
+
+- **Vorschlag, Linos Entscheidung steht aus** (`docs/konzept/rights.md`, fünf Fragen): Rollen sind die heutigen Gruppen
+  (kein zweites Rechtesystem, Prüfung bleibt `src/rechte.rs`), Rechte je Kunde stehen auf der einen Seite je Person aus
+  `docs/konzept/lifecycle.md`, niemand vergibt mehr als er selbst darf.
+- **Grund:** Ein zweiter Ort für Personen oder Rechte direkt an der Person wäre eine zweite Lösung.
