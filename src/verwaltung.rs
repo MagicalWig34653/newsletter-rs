@@ -2447,7 +2447,8 @@ fn versand_json(c: &versand::Campaign) -> Value {
         "angelegt": c.created_at,
         "freigegeben": c.approved_at,
         "fertig": c.finished_at,
-        "tag": c.tag_id.map(|id| json!({"id": id, "name": c.tag_name})),
+        "tags": c.tags.iter().map(|t| json!({"id": t.id, "name": t.name})).collect::<Vec<_>>(),
+        "tag_match": c.tag_id.map(|_| if c.match_all { "all" } else { "any" }),
     })
 }
 
@@ -2605,8 +2606,9 @@ struct VorschauEingabe {
     text: String,
     /// `None` = Stand aus der Datenbank, leer = ohne HTML-Fassung.
     html: Option<String>,
-    /// Not yet saved audience: tag id, 0 = subscribers.
-    tag: Option<u64>,
+    /// Not yet saved audience: tag ids, empty = subscribers; missing = as saved.
+    tags: Option<Vec<u64>>,
+    tag_match: Option<String>,
 }
 
 async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
@@ -2636,7 +2638,8 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             finished_at: None,
             mailserver_id: None,
             tag_id: None,
-            tag_name: None,
+            match_all: false,
+            tags: vec![],
         },
     };
     // Im Entwurf zählt der aktuelle, auch ungespeicherte Stand; danach nur das, was verschickt wird.
@@ -2650,12 +2653,15 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         if let Some(html) = &b.html {
             c.body_html = Some(html.clone()).filter(|h| !h.trim().is_empty());
         }
-        if let Some(tag) = b.tag {
-            c.tag_id = (tag > 0).then_some(tag);
-            c.tag_name = match c.tag_id {
-                Some(t) => st.tag(t).await.ok().map(|t| t.name),
-                None => None,
-            };
+        if let Some(ids) = &b.tags {
+            let mut tags = vec![];
+            for &id in ids {
+                let name = st.tag(id).await.ok().map(|t| t.name);
+                tags.push(versand::CampaignTag { id, name });
+            }
+            tags.sort_by_key(|t| (t.name.is_none(), t.name.clone(), t.id));
+            tags.dedup_by_key(|t| t.id);
+            c.set_tags(tags, b.tag_match.as_deref() == Some("all"));
         }
     }
     if c.subject.trim().is_empty() {
@@ -2738,8 +2744,38 @@ struct Entwurf {
     html: Option<String>,
     /// Für welchen Newsletter (ID) der Versand ist; ohne Angabe der Standard. Nur beim Anlegen.
     newsletter: Option<u64>,
-    /// Audience: tag id, 0 = subscribers; missing = unchanged.
-    tag: Option<u64>,
+    /// Audience: tag ids, empty = subscribers; missing = unchanged.
+    tags: Option<Vec<u64>>,
+    /// Several tags: "all" (and) or "any" (or).
+    tag_match: Option<String>,
+}
+
+/// Checks the chosen tags of a draft: right, customer and the word "and"/"or". `None` = leave the audience.
+async fn audience_choice(
+    st: &crate::store::Store,
+    s: &Sitzung,
+    b: &Entwurf,
+) -> Result<Option<(Vec<u64>, bool)>, Response> {
+    let Some(mut tags) = b.tags.clone() else {
+        return Ok(None);
+    };
+    tags.sort_unstable();
+    tags.dedup();
+    if !tags.is_empty() {
+        tag_send_allowed(s, "versand.bearbeiten")?;
+    }
+    for &t in &tags {
+        if let Err(e) = st.tag(t).await {
+            return Err(store_fehler("Tag lesen", e));
+        }
+    }
+    let all = versand::match_all(tags.len(), b.tag_match.as_deref()).map_err(|m| {
+        api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": m, "feld": "tags"}),
+        )
+    })?;
+    Ok(Some((tags, all)))
 }
 
 /// Tags belong to the whole customer: sending to one needs the right for all newsletters.
@@ -2767,8 +2803,16 @@ async fn tag_draft_gate(
     }
 }
 
-/// The tags a draft can go to, each with the number of recipients.
-async fn campaign_tags(State(a): St, h: HeaderMap) -> Response {
+/// Not yet saved choice whose recipients the draft wants to know: `?ids=1,2&match=all`.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TagSelection {
+    ids: String,
+    r#match: Option<String>,
+}
+
+/// The tags a draft can go to, each with the number of recipients, plus the number for a selection.
+async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>) -> Response {
     let s = tor!(a, h, false, Some("versand.bearbeiten"));
     if s.zugriff.umfang("versand.bearbeiten") != Umfang::Alle {
         return ok(json!({"allowed": false, "tags": []}));
@@ -2779,8 +2823,8 @@ async fn campaign_tags(State(a): St, h: HeaderMap) -> Response {
         Err(e) => return failure("Tags lesen", e),
     };
     let mut rows = vec![];
-    for t in tags {
-        match st.tag_counts(t.id).await {
+    for t in &tags {
+        match st.tag_counts(&[t.id], false).await {
             Ok(n) => rows.push(
                 json!({"id": t.id, "name": t.name, "recipients": n.recipients,
                                       "without_proof": n.without_proof}),
@@ -2788,7 +2832,21 @@ async fn campaign_tags(State(a): St, h: HeaderMap) -> Response {
             Err(e) => return failure("Empfänger zählen", e),
         }
     }
-    ok(json!({"allowed": true, "tags": rows}))
+    // Only tags of this customer are counted.
+    let chosen: Vec<u64> = q
+        .ids
+        .split(',')
+        .filter_map(|id| id.parse().ok())
+        .filter(|id| tags.iter().any(|t| t.id == *id))
+        .collect();
+    let selection = match st
+        .tag_counts(&chosen, q.r#match.as_deref() == Some("all"))
+        .await
+    {
+        Ok(n) => json!({"recipients": n.recipients, "without_proof": n.without_proof}),
+        Err(e) => return failure("Empfänger zählen", e),
+    };
+    ok(json!({"allowed": true, "tags": rows, "selection": selection}))
 }
 
 fn entwurf_pruefen(b: &Entwurf, public_url: &str) -> Result<(), Response> {
@@ -2829,20 +2887,18 @@ async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     };
     let html = b.html.as_deref().filter(|h| !h.trim().is_empty());
     let st = a.o.store.fuer(s.mandant);
-    let tag = b.tag.filter(|t| *t > 0);
-    if let Some(t) = tag {
-        if let Err(r) = tag_send_allowed(&s, "versand.bearbeiten") {
-            return r;
-        }
-        if let Err(e) = st.tag(t).await {
-            return store_fehler("Tag lesen", e);
-        }
-    }
+    let choice = match audience_choice(&st, &s, &b).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
     let created = match st
         .create_campaign_fuer(b.betreff.trim(), &b.text, html, ziel, (a.o.clock)())
         .await
     {
-        Ok(id) => st.set_campaign_tag(id, tag).await.map(|()| id),
+        Ok(id) => match &choice {
+            Some((tags, all)) => st.set_campaign_tags(id, tags, *all).await.map(|()| id),
+            None => Ok(id),
+        },
         Err(e) => Err(e),
     };
     match created {
@@ -2869,19 +2925,15 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
     if let Err(r) = tag_draft_gate(&st, &s, id, "versand.bearbeiten").await {
         return r;
     }
-    if let Some(t) = b.tag.filter(|t| *t > 0) {
-        if let Err(r) = tag_send_allowed(&s, "versand.bearbeiten") {
-            return r;
-        }
-        if let Err(e) = st.tag(t).await {
-            return store_fehler("Tag lesen", e);
-        }
-    }
+    let choice = match audience_choice(&st, &s, &b).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
     let mut saved = st
         .update_campaign(id, b.betreff.trim(), &b.text, html)
         .await;
-    if let (Ok(()), Some(t)) = (&saved, b.tag) {
-        saved = st.set_campaign_tag(id, (t > 0).then_some(t)).await;
+    if let (Ok(()), Some((tags, all))) = (&saved, &choice) {
+        saved = st.set_campaign_tags(id, tags, *all).await;
     }
     match saved {
         Ok(()) => {

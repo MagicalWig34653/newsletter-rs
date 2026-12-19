@@ -603,21 +603,63 @@ impl Store {
         Ok(())
     }
 
-    /// Ob der Austragen-Link bekannt ist (er läuft nicht ab).
-    pub async fn austragen_pruefen(&self, token: &str) -> Result<String, StoreError> {
-        self.tag_zum_link(token).await
+    /// Whether the unsubscribe link is known (it does not expire); names the tags it removes.
+    pub async fn austragen_pruefen(&self, link: &str) -> Result<String, StoreError> {
+        let (token, campaign) = split_link(link);
+        let Some(campaign) = campaign else {
+            return self.tag_zum_link(token).await;
+        };
+        let a: Anfrage = sqlx::query_as(sqlx::AssertSqlSafe(ANFRAGE.to_string()))
+            .bind(token)
+            .fetch_optional(self.pool())
+            .await?
+            .ok_or(StoreError::NotFound)?;
+        // nl-frei: Öffentlicher Weg: the person's own entries for the tags of the mail, no admin view
+        let names: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT COALESCE(t.name, e.tag_name) AS name FROM tag_anmeldungen e \
+             LEFT JOIN tags t ON t.id = e.tag_id \
+             WHERE (e.contact_id = ? OR e.email_norm = ?) AND e.tag_id IN \
+             (SELECT s.tag_id FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
+              WHERE k.id = ? AND k.mandant_id = ?) ORDER BY name",
+        )
+        .bind(a.contact_id)
+        .bind(norm_key(&a.email))
+        .bind(campaign)
+        .bind(a.mandant_id)
+        .fetch_all(self.pool())
+        .await?;
+        match names.split_last() {
+            None => self.tag_zum_link(token).await,
+            Some((last, [])) => Ok(last.clone()),
+            Some((last, first)) => Ok(format!("{} und {last}", first.join(", "))),
+        }
     }
 
     /// Nimmt die Vormerkung zurück: entfernt den Tag und vermerkt den Widerruf. Newsletter-Status, Kontakt und
-    /// Protokoll bleiben. Mehrfacher Aufruf ändert den Zeitpunkt nicht.
-    pub async fn austragen(&self, token: &str, now: DateTime<Utc>) -> Result<(), StoreError> {
+    /// Protokoll bleiben. Mehrfacher Aufruf ändert den Zeitpunkt nicht. A link from a mail to several tags
+    /// (`token.campaign`) removes all tags of that mail.
+    pub async fn austragen(&self, link: &str, now: DateTime<Utc>) -> Result<(), StoreError> {
+        let (token, campaign) = split_link(link);
         let mut tx = self.pool().begin().await?;
         let a: Anfrage = sqlx::query_as(sqlx::AssertSqlSafe(format!("{ANFRAGE} FOR UPDATE")))
             .bind(token)
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(StoreError::NotFound)?;
-        if let Some(tag) = a.tag_id {
+        let mut tags: Vec<u64> = a.tag_id.into_iter().collect();
+        if let Some(campaign) = campaign {
+            // nl-frei: Öffentlicher Weg: tags of the mail the link came from, same customer only
+            let more: Vec<u64> = sqlx::query_scalar(
+                "SELECT s.tag_id FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
+                 WHERE k.id = ? AND k.mandant_id = ?",
+            )
+            .bind(campaign)
+            .bind(a.mandant_id)
+            .fetch_all(&mut *tx)
+            .await?;
+            tags.extend(more);
+        }
+        for tag in tags {
             // nl-frei: Öffentlicher Weg: Austragen, keine Sicht der Verwaltung
             sqlx::query(
                 "DELETE ct FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id \
@@ -629,20 +671,28 @@ impl Store {
             .bind(norm_key(&a.email))
             .execute(&mut *tx)
             .await?;
+            sqlx::query(
+                "UPDATE tag_anmeldungen SET widerrufen_at = ?, offen = NULL WHERE widerrufen_at IS NULL AND \
+                 (id = ? OR (tag_id = ? AND (contact_id = ? OR email_norm = ?)))",
+            )
+            .bind(millis(now))
+            .bind(a.id)
+            .bind(tag)
+            .bind(a.contact_id)
+            .bind(norm_key(&a.email))
+            .execute(&mut *tx)
+            .await?;
         }
-        sqlx::query(
-            "UPDATE tag_anmeldungen SET widerrufen_at = ?, offen = NULL WHERE widerrufen_at IS NULL AND \
-             (id = ? OR (tag_id = ? AND (contact_id = ? OR email_norm = ?)))",
-        )
-        .bind(millis(now))
-        .bind(a.id)
-        .bind(a.tag_id)
-        .bind(a.contact_id)
-        .bind(norm_key(&a.email))
-        .execute(&mut *tx)
-        .await?;
         tx.commit().await?;
         Ok(())
+    }
+}
+
+/// Unsubscribe link of a tag mail: the entry's token, plus `.campaign` for a mail to several tags.
+pub(crate) fn split_link(link: &str) -> (&str, Option<u64>) {
+    match link.split_once('.') {
+        Some((token, campaign)) => (token, campaign.parse().ok()),
+        None => (link, None),
     }
 }
 
