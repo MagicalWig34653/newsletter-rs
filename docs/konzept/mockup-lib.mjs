@@ -28,7 +28,7 @@ h1{margin:0 0 4px;font-size:30px;letter-spacing:-.01em}h2{font-size:18px;margin:
 .alert{border:1px solid var(--bad);border-radius:12px;padding:16px}
 .scrim{position:fixed;inset:0;background:#0009;display:flex;align-items:flex-start;justify-content:center;padding:28px 16px}
 .dlg{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:22px;width:520px;max-width:100%}
-.head .row{flex:none}.actions{display:flex;align-items:flex-end;justify-content:flex-end;gap:10px;margin-top:6px}
+.head .row{flex:none}.actions{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:flex-end;gap:10px;margin-top:6px}
 .center{max-width:460px;margin:60px auto;padding:0 16px}a{color:inherit;text-decoration:underline}
 .phone aside{display:none}.phone .desktop-only{display:none}.phone .top{padding:14px 18px}.phone .content{padding:18px}.phone .head{display:block}.phone .head .row{margin-top:10px}
 .phone .btn{min-height:44px}.phone .tab{border:0}.phone .tab .th{display:none}
@@ -39,6 +39,7 @@ const ico = {
   'Übersicht': '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   'Empfänger': '<path d="M4 4a2 2 0 0 1 2-2h13v18H6a2 2 0 0 0-2 2z"/><circle cx="12" cy="9" r="2"/><path d="M8.5 15a3.5 3.5 0 0 1 7 0"/>',
   'Tags': '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1"/>',
+  'Formulare': '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 13l-2 2 2 2M15 13l2 2-2 2"/>',
   'Entwürfe': '<path d="M12 20h9"/><path d="M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   'Versände': '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   'Import': '<path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
@@ -59,11 +60,18 @@ export const buttonIcon = (n) => `<svg class="bs" viewBox="0 0 24 24" aria-hidde
 export const navItem = (n, active) => `<span class="item ${n === active ? 'active' : ''}">${icon(n)}${n}</span>`;
 // Sidebar as in Shell.svelte/navigation.ts; „Tags“ sits in the Newsletter group right below „Empfänger“.
 export const nav = (active, customer) => `<aside><div class="logo"><span class="tile">B</span><span style="line-height:1.2;display:block"><b style="margin:0;display:block">Beispielpraxis</b><span class="m small" style="display:block;padding:0">Newsletter</span></span></div>${customer ? `<small>Kunde</small><div class="inp sel">${customer}</div>` : ''}<small>Newsletter</small>${
-  ['Übersicht', 'Empfänger', 'Tags', 'Entwürfe', 'Versände', 'Import'].map((n) => navItem(n, active)).join('')
+  ['Übersicht', 'Empfänger', 'Tags', 'Formulare', 'Entwürfe', 'Versände', 'Import'].map((n) => navItem(n, active)).join('')
 }<small>Verwaltung</small>${['Personen & Rechte', 'Mailserver', 'Kunden', 'Server', 'Einstellungen'].map((n) => navItem(n, active)).join('')
 }<div class="bottom"><span class="item">${icon('Account')}Clara Chef</span><span class="item">${icon('SignOut')}Abmelden</span></div></aside>`;
 export const app = (active, content, phone, customer) => `<div class="app">${nav(active, customer)}<main><div class="top"><span class="path">${phone ? '☰ &nbsp;' : ''}<span class="tile k">B</span>${phone ? '' : 'Newsletter › '}${active}</span>${icon('Appearance')}</div><div class="content">${content}</div></main></div>`;
 export const pageHead = (h, t, buttons = '') => `<div class="head"><div><h1>${h}</h1><div class="m">${t}</div></div><div class="row">${buttons}</div></div>`;
+export const chip = (text, style = '') => `<span class="chip" ${style}>${text}</span>`;
+export const btn = (text, cls = '') => `<span class="btn ${cls}">${text}</span>`;
+export const buttons = (...b) => `<div class="row" style="gap:8px">${b.join('')}</div>`;
+export const check = (label, on = true) => `<p style="margin:0 0 6px"><span style="display:inline-block;width:16px;height:16px;border:1px solid var(--line);border-radius:4px;vertical-align:-3px;margin-right:8px;${on ? 'background:#0054a3;border-color:#0054a3;color:#fff;font:700 12px/15px Arial;text-align:center' : ''}">${on ? '✓' : ''}</span>${label}</p>`;
+export const dialog = (behind, html) => `${behind}<div class="scrim"><div class="dlg">${html}</div></div>`;
+export const footer = (...b) => `<div class="actions">${b.join('')}</div>`;
+export const success = (text) => `<div class="card" style="border-color:#15803d66">✓ ${text}</div>`;
 export const table = (sp, th, rows) => `<div class="tab" style="--sp:${sp}"><div class="tr th">${th.map((x) => `<div>${x}</div>`).join('')}</div>${rows.map((z) => `<div class="tr">${z.map((x) => `<div>${x}</div>`).join('')}</div>`).join('')}</div>`;
 // Public page of a customer; pass '' for a page that no longer belongs to any customer.
 export const publicPage = (h, customer = 'Beispielpraxis') => `<div class="center">${customer ? `<p class=\"m\">${customer}</p>` : ''}<div class="card">${h}</div></div>`;
@@ -74,8 +82,8 @@ export async function render(target, views) {
   const browser = await chromium.launch();
   const tooWide = [];
   for (const [file, title, html] of views) {
-    for (const [device, width, height] of [['rechner', 1000, 620], ['handy', 390, 780]]) {
-      const phone = device === 'handy';
+    for (const [device, width, height] of [['desktop', 1000, 620], ['phone', 390, 780]]) {
+      const phone = device === 'phone';
       const shots = [];
       for (const [label, scheme] of [['hell', ''], ['dunkel', 'dark']]) {
         const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
@@ -96,5 +104,5 @@ export async function render(target, views) {
     }
   }
   await browser.close();
-  console.log(`${views.length * 2} Bilder, zu breit: ${tooWide.join(', ') || 'keine'}`);
+  console.log(`${views.length * 2} images, too wide: ${tooWide.join(', ') || 'none'}`);
 }

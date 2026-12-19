@@ -1501,3 +1501,18 @@ zum Weitergeben. **Grund:** Ein gemeinsames Review, weil alle drei dieselben Zus
 
 **Entschieden:** Der Rahmen der Konzept-Mockups liegt in `docs/konzept/mockup-lib.mjs` und wird von allen
 Skizzen-Skripten benutzt. **Grund:** keine zweite Kopie von Farben, Leiste und Blattaufbau.
+
+## 2026-12-19 – Anderem Kunden zuweisen: Bau ohne Review (Karte 8466046A)
+
+Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. Bau-Konzept:
+`docs/konzept/assign.md`. Ersetzt die offenen Zuweisen-Fragen 1–7 aus dem Eintrag zum Lebenszyklus.
+
+- **Ein Weg:** „Anderem Kunden zuweisen“ am Objekt, ein Dialog mit Vorschau; per MCP `customer_assign`. **Grund:**
+  keine zweite Seite und kein zweiter Knopf für dasselbe.
+- **Recht:** nur wer alle Kunden verwaltet. **Grund:** die Aktion reicht über die Grenze zweier Kunden.
+- **Empfänger und Tags** nur mit Haken „Einwilligung gilt beim neuen Kunden“. **Grund:** das System kann es nicht prüfen.
+- **Gleiche Adresse** wird zusammengeführt, abgemeldet bleibt abgemeldet, beide Nachweise bleiben.
+- **Newsletter zuweisen** führt in den vorhandenen Newsletter des Ziels zusammen. **Grund:** heute je Kunde einer.
+- **Alte Versände:** beim alten Kunden bleiben Zahlen ohne Adresse.
+- **Formular zuweisen:** die Website wird mit dem alten Schlüssel noch 30 Tage angenommen. **Grund:** keine
+  Anmeldung geht verloren.

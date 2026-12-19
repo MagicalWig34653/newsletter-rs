@@ -248,82 +248,82 @@ den Tag dazu, ihr Abo bleibt unverändert. Die Shop-Mail ist ein **eigener Versa
 Entwürfe im bestehenden Design (keine Bildschirmfotos des Programms), Beispieldaten; Quelle
 `docs/konzept/interessentenliste-skizzen.mjs`. Das Anmeldeformular selbst fehlt absichtlich: es gehört der Website.
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Ist auf einen Blick klar, wofür Tags da sind und wie viele Personen jeder hat?</p><img src="bilder/tags-konzept/01-tags-rechner.png" alt="01-tags, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Ist auf einen Blick klar, wofür Tags da sind und wie viele Personen jeder hat?</p><img src="bilder/tags-konzept/01-tags-desktop.png" alt="01-tags, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Ist auf einen Blick klar, wofür Tags da sind und wie viele Personen jeder hat?</p><img src="bilder/tags-konzept/01-tags-handy.png" alt="01-tags, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Ist auf einen Blick klar, wofür Tags da sind und wie viele Personen jeder hat?</p><img src="bilder/tags-konzept/01-tags-phone.png" alt="01-tags, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Weiß man ohne Erklärung, was zu tun ist?</p><img src="bilder/tags-konzept/02-tags-leer-rechner.png" alt="02-tags-leer, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Weiß man ohne Erklärung, was zu tun ist?</p><img src="bilder/tags-konzept/02-tags-leer-desktop.png" alt="02-tags-leer, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Weiß man ohne Erklärung, was zu tun ist?</p><img src="bilder/tags-konzept/02-tags-leer-handy.png" alt="02-tags-leer, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Weiß man ohne Erklärung, was zu tun ist?</p><img src="bilder/tags-konzept/02-tags-leer-phone.png" alt="02-tags-leer, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Platzhalter in Form der Liste.</p><img src="bilder/tags-konzept/03-tags-laden-rechner.png" alt="03-tags-laden, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Platzhalter in Form der Liste.</p><img src="bilder/tags-konzept/03-tags-laden-desktop.png" alt="03-tags-laden, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Platzhalter in Form der Liste.</p><img src="bilder/tags-konzept/03-tags-laden-handy.png" alt="03-tags-laden, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Platzhalter in Form der Liste.</p><img src="bilder/tags-konzept/03-tags-laden-phone.png" alt="03-tags-laden, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Verständlicher Fehler mit nächstem Schritt.</p><img src="bilder/tags-konzept/04-tags-fehler-rechner.png" alt="04-tags-fehler, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Verständlicher Fehler mit nächstem Schritt.</p><img src="bilder/tags-konzept/04-tags-fehler-desktop.png" alt="04-tags-fehler, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Verständlicher Fehler mit nächstem Schritt.</p><img src="bilder/tags-konzept/04-tags-fehler-handy.png" alt="04-tags-fehler, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Verständlicher Fehler mit nächstem Schritt.</p><img src="bilder/tags-konzept/04-tags-fehler-phone.png" alt="04-tags-fehler, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Nur ansehen, ohne Knöpfe.</p><img src="bilder/tags-konzept/05-tags-ohne-recht-rechner.png" alt="05-tags-ohne-recht, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Nur ansehen, ohne Knöpfe.</p><img src="bilder/tags-konzept/05-tags-ohne-recht-desktop.png" alt="05-tags-ohne-recht, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Nur ansehen, ohne Knöpfe.</p><img src="bilder/tags-konzept/05-tags-ohne-recht-handy.png" alt="05-tags-ohne-recht, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Nur ansehen, ohne Knöpfe.</p><img src="bilder/tags-konzept/05-tags-ohne-recht-phone.png" alt="05-tags-ohne-recht, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Alles zu einem Tag an einer Stelle; Mail-Text ist nur ein neutraler Vorschlag.</p><img src="bilder/tags-konzept/06-tag-dialog-rechner.png" alt="06-tag-dialog, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Alles zu einem Tag an einer Stelle; Mail-Text ist nur ein neutraler Vorschlag.</p><img src="bilder/tags-konzept/06-tag-dialog-desktop.png" alt="06-tag-dialog, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Alles zu einem Tag an einer Stelle; Mail-Text ist nur ein neutraler Vorschlag.</p><img src="bilder/tags-konzept/06-tag-dialog-handy.png" alt="06-tag-dialog, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Alles zu einem Tag an einer Stelle; Mail-Text ist nur ein neutraler Vorschlag.</p><img src="bilder/tags-konzept/06-tag-dialog-phone.png" alt="06-tag-dialog, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Meldung direkt am Feld.</p><img src="bilder/tags-konzept/07-tag-doppelt-rechner.png" alt="07-tag-doppelt, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Meldung direkt am Feld.</p><img src="bilder/tags-konzept/07-tag-doppelt-desktop.png" alt="07-tag-doppelt, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Meldung direkt am Feld.</p><img src="bilder/tags-konzept/07-tag-doppelt-handy.png" alt="07-tag-doppelt, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Meldung direkt am Feld.</p><img src="bilder/tags-konzept/07-tag-doppelt-phone.png" alt="07-tag-doppelt, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Rückfrage sagt, was passiert und was bleibt.</p><img src="bilder/tags-konzept/08-tag-loeschen-rechner.png" alt="08-tag-loeschen, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Rückfrage sagt, was passiert und was bleibt.</p><img src="bilder/tags-konzept/08-tag-loeschen-desktop.png" alt="08-tag-loeschen, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Rückfrage sagt, was passiert und was bleibt.</p><img src="bilder/tags-konzept/08-tag-loeschen-handy.png" alt="08-tag-loeschen, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Rückfrage sagt, was passiert und was bleibt.</p><img src="bilder/tags-konzept/08-tag-loeschen-phone.png" alt="08-tag-loeschen, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Filter „Tag“ neben Status; Marken je Adresse.</p><img src="bilder/tags-konzept/09-empfaenger-filter-rechner.png" alt="09-empfaenger-filter, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Filter „Tag“ neben Status; Marken je Adresse.</p><img src="bilder/tags-konzept/09-empfaenger-filter-desktop.png" alt="09-empfaenger-filter, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Filter „Tag“ neben Status; Marken je Adresse.</p><img src="bilder/tags-konzept/09-empfaenger-filter-handy.png" alt="09-empfaenger-filter, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Filter „Tag“ neben Status; Marken je Adresse.</p><img src="bilder/tags-konzept/09-empfaenger-filter-phone.png" alt="09-empfaenger-filter, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Leerer Treffer mit Rückweg.</p><img src="bilder/tags-konzept/10-empfaenger-leer-rechner.png" alt="10-empfaenger-leer, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Leerer Treffer mit Rückweg.</p><img src="bilder/tags-konzept/10-empfaenger-leer-desktop.png" alt="10-empfaenger-leer, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Leerer Treffer mit Rückweg.</p><img src="bilder/tags-konzept/10-empfaenger-leer-handy.png" alt="10-empfaenger-leer, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Leerer Treffer mit Rückweg.</p><img src="bilder/tags-konzept/10-empfaenger-leer-phone.png" alt="10-empfaenger-leer, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Tags ändern und Nachweis lesen.</p><img src="bilder/tags-konzept/11-einzeln-rechner.png" alt="11-einzeln, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Tags ändern und Nachweis lesen.</p><img src="bilder/tags-konzept/11-einzeln-desktop.png" alt="11-einzeln, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Tags ändern und Nachweis lesen.</p><img src="bilder/tags-konzept/11-einzeln-handy.png" alt="11-einzeln, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Tags ändern und Nachweis lesen.</p><img src="bilder/tags-konzept/11-einzeln-phone.png" alt="11-einzeln, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Nur lesen.</p><img src="bilder/tags-konzept/12-einzeln-ohne-recht-rechner.png" alt="12-einzeln-ohne-recht, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Nur lesen.</p><img src="bilder/tags-konzept/12-einzeln-ohne-recht-desktop.png" alt="12-einzeln-ohne-recht, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Nur lesen.</p><img src="bilder/tags-konzept/12-einzeln-ohne-recht-handy.png" alt="12-einzeln-ohne-recht, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Nur lesen.</p><img src="bilder/tags-konzept/12-einzeln-ohne-recht-phone.png" alt="12-einzeln-ohne-recht, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Neutrale Mail ohne Werbe- oder Einwilligungstext.</p><img src="bilder/tags-konzept/13-mail-rechner.png" alt="13-mail, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Neutrale Mail ohne Werbe- oder Einwilligungstext.</p><img src="bilder/tags-konzept/13-mail-desktop.png" alt="13-mail, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Neutrale Mail ohne Werbe- oder Einwilligungstext.</p><img src="bilder/tags-konzept/13-mail-handy.png" alt="13-mail, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Neutrale Mail ohne Werbe- oder Einwilligungstext.</p><img src="bilder/tags-konzept/13-mail-phone.png" alt="13-mail, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Ein Knopf, kein Formular.</p><img src="bilder/tags-konzept/14-link-bestaetigen-rechner.png" alt="14-link-bestaetigen, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Ein Knopf, kein Formular.</p><img src="bilder/tags-konzept/14-link-bestaetigen-desktop.png" alt="14-link-bestaetigen, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Ein Knopf, kein Formular.</p><img src="bilder/tags-konzept/14-link-bestaetigen-handy.png" alt="14-link-bestaetigen, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Ein Knopf, kein Formular.</p><img src="bilder/tags-konzept/14-link-bestaetigen-phone.png" alt="14-link-bestaetigen, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Erfolg nach dem Bestätigen.</p><img src="bilder/tags-konzept/15-link-bestaetigt-rechner.png" alt="15-link-bestaetigt, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Erfolg nach dem Bestätigen.</p><img src="bilder/tags-konzept/15-link-bestaetigt-desktop.png" alt="15-link-bestaetigt, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Erfolg nach dem Bestätigen.</p><img src="bilder/tags-konzept/15-link-bestaetigt-handy.png" alt="15-link-bestaetigt, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Erfolg nach dem Bestätigen.</p><img src="bilder/tags-konzept/15-link-bestaetigt-phone.png" alt="15-link-bestaetigt, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Ein Knopf.</p><img src="bilder/tags-konzept/16-link-austragen-rechner.png" alt="16-link-austragen, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Ein Knopf.</p><img src="bilder/tags-konzept/16-link-austragen-desktop.png" alt="16-link-austragen, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Ein Knopf.</p><img src="bilder/tags-konzept/16-link-austragen-handy.png" alt="16-link-austragen, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Ein Knopf.</p><img src="bilder/tags-konzept/16-link-austragen-phone.png" alt="16-link-austragen, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Erfolg nach dem Austragen.</p><img src="bilder/tags-konzept/17-link-ausgetragen-rechner.png" alt="17-link-ausgetragen, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Erfolg nach dem Austragen.</p><img src="bilder/tags-konzept/17-link-ausgetragen-desktop.png" alt="17-link-ausgetragen, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Erfolg nach dem Austragen.</p><img src="bilder/tags-konzept/17-link-ausgetragen-handy.png" alt="17-link-ausgetragen, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Erfolg nach dem Austragen.</p><img src="bilder/tags-konzept/17-link-ausgetragen-phone.png" alt="17-link-ausgetragen, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Sagt, was die Person tun kann.</p><img src="bilder/tags-konzept/18-link-ungueltig-rechner.png" alt="18-link-ungueltig, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Sagt, was die Person tun kann.</p><img src="bilder/tags-konzept/18-link-ungueltig-desktop.png" alt="18-link-ungueltig, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Sagt, was die Person tun kann.</p><img src="bilder/tags-konzept/18-link-ungueltig-handy.png" alt="18-link-ungueltig, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Sagt, was die Person tun kann.</p><img src="bilder/tags-konzept/18-link-ungueltig-phone.png" alt="18-link-ungueltig, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Austragen-Link ungültig: eigener Satz, passt zum Austragen.</p><img src="bilder/tags-konzept/18b-austragen-ungueltig-rechner.png" alt="18b-austragen-ungueltig, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Austragen-Link ungültig: eigener Satz, passt zum Austragen.</p><img src="bilder/tags-konzept/18b-austragen-ungueltig-desktop.png" alt="18b-austragen-ungueltig, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Austragen-Link ungültig: eigener Satz, passt zum Austragen.</p><img src="bilder/tags-konzept/18b-austragen-ungueltig-handy.png" alt="18b-austragen-ungueltig, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Austragen-Link ungültig: eigener Satz, passt zum Austragen.</p><img src="bilder/tags-konzept/18b-austragen-ungueltig-phone.png" alt="18b-austragen-ungueltig, Handy" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Zum Vergleich: Einstieg liegt versteckt in „Empfänger“ (nicht empfohlen).</p><img src="bilder/tags-konzept/19-variante-b-rechner.png" alt="19-variante-b, Rechner" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Rechner):</b> Zum Vergleich: Einstieg liegt versteckt in „Empfänger“ (nicht empfohlen).</p><img src="bilder/tags-konzept/19-variante-b-desktop.png" alt="19-variante-b, Rechner" style="max-width:100%"></div>
 
-<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Zum Vergleich: Einstieg liegt versteckt in „Empfänger“ (nicht empfohlen).</p><img src="bilder/tags-konzept/19-variante-b-handy.png" alt="19-variante-b, Handy" style="max-width:100%"></div>
+<div style="break-inside:avoid"><p><b>Hier prüfen (Handy):</b> Zum Vergleich: Einstieg liegt versteckt in „Empfänger“ (nicht empfohlen).</p><img src="bilder/tags-konzept/19-variante-b-phone.png" alt="19-variante-b, Handy" style="max-width:100%"></div>

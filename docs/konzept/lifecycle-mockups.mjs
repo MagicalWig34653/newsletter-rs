@@ -2,24 +2,17 @@
 // written to docs/bilder/lifecycle-concept/. Invented example values only.
 // Run (after one `scripts/konzept-pdf.sh …`, which installs Playwright): node docs/konzept/lifecycle-mockups.mjs
 import { fileURLToPath } from 'node:url';
-import { app, buttonIcon, pageHead, publicPage, render } from './mockup-lib.mjs';
+import { app, btn, buttonIcon, buttons, check, chip, dialog, footer, pageHead, publicPage, render, success } from './mockup-lib.mjs';
 
 const target = fileURLToPath(new URL('../bilder/lifecycle-concept/', import.meta.url));
 
 const shell = (section, html, phone, customer = 'Beispielpraxis') => app(section, html, phone, customer);
-const chip = (text, style = '') => `<span class="chip" ${style}>${text}</span>`;
 const paused = chip('stillgelegt', 'style="color:var(--bad);border-color:var(--bad)"');
-const btn = (text, cls = '') => `<span class="btn ${cls}">${text}</span>`;
-const buttons = (...b) => `<div class="row" style="gap:8px">${b.join('')}</div>`;
-const check = (label, on = true) => `<p style="margin:0 0 6px"><span style="display:inline-block;width:16px;height:16px;border:1px solid var(--line);border-radius:4px;vertical-align:-3px;margin-right:8px;${on ? 'background:#0054a3;border-color:#0054a3;color:#fff;font:700 12px/15px Arial;text-align:center' : ''}">${on ? '✓' : ''}</span>${label}</p>`;
 const note = (html) => `<div class="card" style="background:var(--soft);border-color:transparent">${html}</div>`;
-const dialog = (behind, html) => `${behind}<div class="scrim"><div class="dlg">${html}</div></div>`;
-const footer = (...b) => `<div class="actions">${b.join('')}</div>`;
 
 // Customers
 const customersHead = pageHead('Kunden', 'Jeder Kunde hat eigene Empfänger, Newsletter, Mailserver, Personen und eine eigene Anmeldeseite.', btn(`${buttonIcon('Plus')}Neuer Kunde`, 'p'));
 const customer = (name, state, info, actions) => `<div class="card"><div class="row" style="justify-content:space-between"><div style="min-width:0"><div class="row" style="gap:8px"><b>${name}</b>${state}</div><div class="m small">${info}</div></div>${buttons(...actions)}</div></div>`;
-const success = (text) => `<div class="card" style="border-color:#15803d66">✓ ${text}</div>`;
 const firstCustomer = customer('Beispielpraxis', chip('erster Kunde'), 'Lässt sich nicht löschen: Über diesen Kunden laufen die Anmelde- und Einladungsmails.', [btn('Umbenennen')]);
 const openButtons = [btn('Umbenennen'), btn('Diesen Kunden öffnen'), btn('Stilllegen', 'r')];
 const otherCustomer = customer('Beispielclub Süd', '', 'Anmeldeseite: …/k/beispielclub-sued', openButtons);
@@ -70,7 +63,7 @@ const linkShown = dialog(users, `<h2>Mia Muster ist angelegt</h2>
 const personHead = (name = 'Mia Muster', mail = 'mia.muster@example.test', tag = '') => `<p class="m">‹ Alle Personen</p><div class="row" style="gap:10px"><h1 style="font-size:26px">${name}</h1>${tag}</div><p class="m">${mail}</p>`;
 const linkHint = 'Mit dem Link richtet die Person ein neues Passwort oder einen neuen Passkey ein. Bis dahin gilt der alte Zugang, danach nicht mehr.';
 const loginCard = (hint = linkHint) => `<div class="card"><h2>Anmeldung</h2><p>Eingerichtet, zuletzt angemeldet am 17.12.2026.</p>${btn('Zugang zurücksetzen')}<p class="m small" style="margin:8px 0 0">${hint}</p></div>`;
-const block = (name, care, admin, actions = true) => `<div style="border-top:1px solid var(--line);padding:12px 0"><div class="row" style="justify-content:space-between;margin-bottom:8px"><b>${name}</b>${actions ? buttons(btn('Verschieben'), btn('Entfernen', 'r')) : ''}</div>${groups(care, admin)}</div>`;
+const block = (name, care, admin, actions = true) => `<div style="border-top:1px solid var(--line);padding:12px 0"><div class="row" style="justify-content:space-between;margin-bottom:8px"><b>${name}</b>${actions ? buttons(btn('Anderem Kunden zuweisen'), btn('Entfernen', 'r')) : ''}</div>${groups(care, admin)}</div>`;
 const nord = block('Beispielverein Nord', true, false);
 const customerCard = (...blocks) => `<div class="card"><h2>Kunden und Gruppen</h2><p class="m small">Änderungen an den Gruppen gelten sofort.</p>${blocks.join('')}<div style="border-top:1px solid var(--line);padding-top:12px">${btn(`${buttonIcon('Plus')}Kunde hinzufügen`)}</div></div>`;
 const blockCard = `<div class="card"><h2>Sperren</h2><p class="m small">Meldet sofort ab. Entsperren geht jederzeit.</p>${btn('Zugang sperren', 'r')}</div>`;
@@ -80,11 +73,12 @@ const addDialog = dialog(person(), `<h2>Kunde hinzufügen</h2>
   <div class="field"><label>Gruppen bei Beispielclub Süd</label>${groups()}</div>
   <p class="m small">Mia Muster bekommt eine Hinweis-Mail.</p>${footer(btn('Abbrechen'), btn('Hinzufügen', 'p'))}`);
 const added = person(success('Mia Muster hat jetzt auch bei Beispielclub Süd Zugang und bekommt eine Hinweis-Mail.'), [block('Beispielpraxis', true, false), nord, block('Beispielclub Süd', true, false)]);
-const moveDialog = dialog(person(), `<h2>Von Beispielverein Nord verschieben</h2>
+const moveDialog = dialog(person(), `<h2>Mia Muster einem anderen Kunden zuweisen</h2>
+  <p class="m small">Von Beispielverein Nord</p>
   <div class="field"><label>Zu welchem Kunden?</label><div class="inp sel">Beispielclub Süd</div></div>
   <div class="field"><label>Gruppen dort</label>${groups()}</div>
   <p>Der Zugang bei Beispielverein Nord endet, die Gruppen dort entfallen. Mia Muster bekommt eine Hinweis-Mail.</p>
-  ${footer(btn('Abbrechen'), btn('Verschieben', 'p'))}`);
+  ${footer(btn('Abbrechen'), btn('Zuweisen', 'p'))}`);
 const oneBlock = [block('Beispielpraxis', true, false)];
 const lastDialog = dialog(person('', oneBlock), `<h2>Mia Muster sperren?</h2>
   <p>Beispielpraxis ist der letzte Kunde. Ohne Kunde kann sich niemand anmelden, deshalb wird der Zugang gesperrt. Mia Muster wird sofort abgemeldet.</p>
@@ -134,7 +128,7 @@ const views = [
   ['10b-person-pending', 'Person noch nicht eingerichtet: E-Mail oder Link', (p) => shell('Personen & Rechte', personPending, p)],
   ['10c-add-customer', 'Kunde hinzufügen, mit Gruppen', (p) => shell('Personen & Rechte', addDialog, p)],
   ['10d-customer-added', 'Kunde hinzugefügt', (p) => shell('Personen & Rechte', added, p)],
-  ['10e-move', 'Zu einem anderen Kunden verschieben', (p) => shell('Personen & Rechte', moveDialog, p)],
+  ['10e-move', 'Person einem anderen Kunden zuweisen', (p) => shell('Personen & Rechte', moveDialog, p)],
   ['10f-last-customer', 'Letzten Kunden entfernen: Rückfrage', (p) => shell('Personen & Rechte', lastDialog, p)],
   ['10g-blocked', 'Nach dem Entfernen des letzten Kunden: gesperrt', (p) => shell('Personen & Rechte', blocked, p)],
   ['10h-other-customers', 'Wer nur Beispielpraxis verwaltet (ohne Recht)', (p) => shell('Personen & Rechte', otherAdmin, p)],

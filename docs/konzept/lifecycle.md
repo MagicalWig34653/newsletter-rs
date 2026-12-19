@@ -1,251 +1,138 @@
-# Konzept: Kunden und Personen von Anfang bis Ende
+# Konzept: Alles einem anderen Kunden zuweisen; Kunden und Personen von Anfang bis Ende
 
-Karten 8466046A (Person einem anderen Kunden zuordnen), 2599BBF6 (Kunden löschen), A47DE3A2 (Nutzer ohne
-Einladungsmail, Zugang zurücksetzen). Stand 19.12.2026. **Nur Konzept, gebaut wird nach deinem Ja.**
-Alle Bilder zeigen erfundene Beispieldaten.
+Karten 8466046A, 2599BBF6, A47DE3A2. Stand 19.12.2026. **Nur Konzept, gebaut wird nach deinem Ja.**
+Alle Bilder zeigen erfundene Beispieldaten. Seiten 1–10 reichen zum Entscheiden, dahinter stehen alle weiteren Bilder.
 
 ## Kurz
 
-- **Person:** eine Seite je Person. Dort alle Kunden mit ihren Gruppen, Zugang zurücksetzen und Sperren. Wer alle
-  Kunden verwaltet, fügt dort Kunden hinzu, verschiebt und entfernt sie.
-- **Kunde löschen:** in zwei Schritten, erst **Stilllegen** (umkehrbar), dann **Endgültig löschen**. Davor lassen sich
-  die Einwilligungs-Nachweise herunterladen.
-- **Ohne Einladungsmail:** Haken beim Anlegen wegnehmen, dann zeigt die Seite den Link zum Weitergeben.
+- **Zuweisen:** Überall derselbe Knopf **„Anderem Kunden zuweisen“** und derselbe Ablauf: Kunde wählen, lesen was
+  mitgeht und was sich ändert, „Zuweisen“. Ganz oder gar nicht, mit Eintrag im Protokoll beider Kunden.
+- **Kunde löschen:** erst **Stilllegen** (umkehrbar), dann **Endgültig löschen**.
+- **Person:** eine Seite je Person mit allen Kunden, Zurücksetzen und Sperren. Anlegen auch ohne Einladungsmail.
 
-## Fragen (Bilder dazu weiter unten)
+## Fragen (bitte je Nummer Ja oder Nein)
 
-1. **Eine Seite je Person** mit Kunden und Gruppen, Zurücksetzen und Sperren, in der Liste nur noch „Öffnen“?
-   Empfehlung: ja.
-2. **Kunde löschen in zwei Schritten** (erst stilllegen, dann endgültig)? Empfehlung: ja.
-3. Soll ein stillgelegter Kunde **nach einer Frist von selbst gelöscht** werden? Empfehlung: nein, er bleibt liegen,
-   bis jemand ihn bewusst löscht. Alternative: automatisch nach 90 Tagen.
-4. **Einwilligungs-Nachweise:** vor dem Löschen herunterladen, dem Kunden geben und im System nichts behalten?
-   Empfehlung: ja. Alternative: Das System hebt die Nachweise gesperrt drei Jahre auf und löscht sie dann selbst
-   (etwa 3–4 Stunden mehr Bau).
-5. Personen, die **nur** bei dem gelöschten Kunden sind: mitlöschen? Empfehlung: ja, mit Namen in der Rückfrage.
-   Alternative: Löschen erst, wenn alle verschoben sind.
-6. Beim Löschen auch **Fotos aus schon verschickten Mails** entfernen? Empfehlung: ja, sie gehören dem Kunden.
-7. **Endgültig löschen auch im Assistenten?** Empfehlung: ja, aber nur mit einem Code, der dir dabei per E-Mail
-   kommt.
-8. Ohne E-Mail: **Link zum Weitergeben** (Empfehlung) oder ein Startpasswort, das die Verwaltung vergibt?
-9. Darf auch der **Assistent den Einrichtungslink ausgeben**? Empfehlung: nein, er bliebe im Chatverlauf stehen. Dann
-   legt der Assistent ohne Mail an, den Link holst du dir in der Oberfläche (oder er schickt die Einladung später).
-   Alternative: ja, dann geht wirklich alles im Assistenten; der Link gilt 48 Stunden und nur einmal.
-10. **Zurücksetzen:** Soll mit dem neuen Link alles Alte wegfallen (Passwort und alle Passkeys)? Empfehlung: ja. Bis
-    der Link benutzt wird, gilt der alte Zugang; wer sofort raus soll, wird gesperrt. Heute bleiben alte Passkeys
-    bestehen, ein neues Passwort ersetzt nur das alte Passwort.
-11. Siehst du in „Personen & Rechte“ bei einer **anderen** Person den Knopf „Neuen Einrichtungslink schicken“? Wenn
-    nicht, läuft bei dir ein Stand vor 0.5.0 und es fehlt ein Update.
+**Zuweisen:** die früheren Fragen 1–7 sind entschieden (Lino 19.12.: ohne Review bauen), siehe [assign.md](assign.md).
 
-## Was es heute gibt
+**Kunden und Personen**
 
-| Vorgang | Kunde | Person |
-|---|---|---|
-| Anlegen | ja | ja, immer mit E-Mail |
-| Ändern | umbenennen | Gruppen |
-| Zuordnen, verschieben | – | nur zusätzlich „verbinden“, nicht verschieben oder entfernen |
-| Sperren, stilllegen | – | sperren und entsperren |
-| Löschen | – | – (bleibt so, siehe „Nicht dabei“) |
-| Zugang zurücksetzen | – | ja: „Neuen Einrichtungslink schicken“ und „Passwort vergessen?“ auf der Anmeldeseite |
+8. Eine Seite je Person mit Kunden und Gruppen, Zurücksetzen und Sperren? Empfehlung: **ja**.
+9. Kunde löschen in zwei Schritten (erst stilllegen, dann endgültig)? Empfehlung: **ja**.
+10. Ein stillgelegter Kunde bleibt liegen, bis ihn jemand löscht (keine Frist)? Empfehlung: **ja**.
+11. Einwilligungs-Nachweise vor dem Löschen herunterladen, dem Kunden geben, im System nichts behalten?
+    Empfehlung: **ja**. Bei Nein: drei Jahre gesperrt aufbewahren (etwa 3–4 Stunden mehr Bau).
+12. Personen, die nur beim gelöschten Kunden sind, mitlöschen (mit Namen in der Rückfrage)? Empfehlung: **ja**.
+13. Beim Löschen auch Fotos aus schon verschickten Mails entfernen? Empfehlung: **ja**.
+14. Endgültig löschen auch im Assistenten, nur mit Code per E-Mail? Empfehlung: **ja**.
+15. Ohne E-Mail reicht der Link zum Weitergeben (kein Startpasswort)? Empfehlung: **ja**.
+16. Gibt der Assistent den Einrichtungslink **nicht** aus (er bliebe im Chatverlauf)? Empfehlung: **ja**.
+17. Fällt beim Zurücksetzen mit dem neuen Link alles Alte weg (Passwort und Passkeys)? Empfehlung: **ja**.
+18. Siehst du in „Personen & Rechte“ bei einer anderen Person den Knopf „Neuen Einrichtungslink schicken“? Bei Nein
+    läuft ein Stand vor 0.5.0 und es fehlt ein Update.
 
-**Kommt der Knopf bei dir an?** Er steckt seit Version 0.5.0 in jeder Fassung (neueste: 0.11.1). Welche auf deinem
-Server läuft, kann ich von hier nicht sehen (Frage 11). Er fehlt bei deiner eigenen Person und bei gesperrten
-Personen.
+## Teil A: Einem anderen Kunden zuweisen
 
-**Versteht man ihn als Zurücksetzen?** Nein: Der Name sagt, was technisch passiert, nicht wozu. Darum heißt er
-künftig „Zugang zurücksetzen“.
+Steht vollständig in [assign.md](assign.md) (Inventar, Ablauf, MCP, Bauschnitt, Bilder).
 
-**Kann der Link ein neues Passwort setzen?** Ja, wenn für die Person ein Passwort erlaubt ist. Nicht erlaubt ist es
-bei Personen, die alle Kunden verwalten und keine zweite Stufe haben; sie können nur einen Passkey einrichten.
+## Teil B: Kunden und Personen
 
-## 1. Person einem anderen Kunden zuordnen (8466046A)
+### Person (8466046A)
 
-Die Seite je Person zeigt jeden Kunden mit seinen Gruppen, darunter „Kunde hinzufügen“:
+Die Seite je Person zeigt jeden Kunden mit seinen Gruppen. „Kunde hinzufügen“, „Entfernen“ und „Anderem Kunden
+zuweisen“ stehen dort; der Zuweisen-Dialog ist der aus [assign.md](assign.md). Den letzten Kunden entfernen heißt sperren
+(umkehrbar). Wer nur einen Kunden verwaltet, sieht dessen Gruppen.
 
-![Person mit zwei Kunden, Rechner](../bilder/lifecycle-concept/10-person-rechner.png)
-![Person mit zwei Kunden, Handy](../bilder/lifecycle-concept/10-person-handy.png)
-
-„Kunde hinzufügen“ fragt Kunde und Gruppen; danach steht der neue Kunde auf der Seite:
-
-![Kunde hinzufügen, Rechner](../bilder/lifecycle-concept/10c-add-customer-rechner.png)
-![Kunde hinzufügen, Handy](../bilder/lifecycle-concept/10c-add-customer-handy.png)
-![Kunde hinzugefügt, Rechner](../bilder/lifecycle-concept/10d-customer-added-rechner.png)
-![Kunde hinzugefügt, Handy](../bilder/lifecycle-concept/10d-customer-added-handy.png)
-
-„Verschieben“ beendet den Zugang beim alten Kunden in einem Zug:
-
-![Verschieben, Rechner](../bilder/lifecycle-concept/10e-move-rechner.png)
-![Verschieben, Handy](../bilder/lifecycle-concept/10e-move-handy.png)
-
-Den letzten Kunden entfernen heißt sperren. Danach steht dort „gesperrt“, und „Entsperren“ holt den alten Stand
-zurück:
-
-![Letzten Kunden entfernen, Rechner](../bilder/lifecycle-concept/10f-last-customer-rechner.png)
-![Letzten Kunden entfernen, Handy](../bilder/lifecycle-concept/10f-last-customer-handy.png)
-![Gesperrt, Rechner](../bilder/lifecycle-concept/10g-blocked-rechner.png)
-![Gesperrt, Handy](../bilder/lifecycle-concept/10g-blocked-handy.png)
-
-- Nur wer alle Kunden verwaltet, darf Kunden hinzufügen, verschieben und entfernen. Wer nur einen Kunden verwaltet,
-  sieht dessen Gruppen. Hat die Person auch woanders Zugang, fehlen Zurücksetzen und Sperren:
-
-![Ohne das Recht über alle Kunden, Rechner](../bilder/lifecycle-concept/10h-other-customers-rechner.png)
-![Ohne das Recht über alle Kunden, Handy](../bilder/lifecycle-concept/10h-other-customers-handy.png)
-
-- Wer neu bei einem Kunden dazukommt, bekommt eine Hinweis-Mail. Alles steht im Protokoll.
-- Es liegt ein fast fertiger, noch nicht übernommener Entwurf vor. Beim Bau wird er an diese Bilder angepasst
-  (im Entwurf lassen sich Gruppen noch an zwei Stellen ändern).
-
-**Variante B (nicht empfohlen):** alle Knöpfe auf der Karte in der Liste. Ein Klick weniger, aber vier Knöpfe je
-Person, auf dem Handy untereinander, und die Kunden brauchen trotzdem eine eigene Seite.
-
-![Variante B Knöpfe auf der Karte, Rechner](../bilder/lifecycle-concept/v1-buttons-on-card-rechner.png)
-![Variante B Knöpfe auf der Karte, Handy](../bilder/lifecycle-concept/v1-buttons-on-card-handy.png)
-
-## 2. Kunden löschen (2599BBF6)
-
-### Schritt 1: Stilllegen
-
-![Kundenliste, Rechner](../bilder/lifecycle-concept/01-customers-rechner.png)
-![Kundenliste, Handy](../bilder/lifecycle-concept/01-customers-handy.png)
-![Rückfrage Stilllegen, Rechner](../bilder/lifecycle-concept/02-archive-confirm-rechner.png)
-![Rückfrage Stilllegen, Handy](../bilder/lifecycle-concept/02-archive-confirm-handy.png)
-
-- Keine Anmeldungen mehr (Anmeldeseite, Formulare, Website), keine Versände; laufende und geplante werden gestoppt.
-- Die Anmeldeseite sagt „Eine Anmeldung ist zurzeit nicht möglich.“ Abmelde-Links gehen weiter.
-- Personen dieses Kunden können dort nichts ansehen oder ändern. Haben sie nur diesen Kunden, sehen sie nach der
-  Anmeldung „Dieser Kunde ist stillgelegt.“ Der Assistent bietet den Kunden nicht mehr an.
-- Stilllegen ist das Archiv: Alle Daten bleiben, ohne Frist (Frage 3). „Wieder einschalten“ stellt alles her;
-  gestoppte Versände startet man selbst neu.
-
-![Stillgelegt, Rechner](../bilder/lifecycle-concept/03-archived-rechner.png)
-![Stillgelegt, Handy](../bilder/lifecycle-concept/03-archived-handy.png)
-![Anmeldeseite stillgelegt, Rechner](../bilder/lifecycle-concept/06b-signup-paused-rechner.png)
-![Anmeldeseite stillgelegt, Handy](../bilder/lifecycle-concept/06b-signup-paused-handy.png)
-
-### Schritt 2: Endgültig löschen
-
-![Rückfrage Löschen, Rechner](../bilder/lifecycle-concept/04-delete-confirm-rechner.png)
-![Rückfrage Löschen, Handy](../bilder/lifecycle-concept/04-delete-confirm-handy.png)
-
-Nur bei stillgelegten Kunden, nur für alle, die alle Kunden verwalten, mit Namen eintippen. Alles in einem Zug: ganz
-oder gar nicht.
-
-| Daten | Was passiert |
+| Rechner | Handy |
 |---|---|
-| Empfänger und Einwilligungs-Nachweise (auch Vormerkungen bei Tags) | gelöscht; vorher herunterladbar (Frage 4) |
-| Kampagnen: Entwürfe, Versände, Berichte, Fotos | gelöscht (Fotos: Frage 6) |
-| Vorlagen | eigene gibt es nicht; die Texte der Bestätigungs-Mails werden mitgelöscht |
-| Tags, Formulare, Gruppen, eigene Adresse | gelöscht |
-| Mailserver samt Zugangsdaten | gelöscht |
-| Website-Schlüssel und Bot-Schutz-Schlüssel | gelöscht; die Website des Kunden kann danach niemanden mehr anmelden, das Formular dort sollte weg |
-| Mitglieder (Personen) | wer weitere Kunden hat, verliert nur diesen; wer nur hier ist, wird mitgelöscht (Frage 5); wer alle Kunden verwaltet, bleibt |
-| Protokoll des Kunden | gelöscht; im Protokoll des ersten Kunden bleibt eine Zeile: wer wann welchen Kunden gelöscht hat, mit Anzahlen |
+| ![Seite der Person](../bilder/lifecycle-concept/10-person-desktop.png) | ![Seite der Person](../bilder/lifecycle-concept/10-person-phone.png) |
 
-In Datensicherungen stehen die Daten, bis diese überschrieben sind.
+### Kunde löschen (2599BBF6)
 
-**Wie lange müssen die Nachweise aufbewahrt werden?** Die DSGVO nennt keine feste Frist. Man muss eine Einwilligung
-belegen können, solange man sich auf sie beruft, und auch danach noch, falls jemand Ansprüche stellt; die übliche
-Verjährung dafür sind drei Jahre (§ 195 BGB). Verantwortlich ist der Kunde; wer für ihn verschickt, gibt die Daten am
-Ende zurück oder löscht sie. Das ist meine Einschätzung, keine Rechtsberatung. **Wichtig:** Die heutige
-Empfängerliste zum Herunterladen reicht als Nachweis nicht, ihr fehlen IP-Adressen und die Fassung des
-Einwilligungstextes. Gebaut wird darum ein eigener Download mit allem.
+**Schritt 1, Stilllegen:** keine Anmeldungen und Versände mehr, Abmelde-Links gehen weiter, alle Daten bleiben,
+„Wieder einschalten“ stellt alles her. **Schritt 2, Endgültig löschen:** nur bei stillgelegten, mit Namen eintippen,
+ganz oder gar nicht. Gelöscht: Empfänger samt Nachweisen (vorher herunterladbar), Entwürfe, Versände, Berichte,
+Fotos, Formulare, Tags, Gruppen, eigene Adresse, Mailserver, Website- und Bot-Schutz-Schlüssel, Texte der
+Bestätigungs-Mails (eigene Vorlagen gibt es nicht), Protokoll des Kunden. Wer weitere Kunden hat, verliert nur diesen.
+Der erste Kunde ist nicht löschbar. Wer etwas behalten will, weist es vorher zu.
 
-**Der erste Kunde lässt sich nicht löschen** (über ihn laufen die Anmelde- und Einladungsmails), also bleibt immer
-mindestens ein Kunde. Umbenennen geht.
+| Rechner | Handy |
+|---|---|
+| ![Endgültig löschen](../bilder/lifecycle-concept/04-delete-confirm-desktop.png) | ![Endgültig löschen](../bilder/lifecycle-concept/04-delete-confirm-phone.png) |
 
-Sind beim Löschen noch Mails auf dem Weg, wartet das System:
+**Wie lange Nachweise?** Die DSGVO nennt keine feste Frist. Man muss die Einwilligung belegen können, solange man
+sich darauf beruft, und danach gegen Ansprüche, üblich drei Jahre (§ 195 BGB). Verantwortlich ist der Kunde
+(Einschätzung, keine Rechtsberatung). Die heutige Empfänger-Liste zum Herunterladen reicht als Nachweis nicht (ohne
+IP und Fassung des Textes), darum ein eigener Download.
 
-![Noch nicht löschbar, Rechner](../bilder/lifecycle-concept/05-delete-blocked-rechner.png)
-![Noch nicht löschbar, Handy](../bilder/lifecycle-concept/05-delete-blocked-handy.png)
-![Gelöscht, Rechner](../bilder/lifecycle-concept/05b-deleted-rechner.png)
-![Gelöscht, Handy](../bilder/lifecycle-concept/05b-deleted-handy.png)
-![Nur der erste Kunde, Rechner](../bilder/lifecycle-concept/05c-only-first-rechner.png)
-![Nur der erste Kunde, Handy](../bilder/lifecycle-concept/05c-only-first-handy.png)
+### Ohne Einladungsmail, Zugang zurücksetzen (A47DE3A2)
 
-Ein alter Abmelde-Link führt danach auf eine neutrale Seite ohne Kundennamen:
+Haken „Per E-Mail schicken“ weg, dann zeigt die Seite den Link (48 Stunden, einmal). Den Link gibt es nur, solange der
+Zugang nie eingerichtet war. „Zugang zurücksetzen“ ist der heutige Knopf unter klarem Namen; ein Passwort bietet der
+Link nur, wenn es für die Person erlaubt ist (bei Personen, die alle Kunden verwalten, nur mit zweiter Stufe). Der
+Knopf steckt seit 0.5.0 in jeder Fassung; welche bei dir läuft, sehe ich nicht (Frage 18).
 
-![Alter Abmelde-Link, Rechner](../bilder/lifecycle-concept/06-old-link-rechner.png)
-![Alter Abmelde-Link, Handy](../bilder/lifecycle-concept/06-old-link-handy.png)
+| Rechner | Handy |
+|---|---|
+| ![Anlegen ohne E-Mail](../bilder/lifecycle-concept/08-invite-without-mail-desktop.png) | ![Anlegen ohne E-Mail](../bilder/lifecycle-concept/08-invite-without-mail-phone.png) |
 
-**Variante B (nicht empfohlen):** sofort löschen in einem Schritt. Kürzer, aber ein Fehlgriff kostet alle Empfänger.
-Auch verworfen: nur stilllegen ohne Löschen (die Daten eines gegangenen Kunden blieben für immer liegen).
-
-![Variante B sofort löschen, Rechner](../bilder/lifecycle-concept/v2-delete-at-once-rechner.png)
-![Variante B sofort löschen, Handy](../bilder/lifecycle-concept/v2-delete-at-once-handy.png)
-
-## 3. Ohne Einladungsmail, Zugang zurücksetzen (A47DE3A2)
-
-![Anlegen mit E-Mail, Rechner](../bilder/lifecycle-concept/07-invite-rechner.png)
-![Anlegen mit E-Mail, Handy](../bilder/lifecycle-concept/07-invite-handy.png)
-![Anlegen ohne E-Mail, Rechner](../bilder/lifecycle-concept/08-invite-without-mail-rechner.png)
-![Anlegen ohne E-Mail, Handy](../bilder/lifecycle-concept/08-invite-without-mail-handy.png)
-![Link zum Weitergeben, Rechner](../bilder/lifecycle-concept/09-link-once-rechner.png)
-![Link zum Weitergeben, Handy](../bilder/lifecycle-concept/09-link-once-handy.png)
-![Noch nicht eingerichtet, Rechner](../bilder/lifecycle-concept/10b-person-pending-rechner.png)
-![Noch nicht eingerichtet, Handy](../bilder/lifecycle-concept/10b-person-pending-handy.png)
-
-- Überall heißt es **Person**: Der Knopf wird „Person anlegen“ (heute „Benutzer einladen“).
-- Die Mail lässt sich später nachholen („Einladung per E-Mail schicken“).
-- Nebeneffekt: Ein neuer Kunde ohne Mailserver bekommt so seine ersten Personen. Heute geht das nicht.
-- Den Link auf dem Bildschirm gibt es **nur, solange der Zugang noch nie eingerichtet wurde**. Sonst könnte jemand
-  mit Verwaltungsrecht sich als eine andere Person anmelden.
-- Ohne E-Mail ist ein Passkey am besten: Mit Passwort verlangt ein neues Gerät einen Code per E-Mail (oder eine
-  Authenticator-App).
-- **Zugang zurücksetzen** ist der heutige Knopf unter klarem Namen und an einer Stelle (Seite der Person).
-  „Passwort vergessen?“ auf der Anmeldeseite bleibt.
-
-![Zugang zurückgesetzt, Rechner](../bilder/lifecycle-concept/11-reset-sent-rechner.png)
-![Zugang zurückgesetzt, Handy](../bilder/lifecycle-concept/11-reset-sent-handy.png)
-![Zurücksetzen ohne erlaubtes Passwort, Rechner](../bilder/lifecycle-concept/11b-reset-passkey-only-rechner.png)
-![Zurücksetzen ohne erlaubtes Passwort, Handy](../bilder/lifecycle-concept/11b-reset-passkey-only-handy.png)
-![E-Mail ging nicht raus, Rechner](../bilder/lifecycle-concept/11c-reset-failed-rechner.png)
-![E-Mail ging nicht raus, Handy](../bilder/lifecycle-concept/11c-reset-failed-handy.png)
-
-**Variante B (nicht empfohlen):** ein Startpasswort, das die Verwaltung vergibt. Sie kennt dann ein fremdes
-Passwort, es braucht einen Zwang zum Ändern, und ein neues Gerät verlangt trotzdem die Code-Mail.
-
-![Variante B Startpasswort, Rechner](../bilder/lifecycle-concept/v3-start-password-rechner.png)
-![Variante B Startpasswort, Handy](../bilder/lifecycle-concept/v3-start-password-handy.png)
-
-## Im Assistenten
-
-Heute kann der Assistent Kunden nur auflisten. Dazu kommt alles, was die Oberfläche kann, mit denselben Rechten und
-im Protokoll:
-
-- **Kunden:** anlegen, umbenennen, stilllegen, wieder einschalten, Nachweise herunterladen, löschen (Frage 7).
-- **Personen:** auflisten, anlegen mit oder ohne Mail, Einladung nachholen, Gruppen ändern, Kunde hinzufügen,
-  verschieben, entfernen, sperren, entsperren, Zugang zurücksetzen.
-- **Einzige offene Ausnahme:** den Einrichtungslink ausgeben (Frage 9).
-
-## Laden, Fehler, Rechte
-
-![Lädt, Rechner](../bilder/lifecycle-concept/16-loading-rechner.png)
-![Lädt, Handy](../bilder/lifecycle-concept/16-loading-handy.png)
-![Laden fehlgeschlagen, Rechner](../bilder/lifecycle-concept/17-load-error-rechner.png)
-![Laden fehlgeschlagen, Handy](../bilder/lifecycle-concept/17-load-error-handy.png)
-![Nicht freigegeben, Rechner](../bilder/lifecycle-concept/18-no-access-rechner.png)
-![Nicht freigegeben, Handy](../bilder/lifecycle-concept/18-no-access-handy.png)
-
-Scheitert Speichern oder Löschen, bleibt alles wie vorher, mit einer Meldung in Alltagssprache.
+Im Assistenten geht alles davon mit denselben Rechten und Protokoll: Kunden anlegen, umbenennen, stilllegen,
+einschalten, Nachweise laden, löschen (Frage 14); Personen auflisten, anlegen, Gruppen, hinzufügen, zuweisen,
+entfernen, sperren, entsperren, zurücksetzen. Ausnahme: den Link ausgeben (Frage 16).
 
 ## Größe und Reihenfolge
 
 Schätzung für den Bau durch Agenten, je mit Tests (erst rot), E2E, Bildern und Gegenlesen:
 
-| Teil | Größe | Zeit | Was drin ist |
+| Schritt | Größe | Zeit | Inhalt |
 |---|---|---|---|
-| 8466046A Zuordnen | M | 3–5 h | Entwurf auf den heutigen Stand bringen, Namen im Code auf Englisch, eine Seite je Person |
-| A47DE3A2 Ohne Mail, Zurücksetzen | S | 2–4 h | Haken, Link-Anzeige, Umbenennen des Knopfs, Altes entfernen (Frage 10), Assistent |
-| 2599BBF6 Kunden löschen | L | 9–13 h | Zustand „stillgelegt“ an allen Ein- und Ausgängen, Nachweis-Download, Löschen über rund 12 Tabellen, Rückweg-Prüfung, Assistent |
+| 1 Person (8466046A) | M | 3–5 h | Seite je Person; vorhandenen Entwurf anpassen |
+| 2–4 Zuweisen | L | siehe assign.md | Bauschnitt dort |
+| 5 Ohne Mail, Zurücksetzen (A47DE3A2) | S | 2–4 h | Haken, Link, Assistent |
+| 6 Kunden löschen (2599BBF6) | L | 9–13 h | Stilllegen, Download, Löschen, Assistent |
 
-**Empfehlung:** alle drei bauen, in dieser Reihenfolge: erst 8466046A (liegt fast fertig da und bringt die Seite
-je Person), dann A47DE3A2 auf dieselbe Seite, dann 2599BBF6.
+**Empfehlung:** in dieser Reihenfolge; nach 1 und 2 sind deine zwei Wünsche (Person und Empfänger) nutzbar.
 
-Im Bau zu prüfen: nach dem Löschen bleibt von dem Kunden keine Zeile übrig und bei den anderen fehlt keine; wer
-ohne Kunde wäre, wird beim nächsten Start **nicht** still dem ersten Kunden zugeordnet (das macht das Programm heute
-mit Personen ohne Kunden); ein stillgelegter Kunde nimmt auf keinem Weg eine Anmeldung an.
+---
 
-## Nicht dabei
+## Anhang: weitere Bilder
 
-Einzelne Personen löschen (Sperren reicht vorerst), Rechte je Kunde (eigene Karte 7425E3BB), Empfänger von einem
-Kunden zum anderen umziehen (die Einwilligung gilt nur für den ursprünglichen Kunden).
+### Personen
+
+| Rechner | Handy |
+|---|---|
+| ![Kunde hinzufügen](../bilder/lifecycle-concept/10c-add-customer-desktop.png) | ![Kunde hinzufügen](../bilder/lifecycle-concept/10c-add-customer-phone.png) |
+| ![Kunde hinzugefügt](../bilder/lifecycle-concept/10d-customer-added-desktop.png) | ![Kunde hinzugefügt](../bilder/lifecycle-concept/10d-customer-added-phone.png) |
+| ![Person zuweisen](../bilder/lifecycle-concept/10e-move-desktop.png) | ![Person zuweisen](../bilder/lifecycle-concept/10e-move-phone.png) |
+| ![Letzten Kunden entfernen](../bilder/lifecycle-concept/10f-last-customer-desktop.png) | ![Letzten Kunden entfernen](../bilder/lifecycle-concept/10f-last-customer-phone.png) |
+| ![Gesperrt](../bilder/lifecycle-concept/10g-blocked-desktop.png) | ![Gesperrt](../bilder/lifecycle-concept/10g-blocked-phone.png) |
+| ![Ohne Recht über alle Kunden](../bilder/lifecycle-concept/10h-other-customers-desktop.png) | ![Ohne Recht über alle Kunden](../bilder/lifecycle-concept/10h-other-customers-phone.png) |
+| ![Seite lädt](../bilder/lifecycle-concept/16-loading-desktop.png) | ![Seite lädt](../bilder/lifecycle-concept/16-loading-phone.png) |
+| ![Laden fehlgeschlagen](../bilder/lifecycle-concept/17-load-error-desktop.png) | ![Laden fehlgeschlagen](../bilder/lifecycle-concept/17-load-error-phone.png) |
+| ![Nicht freigegeben](../bilder/lifecycle-concept/18-no-access-desktop.png) | ![Nicht freigegeben](../bilder/lifecycle-concept/18-no-access-phone.png) |
+| ![Variante B Knöpfe auf der Karte](../bilder/lifecycle-concept/v1-buttons-on-card-desktop.png) | ![Variante B Knöpfe auf der Karte](../bilder/lifecycle-concept/v1-buttons-on-card-phone.png) |
+
+### Kunden löschen
+
+| Rechner | Handy |
+|---|---|
+| ![Kundenliste](../bilder/lifecycle-concept/01-customers-desktop.png) | ![Kundenliste](../bilder/lifecycle-concept/01-customers-phone.png) |
+| ![Stilllegen](../bilder/lifecycle-concept/02-archive-confirm-desktop.png) | ![Stilllegen](../bilder/lifecycle-concept/02-archive-confirm-phone.png) |
+| ![Stillgelegt](../bilder/lifecycle-concept/03-archived-desktop.png) | ![Stillgelegt](../bilder/lifecycle-concept/03-archived-phone.png) |
+| ![Noch nicht löschbar](../bilder/lifecycle-concept/05-delete-blocked-desktop.png) | ![Noch nicht löschbar](../bilder/lifecycle-concept/05-delete-blocked-phone.png) |
+| ![Gelöscht](../bilder/lifecycle-concept/05b-deleted-desktop.png) | ![Gelöscht](../bilder/lifecycle-concept/05b-deleted-phone.png) |
+| ![Nur der erste Kunde](../bilder/lifecycle-concept/05c-only-first-desktop.png) | ![Nur der erste Kunde](../bilder/lifecycle-concept/05c-only-first-phone.png) |
+| ![Alter Abmelde-Link](../bilder/lifecycle-concept/06-old-link-desktop.png) | ![Alter Abmelde-Link](../bilder/lifecycle-concept/06-old-link-phone.png) |
+| ![Anmeldeseite stillgelegt](../bilder/lifecycle-concept/06b-signup-paused-desktop.png) | ![Anmeldeseite stillgelegt](../bilder/lifecycle-concept/06b-signup-paused-phone.png) |
+| ![Variante B sofort löschen](../bilder/lifecycle-concept/v2-delete-at-once-desktop.png) | ![Variante B sofort löschen](../bilder/lifecycle-concept/v2-delete-at-once-phone.png) |
+
+### Anlegen und Zurücksetzen
+
+| Rechner | Handy |
+|---|---|
+| ![Anlegen mit E-Mail](../bilder/lifecycle-concept/07-invite-desktop.png) | ![Anlegen mit E-Mail](../bilder/lifecycle-concept/07-invite-phone.png) |
+| ![Link zum Weitergeben](../bilder/lifecycle-concept/09-link-once-desktop.png) | ![Link zum Weitergeben](../bilder/lifecycle-concept/09-link-once-phone.png) |
+| ![Noch nicht eingerichtet](../bilder/lifecycle-concept/10b-person-pending-desktop.png) | ![Noch nicht eingerichtet](../bilder/lifecycle-concept/10b-person-pending-phone.png) |
+| ![Zurückgesetzt](../bilder/lifecycle-concept/11-reset-sent-desktop.png) | ![Zurückgesetzt](../bilder/lifecycle-concept/11-reset-sent-phone.png) |
+| ![Ohne erlaubtes Passwort](../bilder/lifecycle-concept/11b-reset-passkey-only-desktop.png) | ![Ohne erlaubtes Passwort](../bilder/lifecycle-concept/11b-reset-passkey-only-phone.png) |
+| ![E-Mail ging nicht raus](../bilder/lifecycle-concept/11c-reset-failed-desktop.png) | ![E-Mail ging nicht raus](../bilder/lifecycle-concept/11c-reset-failed-phone.png) |
+| ![Variante B Startpasswort](../bilder/lifecycle-concept/v3-start-password-desktop.png) | ![Variante B Startpasswort](../bilder/lifecycle-concept/v3-start-password-phone.png) |
