@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Behoben
+- Gruppen: Ob gespeichert wurde, steht jetzt direkt über dem Knopf der Gruppe und nicht mehr außer Sicht am
+  Seitenanfang.
+
 ### Geändert
 - Ohne `NEWSLETTER_PUBLIC_URL` startet das Programm nicht mehr und sagt, was fehlt; bisher zeigten die Links in
   den Mails dann auf `localhost`. Compose und Swarm verlangen die Angabe schon.

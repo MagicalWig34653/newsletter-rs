@@ -3508,7 +3508,7 @@ struct Rechtewahl {
 
 async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("gruppen.verwalten"));
-    bestaetigt!(a, s, "Sie ändern die Rechte und Newsletter einer Gruppe.");
+    bestaetigt!(a, s, "Sie ändern die Rechte einer Gruppe.");
     let b: Rechtewahl = koerper!(body);
     let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);

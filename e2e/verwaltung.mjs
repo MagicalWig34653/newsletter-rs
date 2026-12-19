@@ -46,6 +46,14 @@ async function shootConfirmation(p, name) {
   await show(pinned);
 }
 
+/** The answer to a click must be on screen where the person is: no scrolling before this check. */
+async function assertOnScreen(p, locator, what) {
+  await locator.waitFor();
+  const box = await locator.boundingBox();
+  const { height } = p.viewportSize();
+  assert.ok(box.y >= 0 && box.y + box.height <= height, `${what} is off screen: y=${Math.round(box.y)}, viewport ${height}`);
+}
+
 // E2E_ZIELE_GESPERRT=1: Das Programm ist das ausgelieferte Abbild (ohne Testhaken, z. B. Swarm-Smoke). Es lehnt
 // Mailpit als Ziel ab (eigener Rechner oder privates Netz), wie im Betrieb. Dann prüft der Test die Ablehnung und
 // trägt die Mailserver, die er braucht, direkt in der Datenbank ein.
@@ -1323,21 +1331,34 @@ await gKarte.getByLabel('Rezepte und Tipps').check();
 bestaetigungAltern();
 await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
 await confirmDialog(p).getByRole('button', { name: 'Abbrechen' }).click();
-await p.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.').waitFor();
+await assertOnScreen(p, gKarte.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.'), 'cancel message');
+await shootConfirmation(p, 'cancelled-group');
 assert.ok(await gKarte.getByLabel('Rezepte und Tipps').isChecked(), 'selection lost after cancelling');
+const groupDesktop = p.viewportSize();
+await p.setViewportSize({ width: 390, height: 844 });
 await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
-await confirmWithPasskey('Sie ändern die Rechte und Newsletter einer Gruppe.', 'confirm-group');
-await p.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.').waitFor();
+await confirmDialog(p).getByRole('button', { name: 'Abbrechen' }).click();
+await confirmDialog(p).waitFor({ state: 'hidden' });
+await assertOnScreen(p, gKarte.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.'), 'cancel message (phone)');
+await shootConfirmation(p, 'cancelled-group-phone');
+await p.setViewportSize(groupDesktop);
+await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
+await confirmWithPasskey('Sie ändern die Rechte einer Gruppe.', 'confirm-group');
+await assertOnScreen(p, gKarte.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.'), 'saved message');
+await shootConfirmation(p, 'saved-group');
 await p.reload();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 assert.ok(await gKarte.getByLabel('Nur diese:').isChecked(), 'Auswahl nach dem Laden nicht gespeichert');
 assert.ok(await gKarte.getByLabel('Rezepte und Tipps').isChecked());
 assert.ok(!(await gKarte.getByLabel('Newsletter 1').isChecked()));
 // Zurück: alle Newsletter, zweiten Newsletter entfernen.
+await p.setViewportSize({ width: 390, height: 844 });
 await gKarte.getByLabel('Alle Newsletter').check();
 sqlAusfuehren('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
 await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
-await p.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.').waitFor();
+await assertOnScreen(p, gKarte.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.'), 'saved message (phone)');
+await shootConfirmation(p, 'saved-group-phone');
+await p.setViewportSize(groupDesktop);
 await p.waitForTimeout(600);
 sqlAusfuehren("DELETE FROM newsletters WHERE kennung = 'zweiter-e2e'");
 await p.reload();
