@@ -31,6 +31,7 @@ h1{margin:0 0 4px;font-size:28px}h2{font-size:17px;margin:0 0 8px}p{margin:0 0 1
 .field{border:1px solid var(--line);border-radius:10px;min-height:40px;padding:9px 12px;color:var(--mut)}
 .veil{position:fixed;inset:0;background:#0009;display:flex;align-items:flex-start;justify-content:center;padding:60px 16px}
 .dialog{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:22px;width:500px;max-width:100%}
+.dark .dialog{background:#27272a;border-color:#71717a}.dark .veil{background:#000c}
 .phone aside{display:none}.phone .top{padding:14px 18px}.phone .in{padding:16px}.phone .btn{min-height:44px}.phone .card{padding:14px}.phone .actions .btn{width:100%}`;
 
 const shell = (active, title, body, phone) => `<div class="app"><aside><div class="logo"><span class="tile">B</span><span><b>Beispielpraxis</b><br><span class="m small">Newsletter</span></span></div>
@@ -52,23 +53,28 @@ const problem = server('Praxis-Postfach', 'newsletter@example.test · geprüft h
   check('ok', 'Die Mails sind unterschrieben', 'Die digitale Unterschrift der Prüf-Mail ist gültig und passt zum Absender (DKIM).'),
   check('warn', 'Keine Regel gegen gefälschte Absender', 'Große Postfach-Anbieter verlangen diese Regel bei vielen Empfängern (DMARC).',
     '<div class="box"><b>Was tun?</b>Die Person, die Ihre Domain verwaltet, legt einen Eintrag an. Die Anleitung enthält alles Nötige.<div style="margin-top:8px"><span class="btn">Anleitung kopieren</span></div></div>'),
+  check('ok', 'Der Postausgang weist sich richtig aus', 'Zu seiner Adresse gehört ein Name, der zurück zur selben Adresse führt (Rückwärtsauflösung).'),
+  check('ok', 'Steht auf keiner Sperrliste', 'Abgefragt: SpamCop.'),
   check('ok', 'Antworten an die Domain kommen an', 'Ein Postfach-Server ist eingetragen.'),
 ].join(''));
 
 const allGood = [
   server('Praxis-Postfach', 'newsletter@example.test · geprüft gerade eben', badge('ok', 'Alles in Ordnung'),
-    '<p class="ok" style="margin:12px 0 0">Geprüft: Versand erlaubt, Unterschrift gültig, Regel gegen Fälschungen vorhanden, Antworten möglich.</p>', '<span class="btn">Jetzt prüfen</span><span class="m">Einzelheiten anzeigen ▸</span>'),
-  server('Zweites Postfach', 'aktuell@example.test · geprüft heute, 06:00', badge('ok', 'Alles in Ordnung'), '', '<span class="btn">Jetzt prüfen</span><span class="m">Einzelheiten anzeigen ▸</span>'),
+    '<p class="ok" style="margin:12px 0 0">Geprüft: Versand erlaubt, Unterschrift gültig, Regel gegen Fälschungen vorhanden, Postausgang weist sich aus, auf keiner Sperrliste (abgefragt: SpamCop), Antworten möglich.</p>', '<span class="btn">Jetzt prüfen</span><span class="m">Einzelheiten anzeigen ▸</span>'),
+  server('Zweites Postfach', 'aktuell@example.test · geprüft heute, 06:00', badge('ok', 'Alles in Ordnung'), '<p class="m small" style="margin:10px 0 0">Alle sechs Punkte geprüft. Sperrliste abgefragt: SpamCop.</p>', '<span class="btn">Jetzt prüfen</span><span class="m">Einzelheiten anzeigen ▸</span>'),
 ].join('');
 
-const confirmDialog = `<div class="veil"><div class="dialog"><h2>Prüf-Mail senden?</h2><p>Eine kurze Mail ohne Inhalte Ihres Newsletters geht an <b>newsletter@example.test</b>, also an Ihr eigenes Absender-Postfach. Daran lässt sich die Unterschrift prüfen.</p><p class="m small">Die Mail bleibt im Postfach liegen und kann gelöscht werden.</p><div class="row" style="justify-content:flex-end"><span class="btn">Abbrechen</span><span class="btn primary">Prüf-Mail senden</span></div></div></div>`;
+const confirmDialog = `<div class="veil"><div class="dialog"><h2>Prüf-Mail senden?</h2><p>Eine kurze Mail ohne Inhalte Ihres Newsletters geht an <b>newsletter@example.test</b>, also an Ihr eigenes Absender-Postfach. Daran lassen sich Unterschrift, Versand-Adresse und Sperrlisten prüfen.</p><p class="m small">Die Mail bleibt im Postfach liegen und kann gelöscht werden.</p><div class="row" style="justify-content:flex-end"><span class="btn">Abbrechen</span><span class="btn primary">Prüf-Mail senden</span></div></div></div>`;
 
 const states = [
   '<p class="m small">Noch nie geprüft</p>', server('Praxis-Postfach', 'newsletter@example.test', badge('m', 'Noch nicht geprüft'), '<p class="m" style="margin:12px 0 0">Die Prüfung zeigt, ob Postfach-Anbieter Ihrer Absender-Adresse vertrauen können.</p>'),
   '<p class="m small">Prüfung läuft</p>', server('Praxis-Postfach', 'newsletter@example.test · Prüf-Mail unterwegs …', badge('m', 'Wird geprüft'), '<div class="sk" style="width:80%"></div><div class="sk" style="width:55%"></div>', '<span class="btn off">Jetzt prüfen</span>'),
-  '<p class="m small">Prüf-Mail nicht lesbar (Abruf aus)</p>', server('Praxis-Postfach', 'newsletter@example.test · geprüft gerade eben', badge('warn', 'Teilweise geprüft'), check('none', 'Unterschrift nicht prüfbar', 'Dafür muss unter „Mailserver“ der Abruf von Rückläufern eingeschaltet sein.', '<div><u>Zum Mailserver</u></div>')),
-  '<p class="m small">Domain nicht erreichbar</p>', '<div class="note bad"><b>Die Prüfung hat nicht geklappt.</b><p class="m">Die Angaben zu example.test waren nicht abrufbar. Das Ergebnis von gestern, 06:00, bleibt stehen.</p><span class="btn">Erneut versuchen</span></div>',
-  '<p class="m small" style="margin-top:14px">Ohne Recht „Mailserver verwalten“</p>', server('Praxis-Postfach', 'newsletter@example.test · geprüft heute, 06:00', badge('ok', 'Alles in Ordnung'), '<p class="m small" style="margin:10px 0 0">Neu prüfen darf, wer Mailserver verwaltet.</p>', ''),
+  '<p class="m small">Prüf-Mail nicht lesbar (Abruf aus)</p>', server('Praxis-Postfach', 'newsletter@example.test · geprüft gerade eben', badge('warn', 'Teilweise geprüft'), check('none', 'Unterschrift, Rückwärtsauflösung und Sperrlisten nicht geprüft', 'Dafür muss unter „Mailserver“ der Abruf von Rückläufern eingeschaltet sein.', '<div><u>Zum Mailserver</u></div>')),
+  '<p class="m small">Auf einer Sperrliste</p>', server('Praxis-Postfach', 'newsletter@example.test · geprüft heute, 06:00', badge('warn', '1 Punkt offen'), check('warn', 'Steht auf der Sperrliste von SpamCop', 'Manche Postfächer nehmen dann keine Mails an. Bitte beim Mail-Anbieter melden.', '<div style="margin-top:8px"><span class="btn">Anleitung kopieren</span></div>')),
+  '<p class="m small">Sperrliste antwortet nicht verwertbar (Variante 4b)</p>', server('Praxis-Postfach', 'newsletter@example.test · geprüft heute, 06:00', badge('warn', 'Teilweise geprüft'), check('none', 'Spamhaus nicht geprüft', 'Der Namensdienst des Servers wird von Spamhaus nicht angenommen. Bitte die technische Betreuung informieren.')),
+  '<p class="m small">Prüf-Mail kommt nicht an</p>', server('Praxis-Postfach', 'newsletter@example.test · geprüft gerade eben', badge('warn', 'Teilweise geprüft'), check('none', 'Prüf-Mail nicht im abgerufenen Postfach angekommen', 'Ruft das Programm ein anderes Postfach ab als das der Absenderadresse? Bitte beim Mailserver nachsehen.', '<div><u>Zum Mailserver</u></div>')),
+  '<p class="m small">Domain nicht erreichbar</p>', '<div class="note bad"><b>Praxis-Postfach: Die Prüfung hat nicht geklappt.</b><p class="m">Die Angaben zu example.test waren nicht abrufbar. Das Ergebnis von gestern, 06:00, bleibt stehen.</p><span class="btn">Erneut versuchen</span></div>',
+  '<p class="m small" style="margin-top:14px">Ohne Recht „Mailserver verwalten“</p>', server('Praxis-Postfach', 'newsletter@example.test · geprüft heute, 06:00', badge('ok', 'Alles in Ordnung'), '<p class="m small" style="margin:10px 0 0">Alle sechs Punkte geprüft. Sperrliste abgefragt: SpamCop.<br>Neu prüfen darf, wer Mailserver verwaltet.</p>', ''),
   '<p class="m small">Noch kein Mailserver</p>', '<div class="card"><p><b>Noch kein Mailserver eingerichtet.</b></p><p class="m">Ohne Absender-Adresse gibt es nichts zu prüfen.</p><span class="btn primary">Mailserver anlegen</span></div>',
 ].join('');
 
