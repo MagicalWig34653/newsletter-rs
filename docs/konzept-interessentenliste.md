@@ -180,7 +180,7 @@ public function vormerken(string $tag, string $email, bool $einwilligung, string
 ```
 
 `POST /api/website/interesse`, gleicher Schlüssel, gleiche Signatur, gleiche Auswertung (200 ok, 422/429/503
-Ergebnis, 400/401/404 `AbgelehntException`). Gemeinsamer Sende-Teil mit `anmelden()` in eine private Methode; dessen
+Ergebnis, 400/401/404 `RejectedException`). Gemeinsamer Sende-Teil mit `anmelden()` in eine private Methode; dessen
 Signatur bleibt. README: Aufrufbeispiel mit sichtbaren Platzhaltern (`PLATZHALTER_EINWILLIGUNG`), ohne ausformulierten Text. Gegen einen alten Server gibt es 404 statt einer
 versehentlichen Newsletter-Anmeldung.
 
