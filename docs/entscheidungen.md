@@ -1469,3 +1469,10 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   braucht eine neue Test-Mail.
 - **Rechte:** Tags gehören dem ganzen Kunden, darum nur mit dem jeweiligen Recht für alle Newsletter.
 - **Gruppen** (BD23868F) sind nicht Teil davon.
+
+## 2026-12-19 – Entwurf Tags zur Newsletter-Zuordnung und Adressgruppen (Karte BD23868F, Konzept `docs/konzept/address-tags-groups.md`)
+
+- **Vorschlag, noch nicht entschieden (Linos Antwort offen, kein Bau):** genau ein Tag je Newsletter als sichtbare Form
+  des Abos (keine zweite Speicherung); Gruppen nur zum Ordnen; Benutzergruppen heißen in der Oberfläche „Rollen“.
+- **Grund:** Ein Weg je Zuordnung; der Abmeldelink und die Einwilligung bleiben je Newsletter eindeutig.
+- **Offen:** Zählt ein ohne Bestätigung gesetzter Tag beim Versand an den Tag? Das würde den Eintrag vom 18.12. ändern.
