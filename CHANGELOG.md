@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Versand an einen Tag: Im Entwurf wählbar, wer die Mail bekommt (alle Abonnenten oder die Personen eines Tags), mit
+  Zahl und Vorschau. Die Mail hat einen Link zum Austragen. Auch im Chat mit dem Assistenten. Neue
+  Datenbank-Migration `0033`; vor dem Update wie gewohnt sichern.
 - Erste Schritte: Die Übersicht zeigt unter „Noch offen“, was nach der Installation fehlt; ohne Mailserver steht das
   oben. „Mailserver“ erklärt SPF, DKIM und DMARC und wie man sie in der Test-Mail prüft.
 - Betrieb: Das Datenbank-Passwort lässt sich im Swarm auch nach einem Rückweg wechseln. Stimmt es nicht, bleibt der

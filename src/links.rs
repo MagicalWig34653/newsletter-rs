@@ -62,7 +62,18 @@ pub fn anmeldeadresse_link(public_url: &str, token: &str) -> String {
 /// Abmelde-Link und die Kopfzeilen `List-Unsubscribe` und `List-Unsubscribe-Post` (RFC 8058)
 /// für einen Kontakt. Für jede Mail an Abonnenten zu verwenden.
 pub fn unsubscribe(public_url: &str, token: &str) -> (String, Vec<(String, String)>) {
-    let l = link(public_url, "/abmelden", token);
+    with_one_click(link(public_url, "/abmelden", token))
+}
+
+/// The same for a mail to a tag: the link removes the entry for the tag.
+pub fn preregistration_unsubscribe(
+    public_url: &str,
+    token: &str,
+) -> (String, Vec<(String, String)>) {
+    with_one_click(link(public_url, "/vormerkung/abmelden", token))
+}
+
+fn with_one_click(l: String) -> (String, Vec<(String, String)>) {
     let headers = vec![
         ("List-Unsubscribe".to_string(), format!("<{l}>")),
         (

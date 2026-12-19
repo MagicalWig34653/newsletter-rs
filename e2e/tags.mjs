@@ -48,6 +48,13 @@ async function nav(p, name) {
 /** Aktueller Zustand in vier Fassungen; prüft dabei, dass am Handy nichts quer läuft. */
 // "Hier prüfen" line per image of the forms flow: what the person deciding should look at.
 const FORM_HINTS = {
+  'send-draft': 'Hier prüfen: Oben wird der Tag als Empfänger gewählt, mit Zahl darunter, wer die Mail bekommt.',
+  'send-release': 'Hier prüfen: Vor dem Freigeben steht, an wie viele Personen mit welchem Tag es geht.',
+  'send-report': 'Hier prüfen: Der Bericht nennt den Tag als Empfänger.',
+  'send-list': 'Hier prüfen: In der Liste steht, dass dieser Versand an einen Tag ging.',
+  'send-nobody': 'Hier prüfen: Hat sich noch niemand eingetragen, lässt sich nicht freigeben.',
+  'send-no-rights': 'Hier prüfen: Ohne Recht für alle Newsletter gibt es keine Knöpfe zum Ändern oder Senden, nur die Erklärung.',
+  'send-tag-deleted': 'Hier prüfen: Wurde der Tag gelöscht, muss neu gewählt werden. Es geht nie an alle.',
   'forms-loading': 'Hier prüfen: Beim Laden steht ein Platzhalter statt einer leeren Seite.',
   'forms-error': 'Hier prüfen: Der Ladefehler sagt verständlich, was passiert ist.',
   'forms-empty': 'Hier prüfen: Ohne Formulare erklärt die Seite, wie es losgeht.',
@@ -71,13 +78,15 @@ async function hint(p, name) {
     document.getElementById('shot-hint')?.remove();
     const bar = document.createElement('div');
     bar.id = 'shot-hint';
-    bar.textContent = t;
+    bar.textContent = t.text;
     bar.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;font:14px system-ui;padding:8px 12px;background:#0054a3;color:#fff;text-align:center';
+    // The send images are full pages: the line goes below the content instead of covering it.
+    if (t.below) bar.style.position = 'static';
     document.body.append(bar);
     // Show an example address instead of the local test address.
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n = w.nextNode(); n; n = w.nextNode()) n.textContent = n.textContent.replace('127.0.0.1', '198.51.100.7');
-  }, text);
+    for (let n = w.nextNode(); n; n = w.nextNode()) n.textContent = n.textContent.replace(/http:\/\/localhost:\d+/, 'https://newsletter.example.test').replace('127.0.0.1', '198.51.100.7');
+  }, { text, below: name.startsWith('send-') });
   if (name === 'forms-recipient-tag') {
     await p.evaluate(() => {
       const h = [...document.querySelectorAll('h2,h3')].find((e) => e.textContent.trim() === 'Vormerkungen');
@@ -615,6 +624,95 @@ assert.equal(await p.getByRole('button', { name: /Neues Formular|bearbeiten|Einb
 await bilder(p, 'forms-read-only');
 await p.unroute(sitzung);
 await p.reload();
+await nav(p, 'Tags');
+await h1(p, 'Tags');
+
+// ---------------------------------------------------------------- Sending to a tag (card 03B32A13)
+await anlegen('Shop-Eröffnung');
+await dialog(p).waitFor({ state: 'hidden' });
+await anlegen('Herbstfest');
+await dialog(p).waitFor({ state: 'hidden' });
+for (const email of ['tags-anna@example.test', 'tags-ben@example.test']) {
+  await vormerken('shop-eroeffnung', email, '198.51.100.20');
+  await leser.goto(link(await mail(email, 'Bitte bestätigen: Shop-Eröffnung'), '/vormerkung/bestaetigen'));
+  await leser.getByRole('button', { name: 'Bestätigen' }).click();
+  await h1(leser, 'Ihr Eintrag ist bestätigt.');
+}
+// A third address carries the tag only by hand: no entry of its own, so no mail.
+await nav(p, 'Empfänger');
+await p.getByRole('link', { name: 'tags-cem@example.test' }).first().click();
+await h1(p, 'tags-cem@example.test');
+await p.getByRole('region', { name: 'Tags' }).getByLabel('Tag hinzufügen').selectOption({ label: 'Shop-Eröffnung' });
+await p.getByText('„Shop-Eröffnung“ wurde von Hand gesetzt, ohne eigene Bestätigung.').waitFor();
+
+const SUBJECT = 'Unser Shop ist eröffnet';
+await nav(p, 'Entwürfe');
+await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await h1(p, 'Neuer Entwurf');
+await p.getByLabel('Betreff').fill(SUBJECT);
+await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nab heute ist unser Shop geöffnet.\n\nViele Grüße\nBeispielpraxis');
+const audience = p.getByLabel('Empfänger', { exact: true });
+await audience.selectOption({ label: 'Tag „Shop-Eröffnung“ (2 Personen)' });
+await p.getByText('1 weitere Person hat den Tag nur von Hand bekommen und erhält die Mail nicht.').waitFor();
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await h1(p, SUBJECT);
+await p.getByText('Danach geht der Newsletter an 2 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
+await p.getByRole('button', { name: 'Text', exact: true }).click();
+await p.getByText(/Sie sich bei .* für „Shop-Eröffnung“ eingetragen haben/).waitFor();
+await bilder(p, 'send-draft');
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
+const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
+assert.match(testMail, /an 2 Personen mit dem Tag „Shop-Eröffnung“/);
+await p.getByLabel('Code aus der Test-Mail').fill(testMail.match(/Freigabe-Code: (\d{6})/)[1]);
+await bilder(p, 'send-release');
+await p.getByRole('button', { name: 'An 2 Empfänger freigeben und versenden' }).click();
+await h1(p, SUBJECT);
+await p.getByText('Empfänger: Tag „Shop-Eröffnung“').waitFor();
+const shopMail = await mail('tags-anna@example.test', SUBJECT);
+await mail('tags-ben@example.test', SUBJECT);
+await p.getByText(/fertig verschickt/).first().waitFor({ timeout: 20000 });
+assert.equal((await knownMessages('tags-cem@example.test', SUBJECT)).size, 0, 'Mail an eine Adresse ohne eigene Eintragung');
+assert.match(shopMail, /für „Shop-Eröffnung“ eingetragen haben/);
+await bilder(p, 'send-report');
+await nav(p, 'Versände');
+await p.getByText('Tag „Shop-Eröffnung“ · 2 Empfänger').waitFor();
+await bilder(p, 'send-list');
+await leser.goto(link(shopMail, '/vormerkung/abmelden'));
+await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
+await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
+await nav(p, 'Entwürfe');
+await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await p.getByLabel('Empfänger', { exact: true }).locator('option', { hasText: 'Tag „Shop-Eröffnung“ (1 Person)' }).waitFor({ state: 'attached' });
+// Nobody has entered this tag yet; later the tag is deleted while the draft still names it.
+await h1(p, 'Neuer Entwurf');
+await p.getByLabel('Betreff').fill('Herbstfest');
+await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nbis Samstag.');
+await p.getByLabel('Empfänger', { exact: true }).selectOption({ label: 'Tag „Herbstfest“ (0 Personen)' });
+await p.getByText('Freigeben geht erst, wenn sich jemand eingetragen hat.').waitFor();
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await h1(p, 'Herbstfest');
+await p.getByText('Danach geht der Newsletter an 0 Personen mit dem Tag „Herbstfest“.').waitFor();
+await bilder(p, 'send-nobody');
+const draftUrl = p.url();
+// Without rights for all newsletters the server refuses every change to a tag draft, so no button offers one.
+const audienceTags = '**/verwaltung/api/versaende/tags';
+await p.route(audienceTags, (route) => route.fulfill({ json: { allowed: false, tags: [] } }));
+await p.reload();
+await p.getByText(/Dieser Entwurf geht nur an Tag „Herbstfest“/).waitFor({ timeout: 10000 });
+assert.equal(await p.getByRole('button', { name: /Speichern|Test-Mail|freigeben und versenden/ }).count(), 0);
+await bilder(p, 'send-no-rights');
+await p.unroute(audienceTags);
+await p.goto(draftUrl);
+await nav(p, 'Tags');
+await zeile('Herbstfest').getByRole('button', { name: /bearbeiten/i }).click();
+await dialog(p).getByRole('button', { name: 'Löschen' }).click();
+await dialog(p).getByRole('button', { name: 'Löschen' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
+await p.goto(draftUrl);
+await p.getByText('Diesen Tag gibt es nicht mehr. Bitte neu wählen.').waitFor();
+await p.getByText('Freigeben geht erst, wenn oben neue Empfänger gewählt und gespeichert sind.').waitFor();
+await bilder(p, 'send-tag-deleted');
 await nav(p, 'Tags');
 await h1(p, 'Tags');
 

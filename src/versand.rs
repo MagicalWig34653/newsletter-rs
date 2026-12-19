@@ -20,6 +20,54 @@ pub struct Campaign {
     pub finished_at: Option<NaiveDateTime>,
     /// Gewählter Mailserver; `None` = Standard-Mailserver zum Zeitpunkt des Versands.
     pub mailserver_id: Option<u64>,
+    /// Audience: `None` = the newsletter's subscribers, otherwise only people who entered this tag themselves.
+    pub tag_id: Option<u64>,
+    /// Current name of that tag; `None` if it was deleted.
+    pub tag_name: Option<String>,
+}
+
+/// How many get the campaign, and (tag campaigns only) how many carry the tag without an entry of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Audience {
+    pub recipients: u64,
+    pub without_proof: u64,
+}
+
+/// The audience in words, for test mail and assistant.
+pub fn audience_phrase(c: &Campaign, recipients: u64) -> String {
+    if c.tag_id.is_none() {
+        return format!("{recipients} angemeldete Empfänger");
+    }
+    let people = if recipients == 1 {
+        "Person"
+    } else {
+        "Personen"
+    };
+    format!("{recipients} {people} mit dem Tag „{}“", c.tag_label())
+}
+
+/// Second sentence for tag campaigns: who carries the tag and still gets nothing.
+pub fn without_proof_phrase(n: u64) -> Option<String> {
+    match n {
+        0 => None,
+        1 => Some("1 weitere Person hat den Tag ohne eigene Eintragung (von Hand gesetzt) und bekommt die Mail nicht.".into()),
+        n => Some(format!("{n} weitere Personen haben den Tag ohne eigene Eintragung (von Hand gesetzt) und bekommen die Mail nicht.")),
+    }
+}
+
+impl Campaign {
+    pub fn tag_label(&self) -> &str {
+        self.tag_name.as_deref().unwrap_or("(gelöscht)")
+    }
+}
+
+/// An entry of the person (`c`) for the tag of the campaign (`k`) that they made themselves and did not take back.
+/// The tag must still be set, so removing it by hand also stops the send.
+macro_rules! own_entry {
+    () => {
+        "ta.contact_id = c.id AND ta.tag_id = k.tag_id AND ta.widerrufen_at IS NULL \
+         AND (ta.confirmed_at IS NOT NULL OR ta.ohne_bestaetigung = 1)"
+    };
 }
 
 /// Höchstzahl gesendeter Mails je Minute, Stunde und Tag; 0 = keine Grenze.
@@ -105,15 +153,25 @@ pub struct Report {
     pub wartet: Option<String>,
 }
 
-/// Wer bei der Freigabe von Versand `k` Post bekommt: angemeldete Personen mit einem angemeldeten Abo beim Newsletter
-/// des Versands. Hat der Kunde nur einen Newsletter, gilt `contacts` allein (Stufe B: `contacts` ist die Quelle).
+/// Wer bei der Freigabe von Versand `k` Post bekommt. Ohne Tag: angemeldete Personen mit einem angemeldeten Abo beim
+/// Newsletter des Versands (hat der Kunde nur einen Newsletter, gilt `contacts` allein, Stufe B). Mit Tag: wer den Tag
+/// trägt und sich selbst dafür eingetragen hat, unabhängig vom Abo (eigene Einwilligung), außer dauerhaft
+/// ausgeschlossene Adressen.
 // nl-frei: Baustein für Zählung und Freigabe, mit Person nur nach `versand_gate` oder `versand_pruefen`
-const EMPFAENGER: &str = "c.status = 'subscribed' AND (EXISTS (SELECT 1 FROM abos ea \
+const EMPFAENGER: &str = concat!(
+    "((k.tag_id IS NULL AND c.status = 'subscribed' AND (EXISTS (SELECT 1 FROM abos ea \
      WHERE ea.contact_id = c.id AND ea.newsletter_id = k.newsletter_id AND ea.status = 'subscribed') \
-     OR (SELECT COUNT(*) FROM newsletters en WHERE en.mandant_id = k.mandant_id) = 1)";
+     OR (SELECT COUNT(*) FROM newsletters en WHERE en.mandant_id = k.mandant_id) = 1)) \
+     OR (k.tag_id IS NOT NULL AND c.status <> 'cleaned' \
+     AND EXISTS (SELECT 1 FROM contact_tags ct WHERE ct.contact_id = c.id AND ct.tag_id = k.tag_id) \
+     AND EXISTS (SELECT 1 FROM tag_anmeldungen ta WHERE ",
+    own_entry!(),
+    ")))"
+);
 
 // nl-frei: Baustein für `list_campaigns` (setzt den Umfang ein) und `campaign` nach `versand_gate`/`versand_pruefen`
-const SELECT_CAMPAIGN: &str = "SELECT id, mandant_id, subject, body_text, body_html, status, created_at, approved_at, finished_at, mailserver_id \
+const SELECT_CAMPAIGN: &str = "SELECT id, mandant_id, subject, body_text, body_html, status, created_at, approved_at, finished_at, mailserver_id, tag_id, \
+                               (SELECT t.name FROM tags t WHERE t.id = campaigns.tag_id) AS tag_name \
                                FROM campaigns WHERE mandant_id = ? AND id = ?";
 
 /// Nach so vielen falschen Freigabe-Codes gilt der Code nicht mehr.
@@ -200,6 +258,24 @@ impl Store {
         Ok(())
     }
 
+    /// Sets the audience of a draft: a tag of this customer, or `None` for the subscribers.
+    pub async fn set_campaign_tag(&self, id: u64, tag: Option<u64>) -> Result<(), StoreError> {
+        let c = self.campaign(id).await?;
+        if let Some(t) = tag {
+            self.tag(t).await?;
+        }
+        if c.status != "draft" {
+            return Err(StoreError::State("nur Entwürfe lassen sich ändern".into()));
+        }
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
+        sqlx::query("UPDATE campaigns SET tag_id = ? WHERE id = ? AND status = 'draft'")
+            .bind(tag)
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
     /// Ändert einen Entwurf; nach der Freigabe nicht mehr möglich.
     pub async fn update_campaign(
         &self,
@@ -247,7 +323,7 @@ impl Store {
         if c.status != "draft" {
             return Ok(0);
         }
-        let n = approve_locked(&mut tx, id, now).await?;
+        let n = approve_locked(&mut tx, &c, now).await?;
         tx.commit().await?;
         Ok(n)
     }
@@ -329,7 +405,7 @@ impl Store {
                 )
             }));
         }
-        let n = approve_locked(&mut tx, id, now).await?;
+        let n = approve_locked(&mut tx, &c, now).await?;
         tx.commit().await?;
         Ok(n)
     }
@@ -346,6 +422,38 @@ impl Store {
         .fetch_one(self.pool())
         .await?;
         Ok(n as u64)
+    }
+
+    /// Recipients now, and how many carry the tag of the campaign but never entered it themselves.
+    pub async fn audience(&self, c: &Campaign) -> Result<Audience, StoreError> {
+        let without_proof = match c.tag_id {
+            Some(t) => self.tag_counts(t).await?.without_proof,
+            None => 0,
+        };
+        Ok(Audience {
+            recipients: self.count_empfaenger(c.id).await?,
+            without_proof,
+        })
+    }
+
+    /// Both numbers for a tag of this customer, independent of a campaign (the choice in the draft).
+    pub async fn tag_counts(&self, tag: u64) -> Result<Audience, StoreError> {
+        // nl-frei: counts only, after `versand_gate` or with `versand.bearbeiten` for all newsletters (tags are per customer)
+        let (recipients, without_proof): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT CAST(COALESCE(SUM(has_entry), 0) AS SIGNED), CAST(COALESCE(SUM(1 - has_entry), 0) AS SIGNED) FROM \
+             (SELECT EXISTS (SELECT 1 FROM tag_anmeldungen ta WHERE {}) AS has_entry \
+              FROM contacts c JOIN contact_tags k ON k.contact_id = c.id AND k.tag_id = ? \
+              WHERE c.mandant_id = ? AND c.status <> 'cleaned') x",
+            own_entry!()
+        )))
+        .bind(tag)
+        .bind(self.mandant())
+        .fetch_one(self.pool())
+        .await?;
+        Ok(Audience {
+            recipients: recipients as u64,
+            without_proof: without_proof as u64,
+        })
     }
 
     /// Die letzten `limit` Newsletter im Umfang der Person, neueste zuerst.
@@ -542,9 +650,10 @@ async fn lock_campaign(
 /// Legt die Sendungen an und setzt den Status; der Newsletter ist bereits gesperrt und ein Entwurf.
 async fn approve_locked(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
-    id: u64,
+    c: &Campaign,
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
+    let id = c.id;
     // nl-frei: Freigabe nach `versand_gate`/`versand_pruefen`; EMPFAENGER wählt den Newsletter des Versands
     let angemeldet: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM contacts c JOIN campaigns k ON k.mandant_id = c.mandant_id \
@@ -553,6 +662,14 @@ async fn approve_locked(
     .bind(id)
     .fetch_one(&mut **tx)
     .await?;
+    if angemeldet == 0 && c.tag_id.is_some() {
+        return Err(StoreError::State(match &c.tag_name {
+            Some(tag) => format!(
+                "Niemand mit dem Tag „{tag}“ hat sich selbst dafür eingetragen. Der Newsletter bleibt Entwurf."
+            ),
+            None => "Den Tag dieses Newsletters gibt es nicht mehr. Bitte die Empfänger neu wählen; er bleibt Entwurf.".into(),
+        }));
+    }
     if angemeldet == 0 {
         return Err(StoreError::State(
             "Es gibt noch keine angemeldeten Kontakte, an die der Newsletter gehen könnte. Er bleibt \
@@ -591,7 +708,13 @@ pub fn fingerprint(c: &Campaign) -> String {
         c.body_html.as_deref().unwrap_or("\u{0}keins"),
         // Ein anderer Mailserver heißt ein anderer Absender: neu testen.
         &format!("mailserver:{:?}", c.mailserver_id),
-    ] {
+    ]
+    .into_iter()
+    .map(String::from)
+    // Another audience needs a new test. Only added when set, so tested drafts without a tag stay valid
+    // (and an older image after a rollback refuses to release a tag draft to everybody).
+    .chain(c.tag_id.map(|t| format!("tag:{t}")))
+    {
         h.update((teil.len() as u64).to_be_bytes());
         h.update(teil.as_bytes());
     }
@@ -683,21 +806,35 @@ pub async fn send_test(
     );
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
-    let folge = if empfaenger == 0 {
-        "Zurzeit gibt es keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
-            .to_string()
-    } else {
-        format!("Bei Freigabe geht dieser Newsletter an {empfaenger} angemeldete Empfänger.")
+    let folge = match (empfaenger, c.tag_id) {
+        (0, None) => {
+            "Zurzeit gibt es keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
+                .to_string()
+        }
+        (0, Some(_)) => format!(
+            "Zurzeit hat sich niemand selbst für den Tag „{}“ eingetragen; freigeben geht erst, wenn das jemand tut.",
+            c.tag_label()
+        ),
+        (n, _) => format!(
+            "Bei Freigabe geht dieser Newsletter an {}.",
+            audience_phrase(&c, n)
+        ),
     };
     let hinweis = format!(
         "TEST-MAIL – nur zur Prüfung, noch nicht verschickt.\n{folge}\n\
          Freigabe-Code: {code} – zum Versand an alle diesen Code im Chat nennen. Er gilt nur für \
          genau diese Fassung.\n\
-         Der Abmelde-Link unten steht nur im echten Newsletter."
+         Der {} unten steht nur im echten Newsletter.",
+        if c.tag_id.is_some() {
+            "Link zum Austragen"
+        } else {
+            "Abmelde-Link"
+        }
     );
     // Statt eines Links, der ins Leere führt, ein Hinweis; keine List-Unsubscribe-Kopfzeilen.
-    let (link, _) = crate::links::unsubscribe(&basis, "test");
-    let ersatz = "(persönlicher Abmelde-Link – steht nur im echten Newsletter)";
+    let footer = crate::mailer::reader_footer(&ms.absender_name, &c, &basis, "test");
+    let (link, label) = (footer.link, footer.label);
+    let ersatz = "(persönlicher Link – steht nur im echten Newsletter)";
     m.body = format!(
         "{hinweis}\n{}\n\n{}",
         "=".repeat(60),
@@ -705,8 +842,8 @@ pub async fn send_test(
     );
     m.html = m.html.map(|h| {
         let h = h.replace(
-            &format!("<a href=\"{link}\">Newsletter abbestellen</a>"),
-            &format!("Newsletter abbestellen {ersatz}"),
+            &format!("<a href=\"{link}\">{label}</a>"),
+            &format!("{label} {ersatz}"),
         );
         let kasten = hinweis_kasten(&hinweis);
         match h.to_ascii_lowercase().find("<body") {
@@ -1023,15 +1160,44 @@ async fn pass(
             tx.commit().await?;
             break;
         };
-        let contact = contact_by_id(&mut *tx, kid).await?;
-        if contact.status != crate::store::STATUS_SUBSCRIBED {
+        let mut contact = contact_by_id(&mut *tx, kid).await?;
+        let campaign = match campaigns.get(&cid) {
+            Some(c) => c.clone(),
+            None => {
+                let c = store.fuer(contact.mandant_id).campaign(cid).await?;
+                campaigns.insert(cid, c.clone());
+                c
+            }
+        };
+        // Still wanted? Checked right before sending, the person may have left since the release.
+        let skip = match campaign.tag_id {
+            None => (contact.status != crate::store::STATUS_SUBSCRIBED).then_some("abgemeldet"),
+            Some(tag) => {
+                // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
+                let token: Option<String> = sqlx::query_scalar(concat!(
+                    "SELECT ta.token FROM contacts c JOIN contact_tags k ON k.contact_id = c.id AND k.tag_id = ? \
+                     JOIN tag_anmeldungen ta ON ",
+                    own_entry!(),
+                    " WHERE c.id = ? ORDER BY ta.id DESC LIMIT 1"
+                ))
+                .bind(tag)
+                .bind(kid)
+                .fetch_optional(&mut *tx)
+                .await?;
+                let skip = (token.is_none() || contact.status == crate::store::STATUS_CLEANED)
+                    .then_some("ausgetragen");
+                // The link in this mail removes the entry, not the newsletter subscription.
+                contact.unsubscribe_token = token;
+                skip
+            }
+        };
+        if let Some(reason) = skip {
             // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
-            sqlx::query(
-                "UPDATE deliveries SET status = 'skipped', last_error = 'abgemeldet' WHERE id = ?",
-            )
-            .bind(did)
-            .execute(&mut *tx)
-            .await?;
+            sqlx::query("UPDATE deliveries SET status = 'skipped', last_error = ? WHERE id = ?")
+                .bind(reason)
+                .bind(did)
+                .execute(&mut *tx)
+                .await?;
             tx.commit().await?;
             continue;
         }
@@ -1051,14 +1217,6 @@ async fn pass(
             .await?;
         tx.commit().await?;
 
-        let campaign = match campaigns.get(&cid) {
-            Some(c) => c.clone(),
-            None => {
-                let c = store.fuer(contact.mandant_id).campaign(cid).await?;
-                campaigns.insert(cid, c.clone());
-                c
-            }
-        };
         let ms = &server[&ms_id];
         let basis = kunden
             .get(&campaign.mandant_id)
