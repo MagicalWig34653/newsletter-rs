@@ -19,7 +19,7 @@ final class LinkPage
 {
     private const ACTIONS = [
         'confirm' => ['Anmeldung bestätigen', 'Bitte bestätigen Sie Ihre Anmeldung zum Newsletter.', 'Anmeldung bestätigen'],
-        'unsubscribe' => ['Newsletter abbestellen', 'Möchten Sie den Newsletter abbestellen?', 'Abbestellen'],
+        'unsubscribe' => ['Newsletter abmelden', 'Möchten Sie sich vom Newsletter abmelden?', 'Abmelden'],
         'preregister-confirm' => ['Eintrag bestätigen', 'Bitte bestätigen Sie Ihren Eintrag.', 'Eintrag bestätigen'],
         'preregister-remove' => ['Eintrag löschen', 'Möchten Sie Ihren Eintrag löschen?', 'Eintrag löschen'],
     ];
