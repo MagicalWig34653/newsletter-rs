@@ -141,6 +141,39 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/tags/{id}", post(tags::aendern))
         .route("/verwaltung/api/tags/{id}/loeschen", post(tags::loeschen))
         .route("/verwaltung/api/empfaenger/{id}/tags", post(tags::setzen))
+        .route("/verwaltung/api/tag-assignments", post(assignments::assign))
+        .route(
+            "/verwaltung/api/tag-assignments/preview",
+            post(assignments::preview),
+        )
+        .route(
+            "/verwaltung/api/tag-assignments/targets",
+            get(assignments::targets),
+        )
+        .route(
+            "/verwaltung/api/tag-assignments/failed",
+            get(assignments::failed),
+        )
+        .route(
+            "/verwaltung/api/tag-assignments/retry",
+            post(assignments::retry),
+        )
+        .route(
+            "/verwaltung/api/contact-groups",
+            get(contact_groups::list).post(contact_groups::create),
+        )
+        .route(
+            "/verwaltung/api/contact-groups/{id}",
+            post(contact_groups::rename),
+        )
+        .route(
+            "/verwaltung/api/contact-groups/{id}/delete",
+            post(contact_groups::delete),
+        )
+        .route(
+            "/verwaltung/api/contact-groups/{id}/members",
+            post(contact_groups::members),
+        )
         .route("/verwaltung/api/ways", get(ways::list).post(ways::create))
         .route("/verwaltung/api/ways/{id}", post(ways::update))
         .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
@@ -528,6 +561,8 @@ macro_rules! koerper {
     };
 }
 
+mod assignments;
+mod contact_groups;
 mod link_address;
 mod tags;
 mod ways;
@@ -1803,7 +1838,13 @@ async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -
         Err(e) => return failure("Empfänger zählen", e),
     };
     let ids: Vec<u64> = rows.iter().map(|r| r.get(0)).collect();
-    let tags = match a.o.store.fuer(s.mandant).tags_von(&ids).await {
+    let tags = match a
+        .o
+        .store
+        .fuer(s.mandant)
+        .tag_marks(&ids, (a.o.clock)())
+        .await
+    {
         Ok(t) => t,
         Err(e) => return store_fehler("Tags lesen", e),
     };
@@ -1811,12 +1852,7 @@ async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -
         .iter()
         .map(|r| {
             let mut v = empf_json(r, r.get::<i64, _>(7) != 0);
-            v["tags"] = tags
-                .get(&r.get::<u64, _>(0))
-                .into_iter()
-                .flatten()
-                .map(|t| json!({"id": t["id"], "name": t["name"]}))
-                .collect();
+            v["tags"] = json!(tags.get(&r.get::<u64, _>(0)).cloned().unwrap_or_default());
             v
         })
         .collect();
@@ -1863,7 +1899,17 @@ pub(crate) async fn csv_text(
     out.push_str(if tag.is_some() { ";tag_seit\n" } else { "\n" });
     for r in &rows {
         let eigene = tags.get(&r.get::<u64, _>(0)).map_or(&[][..], Vec::as_slice);
-        let namen: Vec<&str> = eigene.iter().filter_map(|t| t["name"].as_str()).collect();
+        let namen: Vec<String> = eigene
+            .iter()
+            .filter_map(|t| {
+                let name = t["name"].as_str()?;
+                Some(if t["herkunft"] == crate::assignments::ORIGIN_UNCONFIRMED {
+                    format!("{name} (ohne Bestätigung)")
+                } else {
+                    name.to_string()
+                })
+            })
+            .collect();
         out.push_str(
             &[
                 csv_feld(&r.get::<String, _>(1)),
@@ -1873,7 +1919,10 @@ pub(crate) async fn csv_text(
                 } else {
                     "nein".into()
                 },
-                csv_feld(&r.get::<String, _>(3)),
+                csv_feld(&match r.get::<String, _>(3) {
+                    s if s == crate::assignments::SOURCE_UNCONFIRMED => herkunft_text(&s),
+                    s => s,
+                }),
                 zeit(r.get(4)),
                 zeit(r.get(5)),
                 zeit(r.get(6)),
@@ -2049,13 +2098,27 @@ async fn empfaenger_daten(
             "kontakt.aendern" => "neue Adresse eingetragen, Bestätigungs-Mail verschickt",
             "kontakt.aendern_verwerfen" => "neue Adresse verworfen",
             "kontakt.tag_setzen" => "ein Tag gesetzt",
+            "kontakt.tag_ohne_bestaetigung" => "ein Tag ohne Bestätigung zugeordnet",
+            "kontakt.tag_bestaetigung_angefordert" => {
+                "eine Bestätigungs-Mail für einen Tag angefordert"
+            }
             "kontakt.tag_entfernen" => "ein Tag entfernt",
             _ => "geändert",
         };
-        verlauf.push((
-            z.get(0),
-            json!({"art": "mitarbeiter", "text": format!("Von {wer} {was}")}),
-        ));
+        // Tag entries say which tag and how; the address at the end of the details is this page anyway.
+        let details = z.get::<Option<String>, _>(3).unwrap_or_default();
+        let text = match details.rsplit_once(", ") {
+            Some((how, _))
+                if matches!(
+                    z.get::<String, _>(1).as_str(),
+                    "kontakt.tag_ohne_bestaetigung" | "kontakt.tag_bestaetigung_angefordert"
+                ) =>
+            {
+                format!("Von {wer} {how}")
+            }
+            _ => format!("Von {wer} {was}"),
+        };
+        verlauf.push((z.get(0), json!({"art": "mitarbeiter", "text": text})));
     }
     let wechsel = sqlx::query(
         "SELECT at, old_email, new_email, confirm_ip FROM email_changes WHERE contact_id = ? ORDER BY id",
@@ -2078,6 +2141,13 @@ async fn empfaenger_daten(
     }
     let tags = st.tags_von(&[id]).await?.remove(&id).unwrap_or_default();
     let vormerkungen = st.vormerkungen(id, &r.get::<String, _>(0)).await?;
+    let newsletter_tag = st
+        .tag_marks(&[id], (a.o.clock)())
+        .await?
+        .remove(&id)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|m| m["newsletter"] == true);
     verlauf.sort_by_key(|(t, _)| *t);
     let verlauf: Vec<Value> = verlauf
         .into_iter()
@@ -2106,6 +2176,7 @@ async fn empfaenger_daten(
         },
         "verlauf": verlauf,
         "tags": tags,
+        "newsletter_tag": newsletter_tag,
         "vormerkungen": vormerkungen,
     }))
 }
@@ -3843,6 +3914,7 @@ pub fn herkunft_text(source: &str) -> String {
         "website" => "Anmeldeseite".into(),
         "mitarbeiter" => "Von Mitarbeitern eingetragen".into(),
         import::SOURCE => "Import aus Mailchimp".into(),
+        crate::assignments::SOURCE_UNCONFIRMED => "Ohne Bestätigung zugeordnet".into(),
         "" => "unbekannt".into(),
         x => x.into(),
     }

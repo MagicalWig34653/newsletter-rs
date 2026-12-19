@@ -1281,7 +1281,11 @@ pub async fn run_once(
     if got != Some(1) {
         return Ok(0);
     }
-    let res = pass(store, mailer, s, now).await;
+    // Confirmation mails first: someone is waiting for them.
+    let res = match crate::confirmation_queue::pass(store, mailer, s, now).await {
+        Ok(_) => pass(store, mailer, s, now).await,
+        Err(e) => Err(e),
+    };
     sqlx::query("DO RELEASE_LOCK(CONCAT('versand:', DATABASE()))")
         .execute(&mut *lock)
         .await?;

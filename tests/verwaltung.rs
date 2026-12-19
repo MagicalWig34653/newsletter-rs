@@ -492,6 +492,9 @@ async fn jede_route_genau_ein_recht() {
     };
     let weg = e.st.way_create(&neuer_weg("Formular")).await.unwrap();
     let weg2 = e.st.way_create(&neuer_weg("Formular 2")).await.unwrap();
+    let group = e.st.create_contact_group("Matrix").await.unwrap();
+    let group2 = e.st.create_contact_group("Remove").await.unwrap();
+    let assignment = json!({"target": {"tag_id": tag}, "confirmation": "none", "contacts": [k2]});
     let server = |name: &str| {
         json!({"bezeichnung": name, "host": "192.0.2.25", "port": 587, "tls": "required",
                "absender_name": "Beispielpraxis", "absender_adresse": "post@example.test"})
@@ -522,7 +525,17 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/ways/{id}/publish", weg, "newsletter.verwalten", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/ways/{id}/link-address", weg, "kunde.verwalten", json!({"mode": "default"}), OK),
         ("POST", "/verwaltung/api/ways/{id}/delete", weg2, "newsletter.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/empfaenger/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": true}), OK),
+        ("POST", "/verwaltung/api/empfaenger/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": false}), OK),
+        ("GET", "/verwaltung/api/contact-groups", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/contact-groups", 0, "kontakte.aendern", json!({"name": "Angelegt"}), OK),
+        ("POST", "/verwaltung/api/contact-groups/{id}", group, "kontakte.aendern", json!({"name": "Umbenannt"}), OK),
+        ("POST", "/verwaltung/api/contact-groups/{id}/members", group, "kontakte.aendern", json!({"contacts": [k2], "active": true}), OK),
+        ("POST", "/verwaltung/api/contact-groups/{id}/delete", group2, "kontakte.aendern", leer.clone(), OK),
+        ("GET", "/verwaltung/api/tag-assignments/targets", 0, "kontakte.aendern", leer.clone(), OK),
+        ("GET", "/verwaltung/api/tag-assignments/failed", 0, "kontakte.aendern", leer.clone(), OK),
+        ("POST", "/verwaltung/api/tag-assignments/preview", 0, "kontakte.aendern", assignment.clone(), OK),
+        ("POST", "/verwaltung/api/tag-assignments", 0, "kontakte.aendern", assignment.clone(), OK),
+        ("POST", "/verwaltung/api/tag-assignments/retry", 0, "kontakte.aendern", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),

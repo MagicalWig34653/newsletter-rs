@@ -1189,6 +1189,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
             name,
             "kunden" | "foto_uebernehmen" | "interessenten" | "customer_link_check"
         ) || name.starts_with("tag")
+            || name.starts_with("group")
             || name.starts_with("optin")
         {
             continue;

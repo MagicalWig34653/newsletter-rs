@@ -110,6 +110,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_liste"
         | "kunden"
         | "tags"
+        | "groups"
         | "interessenten"
         | "optin_ways"
         | "customer_link_check" => Some("assistent.lesen"),
@@ -124,6 +125,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "tag_setzen"
         | "tag_speichern"
         | "tag_loeschen"
+        | "group_save"
+        | "group_members"
+        | "group_delete"
         | "optin_way_save"
         | "optin_way_delete"
         | "optin_way_test"
@@ -142,6 +146,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
         .collect()
 }
 
+mod groups;
 mod tags;
 
 /// Way of the address in mails as the assistant names it.
@@ -471,6 +476,10 @@ impl Server {
             "newsletter_aendern" => s.aendern(args, &z, user).await,
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
+            "groups" => s.groups(&z).await,
+            "group_save" => s.group_save(args, &z, user).await,
+            "group_members" => s.group_members(args, &z, user).await,
+            "group_delete" => s.group_delete(args, &z, user).await,
             "tag_speichern" => s.tag_speichern(args, &z, user).await,
             "tag_loeschen" => s.tag_loeschen(args, &z, user).await,
             "interessenten" => s.interessenten(args, &z, user).await,
@@ -1249,7 +1258,7 @@ fn werkzeuge() -> Value {
         }
     }
     if let Some(l) = liste.as_array_mut() {
-        for mut w in tags::werkzeuge() {
+        for mut w in tags::werkzeuge().into_iter().chain(groups::tools()) {
             w["inputSchema"]["properties"]["kunde"] = kunde.clone();
             l.push(w);
         }

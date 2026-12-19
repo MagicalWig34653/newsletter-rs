@@ -558,6 +558,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "bericht".to_string(),
             "check_draft".to_string(),
             "customer_link_check".to_string(),
+            "groups".to_string(),
             "interessenten".to_string(),
             "kunden".to_string(),
             "newsletter_liste".to_string(),
