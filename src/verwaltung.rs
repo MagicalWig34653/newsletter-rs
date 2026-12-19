@@ -168,6 +168,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(versand_einzeln).post(versand_aendern),
         )
         .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
+        .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
         .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
         .route(
@@ -2486,6 +2487,7 @@ fn versand_json(c: &versand::Campaign) -> Value {
         "angelegt": c.created_at,
         "freigegeben": c.approved_at,
         "fertig": c.finished_at,
+        "tag": c.tag_id.map(|id| json!({"id": id, "name": c.tag_name})),
     })
 }
 
@@ -2546,7 +2548,10 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
             .fetch_one(st.pool())
             .await
             .unwrap_or(None);
-    let empfaenger = st.count_empfaenger(id).await.unwrap_or(0);
+    let audience = st.audience(&c).await.unwrap_or(versand::Audience {
+        recipients: 0,
+        without_proof: 0,
+    });
     let mut v = versand_json(&c);
     v["text"] = json!(c.body_text);
     v["html"] = json!(c.body_html);
@@ -2567,7 +2572,8 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         "versand": v,
         "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl, "wartet": bericht.wartet},
         "hinweis": versand::hinweis_adressen(&bericht.failed),
-        "empfaenger_bei_freigabe": empfaenger,
+        "empfaenger_bei_freigabe": audience.recipients,
+        "without_proof": audience.without_proof,
     }))
 }
 
@@ -2639,6 +2645,8 @@ struct VorschauEingabe {
     text: String,
     /// `None` = Stand aus der Datenbank, leer = ohne HTML-Fassung.
     html: Option<String>,
+    /// Not yet saved audience: tag id, 0 = subscribers.
+    tag: Option<u64>,
 }
 
 async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
@@ -2667,6 +2675,8 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             approved_at: None,
             finished_at: None,
             mailserver_id: None,
+            tag_id: None,
+            tag_name: None,
         },
     };
     // Im Entwurf zählt der aktuelle, auch ungespeicherte Stand; danach nur das, was verschickt wird.
@@ -2679,6 +2689,13 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         }
         if let Some(html) = &b.html {
             c.body_html = Some(html.clone()).filter(|h| !h.trim().is_empty());
+        }
+        if let Some(tag) = b.tag {
+            c.tag_id = (tag > 0).then_some(tag);
+            c.tag_name = match c.tag_id {
+                Some(t) => st.tag(t).await.ok().map(|t| t.name),
+                None => None,
+            };
         }
     }
     if c.subject.trim().is_empty() {
@@ -2761,6 +2778,57 @@ struct Entwurf {
     html: Option<String>,
     /// Für welchen Newsletter (ID) der Versand ist; ohne Angabe der Standard. Nur beim Anlegen.
     newsletter: Option<u64>,
+    /// Audience: tag id, 0 = subscribers; missing = unchanged.
+    tag: Option<u64>,
+}
+
+/// Tags belong to the whole customer: sending to one needs the right for all newsletters.
+fn tag_send_allowed(s: &Sitzung, right: &'static str) -> Result<(), Response> {
+    if s.zugriff.umfang(right) == Umfang::Alle {
+        return Ok(());
+    }
+    Err(fehler(
+        StatusCode::FORBIDDEN,
+        "An einen Tag senden darf nur, wer dieses Recht für alle Newsletter hat.",
+    ))
+}
+
+/// Guard for actions on an existing draft that goes to a tag.
+async fn tag_draft_gate(
+    st: &crate::store::Store,
+    s: &Sitzung,
+    id: u64,
+    right: &'static str,
+) -> Result<(), Response> {
+    match st.campaign(id).await {
+        Ok(c) if c.tag_id.is_some() => tag_send_allowed(s, right),
+        Ok(_) => Ok(()),
+        Err(e) => Err(store_fehler("Versand lesen", e)),
+    }
+}
+
+/// The tags a draft can go to, each with the number of recipients.
+async fn campaign_tags(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, Some("versand.bearbeiten"));
+    if s.zugriff.umfang("versand.bearbeiten") != Umfang::Alle {
+        return ok(json!({"allowed": false, "tags": []}));
+    }
+    let st = a.o.store.fuer(s.mandant);
+    let tags = match st.tags(&Umfang::Alle).await {
+        Ok(t) => t,
+        Err(e) => return failure("Tags lesen", e),
+    };
+    let mut rows = vec![];
+    for t in tags {
+        match st.tag_counts(t.id).await {
+            Ok(n) => rows.push(
+                json!({"id": t.id, "name": t.name, "recipients": n.recipients,
+                                      "without_proof": n.without_proof}),
+            ),
+            Err(e) => return failure("Empfänger zählen", e),
+        }
+    }
+    ok(json!({"allowed": true, "tags": rows}))
 }
 
 fn entwurf_pruefen(b: &Entwurf) -> Result<(), Response> {
@@ -2790,13 +2858,24 @@ async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Err(r) => return r,
     };
     let html = b.html.as_deref().filter(|h| !h.trim().is_empty());
-    match a
-        .o
-        .store
-        .fuer(s.mandant)
+    let st = a.o.store.fuer(s.mandant);
+    let tag = b.tag.filter(|t| *t > 0);
+    if let Some(t) = tag {
+        if let Err(r) = tag_send_allowed(&s, "versand.bearbeiten") {
+            return r;
+        }
+        if let Err(e) = st.tag(t).await {
+            return store_fehler("Tag lesen", e);
+        }
+    }
+    let created = match st
         .create_campaign_fuer(b.betreff.trim(), &b.text, html, ziel, (a.o.clock)())
         .await
     {
+        Ok(id) => st.set_campaign_tag(id, tag).await.map(|()| id),
+        Err(e) => Err(e),
+    };
+    match created {
         Ok(id) => {
             log(&a, &s, "versand.anlegen", ("campaign", Some(id)), "").await;
             ok(json!({"id": id}))
@@ -2816,13 +2895,25 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
         return r;
     }
     let html = b.html.as_deref().filter(|h| !h.trim().is_empty());
-    match a
-        .o
-        .store
-        .fuer(s.mandant)
+    let st = a.o.store.fuer(s.mandant);
+    if let Err(r) = tag_draft_gate(&st, &s, id, "versand.bearbeiten").await {
+        return r;
+    }
+    if let Some(t) = b.tag.filter(|t| *t > 0) {
+        if let Err(r) = tag_send_allowed(&s, "versand.bearbeiten") {
+            return r;
+        }
+        if let Err(e) = st.tag(t).await {
+            return store_fehler("Tag lesen", e);
+        }
+    }
+    let mut saved = st
         .update_campaign(id, b.betreff.trim(), &b.text, html)
-        .await
-    {
+        .await;
+    if let (Ok(()), Some(t)) = (&saved, b.tag) {
+        saved = st.set_campaign_tag(id, (t > 0).then_some(t)).await;
+    }
+    match saved {
         Ok(()) => {
             log(&a, &s, "versand.aendern", ("campaign", Some(id)), "").await;
             ok(json!({"ergebnis": "gespeichert"}))
@@ -2839,6 +2930,9 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
     // Test-Mails gehen nur an die eigene Adresse; eine Angabe im Körper wird nicht beachtet.
     let an = s.benutzer.email.clone();
     let st = a.o.store.fuer(s.mandant);
+    if let Err(r) = tag_draft_gate(&st, &s, id, "versand.bearbeiten").await {
+        return r;
+    }
     // Rückfrage nur, wo wirklich eine Mail rausgeht; sonst nennt `send_test` den Grund (Freigabe, Mailserver).
     let mut klick = None;
     if let Ok(c) = st.campaign(id).await
@@ -2899,6 +2993,9 @@ async fn versand_freigeben(
         return r;
     }
     let b: Code = koerper!(body);
+    if let Err(r) = tag_draft_gate(&a.o.store.fuer(s.mandant), &s, id, "versand.freigeben").await {
+        return r;
+    }
     match a
         .o
         .store
