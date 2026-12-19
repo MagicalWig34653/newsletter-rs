@@ -1,5 +1,7 @@
 // Gemeinsame Hilfen der Browser-Skripte (Bilder und E2E): Rückfrage vor Mails, Mailpit, Passkey, Darstellung, Bild.
 
+import { readFileSync } from 'node:fs';
+
 // Browser-Skripte, die nicht die Rückfrage vor einer Mail zeigen wollen, beantworten sie mit „Ja“: Jede ändernde
 // Anfrage der Seite geht mit der Kopfzeile `X-Mail-Bestaetigt: ja` an die Verwaltung (wie nach „Ja, senden“).
 // Mit `zustand.zeigen = true` bleibt die Rückfrage stehen, so prüfen die Tests den Dialog selbst.
@@ -99,8 +101,22 @@ export async function darstellung(browser, modus, geraet, viewport, storageState
   return ctx.newPage();
 }
 
-/** Bildschirmfoto ohne Fokus und Hover. `voll`: ganze Seite, sonst nur das Fenster. */
-export async function foto(p, file, { voll, handy }) {
+/** Appends the line `text` BELOW the saved screenshot, so it never covers the page. */
+async function captionBelow(p, file, text) {
+  const png = readFileSync(file);
+  const ratio = await p.evaluate(() => window.devicePixelRatio);
+  const width = png.readUInt32BE(16) / ratio;
+  const ctx = await p.context().browser().newContext({ viewport: { width, height: 100 }, deviceScaleFactor: ratio });
+  const page = await ctx.newPage();
+  await page.setContent('<body style="margin:0"><img style="display:block;width:100%"><p style="margin:0;font:14px system-ui;padding:8px 12px;background:#0054a3;color:#fff;text-align:center"></p>');
+  await page.locator('img').evaluate((img, src) => { img.src = src; return img.decode(); }, `data:image/png;base64,${png.toString('base64')}`);
+  await page.locator('p').evaluate((e, t) => { e.textContent = t; }, text);
+  await page.screenshot({ path: file, fullPage: true });
+  await ctx.close();
+}
+
+/** Bildschirmfoto ohne Fokus und Hover. `voll`: ganze Seite, sonst nur das Fenster; `caption`: Zeile darunter. */
+export async function foto(p, file, { voll, handy, caption }) {
   await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   // Maus aus dem Bild: sonst zeigt der zuletzt geklickte Knopf seinen Hover-Zustand (wirkt im Dunkeln grau).
   if (!handy) { const v = p.viewportSize(); await p.mouse.move(v.width - 2, v.height - 2); }
@@ -113,5 +129,6 @@ export async function foto(p, file, { voll, handy }) {
   }
   await p.screenshot({ path: file, animations: 'disabled' });
   if (voll) await p.setViewportSize(vp);
+  if (caption) await captionBelow(p, file, caption);
   console.log('  ' + file);
 }
