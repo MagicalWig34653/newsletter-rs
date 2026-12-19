@@ -67,7 +67,7 @@ impl Schluessel {
             "NEWSLETTER_ENCRYPTION_KEY muss genau 32 Byte lang sein (erzeugen mit: openssl rand -base64 32)"
                 .to_string()
         })?;
-        let kennung = hex8(&sha2::Sha256::digest(key));
+        let kennung = crate::hilfe::hex(&sha2::Sha256::digest(key)[..4]);
         Ok(Schluessel { key, kennung })
     }
 
@@ -89,11 +89,7 @@ impl Schluessel {
         m.update(label.as_bytes());
         m.update(b"\n");
         m.update(data.as_bytes());
-        m.finalize()
-            .into_bytes()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
+        crate::hilfe::hex(&m.finalize().into_bytes())
     }
 
     /// Verschlüsselt mit einer neuen Zufalls-Nonce.
@@ -137,10 +133,6 @@ impl Schluessel {
             .map_err(|_| Lesefehler::Ungueltig)?;
         String::from_utf8(klar).map_err(|_| Lesefehler::Ungueltig)
     }
-}
-
-fn hex8(b: &[u8]) -> String {
-    b.iter().take(4).map(|x| format!("{x:02x}")).collect()
 }
 
 /// Fester Schlüssel für Tests (nie im Betrieb).

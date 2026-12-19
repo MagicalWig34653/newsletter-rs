@@ -9,6 +9,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Ohne `NEWSLETTER_PUBLIC_URL` startet das Programm nicht mehr und sagt, was fehlt; bisher zeigten die Links in
   den Mails dann auf `localhost`. Compose und Swarm verlangen die Angabe schon.
 - Bei genau einem Empfänger heißt es „an 1 angemeldeten Empfänger“.
+- Die Seite „Server“ sowie das Anlegen und Umbenennen von Kunden verlangen dieselbe Bestätigung (Passkey oder
+  Passwort) wie andere sensible Änderungen; die eigene Rückfrage der Seite „Server“ entfällt. Rechte und
+  Newsletter-Auswahl einer Gruppe werden zusammen gespeichert oder gar nicht.
 
 ### Neu
 - Die Adresse für Bestätigungen je Formular lässt sich auch im Chat mit dem Assistenten ansehen und ändern.
@@ -238,6 +241,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Programm vor der Migration startete.
 
 ### Geändert
+- Import: Ohne Angabe gelten die Uhrzeiten aus der Datei jetzt überall als deutsche Zeit (bisher auf der
+  Kommandozeile und beim Assistenten UTC).
+- Entwürfe: Auch die Verwaltung und die Kommandozeile nehmen nur noch Bilder mit `https://`-Adresse an; eingebettete
+  und `http://`-Bilder zeigen Mail-Programme nicht verlässlich.
+- Abmelden per Link verwirft auch eine offene neue Anmeldung, wie das Abmelden in der Verwaltung.
 - `setup.sh` fragt nur noch die Technik ab (keine Absender- und Postausgangs-Optionen mehr); Versandgrenzen und
   Absendername gelten je Mailserver statt aus `NEWSLETTER_SEND_PER_*` und `NEWSLETTER_SENDER_NAME`.
 - Umgebungsdatei: `.env.example` im Wurzelordner statt `deploy/beispiel.env`; Compose liegt unter

@@ -26,6 +26,8 @@ async function neueSeite() {
   p.on('console', (m) => {
     if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
     if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return;
+    // The preview blocks the embedded image the draft check is tried with.
+    if (/Loading the image 'data:image\/png;base64,AAAA' violates/.test(m.text())) return;
     fehler.push(m.text());
   });
   p.on('pageerror', (e) => fehler.push(String(e)));
@@ -161,6 +163,16 @@ const betreff = `Neuigkeiten ${tag}`;
 await p.getByLabel('Betreff').fill(betreff);
 await textfeld.fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
 await vorschau.getByText(betreff).waitFor();
+// An image that mail programs would not show is refused at the HTML field, even with the section closed again.
+const section = p.getByText('HTML-Fassung (freiwillig)');
+await section.click();
+const htmlField = p.getByLabel('HTML', { exact: true });
+await htmlField.fill('<img src="data:image/png;base64,AAAA">');
+await section.click();
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.getByRole('alert').filter({ hasText: 'https://' }).waitFor();
+assert.ok(await htmlField.isVisible(), 'section with the faulty field stays closed');
+await htmlField.fill('');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, betreff);
 await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);

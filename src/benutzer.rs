@@ -877,6 +877,19 @@ pub async fn gruppe_anlegen(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
+    create_group_with_scope(st, name, beschreibung, rechte, None, von, now).await
+}
+
+/// Creates a group with its rights and, if given, its newsletter choice in one transaction.
+pub async fn create_group_with_scope(
+    st: &Store,
+    name: &str,
+    beschreibung: &str,
+    rechte: &[&str],
+    newsletter: Option<(bool, &[u64])>,
+    von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<u64, StoreError> {
     rechte_pruefen(rechte)?;
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 64 {
@@ -900,6 +913,9 @@ pub async fn gruppe_anlegen(
             })?
             .last_insert_id();
     rechte_schreiben(&mut tx, gid, rechte).await?;
+    if let Some((alle, ids)) = newsletter {
+        set_newsletter_scope(&mut tx, st.mandant(), gid, alle, ids, von, now).await?;
+    }
     let det = rechte_text(rechte);
     protokollieren(
         &mut *tx,
@@ -941,19 +957,7 @@ pub async fn gruppe_setzen(
     let vorher = [(st.mandant(), verwalter_zahl(&mut tx, st.mandant()).await?)];
     rechte_schreiben(&mut tx, gid, rechte).await?;
     if let Some((alle, ids)) = newsletter {
-        newsletter_schreiben(&mut tx, st.mandant(), gid, alle, ids).await?;
-        // Wie die eigene Route: die Beschränkung oder Freigabe auf Newsletter bleibt nachvollziehbar.
-        protokollieren(
-            &mut *tx,
-            st.mandant(),
-            von,
-            "web",
-            "gruppe.newsletter",
-            ("group", Some(gid)),
-            &newsletter_text(alle, ids),
-            now,
-        )
-        .await?;
+        set_newsletter_scope(&mut tx, st.mandant(), gid, alle, ids, von, now).await?;
     }
     let det = rechte_text(rechte);
     protokollieren(
@@ -979,7 +983,33 @@ fn newsletter_text(alle: bool, newsletter: &[u64]) -> String {
     }
 }
 
-/// Prüft und schreibt die Newsletter-Auswahl einer Gruppe innerhalb einer laufenden Transaktion.
+/// Writes a group's newsletter choice and its log line inside a running transaction.
+async fn set_newsletter_scope(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    mandant: u64,
+    gid: u64,
+    alle: bool,
+    ids: &[u64],
+    von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    newsletter_schreiben(tx, mandant, gid, alle, ids).await?;
+    // Logged on its own: limiting or widening the newsletters stays traceable.
+    protokollieren(
+        &mut **tx,
+        mandant,
+        von,
+        "web",
+        "gruppe.newsletter",
+        ("group", Some(gid)),
+        &newsletter_text(alle, ids),
+        now,
+    )
+    .await
+}
+
+/// Checks and writes which newsletters a group's newsletter rights apply to (all, also later ones, or at least
+/// one of this customer).
 async fn newsletter_schreiben(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     mandant: u64,
@@ -1034,40 +1064,6 @@ async fn newsletter_schreiben(
             .await?;
         }
     }
-    Ok(())
-}
-
-/// Legt fest, für welche Newsletter die Newsletter-Rechte einer Gruppe gelten: alle (auch später angelegte)
-/// oder nur die genannten (Konzept Mehrfach-Newsletter, Abschnitt 5). Eine Auswahl braucht mindestens einen
-/// Newsletter dieses Kunden.
-pub async fn gruppe_newsletter_setzen(
-    st: &Store,
-    gid: u64,
-    alle: bool,
-    newsletter: &[u64],
-    von: Option<u64>,
-    now: DateTime<Utc>,
-) -> Result<(), StoreError> {
-    if !alle && newsletter.is_empty() {
-        return Err(StoreError::State(
-            "Bitte mindestens einen Newsletter wählen oder „alle Newsletter“.".into(),
-        ));
-    }
-    let mut tx = st.pool().begin().await?;
-    newsletter_schreiben(&mut tx, st.mandant(), gid, alle, newsletter).await?;
-    let det = newsletter_text(alle, newsletter);
-    protokollieren(
-        &mut *tx,
-        st.mandant(),
-        von,
-        "web",
-        "gruppe.newsletter",
-        ("group", Some(gid)),
-        &det,
-        now,
-    )
-    .await?;
-    tx.commit().await?;
     Ok(())
 }
 
