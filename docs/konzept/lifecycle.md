@@ -16,7 +16,7 @@ Alle Bilder zeigen erfundene Beispieldaten. Seiten 1–10 reichen zum Entscheide
 
 **Kunden und Personen**
 
-8. Eine Seite je Person mit Kunden und Gruppen, Zurücksetzen und Sperren? Empfehlung: **ja**.
+8. Seite je Person: entschieden, siehe [assign.md](assign.md) (Zurücksetzen bleibt Teil von A47DE3A2).
 9. Kunde löschen in zwei Schritten (erst stilllegen, dann endgültig)? Empfehlung: **ja**.
 10. Ein stillgelegter Kunde bleibt liegen, bis ihn jemand löscht (keine Frist)? Empfehlung: **ja**.
 11. Einwilligungs-Nachweise vor dem Löschen herunterladen, dem Kunden geben, im System nichts behalten?
@@ -38,13 +38,7 @@ Steht vollständig in [assign.md](assign.md) (Inventar, Ablauf, MCP, Bauschnitt,
 
 ### Person (8466046A)
 
-Die Seite je Person zeigt jeden Kunden mit seinen Gruppen. „Kunde hinzufügen“, „Entfernen“ und „Anderem Kunden
-zuweisen“ stehen dort; der Zuweisen-Dialog ist der aus [assign.md](assign.md). Den letzten Kunden entfernen heißt sperren
-(umkehrbar). Wer nur einen Kunden verwaltet, sieht dessen Gruppen.
-
-| Rechner | Handy |
-|---|---|
-| ![Seite der Person](../bilder/lifecycle-concept/10-person-desktop.png) | ![Seite der Person](../bilder/lifecycle-concept/10-person-phone.png) |
+Steht in [assign.md](assign.md), Abschnitt „Seite der Person“.
 
 ### Kunde löschen (2599BBF6)
 
