@@ -1067,7 +1067,7 @@ async fn store_interest(
     kunde: &Mandant,
     tag: &crate::tags::Tag,
     v: crate::tags::Vormerkung,
-    form_host: Option<&str>,
+    form_base: Option<&str>,
 ) -> Result<bool, StoreError> {
     if !a.allow_mail(v.now) {
         return Ok(!tag.bestaetigungsmail);
@@ -1081,7 +1081,7 @@ async fn store_interest(
             .await
     {
         let links = links::preregistration_links(
-            &kunde.confirm_basis(&a.o.public_url, form_host),
+            &kunde.confirm_basis(&a.o.public_url, form_base),
             &kunde.basis(&a.o.public_url),
             &token,
         );
@@ -1289,7 +1289,7 @@ async fn submit_way(
         ip,
         now,
     };
-    match store_interest(a, customer, &tag, record, way.link_host.as_deref()).await {
+    match store_interest(a, customer, &tag, record, way.confirm_base().as_deref()).await {
         Ok(immediate) => form_thanks(immediate),
         Err(error) => failure("Save opt-in form entry", error),
     }

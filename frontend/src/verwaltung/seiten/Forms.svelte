@@ -15,6 +15,15 @@
   import Alert from '../Meldung.svelte';
 
   type Integration = 'domain' | 'php';
+  type AddressMode = 'default' | 'subdomain' | 'website';
+  /** The customer's default address (Einstellungen), as the forms page needs it for the first choice. */
+  type CustomerAddress = {
+    mode: 'system' | 'subdomain' | 'website';
+    host: string | null;
+    website_url: string | null;
+    system_url: string;
+    website_key: boolean;
+  };
   type Step = 'create' | 'edit' | 'delete' | 'code' | 'test';
   type Way = {
     id: number;
@@ -32,26 +41,40 @@
     tested: boolean;
     /** Own address for the confirmation link; null: the customer's address (Einstellungen). */
     link_host: string | null;
+    /** Own page on the website (SDK) for the confirmation link; null: see link_host. */
+    link_page: string | null;
   };
   type Tag = { id: number; name: string };
 
   let ways = $state<Way[] | null>(null);
   let tags = $state<Tag[]>([]);
+  let customerAddress = $state<CustomerAddress | null>(null);
   let loadError = $state(false);
   let notice = $state('');
   const canEdit = $derived(hasPermission('newsletter.verwalten'));
   const canSetAddress = $derived(hasPermission('kunde.verwalten'));
-  const integrationLabel = (value: Integration) => value === 'php' ? 'PHP-SDK' : 'Eigene Domain';
+  const integrationLabel = (value: Integration) => value === 'php' ? 'PHP-Bibliothek' : 'HTML-Code';
+  const modeOf = (way: Way | null): AddressMode => way?.link_page ? 'website' : way?.link_host ? 'subdomain' : 'default';
+  const bare = (url: string) => url.replace(/^https?:\/\//, '');
+  /** Address and way of the customer's default, e.g. "news.ihre-praxis.de, eigene Domain". */
+  const defaultAddress = $derived.by(() => {
+    const a = customerAddress;
+    if (a?.mode === 'subdomain' && a.host) return `${a.host}, eigene Domain`;
+    if (a?.mode === 'website' && a.website_url) return `${bare(a.website_url)}, über Ihre Website`;
+    return a ? `${bare(a.system_url)}, Adresse des Newsletter-Systems` : '';
+  });
 
   async function load() {
     loadError = false;
-    const [formsResult, tagsResult] = await Promise.all([
+    const [formsResult, tagsResult, addressResult] = await Promise.all([
       request<Way[]>('GET', 'ways'),
       request<Tag[]>('GET', 'tags'),
+      request<CustomerAddress>('GET', 'link-address'),
     ]);
-    if (formsResult.status === 200 && tagsResult.status === 200) {
+    if (formsResult.status === 200 && tagsResult.status === 200 && addressResult.status === 200) {
       ways = formsResult.data;
       tags = tagsResult.data;
+      customerAddress = addressResult.data;
       return true;
     }
     loadError = true;
@@ -69,7 +92,9 @@
   let turnstile = $state(false);
   let siteKey = $state('');
   let email = $state('');
+  let addressMode = $state<AddressMode>('default');
   let linkHost = $state('');
+  let linkPage = $state('');
   let fieldErrors = $state<Record<string, string>>({});
   let dialogError = $state('');
   let busy = $state(false);
@@ -85,14 +110,16 @@
     turnstile = way?.turnstile ?? false;
     siteKey = way?.turnstile_site_key ?? '';
     email = way?.test_email ?? '';
+    addressMode = modeOf(way);
     linkHost = way?.link_host ?? '';
+    linkPage = way?.link_page ?? '';
     fieldErrors = {};
     dialogError = '';
     copied = false;
     open = true;
   }
 
-  async function submit(path: string, payload?: unknown) {
+  async function submit(path: string, payload?: unknown, afterSave?: (id: number) => Promise<string | null>) {
     busy = true;
     fieldErrors = {};
     dialogError = '';
@@ -113,6 +140,8 @@
       return;
     }
 
+    // A new form gets its own address right after it exists; if that fails the form stays and the dialog says why.
+    const addressProblem = afterSave && response.data.id ? await afterSave(response.data.id) : null;
     const loaded = await load();
     busy = false;
     if (!loaded) {
@@ -120,6 +149,12 @@
       return;
     }
     const updated = ways?.find((way) => way.id === (response.data.id ?? current?.id));
+    if (addressProblem && updated) {
+      show(updated, 'edit');
+      fieldErrors = { link_address: addressProblem };
+      dialogError = 'Das Formular wurde angelegt, aber die Adresse für die Bestätigungen nicht übernommen.';
+      return;
+    }
     if (operation === 'create' && updated) show(updated, 'code');
     else if (operation === 'test' && updated?.status === 'test') show(updated, 'test');
     else {
@@ -128,25 +163,49 @@
     }
   }
 
+  const addressChanged = () => {
+    const current = modeOf(selected);
+    return addressMode !== current
+      || (addressMode === 'subdomain' && linkHost.trim() !== (selected?.link_host ?? ''))
+      || (addressMode === 'website' && linkPage.trim() !== (selected?.link_page ?? ''));
+  };
+
+  /** Saves the address of a form; returns the problem text, or null when it worked. `cancelled`: the passkey step was left. */
+  async function saveAddress(id: number): Promise<string | null | 'cancelled'> {
+    const r = await request('POST', `ways/${id}/link-address`, { mode: addressMode, host: linkHost.trim(), url: linkPage.trim() });
+    if (r.cancelled) return 'cancelled';
+    return r.status === 200 ? null : (r.error ?? 'Bitte versuchen Sie es noch einmal.');
+  }
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    // Own address first: it is checked before anything is saved.
-    if (step === 'edit' && selected && linkHost.trim() !== (selected.link_host ?? '')) {
+    const payload = {
+      name: name.trim(), tag_id: tagId, integration, confirmation_mail: confirmationMail,
+      turnstile, turnstile_site_key: siteKey.trim() || null,
+    };
+    const withAddress = canSetAddress && confirmationMail;
+    if (step === 'create') {
+      const wanted = withAddress && addressMode !== 'default';
+      void submit('ways', payload, wanted ? async (id) => {
+        const problem = await saveAddress(id);
+        return problem === 'cancelled' ? 'Die Bestätigung wurde abgebrochen.' : problem;
+      } : undefined);
+      return;
+    }
+    // Edit: the address is checked before anything else is saved.
+    if (selected && withAddress && addressChanged()) {
       busy = true;
       fieldErrors = {};
       dialogError = '';
-      const r = await request('POST', `ways/${selected.id}/link-address`, { host: linkHost.trim() });
+      const problem = await saveAddress(selected.id);
       busy = false;
-      if (r.cancelled) return;
-      if (r.status !== 200) {
-        fieldErrors = { link_host: r.error ?? 'Bitte versuchen Sie es noch einmal.' };
+      if (problem === 'cancelled') return;
+      if (problem) {
+        fieldErrors = { link_address: problem };
         return;
       }
     }
-    void submit(step === 'create' ? 'ways' : `ways/${selected!.id}`, {
-      name: name.trim(), tag_id: tagId, integration, confirmation_mail: confirmationMail,
-      turnstile, turnstile_site_key: siteKey.trim() || null,
-    });
+    void submit(`ways/${selected!.id}`, payload);
   }
 
   async function checkTest() {
@@ -180,6 +239,12 @@
       code?.select();
     }
   }
+
+  const addressHints: Record<AddressMode, string> = {
+    default: 'Der Link in der Bestätigungs-Mail führt zur Adresse, die Sie in den Einstellungen gewählt haben. Abmeldelinks laufen immer über diese Adresse.',
+    subdomain: 'Nur der Link in der Bestätigungs-Mail dieses Formulars führt auf eine eigene Adresse. Abmeldelinks laufen weiter über den Standard des Kunden.',
+    website: 'Nur der Link in der Bestätigungs-Mail dieses Formulars führt auf eine Seite Ihrer Website. Abmeldelinks laufen weiter über den Standard des Kunden.',
+  };
 
   function mailLink(way: Way) {
     return href(`/tags?mail=${way.tag_id}`);
@@ -221,7 +286,7 @@
           </div>
           <span class="mt-1 block text-sm text-muted-foreground">
             {integrationLabel(way.integration)} · Setzt den Tag <a class="underline underline-offset-2" href={href(`/empfaenger?tag=${way.tag_id}`)}>„{way.tag_name}“</a>
-            · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : ''}{way.link_host ? ` · Bestätigung über ${way.link_host}` : ''}
+            · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : ''}{way.link_host || way.link_page ? ` · Bestätigung über ${bare(way.link_page ?? way.link_host ?? '')}` : ''}
           </span>
         </div>
         <div class="flex shrink-0 flex-wrap gap-2">
@@ -298,7 +363,7 @@
         <Button variant="destructive" disabled={busy} onclick={() => submit(`ways/${selected!.id}/delete`)}>{busy ? 'Wird gelöscht …' : 'Löschen'}</Button>
       </Dialog.Footer>
     {:else}
-      <form onsubmit={save} novalidate class="grid gap-4">
+      <form onsubmit={save} novalidate class="grid grid-cols-1 gap-4">
         <Dialog.Header>
           <Dialog.Title>{step === 'create' ? 'Neues Formular' : 'Formular bearbeiten'}</Dialog.Title>
         </Dialog.Header>
@@ -306,15 +371,15 @@
           <Input id="form-name" class="h-10" maxlength={100} autocomplete="off" required bind:value={name} aria-invalid={fieldErrors.name ? 'true' : undefined} aria-describedby={fieldErrors.name ? 'form-name-hinweis form-name-fehler' : 'form-name-hinweis'} />
         </Field>
         {#if step === 'create'}
-          <Field id="form-integration" label="Anbindung" hint={integration === 'php' ? 'Ihr Website-Server sendet den Eintrag über die PHP-Bibliothek.' : 'Sie fügen den HTML-Code direkt in Ihre Website ein.'}>
-            <select id="form-integration" class="field-select h-10 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={integration} aria-describedby="form-integration-hinweis">
-              <option value="domain">Eigene Domain</option>
-              <option value="php">PHP-SDK</option>
+          <Field id="form-integration" label="Einbau auf Ihrer Website" hint={integration === 'php' ? 'Ihr Website-Server nimmt den Eintrag entgegen und gibt ihn über die PHP-Bibliothek weiter. Sie bekommen den PHP-Code und eine Anleitung dazu.' : 'Sie fügen den fertigen HTML-Code direkt in eine Seite Ihrer Website ein. Sie brauchen dafür keinen eigenen Server-Code.'}>
+            <select id="form-integration" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={integration} aria-describedby="form-integration-hinweis">
+              <option value="domain">HTML-Code einfügen</option>
+              <option value="php">PHP-Bibliothek</option>
             </select>
           </Field>
         {/if}
         <Field id="form-tag" label="Tag" hint="Diesen Tag bekommt, wer sich einträgt." error={fieldErrors.tag_id}>
-          <select id="form-tag" class="field-select h-10 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={tagId} aria-describedby={fieldErrors.tag_id ? 'form-tag-hinweis form-tag-fehler' : 'form-tag-hinweis'}>
+          <select id="form-tag" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={tagId} aria-describedby={fieldErrors.tag_id ? 'form-tag-hinweis form-tag-fehler' : 'form-tag-hinweis'}>
             {#each tags as tag (tag.id)}<option value={tag.id}>{tag.name}</option>{/each}
           </select>
         </Field>
@@ -326,6 +391,24 @@
         />
         {#if selected && tagId === selected.tag_id}
           <a class="w-fit text-sm underline underline-offset-2" href={mailLink(selected)}>Bestätigungs-Mail bearbeiten</a>
+        {/if}
+        {#if canSetAddress && confirmationMail}
+          <Field id="form-address" label="Adresse für Bestätigungen" hint={addressMode === 'default' && defaultAddress ? `Zurzeit: ${defaultAddress}. ${addressHints.default}` : addressHints[addressMode]} error={fieldErrors.link_address}>
+            <select id="form-address" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={addressMode} aria-describedby={fieldErrors.link_address ? 'form-address-hinweis form-address-fehler' : 'form-address-hinweis'}>
+              <option value="default">Standard des Kunden{defaultAddress ? ` (${defaultAddress})` : ''}</option>
+              <option value="subdomain">Eigene Domain (DNS)</option>
+              <option value="website">Über Ihre Website (SDK)</option>
+            </select>
+          </Field>
+          {#if addressMode === 'subdomain'}
+            <Field id="form-link-host" label="Eigene Adresse" hint="Zum Beispiel anmeldung.ihre-praxis.de. Sie muss per DNS auf das Newsletter-System zeigen und wird beim Speichern geprüft." error={fieldErrors.link_host}>
+              <Input id="form-link-host" class="h-10" maxlength={253} autocomplete="off" spellcheck={false} placeholder="anmeldung.ihre-praxis.de" bind:value={linkHost} aria-invalid={fieldErrors.link_host ? 'true' : undefined} aria-describedby="form-link-host-hinweis" />
+            </Field>
+          {:else if addressMode === 'website'}
+            <Field id="form-link-page" label="Seite auf Ihrer Website" hint="Die Seite mit der PHP-Bibliothek, zum Beispiel www.ihre-praxis.de/newsletter.php. Sie wird beim Speichern geprüft und braucht den Schlüssel der Website aus den Einstellungen." error={fieldErrors.link_page}>
+              <Input id="form-link-page" class="h-10" maxlength={300} autocomplete="off" spellcheck={false} placeholder="https://www.ihre-praxis.de/newsletter.php" bind:value={linkPage} aria-invalid={fieldErrors.link_page ? 'true' : undefined} aria-describedby="form-link-page-hinweis" />
+            </Field>
+          {/if}
         {/if}
         <div class="flex flex-col gap-1.5">
           <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -350,11 +433,6 @@
         {#if turnstile}
           <Field id="form-site-key" label="Websiteschlüssel von Turnstile" hint="Steht in Cloudflare unter Turnstile bei Ihrer Website." error={fieldErrors.turnstile_site_key}>
             <Input id="form-site-key" class="h-10 font-mono" maxlength={100} autocomplete="off" bind:value={siteKey} aria-invalid={fieldErrors.turnstile_site_key ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_site_key ? 'form-site-key-hinweis form-site-key-fehler' : 'form-site-key-hinweis'} />
-          </Field>
-        {/if}
-        {#if step === 'edit' && canSetAddress}
-          <Field id="form-link-host" label="Adresse im Bestätigungslink" hint="Leer lassen für die Adresse aus den Einstellungen. Eine eigene Unteradresse wird beim Speichern geprüft; die Abmeldelinks bleiben bei der Adresse aus den Einstellungen." error={fieldErrors.link_host}>
-            <Input id="form-link-host" class="h-10" maxlength={253} autocomplete="off" spellcheck={false} placeholder="Adresse aus den Einstellungen" bind:value={linkHost} aria-invalid={fieldErrors.link_host ? 'true' : undefined} aria-describedby={fieldErrors.link_host ? 'form-link-host-hinweis form-link-host-fehler' : 'form-link-host-hinweis'} />
           </Field>
         {/if}
         {#if dialogError}<Alert>{dialogError}</Alert>{/if}

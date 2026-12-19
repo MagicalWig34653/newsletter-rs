@@ -51,7 +51,7 @@ const FORM_HINTS = {
   'forms-loading': 'Hier prüfen: Beim Laden steht ein Platzhalter statt einer leeren Seite.',
   'forms-error': 'Hier prüfen: Der Ladefehler sagt verständlich, was passiert ist.',
   'forms-empty': 'Hier prüfen: Ohne Formulare erklärt die Seite, wie es losgeht.',
-  'forms-php-setup': 'Hier prüfen: Anbindung (PHP-Bibliothek oder eigene Domain), Tag und Mail-Schalter im Dialog.',
+  'forms-php-setup': 'Hier prüfen: Einbau (HTML-Code oder PHP-Bibliothek), Tag und Mail-Schalter im Dialog.',
   'forms-php-code': 'Hier prüfen: Der Code nennt Datei, Ordner und Umgebungsvariable zum Einbauen.',
   'forms-turnstile-error': 'Hier prüfen: Die Meldung zur Sicherheitsprüfung ist verständlich.',
   'forms-domain-code': 'Hier prüfen: Die Anleitung sagt, wo im Website-Editor der Code hinkommt.',
@@ -471,7 +471,7 @@ const openForm = (name) => formRow(name).getByRole('button', { name: /Einbau und
 const fillForm = async (name, integration) => {
   await p.getByRole('button', { name: 'Neues Formular' }).click();
   await editor.getByLabel('Name', { exact: true }).fill(name);
-  await editor.getByLabel('Anbindung').selectOption(integration);
+  await editor.getByLabel('Einbau auf Ihrer Website').selectOption(integration);
   await editor.getByLabel('Tag', { exact: true }).selectOption({ label: 'Kartenverkauf' });
 };
 
