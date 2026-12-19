@@ -71,11 +71,13 @@ werden dabei englisch benannt, ihr `verschieben` entfällt.
 **Letzten Kunden entfernen** sperrt nach Rückfrage (`disabled_at`, alle Sitzungen enden; Zuordnung und Gruppen
 bleiben gespeichert). Die gesperrte Seite zeigt nur „gesperrt“, den Grund, „Entsperren“ und die gespeicherte
 Zuordnung als Text: keine Marke „hat Zugang“, kein „Zuweisen“, „Entfernen“ oder „Hinzufügen“, bis entsperrt ist.
-Zuweisen des einzigen Kunden sperrt nicht. Die eigene Person kann ihren letzten Kunden nicht entfernen.
+Zuweisen des einzigen Kunden sperrt nicht. Die eigene Person kann ihren letzten Kunden nicht entfernen. Wer alle Kunden
+verwaltet, braucht keine Zuordnung und wird beim Entfernen des letzten Kunden nicht gesperrt.
 
 | Rechner | Handy |
 |---|---|
 | ![Seite der Person](../bilder/assign-concept/z25-person-page-desktop.png) | ![Seite der Person](../bilder/assign-concept/z25-person-page-phone.png) |
+| ![Kunde hinzufügen](../bilder/assign-concept/z28-person-add-desktop.png) | ![Kunde hinzufügen](../bilder/assign-concept/z28-person-add-phone.png) |
 | ![Person zuweisen](../bilder/assign-concept/z22-person-dialog-desktop.png) | ![Person zuweisen](../bilder/assign-concept/z22-person-dialog-phone.png) |
 | ![Letzten Kunden entfernen](../bilder/assign-concept/z26-person-last-desktop.png) | ![Letzten Kunden entfernen](../bilder/assign-concept/z26-person-last-phone.png) |
 | ![Gesperrt](../bilder/assign-concept/z27-person-blocked-desktop.png) | ![Gesperrt](../bilder/assign-concept/z27-person-blocked-phone.png) |
@@ -102,11 +104,22 @@ anderswo genutztes Foto wird kopiert). Vorlagen gibt es nicht. Farbe, Texte, Dat
 sind Eigenschaften des Kunden. Protokoll bleibt. Importe werden nicht gespeichert. Sitzungen, Anmelde-Codes,
 Vorschauen sind kurzlebig. Server-Einstellungen (`einstellungen`) gelten für alle. Kunden sind das Ziel selbst.
 
-**Alte Links bleiben gültig**, über eine neue Tabelle `customer_link_aliases (customer_a, customer_b)`: jedes
-Zuweisen von Empfängern, Tags, Formularen, Newsletter oder Adresse trägt das Paar ein. Heute gilt ein Link-Token
-auf einer Kunden-Adresse (und unter `/k/<kennung>`) nur für diesen Kunden; künftig auch für einen Kunden, der mit
-ihm ein Paar bildet. Maßgeblich für Daten und Gestaltung ist der Kunde, dem der Eintrag jetzt gehört. Die
-`customer_hosts`-Zeile wechselt beim Zuweisen nur den Kunden und wird nicht gelöscht.
+**Alte Links bleiben gültig**, auch nach mehrmaligem Weiterwandern und in jeder Reihenfolge. Heute gilt ein
+Link-Token auf einer Kunden-Adresse (und unter `/k/<kennung>`) nur für diesen Kunden. Künftig haben Kunden, zwischen
+denen etwas zugewiesen wurde, eine gemeinsame **Link-Gruppe** (neue Spalte `mandanten.link_group`, leer = nur man
+selbst): jedes Zuweisen von Empfängern, Tags, Formularen, Newsletter oder Adresse legt die Gruppen von Herkunft und
+Ziel zusammen. Ein Token gilt auf jeder Adresse seiner Gruppe. Gruppen werden nicht wieder getrennt, auch nicht beim
+Zurückweisen.
+
+| Beispiel | Gruppe danach | Abmelde-Link aus einer Mail von A |
+|---|---|---|
+| Empfänger A → B, später B → C | A, B, C | gilt |
+| Empfänger A → B, später Adresse von A → C | A, B, C | gilt |
+
+Maßgeblich für Daten und Gestaltung ist der Kunde, dem der Eintrag jetzt gehört. Die `customer_hosts`-Zeile wechselt
+beim Zuweisen nur den Kunden und wird nicht gelöscht. Wird beim Zusammenführen ein Eintrag aufgelöst, bleiben seine
+Abmelde- und Bestätigungs-Token in `former_link_tokens (token, kind, contact_id)` und wirken auf den verbleibenden
+Eintrag. Tests im Bau: beide Zeilen der Tabelle und der Link eines aufgelösten Eintrags.
 
 ## Dasselbe per MCP
 
@@ -124,10 +137,11 @@ Test erst rot, E2E mit MariaDB und Mailpit, Browser-Test hell und dunkel, 390 px
 
 1. **Gerüst + Person:** Modul, Endpunkte, Dialog, `customer_assign`, Protokoll, 403-Test. Vorhandenen Stand in
    `k-8466046a-kunden` (Seite je Person) übernehmen, nicht neu bauen.
-2. **Empfänger:** Zusammenführen, Sperren, Vorschau-Code; Migration: `deliveries.contact_id` darf leer sein, `customer_link_aliases`.
+2. **Empfänger:** Zusammenführen, Sperren, Vorschau-Code; Migration: `deliveries.contact_id` darf leer sein, `mandanten.link_group`,
+   `former_link_tokens`.
 3. **Formulare, Tags:** Nachweise, gleichnamige Tags; Migration: alter Website-Schlüssel noch 30 Tage.
 4. **Entwürfe, Versände:** Fotos, Berichtszahlen; Migration: Tag-Namen am Versand festhalten.
-5. **Mailserver, Domain, Website-Anbindung, Gruppen:** Adresse nutzt `customer_link_aliases`.
+5. **Mailserver, Domain, Website-Anbindung, Gruppen:** Adresse nutzt `mandanten.link_group`.
 6. **Newsletter (Liste):** setzt 2–5 zusammen.
 
 Nicht in diesem Bau: Kunden löschen (2599BBF6), Personen anlegen und ihre Anmeldung (A47DE3A2). Die Seite der Person

@@ -28,7 +28,7 @@ const html = `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>
   pre code { background: none; padding: 0; font-size: 7.6pt; line-height: 1.25; }
   table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; table-layout: fixed; font-size: 8.8pt; }
   th, td { border: .3mm solid #dfe6ea; padding: 1.6mm 2mm; vertical-align: top; text-align: left;
-    overflow-wrap: anywhere; hyphens: auto; }
+    overflow-wrap: break-word; hyphens: manual; }
   th { background: #eef3f8; }
   tr { break-inside: avoid; }
   img { max-width: 100%; max-height: 190mm; width: auto; height: auto; border: .3mm solid #dfe6ea; border-radius: 1.5mm; break-inside: avoid; }

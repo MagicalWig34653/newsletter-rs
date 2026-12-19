@@ -109,6 +109,11 @@ const twoCustomers = personPage('Beispielpraxis', 'Beispielverein Nord');
 const personDialog = assignDialog(twoCustomers, { title: 'Mia Muster zuweisen', body: `<p style="margin:0 0 4px"><b>Gruppen bei Beispielclub Süd</b></p>${groupChecks(true, false)}
   ${goes(['Anmeldung: Passwort und Passkeys bleiben, keine neue Einladung'])}
   ${changes(['Mia Muster gehört dann nicht mehr zu Beispielpraxis. Beispielverein Nord bleibt.', '<b>Zurückweisen stellt die Gruppen bei Beispielpraxis nicht wieder her.</b>'])}` });
+const addCustomer = dialog(twoCustomers, `<h2>Kunde hinzufügen</h2>
+  <div class="field"><label>Kunde</label><div class="inp sel">Beispielclub Süd</div></div>
+  <div class="field"><label>Gruppen bei Beispielclub Süd</label>${groupChecks(true, false)}</div>
+  <p class="m">Mia Muster gehört dann auch zu Beispielclub Süd. Die anderen Kunden bleiben.</p>
+  ${footer(btn('Abbrechen'), btn('Hinzufügen', 'p'))}`);
 const lastCustomer = dialog(personPage('Beispielpraxis'), `<h2>Mia Muster sperren?</h2>
   <p>Beispielpraxis ist der letzte Kunde. Ohne Kunde kann sich Mia Muster nicht anmelden und wird sofort abgemeldet.</p>
   <p class="m">Die Gruppen bleiben gespeichert. „Entsperren“ stellt alles wieder her.</p>
@@ -145,6 +150,7 @@ const views = [
   ['z20-website-dialog', 'Website-Anbindung zuweisen', (p) => shell('Einstellungen', websiteDialog, p)],
   ['z21-group-dialog', 'Gruppe zuweisen', (p) => shell('Personen & Rechte', groupDialog, p)],
   ['z25-person-page', 'Seite der Person: jeder Kunde mit seinen Gruppen', (p) => shell('Personen & Rechte', twoCustomers, p)],
+  ['z28-person-add', 'Kunde hinzufügen', (p) => shell('Personen & Rechte', addCustomer, p)],
   ['z22-person-dialog', 'Person zuweisen (von Beispielpraxis)', (p) => shell('Personen & Rechte', personDialog, p)],
   ['z26-person-last', 'Letzten Kunden entfernen: Rückfrage', (p) => shell('Personen & Rechte', lastCustomer, p)],
   ['z27-person-blocked', 'Danach: gesperrt', (p) => shell('Personen & Rechte', personBlocked, p)],

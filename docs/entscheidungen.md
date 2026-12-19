@@ -1522,7 +1522,9 @@ Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. B
 - **Seite der Person** gehört zum Bau (nicht mehr offene Frage 8); nur dort steht der Knopf, je Kunde ein Block.
 - **Letzten Kunden entfernen** sperrt; die gesperrte Seite zeigt nur Grund, „Entsperren“ und die gespeicherte Zuordnung.
 - **Kein „Rückgängig“-Knopf;** was Zurückweisen nicht herstellt, steht fett im Dialog.
-- **Alte Links** über `customer_link_aliases`. **Grund:** ein Mechanismus für Empfänger, Tags, Formulare und Adresse.
+- **Alte Links** über eine Link-Gruppe je Kunde (`mandanten.link_group`) und `former_link_tokens` für beim
+  Zusammenführen aufgelöste Einträge. **Grund:** Paare zweier Kunden brechen, sobald etwas über drei Kunden wandert.
+- **Wer alle Kunden verwaltet** wird beim Entfernen des letzten Kunden nicht gesperrt (braucht keine Zuordnung).
 - **Tag, den ein Entwurf wählt,** ist nicht zuweisbar; Entwurf mit beim Ziel fehlendem Tag ebenso. **Grund:** ohne
   Auswahl ginge der Entwurf an alle.
 - **Wörter:** Person, „gehört zu“, Anmeldung (Passwort, Passkeys), Vorschau.
