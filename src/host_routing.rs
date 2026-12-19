@@ -110,7 +110,8 @@ async fn customer(a: &App, c: CustomerHost, mut req: Request, next: Next) -> Res
     if path == "/" {
         return Redirect::to("/anmelden").into_response();
     }
-    let page = PAGES.contains(&path.as_str());
+    // Every newsletter has its own signup page below `/anmelden/`; unknown ones are rejected by its route.
+    let page = PAGES.contains(&path.as_str()) || path.starts_with("/anmelden/");
     let open = page
         || API.contains(&path.as_str())
         || path.starts_with("/assets/")

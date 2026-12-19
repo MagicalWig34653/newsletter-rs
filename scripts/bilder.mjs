@@ -118,7 +118,7 @@ for (const [label, scheme] of Object.entries(schemes)) {
 
   const ab = link(await mail(email, 'Willkommen'), '/abmelden');
   await p.goto(ab);
-  await bild(p, `abmelden-${label}`, 'Newsletter abbestellen');
+  await bild(p, `abmelden-${label}`, 'Vom Newsletter abmelden');
   await p.click('button[type=submit]');
   await bild(p, `abgemeldet-${label}`, 'Sie sind abgemeldet');
 
@@ -144,7 +144,7 @@ for (const [label, scheme] of Object.entries(schemes)) {
   await h.click('button[type=submit]');
   await bild(h, `bestaetigt-${label}-handy`, 'Sie sind angemeldet');
   await h.goto(link(await mail(b2.email, 'Willkommen'), '/abmelden'));
-  await bild(h, `abmelden-${label}-handy`, 'Newsletter abbestellen');
+  await bild(h, `abmelden-${label}-handy`, 'Vom Newsletter abmelden');
   await h.click('button[type=submit]');
   await bild(h, `abgemeldet-${label}-handy`, 'Sie sind abgemeldet');
   await h.goto(`${BASE}/abmelden?token=gibtsnicht`);

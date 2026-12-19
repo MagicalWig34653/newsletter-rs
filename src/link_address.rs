@@ -483,8 +483,12 @@ pub async fn token_customer(st: &Store, token: &str) -> Result<Option<u64>, Stor
     // nl-frei: Öffentlicher Weg (reader link without a session; only the customer of the token is read)
     Ok(sqlx::query_scalar(
         "SELECT mandant_id FROM contacts WHERE confirm_token = ? OR unsubscribe_token = ? \
+         UNION ALL SELECT c.mandant_id FROM abos a JOIN contacts c ON c.id = a.contact_id \
+           WHERE a.confirm_token = ? OR a.unsubscribe_token = ? \
          UNION ALL SELECT mandant_id FROM tag_anmeldungen WHERE token = ? LIMIT 1",
     )
+    .bind(token)
+    .bind(token)
     .bind(token)
     .bind(token)
     .bind(token)
