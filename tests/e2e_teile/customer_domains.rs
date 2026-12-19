@@ -392,9 +392,15 @@ async fn cd_two_customers_with_own_addresses() {
     let mut m = app.mcp(&[]);
     let (f, t, _) = m.werkzeug("kunden", json!({}));
     assert!(!f && t.contains(PRAXIS_HOST), "{t}");
-    let (f, t, d) = m.werkzeug("customer_link_check", json!({"kunde": "Beispielverein"}));
-    assert!(!f, "{t}");
-    assert_eq!(d["mode"], "system", "{t}");
+    let (failed, message, result) =
+        m.werkzeug("customer_link_check", json!({"customer": "Beispielverein"}));
+    assert!(!failed, "{message}");
+    assert_eq!(result["mode"], "system", "{message}");
+
+    let (failed, message, legacy) =
+        m.werkzeug("customer_link_check", json!({"kunde": "Beispielverein"}));
+    assert!(!failed, "{message}");
+    assert_eq!(legacy, result, "{message}");
 }
 
 impl App {

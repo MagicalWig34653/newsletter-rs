@@ -99,9 +99,16 @@ async function bilder(p, name) {
     await p.setViewportSize(vp);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} läuft auf ${geraet} quer`);
     if (!BILDER) continue;
-    await hint(p, name);
     for (const modus of ['hell', 'dunkel']) {
-      await p.emulateMedia({ colorScheme: modus === 'dunkel' ? 'dark' : 'light' });
+      const scheme = modus === 'dunkel' ? 'dark' : 'light';
+      await p.emulateMedia({ colorScheme: scheme });
+      if (name === 'forms-delivered-mail') {
+        await p.evaluate((theme) => localStorage.setItem('theme', theme), scheme);
+        await p.reload();
+        await p.getByText('Ihr Eintrag zum Kartenverkauf', { exact: true })
+          .filter({ visible: true }).first().waitFor();
+      }
+      await hint(p, name);
       const offen = await dialog(p).isVisible();
       await p.waitForTimeout(400); // Farbübergänge (Dialog) zu Ende
       await foto(p, `${BILDER}/${name}-${geraet}-${modus}.png`, { voll: !offen, handy: geraet === 'handy' });
@@ -564,7 +571,7 @@ try {
     const mailbox = await browser.newContext();
     const message = await mailbox.newPage();
     await message.goto(`${API}/view/${messageId}`);
-    await message.getByText(subject, { exact: true }).first().waitFor();
+    await message.getByText(subject, { exact: true }).filter({ visible: true }).first().waitFor();
     await bilder(message, 'forms-delivered-mail');
     await mailbox.close();
   }
@@ -594,6 +601,7 @@ try {
   await p.getByRole('link', { name: publicEmail }).first().click();
   await h1(p, publicEmail);
   await p.getByText('Kartenverkauf', { exact: true }).first().waitFor();
+  assert.equal(await p.getByText(/Fassung der Einwilligung: weg-/).count(), 0);
   await bilder(p, 'forms-recipient-tag');
 } finally {
   website.closeAllConnections();

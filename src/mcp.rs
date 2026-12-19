@@ -427,7 +427,12 @@ impl Server {
         if scope(name).is_none() {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
-        let (s, z) = self.fuer_kunden(user, name, args["kunde"].as_str()).await?;
+        let customer = if name == "customer_link_check" {
+            args["customer"].as_str().or(args["kunde"].as_str())
+        } else {
+            args["kunde"].as_str()
+        };
+        let (s, z) = self.fuer_kunden(user, name, customer).await?;
         // Der Umfang des Rechts, das dieses Werkzeug braucht: für welche Newsletter es gilt.
         let u = z.umfang(scope(name).unwrap_or("assistent.lesen"));
         match name {
@@ -1179,7 +1184,7 @@ fn werkzeuge() -> Value {
             "title": "Adresse in E-Mails prüfen",
             "description": "Prüft, ob die Adresse, über die die Links in den Mails eines Kunden laufen, gerade funktioniert. Ändern geht nur in der Verwaltung.",
             "inputSchema": {"type": "object", "properties": {
-                "kunde": {"type": "string", "description": "Name des Kunden (siehe kunden)"}
+                "customer": {"type": "string", "description": "Name des Kunden (siehe kunden)"}
             }},
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }));

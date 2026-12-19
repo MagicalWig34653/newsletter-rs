@@ -167,11 +167,11 @@ impl App {
     async fn customer_of(
         &self,
         host: &Option<Extension<CustomerHost>>,
-        kennung: &str,
+        customer_key: &str,
     ) -> Result<Mandant, Response> {
         match host {
             Some(Extension(c)) => self.kunde(c.kennung.as_deref().unwrap_or_default()).await,
-            None => self.kunde(kennung).await,
+            None => self.kunde(customer_key).await,
         }
     }
 

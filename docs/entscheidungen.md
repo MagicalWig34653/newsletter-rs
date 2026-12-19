@@ -1443,7 +1443,8 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   Mails an Verwalter behalten die System-Adresse (Frage 4, Passkeys).
 - **Entscheidung:** Ändern (Standard und Formular) nur in der Verwaltung mit Recht `kunde.verwalten` und
   Passkey-Bestätigung, wie Website-Schlüssel und Mailserver. Der Assistent nennt die Adressen (`kunden`) und prüft sie
-  (`customer_link_check`). **Grund:** Eine neue Adresse bindet einen fremden Host an den Kunden.
+  (`customer_link_check`). Das Werkzeug nennt den Kunden über `customer` und akzeptiert bei bestehenden Aufrufen
+  weiterhin `kunde`. **Grund:** Eine neue Adresse bindet einen fremden Host an den Kunden.
 - **Entscheidung:** Die Prüfung ruft die Unteradresse per https ohne Weiterleitung auf (Ziel nicht im privaten Netz,
   wie beim Mailserver) und erwartet eine HMAC-Antwort mit dem Installationsschlüssel. Die Superadmin-Übernahme ohne
   bestandene Prüfung aus dem Konzept ist nicht gebaut.
