@@ -983,7 +983,7 @@ fn newsletter_text(alle: bool, newsletter: &[u64]) -> String {
     }
 }
 
-/// Prüft und schreibt die Newsletter-Auswahl einer Gruppe innerhalb einer laufenden Transaktion.
+/// Writes a group's newsletter choice and its log line inside a running transaction.
 async fn set_newsletter_scope(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     mandant: u64,
@@ -1008,6 +1008,8 @@ async fn set_newsletter_scope(
     .await
 }
 
+/// Checks and writes which newsletters a group's newsletter rights apply to (all, also later ones, or at least
+/// one of this customer).
 async fn newsletter_schreiben(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     mandant: u64,
