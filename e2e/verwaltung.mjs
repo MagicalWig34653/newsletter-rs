@@ -1763,6 +1763,10 @@ const [keyFile] = await Promise.all([p.waitForEvent('download'), p.getByRole('bu
 assert.equal(keyFile.suggestedFilename(), 'newsletter-key.txt');
 const websiteKey = (await readFile(await keyFile.path(), 'utf8')).trim();
 await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
+// What is typed above and not yet saved survives the new key file.
+assert.equal(await p.getByLabel('Überschrift').inputValue(), 'Neues vom Verein', 'Eingabe nach der Schlüsseldatei verloren');
+// Without Turnstile the connection already counts as set up.
+await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
 // Without Turnstile the page still saves (card FB752439).
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();

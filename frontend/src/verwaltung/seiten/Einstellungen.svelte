@@ -75,7 +75,8 @@
   const datenschutzfehler = $derived(feldfehler('Datenschutz'));
   const impressumfehler = $derived(feldfehler('Impressum'));
 
-  async function laden() {
+  // keepForm: the address card below saved something of its own; what is typed above and not yet saved stays.
+  async function laden(keepForm = false) {
     fehler = null;
     const r = await anfrage<Daten>('GET', 'einstellungen');
     if (r.status !== 200) {
@@ -83,11 +84,12 @@
       return;
     }
     d = r.daten;
+    if (keepForm) return;
     for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
     turnstile = '';
     mailAn = r.daten.bestaetigungsmail;
   }
-  onMount(laden);
+  onMount(() => void laden());
 
   async function senden(inhalt: Record<string, string | boolean>, ok: string) {
     laeuft = true;
@@ -128,7 +130,7 @@
       <dl class="m-0 text-sm [&>dd]:m-0 [&>dd]:mb-3 [&>dd:last-child]:mb-0 [&>dd]:min-h-5">
         <dt class="text-muted-foreground">Zustellversuche je Mail</dt><dd><span class="laden-wert">{d.versuche}</span></dd>
         <dt class="text-muted-foreground">Bericht per E-Mail nach dem Versand</dt><dd><span class="laden-wert">{d.rueckmeldung_an === 0 ? 'aus' : `an ${d.rueckmeldung_an} ${d.rueckmeldung_an === 1 ? 'Adresse' : 'Adressen'}`}</span><span class="block text-xs text-muted-foreground">Die Berichte stehen immer auch hier unter „Versände“.</span></dd>
-        <dt class="text-muted-foreground">Anbindung der Website</dt><dd><span class="laden-wert">{d.kunde.website && d.kunde.turnstile ? 'eingerichtet' : 'nicht eingerichtet'}</span></dd>
+        <dt class="text-muted-foreground">Anbindung der Website</dt><dd><span class="laden-wert">{d.kunde.website ? 'eingerichtet' : 'nicht eingerichtet'}</span></dd>
       </dl>
     </section>
 
@@ -237,6 +239,6 @@
         <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
       </form>
     {/if}
-    <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={laden} />
+    <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
   </div>
 {/if}
