@@ -96,12 +96,12 @@ impl Server {
 /// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
 pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match werkzeug {
-        "bericht" | "newsletter_liste" | "kunden" | "tags" | "interessenten" => {
+        "bericht" | "newsletter_liste" | "kunden" | "tags" | "interessenten" | "personen" => {
             Some("assistent.lesen")
         }
         "entwurf_speichern" | "test_mail_senden" | "freigeben" | "anhalten" | "fortsetzen"
         | "import_mailchimp" | "foto_uebernehmen" | "newsletter_aendern" | "tag_setzen"
-        | "tag_speichern" | "tag_loeschen" => Some("assistent.versenden"),
+        | "tag_speichern" | "tag_loeschen" | "person_kunde" => Some("assistent.versenden"),
         _ => None,
     }
 }
@@ -115,6 +115,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
         .collect()
 }
 
+mod personen;
 mod tags;
 
 type Ergebnis = Result<(String, Value), String>;
@@ -355,8 +356,12 @@ impl Server {
     }
 
     async fn werkzeug(&self, user: Option<u64>, name: &str, args: &Value) -> Ergebnis {
-        if name == "kunden" {
-            return self.kunden(user).await;
+        match name {
+            "kunden" => return self.kunden(user).await,
+            // Personen gelten über alle Kunden: keine Kundenwahl, nur Superadmins.
+            "personen" => return self.personen(user).await,
+            "person_kunde" => return self.person_kunde(args, user).await,
+            _ => {}
         }
         if scope(name).is_none() {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
@@ -1007,6 +1012,7 @@ fn werkzeuge() -> Value {
             w["inputSchema"]["properties"]["kunde"] = kunde.clone();
             l.push(w);
         }
+        l.extend(personen::werkzeuge());
         l.push(json!({
             "name": "kunden",
             "title": "Kunden auflisten",

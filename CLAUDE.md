@@ -26,6 +26,8 @@
   eigene Container-Namen mit `CONTAINER_PRAEFIX=newsletter-rs-…` (gilt auch für `make e2e`)
 - `make bilder-anmeldung` – Bilder der Anmeldung mit Passwort (`docs/bilder/anmeldung/`), nebenbei Browser-Test
 - `make bilder-tags` – Bilder zu Tags und Vormerkung samt Zuständen (`docs/bilder/tags/`), nebenbei Browser-Test
+- `make bilder-personen` – Bilder der Seite je Person (Kunden zuordnen) samt Zuständen (`docs/bilder/personen/`),
+  nebenbei Browser-Test
 - `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
   `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)
   Mit `FRAMES=<Ordner>` bleiben die Einzelbilder erhalten; `scripts/bewegtbilder-vergleich.mjs` setzt zwei Aufnahmen (alter

@@ -195,6 +195,11 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(benutzer_gruppen),
         )
         .route("/verwaltung/api/protokoll", get(protokoll))
+        .route("/verwaltung/api/personen/{id}", get(personen::lesen))
+        .route(
+            "/verwaltung/api/personen/{id}/kunden",
+            post(personen::aendern),
+        )
         .route(
             "/verwaltung/api/gruppen",
             get(gruppen_liste).post(gruppe_anlegen),
@@ -502,6 +507,7 @@ macro_rules! koerper {
     };
 }
 
+mod personen;
 mod tags;
 
 /// Fehler der Datenbankschicht als Antwort.
@@ -3112,7 +3118,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     }
 }
 
-fn zugang_betreff(sender: &str) -> String {
+pub(crate) fn zugang_betreff(sender: &str) -> String {
     format!("Ihr Zugang zur Newsletter-Verwaltung von {sender}")
 }
 
@@ -3125,7 +3131,7 @@ fn stunden_text(d: chrono::Duration) -> String {
     }
 }
 
-fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::mailer::Mail {
+pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::mailer::Mail {
     crate::mailer::Mail {
         to: to.to_string(),
         subject: zugang_betreff(sender),

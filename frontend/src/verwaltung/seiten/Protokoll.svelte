@@ -20,6 +20,8 @@
     'benutzer.anlegen': 'Benutzer eingeladen',
     'benutzer.sperren': 'Benutzer gesperrt',
     'benutzer.entsperren': 'Benutzer entsperrt',
+    'benutzer.kunde_hinzu': 'Benutzer bei diesem Kunden hinzugefügt',
+    'benutzer.kunde_entfernt': 'Benutzer von diesem Kunden entfernt',
     'benutzer.gruppen': 'Gruppen eines Benutzers geändert',
     'benutzer.einrichten': 'Passkey über Link eingerichtet',
     'benutzer.link': 'Einrichtungslink geschickt',

@@ -6,6 +6,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Seite je Person für die Verwaltung aller Kunden (Benutzerliste → „Kunden“): bei weiteren Kunden Zugang geben,
+  Gruppen setzen, zu einem anderen Kunden verschieben, entfernen. Den letzten Kunden zu entfernen sperrt nach
+  Rückfrage den Zugang. Wer neu Zugang bekommt, erhält eine Hinweis-Mail. Dasselbe im Assistenten mit den
+  Werkzeugen `personen` und `person_kunde`. Alles steht im Protokoll.
 - Interessentenliste: Die eigene Website kann Personen über die PHP-Bibliothek (`vormerken`) für ein Angebot
   vormerken. Erst der Klick in der Mail setzt den Tag, zum Newsletter meldet das niemanden an. Verwaltung und
   Assistent können Tags pflegen, danach filtern und exportieren. Neuer Status „kein newsletter“. Neue

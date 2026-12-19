@@ -33,8 +33,10 @@ else
   SQL_CONTAINER=$(docker ps -q --filter ancestor=mariadb:11 | head -1)
 fi
 
-# E2E_NUR_ENTWUERFE=1 bzw. E2E_NUR_TAGS=1: nur das Browser-Skript zu Entwürfen und Versänden bzw. zu Tags.
-if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}" ]]; then
+# E2E_NUR_ENTWUERFE=1, E2E_NUR_TAGS=1 bzw. E2E_NUR_PERSONEN=1: nur das Browser-Skript zu Entwürfen und
+# Versänden, zu Tags bzw. zur Seite je Person.
+NUR="${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_PERSONEN:-}"
+if [[ -z "$NUR" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
 cargo test --features e2e --test e2e -- --test-threads=2
@@ -44,7 +46,7 @@ fi
 
 echo "Browser-E2E-Tests …"
 playwright_bereit
-if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}" ]]; then
+if [[ -z "$NUR" ]]; then
 # Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was konfiguriert ist. Eigene Datenbank, denn die
 # Werte der Umgebung gehen beim ersten Start einmal in die Datenbank (danach gilt die Verwaltung).
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXTE:-browser_texte}"
@@ -78,7 +80,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API EINLADUNG=$EINLADUNG \
   { cat "$TMP/anmeldung.log"; exit 1; }
 fi
 
-if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
+if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_PERSONEN:-}" ]]; then
 echo "Browser-E2E zu Tags und Vormerkung …"
 # Eigene Instanz mit Website-Schlüssel und Turnstile-Attrappe (startet das Browser-Skript selbst).
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -93,6 +95,18 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TAGS_LINK WEBSITE_KEY=$W
   { cat "$TMP/tags.log"; exit 1; }
 fi
 if [[ -n "${E2E_NUR_TAGS:-}" ]]; then echo "E2E (nur Tags) grün."; exit 0; fi
+
+if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
+echo "Browser-E2E der Seite je Person …"
+if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_PERSONEN:-browser_personen}"
+app_start "$ROOT/target/debug/newsletter" "$TMP/personen.log"
+PERSONEN_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster" >/dev/null
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR VERWALTER_LINK=$PERSONEN_LINK node "$ROOT/e2e/personen.mjs" ||
+  { cat "$TMP/personen.log"; exit 1; }
+fi
+if [[ -n "${E2E_NUR_PERSONEN:-}" ]]; then echo "E2E (nur Personen) grün."; exit 0; fi
 
 echo "Browser-E2E zu Entwürfen und Versänden …"
 # Eigene Instanz mit leerer Datenbank: die Listen beginnen leer.

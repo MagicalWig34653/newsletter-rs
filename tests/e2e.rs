@@ -5843,3 +5843,62 @@ async fn zweite_replik_liefert_die_vorschau_der_ersten() {
     assert_eq!(r.status(), 200);
     assert!(r.text().await.unwrap().contains("Aus Replik eins"));
 }
+
+/// Karte 8466046A: die Werkzeuge `personen` und `person_kunde` am laufenden MCP-Server.
+#[tokio::test]
+async fn u_assistent_ordnet_eine_person_einem_anderen_kunden_zu() {
+    let app = start().await;
+    let nord = "Beispielverein Nord";
+    newsletter::mandanten::anlegen(&app.store, nord, None, chrono::Utc::now())
+        .await
+        .unwrap();
+    // Chef bleibt beim ersten Kunden, damit dort weiter jemand Benutzer verwaltet.
+    let chef = unique("mcpchef");
+    let mail = unique("mcpperson");
+    for (adresse, name) in [(&chef, "Chef"), (&mail, "Mia")] {
+        let (ok, _, err) = app.befehl(&["benutzer", "anlegen", "--email", adresse, "--name", name]);
+        assert!(ok, "{err}");
+    }
+    let mut mcp = app.mcp(&[]);
+    let kunden = |mcp: &mut Mcp| {
+        let (fehler, text, d) = mcp.werkzeug("personen", json!({}));
+        assert!(!fehler, "{text}");
+        d["personen"][1]["kunden"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| k["kunde"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    let erster = kunden(&mut mcp)[0].clone();
+
+    let (fehler, text, _) = mcp.werkzeug(
+        "person_kunde",
+        json!({"email": mail, "aktion": "verschieben", "kunde": erster, "nach": nord}),
+    );
+    assert!(!fehler, "{text}");
+    assert_eq!(kunden(&mut mcp), vec![nord.to_string()]);
+
+    // Der letzte Kunde: erst nachfragen, dann sperren.
+    let weg = json!({"email": mail, "aktion": "entfernen", "kunde": nord});
+    let (fehler, text, _) = mcp.werkzeug("person_kunde", weg.clone());
+    assert!(fehler && text.contains("sperren: true"), "{text}");
+    let mut ja = weg;
+    ja["sperren"] = json!(true);
+    let (fehler, text, _) = mcp.werkzeug("person_kunde", ja);
+    assert!(!fehler && text.contains("gesperrt"), "{text}");
+
+    let aktionen: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_log WHERE actor = 'mcp' ORDER BY id")
+            .fetch_all(app.store.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        aktionen,
+        [
+            "benutzer.kunde_hinzu",
+            "benutzer.kunde_entfernt",
+            "benutzer.sperren"
+        ]
+    );
+}

@@ -290,6 +290,8 @@ async fn verwalter_zahl(
 const LETZTER: &str = "Das geht nicht: Danach gäbe es niemanden mehr, der Benutzer verwalten darf.";
 const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
 const ANDERSWO: &str = "Diese Person hat auch Zugang bei anderen Kunden oder verwaltet alle. Hier lassen sich nur ihre Gruppen ändern.";
+/// Antwort für alle, die nicht alle Kunden verwalten.
+pub const NUR_SUPERADMIN: &str = "Das darf nur, wer alle Kunden verwaltet.";
 const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
 
 /// Aktive Benutzer des Kunden mit `benutzer.verwalten`, aufsteigend.
@@ -623,6 +625,17 @@ pub async fn sperren(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    sperren_als(st, id, von, ("web", ""), now).await
+}
+
+/// [`sperren`] mit Weg (`web`, `mcp`) und Grund fürs Protokoll.
+async fn sperren_als(
+    st: &Store,
+    id: u64,
+    von: Option<u64>,
+    (actor, details): (&str, &str),
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
     if von == Some(id) {
         return Err(StoreError::State(SELBST.into()));
     }
@@ -679,10 +692,10 @@ pub async fn sperren(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        actor,
         "benutzer.sperren",
         ("user", Some(id)),
-        "",
+        details,
         now,
     )
     .await?;
@@ -722,6 +735,16 @@ pub async fn entsperren(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    entsperren_als(st, id, von, "web", now).await
+}
+
+async fn entsperren_als(
+    st: &Store,
+    id: u64,
+    von: Option<u64>,
+    actor: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
     konto_pruefen(st, id, von).await?;
     let mut tx = st.pool().begin().await?;
     let n =
@@ -737,7 +760,7 @@ pub async fn entsperren(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        actor,
         "benutzer.entsperren",
         ("user", Some(id)),
         "",
@@ -755,6 +778,17 @@ pub async fn gruppen_setzen(
     id: u64,
     gruppen: &[&str],
     von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    gruppen_setzen_als(st, id, gruppen, von, "web", now).await
+}
+
+async fn gruppen_setzen_als(
+    st: &Store,
+    id: u64,
+    gruppen: &[&str],
+    von: Option<u64>,
+    actor: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
     let mut tx = st.pool().begin().await?;
@@ -788,7 +822,7 @@ pub async fn gruppen_setzen(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        actor,
         "benutzer.gruppen",
         ("user", Some(id)),
         &det,
@@ -796,6 +830,262 @@ pub async fn gruppen_setzen(
     )
     .await?;
     mit_verwalter(tx, &vorher).await
+}
+
+// ---------------------------------------------------------------- Kunden einer Person (nur Superadmin)
+
+/// Ein Kunde aus Sicht einer Person: ihre Mitgliedschaft und Gruppen.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct KundenZugang {
+    pub id: u64,
+    pub name: String,
+    pub mitglied: bool,
+    /// Alle Gruppen des Kunden, nach Name.
+    pub gruppen: Vec<String>,
+    /// Die Gruppen der Person dort.
+    pub gewaehlt: Vec<String>,
+}
+
+/// Die Person mit allen Kunden (auch denen ohne Zugang), der erste Kunde zuerst.
+pub async fn kunden_uebersicht(
+    st: &Store,
+    id: u64,
+) -> Result<(Benutzer, Vec<KundenZugang>), StoreError> {
+    let person = benutzer(st, id).await?;
+    let bei: Vec<u64> =
+        sqlx::query_scalar("SELECT mandant_id FROM mandant_mitglieder WHERE user_id = ?")
+            .bind(id)
+            .fetch_all(st.pool())
+            .await?;
+    let mut kunden = Vec::new();
+    for m in crate::mandanten::liste(st).await? {
+        let s = st.fuer(m.id);
+        kunden.push(KundenZugang {
+            id: m.id,
+            mitglied: bei.contains(&m.id),
+            gruppen: gruppen(&s).await?.into_iter().map(|g| g.name).collect(),
+            gewaehlt: benutzer(&s, id).await?.gruppen,
+            name: m.name,
+        });
+    }
+    Ok((person, kunden))
+}
+
+/// Was mit den Kunden einer Person geschehen soll.
+#[derive(Debug, Clone)]
+pub enum KundenAktion {
+    Hinzufuegen {
+        kunde: u64,
+        gruppen: Vec<String>,
+    },
+    Gruppen {
+        kunde: u64,
+        gruppen: Vec<String>,
+    },
+    /// Der letzte Kunde bleibt zugeordnet: Ihn zu entfernen sperrt den Zugang, nur mit `sperren`.
+    Entfernen {
+        kunde: u64,
+        sperren: bool,
+    },
+    Verschieben {
+        kunde: u64,
+        nach: u64,
+        gruppen: Vec<String>,
+    },
+    Entsperren,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KundenErgebnis {
+    Gespeichert,
+    Gesperrt,
+    /// Nichts geändert: erst nachfragen, ob der Zugang gesperrt werden soll.
+    LetzterKunde(String),
+}
+
+async fn kunde_name(st: &Store, id: u64) -> Result<String, StoreError> {
+    Ok(st.fuer(id).kunde().await?.name)
+}
+
+/// Kunden der Person, als Menge von IDs, aufsteigend.
+async fn zugeordnet(st: &Store, user_id: u64) -> Result<Vec<u64>, StoreError> {
+    Ok(sqlx::query_scalar(
+        "SELECT mandant_id FROM mandant_mitglieder WHERE user_id = ? ORDER BY mandant_id",
+    )
+    .bind(user_id)
+    .fetch_all(st.pool())
+    .await?)
+}
+
+/// Ordnet eine Person Kunden zu (Verwaltung und Assistent). Nur Superadmins und der lokale Test ohne Person
+/// (`von = None`); jede Änderung steht im Protokoll des betroffenen Kunden.
+pub async fn kunde_aendern(
+    st: &Store,
+    id: u64,
+    aktion: &KundenAktion,
+    von: Option<u64>,
+    actor: &str,
+    now: DateTime<Utc>,
+) -> Result<KundenErgebnis, StoreError> {
+    if let Some(von) = von
+        && !ist_superadmin(st, von).await?
+    {
+        return Err(StoreError::State(NUR_SUPERADMIN.into()));
+    }
+    let person = benutzer(st, id).await?;
+    let bei = zugeordnet(st, id).await?;
+    let ohne_zugang = |name: &str| format!("{} hat keinen Zugang bei „{name}“.", person.name);
+    let schon = |name: &str| format!("{} hat schon Zugang bei „{name}“.", person.name);
+    match aktion {
+        KundenAktion::Entsperren => {
+            let erster = bei.first().ok_or(StoreError::NotFound)?;
+            entsperren_als(&st.fuer(*erster), id, von, actor, now).await?;
+        }
+        KundenAktion::Gruppen { kunde, gruppen } => {
+            let name = kunde_name(st, *kunde).await?;
+            if !bei.contains(kunde) {
+                return Err(StoreError::State(ohne_zugang(&name)));
+            }
+            if gruppen.is_empty() {
+                return Err(StoreError::State(
+                    "Bitte mindestens eine Gruppe wählen oder den Kunden entfernen.".into(),
+                ));
+            }
+            let g: Vec<&str> = gruppen.iter().map(String::as_str).collect();
+            gruppen_setzen_als(&st.fuer(*kunde), id, &g, von, actor, now).await?;
+        }
+        KundenAktion::Entfernen { kunde, sperren } if bei == [*kunde] => {
+            let name = kunde_name(st, *kunde).await?;
+            if person.gesperrt {
+                return Err(StoreError::State("Der Zugang ist schon gesperrt.".into()));
+            }
+            if von == Some(id) {
+                return Err(StoreError::State(SELBST.into()));
+            }
+            if !sperren {
+                return Ok(KundenErgebnis::LetzterKunde(format!(
+                    "Das ist der letzte Kunde von {}. Ihn zu entfernen sperrt den Zugang.",
+                    person.name
+                )));
+            }
+            let grund = format!("Letzter Kunde entfernt: {name}");
+            sperren_als(&st.fuer(*kunde), id, von, (actor, &grund), now).await?;
+            return Ok(KundenErgebnis::Gesperrt);
+        }
+        KundenAktion::Hinzufuegen { kunde, gruppen } => {
+            let name = kunde_name(st, *kunde).await?;
+            let mut tx = st.pool().begin().await?;
+            riegel(&mut tx).await?;
+            if ist_mitglied(&mut tx, id, *kunde).await? {
+                return Err(StoreError::State(schon(&name)));
+            }
+            hinzu(&mut tx, *kunde, &name, id, gruppen, (von, actor), now).await?;
+            tx.commit().await?;
+        }
+        KundenAktion::Entfernen { kunde, .. } => {
+            let name = kunde_name(st, *kunde).await?;
+            let mut tx = st.pool().begin().await?;
+            riegel(&mut tx).await?;
+            if !ist_mitglied(&mut tx, id, *kunde).await? {
+                return Err(StoreError::State(ohne_zugang(&name)));
+            }
+            let vorher = [(*kunde, verwalter_zahl(&mut tx, *kunde).await?)];
+            weg(&mut tx, *kunde, &name, id, (von, actor), now).await?;
+            mit_verwalter(tx, &vorher).await?;
+        }
+        KundenAktion::Verschieben {
+            kunde,
+            nach,
+            gruppen,
+        } => {
+            let name = kunde_name(st, *kunde).await?;
+            let ziel = kunde_name(st, *nach).await?;
+            let mut tx = st.pool().begin().await?;
+            riegel(&mut tx).await?;
+            if !ist_mitglied(&mut tx, id, *kunde).await? {
+                return Err(StoreError::State(ohne_zugang(&name)));
+            }
+            if ist_mitglied(&mut tx, id, *nach).await? {
+                return Err(StoreError::State(schon(&ziel)));
+            }
+            let vorher = [(*kunde, verwalter_zahl(&mut tx, *kunde).await?)];
+            hinzu(&mut tx, *nach, &ziel, id, gruppen, (von, actor), now).await?;
+            weg(&mut tx, *kunde, &name, id, (von, actor), now).await?;
+            mit_verwalter(tx, &vorher).await?;
+        }
+    }
+    Ok(KundenErgebnis::Gespeichert)
+}
+
+async fn ist_mitglied(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    user_id: u64,
+    mandant: u64,
+) -> Result<bool, StoreError> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM mandant_mitglieder WHERE user_id = ? AND mandant_id = ?",
+    )
+    .bind(user_id)
+    .bind(mandant)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(n > 0)
+}
+
+async fn hinzu(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    mandant: u64,
+    kunde: &str,
+    user_id: u64,
+    gruppen: &[String],
+    (von, actor): (Option<u64>, &str),
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let g: Vec<&str> = gruppen.iter().map(String::as_str).collect();
+    mitgliedschaft(tx, mandant, user_id, &g).await?;
+    let mut det = format!("Kunde: {kunde}");
+    if !g.is_empty() {
+        det.push_str(&format!("; Gruppen: {}", g.join(", ")));
+    }
+    protokollieren(
+        &mut **tx,
+        mandant,
+        von,
+        actor,
+        "benutzer.kunde_hinzu",
+        ("user", Some(user_id)),
+        &det,
+        now,
+    )
+    .await
+}
+
+async fn weg(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    mandant: u64,
+    kunde: &str,
+    user_id: u64,
+    (von, actor): (Option<u64>, &str),
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    // Erst die Gruppen dort, dann die Mitgliedschaft.
+    mitgliedschaft(tx, mandant, user_id, &[]).await?;
+    sqlx::query("DELETE FROM mandant_mitglieder WHERE user_id = ? AND mandant_id = ?")
+        .bind(user_id)
+        .bind(mandant)
+        .execute(&mut **tx)
+        .await?;
+    protokollieren(
+        &mut **tx,
+        mandant,
+        von,
+        actor,
+        "benutzer.kunde_entfernt",
+        ("user", Some(user_id)),
+        &format!("Kunde: {kunde}"),
+        now,
+    )
+    .await
 }
 
 /// Alle Gruppen mit Rechten und Mitgliederzahl, nach Name.

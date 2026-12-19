@@ -1315,3 +1315,13 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   unlesbar gemacht.
 - **Offen (Stufe C/D):** Statusänderungen bestehender Personen stehen weiter an `contacts`; je Newsletter getrennte Abo-Stände
   pflegt erst die Stufe, die Abos in einem zweiten Newsletter anlegt.
+
+## 2026-12-18 – Personen über alle Kunden zuordnen (Karte 8466046A)
+
+**Entscheidung:** Eine Seite je Person (nur Superadmins, unabhängig vom gewählten Kunden) zeigt alle Kunden mit
+Gruppen. Den letzten Kunden zu entfernen sperrt den Zugang; Zugehörigkeit und Gruppen bleiben stehen. Wer neu
+Zugang bekommt, erhält den Hinweis wie beim Verbinden eines Kontos (ADR vom 7.12.), ohne Mailserver dort oder bei
+Sperre keinen. Weitere Angaben je Person gehören auf dieselbe Seite.
+
+**Grund:** Jede Person braucht mindestens einen Kunden; ohne ihn würde sie beim nächsten Start wieder dem ersten
+zugeordnet. Mit der Sperre stellt „Entsperren“ den alten Stand her, ein eigener Zustand „ohne Kunde“ entfällt.

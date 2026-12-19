@@ -1162,8 +1162,10 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
     for t in l["result"]["tools"].as_array().unwrap() {
         let name = t["name"].as_str().unwrap();
         // Tags und Interessenten gehören zum Kunden, nicht zu einem Newsletter.
+        // Personen gelten über alle Kunden.
         if matches!(name, "kunden" | "foto_uebernehmen" | "interessenten")
             || name.starts_with("tag")
+            || name.starts_with("person")
         {
             continue;
         }
