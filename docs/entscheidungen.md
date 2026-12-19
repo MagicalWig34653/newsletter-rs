@@ -1532,3 +1532,12 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
 - **Grund:** Die Kopien waren auseinandergelaufen (offene Anfrage blieb nach Abmelden per Link stehen, 1–2 Stunden
   andere Einwilligungszeiten, Bilder ohne `https://` gingen durch). Umgebungsvariablen an `config.rs` vorbei bleiben
   wie in der Befundliste „später“.
+
+## 2026-12-19 – Nachtrag aus der Abnahme: Umgebung nur in `config.rs`, Bild-Regel liest `src`, eine Meldung (Karte B30C77D5)
+
+- **Entscheidung:** Berichtsadresse, Testadressen, Foto-Quellen und Import-Ordner liest nur `config.rs` (auch die Liste der
+  veralteten Variablen). `fotos::images_allowed` liest die Attribute eines `<img>` einzeln und wertet das erste `src` aus.
+  Alle drei Eingänge melden `fotos::IMAGE_RULE_MESSAGE`; der Assistent hängt nur seinen nächsten Schritt an.
+- **Grund:** K11 gehört zu dieser Karte (ersetzt „später“ im Eintrag darüber). Die Textsuche nach „src“ lehnte gültige
+  Bilder ab (`srcset` vor `src`) und ließ `data:`-Bilder mit `data-src` durch. Ein HTML-Parser als neue Abhängigkeit lohnt
+  für diese eine Prüfung nicht.

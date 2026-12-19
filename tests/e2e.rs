@@ -1344,6 +1344,48 @@ async fn unsubscribe_link_closes_an_open_request_and_command_line_rejects_bad_im
     assert!(!ok && err.contains("https://"), "{out}\n{err}");
 }
 
+/// B2/B4 (acceptance f-1bd7d90f): the rule reads the real `src` attribute, and every way in says the same thing.
+#[tokio::test]
+async fn image_rule_reads_the_real_src_on_command_line_and_assistant() {
+    const MESSAGE: &str = "Jedes Bild braucht eine Adresse, die mit https:// beginnt";
+    let good = "<img srcset=\"https://example.test/a.jpg 2x\" src=\"https://example.test/a.jpg\">";
+    let bad = "<img data-src=\"https://example.test/a.jpg\" src=\"data:image/png;base64,AAAA\">";
+    let app = start().await;
+    let dir = std::env::temp_dir();
+    let text = dir.join(format!("nl-src-{}.txt", std::process::id()));
+    let html = dir.join(format!("nl-src-{}.html", std::process::id()));
+    std::fs::write(&text, "Hallo").unwrap();
+    let create = |body: &str| {
+        std::fs::write(&html, body).unwrap();
+        app.cli_roh(&[
+            "create",
+            "--subject",
+            "Neu",
+            "--text",
+            text.to_str().unwrap(),
+            "--html",
+            html.to_str().unwrap(),
+        ])
+    };
+    let accepted = create(good);
+    let refused = create(bad);
+    let _ = (std::fs::remove_file(&text), std::fs::remove_file(&html));
+    assert!(accepted.0, "{}\n{}", accepted.1, accepted.2);
+    assert!(
+        !refused.0 && refused.2.contains(MESSAGE),
+        "{}\n{}",
+        refused.1,
+        refused.2
+    );
+
+    let mut mcp = app.mcp(&[]);
+    let draft = |body: &str| json!({"betreff": "Neu", "text": "Hallo", "html": body});
+    let (err, answer, _) = mcp.werkzeug("entwurf_speichern", draft(good));
+    assert!(!err, "{answer}");
+    let (err, answer, _) = mcp.werkzeug("entwurf_speichern", draft(bad));
+    assert!(err && answer.contains(MESSAGE), "{answer}");
+}
+
 // ---------------------------------------------------------------------------------------------
 // Bedienung durch den Assistenten: MCP über stdio (`newsletter mcp`), JSON-RPC je Zeile
 

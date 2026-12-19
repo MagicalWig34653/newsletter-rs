@@ -139,6 +139,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
 
 ### Behoben
+- Gültige `https://`-Bilder werden auch angenommen, wenn `srcset` vor `src` steht; Bilder mit `data:`-Inhalt werden
+  nicht mehr wegen eines `data-src` durchgelassen. Verwaltung, Assistent und Kommandozeile melden dasselbe.
 - Formular-Dialog: „Adresse für Bestätigungen“ steht direkt nach dem Namen, beide Wege heißen überall gleich, und
   Eingabefehler stehen am betroffenen Feld.
 - Verwaltung: Bei „Bewegung reduzieren“ sind die Lade-Platzhalter an der Stelle der Werte wieder zu sehen.

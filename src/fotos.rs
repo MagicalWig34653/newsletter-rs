@@ -214,6 +214,11 @@ pub fn link(public_url: &str, token: &str) -> String {
     format!("{}/fotos/{token}.jpg", public_url.trim_end_matches('/'))
 }
 
+/// What every way of saving a draft says when [`images_allowed`] refuses it.
+pub const IMAGE_RULE_MESSAGE: &str = "Ein Bild wird so nicht bei allen ankommen: Jedes Bild braucht eine Adresse, \
+     die mit https:// beginnt, zum Beispiel aus der Mediathek Ihrer Website. Eingefügte Bilddaten und \
+     http://-Adressen gehen nicht.";
+
 /// The image rule for newsletter HTML, used by every way to save a draft: only `https://` links or own photos.
 /// Embedded (`data:`), local and unencrypted images are not shown reliably by mail programs.
 pub fn images_allowed(html: &str, public_url: &str) -> bool {
@@ -221,16 +226,46 @@ pub fn images_allowed(html: &str, public_url: &str) -> bool {
     let own = own.trim_end_matches(".jpg");
     let lower = html.to_ascii_lowercase();
     lower.split("<img").skip(1).all(|rest| {
-        let tag = rest.split('>').next().unwrap_or_default();
-        tag.find("src").is_some_and(|i| {
-            let src = tag[i + 3..]
-                .trim_start()
-                .trim_start_matches('=')
-                .trim_start()
-                .trim_start_matches(['"', '\'']);
-            src.starts_with("https://") || src.starts_with(own)
-        })
+        // `<imgfoo` is another element.
+        if rest.starts_with(|c: char| !(c.is_ascii_whitespace() || c == '/' || c == '>')) {
+            return true;
+        }
+        src_attribute(rest).is_some_and(|src| src.starts_with("https://") || src.starts_with(own))
     })
+}
+
+/// Value of the `src` attribute in the rest of a tag (after its name). Read attribute by attribute, as a browser
+/// does: `data-src`, `srcset` or text inside another value do not count, and the first `src` wins.
+fn src_attribute(tag: &str) -> Option<&str> {
+    let space = |c: char| c.is_ascii_whitespace() || c == '/';
+    let mut rest = tag;
+    loop {
+        rest = rest.trim_start_matches(space);
+        if rest.is_empty() || rest.starts_with('>') {
+            return None;
+        }
+        // A name is at least one character long, even a stray `=`.
+        let first = rest.chars().next()?.len_utf8();
+        let end = rest[first..]
+            .find(|c: char| space(c) || c == '=' || c == '>')
+            .map_or(rest.len(), |i| i + first);
+        let (name, after) = rest.split_at(end);
+        rest = after.trim_start();
+        let mut value = "";
+        if let Some(v) = rest.strip_prefix('=') {
+            let v = v.trim_start();
+            (value, rest) = match v.chars().next() {
+                Some(q @ ('"' | '\'')) => v[1..].split_once(q).unwrap_or((&v[1..], "")),
+                _ => v.split_at(
+                    v.find(|c: char| c.is_ascii_whitespace() || c == '>')
+                        .unwrap_or(v.len()),
+                ),
+            };
+        }
+        if name == "src" {
+            return Some(value.trim());
+        }
+    }
 }
 
 /// Fertiges `<img>` für den HTML-Teil: höchstens 600 Pixel breit, auf dem Handy so breit wie die Mail.
@@ -374,6 +409,34 @@ mod tests {
             ),
             source
         );
+    }
+
+    /// B2 (acceptance f-1bd7d90f): only the real `src` attribute counts, wherever it stands.
+    #[test]
+    fn image_rule_reads_the_src_attribute() {
+        let allowed = |h: &str| super::images_allowed(h, "https://sys.example.test");
+        for h in [
+            r#"<img srcset="https://example.test/a.jpg 2x" src="https://example.test/a.jpg">"#,
+            r#"<img data-src="data:x" src="https://example.test/a.jpg">"#,
+            r#"<img alt="a>b" src="https://example.test/a.jpg">"#,
+            r#"<img alt="src=data:x" src="https://example.test/a.jpg">"#,
+            r#"<IMG SRC=https://example.test/a.jpg>"#,
+            "<img\nsrc = 'https://example.test/a.jpg'/>",
+            r#"<img src="https://sys.example.test/fotos/a.jpg">"#,
+            "<p>no image</p>",
+        ] {
+            assert!(allowed(h), "{h}");
+        }
+        for h in [
+            r#"<img data-src="https://example.test/a.jpg" src="data:image/png;base64,AAAA">"#,
+            r#"<img data-src="https://example.test/a.jpg">"#,
+            r#"<img srcset="https://example.test/a.jpg" src="http://example.test/a.jpg">"#,
+            r#"<img alt='src="https://example.test/a.jpg"' src="data:x">"#,
+            r#"<img src="data:x" src="https://example.test/a.jpg">"#,
+            r#"<img alt="x">"#,
+        ] {
+            assert!(!allowed(h), "{h}");
+        }
     }
 
     #[test]
