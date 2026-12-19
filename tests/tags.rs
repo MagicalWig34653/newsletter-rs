@@ -1662,13 +1662,15 @@ async fn run_delivery(e: &Env) -> Vec<Mail> {
 /// Sends the test mail for draft `id` and returns the release code and the mail.
 async fn test_and_code(e: &Env, w: &Wer, id: u64) -> (String, Mail) {
     e.weiter(Duration::minutes(2));
-    e.post(
-        Some(w),
-        &format!("/verwaltung/api/versaende/{id}/test"),
-        json!({}),
-    )
-    .await
-    .ok();
+    // The test mail ignores a second click within three seconds (real time): ask until it is sent.
+    let path = format!("/verwaltung/api/versaende/{id}/test");
+    for _ in 0..100 {
+        let r = e.post(Some(w), &path, json!({})).await.ok();
+        if r["ergebnis"] != "schon_gesendet" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     let m = e.sent().await.last().unwrap().clone();
     let code = m.body.split_once("Freigabe-Code: ").unwrap().1[..6].to_string();
     (code, m)
@@ -1868,8 +1870,6 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
     );
 
     // Leaving between approval and delivery: nothing is sent to that person.
-    // The test mail ignores a second click within three seconds (real time).
-    tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
     let (code, _) = test_and_code(&e, &w, id).await;
     e.post(Some(&w), &approve, json!({"code": code})).await.ok();
     let c =
@@ -2153,7 +2153,6 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
     let d = e.get(Some(&w), &one).await.ok();
     assert_eq!(d["empfaenger_bei_freigabe"], 1);
 
-    tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
     let (code, test_mail) = test_and_code(&e, &w, id).await;
     assert!(
         test_mail

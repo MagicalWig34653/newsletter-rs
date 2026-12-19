@@ -1315,8 +1315,14 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     let k = e.get(Some(&w), &einzeln).await.json();
     assert_eq!(k["kontakt"]["neue_adresse_abgelaufen"], true, "{k}");
     // Dieselbe Aktion kurz nach dem Senden gilt als Doppelklick (3 s); das hier ist ein neuer Entschluss.
-    tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
-    let r = aendern("Neu@example.test").await;
+    let mut r = aendern("Neu@example.test").await;
+    for _ in 0..100 {
+        if r.json()["ergebnis"] != "schon_gesendet" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        r = aendern("Neu@example.test").await;
+    }
     assert_eq!(r.json()["ergebnis"], "verworfen", "{}", r.body);
     assert!(e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.is_err());
 

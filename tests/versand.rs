@@ -471,7 +471,23 @@ async fn anhalten_gleichzeitig_mit_versandbeginn_haelt_wirklich_an() {
         .unwrap();
     let st2 = st.clone();
     let anhalten = tokio::spawn(async move { st2.pause_campaign(id).await });
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    // Only go on once the pause really waits for the lock held here.
+    let mut waiting = 0;
+    for _ in 0..200 {
+        waiting = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM information_schema.innodb_trx t \
+             JOIN information_schema.processlist p ON p.id = t.trx_mysql_thread_id \
+             WHERE p.db = DATABASE() AND t.trx_state = 'LOCK WAIT'",
+        )
+        .fetch_one(st.pool())
+        .await
+        .unwrap();
+        if waiting > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(waiting > 0, "pause never waited for the lock");
     sqlx::query("UPDATE campaigns SET status = 'sending' WHERE id = ?")
         .bind(id)
         .execute(&mut *tx)

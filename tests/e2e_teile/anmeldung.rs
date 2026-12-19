@@ -358,7 +358,7 @@ async fn x_neues_geraet_mail_code_dann_gemerktes_geraet() {
     let r = b.anmelden(&email, PASSWORT).await;
     assert_eq!(r.status, 200, "{}", r.v);
     assert_eq!(r.v["benutzer"]["email"], email.as_str(), "{}", r.v);
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    app.wait_for_outbox().await;
     assert_eq!(app.mail_count(&email).await, mails, "keine neue Mail");
 
     // In der Liste und wieder entfernbar; danach wieder ein Code.
