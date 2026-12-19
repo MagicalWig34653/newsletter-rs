@@ -45,7 +45,6 @@ async function nav(p, name) {
   await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name, exact: true }).click();
 }
 
-/** Aktueller Zustand in vier Fassungen; prüft dabei, dass am Handy nichts quer läuft. */
 // "Hier prüfen" line per image of the forms flow: what the person deciding should look at.
 const FORM_HINTS = {
   'send-draft': 'Hier prüfen: Oben wird der Tag als Empfänger gewählt, mit Zahl darunter, wer die Mail bekommt.',
@@ -61,7 +60,7 @@ const FORM_HINTS = {
   'forms-loading': 'Hier prüfen: Beim Laden steht ein Platzhalter statt einer leeren Seite.',
   'forms-error': 'Hier prüfen: Der Ladefehler sagt verständlich, was passiert ist.',
   'forms-empty': 'Hier prüfen: Ohne Formulare erklärt die Seite, wie es losgeht.',
-  'forms-php-setup': 'Hier prüfen: Anbindung (PHP-Bibliothek oder eigene Domain), Tag und Mail-Schalter im Dialog.',
+  'forms-php-setup': 'Hier prüfen: Einbau (HTML-Code oder PHP-Bibliothek), Tag und Mail-Schalter im Dialog.',
   'forms-php-code': 'Hier prüfen: Der Code nennt Datei, Ordner und Umgebungsvariable zum Einbauen.',
   'forms-turnstile-error': 'Hier prüfen: Die Meldung zur Sicherheitsprüfung ist verständlich.',
   'forms-domain-code': 'Hier prüfen: Die Anleitung sagt, wo im Website-Editor der Code hinkommt.',
@@ -86,10 +85,19 @@ async function hint(p, name) {
     // The send images are full pages: the line goes below the content instead of covering it.
     if (t.below) bar.style.position = 'static';
     document.body.append(bar);
-    // Show an example address instead of the local test address.
-    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n = w.nextNode(); n; n = w.nextNode()) n.textContent = n.textContent.replace(/http:\/\/localhost:\d+/, 'https://newsletter.example.test').replace('127.0.0.1', '198.51.100.7');
   }, { text, below: name.startsWith('send-') });
+  // Show example addresses instead of the local test addresses, also inside the mail view (frames).
+  for (const frame of p.frames()) {
+    await frame.evaluate(() => {
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        n.textContent = n.textContent
+          .replace(/https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/g, 'https://newsletter.example.test')
+          .replace('127.0.0.1', '198.51.100.7')
+          .replace('localhost', 'newsletter.example.test');
+      }
+    }).catch(() => {});
+  }
   if (name === 'forms-recipient-tag') {
     await p.evaluate(() => {
       const h = [...document.querySelectorAll('h2,h3')].find((e) => e.textContent.trim() === 'Vormerkungen');
@@ -98,6 +106,7 @@ async function hint(p, name) {
     });
   }
 }
+/** Current state in four versions (desktop/phone, light/dark); checks that nothing overflows on the phone. */
 async function bilder(p, name) {
   // The preview arrives after the page; its local address has to be there before it gets replaced.
   if (BILDER && name.startsWith('send-')) await p.waitForTimeout(1000);
@@ -485,7 +494,7 @@ const openForm = (name) => formRow(name).getByRole('button', { name: /Einbau und
 const fillForm = async (name, integration) => {
   await p.getByRole('button', { name: 'Neues Formular' }).click();
   await editor.getByLabel('Name', { exact: true }).fill(name);
-  await editor.getByLabel('Anbindung').selectOption(integration);
+  await editor.getByLabel('Einbau auf Ihrer Website').selectOption(integration);
   await editor.getByLabel('Tag', { exact: true }).selectOption({ label: 'Kartenverkauf' });
 };
 

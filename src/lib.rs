@@ -31,3 +31,4 @@ pub mod verwaltung;
 pub mod ways;
 pub mod web;
 pub mod website;
+pub mod website_files;
