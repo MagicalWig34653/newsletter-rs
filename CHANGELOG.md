@@ -5,6 +5,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Ohne `NEWSLETTER_PUBLIC_URL` startet das Programm nicht mehr und sagt, was fehlt; bisher zeigten die Links in
+  den Mails dann auf `localhost`. Compose und Swarm verlangen die Angabe schon.
+- Bei genau einem Empfänger heißt es „an 1 angemeldeten Empfänger“.
+
 ### Neu
 - Die Adresse für Bestätigungen je Formular lässt sich auch im Chat mit dem Assistenten ansehen und ändern.
 - Weg über die eigene Website: Alle Namen in Bibliothek und Schnittstelle sind englisch. Eine schon eingebaute ältere

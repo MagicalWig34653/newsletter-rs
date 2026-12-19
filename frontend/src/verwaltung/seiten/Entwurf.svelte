@@ -66,6 +66,8 @@
   const audienceChanged = $derived(!!mayChoose && tag !== (d?.versand.tag?.id ?? 0));
   const nobody = $derived(!!d?.versand.tag && d.empfaenger_bei_freigabe === 0);
 
+  const subscribers = (n: number) => `${zahl(n)} ${n === 1 ? 'angemeldeten' : 'angemeldete'} Empfänger`;
+
   function audienceHint() {
     if (tagGone) return 'Diesen Tag gibt es nicht mehr. Bitte neu wählen.';
     if (!chosen) return 'Alle, die den Newsletter abonniert haben.';
@@ -279,7 +281,7 @@
               {:else if savedTagName}
                 Danach geht der Newsletter an {people(d!.empfaenger_bei_freigabe)} mit dem Tag „{savedTagName}“.
               {:else}
-                Danach geht der Newsletter an {zahl(d!.empfaenger_bei_freigabe)} angemeldete Empfänger.
+                Danach geht der Newsletter an {subscribers(d!.empfaenger_bei_freigabe)}.
               {/if}
             {/snippet}
             <ol class="m-0 flex list-none flex-col gap-2 p-0 text-sm">

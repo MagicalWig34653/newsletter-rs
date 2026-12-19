@@ -275,6 +275,8 @@ await p.getByText(`Test-Mail an ${REDAKTION} verschickt.`).waitFor();
 // Nach der Test-Mail: Schritt 1 abgehakt, Schritt 2 hervorgehoben, „Erneut senden“ nur noch als kleiner Link.
 await aktuell(2);
 assert.match(await schritt(1).innerText(), /Erledigt/i);
+// Exactly one subscriber: singular.
+await freigabe.getByText('Danach geht der Newsletter an 1 angemeldeten Empfänger.').waitFor({ timeout: 5000 });
 const erneut = freigabe.getByRole('button', { name: 'Erneut senden' });
 assert.ok((await schriftgroesse(erneut)) <= 14 && (await stil(erneut, 'textDecorationLine')) === 'underline', '„Erneut senden“ ist kein kleiner Link');
 assert.equal(await stil(erneut, 'borderTopWidth'), '0px');
