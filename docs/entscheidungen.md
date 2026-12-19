@@ -1577,3 +1577,9 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
   für die sich die Person selbst eingetragen hat. **Grund:** Sonst käme nach „Austragen“ über den zweiten Tag dieselbe
   Art Mail wieder; ein Tag ohne eigene Eintragung löst nie eine Mail aus, ihn still zu löschen nähme nur der
   Verwaltung Daten weg (Abnahme 19.12.); eine Auswahlseite je Tag wäre ein zweiter Abmeldeweg.
+
+## 2026-12-19 – Der Assistent prüft die Adresse wie die Verwaltung (Karte C036A452)
+
+- **Entscheidung:** `customer_link_check` prüft die gespeicherte Adresse über `Checker::saved` (`src/link_address.rs`),
+  das nach `link_mode` dieselben Prüfungen aufruft wie das Speichern in der Verwaltung. Keine eigene Prüfung im MCP.
+  **Grund:** Die zweite Prüfung behandelte die Website-Seite als Domain und meldete einen DNS-Fehler, den es nicht gab.
