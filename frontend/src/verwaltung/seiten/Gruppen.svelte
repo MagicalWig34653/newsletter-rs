@@ -28,7 +28,8 @@
   let entwurf = $state<Record<number, string[]>>({});
   let nlEntwurf = $state<Record<number, { alle: boolean; ids: number[] }>>({});
   let fehler = $state<string | null>(null);
-  let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+  // With `gruppe` the message belongs to that card (next to its button), otherwise to the top of the page.
+  let meldung = $state<{ art: 'ok' | 'fehler'; text: string; gruppe?: number } | null>(null);
   let laeuft = $state(false);
 
   let neu = $state(false);
@@ -72,8 +73,8 @@
     laeuft = false;
     meldung =
       r.status === 200
-        ? { art: 'ok', text: `Rechte der Gruppe „${g.name}“ gespeichert.` }
-        : { art: 'fehler', text: `${r.fehler ?? 'Das Speichern ist fehlgeschlagen.'} Es wurde nichts geändert.` };
+        ? { art: 'ok', text: `Rechte der Gruppe „${g.name}“ gespeichert.`, gruppe: g.id }
+        : { art: 'fehler', text: r.fehler ?? 'Das Speichern ist fehlgeschlagen.', gruppe: g.id };
     // Nothing was saved (e.g. confirmation cancelled): keep the selection so the person can try again.
     if (r.status === 200) await laden();
   }
@@ -109,7 +110,7 @@
   <Button onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Gruppe anlegen</Button>
 </div>
 
-{#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
+{#if meldung && meldung.gruppe === undefined}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
@@ -222,6 +223,7 @@
         {:else}
           {@render rechteListe(nachBereich(rechte))}
         {/if}
+        {#if meldung?.gruppe === g.id && (meldung.art === 'fehler' || !geaendert(g))}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
         <div><Button size="sm" disabled={laeuft || !geaendert(g) || !nlGueltig(g)} onclick={() => speichern(g)}>Rechte speichern</Button></div>
       </section>
     {/each}
