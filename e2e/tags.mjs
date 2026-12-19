@@ -53,6 +53,7 @@ const FORM_HINTS = {
   'send-report': 'Hier prüfen: Der Bericht nennt den Tag als Empfänger.',
   'send-list': 'Hier prüfen: In der Liste steht, dass dieser Versand an einen Tag ging.',
   'send-nobody': 'Hier prüfen: Hat sich noch niemand eingetragen, lässt sich nicht freigeben.',
+  'send-no-rights': 'Hier prüfen: Ohne Recht für alle Newsletter gibt es keine Knöpfe zum Ändern oder Senden, nur die Erklärung.',
   'send-tag-deleted': 'Hier prüfen: Wurde der Tag gelöscht, muss neu gewählt werden. Es geht nie an alle.',
   'forms-loading': 'Hier prüfen: Beim Laden steht ein Platzhalter statt einer leeren Seite.',
   'forms-error': 'Hier prüfen: Der Ladefehler sagt verständlich, was passiert ist.',
@@ -694,6 +695,15 @@ await h1(p, 'Herbstfest');
 await p.getByText('Danach geht der Newsletter an 0 Personen mit dem Tag „Herbstfest“.').waitFor();
 await bilder(p, 'send-nobody');
 const draftUrl = p.url();
+// Without rights for all newsletters the server refuses every change to a tag draft, so no button offers one.
+const audienceTags = '**/verwaltung/api/versaende/tags';
+await p.route(audienceTags, (route) => route.fulfill({ json: { allowed: false, tags: [] } }));
+await p.reload();
+await p.getByText(/Dieser Entwurf geht nur an Tag „Herbstfest“/).waitFor({ timeout: 10000 });
+assert.equal(await p.getByRole('button', { name: /Speichern|Test-Mail|freigeben und versenden/ }).count(), 0);
+await bilder(p, 'send-no-rights');
+await p.unroute(audienceTags);
+await p.goto(draftUrl);
 await nav(p, 'Tags');
 await zeile('Herbstfest').getByRole('button', { name: /bearbeiten/i }).click();
 await dialog(p).getByRole('button', { name: 'Löschen' }).click();

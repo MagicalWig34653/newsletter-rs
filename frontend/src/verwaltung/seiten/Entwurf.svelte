@@ -38,7 +38,7 @@
   // Empfängerkreis: 0 = alle Abonnenten, sonst ein Tag. Ohne Recht für alle Newsletter bleibt die Liste leer.
   let tag = $state(0);
   let tagChoices = $state<TagChoice[]>([]);
-  let mayChoose = $state(false);
+  let mayChoose = $state<boolean | null>(null);
 
   async function loadTags() {
     const r = await anfrage<{ allowed: boolean; tags: TagChoice[] }>('GET', 'versaende/tags');
@@ -50,9 +50,11 @@
   const people = (n: number) => (n === 1 ? '1 Person' : `${zahl(n)} Personen`);
   const savedTagName = $derived(d?.versand.tag ? (d.versand.tag.name ?? 'gelöschter Tag') : null);
   const chosen = $derived(tagChoices.find((t) => t.id === tag));
-  const tagGone = $derived(mayChoose && tag > 0 && !chosen);
-  const showChoice = $derived(mayChoose && (tagChoices.length > 0 || tag > 0));
+  const tagGone = $derived(!!mayChoose && tag > 0 && !chosen);
+  const showChoice = $derived(!!mayChoose && (tagChoices.length > 0 || tag > 0));
   const savedGone = $derived(!!d?.versand.tag && d.versand.tag.name === null);
+  // The server refuses every change to a tag draft without rights for all newsletters, so none is offered.
+  const locked = $derived(!!d?.versand.tag && mayChoose === false);
   const nobody = $derived(!!d?.versand.tag && d.empfaenger_bei_freigabe === 0);
 
   function audienceHint() {
@@ -185,7 +187,7 @@
   <!-- Rückmeldungen zu Test und Freigabe stehen im Kasten „Test und Freigabe“ (auf dem Handy sonst außer Sicht). -->
   {#if meldung && (neu || !d)}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
-  {#if bearbeitbar}
+  {#if bearbeitbar && !locked}
     <Spalten linksTitel="Schreiben">
       {#snippet links()}
         <form class="flex flex-col gap-4 rounded-xl border p-5" onsubmit={speichern} novalidate>
@@ -289,6 +291,9 @@
   {:else if neu}
     <Meldung art="warnung">Neue Entwürfe schreiben darf eine Person mit dem Recht „Versand bearbeiten“.</Meldung>
   {:else if d}
+    {#if locked}
+      <div class="mb-4"><Meldung art="warnung">Dieser Entwurf geht nur an Tag „{savedTagName}“. Bearbeiten, testen und freigeben darf eine Person mit Rechten für alle Newsletter.</Meldung></div>
+    {/if}
     <Vorschau id={d.versand.id} betreff={d.versand.betreff} text={d.versand.text} html={d.versand.html ?? ''} mailserverId={d.versand.mailserver?.id ?? null} />
   {/if}
 {/if}
