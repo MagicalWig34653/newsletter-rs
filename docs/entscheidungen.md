@@ -1492,3 +1492,11 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   braucht eine neue Test-Mail.
 - **Rechte:** Tags gehören dem ganzen Kunden, darum nur mit dem jeweiligen Recht für alle Newsletter.
 - **Gruppen** (BD23868F) sind nicht Teil davon.
+
+## 2026-12-19 – Zustellbarkeit: Domain-Prüfung auf „Zustellung“, Spam-Einschätzung am Entwurf (Karte B4361309, Konzept)
+
+- **Entscheidung (Vorschlag, wartet auf Lino):** Je Mailserver SPF, DKIM, DMARC und MX auf der Seite „Zustellung“; der
+  Erklärkasten auf „Mailserver“ zieht dorthin um. DKIM über eine Prüf-Mail an die eigene Absenderadresse, abgeholt mit
+  dem POP3-Abruf der Zustell-Analyse. Spam-Einschätzung aus eigenen Regeln am Entwurf, warnt nur. Kein fremder
+  Prüfdienst, kein `rspamd` (fragt in der Grundeinstellung fremde Listen ab). Konzept: `konzept/zustellbarkeit.md`.
+- **Grund:** Inhalte bleiben im Haus, und jede Prüfung gibt es an genau einer Stelle.
