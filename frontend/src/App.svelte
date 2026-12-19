@@ -386,6 +386,9 @@
       </p>
     {:else if ansicht === 'vormerkung-bestaetigen' || ansicht === 'vormerkung-austragen'}
       {#if tag}<p class={absatz}>{tag}</p>{/if}
+      {#if ansicht === 'vormerkung-austragen'}
+        <p class={absatz}>Nach dem Austragen bekommen Sie dazu keine Mails mehr. Ein Newsletter-Abo bleibt bestehen.</p>
+      {/if}
       <form method="post" class="mt-7" onsubmit={vormerken}>
         <Button type="submit" class={knopf} disabled={sendet}>{ansicht === 'vormerkung-bestaetigen' ? 'Bestätigen' : 'Austragen'}</Button>
       </form>

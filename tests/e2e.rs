@@ -6414,7 +6414,15 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         assert_eq!(r.status(), 200);
     }
 
+    // A tag set by hand never causes a mail, so the unsubscribe link must not take it away either.
+    let (err, text, _) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"email": shop, "tag": "Kurs", "aktiv": true}),
+    );
+    assert!(!err, "{text}");
+
     let mut unsubscribe = None;
+    let mut by_hand = None;
     for (word, expected, phrase) in [
         ("all", vec![&both], "mit den Tags „Kurs“ und „Shop“"),
         (
@@ -6444,8 +6452,13 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         for person in [&both, &shop, &course] {
             if expected.contains(&person) {
                 let mid = app.mail_id(person, &subject).await;
-                if word == "any" && person == &both {
-                    unsubscribe = Some(link(&app.mail_text(&mid).await, "/vormerkung/abmelden"));
+                if word == "any" && person != &course {
+                    let l = link(&app.mail_text(&mid).await, "/vormerkung/abmelden");
+                    if person == &both {
+                        unsubscribe = Some(l);
+                    } else {
+                        by_hand = Some(l);
+                    }
                 }
             } else {
                 // The report is done, so a missing mail is never sent later: only the two signup mails.
@@ -6466,7 +6479,30 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         .post_json("/api/interesse/abmelden", json!({ "token": t }))
         .await;
     assert_eq!(r.status(), 200);
-    for (tag, left) in [("Shop", 1), ("Kurs", 1)] {
+    for (tag, left) in [("Shop", 1), ("Kurs", 2)] {
+        let (err, text, d) = mcp.werkzeug("interessenten", json!({ "tag": tag }));
+        assert!(!err, "{text}");
+        assert_eq!(d["anzahl"], left, "{tag}: {text}");
+    }
+
+    // The page names exactly what the click removes; the tag set by hand stays.
+    let l = by_hand.unwrap();
+    let t = l.split_once("token=").unwrap().1;
+    let page: Value = app
+        .http
+        .get(format!("{}/api/interesse/abmelden?token={t}", app.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(page["tag"], "Shop", "{page}");
+    let r = app
+        .post_json("/api/interesse/abmelden", json!({ "token": t }))
+        .await;
+    assert_eq!(r.status(), 200);
+    for (tag, left) in [("Shop", 0), ("Kurs", 2)] {
         let (err, text, d) = mcp.werkzeug("interessenten", json!({ "tag": tag }));
         assert!(!err, "{text}");
         assert_eq!(d["anzahl"], left, "{tag}: {text}");

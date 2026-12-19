@@ -61,6 +61,8 @@ const FORM_HINTS = {
   'send-several-report': 'Hier prüfen: Der Bericht nennt beide Tags und die Verknüpfung.',
   'send-several-list': 'Hier prüfen: In der Liste stehen die Tags mit „oder“ bzw. „und“.',
   'send-several-unsubscribe': 'Hier prüfen: Diese Seite öffnet der Link zum Austragen einer Mail an zwei Tags; sie nennt beide.',
+  'send-several-no-rights': 'Hier prüfen: Ohne Recht sind beide Tags genannt, es gibt keine Knöpfe zum Ändern oder Senden.',
+  'send-several-tag-deleted': 'Hier prüfen: Einer von zwei Tags ist gelöscht; das steht oben, die Mail unten nennt nur den anderen.',
   'send-nobody': 'Hier prüfen: Hat sich noch niemand eingetragen, lässt sich nicht freigeben.',
   'send-no-rights': 'Hier prüfen: Ohne Recht für alle Newsletter gibt es keine Knöpfe zum Ändern oder Senden, nur die Erklärung.',
   'send-tag-deleted': 'Hier prüfen: Wurde der Tag gelöscht, muss neu gewählt werden. Es geht nie an alle.',
@@ -876,6 +878,8 @@ async function sendToBoth(word, subject, people, phrase) {
   await p.getByRole('button', { name: /freigeben und versenden/ }).click();
   await h1(p, subject);
   await p.getByText(/fertig verschickt/).first().waitFor({ timeout: 20000 });
+  // Once everything is out, no notice still says the mails are being sent.
+  await p.getByText('nach und nach verschickt', { exact: false }).waitFor({ state: 'detached', timeout: 5000 });
 }
 
 await sendToBoth('or', 'Neuer Kurs am Samstag', '3 Personen', 'mit dem Tag „Stammkunden“ oder „Workshops“');
@@ -908,6 +912,7 @@ await p.getByText(/Geht an 2 Personen mit dem Tag „Stammkunden“\./).waitFor(
 // One click on the link of a mail to two tags leaves both.
 await leser.goto(link(bothMail, '/vormerkung/abmelden'));
 await leser.getByText(/Stammkunden und Workshops/).first().waitFor();
+await leser.getByText('Ein Newsletter-Abo bleibt bestehen.', { exact: false }).waitFor();
 await bilder(leser, 'send-several-unsubscribe');
 await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
 await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
@@ -915,6 +920,34 @@ await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await audience.getByRole('checkbox', { name: 'Tag „Stammkunden“ (1 Person)' }).waitFor();
 await audience.getByRole('checkbox', { name: 'Tag „Workshops“ (1 Person)' }).waitFor();
+// Two tags in a saved draft: without rights, and after one of them was deleted.
+await nav(p, 'Entwürfe');
+await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await h1(p, 'Neuer Entwurf');
+await p.getByLabel('Betreff').fill('Kurse im Frühjahr');
+await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nbis bald.');
+await box('Stammkunden').check();
+await box('Workshops').check();
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await h1(p, 'Kurse im Frühjahr');
+const twoTagDraft = p.url();
+await p.route(audienceTags, (route) => route.fulfill({ json: { allowed: false, tags: [] } }));
+await p.reload();
+await p.getByText(rightsSentence).waitFor();
+await p.getByText(/„Stammkunden“ oder „Workshops“/).first().waitFor();
+await bilder(p, 'send-several-no-rights');
+await p.unroute(audienceTags);
+await nav(p, 'Tags');
+await zeile('Workshops').getByRole('button', { name: /bearbeiten/i }).click();
+await dialog(p).getByRole('button', { name: 'Löschen' }).click();
+await dialog(p).getByRole('button', { name: 'Löschen' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
+await p.goto(twoTagDraft);
+await p.getByText('Ein gewählter Tag wurde gelöscht. Bitte den Haken entfernen und neu wählen.').waitFor();
+await audience.getByRole('checkbox', { name: 'Gelöschter Tag' }).waitFor();
+await p.getByRole('button', { name: 'Text', exact: true }).click();
+await p.getByText('für „Stammkunden“ eingetragen haben', { exact: false }).waitFor();
+await bilder(p, 'send-several-tag-deleted');
 await nav(p, 'Tags');
 await h1(p, 'Tags');
 

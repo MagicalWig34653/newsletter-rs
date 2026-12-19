@@ -168,8 +168,8 @@ pub fn reader_footer(
             headers,
             label: "Austragen",
             reason: format!(
-                "Sie erhalten diese E-Mail, weil Sie sich bei {sender_name} für {} eingetragen haben.",
-                c.tag_names()
+                "Sie erhalten diese E-Mail, weil Sie sich bei {sender_name} {} eingetragen haben.",
+                c.footer_tags()
             ),
         }
     } else {

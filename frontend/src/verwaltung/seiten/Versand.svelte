@@ -87,7 +87,8 @@
     <p class="m-0 text-muted-foreground">{d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
   </div>
 
-  {#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
+  <!-- "…are being sent" from the release page is outdated once the campaign is done. -->
+  {#if meldung && !(meldung.art === 'ok' && d.versand.status === 'done')}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
   <Spalten linksTitel="Bericht">
     {#snippet links()}
