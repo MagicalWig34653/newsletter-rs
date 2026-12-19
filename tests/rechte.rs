@@ -880,7 +880,10 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
     let w = welt().await;
     let (n1, n2) = (w.e.n1, w.e.n2);
     // Wer Gruppen verwaltet, braucht kein Newsletter-Recht: Kundenrecht.
-    w.e.gruppe("Chefs", &["gruppen.verwalten"], None).await;
+    // Handing out newsletter rights needs those rights as well.
+    let mut chief = NEWSLETTER_RECHTE.to_vec();
+    chief.push("gruppen.verwalten");
+    w.e.gruppe("Chefs", &chief, None).await;
     let chef = w.e.person("chef@example.test", &["Chefs"]).await;
     let l = w.e.get(&chef, "/verwaltung/api/gruppen").await.json();
     let namen: Vec<&str> = l["newsletter"]
@@ -1225,12 +1228,18 @@ async fn matrix_assistent_je_newsletter_und_person() {
         .execute(e.st.pool())
         .await
         .unwrap();
-    // Die Liste folgt `assistent.lesen` (vor den Entwürfen unten, sie zeigt nur die letzten 20).
+    const DENIED: &str = "Dafür fehlt dir das Recht.";
+    // Jedes Werkzeug braucht das Chat-Recht und das Recht derselben Aktion in der Verwaltung.
+    let may = |p: &Person, chat: &str, ui: &str, n: u64| p.darf(chat, n) && p.darf(ui, n);
+    // Die Liste folgt `assistent.lesen` und `versand.lesen` (vor den Entwürfen unten, sie zeigt nur die letzten 20).
     for p in &w.personen {
         let (f, t) = werkzeug(e, &p.wer, "newsletter_liste", json!({})).await;
-        assert!(!f, "{}: {t}", p.name);
+        let any = [n1, n2]
+            .iter()
+            .any(|n| may(p, "assistent.lesen", "versand.lesen", *n));
+        assert_eq!(f, !any, "{}: {t}", p.name);
         for (betreff, n) in [("„Eins“", n1), ("„Zwei“", n2)] {
-            let darf = p.darf("assistent.lesen", n);
+            let darf = may(p, "assistent.lesen", "versand.lesen", n);
             assert_eq!(
                 t.contains(betreff),
                 darf,
@@ -1246,18 +1255,30 @@ async fn matrix_assistent_je_newsletter_und_person() {
                 e.st.create_campaign_fuer("Matrix", "Text", None, n, Utc::now())
                     .await
                     .unwrap();
-            // Antwort: erlaubt beginnt sie mit `gut`, sonst ist sie genau `nicht_da`.
-            let pruefe = |recht: &str, weg: &str, (f, t): (bool, String), gut: String| {
-                if p.darf(recht, n) {
+            // Antwort: erlaubt beginnt sie mit `gut`; sonst gibt es den Versand nicht, und wer die Aktion bei
+            // keinem Newsletter hat, bekommt „kein Recht“.
+            let pruefe = |ui: &str, weg: &str, (f, t): (bool, String), gut: String| {
+                let chat = if ui == "versand.lesen" {
+                    "assistent.lesen"
+                } else {
+                    "assistent.versenden"
+                };
+                if may(p, chat, ui, n) {
                     assert!(!f && t.starts_with(&gut), "{weg} in {n}: {}: {t}", p.name);
                 } else {
-                    assert_eq!((f, t), (true, nicht_da(v)), "{weg} in {n}: {}", p.name);
+                    let soll = if may(p, chat, ui, andere) {
+                        nicht_da(v)
+                    } else {
+                        DENIED.into()
+                    };
+                    assert_eq!((f, t), (true, soll), "{weg} in {n}: {}", p.name);
                 }
             };
             let status = || async { e.st.campaign(v).await.unwrap().status };
             let r = werkzeug(e, &p.wer, "bericht", json!({"id": v})).await;
-            pruefe("assistent.lesen", "bericht", r, format!("Newsletter {v}: "));
+            pruefe("versand.lesen", "bericht", r, format!("Newsletter {v}: "));
             let senden = "assistent.versenden";
+            let (write, release) = ("versand.bearbeiten", "versand.freigeben");
             let r = werkzeug(
                 e,
                 &p.wer,
@@ -1265,9 +1286,9 @@ async fn matrix_assistent_je_newsletter_und_person() {
                 json!({"id": v, "betreff": "Neu", "text": "T"}),
             )
             .await;
-            pruefe(senden, "entwurf", r, format!("Entwurf {v} gespeichert."));
+            pruefe(write, "entwurf", r, format!("Entwurf {v} gespeichert."));
             let r = werkzeug(e, &p.wer, "test_mail_senden", json!({"id": v})).await;
-            pruefe(senden, "test", r, "Test-Mail „[Test] ".into());
+            pruefe(write, "test", r, "Test-Mail „[Test] ".into());
 
             let code =
                 e.st.mark_tested(&e.st.campaign(v).await.unwrap())
@@ -1276,12 +1297,12 @@ async fn matrix_assistent_je_newsletter_und_person() {
             let args = json!({"id": v, "freigabe_code": code});
             let r = werkzeug(e, &p.wer, "freigeben", args).await;
             pruefe(
-                senden,
+                release,
                 "freigeben",
                 r,
                 format!("Newsletter {v} freigegeben für "),
             );
-            if !p.darf(senden, n) {
+            if !may(p, senden, release, n) {
                 assert_eq!(status().await, "draft");
                 e.st.approve_tested_campaign(v, &code, Utc::now())
                     .await
@@ -1289,18 +1310,18 @@ async fn matrix_assistent_je_newsletter_und_person() {
             }
             let r = werkzeug(e, &p.wer, "anhalten", json!({"id": v})).await;
             pruefe(
-                senden,
+                release,
                 "anhalten",
                 r,
                 format!("Versand von Newsletter {v} angehalten."),
             );
-            if !p.darf(senden, n) {
+            if !may(p, senden, release, n) {
                 assert_eq!(status().await, "approved");
                 e.st.pause_campaign(v).await.unwrap();
             }
             let r = werkzeug(e, &p.wer, "fortsetzen", json!({"id": v})).await;
             pruefe(
-                senden,
+                release,
                 "fortsetzen",
                 r,
                 format!("Versand von Newsletter {v} läuft weiter."),
@@ -1309,17 +1330,21 @@ async fn matrix_assistent_je_newsletter_und_person() {
             // Neuer Entwurf und Import nennen den Ziel-Newsletter.
             let args = json!({"newsletter": n, "betreff": "Neu", "text": "T"});
             let (f, t) = werkzeug(e, &p.wer, "entwurf_speichern", args).await;
-            if p.darf(senden, n) {
+            if may(p, senden, write, n) {
                 assert!(!f && t.starts_with("Entwurf "), "{}: {t}", p.name);
-            } else if p.sieht(senden, &[n1, n2]) {
+            } else if may(p, senden, write, andere) {
                 assert_eq!((f, t), (true, e.zur_wahl(andere).await), "{}", p.name);
+            } else {
+                assert_eq!((f, t), (true, DENIED.into()), "{}", p.name);
             }
             let args = json!({"newsletter": n, "angemeldet": "x.csv"});
             let (f, t) = werkzeug(e, &p.wer, "import_mailchimp", args).await;
-            let soll = if p.darf(senden, n) {
+            let soll = if may(p, senden, "import.ausfuehren", n) {
                 "Import über den Assistenten ist nicht eingerichtet (der Import-Ordner ist auf dem Server nicht eingehängt).".into()
-            } else {
+            } else if may(p, senden, "import.ausfuehren", andere) {
                 e.zur_wahl(andere).await
+            } else {
+                DENIED.into()
             };
             assert_eq!((f, t), (true, soll), "Import in {n}: {}", p.name);
         }
@@ -2387,6 +2412,9 @@ async fn matrix_every_tool_needs_the_right_of_the_administration() {
     let listed: BTreeSet<&str> = CHAT_RIGHTS.iter().map(|(t, _, _)| *t).collect();
     assert_eq!(offered, listed);
     let all: Vec<&str> = RECHTE.iter().map(|(r, _)| *r).collect();
+    // The first account set up at the server manages all customers: not one of the people under test.
+    e.gruppe("Operator", &all, None).await;
+    e.person("operator@example.test", &["Operator"]).await;
     for (i, (tool, chat, ui)) in CHAT_RIGHTS.iter().enumerate() {
         let Some(ui) = ui else { continue };
         // Everything except the right of the administration: refused. Only chat and that right: through.

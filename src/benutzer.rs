@@ -917,9 +917,6 @@ pub async fn gruppen_setzen(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    if gruppen.is_empty() {
-        return Err(StoreError::State(NEEDS_GROUP.into()));
-    }
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
     let da: i64 = sqlx::query_scalar(
@@ -931,6 +928,10 @@ pub async fn gruppen_setzen(
     .await?;
     if da == 0 {
         return Err(StoreError::NotFound);
+    }
+    // After the membership check: who is not a member here stays "not found".
+    if gruppen.is_empty() {
+        return Err(StoreError::State(NEEDS_GROUP.into()));
     }
     require_person(&mut tx, st.mandant(), von, id).await?;
     let mine = actor_access(&mut tx, st.mandant(), von).await?;

@@ -157,7 +157,9 @@ fn tool_scope(z: &Zugriff, tool: &str) -> Umfang {
 }
 
 fn may_use(z: &Zugriff, tool: &str) -> bool {
-    z.hat(scope(tool).unwrap_or("assistent.lesen")) && admin_right(tool).is_none_or(|r| z.hat(r))
+    z.hat(scope(tool).unwrap_or("assistent.lesen"))
+        && admin_right(tool).is_none_or(|r| z.hat(r))
+        && tool_scope(z, tool) != Umfang::Auswahl(Default::default())
 }
 
 /// Liest eine Liste von Adressen (durch Komma getrennt), klein geschrieben.

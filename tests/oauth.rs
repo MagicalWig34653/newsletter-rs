@@ -170,7 +170,15 @@ impl Env {
         use newsletter::benutzer;
         let now = *self.now.lock().unwrap();
         let gruppe = format!("g-{}", &email[..email.find('@').unwrap()]);
-        benutzer::gruppe_anlegen(&self.st, &gruppe, "", rechte, None, now)
+        // The chat does no more than the administration: add the rights of the same actions there.
+        let mut rechte = rechte.to_vec();
+        if rechte.contains(&"assistent.lesen") {
+            rechte.push("versand.lesen");
+        }
+        if rechte.contains(&"assistent.versenden") {
+            rechte.extend(["versand.bearbeiten", "versand.freigeben"]);
+        }
+        benutzer::gruppe_anlegen(&self.st, &gruppe, "", &rechte, None, now)
             .await
             .unwrap();
         let (id, g) =

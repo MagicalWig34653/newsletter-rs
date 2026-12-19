@@ -919,8 +919,8 @@ async fn verwalter_je_kunde_einladen() {
     assert_eq!(zeile["sperrbar"], false, "{zeile}");
     e.post(
         Some(&v),
-        &format!("/verwaltung/api/benutzer/{erst}/gruppen"),
-        json!({"gruppen": []}),
+        &format!("/verwaltung/api/benutzer/{erst}/remove"),
+        json!({}),
     )
     .await
     .ok();
