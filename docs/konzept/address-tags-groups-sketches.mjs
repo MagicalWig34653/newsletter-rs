@@ -50,7 +50,7 @@ h1{margin:0 0 4px;font-size:30px;letter-spacing:-.01em;overflow-wrap:anywhere}h2
 .all{display:none}.phone .all{display:flex;gap:10px;align-items:center;font-weight:600;padding:2px 14px 12px}
 .compact{display:flex;gap:10px;align-items:center;margin-bottom:12px}.compact .input{flex:1;min-width:0}
 .phone .head .btn.primary{width:100%}.remove{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:1px solid var(--line);border-radius:8px;flex:none;font-size:16px}
-.chip.x{font-size:13px;padding:5px 12px}.ok{border:1px solid var(--ok);border-radius:12px;padding:12px 14px;margin-bottom:12px}.ok .btn{margin-top:8px}
+.chip.x{font-size:13px;padding:5px 12px}.ok{border:1px solid var(--ok);border-radius:12px;padding:12px 14px;margin-bottom:12px}.ok .btn{margin-top:8px}.ok.part{border-color:var(--warn)}
 .check{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px}
 .drawer .veil aside{display:flex;width:300px;min-height:100vh;background:var(--side)}.drawer .veil{padding:0;justify-content:flex-start;align-items:stretch}`;
 
@@ -116,10 +116,10 @@ const table = (rows, check, selected = [], phone = false, total = 248) => `${che
 
 const dialog = (inner) => `<div class="veil"><div class="dialog">${inner}</div></div>`;
 const listHead = (phone, canEdit = true) => head('Empfänger', 'Wer den Newsletter bekommt und wer nicht.', canEdit ? `${phone ? '' : '<span class="btn">Als Tabelle herunterladen</span>'}<span class="btn primary">${icon('plus')}Empfänger hinzufügen</span>` : '');
-const list = (phone, canEdit = true) => `${listHead(phone, canEdit)}${filters(phone)}<p class="muted">248 Empfänger</p>${table(people, canEdit, [], phone)}`;
+const list = (phone, canEdit = true, rows = people) => `${listHead(phone, canEdit)}${filters(phone)}<p class="muted">248 Empfänger</p>${table(rows, canEdit, [], phone)}`;
 const bar = (phone) => `<div class="bar"><b>48 ausgewählt</b><span class="muted">Alle 48 Treffer dieses Filters</span><span class="row" style="${phone ? '' : 'margin-left:auto'}"><span class="btn">Tag setzen</span><span class="btn">Tag entfernen</span><span class="btn">In Gruppe</span><span class="btn">Aus Gruppe</span></span></div>`;
 const selection = (phone, notice = '', rows = club) => `${listHead(phone)}${filters(phone, 'Alle', 'Verein')}${notice || bar(phone)}${table(rows, true, notice ? [] : [0, 1, 2], phone, 48)}`;
-const done = (phone) => selection(phone, `<div class="ok"><b>Bestätigungs-Mails für „Rezepte“: 40 verschickt, 2 nicht.</b><div class="small muted">6 Adressen übersprungen: 3 haben den Tag schon oder warten, 2 haben sich selbst abgemeldet, 1 ist unzustellbar.</div><span class="btn">2 Mails erneut senden</span></div>`, club.map(([mail, s, tags, g]) => [mail, s, tags.includes('Rezepte') ? tags : tags + nl('Rezepte', 'wait'), g]));
+const done = (phone) => selection(phone, `<div class="ok part"><b>Bestätigungs-Mails für „Rezepte“: 40 verschickt, 2 nicht.</b><div class="small muted">6 Adressen übersprungen: 3 haben den Tag schon oder warten, 2 haben sich selbst abgemeldet, 1 ist unzustellbar.</div><span class="btn">2 Mails erneut senden</span></div>`, club.map(([mail, s, tags, g]) => [mail, s, tags.includes('Rezepte') ? tags : tags + nl('Rezepte', 'wait'), g]));
 const unsubscribed = (phone) => `${listHead(phone)}${filters(phone, 'Rezepte', 'Alle', 'abgemeldet')}<p class="muted">2 Empfänger</p>${table([
   ['gerd.moll@example.test', 'abgemeldet', nl('Rezepte', 'gone'), ''],
   ['hanna.roth@example.test', 'abgemeldet', nl('Rezepte', 'gone') + nl('Praxis-Neuigkeiten'), 'Verein'],
@@ -146,7 +146,7 @@ ${choice(true, 'Ohne Bestätigung', 'Gilt sofort, keine Mail. Nur wählen, wenn 
 <p class="small muted">Übersprungen: 3 haben den Tag schon · 1 ist unzustellbar · 1 hat die eigene Adresse noch nie bestätigt</p>
 <div class="actions"><span class="btn">Abbrechen</span><span class="btn primary">Ohne Mail zuordnen</span></div>`);
 const addRecipient = dialog(`<h3>Empfänger hinzufügen</h3><p class="muted">Für neue Adressen. Sie bekommen eine Bestätigungs-Mail; Newsletter gehen erst nach der Bestätigung hinaus.</p>${field('E-Mail-Adresse', 'neu@example.test', false)}${field('Newsletter', 'Praxis-Neuigkeiten')}<div class="actions"><span class="btn">Abbrechen</span><span class="btn primary">Hinzufügen</span></div>`);
-const bulkRemove = dialog(`<h3>„Rezepte“ bei 12 Adressen entfernen?</h3><p>Von 48 ausgewählten Adressen haben 12 diesen Tag. Sie bekommen „Rezepte“ dann nicht mehr.</p><p class="muted">Das gilt als „falsch zugeordnet“, Sie können den Tag später wieder setzen. Möchte eine Person keine Mails mehr, entfernen Sie den Tag an ihrer Adresse.</p><div class="actions"><span class="btn">Abbrechen</span><span class="btn danger">Bei 12 entfernen</span></div>`);
+const bulkRemove = dialog(`<h3>Tag bei 48 Adressen entfernen</h3>${field('Tag', 'Rezepte (Newsletter)')}<p>3 der 48 ausgewählten Adressen haben diesen Tag. Sie bekommen „Rezepte“ dann nicht mehr.</p><p class="muted">Das gilt als „falsch zugeordnet“, Sie können den Tag später wieder setzen. Möchte eine Person keine Mails mehr, entfernen Sie den Tag an ihrer Adresse.</p><div class="actions"><span class="btn">Abbrechen</span><span class="btn danger">Bei 3 entfernen</span></div>`);
 
 const tagLine = (chip, text, remove, extra = '') => `<div class="line"><div>${chip}<div class="small muted">${text}</div>${extra}</div>${remove ? '<span class="remove" aria-label="Entfernen">✕</span>' : ''}</div>`;
 const facts = (rows) => rows.map(([a, b]) => `<div class="line"><div><div class="small muted">${a}</div>${b}</div></div>`).join('');
@@ -184,7 +184,7 @@ const groupEmpty = `${groupHead('Lieferanten', 0)}<div class="empty"><h3>Noch ni
 const noMatch = (phone) => `${listHead(phone)}${filters(phone, 'Kartenverkauf', 'Presse')}<div class="empty"><h3>Keine Adresse passt zu diesem Filter</h3><p class="muted">Ändern Sie Tag, Gruppe, Status oder Suche.</p><span class="btn">Filter zurücksetzen</span></div>`;
 const newGroup = dialog(`<h3>Neue Gruppe</h3>${field('Name', 'Stammgäste', false)}<p class="small" style="color:var(--bad);margin-top:-8px">Diese Gruppe gibt es schon.</p><div class="actions"><span class="btn">Abbrechen</span><span class="btn primary">Anlegen</span></div>`);
 const tagsPage = (phone) => `${head('Tags', 'Wer welche Mails bekommt.', `<span class="btn primary">${icon('plus')}Neuer Tag</span>`)}<div class="table" style="--cols:1.4fr 1.6fr 130px 130px"><div class="tr th"><div>Name</div><div>Art</div><div>Adressen</div><div></div></div>${[
-  [nl('Praxis-Neuigkeiten'), 'Newsletter', '231', 'Einstellungen'], [nl('Rezepte'), 'Newsletter', '87', 'Einstellungen'],
+  [nl('Praxis-Neuigkeiten'), 'Newsletter', '231', 'Einstellungen'], [nl('Rezepte'), 'Newsletter', '87', 'Einstellungen'], [nl('Seminare'), 'Newsletter', '19', 'Einstellungen'],
   [tg('Kartenverkauf'), 'Tag', '12', 'Bearbeiten'], [tg('Sommerfest'), 'Tag', '9', 'Bearbeiten'],
 ].map(([c, k, n, b]) => phone
   ? `<div class="tr"><div style="flex:1">${c}<div class="muted small">${k} · ${n} Adressen</div></div><span class="btn">${b}</span></div>`
@@ -232,11 +232,12 @@ for (const [name, on, crumb, body, overlay = '', canEdit = true] of views) {
   for (const phone of [false, true]) await shoot(name, phone, app(on, crumb, body(phone), phone, canEdit) + overlay);
 }
 await shoot('17-filter', true, app('Empfänger', 'Empfänger', list(true), true) + filterPanel);
-// First use: no group exists yet, the sidebar says so next to the "+".
+// First use: no group exists yet, the sidebar says so next to the "+" and no address has one.
+const noGroups = people.map(([mail, s, tags]) => [mail, s, tags, '']);
 for (const phone of [false, true]) {
   const page = phone
-    ? `${app('Empfänger', 'Empfänger', list(true), true)}<div class="veil">${sidebar('Empfänger', true, [])}</div>`
-    : app('Empfänger', 'Empfänger', list(false), false, true, []);
+    ? `${app('Empfänger', 'Empfänger', list(true, true, noGroups), true)}<div class="veil">${sidebar('Empfänger', true, [])}</div>`
+    : app('Empfänger', 'Empfänger', list(false, true, noGroups), false, true, []);
   await shoot('20-no-groups', phone, page, phone ? 'drawer' : '');
 }
 // Phone menu: the groups live in the same sidebar, opened over the page.

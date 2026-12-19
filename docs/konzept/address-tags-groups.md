@@ -41,7 +41,9 @@ Eintragung bleibt. Bei einem Newsletter-Tag fragt die Verwaltung nach dem Grund:
 - *Falsch zugeordnet:* kein Abo mehr, später wieder setzbar. Ein noch offener Bestätigungslink wird ungültig.
 - *Die Person möchte das nicht mehr:* zählt als Abmeldung.
 
-**Mehrere Adressen auf einmal entfernen:** Der Sammelweg kennt nur „falsch zugeordnet“ (wieder setzbar). Eine
+**Mehrere Adressen auf einmal entfernen:** „Tag entfernen“ öffnet einen Dialog mit dem Auswahlfeld „Tag“. Zur Wahl
+stehen nur Tags, die mindestens eine markierte Adresse hat; der Dialog nennt, wie viele es sind. Ein Tag je Durchgang.
+Der Sammelweg kennt nur „falsch zugeordnet“ (wieder setzbar). Eine
 Abmeldung auf Wunsch der Person gibt es nur einzeln an der Adresse, damit ein Fehlklick nie viele Adressen
 unumkehrbar abmeldet.
 
@@ -90,7 +92,8 @@ Oberfläche „Rollen“ (**Frage 5**). Nur die Beschriftung ändert sich.
   „unbestätigt“, wenn einer wartet; sonst „abgemeldet“, wenn von einem abgemeldet. „dauerhaft ausgeschlossen“ und
   „kein Newsletter“ wie heute.
 - **Mehrere markieren:** Das Kästchen im Tabellenkopf (am Handy „Alle … auswählen“ über der Liste) nimmt alle Treffer
-  des Filters. „In Gruppe“ und „Aus Gruppe“ öffnen einen kleinen Dialog mit der Gruppenwahl.
+  des Filters. „Tag setzen“ und „Tag entfernen“ fragen nach dem Tag,
+  „In Gruppe“ und „Aus Gruppe“ nach der Gruppe.
 - **Handy:** Status, Tag, Gruppe und das Herunterladen liegen hinter einem Knopf „Filter“; gesetzte Filter stehen als
   Marken darunter. So beginnt die Liste auf dem ersten Bildschirm.
 - **Rechte (keine neuen):** ansehen wie bisher die Empfänger; Newsletter-Tag setzen: Adressen ändern für diesen
@@ -229,12 +232,12 @@ Gruppen am Versand nichts ändern. Danach Konzept Mehrfach-Newsletter und die Ka
 </div>
 <div style="break-inside:avoid">
 <h3>Bei mehreren entfernen · hell</h3>
-<p><b>Hier prüfen:</b> Nur „falsch zugeordnet“, nie eine Sammel-Abmeldung. Links Rechner, rechts Handy.</p>
+<p><b>Hier prüfen:</b> Tag wählen, dann nur „falsch zugeordnet“, nie eine Sammel-Abmeldung. Links Rechner, rechts Handy.</p>
 <table><tr><td style="width:74%"><img src="../bilder/address-tags-groups/15-bulk-remove-desktop-light.png" alt="15-bulk-remove, desktop, light" width="100%"></td><td style="width:26%"><img src="../bilder/address-tags-groups/15-bulk-remove-phone-light.png" alt="15-bulk-remove, phone, light" width="100%"></td></tr></table>
 </div>
 <div style="break-inside:avoid">
 <h3>Bei mehreren entfernen · dunkel</h3>
-<p><b>Hier prüfen:</b> Nur „falsch zugeordnet“, nie eine Sammel-Abmeldung. Links Rechner, rechts Handy.</p>
+<p><b>Hier prüfen:</b> Tag wählen, dann nur „falsch zugeordnet“, nie eine Sammel-Abmeldung. Links Rechner, rechts Handy.</p>
 <table><tr><td style="width:74%"><img src="../bilder/address-tags-groups/15-bulk-remove-desktop-dark.png" alt="15-bulk-remove, desktop, dark" width="100%"></td><td style="width:26%"><img src="../bilder/address-tags-groups/15-bulk-remove-phone-dark.png" alt="15-bulk-remove, phone, dark" width="100%"></td></tr></table>
 </div>
 <div style="break-inside:avoid">
