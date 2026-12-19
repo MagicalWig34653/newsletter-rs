@@ -14,6 +14,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter-Auswahl einer Gruppe werden zusammen gespeichert oder gar nicht.
 
 ### Neu
+- Spam-Einschätzung vor der Freigabe: Am Entwurf steht unter „Test und Freigabe“, ob der Newsletter nach Werbemüll
+  aussieht, mit verständlichen Hinweisen (Links, Betreff, Bilder, Absender). Sie warnt nur, rechnet im eigenen
+  Programm und gibt nichts an fremde Dienste. Auch im Chat mit dem Assistenten.
 - Die Adresse für Bestätigungen je Formular lässt sich auch im Chat mit dem Assistenten ansehen und ändern.
 - Weg über die eigene Website: Alle Namen in Bibliothek und Schnittstelle sind englisch. Eine schon eingebaute ältere
   Fassung funktioniert weiter; wer die Dateien neu herunterlädt, ersetzt `newsletter.php` und `newsletter-sdk` zusammen.

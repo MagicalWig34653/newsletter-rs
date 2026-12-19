@@ -38,7 +38,8 @@ Soll er nur an die Personen eines Tags gehen (z. B. alle, die sich für die Shop
 gib bei entwurf_speichern tag an (Namen zeigt tags). Er erreicht nur, wer sich selbst eingetragen hat; die \
 Antwort nennt die Zahl und wie viele den Tag nur von Hand haben. \
 2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
-Person. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
+Person. Nennt die Antwort eine Spam-Einschätzung mit Hinweisen, gib sie in einfachen Worten weiter; sie sperrt \
+nichts. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
 3. freigeben erst, wenn die Person die Test-Mail gesehen hat, ausdrücklich den Versand an alle genannten Empfänger verlangt \
 und dir den Freigabe-Code aus der Test-Mail nennt. Jede Änderung braucht eine neue Test-Mail und damit \
 einen neuen Code. \

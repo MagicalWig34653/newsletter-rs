@@ -1,6 +1,6 @@
 # Zustellbarkeit prüfen: je Mailserver und vor dem Versand
 
-Stand 19.12.2026, Karte B4361309. Nur Konzept, noch kein Bau. Gemeinsame Seite „Zustellung“ mit der
+Stand 19.12.2026, Karte B4361309. Angenommen; gebaut ist Paket B (Spam-Einschätzung), A und C stehen aus. Gemeinsame Seite „Zustellung“ mit der
 Zustell-Analyse (Karte FBE7AD78, `zustellung.md`). Beispielwerte unter `example.test`; die Bilder sind Entwürfe.
 
 ## 1. Worum es geht

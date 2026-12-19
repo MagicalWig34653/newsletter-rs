@@ -158,7 +158,7 @@ pub fn check(subject: &str, text: &str, html: Option<&str>, sender: Option<&str>
         .links
         .iter()
         .map(|(href, _)| href.as_str())
-        .chain(words(text).filter(|w| w.contains('/') || is_short_link(w)))
+        .chain(words(text).filter(|w| w.contains('/')))
         .collect();
     let hidden = distinct(targets.iter().filter_map(|t| hidden_target(t)));
     if let Some(first) = hidden.first() {
@@ -303,14 +303,9 @@ pub fn check(subject: &str, text: &str, html: Option<&str>, sender: Option<&str>
 }
 
 /// Each value once, in the order they appear.
-fn distinct<T: PartialEq>(values: impl Iterator<Item = T>) -> Vec<T> {
-    let mut out = Vec::new();
-    for v in values {
-        if !out.contains(&v) {
-            out.push(v);
-        }
-    }
-    out
+fn distinct<T: std::hash::Hash + Eq + Clone>(values: impl Iterator<Item = T>) -> Vec<T> {
+    let mut seen = std::collections::HashSet::new();
+    values.filter(|v| seen.insert(v.clone())).collect()
 }
 
 fn more(found: usize) -> String {
@@ -444,8 +439,12 @@ fn read_html(html: &str) -> Page {
             }
             "style" | "script" | "title" => {
                 let end = format!("</{name}");
-                let lower = rest.to_ascii_lowercase();
-                rest = lower.find(&end).map_or("", |i| &rest[i..]);
+                // Compared in place: a lowercase copy per element would grow with the square of the size.
+                let close = rest
+                    .as_bytes()
+                    .windows(end.len())
+                    .position(|w| w.eq_ignore_ascii_case(end.as_bytes()));
+                rest = close.map_or("", |i| &rest[i..]);
             }
             // Words in separate blocks stay separate words in a link label.
             "br" | "div" | "p" | "td" | "/div" | "/p" | "/td" => {
@@ -517,7 +516,8 @@ fn decode(s: &str) -> String {
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
-        let decoded = rest.find(';').filter(|&e| e <= 8).and_then(|e| {
+        // Only the next few bytes: a text full of `&` must not be searched to its end each time.
+        let decoded = rest.bytes().take(9).position(|b| b == b';').and_then(|e| {
             let c = match &rest[1..e] {
                 "amp" => Some('&'),
                 "lt" => Some('<'),
@@ -733,6 +733,9 @@ mod tests {
 
     #[test]
     fn broken_html_does_not_panic() {
+        // Size alone must not stall it.
+        let many = "<style></style>& ".repeat(20_000);
+        check("Neues", "x", Some(&many), SENDER);
         for html in [
             "<",
             "<a href=\"",
