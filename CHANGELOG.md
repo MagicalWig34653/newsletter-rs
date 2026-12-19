@@ -5,6 +5,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Die Seite „Server“ sowie das Anlegen und Umbenennen von Kunden verlangen dieselbe Bestätigung (Passkey oder
+  Passwort) wie andere sensible Änderungen; die eigene Rückfrage der Seite „Server“ entfällt. Rechte und
+  Newsletter-Auswahl einer Gruppe werden zusammen gespeichert oder gar nicht.
+
 ### Neu
 - Die Adresse für Bestätigungen je Formular lässt sich auch im Chat mit dem Assistenten ansehen und ändern.
 - Weg über die eigene Website: Alle Namen in Bibliothek und Schnittstelle sind englisch. Eine schon eingebaute ältere
