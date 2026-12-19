@@ -1371,7 +1371,12 @@ async fn image_rule_reads_the_real_src_on_command_line_and_assistant() {
     let refused = create(bad);
     let _ = (std::fs::remove_file(&text), std::fs::remove_file(&html));
     assert!(accepted.0, "{}\n{}", accepted.1, accepted.2);
-    assert!(!refused.0 && refused.2.contains(MESSAGE), "{}\n{}", refused.1, refused.2);
+    assert!(
+        !refused.0 && refused.2.contains(MESSAGE),
+        "{}\n{}",
+        refused.1,
+        refused.2
+    );
 
     let mut mcp = app.mcp(&[]);
     let draft = |body: &str| json!({"betreff": "Neu", "text": "Hallo", "html": body});

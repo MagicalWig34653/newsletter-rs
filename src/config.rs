@@ -81,7 +81,32 @@ pub struct Config {
     pub link_check_local: bool,
     /// Nur während eines Schlüsselwechsels: der bisherige Schlüssel (`NEWSLETTER_ENCRYPTION_KEY_OLD`).
     pub schluessel_alt: Option<crate::schluessel::Schluessel>,
+    /// `NEWSLETTER_REPORT_TO`, `NEWSLETTER_MCP_TEST_ADDRESSES` and `NEWSLETTER_FOTO_QUELLEN`: only the source of the
+    /// one-time takeover into the database; afterwards the admin UI applies.
+    pub report_to: Vec<String>,
+    pub test_addresses: Vec<String>,
+    pub photo_sources: Vec<String>,
+    /// Folder the assistant may import from (`NEWSLETTER_MCP_IMPORT_DIR`, a test hook; else `/import` if present).
+    pub import_dir: Option<std::path::PathBuf>,
+    /// Variables of [`OUTDATED_VARIABLES`] that are still set.
+    pub outdated_variables: Vec<&'static str>,
 }
+
+/// Values that used to come from the environment and are now kept in the admin UI: the log says so for every one
+/// that is still set (never a silent override).
+const OUTDATED_VARIABLES: &[&str] = &[
+    "NEWSLETTER_SIGNUP_HEADING",
+    "NEWSLETTER_SIGNUP_INTRO",
+    "NEWSLETTER_SIGNUP_BUTTON",
+    "NEWSLETTER_TOPIC",
+    "NEWSLETTER_ACCENT_COLOR",
+    "NEWSLETTER_CONSENT_VERSION",
+    "NEWSLETTER_REPORT_TO",
+    "NEWSLETTER_MCP_TEST_ADDRESSES",
+    "NEWSLETTER_MCP_HTTP",
+    "NEWSLETTER_FOTO_QUELLEN",
+    "NEWSLETTER_TRUSTED_PROXIES",
+];
 
 /// Einstellungen des Newsletter-Versands (die Grenzen stehen je Mailserver in der Datenbank).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -411,6 +436,20 @@ impl Config {
                 .map(|k| crate::schluessel::Schluessel::aus_text(&k))
                 .transpose()
                 .map_err(|e| format!("NEWSLETTER_ENCRYPTION_KEY_OLD: {e}"))?,
+            report_to: crate::mcp::adressliste(&val("NEWSLETTER_REPORT_TO", "")),
+            test_addresses: crate::mcp::adressliste(&val("NEWSLETTER_MCP_TEST_ADDRESSES", "")),
+            photo_sources: crate::fotos::quellen(&val("NEWSLETTER_FOTO_QUELLEN", ""))?,
+            import_dir: gesetzt("NEWSLETTER_MCP_IMPORT_DIR")
+                .map(Into::into)
+                .or_else(|| {
+                    let fixed = std::path::PathBuf::from("/import");
+                    fixed.is_dir().then_some(fixed)
+                }),
+            outdated_variables: OUTDATED_VARIABLES
+                .iter()
+                .copied()
+                .filter(|k| gesetzt(k).is_some())
+                .collect(),
         })
     }
 }
@@ -590,7 +629,10 @@ mod tests {
     fn report_test_photo_and_import_settings_come_from_config() {
         let mut p = MIN.to_vec();
         p.push(("NEWSLETTER_REPORT_TO", "report@example.test"));
-        p.push(("NEWSLETTER_MCP_TEST_ADDRESSES", "a@example.test, b@example.test"));
+        p.push((
+            "NEWSLETTER_MCP_TEST_ADDRESSES",
+            "a@example.test, b@example.test",
+        ));
         p.push(("NEWSLETTER_FOTO_QUELLEN", "https://chat.example.test/path"));
         p.push(("NEWSLETTER_MCP_IMPORT_DIR", "/srv/import"));
         let c = load(&p).unwrap();
@@ -600,7 +642,9 @@ mod tests {
         assert_eq!(c.import_dir, Some("/srv/import".into()));
         assert!(c.outdated_variables.contains(&"NEWSLETTER_REPORT_TO"));
         let c = load(&MIN).unwrap();
-        assert!(c.report_to.is_empty() && c.photo_sources.is_empty() && c.outdated_variables.is_empty());
+        assert!(
+            c.report_to.is_empty() && c.photo_sources.is_empty() && c.outdated_variables.is_empty()
+        );
     }
 
     #[test]
