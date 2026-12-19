@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- Ohne `NEWSLETTER_PUBLIC_URL` startet das Programm nicht mehr und sagt, was fehlt; bisher zeigten die Links in
+  den Mails dann auf `localhost`. Compose und Swarm verlangen die Angabe schon.
+- Bei genau einem Empfänger heißt es „an 1 angemeldeten Empfänger“.
 - Die Seite „Server“ sowie das Anlegen und Umbenennen von Kunden verlangen dieselbe Bestätigung (Passkey oder
   Passwort) wie andere sensible Änderungen; die eigene Rückfrage der Seite „Server“ entfällt. Rechte und
   Newsletter-Auswahl einer Gruppe werden zusammen gespeichert oder gar nicht.
