@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Newsletter\Exception;
 
-/** Falsch eingerichtet (Adresse, Schlüssel, Leser-IP): ein Fehler im Code der Website, nicht beim Leser. */
+/** Set up wrongly (address, key, reader IP): an error in the website's code, not the reader's. */
 class ConfigurationException extends NewsletterException
 {
 }

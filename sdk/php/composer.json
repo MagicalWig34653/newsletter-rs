@@ -1,6 +1,6 @@
 {
   "name": "newsletter/website-sdk",
-  "description": "PHP-Bibliothek für den Server einer Website: reicht Newsletter-Anmeldungen signiert, mit Leser-IP und Turnstile-Antwort an das Newsletter-System weiter.",
+  "description": "PHP library for a website's server: passes newsletter sign-ups on to the newsletter system, signed, with the reader IP and Turnstile answer.",
   "type": "library",
   "license": "MIT",
   "require": {

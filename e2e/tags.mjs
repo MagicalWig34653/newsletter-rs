@@ -67,25 +67,14 @@ const FORM_HINTS = {
   'forms-mail-edit': 'Hier prüfen: Betreff und Text der Bestätigungs-Mail lassen sich hier ändern.',
   'forms-test-address': 'Hier prüfen: Der Test läuft mit einer Testadresse, bevor das Formular für alle frei ist.',
   'forms-website-confirmation': 'Hier prüfen: Diese Seite sieht ein Besucher nach dem Eintragen auf der Website (Test-Website).',
-  'forms-delivered-mail': 'Hier prüfen: Die Bestätigungs-Mail mit Link zum Bestätigen und Austragen.',
+  'forms-delivered-mail': 'Hier prüfen: Bestätigungs-Mail eines Formulars. Der Link zum Bestätigen führt auf die Adresse für Bestätigungen (hier der Standard: newsletter.example.test).',
   'forms-ready-to-publish': 'Hier prüfen: Nach bestandenem Test lässt sich das Formular für alle freischalten.',
   'forms-published': 'Hier prüfen: Die Liste zeigt „Für alle frei“ am Formular.',
   'forms-recipient-tag': 'Hier prüfen: Die Vormerkung zeigt Tag, Herkunft und Wortlaut, ohne interne Kennung.',
   'forms-read-only': 'Hier prüfen: Ohne Recht zum Ändern gibt es keine Knöpfe zum Anlegen oder Ändern.',
 };
 async function hint(p, name) {
-  const text = FORM_HINTS[name];
-  if (!text) return;
-  await p.evaluate((t) => {
-    document.getElementById('shot-hint')?.remove();
-    const bar = document.createElement('div');
-    bar.id = 'shot-hint';
-    bar.textContent = t.text;
-    bar.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;font:14px system-ui;padding:8px 12px;background:#0054a3;color:#fff;text-align:center';
-    // The send images are full pages: the line goes below the content instead of covering it.
-    if (t.below) bar.style.position = 'static';
-    document.body.append(bar);
-  }, { text, below: name.startsWith('send-') });
+  if (!FORM_HINTS[name]) return;
   // Show example addresses instead of the local test addresses, also inside the mail view (frames).
   for (const frame of p.frames()) {
     await frame.evaluate(() => {
@@ -126,7 +115,7 @@ async function bilder(p, name) {
       await hint(p, name);
       const offen = await dialog(p).isVisible();
       await p.waitForTimeout(400); // Farbübergänge (Dialog) zu Ende
-      await foto(p, `${BILDER}/${name}-${geraet}-${modus}.png`, { voll: !offen, handy: geraet === 'handy' });
+      await foto(p, `${BILDER}/${name}-${geraet}-${modus}.png`, { voll: !offen, handy: geraet === 'handy', caption: FORM_HINTS[name] });
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });
@@ -135,16 +124,17 @@ async function bilder(p, name) {
 }
 
 /** Signierte Vormerkung, wie sie die PHP-Bibliothek der Website schickt. */
-async function vormerken(tag, email, leser_ip = '198.51.100.7') {
+async function vormerken(tag, email, readerIp = '198.51.100.7') {
   const body = JSON.stringify({
-    email, einwilligung: true, tag, einwilligung_version: 'Stand Dezember 2026',
-    einwilligung_text: 'Ich möchte per E-Mail an diese Termine erinnert werden.', quelle: 'website', leser_ip, turnstile: 'gut',
+    email, consent: true, tag, consent_version: 'Stand Dezember 2026',
+    consent_text: 'Ich möchte per E-Mail an diese Termine erinnert werden.', source: 'website', reader_ip: readerIp,
+    turnstile: 'gut',
   });
-  const zeit = Math.floor(Date.now() / 1000);
-  const signatur = 'v1=' + createHmac('sha256', WEBSITE_KEY).update(`v1\n${zeit}\n`).update(body).digest('hex');
-  const r = await fetch(`${BASE}/api/website/interesse`, {
+  const time = Math.floor(Date.now() / 1000);
+  const signature = 'v1=' + createHmac('sha256', WEBSITE_KEY).update(`v1\n${time}\n`).update(body).digest('hex');
+  const r = await fetch(`${BASE}/api/website/preregister`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Newsletter-Zeit': String(zeit), 'X-Newsletter-Signatur': signatur },
+    headers: { 'Content-Type': 'application/json', 'X-Newsletter-Time': String(time), 'X-Newsletter-Signature': signature },
     body,
   });
   assert.equal(r.status, 200, `Vormerkung: ${r.status} ${await r.text()}`);
@@ -622,6 +612,59 @@ try {
   website.closeAllConnections();
   await new Promise((resolve) => website.close(resolve));
 }
+
+// Address per form (card 77339CAF): right after the name, both ways named the same everywhere, problems at their input.
+await nav(p, 'Formulare');
+await h1(p, 'Formulare');
+/** Waits for `target`; a passkey confirmation asked for on the way is given. */
+const afterConfirmation = async (target) => {
+  const confirm = p.getByRole('button', { name: 'Mit Passkey bestätigen' });
+  await confirm.or(target).first().waitFor();
+  if (await confirm.isVisible()) await confirm.click();
+  await target.waitFor();
+};
+const probe = 'Fehlerprobe Adresse';
+await fillForm(probe, 'domain');
+assert.deepEqual(
+  await editor.locator('#form-name, #form-address, #form-integration').evaluateAll((l) => l.map((e) => e.id)),
+  ['form-name', 'form-address', 'form-integration'],
+);
+const address = editor.getByLabel('Adresse für Bestätigungen');
+assert.deepEqual((await address.locator('option').allInnerTexts()).slice(1), ['Eigene Domain (DNS)', 'Über Ihre Website (SDK)']);
+await address.selectOption('website');
+const page = editor.getByLabel('Seite auf Ihrer Website', { exact: true });
+await page.fill('https://www.example.test/seite');
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await afterConfirmation(editor.locator('#form-link-page-fehler'));
+assert.match(await editor.locator('#form-link-page-fehler').innerText(), /\.php/);
+assert.equal(await page.getAttribute('aria-invalid'), 'true');
+assert.match(await page.getAttribute('aria-describedby'), /form-link-page-fehler/);
+// The form exists, the dialog keeps what was entered.
+assert.equal(await page.inputValue(), 'https://www.example.test/seite');
+assert.equal(await address.inputValue(), 'website');
+await address.selectOption('subdomain');
+const host = editor.getByLabel('Eigene Domain', { exact: true });
+await host.fill('192.0.2.1');
+await editor.getByRole('button', { name: 'Speichern' }).click();
+await afterConfirmation(editor.locator('#form-link-host-fehler'));
+assert.equal(await host.getAttribute('aria-invalid'), 'true');
+assert.match(await host.getAttribute('aria-describedby'), /form-link-host-fehler/);
+await editor.getByRole('button', { name: 'Löschen' }).click();
+await editor.getByRole('button', { name: 'Löschen' }).click();
+await editor.waitFor({ state: 'hidden' });
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+const addressCard = p.getByRole('region', { name: 'Adresse in E-Mails' });
+await addressCard.getByRole('radio', { name: /^Eigene Domain \(DNS\)/ }).check();
+await addressCard.getByLabel('Eigene Domain', { exact: true }).fill('192.0.2.1');
+await addressCard.getByRole('button', { name: 'Prüfen und speichern' }).click();
+await afterConfirmation(addressCard.locator('#link-host-fehler'));
+assert.equal(await addressCard.locator('#link-host').getAttribute('aria-invalid'), 'true');
+await addressCard.getByRole('radio', { name: /^Über Ihre Website \(SDK\)/ }).check();
+await addressCard.getByLabel('Seite auf Ihrer Website', { exact: true }).fill('https://www.example.test/seite');
+await addressCard.getByRole('button', { name: 'Prüfen und speichern' }).click();
+await afterConfirmation(addressCard.locator('#link-page-fehler'));
+assert.equal(await addressCard.locator('#link-page').getAttribute('aria-invalid'), 'true');
 
 await p.route(sitzung, async (route) => {
   const response = await route.fetch();

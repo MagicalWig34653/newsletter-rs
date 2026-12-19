@@ -3627,7 +3627,7 @@ async fn m_import_nimmt_das_zip_aus_mailchimp() {
     assert_eq!(app.alle_kontakte().await.len(), 5);
 }
 
-/// Ruft die PHP-Bibliothek wie der Server der Website auf (`sdk/php/tests/e2e_anmelden.php`), ohne die Laufzeit
+/// Ruft die PHP-Bibliothek wie der Server der Website auf (`sdk/php/tests/e2e_subscribe.php`), ohne die Laufzeit
 /// zu blockieren: Die Turnstile-Attrappe läuft im selben Test und muss währenddessen antworten.
 async fn php_anmelden(
     base: &str,
@@ -3637,7 +3637,7 @@ async fn php_anmelden(
     token: &str,
 ) -> Value {
     php_treiber(
-        "e2e_anmelden.php",
+        "e2e_subscribe.php",
         &[base, schluessel_datei, email, remote_addr, token],
     )
     .await
@@ -3712,7 +3712,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
     let e2 = unique("php-turnstile");
     let r = php_anmelden(&app.base, datei, &e2, "198.51.100.71", "schlecht").await;
     assert_eq!(r["ok"], false, "{r}");
-    assert_eq!(r["feld"], "turnstile", "{r}");
+    assert_eq!(r["field"], "turnstile", "{r}");
     assert!(app.store.contact_by_email(&e2).await.is_err());
 
     // Falscher Schlüssel: abgelehnt, bevor Turnstile gefragt wird
@@ -3729,7 +3729,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
         "gut",
     )
     .await;
-    assert_eq!(r["ausnahme"], "RejectedException", "{r}");
+    assert_eq!(r["exception"], "RejectedException", "{r}");
     assert_eq!(gesehen.lock().unwrap().len(), vorher);
     assert!(app.store.contact_by_email(&e3).await.is_err());
     let _ = std::fs::remove_dir_all(&dir);
@@ -3767,7 +3767,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         let args = [&app.base, datei, &kennung, email, ip, "gut"].map(str::to_string);
         async move {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            php_treiber("e2e_vormerken.php", &args).await
+            php_treiber("e2e_preregister.php", &args).await
         }
     };
     let anzahl = |mcp: &mut Mcp| {
@@ -3897,7 +3897,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     // Unbekannter Tag: eine Ausnahme für die Website, nichts gespeichert.
     let fremd = unique("ohnetag");
     let r = vormerken(&fremd, "198.51.100.82").await;
-    assert_eq!(r["ausnahme"], "RejectedException", "{r}");
+    assert_eq!(r["exception"], "RejectedException", "{r}");
     assert!(app.store.contact_by_email(&fremd).await.is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -5926,7 +5926,7 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     let vorher = unique("mit-mail");
     let r = php_anmelden(&app.base, datei, &vorher, "198.51.100.90", "gut").await;
     assert_eq!(
-        (&r["ok"], &r["sofort"]),
+        (&r["ok"], &r["immediate"]),
         (&json!(true), &json!(false)),
         "{r}"
     );
@@ -5943,7 +5943,7 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     let neu = unique("sofort");
     let r = php_anmelden(&app.base, datei, &neu, "198.51.100.91", "gut").await;
     assert_eq!(
-        (&r["ok"], &r["sofort"]),
+        (&r["ok"], &r["immediate"]),
         (&json!(true), &json!(true)),
         "{r}"
     );
@@ -5953,7 +5953,7 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
 
     let vorgemerkt = unique("sofort-vormerkung");
     let r = php_treiber(
-        "e2e_vormerken.php",
+        "e2e_preregister.php",
         &[
             &app.base,
             datei,
@@ -5965,7 +5965,7 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     )
     .await;
     assert_eq!(
-        (&r["ok"], &r["sofort"]),
+        (&r["ok"], &r["immediate"]),
         (&json!(true), &json!(true)),
         "{r}"
     );

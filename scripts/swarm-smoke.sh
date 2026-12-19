@@ -209,7 +209,7 @@ ip=$(docker exec "$DB_ID" mariadb -N -unewsletter -pnur-smoke-test newsletter \
 [[ "$ip" == 203.0.113.7 ]] || fehler "gespeicherte Anmelde-IP ist '$ip' statt der Leser-IP 203.0.113.7 (Netz ingress: $INGRESS)"
 log "Leser-IP 203.0.113.7 gespeichert (Proxy-Netz ingress $INGRESS)"
 # Ohne Schlüssel ist die Website-Anbindung aus (404); an wäre 401 ohne Signatur (6b).
-website_code() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "$1/api/website/anmelden"; }
+website_code() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "$1/api/website/subscribe"; }
 code=$(website_code "$APP")
 [[ "$code" == 404 ]] || fehler "Website-Anmeldung ohne Schlüssel: $code statt 404"
 log "Website-Anbindung aus (Standard)"

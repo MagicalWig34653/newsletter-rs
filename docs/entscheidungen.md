@@ -1476,9 +1476,8 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   (`reader_ip`, `result` mit `valid|confirmed|unsubscribed|removed|invalid|expired`, `ConfigurationException`,
   `RejectedException`); Links in schon verschickten Mails bleiben gültig, eine schon eingebaute `newsletter.php` muss neu
   heruntergeladen werden. **Grund:** „Code nur Englisch“ (18.12.); v0.11.0 ist erst einen Tag alt.
-- **Noch deutsch (bewusst nicht angefasst):** Der übrige Teil des PHP-SDK (`Client::anmelden`, `Schluessel` …), die
-  Wire-Felder von `/api/website/anmelden|interesse` und das Antwortfeld `fehler` der Verwaltungs-API; das wird mit
-  dem Altcode umgestellt, nicht stückweise hier.
+- **Damals noch deutsch:** der Rest des PHP-SDK, die Felder von `/api/website/anmelden|interesse` und `fehler` der
+  Adress-API; umgestellt mit dem Nachtrag unten („Website-Weg vollständig englisch“).
 
 ## 2026-12-18 – Versand an einen Tag (Karte 03B32A13)
 
@@ -1492,3 +1491,18 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   braucht eine neue Test-Mail.
 - **Rechte:** Tags gehören dem ganzen Kunden, darum nur mit dem jeweiligen Recht für alle Newsletter.
 - **Gruppen** (BD23868F) sind nicht Teil davon.
+
+## 2026-12-19 – Website-Weg vollständig englisch, Adresse je Formular auch per MCP (Karte 77339CAF, Abnahme zu v0.11.1)
+
+- **Namen (Auftrag: ohne Ausnahme):** PHP-SDK `Client::subscribe|preregister`, `Key`, `ReaderIp`, `Signature`, `Result`,
+  `Transport::send`; Wege `/api/website/subscribe|preregister`; Kopfzeilen `X-Newsletter-Time|Signature`; Antworten
+  `result`, `error`, `field`, `immediate` mit englischen Kürzeln; die Adress-API (`link-address`, `website-files`)
+  antwortet mit `error`/`field`. Texte für Leser bleiben deutsch.
+- **Alte Namen nur dort, wo ein eingebauter Weg sie noch schickt:** eine schon kopierte Bibliothek (0.11.1 und älter)
+  nutzt `anmelden`/`interesse`, die alten Feldnamen und `X-Newsletter-Zeit`. An dieser Kopfzeile erkannt, bekommt sie
+  die alten Antworten. Übersetzt wird an einer Stelle (`english_wire_names`). PHP-Aliasse für die alten Klassennamen
+  gibt es nicht: Seite und Bibliothek werden zusammen heruntergeladen. Übrige Verwaltungs-API bleibt bei `fehler`.
+- **Adresse je Formular per MCP:** lesen mit `optin_ways`, setzen mit `optin_way_link_address`; dieselbe Prüfung wie in
+  der Verwaltung (`link_address::Checker`). Recht wie dort (`kunde.verwalten`) und `assistent.versenden`. Die
+  Passkey-Rückfrage der Verwaltung gibt es im MCP nicht; geschützt ist der Schritt durch die Prüfung der Adresse.
+- **Benennung:** Beide Wege heißen überall „Eigene Domain (DNS)“ und „Über Ihre Website (SDK)“; Fehler stehen am Feld.

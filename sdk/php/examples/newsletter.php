@@ -10,7 +10,7 @@ require __DIR__ . '/newsletter-sdk/src/autoload.php';
 $systemUrl = getenv('NEWSLETTER_SYSTEM_URL') ?: 'https://newsletter.example.test';
 $keyFile = getenv('NEWSLETTER_KEY_FILE') ?: __DIR__ . '/../newsletter-key.txt';
 
-$page = (new Newsletter\LinkPage($systemUrl, Newsletter\Schluessel::ausDatei($keyFile)))
+$page = (new Newsletter\LinkPage($systemUrl, Newsletter\Key::fromFile($keyFile)))
     ->handle($_GET, $_POST, $_SERVER);
 
 if ($page['action'] === 'photo') {

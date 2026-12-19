@@ -154,7 +154,9 @@ export function kundeWechseln(id: number) {
 /** Fehlertext aus einer Antwort; technische Kürzel werden übersetzt. */
 function fehlertext(status: number, daten: Record<string, unknown>): string | null {
   if (status >= 200 && status < 300) return null;
-  const f = typeof daten.fehler === 'string' ? daten.fehler : '';
+  // The address API answers `error`, the older routes `fehler`.
+  const code = daten.error ?? daten.fehler;
+  const f = typeof code === 'string' ? code : '';
   if (status === 0) return 'Keine Verbindung zum Server. Bitte später noch einmal versuchen.';
   if (f === 'recht') return 'Dafür fehlt Ihnen die Berechtigung.';
   if (f === 'csrf') return 'Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte die Seite neu laden.';
@@ -198,22 +200,23 @@ export async function anfrage<T = Record<string, unknown>>(
   } catch {
     status = 0;
   }
+  const code = daten.error ?? daten.fehler;
   // Der gemerkte Kunde ist nicht (mehr) erlaubt, z. B. nach einem Wechsel der Person: ohne ihn neu laden.
-  if (status === 403 && daten.fehler === 'kunde' && kunde) {
+  if (status === 403 && code === 'kunde' && kunde) {
     kundeMerken(null);
     location.reload();
   }
-  if (status === 401 && daten.fehler === 'sitzung' && app.sitzung) {
+  if (status === 401 && code === 'sitzung' && app.sitzung) {
     app.sitzung = null;
     app.hinweis = 'Die Sitzung ist abgelaufen. Bitte neu anmelden.';
   }
   // Sensible Änderung: erst mit dem Passkey bestätigen, dann dieselbe Anfrage noch einmal.
-  if (status === 403 && daten.fehler === 'bestaetigung' && !bestaetigt) {
+  if (status === 403 && code === 'bestaetigung' && !bestaetigt) {
     if (await nachfrage.fragen(String(daten.text))) return anfrage<T>(methode, pfad, inhalt, true, mailOk);
     return { status, daten: daten as T, fehler: 'Nicht gespeichert, weil Sie nicht bestätigt haben.' };
   }
   // Vor jeder Mail aus der Verwaltung: erst zeigen, was rausgeht, und nur nach „Ja“ dieselbe Anfrage noch einmal.
-  if (status === 428 && daten.fehler === 'mail_bestaetigung' && !mailOk) {
+  if (status === 428 && code === 'mail_bestaetigung' && !mailOk) {
     if (await mailfrage.fragen(daten.mail as MailAngaben)) return anfrage<T>(methode, pfad, inhalt, bestaetigt, true);
     return { status: 0, daten: {} as T, fehler: null, abgebrochen: true };
   }

@@ -1,6 +1,6 @@
 //! Anmeldung über den Server der Website (PHP-Bibliothek in `sdk/php`).
 //!
-//! Der Server der Website nimmt das Formular entgegen und reicht es an `POST /api/website/anmelden`
+//! Der Server der Website nimmt das Formular entgegen und reicht es an `POST /api/website/subscribe`
 //! weiter. So bleibt die Adresse des Newsletter-Systems verborgen. Er weist sich mit einem gemeinsamen
 //! Schlüssel aus (HMAC-SHA256 über Zeit und Inhalt, ±5 Minuten) und schickt die IP des Lesers und
 //! dessen Turnstile-Antwort mit. Das Programm prüft Turnstile selbst, mit der IP des Lesers, und

@@ -96,7 +96,7 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
 | GET/POST | `/api/abmelden` | Link prüfen / abmelden |
 | POST | `/api/abmeldelink` | Neuen Abmelde-Link per Mail anfordern (JSON) |
-| POST | `/api/website/anmelden` | Anmeldung über den Server der Website (signiert, mit Turnstile; [unten](#anmeldung-über-den-server-der-website-php-bibliothek)) |
+| POST | `/api/website/subscribe` | Anmeldung über den Server der Website (signiert, mit Turnstile; [unten](#anmeldung-über-den-server-der-website-php-bibliothek)) |
 | GET | `/health` | Prozess lebt (ohne Abhängigkeiten) |
 | GET | `/ready` | Bereit: Datenbank erreichbar, alle Migrationen eingespielt (`/healthz` ist ein Alias) |
 
@@ -118,7 +118,7 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 | `NEWSLETTER_SIGNUP_HEADING` | `Newsletter` | Überschrift der Anmeldeseite (höchstens 200 Zeichen) |
 | `NEWSLETTER_SIGNUP_INTRO` | `Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.` | Einleitungssatz der Anmeldeseite (höchstens 200 Zeichen) |
 | `NEWSLETTER_SIGNUP_BUTTON` | `Anmelden` | Beschriftung des Anmeldeknopfs (höchstens 40 Zeichen) |
-| `NEWSLETTER_WEBSITE_KEY` | leer (aus) | Gemeinsamer Schlüssel mit dem Server der Website (mindestens 32 Zeichen, z. B. `openssl rand -hex 32`); schaltet `/api/website/anmelden` ein, nur zusammen mit `NEWSLETTER_TURNSTILE_SECRET` |
+| `NEWSLETTER_WEBSITE_KEY` | leer (aus) | Gemeinsamer Schlüssel mit dem Server der Website (mindestens 32 Zeichen, z. B. `openssl rand -hex 32`); schaltet `/api/website/subscribe` ein, nur zusammen mit `NEWSLETTER_TURNSTILE_SECRET` |
 | `NEWSLETTER_TURNSTILE_SECRET` | leer (aus) | Geheimer Schlüssel des Turnstile-Widgets der Website; das Programm prüft damit jede weitergereichte Anmeldung |
 | `NEWSLETTER_TOPIC` | leer | Worüber der Newsletter informiert, für „Ab jetzt erhalten Sie unseren Newsletter mit …“ auf der Seite nach der Bestätigung und in der Willkommens-Mail; leer: Satz ohne Zusatz (höchstens 200 Zeichen) |
 
@@ -179,19 +179,20 @@ darf die Leser-IP bestimmen. Ein ungültiger Eintrag verhindert den Start. Die f
 ### Anmeldung über den Server der Website (PHP-Bibliothek)
 
 Damit die Adresse des Newsletter-Systems verborgen bleibt, nimmt der Server der Website das Formular entgegen
-und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /api/website/anmelden` weiter:
+und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /api/website/subscribe` weiter:
 
 - **Schlüssel:** Jede Anfrage ist mit `NEWSLETTER_WEBSITE_KEY` signiert (HMAC-SHA256 über Zeit und Inhalt,
-  Kopfzeilen `X-Newsletter-Zeit` und `X-Newsletter-Signatur`, höchstens 5 Minuten Abweichung). Ohne gültige
+  Kopfzeilen `X-Newsletter-Time` und `X-Newsletter-Signature`, höchstens 5 Minuten Abweichung). Ohne gültige
   Signatur: `401`, es passiert nichts. Ohne Schlüssel ist der Weg aus (`404`).
-- **Leser-IP:** Die Bibliothek schickt die IP des Lesers als `leser_ip` mit (aus `REMOTE_ADDR`, hinter eigenen
+- **Leser-IP:** Die Bibliothek schickt die IP des Lesers als `reader_ip` mit (aus `REMOTE_ADDR`, hinter eigenen
   Proxys der Website aus deren Kopfzeile). Gedrosselt, an Turnstile übergeben und als Einwilligungsnachweis
   gespeichert wird diese IP, nicht die des Website-Servers. Der Website-Server gehört deshalb **nicht** in
   `NEWSLETTER_TRUSTED_PROXIES`.
 - **Turnstile:** Das Formular der Website zeigt das Turnstile-Widget; dessen Antwort geht als `turnstile` mit.
   Das Programm prüft sie mit `NEWSLETTER_TURNSTILE_SECRET` und der Leser-IP bei Cloudflare. Nicht bestanden:
-  `422` mit `feld: "turnstile"`; Turnstile nicht erreichbar: `503`, nichts gespeichert.
-- Danach wie `/api/anmelden`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail (abschaltbar, dann `"sofort": true` in der Antwort).
+  `422` mit `field: "turnstile"`; Turnstile nicht erreichbar: `503`, nichts gespeichert.
+- Danach wie `/api/anmelden`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail (abschaltbar, dann `"immediate": true` in der Antwort). Die früheren Namen (`/api/website/anmelden`, `interesse`, Kopfzeilen
+  `X-Newsletter-Zeit`/`-Signatur`) gelten für schon eingebaute Bibliotheken weiter, mit den früheren Antworten.
 
 Beleg: Rust-Tests `website_anmeldung_*` (`tests/api.rs`), PHP-Tests `sdk/php/tests/client_test.php` und E2E-Test
 `p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an` (PHP-Bibliothek als Prozess gegen das
@@ -348,6 +349,7 @@ Werkzeuge:
 | `foto_uebernehmen` | Foto aus dem Chat über den Download-Link des Anhangs übernehmen; liefert ein fertiges `<img>` für `entwurf_speichern` |
 | `optin_ways` / `optin_way_save` / `optin_way_delete` | Formulare für Websites auflisten, anlegen oder ändern (mit Code und Einbauort) und löschen |
 | `optin_way_test` / `optin_way_publish` | Testadresse festlegen und nach erfolgreichem Eintrag für alle freischalten |
+| `optin_way_link_address` | Adresse für Bestätigungen je Formular setzen (Standard, Eigene Domain (DNS), Über Ihre Website (SDK)); lesen: `optin_ways` |
 | `newsletter_aendern` | Name (Recht „Name eines Newsletters ändern“) oder Kennung (Recht „Kennung eines Newsletters ändern“) eines Newsletters ändern |
 
 Jede Antwort kommt als Text und strukturiert; die strukturierte Fassung enthält den Text zusätzlich im Feld

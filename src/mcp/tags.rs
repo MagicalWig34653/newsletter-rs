@@ -2,6 +2,7 @@
 //! Assistenten braucht jedes dasselbe Recht wie in der Verwaltung.
 
 use super::{Ergebnis, Server, text};
+use crate::link_address::{AddressError, Checker};
 use crate::rechte::{Umfang, Zugriff};
 use crate::store::StoreError;
 use crate::tags::Tag;
@@ -291,7 +292,15 @@ impl Server {
                 } else {
                     "Test"
                 };
-                format!("{}: {status}, setzt Tag „{}“{ts}", w.name, w.tag_name)
+                let address = match (&w.link_host, &w.link_page) {
+                    (Some(host), _) => format!("Eigene Domain (DNS): {host}"),
+                    (None, Some(page)) => format!("Über Ihre Website (SDK): {page}"),
+                    (None, None) => "Standard des Kunden".into(),
+                };
+                format!(
+                    "{}: {status}, setzt Tag „{}“{ts}, Adresse für Bestätigungen: {address}",
+                    w.name, w.tag_name
+                )
             })
             .collect();
         let data: Vec<Value> = l
@@ -416,6 +425,56 @@ impl Server {
         ))
     }
 
+    /// Address of the confirmation link of one form; same check as in the administration.
+    pub(super) async fn optin_way_link_address(
+        &self,
+        args: &Value,
+        access: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        umfang(access, "assistent.versenden", "kunde.verwalten")?;
+        let way = self
+            .store
+            .way_find(text(args, "way")?)
+            .await
+            .map_err(|_| "Dieses Formular gibt es nicht (siehe optin_ways).".to_string())?;
+        let checker = Checker {
+            store: &self.store,
+            key: &self.key,
+            target: self.installation.link_check_target(),
+            public_url: &self.settings.public_url,
+        };
+        let (host, page) = checker
+            .form_address(
+                self.store.mandant(),
+                way.id,
+                text(args, "mode")?,
+                args["host"].as_str().unwrap_or_default(),
+                args["url"].as_str().unwrap_or_default(),
+                chrono::Utc::now(),
+            )
+            .await
+            .map_err(|error| match error {
+                AddressError::Input { message, .. } => message,
+                AddressError::Store(error) => error.to_string(),
+            })?;
+        let address = host.as_deref().or(page.as_deref());
+        self.protokoll(
+            user,
+            "form.link_address",
+            ("form", way.id),
+            address.unwrap_or("customer default"),
+        )
+        .await;
+        Ok((
+            match address {
+                Some(a) => format!("„{}“ bestätigt jetzt über {a}.", way.name),
+                None => format!("„{}“ nutzt wieder die Adresse des Kunden.", way.name),
+            },
+            json!({"link_host": host, "link_page": page}),
+        ))
+    }
+
     pub(super) async fn optin_way_delete(
         &self,
         a: &Value,
@@ -475,6 +534,17 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name oder Nummer des Formulars"}
             }, "required": ["way"]}, "annotations": aendernd(false)}),
+        json!({"name": "optin_way_link_address", "title": "Adresse für Bestätigungen setzen",
+            "description": "Legt fest, über welche Adresse der Bestätigungs-Link eines Formulars läuft (lesen: optin_ways). \
+                            Die Adresse wird geprüft und nur gespeichert, wenn die Prüfung gelingt.",
+            "inputSchema": {"type": "object", "properties": {
+                "way": {"type": "string", "description": "Name oder Nummer des Formulars"},
+                "mode": {"type": "string", "enum": ["default", "subdomain", "website"],
+                    "description": "default: Adresse des Kunden; subdomain: Eigene Domain (DNS), braucht host; website: Über Ihre Website (SDK), braucht url"},
+                "host": {"type": "string", "description": "Eigene Domain, z. B. news.ihre-praxis.de"},
+                "url": {"type": "string", "description": "Seite auf der Website, z. B. https://www.ihre-praxis.de/newsletter.php"}
+            }, "required": ["way", "mode"]},
+            "annotations": aendernd(false)}),
         json!({"name": "optin_way_delete", "title": "Formular löschen",
             "description": "Löscht ein Anmeldeformular; eingebaute Codes nehmen danach nichts mehr an. Tag und Einträge bleiben.",
             "inputSchema": {"type": "object", "properties": {

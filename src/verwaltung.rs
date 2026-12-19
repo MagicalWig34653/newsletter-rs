@@ -146,10 +146,6 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
         .route("/verwaltung/api/ways/{id}/test", post(ways::test))
         .route("/verwaltung/api/ways/{id}/publish", post(ways::publish))
-        .route(
-            "/verwaltung/api/ways/{id}/link-address",
-            post(link_address::save_form),
-        )
         .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
         .route(
             "/verwaltung/api/empfaenger/{id}/abmelden",
@@ -227,20 +223,24 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(einstellungen).post(einstellungen_speichern),
         )
         .route(
+            "/verwaltung/api/ways/{id}/link-address",
+            english(post(link_address::save_form)),
+        )
+        .route(
             "/verwaltung/api/website-files",
-            get(link_address::website_files),
+            english(get(link_address::website_files)),
         )
         .route(
             "/verwaltung/api/link-address",
-            get(link_address::read).post(link_address::save),
+            english(get(link_address::read).post(link_address::save)),
         )
         .route(
             "/verwaltung/api/link-address/remove",
-            post(link_address::remove),
+            english(post(link_address::remove)),
         )
         .route(
             "/verwaltung/api/link-address/key",
-            post(link_address::new_key),
+            english(post(link_address::new_key)),
         )
         .route(
             "/verwaltung/api/mandanten",
@@ -367,6 +367,13 @@ fn cookie(a: &App, name: &str, wert: &str, pfad: &str, alter: i64) -> Option<Hea
 /// Setzt das Cookie der Sitzung; mit leerem Token und `alter` 0 löscht es.
 fn sitzungs_cookie(a: &App, token: &str, alter: i64) -> Option<HeaderValue> {
     cookie(a, COOKIE, token, "/verwaltung", alter)
+}
+
+/// Routes of the addresses in mails answer with `error`/`field`, also for refusals of the session checks.
+fn english(
+    route: axum::routing::MethodRouter<std::sync::Arc<App>>,
+) -> axum::routing::MethodRouter<std::sync::Arc<App>> {
+    route.layer(axum::middleware::from_fn(crate::web::english_wire_names))
 }
 
 fn cookie_token(h: &HeaderMap) -> String {
