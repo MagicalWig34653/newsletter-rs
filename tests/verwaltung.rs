@@ -526,6 +526,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
@@ -3207,4 +3208,55 @@ async fn drafts_reject_images_that_mail_programs_do_not_show() {
         .await
         .unwrap();
     assert_eq!(saved, ["<p><img src=\"https://example.test/a.jpg\"></p>"]);
+}
+
+#[tokio::test]
+async fn draft_spam_check_reports_hints_for_the_saved_draft() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "JETZT TERMINE SICHERN!!!", "text": "Hallo",
+                   "html": "<p><a href=\"https://shop.example.test/a\">www.example.test</a></p>"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let id = r.json()["id"].as_u64().unwrap();
+    let uri = format!("/verwaltung/api/versaende/{id}/spam-check");
+    let r = e.get(Some(&w), &uri).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = r.json();
+    assert_eq!(d["verdict"], "review", "{d}");
+    assert_eq!(d["label"], "Bitte ansehen · 3 Hinweise", "{d}");
+    assert_eq!(d["hints"][0]["level"], "review", "{d}");
+    assert_eq!(
+        d["hints"][0]["title"],
+        "Ein Link zeigt woanders hin, als er sagt"
+    );
+    // The assessment follows the saved draft.
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/versaende/{id}"),
+            json!({"betreff": "Sprechzeiten im Januar", "text": "Hallo"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = e.get(Some(&w), &uri).await.json();
+    assert_eq!(d["verdict"], "clean", "{d}");
+    assert_eq!(d["label"], "Unauffällig");
+    assert_eq!(
+        e.get(Some(&w), "/verwaltung/api/versaende/999999/spam-check")
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(e.get(None, &uri).await.status, StatusCode::UNAUTHORIZED);
+    let (_, other) = e.mit_rechten("Nurlesen", &["kontakte.lesen"]).await;
+    assert_eq!(
+        e.get(Some(&other), &uri).await.status,
+        StatusCode::FORBIDDEN
+    );
 }

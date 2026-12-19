@@ -22,6 +22,7 @@ pub mod passkey;
 pub mod proxy;
 pub mod rechte;
 pub mod schluessel;
+pub mod spam_check;
 pub mod sperre;
 pub mod store;
 pub mod tags;
