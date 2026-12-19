@@ -29,12 +29,19 @@
   let host = $state(value.host ?? '');
   let running = $state(false);
   let message = $state<{ art: 'ok' | 'error'; text: string } | null>(null);
+  /** A wrong entry is shown at its input, not at the end of the card. */
+  let inputError = $state<{ field: string; text: string } | null>(null);
+  const errorFor = (field: string) => (inputError?.field === field ? inputError.text : null);
+  function reset() {
+    message = null;
+    inputError = null;
+  }
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
     running = true;
-    message = null;
-    const r = await anfrage('POST', 'link-address', { mode, host: host.trim(), url: pageUrl.trim() });
+    reset();
+    const r = await anfrage<{ field?: string }>('POST', 'link-address', { mode, host: host.trim(), url: pageUrl.trim() });
     running = false;
     if (r.status === 200) {
       message = {
@@ -42,7 +49,8 @@
         text: mode === 'system' ? 'Gespeichert. Neue Mails verwenden die Adresse des Newsletter-Systems.' : 'Geprüft und gespeichert. Neue Mails verwenden diese Adresse.',
       };
       await saved();
-    } else message = { art: 'error', text: r.fehler ?? '' };
+    } else if (r.daten.field) inputError = { field: r.daten.field, text: r.fehler ?? '' };
+    else message = { art: 'error', text: r.fehler ?? '' };
   }
 
   // The key file is offered once as a download; it is never shown again.
@@ -91,21 +99,21 @@
       <fieldset class="m-0 grid gap-2 border-0 p-0">
         <legend class="mb-1 text-sm font-medium">Weg</legend>
         <label class="flex items-start gap-2 text-sm">
-          <input type="radio" name="link-mode" value="system" bind:group={mode} onchange={() => (message = null)} class="mt-1" />
+          <input type="radio" name="link-mode" value="system" bind:group={mode} onchange={reset} class="mt-1" />
           <span>Adresse des Newsletter-Systems<span class="block text-xs text-muted-foreground">Wie bisher, ohne Einrichtung: {value.system_url}</span></span>
         </label>
         <label class="flex items-start gap-2 text-sm">
-          <input type="radio" name="link-mode" value="subdomain" bind:group={mode} onchange={() => (message = null)} class="mt-1" />
-          <span>Eigene Unteradresse (DNS)<span class="block text-xs text-muted-foreground">Zum Beispiel news.ihre-praxis.de. Die Seiten sehen aus wie hier, mit Ihrer Farbe und Ihrem Namen.</span></span>
+          <input type="radio" name="link-mode" value="subdomain" bind:group={mode} onchange={reset} class="mt-1" />
+          <span>Eigene Domain (DNS)<span class="block text-xs text-muted-foreground">Zum Beispiel news.ihre-praxis.de. Die Seiten sehen aus wie hier, mit Ihrer Farbe und Ihrem Namen.</span></span>
         </label>
         <label class="flex items-start gap-2 text-sm">
-          <input type="radio" name="link-mode" value="website" bind:group={mode} onchange={() => (message = null)} class="mt-1" />
-          <span>Seite auf Ihrer Website (SDK)<span class="block text-xs text-muted-foreground">Zum Beispiel www.ihre-praxis.de/newsletter.php. Die Seite sieht aus wie Ihre Website; sie braucht PHP.</span></span>
+          <input type="radio" name="link-mode" value="website" bind:group={mode} onchange={reset} class="mt-1" />
+          <span>Über Ihre Website (SDK)<span class="block text-xs text-muted-foreground">Zum Beispiel www.ihre-praxis.de/newsletter.php. Die Seite sieht aus wie Ihre Website; sie braucht PHP.</span></span>
         </label>
       </fieldset>
       {#if mode === 'subdomain'}
-        <Feld id="link-host" titel="Unteradresse" hinweis="Nur die Adresse, ohne https:// und ohne Pfad.">
-          <Input id="link-host" bind:value={host} oninput={() => (message = null)} placeholder="news.ihre-praxis.de" autocomplete="off" spellcheck={false} />
+        <Feld id="link-host" titel="Eigene Domain" hinweis="Nur die Adresse, ohne https:// und ohne Pfad." fehler={errorFor('link_host')}>
+          <Input id="link-host" bind:value={host} oninput={reset} aria-invalid={errorFor('link_host') ? 'true' : undefined} aria-describedby={errorFor('link_host') ? 'link-host-hinweis link-host-fehler' : 'link-host-hinweis'} placeholder="news.ihre-praxis.de" autocomplete="off" spellcheck={false} />
         </Feld>
         <ol class="m-0 grid list-decimal gap-2 pl-5 text-sm">
           <li>Beim Anbieter Ihrer Domain einen DNS-Eintrag anlegen: <strong>{host.trim() || 'news.ihre-praxis.de'}</strong> als CNAME auf <strong>{value.system_host}</strong>.</li>
@@ -134,10 +142,10 @@
               {/if}
             </span>
           </li>
-          <li>Die Adresse der Seite eintragen und „Prüfen und speichern“ drücken.</li>
+          <li>Die Adresse der Seite unten eintragen und „Prüfen und speichern“ drücken.</li>
         </ol>
-        <Feld id="link-page" titel="Adresse der Seite" hinweis="Vollständig, mit https:// und newsletter.php.">
-          <Input id="link-page" bind:value={pageUrl} oninput={() => (message = null)} placeholder="https://www.ihre-praxis.de/newsletter.php" autocomplete="off" spellcheck={false} />
+        <Feld id="link-page" titel="Seite auf Ihrer Website" hinweis="Vollständig, mit https:// und newsletter.php." fehler={errorFor('link_page')}>
+          <Input id="link-page" bind:value={pageUrl} oninput={reset} aria-invalid={errorFor('link_page') ? 'true' : undefined} aria-describedby={errorFor('link_page') ? 'link-page-hinweis link-page-fehler' : 'link-page-hinweis'} placeholder="https://www.ihre-praxis.de/newsletter.php" autocomplete="off" spellcheck={false} />
         </Feld>
       {/if}
       {#if message}<Meldung art={message.art === 'error' ? 'fehler' : 'ok'}>{message.text}</Meldung>{/if}
