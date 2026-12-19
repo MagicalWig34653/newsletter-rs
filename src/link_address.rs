@@ -2,8 +2,9 @@
 //!
 //! Every reader link is built from [`crate::mandanten::Mandant::basis`]; this module stores which address that is
 //! and maps incoming hosts to customers. Ways: `system` (address of the newsletter system, as before),
-//! `subdomain` (own subdomain of the customer, way B). The website page (way A) is planned as `website`.
+//! `subdomain` (own subdomain of the customer, way B), `website` (PHP page on the customer's website, way A).
 
+use crate::mandanten::Mandant;
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, Utc};
 
@@ -335,6 +336,18 @@ impl Checker<'_> {
             .await
             .map_err(wrong)?;
         Ok(url)
+    }
+
+    /// Checks the customer's saved address the way it was set up (`link_mode`), with the same answer as when it
+    /// was saved in the administration. The system address needs no check.
+    pub async fn saved(&self, customer: &Mandant) -> Result<(), AddressError> {
+        let url = customer.link_url.as_deref().unwrap_or_default();
+        match customer.link_mode.as_str() {
+            MODE_WEBSITE => self.page(customer.id, url).await?,
+            MODE_SUBDOMAIN => self.subdomain(customer.id, url).await?,
+            _ => return Ok(()),
+        };
+        Ok(())
     }
 
     /// Checks and saves the address of one form. `mode`: `default` (the customer's address), `subdomain` (`host`)

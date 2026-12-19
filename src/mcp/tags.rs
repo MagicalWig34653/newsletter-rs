@@ -2,7 +2,7 @@
 //! Assistenten braucht jedes dasselbe Recht wie in der Verwaltung.
 
 use super::{Ergebnis, Server, text};
-use crate::link_address::{AddressError, Checker};
+use crate::link_address::AddressError;
 use crate::rechte::{Umfang, Zugriff};
 use crate::store::StoreError;
 use crate::tags::Tag;
@@ -438,13 +438,8 @@ impl Server {
             .way_find(text(args, "way")?)
             .await
             .map_err(|_| "Dieses Formular gibt es nicht (siehe optin_ways).".to_string())?;
-        let checker = Checker {
-            store: &self.store,
-            key: &self.key,
-            target: self.installation.link_check_target(),
-            public_url: &self.settings.public_url,
-        };
-        let (host, page) = checker
+        let (host, page) = self
+            .link_checker()
             .form_address(
                 self.store.mandant(),
                 way.id,
