@@ -452,12 +452,13 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
         .await;
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
+    app.store_website_key(verein, KEY_VEREIN).await;
     let (s, a) = app
         .k_post(
             &chef,
             verein,
             "einstellungen",
-            json!({"website_schluessel": KEY_VEREIN, "turnstile_secret": "turnstile-geheim"}),
+            json!({"turnstile_secret": "turnstile-geheim"}),
         )
         .await;
     assert_eq!(s, 200, "{a}");

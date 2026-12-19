@@ -3716,6 +3716,16 @@ async fn einstellungen_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Res
         "Sie ändern Einstellungen und die Anbindung der Website."
     );
     let b: mandanten::Angaben = koerper!(body);
+    // The website key is only ever generated (key file); an empty value removes the connection.
+    if b.website_schluessel
+        .as_deref()
+        .is_some_and(|k| !k.trim().is_empty())
+    {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Der Website-Schlüssel lässt sich nicht eintippen. Bitte unter „Adresse in E-Mails“ die Schlüsseldatei erzeugen.",
+        );
+    }
     let b = match b.pruefen() {
         Ok(b) => b,
         Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),

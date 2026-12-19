@@ -64,7 +64,6 @@
     rueckmeldung_an: '',
     pruefadressen: '',
   });
-  let websiteSchluessel = $state('');
   let mailAn = $state(true);
   let turnstile = $state('');
 
@@ -85,7 +84,6 @@
     }
     d = r.daten;
     for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
-    websiteSchluessel = '';
     turnstile = '';
     mailAn = r.daten.bestaetigungsmail;
   }
@@ -104,9 +102,8 @@
 
   function speichern(e: SubmitEvent) {
     e.preventDefault();
-    // Geheimnisse nur mitschicken, wenn neu eingegeben: leer heißt hier „bleibt“.
+    // Das Geheimnis nur mitschicken, wenn neu eingegeben: leer heißt hier „bleibt“.
     const geheim: Record<string, string> = {};
-    if (websiteSchluessel.trim()) geheim.website_schluessel = websiteSchluessel.trim();
     if (turnstile.trim()) geheim.turnstile_secret = turnstile.trim();
     void senden({ ...f, ...geheim, bestaetigungsmail: mailAn }, 'Gespeichert.');
   }
@@ -223,15 +220,13 @@
         <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="website">
           <div>
             <h2 id="website" class="text-base">Anmeldung über die eigene Website</h2>
-            <p class="m-0 text-sm text-muted-foreground">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Beide Werte werden verschlüsselt gespeichert und nie wieder angezeigt.</p>
+            <p class="m-0 text-sm text-muted-foreground">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Den Schlüssel dafür gibt es als Datei: unten unter „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“, Knopf „Schlüsseldatei erzeugen“.</p>
           </div>
-          <Feld id="website-schluessel" titel="Website-Schlüssel" hinweis="Mindestens 32 Zeichen, derselbe Wert wie auf dem Server der Website.">
-            <Input id="website-schluessel" type="password" autocomplete="new-password" placeholder={d.kunde.website ? 'hinterlegt – leer = unverändert' : ''} bind:value={websiteSchluessel} />
-          </Feld>
-          <Feld id="turnstile" titel="Turnstile-Geheimnis" hinweis="Geheimer Schlüssel des Turnstile-Widgets im Formular der Website.">
+          <p class="m-0 text-sm">{d.kunde.website ? 'Ein Schlüssel ist eingerichtet.' : 'Noch kein Schlüssel eingerichtet.'}</p>
+          <Feld id="turnstile" titel="Turnstile-Geheimnis" hinweis="Nur für den Spamschutz (Cloudflare Turnstile) in Ihrem Formular. Wird verschlüsselt gespeichert und nie wieder angezeigt.">
             <Input id="turnstile" type="password" autocomplete="new-password" placeholder={d.kunde.turnstile ? 'hinterlegt – leer = unverändert' : ''} bind:value={turnstile} />
           </Feld>
-          {#if d.kunde.website}
+          {#if d.kunde.website || d.kunde.turnstile}
             <div>
               <Button type="button" variant="outline" size="sm" disabled={laeuft} onclick={() => senden({ website_schluessel: '', turnstile_secret: '' }, 'Die Anbindung der Website ist entfernt.')}>Anbindung entfernen</Button>
             </div>
