@@ -74,14 +74,14 @@ expected_secret=$(app_secret)
 [[ $(curl -sS -o /dev/null -w '%{http_code}' "$app/anmelden") == 200 ]]
 echo "Start address: / returns 303, /anmelden returns 200"
 
-"$settings" --set NEWSLETTER_RELEASE_KANAL=rolling
+"$settings" --set NEWSLETTER_RELEASE_CHANNEL=rolling
 "$update" --tag "$rolling" --yes --skip-backup
 wait_for ready
 new_schema=$(schema_version)
 [[ "$new_schema" -gt "$old_schema" ]]
 echo "Schema migration applied: $old_schema -> $new_schema"
 
-"$settings" --set NEWSLETTER_RELEASE_KANAL=stable
+"$settings" --set NEWSLETTER_RELEASE_CHANNEL=stable
 "$update" --rollback --yes --skip-backup
 [[ $(app_image) == "$registry:$stable"* ]]
 wait_for ready

@@ -453,7 +453,7 @@ Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 | `SMTP_PASS_FILE` | – | `SMTP_PASS` aus einer Datei, nur für die einmalige Übernahme; der Swarm-Stack nutzt es nicht mehr |
 | `NEWSLETTER_WEBSITE_KEY_FILE`, `NEWSLETTER_TURNSTILE_SECRET_FILE` | – | Schlüssel der Website-Anbindung bzw. Turnstile-Geheimnis aus einer Datei (Swarm-Secret); leere Datei = Website-Anbindung aus |
 | `NEWSLETTER_SWARM_PORT` | `38090` | Host-Port der App (Routing Mesh, wie Todolino 38080); der TLS-Proxy des Servers leitet auf `127.0.0.1:38090`. Kein fremdes Docker-Netz nötig; Port von außen sperren |
-| `NEWSLETTER_RELEASE_KANAL` | `rolling` (Vorlage: `stable`) | Woher `update.sh` den Stand holt: `stable` = neuestes GitHub-Release, `rolling` = letzter Stand von main |
+| `NEWSLETTER_RELEASE_CHANNEL` | Erstinstallation `stable`, Bestand ohne Zeile `rolling` | Woher `update.sh` den Stand holt: `stable` = neuestes GitHub-Release, `rolling` = letzter Stand von main |
 | `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: keine Migration beim Start, `/ready` meldet 503 bis `newsletter migrate` lief (im Stack gesetzt) |
 
 ### Stack aus Programm, MariaDB und Mailpit (Compose, ein Host ohne Swarm)
