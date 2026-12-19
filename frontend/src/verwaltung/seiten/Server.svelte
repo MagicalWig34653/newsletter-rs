@@ -40,14 +40,6 @@
   async function speichern(e: SubmitEvent) {
     e.preventDefault();
     if (!d) return;
-    // Diese Schalter betreffen die Sicherheit der ganzen Installation: erst nach ausdrücklicher Bestätigung.
-    const was = [
-      assistent !== d.assistent_http ? `Assistenten-Zugang ${assistent ? 'einschalten' : 'ausschalten'}` : '',
-      internRelay !== d.interne_mailserver ? `Mailserver im eigenen Netz ${internRelay ? 'erlauben' : 'wieder sperren'}` : '',
-      quellen.trim() !== d.foto_quellen ? 'Foto-Quellen ändern' : '',
-      proxys.trim() !== d.proxys ? 'Proxy-Adressen ändern' : '',
-    ].filter(Boolean);
-    if (!confirm(`Wirklich ${was.join(' und ')}? Die Änderung gilt sofort für die ganze Installation.`)) return;
     laeuft = true;
     meldung = null;
     const r = await anfrage<Daten>('POST', 'installation', {
@@ -55,12 +47,11 @@
       interne_mailserver: internRelay,
       foto_quellen: quellen.trim(),
       proxys: proxys.trim(),
-      bestaetigt: true,
     });
     laeuft = false;
     if (r.status === 200) {
       uebernehmen(r.daten);
-      meldung = { art: 'ok', text: 'Gespeichert. Die Änderung gilt sofort, ein Neustart ist nicht nötig.' };
+      meldung = { art: 'ok', text: 'Gespeichert. Die Änderung gilt nach wenigen Sekunden, ein Neustart ist nicht nötig.' };
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
 </script>

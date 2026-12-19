@@ -55,13 +55,17 @@ pub struct Mandant {
     pub website_schluessel: Option<String>,
     /// Verschlüsselt (`v1:…`).
     pub turnstile_secret: Option<String>,
+    /// Way of the address in mails: `system`, `subdomain` (see [`crate::link_address`]).
+    pub link_mode: String,
+    /// Checked base of all reader links (`https://news.…`); `None`: the address of the newsletter system.
+    pub link_url: Option<String>,
 }
 
 macro_rules! select_mandant {
     ($rest:literal) => {
         concat!(
             "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
-            "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url FROM mandanten ",
+            "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url FROM mandanten ",
             $rest
         )
     };
@@ -77,8 +81,26 @@ pub fn adressen(s: &str) -> Vec<String> {
 }
 
 impl Mandant {
-    /// Wo die öffentlichen Seiten dieses Kunden liegen.
+    /// Where the public pages of this customer live: the one place every reader link is built from. The checked
+    /// customer address if there is one, otherwise the system address (`/k/<kennung>` for further customers).
     pub fn basis(&self, public_url: &str) -> String {
+        if let Some(url) = &self.link_url {
+            return url.clone();
+        }
+        self.system_basis(public_url)
+    }
+
+    /// Base of a confirmation link: the form's own address (`https://host` or a website page) if it has one,
+    /// otherwise [`Mandant::basis`].
+    pub fn confirm_basis(&self, public_url: &str, form_base: Option<&str>) -> String {
+        match form_base {
+            Some(b) => b.to_string(),
+            None => self.basis(public_url),
+        }
+    }
+
+    /// The public pages on the system address; they stay valid for links in older mails.
+    pub fn system_basis(&self, public_url: &str) -> String {
         match &self.kennung {
             Some(k) => format!("{public_url}/k/{k}"),
             None => public_url.to_string(),
@@ -135,6 +157,8 @@ pub struct Angaben {
     pub pruefadressen: Option<String>,
     pub website_schluessel: Option<String>,
     pub turnstile_secret: Option<String>,
+    /// Gehört zum Anmeldeformular (Standard-Newsletter), nicht zum Kunden.
+    pub bestaetigungsmail: Option<bool>,
 }
 
 /// Länge der Spalten `datenschutz_url` und `impressum_url`.
@@ -460,6 +484,16 @@ pub async fn angaben_setzen(
             .execute(&mut *tx)
             .await?;
         geaendert.push(name);
+    }
+    if let Some(an) = a.bestaetigungsmail {
+        sqlx::query(
+            "UPDATE newsletters SET bestaetigungsmail = ? WHERE mandant_id = ? AND standard = 1",
+        )
+        .bind(an)
+        .bind(st.mandant())
+        .execute(&mut *tx)
+        .await?;
+        geaendert.push(crate::newsletter::mail_wort(an));
     }
     protokollieren(
         &mut *tx,

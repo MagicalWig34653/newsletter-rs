@@ -24,6 +24,7 @@
 #      bis zur ersten Anmeldung der eingeladenen Person, Sperre, Test-Mail an chef@example.test)
 #   6b. Zweiter Lauf, neue Erstinstallation mit Sonderwerten: --port, --replicas, --website-key-file,
 #      --turnstile-secret-file, --backup-command (läuft vor Installation und Update), --admin-email/--admin-name
+#   6c. Schlüsselwechsel: settings.sh --rotate, --redeploy (App verschlüsselt neu), Rückweg
 #   7. Bestand: Einrichtung mit den Skripten und dem veröffentlichten Abbild von ALT_REF mit Standardwerten (ganze
 #      Adresse samt ssl-mode=required als Secret, Migration scheitert), dann update.sh von heute (stellt selbst um),
 #      Rückweg auf das alte Abbild, wieder vor, Datenbank per settings.sh ändern (falsches und richtiges Passwort)
@@ -208,7 +209,7 @@ ip=$(docker exec "$DB_ID" mariadb -N -unewsletter -pnur-smoke-test newsletter \
 [[ "$ip" == 203.0.113.7 ]] || fehler "gespeicherte Anmelde-IP ist '$ip' statt der Leser-IP 203.0.113.7 (Netz ingress: $INGRESS)"
 log "Leser-IP 203.0.113.7 gespeichert (Proxy-Netz ingress $INGRESS)"
 # Ohne Schlüssel ist die Website-Anbindung aus (404); an wäre 401 ohne Signatur (6b).
-website_code() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "$1/api/website/anmelden"; }
+website_code() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "$1/api/website/subscribe"; }
 code=$(website_code "$APP")
 [[ "$code" == 404 ]] || fehler "Website-Anmeldung ohne Schlüssel: $code statt 404"
 log "Website-Anbindung aus (Standard)"
@@ -327,6 +328,21 @@ h "$APP_SONDER/ready" >/dev/null || fehler "/ready auf dem abweichenden Port ant
 [[ "$(sicherungen)" == 2 ]] || fehler "Update ohne Backup"
 log "Sonderwerte: Port 38092, 2 Replikas, Website-Anbindung an, Sicherung vor Installation und Update, Einrichtungslink"
 
+log "6c. Schlüsselwechsel per settings.sh --rotate, danach Rückweg"
+"$P2/deploy/swarm/settings.sh" --rotate NEWSLETTER_ENCRYPTION_KEY >"$TMP/rotation.out" 2>&1 || { cat "$TMP/rotation.out"; fehler "--rotate scheitert"; }
+grep -qx "ENCRYPTION_KEY_OLD_SECRET=${STACK}_encryption_key" "$P2/.env" || fehler "alter Schlüssel nicht eingetragen"
+grep -q '^NEWSLETTER_ENCRYPTION_KEY=' "$P2/schluessel-sichern.txt" || fehler "neuer Schlüssel nicht zum Wegsichern abgelegt"
+"$P2/deploy/swarm/update.sh" --redeploy --yes >"$TMP/rotation2.out" 2>&1 || { cat "$TMP/rotation2.out"; fehler "Ausrollen nach dem Wechsel scheitert"; }
+docker service logs "${STACK}_app" >"$TMP/rotation.log" 2>&1 || true
+grep -Eq 'Schlüsselwechsel: [1-9][0-9]* Geheimnisse neu verschlüsselt' "$TMP/rotation.log" ||
+  { tail -20 "$TMP/rotation.log"; fehler "App hat nichts neu verschlüsselt"; }
+grep -qx 'ENCRYPTION_KEY_OLD_SECRET=' "$P2/.env" || fehler "alter Schlüssel nach dem Ausrollen noch eingetragen"
+"$P2/deploy/swarm/update.sh" --redeploy --yes >/dev/null 2>&1 || fehler "Ausrollen ohne alten Schlüssel scheitert"
+[[ "$(website_code "$APP_SONDER")" == 401 ]] || fehler "Website-Anbindung nach dem Wechsel nicht an (verschlüsselte Werte unlesbar?)"
+"$P2/deploy/swarm/update.sh" --rollback --yes >/dev/null 2>&1 || fehler "Rückweg nach dem Schlüsselwechsel scheitert"
+h "$APP_SONDER/ready" >/dev/null || fehler "nach dem Rückweg nicht bereit"
+log "Schlüsselwechsel: neu verschlüsselt, alter Schlüssel ausgehängt, Website-Anbindung an, Rückweg bereit"
+
 log "7. Bestand $ALT_REF: ganze Datenbank-Adresse mit ssl-mode=required als Secret"
 stack_weg
 # Passwort mit Sonderzeichen: Kodierung in der alten Adresse und Zerlegen müssen stimmen.
@@ -383,7 +399,7 @@ printf 'zweites nur-smoke\n' >"$TMP/pw-neu"
 "$S2" --set DB_USER=nl2 --secret-file "DB_PASSWORD=$TMP/pw-falsch" || fehler "settings.sh speichert nicht"
 "$U2" --redeploy --yes >"$TMP/falsch.out" 2>&1 && fehler "--redeploy mit falschem Passwort lief durch"
 bereit || fehler "App nach falschem Passwort nicht mehr bereit"
-log "falsches Passwort: Abbruch am Migrationsjob, App läuft weiter"
+log "falsches Passwort: Datenbankprüfung bricht ab, App läuft weiter"
 sleep 1 # eigener Secret-Name je Sekunde
 "$S2" --secret-file "DB_PASSWORD=$TMP/pw-neu" || fehler "settings.sh speichert nicht"
 "$U2" --redeploy --yes || fehler "--redeploy mit neuem Benutzer scheitert"

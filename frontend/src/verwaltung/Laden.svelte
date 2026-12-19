@@ -7,12 +7,14 @@
   let {
     form = 'liste',
     text = 'Wird geladen …',
+    rows,
     zeilen = 4,
     karten = 2,
     children,
   }: {
     form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau';
     text?: string;
+    rows?: number;
     zeilen?: number;
     karten?: 0 | 1 | 2;
     // Der Aufbau des fertigen Inhalts mit Beispielwerten: Beschriftungen bleiben stehen, Werte (`laden-wert`) und Knöpfe
@@ -66,7 +68,7 @@
         {/each}
       </div>
       <div class="flex flex-col gap-2 md:hidden">
-        {#each { length: zeilen }, i (i)}
+        {#each { length: rows ?? zeilen }, i (i)}
           <div class="flex h-[78px] flex-col gap-1 rounded-xl border p-3">
             {@render zeile('h-6', 'h-4 w-2/3 max-w-72')}
             <div class="flex items-center gap-2">
@@ -78,7 +80,7 @@
       </div>
     {:else if form === 'liste'}
       <div class="flex flex-col gap-2">
-        {#each { length: zeilen }, i (i)}
+        {#each { length: rows ?? zeilen }, i (i)}
           <div class="flex items-center justify-between gap-4 rounded-xl border p-4">
             <div class="flex min-w-0 flex-1 flex-col gap-2">
               <Skeleton class="h-4 w-2/3 max-w-72" />

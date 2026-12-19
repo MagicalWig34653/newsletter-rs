@@ -157,9 +157,80 @@ pub fn verarbeiten(daten: &[u8]) -> Result<Foto, String> {
     })
 }
 
+/// Photos in a newsletter point to the customer's own address when it has one (the system address must not appear in
+/// mails to readers). `basis` is [`crate::mandanten::Mandant::basis`]; on the system address nothing changes.
+pub fn to_customer_address(
+    c: &crate::versand::Campaign,
+    public_url: &str,
+    basis: &str,
+) -> crate::versand::Campaign {
+    let mut c = c.clone();
+    c.body_text = rewrite_photo_links(&c.body_text, public_url, basis, false);
+    c.body_html = c
+        .body_html
+        .map(|h| rewrite_photo_links(&h, public_url, basis, true));
+    c
+}
+
+/// Rewrites `<system>/fotos/<token>.jpg` for the customer's address: the same path on an own subdomain, or
+/// `<page>?action=photo&id=<token>` on a page of the customer's website (way A, the page serves the photo).
+pub(crate) fn rewrite_photo_links(text: &str, public_url: &str, basis: &str, html: bool) -> String {
+    if basis.starts_with(public_url) {
+        return text.to_string();
+    }
+    let from = format!("{}/fotos/", public_url.trim_end_matches('/'));
+    if !crate::links::is_website_page(basis) {
+        return text.replace(&from, &format!("{}/fotos/", basis.trim_end_matches('/')));
+    }
+    let amp = if html { "&amp;" } else { "&" };
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find(&from) {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + from.len()..];
+        let token_len = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(after.len());
+        match after[token_len..].starts_with(".jpg") {
+            true => {
+                out.push_str(&format!(
+                    "{basis}?action=photo{amp}id={}",
+                    &after[..token_len]
+                ));
+                rest = &after[token_len + 4..];
+            }
+            false => {
+                out.push_str(&from);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Öffentlicher Link eines gespeicherten Fotos.
 pub fn link(public_url: &str, token: &str) -> String {
     format!("{}/fotos/{token}.jpg", public_url.trim_end_matches('/'))
+}
+
+/// The image rule for newsletter HTML, used by every way to save a draft: only `https://` links or own photos.
+/// Embedded (`data:`), local and unencrypted images are not shown reliably by mail programs.
+pub fn images_allowed(html: &str, public_url: &str) -> bool {
+    let own = link(public_url, "").to_ascii_lowercase();
+    let own = own.trim_end_matches(".jpg");
+    let lower = html.to_ascii_lowercase();
+    lower.split("<img").skip(1).all(|rest| {
+        let tag = rest.split('>').next().unwrap_or_default();
+        tag.find("src").is_some_and(|i| {
+            let src = tag[i + 3..]
+                .trim_start()
+                .trim_start_matches('=')
+                .trim_start()
+                .trim_start_matches(['"', '\'']);
+            src.starts_with("https://") || src.starts_with(own)
+        })
+    })
 }
 
 /// Fertiges `<img>` für den HTML-Teil: höchstens 600 Pixel breit, auf dem Handy so breit wie die Mail.
@@ -219,6 +290,15 @@ impl Store {
     }
 
     /// JPEG eines Fotos oder `None`, wenn es den Token nicht (mehr) gibt.
+    /// A photo of this customer by its token (the page on the customer's website serves it).
+    pub async fn customer_photo(&self, token: &str) -> Result<Option<Vec<u8>>, sqlx::Error> {
+        sqlx::query_scalar("SELECT daten FROM fotos WHERE token = ? AND mandant_id = ?")
+            .bind(token)
+            .bind(self.mandant())
+            .fetch_optional(self.pool())
+            .await
+    }
+
     pub async fn foto(&self, token: &str) -> Result<Option<Vec<u8>>, sqlx::Error> {
         sqlx::query_scalar("SELECT daten FROM fotos WHERE token = ?")
             .bind(token)
@@ -254,6 +334,46 @@ mod tests {
         assert!(h.contains("alt=\"Team &amp; &quot;wir&quot;\""), "{h}");
         let klein = super::html("https://n.example.test/fotos/b.jpg", "x", 400, 300);
         assert!(klein.contains("width=\"400\" height=\"300\""), "{klein}");
+    }
+
+    #[test]
+    fn photo_links_follow_the_customer_address() {
+        let token = "A".repeat(43);
+        let source = format!(
+            "<img src=\"https://sys.example.test/fotos/{token}.jpg\"> https://sys.example.test/fotos/{token}.jpg"
+        );
+        // Own subdomain: same path on the customer's host.
+        assert_eq!(
+            super::rewrite_photo_links(
+                &source,
+                "https://sys.example.test",
+                "https://news.example.test",
+                true
+            ),
+            source.replace("sys.example.test", "news.example.test")
+        );
+        // Page on the website (way A): the page serves the photo; `&` is escaped inside HTML.
+        let page = "https://www.example.test/newsletter.php";
+        assert_eq!(
+            super::rewrite_photo_links(&source, "https://sys.example.test", page, true),
+            format!(
+                "<img src=\"{page}?action=photo&amp;id={token}\"> {page}?action=photo&amp;id={token}"
+            )
+        );
+        assert_eq!(
+            super::rewrite_photo_links(&source, "https://sys.example.test", page, false),
+            format!("<img src=\"{page}?action=photo&id={token}\"> {page}?action=photo&id={token}")
+        );
+        // System address: nothing changes.
+        assert_eq!(
+            super::rewrite_photo_links(
+                &source,
+                "https://sys.example.test",
+                "https://sys.example.test/k/x",
+                true
+            ),
+            source
+        );
     }
 
     #[test]

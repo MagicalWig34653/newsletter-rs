@@ -180,7 +180,7 @@ public function vormerken(string $tag, string $email, bool $einwilligung, string
 ```
 
 `POST /api/website/interesse`, gleicher Schlüssel, gleiche Signatur, gleiche Auswertung (200 ok, 422/429/503
-Ergebnis, 400/401/404 `AbgelehntException`). Gemeinsamer Sende-Teil mit `anmelden()` in eine private Methode; dessen
+Ergebnis, 400/401/404 `RejectedException`). Gemeinsamer Sende-Teil mit `anmelden()` in eine private Methode; dessen
 Signatur bleibt. README: Aufrufbeispiel mit sichtbaren Platzhaltern (`PLATZHALTER_EINWILLIGUNG`), ohne ausformulierten Text. Gegen einen alten Server gibt es 404 statt einer
 versehentlichen Newsletter-Anmeldung.
 
@@ -224,6 +224,8 @@ Verwaltung, `Status.svelte`, `Empfaenger.svelte`, `EmpfaengerEinzeln.svelte`, `A
 B baut gegen den Vertrag in Abschnitt 5 und nimmt die Browser-Tests nach dem Merge von A auf dessen Stand ab.
 
 ## 11. Spätere Mail zur Shop-Eröffnung (Skizze, nicht Teil der Stränge A und B)
+
+**Gebaut am 18.12.2026 (Karte 03B32A13);** maßgeblich ist der Eintrag in `docs/entscheidungen.md`.
 
 Vorgemerkte bekommen den Haupt-Newsletter nicht; die meisten sind laut Lino ohnehin schon Abonnenten und bekommen nur
 den Tag dazu, ihr Abo bleibt unverändert. Die Shop-Mail ist ein **eigener Versand an einen Tag**:

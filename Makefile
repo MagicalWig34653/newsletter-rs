@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung bilder-entwuerfe bilder-anmeldung bilder-tags bilder-personen bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -30,7 +30,7 @@ php-test:
 
 # setup.sh, settings.sh und update.sh --redeploy ohne Docker (Stubs), dazu shellcheck.
 deploy-skripte:
-	shellcheck -x deploy/swarm/*.sh deploy/compose/*.sh deploy/branch/export.sh scripts/db-common.sh scripts/backup-db.sh scripts/restore-db.sh scripts/swarm-deploy.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh
+	shellcheck -x deploy/swarm/*.sh deploy/compose/*.sh deploy/branch/export.sh scripts/db-common.sh scripts/backup-db.sh scripts/restore-db.sh scripts/swarm-deploy.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh scripts/test-swarm-password-rollback.sh
 	$(BASH5) scripts/test-deploy-skripte.sh
 
 e2e: frontend
@@ -43,13 +43,18 @@ bilder: frontend
 bilder-verwaltung: frontend
 	scripts/bilder-verwaltung.sh
 
+# Adresse in E-Mails (Karte 9BE7E000): Einstellungen, Formular-Dialog, Leserseite, hell/dunkel, Handy/Rechner.
+customer-domain-images: frontend
+	scripts/customer-domain-images.sh
+
 # Tags und Vormerkung: alle Zustände (390 px und Rechner, hell und dunkel) nach docs/bilder/tags/, nebenbei Browser-Test.
 bilder-tags: frontend
 	E2E_NUR_TAGS=1 TAGS_BILDER=$(CURDIR)/docs/bilder/tags scripts/e2e.sh
 
-# Seite je Person (Kunden zuordnen): alle Zustände nach docs/bilder/personen/, nebenbei Browser-Test.
-bilder-personen: frontend
-	E2E_NUR_PERSONEN=1 PERSONEN_BILDER=$(CURDIR)/docs/bilder/personen scripts/e2e.sh
+# Spam assessment on the draft page: every state, light/dark, desktop/phone, to docs/bilder/spam-check/ (also a browser test).
+spam-check-images: frontend
+	mkdir -p docs/bilder/spam-check
+	E2E_NUR_ENTWUERFE=1 SPAM_IMAGES=$(CURDIR)/docs/bilder/spam-check scripts/e2e.sh
 
 # Anmeldung mit Passwort: Einladung, Code, zweite Stufe, Konto, Sperre nach docs/bilder/anmeldung/.
 bilder-anmeldung: frontend

@@ -1,10 +1,13 @@
 //! HTTP: JSON-API für die Oberfläche, Auslieferung der Oberfläche, Ein-Klick-Abmeldung und Healthcheck.
 
+use crate::abos::Newsletter;
+use crate::link_address::CustomerHost;
 use crate::links;
 use crate::mailer::{self, Mailer};
 use crate::mailserver::Mailserver;
 use crate::mandanten::{self, Mandant};
 use crate::store::{SignupInput, Store, StoreError};
+use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -161,6 +164,18 @@ impl App {
         }
     }
 
+    /// The customer of a request: on a customer address always that customer, otherwise as asked (see [`App::kunde`]).
+    async fn customer_of(
+        &self,
+        host: &Option<Extension<CustomerHost>>,
+        customer_key: &str,
+    ) -> Result<Mandant, Response> {
+        match host {
+            Some(Extension(c)) => self.kunde(c.kennung.as_deref().unwrap_or_default()).await,
+            None => self.kunde(customer_key).await,
+        }
+    }
+
     /// Der Kunde zu einer Kennung aus Adresse oder Formular; leer: der erste. Unbekannt: 404.
     async fn kunde(&self, kennung: &str) -> Result<Mandant, Response> {
         let gefunden = if kennung.is_empty() {
@@ -249,68 +264,172 @@ pub fn router(o: Options) -> Router {
         )
         .route("/oauth/token", post(crate::oauth::token))
         .route("/oauth/revoke", post(crate::oauth::revoke));
-    Router::new()
+    let routes = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
         // Alias aus der Zeit vor dem Regelwerk, prüft wie /ready.
         .route("/healthz", get(ready))
+        .route(
+            crate::link_address::CHECK_PATH,
+            get(crate::host_routing::check_answer),
+        )
         .route("/", get(|| async { Redirect::to("/anmelden") }))
         .route("/anmelden", get(spa))
+        .route("/anmelden/{newsletter}", get(newsletter_spa))
         .route("/bestaetigen", get(spa))
         // POST auf den Abmelde-Link: Ein-Klick-Abmeldung der Mail-Programme (RFC 8058), ohne JavaScript.
         .route("/abmelden", get(spa).post(one_click))
         // Ziele der Links in der Vormerk-Mail.
         .route("/vormerkung/bestaetigen", get(spa))
-        .route("/vormerkung/abmelden", get(spa))
+        .route(
+            "/vormerkung/abmelden",
+            get(spa).post(one_click_preregistration),
+        )
         .route("/assets/{*path}", get(asset))
         .route("/fotos/{datei}", get(foto))
         .route("/thema.css", get(theme_css))
         // Die öffentlichen Seiten weiterer Kunden.
         .route("/k/{kennung}/anmelden", get(kunden_spa))
+        .route(
+            "/k/{kennung}/anmelden/{newsletter}",
+            get(kunden_newsletter_spa),
+        )
         .route("/k/{kennung}/bestaetigen", get(kunden_spa))
         .route("/k/{kennung}/abmelden", get(kunden_spa).post(one_click))
         .route("/k/{kennung}/vormerkung/bestaetigen", get(kunden_spa))
-        .route("/k/{kennung}/vormerkung/abmelden", get(kunden_spa))
+        .route(
+            "/k/{kennung}/vormerkung/abmelden",
+            get(kunden_spa).post(one_click_preregistration),
+        )
         .route("/k/{kennung}/thema.css", get(kunden_thema_css))
         // Server zu Server mit Signatur, daher ohne die Ursprungsprüfung der Browser-API.
-        .route("/api/website/anmelden", post(website_signup))
-        .route("/api/website/interesse", post(website_interesse))
+        // Opt-in ways: posted from any website by the embed code, open to every origin (no cookies involved).
+        .route("/api/ways/{public_id}", post(way_signup))
+        .merge(website_routes())
         .merge(api_routes)
         .merge(mcp_routes)
         .merge(crate::verwaltung::routes())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
-        .with_state(app)
+        .with_state(app.clone());
+    // The host mapping runs before routing (it rewrites customer addresses to `/k/<kennung>/…`).
+    Router::new()
+        .fallback_service(routes)
+        .layer(axum::middleware::from_fn_with_state(
+            app,
+            crate::host_routing::gate,
+        ))
 }
 
-/// Schutz vor Anfragen fremder Webseiten (CSRF): POST auf die API nur als JSON (`415` sonst; ein fremder
-/// Ursprung braucht dafür eine Vorabfrage, die ohne CORS-Freigabe scheitert) und, falls der Browser einen
-/// `Origin` mitschickt, nur vom eigenen Ursprung (`403` sonst). Abgelehnte Anfragen ändern nichts.
+/// Server-to-server API of the customer's website (signed, see [`crate::website`]). `anmelden` and `interesse` are the
+/// former names of `subscribe` and `preregister`, still sent by libraries already installed.
+fn website_routes() -> Router<Arc<App>> {
+    Router::new()
+        .route("/api/website/subscribe", post(website_signup))
+        .route("/api/website/preregister", post(website_preregister))
+        .route("/api/website/anmelden", post(website_signup))
+        .route("/api/website/interesse", post(website_preregister))
+        .route("/api/website/link", post(website_link))
+        .route("/api/website/photo", post(website_photo))
+        .route("/api/website/forms", post(website_form_signup))
+        .route_layer(axum::middleware::from_fn(english_wire_names))
+}
+
+/// Website and address API: the handlers answer in the former wire names (shared with the pages of this program). A
+/// library that signs with the former header gets them unchanged; everyone else gets the English names.
+pub(crate) async fn english_wire_names(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let former = req.headers().contains_key("x-newsletter-zeit");
+    let res = next.run(req).await;
+    let json = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes() == b"application/json");
+    if former || !json {
+        return res;
+    }
+    let (mut parts, body) = res.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, MAX_BODY).await else {
+        return failure("Read API answer", "body not readable");
+    };
+    let body = match serde_json::from_slice::<serde_json::Value>(&bytes) {
+        Ok(serde_json::Value::Object(fields)) => serde_json::Value::Object(english_fields(fields))
+            .to_string()
+            .into(),
+        _ => bytes,
+    };
+    parts.headers.remove(header::CONTENT_LENGTH);
+    Response::from_parts(parts, axum::body::Body::from(body))
+}
+
+fn english_fields(
+    fields: serde_json::Map<String, serde_json::Value>,
+) -> serde_json::Map<String, serde_json::Value> {
+    let english = |value: serde_json::Value| match value.as_str() {
+        Some("signatur") => "signature".into(),
+        Some("zuviele") => "rate_limited".into(),
+        Some("inhalt") => "content".into(),
+        Some("stoerung") => "unavailable".into(),
+        Some("leser_ip") => "reader_ip".into(),
+        Some("einwilligung") => "consent".into(),
+        Some("einwilligung_version") => "consent_version".into(),
+        Some("einwilligung_text") => "consent_text".into(),
+        Some("danke") => "accepted".into(),
+        Some("gespeichert") => "saved".into(),
+        _ => value,
+    };
+    fields
+        .into_iter()
+        .map(|(key, value)| match key.as_str() {
+            "fehler" => ("error".into(), english(value)),
+            "feld" => ("field".into(), english(value)),
+            "ergebnis" => ("result".into(), english(value)),
+            "sofort" => ("immediate".into(), value),
+            _ => (key, value),
+        })
+        .collect()
+}
+
+/// The one rule against requests of foreign websites (CSRF): a changing request is JSON (`415` otherwise; a
+/// foreign origin then needs a preflight, which fails without CORS) and, if the browser sends an `Origin`, comes
+/// from one of `allowed` (`403` otherwise).
+pub(crate) fn check_json_from_origin(h: &HeaderMap, allowed: &[&str]) -> Result<(), StatusCode> {
+    let json = h
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"));
+    if !json {
+        return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    if let Some(o) = h.get(header::ORIGIN)
+        && !allowed.iter().any(|a| o.as_bytes() == a.as_bytes())
+    {
+        tracing::warn!("Request from foreign origin rejected: {o:?}");
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(())
+}
+
+/// Public API: POSTs only from the own or the customer's address. Rejected requests change nothing.
 async fn same_origin_json(
     State(a): St,
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
     if req.method() == axum::http::Method::POST {
-        let h = req.headers();
-        let json = h
-            .get(header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(';').next())
-            .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"));
-        if !json {
+        let customer_origin = req
+            .extensions()
+            .get::<crate::link_address::CustomerHost>()
+            .map(|c| format!("https://{}", c.host));
+        let mut allowed = vec![a.origin.as_str()];
+        allowed.extend(customer_origin.as_deref());
+        if let Err(status) = check_json_from_origin(req.headers(), &allowed) {
             return api(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                json!({"fehler": "Bitte versuchen Sie es noch einmal."}),
-            );
-        }
-        if let Some(o) = h.get(header::ORIGIN)
-            && o.as_bytes() != a.origin.as_bytes()
-        {
-            tracing::warn!("API-Anfrage von fremdem Ursprung abgelehnt: {o:?}");
-            return api(
-                StatusCode::FORBIDDEN,
+                status,
                 json!({"fehler": "Bitte versuchen Sie es noch einmal."}),
             );
         }
@@ -418,7 +537,12 @@ async fn spa() -> Response {
 }
 
 /// Die Oberfläche mit Farbe des Kunden aus der Adresse.
-async fn kunden_spa(State(a): St, uri: axum::http::Uri, Path(kennung): Path<String>) -> Response {
+async fn kunden_spa(
+    State(a): St,
+    uri: axum::http::Uri,
+    host: Option<Extension<CustomerHost>>,
+    Path(kennung): Path<String>,
+) -> Response {
     let m = match a.kunde(&kennung).await {
         Ok(m) => m,
         Err(r) if r.status() == StatusCode::NOT_FOUND => return not_found(uri).await,
@@ -427,14 +551,59 @@ async fn kunden_spa(State(a): St, uri: axum::http::Uri, Path(kennung): Path<Stri
     let Some(f) = Assets::get("index.html") else {
         return spa().await;
     };
-    let html = String::from_utf8_lossy(&f.data).replace(
-        "href=\"/thema.css\"",
-        &format!("href=\"/k/{}/thema.css\"", m.kennung.unwrap_or_default()),
-    );
+    let kennung = m.kennung.unwrap_or_default();
+    let html = String::from_utf8_lossy(&f.data);
+    // On the customer's own address the paths have no `/k/…`; the page learns the customer from the meta tag.
+    let html = if host.is_some() {
+        html.replace(
+            "<head>",
+            &format!("<head><meta name=\"newsletter-customer\" content=\"{kennung}\">"),
+        )
+    } else {
+        html.replace(
+            "href=\"/thema.css\"",
+            &format!("href=\"/k/{kennung}/thema.css\""),
+        )
+    };
     let mut r = Html(html).into_response();
     r.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     r
+}
+
+/// Die Seite eines Newsletters; nicht öffentliche und unbekannte gibt es nicht.
+async fn newsletter_spa(State(a): St, uri: axum::http::Uri, Path(nl): Path<String>) -> Response {
+    match oeffentlich(&a, crate::mailserver::MANDANT, &nl).await {
+        Ok(true) => spa().await,
+        Ok(false) => not_found(uri).await,
+        Err(e) => failure("Newsletter lesen", e),
+    }
+}
+
+async fn kunden_newsletter_spa(
+    state: St,
+    uri: axum::http::Uri,
+    host: Option<Extension<CustomerHost>>,
+    Path((kennung, nl)): Path<(String, String)>,
+) -> Response {
+    let a = &state.0;
+    let m = match a.kunde(&kennung).await {
+        Ok(m) => m,
+        Err(r) if r.status() == StatusCode::NOT_FOUND => return not_found(uri).await,
+        Err(r) => return r,
+    };
+    match oeffentlich(a, m.id, &nl).await {
+        Ok(true) => kunden_spa(state, uri, host, Path(kennung)).await,
+        Ok(false) => not_found(uri).await,
+        Err(e) => failure("Newsletter lesen", e),
+    }
+}
+
+async fn oeffentlich(a: &App, mandant: u64, kennung: &str) -> Result<bool, StoreError> {
+    let liste = a.o.store.fuer(mandant).newsletter_liste().await?;
+    Ok(liste
+        .iter()
+        .any(|n| n.oeffentlich == 1 && n.kennung == kennung))
 }
 
 /// Unbekannte Seiten: Status 404 mit der Oberfläche (sie zeigt „Seite nicht gefunden“);
@@ -523,28 +692,56 @@ async fn farbe_css(a: &App, kennung: &str) -> Response {
 #[serde(default)]
 struct KundeParam {
     kunde: String,
+    /// Kennung des Newsletters der Seite `/anmelden/<kennung>`.
+    newsletter: String,
 }
 
-async fn settings(State(a): St, Query(q): Query<KundeParam>) -> Response {
-    let m = match a.kunde(&q.kunde).await {
+async fn settings(
+    State(a): St,
+    host: Option<Extension<CustomerHost>>,
+    Query(q): Query<KundeParam>,
+) -> Response {
+    let m = match a.customer_of(&host, &q.kunde).await {
         Ok(m) => m,
         Err(r) => return r,
     };
-    let texte = m.texte();
-    api(
-        StatusCode::OK,
-        json!({
-            "absender": a.absender_name(m.id).await,
-            "akzentfarbe": m.farbe(),
-            "ueberschrift": texte.heading,
-            "einleitung": texte.intro,
-            "knopf": texte.button,
-            "thema": texte.topic,
-            "datenschutz_url": m.datenschutz_url,
-            "impressum_url": m.impressum_url,
-            "frist_tage": crate::store::confirm_ttl().num_days(),
-        }),
-    )
+    let liste = match a.o.store.fuer(m.id).newsletter_liste().await {
+        Ok(l) => l,
+        Err(e) => return failure("Newsletter lesen", e),
+    };
+    let offen: Vec<&Newsletter> = liste.iter().filter(|n| n.oeffentlich == 1).collect();
+    let seite = offen.iter().find(|n| n.kennung == q.newsletter);
+    if seite.is_none() && !q.newsletter.is_empty() {
+        return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
+    }
+    // Texte: die der Seite eines Newsletters, sonst die des einzigen öffentlichen, sonst die des Kunden.
+    let texte = seite
+        .or(match offen.as_slice() {
+            [einer] => Some(einer),
+            _ => None,
+        })
+        .map_or_else(|| m.texte(), |n| n.texte(&m));
+    let mut v = json!({
+        "absender": a.absender_name(m.id).await,
+        "akzentfarbe": m.farbe(),
+        "ueberschrift": texte.heading,
+        "einleitung": texte.intro,
+        "knopf": texte.button,
+        "thema": texte.topic,
+        "datenschutz_url": m.datenschutz_url,
+        "impressum_url": m.impressum_url,
+        "frist_tage": crate::store::confirm_ttl().num_days(),
+    });
+    // Bei nur einem Newsletter bleibt die Antwort wie vor der Trennung (sein Name ist ein interner Vorgabename);
+    // die leere Liste heißt „zurzeit keine Anmeldung“.
+    if liste.len() > 1 || offen.is_empty() {
+        v["newsletter"] = json!(seite.map(|n| &n.kennung));
+        v["liste"] = offen
+            .iter()
+            .map(|n| json!({"kennung": n.kennung, "name": n.name, "beschreibung": n.beschreibung.as_deref().unwrap_or_default()}))
+            .collect();
+    }
+    api(StatusCode::OK, v)
 }
 
 #[derive(Deserialize, Default)]
@@ -556,10 +753,18 @@ struct SignupBody {
     quelle: String,
     /// Kennung des Kunden (Anmeldeseite unter `/k/<kennung>/`); leer: der erste.
     kunde: String,
+    /// Angekreuzte Newsletter (Kennungen); ohne das Feld der einzige öffentliche bzw. der Standard.
+    newsletters: Option<Vec<String>>,
 }
 
 fn clean_source(s: &str) -> String {
-    s.trim().chars().take(MAX_SOURCE).collect()
+    s.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(MAX_SOURCE)
+        .collect()
 }
 
 /// Eindeutige Normalform einer Adresse: lokaler Teil nur ASCII (Schreibweise bleibt), Domain nach IDNA
@@ -675,6 +880,7 @@ impl App {
 async fn signup(
     State(a): St,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    host: Option<Extension<CustomerHost>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -693,28 +899,97 @@ async fn signup(
     if !b.website.is_empty() {
         return thanks();
     }
-    let (email, source) = match check_signup(&b) {
+    let email = match check_email(&b) {
         Ok(v) => v,
         Err(r) => return r,
     };
-    match a.kunde(&b.kunde).await {
-        Ok(m) => store_signup(&a, &m, email, source, ip, now).await,
+    let kunde = match a.customer_of(&host, &b.kunde).await {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let wahl = match wahl(&a, &kunde, b.newsletters.as_deref()).await {
+        Ok(w) => w,
+        Err(r) => return r,
+    };
+    match check_einwilligung(&b) {
+        Ok(source) => store_signup(&a, &kunde, wahl, email, source, ip, now).await,
         Err(r) => r,
     }
 }
 
-fn thanks() -> Response {
-    api(StatusCode::OK, json!({"ergebnis": "danke"}))
+/// Die Newsletter, für die angemeldet wird.
+async fn wahl(
+    a: &App,
+    kunde: &Mandant,
+    gewuenscht: Option<&[String]>,
+) -> Result<Vec<Newsletter>, Response> {
+    let liste =
+        a.o.store
+            .fuer(kunde.id)
+            .newsletter_liste()
+            .await
+            .map_err(|e| failure("Newsletter lesen", e))?;
+    let offen: Vec<&Newsletter> = liste.iter().filter(|n| n.oeffentlich == 1).collect();
+    let ablehnen = |text: &str| {
+        Err(api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": text, "feld": "newsletter"}),
+        ))
+    };
+    let nicht_zur_wahl =
+        "Dieser Newsletter steht nicht zur Auswahl. Bitte laden Sie die Seite neu.";
+    match gewuenscht {
+        None => match offen.as_slice() {
+            [einer] => Ok(vec![(*einer).clone()]),
+            _ => match offen.iter().find(|n| n.standard == 1) {
+                Some(n) => Ok(vec![(*n).clone()]),
+                None => ablehnen(nicht_zur_wahl),
+            },
+        },
+        Some([]) => ablehnen("Bitte wählen Sie mindestens einen Newsletter."),
+        Some(kennungen) => {
+            let gewaehlt: Vec<Newsletter> = offen
+                .iter()
+                .filter(|n| kennungen.contains(&n.kennung))
+                .map(|n| (*n).clone())
+                .collect();
+            if kennungen
+                .iter()
+                .any(|k| !gewaehlt.iter().any(|n| &n.kennung == k))
+            {
+                return ablehnen(nicht_zur_wahl);
+            }
+            Ok(gewaehlt)
+        }
+    }
 }
 
-/// Prüft Adresse und Einwilligung; liefert Normalform der Adresse und Quelle.
-fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
-    let Some(email) = normalize_email(b.email.trim()) else {
-        return Err(api(
+fn thanks() -> Response {
+    danke(false)
+}
+
+/// Antwort auf Anmeldung und Vormerkung. `sofort`: Das Formular gilt ohne Bestätigungs-Mail. Das hängt nur an
+/// seiner Einstellung, nie an der Adresse: die Antwort verrät nicht, wer schon gespeichert ist.
+fn danke(sofort: bool) -> Response {
+    let mut v = json!({"ergebnis": "danke"});
+    if sofort {
+        v["sofort"] = json!(true);
+    }
+    api(StatusCode::OK, v)
+}
+
+/// Prüft die Adresse und liefert ihre Normalform.
+fn check_email(b: &SignupBody) -> Result<String, Response> {
+    normalize_email(b.email.trim()).ok_or_else(|| {
+        api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": INVALID_EMAIL, "feld": "email"}),
-        ));
-    };
+        )
+    })
+}
+
+/// Prüft die Einwilligung und liefert die Quelle.
+fn check_einwilligung(b: &SignupBody) -> Result<String, Response> {
     if !b.einwilligung {
         return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -725,63 +1000,103 @@ fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
     if source.is_empty() {
         source = "website".into();
     }
-    Ok((email, source))
+    Ok(source)
 }
 
-/// Speichert die Anmeldung und verschickt die Bestätigungs-Mail im Hintergrund.
+/// Adresse und Einwilligung zusammen; liefert Adresse und Quelle.
+fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
+    let email = check_email(b)?;
+    Ok((email, check_einwilligung(b)?))
+}
+
+/// Speichert die Anmeldung und verschickt je Newsletter eine Bestätigungs-Mail im Hintergrund.
 async fn store_signup(
     a: &App,
     kunde: &Mandant,
+    mut wahl: Vec<Newsletter>,
     email: String,
     source: String,
     ip: String,
     now: DateTime<Utc>,
 ) -> Response {
-    if !a.allow_mail(now) {
-        return thanks();
+    let st = a.o.store.fuer(kunde.id);
+    let sofort = match crate::newsletter::bestaetigungsmail(&st).await {
+        Ok(mail) => !mail,
+        Err(e) => return failure("Einstellung der Bestätigungs-Mail lesen", e),
+    };
+    // The global limit counts per mail; what exceeds it is dropped silently (same answer).
+    wahl.retain(|_| a.allow_mail(now));
+    if wahl.is_empty() {
+        return danke(sofort);
     }
     let input = SignupInput {
         email,
         source,
-        consent_version: match crate::newsletter::einwilligung_version(&a.o.store.fuer(kunde.id))
-            .await
-        {
-            Ok(v) => v,
-            Err(e) => return failure("Einwilligungsversion lesen", e),
-        },
+        // Je Newsletter seine eigene Version, siehe `signup_abos`.
+        consent_version: String::new(),
         ip,
         now,
     };
-    let token = match a.o.store.fuer(kunde.id).signup(&input).await {
+    let abos: Vec<(u64, String)> = wahl.iter().map(|n| (n.id, n.einwilligung())).collect();
+    let (stored, tokens) = match st.signup_abos(&input, &abos, sofort).await {
         Ok(t) => t,
         Err(e) => return failure("Anmeldung speichern", e),
     };
-    // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mail geht im Hintergrund raus,
+    // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mails gehen im Hintergrund raus,
     // immer an die gespeicherte Adresse des Kontakts.
-    if let Some((tok, stored)) = token
+    if !tokens.is_empty()
         && let Some(ms) = a.standard_mailserver("Bestätigungs-Mail", kunde.id).await
     {
-        let mail = mailer::confirm_mail(
-            &ms.absender_name,
-            &stored,
-            &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
-        );
-        a.outbox.send("Bestätigungs-Mail", ms, mail);
+        for (id, token) in tokens {
+            let Some(n) = wahl.iter().find(|n| n.id == id) else {
+                continue;
+            };
+            let ms = n.absender(&ms);
+            let mail = mailer::confirm_mail(
+                &ms.absender_name,
+                n.liste(),
+                &stored,
+                &links::confirm_link(&kunde.basis(&a.o.public_url), &token),
+            );
+            a.outbox.send("Bestätigungs-Mail", ms, mail);
+        }
     }
-    thanks()
+    danke(sofort)
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct WebsiteBody {
-    #[serde(flatten)]
-    form: SignupBody,
-    leser_ip: String,
+    email: String,
+    #[serde(alias = "einwilligung")]
+    consent: bool,
+    /// Honeypot: people never fill it.
+    website: String,
+    #[serde(alias = "quelle")]
+    source: String,
+    #[serde(alias = "leser_ip")]
+    reader_ip: String,
     turnstile: String,
-    /// Kennung des Tags; nur bei einer Vormerkung.
+    /// Newsletter key; without it the default newsletter (existing callers).
+    newsletter: String,
+    /// Id of the tag; preregistration only.
     tag: Option<String>,
-    einwilligung_version: String,
-    einwilligung_text: String,
+    #[serde(alias = "einwilligung_version")]
+    consent_version: String,
+    #[serde(alias = "einwilligung_text")]
+    consent_text: String,
+}
+
+impl WebsiteBody {
+    /// The fields shared with the signup page of this program.
+    fn signup(&self) -> SignupBody {
+        SignupBody {
+            email: self.email.clone(),
+            einwilligung: self.consent,
+            quelle: self.source.clone(),
+            ..Default::default()
+        }
+    }
 }
 
 /// Prüft die Signatur eines Website-Servers. Jeder Kunde hat seinen eigenen Schlüssel: wessen Schlüssel zur
@@ -813,15 +1128,12 @@ async fn website_tor(
     }
     let now = (a.o.clock)();
     let kopf = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
-    let Some((kunde, schluessel)) = zugaenge.into_iter().find(|(_, k)| {
-        crate::website::pruefen(
-            k,
-            kopf("x-newsletter-zeit"),
-            kopf("x-newsletter-signatur"),
-            body,
-            now.timestamp(),
-        )
-    }) else {
+    let time = kopf("x-newsletter-time").or_else(|| kopf("x-newsletter-zeit"));
+    let signature = kopf("x-newsletter-signature").or_else(|| kopf("x-newsletter-signatur"));
+    let Some((kunde, schluessel)) = zugaenge
+        .into_iter()
+        .find(|(_, k)| crate::website::pruefen(k, time, signature, body, now.timestamp()))
+    else {
         tracing::warn!("Website-Anmeldung mit ungültiger Signatur abgewiesen");
         return Err(api(StatusCode::UNAUTHORIZED, json!({"fehler": "signatur"})));
     };
@@ -836,7 +1148,7 @@ async fn website_tor(
 
 /// IP des Lesers, Drossel und Honeypot. `Err` ist die fertige Antwort.
 fn website_leser(a: &App, b: &WebsiteBody, now: DateTime<Utc>) -> Result<String, Response> {
-    let Ok(leser) = b.leser_ip.trim().parse::<std::net::IpAddr>() else {
+    let Ok(leser) = b.reader_ip.trim().parse::<std::net::IpAddr>() else {
         return Err(api(StatusCode::BAD_REQUEST, json!({"fehler": "leser_ip"})));
     };
     let ip = leser.to_string();
@@ -846,7 +1158,7 @@ fn website_leser(a: &App, b: &WebsiteBody, now: DateTime<Utc>) -> Result<String,
             json!({"fehler": "zuviele"}),
         ));
     }
-    if !b.form.website.is_empty() {
+    if !b.website.is_empty() {
         return Err(thanks());
     }
     Ok(ip)
@@ -900,19 +1212,32 @@ async fn website_signup(
         Ok(v) => v,
         Err(r) => return r,
     };
-    let (email, source) = match check_signup(&b.form) {
+    let (email, source) = match check_signup(&b.signup()) {
         Ok(v) => v,
         Err(r) => return r,
+    };
+    let liste = match a.o.store.fuer(kunde.id).newsletter_liste().await {
+        Ok(l) => l,
+        Err(e) => return failure("Newsletter lesen", e),
+    };
+    let Some(newsletter) = liste.into_iter().find(|n| {
+        if b.newsletter.is_empty() {
+            n.standard == 1
+        } else {
+            n.oeffentlich == 1 && n.kennung == b.newsletter
+        }
+    }) else {
+        return api(StatusCode::NOT_FOUND, json!({"fehler": "newsletter"}));
     };
     if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, ANMELDUNG_GESTOERT).await {
         return r;
     }
-    store_signup(&a, &kunde, email, source, ip, now).await
+    store_signup(&a, &kunde, vec![newsletter], email, source, ip, now).await
 }
 
 /// Vormerkung für einen Tag, die der Server der Website weiterreicht (Konzept Interessentenliste §3). Sie setzt
 /// nach der Bestätigung nur den Tag.
-async fn website_interesse(
+async fn website_preregister(
     State(a): St,
     uri: axum::http::Uri,
     headers: HeaderMap,
@@ -930,13 +1255,13 @@ async fn website_interesse(
         Err(r) => return r,
     };
     // Eigener Satz: die Meldung der Newsletter-Anmeldung passt hier nicht.
-    if !b.form.einwilligung {
+    if !b.consent {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": "Bitte bestätigen Sie die Einwilligung mit dem Häkchen.", "feld": "einwilligung"}),
         );
     }
-    let (email, quelle) = match check_signup(&b.form) {
+    let (email, quelle) = match check_signup(&b.signup()) {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -946,11 +1271,11 @@ async fn website_interesse(
             json!({"fehler": text, "feld": feld}),
         )
     };
-    let version = b.einwilligung_version.trim();
+    let version = b.consent_version.trim();
     if version.is_empty() || version.chars().count() > 64 {
         return abgelehnt("einwilligung_version", VORMERKEN_GESTOERT);
     }
-    let wortlaut = b.einwilligung_text.trim();
+    let wortlaut = b.consent_text.trim();
     if wortlaut.chars().count() > 1000 {
         return abgelehnt("einwilligung_text", VORMERKEN_GESTOERT);
     }
@@ -967,29 +1292,252 @@ async fn website_interesse(
         }
         Err(e) => return failure("Tag lesen", e),
     };
-    if !a.allow_mail(now) {
-        return thanks();
-    }
     let v = crate::tags::Vormerkung {
-        email: email.clone(),
+        email,
         version: version.into(),
         text: (!wortlaut.is_empty()).then(|| wortlaut.into()),
         quelle,
         ip,
         now,
     };
-    let token = match st.vormerken(&tag, &v).await {
-        Ok(t) => t,
-        Err(e) => return failure("Vormerkung speichern", e),
-    };
-    if let Some(token) = token
-        && let Some(ms) = a.standard_mailserver("Vormerk-Mail", kunde.id).await
-    {
-        let links = links::vormerkung_links(&kunde.basis(&a.o.public_url), &token);
-        let mail = mailer::vormerk_mail(&ms.absender_name, &email, &tag, links);
-        a.outbox.send("Vormerk-Mail", ms, mail);
+    match store_interest(&a, &kunde, &tag, v, None).await {
+        Ok(immediate) => danke(immediate),
+        Err(error) => failure("Vormerkung speichern", error),
     }
-    thanks()
+}
+
+/// Stores an entry for a tag and sends the confirmation mail; shared by the PHP library and the opt-in ways.
+async fn store_interest(
+    a: &App,
+    kunde: &Mandant,
+    tag: &crate::tags::Tag,
+    v: crate::tags::Vormerkung,
+    form_base: Option<&str>,
+) -> Result<bool, StoreError> {
+    if !a.allow_mail(v.now) {
+        return Ok(!tag.bestaetigungsmail);
+    }
+    let st = a.o.store.fuer(kunde.id);
+    let email = v.email.clone();
+    let token = st.vormerken(tag, &v).await?;
+    if let Some(token) = token
+        && let Some(ms) = a
+            .standard_mailserver("Interest confirmation email", kunde.id)
+            .await
+    {
+        let links = links::preregistration_links(
+            &kunde.confirm_basis(&a.o.public_url, form_base),
+            &kunde.basis(&a.o.public_url),
+            &token,
+        );
+        let mail = mailer::vormerk_mail(&ms.absender_name, &email, tag, links);
+        a.outbox.send("Interest confirmation email", ms, mail);
+    }
+    Ok(!tag.bestaetigungsmail)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct WayBody {
+    email: String,
+    consent: bool,
+    consent_text: String,
+    /// Honeypot: people never fill it.
+    website: String,
+    turnstile: String,
+}
+
+#[derive(Deserialize)]
+struct WebsiteFormBody {
+    form_id: String,
+    #[serde(alias = "leser_ip")]
+    reader_ip: std::net::IpAddr,
+    #[serde(flatten)]
+    entry: WayBody,
+}
+
+/// Entry from an opt-in way's embed code (card B21060E7). Same checks and double opt-in as the PHP library, but
+/// the reader's IP comes from the connection and Turnstile is optional per way.
+async fn way_signup(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(public_id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let mut r = way_signup_inner(&a, peer, &public_id, &headers, &body).await;
+    r.headers_mut()
+        .insert("access-control-allow-origin", HeaderValue::from_static("*"));
+    r
+}
+
+async fn way_signup_inner(
+    a: &App,
+    peer: SocketAddr,
+    public_id: &str,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Response {
+    let now = (a.o.clock)();
+    let ip = client_ip(headers, peer, &a.o.installation.proxys());
+    if !a.allow(&limit_key(&ip), now) {
+        return api(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"fehler": "Zu viele Versuche. Bitte warten Sie kurz."}),
+        );
+    }
+    let (customer_id, way) = match a.o.store.way_public(public_id).await {
+        Ok((customer_id, way)) if way.integration == crate::ways::Integration::Domain => {
+            (customer_id, way)
+        }
+        Ok(_) | Err(StoreError::NotFound) => return form_not_found(),
+        Err(error) => return failure("Read opt-in form", error),
+    };
+    let Ok(entry) = serde_json::from_slice::<WayBody>(body) else {
+        return form_error(StatusCode::BAD_REQUEST, VORMERKEN_GESTOERT);
+    };
+    let customers = match mandanten::liste(&a.o.store).await {
+        Ok(customers) => customers,
+        Err(error) => return failure("Read form customer", error),
+    };
+    let Some(customer) = customers
+        .into_iter()
+        .find(|customer| customer.id == customer_id)
+    else {
+        return form_not_found();
+    };
+    submit_way(a, &customer, way, entry, ip, now).await
+}
+
+/// The form ID is part of the signed body, and a website key can only submit for its own customer.
+async fn website_form_signup(
+    State(a): St,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let (customer, _, now) = match website_tor(&a, uri, &headers, &body).await {
+        Ok(context) => context,
+        Err(response) => return response,
+    };
+    let Ok(request) = serde_json::from_slice::<WebsiteFormBody>(&body) else {
+        return form_error(StatusCode::BAD_REQUEST, VORMERKEN_GESTOERT);
+    };
+    let ip = request.reader_ip.to_string();
+    if !a.allow(&limit_key(&ip), now) {
+        return form_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Zu viele Versuche. Bitte warten Sie kurz.",
+        );
+    }
+    let way = match a.o.store.way_public(&request.form_id).await {
+        Ok((customer_id, way))
+            if customer_id == customer.id && way.integration == crate::ways::Integration::Php =>
+        {
+            way
+        }
+        Ok(_) | Err(StoreError::NotFound) => return form_not_found(),
+        Err(error) => return failure("Read opt-in form", error),
+    };
+    submit_way(&a, &customer, way, request.entry, ip, now).await
+}
+
+fn form_not_found() -> Response {
+    form_error(
+        StatusCode::NOT_FOUND,
+        "Dieses Formular ist nicht verfügbar.",
+    )
+}
+
+fn form_error(status: StatusCode, message: &str) -> Response {
+    // Older snippets read the German error key.
+    api(status, json!({"message": message, "fehler": message}))
+}
+
+fn form_field_error(field: &str, message: &str) -> Response {
+    api(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({"message": message, "field": field, "fehler": message, "feld": field}),
+    )
+}
+
+fn form_thanks(immediate: bool) -> Response {
+    // The German keys keep the already installed snippets working.
+    let mut result = json!({"ok": true, "immediate": immediate, "ergebnis": "danke"});
+    if immediate {
+        result["sofort"] = json!(true);
+    }
+    api(StatusCode::OK, result)
+}
+
+async fn submit_way(
+    a: &App,
+    customer: &Mandant,
+    way: crate::ways::Way,
+    entry: WayBody,
+    ip: String,
+    now: DateTime<Utc>,
+) -> Response {
+    if !entry.website.is_empty() {
+        return form_thanks(!way.confirmation_mail);
+    }
+    let Some(email) = normalize_email(entry.email.trim()) else {
+        return form_field_error("email", INVALID_EMAIL);
+    };
+    if !way.published && way.test_email.as_deref() != Some(&crate::store::norm_key(&email)) {
+        return form_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Dieses Formular ist noch im Test. Eine Anmeldung für alle ist noch nicht möglich.",
+        );
+    }
+    if !entry.consent {
+        return form_field_error(
+            "consent",
+            "Bitte bestätigen Sie die Einwilligung mit dem Häkchen.",
+        );
+    }
+    if way.turnstile {
+        let access = crate::website::Zugang {
+            schluessel: String::new(),
+            turnstile_secret: customer
+                .turnstile_secret
+                .as_deref()
+                .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
+                .unwrap_or_default(),
+            turnstile_url: a.o.turnstile_url.clone(),
+        };
+        match crate::website::turnstile(&access, entry.turnstile.trim(), &ip).await {
+            crate::website::Turnstile::Bestanden => {}
+            crate::website::Turnstile::NichtBestanden => {
+                return form_field_error(
+                    "turnstile",
+                    "Die Sicherheitsprüfung hat nicht geklappt. Bitte versuchen Sie es noch einmal.",
+                );
+            }
+            crate::website::Turnstile::NichtErreichbar => {
+                return form_error(StatusCode::SERVICE_UNAVAILABLE, VORMERKEN_GESTOERT);
+            }
+        }
+    }
+    let store = a.o.store.fuer(customer.id);
+    let mut tag = match store.tag(way.tag_id).await {
+        Ok(tag) => tag,
+        Err(error) => return failure("Read opt-in form tag", error),
+    };
+    tag.bestaetigungsmail = way.confirmation_mail;
+    let wording: String = entry.consent_text.trim().chars().take(1000).collect();
+    let record = crate::tags::Vormerkung {
+        email,
+        version: format!("weg-{}", way.public_id),
+        text: (!wording.is_empty()).then_some(wording),
+        quelle: clean_source(&way.name),
+        ip,
+        now,
+    };
+    match store_interest(a, customer, &tag, record, way.confirm_base().as_deref()).await {
+        Ok(immediate) => form_thanks(immediate),
+        Err(error) => failure("Save opt-in form entry", error),
+    }
 }
 
 async fn vormerkung_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
@@ -1009,7 +1557,7 @@ async fn vormerkung_bestaetigen(
     match a
         .o
         .store
-        .vormerkung_bestaetigen(&token_body(&body), (a.o.clock)(), &ip)
+        .vormerkung_bestaetigen(&token_body(&body).token, (a.o.clock)(), &ip)
         .await
     {
         Ok(()) => api(StatusCode::OK, json!({"ergebnis": "bestaetigt"})),
@@ -1025,7 +1573,12 @@ async fn austragen_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Respons
 }
 
 async fn austragen(State(a): St, body: Bytes) -> Response {
-    match a.o.store.austragen(&token_body(&body), (a.o.clock)()).await {
+    match a
+        .o
+        .store
+        .austragen(&token_body(&body).token, (a.o.clock)())
+        .await
+    {
         Ok(()) => api(StatusCode::OK, json!({"ergebnis": "ausgetragen"})),
         Err(e) => invalid_link("austragen", e),
     }
@@ -1044,6 +1597,7 @@ struct LinkBody {
 async fn unsubscribe_link(
     State(a): St,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    host: Option<Extension<CustomerHost>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -1070,7 +1624,7 @@ async fn unsubscribe_link(
     if !a.allow_mail(now) {
         return sent();
     }
-    let kunde = match a.kunde(&b.kunde).await {
+    let kunde = match a.customer_of(&host, &b.kunde).await {
         Ok(m) => m,
         Err(r) => return r,
     };
@@ -1083,10 +1637,21 @@ async fn unsubscribe_link(
     {
         Ok(c) => {
             if let Some(ms) = a.standard_mailserver("Abmelde-Link", kunde.id).await {
+                let st = a.o.store.fuer(kunde.id);
+                let abos = match st.newsletter_liste().await {
+                    Ok(l) if l.len() > 1 => st.abmelde_links(c.id).await,
+                    Ok(_) => Ok(vec![]),
+                    Err(e) => Err(e),
+                };
+                let abos = match abos {
+                    Ok(a) => a,
+                    Err(e) => return failure("Abmelde-Link", e),
+                };
                 let mail = mailer::unsubscribe_link_mail(
                     &ms.absender_name,
                     &c,
                     &kunde.basis(&a.o.public_url),
+                    &abos,
                 );
                 // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.
                 a.outbox.send("Abmelde-Link", ms, mail);
@@ -1102,18 +1667,33 @@ async fn unsubscribe_link(
 #[serde(default)]
 struct TokenParam {
     token: String,
+    /// Nur beim Abmelden: auch von allen anderen Newslettern.
+    alle: bool,
 }
 
-fn token_body(body: &Bytes) -> String {
-    serde_json::from_slice::<TokenParam>(body)
-        .map(|t| t.token)
-        .unwrap_or_default()
+fn token_body(body: &Bytes) -> TokenParam {
+    serde_json::from_slice::<TokenParam>(body).unwrap_or_default()
+}
+
+/// Der Newsletter eines Links, wenn die Seiten ihn nennen sollen (Kunde mit mehreren).
+async fn benannt(a: &App, id: Option<u64>) -> Result<Option<Newsletter>, StoreError> {
+    match id {
+        Some(id) => Ok(Some(a.o.store.newsletter(id).await?).filter(|n| n.liste().is_some())),
+        None => Ok(None),
+    }
 }
 
 async fn check_confirm(State(a): St, Query(q): Query<TokenParam>) -> Response {
-    match a.o.store.check_confirm_token(&q.token, (a.o.clock)()).await {
-        Ok(()) => api(StatusCode::OK, json!({"ok": true})),
-        Err(e) => invalid_link("bestaetigen", e),
+    let nl = match a.o.store.bestaetigung(&q.token, (a.o.clock)()).await {
+        Ok(id) => benannt(&a, id).await,
+        Err(e) => return invalid_link("bestaetigen", e),
+    };
+    match nl {
+        Ok(n) => api(
+            StatusCode::OK,
+            json!({"ok": true, "newsletter": n.map(|n| n.name)}),
+        ),
+        Err(e) => failure("Newsletter lesen", e),
     }
 }
 
@@ -1124,24 +1704,55 @@ async fn confirm(
     body: Bytes,
 ) -> Response {
     let ip = client_ip(&headers, peer, &a.o.installation.proxys());
-    let c = match a
+    let (c, id) = match a
         .o
         .store
-        .confirm(&token_body(&body), (a.o.clock)(), &ip)
+        .confirm_abo(&token_body(&body).token, (a.o.clock)(), &ip)
         .await
     {
         Ok(c) => c,
         Err(e) => return invalid_link("bestaetigen", e),
     };
+    match welcome(&a, &c, id).await {
+        Ok((list, topic)) => api(
+            StatusCode::OK,
+            json!({"ergebnis": "bestaetigt", "newsletter": list, "thema": topic}),
+        ),
+        Err(r) => r,
+    }
+}
+
+/// Welcome mail after a confirmation (only a greeting: the subscription counts even if it fails).
+/// Returns the newsletter name (only for customers with several) and its topic for the page.
+async fn welcome(
+    a: &App,
+    c: &crate::store::Contact,
+    id: Option<u64>,
+) -> Result<(Option<String>, String), Response> {
     let kunde = match a.o.store.fuer(c.mandant_id).kunde().await {
         Ok(m) => m,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return Err(failure("Kunde lesen", e)),
     };
+    // Beim Wechsel der Adresse gehört der Link zu keinem Newsletter.
+    let nl = match id {
+        Some(id) => match a.o.store.newsletter(id).await {
+            Ok(n) => Some(n),
+            Err(e) => return Err(failure("Newsletter lesen", e)),
+        },
+        None => None,
+    };
+    let thema = nl
+        .as_ref()
+        .map_or_else(|| kunde.texte(), |n| n.texte(&kunde))
+        .topic;
+    let liste = nl.as_ref().and_then(Newsletter::liste);
     if let Some(ms) = a.standard_mailserver("Willkommens-Mail", kunde.id).await {
+        let ms = nl.as_ref().map_or_else(|| ms.clone(), |n| n.absender(&ms));
         let mail = mailer::welcome_mail(
             &ms.absender_name,
-            &kunde.texte().topic,
-            &c,
+            liste,
+            &thema,
+            c,
             &kunde.basis(&a.o.public_url),
         );
         match tokio::time::timeout(
@@ -1156,53 +1767,240 @@ async fn confirm(
             Err(e) => tracing::error!("Willkommens-Mail senden: {e}"),
         }
     }
-    api(StatusCode::OK, json!({"ergebnis": "bestaetigt"}))
+    Ok((liste.map(str::to_string), thema))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct WebsiteLinkBody {
+    action: String,
+    token: String,
+    reader_ip: String,
+    /// false: only check (opening the page), true: carry out (the reader pressed the button or one-click POST).
+    run: bool,
+}
+
+/// Way A: the page on the customer's website forwards a reader link (signed with the website key). The token must
+/// belong to the customer of the key. Same store functions as the pages of this program.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct WebsitePhotoBody {
+    token: String,
+}
+
+/// Photo of a newsletter for the page on the customer's website (way A): the page asks signed and serves the image
+/// under its own address, so mails with photos do not show the address of the newsletter system.
+async fn website_photo(
+    State(a): St,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let (kunde, _, _) = match website_tor(&a, uri, &headers, &body).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let b = serde_json::from_slice::<WebsitePhotoBody>(&body).unwrap_or_default();
+    if b.token.len() != 43 {
+        return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
+    }
+    match a.o.store.fuer(kunde.id).customer_photo(&b.token).await {
+        Ok(Some(jpeg)) => {
+            let mut r = jpeg.into_response();
+            r.headers_mut()
+                .insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+            r
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
+        Err(e) => failure("Foto der Website", e),
+    }
+}
+
+async fn website_link(
+    State(a): St,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let (kunde, _, now) = match website_tor(&a, uri, &headers, &body).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let b = serde_json::from_slice::<WebsiteLinkBody>(&body).unwrap_or_default();
+    let invalid = |status: StatusCode| api(status, json!({"result": "invalid"}));
+    let result = |r: Result<&str, StoreError>| match r {
+        Ok(e) => api(StatusCode::OK, json!({"result": e})),
+        Err(StoreError::NotFound) => invalid(StatusCode::NOT_FOUND),
+        Err(StoreError::Expired) => api(StatusCode::GONE, json!({"result": "expired"})),
+        Err(e) => failure("Link der Website", e),
+    };
+    if !matches!(
+        b.action.as_str(),
+        "confirm" | "unsubscribe" | "preregister-confirm" | "preregister-remove"
+    ) {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "action"}),
+        );
+    }
+    match crate::link_address::token_customer(&a.o.store, &b.token).await {
+        Ok(Some(m)) if m == kunde.id => {}
+        Ok(_) => return invalid(StatusCode::NOT_FOUND),
+        Err(e) => return failure("Link zuordnen", e),
+    }
+    let ip = b
+        .reader_ip
+        .parse::<std::net::IpAddr>()
+        .map(|i| i.to_string())
+        .unwrap_or_default();
+    let st = &a.o.store;
+    match (b.action.as_str(), b.run) {
+        ("confirm", false) => result(st.bestaetigung(&b.token, now).await.map(|_| "valid")),
+        ("confirm", true) => match st.confirm_abo(&b.token, now, &ip).await {
+            Ok((c, id)) => match welcome(&a, &c, id).await {
+                Ok(_) => result(Ok("confirmed")),
+                Err(r) => r,
+            },
+            Err(e) => result(Err(e)),
+        },
+        ("unsubscribe", false) => result(st.abmeldung(&b.token).await.map(|_| "valid")),
+        ("unsubscribe", true) => result(
+            st.abmelden(&b.token, now, false)
+                .await
+                .map(|_| "unsubscribed"),
+        ),
+        ("preregister-confirm", false) => {
+            result(st.vormerkung_pruefen(&b.token, now).await.map(|_| "valid"))
+        }
+        ("preregister-confirm", true) => result(
+            st.vormerkung_bestaetigen(&b.token, now, &ip)
+                .await
+                .map(|()| "confirmed"),
+        ),
+        ("preregister-remove", false) => {
+            result(st.austragen_pruefen(&b.token).await.map(|_| "valid"))
+        }
+        _ => result(st.austragen(&b.token, now).await.map(|()| "removed")),
+    }
 }
 
 async fn check_unsubscribe(State(a): St, Query(q): Query<TokenParam>) -> Response {
-    match a.o.store.check_unsubscribe_token(&q.token).await {
-        Ok(()) => api(StatusCode::OK, json!({"ok": true})),
-        Err(e) => invalid_link("abmelden", e),
+    let nl = match a.o.store.abmeldung(&q.token).await {
+        Ok(id) => benannt(&a, id).await,
+        Err(e) => return invalid_link("abmelden", e),
+    };
+    match nl {
+        Ok(n) => api(
+            StatusCode::OK,
+            json!({"ok": true, "newsletter": n.map(|n| n.name)}),
+        ),
+        Err(e) => failure("Newsletter lesen", e),
     }
 }
 
 async fn unsubscribe(State(a): St, body: Bytes) -> Response {
-    match a
-        .o
-        .store
-        .unsubscribe(&token_body(&body), (a.o.clock)())
-        .await
-    {
-        Ok(_) => api(StatusCode::OK, json!({"ergebnis": "abgemeldet"})),
-        Err(e) => invalid_link("abmelden", e),
+    let b = token_body(&body);
+    let r = match a.o.store.abmelden(&b.token, (a.o.clock)(), b.alle).await {
+        Ok(r) => r,
+        Err(e) => return invalid_link("abmelden", e),
+    };
+    match benannt(&a, r.newsletter).await {
+        Ok(n) => api(
+            StatusCode::OK,
+            json!({"ergebnis": "abgemeldet", "newsletter": n.map(|n| n.name), "weitere": r.weitere}),
+        ),
+        Err(e) => failure("Newsletter lesen", e),
+    }
+}
+
+/// Back to the signup page of the same customer (on its own address without `/k/…`).
+fn signup_path(
+    uri: &axum::http::Uri,
+    host: Option<&Extension<CustomerHost>>,
+    page: &str,
+) -> String {
+    match host {
+        Some(_) => "/anmelden".to_string(),
+        None => format!(
+            "{}/anmelden",
+            uri.path().strip_suffix(page).unwrap_or_default()
+        ),
+    }
+}
+
+fn one_click_page(signup: &str, status: StatusCode, title: &str, text: &str) -> Response {
+    let html = format!(
+        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title></head>\
+         <body><main><h1>{title}</h1><p>{text}</p><p><a href=\"{signup}\">Zur Anmeldung</a></p></main></body></html>"
+    );
+    let mut r = (status, Html(html)).into_response();
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// One-click removal (RFC 8058) for mails to a tag.
+async fn one_click_preregistration(
+    State(a): St,
+    uri: axum::http::Uri,
+    host: Option<Extension<CustomerHost>>,
+    Query(q): Query<TokenParam>,
+) -> Response {
+    let signup = signup_path(&uri, host.as_ref(), "/vormerkung/abmelden");
+    match a.o.store.austragen(&q.token, (a.o.clock)()).await {
+        Ok(()) => one_click_page(
+            &signup,
+            StatusCode::OK,
+            "Sie sind ausgetragen",
+            "Diese Mails bekommen Sie nicht mehr. Ein Newsletter-Abo bleibt bestehen.",
+        ),
+        Err(e) => {
+            tracing::warn!("one-click removal: {e}");
+            let status = match e {
+                crate::store::StoreError::NotFound => StatusCode::NOT_FOUND,
+                _ => StatusCode::SERVICE_UNAVAILABLE,
+            };
+            one_click_page(
+                &signup,
+                status,
+                "Das hat leider nicht geklappt",
+                "Wir konnten den Eintrag mit diesem Link nicht löschen.",
+            )
+        }
     }
 }
 
 /// Ein-Klick-Abmeldung (RFC 8058): POST auf den Link aus `List-Unsubscribe`, Token in der URL.
 /// Antwortet mit einer kleinen Seite ohne Skript, falls ein Mensch sie sieht.
-async fn one_click(State(a): St, Query(q): Query<TokenParam>) -> Response {
-    let page = |status: StatusCode, title: &str, text: &str| {
-        let html = format!(
-            "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
-             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-             <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title></head>\
-             <body><main><h1>{title}</h1><p>{text}</p><p><a href=\"/anmelden\">Zur Anmeldung</a></p></main></body></html>"
-        );
-        let mut r = (status, Html(html)).into_response();
-        r.headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        r
-    };
-    match a.o.store.unsubscribe(&q.token, (a.o.clock)()).await {
-        Ok(_) => page(
-            StatusCode::OK,
-            "Sie sind abgemeldet",
-            "Sie erhalten ab jetzt keinen Newsletter mehr von uns.",
-        ),
+async fn one_click(
+    State(a): St,
+    uri: axum::http::Uri,
+    host: Option<Extension<CustomerHost>>,
+    Query(q): Query<TokenParam>,
+) -> Response {
+    let signup = signup_path(&uri, host.as_ref(), "/abmelden");
+    let page = |status, title, text| one_click_page(&signup, status, title, text);
+    match a.o.store.abmelden(&q.token, (a.o.clock)(), false).await {
+        Ok(r) => {
+            let text = match benannt(&a, r.newsletter).await {
+                Ok(Some(n)) => format!(
+                    "Von „{}“ bekommen Sie keine E-Mails mehr.",
+                    crate::hilfe::html_escape(&n.name)
+                ),
+                Ok(None) => "Sie erhalten ab jetzt keinen Newsletter mehr von uns.".into(),
+                Err(e) => {
+                    tracing::error!("Ein-Klick-Abmeldung: Newsletter lesen: {e}");
+                    "Sie sind abgemeldet.".into()
+                }
+            };
+            page(StatusCode::OK, "Sie sind abgemeldet", &text)
+        }
         Err(StoreError::NotFound | StoreError::Expired) => page(
             StatusCode::NOT_FOUND,
             "Dieser Link ist nicht mehr gültig",
-            "Wir können diesen Link zum Abbestellen leider nicht zuordnen.",
+            "Wir können diesen Abmelde-Link leider nicht zuordnen.",
         ),
         Err(e @ (StoreError::Db(_) | StoreError::State(_))) => {
             tracing::error!("Ein-Klick-Abmeldung: {e}");

@@ -228,7 +228,8 @@
     opacity: 1;
   }
 }
-.inhalt-ein {
+.inhalt-ein,
+.content-enter {
   animation: inhalt-ein 0.2s ease-out both;
 }
 .platz-puls {
@@ -238,6 +239,8 @@
    (`laden-wert`) und Knöpfe werden zu Balken in Textgröße. So brechen Zeilen bei jeder Breite wie im fertigen Inhalt um. */
 .laden-text .laden-wert {
   border-radius: 0.25rem;
+  /* Resting fill: stays visible when the pulse is off (reduced motion, screenshots without animations). */
+  background-color: color-mix(in oklab, var(--foreground) 10%, transparent);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   animation: platz-puls 2.4s ease-in-out infinite;
@@ -286,7 +289,8 @@
 }
 
 /* Native Auswahlfelder im Stil der Eingabefelder. */
-.feld-auswahl {
+.feld-auswahl,
+.field-select {
   appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
     linear-gradient(135deg, currentColor 50%, transparent 50%);

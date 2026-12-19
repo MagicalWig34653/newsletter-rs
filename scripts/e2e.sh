@@ -11,9 +11,10 @@ MP_NAME=${E2E_MP_NAME:-${CONTAINER_PRAEFIX:-newsletter-rs-e2e}-mailpit}
 TMP=$(mktemp -d)
 APP_PID=""
 TEXTE_PID=""
+ABOS_PID=""
 
 aufraeumen() {
-  for p in "$APP_PID" "$TEXTE_PID"; do
+  for p in "$APP_PID" "$TEXTE_PID" "$ABOS_PID"; do
     if [[ -n "$p" ]]; then kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; fi
   done
   if [[ -z "${E2E_EXTERN:-}" ]]; then container_weg "$DB_NAME" "$MP_NAME"; fi
@@ -46,7 +47,13 @@ fi
 
 echo "Browser-E2E-Tests …"
 playwright_bereit
-if [[ -z "$NUR" ]]; then
+if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}" ]]; then
+echo "Browser-E2E: erste Einrichtung ohne Mailserver …"
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETUP:-browser_setup}"
+APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/setup.log"
+SETUP_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email einrichtung@example.test --name Einrichtung)
+VERWALTER_LINK=$SETUP_LINK node "$ROOT/e2e/setup.mjs" || { cat "$TMP/setup.log"; exit 1; }
+app_stopp
 # Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was konfiguriert ist. Eigene Datenbank, denn die
 # Werte der Umgebung gehen beim ersten Start einmal in die Datenbank (danach gilt die Verwaltung).
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXTE:-browser_texte}"
@@ -58,8 +65,22 @@ app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" \
 TEXTE_PID=$APP_PID BASE_TEXTE=$BASE
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB:-browser}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_MCP_HTTP=an NEWSLETTER_TRUSTED_PROXIES=127.0.0.1
-BASE=$BASE BASE_TEXTE=$BASE_TEXTE MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/browser.mjs" ||
-  { cat "$TMP/app.log" "$TMP/texte.log"; exit 1; }
+APP_BROWSER_PID=$APP_PID APP_BROWSER_BASE=$BASE APP_BROWSER_DB_URL=$APP_DB_URL
+# Dritte Instanz mit zwei Newslettern. Die Verwaltung dafür kommt mit Stufe D, bis dahin direkt in der Datenbank.
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ABOS:-browser_abos}"
+app_start "$ROOT/target/debug/newsletter" "$TMP/abos.log"
+ABOS_PID=$APP_PID BASE_ABOS=$BASE
+docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" "${E2E_BROWSER_DB_ABOS:-browser_abos}" -e \
+  "UPDATE newsletters SET name = 'Praxis-Neuigkeiten', beschreibung = 'Neues aus der Praxis, etwa einmal im Monat';
+   INSERT INTO newsletters (mandant_id, kennung, name, beschreibung, ueberschrift, einleitung) VALUES
+     (1, 'rezepte', 'Rezepte & Tipps', 'Monatliche Ernährungstipps', 'Rezepte aus der Küche', 'Jeden Monat ein Rezept.')"
+# Ab hier gilt wieder die zweite Instanz samt ihrer Datenbank (`app_befehl` für den ersten Verwalter).
+APP_PID=$APP_BROWSER_PID BASE=$APP_BROWSER_BASE APP_DB_URL=$APP_BROWSER_DB_URL
+BASE=$BASE BASE_TEXTE=$BASE_TEXTE BASE_ABOS=$BASE_ABOS MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/browser.mjs" ||
+  { cat "$TMP/app.log" "$TMP/texte.log" "$TMP/abos.log"; exit 1; }
+kill "$ABOS_PID" 2>/dev/null || true
+wait "$ABOS_PID" 2>/dev/null || true
+ABOS_PID=""
 
 echo "Browser-E2E der Verwalter-Oberfläche …"
 # Erster Verwalter wie auf dem Server: einmaliger Link aus `newsletter benutzer anlegen`.
@@ -114,6 +135,7 @@ if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ENTWUERFE:-browser_entwuerfe}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/entwuerfe.log"
 ENTWUERFE_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
-BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$ENTWUERFE_LINK node "$ROOT/e2e/entwuerfe.mjs" ||
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$ENTWUERFE_LINK \
+  DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_ENTWUERFE:-browser_entwuerfe} node "$ROOT/e2e/entwuerfe.mjs" ||
   { cat "$TMP/entwuerfe.log"; exit 1; }
 echo "E2E grün."

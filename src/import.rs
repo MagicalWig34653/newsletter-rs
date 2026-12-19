@@ -4,6 +4,9 @@
 use crate::store::{STATUS_CLEANED, STATUS_SUBSCRIBED, STATUS_UNSUBSCRIBED, Store, StoreError};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use chrono_tz::Tz;
+
+/// Time zone of the export's timestamps when the caller names none (command line, assistant, admin UI).
+pub const DEFAULT_TIMEZONE: Tz = chrono_tz::Europe::Berlin;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -691,7 +694,7 @@ pub async fn importieren(
             // Wartend → angemeldet: die Einwilligung stammt aus Mailchimp, also auch der Nachweis.
             // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
             sqlx::query(
-                "UPDATE contacts SET status = 'subscribed', source = ?, consent_text_version = ?, signup_at = ?, \
+                "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = 0, source = ?, consent_text_version = ?, signup_at = ?, \
                  signup_ip = ?, confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
                  confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
                  request_at = NULL, request_ip = NULL, request_email = NULL, unsubscribe_token = COALESCE(unsubscribe_token, ?) \

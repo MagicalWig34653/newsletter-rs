@@ -25,6 +25,7 @@
 - `make bilder-verwaltung` – Bilder der Verwalter-Oberfläche samt Zuständen (`docs/bilder/verwaltung/`);
   eigene Container-Namen mit `CONTAINER_PRAEFIX=newsletter-rs-…` (gilt auch für `make e2e`)
 - `make bilder-anmeldung` – Bilder der Anmeldung mit Passwort (`docs/bilder/anmeldung/`), nebenbei Browser-Test
+- `make spam-check-images` – Spam-Einschätzung am Entwurf, alle Zustände (`docs/bilder/spam-check/`), nebenbei Browser-Test
 - `make bilder-tags` – Bilder zu Tags und Vormerkung samt Zuständen (`docs/bilder/tags/`), nebenbei Browser-Test
 - `make bilder-personen` – Bilder der Seite je Person (Kunden zuordnen) samt Zuständen (`docs/bilder/personen/`),
   nebenbei Browser-Test
@@ -32,6 +33,8 @@
   `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)
   Mit `FRAMES=<Ordner>` bleiben die Einzelbilder erhalten; `scripts/bewegtbilder-vergleich.mjs` setzt zwei Aufnahmen (alter
   und neuer Stand) zu Vorher/Nachher-Clips zusammen (braucht ffmpeg und img2webp)
+- `make customer-domain-images` – Bilder zur Adresse in E-Mails (Einstellungen, Formular-Dialog, Leserseite auf der
+  Kunden-Adresse), hell und dunkel, Handy und Rechner (`docs/bilder/kundendomain/`)
 - `make bilder-mandanten` – Bilder der Kunden-Oberfläche, hell und dunkel (`docs/bilder/mandanten/`)
 - `make bilder-node` – Masken zum bevorzugten Node (settings.sh-Auswahl, setup.sh-Übersicht, Trockenlauf) hell und dunkel
   nach `docs/bilder/deploy/swarm-node-*.png`

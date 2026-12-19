@@ -340,10 +340,11 @@ for (const modus of modi) {
     await vor.locator('iframe').contentFrame().getByRole('heading', { name: 'Einladung zum Sommerfest' }).waitFor();
     await bild(p, 'vorschau-breit', modus, geraet, true, vorschauBereich);
     await vor.getByRole('button', { name: 'Text', exact: true }).click();
-    await vor.getByText('Newsletter abbestellen:').waitFor();
+    await vor.getByText('Vom Newsletter abmelden:').waitFor();
     await bild(p, 'vorschau-text', modus, geraet, true, vorschauBereich);
     await geh(p, `/drafts/${v2.id}`, 'Sprechzeiten ab Januar');
     await vorschauZeigen(p);
+    await vor.getByRole('button', { name: 'HTML', exact: true }).click(); // nur Text: die Vorschau beginnt auf „Text“
     await vor.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
     await bild(p, 'vorschau-ohne-html', modus, geraet, true, vorschauBereich);
     // Nach einem Wechsel des Mailservers zeigt die Vorschau gleich den neuen Absender (Von und Fußzeile).

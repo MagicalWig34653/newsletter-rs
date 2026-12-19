@@ -10,7 +10,7 @@ mkdir -p "$ziel/deploy/swarm" "$ziel/deploy/compose" "$ziel/deploy/proxy" "$ziel
 cp -p .env.example CHANGELOG.md "$ziel/"
 cp -p deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml deploy/swarm/stack.database-url.yaml deploy/swarm/stack.schluessel-alt.yaml deploy/swarm/stack.node.yaml \
   deploy/swarm/lib.sh deploy/swarm/lock.sh deploy/swarm/changes.sh deploy/swarm/secrets.sh deploy/swarm/placement.sh deploy/swarm/update.sh \
-  deploy/swarm/setup.sh deploy/swarm/settings.sh deploy/swarm/admin.sh deploy/swarm/healthcheck.sh \
+  deploy/swarm/setup.sh deploy/swarm/settings.sh deploy/swarm/admin.sh deploy/swarm/healthcheck.sh deploy/swarm/firewall.sh \
   deploy/swarm/config-registry.tsv deploy/swarm/config-help.tsv deploy/swarm/config-extra.tsv "$ziel/deploy/swarm/"
 cp -p scripts/db-common.sh scripts/backup-db.sh scripts/restore-db.sh scripts/swarm-deploy.sh "$ziel/scripts/"
 cp -p deploy/compose/compose.yaml deploy/compose/setup.sh deploy/compose/settings.sh deploy/compose/update.sh \

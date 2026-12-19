@@ -8,12 +8,14 @@
   // Vorschau der Mail wie sie rausgeht (Aufbau vom Server, derselbe wie beim Versand). Das HTML läuft in einem
   // `iframe` mit leerer `sandbox` und eigener Richtlinie: kein Skript, keine Formulare, Klicks bleiben im Rahmen.
   // `mailserverId` gehört dazu, weil der Absender (Von, Fußzeile) vom gewählten Mailserver kommt.
-  let { id, betreff, text, html, mailserverId = null }: { id: number | null; betreff: string; text: string; html: string; mailserverId?: number | null } = $props();
+  let { id, betreff, text, html, mailserverId = null, tags, match }: { id: number | null; betreff: string; text: string; html: string; mailserverId?: number | null; tags?: number[]; match?: 'any' | 'all' } = $props();
 
   type Antwort = { betreff: string; absender: string | null; text: string; hat_html: boolean; url: string | null };
   let v = $state<Antwort | null>(null);
   let fehler = $state<string | null>(null);
-  let ansicht = $state<'html' | 'text'>('html');
+  // Ohne eigene Wahl zeigt die Vorschau, was die Mail hat: nur Text, dann „Text“.
+  let wahl = $state<'html' | 'text' | null>(null);
+  const ansicht = $derived(wahl ?? (html.trim() ? 'html' : 'text'));
   let breite = $state<'handy' | 'rechner'>('handy');
   let zaehler = 0;
   let rahmenBreite = $state(0);
@@ -22,7 +24,7 @@
   async function laden() {
     const mein = ++zaehler;
     fehler = null;
-    const r = await anfrage<Antwort>('POST', 'versaende/vorschau', { id, betreff, text, html });
+    const r = await anfrage<Antwort>('POST', 'versaende/vorschau', { id, betreff, text, html, tags, tag_match: match });
     if (mein !== zaehler) return; // eine neuere Anfrage ist unterwegs
     if (r.status === 200) {
       v = r.daten;
@@ -35,7 +37,7 @@
 
   // Neu holen nur, wenn sich die Mail ändert, nicht bei jedem Neuladen der Seite drumherum (bei laufendem Versand
   // alle paar Sekunden): `$derived` meldet nur dann weiter, wenn der Wert ein anderer ist.
-  const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId]));
+  const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId, tags, match]));
   // Beim Tippen nach kurzer Pause neu holen; sonst bei jeder Änderung eine Anfrage.
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
@@ -55,8 +57,8 @@
     <h2 id="vorschau-titel" class="m-0 text-base">Vorschau</h2>
     <div class="flex flex-wrap gap-2">
       <div class="flex gap-1" role="group" aria-label="Fassung">
-        <button type="button" class={reiter} aria-pressed={ansicht === 'html'} onclick={() => (ansicht = 'html')}>HTML</button>
-        <button type="button" class={reiter} aria-pressed={ansicht === 'text'} onclick={() => (ansicht = 'text')}>Text</button>
+        <button type="button" class={reiter} aria-pressed={ansicht === 'html'} onclick={() => (wahl = 'html')}>HTML</button>
+        <button type="button" class={reiter} aria-pressed={ansicht === 'text'} onclick={() => (wahl = 'text')}>Text</button>
       </div>
       <!-- Solange die Vorschau lädt, steht die Gruppe unsichtbar schon da: Sonst rutscht sie am Handy in eine zweite Zeile
            und der Inhalt springt nach unten. -->
@@ -110,5 +112,5 @@
     </div>
   {/if}
 
-  <p class="m-0 text-xs text-muted-foreground">Mailprogramme stellen manches anders dar. Die Test-Mail vor der Freigabe bleibt Pflicht. Der Abmeldelink in der Vorschau ist nur ein Platzhalter.</p>
+  <p class="m-0 text-xs text-muted-foreground">Mailprogramme stellen manches anders dar. Die Test-Mail vor der Freigabe bleibt Pflicht. Der Link am Ende ist in der Vorschau nur ein Platzhalter.</p>
 </section>

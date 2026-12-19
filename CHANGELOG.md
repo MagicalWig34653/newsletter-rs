@@ -5,7 +5,75 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Behoben
+- „Austragen“ vermerkt den Widerruf auch dann, wenn der Tag inzwischen gelöscht wurde.
+- Die Seite zum Austragen sagt, was der Klick bewirkt; im Bericht bleibt nach dem Versand keine Meldung „wird
+  verschickt“ stehen.
+- Gruppen: Ob gespeichert wurde, steht jetzt direkt über dem Knopf der Gruppe und nicht mehr außer Sicht am
+  Seitenanfang.
+
+### Geändert
+- Ohne `NEWSLETTER_PUBLIC_URL` startet das Programm nicht mehr und sagt, was fehlt; bisher zeigten die Links in
+  den Mails dann auf `localhost`. Compose und Swarm verlangen die Angabe schon.
+- Bei genau einem Empfänger heißt es „an 1 angemeldeten Empfänger“.
+- Die Seite „Server“ sowie das Anlegen und Umbenennen von Kunden verlangen dieselbe Bestätigung (Passkey oder
+  Passwort) wie andere sensible Änderungen; die eigene Rückfrage der Seite „Server“ entfällt. Rechte und
+  Newsletter-Auswahl einer Gruppe werden zusammen gespeichert oder gar nicht.
+
 ### Neu
+- Spam-Einschätzung vor der Freigabe: Am Entwurf steht unter „Test und Freigabe“, ob der Newsletter nach Werbemüll
+  aussieht, mit verständlichen Hinweisen (Links, Betreff, Bilder, Absender). Sie warnt nur, rechnet im eigenen
+  Programm und gibt nichts an fremde Dienste. Auch im Chat mit dem Assistenten.
+- Versand an mehrere Tags: Im Entwurf, beim Assistenten und über MCP lassen sich mehrere Tags wählen, verknüpft mit
+  „oder“ (mindestens einer) oder „und“ (alle). „Austragen“ in einer solchen Mail entfernt die Tags der Mail, für die sich die Person selbst eingetragen hat, und die
+  Seite nennt genau diese.
+  Das MCP-Feld `tag` von `entwurf_speichern` heißt jetzt `tags` (Liste) mit `tag_match`.
+- Die Adresse für Bestätigungen je Formular lässt sich auch im Chat mit dem Assistenten ansehen und ändern.
+- Weg über die eigene Website: Alle Namen in Bibliothek und Schnittstelle sind englisch. Eine schon eingebaute ältere
+  Fassung funktioniert weiter; wer die Dateien neu herunterlädt, ersetzt `newsletter.php` und `newsletter-sdk` zusammen.
+- Versand an einen Tag: Im Entwurf wählbar, wer die Mail bekommt (alle Abonnenten oder die Personen eines Tags), mit
+  Zahl und Vorschau. Die Mail hat einen Link zum Austragen. Auch im Chat mit dem Assistenten. Neue
+  Datenbank-Migration `0033`; vor dem Update wie gewohnt sichern.
+- Erste Schritte: Die Übersicht zeigt unter „Noch offen“, was nach der Installation fehlt; ohne Mailserver steht das
+  oben. „Mailserver“ erklärt SPF, DKIM und DMARC und wie man sie in der Test-Mail prüft.
+- Betrieb: Das Datenbank-Passwort lässt sich im Swarm auch nach einem Rückweg wechseln. Stimmt es nicht, bleibt der
+  laufende Dienst unberührt. `setup.sh` fragt nicht mehr nach dem Namen des Secrets.
+- Adresse in E-Mails: Je Kunde eine Standard-Adresse für die Links zum Bestätigen und Abmelden, als eigene
+  Unteradresse (DNS) oder als Seite auf der eigenen Website (PHP-Bibliothek). Jedes Formular kann für den
+  Bestätigungs-Link eine eigene Adresse wählen. Ohne Einstellung bleibt die Adresse des Newsletter-Systems.
+  Neue Datenbank-Migration `0032`; vor dem Update wie gewohnt sichern.
+- Adresse in E-Mails, Weg über die eigene Website: Fotos in Newslettern laufen über die Seite auf der Website, die
+  Adresse des Newsletter-Systems steht in keiner Mail mehr. Die Dateien für die Website (`newsletter.php` und die
+  PHP-Bibliothek) lassen sich in der Verwaltung unter „Einstellungen“ als ZIP herunterladen.
+- Formulare: Beim Anlegen und Bearbeiten steht als erste Wahl „Adresse für Bestätigungen“: Standard des Kunden (mit
+  Adresse und Weg), eigene Domain (DNS) oder eine Seite auf der eigenen Website (SDK). Der Einbau (HTML-Code oder
+  PHP-Bibliothek) ist davon getrennt benannt. Neue Datenbank-Migration `0034`.
+- Formulare je Kunde mit PHP-SDK oder eigener Domain, passendem Code und Einbauanleitung. Neue Formulare starten
+  mit einer Testadresse und werden nach einem erfolgreichen Eintrag für alle freigeschaltet. Die Bestätigungs-Mail
+  ist je Formular einstellbar. Betreff und Text des Kunden sind aus dem Formular erreichbar. Alle Schritte stehen
+  auch im Chat mit dem Assistenten zur Verfügung. Neue Datenbank-Migrationen `0030` und `0031`.
+- Verwaltung: „Bereinigt“ heißt jetzt überall „Dauerhaft ausgeschlossen“. Die leere Startseite führt zum ersten
+  Entwurf. Nach der Test-Mail ist Schritt 1 abgehakt und der Code dran; ein Entwurf nur mit Text zeigt die Vorschau als
+  Text. Unter „Versände“ steht der Zustand neben dem Betreff, „gescheitert“ erst ab 1 und bei angehaltenem Versand,
+  wie viele noch offen sind.
+- Anmeldeseite: Der Knopf ist auch am Rechner so breit wie das E-Mail-Feld.
+- Mehrere Newsletter, Stufe C (öffentliche Wege): Gibt es mehrere öffentliche Newsletter, zeigt `/anmelden` eine
+  Auswahl; `/anmelden/<kennung>` ist die Seite eines Newsletters. Jeder gewählte Newsletter wird einzeln bestätigt und
+  einzeln abgemeldet, danach auf Wunsch alle. Der Website-Weg (auch PHP, `newsletter:`) nimmt den Newsletter entgegen;
+  ohne Angabe bleibt alles wie bisher. Anlegen lässt sich ein zweiter Newsletter noch nicht (Stufe D).
+- Der Abmeldeweg heißt überall „abmelden“ (Mail-Fuß, Betreff „Vom Newsletter abmelden“, Abmeldeseite), nicht mehr
+  teils „abbestellen“.
+- Betrieb: Release-Kanal wählbar (`NEWSLETTER_RELEASE_KANAL`): `stable` holt das neueste GitHub-Release, `rolling`
+  den letzten Stand von main. Neue Installationen stehen auf `stable`, bestehende bleiben auf `rolling`.
+- Betrieb: Schlüsselwechsel ohne Handarbeit (`settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY`), gespeicherte
+  Mailserver-Passwörter bleiben lesbar. Unter Compose auch `--rotate MARIADB_PASSWORD`.
+- Betrieb: Erzeugte Schlüssel stehen einmal in `schluessel-sichern.txt` (0600) zum Wegsichern; den Schlüssel der
+  Website-Anbindung erzeugt `setup.sh` selbst, wenn nur das Turnstile-Geheimnis angegeben ist.
+- „Bestätigungs-Mail“ lässt sich je Anmeldeformular abschalten: für die Newsletter-Anmeldung unter „Einstellungen“,
+  für das Vormerken je Tag unter „Tags“, beides auch im Chat mit dem Assistenten. Vorgabe bleibt an. Aus: Der Eintrag
+  gilt sofort, es geht keine Mail raus, der Einwilligungsnachweis wird trotzdem gespeichert. Wer sich früher
+  abgemeldet oder ausgetragen hat, bekommt weiterhin die Bestätigungs-Mail. Die PHP-Bibliothek meldet `sofort`.
+  Neue Datenbank-Migration `0029`; vor dem Update wie gewohnt sichern.
 - Seite je Person für die Verwaltung aller Kunden (Benutzerliste → „Kunden“): bei weiteren Kunden Zugang geben,
   Gruppen setzen, zu einem anderen Kunden verschieben, entfernen. Den letzten Kunden zu entfernen sperrt nach
   Rückfrage den Zugang. Wer neu Zugang bekommt, erhält eine Hinweis-Mail. Dasselbe im Assistenten mit den
@@ -95,6 +163,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
 
 ### Behoben
+- Formular-Dialog: „Adresse für Bestätigungen“ steht direkt nach dem Namen, beide Wege heißen überall gleich, und
+  Eingabefehler stehen am betroffenen Feld.
+- Verwaltung: Bei „Bewegung reduzieren“ sind die Lade-Platzhalter an der Stelle der Werte wieder zu sehen.
+- Sicherheit: mehrere kleine Härtungen. Bitte zeitnah aktualisieren.
+- Versand: Antwortet der Postausgang unverständlich, wird die Mail nicht erneut verschickt, damit niemand sie
+  doppelt bekommt.
 - Ein Absendername mit E-Mail-Adresse oder `<` `>` lässt sich nicht mehr speichern. Das gilt auch beim ersten Start aus
   `NEWSLETTER_SENDER_NAME`: Er bricht dann mit einer Erklärung ab, dort gehört nur der Name hin. Vorhandene Einträge
   bleiben unverändert; „Mailserver“ und Übersicht weisen darauf hin.
@@ -107,6 +181,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   „1 Mail“).
 
 ### Wichtig beim Update
+- Wer `newsletter.php` (Weg über die eigene Website) schon eingebaut hat, lädt die Datei und den Ordner
+  `newsletter-sdk` neu herunter und ersetzt sie: Die Schnittstelle der Seite hat englische Namen bekommen
+  (`reader_ip`, `result`, `ConfigurationException`, `RejectedException`). Links in schon verschickten Mails gelten
+  weiter. Der Testschalter heißt jetzt `NEWSLETTER_LINK_CHECK_LOCAL=on`.
 - Mailserver im eigenen Netz (z. B. ein Relay im selben Docker-Netz, auch ein beim ersten Start aus `SMTP_*`
   übernommener) gehen nach diesem Update nur noch, wenn der Betreiber auf der Seite „Server“ den Schalter „Mailserver
   mit privater Adresse erlauben“ einschaltet. Bis dahin wartet der Versand über sie (ohne Versuche zu verbrauchen, ohne
@@ -187,6 +265,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Programm vor der Migration startete.
 
 ### Geändert
+- Import: Ohne Angabe gelten die Uhrzeiten aus der Datei jetzt überall als deutsche Zeit (bisher auf der
+  Kommandozeile und beim Assistenten UTC).
+- Entwürfe: Auch die Verwaltung und die Kommandozeile nehmen nur noch Bilder mit `https://`-Adresse an; eingebettete
+  und `http://`-Bilder zeigen Mail-Programme nicht verlässlich.
+- Abmelden per Link verwirft auch eine offene neue Anmeldung, wie das Abmelden in der Verwaltung.
 - `setup.sh` fragt nur noch die Technik ab (keine Absender- und Postausgangs-Optionen mehr); Versandgrenzen und
   Absendername gelten je Mailserver statt aus `NEWSLETTER_SEND_PER_*` und `NEWSLETTER_SENDER_NAME`.
 - Umgebungsdatei: `.env.example` im Wurzelordner statt `deploy/beispiel.env`; Compose liegt unter

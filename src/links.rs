@@ -7,8 +7,26 @@ pub fn new_token() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// Action names of the page on the customer's website (way A, `newsletter.php?action=…`) for the reader paths.
+const WEBSITE_ACTIONS: [(&str, &str); 4] = [
+    ("/bestaetigen", "confirm"),
+    ("/abmelden", "unsubscribe"),
+    ("/vormerkung/bestaetigen", "preregister-confirm"),
+    ("/vormerkung/abmelden", "preregister-remove"),
+];
+
+/// Is `base` a page on the customer's website (way A) instead of a site of this program?
+pub fn is_website_page(base: &str) -> bool {
+    base.ends_with(".php")
+}
+
 fn link(public_url: &str, path: &str, token: &str) -> String {
     let tok: String = url::form_urlencoded::byte_serialize(token.as_bytes()).collect();
+    if is_website_page(public_url)
+        && let Some((_, action)) = WEBSITE_ACTIONS.iter().find(|(p, _)| *p == path)
+    {
+        return format!("{public_url}?action={action}&token={tok}");
+    }
     format!("{}{path}?token={tok}", public_url.trim_end_matches('/'))
 }
 
@@ -17,11 +35,16 @@ pub fn confirm_link(public_url: &str, token: &str) -> String {
     link(public_url, "/bestaetigen", token)
 }
 
-/// Ziele der Links in der Vormerk-Mail: bestätigen und austragen (derselbe Token).
-pub fn vormerkung_links(public_url: &str, token: &str) -> (String, String) {
+/// Targets of the links in the pre-registration mail: confirm (address of the form) and unsubscribe (address of the
+/// customer), same token.
+pub fn preregistration_links(
+    confirm_base: &str,
+    unsubscribe_base: &str,
+    token: &str,
+) -> (String, String) {
     (
-        link(public_url, "/vormerkung/bestaetigen", token),
-        link(public_url, "/vormerkung/abmelden", token),
+        link(confirm_base, "/vormerkung/bestaetigen", token),
+        link(unsubscribe_base, "/vormerkung/abmelden", token),
     )
 }
 
@@ -39,7 +62,18 @@ pub fn anmeldeadresse_link(public_url: &str, token: &str) -> String {
 /// Abmelde-Link und die Kopfzeilen `List-Unsubscribe` und `List-Unsubscribe-Post` (RFC 8058)
 /// für einen Kontakt. Für jede Mail an Abonnenten zu verwenden.
 pub fn unsubscribe(public_url: &str, token: &str) -> (String, Vec<(String, String)>) {
-    let l = link(public_url, "/abmelden", token);
+    with_one_click(link(public_url, "/abmelden", token))
+}
+
+/// The same for a mail to a tag: the link removes the entry for the tag.
+pub fn preregistration_unsubscribe(
+    public_url: &str,
+    token: &str,
+) -> (String, Vec<(String, String)>) {
+    with_one_click(link(public_url, "/vormerkung/abmelden", token))
+}
+
+fn with_one_click(l: String) -> (String, Vec<(String, String)>) {
     let headers = vec![
         ("List-Unsubscribe".to_string(), format!("<{l}>")),
         (
@@ -89,6 +123,25 @@ mod tests {
     fn token_wird_kodiert_und_schraegstrich_entfernt() {
         let (link, _) = unsubscribe("http://localhost:8080/", "a b>");
         assert_eq!(link, "http://localhost:8080/abmelden?token=a+b%3E");
+    }
+
+    #[test]
+    fn links_to_a_page_on_the_website_use_the_action_parameter() {
+        let page = "https://www.beispielpraxis.example.test/newsletter.php";
+        assert_eq!(
+            confirm_link(page, "xyz"),
+            format!("{page}?action=confirm&token=xyz")
+        );
+        let (l, h) = unsubscribe(page, "a b");
+        assert_eq!(l, format!("{page}?action=unsubscribe&token=a+b"));
+        assert_eq!(h[0].1, format!("<{l}>"));
+        assert_eq!(
+            preregistration_links(page, page, "t"),
+            (
+                format!("{page}?action=preregister-confirm&token=t"),
+                format!("{page}?action=preregister-remove&token=t")
+            )
+        );
     }
 
     #[test]

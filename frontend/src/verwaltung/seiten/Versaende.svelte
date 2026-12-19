@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { tagsLabel, type AudienceTag, type TagMatch } from '../audience';
   import { onMount } from 'svelte';
   import { anfrage, href, zahl, zeit } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
 
-  type V = { id: number; betreff: string; status: string; zustand: string; freigegeben: string | null; fertig: string | null; empfaenger?: number; zugestellt?: number; gescheitert?: number };
+  type V = { id: number; betreff: string; status: string; zustand: string; freigegeben: string | null; fertig: string | null; empfaenger?: number; zugestellt?: number; gescheitert?: number; offen?: number; tags: AudienceTag[]; tag_match: TagMatch | null };
   let liste = $state<V[] | null>(null);
   let fehler = $state<string | null>(null);
 
@@ -42,16 +43,20 @@
   <ul class="m-0 flex list-none flex-col gap-2 p-0">
     {#each liste as v (v.id)}
       <li>
-        <a class="flex flex-col gap-2 rounded-xl border p-4 hover:bg-muted sm:flex-row sm:items-center sm:justify-between" href={href(`/campaigns/${v.id}`)}>
-          <span class="min-w-0">
-            <span class="block truncate font-medium">{v.betreff}</span>
-            <span class="block text-xs text-muted-foreground">Freigegeben {zeit(v.freigegeben)}{v.fertig ? ` · fertig ${zeit(v.fertig)}` : ''}</span>
-            <span class="mt-1 block text-sm">
-              {zahl(v.empfaenger ?? 0)} Empfänger · {zahl(v.zugestellt ?? 0)} zugestellt ·
-              <span class={(v.gescheitert ?? 0) > 0 ? 'font-medium text-warn' : ''}>{zahl(v.gescheitert ?? 0)} gescheitert</span>
-            </span>
+        <!-- Zustand rechts neben dem Betreff; am Handy laufen Datum und Zahlen darunter über die ganze Breite. -->
+        <a class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl border p-4 hover:bg-muted sm:items-center" href={href(`/campaigns/${v.id}`)}>
+          <span class="min-w-0 font-medium break-words sm:truncate">{v.betreff}</span>
+          <span data-testid="zustand" class="inline-flex h-6 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap sm:row-span-3 {stil[v.status] ?? ''}">{v.zustand}</span>
+          <span class="col-span-2 text-xs text-muted-foreground sm:col-span-1">Freigegeben {zeit(v.freigegeben)}{v.fertig ? ` · fertig ${zeit(v.fertig)}` : ''}</span>
+          <span class="col-span-2 mt-1 text-sm sm:col-span-1">
+            {#if v.tags.length}{tagsLabel(v.tags, v.tag_match)} ·{' '}{/if}{zahl(v.empfaenger ?? 0)} Empfänger · {zahl(v.zugestellt ?? 0)} zugestellt
+            {#if (v.gescheitert ?? 0) > 0}
+              · <span class="font-medium text-warn">{zahl(v.gescheitert ?? 0)} gescheitert</span>
+            {/if}
+            {#if v.status === 'paused' && (v.offen ?? 0) > 0}
+              · noch {zahl(v.offen ?? 0)} offen
+            {/if}
           </span>
-          <span class="inline-flex h-6 w-fit items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap {stil[v.status] ?? ''}">{v.zustand}</span>
         </a>
       </li>
     {/each}

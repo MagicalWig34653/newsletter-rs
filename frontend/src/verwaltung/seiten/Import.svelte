@@ -81,7 +81,7 @@
   }
 
   const summe = (m: Record<string, number>) => Object.values(m).reduce((a, b) => a + b, 0);
-  const STATUS: Record<string, string> = { pending: 'wartend', subscribed: 'angemeldet', unsubscribed: 'abgemeldet', cleaned: 'bereinigt' };
+  const STATUS: Record<string, string> = { pending: 'wartend', subscribed: 'angemeldet', unsubscribed: 'abgemeldet', cleaned: 'dauerhaft ausgeschlossen' };
   const wechsel = (k: string) => k.split(' -> ').map((s) => STATUS[s] ?? s).join(' → ');
   const gelesen = $derived(bericht ? bericht.dateien.reduce((a, d) => a + d.zeilen, 0) : 0);
   // Jede gelesene Zeile landet in genau einem Posten; die Summe ergibt „gelesen“.

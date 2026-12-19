@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Newsletter\Exception;
 
-/** Newsletter-System nicht erreichbar oder Fehler dort: dem Leser „später noch einmal“ anzeigen. */
+/** Newsletter system unreachable or failing: show the reader "please try again later". */
 class TransportException extends NewsletterException
 {
 }

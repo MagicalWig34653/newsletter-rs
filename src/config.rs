@@ -76,6 +76,9 @@ pub struct Config {
     /// Erlaubt Mailserver-Ziele im eigenen Rechner und in privaten Netzen (`NEWSLETTER_MAILSERVER_INTERN=an`).
     /// Testhaken: nur der E2E-Bau (Feature `e2e`) liest ihn; im ausgelieferten Programm ist er immer aus.
     pub mailserver_intern: bool,
+    /// Test hook (`NEWSLETTER_LINK_CHECK_LOCAL=on`, E2E build only): the check of a customer address connects to
+    /// the program's own listening address and sends the entered address as `Host`.
+    pub link_check_local: bool,
     /// Nur während eines Schlüsselwechsels: der bisherige Schlüssel (`NEWSLETTER_ENCRYPTION_KEY_OLD`).
     pub schluessel_alt: Option<crate::schluessel::Schluessel>,
 }
@@ -204,7 +207,8 @@ impl Config {
                 .ok_or_else(|| format!("{k} fehlt"))
         };
 
-        let public_url = val("NEWSLETTER_PUBLIC_URL", "http://localhost:8080")
+        // Required: with a fallback the program looks healthy while every link in a mail points to localhost.
+        let public_url = need("NEWSLETTER_PUBLIC_URL")?
             .trim_end_matches('/')
             .to_string();
         match url::Url::parse(&public_url) {
@@ -301,6 +305,7 @@ impl Config {
                 ));
             }
         }
+        let link_check_local = fest("NEWSLETTER_LINK_CHECK_LOCAL", "off").trim() == "on";
         let mailserver_intern = match fest("NEWSLETTER_MAILSERVER_INTERN", "aus").trim() {
             "an" => true,
             "aus" => false,
@@ -394,6 +399,7 @@ impl Config {
             sending,
             mcp_http,
             mailserver_intern,
+            link_check_local,
             migrate_on_start,
             passkey,
             website,
@@ -485,6 +491,7 @@ mod tests {
             ("DATABASE_URL_FILE", db.to_str().unwrap()),
             ("SMTP_PASS_FILE", pw.to_str().unwrap()),
             ("SMTP_USER", "u"),
+            ("NEWSLETTER_PUBLIC_URL", "http://localhost:8080"),
             ("SMTP_FROM", "newsletter@example.test"),
             (
                 "NEWSLETTER_ENCRYPTION_KEY",
@@ -527,8 +534,9 @@ mod tests {
         Config::from_lookup(|k| m.get(k).cloned())
     }
 
-    const MIN: [(&str, &str); 3] = [
+    const MIN: [(&str, &str); 4] = [
         ("DATABASE_URL", "mysql://u:p@127.0.0.1:3306/nl"),
+        ("NEWSLETTER_PUBLIC_URL", "http://localhost:8080"),
         ("SMTP_FROM", "newsletter@example.test"),
         (
             "NEWSLETTER_ENCRYPTION_KEY",
@@ -545,6 +553,7 @@ mod tests {
     fn smtp_nur_noch_quelle_der_uebernahme() {
         let c = load(&[
             ("DATABASE_URL", "mysql://x@db/nl"),
+            ("NEWSLETTER_PUBLIC_URL", "http://localhost:8080"),
             (
                 "NEWSLETTER_ENCRYPTION_KEY",
                 "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
@@ -575,6 +584,18 @@ mod tests {
     }
 
     /// F4 (Audit 03.12.): TLS ist Standard; Klartext nur ausdrücklich und ohne Zugangsdaten.
+    /// Card 3797971C: no silent fallback to localhost for the links in mails.
+    #[test]
+    fn missing_public_url_is_an_error() {
+        let without: Vec<_> = MIN
+            .iter()
+            .copied()
+            .filter(|(k, _)| *k != "NEWSLETTER_PUBLIC_URL")
+            .collect();
+        let e = load(&without).unwrap_err();
+        assert!(e.contains("NEWSLETTER_PUBLIC_URL fehlt"), "{e}");
+    }
+
     #[test]
     fn mcp_http_nur_mit_https_und_ohne_pfad() {
         let mit = |url: &str, wert: &str| {
@@ -830,9 +851,17 @@ mod tests {
 
     #[test]
     fn pflichtwerte_fehlen() {
-        let e = load(&[("SMTP_FROM", "a@example.test")]).unwrap_err();
+        let e = load(&[
+            ("NEWSLETTER_PUBLIC_URL", "http://localhost:8080"),
+            ("SMTP_FROM", "a@example.test"),
+        ])
+        .unwrap_err();
         assert!(e.contains("DATABASE_URL"), "{e}");
-        let e = load(&[("DATABASE_URL", "mysql://x@db/nl")]).unwrap_err();
+        let e = load(&[
+            ("NEWSLETTER_PUBLIC_URL", "http://localhost:8080"),
+            ("DATABASE_URL", "mysql://x@db/nl"),
+        ])
+        .unwrap_err();
         assert!(e.contains("NEWSLETTER_ENCRYPTION_KEY"), "{e}");
     }
 
@@ -878,9 +907,23 @@ mod tests {
             "{dbg}"
         );
         // nur eines von beiden, zu kurzer Schlüssel: nicht starten
-        let e = load(&[MIN[0], MIN[1], MIN[2], ("NEWSLETTER_WEBSITE_KEY", key)]).unwrap_err();
+        let e = load(&[
+            MIN[0],
+            MIN[1],
+            MIN[2],
+            MIN[3],
+            ("NEWSLETTER_WEBSITE_KEY", key),
+        ])
+        .unwrap_err();
         assert!(e.contains("NEWSLETTER_TURNSTILE_SECRET"), "{e}");
-        let e = load(&[MIN[0], MIN[1], MIN[2], ("NEWSLETTER_TURNSTILE_SECRET", "x")]).unwrap_err();
+        let e = load(&[
+            MIN[0],
+            MIN[1],
+            MIN[2],
+            MIN[3],
+            ("NEWSLETTER_TURNSTILE_SECRET", "x"),
+        ])
+        .unwrap_err();
         assert!(e.contains("NEWSLETTER_WEBSITE_KEY"), "{e}");
         let e = load(&[
             MIN[0],

@@ -24,6 +24,7 @@
     angemeldet_am: string | null;
     anmelde_ip: string | null;
     bestaetigt_am: string | null;
+    ohne_bestaetigung: boolean;
     bestaetigungs_ip: string | null;
     abgemeldet_am: string | null;
     angelegt: string;
@@ -37,6 +38,7 @@
     tag_name: string;
     signup_at: string;
     confirmed_at: string | null;
+    ohne_bestaetigung: boolean;
     widerrufen_at: string | null;
     quelle: string;
     einwilligung_version: string;
@@ -231,9 +233,9 @@
         <ul class="m-0 flex list-none flex-col gap-4 p-0">
           {#each vormerkungen as v, i (i)}
             <li class="text-sm [overflow-wrap:anywhere]">
-              <p class="m-0"><strong>{v.tag_name}</strong> · {v.confirmed_at ? `bestätigt am ${zeit(v.confirmed_at)}` : 'noch nicht bestätigt'}{v.widerrufen_at ? ` · ausgetragen am ${zeit(v.widerrufen_at)}` : ''}</p>
+              <p class="m-0"><strong>{v.tag_name}</strong> · {v.confirmed_at ? `bestätigt am ${zeit(v.confirmed_at)}` : v.ohne_bestaetigung ? 'ohne Bestätigungs-Mail eingetragen' : 'noch nicht bestätigt'}{v.widerrufen_at ? ` · ausgetragen am ${zeit(v.widerrufen_at)}` : ''}</p>
               <p class="mt-1 mb-0 text-xs text-muted-foreground">Eingetragen am {zeit(v.signup_at)} · über die Website{v.quelle && v.quelle !== 'website' ? ` (${v.quelle})` : ''}</p>
-              <p class="m-0 text-xs text-muted-foreground">Fassung der Einwilligung: {v.einwilligung_version}</p>
+              {#if !v.einwilligung_version.startsWith('weg-')}<p class="m-0 text-xs text-muted-foreground">Fassung der Einwilligung: {v.einwilligung_version}</p>{/if}
               {#if v.einwilligung_text}<p class="m-0 text-xs text-muted-foreground">Wortlaut: {v.einwilligung_text}</p>{/if}
             </li>
           {/each}
@@ -251,7 +253,7 @@
       <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
         <dt class="text-muted-foreground">Herkunft</dt><dd class="m-0">{k.herkunft_text}</dd>
         <dt class="text-muted-foreground">Eingetragen am</dt><dd class="m-0">{zeit(k.angemeldet_am)}{k.anmelde_ip ? ` · IP‑Adresse ${k.anmelde_ip}` : ''}</dd>
-        <dt class="text-muted-foreground">Bestätigt</dt><dd class="m-0">{zeit(k.bestaetigt_am)}{k.bestaetigungs_ip ? ` · IP‑Adresse ${k.bestaetigungs_ip}` : ''}</dd>
+        <dt class="text-muted-foreground">Bestätigt</dt><dd class="m-0">{#if k.ohne_bestaetigung}Nein, ohne Bestätigungs-Mail angemeldet{:else}{zeit(k.bestaetigt_am)}{k.bestaetigungs_ip ? ` · IP‑Adresse ${k.bestaetigungs_ip}` : ''}{/if}</dd>
         <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0">{fassung(k.einwilligung_version)}</dd>
         {#if k.abgemeldet_am}<dt class="text-muted-foreground">Abgemeldet</dt><dd class="m-0">{zeit(k.abgemeldet_am)}</dd>{/if}
       </dl>

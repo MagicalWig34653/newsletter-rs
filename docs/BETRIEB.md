@@ -9,14 +9,15 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
   (Standard 38090, Routing Mesh) veröffentlicht; der TLS-Proxy des Servers (TLS 1.3, X25519MLKEM768) leitet auf
   `http://127.0.0.1:38090` und setzt `X-Forwarded-For`. Das Netz `ingress` gilt als privates Netz automatisch als
   Proxy (ein öffentliches Netz: Verwaltung „Server“ › „Zusätzliche Proxys“). Den Port von außen sperren
-  (Kette `DOCKER-USER`, Docker umgeht `ufw`), sonst ließe sich die Leser-IP per direktem Aufruf vortäuschen.
-- MariaDB (extern, möglichst mit TLS), Datenbank und Benutzer angelegt.
+  (`sudo deploy/swarm/firewall.sh block`; Docker umgeht `ufw`), sonst ließe sich die Leser-IP per direktem Aufruf vortäuschen.
+- MariaDB (extern). Die Verbindung ist ohne TLS, also nur über ein vertrauenswürdiges Netz. Datenbank und Benutzer
+  legt `setup.sh` auf Wunsch an.
 - Postausgang mit SPF und DKIM für die Absenderdomain. Eingetragen wird er nach der Erstinstallation in der
   Verwaltung unter „Mailserver“ (Server, Port, Verschlüsselung, Zugang, Absender, Grenzen), nicht in `.env`.
 
 ## Erstinstallation und Einstellungen
 
-- Erstinstallation: `deploy/swarm/setup.sh` (fragt nur Infrastruktur ab: Adresse, Datenbank, Port;
+- Erstinstallation: `deploy/swarm/setup.sh` (fragt Adresse, Datenbank und erste Person mit Zugang;
   legt `.env` mit Modus 0600 und die Secrets an, erzeugt den Schlüssel der Mailserver-Passwörter, rollt mit
   `update.sh` aus). Erst `--dry-run`; vorhandene `.env` oder Secrets bleiben unangetastet. Danach in der Verwaltung
   den ersten Mailserver anlegen und „Test-Mail an mich“ schicken. Unter „Einstellungen“ die Empfänger des
@@ -37,14 +38,28 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 | Secret | Inhalt |
 |---|---|
 | `<STACK>_db_password` | Passwort des Datenbank-Benutzers. Host, Port, Name und Benutzer stehen in `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`); die Verbindung ist ohne TLS |
-| `<STACK>_encryption_key` | Schlüssel der Mailserver-Passwörter in der Datenbank (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen oder ersetzen: ohne ihn müssen alle Mailserver-Passwörter neu eingegeben werden. Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
+| `<STACK>_encryption_key` | Schlüssel der Mailserver-Passwörter in der Datenbank (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen, ersetzen nur mit `settings.sh --rotate`: ohne ihn müssen alle Mailserver-Passwörter neu eingegeben werden. Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
 | `<STACK>_website_key` | Schlüssel der Website-Anbindung (PHP-Bibliothek `sdk/php`, mindestens 32 Zeichen); eine leere Zeile = aus |
 | `<STACK>_turnstile_secret` | Geheimer Turnstile-Schlüssel des Formulars der Website; eine leere Zeile = aus |
+
+### Wer erzeugt was
+
+| Geheimnis | Woher | Ändern |
+|---|---|---|
+| DB-Passwort (Swarm) | verdeckte Eingabe in `setup.sh`. Legt das Skript den Benutzer selbst an, erzeugt es das Passwort | auf dem Datenbankserver ändern, dann `settings.sh --secret DB_PASSWORD` |
+| DB-Passwörter (Compose) | `setup.sh` erzeugt sie | `deploy/compose/settings.sh --rotate MARIADB_PASSWORD` |
+| Schlüssel der Mailserver-Passwörter | `setup.sh` erzeugt ihn | `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` |
+| Website-Schlüssel | `setup.sh` erzeugt ihn (oder `--website-key-file`) | in der Verwaltung |
+| Turnstile-Geheimnis | kommt von Cloudflare | in der Verwaltung |
+| SMTP-Passwort | kommt vom Mailanbieter | in der Verwaltung unter „Mailserver“ |
+
+Selbst erzeugte Schlüssel stehen einmal in `schluessel-sichern.txt` neben der `.env` (0600): in die Sicherung bzw. den
+Passwortspeicher übernehmen, dann die Datei löschen. Nach jedem Ändern: `update.sh --redeploy`.
 
 Ändern (Datenbank, Passwörter, Schlüssel): `deploy/swarm/settings.sh` (Menü: „Datenbank“, „Passwörter“) oder
 
 ```sh
-deploy/swarm/settings.sh --set DB_HOST=<server> --secret-file DB_PASSWORD=<datei>   # auch DB_PORT, DB_NAME, DB_USER
+deploy/swarm/settings.sh --set DB_HOST=<server> --secret DB_PASSWORD   # fragt das Passwort verdeckt ab
 deploy/swarm/update.sh --redeploy
 ```
 
@@ -60,6 +75,13 @@ eingebunden (`DATABASE_URL_SECRET`); dieses alte Abbild nutzt sie, spätere Änd
 Danach nicht mehr gebraucht: `DATABASE_URL_SECRET` leeren, `update.sh --redeploy`, die Secrets `…_database_url*` löschen.
 
 ## Abbild und Updates
+
+**Release-Kanal** (`NEWSLETTER_RELEASE_KANAL` in `.env`, ändern mit `settings.sh --set`): `stable` nimmt das neueste
+GitHub-Release (Abbild `1.2.3`) und holt die dazu passenden Skripte (Tag `deploy-1.2.3`), `rolling` den letzten Stand
+von main (`sha-<kurz>`). Ohne die Zeile gilt `rolling`. Ein Wechsel auf `stable` geht nie auf einen älteren Stand
+zurück: ist das neueste Release älter als das laufende Abbild, bleibt alles, bis das nächste erscheint.
+`update.sh --tag` geht in beiden Kanälen. Vor `git pull`: `git checkout deploy` (unter `stable` steht der Ordner auf
+dem Release-Tag).
 
 - Abbild `ghcr.io/magicalwig34653/newsletter-rs`, Tags `sha-<kurz>` und `latest` (jeder Push auf `main`), Releases
   `1.2.3` und `1.2`. In `.env` steht immer ein fester Tag (`sha-<kurz>` oder `1.2.3`), gesetzt von `update.sh`.
@@ -100,3 +122,26 @@ docker config rm <STACK>_deployment-lock
 
 - `/health`: Prozess lebt. `/ready`: Datenbank erreichbar, alle Migrationen des Abbilds eingespielt. `/healthz`:
   Alias von `/ready`. Der Healthcheck im Stack ruft `newsletter healthcheck` (prüft `/ready`).
+- `/.well-known/newsletter-link-check`: Antwort für „Prüfen und speichern“ der Adresse in E-Mails; auf jeder Adresse.
+
+## Adresse in E-Mails (Kunden-Unteradresse)
+
+Je Kunde stellt die Verwaltung unter **Einstellungen → Adresse in E-Mails** ein, über welche Adresse die Links in Mails
+an Leser laufen: wie bisher die Adresse des Systems oder eine eigene Unteradresse (`news.…`). Ein Formular kann
+für seinen Bestätigungslink eine eigene Unteradresse haben; Abmeldelinks laufen immer über die Adresse des Kunden.
+
+1. Der Kunde legt die Unteradresse per CNAME (oder A/AAAA) auf den Server.
+2. Der Betreiber trägt sie im Reverse-Proxy ein, mit Zertifikat und `Host` unverändert weitergereicht
+   (Beispiel am Ende von `deploy/proxy/nginx.conf.example`). Hinter einem zweiten Proxy zählt `X-Forwarded-Host`
+   nur von Adressen aus `NEWSLETTER_TRUSTED_PROXIES`.
+3. In der Verwaltung „Prüfen und speichern“: Der Server ruft `https://<unteradresse>/.well-known/newsletter-link-check`
+   auf und erkennt seine eigene Antwort. Erst danach verwenden neue Mails die Adresse.
+
+Sobald ein Kunde eine Unteradresse hat, antwortet das Programm auf unbekannten Adressen nur noch mit 404
+(`/health` und `/ready` bleiben offen). Auf einer Kunden-Adresse gibt es nur dessen öffentliche Seiten. Frühere
+Unteradressen gelten für alte Mails weiter, bis sie in der Verwaltung entfernt werden.
+
+**Seite auf der Website (Weg A):** `newsletter.php` aus `sdk/php/examples/` und den Ordner `sdk/php` (als
+`newsletter-sdk`) auf die Website laden, die Schlüsseldatei aus der Verwaltung außerhalb des Web-Ordners ablegen
+(`chmod 600`) und ihren Pfad in `newsletter.php` eintragen; dann in der Verwaltung die Adresse der Seite eintragen und
+„Prüfen und speichern“.

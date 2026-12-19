@@ -1,0 +1,194 @@
+//! Host mapping for customer addresses (way B, card 9BE7E000): on the address of a customer only its public
+//! pages exist (without `/k/…`); unknown hosts get 404 as soon as one customer has an address; the system address
+//! stays as it is, so links in older mails keep working.
+
+use crate::link_address::{self, CustomerHost, HostMatch};
+use crate::web::{App, St};
+use axum::body::Body;
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{StatusCode, Uri};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Redirect, Response};
+use serde_json::json;
+use std::net::SocketAddr;
+
+/// Pages of the customer that live under `/k/<kennung>` on the system address.
+const PAGES: [&str; 6] = [
+    "/anmelden",
+    "/bestaetigen",
+    "/abmelden",
+    "/vormerkung/bestaetigen",
+    "/vormerkung/abmelden",
+    "/thema.css",
+];
+
+/// Reader API and files that also exist on a customer address.
+const API: [&str; 7] = [
+    "/api/einstellungen",
+    "/api/anmelden",
+    "/api/bestaetigen",
+    "/api/abmelden",
+    "/api/abmeldelink",
+    "/api/interesse/bestaetigen",
+    "/api/interesse/abmelden",
+];
+
+/// Paths that carry a reader token: on a customer address a token only counts for that customer.
+const TOKEN_PATHS: [&str; 6] = [
+    "/api/bestaetigen",
+    "/api/abmelden",
+    "/api/interesse/bestaetigen",
+    "/api/interesse/abmelden",
+    "/abmelden",
+    "/vormerkung/abmelden",
+];
+
+/// Always open (health checks of the platform, check of an address that is not saved yet).
+fn always_open(path: &str) -> bool {
+    matches!(
+        path,
+        "/health" | "/ready" | "/healthz" | link_address::CHECK_PATH
+    )
+}
+
+fn not_found() -> Response {
+    (StatusCode::NOT_FOUND, "Nicht gefunden").into_response()
+}
+
+/// The host the reader called: `X-Forwarded-Host` only from a trusted proxy, otherwise `Host`.
+fn request_host(a: &App, req: &Request) -> Option<String> {
+    let h = req.headers();
+    let peer = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip());
+    let forwarded = h
+        .get("x-forwarded-host")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .filter(|_| peer.is_some_and(|ip| a.o.installation.proxys().contains(ip)));
+    let raw = forwarded.or_else(|| {
+        h.get(axum::http::header::HOST)
+            .and_then(|v| v.to_str().ok())
+            .or_else(|| req.uri().host())
+    })?;
+    Some(link_address::host_only(raw))
+}
+
+pub(crate) fn system_host(public_url: &str) -> String {
+    url::Url::parse(public_url)
+        .ok()
+        .and_then(|u| u.host_str().map(link_address::host_only))
+        .unwrap_or_default()
+}
+
+/// Middleware in front of all routes.
+pub(crate) async fn gate(State(a): St, req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    if always_open(&path) {
+        return next.run(req).await;
+    }
+    let Some(host) = request_host(&a, &req) else {
+        return next.run(req).await;
+    };
+    if host == system_host(&a.o.public_url) {
+        return next.run(req).await;
+    }
+    match link_address::lookup(&a.o.store, &host).await {
+        Ok(HostMatch::NoneConfigured) => next.run(req).await,
+        Ok(HostMatch::Unknown) => not_found(),
+        Ok(HostMatch::Customer(c)) => customer(&a, c, req, next).await,
+        Err(e) => {
+            tracing::error!("Host zuordnen: {e}");
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
+}
+
+async fn customer(a: &App, c: CustomerHost, mut req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    if path == "/" {
+        return Redirect::to("/anmelden").into_response();
+    }
+    // Every newsletter has its own signup page below `/anmelden/`; unknown ones are rejected by its route.
+    let page = PAGES.contains(&path.as_str()) || path.starts_with("/anmelden/");
+    let open = page
+        || API.contains(&path.as_str())
+        || path.starts_with("/assets/")
+        || path.starts_with("/fotos/");
+    if !open {
+        return not_found();
+    }
+    if TOKEN_PATHS.contains(&path.as_str()) {
+        req = match token_of_this_customer(a, &c, req).await {
+            Ok(r) => r,
+            Err(r) => return r,
+        };
+    }
+    if page && let Some(k) = &c.kennung {
+        let pq = req
+            .uri()
+            .path_and_query()
+            .map_or(path.clone(), |p| p.as_str().to_string());
+        match format!("/k/{k}{pq}").parse::<Uri>() {
+            Ok(u) => *req.uri_mut() = u,
+            Err(_) => return not_found(),
+        }
+    }
+    req.extensions_mut().insert(c);
+    next.run(req).await
+}
+
+/// A token of another customer counts as invalid on this address (same answer as an unknown token).
+async fn token_of_this_customer(
+    a: &App,
+    c: &CustomerHost,
+    req: Request,
+) -> Result<Request, Response> {
+    let (parts, body) = req.into_parts();
+    let bytes = axum::body::to_bytes(body, 64 * 1024)
+        .await
+        .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE.into_response())?;
+    let from_query = parts.uri.query().and_then(|q| {
+        url::form_urlencoded::parse(q.as_bytes())
+            .find(|(k, _)| k == "token")
+            .map(|(_, v)| v.into_owned())
+    });
+    let token = from_query.unwrap_or_else(|| {
+        serde_json::from_slice::<serde_json::Value>(&bytes)
+            .ok()
+            .and_then(|v| v["token"].as_str().map(String::from))
+            .unwrap_or_default()
+    });
+    match link_address::token_customer(&a.o.store, &token).await {
+        Ok(Some(m)) if m != c.mandant => {
+            tracing::warn!("Link eines anderen Kunden auf {} abgelehnt", c.host);
+            Err((
+                StatusCode::NOT_FOUND,
+                axum::Json(json!({"fehler": "link-ungueltig"})),
+            )
+                .into_response())
+        }
+        Ok(_) => Ok(Request::from_parts(parts, Body::from(bytes))),
+        Err(e) => {
+            tracing::error!("Link zuordnen: {e}");
+            Err(StatusCode::SERVICE_UNAVAILABLE.into_response())
+        }
+    }
+}
+
+/// Answer to the check of a customer address: proves that this installation answers on the entered host.
+pub(crate) async fn check_answer(
+    State(a): St,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let Some(c) = q.get("c").filter(|c| (20..=100).contains(&c.len())) else {
+        return not_found();
+    };
+    let mut r = link_address::check_answer(&a.o.schluessel, c).into_response();
+    r.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    r
+}

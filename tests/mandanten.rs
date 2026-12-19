@@ -588,8 +588,8 @@ async fn daten_der_kunden_sind_getrennt() {
     assert_eq!(
         e.post(
             Some(&zwei),
-            &format!("/verwaltung/api/gruppen/{gid}/newsletter"),
-            json!({"alle": false, "ids": [1]})
+            &format!("/verwaltung/api/gruppen/{gid}/rechte"),
+            json!({"rechte": [], "newsletter": {"alle": false, "ids": [1]}})
         )
         .await
         .status,
@@ -1289,6 +1289,7 @@ async fn assistent_arbeitet_je_kunde() {
         rueckmeldung: vec![],
         import_dir: Some(std::env::temp_dir()),
         installation: Installation::neu(false, vec![], TrustedProxies::default()),
+        key: newsletter::schluessel::test_schluessel(),
     };
     sqlx::query("UPDATE mandanten SET pruefadressen = 'pruefung@example.test' WHERE id = 1")
         .execute(e.st.pool())
@@ -1541,7 +1542,7 @@ async fn superadmin_rolle_geht_mit_nur_einem_kunden_an_die_handelnde_person() {
 }
 
 #[tokio::test]
-async fn schalter_der_installation_nur_fuer_superadmin_mit_bestaetigung_und_protokoll() {
+async fn schalter_der_installation_nur_fuer_superadmin_mit_protokoll() {
     let e = env().await;
     // Ohne Anmeldung kein Zugriff.
     let r = e.get(None, "/verwaltung/api/installation").await;
@@ -1555,21 +1556,12 @@ async fn schalter_der_installation_nur_fuer_superadmin_mit_bestaetigung_und_prot
     assert_eq!(i["foto_quellen"], "");
     assert_eq!(i["proxys"], "");
     assert_eq!(i["adresse"], PUBLIC);
-    // Ohne ausdrückliche Bestätigung wird nichts geändert.
-    let r = e
-        .post(
-            Some(&chef),
-            "/verwaltung/api/installation",
-            json!({"foto_quellen": "https://chat.example.test"}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
     // Der öffentliche Zugang braucht https; die Testinstallation läuft auf http.
     let r = e
         .post(
             Some(&chef),
             "/verwaltung/api/installation",
-            json!({"assistent_http": true, "bestaetigt": true}),
+            json!({"assistent_http": true}),
         )
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
@@ -1578,7 +1570,7 @@ async fn schalter_der_installation_nur_fuer_superadmin_mit_bestaetigung_und_prot
         .post(
             Some(&chef),
             "/verwaltung/api/installation",
-            json!({"foto_quellen": "https://chat.example.test", "proxys": "203.0.113.7", "bestaetigt": true}),
+            json!({"foto_quellen": "https://chat.example.test", "proxys": "203.0.113.7"}),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -1611,7 +1603,7 @@ async fn schalter_der_installation_nur_fuer_superadmin_mit_bestaetigung_und_prot
         .post(
             Some(&v),
             "/verwaltung/api/installation",
-            json!({"foto_quellen": "https://fremd.example.test", "proxys": "203.0.113.99", "bestaetigt": true}),
+            json!({"foto_quellen": "https://fremd.example.test", "proxys": "203.0.113.99"}),
         )
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);

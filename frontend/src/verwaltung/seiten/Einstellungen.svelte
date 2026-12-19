@@ -6,8 +6,10 @@
   import { anfrage, app, fassung, href, oderStrich, sitzungLaden } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
+  import LinkAddressCard, { type LinkAddress } from '../LinkAddressCard.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import MailSchalter from '../MailSchalter.svelte';
   import Meldung from '../Meldung.svelte';
 
   type Eigene = Record<
@@ -17,6 +19,7 @@
   type Daten = {
     absender: string;
     einwilligung_version: string;
+    bestaetigungsmail: boolean;
     texte: { ueberschrift: string; einleitung: string; knopf: string; thema: string };
     versuche: number;
     rueckmeldung_an: number;
@@ -29,6 +32,7 @@
       website: boolean;
       turnstile: boolean;
     };
+    link_address: LinkAddress;
     /** Nur mit dem Recht, sie zu ändern. */
     eigene?: Eigene;
   };
@@ -38,10 +42,12 @@
   const BEISPIEL: Daten = {
     absender: 'Beispielpraxis',
     einwilligung_version: '2026-12',
+    bestaetigungsmail: true,
     texte: { ueberschrift: '', einleitung: '', knopf: '', thema: '' },
     versuche: 4,
     rueckmeldung_an: 0,
     kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false, turnstile: false },
+    link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [], website_url: null, website_key: false },
   };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -59,6 +65,7 @@
     pruefadressen: '',
   });
   let websiteSchluessel = $state('');
+  let mailAn = $state(true);
   let turnstile = $state('');
 
   // Das Auswahlfeld kennt nur #rrggbb; sonst zeigt es die geltende Farbe.
@@ -80,10 +87,11 @@
     for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
     websiteSchluessel = '';
     turnstile = '';
+    mailAn = r.daten.bestaetigungsmail;
   }
   onMount(laden);
 
-  async function senden(inhalt: Record<string, string>, ok: string) {
+  async function senden(inhalt: Record<string, string | boolean>, ok: string) {
     laeuft = true;
     meldung = null;
     const r = await anfrage('POST', 'einstellungen', inhalt);
@@ -100,7 +108,7 @@
     const geheim: Record<string, string> = {};
     if (websiteSchluessel.trim()) geheim.website_schluessel = websiteSchluessel.trim();
     if (turnstile.trim()) geheim.turnstile_secret = turnstile.trim();
-    void senden({ ...f, ...geheim }, 'Gespeichert.');
+    void senden({ ...f, ...geheim, bestaetigungsmail: mailAn }, 'Gespeichert.');
   }
 </script>
 
@@ -156,6 +164,7 @@
           <dt class="text-muted-foreground">Einleitung</dt><dd class="m-0 whitespace-pre-wrap">{oderStrich(d.texte.einleitung)}</dd>
           <dt class="text-muted-foreground">Knopf</dt><dd class="m-0">{oderStrich(d.texte.knopf)}</dd>
           <dt class="text-muted-foreground">Thema</dt><dd class="m-0">{oderStrich(d.texte.thema)}</dd>
+          <dt class="text-muted-foreground">Bestätigungs-Mail</dt><dd class="m-0">{d.bestaetigungsmail ? 'An: Anmeldungen gelten erst nach dem Klick in der Mail.' : 'Aus: Anmeldungen gelten sofort, ohne Mail.'}</dd>
           <dt class="text-muted-foreground">Datenschutzerklärung</dt><dd class="m-0 [overflow-wrap:anywhere]">{oderStrich(d.kunde.datenschutz_url ?? '')}</dd>
           <dt class="text-muted-foreground">Impressum</dt><dd class="m-0 [overflow-wrap:anywhere]">{oderStrich(d.kunde.impressum_url ?? '')}</dd>
         </dl>
@@ -167,6 +176,12 @@
             <h2 id="aendern" class="text-base">Anmeldeseite ändern</h2>
             <p class="m-0 text-sm text-muted-foreground">Ein leeres Feld nimmt die Vorgabe.</p>
           </div>
+          <MailSchalter
+            id="bestaetigungsmail"
+            bind:an={mailAn}
+            wenn_an="Wer sich anmeldet, bekommt eine E-Mail und ist erst nach dem Klick darin angemeldet. Gilt für die Anmeldeseite und das Formular der Website."
+            wenn_aus="Wer sich anmeldet, ist sofort angemeldet. Es geht keine Mail raus, auch keine Begrüßung. Zeitpunkt, IP-Adresse und Fassung der Einwilligung werden weiter gespeichert; dass die Adresse der Person gehört, ist aber nicht nachgewiesen. Wer sich früher abgemeldet hat, bekommt weiterhin die Bestätigungs-Mail."
+          />
           <Feld id="farbe" titel="Akzentfarbe" hinweis="Farbe der Knöpfe und Verweise. Im Farbfeld wählen oder als Code eintragen, z. B. #0054a3." fehler={farbfehler}>
             <div class="flex items-center gap-2">
               <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={wahlfarbe} oninput={(e) => (f.akzentfarbe = e.currentTarget.value)} />
@@ -224,8 +239,9 @@
         </section>
 
         {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert Anmeldeseite, Adressen und Website-Anbindung zusammen.</span></div>
+        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
       </form>
     {/if}
+    <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={laden} />
   </div>
 {/if}

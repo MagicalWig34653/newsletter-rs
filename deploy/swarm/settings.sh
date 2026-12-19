@@ -13,6 +13,8 @@
 #                     aus der Datei, sein Name kommt in die .env
 #   --secret KEY      wie --secret-file, der Wert kommt von stdin (am Terminal verdeckt mit Wiederholung)
 #   --generate KEY    nur NEWSLETTER_ENCRYPTION_KEY: legt das fehlende Secret mit einem Zufallsschlüssel an
+#   --rotate KEY      neuer Zufallswert: NEWSLETTER_ENCRYPTION_KEY (Passwörter bleiben lesbar) und unter Compose
+#                     MARIADB_PASSWORD; danach update.sh --redeploy
 #   --check           gesamte Datei prüfen (Typ, Grenzen, Abhängigkeiten, unbekannte Variablen, Geheimnisse, Quotierung)
 #   --no-color        ohne Farben (auch NO_COLOR=1); --no-tui: Rückfragen als Zeile
 #   -h, --help        diese Hilfe
@@ -86,7 +88,11 @@ is_secret() { # Tabelle entscheidet; unbekannte Namen mit PASS/SECRET/TOKEN/KEY 
 }
 is_readonly() { is_known "$1" && [ "${T_TYPE[$1]}" = readonly ]; }
 nur_start() { is_known "$1" && [ "${T_APPLY[$1]}" = start ]; }
-start_hint() { printf '%s wirkt nur beim ersten Start; ändern in der Verwaltung (alten Eintrag entfernen: --unset %s).' "$1" "$1"; }
+start_hint() { # The registry names the page. SMTP and sending limits belong to Mailserver.
+  local page=Mailserver
+  [[ ${T_SUM[$1]-} =~ Verwaltung\ \>\ ([[:alpha:]]+) ]] && page="${BASH_REMATCH[1]}"
+  printf '%s wirkt nur beim ersten Start; ändern in der Verwaltung unter „%s“ (alten Eintrag entfernen: --unset %s).' "$1" "$page" "$1"
+}
 secret_hint() {
   if [ "${SETTINGS_MODE:-swarm}" = compose ]; then
     printf '%s ist ein Geheimnis: Es steht in der .env (Modus 0600) und wird hier nie angezeigt oder geändert. Von Hand ändern, danach update.sh --redeploy.' "$1"
@@ -443,10 +449,12 @@ secret_menu() {
     ui_size
     wt --title "Geheimnisse ersetzen" --cancel-button Abbrechen --menu "Der alte Wert wird nie angezeigt. Esc: zurück" "$UI_H" "$UI_W" 5 \
       DB_PASSWORD "Passwort des Datenbank-Benutzers" \
-      NEWSLETTER_ENCRYPTION_KEY "Schlüssel der Mailserver-Passwörter (macht gespeicherte unlesbar)" || return 0
+      NEWSLETTER_ENCRYPTION_KEY "Schlüssel der Mailserver-Passwörter neu erzeugen" || return 0
     k="$UI_OUT"
     if [ "$k" = NEWSLETTER_ENCRYPTION_KEY ]; then
-      ui_yesno "$k" "Gespeicherte Mailserver-Passwörter werden unlesbar. Trotzdem ersetzen?" --defaultno || continue
+      ui_yesno "$k" "Neuen Zufallsschlüssel erzeugen? Gespeicherte Passwörter bleiben lesbar, sie werden beim Ausrollen neu verschlüsselt." --defaultno || continue
+      if secret_rotieren "$k" >/dev/null; then save_flow || true; else ui_msg "$k" "$GEHEIM_ERR"; fi
+      continue
     fi
     wt --title "$k" --passwordbox "Neuer Wert (leer = abbrechen):" "$UI_H" "$UI_W" || continue
     [ -n "$UI_OUT" ] || continue
@@ -624,7 +632,7 @@ main() {
     case "$1" in
       --env|--env-file) ENV_FILE="${2:?--env braucht einen Pfad}"; shift 2 ;;
       --list|--check) actions+=("${1#--}"); shift ;;
-      --get|--set|--unset|--info|--secret-file|--secret|--generate) actions+=("${1#--}:${2:?$1 braucht einen Wert}"); shift 2 ;;
+      --get|--set|--unset|--info|--secret-file|--secret|--generate|--rotate) actions+=("${1#--}:${2:?$1 braucht einen Wert}"); shift 2 ;;
       --no-tui) NO_TUI=1; shift ;;
       --no-color) NO_COLOR=1; lib_farben; shift ;;
       -h|--help) usage; exit 0 ;;
@@ -641,7 +649,7 @@ main() {
     [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
     ui_init; main_menu; return 0
   fi
-  for act in "${actions[@]}"; do case "$act" in set:*|unset:*|secret-file:*|secret:*) mutate=1 ;; esac; done
+  for act in "${actions[@]}"; do case "$act" in set:*|unset:*|secret-file:*|secret:*|rotate:*) mutate=1 ;; esac; done
   if [ "$mutate" = 1 ]; then
     [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
     check_all; before="$(print_check || true)"
@@ -656,6 +664,7 @@ main() {
       unset:*) cli_unset "${act#unset:}" || { rc=$?; break; } ;;
       secret-file:*) secret_aus_datei "${act#secret-file:}" || { rc=$?; break; } ;;
       secret:*) secret_eingeben "${act#secret:}" || { rc=$?; break; } ;;
+      rotate:*) secret_rotieren "${act#rotate:}" || { rc=$?; break; } ;;
       generate:*) secret_erzeugen "${act#generate:}" || { rc=$?; break; } ;;
     esac
   done
@@ -671,10 +680,15 @@ main() {
     echo "Nicht gespeichert. Zusammengehörige Werte in einem Aufruf setzen (mehrere --set)." >&2
     return 3
   fi
+  local k requires_redeploy=""
+  for k in ${PEND_SET[@]+"${!PEND_SET[@]}"} ${PEND_UNSET[@]+"${!PEND_UNSET[@]}"}; do
+    nur_start "$k" || ist_fest "$k" || requires_redeploy=1
+  done
   write_env || return 1
   if [ -n "$BACKUP_PATH" ]; then
     echo "Sicherung:   $BACKUP_PATH"
-    echo "Gespeichert: $ENV_FILE (wirksam nach dem Ausrollen: deploy/swarm/update.sh --redeploy)"
+    if [ -n "$requires_redeploy" ]; then echo "Gespeichert: $ENV_FILE (wirksam nach dem Ausrollen: deploy/swarm/update.sh --redeploy)"
+    else echo "Gespeichert: $ENV_FILE (kein Ausrollen nötig: diese Zeilen wirken nicht mehr)"; fi
   else echo "Unverändert: $ENV_FILE"; fi
 }
 

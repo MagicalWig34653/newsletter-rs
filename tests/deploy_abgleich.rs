@@ -208,6 +208,7 @@ const TESTHAKEN: (&str, &[&str]) = (
         "NEWSLETTER_SEND_POLL_MS",
         "NEWSLETTER_TURNSTILE_VERIFY_URL",
         "NEWSLETTER_MAILSERVER_INTERN",
+        "NEWSLETTER_LINK_CHECK_LOCAL",
     ],
 );
 const BAUWERT: (&str, &[&str]) = (
@@ -288,6 +289,10 @@ fn env_vorlage_nennt_was_die_stacks_holen_bis_auf_begruendete_ausnahmen() {
         &holen_die_stacks(),
         &vorlage(),
         &[
+            (
+                "trägt nur settings.sh --rotate ein, update.sh leert es nach dem Ausrollen",
+                &["ENCRYPTION_KEY_OLD_SECRET"],
+            ),
             (
                 "Übernahme beim ersten Start nach dem Update, danach gilt die Verwaltung",
                 &[
@@ -468,6 +473,7 @@ fn stacks_haben_interne_stellschrauben_fest() {
         "NEWSLETTER_SEND_POLL_MS",
         "NEWSLETTER_TURNSTILE_VERIFY_URL",
         "NEWSLETTER_MAILSERVER_INTERN",
+        "NEWSLETTER_LINK_CHECK_LOCAL",
         "NEWSLETTER_IMAGE",
     ];
     for datei in swarm_dateien().into_iter().chain([COMPOSE.to_string()]) {

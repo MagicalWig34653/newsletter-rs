@@ -67,13 +67,29 @@ impl Schluessel {
             "NEWSLETTER_ENCRYPTION_KEY muss genau 32 Byte lang sein (erzeugen mit: openssl rand -base64 32)"
                 .to_string()
         })?;
-        let kennung = hex8(&sha2::Sha256::digest(key));
+        let kennung = crate::hilfe::hex(&sha2::Sha256::digest(key)[..4]);
         Ok(Schluessel { key, kennung })
     }
 
     /// Kennung des Schlüssels (erste 8 Hex-Zeichen seines SHA-256).
     pub fn kennung(&self) -> &str {
         &self.kennung
+    }
+
+    /// HMAC-SHA256 (hex) over `label` and `data`, keyed with a key derived from this one; proves that an answer
+    /// comes from an installation with the same key (check of a customer address).
+    pub fn mac(&self, label: &str, data: &str) -> String {
+        use hmac::Mac;
+        let derived = sha2::Sha256::new()
+            .chain_update(b"newsletter-mac\n")
+            .chain_update(self.key)
+            .finalize();
+        let mut m = <hmac::Hmac<sha2::Sha256> as hmac::KeyInit>::new_from_slice(&derived)
+            .expect("HMAC takes any key length");
+        m.update(label.as_bytes());
+        m.update(b"\n");
+        m.update(data.as_bytes());
+        crate::hilfe::hex(&m.finalize().into_bytes())
     }
 
     /// Verschlüsselt mit einer neuen Zufalls-Nonce.
@@ -117,10 +133,6 @@ impl Schluessel {
             .map_err(|_| Lesefehler::Ungueltig)?;
         String::from_utf8(klar).map_err(|_| Lesefehler::Ungueltig)
     }
-}
-
-fn hex8(b: &[u8]) -> String {
-    b.iter().take(4).map(|x| format!("{x:02x}")).collect()
 }
 
 /// Fester Schlüssel für Tests (nie im Betrieb).

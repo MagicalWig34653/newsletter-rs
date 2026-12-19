@@ -33,27 +33,29 @@ require __DIR__ . '/newsletter-sdk/src/autoload.php';
 
 use Newsletter\Client;
 use Newsletter\Exception\NewsletterException;
-use Newsletter\Schluessel;
+use Newsletter\Key;
 
 $client = new Client(
     'https://newsletter.example.org',
-    Schluessel::ausDatei('/pfad/ausserhalb/newsletter-key'),
+    Key::fromFile('/pfad/ausserhalb/newsletter-key'),
     // Nur falls vor dem Website-Server ein eigener Reverse-Proxy steht, der die Leser-IP setzt:
-    // vertrauteProxys: ['10.0.0.0/8'], proxyKopf: 'X-Real-IP',
+    // trustedProxies: ['10.0.0.0/8'], proxyHeader: 'X-Real-IP',
 );
 
 try {
-    $e = $client->anmelden(
+    $e = $client->subscribe(
         (string)($_POST['email'] ?? ''),
         isset($_POST['einwilligung']),
         (string)($_POST['cf-turnstile-response'] ?? ''),
-        quelle: 'website',
+        source: 'website',
         honeypot: (string)($_POST['website'] ?? ''),   // verstecktes Feld; Programme füllen es aus
     );
-    if ($e->ok) {
+    if ($e->ok && $e->immediate) {
+        // „Vielen Dank, Ihre Anmeldung ist eingegangen.“ Es ist keine Bestätigung nötig (siehe unten).
+    } elseif ($e->ok) {
         // „Fast geschafft: Bitte bestätigen Sie die Anmeldung über den Link in der E-Mail.“
     } else {
-        // $e->meldung dem Leser zeigen; $e->feld nennt das Feld (email, einwilligung, turnstile)
+        // $e->message dem Leser zeigen; $e->field nennt das Feld (email, einwilligung, turnstile)
     }
 } catch (NewsletterException $x) {
     error_log('Newsletter: ' . $x->getMessage());
@@ -61,9 +63,32 @@ try {
 }
 ```
 
+Hat der Kunde mehrere Newsletter, wählt `newsletter:` einen davon über seine Kennung (z. B. `newsletter: 'rezepte'`).
+Ohne Angabe gilt wie bisher der Standard-Newsletter. Eine unbekannte oder nicht öffentliche Kennung lehnt das
+Newsletter-System ab (`AbgelehntException`, 404).
+
 Die IP des Lesers kommt ohne Angabe aus `$_SERVER['REMOTE_ADDR']`. Eine Kopfzeile wie `X-Forwarded-For` zählt
-nur, wenn `REMOTE_ADDR` in `vertrauteProxys` liegt; sonst könnte jeder Leser eine fremde IP vortäuschen.
-Mit `leserIp:` lässt sie sich auch direkt übergeben.
+nur, wenn `REMOTE_ADDR` in `trustedProxies` liegt; sonst könnte jeder Leser eine fremde IP vortäuschen.
+Mit `readerIp:` lässt sie sich auch direkt übergeben.
+
+## Ein Formular aus der Verwaltung einbauen
+
+Wählen Sie unter „Formulare“ die Anbindung „PHP-SDK“. Der Code-Dialog enthält die vollständige Datei
+`signup.php` für den öffentlichen Webordner Ihrer Website. Das Beispiel lädt die Bibliothek aus
+`newsletter-sdk/src` neben dem öffentlichen Ordner und liest den Website-Schlüssel aus der
+Serverumgebung (`NEWSLETTER_WEBSITE_KEY`).
+
+In einem bestehenden PHP-Handler können Sie denselben Aufruf verwenden. Die Formular-ID steht im
+Code-Dialog. Geben Sie den auf Ihrer Seite angezeigten Einwilligungstext mit:
+
+```php
+$result = $client->submitForm($formId, $email, $consent, $consentText, $turnstile, $honeypot);
+```
+
+`ok` zeigt einen angenommenen Eintrag an. `immediate` ist bei einem Formular ohne Bestätigungs-Mail
+wahr. Bei einem abgelehnten Eintrag ist `message` der Text für die Person auf der Website. Stellen Sie
+in der Verwaltung zuerst eine Testadresse ein. Sobald der Testeintrag bestätigt ist, können Sie das
+Formular für alle freischalten. Die eingebundene Datei bleibt dabei dieselbe.
 
 ## Vormerken (Interessentenliste)
 
@@ -73,19 +98,20 @@ Website selbst. Sie übergibt, welcher Version der Leser zugestimmt hat; das New
 Nachweis.
 
 ```php
-$e = $client->vormerken(
+$e = $client->preregister(
     'KENNUNG_DES_TAGS',
     (string)($_POST['email'] ?? ''),
     isset($_POST['einwilligung']),
     'PLATZHALTER_VERSION',                    // Version der angezeigten Einwilligung
     (string)($_POST['cf-turnstile-response'] ?? ''),
-    einwilligungText: 'PLATZHALTER_EINWILLIGUNG',   // der angezeigte Wortlaut
-    quelle: 'website',
+    consentText: 'PLATZHALTER_EINWILLIGUNG',   // der angezeigte Wortlaut
+    source: 'website',
     honeypot: (string)($_POST['website'] ?? ''),
 );
 ```
 
-Ergebnisse und Ausnahmen sind dieselben wie beim Anmelden. Erst der Klick in der Bestätigungs-Mail setzt den Tag.
+Ergebnisse und Ausnahmen sind dieselben wie beim Anmelden. Erst der Klick in der Bestätigungs-Mail setzt den Tag,
+außer die Bestätigungs-Mail ist für diesen Tag abgeschaltet (`$e->immediate`, siehe unten).
 
 Auch bei `ok = true` geht nicht immer eine Mail raus:
 
@@ -98,32 +124,48 @@ Auch bei `ok = true` geht nicht immer eine Mail raus:
 Die Antwort ist jedes Mal dieselbe, damit niemand erfährt, ob eine Adresse bekannt ist. Beim Ausprobieren also eine
 neue Adresse nehmen oder 15 Minuten warten.
 
- Ein unbekannter Tag, und ein Newsletter-System ohne diesen Weg, geben eine
-`AbgelehntException` (404).
+Ein unbekannter Tag, und ein Newsletter-System ohne diesen Weg, geben eine `RejectedException` (404).
+
+## Ohne Bestätigungs-Mail
+
+Die Bestätigungs-Mail lässt sich in der Verwaltung je Formular abschalten (Newsletter-Anmeldung und jeder Tag;
+Vorgabe an). Dann gilt der Eintrag sofort, es geht keine Mail raus, und `$e->immediate` ist `true`. Zeigen Sie in diesem
+Fall keinen Hinweis auf das Postfach als Bedingung.
+
+`immediate` beschreibt nur die Einstellung des Formulars, nie die Adresse. Wer sich früher abgemeldet oder ausgetragen
+hat, bekommt trotzdem die Bestätigungs-Mail und ist erst nach dem Klick wieder dabei. Ein Satz wie „Haben Sie sich
+früher abgemeldet, finden Sie eine E-Mail in Ihrem Postfach.“ deckt das ab.
 
 ## Ergebnisse und Fehler
 
 | Fall | Ergebnis |
 |---|---|
-| Angenommen (auch: Adresse schon angemeldet, Honeypot gefüllt) | `Ergebnis` mit `ok = true` |
-| Eingabe falsch oder Turnstile nicht bestanden | `ok = false`, `feld` und `meldung` für den Leser |
-| Zu viele Versuche, Turnstile oder Newsletter-System gerade gestört | `ok = false`, `meldung` für den Leser |
-| Schlüssel falsch, Uhr des Servers mehr als 5 Minuten daneben, Weg im Newsletter-System aus | `AbgelehntException` |
-| Adresse, Schlüssel oder Leser-IP falsch eingerichtet | `KonfigurationException` |
+| Angenommen (auch: Adresse schon angemeldet, Honeypot gefüllt) | `Result` mit `ok = true` |
+| Eingabe falsch oder Turnstile nicht bestanden | `ok = false`, `field` und `message` für den Leser |
+| Zu viele Versuche, Turnstile oder Newsletter-System gerade gestört | `ok = false`, `message` für den Leser |
+| Schlüssel falsch, Uhr des Servers mehr als 5 Minuten daneben, Weg im Newsletter-System aus | `RejectedException` |
+| Adresse, Schlüssel oder Leser-IP falsch eingerichtet | `ConfigurationException` |
 | Newsletter-System nicht erreichbar | `TransportException` |
 
 Alle Ausnahmen erben von `NewsletterException`.
 
 ## Protokoll
 
-`POST <Adresse>/api/website/anmelden` mit JSON
-`{"email", "einwilligung", "website", "quelle", "leser_ip", "turnstile"}` und den Kopfzeilen
-`X-Newsletter-Zeit: <Unix-Sekunden>` und `X-Newsletter-Signatur: v1=<hex>`, wobei `<hex>` HMAC-SHA256 mit dem
+`POST <Adresse>/api/website/subscribe` mit JSON
+`{"email", "consent", "website", "source", "reader_ip", "turnstile"}` (dazu optional `"newsletter"`) und den Kopfzeilen
+`X-Newsletter-Time: <Unix-Sekunden>` und `X-Newsletter-Signature: v1=<hex>`, wobei `<hex>` HMAC-SHA256 mit dem
 Schlüssel über `"v1\n<Zeit>\n<Inhalt>"` ist.
 
-Vormerken: `POST <Adresse>/api/website/interesse` mit JSON `{"tag", "email", "einwilligung",
-"einwilligung_version", "einwilligung_text", "website", "quelle", "leser_ip", "turnstile"}` und denselben
+Vormerken: `POST <Adresse>/api/website/preregister` mit JSON `{"tag", "email", "consent",
+"consent_version", "consent_text", "website", "source", "reader_ip", "turnstile"}` und denselben
 Kopfzeilen.
+
+Antworten: `{"result": "accepted", "immediate": …}`, bei Ablehnung `{"error": …, "field": …}`.
+
+**Umstieg von 0.11.1 und älter:** Das Newsletter-System nimmt die früheren Namen weiter an (Wege `anmelden` und
+`interesse`, Kopfzeilen `X-Newsletter-Zeit`/`-Signatur`, Antworten wie bisher), eine schon eingebaute Bibliothek läuft
+also weiter. Wer die Bibliothek neu kopiert, passt die Aufrufe an: `anmelden` → `subscribe`, `vormerken` →
+`preregister`, `Schluessel::ausDatei` → `Key::fromFile`, `sofort`/`feld`/`meldung` → `immediate`/`field`/`message`.
 
 ## Tests
 
@@ -133,4 +175,4 @@ php sdk/php/tests/client_test.php   # ohne Netz, Teil von make test
 
 Der E2E-Test `p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an` (`make e2e`) ruft die
 Bibliothek als Prozess gegen das laufende Programm auf, `v_interessentenliste_mit_double_opt_in_bis_zum_austragen`
-ebenso für `vormerken()`.
+ebenso für `preregister()`.

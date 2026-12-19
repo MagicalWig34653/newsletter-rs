@@ -21,6 +21,8 @@ pub struct Tag {
     pub name: String,
     pub mail_betreff: Option<String>,
     pub mail_text: Option<String>,
+    /// Aus: Eine Vormerkung über das Formular gilt sofort.
+    pub bestaetigungsmail: bool,
     #[sqlx(default)]
     pub anzahl: i64,
 }
@@ -34,6 +36,8 @@ pub struct TagEingabe {
     pub name: String,
     pub mail_betreff: Option<String>,
     pub mail_text: Option<String>,
+    /// `None`: bleibt, wie es ist (neu: an).
+    pub bestaetigungsmail: Option<bool>,
 }
 
 pub fn eingabe(name: &str, betreff: &str, text: &str) -> Result<TagEingabe, Feldfehler> {
@@ -59,6 +63,7 @@ pub fn eingabe(name: &str, betreff: &str, text: &str) -> Result<TagEingabe, Feld
         name: name.into(),
         mail_betreff: voll(betreff),
         mail_text: voll(text),
+        bestaetigungsmail: None,
     })
 }
 
@@ -89,7 +94,7 @@ pub struct Vormerkung {
     pub now: DateTime<Utc>,
 }
 
-const SPALTEN: &str = "t.id, t.kennung, t.name, t.mail_betreff, t.mail_text";
+const SPALTEN: &str = "t.id, t.kennung, t.name, t.mail_betreff, t.mail_text, t.bestaetigungsmail";
 
 fn doppelt(e: sqlx::Error) -> StoreError {
     match e.as_database_error() {
@@ -176,13 +181,15 @@ impl Store {
             }
         };
         let r = sqlx::query(
-            "INSERT INTO tags (mandant_id, kennung, name, mail_betreff, mail_text) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO tags (mandant_id, kennung, name, mail_betreff, mail_text, bestaetigungsmail) \
+             VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(self.mandant())
         .bind(&k)
         .bind(&e.name)
         .bind(&e.mail_betreff)
         .bind(&e.mail_text)
+        .bind(e.bestaetigungsmail.unwrap_or(true))
         .execute(self.pool())
         .await
         .map_err(doppelt)?;
@@ -192,15 +199,19 @@ impl Store {
     /// Ändert Name und Mail-Text; die Kennung bleibt, damit die Website weiter funktioniert.
     pub async fn tag_aendern(&self, id: u64, e: &TagEingabe) -> Result<(), StoreError> {
         self.tag(id).await?;
-        sqlx::query("UPDATE tags SET name = ?, mail_betreff = ?, mail_text = ? WHERE id = ? AND mandant_id = ?")
-            .bind(&e.name)
-            .bind(&e.mail_betreff)
-            .bind(&e.mail_text)
-            .bind(id)
-            .bind(self.mandant())
-            .execute(self.pool())
-            .await
-            .map_err(doppelt)?;
+        sqlx::query(
+            "UPDATE tags SET name = ?, mail_betreff = ?, mail_text = ?, \
+             bestaetigungsmail = COALESCE(?, bestaetigungsmail) WHERE id = ? AND mandant_id = ?",
+        )
+        .bind(&e.name)
+        .bind(&e.mail_betreff)
+        .bind(&e.mail_text)
+        .bind(e.bestaetigungsmail)
+        .bind(id)
+        .bind(self.mandant())
+        .execute(self.pool())
+        .await
+        .map_err(doppelt)?;
         Ok(())
     }
 
@@ -291,6 +302,7 @@ impl Store {
         email: &str,
     ) -> Result<Vec<Value>, StoreError> {
         type Zeile = (
+            bool,
             String,
             NaiveDateTime,
             Option<NaiveDateTime>,
@@ -300,7 +312,7 @@ impl Store {
             Option<String>,
         );
         let z: Vec<Zeile> = sqlx::query_as(
-            "SELECT tag_name, signup_at, confirmed_at, widerrufen_at, quelle, einwilligung_version, einwilligung_text \
+            "SELECT ohne_bestaetigung, tag_name, signup_at, confirmed_at, widerrufen_at, quelle, einwilligung_version, einwilligung_text \
              FROM tag_anmeldungen WHERE mandant_id = ? AND (contact_id = ? OR (contact_id IS NULL AND email_norm = ?)) \
              ORDER BY id",
         )
@@ -310,8 +322,8 @@ impl Store {
         .fetch_all(self.pool())
         .await?;
         Ok(z.into_iter()
-            .map(|(tag_name, signup_at, confirmed_at, widerrufen_at, quelle, version, text)| {
-                json!({"tag_name": tag_name, "signup_at": signup_at, "confirmed_at": confirmed_at,
+            .map(|(ohne, tag_name, signup_at, confirmed_at, widerrufen_at, quelle, version, text)| {
+                json!({"ohne_bestaetigung": ohne, "tag_name": tag_name, "signup_at": signup_at, "confirmed_at": confirmed_at,
                        "widerrufen_at": widerrufen_at, "quelle": quelle, "einwilligung_version": version,
                        "einwilligung_text": text})
             })
@@ -319,8 +331,9 @@ impl Store {
     }
 
     /// Hält eine Vormerkung als offene Anfrage fest. Liefert das Token für die Bestätigungs-Mail, oder `None`,
-    /// wenn keine Mail rausgeht: Die Adresse hat den Tag schon nachweislich, oder die letzte Mail ist eben erst
-    /// verschickt. Kontakt und Newsletter-Abo ändern sich nicht.
+    /// wenn keine Mail rausgeht: Die Adresse hat den Tag schon nachweislich, die letzte Mail ist eben erst
+    /// verschickt, oder der Tag braucht keine Bestätigung (dann gilt der Eintrag sofort). Ein Newsletter-Abo
+    /// entsteht nie.
     pub async fn vormerken(&self, tag: &Tag, v: &Vormerkung) -> Result<Option<String>, StoreError> {
         let key = norm_key(&v.email);
         let now = millis(v.now);
@@ -332,15 +345,32 @@ impl Store {
         let nachgewiesen: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM contacts c JOIN contact_tags ct ON ct.contact_id = c.id AND ct.tag_id = ? \
              JOIN tag_anmeldungen a ON a.contact_id = c.id AND a.tag_id = ct.tag_id \
-             WHERE c.mandant_id = ? AND c.email_norm = ? AND a.confirmed_at IS NOT NULL AND a.widerrufen_at IS NULL",
+             WHERE c.mandant_id = ? AND c.email_norm = ? AND a.widerrufen_at IS NULL \
+             AND (a.confirmed_at IS NOT NULL OR (a.ohne_bestaetigung = 1 AND ? = 0))",
         )
         .bind(tag.id)
         .bind(self.mandant())
         .bind(&key)
+        .bind(tag.bestaetigungsmail)
         .fetch_one(self.pool())
         .await?;
         if nachgewiesen > 0 {
             return Ok(None);
+        }
+        if !tag.bestaetigungsmail {
+            // Wer sich ausgetragen hat, kommt nur per Klick zurück.
+            let ausgetragen: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM tag_anmeldungen WHERE tag_id = ? AND email_norm = ? \
+                 AND widerrufen_at IS NOT NULL",
+            )
+            .bind(tag.id)
+            .bind(&key)
+            .fetch_one(self.pool())
+            .await?;
+            if ausgetragen == 0 {
+                self.vormerken_sofort(tag, v).await?;
+                return Ok(None);
+            }
         }
         let token = crate::links::new_token();
         let exp = millis(v.now + confirm_ttl());
@@ -400,6 +430,90 @@ impl Store {
             }
             Err(e) => Err(e.into()),
         }
+    }
+
+    /// Setzt den Tag ohne Bestätigungs-Mail und schreibt den Nachweis. Die gesperrte Zeile der Person reiht
+    /// gleichzeitige Anfragen hintereinander.
+    async fn vormerken_sofort(&self, tag: &Tag, v: &Vormerkung) -> Result<(), StoreError> {
+        let key = norm_key(&v.email);
+        let now = millis(v.now);
+        let mut tx = self.pool().begin().await?;
+        // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
+        sqlx::query(
+            "INSERT INTO contacts (mandant_id, email, status, source, signup_at, signup_ip) \
+             VALUES (?, ?, 'ohne', ?, ?, ?) ON DUPLICATE KEY UPDATE id = id",
+        )
+        .bind(self.mandant())
+        .bind(&v.email)
+        .bind(&v.quelle)
+        .bind(now)
+        .bind(&v.ip)
+        .execute(&mut *tx)
+        .await?;
+        // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
+        let person: u64 = sqlx::query_scalar(
+            "SELECT id FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
+        )
+        .bind(self.mandant())
+        .bind(&key)
+        .fetch_one(&mut *tx)
+        .await?;
+        let schon: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM tag_anmeldungen WHERE tag_id = ? AND contact_id = ? AND widerrufen_at IS NULL \
+             AND (confirmed_at IS NOT NULL OR ohne_bestaetigung = 1) FOR UPDATE",
+        )
+        .bind(tag.id)
+        .bind(person)
+        .fetch_one(&mut *tx)
+        .await?;
+        if schon == 0 {
+            // Eine offene Anfrage zu dieser Adresse wird zum Nachweis (ihr Link bleibt gültig und ändert nichts).
+            let offen: Option<u64> = sqlx::query_scalar(
+                "SELECT id FROM tag_anmeldungen WHERE tag_id = ? AND email_norm = ? AND offen = 1 FOR UPDATE",
+            )
+            .bind(tag.id)
+            .bind(&key)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let q = if offen.is_some() {
+                "UPDATE tag_anmeldungen SET mandant_id = ?, tag_id = ?, tag_name = ?, email = ?, token = COALESCE(token, ?), \
+                 einwilligung_version = ?, einwilligung_text = ?, quelle = ?, signup_at = ?, signup_ip = ?, \
+                 expires_at = ?, contact_id = ?, offen = NULL, ohne_bestaetigung = 1 WHERE id = ?"
+            } else {
+                "INSERT INTO tag_anmeldungen (mandant_id, tag_id, tag_name, email, token, einwilligung_version, \
+                 einwilligung_text, quelle, signup_at, signup_ip, expires_at, contact_id, ohne_bestaetigung) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)"
+            };
+            let mut q = sqlx::query(q)
+                .bind(self.mandant())
+                .bind(tag.id)
+                .bind(&tag.name)
+                .bind(&v.email)
+                .bind(crate::links::new_token())
+                .bind(&v.version)
+                .bind(&v.text)
+                .bind(&v.quelle)
+                .bind(now)
+                .bind(&v.ip)
+                .bind(now)
+                .bind(person);
+            if let Some(id) = offen {
+                q = q.bind(id);
+            }
+            q.execute(&mut *tx).await?;
+        }
+        sqlx::query(
+            "INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) VALUES (?, ?, ?, 'formular') \
+             ON DUPLICATE KEY UPDATE herkunft = 'formular'",
+        )
+        .bind(person)
+        .bind(tag.id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        crate::newsletter::abo_abgleichen(&mut tx, person).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Ob der Bestätigen-Link gilt; ändert nichts.
@@ -489,21 +603,55 @@ impl Store {
         Ok(())
     }
 
-    /// Ob der Austragen-Link bekannt ist (er läuft nicht ab).
-    pub async fn austragen_pruefen(&self, token: &str) -> Result<String, StoreError> {
-        self.tag_zum_link(token).await
+    /// Whether the unsubscribe link is known (it does not expire); names the tags it removes.
+    pub async fn austragen_pruefen(&self, link: &str) -> Result<String, StoreError> {
+        let (token, campaign) = split_link(link);
+        let Some(campaign) = campaign else {
+            return self.tag_zum_link(token).await;
+        };
+        let a: Anfrage = sqlx::query_as(sqlx::AssertSqlSafe(ANFRAGE.to_string()))
+            .bind(token)
+            .fetch_optional(self.pool())
+            .await?
+            .ok_or(StoreError::NotFound)?;
+        let names: Vec<String> = mail_tags(&mut *self.pool().acquire().await?, &a, campaign)
+            .await?
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        match names.split_last() {
+            None => self.tag_zum_link(token).await,
+            Some((last, [])) => Ok(last.clone()),
+            Some((last, first)) => Ok(format!("{} und {last}", first.join(", "))),
+        }
     }
 
     /// Nimmt die Vormerkung zurück: entfernt den Tag und vermerkt den Widerruf. Newsletter-Status, Kontakt und
-    /// Protokoll bleiben. Mehrfacher Aufruf ändert den Zeitpunkt nicht.
-    pub async fn austragen(&self, token: &str, now: DateTime<Utc>) -> Result<(), StoreError> {
+    /// Protokoll bleiben. Mehrfacher Aufruf ändert den Zeitpunkt nicht. A link from a mail to several tags
+    /// (`token.campaign`) removes the tags of that mail the person entered themselves.
+    pub async fn austragen(&self, link: &str, now: DateTime<Utc>) -> Result<(), StoreError> {
+        let (token, campaign) = split_link(link);
         let mut tx = self.pool().begin().await?;
         let a: Anfrage = sqlx::query_as(sqlx::AssertSqlSafe(format!("{ANFRAGE} FOR UPDATE")))
             .bind(token)
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(StoreError::NotFound)?;
-        if let Some(tag) = a.tag_id {
+        // The link's own entry is withdrawn even if its tag was deleted meanwhile.
+        // nl-frei: Öffentlicher Weg (fixed marker of tests/rechte.rs): unsubscribe, not a view of the administration
+        sqlx::query(
+            "UPDATE tag_anmeldungen SET widerrufen_at = ?, offen = NULL WHERE id = ? AND widerrufen_at IS NULL",
+        )
+        .bind(millis(now))
+        .bind(a.id)
+        .execute(&mut *tx)
+        .await?;
+        let mut tags: Vec<u64> = a.tag_id.into_iter().collect();
+        if let Some(campaign) = campaign {
+            let more = mail_tags(&mut tx, &a, campaign).await?;
+            tags.extend(more.into_iter().map(|(tag, _)| tag));
+        }
+        for tag in tags {
             // nl-frei: Öffentlicher Weg: Austragen, keine Sicht der Verwaltung
             sqlx::query(
                 "DELETE ct FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id \
@@ -515,25 +663,56 @@ impl Store {
             .bind(norm_key(&a.email))
             .execute(&mut *tx)
             .await?;
+            sqlx::query(
+                "UPDATE tag_anmeldungen SET widerrufen_at = ?, offen = NULL WHERE widerrufen_at IS NULL AND \
+                 tag_id = ? AND (contact_id = ? OR email_norm = ?)",
+            )
+            .bind(millis(now))
+            .bind(tag)
+            .bind(a.contact_id)
+            .bind(norm_key(&a.email))
+            .execute(&mut *tx)
+            .await?;
         }
-        sqlx::query(
-            "UPDATE tag_anmeldungen SET widerrufen_at = ?, offen = NULL WHERE widerrufen_at IS NULL AND \
-             (id = ? OR (tag_id = ? AND (contact_id = ? OR email_norm = ?)))",
-        )
-        .bind(millis(now))
-        .bind(a.id)
-        .bind(a.tag_id)
-        .bind(a.contact_id)
-        .bind(norm_key(&a.email))
-        .execute(&mut *tx)
-        .await?;
         tx.commit().await?;
         Ok(())
     }
 }
 
+/// The tags of a mail that its reader entered themselves, by name: exactly what the unsubscribe page names and what
+/// the click removes. Tags set by hand never cause a mail without an entry, so they stay.
+async fn mail_tags(
+    connection: &mut sqlx::MySqlConnection,
+    a: &Anfrage,
+    campaign: u64,
+) -> Result<Vec<(u64, String)>, StoreError> {
+    // nl-frei: Öffentlicher Weg (fixed marker of tests/rechte.rs): the person's own entries for the tags of the mail, same customer only
+    Ok(sqlx::query_as(
+        "SELECT DISTINCT e.tag_id, COALESCE(t.name, e.tag_name) AS name FROM tag_anmeldungen e \
+         LEFT JOIN tags t ON t.id = e.tag_id \
+         WHERE (e.contact_id = ? OR e.email_norm = ?) \
+         AND (e.confirmed_at IS NOT NULL OR e.ohne_bestaetigung = 1) AND e.tag_id IN \
+         (SELECT s.tag_id FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
+          WHERE k.id = ? AND k.mandant_id = ?) ORDER BY name",
+    )
+    .bind(a.contact_id)
+    .bind(norm_key(&a.email))
+    .bind(campaign)
+    .bind(a.mandant_id)
+    .fetch_all(connection)
+    .await?)
+}
+
+/// Unsubscribe link of a tag mail: the entry's token, plus `.campaign` for a mail to several tags.
+pub(crate) fn split_link(link: &str) -> (&str, Option<u64>) {
+    match link.split_once('.') {
+        Some((token, campaign)) => (token, campaign.parse().ok()),
+        None => (link, None),
+    }
+}
+
 const ANFRAGE: &str = "SELECT id, mandant_id, tag_id, contact_id, email, quelle, signup_at, signup_ip, expires_at, \
-     confirmed_at, widerrufen_at FROM tag_anmeldungen WHERE token = ?";
+     confirmed_at, widerrufen_at, ohne_bestaetigung FROM tag_anmeldungen WHERE token = ?";
 
 #[derive(sqlx::FromRow)]
 struct Anfrage {
@@ -548,6 +727,7 @@ struct Anfrage {
     expires_at: NaiveDateTime,
     confirmed_at: Option<NaiveDateTime>,
     widerrufen_at: Option<NaiveDateTime>,
+    ohne_bestaetigung: bool,
 }
 
 impl Anfrage {
@@ -555,7 +735,7 @@ impl Anfrage {
     fn gueltig(&self, now: DateTime<Utc>) -> Result<Option<u64>, StoreError> {
         let tag = self.tag_id.filter(|_| self.widerrufen_at.is_none());
         let tag = tag.ok_or(StoreError::NotFound)?;
-        if self.confirmed_at.is_some() {
+        if self.confirmed_at.is_some() || self.ohne_bestaetigung {
             return Ok(None);
         }
         if millis(now) > self.expires_at {

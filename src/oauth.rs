@@ -181,7 +181,12 @@ pub(crate) async fn register(
     }
     let now = (a.o.clock)();
     let ip = crate::web::client_ip(&headers, peer, &a.o.installation.proxys());
-    if !a.allow_n(&format!("register {ip}"), 20, Duration::hours(1), now) {
+    if !a.allow_n(
+        &format!("register {}", crate::web::limit_key(&ip)),
+        20,
+        Duration::hours(1),
+        now,
+    ) {
         return json_no_store(
             StatusCode::TOO_MANY_REQUESTS,
             json!({"error": "temporarily_unavailable"}),
@@ -887,7 +892,12 @@ pub(crate) async fn passkey_optionen(
     };
     let now = (a.o.clock)();
     let ip = crate::web::client_ip(&headers, peer, &a.o.installation.proxys());
-    if !a.allow_n(&format!("oauth-login {ip}"), 10, Duration::minutes(1), now) {
+    if !a.allow_n(
+        &format!("oauth-login {}", crate::web::limit_key(&ip)),
+        10,
+        Duration::minutes(1),
+        now,
+    ) {
         return json_no_store(
             StatusCode::TOO_MANY_REQUESTS,
             json!({"fehler": "Zu viele Versuche. Bitte eine Minute warten."}),
@@ -972,7 +982,12 @@ pub(crate) async fn authorize_post(
     }
     let now = (a.o.clock)();
     let ip = crate::web::client_ip(&headers, peer, &a.o.installation.proxys());
-    if !a.allow_n(&format!("oauth-login {ip}"), 10, Duration::minutes(1), now) {
+    if !a.allow_n(
+        &format!("oauth-login {}", crate::web::limit_key(&ip)),
+        10,
+        Duration::minutes(1),
+        now,
+    ) {
         return formular_antwort(
             StatusCode::TOO_MANY_REQUESTS,
             formular(

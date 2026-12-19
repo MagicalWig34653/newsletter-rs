@@ -29,6 +29,31 @@ const bestaetigungAltern = () =>
   execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
     'UPDATE sessions SET confirmed_at = confirmed_at - INTERVAL 10 MINUTE']);
 
+// CONFIRMATION_SHOTS=<folder>: keeps screenshots of the confirmation dialog (light and dark).
+const CONFIRMATION_SHOTS = process.env.CONFIRMATION_SHOTS;
+const confirmDialog = (p) => p.getByRole('dialog', { name: 'Bitte bestätigen Sie, dass Sie es sind' });
+
+async function shootConfirmation(p, name) {
+  if (!CONFIRMATION_SHOTS) return;
+  // The test may have pinned a theme ("Darstellung"), so switch the class the app itself uses.
+  const pinned = await p.evaluate(() => document.documentElement.classList.contains('dark'));
+  const show = (dark) => p.evaluate((d) => document.documentElement.classList.toggle('dark', d), dark);
+  for (const scheme of ['light', 'dark']) {
+    await show(scheme === 'dark');
+    await p.waitForTimeout(400);
+    await p.screenshot({ path: `${CONFIRMATION_SHOTS}/${name}-${scheme}.png` });
+  }
+  await show(pinned);
+}
+
+/** The answer to a click must be on screen where the person is: no scrolling before this check. */
+async function assertOnScreen(p, locator, what) {
+  await locator.waitFor();
+  const box = await locator.boundingBox();
+  const { height } = p.viewportSize();
+  assert.ok(box.y >= 0 && box.y + box.height <= height, `${what} is off screen: y=${Math.round(box.y)}, viewport ${height}`);
+}
+
 // E2E_ZIELE_GESPERRT=1: Das Programm ist das ausgelieferte Abbild (ohne Testhaken, z. B. Swarm-Smoke). Es lehnt
 // Mailpit als Ziel ab (eigener Rechner oder privates Netz), wie im Betrieb. Dann prüft der Test die Ablehnung und
 // trägt die Mailserver, die er braucht, direkt in der Datenbank ein.
@@ -36,21 +61,17 @@ const ZIELE_GESPERRT = !!process.env.E2E_ZIELE_GESPERRT;
 const sqlAusfuehren = (sql) =>
   execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', sql]);
 
-/** Stellt auf der Seite „Server“ den Schalter „Mailserver im eigenen Netz“ ein (mit Rückfrage) und prüft ihn nach dem Neuladen. */
+/** Stellt auf der Seite „Server“ den Schalter „Mailserver im eigenen Netz“ ein und prüft ihn nach dem Neuladen. */
 async function internSchalter(p, an) {
   await nav(p, 'Server');
   await h1(p, 'Server');
   const box = p.getByLabel('Mailserver mit privater Adresse erlauben');
   if ((await box.isChecked()) === an) return;
   await box.setChecked(an);
-  let frage = '';
-  p.once('dialog', (d) => {
-    frage = d.message();
-    void d.accept();
-  });
+  // The confirmation itself is checked in the server section; here it is still fresh.
+  sqlAusfuehren('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
   await p.getByRole('button', { name: 'Speichern' }).click();
-  await p.getByText('Gespeichert. Die Änderung gilt sofort').waitFor();
-  assert.ok(frage.includes(an ? 'Mailserver im eigenen Netz erlauben' : 'Mailserver im eigenen Netz wieder sperren'), `Rückfrage fehlt: ${frage}`);
+  await p.getByText('Gespeichert. Die Änderung gilt nach wenigen Sekunden').waitFor();
   await p.reload();
   await h1(p, 'Server');
   assert.equal(await p.getByLabel('Mailserver mit privater Adresse erlauben').isChecked(), an, 'Schalter nach Neuladen');
@@ -209,6 +230,7 @@ async function chefSeite(opt = {}) {
   await anmelden(s);
   await h1(s, 'Übersicht');
   chefPasskey = await g.schluessel();
+  s.chefDevice = g;
   return s;
 }
 
@@ -217,6 +239,28 @@ const p = await neueSeite();
 const chefGeraet = await geraet(p);
 await passkeyEinrichten(p, VERWALTER_LINK);
 await h1(p, 'Übersicht');
+const setup = p.getByRole('region', { name: 'Noch offen' });
+const overviewApi = '**/verwaltung/api/uebersicht';
+// During a rolling update, an older replica may answer without setup tasks.
+await p.route(overviewApi, async (route) => {
+  const response = await route.fetch();
+  const overview = await response.json();
+  delete overview.setup_tasks;
+  await route.fulfill({ response, json: overview });
+});
+await p.reload();
+await p.getByRole('heading', { name: 'Auf einen Blick' }).waitFor({ timeout: 5000 });
+assert.equal(await setup.count(), 0);
+await p.unroute(overviewApi);
+await p.reload();
+await setup.getByRole('heading', { name: 'Noch offen' }).waitFor({ timeout: 5000 });
+await setup.getByRole('link', { name: 'Mailserver für Test-Mail öffnen' }).click();
+await h1(p, 'Mailserver');
+const senderDomain = p.getByRole('complementary', { name: 'Absender-Domain vorbereiten' });
+for (const result of ['spf=pass', 'dkim=pass', 'dmarc=pass']) {
+  await senderDomain.getByText(result, { exact: true }).waitFor({ timeout: 5000 });
+}
+await senderDomain.getByText(/Original anzeigen.*Nachrichtenquelle/).waitFor({ timeout: 5000 });
 // Der Link gilt nur einmal.
 await p.goto(VERWALTER_LINK);
 await p.getByText('Der Link wurde schon verwendet oder ist ungültig.').waitFor();
@@ -362,6 +406,20 @@ await p.getByText('Passkey „Schlüssel am Bund“ ist entfernt.').waitFor();
 await passkeyListe.getByRole('listitem').filter({ hasText: 'Büro-PC' }).getByText('Ihr einziger Passkey lässt sich nicht entfernen').waitFor();
 await zweites.weg();
 let pGeraet = await geraet(p, chefPasskey);
+
+/** Confirms the open question of the chef page with its passkey. */
+async function confirmWithPasskey(reason, shot) {
+  const dialog = confirmDialog(p);
+  await dialog.getByText(reason, { exact: false }).waitFor();
+  const button = dialog.getByRole('button', { name: 'Mit Passkey bestätigen' });
+  await button.waitFor();
+  if (shot) await shootConfirmation(p, shot);
+  await pGeraet.weg();
+  pGeraet = await geraet(p, chefPasskey);
+  await button.click();
+  await dialog.waitFor({ state: 'hidden' });
+  chefPasskey = await pGeraet.schluessel();
+}
 
 // ---------------------------------------------------------------- Konto: angemeldete Geräte
 const iphone = await chefSeite({ userAgent: IPHONE, viewport: { width: 390, height: 844 } });
@@ -655,6 +713,9 @@ await p.getByRole('navigation', { name: 'Pfad' }).getByText(betreff).waitFor();
 assert.ok(await p.getByRole('button', { name: 'Freigeben und versenden' }).isDisabled(), 'ohne Test keine Freigabe');
 // HTML-Vorschau: ohne HTML-Fassung ein Hinweis; mit ungespeichertem HTML die Mail im Rahmen ohne Skripte.
 const vorschau = p.getByRole('region', { name: 'Vorschau' });
+// Nur Text: die Vorschau beginnt auf „Text“; unter „HTML“ steht der Hinweis.
+await vorschau.locator('pre').waitFor();
+await vorschau.getByRole('button', { name: 'HTML', exact: true }).click();
 await vorschau.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
 await p.getByText('HTML-Fassung (freiwillig)').click();
 await p.getByLabel('HTML', { exact: true }).fill(
@@ -665,7 +726,7 @@ await rahmen.waitFor();
 assert.equal(await rahmen.getAttribute('sandbox'), '', 'sandbox muss leer sein (keine Skripte, Formulare, Same-Origin)');
 const inhalt = rahmen.contentFrame();
 await inhalt.getByRole('heading', { name: 'Sommerfest der Beispielpraxis' }).waitFor();
-await inhalt.getByText('Newsletter abbestellen').waitFor();
+await inhalt.getByText('Vom Newsletter abmelden').waitFor();
 assert.equal(await inhalt.locator('body').getAttribute('data-gelaufen'), null, 'Skript im Mail-HTML wurde ausgeführt');
 assert.ok(blockierteSkripte >= 1, 'Die Sandbox hat das Skript im Mail-HTML nicht blockiert');
 assert.equal(await inhalt.locator('h1').evaluate((e) => getComputedStyle(e).color), 'rgb(0, 84, 163)', 'eingebetteter Stil fehlt');
@@ -687,7 +748,7 @@ assert.ok((await rahmen.boundingBox()).width > breiteSchmal, 'Rechner-Breite nic
   await p.setViewportSize(groesse);
 }
 await vorschau.getByRole('button', { name: 'Text' }).click();
-await vorschau.getByText('Newsletter abbestellen:').waitFor();
+await vorschau.getByText('Vom Newsletter abmelden:').waitFor();
 await vorschau.getByRole('button', { name: 'HTML', exact: true }).click();
 // Fehler beim Holen der Vorschau: Meldung mit Knopf zum Wiederholen; beim Wiederholen sieht man, dass geladen wird.
 let vorschauKaputt = true;
@@ -908,6 +969,9 @@ await ohneKontaktLinks(p);
     await p.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await bewegung(), 'none', 'Pulsieren trotz „Bewegung reduzieren“');
     assert.equal((await ein()).name, 'none', 'Einfliegen trotz „Bewegung reduzieren“');
+    // Still, but visible: without the pulse every bar keeps a grey fill (also the values inside the real layout).
+    const fills = await platz.first().locator('[data-slot="skeleton"], .laden-wert').evaluateAll((all) => all.map((e) => getComputedStyle(e).backgroundColor));
+    assert.ok(fills.length > 0 && !fills.includes('rgba(0, 0, 0, 0)'), `Invisible placeholders with reduced motion: ${JSON.stringify(fills)}`);
     await p.emulateMedia({ reducedMotion: null });
   });
   await platz.first().waitFor({ state: 'detached' });
@@ -993,9 +1057,13 @@ await ohneKontaktLinks(p);
     const adresse = new RegExp(`/verwaltung/api/${endpunkt}(\\?|$)`);
     await p.route(adresse, weg);
     await p.goto(`${BASE}/verwaltung${pfad}`);
+    // Loading the passkeys triggers a second request for the sign-in settings.
+    if (endpunkt === 'konto/anmeldung') {
+      await p.getByRole('list', { name: 'Ihre Passkeys' }).waitFor();
+    }
     await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).first().waitFor();
-    await warte(400);
-    assert.equal(await platz.count(), 0, `${pfad}: Platzhalter trotz Ladefehler`);
+    // Other sections can finish loading independently of the failed request.
+    await platz.first().waitFor({ state: 'detached', timeout: 5000 });
     await p.unroute(adresse, weg);
     await Promise.all([
       p.waitForResponse((r) => adresse.test(r.url()) && r.status() === status, { timeout: 10_000 }),
@@ -1259,19 +1327,38 @@ await gKarte.getByLabel('Rezepte und Tipps').uncheck();
 await gKarte.getByText('Bitte mindestens einen Newsletter wählen.').first().waitFor();
 assert.ok(await gKarte.getByRole('button', { name: 'Rechte speichern' }).isDisabled(), 'Speichern ohne Newsletter möglich');
 await gKarte.getByLabel('Rezepte und Tipps').check();
-sqlAusfuehren('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
+// Rights and newsletters: one confirmation, one save. Cancelling saves nothing and keeps the selection.
+bestaetigungAltern();
 await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
-await p.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.').waitFor();
+await confirmDialog(p).getByRole('button', { name: 'Abbrechen' }).click();
+await assertOnScreen(p, gKarte.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.'), 'cancel message');
+await shootConfirmation(p, 'cancelled-group');
+assert.ok(await gKarte.getByLabel('Rezepte und Tipps').isChecked(), 'selection lost after cancelling');
+const groupDesktop = p.viewportSize();
+await p.setViewportSize({ width: 390, height: 844 });
+await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
+await confirmDialog(p).getByRole('button', { name: 'Abbrechen' }).click();
+await confirmDialog(p).waitFor({ state: 'hidden' });
+await assertOnScreen(p, gKarte.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.'), 'cancel message (phone)');
+await shootConfirmation(p, 'cancelled-group-phone');
+await p.setViewportSize(groupDesktop);
+await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
+await confirmWithPasskey('Sie ändern die Rechte einer Gruppe.', 'confirm-group');
+await assertOnScreen(p, gKarte.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.'), 'saved message');
+await shootConfirmation(p, 'saved-group');
 await p.reload();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 assert.ok(await gKarte.getByLabel('Nur diese:').isChecked(), 'Auswahl nach dem Laden nicht gespeichert');
 assert.ok(await gKarte.getByLabel('Rezepte und Tipps').isChecked());
 assert.ok(!(await gKarte.getByLabel('Newsletter 1').isChecked()));
 // Zurück: alle Newsletter, zweiten Newsletter entfernen.
+await p.setViewportSize({ width: 390, height: 844 });
 await gKarte.getByLabel('Alle Newsletter').check();
 sqlAusfuehren('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
 await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
-await p.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.').waitFor();
+await assertOnScreen(p, gKarte.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.'), 'saved message (phone)');
+await shootConfirmation(p, 'saved-group-phone');
+await p.setViewportSize(groupDesktop);
 await p.waitForTimeout(600);
 sqlAusfuehren("DELETE FROM newsletters WHERE kennung = 'zweiter-e2e'");
 await p.reload();
@@ -1381,7 +1468,7 @@ if (ZIELE_GESPERRT) {
 } else {
   await msDlg.waitFor({ state: 'hidden' });
 }
-await p.getByRole('button', { name: 'Test-Mail über Verein an mich schicken' }).click();
+await p.getByRole('button', { name: 'Test-Mail an mich (Verein)' }).click();
 if (ZIELE_GESPERRT) {
   // Auch ein schon gespeichertes internes Ziel bekommt keine Test-Mail.
   await p.getByText('liegt im eigenen oder in einem privaten Netz').first().waitFor();
@@ -1401,7 +1488,7 @@ if (ZIELE_GESPERRT) {
   await msDlg.getByLabel('Verschlüsselung').selectOption('none');
   await msDlg.getByRole('button', { name: 'Anlegen' }).click();
   await msDlg.waitFor({ state: 'hidden' });
-  await p.getByRole('button', { name: 'Test-Mail über Freigabe an mich schicken' }).click();
+  await p.getByRole('button', { name: 'Test-Mail an mich (Freigabe)' }).click();
   await p.getByText('Die Test-Mail über „Freigabe“ ist an').waitFor();
   const frei = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"freigabe@example.test"`)}`)).json();
   assert.ok(frei.messages?.length >= 1, 'Test-Mail nach der Freigabe nicht in Mailpit');
@@ -1416,7 +1503,7 @@ if (ZIELE_GESPERRT) {
 
 // Bei 1280 px stehen alle Knöpfe einer Karte in einer Zeile (kein einzelner Knopf in einer zweiten Zeile).
 {
-  const karten = p.locator('li').filter({ has: p.getByRole('button', { name: /Test-Mail über/ }) });
+  const karten = p.locator('li').filter({ has: p.getByRole('button', { name: /^Test-Mail an mich/ }) });
   const n = await karten.count();
   assert.ok(n >= 2, `Karten: ${n}`);
   for (let i = 0; i < n; i++) {
@@ -1453,7 +1540,7 @@ await msDlg.getByLabel('Port').fill('1');
 await msDlg.getByLabel('Verschlüsselung').selectOption('none');
 await msDlg.getByRole('button', { name: 'Anlegen' }).click();
 await msDlg.waitFor({ state: 'hidden' });
-await p.getByRole('button', { name: 'Test-Mail über Kaputt an mich schicken' }).click();
+await p.getByRole('button', { name: 'Test-Mail an mich (Kaputt)' }).click();
 await p.getByRole('alert').filter({ hasText: 'Test-Mail über „Kaputt“ hat nicht geklappt: Der Mailserver ist nicht erreichbar' }).waitFor();
 // Die erwartete 502 dieses Falls meldet der Browser in der Konsole; genau diese eine aus der Fehlerliste nehmen.
 const erwartet502 = fehler.findIndex((t) => /status of 502/.test(t));
@@ -1569,13 +1656,17 @@ await h1(p, 'Kunden');
 for (const [alt, neu] of [['Standard', 'Beispielpraxis am Park'], ['Beispielpraxis am Park', 'Standard']]) {
   await p.getByRole('button', { name: `${alt} umbenennen` }).click();
   await p.getByRole('dialog').getByLabel('Name').fill(neu);
+  bestaetigungAltern();
   await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+  await confirmWithPasskey('Sie benennen einen Kunden um.');
   await p.getByText(`Umbenannt in ${neu}.`).waitFor();
   await kopf(p).filter({ hasText: neu === 'Standard' ? 'Newsletter' : neu }).waitFor();
 }
 await p.getByRole('button', { name: 'Neuer Kunde' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
+bestaetigungAltern();
 await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
+await confirmWithPasskey('Sie legen einen Kunden an.', 'confirm-customer');
 await p.getByText('Beispielverein ist angelegt.').waitFor();
 await p.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
@@ -1720,7 +1811,7 @@ await leserin.getByRole('button', { name: /bestätigen/i }).click();
 await h1(leserin, 'Sie sind angemeldet');
 const willkommen = await mail(mitglied, 'Willkommen');
 await leserin.goto(link(willkommen, '/k/beispielverein/abmelden'));
-await leserin.getByRole('button', { name: /abbestellen|abmelden/i }).click();
+await leserin.getByRole('button', { name: 'Abmelden', exact: true }).click();
 await h1(leserin, 'Sie sind abgemeldet');
 // Auch nach dem Formular (Bestätigen, Abmelden) bleiben die Links erreichbar.
 assert.equal((await linksVon(leserin)).length, 2);
@@ -1958,26 +2049,32 @@ const mcp = await (
   })
 ).json();
 assert.ok(mcp.result && !mcp.result.isError, JSON.stringify(mcp));
+// The consent used the passkey once more: keep its counter for later confirmations.
+chefPasskey = await oauth.chefDevice.schluessel();
 await oauth.context().close();
 
 }
 
-// Server (nur Superadmin): Schalter der Installation, erst nach ausdrücklicher Bestätigung, gelten sofort.
+// Server (superadmin only): installation switches take the same confirmation as other sensitive changes.
 await nav(p, 'Server');
 await h1(p, 'Server');
+p.on('dialog', (d) => assert.fail(`own confirm() question on the server page: ${d.message()}`));
 await p.getByLabel('Erlaubte Quellen').fill('https://chat.example.test');
-let dialog = '';
-p.once('dialog', (d) => {
-  dialog = d.message();
-  void d.dismiss();
-});
+bestaetigungAltern();
 await p.getByRole('button', { name: 'Speichern' }).click();
-await p.waitForTimeout(300);
-assert.ok(dialog.includes('Foto-Quellen ändern'), `Rückfrage fehlt: ${dialog}`);
-assert.ok(!(await p.getByText('Gespeichert.').isVisible()), 'ohne Bestätigung gespeichert');
-p.once('dialog', (d) => void d.accept());
+await confirmDialog(p).getByRole('button', { name: 'Abbrechen' }).click();
+await p.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.').waitFor();
+assert.equal(await p.getByLabel('Erlaubte Quellen').inputValue(), 'https://chat.example.test');
 await p.getByRole('button', { name: 'Speichern' }).click();
-await p.getByText('Gespeichert. Die Änderung gilt sofort').waitFor();
+if (CONFIRMATION_SHOTS) {
+  const size = p.viewportSize();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await confirmDialog(p).waitFor();
+  await shootConfirmation(p, 'confirm-server-phone');
+  await p.setViewportSize(size);
+}
+await confirmWithPasskey('Sie ändern Einstellungen der ganzen Installation.', 'confirm-server');
+await p.getByText('Gespeichert. Die Änderung gilt nach wenigen Sekunden').waitFor();
 await p.reload();
 await h1(p, 'Server');
 assert.equal(await p.getByLabel('Erlaubte Quellen').inputValue(), 'https://chat.example.test');

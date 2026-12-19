@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { Button } from '$lib/components/ui/button';
   import { anfrage, app, datum, href, prozent, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -17,6 +18,14 @@
     zustellquote: number | null;
     abmeldequote: number | null;
   };
+  const setupTasks = {
+    mail_server: { text: 'Richten Sie den Postausgang ein, damit der Newsletter Mails senden kann.', path: '/mailserver', label: 'Mailserver einrichten' },
+    test_email: { text: 'Schicken Sie sich eine Test-Mail über den Standard-Mailserver und prüfen Sie Ihr Postfach.', path: '/mailserver', label: 'Mailserver für Test-Mail öffnen' },
+    assistant_test_address: { text: 'Hinterlegen Sie, an wen der Assistent Test-Mails schicken darf.', path: '/einstellungen', label: 'Adresse für Test-Mails eintragen' },
+    report_address: { text: 'Legen Sie fest, wer den Bericht nach dem Versand per E-Mail erhält.', path: '/einstellungen', label: 'Adresse für Versandberichte eintragen' },
+    backup_passkey: { text: 'Legen Sie einen Passkey auf einem zweiten Gerät an, damit Sie sich auch bei einem Geräteverlust anmelden können.', path: '/konto', label: 'Zweiten Passkey hinzufügen' },
+  };
+  type SetupTask = keyof typeof setupTasks;
   type Daten = {
     angemeldet: number;
     unbestaetigt: number;
@@ -24,8 +33,10 @@
     bereinigt: number;
     unzustellbar: number;
     letzter_versand: Letzter | null;
+    hat_entwurf: boolean;
     heute_gesendet: number;
     warnungen: { art: string; text: string; versand?: number }[];
+    setup_tasks?: SetupTask[];
   };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -59,35 +70,39 @@
       zustellquote: 0.99,
       abmeldequote: 0.01,
     },
+    hat_entwurf: false,
     heute_gesendet: 1234,
     warnungen: [],
+    setup_tasks: [],
   };
 </script>
 
 <Kopf titel="Übersicht" text="Wie es um den Newsletter steht." />
 
-{#snippet inhalt(d: Daten)}
+{#snippet inhalt(d: Daten, mailServerMissing = false)}
+  <!-- Noch gar keine Empfänger: die Nullen treten zurück, der nächste Schritt steht darunter. -->
+  {@const zahlfarbe = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0 ? 'text-muted-foreground' : ''}
   <h2 class="text-base font-semibold">Auf einen Blick</h2>
   <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=angemeldet')}>
       <div class="text-sm text-muted-foreground">Angemeldet</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></div>
-      <div class="mt-1 text-xs text-muted-foreground">{d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter</div>
+      <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></div>
+      <div class="mt-1 text-sm text-muted-foreground sm:text-xs">{d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter</div>
     </a>
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unbestaetigt')}>
       <div class="text-sm text-muted-foreground">Unbestätigt</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight"><span class="laden-wert">{zahl(d.unbestaetigt)}</span></div>
-      <div class="mt-1 text-xs text-muted-foreground">{d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung</div>
+      <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.unbestaetigt)}</span></div>
+      <div class="mt-1 text-sm text-muted-foreground sm:text-xs">{d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung</div>
     </a>
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=abgemeldet')}>
       <div class="text-sm text-muted-foreground">Abgemeldet</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight"><span class="laden-wert">{zahl(d.abgemeldet)}</span></div>
-      <div class="mt-1 text-xs text-muted-foreground">{d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr</div>
+      <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.abgemeldet)}</span></div>
+      <div class="mt-1 text-sm text-muted-foreground sm:text-xs">{d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr</div>
     </a>
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unzustellbar')}>
       <div class="text-sm text-muted-foreground">Unzustellbar</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight"><span class="laden-wert">{zahl(d.unzustellbar)}</span></div>
-      <div class="mt-1 text-xs text-muted-foreground">letzte Sendung gescheitert</div>
+      <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.unzustellbar)}</span></div>
+      <div class="mt-1 text-sm text-muted-foreground sm:text-xs">letzte Sendung gescheitert</div>
     </a>
   </div>
 
@@ -108,10 +123,41 @@
         <div><dt class="text-xs text-muted-foreground">Abmeldequote</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.abmeldequote)}</span></dd></div>
       </dl>
     </div>
+  {:else if !d.hat_entwurf}
+    <div class="{kachel} {versandHoehe} flex flex-col items-start justify-center gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <p class="m-0 font-medium">Noch kein Newsletter verschickt.</p>
+        {#if !mailServerMissing}
+          <p class="m-0 text-sm text-muted-foreground">Vor dem Versand kommt eine Test-Mail an Sie.</p>
+        {/if}
+      </div>
+      {#if !mailServerMissing && app.darf('versand.bearbeiten')}
+        <Button href={href('/drafts/neu')}>Ersten Entwurf schreiben</Button>
+      {/if}
+    </div>
   {:else}
     <div class="{kachel} {versandHoehe}"><p class="m-0 text-sm text-muted-foreground">Noch kein Newsletter freigegeben.{#if app.darf('versand.lesen')}{' '}Geschrieben und freigegeben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.{/if}</p></div>
   {/if}
-  <p class="mt-4 text-xs text-muted-foreground">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · Bereinigt: <span class="laden-wert">{zahl(d.bereinigt)}</span></p>
+  <p class="mt-4 text-sm text-muted-foreground">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · <span class="whitespace-nowrap">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
+{/snippet}
+
+{#snippet setupChecklist(pendingTasks: SetupTask[], first: boolean)}
+  <section class={first ? 'mb-8' : 'mt-6'} aria-labelledby="setup-heading">
+    <h2 id="setup-heading" class="text-base font-semibold">Noch offen</h2>
+    <ul class="m-0 list-none divide-y rounded-xl border bg-card px-4 sm:px-5">
+      {#each pendingTasks as task (task)}
+        {@const details = setupTasks[task]}
+        <li class="py-3 text-sm">
+          <p class="m-0 text-muted-foreground">{details.text}</p>
+          {#if task === 'mail_server'}
+            <Button class="mt-2" href={href(details.path)}>{details.label}</Button>
+          {:else}
+            <a class="mt-1 inline-flex min-h-8 items-center font-medium text-brand underline underline-offset-4" href={href(details.path)}>{details.label}</a>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </section>
 {/snippet}
 
 {#if fehler}
@@ -119,12 +165,18 @@
 {:else if !d}
   <Laden form="kacheln">{@render inhalt(BEISPIEL)}</Laden>
 {:else}
+  {@const pendingTasks = d.setup_tasks?.filter((task) => Object.hasOwn(setupTasks, task)) ?? []}
+  {@const needsMailServer = pendingTasks.includes('mail_server')}
+  {@const mailServerMissing = needsMailServer || d.warnungen.some((warning) => warning.art === 'mailserver')}
+  {@const warnings = d.warnungen.filter((warning) => warning.art !== 'mailserver' || !needsMailServer)}
   <div class="inhalt-ein">
-  {@render inhalt(d)}
+  {#if needsMailServer}{@render setupChecklist(pendingTasks, true)}{/if}
+  {@render inhalt(d, mailServerMissing)}
+  {#if !needsMailServer && pendingTasks.length}{@render setupChecklist(pendingTasks, false)}{/if}
 
-  {#if d.warnungen.length}
+  {#if warnings.length}
     <section class="mt-6 flex flex-col gap-2" aria-label="Warnungen">
-      {#each d.warnungen as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
+      {#each warnings as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
         <Meldung art="warnung">
           {w.text}
           {#if w.art === 'absendername' && app.darf('mailserver.verwalten')}
