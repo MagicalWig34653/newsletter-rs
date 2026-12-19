@@ -35,14 +35,21 @@
   let code = $state('');
   let geaendert = $state(false);
   let auswahl = $state<MsKurz[]>([]);
-  // Empfängerkreis: 0 = alle Abonnenten, sonst ein Tag. Ohne Recht für alle Newsletter bleibt die Liste leer.
+  // Audience: 0 = all subscribers, otherwise a tag. Without rights for all newsletters the list stays empty.
+  // `mayChoose` stays null until the list has loaded: unknown is not the same as "not allowed".
   let tag = $state(0);
   let tagChoices = $state<TagChoice[]>([]);
   let mayChoose = $state<boolean | null>(null);
 
+  let tagsFailed = $state(false);
+
   async function loadTags() {
+    tagsFailed = false;
     const r = await anfrage<{ allowed: boolean; tags: TagChoice[] }>('GET', 'versaende/tags');
-    if (r.status !== 200) return;
+    if (r.status !== 200) {
+      tagsFailed = true;
+      return;
+    }
     tagChoices = r.daten.tags;
     mayChoose = r.daten.allowed;
   }
@@ -55,6 +62,8 @@
   const savedGone = $derived(!!d?.versand.tag && d.versand.tag.name === null);
   // The server refuses every change to a tag draft without rights for all newsletters, so none is offered.
   const locked = $derived(!!d?.versand.tag && mayChoose === false);
+  // The counts below belong to the saved audience, so they are hidden while another one is selected.
+  const audienceChanged = $derived(!!mayChoose && tag !== (d?.versand.tag?.id ?? 0));
   const nobody = $derived(!!d?.versand.tag && d.empfaenger_bei_freigabe === 0);
 
   function audienceHint() {
@@ -122,7 +131,7 @@
     laeuft = true;
     feldFehler = {};
     meldung = null;
-    // Ohne Auswahlliste bleibt der gespeicherte Empfängerkreis unverändert.
+    // Without the list the saved audience stays as it is.
     const inhalt = { betreff, text, html: html.trim() ? html : null, tag: mayChoose ? tag : undefined };
     const r = neu
       ? await anfrage('POST', 'versaende', inhalt)
@@ -175,7 +184,7 @@
 
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} endgueltig={nichtDa} />
-{:else if !neu && !d}
+{:else if !neu && (!d || (d.versand.tag && mayChoose === null && !tagsFailed && app.darf('versand.bearbeiten')))}
   <h1 class="mb-6">Entwurf</h1>
   <Laden form="formular" />
 {:else}
@@ -200,8 +209,16 @@
                 {#if tagGone}<option value={tag}>Gelöschter Tag</option>{/if}
               </select>
             </Feld>
-          {:else if savedTagName}
-            <p class="m-0 text-sm">Empfänger: nur Tag „{savedTagName}“. Ändern darf das eine Person mit Rechten für alle Newsletter.</p>
+          {:else if tagsFailed}
+            {#if savedTagName}<p class="m-0 text-sm">Empfänger: Personen mit dem Tag „{savedTagName}“.</p>{/if}
+            <Ladefehler text={neu ? 'Die Empfängerauswahl konnte nicht geladen werden. Anlegen geht erst, wenn sie da ist.' : 'Die Empfängerauswahl konnte nicht geladen werden.'} erneut={loadTags} />
+          {:else if mayChoose === null}
+            <Laden karten={0}>
+              <div class="flex flex-col gap-1.5">
+                <span class="text-sm font-medium">Empfänger</span>
+                <span class="laden-wert flex h-9 items-center text-sm">Alle Abonnenten und alle Tags</span>
+              </div>
+            </Laden>
           {/if}
           <Feld id="betreff" titel="Betreff" fehler={feldFehler.betreff}>
             <Input id="betreff" bind:value={betreff} oninput={() => (geaendert = true)} maxlength={255} aria-invalid={feldFehler.betreff ? 'true' : undefined} aria-describedby={feldFehler.betreff ? 'betreff-fehler' : undefined} />
@@ -218,7 +235,7 @@
             </div>
           </details>
           <div class="flex flex-wrap gap-2">
-            <Button type="submit" variant={neu ? 'default' : 'outline'} disabled={laeuft || (!neu && !geaendert)}>{neu ? 'Entwurf anlegen' : 'Speichern'}</Button>
+            <Button type="submit" variant={neu ? 'default' : 'outline'} disabled={laeuft || (!neu && !geaendert) || (neu && mayChoose === null)}>{neu ? 'Entwurf anlegen' : 'Speichern'}</Button>
           </div>
         </form>
 
@@ -255,7 +272,9 @@
             {/snippet}
             {#snippet zwei()}Den sechsstelligen Code aus der Test-Mail hier eingeben.{/snippet}
             {#snippet drei()}
-              {#if savedGone}
+              {#if audienceChanged}
+                Danach geht der Newsletter an die oben gewählten Empfänger. Die Zahl steht hier nach dem Speichern.
+              {:else if savedGone}
                 Freigeben geht erst, wenn oben neue Empfänger gewählt und gespeichert sind.
               {:else if savedTagName}
                 Danach geht der Newsletter an {people(d!.empfaenger_bei_freigabe)} mit dem Tag „{savedTagName}“.
@@ -276,7 +295,7 @@
                 <Feld id="code" titel="Code aus der Test-Mail" hinweis={d.versand.getestet ? 'Der Code gilt für den aktuellen Stand des Entwurfs.' : 'Erst nach einer Test-Mail mit dem aktuellen Stand möglich.'}>
                   <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!d.versand.getestet || geaendert} aria-describedby="code-hinweis" />
                 </Feld>
-                <Button type="submit" disabled={laeuft || !d.versand.getestet || geaendert || nobody || code.trim().length !== 6}>An {zahl(d.empfaenger_bei_freigabe)} Empfänger freigeben und versenden</Button>
+                <Button type="submit" disabled={laeuft || !d.versand.getestet || geaendert || nobody || code.trim().length !== 6}>{audienceChanged ? 'Freigeben und versenden' : `An ${zahl(d.empfaenger_bei_freigabe)} Empfänger freigeben und versenden`}</Button>
               </form>
             {:else}
               <p class="m-0 text-sm text-muted-foreground">Freigeben darf eine Person mit dem Recht „Versand freigeben“.</p>
@@ -292,7 +311,7 @@
     <Meldung art="warnung">Neue Entwürfe schreiben darf eine Person mit dem Recht „Versand bearbeiten“.</Meldung>
   {:else if d}
     {#if locked}
-      <div class="mb-4"><Meldung art="warnung">Dieser Entwurf geht nur an Tag „{savedTagName}“. Bearbeiten, testen und freigeben darf eine Person mit Rechten für alle Newsletter.</Meldung></div>
+      <div class="mb-4"><Meldung art="warnung">Dieser Entwurf geht nur an Personen mit dem Tag „{savedTagName}“. Bearbeiten, testen und freigeben darf eine Person mit Rechten für alle Newsletter.</Meldung></div>
     {/if}
     <Vorschau id={d.versand.id} betreff={d.versand.betreff} text={d.versand.text} html={d.versand.html ?? ''} mailserverId={d.versand.mailserver?.id ?? null} />
   {/if}
