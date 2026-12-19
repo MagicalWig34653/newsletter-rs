@@ -153,10 +153,10 @@ pub struct Report {
     pub wartet: Option<String>,
 }
 
-/// Wer bei der Freigabe von Versand `k` Post bekommt. Ohne Tag: angemeldete Personen mit einem angemeldeten Abo beim
-/// Newsletter des Versands (hat der Kunde nur einen Newsletter, gilt `contacts` allein, Stufe B). Mit Tag: wer den Tag
-/// trägt und sich selbst dafür eingetragen hat, unabhängig vom Abo (eigene Einwilligung), außer dauerhaft
-/// ausgeschlossene Adressen.
+/// Who gets mail when campaign `k` is released. Without a tag: subscribed people with an active subscription to the
+/// campaign's newsletter (if the customer has only one newsletter, `contacts` alone counts, stage B). With a tag:
+/// whoever carries it and entered it themselves, regardless of the subscription (separate consent), except
+/// permanently excluded addresses.
 // nl-frei: Baustein für Zählung und Freigabe, mit Person nur nach `versand_gate` oder `versand_pruefen`
 const EMPFAENGER: &str = concat!(
     "((k.tag_id IS NULL AND c.status = 'subscribed' AND (EXISTS (SELECT 1 FROM abos ea \
