@@ -585,6 +585,24 @@ mod tests {
 
     /// F4 (Audit 03.12.): TLS ist Standard; Klartext nur ausdrücklich und ohne Zugangsdaten.
     /// Card 3797971C: no silent fallback to localhost for the links in mails.
+    /// K11 (card B30C77D5): these variables are read here, not past the configuration.
+    #[test]
+    fn report_test_photo_and_import_settings_come_from_config() {
+        let mut p = MIN.to_vec();
+        p.push(("NEWSLETTER_REPORT_TO", "report@example.test"));
+        p.push(("NEWSLETTER_MCP_TEST_ADDRESSES", "a@example.test, b@example.test"));
+        p.push(("NEWSLETTER_FOTO_QUELLEN", "https://chat.example.test/path"));
+        p.push(("NEWSLETTER_MCP_IMPORT_DIR", "/srv/import"));
+        let c = load(&p).unwrap();
+        assert_eq!(c.report_to, ["report@example.test"]);
+        assert_eq!(c.test_addresses, ["a@example.test", "b@example.test"]);
+        assert_eq!(c.photo_sources, ["https://chat.example.test"]);
+        assert_eq!(c.import_dir, Some("/srv/import".into()));
+        assert!(c.outdated_variables.contains(&"NEWSLETTER_REPORT_TO"));
+        let c = load(&MIN).unwrap();
+        assert!(c.report_to.is_empty() && c.photo_sources.is_empty() && c.outdated_variables.is_empty());
+    }
+
     #[test]
     fn missing_public_url_is_an_error() {
         let without: Vec<_> = MIN

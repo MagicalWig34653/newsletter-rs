@@ -376,6 +376,34 @@ mod tests {
         );
     }
 
+    /// B2 (acceptance f-1bd7d90f): only the real `src` attribute counts, wherever it stands.
+    #[test]
+    fn image_rule_reads_the_src_attribute() {
+        let allowed = |h: &str| super::images_allowed(h, "https://sys.example.test");
+        for h in [
+            r#"<img srcset="https://example.test/a.jpg 2x" src="https://example.test/a.jpg">"#,
+            r#"<img data-src="data:x" src="https://example.test/a.jpg">"#,
+            r#"<img alt="a>b" src="https://example.test/a.jpg">"#,
+            r#"<img alt="src=data:x" src="https://example.test/a.jpg">"#,
+            r#"<IMG SRC=https://example.test/a.jpg>"#,
+            "<img\nsrc = 'https://example.test/a.jpg'/>",
+            r#"<img src="https://sys.example.test/fotos/a.jpg">"#,
+            "<p>no image</p>",
+        ] {
+            assert!(allowed(h), "{h}");
+        }
+        for h in [
+            r#"<img data-src="https://example.test/a.jpg" src="data:image/png;base64,AAAA">"#,
+            r#"<img data-src="https://example.test/a.jpg">"#,
+            r#"<img srcset="https://example.test/a.jpg" src="http://example.test/a.jpg">"#,
+            r#"<img alt='src="https://example.test/a.jpg"' src="data:x">"#,
+            r#"<img src="data:x" src="https://example.test/a.jpg">"#,
+            r#"<img alt="x">"#,
+        ] {
+            assert!(!allowed(h), "{h}");
+        }
+    }
+
     #[test]
     fn quellen_als_ursprung() {
         assert_eq!(
