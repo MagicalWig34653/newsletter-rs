@@ -110,7 +110,7 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 | `DATABASE_URL` | – (Pflicht) | MariaDB/MySQL, z. B. `mysql://nutzer:passwort@db:3306/newsletter` |
 | `NEWSLETTER_ENCRYPTION_KEY` | – (Pflicht) | Schlüssel für die Passwörter der Mailserver in der Datenbank (32 Byte, Base64; erzeugen mit `openssl rand -base64 32`). Geht er verloren, müssen die Passwörter in der Verwaltung neu eingegeben werden; nie ins Repo |
 | `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Adresse und Port |
-| `NEWSLETTER_PUBLIC_URL` | `http://localhost:8080` | Öffentliche Adresse für Links in Mails |
+| `NEWSLETTER_PUBLIC_URL` | – (Pflicht) | Öffentliche Adresse für Links in Mails; ohne sie startet das Programm nicht |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | aus `NEWSLETTER_PUBLIC_URL` | Nur falls die Verwaltung unter einer anderen Adresse läuft: Domain bzw. Ursprung der Passkeys. Passkeys gehen nur mit `https://` und einem Namen (lokal `http://localhost`), nicht mit einer IP-Adresse; sonst sind Verwaltung und Assistenten-Anmeldung aus. |
 | `NEWSLETTER_ACCENT_COLOR` | `#0054a3` | Akzentfarbe (`#rrggbb`) |
 | `NEWSLETTER_CONSENT_VERSION` | `2026-12` | Version des Einwilligungstexts, wird je Anmeldung gespeichert |

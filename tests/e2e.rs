@@ -1101,6 +1101,7 @@ async fn start_scheitert(extra: &[(&str, &str)]) -> String {
             .env("DATABASE_URL", testdb::fresh_url().await)
             .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("SMTP_FROM", "newsletter@example.test")
+            .env("NEWSLETTER_PUBLIC_URL", "http://localhost:8080")
             .envs(extra.iter().copied())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1457,6 +1458,45 @@ impl App {
         m.senden(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
         m
     }
+}
+
+#[tokio::test]
+async fn assistant_names_a_single_recipient_in_the_singular() {
+    let app = start().await;
+    app.kontakt(&unique("onereader"), "subscribed").await;
+    let tester = unique("onetester");
+    app.pruefadressen(&tester).await;
+    let mut mcp = app.mcp(&[]);
+    let subject = format!("Single {}", &tester[..8]);
+    let (err, text, d) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": subject, "text": "Guten Tag,\n\nNeues.\n"}),
+    );
+    assert!(!err, "{text}");
+    let id = d["id"].as_u64().expect("id");
+    let phrase = "1 angemeldeten Empfänger";
+
+    let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
+    assert!(!err && text.contains(phrase), "{text}");
+    let mid = app.mail_id(&tester, &format!("[Test] {subject}")).await;
+    let mail = app.mail_text(&mid).await;
+    assert!(mail.contains(&format!("an {phrase}.")), "{mail}");
+
+    let (err, text, _) = mcp.werkzeug("bericht", json!({"id": id}));
+    assert!(!err && text.contains(phrase), "{text}");
+
+    let (err, text, _) = mcp.werkzeug(
+        "freigeben",
+        json!({"id": id, "freigabe_code": code_aus(&mail)}),
+    );
+    assert!(!err && text.contains(&format!("für {phrase}.")), "{text}");
+}
+
+/// Card 3797971C: without the public address the program must not come up and link to localhost.
+#[tokio::test]
+async fn start_without_public_url_stops_with_a_clear_message() {
+    let out = start_scheitert(&[("NEWSLETTER_PUBLIC_URL", "")]).await;
+    assert!(out.contains("NEWSLETTER_PUBLIC_URL fehlt"), "{out}");
 }
 
 #[tokio::test]

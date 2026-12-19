@@ -36,7 +36,12 @@ pub struct Audience {
 /// The audience in words, for test mail and assistant.
 pub fn audience_phrase(c: &Campaign, recipients: u64) -> String {
     if c.tag_id.is_none() {
-        return format!("{recipients} angemeldete Empfänger");
+        let subscribed = if recipients == 1 {
+            "angemeldeten"
+        } else {
+            "angemeldete"
+        };
+        return format!("{recipients} {subscribed} Empfänger");
     }
     let people = if recipients == 1 {
         "Person"
