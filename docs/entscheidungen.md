@@ -1492,3 +1492,12 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   braucht eine neue Test-Mail.
 - **Rechte:** Tags gehören dem ganzen Kunden, darum nur mit dem jeweiligen Recht für alle Newsletter.
 - **Gruppen** (BD23868F) sind nicht Teil davon.
+
+## 2026-12-19 – Konzept Lebenszyklus von Kunden und Personen (Karten 8466046A, 2599BBF6, A47DE3A2)
+
+**Stand:** nur Konzept (`docs/konzept/lifecycle.md`), sieben Fragen an Lino offen; gebaut wird erst nach dem Ja.
+Vorgeschlagen: eine Seite je Person, Kunden erst stilllegen und dann löschen, Anlegen ohne Einladungsmail mit Link
+zum Weitergeben. **Grund:** Ein gemeinsames Review, weil alle drei dieselben Zustände von Kunden und Zugängen ändern.
+
+**Entschieden:** Der Rahmen der Konzept-Mockups liegt in `docs/konzept/mockup-lib.mjs` und wird von allen
+Skizzen-Skripten benutzt. **Grund:** keine zweite Kopie von Farben, Leiste und Blattaufbau.
