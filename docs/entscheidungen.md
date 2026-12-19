@@ -1506,3 +1506,12 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   der Verwaltung (`link_address::Checker`). Recht wie dort (`kunde.verwalten`) und `assistent.versenden`. Die
   Passkey-Rückfrage der Verwaltung gibt es im MCP nicht; geschützt ist der Schritt durch die Prüfung der Adresse.
 - **Benennung:** Beide Wege heißen überall „Eigene Domain (DNS)“ und „Über Ihre Website (SDK)“; Fehler stehen am Feld.
+
+## 2026-12-19 – Ein Bestätigungsweg für sensible Änderungen (Karte 043A3814)
+
+- **Entscheidung:** Installations-Schalter („Server“) sowie Kunden anlegen und umbenennen verlangen wie alle sensiblen
+  Änderungen `bestaetigt!` (Passkey oder Passwort, 5 Minuten). Das Körperfeld `bestaetigt` und die `confirm()`-Rückfrage
+  sind entfallen. Die Route `gruppen/{id}/newsletter` ist gestrichen: Rechte und Newsletter-Auswahl speichert nur
+  `gruppen/{id}/rechte`, auch beim Anlegen in einer Transaktion (`create_group_with_scope`).
+- **Grund:** Eine übernommene Superadmin-Sitzung reichte für sicherheitsrelevante Schalter; zwei Wege bzw. zwei
+  Anfragen ließen Zwischenstände mit breiteren Rechten zu.
