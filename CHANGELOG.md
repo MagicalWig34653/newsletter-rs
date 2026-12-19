@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Die Adresse für Bestätigungen je Formular lässt sich auch im Chat mit dem Assistenten ansehen und ändern.
+- Weg über die eigene Website: Alle Namen in Bibliothek und Schnittstelle sind englisch. Eine schon eingebaute ältere
+  Fassung funktioniert weiter; wer die Dateien neu herunterlädt, ersetzt `newsletter.php` und `newsletter-sdk` zusammen.
 - Versand an einen Tag: Im Entwurf wählbar, wer die Mail bekommt (alle Abonnenten oder die Personen eines Tags), mit
   Zahl und Vorschau. Die Mail hat einen Link zum Austragen. Auch im Chat mit dem Assistenten. Neue
   Datenbank-Migration `0033`; vor dem Update wie gewohnt sichern.
@@ -128,6 +131,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
 
 ### Behoben
+- Formular-Dialog: „Adresse für Bestätigungen“ steht direkt nach dem Namen, beide Wege heißen überall gleich, und
+  Eingabefehler stehen am betroffenen Feld.
 - Verwaltung: Bei „Bewegung reduzieren“ sind die Lade-Platzhalter an der Stelle der Werte wieder zu sehen.
 - Sicherheit: mehrere kleine Härtungen. Bitte zeitnah aktualisieren.
 - Versand: Antwortet der Postausgang unverständlich, wird die Mail nicht erneut verschickt, damit niemand sie
