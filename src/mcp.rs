@@ -1032,7 +1032,6 @@ fn nummer(a: &Value, feld: &str) -> Result<u64, String> {
         .ok_or_else(|| format!("{feld} fehlt oder ist keine Zahl"))
 }
 
-/// Beschreibung der Werkzeuge für `tools/list`.
 /// Tags belong to the whole customer: sending to one needs the right for all newsletters.
 fn tag_send_allowed(umfang: &Umfang) -> Result<(), String> {
     if *umfang == Umfang::Alle {
@@ -1042,6 +1041,7 @@ fn tag_send_allowed(umfang: &Umfang) -> Result<(), String> {
     }
 }
 
+/// Tool descriptions for `tools/list`.
 fn werkzeuge() -> Value {
     let id =
         json!({"type": "integer", "description": "Nummer des Newsletters (aus newsletter_liste)"});

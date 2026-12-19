@@ -49,6 +49,9 @@ async function nav(p, name) {
 // "Hier prüfen" line per image of the forms flow: what the person deciding should look at.
 const FORM_HINTS = {
   'send-draft': 'Hier prüfen: Oben wird der Tag als Empfänger gewählt, mit Zahl darunter, wer die Mail bekommt.',
+  'send-unsaved': 'Hier prüfen: Nach dem Umstellen steht unten keine alte Empfängerzahl mehr.',
+  'send-load-error-new': 'Hier prüfen: Lädt die Empfängerauswahl nicht, steht das da, und Anlegen ist gesperrt.',
+  'send-load-error-draft': 'Hier prüfen: Beim Ladefehler wird niemandem ein fehlendes Recht vorgeworfen.',
   'send-release': 'Hier prüfen: Vor dem Freigeben steht, an wie viele Personen mit welchem Tag es geht.',
   'send-report': 'Hier prüfen: Der Bericht nennt den Tag als Empfänger.',
   'send-list': 'Hier prüfen: In der Liste steht, dass dieser Versand an einen Tag ging.',
@@ -96,6 +99,8 @@ async function hint(p, name) {
   }
 }
 async function bilder(p, name) {
+  // The preview arrives after the page; its local address has to be there before it gets replaced.
+  if (BILDER && name.startsWith('send-')) await p.waitForTimeout(1000);
   for (const [geraet, vp] of [['rechner', RECHNER], ['handy', HANDY]]) {
     await p.setViewportSize(vp);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} läuft auf ${geraet} quer`);
@@ -647,6 +652,20 @@ await p.getByText('„Shop-Eröffnung“ wurde von Hand gesetzt, ohne eigene Bes
 
 const SUBJECT = 'Unser Shop ist eröffnet';
 await nav(p, 'Entwürfe');
+const audienceTags = '**/verwaltung/api/versaende/tags';
+const rightsSentence = /Rechten für alle Newsletter/;
+const loadError = /Die Empfängerauswahl konnte nicht geladen werden/;
+// A new draft never goes to everybody just because the tag list failed: say so, offer a retry, block creating.
+await p.route(audienceTags, (route) => route.fulfill({ status: 500, json: {} }));
+await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await p.getByText(loadError).waitFor({ timeout: 10000 });
+assert.ok(await p.getByRole('button', { name: 'Entwurf anlegen' }).isDisabled());
+await bilder(p, 'send-load-error-new');
+await p.unroute(audienceTags);
+await p.getByRole('button', { name: 'Erneut versuchen' }).click();
+await p.getByLabel('Empfänger', { exact: true }).waitFor();
+assert.ok(await p.getByRole('button', { name: 'Entwurf anlegen' }).isEnabled());
+await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
 await p.getByLabel('Betreff').fill(SUBJECT);
@@ -660,6 +679,16 @@ await p.getByText('Danach geht der Newsletter an 2 Personen mit dem Tag „Shop-
 await p.getByRole('button', { name: 'Text', exact: true }).click();
 await p.getByText(/Sie sich bei .* für „Shop-Eröffnung“ eingetragen haben/).waitFor();
 await bilder(p, 'send-draft');
+// A changed, unsaved audience: no number of the saved one next to it.
+await audience.selectOption({ label: 'Alle Abonnenten' });
+await p.getByText('Die Zahl steht hier nach dem Speichern.', { exact: false }).waitFor({ timeout: 10000 });
+assert.equal(await p.getByText(/Danach geht der Newsletter an [\d.]+ /).count(), 0);
+assert.equal(await p.getByRole('button', { name: /An [\d.]+ Empfänger/ }).count(), 0);
+await bilder(p, 'send-unsaved');
+await p.reload();
+await h1(p, SUBJECT);
+await p.getByText('Danach geht der Newsletter an 2 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
+await p.getByRole('button', { name: 'Text', exact: true }).click();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
 const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
@@ -695,11 +724,27 @@ await h1(p, 'Herbstfest');
 await p.getByText('Danach geht der Newsletter an 0 Personen mit dem Tag „Herbstfest“.').waitFor();
 await bilder(p, 'send-nobody');
 const draftUrl = p.url();
+// While the tag list loads or after it failed, nobody is told they lack rights.
+let answer;
+const held = new Promise((resolve) => (answer = resolve));
+await p.route(audienceTags, async (route) => {
+  await held;
+  await route.fulfill({ status: 500, json: {} });
+});
+await p.reload();
+await p.getByTestId('platzhalter').first().waitFor({ timeout: 10000 });
+assert.equal(await p.getByText(rightsSentence).count(), 0);
+answer();
+await p.getByText(loadError).waitFor({ timeout: 10000 });
+assert.equal(await p.getByText(rightsSentence).count(), 0);
+await bilder(p, 'send-load-error-draft');
+await p.unroute(audienceTags);
+await p.getByRole('button', { name: 'Erneut versuchen' }).click();
+await p.getByLabel('Empfänger', { exact: true }).waitFor();
 // Without rights for all newsletters the server refuses every change to a tag draft, so no button offers one.
-const audienceTags = '**/verwaltung/api/versaende/tags';
 await p.route(audienceTags, (route) => route.fulfill({ json: { allowed: false, tags: [] } }));
 await p.reload();
-await p.getByText(/Dieser Entwurf geht nur an Tag „Herbstfest“/).waitFor({ timeout: 10000 });
+await p.getByText(/Dieser Entwurf geht nur an Personen mit dem Tag „Herbstfest“/).waitFor({ timeout: 10000 });
 assert.equal(await p.getByRole('button', { name: /Speichern|Test-Mail|freigeben und versenden/ }).count(), 0);
 await bilder(p, 'send-no-rights');
 await p.unroute(audienceTags);
