@@ -1553,3 +1553,22 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
 - **Schwellen:** Betreff über 90 Zeichen; Großbuchstaben ab 8 Buchstaben; „fast nur Bilder“ unter 200 Zeichen Text.
 - **Nicht dabei:** Der Hinweis auf offene Punkte der Domain-Prüfung kommt erst mit Paket A; vorher gäbe es nichts,
   worauf er verweisen könnte.
+
+## 2026-12-19 – Versand an mehrere Tags, „und“ oder „oder“ (Karte 03B32A13, Anmerkung Lino 19.12.)
+
+Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
+
+- **Auswahl:** Entwurf, Vorschau, Assistent und MCP nennen eine Liste von Tags (`tags`, leer = alle Abonnenten) und bei
+  mehreren `tag_match` `any` (oder) bzw. `all` (und). Ohne das Wort wird nicht gespeichert, es wird nichts geraten; in
+  der Oberfläche ist „oder“ vorgewählt und sofort mit Zahl sichtbar. Das frühere MCP-Feld `tag` wird mit Hinweis
+  abgelehnt, damit ein Assistent nicht unbemerkt an alle schickt. Gemischte Ausdrücke (und + oder) gibt es nicht.
+- **Speicherung:** `campaigns.tag_id` bleibt der Schalter (leer = Abonnenten, Zahl = dieser Tag, 0 = Liste in
+  `campaign_tags`), Migration 0035 nur hinzufügend. Bestehende Entwürfe und ihre Test-Mails bleiben gültig; ein älteres
+  Abbild nach einem Rückweg liest 0 als gelöschten Tag und schickt niemandem.
+- **Empfänger:** „oder“ = mindestens ein gewählter Tag mit eigener Eintragung, „und“ = jeder. Jede Person bekommt eine
+  Mail. Ein gelöschter Tag zählt nie; bei „und“ erreicht der Entwurf dann niemanden.
+- **Abmeldelink-Regel bei mehreren Tags:** Ein Klick auf „Austragen“ (Fuß und One-Click) entfernt **alle Tags, an die
+  diese Mail ging**, und zieht die Eintragungen dazu zurück; das Newsletter-Abo und andere Tags bleiben. Der Link nennt
+  dafür Eintragung und Versand (`token.Versand`), die Seite nennt die betroffenen Tags. Die Fußzeile nennt nur die Tags,
+  für die sich die Person selbst eingetragen hat. **Grund:** Sonst käme nach „Austragen“ über den zweiten Tag dieselbe
+  Art Mail wieder; eine Auswahlseite je Tag wäre ein zweiter Abmeldeweg.

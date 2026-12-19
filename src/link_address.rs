@@ -462,6 +462,8 @@ pub async fn remove_host(st: &Store, mandant: u64, host: &str) -> Result<(), Sto
 
 /// The customer a reader token (confirm, unsubscribe, tag signup) belongs to.
 pub async fn token_customer(st: &Store, token: &str) -> Result<Option<u64>, StoreError> {
+    // A link from a mail to several tags also names the campaign.
+    let (token, _) = crate::tags::split_link(token);
     if token.is_empty() {
         return Ok(None);
     }
