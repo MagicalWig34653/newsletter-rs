@@ -1767,7 +1767,7 @@ await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();
 await p.getByLabel('Turnstile-Geheimnis').fill('verein-turnstile');
-await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
 await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
