@@ -6,6 +6,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- Rechte: Niemand kann beim Einladen, bei Gruppen oder bei Rechten mehr vergeben, ändern oder wegnehmen, als er
+  selbst darf. Wer mehr darf, lässt sich nur von jemandem mit mindestens so vielen Rechten ändern. Jede Person braucht
+  mindestens eine Gruppe; zum Entfernen gibt es den eigenen Knopf „Entfernen“.
+- Chat mit dem Assistenten: Jedes Werkzeug verlangt zusätzlich das gleiche Recht wie in der Verwaltung, zum Beispiel
+  „Versände freigeben“ zum Senden. Eigene Gruppen mit Chat-Rechten ohne das passende Verwaltungsrecht bitte nach dem
+  Update prüfen und das Häkchen ergänzen.
 - Ohne `NEWSLETTER_PUBLIC_URL` startet das Programm nicht mehr und sagt, was fehlt; bisher zeigten die Links in
   den Mails dann auf `localhost`. Compose und Swarm verlangen die Angabe schon.
 - Bei genau einem Empfänger heißt es „an 1 angemeldeten Empfänger“.
