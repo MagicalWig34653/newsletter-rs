@@ -2,10 +2,10 @@
 //! Right `kunde.verwalten` with a fresh passkey confirmation; saved only after a passed check.
 
 use super::{bestaetigt, fehler, koerper, log, ok, store_fehler, tor};
-use crate::link_address::{self, MODE_DEFAULT, MODE_SUBDOMAIN, MODE_SYSTEM, MODE_WEBSITE};
+use crate::link_address::{self, AddressError, Checker, MODE_SUBDOMAIN, MODE_SYSTEM, MODE_WEBSITE};
 use crate::mandanten::Mandant;
 use crate::store::StoreError;
-use crate::web::{App, St};
+use crate::web::{App, St, api};
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -53,35 +53,14 @@ pub(super) async fn save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let now = (a.o.clock)();
     let result = match b.mode.as_str() {
         MODE_SYSTEM => link_address::set_system(&a.o.store, s.mandant).await,
-        MODE_SUBDOMAIN => {
-            let host = match link_address::normalize_host(
-                &b.host,
-                &crate::host_routing::system_host(&a.o.public_url),
-            ) {
-                Ok(h) => h,
-                Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-            };
-            if let Err(t) = owner_check(&a, s.mandant, &host).await {
-                return t;
-            }
-            if let Err(t) = link_address::check_subdomain(
-                &host,
-                &a.o.schluessel,
-                &a.o.installation.link_check_target(),
-            )
-            .await
-            {
-                return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
-            }
-            link_address::set_subdomain(&a.o.store, s.mandant, &host, now).await
-        }
-        MODE_WEBSITE => {
-            let url = match checked_page(&a, s.mandant, &b.url).await {
-                Ok(u) => u,
-                Err(r) => return r,
-            };
-            link_address::set_website(&a.o.store, s.mandant, &url, now).await
-        }
+        MODE_SUBDOMAIN => match checker(&a).subdomain(s.mandant, &b.host).await {
+            Ok(host) => link_address::set_subdomain(&a.o.store, s.mandant, &host, now).await,
+            Err(e) => return rejected(e),
+        },
+        MODE_WEBSITE => match checker(&a).page(s.mandant, &b.url).await {
+            Ok(url) => link_address::set_website(&a.o.store, s.mandant, &url, now).await,
+            Err(e) => return rejected(e),
+        },
         _ => return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Bitte einen Weg wählen."),
     };
     match result {
@@ -100,32 +79,25 @@ pub(super) async fn save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     respond(&a, s.mandant).await
 }
 
-/// Normalizes an entered page on the customer's website and checks that it answers with the customer's website key.
-async fn checked_page(a: &App, customer: u64, input: &str) -> Result<String, Response> {
-    let target = a.o.installation.link_check_target();
-    let local = matches!(target, link_address::CheckTarget::Local(_));
-    let url = link_address::normalize_page_url(input, local)
-        .map_err(|t| fehler(StatusCode::UNPROCESSABLE_ENTITY, &t))?;
-    let k =
-        a.o.store
-            .fuer(customer)
-            .kunde()
-            .await
-            .map_err(|e| store_fehler("Kunde lesen", e))?;
-    let Some(key) = k
-        .website_schluessel
-        .as_deref()
-        .and_then(|v| a.o.schluessel.entschluesseln(v).ok())
-    else {
-        return Err(fehler(
+fn checker(a: &App) -> Checker<'_> {
+    Checker {
+        store: &a.o.store,
+        key: &a.o.schluessel,
+        target: a.o.installation.link_check_target(),
+        public_url: &a.o.public_url,
+    }
+}
+
+/// The message and, for a wrong entry, the input it belongs to.
+fn rejected(e: AddressError) -> Response {
+    match e {
+        AddressError::Input { field, message } => api(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "Es gibt noch keinen Schlüssel für die Website. Bitte zuerst die Schlüsseldatei erzeugen.",
-        ));
-    };
-    link_address::check_website(&url, &key, &target)
-        .await
-        .map_err(|t| fehler(StatusCode::UNPROCESSABLE_ENTITY, &t))?;
-    Ok(url)
+            json!({"fehler": message, "feld": field}),
+        ),
+        AddressError::Store(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        AddressError::Store(e) => store_fehler("Adresse in E-Mails speichern", e),
+    }
 }
 
 /// Address of the confirmation link of one form ("Formulare", form dialog). `mode`: `default` (the customer's
@@ -139,51 +111,13 @@ pub(super) async fn save_form(
     let s = tor!(a, h, true, Some("kunde.verwalten"));
     bestaetigt!(a, s, "Sie ändern die Adresse eines Formulars.");
     let b: Body = koerper!(body);
-    let (mut host, mut page) = (None, None);
-    match b.mode.as_str() {
-        MODE_DEFAULT => {}
-        MODE_SUBDOMAIN => {
-            let normalized = match link_address::normalize_host(
-                &b.host,
-                &crate::host_routing::system_host(&a.o.public_url),
-            ) {
-                Ok(h) => h,
-                Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-            };
-            if let Err(t) = owner_check(&a, s.mandant, &normalized).await {
-                return t;
-            }
-            if let Err(t) = link_address::check_subdomain(
-                &normalized,
-                &a.o.schluessel,
-                &a.o.installation.link_check_target(),
-            )
-            .await
-            {
-                return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
-            }
-            host = Some(normalized);
-        }
-        MODE_WEBSITE => match checked_page(&a, s.mandant, &b.url).await {
-            Ok(u) => page = Some(u),
-            Err(r) => return r,
-        },
-        _ => return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Bitte einen Weg wählen."),
-    }
-    match link_address::set_form_address(
-        &a.o.store,
-        s.mandant,
-        way,
-        host.as_deref(),
-        page.as_deref(),
-        (a.o.clock)(),
-    )
-    .await
+    let (host, page) = match checker(&a)
+        .form_address(s.mandant, way, &b.mode, &b.host, &b.url, (a.o.clock)())
+        .await
     {
-        Ok(()) => {}
-        Err(StoreError::State(t)) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-        Err(e) => return store_fehler("Adresse des Formulars speichern", e),
-    }
+        Ok(v) => v,
+        Err(e) => return rejected(e),
+    };
     log(
         &a,
         &s,
@@ -281,18 +215,6 @@ pub(super) async fn new_key(State(a): St, h: HeaderMap, body: Bytes) -> Response
     )
     .await;
     ok(json!({"key": key, "file_name": "newsletter-key.txt"}))
-}
-
-/// An address of another customer is refused before the check (the check would pass on it).
-async fn owner_check(a: &App, mandant: u64, host: &str) -> Result<(), Response> {
-    match link_address::lookup(&a.o.store, host).await {
-        Ok(link_address::HostMatch::Customer(c)) if c.mandant != mandant => Err(fehler(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Diese Adresse gehört schon zu einem anderen Kunden.",
-        )),
-        Ok(_) => Ok(()),
-        Err(e) => Err(store_fehler("Adresse lesen", e)),
-    }
 }
 
 #[derive(Deserialize, Default)]

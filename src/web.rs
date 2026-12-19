@@ -297,13 +297,9 @@ pub fn router(o: Options) -> Router {
         )
         .route("/k/{kennung}/thema.css", get(kunden_thema_css))
         // Server zu Server mit Signatur, daher ohne die Ursprungsprüfung der Browser-API.
-        .route("/api/website/anmelden", post(website_signup))
-        .route("/api/website/interesse", post(website_interesse))
-        .route("/api/website/link", post(website_link))
-        .route("/api/website/photo", post(website_photo))
         // Opt-in ways: posted from any website by the embed code, open to every origin (no cookies involved).
         .route("/api/ways/{public_id}", post(way_signup))
-        .route("/api/website/forms", post(website_form_signup))
+        .merge(website_routes())
         .merge(api_routes)
         .merge(mcp_routes)
         .merge(crate::verwaltung::routes())
@@ -318,6 +314,77 @@ pub fn router(o: Options) -> Router {
             app,
             crate::host_routing::gate,
         ))
+}
+
+/// Server-to-server API of the customer's website (signed, see [`crate::website`]). `anmelden` and `interesse` are the
+/// former names of `subscribe` and `preregister`, still sent by libraries already installed.
+fn website_routes() -> Router<Arc<App>> {
+    Router::new()
+        .route("/api/website/subscribe", post(website_signup))
+        .route("/api/website/preregister", post(website_preregister))
+        .route("/api/website/anmelden", post(website_signup))
+        .route("/api/website/interesse", post(website_preregister))
+        .route("/api/website/link", post(website_link))
+        .route("/api/website/photo", post(website_photo))
+        .route("/api/website/forms", post(website_form_signup))
+        .route_layer(axum::middleware::from_fn(english_wire_names))
+}
+
+/// Website and address API: the handlers answer in the former wire names (shared with the pages of this program). A
+/// library that signs with the former header gets them unchanged; everyone else gets the English names.
+pub(crate) async fn english_wire_names(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let former = req.headers().contains_key("x-newsletter-zeit");
+    let res = next.run(req).await;
+    let json = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes() == b"application/json");
+    if former || !json {
+        return res;
+    }
+    let (mut parts, body) = res.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, MAX_BODY).await else {
+        return failure("Read API answer", "body not readable");
+    };
+    let body = match serde_json::from_slice::<serde_json::Value>(&bytes) {
+        Ok(serde_json::Value::Object(fields)) => serde_json::Value::Object(english_fields(fields))
+            .to_string()
+            .into(),
+        _ => bytes,
+    };
+    parts.headers.remove(header::CONTENT_LENGTH);
+    Response::from_parts(parts, axum::body::Body::from(body))
+}
+
+fn english_fields(
+    fields: serde_json::Map<String, serde_json::Value>,
+) -> serde_json::Map<String, serde_json::Value> {
+    let english = |value: serde_json::Value| match value.as_str() {
+        Some("signatur") => "signature".into(),
+        Some("zuviele") => "rate_limited".into(),
+        Some("inhalt") => "content".into(),
+        Some("stoerung") => "unavailable".into(),
+        Some("leser_ip") => "reader_ip".into(),
+        Some("einwilligung") => "consent".into(),
+        Some("einwilligung_version") => "consent_version".into(),
+        Some("einwilligung_text") => "consent_text".into(),
+        Some("danke") => "accepted".into(),
+        Some("gespeichert") => "saved".into(),
+        _ => value,
+    };
+    fields
+        .into_iter()
+        .map(|(key, value)| match key.as_str() {
+            "fehler" => ("error".into(), english(value)),
+            "feld" => ("field".into(), english(value)),
+            "ergebnis" => ("result".into(), english(value)),
+            "sofort" => ("immediate".into(), value),
+            _ => (key, value),
+        })
+        .collect()
 }
 
 /// Schutz vor Anfragen fremder Webseiten (CSRF): POST auf die API nur als JSON (`415` sonst; ein fremder
@@ -861,14 +928,34 @@ async fn store_signup(
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct WebsiteBody {
-    #[serde(flatten)]
-    form: SignupBody,
-    leser_ip: String,
+    email: String,
+    #[serde(alias = "einwilligung")]
+    consent: bool,
+    /// Honeypot: people never fill it.
+    website: String,
+    #[serde(alias = "quelle")]
+    source: String,
+    #[serde(alias = "leser_ip")]
+    reader_ip: String,
     turnstile: String,
-    /// Kennung des Tags; nur bei einer Vormerkung.
+    /// Id of the tag; preregistration only.
     tag: Option<String>,
-    einwilligung_version: String,
-    einwilligung_text: String,
+    #[serde(alias = "einwilligung_version")]
+    consent_version: String,
+    #[serde(alias = "einwilligung_text")]
+    consent_text: String,
+}
+
+impl WebsiteBody {
+    /// The fields shared with the signup page of this program.
+    fn signup(&self) -> SignupBody {
+        SignupBody {
+            email: self.email.clone(),
+            einwilligung: self.consent,
+            quelle: self.source.clone(),
+            ..Default::default()
+        }
+    }
 }
 
 /// Prüft die Signatur eines Website-Servers. Jeder Kunde hat seinen eigenen Schlüssel: wessen Schlüssel zur
@@ -900,15 +987,12 @@ async fn website_tor(
     }
     let now = (a.o.clock)();
     let kopf = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
-    let Some((kunde, schluessel)) = zugaenge.into_iter().find(|(_, k)| {
-        crate::website::pruefen(
-            k,
-            kopf("x-newsletter-zeit"),
-            kopf("x-newsletter-signatur"),
-            body,
-            now.timestamp(),
-        )
-    }) else {
+    let time = kopf("x-newsletter-time").or_else(|| kopf("x-newsletter-zeit"));
+    let signature = kopf("x-newsletter-signature").or_else(|| kopf("x-newsletter-signatur"));
+    let Some((kunde, schluessel)) = zugaenge
+        .into_iter()
+        .find(|(_, k)| crate::website::pruefen(k, time, signature, body, now.timestamp()))
+    else {
         tracing::warn!("Website-Anmeldung mit ungültiger Signatur abgewiesen");
         return Err(api(StatusCode::UNAUTHORIZED, json!({"fehler": "signatur"})));
     };
@@ -923,7 +1007,7 @@ async fn website_tor(
 
 /// IP des Lesers, Drossel und Honeypot. `Err` ist die fertige Antwort.
 fn website_leser(a: &App, b: &WebsiteBody, now: DateTime<Utc>) -> Result<String, Response> {
-    let Ok(leser) = b.leser_ip.trim().parse::<std::net::IpAddr>() else {
+    let Ok(leser) = b.reader_ip.trim().parse::<std::net::IpAddr>() else {
         return Err(api(StatusCode::BAD_REQUEST, json!({"fehler": "leser_ip"})));
     };
     let ip = leser.to_string();
@@ -933,7 +1017,7 @@ fn website_leser(a: &App, b: &WebsiteBody, now: DateTime<Utc>) -> Result<String,
             json!({"fehler": "zuviele"}),
         ));
     }
-    if !b.form.website.is_empty() {
+    if !b.website.is_empty() {
         return Err(thanks());
     }
     Ok(ip)
@@ -987,7 +1071,7 @@ async fn website_signup(
         Ok(v) => v,
         Err(r) => return r,
     };
-    let (email, source) = match check_signup(&b.form) {
+    let (email, source) = match check_signup(&b.signup()) {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -999,7 +1083,7 @@ async fn website_signup(
 
 /// Vormerkung für einen Tag, die der Server der Website weiterreicht (Konzept Interessentenliste §3). Sie setzt
 /// nach der Bestätigung nur den Tag.
-async fn website_interesse(
+async fn website_preregister(
     State(a): St,
     uri: axum::http::Uri,
     headers: HeaderMap,
@@ -1017,13 +1101,13 @@ async fn website_interesse(
         Err(r) => return r,
     };
     // Eigener Satz: die Meldung der Newsletter-Anmeldung passt hier nicht.
-    if !b.form.einwilligung {
+    if !b.consent {
         return api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": "Bitte bestätigen Sie die Einwilligung mit dem Häkchen.", "feld": "einwilligung"}),
         );
     }
-    let (email, quelle) = match check_signup(&b.form) {
+    let (email, quelle) = match check_signup(&b.signup()) {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1033,11 +1117,11 @@ async fn website_interesse(
             json!({"fehler": text, "feld": feld}),
         )
     };
-    let version = b.einwilligung_version.trim();
+    let version = b.consent_version.trim();
     if version.is_empty() || version.chars().count() > 64 {
         return abgelehnt("einwilligung_version", VORMERKEN_GESTOERT);
     }
-    let wortlaut = b.einwilligung_text.trim();
+    let wortlaut = b.consent_text.trim();
     if wortlaut.chars().count() > 1000 {
         return abgelehnt("einwilligung_text", VORMERKEN_GESTOERT);
     }

@@ -620,9 +620,15 @@ async fn jede_route_genau_ein_recht() {
             "{m} {pfad} ohne {recht}: {}",
             a.body
         );
+        // The routes of the addresses in mails answer with the English key.
+        let key = if p.contains("link-address") || p.contains("website-files") {
+            "error"
+        } else {
+            "fehler"
+        };
         assert_eq!(
             a.json(),
-            json!({"fehler": "recht", "recht": recht}),
+            json!({key: "recht", "recht": recht}),
             "{m} {pfad}"
         );
         let b = ruf(Some(nur), m, pfad.clone(), body).await;

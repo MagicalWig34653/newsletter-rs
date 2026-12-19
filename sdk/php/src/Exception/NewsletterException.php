@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Newsletter\Exception;
 
-/** Basis aller Fehler der Bibliothek. */
+/** Base of all errors of the library. */
 class NewsletterException extends \RuntimeException
 {
 }

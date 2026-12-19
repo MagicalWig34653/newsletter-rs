@@ -492,6 +492,7 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
         newsletter::proxy::TrustedProxies::default(),
     );
     installation.interne_ziele_erlauben(cfg.mailserver_intern);
+    installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
     env_uebernehmen(cfg, &store, &installation).await?;
     let server = mcp_server(
         cfg,

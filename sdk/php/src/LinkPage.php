@@ -37,11 +37,11 @@ final class LinkPage
 
     /**
      * @param string $systemUrl address of the newsletter system (https; http only for localhost)
-     * @param list<string> $trustedProxies own proxies in front of the website server (see {@see LeserIp})
+     * @param list<string> $trustedProxies own proxies in front of the website server (see {@see ReaderIp})
      */
     public function __construct(
         string $systemUrl,
-        private readonly Schluessel $key,
+        private readonly Key $key,
         ?Transport $transport = null,
         ?callable $clock = null,
         private readonly array $trustedProxies = [],
@@ -53,7 +53,7 @@ final class LinkPage
         $host = strtolower((string)($parts['host'] ?? ''));
         $local = in_array($host, ['localhost', '127.0.0.1', '[::1]', '::1'], true);
         if ($host === '' || !($scheme === 'https' || ($scheme === 'http' && $local))) {
-            throw new ConfigurationException('Adresse des Newsletter-Systems braucht https (http nur für localhost)');
+            throw new ConfigurationException('the address of the newsletter system needs https (http only for localhost)');
         }
         $this->url = $base . '/api/website/link';
         $this->photoUrl = $base . '/api/website/photo';
@@ -79,7 +79,7 @@ final class LinkPage
         $token = is_string($post['token'] ?? null) ? $post['token'] : (is_string($get['token'] ?? null) ? $get['token'] : '');
         if ($action === 'check') {
             $challenge = is_string($get['c'] ?? null) ? $get['c'] : '';
-            return $this->result(200, 'check', '', '', null, $action, '', hash_hmac('sha256', "link-check\n" . $challenge, $this->key->wert()));
+            return $this->result(200, 'check', '', '', null, $action, '', hash_hmac('sha256', "link-check\n" . $challenge, $this->key->value()));
         }
         if ($action === 'photo') {
             return $this->photo(is_string($get['id'] ?? null) ? $get['id'] : '');
@@ -88,7 +88,7 @@ final class LinkPage
             return $this->result(404, 'invalid', 'Dieser Link ist nicht gültig', 'Bitte prüfen Sie, ob der Link vollständig ist.', null, $action, $token);
         }
         $run = strtoupper((string)($server['REQUEST_METHOD'] ?? 'GET')) === 'POST';
-        $ip = LeserIp::ermitteln($server, $this->trustedProxies, $this->proxyHeader) ?? '';
+        $ip = ReaderIp::detect($server, $this->trustedProxies, $this->proxyHeader) ?? '';
         try {
             [$status, $data] = $this->call(['action' => $action, 'token' => $token, 'reader_ip' => $ip, 'run' => $run]);
         } catch (TransportException) {
@@ -144,11 +144,11 @@ final class LinkPage
     {
         $body = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $time = ($this->clock)();
-        return $this->transport->senden($url, [
+        return $this->transport->send($url, [
             'Content-Type: application/json',
             'Accept: application/json',
-            'X-Newsletter-Zeit: ' . $time,
-            'X-Newsletter-Signatur: ' . Signatur::berechne($this->key->wert(), $time, $body),
+            'X-Newsletter-Time: ' . $time,
+            'X-Newsletter-Signature: ' . Signature::compute($this->key->value(), $time, $body),
         ], $body, 15_000);
     }
 

@@ -81,7 +81,7 @@ pub fn normalize_host(input: &str, system_host: &str) -> Result<String, String> 
     };
     if h.len() > 253 || labels.len() < 3 || !labels.iter().all(label_ok) {
         return Err(format!(
-            "Das ist keine gültige Unteradresse. Sie braucht einen eigenen Teil vor der Domain. {HELP}"
+            "Das ist keine gültige eigene Domain. Sie braucht einen eigenen Teil vor der Domain. {HELP}"
         ));
     }
     if h == system_host {
@@ -268,6 +268,111 @@ pub async fn set_subdomain(
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// Why an entered address was not saved. `field` names the input (`link_host` or `link_page`).
+#[derive(Debug)]
+pub enum AddressError {
+    Input {
+        field: &'static str,
+        message: String,
+    },
+    Store(StoreError),
+}
+
+impl From<StoreError> for AddressError {
+    fn from(e: StoreError) -> Self {
+        AddressError::Store(e)
+    }
+}
+
+/// What a check of an entered address needs.
+pub struct Checker<'a> {
+    pub store: &'a Store,
+    pub key: &'a crate::schluessel::Schluessel,
+    pub target: CheckTarget,
+    pub public_url: &'a str,
+}
+
+impl Checker<'_> {
+    /// Normalizes an own subdomain and checks that it is free and reaches this program.
+    pub async fn subdomain(&self, customer: u64, input: &str) -> Result<String, AddressError> {
+        let wrong = |message: String| AddressError::Input {
+            field: "link_host",
+            message,
+        };
+        let host = normalize_host(input, &crate::host_routing::system_host(self.public_url))
+            .map_err(wrong)?;
+        // An address of another customer is refused before the check (the check would pass on it).
+        if let HostMatch::Customer(c) = lookup(self.store, &host).await?
+            && c.mandant != customer
+        {
+            return Err(wrong(
+                "Diese Adresse gehört schon zu einem anderen Kunden.".into(),
+            ));
+        }
+        check_subdomain(&host, self.key, &self.target)
+            .await
+            .map_err(wrong)?;
+        Ok(host)
+    }
+
+    /// Normalizes a page on the customer's website and checks that it answers with the customer's website key.
+    pub async fn page(&self, customer: u64, input: &str) -> Result<String, AddressError> {
+        let wrong = |message: String| AddressError::Input {
+            field: "link_page",
+            message,
+        };
+        let local = matches!(self.target, CheckTarget::Local(_));
+        let url = normalize_page_url(input, local).map_err(wrong)?;
+        let k = self.store.fuer(customer).kunde().await?;
+        let Some(key) = k
+            .website_schluessel
+            .as_deref()
+            .and_then(|v| self.key.entschluesseln(v).ok())
+        else {
+            return Err(wrong(
+                "Es gibt noch keinen Schlüssel für die Website. Bitte zuerst die Schlüsseldatei erzeugen.".into(),
+            ));
+        };
+        check_website(&url, &key, &self.target)
+            .await
+            .map_err(wrong)?;
+        Ok(url)
+    }
+
+    /// Checks and saves the address of one form. `mode`: `default` (the customer's address), `subdomain` (`host`)
+    /// or `website` (`url`). Returns the saved host and page.
+    pub async fn form_address(
+        &self,
+        customer: u64,
+        way: u64,
+        mode: &str,
+        host: &str,
+        url: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(Option<String>, Option<String>), AddressError> {
+        let (host, page) = match mode {
+            MODE_DEFAULT => (None, None),
+            MODE_SUBDOMAIN => (Some(self.subdomain(customer, host).await?), None),
+            MODE_WEBSITE => (None, Some(self.page(customer, url).await?)),
+            _ => {
+                return Err(AddressError::Store(StoreError::State(
+                    "Bitte einen Weg wählen.".into(),
+                )));
+            }
+        };
+        set_form_address(
+            self.store,
+            customer,
+            way,
+            host.as_deref(),
+            page.as_deref(),
+            now,
+        )
+        .await?;
+        Ok((host, page))
+    }
 }
 
 /// Own address for the confirmation link of one opt-in form: a subdomain (`host`, way B) or a page on the customer's
