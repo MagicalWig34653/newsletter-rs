@@ -1269,6 +1269,81 @@ async fn o_alte_variable_oder_ungueltige_liste_verhindert_den_start() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// One rule, one place: import time zone, unsubscribe, images (card B30C77D5)
+
+/// `signup_at` of the first fixture contact; its export time is 12:00 in summer.
+async fn anna_signup(app: &App) -> String {
+    sqlx::query_scalar(
+        "SELECT DATE_FORMAT(signup_at, '%H:%i') FROM contacts WHERE email = 'import-anna@example.test'",
+    )
+    .fetch_one(&sqlx::MySqlPool::connect(&app.db).await.unwrap())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn import_without_time_zone_means_berlin_on_command_line_and_assistant() {
+    let app = start().await;
+    let file = fixture("angemeldet.csv");
+    let (ok, out, err) = app.import(&["--angemeldet", &file, "--ausfuehren"]);
+    assert!(ok, "{err}\n{out}");
+    assert_eq!(anna_signup(&app).await, "10:00", "command line");
+
+    let app = start().await;
+    let folder = format!("{}/tests/fixtures/mailchimp", env!("CARGO_MANIFEST_DIR"));
+    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_IMPORT_DIR", &folder)]);
+    let mut args = json!({"angemeldet": "angemeldet.csv"});
+    let (err, text, d) = mcp.werkzeug("import_mailchimp", args.clone());
+    assert!(!err, "{text}");
+    args["ausfuehren_code"] = d["ausfuehren_code"].clone();
+    let (err, text, _) = mcp.werkzeug("import_mailchimp", args);
+    assert!(!err, "{text}");
+    assert_eq!(anna_signup(&app).await, "10:00", "assistant");
+}
+
+#[tokio::test]
+async fn unsubscribe_link_closes_an_open_request_and_command_line_rejects_bad_images() {
+    let app = start().await;
+    let token = app.kontakt("open-request@example.test", "subscribed").await;
+    let pool = sqlx::MySqlPool::connect(&app.db).await.unwrap();
+    sqlx::query("UPDATE contacts SET request_at = NOW(), request_source = 'e2e'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let r = reqwest::Client::new()
+        .post(format!("{}/api/abmelden", app.base))
+        .header("content-type", "application/json")
+        .body(json!({"token": token}).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success(), "{}", r.status());
+    let open: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE request_at IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(open, 0);
+
+    let dir = std::env::temp_dir();
+    let text = dir.join(format!("nl-img-{}.txt", std::process::id()));
+    let html = dir.join(format!("nl-img-{}.html", std::process::id()));
+    std::fs::write(&text, "Hallo").unwrap();
+    std::fs::write(&html, "<img src=\"data:image/png;base64,AAAA\">").unwrap();
+    let (ok, out, err) = app.cli_roh(&[
+        "create",
+        "--subject",
+        "Neu",
+        "--text",
+        text.to_str().unwrap(),
+        "--html",
+        html.to_str().unwrap(),
+    ]);
+    let _ = (std::fs::remove_file(text), std::fs::remove_file(html));
+    assert!(!ok && err.contains("https://"), "{out}\n{err}");
+}
+
+// ---------------------------------------------------------------------------------------------
 // Bedienung durch den Assistenten: MCP über stdio (`newsletter mcp`), JSON-RPC je Zeile
 
 /// Ein laufender MCP-Server als Kindprozess; Antworten kommen über einen Lesefaden.

@@ -142,11 +142,7 @@ pub fn website_check_answer(website_key: &str, challenge: &str) -> String {
         .expect("HMAC takes any key length");
     m.update(b"link-check\n");
     m.update(challenge.as_bytes());
-    m.finalize()
-        .into_bytes()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::hilfe::hex(&m.finalize().into_bytes())
 }
 
 /// Calls the page on the customer's website and checks that it answers with the customer's website key.
