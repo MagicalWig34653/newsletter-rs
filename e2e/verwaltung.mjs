@@ -1767,6 +1767,8 @@ await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
 assert.equal(await p.getByLabel('Überschrift').inputValue(), 'Neues vom Verein', 'Eingabe nach der Schlüsseldatei verloren');
 // Without Turnstile the connection already counts as set up.
 await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
+// Back to the system address: the card below then has no second button named like the one above.
+await p.getByRole('radio', { name: /Adresse des Newsletter-Systems/ }).check();
 // Without Turnstile the page still saves (card FB752439).
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();
