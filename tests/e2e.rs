@@ -2958,7 +2958,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
     )
     .await
     .unwrap();
-    let eins_gruppe = newsletter::benutzer::gruppe_anlegen(
+    newsletter::benutzer::create_group_with_scope(
         &app.store,
         "NurEins",
         "",
@@ -2967,16 +2967,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             "assistent.versenden",
             "newsletter.bearbeiten",
         ],
-        None,
-        chrono::Utc::now(),
-    )
-    .await
-    .unwrap();
-    newsletter::benutzer::gruppe_newsletter_setzen(
-        &app.store,
-        eins_gruppe,
-        false,
-        &[n1],
+        Some((false, &[n1])),
         None,
         chrono::Utc::now(),
     )
@@ -5136,7 +5127,7 @@ async fn server_aenderung_gilt_in_der_zweiten_replik() {
             .v_post(
                 &w,
                 "installation",
-                json!({"assistent_http": an, "foto_quellen": "https://dateien.example.test", "bestaetigt": true}),
+                json!({"assistent_http": an, "foto_quellen": "https://dateien.example.test"}),
             )
             .await;
         assert_eq!(s, 200, "{r}");
@@ -5158,6 +5149,105 @@ async fn server_aenderung_gilt_in_der_zweiten_replik() {
         assert_eq!(s, 200, "{r}");
         assert_eq!(r["foto_quellen"], "https://dateien.example.test", "{r}");
     }
+}
+
+/// Installation switches, customers and a group's rights with its newsletters need the same fresh confirmation as
+/// every sensitive change; rights and newsletters are saved together or not at all (card 043A3814).
+#[tokio::test]
+async fn sensitive_server_customer_and_group_changes_need_fresh_confirmation() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let pool = app.store.pool();
+    sqlx::query("UPDATE users SET superadmin = 1 WHERE email = ?")
+        .bind(&w.email)
+        .execute(pool)
+        .await
+        .unwrap();
+    let (s, r) = app
+        .v_post(&w, "gruppen", json!({"name": "Redaktion", "rechte": []}))
+        .await;
+    assert_eq!(s, 200, "{r}");
+    let group = r["id"].as_u64().unwrap();
+    let second = sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'second', 'Zweiter Newsletter')",
+    )
+    .execute(pool)
+    .await
+    .unwrap()
+    .last_insert_id();
+    let rights_path = format!("gruppen/{group}/rechte");
+    let choice =
+        json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [second]}});
+    let changes = [
+        (
+            "installation",
+            json!({"foto_quellen": "https://dateien.example.test"}),
+        ),
+        ("mandanten", json!({"name": "Beispielverein"})),
+        ("mandanten/1", json!({"name": "Beispielpraxis"})),
+        (rights_path.as_str(), choice.clone()),
+    ];
+    let state = || async {
+        let (_, installation) = app.v_get(&w, "installation").await;
+        let (_, customers) = app.v_get(&w, "mandanten").await;
+        let (_, groups) = app.v_get(&w, "gruppen").await;
+        json!([
+            installation["foto_quellen"],
+            customers["mandanten"],
+            groups["gruppen"]
+        ])
+    };
+    let confirmed = |minutes: i64| {
+        sqlx::query("UPDATE sessions SET confirmed_at = UTC_TIMESTAMP() - INTERVAL ? MINUTE")
+            .bind(minutes)
+            .execute(pool)
+    };
+    let before = state().await;
+    confirmed(10).await.unwrap();
+    for (path, body) in &changes {
+        let (s, r) = app.v_post(&w, path, body.clone()).await;
+        assert_eq!(s, 403, "{path}: {r}");
+        assert_eq!(r["fehler"], "bestaetigung", "{path}: {r}");
+    }
+    assert_eq!(state().await, before, "nothing saved without confirmation");
+
+    confirmed(0).await.unwrap();
+    // A rejected newsletter choice leaves the rights untouched.
+    let (s, r) = app
+        .v_post(
+            &w,
+            &rights_path,
+            json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [999999]}}),
+        )
+        .await;
+    assert_eq!(s, 422, "{r}");
+    assert_eq!(
+        state().await,
+        before,
+        "rights and newsletters are one transaction"
+    );
+    for (path, body) in &changes {
+        let (s, r) = app.v_post(&w, path, body.clone()).await;
+        assert_eq!(s, 200, "{path}: {r}");
+    }
+    let (_, groups) = app.v_get(&w, "gruppen").await;
+    let saved = groups["gruppen"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == group)
+        .unwrap();
+    assert_eq!(saved["rechte"], json!(["kontakte.lesen"]), "{saved}");
+    assert_eq!(saved["newsletter"], json!([second]), "{saved}");
+    // There is no second route for the newsletter choice alone.
+    let (s, _) = app
+        .v_post(
+            &w,
+            &format!("gruppen/{group}/newsletter"),
+            json!({"alle": true}),
+        )
+        .await;
+    assert_eq!(s, 405);
 }
 
 /// Mailserver-Ziele: Ohne ausdrücklichen Testschalter lehnt die Verwaltung Adressen im eigenen Rechner und
@@ -5457,11 +5547,7 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
         .await
         .unwrap();
     let (s, r) = app
-        .v_post(
-            &w,
-            "installation",
-            json!({"interne_mailserver": true, "bestaetigt": true}),
-        )
+        .v_post(&w, "installation", json!({"interne_mailserver": true}))
         .await;
     assert_eq!(s, 403, "{r}");
 
@@ -5474,11 +5560,7 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
     assert_eq!(s, 200, "{r}");
     assert_eq!(r["interne_mailserver"], false, "{r}");
     let (s, r) = app
-        .v_post(
-            &w,
-            "installation",
-            json!({"interne_mailserver": true, "bestaetigt": true}),
-        )
+        .v_post(&w, "installation", json!({"interne_mailserver": true}))
         .await;
     assert_eq!(s, 200, "{r}");
     assert_eq!(r["interne_mailserver"], true, "{r}");
@@ -5503,11 +5585,7 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
 
     // Wieder aus: gilt sofort auch für den Versand.
     let (s, r) = app
-        .v_post(
-            &w,
-            "installation",
-            json!({"interne_mailserver": false, "bestaetigt": true}),
-        )
+        .v_post(&w, "installation", json!({"interne_mailserver": false}))
         .await;
     assert_eq!(s, 200, "{r}");
     // Nach der Doppelklick-Frist, sonst gilt die letzte Test-Mail noch als dieselbe Aktion.
@@ -5600,11 +5678,7 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
 
     // Freigabe durch den Betreiber: der Versand läuft sofort weiter, ohne neue Freigabe des Newsletters.
     let (s, r) = app
-        .v_post(
-            &w,
-            "installation",
-            json!({"interne_mailserver": true, "bestaetigt": true}),
-        )
+        .v_post(&w, "installation", json!({"interne_mailserver": true}))
         .await;
     assert_eq!(s, 200, "{r}");
     // Sofort nach der Freigabe sind noch Sendungen offen (sie gehen erst nach der kurzen Weckfrist hinaus), aber

@@ -215,10 +215,6 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(newsletter_kennung),
         )
         .route(
-            "/verwaltung/api/gruppen/{id}/newsletter",
-            post(gruppe_newsletter),
-        )
-        .route(
             "/verwaltung/api/einstellungen",
             get(einstellungen).post(einstellungen_speichern),
         )
@@ -3484,66 +3480,21 @@ async fn gruppe_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     bestaetigt!(a, s, "Sie legen eine Gruppe an.");
     let b: NeueGruppe = koerper!(body);
     let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
-    match benutzer::gruppe_anlegen(
+    let scope = b.newsletter.as_ref().map(|n| (n.alle, n.ids.as_slice()));
+    match benutzer::create_group_with_scope(
         &a.o.store.fuer(s.mandant),
         &b.name,
         &b.beschreibung,
         &r,
+        scope,
         Some(s.benutzer.id),
         (a.o.clock)(),
     )
     .await
     {
-        Ok(id) => {
-            if let Some(w) = &b.newsletter
-                && let Err(e) = benutzer::gruppe_newsletter_setzen(
-                    &a.o.store.fuer(s.mandant),
-                    id,
-                    w.alle,
-                    &w.ids,
-                    Some(s.benutzer.id),
-                    (a.o.clock)(),
-                )
-                .await
-            {
-                return match e {
-                    StoreError::State(t) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-                    e => store_fehler("Newsletter der Gruppe", e),
-                };
-            }
-            ok(json!({"id": id}))
-        }
+        Ok(id) => ok(json!({"id": id})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Gruppe anlegen", e),
-    }
-}
-
-async fn gruppe_newsletter(
-    State(a): St,
-    h: HeaderMap,
-    Path(id): Path<u64>,
-    body: Bytes,
-) -> Response {
-    let s = tor!(a, h, true, Some("gruppen.verwalten"));
-    bestaetigt!(a, s, "Sie ändern die Newsletter einer Gruppe.");
-    let b: NewsletterWahl = match serde_json::from_slice(&body) {
-        Ok(b) => b,
-        Err(_) => return fehler(StatusCode::BAD_REQUEST, "Die Anfrage ist ungültig."),
-    };
-    let st = a.o.store.fuer(s.mandant);
-    match benutzer::gruppe_newsletter_setzen(
-        &st,
-        id,
-        b.alle,
-        &b.ids,
-        Some(s.benutzer.id),
-        (a.o.clock)(),
-    )
-    .await
-    {
-        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-        Err(e) => store_fehler("Newsletter der Gruppe", e),
     }
 }
 
@@ -3557,7 +3508,7 @@ struct Rechtewahl {
 
 async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("gruppen.verwalten"));
-    bestaetigt!(a, s, "Sie ändern die Rechte einer Gruppe.");
+    bestaetigt!(a, s, "Sie ändern die Rechte und Newsletter einer Gruppe.");
     let b: Rechtewahl = koerper!(body);
     let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);
@@ -3735,6 +3686,7 @@ async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Ok(s) => s,
         Err(r) => return r,
     };
+    bestaetigt!(a, s, "Sie legen einen Kunden an.");
     let b: NurName = koerper!(body);
     match mandanten::anlegen(&a.o.store, &b.name, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(id) => ok(json!({"id": id})),
@@ -3752,6 +3704,7 @@ async fn mandant_umbenennen(
         Ok(s) => s,
         Err(r) => return r,
     };
+    bestaetigt!(a, s, "Sie benennen einen Kunden um.");
     let b: NurName = koerper!(body);
     let now = (a.o.clock)();
     match mandanten::umbenennen(&a.o.store, id, &b.name, Some(s.benutzer.id), now).await {
@@ -3779,35 +3732,21 @@ async fn installation_lesen(State(a): St, h: HeaderMap) -> Response {
     ok(installation_antwort(&a))
 }
 
-/// Körper von `installation_speichern`: die Änderungen und die ausdrückliche Bestätigung (die Schalter
-/// berühren Sicherheit: öffentlicher Zugang, Abruf fremder Adressen, Vertrauen in Weiterleitungs-Kopfzeilen).
-#[derive(Default, serde::Deserialize)]
-struct InstallationKoerper {
-    #[serde(flatten)]
-    aenderung: crate::installation::Aenderung,
-    #[serde(default)]
-    bestaetigt: bool,
-}
-
 async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = match superadmin(&a, &h, true).await {
         Ok(s) => s,
         Err(r) => return r,
     };
-    let b: InstallationKoerper = koerper!(body);
-    if !b.bestaetigt {
-        return fehler(
-            StatusCode::BAD_REQUEST,
-            "Bitte die Änderung ausdrücklich bestätigen.",
-        );
-    }
+    // Security relevant: public access, fetching foreign addresses, trusting forwarded headers.
+    bestaetigt!(a, s, "Sie ändern Einstellungen der ganzen Installation.");
+    let change: crate::installation::Aenderung = koerper!(body);
     let now = (a.o.clock)();
     match a
         .o
         .installation
         .setzen(
             &a.o.store,
-            &b.aenderung,
+            &change,
             &a.o.public_url,
             Some(s.benutzer.id),
             now,

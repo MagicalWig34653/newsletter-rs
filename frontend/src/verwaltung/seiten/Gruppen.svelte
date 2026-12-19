@@ -74,7 +74,8 @@
       r.status === 200
         ? { art: 'ok', text: `Rechte der Gruppe „${g.name}“ gespeichert.` }
         : { art: 'fehler', text: `${r.fehler ?? 'Das Speichern ist fehlgeschlagen.'} Es wurde nichts geändert.` };
-    await laden();
+    // Nothing was saved (e.g. confirmation cancelled): keep the selection so the person can try again.
+    if (r.status === 200) await laden();
   }
 
   // Wen die Gruppe laut Auswahl sieht (für den Satz unter den Rechten).

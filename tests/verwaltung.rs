@@ -546,7 +546,6 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rechte": []}), OK),
         ("POST", "/verwaltung/api/gruppen/{id}/rechte", gid, "gruppen.verwalten", json!({"rechte": []}), OK),
-        ("POST", "/verwaltung/api/gruppen/{id}/newsletter", gid, "gruppen.verwalten", json!({"alle": true}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/name", nl, "newsletter.bearbeiten", json!({"name": "Neuer Name"}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
@@ -1901,6 +1900,12 @@ async fn angemeldete_geraete_ansehen_und_abmelden() {
 async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
     let e = env().await;
     let (chef, w, mut g) = e.verwalter_mit_geraet().await;
+    // Installation switches and customers are superadmin only; they need the same confirmation.
+    sqlx::query("UPDATE users SET superadmin = 1 WHERE id = ?")
+        .bind(chef)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
     let gid = benutzer::gruppen(&e.st).await.unwrap()[0].id;
     let neue_gruppe = json!({"name": "Neu", "rechte": ["kontakte.lesen"]});
     // Frisch angemeldet zählt als bestätigt.
@@ -1923,6 +1928,9 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/verwaltung/api/mailserver/1/loeschen".into()),
         ("POST", "/verwaltung/api/mailserver/1/standard".into()),
         ("POST", "/verwaltung/api/einstellungen".into()),
+        ("POST", "/verwaltung/api/installation".into()),
+        ("POST", "/verwaltung/api/mandanten".into()),
+        ("POST", "/verwaltung/api/mandanten/1".into()),
         ("POST", "/verwaltung/api/konto/passkeys/optionen".into()),
         ("POST", "/verwaltung/api/konto/passkeys".into()),
         ("POST", "/verwaltung/api/konto/passkeys/1/entfernen".into()),
@@ -1951,6 +1959,11 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
             .any(|g| g.name == "Neu"),
         "nichts gespeichert"
     );
+    let customers: Vec<String> = sqlx::query_scalar("SELECT name FROM mandanten")
+        .fetch_all(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(customers, ["Standard"], "no customer created or renamed");
     // Alles andere geht weiter.
     assert_eq!(
         e.get(Some(&w), "/verwaltung/api/uebersicht").await.status,
