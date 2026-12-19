@@ -47,6 +47,11 @@ h1{margin:0 0 4px;font-size:30px;letter-spacing:-.01em;overflow-wrap:anywhere}h2
 .phone .filters{display:block}.phone .grid{display:block}.phone .btn{min-height:44px}.phone .table{border:0;border-radius:0}.phone .table .tr.th{display:none}
 .phone .tr{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;margin-bottom:10px}
 .phone .actions{flex-direction:column-reverse}
+.all{display:none}.phone .all{display:flex;gap:10px;align-items:center;font-weight:600;padding:2px 14px 12px}
+.compact{display:flex;gap:10px;align-items:center;margin-bottom:12px}.compact .input{flex:1;min-width:0}
+.phone .head .btn.primary{width:100%}.remove{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:1px solid var(--line);border-radius:8px;flex:none;font-size:16px}
+.chip.x{font-size:13px;padding:5px 12px}.ok{border:1px solid var(--ok);border-radius:12px;padding:12px 14px;margin-bottom:12px}.ok .btn{margin-top:8px}
+.check{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px}
 .drawer .veil aside{display:flex;width:300px;min-height:100vh;background:var(--side)}.drawer .veil{padding:0;justify-content:flex-start;align-items:stretch}`;
 
 const icons = {
@@ -68,7 +73,7 @@ const icons = {
 const icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[n]}</svg>`;
 const logo = `data:image/png;base64,${readFileSync(new URL('../../frontend/public/icon/icon-192.png', import.meta.url)).toString('base64')}`;
 
-const groups = [['Stammgäste', 112], ['Verein', 34], ['Presse', 6]];
+const groups = [['Stammgäste', 112], ['Verein', 48], ['Presse', 6], ['Lieferanten', 0]];
 const item = (label, ic, on, count = '') => `<span class="item ${label === on ? 'on' : ''}">${ic ? icon(ic) : ''}${label}${count !== '' ? `<span class="count">${count}</span>` : ''}</span>`;
 const sidebar = (on, canEdit = true, list = groups) => `<aside><div class="brand"><img src="${logo}" alt="">Newsletter</div><small>Newsletter</small>
 ${item('Übersicht', 'home', on)}${item('Empfänger', 'people', on)}
@@ -76,70 +81,107 @@ ${item('Übersicht', 'home', on)}${item('Empfänger', 'people', on)}
 <small></small>${[['Tags', 'tag'], ['Formulare', 'form'], ['Entwürfe', 'draft'], ['Versände', 'send'], ['Import', 'upload']].map(([l, i]) => item(l, i, on)).join('')}
 <small>Verwaltung</small>${item('Personen & Rechte', 'users', on)}${item('Einstellungen', 'gear', on)}
 <div class="bottom">${item('Clara Chef', 'person', on)}</div></aside>`;
-const app = (on, crumb, body, phone, canEdit) => `<div class="app">${sidebar(on, canEdit)}<main><div class="top">${phone ? icon('menu') : ''}<img src="${logo}" alt="">${phone ? '' : 'Newsletter › '}${crumb}</div><div class="in">${body}</div></main></div>`;
+const app = (on, crumb, body, phone, canEdit, list) => `<div class="app">${sidebar(on, canEdit, list)}<main><div class="top">${phone ? icon('menu') : ''}<img src="${logo}" alt="">${phone ? '' : 'Newsletter › '}${crumb}</div><div class="in">${body}</div></main></div>`;
 const head = (title, text, buttons = '') => `<div class="head"><div><h1>${title}</h1><div class="muted">${text}</div></div><div class="row">${buttons}</div></div>`;
 const field = (label, value, select = true) => `<div class="field" style="${select ? '' : 'flex:1'}"><label>${label}</label><div class="input ${select ? 'select' : 'muted'}">${value}</div></div>`;
-const filters = (tag = 'Alle', group = 'Alle', search = 'Teil der Adresse') => `<div class="filters">${field('Suche', search, false)}${field('Status', 'Alle')}${field('Tag', tag)}${field('Gruppe', group)}</div>`;
+const filters = (phone, tag = 'Alle', group = 'Alle', status = 'Alle') => {
+  const active = [tag, group, status].filter((v) => v !== 'Alle');
+  return phone
+    ? `<div class="compact"><div class="input muted">Teil der Adresse</div><span class="btn">Filter${active.length ? ` (${active.length})` : ''}</span></div>${active.length ? `<p>${active.map((v) => `<span class="chip x">${v} ✕</span>`).join('')}</p>` : ''}`
+    : `<div class="filters">${field('Suche', 'Teil der Adresse', false)}${field('Status', status)}${field('Tag', tag)}${field('Gruppe', group)}</div>`;
+};
 
 // A newsletter tag carries the envelope; a plain tag does not.
-const nl = (name, state = '') => `<span class="chip ${state}">${icon('mail')}${name}</span>`;
+const nl = (name, state = '') => `<span class="chip ${state}">${icon('mail')}${name}${{ wait: ' · wartet', gone: ' · abgemeldet' }[state] ?? ''}</span>`;
 const tg = (name) => `<span class="chip">${name}</span>`;
 const status = (s) => `<span class="chip status">${s}</span>`;
 const people = [
   ['anna.berg@example.test', 'angemeldet', nl('Praxis-Neuigkeiten') + nl('Rezepte'), 'Stammgäste'],
   ['ben.wolf@example.test', 'angemeldet', nl('Praxis-Neuigkeiten') + tg('Kartenverkauf'), 'Verein'],
   ['carla.stein@example.test', 'angemeldet', nl('Praxis-Neuigkeiten') + nl('Rezepte', 'wait'), 'Stammgäste, Presse'],
-  ['david.kurz@example.test', 'abgemeldet', tg('Sommerfest'), ''],
+  ['david.kurz@example.test', 'abgemeldet', nl('Praxis-Neuigkeiten', 'gone') + tg('Sommerfest'), ''],
+];
+const club = [
+  ['ben.wolf@example.test', 'angemeldet', nl('Praxis-Neuigkeiten') + tg('Kartenverkauf'), 'Verein'],
+  ['emil.haas@example.test', 'angemeldet', nl('Praxis-Neuigkeiten') + nl('Rezepte'), 'Verein'],
+  ['frieda.lang@example.test', 'angemeldet', nl('Praxis-Neuigkeiten'), 'Verein, Stammgäste'],
 ];
 const cols = (check) => `${check ? '24px ' : ''}minmax(190px,1.3fr) 110px minmax(220px,1.6fr) 130px`;
-const table = (rows, check, selected = [], phone = false) => `<div class="table" style="--cols:${cols(check)}"><div class="tr th">${check ? '<span class="box"></span>' : ''}<div>Adresse</div><div>Status</div><div>Tags</div><div>Gruppen</div></div>${rows.map(([mail, s, tags, g], i) => {
+const table = (rows, check, selected = [], phone = false, total = 248) => `${check ? `<div class="all"><span class="box ${selected.length ? 'on' : ''}">${selected.length ? '✓' : ''}</span>Alle ${total} auswählen</div>` : ''}<div class="table" style="--cols:${cols(check)}"><div class="tr th">${check ? `<span class="box ${selected.length ? 'on' : ''}">${selected.length ? '✓' : ''}</span>` : ''}<div>Adresse</div><div>Status</div><div>Tags</div><div>Gruppen</div></div>${rows.map(([mail, s, tags, g], i) => {
   const box = check ? `<span class="box ${selected.includes(i) ? 'on' : ''}">${selected.includes(i) ? '✓' : ''}</span>` : '';
   return `<div class="tr ${selected.includes(i) ? 'sel' : ''}">${box}${phone
     ? `<div><b>${mail}</b><div>${status(s)}${tags}</div><div class="muted small">${g}</div></div>`
     : `<div><b>${mail}</b></div><div>${status(s)}</div><div>${tags}</div><div class="muted">${g}</div>`}</div>`;
 }).join('')}</div>`;
 
-const listHead = (canEdit = true) => head('Empfänger', 'Wer den Newsletter bekommt und wer nicht.', canEdit ? `<span class="btn">Als Tabelle herunterladen</span><span class="btn primary">${icon('plus')}Empfänger hinzufügen</span>` : '');
-const list = (phone, canEdit = true) => `${listHead(canEdit)}${filters()}<p class="muted">248 Empfänger</p>${table(people, canEdit, [], phone)}`;
-const selection = (phone) => `${listHead()}${filters('Praxis-Neuigkeiten')}<div class="bar"><b>48 ausgewählt</b><span class="muted">Alle 48 Treffer dieses Filters</span><span class="row" style="${phone ? '' : 'margin-left:auto'}"><span class="btn">Tag setzen</span><span class="btn">Tag entfernen</span><span class="btn">In Gruppe</span><span class="btn">Aus Gruppe</span></span></div>${table(people.slice(0, 3), true, [0, 1, 2], phone)}`;
+const dialog = (inner) => `<div class="veil"><div class="dialog">${inner}</div></div>`;
+const listHead = (phone, canEdit = true) => head('Empfänger', 'Wer den Newsletter bekommt und wer nicht.', canEdit ? `${phone ? '' : '<span class="btn">Als Tabelle herunterladen</span>'}<span class="btn primary">${icon('plus')}Empfänger hinzufügen</span>` : '');
+const list = (phone, canEdit = true) => `${listHead(phone, canEdit)}${filters(phone)}<p class="muted">248 Empfänger</p>${table(people, canEdit, [], phone)}`;
+const bar = (phone) => `<div class="bar"><b>48 ausgewählt</b><span class="muted">Alle 48 Treffer dieses Filters</span><span class="row" style="${phone ? '' : 'margin-left:auto'}"><span class="btn">Tag setzen</span><span class="btn">Tag entfernen</span><span class="btn">In Gruppe</span><span class="btn">Aus Gruppe</span></span></div>`;
+const selection = (phone, notice = '', rows = club) => `${listHead(phone)}${filters(phone, 'Alle', 'Verein')}${notice || bar(phone)}${table(rows, true, notice ? [] : [0, 1, 2], phone, 48)}`;
+const done = (phone) => selection(phone, `<div class="ok"><b>Bestätigungs-Mails für „Rezepte“: 40 verschickt, 2 nicht.</b><div class="small muted">6 Adressen übersprungen: 3 haben den Tag schon oder warten, 2 haben sich selbst abgemeldet, 1 ist unzustellbar.</div><span class="btn">2 Mails erneut senden</span></div>`, club.map(([mail, s, tags, g]) => [mail, s, tags.includes('Rezepte') ? tags : tags + nl('Rezepte', 'wait'), g]));
+const unsubscribed = (phone) => `${listHead(phone)}${filters(phone, 'Rezepte', 'Alle', 'abgemeldet')}<p class="muted">2 Empfänger</p>${table([
+  ['gerd.moll@example.test', 'abgemeldet', nl('Rezepte', 'gone'), ''],
+  ['hanna.roth@example.test', 'abgemeldet', nl('Rezepte', 'gone') + nl('Praxis-Neuigkeiten'), 'Verein'],
+], true, [], phone, 2)}`;
+// Phone only: what the "Filter" button opens.
+const filterPanel = dialog(`<h3>Filter</h3>${field('Status', 'Alle')}${field('Tag', 'Alle')}${field('Gruppe', 'Alle')}<p><span class="btn">Als Tabelle herunterladen</span></p><div class="actions"><span class="btn">Zurücksetzen</span><span class="btn primary">248 Empfänger zeigen</span></div>`);
 
 const choice = (on, title, text) => `<div class="choice ${on ? 'on' : ''}"><span class="dot"></span><div><b>${title}</b><div class="muted small">${text}</div></div></div>`;
-const dialog = (inner) => `<div class="veil"><div class="dialog">${inner}</div></div>`;
 const setDialog = (withMail) => dialog(`<h3>Tag setzen für 48 Adressen</h3>${field('Tag', 'Rezepte (Newsletter)')}
 <p><b>Soll die Person vorher zustimmen?</b></p>
 ${choice(withMail, 'Mit Bestätigungs-Mail', 'Jede Person bekommt eine Mail und erhält „Rezepte“ erst, wenn sie auf den Link klickt.')}
 ${choice(!withMail, 'Ohne Bestätigung', 'Gilt sofort, keine Mail. Nur wählen, wenn die Zustimmung schon vorliegt.')}
 ${withMail
-    ? '<div class="note">✉️ <b>Beim Speichern gehen 42 Mails raus.</b></div>'
+    ? `<div class="note row" style="flex-wrap:nowrap">${icon('mail')}<b>Beim Speichern gehen 42 Mails raus.</b></div>`
     : '<div class="note warn"><b>Es wird protokolliert:</b> „Ohne Bestätigung zugeordnet von Clara Chef“, mit Datum, Adresse und Tag. 41 Adressen erhalten „Rezepte“ sofort.</div>'}
-<p class="small muted">Übersprungen: 3 haben den Tag schon · 2 haben sich selbst abgemeldet · 1 ist unzustellbar${withMail ? '' : ' · 1 hat die eigene Adresse noch nie bestätigt'}</p>
+<p class="small muted">Übersprungen: 3 haben den Tag schon oder warten · 2 haben sich selbst abgemeldet · 1 ist unzustellbar${withMail ? '' : ' · 1 hat die eigene Adresse noch nie bestätigt'}</p>
 <div class="actions"><span class="btn">Abbrechen</span><span class="btn primary">${withMail ? '42 Mails senden' : 'Ohne Mail zuordnen'}</span></div>`);
+// Question 2: a tag without newsletter.
+const setPlainTag = dialog(`<h3>Tag setzen für 48 Adressen</h3>${field('Tag', 'Kartenverkauf')}
+<p><b>Soll die Person vorher zustimmen?</b></p>
+${choice(false, 'Mit Bestätigungs-Mail', 'Jede Person bekommt eine Mail und erhält den Tag erst, wenn sie auf den Link klickt.')}
+${choice(true, 'Ohne Bestätigung', 'Gilt sofort, keine Mail. Nur wählen, wenn die Zustimmung schon vorliegt.')}
+<div class="note warn"><b>43 Adressen bekommen ab jetzt die Mails an „Kartenverkauf“.</b> Protokolliert als „Ohne Bestätigung zugeordnet von Clara Chef“.</div>
+<p class="small muted">Übersprungen: 3 haben den Tag schon · 1 ist unzustellbar · 1 hat die eigene Adresse noch nie bestätigt</p>
+<div class="actions"><span class="btn">Abbrechen</span><span class="btn primary">Ohne Mail zuordnen</span></div>`);
+const addRecipient = dialog(`<h3>Empfänger hinzufügen</h3><p class="muted">Für neue Adressen. Sie bekommen eine Bestätigungs-Mail; Newsletter gehen erst nach der Bestätigung hinaus.</p>${field('E-Mail-Adresse', 'neu@example.test', false)}${field('Newsletter', 'Praxis-Neuigkeiten')}<div class="actions"><span class="btn">Abbrechen</span><span class="btn primary">Hinzufügen</span></div>`);
+const bulkRemove = dialog(`<h3>„Rezepte“ bei 12 Adressen entfernen?</h3><p>Von 48 ausgewählten Adressen haben 12 diesen Tag. Sie bekommen „Rezepte“ dann nicht mehr.</p><p class="muted">Das gilt als „falsch zugeordnet“, Sie können den Tag später wieder setzen. Möchte eine Person keine Mails mehr, entfernen Sie den Tag an ihrer Adresse.</p><div class="actions"><span class="btn">Abbrechen</span><span class="btn danger">Bei 12 entfernen</span></div>`);
 
-const tagLine = (chip, text) => `<div class="line"><div>${chip}<div class="small muted">${text}</div></div><span class="muted" aria-label="Entfernen">✕</span></div>`;
+const tagLine = (chip, text, remove, extra = '') => `<div class="line"><div>${chip}<div class="small muted">${text}</div>${extra}</div>${remove ? '<span class="remove" aria-label="Entfernen">✕</span>' : ''}</div>`;
+const facts = (rows) => rows.map(([a, b]) => `<div class="line"><div><div class="small muted">${a}</div>${b}</div></div>`).join('');
+const entry = (title, detail) => `<div class="line"><div>${title}<div class="small muted">${detail}</div></div></div>`;
 const single = (canEdit) => `<p class="muted">← Alle Empfänger</p><h1>carla.stein@example.test</h1><p class="row">${status('angemeldet')}${canEdit ? '<span class="btn">Adresse ändern</span>' : ''}</p><div class="grid"><div>
 <div class="card"><h2>Tags</h2>${[
-  [nl('Praxis-Neuigkeiten'), 'Bestätigt am 04.12.2026'],
-  [nl('Rezepte', 'wait'), 'Wartet auf die Bestätigung · Mail gesendet am 18.12.2026'],
-  [tg('Sommerfest'), 'Ohne Bestätigung zugeordnet von Clara Chef am 18.12.2026'],
-  [nl('Seminare', 'gone'), 'Selbst abgemeldet am 02.12.2026'],
-].map(([c, t], i) => canEdit && i < 3 ? tagLine(c, t) : `<div class="line"><div>${c}<div class="small muted">${t}</div></div></div>`).join('')}${canEdit ? `<p style="margin:12px 0 0"><span class="btn">${icon('plus')}Tag setzen</span></p>` : ''}</div>
-<div class="card"><h2>Gruppen</h2><p>${tg(canEdit ? 'Stammgäste ✕' : 'Stammgäste')}${tg(canEdit ? 'Presse ✕' : 'Presse')}</p><p class="small muted">Gruppen dienen nur zum Ordnen. Sie ändern nicht, wer Mails bekommt.</p>${canEdit ? `<span class="btn">${icon('plus')}In Gruppe aufnehmen</span>` : ''}</div></div>
+  [nl('Praxis-Neuigkeiten'), 'Bestätigt am 04.12.2026', true],
+  [nl('Rezepte', 'wait'), 'Wartet auf die Bestätigung · Mail gesendet am 18.12.2026', true, canEdit ? '<span class="btn" style="margin-top:6px">Mail erneut senden</span>' : ''],
+  [tg('Kartenverkauf'), 'Über die Website vorgemerkt', true],
+  [tg('Sommerfest'), 'Ohne Bestätigung zugeordnet von Clara Chef am 18.12.2026', true],
+  [nl('Seminare', 'gone'), 'Selbst abgemeldet am 02.12.2026', false],
+].map(([c, t, r, x]) => tagLine(c, t, canEdit && r, x)).join('')}${canEdit ? `<p style="margin:12px 0 0"><span class="btn">${icon('plus')}Tag setzen</span></p>` : '<p class="small muted" style="margin:12px 0 0">Sie dürfen Tags und Gruppen ansehen, aber nicht ändern.</p>'}</div>
+<div class="card"><h2>Gruppen</h2><p>${['Stammgäste', 'Presse'].map((g) => `<span class="chip x">${g}${canEdit ? ' &nbsp;✕' : ''}</span>`).join('')}</p><p class="small muted">Gruppen dienen nur zum Ordnen. Sie ändern nicht, wer Mails bekommt.</p>${canEdit ? `<span class="btn">${icon('plus')}In Gruppe aufnehmen</span>` : ''}</div>
+<div class="card"><h2>Vormerkungen</h2>${entry('<b>Kartenverkauf</b> · bestätigt am 05.12.2026', 'Eingetragen am 05.12.2026 · über die Website<br>Wortlaut: Ich möchte zum Kartenverkauf eine E-Mail bekommen.')}</div></div>
+<div><div class="card"><h2>Einwilligung</h2><p><b>Praxis-Neuigkeiten</b></p>${facts([['Herkunft', 'Anmeldeseite'], ['Eingetragen am', '04.12.2026, 18:58 · IP-Adresse 192.0.2.7'], ['Bestätigt', '04.12.2026, 19:03 · IP-Adresse 192.0.2.7'], ['Einwilligungstext', 'Fassung 2']])}
+<p style="margin-top:14px"><b>Rezepte</b></p>${facts([['Bestätigt', 'noch nicht, Mail gesendet am 18.12.2026']])}
+<p style="margin-top:14px"><b>Seminare</b></p>${facts([['Bestätigt', '12.11.2026, 09:15'], ['Abgemeldet', '02.12.2026, 08:41']])}</div>
 <div class="card"><h2>Verlauf</h2>${[
   ['Von Clara Chef „Sommerfest“ ohne Bestätigung zugeordnet', '18.12.2026, 10:12'],
   ['Von Clara Chef Bestätigungs-Mail für „Rezepte“ gesendet', '18.12.2026, 10:10'],
-  ['Selbst von „Seminare“ abgemeldet', '02.12.2026, 08:41'],
+  ['Für „Kartenverkauf“ vorgemerkt und bestätigt', '05.12.2026, 11:20'],
   ['Anmeldung bestätigt: „Praxis-Neuigkeiten“', '04.12.2026, 19:03'],
-].map(([a, b]) => `<div class="line"><div>${a}<div class="small muted">${b}</div></div></div>`).join('')}</div></div>`;
+  ['Selbst von „Seminare“ abgemeldet', '02.12.2026, 08:41'],
+].map(([a, b]) => entry(a, b)).join('')}</div></div></div>`;
 
-const removeDialog = dialog(`<h3>„Rezepte“ bei anna.berg@example.test entfernen?</h3><p class="muted">Die Person bekommt „Rezepte“ dann nicht mehr. Warum?</p>
-${choice(true, 'Falsch zugeordnet', 'Du kannst den Tag später wieder setzen.')}
-${choice(false, 'Die Person möchte das nicht mehr', 'Zählt als Abmeldung. Wieder anmelden kann sich nur die Person selbst.')}
+const removeDialog = dialog(`<h3>„Praxis-Neuigkeiten“ bei carla.stein@example.test entfernen?</h3><p class="muted">Die Person bekommt „Praxis-Neuigkeiten“ dann nicht mehr. Warum?</p>
+${choice(false, 'Falsch zugeordnet', 'Sie können den Tag später wieder setzen.')}
+${choice(true, 'Die Person möchte das nicht mehr', 'Zählt als Abmeldung. Wieder anmelden kann sich nur die Person selbst.')}
+<div class="check"><span class="box"></span>Auch von allen anderen Newslettern abmelden</div>
 <div class="actions"><span class="btn">Abbrechen</span><span class="btn danger">Entfernen</span></div>`);
 
 const groupHead = (name, count) => head(name, `Gruppe · ${count} Adressen. Nur zum Ordnen, ohne Wirkung auf den Versand.`, '<span class="btn">Umbenennen</span><span class="btn danger">Gruppe löschen</span>');
-const groupView = (phone) => `${groupHead('Stammgäste', 112)}${filters('Alle', 'Stammgäste')}<p class="muted">112 Empfänger</p>${table([people[0], people[2]], true, [], phone)}`;
-const groupEmpty = `${groupHead('Presse', 0)}<div class="empty"><h3>Noch niemand in dieser Gruppe</h3><p class="muted">Markiere Adressen in der Empfängerliste und wähle „In Gruppe“.</p><span class="btn primary">Zur Empfängerliste</span></div>`;
-const noMatch = `${listHead()}${filters('Kartenverkauf', 'Presse')}<div class="empty"><h3>Keine Adresse passt zu diesem Filter</h3><p class="muted">Ändere Tag, Gruppe, Status oder Suche.</p><span class="btn">Filter zurücksetzen</span></div>`;
+const groupView = (phone) => `${groupHead('Stammgäste', 112)}${filters(phone, 'Alle', 'Stammgäste')}<p class="muted">112 Empfänger</p>${table([people[0], people[2]], true, [], phone, 112)}`;
+const groupEmpty = `${groupHead('Lieferanten', 0)}<div class="empty"><h3>Noch niemand in dieser Gruppe</h3><p class="muted">Markieren Sie Adressen in der Empfängerliste und wählen Sie „In Gruppe“.</p><span class="btn primary">Zur Empfängerliste</span></div>`;
+const noMatch = (phone) => `${listHead(phone)}${filters(phone, 'Kartenverkauf', 'Presse')}<div class="empty"><h3>Keine Adresse passt zu diesem Filter</h3><p class="muted">Ändern Sie Tag, Gruppe, Status oder Suche.</p><span class="btn">Filter zurücksetzen</span></div>`;
 const newGroup = dialog(`<h3>Neue Gruppe</h3>${field('Name', 'Stammgäste', false)}<p class="small" style="color:var(--bad);margin-top:-8px">Diese Gruppe gibt es schon.</p><div class="actions"><span class="btn">Abbrechen</span><span class="btn primary">Anlegen</span></div>`);
 const tagsPage = (phone) => `${head('Tags', 'Wer welche Mails bekommt.', `<span class="btn primary">${icon('plus')}Neuer Tag</span>`)}<div class="table" style="--cols:1.4fr 1.6fr 130px 130px"><div class="tr th"><div>Name</div><div>Art</div><div>Adressen</div><div></div></div>${[
   [nl('Praxis-Neuigkeiten'), 'Newsletter', '231', 'Einstellungen'], [nl('Rezepte'), 'Newsletter', '87', 'Einstellungen'],
@@ -147,6 +189,9 @@ const tagsPage = (phone) => `${head('Tags', 'Wer welche Mails bekommt.', `<span 
 ].map(([c, k, n, b]) => phone
   ? `<div class="tr"><div style="flex:1">${c}<div class="muted small">${k} · ${n} Adressen</div></div><span class="btn">${b}</span></div>`
   : `<div class="tr"><div>${c}</div><div class="muted">${k}</div><div>${n}</div><div><span class="btn">${b}</span></div></div>`).join('')}</div>`;
+
+const deleteGroup = dialog(`<h3>Gruppe „Stammgäste“ löschen?</h3><p>Die 112 Adressen bleiben erhalten, mit ihren Tags. Nur die Gruppe verschwindet. Das lässt sich nicht rückgängig machen.</p><div class="actions"><span class="btn">Abbrechen</span><span class="btn danger">Gruppe löschen</span></div>`);
+const addToGroup = dialog(`<h3>48 Adressen in eine Gruppe aufnehmen</h3>${field('Gruppe', 'Stammgäste')}<p class="small muted">Ändert nicht, wer Mails bekommt. Wer schon in der Gruppe ist, bleibt einfach darin.</p><div class="actions"><span class="btn">Abbrechen</span><span class="btn primary">48 aufnehmen</span></div>`);
 
 // name, sidebar selection, breadcrumb, body(phone), dialog, may edit
 const views = [
@@ -157,11 +202,18 @@ const views = [
   ['05-recipient', 'Empfänger', 'Empfänger', () => single(true)],
   ['06-remove', 'Empfänger', 'Empfänger', () => single(true), removeDialog],
   ['07-group', 'Stammgäste', 'Gruppe Stammgäste', (p) => groupView(p)],
-  ['08-group-empty', 'Presse', 'Gruppe Presse', () => groupEmpty],
-  ['09-no-match', 'Empfänger', 'Empfänger', () => noMatch],
+  ['08-group-empty', 'Lieferanten', 'Gruppe Lieferanten', () => groupEmpty],
+  ['09-no-match', 'Empfänger', 'Empfänger', (p) => noMatch(p)],
   ['10-new-group', 'Empfänger', 'Empfänger', (p) => list(p), newGroup],
   ['11-tags', 'Tags', 'Tags', (p) => tagsPage(p)],
   ['12-recipient-read-only', 'Empfänger', 'Empfänger', () => single(false), '', false],
+  ['14-add-recipient', 'Empfänger', 'Empfänger', (p) => list(p), addRecipient],
+  ['15-bulk-remove', 'Empfänger', 'Empfänger', (p) => selection(p), bulkRemove],
+  ['16-bulk-done', 'Empfänger', 'Empfänger', (p) => done(p)],
+  ['18-set-plain-tag', 'Empfänger', 'Empfänger', (p) => selection(p), setPlainTag],
+  ['19-unsubscribed', 'Empfänger', 'Empfänger', (p) => unsubscribed(p)],
+  ['21-delete-group', 'Stammgäste', 'Gruppe Stammgäste', (p) => groupView(p), deleteGroup],
+  ['22-add-to-group', 'Empfänger', 'Empfänger', (p) => selection(p), addToGroup],
 ];
 
 const browser = await chromium.launch();
@@ -178,6 +230,14 @@ const shoot = async (name, phone, html, cls = '') => {
 };
 for (const [name, on, crumb, body, overlay = '', canEdit = true] of views) {
   for (const phone of [false, true]) await shoot(name, phone, app(on, crumb, body(phone), phone, canEdit) + overlay);
+}
+await shoot('17-filter', true, app('Empfänger', 'Empfänger', list(true), true) + filterPanel);
+// First use: no group exists yet, the sidebar says so next to the "+".
+for (const phone of [false, true]) {
+  const page = phone
+    ? `${app('Empfänger', 'Empfänger', list(true), true)}<div class="veil">${sidebar('Empfänger', true, [])}</div>`
+    : app('Empfänger', 'Empfänger', list(false), false, true, []);
+  await shoot('20-no-groups', phone, page, phone ? 'drawer' : '');
 }
 // Phone menu: the groups live in the same sidebar, opened over the page.
 await shoot('13-menu', true, `${app('Empfänger', 'Empfänger', list(true), true)}<div class="veil">${sidebar('Stammgäste')}</div>`, 'drawer');

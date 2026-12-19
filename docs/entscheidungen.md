@@ -1473,6 +1473,6 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
 ## 2026-12-19 – Entwurf Tags zur Newsletter-Zuordnung und Adressgruppen (Karte BD23868F, Konzept `docs/konzept/address-tags-groups.md`)
 
 - **Vorschlag, noch nicht entschieden (Linos Antwort offen, kein Bau):** genau ein Tag je Newsletter als sichtbare Form
-  des Abos (keine zweite Speicherung); Gruppen nur zum Ordnen; Benutzergruppen heißen in der Oberfläche „Rollen“.
+  des Abos (keine zweite Speicherung); Gruppen nur zum Ordnen; Benutzergruppen heißen in der Oberfläche „Rollen“. „Empfänger hinzufügen“ nur für neue Adressen; Sammel-Entfernen ist nie eine Abmeldung; Einwilligung und Vormerkungen bleiben an der Adresse.
 - **Grund:** Ein Weg je Zuordnung; der Abmeldelink und die Einwilligung bleiben je Newsletter eindeutig.
 - **Offen:** Zählt ein ohne Bestätigung gesetzter Tag beim Versand an den Tag? Das würde den Eintrag vom 18.12. ändern.
