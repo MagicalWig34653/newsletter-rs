@@ -22,7 +22,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   PHP-Bibliothek) lassen sich in der Verwaltung unter „Einstellungen“ als ZIP herunterladen.
 - Formulare: Beim Anlegen und Bearbeiten steht als erste Wahl „Adresse für Bestätigungen“: Standard des Kunden (mit
   Adresse und Weg), eigene Domain (DNS) oder eine Seite auf der eigenen Website (SDK). Der Einbau (HTML-Code oder
-  PHP-Bibliothek) ist davon getrennt benannt. Neue Datenbank-Migration `0033`.
+  PHP-Bibliothek) ist davon getrennt benannt. Neue Datenbank-Migration `0034`.
 - Formulare je Kunde mit PHP-SDK oder eigener Domain, passendem Code und Einbauanleitung. Neue Formulare starten
   mit einer Testadresse und werden nach einem erfolgreichen Eintrag für alle freigeschaltet. Die Bestätigungs-Mail
   ist je Formular einstellbar. Betreff und Text des Kunden sind aus dem Formular erreichbar. Alle Schritte stehen

@@ -1464,7 +1464,7 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   Vorauswahl ist „Standard des Kunden (Adresse, Weg)“, ohne gesetzten Standard die Adresse des Newsletter-Systems (ohne
   Warnung). Der Einbau (HTML-Code oder PHP-Bibliothek, Wert `domain` bzw. `php` in API und MCP) heißt im Dialog getrennt
   „Einbau auf Ihrer Website“. Es gibt keine zweite Adresswahl beim Bearbeiten.
-- **Umsetzung:** `optin_ways.link_page` (Migration 0033) neben `link_host`, beide schließen sich aus;
+- **Umsetzung:** `optin_ways.link_page` (Migration 0034) neben `link_host`, beide schließen sich aus;
   `POST /verwaltung/api/ways/{id}/link-address` nimmt `mode` (`default`, `subdomain`, `website`). Beim Anlegen wird das
   Formular zuerst gespeichert und danach die Adresse gesetzt; scheitert sie, bleibt das Formular und der Dialog springt
   ins Bearbeiten mit der Meldung. `GET /verwaltung/api/link-address` liefert den Standard des Kunden (Recht
