@@ -68,6 +68,11 @@ const FORM_HINTS = {
   'send-nobody': 'Hier prüfen: Hat sich noch niemand eingetragen, lässt sich nicht freigeben.',
   'send-no-rights': 'Hier prüfen: Ohne Recht für alle Newsletter gibt es keine Knöpfe zum Ändern oder Senden, nur die Erklärung.',
   'send-tag-deleted': 'Hier prüfen: Wurde der Tag gelöscht, muss neu gewählt werden. Es geht nie an alle.',
+  'assign-selection': 'Hier prüfen: Kästchen an jeder Zeile; oben erscheint die Leiste mit „Tag setzen“.',
+  'assign-with-mail': 'Hier prüfen: Vor dem Senden steht, wie viele Mails rausgehen und wer übersprungen wird.',
+  'assign-without-mail': 'Hier prüfen: Ohne Bestätigung nennt der Dialog, was protokolliert wird.',
+  'assign-waiting': 'Hier prüfen: Meldung über der Liste; „wartet“ bis die Person auf den Link klickt.',
+  'assign-failed': 'Hier prüfen: Nicht angenommene Mails lassen sich erneut senden.',
   'forms-loading': 'Hier prüfen: Beim Laden steht ein Platzhalter statt einer leeren Seite.',
   'forms-error': 'Hier prüfen: Der Ladefehler sagt verständlich, was passiert ist.',
   'forms-empty': 'Hier prüfen: Ohne Formulare erklärt die Seite, wie es losgeht.',
@@ -107,6 +112,11 @@ async function hint(p, name) {
   }
 }
 /** Current state in four versions (desktop/phone, light/dark); checks that nothing overflows on the phone. */
+/** Back to the unfiltered list. */
+async function zeileTag(p) {
+  await p.getByRole('row', { name: /@example\.test/ }).first().waitFor();
+}
+
 async function bilder(p, name) {
   // The preview arrives after the page; its local address has to be there before it gets replaced.
   if (BILDER && name.startsWith('send-')) await p.waitForTimeout(1000);
@@ -132,6 +142,14 @@ async function bilder(p, name) {
   await p.emulateMedia({ colorScheme: 'light' });
   await p.setViewportSize(RECHNER);
   if (BILDER) await p.evaluate(() => document.getElementById('shot-hint')?.remove());
+}
+
+/** The dialog „Tag setzen“: choose the tag and the way, then send. */
+async function setTag(p, name, confirmation) {
+  await dialog(p).getByLabel('Tag', { exact: true }).selectOption({ label: name });
+  if (confirmation === 'none') await dialog(p).getByRole('radio', { name: /Ohne Bestätigung/ }).check();
+  await dialog(p).getByRole('button', { name: confirmation === 'none' ? 'Ohne Mail zuordnen' : /Mails? senden/ }).click();
+  await dialog(p).waitFor({ state: 'hidden' });
 }
 
 /** Signierte Vormerkung, wie sie die PHP-Bibliothek der Website schickt. */
@@ -162,6 +180,7 @@ const punkte = (await leiste.getByRole('link').allInnerTexts()).map((t) => t.tri
 assert.equal(punkte.indexOf('Tags'), punkte.indexOf('Empfänger') + 1, `„Tags“ steht nicht unter „Empfänger“: ${punkte}`);
 
 const liste = (url) => url.pathname.endsWith('/api/tags');
+const targetsUrl = (url) => url.pathname.endsWith('/api/tag-assignments/targets');
 let loslassen;
 const gehalten = new Promise((r) => (loslassen = r));
 await p.route(liste, async (route) => {
@@ -272,26 +291,23 @@ await vormerkungen.getByText(/Stand Dezember 2026/).waitFor();
 await vormerkungen.getByText(/Ich möchte per E-Mail an diese Termine erinnert werden./).waitFor();
 assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 0);
 assert.equal(await p.getByRole('button', { name: 'Empfänger abmelden' }).count(), 0);
-await tags.getByLabel('Tag hinzufügen').selectOption({ label: 'Sommerfest' });
-await tags.getByText('„Sommerfest“ wurde von Hand gesetzt, ohne eigene Bestätigung.').waitFor();
+await tags.getByRole('button', { name: 'Tag setzen' }).click();
+await setTag(p, 'Sommerfest', 'none');
+await tags.getByText('„Sommerfest“ wurde ohne Bestätigung zugeordnet.').waitFor();
 await bilder(p, 'einzeln');
 await tags.getByRole('button', { name: 'Tag „Sommerfest“ entfernen' }).click();
 await tags.getByText('Sommerfest', { exact: true }).filter({ hasNot: p.locator('option') }).first().waitFor({ state: 'hidden' });
 assert.equal(await tags.getByRole('button', { name: /Sommerfest/ }).count(), 0);
 
-// Laden die wählbaren Tags nicht, bietet die Karte „Erneut versuchen“ an.
-await p.route(liste, (route) => route.fulfill({ status: 500, json: {} }));
-await p.reload();
-await h1(p, LESER);
-// Die Marken stehen noch da: die Meldung meint nur die Auswahl zum Hinzufügen.
-const auswahlFehlt = tags.getByRole('alert').filter({ hasText: 'Die Tags zum Hinzufügen konnten nicht geladen werden.' });
-await auswahlFehlt.waitFor();
-assert.doesNotMatch(await auswahlFehlt.innerText(), /nicht geklappt/, 'Fehler doppelt gesagt');
+// Laden die wählbaren Tags nicht, bietet der Dialog „Erneut versuchen“ an.
+await p.route(targetsUrl, (route) => route.fulfill({ status: 500, json: {} }));
+await tags.getByRole('button', { name: 'Tag setzen' }).click();
+await dialog(p).getByRole('button', { name: 'Erneut versuchen' }).waitFor();
 await bilder(p, 'einzeln-fehler');
-await p.unroute(liste);
-await tags.getByRole('button', { name: 'Erneut versuchen' }).click();
-await tags.getByLabel('Tag hinzufügen').waitFor();
-assert.equal(await tags.getByRole('alert').count(), 0);
+await p.unroute(targetsUrl);
+await dialog(p).getByRole('button', { name: 'Erneut versuchen' }).click();
+await dialog(p).getByLabel('Tag', { exact: true }).waitFor();
+await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 await p.route(liste, (route) => route.fulfill({ status: 500, json: {} }));
 await p.goto(`${BASE}/verwaltung/empfaenger`);
 await meldung.waitFor();
@@ -706,12 +722,12 @@ for (const email of ['tags-anna@example.test', 'tags-ben@example.test']) {
   await leser.getByRole('button', { name: 'Bestätigen' }).click();
   await h1(leser, 'Ihr Eintrag ist bestätigt.');
 }
-// A third address carries the tag only by hand: no entry of its own, so no mail.
+// A third address gets the tag from the list, without confirmation: the next send reaches it too.
 await nav(p, 'Empfänger');
-await p.getByRole('link', { name: 'tags-cem@example.test' }).first().click();
-await h1(p, 'tags-cem@example.test');
-await p.getByRole('region', { name: 'Tags' }).getByLabel('Tag hinzufügen').selectOption({ label: 'Shop-Eröffnung' });
-await p.getByText('„Shop-Eröffnung“ wurde von Hand gesetzt, ohne eigene Bestätigung.').waitFor();
+await p.getByRole('row', { name: /tags-cem@example\.test/ }).getByRole('checkbox').click();
+await p.getByRole('button', { name: 'Tag setzen' }).click();
+await setTag(p, 'Shop-Eröffnung', 'none');
+await p.getByText('„Shop-Eröffnung“ gilt jetzt für 1 Adresse. Es ging keine Mail raus.').waitFor();
 
 const SUBJECT = 'Unser Shop ist eröffnet';
 await nav(p, 'Entwürfe');
@@ -735,11 +751,10 @@ await p.getByLabel('Betreff').fill(SUBJECT);
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nab heute ist unser Shop geöffnet.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });
 const box = (tag) => audience.getByRole('checkbox', { name: new RegExp(`Tag „${tag}“`) });
-await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (2 Personen)' }).check();
-await p.getByText('1 weitere Person hat den Tag nur von Hand bekommen und erhält die Mail nicht.').waitFor();
+await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (3 Personen)' }).check();
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, SUBJECT);
-await p.getByText('Danach geht der Newsletter an 2 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
+await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
 await p.getByRole('button', { name: 'Text', exact: true }).click();
 await p.getByText(/Sie sich bei .* für „Shop-Eröffnung“ eingetragen haben/).waitFor();
 await bilder(p, 'send-draft');
@@ -751,32 +766,32 @@ assert.equal(await p.getByRole('button', { name: /An [\d.]+ Empfänger/ }).count
 await bilder(p, 'send-unsaved');
 await p.reload();
 await h1(p, SUBJECT);
-await p.getByText('Danach geht der Newsletter an 2 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
+await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
 await p.getByRole('button', { name: 'Text', exact: true }).click();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
 const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
-assert.match(testMail, /an 2 Personen mit dem Tag „Shop-Eröffnung“/);
+assert.match(testMail, /an 3 Personen mit dem Tag „Shop-Eröffnung“/);
 await p.getByLabel('Code aus der Test-Mail').fill(testMail.match(/Freigabe-Code: (\d{6})/)[1]);
 await bilder(p, 'send-release');
-await p.getByRole('button', { name: 'An 2 Empfänger freigeben und versenden' }).click();
+await p.getByRole('button', { name: 'An 3 Empfänger freigeben und versenden' }).click();
 await h1(p, SUBJECT);
 await p.getByText('Empfänger: Tag „Shop-Eröffnung“').waitFor();
 const shopMail = await mail('tags-anna@example.test', SUBJECT);
 await mail('tags-ben@example.test', SUBJECT);
 await p.getByText(/fertig verschickt/).first().waitFor({ timeout: 20000 });
-assert.equal((await knownMessages('tags-cem@example.test', SUBJECT)).size, 0, 'Mail an eine Adresse ohne eigene Eintragung');
+await mail('tags-cem@example.test', SUBJECT); // assigned without confirmation
 assert.match(shopMail, /für „Shop-Eröffnung“ eingetragen haben/);
 await bilder(p, 'send-report');
 await nav(p, 'Versände');
-await p.getByText('Tag „Shop-Eröffnung“ · 2 Empfänger').waitFor();
+await p.getByText('Tag „Shop-Eröffnung“ · 3 Empfänger').waitFor();
 await bilder(p, 'send-list');
 await leser.goto(link(shopMail, '/vormerkung/abmelden'));
 await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
 await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
-await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (1 Person)' }).waitFor();
+await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (2 Personen)' }).waitFor();
 // Nobody has entered this tag yet; later the tag is deleted while the draft still names it.
 await h1(p, 'Neuer Entwurf');
 await p.getByLabel('Betreff').fill('Herbstfest');
@@ -962,6 +977,35 @@ await bilder(p, 'tag-loeschen');
 await dialog(p).getByRole('button', { name: 'Löschen' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 await zeile('Sommerfest').waitFor({ state: 'hidden' });
+
+// ---------------------------------------------------------------- Tag setzen for several addresses
+await nav(p, 'Empfänger');
+await h1(p, 'Empfänger');
+await zeileTag(p);
+await p.getByRole('checkbox', { name: 'Alle auf dieser Seite auswählen' }).filter({ visible: true }).click();
+await p.getByRole('button', { name: 'Tag setzen' }).waitFor();
+await bilder(p, 'assign-selection');
+await p.getByRole('button', { name: 'Tag setzen' }).click();
+await dialog(p).getByLabel('Tag', { exact: true }).selectOption({ label: 'Stammkunden' });
+await dialog(p).getByText(/Beim Speichern (geht 1 Mail|gehen \d+ Mails) raus\./).waitFor();
+await bilder(p, 'assign-with-mail');
+await dialog(p).getByRole('radio', { name: /Ohne Bestätigung/ }).check();
+await dialog(p).getByText('Es wird protokolliert:').waitFor();
+await bilder(p, 'assign-without-mail');
+await dialog(p).getByRole('radio', { name: /Mit Bestätigungs-Mail/ }).check();
+await dialog(p).getByRole('button', { name: /Mails? senden/ }).click();
+await dialog(p).waitFor({ state: 'hidden' });
+await p.getByText(/Bestätigungs-Mails? für „Stammkunden“ (ist|sind) unterwegs/).waitFor();
+await p.getByText('Stammkunden').filter({ visible: true }).first().waitFor();
+await bilder(p, 'assign-waiting');
+
+// A mail the server did not accept stays listed with a button to send it again.
+const failedUrl = (url) => url.pathname.endsWith('/api/tag-assignments/failed');
+await p.route(failedUrl, (route) => route.fulfill({ json: [{ contact_id: 1, email: 'tags-cem@example.test', name: 'Stammkunden' }] }));
+await p.reload();
+await p.getByRole('button', { name: 'Mail erneut senden' }).waitFor();
+await bilder(p, 'assign-failed');
+await p.unroute(failedUrl);
 
 assert.deepEqual(fehler, [], `Konsolenfehler: ${fehler.join(' | ')}`);
 await browser.close();

@@ -3895,11 +3895,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     // Von Hand gesetzt, danach selbst vorgemerkt: Die Mail kommt trotzdem, der Nachweis entsteht.
     let hand = unique("vonhand");
     app.kontakt(&hand, "subscribed").await;
-    let (err, text, _) = mcp.werkzeug(
-        "tag_setzen",
-        json!({"email": hand, "tag": "Kurs", "aktiv": true}),
-    );
-    assert!(!err, "{text}");
+    legacy_hand_tag(&app, &hand, "Kurs").await;
     let r = vormerken(&hand, "198.51.100.81").await;
     assert_eq!(r["ok"], true, "{r}");
     let hand_mid = app.mail_id(&hand, "Bitte bestätigen: Kurs").await;
@@ -6415,11 +6411,7 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
     }
 
     // A tag set by hand never causes a mail, so the unsubscribe link must not take it away either.
-    let (err, text, _) = mcp.werkzeug(
-        "tag_setzen",
-        json!({"email": shop, "tag": "Kurs", "aktiv": true}),
-    );
-    assert!(!err, "{text}");
+    legacy_hand_tag(&app, &shop, "Kurs").await;
 
     let mut unsubscribe = None;
     let mut by_hand = None;
@@ -6507,4 +6499,86 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         assert!(!err, "{text}");
         assert_eq!(d["anzahl"], left, "{tag}: {text}");
     }
+}
+
+/// A tag set by hand before card BD23868F: no entry of the person, so it never causes a mail.
+async fn legacy_hand_tag(app: &App, email: &str, tag: &str) {
+    sqlx::query(
+        "INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) \
+         SELECT c.id, t.id, NOW(), 'verwaltung' FROM contacts c JOIN tags t ON t.mandant_id = c.mandant_id \
+         WHERE c.email = ? AND t.name = ?",
+    )
+    .bind(email)
+    .bind(tag)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn z_assigned_tags_reach_exactly_the_permitted_addresses() {
+    let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
+    let tester = unique("assigntester");
+    app.pruefadressen(&tester).await;
+    let mut mcp = app.mcp(&[]);
+    let tag = format!("Verein {}", &tester[..8]);
+    let (err, text, _) = mcp.werkzeug("tag_speichern", json!({ "name": tag }));
+    assert!(!err, "{text}");
+
+    let (direct, asked, left) = (unique("direct"), unique("asked"), unique("left"));
+    for (email, status) in [(&direct, "subscribed"), (&asked, "subscribed"), (&left, "unsubscribed")] {
+        app.kontakt(email, status).await;
+    }
+    // Without confirmation: at once and without a mail; never for someone who left.
+    let (err, text, d) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"addresses": [direct, left], "tag": tag, "aktiv": true, "confirmation": "none"}),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(d["assigned"], 1, "{d}");
+    assert_eq!(d["skipped"]["unsubscribed"], 1, "{d}");
+    // With confirmation: the number first, the mail only after the yes, the tag only after the click.
+    let args = json!({"email": asked, "tag": tag, "aktiv": true});
+    let (err, text, d) = mcp.werkzeug("tag_setzen", args.clone());
+    assert!(!err, "{text}");
+    assert_eq!((d["mails"].as_u64(), d["executed"].as_bool()), (Some(1), Some(false)), "{d}");
+    let mut yes = args;
+    yes["confirm"] = json!(true);
+    let (err, text, _) = mcp.werkzeug("tag_setzen", yes);
+    assert!(!err, "{text}");
+    let confirm = app
+        .mail_text(&app.mail_id(&asked, &format!("Bitte bestätigen: {tag}")).await)
+        .await;
+
+    let send = async |mcp: &mut Mcp, subject: &str| {
+        let draft = json!({"betreff": subject, "text": "Guten Tag,\n\nNeues.\n", "tags": [tag]});
+        let (err, text, d) = mcp.werkzeug("entwurf_speichern", draft);
+        assert!(!err, "{text}");
+        let id = d["id"].as_u64().expect("id");
+        let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
+        assert!(!err, "{text}");
+        let mail = app
+            .mail_text(&app.mail_id(&tester, &format!("[Test] {subject}")).await)
+            .await;
+        let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": id, "freigabe_code": code_aus(&mail)}));
+        assert!(!err, "{text}");
+        app.warte_auf_bericht(&id.to_string(), |b| b["status"] == "done").await;
+    };
+    let before = format!("Before the click {}", &tester[..8]);
+    send(&mut mcp, &before).await;
+    app.mail_id(&direct, &before).await;
+    for person in [&asked, &left] {
+        assert!(!format!("{:?}", app.mails_an(person).await).contains(&before), "{person}");
+    }
+
+    let l = link(&confirm, "/vormerkung/bestaetigen");
+    let r = app
+        .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    let after = format!("After the click {}", &tester[..8]);
+    send(&mut mcp, &after).await;
+    app.mail_id(&direct, &after).await;
+    app.mail_id(&asked, &after).await;
+    assert!(app.mails_an(&left).await.is_empty(), "nobody writes to someone who left");
 }

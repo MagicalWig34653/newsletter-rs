@@ -11,6 +11,7 @@
   import Meldung from '../Meldung.svelte';
   import Status from '../Status.svelte';
   import TagMarke from '../TagMarke.svelte';
+  import TagAssignDialog from '../TagAssignDialog.svelte';
 
   let { id }: { id: string } = $props();
 
@@ -47,10 +48,13 @@
   let k = $state<Kontakt | null>(null);
   let tags = $state<KontaktTag[]>([]);
   let vormerkungen = $state<Vormerkung[]>([]);
-  let alleTags = $state<{ id: number; name: string }[] | null>(null);
+  type NewsletterTag = { name: string; state: 'active' | 'waiting' | 'unsubscribed'; without_confirmation?: boolean };
+  let newsletterTag = $state<NewsletterTag | null>(null);
   let tagFehler = $state<string | null>(null);
-  let tagsFehler = $state<string | null>(null);
-  const waehlbar = $derived((alleTags ?? []).filter((t) => !tags.some((x) => x.id === t.id)));
+  let assigning = $state(false);
+  let mistake = $state(false);
+  // Nur was die Verwaltung selbst angestoßen hat, lässt sich als Versehen zurücknehmen; sonst gilt „Abmelden“.
+  const undoable = $derived(!!newsletterTag && (newsletterTag.state === 'waiting' || (newsletterTag.state === 'active' && !!newsletterTag.without_confirmation)));
   const darfTags = $derived(app.darf('kontakte.aendern'));
   let verlauf = $state<Eintrag[]>([]);
   let fehler = $state<string | null>(null);
@@ -62,13 +66,14 @@
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[] }>('GET', `empfaenger/${encodeURIComponent(id)}`);
+    const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; newsletter_tag?: NewsletterTag | null }>('GET', `empfaenger/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       k = r.daten.kontakt;
       app.detail = k.email;
       verlauf = r.daten.verlauf;
       tags = r.daten.tags ?? [];
       vormerkungen = r.daten.vormerkungen ?? [];
+      newsletterTag = r.daten.newsletter_tag ?? null;
     } else {
       nichtDa = r.status === 404;
       fehler = nichtDa ? 'Diesen Empfänger gibt es nicht.' : r.fehler;
@@ -76,13 +81,16 @@
   }
   onMount(laden);
 
-  async function tagsLaden() {
-    tagsFehler = null;
-    const r = await anfrage<{ id: number; name: string }[]>('GET', 'tags');
-    if (r.status === 200) alleTags = r.daten;
-    else tagsFehler = 'Die Tags zum Hinzufügen konnten nicht geladen werden.';
+  async function removeMistake() {
+    mistake = false;
+    laeuft = true;
+    ok = aktionsfehler = tagFehler = null;
+    const r = await anfrage('POST', `empfaenger/${encodeURIComponent(id)}/tags`, { newsletter_tag: true, aktiv: false, reason: 'wrong' });
+    laeuft = false;
+    if (r.abgebrochen) return;
+    if (r.status === 200) await laden();
+    else tagFehler = r.fehler;
   }
-  onMount(tagsLaden);
 
   async function tagSetzen(tag_id: number, aktiv: boolean) {
     laeuft = true;
@@ -189,14 +197,20 @@
   <div class="mb-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
     <section class="rounded-xl border p-5" aria-labelledby="tags">
       <h2 id="tags" class="text-base">Tags</h2>
-      {#if tags.length}
+      {#if tags.length || newsletterTag}
         <div class="flex flex-wrap gap-2">
+          {#if newsletterTag}
+            <TagMarke name={newsletterTag.name} newsletter state={newsletterTag.state} gesperrt={laeuft} entfernen={darfTags && undoable ? () => (mistake = true) : undefined} />
+          {/if}
           {#each tags as t (t.id)}
             <TagMarke name={t.name} gesperrt={laeuft} entfernen={darfTags ? () => tagSetzen(t.id, false) : undefined} />
           {/each}
         </div>
+        {#if newsletterTag?.state === 'active' && newsletterTag.without_confirmation}
+          <p class="mt-2 mb-0 text-xs text-muted-foreground">„{newsletterTag.name}“ wurde ohne Bestätigung zugeordnet.</p>
+        {/if}
         {#each tags.filter((t) => t.herkunft !== 'formular') as t (t.id)}
-          <p class="mt-2 mb-0 text-xs text-muted-foreground">„{t.name}“ wurde {t.herkunft === 'assistent' ? 'vom Assistenten' : 'von Hand'} gesetzt, ohne eigene Bestätigung.</p>
+          <p class="mt-2 mb-0 text-xs text-muted-foreground">„{t.name}“ {t.herkunft === 'unconfirmed' ? 'wurde ohne Bestätigung zugeordnet.' : `wurde ${t.herkunft === 'assistent' ? 'vom Assistenten' : 'von Hand'} gesetzt, ohne eigene Bestätigung.`}</p>
         {/each}
       {:else}
         <p class="m-0 text-sm text-muted-foreground">Noch keine Tags an dieser Adresse.</p>
@@ -204,25 +218,8 @@
       {#if tagFehler}<div class="mt-3"><Meldung>{tagFehler}</Meldung></div>{/if}
       {#if !darfTags}
         <p class="mt-3 mb-0 text-sm text-muted-foreground">Sie dürfen Tags ansehen, aber nicht ändern.</p>
-      {:else if tagsFehler}
-        <div class="mt-3"><Ladefehler text={tagsFehler} erneut={tagsLaden} /></div>
-      {:else if alleTags && alleTags.length === 0}
-        <p class="mt-3 mb-0 text-sm text-muted-foreground">Legen Sie zuerst unter <a class="underline hover:text-foreground" href={href('/tags')}>Tags</a> einen an.</p>
-      {:else if waehlbar.length}
-        <label for="tag-dazu" class="mt-4 mb-1.5 block text-sm font-medium">Tag hinzufügen</label>
-        <select
-          id="tag-dazu"
-          class="feld-auswahl h-10 w-full max-w-72 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30"
-          disabled={laeuft}
-          onchange={(e) => {
-            const wahl = Number(e.currentTarget.value);
-            e.currentTarget.value = '';
-            if (wahl) void tagSetzen(wahl, true);
-          }}
-        >
-          <option value="">Bitte wählen …</option>
-          {#each waehlbar as t (t.id)}<option value={String(t.id)}>{t.name}</option>{/each}
-        </select>
+      {:else}
+        <Button variant="outline" class="mt-4" onclick={() => (assigning = true)}>Tag setzen</Button>
       {/if}
     </section>
     <section class="rounded-xl border p-5" aria-labelledby="vormerkungen">
@@ -233,9 +230,9 @@
         <ul class="m-0 flex list-none flex-col gap-4 p-0">
           {#each vormerkungen as v, i (i)}
             <li class="text-sm [overflow-wrap:anywhere]">
-              <p class="m-0"><strong>{v.tag_name}</strong> · {v.confirmed_at ? `bestätigt am ${zeit(v.confirmed_at)}` : v.ohne_bestaetigung ? 'ohne Bestätigungs-Mail eingetragen' : 'noch nicht bestätigt'}{v.widerrufen_at ? ` · ausgetragen am ${zeit(v.widerrufen_at)}` : ''}</p>
-              <p class="mt-1 mb-0 text-xs text-muted-foreground">Eingetragen am {zeit(v.signup_at)} · über die Website{v.quelle && v.quelle !== 'website' ? ` (${v.quelle})` : ''}</p>
-              {#if !v.einwilligung_version.startsWith('weg-')}<p class="m-0 text-xs text-muted-foreground">Fassung der Einwilligung: {v.einwilligung_version}</p>{/if}
+              <p class="m-0"><strong>{v.tag_name}</strong> · {v.confirmed_at ? `bestätigt am ${zeit(v.confirmed_at)}` : v.ohne_bestaetigung ? (v.einwilligung_version === 'staff' ? 'ohne Bestätigung zugeordnet' : 'ohne Bestätigungs-Mail eingetragen') : 'noch nicht bestätigt'}{v.widerrufen_at ? ` · ausgetragen am ${zeit(v.widerrufen_at)}` : ''}</p>
+              <p class="mt-1 mb-0 text-xs text-muted-foreground">Eingetragen am {zeit(v.signup_at)} · {v.einwilligung_version === 'staff' ? (v.quelle === 'assistent' ? 'durch den Assistenten' : 'in der Verwaltung') : `über die Website${v.quelle && v.quelle !== 'website' ? ` (${v.quelle})` : ''}`}</p>
+              {#if !v.einwilligung_version.startsWith('weg-') && v.einwilligung_version !== 'staff'}<p class="m-0 text-xs text-muted-foreground">Fassung der Einwilligung: {v.einwilligung_version}</p>{/if}
               {#if v.einwilligung_text}<p class="m-0 text-xs text-muted-foreground">Wortlaut: {v.einwilligung_text}</p>{/if}
             </li>
           {/each}
@@ -314,3 +311,19 @@
     </form>
   </Dialog.Content>
 </Dialog.Root>
+
+{#if k && darfTags}
+  <TagAssignDialog bind:open={assigning} contacts={[Number(id)]} count={1} email={k.email} done={(o, confirmation) => { ok = confirmation === 'email' ? (o.queued ? `Die Bestätigungs-Mail für „${o.name}“ ist unterwegs.` : `Es ging keine Mail raus. ${o.skipped_text}`) : o.assigned ? `„${o.name}“ ist zugeordnet, ohne Mail.` : `Nichts geändert. ${o.skipped_text}`; void laden(); }} />
+  <Dialog.Root bind:open={mistake}>
+    <Dialog.Content class="sm:max-w-md">
+      <Dialog.Header>
+        <Dialog.Title>Falsch zugeordnet?</Dialog.Title>
+        <Dialog.Description>„{newsletterTag?.name}“ wird von dieser Adresse genommen und lässt sich später wieder setzen. Will die Person den Newsletter nicht mehr, nehmen Sie stattdessen „Abmelden“.</Dialog.Description>
+      </Dialog.Header>
+      <Dialog.Footer>
+        <Button variant="outline" onclick={() => (mistake = false)}>Abbrechen</Button>
+        <Button onclick={removeMistake}>Zuordnung entfernen</Button>
+      </Dialog.Footer>
+    </Dialog.Content>
+  </Dialog.Root>
+{/if}

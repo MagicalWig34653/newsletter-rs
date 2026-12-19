@@ -1583,3 +1583,24 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
 - **Entscheidung:** `customer_link_check` prüft die gespeicherte Adresse über `Checker::saved` (`src/link_address.rs`),
   das nach `link_mode` dieselben Prüfungen aufruft wie das Speichern in der Verwaltung. Keine eigene Prüfung im MCP.
   **Grund:** Die zweite Prüfung behandelte die Website-Seite als Domain und meldete einen DNS-Fehler, den es nicht gab.
+
+## 2026-12-19 – Tags zuordnen mit oder ohne Bestätigung, Gruppen (Karte BD23868F, Teil 1)
+
+- **Entscheidung:** Der Newsletter-Tag ist keine Zeile in `tags`, sondern das Abo selbst (`contacts.status`, in
+  `abos` gespiegelt). Er wird nur angeboten, solange der Kunde genau einen Newsletter hat. **Grund:** keine zweite
+  Zuordnung neben der vorhandenen; mehrere Newsletter verlegt erst Stufe D in die Abos.
+- **Entscheidung:** „Ohne Bestätigung“ schreibt den Tag und dazu einen Eintrag mit `ohne_bestaetigung`
+  (Fassung `staff`, Quelle Verwaltung oder Assistent). Versand, Austragen-Link und Nachweis bleiben damit dieselben.
+  Nie bestätigte Adressen werden dabei übersprungen.
+- **Entscheidung:** Wer den Newsletter abgemeldet hat, wird bei **jedem** Tag übersprungen, mit und ohne Mail.
+  **Grund:** im Zweifel keine Mail; aufheben kann eine Abmeldung nur die Person selbst.
+- **Entscheidung:** Bestätigungs-Mails beim Zuordnen gehen über die Warteschlange `confirmation_queue` im
+  Versandlauf und zählen in die Grenzen des Mailservers. Endgültig abgelehnte bleiben stehen („erneut senden“),
+  die offene Anfrage wird zurückgenommen.
+- **Entscheidung:** Das stille „Tag von Hand setzen“ ist entfallen. Früher so gesetzte Tags bleiben sichtbar und
+  lösen weiterhin keine Mail aus. **Grund:** genau ein Weg zum Zuordnen.
+- **Entscheidung:** Tags und Gruppen ändern braucht `kontakte.aendern` für alle Newsletter, der Newsletter-Tag
+  nur für seinen Newsletter. Gruppen ändern nie, wer eine Mail bekommt.
+- **Offen für spätere Teile:** Gruppen und „Tag entfernen“ für mehrere Adressen in der Oberfläche (heute
+  Assistent bzw. einzeln an der Adresse), Filter, Umbenennung zu „Rollen“, Ersatz des Knopfs „Empfänger
+  abmelden“ durch das Entfernen mit Grund.
