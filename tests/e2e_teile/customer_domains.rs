@@ -518,6 +518,75 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
     assert_eq!((s, a["result"].as_str()), (404, Some("invalid")), "{a}");
 }
 
+/// The website key has one source, the generated key file; saving the settings afterwards must work without Turnstile.
+#[tokio::test]
+async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable() {
+    let app = start_with(None, None, &[]).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app.k_post(&chef, 1, "link-address/key", json!({})).await;
+    assert_eq!(s, 200, "{a}");
+    let key = a["key"].as_str().unwrap().to_string();
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "einstellungen",
+            json!({"ueberschrift": "Neue Überschrift"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+
+    let taken: Option<chrono::NaiveDateTime> =
+        sqlx::query_scalar("SELECT website_uebernommen FROM mandanten WHERE id = 1")
+            .fetch_one(app.store.pool())
+            .await
+            .unwrap();
+    assert!(
+        taken.is_some(),
+        "the environment must never overwrite a generated key"
+    );
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'kunde.angaben' AND details LIKE '%Website-Schlüssel%'",
+    )
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(logged, 1);
+
+    // A typed key is not accepted any more; the generated one stays in place.
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "einstellungen",
+            json!({"website_schluessel": "typed-key-0123456789abcdef0123456789"}),
+        )
+        .await;
+    assert_eq!(s, 422, "{a}");
+    let (s, a) = app
+        .website_link(
+            &key,
+            json!({"action": "unsubscribe", "token": "gibtsnicht"}),
+        )
+        .await;
+    assert_eq!((s, a["result"].as_str()), (404, Some("invalid")), "{a}");
+
+    // Removing the connection stays possible.
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "einstellungen",
+            json!({"website_schluessel": "", "turnstile_secret": ""}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let (s, _) = app
+        .website_link(&key, json!({"action": "unsubscribe", "token": "x"}))
+        .await;
+    assert_eq!(s, 404);
+}
+
 /// The example page of the SDK served by PHP's built-in server, as on the customer's website.
 struct PhpSite {
     _child: Proc,
