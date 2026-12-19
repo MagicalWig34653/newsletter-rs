@@ -954,6 +954,68 @@ async fn cd_website_files_can_be_downloaded_in_the_administration() {
     assert_eq!(r.status(), 401);
 }
 
+const TAKEN: &str = "Diese Adresse gehört schon zu einem anderen Kunden.";
+
+/// Program with a second customer who owns `VEREIN_HOST`.
+async fn start_with_taken_host() -> (App, Verwalter) {
+    let app = start_with(None, None, &[("NEWSLETTER_LINK_CHECK_LOCAL", "on")]).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            a["id"].as_u64().unwrap(),
+            "link-address",
+            json!({"mode": "subdomain", "host": VEREIN_HOST}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    (app, chef)
+}
+
+#[tokio::test]
+async fn cd_customer_address_of_another_customer_is_refused() {
+    let (app, chef) = start_with_taken_host().await;
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "subdomain", "host": VEREIN_HOST}),
+        )
+        .await;
+    assert_eq!((s, a["error"].as_str()), (422, Some(TAKEN)), "{a}");
+    let (_, e) = app.customer_get(&chef, 1, "einstellungen").await;
+    assert_eq!(e["link_address"]["mode"], "system", "{e}");
+}
+
+#[tokio::test]
+async fn cd_form_address_of_another_customer_is_refused() {
+    let (app, chef) = start_with_taken_host().await;
+    let mut mcp = app.mcp(&[]);
+    let (f, t, _) = mcp.werkzeug("tag_speichern", json!({"name": "Kurse"}));
+    assert!(!f, "{t}");
+    let (f, t, way) = mcp.werkzeug(
+        "optin_way_save",
+        json!({"name": "Kursseite", "tag": "Kurse", "integration": "domain"}),
+    );
+    assert!(!f, "{t}");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            &format!("ways/{}/link-address", way["id"]),
+            json!({"mode": "subdomain", "host": VEREIN_HOST}),
+        )
+        .await;
+    assert_eq!((s, a["error"].as_str()), (422, Some(TAKEN)), "{a}");
+    let (_, list) = app.customer_get(&chef, 1, "ways").await;
+    assert!(list[0]["link_host"].is_null(), "{list}");
+}
+
 /// The assistant reads and sets the address of one form, with the same checks as the administration.
 #[tokio::test]
 async fn cd_mcp_reads_and_sets_form_address() {
