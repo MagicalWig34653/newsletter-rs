@@ -1507,6 +1507,13 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   Passkey-Rückfrage der Verwaltung gibt es im MCP nicht; geschützt ist der Schritt durch die Prüfung der Adresse.
 - **Benennung:** Beide Wege heißen überall „Eigene Domain (DNS)“ und „Über Ihre Website (SDK)“; Fehler stehen am Feld.
 
+## 2026-12-19 – Pflichtangaben beim Start (Karte 3797971C)
+
+- **Entscheidung:** Zum Start nötig sind nur die Datenbank, `NEWSLETTER_ENCRYPTION_KEY` und `NEWSLETTER_PUBLIC_URL`
+  (kein Ersatzwert `localhost` mehr). `SMTP_*` ist keine Pflicht: Mailserver werden in der Verwaltung gepflegt.
+- **Grund:** Ohne öffentliche Adresse sah das Programm gesund aus, die Links in den Mails zeigten aber auf den Server
+  selbst. Den Start des gebauten Abbilds je Architektur prüft weiter `scripts/smoke.sh` in `image.yml`.
+
 ## 2026-12-19 – Ein Bestätigungsweg für sensible Änderungen (Karte 043A3814)
 
 - **Entscheidung:** Installations-Schalter („Server“) sowie Kunden anlegen und umbenennen verlangen wie alle sensiblen
