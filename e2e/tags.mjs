@@ -47,6 +47,8 @@ async function nav(p, name) {
 
 // "Hier prüfen" line per image of the forms flow: what the person deciding should look at.
 const FORM_HINTS = {
+  'link-austragen': 'Hier prüfen: Seite hinter „Austragen“ in einer Mail an einen Tag; neu ist der Satz, was der Klick bewirkt.',
+  'link-austragen-ungueltig': 'Hier prüfen: So sieht die Seite aus, wenn der Link zum Austragen nicht mehr gilt.',
   'send-draft': 'Hier prüfen: Oben ist der Tag als Empfänger angehakt, darunter steht, wer die Mail bekommt.',
   'send-unsaved': 'Hier prüfen: Nach dem Umstellen steht unten keine alte Empfängerzahl mehr.',
   'send-load-error-new': 'Hier prüfen: Lädt die Empfängerauswahl nicht, steht das da, und Anlegen ist gesperrt.',
