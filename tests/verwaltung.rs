@@ -549,6 +549,8 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/newsletter/{id}/name", nl, "newsletter.bearbeiten", json!({"name": "Neuer Name"}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/link-address", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/einstellungen", 0, "kunde.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/link-address", 0, "kunde.verwalten", json!({"mode": "system"}), OK),
         ("POST", "/verwaltung/api/link-address/key", 0, "kunde.verwalten", json!({"replace": true}), OK),

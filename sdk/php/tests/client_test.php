@@ -5,8 +5,8 @@ declare(strict_types=1);
 require __DIR__ . '/../src/autoload.php';
 
 use Newsletter\Client;
-use Newsletter\Exception\AbgelehntException;
-use Newsletter\Exception\KonfigurationException;
+use Newsletter\Exception\RejectedException;
+use Newsletter\Exception\ConfigurationException;
 use Newsletter\Exception\TransportException;
 use Newsletter\LeserIp;
 use Newsletter\Schluessel;
@@ -122,7 +122,7 @@ foreach ([401, 404, 400] as $s) {
     $t = new Attrappe($s, '{"fehler":"signatur"}');
     wirft(
         fn() => (new Client('https://news.example.test', Schluessel::ausText(KEY), transport: $t))->anmelden('l@example.test', true, 't'),
-        AbgelehntException::class,
+        RejectedException::class,
         "Status $s"
     );
 }
@@ -169,19 +169,19 @@ foreach ([400, 401, 404] as $s) {
     $t = new Attrappe($s, '{"fehler":"tag"}');
     wirft(
         fn() => (new Client('https://news.example.test', Schluessel::ausText(KEY), transport: $t))->vormerken('kurs', 'l@example.test', true, 'v1', 't'),
-        AbgelehntException::class,
+        RejectedException::class,
         "Vormerken Status $s"
     );
 }
 
 // 4. Konfiguration
-wirft(fn() => new Client('http://news.example.test', Schluessel::ausText(KEY)), KonfigurationException::class, 'http ohne localhost');
+wirft(fn() => new Client('http://news.example.test', Schluessel::ausText(KEY)), ConfigurationException::class, 'http ohne localhost');
 new Client('http://127.0.0.1:8080', Schluessel::ausText(KEY)); // für Tests erlaubt
-wirft(fn() => Schluessel::ausText('zu-kurz'), KonfigurationException::class, 'kurzer Schlüssel');
+wirft(fn() => Schluessel::ausText('zu-kurz'), ConfigurationException::class, 'kurzer Schlüssel');
 $datei = tempnam(sys_get_temp_dir(), 'nl-key');
 file_put_contents($datei, KEY . "\n");
 chmod($datei, 0644);
-wirft(fn() => Schluessel::ausDatei($datei), KonfigurationException::class, 'Datei für andere lesbar');
+wirft(fn() => Schluessel::ausDatei($datei), ConfigurationException::class, 'Datei für andere lesbar');
 chmod($datei, 0600);
 $t = new Attrappe(200, '{"ergebnis":"danke"}');
 (new Client('https://news.example.test', Schluessel::ausDatei($datei), transport: $t, uhr: fn() => 1796454000))
@@ -193,7 +193,7 @@ pruefe(
 unlink($datei);
 wirft(
     fn() => (new Client('https://news.example.test', Schluessel::ausText(KEY)))->anmelden('l@example.test', true, 't', leserIp: 'kein-ip'),
-    KonfigurationException::class,
+    ConfigurationException::class,
     'ungültige Leser-IP'
 );
 

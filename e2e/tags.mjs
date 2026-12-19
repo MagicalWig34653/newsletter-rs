@@ -45,7 +45,6 @@ async function nav(p, name) {
   await p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name, exact: true }).click();
 }
 
-/** Aktueller Zustand in vier Fassungen; prüft dabei, dass am Handy nichts quer läuft. */
 // "Hier prüfen" line per image of the forms flow: what the person deciding should look at.
 const FORM_HINTS = {
   'forms-loading': 'Hier prüfen: Beim Laden steht ein Platzhalter statt einer leeren Seite.',
@@ -74,10 +73,19 @@ async function hint(p, name) {
     bar.textContent = t;
     bar.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;font:14px system-ui;padding:8px 12px;background:#0054a3;color:#fff;text-align:center';
     document.body.append(bar);
-    // Show an example address instead of the local test address.
-    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n = w.nextNode(); n; n = w.nextNode()) n.textContent = n.textContent.replace('127.0.0.1', '198.51.100.7');
   }, text);
+  // Show example addresses instead of the local test addresses, also inside the mail view (frames).
+  for (const frame of p.frames()) {
+    await frame.evaluate(() => {
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        n.textContent = n.textContent
+          .replace(/https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/g, 'https://newsletter.example.test')
+          .replace('127.0.0.1', '198.51.100.7')
+          .replace('localhost', 'newsletter.example.test');
+      }
+    }).catch(() => {});
+  }
   if (name === 'forms-recipient-tag') {
     await p.evaluate(() => {
       const h = [...document.querySelectorAll('h2,h3')].find((e) => e.textContent.trim() === 'Vormerkungen');
@@ -86,6 +94,7 @@ async function hint(p, name) {
     });
   }
 }
+/** Current state in four versions (desktop/phone, light/dark); checks that nothing overflows on the phone. */
 async function bilder(p, name) {
   for (const [geraet, vp] of [['rechner', RECHNER], ['handy', HANDY]]) {
     await p.setViewportSize(vp);

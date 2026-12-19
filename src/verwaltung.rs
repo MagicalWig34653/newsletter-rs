@@ -226,6 +226,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(einstellungen).post(einstellungen_speichern),
         )
         .route(
+            "/verwaltung/api/website-files",
+            get(link_address::website_files),
+        )
+        .route(
             "/verwaltung/api/link-address",
             get(link_address::read).post(link_address::save),
         )

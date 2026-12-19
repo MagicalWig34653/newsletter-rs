@@ -120,7 +120,7 @@ Auch bei `ok = true` geht nicht immer eine Mail raus:
 Die Antwort ist jedes Mal dieselbe, damit niemand erfährt, ob eine Adresse bekannt ist. Beim Ausprobieren also eine
 neue Adresse nehmen oder 15 Minuten warten.
 
-Ein unbekannter Tag, und ein Newsletter-System ohne diesen Weg, geben eine `AbgelehntException` (404).
+Ein unbekannter Tag, und ein Newsletter-System ohne diesen Weg, geben eine `RejectedException` (404).
 
 ## Ohne Bestätigungs-Mail
 
@@ -139,8 +139,8 @@ früher abgemeldet, finden Sie eine E-Mail in Ihrem Postfach.“ deckt das ab.
 | Angenommen (auch: Adresse schon angemeldet, Honeypot gefüllt) | `Ergebnis` mit `ok = true` |
 | Eingabe falsch oder Turnstile nicht bestanden | `ok = false`, `feld` und `meldung` für den Leser |
 | Zu viele Versuche, Turnstile oder Newsletter-System gerade gestört | `ok = false`, `meldung` für den Leser |
-| Schlüssel falsch, Uhr des Servers mehr als 5 Minuten daneben, Weg im Newsletter-System aus | `AbgelehntException` |
-| Adresse, Schlüssel oder Leser-IP falsch eingerichtet | `KonfigurationException` |
+| Schlüssel falsch, Uhr des Servers mehr als 5 Minuten daneben, Weg im Newsletter-System aus | `RejectedException` |
+| Adresse, Schlüssel oder Leser-IP falsch eingerichtet | `ConfigurationException` |
 | Newsletter-System nicht erreichbar | `TransportException` |
 
 Alle Ausnahmen erben von `NewsletterException`.

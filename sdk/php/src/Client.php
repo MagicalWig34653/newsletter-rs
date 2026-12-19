@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Newsletter;
 
-use Newsletter\Exception\AbgelehntException;
-use Newsletter\Exception\KonfigurationException;
+use Newsletter\Exception\RejectedException;
+use Newsletter\Exception\ConfigurationException;
 use Newsletter\Exception\TransportException;
 
 /**
@@ -45,10 +45,10 @@ final class Client
         $host = strtolower((string)($teile['host'] ?? ''));
         $lokal = in_array($host, ['localhost', '127.0.0.1', '[::1]', '::1'], true);
         if ($host === '' || !($schema === 'https' || ($schema === 'http' && $lokal))) {
-            throw new KonfigurationException('Adresse des Newsletter-Systems braucht https (http nur für localhost)');
+            throw new ConfigurationException('Adresse des Newsletter-Systems braucht https (http nur für localhost)');
         }
         if (isset($teile['user']) || isset($teile['query']) || isset($teile['fragment'])) {
-            throw new KonfigurationException('Adresse des Newsletter-Systems ohne Zugangsdaten, Parameter oder Anker');
+            throw new ConfigurationException('Adresse des Newsletter-Systems ohne Zugangsdaten, Parameter oder Anker');
         }
         $this->url = $basis . self::PFAD;
         $this->transport = $transport ?? new CurlTransport();
@@ -63,7 +63,7 @@ final class Client
      * @param string $quelle Herkunft, z. B. `website-fusszeile` (Standard `website`)
      * @param string $honeypot Inhalt eines versteckten Feldes; gefüllt = Programm, es passiert nichts
      * @param string|null $leserIp IP des Lesers; null = aus `$_SERVER` über {@see LeserIp}
-     * @throws KonfigurationException|AbgelehntException|TransportException
+     * @throws ConfigurationException|RejectedException|TransportException
      */
     public function anmelden(
         string $email,
@@ -96,7 +96,7 @@ final class Client
      * @param string $quelle Herkunft, z. B. `website-angebot` (Standard `website`)
      * @param string $honeypot Inhalt eines versteckten Feldes; gefüllt = Programm, es passiert nichts
      * @param string|null $leserIp IP des Lesers; null = aus `$_SERVER` über {@see LeserIp}
-     * @throws KonfigurationException|AbgelehntException|TransportException
+     * @throws ConfigurationException|RejectedException|TransportException
      */
     public function vormerken(
         string $tag,
@@ -152,7 +152,7 @@ final class Client
             ? LeserIp::ermitteln($_SERVER, $this->vertrauteProxys, $this->proxyKopf)
             : LeserIp::normalisieren(trim($leserIp));
         if ($ip === null) {
-            throw new KonfigurationException('IP des Lesers fehlt oder ist ungültig');
+            throw new ConfigurationException('IP des Lesers fehlt oder ist ungültig');
         }
         $body = json_encode(
             $daten + ['leser_ip' => $ip, 'turnstile' => $turnstile],
@@ -179,7 +179,7 @@ final class Client
             $status === 422 => new Ergebnis(false, 422, $feld, $fehler !== '' ? $fehler : 'Bitte prüfen Sie Ihre Eingaben.'),
             $status === 429 => new Ergebnis(false, 429, null, 'Zu viele Versuche. Bitte warten Sie einen Moment und versuchen Sie es dann noch einmal.'),
             $status === 503 => new Ergebnis(false, 503, null, $fehler !== '' ? $fehler : 'Die Anmeldung ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.'),
-            in_array($status, [400, 401, 404], true) => throw new AbgelehntException(
+            in_array($status, [400, 401, 404], true) => throw new RejectedException(
                 'Newsletter-System lehnt ab (' . $status . ($fehler !== '' ? ', ' . $fehler : '') . '): Schlüssel, Uhrzeit des Servers und Adresse prüfen'
             ),
             default => throw new TransportException('Newsletter-System antwortet mit ' . $status),

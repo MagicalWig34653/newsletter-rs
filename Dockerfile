@@ -35,6 +35,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
 COPY migrations ./migrations
+# Offered for download in the administration (website files for way A).
+COPY sdk/php ./sdk/php
 COPY --from=frontend /src/frontend/dist ./frontend/dist
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \

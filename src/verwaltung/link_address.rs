@@ -9,7 +9,7 @@ use crate::web::{App, St};
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -208,6 +208,32 @@ pub(super) async fn read(State(a): St, h: HeaderMap) -> Response {
         Ok(v) => ok(v),
         Err(e) => store_fehler("Adresse in E-Mails lesen", e),
     }
+}
+
+/// "Dateien herunterladen": `newsletter.php` and the PHP library as one ZIP for the customer's website (way A).
+pub(super) async fn website_files(State(a): St, h: HeaderMap) -> Response {
+    let _s = tor!(a, h, false, Some("einstellungen.lesen"));
+    let zip = match crate::website_files::archive() {
+        Ok(z) => z,
+        Err(e) => {
+            tracing::error!("Build website files archive: {e}");
+            return fehler(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Die Dateien sind gerade nicht verfügbar.",
+            );
+        }
+    };
+    let mut r = zip.into_response();
+    let headers = r.headers_mut();
+    headers.insert(
+        axum::http::header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static("application/zip"),
+    );
+    headers.insert(
+        axum::http::header::CONTENT_DISPOSITION,
+        axum::http::HeaderValue::from_static("attachment; filename=\"newsletter-website.zip\""),
+    );
+    r
 }
 
 #[derive(Deserialize, Default)]
