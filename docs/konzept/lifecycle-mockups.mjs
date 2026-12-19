@@ -69,6 +69,18 @@ const personPending = (phone) => `<p class="m">‹ Alle Benutzer</p><h1 style="f
   <div class="karte"><h2>Anmeldung</h2><p>Noch nicht eingerichtet.</p>${buttons(btn('Einladung per E-Mail schicken', 'p'), btn('Link zum Weitergeben anzeigen'))}</div>
   <div class="karte"><h2>Gruppen bei Beispielpraxis</h2>${check('Adresspflege')}${check('Verwaltung', false)}</div>`;
 
+// Variants that are not recommended, shown so they can be compared.
+const variantList =
+  kopf('Personen &amp; Rechte', 'Wer die Verwaltung nutzen darf und was.', btn(`${bs('Plus')}Benutzer anlegen`, 'p')) +
+  `<div class="karte"><b>Mia Muster</b><div class="m klein">mia.muster@example.test</div><p style="margin:6px 0 10px">${chip('Adresspflege')}</p><div class="zeile" style="gap:8px">${btn('Gruppen ändern')}${btn('Kunden')}${btn('Zugang zurücksetzen')}${btn('Sperren', 'r')}</div></div>`;
+const variantDelete = dialog(customersHead + customer('Beispielverein Nord', '', 'Anmeldeseite: …/k/beispielverein-nord', [btn('Umbenennen'), btn('Löschen', 'r')]), `<h2>Beispielverein Nord löschen?</h2>
+  <p>Alles von diesem Kunden wird sofort und endgültig gelöscht.</p>${footer(btn('Abbrechen'), btn('Löschen', 'r'))}`);
+const variantPassword = dialog(users, `<h2>Benutzer anlegen</h2>
+  <div class="feld"><label>Name</label><div class="inp">Mia Muster</div></div>
+  <div class="feld"><label>E-Mail-Adresse</label><div class="inp">mia.muster@example.test</div></div>
+  <div class="feld"><label>Startpasswort</label><div class="inp">Sommer-Wiese-Leiter-42</div><div class="m klein">Geben Sie es selbst weiter. Muss bei der ersten Anmeldung geändert werden.</div></div>
+  ${footer(btn('Abbrechen'), btn('Anlegen', 'p'))}`);
+
 const views = [
   ['01-customers', 'Kunden: neu ist „Stilllegen“', (p) => shell('Kunden', customers(false), p)],
   ['02-archive-confirm', 'Schritt 1: Stilllegen, mit Rückfrage', (p) => shell('Kunden', archiveDialog, p)],
@@ -76,12 +88,16 @@ const views = [
   ['04-delete-confirm', 'Schritt 2: Endgültig löschen', (p) => shell('Kunden', deleteDialog, p)],
   ['05-delete-blocked', 'Löschen, während noch Mails unterwegs sind', (p) => shell('Kunden', deleteBlocked, p)],
   ['06-old-link', 'Alter Abmelde-Link nach dem Löschen', goodbye],
+  ['06b-signup-paused', 'Anmeldeseite eines stillgelegten Kunden', () => seite('<h2>Eine Anmeldung ist zurzeit nicht möglich.</h2><p class="m">Bitte versuchen Sie es später noch einmal.</p>')],
   ['07-invite', 'Benutzer anlegen, wie heute mit E-Mail', (p) => shell('Personen & Rechte', inviteDialog(true), p)],
   ['08-invite-without-mail', 'Neu: Haken weg = ohne E-Mail', (p) => shell('Personen & Rechte', inviteDialog(false), p)],
   ['09-link-once', 'Ohne E-Mail: Link einmal zum Weitergeben', (p) => shell('Personen & Rechte', linkShown, p)],
   ['10-person', 'Eine Seite je Person: alles an einem Ort', (p) => shell('Personen & Rechte', person(p), p)],
   ['10b-person-pending', 'Person noch nicht eingerichtet: E-Mail oder Link', (p) => shell('Personen & Rechte', personPending(p), p)],
   ['11-reset-sent', 'Zugang zurückgesetzt', (p) => shell('Personen & Rechte', person(p, '<div class="karte" style="border-color:#15803d66">Mia Muster bekommt eine E-Mail mit einem neuen Link (48 Stunden gültig).</div>'), p)],
+  ['v1-buttons-on-card', 'Variante B zu Frage 1 (nicht empfohlen): alle Knöpfe auf der Karte', (p) => shell('Personen & Rechte', variantList, p)],
+  ['v2-delete-at-once', 'Variante B zu Frage 2 (nicht empfohlen): sofort löschen', (p) => shell('Kunden', variantDelete, p)],
+  ['v3-start-password', 'Variante B zu Frage 6 (nicht empfohlen): Startpasswort', (p) => shell('Personen & Rechte', variantPassword, p)],
 ];
 
 await render(target, views);

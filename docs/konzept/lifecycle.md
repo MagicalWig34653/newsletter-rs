@@ -6,7 +6,7 @@ Alle Bilder zeigen erfundene Beispieldaten.
 
 ## Kurz
 
-- **Person:** eine Seite je Person. Dort Gruppen, Zugang zurücksetzen, Sperren und (für die Gesamtverwaltung)
+- **Person:** eine Seite je Person. Dort Gruppen, Zugang zurücksetzen, Sperren und (wer alle Kunden verwaltet)
   Kunden geben, verschieben, entfernen.
 - **Kunde löschen:** in zwei Schritten, erst **Stilllegen** (umkehrbar), dann **Endgültig löschen**.
 - **Ohne Einladungsmail:** Haken beim Anlegen wegnehmen, dann zeigt die Seite den Link zum Weitergeben.
@@ -41,7 +41,7 @@ und bei gesperrten Personen, und der Server muss mindestens 0.5.0 sein.
 
 ## 1. Person einem anderen Kunden zuordnen (8466046A)
 
-Dazu liegt ein fast fertiger, noch nicht übernommener Entwurf vor. Die vier Bilder sind echte Aufnahmen daraus.
+Dazu liegt ein fast fertiger, noch nicht übernommener Entwurf vor. Die folgenden Bilder sind echte Aufnahmen daraus.
 
 - Nur wer alle Kunden verwaltet: Zugang geben, Gruppen je Kunde, verschieben, entfernen.
 - Letzten Kunden entfernen heißt sperren, mit Rückfrage. „Entsperren“ stellt den alten Stand her.
@@ -63,6 +63,12 @@ Wer nur einen Kunden verwaltet, sieht dieselbe Seite ohne den Abschnitt „Kunde
 
 ![Person, alles an einem Ort, Rechner](../bilder/lifecycle-concept/10-person-rechner.png)
 ![Person, alles an einem Ort, Handy](../bilder/lifecycle-concept/10-person-handy.png)
+
+**Variante B (nicht empfohlen):** alle Knöpfe auf der Karte in der Liste. Ein Klick weniger, aber vier bis fünf Knöpfe
+je Person, auf dem Handy untereinander, und „Kunden“ braucht trotzdem eine eigene Seite.
+
+![Variante B Knöpfe auf der Karte, Rechner](../bilder/lifecycle-concept/v1-buttons-on-card-rechner.png)
+![Variante B Knöpfe auf der Karte, Handy](../bilder/lifecycle-concept/v1-buttons-on-card-handy.png)
 
 ## 2. Kunden löschen (2599BBF6)
 
@@ -87,7 +93,7 @@ Wer nur einen Kunden verwaltet, sieht dieselbe Seite ohne den Abschnitt „Kunde
 ![Rückfrage Löschen, Rechner](../bilder/lifecycle-concept/04-delete-confirm-rechner.png)
 ![Rückfrage Löschen, Handy](../bilder/lifecycle-concept/04-delete-confirm-handy.png)
 
-- Nur bei stillgelegten Kunden, nur für die Gesamtverwaltung, mit Namen eintippen. Vorher kann man die
+- Nur bei stillgelegten Kunden, nur für alle, die alle Kunden verwalten, mit Namen eintippen. Vorher kann man die
   Empfängerliste herunterladen (den Weg gibt es schon).
 - Gelöscht wird alles, was nur diesem Kunden gehört: Empfänger samt Einwilligungen, Entwürfe, Versände, Berichte,
   Fotos, Formulare, Tags, Mailserver, Gruppen, eigene Adresse, sein Protokoll. Alles in einem Zug: ganz oder gar nicht.
@@ -103,8 +109,14 @@ Wer nur einen Kunden verwaltet, sieht dieselbe Seite ohne den Abschnitt „Kunde
 ![Alter Abmelde-Link, Rechner](../bilder/lifecycle-concept/06-old-link-rechner.png)
 ![Alter Abmelde-Link, Handy](../bilder/lifecycle-concept/06-old-link-handy.png)
 
-**Verworfen:** sofort löschen in einem Schritt (ein Fehlgriff kostet alle Empfänger); nur ausblenden ohne Löschen
-(die Daten eines gegangenen Kunden blieben für immer liegen).
+![Anmeldeseite stillgelegt, Rechner](../bilder/lifecycle-concept/06b-signup-paused-rechner.png)
+![Anmeldeseite stillgelegt, Handy](../bilder/lifecycle-concept/06b-signup-paused-handy.png)
+
+**Variante B (nicht empfohlen):** sofort löschen in einem Schritt. Kürzer, aber ein Fehlgriff kostet alle Empfänger.
+Auch verworfen: nur stilllegen ohne Löschen (die Daten eines gegangenen Kunden blieben für immer liegen).
+
+![Variante B sofort löschen, Rechner](../bilder/lifecycle-concept/v2-delete-at-once-rechner.png)
+![Variante B sofort löschen, Handy](../bilder/lifecycle-concept/v2-delete-at-once-handy.png)
 
 ## 3. Ohne Einladungsmail, Zugang zurücksetzen (A47DE3A2)
 
@@ -117,6 +129,7 @@ Wer nur einen Kunden verwaltet, sieht dieselbe Seite ohne den Abschnitt „Kunde
 ![Noch nicht eingerichtet, Rechner](../bilder/lifecycle-concept/10b-person-pending-rechner.png)
 ![Noch nicht eingerichtet, Handy](../bilder/lifecycle-concept/10b-person-pending-handy.png)
 
+- Der Knopf heißt dann „Benutzer anlegen“ (heute „Benutzer einladen“).
 - Nebeneffekt: Ein neuer Kunde ohne Mailserver bekommt so seine ersten Personen. Heute geht das nicht.
 - Den Link auf dem Bildschirm gibt es **nur, solange der Zugang noch nie eingerichtet wurde**. Sonst könnte jemand
   mit Verwaltungsrecht sich als eine andere Person anmelden.
@@ -128,12 +141,15 @@ Wer nur einen Kunden verwaltet, sieht dieselbe Seite ohne den Abschnitt „Kunde
 ![Zugang zurückgesetzt, Rechner](../bilder/lifecycle-concept/11-reset-sent-rechner.png)
 ![Zugang zurückgesetzt, Handy](../bilder/lifecycle-concept/11-reset-sent-handy.png)
 
-**Verworfen:** ein Startpasswort, das die Verwaltung vergibt (sie kennt dann ein fremdes Passwort, dazu kommt ein
-Zwang zum Ändern und die Code-Mail beim neuen Gerät).
+**Variante B (nicht empfohlen):** ein Startpasswort, das die Verwaltung vergibt. Sie kennt dann ein fremdes
+Passwort, es braucht einen Zwang zum Ändern, und ein neues Gerät verlangt trotzdem die Code-Mail.
+
+![Variante B Startpasswort, Rechner](../bilder/lifecycle-concept/v3-start-password-rechner.png)
+![Variante B Startpasswort, Handy](../bilder/lifecycle-concept/v3-start-password-handy.png)
 
 ## Im Assistenten
 
-Heute kann der Assistent Kunden nur auflisten. Dazu kommen (nur Gesamtverwaltung): Kunde anlegen, umbenennen,
+Heute kann der Assistent Kunden nur auflisten. Dazu kommen (nur für die, die alle Kunden verwalten): Kunde anlegen, umbenennen,
 stilllegen, einschalten, löschen (Frage 5); Personen auflisten, Kunden zuordnen, anlegen, sperren, zurücksetzen.
 Den Einrichtungslink gibt der Assistent nie aus, er bliebe sonst im Chatverlauf stehen.
 
