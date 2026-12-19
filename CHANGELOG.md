@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Behoben
+- „Austragen“ vermerkt den Widerruf auch dann, wenn der Tag inzwischen gelöscht wurde.
+- Die Seite zum Austragen sagt, was der Klick bewirkt; im Bericht bleibt nach dem Versand keine Meldung „wird
+  verschickt“ stehen.
 - Gruppen: Ob gespeichert wurde, steht jetzt direkt über dem Knopf der Gruppe und nicht mehr außer Sicht am
   Seitenanfang.
 
@@ -22,7 +25,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   aussieht, mit verständlichen Hinweisen (Links, Betreff, Bilder, Absender). Sie warnt nur, rechnet im eigenen
   Programm und gibt nichts an fremde Dienste. Auch im Chat mit dem Assistenten.
 - Versand an mehrere Tags: Im Entwurf, beim Assistenten und über MCP lassen sich mehrere Tags wählen, verknüpft mit
-  „oder“ (mindestens einer) oder „und“ (alle). „Austragen“ in einer solchen Mail entfernt alle Tags, an die sie ging.
+  „oder“ (mindestens einer) oder „und“ (alle). „Austragen“ in einer solchen Mail entfernt die Tags der Mail, für die sich die Person selbst eingetragen hat, und die
+  Seite nennt genau diese.
   Das MCP-Feld `tag` von `entwurf_speichern` heißt jetzt `tags` (Liste) mit `tag_match`.
 - Die Adresse für Bestätigungen je Formular lässt sich auch im Chat mit dem Assistenten ansehen und ändern.
 - Weg über die eigene Website: Alle Namen in Bibliothek und Schnittstelle sind englisch. Eine schon eingebaute ältere

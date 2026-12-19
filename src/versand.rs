@@ -125,6 +125,17 @@ impl Campaign {
         }
     }
 
+    /// `für „A“ …` for the reader's footer. A deleted tag never caused a mail, so no placeholder is named.
+    pub fn footer_tags(&self) -> String {
+        let mut live = self.clone();
+        live.tags.retain(|t| t.name.is_some());
+        if live.tags.is_empty() {
+            "dafür".into()
+        } else {
+            format!("für {}", live.tag_names())
+        }
+    }
+
     /// `Tag „A“`, `Tags „A“ und „B“` or `Tag „A“ oder „B“`.
     pub fn tags_label(&self) -> String {
         let noun = if self.match_all { "Tags" } else { "Tag" };

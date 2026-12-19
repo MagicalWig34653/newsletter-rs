@@ -2270,6 +2270,35 @@ async fn any_mail_names_and_removes_only_the_tags_the_reader_has_and_a_deleted_t
     }
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id WHERE c.email = 'a@example.test'").await, 0);
 
+    // The page names exactly what the click removes: a tag set by hand is neither named nor taken away.
+    let hand = mails
+        .iter()
+        .find(|m| m.subject == "Shop offen" && m.to.starts_with("d@"))
+        .unwrap();
+    let link = hand
+        .body
+        .split_once("/vormerkung/abmelden?token=")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .next()
+        .unwrap();
+    let page = e
+        .get(None, &format!("/api/interesse/abmelden?token={link}"))
+        .await
+        .ok();
+    assert_eq!(page["tag"], "Shop");
+    e.post(None, "/api/interesse/abmelden", json!({"token": link}))
+        .await
+        .ok();
+    let left: Vec<u64> = sqlx::query_scalar(
+        "SELECT ct.tag_id FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id WHERE c.email = 'd@example.test'",
+    )
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(left, [course]);
+
     // With "and", a deleted tag leaves nobody.
     let id = e
         .post(Some(&w), "/verwaltung/api/versaende", draft("all"))
@@ -2292,6 +2321,46 @@ async fn any_mail_names_and_removes_only_the_tags_the_reader_has_and_a_deleted_t
     assert_eq!(
         d["versand"]["tags"],
         json!([{"id": shop, "name": "Shop"}, {"id": course, "name": null}])
+    );
+    // The footer of a mail never prints a placeholder for the deleted tag.
+    let preview = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": id, "betreff": "x", "text": "x", "html": "", "tags": [shop, course], "tag_match": "all"}),
+        )
+        .await
+        .ok();
+    let text = preview["text"].as_str().unwrap();
+    assert!(
+        text.contains("für „Shop“ eingetragen") && !text.contains("(gelöscht)"),
+        "{text}"
+    );
+}
+
+/// The withdrawal is the proof of consent ending: it is recorded even if the tag of the entry no longer exists.
+#[tokio::test]
+async fn unsubscribe_link_of_a_deleted_tag_still_records_the_withdrawal() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let shop = e.tag(&w, "Shop").await;
+    let identifier = tag_kennung(&e, shop).await;
+    e.eingetragen("a@example.test", &identifier).await;
+    let token = token_aus_austragen(&e, &identifier).await;
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/tags/{shop}/loeschen"),
+        json!({}),
+    )
+    .await
+    .ok();
+    e.post(None, "/api/interesse/abmelden", json!({"token": token}))
+        .await
+        .ok();
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE widerrufen_at IS NOT NULL")
+            .await,
+        1
     );
 }
 

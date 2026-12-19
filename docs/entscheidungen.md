@@ -1567,8 +1567,11 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
   Abbild nach einem Rückweg liest 0 als gelöschten Tag und schickt niemandem.
 - **Empfänger:** „oder“ = mindestens ein gewählter Tag mit eigener Eintragung, „und“ = jeder. Jede Person bekommt eine
   Mail. Ein gelöschter Tag zählt nie; bei „und“ erreicht der Entwurf dann niemanden.
-- **Abmeldelink-Regel bei mehreren Tags:** Ein Klick auf „Austragen“ (Fuß und One-Click) entfernt **alle Tags, an die
-  diese Mail ging**, und zieht die Eintragungen dazu zurück; das Newsletter-Abo und andere Tags bleiben. Der Link nennt
-  dafür Eintragung und Versand (`token.Versand`), die Seite nennt die betroffenen Tags. Die Fußzeile nennt nur die Tags,
+- **Abmeldelink-Regel bei mehreren Tags:** Ein Klick auf „Austragen“ (Fuß und One-Click) entfernt **die Tags dieser
+  Mail, für die sich die Person selbst eingetragen hat**, und zieht die Eintragungen dazu zurück. Von Hand gesetzte
+  Tags, das Newsletter-Abo und andere Tags bleiben. Der Link nennt dafür Eintragung und Versand (`token.Versand`); die
+  Seite nennt genau die Tags, die der Klick entfernt (eine Funktion für beides). Ist der Tag der Eintragung gelöscht,
+  wird der Widerruf trotzdem vermerkt. Die Fußzeile nennt nur die Tags,
   für die sich die Person selbst eingetragen hat. **Grund:** Sonst käme nach „Austragen“ über den zweiten Tag dieselbe
-  Art Mail wieder; eine Auswahlseite je Tag wäre ein zweiter Abmeldeweg.
+  Art Mail wieder; ein Tag ohne eigene Eintragung löst nie eine Mail aus, ihn still zu löschen nähme nur der
+  Verwaltung Daten weg (Abnahme 19.12.); eine Auswahlseite je Tag wäre ein zweiter Abmeldeweg.
