@@ -42,6 +42,9 @@ const recipientsChanged = (p) => assignDialog(recipients(p), { title: '3 Empfän
 
 const chooseTarget = (p) => dialog(recipients(p), `<h2>3 Empfänger zuweisen</h2><p class="m small">Jetzt bei Beispielpraxis</p>${targetField('Bitte wählen')}<p class="m">Danach sehen Sie, was mitgeht und was sich ändert. Stillgelegte Kunden stehen nicht zur Wahl.</p>${footer(btn('Abbrechen'), btn('Zuweisen', 'm'))}`);
 
+const recipientsLoadError = (p) => dialog(recipients(p), `<h2>3 Empfänger zuweisen</h2>${targetField()}<div class="alert" style="margin-bottom:12px"><p style="margin:0"><b>Die Übersicht konnte nicht geladen werden.</b> Nichts wurde zugewiesen.</p></div>${footer(btn('Abbrechen'), btn('Erneut versuchen', 'p'))}`);
+const recipientsNoTarget = (p) => dialog(recipients(p), `<h2>3 Empfänger zuweisen</h2><p>Es gibt noch keinen anderen Kunden. Legen Sie ihn zuerst unter <a>Kunden</a> an.</p>${footer(btn('Schließen'))}`);
+
 // Forms
 const forms = pageHead('Formulare', 'Anmeldeformulare für die Website, je mit eigenem Tag.', btn(`${buttonIcon('Plus')}Neues Formular`, 'p')) +
   row('Kartenverkauf', 'Tag „Kartenverkauf“ · 214 Einträge', [btn('Bearbeiten'), btn(ACTION)], chip('freigeschaltet')) +
@@ -115,6 +118,8 @@ const views = [
   ['z06-loading', 'Übersicht lädt', (p) => shell('Empfänger', recipientsLoading(p), p)],
   ['z07-changed', 'Seit der Übersicht hat sich etwas geändert', (p) => shell('Empfänger', recipientsChanged(p), p)],
   ['z08-no-right', 'Ohne das Recht: keine Auswahl-Aktion', (p) => shell('Empfänger', recipientsNoRight(p), p)],
+  ['z23-load-error', 'Übersicht lässt sich nicht laden', (p) => shell('Empfänger', recipientsLoadError(p), p)],
+  ['z24-no-target', 'Noch kein zweiter Kunde', (p) => shell('Empfänger', recipientsNoTarget(p), p)],
   ['z10-forms', 'Formulare: Knopf je Formular', (p) => shell('Formulare', forms, p)],
   ['z11-form-dialog', 'Formular zuweisen', (p) => shell('Formulare', formDialog, p)],
   ['z12-tag-dialog', 'Tag zuweisen', (p) => shell('Tags', tagDialog, p)],

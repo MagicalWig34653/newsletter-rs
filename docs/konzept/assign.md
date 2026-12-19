@@ -28,6 +28,17 @@ Ein Dialog für alle Objektarten, keine eigene Seite „Zuweisen“, kein zweite
 | ![Formular zuweisen](../bilder/assign-concept/z11-form-dialog-desktop.png) | ![Formular zuweisen](../bilder/assign-concept/z11-form-dialog-phone.png) |
 | ![Newsletter, Adresse, Website-Anbindung](../bilder/assign-concept/z17-settings-desktop.png) | ![Newsletter, Adresse, Website-Anbindung](../bilder/assign-concept/z17-settings-phone.png) |
 
+**Zustände:** Vorschau lädt (Platzhalter in Inhaltsform), Laden fehlgeschlagen („Erneut versuchen“), inzwischen
+geändert, noch kein zweiter Kunde, ohne Recht (kein Knopf).
+
+| Rechner | Handy |
+|---|---|
+| ![Vorschau lädt](../bilder/assign-concept/z06-loading-desktop.png) | ![Vorschau lädt](../bilder/assign-concept/z06-loading-phone.png) |
+| ![Laden fehlgeschlagen](../bilder/assign-concept/z23-load-error-desktop.png) | ![Laden fehlgeschlagen](../bilder/assign-concept/z23-load-error-phone.png) |
+| ![Inzwischen geändert](../bilder/assign-concept/z07-changed-desktop.png) | ![Inzwischen geändert](../bilder/assign-concept/z07-changed-phone.png) |
+| ![Kein zweiter Kunde](../bilder/assign-concept/z24-no-target-desktop.png) | ![Kein zweiter Kunde](../bilder/assign-concept/z24-no-target-phone.png) |
+| ![Ohne Recht](../bilder/assign-concept/z08-no-right-desktop.png) | ![Ohne Recht](../bilder/assign-concept/z08-no-right-phone.png) |
+
 ## Objekt-Inventar
 
 Aus `migrations/0001–0035` (Stand `origin/main`). Recht und Protokoll sind für jede Zeile die oben genannten.
