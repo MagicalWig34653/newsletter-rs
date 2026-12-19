@@ -300,6 +300,7 @@ pub fn router(o: Options) -> Router {
         .route("/api/website/anmelden", post(website_signup))
         .route("/api/website/interesse", post(website_interesse))
         .route("/api/website/link", post(website_link))
+        .route("/api/website/photo", post(website_photo))
         // Opt-in ways: posted from any website by the embed code, open to every origin (no cookies involved).
         .route("/api/ways/{public_id}", post(way_signup))
         .route("/api/website/forms", post(website_form_signup))
@@ -1073,7 +1074,7 @@ async fn store_interest(
     kunde: &Mandant,
     tag: &crate::tags::Tag,
     v: crate::tags::Vormerkung,
-    form_host: Option<&str>,
+    form_base: Option<&str>,
 ) -> Result<bool, StoreError> {
     if !a.allow_mail(v.now) {
         return Ok(!tag.bestaetigungsmail);
@@ -1087,7 +1088,7 @@ async fn store_interest(
             .await
     {
         let links = links::preregistration_links(
-            &kunde.confirm_basis(&a.o.public_url, form_host),
+            &kunde.confirm_basis(&a.o.public_url, form_base),
             &kunde.basis(&a.o.public_url),
             &token,
         );
@@ -1295,7 +1296,7 @@ async fn submit_way(
         ip,
         now,
     };
-    match store_interest(a, customer, &tag, record, way.link_host.as_deref()).await {
+    match store_interest(a, customer, &tag, record, way.confirm_base().as_deref()).await {
         Ok(immediate) => form_thanks(immediate),
         Err(error) => failure("Save opt-in form entry", error),
     }
@@ -1482,13 +1483,47 @@ async fn welcome(a: &App, c: &crate::store::Contact) -> Result<(), Response> {
 struct WebsiteLinkBody {
     action: String,
     token: String,
-    leser_ip: String,
+    reader_ip: String,
     /// false: only check (opening the page), true: carry out (the reader pressed the button or one-click POST).
     run: bool,
 }
 
 /// Way A: the page on the customer's website forwards a reader link (signed with the website key). The token must
 /// belong to the customer of the key. Same store functions as the pages of this program.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct WebsitePhotoBody {
+    token: String,
+}
+
+/// Photo of a newsletter for the page on the customer's website (way A): the page asks signed and serves the image
+/// under its own address, so mails with photos do not show the address of the newsletter system.
+async fn website_photo(
+    State(a): St,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let (kunde, _, _) = match website_tor(&a, uri, &headers, &body).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let b = serde_json::from_slice::<WebsitePhotoBody>(&body).unwrap_or_default();
+    if b.token.len() != 43 {
+        return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
+    }
+    match a.o.store.fuer(kunde.id).customer_photo(&b.token).await {
+        Ok(Some(jpeg)) => {
+            let mut r = jpeg.into_response();
+            r.headers_mut()
+                .insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+            r
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
+        Err(e) => failure("Foto der Website", e),
+    }
+}
+
 async fn website_link(
     State(a): St,
     uri: axum::http::Uri,
@@ -1500,11 +1535,11 @@ async fn website_link(
         Err(r) => return r,
     };
     let b = serde_json::from_slice::<WebsiteLinkBody>(&body).unwrap_or_default();
-    let invalid = |status: StatusCode| api(status, json!({"ergebnis": "ungueltig"}));
+    let invalid = |status: StatusCode| api(status, json!({"result": "invalid"}));
     let result = |r: Result<&str, StoreError>| match r {
-        Ok(e) => api(StatusCode::OK, json!({"ergebnis": e})),
+        Ok(e) => api(StatusCode::OK, json!({"result": e})),
         Err(StoreError::NotFound) => invalid(StatusCode::NOT_FOUND),
-        Err(StoreError::Expired) => api(StatusCode::GONE, json!({"ergebnis": "abgelaufen"})),
+        Err(StoreError::Expired) => api(StatusCode::GONE, json!({"result": "expired"})),
         Err(e) => failure("Link der Website", e),
     };
     if !matches!(
@@ -1522,7 +1557,7 @@ async fn website_link(
         Err(e) => return failure("Link zuordnen", e),
     }
     let ip = b
-        .leser_ip
+        .reader_ip
         .parse::<std::net::IpAddr>()
         .map(|i| i.to_string())
         .unwrap_or_default();
@@ -1531,35 +1566,33 @@ async fn website_link(
         ("confirm", false) => result(
             st.check_confirm_token(&b.token, now)
                 .await
-                .map(|()| "gueltig"),
+                .map(|()| "valid"),
         ),
         ("confirm", true) => match st.confirm(&b.token, now, &ip).await {
             Ok(c) => match welcome(&a, &c).await {
-                Ok(()) => result(Ok("bestaetigt")),
+                Ok(()) => result(Ok("confirmed")),
                 Err(r) => r,
             },
             Err(e) => result(Err(e)),
         },
-        ("unsubscribe", false) => result(
-            st.check_unsubscribe_token(&b.token)
-                .await
-                .map(|()| "gueltig"),
-        ),
-        ("unsubscribe", true) => result(st.unsubscribe(&b.token, now).await.map(|_| "abgemeldet")),
-        ("preregister-confirm", false) => result(
-            st.vormerkung_pruefen(&b.token, now)
-                .await
-                .map(|_| "gueltig"),
-        ),
+        ("unsubscribe", false) => {
+            result(st.check_unsubscribe_token(&b.token).await.map(|()| "valid"))
+        }
+        ("unsubscribe", true) => {
+            result(st.unsubscribe(&b.token, now).await.map(|_| "unsubscribed"))
+        }
+        ("preregister-confirm", false) => {
+            result(st.vormerkung_pruefen(&b.token, now).await.map(|_| "valid"))
+        }
         ("preregister-confirm", true) => result(
             st.vormerkung_bestaetigen(&b.token, now, &ip)
                 .await
-                .map(|()| "bestaetigt"),
+                .map(|()| "confirmed"),
         ),
         ("preregister-remove", false) => {
-            result(st.austragen_pruefen(&b.token).await.map(|_| "gueltig"))
+            result(st.austragen_pruefen(&b.token).await.map(|_| "valid"))
         }
-        _ => result(st.austragen(&b.token, now).await.map(|()| "ausgetragen")),
+        _ => result(st.austragen(&b.token, now).await.map(|()| "removed")),
     }
 }
 

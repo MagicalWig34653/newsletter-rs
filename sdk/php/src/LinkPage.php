@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Newsletter;
 
-use Newsletter\Exception\KonfigurationException;
+use Newsletter\Exception\ConfigurationException;
 use Newsletter\Exception\TransportException;
 
 /**
@@ -24,12 +24,13 @@ final class LinkPage
         'preregister-remove' => ['Eintrag löschen', 'Möchten Sie Ihren Eintrag löschen?', 'Eintrag löschen'],
     ];
     private const DONE = [
-        'bestaetigt' => ['Vielen Dank', 'Ihre Anmeldung ist bestätigt.'],
-        'abgemeldet' => ['Sie sind abgemeldet', 'Sie erhalten ab jetzt keinen Newsletter mehr von uns.'],
-        'ausgetragen' => ['Eintrag gelöscht', 'Ihr Eintrag ist gelöscht.'],
+        'confirmed' => ['Vielen Dank', 'Ihre Anmeldung ist bestätigt.'],
+        'unsubscribed' => ['Sie sind abgemeldet', 'Sie erhalten ab jetzt keinen Newsletter mehr von uns.'],
+        'removed' => ['Eintrag gelöscht', 'Ihr Eintrag ist gelöscht.'],
     ];
 
     private readonly string $url;
+    private readonly string $photoUrl;
     private readonly Transport $transport;
     /** @var \Closure(): int */
     private readonly \Closure $clock;
@@ -52,10 +53,12 @@ final class LinkPage
         $host = strtolower((string)($parts['host'] ?? ''));
         $local = in_array($host, ['localhost', '127.0.0.1', '[::1]', '::1'], true);
         if ($host === '' || !($scheme === 'https' || ($scheme === 'http' && $local))) {
-            throw new KonfigurationException('Adresse des Newsletter-Systems braucht https (http nur für localhost)');
+            throw new ConfigurationException('Adresse des Newsletter-Systems braucht https (http nur für localhost)');
         }
         $this->url = $base . '/api/website/link';
-        $this->transport = $transport ?? new CurlTransport();
+        $this->photoUrl = $base . '/api/website/photo';
+        // Photos are larger than the usual answers.
+        $this->transport = $transport ?? new CurlTransport(4_000_000);
         $this->clock = $clock === null ? static fn(): int => time() : \Closure::fromCallable($clock);
     }
 
@@ -68,7 +71,7 @@ final class LinkPage
      * @return array{status: int, state: string, title: string, text: string, button: ?string, action: string,
      *     token: string, raw: ?string}
      *   `state`: `ask` (show the button as a POST form with `action` and `token`), `done`, `invalid`, `expired`,
-     *   `error` or `check` (answer `raw` as plain text: check of the address by the newsletter system).
+     *   `error`, `photo` (answer `raw` as `image/jpeg`) or `check` (answer `raw` as plain text: check of the address by the newsletter system).
      */
     public function handle(array $get, array $post, array $server): array
     {
@@ -78,19 +81,22 @@ final class LinkPage
             $challenge = is_string($get['c'] ?? null) ? $get['c'] : '';
             return $this->result(200, 'check', '', '', null, $action, '', hash_hmac('sha256', "link-check\n" . $challenge, $this->key->wert()));
         }
+        if ($action === 'photo') {
+            return $this->photo(is_string($get['id'] ?? null) ? $get['id'] : '');
+        }
         if (!isset(self::ACTIONS[$action]) || $token === '') {
             return $this->result(404, 'invalid', 'Dieser Link ist nicht gültig', 'Bitte prüfen Sie, ob der Link vollständig ist.', null, $action, $token);
         }
         $run = strtoupper((string)($server['REQUEST_METHOD'] ?? 'GET')) === 'POST';
         $ip = LeserIp::ermitteln($server, $this->trustedProxies, $this->proxyHeader) ?? '';
         try {
-            [$status, $data] = $this->call(['action' => $action, 'token' => $token, 'leser_ip' => $ip, 'run' => $run]);
+            [$status, $data] = $this->call(['action' => $action, 'token' => $token, 'reader_ip' => $ip, 'run' => $run]);
         } catch (TransportException) {
             return $this->result(503, 'error', 'Das hat leider nicht geklappt', 'Bitte versuchen Sie es später noch einmal.', null, $action, $token);
         }
-        $outcome = is_string($data['ergebnis'] ?? null) ? $data['ergebnis'] : '';
+        $outcome = is_string($data['result'] ?? null) ? $data['result'] : '';
         [$title, $text, $button] = self::ACTIONS[$action];
-        if ($status === 200 && $outcome === 'gueltig') {
+        if ($status === 200 && $outcome === 'valid') {
             return $this->result(200, 'ask', $title, $text, $button, $action, $token);
         }
         if ($status === 200 && isset(self::DONE[$outcome])) {
@@ -105,19 +111,45 @@ final class LinkPage
         return $this->result(503, 'error', 'Das hat leider nicht geklappt', 'Bitte versuchen Sie es später noch einmal.', null, $action, $token);
     }
 
+    /**
+     * Photo of a newsletter: the mail points to this page, the page fetches the image from the newsletter system and
+     * hands it on (`state` `photo`, the image bytes in `raw`), so mails with photos never show the system's address.
+     */
+    private function photo(string $id): array
+    {
+        if (preg_match('/^[A-Za-z0-9_-]{43}$/', $id) !== 1) {
+            return $this->result(404, 'invalid', '', '', null, 'photo', '');
+        }
+        try {
+            $answer = $this->post($this->photoUrl, ['token' => $id]);
+        } catch (TransportException) {
+            return $this->result(503, 'error', '', '', null, 'photo', '');
+        }
+        if ((int)$answer['status'] !== 200) {
+            return $this->result((int)$answer['status'] === 404 ? 404 : 503, 'invalid', '', '', null, 'photo', '');
+        }
+        return $this->result(200, 'photo', '', '', null, 'photo', '', (string)$answer['body']);
+    }
+
     /** @return array{0: int, 1: array<string, mixed>} */
     private function call(array $data): array
     {
+        $answer = $this->post($this->url, $data);
+        $decoded = json_decode((string)$answer['body'], true);
+        return [(int)$answer['status'], is_array($decoded) ? $decoded : []];
+    }
+
+    /** @return array{status: int, body: string} */
+    private function post(string $url, array $data): array
+    {
         $body = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $time = ($this->clock)();
-        $answer = $this->transport->senden($this->url, [
+        return $this->transport->senden($url, [
             'Content-Type: application/json',
             'Accept: application/json',
             'X-Newsletter-Zeit: ' . $time,
             'X-Newsletter-Signatur: ' . Signatur::berechne($this->key->wert(), $time, $body),
         ], $body, 15_000);
-        $decoded = json_decode((string)$answer['body'], true);
-        return [(int)$answer['status'], is_array($decoded) ? $decoded : []];
     }
 
     /** @return array{status: int, state: string, title: string, text: string, button: ?string, action: string, token: string, raw: ?string} */

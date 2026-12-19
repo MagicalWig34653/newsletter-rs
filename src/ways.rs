@@ -50,9 +50,18 @@ pub struct Way {
     pub tested: bool,
     /// Own address for the confirmation link of this form; `None`: the customer's address.
     pub link_host: Option<String>,
+    /// Own page on the customer's website (PHP library) for the confirmation link; excludes `link_host`.
+    pub link_page: Option<String>,
 }
 
 impl Way {
+    /// Base of this form's confirmation link if it has its own address (`https://host` or the website page).
+    pub fn confirm_base(&self) -> Option<String> {
+        self.link_page
+            .clone()
+            .or_else(|| self.link_host.as_ref().map(|h| format!("https://{h}")))
+    }
+
     pub fn status(&self) -> &'static str {
         if self.published { "published" } else { "test" }
     }
@@ -114,7 +123,7 @@ const TEST_PROOF: &str = "EXISTS (
 
 const COLUMNS: &str = "w.id, w.public_id, w.name, w.tag_id, t.name AS tag_name, w.turnstile, \
                        w.turnstile_site_key, COALESCE(w.confirmation_mail, t.bestaetigungsmail) AS confirmation_mail, \
-                       w.integration, w.published, w.test_email, w.link_host";
+                       w.integration, w.published, w.test_email, w.link_host, w.link_page";
 
 fn conflict(e: sqlx::Error) -> StoreError {
     match e.as_database_error() {

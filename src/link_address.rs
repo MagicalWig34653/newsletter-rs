@@ -8,6 +8,8 @@ use crate::store::{Store, StoreError};
 use chrono::{DateTime, Utc};
 
 pub const MODE_SYSTEM: &str = "system";
+/// Only for one form: the customer's address again.
+pub const MODE_DEFAULT: &str = "default";
 pub const MODE_SUBDOMAIN: &str = "subdomain";
 pub const MODE_WEBSITE: &str = "website";
 
@@ -268,13 +270,15 @@ pub async fn set_subdomain(
     Ok(())
 }
 
-/// Own address for the confirmation link of one opt-in form (`None`: the customer's address again). A new host is
-/// added to the customer's hosts; one of another customer is refused.
-pub async fn set_form_host(
+/// Own address for the confirmation link of one opt-in form: a subdomain (`host`, way B) or a page on the customer's
+/// website (`page`, way A); both `None`: the customer's address again. A new host is added to the customer's hosts;
+/// one of another customer is refused.
+pub async fn set_form_address(
     st: &Store,
     mandant: u64,
     way: u64,
     host: Option<&str>,
+    page: Option<&str>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
     let mut tx = st.pool().begin().await?;
@@ -303,12 +307,15 @@ pub async fn set_form_host(
             }
         }
     }
-    let r = sqlx::query("UPDATE optin_ways SET link_host = ? WHERE id = ? AND mandant_id = ?")
-        .bind(host)
-        .bind(way)
-        .bind(mandant)
-        .execute(&mut *tx)
-        .await?;
+    let r = sqlx::query(
+        "UPDATE optin_ways SET link_host = ?, link_page = ? WHERE id = ? AND mandant_id = ?",
+    )
+    .bind(host)
+    .bind(page)
+    .bind(way)
+    .bind(mandant)
+    .execute(&mut *tx)
+    .await?;
     if r.rows_affected() == 0 {
         let exists: Option<u64> =
             sqlx::query_scalar("SELECT id FROM optin_ways WHERE id = ? AND mandant_id = ?")

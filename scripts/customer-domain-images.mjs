@@ -2,6 +2,7 @@
 // reader page on the customer's own address. Light and dark, phone and desktop, to docs/bilder/kundendomain/.
 import { chromium } from './node_modules/playwright/index.mjs';
 import { darstellung, foto, passkeyEinrichten, verwaltungsApi } from './browser-hilfen.mjs';
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,6 +39,7 @@ const HINTS = {
   '06': 'Hier prüfen: Die Formularliste zeigt je Formular, über welche Adresse bestätigt wird.',
   '07': 'Hier prüfen: Die Anmeldeseite läuft auf der Adresse des Kunden.',
   '08': 'Hier prüfen: Seite auf der eigenen Website (SDK) mit Schlüsseldatei; „Prüfen und speichern“ gilt nur für diese Karte.',
+  '10': 'Hier prüfen: Beim neuen Formular steht die Adresse für Bestätigungen vorn, vorgewählt ist der Standard des Kunden.',
   '09': 'Hier prüfen: Bei falscher Seite oder falschem Schlüssel steht verständlich, was zu tun ist.',
 };
 async function decorate(p, name) {
@@ -55,7 +57,7 @@ async function decorate(p, name) {
     document.body.append(bar);
   }, { port: PORT, hint: HINTS[name.slice(0, 2)] ?? '' });
 }
-async function shot(p, name, mode, device, marked) {
+async function shot(p, name, mode, device, marked, block) {
   await p.getByText('Wird geladen …').first().waitFor({ state: 'detached' }).catch(() => {});
   await p.waitForTimeout(200);
   await decorate(p, name);
@@ -63,7 +65,7 @@ async function shot(p, name, mode, device, marked) {
     const el = p.locator(marked).first();
     await el.scrollIntoViewIfNeeded();
     await el.evaluate((e) => { e.style.outline = '3px solid #e11d48'; e.style.outlineOffset = '4px'; });
-    await el.evaluate((e, block) => e.scrollIntoView({ block }), device === 'handy' && !marked.includes('alert') ? 'start' : 'center');
+    await el.evaluate((e, block) => e.scrollIntoView({ block }), block ?? (device === 'handy' && !marked.includes('alert') ? 'start' : 'center'));
   }
   const file = join(OUT, `${name}-${mode}${device === 'handy' ? '-handy' : ''}.png`);
   await foto(p, file, { voll: false, handy: device === 'handy' });
@@ -73,7 +75,7 @@ async function shot(p, name, mode, device, marked) {
 for (const mode of ['hell', 'dunkel']) {
   for (const device of ['desktop', 'handy']) {
     // Fresh state per run: system address, no own hosts.
-    sql("UPDATE mandanten SET link_mode = 'system', link_url = NULL; UPDATE optin_ways SET link_host = NULL; DELETE FROM customer_hosts");
+    sql("UPDATE mandanten SET link_mode = 'system', link_url = NULL; UPDATE optin_ways SET link_host = NULL, link_page = NULL; DELETE FROM optin_ways WHERE name = 'Newsletter-Seite'; DELETE FROM customer_hosts");
     fresh();
     const p = await darstellung(browser, mode, device, DEVICES[device], state);
     const ctx = p.context();
@@ -103,9 +105,30 @@ for (const mode of ['hell', 'dunkel']) {
 
     fresh();
     await p.goto(`${BASE}/verwaltung/formulare`);
+    // New form: the first choice is the customer's default; the way of the form is chosen right there.
+    await p.getByRole('button', { name: 'Neues Formular' }).click();
+    const dlg = p.getByRole('dialog');
+    await dlg.getByLabel('Name', { exact: true }).fill('Newsletter-Seite');
+    const choice = dlg.getByLabel('Adresse für Bestätigungen');
+    await choice.waitFor();
+    assert.match(await choice.locator('option:checked').innerText(), /^Standard des Kunden \(news\.beispielpraxis\.example\.test, eigene Domain\)$/);
+    assert.deepEqual(await choice.locator('option').allInnerTexts().then((t) => t.slice(1)), ['Eigene Domain (DNS)', 'Über Ihre Website (SDK)']);
+    await choice.scrollIntoViewIfNeeded();
+    await shot(p, '10-formular-neu-adresswahl', mode, device, '#form-address', 'center');
+    // Same choice when creating: the form is created and gets its own address in one go.
+    await choice.selectOption('subdomain');
+    await dlg.getByLabel('Eigene Adresse').fill('neu.beispielpraxis.example.test');
+    fresh();
+    await dlg.getByRole('button', { name: 'Anlegen' }).click();
+    await dlg.getByText('Code für „Newsletter-Seite“').waitFor();
+    await dlg.getByRole('button', { name: 'Close' }).click().catch(() => p.keyboard.press('Escape'));
+    await dlg.waitFor({ state: 'detached' });
+    await p.getByRole('listitem').filter({ hasText: 'Newsletter-Seite' }).getByText('Bestätigung über neu.beispielpraxis.example.test').waitFor();
+
     await p.getByRole('button', { name: '„Kursseite“ bearbeiten' }).click();
-    await p.getByLabel('Adresse im Bestätigungslink').fill('anmeldung.beispielpraxis.example.test');
-    await p.getByLabel('Adresse im Bestätigungslink').scrollIntoViewIfNeeded();
+    await p.getByLabel('Adresse für Bestätigungen').selectOption('subdomain');
+    await p.getByLabel('Eigene Adresse').fill('anmeldung.beispielpraxis.example.test');
+    await p.getByLabel('Eigene Adresse').scrollIntoViewIfNeeded();
     await p.evaluate(() => { const e = document.querySelector('#form-link-host').closest('div'); e.style.outline = '3px solid #e11d48'; e.style.outlineOffset = '4px'; });
     await shot(p, '05-formular-eigene-adresse', mode, device);
     await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Newsletter;
 
-use Newsletter\Exception\KonfigurationException;
+use Newsletter\Exception\ConfigurationException;
 
 /** Gemeinsamer Schlüssel mit dem Newsletter-System (dort `NEWSLETTER_WEBSITE_KEY`). */
 final class Schluessel
@@ -19,7 +19,7 @@ final class Schluessel
     {
         $wert = trim($wert);
         if (mb_strlen($wert) < self::MIN_LAENGE) {
-            throw new KonfigurationException('Schlüssel zu kurz (mindestens ' . self::MIN_LAENGE . ' Zeichen)');
+            throw new ConfigurationException('Schlüssel zu kurz (mindestens ' . self::MIN_LAENGE . ' Zeichen)');
         }
         return new self($wert);
     }
@@ -30,14 +30,14 @@ final class Schluessel
         clearstatcache(true, $pfad);
         $rechte = @fileperms($pfad);
         if ($rechte === false) {
-            throw new KonfigurationException('Schlüsseldatei nicht lesbar');
+            throw new ConfigurationException('Schlüsseldatei nicht lesbar');
         }
         if (($rechte & 0o077) !== 0) {
-            throw new KonfigurationException('Schlüsseldatei ist für andere lesbar; bitte chmod 600');
+            throw new ConfigurationException('Schlüsseldatei ist für andere lesbar; bitte chmod 600');
         }
         $inhalt = @file_get_contents($pfad);
         if ($inhalt === false) {
-            throw new KonfigurationException('Schlüsseldatei nicht lesbar');
+            throw new ConfigurationException('Schlüsseldatei nicht lesbar');
         }
         return self::ausText($inhalt);
     }

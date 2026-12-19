@@ -2,14 +2,14 @@
 //! Right `kunde.verwalten` with a fresh passkey confirmation; saved only after a passed check.
 
 use super::{bestaetigt, fehler, koerper, log, ok, store_fehler, tor};
-use crate::link_address::{self, MODE_SUBDOMAIN, MODE_SYSTEM, MODE_WEBSITE};
+use crate::link_address::{self, MODE_DEFAULT, MODE_SUBDOMAIN, MODE_SYSTEM, MODE_WEBSITE};
 use crate::mandanten::Mandant;
 use crate::store::StoreError;
 use crate::web::{App, St};
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -76,29 +76,10 @@ pub(super) async fn save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             link_address::set_subdomain(&a.o.store, s.mandant, &host, now).await
         }
         MODE_WEBSITE => {
-            let target = a.o.installation.link_check_target();
-            let local = matches!(target, link_address::CheckTarget::Local(_));
-            let url = match link_address::normalize_page_url(&b.url, local) {
+            let url = match checked_page(&a, s.mandant, &b.url).await {
                 Ok(u) => u,
-                Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+                Err(r) => return r,
             };
-            let k = match a.o.store.fuer(s.mandant).kunde().await {
-                Ok(k) => k,
-                Err(e) => return store_fehler("Kunde lesen", e),
-            };
-            let Some(key) = k
-                .website_schluessel
-                .as_deref()
-                .and_then(|v| a.o.schluessel.entschluesseln(v).ok())
-            else {
-                return fehler(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "Es gibt noch keinen Schlüssel für die Website. Bitte zuerst die Schlüsseldatei erzeugen.",
-                );
-            };
-            if let Err(t) = link_address::check_website(&url, &key, &target).await {
-                return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
-            }
             link_address::set_website(&a.o.store, s.mandant, &url, now).await
         }
         _ => return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Bitte einen Weg wählen."),
@@ -119,7 +100,36 @@ pub(super) async fn save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     respond(&a, s.mandant).await
 }
 
-/// Own address for the confirmation link of one form ("Formulare", form dialog); empty: the customer's address.
+/// Normalizes an entered page on the customer's website and checks that it answers with the customer's website key.
+async fn checked_page(a: &App, customer: u64, input: &str) -> Result<String, Response> {
+    let target = a.o.installation.link_check_target();
+    let local = matches!(target, link_address::CheckTarget::Local(_));
+    let url = link_address::normalize_page_url(input, local)
+        .map_err(|t| fehler(StatusCode::UNPROCESSABLE_ENTITY, &t))?;
+    let k =
+        a.o.store
+            .fuer(customer)
+            .kunde()
+            .await
+            .map_err(|e| store_fehler("Kunde lesen", e))?;
+    let Some(key) = k
+        .website_schluessel
+        .as_deref()
+        .and_then(|v| a.o.schluessel.entschluesseln(v).ok())
+    else {
+        return Err(fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Es gibt noch keinen Schlüssel für die Website. Bitte zuerst die Schlüsseldatei erzeugen.",
+        ));
+    };
+    link_address::check_website(&url, &key, &target)
+        .await
+        .map_err(|t| fehler(StatusCode::UNPROCESSABLE_ENTITY, &t))?;
+    Ok(url)
+}
+
+/// Address of the confirmation link of one form ("Formulare", form dialog). `mode`: `default` (the customer's
+/// address), `subdomain` (own address, `host`) or `website` (page on the website, `url`).
 pub(super) async fn save_form(
     State(a): St,
     axum::extract::Path(way): axum::extract::Path<u64>,
@@ -129,32 +139,46 @@ pub(super) async fn save_form(
     let s = tor!(a, h, true, Some("kunde.verwalten"));
     bestaetigt!(a, s, "Sie ändern die Adresse eines Formulars.");
     let b: Body = koerper!(body);
-    let host = if b.host.trim().is_empty() {
-        None
-    } else {
-        let host = match link_address::normalize_host(
-            &b.host,
-            &crate::host_routing::system_host(&a.o.public_url),
-        ) {
-            Ok(h) => h,
-            Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-        };
-        if let Err(t) = owner_check(&a, s.mandant, &host).await {
-            return t;
+    let (mut host, mut page) = (None, None);
+    match b.mode.as_str() {
+        MODE_DEFAULT => {}
+        MODE_SUBDOMAIN => {
+            let normalized = match link_address::normalize_host(
+                &b.host,
+                &crate::host_routing::system_host(&a.o.public_url),
+            ) {
+                Ok(h) => h,
+                Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+            };
+            if let Err(t) = owner_check(&a, s.mandant, &normalized).await {
+                return t;
+            }
+            if let Err(t) = link_address::check_subdomain(
+                &normalized,
+                &a.o.schluessel,
+                &a.o.installation.link_check_target(),
+            )
+            .await
+            {
+                return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
+            }
+            host = Some(normalized);
         }
-        if let Err(t) = link_address::check_subdomain(
-            &host,
-            &a.o.schluessel,
-            &a.o.installation.link_check_target(),
-        )
-        .await
-        {
-            return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
-        }
-        Some(host)
-    };
-    match link_address::set_form_host(&a.o.store, s.mandant, way, host.as_deref(), (a.o.clock)())
-        .await
+        MODE_WEBSITE => match checked_page(&a, s.mandant, &b.url).await {
+            Ok(u) => page = Some(u),
+            Err(r) => return r,
+        },
+        _ => return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Bitte einen Weg wählen."),
+    }
+    match link_address::set_form_address(
+        &a.o.store,
+        s.mandant,
+        way,
+        host.as_deref(),
+        page.as_deref(),
+        (a.o.clock)(),
+    )
+    .await
     {
         Ok(()) => {}
         Err(StoreError::State(t)) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
@@ -165,10 +189,51 @@ pub(super) async fn save_form(
         &s,
         "adresse_formular",
         ("optin_way", Some(way)),
-        host.as_deref().unwrap_or("Standard des Kunden"),
+        host.as_deref()
+            .or(page.as_deref())
+            .unwrap_or("Standard des Kunden"),
     )
     .await;
-    ok(json!({"ergebnis": "gespeichert", "link_host": host}))
+    ok(json!({"ergebnis": "gespeichert", "link_host": host, "link_page": page}))
+}
+
+/// Current address of the customer for the forms page ("Standard des Kunden"); read-only.
+pub(super) async fn read(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, Some("kontakte.lesen"));
+    let k = match a.o.store.fuer(s.mandant).kunde().await {
+        Ok(k) => k,
+        Err(e) => return store_fehler("Kunde lesen", e),
+    };
+    match state(&a, &k).await {
+        Ok(v) => ok(v),
+        Err(e) => store_fehler("Adresse in E-Mails lesen", e),
+    }
+}
+
+/// "Dateien herunterladen": `newsletter.php` and the PHP library as one ZIP for the customer's website (way A).
+pub(super) async fn website_files(State(a): St, h: HeaderMap) -> Response {
+    let _s = tor!(a, h, false, Some("einstellungen.lesen"));
+    let zip = match crate::website_files::archive() {
+        Ok(z) => z,
+        Err(e) => {
+            tracing::error!("Build website files archive: {e}");
+            return fehler(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Die Dateien sind gerade nicht verfügbar.",
+            );
+        }
+    };
+    let mut r = zip.into_response();
+    let headers = r.headers_mut();
+    headers.insert(
+        axum::http::header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static("application/zip"),
+    );
+    headers.insert(
+        axum::http::header::CONTENT_DISPOSITION,
+        axum::http::HeaderValue::from_static("attachment; filename=\"newsletter-website.zip\""),
+    );
+    r
 }
 
 #[derive(Deserialize, Default)]

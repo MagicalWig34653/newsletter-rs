@@ -2,7 +2,8 @@
   // Card "Adresse in E-Mails" (card 9BE7E000): which address the links in mails to readers use.
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
-  import { anfrage } from './api.svelte';
+  import { Download } from '@lucide/svelte';
+  import { anfrage, href } from './api.svelte';
   import Feld from './Feld.svelte';
   import Meldung from './Meldung.svelte';
 
@@ -114,7 +115,10 @@
       {/if}
       {#if mode === 'website'}
         <ol class="m-0 grid list-decimal gap-3 pl-5 text-sm">
-          <li>Die Datei newsletter.php und den Ordner newsletter-sdk (PHP-Bibliothek des Newsletter-Systems) auf Ihre Website laden.</li>
+          <li>
+            Die Dateien herunterladen, entpacken und auf Ihre Website laden: die Datei newsletter.php und den Ordner newsletter-sdk (PHP-Bibliothek des Newsletter-Systems), beide in denselben Ordner.
+            <span class="mt-2 flex"><a class="inline-flex min-h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-accent" href={href('/api/website-files')} download="newsletter-website.zip"><Download size={16} aria-hidden="true" />Dateien herunterladen (ZIP)</a></span>
+          </li>
           <li>
             Die Schlüsseldatei außerhalb des Web-Ordners ablegen und ihren Pfad in newsletter.php eintragen.
             <span class="mt-2 flex flex-wrap items-center gap-2">

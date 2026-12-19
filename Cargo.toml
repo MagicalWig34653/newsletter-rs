@@ -32,7 +32,7 @@ p256 = { version = "0.14.0", features = ["ecdsa"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.9"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
-rust-embed = "8"
+rust-embed = { version = "8", features = ["include-exclude"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1 = "0.11"
@@ -42,6 +42,7 @@ tokio = { version = "1.54.1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 newsletter = { path = ".", features = ["testhilfen"] }

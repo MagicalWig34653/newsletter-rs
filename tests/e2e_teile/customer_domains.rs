@@ -75,7 +75,7 @@ async fn cd_two_customers_with_own_addresses() {
         None,
         None,
         &[
-            ("NEWSLETTER_LINK_CHECK_LOCAL", "an"),
+            ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
             ("NEWSLETTER_TRUSTED_PROXIES", "127.0.0.1"),
         ],
     )
@@ -283,10 +283,17 @@ async fn cd_two_customers_with_own_addresses() {
     let own = "anmeldung.beispielpraxis.example.test";
     let path = format!("ways/{}/link-address", forms[0].0["id"]);
     let (s, a) = app
-        .k_post(&chef, 1, &path, json!({"host": VEREIN_HOST}))
+        .k_post(
+            &chef,
+            1,
+            &path,
+            json!({"mode": "subdomain", "host": VEREIN_HOST}),
+        )
         .await;
     assert_eq!(s, 422, "host of another customer: {a}");
-    let (s, a) = app.k_post(&chef, 1, &path, json!({"host": own})).await;
+    let (s, a) = app
+        .k_post(&chef, 1, &path, json!({"mode": "subdomain", "host": own}))
+        .await;
     assert_eq!(s, 200, "{a}");
     for ((w, email), confirm_host) in forms.iter().zip([own, PRAXIS_HOST]) {
         let r = app
@@ -458,7 +465,7 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
     let reader = unique("seite");
     let l = app.signup_link(&reader).await;
     let tok = token(&l);
-    let call = |action: &str, run: bool| json!({"action": action, "token": tok, "leser_ip": "198.51.100.80", "run": run});
+    let call = |action: &str, run: bool| json!({"action": action, "token": tok, "reader_ip": "198.51.100.80", "run": run});
 
     // Wrong key: refused. Token of another customer: unknown on that customer's page.
     let (s, _) = app
@@ -469,18 +476,14 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
         .await;
     assert_eq!(s, 401);
     let (s, a) = app.website_link(KEY_VEREIN, call("confirm", true)).await;
-    assert_eq!((s, a["ergebnis"].as_str()), (404, Some("ungueltig")), "{a}");
+    assert_eq!((s, a["result"].as_str()), (404, Some("invalid")), "{a}");
 
     // Opening the page only checks (mail scanners open links), the button confirms.
     let (s, a) = app.website_link(KEY, call("confirm", false)).await;
-    assert_eq!((s, a["ergebnis"].as_str()), (200, Some("gueltig")), "{a}");
+    assert_eq!((s, a["result"].as_str()), (200, Some("valid")), "{a}");
     assert_eq!(app.contact(&reader).await.status, "pending");
     let (s, a) = app.website_link(KEY, call("confirm", true)).await;
-    assert_eq!(
-        (s, a["ergebnis"].as_str()),
-        (200, Some("bestaetigt")),
-        "{a}"
-    );
+    assert_eq!((s, a["result"].as_str()), (200, Some("confirmed")), "{a}");
     let c = app.contact(&reader).await;
     assert_eq!(c.status, "subscribed");
     assert_eq!(c.confirm_ip.as_deref(), Some("198.51.100.80"));
@@ -488,16 +491,15 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
 
     // Unsubscribe with the token from the welcome mail.
     let unsub = c.unsubscribe_token.clone().unwrap();
-    let body =
-        json!({"action": "unsubscribe", "token": unsub, "leser_ip": "198.51.100.80", "run": false});
+    let body = json!({"action": "unsubscribe", "token": unsub, "reader_ip": "198.51.100.80", "run": false});
     let (s, a) = app.website_link(KEY, body.clone()).await;
-    assert_eq!((s, a["ergebnis"].as_str()), (200, Some("gueltig")), "{a}");
+    assert_eq!((s, a["result"].as_str()), (200, Some("valid")), "{a}");
     let mut run = body;
     run["run"] = json!(true);
     let (s, a) = app.website_link(KEY, run).await;
     assert_eq!(
-        (s, a["ergebnis"].as_str()),
-        (200, Some("abgemeldet")),
+        (s, a["result"].as_str()),
+        (200, Some("unsubscribed")),
         "{a}"
     );
     assert_eq!(app.contact(&reader).await.status, "unsubscribed");
@@ -513,7 +515,7 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
             json!({"action": "unsubscribe", "token": "gibtsnicht", "run": true}),
         )
         .await;
-    assert_eq!((s, a["ergebnis"].as_str()), (404, Some("ungueltig")), "{a}");
+    assert_eq!((s, a["result"].as_str()), (404, Some("invalid")), "{a}");
 }
 
 /// The example page of the SDK served by PHP's built-in server, as on the customer's website.
@@ -582,7 +584,7 @@ async fn cd_way_a_links_from_the_mail_on_the_website_page() {
         &[
             ("NEWSLETTER_WEBSITE_KEY", KEY),
             ("NEWSLETTER_TURNSTILE_SECRET", "t"),
-            ("NEWSLETTER_LINK_CHECK_LOCAL", "an"),
+            ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
         ],
     )
     .await;
@@ -724,4 +726,177 @@ async fn cd_way_a_links_from_the_mail_on_the_website_page() {
         )
         .await;
     assert_eq!(s, 200, "{a}");
+}
+
+#[tokio::test]
+async fn cd_form_confirms_on_the_website_page() {
+    const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", KEY),
+            ("NEWSLETTER_TURNSTILE_SECRET", "t"),
+            ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ],
+    )
+    .await;
+    let site = php_site(&app.base, KEY).await;
+    let other = php_site(&app.base, "anderer-schluessel-0123456789abcdef01234").await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let mut mcp = app.mcp(&[]);
+    let (f, t, _) = mcp.werkzeug("tag_speichern", json!({"name": "Kurse"}));
+    assert!(!f, "{t}");
+    let (f, t, way) = mcp.werkzeug(
+        "optin_way_save",
+        json!({"name": "Kursseite", "tag": "Kurse", "integration": "domain"}),
+    );
+    assert!(!f, "{t}");
+    let path = format!("ways/{}/link-address", way["id"]);
+    // Only a page that answers with the website key counts.
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            &path,
+            json!({"mode": "website", "url": other.url}),
+        )
+        .await;
+    assert_eq!(s, 422, "{a}");
+    let (s, a) = app
+        .k_post(&chef, 1, &path, json!({"mode": "unknown"}))
+        .await;
+    assert_eq!(s, 422, "{a}");
+    let (s, a) = app
+        .k_post(&chef, 1, &path, json!({"mode": "website", "url": site.url}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    assert_eq!(a["link_page"], site.url, "{a}");
+    let (s, list) = app.customer_get(&chef, 1, "ways").await;
+    assert_eq!(s, 200);
+    assert_eq!(list[0]["link_page"], site.url, "{list}");
+    assert!(list[0]["link_host"].is_null(), "{list}");
+
+    let email = unique("kurs-seite");
+    let (f, t, _) = mcp.werkzeug(
+        "optin_way_test",
+        json!({"way": "Kursseite", "email": email}),
+    );
+    assert!(!f, "{t}");
+    let r = app
+        .post_json(
+            &format!("/api/ways/{}", way["public_id"].as_str().unwrap()),
+            json!({"email": email, "consent": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let id = app.mail_id(&email, "Bitte bestätigen").await;
+    let confirm = link_on(&app.mail_text(&id).await, &site.url);
+    assert!(
+        confirm.starts_with(&format!("{}?action=preregister-confirm&token=", site.url)),
+        "{confirm}"
+    );
+
+    // Back to the customer's address.
+    let (s, a) = app
+        .k_post(&chef, 1, &path, json!({"mode": "default"}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let (_, list) = app.customer_get(&chef, 1, "ways").await;
+    assert!(list[0]["link_page"].is_null(), "{list}");
+    // The customer's default is readable on the forms page.
+    let (s, state) = app.customer_get(&chef, 1, "link-address").await;
+    assert_eq!(s, 200, "{state}");
+    assert_eq!(state["mode"], "system", "{state}");
+}
+
+fn link_on(text: &str, base: &str) -> String {
+    let start = text.find(base).expect("link to the page");
+    text[start..].split_whitespace().next().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn cd_way_a_page_serves_photos_of_its_customer() {
+    const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", KEY),
+            ("NEWSLETTER_TURNSTILE_SECRET", "t"),
+        ],
+    )
+    .await;
+    let site = php_site(&app.base, KEY).await;
+    let token = "B".repeat(43);
+    let jpeg = b"\xff\xd8\xff\xe0 not a real photo \xff\xd9".to_vec();
+    sqlx::query(
+        "INSERT INTO fotos (mandant_id, token, breite, hoehe, daten, created_at) VALUES (1, ?, 1, 1, ?, UTC_TIMESTAMP(3))",
+    )
+    .bind(&token)
+    .bind(&jpeg)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    let r = app
+        .http
+        .get(format!("{}?action=photo&id={token}", site.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], "image/jpeg");
+    assert_eq!(r.bytes().await.unwrap().to_vec(), jpeg);
+    for id in ["C".repeat(43), "kurz".to_string()] {
+        let r = app
+            .http
+            .get(format!("{}?action=photo&id={id}", site.url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 404, "{id}");
+    }
+}
+
+#[tokio::test]
+async fn cd_website_files_can_be_downloaded_in_the_administration() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let r = app
+        .http
+        .get(format!("{}/verwaltung/api/website-files", app.base))
+        .header("cookie", format!("nl_verwaltung={}", chef.token))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], "application/zip");
+    assert!(
+        r.headers()["content-disposition"]
+            .to_str()
+            .unwrap()
+            .contains("newsletter-website.zip")
+    );
+    let bytes = r.bytes().await.unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let names: Vec<String> = zip.file_names().map(|n| n.unwrap().to_string()).collect();
+    for wanted in [
+        "newsletter.php",
+        "newsletter-sdk/src/autoload.php",
+        "newsletter-sdk/src/LinkPage.php",
+    ] {
+        assert!(names.iter().any(|n| n == wanted), "{wanted} in {names:?}");
+    }
+    // The page in the archive is the one the SDK documents: it requires the folder next to it.
+    let mut page = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("newsletter.php").unwrap(), &mut page).unwrap();
+    assert!(page.contains("newsletter-sdk/src/autoload.php"), "{page}");
+    // Only for people who may read the settings.
+    let r = app
+        .http
+        .get(format!("{}/verwaltung/api/website-files", app.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
 }

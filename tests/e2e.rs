@@ -3729,7 +3729,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
         "gut",
     )
     .await;
-    assert_eq!(r["ausnahme"], "AbgelehntException", "{r}");
+    assert_eq!(r["ausnahme"], "RejectedException", "{r}");
     assert_eq!(gesehen.lock().unwrap().len(), vorher);
     assert!(app.store.contact_by_email(&e3).await.is_err());
     let _ = std::fs::remove_dir_all(&dir);
@@ -3897,7 +3897,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     // Unbekannter Tag: eine Ausnahme für die Website, nichts gespeichert.
     let fremd = unique("ohnetag");
     let r = vormerken(&fremd, "198.51.100.82").await;
-    assert_eq!(r["ausnahme"], "AbgelehntException", "{r}");
+    assert_eq!(r["ausnahme"], "RejectedException", "{r}");
     assert!(app.store.contact_by_email(&fremd).await.is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
