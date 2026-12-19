@@ -18,6 +18,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter-Auswahl einer Gruppe werden zusammen gespeichert oder gar nicht.
 
 ### Neu
+- Spam-Einschätzung vor der Freigabe: Am Entwurf steht unter „Test und Freigabe“, ob der Newsletter nach Werbemüll
+  aussieht, mit verständlichen Hinweisen (Links, Betreff, Bilder, Absender). Sie warnt nur, rechnet im eigenen
+  Programm und gibt nichts an fremde Dienste. Auch im Chat mit dem Assistenten.
 - Versand an mehrere Tags: Im Entwurf, beim Assistenten und über MCP lassen sich mehrere Tags wählen, verknüpft mit
   „oder“ (mindestens einer) oder „und“ (alle). „Austragen“ in einer solchen Mail entfernt alle Tags, an die sie ging.
   Das MCP-Feld `tag` von `entwurf_speichern` heißt jetzt `tags` (Liste) mit `tag_match`.
