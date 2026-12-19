@@ -1515,3 +1515,13 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   `gruppen/{id}/rechte`, auch beim Anlegen in einer Transaktion (`create_group_with_scope`).
 - **Grund:** Eine übernommene Superadmin-Sitzung reichte für sicherheitsrelevante Schalter; zwei Wege bzw. zwei
   Anfragen ließen Zwischenstände mit breiteren Rechten zu.
+
+## 2026-12-19 – Eine Regel, eine Stelle: Abmelden, Ursprung, Import-Zeitzone, Bilder (Karte B30C77D5)
+
+- **Entscheidung:** Abgemeldet wird nur im Store (`mark_unsubscribed`), die Prüfung „JSON und eigener Ursprung“ steht in
+  `web::check_json_from_origin`, die Import-Zeitzone ist überall `import::DEFAULT_TIMEZONE` (Europe/Berlin), die
+  Bild-Regel ist `fotos::images_allowed` und gilt beim Speichern über Assistent, Verwaltung und Kommandozeile. Hex nur aus
+  `hilfe.rs`.
+- **Grund:** Die Kopien waren auseinandergelaufen (offene Anfrage blieb nach Abmelden per Link stehen, 1–2 Stunden
+  andere Einwilligungszeiten, Bilder ohne `https://` gingen durch). Umgebungsvariablen an `config.rs` vorbei bleiben
+  wie in der Befundliste „später“.

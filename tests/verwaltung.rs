@@ -3130,3 +3130,81 @@ async fn abmelden_bei_ausgeschlossener_adresse_sagt_dauerhaft_ausgeschlossen() {
         r.body
     );
 }
+
+#[tokio::test]
+async fn unsubscribe_leaves_the_same_state_by_link_and_in_the_admin_ui() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let by_link = e.kontakt("link@example.test").await;
+    let by_admin = e.kontakt("admin@example.test").await;
+    // Both asked to sign up again, the request is still open.
+    sqlx::query(
+        "UPDATE contacts SET status = 'subscribed', request_at = signup_at, request_ip = '192.0.2.9', \
+         request_source = 'test', request_consent_version = '2026-12'",
+    )
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    let token: String = sqlx::query_scalar("SELECT unsubscribe_token FROM contacts WHERE id = ?")
+        .bind(by_link)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let r = e.post(None, "/api/abmelden", json!({"token": token})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/empfaenger/{by_admin}/abmelden"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let open_requests: Vec<i64> = sqlx::query_scalar(
+        "SELECT CAST((request_at IS NOT NULL) + (request_ip IS NOT NULL) + (request_source IS NOT NULL) \
+         + (request_consent_version IS NOT NULL) AS SIGNED) FROM contacts WHERE id IN (?, ?) ORDER BY id",
+    )
+    .bind(by_link)
+    .bind(by_admin)
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(open_requests, [0, 0]);
+}
+
+#[tokio::test]
+async fn drafts_reject_images_that_mail_programs_do_not_show() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let draft = |src: &str| json!({"betreff": "Neu", "text": "Hallo", "html": format!("<p><img src=\"{src}\"></p>")});
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            draft("https://example.test/a.jpg"),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let id = r.json()["id"].as_u64().unwrap();
+    for src in ["data:image/png;base64,AAAA", "http://example.test/a.jpg"] {
+        for uri in [
+            "/verwaltung/api/versaende".to_string(),
+            format!("/verwaltung/api/versaende/{id}"),
+        ] {
+            let r = e.post(Some(&w), &uri, draft(src)).await;
+            assert_eq!(
+                r.status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{src}: {}",
+                r.body
+            );
+            assert_eq!(r.json()["feld"], "html", "{}", r.body);
+            assert!(r.json()["fehler"].as_str().unwrap().contains("https://"));
+        }
+    }
+    let saved: Vec<String> = sqlx::query_scalar("SELECT body_html FROM campaigns")
+        .fetch_all(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(saved, ["<p><img src=\"https://example.test/a.jpg\"></p>"]);
+}

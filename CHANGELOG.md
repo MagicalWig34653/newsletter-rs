@@ -238,6 +238,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Programm vor der Migration startete.
 
 ### Geändert
+- Import: Ohne Angabe gelten die Uhrzeiten aus der Datei jetzt überall als deutsche Zeit (bisher auf der
+  Kommandozeile und beim Assistenten UTC).
+- Entwürfe: Auch die Verwaltung und die Kommandozeile nehmen nur noch Bilder mit `https://`-Adresse an; eingebettete
+  und `http://`-Bilder zeigen Mail-Programme nicht verlässlich.
+- Abmelden per Link verwirft auch eine offene neue Anmeldung, wie das Abmelden in der Verwaltung.
 - `setup.sh` fragt nur noch die Technik ab (keine Absender- und Postausgangs-Optionen mehr); Versandgrenzen und
   Absendername gelten je Mailserver statt aus `NEWSLETTER_SEND_PER_*` und `NEWSLETTER_SENDER_NAME`.
 - Umgebungsdatei: `.env.example` im Wurzelordner statt `deploy/beispiel.env`; Compose liegt unter

@@ -4,6 +4,9 @@
 use crate::store::{STATUS_CLEANED, STATUS_SUBSCRIBED, STATUS_UNSUBSCRIBED, Store, StoreError};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use chrono_tz::Tz;
+
+/// Time zone of the export's timestamps when the caller names none (command line, assistant, admin UI).
+pub const DEFAULT_TIMEZONE: Tz = chrono_tz::Europe::Berlin;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::Read;

@@ -49,12 +49,7 @@ fn mac(schluessel: &str, zeit: i64, body: &[u8]) -> Hmac<Sha256> {
 /// Signatur `v1=<hex>` über `"v1\n{zeit}\n{body}"`, wie sie die PHP-Bibliothek schickt.
 pub fn signatur(schluessel: &str, zeit: i64, body: &[u8]) -> String {
     let b = mac(schluessel, zeit, body).finalize().into_bytes();
-    let mut s = String::with_capacity(3 + 64);
-    s.push_str("v1=");
-    for x in b {
-        s.push_str(&format!("{x:02x}"));
-    }
-    s
+    format!("v1={}", crate::hilfe::hex(&b))
 }
 
 fn hex(s: &str) -> Option<Vec<u8>> {
