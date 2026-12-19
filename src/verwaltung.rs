@@ -168,6 +168,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
         .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
         .route(
+            "/verwaltung/api/versaende/{id}/spam-check",
+            get(campaign_spam_check),
+        )
+        .route(
             "/verwaltung/api/versaende/{id}/freigeben",
             post(versand_freigeben),
         )
@@ -2536,6 +2540,23 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         "empfaenger_bei_freigabe": audience.recipients,
         "without_proof": audience.without_proof,
     }))
+}
+
+/// Spam assessment of the saved state, for the box „Test und Freigabe“.
+async fn campaign_spam_check(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+        return r;
+    }
+    let st = &a.o.store.fuer(s.mandant);
+    let c = match st.campaign(id).await {
+        Ok(c) => c,
+        Err(e) => return store_fehler("Versand lesen", e),
+    };
+    match crate::spam_check::assess(st, &c).await {
+        Ok(report) => ok(json!(report)),
+        Err(e) => store_fehler("Spam-Einschätzung", e),
+    }
 }
 
 // ---------------------------------------------------------------- HTML-Vorschau der Mail

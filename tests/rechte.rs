@@ -1064,6 +1064,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
     let nur_eins = e.zur_wahl(n1).await;
     for (name, args) in [
         ("bericht", json!({"id": v2})),
+        ("check_draft", json!({"id": v2})),
         ("test_mail_senden", json!({"id": v2})),
         ("freigeben", json!({"id": v2, "freigabe_code": "000000"})),
         ("anhalten", json!({"id": v2})),

@@ -1533,6 +1533,27 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   andere Einwilligungszeiten, Bilder ohne `https://` gingen durch). Umgebungsvariablen an `config.rs` vorbei bleiben
   wie in der Befundliste „später“.
 
+## 2026-12-19 – Zustellbarkeit: Domain-Prüfung auf „Zustellung“, Spam-Einschätzung am Entwurf (Karte B4361309, Konzept)
+
+- **Entscheidung (angenommen am 19.12. ohne Anmerkung, gebaut wird wie empfohlen):** Je Mailserver SPF, DKIM, DMARC, Rückwärtsauflösung,
+  Sperrlisten und MX auf der Seite „Zustellung“ (Versand-Adresse aus der Prüf-Mail; Sperrlisten mit Gegenprobe, Fehler-Antworten
+  gelten als „nicht geprüft“; vorgeschlagen nur SpamCop, Spamhaus frei nur nicht-gewerblich); der
+  Erklärkasten auf „Mailserver“ zieht dorthin um. DKIM über eine Prüf-Mail an die eigene Absenderadresse, abgeholt mit
+  dem POP3-Abruf der Zustell-Analyse. Spam-Einschätzung aus eigenen Regeln am Entwurf, warnt nur. Kein fremder
+  Prüfdienst, kein `rspamd` (fragt in der Grundeinstellung fremde Listen ab). Konzept: `konzept/zustellbarkeit.md`.
+- **Grund:** Inhalte bleiben im Haus, und jede Prüfung gibt es an genau einer Stelle.
+
+## 2026-12-19 – Spam-Einschätzung gebaut (Karte B4361309, Paket B)
+
+- **Eine Stelle:** Die Regeln stehen nur in `src/spam_check.rs`; Verwaltung (`…/spam-check`) und Assistent
+  (`check_draft`, `test_mail_senden`) zeigen dasselbe Ergebnis. Nichts wird gespeichert oder nachgeschlagen.
+- **Eigener Abruf statt Teil der Entwurfsdaten:** So kann der Kasten „wird geprüft“ und „hat nicht geklappt“ zeigen,
+  ohne Test-Mail und Freigabe zu blockieren.
+- **HTML selbst gelesen:** Ein kleiner Leser für Links, Bilder und sichtbaren Text, keine weitere Bibliothek.
+- **Schwellen:** Betreff über 90 Zeichen; Großbuchstaben ab 8 Buchstaben; „fast nur Bilder“ unter 200 Zeichen Text.
+- **Nicht dabei:** Der Hinweis auf offene Punkte der Domain-Prüfung kommt erst mit Paket A; vorher gäbe es nichts,
+  worauf er verweisen könnte.
+
 ## 2026-12-19 – Versand an mehrere Tags, „und“ oder „oder“ (Karte 03B32A13, Anmerkung Lino 19.12.)
 
 Ergänzt „Versand an einen Tag“; es bleibt ein Weg.

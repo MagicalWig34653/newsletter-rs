@@ -34,7 +34,7 @@ Zustellung
   1  Postfach ist voll             carla@example.test
   1  Als unerwünscht abgelehnt     dora@example.test
 
-[Zustellbarkeit prüfen]  ← Platz für B4361309
+(darüber: Domain-Prüfung je Mailserver, B4361309)
 ```
 
 - Jede Sendung zählt **genau einmal**: ohne Fehlermeldung, nicht angekommen (nach Grund), unklar, übersprungen,
@@ -118,11 +118,10 @@ Bestätigungs- und Willkommens-Mails, Rückläufer zu Versänden vor dem Einbau 
 
 ## 4. Zustellbarkeits-Check (B4361309) auf derselben Seite
 
-Die Seite hat zwei Teile: **rückblickend** „Was ist angekommen“ (dieses Konzept) und **vorbeugend** „Kommt unsere
-Post gut an?“ (B4361309: SPF, DKIM, DMARC der Absenderdomain, Spam-Bewertung). Dessen Inhalt legt sein eigenes
-Konzept fest. Schon jetzt gilt: kein zweiter Menüpunkt und dieselben Wörter. Nützlich für dort: Mit dem Abruf aus
-Abschnitt 3 ließe sich eine Test-Mail an die eigene Absenderadresse lesen und ihre Prüfergebnisse anzeigen (nur
-aussagekräftig, wenn der Postausgang solche Mails prüft).
+Die Seite hat zwei Teile: **vorbeugend** „Kommt unsere Post gut an?“ (je Mailserver, oben) und **rückblickend** „Was
+ist angekommen“ (dieses Konzept). Inhalt, Bilder und Größe des ersten Teils stehen in `zustellbarkeit.md`; dessen
+Prüf-Mail nutzt den Abruf aus Abschnitt 3 und ergänzt dessen Regel „nur Zustellberichte laden“ um diese eine Mail.
+Kein zweiter Menüpunkt, dieselben Wörter.
 
 ## 5. Größe und Baupakete
 
@@ -133,7 +132,7 @@ Schätzung; Zeilen einschließlich Tests.
 | **1. Seite und ehrliche Zahlen** | Seite „Zustellung“ aus den vorhandenen Daten, Gründe gruppiert, „übergeben“ statt „zugestellt“ überall, hell/dunkel, 390 px | **M**, ca. 600 Zeilen | 1 Auftrag, 3–4 h |
 | **2a. Abruf** | POP3-Einstellung, Abruf, Probe, Migration, Rechte, E2E mit Mailpit | **M–L**, ca. 1.000 Zeilen | 1 Auftrag, 4–5 h |
 | **2b. Zuordnung** | Zustellberichte zerlegen (neues Paket, z. B. `mail-parser`), Kennung je Sendung, Zahlen und „unzustellbar“ ergänzen, E2E | **M–L**, ca. 1.000 Zeilen | 1 Auftrag, 4–5 h |
-| **3. Zustellbarkeits-Check** | B4361309, eigenes Konzept | offen (grob M) | eigener Auftrag |
+| **3. Zustellbarkeits-Check** | B4361309, siehe `zustellbarkeit.md` | drei Pakete, je M | drei Aufträge |
 
 Reihenfolge 1 → 2a → 2b → 3, nacheinander: Alle berühren `versand.rs` oder `verwaltung.rs`.
 Paket 1 allein beantwortet die Frage nur zum Teil; fertig ist die Karte erst mit Paket 2b.

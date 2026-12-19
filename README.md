@@ -344,6 +344,7 @@ Werkzeuge:
 | `freigeben` | Versand an alle Angemeldeten; nur mit dem Freigabe-Code, den die Person aus der Test-Mail nennt |
 | `anhalten` / `fortsetzen` | Versand anhalten und wieder aufnehmen; verschickte Mails bleiben verschickt |
 | `bericht` | Zustand, gesendet, wartend, übersprungen, nicht erreichbare Adressen mit Grund; bei einem Entwurf die Zahl der Empfänger bei Freigabe |
+| `check_draft` | Spam-Einschätzung zum gespeicherten Entwurf (eigene Regeln zu Links, Betreff, Bildern, Absender); `test_mail_senden` nennt die Hinweise mit. Dasselbe steht am Entwurf unter „Test und Freigabe“. Nur eine Warnung, nichts geht an fremde Dienste |
 | `newsletter_liste` | die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
 | `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
 | `foto_uebernehmen` | Foto aus dem Chat über den Download-Link des Anhangs übernehmen; liefert ein fertiges `<img>` für `entwurf_speichern` |
@@ -395,7 +396,7 @@ Zugriffs-Token (1 Stunde) und ein Refresh-Token (30 Tage, bei jeder Erneuerung e
 vorgelegter Code oder ein wiederverwendetes Refresh-Token sperrt die ganze Anmeldung; `/oauth/revoke`
 widerruft sie (RFC 7009). Tokens stehen nur als SHA-256 in der Datenbank.
 
-Scopes sind die Rechte der Benutzergruppen: `assistent.lesen` (`bericht`, `newsletter_liste`) und
+Scopes sind die Rechte der Benutzergruppen: `assistent.lesen` (`bericht`, `newsletter_liste`, `check_draft`) und
 `assistent.versenden` (alle übrigen Werkzeuge). Ein Token trägt nur Rechte, die die Person selbst hat; jede
 Anfrage prüft Sperre und Rechte neu. `tools/list` zeigt nur erlaubte Werkzeuge, ein Aufruf ohne passenden
 Scope bekommt `403` mit `WWW-Authenticate: Bearer error="insufficient_scope"`. Ohne oder mit ungültigem Token

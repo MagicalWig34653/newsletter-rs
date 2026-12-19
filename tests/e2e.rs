@@ -1528,6 +1528,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         "newsletter_liste",
         "import_mailchimp",
         "newsletter_aendern",
+        "check_draft",
     ] {
         assert!(namen.contains(&n), "{n} fehlt: {namen:?}");
     }

@@ -39,7 +39,8 @@ gib bei entwurf_speichern tags an (Namen zeigt tags), bei mehreren dazu tag_matc
  einer) oder \"all\" (und: alle). Er erreicht nur, wer sich selbst eingetragen hat; die \
 Antwort nennt die Zahl und wie viele den Tag nur von Hand haben. \
 2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
-Person. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
+Person. Nennt die Antwort eine Spam-Einschätzung mit Hinweisen, gib sie in einfachen Worten weiter; sie sperrt \
+nichts. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
 3. freigeben erst, wenn die Person die Test-Mail gesehen hat, ausdrücklich den Versand an alle genannten Empfänger verlangt \
 und dir den Freigabe-Code aus der Test-Mail nennt. Jede Änderung braucht eine neue Test-Mail und damit \
 einen neuen Code. \
@@ -104,6 +105,7 @@ impl Server {
 pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match werkzeug {
         "bericht"
+        | "check_draft"
         | "newsletter_liste"
         | "kunden"
         | "tags"
@@ -455,6 +457,7 @@ impl Server {
             "anhalten" => s.steuern(args, true, &u).await,
             "fortsetzen" => s.steuern(args, false, &u).await,
             "bericht" => s.bericht(args, &u).await,
+            "check_draft" => s.check_draft(args, &u).await,
             "newsletter_liste" => s.liste(args, &u).await,
             "import_mailchimp" => s.import(args, &u).await,
             "foto_uebernehmen" => s.foto(args).await,
@@ -705,14 +708,36 @@ impl Server {
                 versand::audience_phrase(&c, n)
             ),
         };
+        // The mail is out already: a failed assessment only leaves the hints out.
+        let assessment = crate::spam_check::assess(&self.store, &c).await.ok();
+        let hints = assessment
+            .as_ref()
+            .map(|r| format!("\n\n{}", r.summary()))
+            .unwrap_or_default();
         Ok((
             format!(
                 "Test-Mail „[Test] {}“ an {adresse} verschickt. {folge} Oben in der Test-Mail steht der \
                  Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an \
-                 alle ausdrücklich verlangt und dir den Code nennt.",
+                 alle ausdrücklich verlangt und dir den Code nennt.{hints}",
                 c.subject
             ),
-            json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n}),
+            json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment}),
+        ))
+    }
+
+    async fn check_draft(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
+        let r = crate::spam_check::assess(&self.store, &c)
+            .await
+            .map_err(|e| meldung(e, id))?;
+        Ok((
+            format!(
+                "{}\nNur eine Warnung: Freigeben geht trotzdem, und sie ist keine Garantie, dass eine Mail ankommt.",
+                r.summary()
+            ),
+            json!(r),
         ))
     }
 
@@ -1149,6 +1174,15 @@ fn werkzeuge() -> Value {
             "title": "Versandbericht",
             "description": "Stand des Versands: gesendet, wartend, übersprungen und nicht erreichbare Adressen mit Grund; \
                             bei einem Entwurf die Zahl der Empfänger bei Freigabe.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "check_draft",
+            "title": "Spam-Einschätzung zum Entwurf",
+            "description": "Prüft den gespeicherten Entwurf mit eigenen Regeln im Programm auf Merkmale, die nach \
+                            Werbemüll aussehen (Links, Betreff, Bilder, Absender), und nennt je Hinweis die Stelle. \
+                            Verschickt nichts, ruft keine Links auf und gibt nichts an fremde Dienste.",
             "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },

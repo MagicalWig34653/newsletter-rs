@@ -11,6 +11,7 @@
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import Spalten from '../Spalten.svelte';
+  import SpamCheck from '../SpamCheck.svelte';
   import Vorschau from '../Vorschau.svelte';
 
   let { id }: { id: string } = $props();
@@ -324,6 +325,10 @@
             {:else}
               <Meldung art="warnung">Es ist noch kein Mailserver eingerichtet. Ohne ihn geht keine Test-Mail hinaus.</Meldung>
             {/if}
+            <!-- A new saved state is assessed anew. -->
+            {#key JSON.stringify([d.versand.betreff, d.versand.text, d.versand.html, d.versand.mailserver?.absender_adresse])}
+              <SpamCheck {id} unsaved={geaendert} />
+            {/key}
             {#snippet schritt(nr: number, erledigt: boolean, aktuell: boolean, inhalt: Snippet)}
               <li class="flex gap-2.5 {aktuell ? 'font-semibold' : 'text-muted-foreground'}" aria-current={aktuell ? 'step' : undefined}>
                 <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-full border text-xs font-semibold {erledigt ? 'border-ok/40 text-ok' : aktuell ? 'border-primary bg-primary text-primary-foreground' : ''}">
