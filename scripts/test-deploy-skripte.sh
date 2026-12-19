@@ -1779,6 +1779,8 @@ merken() { # CUR -> .env nach stand_merken
 }
 neu; merken ""
 pruefe "Erstinstallation: stable bleibt in der .env stehen" wert_ist "$E" NEWSLETTER_RELEASE_CHANNEL stable
+neu; NEWSLETTER_IMAGE_TAG=1.2.0 merken "" # update.sh has already exported the new tag at this point
+pruefe "  auch wenn update.sh den neuen Stand schon exportiert hat" wert_ist "$E" NEWSLETTER_RELEASE_CHANNEL stable
 neu; merken sha-aaaaaaa
 pruefe "  Bestand ohne Angabe: nichts dazugeschrieben" nicht grep -q '^NEWSLETTER_RELEASE_' "$E"
 neu; echo NEWSLETTER_RELEASE_KANAL=rolling >> "$E"; merken ""

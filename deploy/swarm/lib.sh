@@ -241,7 +241,7 @@ rueckweg_ziel() { # -> PREV aus --tag oder dem gemerkten Vorgänger (liest TAG)
 GITHUB_REPO_API="https://api.github.com/repos/MagicalWig34653/newsletter-rs"
 kanal() {
   local default=stable
-  [ -z "${CUR:-${NEWSLETTER_IMAGE_TAG:-}}" ] || default=rolling
+  [ -z "${CUR-${NEWSLETTER_IMAGE_TAG:-}}" ] || default=rolling # CUR wins even when empty
   printf '%s' "${NEWSLETTER_RELEASE_CHANNEL:-${NEWSLETTER_RELEASE_KANAL:-$default}}"
 }
 github() { curl -fsSL --max-time 20 -H 'Accept: application/vnd.github+json' "$GITHUB_REPO_API/$1"; }
