@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Neu
+- `setup.sh` bietet die tägliche Sicherung an (Frage im Dialog, sonst `--daily-backup`); bestehende Installationen:
+  `sudo scripts/daily-backup.sh` (Compose: `--compose`).
+
 ### Behoben
 - Rechte je Kunde: Jede gesperrte Gruppe nennt ihren Grund, gesperrte Kästchen sind gestrichelt (auch dunkel
   erkennbar). Wer entfernt wurde, steht als „entfernt“ statt „gesperrt“ in der Liste, mit Erklärung zum grauen

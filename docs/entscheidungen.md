@@ -1782,3 +1782,12 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   Marke. Eine nur gesperrte Person lässt sich noch entfernen.
 - **Grund:** Abnahme 20.12.: Nach dem Entfernen war der Zustand nicht von einer Sperre zu unterscheiden.
 - **Offen (Lino):** Ob „Sperren“ neben „Entfernen“ bleibt. Bis dahin bleiben beide, mit Erklärung über der Liste.
+## 2026-12-20 – Tägliche Sicherung bei der Einrichtung (Karte 498B4CF0)
+
+- **Entscheidung:** `setup.sh` (Swarm und Compose) fragt einmal nach der täglichen Sicherung; `scripts/daily-backup.sh`
+  schreibt `/etc/cron.d/newsletter-daily-backup` (03:15 Uhr, als Besitzer der `.env`) und führt nachts denselben Weg aus
+  wie `update.sh` (`NEWSLETTER_BACKUP_COMMAND`, sonst `backup-db.sh` bzw. `backup.sh`). `healthcheck.sh --setup` zählt nur
+  eine cron-Datei, die auf die eigene `.env` zeigt; eine fremde wird nie überschrieben. Ändern lässt sich daran nichts per
+  `settings.sh`: Abschalten heißt Datei löschen, die Werte liest jeder Lauf frisch aus `.env`.
+- **Grund:** `healthcheck.sh` meldete die Sicherung als offen, ohne dass ein Skript sie einrichten konnte. Kein zweiter
+  Sicherungsweg (Eintrag vom 16.12.).
