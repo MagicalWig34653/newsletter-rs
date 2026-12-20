@@ -242,7 +242,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/benutzer/{id}/gruppen",
             post(benutzer_gruppen),
         )
-        .route("/verwaltung/api/protokoll", get(protokoll))
+        .route("/verwaltung/api/audit-log", get(audit_log))
         .route("/verwaltung/api/people/{id}", get(people::person))
         .route(
             "/verwaltung/api/people/{id}/customers",
@@ -4032,11 +4032,37 @@ async fn benutzer_gruppen(
     }
 }
 
-async fn protokoll(State(a): St, h: HeaderMap) -> Response {
+/// The audit log of the chosen customer, filtered and in pages.
+async fn audit_log(State(a): St, h: HeaderMap, Query(q): Query<crate::audit::Query>) -> Response {
     let s = tor!(a, h, false, Some("benutzer.verwalten"));
-    match benutzer::protokoll(&a.o.store.fuer(s.mandant), 200).await {
-        Ok(z) => ok(json!({"zeilen": z})),
-        Err(e) => failure("Protokoll lesen", e),
+    let st = a.o.store.fuer(s.mandant);
+    let person = match q.person.as_deref().filter(|p| !p.is_empty()) {
+        Some(p) => match p.parse::<u64>() {
+            Ok(id) => Some(id),
+            Err(_) => return fehler(StatusCode::BAD_REQUEST, "Diese Person gibt es nicht."),
+        },
+        None => None,
+    };
+    let mut filter = match q.filter() {
+        Ok(f) => f,
+        Err(e) => return fehler(StatusCode::BAD_REQUEST, &e),
+    };
+    filter.person = person;
+    let object = filter.object.clone();
+    let page = crate::audit::list(&st, &filter, |right| s.zugriff.hat(right)).await;
+    let object_label = match &object {
+        Some((kind, id)) => crate::audit::object_label(&st, kind, *id).await.map(Some),
+        None => Ok(None),
+    };
+    match (page, crate::audit::choices(&st).await, object_label) {
+        (Ok(page), Ok(filters), Ok(object_label)) => ok(json!({
+            "entries": page.entries,
+            "more": page.more,
+            "total": page.total,
+            "filters": filters,
+            "object_label": object_label,
+        })),
+        (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => failure("Protokoll lesen", e),
     }
 }
 
