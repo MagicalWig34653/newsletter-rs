@@ -11,7 +11,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Person, Bereich, Aktion, Zeitraum und Objekt, ältere Einträge über „Mehr laden“. Auch über den Assistenten
   (`audit_log`). Empfänger-Adressen erscheinen dort nicht.
 
+- Die Seitenleiste lässt sich am Laptop auf Symbole einklappen (Knopf oben links oder ⌘B bzw. Strg+B). Die Namen
+  erscheinen beim Zeigen und mit der Tastatur, der Zustand bleibt gemerkt. Am Handy bleibt das Menü wie bisher.
+
 ### Geändert
+- Ein Entwurf nutzt ab 1280 px die ganze Fensterbreite.
 - Tag-Liste: Die Spalte heißt „Personen“, die Liste ist höchstens 880 px breit (Zahl und „Bearbeiten“ rücken näher an den
   Namen), und ein Tag ohne Personen zeigt grau „Noch niemand“ statt eines Links „0 Personen“ (Karte 7E084740).
 
