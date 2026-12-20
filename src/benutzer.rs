@@ -755,16 +755,27 @@ pub async fn anlegen(
     let mine = actor_access(&mut tx, st.mandant(), von).await?;
     let ids = gruppen_ids(&mut tx, st.mandant(), gruppen).await?;
     require_groups(&mut tx, st.mandant(), &mine, &ids).await?;
-    let vorhanden: Option<(u64, i64, i64)> = sqlx::query_as(
+    let vorhanden: Option<(u64, i64, i64, i64, String)> = sqlx::query_as(
         "SELECT u.id, EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id AND k.mandant_id = ?), \
-         u.disabled_at IS NOT NULL FROM users u WHERE u.email_norm = ? FOR UPDATE",
+         u.disabled_at IS NOT NULL, u.removed_at IS NOT NULL, u.name FROM users u WHERE u.email_norm = ? FOR UPDATE",
     )
     .bind(st.mandant())
     .bind(crate::store::norm_key(&email))
     .fetch_optional(&mut *tx)
     .await?;
     let (id, token) = match vorhanden {
-        Some((_, mitglied, gesperrt)) if mitglied != 0 || gesperrt != 0 => {
+        // A locked person of this customer is in the list: name the state shown there and the way back.
+        Some((_, mitglied, gesperrt, removed, known)) if mitglied != 0 && gesperrt != 0 => {
+            let state = if removed != 0 {
+                "wurde entfernt"
+            } else {
+                "ist gesperrt"
+            };
+            return Err(StoreError::State(format!(
+                "{known} {state} und steht noch in der Liste. Nicht neu einladen, sondern dort bei {known} „Entsperren“ wählen."
+            )));
+        }
+        Some((_, mitglied, gesperrt, ..)) if mitglied != 0 || gesperrt != 0 => {
             return Err(StoreError::State(SCHON_DA.into()));
         }
         Some(_) if !darf_verbinden => {
@@ -772,7 +783,7 @@ pub async fn anlegen(
                 "Diese Adresse hat schon einen Zugang bei einem anderen Kunden. Den zusätzlichen Zugang richtet ein, wer alle Kunden verwaltet.".into(),
             ));
         }
-        Some((id, _, _)) => {
+        Some((id, ..)) => {
             mitgliedschaft(&mut tx, st.mandant(), id, gruppen).await?;
             (id, None)
         }

@@ -2315,6 +2315,23 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
         (b["removed"].clone(), b["removable"].clone())
     };
     assert_eq!(state(alone.id).await, (json!(true), json!(false)));
+    // Inviting the address again names the state and the way back, not "already has access".
+    let invite = async |email: &str| {
+        let r = e
+            .post(
+                lead,
+                "/verwaltung/api/benutzer",
+                json!({"email": email, "name": "Again", "gruppen": ["ReadOne"]}),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+        r.body
+    };
+    let again = invite("alone@example.test").await;
+    assert!(
+        again.contains("wurde entfernt") && again.contains("„Entsperren“"),
+        "{again}"
+    );
     let paused = e.person("paused@example.test", &["ReadOne"]).await;
     let base = format!("/verwaltung/api/benutzer/{}", paused.id);
     let r = e.post(lead, &format!("{base}/sperren"), json!({})).await;
@@ -2329,6 +2346,11 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
         assert_eq!(r.status, StatusCode::OK, "{action}: {}", r.body);
     }
     assert_eq!(state(paused.id).await, (json!(false), json!(true)));
+    let again = invite("paused@example.test").await;
+    assert!(
+        again.contains("ist gesperrt") && again.contains("„Entsperren“"),
+        "{again}"
+    );
 }
 
 #[tokio::test]
