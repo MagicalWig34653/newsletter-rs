@@ -13,6 +13,7 @@ B="${BASH:-bash}"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
 unset NO_COLOR NEWSLETTER_FARBE NEWSLETTER_UI NO_TUI # die Prüfungen setzen sie selbst
+export NEWSLETTER_CRON_DIR="$WORK/no-cron" # never depend on the cron of the host (Linux CI has /etc/cron.d)
 export STUB_LOG="$WORK/stub.log" STUB_DIR="$WORK/stub"
 mkdir -p "$STUB_DIR"
 
@@ -1181,6 +1182,9 @@ pruefe "compose setup.sh --smtp-host: unbekannt (Postausgang steht in der Verwal
 CL="$WORK/compose-zeile"; projekt "$CL"; : > "$STUB_LOG"
 printf 'newsletter.example.test\n\nj\n' | NEWSLETTER_UI=zeile PATH="$BIN2:$PATH" "$B" "$CL/deploy/compose/setup.sh" --no-deploy > "$WORK/cl.out" 2>&1; rc=$?
 pruefe "compose setup.sh Zeilenmodus: zwei Fragen, kein Postausgang" bash -c '[ "$1" = 0 ] && ! grep -q "Postausgang (SMTP" "$2"' _ "$rc" "$WORK/cl.out"
+CLB="$WORK/compose-line-backup"; projekt "$CLB"; mkdir -p "$WORK/cron-line"
+printf 'newsletter.example.test\n\nj\nj\n' | NEWSLETTER_CRON_DIR="$WORK/cron-line" NEWSLETTER_UI=zeile PATH="$BIN2:$PATH" "$B" "$CLB/deploy/compose/setup.sh" --no-deploy > "$WORK/clb.out" 2>&1; rc=$?
+pruefe "compose setup.sh on a server with cron: one more answer installs the daily backup" bash -c '[ "$1" = 0 ] && grep -q "compose-line-backup/.env" "$2"' _ "$rc" "$WORK/cron-line/newsletter-daily-backup"
 CP2="$WORK/compose-port"; projekt "$CP2"; : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CP2/deploy/compose/setup.sh" --port 18080 --yes --domain newsletter.example.test --tag sha-aaaaaaa > "$WORK/cp2.out" 2>&1 </dev/null; rc=$?
 pruefe "compose setup.sh --port 18080: Exit 0" gleich "$rc" 0
