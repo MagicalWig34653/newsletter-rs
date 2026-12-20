@@ -83,19 +83,24 @@
   const fortschritt = $derived(d && d.bericht.total > 0 ? (d.bericht.sent + d.bericht.failed.length + d.bericht.skipped) / d.bericht.total : 0);
 </script>
 
-<a class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/campaigns')}><ArrowLeft size={16} aria-hidden="true" />Alle Versände</a>
+{#snippet back()}
+  <a class="page-back mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/campaigns')}><ArrowLeft size={16} aria-hidden="true" />Alle Versände</a>
+{/snippet}
 
 {#if fehler && !d}
+  {@render back()}
   <Ladefehler text={fehler} {erneut} endgueltig={nichtDa} />
 {:else if !d}
+  {@render back()}
   <h1 class="mb-6">Versand</h1>
-  <Laden form="formular" />
+  <div class="page-scroll page-columns"><Laden form="formular" /></div>
 {:else}
   {@const b = d}
   <!-- Ein Ausfall beim Nachladen: der letzte Stand bleibt stehen; klappt das Nachladen wieder, verschwindet der Hinweis. -->
   {#if fehler}<div class="mb-4"><Ladefehler text="{fehler} Angezeigt wird der letzte Stand." {erneut} /></div>{/if}
-  <div class="mb-6">
-    <h1 class="break-words">{d.versand.betreff}</h1>
+  <div class="page-head mb-6">
+    {@render back()}
+    <h1 class="min-w-0 break-words" title={d.versand.betreff}>{d.versand.betreff}</h1>
     {#if d.versand.tags.length}<p class="m-0 text-sm">Empfänger: {tagsLabel(d.versand.tags, d.versand.tag_match)}</p>{/if}
     <p class="m-0 text-muted-foreground">{d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
     {#if d.versand.status === 'done' && (app.darf('versand.bearbeiten') || app.darf('superadmin'))}

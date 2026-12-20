@@ -29,26 +29,28 @@
   {/snippet}
 </Kopf>
 
-{#if fehler}
-  <Ladefehler text={fehler} erneut={laden} />
-{:else if !liste}
-  <Laden />
-{:else if liste.length === 0}
-  <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-    Noch keine Entwürfe. {#if app.darf('versand.bearbeiten')}Mit „Neuer Entwurf“ beginnt der nächste Newsletter.{' '}{/if}Schon verschickte Newsletter stehen unter <a class="font-medium underline underline-offset-4" href={href('/campaigns')}>Versände</a>.
-  </div>
-{:else}
-  <ul class="m-0 flex list-none flex-col gap-2 p-0">
-    {#each liste as v (v.id)}
-      <li>
-        <a class="flex flex-col gap-2 rounded-xl border p-4 hover:bg-muted sm:flex-row sm:items-center sm:justify-between" href={href(`/drafts/${v.id}`)}>
-          <span class="min-w-0">
-            <span class="block truncate font-medium">{v.betreff}</span>
-            <span class="block text-xs text-muted-foreground">Angelegt {datum(v.angelegt)}</span>
-          </span>
-          <span class="inline-flex h-6 w-fit items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap text-muted-foreground">Entwurf</span>
-        </a>
-      </li>
-    {/each}
-  </ul>
-{/if}
+<div class="page-scroll">
+  {#if fehler}
+    <Ladefehler text={fehler} erneut={laden} />
+  {:else if !liste}
+    <Laden />
+  {:else if liste.length === 0}
+    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+      Noch keine Entwürfe. {#if app.darf('versand.bearbeiten')}Mit „Neuer Entwurf“ beginnt der nächste Newsletter.{' '}{/if}Schon verschickte Newsletter stehen unter <a class="font-medium underline underline-offset-4" href={href('/campaigns')}>Versände</a>.
+    </div>
+  {:else}
+    <ul class="m-0 flex list-none flex-col gap-2 p-0">
+      {#each liste as v (v.id)}
+        <li>
+          <a class="flex flex-col gap-2 rounded-xl border p-4 hover:bg-muted sm:flex-row sm:items-center sm:justify-between" href={href(`/drafts/${v.id}`)}>
+            <span class="min-w-0">
+              <span class="block truncate font-medium">{v.betreff}</span>
+              <span class="block text-xs text-muted-foreground">Angelegt {datum(v.angelegt)}</span>
+            </span>
+            <span class="inline-flex h-6 w-fit items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap text-muted-foreground">Entwurf</span>
+          </a>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</div>

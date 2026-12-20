@@ -239,39 +239,122 @@
   }
 </script>
 
-<a class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href(resume ? `/campaigns/${id}` : '/drafts')}><ArrowLeft size={16} aria-hidden="true" />{resume ? 'Zurück zum Versand' : 'Alle Entwürfe'}</a>
+{#snippet back()}
+  <a class="page-back mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href(resume ? `/campaigns/${id}` : '/drafts')}><ArrowLeft size={16} aria-hidden="true" />{resume ? 'Zurück zum Versand' : 'Alle Entwürfe'}</a>
+{/snippet}
 
 {#if fehler}
+  {@render back()}
   <Ladefehler text={fehler} erneut={laden} endgueltig={nichtDa} />
 {:else if !neu && (!d || (d.versand.tags.length && mayChoose === null && !tagsFailed && app.darf('versand.bearbeiten')))}
+  {@render back()}
   <h1 class="mb-6">{resume ? 'Text ändern' : 'Entwurf'}</h1>
-  <Laden form="formular" />
+  <div class="page-scroll page-columns"><Laden form="formular" /></div>
 {:else}
-  <div class="mb-6">
-    <h1 class="break-words">{neu ? 'Neuer Entwurf' : d?.versand.betreff}</h1>
+  <div class="page-head mb-6">
+    {@render back()}
+    <h1 class="min-w-0 break-words" title={neu ? undefined : d?.versand.betreff}>{neu ? 'Neuer Entwurf' : d?.versand.betreff}</h1>
     {#if d}<p class="m-0 text-muted-foreground">{resume ? 'Angehaltener Versand' : 'Entwurf'} · angelegt {zeit(d.versand.angelegt)}</p>{/if}
+    <!-- In the head, not as a box above the columns: at 1280x800 a box pushes the resume button out of view. -->
+    {#if resume && d}<p class="m-0 text-sm font-medium">{d.bericht.sent === 0 ? 'Noch hat niemand die Mail bekommen.' : `${people(d.bericht.sent)} ${d.bericht.sent === 1 ? 'hat' : 'haben'} die Mail schon.`} {d.bericht.pending === 1 ? 'Änderungen bekommt nur die eine noch offene Person.' : `Änderungen bekommen nur die ${zahl(d.bericht.pending)} noch offenen Empfänger.`}</p>{/if}
     {#if d && !neu && !resume && app.darf('superadmin')}
       <div class="mt-3"><Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} /></div>
     {/if}
   </div>
 
   {#if note}<div class="mb-4"><Meldung art="ok">{note}</Meldung></div>{/if}
-  {#if resume && d}
-    <div class="mb-4"><Meldung art="info">{d.bericht.sent === 0 ? 'Noch hat niemand die Mail bekommen.' : `${people(d.bericht.sent)} ${d.bericht.sent === 1 ? 'hat' : 'haben'} die Mail schon.`} {d.bericht.pending === 1 ? 'Änderungen bekommt nur die eine noch offene Person.' : `Änderungen bekommen nur die ${zahl(d.bericht.pending)} noch offenen Empfänger.`}</Meldung></div>
-  {/if}
 
   <!-- Rückmeldungen zu Test und Freigabe stehen im Kasten „Test und Freigabe“ (auf dem Handy sonst außer Sicht). -->
   {#if meldung && (neu || !d)}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
+  {#snippet release()}
+    {#if d}
+      <section class="draft-release flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="freigabe">
+        <h2 id="freigabe" class="m-0 text-base">{resume ? 'Test und Fortsetzen' : 'Test und Freigabe'}</h2>
+        {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
+        {#if resume && !d.bericht.release_pending && !geaendert}
+          <p class="m-0 text-sm text-muted-foreground">Noch nichts geändert. Ohne Änderung läuft der Versand auf seiner Seite mit „Fortsetzen“ weiter.</p>
+        {:else}
+        {#if auswahl.length > 1}
+          <Feld id="mailserver" titel="Versenden über" hinweis={d.versand.mailserver ? `Absender: ${d.versand.mailserver.absender_name} <${d.versand.mailserver.absender_adresse}>` : 'Bestimmt Absender und Postfach dieses Newsletters.'}>
+            <select id="mailserver" class="h-9 rounded-md border bg-background px-3 text-sm" value={d.versand.mailserver?.id ?? ''} onchange={mailserverWaehlen} disabled={laeuft} aria-describedby="mailserver-hinweis">
+              {#each auswahl as m (m.id)}<option value={m.id}>{msText(m)}</option>{/each}
+            </select>
+          </Feld>
+        {:else if d.versand.mailserver}
+          <p class="m-0 text-sm text-muted-foreground">Absender: {d.versand.mailserver.absender_name} &lt;{d.versand.mailserver.absender_adresse}&gt;</p>
+        {:else}
+          <Meldung art="warnung">Es ist noch kein Mailserver eingerichtet. Ohne ihn geht keine Test-Mail hinaus.</Meldung>
+        {/if}
+        <!-- A new saved state is assessed anew. -->
+        <div class="draft-spam">
+          {#key JSON.stringify([d.versand.betreff, d.versand.text, d.versand.html, d.versand.mailserver?.absender_adresse])}
+            <SpamCheck {id} unsaved={geaendert} />
+          {/key}
+        </div>
+        {#snippet schritt(nr: number, erledigt: boolean, aktuell: boolean, inhalt: Snippet)}
+          <li class="flex gap-2.5 {aktuell ? 'font-semibold' : 'text-muted-foreground'}" aria-current={aktuell ? 'step' : undefined}>
+            <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-full border text-xs font-semibold {erledigt ? 'border-ok/40 text-ok' : aktuell ? 'border-primary bg-primary text-primary-foreground' : ''}">
+              {#if erledigt}<Check size={12} />{:else}{nr}{/if}
+            </span>
+            <span class="min-w-0">{@render inhalt()}</span>
+          </li>
+        {/snippet}
+        {#snippet eins()}
+          {#if getestet}
+            <span class="sr-only">Erledigt: </span>Test-Mail verschickt.
+            <button type="button" class="ml-1 cursor-pointer border-0 bg-transparent p-0 py-1 text-sm font-normal underline underline-offset-4 hover:text-foreground disabled:opacity-50" disabled={laeuft} onclick={testen}>Erneut senden</button>
+          {:else}
+            Test-Mail an die eigene Adresse ({app.sitzung?.benutzer.email}) schicken und prüfen.
+          {/if}
+        {/snippet}
+        {#snippet zwei()}Den sechsstelligen Code aus der Test-Mail hier eingeben.{/snippet}
+        {#snippet drei()}
+          {#if resume}
+            Danach läuft der Versand mit der neuen Fassung weiter.
+          {:else if audienceChanged}
+            Danach geht der Newsletter an die oben gewählten Empfänger. Die Zahl steht hier nach dem Speichern.
+          {:else if savedGone}
+            Freigeben geht erst, wenn oben neue Empfänger gewählt und gespeichert sind.
+          {:else if savedLabel}
+            Danach geht der Newsletter an {people(d!.empfaenger_bei_freigabe)} {savedLabel}.
+          {:else}
+            Danach geht der Newsletter an {subscribers(d!.empfaenger_bei_freigabe)}.
+          {/if}
+        {/snippet}
+        <ol class="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+          {@render schritt(1, getestet, !getestet, eins)}
+          {@render schritt(2, false, getestet, zwei)}
+          {@render schritt(3, false, false, drei)}
+        </ol>
+        {#if !getestet}
+          <Button variant="outline" disabled={laeuft} onclick={testen}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
+        {/if}
+        {#if app.darf('versand.freigeben')}
+          <form class="flex flex-col gap-3" onsubmit={freigeben} novalidate>
+            <Feld id="code" titel="Code aus der Test-Mail" hinweis={d.versand.getestet ? `Der Code gilt für den aktuellen Stand${resume ? '' : ' des Entwurfs'}.` : 'Erst nach einer Test-Mail mit dem aktuellen Stand möglich.'}>
+              <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!d.versand.getestet || geaendert} aria-describedby="code-hinweis" />
+            </Feld>
+            <Button type="submit" class="h-auto min-h-9 py-1.5 whitespace-normal" disabled={laeuft || !d.versand.getestet || geaendert || (nobody && !resume) || code.trim().length !== 6}>{resume ? `Fortsetzen an ${zahl(d.bericht.pending)} offene Empfänger` : audienceChanged ? 'Freigeben und versenden' : `An ${zahl(d.empfaenger_bei_freigabe)} Empfänger freigeben und versenden`}</Button>
+          </form>
+        {:else}
+          <p class="m-0 text-sm text-muted-foreground">{resume ? 'Fortsetzen' : 'Freigeben'} darf eine Person mit dem Recht „Versand freigeben“.</p>
+        {/if}
+        {/if}
+      </section>
+    {/if}
+  {/snippet}
+
   {#if bearbeitbar && !locked}
-    <Spalten linksTitel="Schreiben">
+    <Spalten linksTitel="Schreiben" third={neu ? undefined : release}>
       {#snippet links()}
-        <form class="flex flex-col gap-4 rounded-xl border p-5" onsubmit={speichern} novalidate>
+        <form class="draft-form flex flex-col gap-4 rounded-xl border p-5" onsubmit={speichern} novalidate>
           <h2 class="m-0 text-base">Inhalt</h2>
           {#if showChoice}
             <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" disabled={laeuft} aria-describedby="audience-hinweis">
               <legend class="mb-1 p-0 text-sm font-medium">Empfänger</legend>
               <p class="m-0 text-sm text-muted-foreground">Ohne Haken geht der Newsletter an alle Abonnenten. Mit Haken nur an Personen mit diesen Tags.</p>
+              <div class="draft-tags flex flex-col gap-2">
               {#each tagChoices as t (t.id)}
                 <label class="flex items-start gap-2 text-sm">
                   <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" checked={picked.includes(t.id)} onchange={(e) => toggleTag(t.id, e.currentTarget.checked)} />
@@ -284,6 +367,7 @@
                   <span>Gelöschter Tag</span>
                 </label>
               {/each}
+              </div>
               {#if picked.length > 1}
                 <div class="mt-1 flex flex-col gap-2 rounded-md border p-3" role="radiogroup" aria-labelledby="match-title">
                   <span id="match-title" class="text-sm font-medium">Wer bekommt die Mail?</span>
@@ -314,9 +398,11 @@
           <Feld id="betreff" titel="Betreff" fehler={feldFehler.betreff}>
             <Input id="betreff" bind:value={betreff} oninput={() => (geaendert = true)} maxlength={255} aria-invalid={feldFehler.betreff ? 'true' : undefined} aria-describedby={feldFehler.betreff ? 'betreff-fehler' : undefined} />
           </Feld>
+          <div class="draft-text">
           <Feld id="text" titel="Text" hinweis={picked.length ? 'Reiner Text. Der Link zum Austragen wird automatisch angehängt.' : 'Reiner Text. Der Abmeldelink wird automatisch angehängt.'} fehler={feldFehler.text}>
             <Textarea id="text" rows={14} bind:value={text} oninput={() => (geaendert = true)} aria-invalid={feldFehler.text ? 'true' : undefined} aria-describedby="text-hinweis{feldFehler.text ? ' text-fehler' : ''}" />
           </Feld>
+          </div>
           <details class="rounded-lg border px-3 py-2" bind:open={htmlOpen}>
             <summary class="cursor-pointer text-sm font-medium">HTML-Fassung (freiwillig)</summary>
             <div class="mt-3">
@@ -325,84 +411,10 @@
               </Feld>
             </div>
           </details>
-          <div class="flex flex-wrap gap-2">
+          <div class="draft-save flex flex-wrap gap-2">
             <Button type="submit" variant={neu ? 'default' : 'outline'} disabled={laeuft || (!neu && !geaendert) || (neu && mayChoose === null)}>{neu ? 'Entwurf anlegen' : 'Speichern'}</Button>
           </div>
         </form>
-
-        {#if !neu && d}
-          <section class="flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="freigabe">
-            <h2 id="freigabe" class="m-0 text-base">{resume ? 'Test und Fortsetzen' : 'Test und Freigabe'}</h2>
-            {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-            {#if resume && !d.bericht.release_pending && !geaendert}
-              <p class="m-0 text-sm text-muted-foreground">Noch nichts geändert. Ohne Änderung läuft der Versand auf seiner Seite mit „Fortsetzen“ weiter.</p>
-            {:else}
-            {#if auswahl.length > 1}
-              <Feld id="mailserver" titel="Versenden über" hinweis={d.versand.mailserver ? `Absender: ${d.versand.mailserver.absender_name} <${d.versand.mailserver.absender_adresse}>` : 'Bestimmt Absender und Postfach dieses Newsletters.'}>
-                <select id="mailserver" class="h-9 rounded-md border bg-background px-3 text-sm" value={d.versand.mailserver?.id ?? ''} onchange={mailserverWaehlen} disabled={laeuft} aria-describedby="mailserver-hinweis">
-                  {#each auswahl as m (m.id)}<option value={m.id}>{msText(m)}</option>{/each}
-                </select>
-              </Feld>
-            {:else if d.versand.mailserver}
-              <p class="m-0 text-sm text-muted-foreground">Absender: {d.versand.mailserver.absender_name} &lt;{d.versand.mailserver.absender_adresse}&gt;</p>
-            {:else}
-              <Meldung art="warnung">Es ist noch kein Mailserver eingerichtet. Ohne ihn geht keine Test-Mail hinaus.</Meldung>
-            {/if}
-            <!-- A new saved state is assessed anew. -->
-            {#key JSON.stringify([d.versand.betreff, d.versand.text, d.versand.html, d.versand.mailserver?.absender_adresse])}
-              <SpamCheck {id} unsaved={geaendert} />
-            {/key}
-            {#snippet schritt(nr: number, erledigt: boolean, aktuell: boolean, inhalt: Snippet)}
-              <li class="flex gap-2.5 {aktuell ? 'font-semibold' : 'text-muted-foreground'}" aria-current={aktuell ? 'step' : undefined}>
-                <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-full border text-xs font-semibold {erledigt ? 'border-ok/40 text-ok' : aktuell ? 'border-primary bg-primary text-primary-foreground' : ''}">
-                  {#if erledigt}<Check size={12} />{:else}{nr}{/if}
-                </span>
-                <span class="min-w-0">{@render inhalt()}</span>
-              </li>
-            {/snippet}
-            {#snippet eins()}
-              {#if getestet}
-                <span class="sr-only">Erledigt: </span>Test-Mail verschickt.
-                <button type="button" class="ml-1 cursor-pointer border-0 bg-transparent p-0 py-1 text-sm font-normal underline underline-offset-4 hover:text-foreground disabled:opacity-50" disabled={laeuft} onclick={testen}>Erneut senden</button>
-              {:else}
-                Test-Mail an die eigene Adresse ({app.sitzung?.benutzer.email}) schicken und prüfen.
-              {/if}
-            {/snippet}
-            {#snippet zwei()}Den sechsstelligen Code aus der Test-Mail hier eingeben.{/snippet}
-            {#snippet drei()}
-              {#if resume}
-                Danach läuft der Versand mit der neuen Fassung weiter.
-              {:else if audienceChanged}
-                Danach geht der Newsletter an die oben gewählten Empfänger. Die Zahl steht hier nach dem Speichern.
-              {:else if savedGone}
-                Freigeben geht erst, wenn oben neue Empfänger gewählt und gespeichert sind.
-              {:else if savedLabel}
-                Danach geht der Newsletter an {people(d!.empfaenger_bei_freigabe)} {savedLabel}.
-              {:else}
-                Danach geht der Newsletter an {subscribers(d!.empfaenger_bei_freigabe)}.
-              {/if}
-            {/snippet}
-            <ol class="m-0 flex list-none flex-col gap-2 p-0 text-sm">
-              {@render schritt(1, getestet, !getestet, eins)}
-              {@render schritt(2, false, getestet, zwei)}
-              {@render schritt(3, false, false, drei)}
-            </ol>
-            {#if !getestet}
-              <Button variant="outline" disabled={laeuft} onclick={testen}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
-            {/if}
-            {#if app.darf('versand.freigeben')}
-              <form class="flex flex-col gap-3" onsubmit={freigeben} novalidate>
-                <Feld id="code" titel="Code aus der Test-Mail" hinweis={d.versand.getestet ? `Der Code gilt für den aktuellen Stand${resume ? '' : ' des Entwurfs'}.` : 'Erst nach einer Test-Mail mit dem aktuellen Stand möglich.'}>
-                  <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!d.versand.getestet || geaendert} aria-describedby="code-hinweis" />
-                </Feld>
-                <Button type="submit" disabled={laeuft || !d.versand.getestet || geaendert || (nobody && !resume) || code.trim().length !== 6}>{resume ? `Fortsetzen an ${zahl(d.bericht.pending)} offene Empfänger` : audienceChanged ? 'Freigeben und versenden' : `An ${zahl(d.empfaenger_bei_freigabe)} Empfänger freigeben und versenden`}</Button>
-              </form>
-            {:else}
-              <p class="m-0 text-sm text-muted-foreground">{resume ? 'Fortsetzen' : 'Freigeben'} darf eine Person mit dem Recht „Versand freigeben“.</p>
-            {/if}
-            {/if}
-          </section>
-        {/if}
       {/snippet}
       {#snippet rechts()}
         <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tags={mayChoose ? picked : undefined} {match} mailserverId={d?.versand.mailserver?.id ?? null} />
@@ -414,6 +426,8 @@
     {#if locked}
       <div class="mb-4"><Meldung art="warnung">Dieser Entwurf geht nur an Personen {savedLabel}. Bearbeiten, testen und freigeben darf eine Person mit Rechten für alle Newsletter.</Meldung></div>
     {/if}
-    <Vorschau id={d.versand.id} betreff={d.versand.betreff} text={d.versand.text} html={d.versand.html ?? ''} mailserverId={d.versand.mailserver?.id ?? null} />
+    <div class="page-scroll">
+      <Vorschau id={d.versand.id} betreff={d.versand.betreff} text={d.versand.text} html={d.versand.html ?? ''} mailserverId={d.versand.mailserver?.id ?? null} />
+    </div>
   {/if}
 {/if}

@@ -42,6 +42,12 @@ async function images(name, at, page = p) {
     await page.setViewportSize(viewport);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     const open = (await page.getByRole('dialog').count()) > 0;
+    // Overview pages fit a laptop window (card CF59EC27); "Einstellungen" is a long form and scrolls.
+    if (device === 'desktop' && !open && !name.startsWith('newsletter-'))
+      await page.waitForFunction(() => document.documentElement.scrollHeight <= window.innerHeight, null, { timeout: 5000 })
+        .catch(() => assert.fail(`${name} needs vertical scrolling at 1280x800`));
+    // Nothing is still loading; a preview that stays on its placeholder fails here.
+    await page.waitForFunction(() => ![...document.querySelectorAll('[data-testid="platzhalter"]')].some((e) => e.checkVisibility()), null, { timeout: 10000 });
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await setScreenshotColorScheme(page, mode);
@@ -148,6 +154,10 @@ await section.getByText(/Code/).filter({ hasText: /stimmt nicht|falsch|passt nic
 await images('edit-paused-wrong-code', section);
 await section.getByLabel('Code aus der Test-Mail').fill(code);
 await images('edit-paused-code', section);
+// The resume button is in view without scrolling its column, also with the error of a wrong code above it.
+await section.evaluate((e) => { e.scrollTop = 0; });
+const cut = await submit.evaluate((b) => b.getBoundingClientRect().bottom - Math.min(b.closest('section').getBoundingClientRect().bottom, window.innerHeight));
+assert.ok(cut <= 0, `resume button cut off by ${cut}px at 1280x800`);
 await submit.click();
 await message('Der Versand läuft mit der neuen Fassung weiter.');
 await message('1 Person hatte die Mail schon in der früheren Fassung.');
