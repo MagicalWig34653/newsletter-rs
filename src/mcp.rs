@@ -112,6 +112,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "tags"
         | "groups"
         | "people"
+        | "person"
         | "interessenten"
         | "optin_ways"
         | "customer_link_check"
@@ -136,6 +137,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "optin_way_publish"
         | "optin_way_link_address"
         | "person_customers"
+        | "person_edit"
+        | "person_access"
         | "customer_assign"
         | "mail_server_default"
         | "mail_server_test"
@@ -193,6 +196,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 mod assign;
 mod groups;
 mod mail_servers;
+mod people;
 mod tags;
 
 /// Way of the address in mails as the assistant names it.
@@ -498,6 +502,9 @@ impl Server {
             // People and assignments reach across all customers: no customer selection, superadmins only.
             "people" => return self.people(user).await,
             "person_customers" => return self.person_customers(args, user).await,
+            "person" => return self.person(args, user).await,
+            "person_edit" => return self.person_edit(args, user).await,
+            "person_access" => return self.person_access(args, user).await,
             "customer_assign" => return self.customer_assign(args, user).await,
             // Shared mail servers belong to the operator: no customer selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
@@ -1321,6 +1328,7 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.extend(assign::tools());
+        l.extend(people::tools());
         l.extend(mail_servers::tools());
         l.push(json!({
             "name": "customer_link_check",

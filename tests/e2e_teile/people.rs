@@ -166,7 +166,7 @@ async fn people_active_person_can_be_edited() {
     assert_eq!(page["sign_in"]["password"], true, "{page}");
     edit_everything(&app, &chef, id, "aktiv").await;
     // Who had set up a sign-in hears about the new address at the old one.
-    let notice = app.mail_id(&old, "Anmelde-Adresse wurde geändert").await;
+    let notice = app.mail_id(&old, "Ihre Anmelde-Adresse wurde geändert").await;
     assert!(app.mail_text(&notice).await.contains("neu"), "{old}");
 }
 
@@ -185,7 +185,7 @@ async fn people_invited_person_can_be_edited() {
     app.ok_post(&chef, &format!("benutzer/{id}/link"), json!({}))
         .await;
     let email = page["person"]["email"].as_str().unwrap();
-    app.mail_id(email, "Zugang zur Newsletter").await;
+    app.mail_id(email, "Neuer Zugangslink").await;
 }
 
 #[tokio::test]

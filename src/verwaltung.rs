@@ -239,10 +239,20 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(benutzer_gruppen),
         )
         .route("/verwaltung/api/protokoll", get(protokoll))
-        .route("/verwaltung/api/people/{id}", get(assign::person))
+        .route("/verwaltung/api/people/{id}", get(people::person))
         .route(
             "/verwaltung/api/people/{id}/customers",
-            post(assign::person_change),
+            post(people::person_change),
+        )
+        .route("/verwaltung/api/people/{id}/name", post(people::name))
+        .route("/verwaltung/api/people/{id}/email", post(people::email))
+        .route(
+            "/verwaltung/api/people/{id}/sign-out",
+            post(people::sign_out),
+        )
+        .route(
+            "/verwaltung/api/people/{id}/manages-all",
+            post(people::manages_all),
         )
         .route("/verwaltung/api/assign/targets", get(assign::targets))
         .route("/verwaltung/api/assign/preview", post(assign::preview))
@@ -574,6 +584,7 @@ mod assign;
 mod assignments;
 mod contact_groups;
 mod link_address;
+mod people;
 mod tags;
 mod ways;
 pub(crate) use ways::way_with_snippet;
@@ -954,7 +965,7 @@ async fn abmelden(State(a): St, h: HeaderMap) -> Response {
 
 /// Wofür ein Einrichtungslink verschickt wird.
 #[derive(Clone, Copy)]
-enum LinkArt {
+pub(crate) enum LinkArt {
     /// Neuer Zugang aus der Oberfläche.
     Einladung,
     /// Ein Verwalter schickt einen neuen Link (z. B. nach Geräteverlust).
@@ -974,7 +985,7 @@ fn link_betreff(sender: &str, art: LinkArt) -> String {
     }
 }
 
-fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> crate::mailer::Mail {
+pub(crate) fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> crate::mailer::Mail {
     let betreff = link_betreff(sender, art);
     let (einleitung, dauer) = match art {
         LinkArt::Einladung => (
@@ -1374,6 +1385,25 @@ fn anmeldeadresse_betreff(sender: &str) -> String {
     format!("Bitte bestätigen: Ihre neue Anmelde-Adresse ({sender})")
 }
 
+fn address_changed_subject(sender: &str) -> String {
+    format!("Ihre Anmelde-Adresse wurde geändert ({sender})")
+}
+
+/// The notice to the old address after a change, by the person or by the administration.
+pub(crate) fn address_changed_mail(sender: &str, to: &str, new: &str) -> crate::mailer::Mail {
+    crate::mailer::Mail {
+        to: to.to_string(),
+        subject: address_changed_subject(sender),
+        body: format!(
+            "Guten Tag,\n\nfür Ihren Zugang zur Newsletter-Verwaltung gilt ab jetzt die Adresse \
+             {new}.\n\nWenn Sie das nicht waren, melden Sie sich bitte sofort bei Ihrer \
+             Verwaltung.\n\nFreundliche Grüße\n{sender}\n"
+        ),
+        headers: vec![],
+        html: None,
+    }
+}
+
 /// Zeigt, welche Adresse der Link bestätigt (ändert nichts: Mail-Scanner öffnen Links).
 async fn adresse_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
     match benutzer::adresswechsel_pruefen(&a.o.store, &q.token, (a.o.clock)()).await {
@@ -1398,17 +1428,7 @@ async fn adresse_bestaetigen(
         };
     if let Some(ms) = konto_mailserver(&a, uid).await {
         let sender = ms.absender_name.clone();
-        let mail = crate::mailer::Mail {
-            to: alt,
-            subject: format!("Ihre Anmelde-Adresse wurde geändert ({sender})"),
-            body: format!(
-                "Guten Tag,\n\nfür Ihren Zugang zur Newsletter-Verwaltung gilt ab jetzt die Adresse \
-                 {neu}.\n\nWenn Sie das nicht waren, melden Sie sich bitte sofort bei Ihrer \
-                 Verwaltung.\n\nFreundliche Grüße\n{sender}\n"
-            ),
-            headers: vec![],
-            html: None,
-        };
+        let mail = address_changed_mail(&sender, &alt, &neu);
         a.outbox
             .send("Hinweis an die alte Anmelde-Adresse", ms, mail);
     }
@@ -3543,12 +3563,28 @@ pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::ma
     }
 }
 
+/// [`crate::people::account_store`] for the person with `id`.
+macro_rules! account_store {
+    ($a:expr, $s:expr, $id:expr) => {
+        match crate::people::account_store(
+            &$a.o.store.fuer($s.mandant),
+            Some($s.benutzer.id),
+            $id,
+        )
+        .await
+        {
+            Ok(st) => st,
+            Err(e) => return store_fehler("Person lesen", e),
+        }
+    };
+}
+
 /// Schickt einer Person einen neuen Einrichtungslink (Einladung abgelaufen, Gerät verloren).
 async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
     bestaetigt!(a, s, "Sie schicken jemandem einen neuen Anmelde-Link.");
     let now = (a.o.clock)();
-    let st = a.o.store.fuer(s.mandant);
+    let st = account_store!(a, s, id);
     // Nur Personen dieses Kunden; sonst wie bisher „nicht gefunden“ (in `link_neu`).
     let person = match benutzer::liste(&st).await {
         Ok(l) => l.into_iter().find(|b| b.id == id),
@@ -3590,7 +3626,7 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
             "Gerade gehen zu viele Mails hinaus. Bitte später noch einmal versuchen.",
         );
     }
-    match benutzer::link_neu(&st, id, Some(s.benutzer.id), now).await {
+    match benutzer::link_neu(&st, id, Some(s.benutzer.id), "web", now).await {
         Ok((u, token)) => {
             let link = links::einrichten_link(&a.o.public_url, &token);
             let mail = link_mail(&ms.absender_name, &u.email, &link, LinkArt::Erneut);
@@ -3607,7 +3643,7 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
 async fn benutzer_sperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
     bestaetigt!(a, s, "Sie sperren einen Zugang.");
-    let st = a.o.store.fuer(s.mandant);
+    let st = account_store!(a, s, id);
     match benutzer::sperren(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gesperrt"})),
         Err(e) => store_fehler("Sperren", e),
@@ -3627,7 +3663,7 @@ async fn remove_person(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
 async fn benutzer_entsperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
     bestaetigt!(a, s, "Sie entsperren einen Zugang.");
-    let st = a.o.store.fuer(s.mandant);
+    let st = account_store!(a, s, id);
     match benutzer::entsperren(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "entsperrt"})),
         Err(e) => store_fehler("Entsperren", e),
