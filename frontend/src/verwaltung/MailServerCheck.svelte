@@ -90,8 +90,8 @@
 
 {#snippet value(label: string, text: string)}
   <dt class="text-muted-foreground">{label}</dt>
-  <dd class="m-0 flex min-w-0 items-start gap-2">
-    <code class="min-w-0 flex-1 break-all">{text}</code>
+  <dd class="m-0 flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:gap-2">
+    <code class="max-w-full min-w-0 break-all sm:flex-1">{text}</code>
     <Button variant="outline" size="sm" class="h-7 shrink-0 px-2" onclick={() => copy(text)} aria-label="{label} kopieren: {text}">
       {#if copied === text}<Check size={14} aria-hidden="true" />Kopiert{:else}<Copy size={14} aria-hidden="true" />Kopieren{/if}
     </Button>
