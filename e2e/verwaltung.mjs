@@ -1388,9 +1388,12 @@ await p.reload();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 'Auswahl nach dem Entfernen noch da');
 await p.getByRole('link', { name: 'Protokoll' }).click();
-await p.getByText('Person gesperrt: Paula Pflege').first().waitFor();
-await p.getByText(`Versand freigegeben: „${betreff}“`).first().waitFor();
-assert.ok(!(await p.locator('main').innerText()).includes('(Nr.'), 'Protokoll mit internen Nummern');
+await p.getByText('Person gesperrt', { exact: true }).first().waitFor();
+await p.getByText('Versand freigegeben', { exact: true }).first().waitFor();
+const logText = await p.locator('main').innerText();
+assert.ok(logText.includes('Paula Pflege'), 'Protokoll nennt die gesperrte Person nicht');
+assert.ok(logText.includes(betreff), 'Protokoll nennt den freigegebenen Versand nicht');
+assert.ok(!logText.includes('(Nr.'), 'Protokoll mit internen Nummern');
 // Konto zeigt dieselben Namen der Rechte wie „Gruppen und Rechte“.
 await p.getByRole('link', { name: 'Chef', exact: true }).click();
 await h1(p, 'Mein Konto');
