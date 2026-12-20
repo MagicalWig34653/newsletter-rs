@@ -115,7 +115,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "interessenten"
         | "optin_ways"
         | "customer_link_check"
-        | "mail_servers" => Some("assistent.lesen"),
+        | "mail_servers"
+        | "mail_server_check" => Some("assistent.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "freigeben"
@@ -161,7 +162,9 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
-        "mail_servers" | "mail_server_default" | "mail_server_test" => Some("mailserver.verwalten"),
+        "mail_servers" | "mail_server_check" | "mail_server_default" | "mail_server_test" => {
+            Some("mailserver.verwalten")
+        }
         _ => None,
     }
 }
@@ -543,6 +546,7 @@ impl Server {
             "optin_ways" => s.optin_ways(&z).await,
             "customer_link_check" => s.customer_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
+            "mail_server_check" => s.mail_server_check(args, user).await,
             "mail_server_default" => s.mail_server_default(args, user).await,
             "mail_server_test" => s.mail_server_test(args, user).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,

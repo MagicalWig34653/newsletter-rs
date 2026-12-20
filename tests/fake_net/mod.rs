@@ -57,7 +57,11 @@ pub async fn dns(table: &[(&str, &[&str])]) -> SocketAddr {
             for value in answers.into_iter().flatten() {
                 let data = if kind == MX {
                     let (preference, host) = value.split_once(' ').expect("MX value");
-                    let mut d = preference.parse::<u16>().expect("MX").to_be_bytes().to_vec();
+                    let mut d = preference
+                        .parse::<u16>()
+                        .expect("MX")
+                        .to_be_bytes()
+                        .to_vec();
                     d.extend(wire_name(host));
                     d
                 } else {

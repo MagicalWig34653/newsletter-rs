@@ -23,6 +23,16 @@ pub(super) fn tools() -> Vec<Value> {
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }),
         json!({
+            "name": "mail_server_check",
+            "title": "Check a mail server and its DNS entries",
+            "description": "Connects to the server step by step (address, port, encryption, login, sender) without \
+                            sending a message, and looks up SPF, DKIM, DMARC and MX of the sender domain. Says what \
+                            is missing and what to enter.",
+            "inputSchema": {"type": "object", "properties": {"customer": customer, "id": id, "name": name,
+                "dkim_selector": {"type": "string", "description": "DKIM selector named by the mail provider"}}},
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
             "name": "mail_server_default",
             "title": "Choose the default mail server",
             "description": "Makes an own or shared server the customer's default for new campaigns and automatic \
@@ -220,6 +230,31 @@ impl Server {
             format!("„{}“ ist jetzt der Standard-Mailserver.", m.bezeichnung),
             json!({"id": m.id}),
         ))
+    }
+
+    pub(super) async fn mail_server_check(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        let operator = self.only_superadmin(user).await.is_ok();
+        let m = match self.visible_server(a).await {
+            Ok(m) => m,
+            // The operator checks a shared server before releasing it.
+            Err(e) if operator => {
+                pick(self.store.global_servers().await.map_err(message)?, a).map_err(|_| e)?
+            }
+            Err(e) => return Err(e),
+        };
+        let selector =
+            crate::mail_check::selector(a["dkim_selector"].as_str().unwrap_or_default())?;
+        let report = crate::mail_check::check(
+            &m,
+            &self.key,
+            &self.installation,
+            !m.global || operator,
+            selector.as_deref(),
+        )
+        .await;
+        self.record(user, self.store.mandant(), "mailserver.check", m.id)
+            .await;
+        Ok((report.text(&m.bezeichnung), json!(report)))
     }
 
     pub(super) async fn mail_server_test(&self, a: &Value, user: Option<u64>) -> Ergebnis {

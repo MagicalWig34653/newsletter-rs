@@ -2443,9 +2443,15 @@ async fn the_check_shows_every_step_and_dns_record_without_sending() {
     let e = env().await;
     let chef = e.chef().await;
     let dns = fake_net::dns(&[
-        ("TXT example.test", &["some-verification=1", "v=spf1 mx -all"]),
+        (
+            "TXT example.test",
+            &["some-verification=1", "v=spf1 mx -all"],
+        ),
         ("MX example.test", &["10 mx.example.test"]),
-        ("TXT post._domainkey.example.test", &["v=DKIM1; k=rsa; p=MIIBIjANBg"]),
+        (
+            "TXT post._domainkey.example.test",
+            &["v=DKIM1; k=rsa; p=MIIBIjANBg"],
+        ),
     ])
     .await;
     e.installation.dns_server(Some(dns));
@@ -2541,7 +2547,11 @@ async fn the_check_names_the_failing_step_and_the_wrong_records() {
         .as_u64()
         .unwrap();
     let r = e
-        .post(Some(&chef.bei(1)), &format!("{SERVERS}/{id}/check"), json!({}))
+        .post(
+            Some(&chef.bei(1)),
+            &format!("{SERVERS}/{id}/check"),
+            json!({}),
+        )
         .await
         .ok();
     assert_eq!(part(&r, "steps", "connect")["status"], "failed", "{r}");
@@ -2562,8 +2572,7 @@ async fn customers_check_shared_servers_without_seeing_access_data() {
     let e = env().await;
     let chef = e.chef().await;
     let two = e.kunde(&chef, "Beispielverein").await;
-    e.installation
-        .dns_server(Some(fake_net::dns(&[]).await));
+    e.installation.dns_server(Some(fake_net::dns(&[]).await));
     let (port, _) = fake_net::smtp(false).await;
     let id = e
         .post(Some(&chef.bei(1)), SERVERS, check_server(port, true, two))
@@ -2607,8 +2616,13 @@ async fn customers_check_shared_servers_without_seeing_access_data() {
         installation: e.installation.clone(),
         key: test_schluessel(),
     };
-    let (failed, text) =
-        werkzeug(&s, Some(admin.id), "mail_server_check", json!({"name": "Post"})).await;
+    let (failed, text) = werkzeug(
+        &s,
+        Some(admin.id),
+        "mail_server_check",
+        json!({"name": "Post"}),
+    )
+    .await;
     assert!(!failed, "{text}");
     for part in ["Anmeldung", "SPF", "DKIM", "DMARC", "v=DMARC1; p=none"] {
         assert!(text.contains(part), "{part} missing: {text}");
