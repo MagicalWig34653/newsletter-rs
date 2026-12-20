@@ -891,7 +891,7 @@ await ohneKontaktLinks(p);
     [`/campaigns/${versandNr}`, `versaende/${versandNr}`, 'Versand', 'formular'],
     ['/personen', 'benutzer', 'Personen & Rechte', 'liste'],
     ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
-    ['/personen/protokoll', 'protokoll', 'Personen & Rechte', 'liste'],
+    ['/audit-log', 'audit-log', 'Protokoll', 'liste'],
     ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
     ['/kunden', 'mandanten', 'Kunden', 'liste'],
     ['/server', 'installation', 'Server', 'formular'],
@@ -1101,7 +1101,7 @@ await ohneKontaktLinks(p);
   await erneut(`/versaende/${fertigNr}`, `versaende/${fertigNr}`);
   await erneut('/personen', 'benutzer');
   await erneut('/personen/gruppen', 'gruppen');
-  await erneut('/personen/protokoll', 'protokoll');
+  await erneut('/audit-log', 'audit-log');
   await erneut('/einstellungen', 'einstellungen');
   await erneut('/mailserver', 'mailserver');
   await erneut('/kunden', 'mandanten');
@@ -1434,11 +1434,14 @@ await p.reload();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 'Auswahl nach dem Entfernen noch da');
 await p.getByRole('link', { name: 'Protokoll' }).click();
-await p.getByText('Person gesperrt: Paula Pflege').first().waitFor();
-await p.getByText(`Versand freigegeben: „${betreff}“`).first().waitFor();
-assert.ok(!(await p.locator('main').innerText()).includes('(Nr.'), 'Protokoll mit internen Nummern');
+await p.locator('li').filter({ hasText: 'Person gesperrt' }).first().waitFor();
+await p.locator('li').filter({ hasText: 'Versand freigegeben' }).first().waitFor();
+const logText = await p.locator('main').innerText();
+assert.ok(logText.includes('Paula Pflege'), 'Protokoll nennt die gesperrte Person nicht');
+assert.ok(logText.includes(betreff), 'Protokoll nennt den freigegebenen Versand nicht');
+assert.ok(!logText.includes('(Nr.'), 'Protokoll mit internen Nummern');
 // Konto zeigt dieselben Namen der Rechte wie „Gruppen und Rechte“.
-await p.getByRole('link', { name: 'Chef', exact: true }).click();
+await p.locator('a[href="/verwaltung/konto"]').first().click();
 await h1(p, 'Mein Konto');
 await p.getByText('Empfänger und Übersicht ansehen').waitFor();
 await p.getByText('Personen einladen, sperren, entfernen und Gruppen zuweisen').waitFor();

@@ -242,7 +242,7 @@ await images('no-right-draft', m);
 
 // ---------------------------------------------------------------- The log says who deleted what
 await p.goto(`${BASE}/verwaltung/personen/protokoll`);
-await p.getByText(`Entwurf gelöscht – „${remaining}“`, { exact: false }).waitFor();
+await p.locator('li').filter({ hasText: 'Entwurf gelöscht' }).filter({ hasText: `„${remaining}“` }).first().waitFor();
 
 assert.deepEqual(errors, [], 'console errors');
 await browser.close();

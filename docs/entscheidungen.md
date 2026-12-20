@@ -2055,6 +2055,20 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Die Leiste klebt bei 68 px,** unter der 60 px hohen Kopfzeile (vorher 8 px: sie rutschte dahinter).
 - **Bilder** liegen an der Karte, nicht im Repo (`make draft-selection-images`).
 
+## 2026-12-20 – Protokoll als eigene Seite (Karte D39D6B66)
+
+- **Ein Ort:** eigener Menüpunkt „Protokoll“ unter „Verwaltung“ (Recht `benutzer.verwalten`). Der Reiter in „Personen &
+  Rechte“ ist weg, `/personen/protokoll` leitet weiter.
+- **Ein Katalog** (`src/audit.rs`): jede Aktion mit Bereich und deutschem Satz. Seite, Seite je Person und Assistent
+  nehmen die Texte von dort. Eine neue Aktion ohne Katalog-Zeile fällt im Test und im Debug-Lauf auf.
+- **Kein eigener Kunden-Filter:** Das Protokoll zeigt immer den in der Leiste gewählten Kunden, wie jede andere Seite.
+  **Verworfen:** ein zweiter Umschalter im Filter (Abweichung vom Konzept), er wäre derselbe Weg doppelt.
+- **Filterleiste** von „Empfänger“ und „Protokoll“ ist ein Baustein (`FilterBar.svelte`); die Auswahl steht in der
+  Adresse.
+- **Keine Empfänger-Adressen beim Lesen:** Gespeicherte Zeilen bleiben, wie sie sind; beim Anzeigen wird die Adresse
+  entfernt, der Verweis „Empfänger ansehen“ führt zur Person.
+- **Schnittstelle** `GET /verwaltung/api/audit-log` (ersetzt `…/protokoll`), Werkzeug `audit_log` mit denselben Filtern.
+
 ## 2026-12-20 – Tag-Liste: schmale Liste, „Noch niemand“ statt „0 Personen“ (Karte 7E084740)
 - **Entscheidung:** Die Tag-Liste ist höchstens 880 px breit, die Spalte heißt „Personen“, und ein Tag ohne Personen zeigt
   grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
