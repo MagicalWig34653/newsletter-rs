@@ -88,7 +88,7 @@
   {#if fehler}<div class="mb-4"><Ladefehler text="{fehler} Angezeigt wird der letzte Stand." {erneut} /></div>{/if}
   <div class="page-head mb-6">
     {@render back()}
-    <h1 class="min-w-0 break-words">{d.versand.betreff}</h1>
+    <h1 class="min-w-0 break-words" title={d.versand.betreff}>{d.versand.betreff}</h1>
     {#if d.versand.tags.length}<p class="m-0 text-sm">Empfänger: {tagsLabel(d.versand.tags, d.versand.tag_match)}</p>{/if}
     <p class="m-0 text-muted-foreground">{d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
     {#if d.versand.status === 'done' && app.darf('superadmin')}

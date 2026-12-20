@@ -68,8 +68,10 @@ for (const betreff of ['Winterpause', 'Gutscheine zum Fest', 'Neue Vortragsreihe
   await post('versaende', { betreff, text: body });
 }
 // The draft with the most on its page: HTML version, tags to choose from, two mail servers and a tested state.
-const draft = (await post('versaende', { betreff: 'Einladung zum Tag der offenen Tür', text: body, html })).id;
-await test(draft, 'Einladung zum Tag der offenen Tür');
+// Its subject is long on purpose: the page head must not grow with it and push the form off the screen.
+const subject = 'Einladung zum Tag der offenen Tür mit Kursvorstellung und Vorträgen';
+const draft = (await post('versaende', { betreff: subject, text: body, html })).id;
+await test(draft, subject);
 
 for (const name of ['Beispielverein Nord', 'Beispielwerkstatt Süd', 'Beispielladen Mitte']) await post('mandanten', { name });
 await post('gruppen', { name: 'Theke', beschreibung: 'Pflegt die Empfängerliste', rechte: ['kontakte.lesen'] });
@@ -144,6 +146,17 @@ tooTall.sort();
 if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrolling');
 
 // ---------------------------------------------------------------- The draft: preview and every action on screen
+// A Linux browser sets text wider and higher than a Mac does, so the draft is checked a second time in a wide font.
+const WIDE_FONT = '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }';
+const widen = async (page) => {
+  await page.evaluate((css) => {
+    const sheet = new CSSStyleSheet(); // an inserted <style> would be blocked by the content security policy
+    sheet.replaceSync(css);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }, WIDE_FONT);
+  await page.waitForTimeout(300);
+};
+
 /** Fully inside the window and not cut off by a scrolling area around it. */
 async function onScreen(locator, what) {
   await locator.waitFor();
@@ -160,11 +173,12 @@ async function onScreen(locator, what) {
   assert.ok(ok, `${what} is not fully on screen`);
 }
 if (!LAYOUT_REPORT_ONLY) {
-  for (const size of SIZES) {
+  for (const [size, wide] of SIZES.flatMap((size) => [[size, false], [size, true]])) {
     await p.setViewportSize(size);
     await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
     await settle();
-    const at = `at ${size.width}x${size.height}`;
+    if (wide) await widen(p);
+    const at = `at ${size.width}x${size.height}${wide ? ' in a wide font' : ''}`;
     const preview = p.getByRole('region', { name: 'Vorschau' });
     await onScreen(preview, `preview ${at}`);
     await onScreen(preview.locator('iframe'), `mail view ${at}`);

@@ -242,7 +242,7 @@
 {:else}
   <div class="page-head mb-6">
     {@render back()}
-    <h1 class="min-w-0 break-words">{neu ? 'Neuer Entwurf' : d?.versand.betreff}</h1>
+    <h1 class="min-w-0 break-words" title={neu ? undefined : d?.versand.betreff}>{neu ? 'Neuer Entwurf' : d?.versand.betreff}</h1>
     {#if d}<p class="m-0 text-muted-foreground">Entwurf · angelegt {zeit(d.versand.angelegt)}</p>{/if}
     {#if d && !neu && app.darf('superadmin')}
       <div class="mt-3"><Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} /></div>
