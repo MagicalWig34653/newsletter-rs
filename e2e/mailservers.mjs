@@ -161,6 +161,35 @@ await dialog.getByRole('alert').filter({ hasText: NORTH }).waitFor();
 await images(p, '10-operator-withdraw-refused');
 await button(dialog, 'Abbrechen').click();
 
+// ---------------------------------------------------------------- An existing own server becomes a shared one (card 535C313E)
+const OWN = 'Praxis-Postfach';
+await chooseCustomer(p, 'Standard');
+await button(p, 'Mailserver anlegen').click();
+await dialog.getByLabel('Bezeichnung').fill(OWN);
+await dialog.locator('#ms-absender-name').fill('Beispielpraxis');
+await dialog.locator('#ms-absender-adresse').fill('praxis@example.test');
+await dialog.locator('#ms-host').fill(host);
+await dialog.locator('#ms-port').fill(port);
+await dialog.locator('#ms-tls').selectOption('none');
+await button(dialog, 'Anlegen').click();
+await dialog.waitFor({ state: 'detached' });
+await button(card(p, OWN), `${OWN} zum Standard machen`).click();
+await card(p, OWN).locator('span').getByText('Standard', { exact: true }).waitFor();
+await button(card(p, OWN), `${OWN} bearbeiten`).click();
+await dialog.getByLabel('Für mehrere Kunden').check();
+assert.ok(await release('Standard').getByLabel('Standard').isChecked(), 'owner not preselected');
+await release(NORTH).getByLabel(NORTH).check();
+await dialog.getByLabel('Für mehrere Kunden').scrollIntoViewIfNeeded();
+await images(p, '11-own-server-becomes-shared');
+await button(dialog, 'Speichern').click();
+await dialog.waitFor({ state: 'detached' });
+await card(p, OWN).getByText('Freigegeben für', { exact: false }).waitFor();
+await card(p, OWN).locator('span').getByText('Standard', { exact: true }).waitFor();
+await images(p, '12-own-server-shared');
+await chooseCustomer(p, NORTH);
+await card(p, OWN).waitFor();
+await button(card(p, OWN), `${OWN} zum Standard machen`).waitFor();
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log('Browser E2E mail servers green.');

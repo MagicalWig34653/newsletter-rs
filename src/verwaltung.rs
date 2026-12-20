@@ -4208,6 +4208,11 @@ async fn mailserver_aendern(
             Err(e) => return mailserver_fehler("Mailserver ändern", e),
         },
     };
+    // An own server becomes a shared one (never the other way round).
+    let adopt = !is_shared && b.global;
+    if adopt && !s.benutzer.superadmin {
+        return api(StatusCode::FORBIDDEN, json!({"fehler": "recht"}));
+    }
     let unveraendert =
         old.host.eq_ignore_ascii_case(b.host.trim()) && u32::from(old.port) == b.port;
     if !unveraendert && let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
@@ -4216,6 +4221,10 @@ async fn mailserver_aendern(
     let changed = if is_shared {
         a.o.store
             .global_update(id, &b, &a.o.schluessel, (a.o.clock)())
+            .await
+    } else if adopt {
+        a.o.store
+            .global_adopt(&old, &b, &a.o.schluessel, (a.o.clock)())
             .await
     } else {
         a.o.store
@@ -4227,7 +4236,7 @@ async fn mailserver_aendern(
         Ok(()) => {
             log(&a, &s, "mailserver.aendern", ("mailserver", Some(id)), "").await;
             // Ein neu eingetragenes Passwort bringt einen wartenden Versand sofort weiter.
-            let woken = if is_shared {
+            let woken = if is_shared || adopt {
                 a.o.store
                     .wartende_aller_wecken((a.o.clock)())
                     .await

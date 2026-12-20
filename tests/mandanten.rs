@@ -2296,17 +2296,29 @@ async fn an_existing_own_server_can_be_made_shared_and_keeps_its_owner() {
 
     // Only the operator may do this.
     let admin = customer_admin(&e, two).await;
-    let other = e.mailserver(&admin, "verein@example.test", "Beispielverein").await;
+    let other = e
+        .mailserver(&admin, "verein@example.test", "Beispielverein")
+        .await;
     let r = e
-        .post(Some(&admin), &format!("{SERVERS}/{other}"), make_shared(true, two))
+        .post(
+            Some(&admin),
+            &format!("{SERVERS}/{other}"),
+            make_shared(true, two),
+        )
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
 
     // The customer whose default it is cannot be left without it; nothing changes then.
-    let r = e.post(Some(&chef.bei(1)), &path, make_shared(false, two)).await;
+    let r = e
+        .post(Some(&chef.bei(1)), &path, make_shared(false, two))
+        .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     let list = e.get(Some(&chef.bei(1)), SERVERS).await.ok();
-    assert_eq!(entry(&list, "mailserver", "Post")["global"], false, "{list}");
+    assert_eq!(
+        entry(&list, "mailserver", "Post")["global"],
+        false,
+        "{list}"
+    );
     assert_eq!(list["global_servers"], json!([]), "{list}");
 
     e.post(Some(&chef.bei(1)), &path, make_shared(true, two))
@@ -2315,10 +2327,18 @@ async fn an_existing_own_server_can_be_made_shared_and_keeps_its_owner() {
     for customer in [1, two] {
         let list = e.get(Some(&chef.bei(customer)), SERVERS).await.ok();
         let m = entry(&list, "global_servers", "Post");
-        assert_eq!((m["id"].as_u64(), &m["global"]), (Some(id), &json!(true)), "{list}");
+        assert_eq!(
+            (m["id"].as_u64(), &m["global"]),
+            (Some(id), &json!(true)),
+            "{list}"
+        );
         assert_eq!(m["passwort_status"], "gespeichert", "{list}");
         assert!(
-            list["mailserver"].as_array().unwrap().iter().any(|m| m["id"] == id),
+            list["mailserver"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["id"] == id),
             "customer {customer} sees it: {list}"
         );
     }
@@ -2354,7 +2374,8 @@ async fn the_assistant_makes_an_own_server_shared() {
         },
         key: test_schluessel(),
     };
-    let release = json!({"name": "Post", "customers": [{"customer": "Beispielverein", "released": true}]});
+    let release =
+        json!({"name": "Post", "customers": [{"customer": "Beispielverein", "released": true}]});
     let admin = customer_admin(&e, two).await;
     let (failed, text) = werkzeug(&s, Some(admin.id), "mail_server_share", release.clone()).await;
     assert!(failed, "{text}");
@@ -2365,9 +2386,17 @@ async fn the_assistant_makes_an_own_server_shared() {
     let m = entry(&list, "global_servers", "Post");
     assert_eq!(m["id"].as_u64(), Some(id), "{list}");
     assert_eq!(m["passwort_status"], "gespeichert", "{list}");
-    assert_eq!(entry(&list, "mailserver", "Post")["standard"], true, "{list}");
     assert_eq!(
-        entry(&e.get(Some(&chef.bei(two)), SERVERS).await.ok(), "mailserver", "Post")["global"],
+        entry(&list, "mailserver", "Post")["standard"],
+        true,
+        "{list}"
+    );
+    assert_eq!(
+        entry(
+            &e.get(Some(&chef.bei(two)), SERVERS).await.ok(),
+            "mailserver",
+            "Post"
+        )["global"],
         true
     );
 }

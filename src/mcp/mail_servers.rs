@@ -60,9 +60,11 @@ pub(super) fn tools() -> Vec<Value> {
             "title": "Release a shared mail server for customers",
             "description": "Only for people who manage all customers. Releases a shared server for all customers or \
                             for single ones, optionally with their own sender. A customer named here replaces its \
-                            former entry; customers not named keep theirs.",
+                            former entry; customers not named keep theirs. If id or name is an own server of \
+                            `customer`, it becomes a shared one first: that customer keeps using it, and it cannot \
+                            be turned back.",
             "inputSchema": {"type": "object", "properties": {
-                "id": id, "name": name,
+                "id": id, "name": name, "customer": customer,
                 "all_customers": {"type": "boolean"},
                 "customers": {"type": "array", "items": {"type": "object", "properties": {
                     "customer": {"type": "string"}, "released": {"type": "boolean"},
@@ -349,21 +351,40 @@ impl Server {
 
     pub(super) async fn mail_server_share(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
-        let m = pick(self.store.global_servers().await.map_err(message)?, a)?;
+        let shared = self.store.global_servers().await.map_err(message)?;
+        // Not shared yet: an own server of the chosen customer, which becomes shared here.
+        let (m, own) = match pick(shared, a) {
+            Ok(m) => (m, false),
+            Err(missing) => match self.visible_server(a).await {
+                Ok(m) if !m.global => (m, true),
+                _ => return Err(missing),
+            },
+        };
         let customers: Vec<Mandant> = crate::mandanten::liste(&self.store)
             .await
             .map_err(message)?;
-        let (_, releases) = self.store.global_releases(m.id).await.map_err(message)?;
-        let mut list: Vec<ReleaseInput> = releases
-            .into_iter()
-            .map(|r| ReleaseInput {
-                customer_id: r.customer_id,
-                released: r.released,
-                sender_name: r.sender_name,
-                sender_address: r.sender_address,
-                reply_to: r.reply_to,
-            })
-            .collect();
+        let mut list: Vec<ReleaseInput> = if own {
+            customers
+                .iter()
+                .map(|k| ReleaseInput {
+                    customer_id: k.id,
+                    released: k.id == m.mandant_id,
+                    ..Default::default()
+                })
+                .collect()
+        } else {
+            let (_, releases) = self.store.global_releases(m.id).await.map_err(message)?;
+            releases
+                .into_iter()
+                .map(|r| ReleaseInput {
+                    customer_id: r.customer_id,
+                    released: r.released,
+                    sender_name: r.sender_name,
+                    sender_address: r.sender_address,
+                    reply_to: r.reply_to,
+                })
+                .collect()
+        };
         for wish in a["customers"].as_array().into_iter().flatten() {
             let wanted = wish["customer"].as_str().unwrap_or_default().trim();
             let customer = customers
@@ -386,21 +407,36 @@ impl Server {
                 }
             }
         }
-        let input = Eingabe {
-            bezeichnung: m.bezeichnung.clone(),
-            all_customers: a["all_customers"].as_bool(),
-            customers: Some(list),
-            ..Default::default()
-        };
-        self.store
-            .global_share(m.id, &input)
-            .await
-            .map_err(message)?;
+        let all_customers = a["all_customers"].as_bool();
+        if own {
+            let input = Eingabe {
+                all_customers,
+                customers: Some(list),
+                ..Eingabe::of(&m)
+            };
+            self.store
+                .global_adopt(&m, &input, &self.key, Utc::now())
+                .await
+                .map_err(message)?;
+        } else {
+            let input = Eingabe {
+                bezeichnung: m.bezeichnung.clone(),
+                all_customers,
+                customers: Some(list),
+                ..Default::default()
+            };
+            self.store
+                .global_share(m.id, &input)
+                .await
+                .map_err(message)?;
+        }
         self.record(user, MANDANT, "mailserver.aendern", m.id).await;
-        Ok((
-            format!("Freigaben für „{}“ gespeichert.", m.bezeichnung),
-            json!({"id": m.id}),
-        ))
+        let what = if own {
+            "ist jetzt ein gemeinsamer Mailserver, Freigaben gespeichert"
+        } else {
+            "Freigaben gespeichert"
+        };
+        Ok((format!("„{}“: {what}.", m.bezeichnung), json!({"id": m.id})))
     }
 
     pub(super) async fn mail_server_delete(&self, a: &Value, user: Option<u64>) -> Ergebnis {

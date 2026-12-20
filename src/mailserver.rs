@@ -345,6 +345,26 @@ fn adresse_ok(a: &str) -> bool {
 }
 
 impl Eingabe {
+    /// The stored values of a server as input; the empty password keeps the stored one.
+    pub fn of(m: &Mailserver) -> Eingabe {
+        Eingabe {
+            bezeichnung: m.bezeichnung.clone(),
+            host: m.host.clone(),
+            port: m.port.into(),
+            tls: tls_text(m.tls).to_string(),
+            benutzer: m.benutzer.clone(),
+            passwort: None,
+            absender_name: m.absender_name.clone(),
+            absender_adresse: m.absender_adresse.clone(),
+            antwort_an: m.antwort_an.clone(),
+            pro_minute: m.grenzen.per_minute,
+            pro_stunde: m.grenzen.per_hour,
+            pro_tag: m.grenzen.per_day,
+            global: true,
+            ..Default::default()
+        }
+    }
+
     /// Prüft und bereinigt die Eingabe; Fehlertexte in einfacher Sprache.
     pub fn pruefen(&self) -> Result<(Eingabe, SmtpTls), StoreError> {
         let mut e = self.clone();
@@ -1028,10 +1048,58 @@ impl Store {
         s: &Schluessel,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
-        let (checked, tls) = e.pruefen()?;
         let old = self.global_server(id).await?;
-        let password = kept_password(&old, &checked, tls, s);
+        self.write_shared(&old, e, s, now, false).await
+    }
+
+    /// Turns a customer's own server into a shared one of the operator. Id, password and newsletters stay; the
+    /// former owner keeps it as default if it was theirs, and `share` refuses to take it away from them.
+    pub async fn global_adopt(
+        &self,
+        own: &Mailserver,
+        e: &Eingabe,
+        s: &Schluessel,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.write_shared(own, e, s, now, true).await
+    }
+
+    async fn write_shared(
+        &self,
+        old: &Mailserver,
+        e: &Eingabe,
+        s: &Schluessel,
+        now: DateTime<Utc>,
+        adopt: bool,
+    ) -> Result<(), StoreError> {
+        let (checked, tls) = e.pruefen()?;
+        let password = kept_password(old, &checked, tls, s);
+        let id = old.id;
         let mut tx = self.pool().begin().await?;
+        if adopt {
+            // Same lock order as choosing a default, so both cannot interleave.
+            sqlx::query("SELECT id FROM mandanten WHERE id = ? FOR UPDATE")
+                .bind(old.mandant_id)
+                .fetch_one(&mut *tx)
+                .await?;
+            let moved = sqlx::query(
+                "UPDATE mailserver SET mandant_id = NULL, standard = NULL WHERE id = ? AND mandant_id = ?",
+            )
+            .bind(id)
+            .bind(old.mandant_id)
+            .execute(&mut *tx)
+            .await?;
+            if moved.rows_affected() == 0 {
+                return Err(StoreError::NotFound);
+            }
+            if old.standard {
+                sqlx::query("UPDATE mandanten SET default_global_mailserver_id = ? WHERE id = ?")
+                    .bind(id)
+                    .bind(old.mandant_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
         sqlx::query(
             "UPDATE mailserver SET bezeichnung = ?, host = ?, port = ?, tls = ?, benutzer = ?, passwort = ?, \
              absender_name = ?, absender_adresse = ?, antwort_an = ?, pro_minute = ?, pro_stunde = ?, pro_tag = ?, \

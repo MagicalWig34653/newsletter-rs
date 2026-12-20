@@ -1811,3 +1811,10 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - **Entscheidung:** Alles auf der Seite „Mailserver“, keine zweite Seite.
 - **Offen gegenüber dem Konzept:** Freigegebene Versände frieren die geprüfte Server-Konfiguration nicht ein, und
   fertige Berichte behalten den Servernamen nicht; beides verhält sich wie bisher bei eigenen Servern.
+
+## 2026-12-20 – Eigener Mailserver wird nachträglich gemeinsam (535C313E)
+
+- **Entscheidung:** Wer alle Kunden verwaltet, macht beim Bearbeiten aus dem eigenen Mailserver eines Kunden einen
+  gemeinsamen. Es bleibt dieselbe Zeile: Passwort, Grenzen und offene Versände hängen weiter daran; war er beim
+  Kunden Standard, bleibt er das. Der umgekehrte Weg ist nicht vorgesehen. **Grund:** Sonst müsste man den Server
+  neu anlegen und das Passwort neu eintragen; zurück wäre offen, welchem Kunden die Zugangsdaten gehören.

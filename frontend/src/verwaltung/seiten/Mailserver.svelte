@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, zahl } from '../api.svelte';
+  import { anfrage, app, zahl } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Assign from '../Assign.svelte';
@@ -156,6 +156,13 @@
     };
     formFehler = null;
     offen = true;
+  }
+
+  /** An existing own server keeps serving its customer: preselect that release. */
+  function releaseOwner() {
+    if (!bearbeitet || !f.global) return;
+    const owner = f.customers.find((c) => c.customer_id === app.sitzung?.mandant.id);
+    if (owner) owner.released = true;
   }
 
   const ganz = (t: string) => (/^\d+$/.test(t.trim()) ? Number(t.trim()) : -1);
@@ -410,10 +417,10 @@
         <Dialog.Title>{bearbeitet ? `„${bearbeitet.bezeichnung}“ bearbeiten` : 'Mailserver anlegen'}</Dialog.Title>
         <Dialog.Description>Die Angaben stehen beim Mail-Anbieter, meist unter „SMTP“ oder „Postausgang“.</Dialog.Description>
       </Dialog.Header>
-      {#if operator && !bearbeitet}
+      {#if operator && !bearbeitet?.global}
         <label class="flex items-start gap-2.5 text-sm">
-          <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={f.global} />
-          <span>Für mehrere Kunden<span class="block text-xs text-muted-foreground">Sie richten ihn einmal ein und geben ihn frei. Die Kunden sehen Absender und Grenzen, aber keine Zugangsdaten.</span></span>
+          <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={f.global} onchange={releaseOwner} />
+          <span>Für mehrere Kunden<span class="block text-xs text-muted-foreground">{bearbeitet ? 'Aus diesem Mailserver wird ein gemeinsamer. Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter. Zurückstellen lässt sich das nicht.' : 'Sie richten ihn einmal ein und geben ihn frei. Die Kunden sehen Absender und Grenzen, aber keine Zugangsdaten.'}</span></span>
         </label>
       {/if}
       <Feld id="ms-bezeichnung" titel="Bezeichnung" hinweis={f.global ? 'Sehen auch die Kunden, z. B. „Versand-Postfach“.' : 'Nur für Sie, z. B. „Praxis-Postfach“.'}>
