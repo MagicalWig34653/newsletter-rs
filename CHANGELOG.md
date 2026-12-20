@@ -6,6 +6,27 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Menüpunkt „Medien“: Bilder hochladen, festen Link kopieren, Beschreibung eintragen, ersetzen (mit Rückweg für
+  30 Tage) und löschen. Wer nicht alle Newsletter bearbeiten darf, in denen ein Bild steckt, kann es nur ansehen
+  und die Beschreibung ändern. Auch über den Assistenten.
+
+### Geändert
+- Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
+  Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
+- Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.
+- Website-Anbindung mit der PHP-Bibliothek: Bibliothek und `newsletter.php` neu herunterladen, damit PNG- und
+  GIF-Bilder mit dem richtigen Dateityp ausgeliefert werden.
+
+## [0.17.0] – 2026-12-20
+
+### Neu
+- Newsletter stilllegen und endgültig löschen (nur für Betreiber): „Stilllegen“ schaltet einen Newsletter ab (keine
+  Anmeldung, kein Versand, alles bleibt gespeichert) und lässt sich mit „Wieder einschalten“ zurücknehmen. „Endgültig
+  löschen“ ist auch direkt aus einem aktiven Newsletter möglich: Der Dialog zeigt vorher, was verschwindet (Personen,
+  Versände, Entwürfe), bietet die Einwilligungsnachweise als CSV zum Herunterladen an und verlangt den Namen des
+  Newsletters, ein Häkchen und die Bestätigung per Mail. Personen, die nur in diesem Newsletter waren, werden mit
+  gelöscht. Der erste Newsletter bleibt (über ihn laufen Anmelde- und Einladungsmails). Der Assistent kann dasselbe
+  mit `customer_archive`, `customer_restore`, `customer_delete` und `customer_consent_proofs`.
 - „Personen & Rechte“: Eine Person lässt sich ohne Einladungsmail anlegen. Der Einrichtungslink wird dann angezeigt
   und von Hand weitergegeben (48 Stunden, einmal benutzbar); später auch auf der Seite der Person, solange sie noch
   nicht eingerichtet ist. Der Assistent (`person_create`) legt Personen an, zeigt aber nie einen Link.

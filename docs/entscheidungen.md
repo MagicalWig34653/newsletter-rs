@@ -1990,6 +1990,22 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   Reiter „Vorschau“. **Der Schrittbalken steht in der Spalte „Versand“,** wie auf der Karte beschrieben, nicht im Kopf
   wie auf dem Konzeptbild: Der Kartentext gilt.
 
+## 2026-12-20 – Medien ersetzen die Foto-Ablage (Karte C239C2E6)
+
+- **Tabelle `media`, `fotos` bleibt stehen.** Die Migration fügt nur hinzu; beim Start und stündlich werden Fotos
+  übernommen, die in `media` fehlen (auch solche, die ein altes Abbild nach einem Rückweg angelegt hat). Löschen
+  entfernt beide Zeilen. Grenze: Was im neuen Stand hochgeladen wird, kennt ein altes Abbild nicht.
+- **Kein Speicher-Trait,** nur die Spalte `storage`: S3 kommt später, die Links hängen nicht vom Speicherort ab.
+- **Website-Seite (PHP-Bibliothek): Links behalten `?action=photo`,** damit ältere Kopien der Bibliothek Bilder weiter
+  zeigen. `action=media` kann die neue Bibliothek zusätzlich.
+- **Ersetzen und Zurückholen verwerfen die Test-Mail** der Entwürfe mit diesem Bild: Freigegeben wird nur, was man
+  gesehen hat.
+- **Hochladen als Base64 in JSON** (höchstens 21 MiB je Anfrage): dieselben CSRF-Regeln wie alle Änderungen.
+- **`Cache-Control: max-age=86400`** statt ein Jahr unveränderlich, sonst käme „Ersetzen“ nicht an.
+- **Rechtegrenze:** Ein Bild, das in einem Newsletter steckt, den die Person nicht bearbeiten darf, kann sie weder
+  ersetzen noch zurückholen noch löschen (Verwaltung und Assistent; sonst änderte sie fremde Mails mit). Ansehen,
+  Link kopieren und Beschreibung ändern bleiben möglich.
+
 
 ## 2026-12-20 – Seitenleiste einklappbar, Entwurf ohne Breitendeckel (Karte 9C68877E)
 
@@ -2069,3 +2085,16 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
+
+## 2026-12-20 – Newsletter stilllegen und endgültig löschen (Karte 2599BBF6)
+
+- **Entscheidung:** Zwei Wege, beide nur für Betreiber: „Stilllegen“ (umkehrbar, nichts geht verloren) und „Endgültig
+  löschen“ mit Download der Einwilligungsnachweise davor, ohne Wartezeit. Löschen geht direkt aus einem aktiven
+  Newsletter; ein vorheriges Stilllegen ist nicht nötig. **Grund:** Lino 20.12.: ein Weg weniger, derselbe Schutz durch
+  Namen tippen, Häkchen und Mailbestätigung. Beim Löschen werden Versände zuerst angehalten; läuft noch eine Mail,
+  bricht das Löschen mit einer Meldung ab.
+- **Der erste Newsletter bleibt.** Er trägt Anmelde- und Einladungsmails; Stilllegen und Löschen sind für ihn gesperrt.
+- **Ein Löschpfad:** `removal::wipe_customer` räumt für „Newsletter löschen“ und den bestehenden Löschpfad gleich auf;
+  Personen, die nur hier waren, gehen mit.
+- **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
+  `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).

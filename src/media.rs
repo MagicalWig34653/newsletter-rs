@@ -1,0 +1,960 @@
+//! Media of a customer (docs/konzept/media.md): images are reduced on upload, kept without Exif data (no place,
+//! no device), stored in the database and served publicly under `/media/<token>/<filename>`. The link never
+//! changes: replacing a file keeps it, and the previous version stays for [`PREVIOUS_DAYS`] days. The old path
+//! `/fotos/<token>.jpg` keeps working. Administration (`verwaltung::media`) and MCP (`mcp::media`) share every
+//! rule here.
+
+use crate::rechte::Umfang;
+use crate::store::Store;
+use chrono::{DateTime, NaiveDateTime, Utc};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+/// Largest accepted original (phone photos are mostly 2 to 8 MB).
+pub const MAX_UPLOAD: usize = 15 * 1024 * 1024;
+/// Width in the newsletter: 600 pixels, doubled for sharp display on high-resolution screens.
+pub const WIDTH: u32 = 1200;
+/// Largest accepted edge of the original (protects against images that become huge when unpacked).
+const MAX_EDGE: u32 = 12_000;
+const JPEG_QUALITY: u8 = 82;
+/// Up to this size a GIF is kept as it is (animation); above it only the first picture remains.
+const MAX_GIF: usize = 1024 * 1024;
+const TIMEOUT: Duration = Duration::from_secs(20);
+pub const MAX_ALT_TEXT: usize = 300;
+pub const PREVIOUS_DAYS: i64 = 30;
+
+const HEIC: &str = "Dieses Foto ist im Format HEIC (iPhone). Bitte als JPEG speichern, oder am iPhone unter \
+    Einstellungen → Kamera → Formate „Maximale Kompatibilität“ wählen.";
+const NOT_AN_IMAGE: &str = "Das ist kein Bild im Format JPEG, PNG, GIF oder WebP.";
+
+/// Reads the allowed sources of chat attachments (origins such as `https://chat.example.test`, comma separated).
+pub fn sources(list: &str) -> Result<Vec<String>, String> {
+    list.split(',')
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+        .map(|q| {
+            let u = url::Url::parse(q).map_err(|e| format!("NEWSLETTER_FOTO_QUELLEN: {q}: {e}"))?;
+            if !matches!(u.scheme(), "https" | "http") || u.host().is_none() {
+                return Err(format!(
+                    "NEWSLETTER_FOTO_QUELLEN: {q} ist keine Web-Adresse"
+                ));
+            }
+            Ok(u.origin().ascii_serialization())
+        })
+        .collect()
+}
+
+/// Loads the file behind `link`, only from an entered source and without redirects.
+pub async fn download(link: &str, sources: &[String]) -> Result<Vec<u8>, String> {
+    let not_allowed = || {
+        format!(
+            "Fotos lassen sich nur aus dem Chat übernehmen (Links von {}). Für ein anderes Bild bitte die \
+             Person, es im Chat zu schicken.",
+            sources.join(", ")
+        )
+    };
+    let u = url::Url::parse(link.trim()).map_err(|_| not_allowed())?;
+    if !u.username().is_empty() || !sources.contains(&u.origin().ascii_serialization()) {
+        return Err(not_allowed());
+    }
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(TIMEOUT)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let failed = |reason: String| {
+        format!(
+            "Das Foto ließ sich nicht laden ({reason}). Bitte die Person, es noch einmal im Chat zu schicken."
+        )
+    };
+    let mut r = client
+        .get(u)
+        .send()
+        .await
+        .map_err(|e| failed(format!("keine Verbindung: {e}")))?;
+    let status = r.status();
+    if status == reqwest::StatusCode::NOT_FOUND
+        || status == reqwest::StatusCode::GONE
+        || status == reqwest::StatusCode::FORBIDDEN
+    {
+        return Err(
+            "Der Link zum Foto ist abgelaufen oder ungültig. Hol dir aus dem Chat einen neuen Link zum \
+             Anhang und versuch es noch einmal."
+                .into(),
+        );
+    }
+    if !status.is_success() {
+        return Err(failed(format!("Antwort {}", status.as_u16())));
+    }
+    if r.content_length().is_some_and(|n| n as usize > MAX_UPLOAD) {
+        return Err(too_large());
+    }
+    let mut data = Vec::new();
+    while let Some(part) = r
+        .chunk()
+        .await
+        .map_err(|e| failed(format!("abgebrochen: {e}")))?
+    {
+        if data.len() + part.len() > MAX_UPLOAD {
+            return Err(too_large());
+        }
+        data.extend_from_slice(&part);
+    }
+    Ok(data)
+}
+
+fn too_large() -> String {
+    format!(
+        "Die Datei ist größer als {} MB. Bitte eine kleinere Fassung nehmen.",
+        MAX_UPLOAD / 1024 / 1024
+    )
+}
+
+/// A file ready to be stored.
+pub struct Processed {
+    pub data: Vec<u8>,
+    pub mime: &'static str,
+    pub width: u32,
+    pub height: u32,
+    pub first_frame_only: bool,
+    pub original_bytes: u32,
+}
+
+/// Turns by Exif, reduces to [`WIDTH`] and encodes without metadata: photos as JPEG, transparent images as PNG,
+/// small GIFs unchanged.
+pub fn process(original: &[u8]) -> Result<Processed, String> {
+    use image::{ImageDecoder, ImageFormat, ImageReader};
+    if original.len() > MAX_UPLOAD {
+        return Err(too_large());
+    }
+    if original.get(4..8) == Some(b"ftyp")
+        && matches!(
+            original.get(8..12),
+            Some(b"heic" | b"heix" | b"hevc" | b"heim" | b"heis" | b"mif1" | b"msf1")
+        )
+    {
+        return Err(HEIC.into());
+    }
+    let broken = |_| NOT_AN_IMAGE.to_string();
+    let mut reader = ImageReader::new(std::io::Cursor::new(original))
+        .with_guessed_format()
+        .map_err(|_| NOT_AN_IMAGE.to_string())?;
+    let format = reader.format();
+    if !matches!(
+        format,
+        Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP)
+    ) {
+        return Err(NOT_AN_IMAGE.into());
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_EDGE);
+    limits.max_image_height = Some(MAX_EDGE);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(broken)?;
+    // Without a readable Exif entry the image stays as it is.
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut image = image::DynamicImage::from_decoder(decoder).map_err(broken)?;
+    let original_bytes = original.len() as u32;
+    if format == Some(ImageFormat::Gif) && original.len() <= MAX_GIF {
+        return Ok(Processed {
+            data: original.to_vec(),
+            mime: "image/gif",
+            width: image.width(),
+            height: image.height(),
+            first_frame_only: false,
+            original_bytes,
+        });
+    }
+    image.apply_orientation(orientation);
+    if image.width() > WIDTH {
+        image = image.resize(WIDTH, u32::MAX, image::imageops::FilterType::Lanczos3);
+    }
+    let transparent = image.color().has_alpha() && image.to_rgba8().pixels().any(|p| p[3] < 255);
+    let mut data = Vec::new();
+    let mime = if transparent {
+        image::DynamicImage::from(image.to_rgba8())
+            .write_to(&mut std::io::Cursor::new(&mut data), ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+        "image/png"
+    } else {
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data, JPEG_QUALITY)
+            .encode_image(&image.to_rgb8())
+            .map_err(|e| e.to_string())?;
+        "image/jpeg"
+    };
+    Ok(Processed {
+        data,
+        mime,
+        width: image.width(),
+        height: image.height(),
+        first_frame_only: format == Some(ImageFormat::Gif),
+        original_bytes,
+    })
+}
+
+/// [`process`] on a thread of its own: decoding a large photo takes a moment.
+async fn prepare(original: Vec<u8>) -> Result<Processed, String> {
+    tokio::task::spawn_blocking(move || process(&original))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The description of an image for people whose mail program shows no pictures; empty = not yet written.
+fn alt_text(text: &str) -> Result<&str, Refusal> {
+    let text = text.trim();
+    if text.chars().count() > MAX_ALT_TEXT {
+        return Err(Refusal::Invalid(format!(
+            "Die Beschreibung ist zu lang (höchstens {MAX_ALT_TEXT} Zeichen)."
+        )));
+    }
+    Ok(text)
+}
+
+/// Name in the link, from the name of the uploaded file: lower case, without special characters.
+fn link_name(filename: &str, mime: &str) -> String {
+    let base = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
+    let stem = base.rsplit_once('.').map_or(base, |(s, _)| s);
+    let mut name = String::new();
+    for c in stem.to_lowercase().chars() {
+        match c {
+            'a'..='z' | '0'..='9' => name.push(c),
+            'ä' => name.push_str("ae"),
+            'ö' => name.push_str("oe"),
+            'ü' => name.push_str("ue"),
+            'ß' => name.push_str("ss"),
+            _ if !name.is_empty() && !name.ends_with('-') => name.push('-'),
+            _ => {}
+        }
+    }
+    let mut name: String = name.chars().take(60).collect();
+    name.truncate(name.trim_end_matches('-').len());
+    if name.is_empty() {
+        name = "bild".into();
+    }
+    let extension = match mime {
+        "image/png" => "png",
+        "image/gif" => "gif",
+        _ => "jpg",
+    };
+    format!("{name}.{extension}")
+}
+
+/// Path of a medium on this program.
+pub fn path(token: &str, filename: &str) -> String {
+    format!("/media/{token}/{filename}")
+}
+
+/// Public link on the system address; mails point to the customer's address ([`to_customer_address`]).
+pub fn link(public_url: &str, token: &str, filename: &str) -> String {
+    format!(
+        "{}{}",
+        public_url.trim_end_matches('/'),
+        path(token, filename)
+    )
+}
+
+/// Images in a newsletter point to the customer's own address when it has one (the system address must not appear in
+/// mails to readers). `basis` is [`crate::mandanten::Mandant::basis`]; on the system address nothing changes.
+pub fn to_customer_address(
+    c: &crate::versand::Campaign,
+    public_url: &str,
+    basis: &str,
+) -> crate::versand::Campaign {
+    let mut c = c.clone();
+    c.body_text = rewrite_media_links(&c.body_text, public_url, basis, false);
+    c.body_html = c
+        .body_html
+        .map(|h| rewrite_media_links(&h, public_url, basis, true));
+    c
+}
+
+/// Rewrites `<system>/media/<token>/<name>` and `<system>/fotos/<token>.jpg` for the customer's address: the same
+/// path on an own subdomain, or `<page>?action=photo&id=<token>` on a page of the customer's website (way A, the
+/// page serves the image; `photo` also works with an SDK from before the media library).
+pub(crate) fn rewrite_media_links(text: &str, public_url: &str, basis: &str, html: bool) -> String {
+    if basis.starts_with(public_url) {
+        return text.to_string();
+    }
+    let system = public_url.trim_end_matches('/');
+    if !crate::links::is_website_page(basis) {
+        let own = basis.trim_end_matches('/');
+        return text
+            .replace(&format!("{system}/media/"), &format!("{own}/media/"))
+            .replace(&format!("{system}/fotos/"), &format!("{own}/fotos/"));
+    }
+    let amp = if html { "&amp;" } else { "&" };
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find(system) {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + system.len()..];
+        let (old, tail) = match after.strip_prefix("/media/") {
+            Some(t) => (false, Some(t)),
+            None => (true, after.strip_prefix("/fotos/")),
+        };
+        let found = tail.and_then(|tail| {
+            let token = &tail[..tail.find(|c| !word(c)).unwrap_or(tail.len())];
+            let after_token = &tail[token.len()..];
+            let left = if old {
+                after_token.strip_prefix(".jpg")?
+            } else {
+                let name = after_token.strip_prefix('/')?;
+                let end = name.find(|c| !(word(c) || c == '.')).unwrap_or(name.len());
+                // A full stop after the link belongs to the sentence.
+                &name[name[..end].trim_end_matches('.').len()..]
+            };
+            Some((token, left))
+        });
+        match found {
+            Some((token, left)) => {
+                out.push_str(&format!("{basis}?action=photo{amp}id={token}"));
+                rest = left;
+            }
+            None => {
+                out.push_str(system);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// What every way of saving a draft says when [`images_allowed`] refuses it.
+pub const IMAGE_RULE_MESSAGE: &str = "Ein Bild wird so nicht bei allen ankommen: Jedes Bild braucht eine Adresse, \
+     die mit https:// beginnt, zum Beispiel aus „Medien“. Eingefügte Bilddaten und http://-Adressen gehen nicht.";
+
+/// The image rule for newsletter HTML, used by every way to save a draft: only `https://` links or own media.
+/// Embedded (`data:`), local and unencrypted images are not shown reliably by mail programs.
+pub fn images_allowed(html: &str, public_url: &str) -> bool {
+    let system = public_url.trim_end_matches('/').to_ascii_lowercase();
+    let own = [format!("{system}/media/"), format!("{system}/fotos/")];
+    let lower = html.to_ascii_lowercase();
+    lower.split("<img").skip(1).all(|rest| {
+        // `<imgfoo` is another element.
+        if rest.starts_with(|c: char| !(c.is_ascii_whitespace() || c == '/' || c == '>')) {
+            return true;
+        }
+        src_attribute(rest).is_some_and(|src| {
+            src.starts_with("https://") || own.iter().any(|o| src.starts_with(o.as_str()))
+        })
+    })
+}
+
+/// Value of the `src` attribute in the rest of a tag (after its name). Read attribute by attribute, as a browser
+/// does: `data-src`, `srcset` or text inside another value do not count, and the first `src` wins.
+fn src_attribute(tag: &str) -> Option<&str> {
+    let space = |c: char| c.is_ascii_whitespace() || c == '/';
+    let mut rest = tag;
+    loop {
+        rest = rest.trim_start_matches(space);
+        if rest.is_empty() || rest.starts_with('>') {
+            return None;
+        }
+        // A name is at least one character long, even a stray `=`.
+        let first = rest.chars().next()?.len_utf8();
+        let end = rest[first..]
+            .find(|c: char| space(c) || c == '=' || c == '>')
+            .map_or(rest.len(), |i| i + first);
+        let (name, after) = rest.split_at(end);
+        rest = after.trim_start();
+        let mut value = "";
+        if let Some(v) = rest.strip_prefix('=') {
+            let v = v.trim_start();
+            (value, rest) = match v.chars().next() {
+                Some(q @ ('"' | '\'')) => v[1..].split_once(q).unwrap_or((&v[1..], "")),
+                _ => v.split_at(
+                    v.find(|c: char| c.is_ascii_whitespace() || c == '>')
+                        .unwrap_or(v.len()),
+                ),
+            };
+        }
+        if name == "src" {
+            return Some(value.trim());
+        }
+    }
+}
+
+/// Finished `<img>` for the HTML part: at most 600 pixels wide, on a phone as wide as the mail.
+pub fn html(url: &str, description: &str, width: u32, height: u32) -> String {
+    let w = width.min(WIDTH / 2);
+    let h = (u64::from(height) * u64::from(w) / u64::from(width.max(1))) as u32;
+    let alt = crate::hilfe::html_escape(description);
+    format!(
+        "<img src=\"{url}\" alt=\"{alt}\" width=\"{w}\" height=\"{h}\" \
+         style=\"display:block;width:100%;max-width:{w}px;height:auto;border:0\">"
+    )
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Medium {
+    pub id: u64,
+    pub token: String,
+    pub filename: String,
+    pub mime: String,
+    pub bytes: i64,
+    pub width: u32,
+    pub height: u32,
+    pub original_bytes: u32,
+    pub first_frame_only: bool,
+    pub alt_text: String,
+    pub created_at: NaiveDateTime,
+    pub previous_bytes: Option<i64>,
+    pub previous_width: Option<u32>,
+    pub previous_height: Option<u32>,
+    pub replaced_at: Option<NaiveDateTime>,
+}
+
+impl Medium {
+    /// The medium as administration and MCP return it. `basis`: [`crate::mandanten::Mandant::basis`].
+    pub fn describe(&self, public_url: &str, basis: &str) -> Value {
+        let system = link(public_url, &self.token, &self.filename);
+        let previous = self.replaced_at.map(|at| {
+            json!({
+                "bytes": self.previous_bytes,
+                "width": self.previous_width,
+                "height": self.previous_height,
+                "replaced_at": at.and_utc(),
+                "expires_at": (at + chrono::Duration::days(PREVIOUS_DAYS)).and_utc(),
+            })
+        });
+        // The thumbnail comes from the own origin; the version keeps a replaced image from the browser cache.
+        let version = self.replaced_at.unwrap_or(self.created_at).and_utc();
+        json!({
+            "id": self.id,
+            "filename": self.filename,
+            "mime": self.mime,
+            "bytes": self.bytes,
+            "width": self.width,
+            "height": self.height,
+            "original_bytes": self.original_bytes,
+            "first_frame_only": self.first_frame_only,
+            "alt_text": self.alt_text,
+            "created_at": self.created_at.and_utc(),
+            "link": rewrite_media_links(&system, public_url, basis, false),
+            "preview": format!("{}?v={}", path(&self.token, &self.filename), version.timestamp_millis()),
+            "previous": previous,
+        })
+    }
+}
+
+/// A newsletter a medium appears in.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Use {
+    pub id: u64,
+    pub subject: String,
+    /// `false`: still a draft, nothing has reached a reader.
+    pub sent: bool,
+    pub status: String,
+    pub finished_at: Option<DateTime<Utc>>,
+}
+
+/// Where a medium is used: what this person may see by name, and how many more there are.
+#[derive(Debug, Default, serde::Serialize)]
+pub struct Uses {
+    pub used_in: Vec<Use>,
+    pub hidden: usize,
+    /// Any of them (also a hidden one) has left the drafts.
+    pub in_sent: bool,
+}
+
+impl Uses {
+    pub fn is_empty(&self) -> bool {
+        self.used_in.is_empty() && self.hidden == 0
+    }
+
+    /// „A“, „B“ und 2 weitere Newsletter
+    pub fn names(&self, only_sent: bool) -> String {
+        let mut names: Vec<String> = self
+            .used_in
+            .iter()
+            .filter(|u| u.sent || !only_sent)
+            .map(|u| format!("„{}“", u.subject))
+            .collect();
+        if self.hidden > 0 {
+            names.push(format!("{} weitere ohne Zugriff", self.hidden));
+        }
+        names.join(", ")
+    }
+}
+
+pub const LOCKED_MESSAGE: &str = "Dieses Bild steckt auch in Newslettern anderer, die hier nicht bearbeitet werden \
+     dürfen. Ändern und löschen kann es, wer alle diese Newsletter bearbeiten darf.";
+
+/// Why a change was not made.
+#[derive(Debug)]
+pub enum Refusal {
+    NotFound,
+    Invalid(String),
+    /// The medium is used; the caller must confirm after naming these newsletters.
+    Confirm(Uses),
+    /// It is part of a newsletter the person may not edit, so it stays as it is for them.
+    Locked,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for Refusal {
+    fn from(e: sqlx::Error) -> Self {
+        Refusal::Database(e)
+    }
+}
+
+macro_rules! select_medium {
+    ($rest:literal) => {
+        concat!(
+            "SELECT id, token, filename, mime, CAST(LENGTH(data) AS SIGNED) AS bytes, width, height, \
+             original_bytes, first_frame_only, alt_text, created_at, \
+             CAST(LENGTH(previous_data) AS SIGNED) AS previous_bytes, previous_width, previous_height, replaced_at \
+             FROM media ",
+            $rest
+        )
+    };
+}
+
+impl Store {
+    /// All media of the customer, newest first.
+    pub async fn media(&self) -> Result<Vec<Medium>, sqlx::Error> {
+        sqlx::query_as(select_medium!(
+            "WHERE customer_id = ? ORDER BY created_at DESC, id DESC"
+        ))
+        .bind(self.mandant())
+        .fetch_all(self.pool())
+        .await
+    }
+
+    pub async fn medium(&self, id: u64) -> Result<Medium, Refusal> {
+        sqlx::query_as(select_medium!("WHERE customer_id = ? AND id = ?"))
+            .bind(self.mandant())
+            .bind(id)
+            .fetch_optional(self.pool())
+            .await?
+            .ok_or(Refusal::NotFound)
+    }
+
+    /// How many newsletters (of the whole customer, only counted, never named) show each medium.
+    pub async fn media_use_counts(
+        &self,
+    ) -> Result<std::collections::HashMap<u64, i64>, sqlx::Error> {
+        // nl-frei: Kundenrecht `versand.lesen`, only a number per medium, no subject
+        let rows: Vec<(u64, i64)> = sqlx::query_as(
+            "SELECT m.id, CAST(COUNT(k.id) AS SIGNED) FROM media m \
+             JOIN campaigns k ON k.mandant_id = m.customer_id \
+              AND (LOCATE(m.token, k.body_text) > 0 OR LOCATE(m.token, COALESCE(k.body_html, '')) > 0) \
+             WHERE m.customer_id = ? GROUP BY m.id",
+        )
+        .bind(self.mandant())
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// Bytes the customer's media take, previous versions included.
+    pub async fn media_bytes(&self) -> Result<i64, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT CAST(COALESCE(SUM(LENGTH(data) + COALESCE(LENGTH(previous_data), 0)), 0) AS SIGNED) \
+             FROM media WHERE customer_id = ?",
+        )
+        .bind(self.mandant())
+        .fetch_one(self.pool())
+        .await
+    }
+
+    /// Content type and bytes of a public link.
+    pub async fn public_medium(
+        &self,
+        token: &str,
+    ) -> Result<Option<(String, Vec<u8>)>, sqlx::Error> {
+        sqlx::query_as("SELECT mime, data FROM media WHERE token = ?")
+            .bind(token)
+            .fetch_optional(self.pool())
+            .await
+    }
+
+    /// The same for the page on this customer's website.
+    pub async fn customer_medium(
+        &self,
+        token: &str,
+    ) -> Result<Option<(String, Vec<u8>)>, sqlx::Error> {
+        // A medium that moved with its send stays visible on the former customer's website.
+        sqlx::query_as(
+            "SELECT f.mime, f.data FROM media f JOIN mandanten o ON o.id = f.customer_id \
+             JOIN mandanten m ON m.id = ? \
+             WHERE f.token = ? AND COALESCE(o.link_group, o.id) = COALESCE(m.link_group, m.id)",
+        )
+        .bind(self.mandant())
+        .bind(token)
+        .fetch_optional(self.pool())
+        .await
+    }
+
+    /// Newsletters of the customer that show the medium, by name as far as `scope` reaches.
+    pub async fn media_uses(&self, token: &str, scope: &Umfang) -> Result<Uses, sqlx::Error> {
+        let sql = format!(
+            "SELECT k.id, k.subject, k.status, k.finished_at, CAST(({}) AS SIGNED) FROM campaigns k \
+             WHERE k.mandant_id = ? AND (LOCATE(?, k.body_text) > 0 OR LOCATE(?, COALESCE(k.body_html, '')) > 0) \
+             ORDER BY k.id DESC",
+            scope.versaende("k")
+        );
+        let rows: Vec<(u64, String, String, Option<NaiveDateTime>, i64)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .bind(self.mandant())
+                .bind(token)
+                .bind(token)
+                .fetch_all(self.pool())
+                .await?;
+        let mut uses = Uses::default();
+        for (id, subject, status, finished, visible) in rows {
+            let sent = status != "draft";
+            uses.in_sent |= sent;
+            if visible == 0 {
+                uses.hidden += 1;
+                continue;
+            }
+            uses.used_in.push(Use {
+                id,
+                subject,
+                sent,
+                status,
+                finished_at: finished.map(|t| t.and_utc()),
+            });
+        }
+        Ok(uses)
+    }
+
+    /// Where the medium is used, if the person may change all of it (`edit`: their scope of `versand.bearbeiten`).
+    async fn changeable(&self, token: &str, edit: &Umfang) -> Result<Uses, Refusal> {
+        let uses = self.media_uses(token, edit).await?;
+        if uses.hidden > 0 {
+            return Err(Refusal::Locked);
+        }
+        Ok(uses)
+    }
+
+    /// A changed image needs a new test mail for every draft that shows it.
+    async fn retest_drafts(&self, token: &str) -> Result<(), sqlx::Error> {
+        // nl-frei: Kundenrecht `versand.bearbeiten` on the medium; only the test mail of drafts is reset
+        sqlx::query(
+            "UPDATE campaigns SET tested_hash = NULL, test_code = NULL WHERE mandant_id = ? AND status = 'draft' \
+             AND (LOCATE(?, body_text) > 0 OR LOCATE(?, COALESCE(body_html, '')) > 0)",
+        )
+        .bind(self.mandant())
+        .bind(token)
+        .bind(token)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn add_medium(
+        &self,
+        filename: &str,
+        original: Vec<u8>,
+        description: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Medium, Refusal> {
+        let description = alt_text(description)?;
+        let p = prepare(original).await.map_err(Refusal::Invalid)?;
+        let id = sqlx::query(
+            "INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, \
+             first_frame_only, alt_text, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(self.mandant())
+        .bind(crate::links::new_token())
+        .bind(link_name(filename, p.mime))
+        .bind(p.mime)
+        .bind(p.width)
+        .bind(p.height)
+        .bind(p.original_bytes)
+        .bind(p.first_frame_only)
+        .bind(description)
+        .bind(p.data)
+        .bind(now.naive_utc())
+        .execute(self.pool())
+        .await?
+        .last_insert_id();
+        self.medium(id).await
+    }
+
+    pub async fn describe_medium(&self, id: u64, description: &str) -> Result<Medium, Refusal> {
+        let description = alt_text(description)?;
+        self.medium(id).await?;
+        sqlx::query("UPDATE media SET alt_text = ? WHERE id = ? AND customer_id = ?")
+            .bind(description)
+            .bind(id)
+            .bind(self.mandant())
+            .execute(self.pool())
+            .await?;
+        self.medium(id).await
+    }
+
+    /// New file under the same link. A medium in a sent mail needs `confirm`; the current file becomes the previous
+    /// version (an older one is dropped).
+    pub async fn replace_medium(
+        &self,
+        id: u64,
+        original: Vec<u8>,
+        confirm: bool,
+        edit: &Umfang,
+        now: DateTime<Utc>,
+    ) -> Result<Medium, Refusal> {
+        let m = self.medium(id).await?;
+        let uses = self.changeable(&m.token, edit).await?;
+        // A file that cannot be used is refused before anyone is asked about sent mail.
+        let p = prepare(original).await.map_err(Refusal::Invalid)?;
+        if uses.in_sent && !confirm {
+            return Err(Refusal::Confirm(uses));
+        }
+        // MariaDB assigns from left to right: the previous columns take the current values first.
+        sqlx::query(
+            "UPDATE media SET previous_mime = mime, previous_width = width, previous_height = height, \
+             previous_original_bytes = original_bytes, previous_first_frame_only = first_frame_only, \
+             previous_data = data, mime = ?, width = ?, height = ?, original_bytes = ?, first_frame_only = ?, \
+             data = ?, replaced_at = ? WHERE id = ? AND customer_id = ?",
+        )
+        .bind(p.mime)
+        .bind(p.width)
+        .bind(p.height)
+        .bind(p.original_bytes)
+        .bind(p.first_frame_only)
+        .bind(p.data)
+        .bind(now.naive_utc())
+        .bind(id)
+        .bind(self.mandant())
+        .execute(self.pool())
+        .await?;
+        self.retest_drafts(&m.token).await?;
+        self.medium(id).await
+    }
+
+    /// Swaps the file with its previous version.
+    pub async fn restore_medium(
+        &self,
+        id: u64,
+        edit: &Umfang,
+        now: DateTime<Utc>,
+    ) -> Result<Medium, Refusal> {
+        type Version = (String, u32, u32, u32, bool, Vec<u8>);
+        let m = self.medium(id).await?;
+        self.changeable(&m.token, edit).await?;
+        let mut tx = self.pool().begin().await?;
+        let current: Version = sqlx::query_as(
+            "SELECT mime, width, height, original_bytes, first_frame_only, data FROM media \
+             WHERE id = ? AND customer_id = ? FOR UPDATE",
+        )
+        .bind(id)
+        .bind(self.mandant())
+        .fetch_one(&mut *tx)
+        .await?;
+        let previous: Option<Version> = sqlx::query_as(
+            "SELECT previous_mime, previous_width, previous_height, previous_original_bytes, \
+             previous_first_frame_only, previous_data FROM media \
+             WHERE id = ? AND customer_id = ? AND previous_data IS NOT NULL",
+        )
+        .bind(id)
+        .bind(self.mandant())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(previous) = previous else {
+            return Err(Refusal::Invalid(
+                "Es gibt keine frühere Fassung mehr.".into(),
+            ));
+        };
+        sqlx::query(
+            "UPDATE media SET mime = ?, width = ?, height = ?, original_bytes = ?, first_frame_only = ?, data = ?, \
+             previous_mime = ?, previous_width = ?, previous_height = ?, previous_original_bytes = ?, \
+             previous_first_frame_only = ?, previous_data = ?, replaced_at = ? WHERE id = ? AND customer_id = ?",
+        )
+        .bind(previous.0)
+        .bind(previous.1)
+        .bind(previous.2)
+        .bind(previous.3)
+        .bind(previous.4)
+        .bind(previous.5)
+        .bind(current.0)
+        .bind(current.1)
+        .bind(current.2)
+        .bind(current.3)
+        .bind(current.4)
+        .bind(current.5)
+        .bind(now.naive_utc())
+        .bind(id)
+        .bind(self.mandant())
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.retest_drafts(&m.token).await?;
+        self.medium(id).await
+    }
+
+    /// A used medium needs `confirm`: the image then disappears from those mails.
+    pub async fn delete_medium(
+        &self,
+        id: u64,
+        confirm: bool,
+        edit: &Umfang,
+    ) -> Result<Medium, Refusal> {
+        let m = self.medium(id).await?;
+        let uses = self.changeable(&m.token, edit).await?;
+        if !uses.is_empty() && !confirm {
+            return Err(Refusal::Confirm(uses));
+        }
+        let mut tx = self.pool().begin().await?;
+        sqlx::query("DELETE FROM media WHERE id = ? AND customer_id = ?")
+            .bind(id)
+            .bind(self.mandant())
+            .execute(&mut *tx)
+            .await?;
+        // Otherwise the next start would bring a moved photo back.
+        sqlx::query("DELETE FROM fotos WHERE token = ?")
+            .bind(&m.token)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        self.retest_drafts(&m.token).await?;
+        Ok(m)
+    }
+
+    /// Copies photos that only the table `fotos` knows: at the update, and those the previous image stored after a
+    /// way back to it. Their links keep working.
+    pub async fn adopt_photos(&self) -> Result<u64, sqlx::Error> {
+        let r = sqlx::query(
+            "INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, data, created_at) \
+             SELECT f.mandant_id, f.token, CONCAT('foto-', f.id, '.jpg'), 'image/jpeg', f.breite, f.hoehe, \
+             LENGTH(f.daten), f.daten, f.created_at FROM fotos f \
+             WHERE NOT EXISTS (SELECT 1 FROM media m WHERE m.token = CONVERT(f.token USING ascii))",
+        )
+        .execute(self.pool())
+        .await?;
+        Ok(r.rows_affected())
+    }
+
+    /// Drops previous versions older than [`PREVIOUS_DAYS`] days.
+    pub async fn purge_previous_media(&self, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
+        let r = sqlx::query(
+            "UPDATE media SET previous_mime = NULL, previous_width = NULL, previous_height = NULL, \
+             previous_original_bytes = NULL, previous_first_frame_only = NULL, previous_data = NULL, \
+             replaced_at = NULL WHERE replaced_at < ?",
+        )
+        .bind((now - chrono::Duration::days(PREVIOUS_DAYS)).naive_utc())
+        .execute(self.pool())
+        .await?;
+        Ok(r.rows_affected())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn html_with_half_width_and_escaped_description() {
+        let h = super::html(
+            "https://n.example.test/media/a/a.jpg",
+            "Team & \"wir\"",
+            1200,
+            1800,
+        );
+        assert!(h.contains("width=\"600\" height=\"900\""), "{h}");
+        assert!(h.contains("alt=\"Team &amp; &quot;wir&quot;\""), "{h}");
+        let small = super::html("https://n.example.test/media/b/b.jpg", "x", 400, 300);
+        assert!(small.contains("width=\"400\" height=\"300\""), "{small}");
+    }
+
+    #[test]
+    fn link_names() {
+        for (file, mime, name) in [
+            ("Wartezimmer Neu.JPG", "image/jpeg", "wartezimmer-neu.jpg"),
+            (
+                "Öffnungs-Zeiten (2).png",
+                "image/png",
+                "oeffnungs-zeiten-2.png",
+            ),
+            ("../../etc/passwd", "image/jpeg", "passwd.jpg"),
+            ("😀.gif", "image/gif", "bild.gif"),
+        ] {
+            assert_eq!(super::link_name(file, mime), name, "{file}");
+        }
+    }
+
+    #[test]
+    fn media_links_follow_the_customer_address() {
+        let system = "https://sys.example.test";
+        let token = "A".repeat(43);
+        let source = format!(
+            "<img src=\"{system}/fotos/{token}.jpg\"><img src=\"{system}/media/{token}/logo.png\"> \
+             {system}/media/{token}/logo.png. {system}/abmelden"
+        );
+        // Own subdomain: same path on the customer's host.
+        assert_eq!(
+            super::rewrite_media_links(&source, system, "https://news.example.test", true),
+            source
+                .replace(
+                    &format!("{system}/fotos"),
+                    "https://news.example.test/fotos"
+                )
+                .replace(
+                    &format!("{system}/media"),
+                    "https://news.example.test/media"
+                )
+        );
+        // Page on the website (way A): the page serves the image; `&` is escaped inside HTML.
+        let page = "https://www.example.test/newsletter.php";
+        for (html, amp) in [(true, "&amp;"), (false, "&")] {
+            let url = format!("{page}?action=photo{amp}id={token}");
+            assert_eq!(
+                super::rewrite_media_links(&source, system, page, html),
+                format!("<img src=\"{url}\"><img src=\"{url}\"> {url}. {system}/abmelden")
+            );
+        }
+        // System address: nothing changes.
+        assert_eq!(
+            super::rewrite_media_links(&source, system, &format!("{system}/k/x"), true),
+            source
+        );
+    }
+
+    /// B2 (acceptance f-1bd7d90f): only the real `src` attribute counts, wherever it stands.
+    #[test]
+    fn image_rule_reads_the_src_attribute() {
+        let allowed = |h: &str| super::images_allowed(h, "https://sys.example.test");
+        for h in [
+            r#"<img srcset="https://example.test/a.jpg 2x" src="https://example.test/a.jpg">"#,
+            r#"<img data-src="data:x" src="https://example.test/a.jpg">"#,
+            r#"<img alt="a>b" src="https://example.test/a.jpg">"#,
+            r#"<img alt="src=data:x" src="https://example.test/a.jpg">"#,
+            r#"<IMG SRC=https://example.test/a.jpg>"#,
+            "<img\nsrc = 'https://example.test/a.jpg'/>",
+            r#"<img src="https://sys.example.test/fotos/a.jpg">"#,
+            r#"<img src="https://sys.example.test/media/a/a.jpg">"#,
+            "<p>no image</p>",
+        ] {
+            assert!(allowed(h), "{h}");
+        }
+        for h in [
+            r#"<img data-src="https://example.test/a.jpg" src="data:image/png;base64,AAAA">"#,
+            r#"<img data-src="https://example.test/a.jpg">"#,
+            r#"<img srcset="https://example.test/a.jpg" src="http://example.test/a.jpg">"#,
+            r#"<img alt='src="https://example.test/a.jpg"' src="data:x">"#,
+            r#"<img src="data:x" src="https://example.test/a.jpg">"#,
+            r#"<img alt="x">"#,
+        ] {
+            assert!(!allowed(h), "{h}");
+        }
+        // Own media also on a test installation without https.
+        assert!(super::images_allowed(
+            r#"<img src="http://127.0.0.1:8080/media/a/a.jpg">"#,
+            "http://127.0.0.1:8080"
+        ));
+    }
+
+    #[test]
+    fn sources_as_origins() {
+        assert_eq!(
+            super::sources(" https://chat.example.test/pfad , http://127.0.0.1:8080").unwrap(),
+            vec!["https://chat.example.test", "http://127.0.0.1:8080"]
+        );
+        assert!(super::sources("ftp://x.example.test").is_err());
+        assert!(super::sources("").unwrap().is_empty());
+    }
+}

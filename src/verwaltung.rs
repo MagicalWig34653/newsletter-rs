@@ -305,6 +305,26 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/verwaltung/api/mandanten/{id}", post(mandant_umbenennen))
         .route(
+            "/verwaltung/api/customers/{id}/archive",
+            english(post(customers::archive)),
+        )
+        .route(
+            "/verwaltung/api/customers/{id}/restore",
+            english(post(customers::restore)),
+        )
+        .route(
+            "/verwaltung/api/customers/{id}/deletion",
+            english(get(customers::deletion)),
+        )
+        .route(
+            "/verwaltung/api/customers/{id}/delete",
+            english(post(customers::delete)),
+        )
+        .route(
+            "/verwaltung/api/customers/{id}/consent-proofs.csv",
+            get(customers::consent_proofs),
+        )
+        .route(
             "/verwaltung/api/installation",
             get(installation_lesen).post(installation_speichern),
         )
@@ -337,6 +357,20 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/versaende/{id}/mailserver",
             post(versand_mailserver),
         )
+        .route(
+            "/verwaltung/api/media",
+            get(media::list)
+                .post(media::upload)
+                .layer(DefaultBodyLimit::max(media::MAX_BODY)),
+        )
+        .route("/verwaltung/api/media/{id}", get(media::detail))
+        .route("/verwaltung/api/media/{id}/alt-text", post(media::describe))
+        .route(
+            "/verwaltung/api/media/{id}/replace",
+            post(media::replace).layer(DefaultBodyLimit::max(media::MAX_BODY)),
+        )
+        .route("/verwaltung/api/media/{id}/restore", post(media::restore))
+        .route("/verwaltung/api/media/{id}/delete", post(media::delete))
 }
 
 /// Setzt die Darstellung (System, Hell, Dunkel) vor dem ersten Zeichnen, damit nichts aufblitzt.
@@ -592,7 +626,9 @@ macro_rules! koerper {
 mod assign;
 mod assignments;
 mod contact_groups;
+mod customers;
 mod link_address;
+mod media;
 mod people;
 mod tags;
 mod ways;
@@ -645,6 +681,8 @@ fn sitzung_json(s: &Sitzung) -> Value {
         "superadmin": s.benutzer.superadmin,
         "mandant": s.mandanten.iter().find(|(id, _)| *id == s.mandant).map(|(id, name)| json!({"id": id, "name": name})),
         "mandanten": s.mandanten.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
+        "paused": s.paused,
+        "operator": s.operator,
     })
 }
 
@@ -1905,7 +1943,7 @@ pub(crate) async fn contact_page(
 }
 
 /// Schutz vor Formeln beim Öffnen der CSV in einer Tabellenkalkulation.
-fn csv_feld(s: &str) -> String {
+pub(crate) fn csv_feld(s: &str) -> String {
     let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         format!("'{s}")
     } else {
@@ -3158,11 +3196,11 @@ fn entwurf_pruefen(b: &Entwurf, public_url: &str) -> Result<(), Response> {
         ));
     }
     if let Some(h) = &b.html
-        && !crate::fotos::images_allowed(h, public_url)
+        && !crate::media::images_allowed(h, public_url)
     {
         return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"fehler": crate::fotos::IMAGE_RULE_MESSAGE, "feld": "html"}),
+            json!({"fehler": crate::media::IMAGE_RULE_MESSAGE, "feld": "html"}),
         ));
     }
     Ok(())
@@ -3619,7 +3657,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(e) => return failure("Benutzer lesen", e),
     };
-    let mehrere = match mandanten::liste(&st).await {
+    let mehrere = match mandanten::active(&st).await {
         Ok(l) => l.len() > 1,
         Err(e) => return failure("Kunden lesen", e),
     };
@@ -4320,6 +4358,8 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
     match mandanten::liste(&a.o.store).await {
         Ok(l) => ok(json!({"mandanten": l.iter().map(|m| json!({
             "id": m.id, "name": m.name, "kennung": m.kennung,
+            "first": m.id == crate::mailserver::MANDANT,
+            "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
             "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
         })).collect::<Vec<_>>()})),
         Err(e) => failure("Kunden lesen", e),
@@ -4482,7 +4522,7 @@ async fn global_servers_json(a: &App) -> Result<(Value, Value), StoreError> {
         v["customers"] = json!(releases);
         servers.push(v);
     }
-    let customers: Vec<Value> = mandanten::liste(st)
+    let customers: Vec<Value> = mandanten::active(st)
         .await?
         .iter()
         .map(|k| json!({"id": k.id, "name": k.name}))
