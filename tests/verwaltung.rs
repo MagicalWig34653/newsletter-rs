@@ -436,6 +436,11 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("GET", "/verwaltung/api/assign/targets"),
     ("POST", "/verwaltung/api/assign/preview"),
     ("POST", "/verwaltung/api/assign"),
+    // Mail servers belong to the installation (card 9BF35111).
+    ("POST", "/verwaltung/api/mailserver"),
+    ("POST", "/verwaltung/api/mailserver/{id}"),
+    ("POST", "/verwaltung/api/mailserver/{id}/standard"),
+    ("POST", "/verwaltung/api/mailserver/{id}/loeschen"),
 ];
 
 /// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
@@ -549,8 +554,6 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/test", c, "versand.bearbeiten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/versaende/{id}/mailserver", c, "versand.bearbeiten", json!({"mailserver": ms}), OK),
-        ("GET", "/verwaltung/api/mailserver/auswahl", 0, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/copy", c, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/freigeben", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/anhalten", c, "versand.freigeben", leer.clone(), ZUSTAND),
@@ -582,12 +585,9 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/link-address/key", 0, "kunde.verwalten", json!({"replace": true}), OK),
         ("POST", "/verwaltung/api/link-address/remove", 0, "kunde.verwalten", json!({"host": "alt.example.test"}), StatusCode::NOT_FOUND),
         ("GET", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", server("Dritter"), OK),
-        ("POST", "/verwaltung/api/mailserver/{id}", ms2, "mailserver.verwalten", server("Umbenannt"), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mailserver/{id}/standard", ms, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mailserver/{id}/loeschen", ms2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/mailserver/assignment", 0, "mailserver.verwalten", json!({"mailserver": ms2}), OK),
     ];
 
     // Vollständigkeit: jede Route des Programms genau einmal eingeordnet, keine erfundene dabei.
@@ -1960,6 +1960,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/verwaltung/api/mailserver/1".into()),
         ("POST", "/verwaltung/api/mailserver/1/loeschen".into()),
         ("POST", "/verwaltung/api/mailserver/1/standard".into()),
+        ("POST", "/verwaltung/api/mailserver/assignment".into()),
         ("POST", "/verwaltung/api/einstellungen".into()),
         ("POST", "/verwaltung/api/installation".into()),
         ("POST", "/verwaltung/api/mandanten".into()),

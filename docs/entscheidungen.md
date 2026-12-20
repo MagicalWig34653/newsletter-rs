@@ -1994,3 +1994,29 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   falsch.
 - **Entscheidung:** Die Anmeldung am Abruf-Postfach wird ein Schritt in „Verbindung testen“ (Karte 535C313E); nur die
   Probe, die eine Mail schickt, bekommt einen eigenen Knopf. **Grund:** kein zweiter Prüfknopf für dieselbe Anmeldung.
+
+## 2026-12-20 – Ein Standard-Mailserver, Zuweisung je Newsletter (Karte 9BF35111, Lino 22:04)
+
+Vorgabe (Lino, Antwort auf die Frage nach dem Rückweg beim Globalstellen): „Gibt ja keine Kunden mehr. Es soll nur noch
+einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Newsletter“ ist dabei der heutige Kunde
+(Konzept `newsletter-list.md`: der Kunden-Datensatz wird der Newsletter).
+
+- **Entscheidung:** Jeder Mailserver gehört der Installation. Es gibt kein „eigener / für mehrere Kunden“, keine
+  Freigabe je Kunde und keinen eigenen Absender je Kunde mehr. Anlegen, Ändern, Löschen und den Standard wählen darf
+  nur, wer alle Newsletter verwaltet. **Ersetzt** die Einträge vom 20.12. „Gemeinsame Mailserver für mehrere Kunden“
+  (Freigabe, eigener Absender, Standard je Kunde) und „Eigener Mailserver wird nachträglich gemeinsam“ samt dessen
+  „kein Rückweg“: Es gibt nichts mehr umzustellen.
+- **Entscheidung:** Genau ein Standard für die ganze Installation. Je Newsletter lässt sich ein anderer Server
+  zuweisen; ohne Zuweisung gilt der Standard. Die Zuweisung ändert, wer dort `mailserver.verwalten` hat.
+  **Grund:** Vorgabe; ein neuer Newsletter verschickt sofort, ohne eigenen Server.
+- **Entscheidung:** Im Entwurf entfällt die Auswahl „Versenden über“. Ein Entwurf verschickt über den Server seines
+  Newsletters; eine neue Zuweisung stellt offene Entwürfe um (dann braucht es eine neue Test-Mail). Freigegebene
+  Versände behalten den geprüften Server. **Grund:** Den Server zu wählen gibt es so genau einmal.
+- **Entscheidung (Umstellung, Migration 0042):** Nichts verschickt danach anders als vorher. Standard der
+  Installation wird der Server, über den der erste Kunde (kleinste Nummer) bisher verschickt hat; jeder andere Kunde,
+  der über einen anderen Server verschickt hat, bekommt diesen als Zuweisung. Ein eigener Absender eines Kunden auf
+  einem gemeinsamen Server wird ein eigener Eintrag mit denselben Zugangsdaten und diesem Absender
+  („Bezeichnung – Kunde“), weil es Absender je Kunde nicht mehr gibt. Ein Kunde ohne jeden Server verschickt danach
+  über den Standard.
+- **Rückweg:** Nur hinzufügen (expand); alte Spalten und `mailserver_customers` bleiben bis zum Aufräumen. Das vorige
+  Abbild läuft weiter und sieht alle Server als gemeinsam; einen eigenen Server anlegen geht dort nicht mehr.
