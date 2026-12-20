@@ -130,6 +130,7 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   ist eine Fehlerquelle.
 - **Kleiner eigener ZIP-Leser mit `flate2`** (war schon im Abhängigkeitsbaum) statt des Crates `zip`. Grund:
   `zip` bringt mehrere neue Crates mit; gebraucht werden nur Inhaltsverzeichnis, Deflate und Prüfsumme.
+  **Ersetzt am 20.12.2026** (unten: „ZIP nur noch mit dem Crate `zip`“).
 - **Unbekanntes CSV im ZIP bricht ab**, `nonsubscribed_…` und SMS werden genannt, aber nicht übernommen.
   Grund: Nichts fehlt unbemerkt, und niemand wird ohne Anmeldung angeschrieben.
 - **`UNSUB_TIME`/`CLEAN_TIME` im Feld der Angemeldeten wird abgelehnt.** Grund: Sonst würden Abgemeldete wieder
@@ -1734,3 +1735,14 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - **Grund:** K11 gehört zu dieser Karte (ersetzt „später“ im Eintrag „Eine Regel, eine Stelle“ vom 19.12.). Die Textsuche nach „src“ lehnte gültige
   Bilder ab (`srcset` vor `src`) und ließ `data:`-Bilder mit `data-src` durch. Ein HTML-Parser als neue Abhängigkeit lohnt
   für diese eine Prüfung nicht.
+
+## 2026-12-20 – ZIP nur noch mit dem Crate `zip` (Karte FBC64D4F)
+
+- **`import::zip_lesen` liest mit `zip::ZipArchive`**; der eigene Leser und die direkte Abhängigkeit `flate2`
+  sind entfernt. Ersetzt den Punkt „Kleiner eigener ZIP-Leser“ vom 4.12.
+- **Grund:** `zip` ist seit `54e8120` ohnehin im Programm (`src/website_files.rs`); zwei Lösungen für ZIP
+  sind eine zu viel.
+- **Unverändert:** 50 MB je Datei, Prüfsumme, deutsche Meldungen, unbekanntes CSV bricht ab, ein
+  Kennwort irgendwo im Archiv lehnt alles ab.
+- **Bekannte Abweichung:** Stehen zwei Dateien mit exakt demselben Pfad im Archiv, liest `zip` nur die
+  letzte (vorher beide). Ein Export aus Mailchimp enthält das nicht.

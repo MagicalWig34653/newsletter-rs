@@ -476,7 +476,7 @@ fn zip_unkomprimiert_mit_bom() {
 
 const SUBSCRIBED: &str = "subscribed_email_audience_export_0a1b2c3d4e.csv";
 
-/// Patches the two-byte or four-byte field of the first entry, in its local and central header.
+/// Patches one byte of a header field of the first entry, in its local and central header.
 fn patch_first_entry(local: usize, central: usize, change: impl Fn(&mut u8)) -> Vec<u8> {
     let mut zip = EXPORT_ZIP.to_vec();
     let directory = zip.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
@@ -508,7 +508,20 @@ fn zip_with_password_is_rejected() {
 fn zip_with_wrong_checksum_is_rejected() {
     let zip = patch_first_entry(14, 16, |crc| *crc ^= 0xff);
     let f = import::zip_lesen("x.zip", &zip, BERLIN).unwrap_err();
-    assert_eq!(f, format!("x.zip: {SUBSCRIBED}: beschädigt (Prüfsumme falsch)"));
+    assert_eq!(
+        f,
+        format!("x.zip: {SUBSCRIBED}: beschädigt (Prüfsumme falsch)")
+    );
+}
+
+#[test]
+fn zip_with_unsupported_method_names_its_number() {
+    let zip = patch_first_entry(8, 10, |method| *method = 12);
+    let f = import::zip_lesen("x.zip", &zip, BERLIN).unwrap_err();
+    assert_eq!(
+        f,
+        format!("x.zip: {SUBSCRIBED}: Packverfahren 12 nicht unterstützt")
+    );
 }
 
 /// ADR 20.12.2026: ZIP is read and written by the `zip` crate only.
