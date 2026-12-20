@@ -6455,6 +6455,18 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
     assert_eq!(r.status(), 200);
     app.mail_id(&zweite, "Bitte bestätigen: Shop-Eröffnung")
         .await;
+
+    // An apostrophe is escaped in the code the operator copies.
+    let (err, text, d) = mcp.werkzeug(
+        "optin_way_save",
+        json!({"way": "Shop", "name": "Shop", "tag": "Shop-Eröffnung", "turnstile": true, "turnstile_site_key": "0x4AAAA-o'brien"}),
+    );
+    assert!(!err, "{text}");
+    let snippet = d["snippet"].as_str().unwrap();
+    assert!(
+        snippet.contains("data-sitekey=\"0x4AAAA-o&#39;brien\""),
+        "{snippet}"
+    );
 }
 
 #[tokio::test]

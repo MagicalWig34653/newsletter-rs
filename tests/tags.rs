@@ -1544,6 +1544,20 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
             .unwrap()
             .contains("0x4AAAA-beispiel")
     );
+    // An apostrophe in the only free text of the embed code is escaped.
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/ways/{id}"),
+        json!({"name": "Shop", "tag_id": tag, "turnstile": true, "turnstile_site_key": "0x4AAAA-o'brien"}),
+    )
+    .await
+    .ok();
+    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    let snippet = l[0]["snippet"].as_str().unwrap();
+    assert!(
+        snippet.contains("data-sitekey=\"0x4AAAA-o&#39;brien\""),
+        "{snippet}"
+    );
     e.weiter(Duration::minutes(16));
     let (r, _) = way_post(
         &e,
