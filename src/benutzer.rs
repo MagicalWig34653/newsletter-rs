@@ -30,10 +30,7 @@ pub const RECHTE: &[(&str, &str)] = &[
         "Empfängerliste als Tabelle herunterladen",
     ),
     ("import.ausfuehren", "Adressen aus Mailchimp übernehmen"),
-    (
-        "newsletter.bearbeiten",
-        "Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
-    ),
+    ("newsletter.bearbeiten", "Name eines Newsletters ändern"),
     (
         "newsletter.verwalten",
         "Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
@@ -1113,12 +1110,7 @@ pub async fn create_group_with_scope(
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
     rechte_pruefen(rechte)?;
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 64 {
-        return Err(StoreError::State(
-            "Bitte einen Namen (bis 64 Zeichen) eingeben.".into(),
-        ));
-    }
+    let name = group_name(name)?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
     let mine = actor_access(&mut tx, st.mandant(), von).await?;
@@ -1129,12 +1121,7 @@ pub async fn create_group_with_scope(
             .bind(beschreibung.trim())
             .execute(&mut *tx)
             .await
-            .map_err(|e| match &e {
-                sqlx::Error::Database(d) if d.is_unique_violation() => {
-                    StoreError::State("Diese Gruppe gibt es schon.".into())
-                }
-                _ => StoreError::Db(e),
-            })?
+            .map_err(taken_group_name)?
             .last_insert_id();
     rechte_schreiben(&mut tx, gid, rechte).await?;
     if let Some((alle, ids)) = newsletter {
@@ -1165,6 +1152,7 @@ pub async fn gruppe_setzen(
     gid: u64,
     rechte: &[&str],
     newsletter: Option<(bool, &[u64])>,
+    way: &str,
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
@@ -1193,7 +1181,7 @@ pub async fn gruppe_setzen(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        way,
         "gruppe.rechte",
         ("group", Some(gid)),
         &det,
@@ -1201,6 +1189,73 @@ pub async fn gruppe_setzen(
     )
     .await?;
     mit_verwalter(tx, &vorher).await
+}
+
+/// Changes the name and description of a group. Its rights and members stay; who may not change the rights may not
+/// rename it either.
+pub async fn edit_group(
+    st: &Store,
+    gid: u64,
+    name: &str,
+    description: &str,
+    way: &str,
+    by: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let name = group_name(name)?;
+    let mut tx = st.pool().begin().await?;
+    riegel(&mut tx).await?;
+    let found: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM user_groups WHERE id = ? AND mandant_id = ?")
+            .bind(gid)
+            .bind(st.mandant())
+            .fetch_one(&mut *tx)
+            .await?;
+    if found == 0 {
+        return Err(StoreError::NotFound);
+    }
+    let mine = actor_access(&mut tx, st.mandant(), by).await?;
+    require_groups(&mut tx, st.mandant(), &mine, &[gid]).await?;
+    sqlx::query("UPDATE user_groups SET name = ?, description = ? WHERE id = ? AND mandant_id = ?")
+        .bind(name)
+        .bind(description.trim())
+        .bind(gid)
+        .bind(st.mandant())
+        .execute(&mut *tx)
+        .await
+        .map_err(taken_group_name)?;
+    protokollieren(
+        &mut *tx,
+        st.mandant(),
+        by,
+        way,
+        "group.edit",
+        ("group", Some(gid)),
+        name,
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+fn group_name(name: &str) -> Result<&str, StoreError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 64 {
+        return Err(StoreError::State(
+            "Bitte einen Namen (bis 64 Zeichen) eingeben.".into(),
+        ));
+    }
+    Ok(name)
+}
+
+fn taken_group_name(e: sqlx::Error) -> StoreError {
+    match &e {
+        sqlx::Error::Database(d) if d.is_unique_violation() => {
+            StoreError::State("Diese Gruppe gibt es schon.".into())
+        }
+        _ => StoreError::Db(e),
+    }
 }
 
 /// Text der Protokollzeile zur Newsletter-Auswahl einer Gruppe.

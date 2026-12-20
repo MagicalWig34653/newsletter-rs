@@ -34,6 +34,8 @@
 - `make bilder-tags` – Bilder zu Tags und Vormerkung samt Zuständen (`docs/bilder/tags/`), nebenbei Browser-Test
 - `make assign-images` – assign to another customer and page per person, all states (`docs/bilder/assign/`), also a
   browser test
+- `make editability-images` – edit later (rights group, newsletter name, paused and sent campaigns), all states
+  (`docs/bilder/editability/`), also a browser test
 - `make shared-mail-server-images` – shared mail servers in administration, all states (`docs/bilder/shared-mail-servers/`),
   also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)

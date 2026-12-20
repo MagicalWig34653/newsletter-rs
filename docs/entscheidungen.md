@@ -1877,3 +1877,21 @@ Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).
   **Grund:** Die Prüfung gehört zum Einrichten des Servers, und sie steht an genau einer Stelle.
 - **Entscheidung:** Beim Absender meldet das Programm nur `MAIL FROM` an und nimmt es zurück; geprüft wird der
   gespeicherte Stand. **Grund:** Keine Mail, und das gespeicherte Passwort geht nie an ein ungespeichertes Ziel.
+
+## 2026-12-20 – Alles später bearbeitbar (Karte D3F4F627)
+
+- **Entscheidung (Auftrag Lino 20.12.):** Ein angehaltener Versand lässt sich in Betreff, Text und HTML ändern, nicht
+  in Empfängern und Mailserver. Nach einer Änderung läuft er erst weiter, wenn eine Test-Mail dieser Fassung raus ist
+  und ihr Freigabe-Code eingegeben wurde. Der Bericht nennt, wann geändert wurde und wie viele die frühere Fassung
+  haben. **Grund:** Die Freigabe gilt weiter nur für genau die geprüfte Fassung; bereits Zugestelltes ändert niemand.
+- **Entscheidung:** Ein fertig verschickter Newsletter bleibt unverändert; „Als neuen Entwurf übernehmen“ kopiert
+  Inhalt und Empfängerauswahl. **Grund:** Er und sein Bericht sind der Nachweis, was wer bekommen hat.
+- **Entscheidung:** Über den Assistenten brauchen Änderungen an Gruppenrechten, an Rückmelde- und Prüfadressen und an
+  der Adresse in E-Mails das Ja der Person (`confirmation_code`). Turnstile-Geheimnis und Website-Schlüssel gibt es
+  dort nicht. **Grund:** Diese Werte bestimmen, wer was darf und wohin Mails und Links gehen.
+- **Entscheidung:** Feste Kennungen (Kunde, Tag) und die Adresse abgemeldeter, bereinigter oder vorgemerkter
+  Empfänger bleiben unveränderlich. **Grund:** Kennungen stehen in Links; die Einwilligung gehört zur Adresse.
+- **Ausgenommen:** Adressgruppen haben noch keine Seite in der Verwaltung (zurückgestellter zweiter Teil von
+  BD23868F); die Kennung eines Newsletters bleibt dem Assistenten.
+- **Folge beim Zurückrollen:** Eine ältere Fassung des Programms kennt die Sperre nach einer Textänderung nicht und
+  würde einen so geänderten, angehaltenen Versand ohne neue Test-Mail fortsetzen.

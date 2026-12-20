@@ -740,7 +740,7 @@ async fn rechte_gelten_je_gruppe_und_vereinigen_sich() {
     assert_eq!(lesen1.newsletter, vec![n1]);
     let rights: Vec<&str> = lesen1.rechte.iter().map(String::as_str).collect();
     let all = Some((true, &[][..]));
-    benutzer::gruppe_setzen(&e.st, lesen1.id, &rights, all, None, Utc::now())
+    benutzer::gruppe_setzen(&e.st, lesen1.id, &rights, all, "web", None, Utc::now())
         .await
         .unwrap();
     assert_eq!(
@@ -1223,6 +1223,9 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
                 // Across customers, only for who manages all of them.
                 | "people" | "person_customers" | "customer_assign"
                 | "person" | "person_edit" | "person_access"
+                // Belong to the customer, not to one newsletter.
+                | "customer_rename" | "customer_settings" | "customer_settings_save"
+                | "rights_groups" | "rights_group_edit"
         ) || name.starts_with("mail_server")
             || name.starts_with("tag")
             || name.starts_with("group")
@@ -2008,16 +2011,19 @@ async fn bestehende_gruppen_sehen_alle_newsletter() {
     let _ = &e.mail;
 }
 
-/// Für Name und Kennung gibt es noch keine Seite: Das Recht sagt selbst, wo man ändert und was man dazu braucht.
+/// A right without a page says where to change the thing and what that needs: only the identifier is left, the name
+/// is changed under "Einstellungen".
 #[test]
-fn newsletter_rechte_nennen_den_chat() {
-    for recht in ["newsletter.bearbeiten", "newsletter.verwalten"] {
-        let text = benutzer::recht_name(recht);
-        assert!(
-            text.contains("im Chat") && text.contains("Chat-Recht"),
-            "{recht}: {text}"
-        );
-    }
+fn newsletter_rights_name_the_chat_only_where_there_is_no_page() {
+    let identifier = benutzer::recht_name("newsletter.verwalten");
+    assert!(
+        identifier.contains("im Chat") && identifier.contains("Chat-Recht"),
+        "{identifier}"
+    );
+    assert_eq!(
+        benutzer::recht_name("newsletter.bearbeiten"),
+        "Name eines Newsletters ändern"
+    );
 }
 
 // ------------------------------------------------------------------------- Limits for granting and removing
@@ -2531,6 +2537,33 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ("mail_server_save", "assistent.versenden", None),
     ("mail_server_share", "assistent.versenden", None),
     ("mail_server_delete", "assistent.versenden", None),
+    // Only who manages all customers; checked by the superadmin gate.
+    ("customer_rename", "assistent.versenden", None),
+    (
+        "customer_settings",
+        "assistent.lesen",
+        Some("einstellungen.lesen"),
+    ),
+    (
+        "customer_settings_save",
+        "assistent.versenden",
+        Some("kunde.verwalten"),
+    ),
+    (
+        "rights_groups",
+        "assistent.lesen",
+        Some("gruppen.verwalten"),
+    ),
+    (
+        "rights_group_edit",
+        "assistent.versenden",
+        Some("gruppen.verwalten"),
+    ),
+    (
+        "draft_copy",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
 ];
 
 #[tokio::test]
