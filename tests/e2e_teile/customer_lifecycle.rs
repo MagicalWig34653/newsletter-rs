@@ -295,7 +295,7 @@ async fn customer_lifecycle_archive_stops_everything_but_unsubscribing() {
     );
     let (s, session) = app.v_get(&member, "sitzung").await;
     assert_eq!(s, 200, "{session}");
-    assert_eq!(session["mandant"], id, "{session}");
+    assert_eq!(session["mandant"]["id"], id, "{session}");
 }
 
 #[tokio::test]
@@ -325,6 +325,13 @@ async fn customer_lifecycle_delete_removes_exactly_this_customer() {
     let (s, v) = app.k_post(&chef, id, "assign", request).await;
     assert_eq!(s, 200, "{preview} {v}");
     let campaign = open_campaign(&app, id, &reader).await;
+    let host = "news.club.example.test";
+    sqlx::query("INSERT INTO customer_hosts (host, mandant_id) VALUES (?, ?)")
+        .bind(host)
+        .bind(id)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
 
     // One person exists only here, one also belongs to the first customer.
     let now = chrono::Utc::now();
@@ -449,7 +456,7 @@ async fn customer_lifecycle_delete_removes_exactly_this_customer() {
     }
     // One line stays in the record of the first customer.
     let record: String = sqlx::query_scalar(
-        "SELECT CAST(CONCAT_WS(' ', mandant_id, details) AS CHAR) FROM audit_log WHERE action = 'kunde.loeschen'",
+        "SELECT CAST(CONCAT_WS(' ', mandant_id, details) AS CHAR) FROM audit_log WHERE action = 'customer.delete'",
     )
     .fetch_one(app.store.pool())
     .await
@@ -479,6 +486,24 @@ async fn customer_lifecycle_delete_removes_exactly_this_customer() {
         .unwrap();
     assert!(r.status() == 200 || r.status() == 404, "{}", r.status());
     assert_eq!(app.get(&format!("/k/{key}/anmelden")).await.status(), 404);
+    // Also on the customer's own address.
+    let on_host = unsubscribe
+        .trim_start_matches(&app.base)
+        .replace(&format!("/k/{key}"), "");
+    let r = app
+        .http
+        .get(format!("{}{on_host}", app.base))
+        .header("host", host)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(
+        r.text()
+            .await
+            .unwrap()
+            .contains("Diese Adresse bekommt keine Mails mehr")
+    );
     // The link of the moved recipient still unsubscribes.
     let r = app
         .post_json("/api/abmelden", json!({"token": token(&moved_link)}))
@@ -507,18 +532,25 @@ async fn customer_lifecycle_delete_removes_exactly_this_customer() {
 #[tokio::test]
 async fn customer_lifecycle_assistant_deletes_only_with_the_mailed_code() {
     let app = start().await;
+    // Over stdio there is no signed-in person: the code goes to the test address.
     let person = unique("assistant");
-    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", &person)]);
+    app.pruefadressen(&person).await;
+    let mut mcp = app.mcp(&[]);
     let (err, text, d) = mcp.werkzeug("customer_create", json!({"name": "Beispielverein Süd"}));
     assert!(!err, "{text}");
     let id = d["id"].as_u64().unwrap();
-    let (err, text, _) = mcp.werkzeug(
-        "customer_archive",
-        json!({"customer": "Beispielverein Süd"}),
-    );
-    assert!(!err, "{text}");
+    // Deactivating asks first.
+    let mut args = json!({"customer": "Beispielverein Süd"});
+    let (err, text, d) = mcp.werkzeug("customer_archive", args.clone());
+    assert!(!err && d["changed"] == false, "{text}");
+    args["confirmation_code"] = d["confirmation_code"].clone();
+    let (err, text, d) = mcp.werkzeug("customer_archive", args.clone());
+    assert!(!err && d["changed"] == true, "{text}");
     let (err, text, d) = mcp.werkzeug("kunden", json!({}));
-    assert!(!err && text.contains("stillgelegt"), "{text} {d}");
+    assert!(
+        !err && text.contains("Stillgelegt: Beispielverein Süd"),
+        "{text} {d}"
+    );
     let (err, text, _) = mcp.werkzeug(
         "customer_restore",
         json!({"customer": "Beispielverein Süd"}),
@@ -527,11 +559,8 @@ async fn customer_lifecycle_assistant_deletes_only_with_the_mailed_code() {
     // Not deactivated: nothing to delete.
     let (err, text, _) = mcp.werkzeug("customer_delete", json!({"customer": "Beispielverein Süd"}));
     assert!(err, "{text}");
-    let (err, text, _) = mcp.werkzeug(
-        "customer_archive",
-        json!({"customer": "Beispielverein Süd"}),
-    );
-    assert!(!err, "{text}");
+    let (err, text, d) = mcp.werkzeug("customer_archive", args);
+    assert!(!err && d["changed"] == true, "{text}");
     let (err, text, d) = mcp.werkzeug(
         "customer_consent_proofs",
         json!({"customer": "Beispielverein Süd"}),
