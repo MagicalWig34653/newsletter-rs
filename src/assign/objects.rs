@@ -314,6 +314,18 @@ async fn second_entry(
     tag: u64,
 ) -> Result<(), StoreError> {
     // nl-frei: `superadmin_gate`
+    let email: String = sqlx::query_scalar("SELECT email FROM contacts WHERE id = ?")
+        .bind(contact)
+        .fetch_one(&mut *c)
+        .await?;
+    if crate::removal::is_blocked(c, r.target, &email).await? {
+        r.preview.blocked.push(format!(
+            "{email} wurde beim Ziel gelöscht und gesperrt. Die Sperre lässt sich dort beim Hinzufügen der \
+             Adresse aufheben."
+        ));
+        return Ok(());
+    }
+    // nl-frei: `superadmin_gate`
     sqlx::query(
         "INSERT IGNORE INTO contacts (mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, \
          unsubscribe_token) SELECT ?, email, 'ohne', source, consent_text_version, signup_at, signup_ip, ? \

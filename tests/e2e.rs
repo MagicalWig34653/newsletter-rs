@@ -17,6 +17,8 @@ mod access;
 mod anmeldung;
 #[path = "e2e_teile/assign.rs"]
 mod assign;
+#[path = "e2e_teile/contact_delete.rs"]
+mod contact_delete;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
 #[path = "e2e_teile/customer_lifecycle.rs"]

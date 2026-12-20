@@ -2056,3 +2056,25 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   Personen, die nur hier waren, gehen mit.
 - **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
   `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
+
+## 2026-12-21 – Empfänger löschen, Sperre als Prüfwert (Karte 0DF14C52)
+
+- **Ein Löschpfad:** `removal::delete_contacts` für Liste, Seite des Empfängers und Assistent (`contact_delete`). Ohne
+  Bestätigung passiert nichts (Oberfläche: Dialog mit Anzahl; Assistent: Probelauf, dann `confirm`). Weg sind
+  Kontakt, Abos, Tags, Gruppen, Verlauf, Nachweise, offene Bestätigungen und Vormerkungen derselben Adresse. Berichte
+  behalten Sendungen ohne Person und ohne Fehlertext (er nennt oft die Adresse); nie verschickte Sendungen gehen mit.
+  Protokolleinträge zur Person verlieren ihren Bezug, der neue Eintrag nennt nur die Anzahl. **Grund:** Löschanfragen
+  nach DSGVO; die Zahlen alter Versände bleiben stimmig.
+- **Recht `kontakte.loeschen`** je Newsletter, bei bestehenden Kunden für Gruppen mit `gruppen.verwalten`, nicht für
+  „Adresspflege“. Wer auch bei einem Newsletter ohne dieses Recht angemeldet ist, bleibt und wird genannt; ebenso, wer
+  gerade eine Mail bekommt. **Grund:** Löschen wirkt über alle Newsletter des Kunden und ist nicht umkehrbar.
+- **Sperre nur als SHA-256 von „Kunde:Adresse“** (Standard aus), je Kunde eigene Liste. Sie greift bei Anmeldung
+  (Antwort wie immer, keine Mail), Vormerken, Import („übersprungen“) und Zuweisen (Vorschau nennt sie). Aufheben
+  nur bewusst beim „Empfänger hinzufügen“ durch wer löschen darf, erst nach der Rückfrage zur Mail. **Grund:** Karte
+  („nie still wieder freigegeben“); ein eigener Bildschirm für Sperren wäre eine zweite Stelle für dasselbe.
+- **Kein Passkey-Schritt** wie bei Kunden oder Installation: Der Dialog mit Anzahl reicht wie beim Löschen von
+  Entwürfen. **Grund:** Karte verlangt Sicherheitsabfrage mit Anzahl; Abmelden geht heute ebenso ohne.
+- **Notizen** (Karte f-52a053f2) hängen am Kontakt und gehen beim Löschen mit, sobald es sie gibt (Fremdschlüssel mit
+  `ON DELETE CASCADE`); der Test `deleting_a_recipient_leaves_no_personal_trace…` findet jede neue Spalte mit der
+  Adresse oder `contact_id`.
+
