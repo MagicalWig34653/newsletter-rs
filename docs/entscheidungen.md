@@ -1824,6 +1824,25 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - Damit erledigt: die beiden Punkte „Offen gegenüber dem Konzept“ oben. Weiter offen: der „Betriebsstatus“ auf der
   Kundenkarte; ein Ausfall erscheint am betroffenen Versand und in der Übersicht.
 
+## 2026-12-20 – Jede Person in jedem Zustand bearbeitbar (Karte 325F6B9C)
+
+Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).
+
+- **Eine Seite je Person für alle mit „Benutzer verwalten“:** `#/personen/person/{id}`. Wer alle Kunden verwaltet, sieht
+  alle Kunden der Person, die Verwaltung eines Kunden nur ihren eigenen und nur dessen Mitglieder. **Grund:** ein Weg für
+  alle statt Liste mit Knöpfen für die einen und Seite für die anderen.
+- **Die Liste hat je Person nur „Bearbeiten“.** Gruppen, Sperren, Entsperren, Einrichtungslink und Entfernen stehen auf
+  der Seite; das Fenster „Gruppen ändern“ entfällt. Das Einladen bleibt an der Liste.
+- **Die Anmelde-Adresse ändert die Verwaltung direkt**, ohne Bestätigungs-Klick der Person. Wer schon eingerichtet und
+  nicht gesperrt ist, bekommt nach Rückfrage einen Hinweis an die alte Adresse; offene Links dorthin verfallen.
+  **Grund:** Der häufigste Anlass ist ein Tippfehler oder ein verlorenes Postfach; ein Klick an der alten oder neuen
+  Adresse wäre dann nicht möglich.
+- **Gesperrte Personen lassen sich wie alle anderen ändern.** Nur „einem anderen Kunden zuweisen“ verlangt weiter erst
+  das Entsperren; hinzufügen und entfernen geht.
+- **Die eigene Seite ist am Zugang nur lesbar** (ändern unter „Mein Konto“).
+- **„Verwaltet alle Kunden“ vergibt nur, wer es selbst hat,** nicht für sich selbst, und nur an jemanden mit Passkey oder
+  zweiter Stufe zum Passwort.
+
 ## 2026-12-20 – Server-Ordner nur mit Branch `deploy`, ohne Geschichte (Karte 9CF3423A)
 
 - **Klonen und Holen:** `git clone --depth 1 --single-branch -b deploy`; neue Betriebsdateien mit

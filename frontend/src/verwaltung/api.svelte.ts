@@ -177,9 +177,11 @@ export async function anfrage<T = Record<string, unknown>>(
   inhalt?: unknown,
   bestaetigt = false,
   mailOk = false,
+  /** Ask for another customer than the chosen one (account actions on the page per person). */
+  fuerKunde?: number,
 ): Promise<Antwort<T>> {
   const kopf: Record<string, string> = {};
-  const kunde = gewaehlterKunde();
+  const kunde = fuerKunde ? String(fuerKunde) : gewaehlterKunde();
   if (kunde) kopf['X-Mandant'] = kunde;
   if (methode === 'POST') {
     kopf['Content-Type'] = 'application/json';
@@ -207,7 +209,7 @@ export async function anfrage<T = Record<string, unknown>>(
   }
   const code = daten.error ?? daten.fehler;
   // Der gemerkte Kunde ist nicht (mehr) erlaubt, z. B. nach einem Wechsel der Person: ohne ihn neu laden.
-  if (status === 403 && code === 'kunde' && kunde) {
+  if (status === 403 && code === 'kunde' && kunde && !fuerKunde) {
     kundeMerken(null);
     location.reload();
   }
@@ -217,12 +219,12 @@ export async function anfrage<T = Record<string, unknown>>(
   }
   // Sensible Änderung: erst mit dem Passkey bestätigen, dann dieselbe Anfrage noch einmal.
   if (status === 403 && code === 'bestaetigung' && !bestaetigt) {
-    if (await nachfrage.fragen(String(daten.text))) return anfrage<T>(methode, pfad, inhalt, true, mailOk);
+    if (await nachfrage.fragen(String(daten.text))) return anfrage<T>(methode, pfad, inhalt, true, mailOk, fuerKunde);
     return { status, daten: daten as T, fehler: 'Nicht gespeichert, weil Sie nicht bestätigt haben.' };
   }
   // Vor jeder Mail aus der Verwaltung: erst zeigen, was rausgeht, und nur nach „Ja“ dieselbe Anfrage noch einmal.
   if (status === 428 && code === 'mail_bestaetigung' && !mailOk) {
-    if (await mailfrage.fragen(daten.mail as MailAngaben)) return anfrage<T>(methode, pfad, inhalt, bestaetigt, true);
+    if (await mailfrage.fragen(daten.mail as MailAngaben)) return anfrage<T>(methode, pfad, inhalt, bestaetigt, true, fuerKunde);
     return { status: 0, daten: {} as T, fehler: null, abgebrochen: true };
   }
   return { status, daten: daten as T, fehler: fehlertext(status, daten) };

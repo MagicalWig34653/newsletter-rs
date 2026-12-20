@@ -1,11 +1,13 @@
 <script lang="ts">
-  // One person with all their customers (only for who manages all customers): groups (apply at once), assign to
-  // another customer, remove, add. Removing the last customer blocks the access, after asking.
+  // The page per person: everything known about them and every change to them, in every state (active, invited,
+  // locked, removed). Who manages all customers sees all of them here; a customer's administration its own.
   import { onMount } from 'svelte';
   import { ArrowLeft, Plus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
+  import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, href, sitzungLaden, zeit } from '../api.svelte';
+  import { anfrage, app, datum, href, sitzungLaden, zeit } from '../api.svelte';
+  import { AUDIT_LABELS, auditActor } from '../audit';
   import Assign from '../Assign.svelte';
   import Hinweisseite from './Hinweisseite.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -14,62 +16,173 @@
 
   let { id }: { id: string } = $props();
 
-  type Access = { id: number; name: string; member: boolean; groups: string[]; selected: string[] };
-  type Person = { id: number; email: string; name: string; blocked: boolean; set_up: boolean; manages_all: boolean; block: { reason: string; by: string | null; at: string } | null };
+  type Access = { id: number; name: string; member: boolean; groups: string[]; selected: string[]; locked: Record<string, string> };
+  type Page = {
+    person: {
+      id: number;
+      email: string;
+      name: string;
+      blocked: boolean;
+      removed: boolean;
+      set_up: boolean;
+      manages_all: boolean;
+      created_at: string;
+      last_login_at: string | null;
+      block: { reason: string; by: string | null; at: string } | null;
+    };
+    customers: Access[];
+    own: boolean;
+    account_customer: number;
+    created_by: string | null;
+    sign_in: { passkeys: { name: string; last_used_at: string | null }[]; password: boolean; second_step: boolean; invitation_until: string | null };
+    devices: { sessions: { device: string; last_seen: string }[]; remembered: number; assistants: string[] };
+    activity: { at: string; by: string | null; way: string; action: string; details: string }[];
+    may: { account: string | null; lock: string | null; remove: boolean; manages_all: boolean };
+  };
+  type Confirm = { title: string; text: string; label: string; danger: boolean; run: () => Promise<void> };
 
-  let person = $state<Person | null>(null);
-  let customers = $state<Access[]>([]);
+  const superadmin = $derived(!!app.sitzung?.superadmin);
+  const allowed = $derived(superadmin || app.darf('benutzer.verwalten'));
+
+  let page = $state<Page | null>(null);
   let loadError = $state<string | null>(null);
   let missing = $state(false);
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let busy = $state(false);
 
+  let editing = $state<'name' | 'email' | null>(null);
+  let draft = $state('');
+  let confirm = $state<Confirm | null>(null);
   let adding = $state(false);
   let addTo = $state(0);
   let addGroups = $state<string[]>([]);
-  let removing = $state<Access | null>(null);
 
-  const member = $derived(customers.filter((k) => k.member));
-  const others = $derived(customers.filter((k) => !k.member));
-  const own = $derived(person?.id === app.sitzung?.benutzer.id);
+  const person = $derived(page?.person);
+  const member = $derived(page?.customers.filter((k) => k.member) ?? []);
+  const others = $derived(page?.customers.filter((k) => !k.member) ?? []);
   const addCustomer = $derived(others.find((k) => k.id === addTo));
+  const signedIn = $derived((page?.devices.sessions.length ?? 0) + (page?.devices.remembered ?? 0) + (page?.devices.assistants.length ?? 0));
 
   async function load() {
     loadError = null;
-    const r = await anfrage<{ person: Person; customers: Access[] }>('GET', `people/${encodeURIComponent(id)}`);
+    const r = await anfrage<Page>('GET', `people/${encodeURIComponent(id)}`);
     if (r.status === 200) {
-      person = r.daten.person;
-      customers = r.daten.customers;
-      app.detail = person.name;
+      page = r.daten;
+      app.detail = r.daten.person.name;
     } else {
       missing = r.status === 404;
       loadError = r.fehler;
     }
   }
   onMount(() => {
-    if (app.sitzung?.superadmin) void load();
+    if (allowed) void load();
   });
 
-  async function send(body: Record<string, unknown>, ok: (mail: boolean) => string) {
+  /** One change, then the page again; `done` words the success. */
+  async function change(path: string, body: unknown, done: (answer: { mail?: boolean }) => string, customer?: number) {
     busy = true;
     message = null;
-    const r = await anfrage<{ mail?: boolean }>('POST', `people/${encodeURIComponent(id)}/customers`, body);
+    const r = await anfrage<{ mail?: boolean }>('POST', path, body, false, false, customer);
+    confirm = null;
+    // Cancelled: the fields must show the saved state again.
+    if (!r.abgebrochen) {
+      const ok = r.status === 200;
+      if (ok) {
+        editing = null;
+        adding = false;
+      }
+      const text = ok ? done(r.daten) : (r.fehler ?? '');
+      message = text ? { art: ok ? 'ok' : 'fehler', text } : null;
+    }
+    // Buttons stay disabled until the page shows the new state. One's own customers also show in the switcher.
+    await Promise.all([load(), page?.own ? sitzungLaden() : null]);
     busy = false;
-    // Cancelled: the boxes must show the saved state again.
-    if (r.abgebrochen) return void load();
-    adding = false;
-    removing = null;
-    const text = r.status === 200 ? ok(r.daten.mail ?? false) : (r.fehler ?? '');
-    message = text ? { art: r.status === 200 ? 'ok' : 'fehler', text } : null;
-    // One's own customers also show in the switcher.
-    await Promise.all([load(), own ? sitzungLaden() : null]);
   }
 
-  const mailSentence = (mail: boolean) => (mail ? ' Eine E-Mail sagt Bescheid.' : ' Es ging keine E-Mail raus.');
+  const people = (tail: string) => `people/${encodeURIComponent(id)}/${tail}`;
+  /** Lock, unlock and setup link run at the person's own customer. */
+  const account = (tail: string, done: string) => change(`benutzer/${person!.id}/${tail}`, {}, () => done, page!.account_customer);
+  const mailSentence = (mail?: boolean) => (mail ? ' Eine E-Mail sagt Bescheid.' : ' Es ging keine E-Mail raus.');
+
+  function edit(field: 'name' | 'email') {
+    editing = field;
+    draft = field === 'name' ? person!.name : person!.email;
+    message = null;
+  }
+
+  function save(e: SubmitEvent) {
+    e.preventDefault();
+    const value = draft.trim();
+    if (editing === 'name') void change(people('name'), { name: value }, () => `Der Name ist jetzt ${value}.`);
+    else void change(people('email'), { email: value }, (a) => `Die Anmelde-Adresse ist geändert.${a.mail ? ' Ein Hinweis ging an die alte Adresse.' : ' Es ging keine E-Mail raus.'}`);
+  }
 
   function setGroup(k: Access, group: string, on: boolean) {
     const groups = on ? [...k.selected, group] : k.selected.filter((g) => g !== group);
-    void send({ action: 'groups', customer: k.id, groups }, () => `Gruppen bei ${k.name} gespeichert.`);
+    const done = () => `Gruppen bei ${k.name} gespeichert.`;
+    if (superadmin) void change(people('customers'), { action: 'groups', customer: k.id, groups }, done);
+    else void change(`benutzer/${person!.id}/gruppen`, { gruppen: groups }, done);
+  }
+
+  function askRemove(k: Access) {
+    const name = person!.name;
+    if (!superadmin) {
+      // A customer's administration only knows its own customer; whether it was the last one, the server decides.
+      confirm = {
+        title: `${name} bei ${k.name} entfernen?`,
+        text: `${name} gehört dann nicht mehr zu ${k.name} und kann dort nichts mehr ansehen oder ändern. Hat die Person keinen anderen Kunden, steht sie als „entfernt“ in der Liste und kann sich nicht mehr anmelden; „Entsperren“ gibt den Zugang zurück.`,
+        label: 'Entfernen',
+        danger: true,
+        run: () => change(`benutzer/${person!.id}/remove`, {}, () => `${name} hat keinen Zugang mehr zu ${k.name}.`),
+      };
+      return;
+    }
+    const blocks = member.length === 1 && !person!.manages_all;
+    confirm = {
+      title: blocks ? `Zugang von ${name} sperren?` : `Bei ${k.name} entfernen?`,
+      text: blocks
+        ? `${k.name} ist der letzte Kunde. Ihn zu entfernen sperrt den Zugang: ${name} wird sofort abgemeldet und kann sich nicht mehr anmelden, auch nicht über den Assistenten. Entsperren geht jederzeit.`
+        : `${name} sieht ${k.name} danach nicht mehr. Die Gruppen dort entfallen.`,
+      label: blocks ? 'Zugang sperren' : 'Entfernen',
+      danger: true,
+      // When this blocks the access, the state on the page says so.
+      run: () => change(people('customers'), { action: 'remove', customer: k.id, block: blocks }, () => (blocks ? '' : `${name} gehört nicht mehr zu ${k.name}.`)),
+    };
+  }
+
+  function askLock() {
+    const name = person!.name;
+    confirm = {
+      title: `${name} sperren?`,
+      text: 'Die Person wird sofort abgemeldet und kann sich nicht mehr anmelden, auch nicht über den Assistenten. Zuordnung und Gruppen bleiben gespeichert. Entsperren geht jederzeit.',
+      label: 'Sperren',
+      danger: true,
+      run: () => account('sperren', `${name} ist gesperrt und sofort abgemeldet.`),
+    };
+  }
+
+  function askSignOut() {
+    const name = person!.name;
+    confirm = {
+      title: `${name} von allen Geräten abmelden?`,
+      text: 'Alle Browser, gemerkten Geräte und verbundenen Assistenten werden getrennt. Beim nächsten Mal meldet sich die Person neu an.',
+      label: 'Von allen Geräten abmelden',
+      danger: true,
+      run: () => change(people('sign-out'), {}, () => `${name} ist auf allen Geräten abgemeldet.`),
+    };
+  }
+
+  function askManagesAll(on: boolean) {
+    const name = person!.name;
+    confirm = {
+      title: on ? `${name} alle Kunden verwalten lassen?` : `${name} das Recht für alle Kunden entziehen?`,
+      text: on
+        ? 'Die Person darf dann bei jedem Kunden alles: Empfänger, Newsletter, Personen und Einstellungen.'
+        : 'Die Person behält nur ihre Kunden und Gruppen.',
+      label: on ? 'Recht erteilen' : 'Recht entziehen',
+      danger: !on,
+      run: () => change(people('manages-all'), { on }, () => (on ? `${name} verwaltet jetzt alle Kunden.` : `${name} verwaltet nicht mehr alle Kunden.`)),
+    };
   }
 
   function openAdd() {
@@ -82,102 +195,229 @@
     e.preventDefault();
     if (!addCustomer || !person) return;
     const text = `${person.name} gehört jetzt zu ${addCustomer.name}.`;
-    void send({ action: 'add', customer: addCustomer.id, groups: addGroups }, (mail) => text + mailSentence(mail));
-  }
-
-  function remove(k: Access) {
-    if (!person) return;
-    const name = person.name;
-    const last = member.length === 1;
-    // When this blocks the access, the notice on the page says so.
-    void send({ action: 'remove', customer: k.id, block: last }, () => (last && !person?.manages_all ? '' : `${name} gehört nicht mehr zu ${k.name}.`));
+    void change(people('customers'), { action: 'add', customer: addCustomer.id, groups: addGroups }, (a) => text + mailSentence(a.mail));
   }
 </script>
 
-{#snippet boxes(groups: string[], selected: string[], set: (group: string, on: boolean) => void)}
-  <div class="flex flex-wrap gap-x-5">
+{#snippet boxes(groups: string[], selected: string[], locked: Record<string, string>, set: (group: string, on: boolean) => void)}
+  <div class="flex flex-wrap gap-x-4">
     {#each groups as g (g)}
-      <label class="flex min-h-9 items-center gap-2.5 text-sm">
-        <input type="checkbox" class="size-4 accent-[var(--color-brand)]" disabled={busy} checked={selected.includes(g)} onchange={(e) => set(g, e.currentTarget.checked)} />{g}
+      <label class="flex min-h-8 items-center gap-2 text-sm {locked[g] ? 'text-muted-foreground' : ''}">
+        <input type="checkbox" class="size-4 accent-[var(--color-brand)]" disabled={busy || !!locked[g]} checked={selected.includes(g)} onchange={(e) => set(g, e.currentTarget.checked)} />{g}
       </label>
     {/each}
   </div>
+  {#each [...new Set(Object.values(locked))] as reason (reason)}
+    <p class="m-0 text-xs text-muted-foreground">{Object.keys(locked).filter((g) => locked[g] === reason).join(', ')}: {reason}</p>
+  {/each}
 {/snippet}
 
-{#if !app.sitzung?.superadmin}
-  <Hinweisseite titel="Nicht freigegeben" text="Diese Seite ist nur für die Verwaltung aller Kunden." />
-{:else}
-  <a class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/personen')}><ArrowLeft size={16} aria-hidden="true" />Alle Personen</a>
+{#snippet value(label: string, field: 'name' | 'email', text: string)}
+  <div>
+    <dt class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      {label}
+      {#if editing !== field && !page!.may.account}
+        <button type="button" class="cursor-pointer rounded-sm px-1 text-sm font-medium text-brand hover:underline" onclick={() => edit(field)} aria-label="{label} ändern">Ändern</button>
+      {/if}
+    </dt>
+    <dd class="m-0">
+      {#if editing === field}
+        <form class="grid gap-2" onsubmit={save}>
+          <Input aria-label={label} type={field === 'email' ? 'email' : 'text'} bind:value={draft} autocomplete="off" />
+          {#if field === 'email'}
+            <p class="m-0 text-xs text-muted-foreground">Gilt sofort. Offene Einrichtungslinks an die alte Adresse verfallen; wer schon angemeldet war, bekommt dort einen Hinweis.</p>
+          {/if}
+          <div class="flex gap-2">
+            <Button type="submit" size="sm" disabled={busy || !draft.trim()}>Speichern</Button>
+            <Button type="button" size="sm" variant="outline" onclick={() => (editing = null)}>Abbrechen</Button>
+          </div>
+        </form>
+      {:else}
+        <span class="break-words [overflow-wrap:anywhere]">{text}</span>
+      {/if}
+    </dd>
+  </div>
+{/snippet}
 
-  {#if loadError}
+{#if !allowed}
+  <Hinweisseite titel="Nicht freigegeben" text="Dafür fehlt Ihnen die Berechtigung." />
+{:else}
+  <a class="mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/personen')}><ArrowLeft size={16} aria-hidden="true" />Alle Personen</a>
+
+  {#if missing && message?.art === 'ok'}
+    <!-- Removed from the only customer one may see: the page is gone, the success stays. -->
+    <Meldung art="ok">{message.text}</Meldung>
+  {:else if loadError}
     <Ladefehler text={missing ? 'Diese Person gibt es nicht.' : loadError} erneut={load} endgueltig={missing} />
-  {:else if !person}
+  {:else if !page || !person}
     <h1 class="mb-6">Person</h1>
     <Laden form="liste" />
   {:else}
-    <div class="mb-6 min-w-0">
-      <h1 class="break-words">{person.name}</h1>
-      <p class="m-0 break-all text-muted-foreground">{person.email}</p>
-      <div class="mt-2 flex flex-wrap gap-2 empty:mt-0">
-        {#if own}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
-        {#if person.blocked}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">gesperrt</span>{/if}
-        {#if !person.set_up && !person.blocked}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>{/if}
-        {#if person.manages_all && !person.blocked}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">verwaltet alle Kunden</span>{/if}
-      </div>
+    <div class="mb-4 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      <h1 class="m-0 break-words">{person.name}</h1>
+      {#if page.own}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
+      {#if person.blocked}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">{person.removed ? 'entfernt' : 'gesperrt'}</span>
+      {:else if !person.set_up}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>
+      {:else}<span class="rounded-full border border-ok/40 px-2 text-xs font-medium text-ok">aktiv</span>{/if}
+      {#if person.manages_all}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">verwaltet alle Kunden</span>{/if}
     </div>
 
-    {#if message}<div class="mb-4"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
-
+    {#if message}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
     {#if person.blocked}
-      <Meldung art="warnung">
-        <p class="m-0">Der Zugang ist gesperrt: {person.name} kann sich nicht anmelden. Zuordnung und Gruppen bleiben gespeichert.</p>
-        {#if person.block}
-          <p class="m-0 mt-1 [overflow-wrap:anywhere]">Grund: {person.block.reason} ({person.block.by ? `${person.block.by}, ` : ''}{zeit(person.block.at)})</p>
-        {/if}
-        <Button class="mt-2 text-foreground" variant="outline" size="sm" disabled={busy} onclick={() => send({ action: 'unlock' }, () => `${person!.name} ist entsperrt.`)}>Entsperren</Button>
-      </Meldung>
-      <h2 class="mt-6 text-base">Gespeicherte Zuordnung</h2>
-      <ul class="m-0 grid list-none gap-1 p-0 text-sm">
-        {#each member as k (k.id)}<li class="[overflow-wrap:anywhere]">{k.name}: {k.selected.join(', ') || 'keine Gruppe'}</li>{/each}
-      </ul>
-    {:else}
-      {#if person.manages_all}
-        <p class="mb-4 text-sm text-muted-foreground">Darf bei jedem Kunden alles, auch ohne Zugang oder Gruppe dort.</p>
-      {/if}
-
-      <h2 class="text-base">Kunden</h2>
-      {#if !member.length}
-        <p class="text-sm text-muted-foreground">Diese Person gehört zu keinem Kunden.</p>
-      {/if}
-      <ul class="m-0 grid list-none items-start gap-3 p-0 lg:grid-cols-2">
-        {#each member as k (k.id)}
-          <li class="flex min-w-0 flex-col gap-3 rounded-xl border p-4" aria-label={k.name}>
-            <h3 class="m-0 text-sm font-semibold break-words">{k.name}</h3>
-            <fieldset class="m-0 border-0 p-0">
-              <legend class="mb-1 text-xs text-muted-foreground">Gruppen bei {k.name} – Änderungen gelten sofort</legend>
-              {@render boxes(k.groups, k.selected, (g, on) => setGroup(k, g, on))}
-              {#if !k.selected.length && !person.manages_all}
-                <p class="m-0 text-xs text-muted-foreground">Keine Gruppe – darf hier nichts.</p>
-              {/if}
-            </fieldset>
-            <div class="flex flex-wrap items-start gap-2">
-              {#if others.length && !person.manages_all}
-                <Assign type="person" ids={[person.id]} source={k.id} what={`${person.name} (bisher „${k.name}“)`} ariaLabel="Von {k.name} einem anderen Kunden zuweisen" ondone={() => Promise.all([load(), own ? sitzungLaden() : null])} />
-              {/if}
-              {#if member.length > 1 || person.manages_all || !own}
-                <Button variant="destructive" size="sm" class="min-h-9" disabled={busy} onclick={() => (removing = k)} aria-label="Bei {k.name} entfernen">Entfernen</Button>
-              {/if}
-            </div>
-            {#if member.length === 1 && own && !person.manages_all}
-              <p class="m-0 text-xs text-muted-foreground">Entfernen nicht möglich: Es ist Ihr letzter Kunde.</p>
+      <div class="mb-3">
+        <Meldung art="warnung">
+          <p class="m-0">
+            {#if person.removed}
+              {person.name} ist entfernt und kann sich nicht anmelden. „Entsperren“ gibt den Zugang zurück.
+            {:else}
+              Der Zugang ist gesperrt: {person.name} kann sich nicht anmelden. Alles auf dieser Seite lässt sich trotzdem ändern.
             {/if}
-          </li>
-        {/each}
-      </ul>
-      {#if others.length}
-        <Button class="mt-4" variant="outline" disabled={busy} onclick={openAdd}><Plus size={16} aria-hidden="true" />Kunde hinzufügen</Button>
-      {/if}
+          </p>
+          {#if person.block}
+            <p class="m-0 [overflow-wrap:anywhere]">Grund: {person.block.reason} ({person.block.by ? `${person.block.by}, ` : ''}{zeit(person.block.at)})</p>
+          {/if}
+        </Meldung>
+      </div>
     {/if}
+    {#if page.own}
+      <p class="m-0 mb-3 text-sm text-muted-foreground">Das ist Ihr eigener Zugang. Name, Adresse, Passkeys und Geräte ändern Sie unter <a class="text-brand underline-offset-2 hover:underline" href={href('/konto')}>Mein Konto</a>.</p>
+    {:else if page.may.account}
+      <p class="m-0 mb-3 text-sm text-muted-foreground">{page.may.account}</p>
+    {/if}
+
+    <!-- Four columns on a desktop window, so that nothing needs vertical scrolling. -->
+    <div class="grid items-start gap-3 lg:grid-cols-3 xl:grid-cols-[1fr_1fr_1fr_0.85fr]">
+      <section class="min-w-0 rounded-xl border p-4" aria-label="Profil">
+        <h2 class="m-0 mb-2 text-base">Profil</h2>
+        <dl class="m-0 grid gap-2 text-sm">
+          {@render value('Name', 'name', person.name)}
+          {@render value('E-Mail-Adresse', 'email', person.email)}
+          <div>
+            <dt class="text-xs text-muted-foreground">Angelegt</dt>
+            <dd class="m-0">{datum(person.created_at)}{page.created_by ? ` von ${page.created_by}` : ''}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-muted-foreground">Letzte Anmeldung</dt>
+            <dd class="m-0">{person.last_login_at ? zeit(person.last_login_at) : 'noch nie'}</dd>
+          </div>
+        </dl>
+        {#if page.may.manages_all}
+          <label class="mt-3 flex items-start gap-2 text-sm">
+            <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" disabled={busy} checked={person.manages_all} onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = person!.manages_all; askManagesAll(on); }} />
+            <span>Verwaltet alle Kunden<span class="block text-xs text-muted-foreground">Darf bei jedem Kunden alles, auch ohne Gruppe.</span></span>
+          </label>
+        {/if}
+      </section>
+
+      <section class="min-w-0 rounded-xl border p-4" aria-label="Anmeldung und Geräte">
+        <h2 class="m-0 mb-2 text-base">Anmeldung und Geräte</h2>
+        {#if page.own || !page.may.account}
+          <dl class="m-0 grid gap-2 text-sm">
+            <div>
+              <dt class="text-xs text-muted-foreground">Anmeldung</dt>
+              <dd class="m-0">
+                {#if person.set_up}
+                  {#each page.sign_in.passkeys.slice(0, 2) as p, i (i)}
+                    <span class="block [overflow-wrap:anywhere]">Passkey „{p.name}“</span>
+                  {/each}
+                  {#if page.sign_in.passkeys.length > 2}<span class="block">und {page.sign_in.passkeys.length - 2} weitere Passkeys</span>{/if}
+                  {#if page.sign_in.password}<span class="block">Passwort{page.sign_in.second_step ? ' mit zweiter Stufe' : ' ohne zweite Stufe'}</span>{/if}
+                {:else}
+                  Noch nicht eingerichtet.
+                {/if}
+                {#if page.sign_in.invitation_until}<span class="block text-muted-foreground">Ein Einrichtungslink gilt bis {zeit(page.sign_in.invitation_until)}.</span>{/if}
+              </dd>
+            </div>
+            <div>
+              <dt class="text-xs text-muted-foreground">Angemeldet</dt>
+              <dd class="m-0">
+                {#each page.devices.sessions.slice(0, 3) as s, i (i)}
+                  <span class="block">{s.device} <span class="text-xs text-muted-foreground">zuletzt {zeit(s.last_seen)}</span></span>
+                {/each}
+                {#if page.devices.sessions.length > 3}<span class="block">und {page.devices.sessions.length - 3} weitere</span>{/if}
+                {#if page.devices.remembered}<span class="block">{page.devices.remembered === 1 ? '1 gemerktes Gerät' : `${page.devices.remembered} gemerkte Geräte`}</span>{/if}
+                {#if page.devices.assistants.length}<span class="block [overflow-wrap:anywhere]">Assistenten: {page.devices.assistants.join(', ')}</span>{/if}
+                {#if !signedIn}Auf keinem Gerät.{/if}
+              </dd>
+            </div>
+          </dl>
+        {:else}
+          <p class="m-0 text-sm text-muted-foreground">Nur sichtbar für Personen, die diesen Zugang ändern dürfen.</p>
+        {/if}
+
+        {#if !page.own}
+          <div class="mt-3 grid gap-2">
+            {#if !page.may.account}
+              <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={askSignOut}>Von allen Geräten abmelden</Button>
+              {#if !person.blocked}
+                <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={() => account('link', `${person!.name} bekommt eine E-Mail mit einem neuen Link für Passwort oder Passkey (48 Stunden gültig).`)}>{person.set_up ? 'Neuen Einrichtungslink schicken' : 'Einladung erneut schicken'}</Button>
+              {/if}
+            {/if}
+            {#if person.blocked}
+              <Button variant="outline" size="sm" disabled={busy || !!page.may.lock} onclick={() => account('entsperren', `${person!.name} ist entsperrt.`)}>Entsperren</Button>
+            {:else}
+              <Button variant="destructive" size="sm" disabled={busy || !!page.may.lock} onclick={askLock}>Sperren</Button>
+              <p class="m-0 text-xs text-muted-foreground">{page.may.lock && !page.may.account ? `Sperren nicht möglich: ${page.may.lock}` : 'Sperren ist eine Pause, zum Beispiel bei einem verlorenen Handy. Die Zuordnung bleibt.'}</p>
+            {/if}
+          </div>
+        {/if}
+      </section>
+
+      <section class="min-w-0" aria-label="Kunden und Gruppen">
+        <h2 class="m-0 mb-2 text-base">{superadmin ? 'Kunden und Gruppen' : 'Gruppen'}</h2>
+        {#if !member.length}
+          <p class="text-sm text-muted-foreground">Diese Person gehört zu keinem Kunden.</p>
+        {/if}
+        <ul class="m-0 grid list-none gap-2 p-0">
+          {#each member as k (k.id)}
+            <li class="min-w-0 rounded-xl border p-3" aria-label={k.name}>
+              <fieldset class="m-0 border-0 p-0">
+                <legend class="mb-0.5 text-sm font-semibold break-words">{k.name}</legend>
+                <p class="sr-only">Gruppen bei {k.name} – Änderungen gelten sofort</p>
+                {@render boxes(k.groups, k.selected, k.locked, (g, on) => setGroup(k, g, on))}
+                {#if !k.selected.length && !person.manages_all}
+                  <p class="m-0 text-xs text-muted-foreground">Keine Gruppe – darf hier nichts.</p>
+                {/if}
+              </fieldset>
+              <div class="mt-1 flex flex-wrap items-start justify-end gap-2 empty:hidden">
+                {#if superadmin && others.length && !person.manages_all && !person.blocked}
+                  <Assign type="person" ids={[person.id]} source={k.id} what={`${person.name} (bisher „${k.name}“)`} ariaLabel="Von {k.name} einem anderen Kunden zuweisen" ondone={() => Promise.all([load(), page?.own ? sitzungLaden() : null])} />
+                {/if}
+                {#if superadmin ? (member.length > 1 || person.manages_all || (!page.own && !person.blocked)) : page.may.remove}
+                  <Button variant="ghost" size="sm" class="text-destructive" disabled={busy} onclick={() => askRemove(k)} aria-label="Bei {k.name} entfernen">Entfernen</Button>
+                {/if}
+              </div>
+              {#if member.length === 1 && page.own && !person.manages_all}
+                <p class="m-0 text-xs text-muted-foreground">Entfernen nicht möglich: Es ist Ihr letzter Kunde.</p>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        {#if superadmin && others.length}
+          <Button class="mt-2" variant="outline" size="sm" disabled={busy} onclick={openAdd}><Plus size={16} aria-hidden="true" />Kunde hinzufügen</Button>
+        {/if}
+        <p class="m-0 mt-2 text-xs text-muted-foreground">
+          Gruppen gelten sofort. Sie bestimmen, was die Person darf.
+          {#if !superadmin && page.may.remove}„Entfernen“ heißt: Die Person gehört nicht mehr zu {app.sitzung?.mandant.name}.{/if}
+        </p>
+      </section>
+
+      <section class="min-w-0 rounded-xl border p-4" aria-label="Verlauf">
+        <h2 class="m-0 mb-2 text-base">Verlauf</h2>
+        {#if page.activity.length}
+          <ul class="m-0 grid list-none gap-1.5 p-0 text-sm">
+            {#each page.activity as a, i (i)}
+              <li>
+                {AUDIT_LABELS[a.action] ?? 'Sonstige Änderung'}
+                <span class="block text-xs text-muted-foreground">{zeit(a.at)} · {auditActor(a.by, a.way)}</span>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="m-0 text-sm text-muted-foreground">Noch keine Einträge.</p>
+        {/if}
+      </section>
+    </div>
   {/if}
 {/if}
 
@@ -199,7 +439,7 @@
         {#if addCustomer}
           <fieldset class="m-0 border-0 p-0">
             <legend class="mb-1 text-sm font-medium">Gruppen bei {addCustomer.name}</legend>
-            {@render boxes(addCustomer.groups, addGroups, (g, on) => (addGroups = on ? [...addGroups, g] : addGroups.filter((x) => x !== g)))}
+            {@render boxes(addCustomer.groups, addGroups, addCustomer.locked, (g, on) => (addGroups = on ? [...addGroups, g] : addGroups.filter((x) => x !== g)))}
             {#if !addGroups.length && !person.manages_all}
               <p class="m-0 text-xs text-muted-foreground">Ohne Gruppe darf die Person dort nichts.</p>
             {/if}
@@ -214,21 +454,16 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root open={removing !== null} onOpenChange={(o) => { if (!o) removing = null; }}>
+<Dialog.Root open={confirm !== null} onOpenChange={(o) => { if (!o) confirm = null; }}>
   <Dialog.Content class="sm:max-w-md">
-    {#if removing && person}
-      {@const blocks = member.length === 1 && !person.manages_all}
+    {#if confirm}
       <Dialog.Header>
-        <Dialog.Title>{blocks ? `Zugang von ${person.name} sperren?` : `Bei ${removing.name} entfernen?`}</Dialog.Title>
-        <Dialog.Description>
-          {blocks
-            ? `${removing.name} ist der letzte Kunde. Ihn zu entfernen sperrt den Zugang: ${person.name} wird sofort abgemeldet und kann sich nicht mehr anmelden, auch nicht über den Assistenten. Entsperren geht jederzeit.`
-            : `${person.name} sieht ${removing.name} danach nicht mehr. Die Gruppen dort entfallen.`}
-        </Dialog.Description>
+        <Dialog.Title>{confirm.title}</Dialog.Title>
+        <Dialog.Description>{confirm.text}</Dialog.Description>
       </Dialog.Header>
       <Dialog.Footer>
-        <Button variant="outline" onclick={() => (removing = null)}>Abbrechen</Button>
-        <Button variant="destructive" disabled={busy} onclick={() => removing && remove(removing)}>{blocks ? 'Zugang sperren' : 'Entfernen'}</Button>
+        <Button variant="outline" onclick={() => (confirm = null)}>Abbrechen</Button>
+        <Button variant={confirm.danger ? 'destructive' : 'default'} disabled={busy} onclick={() => confirm?.run()}>{confirm.label}</Button>
       </Dialog.Footer>
     {/if}
   </Dialog.Content>
