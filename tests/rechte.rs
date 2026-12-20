@@ -1141,6 +1141,10 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         ("check_draft", json!({"id": v2})),
         ("test_mail_senden", json!({"id": v2})),
         ("freigeben", json!({"id": v2, "freigabe_code": "000000"})),
+        (
+            "draft_delete",
+            json!({"ids": [v2], "id": v2, "confirm": true}),
+        ),
         ("anhalten", json!({"id": v2})),
         ("fortsetzen", json!({"id": v2})),
         (
@@ -1185,6 +1189,10 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         ),
         ("anhalten", json!({"id": v1, "newsletter": "zweiter"})),
         ("fortsetzen", json!({"id": v1, "newsletter": "zweiter"})),
+        (
+            "draft_delete",
+            json!({"ids": [v1], "id": v1, "newsletter": "zweiter", "confirm": true}),
+        ),
         (
             "entwurf_speichern",
             json!({"id": v1, "newsletter": "zweiter", "betreff": "x", "text": "y"}),
@@ -1266,9 +1274,11 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
                 | "media_restore_previous" | "media_delete"
                 // Across customers, only for who manages all of them.
                 | "people" | "person_customers" | "customer_assign"
-                | "person" | "person_edit" | "person_access"
+                | "person" | "person_edit" | "person_access" | "person_create"
                 // Belong to the customer, not to one newsletter.
                 | "customer_rename" | "customer_settings" | "customer_settings_save"
+                | "customer_create" | "customer_archive" | "customer_restore"
+                | "customer_delete" | "customer_consent_proofs"
                 | "rights_groups" | "rights_group_edit"
         ) || name.starts_with("mail_server")
             || name.starts_with("tag")
@@ -2459,6 +2469,7 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ("person", "assistent.lesen", None),
     ("person_edit", "assistent.versenden", None),
     ("person_access", "assistent.versenden", None),
+    ("person_create", "assistent.versenden", None),
     ("customer_assign", "assistent.versenden", None),
     ("tags", "assistent.lesen", Some("kontakte.lesen")),
     ("interessenten", "assistent.lesen", Some("kontakte.lesen")),
@@ -2584,6 +2595,12 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ("mail_server_delete", "assistent.versenden", None),
     // Only who manages all customers; checked by the superadmin gate.
     ("customer_rename", "assistent.versenden", None),
+    // Only who manages all customers (`superadmin_gate`); the right of the chat is only the entrance.
+    ("customer_create", "assistent.versenden", None),
+    ("customer_archive", "assistent.versenden", None),
+    ("customer_restore", "assistent.versenden", None),
+    ("customer_delete", "assistent.versenden", None),
+    ("customer_consent_proofs", "assistent.lesen", None),
     (
         "customer_settings",
         "assistent.lesen",
@@ -2633,6 +2650,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "media_delete",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "draft_delete",
         "assistent.versenden",
         Some("versand.bearbeiten"),
     ),

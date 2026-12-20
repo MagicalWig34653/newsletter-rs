@@ -8,20 +8,20 @@ const PASSWORT: &str = "Blauer-Kranich-am-Teich-7";
 const NEUES_PASSWORT: &str = "Gruene-Wiese-hinterm-Haus-9";
 
 /// Ein Browser: eigene Adresse (hinter dem eingetragenen Proxy) und eigene Cookies.
-struct Browser<'a> {
+pub(super) struct Browser<'a> {
     app: &'a App,
     ip: String,
     cookies: std::collections::BTreeMap<String, String>,
     csrf: String,
 }
 
-struct Antwort {
-    status: u16,
-    v: Value,
+pub(super) struct Antwort {
+    pub(super) status: u16,
+    pub(super) v: Value,
     set_cookie: Vec<String>,
 }
 
-fn browser<'a>(app: &'a App, ip: &str) -> Browser<'a> {
+pub(super) fn browser<'a>(app: &'a App, ip: &str) -> Browser<'a> {
     Browser {
         app,
         ip: ip.into(),
@@ -71,7 +71,7 @@ impl Browser<'_> {
         }
     }
 
-    async fn post(&mut self, pfad: &str, koerper: Value) -> Antwort {
+    pub(super) async fn post(&mut self, pfad: &str, koerper: Value) -> Antwort {
         let b = self
             .app
             .http
@@ -83,7 +83,7 @@ impl Browser<'_> {
         self.antwort(r).await
     }
 
-    async fn get(&mut self, pfad: &str) -> Antwort {
+    pub(super) async fn get(&mut self, pfad: &str) -> Antwort {
         let b = self
             .app
             .http
@@ -92,7 +92,7 @@ impl Browser<'_> {
         self.antwort(r).await
     }
 
-    async fn anmelden(&mut self, email: &str, passwort: &str) -> Antwort {
+    pub(super) async fn anmelden(&mut self, email: &str, passwort: &str) -> Antwort {
         self.post(
             "anmelden/passwort",
             json!({"email": email, "passwort": passwort}),

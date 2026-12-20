@@ -1,6 +1,6 @@
 // What the actions of the audit log are called (user text), for the log and the page per person.
 export const AUDIT_LABELS: Record<string, string> = {
-  'benutzer.anlegen': 'Person eingeladen',
+  'benutzer.anlegen': 'Person angelegt',
   'benutzer.sperren': 'Person gesperrt',
   'benutzer.entsperren': 'Person entsperrt',
   'benutzer.kunde_hinzu': 'Zu einem Kunden hinzugefügt',
@@ -9,7 +9,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   assigned_out: 'Einem anderen Kunden zugewiesen',
   'benutzer.gruppen': 'Gruppen geändert',
   'benutzer.einrichten': 'Passkey über Link eingerichtet',
-  'benutzer.link': 'Einrichtungslink geschickt',
+  'benutzer.link': 'Einladung geschickt',
+  'benutzer.link_shown': 'Link zum Weitergeben angezeigt',
+  'benutzer.reset': 'Zugang zurücksetzen angestoßen',
   'benutzer.passwort': 'Passwort über Link festgelegt',
   'benutzer.zweistufig': 'Zweite Stufe am Server geändert',
   'user.rename': 'Name geändert',
@@ -34,6 +36,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'versand.anlegen': 'Entwurf angelegt',
   'versand.aendern': 'Entwurf geändert',
   'campaign.copy': 'Versand als Entwurf übernommen',
+  'campaign.delete': 'Entwurf gelöscht',
   'versand.test': 'Test-Mail verschickt',
   'versand.freigeben': 'Versand freigegeben',
   'versand.anhalten': 'Versand angehalten',
