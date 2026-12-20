@@ -4,11 +4,13 @@
 // (390 px and desktop, light and dark). Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { connect, createServer } from 'node:net';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { foto, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, MAILSERVER_IMAGES: IMAGES } = process.env;
-assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK, 'environment incomplete');
+const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, MAILSERVER_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 const NORTH = 'Beispielverein Nord';
@@ -94,9 +96,9 @@ await dialog.locator('#ms-absender-adresse').fill('versand@example.test');
 await dialog.locator('#ms-host').fill(host);
 await dialog.locator('#ms-port').fill(port);
 await dialog.locator('#ms-tls').selectOption('none');
-const release = (name) => dialog.getByRole('group', { name, exact: true });
-await release('Standard').getByLabel('Standard').check();
-await release(NORTH).getByLabel(NORTH).check();
+const release = (name) => dialog.getByRole('group', { name: `Kunde ${name}`, exact: true });
+await release('Standard').getByLabel('Kunde „Standard“').check();
+await release(NORTH).getByLabel(`Kunde „${NORTH}“`).check();
 await release(NORTH).getByLabel('Eigener Absender').check();
 await release(NORTH).getByLabel('Name', { exact: true }).fill(NORTH);
 await release(NORTH).getByLabel('E-Mail-Adresse').fill('nord@example.test');
@@ -122,6 +124,7 @@ await images(p, '05-operator-default-and-test-mail');
 await chooseCustomer(p, SOUTH);
 await card(p, SHARED).getByText('Für den gerade gewählten Kunden nicht freigegeben.', { exact: false }).waitFor();
 assert.equal(await button(card(p, SHARED), `${SHARED} zum Standard machen`).count(), 0, 'default offered without release');
+await p.getByText('Für den gerade gewählten Kunden gehen keine Mails hinaus', { exact: false }).waitFor();
 await images(p, '06-operator-not-released');
 
 // ---------------------------------------------------------------- Customer staff: sees it, no access data
@@ -155,11 +158,74 @@ await card(p, SHARED).getByText('Er ist noch in Benutzung bei', { exact: false }
 assert.ok(await button(card(p, SHARED), `${SHARED} löschen`).isDisabled(), 'delete enabled although in use');
 await images(p, '09-operator-in-use');
 await button(card(p, SHARED), `${SHARED} bearbeiten`).click();
-await release(NORTH).getByLabel(NORTH).uncheck();
+await release(NORTH).getByLabel(`Kunde „${NORTH}“`).uncheck();
 await button(dialog, 'Speichern').click();
 await dialog.getByRole('alert').filter({ hasText: NORTH }).waitFor();
 await images(p, '10-operator-withdraw-refused');
 await button(dialog, 'Abbrechen').click();
+
+// ---------------------------------------------------------------- Changing a used server, frozen send, outage
+// A forwarder in front of the test mail server: closing it is the outage.
+const connections = new Set();
+const forwarder = createServer((from) => {
+  const to = connect(Number(port), host);
+  from.pipe(to).pipe(from);
+  for (const s of [from, to]) {
+    connections.add(s);
+    s.on('error', () => {});
+  }
+});
+await new Promise((done) => forwarder.listen(0, '127.0.0.1', done));
+await button(card(p, SHARED), `${SHARED} bearbeiten`).click();
+await dialog.locator('#ms-host').fill('127.0.0.1');
+await dialog.locator('#ms-port').fill('9');
+await button(dialog, 'Speichern').click();
+await dialog.getByRole('alert').filter({ hasText: 'Nicht gespeichert' }).waitFor().catch(async (e) => {
+  console.log(await p.locator('body').innerText());
+  throw e;
+});
+await images(p, '11-operator-change-refused');
+await dialog.locator('#ms-port').fill(String(forwarder.address().port));
+await button(dialog, 'Speichern').click();
+await dialog.waitFor({ state: 'detached' });
+await p.getByText('Die Test-Mail mit den neuen Angaben ist an chef@example.test unterwegs.', { exact: false }).waitFor();
+await images(p, '12-operator-change-tested');
+
+const inNorth = async (path, body) =>
+  body ? post(path, body, { 'x-mandant': String(north) })
+    : (await ctx.request.get(`${BASE}/verwaltung/api/${path}`, { headers: { 'x-mandant': String(north) } })).json();
+// One reader of the second customer, written directly: signing up is covered elsewhere.
+execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
+  `INSERT INTO contacts (mandant_id, email, status, source, unsubscribe_token) VALUES (${north}, 'leser@example.test', 'subscribed', 'test', 'tok-leser')`]);
+const campaign = (await inNorth('versaende', { betreff: 'Vereinsnachricht', text: 'Hallo' })).id;
+await inNorth(`versaende/${campaign}/test`, {});
+const testMail = await mail('chef@example.test', 'Vereinsnachricht');
+await new Promise((done) => forwarder.close(done) && connections.forEach((s) => s.destroy()));
+await inNorth(`versaende/${campaign}/freigeben`, { code: /Freigabe-Code: (\d{6})/.exec(testMail)[1] });
+await chooseCustomer(p, NORTH);
+for (let i = 0; !(await inNorth(`versaende/${campaign}`)).bericht.outage; i++) {
+  assert.ok(i < 60, 'no outage reported');
+  await p.waitForTimeout(500);
+}
+await p.goto(`${BASE}/verwaltung/versaende/${campaign}`);
+await p.getByText('Der Versand stockt.', { exact: false }).waitFor();
+await images(p, '13-outage-send');
+await p.goto(`${BASE}/verwaltung/`);
+await p.getByText('stockt.', { exact: false }).first().waitFor();
+await images(p, '14-outage-overview');
+// The operator moves the server back: the released send waits until the customer resumes it.
+await chooseCustomer(p, 'Standard');
+await button(card(p, SHARED), `${SHARED} bearbeiten`).click();
+await dialog.locator('#ms-port').fill(port);
+await button(dialog, 'Speichern').click();
+await dialog.waitFor({ state: 'detached' });
+await chooseCustomer(p, NORTH);
+await p.goto(`${BASE}/verwaltung/versaende/${campaign}`);
+await p.getByText('Angehalten: Der Betreiber hat den Mailserver umgestellt', { exact: false }).waitFor();
+await images(p, '15-send-paused-after-change');
+await button(p, 'Fortsetzen').click();
+// The delivery itself waits for its next attempt after the outage; resuming and sending is covered by the Rust test.
+await p.getByText('Versand läuft weiter.').waitFor();
 
 // ---------------------------------------------------------------- An existing own server becomes a shared one (card 535C313E)
 const OWN = 'Praxis-Postfach';
@@ -180,12 +246,12 @@ await dialog.getByLabel('Für mehrere Kunden').check();
 assert.ok(await release('Standard').getByLabel('Standard').isChecked(), 'owner not preselected');
 await release(NORTH).getByLabel(NORTH).check();
 await dialog.getByLabel('Für mehrere Kunden').scrollIntoViewIfNeeded();
-await images(p, '11-own-server-becomes-shared');
+await images(p, '16-own-server-becomes-shared');
 await button(dialog, 'Speichern').click();
 await dialog.waitFor({ state: 'detached' });
 await card(p, OWN).getByText('Freigegeben für', { exact: false }).waitFor();
 await card(p, OWN).locator('span').getByText('Standard', { exact: true }).waitFor();
-await images(p, '12-own-server-shared');
+await images(p, '17-own-server-shared');
 await chooseCustomer(p, NORTH);
 await card(p, OWN).waitFor();
 await button(card(p, OWN), `${OWN} zum Standard machen`).waitFor();

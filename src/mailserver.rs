@@ -452,14 +452,16 @@ impl Eingabe {
 }
 
 /// The servers one customer sees (own and released shared ones).
-const SELECT: &str = "SELECT customer_id AS mandant_id, id, bezeichnung, host, port, tls, benutzer, passwort, \
-                      absender_name, absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, updated_at, \
+const SELECT: &str = "SELECT customer_id AS mandant_id, id, label, host, port, tls, username, password, \
+                      sender_name, sender_address, reply_to, per_minute, per_hour, per_day, updated_at, \
                       CAST(is_global AS SIGNED) AS is_global, CAST(is_default AS SIGNED) AS is_default \
                       FROM customer_mailservers";
 
 /// Shared servers as the operator manages them.
-const SELECT_GLOBAL: &str = "SELECT CAST(0 AS UNSIGNED) AS mandant_id, id, bezeichnung, host, port, tls, benutzer, \
-                             passwort, absender_name, absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, \
+const SELECT_GLOBAL: &str = "SELECT CAST(0 AS UNSIGNED) AS mandant_id, id, bezeichnung AS label, host, port, tls, \
+                             benutzer AS username, passwort AS password, absender_name AS sender_name, \
+                             absender_adresse AS sender_address, antwort_an AS reply_to, pro_minute AS per_minute, \
+                             pro_stunde AS per_hour, pro_tag AS per_day, \
                              updated_at, CAST(1 AS SIGNED) AS is_global, CAST(0 AS SIGNED) AS is_default \
                              FROM mailserver WHERE mandant_id IS NULL";
 
@@ -468,19 +470,19 @@ fn aus_zeile(r: &sqlx::mysql::MySqlRow) -> Result<Mailserver, StoreError> {
     Ok(Mailserver {
         id: r.try_get("id")?,
         mandant_id: r.try_get("mandant_id")?,
-        bezeichnung: r.try_get("bezeichnung")?,
+        bezeichnung: r.try_get("label")?,
         host: r.try_get("host")?,
         port: r.try_get("port")?,
         tls: tls_lesen(&tls).unwrap_or(SmtpTls::Required),
-        benutzer: r.try_get("benutzer")?,
-        passwort: r.try_get("passwort")?,
-        absender_name: r.try_get("absender_name")?,
-        absender_adresse: r.try_get("absender_adresse")?,
-        antwort_an: r.try_get("antwort_an")?,
+        benutzer: r.try_get("username")?,
+        passwort: r.try_get("password")?,
+        absender_name: r.try_get("sender_name")?,
+        absender_adresse: r.try_get("sender_address")?,
+        antwort_an: r.try_get("reply_to")?,
         grenzen: Limits {
-            per_minute: r.try_get("pro_minute")?,
-            per_hour: r.try_get("pro_stunde")?,
-            per_day: r.try_get("pro_tag")?,
+            per_minute: r.try_get("per_minute")?,
+            per_hour: r.try_get("per_hour")?,
+            per_day: r.try_get("per_day")?,
         },
         standard: r.try_get::<i64, _>("is_default")? != 0,
         updated_at: r.try_get("updated_at")?,
@@ -491,7 +493,7 @@ fn aus_zeile(r: &sqlx::mysql::MySqlRow) -> Result<Mailserver, StoreError> {
 impl Store {
     /// Alle Mailserver eines Mandanten, Standard zuerst.
     pub async fn mailserver_liste(&self, mandant: u64) -> Result<Vec<Mailserver>, StoreError> {
-        let q = format!("{SELECT} WHERE customer_id = ? ORDER BY is_default = 0, bezeichnung, id");
+        let q = format!("{SELECT} WHERE customer_id = ? ORDER BY is_default = 0, label, id");
         sqlx::query(sqlx::AssertSqlSafe(q))
             .bind(mandant)
             .fetch_all(self.pool())
@@ -949,10 +951,160 @@ async fn share(c: &mut sqlx::MySqlConnection, server: u64, e: &Eingabe) -> Resul
     Ok(())
 }
 
+/// What a send has to keep from the tested configuration of a shared server.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SendConfig {
+    pub host: String,
+    pub port: u16,
+    pub tls: String,
+    pub username: String,
+    pub sender_name: String,
+    pub sender_address: String,
+    pub reply_to: String,
+}
+
+impl SendConfig {
+    pub fn of(m: &Mailserver) -> SendConfig {
+        SendConfig {
+            host: m.host.to_ascii_lowercase(),
+            port: m.port,
+            tls: tls_text(m.tls).to_string(),
+            username: m.benutzer.clone(),
+            sender_name: m.absender_name.clone(),
+            sender_address: m.absender_adresse.clone(),
+            reply_to: m.antwort_an.clone(),
+        }
+    }
+
+    pub fn same_target(&self, other: &SendConfig) -> bool {
+        (&self.host, self.port, &self.tls, &self.username)
+            == (&other.host, other.port, &other.tls, &other.username)
+    }
+
+    /// The server as it was tested: the current password, the sender of back then.
+    pub fn apply(&self, m: &mut Mailserver) {
+        m.absender_name.clone_from(&self.sender_name);
+        m.absender_adresse.clone_from(&self.sender_address);
+        m.antwort_an.clone_from(&self.reply_to);
+    }
+}
+
+impl Store {
+    /// The configurations that must deliver a test mail before a used shared server is switched to them: a new
+    /// target, password or sender. Empty if nobody uses the server or nothing of that changes.
+    pub async fn untested_configs(
+        &self,
+        id: u64,
+        e: &Eingabe,
+        s: &Schluessel,
+        base: bool,
+    ) -> Result<Vec<Mailserver>, StoreError> {
+        let old = self.global_server(id).await?;
+        let (_, releases) = self.global_releases(id).await?;
+        if !releases
+            .iter()
+            .any(|r| r.is_default || r.open_campaigns != 0)
+        {
+            return Ok(Vec::new());
+        }
+        let mut new = old.clone();
+        if base {
+            let (checked, tls) = e.pruefen()?;
+            new.passwort = kept_password(&old, &checked, tls, s);
+            new.bezeichnung = checked.bezeichnung;
+            new.host = checked.host;
+            new.port = u16::try_from(checked.port).unwrap_or_default();
+            new.tls = tls;
+            new.benutzer = checked.benutzer;
+            new.absender_name = checked.absender_name;
+            new.absender_adresse = checked.absender_adresse;
+            new.antwort_an = checked.antwort_an;
+        }
+        let mut configs = Vec::new();
+        if SendConfig::of(&old) != SendConfig::of(&new)
+            || e.passwort.as_deref().is_some_and(|p| !p.is_empty() && base)
+        {
+            configs.push(new.clone());
+        }
+        // Own senders of customers who use the server.
+        for input in e.customers.iter().flatten() {
+            let Some(r) = releases.iter().find(|r| {
+                r.customer_id == input.customer_id && (r.is_default || r.open_campaigns != 0)
+            }) else {
+                continue;
+            };
+            let after = [
+                input.sender_name.trim(),
+                input.sender_address.trim(),
+                input.reply_to.trim(),
+            ];
+            if after == [&r.sender_name, &r.sender_address, &r.reply_to] {
+                continue;
+            }
+            let mut m = new.clone();
+            for (field, own) in [
+                &mut m.absender_name,
+                &mut m.absender_adresse,
+                &mut m.antwort_an,
+            ]
+            .into_iter()
+            .zip(after)
+            {
+                if !own.is_empty() {
+                    own.clone_into(field);
+                }
+            }
+            configs.push(m);
+        }
+        Ok(configs)
+    }
+
+    /// Pauses released sends whose tested server now connects elsewhere; drafts need a new test mail.
+    async fn hold_sends(&self, before: &Mailserver) -> Result<(), StoreError> {
+        let now = self.global_server(before.id).await?;
+        let (old, new) = (SendConfig::of(before), SendConfig::of(&now));
+        if old != new {
+            // nl-frei: Systemlauf: operator changed a shared server, every draft on it has to be tested again
+            sqlx::query("UPDATE campaigns SET tested_hash = NULL WHERE status = 'draft' AND mailserver_id = ?")
+                .bind(before.id)
+                .execute(self.pool())
+                .await?;
+        }
+        if !old.same_target(&new) {
+            // nl-frei: Systemlauf: operator changed a shared server, its released sends wait for a deliberate resume
+            sqlx::query(
+                "UPDATE campaigns SET status = 'paused', pause_reason = 'mail_server_changed' \
+                 WHERE mailserver_id = ? AND status IN ('approved', 'sending') AND approved_config IS NOT NULL",
+            )
+            .bind(before.id)
+            .execute(self.pool())
+            .await?;
+        }
+        Ok(())
+    }
+}
+
+/// Sends a test mail over every configuration to the person who changes the server; the first failure stops.
+pub async fn test_configs(
+    mailer: &dyn crate::mailer::Mailer,
+    configs: &[Mailserver],
+    to: &str,
+) -> Result<(), StoreError> {
+    for m in configs {
+        mailer.send(m, test_mail(m, to)).await.map_err(|e| {
+            ungueltig(&format!(
+                "Nicht gespeichert: Die Test-Mail über die neuen Angaben ging nicht raus. {}",
+                fehler_einfach(&e.to_string())
+            ))
+        })?;
+    }
+    Ok(())
+}
+
 /// Shared servers: managed by the operator only; the caller checks that.
 impl Store {
     pub async fn global_servers(&self) -> Result<Vec<Mailserver>, StoreError> {
-        let q = format!("{SELECT_GLOBAL} ORDER BY bezeichnung, id");
+        let q = format!("{SELECT_GLOBAL} ORDER BY label, id");
         sqlx::query(sqlx::AssertSqlSafe(q))
             .fetch_all(self.pool())
             .await?
@@ -1075,6 +1227,32 @@ impl Store {
         let (checked, tls) = e.pruefen()?;
         let password = kept_password(old, &checked, tls, s);
         let id = old.id;
+        // Nobody tests settings that change while an own server is turned into a shared one: they stay as they are.
+        let mut new = old.clone();
+        new.passwort.clone_from(&password);
+        new.host.clone_from(&checked.host);
+        new.port = u16::try_from(checked.port).unwrap_or_default();
+        new.tls = tls;
+        new.benutzer.clone_from(&checked.benutzer);
+        new.absender_name.clone_from(&checked.absender_name);
+        new.absender_adresse.clone_from(&checked.absender_adresse);
+        new.antwort_an.clone_from(&checked.antwort_an);
+        let tested = SendConfig::of(old);
+        if adopt
+            && (tested != SendConfig::of(&new)
+                || e.passwort.as_deref().is_some_and(|p| !p.is_empty())
+                || e.customers.iter().flatten().any(|r| {
+                    r.customer_id == old.mandant_id
+                        && !(r.sender_name.is_empty()
+                            && r.sender_address.is_empty()
+                            && r.reply_to.is_empty())
+                }))
+        {
+            return Err(ungueltig(
+                "Beim Freigeben für mehrere Kunden bleiben Zugangsdaten und Absender, wie sie sind. Bitte zuerst so \
+                 speichern und sie danach ändern.",
+            ));
+        }
         let mut tx = self.pool().begin().await?;
         if adopt {
             // Same lock order as choosing a default, so both cannot interleave.
@@ -1092,6 +1270,20 @@ impl Store {
             if moved.rows_affected() == 0 {
                 return Err(StoreError::NotFound);
             }
+            // Sends approved over the own server keep what was tested, like those over a shared one.
+            // nl-frei: Systemlauf: the operator takes over the server together with its released sends
+            sqlx::query(
+                "UPDATE campaigns SET approved_config = ?, mailserver_id = ? WHERE mandant_id = ? \
+                 AND status IN ('approved', 'sending', 'paused') AND approved_config IS NULL \
+                 AND (mailserver_id = ? OR (mailserver_id IS NULL AND ?))",
+            )
+            .bind(serde_json::to_string(&tested).unwrap_or_default())
+            .bind(id)
+            .bind(old.mandant_id)
+            .bind(id)
+            .bind(old.standard)
+            .execute(&mut *tx)
+            .await?;
             if old.standard {
                 sqlx::query("UPDATE mandanten SET default_global_mailserver_id = ? WHERE id = ?")
                     .bind(id)
@@ -1123,7 +1315,7 @@ impl Store {
         .await?;
         share(&mut tx, id, e).await?;
         tx.commit().await?;
-        Ok(())
+        self.hold_sends(old).await
     }
 
     /// Changes releases and senders only.

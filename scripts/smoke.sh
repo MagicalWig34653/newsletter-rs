@@ -31,7 +31,7 @@ fehler() {
   exit 1
 }
 aufraeumen() {
-  docker rm -f "$APP" "$DB" "$MP" >/dev/null 2>&1 || true
+  docker rm -fv "$APP" "$DB" "$MP" >/dev/null 2>&1 || true
   docker network rm "$NETZ" >/dev/null 2>&1 || true
 }
 trap aufraeumen EXIT
