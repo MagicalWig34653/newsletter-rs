@@ -57,7 +57,7 @@
   let addTo = $state(0);
   let addGroups = $state<string[]>([]);
   let allEntries = $state(false);
-  const SHOWN = 5;
+  const SHOWN = 4;
 
   const person = $derived(page?.person);
   const member = $derived(page?.customers.filter((k) => k.member) ?? []);

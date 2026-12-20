@@ -1956,5 +1956,5 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **„Entfernen“ beim letzten Kunden behält die Mitgliedschaft** (unverändert). Die Seite sagt das: Hinweis „Ruht: …“
   einmal über den Kundenkarten, Sperrgrund in Worten statt „Letzter Kunde entfernt“, keine Erfolgsmeldung „kein Zugang mehr
   zu X“ daneben. **Verworfen:** die Mitgliedschaft löschen, denn „Entsperren“ soll den Zugang wie vorher zurückgeben.
-- **Der Verlauf nennt Kunde und Inhalt** und zeigt fünf Einträge, auf Knopfdruck alle (höchstens 200).
+- **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
 

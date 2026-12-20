@@ -6,7 +6,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { foto, setScreenshotColorScheme, useWideFont, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, ASSIGN_IMAGES: IMAGES } = process.env;
 const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
@@ -195,10 +195,15 @@ const history = p.getByRole('region', { name: 'Verlauf' });
 await history.getByText('Von allen Geräten abgemeldet').waitFor();
 // Each entry says at which customer and what changed.
 await history.getByText('Kunde: Beispielwerkstatt Süd; Gruppen: Adresspflege, Verwaltung').waitFor();
-assert.equal(await history.getByRole('listitem').count(), 5, 'history not shortened');
+assert.equal(await history.getByRole('listitem').count(), 4, 'history not shortened');
 await fits('blocked person after changes');
 assert.equal(await p.getByText('Ruht: ').count(), 1, 'note per card');
-assert.ok(await p.locator('.page-scroll').evaluate((e) => e.scrollHeight <= e.clientHeight), 'blocked person with two customers: the areas scroll');
+const noInnerScroll = async (what) => assert.ok(await p.locator('.page-scroll').evaluate((e) => e.scrollHeight <= e.clientHeight), `${what}: the areas scroll`);
+await noInnerScroll('blocked person with two customers');
+// The CI (Linux) sets text wider than a Mac; a long history must still fit.
+await useWideFont(p);
+await noInnerScroll('blocked person with two customers, wide font');
+await p.evaluate(() => { document.adoptedStyleSheets = []; });
 await images('person-blocked-edited');
 // Older entries are one click away.
 await history.getByRole('button', { name: /^Alle \d+ Einträge anzeigen$/ }).click();
