@@ -3,8 +3,11 @@
 pub mod abos;
 pub mod anmeldung;
 pub mod assign;
+pub mod assignments;
 pub mod benutzer;
 pub mod config;
+pub mod confirmation_queue;
+pub mod contact_groups;
 pub mod fotos;
 pub mod healthcheck;
 pub mod hilfe;

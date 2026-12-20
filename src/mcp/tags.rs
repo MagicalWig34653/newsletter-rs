@@ -2,6 +2,7 @@
 //! Assistenten braucht jedes dasselbe Recht wie in der Verwaltung.
 
 use super::{Ergebnis, Server, text};
+use crate::assignments::{Actor, Confirmation, Reason, Target};
 use crate::link_address::AddressError;
 use crate::rechte::{Umfang, Zugriff};
 use crate::store::StoreError;
@@ -14,7 +15,7 @@ const SEITE: u32 = 100;
 const KEIN_RECHT: &str = "Dafür fehlt dir das Recht.";
 
 /// Der Umfang, in dem die Person beides darf: das Recht des Assistenten und das der Verwaltung.
-fn umfang(z: &Zugriff, assistent: &str, recht: &str) -> Result<Umfang, String> {
+pub(super) fn umfang(z: &Zugriff, assistent: &str, recht: &str) -> Result<Umfang, String> {
     if z.hat(assistent) && z.hat(recht) {
         Ok(z.umfang(assistent).schnitt(&z.umfang(recht)))
     } else {
@@ -22,7 +23,7 @@ fn umfang(z: &Zugriff, assistent: &str, recht: &str) -> Result<Umfang, String> {
     }
 }
 
-fn fehler(e: StoreError) -> String {
+pub(super) fn fehler(e: StoreError) -> String {
     match e {
         StoreError::NotFound => "Diesen Tag gibt es nicht (siehe tags).".into(),
         e => e.to_string(),
@@ -34,7 +35,13 @@ fn personen(n: i64) -> String {
 }
 
 impl Server {
-    async fn protokoll(&self, user: Option<u64>, aktion: &str, objekt: (&str, u64), details: &str) {
+    pub(super) async fn protokoll(
+        &self,
+        user: Option<u64>,
+        aktion: &str,
+        objekt: (&str, u64),
+        details: &str,
+    ) {
         if let Err(e) = crate::benutzer::protokollieren(
             self.store.pool(),
             self.store.mandant(),
@@ -93,40 +100,152 @@ impl Server {
         Ok((meldung, json!({"tags": daten})))
     }
 
+    /// The addresses named by `email` or `addresses` that are visible in the scope, and the ones that are not.
+    pub(super) async fn address_ids(
+        &self,
+        a: &Value,
+        u: &Umfang,
+    ) -> Result<(Vec<u64>, Vec<String>), String> {
+        let mut wanted: Vec<&str> = match a["addresses"].as_array() {
+            Some(l) => l.iter().filter_map(Value::as_str).collect(),
+            None => vec![text(a, "email")?],
+        };
+        wanted.retain(|e| !e.trim().is_empty());
+        let (mut ids, mut unknown) = (Vec::new(), Vec::new());
+        for address in wanted {
+            let id = match self.store.contact_by_email(address.trim()).await {
+                Ok(c) => crate::rechte::kontakt_im_umfang(&self.store, c.id, u)
+                    .await
+                    .map_err(fehler)?
+                    .then_some(c.id),
+                Err(StoreError::NotFound) => None,
+                Err(e) => return Err(fehler(e)),
+            };
+            match id {
+                Some(id) => ids.push(id),
+                None => unknown.push(address.trim().to_string()),
+            }
+        }
+        if ids.is_empty() {
+            return Err(
+                "Diese Adresse steht nicht in der Liste. Neue Adressen legt dieses Werkzeug nicht an."
+                    .into(),
+            );
+        }
+        Ok((ids, unknown))
+    }
+
+    /// Plain tags need the right for all newsletters, the newsletter tag the right for that newsletter.
+    async fn target_allowed(&self, target: Target, u: &Umfang) -> Result<(), String> {
+        let allowed = match target {
+            Target::Tag(_) => *u == Umfang::Alle,
+            Target::Newsletter => self
+                .store
+                .newsletter_target()
+                .await
+                .map_err(fehler)?
+                .is_some_and(|(id, _)| u.enthaelt(id)),
+        };
+        if allowed {
+            Ok(())
+        } else {
+            Err(KEIN_RECHT.into())
+        }
+    }
+
     pub(super) async fn tag_setzen(&self, a: &Value, z: &Zugriff, user: Option<u64>) -> Ergebnis {
         let u = umfang(z, "assistent.versenden", "kontakte.aendern")?;
         let aktiv = a["aktiv"]
             .as_bool()
             .ok_or("aktiv (true oder false) fehlt")?;
-        let tag = self.tag_wahl(a, &Umfang::Alle).await?;
-        let fremd =
-            "Diese Adresse steht nicht in der Liste. Neue Adressen legt dieses Werkzeug nicht an.";
-        let c = match self.store.contact_by_email(text(a, "email")?.trim()).await {
-            Ok(c) => c,
-            Err(StoreError::NotFound) => return Err(fremd.into()),
-            Err(e) => return Err(fehler(e)),
+        let (target, key) = if a["newsletter_tag"].as_bool() == Some(true) {
+            (Target::Newsletter, "newsletter".to_string())
+        } else {
+            let tag = self.tag_wahl(a, &Umfang::Alle).await?;
+            (Target::Tag(tag.id), tag.kennung)
         };
-        if !crate::rechte::kontakt_im_umfang(&self.store, c.id, &u)
-            .await
-            .map_err(fehler)?
-        {
-            return Err(fremd.into());
+        self.target_allowed(target, &u).await?;
+        let (ids, unknown) = self.address_ids(a, &u).await?;
+        let actor = Actor {
+            user,
+            channel: "assistent",
+        };
+        let now = chrono::Utc::now();
+        let mut data = json!({"tag": key, "aktiv": aktiv, "unknown": unknown});
+
+        if !aktiv {
+            let reason =
+                match a["reason"].as_str() {
+                    Some("wrong") => Reason::Wrong,
+                    Some("unwanted") => Reason::Unwanted,
+                    None if target != Target::Newsletter => Reason::Wrong,
+                    _ => return Err(
+                        "reason fehlt: wrong (falsch gesetzt) oder unwanted (will es nicht mehr)"
+                            .into(),
+                    ),
+                };
+            if target == Target::Newsletter && reason == Reason::Unwanted {
+                let may = umfang(z, "assistent.versenden", "kontakte.abmelden")?;
+                self.target_allowed(target, &may).await?;
+            }
+            let all = a["all"].as_bool() == Some(true);
+            let mut lines = Vec::new();
+            for id in &ids {
+                lines.push(
+                    self.store
+                        .unassign(target, reason, all, *id, actor, now)
+                        .await
+                        .map_err(fehler)?,
+                );
+            }
+            data["removed"] = json!(ids.len());
+            data["executed"] = json!(true);
+            return Ok((lines.join("\n"), data));
         }
-        self.store
-            .tag_setzen(c.id, tag.id, aktiv, "assistent", chrono::Utc::now())
+
+        let confirmation = match a["confirmation"].as_str() {
+            None | Some("email") => Confirmation::Email,
+            Some("none") => Confirmation::None,
+            _ => return Err("confirmation ist email oder none".into()),
+        };
+        // Mails leave the house only after the person has seen how many.
+        let dry_run = confirmation == Confirmation::Email && a["confirm"].as_bool() != Some(true);
+        let o = self
+            .store
+            .assign(target, confirmation, &ids, actor, dry_run, now)
             .await
             .map_err(fehler)?;
-        let (aktion, wie) = if aktiv {
-            ("kontakt.tag_setzen", "gesetzt")
+        let mails = if confirmation == Confirmation::Email {
+            if dry_run { o.eligible } else { o.queued }
         } else {
-            ("kontakt.tag_entfernen", "entfernt")
+            0
         };
-        self.protokoll(user, aktion, ("contact", c.id), &tag.name)
-            .await;
-        Ok((
-            format!("Tag „{}“ bei {} {wie}.", tag.name, c.email),
-            json!({"tag": tag.kennung, "email": c.email, "aktiv": aktiv}),
-        ))
+        data["executed"] = json!(!dry_run);
+        data["mails"] = json!(mails);
+        data["assigned"] = json!(o.assigned);
+        data["skipped"] = json!(o.skipped);
+        let mut message = if dry_run {
+            format!(
+                "Noch nichts passiert. Für „{}“ gehen {mails} Bestätigungs-Mails raus. Frag die Person und rufe dann mit confirm: true auf.",
+                o.name
+            )
+        } else if confirmation == Confirmation::Email {
+            format!(
+                "{mails} Bestätigungs-Mails für „{}“ sind eingeplant. Der Tag gilt erst nach dem Klick.",
+                o.name
+            )
+        } else {
+            format!(
+                "„{}“ ohne Bestätigung bei {} zugeordnet, ohne Mail. Das steht im Protokoll.",
+                o.name,
+                personen(o.assigned as i64)
+            )
+        };
+        let skipped = o.skipped.text();
+        if !skipped.is_empty() {
+            message = format!("{message}\nÜbersprungen: {skipped}");
+        }
+        Ok((message, data))
     }
 
     pub(super) async fn tag_speichern(
@@ -550,13 +669,23 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "description": "Die Tags (Merkmale an Adressen) mit Name, Kennung (für die Website) und Zahl der Personen.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": lesend}),
-        json!({"name": "tag_setzen", "title": "Tag bei einer Adresse setzen oder entfernen",
-            "description": "Setzt oder entfernt einen Tag bei einer vorhandenen Adresse. Legt nie Adressen an und \
-                            verschickt nichts.",
+        json!({"name": "tag_setzen", "title": "Tag zuordnen oder entfernen",
+            "description": "Ordnet vorhandenen Adressen einen Tag oder den Newsletter zu (aktiv=true) oder entfernt ihn. \
+                            Legt nie Adressen an. Mit confirmation=email bekommt jede Person eine Bestätigungs-Mail; \
+                            ohne confirm=true nennt die Antwort nur die Zahl der Mails. confirmation=none verschickt \
+                            nichts, gilt sofort und wird protokolliert: nur auf ausdrücklichen Wunsch, wenn die Zustimmung \
+                            schon vorliegt. Abgemeldete bleiben immer außen vor.",
             "inputSchema": {"type": "object", "properties": {
-                "email": {"type": "string", "description": "Adresse, die schon in der Liste steht"},
-                "tag": tag, "aktiv": {"type": "boolean", "description": "true setzen, false entfernen"}
-            }, "required": ["email", "tag", "aktiv"]},
+                "email": {"type": "string", "description": "Eine Adresse, die schon in der Liste steht"},
+                "addresses": {"type": "array", "items": {"type": "string"}, "description": "Mehrere Adressen statt email"},
+                "tag": tag,
+                "newsletter_tag": {"type": "boolean", "description": "true statt tag: der Newsletter selbst"},
+                "aktiv": {"type": "boolean", "description": "true zuordnen, false entfernen"},
+                "confirmation": {"type": "string", "enum": ["email", "none"], "description": "Vorgabe email"},
+                "confirm": {"type": "boolean", "description": "Erst nach Zustimmung der Person: Mails wirklich senden"},
+                "reason": {"type": "string", "enum": ["wrong", "unwanted"], "description": "Beim Entfernen des Newsletters: wrong = falsch gesetzt, unwanted = will ihn nicht mehr (Abmeldung)"},
+                "all": {"type": "boolean", "description": "Bei unwanted: auch alle anderen Tags entfernen"}
+            }, "required": ["aktiv"]},
             "annotations": aendernd(false)}),
         json!({"name": "tag_speichern", "title": "Tag anlegen oder ändern",
             "description": "Legt einen Tag an (ohne tag) oder ändert Name, Bestätigungs-Mail und ihren Text. \

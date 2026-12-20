@@ -228,47 +228,6 @@ impl Store {
         Ok(())
     }
 
-    /// Setzt oder entfernt den Tag bei einer Person des Kunden. Von Hand: keine Mail, kein Nachweis.
-    pub async fn tag_setzen(
-        &self,
-        contact_id: u64,
-        tag_id: u64,
-        aktiv: bool,
-        herkunft: &str,
-        now: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
-        self.tag(tag_id).await?;
-        // nl-frei: Aufrufer hat `kontakt_gate` bzw. die Suche im Umfang bestanden
-        let da: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE id = ? AND mandant_id = ?")
-                .bind(contact_id)
-                .bind(self.mandant())
-                .fetch_one(self.pool())
-                .await?;
-        if da == 0 {
-            return Err(StoreError::NotFound);
-        }
-        if aktiv {
-            sqlx::query(
-                "INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) VALUES (?, ?, ?, ?) \
-                 ON DUPLICATE KEY UPDATE contact_id = contact_id",
-            )
-            .bind(contact_id)
-            .bind(tag_id)
-            .bind(millis(now))
-            .bind(herkunft)
-            .execute(self.pool())
-            .await?;
-        } else {
-            sqlx::query("DELETE FROM contact_tags WHERE contact_id = ? AND tag_id = ?")
-                .bind(contact_id)
-                .bind(tag_id)
-                .execute(self.pool())
-                .await?;
-        }
-        Ok(())
-    }
-
     /// Die Tags mehrerer Personen: `{id, name, seit, herkunft}` je Person, nach Namen.
     pub async fn tags_von(&self, personen: &[u64]) -> Result<HashMap<u64, Vec<Value>>, StoreError> {
         let mut je: HashMap<u64, Vec<Value>> = HashMap::new();

@@ -20,8 +20,17 @@ use std::sync::{Arc, Mutex};
 pub struct MemMailer {
     pub sent: Mutex<Vec<Mail>>,
     pub fail: Mutex<bool>,
+    /// Address whose mails fail for good.
+    pub refused: Mutex<String>,
     /// Antwortzeit des Mailservers in Millisekunden.
     pub delay_ms: Mutex<u64>,
+}
+
+impl MemMailer {
+    #[allow(dead_code)]
+    pub fn refuse(&self, address: &str) {
+        *self.refused.lock().unwrap() = address.into();
+    }
 }
 
 #[async_trait::async_trait]
@@ -31,6 +40,9 @@ impl Mailer for MemMailer {
         tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
         if *self.fail.lock().unwrap() {
             return Err(SendError::Temporary("SMTP weg".into()));
+        }
+        if *self.refused.lock().unwrap() == mail.to {
+            return Err(SendError::Permanent("550 unknown recipient".into()));
         }
         self.sent.lock().unwrap().push(mail);
         Ok(())
