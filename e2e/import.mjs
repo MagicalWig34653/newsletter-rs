@@ -163,6 +163,8 @@ const openChoice = audience.getByRole('button', { name: 'Tags wählen' });
 await openChoice.click();
 await audience.getByRole('checkbox', { name: 'Tag „Kurse“ (3 Personen)' }).check();
 await p.getByText('Geht an 3 Personen mit dem Tag „Kurse“. Es zählt, wer den Newsletter abonniert', { exact: false }).waitFor();
+// The preview has loaded: the footer is the newsletter's.
+await p.getByText('weil Sie den Newsletter', { exact: false }).waitFor();
 await shoot('send-choose-tag', audience);
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Kurse“.').waitFor();
