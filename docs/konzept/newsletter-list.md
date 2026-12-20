@@ -1,8 +1,8 @@
 # Aus Kunden werden Newsletter
 
 <style>
-  body { font-size: 9pt; line-height: 1.32; }
-  h2 { margin: 4.5mm 0 1.8mm; }
+  body { font-size: 8.9pt; line-height: 1.3; }
+  h2 { margin: 3.6mm 0 1.4mm; }
   table { table-layout: auto; font-size: 8.2pt; margin: 1.5mm 0 3mm; }
   th, td { padding: 1.1mm 1.8mm; }
   p, ul { margin: 1.8mm 0; }
@@ -60,15 +60,13 @@ späteren Schritt entfernt. Neu sind nur Gruppen und Rollen. Keine Gruppe entste
 Eine **Newsletter-Gruppe** hat nur einen Namen: keine eigenen Einstellungen, keine gemeinsame Liste, kein Versand an
 die ganze Gruppe.
 
-## Die Seite „Newsletter“
-
-Sie ersetzt die Seite „Kunden“. Gruppen anlegen und Newsletter hineinlegen kann nur der Betreiber, weil sich damit
+**Die Seite „Newsletter“** ersetzt die Seite „Kunden“. Gruppen anlegen und Newsletter hineinlegen kann nur der Betreiber, weil sich damit
 ändert, wer Adressen sieht. Die bisherigen Adressgruppen bei den Empfängern heißen überall „Adressgruppe“, damit
 „Gruppe“ nur eines bedeutet.
 
 ## Rechte
 
-- **Zugriff** = Person + Rolle + ein Newsletter *oder* eine Gruppe. Der Betreiber darf immer alles.
+- **Zugriff** = Person + Rolle + ein Newsletter *oder* eine Gruppe. Der Betreiber (Superadmin) darf immer alles.
 - Eine Gruppen-Rolle gilt für alle Newsletter in der Gruppe, auch für später hinzugefügte. Wird ein Newsletter
   herausgenommen, endet der Zugriff sofort.
 - Wer Personen verwalten darf, kann nur dort und nur bis zu den eigenen Rechten Zugriff geben (wie heute).
@@ -79,7 +77,7 @@ Sie ersetzt die Seite „Kunden“. Gruppen anlegen und Newsletter hineinlegen k
 ## Adressliste und Tags
 
 Jeder Newsletter führt seine ganze Liste selbst: Import, Export, Tags, Abmeldungen, unzustellbare und gesperrte
-Adressen. Es gibt keine globale Liste und keine Suche über alle Newsletter. Folge: Eine Auskunfts- oder
+Adressen (Sperrliste). Es gibt keine globale Liste und keine Suche über alle Newsletter. Folge: Eine Auskunfts- oder
 Löschanfrage einer Person wird je Newsletter geprüft, und eine unzustellbare Adresse in A ist in B noch unbekannt.
 
 **Tags ohne eigene Bestätigung.** Tags filtern nur, wer unter den Angemeldeten eine Mail bekommt:
@@ -109,6 +107,14 @@ Namen eintippen, mit Passkey oder Passwort bestätigen. Gelöscht werden Adresse
 Versände, Tags, Formulare, Bilder, Domains, Website-Schlüssel und der eigene Mailserver; beim gemeinsamen nur die
 Freigabe. Ein Protokolleintrag ohne Adressen bleibt. Laufende Versände werden vorher angehalten. Ein alter
 Abmeldelink, der den Server noch erreicht, zeigt: „Diese Liste gibt es nicht mehr, Sie bekommen keine Mails mehr.“
+
+## Leer, gesperrt, Fehler
+
+- Ohne Zugriff taucht ein Newsletter nirgends auf. Ohne jeden Zugriff steht da: „Ihnen ist noch kein Newsletter freigegeben.“
+- Noch kein Newsletter: Hinweis mit Knopf „Neuer Newsletter“. Leere Gruppe: „Noch kein Newsletter in dieser Gruppe“.
+- Gruppe löschen: die Newsletter bleiben, die Gruppen-Zugriffe enden; die Rückfrage nennt die betroffenen Personen.
+- Stillgelegt: bleibt in der Liste als „Stillgelegt“, die Anmeldeseite nimmt nichts an und sagt das.
+- Verschieben und Löschen gelingen ganz oder gar nicht; bei einem Fehler bleibt alles, wie es war, mit Meldung.
 
 ## Umstellung des Bestands
 
@@ -144,21 +150,14 @@ Fragen 1, 3 und 4 dort kannst du wie geplant beantworten.
 
 ## Laufende Karten
 
-**Bis zu deinem Ja nicht bauen:**
+**Bis zu deinem Ja nicht bauen:** Anmelde-Mails bearbeiten (DD603CB1), Interessentenliste: Texte und Einbau in
+die Website (C64936EE), gespeicherte Ansichten „für alle dieses Kunden“ (7E4452B8), Filterleiste Teil „Personen“
+(CCB3DE14), Domains & Website (5F17216F, 3E4351D2), Speichergrenze je Kunde (18296090), „Anderem Kunden zuweisen“
+bei den Entwürfen (706E4407), Verwaltung für Menschen optimieren (BB05585F), Pfade auf Englisch (E6D09A52).
 
-- Anmelde-Mails bearbeiten (DD603CB1)
-- Interessentenliste: Texte und Einbau in die Website (C64936EE)
-- Gespeicherte Ansichten „für alle dieses Kunden“ (7E4452B8); Filterleiste, Teil „Personen“ (CCB3DE14)
-- Domains & Website (5F17216F, 3E4351D2); Speichergrenze je Kunde (18296090)
-- „Anderem Kunden zuweisen“ bei den Entwürfen (706E4407)
-- Verwaltung für Menschen optimieren (BB05585F); Pfade auf Englisch (E6D09A52)
-
-**Fällt durch den Umbau weg:**
-
-- Newsletter anlegen innerhalb eines Kunden (326E3BDA): wird geschlossen
-- Kunden löschen (2599BBF6): wird „Newsletter löschen“; bis zum Ja nur die Grundlage, die beides braucht
-- Rechte je Newsletter (439689C7): vom neuen Rechtemodell abgelöst
-- „Tag ordnet einen Newsletter zu“ (Teil von BD23868F)
+**Fällt durch den Umbau weg:** Newsletter anlegen innerhalb eines Kunden (326E3BDA, wird geschlossen), Kunden
+löschen (2599BBF6, wird „Newsletter löschen“; bis zum Ja nur die Grundlage, die beides braucht), Rechte je
+Newsletter (439689C7, vom neuen Rechtemodell abgelöst), „Tag ordnet einen Newsletter zu“ (Teil von BD23868F).
 
 **Läuft weiter:** Tags beim Versand und Empfänger-Filter (5D74036B, 57365F12, 120147AB, 870B3BA2), Entwurfs-Seite
 (75584588, 51A9F673, 7B5355B7, 06C0B994, CB582188), Übersicht und Seitenleiste (BB3B43B3, 09E7441E, 9C68877E),
@@ -166,8 +165,7 @@ Personen und Bearbeiten (325F6B9C, D3F4F627, A47DE3A2, A5901377), Mailserver (53
 (D39D6B66, 5F5BE8B7, 2B753129), Import (BCFD0D25), Medien (C239C2E6, 9BBD31B3, 72C5B292), Torwache und eigene
 Signatur (C613767C, E91A311F). Wo dort „Kunde“ steht, wird daraus „Newsletter“.
 
-**Unabhängig von deiner Antwort nötig:** Tags als Filter über die Angemeldeten (läuft bereits) und eine Routine
-samt Test, die alle Daten eines Newsletters löscht (heute: eines Kunden).
+**Unabhängig von deiner Antwort nötig:** Tags als Filter (läuft schon); alle Daten eines Newsletters löschen, mit Test.
 
 <p class="picture"><img src="../../target/concept-images/newsletter-list/1-switcher.png" alt="Bild 1: Umschalter"></p>
 
