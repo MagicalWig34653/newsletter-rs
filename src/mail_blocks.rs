@@ -60,6 +60,111 @@ pub enum Block {
         #[serde(default)]
         size: SpacerSize,
     },
+    /// An image from "Medien": loaded over its link (default) or sent inside the mail (`embed`).
+    Image {
+        media: u64,
+        #[serde(default)]
+        embed: bool,
+        /// Optional page the image opens.
+        #[serde(default)]
+        link: String,
+        #[serde(default)]
+        align: Align,
+    },
+}
+
+/// What the program knows of an image from "Medien" when it builds a mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageRef {
+    /// Link on the system address; sending rewrites it to the customer's address.
+    pub link: String,
+    pub token: String,
+    pub alt: String,
+    pub width: u32,
+    pub height: u32,
+    pub mime: String,
+    pub bytes: u64,
+}
+
+impl ImageRef {
+    /// Content-ID of the image when it is sent inside the mail; holds the token, so "Medien" finds the use.
+    pub fn cid(&self) -> String {
+        format!("media-{}@newsletter", self.token)
+    }
+}
+
+/// Everything a mail is built with besides its blocks: the accent colour and the images of "Medien".
+#[derive(Debug, Clone, Default)]
+pub struct Context {
+    pub accent: String,
+    pub images: std::collections::HashMap<u64, ImageRef>,
+}
+
+impl Context {
+    pub fn new(accent: &str) -> Context {
+        Context {
+            accent: accent.to_string(),
+            images: Default::default(),
+        }
+    }
+
+    fn color(&self) -> String {
+        crate::theme::palette(&self.accent).light[0].clone()
+    }
+}
+
+/// Embedded images above this size in one mail get a warning (spam check).
+pub const EMBED_WARN_BYTES: u64 = 300 * 1000;
+
+/// Media ids of all image blocks.
+pub fn media_ids(blocks: &[Block]) -> Vec<u64> {
+    let mut ids: Vec<u64> = blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Image { media, .. } => Some(*media),
+            _ => None,
+        })
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// The images sent inside the mail, each once.
+pub fn embedded<'a>(blocks: &[Block], ctx: &'a Context) -> Vec<&'a ImageRef> {
+    let mut ids: Vec<u64> = blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Image {
+                media, embed: true, ..
+            } => Some(*media),
+            _ => None,
+        })
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids.iter().filter_map(|id| ctx.images.get(id)).collect()
+}
+
+/// Bytes of the images sent inside the mail.
+pub fn embedded_bytes(blocks: &[Block], ctx: &Context) -> u64 {
+    embedded(blocks, ctx).iter().map(|i| i.bytes).sum()
+}
+
+/// Image blocks whose image has no description yet (counted from 1); the test mail waits for them.
+pub fn images_without_description(blocks: &[Block], ctx: &Context) -> Vec<usize> {
+    blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(i, b)| match b {
+            Block::Image { media, .. } => ctx
+                .images
+                .get(media)
+                .filter(|r| r.alt.trim().is_empty())
+                .map(|_| i + 1),
+            _ => None,
+        })
+        .collect()
 }
 
 impl Block {
@@ -72,6 +177,7 @@ impl Block {
             Block::Note { .. } => "Hinweis-Kasten",
             Block::Divider => "Trennlinie",
             Block::Spacer { .. } => "Abstand",
+            Block::Image { .. } => "Bild",
         }
     }
 }
@@ -82,7 +188,7 @@ pub fn parse(json: &str) -> Result<Vec<Block>, String> {
 }
 
 /// Checks blocks before they are saved. The message names the block (counted from 1).
-pub fn validate(blocks: &[Block]) -> Result<(), String> {
+pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
     if blocks.len() > MAX_BLOCKS {
         return Err(format!("Höchstens {MAX_BLOCKS} Bausteine je Mail."));
     }
@@ -115,6 +221,16 @@ pub fn validate(blocks: &[Block]) -> Result<(), String> {
                     return fail("Der Link muss mit https://, http:// oder mailto: beginnen.");
                 }
             }
+            Block::Image { media, link, .. } => {
+                if !ctx.images.contains_key(media) {
+                    return fail(
+                        "Dieses Bild gibt es unter „Medien“ nicht (mehr). Bitte ein Bild wählen.",
+                    );
+                }
+                if !link.trim().is_empty() && !link_ok(link.trim()) {
+                    return fail("Der Link muss mit https://, http:// oder mailto: beginnen.");
+                }
+            }
             Block::Divider | Block::Spacer { .. } => {}
         }
     }
@@ -140,11 +256,10 @@ const FONT: &str = "Arial,Helvetica,sans-serif";
 const INK: &str = "#1f2937";
 
 /// Builds the mail HTML: a whole document with the blocks on a white card, colours from the accent colour.
-pub fn render_html(blocks: &[Block], accent: &str) -> String {
-    let accent = crate::theme::palette(accent).light[0].clone();
+pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
     let mut body = String::new();
     for b in blocks {
-        body.push_str(&block_html(b, &accent));
+        body.push_str(&block_html(b, ctx));
     }
     format!(
         "<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n\
@@ -160,9 +275,9 @@ pub fn render_html(blocks: &[Block], accent: &str) -> String {
     )
 }
 
-/// The HTML of one block with the colours of `accent`, as it stands in the mail.
-pub fn render_part(b: &Block, accent: &str) -> String {
-    block_html(b, &crate::theme::palette(accent).light[0])
+/// The HTML of one block, as it stands in the mail.
+pub fn render_part(b: &Block, ctx: &Context) -> String {
+    block_html(b, ctx)
 }
 
 fn align_css(a: Align) -> &'static str {
@@ -172,7 +287,8 @@ fn align_css(a: Align) -> &'static str {
     }
 }
 
-fn block_html(b: &Block, accent: &str) -> String {
+fn block_html(b: &Block, ctx: &Context) -> String {
+    let accent = &ctx.color();
     match b {
         Block::Heading { text, align } => format!(
             "<h1 style=\"margin:0 0 16px;font-family:{FONT};font-size:26px;line-height:1.3;color:{INK};\
@@ -211,6 +327,38 @@ fn block_html(b: &Block, accent: &str) -> String {
                 SpacerSize::Large => 48,
             };
             format!("<div style=\"height:{px}px;line-height:{px}px;font-size:1px\">&#8203;</div>\n")
+        }
+        Block::Image {
+            media,
+            embed,
+            link,
+            align,
+        } => {
+            let Some(r) = ctx.images.get(media) else {
+                return String::new();
+            };
+            let src = if *embed {
+                format!("cid:{}", r.cid())
+            } else {
+                crate::hilfe::html_escape(&r.link)
+            };
+            // At most the inner width of the mail; on a phone as wide as the screen.
+            let w = r.width.clamp(1, 536);
+            let h = (u64::from(r.height) * u64::from(w) / u64::from(r.width.max(1))) as u32;
+            let img = format!(
+                "<img src=\"{src}\" alt=\"{}\" width=\"{w}\" height=\"{h}\" \
+                 style=\"display:inline-block;width:100%;max-width:{w}px;height:auto;border:0\">",
+                crate::hilfe::html_escape(&r.alt)
+            );
+            let inner = match link.trim() {
+                "" => img,
+                l => format!("<a href=\"{}\">{img}</a>", crate::hilfe::html_escape(l)),
+            };
+            format!(
+                "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
+                 style=\"margin:0 0 16px\"><tr><td align=\"{}\">{inner}</td></tr></table>\n",
+                align_css(*align)
+            )
         }
     }
 }
@@ -369,6 +517,10 @@ pub fn render_text(blocks: &[Block]) -> String {
             Block::Button { label, url, .. } => Some(format!("{}: {}", label.trim(), url.trim())),
             Block::Divider => Some("----------".to_string()),
             Block::Spacer { .. } => None,
+            Block::Image { link, .. } if !link.trim().is_empty() => {
+                Some(format!("[Bild]: {}", link.trim()))
+            }
+            Block::Image { .. } => None,
         })
         .collect();
     let mut text = parts.join("\n\n");
@@ -393,7 +545,7 @@ pub fn content(
     text: &str,
     html: Option<&str>,
     text_manual: bool,
-    accent: &str,
+    ctx: &Context,
 ) -> Result<Content, String> {
     let Some(value) = blocks.filter(|v| !v.is_null()) else {
         return Ok(Content {
@@ -408,7 +560,7 @@ pub fn content(
     if list.is_empty() {
         return Err("Bitte mindestens einen Baustein einfügen.".into());
     }
-    validate(&list)?;
+    validate(&list, ctx)?;
     let text = if text_manual {
         if text.trim().is_empty() {
             return Err(
@@ -420,7 +572,7 @@ pub fn content(
         render_text(&list)
     };
     Ok(Content {
-        html: Some(render_html(&list, accent)),
+        html: Some(render_html(&list, ctx)),
         text,
         blocks: Some(serde_json::to_string(&list).expect("blocks serialize")),
         text_manual,
@@ -511,7 +663,7 @@ mod tests {
             text: "<script>alert('x')</script> & co".into(),
             align: Align::Center,
         });
-        let html = render_html(&b, "#0054a3");
+        let html = render_html(&b, &Context::new("#0054a3"));
         assert!(html.starts_with("<!DOCTYPE html>"));
         assert!(html.contains("</body>"));
         assert!(html.contains("max-width:600px"));
@@ -530,12 +682,12 @@ mod tests {
     #[test]
     fn html_is_stable_for_same_blocks() {
         assert_eq!(
-            render_html(&sample(), "#0054a3"),
-            render_html(&sample(), "#0054a3")
+            render_html(&sample(), &Context::new("#0054a3")),
+            render_html(&sample(), &Context::new("#0054a3"))
         );
         assert_ne!(
-            render_html(&sample(), "#0054a3"),
-            render_html(&sample(), "#aa3300")
+            render_html(&sample(), &Context::new("#0054a3")),
+            render_html(&sample(), &Context::new("#aa3300"))
         );
     }
 
@@ -553,36 +705,48 @@ mod tests {
 
     #[test]
     fn validate_rejects_bad_links_and_empty_text() {
-        assert!(validate(&sample()).is_ok());
-        let e = validate(&[Block::Button {
-            label: "Los".into(),
-            url: "javascript:alert(1)".into(),
-            align: Align::Left,
-        }])
+        assert!(validate(&sample(), &Context::default()).is_ok());
+        let e = validate(
+            &[Block::Button {
+                label: "Los".into(),
+                url: "javascript:alert(1)".into(),
+                align: Align::Left,
+            }],
+            &Context::default(),
+        )
         .unwrap_err();
         assert!(e.starts_with("Baustein 1 (Knopf):"), "{e}");
-        let e = validate(&[
-            Block::Divider,
-            Block::Text {
-                text: "[hier](javascript:x)".into(),
-                align: Align::Left,
-            },
-        ])
+        let e = validate(
+            &[
+                Block::Divider,
+                Block::Text {
+                    text: "[hier](javascript:x)".into(),
+                    align: Align::Left,
+                },
+            ],
+            &Context::default(),
+        )
         .unwrap_err();
         assert!(e.starts_with("Baustein 2 (Text):"), "{e}");
         assert!(
-            validate(&[Block::Heading {
-                text: "  ".into(),
-                align: Align::Left
-            }])
+            validate(
+                &[Block::Heading {
+                    text: "  ".into(),
+                    align: Align::Left
+                }],
+                &Context::default()
+            )
             .is_err()
         );
         assert!(
-            validate(&[Block::Button {
-                label: "Bestätigen".into(),
-                url: "{{confirm_link}}".into(),
-                align: Align::Center
-            }])
+            validate(
+                &[Block::Button {
+                    label: "Bestätigen".into(),
+                    url: "{{confirm_link}}".into(),
+                    align: Align::Center
+                }],
+                &Context::default()
+            )
             .is_ok()
         );
     }
@@ -598,11 +762,11 @@ mod tests {
     #[test]
     fn content_builds_html_and_text_from_blocks_or_keeps_pasted_html() {
         let blocks = serde_json::json!([{"type": "heading", "text": "Hallo"}]);
-        let c = content(Some(&blocks), "", None, false, "#0054a3").unwrap();
+        let c = content(Some(&blocks), "", None, false, &Context::new("#0054a3")).unwrap();
         let list = parse(&blocks.to_string()).unwrap();
         assert_eq!(
             c.html.as_deref(),
-            Some(render_html(&list, "#0054a3").as_str())
+            Some(render_html(&list, &Context::new("#0054a3")).as_str())
         );
         assert_eq!(c.text, "Hallo\n");
         assert_eq!(
@@ -611,15 +775,79 @@ mod tests {
         );
         assert!(!c.text_manual);
         // Own text version stays.
-        let c = content(Some(&blocks), "Eigener Text", None, true, "#0054a3").unwrap();
+        let c = content(
+            Some(&blocks),
+            "Eigener Text",
+            None,
+            true,
+            &Context::new("#0054a3"),
+        )
+        .unwrap();
         assert_eq!(c.text, "Eigener Text");
-        assert!(content(Some(&blocks), " ", None, true, "#0054a3").is_err());
+        assert!(content(Some(&blocks), " ", None, true, &Context::new("#0054a3")).is_err());
         // Pasted HTML: as given, no blocks.
-        let c = content(None, "T", Some("<p>x</p>"), false, "#0054a3").unwrap();
+        let c = content(None, "T", Some("<p>x</p>"), false, &Context::new("#0054a3")).unwrap();
         assert_eq!(
             (c.html.as_deref(), c.blocks, c.text_manual),
             (Some("<p>x</p>"), None, true)
         );
-        assert!(content(Some(&serde_json::json!([])), "", None, false, "#0054a3").is_err());
+        assert!(
+            content(
+                Some(&serde_json::json!([])),
+                "",
+                None,
+                false,
+                &Context::new("#0054a3")
+            )
+            .is_err()
+        );
+    }
+
+    fn with_images() -> Context {
+        let mut ctx = Context::new("#0054a3");
+        let r = |token: &str, alt: &str, bytes: u64| ImageRef {
+            link: format!("https://news.example.test/media/{token}/bild.jpg"),
+            token: token.into(),
+            alt: alt.into(),
+            width: 1200,
+            height: 600,
+            mime: "image/jpeg".into(),
+            bytes,
+        };
+        ctx.images.insert(1, r("tok1", "Praxis \"innen\"", 120_000));
+        ctx.images.insert(2, r("tok2", "", 200_000));
+        ctx
+    }
+
+    #[test]
+    fn image_over_link_or_embedded_with_description() {
+        let ctx = with_images();
+        let blocks = parse(
+            r#"[{"type":"image","media":1,"link":"https://example.test/praxis"},
+                {"type":"image","media":2,"embed":true,"align":"center"},
+                {"type":"image","media":2,"embed":true}]"#,
+        )
+        .unwrap();
+        assert!(validate(&blocks, &ctx).is_ok());
+        let html = render_html(&blocks, &ctx);
+        assert!(
+            html.contains("<a href=\"https://example.test/praxis\"><img src=\"https://news.example.test/media/tok1/bild.jpg\" alt=\"Praxis &quot;innen&quot;\" width=\"536\" height=\"268\""),
+            "{html}"
+        );
+        assert!(
+            html.contains("<img src=\"cid:media-tok2@newsletter\" alt=\"\""),
+            "{html}"
+        );
+        // The same embedded image goes into the mail once.
+        assert_eq!(embedded(&blocks, &ctx).len(), 1);
+        assert_eq!(embedded_bytes(&blocks, &ctx), 200_000);
+        assert_eq!(images_without_description(&blocks, &ctx), vec![2, 3]);
+        assert_eq!(media_ids(&blocks), vec![1, 2]);
+        assert_eq!(
+            render_text(&blocks),
+            "[Bild]: https://example.test/praxis\n"
+        );
+        let e = validate(&parse(r#"[{"type":"image","media":9}]"#).unwrap(), &ctx).unwrap_err();
+        assert!(e.starts_with("Baustein 1 (Bild):"), "{e}");
     }
 }

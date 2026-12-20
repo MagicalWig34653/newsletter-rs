@@ -2,7 +2,7 @@
 //! mail is built with, so what the canvas shows is what goes out.
 
 use super::{koerper, ok, store_fehler, tor};
-use crate::mail_blocks::{self, Block};
+use crate::mail_blocks::{self, Block, Context};
 use crate::web::{St, api};
 use axum::body::Bytes;
 use axum::extract::State;
@@ -30,24 +30,26 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
         Ok(k) => k.farbe().to_string(),
         Err(e) => return store_fehler("Kunde lesen", e),
     };
-    ok(rendered(&blocks, &accent))
+    ok(rendered(&blocks, &Context::new(&accent)))
 }
 
 /// The answer of `render`; also used by the assistant's `draft_read`.
-pub(crate) fn rendered(blocks: &[Block], accent: &str) -> Value {
+pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
     let broken = blocks
         .iter()
-        .position(|b| mail_blocks::validate(std::slice::from_ref(b)).is_err());
+        .position(|b| mail_blocks::validate(std::slice::from_ref(b), ctx).is_err());
     let parts: Vec<String> = blocks
         .iter()
-        .map(|b| match mail_blocks::validate(std::slice::from_ref(b)) {
-            Ok(()) => mail_blocks::render_part(b, accent),
-            Err(_) => String::new(),
-        })
+        .map(
+            |b| match mail_blocks::validate(std::slice::from_ref(b), ctx) {
+                Ok(()) => mail_blocks::render_part(b, ctx),
+                Err(_) => String::new(),
+            },
+        )
         .collect();
-    match mail_blocks::validate(blocks) {
+    match mail_blocks::validate(blocks, ctx) {
         Ok(()) => json!({
-            "html": mail_blocks::render_html(blocks, accent),
+            "html": mail_blocks::render_html(blocks, ctx),
             "text": mail_blocks::render_text(blocks),
             "parts": parts,
             "error": null,

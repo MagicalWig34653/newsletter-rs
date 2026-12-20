@@ -66,7 +66,10 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
     assert_eq!(a["text"], b["text"]);
     assert_eq!(a["blocks"], b["blocks"]);
     assert_eq!(a["text_manual"], false);
-    assert!(html.contains(">Neues aus der Beispielpraxis</h1>"), "{html}");
+    assert!(
+        html.contains(">Neues aus der Beispielpraxis</h1>"),
+        "{html}"
+    );
     assert!(html.contains(">Termin buchen</a>"), "{html}");
     assert!(
         a["text"]
@@ -86,11 +89,23 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
         .await;
     let mail = app.mail_id(&w.email, "[Test] Bausteine").await;
     let sent = mail_html(&app, &mail).await;
-    assert!(sent.contains(">Neues aus der Beispielpraxis</h1>"), "{sent}");
-    assert!(sent.contains("href=\"https://example.test/buchen\""), "{sent}");
-    assert!(sent.contains("abmelden"), "footer with unsubscribe link: {sent}");
+    assert!(
+        sent.contains(">Neues aus der Beispielpraxis</h1>"),
+        "{sent}"
+    );
+    assert!(
+        sent.contains("href=\"https://example.test/buchen\""),
+        "{sent}"
+    );
+    assert!(
+        sent.contains("abmelden"),
+        "footer with unsubscribe link: {sent}"
+    );
     let plain = app.mail_text(&mail).await;
-    assert!(plain.contains("Termin buchen: https://example.test/buchen"), "{plain}");
+    assert!(
+        plain.contains("Termin buchen: https://example.test/buchen"),
+        "{plain}"
+    );
     assert!(plain.contains("abmelden"), "{plain}");
 
     // Own text version: stays as written while the blocks change.
@@ -105,7 +120,12 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
     let now = draft(&app, &w, ui).await;
     assert_eq!(now["text"], "Eigene Textfassung.");
     assert_eq!(now["text_manual"], true);
-    assert!(now["html"].as_str().unwrap().contains(">Neue Überschrift</h1>"));
+    assert!(
+        now["html"]
+            .as_str()
+            .unwrap()
+            .contains(">Neue Überschrift</h1>")
+    );
 
     // Pasted HTML replaces the blocks: they are gone, the HTML is kept as given.
     app.ok_post(
@@ -121,10 +141,20 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
     // A broken link is refused in both ways, with the block named.
     let bad = json!([{"type": "button", "label": "Los", "url": "javascript:alert(1)"}]);
     let (s, v) = app
-        .v_post(&w, &format!("versaende/{ui}"), json!({"betreff": "Bausteine", "text": "", "blocks": bad}))
+        .v_post(
+            &w,
+            &format!("versaende/{ui}"),
+            json!({"betreff": "Bausteine", "text": "", "blocks": bad}),
+        )
         .await;
     assert_eq!(s, 422, "{v}");
-    assert!(v["fehler"].as_str().unwrap().starts_with("Baustein 1 (Knopf)"), "{v}");
+    assert!(
+        v["fehler"]
+            .as_str()
+            .unwrap()
+            .starts_with("Baustein 1 (Knopf)"),
+        "{v}"
+    );
     let (err, text, _) = mcp.werkzeug(
         "entwurf_speichern",
         json!({"id": assistant, "betreff": "Bausteine", "blocks": bad}),

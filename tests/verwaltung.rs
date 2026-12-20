@@ -2447,7 +2447,10 @@ async fn mail_blocks_render_like_the_mail() {
     let parsed = newsletter::mail_blocks::parse(&blocks.to_string()).unwrap();
     assert_eq!(
         v["html"],
-        newsletter::mail_blocks::render_html(&parsed, "#0054a3")
+        newsletter::mail_blocks::render_html(
+            &parsed,
+            &newsletter::mail_blocks::Context::new("#0054a3")
+        )
     );
     assert_eq!(v["text"], newsletter::mail_blocks::render_text(&parsed));
     assert_eq!(v["parts"].as_array().unwrap().len(), 2);
