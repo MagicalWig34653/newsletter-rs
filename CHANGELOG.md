@@ -5,6 +5,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+## [0.17.0] – 2026-12-20
+
 ### Neu
 - Newsletter stilllegen und endgültig löschen (nur für Betreiber): „Stilllegen“ schaltet einen Newsletter ab (keine
   Anmeldung, kein Versand, alles bleibt gespeichert) und lässt sich mit „Wieder einschalten“ zurücknehmen. „Endgültig
