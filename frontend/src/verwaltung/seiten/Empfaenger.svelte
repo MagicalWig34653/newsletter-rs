@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Download, ListChecks, Plus, Search } from '@lucide/svelte';
+  import { Download, Plus, Search } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -13,8 +13,11 @@
   import Meldung from '../Meldung.svelte';
   import Status from '../Status.svelte';
   import TagMarke from '../TagMarke.svelte';
+  import TagAssignDialog, { type Confirmation, type Outcome } from '../TagAssignDialog.svelte';
+  import { Checkbox } from '$lib/components/ui/checkbox';
 
-  type Zeile = { id: number; email: string; status: string; herkunft: string; herkunft_text: string; angemeldet_am: string | null; bestaetigt_am: string | null; abgemeldet_am: string | null; unzustellbar: boolean; tags?: { id: number; name: string }[] };
+  type Mark = { id: number | null; name: string; newsletter: boolean; state: 'active' | 'waiting' | 'unsubscribed' };
+  type Zeile = { id: number; email: string; status: string; herkunft: string; herkunft_text: string; angemeldet_am: string | null; bestaetigt_am: string | null; abgemeldet_am: string | null; unzustellbar: boolean; tags?: Mark[] };
   type Daten = { empfaenger: Zeile[]; gesamt: number; seite: number; pro_seite: number };
 
   const FILTER = [
@@ -43,15 +46,8 @@
   let neuLaeuft = $state(false);
   let ok = $state<string | null>(null);
 
-  // Only for who manages all customers: tick recipients to assign them to another customer. The checkboxes show only
-  // on request: an extra column wraps the rows at medium width, and the placeholder cannot know that.
+  // Only for who manages all customers: the ticked recipients can also go to another customer.
   const assignable = $derived(app.darf('superadmin'));
-  let selecting = $state(false);
-  let chosen = $state<number[]>([]);
-  const toggle = (id: number, on: boolean) => (chosen = on ? [...new Set([...chosen, id])] : chosen.filter((x) => x !== id));
-  const pageIds = $derived(d?.empfaenger.map((e) => e.id) ?? []);
-  const allOnPage = $derived(pageIds.length > 0 && pageIds.every((id) => chosen.includes(id)));
-  const toggleAll = (on: boolean) => (chosen = on ? [...new Set([...chosen, ...pageIds])] : chosen.filter((id) => !pageIds.includes(id)));
 
   const parameter = $derived(
     new URLSearchParams({ ...(suche.trim() ? { suche: suche.trim() } : {}), ...(status !== 'alle' ? { status } : {}), ...(tag !== 'alle' ? { tag } : {}) }).toString(),
@@ -86,11 +82,6 @@
     tag = 'alle';
     seite = 1;
   }
-
-  $effect(() => {
-    void parameter;
-    chosen = [];
-  });
 
   let zeitgeber: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
@@ -127,6 +118,63 @@
 
   let ladeAbbruch = $state<string | null>(null);
 
+  // Auswahl: einzelne Adressen oder alle Treffer des Filters. Ein anderer Filter hebt sie auf.
+  const mayAssign = $derived(app.darf('kontakte.aendern'));
+  let selected = $state<number[]>([]);
+  let everyHit = $state(false);
+  let assigning = $state(false);
+  let result = $state<{ outcome: Outcome; confirmation: Confirmation } | null>(null);
+  $effect(() => {
+    void parameter;
+    selected = [];
+    everyHit = false;
+    result = null;
+  });
+  const pageIds = $derived(d?.empfaenger.map((e) => e.id) ?? []);
+  const pageSelected = $derived(pageIds.length > 0 && pageIds.every((id) => selected.includes(id)));
+  const selectedCount = $derived(everyHit ? (d?.gesamt ?? 0) : selected.length);
+  function toggle(id: number, on: boolean) {
+    everyHit = false;
+    selected = on ? [...selected.filter((i) => i !== id), id] : selected.filter((i) => i !== id);
+  }
+  function togglePage(on: boolean) {
+    everyHit = false;
+    selected = on ? [...new Set([...selected, ...pageIds])] : selected.filter((i) => !pageIds.includes(i));
+  }
+  function clearSelection() {
+    selected = [];
+    everyHit = false;
+  }
+  const filterBody = $derived({ ...(suche.trim() ? { suche: suche.trim() } : {}), ...(status !== 'alle' ? { status } : {}), ...(tag !== 'alle' ? { tag: Number(tag) } : {}) });
+
+  async function assigned(outcome: Outcome, confirmation: Confirmation) {
+    result = { outcome, confirmation };
+    clearSelection();
+    await Promise.all([laden(), loadFailed()]);
+  }
+
+  // Mails, die der Mailserver endgültig nicht angenommen hat, bleiben stehen, bis man sie erneut sendet.
+  type Failed = { contact_id: number; email: string; name: string };
+  let failed = $state<Failed[]>([]);
+  let retrying = $state(false);
+  let retryError = $state<string | null>(null);
+  async function loadFailed() {
+    if (!app.darf('kontakte.aendern')) return;
+    const r = await anfrage<Failed[]>('GET', 'tag-assignments/failed');
+    if (r.status === 200) failed = r.daten;
+  }
+  onMount(loadFailed);
+  async function retry() {
+    retrying = true;
+    retryError = null;
+    const r = await anfrage('POST', 'tag-assignments/retry', {}, false, true);
+    retrying = false;
+    if (r.abgebrochen) return;
+    if (r.status !== 200) retryError = r.fehler;
+    else result = null;
+    await Promise.all([laden(), loadFailed()]);
+  }
+
   /** Die Adressen sind sensibel: erst bestätigen lassen (falls nötig), dann den Download starten. */
   async function herunterladen() {
     ladeAbbruch = null;
@@ -144,11 +192,6 @@
 
 <Kopf titel="Empfänger" text="Wer den Newsletter bekommt und wer nicht.">
   {#snippet aktionen()}
-    {#if assignable}
-      <Button variant="outline" onclick={() => { selecting = !selecting; chosen = []; }}>
-        <ListChecks size={16} aria-hidden="true" />{selecting ? 'Auswahl beenden' : 'Empfänger auswählen'}
-      </Button>
-    {/if}
     {#if app.darf('kontakte.export')}
       <Button variant="outline" onclick={herunterladen}>
         <Download size={16} aria-hidden="true" />Als Tabelle herunterladen
@@ -162,6 +205,31 @@
 
 {#if ok}<div class="mb-4"><Meldung art="ok">{ok}</Meldung></div>{/if}
 {#if ladeAbbruch}<div class="mb-4"><Meldung>{ladeAbbruch}</Meldung></div>{/if}
+{#if result}
+  {@const o = result.outcome}
+  <div class="mb-4">
+    <Meldung art="ok">
+      <p class="m-0 font-medium">
+        {#if result.confirmation === 'email'}
+          {o.queued === 1 ? '1 Bestätigungs-Mail' : `${zahl(o.queued)} Bestätigungs-Mails`} für „{o.name}“ {o.queued === 1 ? 'ist' : 'sind'} unterwegs. Der Tag gilt erst nach dem Klick.
+        {:else}
+          „{o.name}“ gilt jetzt für {zahl(o.assigned)} {o.assigned === 1 ? 'Adresse' : 'Adressen'}. Es ging keine Mail raus.
+        {/if}
+      </p>
+      {#if o.skipped_text}<p class="mt-1 mb-0">Übersprungen: {o.skipped_text}</p>{/if}
+    </Meldung>
+  </div>
+{/if}
+{#if failed.length}
+  <div class="mb-4">
+    <Meldung art="warnung">
+      <p class="m-0 font-medium">{failed.length === 1 ? '1 Bestätigungs-Mail wurde' : `${zahl(failed.length)} Bestätigungs-Mails wurden`} nicht angenommen.</p>
+      <p class="mt-1 mb-0 [overflow-wrap:anywhere]">{failed.slice(0, 3).map((f) => `${f.email} („${f.name}“)`).join(', ')}{failed.length > 3 ? ` und ${zahl(failed.length - 3)} weitere` : ''}</p>
+      {#if retryError}<p class="mt-1 mb-0" role="alert">{retryError}</p>{/if}
+      <Button variant="outline" class="mt-2" disabled={retrying} onclick={retry}>{failed.length === 1 ? 'Mail erneut senden' : `${zahl(failed.length)} Mails erneut senden`}</Button>
+    </Meldung>
+  </div>
+{/if}
 
 <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
   <div class="relative flex-1">
@@ -195,13 +263,29 @@
   <Laden form="tabelle" zeilen={8} />
 {:else}
   <div class="inhalt-ein">
-  <p class="text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} {d.gesamt === 1 ? 'Empfänger' : 'Empfänger'}</p>
-  {#if selecting}
-    <div class="mb-3 flex flex-wrap items-center gap-2 rounded-xl border bg-muted/40 p-3 text-sm">
-      <span class="font-medium">{chosen.length ? `${zahl(chosen.length)} ausgewählt` : 'Haken Sie an, wer zu einem anderen Kunden soll.'}</span>
-      {#if chosen.length}
-      <Assign type="recipient" ids={chosen} what={`${chosen.length} ${chosen.length === 1 ? 'Empfänger' : 'Empfänger'}`} ondone={() => { chosen = []; void laden(); }} />
+  <div class="mb-3 flex items-center justify-between gap-3">
+    <p class="m-0 text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} {d.gesamt === 1 ? 'Empfänger' : 'Empfänger'}</p>
+    {#if mayAssign && d.empfaenger.length}
+      <label class="-my-2.5 flex min-h-10 cursor-pointer items-center gap-2 text-sm md:hidden">
+        Alle auf dieser Seite auswählen<Checkbox checked={everyHit || pageSelected} onCheckedChange={togglePage} />
+      </label>
+    {/if}
+  </div>
+  {#if mayAssign && selectedCount > 0}
+    <div class="sticky top-2 z-10 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-foreground bg-background px-3.5 py-2.5">
+      <p class="m-0 text-sm font-semibold" role="status">{zahl(selectedCount)} ausgewählt</p>
+      {#if everyHit}
+        <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d.gesamt)} Treffer dieses Filters</p>
+      {:else if d.gesamt > selected.length}
+        <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d.gesamt)} Treffer dieses Filters auswählen</Button>
       {/if}
+      <span class="ml-auto flex flex-wrap justify-end gap-2">
+        <Button variant="ghost" onclick={clearSelection}>Auswahl aufheben</Button>
+        {#if assignable && !everyHit}
+          <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
+        {/if}
+        <Button onclick={() => (assigning = true)}>Tag setzen</Button>
+      </span>
     </div>
   {/if}
   {#if d.empfaenger.length === 0}
@@ -220,27 +304,33 @@
       <table class="w-full text-sm">
         <thead class="bg-muted/50 text-left text-muted-foreground">
           <tr>
-            {#if selecting}<th scope="col" class="w-10 py-2.5 pl-3"><input type="checkbox" class="size-4 align-middle accent-[var(--color-brand)]" aria-label="Alle auf dieser Seite auswählen" checked={allOnPage} onchange={(e) => toggleAll(e.currentTarget.checked)} /></th>{/if}
+            {#if mayAssign}
+              <th scope="col" class="w-8 py-2.5 pl-3 xl:pl-4">
+                <Checkbox aria-label="Alle auf dieser Seite auswählen" checked={everyHit || pageSelected} indeterminate={!everyHit && !pageSelected && pageIds.some((id) => selected.includes(id))} onCheckedChange={togglePage} />
+              </th>
+            {/if}
             <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Adresse</th>
             <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Status</th>
-            <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Herkunft</th>
+            <th scope="col" class="hidden px-2 py-2.5 xl:table-cell xl:px-4 font-medium">Herkunft</th>
             {#if mitTags}<th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
-            <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium whitespace-nowrap">Eingetragen am</th>
+            <th scope="col" class="hidden px-2 py-2.5 font-medium whitespace-nowrap lg:table-cell xl:px-4">Eingetragen am</th>
           </tr>
         </thead>
         <tbody>
           {#each d.empfaenger as e (e.id)}
-            <tr class="border-t hover:bg-muted/40">
-              {#if selecting}<td class="py-2.5 pl-3"><input type="checkbox" class="size-4 align-middle accent-[var(--color-brand)]" aria-label="{e.email} auswählen" checked={chosen.includes(e.id)} onchange={(ev) => toggle(e.id, ev.currentTarget.checked)} /></td>{/if}
+            <tr class="border-t hover:bg-muted/40" class:bg-muted={everyHit || selected.includes(e.id)}>
+              {#if mayAssign}
+                <td class="w-8 py-2.5 pl-3 xl:pl-4"><Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} /></td>
+              {/if}
               <td class="px-2 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
               <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig /></td>
-              <td class="px-2 py-2.5 xl:px-4 text-muted-foreground">{e.herkunft_text}</td>
+              <td class="hidden px-2 py-2.5 whitespace-nowrap text-muted-foreground xl:table-cell xl:px-4">{e.herkunft_text}</td>
               {#if mitTags}
                 <td class="px-2 py-2.5 xl:px-4">
-                  <span class="flex flex-wrap gap-1">{#each e.tags ?? [] as t (t.id)}<TagMarke name={t.name} />{/each}</span>
+                  <span class="flex flex-wrap gap-1">{#each e.tags ?? [] as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
                 </td>
               {/if}
-              <td class="px-2 py-2.5 xl:px-4 text-muted-foreground">{datum(e.angemeldet_am)}</td>
+              <td class="hidden px-2 py-2.5 text-muted-foreground lg:table-cell xl:px-4">{datum(e.angemeldet_am)}</td>
             </tr>
           {/each}
         </tbody>
@@ -249,11 +339,13 @@
     <!-- Schmal: Karten -->
     <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
       {#each d.empfaenger as e (e.id)}
-        <li class="flex items-start gap-1">
-          {#if selecting}
-            <label class="flex min-h-11 w-9 shrink-0 items-center justify-center"><input type="checkbox" class="size-4 accent-[var(--color-brand)]" aria-label="{e.email} auswählen" checked={chosen.includes(e.id)} onchange={(ev) => toggle(e.id, ev.currentTarget.checked)} /></label>
+        <li class="flex items-stretch rounded-xl border" class:bg-muted={everyHit || selected.includes(e.id)}>
+          {#if mayAssign}
+            <label class="flex w-11 shrink-0 cursor-pointer items-center justify-center">
+              <Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} />
+            </label>
           {/if}
-          <a class="block min-w-0 flex-1 rounded-xl border p-3 hover:bg-muted" href={href(`/empfaenger/${e.id}`)}>
+          <a class="block min-w-0 flex-1 rounded-xl p-3 hover:bg-muted" class:pl-0={mayAssign} href={href(`/empfaenger/${e.id}`)}>
             <span class="block font-medium [overflow-wrap:anywhere]">{e.email}</span>
             <span class="mt-1 flex items-center gap-2">
               <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />
@@ -261,7 +353,7 @@
               <span class="min-w-0 text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
             </span>
             {#if e.tags?.length}
-              <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} />{/each}</span>
+              <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
             {/if}
           </a>
         </li>
@@ -276,6 +368,10 @@
     {/if}
   {/if}
   </div>
+{/if}
+
+{#if mayAssign}
+  <TagAssignDialog bind:open={assigning} contacts={everyHit ? [] : selected} filter={everyHit ? filterBody : undefined} count={selectedCount} email={!everyHit && selected.length === 1 ? d?.empfaenger.find((e) => e.id === selected[0])?.email : undefined} done={assigned} />
 {/if}
 
 <Dialog.Root bind:open={neu}>

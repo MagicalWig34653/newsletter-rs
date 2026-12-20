@@ -1223,6 +1223,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
                 // Across customers, only for who manages all of them.
                 | "people" | "person_customers" | "customer_assign"
         ) || name.starts_with("tag")
+            || name.starts_with("group")
             || name.starts_with("optin")
         {
             continue;
@@ -2424,6 +2425,22 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "optin_way_publish",
         "assistent.versenden",
         Some("newsletter.verwalten"),
+    ),
+    ("groups", "assistent.lesen", Some("kontakte.lesen")),
+    (
+        "group_save",
+        "assistent.versenden",
+        Some("kontakte.aendern"),
+    ),
+    (
+        "group_members",
+        "assistent.versenden",
+        Some("kontakte.aendern"),
+    ),
+    (
+        "group_delete",
+        "assistent.versenden",
+        Some("kontakte.aendern"),
     ),
     (
         "optin_way_link_address",

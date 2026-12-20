@@ -455,6 +455,75 @@ async fn recipients_move_merge_and_keep_their_links() {
     }
 }
 
+/// Contact groups belong to the old customer; a confirmation mail that is still waiting goes along.
+#[tokio::test]
+async fn a_moved_recipient_leaves_contact_groups_and_keeps_the_waiting_mail() {
+    let e = env().await;
+    let w = e.chef().await;
+    let moved = e.contact(e.north, "moved@example.test", "subscribed").await;
+    let dissolved = e.contact(e.north, "both@example.test", "subscribed").await;
+    let kept = e.contact(e.south, "both@example.test", "subscribed").await;
+    let tag = e.tag(e.north, "Kurs", "kurs").await;
+    let group = sqlx::query("INSERT INTO contact_groups (mandant_id, name) VALUES (?, 'Kursraum')")
+        .bind(e.north)
+        .execute(e.st.pool())
+        .await
+        .unwrap()
+        .last_insert_id();
+    for c in [moved, dissolved] {
+        sqlx::query("INSERT INTO contact_group_members (group_id, contact_id, added_at) VALUES (?, ?, NOW(3))")
+            .bind(group)
+            .bind(c)
+            .execute(e.st.pool())
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO confirmation_queue (mandant_id, contact_id, tag_id, token, next_attempt_at) \
+             VALUES (?, ?, ?, ?, NOW(3))",
+        )
+        .bind(e.north)
+        .bind(c)
+        .bind(tag)
+        .bind(format!("{c:0>43}"))
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+        // The open request the waiting mail belongs to; no tag yet.
+        sqlx::query(
+            "INSERT INTO tag_anmeldungen (mandant_id, tag_id, tag_name, email, token, einwilligung_version, \
+             quelle, signup_at, expires_at, contact_id) SELECT ?, ?, 'Kurs', email, ?, 'staff', 'web', NOW(3), NOW(3), id \
+             FROM contacts WHERE id = ?",
+        )
+        .bind(e.north)
+        .bind(tag)
+        .bind(format!("{c:0>43}"))
+        .bind(c)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    }
+
+    let mut r = request("recipient", &[moved, dissolved], e.south);
+    r["consent_confirmed"] = json!(true);
+    e.assign(&w, r).await;
+
+    assert_eq!(
+        e.number("SELECT COUNT(*) FROM contact_group_members").await,
+        0
+    );
+    for c in [moved, kept] {
+        assert_eq!(
+            e.number(&format!(
+                "SELECT COUNT(*) FROM confirmation_queue q JOIN tags t ON t.id = q.tag_id \
+                 WHERE q.contact_id = {c} AND q.mandant_id = {s} AND t.mandant_id = {s}",
+                s = e.south
+            ))
+            .await,
+            1
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_released_send_blocks_its_recipients() {
     let e = env().await;
