@@ -12,7 +12,7 @@ TEST_SCHLUESSEL=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
 
 # mariadb_start NAME -> setzt TEST_DATABASE_URL
 mariadb_start() {
-  docker rm -f "$1" >/dev/null 2>&1 || true
+  docker rm -fv "$1" >/dev/null 2>&1 || true
   docker run -d --name "$1" -e MARIADB_ROOT_PASSWORD="$DB_ROOT_PW" -p 127.0.0.1::3306 "$MARIADB_IMAGE" >/dev/null
   local port
   port=$(docker port "$1" 3306/tcp | head -1 | sed 's/.*://')
@@ -26,7 +26,7 @@ mariadb_start() {
 
 # mailpit_start NAME [MAILPIT-OPTIONEN …] -> setzt E2E_SMTP_ADDR und E2E_MAILPIT_API
 mailpit_start() {
-  docker rm -f "$1" >/dev/null 2>&1 || true
+  docker rm -fv "$1" >/dev/null 2>&1 || true
   docker run -d --name "$1" -p 127.0.0.1::1025 -p 127.0.0.1::8025 "$MAILPIT_IMAGE" "${@:2}" >/dev/null
   export E2E_SMTP_ADDR
   E2E_SMTP_ADDR=$(docker port "$1" 1025/tcp | head -1)
