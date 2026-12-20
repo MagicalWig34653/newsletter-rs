@@ -4,6 +4,7 @@
 use chrono::Utc;
 use newsletter::removal;
 use newsletter::store::{Store, StoreError, testdb};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Runs a statement with the given numbers as parameters and returns the new ID.
 async fn run(st: &Store, sql: &'static str, ids: &[u64]) -> u64 {
@@ -32,12 +33,14 @@ async fn standard_newsletter(st: &Store, customer: u64) -> u64 {
 
 /// A recipient who subscribed to the newsletter, and a sent campaign of it with one delivery.
 async fn recipient_and_campaign(st: &Store, customer: u64, newsletter: u64) -> (u64, u64) {
+    static READERS: AtomicU64 = AtomicU64::new(1);
+    let n = READERS.fetch_add(1, Ordering::Relaxed);
     let contact = sqlx::query(
         "INSERT INTO contacts (mandant_id, email, status, source, unsubscribe_token) VALUES (?, ?, 'subscribed', \
          'test', ?)",
     )
     .bind(customer)
-    .bind(format!("reader-{customer}-{newsletter}@example.test"))
+    .bind(format!("reader-{n}@example.test"))
     .bind(newsletter::links::new_token())
     .execute(st.pool())
     .await
@@ -160,12 +163,24 @@ async fn deleting_a_newsletter_removes_its_sends_and_subscriptions_only() {
     for (sql, id, n) in [
         ("SELECT COUNT(*) FROM newsletters WHERE id = ?", second, 0),
         ("SELECT COUNT(*) FROM campaigns WHERE id = ?", gone, 0),
-        ("SELECT COUNT(*) FROM deliveries WHERE campaign_id = ?", gone, 0),
-        ("SELECT COUNT(*) FROM abos WHERE newsletter_id = ?", second, 0),
+        (
+            "SELECT COUNT(*) FROM deliveries WHERE campaign_id = ?",
+            gone,
+            0,
+        ),
+        (
+            "SELECT COUNT(*) FROM abos WHERE newsletter_id = ?",
+            second,
+            0,
+        ),
         // The person stays: whether they belong anywhere else is not decided here.
         ("SELECT COUNT(*) FROM contacts WHERE id = ?", contact, 1),
         ("SELECT COUNT(*) FROM campaigns WHERE id = ?", keep, 1),
-        ("SELECT COUNT(*) FROM abos WHERE newsletter_id = ?", standard, 1),
+        (
+            "SELECT COUNT(*) FROM abos WHERE newsletter_id = ?",
+            standard,
+            1,
+        ),
     ] {
         assert_eq!(count(&st, sql, id).await, n, "{sql} {id}");
     }
@@ -196,13 +211,13 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
 
     let tag = run(
         &st,
-        "INSERT INTO tags (mandant_id, name) VALUES (?, 'Kurs')",
+        "INSERT INTO tags (mandant_id, kennung, name) VALUES (?, 'course', 'Kurs')",
         &[other],
     )
     .await;
     run(
         &st,
-        "INSERT INTO contact_tags (contact_id, tag_id) VALUES (?, ?)",
+        "INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) VALUES (?, ?, CURRENT_TIMESTAMP(3), 'verwaltung')",
         &[contact, tag],
     )
     .await;
@@ -220,7 +235,7 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
     .await;
     run(
         &st,
-        "INSERT INTO contact_group_members (group_id, contact_id) VALUES (?, ?)",
+        "INSERT INTO contact_group_members (group_id, contact_id, added_at) VALUES (?, ?, CURRENT_TIMESTAMP(3))",
         &[group, contact],
     )
     .await;
@@ -267,7 +282,12 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
         "unterwegs",
     );
     assert_eq!(
-        count(&st, "SELECT COUNT(*) FROM contacts WHERE mandant_id = ?", other).await,
+        count(
+            &st,
+            "SELECT COUNT(*) FROM contacts WHERE mandant_id = ?",
+            other
+        )
+        .await,
         2,
         "all or nothing"
     );
@@ -292,8 +312,16 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
         ("SELECT COUNT(*) FROM users WHERE id = ?", only_here, 0),
         ("SELECT COUNT(*) FROM users WHERE id = ?", both, 1),
         ("SELECT COUNT(*) FROM users WHERE id = ?", chef, 1),
-        ("SELECT COUNT(*) FROM contacts WHERE id = ?", first_contact, 1),
-        ("SELECT COUNT(*) FROM deliveries WHERE campaign_id = ?", old_report, 1),
+        (
+            "SELECT COUNT(*) FROM contacts WHERE id = ?",
+            first_contact,
+            1,
+        ),
+        (
+            "SELECT COUNT(*) FROM deliveries WHERE campaign_id = ?",
+            old_report,
+            1,
+        ),
         (
             "SELECT COUNT(*) FROM audit_log WHERE action = 'customer.delete' AND mandant_id = ?",
             1,
