@@ -566,6 +566,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "bericht".to_string(),
             "check_draft".to_string(),
             "customer_link_check".to_string(),
+            "customer_settings".to_string(),
             "groups".to_string(),
             "interessenten".to_string(),
             "kunden".to_string(),
@@ -575,6 +576,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "optin_ways".to_string(),
             "people".to_string(),
             "person".to_string(),
+            "rights_groups".to_string(),
             "tags".to_string()
         ]
     );

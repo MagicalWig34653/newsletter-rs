@@ -375,6 +375,15 @@
     min-height: 4.5rem;
     overflow: auto;
   }
+  /* Code and button stay at the bottom edge, also with a message above them and in a wider font. */
+  .page-columns .draft-release > form {
+    position: sticky;
+    bottom: -1rem;
+    margin: 0 -1rem -1rem;
+    padding: 0.5rem 1rem 1rem;
+    background: var(--background);
+    border-radius: 0 0 var(--radius) var(--radius);
+  }
 }
 
 /* Platzhalter beim Laden (Laden.svelte): fliegen dezent ein, die Balken pulsieren leise und etwas versetzt.

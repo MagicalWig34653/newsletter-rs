@@ -267,6 +267,11 @@ pub struct Report {
     pub outage: Option<&'static str>,
     /// Why the system paused the send; empty if a person paused it.
     pub pause_note: Option<&'static str>,
+    /// When the text was last changed after the release, and how many already had the mail by then.
+    pub changed_at: Option<NaiveDateTime>,
+    pub sent_before_change: u64,
+    /// The changed text has not been released yet: resuming needs a new test mail and its code.
+    pub release_pending: bool,
 }
 
 /// Who gets mail when campaign `k` is released. Without a tag: subscribed people with an active subscription to the
@@ -439,7 +444,41 @@ impl Store {
         Ok(())
     }
 
-    /// Ändert einen Entwurf; nach der Freigabe nicht mehr möglich.
+    /// A new draft with the content and audience of `id`, for example to send something again that already went
+    /// out. The mail server stays if the customer may still use it, otherwise the default.
+    pub async fn copy_campaign(&self, id: u64, now: DateTime<Utc>) -> Result<u64, StoreError> {
+        let mut tx = self.pool().begin().await?;
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
+        let r = sqlx::query(
+            "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, newsletter_id, tag_id, \
+             tag_match_all, mailserver_id) \
+             SELECT k.mandant_id, k.subject, k.body_text, k.body_html, 'draft', ?, k.newsletter_id, k.tag_id, \
+             k.tag_match_all, COALESCE( \
+               (SELECT m.id FROM customer_mailservers m WHERE m.customer_id = k.mandant_id AND m.id = k.mailserver_id), \
+               (SELECT m.id FROM customer_mailservers m WHERE m.customer_id = k.mandant_id AND m.is_default)) \
+             FROM campaigns k WHERE k.id = ? AND k.mandant_id = ?",
+        )
+        .bind(millis(now))
+        .bind(id)
+        .bind(self.mandant())
+        .execute(&mut *tx)
+        .await?;
+        if r.rows_affected() == 0 {
+            return Err(StoreError::NotFound);
+        }
+        let copy = r.last_insert_id();
+        // nl-frei: same campaign as above, checked by the caller
+        sqlx::query("INSERT INTO campaign_tags (campaign_id, tag_id) SELECT ?, tag_id FROM campaign_tags WHERE campaign_id = ?")
+            .bind(copy)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(copy)
+    }
+
+    /// Changes a draft or a paused send. A changed text of a paused send needs a new test mail and its code before
+    /// it goes on ([`Store::resume_campaign`]).
     pub async fn update_campaign(
         &self,
         id: u64,
@@ -448,10 +487,22 @@ impl Store {
         html: Option<&str>,
     ) -> Result<(), StoreError> {
         check_subject(subject)?;
+        // The flags first: MariaDB assigns from left to right. `BINARY`: a changed capital letter counts too.
+        let changed = "status = 'paused' AND NOT (BINARY subject <=> BINARY ? AND BINARY body_text <=> BINARY ? \
+                       AND BINARY body_html <=> BINARY ?)";
         // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
-        let r = sqlx::query(
-            "UPDATE campaigns SET subject = ?, body_text = ?, body_html = ? WHERE id = ? AND mandant_id = ? AND status = 'draft'",
-        )
+        let r = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE campaigns SET release_pending = IF({changed}, TRUE, release_pending), \
+             text_changed_at = IF({changed}, UTC_TIMESTAMP(3), text_changed_at), \
+             subject = ?, body_text = ?, body_html = ? \
+             WHERE id = ? AND mandant_id = ? AND status IN ('draft', 'paused')"
+        )))
+        .bind(subject)
+        .bind(text)
+        .bind(html)
+        .bind(subject)
+        .bind(text)
+        .bind(html)
         .bind(subject)
         .bind(text)
         .bind(html)
@@ -461,7 +512,9 @@ impl Store {
         .await?;
         if r.rows_affected() == 0 {
             self.campaign(id).await?;
-            return Err(StoreError::State("nur Entwürfe lassen sich ändern".into()));
+            return Err(StoreError::State(
+                "Nur Entwürfe und angehaltene Versände lassen sich ändern.".into(),
+            ));
         }
         Ok(())
     }
@@ -527,49 +580,7 @@ impl Store {
                 zustand(&c.status)
             )));
         }
-        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
-        let (tested, test_code, fails): (Option<String>, Option<String>, u32) = sqlx::query_as(
-            "SELECT tested_hash, test_code, test_code_fails FROM campaigns WHERE id = ?",
-        )
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if tested.as_deref() != Some(fingerprint(&c).as_str()) {
-            return Err(StoreError::State(
-                "Die aktuelle Fassung wurde noch nicht als Test-Mail verschickt. Erst eine Test-Mail senden; \
-                 der Freigabe-Code steht in der Test-Mail."
-                    .into(),
-            ));
-        }
-        let eingabe: String = freigabe_code
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        let Some(test_code) = test_code.filter(|_| fails < MAX_CODE_FEHLVERSUCHE) else {
-            return Err(StoreError::State(CODE_VERBRAUCHT.into()));
-        };
-        if test_code != eingabe {
-            // Fehlversuch festschreiben, auch wenn die Freigabe scheitert: sonst ließe sich der
-            // sechsstellige Code ohne Bremse durchprobieren.
-            let fails = fails + 1;
-            // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
-            sqlx::query("UPDATE campaigns SET test_code_fails = ? WHERE id = ?")
-                .bind(fails)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            tx.commit().await?;
-            let noch = MAX_CODE_FEHLVERSUCHE - fails;
-            return Err(StoreError::State(if noch == 0 {
-                CODE_VERBRAUCHT.into()
-            } else {
-                format!(
-                    "Der Freigabe-Code passt nicht. Er steht oben in der letzten Test-Mail. \
-                     Noch {noch} {} möglich.",
-                    if noch == 1 { "Versuch" } else { "Versuche" }
-                )
-            }));
-        }
+        let mut tx = check_release_code(tx, &c, freigabe_code).await?;
         let n = approve_locked(&mut tx, &c, now).await?;
         tx.commit().await?;
         Ok(n)
@@ -685,14 +696,38 @@ impl Store {
             .await
     }
 
-    /// Setzt einen angehaltenen Versand fort.
-    pub async fn resume_campaign(&self, id: u64) -> Result<(), StoreError> {
-        let c = self.campaign(id).await?;
-        if c.status == "paused" {
-            // Resuming is deliberate: the send goes on with the configuration as it is tested now.
-            freeze_server(&mut *self.pool().acquire().await?, &c).await?;
+    /// Resumes a paused send. A text changed during the pause goes out only with the code from a test mail of
+    /// exactly that version.
+    pub async fn resume_campaign(&self, id: u64, code: Option<&str>) -> Result<(), StoreError> {
+        let mut tx = self.pool().begin().await?;
+        // Locked until the status changes: the text cannot change between the check and the resume.
+        let c = lock_campaign(&mut tx, self.mandant(), id).await?;
+        if c.status != "paused" {
+            return Err(StoreError::State(format!(
+                "Nicht möglich: Newsletter {id} ist {}.",
+                zustand(&c.status)
+            )));
         }
-        self.set_status(id, "sending", &["paused"]).await
+        // nl-frei: Anhalten und Fortsetzen nach `versand_gate`/`versand_pruefen`
+        let pending: bool =
+            sqlx::query_scalar("SELECT release_pending FROM campaigns WHERE id = ?")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if pending {
+            tx = check_release_code(tx, &c, code.unwrap_or_default()).await?;
+        }
+        // Resuming is deliberate: the send goes on with the configuration as it is tested now.
+        freeze_server(&mut tx, &c).await?;
+        // nl-frei: Anhalten und Fortsetzen nach `versand_gate`/`versand_pruefen`
+        sqlx::query(
+            "UPDATE campaigns SET status = 'sending', release_pending = FALSE WHERE id = ?",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn set_status(&self, id: u64, to: &str, from: &[&str]) -> Result<(), StoreError> {
@@ -823,6 +858,17 @@ impl Store {
                  geprüft. Mit „Fortsetzen“ geht der Rest darüber hinaus.",
             );
         }
+        // nl-frei: send checked by the caller (`versand_gate`, `versand_pruefen`)
+        let (changed_at, release_pending, before): (Option<NaiveDateTime>, bool, i64) = sqlx::query_as(
+            "SELECT k.text_changed_at, k.release_pending, (SELECT COUNT(*) FROM deliveries d \
+             WHERE d.campaign_id = k.id AND d.sent_at < k.text_changed_at) FROM campaigns k WHERE k.id = ?",
+        )
+        .bind(id)
+        .fetch_one(self.pool())
+        .await?;
+        r.changed_at = changed_at;
+        r.release_pending = release_pending;
+        r.sent_before_change = before as u64;
         r.failed = failed
             .into_iter()
             .map(|(email, error)| FailedDelivery {
@@ -832,6 +878,59 @@ impl Store {
             .collect();
         Ok(r)
     }
+}
+
+/// Lets a release through only with the code from the last test mail of exactly this version of `c`. A wrong code
+/// is counted and committed even though the release fails: otherwise the six digits could be tried out freely.
+async fn check_release_code(
+    mut tx: sqlx::Transaction<'static, sqlx::MySql>,
+    c: &Campaign,
+    code: &str,
+) -> Result<sqlx::Transaction<'static, sqlx::MySql>, StoreError> {
+    // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
+    let (tested, test_code, fails): (Option<String>, Option<String>, u32) = sqlx::query_as(
+        "SELECT tested_hash, test_code, test_code_fails FROM campaigns WHERE id = ?",
+    )
+    .bind(c.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if tested.as_deref() != Some(fingerprint(c).as_str()) {
+        return Err(StoreError::State(
+            "Die aktuelle Fassung wurde noch nicht als Test-Mail verschickt. Erst eine Test-Mail senden; \
+             der Freigabe-Code steht in der Test-Mail."
+                .into(),
+        ));
+    }
+    let eingabe: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    let Some(test_code) = test_code.filter(|_| fails < MAX_CODE_FEHLVERSUCHE) else {
+        return Err(StoreError::State(CODE_VERBRAUCHT.into()));
+    };
+    if eingabe.is_empty() {
+        return Err(StoreError::State(
+            "Bitte den Freigabe-Code aus der letzten Test-Mail angeben.".into(),
+        ));
+    }
+    if test_code != eingabe {
+        let fails = fails + 1;
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
+        sqlx::query("UPDATE campaigns SET test_code_fails = ? WHERE id = ?")
+            .bind(fails)
+            .bind(c.id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        let noch = MAX_CODE_FEHLVERSUCHE - fails;
+        return Err(StoreError::State(if noch == 0 {
+            CODE_VERBRAUCHT.into()
+        } else {
+            format!(
+                "Der Freigabe-Code passt nicht. Er steht oben in der letzten Test-Mail. \
+                 Noch {noch} {} möglich.",
+                if noch == 1 { "Versuch" } else { "Versuche" }
+            )
+        }));
+    }
+    Ok(tx)
 }
 
 async fn lock_campaign(
@@ -1080,17 +1179,24 @@ pub async fn send_test(
         .map_err(|e| format!("Adresse ungültig: {e}"))?;
     let c = store.campaign(id).await.map_err(|e| e.to_string())?;
     // Die Test-Mail sagt „noch nicht verschickt“ und trägt einen Freigabe-Code: nur für Entwürfe.
-    if c.status != "draft" {
+    // A paused send can be changed and then needs a new test mail, too.
+    let paused = c.status == "paused";
+    if c.status != "draft" && !paused {
         return Err(format!(
-            "Newsletter {id} ist schon freigegeben ({}). Eine Test-Mail gibt es nur für Entwürfe; \
-             für einen neuen Newsletter einen neuen Entwurf anlegen.",
+            "Newsletter {id} ist schon freigegeben ({}). Eine Test-Mail gibt es nur für Entwürfe und angehaltene \
+             Versände; für einen neuen Newsletter einen neuen Entwurf anlegen.",
             zustand(&c.status)
         ));
     }
-    let empfaenger = store
-        .count_empfaenger(id)
-        .await
-        .map_err(|e| e.to_string())?;
+    // For a paused send: how many still wait for it.
+    let empfaenger = if paused {
+        store.report(id).await.map_err(|e| e.to_string())?.pending
+    } else {
+        store
+            .count_empfaenger(id)
+            .await
+            .map_err(|e| e.to_string())?
+    };
     let basis = store
         .kunde()
         .await
@@ -1131,6 +1237,9 @@ pub async fn send_test(
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
     let folge = match (empfaenger, c.tag_id) {
+        (n, _) if paused => {
+            format!("Beim Fortsetzen geht diese Fassung an die noch offenen Empfänger ({n}).")
+        }
         (0, None) => {
             "Zurzeit gibt es keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
                 .to_string()
@@ -1147,9 +1256,14 @@ pub async fn send_test(
     };
     let hinweis = format!(
         "TEST-MAIL – nur zur Prüfung, noch nicht verschickt.\n{folge}\n\
-         Freigabe-Code: {code} – zum Versand an alle diesen Code im Chat nennen. Er gilt nur für \
+         Freigabe-Code: {code} – zum {} diesen Code im Chat nennen. Er gilt nur für \
          genau diese Fassung.\n\
          Der {} unten steht nur im echten Newsletter.",
+        if paused {
+            "Fortsetzen"
+        } else {
+            "Versand an alle"
+        },
         if c.tag_id.is_some() {
             "Link zum Austragen"
         } else {
@@ -1439,7 +1553,9 @@ async fn pass(
     .execute(pool)
     .await?;
 
-    let mut campaigns: std::collections::HashMap<u64, Campaign> = Default::default();
+    // Keyed by the last text change too: a send corrected while paused must not come from the cache.
+    let mut campaigns: std::collections::HashMap<(u64, Option<NaiveDateTime>), Campaign> =
+        Default::default();
     // What each customer may send through (own and released shared servers); limits count per server.
     let mut server: std::collections::HashMap<(u64, u64), crate::mailserver::Mailserver> =
         Default::default();
@@ -1485,8 +1601,9 @@ async fn pass(
         let mut tx = pool.begin().await?;
         // Nur Sendungen über Mailserver unter ihrer Grenze; ohne gewählten Mailserver gilt der Standard.
         // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
-        let row: Option<(u64, u64, u64, u32, u64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT d.id, d.campaign_id, d.contact_id, d.attempts, CAST(COALESCE(c.mailserver_id, {standard}) AS UNSIGNED) AS ms \
+        let row: Option<(u64, u64, u64, u32, u64, Option<NaiveDateTime>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT d.id, d.campaign_id, d.contact_id, d.attempts, CAST(COALESCE(c.mailserver_id, {standard}) AS UNSIGNED) AS ms, \
+             c.text_changed_at \
              FROM deliveries d JOIN campaigns c ON c.id = d.campaign_id \
              WHERE d.status = 'pending' AND d.next_attempt_at <= ? AND c.status IN ('approved', 'sending') \
              AND (c.mandant_id, COALESCE(c.mailserver_id, {standard})) IN ({pairs}) \
@@ -1495,16 +1612,16 @@ async fn pass(
         .bind(millis(now))
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((did, cid, kid, attempts, ms_id)) = row else {
+        let Some((did, cid, kid, attempts, ms_id, changed_at)) = row else {
             tx.commit().await?;
             break;
         };
         let mut contact = contact_by_id(&mut *tx, kid).await?;
-        let campaign = match campaigns.get(&cid) {
+        let campaign = match campaigns.get(&(cid, changed_at)) {
             Some(c) => c.clone(),
             None => {
                 let c = store.fuer(contact.mandant_id).campaign(cid).await?;
-                campaigns.insert(cid, c.clone());
+                campaigns.insert((cid, changed_at), c.clone());
                 c
             }
         };

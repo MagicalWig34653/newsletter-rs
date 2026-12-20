@@ -7,7 +7,7 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, link } from '../scripts/browser-hilfen.mjs';
+import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, link, useWideFont } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, LAYOUT_IMAGES: IMAGES, LAYOUT_REPORT_ONLY } = process.env;
 assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK, 'environment incomplete');
@@ -145,18 +145,7 @@ tooTall.sort();
 if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrolling');
 
 // ---------------------------------------------------------------- The draft: preview and every action on screen
-// A Linux browser sets text wider and higher than a Mac does, so the draft is checked a second time in a wide font.
-const WIDE_FONT = '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }';
-const widen = async (page) => {
-  await page.evaluate(async (css) => {
-    const sheet = new CSSStyleSheet(); // an inserted <style> would be blocked by the content security policy
-    sheet.replaceSync(css);
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-    await document.fonts.ready;
-    // Two frames: size observers (the mail view) react after the new layout.
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  }, WIDE_FONT);
-};
+// The draft is checked a second time in a wide font (see useWideFont).
 
 /** Fully inside the window and not cut off by a scrolling area around it. */
 async function onScreen(locator, what) {
@@ -178,7 +167,7 @@ if (!LAYOUT_REPORT_ONLY) {
     await p.setViewportSize(size);
     await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
     await settle();
-    if (wide) await widen(p);
+    if (wide) await useWideFont(p);
     const at = `at ${size.width}x${size.height}${wide ? ' in a wide font' : ''}`;
     const preview = p.getByRole('region', { name: 'Vorschau' });
     await onScreen(preview, `preview ${at}`);

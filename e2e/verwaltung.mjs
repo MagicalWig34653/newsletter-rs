@@ -1328,9 +1328,9 @@ await gKarte.getByText('Mitglieder sehen unter „Empfänger“ die Personen all
 // Die zwei Rechte zum Newsletter selbst: der Name je Newsletter, die Kennung für den ganzen Kunden.
 const gText = await gKarte.innerText();
 const [jeNewsletter, ganzerKunde] = gText.split('Rechte für den ganzen Kunden');
-assert.ok(jeNewsletter.includes('Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Name ändern fehlt je Newsletter');
+assert.ok(jeNewsletter.includes('Name eines Newsletters ändern'), 'Name ändern fehlt je Newsletter');
 assert.ok(ganzerKunde.includes('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Kennung ändern fehlt beim ganzen Kunden');
-assert.ok(await gKarte.getByLabel('Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)').isChecked(), 'Adresspflege ohne „Name ändern“');
+assert.ok(await gKarte.getByLabel('Name eines Newsletters ändern').isChecked(), 'Adresspflege ohne „Name ändern“');
 assert.ok(!(await gKarte.getByLabel('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)').isChecked()), 'Adresspflege darf die Kennung ändern');
 await gKarte.getByLabel('Nur diese:').check();
 await gKarte.getByLabel('Rezepte und Tipps').check();

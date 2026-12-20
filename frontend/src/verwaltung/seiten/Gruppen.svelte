@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Plus } from '@lucide/svelte';
+  import { Pencil, Plus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -38,10 +38,20 @@
   let meldung = $state<{ art: 'ok' | 'fehler'; text: string; gruppe?: number } | null>(null);
   let laeuft = $state(false);
 
-  let neu = $state(false);
+  // One dialog for a new group (`edit` empty) and for the name and description of an existing one.
+  let dialog = $state(false);
+  let edit = $state<Gruppe | null>(null);
   let neuName = $state('');
   let neuBeschreibung = $state('');
   let neuFehler = $state<string | null>(null);
+
+  function openDialog(g: Gruppe | null) {
+    edit = g;
+    neuName = g?.name ?? '';
+    neuBeschreibung = g?.beschreibung ?? '';
+    neuFehler = null;
+    dialog = true;
+  }
 
   async function laden() {
     fehler = null;
@@ -107,25 +117,31 @@
   const mayGiveAll = (g: Gruppe) => chosenNlRights(g).every((r) => own[r]?.alle);
   const mayGiveNewsletter = (g: Gruppe, id: number) => chosenNlRights(g).every((r) => own[r]?.alle || own[r]?.ids.includes(id));
 
-  async function anlegen(e: SubmitEvent) {
+  async function saveDialog(e: SubmitEvent) {
     e.preventDefault();
     laeuft = true;
     neuFehler = null;
-    const r = await anfrage('POST', 'gruppen', { name: neuName.trim(), beschreibung: neuBeschreibung.trim(), rechte: [] });
+    const g = edit;
+    const text = { name: neuName.trim(), beschreibung: neuBeschreibung.trim() };
+    const r = await anfrage('POST', g ? `gruppen/${g.id}` : 'gruppen', g ? text : { ...text, rechte: [] });
     laeuft = false;
-    if (r.status === 200) {
-      neu = false;
-      meldung = { art: 'ok', text: `Gruppe „${neuName.trim()}“ angelegt. Jetzt die Rechte wählen.` };
-      neuName = '';
-      neuBeschreibung = '';
-      await laden();
-    } else neuFehler = r.fehler;
+    if (r.status !== 200) {
+      neuFehler = r.fehler;
+      return;
+    }
+    dialog = false;
+    meldung = g
+      ? { art: 'ok', text: `Gruppe „${text.name}“ gespeichert.`, gruppe: g.id }
+      : { art: 'ok', text: `Gruppe „${text.name}“ angelegt. Jetzt die Rechte wählen.` };
+    // Only the texts changed: an unsaved choice of rights on this page stays.
+    if (g && gruppen) gruppen = gruppen.map((x) => (x.id === g.id ? { ...x, ...text } : x));
+    else await laden();
   }
 </script>
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
   <h2 class="m-0 text-base">Gruppen und Rechte</h2>
-  <Button onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Gruppe anlegen</Button>
+  <Button onclick={() => openDialog(null)}><Plus size={16} aria-hidden="true" />Gruppe anlegen</Button>
 </div>
 
 {#if meldung && meldung.gruppe === undefined}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
@@ -155,9 +171,14 @@
     <div class="grid gap-4 lg:grid-cols-2">
       {#each gruppen as g (g.id)}
         <section class="flex flex-col gap-3 rounded-xl border p-4" aria-labelledby="gruppe-{g.id}">
-          <div>
-            <h3 id="gruppe-{g.id}">{g.name}</h3>
-            <p class="m-0 text-sm text-muted-foreground">{g.beschreibung || 'Ohne Beschreibung'} · {g.mitglieder} {g.mitglieder === 1 ? 'Mitglied' : 'Mitglieder'}</p>
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h3 id="gruppe-{g.id}" class="break-words">{g.name}</h3>
+              <p class="m-0 break-words text-sm text-muted-foreground">{g.beschreibung || 'Ohne Beschreibung'} · {g.mitglieder} {g.mitglieder === 1 ? 'Mitglied' : 'Mitglieder'}</p>
+            </div>
+            {#if g.changeable}
+              <Button variant="outline" size="sm" class="min-h-9 shrink-0" aria-label="Name und Beschreibung der Gruppe {g.name} ändern" onclick={() => openDialog(g)}><Pencil size={16} aria-hidden="true" />Umbenennen</Button>
+            {/if}
           </div>
           {#if !g.changeable}
             <p class="m-0 rounded-md bg-muted px-3 py-2 text-sm">{g.locked_reason} Ändern kann die Gruppe nur, wer mindestens so viel darf.</p>
@@ -263,22 +284,22 @@
   {/if}
 </div>
 
-<Dialog.Root bind:open={neu}>
+<Dialog.Root bind:open={dialog}>
   <Dialog.Content class="sm:max-w-md">
-    <form class="grid gap-4" onsubmit={anlegen} novalidate>
+    <form class="grid gap-4" onsubmit={saveDialog} novalidate>
       <Dialog.Header>
-        <Dialog.Title>Gruppe anlegen</Dialog.Title>
-        <Dialog.Description>Eine neue Gruppe hat zunächst keine Rechte.</Dialog.Description>
+        <Dialog.Title>{edit ? 'Gruppe umbenennen' : 'Gruppe anlegen'}</Dialog.Title>
+        <Dialog.Description>{edit ? 'Mitglieder und Rechte bleiben wie sie sind.' : 'Eine neue Gruppe hat zunächst keine Rechte.'}</Dialog.Description>
       </Dialog.Header>
       <Feld id="gruppe-name" titel="Name" fehler={neuFehler}>
-        <Input id="gruppe-name" autocomplete="off" bind:value={neuName} />
+        <Input id="gruppe-name" autocomplete="off" bind:value={neuName} oninput={() => (neuFehler = null)} />
       </Feld>
       <Feld id="gruppe-beschreibung" titel="Beschreibung">
         <Input id="gruppe-beschreibung" autocomplete="off" bind:value={neuBeschreibung} />
       </Feld>
       <Dialog.Footer>
-        <Button type="button" variant="outline" onclick={() => (neu = false)}>Abbrechen</Button>
-        <Button type="submit" disabled={laeuft || !neuName.trim()}>Anlegen</Button>
+        <Button type="button" variant="outline" onclick={() => (dialog = false)}>Abbrechen</Button>
+        <Button type="submit" disabled={laeuft || !neuName.trim()}>{edit ? 'Speichern' : 'Anlegen'}</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

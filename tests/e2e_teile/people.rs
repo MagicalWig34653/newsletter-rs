@@ -29,7 +29,7 @@ impl App {
             .unwrap()
     }
 
-    async fn exec(&self, sql: &str, id: u64) {
+    pub(super) async fn exec(&self, sql: &str, id: u64) {
         sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
             .bind(id)
             .execute(self.store.pool())
@@ -78,14 +78,14 @@ impl App {
                 .await
     }
 
-    async fn ok_post(&self, w: &Verwalter, path: &str, body: Value) -> Value {
+    pub(super) async fn ok_post(&self, w: &Verwalter, path: &str, body: Value) -> Value {
         let (s, v) = self.v_post(w, path, body).await;
         assert_eq!(s, 200, "{path}: {v}");
         v
     }
 
     /// Who manages all customers, as after setting up the server.
-    async fn chef(&self) -> Verwalter {
+    pub(super) async fn chef(&self) -> Verwalter {
         let chef = self.verwalter(&["Verwaltung"]).await;
         let manages_all: bool = sqlx::query_scalar("SELECT superadmin FROM users WHERE email = ?")
             .bind(&chef.email)
