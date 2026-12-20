@@ -83,7 +83,7 @@ async fn access_person_without_mail_gets_a_link_to_hand_over() {
     let (s, v) = app
         .v_post(&chef, &format!("people/{id}/setup-link"), json!({}))
         .await;
-    assert_eq!(s, 422, "{v}");
+    assert_eq!(s, 409, "{v}");
     assert!(v.get("link").is_none(), "{v}");
 }
 
@@ -173,12 +173,7 @@ async fn access_reset_replaces_password_and_passkeys_only_when_used() {
     app.ok_post(&chef, &format!("benutzer/{id}/link"), json!({}))
         .await;
     let link = app
-        .mail_mit_link(
-            &email,
-            "Zugang neu einrichten",
-            "/verwaltung/einrichten",
-            false,
-        )
+        .mail_mit_link(&email, "Neuer Zugangslink", "/verwaltung/einrichten", false)
         .await;
     assert!(
         password_accepted(&app, "10.21.0.2", &email, FIRST).await,
@@ -224,7 +219,7 @@ async fn access_mail_that_does_not_go_out_is_said() {
         .await;
     assert_eq!(s, 502, "{v}");
     assert_eq!(
-        v["fehler"], "Die E-Mail konnte nicht verschickt werden.",
+        v["fehler"], "Die E-Mail konnte nicht verschickt werden. Bitte den Mailserver prüfen.",
         "{v}"
     );
 }
@@ -275,11 +270,6 @@ async fn access_assistant_creates_and_resets_but_never_shows_the_link() {
     );
     assert!(!err, "{text}");
     assert!(!format!("{text}{d}").contains("token="), "{text} {d}");
-    app.mail_mit_link(
-        &email,
-        "Zugang neu einrichten",
-        "/verwaltung/einrichten",
-        false,
-    )
-    .await;
+    app.mail_mit_link(&email, "Neuer Zugangslink", "/verwaltung/einrichten", false)
+        .await;
 }

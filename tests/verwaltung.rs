@@ -2528,8 +2528,9 @@ async fn link_schicken_fragt_erst_zurueck() {
     let uri = format!("/verwaltung/api/benutzer/{id}/link");
     let m = mail_frage(&e, &w, &uri, json!({})).await;
     assert_eq!(m["an"], "pflege@example.test");
+    // Never set up: the invitation again, not a reset.
     assert!(
-        m["betreff"].as_str().unwrap().contains("Neuer Zugangslink"),
+        m["betreff"].as_str().unwrap().contains("Ihr Zugang zur"),
         "{m}"
     );
     assert_eq!(m["gueltig"], "48 Stunden");

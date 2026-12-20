@@ -108,9 +108,9 @@ await p.goto(`${BASE}/verwaltung/personen`);
 await h1('Personen & Rechte');
 await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: true }).first().waitFor();
 // A person is changed in one place only: on their page. The list has no other buttons.
-assert.deepEqual(await p.locator('main').getByRole('button', { name: /ändern|sperren|entfernen|Einrichtungslink|Einladung erneut/ }).allTextContents(), [], 'second way to change a person');
+assert.deepEqual(await p.locator('main').getByRole('button', { name: /ändern|sperren|entfernen|Zurücksetzen|zurücksetzen|Einladung per|Weitergeben/ }).allTextContents(), [], 'second way to change a person');
 // One word for one thing: the tab, the button and the text say „Person“.
-await button('Person einladen').waitFor();
+await button('Person anlegen').waitFor();
 await p.getByRole('link', { name: 'Personen', exact: true }).waitFor();
 assert.equal(await p.locator('main').getByText(/Benutzer/).count(), 0, 'second word for a person');
 await images('people-list');
@@ -158,7 +158,7 @@ await p.getByText('Der Zugang ist gesperrt: Mia Muster kann sich nicht anmelden.
 // The reason names what happened in plain words; „Kunde entfernt“ next to the listed customer would contradict it.
 await p.getByText(`Grund: „Entfernen“ beim letzten Kunden (${NORTH}) sperrt den Zugang. (Clara Chef`).waitFor();
 assert.equal(await p.getByText('Letzter Kunde entfernt').count(), 0, 'stored reason shown');
-assert.equal(await p.getByText('Einladung offen').count(), 0, 'extra badge on the blocked page');
+assert.equal(await p.getByText('noch nicht eingerichtet').count(), 0, 'extra badge on the blocked page');
 // The customer is still listed with its groups: the card says that it rests, so the reason does not contradict it.
 // Said once above the cards, so that two customers still fit into the window.
 const access = p.getByRole('region', { name: 'Kunden und Gruppen' });

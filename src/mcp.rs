@@ -144,6 +144,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_customers"
         | "person_edit"
         | "person_access"
+        | "person_create"
         | "customer_assign"
         | "customer_rename"
         | "customer_settings_save"
@@ -522,6 +523,7 @@ impl Server {
             "person" => return self.person(args, user).await,
             "person_edit" => return self.person_edit(args, user).await,
             "person_access" => return self.person_access(args, user).await,
+            "person_create" => return self.person_create(args, user).await,
             "customer_assign" => return self.customer_assign(args, user).await,
             "customer_rename" => return self.customer_rename(args, user).await,
             // Shared mail servers belong to the operator: no customer selection, superadmins only.
