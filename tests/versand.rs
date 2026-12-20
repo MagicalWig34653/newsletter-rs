@@ -540,6 +540,19 @@ async fn zwei_gleichzeitige_durchlaeufe_senden_nicht_doppelt() {
 }
 
 #[tokio::test]
+async fn test_mail_with_one_recipient_uses_the_singular() {
+    let st = frisch().await;
+    kontakte(&st, 1).await;
+    let id = neuer_newsletter(&st).await;
+    let m = MemMailer::default();
+    versand::send_test(&st, &m, &settings(), id, "pruefer@example.test")
+        .await
+        .unwrap();
+    let body = m.sent.lock().unwrap()[0].body.clone();
+    assert!(body.contains("an 1 angemeldeten Empfänger."), "{body}");
+}
+
+#[tokio::test]
 async fn test_mail_nur_an_eine_adresse_ohne_statusaenderung() {
     let st = frisch().await;
     kontakte(&st, 2).await;

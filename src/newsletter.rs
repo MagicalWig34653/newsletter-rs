@@ -1,7 +1,8 @@
 //! Mehrere Newsletter je Kunde (Konzept `docs/konzept/mehrfach-newsletter.md`), Stufe B: Datenmodell.
 //!
-//! In Stufe B bleibt `contacts` die Quelle; `abos` folgt in derselben Transaktion (`abo_abgleichen`) und nach
-//! jeder Migration (`abgleichen`). Ab Stufe C lesen die öffentlichen Wege aus `abos`.
+//! Ab Stufe C arbeiten die öffentlichen Wege auf `abos` (`abos.rs`), `contacts` spiegelt die Person. Bei nur
+//! einem Newsletter sind beide eins zu eins: Was die Verwaltung an `contacts` ändert, folgt in derselben
+//! Transaktion nach `abos` (`abo_abgleichen`), ebenso nach jeder Migration (`abgleichen`).
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
 use sqlx::MySqlConnection;

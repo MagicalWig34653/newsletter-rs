@@ -318,6 +318,13 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
             Some(f) => Some(std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?),
             None => None,
         };
+        if let Some(h) = &html
+            && !newsletter::fotos::images_allowed(h, &cfg.public_url)
+        {
+            return Err("Bilder im HTML brauchen eine Adresse, die mit https:// beginnt. \
+                        Eingebettete Bilder und http://-Adressen zeigen Mail-Programme nicht verlässlich an."
+                .into());
+        }
         Ok((subject.clone(), text, html))
     };
     let store = Store::connect(&cfg.database_url).await?;
@@ -492,6 +499,7 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
         newsletter::proxy::TrustedProxies::default(),
     );
     installation.interne_ziele_erlauben(cfg.mailserver_intern);
+    installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
     env_uebernehmen(cfg, &store, &installation).await?;
     let server = mcp_server(
         cfg,
@@ -513,7 +521,7 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
 
 const IMPORT_HILFE: &str = "Aufruf:
   newsletter import mailchimp [--zip ZIP] [--angemeldet CSV] [--abgemeldet CSV] [--bereinigt CSV]
-      [--zeitzone IANA, Standard UTC] [--einwilligung-version TEXT, Standard mailchimp-import]
+      [--zeitzone IANA, Standard Europe/Berlin] [--einwilligung-version TEXT, Standard mailchimp-import]
       [--ohne-bestaetigung uebernehmen|ueberspringen] [--json] [--ausfuehren]
   --zip nimmt das ZIP aus Mailchimp, wie es heruntergeladen wurde. Mindestens eine Datei. Ohne --ausfuehren ist es ein Trockenlauf: nichts wird gespeichert.
   Braucht nur DATABASE_URL; es werden keine Mails verschickt.";
@@ -525,7 +533,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         return Err(IMPORT_HILFE.into());
     }
     let mut dateien: Vec<(Art, String)> = vec![];
-    let mut tz = chrono_tz::Tz::UTC;
+    let mut tz = import::DEFAULT_TIMEZONE;
     let mut opt = Optionen {
         einwilligung_version: import::SOURCE.into(),
         ohne_bestaetigung_ueberspringen: false,

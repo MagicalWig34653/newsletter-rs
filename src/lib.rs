@@ -1,5 +1,6 @@
 //! Newsletter-System: Anmeldung mit Bestätigungs-Mail (Double-Opt-in) und Abmeldung.
 
+pub mod abos;
 pub mod anmeldung;
 pub mod benutzer;
 pub mod config;
@@ -22,6 +23,7 @@ pub mod passkey;
 pub mod proxy;
 pub mod rechte;
 pub mod schluessel;
+pub mod spam_check;
 pub mod sperre;
 pub mod store;
 pub mod tags;

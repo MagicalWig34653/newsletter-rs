@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Newsletter;
 
-/** Schickt eine POST-Anfrage; austauschbar für Tests. */
+/** Sends a POST request; replaceable in tests. */
 interface Transport
 {
     /**
-     * @param list<string> $kopf Kopfzeilen wie `Content-Type: application/json`
+     * @param list<string> $headers header lines like `Content-Type: application/json`
      * @return array{status:int, body:string}
-     * @throws Exception\TransportException wenn keine Antwort kommt
+     * @throws Exception\TransportException if no answer arrives
      */
-    public function senden(string $url, array $kopf, string $body, int $timeoutMs): array;
+    public function send(string $url, array $headers, string $body, int $timeoutMs): array;
 }

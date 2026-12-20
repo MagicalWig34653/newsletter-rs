@@ -6,24 +6,24 @@ namespace Newsletter;
 
 use Newsletter\Exception\TransportException;
 
-/** cURL mit Zertifikatsprüfung, ohne Weiterleitungen, nur http/https, begrenzte Zeit und Antwortgröße. */
+/** cURL with certificate checks, no redirects, http/https only, limited time and response size. */
 final class CurlTransport implements Transport
 {
-    public function __construct(private readonly int $maxAntwortBytes = 65_536)
+    public function __construct(private readonly int $maxResponseBytes = 65_536)
     {
     }
 
-    public function senden(string $url, array $kopf, string $body, int $timeoutMs): array
+    public function send(string $url, array $headers, string $body, int $timeoutMs): array
     {
         $h = curl_init($url);
         if ($h === false) {
-            throw new TransportException('HTTP-Client nicht verfügbar');
+            throw new TransportException('HTTP client not available');
         }
-        $empfangen = '';
+        $received = '';
         curl_setopt_array($h, [
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => $body,
-            CURLOPT_HTTPHEADER => $kopf,
+            CURLOPT_HTTPHEADER => $headers,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_SSL_VERIFYPEER => true,
@@ -31,19 +31,19 @@ final class CurlTransport implements Transport
             CURLOPT_CONNECTTIMEOUT_MS => min(5000, $timeoutMs),
             CURLOPT_TIMEOUT_MS => $timeoutMs,
             CURLOPT_NOSIGNAL => true,
-            CURLOPT_WRITEFUNCTION => function ($c, string $teil) use (&$empfangen): int {
-                $empfangen .= $teil;
-                return strlen($empfangen) > $this->maxAntwortBytes ? 0 : strlen($teil);
+            CURLOPT_WRITEFUNCTION => function ($c, string $chunk) use (&$received): int {
+                $received .= $chunk;
+                return strlen($received) > $this->maxResponseBytes ? 0 : strlen($chunk);
             },
         ]);
         $ok = curl_exec($h);
         $status = (int)curl_getinfo($h, CURLINFO_RESPONSE_CODE);
-        $nr = curl_errno($h);
+        $errno = curl_errno($h);
         unset($h);
-        if ($ok === false || $nr !== 0 || $status === 0) {
-            // curl_error() kann die Adresse enthalten; nur die Nummer melden.
-            throw new TransportException('Anfrage fehlgeschlagen (curl-Fehler ' . $nr . ')');
+        if ($ok === false || $errno !== 0 || $status === 0) {
+            // curl_error() may contain the address; report the number only.
+            throw new TransportException('request failed (curl error ' . $errno . ')');
         }
-        return ['status' => $status, 'body' => $empfangen];
+        return ['status' => $status, 'body' => $received];
     }
 }

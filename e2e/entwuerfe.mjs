@@ -26,6 +26,8 @@ async function neueSeite() {
   p.on('console', (m) => {
     if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
     if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return;
+    // The preview blocks the embedded image the draft check is tried with.
+    if (/Loading the image 'data:image\/png;base64,AAAA' violates/.test(m.text())) return;
     fehler.push(m.text());
   });
   p.on('pageerror', (e) => fehler.push(String(e)));
@@ -161,6 +163,16 @@ const betreff = `Neuigkeiten ${tag}`;
 await p.getByLabel('Betreff').fill(betreff);
 await textfeld.fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
 await vorschau.getByText(betreff).waitFor();
+// An image that mail programs would not show is refused at the HTML field, even with the section closed again.
+const section = p.getByText('HTML-Fassung (freiwillig)');
+await section.click();
+const htmlField = p.getByLabel('HTML', { exact: true });
+await htmlField.fill('<img src="data:image/png;base64,AAAA">');
+await section.click();
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.getByRole('alert').filter({ hasText: 'https://' }).waitFor();
+assert.ok(await htmlField.isVisible(), 'section with the faulty field stays closed');
+await htmlField.fill('');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, betreff);
 await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
@@ -275,6 +287,8 @@ await p.getByText(`Test-Mail an ${REDAKTION} verschickt.`).waitFor();
 // Nach der Test-Mail: Schritt 1 abgehakt, Schritt 2 hervorgehoben, „Erneut senden“ nur noch als kleiner Link.
 await aktuell(2);
 assert.match(await schritt(1).innerText(), /Erledigt/i);
+// Exactly one subscriber: singular.
+await freigabe.getByText('Danach geht der Newsletter an 1 angemeldeten Empfänger.').waitFor({ timeout: 5000 });
 const erneut = freigabe.getByRole('button', { name: 'Erneut senden' });
 assert.ok((await schriftgroesse(erneut)) <= 14 && (await stil(erneut, 'textDecorationLine')) === 'underline', '„Erneut senden“ ist kein kleiner Link');
 assert.equal(await stil(erneut, 'borderTopWidth'), '0px');
@@ -387,6 +401,91 @@ await p.getByRole('button', { name: 'Anhalten' }).click();
 await p.getByRole('button', { name: 'Fortsetzen' }).waitFor();
 await nav(p, 'Versände');
 await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByText('noch 1 offen').waitFor();
+
+// ---------------------------------------------------------------- Spam assessment in „Test und Freigabe“
+// With SPAM_IMAGES=<dir> every state is also written as an image (light/dark, desktop/phone).
+{
+  const dir = process.env.SPAM_IMAGES;
+  const box = p.getByTestId('spam-check');
+  const shot = async (name, assert_) => {
+    for (const [device, size] of [['rechner', { width: 1280, height: 1000 }], ['handy', HANDY]]) {
+      await p.setViewportSize(size);
+      for (const scheme of ['light', 'dark']) {
+        await p.emulateMedia({ colorScheme: scheme });
+        if (device === 'handy') await umschalter(p, 'Schreiben').click();
+        await assert_?.();
+        assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name}: Seite läuft quer (${device})`);
+        // The box starts a little below the sticky header, with the sender line above it.
+        await box.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 170));
+        // The preview beside the box must be there, not half loaded.
+        if (device === 'rechner') {
+          await vorschau.locator('iframe, pre').first().waitFor();
+          await p.waitForTimeout(700);
+        }
+        await p.mouse.move(0, 0);
+        if (dir) await p.screenshot({ path: `${dir}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
+      }
+    }
+    await p.emulateMedia({ colorScheme: 'light' });
+    await p.setViewportSize(RECHNER);
+  };
+  await p.context().route('https://bilder.example.test/**', (r) => r.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="240"><rect width="600" height="240" fill="#0054a3"/><text x="300" y="135" font-family="sans-serif" font-size="40" fill="#fff" text-anchor="middle">Termine 2027</text></svg>',
+  }));
+  await p.goto(`${BASE}/verwaltung/drafts/neu`);
+  await p.getByLabel('Betreff').fill('JETZT TERMINE SICHERN!!!');
+  await p.getByLabel('Text', { exact: true }).fill('Die neuen Termine sind da.');
+  await p.getByText('HTML-Fassung (freiwillig)').click();
+  const html = '<p><a href="https://shop.example.test/termine">www.example.test</a></p><img src="https://bilder.example.test/termine.svg" alt="Termine 2027" width="600" style="max-width:100%;height:auto">';
+  await p.getByLabel('HTML', { exact: true }).fill(html);
+  await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+  await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+
+  await box.getByText('Bitte ansehen · 4 Hinweise', { exact: true }).waitFor();
+  await box.getByText('Im Text steht „www.example.test“, der Link führt zu „shop.example.test“.').waitFor();
+  await box.getByText('Betreff in Großbuchstaben', { exact: true }).waitFor();
+  await box.getByText('Fast nur Bilder, kaum Text', { exact: true }).waitFor();
+  await box.getByText(/^Freigeben geht trotzdem\./).waitFor();
+  await shot('1-hinweise');
+  // It only warns: the test mail can be sent as usual.
+  assert.ok(await p.getByRole('button', { name: 'Test-Mail an mich' }).isEnabled());
+
+  // Unsaved changes: no verdict for something that is not stored.
+  await p.getByLabel('Betreff').fill('Neue Termine im Januar');
+  await box.getByText('Gilt für den gespeicherten Stand. Bitte zuerst speichern.').waitFor();
+  assert.equal(await box.getByText('Bitte ansehen').count(), 0);
+  await shot('2-nicht-gespeichert');
+
+  await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\ndie neuen Termine stehen auf https://www.example.test/termine.');
+  // After the reload of the saved draft the HTML section is closed again.
+  if (!(await p.getByLabel('HTML', { exact: true }).isVisible())) await p.getByText('HTML-Fassung (freiwillig)').click();
+  await p.getByLabel('HTML', { exact: true }).fill('');
+  await p.getByRole('button', { name: 'Speichern' }).click();
+  await box.getByText('Unauffällig', { exact: true }).waitFor();
+  await box.getByText(/^Betreff, Absender, Links und Bilder geprüft\./).waitFor();
+  await shot('3-unauffaellig');
+
+  // Being checked and failed: held back and refused by the browser, not by the program.
+  const url = /\/versaende\/\d+\/spam-check$/;
+  let release;
+  const held = new Promise((r) => (release = r));
+  await p.route(url, async (r) => { await held; await r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }); });
+  await p.reload();
+  await box.getByTestId('platzhalter').waitFor();
+  await shot('4-wird-geprueft');
+  release();
+  await box.getByText('Die Einschätzung hat nicht geklappt. Test-Mail und Freigabe gehen trotzdem.').waitFor();
+  await shot('5-fehlgeschlagen');
+  assert.ok(await p.getByRole('button', { name: 'Test-Mail an mich' }).isEnabled());
+  await p.unroute(url);
+  await box.getByRole('button', { name: 'Erneut versuchen' }).click();
+  await box.getByText('Unauffällig', { exact: true }).waitFor();
+  // The refused request above is the only expected console error here.
+  const expected = fehler.findIndex((f) => f.includes('status of 500'));
+  assert.ok(expected >= 0, 'refused spam check did not show up');
+  fehler.splice(expected, 1);
+}
 
 // ---------------------------------------------------------------- Ein Wort für „cleaned“: dauerhaft ausgeschlossen
 sql(`UPDATE contacts SET status = 'cleaned' WHERE email = '${leserAdresse}'`);

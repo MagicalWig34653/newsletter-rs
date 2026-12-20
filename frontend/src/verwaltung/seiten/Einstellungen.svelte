@@ -64,7 +64,6 @@
     rueckmeldung_an: '',
     pruefadressen: '',
   });
-  let websiteSchluessel = $state('');
   let mailAn = $state(true);
   let turnstile = $state('');
 
@@ -76,7 +75,8 @@
   const datenschutzfehler = $derived(feldfehler('Datenschutz'));
   const impressumfehler = $derived(feldfehler('Impressum'));
 
-  async function laden() {
+  // keepForm: the address card below saved something of its own; what is typed above and not yet saved stays.
+  async function laden(keepForm = false) {
     fehler = null;
     const r = await anfrage<Daten>('GET', 'einstellungen');
     if (r.status !== 200) {
@@ -84,12 +84,12 @@
       return;
     }
     d = r.daten;
+    if (keepForm) return;
     for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
-    websiteSchluessel = '';
     turnstile = '';
     mailAn = r.daten.bestaetigungsmail;
   }
-  onMount(laden);
+  onMount(() => void laden());
 
   async function senden(inhalt: Record<string, string | boolean>, ok: string) {
     laeuft = true;
@@ -104,9 +104,8 @@
 
   function speichern(e: SubmitEvent) {
     e.preventDefault();
-    // Geheimnisse nur mitschicken, wenn neu eingegeben: leer heißt hier „bleibt“.
+    // Das Geheimnis nur mitschicken, wenn neu eingegeben: leer heißt hier „bleibt“.
     const geheim: Record<string, string> = {};
-    if (websiteSchluessel.trim()) geheim.website_schluessel = websiteSchluessel.trim();
     if (turnstile.trim()) geheim.turnstile_secret = turnstile.trim();
     void senden({ ...f, ...geheim, bestaetigungsmail: mailAn }, 'Gespeichert.');
   }
@@ -131,7 +130,7 @@
       <dl class="m-0 text-sm [&>dd]:m-0 [&>dd]:mb-3 [&>dd:last-child]:mb-0 [&>dd]:min-h-5">
         <dt class="text-muted-foreground">Zustellversuche je Mail</dt><dd><span class="laden-wert">{d.versuche}</span></dd>
         <dt class="text-muted-foreground">Bericht per E-Mail nach dem Versand</dt><dd><span class="laden-wert">{d.rueckmeldung_an === 0 ? 'aus' : `an ${d.rueckmeldung_an} ${d.rueckmeldung_an === 1 ? 'Adresse' : 'Adressen'}`}</span><span class="block text-xs text-muted-foreground">Die Berichte stehen immer auch hier unter „Versände“.</span></dd>
-        <dt class="text-muted-foreground">Anbindung der Website</dt><dd><span class="laden-wert">{d.kunde.website && d.kunde.turnstile ? 'eingerichtet' : 'nicht eingerichtet'}</span></dd>
+        <dt class="text-muted-foreground">Anbindung der Website</dt><dd><span class="laden-wert">{d.kunde.website ? 'eingerichtet' : 'nicht eingerichtet'}</span></dd>
       </dl>
     </section>
 
@@ -223,15 +222,13 @@
         <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="website">
           <div>
             <h2 id="website" class="text-base">Anmeldung über die eigene Website</h2>
-            <p class="m-0 text-sm text-muted-foreground">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Beide Werte werden verschlüsselt gespeichert und nie wieder angezeigt.</p>
+            <p class="m-0 text-sm text-muted-foreground">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Den Schlüssel dafür gibt es als Datei: unten unter „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“, Knopf „Schlüsseldatei erzeugen“.</p>
           </div>
-          <Feld id="website-schluessel" titel="Website-Schlüssel" hinweis="Mindestens 32 Zeichen, derselbe Wert wie auf dem Server der Website.">
-            <Input id="website-schluessel" type="password" autocomplete="new-password" placeholder={d.kunde.website ? 'hinterlegt – leer = unverändert' : ''} bind:value={websiteSchluessel} />
-          </Feld>
-          <Feld id="turnstile" titel="Turnstile-Geheimnis" hinweis="Geheimer Schlüssel des Turnstile-Widgets im Formular der Website.">
+          <p class="m-0 text-sm">{d.kunde.website ? 'Ein Schlüssel ist eingerichtet.' : 'Noch kein Schlüssel eingerichtet.'}</p>
+          <Feld id="turnstile" titel="Turnstile-Geheimnis" hinweis="Nur für den Spamschutz (Cloudflare Turnstile) in Ihrem Formular. Wird verschlüsselt gespeichert und nie wieder angezeigt.">
             <Input id="turnstile" type="password" autocomplete="new-password" placeholder={d.kunde.turnstile ? 'hinterlegt – leer = unverändert' : ''} bind:value={turnstile} />
           </Feld>
-          {#if d.kunde.website}
+          {#if d.kunde.website || d.kunde.turnstile}
             <div>
               <Button type="button" variant="outline" size="sm" disabled={laeuft} onclick={() => senden({ website_schluessel: '', turnstile_secret: '' }, 'Die Anbindung der Website ist entfernt.')}>Anbindung entfernen</Button>
             </div>
@@ -242,6 +239,6 @@
         <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
       </form>
     {/if}
-    <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={laden} />
+    <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
   </div>
 {/if}

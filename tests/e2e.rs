@@ -421,7 +421,7 @@ async fn e_neuer_abmeldelink_per_mail() {
         r.json::<Value>().await.unwrap(),
         json!({"ergebnis": "gesendet"})
     );
-    let id = app.mail_id(&email, "Newsletter abbestellen").await;
+    let id = app.mail_id(&email, "Vom Newsletter abmelden").await;
     let h = app.mail_headers(&id).await;
     assert_eq!(h["List-Unsubscribe-Post"][0], "List-Unsubscribe=One-Click");
     let l = link(&app.mail_text(&id).await, "/abmelden");
@@ -1101,6 +1101,7 @@ async fn start_scheitert(extra: &[(&str, &str)]) -> String {
             .env("DATABASE_URL", testdb::fresh_url().await)
             .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("SMTP_FROM", "newsletter@example.test")
+            .env("NEWSLETTER_PUBLIC_URL", "http://localhost:8080")
             .envs(extra.iter().copied())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1269,6 +1270,81 @@ async fn o_alte_variable_oder_ungueltige_liste_verhindert_den_start() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// One rule, one place: import time zone, unsubscribe, images (card B30C77D5)
+
+/// `signup_at` of the first fixture contact; its export time is 12:00 in summer.
+async fn anna_signup(app: &App) -> String {
+    sqlx::query_scalar(
+        "SELECT DATE_FORMAT(signup_at, '%H:%i') FROM contacts WHERE email = 'import-anna@example.test'",
+    )
+    .fetch_one(&sqlx::MySqlPool::connect(&app.db).await.unwrap())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn import_without_time_zone_means_berlin_on_command_line_and_assistant() {
+    let app = start().await;
+    let file = fixture("angemeldet.csv");
+    let (ok, out, err) = app.import(&["--angemeldet", &file, "--ausfuehren"]);
+    assert!(ok, "{err}\n{out}");
+    assert_eq!(anna_signup(&app).await, "10:00", "command line");
+
+    let app = start().await;
+    let folder = format!("{}/tests/fixtures/mailchimp", env!("CARGO_MANIFEST_DIR"));
+    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_IMPORT_DIR", &folder)]);
+    let mut args = json!({"angemeldet": "angemeldet.csv"});
+    let (err, text, d) = mcp.werkzeug("import_mailchimp", args.clone());
+    assert!(!err, "{text}");
+    args["ausfuehren_code"] = d["ausfuehren_code"].clone();
+    let (err, text, _) = mcp.werkzeug("import_mailchimp", args);
+    assert!(!err, "{text}");
+    assert_eq!(anna_signup(&app).await, "10:00", "assistant");
+}
+
+#[tokio::test]
+async fn unsubscribe_link_closes_an_open_request_and_command_line_rejects_bad_images() {
+    let app = start().await;
+    let token = app.kontakt("open-request@example.test", "subscribed").await;
+    let pool = sqlx::MySqlPool::connect(&app.db).await.unwrap();
+    sqlx::query("UPDATE contacts SET request_at = NOW(), request_source = 'e2e'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let r = reqwest::Client::new()
+        .post(format!("{}/api/abmelden", app.base))
+        .header("content-type", "application/json")
+        .body(json!({"token": token}).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success(), "{}", r.status());
+    let open: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE request_at IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(open, 0);
+
+    let dir = std::env::temp_dir();
+    let text = dir.join(format!("nl-img-{}.txt", std::process::id()));
+    let html = dir.join(format!("nl-img-{}.html", std::process::id()));
+    std::fs::write(&text, "Hallo").unwrap();
+    std::fs::write(&html, "<img src=\"data:image/png;base64,AAAA\">").unwrap();
+    let (ok, out, err) = app.cli_roh(&[
+        "create",
+        "--subject",
+        "Neu",
+        "--text",
+        text.to_str().unwrap(),
+        "--html",
+        html.to_str().unwrap(),
+    ]);
+    let _ = (std::fs::remove_file(text), std::fs::remove_file(html));
+    assert!(!ok && err.contains("https://"), "{out}\n{err}");
+}
+
+// ---------------------------------------------------------------------------------------------
 // Bedienung durch den Assistenten: MCP über stdio (`newsletter mcp`), JSON-RPC je Zeile
 
 /// Ein laufender MCP-Server als Kindprozess; Antworten kommen über einen Lesefaden.
@@ -1385,6 +1461,45 @@ impl App {
 }
 
 #[tokio::test]
+async fn assistant_names_a_single_recipient_in_the_singular() {
+    let app = start().await;
+    app.kontakt(&unique("onereader"), "subscribed").await;
+    let tester = unique("onetester");
+    app.pruefadressen(&tester).await;
+    let mut mcp = app.mcp(&[]);
+    let subject = format!("Single {}", &tester[..8]);
+    let (err, text, d) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": subject, "text": "Guten Tag,\n\nNeues.\n"}),
+    );
+    assert!(!err, "{text}");
+    let id = d["id"].as_u64().expect("id");
+    let phrase = "1 angemeldeten Empfänger";
+
+    let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
+    assert!(!err && text.contains(phrase), "{text}");
+    let mid = app.mail_id(&tester, &format!("[Test] {subject}")).await;
+    let mail = app.mail_text(&mid).await;
+    assert!(mail.contains(&format!("an {phrase}.")), "{mail}");
+
+    let (err, text, _) = mcp.werkzeug("bericht", json!({"id": id}));
+    assert!(!err && text.contains(phrase), "{text}");
+
+    let (err, text, _) = mcp.werkzeug(
+        "freigeben",
+        json!({"id": id, "freigabe_code": code_aus(&mail)}),
+    );
+    assert!(!err && text.contains(&format!("für {phrase}.")), "{text}");
+}
+
+/// Card 3797971C: without the public address the program must not come up and link to localhost.
+#[tokio::test]
+async fn start_without_public_url_stops_with_a_clear_message() {
+    let out = start_scheitert(&[("NEWSLETTER_PUBLIC_URL", "")]).await;
+    assert!(out.contains("NEWSLETTER_PUBLIC_URL fehlt"), "{out}");
+}
+
+#[tokio::test]
 async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
     let leser: Vec<String> = (0..2).map(|i| unique(&format!("mcpleser{i}"))).collect();
@@ -1413,6 +1528,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         "newsletter_liste",
         "import_mailchimp",
         "newsletter_aendern",
+        "check_draft",
     ] {
         assert!(namen.contains(&n), "{n} fehlt: {namen:?}");
     }
@@ -2883,7 +2999,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
     )
     .await
     .unwrap();
-    let eins_gruppe = newsletter::benutzer::gruppe_anlegen(
+    newsletter::benutzer::create_group_with_scope(
         &app.store,
         "NurEins",
         "",
@@ -2892,16 +3008,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             "assistent.versenden",
             "newsletter.bearbeiten",
         ],
-        None,
-        chrono::Utc::now(),
-    )
-    .await
-    .unwrap();
-    newsletter::benutzer::gruppe_newsletter_setzen(
-        &app.store,
-        eins_gruppe,
-        false,
-        &[n1],
+        Some((false, &[n1])),
         None,
         chrono::Utc::now(),
     )
@@ -3627,7 +3734,7 @@ async fn m_import_nimmt_das_zip_aus_mailchimp() {
     assert_eq!(app.alle_kontakte().await.len(), 5);
 }
 
-/// Ruft die PHP-Bibliothek wie der Server der Website auf (`sdk/php/tests/e2e_anmelden.php`), ohne die Laufzeit
+/// Ruft die PHP-Bibliothek wie der Server der Website auf (`sdk/php/tests/e2e_subscribe.php`), ohne die Laufzeit
 /// zu blockieren: Die Turnstile-Attrappe läuft im selben Test und muss währenddessen antworten.
 async fn php_anmelden(
     base: &str,
@@ -3635,10 +3742,18 @@ async fn php_anmelden(
     email: &str,
     remote_addr: &str,
     token: &str,
+    newsletter: &str,
 ) -> Value {
     php_treiber(
-        "e2e_anmelden.php",
-        &[base, schluessel_datei, email, remote_addr, token],
+        "e2e_subscribe.php",
+        &[
+            base,
+            schluessel_datei,
+            email,
+            remote_addr,
+            token,
+            newsletter,
+        ],
     )
     .await
 }
@@ -3689,7 +3804,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
 
     // Leser 198.51.100.70 meldet sich auf der Website an; der Website-Server (127.0.0.1) reicht weiter.
     let e = unique("php");
-    let r = php_anmelden(&app.base, datei, &e, "198.51.100.70", "gut").await;
+    let r = php_anmelden(&app.base, datei, &e, "198.51.100.70", "gut", "").await;
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(
         app.contact(&e).await.signup_ip.as_deref(),
@@ -3710,9 +3825,9 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
 
     // Turnstile nicht bestanden: Feld `turnstile`, nichts gespeichert
     let e2 = unique("php-turnstile");
-    let r = php_anmelden(&app.base, datei, &e2, "198.51.100.71", "schlecht").await;
+    let r = php_anmelden(&app.base, datei, &e2, "198.51.100.71", "schlecht", "").await;
     assert_eq!(r["ok"], false, "{r}");
-    assert_eq!(r["feld"], "turnstile", "{r}");
+    assert_eq!(r["field"], "turnstile", "{r}");
     assert!(app.store.contact_by_email(&e2).await.is_err());
 
     // Falscher Schlüssel: abgelehnt, bevor Turnstile gefragt wird
@@ -3727,11 +3842,139 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
         &e3,
         "198.51.100.72",
         "gut",
+        "",
     )
     .await;
-    assert_eq!(r["ausnahme"], "RejectedException", "{r}");
+    assert_eq!(r["exception"], "RejectedException", "{r}");
     assert_eq!(gesehen.lock().unwrap().len(), vorher);
     assert!(app.store.contact_by_email(&e3).await.is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Mehrfach-Newsletter Stufe C (Karte CD5DB3F6) mit dem laufenden Programm und echten Mails: Website-Weg mit
+/// `newsletter`, eigene Bestätigung je Newsletter, Versand an die Abos, Ein-Klick-Abmeldung nur dieses Newsletters.
+#[tokio::test]
+async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo() {
+    let (turnstile, _) = turnstile_attrappe().await;
+    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("abo")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = "e2e-website-schluessel-0123456789abcdef";
+    let datei = dir.join("website-key");
+    std::fs::write(&datei, format!("{key}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&datei, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", key),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+        ],
+    )
+    .await;
+    // Die Verwaltung für weitere Newsletter kommt mit Stufe D; bis dahin direkt in der Datenbank.
+    sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name, beschreibung) \
+         VALUES (1, 'rezepte', 'Rezepte & Tipps', 'Monatliche Ernährungstipps')",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(app.get("/anmelden/rezepte").await.status(), 200);
+    assert_eq!(app.get("/anmelden/gibtsnicht").await.status(), 404);
+
+    // Website: Anmeldung für „rezepte“ über die PHP-Bibliothek.
+    let e = unique("abo");
+    let datei = datei.to_str().unwrap();
+    let r = php_anmelden(&app.base, datei, &e, "198.51.100.73", "gut", "rezepte").await;
+    assert_eq!(r["ok"], true, "{r}");
+    let id = app
+        .mail_id(&e, "Bitte bestätigen Sie Ihre Anmeldung: Rezepte & Tipps")
+        .await;
+    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    app.mail_id(&e, "Willkommen: Rezepte & Tipps").await;
+
+    // Öffentliche Seite: dazu „Newsletter 1“, sofort und mit eigener Mail.
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": e, "einwilligung": true, "newsletters": ["newsletter-1"]}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let id = app
+        .mail_id(&e, "Bitte bestätigen Sie Ihre Anmeldung: Newsletter 1")
+        .await;
+    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    app.post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    app.mail_id(&e, "Willkommen: Newsletter 1").await;
+
+    // Versand an „rezepte“: Die laufende App verschickt ihn mit dem Abmelde-Link dieses Abos.
+    let rezepte: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE kennung = 'rezepte'")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    let campaign = app
+        .store
+        .create_campaign_fuer(
+            "Kuerbissuppe",
+            "Heute Suppe.",
+            None,
+            rezepte,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    app.store
+        .approve_campaign(campaign, chrono::Utc::now())
+        .await
+        .unwrap();
+    let id = app.mail_id(&e, "Kuerbissuppe").await;
+    assert!(
+        app.mail_text(&id)
+            .await
+            .contains("Von „Rezepte & Tipps“ abmelden")
+    );
+
+    // Ein Klick aus dem Mail-Programm (RFC 8058): nur dieses Abo.
+    let h = app.mail_headers(&id).await;
+    let url = h["List-Unsubscribe"][0]
+        .as_str()
+        .unwrap()
+        .trim_start_matches('<')
+        .split('>')
+        .next()
+        .unwrap()
+        .to_string();
+    let r = app
+        .http
+        .post(url)
+        .form(&[("List-Unsubscribe", "One-Click")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let abos: Vec<(String, String)> = sqlx::query_as(
+        "SELECT n.kennung, a.status FROM abos a JOIN newsletters n ON n.id = a.newsletter_id \
+         JOIN contacts c ON c.id = a.contact_id WHERE c.email = ? ORDER BY n.kennung",
+    )
+    .bind(&e)
+    .fetch_all(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        abos,
+        [
+            ("newsletter-1".to_string(), "subscribed".to_string()),
+            ("rezepte".to_string(), "unsubscribed".to_string()),
+        ]
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -3767,7 +4010,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         let args = [&app.base, datei, &kennung, email, ip, "gut"].map(str::to_string);
         async move {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            php_treiber("e2e_vormerken.php", &args).await
+            php_treiber("e2e_preregister.php", &args).await
         }
     };
     let anzahl = |mcp: &mut Mcp| {
@@ -3897,7 +4140,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     // Unbekannter Tag: eine Ausnahme für die Website, nichts gespeichert.
     let fremd = unique("ohnetag");
     let r = vormerken(&fremd, "198.51.100.82").await;
-    assert_eq!(r["ausnahme"], "RejectedException", "{r}");
+    assert_eq!(r["exception"], "RejectedException", "{r}");
     assert!(app.store.contact_by_email(&fremd).await.is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -4538,6 +4781,22 @@ async fn ms_passwort_status_passt_zum_hinweis() {
 
 impl App {
     /// POST an die Verwaltung beim Kunden `kunde` (Kopfzeile wie die Oberfläche).
+    /// A key that existed before the key file was the only way (typed keys stay valid).
+    async fn store_website_key(&self, customer: u64, key: &str) {
+        newsletter::mandanten::angaben_setzen(
+            &self.store.fuer(customer),
+            &newsletter::mandanten::Angaben {
+                website_schluessel: Some(key.into()),
+                ..Default::default()
+            },
+            &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+            None,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    }
+
     async fn k_post(&self, w: &Verwalter, kunde: u64, pfad: &str, v: Value) -> (u16, Value) {
         let r = self
             .http
@@ -4668,13 +4927,14 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         .await;
     assert_eq!(s, 200, "{a}");
     let pruefer = unique("vorstand");
+    app.store_website_key(verein, SCHLUESSEL_VEREIN).await;
     let (s, a) = app
         .k_post(
             &chef,
             verein,
             "einstellungen",
             json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer,
-                   "website_schluessel": SCHLUESSEL_VEREIN, "turnstile_secret": "turnstile-geheim"}),
+                   "turnstile_secret": "turnstile-geheim"}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
@@ -5061,7 +5321,7 @@ async fn server_aenderung_gilt_in_der_zweiten_replik() {
             .v_post(
                 &w,
                 "installation",
-                json!({"assistent_http": an, "foto_quellen": "https://dateien.example.test", "bestaetigt": true}),
+                json!({"assistent_http": an, "foto_quellen": "https://dateien.example.test"}),
             )
             .await;
         assert_eq!(s, 200, "{r}");
@@ -5083,6 +5343,105 @@ async fn server_aenderung_gilt_in_der_zweiten_replik() {
         assert_eq!(s, 200, "{r}");
         assert_eq!(r["foto_quellen"], "https://dateien.example.test", "{r}");
     }
+}
+
+/// Installation switches, customers and a group's rights with its newsletters need the same fresh confirmation as
+/// every sensitive change; rights and newsletters are saved together or not at all (card 043A3814).
+#[tokio::test]
+async fn sensitive_server_customer_and_group_changes_need_fresh_confirmation() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let pool = app.store.pool();
+    sqlx::query("UPDATE users SET superadmin = 1 WHERE email = ?")
+        .bind(&w.email)
+        .execute(pool)
+        .await
+        .unwrap();
+    let (s, r) = app
+        .v_post(&w, "gruppen", json!({"name": "Redaktion", "rechte": []}))
+        .await;
+    assert_eq!(s, 200, "{r}");
+    let group = r["id"].as_u64().unwrap();
+    let second = sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'second', 'Zweiter Newsletter')",
+    )
+    .execute(pool)
+    .await
+    .unwrap()
+    .last_insert_id();
+    let rights_path = format!("gruppen/{group}/rechte");
+    let choice =
+        json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [second]}});
+    let changes = [
+        (
+            "installation",
+            json!({"foto_quellen": "https://dateien.example.test"}),
+        ),
+        ("mandanten", json!({"name": "Beispielverein"})),
+        ("mandanten/1", json!({"name": "Beispielpraxis"})),
+        (rights_path.as_str(), choice.clone()),
+    ];
+    let state = || async {
+        let (_, installation) = app.v_get(&w, "installation").await;
+        let (_, customers) = app.v_get(&w, "mandanten").await;
+        let (_, groups) = app.v_get(&w, "gruppen").await;
+        json!([
+            installation["foto_quellen"],
+            customers["mandanten"],
+            groups["gruppen"]
+        ])
+    };
+    let confirmed = |minutes: i64| {
+        sqlx::query("UPDATE sessions SET confirmed_at = UTC_TIMESTAMP() - INTERVAL ? MINUTE")
+            .bind(minutes)
+            .execute(pool)
+    };
+    let before = state().await;
+    confirmed(10).await.unwrap();
+    for (path, body) in &changes {
+        let (s, r) = app.v_post(&w, path, body.clone()).await;
+        assert_eq!(s, 403, "{path}: {r}");
+        assert_eq!(r["fehler"], "bestaetigung", "{path}: {r}");
+    }
+    assert_eq!(state().await, before, "nothing saved without confirmation");
+
+    confirmed(0).await.unwrap();
+    // A rejected newsletter choice leaves the rights untouched.
+    let (s, r) = app
+        .v_post(
+            &w,
+            &rights_path,
+            json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [999999]}}),
+        )
+        .await;
+    assert_eq!(s, 422, "{r}");
+    assert_eq!(
+        state().await,
+        before,
+        "rights and newsletters are one transaction"
+    );
+    for (path, body) in &changes {
+        let (s, r) = app.v_post(&w, path, body.clone()).await;
+        assert_eq!(s, 200, "{path}: {r}");
+    }
+    let (_, groups) = app.v_get(&w, "gruppen").await;
+    let saved = groups["gruppen"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == group)
+        .unwrap();
+    assert_eq!(saved["rechte"], json!(["kontakte.lesen"]), "{saved}");
+    assert_eq!(saved["newsletter"], json!([second]), "{saved}");
+    // There is no second route for the newsletter choice alone.
+    let (s, _) = app
+        .v_post(
+            &w,
+            &format!("gruppen/{group}/newsletter"),
+            json!({"alle": true}),
+        )
+        .await;
+    assert_eq!(s, 405);
 }
 
 /// Mailserver-Ziele: Ohne ausdrücklichen Testschalter lehnt die Verwaltung Adressen im eigenen Rechner und
@@ -5382,11 +5741,7 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
         .await
         .unwrap();
     let (s, r) = app
-        .v_post(
-            &w,
-            "installation",
-            json!({"interne_mailserver": true, "bestaetigt": true}),
-        )
+        .v_post(&w, "installation", json!({"interne_mailserver": true}))
         .await;
     assert_eq!(s, 403, "{r}");
 
@@ -5399,11 +5754,7 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
     assert_eq!(s, 200, "{r}");
     assert_eq!(r["interne_mailserver"], false, "{r}");
     let (s, r) = app
-        .v_post(
-            &w,
-            "installation",
-            json!({"interne_mailserver": true, "bestaetigt": true}),
-        )
+        .v_post(&w, "installation", json!({"interne_mailserver": true}))
         .await;
     assert_eq!(s, 200, "{r}");
     assert_eq!(r["interne_mailserver"], true, "{r}");
@@ -5428,11 +5779,7 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
 
     // Wieder aus: gilt sofort auch für den Versand.
     let (s, r) = app
-        .v_post(
-            &w,
-            "installation",
-            json!({"interne_mailserver": false, "bestaetigt": true}),
-        )
+        .v_post(&w, "installation", json!({"interne_mailserver": false}))
         .await;
     assert_eq!(s, 200, "{r}");
     // Nach der Doppelklick-Frist, sonst gilt die letzte Test-Mail noch als dieselbe Aktion.
@@ -5525,11 +5872,7 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
 
     // Freigabe durch den Betreiber: der Versand läuft sofort weiter, ohne neue Freigabe des Newsletters.
     let (s, r) = app
-        .v_post(
-            &w,
-            "installation",
-            json!({"interne_mailserver": true, "bestaetigt": true}),
-        )
+        .v_post(&w, "installation", json!({"interne_mailserver": true}))
         .await;
     assert_eq!(s, 200, "{r}");
     // Sofort nach der Freigabe sind noch Sendungen offen (sie gehen erst nach der kurzen Weckfrist hinaus), aber
@@ -5924,9 +6267,9 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
 
     // Vorgabe: Mail unterwegs.
     let vorher = unique("mit-mail");
-    let r = php_anmelden(&app.base, datei, &vorher, "198.51.100.90", "gut").await;
+    let r = php_anmelden(&app.base, datei, &vorher, "198.51.100.90", "gut", "").await;
     assert_eq!(
-        (&r["ok"], &r["sofort"]),
+        (&r["ok"], &r["immediate"]),
         (&json!(true), &json!(false)),
         "{r}"
     );
@@ -5941,9 +6284,9 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     assert!(!err, "{text}");
 
     let neu = unique("sofort");
-    let r = php_anmelden(&app.base, datei, &neu, "198.51.100.91", "gut").await;
+    let r = php_anmelden(&app.base, datei, &neu, "198.51.100.91", "gut", "").await;
     assert_eq!(
-        (&r["ok"], &r["sofort"]),
+        (&r["ok"], &r["immediate"]),
         (&json!(true), &json!(true)),
         "{r}"
     );
@@ -5953,7 +6296,7 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
 
     let vorgemerkt = unique("sofort-vormerkung");
     let r = php_treiber(
-        "e2e_vormerken.php",
+        "e2e_preregister.php",
         &[
             &app.base,
             datei,
@@ -5965,7 +6308,7 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     )
     .await;
     assert_eq!(
-        (&r["ok"], &r["sofort"]),
+        (&r["ok"], &r["immediate"]),
         (&json!(true), &json!(true)),
         "{r}"
     );
@@ -6170,4 +6513,151 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
     assert!(!err, "{text}");
     assert_eq!(data["anzahl"], 1, "{data}");
     assert!(app.mails_an(&email).await.is_empty());
+}
+
+/// Card 03B32A13: a campaign to several tags, "or" and "and", from the signup on the website to the inbox, through
+/// the assistant, and the unsubscribe link of such a mail leaves every tag of the mail.
+#[tokio::test]
+async fn z_send_to_several_tags_reaches_the_right_inboxes() {
+    let (turnstile, _) = turnstile_attrappe().await;
+    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = "e2e-website-schluessel-0123456789abcdef";
+    let file = dir.join("website-key");
+    std::fs::write(&file, format!("{key}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let file = file.to_str().unwrap();
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", key),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+        ],
+    )
+    .await;
+    let tester = unique("tagtester");
+    app.pruefadressen(&tester).await;
+    let mut mcp = app.mcp(&[]);
+    let mut ids = vec![];
+    for name in ["Shop", "Kurs"] {
+        let (err, text, d) = mcp.werkzeug("tag_speichern", json!({ "name": name }));
+        assert!(!err, "{text}");
+        ids.push(d["kennung"].as_str().unwrap().to_string());
+    }
+
+    let (both, shop, course) = (unique("both"), unique("shop"), unique("course"));
+    for (n, (email, tag)) in [(&both, 0), (&both, 1), (&shop, 0), (&course, 1)]
+        .into_iter()
+        .enumerate()
+    {
+        let ip = format!("198.51.100.{}", 120 + n);
+        let args = [&app.base, file, &ids[tag], email, &ip, "gut"];
+        let r = php_treiber("e2e_preregister.php", &args).await;
+        assert_eq!(r["ok"], true, "{r}");
+        let subject = format!("Bitte bestätigen: {}", ["Shop", "Kurs"][tag]);
+        let mail = app.mail_text(&app.mail_id(email, &subject).await).await;
+        let l = link(&mail, "/vormerkung/bestaetigen");
+        let r = app
+            .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+            .await;
+        assert_eq!(r.status(), 200);
+    }
+
+    // A tag set by hand never causes a mail, so the unsubscribe link must not take it away either.
+    let (err, text, _) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"email": shop, "tag": "Kurs", "aktiv": true}),
+    );
+    assert!(!err, "{text}");
+
+    let mut unsubscribe = None;
+    let mut by_hand = None;
+    for (word, expected, phrase) in [
+        ("all", vec![&both], "mit den Tags „Kurs“ und „Shop“"),
+        (
+            "any",
+            vec![&both, &shop, &course],
+            "mit dem Tag „Kurs“ oder „Shop“",
+        ),
+    ] {
+        let subject = format!("Tags {word} {}", &tester[..8]);
+        let draft = json!({"betreff": subject, "text": "Guten Tag,\n\nNeues.\n",
+                           "tags": ["Shop", "Kurs"], "tag_match": word});
+        let (err, text, d) = mcp.werkzeug("entwurf_speichern", draft);
+        assert!(!err, "{text}");
+        let id = d["id"].as_u64().expect("id");
+        let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
+        assert!(!err && text.contains(phrase), "{text}");
+        let mail = app
+            .mail_text(&app.mail_id(&tester, &format!("[Test] {subject}")).await)
+            .await;
+        let (err, text, _) = mcp.werkzeug(
+            "freigeben",
+            json!({"id": id, "freigabe_code": code_aus(&mail)}),
+        );
+        assert!(!err && text.contains(phrase), "{text}");
+        app.warte_auf_bericht(&id.to_string(), |b| b["status"] == "done")
+            .await;
+        for person in [&both, &shop, &course] {
+            if expected.contains(&person) {
+                let mid = app.mail_id(person, &subject).await;
+                if word == "any" && person != &course {
+                    let l = link(&app.mail_text(&mid).await, "/vormerkung/abmelden");
+                    if person == &both {
+                        unsubscribe = Some(l);
+                    } else {
+                        by_hand = Some(l);
+                    }
+                }
+            } else {
+                // The report is done, so a missing mail is never sent later: only the two signup mails.
+                let got = app.mails_an(person).await;
+                assert!(
+                    !format!("{got:?}").contains(&subject),
+                    "{person} must not get {word}: {got:?}"
+                );
+            }
+        }
+    }
+
+    // One click leaves every tag of the mail.
+    let l = unsubscribe.unwrap();
+    assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
+    let t = l.split_once("token=").unwrap().1;
+    let r = app
+        .post_json("/api/interesse/abmelden", json!({ "token": t }))
+        .await;
+    assert_eq!(r.status(), 200);
+    for (tag, left) in [("Shop", 1), ("Kurs", 2)] {
+        let (err, text, d) = mcp.werkzeug("interessenten", json!({ "tag": tag }));
+        assert!(!err, "{text}");
+        assert_eq!(d["anzahl"], left, "{tag}: {text}");
+    }
+
+    // The page names exactly what the click removes; the tag set by hand stays.
+    let l = by_hand.unwrap();
+    let t = l.split_once("token=").unwrap().1;
+    let page: Value = app
+        .http
+        .get(format!("{}/api/interesse/abmelden?token={t}", app.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(page["tag"], "Shop", "{page}");
+    let r = app
+        .post_json("/api/interesse/abmelden", json!({ "token": t }))
+        .await;
+    assert_eq!(r.status(), 200);
+    for (tag, left) in [("Shop", 0), ("Kurs", 2)] {
+        let (err, text, d) = mcp.werkzeug("interessenten", json!({ "tag": tag }));
+        assert!(!err, "{text}");
+        assert_eq!(d["anzahl"], left, "{tag}: {text}");
+    }
 }

@@ -2,8 +2,9 @@
 //!
 //! Every reader link is built from [`crate::mandanten::Mandant::basis`]; this module stores which address that is
 //! and maps incoming hosts to customers. Ways: `system` (address of the newsletter system, as before),
-//! `subdomain` (own subdomain of the customer, way B). The website page (way A) is planned as `website`.
+//! `subdomain` (own subdomain of the customer, way B), `website` (PHP page on the customer's website, way A).
 
+use crate::mandanten::Mandant;
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, Utc};
 
@@ -81,7 +82,7 @@ pub fn normalize_host(input: &str, system_host: &str) -> Result<String, String> 
     };
     if h.len() > 253 || labels.len() < 3 || !labels.iter().all(label_ok) {
         return Err(format!(
-            "Das ist keine gültige Unteradresse. Sie braucht einen eigenen Teil vor der Domain. {HELP}"
+            "Das ist keine gültige eigene Domain. Sie braucht einen eigenen Teil vor der Domain. {HELP}"
         ));
     }
     if h == system_host {
@@ -142,11 +143,7 @@ pub fn website_check_answer(website_key: &str, challenge: &str) -> String {
         .expect("HMAC takes any key length");
     m.update(b"link-check\n");
     m.update(challenge.as_bytes());
-    m.finalize()
-        .into_bytes()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::hilfe::hex(&m.finalize().into_bytes())
 }
 
 /// Calls the page on the customer's website and checks that it answers with the customer's website key.
@@ -227,21 +224,20 @@ pub async fn hosts(st: &Store, mandant: u64) -> Result<Vec<String>, StoreError> 
     .await?)
 }
 
-/// Saves a checked subdomain as the address in mails. Refused if the host belongs to another customer.
-pub async fn set_subdomain(
-    st: &Store,
-    mandant: u64,
+/// Adds a host to the customer's hosts unless it is already there. Refused if it belongs to another customer.
+async fn claim_host(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    customer: u64,
     host: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    let mut tx = st.pool().begin().await?;
     let owner: Option<u64> =
         sqlx::query_scalar("SELECT mandant_id FROM customer_hosts WHERE host = ? FOR UPDATE")
             .bind(host)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?;
     match owner {
-        Some(m) if m != mandant => {
+        Some(m) if m != customer => {
             return Err(StoreError::State(
                 "Diese Adresse gehört schon zu einem anderen Kunden.".into(),
             ));
@@ -252,12 +248,24 @@ pub async fn set_subdomain(
                 "INSERT INTO customer_hosts (host, mandant_id, created_at) VALUES (?, ?, ?)",
             )
             .bind(host)
-            .bind(mandant)
+            .bind(customer)
             .bind(now)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
     }
+    Ok(())
+}
+
+/// Saves a checked subdomain as the address in mails. Refused if the host belongs to another customer.
+pub async fn set_subdomain(
+    st: &Store,
+    mandant: u64,
+    host: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let mut tx = st.pool().begin().await?;
+    claim_host(&mut tx, mandant, host, now).await?;
     sqlx::query(
         "UPDATE mandanten SET link_mode = 'subdomain', link_url = ?, link_checked_at = ? WHERE id = ?",
     )
@@ -268,6 +276,123 @@ pub async fn set_subdomain(
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// Why an entered address was not saved. `field` names the input (`link_host` or `link_page`).
+#[derive(Debug)]
+pub enum AddressError {
+    Input {
+        field: &'static str,
+        message: String,
+    },
+    Store(StoreError),
+}
+
+impl From<StoreError> for AddressError {
+    fn from(e: StoreError) -> Self {
+        AddressError::Store(e)
+    }
+}
+
+/// What a check of an entered address needs.
+pub struct Checker<'a> {
+    pub store: &'a Store,
+    pub key: &'a crate::schluessel::Schluessel,
+    pub target: CheckTarget,
+    pub public_url: &'a str,
+}
+
+impl Checker<'_> {
+    /// Normalizes an own subdomain and checks that it is free and reaches this program.
+    pub async fn subdomain(&self, customer: u64, input: &str) -> Result<String, AddressError> {
+        let wrong = |message: String| AddressError::Input {
+            field: "link_host",
+            message,
+        };
+        let host = normalize_host(input, &crate::host_routing::system_host(self.public_url))
+            .map_err(wrong)?;
+        // An address of another customer is refused before the check (the check would pass on it).
+        if let HostMatch::Customer(c) = lookup(self.store, &host).await?
+            && c.mandant != customer
+        {
+            return Err(wrong(
+                "Diese Adresse gehört schon zu einem anderen Kunden.".into(),
+            ));
+        }
+        check_subdomain(&host, self.key, &self.target)
+            .await
+            .map_err(wrong)?;
+        Ok(host)
+    }
+
+    /// Normalizes a page on the customer's website and checks that it answers with the customer's website key.
+    pub async fn page(&self, customer: u64, input: &str) -> Result<String, AddressError> {
+        let wrong = |message: String| AddressError::Input {
+            field: "link_page",
+            message,
+        };
+        let local = matches!(self.target, CheckTarget::Local(_));
+        let url = normalize_page_url(input, local).map_err(wrong)?;
+        let k = self.store.fuer(customer).kunde().await?;
+        let Some(key) = k
+            .website_schluessel
+            .as_deref()
+            .and_then(|v| self.key.entschluesseln(v).ok())
+        else {
+            return Err(wrong(
+                "Es gibt noch keinen Schlüssel für die Website. Bitte zuerst die Schlüsseldatei erzeugen.".into(),
+            ));
+        };
+        check_website(&url, &key, &self.target)
+            .await
+            .map_err(wrong)?;
+        Ok(url)
+    }
+
+    /// Checks the customer's saved address the way it was set up (`link_mode`), with the same answer as when it
+    /// was saved in the administration. The system address needs no check.
+    pub async fn saved(&self, customer: &Mandant) -> Result<(), AddressError> {
+        let url = customer.link_url.as_deref().unwrap_or_default();
+        match customer.link_mode.as_str() {
+            MODE_WEBSITE => self.page(customer.id, url).await?,
+            MODE_SUBDOMAIN => self.subdomain(customer.id, url).await?,
+            _ => return Ok(()),
+        };
+        Ok(())
+    }
+
+    /// Checks and saves the address of one form. `mode`: `default` (the customer's address), `subdomain` (`host`)
+    /// or `website` (`url`). Returns the saved host and page.
+    pub async fn form_address(
+        &self,
+        customer: u64,
+        way: u64,
+        mode: &str,
+        host: &str,
+        url: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(Option<String>, Option<String>), AddressError> {
+        let (host, page) = match mode {
+            MODE_DEFAULT => (None, None),
+            MODE_SUBDOMAIN => (Some(self.subdomain(customer, host).await?), None),
+            MODE_WEBSITE => (None, Some(self.page(customer, url).await?)),
+            _ => {
+                return Err(AddressError::Store(StoreError::State(
+                    "Bitte einen Weg wählen.".into(),
+                )));
+            }
+        };
+        set_form_address(
+            self.store,
+            customer,
+            way,
+            host.as_deref(),
+            page.as_deref(),
+            now,
+        )
+        .await?;
+        Ok((host, page))
+    }
 }
 
 /// Own address for the confirmation link of one opt-in form: a subdomain (`host`, way B) or a page on the customer's
@@ -283,29 +408,7 @@ pub async fn set_form_address(
 ) -> Result<(), StoreError> {
     let mut tx = st.pool().begin().await?;
     if let Some(host) = host {
-        let owner: Option<u64> =
-            sqlx::query_scalar("SELECT mandant_id FROM customer_hosts WHERE host = ? FOR UPDATE")
-                .bind(host)
-                .fetch_optional(&mut *tx)
-                .await?;
-        match owner {
-            Some(m) if m != mandant => {
-                return Err(StoreError::State(
-                    "Diese Adresse gehört schon zu einem anderen Kunden.".into(),
-                ));
-            }
-            Some(_) => {}
-            None => {
-                sqlx::query(
-                    "INSERT INTO customer_hosts (host, mandant_id, created_at) VALUES (?, ?, ?)",
-                )
-                .bind(host)
-                .bind(mandant)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-            }
-        }
+        claim_host(&mut tx, mandant, host, now).await?;
     }
     let r = sqlx::query(
         "UPDATE optin_ways SET link_host = ?, link_page = ? WHERE id = ? AND mandant_id = ?",
@@ -361,14 +464,20 @@ pub async fn remove_host(st: &Store, mandant: u64, host: &str) -> Result<(), Sto
 
 /// The customer a reader token (confirm, unsubscribe, tag signup) belongs to.
 pub async fn token_customer(st: &Store, token: &str) -> Result<Option<u64>, StoreError> {
+    // A link from a mail to several tags also names the campaign.
+    let (token, _) = crate::tags::split_link(token);
     if token.is_empty() {
         return Ok(None);
     }
     // nl-frei: Öffentlicher Weg (reader link without a session; only the customer of the token is read)
     Ok(sqlx::query_scalar(
         "SELECT mandant_id FROM contacts WHERE confirm_token = ? OR unsubscribe_token = ? \
+         UNION ALL SELECT c.mandant_id FROM abos a JOIN contacts c ON c.id = a.contact_id \
+           WHERE a.confirm_token = ? OR a.unsubscribe_token = ? \
          UNION ALL SELECT mandant_id FROM tag_anmeldungen WHERE token = ? LIMIT 1",
     )
+    .bind(token)
+    .bind(token)
     .bind(token)
     .bind(token)
     .bind(token)

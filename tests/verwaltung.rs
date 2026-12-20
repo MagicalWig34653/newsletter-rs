@@ -526,6 +526,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
@@ -546,7 +547,6 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rechte": []}), OK),
         ("POST", "/verwaltung/api/gruppen/{id}/rechte", gid, "gruppen.verwalten", json!({"rechte": []}), OK),
-        ("POST", "/verwaltung/api/gruppen/{id}/newsletter", gid, "gruppen.verwalten", json!({"alle": true}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/name", nl, "newsletter.bearbeiten", json!({"name": "Neuer Name"}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
@@ -620,9 +620,15 @@ async fn jede_route_genau_ein_recht() {
             "{m} {pfad} ohne {recht}: {}",
             a.body
         );
+        // The routes of the addresses in mails answer with the English key.
+        let key = if p.contains("link-address") || p.contains("website-files") {
+            "error"
+        } else {
+            "fehler"
+        };
         assert_eq!(
             a.json(),
-            json!({"fehler": "recht", "recht": recht}),
+            json!({key: "recht", "recht": recht}),
             "{m} {pfad}"
         );
         let b = ruf(Some(nur), m, pfad.clone(), body).await;
@@ -1895,6 +1901,12 @@ async fn angemeldete_geraete_ansehen_und_abmelden() {
 async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
     let e = env().await;
     let (chef, w, mut g) = e.verwalter_mit_geraet().await;
+    // Installation switches and customers are superadmin only; they need the same confirmation.
+    sqlx::query("UPDATE users SET superadmin = 1 WHERE id = ?")
+        .bind(chef)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
     let gid = benutzer::gruppen(&e.st).await.unwrap()[0].id;
     let neue_gruppe = json!({"name": "Neu", "rechte": ["kontakte.lesen"]});
     // Frisch angemeldet zählt als bestätigt.
@@ -1917,6 +1929,9 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/verwaltung/api/mailserver/1/loeschen".into()),
         ("POST", "/verwaltung/api/mailserver/1/standard".into()),
         ("POST", "/verwaltung/api/einstellungen".into()),
+        ("POST", "/verwaltung/api/installation".into()),
+        ("POST", "/verwaltung/api/mandanten".into()),
+        ("POST", "/verwaltung/api/mandanten/1".into()),
         ("POST", "/verwaltung/api/konto/passkeys/optionen".into()),
         ("POST", "/verwaltung/api/konto/passkeys".into()),
         ("POST", "/verwaltung/api/konto/passkeys/1/entfernen".into()),
@@ -1945,6 +1960,11 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
             .any(|g| g.name == "Neu"),
         "nichts gespeichert"
     );
+    let customers: Vec<String> = sqlx::query_scalar("SELECT name FROM mandanten")
+        .fetch_all(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(customers, ["Standard"], "no customer created or renamed");
     // Alles andere geht weiter.
     assert_eq!(
         e.get(Some(&w), "/verwaltung/api/uebersicht").await.status,
@@ -2134,7 +2154,7 @@ fn erwartete_mail(c: &newsletter::versand::Campaign) -> Mail {
         confirm_expires_at: None,
         unsubscribe_token: Some("vorschau".into()),
     };
-    newsletter::mailer::campaign_mail("Beispielpraxis", c, &k, PUBLIC)
+    newsletter::mailer::campaign_mail("Beispielpraxis", None, c, &k, PUBLIC)
 }
 
 #[tokio::test]
@@ -2188,7 +2208,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
         seite.body.replace("<base target=\"_blank\">", ""),
         soll.html.clone().unwrap()
     );
-    assert!(seite.body.contains("Newsletter abbestellen"));
+    assert!(seite.body.contains("Vom Newsletter abmelden"));
     assert!(!seite.body.contains("GEHEIMER-TOKEN"));
     assert!(!v.to_string().contains("GEHEIMER-TOKEN"));
 
@@ -2228,7 +2248,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     assert!(r["text"].as_str().unwrap().starts_with("Neuer Text"));
     let seite = e.get(Some(&w), r["url"].as_str().unwrap()).await;
     assert!(seite.body.contains("Neu im Entwurf"), "{}", seite.body);
-    assert!(seite.body.contains("Newsletter abbestellen"));
+    assert!(seite.body.contains("Vom Newsletter abmelden"));
     assert_eq!(e.st.campaign(id).await.unwrap().subject, "Sommerfest");
 
     // Neuer Entwurf ohne ID, nur Text: keine HTML-Fassung, kein Dokument.
@@ -3109,5 +3129,134 @@ async fn abmelden_bei_ausgeschlossener_adresse_sagt_dauerhaft_ausgeschlossen() {
             .contains("Dieser Empfänger ist dauerhaft ausgeschlossen"),
         "{}",
         r.body
+    );
+}
+
+#[tokio::test]
+async fn unsubscribe_leaves_the_same_state_by_link_and_in_the_admin_ui() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let by_link = e.kontakt("link@example.test").await;
+    let by_admin = e.kontakt("admin@example.test").await;
+    // Both asked to sign up again, the request is still open.
+    sqlx::query(
+        "UPDATE contacts SET status = 'subscribed', request_at = signup_at, request_ip = '192.0.2.9', \
+         request_source = 'test', request_consent_version = '2026-12'",
+    )
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    let token: String = sqlx::query_scalar("SELECT unsubscribe_token FROM contacts WHERE id = ?")
+        .bind(by_link)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let r = e.post(None, "/api/abmelden", json!({"token": token})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/empfaenger/{by_admin}/abmelden"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let open_requests: Vec<i64> = sqlx::query_scalar(
+        "SELECT CAST((request_at IS NOT NULL) + (request_ip IS NOT NULL) + (request_source IS NOT NULL) \
+         + (request_consent_version IS NOT NULL) AS SIGNED) FROM contacts WHERE id IN (?, ?) ORDER BY id",
+    )
+    .bind(by_link)
+    .bind(by_admin)
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(open_requests, [0, 0]);
+}
+
+#[tokio::test]
+async fn drafts_reject_images_that_mail_programs_do_not_show() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let draft = |src: &str| json!({"betreff": "Neu", "text": "Hallo", "html": format!("<p><img src=\"{src}\"></p>")});
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            draft("https://example.test/a.jpg"),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let id = r.json()["id"].as_u64().unwrap();
+    for src in ["data:image/png;base64,AAAA", "http://example.test/a.jpg"] {
+        for uri in [
+            "/verwaltung/api/versaende".to_string(),
+            format!("/verwaltung/api/versaende/{id}"),
+        ] {
+            let r = e.post(Some(&w), &uri, draft(src)).await;
+            assert_eq!(
+                r.status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{src}: {}",
+                r.body
+            );
+            assert_eq!(r.json()["feld"], "html", "{}", r.body);
+            assert!(r.json()["fehler"].as_str().unwrap().contains("https://"));
+        }
+    }
+    let saved: Vec<String> = sqlx::query_scalar("SELECT body_html FROM campaigns")
+        .fetch_all(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(saved, ["<p><img src=\"https://example.test/a.jpg\"></p>"]);
+}
+
+#[tokio::test]
+async fn draft_spam_check_reports_hints_for_the_saved_draft() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "JETZT TERMINE SICHERN!!!", "text": "Hallo",
+                   "html": "<p><a href=\"https://shop.example.test/a\">www.example.test</a></p>"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let id = r.json()["id"].as_u64().unwrap();
+    let uri = format!("/verwaltung/api/versaende/{id}/spam-check");
+    let r = e.get(Some(&w), &uri).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = r.json();
+    assert_eq!(d["verdict"], "review", "{d}");
+    assert_eq!(d["label"], "Bitte ansehen · 3 Hinweise", "{d}");
+    assert_eq!(d["hints"][0]["level"], "review", "{d}");
+    assert_eq!(
+        d["hints"][0]["title"],
+        "Ein Link zeigt woanders hin, als er sagt"
+    );
+    // The assessment follows the saved draft.
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/versaende/{id}"),
+            json!({"betreff": "Sprechzeiten im Januar", "text": "Hallo"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = e.get(Some(&w), &uri).await.json();
+    assert_eq!(d["verdict"], "clean", "{d}");
+    assert_eq!(d["label"], "Unauffällig");
+    assert_eq!(
+        e.get(Some(&w), "/verwaltung/api/versaende/999999/spam-check")
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(e.get(None, &uri).await.status, StatusCode::UNAUTHORIZED);
+    let (_, other) = e.mit_rechten("Nurlesen", &["kontakte.lesen"]).await;
+    assert_eq!(
+        e.get(Some(&other), &uri).await.status,
+        StatusCode::FORBIDDEN
     );
 }

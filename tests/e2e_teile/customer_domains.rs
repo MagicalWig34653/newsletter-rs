@@ -396,9 +396,17 @@ async fn cd_two_customers_with_own_addresses() {
     assert_eq!(app.host_get(VEREIN_HOST, "/anmelden").await.status(), 200);
 
     // The assistant names the address and can check it.
-    let mut m = app.mcp(&[]);
+    let mut m = app.mcp(&[
+        ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ("NEWSLETTER_LISTEN", app.base.trim_start_matches("http://")),
+    ]);
     let (f, t, _) = m.werkzeug("kunden", json!({}));
     assert!(!f && t.contains(PRAXIS_HOST), "{t}");
+    let (failed, message, result) =
+        m.werkzeug("customer_link_check", json!({"customer": "Standard"}));
+    assert!(!failed, "{message}");
+    assert_eq!(result["mode"], "subdomain", "{message}");
+    assert_eq!(result["ok"], true, "{message}");
     let (failed, message, result) =
         m.werkzeug("customer_link_check", json!({"customer": "Beispielverein"}));
     assert!(!failed, "{message}");
@@ -452,12 +460,13 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
         .await;
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
+    app.store_website_key(verein, KEY_VEREIN).await;
     let (s, a) = app
         .k_post(
             &chef,
             verein,
             "einstellungen",
-            json!({"website_schluessel": KEY_VEREIN, "turnstile_secret": "turnstile-geheim"}),
+            json!({"turnstile_secret": "turnstile-geheim"}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
@@ -516,6 +525,75 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
         )
         .await;
     assert_eq!((s, a["result"].as_str()), (404, Some("invalid")), "{a}");
+}
+
+/// The website key has one source, the generated key file; saving the settings afterwards must work without Turnstile.
+#[tokio::test]
+async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable() {
+    let app = start_with(None, None, &[]).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app.k_post(&chef, 1, "link-address/key", json!({})).await;
+    assert_eq!(s, 200, "{a}");
+    let key = a["key"].as_str().unwrap().to_string();
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "einstellungen",
+            json!({"ueberschrift": "Neue Überschrift"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+
+    let taken: Option<chrono::NaiveDateTime> =
+        sqlx::query_scalar("SELECT website_uebernommen FROM mandanten WHERE id = 1")
+            .fetch_one(app.store.pool())
+            .await
+            .unwrap();
+    assert!(
+        taken.is_some(),
+        "the environment must never overwrite a generated key"
+    );
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'kunde.angaben' AND details LIKE '%Website-Schlüssel%'",
+    )
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(logged, 1);
+
+    // A typed key is not accepted any more; the generated one stays in place.
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "einstellungen",
+            json!({"website_schluessel": "typed-key-0123456789abcdef0123456789"}),
+        )
+        .await;
+    assert_eq!(s, 422, "{a}");
+    let (s, a) = app
+        .website_link(
+            &key,
+            json!({"action": "unsubscribe", "token": "gibtsnicht"}),
+        )
+        .await;
+    assert_eq!((s, a["result"].as_str()), (404, Some("invalid")), "{a}");
+
+    // Removing the connection stays possible.
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "einstellungen",
+            json!({"website_schluessel": "", "turnstile_secret": ""}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let (s, _) = app
+        .website_link(&key, json!({"action": "unsubscribe", "token": "x"}))
+        .await;
+    assert_eq!(s, 404);
 }
 
 /// The example page of the SDK served by PHP's built-in server, as on the customer's website.
@@ -619,7 +697,7 @@ async fn cd_way_a_links_from_the_mail_on_the_website_page() {
         )
         .await;
     assert_eq!(s, 422, "{a}");
-    assert!(a["fehler"].as_str().unwrap().contains("Schlüssel"), "{a}");
+    assert!(a["error"].as_str().unwrap().contains("Schlüssel"), "{a}");
     let (s, a) = app
         .k_post(
             &chef,
@@ -726,6 +804,51 @@ async fn cd_way_a_links_from_the_mail_on_the_website_page() {
         )
         .await;
     assert_eq!(s, 200, "{a}");
+}
+
+#[tokio::test]
+async fn cd_assistant_checks_the_website_page() {
+    const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", KEY),
+            ("NEWSLETTER_TURNSTILE_SECRET", "t"),
+            ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ],
+    )
+    .await;
+    let site = php_site(&app.base, KEY).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let body = json!({"mode": "website", "url": site.url});
+    let (s, a) = app.k_post(&chef, 1, "link-address", body.clone()).await;
+    assert_eq!(s, 200, "{a}");
+
+    // The test hook is needed by the assistant too (it runs as its own process).
+    let mut m = app.mcp(&[
+        ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ("NEWSLETTER_LISTEN", app.base.trim_start_matches("http://")),
+    ]);
+    let check = json!({});
+    let (failed, message, result) = m.werkzeug("customer_link_check", check.clone());
+    assert!(!failed && message.contains("funktioniert."), "{message}");
+    assert_eq!(result["mode"], "website", "{message}");
+    assert_eq!(result["ok"], true, "{message}");
+
+    // A new key file that is not uploaded yet: the page still answers with the old key.
+    let (s, a) = app
+        .k_post(&chef, 1, "link-address/key", json!({"replace": true}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let (s, admin) = app.k_post(&chef, 1, "link-address", body).await;
+    assert_eq!(s, 422, "{admin}");
+    let (failed, message, result) = m.werkzeug("customer_link_check", check);
+    assert!(!failed, "{message}");
+    assert_eq!(result["ok"], false, "{message}");
+    assert!(message.contains("Schlüssel passt nicht"), "{message}");
+    // The same answer as in the administration.
+    assert_eq!(result["problem"], admin["error"], "{message}");
 }
 
 #[tokio::test]
@@ -899,4 +1022,331 @@ async fn cd_website_files_can_be_downloaded_in_the_administration() {
         .await
         .unwrap();
     assert_eq!(r.status(), 401);
+}
+
+const TAKEN: &str = "Diese Adresse gehört schon zu einem anderen Kunden.";
+
+/// Program with a second customer who owns `VEREIN_HOST`.
+async fn start_with_taken_host() -> (App, Verwalter) {
+    let app = start_with(None, None, &[("NEWSLETTER_LINK_CHECK_LOCAL", "on")]).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            a["id"].as_u64().unwrap(),
+            "link-address",
+            json!({"mode": "subdomain", "host": VEREIN_HOST}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    (app, chef)
+}
+
+#[tokio::test]
+async fn cd_customer_address_of_another_customer_is_refused() {
+    let (app, chef) = start_with_taken_host().await;
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "subdomain", "host": VEREIN_HOST}),
+        )
+        .await;
+    assert_eq!((s, a["error"].as_str()), (422, Some(TAKEN)), "{a}");
+    let (_, e) = app.customer_get(&chef, 1, "einstellungen").await;
+    assert_eq!(e["link_address"]["mode"], "system", "{e}");
+}
+
+#[tokio::test]
+async fn cd_form_address_of_another_customer_is_refused() {
+    let (app, chef) = start_with_taken_host().await;
+    let mut mcp = app.mcp(&[]);
+    let (f, t, _) = mcp.werkzeug("tag_speichern", json!({"name": "Kurse"}));
+    assert!(!f, "{t}");
+    let (f, t, way) = mcp.werkzeug(
+        "optin_way_save",
+        json!({"name": "Kursseite", "tag": "Kurse", "integration": "domain"}),
+    );
+    assert!(!f, "{t}");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            &format!("ways/{}/link-address", way["id"]),
+            json!({"mode": "subdomain", "host": VEREIN_HOST}),
+        )
+        .await;
+    assert_eq!((s, a["error"].as_str()), (422, Some(TAKEN)), "{a}");
+    let (_, list) = app.customer_get(&chef, 1, "ways").await;
+    assert!(list[0]["link_host"].is_null(), "{list}");
+}
+
+/// The assistant reads and sets the address of one form, with the same checks as the administration.
+#[tokio::test]
+async fn cd_mcp_reads_and_sets_form_address() {
+    const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", KEY),
+            ("NEWSLETTER_TURNSTILE_SECRET", "t"),
+            ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ],
+    )
+    .await;
+    let site = php_site(&app.base, KEY).await;
+    // The check of an own domain connects to the running program instead of the entered name.
+    let listen = app.base.trim_start_matches("http://").to_string();
+    let link_check = [
+        ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ("NEWSLETTER_LISTEN", listen.as_str()),
+    ];
+    let mut mcp = app.mcp(&link_check);
+    let (f, t, _) = mcp.werkzeug("tag_speichern", json!({"name": "Kurse"}));
+    assert!(!f, "{t}");
+    let (f, t, _) = mcp.werkzeug(
+        "optin_way_save",
+        json!({"name": "Kursseite", "tag": "Kurse", "integration": "domain"}),
+    );
+    assert!(!f, "{t}");
+
+    let set = "optin_way_link_address";
+    let host = "anmeldung.beispielpraxis.example.test";
+    let (f, t, d) = mcp.werkzeug(
+        set,
+        json!({"way": "Kursseite", "mode": "subdomain", "host": host}),
+    );
+    assert!(!f, "{t}");
+    assert_eq!(d["link_host"], host, "{d}");
+    let (f, t, d) = mcp.werkzeug("optin_ways", json!({}));
+    assert!(!f && t.contains(host), "{t}");
+    assert_eq!(d["ways"][0]["link_host"], host, "{d}");
+
+    let (f, t, d) = mcp.werkzeug(
+        set,
+        json!({"way": "Kursseite", "mode": "website", "url": site.url}),
+    );
+    assert!(!f, "{t}");
+    assert_eq!(d["link_page"], site.url, "{d}");
+    assert!(d["link_host"].is_null(), "{d}");
+    let (_, t, _) = mcp.werkzeug("optin_ways", json!({}));
+    assert!(t.contains(&site.url), "{t}");
+
+    // A failed check says why and changes nothing.
+    let (f, t, _) = mcp.werkzeug(
+        set,
+        json!({"way": "Kursseite", "mode": "website", "url": "https://www.example.test/seite"}),
+    );
+    assert!(f && t.contains(".php"), "{t}");
+    let (_, _, d) = mcp.werkzeug("optin_ways", json!({}));
+    assert_eq!(d["ways"][0]["link_page"], site.url, "{d}");
+
+    let (f, t, d) = mcp.werkzeug(set, json!({"way": "Kursseite", "mode": "default"}));
+    assert!(!f, "{t}");
+    assert!(d["link_page"].is_null() && d["link_host"].is_null(), "{d}");
+}
+
+impl App {
+    /// Signed call as a freshly downloaded page sends it: English header names.
+    async fn website_call(&self, path: &str, key: &str, body: Value) -> (u16, Value) {
+        let body = body.to_string();
+        let time = chrono::Utc::now().timestamp();
+        let r = self
+            .http
+            .post(format!("{}/api/website/{path}", self.base))
+            .header("content-type", "application/json")
+            .header("x-newsletter-time", time.to_string())
+            .header(
+                "x-newsletter-signature",
+                newsletter::website::signatur(key, time, body.as_bytes()),
+            )
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        let s = r.status().as_u16();
+        (s, r.json().await.unwrap_or(Value::Null))
+    }
+}
+
+/// The website way speaks English: headers, paths, request and answer fields. The address API too.
+#[tokio::test]
+async fn cd_website_way_speaks_english() {
+    const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", KEY),
+            ("NEWSLETTER_TURNSTILE_SECRET", "t"),
+        ],
+    )
+    .await;
+    let (s, a) = app
+        .website_call(
+            "subscribe",
+            "falscher-schluessel-0123456789abcdef0123",
+            json!({}),
+        )
+        .await;
+    assert_eq!((s, a["error"].as_str()), (401, Some("signature")), "{a}");
+    let entry = json!({"email": "kein-adresse", "consent": true, "reader_ip": "198.51.100.90",
+        "turnstile": "x", "source": "website"});
+    let (s, a) = app.website_call("subscribe", KEY, entry).await;
+    assert_eq!((s, a["field"].as_str()), (422, Some("email")), "{a}");
+    assert!(a["error"].is_string() && a["fehler"].is_null(), "{a}");
+    let entry = json!({"email": unique("en"), "consent": false, "reader_ip": "198.51.100.91",
+        "turnstile": "x"});
+    let (s, a) = app.website_call("subscribe", KEY, entry).await;
+    assert_eq!((s, a["field"].as_str()), (422, Some("consent")), "{a}");
+    let (s, a) = app
+        .website_call(
+            "preregister",
+            KEY,
+            json!({"email": unique("en"), "consent": true, "reader_ip": "kaputt", "tag": "x"}),
+        )
+        .await;
+    assert_eq!((s, a["error"].as_str()), (400, Some("reader_ip")), "{a}");
+    let entry = json!({"email": unique("en-honeypot"), "consent": true,
+        "reader_ip": "198.51.100.92", "website": "bot"});
+    let (s, a) = app.website_call("subscribe", KEY, entry).await;
+    assert_eq!((s, a["result"].as_str()), (200, Some("accepted")), "{a}");
+    assert!(a["ergebnis"].is_null(), "{a}");
+
+    // The address API of the administration.
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "subdomain", "host": "127.0.0.1"}),
+        )
+        .await;
+    assert_eq!((s, a["field"].as_str()), (422, Some("link_host")), "{a}");
+    assert!(a["error"].is_string() && a["fehler"].is_null(), "{a}");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "ways/999999/link-address",
+            json!({"mode": "website", "url": "x"}),
+        )
+        .await;
+    assert_eq!((s, a["field"].as_str()), (422, Some("link_page")), "{a}");
+    assert!(a["error"].is_string() && a["fehler"].is_null(), "{a}");
+}
+
+/// Whole way A with a photo: the mail points to the website page for links, photo and headers, the photo comes
+/// through the PHP page, and the address of the newsletter system is nowhere in the mail.
+#[tokio::test(flavor = "multi_thread")]
+async fn cd_way_a_mail_with_photo_shows_only_the_website() {
+    const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", KEY),
+            ("NEWSLETTER_TURNSTILE_SECRET", "t"),
+            ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ],
+    )
+    .await;
+    let site = php_site(&app.base, KEY).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "website", "url": site.url}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+
+    let storage = chat_ablage().await;
+    app.foto_quellen(&storage).await;
+    let tester = unique("foto-weg-a");
+    app.pruefadressen(&tester).await;
+    let reader = unique("foto-leser");
+    app.kontakt(&reader, "subscribed").await;
+    let mut mcp = app.mcp(&[]);
+    let (f, t, photo) = mcp.werkzeug(
+        "foto_uebernehmen",
+        json!({"link": format!("{storage}/anhang/foto.jpg"), "beschreibung": "Wartezimmer"}),
+    );
+    assert!(!f, "{t}");
+    let stored = photo["url"].as_str().unwrap().to_string();
+    let subject = format!("Foto {}", &tester[4..20]);
+    let (f, t, draft) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": subject, "text": format!("Bild: {stored}"),
+               "html": format!("<p>Neu.</p>{}", photo["html"].as_str().unwrap())}),
+    );
+    assert!(!f, "{t}");
+    let (f, t, _) = mcp.werkzeug("test_mail_senden", json!({"id": draft["id"]}));
+    assert!(!f, "{t}");
+
+    // The real send carries the unsubscribe headers; the test mail only gives the release code.
+    let test = app.mail_id(&tester, &format!("[Test] {subject}")).await;
+    let code = code_aus(&app.mail_text(&test).await);
+    without_system_address(&app, &test).await;
+    let (f, t, _) = mcp.werkzeug(
+        "freigeben",
+        json!({"id": draft["id"], "freigabe_code": code}),
+    );
+    assert!(!f, "{t}");
+
+    let id = app.mail_id(&reader, &subject).await;
+    let message: Value = app
+        .http
+        .get(format!("{}/api/v1/message/{id}", app.mailpit))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let html = message["HTML"].as_str().unwrap().to_string();
+    let text = message["Text"].as_str().unwrap().to_string();
+    let headers = app.mail_headers(&id).await.to_string();
+    // Decoded parts as well as the raw mail: quoted-printable may split an address across lines.
+    let system = app.base.trim_start_matches("http://");
+    for part in [&html, &text, &headers] {
+        assert!(!part.contains(system), "system address in mail:\n{part}");
+        assert!(!part.contains("/k/"), "customer path in mail:\n{part}");
+    }
+    without_system_address(&app, &id).await;
+    assert!(
+        headers.contains(&format!("{}?action=unsubscribe", site.url)),
+        "{headers}"
+    );
+    assert!(text.contains(&format!("{}?action=", site.url)), "{text}");
+    let prefix = format!("src=\"{}?action=photo&amp;id=", site.url);
+    let start = html.find(&prefix).expect("photo through the website page") + "src=\"".len();
+    let src = html[start..]
+        .split('"')
+        .next()
+        .unwrap()
+        .replace("&amp;", "&");
+
+    let shown = app.http.get(&src).send().await.unwrap();
+    assert_eq!(shown.status(), 200);
+    assert_eq!(shown.headers()["content-type"], "image/jpeg");
+    let original = app
+        .http
+        .get(&stored)
+        .send()
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(shown.bytes().await.unwrap(), original);
 }

@@ -1,6 +1,6 @@
 //! Anmeldung über den Server der Website (PHP-Bibliothek in `sdk/php`).
 //!
-//! Der Server der Website nimmt das Formular entgegen und reicht es an `POST /api/website/anmelden`
+//! Der Server der Website nimmt das Formular entgegen und reicht es an `POST /api/website/subscribe`
 //! weiter. So bleibt die Adresse des Newsletter-Systems verborgen. Er weist sich mit einem gemeinsamen
 //! Schlüssel aus (HMAC-SHA256 über Zeit und Inhalt, ±5 Minuten) und schickt die IP des Lesers und
 //! dessen Turnstile-Antwort mit. Das Programm prüft Turnstile selbst, mit der IP des Lesers, und
@@ -49,12 +49,7 @@ fn mac(schluessel: &str, zeit: i64, body: &[u8]) -> Hmac<Sha256> {
 /// Signatur `v1=<hex>` über `"v1\n{zeit}\n{body}"`, wie sie die PHP-Bibliothek schickt.
 pub fn signatur(schluessel: &str, zeit: i64, body: &[u8]) -> String {
     let b = mac(schluessel, zeit, body).finalize().into_bytes();
-    let mut s = String::with_capacity(3 + 64);
-    s.push_str("v1=");
-    for x in b {
-        s.push_str(&format!("{x:02x}"));
-    }
-    s
+    format!("v1={}", crate::hilfe::hex(&b))
 }
 
 fn hex(s: &str) -> Option<Vec<u8>> {
@@ -108,7 +103,8 @@ fn client() -> &'static reqwest::Client {
 
 /// Fragt Turnstile, ob `antwort` für den Leser mit `leser_ip` gilt.
 pub async fn turnstile(z: &Zugang, antwort: &str, leser_ip: &str) -> Turnstile {
-    if antwort.is_empty() {
+    // Without a secret nothing can be verified: refuse without asking Cloudflare.
+    if antwort.is_empty() || z.turnstile_secret.is_empty() {
         return Turnstile::NichtBestanden;
     }
     let r = client()

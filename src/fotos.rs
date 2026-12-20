@@ -214,6 +214,25 @@ pub fn link(public_url: &str, token: &str) -> String {
     format!("{}/fotos/{token}.jpg", public_url.trim_end_matches('/'))
 }
 
+/// The image rule for newsletter HTML, used by every way to save a draft: only `https://` links or own photos.
+/// Embedded (`data:`), local and unencrypted images are not shown reliably by mail programs.
+pub fn images_allowed(html: &str, public_url: &str) -> bool {
+    let own = link(public_url, "").to_ascii_lowercase();
+    let own = own.trim_end_matches(".jpg");
+    let lower = html.to_ascii_lowercase();
+    lower.split("<img").skip(1).all(|rest| {
+        let tag = rest.split('>').next().unwrap_or_default();
+        tag.find("src").is_some_and(|i| {
+            let src = tag[i + 3..]
+                .trim_start()
+                .trim_start_matches('=')
+                .trim_start()
+                .trim_start_matches(['"', '\'']);
+            src.starts_with("https://") || src.starts_with(own)
+        })
+    })
+}
+
 /// Fertiges `<img>` für den HTML-Teil: höchstens 600 Pixel breit, auf dem Handy so breit wie die Mail.
 pub fn html(url: &str, beschreibung: &str, breite: u32, hoehe: u32) -> String {
     let b = breite.min(BREITE / 2);

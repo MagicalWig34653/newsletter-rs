@@ -1476,9 +1476,8 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   (`reader_ip`, `result` mit `valid|confirmed|unsubscribed|removed|invalid|expired`, `ConfigurationException`,
   `RejectedException`); Links in schon verschickten Mails bleiben gültig, eine schon eingebaute `newsletter.php` muss neu
   heruntergeladen werden. **Grund:** „Code nur Englisch“ (18.12.); v0.11.0 ist erst einen Tag alt.
-- **Noch deutsch (bewusst nicht angefasst):** Der übrige Teil des PHP-SDK (`Client::anmelden`, `Schluessel` …), die
-  Wire-Felder von `/api/website/anmelden|interesse` und das Antwortfeld `fehler` der Verwaltungs-API; das wird mit
-  dem Altcode umgestellt, nicht stückweise hier.
+- **Damals noch deutsch:** der Rest des PHP-SDK, die Felder von `/api/website/anmelden|interesse` und `fehler` der
+  Adress-API; umgestellt mit dem Nachtrag unten („Website-Weg vollständig englisch“).
 
 ## 2026-12-18 – Versand an einen Tag (Karte 03B32A13)
 
@@ -1499,3 +1498,156 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   dauerhaft gültigen früheren Adressen, eine Stelle für alle alten Pfade, Umstellung in zwei Updates.
 - **Grund für ein Konzept:** Die Pfade sollen nur einmal wechseln; bis zu Linos Antworten wird nichts gebaut. Die
   eigene Domain je Kunde (9BE7E000) bleibt, wie sie ist.
+
+## 2026-12-19 – Website-Weg vollständig englisch, Adresse je Formular auch per MCP (Karte 77339CAF, Abnahme zu v0.11.1)
+
+- **Namen (Auftrag: ohne Ausnahme):** PHP-SDK `Client::subscribe|preregister`, `Key`, `ReaderIp`, `Signature`, `Result`,
+  `Transport::send`; Wege `/api/website/subscribe|preregister`; Kopfzeilen `X-Newsletter-Time|Signature`; Antworten
+  `result`, `error`, `field`, `immediate` mit englischen Kürzeln; die Adress-API (`link-address`, `website-files`)
+  antwortet mit `error`/`field`. Texte für Leser bleiben deutsch.
+- **Alte Namen nur dort, wo ein eingebauter Weg sie noch schickt:** eine schon kopierte Bibliothek (0.11.1 und älter)
+  nutzt `anmelden`/`interesse`, die alten Feldnamen und `X-Newsletter-Zeit`. An dieser Kopfzeile erkannt, bekommt sie
+  die alten Antworten. Übersetzt wird an einer Stelle (`english_wire_names`). PHP-Aliasse für die alten Klassennamen
+  gibt es nicht: Seite und Bibliothek werden zusammen heruntergeladen. Übrige Verwaltungs-API bleibt bei `fehler`.
+- **Adresse je Formular per MCP:** lesen mit `optin_ways`, setzen mit `optin_way_link_address`; dieselbe Prüfung wie in
+  der Verwaltung (`link_address::Checker`). Recht wie dort (`kunde.verwalten`) und `assistent.versenden`. Die
+  Passkey-Rückfrage der Verwaltung gibt es im MCP nicht; geschützt ist der Schritt durch die Prüfung der Adresse.
+- **Benennung:** Beide Wege heißen überall „Eigene Domain (DNS)“ und „Über Ihre Website (SDK)“; Fehler stehen am Feld.
+
+## 2026-12-19 – Pflichtangaben beim Start (Karte 3797971C)
+
+- **Entscheidung:** Zum Start nötig sind nur die Datenbank, `NEWSLETTER_ENCRYPTION_KEY` und `NEWSLETTER_PUBLIC_URL`
+  (kein Ersatzwert `localhost` mehr). `SMTP_*` ist keine Pflicht: Mailserver werden in der Verwaltung gepflegt.
+- **Grund:** Ohne öffentliche Adresse sah das Programm gesund aus, die Links in den Mails zeigten aber auf den Server
+  selbst. Den Start des gebauten Abbilds je Architektur prüft weiter `scripts/smoke.sh` in `image.yml`.
+
+## 2026-12-19 – Ein Bestätigungsweg für sensible Änderungen (Karte 043A3814)
+
+- **Entscheidung:** Installations-Schalter („Server“) sowie Kunden anlegen und umbenennen verlangen wie alle sensiblen
+  Änderungen `bestaetigt!` (Passkey oder Passwort, 5 Minuten). Das Körperfeld `bestaetigt` und die `confirm()`-Rückfrage
+  sind entfallen. Die Route `gruppen/{id}/newsletter` ist gestrichen: Rechte und Newsletter-Auswahl speichert nur
+  `gruppen/{id}/rechte`, auch beim Anlegen in einer Transaktion (`create_group_with_scope`).
+- **Grund:** Eine übernommene Superadmin-Sitzung reichte für sicherheitsrelevante Schalter; zwei Wege bzw. zwei
+  Anfragen ließen Zwischenstände mit breiteren Rechten zu.
+
+## 2026-12-19 – Eine Regel, eine Stelle: Abmelden, Ursprung, Import-Zeitzone, Bilder (Karte B30C77D5)
+
+- **Entscheidung:** Abgemeldet wird nur im Store (`mark_unsubscribed`), die Prüfung „JSON und eigener Ursprung“ steht in
+  `web::check_json_from_origin`, die Import-Zeitzone ist überall `import::DEFAULT_TIMEZONE` (Europe/Berlin), die
+  Bild-Regel ist `fotos::images_allowed` und gilt beim Speichern über Assistent, Verwaltung und Kommandozeile. Hex nur aus
+  `hilfe.rs`.
+- **Grund:** Die Kopien waren auseinandergelaufen (offene Anfrage blieb nach Abmelden per Link stehen, 1–2 Stunden
+  andere Einwilligungszeiten, Bilder ohne `https://` gingen durch). Umgebungsvariablen an `config.rs` vorbei bleiben
+  wie in der Befundliste „später“.
+
+## 2026-12-19 – Zustellbarkeit: Domain-Prüfung auf „Zustellung“, Spam-Einschätzung am Entwurf (Karte B4361309, Konzept)
+
+- **Entscheidung (angenommen am 19.12. ohne Anmerkung, gebaut wird wie empfohlen):** Je Mailserver SPF, DKIM, DMARC, Rückwärtsauflösung,
+  Sperrlisten und MX auf der Seite „Zustellung“ (Versand-Adresse aus der Prüf-Mail; Sperrlisten mit Gegenprobe, Fehler-Antworten
+  gelten als „nicht geprüft“; vorgeschlagen nur SpamCop, Spamhaus frei nur nicht-gewerblich); der
+  Erklärkasten auf „Mailserver“ zieht dorthin um. DKIM über eine Prüf-Mail an die eigene Absenderadresse, abgeholt mit
+  dem POP3-Abruf der Zustell-Analyse. Spam-Einschätzung aus eigenen Regeln am Entwurf, warnt nur. Kein fremder
+  Prüfdienst, kein `rspamd` (fragt in der Grundeinstellung fremde Listen ab). Konzept: `konzept/zustellbarkeit.md`.
+- **Grund:** Inhalte bleiben im Haus, und jede Prüfung gibt es an genau einer Stelle.
+
+## 2026-12-19 – Spam-Einschätzung gebaut (Karte B4361309, Paket B)
+
+- **Eine Stelle:** Die Regeln stehen nur in `src/spam_check.rs`; Verwaltung (`…/spam-check`) und Assistent
+  (`check_draft`, `test_mail_senden`) zeigen dasselbe Ergebnis. Nichts wird gespeichert oder nachgeschlagen.
+- **Eigener Abruf statt Teil der Entwurfsdaten:** So kann der Kasten „wird geprüft“ und „hat nicht geklappt“ zeigen,
+  ohne Test-Mail und Freigabe zu blockieren.
+- **HTML selbst gelesen:** Ein kleiner Leser für Links, Bilder und sichtbaren Text, keine weitere Bibliothek.
+- **Schwellen:** Betreff über 90 Zeichen; Großbuchstaben ab 8 Buchstaben; „fast nur Bilder“ unter 200 Zeichen Text.
+- **Nicht dabei:** Der Hinweis auf offene Punkte der Domain-Prüfung kommt erst mit Paket A; vorher gäbe es nichts,
+  worauf er verweisen könnte.
+
+## 2026-12-19 – Versand an mehrere Tags, „und“ oder „oder“ (Karte 03B32A13, Anmerkung Lino 19.12.)
+
+Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
+
+- **Auswahl:** Entwurf, Vorschau, Assistent und MCP nennen eine Liste von Tags (`tags`, leer = alle Abonnenten) und bei
+  mehreren `tag_match` `any` (oder) bzw. `all` (und). Ohne das Wort wird nicht gespeichert, es wird nichts geraten; in
+  der Oberfläche ist „oder“ vorgewählt und sofort mit Zahl sichtbar. Das frühere MCP-Feld `tag` wird mit Hinweis
+  abgelehnt, damit ein Assistent nicht unbemerkt an alle schickt. Gemischte Ausdrücke (und + oder) gibt es nicht.
+- **Speicherung:** `campaigns.tag_id` bleibt der Schalter (leer = Abonnenten, Zahl = dieser Tag, 0 = Liste in
+  `campaign_tags`), Migration 0035 nur hinzufügend. Bestehende Entwürfe und ihre Test-Mails bleiben gültig; ein älteres
+  Abbild nach einem Rückweg liest 0 als gelöschten Tag und schickt niemandem.
+- **Empfänger:** „oder“ = mindestens ein gewählter Tag mit eigener Eintragung, „und“ = jeder. Jede Person bekommt eine
+  Mail. Ein gelöschter Tag zählt nie; bei „und“ erreicht der Entwurf dann niemanden.
+- **Abmeldelink-Regel bei mehreren Tags:** Ein Klick auf „Austragen“ (Fuß und One-Click) entfernt **die Tags dieser
+  Mail, für die sich die Person selbst eingetragen hat**, und zieht die Eintragungen dazu zurück. Von Hand gesetzte
+  Tags, das Newsletter-Abo und andere Tags bleiben. Der Link nennt dafür Eintragung und Versand (`token.Versand`); die
+  Seite nennt genau die Tags, die der Klick entfernt (eine Funktion für beides). Ist der Tag der Eintragung gelöscht,
+  wird der Widerruf trotzdem vermerkt. Randfall: Hat die Person
+  einen Tag der Mail früher selbst eingetragen und widerrufen und setzt die Verwaltung ihn von Hand neu, nennt die Seite
+  ihn mit und der Klick entfernt ihn (Seite und Klick bleiben gleich). Die Fußzeile nennt nur die Tags,
+  für die sich die Person selbst eingetragen hat. **Grund:** Sonst käme nach „Austragen“ über den zweiten Tag dieselbe
+  Art Mail wieder; ein Tag ohne eigene Eintragung löst nie eine Mail aus, ihn still zu löschen nähme nur der
+  Verwaltung Daten weg (Abnahme 19.12.); eine Auswahlseite je Tag wäre ein zweiter Abmeldeweg.
+
+## 2026-12-19 – Der Assistent prüft die Adresse wie die Verwaltung (Karte C036A452)
+
+- **Entscheidung:** `customer_link_check` prüft die gespeicherte Adresse über `Checker::saved` (`src/link_address.rs`),
+  das nach `link_mode` dieselben Prüfungen aufruft wie das Speichern in der Verwaltung. Keine eigene Prüfung im MCP.
+  **Grund:** Die zweite Prüfung behandelte die Website-Seite als Domain und meldete einen DNS-Fehler, den es nicht gab.
+## 2026-12-16 – Mehrere Newsletter, Stufe C: öffentliche Wege je Newsletter (Karte CD5DB3F6)
+
+- **Quelle:** Anmeldung, Bestätigung und Abmeldung arbeiten auf `abos` (`src/abos.rs`); `contacts` spiegelt die Person
+  in derselben Transaktion: angemeldet, sobald ein Abo angemeldet ist, sonst bereinigt, sonst abgemeldet vor wartend.
+  Bei genau einem Newsletter ist der Spiegel eins zu eins; Import und Verwaltung schreiben dort weiter `contacts`, und
+  `newsletter migrate` gleicht nur diese Kunden ab. Grund: keine zweite Fassung der Anmeldung, der Rückweg bleibt bis zum
+  zweiten Newsletter möglich, und eine Abmeldung bei einem von mehreren Newslettern übersteht jedes Update.
+- **Namen und Texte:** Bei nur einem Newsletter bleiben Mails, Seiten und Texte wie bisher (Texte des Kunden; „Newsletter 1“
+  taucht nirgends auf), bis auf das Wort für den Abmeldeweg (nächster Punkt). Ab zwei nennen Mails und Seiten den
+  Newsletter; seine eigenen Texte und sein Absender gelten, leere Felder kommen vom Kunden.
+- **Ein Wort für den Abmeldeweg:** überall „abmelden“ (Mail-Fuß, Betreff, Seite, Knopf, Ergebnis), nicht daneben
+  „abbestellen“; so steht es in Konzept und Entwurf 15. Gilt auch bei nur einem Newsletter.
+- **Einwilligung:** In der Auswahl ist der Haken je Newsletter die Einwilligung, nichts ist vorab angekreuzt (außer dem
+  Newsletter, dessen Seite `/anmelden/<kennung>` man öffnet). Grenze für Bestätigungs-Mails je Person und Newsletter.
+- **Ohne Angabe** (ältere Aufrufer, Website ohne `newsletter`): der einzige öffentliche, sonst der Standard.
+- **Verwaltung „Abmelden“:** nur die Abos der erlaubten Newsletter; wer alle darf, meldet die Person ganz ab (Karte 339BEF4F).
+- **Noch nicht (Stufe D):** Farbe und Logo je Newsletter, Website-Schlüssel und Turnstile je Newsletter, eigener
+  Mailserver je Newsletter. Import und „Empfänger hinzufügen“ legen für neue Personen das Abo im
+  gewählten Newsletter an (Karte BF7B5858); ändert der Import den Stand einer bekannten Person, steht das bei mehreren
+  Newslettern noch an `contacts`. Stufe D muss das vor dem Anlegen eines zweiten Newsletters in die Abos ziehen.
+- **Zusammen mit der Vormerkung (Status `ohne`):** Ein `ohne`-Abo ist kein Abo: Abmelden ändert es nicht, und beim
+  Spiegeln zählt jedes andere Abo mehr. Die Anmeldung gibt einer vorgemerkten Person ihren Abmelde-Link.
+- **Tags (Karten BD23868F, 1214D1B3):** Tags hängen an der Person und ändern kein Abo; die Zuordnung Person ↔ Newsletter
+  bleibt in `src/abos.rs` gekapselt.
+
+## 2026-12-19 – Stufe C mit dem Stand von main zusammengeführt (Karte CD5DB3F6)
+
+- **Ohne Bestätigungs-Mail** (Formular-Einstellung aus `main`) läuft über denselben Anmeldeweg je Abo (`signup_abos`),
+  nicht über einen zweiten. Grund: eine Regel an einer Stelle; wer bei einem Newsletter abgemeldet ist, kommt auch dort
+  nur per Klick zurück.
+- **Abmelden** hat eine Stelle: `unsubscribe_abos` (`src/abos.rs`), für öffentliche Wege und Verwaltung. Ersetzt die
+  Regel aus B30C77D5 an `contacts`, die nur noch der Spiegel ist.
+- **Kunden-Adressen:** `/anmelden/<kennung>` und die Links jedes Abos gelten auch dort.
+- **Noch offen für Stufe D** (vor dem Anlegen eines zweiten Newsletters): Auf der Seite auf der Website des Kunden
+  (Adresse in Mails, Weg A) fehlt nach dem Abmelden das Angebot „von allen abmelden“, und sie nennt den Newsletter
+  nicht; „Bestätigungs-Mail aus“ gilt je Kunde (Einstellung des Standard-Newsletters).
+- **Namen:** Die vor der Regel „Code nur Englisch“ geschriebenen deutschen Namen aus Stufe C sind unverändert übernommen;
+  Neues ist englisch. Umbenennen gehört zur laufenden Umstellung des Altcodes.
+
+## 2026-12-19 – Release-Kanal aus der Vorlage, neuer Name (Karte 7DB10F41)
+
+- **Entscheidung:** `NEWSLETTER_RELEASE_CHANNEL` (vorher `…_KANAL`) steht nicht mehr in `.env.example`. Ohne Zeile gilt
+  `stable`, solange noch kein Stand gemerkt ist, und `update.sh` trägt das dann ein; Bestand ohne Zeile bleibt
+  `rolling`. Ersetzt den Vorlagen-Eintrag vom 18.12. Ändern weiter mit `settings.sh`, nicht in der Verwaltung.
+  **Grund:** Der Wert muss vor dem Start nicht feststehen; die Verwaltung kann ihn nicht liefern, `update.sh` liest ihn
+  ohne laufendes Programm.
+- **Alter Name:** wird gelesen, die `.env` wird nicht umgeschrieben. Checkt `stable` Skripte eines älteren Releases
+  aus, die nur den alten Namen kennen, schreibt das Update ihn dazu. **Grund:** sonst fiele die Installation dort auf
+  `rolling`.
+
+
+## 2026-12-19 – Website-Schlüssel nur noch aus der Schlüsseldatei (Karte FB752439)
+
+- **Entscheidung:** In der Verwaltung entsteht der Website-Schlüssel nur über „Schlüsseldatei erzeugen“ (Karte „Adresse
+  in E-Mails“). Das Tippfeld auf „Einstellungen“ entfällt, `POST /verwaltung/api/einstellungen` nimmt keinen Schlüssel
+  mehr an (leer heißt weiter „Anbindung entfernen“). Turnstile ist kein Pflichtpartner des Schlüssels; ohne Geheimnis
+  lehnt die Sicherheitsprüfung ab, ohne Cloudflare zu fragen. Schreibstelle ist auch für den erzeugten Schlüssel
+  `angaben_setzen` (setzt `website_uebernommen`, steht im Protokoll). Vorhandene Schlüssel und die einmalige Übernahme
+  aus der Server-Konfiguration bleiben.
+- **Grund:** Zwei Wege zum selben Wert; nach der erzeugten Datei ohne Turnstile scheiterte jedes Speichern der Seite
+  (422). Ein erzeugter Schlüssel ist lang genug und nie doppelt, die Prüfungen für getippte Werte entfallen.

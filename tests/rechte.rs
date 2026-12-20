@@ -132,14 +132,10 @@ impl Env {
 
     /// Gruppe mit allen Newsletter-Rechten, für „alle“ oder eine Auswahl.
     async fn gruppe(&self, name: &str, rechte: &[&str], newsletter: Option<&[u64]>) {
-        let id = benutzer::gruppe_anlegen(&self.st, name, "", rechte, None, Utc::now())
+        let scope = newsletter.map(|ids| (false, ids));
+        benutzer::create_group_with_scope(&self.st, name, "", rechte, scope, None, Utc::now())
             .await
             .unwrap();
-        if let Some(ids) = newsletter {
-            benutzer::gruppe_newsletter_setzen(&self.st, id, false, ids, None, Utc::now())
-                .await
-                .unwrap();
-        }
     }
 
     async fn person(&self, email: &str, gruppen: &[&str]) -> Wer {
@@ -287,6 +283,15 @@ fn soll(darf: bool, sonst: StatusCode) -> StatusCode {
 }
 
 impl Env {
+    async fn abo_status(&self, contact: u64, newsletter: u64) -> String {
+        sqlx::query_scalar("SELECT status FROM abos WHERE contact_id = ? AND newsletter_id = ?")
+            .bind(contact)
+            .bind(newsletter)
+            .fetch_one(self.st.pool())
+            .await
+            .unwrap()
+    }
+
     async fn kontakt_status(&self, id: u64) -> String {
         sqlx::query_scalar("SELECT status FROM contacts WHERE id = ?")
             .bind(id)
@@ -366,13 +371,33 @@ async fn matrix_aktionen_an_empfaengern_nur_in_erlaubten_newslettern() {
                 "abmelden {m}: {}",
                 p.name
             );
-            let status = if darf { "unsubscribed" } else { "subscribed" };
+            // Stufe C: abgemeldet werden nur die Abos der erlaubten Newsletter; die Person erst, wenn keines bleibt.
+            for nl in n {
+                let soll = if p.darf("kontakte.abmelden", *nl) {
+                    "unsubscribed"
+                } else {
+                    "subscribed"
+                };
+                assert_eq!(
+                    w.e.abo_status(*id, *nl).await,
+                    soll,
+                    "Abo {m}/{nl}: {}",
+                    p.name
+                );
+            }
+            let alle = n.iter().all(|nl| p.darf("kontakte.abmelden", *nl));
+            let status = if alle { "unsubscribed" } else { "subscribed" };
             assert_eq!(w.e.kontakt_status(*id).await, status, "{m}: {}", p.name);
-            sqlx::query("UPDATE contacts SET status = 'subscribed' WHERE id = ?")
-                .bind(id)
-                .execute(w.e.st.pool())
-                .await
-                .unwrap();
+            for q in [
+                "UPDATE contacts SET status = 'subscribed' WHERE id = ?",
+                "UPDATE abos SET status = 'subscribed' WHERE contact_id = ?",
+            ] {
+                sqlx::query(q)
+                    .bind(id)
+                    .execute(w.e.st.pool())
+                    .await
+                    .unwrap();
+            }
             // Adresse ändern: fremde Personen gibt es nicht
             let darf = p.sieht("kontakte.aendern", n);
             let r =
@@ -713,7 +738,9 @@ async fn rechte_gelten_je_gruppe_und_vereinigen_sich() {
     let lesen1 = gruppen.iter().find(|g| g.name == "Lesen1").unwrap();
     assert!(!lesen1.alle_newsletter);
     assert_eq!(lesen1.newsletter, vec![n1]);
-    benutzer::gruppe_newsletter_setzen(&e.st, lesen1.id, true, &[], None, Utc::now())
+    let rights: Vec<&str> = lesen1.rechte.iter().map(String::as_str).collect();
+    let all = Some((true, &[][..]));
+    benutzer::gruppe_setzen(&e.st, lesen1.id, &rights, all, None, Utc::now())
         .await
         .unwrap();
     assert_eq!(
@@ -904,12 +931,21 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
     let r = w.e.post(&chef, "/verwaltung/api/gruppen", json!({"name": "Neu2", "rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [n2]}})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let id = r.json()["id"].as_u64().unwrap();
-    // Ändern
+    // Ändern: Rechte und Auswahl zusammen; eine eigene Route nur für die Auswahl gibt es nicht.
+    let rechte_url = format!("/verwaltung/api/gruppen/{id}/rechte");
     let r =
         w.e.post(
             &chef,
             &format!("/verwaltung/api/gruppen/{id}/newsletter"),
-            json!({"alle": false, "ids": [n1, n2]}),
+            json!({"alle": true}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED, "{}", r.body);
+    let r =
+        w.e.post(
+            &chef,
+            &rechte_url,
+            json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [n1, n2]}}),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -920,7 +956,7 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
         .find(|g| g.id == id)
         .unwrap();
     assert_eq!(g.newsletter, vec![n1, n2]);
-    // Eine Auswahl braucht einen Newsletter dieses Kunden.
+    // Eine Auswahl braucht einen Newsletter dieses Kunden; beim Anlegen entsteht sonst gar keine Gruppe.
     for body in [
         json!({"alle": false, "ids": []}),
         json!({"alle": false, "ids": [999_999]}),
@@ -928,14 +964,29 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
         let r =
             w.e.post(
                 &chef,
-                &format!("/verwaltung/api/gruppen/{id}/newsletter"),
-                body,
+                &rechte_url,
+                json!({"rechte": ["kontakte.lesen"], "newsletter": body}),
             )
             .await;
         assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        let r =
+            w.e.post(
+                &chef,
+                "/verwaltung/api/gruppen",
+                json!({"name": "Halb", "rechte": ["kontakte.lesen"], "newsletter": body}),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        assert!(
+            !benutzer::gruppen(&w.e.st)
+                .await
+                .unwrap()
+                .iter()
+                .any(|g| g.name == "Halb"),
+            "group created although its newsletters were rejected"
+        );
     }
     // Rechte und Auswahl gehen in einer Anfrage und gelten ganz oder gar nicht.
-    let rechte_url = format!("/verwaltung/api/gruppen/{id}/rechte");
     let newsletter_zeilen = || async {
         benutzer::protokoll(&w.e.st, 200)
             .await
@@ -986,8 +1037,8 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
     let r =
         w.e.post(
             nur1,
-            &format!("/verwaltung/api/gruppen/{id}/newsletter"),
-            json!({"alle": true}),
+            &rechte_url,
+            json!({"rechte": [], "newsletter": {"alle": true}}),
         )
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
@@ -1042,6 +1093,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
     let nur_eins = e.zur_wahl(n1).await;
     for (name, args) in [
         ("bericht", json!({"id": v2})),
+        ("check_draft", json!({"id": v2})),
         ("test_mail_senden", json!({"id": v2})),
         ("freigeben", json!({"id": v2, "freigabe_code": "000000"})),
         ("anhalten", json!({"id": v2})),
