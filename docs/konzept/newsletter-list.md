@@ -1,0 +1,184 @@
+# Aus Kunden werden Newsletter
+
+<style>
+  body { font-size: 9pt; line-height: 1.32; }
+  h2 { margin: 4.5mm 0 1.8mm; }
+  table { table-layout: auto; font-size: 8.2pt; margin: 1.5mm 0 3mm; }
+  th, td { padding: 1.1mm 1.8mm; }
+  p, ul { margin: 1.8mm 0; }
+  pre { margin: 1.5mm 0; padding: 2mm 3mm; }
+  .picture { break-before: page; margin: 0; }
+  .picture img { max-height: 258mm; display: block; margin: 0 auto; }
+</style>
+
+Konzept vom 20.12.2026. Noch nichts davon ist gebaut. Alle Namen und Adressen in den Bildern sind erfunden.
+
+**Kurz:** Was heute „Kunde“ heißt, heißt künftig **Newsletter**: eine Anmeldeliste mit allem, was dazugehört.
+Newsletter lassen sich in **Gruppen** legen. Rechte gibt es je Newsletter oder je Gruppe. Jeder Newsletter hat
+seine eigene Adressliste, eine gemeinsame Liste gibt es nicht. Links, Website-Anbindung und Daten bleiben, wie sie
+sind; es wird keine Adresse kopiert und keine Mail verschickt.
+
+## Deine 9 Fragen
+
+Antwort reicht so: „alles wie empfohlen“ oder „3 anders: …“.
+
+| # | Frage | Empfehlung | Sonst |
+|---|---|---|---|
+| 1 | Newsletter-Gruppen nur in einer Ebene, ein Newsletter in höchstens einer Gruppe? (Bild 1, 2, 4) | **Ja.** Jeder sieht auf einen Blick, wer Zugriff hat. | Verschachtelt oder mehrfach: flexibler, aber kaum durchschaubar. |
+| 2 | Rechte als **Rollen**, einmal festgelegt, je Person für einen Newsletter oder eine Gruppe vergeben? (Bild 3) | **Ja.** Ersetzt die heutigen Rechte-Gruppen, die je Kunde einzeln gepflegt werden. | Rechte-Gruppen je Newsletter behalten: weniger Umbau, aber jede Änderung mehrfach. |
+| 3 | Dieselbe Adresse in zwei Newslettern sind zwei getrennte Einträge, Abmelden gilt nur dort? (Bild 5) | **Ja.** So ist die Datenbank heute schon gebaut. | Ein Knopf „von allen abmelden“: bräuchte doch eine übergreifende Liste. |
+| 4 | Wer nur vorgemerkt ist: eine angekündigte Mail mit Einladung zum Anmelden, nach 30 Tagen ohne Anmeldung löschen? | **Ja.** Sie hören wie angekündigt einmal, danach bleibt nichts liegen. | Sofort löschen: die Angekündigten hören nie etwas. |
+| 5 | Das alte „Vormerken“ läuft weiter, bis die Website umgestellt ist; danach normale Anmeldung mit Tag und neuem Einwilligungstext? | **Ja.** Aus einem „Benachrichtigt mich“ wird nie still ein Abo. | Sofort umstellen: neuer Text muss vorher auf der Website stehen. |
+| 6 | Empfänger zwischen Newslettern verschieben bleibt, nur für den Betreiber, mit Hinweis zur Einwilligung? (Bild 6) | **Ja.** Wird für falsch einsortierte Importe gebraucht. | Streichen: dann nur Export und Import, der Nachweis geht verloren. |
+| 7 | Löschen in zwei Stufen: „Stilllegen“ (rückgängig) und „Endgültig löschen“ mit Download vorher, ohne Wartefrist? (Bild 7) | **Ja.** „Stilllegen“ ist schon das Sicherheitsnetz. | Mit 30 Tagen Frist: Sicherheitsnetz, aber Daten bleiben länger als gewollt. |
+| 8 | Anmelde-Mails (offenes Review): nur eine Ebene je Newsletter, die Vormerk-Mail entfällt? | **Ja.** Weniger zu bauen. | Zusätzlich je Tag eigene Texte: widerspricht „Tags ohne Bestätigung“. |
+| 9 | Reihenfolge: erst der Umbau (Schritt 1 und 2), dann die neuen Seiten (Ansichten, Domains, Speichergrenze)? | **Ja.** Sonst werden die Seiten zweimal gebaut. | Parallel: schneller sichtbar, mehr Nacharbeit. |
+
+## Aufbau
+
+```
+Newsletter-Gruppe          (freiwillig; regelt nur Ordnung und Zugriff)
+└─ Newsletter              (heute: Kunde)
+   ├─ Empfänger, Tags, Adressgruppen, Import, Export, Abmeldungen, Sperren
+   ├─ Entwürfe, Versände, Berichte
+   ├─ Formulare, Website-Schlüssel, Anmeldeseite
+   └─ Absender, Mailserver, Adresse in E-Mails, Bilder, Einstellungen
+```
+
+**Datenmodell.** Der heutige Kunden-Datensatz *wird* der Newsletter: gleicher Name, gleiche Kennungen, gleiche
+Schlüssel. Die zweite, innere Listen-Ebene (heute genau eine Liste je Kunde) bleibt unsichtbar und wird erst in einem
+späteren Schritt entfernt. Neu sind nur Gruppen und Rollen. Keine Gruppe entsteht von selbst.
+
+| Gehört zum Newsletter | Anmerkung |
+|---|---|
+| Mailserver, Absender, Antwort-Adresse | eigener Server (gehört genau einem) oder gemeinsamer mit eigenem Absender |
+| Domain bzw. Adresse in E-Mails | eine Domain gehört genau einem Newsletter |
+| Website-Schlüssel, SDK, Formulare, Anmeldeseite, Abmelde- und Bestätigungslinks | alles bleibt gültig |
+| Entwürfe, Versände, Bilder und Anhänge | samt Speichergrenze; Vorlagen gibt es heute nicht, es kommen keine dazu |
+| Tags, Adressgruppen, Ansichten, Impressum, Datenschutz, Farbe, Texte, Anmelde-Mails, Test-Adressen, Protokoll | |
+
+Eine **Newsletter-Gruppe** hat nur einen Namen: keine eigenen Einstellungen, keine gemeinsame Liste, kein Versand an
+die ganze Gruppe.
+
+## Die Seite „Newsletter“
+
+Sie ersetzt die Seite „Kunden“. Gruppen anlegen und Newsletter hineinlegen kann nur der Betreiber, weil sich damit
+ändert, wer Adressen sieht. Die bisherigen Adressgruppen bei den Empfängern heißen überall „Adressgruppe“, damit
+„Gruppe“ nur eines bedeutet.
+
+## Rechte
+
+- **Zugriff** = Person + Rolle + ein Newsletter *oder* eine Gruppe. Der Betreiber darf immer alles.
+- Eine Gruppen-Rolle gilt für alle Newsletter in der Gruppe, auch für später hinzugefügte. Wird ein Newsletter
+  herausgenommen, endet der Zugriff sofort.
+- Wer Personen verwalten darf, kann nur dort und nur bis zu den eigenen Rechten Zugriff geben (wie heute).
+- Alle bisherigen Kunden-Rechte werden Newsletter-Rechte. Gleiche Rechte-Gruppen verschiedener Kunden werden zu
+  einer Rolle; abweichende behalten ihren Namen mit Zusatz. Ein Test vergleicht je Person vorher und nachher:
+  **niemand gewinnt oder verliert ein Recht.**
+
+## Adressliste und Tags
+
+Jeder Newsletter führt seine ganze Liste selbst: Import, Export, Tags, Abmeldungen, unzustellbare und gesperrte
+Adressen. Es gibt keine globale Liste und keine Suche über alle Newsletter. Folge: Eine Auskunfts- oder
+Löschanfrage einer Person wird je Newsletter geprüft, und eine unzustellbare Adresse in A ist in B noch unbekannt.
+
+**Tags ohne eigene Bestätigung.** Tags filtern nur, wer unter den Angemeldeten eine Mail bekommt:
+
+| Wer bekommt den Tag (Formular, SDK) | Was passiert |
+|---|---|
+| Schon angemeldet | Tag sofort, keine Mail |
+| Neu oder noch nicht bestätigt | eine normale Bestätigungsmail; der Tag hängt danach dran, Nachweis wie heute |
+| Abgemeldet | wie heute: erst neu bestätigen |
+| Unzustellbar oder gesperrt | nichts |
+| Ein Mitarbeiter setzt den Tag | nur der Tag, keine Mail |
+
+Zu beachten: Wer eine fremde Adresse kennt, kann ihr über das öffentliche Formular ein Thema dazusetzen. Er kann
+niemanden neu anmelden.
+
+## Empfänger verschieben
+
+Ersetzt „Anderem Kunden zuweisen“; die Regeln bleiben: nur der Betreiber, Haken zur Einwilligung, bei gleicher
+Adresse ein Eintrag (eine Abmeldung bleibt eine Abmeldung, beide Nachweise bleiben), alte Links bleiben gültig, für
+eine ganze Liste den Namen eintippen. Entwürfe und andere Dinge lassen sich wie heute mitverschieben.
+
+## Newsletter löschen
+
+Ersetzt die Karte „Kunden löschen“. **Stilllegen:** keine Anmeldung, kein Versand, alle Daten bleiben, jederzeit
+zurück. **Endgültig löschen:** nur Betreiber; vorher Zahlen ansehen und Adressen samt Nachweisen herunterladen,
+Namen eintippen, mit Passkey oder Passwort bestätigen. Gelöscht werden Adressen, Einwilligungen, Entwürfe,
+Versände, Tags, Formulare, Bilder, Domains, Website-Schlüssel und der eigene Mailserver; beim gemeinsamen nur die
+Freigabe. Ein Protokolleintrag ohne Adressen bleibt. Laufende Versände werden vorher angehalten. Ein alter
+Abmeldelink, der den Server noch erreicht, zeigt: „Diese Liste gibt es nicht mehr, Sie bekommen keine Mails mehr.“
+
+## Umstellung des Bestands
+
+Jeder Kunde wird eins zu eins ein Newsletter. Vorher prüft die Umstellung, dass jeder Kunde genau eine innere Liste
+hat; sonst bricht sie ab, ohne etwas zu ändern. Gebaut wird in Schritten, jeder für sich lauffähig: erst neue
+Tabellen und Felder dazu, Altes erst ganz am Ende entfernen.
+
+| # | Inhalt (Größe) | Rückweg auf die alte Version |
+|---|---|---|
+| 1 | Wort „Newsletter“ in Oberfläche und MCP, Umschalter, Seite „Newsletter“, Gruppen (mittel) | ohne Verlust; die alte Version kennt die Gruppen nicht |
+| 2 | Rollen und Zugriff (groß) | Rechte wie am Umstellungstag; später Vergebenes fehlt, bis wieder umgestellt ist |
+| 3 | Stilllegen und Löschen (mittel) | möglich; Gelöschtes kommt nur aus der Datensicherung zurück |
+| 4 | Tags ohne eigene Bestätigung (mittel) | möglich |
+| 5 | Aufräumen: innere Liste und Vormerkung entfernen, Datenbanknamen auf Englisch (mittel) | nur aus der Datensicherung; erst nach längerem Betrieb |
+
+**Nur Vorgemerkte** (den Live-Bestand habe ich nicht angesehen): Sie stehen als „nur vorgemerkt“ in der Liste ihres
+Newsletters und bekommen keine Newsletter-Mail. Die eine angekündigte Mail lädt zum Anmelden ein; wer sich 30 Tage
+lang nicht anmeldet, wird gelöscht (Frage 4). Ihre Einwilligung „benachrichtigt mich“ wird nie als Abo gewertet.
+
+## Website-Anbindung (SDK) und MCP
+
+- Website-Schlüssel, Formular-Nummern und alle öffentlichen Links bleiben. Keine Website muss sich sofort ändern.
+- Die Angabe `newsletter:` im SDK wird weiter angenommen. `preregister` verhält sich wie bisher (Frage 5).
+- MCP: `newsletter` meint künftig die ganze Einheit. `kunde`/`customer` und die alten Werkzeugnamen
+  (`kunden`, `customer_*`) gelten eine Version lang als Zweitname. `newsletter_liste`, das heute Versände
+  auflistet, heißt dann `campaign_list`.
+- Die Verwaltungs-Adressen `/verwaltung/kunden…` werden zusammen mit der Umstellung der Pfade auf Englisch neu.
+
+## Folgen für das Review „Anmelde-Mails“
+
+Es bleibt nur eine Ebene (je Newsletter) statt Kunde, Newsletter und Tag; die Vormerk-Mail je Tag entfällt. Deine
+Fragen 1, 3 und 4 dort kannst du wie geplant beantworten.
+
+## Laufende Karten
+
+**Bis zu deinem Ja nicht bauen:**
+
+- Anmelde-Mails bearbeiten (DD603CB1)
+- Interessentenliste: Texte und Einbau in die Website (C64936EE)
+- Gespeicherte Ansichten „für alle dieses Kunden“ (7E4452B8); Filterleiste, Teil „Personen“ (CCB3DE14)
+- Domains & Website (5F17216F, 3E4351D2); Speichergrenze je Kunde (18296090)
+- „Anderem Kunden zuweisen“ bei den Entwürfen (706E4407)
+- Verwaltung für Menschen optimieren (BB05585F); Pfade auf Englisch (E6D09A52)
+
+**Fällt durch den Umbau weg:**
+
+- Newsletter anlegen innerhalb eines Kunden (326E3BDA): wird geschlossen
+- Kunden löschen (2599BBF6): wird „Newsletter löschen“; bis zum Ja nur die Grundlage, die beides braucht
+- Rechte je Newsletter (439689C7): vom neuen Rechtemodell abgelöst
+- „Tag ordnet einen Newsletter zu“ (Teil von BD23868F)
+
+**Läuft weiter:** Tags beim Versand und Empfänger-Filter (5D74036B, 57365F12, 120147AB, 870B3BA2), Entwurfs-Seite
+(75584588, 51A9F673, 7B5355B7, 06C0B994, CB582188), Übersicht und Seitenleiste (BB3B43B3, 09E7441E, 9C68877E),
+Personen und Bearbeiten (325F6B9C, D3F4F627, A47DE3A2, A5901377), Mailserver (535C313E, 9BF35111), Protokoll
+(D39D6B66, 5F5BE8B7, 2B753129), Import (BCFD0D25), Medien (C239C2E6, 9BBD31B3, 72C5B292), Torwache und eigene
+Signatur (C613767C, E91A311F). Wo dort „Kunde“ steht, wird daraus „Newsletter“.
+
+**Unabhängig von deiner Antwort nötig:** Tags als Filter über die Angemeldeten (läuft bereits) und eine Routine
+samt Test, die alle Daten eines Newsletters löscht (heute: eines Kunden).
+
+<p class="picture"><img src="../../target/concept-images/newsletter-list/1-switcher.png" alt="Bild 1: Umschalter"></p>
+
+<p class="picture"><img src="../../target/concept-images/newsletter-list/2-newsletters.png" alt="Bild 2: Seite Newsletter"></p>
+
+<p class="picture"><img src="../../target/concept-images/newsletter-list/3-access.png" alt="Bild 3: Zugriff einer Person"></p>
+
+<p class="picture"><img src="../../target/concept-images/newsletter-list/4-group-confirm.png" alt="Bild 4: Newsletter in eine Gruppe legen"></p>
+
+<p class="picture"><img src="../../target/concept-images/newsletter-list/5-recipients.png" alt="Bild 5: Adressliste"></p>
+
+<p class="picture"><img src="../../target/concept-images/newsletter-list/6-move.png" alt="Bild 6: Empfänger verschieben"></p>
+
+<p class="picture"><img src="../../target/concept-images/newsletter-list/7-delete.png" alt="Bild 7: Newsletter löschen"></p>

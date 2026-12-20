@@ -1958,3 +1958,16 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   zu X“ daneben. **Verworfen:** die Mitgliedschaft löschen, denn „Entsperren“ soll den Zugang wie vorher zurückgeben.
 - **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
 
+
+## 2026-12-20 – Aus Kunden werden Newsletter (Konzept, wartet auf Linos Ja)
+
+Vorgabe (Lino, 19:24 und 19:27): getrennt wird nach Newsletter, Newsletter lassen sich gruppieren, Rechte laufen über
+Gruppen; jeder Newsletter hat seine eigene Adressliste, keine globale. Konzept: `docs/konzept/newsletter-list.md`.
+
+- **Vorschlag:** Der Kunden-Datensatz wird eins zu eins der Newsletter (keine Adresse wird kopiert, Links und
+  Schlüssel bleiben). Grund: Die Trennung nach Kunde ist bereits genau die Trennung, die ein Newsletter braucht.
+- **Vorschlag:** Gruppen in einer Ebene nur für Ordnung und Zugriff; Rechte als einmal definierte Rollen je Newsletter
+  oder Gruppe. Verworfen: verschachtelte Gruppen (nicht mehr durchschaubar), gemeinsame Adressliste (Vorgabe).
+- **Löst nach dem Ja ab:** die eigene Mail für Vorgemerkte und die Bestätigung je Liste samt „von allen abmelden“
+  (Einträge vom 10.12. und 17.12.). Bis dahin gelten diese weiter.
+- **Bis zum Ja nicht gebaut:** neue Funktionen rund um „Kunde“; Tags als Empfänger-Filter laufen weiter.
