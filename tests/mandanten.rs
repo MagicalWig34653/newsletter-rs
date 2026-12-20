@@ -33,11 +33,16 @@ const PUBLIC: &str = "http://news.example.test";
 #[derive(Default)]
 struct MemMailer {
     sent: Mutex<Vec<(String, Mail)>>,
+    /// Sending over this host fails like an unreachable server.
+    down: Mutex<Option<String>>,
 }
 
 #[async_trait::async_trait]
 impl Mailer for MemMailer {
     async fn send(&self, ms: &Mailserver, mail: Mail) -> Result<(), SendError> {
+        if self.down.lock().unwrap().as_deref() == Some(ms.host.as_str()) {
+            return Err(SendError::Temporary("smtp: connection error".into()));
+        }
         self.sent
             .lock()
             .unwrap()
@@ -2259,4 +2264,173 @@ async fn the_assistant_manages_global_servers_with_the_same_rights() {
     )
     .await;
     assert!(failed && text.contains("Beispielverein"), "{text}");
+}
+
+/// A shared server that is the default of a second customer, with one released campaign of theirs.
+async fn used_global_server(e: &Env, chef: &Wer) -> (u64, Wer, Value) {
+    let two = e.kunde(chef, "Beispielverein").await;
+    let who = chef.bei(two);
+    let id = e
+        .post(Some(chef), SERVERS, global_server(json!({})))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    e.post(Some(&who), &format!("{SERVERS}/{id}/standard"), json!({}))
+        .await
+        .ok();
+    sqlx::query(
+        "INSERT INTO contacts (mandant_id, email, status, source, unsubscribe_token) \
+         VALUES (?, 'leser@example.test', 'subscribed', 'test', 'tok-leser')",
+    )
+    .bind(two)
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    let v = e
+        .post(
+            Some(&who),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Vereinsnachricht", "text": "Hallo"}),
+        )
+        .await
+        .ok()["id"]
+        .clone();
+    let campaign = format!("/verwaltung/api/versaende/{v}");
+    e.post(Some(&who), &format!("{campaign}/test"), json!({}))
+        .await
+        .ok();
+    let (_, test) = e.mail_an("chef@example.test").await;
+    let code: String = test
+        .body
+        .split("Freigabe-Code: ")
+        .nth(1)
+        .unwrap()
+        .chars()
+        .take(6)
+        .collect();
+    e.post(
+        Some(&who),
+        &format!("{campaign}/freigeben"),
+        json!({"code": code}),
+    )
+    .await
+    .ok();
+    (id, who, v)
+}
+
+async fn run_sending(e: &Env) {
+    versand::run_once(&e.st, e.mail.as_ref(), &settings(PUBLIC), Utc::now())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_used_global_server_is_switched_only_after_a_test_mail_over_the_new_settings() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let (id, _, _) = used_global_server(&e, &chef).await;
+    let path = format!("{SERVERS}/{id}");
+    *e.mail.down.lock().unwrap() = Some("127.0.0.2".into());
+    let r = e
+        .post(
+            Some(&chef),
+            &path,
+            global_server(json!({"host": "127.0.0.2"})),
+        )
+        .await;
+    assert!(!r.status.is_success(), "{}", r.body);
+    assert!(r.body.contains("Nicht gespeichert"), "{}", r.body);
+    let list = e.get(Some(&chef), SERVERS).await.ok();
+    assert_eq!(
+        entry(&list, "global_servers", "Sammelpost")["host"],
+        "127.0.0.1"
+    );
+    let saved = e
+        .post(
+            Some(&chef),
+            &path,
+            global_server(json!({"host": "127.0.0.3"})),
+        )
+        .await
+        .ok();
+    assert_eq!(saved["test_an"], "chef@example.test", "{saved}");
+    let list = e.get(Some(&chef), SERVERS).await.ok();
+    assert_eq!(
+        entry(&list, "global_servers", "Sammelpost")["host"],
+        "127.0.0.3"
+    );
+}
+
+#[tokio::test]
+async fn an_approved_send_keeps_its_sender_and_the_report_keeps_the_server_name() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let (id, who, v) = used_global_server(&e, &chef).await;
+    e.post(
+        Some(&chef),
+        &format!("{SERVERS}/{id}"),
+        global_server(json!({"bezeichnung": "Neuer Name", "passwort": "",
+            "absender_adresse": "neu@example.test"})),
+    )
+    .await
+    .ok();
+    run_sending(&e).await;
+    assert_eq!(
+        e.mail_an("leser@example.test").await.0,
+        "versand@example.test"
+    );
+    let got = e
+        .get(Some(&who), &format!("/verwaltung/api/versaende/{v}"))
+        .await
+        .ok();
+    assert_eq!(got["versand"]["status"], "done", "{got}");
+    assert_eq!(
+        got["versand"]["mailserver"]["bezeichnung"], "Sammelpost",
+        "{got}"
+    );
+}
+
+#[tokio::test]
+async fn a_changed_outgoing_server_pauses_approved_sends_until_they_are_resumed() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let (id, who, v) = used_global_server(&e, &chef).await;
+    e.post(
+        Some(&chef),
+        &format!("{SERVERS}/{id}"),
+        global_server(json!({"host": "127.0.0.3"})),
+    )
+    .await
+    .ok();
+    let campaign = format!("/verwaltung/api/versaende/{v}");
+    let got = e.get(Some(&who), &campaign).await.ok();
+    assert_eq!(got["versand"]["status"], "paused", "{got}");
+    assert_eq!(got["versand"]["pause_reason"], "mail_server_changed");
+    e.post(Some(&who), &format!("{campaign}/fortsetzen"), json!({}))
+        .await
+        .ok();
+    run_sending(&e).await;
+    e.mail_an("leser@example.test").await;
+}
+
+#[tokio::test]
+async fn an_outage_of_the_chosen_server_names_the_affected_send_and_the_reason() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let (_, who, v) = used_global_server(&e, &chef).await;
+    *e.mail.down.lock().unwrap() = Some("127.0.0.1".into());
+    run_sending(&e).await;
+    let got = e
+        .get(Some(&who), &format!("/verwaltung/api/versaende/{v}"))
+        .await
+        .ok();
+    let reason = got["bericht"]["outage"].as_str().unwrap_or_default();
+    assert!(reason.contains("Postausgang"), "{got}");
+    let overview = e.get(Some(&who), "/verwaltung/api/uebersicht").await.ok();
+    let text = overview["warnungen"].to_string();
+    assert!(
+        text.contains("Vereinsnachricht") && text.contains("Sammelpost"),
+        "{overview}"
+    );
 }
