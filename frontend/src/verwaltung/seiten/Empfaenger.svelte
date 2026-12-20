@@ -279,7 +279,7 @@
       {:else if d.gesamt > selected.length}
         <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d.gesamt)} Treffer dieses Filters auswählen</Button>
       {/if}
-      <span class="ml-auto flex gap-2">
+      <span class="ml-auto flex flex-wrap justify-end gap-2">
         <Button variant="ghost" onclick={clearSelection}>Auswahl aufheben</Button>
         {#if assignable && !everyHit}
           <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
