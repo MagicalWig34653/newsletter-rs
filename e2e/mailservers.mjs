@@ -66,9 +66,20 @@ async function mailServers(p) {
 const customerSwitch = (p) => p.locator('label > select.feld-auswahl').filter({ visible: true }).first();
 
 async function chooseCustomer(p, name) {
-  await customerSwitch(p).selectOption({ label: name });
-  await p.waitForLoadState('networkidle');
+  const selector = customerSwitch(p);
+  const selected = selector.locator('option:checked');
+  if (await selected.textContent() !== name) {
+    // Switching customers loads a new dashboard document, even from the dashboard itself.
+    await Promise.all([
+      p.waitForEvent('framenavigated', (frame) => (
+        frame === p.mainFrame() && new URL(frame.url()).pathname === '/verwaltung'
+      )),
+      selector.selectOption({ label: name }),
+    ]);
+    await h1(p, 'Übersicht');
+  }
   await mailServers(p);
+  assert.equal(await selected.textContent(), name);
 }
 
 // ---------------------------------------------------------------- Operator: two more customers, one staff member
