@@ -380,6 +380,8 @@ pub struct Query {
     pub to: Option<String>,
     pub before: Option<u64>,
     pub limit: Option<u32>,
+    /// Customer for a download (a link cannot send the header of the customer switch).
+    pub kunde: Option<u64>,
 }
 
 impl Query {

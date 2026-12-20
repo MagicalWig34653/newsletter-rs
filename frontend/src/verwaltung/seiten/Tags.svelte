@@ -7,6 +7,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, geheZu as navigate, href, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
+  import ObjectHistory from '../ObjectHistory.svelte';
   import Feld from '../Feld.svelte';
   import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -198,6 +199,7 @@
           <Dialog.Title>{mailMode ? 'Bestätigungs-Mail bearbeiten' : schritt === 'neu' ? 'Neuer Tag' : 'Tag bearbeiten'}</Dialog.Title>
           {#if mailMode}<Dialog.Description>Dieser Text gilt für die Formulare dieses Kunden, die den Tag „{gewaehlt?.name}“ setzen und eine Bestätigungs-Mail senden.</Dialog.Description>{/if}
         </Dialog.Header>
+        {#if schritt === 'bearbeiten' && gewaehlt && !mailMode}<p class="m-0 text-sm"><ObjectHistory type="tag" id={gewaehlt.id} back="/tags" backLabel="zu den Tags" /></p>{/if}
         {#if !mailMode}
         <Feld id="tag-name" titel="Name" fehler={nameFehler}>
           <Input id="tag-name" class="h-10" maxlength={100} autocomplete="off" required bind:value={name} aria-invalid={nameFehler ? 'true' : undefined} aria-describedby={nameFehler ? 'tag-name-fehler' : undefined} />

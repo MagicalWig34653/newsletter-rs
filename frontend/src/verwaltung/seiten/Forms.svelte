@@ -8,6 +8,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { adminRequest as request, hasPermission, href } from '../api.svelte';
   import PageHeader from '../Kopf.svelte';
+  import ObjectHistory from '../ObjectHistory.svelte';
   import Field from '../Feld.svelte';
   import Assign from '../Assign.svelte';
   import LoadError from '../Ladefehler.svelte';
@@ -375,6 +376,7 @@
         <Dialog.Header>
           <Dialog.Title>{step === 'create' ? 'Neues Formular' : 'Formular bearbeiten'}</Dialog.Title>
         </Dialog.Header>
+        {#if step !== 'create' && selected}<p class="m-0 text-sm"><ObjectHistory type="form" id={selected.id} back="/formulare" backLabel="zu den Formularen" /></p>{/if}
         <Field id="form-name" label="Name" hint="Nur für Sie. Er erscheint als Herkunft beim Eintrag." error={fieldErrors.name}>
           <Input id="form-name" class="h-10" maxlength={100} autocomplete="off" required bind:value={name} aria-invalid={fieldErrors.name ? 'true' : undefined} aria-describedby={fieldErrors.name ? 'form-name-hinweis form-name-fehler' : 'form-name-hinweis'} />
         </Field>

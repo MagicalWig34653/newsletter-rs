@@ -13,6 +13,7 @@
   import Laden from '../Laden.svelte';
   import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
+  import ObjectHistory from '../ObjectHistory.svelte';
 
   let { id }: { id: string } = $props();
 
@@ -497,6 +498,7 @@
         {:else}
           <p class="m-0 text-sm text-muted-foreground">Noch keine Einträge.</p>
         {/if}
+        <p class="mt-3 mb-0 text-sm"><ObjectHistory type="user" id={person.id} back={`/personen/person/${person.id}`} backLabel="zur Person" /></p>
       </section>
     </div>
   {/if}

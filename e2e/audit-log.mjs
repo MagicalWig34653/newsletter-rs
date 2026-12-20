@@ -5,7 +5,7 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, useWideFont, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, ADMIN_LINK, MEMBER_LINK, AUDIT_IMAGES: IMAGES } = process.env;
@@ -187,6 +187,27 @@ await message('Person: Clara Chef');
 
 // ---------------------------------------------------------------- The link of an entry leads to the object
 await p.getByRole('link', { name: 'Herbstfest', exact: true }).first().click();
+await h1('Herbstfest');
+assert.equal(new URL(p.url()).pathname, `/verwaltung/drafts/${draft}`);
+
+// ---------------------------------------------------------------- "Verlauf ansehen" on the draft: the log, already filtered, and back
+const history = p.getByTestId('object-history');
+await history.waitFor();
+assert.match(await history.innerText(), /Zuletzt geändert von Clara Chef über den Assistenten · .+ · Verlauf ansehen/);
+await images('history-draft');
+await history.getByRole('link', { name: 'Verlauf ansehen' }).click();
+await h1('Protokoll');
+await message('Entwurf „Herbstfest“');
+await count(2);
+await images('history-log');
+// The table holds exactly the two entries on screen, no addresses.
+const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('link', { name: 'Als Tabelle herunterladen' }).click()]);
+assert.equal(download.suggestedFilename(), 'protokoll.csv');
+const csv = readFileSync(await download.path(), 'utf8').trim().split('\n');
+assert.equal(csv.length, 3, csv.join('\n'));
+assert.ok(csv.slice(1).every((line) => line.includes('Herbstfest')), csv.join('\n'));
+assert.ok(!csv.join('').includes('@example.test'));
+await p.getByRole('link', { name: 'Zurück zum Entwurf' }).click();
 await h1('Herbstfest');
 assert.equal(new URL(p.url()).pathname, `/verwaltung/drafts/${draft}`);
 

@@ -4121,9 +4121,12 @@ fn audit_filter(q: crate::audit::Query) -> Result<crate::audit::Filter, Response
 /// The log as a CSV file: the same filters and the same right as looking at it, the words of the page, no addresses.
 async fn audit_log_export(
     State(a): St,
-    h: HeaderMap,
+    mut h: HeaderMap,
     Query(q): Query<crate::audit::Query>,
 ) -> Response {
+    if let Some(m) = q.kunde {
+        h.insert("x-mandant", HeaderValue::from(m));
+    }
     let s = tor!(a, h, false, Some("benutzer.verwalten"));
     let filter = match audit_filter(q) {
         Ok(f) => f,
