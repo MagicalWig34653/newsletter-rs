@@ -60,7 +60,7 @@ for (const modus of ['hell', 'dunkel']) {
     await shot('exceeds', 'Hier prüfen: Oben steht, warum man an Vera nichts am Zugang ändern kann.');
     await p.getByRole('link', { name: 'Alle Personen' }).click();
 
-    await p.getByRole('button', { name: 'Person einladen' }).click();
+    await p.getByRole('button', { name: 'Person anlegen' }).click();
     await checkLocked(dialog);
     await shot('invite', 'Hier prüfen: Jede gesperrte Gruppe nennt ihren Grund und hat ein gestricheltes Kästchen.', false);
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
@@ -85,7 +85,7 @@ for (const modus of ['hell', 'dunkel']) {
     await p.getByRole('link', { name: 'Alle Personen' }).click();
     const card = p.getByRole('listitem').filter({ hasText: 'paul@example.test' });
     await card.getByText('entfernt', { exact: true }).waitFor();
-    assert.equal(await card.getByText('Einladung offen').count(), 0, 'no open invitation for a removed person');
+    assert.equal(await card.getByText('noch nicht eingerichtet').count(), 0, 'no open invitation for a removed person');
     // Text on the card of a removed person stays readable (WCAG 1.4.3), including any fading of the card.
     const contrast = (locator) =>
       locator.evaluate((el) => {
@@ -119,10 +119,10 @@ for (const modus of ['hell', 'dunkel']) {
     }
     await shot('removed', 'Hier prüfen: Die Karte von „Paul Pflege“ ist gut lesbar und steht als „entfernt“ da.');
 
-    await p.getByRole('button', { name: 'Person einladen' }).click();
+    await p.getByRole('button', { name: 'Person anlegen' }).click();
     await dialog.getByLabel('Name').fill('Paul Pflege');
     await dialog.getByLabel('E-Mail-Adresse').fill('paul@example.test');
-    await dialog.getByRole('button', { name: 'Einladen' }).click();
+    await dialog.getByRole('button', { name: 'Anlegen und einladen' }).click();
     await dialog.getByText('Paul Pflege wurde entfernt').waitFor();
     await shot('reinvite', 'Hier prüfen: Neu einladen nennt den Zustand und den Weg zurück („Entsperren“).', false);
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();

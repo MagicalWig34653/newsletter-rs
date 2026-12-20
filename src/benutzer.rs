@@ -292,6 +292,7 @@ pub(crate) const LETZTER: &str =
     "Das geht nicht: Danach gäbe es niemanden mehr, der Personen verwalten darf.";
 pub(crate) const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
 const ANDERSWO: &str = "Diese Person hat auch Zugang bei anderen Kunden oder verwaltet alle. Hier lassen sich nur ihre Gruppen ändern.";
+const OWN_LINK: &str = "Für sich selbst geht das unter „Mein Konto“.";
 const SELF_REMOVE: &str = "Das geht nicht: Sich selbst kann man nicht entfernen.";
 pub const PERSON_EXCEEDS: &str = "Diese Person darf mehr als Sie. Ändern, sperren oder entfernen kann sie nur, wer mindestens so viel darf.";
 const GROUP_EXCEEDS: &str = "Diese Gruppe darf mehr als Sie. Vergeben und ändern kann sie nur, wer mindestens so viel darf.";
@@ -681,15 +682,18 @@ async fn link_eintragen(
     ip: Option<&str>,
     ttl: Duration,
     now: DateTime<Utc>,
+    replaces_access: bool,
 ) -> Result<String, StoreError> {
     let token = crate::links::new_token();
     sqlx::query(
-        "INSERT INTO setup_links (user_id, token_hash, expires_at, requested_ip) VALUES (?, ?, ?, ?)",
+        "INSERT INTO setup_links (user_id, token_hash, expires_at, requested_ip, replaces_access) \
+         VALUES (?, ?, ?, ?, ?)",
     )
     .bind(user_id)
     .bind(crate::hilfe::sha256_hex(token.as_bytes()))
     .bind(millis(now + ttl))
     .bind(ip)
+    .bind(replaces_access)
     .execute(&mut **tx)
     .await?;
     Ok(token)
@@ -814,7 +818,8 @@ pub async fn anlegen(
                 .execute(&mut *tx)
                 .await?;
             }
-            (id, Some(link_eintragen(&mut tx, id, None, ttl, now).await?))
+            let token = link_eintragen(&mut tx, id, None, ttl, now, false).await?;
+            (id, Some(token))
         }
     };
     let det = format!("Gruppen: {}", gruppen.join(", "));
@@ -1777,17 +1782,65 @@ pub async fn adresswechsel_bestaetigen(
     Ok((uid, alt, neu))
 }
 
-/// Wann ein Einrichtungslink abläuft.
-pub async fn link_ende(st: &Store, link_id: u64) -> Result<NaiveDateTime, StoreError> {
+/// When a setup link expires, and whether using it replaces the access that exists.
+pub async fn link_info(st: &Store, link_id: u64) -> Result<(NaiveDateTime, bool), StoreError> {
     Ok(
-        sqlx::query_scalar("SELECT expires_at FROM setup_links WHERE id = ?")
+        sqlx::query_as("SELECT expires_at, replaces_access FROM setup_links WHERE id = ?")
             .bind(link_id)
             .fetch_one(st.pool())
             .await?,
     )
 }
 
-/// Neuer Einrichtungslink für einen aktiven Benutzer des Kunden (Verwalter schickt ihn erneut, z. B. nach Geräteverlust).
+/// A setup link for the administration to pass on, without a mail. Only while the access was never set up: afterwards
+/// it would let somebody sign in as another person.
+pub async fn hand_over_link(
+    st: &Store,
+    user_id: u64,
+    actor: u64,
+    way: &str,
+    now: DateTime<Utc>,
+) -> Result<String, StoreError> {
+    konto_pruefen(st, user_id, Some(actor)).await?;
+    let person = benutzer(st, user_id).await?;
+    if user_id == actor {
+        return Err(StoreError::State(OWN_LINK.into()));
+    }
+    if person.gesperrt {
+        return Err(StoreError::State(
+            "Der Zugang ist gesperrt. Bitte erst entsperren.".into(),
+        ));
+    }
+    if person.eingerichtet || person.letzte_anmeldung.is_some() {
+        return Err(StoreError::State(
+            "Der Zugang ist schon eingerichtet. Zum Neueinrichten „Zugang zurücksetzen“ wählen."
+                .into(),
+        ));
+    }
+    // With one customer every administration may edit every account, but not take over one that may do more.
+    if ist_superadmin(st, user_id).await? && !ist_superadmin(st, actor).await? {
+        return Err(StoreError::Forbidden(PERSON_EXCEEDS.into()));
+    }
+    let mut tx = st.pool().begin().await?;
+    require_person(&mut tx, st.mandant(), Some(actor), user_id).await?;
+    let token = link_eintragen(&mut tx, user_id, None, einladung_ttl(), now, false).await?;
+    protokollieren(
+        &mut *tx,
+        st.mandant(),
+        Some(actor),
+        way,
+        "benutzer.link_shown",
+        ("user", Some(user_id)),
+        "",
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(token)
+}
+
+/// A link by mail from the administration: the invitation again while the access was never set up, afterwards a reset
+/// (using the link removes the old password and passkeys).
 pub async fn link_neu(
     st: &Store,
     user_id: u64,
@@ -1804,13 +1857,21 @@ pub async fn link_neu(
     }
     let mut tx = st.pool().begin().await?;
     require_person(&mut tx, st.mandant(), von, user_id).await?;
-    let token = link_eintragen(&mut tx, user_id, None, einladung_ttl(), now).await?;
+    let reset = b.eingerichtet;
+    if reset && von == Some(user_id) {
+        return Err(StoreError::State(OWN_LINK.into()));
+    }
+    let token = link_eintragen(&mut tx, user_id, None, einladung_ttl(), now, reset).await?;
     protokollieren(
         &mut *tx,
         st.mandant(),
         von,
         way,
-        "benutzer.link",
+        if reset {
+            "benutzer.reset"
+        } else {
+            "benutzer.link"
+        },
         ("user", Some(user_id)),
         "",
         now,
@@ -1835,7 +1896,7 @@ pub async fn link_anfordern(
             .await?;
     let Some(id) = id else { return Ok(None) };
     let mut tx = st.pool().begin().await?;
-    let token = link_eintragen(&mut tx, id, Some(ip), link_ttl(), now).await?;
+    let token = link_eintragen(&mut tx, id, Some(ip), link_ttl(), now, false).await?;
     tx.commit().await?;
     Ok(Some((benutzer(st, id).await?, token)))
 }
@@ -1890,6 +1951,7 @@ pub async fn einrichten(
         .execute(&mut *tx)
         .await?;
     let pid = crate::passkey::speichern(&mut tx, neu, name, now).await?;
+    crate::anmeldung::replace_access(&mut tx, lid, uid, Some(pid)).await?;
     // Einrichten meldet gleich an: Das ist die erste Benutzung dieses Passkeys.
     sqlx::query("UPDATE passkeys SET last_used_at = ? WHERE id = ?")
         .bind(millis(now))

@@ -70,7 +70,7 @@ pub(super) fn tools() -> Vec<Value> {
     ]
 }
 
-fn find<'a>(customers: &'a [Mandant], name: &str) -> Result<&'a Mandant, String> {
+pub(super) fn find<'a>(customers: &'a [Mandant], name: &str) -> Result<&'a Mandant, String> {
     let wanted = name.trim().to_lowercase();
     customers
         .iter()
@@ -81,7 +81,7 @@ fn find<'a>(customers: &'a [Mandant], name: &str) -> Result<&'a Mandant, String>
         })
 }
 
-fn strings(a: &Value, field: &str) -> Vec<String> {
+pub(super) fn strings(a: &Value, field: &str) -> Vec<String> {
     a[field]
         .as_array()
         .into_iter()

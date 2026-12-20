@@ -2006,6 +2006,22 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Entscheidung:** Die Anmeldung am Abruf-Postfach wird ein Schritt in „Verbindung testen“ (Karte 535C313E); nur die
   Probe, die eine Mail schickt, bekommt einen eigenen Knopf. **Grund:** kein zweiter Prüfknopf für dieselbe Anmeldung.
 
+## 2026-12-20 – Person ohne Einladungsmail, Zugang zurücksetzen (Karte A47DE3A2)
+
+- **Anlegen ohne Mail:** Wer Personen verwalten darf, wählt beim Anlegen „Per E-Mail schicken“ ab und bekommt den
+  Link angezeigt. Dasselbe später auf der Seite der Person („Link zum Weitergeben anzeigen“), nur solange die Person nie
+  eingerichtet und nie angemeldet war; für sich selbst gibt es das nicht. Wer alle Kunden verwaltet, bekommt nur von
+  Personen mit demselben Recht einen Link. **Grund:** Der Link ist ein Zugang; wer ihn hat, richtet das Konto ein.
+- **Assistent zeigt nie einen Link.** `person_create` legt an und schickt höchstens die Mail; `person_access` mit
+  `reset_access` schickt den Link an die Adresse der Person. **Grund:** Ein Link im Chat wäre ein Zugang im Verlauf.
+- **Zurücksetzen = neuer Link mit Merker** (`setup_links.replaces_access`). Bis zur Benutzung gilt der alte Zugang; wird
+  der Link benutzt, entfallen Passwort und alle Passkeys außer dem neuen, offene Anmeldungen enden. **Verworfen:** den
+  Zugang sofort löschen, dann wäre die Person bei verlorener Mail ausgesperrt.
+- **Ehrliche Meldung:** Das Anlegen mit Mail und der Link schicken warten auf den Mailserver und melden, wenn die Mail
+  nicht rausging (502 bzw. `mail_sent: false`); die Person ist dann trotzdem angelegt.
+- **Die Bestätigung der Mail-Rückfrage bleibt:** Nur das Anlegen ohne Mail braucht keine, es geht ja keine Mail raus.
+
+
 ## 2026-12-20 – Mehrfachauswahl bei den Entwürfen: Löschen und Zuweisen, ein Baustein (Karte 706E4407)
 
 - **Entschieden (Lino, 20.12. 12:59):** Neu nur bei den Entwürfen: abhaken, dann „Löschen“ und (für wer alle Kunden
