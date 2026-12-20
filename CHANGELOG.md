@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- „Mailserver“: „Verbindung testen“ prüft je Server Anmeldung, Verschlüsselung und Absender Schritt für Schritt und
+  die DNS-Einträge der Absender-Domain (SPF, DKIM, DMARC, MX), mit dem, was einzutragen ist. Es wird keine Mail
+  gesendet. Auch über den Assistenten.
 - Gemeinsame Mailserver: Ein genutzter Server wird erst nach einer Test-Mail mit den neuen Angaben umgestellt;
   freigegebene Versände behalten Absender und Server (bei neuem Postausgang angehalten, bis sie fortgesetzt werden),
   Berichte den Servernamen. Ein stockender Versand nennt den Grund.
