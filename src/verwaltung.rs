@@ -3190,6 +3190,7 @@ async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let mut b: Entwurf = koerper!(body);
     let (blocks, text_manual) = match mail_editor::apply_blocks(
         &a.o.store.fuer(s.mandant),
+        &a.o.public_url,
         b.blocks.as_ref(),
         &mut b.text,
         &mut b.html,
@@ -3250,6 +3251,7 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
     let st = a.o.store.fuer(s.mandant);
     let (blocks, text_manual) = match mail_editor::apply_blocks(
         &st,
+        &a.o.public_url,
         b.blocks.as_ref(),
         &mut b.text,
         &mut b.html,

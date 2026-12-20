@@ -174,9 +174,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 /// `person_customers` and `customer_assign` are for who manages all customers, who has every right).
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
-        "bericht" | "newsletter_liste" | "check_draft" | "draft_read" | "media_list" | "media_get" => {
-            Some("versand.lesen")
-        }
+        "bericht" | "newsletter_liste" | "check_draft" | "draft_read" | "media_list"
+        | "media_get" => Some("versand.lesen"),
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
         "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
         "entwurf_speichern"
@@ -746,7 +745,7 @@ impl Server {
                     .map_err(|e| format!("Die Bausteine sind nicht lesbar: {e}"))?;
                 let ctx = self
                     .store
-                    .mail_context(&list)
+                    .mail_context(&list, &self.settings.public_url)
                     .await
                     .map_err(|e| e.to_string())?;
                 crate::mail_blocks::content(Some(value), given, None, text_manual, &ctx)?

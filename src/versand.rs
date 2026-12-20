@@ -1344,6 +1344,10 @@ pub async fn send_test(
         &probe,
         &basis,
     );
+    m.inline =
+        crate::mail_blocks::inline_images(store.pool(), c.mandant_id, c.body_html.as_deref())
+            .await
+            .map_err(|e| e.to_string())?;
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
     let folge = match (empfaenger, c.tag_id) {
@@ -1670,6 +1674,11 @@ async fn pass(
     // What each customer may send through (own and released shared servers); limits count per server.
     let mut server: std::collections::HashMap<(u64, u64), crate::mailserver::Mailserver> =
         Default::default();
+    // Images sent inside the mail, read once per campaign version.
+    let mut inline: std::collections::HashMap<
+        (u64, Option<NaiveDateTime>),
+        Vec<crate::mailer::InlineImage>,
+    > = Default::default();
     for customer in crate::mandanten::liste(store).await? {
         for m in store.mailserver_liste(customer.id).await? {
             server.insert((customer.id, m.id), m);
@@ -1856,13 +1865,26 @@ async fn pass(
         let basis = kunden
             .get(&campaign.mandant_id)
             .map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
-        let mail = crate::mailer::campaign_mail(
+        let mut mail = crate::mailer::campaign_mail(
             &ms.absender_name,
             newsletter.liste(),
             &crate::media::to_customer_address(&view, &s.public_url, &basis),
             &contact,
             &basis,
         );
+        mail.inline = match inline.get(&(cid, changed_at)) {
+            Some(i) => i.clone(),
+            None => {
+                let i = crate::mail_blocks::inline_images(
+                    pool,
+                    campaign.mandant_id,
+                    campaign.body_html.as_deref(),
+                )
+                .await?;
+                inline.insert((cid, changed_at), i.clone());
+                i
+            }
+        };
         let attempt = attempts + 1;
         let q = match mailer.send(ms, mail).await {
             Ok(()) => {

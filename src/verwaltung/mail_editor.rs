@@ -26,7 +26,13 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
         Ok(v) => v,
         Err(e) => return api(StatusCode::UNPROCESSABLE_ENTITY, json!({"fehler": e})),
     };
-    match a.o.store.fuer(s.mandant).mail_context(&blocks).await {
+    match a
+        .o
+        .store
+        .fuer(s.mandant)
+        .mail_context(&blocks, &a.o.public_url)
+        .await
+    {
         Ok(ctx) => ok(rendered(&blocks, &ctx)),
         Err(e) => store_fehler("Kunde lesen", e),
     }
@@ -36,6 +42,7 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
 /// store next to them and whether the text is the person's own. Without blocks HTML and text stay as sent.
 pub(super) async fn apply_blocks(
     st: &crate::store::Store,
+    public_url: &str,
     blocks: Option<&Value>,
     text: &mut String,
     html: &mut Option<String>,
@@ -53,7 +60,7 @@ pub(super) async fn apply_blocks(
     let list: Vec<Block> = serde_json::from_value(value.clone())
         .map_err(|e| invalid(format!("Die Bausteine sind nicht lesbar: {e}")))?;
     let ctx = st
-        .mail_context(&list)
+        .mail_context(&list, public_url)
         .await
         .map_err(|e| store_fehler("Kunde lesen", e))?;
     let c = mail_blocks::content(Some(value), text, None, text_manual, &ctx).map_err(invalid)?;

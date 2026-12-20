@@ -582,14 +582,77 @@ pub fn content(
     })
 }
 
+/// Tokens of the images a mail HTML embeds (`cid:media-<token>@newsletter`), each once.
+pub fn embedded_tokens(html: &str) -> Vec<String> {
+    let mut out: Vec<String> = html
+        .split("cid:media-")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("@newsletter").map(|(t, _)| t))
+        .filter(|t| {
+            !t.is_empty()
+                && t.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+        .map(str::to_string)
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The images a mail of `customer` embeds, read from "Medien" for sending. An image deleted since is left out.
+pub async fn inline_images(
+    pool: &sqlx::MySqlPool,
+    customer: u64,
+    html: Option<&str>,
+) -> Result<Vec<crate::mailer::InlineImage>, sqlx::Error> {
+    let mut out = vec![];
+    for token in embedded_tokens(html.unwrap_or_default()) {
+        // nl-frei: system run and test mail: the campaign was checked by the caller; only its customer's media
+        let row: Option<(String, Vec<u8>)> =
+            sqlx::query_as("SELECT mime, data FROM media WHERE customer_id = ? AND token = ?")
+                .bind(customer)
+                .bind(&token)
+                .fetch_optional(pool)
+                .await?;
+        if let Some((mime, data)) = row {
+            out.push(crate::mailer::InlineImage {
+                cid: format!("media-{token}@newsletter"),
+                mime,
+                data,
+            });
+        }
+    }
+    Ok(out)
+}
+
 impl crate::store::Store {
     /// What the blocks of this customer are built with: accent colour and the images the blocks use.
     pub async fn mail_context(
         &self,
         blocks: &[Block],
+        public_url: &str,
     ) -> Result<Context, crate::store::StoreError> {
-        let _ = media_ids(blocks);
-        Ok(Context::new(self.kunde().await?.farbe()))
+        let mut ctx = Context::new(self.kunde().await?.farbe());
+        for id in media_ids(blocks) {
+            // An image deleted from "Medien" is missing here; `validate` names the block.
+            let Ok(m) = self.medium(id).await else {
+                continue;
+            };
+            ctx.images.insert(
+                id,
+                ImageRef {
+                    link: crate::media::link(public_url, &m.token, &m.filename),
+                    token: m.token,
+                    alt: m.alt_text,
+                    width: m.width,
+                    height: m.height,
+                    mime: m.mime,
+                    bytes: u64::try_from(m.bytes).unwrap_or_default(),
+                },
+            );
+        }
+        Ok(ctx)
     }
 
     /// Blocks of a campaign (JSON) and whether its text is the person's own.
