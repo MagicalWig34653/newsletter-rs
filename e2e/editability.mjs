@@ -106,10 +106,13 @@ assert.equal(await nameCard.getByLabel('Name').inputValue(), 'Beispielpost');
 
 // ---------------------------------------------------------------- Paused campaign: correct, test, resume
 sql('UPDATE mailserver SET pro_minute = 1');
+let lastTestMail = 0;
 const testMail = async (id, subject) => {
   const known = await bekannte('chef@example.test', subject);
   await post(`versaende/${id}/test`);
-  return (await mail('chef@example.test', subject, known)).match(/\b\d{6}\b/)[0];
+  const text = await mail('chef@example.test', subject, known);
+  lastTestMail = Date.now();
+  return text.match(/\b\d{6}\b/)[0];
 };
 const paused = (await post('versaende', { betreff: 'Herbstangebot', text: 'Ab Montag ist geöfnet.' })).id;
 await post(`versaende/${paused}/freigeben`, { code: await testMail(paused, 'Herbstangebot') });
@@ -144,6 +147,8 @@ await images('paused-changed');
 await linkTo('Testen und fortsetzen').click();
 await section.waitFor();
 const known = await bekannte('chef@example.test', 'Herbstangebot');
+// The same test mail within three seconds counts as a double click and is not sent again (src/mailfrage.rs).
+await p.waitForTimeout(Math.max(0, lastTestMail + 3100 - Date.now()));
 await button('Test-Mail an mich', section).click();
 const code = (await mail('chef@example.test', 'Herbstangebot', known)).match(/\b\d{6}\b/)[0];
 await message('Darin steht der Code zum Fortsetzen.');
