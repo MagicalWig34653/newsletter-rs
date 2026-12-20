@@ -1379,7 +1379,7 @@ pub async fn send_test(
     let mut m = crate::mailer::campaign_mail(
         &ms.absender_name,
         newsletter.liste(),
-        &crate::fotos::to_customer_address(&view, &s.public_url, &basis),
+        &crate::media::to_customer_address(&view, &s.public_url, &basis),
         &probe,
         &basis,
     );
@@ -1897,7 +1897,7 @@ async fn pass(
         let mail = crate::mailer::campaign_mail(
             &ms.absender_name,
             newsletter.liste(),
-            &crate::fotos::to_customer_address(&view, &s.public_url, &basis),
+            &crate::media::to_customer_address(&view, &s.public_url, &basis),
             &contact,
             &basis,
         );
@@ -2017,7 +2017,7 @@ pub fn spawn(
     poll: std::time::Duration,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        // Unbenutzte Fotos aus dem Chat räumt derselbe Hintergrundlauf stündlich auf.
+        // The same background run tidies the media once an hour.
         let mut aufgeraeumt = DateTime::<Utc>::MIN_UTC;
         loop {
             let jetzt = Utc::now();
@@ -2026,8 +2026,11 @@ pub fn spawn(
             }
             if jetzt - aufgeraeumt >= chrono::Duration::hours(1) {
                 aufgeraeumt = jetzt;
-                if let Err(e) = store.fotos_aufraeumen(jetzt - crate::fotos::frist()).await {
-                    tracing::error!("Fotos aufräumen: {e}");
+                if let Err(e) = store.adopt_photos().await {
+                    tracing::error!("adopting photos into media: {e}");
+                }
+                if let Err(e) = store.purge_previous_media(jetzt).await {
+                    tracing::error!("dropping previous media versions: {e}");
                 }
             }
             tokio::time::sleep(poll).await;
