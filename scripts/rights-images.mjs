@@ -11,6 +11,8 @@ mailJa(browser);
 const owner = await (await browser.newContext({ locale: 'de-DE' })).newPage();
 await passkeyEinrichten(owner, CHEF_LINK);
 const admin = await verwaltungsApi(owner.context(), BASE);
+// A customer name as people would read it, instead of the default of a fresh installation.
+await admin.post('mandanten/1', { name: 'Beispielpraxis' });
 await admin.post('gruppen', {
   name: 'Büroleitung',
   beschreibung: 'Team verwalten und Empfänger pflegen',
@@ -35,7 +37,7 @@ for (const modus of ['hell', 'dunkel']) {
     const shot = (name, caption, voll = true) => foto(p, `${OUT}/${name}-${modus}-${geraet}.png`, { voll, handy, caption });
 
     const dialog = p.getByRole('dialog');
-    const lockedReason = 'Gesperrt: das dürfen Sie selbst nicht';
+    const lockedReason = 'Gesperrt, weil Sie das selbst nicht dürfen';
     // Locked and free boxes must differ by shape, not only by the colour of the text.
     const boxStyle = (name) => dialog.getByRole('checkbox', { name }).evaluate((el) => getComputedStyle(el).borderStyle);
     const checkLocked = async () => {
@@ -79,7 +81,7 @@ for (const modus of ['hell', 'dunkel']) {
     await p.goto(`${BASE}/verwaltung/personen/gruppen`);
     await p.getByRole('heading', { name: 'Verwaltung', level: 3 }).waitFor();
     const admins = p.getByRole('region', { name: 'Verwaltung' });
-    await admins.getByText('Gesperrt: das dürfen Sie selbst nicht').waitFor();
+    await admins.getByText('Gesperrt, weil Sie das selbst nicht dürfen').waitFor();
     assert.equal(await admins.getByRole('button', { name: 'Rechte speichern' }).count(), 0, 'nothing to save here');
     await shot('groups', 'Hier prüfen: Gesperrte Kästchen sind gestrichelt; bei „Verwaltung“ steht der Grund.');
 

@@ -449,9 +449,12 @@ fn locked_reason(mine: &Zugriff, group: &Zugriff) -> Option<String> {
     // Rights not held at all come first; if all are held, the group reaches more newsletters.
     let missing: Vec<&str> = beyond.iter().filter(|r| !mine.hat(r)).copied().collect();
     let (lead, rights) = if missing.is_empty() {
-        ("gilt für mehr Newsletter als bei Ihnen", beyond)
+        (
+            "die Gruppe für mehr Newsletter gilt als Ihre Rechte",
+            beyond,
+        )
     } else {
-        ("das dürfen Sie selbst nicht", missing)
+        ("Sie das selbst nicht dürfen", missing)
     };
     let labels: Vec<&str> = RECHTE
         .iter()
@@ -468,7 +471,7 @@ fn locked_reason(mine: &Zugriff, group: &Zugriff) -> Option<String> {
         0..=2 => String::new(),
         n => format!(" und {} weitere", n - 2),
     };
-    Some(format!("Gesperrt: {lead}: {shown}{more}."))
+    Some(format!("Gesperrt, weil {lead}: {shown}{more}."))
 }
 
 /// Which people and groups of the customer the actor may touch, for the lists of the administration.
