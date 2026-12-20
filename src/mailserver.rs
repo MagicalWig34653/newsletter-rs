@@ -1,5 +1,5 @@
-//! Mailserver und Absender als Datensätze (Konzept Mandanten): mehrere je Mandant, genau einer ist Standard,
-//! Passwort verschlüsselt ([`crate::schluessel`]), Versandgrenzen je Mailserver. Einmalige Übernahme der
+//! Mail servers and senders of the installation (card 9BF35111): exactly one is the default of all, a customer may
+//! be assigned another one. Passwort verschlüsselt ([`crate::schluessel`]), Versandgrenzen je Mailserver. Einmalige Übernahme der
 //! bisherigen Werte aus der Umgebung ([`env_uebernehmen`]).
 
 use crate::config::SmtpTls;
@@ -27,10 +27,11 @@ pub struct Mailserver {
     pub absender_adresse: String,
     pub antwort_an: String,
     pub grenzen: Limits,
-    pub standard: bool,
+    /// The customer `mandant_id` sends over this server (its assignment, else the default of all).
+    pub used_here: bool,
+    /// The default of the whole installation (card 9BF35111).
+    pub default_for_all: bool,
     pub updated_at: NaiveDateTime,
-    /// Shared server of the operator. `mandant_id` is then the customer it is seen by (0 for the operator view).
-    pub global: bool,
 }
 
 impl std::fmt::Debug for Mailserver {
@@ -60,20 +61,20 @@ impl Mailserver {
         name_mit_adresse(&self.absender_name)
     }
 
-    /// Für die Oberfläche: alles außer dem Passwort; stattdessen nur, ob eines gespeichert ist und ob es sich
-    /// mit dem aktuellen Schlüssel lesen lässt.
-    pub fn json(&self, s: &Schluessel, in_benutzung: u64) -> serde_json::Value {
-        if self.global {
-            return self.customer_json(in_benutzung);
+    /// For the UI: everything but the password for whoever manages all servers; for everybody else only name,
+    /// sender and limits, never where it connects to or with which account.
+    pub fn json(&self, s: &Schluessel, in_use: u64, operator: bool) -> serde_json::Value {
+        if operator {
+            self.full_json(s, in_use)
+        } else {
+            self.customer_json(in_use)
         }
-        self.full_json(s, in_benutzung)
     }
 
-    /// A shared server as a customer sees it: no target, no account, no password state.
+    /// The server as a newsletter's people see it: no target, no account, no password state.
     pub fn customer_json(&self, in_use: u64) -> serde_json::Value {
         serde_json::json!({
             "id": self.id,
-            "global": true,
             "bezeichnung": self.bezeichnung,
             "absender_name": self.absender_name,
             "absender_adresse": self.absender_adresse,
@@ -81,12 +82,13 @@ impl Mailserver {
             "pro_minute": self.grenzen.per_minute,
             "pro_stunde": self.grenzen.per_hour,
             "pro_tag": self.grenzen.per_day,
-            "standard": self.standard,
+            "standard": self.default_for_all,
+            "used_here": self.used_here,
             "in_benutzung": in_use,
         })
     }
 
-    /// Everything but the password; for a shared server only the operator may get this.
+    /// Everything but the password; only for whoever manages all servers.
     pub fn full_json(&self, s: &Schluessel, in_benutzung: u64) -> serde_json::Value {
         let lesbar = self
             .passwort
@@ -94,7 +96,6 @@ impl Mailserver {
             .map(|p| s.entschluesseln(p).err().map(|e| e.to_string()));
         serde_json::json!({
             "id": self.id,
-            "global": self.global,
             "bezeichnung": self.bezeichnung,
             "host": self.host,
             "port": self.port,
@@ -121,7 +122,8 @@ impl Mailserver {
             "pro_minute": self.grenzen.per_minute,
             "pro_stunde": self.grenzen.per_hour,
             "pro_tag": self.grenzen.per_day,
-            "standard": self.standard,
+            "standard": self.default_for_all,
+            "used_here": self.used_here,
             "in_benutzung": in_benutzung,
         })
     }
@@ -160,38 +162,8 @@ pub struct Eingabe {
     pub pro_minute: u32,
     pub pro_stunde: u32,
     pub pro_tag: u32,
+    /// On creation: becomes the default of all (the first server always does).
     pub standard: bool,
-    /// Create as a shared server of the operator.
-    pub global: bool,
-    /// Shared servers only: usable by every customer. `None` leaves it unchanged.
-    pub all_customers: Option<bool>,
-    /// Shared servers only: releases and own senders per customer. `None` leaves them unchanged.
-    pub customers: Option<Vec<ReleaseInput>>,
-}
-
-/// One customer of a shared server.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
-#[serde(default)]
-pub struct ReleaseInput {
-    pub customer_id: u64,
-    pub released: bool,
-    pub sender_name: String,
-    pub sender_address: String,
-    pub reply_to: String,
-}
-
-/// State of a shared server at one customer, for the operator.
-#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
-pub struct Release {
-    pub customer_id: u64,
-    pub name: String,
-    pub released: bool,
-    pub sender_name: String,
-    pub sender_address: String,
-    pub reply_to: String,
-    pub is_default: bool,
-    #[sqlx(try_from = "i64")]
-    pub open_campaigns: u64,
 }
 
 impl std::fmt::Debug for Eingabe {
@@ -360,7 +332,6 @@ impl Eingabe {
             pro_minute: m.grenzen.per_minute,
             pro_stunde: m.grenzen.per_hour,
             pro_tag: m.grenzen.per_day,
-            global: true,
             ..Default::default()
         }
     }
@@ -451,19 +422,20 @@ impl Eingabe {
     }
 }
 
-/// The servers one customer sees (own and released shared ones).
+/// The servers as one customer sees them: all of them, with the one it sends over marked.
 const SELECT: &str = "SELECT customer_id AS mandant_id, id, label, host, port, tls, username, password, \
                       sender_name, sender_address, reply_to, per_minute, per_hour, per_day, updated_at, \
-                      CAST(is_global AS SIGNED) AS is_global, CAST(is_default AS SIGNED) AS is_default \
+                      CAST(is_default AS SIGNED) AS is_default, \
+                      CAST(is_installation_default AS SIGNED) AS is_installation_default \
                       FROM customer_mailservers";
 
-/// Shared servers as the operator manages them.
-const SELECT_GLOBAL: &str = "SELECT CAST(0 AS UNSIGNED) AS mandant_id, id, bezeichnung AS label, host, port, tls, \
+/// One server regardless of any customer (`mandant_id` 0, used by nobody in particular).
+const SELECT_SERVER: &str = "SELECT CAST(0 AS UNSIGNED) AS mandant_id, id, bezeichnung AS label, host, port, tls, \
                              benutzer AS username, passwort AS password, absender_name AS sender_name, \
                              absender_adresse AS sender_address, antwort_an AS reply_to, pro_minute AS per_minute, \
-                             pro_stunde AS per_hour, pro_tag AS per_day, \
-                             updated_at, CAST(1 AS SIGNED) AS is_global, CAST(0 AS SIGNED) AS is_default \
-                             FROM mailserver WHERE mandant_id IS NULL";
+                             pro_stunde AS per_hour, pro_tag AS per_day, updated_at, CAST(0 AS SIGNED) AS is_default, \
+                             CAST(standard IS NOT NULL AS SIGNED) AS is_installation_default \
+                             FROM mailserver WHERE id = ?";
 
 fn aus_zeile(r: &sqlx::mysql::MySqlRow) -> Result<Mailserver, StoreError> {
     let tls: String = r.try_get("tls")?;
@@ -484,16 +456,18 @@ fn aus_zeile(r: &sqlx::mysql::MySqlRow) -> Result<Mailserver, StoreError> {
             per_hour: r.try_get("per_hour")?,
             per_day: r.try_get("per_day")?,
         },
-        standard: r.try_get::<i64, _>("is_default")? != 0,
+        used_here: r.try_get::<i64, _>("is_default")? != 0,
+        default_for_all: r.try_get::<i64, _>("is_installation_default")? != 0,
         updated_at: r.try_get("updated_at")?,
-        global: r.try_get::<i64, _>("is_global")? != 0,
     })
 }
 
 impl Store {
-    /// Alle Mailserver eines Mandanten, Standard zuerst.
+    /// All mail servers as the customer sees them, the default of all first.
     pub async fn mailserver_liste(&self, mandant: u64) -> Result<Vec<Mailserver>, StoreError> {
-        let q = format!("{SELECT} WHERE customer_id = ? ORDER BY is_default = 0, label, id");
+        let q = format!(
+            "{SELECT} WHERE customer_id = ? ORDER BY is_installation_default = 0, label, id"
+        );
         sqlx::query(sqlx::AssertSqlSafe(q))
             .bind(mandant)
             .fetch_all(self.pool())
@@ -516,7 +490,19 @@ impl Store {
         }
     }
 
-    /// Der Standard-Mailserver des Mandanten; `None`, solange keiner eingerichtet ist.
+    /// One server, seen by no customer in particular.
+    pub async fn installation_server(&self, id: u64) -> Result<Mailserver, StoreError> {
+        match sqlx::query(SELECT_SERVER)
+            .bind(id)
+            .fetch_optional(self.pool())
+            .await?
+        {
+            Some(r) => aus_zeile(&r),
+            None => Err(StoreError::NotFound),
+        }
+    }
+
+    /// The server a customer sends over (its assignment, else the default of all); `None` without any server.
     pub async fn mailserver_standard(
         &self,
         mandant: u64,
@@ -532,7 +518,7 @@ impl Store {
         }
     }
 
-    /// Der Mailserver eines Newsletters: der gewählte, sonst der Standard.
+    /// Der Mailserver eines Versands: der eingetragene, sonst der des Kunden.
     pub async fn mailserver_fuer(
         &self,
         gewaehlt: Option<u64>,
@@ -547,7 +533,7 @@ impl Store {
         self.mailserver_standard(self.mandant()).await
     }
 
-    /// Zahl der nicht fertig verschickten Newsletter, die diesen Mailserver nutzen (auch über „Standard“).
+    /// Unfinished sends of the customer `m.mandant_id` over this server.
     pub async fn mailserver_in_benutzung(&self, m: &Mailserver) -> Result<u64, StoreError> {
         // nl-frei: Kundenebene (`mailserver.verwalten`): zählt Versände je Mailserver
         let n: i64 = sqlx::query_scalar(
@@ -556,16 +542,36 @@ impl Store {
         )
         .bind(m.mandant_id)
         .bind(m.id)
-        .bind(m.standard)
+        .bind(m.used_here)
         .fetch_one(self.pool())
         .await?;
         Ok(n as u64)
     }
 
-    /// Legt einen Mailserver an; der erste eines Mandanten wird immer Standard.
+    /// The customers assigned to this server, by name (for whoever manages all servers).
+    pub async fn assigned_to(&self, id: u64) -> Result<Vec<String>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT name FROM mandanten WHERE default_global_mailserver_id = ? ORDER BY name, id",
+        )
+        .bind(id)
+        .fetch_all(self.pool())
+        .await?)
+    }
+
+    /// The customer's own assignment; `None` = it follows the default of all.
+    pub async fn assignment(&self, customer: u64) -> Result<Option<u64>, StoreError> {
+        Ok(
+            sqlx::query_scalar("SELECT default_global_mailserver_id FROM mandanten WHERE id = ?")
+                .bind(customer)
+                .fetch_optional(self.pool())
+                .await?
+                .flatten(),
+        )
+    }
+
+    /// Creates a server of the installation; the first one, or one created with `standard`, is the default of all.
     pub async fn mailserver_anlegen(
         &self,
-        mandant: u64,
         e: &Eingabe,
         s: &Schluessel,
         now: DateTime<Utc>,
@@ -577,31 +583,16 @@ impl Store {
             .filter(|p| !p.is_empty() && !e.benutzer.is_empty())
             .map(|p| s.verschluesseln(p));
         let mut tx = self.pool().begin().await?;
-        sqlx::query("SELECT id FROM mandanten WHERE id = ? FOR UPDATE")
-            .bind(mandant)
-            .fetch_one(&mut *tx)
-            .await?;
-        let hat_standard: Option<u64> =
-            sqlx::query_scalar("SELECT id FROM mailserver WHERE mandant_id = ? AND standard = 1")
-                .bind(mandant)
+        let default: Option<u64> =
+            sqlx::query_scalar("SELECT id FROM mailserver WHERE standard = 1 FOR UPDATE")
                 .fetch_optional(&mut *tx)
                 .await?;
-        let standard = e.standard || hat_standard.is_none();
-        if standard {
-            sqlx::query("UPDATE mailserver SET standard = NULL WHERE mandant_id = ?")
-                .bind(mandant)
-                .execute(&mut *tx)
-                .await?;
-        }
-        if e.standard {
-            clear_global_default(&mut tx, mandant).await?;
-        }
-        let r = sqlx::query(
+        let make_default = e.standard || default.is_none();
+        let id = sqlx::query(
             "INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, benutzer, passwort, absender_name, \
-             absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, standard, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, created_at, updated_at) \
+             VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(mandant)
         .bind(&e.bezeichnung)
         .bind(&e.host)
         .bind(e.port)
@@ -614,17 +605,20 @@ impl Store {
         .bind(e.pro_minute)
         .bind(e.pro_stunde)
         .bind(e.pro_tag)
-        .bind(standard.then_some(1u8))
         .bind(millis(now))
         .bind(millis(now))
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .last_insert_id();
+        if make_default {
+            set_default(&mut tx, default, id).await?;
+        }
         tx.commit().await?;
-        Ok(r.last_insert_id())
+        Ok(id)
     }
 
-    /// Ändert einen Mailserver. Leeres Passwort = unverändert; ohne Benutzer wird es entfernt.
-    /// Den Standard abwählen geht nicht (erst einen anderen zum Standard machen).
+    /// Changes a server. An empty password keeps the stored one; without an account it is removed. Sends approved
+    /// over it keep what was tested, and pause when it now connects elsewhere.
     pub async fn mailserver_aendern(
         &self,
         id: u64,
@@ -632,125 +626,133 @@ impl Store {
         s: &Schluessel,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
-        let (e, tls) = e.pruefen()?;
-        let alt = self.mailserver(id).await?;
-        if alt.global {
-            return Err(StoreError::NotFound);
-        }
-        if alt.standard && !e.standard {
-            return Err(ungueltig(
-                "Dieser Mailserver ist der Standard. Bitte zuerst einen anderen zum Standard machen.",
-            ));
-        }
-        let passwort = kept_password(&alt, &e, tls, s);
-        let mut tx = self.pool().begin().await?;
-        if e.standard && !alt.standard {
-            sqlx::query("UPDATE mailserver SET standard = NULL WHERE mandant_id = ?")
-                .bind(alt.mandant_id)
-                .execute(&mut *tx)
-                .await?;
-            clear_global_default(&mut tx, alt.mandant_id).await?;
-        }
+        let (checked, tls) = e.pruefen()?;
+        let old = self.installation_server(id).await?;
+        let password = kept_password(&old, &checked, tls, s);
         sqlx::query(
             "UPDATE mailserver SET bezeichnung = ?, host = ?, port = ?, tls = ?, benutzer = ?, passwort = ?, \
              absender_name = ?, absender_adresse = ?, antwort_an = ?, pro_minute = ?, pro_stunde = ?, pro_tag = ?, \
-             standard = IF(?, 1, standard), updated_at = ? WHERE id = ?",
+             updated_at = ? WHERE id = ?",
         )
-        .bind(&e.bezeichnung)
-        .bind(&e.host)
-        .bind(e.port)
-        .bind(&e.tls)
-        .bind(&e.benutzer)
-        .bind(passwort)
-        .bind(&e.absender_name)
-        .bind(&e.absender_adresse)
-        .bind(&e.antwort_an)
-        .bind(e.pro_minute)
-        .bind(e.pro_stunde)
-        .bind(e.pro_tag)
-        .bind(e.standard)
+        .bind(&checked.bezeichnung)
+        .bind(&checked.host)
+        .bind(checked.port)
+        .bind(&checked.tls)
+        .bind(&checked.benutzer)
+        .bind(password)
+        .bind(&checked.absender_name)
+        .bind(&checked.absender_adresse)
+        .bind(&checked.antwort_an)
+        .bind(checked.pro_minute)
+        .bind(checked.pro_stunde)
+        .bind(checked.pro_tag)
         .bind(millis(now))
         .bind(id)
-        .execute(&mut *tx)
+        .execute(self.pool())
         .await?;
-        tx.commit().await?;
-        Ok(())
+        self.hold_sends(&old).await
     }
 
-    /// Macht einen Mailserver zum Standard des Mandanten; der bisherige verliert ihn. A shared server is only
-    /// referenced, the own default stays marked underneath.
+    /// Makes a server the default of all. Drafts of customers without an assignment move along (they then need
+    /// a new test mail); approved sends keep their server.
     pub async fn mailserver_zum_standard(&self, id: u64) -> Result<Mailserver, StoreError> {
-        let m = self.mailserver(id).await?;
+        let m = self.installation_server(id).await?;
         let mut tx = self.pool().begin().await?;
-        if m.global {
-            // Same lock as the release change, so a withdrawal cannot slip in between.
-            let visible: Option<u64> = sqlx::query_scalar(
-                "SELECT m.id FROM mailserver m LEFT JOIN mailserver_customers mc \
-                 ON mc.mailserver_id = m.id AND mc.customer_id = ? \
-                 WHERE m.id = ? AND (m.all_customers = 1 OR mc.released = 1) FOR UPDATE",
-            )
-            .bind(m.mandant_id)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
-            if visible.is_none() {
-                return Err(StoreError::NotFound);
+        let before: Option<u64> =
+            sqlx::query_scalar("SELECT id FROM mailserver WHERE standard = 1 FOR UPDATE")
+                .fetch_optional(&mut *tx)
+                .await?;
+        if before != Some(id) {
+            set_default(&mut tx, before, id).await?;
+            if let Some(before) = before {
+                // nl-frei: Systemlauf: the default of all changes, drafts that followed it move along
+                sqlx::query(
+                    "UPDATE campaigns c JOIN mandanten k ON k.id = c.mandant_id SET c.mailserver_id = ? \
+                     WHERE c.status = 'draft' AND c.mailserver_id = ? AND k.default_global_mailserver_id IS NULL",
+                )
+                .bind(id)
+                .bind(before)
+                .execute(&mut *tx)
+                .await?;
             }
-            sqlx::query("UPDATE mandanten SET default_global_mailserver_id = ? WHERE id = ?")
-                .bind(id)
-                .bind(m.mandant_id)
-                .execute(&mut *tx)
-                .await?;
-        } else {
-            clear_global_default(&mut tx, m.mandant_id).await?;
-            sqlx::query("UPDATE mailserver SET standard = NULL WHERE mandant_id = ?")
-                .bind(m.mandant_id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("UPDATE mailserver SET standard = 1 WHERE id = ?")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
         }
         tx.commit().await?;
         Ok(m)
     }
 
-    /// Löscht einen Mailserver; nicht den Standard (und damit nie den letzten) und keinen, über den noch ein
-    /// Newsletter verschickt wird. Fertige Newsletter verlieren nur den Verweis.
+    /// Chooses the server a customer sends over; `None` or the default of all = follow the default. Its drafts
+    /// move along (they then need a new test mail); approved sends keep their server.
+    pub async fn assign_mail_server(
+        &self,
+        customer: u64,
+        server: Option<u64>,
+    ) -> Result<Option<Mailserver>, StoreError> {
+        let chosen = match server {
+            Some(id) => Some(self.installation_server(id).await?),
+            None => None,
+        };
+        let mut tx = self.pool().begin().await?;
+        sqlx::query("SELECT id FROM mandanten WHERE id = ? FOR UPDATE")
+            .bind(customer)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(StoreError::NotFound)?;
+        let assignment = chosen.as_ref().filter(|m| !m.default_for_all).map(|m| m.id);
+        sqlx::query("UPDATE mandanten SET default_global_mailserver_id = ? WHERE id = ?")
+            .bind(assignment)
+            .bind(customer)
+            .execute(&mut *tx)
+            .await?;
+        // nl-frei: Kundenebene (`mailserver.verwalten`): the customer's drafts follow its server
+        sqlx::query(
+            "UPDATE campaigns SET mailserver_id = \
+             (SELECT id FROM customer_mailservers WHERE customer_id = ? AND is_default) \
+             WHERE mandant_id = ? AND status = 'draft'",
+        )
+        .bind(customer)
+        .bind(customer)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.mailserver_standard(customer).await
+    }
+
+    /// Deletes a server nobody needs: not the default of all, not one assigned to a customer, not one an
+    /// unfinished send goes over. Finished sends keep their report.
     pub async fn mailserver_loeschen(&self, id: u64) -> Result<Mailserver, StoreError> {
-        let m = self.mailserver(id).await?;
-        if m.global {
-            return Err(StoreError::NotFound);
-        }
-        let anzahl: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM customer_mailservers WHERE customer_id = ?")
-                .bind(m.mandant_id)
-                .fetch_one(self.pool())
-                .await?;
-        if anzahl <= 1 {
+        let m = self.installation_server(id).await?;
+        if m.default_for_all {
             return Err(ungueltig(
-                "Das ist der einzige Mailserver. Ohne ihn gingen keine Mails hinaus; bitte erst einen anderen anlegen.",
+                "Das ist der Standard. Bitte zuerst einen anderen Mailserver zum Standard machen.",
             ));
         }
-        if m.standard {
-            return Err(ungueltig(
-                "Das ist der Standard-Mailserver. Bitte zuerst einen anderen zum Standard machen.",
-            ));
-        }
-        let n = self.mailserver_in_benutzung(&m).await?;
-        if n > 0 {
+        let mut tx = self.pool().begin().await?;
+        sqlx::query("SELECT id FROM mailserver WHERE id = ? FOR UPDATE")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+        // nl-frei: Kundenebene (`mailserver.verwalten`, operator): only customer names
+        let used: Vec<String> = sqlx::query_scalar(
+            "SELECT k.name FROM mandanten k WHERE k.default_global_mailserver_id = ? \
+             OR EXISTS (SELECT 1 FROM campaigns c WHERE c.mandant_id = k.id AND c.mailserver_id = ? \
+                        AND c.status <> 'done') ORDER BY k.name, k.id",
+        )
+        .bind(id)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+        if !used.is_empty() {
             return Err(StoreError::State(format!(
-                "Über diesen Mailserver {} noch {n} Newsletter verschickt. Erst wenn {} fertig {}, lässt er sich löschen.",
-                if n == 1 { "wird" } else { "werden" },
-                if n == 1 { "er" } else { "sie" },
-                if n == 1 { "ist" } else { "sind" },
+                "Noch in Benutzung bei: {}. Dort bitte zuerst einen anderen Mailserver wählen und offene Versände \
+                 abschließen.",
+                used.join(", ")
             )));
         }
         sqlx::query("DELETE FROM mailserver WHERE id = ?")
             .bind(id)
-            .execute(self.pool())
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(m)
     }
 
@@ -832,126 +834,31 @@ fn kept_password(alt: &Mailserver, e: &Eingabe, tls: SmtpTls, s: &Schluessel) ->
     }
 }
 
-async fn clear_global_default(
+/// Moves the default of all from `before` to `id` (the unique key allows only one).
+async fn set_default(
     c: &mut sqlx::MySqlConnection,
-    customer: u64,
+    before: Option<u64>,
+    id: u64,
 ) -> Result<(), StoreError> {
-    sqlx::query("UPDATE mandanten SET default_global_mailserver_id = NULL WHERE id = ?")
-        .bind(customer)
-        .execute(c)
-        .await?;
-    Ok(())
-}
-
-/// Customers for whom the server is still needed: it is their default or an unfinished campaign uses it.
-async fn customers_using(
-    c: &mut sqlx::MySqlConnection,
-    server: u64,
-) -> Result<Vec<(u64, String)>, StoreError> {
-    // nl-frei: Kundenebene (`mailserver.verwalten`, operator): only customer names
-    Ok(sqlx::query_as(
-        "SELECT k.id, k.name FROM mandanten k WHERE k.default_global_mailserver_id = ? \
-         OR EXISTS (SELECT 1 FROM campaigns c WHERE c.mandant_id = k.id AND c.mailserver_id = ? \
-                    AND c.status <> 'done') ORDER BY k.name, k.id",
-    )
-    .bind(server)
-    .bind(server)
-    .fetch_all(c)
-    .await?)
-}
-
-fn still_used(names: Vec<String>) -> StoreError {
-    StoreError::State(format!(
-        "Noch in Benutzung bei: {}. Dort bitte zuerst einen anderen Standard wählen und offene Versände \
-         abschließen oder umstellen.",
-        names.join(", ")
-    ))
-}
-
-/// Writes releases and senders of a shared server; a customer in use keeps access.
-async fn share(c: &mut sqlx::MySqlConnection, server: u64, e: &Eingabe) -> Result<(), StoreError> {
-    let before: u8 =
-        sqlx::query_scalar("SELECT all_customers FROM mailserver WHERE id = ? FOR UPDATE")
-            .bind(server)
-            .fetch_one(&mut *c)
+    if let Some(before) = before {
+        sqlx::query("UPDATE mailserver SET standard = NULL WHERE id = ?")
+            .bind(before)
+            .execute(&mut *c)
             .await?;
-    let all = e.all_customers.unwrap_or(before != 0);
-    sqlx::query("UPDATE mailserver SET all_customers = ? WHERE id = ?")
-        .bind(all)
-        .bind(server)
+    }
+    sqlx::query("UPDATE mailserver SET standard = 1 WHERE id = ?")
+        .bind(id)
         .execute(&mut *c)
         .await?;
-    if let Some(list) = &e.customers {
-        sqlx::query("DELETE FROM mailserver_customers WHERE mailserver_id = ?")
-            .bind(server)
-            .execute(&mut *c)
-            .await?;
-        for r in list {
-            let (name, address, reply) = (
-                r.sender_name.trim(),
-                r.sender_address.trim(),
-                r.reply_to.trim(),
-            );
-            if name.len() > 200 || name_mit_adresse(name) {
-                return Err(ungueltig(
-                    "Als Absendername bitte nur den Namen eintragen, ohne E-Mail-Adresse.",
-                ));
-            }
-            if [address, reply]
-                .iter()
-                .any(|a| !a.is_empty() && !adresse_ok(a))
-            {
-                return Err(ungueltig(
-                    "Eine Absender- oder Antwortadresse eines Kunden ist keine gültige E-Mail-Adresse.",
-                ));
-            }
-            sqlx::query(
-                "INSERT INTO mailserver_customers (mailserver_id, customer_id, released, sender_name, \
-                 sender_address, reply_to) VALUES (?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))",
-            )
-            .bind(server)
-            .bind(r.customer_id)
-            .bind(r.released)
-            .bind(name)
-            .bind(address)
-            .bind(reply)
-            .execute(&mut *c)
-            .await?;
-        }
-    }
-    let lost: Vec<String> = {
-        let used = customers_using(&mut *c, server).await?;
-        let mut lost = Vec::new();
-        for (customer, name) in used {
-            let visible: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM customer_mailservers WHERE customer_id = ? AND id = ?",
-            )
-            .bind(customer)
-            .bind(server)
-            .fetch_one(&mut *c)
-            .await?;
-            if visible == 0 {
-                lost.push(name);
-            }
-        }
-        lost
-    };
-    if !lost.is_empty() {
-        return Err(still_used(lost));
-    }
-    // Newsletters of customers without access fall back to their default.
-    sqlx::query(
-        "UPDATE newsletters n SET n.mailserver_id = NULL WHERE n.mailserver_id = ? AND NOT EXISTS \
-         (SELECT 1 FROM customer_mailservers v WHERE v.customer_id = n.mandant_id AND v.id = ?)",
-    )
-    .bind(server)
-    .bind(server)
-    .execute(&mut *c)
-    .await?;
+    // An assignment to the new default is the same as following it.
+    sqlx::query("UPDATE mandanten SET default_global_mailserver_id = NULL WHERE default_global_mailserver_id = ?")
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
     Ok(())
 }
 
-/// What a send has to keep from the tested configuration of a shared server.
+/// What a send keeps from the configuration it was tested with.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SendConfig {
     pub host: String,
@@ -990,88 +897,57 @@ impl SendConfig {
 }
 
 impl Store {
-    /// The configurations that must deliver a test mail before a used shared server is switched to them: a new
-    /// target, password or sender. Empty if nobody uses the server or nothing of that changes.
+    /// The configuration that must deliver a test mail before a used server is switched to it: a new target,
+    /// password or sender. Empty if nobody uses the server or nothing of that changes.
     pub async fn untested_configs(
         &self,
         id: u64,
         e: &Eingabe,
         s: &Schluessel,
-        base: bool,
     ) -> Result<Vec<Mailserver>, StoreError> {
-        let old = self.global_server(id).await?;
-        let (_, releases) = self.global_releases(id).await?;
-        if !releases
-            .iter()
-            .any(|r| r.is_default || r.open_campaigns != 0)
-        {
+        let old = self.installation_server(id).await?;
+        // nl-frei: Kundenebene (`mailserver.verwalten`, operator): only whether anybody uses it
+        let used: bool = sqlx::query_scalar(
+            "SELECT ? OR EXISTS (SELECT 1 FROM mandanten WHERE default_global_mailserver_id = ?) \
+             OR EXISTS (SELECT 1 FROM campaigns WHERE mailserver_id = ? AND status <> 'done')",
+        )
+        .bind(old.default_for_all)
+        .bind(id)
+        .bind(id)
+        .fetch_one(self.pool())
+        .await?;
+        if !used {
             return Ok(Vec::new());
         }
+        let (checked, tls) = e.pruefen()?;
         let mut new = old.clone();
-        if base {
-            let (checked, tls) = e.pruefen()?;
-            new.passwort = kept_password(&old, &checked, tls, s);
-            new.bezeichnung = checked.bezeichnung;
-            new.host = checked.host;
-            new.port = u16::try_from(checked.port).unwrap_or_default();
-            new.tls = tls;
-            new.benutzer = checked.benutzer;
-            new.absender_name = checked.absender_name;
-            new.absender_adresse = checked.absender_adresse;
-            new.antwort_an = checked.antwort_an;
-        }
-        let mut configs = Vec::new();
-        if SendConfig::of(&old) != SendConfig::of(&new)
-            || e.passwort.as_deref().is_some_and(|p| !p.is_empty() && base)
-        {
-            configs.push(new.clone());
-        }
-        // Own senders of customers who use the server.
-        for input in e.customers.iter().flatten() {
-            let Some(r) = releases.iter().find(|r| {
-                r.customer_id == input.customer_id && (r.is_default || r.open_campaigns != 0)
-            }) else {
-                continue;
-            };
-            let after = [
-                input.sender_name.trim(),
-                input.sender_address.trim(),
-                input.reply_to.trim(),
-            ];
-            if after == [&r.sender_name, &r.sender_address, &r.reply_to] {
-                continue;
-            }
-            let mut m = new.clone();
-            for (field, own) in [
-                &mut m.absender_name,
-                &mut m.absender_adresse,
-                &mut m.antwort_an,
-            ]
-            .into_iter()
-            .zip(after)
-            {
-                if !own.is_empty() {
-                    own.clone_into(field);
-                }
-            }
-            configs.push(m);
-        }
-        Ok(configs)
+        new.passwort = kept_password(&old, &checked, tls, s);
+        new.bezeichnung = checked.bezeichnung;
+        new.host = checked.host;
+        new.port = u16::try_from(checked.port).unwrap_or_default();
+        new.tls = tls;
+        new.benutzer = checked.benutzer;
+        new.absender_name = checked.absender_name;
+        new.absender_adresse = checked.absender_adresse;
+        new.antwort_an = checked.antwort_an;
+        let changed = SendConfig::of(&old) != SendConfig::of(&new)
+            || e.passwort.as_deref().is_some_and(|p| !p.is_empty());
+        Ok(if changed { vec![new] } else { Vec::new() })
     }
 
     /// Pauses released sends whose tested server now connects elsewhere; drafts need a new test mail.
     async fn hold_sends(&self, before: &Mailserver) -> Result<(), StoreError> {
-        let now = self.global_server(before.id).await?;
+        let now = self.installation_server(before.id).await?;
         let (old, new) = (SendConfig::of(before), SendConfig::of(&now));
         if old != new {
-            // nl-frei: Systemlauf: operator changed a shared server, every draft on it has to be tested again
+            // nl-frei: Systemlauf: the operator changed a server, every draft on it has to be tested again
             sqlx::query("UPDATE campaigns SET tested_hash = NULL WHERE status = 'draft' AND mailserver_id = ?")
                 .bind(before.id)
                 .execute(self.pool())
                 .await?;
         }
         if !old.same_target(&new) {
-            // nl-frei: Systemlauf: operator changed a shared server, its released sends wait for a deliberate resume
+            // nl-frei: Systemlauf: the operator changed a server, its released sends wait for a deliberate resume
             sqlx::query(
                 "UPDATE campaigns SET status = 'paused', pause_reason = 'mail_server_changed' \
                  WHERE mailserver_id = ? AND status IN ('approved', 'sending') AND approved_config IS NOT NULL",
@@ -1099,253 +975,6 @@ pub async fn test_configs(
         })?;
     }
     Ok(())
-}
-
-/// Shared servers: managed by the operator only; the caller checks that.
-impl Store {
-    pub async fn global_servers(&self) -> Result<Vec<Mailserver>, StoreError> {
-        let q = format!("{SELECT_GLOBAL} ORDER BY label, id");
-        sqlx::query(sqlx::AssertSqlSafe(q))
-            .fetch_all(self.pool())
-            .await?
-            .iter()
-            .map(aus_zeile)
-            .collect()
-    }
-
-    pub async fn global_server(&self, id: u64) -> Result<Mailserver, StoreError> {
-        let q = format!("{SELECT_GLOBAL} AND id = ?");
-        match sqlx::query(sqlx::AssertSqlSafe(q))
-            .bind(id)
-            .fetch_optional(self.pool())
-            .await?
-        {
-            Some(r) => aus_zeile(&r),
-            None => Err(StoreError::NotFound),
-        }
-    }
-
-    /// Every customer with its release, sender and use of this shared server.
-    pub async fn global_releases(&self, id: u64) -> Result<(bool, Vec<Release>), StoreError> {
-        let all: u8 = sqlx::query_scalar(
-            "SELECT all_customers FROM mailserver WHERE id = ? AND mandant_id IS NULL",
-        )
-        .bind(id)
-        .fetch_optional(self.pool())
-        .await?
-        .ok_or(StoreError::NotFound)?;
-        // nl-frei: Kundenebene (`mailserver.verwalten`, operator): only counts per customer
-        let list = sqlx::query_as(
-            "SELECT k.id AS customer_id, k.name, CAST(COALESCE(mc.released, 0) AS SIGNED) AS released, \
-               COALESCE(mc.sender_name, '') AS sender_name, COALESCE(mc.sender_address, '') AS sender_address, \
-               COALESCE(mc.reply_to, '') AS reply_to, \
-               CAST(COALESCE(k.default_global_mailserver_id = ?, 0) AS SIGNED) AS is_default, \
-               (SELECT COUNT(*) FROM campaigns c WHERE c.mandant_id = k.id AND c.status <> 'done' \
-                AND c.mailserver_id = ?) AS open_campaigns \
-             FROM mandanten k LEFT JOIN mailserver_customers mc ON mc.customer_id = k.id AND mc.mailserver_id = ? \
-             ORDER BY k.id",
-        )
-        .bind(id)
-        .bind(id)
-        .bind(id)
-        .fetch_all(self.pool())
-        .await?;
-        Ok((all != 0, list))
-    }
-
-    pub async fn global_create(
-        &self,
-        e: &Eingabe,
-        s: &Schluessel,
-        now: DateTime<Utc>,
-    ) -> Result<u64, StoreError> {
-        let (checked, _) = e.pruefen()?;
-        let password = checked
-            .passwort
-            .as_deref()
-            .filter(|p| !p.is_empty() && !checked.benutzer.is_empty())
-            .map(|p| s.verschluesseln(p));
-        let mut tx = self.pool().begin().await?;
-        let id = sqlx::query(
-            "INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, benutzer, passwort, absender_name, \
-             absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, created_at, updated_at) \
-             VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&checked.bezeichnung)
-        .bind(&checked.host)
-        .bind(checked.port)
-        .bind(&checked.tls)
-        .bind(&checked.benutzer)
-        .bind(password)
-        .bind(&checked.absender_name)
-        .bind(&checked.absender_adresse)
-        .bind(&checked.antwort_an)
-        .bind(checked.pro_minute)
-        .bind(checked.pro_stunde)
-        .bind(checked.pro_tag)
-        .bind(millis(now))
-        .bind(millis(now))
-        .execute(&mut *tx)
-        .await?
-        .last_insert_id();
-        share(&mut tx, id, e).await?;
-        tx.commit().await?;
-        Ok(id)
-    }
-
-    pub async fn global_update(
-        &self,
-        id: u64,
-        e: &Eingabe,
-        s: &Schluessel,
-        now: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
-        let old = self.global_server(id).await?;
-        self.write_shared(&old, e, s, now, false).await
-    }
-
-    /// Turns a customer's own server into a shared one of the operator. Id, password and newsletters stay; the
-    /// former owner keeps it as default if it was theirs, and `share` refuses to take it away from them.
-    pub async fn global_adopt(
-        &self,
-        own: &Mailserver,
-        e: &Eingabe,
-        s: &Schluessel,
-        now: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
-        self.write_shared(own, e, s, now, true).await
-    }
-
-    async fn write_shared(
-        &self,
-        old: &Mailserver,
-        e: &Eingabe,
-        s: &Schluessel,
-        now: DateTime<Utc>,
-        adopt: bool,
-    ) -> Result<(), StoreError> {
-        let (checked, tls) = e.pruefen()?;
-        let password = kept_password(old, &checked, tls, s);
-        let id = old.id;
-        // Nobody tests settings that change while an own server is turned into a shared one: they stay as they are.
-        let mut new = old.clone();
-        new.passwort.clone_from(&password);
-        new.host.clone_from(&checked.host);
-        new.port = u16::try_from(checked.port).unwrap_or_default();
-        new.tls = tls;
-        new.benutzer.clone_from(&checked.benutzer);
-        new.absender_name.clone_from(&checked.absender_name);
-        new.absender_adresse.clone_from(&checked.absender_adresse);
-        new.antwort_an.clone_from(&checked.antwort_an);
-        let tested = SendConfig::of(old);
-        if adopt
-            && (tested != SendConfig::of(&new)
-                || e.passwort.as_deref().is_some_and(|p| !p.is_empty())
-                || e.customers.iter().flatten().any(|r| {
-                    r.customer_id == old.mandant_id
-                        && !(r.sender_name.is_empty()
-                            && r.sender_address.is_empty()
-                            && r.reply_to.is_empty())
-                }))
-        {
-            return Err(ungueltig(
-                "Beim Freigeben für mehrere Kunden bleiben Zugangsdaten und Absender, wie sie sind. Bitte zuerst so \
-                 speichern und sie danach ändern.",
-            ));
-        }
-        let mut tx = self.pool().begin().await?;
-        if adopt {
-            // Same lock order as choosing a default, so both cannot interleave.
-            sqlx::query("SELECT id FROM mandanten WHERE id = ? FOR UPDATE")
-                .bind(old.mandant_id)
-                .fetch_one(&mut *tx)
-                .await?;
-            let moved = sqlx::query(
-                "UPDATE mailserver SET mandant_id = NULL, standard = NULL WHERE id = ? AND mandant_id = ?",
-            )
-            .bind(id)
-            .bind(old.mandant_id)
-            .execute(&mut *tx)
-            .await?;
-            if moved.rows_affected() == 0 {
-                return Err(StoreError::NotFound);
-            }
-            // Sends approved over the own server keep what was tested, like those over a shared one.
-            // nl-frei: Systemlauf: the operator takes over the server together with its released sends
-            sqlx::query(
-                "UPDATE campaigns SET approved_config = ?, mailserver_id = ? WHERE mandant_id = ? \
-                 AND status IN ('approved', 'sending', 'paused') AND approved_config IS NULL \
-                 AND (mailserver_id = ? OR (mailserver_id IS NULL AND ?))",
-            )
-            .bind(serde_json::to_string(&tested).unwrap_or_default())
-            .bind(id)
-            .bind(old.mandant_id)
-            .bind(id)
-            .bind(old.standard)
-            .execute(&mut *tx)
-            .await?;
-            if old.standard {
-                sqlx::query("UPDATE mandanten SET default_global_mailserver_id = ? WHERE id = ?")
-                    .bind(id)
-                    .bind(old.mandant_id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-        }
-        sqlx::query(
-            "UPDATE mailserver SET bezeichnung = ?, host = ?, port = ?, tls = ?, benutzer = ?, passwort = ?, \
-             absender_name = ?, absender_adresse = ?, antwort_an = ?, pro_minute = ?, pro_stunde = ?, pro_tag = ?, \
-             updated_at = ? WHERE id = ? AND mandant_id IS NULL",
-        )
-        .bind(&checked.bezeichnung)
-        .bind(&checked.host)
-        .bind(checked.port)
-        .bind(&checked.tls)
-        .bind(&checked.benutzer)
-        .bind(password)
-        .bind(&checked.absender_name)
-        .bind(&checked.absender_adresse)
-        .bind(&checked.antwort_an)
-        .bind(checked.pro_minute)
-        .bind(checked.pro_stunde)
-        .bind(checked.pro_tag)
-        .bind(millis(now))
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-        share(&mut tx, id, e).await?;
-        tx.commit().await?;
-        self.hold_sends(old).await
-    }
-
-    /// Changes releases and senders only.
-    pub async fn global_share(&self, id: u64, e: &Eingabe) -> Result<(), StoreError> {
-        self.global_server(id).await?;
-        let mut tx = self.pool().begin().await?;
-        share(&mut tx, id, e).await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
-    /// Deletes a shared server nobody needs any more.
-    pub async fn global_delete(&self, id: u64) -> Result<Mailserver, StoreError> {
-        let m = self.global_server(id).await?;
-        let mut tx = self.pool().begin().await?;
-        sqlx::query("SELECT id FROM mailserver WHERE id = ? FOR UPDATE")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
-        let used = customers_using(&mut tx, id).await?;
-        if !used.is_empty() {
-            return Err(still_used(used.into_iter().map(|u| u.1).collect()));
-        }
-        sqlx::query("DELETE FROM mailserver WHERE id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(m)
-    }
 }
 
 /// Ergebnis der einmaligen Übernahme beim Start.
@@ -1378,8 +1007,7 @@ pub async fn env_uebernehmen(
         tx.commit().await?;
         return Ok(Uebernahme::SchonErledigt(env.is_some()));
     }
-    let vorhanden: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mailserver WHERE mandant_id = ?")
-        .bind(MANDANT)
+    let vorhanden: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mailserver")
         .fetch_one(&mut *tx)
         .await?;
     let mut ergebnis = Uebernahme::Nichts;
@@ -1397,9 +1025,8 @@ pub async fn env_uebernehmen(
         let r = sqlx::query(
             "INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, benutzer, passwort, absender_name, \
              absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, standard, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, 1, ?, ?)",
+             VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, 1, ?, ?)",
         )
-        .bind(MANDANT)
         .bind(&e.bezeichnung)
         .bind(&e.host)
         .bind(e.port)
@@ -1437,19 +1064,14 @@ pub async fn env_uebernehmen(
 
 /// Test-Mail eines Mailservers an die angemeldete Person.
 pub fn test_mail(m: &Mailserver, an: &str) -> crate::mailer::Mail {
-    let target = if m.global {
-        String::new()
-    } else {
-        format!(" ({})", m.host)
-    };
     crate::mailer::Mail {
         to: an.to_string(),
         subject: format!("Test-Mail über „{}“", m.bezeichnung),
         body: format!(
-            "Guten Tag,\n\ndiese Test-Mail kommt über den Mailserver „{}“{}.\n\
+            "Guten Tag,\n\ndiese Test-Mail kommt über den Mailserver „{}“.\n\
              Absender: {} <{}>\n\n\
              Ist sie angekommen, ist der Mailserver richtig eingerichtet.\n",
-            m.bezeichnung, target, m.absender_name, m.absender_adresse
+            m.bezeichnung, m.absender_name, m.absender_adresse
         ),
         headers: vec![],
         html: None,
@@ -1473,7 +1095,6 @@ pub fn test_eingabe(bezeichnung: &str, host: &str, port: u16, absender_adresse: 
         pro_stunde: 100_000,
         pro_tag: 100_000,
         standard: true,
-        ..Default::default()
     }
 }
 
@@ -1568,7 +1189,6 @@ mod tests {
             pro_stunde: 60,
             pro_tag: 500,
             standard: false,
-            ..Default::default()
         }
     }
 

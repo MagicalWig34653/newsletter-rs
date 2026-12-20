@@ -815,41 +815,22 @@ async fn campaigns_move_with_photos_and_numbers() {
 }
 
 #[tokio::test]
-async fn mail_server_domain_and_website_connection() {
+async fn domain_and_website_connection_but_no_mail_server() {
     let e = env().await;
     let w = e.chef().await;
-    let server = |c: u64, standard: &str| {
-        format!(
-            "INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, absender_name, absender_adresse, \
-             standard) VALUES ({c}, 'Post', 'smtp.example.test', 587, 'required', 'Beispielpraxis', \
-             'post@example.test', {standard})"
-        )
-    };
-    let own = e.run(&server(e.north, "1")).await;
-    e.run(&server(e.south, "1")).await;
-    let draft = e.campaign(e.north, "Offen", "draft").await;
-    e.run(&format!(
-        "UPDATE campaigns SET mailserver_id = {own} WHERE id = {draft}"
-    ))
-    .await;
-    let p = e.assign(&w, request("mail_server", &[own], e.south)).await;
-    assert!(lines(&p, "existing").contains("Post (2)"), "{p}");
-    assert_eq!(e.owner("mailserver", own).await, e.south);
-    assert_eq!(
-        e.number(&format!(
-            "SELECT COUNT(*) FROM campaigns WHERE id = {draft} AND mailserver_id IS NULL"
-        ))
-        .await,
-        1
-    );
-    // The standard server of the first customer sends the sign-in mails.
-    let first = e
-        .number("SELECT CAST(id AS SIGNED) FROM mailserver WHERE mandant_id = 1 AND standard = 1")
+    // Mail servers belong to the whole installation and are assigned per newsletter on their own
+    // page (card 9BF35111): moving one to another customer is no longer a way.
+    let own = e
+        .number("SELECT CAST(id AS SIGNED) FROM mailserver WHERE standard = 1")
         .await as u64;
-    let p = e
-        .preview(&w, &request("mail_server", &[first], e.south))
+    let r = e
+        .post(
+            &w,
+            "/verwaltung/api/assign/preview",
+            request("mail_server", &[own], e.south),
+        )
         .await;
-    assert!(lines(&p, "blocked").contains("Anmelde"), "{p}");
+    assert!(r.status.is_client_error(), "{} {}", r.status, r.body);
 
     e.run(&format!(
         "UPDATE mandanten SET link_mode = 'subdomain', link_url = 'https://post.example.test', \

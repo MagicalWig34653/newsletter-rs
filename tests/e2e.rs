@@ -4730,7 +4730,7 @@ async fn ms_uebernahme_aus_der_umgebung_nur_einmal() {
     let liste = app.store.mailserver_liste(1).await.unwrap();
     assert_eq!(liste.len(), 1, "{liste:?}");
     let m = &liste[0];
-    assert!(m.standard);
+    assert!(m.default_for_all);
     assert_eq!(m.absender_name, "Beispielpraxis Alt");
     assert_eq!(m.absender_adresse, "newsletter@example.test");
     assert_eq!(m.grenzen.per_minute, 7);
@@ -4874,7 +4874,11 @@ async fn ms_zum_standard_machen() {
         .await;
     assert_eq!(s, 200, "{j}");
     let liste = app.store.mailserver_liste(1).await.unwrap();
-    let standard: Vec<u64> = liste.iter().filter(|m| m.standard).map(|m| m.id).collect();
+    let standard: Vec<u64> = liste
+        .iter()
+        .filter(|m| m.default_for_all)
+        .map(|m| m.id)
+        .collect();
     assert_eq!(standard, vec![neu], "{liste:?}");
     // Der alte ist jetzt löschbar, der neue Standard nicht.
     let (s, _) = app

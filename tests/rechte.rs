@@ -535,14 +535,6 @@ async fn matrix_versaende_je_newsletter_und_person() {
                 "Matrix"
             };
             assert_eq!(stand().await.subject, betreff, "{}", p.name);
-            let r =
-                w.e.post(
-                    &p.wer,
-                    &format!("{url}/mailserver"),
-                    json!({"mailserver": 1}),
-                )
-                .await;
-            pruefe("versand.bearbeiten", "mailserver", &r);
             let r = w.e.post(&p.wer, &format!("{url}/test"), json!({})).await;
             pruefe("versand.bearbeiten", "test", &r);
 
@@ -2525,7 +2517,7 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("mailserver.verwalten"),
     ),
     (
-        "mail_server_default",
+        "mail_server_assign",
         "assistent.versenden",
         Some("mailserver.verwalten"),
     ),
@@ -2534,9 +2526,9 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.versenden",
         Some("mailserver.verwalten"),
     ),
-    // Shared servers belong to the operator: superadmin gate (`tests/mandanten.rs`).
+    // Mail servers belong to the installation: only the operator manages them, superadmin gate (`tests/mandanten.rs`).
+    ("mail_server_default", "assistent.versenden", None),
     ("mail_server_save", "assistent.versenden", None),
-    ("mail_server_share", "assistent.versenden", None),
     ("mail_server_delete", "assistent.versenden", None),
     // Only who manages all customers; checked by the superadmin gate.
     ("customer_rename", "assistent.versenden", None),

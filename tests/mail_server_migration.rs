@@ -54,10 +54,11 @@ async fn every_customer_sends_as_before_over_one_default_and_assignments() {
     Store::connect(&url).await.expect("update to the new state");
 
     // All servers belong to the installation; exactly one default, the one customer 1 sent over.
-    let owned: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mailserver WHERE mandant_id IS NOT NULL")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let owned: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM mailserver WHERE mandant_id IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(owned, 0);
     let defaults: Vec<u64> = sqlx::query_scalar("SELECT id FROM mailserver WHERE standard = 1")
         .fetch_all(&pool)
@@ -76,11 +77,24 @@ async fn every_customer_sends_as_before_over_one_default_and_assignments() {
     .unwrap();
     assert_eq!(after.len(), 4, "{after:?}");
     for (old, new) in before.iter().zip(&after) {
-        assert_eq!((old.0, &old.2, &old.3, &old.4), (new.0, &new.2, &new.3, &new.4), "{after:?}");
+        assert_eq!(
+            (old.0, &old.2, &old.3, &old.4),
+            (new.0, &new.2, &new.3, &new.4),
+            "{after:?}"
+        );
     }
     assert_eq!(after[0].1, 11);
     assert_eq!(after[1].1, 12);
-    assert_eq!(after[3], (4, 11, "smtp.example.test".into(), "praxis".into(), "praxis@example.test".into()));
+    assert_eq!(
+        after[3],
+        (
+            4,
+            11,
+            "smtp.example.test".into(),
+            "praxis".into(),
+            "praxis@example.test".into()
+        )
+    );
 
     // The own sender of customer 3 on the shared server became a server of its own with the same access.
     let copy = after[2].1;
@@ -93,14 +107,21 @@ async fn every_customer_sends_as_before_over_one_default_and_assignments() {
             .unwrap();
     assert_eq!(
         (label.as_str(), password.as_str(), sender_name.as_str()),
-        ("Sammelpost – Beispielladen", "verschluesselt-4", "Beispielladen")
+        (
+            "Sammelpost – Beispielladen",
+            "verschluesselt-4",
+            "Beispielladen"
+        )
     );
     let assigned: Vec<(u64, Option<u64>)> =
         sqlx::query_as("SELECT id, default_global_mailserver_id FROM mandanten ORDER BY id")
             .fetch_all(&pool)
             .await
             .unwrap();
-    assert_eq!(assigned, [(1, None), (2, Some(12)), (3, Some(copy)), (4, None)]);
+    assert_eq!(
+        assigned,
+        [(1, None), (2, Some(12)), (3, Some(copy)), (4, None)]
+    );
 
     // Open drafts keep their server (with the customer's sender); a finished send keeps its report.
     let drafts: Vec<(u64, Option<u64>)> =
@@ -110,9 +131,10 @@ async fn every_customer_sends_as_before_over_one_default_and_assignments() {
             .unwrap();
     assert_eq!(drafts, [(21, Some(13)), (22, Some(copy)), (23, Some(14))]);
     // Every server is visible to every customer.
-    let visible: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM customer_mailservers WHERE customer_id = 4")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let visible: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM customer_mailservers WHERE customer_id = 4")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(visible, 5);
 }

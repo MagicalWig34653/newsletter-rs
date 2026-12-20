@@ -7,7 +7,6 @@
 //! Only who manages all customers may call this; every entry point checks that before (`superadmin_gate`).
 
 use crate::benutzer::{self, protokollieren};
-use crate::mailserver::MANDANT as FIRST_CUSTOMER;
 use crate::store::{Store, StoreError, millis, norm_key};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -28,7 +27,6 @@ pub enum ObjectType {
     Tag,
     Form,
     Campaign,
-    MailServer,
     Domain,
     WebsiteConnection,
 }
@@ -44,7 +42,6 @@ impl ObjectType {
             Self::Tag => "tag",
             Self::Form => "form",
             Self::Campaign => "campaign",
-            Self::MailServer => "mail_server",
             Self::Domain => "domain",
             Self::WebsiteConnection => "website_connection",
         }
@@ -60,7 +57,6 @@ impl ObjectType {
             Self::Tag => ("Tag", "Tags"),
             Self::Form => ("Formular", "Formulare"),
             Self::Campaign => ("Versand", "Versände"),
-            Self::MailServer => ("Mailserver", "Mailserver"),
             Self::Domain => ("Adresse in E-Mails", "Adressen in E-Mails"),
             Self::WebsiteConnection => ("Website-Anbindung", "Website-Anbindungen"),
         }
@@ -298,7 +294,6 @@ async fn dispatch(c: &mut MySqlConnection, r: &mut Run, q: &Request) -> Result<(
         ObjectType::Tag => objects::tags(c, r, &q.ids).await,
         ObjectType::Form => objects::forms(c, r, &q.ids).await,
         ObjectType::Campaign => objects::campaigns(c, r, &q.ids).await,
-        ObjectType::MailServer => objects::mail_servers(c, r, &q.ids).await,
         ObjectType::Domain => objects::domain(c, r).await,
         ObjectType::WebsiteConnection => objects::website_connection(c, r).await,
     }
@@ -314,7 +309,6 @@ async fn source_of(c: &mut MySqlConnection, q: &Request) -> Result<u64, StoreErr
         ObjectType::Tag => "tags",
         ObjectType::Form => "optin_ways",
         ObjectType::Campaign => "campaigns",
-        ObjectType::MailServer => "mailserver",
         ObjectType::Domain | ObjectType::WebsiteConnection => return Ok(q.ids[0]),
     };
     one_owner(c, table, &q.ids).await

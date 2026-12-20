@@ -465,19 +465,15 @@ async fn jede_route_genau_ein_recht() {
         .find(|g| g.name == "Ziel")
         .unwrap()
         .id;
-    let ms: u64 = sqlx::query_scalar("SELECT id FROM mailserver WHERE standard = 1")
-        .fetch_one(e.st.pool())
-        .await
-        .unwrap();
     let ms2 =
         e.st.mailserver_anlegen(
-            newsletter::mailserver::MANDANT,
             &newsletter::mailserver::Eingabe {
                 standard: false,
+                // A public test address (RFC 5737): the test mail route checks the target before sending.
                 ..newsletter::mailserver::test_eingabe(
                     "Zweiter",
-                    "127.0.0.1",
-                    1025,
+                    "192.0.2.25",
+                    587,
                     "zweiter@example.test",
                 )
             },
@@ -505,10 +501,6 @@ async fn jede_route_genau_ein_recht() {
     let group = e.st.create_contact_group("Matrix").await.unwrap();
     let group2 = e.st.create_contact_group("Remove").await.unwrap();
     let assignment = json!({"target": {"tag_id": tag}, "confirmation": "none", "contacts": [k2]});
-    let server = |name: &str| {
-        json!({"bezeichnung": name, "host": "192.0.2.25", "port": 587, "tls": "required",
-               "absender_name": "Beispielpraxis", "absender_adresse": "post@example.test"})
-    };
     let entwurf = json!({"betreff": "Neu", "text": "Hallo"});
     let leer = json!({});
     const OK: StatusCode = StatusCode::OK;

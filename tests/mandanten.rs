@@ -488,7 +488,6 @@ async fn daten_der_kunden_sind_getrennt() {
         ("/freigeben", json!({"code": "000000"})),
         ("/anhalten", json!({})),
         ("/fortsetzen", json!({})),
-        ("/mailserver", json!({"mailserver": 1})),
     ] {
         let r = e
             .post(
@@ -508,7 +507,8 @@ async fn daten_der_kunden_sind_getrennt() {
     let u = e.get(Some(&zwei), "/verwaltung/api/uebersicht").await.ok();
     assert_eq!(u["unbestaetigt"], 1);
 
-    // Mailserver-Wahl über die Kundengrenze: ein eigener Versand darf keinen Server des anderen Kunden bekommen.
+    // Mailserver gehören der ganzen Installation (Karte 9BF35111): Der Verein versendet über den ihm zugewiesenen,
+    // ein Entwurf hat keine eigene Wahl, und die Zuweisung des einen Newsletters gilt nicht für den anderen.
     let v2 = e
         .post(
             Some(&zwei),
@@ -519,6 +519,17 @@ async fn daten_der_kunden_sind_getrennt() {
         .ok()["id"]
         .as_u64()
         .unwrap();
+    let gewaehlt: Option<u64> =
+        sqlx::query_scalar("SELECT mailserver_id FROM campaigns WHERE id = ?")
+            .bind(v2)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        gewaehlt,
+        Some(ms_verein),
+        "Entwurf nicht über den zugewiesenen"
+    );
     let r = e
         .post(
             Some(&zwei),
@@ -526,72 +537,11 @@ async fn daten_der_kunden_sind_getrennt() {
             json!({"mailserver": 1}),
         )
         .await;
-    assert!(
-        !r.status.is_success(),
-        "fremder Mailserver gewählt: {}",
-        r.body
-    );
-    let gewaehlt: Option<u64> =
-        sqlx::query_scalar("SELECT mailserver_id FROM campaigns WHERE id = ?")
-            .bind(v2)
-            .fetch_one(e.st.pool())
-            .await
-            .unwrap();
-    assert_ne!(
-        gewaehlt,
-        Some(1),
-        "Versand des Vereins hängt am Server des anderen Kunden"
-    );
-    let r = e
-        .post(
-            Some(&zwei),
-            &format!("/verwaltung/api/versaende/{v2}/mailserver"),
-            json!({"mailserver": ms_verein}),
-        )
-        .await;
-    assert!(r.status.is_success(), "eigener Mailserver: {}", r.body);
-
-    // Mailserver: weder sehen noch ändern, löschen, testen.
+    assert!(!r.status.is_success(), "Wahl im Entwurf: {}", r.body);
     let l = e.get(Some(&zwei), "/verwaltung/api/mailserver").await.ok();
-    assert_eq!(
-        namen(&l, "mailserver", "absender_adresse"),
-        ["verein@example.test"]
-    );
-    let aus = e
-        .get(Some(&zwei), "/verwaltung/api/mailserver/auswahl")
-        .await
-        .ok();
-    assert_eq!(aus["mailserver"].as_array().unwrap().len(), 1);
-    for pfad in ["/loeschen", "/standard", "/test"] {
-        let r = e
-            .post(
-                Some(&zwei),
-                &format!("/verwaltung/api/mailserver/1{pfad}"),
-                json!({}),
-            )
-            .await;
-        assert_eq!(r.status, StatusCode::NOT_FOUND, "{pfad}: {}", r.body);
-    }
-    // Ändern (POST /mailserver/{id}) mit gültigen Angaben: fremd = nicht gefunden, nichts verändert.
-    let vorher = e.get(Some(&chef), "/verwaltung/api/mailserver").await.ok();
-    let r = e
-        .post(
-            Some(&zwei),
-            "/verwaltung/api/mailserver/1",
-            json!({
-                "bezeichnung": "Übernommen", "host": "mail.example.test", "port": 587, "tls": "required",
-                "benutzer": "x", "passwort": "y", "absender_name": "Fremd",
-                "absender_adresse": "fremd@example.test", "antwort_an": "", "pro_minute": 0,
-                "pro_stunde": 0, "pro_tag": 0, "standard": true,
-            }),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND, "ändern: {}", r.body);
-    let nachher = e.get(Some(&chef), "/verwaltung/api/mailserver").await.ok();
-    assert_eq!(
-        vorher, nachher,
-        "fremder Kunde hat den Mailserver verändert"
-    );
+    assert_eq!(l["assignment"], json!(ms_verein), "{l}");
+    let l = e.get(Some(&chef), "/verwaltung/api/mailserver").await.ok();
+    assert_eq!(l["assignment"], json!(null), "{l}");
 
     // Gruppen und Protokoll
     let g1 = e.get(Some(&chef), "/verwaltung/api/gruppen").await.ok();
@@ -1478,7 +1428,7 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
     eingabe.benutzer = "a@example.test".into();
     eingabe.passwort = Some("kennwort-123".into());
     let id = st
-        .mailserver_anlegen(1, &eingabe, &alt, Utc::now())
+        .mailserver_anlegen(&eingabe, &alt, Utc::now())
         .await
         .unwrap();
     sqlx::query("UPDATE mandanten SET website_schluessel = ?, turnstile_secret = ? WHERE id = 1")
@@ -1669,7 +1619,7 @@ async fn mailserver_passwort_gilt_nur_fuer_das_eingegebene_ziel() {
         e
     };
     let id = st
-        .mailserver_anlegen(1, &basis(), &s, Utc::now())
+        .mailserver_anlegen(&basis(), &s, Utc::now())
         .await
         .unwrap();
     let gespeichert = |st: &Store| {
@@ -1702,7 +1652,7 @@ async fn mailserver_passwort_gilt_nur_fuer_das_eingegebene_ziel() {
     ];
     for (was, f) in faelle {
         let id2 = st
-            .mailserver_anlegen(1, &basis(), &s, Utc::now())
+            .mailserver_anlegen(&basis(), &s, Utc::now())
             .await
             .unwrap();
         let mut e = basis();
@@ -1957,7 +1907,10 @@ async fn one_default_for_all_and_another_server_per_newsletter() {
         assert_eq!(entry(&list, "Sammelpost")["standard"], false, "{list}");
         assert_eq!(list["assignment"], Value::Null, "{list}");
         for gone in ["global", "all_customers", "customers", "global_servers"] {
-            assert!(!list.to_string().contains(&format!("\"{gone}\"")), "{gone}: {list}");
+            assert!(
+                !list.to_string().contains(&format!("\"{gone}\"")),
+                "{gone}: {list}"
+            );
         }
     }
 
@@ -1979,7 +1932,11 @@ async fn one_default_for_all_and_another_server_per_newsletter() {
     assert_eq!(draft_server(&e, &chef.bei(three), &w).await, first);
     // The operator sees who uses which server.
     let list = e.get(Some(&chef.bei(1)), SERVERS).await.ok();
-    assert_eq!(entry(&list, "Sammelpost")["assigned_to"], json!(["Beispielverein"]), "{list}");
+    assert_eq!(
+        entry(&list, "Sammelpost")["assigned_to"],
+        json!(["Beispielverein"]),
+        "{list}"
+    );
 
     // A new default reaches every newsletter without its own assignment; only one default exists.
     e.post(Some(&chef), &format!("{SERVERS}/{id}/standard"), json!({}))
@@ -1998,12 +1955,20 @@ async fn one_default_for_all_and_another_server_per_newsletter() {
     assert_eq!(draft_server(&e, &chef.bei(three), &w).await, id);
 
     // Assigning the default again means: follow the default.
-    e.post(Some(&chef.bei(two)), ASSIGNMENT, json!({"mailserver": first}))
-        .await
-        .ok();
-    e.post(Some(&chef.bei(two)), ASSIGNMENT, json!({"mailserver": null}))
-        .await
-        .ok();
+    e.post(
+        Some(&chef.bei(two)),
+        ASSIGNMENT,
+        json!({"mailserver": first}),
+    )
+    .await
+    .ok();
+    e.post(
+        Some(&chef.bei(two)),
+        ASSIGNMENT,
+        json!({"mailserver": null}),
+    )
+    .await
+    .ok();
     let list = e.get(Some(&chef.bei(two)), SERVERS).await.ok();
     assert_eq!(list["assignment"], Value::Null, "{list}");
     assert_eq!(entry(&list, "Sammelpost")["used_here"], true, "{list}");
@@ -2036,7 +2001,10 @@ async fn only_the_operator_manages_servers_and_others_never_see_access_data() {
     let r = e.get(Some(&admin), SERVERS).await;
     let list = r.ok();
     assert_eq!(list["operator"], false, "{list}");
-    assert_eq!(entry(&list, "Sammelpost")["absender_adresse"], "versand@example.test");
+    assert_eq!(
+        entry(&list, "Sammelpost")["absender_adresse"],
+        "versand@example.test"
+    );
     for secret in ["relay-konto", "geheim-4711", "127.0.0.1", "2525"] {
         assert!(!r.body.contains(secret), "{secret} visible: {}", r.body);
     }
@@ -2055,8 +2023,13 @@ async fn only_the_operator_manages_servers_and_others_never_see_access_data() {
     e.post(Some(&admin), &format!("{SERVERS}/{id}/test"), json!({}))
         .await
         .ok();
-    assert_eq!(e.mail_an("kunde@example.test").await.0, "versand@example.test");
-    let r = e.post(Some(&admin), ASSIGNMENT, json!({"mailserver": 999_999})).await;
+    assert_eq!(
+        e.mail_an("kunde@example.test").await.0,
+        "versand@example.test"
+    );
+    let r = e
+        .post(Some(&admin), ASSIGNMENT, json!({"mailserver": 999_999}))
+        .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
     // The operator sees the details, but never the password.
     let r = e.get(Some(&chef), SERVERS).await;
@@ -2089,13 +2062,21 @@ async fn neither_the_default_nor_an_assigned_server_can_be_deleted() {
     assert!(r.status.is_client_error(), "{}", r.body);
     assert!(r.body.contains("Beispielverein"), "{}", r.body);
     let r = e
-        .post(Some(&chef), &format!("{SERVERS}/{first}/loeschen"), json!({}))
+        .post(
+            Some(&chef),
+            &format!("{SERVERS}/{first}/loeschen"),
+            json!({}),
+        )
         .await;
     assert!(r.status.is_client_error(), "{}", r.body);
     assert!(r.body.contains("Standard"), "{}", r.body);
-    e.post(Some(&chef.bei(two)), ASSIGNMENT, json!({"mailserver": null}))
-        .await
-        .ok();
+    e.post(
+        Some(&chef.bei(two)),
+        ASSIGNMENT,
+        json!({"mailserver": null}),
+    )
+    .await
+    .ok();
     e.post(Some(&chef), &format!("{SERVERS}/{id}/loeschen"), json!({}))
         .await
         .ok();
@@ -2131,7 +2112,8 @@ async fn the_assistant_has_the_same_ways_and_rights() {
     let (failed, text) = werkzeug(&s, boss, "mail_server_save", fields).await;
     assert!(!failed, "{text}");
     // The shared/own distinction is gone, also as a tool.
-    let (failed, text) = werkzeug(&s, boss, "mail_server_share", json!({"name": "Sammelpost"})).await;
+    let (failed, text) =
+        werkzeug(&s, boss, "mail_server_share", json!({"name": "Sammelpost"})).await;
     assert!(failed, "{text}");
     let (failed, text) = werkzeug(
         &s,
@@ -2144,7 +2126,10 @@ async fn the_assistant_has_the_same_ways_and_rights() {
     let (failed, text) = werkzeug(&s, Some(admin.id), "mail_servers", json!({})).await;
     assert!(!failed, "{text}");
     assert!(text.contains("Sammelpost"), "{text}");
-    assert!(!text.contains("127.0.0.1") && !text.contains("2525"), "{text}");
+    assert!(
+        !text.contains("127.0.0.1") && !text.contains("2525"),
+        "{text}"
+    );
     let v = new_draft(&e, &admin, "Vereinsnachricht").await;
     assert_eq!(
         draft_server(&e, &admin, &v).await,
@@ -2159,10 +2144,25 @@ async fn the_assistant_has_the_same_ways_and_rights() {
     )
     .await;
     assert!(failed, "{text}");
-    let (failed, text) = werkzeug(&s, boss, "mail_server_default", json!({"name": "Sammelpost"})).await;
+    let (failed, text) = werkzeug(
+        &s,
+        boss,
+        "mail_server_default",
+        json!({"name": "Sammelpost"}),
+    )
+    .await;
     assert!(!failed, "{text}");
-    let (_, text) = werkzeug(&s, boss, "mail_servers", json!({"customer": "Beispielverein"})).await;
-    assert!(text.contains("127.0.0.1"), "operator sees the target: {text}");
+    let (_, text) = werkzeug(
+        &s,
+        boss,
+        "mail_servers",
+        json!({"customer": "Beispielverein"}),
+    )
+    .await;
+    assert!(
+        text.contains("127.0.0.1"),
+        "operator sees the target: {text}"
+    );
     let (failed, text) = werkzeug(
         &s,
         Some(admin.id),
@@ -2171,7 +2171,13 @@ async fn the_assistant_has_the_same_ways_and_rights() {
     )
     .await;
     assert!(!failed, "{text}");
-    let (failed, text) = werkzeug(&s, boss, "mail_server_delete", json!({"name": "Sammelpost"})).await;
+    let (failed, text) = werkzeug(
+        &s,
+        boss,
+        "mail_server_delete",
+        json!({"name": "Sammelpost"}),
+    )
+    .await;
     assert!(failed && text.contains("Standard"), "{text}");
 }
 
@@ -2234,14 +2240,22 @@ async fn a_used_server_is_switched_only_after_a_test_mail_over_the_new_settings(
     let path = format!("{SERVERS}/{id}");
     *e.mail.down.lock().unwrap() = Some("127.0.0.2".into());
     let r = e
-        .post(Some(&chef), &path, server_body(json!({"host": "127.0.0.2"})))
+        .post(
+            Some(&chef),
+            &path,
+            server_body(json!({"host": "127.0.0.2"})),
+        )
         .await;
     assert!(!r.status.is_success(), "{}", r.body);
     assert!(r.body.contains("Nicht gespeichert"), "{}", r.body);
     let list = e.get(Some(&chef), SERVERS).await.ok();
     assert_eq!(entry(&list, "Sammelpost")["host"], "127.0.0.1");
     let saved = e
-        .post(Some(&chef), &path, server_body(json!({"host": "127.0.0.3"})))
+        .post(
+            Some(&chef),
+            &path,
+            server_body(json!({"host": "127.0.0.3"})),
+        )
         .await
         .ok();
     assert_eq!(saved["test_sent_to"], "chef@example.test", "{saved}");
@@ -2263,13 +2277,19 @@ async fn an_approved_send_keeps_its_sender_and_the_report_keeps_the_server_name(
     .await
     .ok();
     run_sending(&e).await;
-    assert_eq!(e.mail_an("leser@example.test").await.0, "versand@example.test");
+    assert_eq!(
+        e.mail_an("leser@example.test").await.0,
+        "versand@example.test"
+    );
     let got = e
         .get(Some(&who), &format!("/verwaltung/api/versaende/{v}"))
         .await
         .ok();
     assert_eq!(got["versand"]["status"], "done", "{got}");
-    assert_eq!(got["versand"]["mailserver"]["bezeichnung"], "Sammelpost", "{got}");
+    assert_eq!(
+        got["versand"]["mailserver"]["bezeichnung"], "Sammelpost",
+        "{got}"
+    );
 }
 
 #[tokio::test]
@@ -2328,7 +2348,10 @@ async fn an_outage_of_the_chosen_server_names_the_affected_send_and_the_reason()
         .await
         .ok();
     let reason = got["bericht"]["outage"].as_str().unwrap_or_default();
-    assert!(reason.starts_with("Der Mailserver für den Versand"), "{got}");
+    assert!(
+        reason.starts_with("Der Mailserver für den Versand"),
+        "{got}"
+    );
     let overview = e.get(Some(&who), "/verwaltung/api/uebersicht").await.ok();
     let text = overview["warnungen"].to_string();
     assert!(
@@ -2519,7 +2542,10 @@ async fn spf_is_only_ok_when_the_record_names_the_mail_server() {
                 message.contains("erlaubt die Adresse des Mailservers nicht ausdrücklich"),
                 "{record}: {message}"
             );
-            assert!(!message.contains("nennt dessen Adresse nicht"), "{record}: {message}");
+            assert!(
+                !message.contains("nennt dessen Adresse nicht"),
+                "{record}: {message}"
+            );
         }
     }
 }
