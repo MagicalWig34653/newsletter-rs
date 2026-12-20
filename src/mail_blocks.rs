@@ -376,6 +376,96 @@ pub fn render_text(blocks: &[Block]) -> String {
     text
 }
 
+/// Content of a mail as it is saved: the HTML and text that go out, and the blocks they came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Content {
+    pub html: Option<String>,
+    pub text: String,
+    /// The blocks as JSON, `None` for pasted HTML or text only.
+    pub blocks: Option<String>,
+    pub text_manual: bool,
+}
+
+/// The one way from what a person or the assistant sends to what is saved. With blocks the program builds HTML
+/// and (unless `text_manual`) the text; without, HTML and text stay as given.
+pub fn content(
+    blocks: Option<&serde_json::Value>,
+    text: &str,
+    html: Option<&str>,
+    text_manual: bool,
+    accent: &str,
+) -> Result<Content, String> {
+    let Some(value) = blocks.filter(|v| !v.is_null()) else {
+        return Ok(Content {
+            html: html.map(str::to_string),
+            text: text.to_string(),
+            blocks: None,
+            text_manual: true,
+        });
+    };
+    let list: Vec<Block> = serde_json::from_value(value.clone())
+        .map_err(|e| format!("Die Bausteine sind nicht lesbar: {e}"))?;
+    if list.is_empty() {
+        return Err("Bitte mindestens einen Baustein einfügen.".into());
+    }
+    validate(&list)?;
+    let text = if text_manual {
+        if text.trim().is_empty() {
+            return Err(
+                "Bitte eine Textfassung schreiben oder sie automatisch entstehen lassen.".into(),
+            );
+        }
+        text.to_string()
+    } else {
+        render_text(&list)
+    };
+    Ok(Content {
+        html: Some(render_html(&list, accent)),
+        text,
+        blocks: Some(serde_json::to_string(&list).expect("blocks serialize")),
+        text_manual,
+    })
+}
+
+impl crate::store::Store {
+    /// Blocks of a campaign (JSON) and whether its text is the person's own.
+    pub async fn campaign_blocks(
+        &self,
+        id: u64,
+    ) -> Result<(Option<String>, bool), crate::store::StoreError> {
+        // nl-frei: campaign level: the caller checked the campaign against the scope (`versand_gate`, `versand_pruefen`)
+        let row: Option<(Option<String>, bool)> = sqlx::query_as(
+            "SELECT blocks, text_manual FROM campaigns WHERE id = ? AND mandant_id = ?",
+        )
+        .bind(id)
+        .bind(self.mandant())
+        .fetch_optional(self.pool())
+        .await?;
+        row.ok_or(crate::store::StoreError::NotFound)
+    }
+
+    /// Stores the blocks next to the HTML built from them; called right after saving subject, text and HTML.
+    pub async fn set_campaign_blocks(
+        &self,
+        id: u64,
+        blocks: Option<&str>,
+        text_manual: bool,
+    ) -> Result<(), crate::store::StoreError> {
+        // nl-frei: campaign level: the caller checked the campaign against the scope (`versand_gate`, `versand_pruefen`)
+        sqlx::query(
+            "UPDATE campaigns SET blocks = ?, text_manual = ? \
+             WHERE id = ? AND mandant_id = ? AND status IN ('draft', 'paused')",
+        )
+        .bind(blocks)
+        .bind(text_manual)
+        .bind(id)
+        .bind(self.mandant())
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,5 +593,33 @@ mod tests {
             pieces("2 * 3 = 6 and [x] **"),
             vec![Piece::Plain("2 * 3 = 6 and [x] **".into())]
         );
+    }
+
+    #[test]
+    fn content_builds_html_and_text_from_blocks_or_keeps_pasted_html() {
+        let blocks = serde_json::json!([{"type": "heading", "text": "Hallo"}]);
+        let c = content(Some(&blocks), "", None, false, "#0054a3").unwrap();
+        let list = parse(&blocks.to_string()).unwrap();
+        assert_eq!(
+            c.html.as_deref(),
+            Some(render_html(&list, "#0054a3").as_str())
+        );
+        assert_eq!(c.text, "Hallo\n");
+        assert_eq!(
+            c.blocks.as_deref(),
+            Some(r#"[{"type":"heading","text":"Hallo","align":"left"}]"#)
+        );
+        assert!(!c.text_manual);
+        // Own text version stays.
+        let c = content(Some(&blocks), "Eigener Text", None, true, "#0054a3").unwrap();
+        assert_eq!(c.text, "Eigener Text");
+        assert!(content(Some(&blocks), " ", None, true, "#0054a3").is_err());
+        // Pasted HTML: as given, no blocks.
+        let c = content(None, "T", Some("<p>x</p>"), false, "#0054a3").unwrap();
+        assert_eq!(
+            (c.html.as_deref(), c.blocks, c.text_manual),
+            (Some("<p>x</p>"), None, true)
+        );
+        assert!(content(Some(&serde_json::json!([])), "", None, false, "#0054a3").is_err());
     }
 }
