@@ -57,6 +57,27 @@ async fn signup_mails_confirm_mail_is_changed_tested_published_and_sent() {
     assert_eq!(status, 422, "{v}");
     assert_eq!(v["feld"], "html", "{v}");
 
+    // The preview shows unsaved text with the fixed footer, without saving anything.
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}/preview"),
+            json!({"subject": "Vorab {{newsletter}}", "text": "Hallo {{customer}}\n{{confirm_link}}",
+                   "html": "<html><body><p>Hallo</p><a href=\"{{confirm_link}}\">Ja</a></body></html>"}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["betreff"], "Vorab Newsletter", "{v}");
+    let text = v["text"].as_str().unwrap();
+    assert!(text.contains("/test-mail?token=test"), "{v}");
+    assert!(text.contains("\n-- \nSie erhalten diese E-Mail"), "{v}");
+    assert_eq!(v["hat_html"], true, "{v}");
+    let (_, detail) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    assert_eq!(
+        detail["state"], "default",
+        "the preview saves nothing: {detail}"
+    );
+
     let subject = format!("Fast geschafft {}", &unique("s")[..8]);
     let text = "Hallo,\n\nein Klick fehlt noch für {{newsletter}} von {{customer}}:\n{{confirm_link}}\n\nGültig: {{valid_days}}.";
     let (status, v) = app

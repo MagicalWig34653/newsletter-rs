@@ -129,6 +129,49 @@ pub(super) async fn save(
     answer("Anmelde-Mail speichern", r)
 }
 
+/// Preview of unsaved text, in the shape of the newsletter preview (`versaende/vorschau`).
+pub(super) async fn preview(
+    State(a): St,
+    h: HeaderMap,
+    Path(key): Path<String>,
+    body: Bytes,
+) -> Response {
+    let (s, n, (newsletter, kind)) = setup!(a, h, false, key);
+    let b: SaveBody = koerper!(body);
+    let store = a.o.store.fuer(s.mandant);
+    let ctx = Ctx {
+        store: &store,
+        public_url: &a.o.public_url,
+        newsletters: &n,
+    };
+    let t = Template {
+        subject: b.subject,
+        text: b.text,
+        html: b.html,
+    };
+    let (mail, sender) = match service::preview(&ctx, newsletter, kind, t).await {
+        Ok(r) => r,
+        Err(e) => return answer("Vorschau", Err(e)),
+    };
+    let url = match mail.html.as_deref() {
+        Some(html) => {
+            let html = crate::versand::vorschau_html(html);
+            match super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)()).await {
+                Ok(token) => Some(format!("/verwaltung/vorschau/{token}")),
+                Err(e) => return failure("Vorschau speichern", e),
+            }
+        }
+        None => None,
+    };
+    ok(json!({
+        "betreff": mail.subject,
+        "absender": sender,
+        "text": mail.body,
+        "hat_html": url.is_some(),
+        "url": url,
+    }))
+}
+
 pub(super) async fn test(State(a): St, h: HeaderMap, Path(key): Path<String>) -> Response {
     let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
     let store = a.o.store.fuer(s.mandant);

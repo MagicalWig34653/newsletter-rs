@@ -180,6 +180,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(signup_mails::read).post(signup_mails::save),
         )
         .route(
+            "/verwaltung/api/signup-mails/{key}/preview",
+            post(signup_mails::preview),
+        )
+        .route(
             "/verwaltung/api/signup-mails/{key}/test",
             post(signup_mails::test),
         )

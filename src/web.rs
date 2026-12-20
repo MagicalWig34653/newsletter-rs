@@ -281,6 +281,7 @@ pub fn router(o: Options) -> Router {
             crate::signup_mails::TEST_PAGE,
             get(crate::signup_mails::test_page),
         )
+        .route("/test-mail.css", get(crate::signup_mails::test_page_css))
         // POST auf den Abmelde-Link: Ein-Klick-Abmeldung der Mail-Programme (RFC 8058), ohne JavaScript.
         .route("/abmelden", get(spa).post(one_click))
         // Ziele der Links in der Vormerk-Mail.

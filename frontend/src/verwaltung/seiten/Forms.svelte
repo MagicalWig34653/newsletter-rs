@@ -250,10 +250,6 @@
     subdomain: 'Nur der Link in der Bestätigungs-Mail dieses Formulars führt auf eine eigene Adresse. Abmeldelinks laufen weiter über den Standard des Kunden.',
     website: 'Nur der Link in der Bestätigungs-Mail dieses Formulars führt auf eine Seite Ihrer Website. Abmeldelinks laufen weiter über den Standard des Kunden.',
   };
-
-  function mailLink(way: Way) {
-    return href(`/tags?mail=${way.tag_id}`);
-  }
 </script>
 
 <PageHeader title="Formulare" description="Richten Sie Formulare für Ihre Website ein und testen Sie den Eintrag, bevor Sie sie freischalten.">
@@ -415,9 +411,6 @@
           enabledHint="Die Person bestätigt den Eintrag über einen Link in der Mail."
           disabledHint="Die Person wird sofort eingetragen. Wer sich früher für diesen Tag ausgetragen hat, bestätigt den neuen Eintrag weiterhin per Mail."
         />
-        {#if selected && tagId === selected.tag_id}
-          <a class="w-fit text-sm underline underline-offset-2" href={mailLink(selected)}>Bestätigungs-Mail bearbeiten</a>
-        {/if}
         <div class="flex flex-col gap-1.5">
           <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <span id="form-turnstile-label" class="text-sm font-medium">Sicherheitsprüfung (Cloudflare Turnstile)</span>

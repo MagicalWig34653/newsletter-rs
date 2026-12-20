@@ -578,6 +578,8 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "people".to_string(),
             "person".to_string(),
             "rights_groups".to_string(),
+            "signup_mail_read".to_string(),
+            "signup_mails".to_string(),
             "tags".to_string()
         ]
     );

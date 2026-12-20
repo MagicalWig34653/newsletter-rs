@@ -798,15 +798,22 @@ pub async fn test_page() -> axum::response::Html<&'static str> {
     axum::response::Html(
         "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <meta name=\"robots\" content=\"noindex\"><title>Test-Mail</title><style>\
-         :root{color-scheme:light dark;font-family:system-ui,-apple-system,\"Segoe UI\",sans-serif}\
+         <meta name=\"robots\" content=\"noindex\"><title>Test-Mail</title>\
+         <link rel=\"stylesheet\" href=\"/test-mail.css\"></head><body><main><h1>Das war eine Test-Mail</h1>\
+         <p>Dieser Link funktioniert nur in der echten Mail. Hier ist nichts passiert: niemand wurde angemeldet, \
+         bestätigt oder abgemeldet.</p><p>Sie können dieses Fenster schließen.</p></main></body></html>",
+    )
+}
+
+/// Style of the test page (the content security policy allows no inline styles).
+pub async fn test_page_css() -> impl axum::response::IntoResponse {
+    (
+        [(axum::http::header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        ":root{color-scheme:light dark;font-family:system-ui,-apple-system,\"Segoe UI\",sans-serif}\
          body{margin:0;padding:3rem 1rem;background:#f6f7f9;color:#1d2329}\
          main{max-width:32rem;margin:0 auto;padding:1.5rem;border-radius:12px;background:#fff;\
          box-shadow:0 1px 3px rgb(0 0 0/.12)}h1{font-size:1.4rem;margin:0 0 .75rem}p{line-height:1.5;margin:.5rem 0}\
-         @media (prefers-color-scheme:dark){body{background:#15181c;color:#e6e8eb}main{background:#1f2328}}\
-         </style></head><body><main><h1>Das war eine Test-Mail</h1>\
-         <p>Dieser Link funktioniert nur in der echten Mail. Hier ist nichts passiert: niemand wurde angemeldet, \
-         bestätigt oder abgemeldet.</p><p>Sie können dieses Fenster schließen.</p></main></body></html>",
+         @media (prefers-color-scheme:dark){body{background:#15181c;color:#e6e8eb}main{background:#1f2328}}",
     )
 }
 

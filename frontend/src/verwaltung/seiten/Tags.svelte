@@ -3,9 +3,8 @@
   import { Plus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
-  import { Textarea } from '$lib/components/ui/textarea';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, geheZu as navigate, href, zahl } from '../api.svelte';
+  import { anfrage, app, href, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
   import Feld from '../Feld.svelte';
   import Assign from '../Assign.svelte';
@@ -14,11 +13,9 @@
   import MailSchalter from '../MailSchalter.svelte';
   import Meldung from '../Meldung.svelte';
 
-  type Tag = { id: number; kennung: string; name: string; mail_betreff: string | null; mail_text: string | null; bestaetigungsmail: boolean; anzahl: number };
+  type Tag = { id: number; kennung: string; name: string; bestaetigungsmail: boolean; anzahl: number };
 
   // Der neutrale Vorschlag des Programms, wenn die Felder leer bleiben.
-  const BETREFF = 'Bitte bestätigen: {{tag}}';
-  const TEXT = 'Bitte bestätigen Sie Ihren Eintrag „{{tag}}“. Wenn Sie das nicht waren, müssen Sie nichts tun.';
 
   let tags = $state<Tag[] | null>(null);
   let fehler = $state<string | null>(null);
@@ -39,28 +36,15 @@
   let schritt = $state<'neu' | 'bearbeiten' | 'loeschen'>('neu');
   let gewaehlt = $state<Tag | null>(null);
   let name = $state('');
-  let betreff = $state('');
-  let text = $state('');
   let mailAn = $state(true);
   let nameFehler = $state<string | null>(null);
   let dialogFehler = $state<string | null>(null);
   let laeuft = $state(false);
   let kopiert = $state(false);
-  let mailMode = $state(false);
-  const requestedMail = $derived(new URLSearchParams(app.suche).get('mail'));
-
-  $effect(() => {
-    const tag = tags?.find((item) => String(item.id) === requestedMail);
-    if (tag && darf) oeffnen(tag, true);
-  });
-
-  function oeffnen(t: Tag | null, editMail = false) {
-    mailMode = editMail;
+  function oeffnen(t: Tag | null) {
     gewaehlt = t;
     schritt = t ? 'bearbeiten' : 'neu';
     name = t?.name ?? '';
-    betreff = t?.mail_betreff ?? '';
-    text = t?.mail_text ?? '';
     mailAn = t?.bestaetigungsmail ?? true;
     nameFehler = dialogFehler = null;
     kopiert = false;
@@ -75,8 +59,7 @@
     if (r.abgebrochen) return;
     if (r.status === 200) {
       offen = false;
-      if (mailMode) navigate('/formulare');
-      else await laden();
+      await laden();
     } else if (schritt === 'neu' || r.daten.feld === 'name') nameFehler = r.fehler;
     else dialogFehler = r.fehler;
   }
@@ -84,7 +67,7 @@
   function speichern(e: SubmitEvent) {
     e.preventDefault();
     if (schritt === 'neu') void senden('tags', { name: name.trim() });
-    else void senden(`tags/${gewaehlt!.id}`, { name: name.trim(), mail_betreff: betreff.trim() || null, mail_text: text.trim() || null, bestaetigungsmail: mailAn });
+    else void senden(`tags/${gewaehlt!.id}`, { name: name.trim(), bestaetigungsmail: mailAn });
   }
 
   async function kopieren() {
@@ -187,16 +170,12 @@
     {:else}
       <form onsubmit={speichern} novalidate class="grid gap-4">
         <Dialog.Header>
-          <Dialog.Title>{mailMode ? 'Bestätigungs-Mail bearbeiten' : schritt === 'neu' ? 'Neuer Tag' : 'Tag bearbeiten'}</Dialog.Title>
-          {#if mailMode}<Dialog.Description>Dieser Text gilt für die Formulare dieses Kunden, die den Tag „{gewaehlt?.name}“ setzen und eine Bestätigungs-Mail senden.</Dialog.Description>{/if}
+          <Dialog.Title>{schritt === 'neu' ? 'Neuer Tag' : 'Tag bearbeiten'}</Dialog.Title>
         </Dialog.Header>
-        {#if !mailMode}
         <Feld id="tag-name" titel="Name" fehler={nameFehler}>
           <Input id="tag-name" class="h-10" maxlength={100} autocomplete="off" required bind:value={name} aria-invalid={nameFehler ? 'true' : undefined} aria-describedby={nameFehler ? 'tag-name-fehler' : undefined} />
         </Feld>
-        {/if}
         {#if schritt === 'bearbeiten' && gewaehlt}
-          {#if !mailMode}
           <Feld id="tag-website" titel="Für die Website" hinweis="Damit trägt Ihre Website Personen ein. Bleibt beim Umbenennen gleich.">
             <div class="flex gap-2">
               <Input id="tag-website" class="h-10 min-w-0 flex-1" readonly value={gewaehlt.kennung} aria-describedby="tag-website-hinweis" />
@@ -206,29 +185,17 @@
           <MailSchalter
             id="tag-mail"
             bind:an={mailAn}
-            wenn_an="Wer sich über die Website vormerkt, bekommt eine E-Mail; der Tag gilt erst nach dem Klick darin."
-            wenn_aus="Wer sich über die Website vormerkt, hat den Tag sofort. Es geht keine Mail raus, also auch kein Link zum Austragen. Zeitpunkt, IP-Adresse und Einwilligung werden weiter gespeichert; dass die Adresse der Person gehört, ist aber nicht nachgewiesen. Wer sich früher ausgetragen hat, bekommt weiterhin die Bestätigungs-Mail."
+            wenn_an="Wer sich über die Website einträgt, bekommt eine kurze Bestätigungs-Mail mit festem Text; der Tag gilt erst nach dem Klick darin."
+            wenn_aus="Wer sich über die Website einträgt, hat den Tag sofort. Es geht keine Mail raus, also auch kein Link zum Austragen. Zeitpunkt, IP-Adresse und Einwilligung werden weiter gespeichert; dass die Adresse der Person gehört, ist aber nicht nachgewiesen. Wer sich früher ausgetragen hat, bekommt weiterhin die Bestätigungs-Mail."
           />
-          {/if}
-          {#if mailAn || mailMode}
-          <Feld id="tag-betreff" titel="Betreff der Bestätigungs-Mail">
-            <Input id="tag-betreff" class="h-10" maxlength={200} autocomplete="off" placeholder={BETREFF} bind:value={betreff} />
-          </Feld>
-          <Feld id="tag-text" titel="Text der Bestätigungs-Mail" hinweis={'Leer lassen für diesen Vorschlag. {{tag}} wird durch den Namen ersetzt. Die Links „Bestätigen“ und „Austragen“ kommen automatisch dazu.'}>
-            <Textarea id="tag-text" class="min-h-24" maxlength={2000} placeholder={TEXT} bind:value={text} aria-describedby="tag-text-hinweis" />
-          </Feld>
-          {/if}
         {/if}
         {#if dialogFehler}<Meldung>{dialogFehler}</Meldung>{/if}
-        <Dialog.Footer class={schritt === 'bearbeiten' && !mailMode ? 'sm:justify-between' : ''}>
-          {#if schritt === 'bearbeiten' && !mailMode}
+        <Dialog.Footer class={schritt === 'bearbeiten' ? 'sm:justify-between' : ''}>
+          {#if schritt === 'bearbeiten'}
             <Button type="button" variant="destructive" onclick={() => { dialogFehler = null; schritt = 'loeschen'; }}>Löschen</Button>
           {/if}
           <div class="flex flex-col-reverse gap-2 sm:flex-row">
-            <Button type="button" variant="outline" onclick={() => {
-              if (mailMode) navigate('/formulare');
-              else offen = false;
-            }}>Abbrechen</Button>
+            <Button type="button" variant="outline" onclick={() => (offen = false)}>Abbrechen</Button>
             <Button type="submit" disabled={laeuft || !name.trim()}>{laeuft ? 'Wird gespeichert …' : schritt === 'neu' ? 'Anlegen' : 'Speichern'}</Button>
           </div>
         </Dialog.Footer>

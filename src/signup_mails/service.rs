@@ -105,23 +105,28 @@ impl Target {
 
     /// The draft (or the current mail) filled with sample values, as the test mail shows it.
     fn sample_mail(&self, public_url: &str, to: &str) -> Mail {
+        self.sample_of(
+            &self.draft().unwrap_or_else(|| self.current()),
+            public_url,
+            to,
+        )
+    }
+
+    fn sample_of(&self, t: &Template, public_url: &str, to: &str) -> Mail {
         let (values, footer) = sample(
             &self.customer,
             self.kind,
             &self.sender,
             &self.newsletter,
             &self.topic,
-            &self.customer.basis(public_url),
+            // The page "Das war eine Test-Mail" lives on the system address only, for every customer.
+            public_url,
         );
-        render(
-            &self.draft().unwrap_or_else(|| self.current()),
-            &values,
-            &footer,
-            to,
-        )
+        render(t, &values, &footer, to)
     }
 
-    fn summary(&self) -> Value {
+    /// `subject` is what readers see now (placeholders filled in).
+    fn summary(&self, public_url: &str) -> Value {
         json!({
             "key": key(self.newsletter.id, self.kind),
             "scope": "newsletter",
@@ -131,12 +136,12 @@ impl Target {
             "name": newsletter_name(&self.newsletter),
             "state": self.state(),
             "enabled": self.enabled(),
-            "subject": self.current().subject,
+            "subject": self.sample_of(&self.current(), public_url, "").subject,
         })
     }
 
     fn detail(&self, public_url: &str) -> Value {
-        let mut v = self.summary();
+        let mut v = self.summary(public_url);
         let preview = self.sample_mail(public_url, "");
         let row = self.row.as_ref();
         v["current"] = json!(self.current());
@@ -189,7 +194,7 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<Vec<Value>, Error> {
             continue;
         }
         for kind in [Kind::Confirm, Kind::Welcome] {
-            out.push(target(ctx, n.id, kind).await?.summary());
+            out.push(target(ctx, n.id, kind).await?.summary(ctx.public_url));
         }
     }
     Ok(out)
@@ -198,6 +203,30 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<Vec<Value>, Error> {
 /// One mail with current version, draft, default, placeholders, fixed parts and preview.
 pub async fn read(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Value, Error> {
     Ok(target(ctx, newsletter, kind).await?.detail(ctx.public_url))
+}
+
+/// Unsaved text with sample values and the fixed footer, for the preview while typing; saves nothing. Also returns
+/// the sender as "Name <address>" when a mail server is set up.
+pub async fn preview(
+    ctx: &Ctx<'_>,
+    newsletter: u64,
+    kind: Kind,
+    t: Template,
+) -> Result<(Mail, Option<String>), Error> {
+    let target = target(ctx, newsletter, kind).await?;
+    let sender = ctx
+        .store
+        .mailserver_standard(ctx.store.mandant())
+        .await?
+        .map(|ms| {
+            let ms = target.newsletter.absender(&ms);
+            format!("{} <{}>", ms.absender_name, ms.absender_adresse)
+        });
+    let t = Template {
+        html: t.html.filter(|h| !h.trim().is_empty()),
+        ..t
+    };
+    Ok((target.sample_of(&t, ctx.public_url, ""), sender))
 }
 
 /// Saves a change as draft after checking the fixed parts.
