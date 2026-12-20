@@ -50,7 +50,7 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 | DB-Passwörter (Compose) | `setup.sh` erzeugt sie | `deploy/compose/settings.sh --rotate MARIADB_PASSWORD` |
 | Schlüssel der Mailserver-Passwörter | `setup.sh` erzeugt ihn | `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` |
 | Website-Schlüssel | `setup.sh` erzeugt ihn (oder `--website-key-file`) | in der Verwaltung |
-| Turnstile-Geheimnis | kommt von Cloudflare | in der Verwaltung |
+| Turnstile „Secret Key“ | kommt von Cloudflare (Turnstile → Widget) | in der Verwaltung am Formular (Seite „Formulare“) |
 | SMTP-Passwort | kommt vom Mailanbieter | in der Verwaltung unter „Mailserver“ |
 
 Selbst erzeugte Schlüssel stehen einmal in `schluessel-sichern.txt` neben der `.env` (0600): in die Sicherung bzw. den

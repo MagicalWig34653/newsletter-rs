@@ -152,28 +152,14 @@ async fn move_way(
     way: u64,
     tag: Option<u64>,
 ) -> Result<(), StoreError> {
-    let (name, public_id, turnstile, own_address): (String, String, bool, bool) = sqlx::query_as(
-        "SELECT name, public_id, turnstile <> 0, link_host IS NOT NULL OR link_page IS NOT NULL \
+    // The Turnstile secret key belongs to the form and moves with it.
+    let (name, public_id, own_address): (String, String, bool) = sqlx::query_as(
+        "SELECT name, public_id, link_host IS NOT NULL OR link_page IS NOT NULL \
          FROM optin_ways WHERE id = ?",
     )
     .bind(way)
     .fetch_one(&mut *c)
     .await?;
-    if turnstile {
-        let key: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM mandanten WHERE id = ? AND COALESCE(turnstile_secret, '') <> ''",
-        )
-        .bind(r.target)
-        .fetch_one(&mut *c)
-        .await?;
-        if key == 0 {
-            r.preview.blocked.push(format!(
-                "Das Formular „{name}“ hat den Bot-Schutz an, „{}“ hat dafür noch keinen Schlüssel. Tragen Sie ihn \
-                 dort unter „Einstellungen“ ein oder schalten Sie den Bot-Schutz am Formular aus.",
-                r.preview.target
-            ));
-        }
-    }
     let new = free_name(c, "optin_ways", "name", r.target, &name, 100).await?;
     sqlx::query(
         "UPDATE optin_ways SET mandant_id = ?, tag_id = ?, name = ?, link_host = NULL, link_page = NULL WHERE id = ?",

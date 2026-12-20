@@ -113,6 +113,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "tags"
         | "groups"
         | "contacts"
+        | "contact"
         | "people"
         | "person"
         | "customer_settings"
@@ -131,6 +132,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "foto_uebernehmen"
         | "newsletter_aendern"
         | "tag_setzen"
+        | "contact_note_save"
         | "tag_speichern"
         | "tag_loeschen"
         | "group_save"
@@ -164,7 +166,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "newsletter_liste" | "check_draft" => Some("versand.lesen"),
-        "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
+        "contacts" | "contact" | "tags" | "groups" | "interessenten" | "optin_ways" => {
+            Some("kontakte.lesen")
+        }
         "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
         "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" | "draft_copy" => {
             Some("versand.bearbeiten")
@@ -173,7 +177,9 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "customer_settings_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
-        "tag_setzen" | "group_save" | "group_members" | "group_delete" => Some("kontakte.aendern"),
+        "tag_setzen" | "contact_note_save" | "group_save" | "group_members" | "group_delete" => {
+            Some("kontakte.aendern")
+        }
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
@@ -573,6 +579,8 @@ impl Server {
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
             "contacts" => s.contacts(args, &u).await,
+            "contact" => s.contact(args, &u).await,
+            "contact_note_save" => s.contact_note_save(args, &z, user).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
             "group_members" => s.group_members(args, &z, user).await,
@@ -1402,6 +1410,7 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.push(contacts::tool());
+        l.extend(contacts::note_tools());
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());

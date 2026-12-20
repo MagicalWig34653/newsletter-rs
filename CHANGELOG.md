@@ -5,6 +5,28 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Neu
+- Ein Formular braucht keinen Tag mehr: „Kein Tag – nur zum Newsletter anmelden“ meldet Besucher direkt zum Newsletter an.
+- Bei jeder Adresse zeigt der Verlauf, über welchen Weg sie kam (Formular mit Namen, Anmeldeseite, Website, Import, von
+  Hand). Ein zweites Formular erscheint als eigene Zeile.
+- Notizen je Adresse: auf der Seite der Adresse und im Assistenten (`contact`, `contact_note_save`). Die Person sieht sie nie.
+- Ein Formular lässt sich auch ohne Test freischalten („Ohne Test freischalten? Eintragungen gehen sofort an alle.“). Der
+  Test bleibt freiwillig. Beim Anlegen ist „Sofort für alle freischalten“ vorgewählt; im Assistenten gibt es dafür
+  `publish` bei `optin_way_save`, und `optin_way_publish` verlangt keinen Test mehr.
+- Der Code für die Website hat feste Klassen (`nl-form`, `nl-email`, `nl-consent`, `nl-turnstile`, `nl-submit`,
+  `nl-status`; kein CSS dabei, die Liste steht in der Einbau-Anleitung). Das E-Mail-Feld zeigt „E-Mail-Adresse“ als
+  Platzhalter und hat einen zugänglichen Namen statt eines sichtbaren Labels.
+
+### Geändert
+- Cloudflare Turnstile: Site Key und Secret Key gehören zum Formular und stehen im Formular-Dialog untereinander,
+  benannt wie in Cloudflare. Das Feld „Turnstile-Geheimnis“ in den Einstellungen entfällt; ein dort gespeicherter Wert
+  wird beim Update in jedes Formular mit Sicherheitsprüfung übernommen. `optin_way_save` kennt `turnstile_secret_key`,
+  die PHP-Bibliothek bei `subscribe` und `preregister` den Parameter `form`.
+- Mehrere Formulare auf einer Seite laden die Sicherheitsprüfung (`api.js`) nur einmal, und erst wenn jemand ein Formular
+  benutzt. Zuvor hat jedes Formular sein eigenes Skript und sein eigenes Widget beim Laden der Seite gestartet.
+- Eine Adresse bekommt je Newsletter nur eine Bestätigungs-Mail. Ist sie schon bestätigt, wird ein weiterer Tag ohne Mail
+  gesetzt; läuft schon eine Bestätigung, gilt ein Klick für alles.
+
 ## [0.15.0] – 2026-12-20
 
 ### Geändert

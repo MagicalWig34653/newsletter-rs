@@ -1784,28 +1784,11 @@ await p.getByRole('radio', { name: /Adresse des Newsletter-Systems/ }).check();
 // Without Turnstile the page still saves (card FB752439).
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();
-await p.getByLabel('Turnstile-Geheimnis').fill('verein-turnstile');
-await p.getByRole('button', { name: 'Speichern', exact: true }).click();
-await p.getByText('Gespeichert.').waitFor();
+// The Turnstile secret key belongs to each form (page "Formulare"), not to the settings.
+assert.equal(await p.getByLabel('Turnstile-Geheimnis').count(), 0, 'Turnstile-Geheimnis in den Einstellungen');
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
 await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
-// "Gespeichert." may still be the message of the previous save: wait for the field itself to be emptied.
-for (let i = 0; i < 100 && (await p.getByLabel('Turnstile-Geheimnis').inputValue()); i++) await p.waitForTimeout(100);
-assert.equal(await p.getByLabel('Turnstile-Geheimnis').inputValue(), '');
 assert.ok(!(await p.content()).includes(websiteKey), 'Schlüssel sichtbar');
-// Der Hinweis in den leeren Geheimnis-Feldern passt auch aufs Handy.
-const desktop = p.viewportSize();
-await p.setViewportSize({ width: 390, height: 844 });
-for (const feld of ['Turnstile-Geheimnis']) {
-  const [text, platz] = await p.getByLabel(feld).evaluate((e) => {
-    const s = getComputedStyle(e);
-    const c = document.createElement('canvas').getContext('2d');
-    c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-    return [c.measureText(e.placeholder).width, e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)];
-  });
-  assert.ok(text <= platz, `${feld}: Hinweis abgeschnitten (${text} > ${platz})`);
-}
-await p.setViewportSize(desktop);
 const anmeldeseite = await p.getByRole('link', { name: /\/k\/beispielverein\/anmelden$/ }).getAttribute('href');
 
 // Eigene Anmeldeseite: Absender, Texte, Farbe; Bestätigung und Abmeldung bleiben beim Kunden.

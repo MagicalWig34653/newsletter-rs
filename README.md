@@ -200,7 +200,8 @@ und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /ap
   gespeichert wird diese IP, nicht die des Website-Servers. Der Website-Server gehört deshalb **nicht** in
   `NEWSLETTER_TRUSTED_PROXIES`.
 - **Turnstile:** Das Formular der Website zeigt das Turnstile-Widget; dessen Antwort geht als `turnstile` mit.
-  Das Programm prüft sie mit `NEWSLETTER_TURNSTILE_SECRET` und der Leser-IP bei Cloudflare. Nicht bestanden:
+  Das Programm prüft sie mit dem Secret Key des Formulars (Feld `form` im Aufruf, Seite „Formulare“) und der Leser-IP bei
+  Cloudflare; ohne `form` mit `NEWSLETTER_TURNSTILE_SECRET` (früherer Schlüssel für den ganzen Kunden). Nicht bestanden:
   `422` mit `field: "turnstile"`; Turnstile nicht erreichbar: `503`, nichts gespeichert.
 - Danach wie `/api/anmelden`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail (abschaltbar, dann `"immediate": true` in der Antwort). Die früheren Namen (`/api/website/anmelden`, `interesse`, Kopfzeilen
   `X-Newsletter-Zeit`/`-Signatur`) gelten für schon eingebaute Bibliotheken weiter, mit den früheren Antworten.

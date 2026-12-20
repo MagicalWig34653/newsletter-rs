@@ -1223,6 +1223,8 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
                 // Across customers, only for who manages all of them.
                 | "people" | "person_customers" | "customer_assign"
                 | "person" | "person_edit" | "person_access"
+                // One address with its history and note: the id already belongs to a customer.
+                | "contact" | "contact_note_save"
                 // Belong to the customer, not to one newsletter.
                 | "customer_rename" | "customer_settings" | "customer_settings_save"
                 | "rights_groups" | "rights_group_edit"
@@ -2493,6 +2495,12 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("newsletter.verwalten"),
     ),
     ("contacts", "assistent.lesen", Some("kontakte.lesen")),
+    ("contact", "assistent.lesen", Some("kontakte.lesen")),
+    (
+        "contact_note_save",
+        "assistent.versenden",
+        Some("kontakte.aendern"),
+    ),
     ("groups", "assistent.lesen", Some("kontakte.lesen")),
     (
         "group_save",

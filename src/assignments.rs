@@ -706,7 +706,7 @@ pub const SOURCE_UNCONFIRMED: &str = "staff_unconfirmed";
 /// Origin of a tag at an address assigned without confirmation.
 pub const ORIGIN_UNCONFIRMED: &str = "unconfirmed";
 /// Consent version of entries staff made.
-const STAFF_VERSION: &str = "staff";
+pub(crate) const STAFF_VERSION: &str = "staff";
 
 /// Whether the person ever confirmed something themselves.
 async fn confirmed(

@@ -189,6 +189,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(empfaenger_adresse),
         )
         .route(
+            "/verwaltung/api/empfaenger/{id}/notiz",
+            post(empfaenger_notiz),
+        )
+        .route(
             "/verwaltung/api/versaende",
             get(versand_liste).post(versand_anlegen),
         )
@@ -2067,8 +2071,8 @@ async fn empfaenger_daten(
     // nl-frei: Aufrufer hat `kontakt_gate` bestanden
     let r = sqlx::query(
         "SELECT email, status, source, consent_text_version, signup_at, signup_ip, confirmed_at, confirm_ip, \
-         unsubscribed_at, request_at, request_source, created_at, request_email, confirm_expires_at, ohne_bestaetigung \
-         FROM contacts WHERE id = ? AND mandant_id = ?",
+         unsubscribed_at, request_at, request_source, created_at, request_email, confirm_expires_at, ohne_bestaetigung, \
+         COALESCE(note, '') FROM contacts WHERE id = ? AND mandant_id = ?",
     )
     .bind(id)
     .bind(st.mandant())
@@ -2084,13 +2088,28 @@ async fn empfaenger_daten(
     .await?;
     let mut verlauf: Vec<(NaiveDateTime, Value)> = vec![];
     let t = |i: usize| r.get::<Option<NaiveDateTime>, _>(i);
-    if let Some(at) = t(4) {
-        let ohne = if r.get::<bool, _>(14) {
-            ", ohne Bestätigungs-Mail"
-        } else {
-            ""
-        };
+    let ohne = if r.get::<bool, _>(14) {
+        ", ohne Bestätigungs-Mail"
+    } else {
+        ""
+    };
+    let eintraege = st.entries_of(id, &r.get::<String, _>(0)).await?;
+    if eintraege.is_empty()
+        && let Some(at) = t(4)
+    {
         verlauf.push((at, json!({"art": "anmeldung", "text": format!("Eingetragen (Herkunft: {}){ohne}", herkunft_text(&r.get::<String, _>(2))), "ip": r.get::<Option<String>, _>(5)})));
+    }
+    // Every entry stays visible, also a second form for an address that was already signed up.
+    for (i, e) in eintraege.iter().enumerate() {
+        let (suffix, ip) = if i == 0 {
+            (ohne, r.get::<Option<String>, _>(5))
+        } else {
+            ("", None)
+        };
+        verlauf.push((
+            e.at,
+            json!({"art": "anmeldung", "text": format!("{}{suffix}", e.text), "ip": ip}),
+        ));
     }
     if let Some(at) = t(6) {
         verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
@@ -2228,6 +2247,7 @@ async fn empfaenger_daten(
             "bestaetigt_am": t(6), "bestaetigungs_ip": r.get::<Option<String>, _>(7),
             "abgemeldet_am": t(8),
             "ohne_bestaetigung": r.get::<bool, _>(14),
+            "notiz": r.get::<String, _>(15),
             "angelegt": r.get::<NaiveDateTime, _>(11),
             "unzustellbar": unzustellbar > 0,
             "neue_adresse_abgelaufen": neue_adresse.is_some()
@@ -2383,6 +2403,15 @@ async fn empfaenger_anlegen(
             return failure("Abo anlegen", e);
         }
     }
+    let entry = crate::entries::Entry {
+        way: crate::entries::EntryWay::Staff,
+        label: "",
+        form_id: None,
+        tag_name: None,
+        email: &email,
+        at: now,
+    };
+    st.record_entry(&entry).await;
     log(&a, &s, "kontakt.anlegen", ("contact", Some(id)), "").await;
     ok(
         json!({"id": id, "bestaetigung_gesendet": gesendet, "grund": if gesendet { None } else { grund }}),
@@ -2566,6 +2595,37 @@ async fn empfaenger_adresse(
     a.outbox.send("Bestätigungs-Mail", ms, mail);
     log(&a, &s, "kontakt.aendern", ("contact", Some(id)), "").await;
     ok(json!({"ergebnis": "bestaetigung_gesendet", "email": email}))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NotizBody {
+    notiz: String,
+}
+
+/// Saves the note of an address; an empty note removes it.
+async fn empfaenger_notiz(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("kontakte.aendern"));
+    if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.umfang("kontakte.aendern")).await {
+        return r;
+    }
+    let b: NotizBody = koerper!(body);
+    if b.notiz.chars().count() > crate::entries::NOTE_MAX_CHARS {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Die Notiz ist zu lang (höchstens 2000 Zeichen).",
+        );
+    }
+    if let Err(e) = a.o.store.fuer(s.mandant).set_note(id, &b.notiz).await {
+        return store_fehler("Notiz speichern", e);
+    }
+    log(&a, &s, "kontakt.notiz", ("contact", Some(id)), "").await;
+    ok(json!({"ergebnis": "gespeichert"}))
 }
 
 async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
@@ -4002,7 +4062,6 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "datenschutz_url": k.datenschutz_url,
             "impressum_url": k.impressum_url,
             "website": k.website_schluessel.is_some(),
-            "turnstile": k.turnstile_secret.is_some(),
         },
     });
     match link_address::state(&a, &k).await {

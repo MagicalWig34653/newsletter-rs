@@ -461,15 +461,7 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
     app.store_website_key(verein, KEY_VEREIN).await;
-    let (s, a) = app
-        .k_post(
-            &chef,
-            verein,
-            "einstellungen",
-            json!({"turnstile_secret": "turnstile-geheim"}),
-        )
-        .await;
-    assert_eq!(s, 200, "{a}");
+    app.store_turnstile_secret(verein, "turnstile-geheim").await;
 
     let reader = unique("seite");
     let l = app.signup_link(&reader).await;
@@ -582,12 +574,7 @@ async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable(
 
     // Removing the connection stays possible.
     let (s, a) = app
-        .k_post(
-            &chef,
-            1,
-            "einstellungen",
-            json!({"website_schluessel": "", "turnstile_secret": ""}),
-        )
+        .k_post(&chef, 1, "einstellungen", json!({"website_schluessel": ""}))
         .await;
     assert_eq!(s, 200, "{a}");
     let (s, _) = app

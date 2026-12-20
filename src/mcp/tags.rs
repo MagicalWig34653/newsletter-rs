@@ -468,6 +468,10 @@ impl Server {
                 .as_str()
                 .map(String::from)
                 .or_else(|| old.as_ref().and_then(|w| w.turnstile_site_key.clone())),
+            turnstile_secret: crate::ways::seal_secret(
+                &self.key,
+                a["turnstile_secret_key"].as_str(),
+            ),
         };
         crate::ways::check(&e).map_err(|(_, t)| t.to_string())?;
         let (id, action) = match &old {
@@ -481,6 +485,13 @@ impl Server {
             ),
         };
         self.protokoll(user, action, ("form", id), &e.name).await;
+        if super::wahrheit(a, "publish")? == Some(true) {
+            self.store
+                .way_publish(id)
+                .await
+                .map_err(|e| e.to_string())?;
+            self.protokoll(user, "form.publish", ("form", id), "").await;
+        }
         let w = self
             .store
             .ways()
@@ -635,15 +646,17 @@ pub(super) fn werkzeuge() -> Vec<Value> {
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
             "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Ohne tag meldet es zum Newsletter an; \
                             mit tag bekommt, wer sich darüber einträgt und bestätigt, den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Betreff und Text \
-                            werden je Kunde beim gewählten Tag gepflegt (tag_speichern). Neue Formulare starten im Test.",
+                            werden je Kunde beim gewählten Tag gepflegt (tag_speichern). Neue Formulare starten im Test (nur die Testadresse trägt sich ein); mit publish=true sind sie gleich für alle frei.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name des Formulars, das geändert wird (siehe optin_ways)"},
                 "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
                 "tag": tag.clone(),
                 "integration": {"type": "string", "enum": ["domain", "php"], "description": "HTML-Code zum Einfügen (domain) oder PHP-Bibliothek (php). Beim Anlegen wählbar."},
                 "confirmation_mail": {"type": "boolean", "description": "Bestätigungs-Mail für dieses Formular verwenden (Vorgabe an)"},
+                "publish": {"type": "boolean", "description": "true: das Formular gleich für alle freischalten, ohne Test (Vorgabe: bleibt im Test, bis optin_way_publish)"},
                 "turnstile": {"type": "boolean", "description": "Sicherheitsprüfung Cloudflare Turnstile verlangen (Vorgabe aus)"},
-                "turnstile_site_key": {"type": "string", "description": "Websiteschlüssel von Turnstile; nötig, wenn turnstile an ist"}
+                "turnstile_site_key": {"type": "string", "description": "Site Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Site Key); nötig, wenn turnstile an ist"},
+                "turnstile_secret_key": {"type": "string", "description": "Secret Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Secret Key); gehört zu diesem Formular, wird verschlüsselt gespeichert und nie angezeigt. Leer oder weggelassen = unverändert; nötig, wenn turnstile an ist und noch keiner gespeichert ist"}
             }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "optin_way_test", "title": "Testadresse fürs Formular zulassen",
@@ -653,7 +666,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
                 "email": {"type": "string", "description": "Eigene, frische Testadresse"}
             }, "required": ["way", "email"]}, "annotations": aendernd(false)}),
         json!({"name": "optin_way_publish", "title": "Formular für alle freischalten",
-            "description": "Schaltet ein Formular nach einem erfolgreichen Eintrag der Testadresse frei. Der eingebundene Code bleibt gleich.",
+            "description": "Schaltet ein Formular für alle frei, mit oder ohne vorherigen Test (optin_way_test). Danach nimmt es Eintragungen von allen an. Der eingebundene Code bleibt gleich.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name oder Nummer des Formulars"}
             }, "required": ["way"]}, "annotations": aendernd(false)}),

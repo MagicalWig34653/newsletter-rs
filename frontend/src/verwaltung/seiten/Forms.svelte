@@ -25,7 +25,7 @@
     system_url: string;
     website_key: boolean;
   };
-  type Step = 'create' | 'edit' | 'delete' | 'code' | 'test';
+  type Step = 'create' | 'edit' | 'delete' | 'code' | 'test' | 'publish';
   type Way = {
     id: number;
     name: string;
@@ -34,6 +34,7 @@
     integration: Integration;
     turnstile: boolean;
     turnstile_site_key: string | null;
+    turnstile_secret_set: boolean;
     confirmation_mail: boolean;
     snippet: string;
     install_instructions: string;
@@ -91,7 +92,11 @@
   let integration = $state<Integration>('domain');
   let confirmationMail = $state(true);
   let turnstile = $state(false);
+  // New forms go live for everyone at once; the test stays a voluntary step.
+  let publishNow = $state(true);
   let siteKey = $state('');
+  // Never filled from the server: empty means "keep the saved one".
+  let secretKey = $state('');
   let email = $state('');
   let addressMode = $state<AddressMode>('default');
   let linkHost = $state('');
@@ -109,7 +114,9 @@
     integration = way?.integration ?? 'domain';
     confirmationMail = way?.confirmation_mail ?? true;
     turnstile = way?.turnstile ?? false;
+    publishNow = true;
     siteKey = way?.turnstile_site_key ?? '';
+    secretKey = '';
     email = way?.test_email ?? '';
     addressMode = modeOf(way);
     linkHost = way?.link_host ?? '';
@@ -164,7 +171,7 @@
     else if (operation === 'test' && updated?.status === 'test') show(updated, 'test');
     else {
       open = false;
-      if (updated?.status === 'published' && operation === 'test') notice = `„${updated.name}“ ist für alle frei.`;
+      if (updated?.status === 'published' && (operation === 'test' || operation === 'publish')) notice = `„${updated.name}“ ist für alle frei.`;
     }
   }
 
@@ -189,7 +196,8 @@
     event.preventDefault();
     const payload = {
       name: name.trim(), tag_id: tagId || null, integration, confirmation_mail: confirmationMail,
-      turnstile, turnstile_site_key: siteKey.trim() || null,
+      turnstile, turnstile_site_key: siteKey.trim() || null, turnstile_secret_key: secretKey.trim() || null,
+      ...(step === 'create' ? { publish: publishNow } : {}),
     };
     const withAddress = canSetAddress && confirmationMail;
     if (step === 'create') {
@@ -256,7 +264,7 @@
   }
 </script>
 
-<PageHeader title="Formulare" description="Richten Sie Formulare für Ihre Website ein und testen Sie den Eintrag, bevor Sie sie freischalten.">
+<PageHeader title="Formulare" description="Richten Sie Formulare für Ihre Website ein. Sie können den Eintrag vor dem Freischalten testen, nötig ist das nicht.">
   {#snippet actions()}
     {#if canEdit && ways?.length}
       <Button onclick={() => show(null, 'create')}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
@@ -296,6 +304,7 @@
           <div class="flex shrink-0 flex-wrap gap-2">
             {#if way.status === 'test' && canEdit}
               <Button class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`Einbau und Test für „${way.name}“`} onclick={() => show(way, way.test_email ? 'test' : 'code')}>Einbau und Test</Button>
+              <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`„${way.name}“ freischalten`} onclick={() => show(way, 'publish')}>Freischalten</Button>
             {:else}
               <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`Code für „${way.name}“ anzeigen`} onclick={() => show(way, 'code')}>Code anzeigen</Button>
             {/if}
@@ -357,6 +366,18 @@
         {:else if selected.test_email}
           <Button disabled={busy} onclick={checkTest}>{busy ? 'Wird geprüft …' : 'Test prüfen'}</Button>
         {/if}
+      </Dialog.Footer>
+    {:else if step === 'publish' && selected}
+      <Dialog.Header>
+        <Dialog.Title>„{selected.name}“ freischalten?</Dialog.Title>
+        <Dialog.Description>
+          {selected.tested ? 'Der Testeintrag war erfolgreich. ' : 'Ohne Test freischalten? '}Eintragungen gehen sofort an alle. Wo der Code eingebaut ist, kann sich danach jeder eintragen.
+        </Dialog.Description>
+      </Dialog.Header>
+      {#if dialogError}<Alert>{dialogError}</Alert>{/if}
+      <Dialog.Footer>
+        <Button variant="outline" disabled={busy} onclick={() => show(selected, selected!.test_email ? 'test' : 'code')}>{selected.tested ? 'Zurück' : 'Erst testen'}</Button>
+        <Button disabled={busy} onclick={() => submit(`ways/${selected!.id}/publish`)}>{busy ? 'Wird freigeschaltet …' : 'Freischalten'}</Button>
       </Dialog.Footer>
     {:else if step === 'delete' && selected}
       <Dialog.Header>
@@ -434,13 +455,38 @@
             </span>
           </div>
           <p id="form-turnstile-hint" class="m-0 text-xs text-muted-foreground">
-            {turnstile ? 'Cloudflare prüft, ob ein Mensch das Formular ausfüllt. Das Geheimnis dazu steht in den Einstellungen.' : 'Ein verstecktes Feld hält einfache Programme vom Eintragen ab.'}
+            {turnstile ? 'Cloudflare prüft, ob ein Mensch das Formular ausfüllt. Site Key und Secret Key dazu geben Sie hier ein.' : 'Ein verstecktes Feld hält einfache Programme vom Eintragen ab.'}
           </p>
         </div>
         {#if turnstile}
-          <Field id="form-site-key" label="Websiteschlüssel von Turnstile" hint="Steht in Cloudflare unter Turnstile bei Ihrer Website." error={fieldErrors.turnstile_site_key}>
+          <Field id="form-site-key" label="Site Key" hint="In Cloudflare: Turnstile, Ihr Widget öffnen, „Site Key“ kopieren." error={fieldErrors.turnstile_site_key}>
             <Input id="form-site-key" class="h-10 font-mono" maxlength={100} autocomplete="off" bind:value={siteKey} aria-invalid={fieldErrors.turnstile_site_key ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_site_key ? 'form-site-key-hinweis form-site-key-fehler' : 'form-site-key-hinweis'} />
           </Field>
+          <Field id="form-secret-key" label="Secret Key" hint="In Cloudflare beim selben Widget: „Secret Key“ kopieren. Wird verschlüsselt gespeichert und nie wieder angezeigt." error={fieldErrors.turnstile_secret}>
+            <Input id="form-secret-key" type="password" class="h-10 font-mono" maxlength={200} autocomplete="new-password" placeholder={selected?.turnstile_secret_set ? 'hinterlegt – leer = unverändert' : ''} bind:value={secretKey} aria-invalid={fieldErrors.turnstile_secret ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_secret ? 'form-secret-key-hinweis form-secret-key-fehler' : 'form-secret-key-hinweis'} />
+          </Field>
+        {/if}
+        {#if step === 'create'}
+          <div class="flex flex-col gap-1.5">
+            <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <span id="form-publish-label" class="text-sm font-medium">Sofort für alle freischalten</span>
+              <span class="flex items-center gap-2">
+                <Switch.Root
+                  id="form-publish"
+                  bind:checked={publishNow}
+                  aria-labelledby="form-publish-label"
+                  aria-describedby="form-publish-hint"
+                  class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
+                >
+                  <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
+                </Switch.Root>
+                <span class="w-8 text-sm" aria-hidden="true">{publishNow ? 'An' : 'Aus'}</span>
+              </span>
+            </div>
+            <p id="form-publish-hint" class="m-0 text-xs text-muted-foreground">
+              {publishNow ? 'Eintragungen gehen sofort an alle. Einen Test brauchen Sie nicht.' : 'Das Formular nimmt zuerst nur eine Testadresse an. Frei schalten können Sie es später, mit oder ohne Test.'}
+            </p>
+          </div>
         {/if}
         {#if dialogError}<Alert>{dialogError}</Alert>{/if}
         <Dialog.Footer class={step === 'edit' ? 'sm:justify-between' : ''}>

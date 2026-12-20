@@ -1978,3 +1978,66 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Keine Migration:** nur die Auswahl ändert sich, Bestandsdaten zählen sofort; ein älteres Abbild liest dasselbe.
 - **Offen (Nachtrag 20.12. 19:12, eigener Schritt nach dem Release):** „ohne Tag“, Vormerk-Liste als eigener,
   benannter Empfängerkreis.
+
+## 2026-12-20 – Formular ohne Tag, Herkunft je Eintragung, eine Bestätigung je Newsletter, Notizen (Karte 2C527233)
+
+Lino 20.12. 20:10, vier Wünsche. Nur Hinzufügen (Migrationen 0042–0044), nichts vom Konzept „Kunden zu Newslettern“ vorweggenommen.
+
+- **Formular ohne Tag:** `optin_ways.tag_id` darf leer sein. Ein solches Formular meldet zum Newsletter an (Standard-Newsletter
+  des Kunden, mit Bestätigungs-Mail und Einwilligungstext „weg-…“ wie bisher). Auswahl im Dialog: „Kein Tag – nur zum
+  Newsletter anmelden“. **Grund:** Ein Formular in der Fußzeile soll nur den Newsletter abonnieren lassen.
+- **Herkunft je Eintragung:** neue Tabelle `contact_entries` (Weg: Formular, Anmeldeseite, Website, Import, von Hand;
+  Name des Formulars und Tag werden mitgespeichert, damit der Verlauf auch nach dem Löschen des Formulars lesbar bleibt).
+  Ein zweites Formular erscheint als eigene Zeile im Verlauf, nie als Ersatz. Gleicher Weg, gleiche Bezeichnung und gleicher
+  Tag innerhalb 24 Stunden zählen als eine Eintragung. Bestand wird in der Migration aus Einwilligungstext und Quelle abgeleitet.
+  **Verworfen:** die Herkunft in `contacts` überschreiben (ginge beim zweiten Formular verloren).
+- **Eine Bestätigung je Adresse und Newsletter, Tags nie:** Ist die Adresse schon bestätigt (Newsletter abonniert oder
+  bestätigte, nicht zurückgenommene Eintragung), wird der Tag sofort gesetzt, ohne Mail. Läuft schon eine Bestätigung
+  (offene Tag-Anfrage oder wartende Newsletter-Anmeldung), wird die neue Anfrage still gespeichert und mit demselben Klick
+  bestätigt. Das Wiederholen für denselben Tag nach 15 Minuten bleibt, ebenso die Schutz-Mail nach Zurücknehmen eines Tags.
+  **Bekannte Ecke:** Meldet sich jemand zum Newsletter an, während nur eine Tag-Bestätigung offen ist, geht die Newsletter-Mail
+  trotzdem raus. **Grund:** Die Tag-Bestätigung gilt dem Tag, nicht dem Newsletter.
+- **Notizen:** `contacts.note` (höchstens 2000 Zeichen), in der Oberfläche auf der Seite der Adresse, im Assistenten über
+  `contact` (lesen) und `contact_note_save` (Recht „Kontakte ändern“); jede Änderung steht im Protokoll. Die Person sieht die
+  Notiz nie.
+
+## 2026-12-20 – Turnstile: Site Key und Secret Key gehören zum Formular (Karte 2C527233, Nachtrag)
+
+Lino 20.12.: „Warum ist das nicht pro Formular? Der Sitekey ist doch auch pro Formular. Und die Benamung soll an die von
+Cloudflare angepasst werden.“
+
+- **Secret Key je Formular** (`optin_ways.turnstile_secret`, Migration 0045, verschlüsselt, nie angezeigt; leer
+  lassen = unverändert). Er steht im Formular-Dialog direkt unter dem Site Key. Das Feld „Turnstile-Geheimnis“ in den
+  Einstellungen entfällt. **Grund:** Ein Widget in Cloudflare hat genau ein Paar aus Site Key und Secret Key; jede Funktion
+  gibt es nur einmal.
+- **Migration:** Ein bisher für den Kunden gespeicherter Wert wird in jedes Formular mit Turnstile kopiert (gleicher
+  Schlüssel zur Verschlüsselung, der Wert bleibt unverändert). Formulare ohne Turnstile bekommen keinen.
+- **Prüfung:** Das Formular prüft mit seinem eigenen Secret Key. Ist Turnstile an und kein Secret Key gespeichert,
+  lässt sich das Formular nicht speichern („Für die Sicherheitsprüfung fehlt der Secret Key von Cloudflare Turnstile.“).
+- **Namen wie in Cloudflare:** „Site Key“ und „Secret Key“ in Oberfläche, Hinweisen, MCP (`turnstile_site_key`,
+  `turnstile_secret_key`) und Doku; der Hinweis sagt, wo der Wert steht (Turnstile, Widget).
+- **Zuweisen an einen anderen Kunden:** Der Secret Key zieht mit dem Formular um; die frühere Sperre „Ziel hat noch keinen
+  Schlüssel“ entfällt.
+- **Frühere PHP-Aufrufe** `subscribe`/`preregister` ohne Formular bleiben bei dem früheren Kundenschlüssel (aus
+  `NEWSLETTER_TURNSTILE_SECRET` oder der Migration, nicht mehr in der Oberfläche änderbar; „Anbindung entfernen“ löscht ihn mit).
+  Mit dem neuen Parameter `form` (Kennung des Formulars) prüfen sie mit dessen Secret Key; `submitForm` tut das immer.
+  **Offen für Lino:** Soll der Kundenschlüssel nach einer Übergangszeit ganz entfallen?
+
+## 2026-12-20 – Formular ohne Test freischalten, Schnipsel mit festen Klassen (Karten 9DF81BF3, 26BE8AB0)
+
+Lino 20.12.: „wäre schön wenn man den aufwändigen Formulartest überspringen könnte“; „Und ohne meine Klassen? Und die
+Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
+
+- **Freischalten ohne Test:** `way_publish` verlangt den Testeintrag nicht mehr. Der Knopf „Freischalten“ am Formular
+  fragt kurz („Ohne Test freischalten? Eintragungen gehen sofort an alle.“); der Test bleibt ein freiwilliger Weg davor
+  („Erst testen“). Beim Anlegen ist „Sofort für alle freischalten“ vorgewählt (Oberfläche); im Assistenten und in der
+  Schnittstelle bleibt der Standard der Test, außer `publish` ist gesetzt. **Grund:** Der Test ist ein Angebot, keine Pflicht.
+- **Schnipsel:** E-Mail-Feld mit Platzhalter und `aria-label` statt sichtbarem Label; die Einwilligung bleibt sichtbarer
+  Text im Label um das Kästchen (das Skript liest den Text darüber). Feste Klassen `nl-form`, `nl-email`, `nl-consent`,
+  `nl-turnstile`, `nl-submit`, `nl-status`; kein CSS. Das Honigtopf-Feld ist `hidden` und per Inline-Style versteckt.
+  Keine IDs an den Feldern, damit mehrere Formulare auf einer Seite nicht kollidieren.
+- **Turnstile laden:** `api.js?render=explicit` wird nur einmal je Seite nachgeladen, und erst beim ersten Fokus im
+  Formular; das Widget erscheint nur bei Bedarf (`interaction-only`). **Grund:** Drei Formulare auf einer Seite luden
+  dreimal das Skript und drei Widgets, bevor jemand etwas tat.
+- **Mails an die Bestätigten:** Fragt das Personal beim Zuordnen eines Tags ausdrücklich die Bestätigung per Mail an, geht
+  sie immer raus. Die Regel „eine Bestätigung je Newsletter“ gilt für Eintragungen von Besuchern.
