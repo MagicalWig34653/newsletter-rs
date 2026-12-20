@@ -2025,3 +2025,40 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   Editor setzt die Stile der Bausteine deshalb über das Stil-Objekt des Browsers, statt die Richtlinie zu lockern.
 - **Ein Editor überall:** Orte geben nur an, welche Arten sie zulassen (`allowHtml`); Seiten für Leser bekommen kein
   HTML (Nachtrag `docs/konzept/mail-editor-everywhere.md`).
+
+- **Entscheidung:** Der Abruf der Rückläufer läuft über IMAP (vorgewählt, Posteingang und Spam-Ordner). POP3 ist die
+  zweite Wahl für Anbieter ohne IMAP; das Programm wechselt nie von selbst. Ersetzt „POP3“ aus dem Eintrag vom 18.12.
+  Vorgabe Lino 3.12.: „bevorzugt IMAP, POP3 als Rückfall“.
+- **Grund:** IMAP sieht auch Rückläufer im Spam-Ordner. Mailpit kann kein IMAP; die Tests bekommen dafür eine
+  Server-Attrappe (kein weiterer Testserver, Leitplanke „nur Mocks und Mailpit“).
+- **Entscheidung:** „Spam“ nennt die Seite nur, wenn die Antwort des Mailservers es ausdrücklich sagt. Jede andere
+  unbekannte Ablehnung heißt „Abgelehnt, Grund nicht erkannt“. **Grund:** Ein geratener Grund beantwortet das „warum“
+  falsch.
+- **Entscheidung:** Die Anmeldung am Abruf-Postfach wird ein Schritt in „Verbindung testen“ (Karte 535C313E); nur die
+  Probe, die eine Mail schickt, bekommt einen eigenen Knopf. **Grund:** kein zweiter Prüfknopf für dieselbe Anmeldung.
+
+## 2026-12-20 – Tag-Liste: schmale Liste, „Noch niemand“ statt „0 Personen“ (Karte 7E084740)
+- **Entscheidung:** Die Tag-Liste ist höchstens 880 px breit, die Spalte heißt „Personen“, und ein Tag ohne Personen zeigt
+  grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
+- **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
+  führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
+
+## 2026-12-21 – Fremde Mail in Bausteine umwandeln (Karte 06C0B994, Bau 12)
+
+- **Prüfung je Baustein:** Ein erkannter Baustein (Überschrift, Text, Bild, Knopf, Trennlinie) wird nur genommen, wenn
+  er dieselben sichtbaren Wörter und dieselben Links zeigt wie seine Stelle in der Mail und als Baustein gültig ist;
+  sonst bleibt die Stelle unverändert als „HTML-Stück“ (neuer Baustein `html`). Grund: „Nichts geht verloren“ aus dem
+  Konzept; Mailchimp-Platzhalter wie `*|UNSUB|*`, Sternchen im Text oder unbekannte Zeichennamen würden sonst still
+  anders aussehen.
+- **Was bleibt HTML-Stück:** Spalten nebeneinander, nummerierte Listen, versteckte Teile (Vorschautext), Bilder, die
+  nicht aus „Medien“ stammen. Grund: Dafür gibt es (noch) keinen Baustein, der dasselbe zeigt; ein Bild von fremder
+  Adresse in „Medien“ zu laden hieße fremde Adressen abrufen (siehe Regel zu `NEWSLETTER_FOTO_QUELLEN`).
+- **Ausrichtung:** Eine Tabelle beginnt links, egal was die Zelle um sie sagt. Grund: So zeigen Mailprogramme
+  Mailchimp-Vorlagen (die äußere Zelle ist zentriert, die Texte darin nicht).
+- **Speichern:** Umwandeln speichert nur das aus den Bausteinen gebaute HTML und die Bausteine; Betreff und Textfassung
+  bleiben, die Textfassung gilt weiter als selbst geschrieben. Gespeichert wird nur auf dem Stand, den der Vergleich
+  zeigte (sonst 409). Grund: Umwandeln soll nichts still verändern; die Textfassung kann man danach selbst auf
+  „automatisch“ stellen.
+- **Ein HTML-Leser:** `src/html_read.rs` (aus der Spam-Einschätzung herausgezogen, um einen Baum mit Quellstellen
+  erweitert) statt einer neuen Abhängigkeit. Grund: keine zweite Lösung; das Umwandeln braucht die Quellstellen, um
+  HTML-Stücke Zeichen für Zeichen zu übernehmen.
