@@ -686,6 +686,13 @@ async fn campaigns_move_with_photos_and_numbers() {
     let p = e.preview(&w, &request("campaign", &[draft], e.south)).await;
     assert!(lines(&p, "blocked").contains("Kurs"), "{p}");
     let other = e.tag(e.south, "Kurs", "kurs").await;
+    // One of something is said in the singular.
+    let p = e
+        .preview(&w, &request("campaign", &[draft, done], e.south))
+        .await;
+    let moves = lines(&p, "moves");
+    assert!(moves.contains("1 Entwurf mit seinen Fotos."), "{moves}");
+    assert!(moves.contains("1 Versand mit Zahlen und Fotos."), "{moves}");
     e.assign(&w, request("campaign", &[draft, done], e.south))
         .await;
     for id in [draft, done] {

@@ -1217,6 +1217,8 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         if matches!(
             name,
             "kunden" | "foto_uebernehmen" | "interessenten" | "customer_link_check"
+                // Across customers, only for who manages all of them.
+                | "people" | "person_customers" | "customer_assign"
         ) || name.starts_with("tag")
             || name.starts_with("optin")
         {

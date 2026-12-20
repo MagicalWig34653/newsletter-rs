@@ -7,6 +7,7 @@
   import { anfrage, nachBereich, type RechtName } from '../api.svelte';
   import { Skeleton } from '$lib/components/ui/skeleton';
   import Feld from '../Feld.svelte';
+  import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
@@ -224,7 +225,10 @@
           {@render rechteListe(nachBereich(rechte))}
         {/if}
         {#if meldung?.gruppe === g.id && (meldung.art === 'fehler' || !geaendert(g))}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-        <div><Button size="sm" disabled={laeuft || !geaendert(g) || !nlGueltig(g)} onclick={() => speichern(g)}>Rechte speichern</Button></div>
+        <div class="flex flex-wrap items-start gap-2">
+          <Button size="sm" class="min-h-9" disabled={laeuft || !geaendert(g) || !nlGueltig(g)} onclick={() => speichern(g)}>Rechte speichern</Button>
+          <Assign type="group" ids={[g.id]} what={`Gruppe „${g.name}“`} ariaLabel="Gruppe {g.name} einem anderen Kunden zuweisen" ondone={laden} />
+        </div>
       </section>
     {/each}
   </div>

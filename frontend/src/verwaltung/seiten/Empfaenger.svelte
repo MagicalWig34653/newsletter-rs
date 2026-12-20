@@ -5,6 +5,7 @@
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, BASIS, datum, geheZu, href, zahl } from '../api.svelte';
+  import Assign from '../Assign.svelte';
   import Kopf from '../Kopf.svelte';
   import Feld from '../Feld.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -42,6 +43,14 @@
   let neuLaeuft = $state(false);
   let ok = $state<string | null>(null);
 
+  // Only for who manages all customers: tick recipients to assign them to another customer.
+  const assignable = $derived(app.darf('superadmin'));
+  let chosen = $state<number[]>([]);
+  const toggle = (id: number, on: boolean) => (chosen = on ? [...new Set([...chosen, id])] : chosen.filter((x) => x !== id));
+  const pageIds = $derived(d?.empfaenger.map((e) => e.id) ?? []);
+  const allOnPage = $derived(pageIds.length > 0 && pageIds.every((id) => chosen.includes(id)));
+  const toggleAll = (on: boolean) => (chosen = on ? [...new Set([...chosen, ...pageIds])] : chosen.filter((id) => !pageIds.includes(id)));
+
   const parameter = $derived(
     new URLSearchParams({ ...(suche.trim() ? { suche: suche.trim() } : {}), ...(status !== 'alle' ? { status } : {}), ...(tag !== 'alle' ? { tag } : {}) }).toString(),
   );
@@ -75,6 +84,11 @@
     tag = 'alle';
     seite = 1;
   }
+
+  $effect(() => {
+    void parameter;
+    chosen = [];
+  });
 
   let zeitgeber: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
@@ -175,6 +189,13 @@
 {:else}
   <div class="inhalt-ein">
   <p class="text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} {d.gesamt === 1 ? 'Empfänger' : 'Empfänger'}</p>
+  {#if assignable && chosen.length}
+    <div class="mb-3 flex flex-wrap items-center gap-2 rounded-xl border bg-muted/40 p-3 text-sm">
+      <span class="font-medium">{zahl(chosen.length)} ausgewählt</span>
+      <Assign type="recipient" ids={chosen} what={`${chosen.length} ${chosen.length === 1 ? 'Empfänger' : 'Empfänger'}`} ondone={() => { chosen = []; void laden(); }} />
+      <Button variant="ghost" size="sm" onclick={() => (chosen = [])}>Auswahl aufheben</Button>
+    </div>
+  {/if}
   {#if d.empfaenger.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <!-- Liegt es nur am Tag, sagt der Satz das. -->
@@ -191,6 +212,7 @@
       <table class="w-full text-sm">
         <thead class="bg-muted/50 text-left text-muted-foreground">
           <tr>
+            {#if assignable}<th scope="col" class="w-10 py-2.5 pl-3"><input type="checkbox" class="size-4 align-middle accent-[var(--color-brand)]" aria-label="Alle auf dieser Seite auswählen" checked={allOnPage} onchange={(e) => toggleAll(e.currentTarget.checked)} /></th>{/if}
             <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Adresse</th>
             <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Status</th>
             <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Herkunft</th>
@@ -201,6 +223,7 @@
         <tbody>
           {#each d.empfaenger as e (e.id)}
             <tr class="border-t hover:bg-muted/40">
+              {#if assignable}<td class="py-2.5 pl-3"><input type="checkbox" class="size-4 align-middle accent-[var(--color-brand)]" aria-label="{e.email} auswählen" checked={chosen.includes(e.id)} onchange={(ev) => toggle(e.id, ev.currentTarget.checked)} /></td>{/if}
               <td class="px-2 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
               <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig /></td>
               <td class="px-2 py-2.5 xl:px-4 text-muted-foreground">{e.herkunft_text}</td>
@@ -218,8 +241,11 @@
     <!-- Schmal: Karten -->
     <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
       {#each d.empfaenger as e (e.id)}
-        <li>
-          <a class="block rounded-xl border p-3 hover:bg-muted" href={href(`/empfaenger/${e.id}`)}>
+        <li class="flex items-start gap-1">
+          {#if assignable}
+            <label class="flex min-h-11 w-9 shrink-0 items-center justify-center"><input type="checkbox" class="size-4 accent-[var(--color-brand)]" aria-label="{e.email} auswählen" checked={chosen.includes(e.id)} onchange={(ev) => toggle(e.id, ev.currentTarget.checked)} /></label>
+          {/if}
+          <a class="block min-w-0 flex-1 rounded-xl border p-3 hover:bg-muted" href={href(`/empfaenger/${e.id}`)}>
             <span class="block font-medium [overflow-wrap:anywhere]">{e.email}</span>
             <span class="mt-1 flex items-center gap-2">
               <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />

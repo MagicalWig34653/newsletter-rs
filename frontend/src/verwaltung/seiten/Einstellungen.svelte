@@ -6,6 +6,7 @@
   import { anfrage, app, fassung, href, oderStrich, sitzungLaden } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
+  import Assign from '../Assign.svelte';
   import LinkAddressCard, { type LinkAddress } from '../LinkAddressCard.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
@@ -232,8 +233,9 @@
             <Input id="turnstile" type="password" autocomplete="new-password" placeholder={d.kunde.turnstile ? 'hinterlegt – leer = unverändert' : ''} bind:value={turnstile} />
           </Feld>
           {#if d.kunde.website}
-            <div>
-              <Button type="button" variant="outline" size="sm" disabled={laeuft} onclick={() => senden({ website_schluessel: '', turnstile_secret: '' }, 'Die Anbindung der Website ist entfernt.')}>Anbindung entfernen</Button>
+            <div class="flex flex-wrap items-start gap-2">
+              <Button type="button" variant="outline" size="sm" class="min-h-9" disabled={laeuft} onclick={() => senden({ website_schluessel: '', turnstile_secret: '' }, 'Die Anbindung der Website ist entfernt.')}>Anbindung entfernen</Button>
+              <Assign type="website_connection" what={`Website-Anbindung von „${d.kunde.name}“`} ariaLabel="Website-Anbindung einem anderen Kunden zuweisen" ondone={laden} />
             </div>
           {/if}
         </section>
@@ -243,5 +245,19 @@
       </form>
     {/if}
     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={laden} />
+    {#if app.darf('superadmin')}
+      <section class="grid content-start gap-3 rounded-xl border p-5 lg:col-span-2" aria-labelledby="zuweisen">
+        <div>
+          <h2 id="zuweisen" class="text-base">Zu einem anderen Kunden übergeben</h2>
+          <p class="m-0 text-sm text-muted-foreground">Nur für die Verwaltung aller Kunden. Sie sehen zuerst, was mitgeht.</p>
+        </div>
+        <div class="flex flex-wrap items-start gap-2">
+          <Assign type="newsletter" label="Newsletter zuweisen" what={`Der Newsletter von „${d.kunde.name}“`} ondone={laden} />
+          {#if d.link_address.mode === 'subdomain'}
+            <Assign type="domain" label="Adresse in E-Mails zuweisen" what={`Die Adresse in E-Mails von „${d.kunde.name}“`} ondone={laden} />
+          {/if}
+        </div>
+      </section>
+    {/if}
   </div>
 {/if}

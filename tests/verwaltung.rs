@@ -431,8 +431,11 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("POST", "/verwaltung/api/mandanten/{id}"),
     ("GET", "/verwaltung/api/installation"),
     ("POST", "/verwaltung/api/installation"),
-    ("GET", "/verwaltung/api/personen/{id}"),
-    ("POST", "/verwaltung/api/personen/{id}/kunden"),
+    ("GET", "/verwaltung/api/people/{id}"),
+    ("POST", "/verwaltung/api/people/{id}/customers"),
+    ("GET", "/verwaltung/api/assign/targets"),
+    ("POST", "/verwaltung/api/assign/preview"),
+    ("POST", "/verwaltung/api/assign"),
 ];
 
 /// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der

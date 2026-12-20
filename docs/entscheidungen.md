@@ -1657,3 +1657,12 @@ Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. B
 - **Tag, den ein Entwurf wählt,** ist nicht zuweisbar; Entwurf mit beim Ziel fehlendem Tag ebenso. **Grund:** ohne
   Auswahl ginge der Entwurf an alle.
 - **Wörter:** Person, „gehört zu“, Anmeldung (Passwort, Passkeys), Vorschau.
+
+## 2026-12-20 – Zuweisen: Entscheidungen beim Bau (Karte 8466046A)
+
+- **Bestätigung:** Jedes Zuweisen verlangt Passkey oder Passwort wie andere sensible Änderungen; die Vorschau nicht.
+  **Grund:** die Aktion lässt sich nicht einfach zurücknehmen.
+- **Hinweis-Mail** beim Zuweisen einer Person ohne eigene Mail-Rückfrage. **Grund:** die Vorschau sagt es schon.
+- **MCP:** `customer_assign` nimmt Gruppen als Namen (`groups` statt `group_ids`) und Objekte wahlweise als `names`
+  mit `source_customer`. **Grund:** ein Assistent kennt Namen, keine Nummern.
+

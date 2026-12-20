@@ -284,13 +284,15 @@ async fn transfer_tag(
     if !people.is_empty() {
         r.preview.needs_consent = true;
     }
-    r.preview
-        .moves
-        .push(format!("Tag „{name}“ mit {} Einträgen.", people.len()));
+    r.preview.moves.push(format!(
+        "Tag „{name}“ mit {}.",
+        counted(people.len(), "Eintrag", "Einträgen")
+    ));
     if !only.is_empty() {
         r.preview.changes.push(format!(
-            "{} Adressen mit nur diesem Tag ziehen um.",
-            only.len()
+            "{} mit nur diesem Tag {} um.",
+            counted(only.len(), "Adresse", "Adressen"),
+            if only.len() == 1 { "zieht" } else { "ziehen" }
         ));
     }
     if !others.is_empty() {
@@ -594,9 +596,14 @@ pub(super) async fn campaigns(
         r.names.push(subject);
     }
     if drafts > 0 {
-        r.preview
-            .moves
-            .push(format!("{drafts} Entwürfe mit ihren Fotos."));
+        r.preview.moves.push(format!(
+            "{}.",
+            counted(
+                drafts,
+                "Entwurf mit seinen Fotos",
+                "Entwürfe mit ihren Fotos"
+            )
+        ));
         r.preview.changes.push(format!(
             "Entwürfe nutzen den Standard-Mailserver von „{}“ und brauchen eine neue Test-Mail.",
             r.preview.target
@@ -615,7 +622,12 @@ pub(super) async fn campaigns(
     }
     if done > 0 {
         r.preview.moves.push(format!(
-            "{done} Versände mit Zahlen und Fotos. Die Adressen im Bericht bleiben bei „{}“.",
+            "{}. Die Adressen im Bericht bleiben bei „{}“.",
+            counted(
+                done,
+                "Versand mit Zahlen und Fotos",
+                "Versände mit Zahlen und Fotos"
+            ),
             r.preview.source
         ));
     }
@@ -703,7 +715,7 @@ pub(super) async fn mail_servers(
         ));
         if drafts > 0 {
             r.preview.changes.push(format!(
-                "{drafts} Entwürfe und Versände von „{}“ nutzen ihn nicht mehr, sondern den Standard-Mailserver.",
+                "Entwürfe und Versände von „{}“, die ihn nicht mehr nutzen, sondern den Standard-Mailserver: {drafts}.",
                 r.preview.source
             ));
             r.preview.warnings.push(
@@ -919,9 +931,9 @@ pub(super) async fn newsletter(
     r.preview.moves.insert(
         0,
         format!(
-            "{} Empfänger, {} Tags und alle Formulare, Entwürfe und Versände in den Newsletter „{list_name}“.",
+            "{} Empfänger, {} und alle Formulare, Entwürfe und Versände in den Newsletter „{list_name}“.",
             people.len(),
-            tags.len()
+            counted(tags.len(), "Tag", "Tags")
         ),
     );
     r.preview.changes.push(format!(
@@ -933,4 +945,10 @@ pub(super) async fn newsletter(
     );
     r.names = vec![name];
     Ok(())
+}
+
+/// "1 Entwurf …", "3 Entwürfe …".
+fn counted<N: std::fmt::Display + PartialEq + From<u8>>(n: N, one: &str, many: &str) -> String {
+    let word = if n == N::from(1) { one } else { many };
+    format!("{n} {word}")
 }

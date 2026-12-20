@@ -2087,6 +2087,20 @@ async fn empfaenger_daten(
     }
     let tags = st.tags_von(&[id]).await?.remove(&id).unwrap_or_default();
     let vormerkungen = st.vormerkungen(id, &r.get::<String, _>(0)).await?;
+    // Both proofs from before two entries were merged (assignment to another customer).
+    // nl-frei: the person was already read through the filter above
+    let merged: Vec<(NaiveDateTime, String, String)> = sqlx::query_as(
+        "SELECT merged_at, from_customer, record FROM merged_consents WHERE contact_id = ? ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(st.pool())
+    .await?;
+    let merged: Vec<Value> = merged
+        .into_iter()
+        .map(|(at, from, record)| {
+            json!({"at": at, "from": from, "proofs": serde_json::from_str::<Value>(&record).unwrap_or_default()})
+        })
+        .collect();
     verlauf.sort_by_key(|(t, _)| *t);
     let verlauf: Vec<Value> = verlauf
         .into_iter()
@@ -2116,6 +2130,7 @@ async fn empfaenger_daten(
         "verlauf": verlauf,
         "tags": tags,
         "vormerkungen": vormerkungen,
+        "merged": merged,
     }))
 }
 

@@ -237,8 +237,8 @@ impl Server {
                 return Ok(ids);
             }
             ObjectType::Group => "SELECT id FROM user_groups WHERE mandant_id = ? AND name = ?",
-            // nl-frei: `superadmin_gate`
             ObjectType::Recipient => {
+                // nl-frei: `superadmin_gate`
                 "SELECT id FROM contacts WHERE mandant_id = ? AND email_norm = LOWER(?)"
             }
             ObjectType::Newsletter => {
@@ -246,8 +246,10 @@ impl Server {
             }
             ObjectType::Tag => "SELECT id FROM tags WHERE mandant_id = ? AND name = ?",
             ObjectType::Form => "SELECT id FROM optin_ways WHERE mandant_id = ? AND name = ?",
-            // nl-frei: `superadmin_gate`
-            ObjectType::Campaign => "SELECT id FROM campaigns WHERE mandant_id = ? AND subject = ?",
+            ObjectType::Campaign => {
+                // nl-frei: `superadmin_gate`
+                "SELECT id FROM campaigns WHERE mandant_id = ? AND subject = ?"
+            }
             ObjectType::MailServer => {
                 "SELECT id FROM mailserver WHERE mandant_id = ? AND bezeichnung = ?"
             }

@@ -22,6 +22,8 @@
     'benutzer.entsperren': 'Benutzer entsperrt',
     'benutzer.kunde_hinzu': 'Benutzer bei diesem Kunden hinzugefügt',
     'benutzer.kunde_entfernt': 'Benutzer von diesem Kunden entfernt',
+    assigned_in: 'Von einem anderen Kunden zugewiesen',
+    assigned_out: 'Einem anderen Kunden zugewiesen',
     'benutzer.gruppen': 'Gruppen eines Benutzers geändert',
     'benutzer.einrichten': 'Passkey über Link eingerichtet',
     'benutzer.link': 'Einrichtungslink geschickt',
