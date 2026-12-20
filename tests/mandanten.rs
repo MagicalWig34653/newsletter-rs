@@ -5,6 +5,7 @@
 #[path = "gemeinsam/aufbau.rs"]
 mod aufbau;
 use aufbau::{datenbank, options, rp, settings};
+mod fake_net;
 
 use axum::Router;
 use axum::body::Body;
@@ -67,6 +68,7 @@ struct Env {
     app: Router,
     st: Store,
     mail: Arc<MemMailer>,
+    installation: Arc<Installation>,
 }
 
 struct Resp {
@@ -112,9 +114,14 @@ async fn env() -> Env {
     let app = router(Options {
         passkey: Some(rp(PUBLIC)),
         turnstile_url: turnstile_immer_gut().await,
-        ..options(&st, mail.clone(), PUBLIC, installation)
+        ..options(&st, mail.clone(), PUBLIC, installation.clone())
     });
-    Env { app, st, mail }
+    Env {
+        app,
+        st,
+        mail,
+        installation,
+    }
 }
 
 impl Env {
@@ -2707,4 +2714,257 @@ async fn making_a_server_shared_keeps_access_and_the_tested_sender_of_approved_s
         e.mail_an("leser@example.test").await.0,
         "versand@example.test"
     );
+}
+
+// ---------------------------------------------------------------- Connection and DNS check of a mail server (535C313E)
+
+fn check_server(port: u16, global: bool, two: u64) -> Value {
+    let mut body = make_shared(true, two);
+    for (key, value) in [
+        ("tls", json!("none")),
+        ("benutzer", json!("")),
+        ("passwort", Value::Null),
+        ("port", json!(port)),
+        ("global", json!(global)),
+    ] {
+        body[key] = value;
+    }
+    body
+}
+
+fn part(report: &Value, list: &str, id: &str) -> Value {
+    let list = if list == "records" {
+        &report["dns"]["records"]
+    } else {
+        &report["steps"]
+    };
+    list.as_array()
+        .unwrap_or_else(|| panic!("no list: {report}"))
+        .iter()
+        .find(|x| x["id"] == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("{id} missing: {report}"))
+}
+
+#[tokio::test]
+async fn the_check_shows_every_step_and_dns_record_without_sending() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let dns = fake_net::dns(&[
+        (
+            "TXT example.test",
+            &["some-verification=1", "v=spf1 mx -all"],
+        ),
+        ("MX example.test", &["10 mx.example.test"]),
+        (
+            "TXT post._domainkey.example.test",
+            &["v=DKIM1; k=rsa; p=MIIBIjANBg"],
+        ),
+    ])
+    .await;
+    e.installation.dns_server(Some(dns));
+    let (port, commands) = fake_net::smtp(false).await;
+    let id = e
+        .post(Some(&chef.bei(1)), SERVERS, check_server(port, false, 1))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("{SERVERS}/{id}/check");
+
+    let r = e.post(Some(&chef.bei(1)), &path, json!({})).await.ok();
+    assert_eq!(r["ok"], true, "{r}");
+    let ids: Vec<&str> = r["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["resolve", "connect", "encryption", "login", "sender"]);
+    assert_eq!(part(&r, "steps", "encryption")["status"], "skipped");
+    assert_eq!(part(&r, "steps", "login")["status"], "skipped");
+    assert_eq!(part(&r, "steps", "sender")["status"], "ok");
+    let sent = commands.lock().unwrap().join("\n").to_uppercase();
+    assert!(sent.contains("MAIL FROM:<POST@EXAMPLE.TEST>"), "{sent}");
+    assert!(
+        !sent.contains("RCPT") && !sent.contains("DATA"),
+        "a check must not send: {sent}"
+    );
+
+    assert_eq!(r["dns"]["domain"], "example.test");
+    assert_eq!(part(&r, "records", "spf")["status"], "ok", "{r}");
+    assert_eq!(part(&r, "records", "mx")["status"], "ok", "{r}");
+    let dmarc = part(&r, "records", "dmarc");
+    assert_eq!(dmarc["status"], "missing", "{r}");
+    assert_eq!(dmarc["entry"]["type"], "TXT");
+    assert_eq!(dmarc["entry"]["name"], "_dmarc.example.test");
+    assert_eq!(dmarc["entry"]["value"], "v=DMARC1; p=none");
+    // Without the selector the DKIM key cannot be found: unknown, not reported as missing.
+    assert_eq!(part(&r, "records", "dkim")["status"], "unknown", "{r}");
+
+    let r = e
+        .post(Some(&chef.bei(1)), &path, json!({"dkim_selector": "post"}))
+        .await
+        .ok();
+    assert_eq!(part(&r, "records", "dkim")["status"], "ok", "{r}");
+    let r = e
+        .post(Some(&chef.bei(1)), &path, json!({"dkim_selector": "weg"}))
+        .await
+        .ok();
+    assert_eq!(part(&r, "records", "dkim")["status"], "missing", "{r}");
+    let r = e
+        .post(Some(&chef.bei(1)), &path, json!({"dkim_selector": "a b"}))
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+}
+
+#[tokio::test]
+async fn the_check_names_the_failing_step_and_the_wrong_records() {
+    let e = env().await;
+    let chef = e.chef().await;
+    e.installation.dns_server(Some(
+        fake_net::dns(&[(
+            "TXT example.test",
+            &["v=spf1 mx -all", "v=spf1 include:other.example.test ~all"],
+        )])
+        .await,
+    ));
+    let (port, _) = fake_net::smtp(true).await;
+    let id = e
+        .post(Some(&chef.bei(1)), SERVERS, check_server(port, false, 1))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("{SERVERS}/{id}/check");
+    let r = e.post(Some(&chef.bei(1)), &path, json!({})).await.ok();
+    assert_eq!(r["ok"], false, "{r}");
+    let sender = part(&r, "steps", "sender");
+    assert_eq!(sender["status"], "failed", "{r}");
+    assert!(sender["problem"]["advice"].as_str().unwrap().len() > 10);
+    assert_eq!(part(&r, "records", "spf")["status"], "warning", "{r}");
+    assert_eq!(part(&r, "records", "mx")["status"], "missing", "{r}");
+
+    // Nothing listens on the port any more: the connection fails, the rest is not tried.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let mut body = check_server(port, false, 1);
+    body["bezeichnung"] = json!("Zu");
+    let id = e.post(Some(&chef.bei(1)), SERVERS, body).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    let r = e
+        .post(
+            Some(&chef.bei(1)),
+            &format!("{SERVERS}/{id}/check"),
+            json!({}),
+        )
+        .await
+        .ok();
+    assert_eq!(part(&r, "steps", "connect")["status"], "failed", "{r}");
+    assert_eq!(part(&r, "steps", "sender")["status"], "skipped", "{r}");
+
+    // A DNS server that does not answer: unknown, not "missing".
+    let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    e.installation
+        .dns_server(Some(silent.local_addr().unwrap()));
+    let r = e.post(Some(&chef.bei(1)), &path, json!({})).await.ok();
+    for record in r["dns"]["records"].as_array().unwrap() {
+        assert_eq!(record["status"], "unknown", "{r}");
+    }
+}
+
+#[tokio::test]
+async fn customers_check_shared_servers_without_seeing_access_data() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    e.installation.dns_server(Some(fake_net::dns(&[]).await));
+    let (port, _) = fake_net::smtp(false).await;
+    let id = e
+        .post(Some(&chef.bei(1)), SERVERS, check_server(port, true, two))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("{SERVERS}/{id}/check");
+
+    let admin = customer_admin(&e, two).await;
+    let r = e.post(Some(&admin), &path, json!({})).await.ok();
+    assert_eq!(r["ok"], true, "{r}");
+    let text = r.to_string();
+    assert!(
+        !text.contains("127.0.0.1") && !text.contains(&port.to_string()),
+        "access data shown: {text}"
+    );
+    let r = e.post(Some(&chef.bei(1)), &path, json!({})).await.ok();
+    assert!(r.to_string().contains("127.0.0.1"), "{r}");
+
+    // A failure is the operator's to fix: the customer has no „Bearbeiten“ and learns no access data.
+    let mut body = check_server(1, true, two);
+    body["bezeichnung"] = json!("Unreachable");
+    let broken = e.post(Some(&chef.bei(1)), SERVERS, body).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    let broken = format!("{SERVERS}/{broken}/check");
+    let r = e.post(Some(&admin), &broken, json!({})).await.ok();
+    let step = part(&r, "steps", "connect");
+    assert_eq!(step["status"], "failed", "{r}");
+    assert!(
+        step["problem"]["advice"]
+            .as_str()
+            .unwrap()
+            .contains("Betreiber"),
+        "{r}"
+    );
+    let text = r.to_string();
+    assert!(
+        !text.contains("127.0.0.1") && !text.contains("Bearbeiten"),
+        "{text}"
+    );
+    let r = e.post(Some(&chef.bei(1)), &broken, json!({})).await.ok();
+    assert!(
+        part(&r, "steps", "connect")["problem"]["advice"]
+            .as_str()
+            .unwrap()
+            .contains("Server-Adresse"),
+        "{r}"
+    );
+
+    // A shared server that is not released to the customer: no check.
+    let mut body = check_server(port, true, two);
+    body["bezeichnung"] = json!("Nur Standard");
+    body["customers"] = json!([{"customer_id": 1, "released": true}]);
+    let other = e.post(Some(&chef.bei(1)), SERVERS, body).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    let r = e
+        .post(Some(&admin), &format!("{SERVERS}/{other}/check"), json!({}))
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+
+    // The assistant gets the same report as text.
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: e.installation.clone(),
+        key: test_schluessel(),
+    };
+    let (failed, text) = werkzeug(
+        &s,
+        Some(admin.id),
+        "mail_server_check",
+        json!({"name": "Post"}),
+    )
+    .await;
+    assert!(!failed, "{text}");
+    for part in ["Anmeldung", "SPF", "DKIM", "DMARC", "v=DMARC1; p=none"] {
+        assert!(text.contains(part), "{part} missing: {text}");
+    }
+    assert!(!text.contains("127.0.0.1"), "access data shown: {text}");
 }
