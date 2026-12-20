@@ -1,4 +1,4 @@
-import { BookUser, Building2, FileCode, House, PencilLine, Send, Server, ServerCog, Settings, Tag, Upload, UsersRound } from '@lucide/svelte';
+import { BookUser, Building2, FileCode, House, MailCheck, PencilLine, Send, Server, ServerCog, Settings, Tag, Upload, UsersRound } from '@lucide/svelte';
 
 export type Bereich = {
   id: string;
@@ -16,6 +16,7 @@ export const BEREICHE: Bereich[] = [
   { id: 'empfaenger', pfad: '/empfaenger', titel: 'Empfänger', beschreibung: 'Wer den Newsletter bekommt und wer nicht', gruppe: 'Newsletter', recht: 'kontakte.lesen', icon: BookUser },
   { id: 'tags', pfad: '/tags', titel: 'Tags', beschreibung: 'Merkmale an Adressen, zum Beispiel für den Kartenverkauf', gruppe: 'Newsletter', recht: 'kontakte.lesen', icon: Tag },
   { id: 'forms', pfad: '/formulare', titel: 'Formulare', beschreibung: 'Anmeldeformulare für die Website, je mit eigenem Tag', gruppe: 'Newsletter', recht: 'kontakte.lesen', icon: FileCode },
+  { id: 'signup-mails', pfad: '/anmelde-mails', titel: 'Anmelde-Mails', beschreibung: 'Bestätigungs- und Willkommens-Mail je Newsletter', gruppe: 'Newsletter', recht: 'newsletter.verwalten', icon: MailCheck },
   { id: 'entwuerfe', pfad: '/drafts', titel: 'Entwürfe', beschreibung: 'Schreiben, Vorschau, Test-Mail und Freigabe', gruppe: 'Newsletter', recht: 'versand.lesen', icon: PencilLine },
   { id: 'versaende', pfad: '/campaigns', titel: 'Versände', beschreibung: 'Was verschickt wurde: Stand und Berichte', gruppe: 'Newsletter', recht: 'versand.lesen', icon: Send },
   { id: 'import', pfad: '/import', titel: 'Import', beschreibung: 'Adressen aus Mailchimp übernehmen', gruppe: 'Newsletter', recht: 'import.ausfuehren', icon: Upload },
