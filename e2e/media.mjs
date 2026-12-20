@@ -1,0 +1,202 @@
+// Browser E2E: page „Medien“ (card C239C2E6). Upload with before/after and description, copy the link, replace with
+// the question for sent mail and back again, delete with the question, view only without the right to edit.
+// Started by scripts/e2e.sh (own instance). With MEDIA_IMAGES=<dir> it also writes the images (390 px and desktop,
+// light and dark). All pictures are drawn by this script.
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { foto, link, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, ADMIN_LINK, MAILPIT_API, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', MEDIA_IMAGES: IMAGES } = process.env;
+assert.ok(BASE && ADMIN_LINK && MAILPIT_API && DB_CONTAINER && DB_NAME, 'environment incomplete');
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+const sql = (statement) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', statement]);
+
+const browser = await chromium.launch();
+mailJa(browser);
+const DESKTOP = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+
+/** A drawn example picture as PNG; `transparent` keeps the background empty. */
+async function picture(body, width, height, transparent = false) {
+  const page = await (await browser.newContext({ viewport: { width, height } })).newPage();
+  await page.setContent(`<body style="margin:0;font:600 64px system-ui,sans-serif">${body}</body>`);
+  const png = await page.screenshot({ omitBackground: transparent });
+  await page.context().close();
+  return png;
+}
+const room = (wall, sofa, title) => `<div style="position:relative;width:1600px;height:1200px;background:${wall};color:#123">
+  <div style="position:absolute;left:0;right:0;bottom:0;height:330px;background:#c9b18c"></div>
+  <div style="position:absolute;left:180px;top:140px;width:520px;height:420px;background:#eaf6ff;border:24px solid #fff"></div>
+  <div style="position:absolute;left:760px;top:600px;width:640px;height:300px;border-radius:60px;background:${sofa}"></div>
+  <div style="position:absolute;left:820px;top:220px;width:520px">${title}<br><span style="font-size:36px;font-weight:400">Beispielpraxis</span></div></div>`;
+const files = {
+  room: { name: 'Wartezimmer neu.png', mimeType: 'image/png', buffer: await picture(room('#dbe8f5', '#0054a3', 'Neues Wartezimmer'), 1600, 1200) },
+  logo: {
+    name: 'logo-beispielpraxis.png', mimeType: 'image/png',
+    buffer: await picture('<div style="width:600px;height:600px;border-radius:300px;background:#0054a3;color:#fff;display:flex;align-items:center;justify-content:center;font-size:220px">BP</div>', 600, 600, true),
+  },
+  newRoom: { name: 'wartezimmer-herbst.png', mimeType: 'image/png', buffer: await picture(room('#f6e3cd', '#a4501f', 'Herbst im Wartezimmer'), 1600, 1200) },
+  heic: { name: 'IMG_0815.HEIC', mimeType: 'image/heic', buffer: Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(64)]) },
+};
+
+const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
+await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+const p = await context.newPage();
+// Uploads run one after the other on a shared CI machine.
+p.setDefaultTimeout(60_000);
+const errors = [];
+p.on('pageerror', (e) => errors.push(e.message));
+
+/** No sideways scrolling on desktop and phone; with MEDIA_IMAGES the four images of this state. */
+async function shoot(name, { page = p, target } = {}) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await page.setViewportSize(viewport);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (!IMAGES) continue;
+    await page.waitForFunction(() => [...document.images].every((i) => i.complete) &&
+      !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(page, mode);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      if (target) await target.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+    }
+  }
+  await setScreenshotColorScheme(page, 'light');
+  await page.setViewportSize(DESKTOP);
+}
+
+await passkeyEinrichten(p, ADMIN_LINK);
+await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+const admin = await verwaltungsApi(context, BASE);
+
+// ---------------------------------------------------------------- loading, error, empty
+let release;
+const held = new Promise((done) => (release = done));
+await p.route('**/verwaltung/api/media', async (r) => { await held; await r.continue(); });
+await p.getByRole('navigation').getByRole('link', { name: 'Medien' }).first().click();
+await p.getByTestId('platzhalter').waitFor();
+await shoot('media-loading');
+release();
+await p.getByText('Noch keine Medien.').waitFor();
+await p.unroute('**/verwaltung/api/media');
+await shoot('media-empty');
+await p.route('**/verwaltung/api/media', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+await p.reload();
+await p.getByText('Die Medien konnten nicht geladen werden.').waitFor();
+await shoot('media-load-error');
+await p.unroute('**/verwaltung/api/media');
+await p.getByRole('button', { name: 'Erneut versuchen' }).click();
+await p.getByText('Noch keine Medien.').waitFor();
+await p.getByText('Die Links laufen über die Adresse dieses Systems.').waitFor();
+
+// ---------------------------------------------------------------- upload: two images and one HEIC
+await p.getByRole('button', { name: 'Hochladen', exact: true }).click();
+const dialog = p.getByRole('dialog');
+await dialog.locator('input[type=file]').setInputFiles([files.room, files.logo, files.heic]);
+await dialog.getByText('Maximale Kompatibilität', { exact: false }).waitFor();
+await dialog.getByLabel('Beschreibung für Wartezimmer neu.png').fill('Unser neues Wartezimmer mit blauem Sofa');
+await dialog.getByLabel('Beschreibung für logo-beispielpraxis.png').waitFor();
+// The failed file is on top; „Fertig“ stays on screen, also on the phone.
+assert.ok((await dialog.getByRole('listitem').first().innerText()).includes('IMG_0815.HEIC'));
+await p.setViewportSize(PHONE);
+const done = await dialog.getByRole('button', { name: 'Fertig' }).boundingBox();
+assert.ok(done && done.y + done.height <= PHONE.height, '„Fertig“ is below the window');
+await shoot('media-upload');
+await dialog.getByRole('button', { name: 'Fertig' }).click();
+await p.getByText('2 Bilder', { exact: false }).waitFor();
+const tiles = p.getByRole('main').getByRole('listitem');
+assert.equal(await tiles.count(), 2);
+assert.equal(await tiles.filter({ hasText: 'wartezimmer-neu.jpg' }).getByText('Beschreibung fehlt').count(), 0, 'description saved');
+assert.equal(await tiles.filter({ hasText: 'logo-beispielpraxis.png' }).getByText('Beschreibung fehlt').count(), 1);
+
+// ---------------------------------------------------------------- one medium: copy the link
+await tiles.filter({ hasText: 'wartezimmer-neu.jpg' }).getByRole('link').click();
+await p.locator('h1').filter({ hasText: 'wartezimmer-neu.jpg' }).waitFor();
+const address = await p.getByLabel('Link zum Bild').inputValue();
+assert.match(address, /\/media\/[A-Za-z0-9_-]{43}\/wartezimmer-neu\.jpg$/);
+await p.getByRole('button', { name: 'Link kopieren' }).click();
+await p.getByRole('button', { name: 'Kopiert' }).waitFor();
+assert.equal(await p.evaluate(() => navigator.clipboard.readText()), address);
+await p.getByText('Noch in keinem Newsletter.').waitFor();
+const detail = p.url();
+
+// ---------------------------------------------------------------- used in a sent newsletter and a draft
+const html = `<p><img src="${address}" alt="Wartezimmer" width="600"></p>`;
+const sent = (await admin.post('versaende', { betreff: 'Unser neues Wartezimmer', text: 'Mit Bild.', html })).id;
+await admin.post('versaende', { betreff: 'Herbstzeit in der Praxis', text: 'Mit Bild.', html });
+sql(`UPDATE campaigns SET status = 'done', finished_at = UTC_TIMESTAMP(3) WHERE id = ${Number(sent)}`);
+await p.reload();
+await p.getByRole('link', { name: 'Unser neues Wartezimmer' }).waitFor();
+await shoot('media-detail');
+
+// ---------------------------------------------------------------- replace asks, the previous version comes back
+const file = p.getByRole('main').locator('input[type=file]');
+await file.setInputFiles(files.newRoom);
+await dialog.getByText('Bild in verschickten Mails ersetzen?').waitFor();
+assert.ok((await dialog.innerText()).includes('Unser neues Wartezimmer'));
+await shoot('media-replace-confirm');
+await dialog.getByRole('button', { name: 'Trotzdem ersetzen' }).click();
+await p.getByText('Ersetzt. Der Link ist gleich geblieben.', { exact: false }).waitFor();
+await p.getByText('Test-Mail neu', { exact: false }).waitFor();
+assert.equal(await p.getByLabel('Link zum Bild').inputValue(), address, 'same link');
+await shoot('media-replaced', { target: p.getByRole('button', { name: 'Frühere Fassung zurückholen' }) });
+await p.getByRole('button', { name: 'Frühere Fassung zurückholen' }).click();
+await p.getByText('Die frühere Fassung ist zurück.', { exact: false }).waitFor();
+
+// A file that does not work is explained at the file section.
+await file.setInputFiles(files.heic);
+await p.getByText('Maximale Kompatibilität', { exact: false }).waitFor();
+await shoot('media-replace-error', { target: p.getByText('Maximale Kompatibilität', { exact: false }) });
+
+// ---------------------------------------------------------------- delete asks and names the newsletters
+await p.getByRole('button', { name: 'Löschen', exact: true }).click();
+await dialog.getByRole('button', { name: 'Trotzdem löschen' }).waitFor();
+const text = await dialog.innerText();
+assert.ok(text.includes('Unser neues Wartezimmer') && text.includes('Herbstzeit in der Praxis'), text);
+await shoot('media-delete-confirm');
+await dialog.getByRole('button', { name: 'Behalten' }).click();
+
+await p.goto(`${BASE}/verwaltung/media`);
+await tiles.filter({ hasText: 'In 2 Newslettern' }).waitFor();
+await shoot('media-tiles');
+
+// ---------------------------------------------------------------- without the right to edit: view and copy only
+await admin.post('gruppen', {
+  name: 'Nur ansehen', beschreibung: 'Versände und Medien ansehen', rechte: ['kontakte.lesen', 'versand.lesen'],
+});
+await admin.post('benutzer', { email: 'paula@example.test', name: 'Paula Pflege', gruppen: ['Nur ansehen'] });
+const viewerContext = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
+const viewer = await viewerContext.newPage();
+viewer.on('pageerror', (e) => errors.push(e.message));
+await passkeyEinrichten(viewer, link(await postfach(MAILPIT_API).mail('paula@example.test', 'Zugang'), '/verwaltung/einrichten'));
+await viewer.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await viewer.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+await viewer.goto(`${BASE}/verwaltung/media`);
+await viewer.getByText('Sie dürfen Bilder ansehen und ihren Link kopieren', { exact: false }).waitFor();
+assert.equal(await viewer.getByRole('button', { name: 'Hochladen' }).count(), 0);
+await shoot('media-view-only', { page: viewer });
+await viewer.goto(detail);
+await viewer.getByRole('button', { name: 'Link kopieren' }).waitFor();
+for (const name of ['Ersetzen', 'Löschen', 'Speichern']) assert.equal(await viewer.getByRole('button', { name, exact: true }).count(), 0, name);
+await shoot('media-detail-view-only', { page: viewer });
+
+// ---------------------------------------------------------------- delete an unused image, then a missing one
+await p.locator('a').filter({ hasText: 'logo-beispielpraxis.png' }).click();
+const logo = p.url();
+await p.getByRole('button', { name: 'Löschen', exact: true }).click();
+await dialog.getByRole('button', { name: 'Löschen', exact: true }).click();
+await p.getByText('„logo-beispielpraxis.png“ ist gelöscht.').waitFor();
+assert.equal(await tiles.count(), 1);
+await shoot('media-deleted');
+await p.goto(logo);
+await p.getByText('Dieses Bild gibt es nicht (mehr).').waitFor();
+await shoot('media-missing');
+
+assert.deepEqual(errors, []);
+await browser.close();
+console.log('Browser E2E (media) green.');

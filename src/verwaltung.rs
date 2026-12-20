@@ -361,6 +361,20 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/versaende/{id}/mailserver",
             post(versand_mailserver),
         )
+        .route(
+            "/verwaltung/api/media",
+            get(media::list)
+                .post(media::upload)
+                .layer(DefaultBodyLimit::max(media::MAX_BODY)),
+        )
+        .route("/verwaltung/api/media/{id}", get(media::detail))
+        .route("/verwaltung/api/media/{id}/alt-text", post(media::describe))
+        .route(
+            "/verwaltung/api/media/{id}/replace",
+            post(media::replace).layer(DefaultBodyLimit::max(media::MAX_BODY)),
+        )
+        .route("/verwaltung/api/media/{id}/restore", post(media::restore))
+        .route("/verwaltung/api/media/{id}/delete", post(media::delete))
 }
 
 /// Setzt die Darstellung (System, Hell, Dunkel) vor dem ersten Zeichnen, damit nichts aufblitzt.
@@ -619,6 +633,7 @@ mod contact_delete;
 mod contact_groups;
 mod customers;
 mod link_address;
+mod media;
 mod people;
 mod tags;
 mod ways;
@@ -3161,11 +3176,11 @@ fn entwurf_pruefen(b: &Entwurf, public_url: &str) -> Result<(), Response> {
         ));
     }
     if let Some(h) = &b.html
-        && !crate::fotos::images_allowed(h, public_url)
+        && !crate::media::images_allowed(h, public_url)
     {
         return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"fehler": crate::fotos::IMAGE_RULE_MESSAGE, "feld": "html"}),
+            json!({"fehler": crate::media::IMAGE_RULE_MESSAGE, "feld": "html"}),
         ));
     }
     Ok(())
