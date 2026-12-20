@@ -158,6 +158,8 @@ await p.getByText('Der Zugang ist gesperrt: Mia Muster kann sich nicht anmelden.
 // The reason names what happened in plain words; „Kunde entfernt“ next to the listed customer would contradict it.
 await p.getByText(`Grund: „Entfernen“ beim letzten Kunden (${NORTH}) sperrt den Zugang. (Clara Chef`).waitFor();
 assert.equal(await p.getByText('Letzter Kunde entfernt').count(), 0, 'stored reason shown');
+// The page reloads the person after the answer: wait until the badge of a never set up person is gone.
+await p.getByText('noch nicht eingerichtet').waitFor({ state: 'detached' });
 assert.equal(await p.getByText('noch nicht eingerichtet').count(), 0, 'extra badge on the blocked page');
 // The customer is still listed with its groups: the card says that it rests, so the reason does not contradict it.
 // Said once above the cards, so that two customers still fit into the window.
