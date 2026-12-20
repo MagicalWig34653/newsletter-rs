@@ -9,7 +9,9 @@
 - **Test zuerst rot.** Erst den Test schreiben und scheitern sehen, dann umsetzen, dann grün.
 - **Jede Funktion mit echtem E2E-Test** (`tests/e2e.rs` mit Feature `e2e`: Programm als Prozess gegen
   MariaDB und Mailpit; Browser-Tests in `e2e/browser.mjs`).
-- **Images immer linux/amd64 + linux/arm64** (ein Multi-Arch-Manifest); in der CI nur bauen, nicht pushen.
+- **Images immer linux/amd64 + linux/arm64** (ein Multi-Arch-Manifest). Nur die CI (`image.yml`) pusht nach
+  `ghcr.io/magicalwig34653/newsletter-rs`: bei Push auf `main` (`sha-<kurz>`, `latest`) und Release-Tags `v*.*.*`
+  (Semver, `sha-<kurz>`), nach grünen Smokes. Kein Push vom Mac; Server-Deploys bleiben bei Lino.
 - Commits gezielt mit `git add <pfade>`, nie `git add -A`.
 - Nur eigene Container (Präfix `newsletter-rs-`) starten und entfernen; keine fremden Prozesse beenden.
 
