@@ -112,11 +112,13 @@ setup_checklist() {
         echo "    offen: Port $port ist nicht nachweislich gesperrt ($firewall_command; prüfen nur als root)"
       fi
     done
-    if [ ! -e /etc/cron.d/newsletter-sicherung ]; then
-      echo "    offen: tägliche Sicherung (scripts/backup-db.sh)"
-    fi
-  elif [ ! -e /etc/cron.d/newsletter-sicherung ]; then
-    echo "    offen: tägliche Sicherung (deploy/compose/backup.sh)"
+  fi
+  local compose=0
+  [ "$MODE" != compose ] || compose=1
+  if daily_backup_installed "$ENV_FILE"; then
+    ok "tägliche Sicherung eingerichtet"
+  else
+    echo "    offen: tägliche Sicherung (sudo $(daily_backup_command "$(cd "$DIR/../.." && pwd)" "$ENV_FILE" "$compose"))"
   fi
   [ ! -e "$(dirname "$ENV_FILE")/schluessel-sichern.txt" ] ||
     echo "    offen: Schlüssel aus schluessel-sichern.txt wegsichern, dann die Datei löschen"

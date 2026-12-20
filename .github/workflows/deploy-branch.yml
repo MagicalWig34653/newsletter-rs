@@ -15,6 +15,7 @@ on:
       - "deploy/branch/**"
       - "scripts/db-common.sh"
       - "scripts/backup-db.sh"
+      - "scripts/daily-backup.sh"
       - "scripts/restore-db.sh"
       - "scripts/swarm-deploy.sh"
       - "docs/BETRIEB.md"
