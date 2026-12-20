@@ -36,6 +36,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'versand.anlegen': 'Entwurf angelegt',
   'versand.aendern': 'Entwurf geändert',
   'campaign.copy': 'Versand als Entwurf übernommen',
+  'campaign.delete': 'Entwurf gelöscht',
   'versand.test': 'Test-Mail verschickt',
   'versand.freigeben': 'Versand freigegeben',
   'versand.anhalten': 'Versand angehalten',

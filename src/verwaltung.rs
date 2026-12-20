@@ -23,6 +23,7 @@ use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::Row;
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -197,6 +198,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(versand_einzeln).post(versand_aendern),
         )
         .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
+        .route("/verwaltung/api/drafts/delete", post(drafts_delete))
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
         .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
@@ -2622,11 +2624,28 @@ async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(z) => z,
         Err(e) => return failure("Versände zählen", e),
     };
+    // Which drafts this person may also change and delete.
+    let edit = s.zugriff.umfang("versand.bearbeiten");
+    let editable: HashSet<u64> = if edit == Umfang::Alle {
+        l.iter().map(|c| c.id).collect()
+    } else {
+        match st.list_campaigns(200, &edit).await {
+            // A draft to a tag needs the right for all newsletters.
+            Ok(own) => own
+                .iter()
+                .filter(|c| c.tag_id.is_none())
+                .map(|c| c.id)
+                .collect(),
+            Err(e) => return failure("Versände lesen", e),
+        }
+    };
     let zeilen: Vec<Value> = l
         .iter()
         .map(|c| {
             let mut v = versand_json(c);
-            if c.status != "draft" {
+            if c.status == "draft" {
+                v["editable"] = json!(editable.contains(&c.id));
+            } else {
                 let (n, ok_, fehl, offen) = zahlen.get(&c.id).copied().unwrap_or_default();
                 v["empfaenger"] = json!(n);
                 v["zugestellt"] = json!(ok_);
@@ -3158,6 +3177,43 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
             ok(json!({"ergebnis": "gespeichert"}))
         }
         Err(e) => store_fehler("Entwurf ändern", e),
+    }
+}
+
+#[derive(Default, Deserialize)]
+struct DraftChoice {
+    ids: Vec<u64>,
+    #[serde(default)]
+    confirm: bool,
+}
+
+/// Deletes drafts for good, one or several; released and sent campaigns stay.
+async fn drafts_delete(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("versand.bearbeiten"));
+    let b: DraftChoice = koerper!(body);
+    if !b.confirm || b.ids.is_empty() || b.ids.len() > 200 {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Bitte wählen Sie höchstens 200 Entwürfe und bestätigen Sie das Löschen.",
+        );
+    }
+    let deletion =
+        a.o.store
+            .fuer(s.mandant)
+            .delete_drafts(
+                &b.ids,
+                &s.zugriff.umfang("versand.bearbeiten"),
+                true,
+                (Some(s.benutzer.id), "web"),
+                (a.o.clock)(),
+            )
+            .await;
+    match deletion {
+        Ok(d) => match d.refusal() {
+            Some(why) => fehler(StatusCode::FORBIDDEN, &why),
+            None => ok(json!({"deleted": d.drafts, "skipped": d.skipped, "missing": d.missing})),
+        },
+        Err(e) => store_fehler("Delete drafts", e),
     }
 }
 
