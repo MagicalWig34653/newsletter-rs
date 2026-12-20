@@ -170,7 +170,9 @@ await dialog().getByLabel(/Die Einwilligung dieser Empfänger/).check();
 await images('recipients-preview');
 // Something changes after the preview: nothing happens, the new preview shows.
 const id = (await get('empfaenger?suche=anna')).empfaenger[0].id;
-await post(`empfaenger/${id}/tags`, { tag_id: tag, aktiv: true });
+// „Without confirmation“ only works for an address its owner has confirmed once.
+sql("UPDATE contacts SET confirmed_at = NOW() WHERE email = 'anna.beispiel@example.test'");
+await post('tag-assignments', { target: { tag_id: tag }, confirmation: 'none', contacts: [id] });
 await button('Zuweisen', dialog()).click();
 await dialog().getByText('Inzwischen hat sich etwas geändert.').waitFor();
 await images('recipients-changed');

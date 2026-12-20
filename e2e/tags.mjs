@@ -71,6 +71,11 @@ const FORM_HINTS = {
   'assign-selection': 'Hier prüfen: Kästchen an jeder Zeile; oben erscheint die Leiste mit „Tag setzen“.',
   'assign-with-mail': 'Hier prüfen: Vor dem Senden steht, wie viele Mails rausgehen und wer übersprungen wird.',
   'assign-without-mail': 'Hier prüfen: Ohne Bestätigung nennt der Dialog, was protokolliert wird.',
+  'assign-loading': 'Hier prüfen: Beim Laden der Tags steht ein Platzhalter im Dialog.',
+  'assign-load-error': 'Hier prüfen: Laden die Tags nicht, steht das da, mit „Erneut versuchen“.',
+  'assign-no-tags': 'Hier prüfen: Gibt es noch keinen Tag, führt ein Link zum Anlegen.',
+  'assign-done': 'Hier prüfen: Meldung über der Liste nach „Ohne Mail zuordnen“; es ging keine Mail raus.',
+  'assign-one': 'Hier prüfen: Eine Adresse aus der Liste: Der Dialog nennt sie und kündigt genau eine Mail an.',
   'assign-waiting': 'Hier prüfen: Meldung über der Liste; „wartet“ bis die Person auf den Link klickt.',
   'assign-failed': 'Hier prüfen: Nicht angenommene Mails lassen sich erneut senden.',
   'forms-loading': 'Hier prüfen: Beim Laden steht ein Platzhalter statt einer leeren Seite.',
@@ -985,6 +990,28 @@ await zeileTag(p);
 await p.getByRole('checkbox', { name: 'Alle auf dieser Seite auswählen' }).filter({ visible: true }).click();
 await p.getByRole('button', { name: 'Tag setzen' }).waitFor();
 await bilder(p, 'assign-selection');
+// While the tags load the dialog shows placeholders in the shape of its content, and a load error offers a retry.
+const dialogTagsUrl = (url) => url.pathname.endsWith('/api/tag-assignments/targets');
+let answerDialogTags;
+const dialogHeld = new Promise((r) => (answerDialogTags = r));
+await p.route(dialogTagsUrl, async (route) => {
+  await dialogHeld;
+  await route.fulfill({ status: 500, json: { fehler: 'Die Tags konnten nicht geladen werden.' } });
+});
+await p.getByRole('button', { name: 'Tag setzen' }).click();
+await dialog(p).getByTestId('platzhalter').waitFor();
+await bilder(p, 'assign-loading');
+answerDialogTags();
+await dialog(p).getByRole('button', { name: 'Erneut versuchen' }).waitFor();
+await bilder(p, 'assign-load-error');
+await p.unroute(dialogTagsUrl);
+await p.route(dialogTagsUrl, (route) => route.fulfill({ json: [] }));
+await dialog(p).getByRole('button', { name: 'Erneut versuchen' }).click();
+await dialog(p).getByRole('link', { name: 'Legen Sie zuerst einen an.' }).waitFor();
+await bilder(p, 'assign-no-tags');
+await p.unroute(dialogTagsUrl);
+await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
 await p.getByRole('button', { name: 'Tag setzen' }).click();
 await dialog(p).getByLabel('Tag', { exact: true }).selectOption({ label: 'Stammkunden' });
 await dialog(p).getByText(/Beim Speichern (geht 1 Mail|gehen \d+ Mails) raus\./).waitFor();
@@ -998,6 +1025,29 @@ await dialog(p).waitFor({ state: 'hidden' });
 await p.getByText(/Bestätigungs-Mails? für „Stammkunden“ (ist|sind) unterwegs/).waitFor();
 await p.getByText('Stammkunden').filter({ visible: true }).first().waitFor();
 await bilder(p, 'assign-waiting');
+
+// Without confirmation: the success message says that no mail went out.
+await p.getByRole('checkbox', { name: 'Alle auf dieser Seite auswählen' }).filter({ visible: true }).click();
+await p.getByRole('button', { name: 'Tag setzen' }).click();
+await dialog(p).getByLabel('Tag', { exact: true }).selectOption({ label: 'Kartenverkauf' });
+await dialog(p).getByRole('radio', { name: /Ohne Bestätigung/ }).check();
+await dialog(p).getByText('Es wird protokolliert:').waitFor();
+await dialog(p).getByRole('button', { name: 'Ohne Mail zuordnen' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
+await p.getByText(/Es ging keine Mail raus/).waitFor();
+await bilder(p, 'assign-done');
+
+// One address from the list: the dialog names it and counts one mail.
+await p.getByRole('checkbox', { name: 'tags-dora@example.test auswählen' }).filter({ visible: true }).click();
+await p.getByRole('button', { name: 'Tag setzen' }).click();
+await dialog(p).getByText('Tag setzen für tags-dora@example.test').waitFor();
+await dialog(p).getByLabel('Tag', { exact: true }).selectOption({ label: 'Shop-Eröffnung' });
+await dialog(p).getByText('Beim Speichern geht 1 Mail raus.').waitFor();
+await bilder(p, 'assign-one');
+await dialog(p).getByRole('button', { name: '1 Mail senden' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
+await p.getByText(/Die Bestätigungs-Mail|1 Bestätigungs-Mail für „Shop-Eröffnung“ ist unterwegs/).waitFor();
+await p.getByRole('button', { name: 'Auswahl aufheben' }).waitFor({ state: 'hidden' });
 
 // A mail the server did not accept stays listed with a button to send it again.
 const failedUrl = (url) => url.pathname.endsWith('/api/tag-assignments/failed');

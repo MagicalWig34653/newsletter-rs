@@ -2548,6 +2548,21 @@ async fn assigning_without_confirmation_reaches_only_permitted_addresses_and_is_
 }
 
 #[tokio::test]
+async fn the_internal_default_newsletter_name_is_never_shown_as_a_tag() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let targets = e
+        .get(Some(&w), "/verwaltung/api/tag-assignments/targets")
+        .await
+        .ok();
+    assert_eq!(
+        targets[0],
+        json!({"newsletter": true, "name": "Newsletter"}),
+        "{targets}"
+    );
+}
+
+#[tokio::test]
 async fn assigning_with_confirmation_waits_for_the_click() {
     let e = env().await;
     let w = e.verwalter().await;

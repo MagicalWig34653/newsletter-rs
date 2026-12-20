@@ -1739,6 +1739,8 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - **Offen für spätere Teile:** Gruppen und „Tag entfernen“ für mehrere Adressen in der Oberfläche (heute
   Assistent bzw. einzeln an der Adresse), Filter, Umbenennung zu „Rollen“, Ersatz des Knopfs „Empfänger
   abmelden“ durch das Entfernen mit Grund.
+- **Entscheidung:** Trägt der einzige Newsletter noch den Vorgabenamen „Newsletter 1“, heißt sein Tag „Newsletter“.
+  **Grund:** der Vorgabename ist intern und erscheint nirgends.
 - **Entscheidung:** Die Empfängerliste hat genau eine Auswahl. „Tag setzen“ und (nur für Superadmins) „Anderem
   Kunden zuweisen“ (Karte 8466046A) wirken auf dieselben Haken; der Knopf „Empfänger auswählen“ ist entfallen.
   Beim Umzug verlässt eine Adresse die Kontakt-Gruppen des alten Kunden, eine wartende Bestätigungs-Mail geht mit.

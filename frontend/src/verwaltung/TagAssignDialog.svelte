@@ -11,6 +11,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, href, zahl } from './api.svelte';
   import Ladefehler from './Ladefehler.svelte';
+  import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
 
   type Target = { newsletter: boolean; tag_id?: number; name: string };
@@ -108,14 +109,14 @@
       {#if targetsError}
         <Ladefehler text={targetsError} erneut={loadTargets} />
       {:else if !targets}
-        <p class="m-0 text-sm text-muted-foreground" role="status">Tags werden geladen …</p>
+        <Laden form="formular" karten={0} text="Tags werden geladen …" />
       {:else if targets.length === 0}
         <Meldung art="info">Es gibt noch keinen Tag. <a class="underline" href={href('/tags')}>Legen Sie zuerst einen an.</a></Meldung>
       {:else}
         <div>
           <label for="assign-tag" class="mb-1.5 block text-sm font-medium">Tag</label>
           <select id="assign-tag" class="feld-auswahl h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={chosen}>
-            {#each targets as t (key(t))}<option value={key(t)}>{t.newsletter ? `${t.name} (Newsletter)` : t.name}</option>{/each}
+            {#each targets as t (key(t))}<option value={key(t)}>{t.newsletter && t.name !== 'Newsletter' ? `${t.name} (Newsletter)` : t.name}</option>{/each}
           </select>
         </div>
 
@@ -136,7 +137,7 @@
           {#if error}
             <Meldung>{error}</Meldung>
           {:else if !preview}
-            <p class="m-0 text-sm text-muted-foreground" role="status">Wird geprüft …</p>
+            <Laden form="liste" rows={1} text="Wird geprüft …" />
           {:else if preview.eligible === 0}
             <Meldung art="warnung">Für keine der Adressen lässt sich „{preview.name}“ so setzen.</Meldung>
           {:else if confirmation === 'email'}
