@@ -218,13 +218,13 @@
       const name = f.bezeichnung.trim();
       const neuId = bearbeitet ? bearbeitet.id : (r.daten as { id?: number } | null)?.id;
       const altId = bearbeitet?.id;
-      const testAn = (r.daten as { test_an?: string | null } | null)?.test_an;
+      const testSentTo = (r.daten as { test_sent_to?: string | null } | null)?.test_sent_to;
       await laden();
       // Kein Erfolgssignal, wenn danach doch etwas fehlt (Passwort weg, weil das Ziel gewechselt hat).
       const jetzt = (liste ?? []).find((m) => m.id === (altId ?? neuId));
       meldung = jetzt?.passwort_fehlt
         ? { art: 'warnung', text: `„${name}“ ist gespeichert, aber das Passwort fehlt: Bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.` }
-        : { art: 'ok', text: bearbeitet ? `„${name}“ ist gespeichert.${testAn ? ` Die Test-Mail mit den neuen Angaben ist an ${testAn} unterwegs.` : ''}` : `„${name}“ ist angelegt. Schicken Sie am besten gleich eine Test-Mail.` };
+        : { art: 'ok', text: bearbeitet ? `„${name}“ ist gespeichert.${testSentTo ? ` Die Test-Mail mit den neuen Angaben ist an ${testSentTo} unterwegs.` : ''}` : `„${name}“ ist angelegt. Schicken Sie am besten gleich eine Test-Mail.` };
     } else formFehler = r.fehler;
   }
 
@@ -303,7 +303,7 @@
           : 'Wird verschlüsselt gespeichert und nie wieder angezeigt.',
   );
 
-  const benutztVon = $derived(names(bearbeitet?.customers ?? [], (r) => r.is_default || r.open_campaigns > 0));
+  const usedBy = $derived(names(bearbeitet?.customers ?? [], (r) => r.is_default || r.open_campaigns > 0));
 
   const grenze = (n: number) => (n > 0 ? zahl(n) : 'ohne Grenze');
 
@@ -519,8 +519,8 @@
         </label>
       {/if}
       {/if}
-      {#if bearbeitet?.global && benutztVon}
-        <Meldung art="warnung">In Benutzung bei: {benutztVon}. Ändern Sie Postausgang, Passwort oder Absender, geht beim Speichern zuerst eine Test-Mail mit den neuen Angaben an Sie. Nur wenn sie rausgeht, wird umgestellt. Ändern sich Server, Port, Verschlüsselung oder Benutzer, werden freigegebene Versände angehalten, bis der Kunde sie fortsetzt.</Meldung>
+      {#if bearbeitet?.global && usedBy}
+        <Meldung art="warnung">In Benutzung bei: {usedBy}. Ändern Sie Postausgang, Passwort oder Absender, geht beim Speichern zuerst eine Test-Mail mit den neuen Angaben an Sie. Nur wenn sie rausgeht, wird umgestellt. Ändern sich Server, Port, Verschlüsselung oder Benutzer, werden freigegebene Versände angehalten, bis der Kunde sie fortsetzt.</Meldung>
       {/if}
       {#if formFehler}<div use:zeigen><Meldung>{formFehler}</Meldung></div>{/if}
       <!-- Bleibt beim Scrollen unten sichtbar, damit „Speichern“ auch auf kleinen Bildschirmen erreichbar ist. -->

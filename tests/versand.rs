@@ -731,7 +731,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
         (
             "aus@example.test",
             "SMTP: Connection error: Connection refused (os error 61)",
-            "Postausgang",
+            "Mailserver für den Versand",
         ),
         (
             "tippfehler@example.test",
@@ -789,14 +789,20 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
             .find(|z| z.contains(e))
             .unwrap_or_else(|| panic!("{e} fehlt:\n{}", mail.body));
         assert!(zeile.contains(grund), "{zeile}");
-        // Ein Ausfall des eigenen Postausgangs oder des Systems liegt nicht am Empfänger.
-        if ["Postausgang", "Newsletter-System", "unverständlich"].contains(&grund) {
+        // Ein Ausfall des Versandservers oder des Systems liegt nicht am Empfänger.
+        if [
+            "Mailserver für den Versand",
+            "Newsletter-System",
+            "unverständlich",
+        ]
+        .contains(&grund)
+        {
             assert!(zeile.contains("nicht an der Adresse"), "{zeile}");
         }
         // Nur ein echter Verbindungsausfall heißt „nicht erreichbar“.
-        if grund != "Postausgang" {
+        if grund != "Mailserver für den Versand" {
             assert!(
-                !zeile.contains("Postausgang war nicht erreichbar"),
+                !zeile.contains("Mailserver für den Versand war nicht erreichbar"),
                 "{zeile}"
             );
         }

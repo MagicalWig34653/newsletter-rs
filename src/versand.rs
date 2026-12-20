@@ -265,6 +265,8 @@ pub struct Report {
     pub wartet: Option<String>,
     /// The outgoing server cannot be reached and the send keeps retrying: the reason.
     pub outage: Option<&'static str>,
+    /// Why the system paused the send; empty if a person paused it.
+    pub pause_note: Option<&'static str>,
 }
 
 /// Who gets mail when campaign `k` is released. Without a tag: subscribed people with an active subscription to the
@@ -808,7 +810,19 @@ impl Store {
         .await?;
         r.outage = retrying
             .map(|t| grund_einfach(&t))
-            .filter(|g| g.contains("Postausgang"));
+            .filter(|g| is_server_outage(g));
+        if r.status == "paused" {
+            // nl-frei: send checked by the caller (`versand_gate`, `versand_pruefen`)
+            let pause: Option<String> =
+                sqlx::query_scalar("SELECT pause_reason FROM campaigns WHERE id = ?")
+                    .bind(id)
+                    .fetch_one(self.pool())
+                    .await?;
+            r.pause_note = (pause.as_deref() == Some("mail_server_changed")).then_some(
+                "Der Betreiber hat den Mailserver umgestellt und die neuen Angaben mit einer Test-Mail \
+                 geprüft. Mit „Fortsetzen“ geht der Rest darüber hinaus.",
+            );
+        }
         r.failed = failed
             .into_iter()
             .map(|(email, error)| FailedDelivery {
@@ -1245,6 +1259,11 @@ fn hinweis_kasten(hinweis: &str) -> String {
     )
 }
 
+/// Whether a plain reason of `grund_einfach` blames the outgoing server rather than the recipient.
+pub fn is_server_outage(reason: &str) -> bool {
+    reason.starts_with("Der Mailserver für den Versand")
+}
+
 /// Übersetzt den gespeicherten Fehler einer Sendung (oft der rohe, englische Text des
 /// Mailservers) in einen kurzen Grund in einfacher Sprache, ohne Servercodes.
 pub fn grund_einfach(roh: &str) -> &'static str {
@@ -1262,8 +1281,8 @@ pub fn grund_einfach(roh: &str) -> &'static str {
         "Die Mail ließ sich nicht erstellen. Das liegt nicht an der Adresse, sondern am Newsletter-System; \
          bitte die technische Betreuung informieren."
     } else if r.contains("response error") {
-        // Der Postausgang hat geantwortet, aber unverständlich (lettre: Kind::Response).
-        "Der eigene Postausgang hat unverständlich geantwortet; ob die Mail rausgegangen ist, ist unklar. \
+        // The outgoing server answered, but unintelligibly (lettre: Kind::Response).
+        "Der Mailserver für den Versand hat unverständlich geantwortet; ob die Mail rausgegangen ist, ist unklar. \
          Sie wird nicht noch einmal geschickt. Das liegt nicht an der Adresse; bitte die technische Betreuung \
          informieren."
     } else if !antwort_endgueltig
@@ -1276,8 +1295,8 @@ pub fn grund_einfach(roh: &str) -> &'static str {
             "timeout",
         ])
     {
-        // Keine Verbindung zum eigenen Postausgang (Verbindung, Netz, Zeitüberschreitung, Verschlüsselung).
-        "Der eigene Postausgang war nicht erreichbar, die Mail ist nicht rausgegangen. Das liegt nicht an der \
+        // No connection to the outgoing server (connection, network, timeout, encryption).
+        "Der Mailserver für den Versand war nicht erreichbar, die Mail ist nicht rausgegangen. Das liegt nicht an der \
          Adresse; bitte die technische Betreuung informieren."
     } else if !antwort_endgueltig && !antwort_voruebergehend {
         // Sonstiger Fehler ohne Antwort eines Mailservers (z. B. lettre „internal client error“).

@@ -115,9 +115,15 @@ for _ in $(seq 1 60); do curl -fs "$MAILPIT/api/v1/info" >/dev/null && break; sl
 curl -fs "$MAILPIT/api/v1/info" >/dev/null || fehler "Mailpit nicht erreichbar"
 log "Test-MariaDB und Mailpit laufen (eigener Stack newsletter-test)"
 
-# Projektordner wie der Checkout von deploy (kein Git: update.sh prüft lokale Änderungen nur in einem Checkout).
+# Projektordner wie auf dem Server: Checkout nur des Branches deploy, ohne Geschichte (update.sh prüft lokale Änderungen
+# nur in einem Checkout).
+ORIGIN=$TMP/deploy-origin
 P=$TMP/srv/newsletter
-deploy/branch/export.sh "$P"
+deploy/branch/export.sh "$ORIGIN"
+go() { git -C "$ORIGIN" -c user.name=smoke -c user.email=smoke@example.test "$@"; }
+git init -q -b deploy "$ORIGIN"
+go add -A && go commit -qm "deploy 1"
+git clone -q --depth 1 --single-branch -b deploy "file://$ORIGIN" "$P"
 PUB=http://localhost:${APP##*:} # so erreicht auch der Browser des E2E den Stack (WebAuthn bindet an den Namen localhost)
 U=$P/deploy/swarm/update.sh
 S=$P/deploy/swarm/settings.sh
@@ -244,6 +250,13 @@ docker config rm "${STACK}_deployment-lock" >/dev/null || fehler "fremde Sperre 
 log "Sperre: zweiter Lauf und unerreichbarer Docker brechen ab, .env unverändert"
 
 log "5. Update auf $TAG_B und Rückweg"
+echo "# smoke: newer operating files" >>"$ORIGIN/README.md"
+go commit -qam "deploy 2"
+ENV_VORHER=$(cat "$P/.env")
+"$P/scripts/pull-deploy.sh" || fehler "pull-deploy.sh scheitert"
+[[ "$(git -C "$P" rev-parse HEAD)" == "$(go rev-parse HEAD)" ]] || fehler "Ordner nicht auf dem neuen deploy-Stand"
+[[ "$(git -C "$P" rev-list --count HEAD)" == 1 && "$(cat "$P/.env")" == "$ENV_VORHER" ]] || fehler "pull-deploy.sh: Geschichte geholt oder .env geändert"
+log "Betriebsdateien nachgezogen: $(du -sh "$P/.git" | cut -f1 | tr -d ' ') in .git, .env unverändert"
 "$U" --tag "$TAG_B" --yes 2>&1 | tee "$TMP/update.out" || fehler "Update scheitert"
 grep -q 'Sicherung vorher: scripts/backup-db.sh' "$TMP/update.out" || fehler "update.sh nennt die eingebaute Sicherung nicht"
 VOR_UPDATE=$(compgen -G "$P/backups/newsletter-*" | head -1 || true)

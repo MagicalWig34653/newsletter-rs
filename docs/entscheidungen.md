@@ -1824,6 +1824,21 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - Damit erledigt: die beiden Punkte „Offen gegenüber dem Konzept“ oben. Weiter offen: der „Betriebsstatus“ auf der
   Kundenkarte; ein Ausfall erscheint am betroffenen Versand und in der Übersicht.
 
+## 2026-12-20 – Server-Ordner nur mit Branch `deploy`, ohne Geschichte (Karte 9CF3423A)
+
+- **Klonen und Holen:** `git clone --depth 1 --single-branch -b deploy`; neue Betriebsdateien mit
+  `scripts/pull-deploy.sh` (dieselbe Funktion nutzt `update.sh`), nicht mit `git pull`. Grund: Ohne das holt der
+  Server jeden Branch samt Bildern und PDFs (rund 800 MB statt unter 1 MB).
+- **Bestand:** einmalig nach der Anleitung „Bestehenden Ordner verkleinern“, an Ort und Stelle. Grund: `.env`,
+  `backups/` und eigene Branches müssen nicht umziehen.
+- **Prüfung auf eigene Commits:** vorher wird die ganze Geschichte nur von `deploy` geholt (klein). Grund: Nach einem
+  flachen Fetch von Hand sah ein unveränderter Ordner aus wie einer mit eigenen Commits. Die Versions-Tags `v*`
+  hielten dabei allein rund 370 MB fest.
+- **Sicherungen** bleiben in `backups/` im Projektordner; Anzahl über `NEWSLETTER_BACKUP_KEEP` (Standard 14). Grund:
+  Begrenzt war schon, nur nicht einstellbar; `update.sh`, `healthcheck.sh` und `restore-db.sh` arbeiten dort.
+- **Keine großen PDFs/Bilder** mehr committen (ab 200 KB an die Karte); Historie wird nicht umgeschrieben. Gemergte
+  Branches werden gelöscht. Grund: Jeder volle Klon lädt sie mit.
+
 ## 2026-12-20 – Eigener Mailserver wird nachträglich gemeinsam (535C313E)
 
 - **Entscheidung:** Wer alle Kunden verwaltet, macht beim Bearbeiten aus dem eigenen Mailserver eines Kunden einen

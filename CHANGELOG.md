@@ -5,10 +5,17 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Der Ordner auf dem Server bleibt klein: Die Anleitung klont nur den Branch `deploy` ohne Geschichte, neue
+  Betriebsdateien holt `scripts/pull-deploy.sh`. Bestehende Ordner einmalig verkleinern: Deploy-Anleitung,
+  „Bestehenden Ordner verkleinern“.
+- `NEWSLETTER_BACKUP_KEEP` legt fest, wie viele Sicherungen in `backups/` bleiben (Standard wie bisher 14).
+
 ### Neu
 - Gemeinsame Mailserver: Ein genutzter Server wird erst nach einer Test-Mail mit den neuen Angaben umgestellt;
   freigegebene Versände behalten Absender und Server (bei neuem Postausgang angehalten, bis sie fortgesetzt werden),
-  Berichte den Servernamen. Ein stockender Versand nennt den Grund.
+  Berichte den Servernamen. Ein stockender Versand nennt den Grund, ebenso der Assistent bei einem durch die
+  Serverumstellung angehaltenen Versand.
 - Gemeinsame Mailserver: Wer alle Kunden verwaltet, richtet einen Mailserver einmal ein und gibt ihn für alle oder
   einzelne Kunden frei, auf Wunsch mit eigenem Absender. Kunden wählen ihn als Standard, ohne Zugangsdaten zu sehen.
   Rückweg: Sobald ein gemeinsamer Mailserver angelegt ist, läuft die Vorversion nicht mehr mit dieser Datenbank.
