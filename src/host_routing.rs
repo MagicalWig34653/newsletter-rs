@@ -94,7 +94,24 @@ pub(crate) async fn gate(State(a): St, req: Request, next: Next) -> Response {
     if host == system_host(&a.o.public_url) {
         return next.run(req).await;
     }
-    match link_address::lookup(&a.o.store, &host).await {
+    let found = link_address::lookup(&a.o.store, &host).await;
+    // An address of a deleted customer: its old mails still link here.
+    if matches!(found, Ok(HostMatch::NoneConfigured | HostMatch::Unknown)) {
+        match crate::customer_lifecycle::deleted_host(&a.o.store, &host).await {
+            Ok(Some(key)) => {
+                return match crate::web::deleted_link(&a, &key, req.uri()).await {
+                    Some(r) => r,
+                    None => not_found(),
+                };
+            }
+            Ok(None) => {}
+            Err(e) => {
+                tracing::error!("Read deleted address: {e}");
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
+        }
+    }
+    match found {
         Ok(HostMatch::NoneConfigured) => next.run(req).await,
         Ok(HostMatch::Unknown) => not_found(),
         Ok(HostMatch::Customer(c)) => customer(&a, c, req, next).await,

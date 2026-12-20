@@ -228,6 +228,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(benutzer_liste).post(benutzer_anlegen),
         )
         .route("/verwaltung/api/benutzer/{id}/link", post(benutzer_link))
+        .route("/verwaltung/api/people/{id}/setup-link", post(setup_link))
         .route("/verwaltung/api/benutzer/{id}/remove", post(remove_person))
         .route(
             "/verwaltung/api/benutzer/{id}/sperren",
@@ -307,6 +308,26 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(mandanten_liste).post(mandant_anlegen),
         )
         .route("/verwaltung/api/mandanten/{id}", post(mandant_umbenennen))
+        .route(
+            "/verwaltung/api/customers/{id}/archive",
+            english(post(customers::archive)),
+        )
+        .route(
+            "/verwaltung/api/customers/{id}/restore",
+            english(post(customers::restore)),
+        )
+        .route(
+            "/verwaltung/api/customers/{id}/deletion",
+            english(get(customers::deletion)),
+        )
+        .route(
+            "/verwaltung/api/customers/{id}/delete",
+            english(post(customers::delete)),
+        )
+        .route(
+            "/verwaltung/api/customers/{id}/consent-proofs.csv",
+            get(customers::consent_proofs),
+        )
         .route(
             "/verwaltung/api/installation",
             get(installation_lesen).post(installation_speichern),
@@ -595,6 +616,7 @@ macro_rules! koerper {
 mod assign;
 mod assignments;
 mod contact_groups;
+mod customers;
 mod link_address;
 mod people;
 mod tags;
@@ -648,6 +670,8 @@ fn sitzung_json(s: &Sitzung) -> Value {
         "superadmin": s.benutzer.superadmin,
         "mandant": s.mandanten.iter().find(|(id, _)| *id == s.mandant).map(|(id, name)| json!({"id": id, "name": name})),
         "mandanten": s.mandanten.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
+        "paused": s.paused,
+        "operator": s.operator,
     })
 }
 
@@ -981,8 +1005,8 @@ async fn abmelden(State(a): St, h: HeaderMap) -> Response {
 pub(crate) enum LinkArt {
     /// Neuer Zugang aus der Oberfläche.
     Einladung,
-    /// Ein Verwalter schickt einen neuen Link (z. B. nach Geräteverlust).
-    Erneut,
+    /// The administration resets an access that is set up; the old one goes when the link is used.
+    Reset,
     /// Die Person hat ihn auf der Anmeldeseite selbst angefordert.
     Wiederherstellung,
 }
@@ -991,7 +1015,7 @@ pub(crate) enum LinkArt {
 fn link_betreff(sender: &str, art: LinkArt) -> String {
     match art {
         LinkArt::Einladung => zugang_betreff(sender),
-        LinkArt::Erneut => format!("Neuer Zugangslink für die Newsletter-Verwaltung von {sender}"),
+        LinkArt::Reset => format!("Neuer Zugangslink für die Newsletter-Verwaltung von {sender}"),
         LinkArt::Wiederherstellung => {
             format!("Zugang zur Newsletter-Verwaltung von {sender}")
         }
@@ -1007,9 +1031,9 @@ pub(crate) fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> cra
              Gesichtserkennung oder Geräte-PIN):",
             "48 Stunden",
         ),
-        LinkArt::Erneut => (
-            "die Verwaltung hat Ihnen einen neuen Link geschickt. Über ihn richten Sie auf Ihrem Gerät ein \
-             neues Passwort oder einen Passkey ein:",
+        LinkArt::Reset => (
+            "die Verwaltung setzt Ihren Zugang zurück. Über diesen Link richten Sie ein neues Passwort oder einen \
+             neuen Passkey ein. Bis dahin gilt der alte Zugang, danach nicht mehr:",
             "48 Stunden",
         ),
         LinkArt::Wiederherstellung => (
@@ -1108,7 +1132,7 @@ async fn einrichten_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Respon
         Ok(x) => x,
         Err(e) => return link_ungueltig(e),
     };
-    let ende = match benutzer::link_ende(&a.o.store, lid).await {
+    let (ende, replaces_access) = match benutzer::link_info(&a.o.store, lid).await {
         Ok(t) => t,
         Err(e) => return failure("Link lesen", e),
     };
@@ -1128,6 +1152,7 @@ async fn einrichten_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Respon
         "name": u.name,
         "email": u.email,
         "eingerichtet": u.eingerichtet,
+        "replaces_access": replaces_access,
         "passkeys": a.o.passkey.is_some(),
         "absender": a.absender_name(mandant).await,
         // Aufgerundet: „noch 1 Minute“, solange der Link gilt.
@@ -1907,7 +1932,7 @@ pub(crate) async fn contact_page(
 }
 
 /// Schutz vor Formeln beim Öffnen der CSV in einer Tabellenkalkulation.
-fn csv_feld(s: &str) -> String {
+pub(crate) fn csv_feld(s: &str) -> String {
     let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         format!("'{s}")
     } else {
@@ -3519,7 +3544,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(e) => return failure("Benutzer lesen", e),
     };
-    let mehrere = match mandanten::liste(&st).await {
+    let mehrere = match mandanten::active(&st).await {
         Ok(l) => l.len() > 1,
         Err(e) => return failure("Kunden lesen", e),
     };
@@ -3559,11 +3584,13 @@ struct NeuerBenutzer {
     email: String,
     name: String,
     gruppen: Vec<String>,
+    /// `false`: no mail, the answer carries the link to pass on.
+    send_mail: Option<bool>,
 }
 
 async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
-    bestaetigt!(a, s, "Sie laden eine Person ein.");
+    bestaetigt!(a, s, "Sie legen eine Person an.");
     let b: NeuerBenutzer = koerper!(body);
     let Some(adresse) = crate::web::normalize_email(b.email.trim()) else {
         return api(
@@ -3578,11 +3605,35 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         );
     }
     let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
-    let ms = standard_ms!(a, s.mandant);
     let st = a.o.store.fuer(s.mandant);
     if let Err(e) = benutzer::check_grant(&st, s.benutzer.id, &g).await {
         return store_fehler("Benutzer anlegen", e);
     }
+    let create = || {
+        benutzer::anlegen(
+            &st,
+            &b.email,
+            &b.name,
+            &g,
+            Some(s.benutzer.id),
+            benutzer::einladung_ttl(),
+            (a.o.clock)(),
+        )
+    };
+    // Without a mail there is nothing to confirm, and a customer without a mail server can still get people.
+    if b.send_mail == Some(false) {
+        return match create().await {
+            Ok((id, token)) => {
+                let mut answer = json!({"id": id, "vorhanden": token.is_none()});
+                if let Some(t) = token {
+                    answer["link"] = json!(links::einrichten_link(&a.o.public_url, &t));
+                }
+                ok(answer)
+            }
+            Err(e) => store_fehler("Benutzer anlegen", e),
+        };
+    }
+    let ms = standard_ms!(a, s.mandant);
     // Gehört die Adresse schon zu diesem Kunden, ist sie gesperrt oder darf das fremde Konto nicht verbunden werden,
     // geht keine Mail raus: keine Rückfrage, `anlegen` meldet gleich den Grund (wie nach dem „Ja“ bisher).
     let fall = match benutzer::einladung_fall(&st, &adresse, s.benutzer.superadmin).await {
@@ -3639,17 +3690,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             }
         )),
     };
-    match benutzer::anlegen(
-        &st,
-        &b.email,
-        &b.name,
-        &g,
-        Some(s.benutzer.id),
-        benutzer::einladung_ttl(),
-        (a.o.clock)(),
-    )
-    .await
-    {
+    match create().await {
         Ok((id, token)) => {
             let vorhanden = token.is_none();
             let to = benutzer::benutzer(&st, id)
@@ -3664,11 +3705,11 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 // Das Konto gibt es schon: kein neuer Link, nur der Hinweis auf den weiteren Zugang.
                 None => zugang_mail(&ms.absender_name, &to, &a.o.public_url),
             };
+            let mail_sent = send_now(&a, "Einladung", &ms, mail).await;
             if let Some(k) = klick {
                 k.fertig();
             }
-            a.outbox.send("Einladung", ms, mail);
-            ok(json!({"id": id, "vorhanden": vorhanden}))
+            ok(json!({"id": id, "vorhanden": vorhanden, "mail_sent": mail_sent}))
         }
         Err(e) => store_fehler("Benutzer anlegen", e),
     }
@@ -3705,7 +3746,7 @@ pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::ma
 /// Schickt einer Person einen neuen Einrichtungslink (Einladung abgelaufen, Gerät verloren).
 async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
-    bestaetigt!(a, s, "Sie schicken jemandem einen neuen Anmelde-Link.");
+    bestaetigt!(a, s, "Sie schicken jemandem einen Anmelde-Link.");
     let now = (a.o.clock)();
     let st = a.o.store.fuer(s.mandant);
     // Nur Personen dieses Kunden; sonst wie bisher „nicht gefunden“ (in `link_neu`).
@@ -3721,6 +3762,12 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
     let Some(ms) = konto_mailserver(&a, id).await else {
         return kein_mailserver();
     };
+    let reset = person.as_ref().is_some_and(|p| p.eingerichtet);
+    let kind = if reset {
+        LinkArt::Reset
+    } else {
+        LinkArt::Einladung
+    };
     let klick = match &person {
         Some(p) => Some(mail_frage!(
             a,
@@ -3729,12 +3776,20 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
             "link",
             id.to_string(),
             MailFrage {
-                was: "Einrichtungslink",
-                inhalt: "Ein neuer Link, über den die Person Passwort oder Passkey einrichtet \
-                         (Einladung abgelaufen, Passwort vergessen oder Gerät verloren)."
-                    .into(),
+                was: if reset {
+                    "Zugang zurücksetzen"
+                } else {
+                    "Einladung"
+                },
+                inhalt: if reset {
+                    "Ein Link, mit dem die Person ein neues Passwort oder einen neuen Passkey einrichtet. Bis sie ihn \
+                     benutzt, gilt der alte Zugang."
+                        .into()
+                } else {
+                    "Ein Link, über den die Person Passwort oder Passkey einrichtet.".into()
+                },
                 an: p.email.clone(),
-                betreff: link_betreff(&ms.absender_name, LinkArt::Erneut),
+                betreff: link_betreff(&ms.absender_name, kind),
                 absender: MailFrage::absender_von(&ms),
                 gueltig: Some(stunden_text(benutzer::einladung_ttl())),
                 hinweis: None,
@@ -3752,14 +3807,62 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
     match benutzer::link_neu(&st, id, Some(s.benutzer.id), "web", now).await {
         Ok((u, token)) => {
             let link = links::einrichten_link(&a.o.public_url, &token);
-            let mail = link_mail(&ms.absender_name, &u.email, &link, LinkArt::Erneut);
+            let mail = link_mail(&ms.absender_name, &u.email, &link, kind);
+            // A click that could not send stays repeatable.
+            if !send_now(&a, "Einrichtungslink", &ms, mail).await {
+                return fehler(
+                    StatusCode::BAD_GATEWAY,
+                    if reset {
+                        "Die E-Mail konnte nicht verschickt werden. Der alte Zugang gilt weiter. Bitte den Mailserver prüfen."
+                    } else {
+                        "Die E-Mail konnte nicht verschickt werden. Bitte den Mailserver prüfen."
+                    },
+                );
+            }
             if let Some(k) = klick {
                 k.fertig();
             }
-            a.outbox.send("Einrichtungslink", ms, mail);
             ok(json!({"ergebnis": "gesendet"}))
         }
         Err(e) => store_fehler("Link schicken", e),
+    }
+}
+
+/// Sends a mail to a person while they wait, so the page can say when it did not go out.
+async fn send_now(
+    a: &App,
+    what: &str,
+    ms: &crate::mailserver::Mailserver,
+    mail: crate::mailer::Mail,
+) -> bool {
+    let sending = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        a.o.mailer.send(ms, mail),
+    );
+    match sending.await {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            tracing::error!("{what}: {e}");
+            false
+        }
+        Err(e) => {
+            tracing::error!("{what}: {e}");
+            false
+        }
+    }
+}
+
+/// A setup link to pass on, for somebody whose access was never set up.
+async fn setup_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    bestaetigt!(a, s, "Sie lassen sich einen Anmelde-Link anzeigen.");
+    let st = a.o.store.fuer(s.mandant);
+    match benutzer::hand_over_link(&st, id, s.benutzer.id, "web", (a.o.clock)()).await {
+        Ok(token) => ok(json!({
+            "link": links::einrichten_link(&a.o.public_url, &token),
+            "valid_hours": benutzer::einladung_ttl().num_hours(),
+        })),
+        Err(e) => store_fehler("Link anzeigen", e),
     }
 }
 
@@ -4176,6 +4279,8 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
     match mandanten::liste(&a.o.store).await {
         Ok(l) => ok(json!({"mandanten": l.iter().map(|m| json!({
             "id": m.id, "name": m.name, "kennung": m.kennung,
+            "first": m.id == crate::mailserver::MANDANT,
+            "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
             "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
         })).collect::<Vec<_>>()})),
         Err(e) => failure("Kunden lesen", e),
@@ -4338,7 +4443,7 @@ async fn global_servers_json(a: &App) -> Result<(Value, Value), StoreError> {
         v["customers"] = json!(releases);
         servers.push(v);
     }
-    let customers: Vec<Value> = mandanten::liste(st)
+    let customers: Vec<Value> = mandanten::active(st)
         .await?
         .iter()
         .map(|k| json!({"id": k.id, "name": k.name}))

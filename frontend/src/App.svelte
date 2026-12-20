@@ -180,7 +180,7 @@
     } else if (pfad === '/anmelden' || seite) {
       const r = await einst;
       if (seite && r.status === 404) zeige('unbekannt');
-      else if (Array.isArray(r.daten.liste) && !liste.length) zeige('geschlossen');
+      else if (r.daten.paused === true || (Array.isArray(r.daten.liste) && !liste.length)) zeige('geschlossen');
       else zeige('anmelden');
     } else if (pfad === '/abmelden' && !token) {
       await einst;

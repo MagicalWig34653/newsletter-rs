@@ -377,7 +377,6 @@ pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String 
         html_escape(base),
         crate::signup_guard::API_PATH
     );
-    let protection = protection.filter(|_| way.integration == Integration::Domain);
     let (widget, script) = match (protection, &way.turnstile, &way.turnstile_site_key) {
         (Some(key), _, _) => (
             format!(
@@ -552,8 +551,13 @@ mod protection_tests {
         // without the protection Turnstile stays as configured
         let plain = snippet(url, &way(Integration::Domain, true), None);
         assert!(plain.contains("challenges.cloudflare.com") && !plain.contains("/protection/"));
-        // the PHP library sends from the website's server: no browser task there
-        let php = snippet(url, &way(Integration::Php, false), Some("c1-forms"));
-        assert!(!php.contains("/protection/"), "{php}");
+        // the PHP page runs in the reader's browser too; the website's server only hands the answer on
+        let php = snippet(url, &way(Integration::Php, true), Some("c1-forms"));
+        assert!(php.contains("data-sitekey=\"c1-forms\""), "{php}");
+        assert!(
+            php.contains("/protection/api.js") && !php.contains("challenges.cloudflare.com"),
+            "{php}"
+        );
+        assert!(php.contains("$field('cf-turnstile-response')"), "{php}");
     }
 }

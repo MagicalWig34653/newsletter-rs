@@ -2024,6 +2024,22 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Entscheidung:** Ein Weg, der aus ist, verlangt keine Aufgabe und zählt jede Anmeldung als angenommen; ohne eigene
   Domain bzw. ohne eingetragene Website heißt der Weg „noch nicht eingerichtet“. **Grund:** Torwache-Entscheidung
   „ausgeschaltete Einbindung“: niemand bleibt an einem ausgeschalteten Weg hängen, die Statistik zeigt ihn trotzdem.
+## 2026-12-20 – Person ohne Einladungsmail, Zugang zurücksetzen (Karte A47DE3A2)
+
+- **Anlegen ohne Mail:** Wer Personen verwalten darf, wählt beim Anlegen „Per E-Mail schicken“ ab und bekommt den
+  Link angezeigt. Dasselbe später auf der Seite der Person („Link zum Weitergeben anzeigen“), nur solange die Person nie
+  eingerichtet und nie angemeldet war; für sich selbst gibt es das nicht. Wer alle Kunden verwaltet, bekommt nur von
+  Personen mit demselben Recht einen Link. **Grund:** Der Link ist ein Zugang; wer ihn hat, richtet das Konto ein.
+- **Assistent zeigt nie einen Link.** `person_create` legt an und schickt höchstens die Mail; `person_access` mit
+  `reset_access` schickt den Link an die Adresse der Person. **Grund:** Ein Link im Chat wäre ein Zugang im Verlauf.
+- **Zurücksetzen = neuer Link mit Merker** (`setup_links.replaces_access`). Bis zur Benutzung gilt der alte Zugang; wird
+  der Link benutzt, entfallen Passwort und alle Passkeys außer dem neuen, offene Anmeldungen enden. **Verworfen:** den
+  Zugang sofort löschen, dann wäre die Person bei verlorener Mail ausgesperrt.
+- **Ehrliche Meldung:** Das Anlegen mit Mail und der Link schicken warten auf den Mailserver und melden, wenn die Mail
+  nicht rausging (502 bzw. `mail_sent: false`); die Person ist dann trotzdem angelegt.
+- **Die Bestätigung der Mail-Rückfrage bleibt:** Nur das Anlegen ohne Mail braucht keine, es geht ja keine Mail raus.
+
+
 ## 2026-12-20 – Mehrfachauswahl bei den Entwürfen: Löschen und Zuweisen, ein Baustein (Karte 706E4407)
 
 - **Entschieden (Lino, 20.12. 12:59):** Neu nur bei den Entwürfen: abhaken, dann „Löschen“ und (für wer alle Kunden
@@ -2045,3 +2061,16 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
+
+## 2026-12-20 – Newsletter stilllegen und endgültig löschen (Karte 2599BBF6)
+
+- **Entscheidung:** Zwei Wege, beide nur für Betreiber: „Stilllegen“ (umkehrbar, nichts geht verloren) und „Endgültig
+  löschen“ mit Download der Einwilligungsnachweise davor, ohne Wartezeit. Löschen geht direkt aus einem aktiven
+  Newsletter; ein vorheriges Stilllegen ist nicht nötig. **Grund:** Lino 20.12.: ein Weg weniger, derselbe Schutz durch
+  Namen tippen, Häkchen und Mailbestätigung. Beim Löschen werden Versände zuerst angehalten; läuft noch eine Mail,
+  bricht das Löschen mit einer Meldung ab.
+- **Der erste Newsletter bleibt.** Er trägt Anmelde- und Einladungsmails; Stilllegen und Löschen sind für ihn gesperrt.
+- **Ein Löschpfad:** `removal::wipe_customer` räumt für „Newsletter löschen“ und den bestehenden Löschpfad gleich auf;
+  Personen, die nur hier waren, gehen mit.
+- **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
+  `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).

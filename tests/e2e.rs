@@ -11,12 +11,16 @@ use std::time::Duration;
 #[path = "gemeinsam/turnstile.rs"]
 mod turnstile;
 use turnstile::turnstile_attrappe;
+#[path = "e2e_teile/access.rs"]
+mod access;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
 #[path = "e2e_teile/assign.rs"]
 mod assign;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
+#[path = "e2e_teile/customer_lifecycle.rs"]
+mod customer_lifecycle;
 #[path = "e2e_teile/draft_delete.rs"]
 mod draft_delete;
 #[path = "e2e_teile/editability.rs"]
