@@ -7079,3 +7079,182 @@ async fn z_rights_limits_for_granting_and_removing() {
     assert_eq!(status, 409, "{v}");
     assert!(v.to_string().contains("wurde entfernt"), "{v}");
 }
+
+#[tokio::test]
+async fn contact_filter_matches_http_and_mcp() {
+    let app = start().await;
+    let admin = app.verwalter(&["Verwaltung"]).await;
+    let mut mcp = app.mcp(&[]);
+    let names = ["Praxis", "Chor", "Rat", "Archiv", "Verein"];
+    let mut ids = Vec::new();
+    for name in names {
+        let (error, message, _) = mcp.werkzeug("tag_speichern", json!({"name": name}));
+        assert!(!error, "{message}");
+        ids.push(
+            sqlx::query_scalar::<_, u64>("SELECT id FROM tags WHERE name = ?")
+                .bind(name)
+                .fetch_one(app.store.pool())
+                .await
+                .unwrap(),
+        );
+    }
+    let masks = [19, 21, 17, 27, 2, 3, 0];
+    for mask in masks {
+        let email = format!("case{mask}@example.test");
+        app.kontakt(&email, "subscribed").await;
+        for (i, name) in names.iter().enumerate() {
+            if mask & (1 << i) != 0 {
+                legacy_hand_tag(&app, &email, name).await;
+            }
+        }
+    }
+    for combination in (0..8).rev() {
+        let mut args = json!({"search":"case", "statuses":["subscribed"]});
+        let mut path = "empfaenger?search=case&statuses=subscribed".to_string();
+        for (bit, key, values) in [
+            (1, "tags_all", vec![ids[0], ids[4]]),
+            (2, "tags_any", vec![ids[1], ids[2]]),
+            (4, "tags_none", vec![ids[3]]),
+        ] {
+            if combination & bit != 0 {
+                path.push_str(&format!(
+                    "&{key}={}",
+                    values
+                        .iter()
+                        .map(u64::to_string)
+                        .collect::<Vec<_>>()
+                        .join(",")
+                ));
+                args[key] = json!(values);
+            }
+        }
+        let expected: Vec<_> = masks
+            .into_iter()
+            .rev()
+            .filter(|mask| {
+                (combination & 1 == 0 || mask & 17 == 17)
+                    && (combination & 2 == 0 || mask & 6 != 0)
+                    && (combination & 4 == 0 || mask & 8 == 0)
+            })
+            .map(|mask| format!("case{mask}@example.test"))
+            .collect();
+        let (code, response) = app.v_get(&admin, &path).await;
+        assert_eq!(code, 200, "{response}");
+        let emails = |rows: &Value| {
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["email"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(emails(&response["empfaenger"]), expected, "{path}");
+        assert_eq!(response["gesamt"], expected.len());
+        let (error, message, data) = mcp.werkzeug("contacts", args);
+        assert!(!error, "{message}");
+        assert_eq!(emails(&data["contacts"]), expected);
+        assert_eq!(data["total"], expected.len());
+        assert_eq!(response["sentence"], data["sentence"]);
+        if combination == 7 {
+            assert!(
+                message.contains("Praxis und Verein und (Chor oder Rat), ohne Archiv"),
+                "{message}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn contact_filter_combines_groups_sources_and_berlin_dates() {
+    let app = start().await;
+    let admin = app.verwalter(&["Verwaltung"]).await;
+    let mut mcp = app.mcp(&[]);
+    let group = app.store.create_contact_group("Chor").await.unwrap();
+    for (name, time, source) in [
+        ("start", "2026-03-28 23:00:00", "website"),
+        ("end", "2026-03-29 21:59:59", "mitarbeiter"),
+        ("late", "2026-03-29 22:00:00", "website"),
+        ("early", "2026-03-28 22:59:59", "website"),
+        ("other", "2026-03-29 10:00:00", "mailchimp-import"),
+        ("outside", "2026-03-29 10:00:00", "website"),
+    ] {
+        let email = format!("{name}@example.test");
+        app.kontakt(&email, "subscribed").await;
+        sqlx::query("UPDATE contacts SET signup_at=?,source=? WHERE email=?")
+            .bind(time)
+            .bind(source)
+            .bind(&email)
+            .execute(app.store.pool())
+            .await
+            .unwrap();
+        if name != "outside" {
+            app.store
+                .set_group_members(
+                    group,
+                    &[app.contact(&email).await.id],
+                    true,
+                    chrono::Utc::now(),
+                )
+                .await
+                .unwrap();
+        }
+    }
+    let path = format!(
+        "empfaenger?groups={group}&sources=form,staff&statuses=pending,subscribed&signed_up_from=2026-03-29&signed_up_to=2026-03-29&deliverable=true"
+    );
+    let (code, response) = app.v_get(&admin, &path).await;
+    assert_eq!(code, 200, "{response}");
+    assert_eq!(response["gesamt"], 2, "{response}");
+    let (error,message,data)=mcp.werkzeug("contacts",json!({"groups":[group],"sources":["form","staff"],"statuses":["pending","subscribed"],"signed_up_from":"2026-03-29","signed_up_to":"2026-03-29","deliverable":true}));
+    assert!(!error, "{message}");
+    assert_eq!(data["contacts"][0]["email"], "end@example.test");
+    assert_eq!(data["contacts"][1]["email"], "start@example.test");
+    for i in 0..2 {
+        assert_eq!(
+            data["contacts"][i]["email"],
+            response["empfaenger"][i]["email"]
+        );
+    }
+    assert_eq!(
+        app.v_get(
+            &admin,
+            "empfaenger?signed_up_from=2026-05-01&signed_up_to=2026-04-30"
+        )
+        .await
+        .0,
+        400
+    );
+
+    let newsletter: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard=1")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    newsletter::benutzer::create_group_with_scope(
+        &app.store,
+        "Limited",
+        "",
+        &["kontakte.lesen"],
+        Some((false, &[newsletter])),
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    let limited = app.verwalter(&["Limited"]).await;
+    assert_eq!(
+        app.v_get(&limited, "sitzung").await.1["all_contacts"],
+        false
+    );
+    assert_eq!(app.v_get(&limited, "empfaenger?sources=form").await.0, 403);
+    assert_eq!(
+        app.v_get(&limited, &format!("empfaenger?groups={group}"))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        app.v_get(&limited, "empfaenger?statuses=subscribed")
+            .await
+            .0,
+        200
+    );
+}

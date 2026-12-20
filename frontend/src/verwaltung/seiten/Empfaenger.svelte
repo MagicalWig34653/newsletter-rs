@@ -5,6 +5,7 @@
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, BASIS, datum, geheZu, href, zahl } from '../api.svelte';
+  import ContactFilters from '../ContactFilters.svelte';
   import Assign from '../Assign.svelte';
   import Kopf from '../Kopf.svelte';
   import Feld from '../Feld.svelte';
@@ -18,27 +19,56 @@
 
   type Mark = { id: number | null; name: string; newsletter: boolean; state: 'active' | 'waiting' | 'unsubscribed' };
   type Zeile = { id: number; email: string; status: string; herkunft: string; herkunft_text: string; angemeldet_am: string | null; bestaetigt_am: string | null; abgemeldet_am: string | null; unzustellbar: boolean; tags?: Mark[] };
-  type Daten = { empfaenger: Zeile[]; gesamt: number; seite: number; pro_seite: number };
+  type Daten = { sentence:string; empfaenger: Zeile[]; gesamt: number; seite: number; pro_seite: number };
 
-  const FILTER = [
-    { id: 'alle', titel: 'Alle' },
-    { id: 'angemeldet', titel: 'Angemeldet' },
-    { id: 'unbestaetigt', titel: 'Unbestätigt' },
-    { id: 'abgemeldet', titel: 'Abgemeldet' },
-    { id: 'bereinigt', titel: 'Dauerhaft ausgeschlossen' },
-    { id: 'ohne', titel: 'Kein Newsletter' },
-    { id: 'unzustellbar', titel: 'Unzustellbar' },
-  ];
-
-  const q = new URLSearchParams(app.suche);
-  let suche = $state(q.get('suche') ?? '');
-  let status = $state(q.get('status') ?? 'alle');
-  let tag = $state(q.get('tag') ?? 'alle');
-  let tags = $state<{ id: number; name: string }[]>([]);
-  let tagFehler = $state<string | null>(null);
-  let seite = $state(Number(q.get('seite') ?? '1') || 1);
+  type Values = Record<string, string>;
+  let suche = $state('');
+  let values = $state<Values>({});
+  let seite = $state(1);
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
+  let deletedTag = $state(false);
+  let previous = '';
+  let revision = 0;
+  let refreshing = $state(false);
+  function restore() {
+    const q = new URLSearchParams(location.search);
+    suche = q.get('search') ?? q.get('suche') ?? '';
+    seite = Math.max(1, Number(q.get('page') ?? q.get('seite')) || 1);
+    const next: Values = {};
+    for (const key of [
+      'statuses',
+      'tags_all',
+      'tags_any',
+      'tags_none',
+      'groups',
+      'sources',
+      'signed_up_from',
+      'signed_up_to',
+      'deliverable',
+    ]) {
+      const value = q.get(key);
+      if (value) next[key] = value;
+    }
+    const legacy: Values = {
+      angemeldet: 'subscribed',
+      abgemeldet: 'unsubscribed',
+      unbestaetigt: 'pending',
+      bereinigt: 'cleaned',
+      ohne: 'none',
+      unzustellbar: 'undeliverable',
+    };
+    const status = q.get('status');
+    if (status && legacy[status]) next.statuses = legacy[status];
+    if (q.has('tag')) next.tags_all = q.get('tag')!;
+    values = next;
+    previous = '';
+  }
+  restore();
+  onMount(() => {
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  });
 
   let neu = $state(false);
   let neuEmail = $state('');
@@ -49,47 +79,40 @@
   // Only for who manages all customers: the ticked recipients can also go to another customer.
   const assignable = $derived(app.darf('superadmin'));
 
-  const parameter = $derived(
-    new URLSearchParams({ ...(suche.trim() ? { suche: suche.trim() } : {}), ...(status !== 'alle' ? { status } : {}), ...(tag !== 'alle' ? { tag } : {}) }).toString(),
-  );
+  const filters = $derived({ ...values, ...(suche.trim() ? { search: suche.trim() } : {}) });
+  const filterBody = $derived({ ...filters, ...(values.deliverable ? { deliverable: values.deliverable === 'true' } : {}) });
+  const parameter = $derived(new URLSearchParams(filters).toString());
+  const query = $derived(new URLSearchParams({ ...filters, ...(seite > 1 ? { page: String(seite) } : {}) }).toString());
 
   async function laden() {
+    const request = ++revision;
     fehler = null;
-    const p = new URLSearchParams(parameter);
-    if (seite > 1) p.set('seite', String(seite));
-    history.replaceState(null, '', `${BASIS}/empfaenger${p.size ? `?${p}` : ''}`);
-    const r = await anfrage<Daten>('GET', `empfaenger?${p}`);
+    refreshing = true;
+    const url = BASIS + '/empfaenger' + (query ? '?' + query : '');
+    if (url !== location.pathname + location.search) {
+      if (previous) history.pushState(null, '', url);
+      else history.replaceState(null, '', url);
+    }
+    previous = url;
+    const r = await anfrage<Daten>('GET', 'empfaenger?' + query);
+    if (request !== revision) return;
+    refreshing = false;
     if (r.status === 200) d = r.daten;
     else fehler = r.fehler;
   }
 
-  async function tagsLaden() {
-    tagFehler = null;
-    const r = await anfrage<{ id: number; name: string }[]>('GET', 'tags');
-    if (r.status !== 200) {
-      tagFehler = r.fehler;
-      return;
-    }
-    tags = r.daten;
-    // Ein alter Link auf einen gelöschten Tag: wieder alle zeigen.
-    if (tag !== 'alle' && !tags.some((t) => String(t.id) === tag)) tag = 'alle';
-  }
-  onMount(tagsLaden);
-
   function zuruecksetzen() {
     suche = '';
-    status = 'alle';
-    tag = 'alle';
+    values = {};
     seite = 1;
   }
 
-  let zeitgeber: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
-    void parameter;
-    void seite;
-    clearTimeout(zeitgeber);
-    zeitgeber = setTimeout(laden, d ? 250 : 0);
-    return () => clearTimeout(zeitgeber);
+    void query;
+    revision++;
+    refreshing = true;
+    const timer = setTimeout(laden, previous ? 250 : 0);
+    return () => clearTimeout(timer);
   });
 
   async function anlegen(e: SubmitEvent) {
@@ -145,8 +168,6 @@
     selected = [];
     everyHit = false;
   }
-  const filterBody = $derived({ ...(suche.trim() ? { suche: suche.trim() } : {}), ...(status !== 'alle' ? { status } : {}), ...(tag !== 'alle' ? { tag: Number(tag) } : {}) });
-
   async function assigned(outcome: Outcome, confirmation: Confirmation) {
     result = { outcome, confirmation };
     clearSelection();
@@ -231,145 +252,147 @@
   </div>
 {/if}
 
-<div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+<div class="mb-4 flex flex-col flex-wrap gap-3 sm:flex-row sm:items-end">
   <div class="relative flex-1">
     <label for="suche" class="mb-1.5 block text-sm font-medium">Suche</label>
     <Search size={16} class="pointer-events-none absolute bottom-3 left-3 text-muted-foreground" aria-hidden="true" />
     <Input id="suche" type="search" class="h-10 pl-9" placeholder="Teil der Adresse" autocomplete="off" bind:value={suche} oninput={() => (seite = 1)} />
   </div>
-  <div class="sm:w-56">
-    <label for="status" class="mb-1.5 block text-sm font-medium">Status</label>
-    <select id="status" class="feld-auswahl h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={status} onchange={() => (seite = 1)}>
-      {#each FILTER as f (f.id)}<option value={f.id}>{f.titel}</option>{/each}
-    </select>
-  </div>
-  {#if tags.length}
-    <div class="sm:w-56">
-      <label for="tag" class="mb-1.5 block text-sm font-medium">Tag</label>
-      <!-- Werte als Text wie in der Adresse (`?tag=3`). -->
-      <select id="tag" class="feld-auswahl h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={tag} onchange={() => (seite = 1)}>
-        <option value="alle">Alle</option>
-        {#each tags as t (t.id)}<option value={String(t.id)}>{t.name}</option>{/each}
-      </select>
-    </div>
-  {/if}
+  <ContactFilters {values} onTags={ids=>{
+    for (const key of ['tags_all','tags_any','tags_none']) {
+      if (!values[key]) continue;
+      const valid=values[key].split(',').filter(id=>ids.includes(id)).join(',');
+      if (valid!==values[key]) {
+        if (valid) values[key]=valid;
+        else delete values[key];
+        deletedTag=true;
+        previous='';
+      }
+    }
+  }} search={suche.trim()} apply={next=>{values=next;seite=1;}}/>
 </div>
 
-{#if tagFehler}<div class="mb-4"><Ladefehler text="Die Tags konnten nicht geladen werden." erneut={tagsLaden} /></div>{/if}
-
+{#if deletedTag}
+  <div class="mb-3"><Meldung art="warnung"><strong>Gelöschter Tag</strong> · Die Liste wird ohne diesen Tag angezeigt. <button class="underline" onclick={()=>deletedTag=false}>Hinweis schließen</button></Meldung></div>
+{/if}
 <div class="page-fill">
-  {#if fehler}
-    <Ladefehler text={fehler} erneut={laden} />
-  {:else if !d}
-    <div class="page-scroll"><Laden form="tabelle" zeilen={8} /></div>
-  {:else}
-    <div class="page-fill inhalt-ein">
-    <div class="mb-3 flex items-center justify-between gap-3">
-      <p class="m-0 text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} {d.gesamt === 1 ? 'Empfänger' : 'Empfänger'}</p>
-      {#if mayAssign && d.empfaenger.length}
-        <label class="-my-2.5 flex min-h-10 cursor-pointer items-center gap-2 text-sm md:hidden">
-          Alle auf dieser Seite auswählen<Checkbox checked={everyHit || pageSelected} onCheckedChange={togglePage} />
-        </label>
-      {/if}
-    </div>
-    {#if mayAssign && selectedCount > 0}
-      <div class="sticky top-2 z-10 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-foreground bg-background px-3.5 py-2.5">
-        <p class="m-0 text-sm font-semibold" role="status">{zahl(selectedCount)} ausgewählt</p>
-        {#if everyHit}
-          <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d.gesamt)} Treffer dieses Filters</p>
-        {:else if d.gesamt > selected.length}
-          <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d.gesamt)} Treffer dieses Filters auswählen</Button>
-        {/if}
-        <span class="ml-auto flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" onclick={clearSelection}>Auswahl aufheben</Button>
-          {#if assignable && !everyHit}
-            <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
-          {/if}
-          <Button onclick={() => (assigning = true)}>Tag setzen</Button>
-        </span>
-      </div>
+{#if fehler}
+  <Ladefehler text={fehler.startsWith('Das hat nicht geklappt')?'Die Empfänger konnten nicht geladen werden.':fehler} erneut={laden} />
+{:else if !d}
+  <div class="page-scroll"><Laden form="tabelle" zeilen={8} /></div>
+{:else}
+  <div class="page-fill inhalt-ein" aria-busy={refreshing} inert={refreshing}>
+  {#if d.sentence}<p class="mb-1 text-sm font-medium [overflow-wrap:anywhere]">{d.sentence}</p>{/if}
+  <div class="mb-3 flex items-center justify-between gap-3">
+    <p class="m-0 text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} Empfänger</p>
+    {#if mayAssign && d.empfaenger.length}
+      <label class="-my-2.5 flex min-h-10 cursor-pointer items-center gap-2 text-sm md:hidden">
+        Alle auf dieser Seite auswählen<Checkbox checked={everyHit || pageSelected} onCheckedChange={togglePage} />
+      </label>
     {/if}
-    {#if d.empfaenger.length === 0}
-      <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-        <!-- Liegt es nur am Tag, sagt der Satz das. -->
-        <p class="m-0">{tag !== 'alle' && status === 'alle' && !suche.trim() ? 'Niemand hat diesen Tag.' : 'Keine Empfänger für diese Auswahl.'}</p>
-        {#if parameter}
-          <Button variant="outline" class="mt-3" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
-        {/if}
-      </div>
-    {:else}
-      <!-- Breit: Tabelle -->
-      <div class="page-scroll hidden overflow-hidden rounded-xl border md:block">
-        <!-- Unter 1280 px engerer Innenabstand: „Eingetragen am“ ist breiter als das Datum, der Platz darf den anderen Spalten
-             nicht fehlen (sonst bricht die Zeile um). -->
-        <table class="w-full text-sm">
-          <thead class="bg-muted/50 text-left text-muted-foreground">
-            <tr>
-              {#if mayAssign}
-                <th scope="col" class="w-8 py-2.5 pl-3 xl:pl-4">
-                  <Checkbox aria-label="Alle auf dieser Seite auswählen" checked={everyHit || pageSelected} indeterminate={!everyHit && !pageSelected && pageIds.some((id) => selected.includes(id))} onCheckedChange={togglePage} />
-                </th>
-              {/if}
-              <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Adresse</th>
-              <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Status</th>
-              <th scope="col" class="hidden px-2 py-2.5 xl:table-cell xl:px-4 font-medium">Herkunft</th>
-              {#if mitTags}<th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
-              <th scope="col" class="hidden px-2 py-2.5 font-medium whitespace-nowrap lg:table-cell xl:px-4">Eingetragen am</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each d.empfaenger as e (e.id)}
-              <tr class="border-t hover:bg-muted/40" class:bg-muted={everyHit || selected.includes(e.id)}>
-                {#if mayAssign}
-                  <td class="w-8 py-2.5 pl-3 xl:pl-4"><Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} /></td>
-                {/if}
-                <td class="px-2 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
-                <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig /></td>
-                <td class="hidden px-2 py-2.5 whitespace-nowrap text-muted-foreground xl:table-cell xl:px-4">{e.herkunft_text}</td>
-                {#if mitTags}
-                  <td class="px-2 py-2.5 xl:px-4">
-                    <span class="flex flex-wrap gap-1">{#each e.tags ?? [] as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
-                  </td>
-                {/if}
-                <td class="hidden px-2 py-2.5 text-muted-foreground lg:table-cell xl:px-4">{datum(e.angemeldet_am)}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-      <!-- Schmal: Karten -->
-      <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
-        {#each d.empfaenger as e (e.id)}
-          <li class="flex items-stretch rounded-xl border" class:bg-muted={everyHit || selected.includes(e.id)}>
-            {#if mayAssign}
-              <label class="flex w-11 shrink-0 cursor-pointer items-center justify-center">
-                <Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} />
-              </label>
-            {/if}
-            <a class="block min-w-0 flex-1 rounded-xl p-3 hover:bg-muted" class:pl-0={mayAssign} href={href(`/empfaenger/${e.id}`)}>
-              <span class="block font-medium [overflow-wrap:anywhere]">{e.email}</span>
-              <span class="mt-1 flex items-center gap-2">
-                <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />
-                <!-- Zwei enge Zeilen sind so hoch wie die Marke: Ein Umbruch macht die Karte nicht höher. -->
-                <span class="min-w-0 text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
-              </span>
-              {#if e.tags?.length}
-                <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
-              {/if}
-            </a>
-          </li>
-        {/each}
-      </ul>
-      {#if seiten > 1}
-        <nav class="mt-4 flex items-center justify-between gap-2" aria-label="Seiten">
-          <Button variant="outline" disabled={seite <= 1} onclick={() => (seite -= 1)}>Zurück</Button>
-          <span class="text-sm text-muted-foreground">Seite {seite} von {seiten}</span>
-          <Button variant="outline" disabled={seite >= seiten} onclick={() => (seite += 1)}>Weiter</Button>
-        </nav>
+  </div>
+  {#if mayAssign && selectedCount > 0}
+    <div class="sticky top-2 z-10 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-foreground bg-background px-3.5 py-2.5">
+      <p class="m-0 text-sm font-semibold" role="status">{zahl(selectedCount)} ausgewählt</p>
+      {#if everyHit}
+        <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d.gesamt)} Treffer dieses Filters</p>
+      {:else if d.gesamt > selected.length}
+        <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d.gesamt)} Treffer dieses Filters auswählen</Button>
       {/if}
-    {/if}
+      <span class="ml-auto flex flex-wrap justify-end gap-2">
+        <Button variant="ghost" onclick={clearSelection}>Auswahl aufheben</Button>
+        {#if assignable && !everyHit}
+          <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
+        {/if}
+        <Button onclick={() => (assigning = true)}>Tag setzen</Button>
+      </span>
     </div>
   {/if}
+  {#if d.empfaenger.length === 0}
+    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+      <!-- Liegt es nur am Tag, sagt der Satz das. -->
+      <p class="m-0">{values.tags_all && !values.tags_all.includes(',') && Object.keys(values).length===1 && !suche.trim() ? 'Niemand hat diesen Tag.' : 'Keine Empfänger für diese Auswahl.'}</p>
+      {#if values.tags_all?.includes(',')}
+        <p>Kein Empfänger hat alle gewählten Tags zusammen mit den übrigen Filtern.</p>
+        <Button variant="link" onclick={()=>{values.tags_any=[values.tags_any,values.tags_all].filter(Boolean).join(',');delete values.tags_all;seite=1;}}>Ein passender Tag reicht</Button>
+      {/if}
+      {#if parameter}
+        <Button variant="outline" class="mt-3" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
+      {/if}
+    </div>
+  {:else}
+    <!-- Breit: Tabelle -->
+    <div class="page-scroll hidden overflow-hidden rounded-xl border md:block">
+      <!-- Unter 1280 px engerer Innenabstand: „Eingetragen am“ ist breiter als das Datum, der Platz darf den anderen Spalten
+           nicht fehlen (sonst bricht die Zeile um). -->
+      <table class="w-full text-sm">
+        <thead class="bg-muted/50 text-left text-muted-foreground">
+          <tr>
+            {#if mayAssign}
+              <th scope="col" class="w-8 py-2.5 pl-3 xl:pl-4">
+                <Checkbox aria-label="Alle auf dieser Seite auswählen" checked={everyHit || pageSelected} indeterminate={!everyHit && !pageSelected && pageIds.some((id) => selected.includes(id))} onCheckedChange={togglePage} />
+              </th>
+            {/if}
+            <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Adresse</th>
+            <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Status</th>
+            <th scope="col" class="hidden px-2 py-2.5 xl:table-cell xl:px-4 font-medium">Herkunft</th>
+            {#if mitTags}<th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
+            <th scope="col" class="hidden px-2 py-2.5 font-medium whitespace-nowrap lg:table-cell xl:px-4">Eingetragen am</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each d.empfaenger as e (e.id)}
+            <tr class="border-t hover:bg-muted/40" class:bg-muted={everyHit || selected.includes(e.id)}>
+              {#if mayAssign}
+                <td class="w-8 py-2.5 pl-3 xl:pl-4"><Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} /></td>
+              {/if}
+              <td class="px-2 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
+              <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig /></td>
+              <td class="hidden px-2 py-2.5 whitespace-nowrap text-muted-foreground xl:table-cell xl:px-4">{e.herkunft_text}</td>
+              {#if mitTags}
+                <td class="px-2 py-2.5 xl:px-4">
+                  <span class="flex flex-wrap gap-1">{#each e.tags ?? [] as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
+                </td>
+              {/if}
+              <td class="hidden px-2 py-2.5 text-muted-foreground lg:table-cell xl:px-4">{datum(e.angemeldet_am)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    <!-- Schmal: Karten -->
+    <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
+      {#each d.empfaenger as e (e.id)}
+        <li class="flex items-stretch rounded-xl border" class:bg-muted={everyHit || selected.includes(e.id)}>
+          {#if mayAssign}
+            <label class="flex w-11 shrink-0 cursor-pointer items-center justify-center">
+              <Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} />
+            </label>
+          {/if}
+          <a class="block min-w-0 flex-1 rounded-xl p-3 hover:bg-muted" class:pl-0={mayAssign} href={href(`/empfaenger/${e.id}`)}>
+            <span class="block font-medium [overflow-wrap:anywhere]">{e.email}</span>
+            <span class="mt-1 flex items-center gap-2">
+              <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />
+              <!-- Zwei enge Zeilen sind so hoch wie die Marke: Ein Umbruch macht die Karte nicht höher. -->
+              <span class="min-w-0 text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
+            </span>
+            {#if e.tags?.length}
+              <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
+            {/if}
+          </a>
+        </li>
+      {/each}
+    </ul>
+    {#if seiten > 1}
+      <nav class="mt-4 flex items-center justify-between gap-2" aria-label="Seiten">
+        <Button variant="outline" disabled={seite <= 1} onclick={() => (seite -= 1)}>Zurück</Button>
+        <span class="text-sm text-muted-foreground">Seite {seite} von {seiten}</span>
+        <Button variant="outline" disabled={seite >= seiten} onclick={() => (seite += 1)}>Weiter</Button>
+      </nav>
+    {/if}
+  {/if}
+  </div>
+{/if}
 </div>
 
 {#if mayAssign}

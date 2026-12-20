@@ -14,6 +14,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   der Liste entfallen.
 
 ### Neu
+- Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
+  Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
+  Der Assistent nutzt dieselben Filter über `contacts`.
 - Mailchimp-Import: übernimmt die Spalte `TAGS` (fehlende Tags werden angelegt) und ergänzt bei erneutem Import
   fehlende Nachweise. Der Probelauf zeigt Tags mit Personenzahl, übernommene Angaben und nicht übernommene Spalten.
   Importierte Tags gelten nicht als eigene Eintragung: Versände an Tags erreichen diese Personen deswegen nicht.

@@ -1,3 +1,4 @@
+import { setStatus } from './contact-filters.mjs';
 // Browser-E2E: Entwürfe und Versände getrennt, Vorschau neben dem Text (Rechner) bzw. mit einem Tipp (Handy).
 // Aufruf über scripts/e2e.sh (frische Datenbank, eigene Instanz; setzt BASE, MAILPIT_API, VERWALTER_LINK).
 // Nur Adressen unter example.test.
@@ -559,7 +560,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
 // ---------------------------------------------------------------- Ein Wort für „cleaned“: dauerhaft ausgeschlossen
 sql(`UPDATE contacts SET status = 'cleaned' WHERE email = '${leserAdresse}'`);
 await nav(p, 'Empfänger');
-await p.getByLabel('Status').selectOption({ label: 'Dauerhaft ausgeschlossen' });
+await setStatus(p, 'Dauerhaft ausgeschlossen');
 await p.getByRole('row', { name: new RegExp(leserAdresse) }).getByText('dauerhaft ausgeschlossen', { exact: true }).waitFor();
 await nav(p, 'Übersicht');
 await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();

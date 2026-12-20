@@ -1,3 +1,4 @@
+import { setStatus } from './contact-filters.mjs';
 // Browser-E2E der Verwalter-Oberfläche gegen das echte Programm, MariaDB und Mailpit.
 // Aufruf über scripts/e2e.sh (setzt BASE, MAILPIT_API, VERWALTER_LINK aus `newsletter benutzer anlegen` sowie
 // DB_CONTAINER und DB_NAME, um eine Sitzung altern zu lassen).
@@ -463,9 +464,9 @@ await h1(p, 'Empfänger');
 await p.getByLabel('Suche').fill(anna);
 await p.locator('tr', { hasText: anna }).getByText('angemeldet', { exact: true }).waitFor();
 // Filter „Abgemeldet“ zeigt sie nicht (Suche bleibt auf ihre Adresse beschränkt; die DB ist mit browser.mjs geteilt).
-await p.getByLabel('Status').selectOption('abgemeldet');
+await setStatus(p, 'Abgemeldet');
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
-await p.getByLabel('Status').selectOption('alle');
+await p.getByRole('button', {name:'Status entfernen'}).click();
 await p.locator('table').getByRole('link', { name: anna }).click();
 await h1(p, anna);
 await p.getByText('Anmeldung bestätigt').waitFor();
@@ -522,7 +523,7 @@ await p.getByText('1 Empfänger', { exact: true }).waitFor();
 /** Lage von Suchfeld, Auswahl und Lupe in Pixeln. */
 const filterzeile = async () => {
   const lage = (ort) => p.locator(ort).evaluate((e) => e.getBoundingClientRect().toJSON());
-  const [suche, wahl, lupe] = [await lage('#suche'), await lage('#status'), await lage('label[for="suche"] + svg')];
+  const [suche, wahl, lupe] = [await lage('#suche'), await lage('#add-filter'), await lage('label[for="suche"] + svg')];
   return { suche, wahl, lupeDaneben: Math.round(Math.abs(lupe.y + lupe.height / 2 - (suche.y + suche.height / 2))) };
 };
 const zeileBreit = await filterzeile();
@@ -1043,7 +1044,7 @@ await ohneKontaktLinks(p);
   const zeile = p.locator('main tbody tr').first();
   await zeile.waitFor();
   await haengt(api('empfaenger'), async () => {
-    await p.getByLabel('Status').selectOption('angemeldet');
+    await p.getByLabel('Suche', {exact:true}).fill('example');
     await warte(600);
     assert.ok(await zeile.isVisible(), 'alter Inhalt verschwindet beim Aktualisieren');
     assert.equal(await platz.count(), 0, 'Platzhalter ersetzt den alten Inhalt');

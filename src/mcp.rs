@@ -111,6 +111,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "kunden"
         | "tags"
         | "groups"
+        | "contacts"
         | "people"
         | "person"
         | "customer_settings"
@@ -162,7 +163,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "newsletter_liste" | "check_draft" => Some("versand.lesen"),
-        "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
+        "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
         "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
         "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" | "draft_copy" => {
             Some("versand.bearbeiten")
@@ -207,6 +208,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 }
 
 mod assign;
+mod contacts;
 mod customers;
 mod groups;
 mod mail_servers;
@@ -531,6 +533,7 @@ impl Server {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
         let english = [
+            "contacts",
             "customer_link_check",
             "customer_settings",
             "customer_settings_save",
@@ -568,6 +571,7 @@ impl Server {
             "newsletter_aendern" => s.aendern(args, &z, user).await,
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
+            "contacts" => s.contacts(args, &u).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
             "group_members" => s.group_members(args, &z, user).await,
@@ -1396,6 +1400,7 @@ fn werkzeuge() -> Value {
             w["inputSchema"]["properties"]["kunde"] = kunde.clone();
             l.push(w);
         }
+        l.push(contacts::tool());
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());

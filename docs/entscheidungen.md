@@ -1897,6 +1897,16 @@ eine danach angestoßene Kontrollaktion durch denselben Weg angekommen ist (`wai
 `wait_for_delivery_pass` in `tests/e2e.rs`); sonst wird der Zustand abgefragt (mit Obergrenze).
 Grund: Feste Wartezeiten sind auf lahmen Läufern zu kurz und auf schnellen verschenkt.
 
+## 2026-12-20 – Empfänger filtern (57365F12, Konzept 8)
+
+- Die Liste und MCP `contacts` nutzen dieselbe Seitenabfrage und denselben Satz. Export und Auswahl aller Treffer
+  verwenden ebenfalls `ContactFilter`, damit kein Weg die drei Tag-Fächer anders auswertet. Alte Links mit einem Tag
+  oder einem Status bleiben lesbar. In der Adresse stehen Listen als kommagetrennte Werte, im MCP als Felder von Werten.
+- Ein Tag gehört jeweils in ein Fach. Erst „Treffer anzeigen“ übernimmt die Vorschau, damit ein Abbruch die Liste
+  und den Zurück-Verlauf unverändert lässt. Gruppen und Herkunft sind auf Leserechte für alle Newsletter beschränkt.
+- Der Zeitraum umfasst beide Kalendertage in Europe/Berlin. Die Obergrenze ist der nächste Tagesbeginn, damit
+  am Tag der Zeitumstellung auch bei 23 oder 25 Stunden die richtigen Eintragungen zählen.
+
 ## 2026-12-20 – Alles später bearbeitbar (Karte D3F4F627)
 
 - **Entscheidung (Auftrag Lino 20.12.):** Ein angehaltener Versand lässt sich in Betreff, Text und HTML ändern, nicht

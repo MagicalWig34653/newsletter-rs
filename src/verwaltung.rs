@@ -636,6 +636,7 @@ fn sitzung_json(s: &Sitzung) -> Value {
     json!({
         "benutzer": s.benutzer,
         "rechte": s.rechte,
+        "all_contacts": s.zugriff.umfang("kontakte.lesen") == Umfang::Alle,
         "rechte_namen": benutzer::rechte_namen(Some(&s.rechte)),
         "csrf": s.csrf,
         "superadmin": s.benutzer.superadmin,
@@ -1799,53 +1800,8 @@ async fn uebersicht_daten(
 
 // ---------------------------------------------------------------- Empfänger
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-pub(crate) struct Filter {
-    pub(crate) suche: String,
-    pub(crate) status: String,
-    /// Nur Personen mit diesem Tag.
-    pub(crate) tag: Option<u64>,
-    pub(crate) seite: u32,
-    /// Nur für den Download-Link, der keinen Kopf `X-Mandant` mitschicken kann.
-    pub(crate) kunde: Option<u64>,
-}
-
-pub(crate) fn filter_sql(
-    f: &Filter,
-    mandant: u64,
-    umfang: &Umfang,
-) -> Result<(String, Option<String>), Response> {
-    let mut wo = vec![format!("c.mandant_id = {mandant}"), umfang.kontakte("c")];
-    match f.status.as_str() {
-        "" | "alle" => {}
-        "angemeldet" => wo.push(format!("c.status = 'subscribed' AND NOT ({UNZUSTELLBAR})")),
-        "unbestaetigt" => wo.push("c.status = 'pending'".into()),
-        "abgemeldet" => wo.push("c.status = 'unsubscribed'".into()),
-        "bereinigt" => wo.push("c.status = 'cleaned'".into()),
-        "unzustellbar" => wo.push(UNZUSTELLBAR.into()),
-        "ohne" => wo.push("c.status = 'ohne'".into()),
-        _ => return Err(fehler(StatusCode::BAD_REQUEST, "Unbekannter Status.")),
-    }
-    if let Some(tag) = f.tag {
-        wo.push(format!(
-            "EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id \
-             WHERE ct.contact_id = c.id AND t.id = {tag} AND t.mandant_id = {mandant})"
-        ));
-    }
-    let suche = f.suche.trim().to_ascii_lowercase();
-    let muster = if suche.is_empty() {
-        None
-    } else {
-        wo.push("c.email_norm LIKE ? ESCAPE '!'".into());
-        let e = suche
-            .replace('!', "!!")
-            .replace('%', "!%")
-            .replace('_', "!_");
-        Some(format!("%{}%", e.chars().take(254).collect::<String>()))
-    };
-    Ok((wo.join(" AND "), muster))
-}
+mod contact_filter;
+pub(crate) use contact_filter::{ContactFilter, filter_sql};
 
 const EMPF_SPALTEN: &str =
     "c.id, c.email, c.status, c.source, c.signup_at, c.confirmed_at, c.unsubscribed_at";
@@ -1864,48 +1820,70 @@ fn empf_json(r: &sqlx::mysql::MySqlRow, unzustellbar: bool) -> Value {
     })
 }
 
-async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -> Response {
+async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<ContactFilter>) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
-    let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.lesen")) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let seite = f.seite.max(1);
-    let q = format!(
-        "SELECT {EMPF_SPALTEN}, ({UNZUSTELLBAR}) AS u FROM contacts c WHERE {wo} ORDER BY c.id DESC LIMIT ? OFFSET ?"
-    );
-    let mut sel = sqlx::query(sqlx::AssertSqlSafe(q));
-    let zq = format!("SELECT COUNT(*) FROM contacts c WHERE {wo}");
-    let mut zaehl = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(zq));
-    if let Some(m) = &muster {
-        sel = sel.bind(m.clone());
-        zaehl = zaehl.bind(m.clone());
+    match contact_page(
+        &a.o.store.fuer(s.mandant),
+        &s.zugriff.umfang("kontakte.lesen"),
+        &f,
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(page) => ok(
+            json!({"empfaenger":page.contacts,"gesamt":page.total,"seite":page.page,"pro_seite":SEITE,"sentence":page.sentence}),
+        ),
+        Err(error) => error,
     }
-    let rows = match sel
+}
+
+pub(crate) struct ContactPage {
+    pub contacts: Vec<Value>,
+    pub total: i64,
+    pub page: u32,
+    pub per_page: u32,
+    pub sentence: String,
+}
+
+pub(crate) async fn contact_page(
+    store: &Store,
+    scope: &Umfang,
+    f: &ContactFilter,
+    now: DateTime<Utc>,
+) -> Result<ContactPage, Response> {
+    let (condition, pattern) = filter_sql(f, store.mandant(), scope)?;
+    let page = f.page.max(1);
+    // nl-frei: filter_sql applies `Umfang::kontakte` to the selection and count.
+    let q = format!(
+        "SELECT {EMPF_SPALTEN}, ({UNZUSTELLBAR}) AS u FROM contacts c WHERE {condition} ORDER BY c.id DESC LIMIT ? OFFSET ?"
+    );
+    let mut selection = sqlx::query(sqlx::AssertSqlSafe(q));
+    // nl-frei: same `Umfang::kontakte` as the page above.
+    let count_query = format!("SELECT COUNT(*) FROM contacts c WHERE {condition}");
+    let mut count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(count_query));
+    if let Some(m) = &pattern {
+        selection = selection.bind(m.clone());
+        count = count.bind(m.clone());
+    }
+    let rows = match selection
         .bind(SEITE)
-        .bind((seite - 1) * SEITE)
-        .fetch_all(a.o.store.pool())
+        .bind(u64::from(page - 1) * u64::from(SEITE))
+        .fetch_all(store.pool())
         .await
     {
         Ok(r) => r,
-        Err(e) => return failure("Empfänger lesen", e),
+        Err(e) => return Err(failure("read contacts", e)),
     };
-    let gesamt = match zaehl.fetch_one(a.o.store.pool()).await {
+    let total = match count.fetch_one(store.pool()).await {
         Ok(n) => n,
-        Err(e) => return failure("Empfänger zählen", e),
+        Err(e) => return Err(failure("count contacts", e)),
     };
     let ids: Vec<u64> = rows.iter().map(|r| r.get(0)).collect();
-    let tags = match a
-        .o
-        .store
-        .fuer(s.mandant)
-        .tag_marks(&ids, (a.o.clock)())
-        .await
-    {
+    let tags = match store.tag_marks(&ids, now).await {
         Ok(t) => t,
-        Err(e) => return store_fehler("Tags lesen", e),
+        Err(e) => return Err(store_fehler("read tags", e)),
     };
-    let liste: Vec<Value> = rows
+    let contacts: Vec<Value> = rows
         .iter()
         .map(|r| {
             let mut v = empf_json(r, r.get::<i64, _>(7) != 0);
@@ -1913,7 +1891,13 @@ async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -
             v
         })
         .collect();
-    ok(json!({"empfaenger": liste, "gesamt": gesamt, "seite": seite, "pro_seite": SEITE}))
+    Ok(ContactPage {
+        contacts,
+        total,
+        page,
+        per_page: SEITE,
+        sentence: f.sentence(store).await?,
+    })
 }
 
 /// Schutz vor Formeln beim Öffnen der CSV in einer Tabellenkalkulation.
@@ -2000,7 +1984,11 @@ pub(crate) async fn csv_text(
     Ok((out, rows.len()))
 }
 
-async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>) -> Response {
+async fn empfaenger_csv(
+    State(a): St,
+    mut h: HeaderMap,
+    Query(f): Query<ContactFilter>,
+) -> Response {
     if let Some(m) = f.kunde {
         h.insert("x-mandant", HeaderValue::from(m));
     }
@@ -2012,10 +2000,11 @@ async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>)
         Ok(v) => v,
         Err(r) => return r,
     };
-    let (out, zeilen) = match csv_text(&a.o.store.fuer(s.mandant), &wo, muster, f.tag).await {
-        Ok(v) => v,
-        Err(e) => return store_fehler("Export", e),
-    };
+    let (out, zeilen) =
+        match csv_text(&a.o.store.fuer(s.mandant), &wo, muster, f.export_tag()).await {
+            Ok(v) => v,
+            Err(e) => return store_fehler("Export", e),
+        };
     log(
         &a,
         &s,
