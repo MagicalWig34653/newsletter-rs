@@ -209,6 +209,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/mail-blocks/render",
             post(mail_editor::render),
         )
+        .route(
+            "/verwaltung/api/versaende/{id}/convert-blocks",
+            post(mail_editor::convert),
+        )
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
         .route("/verwaltung/api/versaende/{id}/test", post(versand_test))

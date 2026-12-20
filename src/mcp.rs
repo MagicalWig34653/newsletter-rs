@@ -162,6 +162,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "rights_group_edit"
         | "draft_copy"
         | "draft_version_restore"
+        | "draft_convert_blocks"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_save"
@@ -189,7 +190,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "media_restore_previous"
         | "media_delete"
         | "draft_copy"
-        | "draft_version_restore" => Some("versand.bearbeiten"),
+        | "draft_version_restore"
+        | "draft_convert_blocks" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
         "customer_settings_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
@@ -231,6 +233,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 
 mod assign;
 mod contacts;
+mod convert;
 mod customers;
 mod groups;
 mod mail_servers;
@@ -584,6 +587,7 @@ impl Server {
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
+            "draft_convert_blocks" => s.draft_convert_blocks(args, &u).await,
             "entwurf_speichern" => s.entwurf(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
@@ -1585,6 +1589,7 @@ fn werkzeuge() -> Value {
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());
+        l.extend(convert::tools());
         l.extend(mail_servers::tools());
         l.push(json!({
             "name": "customer_link_check",
