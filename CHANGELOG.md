@@ -33,6 +33,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter-Auswahl einer Gruppe werden zusammen gespeichert oder gar nicht.
 
 ### Neu
+- Tags aus der Empfängerliste setzen, für einzelne oder mehrere Adressen, mit Bestätigungs-Mail oder ohne; vor dem
+  Verschicken steht, wie viele Mails rausgehen. Abgemeldete bekommen nie eine. Kontakt-Gruppen über den Assistenten.
+  Das stille Setzen von Hand ist entfallen.
 - „Anderem Kunden zuweisen“ für Personen, Gruppen, Empfänger, Newsletter, Tags, Formulare, Entwürfe und Versände,
   Mailserver, Adresse in E-Mails und Website-Anbindung, mit Vorschau, was mitgeht; nur für Personen, die alle Kunden
   verwalten. Abmelde- und Bestätigungs-Links aus bereits verschickten Mails bleiben gültig.
