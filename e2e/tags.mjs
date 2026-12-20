@@ -742,7 +742,8 @@ await p.getByText('„Shop-Eröffnung“ gilt jetzt für 1 Adresse. Es ging kein
 
 const SUBJECT = 'Unser Shop ist eröffnet';
 await nav(p, 'Entwürfe');
-const audienceTags = '**/verwaltung/api/versaende/tags';
+// The list of tag choices; a saved draft names itself, the count of a selection (`?ids=`) stays untouched.
+const audienceTags = /\/verwaltung\/api\/versaende\/tags(\?versand=\d+)?$/;
 const rightsSentence = /Rechten für alle Newsletter/;
 const loadError = /Die Empfängerauswahl konnte nicht geladen werden/;
 // A new draft never goes to everybody just because the tag list failed: say so, offer a retry, block creating.
