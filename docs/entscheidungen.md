@@ -1760,3 +1760,21 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - **Entscheidung:** Die Empfängerliste hat genau eine Auswahl. „Tag setzen“ und (nur für Superadmins) „Anderem
   Kunden zuweisen“ (Karte 8466046A) wirken auf dieselben Haken; der Knopf „Empfänger auswählen“ ist entfallen.
   Beim Umzug verlässt eine Adresse die Kontakt-Gruppen des alten Kunden, eine wartende Bestätigungs-Mail geht mit.
+
+## 2026-12-20 – Gemeinsame Mailserver für mehrere Kunden (Karte E452AA2C)
+
+- **Entscheidung:** Gebaut nach den Empfehlungen des Konzepts „Globale Mailserver“ (Branch
+  `docs/global-mail-servers`). Die auf der Karte verlangte Abnahme dieses Konzepts durch Lino lag nicht vor; der
+  Auftrag verlangte Bauen und Zusammenführen. Kein Deploy, per Revert umkehrbar.
+- **Entscheidung:** Ein gemeinsamer Mailserver ist eine Zeile in `mailserver` ohne Kunde. Freigabe und eigener Absender
+  stehen je Kunde daneben; „alle Kunden“ gilt auch für später angelegte. Die Sicht `customer_mailservers` ist die
+  einzige Quelle dafür, wer welchen Server mit welchem Absender und Standard sieht. **Grund:** Versand, Anmeldung und
+  Verwaltung können nicht auseinanderlaufen.
+- **Entscheidung:** Nur wer alle Kunden verwaltet, legt an, ändert, gibt frei und löscht. Kunden sehen Name, Absender
+  und Grenzen, keine Zugangsdaten. Standard wird nie von selbst gewählt.
+- **Entscheidung:** Entziehen und Löschen sind gesperrt, solange ein Kunde den Server als Standard nutzt oder ein
+  Versand offen ist; die Meldung nennt die Kunden. Die Grenzen je Server gelten für alle Kunden zusammen.
+- **Entscheidung:** Der Assistent setzt nie Passwörter und ändert das Ziel eines benutzten Servers nicht.
+- **Entscheidung:** Alles auf der Seite „Mailserver“, keine zweite Seite.
+- **Offen gegenüber dem Konzept:** Freigegebene Versände frieren die geprüfte Server-Konfiguration nicht ein, und
+  fertige Berichte behalten den Servernamen nicht; beides verhält sich wie bisher bei eigenen Servern.
