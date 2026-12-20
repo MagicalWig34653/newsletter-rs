@@ -79,7 +79,7 @@
   const count = (n: number) => n.toLocaleString('de-DE');
 </script>
 
-{#snippet toggle(id: string, title: string, hint: string, checked: boolean, change: (v: boolean) => void, disabled = false)}
+{#snippet toggle(id: string, title: string, hint: string, checked: boolean, change: (v: boolean) => void, disabled = false, stateText = '')}
   <div class="flex flex-col gap-1.5">
     <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
       <span id="{id}-title" class="text-sm font-medium">{title}</span>
@@ -95,7 +95,7 @@
         >
           <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
         </Switch.Root>
-        <span class="w-8 text-sm" aria-hidden="true">{checked ? 'An' : 'Aus'}</span>
+        <span class="text-sm {stateText ? 'text-muted-foreground' : 'w-8'}" aria-hidden="true">{stateText || (checked ? 'An' : 'Aus')}</span>
       </span>
     </div>
     <p id="{id}-hint" class="m-0 text-xs text-muted-foreground">{hint}</p>
@@ -151,8 +151,11 @@
               'schutz-domain',
               LABELS.domain.title,
               d.has_domain ? LABELS.domain.hint : 'Sie haben noch keine eigene Domain. Einrichten unter „Adresse in E-Mails“ weiter oben; dann gilt der Schutz dort auch.',
-              ways.domain,
+              // Without an own domain there is nothing to protect: the switch says so instead of "An".
+              d.has_domain && ways.domain,
               (v) => (ways.domain = v),
+              !d.has_domain,
+              d.has_domain ? '' : 'Noch nicht eingerichtet',
             )}
             {@render toggle('schutz-forms', LABELS.forms.title, LABELS.forms.hint, ways.forms, (v) => (ways.forms = v))}
             {#if ways.forms}

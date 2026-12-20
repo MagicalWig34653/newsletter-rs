@@ -63,9 +63,15 @@ await images(admin, 'settings-off', card);
 await main.click();
 await card.getByRole('switch', { name: 'Anmeldeseite unter der Systemadresse' }).waitFor();
 assert.equal(await card.getByRole('switch', { name: 'Formulare auf Ihrer Website' }).getAttribute('aria-checked'), 'true');
+// Without an own domain the domain switch cannot be on and says why.
+const domainSwitch = card.getByRole('switch', { name: 'Anmeldeseite unter Ihrer Domain' });
+assert.equal(await domainSwitch.getAttribute('aria-checked'), 'false');
+assert.ok(await domainSwitch.isDisabled());
+await card.getByText('Noch nicht eingerichtet', { exact: true }).waitFor();
 await card.getByRole('button', { name: 'Schutz speichern' }).click();
 await card.getByRole('alert').getByText('fehlt die Adresse Ihrer Website').waitFor();
-await images(admin, 'settings-website-missing', card);
+// The message must be in the picture on the phone too: start at the switch for the forms.
+await images(admin, 'settings-website-missing', card.getByRole('switch', { name: 'Formulare auf Ihrer Website' }));
 await card.getByLabel('Adressen Ihrer Website').fill('www.example.test');
 await card.getByRole('button', { name: 'Schutz speichern' }).click();
 await card.getByText('Gespeichert. Der Schutz gilt ab sofort').waitFor();
