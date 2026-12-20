@@ -5,7 +5,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, useWideFont, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, ADMIN_LINK, MEMBER_LINK, EDIT_IMAGES: IMAGES } = process.env;
 const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
@@ -155,9 +155,13 @@ await images('edit-paused-wrong-code', section);
 await section.getByLabel('Code aus der Test-Mail').fill(code);
 await images('edit-paused-code', section);
 // The resume button is in view without scrolling its column, also with the error of a wrong code above it.
-await section.evaluate((e) => { e.scrollTop = 0; });
-const cut = await submit.evaluate((b) => b.getBoundingClientRect().bottom - Math.min(b.closest('section').getBoundingClientRect().bottom, window.innerHeight));
-assert.ok(cut <= 0, `resume button cut off by ${cut}px at 1280x800`);
+// Also in a wide font, as on Linux.
+for (const wide of [false, true]) {
+  if (wide) await useWideFont(p);
+  await section.evaluate((e) => { e.scrollTop = 0; });
+  const cut = await submit.evaluate((b) => b.getBoundingClientRect().bottom - Math.min(b.closest('section').getBoundingClientRect().bottom, window.innerHeight));
+  assert.ok(cut <= 0, `resume button cut off by ${cut}px at 1280x800${wide ? ' in a wide font' : ''}`);
+}
 await submit.click();
 await message('Der Versand läuft mit der neuen Fassung weiter.');
 await message('1 Person hatte die Mail schon in der früheren Fassung.');
