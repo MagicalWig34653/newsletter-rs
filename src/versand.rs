@@ -263,6 +263,8 @@ pub struct Report {
     pub failed: Vec<FailedDelivery>,
     /// Grund, falls der Versand auf jemanden wartet (gesperrtes Ziel, fehlendes Passwort); sonst leer.
     pub wartet: Option<String>,
+    /// The outgoing server cannot be reached and the send keeps retrying: the reason.
+    pub outage: Option<&'static str>,
 }
 
 /// Who gets mail when campaign `k` is released. Without a tag: subscribed people with an active subscription to the
@@ -683,6 +685,11 @@ impl Store {
 
     /// Setzt einen angehaltenen Versand fort.
     pub async fn resume_campaign(&self, id: u64) -> Result<(), StoreError> {
+        let c = self.campaign(id).await?;
+        if c.status == "paused" {
+            // Resuming is deliberate: the send goes on with the configuration as it is tested now.
+            freeze_server(&mut *self.pool().acquire().await?, &c).await?;
+        }
         self.set_status(id, "sending", &["paused"]).await
     }
 
@@ -790,6 +797,18 @@ impl Store {
         .fetch_optional(self.pool())
         .await?;
         r.wartet = wartet.map(|t| wartegrund(&t));
+        // Attempted, not sent, not waiting for the operator: the outgoing server itself may be down.
+        // nl-frei: send checked by the caller (`versand_gate`, `versand_pruefen`)
+        let retrying: Option<String> = sqlx::query_scalar(
+            "SELECT last_error FROM deliveries WHERE campaign_id = ? AND status = 'pending' AND attempts > 0 \
+             AND last_error IS NOT NULL AND last_error NOT LIKE 'Wartet: %' ORDER BY id LIMIT 1",
+        )
+        .bind(id)
+        .fetch_optional(self.pool())
+        .await?;
+        r.outage = retrying
+            .map(|t| grund_einfach(&t))
+            .filter(|g| g.contains("Postausgang"));
         r.failed = failed
             .into_iter()
             .map(|(email, error)| FailedDelivery {
@@ -915,6 +934,7 @@ async fn approve_locked(
     .execute(&mut **tx)
     .await?
     .rows_affected();
+    freeze_server(tx, c).await?;
     // nl-frei: Freigabe nach `versand_gate`/`versand_pruefen`
     sqlx::query("UPDATE campaigns SET status = 'approved', approved_at = ? WHERE id = ?")
         .bind(millis(now))
@@ -922,6 +942,55 @@ async fn approve_locked(
         .execute(&mut **tx)
         .await?;
     Ok(n)
+}
+
+/// Keeps the server name for the report and, for a shared server, the tested configuration and the server itself
+/// (a later change of the customer's default does not move a released send).
+async fn freeze_server(
+    connection: &mut sqlx::MySqlConnection,
+    c: &Campaign,
+) -> Result<(), StoreError> {
+    // nl-frei: release or resume after `versand_gate`/`versand_pruefen`
+    let row = sqlx::query_as::<_, (u64, String, String, u16, String, String, String, String, String, i64)>(
+        "SELECT id, label, host, port, tls, username, sender_name, sender_address, reply_to, \
+         CAST(is_global AS SIGNED) FROM customer_mailservers WHERE customer_id = ? AND (id = ? OR is_default) \
+         ORDER BY id <=> ? DESC LIMIT 1",
+    )
+    .bind(c.mandant_id)
+    .bind(c.mailserver_id)
+    .bind(c.mailserver_id)
+    .fetch_optional(&mut *connection)
+    .await?;
+    let Some((id, label, host, port, tls, username, sender_name, sender_address, reply_to, shared)) =
+        row
+    else {
+        return Ok(());
+    };
+    let config = (shared != 0).then(|| {
+        serde_json::to_string(&crate::mailserver::SendConfig {
+            host: host.to_ascii_lowercase(),
+            port,
+            tls,
+            username,
+            sender_name,
+            sender_address,
+            reply_to,
+        })
+        .unwrap_or_default()
+    });
+    // nl-frei: same send, checked by the caller (`versand_gate`, `versand_pruefen`)
+    sqlx::query(
+        "UPDATE campaigns SET server_label = ?, approved_config = ?, pause_reason = NULL, \
+         mailserver_id = IF(?, ?, mailserver_id) WHERE id = ?",
+    )
+    .bind(label)
+    .bind(config)
+    .bind(shared != 0)
+    .bind(id)
+    .bind(c.id)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
 }
 
 /// SHA-256 über ID, Betreff, Text und HTML (je mit Längenangabe, damit Grenzen eindeutig sind).
@@ -1393,7 +1462,7 @@ async fn pass(
         if free.is_empty() {
             break;
         }
-        let liste = free.join(",");
+        let pairs = free.join(",");
         let mut tx = pool.begin().await?;
         // Nur Sendungen über Mailserver unter ihrer Grenze; ohne gewählten Mailserver gilt der Standard.
         // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
@@ -1401,7 +1470,7 @@ async fn pass(
             "SELECT d.id, d.campaign_id, d.contact_id, d.attempts, CAST(COALESCE(c.mailserver_id, {standard}) AS UNSIGNED) AS ms \
              FROM deliveries d JOIN campaigns c ON c.id = d.campaign_id \
              WHERE d.status = 'pending' AND d.next_attempt_at <= ? AND c.status IN ('approved', 'sending') \
-             AND (c.mandant_id, COALESCE(c.mailserver_id, {standard})) IN ({liste}) \
+             AND (c.mandant_id, COALESCE(c.mailserver_id, {standard})) IN ({pairs}) \
              ORDER BY d.next_attempt_at, d.id LIMIT 1 FOR UPDATE SKIP LOCKED"
         )))
         .bind(millis(now))
@@ -1505,7 +1574,21 @@ async fn pass(
             .await?;
         tx.commit().await?;
 
-        let ms = &newsletter.absender(&server[&(contact.mandant_id, ms_id)]);
+        let mut chosen = server[&(contact.mandant_id, ms_id)].clone();
+        if chosen.global {
+            // nl-frei: Systemlauf: tested configuration of exactly this send
+            let frozen: Option<String> =
+                sqlx::query_scalar("SELECT approved_config FROM campaigns WHERE id = ?")
+                    .bind(cid)
+                    .fetch_one(pool)
+                    .await?;
+            if let Some(config) =
+                frozen.and_then(|t| serde_json::from_str::<crate::mailserver::SendConfig>(&t).ok())
+            {
+                config.apply(&mut chosen);
+            }
+        }
+        let ms = &newsletter.absender(&chosen);
         let basis = kunden
             .get(&campaign.mandant_id)
             .map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
@@ -1587,9 +1670,17 @@ async fn pass(
         let store = store.fuer(mandant);
         // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
         let r = sqlx::query(
-            "UPDATE campaigns SET status = 'done', finished_at = ? WHERE id = ? AND status IN ('approved', 'sending')",
+            "UPDATE campaigns SET status = 'done', finished_at = ?, server_label = COALESCE(server_label, ?) \
+             WHERE id = ? AND status IN ('approved', 'sending')",
         )
         .bind(millis(now))
+        .bind(
+            // Sends released before the name was kept at release.
+            store
+                .mailserver_fuer(store.campaign(cid).await?.mailserver_id)
+                .await?
+                .map(|m| m.bezeichnung),
+        )
         .bind(cid)
         .execute(pool)
         .await?;

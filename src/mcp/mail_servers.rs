@@ -199,6 +199,44 @@ impl Server {
         Ok((lines.join("\n"), data))
     }
 
+    /// A used shared server is changed only after a test mail over the new settings reached the person.
+    async fn test_before_switching(
+        &self,
+        id: u64,
+        input: &Eingabe,
+        base: bool,
+        user: Option<u64>,
+    ) -> Result<(), String> {
+        let configs = self
+            .store
+            .untested_configs(id, input, &self.key, base)
+            .await
+            .map_err(message)?;
+        if configs.is_empty() {
+            return Ok(());
+        }
+        let to = self.test_address(user).await?;
+        crate::mailserver::test_configs(&*self.mailer, &configs, &to)
+            .await
+            .map_err(message)
+    }
+
+    async fn test_address(&self, user: Option<u64>) -> Result<String, String> {
+        Ok(match user {
+            Some(u) => {
+                crate::benutzer::benutzer(&self.store, u)
+                    .await
+                    .map_err(message)?
+                    .email
+            }
+            None => self
+                .pruefadressen
+                .first()
+                .cloned()
+                .ok_or("Keine Prüfadresse eingerichtet.")?,
+        })
+    }
+
     async fn visible_server(&self, a: &Value) -> Result<Mailserver, String> {
         let list = self
             .store
@@ -224,19 +262,7 @@ impl Server {
 
     pub(super) async fn mail_server_test(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         let m = self.visible_server(a).await?;
-        let to = match user {
-            Some(u) => {
-                crate::benutzer::benutzer(&self.store, u)
-                    .await
-                    .map_err(message)?
-                    .email
-            }
-            None => self
-                .pruefadressen
-                .first()
-                .cloned()
-                .ok_or("Keine Prüfadresse eingerichtet.")?,
-        };
+        let to = self.test_address(user).await?;
         crate::mailserver::ziel_pruefen(&m.host, m.port.into(), self.installation.interne_ziele())
             .await
             .map_err(message)?;
@@ -319,6 +345,7 @@ impl Server {
         let now = Utc::now();
         let (id, action) = match o {
             Some(m) => {
+                self.test_before_switching(m.id, &input, true, user).await?;
                 self.store
                     .global_update(m.id, &input, &self.key, now)
                     .await
@@ -409,6 +436,7 @@ impl Server {
         }
         let all_customers = a["all_customers"].as_bool();
         if own {
+            // Settings stay as they are, so there is nothing new to test.
             let input = Eingabe {
                 all_customers,
                 customers: Some(list),
@@ -425,6 +453,8 @@ impl Server {
                 customers: Some(list),
                 ..Default::default()
             };
+            self.test_before_switching(m.id, &input, false, user)
+                .await?;
             self.store
                 .global_share(m.id, &input)
                 .await
