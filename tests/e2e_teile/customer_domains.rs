@@ -460,12 +460,13 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
         .await;
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
+    app.store_website_key(verein, KEY_VEREIN).await;
     let (s, a) = app
         .k_post(
             &chef,
             verein,
             "einstellungen",
-            json!({"website_schluessel": KEY_VEREIN, "turnstile_secret": "turnstile-geheim"}),
+            json!({"turnstile_secret": "turnstile-geheim"}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
@@ -524,6 +525,75 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
         )
         .await;
     assert_eq!((s, a["result"].as_str()), (404, Some("invalid")), "{a}");
+}
+
+/// The website key has one source, the generated key file; saving the settings afterwards must work without Turnstile.
+#[tokio::test]
+async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable() {
+    let app = start_with(None, None, &[]).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app.k_post(&chef, 1, "link-address/key", json!({})).await;
+    assert_eq!(s, 200, "{a}");
+    let key = a["key"].as_str().unwrap().to_string();
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "einstellungen",
+            json!({"ueberschrift": "Neue Überschrift"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+
+    let taken: Option<chrono::NaiveDateTime> =
+        sqlx::query_scalar("SELECT website_uebernommen FROM mandanten WHERE id = 1")
+            .fetch_one(app.store.pool())
+            .await
+            .unwrap();
+    assert!(
+        taken.is_some(),
+        "the environment must never overwrite a generated key"
+    );
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'kunde.angaben' AND details LIKE '%Website-Schlüssel%'",
+    )
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(logged, 1);
+
+    // A typed key is not accepted any more; the generated one stays in place.
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "einstellungen",
+            json!({"website_schluessel": "typed-key-0123456789abcdef0123456789"}),
+        )
+        .await;
+    assert_eq!(s, 422, "{a}");
+    let (s, a) = app
+        .website_link(
+            &key,
+            json!({"action": "unsubscribe", "token": "gibtsnicht"}),
+        )
+        .await;
+    assert_eq!((s, a["result"].as_str()), (404, Some("invalid")), "{a}");
+
+    // Removing the connection stays possible.
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "einstellungen",
+            json!({"website_schluessel": "", "turnstile_secret": ""}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let (s, _) = app
+        .website_link(&key, json!({"action": "unsubscribe", "token": "x"}))
+        .await;
+    assert_eq!(s, 404);
 }
 
 /// The example page of the SDK served by PHP's built-in server, as on the customer's website.
@@ -944,6 +1014,27 @@ async fn cd_website_files_can_be_downloaded_in_the_administration() {
     let mut page = String::new();
     std::io::Read::read_to_string(&mut zip.by_name("newsletter.php").unwrap(), &mut page).unwrap();
     assert!(page.contains("newsletter-sdk/src/autoload.php"), "{page}");
+    // The guide in the archive names only what the shipped library knows: English field names, existing classes.
+    let mut guide = String::new();
+    std::io::Read::read_to_string(
+        &mut zip.by_name("newsletter-sdk/README.md").unwrap(),
+        &mut guide,
+    )
+    .unwrap();
+    for stale in [
+        "'einwilligung'",
+        "email, einwilligung",
+        "PLATZHALTER",
+        "ausserhalb",
+    ] {
+        assert!(!guide.contains(stale), "{stale} in the guide");
+    }
+    for word in guide.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if word.ends_with("Exception") && word != "Exception" {
+            let file = format!("newsletter-sdk/src/Exception/{word}.php");
+            assert!(names.contains(&file), "{word} does not exist");
+        }
+    }
     // Only for people who may read the settings.
     let r = app
         .http

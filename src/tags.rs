@@ -228,47 +228,6 @@ impl Store {
         Ok(())
     }
 
-    /// Setzt oder entfernt den Tag bei einer Person des Kunden. Von Hand: keine Mail, kein Nachweis.
-    pub async fn tag_setzen(
-        &self,
-        contact_id: u64,
-        tag_id: u64,
-        aktiv: bool,
-        herkunft: &str,
-        now: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
-        self.tag(tag_id).await?;
-        // nl-frei: Aufrufer hat `kontakt_gate` bzw. die Suche im Umfang bestanden
-        let da: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE id = ? AND mandant_id = ?")
-                .bind(contact_id)
-                .bind(self.mandant())
-                .fetch_one(self.pool())
-                .await?;
-        if da == 0 {
-            return Err(StoreError::NotFound);
-        }
-        if aktiv {
-            sqlx::query(
-                "INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) VALUES (?, ?, ?, ?) \
-                 ON DUPLICATE KEY UPDATE contact_id = contact_id",
-            )
-            .bind(contact_id)
-            .bind(tag_id)
-            .bind(millis(now))
-            .bind(herkunft)
-            .execute(self.pool())
-            .await?;
-        } else {
-            sqlx::query("DELETE FROM contact_tags WHERE contact_id = ? AND tag_id = ?")
-                .bind(contact_id)
-                .bind(tag_id)
-                .execute(self.pool())
-                .await?;
-        }
-        Ok(())
-    }
-
     /// Die Tags mehrerer Personen: `{id, name, seit, herkunft}` je Person, nach Namen.
     pub async fn tags_von(&self, personen: &[u64]) -> Result<HashMap<u64, Vec<Value>>, StoreError> {
         let mut je: HashMap<u64, Vec<Value>> = HashMap::new();
@@ -438,26 +397,14 @@ impl Store {
         let key = norm_key(&v.email);
         let now = millis(v.now);
         let mut tx = self.pool().begin().await?;
-        // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
-        sqlx::query(
-            "INSERT INTO contacts (mandant_id, email, status, source, signup_at, signup_ip) \
-             VALUES (?, ?, 'ohne', ?, ?, ?) ON DUPLICATE KEY UPDATE id = id",
-        )
-        .bind(self.mandant())
-        .bind(&v.email)
-        .bind(&v.quelle)
-        .bind(now)
-        .bind(&v.ip)
-        .execute(&mut *tx)
-        .await?;
-        // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
-        let person: u64 = sqlx::query_scalar(
-            "SELECT id FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
-        )
-        .bind(self.mandant())
-        .bind(&key)
-        .fetch_one(&mut *tx)
-        .await?;
+        let new = NewPerson {
+            customer: self.mandant(),
+            email: &v.email,
+            source: &v.quelle,
+            signup_at: now,
+            signup_ip: Some(&v.ip),
+        };
+        let person = add_person_with_tag(&mut tx, new, tag.id, now).await?;
         let schon: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM tag_anmeldungen WHERE tag_id = ? AND contact_id = ? AND widerrufen_at IS NULL \
              AND (confirmed_at IS NOT NULL OR ohne_bestaetigung = 1) FOR UPDATE",
@@ -502,16 +449,6 @@ impl Store {
             }
             q.execute(&mut *tx).await?;
         }
-        sqlx::query(
-            "INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) VALUES (?, ?, ?, 'formular') \
-             ON DUPLICATE KEY UPDATE herkunft = 'formular'",
-        )
-        .bind(person)
-        .bind(tag.id)
-        .bind(now)
-        .execute(&mut *tx)
-        .await?;
-        crate::newsletter::abo_abgleichen(&mut tx, person).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -560,35 +497,14 @@ impl Store {
         let Some(tag) = a.gueltig(now)? else {
             return Ok(()); // schon bestätigt
         };
-        // nl-frei: Öffentlicher Weg: Bestätigung der Vormerkung, keine Sicht der Verwaltung
-        sqlx::query(
-            "INSERT INTO contacts (mandant_id, email, status, source, signup_at, signup_ip) \
-             VALUES (?, ?, 'ohne', ?, ?, ?) ON DUPLICATE KEY UPDATE id = id",
-        )
-        .bind(a.mandant_id)
-        .bind(&a.email)
-        .bind(&a.quelle)
-        .bind(a.signup_at)
-        .bind(&a.signup_ip)
-        .execute(&mut *tx)
-        .await?;
-        // nl-frei: Öffentlicher Weg: Bestätigung der Vormerkung, keine Sicht der Verwaltung
-        let person: u64 = sqlx::query_scalar(
-            "SELECT id FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
-        )
-        .bind(a.mandant_id)
-        .bind(norm_key(&a.email))
-        .fetch_one(&mut *tx)
-        .await?;
-        sqlx::query(
-            "INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) VALUES (?, ?, ?, 'formular') \
-             ON DUPLICATE KEY UPDATE herkunft = 'formular'",
-        )
-        .bind(person)
-        .bind(tag)
-        .bind(millis(now))
-        .execute(&mut *tx)
-        .await?;
+        let new = NewPerson {
+            customer: a.mandant_id,
+            email: &a.email,
+            source: &a.quelle,
+            signup_at: a.signup_at,
+            signup_ip: a.signup_ip.as_deref(),
+        };
+        let person = add_person_with_tag(&mut tx, new, tag, millis(now)).await?;
         sqlx::query(
             "UPDATE tag_anmeldungen SET confirmed_at = ?, confirm_ip = ?, contact_id = ?, offen = NULL WHERE id = ?",
         )
@@ -598,7 +514,6 @@ impl Store {
         .bind(a.id)
         .execute(&mut *tx)
         .await?;
-        crate::newsletter::abo_abgleichen(&mut tx, person).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -679,6 +594,56 @@ impl Store {
     }
 }
 
+/// The person behind a preregistration, as far as it is needed to create the contact.
+struct NewPerson<'a> {
+    customer: u64,
+    email: &'a str,
+    source: &'a str,
+    signup_at: NaiveDateTime,
+    signup_ip: Option<&'a str>,
+}
+
+/// Creates the person with status `ohne` if unknown (a known person keeps every field), locks the row until the
+/// transaction ends, sets the tag and mirrors the subscription. Returns the contact id.
+async fn add_person_with_tag(
+    connection: &mut sqlx::MySqlConnection,
+    person: NewPerson<'_>,
+    tag_id: u64,
+    since: NaiveDateTime,
+) -> Result<u64, sqlx::Error> {
+    // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
+    sqlx::query(
+        "INSERT INTO contacts (mandant_id, email, status, source, signup_at, signup_ip) \
+         VALUES (?, ?, 'ohne', ?, ?, ?) ON DUPLICATE KEY UPDATE id = id",
+    )
+    .bind(person.customer)
+    .bind(person.email)
+    .bind(person.source)
+    .bind(person.signup_at)
+    .bind(person.signup_ip)
+    .execute(&mut *connection)
+    .await?;
+    // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
+    let id: u64 = sqlx::query_scalar(
+        "SELECT id FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
+    )
+    .bind(person.customer)
+    .bind(norm_key(person.email))
+    .fetch_one(&mut *connection)
+    .await?;
+    sqlx::query(
+        "INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) VALUES (?, ?, ?, 'formular') \
+         ON DUPLICATE KEY UPDATE herkunft = 'formular'",
+    )
+    .bind(id)
+    .bind(tag_id)
+    .bind(since)
+    .execute(&mut *connection)
+    .await?;
+    crate::newsletter::abo_abgleichen(connection, id).await?;
+    Ok(id)
+}
+
 /// The tags of a mail that its reader entered themselves, by name: exactly what the unsubscribe page names and what
 /// the click removes. Tags set by hand never cause a mail without an entry, so they stay.
 async fn mail_tags(
@@ -686,17 +651,23 @@ async fn mail_tags(
     a: &Anfrage,
     campaign: u64,
 ) -> Result<Vec<(u64, String)>, StoreError> {
-    // nl-frei: Öffentlicher Weg (fixed marker of tests/rechte.rs): the person's own entries for the tags of the mail, same customer only
+    // nl-frei: Öffentlicher Weg (fixed marker of tests/rechte.rs): the person's own entries for the tags of the mail, same link group only
     Ok(sqlx::query_as(
         "SELECT DISTINCT e.tag_id, COALESCE(t.name, e.tag_name) AS name FROM tag_anmeldungen e \
          LEFT JOIN tags t ON t.id = e.tag_id \
          WHERE (e.contact_id = ? OR e.email_norm = ?) \
          AND (e.confirmed_at IS NOT NULL OR e.ohne_bestaetigung = 1) AND e.tag_id IN \
-         (SELECT s.tag_id FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
+         (SELECT COALESCE(m.new_tag_id, s.tag_id) FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
+          LEFT JOIN moved_tags m ON m.old_tag_id = s.tag_id \
+          JOIN mandanten km ON km.id = k.mandant_id JOIN mandanten am ON am.id = ? \
+          WHERE k.id = ? AND COALESCE(km.link_group, km.id) = COALESCE(am.link_group, am.id) \
+          UNION SELECT s.tag_id FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
           WHERE k.id = ? AND k.mandant_id = ?) ORDER BY name",
     )
     .bind(a.contact_id)
     .bind(norm_key(&a.email))
+    .bind(a.mandant_id)
+    .bind(campaign)
     .bind(campaign)
     .bind(a.mandant_id)
     .fetch_all(connection)

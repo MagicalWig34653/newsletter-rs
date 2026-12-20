@@ -25,7 +25,7 @@ Es darf immer nur **eine Instanz** von `app` laufen.
 Eine Seite in der Reihenfolge, in der es nacheinander geht (Swarm; Compose: `deploy/compose/…`).
 
 1. **DNS:** Der Name der öffentlichen Adresse zeigt auf den Server.
-2. **Dateien:** `git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter`
+2. **Dateien:** `git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter`
 3. **Einrichten:** `sudo deploy/swarm/setup.sh` fragt Adresse, Datenbank und erste Person mit Zugang. Gibt es Datenbank und
    Benutzer noch nicht: in der Meldung zur Prüfung „Anlegen“ wählen (oder `--db-admin-user root --db-admin-password-file DATEI`).
 4. **Proxy:** `proxy-nginx.conf` aus dem Projektordner übernehmen oder die genannten Zoraxy-Felder eintragen, dann das
@@ -48,7 +48,7 @@ Die „Übersicht“ der Verwaltung zeigt unter „Noch offen“, was davon fehl
 Compose (alles in einem) oder Swarm (externe MariaDB) – beide mit Terminal-Oberfläche, ohne Terminal mit Optionen:
 
 ```sh
-git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
+git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
 deploy/compose/setup.sh        # oder deploy/swarm/setup.sh: zwei bzw. drei Fragen
 deploy/compose/healthcheck.sh  # Zustand und Version
 ```
@@ -77,7 +77,7 @@ Das Abbild kommt fertig aus `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64
 kommen nur die Betriebsdateien aus dem Branch `deploy`:
 
 ```sh
-git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter
+git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter
 cd /srv/newsletter
 ```
 
@@ -327,7 +327,7 @@ außerhalb des Servers aufbewahren. Der Schlüssel `NEWSLETTER_ENCRYPTION_KEY` s
 Erst sichern (Schritt 9), dann:
 
 ```sh
-git checkout -q deploy && git pull --ff-only     # Betriebsdateien aus deploy
+scripts/pull-deploy.sh                           # Betriebsdateien aus deploy
 # NEWSLETTER_IMAGE_TAG in .env auf den neuen Tag setzen (sha-<kurz> aus GHCR)
 C up -d app
 ```
@@ -436,7 +436,7 @@ Secrets im Überblick: [BETRIEB.md](BETRIEB.md).
 ### Erstinstallation
 
 ```sh
-git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter
+git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter
 cd /srv/newsletter
 deploy/swarm/setup.sh --dry-run   # zeigt, welche Angaben, Secrets und Dienste eingerichtet würden
 deploy/swarm/setup.sh             # legt .env (0600) und die Secrets an, dann update.sh
@@ -528,10 +528,53 @@ mit Modus 0600; vorher entsteht `.env.bak.JJJJMMTT-HHMMSS`. `--set` rollt nie au
 nach Bestätigung aus (`update.sh --redeploy`). Angeboten wird nur, was nach dem ersten Start wirkt; alles andere
 steht in der Verwaltung. Secrets ändern: [BETRIEB.md](BETRIEB.md#secrets-nie-in-env).
 
+### Bestehenden Ordner verkleinern
+
+Ordner, die ohne `--depth 1 --single-branch` geklont wurden, holen mit jedem `git pull` alle Branches samt Bildern
+und PDFs (mehrere hundert MB). Gebraucht wird weniger als 1 MB. Einmalig auf dem Server; App, `.env`, `backups/` und
+Secrets bleiben unberührt, es wird nichts neu gestartet.
+
+Den Block am Stück in die Shell einfügen. Er läuft in Klammern: Schlägt ein Schritt fehl (z. B. eigene Commits auf
+dem Server), hört er dort auf, ohne die SSH-Sitzung zu beenden.
+
+```sh
+(
+set -e
+cd /srv/newsletter                      # der Ordner, in dem .env liegt
+du -sh .git; du -sh backups 2>/dev/null || true      # vorher
+git config --replace-all remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy
+# Kurz die ganze Geschichte nur von deploy holen (klein), damit die Prüfung auf eigene Commits stimmt
+git fetch -q --depth 2147483647 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy
+git merge-base --is-ancestor deploy refs/remotes/origin/deploy ||
+  { echo "Abbruch: deploy hat eigene Commits, erst als Pull Request zurückgeben"; exit 1; }
+git checkout -q deploy
+# Lokale Zweige, die GitHub schon hat (z. B. main), halten sonst die ganze Geschichte fest
+git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do
+  [ "$b" = deploy ] || [ -z "$(git for-each-ref --contains "refs/heads/$b" refs/remotes refs/tags)" ] || git branch -qD "$b"
+done
+git for-each-ref --format='delete %(refname)' refs/remotes refs/tags | git update-ref --no-deref --stdin
+git fetch -q --depth 1 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy
+git reset -q --keep refs/remotes/origin/deploy
+git reflog expire --expire=now HEAD refs/heads/deploy
+git gc -q --prune=now
+du -sh .git; du -sh backups 2>/dev/null || true      # nachher
+git for-each-ref --format='bleibt: %(refname)' refs/heads refs/stash
+)
+```
+
+Der Block geht auch dann durch, wenn schon einzelne Aufräumbefehle gelaufen sind. Entfernt wird nur, was GitHub
+ohnehin hat: andere Branches und die Versions-Tags (sie halten den größten Teil fest; `update.sh` holt sie bei Bedarf
+neu). Eigene Commits in anderen Branches und `git stash` bleiben. Steht am Ende bei `bleibt:` mehr als
+`refs/heads/deploy` und ist `.git` noch groß: Was du nicht brauchst, mit `git branch -D <Name>` bzw. `git stash drop`
+entfernen und den Block noch einmal ausführen. Danach wie gewohnt: `deploy/swarm/update.sh`.
+
+`backups/` wächst getrennt davon: Es bleiben die letzten 14 eingebauten Sicherungen. Weniger:
+`deploy/swarm/settings.sh --set NEWSLETTER_BACKUP_KEEP=7` (wirkt bei der nächsten Sicherung).
+
 ### Update
 
 ```sh
-cd /srv/newsletter && git checkout -q deploy && git pull --ff-only   # Betriebsdateien aus deploy
+cd /srv/newsletter && scripts/pull-deploy.sh        # Betriebsdateien aus deploy
 deploy/swarm/update.sh --dry-run                    # Änderungsliste, Schritte
 deploy/swarm/update.sh                              # Backup -> Migration -> rollierend (start-first) -> /ready
 ```
@@ -580,11 +623,17 @@ externe MariaDB mit dem Secret `<STACK>_db_password` und legt Dump, Zeilenzahlen
 wird nichts geändert.
 
 ```sh
-scripts/backup-db.sh                                        # jetzt sichern (auch täglich per cron)
+scripts/backup-db.sh                                        # jetzt sichern
+sudo scripts/daily-backup.sh                                # jede Nacht sichern (Compose: --compose)
 scripts/restore-db.sh backups/newsletter-<Zeit>             # ersetzt die Datenbank; hält die App an, startet sie wieder
 scripts/restore-db.sh backups/newsletter-<Zeit> restore_probe   # Probe in eine neue Datenbank, die App läuft weiter
 ```
 
+- Tägliche Sicherung: `setup.sh` fragt danach (ohne Dialog: `--daily-backup`), nachträglich `sudo
+  scripts/daily-backup.sh`. Das schreibt `/etc/cron.d/newsletter-daily-backup` (03:15 Uhr, als Besitzer der `.env`,
+  gleicher Weg wie vor einem Update, also auch `NEWSLETTER_BACKUP_COMMAND`); Meldungen in
+  `backups/daily-backup.log`. Abschalten: die Datei löschen. `healthcheck.sh --setup` zeigt, ob sie eingerichtet ist.
+  Nach einem Umzug des Projektordners die Datei löschen und neu einrichten.
 - Für `restore_probe` braucht der Datenbank-Benutzer das Recht `CREATE` darauf
   (`GRANT ALL PRIVILEGES ON \`restore\\_%\`.* TO newsletter@'%';`); zum Ersetzen der eigenen Datenbank genügen seine
   Rechte.

@@ -110,9 +110,13 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_liste"
         | "kunden"
         | "tags"
+        | "groups"
+        | "people"
         | "interessenten"
         | "optin_ways"
-        | "customer_link_check" => Some("assistent.lesen"),
+        | "customer_link_check"
+        | "mail_servers"
+        | "mail_server_check" => Some("assistent.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "freigeben"
@@ -124,13 +128,60 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "tag_setzen"
         | "tag_speichern"
         | "tag_loeschen"
+        | "group_save"
+        | "group_members"
+        | "group_delete"
         | "optin_way_save"
         | "optin_way_delete"
         | "optin_way_test"
         | "optin_way_publish"
-        | "optin_way_link_address" => Some("assistent.versenden"),
+        | "optin_way_link_address"
+        | "person_customers"
+        | "customer_assign"
+        | "mail_server_default"
+        | "mail_server_test"
+        | "mail_server_save"
+        | "mail_server_share"
+        | "mail_server_delete" => Some("assistent.versenden"),
         _ => None,
     }
+}
+
+/// The right the same action needs in the administration. The chat right alone is never enough: every tool needs
+/// both (`newsletter_aendern` decides by field in `aendern`, `kunden` only lists the choices; `people`,
+/// `person_customers` and `customer_assign` are for who manages all customers, who has every right).
+fn admin_right(tool: &str) -> Option<&'static str> {
+    match tool {
+        "bericht" | "newsletter_liste" | "check_draft" => Some("versand.lesen"),
+        "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
+        "customer_link_check" => Some("einstellungen.lesen"),
+        "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" => Some("versand.bearbeiten"),
+        "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
+        "import_mailchimp" => Some("import.ausfuehren"),
+        "tag_setzen" | "group_save" | "group_members" | "group_delete" => Some("kontakte.aendern"),
+        "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
+        | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
+        "optin_way_link_address" => Some("kunde.verwalten"),
+        "mail_servers" | "mail_server_check" | "mail_server_default" | "mail_server_test" => {
+            Some("mailserver.verwalten")
+        }
+        _ => None,
+    }
+}
+
+/// The newsletters for which the person may use the tool: chat right and administration right together.
+fn tool_scope(z: &Zugriff, tool: &str) -> Umfang {
+    let chat = z.umfang(scope(tool).unwrap_or("assistent.lesen"));
+    match admin_right(tool) {
+        Some(right) => chat.schnitt(&z.umfang(right)),
+        None => chat,
+    }
+}
+
+fn may_use(z: &Zugriff, tool: &str) -> bool {
+    z.hat(scope(tool).unwrap_or("assistent.lesen"))
+        && admin_right(tool).is_none_or(|r| z.hat(r))
+        && tool_scope(z, tool) != Umfang::Auswahl(Default::default())
 }
 
 /// Liest eine Liste von Adressen (durch Komma getrennt), klein geschrieben.
@@ -142,6 +193,9 @@ pub fn adressliste(liste: &str) -> Vec<String> {
         .collect()
 }
 
+mod assign;
+mod groups;
+mod mail_servers;
 mod tags;
 
 /// Way of the address in mails as the assistant names it.
@@ -189,7 +243,6 @@ impl Server {
         let Some(user) = user else {
             return Ok(alle);
         };
-        let recht = scope(werkzeug).unwrap_or("assistent.lesen");
         let mut erlaubt = Vec::new();
         for (id, _) in crate::benutzer::mandanten_von(&self.store, user)
             .await
@@ -198,7 +251,7 @@ impl Server {
             let z = crate::rechte::zugriff(&self.store.fuer(id), user)
                 .await
                 .map_err(db)?;
-            if z.hat(recht) {
+            if may_use(&z, werkzeug) {
                 erlaubt.extend(alle.iter().find(|m| m.id == id).cloned());
             }
         }
@@ -443,20 +496,32 @@ impl Server {
     }
 
     async fn werkzeug(&self, user: Option<u64>, name: &str, args: &Value) -> Ergebnis {
-        if name == "kunden" {
-            return self.kunden(user).await;
+        match name {
+            "kunden" => return self.kunden(user).await,
+            // People and assignments reach across all customers: no customer selection, superadmins only.
+            "people" => return self.people(user).await,
+            "person_customers" => return self.person_customers(args, user).await,
+            "customer_assign" => return self.customer_assign(args, user).await,
+            // Shared mail servers belong to the operator: no customer selection, superadmins only.
+            "mail_server_save" => return self.mail_server_save(args, user).await,
+            "mail_server_share" => return self.mail_server_share(args, user).await,
+            "mail_server_delete" => return self.mail_server_delete(args, user).await,
+            _ => {}
         }
         if scope(name).is_none() {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
-        let customer = if name == "customer_link_check" {
+        let customer = if name == "customer_link_check" || name.starts_with("mail_server") {
             args["customer"].as_str().or(args["kunde"].as_str())
         } else {
             args["kunde"].as_str()
         };
         let (s, z) = self.fuer_kunden(user, name, customer).await?;
-        // Der Umfang des Rechts, das dieses Werkzeug braucht: für welche Newsletter es gilt.
-        let u = z.umfang(scope(name).unwrap_or("assistent.lesen"));
+        if !may_use(&z, name) {
+            return Err("Dafür fehlt dir das Recht.".into());
+        }
+        // Für welche Newsletter das Werkzeug für diese Person gilt.
+        let u = tool_scope(&z, name);
         match name {
             "entwurf_speichern" => s.entwurf(args, &u).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
@@ -471,11 +536,19 @@ impl Server {
             "newsletter_aendern" => s.aendern(args, &z, user).await,
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
+            "groups" => s.groups(&z).await,
+            "group_save" => s.group_save(args, &z, user).await,
+            "group_members" => s.group_members(args, &z, user).await,
+            "group_delete" => s.group_delete(args, &z, user).await,
             "tag_speichern" => s.tag_speichern(args, &z, user).await,
             "tag_loeschen" => s.tag_loeschen(args, &z, user).await,
             "interessenten" => s.interessenten(args, &z, user).await,
             "optin_ways" => s.optin_ways(&z).await,
             "customer_link_check" => s.customer_link_check().await,
+            "mail_servers" => s.mail_servers(user).await,
+            "mail_server_check" => s.mail_server_check(args, user).await,
+            "mail_server_default" => s.mail_server_default(args, user).await,
+            "mail_server_test" => s.mail_server_test(args, user).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,
             "optin_way_delete" => s.optin_way_delete(args, &z, user).await,
             "optin_way_test" => s.optin_way_test(args, &z, user).await,
@@ -869,7 +942,8 @@ impl Server {
             }
             v.push(json!({"tags": tag_names(&c), "tag_match": tag_match(&c),
                           "id": c.id, "betreff": c.subject, "status": c.status,
-                          "angelegt": c.created_at.to_string(), "gesendet": r.sent, "gesamt": r.total}));
+                          "angelegt": c.created_at.to_string(), "gesendet": r.sent, "gesamt": r.total,
+                          "pause_note": r.pause_note}));
         }
         if v.is_empty() {
             t = "Es gibt noch keinen Newsletter.".into();
@@ -1021,11 +1095,15 @@ fn zeit_de(utc: chrono::NaiveDateTime) -> String {
 
 /// Zahlen eines Berichts in einem Satz.
 fn zahlen(r: &versand::Report) -> String {
+    let pause = r
+        .pause_note
+        .map(|n| format!(" Angehalten: {n}"))
+        .unwrap_or_default();
     if r.total == 0 {
         return "Noch nichts verschickt.".into();
     }
     format!(
-        "Gesendet: {} von {}, wartend {}, übersprungen (inzwischen abgemeldet) {}, nicht erreichbar {}.",
+        "Gesendet: {} von {}, wartend {}, übersprungen (inzwischen abgemeldet) {}, nicht erreichbar {}.{pause}",
         r.sent,
         r.total,
         r.pending,
@@ -1051,12 +1129,10 @@ fn fotos_pruefen(html: &str, public_url: &str) -> Result<(), String> {
     if crate::fotos::images_allowed(html, public_url) {
         return Ok(());
     }
-    Err(
-        "Fotos gehen nur als Link auf ein öffentlich erreichbares Bild, das mit https:// \
-         beginnt (z. B. aus der Mediathek der Website). Ein Foto aus dem Chat übernimmt \
-         foto_uebernehmen; sonst bitte um einen Link oder lass das Foto weg."
-            .into(),
-    )
+    Err(format!(
+        "{} Ein Foto aus dem Chat übernimmt foto_uebernehmen; sonst bitte um einen Link oder lass das Foto weg.",
+        crate::fotos::IMAGE_RULE_MESSAGE
+    ))
 }
 
 fn fehler(id: Value, code: i64, text: &str) -> Value {
@@ -1249,10 +1325,12 @@ fn werkzeuge() -> Value {
         }
     }
     if let Some(l) = liste.as_array_mut() {
-        for mut w in tags::werkzeuge() {
+        for mut w in tags::werkzeuge().into_iter().chain(groups::tools()) {
             w["inputSchema"]["properties"]["kunde"] = kunde.clone();
             l.push(w);
         }
+        l.extend(assign::tools());
+        l.extend(mail_servers::tools());
         l.push(json!({
             "name": "customer_link_check",
             "title": "Adresse in E-Mails prüfen",

@@ -13,8 +13,12 @@ mod turnstile;
 use turnstile::turnstile_attrappe;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
+#[path = "e2e_teile/assign.rs"]
+mod assign;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
+#[path = "e2e_teile/mail_servers.rs"]
+mod mail_servers;
 
 /// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
 struct Proc(Child);
@@ -66,6 +70,28 @@ async fn start_lokal(extra: &[(&str, &str)]) -> App {
     start_auf(None, None, extra, "localhost").await
 }
 
+/// The program with the environment every end-to-end start shares; callers add only what differs.
+fn program(db: &str, base: &str, smtp: &str) -> Command {
+    let (smtp_host, smtp_port) = smtp.rsplit_once(':').expect("E2E_SMTP_ADDR host:port");
+    let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
+    c.env_clear()
+        .env("DATABASE_URL", db)
+        .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
+        .env("NEWSLETTER_PUBLIC_URL", base)
+        .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
+        .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
+        .env("SMTP_HOST", smtp_host)
+        .env("SMTP_PORT", smtp_port)
+        // Mailpit speaks no TLS; plaintext only on explicit request (audit F4).
+        .env("SMTP_TLS", "none")
+        .env("SMTP_FROM", "newsletter@example.test")
+        // Mailpit and the fakes run on 127.0.0.1; without this switch the admin UI rejects internal
+        // mail server targets (dedicated tests turn it off).
+        .env("NEWSLETTER_MAILSERVER_INTERN", "an")
+        .env("RUST_LOG", "warn");
+    c
+}
+
 async fn start_auf(
     db: Option<String>,
     smtp: Option<String>,
@@ -77,28 +103,12 @@ async fn start_auf(
         None => testdb::fresh_url().await,
     };
     let smtp = smtp.unwrap_or_else(|| env("E2E_SMTP_ADDR"));
-    let (smtp_host, smtp_port) = smtp.rsplit_once(':').expect("E2E_SMTP_ADDR host:port");
     let port = free_port();
     let base = format!("http://{host}:{port}");
     let mut child = Proc(
-        Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
+        program(&db, &base, &smtp)
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
-            .env("DATABASE_URL", &db)
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("NEWSLETTER_PUBLIC_URL", &base)
-            .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
-            .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
-            .env("SMTP_HOST", smtp_host)
-            .env("SMTP_PORT", smtp_port)
-            // Mailpit spricht kein TLS; Klartext nur ausdrücklich (Audit F4).
-            .env("SMTP_TLS", "none")
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env("RUST_LOG", "warn")
             .env("NEWSLETTER_SEND_POLL_MS", "100")
-            // Mailpit und die Attrappen laufen auf 127.0.0.1; ohne diesen Schalter lehnt die Verwaltung
-            // interne Mailserver-Ziele ab (eigene Tests schalten ihn aus).
-            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
             .envs(extra.iter().copied())
             .stdout(Stdio::null())
             .spawn()
@@ -466,20 +476,7 @@ impl App {
 
     /// Ruft ein Unterkommando des Programms mit derselben Konfiguration auf (`benutzer anlegen …`).
     fn befehl(&self, args: &[&str]) -> (bool, String, String) {
-        let (h, p) = self.smtp.rsplit_once(':').unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
-            .env("DATABASE_URL", &self.db)
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("NEWSLETTER_PUBLIC_URL", &self.base)
-            .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
-            .env("SMTP_HOST", h)
-            .env("SMTP_PORT", p)
-            .env("SMTP_TLS", "none")
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env("RUST_LOG", "warn")
-            // Wie der Server im E2E-Bau: Mailpit liegt auf 127.0.0.1.
-            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
+        let out = program(&self.db, &self.base, &self.smtp)
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1375,6 +1372,48 @@ async fn unsubscribe_link_closes_an_open_request_and_command_line_rejects_bad_im
     assert!(!ok && err.contains("https://"), "{out}\n{err}");
 }
 
+/// B2/B4 (acceptance f-1bd7d90f): the rule reads the real `src` attribute, and every way in says the same thing.
+#[tokio::test]
+async fn image_rule_reads_the_real_src_on_command_line_and_assistant() {
+    const MESSAGE: &str = "Jedes Bild braucht eine Adresse, die mit https:// beginnt";
+    let good = "<img srcset=\"https://example.test/a.jpg 2x\" src=\"https://example.test/a.jpg\">";
+    let bad = "<img data-src=\"https://example.test/a.jpg\" src=\"data:image/png;base64,AAAA\">";
+    let app = start().await;
+    let dir = std::env::temp_dir();
+    let text = dir.join(format!("nl-src-{}.txt", std::process::id()));
+    let html = dir.join(format!("nl-src-{}.html", std::process::id()));
+    std::fs::write(&text, "Hallo").unwrap();
+    let create = |body: &str| {
+        std::fs::write(&html, body).unwrap();
+        app.cli_roh(&[
+            "create",
+            "--subject",
+            "Neu",
+            "--text",
+            text.to_str().unwrap(),
+            "--html",
+            html.to_str().unwrap(),
+        ])
+    };
+    let accepted = create(good);
+    let refused = create(bad);
+    let _ = (std::fs::remove_file(&text), std::fs::remove_file(&html));
+    assert!(accepted.0, "{}\n{}", accepted.1, accepted.2);
+    assert!(
+        !refused.0 && refused.2.contains(MESSAGE),
+        "{}\n{}",
+        refused.1,
+        refused.2
+    );
+
+    let mut mcp = app.mcp(&[]);
+    let draft = |body: &str| json!({"betreff": "Neu", "text": "Hallo", "html": body});
+    let (err, answer, _) = mcp.werkzeug("entwurf_speichern", draft(good));
+    assert!(!err, "{answer}");
+    let (err, answer, _) = mcp.werkzeug("entwurf_speichern", draft(bad));
+    assert!(err && answer.contains(MESSAGE), "{answer}");
+}
+
 // ---------------------------------------------------------------------------------------------
 // Bedienung durch den Assistenten: MCP über stdio (`newsletter mcp`), JSON-RPC je Zeile
 
@@ -1431,19 +1470,7 @@ impl Mcp {
 impl App {
     /// Startet `newsletter mcp` mit derselben Konfiguration und führt die Begrüßung durch.
     fn mcp(&self, extra: &[(&str, &str)]) -> Mcp {
-        let (h, p) = self.smtp.rsplit_once(':').unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
-            .env("DATABASE_URL", &self.db)
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("NEWSLETTER_PUBLIC_URL", &self.base)
-            .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
-            .env("SMTP_HOST", h)
-            .env("SMTP_PORT", p)
-            .env("SMTP_TLS", "none")
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env("RUST_LOG", "warn")
-            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
+        let mut child = program(&self.db, &self.base, &self.smtp)
             .envs(extra.iter().copied())
             .arg("mcp")
             .stdin(Stdio::piped())
@@ -3033,6 +3060,9 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             "assistent.versenden",
             "newsletter.bearbeiten",
             "newsletter.verwalten",
+            "versand.lesen",
+            "versand.bearbeiten",
+            "versand.freigeben",
         ],
         None,
         chrono::Utc::now(),
@@ -3047,8 +3077,27 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             "assistent.lesen",
             "assistent.versenden",
             "newsletter.bearbeiten",
+            "versand.lesen",
+            "versand.bearbeiten",
+            "versand.freigeben",
         ],
         Some((false, &[n1])),
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    // May write in the chat, but lacks the right to release in the administration.
+    newsletter::benutzer::gruppe_anlegen(
+        &app.store,
+        "DraftsOnly",
+        "",
+        &[
+            "assistent.lesen",
+            "assistent.versenden",
+            "versand.lesen",
+            "versand.bearbeiten",
+        ],
         None,
         chrono::Utc::now(),
     )
@@ -3075,6 +3124,16 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         &unique("rechteeins"),
         "Eins",
         &["NurEins"],
+        chrono::Utc::now(),
+    )
+    .await;
+
+    let (_, mut drafts_device) = newsletter::passkey::testgeraet::person(
+        &app.store,
+        &rp,
+        &unique("draftsonly"),
+        "Drafts",
+        &["DraftsOnly"],
         chrono::Utc::now(),
     )
     .await;
@@ -3160,6 +3219,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
     };
     let t_alle = zugang(&mut g_alle).await;
     let t_eins = zugang(&mut g_eins).await;
+    let drafts_token = zugang(&mut drafts_device).await;
     let mut nr = 0;
     let mut werkzeug = async |token: &str, name: &str, args: Value| -> (bool, String, Value) {
         nr += 1;
@@ -3306,6 +3366,16 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         .unwrap();
     assert_eq!(status, "draft", "fremder Versand wurde freigegeben");
     assert_eq!(app.mails_an(&nur_zwei).await.len(), 1);
+
+    // Without the right to release, the chat refuses even with a valid code; nothing is sent.
+    let (err, text, _) = werkzeug(
+        &drafts_token,
+        "freigeben",
+        json!({"id": id1, "freigabe_code": code1}),
+    )
+    .await;
+    assert!(err && text.contains("fehlt dir das Recht"), "{text}");
+    assert!(app.mails_an(&nur_eins).await.is_empty());
 
     // Freigabe im erlaubten Newsletter: nur die Abos von Newsletter 1 bekommen die Mail.
     let (err, text, d) = werkzeug(
@@ -3748,6 +3818,14 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
 #[tokio::test]
 async fn m_import_nimmt_das_zip_aus_mailchimp() {
     let app = start().await;
+    // A rejected archive says why in German and stores nothing.
+    let unknown = fixture("audience_export_unbekannt.zip");
+    let (ok, text, err) = app.import(&["--zip", unknown.as_str(), "--ausfuehren"]);
+    assert!(!ok, "{text}");
+    assert!(
+        err.contains("kontakte.csv ist keiner Art zuzuordnen"),
+        "{err}"
+    );
     let zip = fixture("audience_export.zip");
     let args = ["--zip", zip.as_str(), "--zeitzone", "Europe/Berlin"];
     let (ok, text, err) = app.import(&args);
@@ -4071,11 +4149,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     // Von Hand gesetzt, danach selbst vorgemerkt: Die Mail kommt trotzdem, der Nachweis entsteht.
     let hand = unique("vonhand");
     app.kontakt(&hand, "subscribed").await;
-    let (err, text, _) = mcp.werkzeug(
-        "tag_setzen",
-        json!({"email": hand, "tag": "Kurs", "aktiv": true}),
-    );
-    assert!(!err, "{text}");
+    legacy_hand_tag(&app, &hand, "Kurs").await;
     let r = vormerken(&hand, "198.51.100.81").await;
     assert_eq!(r["ok"], true, "{r}");
     let hand_mid = app.mail_id(&hand, "Bitte bestätigen: Kurs").await;
@@ -4821,6 +4895,22 @@ async fn ms_passwort_status_passt_zum_hinweis() {
 
 impl App {
     /// POST an die Verwaltung beim Kunden `kunde` (Kopfzeile wie die Oberfläche).
+    /// A key that existed before the key file was the only way (typed keys stay valid).
+    async fn store_website_key(&self, customer: u64, key: &str) {
+        newsletter::mandanten::angaben_setzen(
+            &self.store.fuer(customer),
+            &newsletter::mandanten::Angaben {
+                website_schluessel: Some(key.into()),
+                ..Default::default()
+            },
+            &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+            None,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    }
+
     async fn k_post(&self, w: &Verwalter, kunde: u64, pfad: &str, v: Value) -> (u16, Value) {
         let r = self
             .http
@@ -4951,13 +5041,14 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         .await;
     assert_eq!(s, 200, "{a}");
     let pruefer = unique("vorstand");
+    app.store_website_key(verein, SCHLUESSEL_VEREIN).await;
     let (s, a) = app
         .k_post(
             &chef,
             verein,
             "einstellungen",
             json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer,
-                   "website_schluessel": SCHLUESSEL_VEREIN, "turnstile_secret": "turnstile-geheim"}),
+                   "turnstile_secret": "turnstile-geheim"}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
@@ -6455,6 +6546,18 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
     assert_eq!(r.status(), 200);
     app.mail_id(&zweite, "Bitte bestätigen: Shop-Eröffnung")
         .await;
+
+    // An apostrophe is escaped in the code the operator copies.
+    let (err, text, d) = mcp.werkzeug(
+        "optin_way_save",
+        json!({"way": "Shop", "name": "Shop", "tag": "Shop-Eröffnung", "turnstile": true, "turnstile_site_key": "0x4AAAA-o'brien"}),
+    );
+    assert!(!err, "{text}");
+    let snippet = d["snippet"].as_str().unwrap();
+    assert!(
+        snippet.contains("data-sitekey=\"0x4AAAA-o&#39;brien\""),
+        "{snippet}"
+    );
 }
 
 #[tokio::test]
@@ -6594,11 +6697,7 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
     }
 
     // A tag set by hand never causes a mail, so the unsubscribe link must not take it away either.
-    let (err, text, _) = mcp.werkzeug(
-        "tag_setzen",
-        json!({"email": shop, "tag": "Kurs", "aktiv": true}),
-    );
-    assert!(!err, "{text}");
+    legacy_hand_tag(&app, &shop, "Kurs").await;
 
     let mut unsubscribe = None;
     let mut by_hand = None;
@@ -6686,4 +6785,222 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         assert!(!err, "{text}");
         assert_eq!(d["anzahl"], left, "{tag}: {text}");
     }
+}
+
+/// A tag set by hand before card BD23868F: no entry of the person, so it never causes a mail.
+async fn legacy_hand_tag(app: &App, email: &str, tag: &str) {
+    sqlx::query(
+        "INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) \
+         SELECT c.id, t.id, NOW(), 'verwaltung' FROM contacts c JOIN tags t ON t.mandant_id = c.mandant_id \
+         WHERE c.email = ? AND t.name = ?",
+    )
+    .bind(email)
+    .bind(tag)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn z_assigned_tags_reach_exactly_the_permitted_addresses() {
+    let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "0")]).await;
+    let tester = unique("assigntester");
+    app.pruefadressen(&tester).await;
+    let mut mcp = app.mcp(&[]);
+    let tag = format!("Verein {}", &tester[..8]);
+    let (err, text, _) = mcp.werkzeug("tag_speichern", json!({ "name": tag }));
+    assert!(!err, "{text}");
+
+    let (direct, asked, left) = (unique("direct"), unique("asked"), unique("left"));
+    for (email, status) in [
+        (&direct, "subscribed"),
+        (&asked, "subscribed"),
+        (&left, "unsubscribed"),
+    ] {
+        app.kontakt(email, status).await;
+    }
+    // Without confirmation: at once and without a mail; never for someone who left.
+    let (err, text, d) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"addresses": [direct, left], "tag": tag, "aktiv": true, "confirmation": "none"}),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(d["assigned"], 1, "{d}");
+    assert_eq!(d["skipped"]["unsubscribed"], 1, "{d}");
+    // With confirmation: the number first, the mail only after the yes, the tag only after the click.
+    let args = json!({"email": asked, "tag": tag, "aktiv": true});
+    let (err, text, d) = mcp.werkzeug("tag_setzen", args.clone());
+    assert!(!err, "{text}");
+    assert_eq!(
+        (d["mails"].as_u64(), d["executed"].as_bool()),
+        (Some(1), Some(false)),
+        "{d}"
+    );
+    let mut yes = args;
+    yes["confirm"] = json!(true);
+    let (err, text, _) = mcp.werkzeug("tag_setzen", yes);
+    assert!(!err, "{text}");
+    let confirm = app
+        .mail_text(
+            &app.mail_id(&asked, &format!("Bitte bestätigen: {tag}"))
+                .await,
+        )
+        .await;
+
+    let send = async |mcp: &mut Mcp, subject: &str| {
+        let draft = json!({"betreff": subject, "text": "Guten Tag,\n\nNeues.\n", "tags": [tag]});
+        let (err, text, d) = mcp.werkzeug("entwurf_speichern", draft);
+        assert!(!err, "{text}");
+        let id = d["id"].as_u64().expect("id");
+        let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
+        assert!(!err, "{text}");
+        let mail = app
+            .mail_text(&app.mail_id(&tester, &format!("[Test] {subject}")).await)
+            .await;
+        let (err, text, _) = mcp.werkzeug(
+            "freigeben",
+            json!({"id": id, "freigabe_code": code_aus(&mail)}),
+        );
+        assert!(!err, "{text}");
+        app.warte_auf_bericht(&id.to_string(), |b| b["status"] == "done")
+            .await;
+    };
+    let before = format!("Before the click {}", &tester[..8]);
+    send(&mut mcp, &before).await;
+    app.mail_id(&direct, &before).await;
+    for person in [&asked, &left] {
+        assert!(
+            !format!("{:?}", app.mails_an(person).await).contains(&before),
+            "{person}"
+        );
+    }
+
+    let l = link(&confirm, "/vormerkung/bestaetigen");
+    let r = app
+        .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    let after = format!("After the click {}", &tester[..8]);
+    send(&mut mcp, &after).await;
+    app.mail_id(&direct, &after).await;
+    app.mail_id(&asked, &after).await;
+    assert!(
+        app.mails_an(&left).await.is_empty(),
+        "nobody writes to someone who left"
+    );
+}
+
+/// Nobody grants or removes more than they may: invite, change and remove through the running administration.
+#[tokio::test]
+async fn z_rights_limits_for_granting_and_removing() {
+    let app = start().await;
+    for (name, rights) in [
+        ("Lead", &["benutzer.verwalten", "versand.lesen"][..]),
+        ("Publisher", &["versand.lesen", "versand.freigeben"][..]),
+        ("Reader", &["versand.lesen"][..]),
+    ] {
+        newsletter::benutzer::gruppe_anlegen(
+            &app.store,
+            name,
+            "",
+            rights,
+            None,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    }
+    // The first account that manages people becomes the superadmin.
+    let _owner = app.verwalter(&["Verwaltung"]).await;
+    let lead = app.verwalter(&["Lead"]).await;
+    let publisher = app.verwalter(&["Publisher"]).await;
+    let reader = app.verwalter(&["Reader"]).await;
+    let id = async |email: &str| -> u64 {
+        sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+            .bind(email)
+            .fetch_one(app.store.pool())
+            .await
+            .unwrap()
+    };
+    let publisher_id = id(&publisher.email).await;
+    let reader_id = id(&reader.email).await;
+
+    let guest = unique("guest");
+    let (status, v) = app
+        .v_post(
+            &lead,
+            "benutzer",
+            json!({"email": guest, "name": "Guest", "gruppen": ["Publisher"]}),
+        )
+        .await;
+    assert_eq!(status, 403, "{v}");
+    assert!(app.mails_an(&guest).await.is_empty(), "no invitation");
+    let (status, v) = app
+        .v_post(
+            &lead,
+            &format!("benutzer/{reader_id}/gruppen"),
+            json!({"gruppen": ["Publisher"]}),
+        )
+        .await;
+    assert_eq!(status, 403, "{v}");
+    for action in ["remove", "sperren"] {
+        let (status, v) = app
+            .v_post(
+                &lead,
+                &format!("benutzer/{publisher_id}/{action}"),
+                json!({}),
+            )
+            .await;
+        assert_eq!(status, 403, "{action}: {v}");
+    }
+    assert_eq!(
+        app.v_get(&publisher, "sitzung").await.0,
+        200,
+        "still signed in"
+    );
+
+    let (status, v) = app
+        .v_post(
+            &lead,
+            "benutzer",
+            json!({"email": guest, "name": "Guest", "gruppen": ["Reader"]}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    app.mail_id(&guest, "").await;
+
+    // Every locked group says why.
+    let (_, list) = app.v_get(&lead, "benutzer").await;
+    let reason = list["locked_groups"]["Publisher"].as_str().unwrap();
+    assert_eq!(
+        reason,
+        "Gesperrt, weil Sie das selbst nicht dürfen: „Newsletter freigeben, anhalten und fortsetzen“."
+    );
+    assert!(list["locked_groups"].get("Reader").is_none(), "{list}");
+
+    // Removing is its own action; for a person without another customer it ends the access.
+    let (status, v) = app
+        .v_post(&lead, &format!("benutzer/{reader_id}/remove"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["ergebnis"], "entfernt");
+    assert_eq!(app.v_get(&reader, "sitzung").await.0, 401);
+    let (_, list) = app.v_get(&lead, "benutzer").await;
+    let gone = list["benutzer"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["id"] == reader_id)
+        .unwrap();
+    assert_eq!(gone["removed"], true, "{gone}");
+    assert_eq!(gone["removable"], false, "{gone}");
+    let (status, v) = app
+        .v_post(
+            &lead,
+            "benutzer",
+            json!({"email": reader.email, "name": "Again", "gruppen": ["Reader"]}),
+        )
+        .await;
+    assert_eq!(status, 409, "{v}");
+    assert!(v.to_string().contains("wurde entfernt"), "{v}");
 }

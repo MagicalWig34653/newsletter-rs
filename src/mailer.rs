@@ -378,7 +378,7 @@ pub fn build(
 pub type Aufloeser = std::sync::Arc<crate::mailserver::AufloeserFn>;
 
 type Verbindung = (
-    chrono::NaiveDateTime,
+    String,
     std::net::IpAddr,
     lettre::AsyncSmtpTransport<lettre::Tokio1Executor>,
 );
@@ -421,8 +421,14 @@ impl SmtpMailer {
         ip: std::net::IpAddr,
     ) -> Result<lettre::AsyncSmtpTransport<lettre::Tokio1Executor>, String> {
         use lettre::transport::smtp::client::{Tls, TlsParameters};
-        if let Some((stand, alt, t)) = self.cache.lock().expect("Cache").get(&ms.id)
-            && *stand == ms.updated_at
+        // Everything the connection depends on: the check before switching a used server carries the old record's
+        // time stamp, so that alone would reuse the old connection.
+        let target = format!(
+            "{}|{}|{}|{:?}|{}|{:?}",
+            ms.updated_at, ms.host, ms.port, ms.tls, ms.benutzer, ms.passwort
+        );
+        if let Some((stamp, alt, t)) = self.cache.lock().expect("Cache").get(&ms.id)
+            && *stamp == target
             && *alt == ip
         {
             return Ok(t.clone());
@@ -461,7 +467,7 @@ impl SmtpMailer {
         self.cache
             .lock()
             .expect("Cache")
-            .insert(ms.id, (ms.updated_at, ip, t.clone()));
+            .insert(ms.id, (target, ip, t.clone()));
         Ok(t)
     }
 }

@@ -13,6 +13,7 @@ B="${BASH:-bash}"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
 unset NO_COLOR NEWSLETTER_FARBE NEWSLETTER_UI NO_TUI # die Prüfungen setzen sie selbst
+export NEWSLETTER_CRON_DIR="$WORK/no-cron" # never depend on the cron of the host (Linux CI has /etc/cron.d)
 export STUB_LOG="$WORK/stub.log" STUB_DIR="$WORK/stub"
 mkdir -p "$STUB_DIR"
 
@@ -842,6 +843,14 @@ pruefe "  Passwort nie als Argument an docker" bash -c '! grep -q "pw1\|pw2" "$1
 for i in 1 2 3; do mkdir "$CP/backups/newsletter-20200101-00000$i"; done
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" --keep 2 > /dev/null 2>&1 </dev/null
 pruefe "  --keep 2 räumt ältere weg" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 2
+cp "$CP/.env" "$WORK/env.before-keep"; echo NEWSLETTER_BACKUP_KEEP=1 >> "$CP/.env"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" > /dev/null 2>&1 </dev/null
+pruefe "NEWSLETTER_BACKUP_KEEP from .env limits the backups" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 1
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" --keep 2 > /dev/null 2>&1 </dev/null
+pruefe "  --keep wins over .env" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 2
+pruefe "  settings.sh stores it" "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=5
+pruefe "  settings.sh rejects 0" nicht "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=0
+cp "$WORK/env.before-keep" "$CP/.env"
 BK="$(ls -d "$CP"/backups/newsletter-* | tail -1)"
 : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/restore.sh" "$BK" > "$WORK/restore.out" 2>&1 </dev/null; rc=$?
@@ -1181,6 +1190,9 @@ pruefe "compose setup.sh --smtp-host: unbekannt (Postausgang steht in der Verwal
 CL="$WORK/compose-zeile"; projekt "$CL"; : > "$STUB_LOG"
 printf 'newsletter.example.test\n\nj\n' | NEWSLETTER_UI=zeile PATH="$BIN2:$PATH" "$B" "$CL/deploy/compose/setup.sh" --no-deploy > "$WORK/cl.out" 2>&1; rc=$?
 pruefe "compose setup.sh Zeilenmodus: zwei Fragen, kein Postausgang" bash -c '[ "$1" = 0 ] && ! grep -q "Postausgang (SMTP" "$2"' _ "$rc" "$WORK/cl.out"
+CLB="$WORK/compose-line-backup"; projekt "$CLB"; mkdir -p "$WORK/cron-line"
+printf 'newsletter.example.test\n\nj\nj\n' | NEWSLETTER_CRON_DIR="$WORK/cron-line" NEWSLETTER_UI=zeile PATH="$BIN2:$PATH" "$B" "$CLB/deploy/compose/setup.sh" --no-deploy > "$WORK/clb.out" 2>&1; rc=$?
+pruefe "compose setup.sh on a server with cron: one more answer installs the daily backup" bash -c '[ "$1" = 0 ] && grep -q "compose-line-backup/.env" "$2"' _ "$rc" "$WORK/cron-line/newsletter-daily-backup"
 CP2="$WORK/compose-port"; projekt "$CP2"; : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CP2/deploy/compose/setup.sh" --port 18080 --yes --domain newsletter.example.test --tag sha-aaaaaaa > "$WORK/cp2.out" 2>&1 </dev/null; rc=$?
 pruefe "compose setup.sh --port 18080: Exit 0" gleich "$rc" 0
@@ -1347,7 +1359,7 @@ ohne_env_wert() {
     --tag) ;;                        # update.sh --tag
     --admin-email|--admin-name) ;;   # admin.sh
     --website-key-file|--turnstile-secret-file) ;; # nach der Einrichtung in der Verwaltung (je Newsletter)
-    --db-admin-user|--db-admin-password-file|--firewall) ;; # einmalig beim Einrichten, nichts davon steht in .env
+    --db-admin-user|--db-admin-password-file|--firewall|--daily-backup) ;; # einmalig beim Einrichten, nichts davon steht in .env
     *) return 1 ;;
   esac
 }
@@ -1914,11 +1926,160 @@ fw block --port 39000 --port 39001 >/dev/null 2>&1
 FW_OPEN_PORT=39001 PATH="$BIN5:$BIN4:$PATH" NEWSLETTER_FIREWALL_ROOT=1 "$B" "$M2/deploy/swarm/healthcheck.sh" --setup > "$WORK/m6-preferred.out" 2>&1; rc=$?
 pruefe "Setup check reports an unblocked preferred port even when the general port is blocked" grep -q 'offen: .*39001' "$WORK/m6-preferred.out"
 
+echo "== Daily backup offered by setup.sh"
+CRON="$WORK/cron.d"; mkdir -p "$CRON"; CRON_FILE="$CRON/newsletter-daily-backup"
+D1="$WORK/daily"; projekt "$D1"; rm -f "$STUB_DIR"/secret.*
+DAILY_SETUP=(--yes --domain newsletter.example.test --db-host db.example.test --db-password-file "$WORK/db-pw-x" --skip-checks --no-deploy)
+NEWSLETTER_CRON_DIR="$CRON" "$B" "$D1/deploy/swarm/setup.sh" "${DAILY_SETUP[@]}" > "$WORK/daily0.out" 2>&1 </dev/null
+pruefe "without --daily-backup nothing is installed, the command is named" bash -c '[ ! -e "$1" ] && grep -q "sudo scripts/daily-backup.sh" "$2"' _ "$CRON_FILE" "$WORK/daily0.out"
+NEWSLETTER_CRON_DIR="$CRON" "$B" "$D1/deploy/swarm/setup.sh" "${DAILY_SETUP[@]}" --reconfigure --daily-backup --dry-run > "$WORK/daily-dry.out" 2>&1 </dev/null
+pruefe "dry run installs nothing" bash -c '[ ! -e "$1" ] && grep -q "daily-backup" "$2"' _ "$CRON_FILE" "$WORK/daily-dry.out"
+rm -rf "$D1/.env"; rm -f "$STUB_DIR"/secret.*
+NEWSLETTER_CRON_DIR="$CRON" "$B" "$D1/deploy/swarm/setup.sh" "${DAILY_SETUP[@]}" --daily-backup > "$WORK/daily1.out" 2>&1 </dev/null; rc=$?
+pruefe "setup.sh --daily-backup: exit 0" gleich "$rc" 0
+pruefe "  cron file runs every night as the owner of .env" grep -qE "^15 3 \* \* \* $(id -un) .*/scripts/daily-backup.sh' --run --env-file '.*/daily/.env'" "$CRON_FILE"
+pruefe "  cron file is readable for cron (0644)" gleich "$(modus "$CRON_FILE")" 644
+pruefe "  log folder exists and is private" gleich "$(modus "$D1/backups")" 700
+NEWSLETTER_CRON_DIR="$CRON" PATH="$BIN5:$PATH" "$B" "$D1/deploy/swarm/healthcheck.sh" --setup > "$WORK/daily-hc.out" 2>&1
+pruefe "healthcheck.sh --setup: daily backup is set up, not listed as open" bash -c 'grep -q "tägliche Sicherung eingerichtet" "$1" && ! grep -q "offen: tägliche Sicherung" "$1"' _ "$WORK/daily-hc.out"
+NEWSLETTER_CRON_DIR="$CRON" PATH="$BIN5:$PATH" "$B" "$M1/deploy/swarm/healthcheck.sh" --setup > "$WORK/daily-hc2.out" 2>&1
+pruefe "  another installation's cron file does not count" grep -q "offen: tägliche Sicherung.*sudo scripts/daily-backup.sh" "$WORK/daily-hc2.out"
+pruefe "  and it is never overwritten" bash -c '! NEWSLETTER_CRON_DIR="$1" "$2" "$3/scripts/daily-backup.sh" && grep -q "/daily/.env" "$4"' _ "$CRON" "$B" "$M1" "$CRON_FILE"
+pruefe "without cron on the server: clear message" bash -c '! out=$(NEWSLETTER_CRON_DIR="$1/missing" "$2" "$3/scripts/daily-backup.sh" 2>&1) && grep -q "cron" <<<"$out"' _ "$WORK" "$B" "$D1"
+printf '#!/usr/bin/env bash\necho "backup-db $*" >> "$STUB_LOG"\n' > "$D1/scripts/backup-db.sh"; : > "$STUB_LOG"
+"$B" "$D1/scripts/daily-backup.sh" --run --env-file "$D1/.env" >/dev/null 2>&1
+pruefe "--run uses the built-in backup" grep -q "backup-db --env-file $D1/.env" "$STUB_LOG"
+printf "NEWSLETTER_BACKUP_COMMAND='echo own-backup >> %s'\n" "$STUB_LOG" >> "$D1/.env"; : > "$STUB_LOG"
+"$B" "$D1/scripts/daily-backup.sh" --run --env-file "$D1/.env" >/dev/null 2>&1
+pruefe "--run uses NEWSLETTER_BACKUP_COMMAND instead, like update.sh" bash -c 'grep -q own-backup "$1" && ! grep -q backup-db "$1"' _ "$STUB_LOG"
+D2="$WORK/daily-compose"; projekt "$D2"; rm -f "$CRON_FILE"
+NEWSLETTER_CRON_DIR="$CRON" "$B" "$D2/deploy/compose/setup.sh" --yes --domain newsletter.example.test --no-deploy --daily-backup > "$WORK/daily2.out" 2>&1 </dev/null
+pruefe "compose setup.sh --daily-backup installs the compose backup" grep -q -- "--run --env-file '.*/daily-compose/.env' --compose" "$CRON_FILE"
+ask() { # ANSWER: the one question of both setup.sh
+  rm -f "$CRON_FILE"; echo "$1" | NEWSLETTER_CRON_DIR="$CRON" NEWSLETTER_UI=zeile "$B" -c 'set -eu; source "$1/deploy/swarm/lib.sh"; YES=0; offer_daily_backup "$1" "$1/.env" 1' _ "$D2" > "$WORK/ask.out" 2>&1
+}
+ask j
+pruefe "one answer yes: installed" test -s "$CRON_FILE"
+ask n
+pruefe "answer no: nothing installed, the command is named" bash -c '[ ! -e "$1" ] && grep -q "sudo scripts/daily-backup.sh --compose" "$2"' _ "$CRON_FILE" "$WORK/ask.out"
+
 echo "== Compose auf ARM (S3)"
 S3="$WORK/s3"; projekt "$S3"
 STUB_ARCH=arm64 "$B" "$S3/deploy/compose/setup.sh" --yes --domain newsletter.example.test --no-deploy > "$WORK/s3.out" 2>&1 </dev/null
 pruefe "Server mit arm64: Plattform in .env angepasst" gleich "$(env_von NEWSLETTER_PLATFORM "$S3/.env")" linux/arm64
 export PATH="$PATH_VORHER"
+
+# ---------------------------------------------------------------- Server folder stays small (card 9CF3423A)
+# Real git against a throwaway origin: big files on main and on other branches must never reach the server folder.
+echo "== Server folder: only branch deploy, without history"
+DS="$WORK/size"; SRC="$DS/src"; URL="file://$SRC"; INST="$DS/inst"; mkdir -p "$DS"
+upstream() { g -C "$SRC" "$@" >/dev/null 2>&1; }
+big_file() { head -c 3000000 /dev/urandom > "$SRC/$1"; upstream add "$1"; upstream commit -qm "$1"; }
+new_deploy() { # FILE: one more commit on branch deploy, then back to main
+  upstream checkout -q deploy; echo "# $RANDOM$RANDOM" >> "$SRC/$1"; upstream commit -qam "$1"; upstream checkout -q main
+}
+g init -q -b main "$SRC"; big_file concept.pdf; upstream tag v0.1.0; upstream branch brain/old-picture
+upstream checkout -q --orphan deploy; upstream rm -rqf .; "$B" "$QUELLE/deploy/branch/export.sh" "$SRC"
+upstream add -A; upstream commit -qm "deploy 1"; new_deploy README.md; upstream checkout -q main
+size_kb() { du -sk "$1" | cut -f1; }
+smaller_than() { [ "$(size_kb "$1")" -lt "$2" ]; }
+only_deploy() { [ "$(git -C "$1" for-each-ref --format='%(refname)' refs/remotes)" = refs/remotes/origin/deploy ]; }
+at_upstream() { [ "$(git -C "$1" rev-parse HEAD)" = "$(git -C "$SRC" rev-parse deploy)" ]; }
+pull_deploy() { "$B" "$INST/scripts/pull-deploy.sh" >"$DS/pull.out" 2>&1; }
+
+pruefe "every documented clone takes only branch deploy, without history" bash -c \
+  '! grep -rhE "git clone .*newsletter-rs\.git" "$1/docs" "$1/deploy" | grep -vF -- "--depth 1 --single-branch -b deploy"' _ "$QUELLE"
+clone_line="$(grep -m1 -E 'git clone .*newsletter-rs\.git' "$QUELLE/deploy/branch/README.md")"
+clone_line="${clone_line%% && *}"
+clone_line="${clone_line/https:\/\/github.com\/MagicalWig34653\/newsletter-rs.git/$URL}"
+"$B" -c "${clone_line/\/srv\/newsletter/$INST}" >/dev/null 2>&1
+pruefe "  the documented command gives a folder under 1 MB" smaller_than "$INST" 1024
+pruefe "  one commit, only origin/deploy" bash -c '[ "$(git -C "$1" rev-list --count HEAD)" = 1 ]' _ "$INST"
+pruefe "  no other branch" only_deploy "$INST"
+
+printf 'SECRET=keep-me\n' > "$INST/.env"; chmod 600 "$INST/.env"; mkdir -p "$INST/backups"; echo dump > "$INST/backups/one"
+new_deploy README.md; big_file screenshot.png; upstream branch brain/new-picture
+pruefe "pull-deploy.sh brings the newest operating files" pull_deploy
+pruefe "  folder is at the newest deploy commit" at_upstream "$INST"
+pruefe "  still without history, other branches not fetched" bash -c '[ "$(git -C "$1" rev-list --count HEAD)" = 1 ]' _ "$INST"
+pruefe "  still under 1 MB" smaller_than "$INST" 1024
+pruefe "  .env and backups untouched" bash -c 'grep -qx SECRET=keep-me "$1/.env" && grep -qx dump "$1/backups/one"' _ "$INST"
+
+new_deploy README.md; echo "# operator" >> "$INST/CHANGELOG.md"
+pruefe "an uncommitted change of the operator survives the pull" pull_deploy
+pruefe "  change still there, folder up to date" bash -c 'grep -qx "# operator" "$1/CHANGELOG.md"' _ "$INST"
+pruefe "  and the newest commit is checked out" at_upstream "$INST"
+git -C "$INST" checkout -q CHANGELOG.md
+new_deploy README.md; echo "# mine" >> "$INST/README.md"
+pruefe "a conflicting change stops the pull" nicht pull_deploy
+pruefe "  and is not overwritten" grep -qx "# mine" "$INST/README.md"
+git -C "$INST" checkout -q README.md
+pruefe "  after undoing it the pull works" pull_deploy
+pruefe "  newest commit" at_upstream "$INST"
+echo "# server" >> "$INST/CHANGELOG.md"; g -C "$INST" commit -qam "server change"; new_deploy README.md
+mine="$(git -C "$INST" rev-parse HEAD)"
+pruefe "a local commit stops the pull" nicht pull_deploy
+pruefe "  and stays checked out" gleich "$(git -C "$INST" rev-parse HEAD)" "$mine"
+pruefe "  with a message that says why" grep -qi "commit" "$DS/pull.out"
+git -C "$INST" reset -q --hard HEAD~1
+
+upstream checkout -q deploy; upstream tag deploy-9.9.9; upstream checkout -q main; new_deploy README.md
+ENV_FILE="$INST/.env" NEWSLETTER_RELEASE_CHANNEL=stable "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; skripte_zum_kanal 9.9.9' \
+  _ "$INST/deploy/swarm/lib.sh" "$INST" >/dev/null 2>&1; rc=$?
+pruefe "stable: the release scripts come without history too" bash -c \
+  '[ "$1" = 10 ] && [ "$(git -C "$2" rev-list --count HEAD)" = 1 ]' _ "$rc" "$INST"
+pruefe "  and the folder stays under 1 MB" smaller_than "$INST" 1024
+pruefe "  back to branch deploy afterwards" pull_deploy
+
+# The guide for an existing folder is executed as written: first fenced block below its heading.
+OLD="$DS/old"
+g clone -q --branch deploy "$URL" "$OLD" 2>/dev/null
+printf 'SECRET=keep-me\n' > "$OLD/.env"; mkdir -p "$OLD/backups"; echo dump > "$OLD/backups/one"
+g -C "$OLD" branch main origin/main; g -C "$OLD" branch server/host-local
+g -C "$OLD" checkout -qb server/own; echo "# own" >> "$OLD/CHANGELOG.md"; g -C "$OLD" commit -qam own
+g -C "$OLD" checkout -q deploy; echo "# parked" >> "$OLD/CHANGELOG.md"; g -C "$OLD" stash -q
+pruefe "existing folder as cloned before is big" nicht smaller_than "$OLD/.git" 3000
+sed -n '/^### Bestehenden Ordner verkleinern/,$p' "$QUELLE/docs/deploy-anleitung.md" | sed -n '/^```sh/,/^```$/{/^```/!p;/^```$/q;}' \
+  > "$DS/shrink.sh"
+pruefe "guide: shrink the existing folder" bash -c \
+  '[ -s "$1" ] && sed "s#^cd /srv/newsletter.*#cd $2#" "$1" | GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test bash -e' _ "$DS/shrink.sh" "$OLD"
+pruefe "  .git is under 1 MB afterwards" smaller_than "$OLD/.git" 1024
+pruefe "  .env and backups untouched" bash -c 'grep -qx SECRET=keep-me "$1/.env" && grep -qx dump "$1/backups/one"' _ "$OLD"
+pruefe "  branch with own commits and stash of the operator stay" bash -c \
+  'git -C "$1" rev-parse -q --verify server/own >/dev/null && [ -n "$(git -C "$1" stash list)" ]' _ "$OLD"
+pruefe "  local branches that GitHub has are gone" gleich \
+  "$(git -C "$OLD" for-each-ref --format='%(refname:short)' refs/heads | tr '\n' ' ')" "deploy server/own "
+pruefe "  newest operating files" at_upstream "$OLD"
+new_deploy README.md; big_file video.bin
+g -C "$OLD" pull -q --ff-only >/dev/null 2>&1
+pruefe "  even a plain git pull fetches only deploy from now on" bash -c '[ "$(du -sk "$1/.git" | cut -f1)" -lt 1024 ]' _ "$OLD"
+
+run_guide() { sed "s#^cd /srv/newsletter.*#cd $1#" "$DS/shrink.sh" | GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test bash; }
+# The state found on a real server: full clone, only remote refs removed, shallow fetch after deploy had moved on.
+# Release tags keep the whole history of main, and the cut history looks like local commits.
+half_shrunk() { # DIR
+  g clone -q --branch deploy "$URL" "$1" 2>/dev/null; g -C "$1" branch main v0.1.0
+  new_deploy README.md
+  g -C "$1" config remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy
+  git -C "$1" for-each-ref --format='delete %(refname)' refs/remotes | git -C "$1" update-ref --no-deref --stdin
+  g -C "$1" fetch -q --depth 1 origin +refs/heads/deploy:refs/remotes/origin/deploy
+  g -C "$1" reflog expire --expire=now --all; g -C "$1" gc -q --prune=now
+}
+HALF="$DS/half"; half_shrunk "$HALF"
+pruefe "half shrunk folder is still big" nicht smaller_than "$HALF/.git" 3000
+pruefe "  guide finishes it, without a false stop" run_guide "$HALF"
+pruefe "  .git is under 1 MB" smaller_than "$HALF/.git" 1024
+pruefe "  newest operating files" at_upstream "$HALF"
+HALF2="$DS/half2"; half_shrunk "$HALF2"
+pruefe "pull-deploy.sh also works after a shallow fetch by hand" "$B" "$HALF2/scripts/pull-deploy.sh"
+pruefe "  newest operating files" at_upstream "$HALF2"
+OWN="$DS/own"; g clone -q --branch deploy "$URL" "$OWN" 2>/dev/null
+echo "# server" >> "$OWN/CHANGELOG.md"; g -C "$OWN" commit -qam "server change"; mine="$(git -C "$OWN" rev-parse deploy)"
+pruefe "guide, pasted without bash -e, stops at local commits" nicht run_guide "$OWN"
+pruefe "  and leaves them on the branch" gleich "$(git -C "$OWN" rev-parse deploy)" "$mine"
+g -C "$INST" config --add remote.origin.fetch +refs/heads/main:refs/remotes/origin/main
+pruefe "pull-deploy.sh replaces several fetch lines by deploy alone" bash -c \
+  '"$1" "$2/scripts/pull-deploy.sh" && [ "$(git -C "$2" config --get-all remote.origin.fetch)" = +refs/heads/deploy:refs/remotes/origin/deploy ]' _ "$B" "$INST"
 
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"

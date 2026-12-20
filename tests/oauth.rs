@@ -170,7 +170,15 @@ impl Env {
         use newsletter::benutzer;
         let now = *self.now.lock().unwrap();
         let gruppe = format!("g-{}", &email[..email.find('@').unwrap()]);
-        benutzer::gruppe_anlegen(&self.st, &gruppe, "", rechte, None, now)
+        // The chat does no more than the administration: add the rights of the same actions there.
+        let mut rechte = rechte.to_vec();
+        if rechte.contains(&"assistent.lesen") {
+            rechte.push("versand.lesen");
+        }
+        if rechte.contains(&"assistent.versenden") {
+            rechte.extend(["versand.bearbeiten", "versand.freigeben"]);
+        }
+        benutzer::gruppe_anlegen(&self.st, &gruppe, "", &rechte, None, now)
             .await
             .unwrap();
         let (id, g) =
@@ -558,10 +566,14 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "bericht".to_string(),
             "check_draft".to_string(),
             "customer_link_check".to_string(),
+            "groups".to_string(),
             "interessenten".to_string(),
             "kunden".to_string(),
+            "mail_server_check".to_string(),
+            "mail_servers".to_string(),
             "newsletter_liste".to_string(),
             "optin_ways".to_string(),
+            "people".to_string(),
             "tags".to_string()
         ]
     );

@@ -20,6 +20,10 @@
     'benutzer.anlegen': 'Benutzer eingeladen',
     'benutzer.sperren': 'Benutzer gesperrt',
     'benutzer.entsperren': 'Benutzer entsperrt',
+    'benutzer.kunde_hinzu': 'Benutzer bei diesem Kunden hinzugefügt',
+    'benutzer.kunde_entfernt': 'Benutzer von diesem Kunden entfernt',
+    assigned_in: 'Von einem anderen Kunden zugewiesen',
+    assigned_out: 'Einem anderen Kunden zugewiesen',
     'benutzer.gruppen': 'Gruppen eines Benutzers geändert',
     'benutzer.einrichten': 'Passkey über Link eingerichtet',
     'benutzer.link': 'Einrichtungslink geschickt',
@@ -61,7 +65,7 @@
       <li class="flex flex-col gap-0.5 px-4 py-2.5 text-sm sm:flex-row sm:items-baseline sm:gap-4">
         <span class="shrink-0 text-xs text-muted-foreground sm:w-40">{zeit(z.at)}</span>
         <span class="min-w-0 flex-1">
-          <strong class="font-medium">{wer(z)}</strong>: {WAS[z.action] ?? 'Sonstige Änderung'}{#if z.objekt}{z.object_type === 'campaign' ? `: „${z.objekt}“` : `: ${z.objekt}`}{/if}{z.details ? ` – ${z.details}` : ''}
+          <strong class="font-medium">{wer(z)}</strong>: {WAS[z.action] ?? 'Sonstige Änderung'}{#if z.objekt && !z.action.startsWith('assigned_')}{z.object_type === 'campaign' ? `: „${z.objekt}“` : `: ${z.objekt}`}{/if}{z.details ? ` – ${z.details}` : ''}
           {#if z.object_type === 'contact' && z.object_id && app.darf('kontakte.lesen')}
             · <a class="text-brand underline-offset-2 hover:underline" href={href(`/empfaenger/${z.object_id}`)}>Empfänger ansehen</a>
           {/if}

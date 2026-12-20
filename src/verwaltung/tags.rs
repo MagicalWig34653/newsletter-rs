@@ -1,6 +1,7 @@
 //! Seite „Tags“ und Tags einer Person (Konzept Interessentenliste §4, §5). Keine eigenen Rechte.
 
 use super::{fehler, koerper, kontakt_gate, log, ok, store_fehler, tor};
+use crate::assignments::{Actor, Reason, Target};
 use crate::store::StoreError;
 use crate::tags::{Feldfehler, TagEingabe};
 use crate::web::{St, api};
@@ -25,7 +26,10 @@ struct Angaben {
 #[serde(default)]
 struct Zuordnung {
     tag_id: u64,
+    newsletter_tag: bool,
     aktiv: bool,
+    reason: String,
+    all: bool,
 }
 
 fn feldfehler((feld, text): Feldfehler) -> Response {
@@ -142,6 +146,7 @@ pub(super) async fn loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
     }
 }
 
+/// Removes a tag at one address. Assigning goes through `tag-assignments`, which asks for the way.
 pub(super) async fn setzen(
     State(a): St,
     h: HeaderMap,
@@ -149,30 +154,45 @@ pub(super) async fn setzen(
     body: Bytes,
 ) -> Response {
     let s = tor!(a, h, true, Some("kontakte.aendern"));
-    if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.umfang("kontakte.aendern")).await {
+    let b: Zuordnung = koerper!(body);
+    if b.aktiv {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Bitte über „Tag setzen“ mit der Wahl mit oder ohne Bestätigung.",
+        );
+    }
+    let (target, reason) = match (b.newsletter_tag, b.reason.as_str()) {
+        (true, "wrong") => (Target::Newsletter, Reason::Wrong),
+        (true, "unwanted") => (Target::Newsletter, Reason::Unwanted),
+        (true, _) => {
+            return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Bitte den Grund wählen.");
+        }
+        (false, _) if b.tag_id != 0 => (Target::Tag(b.tag_id), Reason::Wrong),
+        (false, _) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Bitte einen Tag wählen."),
+    };
+    let right = if reason == Reason::Unwanted {
+        "kontakte.abmelden"
+    } else {
+        "kontakte.aendern"
+    };
+    if let Err(r) = super::assignments::target_gate(&a, &s, target, right).await {
         return r;
     }
-    let b: Zuordnung = koerper!(body);
-    if b.tag_id == 0 {
-        return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Bitte einen Tag wählen.");
+    if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.umfang(right)).await {
+        return r;
     }
-    let st = a.o.store.fuer(s.mandant);
-    let setzen = async {
-        let tag = st.tag(b.tag_id).await?;
-        st.tag_setzen(id, b.tag_id, b.aktiv, "verwaltung", (a.o.clock)())
-            .await?;
-        Ok::<_, StoreError>(tag.name)
+    let actor = Actor {
+        user: Some(s.benutzer.id),
+        channel: "verwaltung",
     };
-    match setzen.await {
-        Ok(name) => {
-            let action = if b.aktiv {
-                "kontakt.tag_setzen"
-            } else {
-                "kontakt.tag_entfernen"
-            };
-            log(&a, &s, action, ("contact", Some(id)), &name).await;
-            ok(json!({"ergebnis": "gespeichert"}))
-        }
-        Err(e) => store_fehler("Tag setzen", e),
+    match a
+        .o
+        .store
+        .fuer(s.mandant)
+        .unassign(target, reason, b.all, id, actor, (a.o.clock)())
+        .await
+    {
+        Ok(_) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(e) => store_fehler("Tag entfernen", e),
     }
 }

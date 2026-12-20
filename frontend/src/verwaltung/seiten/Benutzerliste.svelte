@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, datum, type Benutzer } from '../api.svelte';
+  import { anfrage, app, datum, href, type Benutzer } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
@@ -21,16 +21,21 @@
       email: 'person@example.test',
       name: 'Beispielperson',
       gesperrt: false,
+      removed: false,
       letzte_anmeldung: '2026-12-14T10:00:00',
       angelegt: '2026-12-14T10:00:00',
       eingerichtet: true,
       gruppen: ['Verwaltung'],
       sperrbar: i !== 0,
+      changeable: true,
+      removable: i !== 0,
       sperr_grund: i === 0 ? 'Sich selbst kann man nicht sperren.' : undefined,
     })),
   );
   let benutzer = $state<Benutzer[] | null>(null);
   let gruppen = $state<string[]>([]);
+  // Groups the signed-in person cannot hand out: they stay visible but disabled, each with its reason.
+  let locked = $state<Record<string, string>>({});
   let ich = $state(app.sitzung?.benutzer.id ?? 0);
   let fehler = $state<string | null>(null);
   let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
@@ -45,13 +50,17 @@
   let bearbeiten = $state<Benutzer | null>(null);
   let wahl = $state<string[]>([]);
   let sperrFrage = $state<Benutzer | null>(null);
+  let removeFrage = $state<Benutzer | null>(null);
+  const customer = $derived(app.sitzung?.mandant.name ?? 'diesem Kunden');
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ benutzer: Benutzer[]; gruppen: string[]; ich: number }>('GET', 'benutzer');
+    const r = await anfrage<{ benutzer: Benutzer[]; gruppen: string[]; locked_groups: Record<string, string>; ich: number }>('GET', 'benutzer');
     if (r.status === 200) {
       benutzer = r.daten.benutzer;
       gruppen = r.daten.gruppen;
+      locked = r.daten.locked_groups;
+      neuGruppen = neuGruppen.filter((g) => !locked[g]);
       ich = r.daten.ich;
     } else fehler = r.fehler;
   }
@@ -110,10 +119,31 @@
     await laden();
   }
 
+  async function remove(b: Benutzer) {
+    laeuft = true;
+    const r = await anfrage('POST', `benutzer/${b.id}/remove`);
+    laeuft = false;
+    removeFrage = null;
+    if (r.abgebrochen) return;
+    meldung = r.status === 200 ? { art: 'ok', text: `${b.name} hat keinen Zugang mehr zu ${customer}.` } : { art: 'fehler', text: r.fehler ?? '' };
+    await laden();
+  }
+
   function umschalten(liste: string[], g: string, an: boolean) {
     return an ? [...new Set([...liste, g])] : liste.filter((x) => x !== g);
   }
 </script>
+
+{#snippet choice(g: string, checked: boolean, set: (an: boolean) => void)}
+  <label class="flex items-start gap-2.5 py-1 text-sm {locked[g] ? 'text-muted-foreground' : ''}">
+    <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" {checked} disabled={!!locked[g]} onchange={(e) => set(e.currentTarget.checked)} />
+    <span>{g}{#if locked[g]}<span class="block text-xs">{locked[g]}</span>{/if}</span>
+  </label>
+{/snippet}
+
+{#snippet hints(selected: string[])}
+  {#if !selected.length}<p class="m-0 mt-2 text-xs text-muted-foreground">Bitte mindestens eine Gruppe wählen.</p>{/if}
+{/snippet}
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
   <h2 class="m-0 text-base">Benutzer</h2>
@@ -122,21 +152,27 @@
 
 {#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
+<!-- Both buttons take the access away; this says when to use which. -->
+{#if !app.sitzung?.superadmin}
+  <p class="m-0 mb-4 text-sm text-muted-foreground"><strong class="font-medium text-foreground">Sperren</strong> ist eine Pause, zum Beispiel bei einem verlorenen Handy: Die Person bleibt im Team. <strong class="font-medium text-foreground">Entfernen</strong> heißt: Sie gehört nicht mehr zu {customer}.</p>
+{/if}
+
 {#snippet karte(b: Benutzer)}
-      <li class="flex flex-col gap-3 rounded-xl border p-4 {b.gesperrt ? 'opacity-75' : ''}">
+      <li class="flex flex-col gap-3 rounded-xl border p-4">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <strong class="truncate"><span class="laden-wert">{b.name}</span></strong>
               {#if b.id === ich}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
-              {#if b.gesperrt}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">gesperrt</span>{/if}
-              {#if !b.eingerichtet}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>{/if}
+              {#if b.gesperrt}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">{b.removed ? 'entfernt' : 'gesperrt'}</span>{/if}
+              {#if !b.eingerichtet && !b.gesperrt}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>{/if}
             </div>
             <div class="truncate text-sm text-muted-foreground"><span class="laden-wert">{b.email}</span></div>
           </div>
         </div>
         <div class="text-xs text-muted-foreground">Angelegt <span class="laden-wert">{datum(b.angelegt)}</span> · Letzte Anmeldung <span class="laden-wert">{b.letzte_anmeldung ? datum(b.letzte_anmeldung) : 'noch nie'}</span></div>
         <div class="flex flex-wrap items-center gap-1.5 text-sm">
+          {#if b.gesperrt && b.gruppen.length}<span class="text-xs text-muted-foreground">Nach dem Entsperren wieder:</span>{/if}
           {#if b.gruppen.length}
             {#each b.gruppen as g (g)}<span class="laden-wert rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">{g}</span>{/each}
           {:else}
@@ -144,19 +180,39 @@
           {/if}
         </div>
         <div class="mt-auto flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onclick={() => { bearbeiten = b; wahl = [...b.gruppen]; }} aria-label="Gruppen von {b.name} ändern">Gruppen ändern</Button>
+          <!-- Who manages all customers changes groups on the person's page, together with the customers. -->
+          {#if app.sitzung?.superadmin}
+            <Button variant="outline" size="sm" href={href(`/personen/person/${b.id}`)} aria-label="Kunden und Gruppen von {b.name}">Kunden und Gruppen</Button>
+          {:else}
+            <Button variant="outline" size="sm" disabled={b.changeable === false} onclick={() => { bearbeiten = b; wahl = [...b.gruppen]; }} aria-label="Gruppen von {b.name} ändern">Gruppen ändern</Button>
+          {/if}
           {#if !b.gesperrt && b.id !== ich}
-            <Button variant="outline" size="sm" disabled={laeuft} onclick={() => linkSchicken(b)} aria-label="{b.name} einen neuen Einrichtungslink schicken">{b.eingerichtet ? 'Neuen Einrichtungslink schicken' : 'Einladung erneut schicken'}</Button>
+            <Button variant="outline" size="sm" disabled={laeuft || b.changeable === false} onclick={() => linkSchicken(b)} aria-label="{b.name} einen neuen Einrichtungslink schicken">{b.eingerichtet ? 'Neuen Einrichtungslink schicken' : 'Einladung erneut schicken'}</Button>
           {/if}
           {#if b.gesperrt}
-            <Button variant="outline" size="sm" disabled={laeuft} onclick={() => sperren(b, false)} aria-label="{b.name} entsperren">Entsperren</Button>
+            <Button variant="outline" size="sm" disabled={laeuft || b.changeable === false} onclick={() => sperren(b, false)} aria-label="{b.name} entsperren">Entsperren</Button>
           {:else if b.sperrbar === false}
             <Button variant="destructive" size="sm" disabled aria-label="{b.name} sperren" aria-describedby="sperr-grund-{b.id}">Sperren</Button>
           {:else}
             <Button variant="destructive" size="sm" onclick={() => (sperrFrage = b)} aria-label="{b.name} sperren">Sperren</Button>
           {/if}
+          {#if b.id !== ich && !app.sitzung?.superadmin}
+            <Button variant="destructive" size="sm" disabled={laeuft || !b.removable} onclick={() => (removeFrage = b)} aria-label="{b.name} entfernen" aria-describedby={b.removed ? `state-${b.id}` : undefined}>Entfernen</Button>
+          {/if}
         </div>
-        {#if !b.gesperrt && b.sperrbar === false && b.sperr_grund}
+        {#if b.changeable === false}
+          <p class="m-0 rounded-md bg-muted px-3 py-2 text-xs">{b.name} darf mehr als Sie. Ändern, sperren oder entfernen kann das nur, wer mindestens so viel darf.</p>
+        {/if}
+        {#if b.gesperrt && b.changeable !== false}
+          <p id="state-{b.id}" class="m-0 rounded-md bg-muted px-3 py-2 text-xs">
+            {#if b.removed}
+              {b.name} ist entfernt und kann sich nicht mehr anmelden. „Entfernen“ ist deshalb grau. „Entsperren“ gibt den Zugang zurück.
+            {:else}
+              {b.name} ist gesperrt und kann sich nicht anmelden. „Entsperren“ hebt die Pause auf.
+            {/if}
+          </p>
+        {/if}
+        {#if !b.gesperrt && b.changeable !== false && b.sperrbar === false && b.sperr_grund}
           <p id="sperr-grund-{b.id}" class="m-0 text-xs text-muted-foreground">Sperren nicht möglich: {b.sperr_grund}</p>
         {/if}
       </li>
@@ -194,15 +250,14 @@
       <fieldset class="m-0 border-0 p-0">
         <legend class="mb-2 text-sm font-medium">Gruppen</legend>
         {#each gruppen as g (g)}
-          <label class="flex items-center gap-2.5 py-1 text-sm">
-            <input type="checkbox" class="size-4 accent-[var(--color-brand)]" checked={neuGruppen.includes(g)} onchange={(e) => (neuGruppen = umschalten(neuGruppen, g, e.currentTarget.checked))} />{g}
-          </label>
+          {@render choice(g, neuGruppen.includes(g), (an) => (neuGruppen = umschalten(neuGruppen, g, an)))}
         {/each}
+        {@render hints(neuGruppen)}
       </fieldset>
       {#if neuFehler.allgemein}<Meldung>{neuFehler.allgemein}</Meldung>{/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (neu = false)}>Abbrechen</Button>
-        <Button type="submit" disabled={laeuft || !neuName.trim() || !neuEmail.trim()}>Einladen</Button>
+        <Button type="submit" disabled={laeuft || !neuName.trim() || !neuEmail.trim() || !neuGruppen.length}>Einladen</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>
@@ -217,14 +272,13 @@
     <fieldset class="m-0 border-0 p-0">
       <legend class="sr-only">Gruppen</legend>
       {#each gruppen as g (g)}
-        <label class="flex items-center gap-2.5 py-1 text-sm">
-          <input type="checkbox" class="size-4 accent-[var(--color-brand)]" checked={wahl.includes(g)} onchange={(e) => (wahl = umschalten(wahl, g, e.currentTarget.checked))} />{g}
-        </label>
+        {@render choice(g, wahl.includes(g), (an) => (wahl = umschalten(wahl, g, an)))}
       {/each}
+      {@render hints(wahl)}
     </fieldset>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (bearbeiten = null)}>Abbrechen</Button>
-      <Button disabled={laeuft} onclick={gruppenSpeichern}>Speichern</Button>
+      <Button disabled={laeuft || !wahl.length} onclick={gruppenSpeichern}>Speichern</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
@@ -233,11 +287,24 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>{sperrFrage?.name} sperren?</Dialog.Title>
-      <Dialog.Description>Die Person wird sofort abgemeldet und kann sich nicht mehr anmelden, auch nicht über den Assistenten. Entsperren geht jederzeit.</Dialog.Description>
+      <Dialog.Description>Die Person wird sofort abgemeldet und kann sich nicht mehr anmelden, auch nicht über den Assistenten. Sie bleibt im Team und steht als „gesperrt“ in der Liste. Entsperren geht jederzeit.</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (sperrFrage = null)}>Abbrechen</Button>
       <Button variant="destructive" disabled={laeuft} onclick={() => sperrFrage && sperren(sperrFrage, true)}>Sperren</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={removeFrage !== null} onOpenChange={(o) => { if (!o) removeFrage = null; }}>
+  <Dialog.Content class="sm:max-w-md">
+    <Dialog.Header>
+      <Dialog.Title>{removeFrage?.name} bei {customer} entfernen?</Dialog.Title>
+      <Dialog.Description>{removeFrage?.name} gehört dann nicht mehr zu {customer} und kann dort nichts mehr ansehen oder ändern. Hat die Person keinen anderen Kunden, steht sie als „entfernt“ in der Liste und kann sich nicht mehr anmelden; „Entsperren“ gibt den Zugang zurück.</Dialog.Description>
+    </Dialog.Header>
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (removeFrage = null)}>Abbrechen</Button>
+      <Button variant="destructive" disabled={laeuft} onclick={() => removeFrage && remove(removeFrage)}>Entfernen</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

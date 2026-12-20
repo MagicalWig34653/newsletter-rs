@@ -2,8 +2,12 @@
 
 pub mod abos;
 pub mod anmeldung;
+pub mod assign;
+pub mod assignments;
 pub mod benutzer;
 pub mod config;
+pub mod confirmation_queue;
+pub mod contact_groups;
 pub mod fotos;
 pub mod healthcheck;
 pub mod hilfe;
@@ -12,6 +16,7 @@ pub mod import;
 pub mod installation;
 pub mod link_address;
 pub mod links;
+pub mod mail_check;
 pub mod mailer;
 pub mod mailfrage;
 pub mod mailserver;
@@ -20,6 +25,7 @@ pub mod mcp;
 pub mod newsletter;
 pub mod oauth;
 pub mod passkey;
+pub mod people;
 pub mod proxy;
 pub mod rechte;
 pub mod schluessel;

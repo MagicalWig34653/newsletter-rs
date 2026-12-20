@@ -7,6 +7,7 @@
   import { anfrage, nachBereich, type RechtName } from '../api.svelte';
   import { Skeleton } from '$lib/components/ui/skeleton';
   import Feld from '../Feld.svelte';
+  import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
@@ -19,12 +20,17 @@
     mitglieder: number;
     alle_newsletter: boolean;
     newsletter: number[];
+    changeable: boolean;
+    locked_reason: string | null;
   };
+  /** What the signed-in person holds: per right all newsletters or these ones. */
+  type Own = Record<string, { alle: boolean; ids: number[] }>;
   type Newsletter = { id: number; kennung: string; name: string };
   let gruppen = $state<Gruppe[] | null>(null);
   let rechte = $state<RechtName[]>([]);
   let newsletter = $state<Newsletter[]>([]);
   let nlRechte = $state<string[]>([]);
+  let own = $state<Own>({});
   let entwurf = $state<Record<number, string[]>>({});
   let nlEntwurf = $state<Record<number, { alle: boolean; ids: number[] }>>({});
   let fehler = $state<string | null>(null);
@@ -39,12 +45,13 @@
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ gruppen: Gruppe[]; rechte: RechtName[]; newsletter: Newsletter[]; newsletter_rechte: string[] }>('GET', 'gruppen');
+    const r = await anfrage<{ gruppen: Gruppe[]; rechte: RechtName[]; newsletter: Newsletter[]; newsletter_rechte: string[]; own_rights: Own }>('GET', 'gruppen');
     if (r.status === 200) {
       gruppen = r.daten.gruppen;
       rechte = r.daten.rechte;
       newsletter = r.daten.newsletter;
       nlRechte = r.daten.newsletter_rechte;
+      own = r.daten.own_rights;
       entwurf = Object.fromEntries(gruppen.map((g) => [g.id, [...g.rechte]]));
       nlEntwurf = Object.fromEntries(gruppen.map((g) => [g.id, { alle: g.alle_newsletter, ids: [...g.newsletter] }]));
     } else fehler = r.fehler;
@@ -88,6 +95,17 @@
     return `Mitglieder sehen unter „Empfänger“ nur Personen, die bei ${namen.join(' oder ')} angemeldet sind, und nur den Status dort.`;
   };
   const nlRecht = (r: RechtName) => nlRechte.includes(r.recht);
+  // Nobody hands out more than they hold; the server decides, this only greys out what it would refuse.
+  const mayGive = (g: Gruppe, right: string) => {
+    const mine = own[right];
+    if (!mine) return false;
+    const w = nlEntwurf[g.id];
+    return !nlRechte.includes(right) || mine.alle || (!!w && !w.alle && w.ids.every((id) => mine.ids.includes(id)));
+  };
+  const rightDisabled = (g: Gruppe, right: string) => !g.changeable || (!entwurf[g.id]?.includes(right) && !mayGive(g, right));
+  const chosenNlRights = (g: Gruppe) => (entwurf[g.id] ?? []).filter((r) => nlRechte.includes(r));
+  const mayGiveAll = (g: Gruppe) => chosenNlRights(g).every((r) => own[r]?.alle);
+  const mayGiveNewsletter = (g: Gruppe, id: number) => chosenNlRights(g).every((r) => own[r]?.alle || own[r]?.ids.includes(id));
 
   async function anlegen(e: SubmitEvent) {
     e.preventDefault();
@@ -140,6 +158,11 @@
           <h3 id="gruppe-{g.id}">{g.name}</h3>
           <p class="m-0 text-sm text-muted-foreground">{g.beschreibung || 'Ohne Beschreibung'} · {g.mitglieder} {g.mitglieder === 1 ? 'Mitglied' : 'Mitglieder'}</p>
         </div>
+        {#if !g.changeable}
+          <p class="m-0 rounded-md bg-muted px-3 py-2 text-sm">{g.locked_reason} Ändern kann die Gruppe nur, wer mindestens so viel darf.</p>
+        {:else if rechte.some((r) => rightDisabled(g, r.recht))}
+          <p class="m-0 text-xs text-muted-foreground">Ausgegraute Rechte können Sie nicht vergeben, weil Sie sie selbst nicht haben.</p>
+        {/if}
         {#snippet rechteListe(bereiche: [string, RechtName[]][])}
           {#each bereiche as [bereich, liste] (bereich)}
             <fieldset class="m-0 border-0 p-0">
@@ -152,13 +175,14 @@
                         type="checkbox"
                         class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
                         checked={entwurf[g.id]?.includes(r.recht)}
+                        disabled={rightDisabled(g, r.recht)}
                         onchange={(e) => {
                           const an = e.currentTarget.checked;
                           const l = entwurf[g.id] ?? [];
                           entwurf[g.id] = an ? [...l, r.recht] : l.filter((x) => x !== r.recht);
                         }}
                       />
-                      <span>{r.beschreibung}</span>
+                      <span class={rightDisabled(g, r.recht) ? 'text-muted-foreground' : ''}>{r.beschreibung}</span>
                     </label>
                   </li>
                 {/each}
@@ -175,6 +199,7 @@
                 name="nl-{g.id}"
                 class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
                 checked={nlEntwurf[g.id].alle}
+                disabled={!g.changeable || (!nlEntwurf[g.id].alle && !mayGiveAll(g))}
                 onchange={() => (nlEntwurf[g.id].alle = true)}
               />
               <span><span class="font-medium">Alle Newsletter</span><br /><span class="text-muted-foreground">auch später angelegte</span></span>
@@ -185,6 +210,7 @@
                 name="nl-{g.id}"
                 class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
                 checked={!nlEntwurf[g.id].alle}
+                disabled={!g.changeable}
                 onchange={() => (nlEntwurf[g.id].alle = false)}
               />
               <span class="font-medium">Nur diese:</span>
@@ -196,7 +222,7 @@
                     <input
                       type="checkbox"
                       class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
-                      disabled={nlEntwurf[g.id].alle}
+                      disabled={!g.changeable || nlEntwurf[g.id].alle || (!nlEntwurf[g.id].ids.includes(n.id) && !mayGiveNewsletter(g, n.id))}
                       checked={nlEntwurf[g.id].alle || nlEntwurf[g.id].ids.includes(n.id)}
                       onchange={(e) => {
                         const an = e.currentTarget.checked;
@@ -224,7 +250,12 @@
           {@render rechteListe(nachBereich(rechte))}
         {/if}
         {#if meldung?.gruppe === g.id && (meldung.art === 'fehler' || !geaendert(g))}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-        <div><Button size="sm" disabled={laeuft || !geaendert(g) || !nlGueltig(g)} onclick={() => speichern(g)}>Rechte speichern</Button></div>
+        <div class="flex flex-wrap items-start gap-2">
+          {#if g.changeable}
+            <Button size="sm" class="min-h-9" disabled={laeuft || !geaendert(g) || !nlGueltig(g)} onclick={() => speichern(g)}>Rechte speichern</Button>
+          {/if}
+          <Assign type="group" ids={[g.id]} what={`Gruppe „${g.name}“`} ariaLabel="Gruppe {g.name} einem anderen Kunden zuweisen" ondone={laden} />
+        </div>
       </section>
     {/each}
   </div>

@@ -13,14 +13,14 @@ PHP ab 8.2 mit `curl`, `json` und `mbstring`; keine weiteren Abhängigkeiten.
 
 ## Einrichten
 
-1. Im Newsletter-System `NEWSLETTER_WEBSITE_KEY` (z. B. `openssl rand -hex 32`) und
-   `NEWSLETTER_TURNSTILE_SECRET` (geheimer Schlüssel des Turnstile-Widgets) setzen, im Swarm als Secrets
-   `<STACK>_website_key` und `<STACK>_turnstile_secret`.
+1. In der Verwaltung unter „Einstellungen“ → „Adresse in E-Mails“ → Weg „Über Ihre Website (SDK)“ die
+   Schlüsseldatei erzeugen. Für `subscribe` und `preregister` zusätzlich unter „Einstellungen“ das
+   Turnstile-Geheimnis (geheimer Schlüssel des Turnstile-Widgets) eintragen.
 2. Denselben Schlüssel auf dem Server der Website in eine Datei **außerhalb** des Web-Verzeichnisses legen,
    nur für den Besitzer lesbar:
 
    ```sh
-   install -m 600 /dev/null /pfad/ausserhalb/newsletter-key   # dann Schlüssel hineinschreiben
+   install -m 600 /dev/null /path/outside/webroot/newsletter-key   # dann Schlüssel hineinschreiben
    ```
 
 3. Den Ordner `sdk/php/src` auf den Server der Website kopieren (oder per Composer, Namensraum `Newsletter\`).
@@ -37,7 +37,7 @@ use Newsletter\Key;
 
 $client = new Client(
     'https://newsletter.example.org',
-    Key::fromFile('/pfad/ausserhalb/newsletter-key'),
+    Key::fromFile('/path/outside/webroot/newsletter-key'),
     // Nur falls vor dem Website-Server ein eigener Reverse-Proxy steht, der die Leser-IP setzt:
     // trustedProxies: ['10.0.0.0/8'], proxyHeader: 'X-Real-IP',
 );
@@ -45,7 +45,7 @@ $client = new Client(
 try {
     $e = $client->subscribe(
         (string)($_POST['email'] ?? ''),
-        isset($_POST['einwilligung']),
+        isset($_POST['consent']),
         (string)($_POST['cf-turnstile-response'] ?? ''),
         source: 'website',
         honeypot: (string)($_POST['website'] ?? ''),   // verstecktes Feld; Programme füllen es aus
@@ -55,7 +55,7 @@ try {
     } elseif ($e->ok) {
         // „Fast geschafft: Bitte bestätigen Sie die Anmeldung über den Link in der E-Mail.“
     } else {
-        // $e->message dem Leser zeigen; $e->field nennt das Feld (email, einwilligung, turnstile)
+        // $e->message dem Leser zeigen; $e->field nennt das Feld (email, consent, turnstile)
     }
 } catch (NewsletterException $x) {
     error_log('Newsletter: ' . $x->getMessage());
@@ -65,7 +65,7 @@ try {
 
 Hat der Kunde mehrere Newsletter, wählt `newsletter:` einen davon über seine Kennung (z. B. `newsletter: 'rezepte'`).
 Ohne Angabe gilt wie bisher der Standard-Newsletter. Eine unbekannte oder nicht öffentliche Kennung lehnt das
-Newsletter-System ab (`AbgelehntException`, 404).
+Newsletter-System ab (`RejectedException`, 404).
 
 Die IP des Lesers kommt ohne Angabe aus `$_SERVER['REMOTE_ADDR']`. Eine Kopfzeile wie `X-Forwarded-For` zählt
 nur, wenn `REMOTE_ADDR` in `trustedProxies` liegt; sonst könnte jeder Leser eine fremde IP vortäuschen.
@@ -99,12 +99,12 @@ Nachweis.
 
 ```php
 $e = $client->preregister(
-    'KENNUNG_DES_TAGS',
+    'TAG_ID',
     (string)($_POST['email'] ?? ''),
-    isset($_POST['einwilligung']),
-    'PLATZHALTER_VERSION',                    // Version der angezeigten Einwilligung
+    isset($_POST['consent']),
+    'CONSENT_VERSION',                    // Version der angezeigten Einwilligung
     (string)($_POST['cf-turnstile-response'] ?? ''),
-    consentText: 'PLATZHALTER_EINWILLIGUNG',   // der angezeigte Wortlaut
+    consentText: 'CONSENT_TEXT',   // der angezeigte Wortlaut
     source: 'website',
     honeypot: (string)($_POST['website'] ?? ''),
 );

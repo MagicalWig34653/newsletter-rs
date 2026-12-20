@@ -5,6 +5,7 @@
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, href, zahl, zeit } from '../api.svelte';
   import Laden from '../Laden.svelte';
+  import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
   import Spalten from '../Spalten.svelte';
@@ -13,8 +14,8 @@
   // Bericht eines freigegebenen Newsletters („Versand“): Stand, Zahlen, Nicht zustellbare, Vorschau daneben.
   let { id }: { id: string } = $props();
 
-  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number } | null; tags: AudienceTag[]; tag_match: TagMatch | null };
-  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[]; wartet: string | null };
+  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tag_match: TagMatch | null };
+  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[]; wartet: string | null; outage: string | null };
   type Daten = { versand: V; bericht: Bericht; hinweis: string | null };
 
   let d = $state<Daten | null>(null);
@@ -85,6 +86,9 @@
     <h1 class="break-words">{d.versand.betreff}</h1>
     {#if d.versand.tags.length}<p class="m-0 text-sm">Empfänger: {tagsLabel(d.versand.tags, d.versand.tag_match)}</p>{/if}
     <p class="m-0 text-muted-foreground">{d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
+    {#if d.versand.status === 'done' && app.darf('superadmin')}
+      <div class="mt-3"><Assign type="campaign" ids={[d.versand.id]} what={`Versand „${d.versand.betreff}“`} ondone={() => geheZu('/campaigns')} /></div>
+    {/if}
   </div>
 
   <!-- "…are being sent" from the release page is outdated once the campaign is done. -->
@@ -106,6 +110,9 @@
         <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
           <div class="h-full rounded-full bg-brand transition-[width]" style:width="{Math.round(fortschritt * 100)}%"></div>
         </div>
+        {#if b.versand.mailserver?.bezeichnung}<p class="m-0 mt-3 text-sm text-muted-foreground">Mailserver: {b.versand.mailserver.bezeichnung}</p>{/if}
+        {#if b.versand.pause_reason === 'mail_server_changed'}<div class="mt-4"><Meldung art="warnung">Angehalten: Der Betreiber hat den Mailserver umgestellt und die neuen Angaben mit einer Test-Mail geprüft. Mit „Fortsetzen“ geht der Rest darüber hinaus.</Meldung></div>{/if}
+        {#if b.bericht.outage && (b.versand.status === 'approved' || b.versand.status === 'sending')}<div class="mt-4"><Meldung art="warnung">Der Versand stockt. {b.bericht.outage} Neue Versuche laufen von selbst.</Meldung></div>{/if}
         {#if b.bericht.wartet}<div class="mt-4"><Meldung art="warnung">Der Versand wartet. {b.bericht.wartet} Danach läuft er von selbst weiter.</Meldung></div>{/if}
         <dl class="m-0 mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
           <div><dt class="text-xs text-muted-foreground">Gesamt</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.total)}</dd></div>

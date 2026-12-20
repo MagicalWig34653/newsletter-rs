@@ -150,6 +150,12 @@ Abmelde-Mails gehen über den Standard. Das Passwort steht nur verschlüsselt in
 (`NEWSLETTER_ENCRYPTION_KEY`) und kommt nie zurück an die Oberfläche. „Test-Mail an mich“ prüft einen Mailserver
 mit einer Mail an die angemeldete Person. Konzept: [docs/konzept/mandanten.md](docs/konzept/mandanten.md).
 
+**Gemeinsame Mailserver:** Wer alle Kunden verwaltet, kann beim Anlegen „Für mehrere Kunden“ wählen und den Server
+für alle oder einzelne Kunden freigeben, je Kunde auf Wunsch mit eigenem Absender. Freigegebene Kunden sehen Name,
+Absender und Grenzen, aber keine Zugangsdaten, und wählen ihn selbst als Standard. Die Grenzen gelten für alle Kunden
+zusammen. Im Assistenten: `mail_servers`, `mail_server_default`, `mail_server_test`, `mail_server_save`,
+`mail_server_share`, `mail_server_delete` (Passwörter nur in der Verwaltung).
+
 **Einmalige Übernahme:** Beim ersten Start mit dieser Fassung legt das Programm aus den bisherigen Variablen den
 ersten Mailserver an (Standard) und merkt sich das; danach gelten sie nicht mehr (ein Hinweis im Protokoll erinnert
 daran, sie zu entfernen). Ohne `SMTP_FROM` entsteht nichts, dann den Mailserver in der Verwaltung anlegen.
@@ -402,7 +408,8 @@ vorgelegter Code oder ein wiederverwendetes Refresh-Token sperrt die ganze Anmel
 widerruft sie (RFC 7009). Tokens stehen nur als SHA-256 in der Datenbank.
 
 Scopes sind die Rechte der Benutzergruppen: `assistent.lesen` (`bericht`, `newsletter_liste`, `check_draft`) und
-`assistent.versenden` (alle übrigen Werkzeuge). Ein Token trägt nur Rechte, die die Person selbst hat; jede
+`assistent.versenden` (alle übrigen Werkzeuge). Zusätzlich verlangt jedes Werkzeug dasselbe Recht wie die
+Verwaltung (zum Beispiel „Versände freigeben“ für `freigeben`), nur für die Newsletter, für die beide gelten. Ein Token trägt nur Rechte, die die Person selbst hat; jede
 Anfrage prüft Sperre und Rechte neu. `tools/list` zeigt nur erlaubte Werkzeuge, ein Aufruf ohne passenden
 Scope bekommt `403` mit `WWW-Authenticate: Bearer error="insufficient_scope"`. Ohne oder mit ungültigem Token
 antwortet `/mcp` mit `401` und verweist per `resource_metadata` auf die Metadaten. Ein fremder
@@ -524,7 +531,9 @@ C exec -T db sh -c 'exec mariadb-dump --single-transaction -u"$MARIADB_USER" -p"
 ```
 
 Die Sicherung enthält personenbezogene Daten (Adressen, IP-Adressen, Einwilligungen): verschlüsselt und
-außerhalb des Servers aufbewahren, alte Stände nach festem Plan löschen. Wiederherstellen (überschreibt
+außerhalb des Servers aufbewahren, alte Stände nach festem Plan löschen. Die eingebaute Sicherung
+(`scripts/backup-db.sh`, auch die tägliche) behält in `backups/` die letzten `NEWSLETTER_BACKUP_KEEP` Stände
+(Standard 14). Wiederherstellen (überschreibt
 die Tabellen der Datenbank):
 
 ```sh

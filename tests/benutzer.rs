@@ -230,8 +230,8 @@ async fn einrichtungslink_einmal_gueltig_und_beendet_sitzungen() {
     let c = neu.erzeugen(&o);
     abgelehnt(passkey::registrierung_pruefen(&st, &rp, id, None, &c, t0()).await);
     // Gesperrt: Link gilt nicht mehr.
-    let chef = person(&st, "chef@example.test", "Chef", &["Verwaltung"]).await;
-    benutzer::sperren(&st, id, Some(chef), t0()).await.unwrap();
+    person(&st, "chef@example.test", "Chef", &["Verwaltung"]).await;
+    benutzer::sperren(&st, id, None, t0()).await.unwrap();
     assert!(benutzer::link_pruefen(&st, &t2, t0()).await.is_err());
 }
 
@@ -395,7 +395,10 @@ async fn letzter_verwalter_nicht_sperrbar() {
     assert!(matches!(e, StoreError::State(_)), "{e}");
 
     let b = person(&st, "b@example.test", "B", &["Verwaltung"]).await;
-    benutzer::sperren(&st, a, Some(b), t0()).await.unwrap();
+    // The superadmin may do more than anyone else: only a superadmin can lock them.
+    let e = benutzer::sperren(&st, a, Some(b), t0()).await.unwrap_err();
+    assert!(matches!(e, StoreError::Forbidden(_)), "{e}");
+    benutzer::sperren(&st, a, None, t0()).await.unwrap();
     assert!(!benutzer::aktiv(&st, a).await.unwrap());
     let e = benutzer::sperren(&st, b, Some(b), t0()).await.unwrap_err();
     assert!(matches!(e, StoreError::State(_)));
@@ -764,14 +767,14 @@ async fn beendete_sitzungen_stehen_nicht_mehr_in_der_tabelle() {
         .unwrap();
     assert_eq!(zeilen(b).await, 0, "zweite Stufe aus");
 
-    // Sperren des letzten Superadmins: auch die handelnde Person (nur Passwort) muss sich neu anmelden.
+    // A refused lock ends nobody's sessions.
     sql("UPDATE users SET superadmin = (id = ?)", a).await;
-    sql("UPDATE users SET passwort_hash = 'x' WHERE id = ?", b).await;
     anmelden(a).await;
     anmelden(b).await;
-    benutzer::sperren(&st, a, Some(b), t0()).await.unwrap();
-    assert_eq!(zeilen(a).await, 0, "gesperrt");
-    assert_eq!(zeilen(b).await, 0, "neu Superadmin");
+    assert!(benutzer::sperren(&st, a, Some(b), t0()).await.is_err());
+    assert_eq!((zeilen(a).await, zeilen(b).await), (1, 1));
+    benutzer::sperren(&st, b, Some(a), t0()).await.unwrap();
+    assert_eq!(zeilen(b).await, 0, "gesperrt");
 }
 
 /// Sperren trennt auch die verbundenen Assistenten; nach dem Entsperren gelten sie nicht wieder.

@@ -445,18 +445,7 @@ impl Store {
                 .await?;
                 person_spiegeln(&mut tx, id).await?;
             }
-            None => {
-                // nl-frei: Öffentlicher Weg: Abmeldung, keine Sicht der Verwaltung
-                sqlx::query(
-                    "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
-                     status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, \
-                     request_email = NULL WHERE id = ?",
-                )
-                .bind(millis(now))
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            }
+            None => unsubscribe_contact(&mut tx, id, now).await?,
         }
         let mut contact = contact_by_id(&mut *tx, id).await?;
         contact.unsubscribe_token = Some(token.to_string());
@@ -523,17 +512,7 @@ impl Store {
             unsubscribe_abos(&mut tx, contact, Some(*abo), now).await?;
         }
         if alle {
-            // nl-frei: Aufrufer hat `kontakt_gate` bestanden
-            sqlx::query(
-                "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
-                 status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
-                 request_email = NULL, request_ip = NULL, request_source = NULL, request_consent_version = NULL \
-                 WHERE id = ?",
-            )
-            .bind(millis(now))
-            .bind(contact)
-            .execute(&mut *tx)
-            .await?;
+            unsubscribe_contact(&mut tx, contact, now).await?;
         }
         person_spiegeln(&mut tx, contact).await?;
         tx.commit().await?;
@@ -632,6 +611,27 @@ async fn unsubscribe_abos(
     Ok(())
 }
 
+/// The only place that unsubscribes the person's own entry (no subscription, or all of them): keeps the first time of
+/// unsubscribing and drops open requests, including a pending address change.
+async fn unsubscribe_contact(
+    conn: &mut MySqlConnection,
+    contact: u64,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    // nl-frei: callers resolve the contact by its own token or check it with `kontakt_gate`
+    sqlx::query(
+        "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
+         status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
+         request_email = NULL, request_ip = NULL, request_source = NULL, request_consent_version = NULL \
+         WHERE id = ?",
+    )
+    .bind(millis(now))
+    .bind(contact)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Art im `notify_log`: je Newsletter eine eigene Grenze; der Standard behält den bisherigen Namen.
 fn mail_art(newsletter: u64, standard: bool) -> String {
     if standard {
@@ -672,6 +672,16 @@ async fn bestaetigungs_ziel(
         Some(e) if millis(now) <= e => Ok(()),
         _ => Err(StoreError::Expired),
     };
+    // A confirm link of an entry that was merged confirms the remaining entry's open signup, if it has one.
+    // nl-frei: Öffentlicher Weg: Bestätigungs-Link prüfen, keine Sicht der Verwaltung
+    let remaining: Option<String> = sqlx::query_scalar(
+        "SELECT a.confirm_token FROM former_link_tokens f JOIN abos a ON a.contact_id = f.contact_id \
+         WHERE f.token = ? AND f.kind = 'confirm' AND a.confirm_token IS NOT NULL LIMIT 1",
+    )
+    .bind(token)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let token = remaining.as_deref().unwrap_or(token);
     // nl-frei: Öffentlicher Weg: Bestätigungs-Link prüfen, keine Sicht der Verwaltung
     let person: Option<(u64, u64, Option<NaiveDateTime>)> = sqlx::query_as(
         "SELECT id, CAST(request_email IS NOT NULL AS UNSIGNED), confirm_expires_at FROM contacts \
@@ -733,6 +743,16 @@ async fn abmelde_ziel(
             .bind(token)
             .fetch_optional(&mut *conn)
             .await?;
+    }
+    if id.is_none() {
+        // The entry was merged into another one: its links act on that one.
+        // nl-frei: Öffentlicher Weg: Abmelde-Link prüfen, keine Sicht der Verwaltung
+        id = sqlx::query_scalar(
+            "SELECT contact_id FROM former_link_tokens WHERE token = ? AND kind = 'unsubscribe'",
+        )
+        .bind(token)
+        .fetch_optional(&mut *conn)
+        .await?;
     }
     let id = id.ok_or(StoreError::NotFound)?;
     sperren(conn, id).await?;

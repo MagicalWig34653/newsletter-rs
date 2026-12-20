@@ -9,7 +9,12 @@
 - **Test zuerst rot.** Erst den Test schreiben und scheitern sehen, dann umsetzen, dann grün.
 - **Jede Funktion mit echtem E2E-Test** (`tests/e2e.rs` mit Feature `e2e`: Programm als Prozess gegen
   MariaDB und Mailpit; Browser-Tests in `e2e/browser.mjs`).
-- **Images immer linux/amd64 + linux/arm64** (ein Multi-Arch-Manifest); in der CI nur bauen, nicht pushen.
+- **Images immer linux/amd64 + linux/arm64** (ein Multi-Arch-Manifest). Nur die CI (`image.yml`) pusht nach
+  `ghcr.io/magicalwig34653/newsletter-rs`: bei Push auf `main` (`sha-<kurz>`, `latest`) und Release-Tags `v*.*.*`
+  (Semver, `sha-<kurz>`), nach grünen Smokes. Kein Push vom Mac; Server-Deploys bleiben bei Lino.
+- **Repo klein halten.** Keine PDFs und Bilder über 200 KB committen: an die Karte hängen oder vorher verkleinern
+  (WebP). Konzept-PDFs gehören an die Karte. Die Git-Historie wird nicht umgeschrieben.
+- Branches nach dem Merge löschen (GitHub löscht PR-Branches selbst).
 - Commits gezielt mit `git add <pfade>`, nie `git add -A`.
 - Nur eigene Container (Präfix `newsletter-rs-`) starten und entfernen; keine fremden Prozesse beenden.
 
@@ -27,6 +32,11 @@
 - `make bilder-anmeldung` – Bilder der Anmeldung mit Passwort (`docs/bilder/anmeldung/`), nebenbei Browser-Test
 - `make spam-check-images` – Spam-Einschätzung am Entwurf, alle Zustände (`docs/bilder/spam-check/`), nebenbei Browser-Test
 - `make bilder-tags` – Bilder zu Tags und Vormerkung samt Zuständen (`docs/bilder/tags/`), nebenbei Browser-Test
+- `make assign-images` – assign to another customer and page per person, all states (`docs/bilder/assign/`), also a
+  browser test
+- `make shared-mail-server-images` – shared mail servers in administration, all states (`docs/bilder/shared-mail-servers/`),
+  also a browser test
+- `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
 - `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
   `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)
   Mit `FRAMES=<Ordner>` bleiben die Einzelbilder erhalten; `scripts/bewegtbilder-vergleich.mjs` setzt zwei Aufnahmen (alter
@@ -36,7 +46,8 @@
 - `make bilder-mandanten` – Bilder der Kunden-Oberfläche, hell und dunkel (`docs/bilder/mandanten/`)
 - `make bilder-node` – Masken zum bevorzugten Node (settings.sh-Auswahl, setup.sh-Übersicht, Trockenlauf) hell und dunkel
   nach `docs/bilder/deploy/swarm-node-*.png`
-- `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen
+- `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen und an
+  die Karte hängen, nicht committen
 - `make update-probe` – Update und Rückweg vom Stand vor der Mailserver-Verwaltung (veröffentlichtes altes Abbild,
   Compose und Wegwerf-Swarm, eigene Container `newsletter-rs-update*`)
 - `make image` – Multi-Arch-Build ohne Push

@@ -431,6 +431,11 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("POST", "/verwaltung/api/mandanten/{id}"),
     ("GET", "/verwaltung/api/installation"),
     ("POST", "/verwaltung/api/installation"),
+    ("GET", "/verwaltung/api/people/{id}"),
+    ("POST", "/verwaltung/api/people/{id}/customers"),
+    ("GET", "/verwaltung/api/assign/targets"),
+    ("POST", "/verwaltung/api/assign/preview"),
+    ("POST", "/verwaltung/api/assign"),
 ];
 
 /// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
@@ -492,6 +497,9 @@ async fn jede_route_genau_ein_recht() {
     };
     let weg = e.st.way_create(&neuer_weg("Formular")).await.unwrap();
     let weg2 = e.st.way_create(&neuer_weg("Formular 2")).await.unwrap();
+    let group = e.st.create_contact_group("Matrix").await.unwrap();
+    let group2 = e.st.create_contact_group("Remove").await.unwrap();
+    let assignment = json!({"target": {"tag_id": tag}, "confirmation": "none", "contacts": [k2]});
     let server = |name: &str| {
         json!({"bezeichnung": name, "host": "192.0.2.25", "port": 587, "tls": "required",
                "absender_name": "Beispielpraxis", "absender_adresse": "post@example.test"})
@@ -522,7 +530,17 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/ways/{id}/publish", weg, "newsletter.verwalten", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/ways/{id}/link-address", weg, "kunde.verwalten", json!({"mode": "default"}), OK),
         ("POST", "/verwaltung/api/ways/{id}/delete", weg2, "newsletter.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/empfaenger/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": true}), OK),
+        ("POST", "/verwaltung/api/empfaenger/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": false}), OK),
+        ("GET", "/verwaltung/api/contact-groups", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/contact-groups", 0, "kontakte.aendern", json!({"name": "Angelegt"}), OK),
+        ("POST", "/verwaltung/api/contact-groups/{id}", group, "kontakte.aendern", json!({"name": "Umbenannt"}), OK),
+        ("POST", "/verwaltung/api/contact-groups/{id}/members", group, "kontakte.aendern", json!({"contacts": [k2], "active": true}), OK),
+        ("POST", "/verwaltung/api/contact-groups/{id}/delete", group2, "kontakte.aendern", leer.clone(), OK),
+        ("GET", "/verwaltung/api/tag-assignments/targets", 0, "kontakte.aendern", leer.clone(), OK),
+        ("GET", "/verwaltung/api/tag-assignments/failed", 0, "kontakte.aendern", leer.clone(), OK),
+        ("POST", "/verwaltung/api/tag-assignments/preview", 0, "kontakte.aendern", assignment.clone(), OK),
+        ("POST", "/verwaltung/api/tag-assignments", 0, "kontakte.aendern", assignment.clone(), OK),
+        ("POST", "/verwaltung/api/tag-assignments/retry", 0, "kontakte.aendern", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
@@ -543,6 +561,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/benutzer/{id}/entsperren", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/gruppen", ziel, "benutzer.verwalten", json!({"gruppen": ["Ziel"]}), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/link", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/benutzer/{id}/remove", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/protokoll", 0, "benutzer.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rechte": []}), OK),
@@ -559,6 +578,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", server("Dritter"), OK),
         ("POST", "/verwaltung/api/mailserver/{id}", ms2, "mailserver.verwalten", server("Umbenannt"), OK),
+        ("POST", "/verwaltung/api/mailserver/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/standard", ms, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/loeschen", ms2, "mailserver.verwalten", leer.clone(), OK),
@@ -3206,7 +3226,12 @@ async fn drafts_reject_images_that_mail_programs_do_not_show() {
                 r.body
             );
             assert_eq!(r.json()["feld"], "html", "{}", r.body);
-            assert!(r.json()["fehler"].as_str().unwrap().contains("https://"));
+            assert!(
+                r.json()["fehler"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Jedes Bild braucht eine Adresse, die mit https:// beginnt")
+            );
         }
     }
     let saved: Vec<String> = sqlx::query_scalar("SELECT body_html FROM campaigns")

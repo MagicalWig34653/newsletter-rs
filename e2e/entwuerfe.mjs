@@ -487,6 +487,79 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   fehler.splice(expected, 1);
 }
 
+// ---------------------------------------------------------------- A draft with an https image is accepted and shows it
+// `srcset` stands before `src` on purpose (B2): only the real `src` counts. With DRAFT_IMAGE_SHOTS=<dir> the accepted
+// draft is also written as captioned images (desktop/phone, light/dark).
+{
+  const dir = process.env.DRAFT_IMAGE_SHOTS;
+  const source = 'https://bilder.example.test/kraeutergarten.svg';
+  const leaf = (x, y, r, c) => `<ellipse cx="${x}" cy="${y}" rx="14" ry="32" fill="${c}" transform="rotate(${r} ${x} ${y})"/>`;
+  const pot = (x, c) =>
+    leaf(x - 28, 190, -40, c) + leaf(x + 28, 190, 40, c) + leaf(x, 165, 0, c) +
+    `<path d="M${x - 45} 215h90l-14 80h-62z" fill="#b5603a"/><rect x="${x - 52}" y="205" width="104" height="18" rx="4" fill="#c9724a"/>`;
+  await p.context().route(source, (r) => r.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="340" viewBox="0 0 600 340"><rect width="600" height="340" fill="#dcecf7"/>' +
+      '<circle cx="515" cy="70" r="38" fill="#f4c542"/><rect y="290" width="600" height="50" fill="#8a6a4a"/>' +
+      pot(130, '#3f7d4e') + pot(300, '#5a9a58') + pot(470, '#2f6b52') + '</svg>',
+  }));
+  const subject = 'Frühling in der Beispielpraxis';
+  await p.goto(`${BASE}/verwaltung/drafts/neu`);
+  await p.getByLabel('Betreff').fill(subject);
+  await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nunser Kräutergarten ist eröffnet. Schauen Sie beim nächsten Besuch gern vorbei.');
+  await p.getByText('HTML-Fassung (freiwillig)').click();
+  await p.getByLabel('HTML', { exact: true }).fill(
+    `<h2>Unser Kräutergarten ist eröffnet</h2><img alt="Drei Töpfe mit Kräutern" srcset="${source} 2x" src="${source}" width="600" style="max-width:100%;height:auto"><p>Seit dieser Woche wachsen hinter der Praxis Salbei, Minze und Thymian. In der Sprechstunde zeigen wir Ihnen gern, wofür sich die Kräuter in der Küche eignen.</p><p>Schauen Sie beim nächsten Besuch gern vorbei. Wir freuen uns auf Sie.</p>`,
+  );
+  await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+  await h1(p, subject);
+  await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+
+  const picture = p.frameLocator('iframe[title="Vorschau der Mail (HTML)"]').getByRole('img', { name: 'Drei Töpfe mit Kräutern' });
+  for (const [device, size] of [['rechner', { width: 1280, height: 900 }], ['handy', HANDY]]) {
+    for (const scheme of ['light', 'dark']) {
+      await p.setViewportSize(size);
+      await p.emulateMedia({ colorScheme: scheme });
+      await p.reload();
+      await h1(p, subject);
+      if (device === 'handy') await umschalter(p, 'Vorschau').click();
+      await picture.waitFor();
+      let width = 0;
+      for (let i = 0; i < 100 && !width; i++) {
+        width = await picture.evaluate((img) => (img.complete ? img.naturalWidth : 0));
+        if (!width) await p.waitForTimeout(100);
+      }
+      assert.equal(width, 600, `${device}/${scheme}: the image of the accepted draft is not shown`);
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `page scrolls sideways (${device})`);
+      if (!dir) continue;
+      // The preview sits below the header on the phone: bring its picture into view.
+      if (device === 'handy') await p.getByRole('group', { name: 'Ansicht' }).evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 68));
+      await p.evaluate((text) => {
+        const note = document.createElement('div');
+        note.id = 'shot-caption';
+        note.textContent = text;
+        Object.assign(note.style, { position: 'fixed', left: '0', right: '0', bottom: '0', zIndex: '999', padding: '10px 14px',
+          background: '#ffe27a', color: '#111', font: '600 15px/1.35 system-ui, sans-serif', borderTop: '2px solid #111' });
+        document.body.append(note);
+      }, `Hier prüfen: Der Entwurf wurde angenommen, die Vorschau zeigt das Bild (${device === 'handy' ? 'Handy' : 'Rechner'}, ${scheme === 'light' ? 'hell' : 'dunkel'}).`);
+      await p.waitForTimeout(500);
+      await p.mouse.move(0, 0);
+      await p.screenshot({ path: `${dir}/accepted-${device === 'handy' ? 'phone' : 'desktop'}-${scheme}.png` });
+      await p.evaluate(() => document.getElementById('shot-caption').remove());
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(RECHNER);
+
+  // And the mail that goes out carries the same image.
+  await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+  await mail(REDAKTION, subject);
+  const found = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${REDAKTION}"`)}`)).json();
+  const sent = found.messages.find((m) => m.Subject.includes(subject));
+  const message = await (await fetch(`${API}/api/v1/message/${sent.ID}`)).json();
+  assert.ok(message.HTML.includes(`src="${source}"`), 'test mail lost the image');
+}
+
 // ---------------------------------------------------------------- Ein Wort für „cleaned“: dauerhaft ausgeschlossen
 sql(`UPDATE contacts SET status = 'cleaned' WHERE email = '${leserAdresse}'`);
 await nav(p, 'Empfänger');

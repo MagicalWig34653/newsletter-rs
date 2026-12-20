@@ -130,6 +130,7 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   ist eine Fehlerquelle.
 - **Kleiner eigener ZIP-Leser mit `flate2`** (war schon im Abhängigkeitsbaum) statt des Crates `zip`. Grund:
   `zip` bringt mehrere neue Crates mit; gebraucht werden nur Inhaltsverzeichnis, Deflate und Prüfsumme.
+  **Ersetzt am 20.12.2026** (unten: „ZIP nur noch mit dem Crate `zip`“).
 - **Unbekanntes CSV im ZIP bricht ab**, `nonsubscribed_…` und SMS werden genannt, aber nicht übernommen.
   Grund: Nichts fehlt unbemerkt, und niemand wird ohne Anmeldung angeschrieben.
 - **`UNSUB_TIME`/`CLEAN_TIME` im Feld der Angemeldeten wird abgelehnt.** Grund: Sonst würden Abgemeldete wieder
@@ -1621,6 +1622,60 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
   nicht; „Bestätigungs-Mail aus“ gilt je Kunde (Einstellung des Standard-Newsletters).
 - **Namen:** Die vor der Regel „Code nur Englisch“ geschriebenen deutschen Namen aus Stufe C sind unverändert übernommen;
   Neues ist englisch. Umbenennen gehört zur laufenden Umstellung des Altcodes.
+## 2026-12-18 – Personen über alle Kunden zuordnen (Karte 8466046A)
+
+**Entscheidung:** Eine Seite je Person (nur Superadmins, unabhängig vom gewählten Kunden) zeigt alle Kunden mit
+Gruppen. Den letzten Kunden zu entfernen sperrt den Zugang; Zugehörigkeit und Gruppen bleiben stehen. Wer neu
+Zugang bekommt, erhält den Hinweis wie beim Verbinden eines Kontos (ADR vom 7.12.), ohne Mailserver dort oder bei
+Sperre keinen. Weitere Angaben je Person gehören auf dieselbe Seite.
+
+**Grund:** Jede Person braucht mindestens einen Kunden; ohne ihn würde sie beim nächsten Start wieder dem ersten
+zugeordnet. Mit der Sperre stellt „Entsperren“ den alten Stand her, ein eigener Zustand „ohne Kunde“ entfällt.
+
+## 2026-12-19 – Anderem Kunden zuweisen: Bau ohne Review (Karte 8466046A)
+
+Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. Bau-Konzept:
+`docs/konzept/assign.md`. Ersetzt die offenen Zuweisen-Fragen 1–7 aus dem Eintrag zum Lebenszyklus.
+
+- **Ein Weg:** „Anderem Kunden zuweisen“ am Objekt, ein Dialog mit Vorschau; per MCP `customer_assign`. **Grund:**
+  keine zweite Seite und kein zweiter Knopf für dasselbe.
+- **Recht:** nur wer alle Kunden verwaltet. **Grund:** die Aktion reicht über die Grenze zweier Kunden.
+- **Empfänger und Tags** nur mit Haken „Einwilligung gilt beim neuen Kunden“. **Grund:** das System kann es nicht prüfen.
+- **Gleiche Adresse** wird zusammengeführt, abgemeldet bleibt abgemeldet, beide Nachweise bleiben.
+- **Newsletter zuweisen** führt in den vorhandenen Newsletter des Ziels zusammen. **Grund:** heute je Kunde einer.
+- **Alte Versände:** beim alten Kunden bleiben Zahlen ohne Adresse.
+- **Formular zuweisen:** die Website wird mit dem alten Schlüssel noch 30 Tage angenommen. **Grund:** keine
+  Anmeldung geht verloren.
+
+## 2026-12-19 – Zuweisen: Nachträge nach der Abnahme f-4a9d15a3 (Karte 8466046A)
+
+- **Seite der Person** gehört zum Bau (nicht mehr offene Frage 8); nur dort steht der Knopf, je Kunde ein Block.
+- **Letzten Kunden entfernen** sperrt; die gesperrte Seite zeigt nur Grund, „Entsperren“ und die gespeicherte Zuordnung.
+- **Kein „Rückgängig“-Knopf;** was Zurückweisen nicht herstellt, steht fett im Dialog.
+- **Alte Links** über eine Link-Gruppe je Kunde (`mandanten.link_group`) und `former_link_tokens` für beim
+  Zusammenführen aufgelöste Einträge. **Grund:** Paare zweier Kunden brechen, sobald etwas über drei Kunden wandert.
+- **Wer alle Kunden verwaltet** wird beim Entfernen des letzten Kunden nicht gesperrt (braucht keine Zuordnung).
+- **Tag, den ein Entwurf wählt,** ist nicht zuweisbar; Entwurf mit beim Ziel fehlendem Tag ebenso. **Grund:** ohne
+  Auswahl ginge der Entwurf an alle.
+- **Wörter:** Person, „gehört zu“, Anmeldung (Passwort, Passkeys), Vorschau.
+
+## 2026-12-20 – Zuweisen: Entscheidungen beim Bau (Karte 8466046A)
+
+- **Bestätigung:** Jedes Zuweisen verlangt Passkey oder Passwort wie andere sensible Änderungen; die Vorschau nicht.
+  **Grund:** die Aktion lässt sich nicht einfach zurücknehmen.
+- **Hinweis-Mail** beim Zuweisen einer Person ohne eigene Mail-Rückfrage. **Grund:** die Vorschau sagt es schon.
+- **MCP:** `customer_assign` nimmt Gruppen als Namen (`groups` statt `group_ids`) und Objekte wahlweise als `names`
+  mit `source_customer`. **Grund:** ein Assistent kennt Namen, keine Nummern.
+- **Empfänger:** Die Auswahlkästchen erscheinen erst nach „Empfänger auswählen“. **Grund:** eine feste zusätzliche
+  Spalte bricht bei mittlerer Breite die Zeilen um, und die Liste springt beim Laden.
+
+Nachtrag nach der Abnahme (20.12.2026):
+
+- Gruppen einer Person ändert die Verwaltung aller Kunden nur auf der Seite der Person („Kunden und Gruppen“).
+  „Gruppen ändern“ in der Liste bleibt für alle anderen.
+- Der Sperrgrund kommt aus dem letzten Protokoll-Eintrag der Sperre; ohne Grund: „In der Benutzerliste gesperrt“.
+- Protokoll zum Zuweisen: „Art „Name“; neuer bzw. bisheriger Kunde; Nr.“. Bei Adresse und Website-Anbindung
+  ohne Nummer (sie gehören zum Kunden selbst). Ältere Einträge bleiben, wie sie sind.
 
 ## 2026-12-19 – Release-Kanal aus der Vorlage, neuer Name (Karte 7DB10F41)
 
@@ -1632,6 +1687,177 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
 - **Alter Name:** wird gelesen, die `.env` wird nicht umgeschrieben. Checkt `stable` Skripte eines älteren Releases
   aus, die nur den alten Namen kennen, schreibt das Update ihn dazu. **Grund:** sonst fiele die Installation dort auf
   `rolling`.
+
+
+## 2026-12-19 – Website-Schlüssel nur noch aus der Schlüsseldatei (Karte FB752439)
+
+- **Entscheidung:** In der Verwaltung entsteht der Website-Schlüssel nur über „Schlüsseldatei erzeugen“ (Karte „Adresse
+  in E-Mails“). Das Tippfeld auf „Einstellungen“ entfällt, `POST /verwaltung/api/einstellungen` nimmt keinen Schlüssel
+  mehr an (leer heißt weiter „Anbindung entfernen“). Turnstile ist kein Pflichtpartner des Schlüssels; ohne Geheimnis
+  lehnt die Sicherheitsprüfung ab, ohne Cloudflare zu fragen. Schreibstelle ist auch für den erzeugten Schlüssel
+  `angaben_setzen` (setzt `website_uebernommen`, steht im Protokoll). Vorhandene Schlüssel und die einmalige Übernahme
+  aus der Server-Konfiguration bleiben.
+- **Grund:** Zwei Wege zum selben Wert; nach der erzeugten Datei ohne Turnstile scheiterte jedes Speichern der Seite
+  (422). Ein erzeugter Schlüssel ist lang genug und nie doppelt, die Prüfungen für getippte Werte entfallen.
+
+## 2026-12-20 – E2E: eine Umgebung für jeden Programmstart (Karte 8634AD31)
+
+- **Entscheidung:** Server, Unterkommandos und MCP-Prozess der E2E-Tests starten über `program()` in `tests/e2e.rs`;
+  nur Tests, die bewusst eine abweichende Umgebung prüfen, bauen ihren Start selbst.
+- **Grund:** Rest aus „Doppeltes zusammenführen“: dieselbe Umgebung stand viermal da und war schon auseinandergelaufen.
+
+## 2026-12-19 – Grenzen beim Vergeben und Entfernen von Rechten (Karte 4D51570F, Teil 1)
+
+- **Entscheidung:** Eine zentrale Prüfung (`rechte::Zugriff::covers`): Niemand vergibt, ändert oder entfernt mehr, als
+  er selbst darf; beim Ändern einer Gruppe zählt der Stand davor und danach. Superadmins ändert nur ein Superadmin,
+  auch bei nur einem Kunden (die automatische Beförderung beim Sperren entfällt). Jede Person braucht mindestens eine
+  Gruppe; „Entfernen“ nimmt die Mitgliedschaft beim Kunden, ohne weiteren Kunden wird der Zugang gesperrt (nicht
+  gelöscht). Jedes Chat-Werkzeug verlangt das Chat-Recht und dasselbe Recht wie in der Verwaltung; der Bereich ist die
+  Schnittmenge. MCP-Werkzeuge zur Personenverwaltung kommen in diesem Teil nicht dazu.
+- **Grund:** Konzept `docs/konzept/rights.md` (Karte 7425E3BB, angenommen). Vorher ließ sich die eigene Berechtigung
+  überschreiten, und der Chat durfte mehr als die Oberfläche.
+- **Folge:** Eigene Gruppen mit Chat-Recht ohne Verwaltungsrecht (etwa ohne „Versände freigeben“) verlieren das
+  jeweilige Werkzeug, bis das Häkchen gesetzt ist.
+Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperson deren Rechte erbt“ zur Anmeldung.
+
+## 2026-12-20 – Abmelden: eine Funktion auch für den Eintrag der Person (Karte 344A1204)
+
+- **Entscheidung:** Neben `unsubscribe_abos` setzt nur `unsubscribe_contact` (`src/abos.rs`) die Person selbst auf
+  „abgemeldet“; Abmelde-Link und Verwaltung rufen beide, offene Anfragen samt Adresswechsel werden gleich geräumt.
+  Ersetzt für das Abmelden die Nennung von `mark_unsubscribed` (19.12.), das mit Stufe C entfallen ist.
+- **Grund:** Die zwei Abfragen waren auseinandergelaufen: Über den Link blieb eine offene Anfrage stehen.
+
+## 2026-12-19 – Nachtrag aus der Abnahme: Umgebung nur in `config.rs`, Bild-Regel liest `src`, eine Meldung (Karte B30C77D5)
+
+- **Entscheidung:** Berichtsadresse, Testadressen, Foto-Quellen und Import-Ordner liest nur `config.rs` (auch die Liste der
+  veralteten Variablen). `fotos::images_allowed` liest die Attribute eines `<img>` einzeln und wertet das erste `src` aus.
+  Alle drei Eingänge melden `fotos::IMAGE_RULE_MESSAGE`; der Assistent hängt nur seinen nächsten Schritt an.
+- **Grund:** K11 gehört zu dieser Karte (ersetzt „später“ im Eintrag „Eine Regel, eine Stelle“ vom 19.12.). Die Textsuche nach „src“ lehnte gültige
+  Bilder ab (`srcset` vor `src`) und ließ `data:`-Bilder mit `data-src` durch. Ein HTML-Parser als neue Abhängigkeit lohnt
+  für diese eine Prüfung nicht.
+
+## 2026-12-20 – ZIP nur noch mit dem Crate `zip` (Karte FBC64D4F)
+
+- **`import::zip_lesen` liest mit `zip::ZipArchive`**; der eigene Leser und die direkte Abhängigkeit `flate2`
+  sind entfernt. Ersetzt den Punkt „Kleiner eigener ZIP-Leser“ vom 4.12.
+- **Grund:** `zip` ist seit `54e8120` ohnehin im Programm (`src/website_files.rs`); zwei Lösungen für ZIP
+  sind eine zu viel.
+- **Unverändert:** 50 MB je Datei, Prüfsumme, deutsche Meldungen, unbekanntes CSV bricht ab, ein
+  Kennwort irgendwo im Archiv lehnt alles ab.
+- **Bekannte Abweichung:** Stehen zwei Dateien mit exakt demselben Pfad im Archiv, liest `zip` nur die
+  letzte (vorher beide). Ein Export aus Mailchimp enthält das nicht.
+
+## 2026-12-19 – Tags zuordnen mit oder ohne Bestätigung, Gruppen (Karte BD23868F, Teil 1)
+
+- **Entscheidung:** Der Newsletter-Tag ist keine Zeile in `tags`, sondern das Abo selbst (`contacts.status`, in
+  `abos` gespiegelt). Er wird nur angeboten, solange der Kunde genau einen Newsletter hat. **Grund:** keine zweite
+  Zuordnung neben der vorhandenen; mehrere Newsletter verlegt erst Stufe D in die Abos.
+- **Entscheidung:** „Ohne Bestätigung“ schreibt den Tag und dazu einen Eintrag mit `ohne_bestaetigung`
+  (Fassung `staff`, Quelle Verwaltung oder Assistent). Versand, Austragen-Link und Nachweis bleiben damit dieselben.
+  Nie bestätigte Adressen werden dabei übersprungen.
+- **Entscheidung:** Wer den Newsletter abgemeldet hat, wird bei **jedem** Tag übersprungen, mit und ohne Mail.
+  **Grund:** im Zweifel keine Mail; aufheben kann eine Abmeldung nur die Person selbst.
+- **Entscheidung:** Bestätigungs-Mails beim Zuordnen gehen über die Warteschlange `confirmation_queue` im
+  Versandlauf und zählen in die Grenzen des Mailservers. Endgültig abgelehnte bleiben stehen („erneut senden“),
+  die offene Anfrage wird zurückgenommen.
+- **Entscheidung:** Das stille „Tag von Hand setzen“ ist entfallen. Früher so gesetzte Tags bleiben sichtbar und
+  lösen weiterhin keine Mail aus. **Grund:** genau ein Weg zum Zuordnen.
+- **Entscheidung:** Tags setzen und Gruppen ändern braucht `kontakte.aendern` für alle Newsletter, der Newsletter-Tag
+  nur für seinen Newsletter; die Gruppen-Werkzeuge verlangen wie alle (Karte 4D51570F) Chat- und Verwaltungsrecht. Gruppen ändern nie, wer eine Mail bekommt.
+- **Offen für spätere Teile:** Gruppen und „Tag entfernen“ für mehrere Adressen in der Oberfläche (heute
+  Assistent bzw. einzeln an der Adresse), Filter, Umbenennung zu „Rollen“, Ersatz des Knopfs „Empfänger
+  abmelden“ durch das Entfernen mit Grund.
+- **Entscheidung:** Trägt der einzige Newsletter noch den Vorgabenamen „Newsletter 1“, heißt sein Tag „Newsletter“.
+  **Grund:** der Vorgabename ist intern und erscheint nirgends.
+- **Entscheidung:** Die Empfängerliste hat genau eine Auswahl. „Tag setzen“ und (nur für Superadmins) „Anderem
+  Kunden zuweisen“ (Karte 8466046A) wirken auf dieselben Haken; der Knopf „Empfänger auswählen“ ist entfallen.
+  Beim Umzug verlässt eine Adresse die Kontakt-Gruppen des alten Kunden, eine wartende Bestätigungs-Mail geht mit.
+
+## 2026-12-20 – Rechte je Kunde: Grund je gesperrter Gruppe, „entfernt“ neben „gesperrt“ (Karte 4D51570F)
+
+- **Entscheidung:** Der Server nennt je gesperrter Gruppe den Grund (`Zugriff::beyond`, dieselbe Prüfung wie
+  `covers`). Gesperrte Kästchen sind in der ganzen Verwaltung gestrichelt und gefüllt.
+- **Entscheidung:** Entfernen beim einzigen Kunden sperrt weiter nur den Zugang, merkt sich aber `users.removed_at`
+  (Migration 0038, nur Hinzufügen). Die Liste zeigt „entfernt“ statt „gesperrt“; Sperren und Entsperren löschen die
+  Marke. Eine nur gesperrte Person lässt sich noch entfernen.
+- **Grund:** Abnahme 20.12.: Nach dem Entfernen war der Zustand nicht von einer Sperre zu unterscheiden.
+- **Offen (Lino):** Ob „Sperren“ neben „Entfernen“ bleibt. Bis dahin bleiben beide, mit Erklärung über der Liste.
+
+## 2026-12-20 – Tägliche Sicherung bei der Einrichtung (Karte 498B4CF0)
+
+- **Entscheidung:** `setup.sh` (Swarm und Compose) fragt einmal nach der täglichen Sicherung; `scripts/daily-backup.sh`
+  schreibt `/etc/cron.d/newsletter-daily-backup` (03:15 Uhr, als Besitzer der `.env`) und führt nachts denselben Weg aus
+  wie `update.sh` (`NEWSLETTER_BACKUP_COMMAND`, sonst `backup-db.sh` bzw. `backup.sh`). `healthcheck.sh --setup` zählt nur
+  eine cron-Datei, die auf die eigene `.env` zeigt; eine fremde wird nie überschrieben. Ändern lässt sich daran nichts per
+  `settings.sh`: Abschalten heißt Datei löschen, die Werte liest jeder Lauf frisch aus `.env`.
+- **Grund:** `healthcheck.sh` meldete die Sicherung als offen, ohne dass ein Skript sie einrichten konnte. Kein zweiter
+  Sicherungsweg (Eintrag vom 16.12.).
+
+## 2026-12-20 – Gemeinsame Mailserver für mehrere Kunden (Karte E452AA2C)
+
+- **Entscheidung:** Gebaut nach den Empfehlungen des Konzepts „Globale Mailserver“ (Branch
+  `docs/global-mail-servers`). Die auf der Karte verlangte Abnahme dieses Konzepts durch Lino lag nicht vor; der
+  Auftrag verlangte Bauen und Zusammenführen. Kein Deploy. Der Code ist per Revert umkehrbar; in der Datenbank
+  nur, solange kein gemeinsamer Server angelegt ist (die Vorversion kommt mit einem Server ohne Kunde nicht zurecht).
+- **Entscheidung:** Ein gemeinsamer Mailserver ist eine Zeile in `mailserver` ohne Kunde. Freigabe und eigener Absender
+  stehen je Kunde daneben; „alle Kunden“ gilt auch für später angelegte. Die Sicht `customer_mailservers` ist die
+  einzige Quelle dafür, wer welchen Server mit welchem Absender und Standard sieht. **Grund:** Versand, Anmeldung und
+  Verwaltung können nicht auseinanderlaufen.
+- **Entscheidung:** Nur wer alle Kunden verwaltet, legt an, ändert, gibt frei und löscht. Kunden sehen Name, Absender
+  und Grenzen, keine Zugangsdaten. Standard wird nie von selbst gewählt.
+- **Entscheidung:** Entziehen und Löschen sind gesperrt, solange ein Kunde den Server als Standard nutzt oder ein
+  Versand offen ist; die Meldung nennt die Kunden. Die Grenzen je Server gelten für alle Kunden zusammen.
+- **Entscheidung:** Der Assistent setzt nie Passwörter und ändert das Ziel eines benutzten Servers nicht.
+- **Entscheidung:** Alles auf der Seite „Mailserver“, keine zweite Seite.
+- **Offen gegenüber dem Konzept:** Freigegebene Versände frieren die geprüfte Server-Konfiguration nicht ein, und
+  fertige Berichte behalten den Servernamen nicht; beides verhält sich wie bisher bei eigenen Servern.
+
+## 2026-12-20: Änderungen an einem genutzten gemeinsamen Mailserver (Karte E452AA2C, nach der Abnahme)
+
+- Entscheidung: Nutzt ein Kunde den Server (Standard oder offener Versand), wird ein neues Ziel, Passwort oder ein
+  neuer Absender erst gespeichert, wenn eine Test-Mail mit genau diesen Angaben an die ändernde Person rausging.
+  Freigegebene Versände behalten Absender und Server; ändert sich Server, Port, Verschlüsselung oder Benutzer, werden
+  sie angehalten und bewusst fortgesetzt. Berichte behalten den Servernamen.
+- Grund: Konzept „Globale Mailserver“, Seite 2. Eine automatische Test-Mail beim Speichern braucht keinen zweiten
+  Bedienschritt und prüft Passwort, Ziel und Absender zusammen.
+- Gilt nur für gemeinsame Server; eigene Server eines Kunden verhalten sich wie bisher.
+- Damit erledigt: die beiden Punkte „Offen gegenüber dem Konzept“ oben. Weiter offen: der „Betriebsstatus“ auf der
+  Kundenkarte; ein Ausfall erscheint am betroffenen Versand und in der Übersicht.
+
+## 2026-12-20 – Server-Ordner nur mit Branch `deploy`, ohne Geschichte (Karte 9CF3423A)
+
+- **Klonen und Holen:** `git clone --depth 1 --single-branch -b deploy`; neue Betriebsdateien mit
+  `scripts/pull-deploy.sh` (dieselbe Funktion nutzt `update.sh`), nicht mit `git pull`. Grund: Ohne das holt der
+  Server jeden Branch samt Bildern und PDFs (rund 800 MB statt unter 1 MB).
+- **Bestand:** einmalig nach der Anleitung „Bestehenden Ordner verkleinern“, an Ort und Stelle. Grund: `.env`,
+  `backups/` und eigene Branches müssen nicht umziehen.
+- **Prüfung auf eigene Commits:** vorher wird die ganze Geschichte nur von `deploy` geholt (klein). Grund: Nach einem
+  flachen Fetch von Hand sah ein unveränderter Ordner aus wie einer mit eigenen Commits. Die Versions-Tags `v*`
+  hielten dabei allein rund 370 MB fest.
+- **Sicherungen** bleiben in `backups/` im Projektordner; Anzahl über `NEWSLETTER_BACKUP_KEEP` (Standard 14). Grund:
+  Begrenzt war schon, nur nicht einstellbar; `update.sh`, `healthcheck.sh` und `restore-db.sh` arbeiten dort.
+- **Keine großen PDFs/Bilder** mehr committen (ab 200 KB an die Karte); Historie wird nicht umgeschrieben. Gemergte
+  Branches werden gelöscht. Grund: Jeder volle Klon lädt sie mit.
+
+## 2026-12-20 – Eigener Mailserver wird nachträglich gemeinsam (535C313E)
+
+- **Entscheidung:** Wer alle Kunden verwaltet, macht beim Bearbeiten aus dem eigenen Mailserver eines Kunden einen
+  gemeinsamen. Es bleibt dieselbe Zeile: Passwort, Grenzen und offene Versände hängen weiter daran; war er beim
+  Kunden Standard, bleibt er das. Der umgekehrte Weg ist nicht vorgesehen. **Grund:** Sonst müsste man den Server
+  neu anlegen und das Passwort neu eintragen; zurück wäre offen, welchem Kunden die Zugangsdaten gehören.
+- **Entscheidung:** Beim Freigeben bleiben Zugangsdaten und Absender unverändert, und schon freigegebene Versände des
+  bisherigen Kunden behalten den geprüften Stand. **Grund:** Änderungen an einem benutzten gemeinsamen Server brauchen
+  eine Test-Mail (E452AA2C); das Freigeben darf daran nicht vorbeiführen.
+
+## 2026-12-20 – Verbindung und DNS prüfen: auf „Mailserver“, ohne Mail (535C313E)
+
+- **Entscheidung (Auftrag Lino 20.12.):** „Verbindung testen“ je Mailserver prüft Verbindung, Anmeldung, Absender und
+  die Domain-Einträge SPF, DKIM, DMARC und MX. Ersetzt für diese vier Einträge „Die automatische Prüfung kommt auf die
+  Seite ‚Zustellung‘“ (18.12., Paket A aus `konzept/zustellbarkeit.md`). Prüf-Mail, Rückwärtsauflösung und Sperrlisten
+  bleiben bei Paket C; eine spätere Seite „Zustellung“ zeigt höchstens den Stand und verweist hierher.
+  **Grund:** Die Prüfung gehört zum Einrichten des Servers, und sie steht an genau einer Stelle.
+- **Entscheidung:** Beim Absender meldet das Programm nur `MAIL FROM` an und nimmt es zurück; geprüft wird der
+  gespeicherte Stand. **Grund:** Keine Mail, und das gespeicherte Passwort geht nie an ein ungespeichertes Ziel.
 
 ## 2026-12-20 – Tests warten auf Zustand, nicht auf Zeit (Karte A1355D21)
 

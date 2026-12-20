@@ -25,6 +25,7 @@
 #   6b. Zweiter Lauf, neue Erstinstallation mit Sonderwerten: --port, --replicas, --website-key-file,
 #      --turnstile-secret-file, --backup-command (läuft vor Installation und Update), --admin-email/--admin-name
 #   6c. Schlüsselwechsel: settings.sh --rotate, --redeploy (App verschlüsselt neu), Rückweg
+#   6a. daily-backup.sh on the manager, a real cron daemon creates a backup, healthcheck.sh --setup sees it
 #   7. Bestand: Einrichtung mit den Skripten und dem veröffentlichten Abbild von ALT_REF mit Standardwerten (ganze
 #      Adresse samt ssl-mode=required als Secret, Migration scheitert), dann update.sh von heute (stellt selbst um),
 #      Rückweg auf das alte Abbild, wieder vor, Datenbank per settings.sh ändern (falsches und richtiges Passwort)
@@ -114,9 +115,15 @@ for _ in $(seq 1 60); do curl -fs "$MAILPIT/api/v1/info" >/dev/null && break; sl
 curl -fs "$MAILPIT/api/v1/info" >/dev/null || fehler "Mailpit nicht erreichbar"
 log "Test-MariaDB und Mailpit laufen (eigener Stack newsletter-test)"
 
-# Projektordner wie der Checkout von deploy (kein Git: update.sh prüft lokale Änderungen nur in einem Checkout).
+# Projektordner wie auf dem Server: Checkout nur des Branches deploy, ohne Geschichte (update.sh prüft lokale Änderungen
+# nur in einem Checkout).
+ORIGIN=$TMP/deploy-origin
 P=$TMP/srv/newsletter
-deploy/branch/export.sh "$P"
+deploy/branch/export.sh "$ORIGIN"
+go() { git -C "$ORIGIN" -c user.name=smoke -c user.email=smoke@example.test "$@"; }
+git init -q -b deploy "$ORIGIN"
+go add -A && go commit -qm "deploy 1"
+git clone -q --depth 1 --single-branch -b deploy "file://$ORIGIN" "$P"
 PUB=http://localhost:${APP##*:} # so erreicht auch der Browser des E2E den Stack (WebAuthn bindet an den Namen localhost)
 U=$P/deploy/swarm/update.sh
 S=$P/deploy/swarm/settings.sh
@@ -243,6 +250,13 @@ docker config rm "${STACK}_deployment-lock" >/dev/null || fehler "fremde Sperre 
 log "Sperre: zweiter Lauf und unerreichbarer Docker brechen ab, .env unverändert"
 
 log "5. Update auf $TAG_B und Rückweg"
+echo "# smoke: newer operating files" >>"$ORIGIN/README.md"
+go commit -qam "deploy 2"
+ENV_VORHER=$(cat "$P/.env")
+"$P/scripts/pull-deploy.sh" || fehler "pull-deploy.sh scheitert"
+[[ "$(git -C "$P" rev-parse HEAD)" == "$(go rev-parse HEAD)" ]] || fehler "Ordner nicht auf dem neuen deploy-Stand"
+[[ "$(git -C "$P" rev-list --count HEAD)" == 1 && "$(cat "$P/.env")" == "$ENV_VORHER" ]] || fehler "pull-deploy.sh: Geschichte geholt oder .env geändert"
+log "Betriebsdateien nachgezogen: $(du -sh "$P/.git" | cut -f1 | tr -d ' ') in .git, .env unverändert"
 "$U" --tag "$TAG_B" --yes 2>&1 | tee "$TMP/update.out" || fehler "Update scheitert"
 grep -q 'Sicherung vorher: scripts/backup-db.sh' "$TMP/update.out" || fehler "update.sh nennt die eingebaute Sicherung nicht"
 VOR_UPDATE=$(compgen -G "$P/backups/newsletter-*" | head -1 || true)
@@ -294,6 +308,29 @@ tail -1 "$TMP/e2e.log"
   { cat "$TMP/admin.out"; fehler "admin.sh scheitert"; }
 grep -q "verwaltung/einrichten" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
 log "Von null: Einrichtungslink aus admin.sh, Passkey, Einladung per Mail, erste Anmeldung der eingeladenen Person, Test-Mail: grün"
+
+log "6a. Daily backup: installed on the manager, run by a real cron daemon"
+# The manager is the throwaway container itself: the script and cron run there, not on this host.
+auf_manager() { env -u DOCKER_HOST docker exec "$C" "$@"; }
+auf_manager apk add -q bash cronie coreutils curl
+auf_manager chown root "$P/.env" # cron needs a user name for the owner of .env; this host's uid has none there
+auf_manager bash "$P/scripts/daily-backup.sh" || fehler "daily-backup.sh does not install the cron file"
+auf_manager bash "$P/deploy/swarm/healthcheck.sh" --setup >"$TMP/daily.out" 2>&1 || { cat "$TMP/daily.out"; fehler "healthcheck.sh --setup fails"; }
+grep -q "tägliche Sicherung eingerichtet" "$TMP/daily.out" || { cat "$TMP/daily.out"; fehler "healthcheck.sh does not see the daily backup"; }
+auf_manager sh -c "ls -d '$P'/backups/newsletter-* 2>/dev/null || true" >"$TMP/daily.before"
+auf_manager sed -i 's/^15 3 \* \* \*/* * * * */' /etc/cron.d/newsletter-daily-backup # every minute instead of 03:15
+auf_manager crond
+daily_neu() { # a finished backup folder that was not there before
+  auf_manager sh -c "ls '$P'/backups/newsletter-*/SHA256SUMS" 2>/dev/null | sed 's,/SHA256SUMS$,,' | grep -vxFf "$TMP/daily.before" | head -1
+}
+NEU=""
+for _ in $(seq 1 90); do NEU=$(daily_neu || true); [[ -z "$NEU" ]] || break; sleep 2; done
+# shellcheck disable=SC2016 # expands on the manager
+auf_manager sh -c 'kill "$(cat /var/run/crond.pid)"; rm /etc/cron.d/newsletter-daily-backup'
+[[ -n "$NEU" ]] || { auf_manager cat "$P/backups/daily-backup.log" || true; fehler "cron did not create a backup"; }
+auf_manager sh -c "cd '$NEU' && sha256sum -c SHA256SUMS" >/dev/null || fehler "checksums of the daily backup do not match"
+auf_manager rm -rf "$NEU" "$P/backups/daily-backup.log" # written by root
+auf_manager chown "$(id -u)" "$P/.env"
 stack_weg() { # Stack und seine Secrets weg, für die nächste Erstinstallation
   docker stack rm "$STACK" >/dev/null
   for _ in $(seq 1 60); do [[ -z "$(docker network ls -q -f name="${STACK}_intern")" ]] && break; sleep 2; done

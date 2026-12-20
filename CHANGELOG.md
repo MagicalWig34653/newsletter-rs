@@ -5,7 +5,40 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Der Ordner auf dem Server bleibt klein: Die Anleitung klont nur den Branch `deploy` ohne Geschichte, neue
+  Betriebsdateien holt `scripts/pull-deploy.sh`. Bestehende Ordner einmalig verkleinern: Deploy-Anleitung,
+  „Bestehenden Ordner verkleinern“.
+- `NEWSLETTER_BACKUP_KEEP` legt fest, wie viele Sicherungen in `backups/` bleiben (Standard wie bisher 14).
+
+### Neu
+- „Mailserver“: „Verbindung testen“ prüft je Server Anmeldung, Verschlüsselung und Absender Schritt für Schritt und
+  die DNS-Einträge der Absender-Domain (SPF, DKIM, DMARC, MX), mit dem, was einzutragen ist. Es wird keine Mail
+  gesendet. Auch über den Assistenten.
+- Gemeinsame Mailserver: Ein genutzter Server wird erst nach einer Test-Mail mit den neuen Angaben umgestellt;
+  freigegebene Versände behalten Absender und Server (bei neuem Postausgang angehalten, bis sie fortgesetzt werden),
+  Berichte den Servernamen. Ein stockender Versand nennt den Grund, ebenso der Assistent bei einem durch die
+  Serverumstellung angehaltenen Versand.
+- Gemeinsame Mailserver: Wer alle Kunden verwaltet, richtet einen Mailserver einmal ein und gibt ihn für alle oder
+  einzelne Kunden frei, auf Wunsch mit eigenem Absender. Kunden wählen ihn als Standard, ohne Zugangsdaten zu sehen.
+  Rückweg: Sobald ein gemeinsamer Mailserver angelegt ist, läuft die Vorversion nicht mehr mit dieser Datenbank.
+- `setup.sh` bietet die tägliche Sicherung an (Frage im Dialog, sonst `--daily-backup`); bestehende Installationen:
+  `sudo scripts/daily-backup.sh` (Compose: `--compose`).
+
 ### Behoben
+- Ein vorhandener Mailserver lässt sich nachträglich für mehrere Kunden freigeben (Häkchen „Für mehrere Kunden“ beim
+  Bearbeiten, auch über den Assistenten). Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter.
+  Zurückstellen lässt sich das nicht.
+- Karten gesperrter und entfernter Personen sind nicht mehr blass (gut lesbar). Wer eine solche Person neu einlädt,
+  liest, dass sie gesperrt oder entfernt ist und wie „Entsperren“ den Zugang zurückgibt.
+- Rechte je Kunde: Jede gesperrte Gruppe nennt ihren Grund, gesperrte Kästchen sind gestrichelt (auch dunkel
+  erkennbar). Wer entfernt wurde, steht als „entfernt“ statt „gesperrt“ in der Liste, mit Erklärung zum grauen
+  Knopf; über der Liste steht der Unterschied zwischen „Sperren“ und „Entfernen“. Gesperrte Personen lassen sich
+  jetzt entfernen.
+- Die Anleitung im Website-ZIP nennt die englischen Feldnamen und die Fehlerklassen, die die Bibliothek liefert.
+- „Einstellungen“ lässt sich nach „Schlüsseldatei erzeugen“ wieder speichern, auch ohne Turnstile. Den
+  Website-Schlüssel gibt es nur noch als Schlüsseldatei; das Feld zum Eintippen ist entfallen. Vorhandene Schlüssel
+  gelten weiter.
 - „Austragen“ vermerkt den Widerruf auch dann, wenn der Tag inzwischen gelöscht wurde.
 - Die Seite zum Austragen sagt, was der Klick bewirkt; im Bericht bleibt nach dem Versand keine Meldung „wird
   verschickt“ stehen.
@@ -13,6 +46,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Seitenanfang.
 
 ### Geändert
+- Rechte: Niemand kann beim Einladen, bei Gruppen oder bei Rechten mehr vergeben, ändern oder wegnehmen, als er
+  selbst darf. Wer mehr darf, lässt sich nur von jemandem mit mindestens so vielen Rechten ändern. Jede Person braucht
+  mindestens eine Gruppe; zum Entfernen gibt es den eigenen Knopf „Entfernen“.
+- Chat mit dem Assistenten: Jedes Werkzeug verlangt zusätzlich das gleiche Recht wie in der Verwaltung, zum Beispiel
+  „Versände freigeben“ zum Senden. Eigene Gruppen mit Chat-Rechten ohne das passende Verwaltungsrecht bitte nach dem
+  Update prüfen und das Häkchen ergänzen.
 - Der Release-Kanal heißt jetzt `NEWSLETTER_RELEASE_CHANNEL` und steht nicht mehr in `.env.example`:
   Erstinstallationen nehmen `stable`. Der bisherige Name wird weiter gelesen, nichts ist zu ändern.
 - Ohne `NEWSLETTER_PUBLIC_URL` startet das Programm nicht mehr und sagt, was fehlt; bisher zeigten die Links in
@@ -23,6 +62,16 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter-Auswahl einer Gruppe werden zusammen gespeichert oder gar nicht.
 
 ### Neu
+- Tags aus der Empfängerliste setzen, für einzelne oder mehrere Adressen, mit Bestätigungs-Mail oder ohne; vor dem
+  Verschicken steht, wie viele Mails rausgehen. Abgemeldete bekommen nie eine. Kontakt-Gruppen über den Assistenten.
+  Das stille Setzen von Hand ist entfallen.
+- „Anderem Kunden zuweisen“ für Personen, Gruppen, Empfänger, Newsletter, Tags, Formulare, Entwürfe und Versände,
+  Mailserver, Adresse in E-Mails und Website-Anbindung, mit Vorschau, was mitgeht; nur für Personen, die alle Kunden
+  verwalten. Abmelde- und Bestätigungs-Links aus bereits verschickten Mails bleiben gültig.
+- Seite je Person: alle Kunden mit Gruppen ansehen, hinzufügen, entfernen, verschieben. Beides auch beim Assistenten
+  und über MCP (`people`, `person_customers`, `customer_assign`).
+  Das Protokoll nennt Art und Namen des Zugewiesenen, die Seite einer gesperrten Person den Grund. Wer alle
+  Kunden verwaltet, ändert Gruppen auf der Seite der Person („Kunden und Gruppen“).
 - Spam-Einschätzung vor der Freigabe: Am Entwurf steht unter „Test und Freigabe“, ob der Newsletter nach Werbemüll
   aussieht, mit verständlichen Hinweisen (Links, Betreff, Bilder, Absender). Sie warnt nur, rechnet im eigenen
   Programm und gibt nichts an fremde Dienste. Auch im Chat mit dem Assistenten.
@@ -76,6 +125,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   gilt sofort, es geht keine Mail raus, der Einwilligungsnachweis wird trotzdem gespeichert. Wer sich früher
   abgemeldet oder ausgetragen hat, bekommt weiterhin die Bestätigungs-Mail. Die PHP-Bibliothek meldet `sofort`.
   Neue Datenbank-Migration `0029`; vor dem Update wie gewohnt sichern.
+- Seite je Person für die Verwaltung aller Kunden (Benutzerliste → „Kunden“): bei weiteren Kunden Zugang geben,
+  Gruppen setzen, zu einem anderen Kunden verschieben, entfernen. Den letzten Kunden zu entfernen sperrt nach
+  Rückfrage den Zugang. Wer neu Zugang bekommt, erhält eine Hinweis-Mail. Dasselbe im Assistenten mit den
+  Werkzeugen `personen` und `person_kunde`. Alles steht im Protokoll.
 - Interessentenliste: Die eigene Website kann Personen über die PHP-Bibliothek (`vormerken`) für ein Angebot
   vormerken. Erst der Klick in der Mail setzt den Tag, zum Newsletter meldet das niemanden an. Verwaltung und
   Assistent können Tags pflegen, danach filtern und exportieren. Neuer Status „kein newsletter“. Neue
@@ -161,6 +214,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter ab. Eine Freigabe geht bei mehreren Newslettern nur an die Abos des jeweiligen Newsletters.
 
 ### Behoben
+- Gültige `https://`-Bilder werden auch angenommen, wenn `srcset` vor `src` steht; Bilder mit `data:`-Inhalt werden
+  nicht mehr wegen eines `data-src` durchgelassen. Verwaltung, Assistent und Kommandozeile melden dasselbe.
 - Formular-Dialog: „Adresse für Bestätigungen“ steht direkt nach dem Namen, beide Wege heißen überall gleich, und
   Eingabefehler stehen am betroffenen Feld.
 - Verwaltung: Bei „Bewegung reduzieren“ sind die Lade-Platzhalter an der Stelle der Werte wieder zu sehen.

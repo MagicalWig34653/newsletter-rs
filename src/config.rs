@@ -79,9 +79,39 @@ pub struct Config {
     /// Test hook (`NEWSLETTER_LINK_CHECK_LOCAL=on`, E2E build only): the check of a customer address connects to
     /// the program's own listening address and sends the entered address as `Host`.
     pub link_check_local: bool,
+    /// Test hook (`NEWSLETTER_DNS_SERVER=<ip:port>`, E2E build only): the DNS check of a mail server asks this server.
+    pub dns_server: Option<std::net::SocketAddr>,
+    /// Test hook (`NEWSLETTER_SMTP_TEST_ROOT=<PEM file>`, E2E build only): additional root certificate of the
+    /// connection check.
+    pub smtp_test_root: Option<Vec<u8>>,
     /// Nur während eines Schlüsselwechsels: der bisherige Schlüssel (`NEWSLETTER_ENCRYPTION_KEY_OLD`).
     pub schluessel_alt: Option<crate::schluessel::Schluessel>,
+    /// `NEWSLETTER_REPORT_TO`, `NEWSLETTER_MCP_TEST_ADDRESSES` and `NEWSLETTER_FOTO_QUELLEN`: only the source of the
+    /// one-time takeover into the database; afterwards the admin UI applies.
+    pub report_to: Vec<String>,
+    pub test_addresses: Vec<String>,
+    pub photo_sources: Vec<String>,
+    /// Folder the assistant may import from (`NEWSLETTER_MCP_IMPORT_DIR`, a test hook; else `/import` if present).
+    pub import_dir: Option<std::path::PathBuf>,
+    /// Variables of [`OUTDATED_VARIABLES`] that are still set.
+    pub outdated_variables: Vec<&'static str>,
 }
+
+/// Values that used to come from the environment and are now kept in the admin UI: the log says so for every one
+/// that is still set (never a silent override).
+const OUTDATED_VARIABLES: &[&str] = &[
+    "NEWSLETTER_SIGNUP_HEADING",
+    "NEWSLETTER_SIGNUP_INTRO",
+    "NEWSLETTER_SIGNUP_BUTTON",
+    "NEWSLETTER_TOPIC",
+    "NEWSLETTER_ACCENT_COLOR",
+    "NEWSLETTER_CONSENT_VERSION",
+    "NEWSLETTER_REPORT_TO",
+    "NEWSLETTER_MCP_TEST_ADDRESSES",
+    "NEWSLETTER_MCP_HTTP",
+    "NEWSLETTER_FOTO_QUELLEN",
+    "NEWSLETTER_TRUSTED_PROXIES",
+];
 
 /// Einstellungen des Newsletter-Versands (die Grenzen stehen je Mailserver in der Datenbank).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -306,6 +336,19 @@ impl Config {
             }
         }
         let link_check_local = fest("NEWSLETTER_LINK_CHECK_LOCAL", "off").trim() == "on";
+        let dns_server = match fest("NEWSLETTER_DNS_SERVER", "").trim() {
+            "" => None,
+            v => Some(
+                v.parse()
+                    .map_err(|e| format!("NEWSLETTER_DNS_SERVER invalid ({v:?}): {e}"))?,
+            ),
+        };
+        let smtp_test_root = match fest("NEWSLETTER_SMTP_TEST_ROOT", "").trim() {
+            "" => None,
+            v => Some(
+                std::fs::read(v).map_err(|e| format!("NEWSLETTER_SMTP_TEST_ROOT ({v:?}): {e}"))?,
+            ),
+        };
         let mailserver_intern = match fest("NEWSLETTER_MAILSERVER_INTERN", "aus").trim() {
             "an" => true,
             "aus" => false,
@@ -400,6 +443,8 @@ impl Config {
             mcp_http,
             mailserver_intern,
             link_check_local,
+            dns_server,
+            smtp_test_root,
             migrate_on_start,
             passkey,
             website,
@@ -411,6 +456,20 @@ impl Config {
                 .map(|k| crate::schluessel::Schluessel::aus_text(&k))
                 .transpose()
                 .map_err(|e| format!("NEWSLETTER_ENCRYPTION_KEY_OLD: {e}"))?,
+            report_to: crate::mcp::adressliste(&val("NEWSLETTER_REPORT_TO", "")),
+            test_addresses: crate::mcp::adressliste(&val("NEWSLETTER_MCP_TEST_ADDRESSES", "")),
+            photo_sources: crate::fotos::quellen(&val("NEWSLETTER_FOTO_QUELLEN", ""))?,
+            import_dir: gesetzt("NEWSLETTER_MCP_IMPORT_DIR")
+                .map(Into::into)
+                .or_else(|| {
+                    let fixed = std::path::PathBuf::from("/import");
+                    fixed.is_dir().then_some(fixed)
+                }),
+            outdated_variables: OUTDATED_VARIABLES
+                .iter()
+                .copied()
+                .filter(|k| gesetzt(k).is_some())
+                .collect(),
         })
     }
 }
@@ -469,6 +528,7 @@ fn env_mailserver(
         pro_stunde: limit("NEWSLETTER_SEND_PER_HOUR", 60)?,
         pro_tag: limit("NEWSLETTER_SEND_PER_DAY", 500)?,
         standard: true,
+        ..Default::default()
     }))
 }
 
@@ -585,6 +645,29 @@ mod tests {
 
     /// F4 (Audit 03.12.): TLS ist Standard; Klartext nur ausdrücklich und ohne Zugangsdaten.
     /// Card 3797971C: no silent fallback to localhost for the links in mails.
+    /// K11 (card B30C77D5): these variables are read here, not past the configuration.
+    #[test]
+    fn report_test_photo_and_import_settings_come_from_config() {
+        let mut p = MIN.to_vec();
+        p.push(("NEWSLETTER_REPORT_TO", "report@example.test"));
+        p.push((
+            "NEWSLETTER_MCP_TEST_ADDRESSES",
+            "a@example.test, b@example.test",
+        ));
+        p.push(("NEWSLETTER_FOTO_QUELLEN", "https://chat.example.test/path"));
+        p.push(("NEWSLETTER_MCP_IMPORT_DIR", "/srv/import"));
+        let c = load(&p).unwrap();
+        assert_eq!(c.report_to, ["report@example.test"]);
+        assert_eq!(c.test_addresses, ["a@example.test", "b@example.test"]);
+        assert_eq!(c.photo_sources, ["https://chat.example.test"]);
+        assert_eq!(c.import_dir, Some("/srv/import".into()));
+        assert!(c.outdated_variables.contains(&"NEWSLETTER_REPORT_TO"));
+        let c = load(&MIN).unwrap();
+        assert!(
+            c.report_to.is_empty() && c.photo_sources.is_empty() && c.outdated_variables.is_empty()
+        );
+    }
+
     #[test]
     fn missing_public_url_is_an_error() {
         let without: Vec<_> = MIN

@@ -5,10 +5,15 @@ export type Benutzer = {
   email: string;
   name: string;
   gesperrt: boolean;
+  /** Locked because the person was removed from their only customer. */
+  removed?: boolean;
   letzte_anmeldung: string | null;
   angelegt: string;
   eingerichtet: boolean;
   gruppen: string[];
+  /** In the list of people: may the signed-in person change this one, and remove them here? */
+  changeable?: boolean;
+  removable?: boolean;
   /** Nur in der Benutzerliste: ob „Sperren“ angeboten wird, sonst der Grund. */
   sperrbar?: boolean;
   sperr_grund?: string | null;

@@ -209,6 +209,8 @@ const TESTHAKEN: (&str, &[&str]) = (
         "NEWSLETTER_TURNSTILE_VERIFY_URL",
         "NEWSLETTER_MAILSERVER_INTERN",
         "NEWSLETTER_LINK_CHECK_LOCAL",
+        "NEWSLETTER_DNS_SERVER",
+        "NEWSLETTER_SMTP_TEST_ROOT",
     ],
 );
 const BAUWERT: (&str, &[&str]) = (
@@ -363,6 +365,11 @@ fn env_vorlage_nennt_nichts_was_niemand_liest() {
             }
         }
     }
+    // The backup script lives outside those folders and reads its retention from .env.
+    gebraucht.extend(namen(
+        &ohne_kommentare(&lies("scripts/backup-db.sh")),
+        &[""],
+    ));
     abgleich(".env.example", &vorlage(), &gebraucht, &[]);
 }
 
@@ -477,6 +484,8 @@ fn stacks_haben_interne_stellschrauben_fest() {
         "NEWSLETTER_TURNSTILE_VERIFY_URL",
         "NEWSLETTER_MAILSERVER_INTERN",
         "NEWSLETTER_LINK_CHECK_LOCAL",
+        "NEWSLETTER_DNS_SERVER",
+        "NEWSLETTER_SMTP_TEST_ROOT",
         "NEWSLETTER_IMAGE",
     ];
     for datei in swarm_dateien().into_iter().chain([COMPOSE.to_string()]) {

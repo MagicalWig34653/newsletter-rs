@@ -37,32 +37,6 @@ fn versand_settings(cfg: &Config) -> versand::Settings {
     }
 }
 
-/// Werte, die früher in der Umgebung standen und jetzt in der Verwaltung gepflegt werden: Steht noch einer in
-/// der Umgebung, sagt das Protokoll, dass er nicht mehr gilt (nie ein stilles Überschreiben).
-const VERALTETE_VARIABLEN: &[&str] = &[
-    "NEWSLETTER_SIGNUP_HEADING",
-    "NEWSLETTER_SIGNUP_INTRO",
-    "NEWSLETTER_SIGNUP_BUTTON",
-    "NEWSLETTER_TOPIC",
-    "NEWSLETTER_ACCENT_COLOR",
-    "NEWSLETTER_CONSENT_VERSION",
-    "NEWSLETTER_REPORT_TO",
-    "NEWSLETTER_MCP_TEST_ADDRESSES",
-    "NEWSLETTER_MCP_HTTP",
-    "NEWSLETTER_FOTO_QUELLEN",
-    "NEWSLETTER_TRUSTED_PROXIES",
-];
-
-fn veraltete_variablen_melden() {
-    for k in VERALTETE_VARIABLEN {
-        if std::env::var(k).is_ok_and(|v| !v.trim().is_empty()) {
-            tracing::warn!(
-                "{k} steht noch in der Umgebung, gilt aber nicht mehr: das stellt man jetzt in der Verwaltung ein"
-            );
-        }
-    }
-}
-
 /// Übernimmt `SMTP_*` aus der Umgebung einmalig als Standard-Mailserver (Konzept Mandanten, Abschnitt 4).
 async fn env_uebernehmen(
     cfg: &Config,
@@ -105,25 +79,23 @@ async fn env_uebernehmen(
         thema: cfg.texts.topic.clone(),
         akzentfarbe: cfg.accent_color.clone(),
         einwilligung_version: cfg.consent_version.clone(),
-        rueckmeldung_an: newsletter::mcp::adressliste(
-            &std::env::var("NEWSLETTER_REPORT_TO").unwrap_or_default(),
-        ),
-        pruefadressen: newsletter::mcp::adressliste(
-            &std::env::var("NEWSLETTER_MCP_TEST_ADDRESSES").unwrap_or_default(),
-        ),
+        rueckmeldung_an: cfg.report_to.clone(),
+        pruefadressen: cfg.test_addresses.clone(),
     };
     if newsletter::newsletter::env_uebernehmen(store, &env, chrono::Utc::now()).await? {
         tracing::info!(
             "Werte der Umgebung (Texte, Farbe, Adressen) übernommen; ab jetzt gelten die Einstellungen in der Verwaltung"
         );
     } else {
-        veraltete_variablen_melden();
+        for k in &cfg.outdated_variables {
+            tracing::warn!(
+                "{k} is still set in the environment but no longer applies: it is now set in the admin UI"
+            );
+        }
     }
     let env_installation = newsletter::installation::EnvInstallation {
         mcp_http: cfg.mcp_http,
-        foto_quellen: newsletter::fotos::quellen(
-            &std::env::var("NEWSLETTER_FOTO_QUELLEN").unwrap_or_default(),
-        )?,
+        foto_quellen: cfg.photo_sources.clone(),
         proxys: cfg
             .trusted_proxies
             .0
@@ -217,6 +189,8 @@ async fn run() -> Result<(), Fehler> {
     );
     installation.interne_ziele_erlauben(cfg.mailserver_intern);
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
+    installation.dns_server(cfg.dns_server);
+    installation.smtp_test_root(cfg.smtp_test_root.clone());
     if store.schema_aktuell().await? {
         env_uebernehmen(&cfg, &store, &installation).await?;
     } else {
@@ -321,9 +295,7 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         if let Some(h) = &html
             && !newsletter::fotos::images_allowed(h, &cfg.public_url)
         {
-            return Err("Bilder im HTML brauchen eine Adresse, die mit https:// beginnt. \
-                        Eingebettete Bilder und http://-Adressen zeigen Mail-Programme nicht verlässlich an."
-                .into());
+            return Err(newsletter::fotos::IMAGE_RULE_MESSAGE.into());
         }
         Ok((subject.clone(), text, html))
     };
@@ -478,14 +450,7 @@ fn mcp_server(
         settings: versand_settings(cfg),
         pruefadressen: Vec::new(),
         rueckmeldung: Vec::new(),
-        // Fester Einhängeort im Stack; die Variable ist nur ein Testhaken.
-        import_dir: std::env::var_os("NEWSLETTER_MCP_IMPORT_DIR")
-            .filter(|v| !v.is_empty())
-            .map(Into::into)
-            .or_else(|| {
-                let fest = std::path::PathBuf::from("/import");
-                fest.is_dir().then_some(fest)
-            }),
+        import_dir: cfg.import_dir.clone(),
         installation,
     })
 }
@@ -500,6 +465,8 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
     );
     installation.interne_ziele_erlauben(cfg.mailserver_intern);
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
+    installation.dns_server(cfg.dns_server);
+    installation.smtp_test_root(cfg.smtp_test_root.clone());
     env_uebernehmen(cfg, &store, &installation).await?;
     let server = mcp_server(
         cfg,

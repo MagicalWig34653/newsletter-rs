@@ -1,5 +1,6 @@
 //! Website opt-in forms. Both integrations share the existing interest list and confirmation template.
 
+use crate::hilfe::html_escape;
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -169,6 +170,24 @@ impl Store {
             .ok_or(StoreError::NotFound)
     }
 
+    /// Whether the website of `customer` may still submit the form `public_id`, which belongs to another one now.
+    pub async fn was_form_customer(
+        &self,
+        public_id: &str,
+        customer: u64,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Result<bool, StoreError> {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM former_form_customers WHERE public_id = ? AND customer_id = ? AND valid_until > ?",
+        )
+        .bind(public_id)
+        .bind(customer)
+        .bind(crate::store::millis(now))
+        .fetch_one(self.pool())
+        .await?;
+        Ok(n > 0)
+    }
+
     /// Public lookup across customers. The test proof is needed only in administration.
     pub async fn way_public(&self, public_id: &str) -> Result<(u64, Way), StoreError> {
         let q = format!(
@@ -322,20 +341,13 @@ fn site_key(e: &WayInput) -> Option<String> {
         .map(String::from)
 }
 
-fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
 pub fn install_instructions(integration: Integration) -> &'static str {
     match integration {
         Integration::Domain => {
             "Öffnen Sie die Zielseite im Website-Editor. Fügen Sie im Seiteninhalt an der gewünschten Stelle einen HTML-Codeblock ein und kopieren Sie den ganzen Ausschnitt hinein. Bei einer HTML-Datei kommt der Ausschnitt innerhalb von <body> direkt an die Stelle für das Formular."
         }
         Integration::Php => {
-            "Legen Sie im öffentlichen Webordner Ihrer Website die Datei signup.php an. Kopieren Sie den ganzen Ausschnitt ab der ersten Zeile hinein. Legen Sie die PHP-Bibliothek als newsletter-sdk/src neben den Webordner und hinterlegen Sie den Website-Schlüssel aus „Einstellungen“ als NEWSLETTER_WEBSITE_KEY in der Serverumgebung. Verlinken Sie signup.php von der gewünschten Seite."
+            "Legen Sie im öffentlichen Webordner Ihrer Website die Datei signup.php an. Kopieren Sie den ganzen Ausschnitt ab der ersten Zeile hinein. Legen Sie die PHP-Bibliothek als newsletter-sdk/src neben den Webordner und hinterlegen Sie den Inhalt der Schlüsseldatei als NEWSLETTER_WEBSITE_KEY in der Serverumgebung. Die Datei erzeugen Sie unter „Einstellungen“ bei „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“; gibt es schon eine, verwenden Sie diese. Verlinken Sie signup.php von der gewünschten Seite."
         }
     }
 }
