@@ -447,7 +447,7 @@ async fn anhalten_und_fortsetzen() {
     let s = settings();
     assert_eq!(versand::run_once(&st, &m, &s, t0()).await.unwrap(), 0);
     assert_eq!(st.campaign(id).await.unwrap().status, "paused");
-    st.resume_campaign(id).await.unwrap();
+    st.resume_campaign(id, None).await.unwrap();
     assert_eq!(versand::run_once(&st, &m, &s, t0()).await.unwrap(), 2);
     assert_eq!(st.campaign(id).await.unwrap().status, "done");
     // Ein Entwurf lässt sich nicht anhalten.

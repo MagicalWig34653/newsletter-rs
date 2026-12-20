@@ -12,6 +12,7 @@
   import Laden from '../Laden.svelte';
   import MailSchalter from '../MailSchalter.svelte';
   import Meldung from '../Meldung.svelte';
+  import NewsletterNames from '../NewsletterNames.svelte';
 
   type Eigene = Record<
     'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'rueckmeldung_an' | 'pruefadressen',
@@ -34,6 +35,8 @@
       turnstile: boolean;
     };
     link_address: LinkAddress;
+    /** Those this person may rename. */
+    newsletters: { id: number; name: string }[];
     /** Nur mit dem Recht, sie zu ändern. */
     eigene?: Eigene;
   };
@@ -49,6 +52,7 @@
     rueckmeldung_an: 0,
     kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false, turnstile: false },
     link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [], website_url: null, website_key: false },
+    newsletters: [],
   };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -155,6 +159,10 @@
 {:else}
   <div class="inhalt-ein grid grid-cols-1 gap-4 lg:grid-cols-2">
     {@render karten(d)}
+
+    {#if d.newsletters.length > 0}
+      <NewsletterNames newsletters={d.newsletters} saved={() => laden(true)} />
+    {/if}
 
     {#if !d.eigene}
       <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="texte">

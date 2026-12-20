@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tagsLabel, type AudienceTag, type TagMatch } from '../audience';
   import { onMount } from 'svelte';
-  import { ArrowLeft, Pause, Play } from '@lucide/svelte';
+  import { ArrowLeft, Copy, Pause, Pencil, Play, Send } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, href, zahl, zeit } from '../api.svelte';
   import Laden from '../Laden.svelte';
@@ -15,7 +15,7 @@
   let { id }: { id: string } = $props();
 
   type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tag_match: TagMatch | null };
-  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[]; wartet: string | null; outage: string | null };
+  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[]; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean };
   type Daten = { versand: V; bericht: Bericht; hinweis: string | null };
 
   let d = $state<Daten | null>(null);
@@ -68,6 +68,18 @@
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
 
+  // A sent campaign stays as it was; its content and audience start a new draft.
+  async function copy() {
+    laeuft = true;
+    meldung = null;
+    const r = await anfrage<{ id: number }>('POST', `versaende/${id}/copy`);
+    laeuft = false;
+    if (r.status === 200) {
+      app.meldung = { art: 'ok', text: 'Als neuer Entwurf übernommen. Der versendete bleibt, wie er war.' };
+      geheZu(`/drafts/${r.daten.id}`);
+    } else meldung = { art: 'fehler', text: r.fehler ?? '' };
+  }
+
   const fortschritt = $derived(d && d.bericht.total > 0 ? (d.bericht.sent + d.bericht.failed.length + d.bericht.skipped) / d.bericht.total : 0);
 </script>
 
@@ -91,8 +103,13 @@
     <h1 class="min-w-0 break-words" title={d.versand.betreff}>{d.versand.betreff}</h1>
     {#if d.versand.tags.length}<p class="m-0 text-sm">Empfänger: {tagsLabel(d.versand.tags, d.versand.tag_match)}</p>{/if}
     <p class="m-0 text-muted-foreground">{d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
-    {#if d.versand.status === 'done' && app.darf('superadmin')}
-      <div class="mt-3"><Assign type="campaign" ids={[d.versand.id]} what={`Versand „${d.versand.betreff}“`} ondone={() => geheZu('/campaigns')} /></div>
+    {#if d.versand.status === 'done' && (app.darf('versand.bearbeiten') || app.darf('superadmin'))}
+      <div class="mt-3 flex flex-wrap items-start gap-2">
+        {#if app.darf('versand.bearbeiten')}
+          <Button variant="outline" size="sm" class="min-h-9" disabled={laeuft} onclick={copy}><Copy size={16} aria-hidden="true" />Als neuen Entwurf übernehmen</Button>
+        {/if}
+        {#if app.darf('superadmin')}<Assign type="campaign" ids={[d.versand.id]} what={`Versand „${d.versand.betreff}“`} ondone={() => geheZu('/campaigns')} />{/if}
+      </div>
     {/if}
   </div>
 
@@ -104,17 +121,26 @@
       <section class="rounded-xl border p-5" aria-labelledby="fortschritt">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 id="fortschritt" class="m-0 text-base">Fortschritt</h2>
-          {#if app.darf('versand.freigeben')}
-            {#if b.versand.status === 'approved' || b.versand.status === 'sending'}
-              <Button variant="outline" disabled={laeuft} onclick={() => schalten('anhalten')}><Pause size={16} aria-hidden="true" />Anhalten</Button>
-            {:else if b.versand.status === 'paused'}
-              <Button disabled={laeuft} onclick={() => schalten('fortsetzen')}><Play size={16} aria-hidden="true" />Fortsetzen</Button>
-            {/if}
+          {#if b.versand.status === 'paused'}
+            {@const edit = href(`/campaigns/${b.versand.id}/edit`)}
+            <div class="flex flex-wrap gap-2">
+              {#if b.bericht.release_pending}
+                <!-- Changed text goes out only after a test mail of exactly this version. -->
+                {#if app.darf('versand.bearbeiten') || app.darf('versand.freigeben')}<Button href={edit}><Send size={16} aria-hidden="true" />Testen und fortsetzen</Button>{/if}
+              {:else}
+                {#if app.darf('versand.bearbeiten')}<Button variant="outline" href={edit}><Pencil size={16} aria-hidden="true" />Text ändern</Button>{/if}
+                {#if app.darf('versand.freigeben')}<Button disabled={laeuft} onclick={() => schalten('fortsetzen')}><Play size={16} aria-hidden="true" />Fortsetzen</Button>{/if}
+              {/if}
+            </div>
+          {:else if app.darf('versand.freigeben') && (b.versand.status === 'approved' || b.versand.status === 'sending')}
+            <Button variant="outline" disabled={laeuft} onclick={() => schalten('anhalten')}><Pause size={16} aria-hidden="true" />Anhalten</Button>
           {/if}
         </div>
         <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
           <div class="h-full rounded-full bg-brand transition-[width]" style:width="{Math.round(fortschritt * 100)}%"></div>
         </div>
+        {#if b.versand.status === 'paused' && b.bericht.release_pending}<div class="mt-4"><Meldung art="warnung">Der Text wurde geändert. Der Versand läuft erst weiter, wenn eine Test-Mail mit diesem Stand geprüft und ihr Code eingegeben ist.</Meldung></div>{/if}
+        {#if b.bericht.changed_at}<p class="m-0 mt-3 text-sm">Text am {zeit(b.bericht.changed_at)} geändert. {b.bericht.sent_before_change === 0 ? 'Bis dahin hatte niemand die Mail bekommen.' : `${zahl(b.bericht.sent_before_change)} ${b.bericht.sent_before_change === 1 ? 'Person hatte' : 'Personen hatten'} die Mail schon in der früheren Fassung.`}</p>{/if}
         {#if b.versand.mailserver?.bezeichnung}<p class="m-0 mt-3 text-sm text-muted-foreground">Mailserver: {b.versand.mailserver.bezeichnung}</p>{/if}
         {#if b.versand.pause_reason === 'mail_server_changed'}<div class="mt-4"><Meldung art="warnung">Angehalten: Der Betreiber hat den Mailserver umgestellt und die neuen Angaben mit einer Test-Mail geprüft. Mit „Fortsetzen“ geht der Rest darüber hinaus.</Meldung></div>{/if}
         {#if b.bericht.outage && (b.versand.status === 'approved' || b.versand.status === 'sending')}<div class="mt-4"><Meldung art="warnung">Der Versand stockt. {b.bericht.outage} Neue Versuche laufen von selbst.</Meldung></div>{/if}

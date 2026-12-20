@@ -219,10 +219,10 @@ internes Unterkommando mit derselben Konfiguration wie das Programm:
 
 ```sh
 newsletter campaign create --subject "Betreff" --text text.txt [--html text.html]   # gibt die ID aus
-newsletter campaign update ID --subject "Betreff" --text text.txt [--html text.html] # nur Entwürfe
+newsletter campaign update ID --subject "Betreff" --text text.txt [--html text.html] # Entwürfe und angehaltene
 newsletter campaign test ID pruefer@example.test   # Test-Mail an genau eine Adresse; oben darin der Freigabe-Code
 newsletter campaign approve ID CODE                # freigeben mit dem Code der letzten Test-Mail, gibt die Zahl der Sendungen aus
-newsletter campaign pause ID | resume ID           # anhalten, fortsetzen
+newsletter campaign pause ID | resume ID [CODE]    # anhalten, fortsetzen (CODE nur nach Textänderung)
 newsletter campaign report ID                      # Bericht als JSON
 ```
 

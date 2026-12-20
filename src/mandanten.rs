@@ -378,6 +378,7 @@ pub async fn umbenennen(
     st: &Store,
     id: u64,
     name: &str,
+    way: &str,
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
@@ -399,7 +400,7 @@ pub async fn umbenennen(
         &mut *tx,
         id,
         von,
-        "web",
+        way,
         "kunde.umbenennen",
         ("mandant", Some(id)),
         &name,
@@ -415,6 +416,18 @@ pub async fn angaben_setzen(
     st: &Store,
     a: &Angaben,
     s: &Schluessel,
+    von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    angaben_setzen_via(st, a, s, "web", von, now).await
+}
+
+/// [`angaben_setzen`] with the way of the change for the log (`web`, `mcp`).
+pub async fn angaben_setzen_via(
+    st: &Store,
+    a: &Angaben,
+    s: &Schluessel,
+    way: &str,
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
@@ -488,7 +501,7 @@ pub async fn angaben_setzen(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        way,
         "kunde.angaben",
         ("mandant", Some(st.mandant())),
         &format!("Geändert: {}", geaendert.join(", ")),
