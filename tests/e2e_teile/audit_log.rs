@@ -85,7 +85,7 @@ async fn audit_log_shows_actions_in_words_filters_and_separates_customers() {
     let (s, d) = app.v_get(&w, "audit-log").await;
     assert_eq!(s, 200, "{d}");
     // The first person was created on the server itself.
-    assert_eq!(texts(&d), ["Person eingeladen"], "{d}");
+    assert_eq!(texts(&d), ["Person angelegt"], "{d}");
     assert_eq!(entries(&d)[0]["who"], "Server (Befehlszeile)", "{d}");
     assert_eq!(d["more"], false);
 
@@ -109,7 +109,7 @@ async fn audit_log_shows_actions_in_words_filters_and_separates_customers() {
     assert_eq!(s, 200, "{d}");
     assert_eq!(
         texts(&d),
-        ["Tag angelegt", "Entwurf angelegt", "Person eingeladen"],
+        ["Tag angelegt", "Entwurf angelegt", "Person angelegt"],
         "{d}"
     );
     let draft = &entries(&d)[1];
@@ -161,7 +161,7 @@ async fn audit_log_shows_actions_in_words_filters_and_separates_customers() {
         .v_get(&w, &format!("audit-log?limit=2&before={before}"))
         .await;
     assert_eq!(second["more"], false);
-    assert_eq!(texts(&second), ["Entwurf angelegt", "Person eingeladen"]);
+    assert_eq!(texts(&second), ["Entwurf angelegt", "Person angelegt"]);
 
     // Deleted objects stay readable, without a dead link.
     let (s, d) = app

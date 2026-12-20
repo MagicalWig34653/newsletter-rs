@@ -198,7 +198,7 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Website,
         "Adresse in E-Mails entfernt",
     ),
-    ("benutzer.anlegen", Area::People, "Person eingeladen"),
+    ("benutzer.anlegen", Area::People, "Person angelegt"),
     ("benutzer.sperren", Area::People, "Person gesperrt"),
     ("benutzer.entsperren", Area::People, "Person entsperrt"),
     (
@@ -217,7 +217,17 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::People,
         "Passkey über Link eingerichtet",
     ),
-    ("benutzer.link", Area::People, "Einrichtungslink geschickt"),
+    ("benutzer.link", Area::People, "Einladung geschickt"),
+    (
+        "benutzer.link_shown",
+        Area::People,
+        "Link zum Weitergeben angezeigt",
+    ),
+    (
+        "benutzer.reset",
+        Area::People,
+        "Zugang zurücksetzen angestoßen",
+    ),
     ("benutzer.passwort", Area::People, "Passwort geändert"),
     (
         "benutzer.zweistufig",
