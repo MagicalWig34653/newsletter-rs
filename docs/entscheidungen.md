@@ -2056,9 +2056,12 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Ausrichtung:** Eine Tabelle beginnt links, egal was die Zelle um sie sagt. Grund: So zeigen Mailprogramme
   Mailchimp-Vorlagen (die äußere Zelle ist zentriert, die Texte darin nicht).
 - **Speichern:** Umwandeln speichert nur das aus den Bausteinen gebaute HTML und die Bausteine; Betreff und Textfassung
-  bleiben, die Textfassung gilt weiter als selbst geschrieben. Gespeichert wird nur auf dem Stand, den der Vergleich
-  zeigte (sonst 409). Grund: Umwandeln soll nichts still verändern; die Textfassung kann man danach selbst auf
-  „automatisch“ stellen.
+  bleiben, die Textfassung gilt weiter als selbst geschrieben. Grund: Umwandeln soll nichts still verändern; die
+  Textfassung kann man danach selbst auf „automatisch“ stellen.
+- **Ein Weg zum Speichern:** In der Verwaltung liefert `mail-blocks/convert` nur Vorher/Nachher; „Übernehmen“ setzt die
+  Bausteine in den Mail-Editor, der sie wie jede Änderung speichert (automatisch, mit Rückgängig). Nur der Assistent
+  speichert direkt (`draft_convert_blocks` mit `execute`). Grund: kein zweiter Speicherweg neben dem des Editors; so
+  geht das Umwandeln auch an anderen Stellen des Editors (Systemmails, Bestätigungsseiten).
 - **Ein HTML-Leser:** `src/html_read.rs` (aus der Spam-Einschätzung herausgezogen, um einen Baum mit Quellstellen
   erweitert) statt einer neuen Abhängigkeit. Grund: keine zweite Lösung; das Umwandeln braucht die Quellstellen, um
   HTML-Stücke Zeichen für Zeichen zu übernehmen.
