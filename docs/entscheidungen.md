@@ -1746,6 +1746,8 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   Kennwort irgendwo im Archiv lehnt alles ab.
 - **Bekannte Abweichung:** Stehen zwei Dateien mit exakt demselben Pfad im Archiv, liest `zip` nur die
   letzte (vorher beide). Ein Export aus Mailchimp enthält das nicht.
+  Außerdem liest `zip` ein Archiv mit fremden Bytes davor oder dahinter, statt es mit „kein ZIP oder
+  unvollständig“ abzulehnen; die gelesenen Zeilen stimmen.
 
 ## 2026-12-19 – Tags zuordnen mit oder ohne Bestätigung, Gruppen (Karte BD23868F, Teil 1)
 

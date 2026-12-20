@@ -696,6 +696,16 @@ assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 390, 
 await p.setViewportSize(breite);
 await p.getByRole('button', { name: 'Import ausführen' }).click();
 await p.getByText('Import ausgeführt und gespeichert.').waitFor();
+// A rejected ZIP names the long CSV file inside it; the message must wrap on a phone.
+const damagedZip = await readFile(`${FIXTURES}audience_export.zip`);
+const directory = damagedZip.indexOf('PK\x01\x02');
+for (const crcByte of [14, directory + 16]) damagedZip[crcByte] ^= 0xff;
+await p.getByLabel('ZIP-Datei aus Mailchimp').setInputFiles({ name: 'audience_export.zip', mimeType: 'application/zip', buffer: damagedZip });
+await p.getByRole('button', { name: 'Probelauf' }).click();
+await p.getByText('Prüfsumme falsch').waitFor();
+await p.setViewportSize({ width: 390, height: 844 });
+assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 390, 'Import-Fehlermeldung am Handy ohne Querscrollen');
+await p.setViewportSize(breite);
 await nav(p, 'Empfänger');
 await p.getByLabel('Suche').fill('zip-');
 await p.locator('table').getByText('zip-anna@example.test').waitFor();
