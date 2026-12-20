@@ -2434,3 +2434,32 @@ async fn an_outage_of_the_chosen_server_names_the_affected_send_and_the_reason()
         "{overview}"
     );
 }
+
+#[tokio::test]
+async fn the_assistant_switches_a_used_server_only_after_a_test_mail() {
+    let e = env().await;
+    let chef = e.chef().await;
+    used_global_server(&e, &chef).await;
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: {
+            let i = Installation::neu(false, vec![], TrustedProxies::default());
+            i.interne_ziele_erlauben(true);
+            i
+        },
+        key: test_schluessel(),
+    };
+    *e.mail.down.lock().unwrap() = Some("127.0.0.1".into());
+    let change = json!({"name": "Sammelpost", "sender_address": "neu@example.test"});
+    let (failed, text) = werkzeug(&s, Some(chef.id), "mail_server_save", change.clone()).await;
+    assert!(failed && text.contains("Nicht gespeichert"), "{text}");
+    *e.mail.down.lock().unwrap() = None;
+    let (failed, text) = werkzeug(&s, Some(chef.id), "mail_server_save", change).await;
+    assert!(!failed, "{text}");
+    assert_eq!(e.mail_an("chef@example.test").await.0, "neu@example.test");
+}
