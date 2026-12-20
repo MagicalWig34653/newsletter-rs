@@ -38,6 +38,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   verwalten. Abmelde- und Bestätigungs-Links aus bereits verschickten Mails bleiben gültig.
 - Seite je Person: alle Kunden mit Gruppen ansehen, hinzufügen, entfernen, verschieben. Beides auch beim Assistenten
   und über MCP (`people`, `person_customers`, `customer_assign`).
+  Das Protokoll nennt Art und Namen des Zugewiesenen, die Seite einer gesperrten Person den Grund. Wer alle
+  Kunden verwaltet, ändert Gruppen auf der Seite der Person („Kunden und Gruppen“).
 - Spam-Einschätzung vor der Freigabe: Am Entwurf steht unter „Test und Freigabe“, ob der Newsletter nach Werbemüll
   aussieht, mit verständlichen Hinweisen (Links, Betreff, Bilder, Absender). Sie warnt nur, rechnet im eigenen
   Programm und gibt nichts an fremde Dienste. Auch im Chat mit dem Assistenten.

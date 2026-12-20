@@ -4,11 +4,16 @@
 // example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { foto, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, ASSIGN_IMAGES: IMAGES } = process.env;
-assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK, 'environment incomplete');
+const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
+// For states that need a checked DNS record or a finished send.
+const sql = (statement) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', statement]);
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 const MIA = 'mia.muster@example.test';
@@ -61,6 +66,21 @@ const close = async () => {
   await dialog().waitFor({ state: 'detached' });
 };
 
+/** Holds the answer of an endpoint back until the returned function is called, to see the loading state. */
+async function hold(path) {
+  let release;
+  const gate = new Promise((done) => (release = done));
+  const match = (url) => url.pathname.endsWith(path);
+  await p.route(match, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  return async () => {
+    release();
+    await p.unrouteAll({ behavior: 'wait' });
+  };
+}
+
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1('Übersicht');
@@ -87,7 +107,11 @@ await post('mandanten', { name: 'Beispielwerkstatt Süd' });
 // ---------------------------------------------------------------- Page per person
 await p.goto(`${BASE}/verwaltung/personen`);
 await h1('Personen & Rechte');
-await p.getByRole('link', { name: 'Kunden von Mia Muster' }).filter({ visible: true }).first().click();
+await p.getByRole('link', { name: 'Kunden und Gruppen von Mia Muster' }).filter({ visible: true }).first().waitFor();
+// Groups are changed in one place only: on the page of the person.
+assert.equal(await p.getByRole('button', { name: /Gruppen von .* ändern/ }).count(), 0, 'second way to change groups');
+await images('people-list');
+await p.getByRole('link', { name: 'Kunden und Gruppen von Mia Muster' }).filter({ visible: true }).first().click();
 await h1('Mia Muster');
 const address = new URL(p.url()).pathname;
 await card('Standard').waitFor();
@@ -96,7 +120,7 @@ await dialog().getByLabel('Kunde').selectOption({ label: NORTH });
 await dialog().getByLabel('Adresspflege').check();
 await images('person-add-customer');
 await button('Hinzufügen', dialog()).click();
-await message(`Mia Muster hat jetzt Zugang bei ${NORTH}. Es ging keine E-Mail raus.`);
+await message(`Mia Muster gehört jetzt zu ${NORTH}. Es ging keine E-Mail raus.`);
 await card('Standard').getByLabel('Adresspflege').check();
 await message('Gruppen bei Standard gespeichert.');
 await p.reload();
@@ -122,12 +146,14 @@ assert.equal(await card('Standard').count(), 0, 'old customer still listed');
 // Remove, then the last customer: blocks the access after asking.
 await button('Bei Beispielwerkstatt Süd entfernen').click();
 await button('Entfernen', dialog()).click();
-await message('Mia Muster hat keinen Zugang mehr bei Beispielwerkstatt Süd.');
+await message('Mia Muster gehört nicht mehr zu Beispielwerkstatt Süd.');
 await button(`Bei ${NORTH} entfernen`).click();
 await dialog().getByText('Zugang von Mia Muster sperren?').waitFor();
 await images('person-last-customer');
 await button('Zugang sperren', dialog()).click();
 await p.getByText('Der Zugang ist gesperrt: Mia Muster kann sich nicht anmelden.').waitFor();
+await p.getByText(`Grund: Letzter Kunde entfernt: ${NORTH} (Clara Chef`).waitFor();
+assert.equal(await p.getByText('Einladung offen').count(), 0, 'extra badge on the blocked page');
 await images('person-blocked');
 await button('Entsperren').click();
 await message('Mia Muster ist entsperrt.');
@@ -154,6 +180,22 @@ await dialog().getByText('Zugewiesen', { exact: true }).waitFor();
 await button('Schließen', dialog()).click();
 await p.getByText('1 Empfänger', { exact: true }).waitFor();
 
+// ---------------------------------------------------------------- Loading: placeholders in the shape of the content
+await p.goto(`${BASE}/verwaltung/tags`);
+await h1('Tags');
+let release = await hold('/api/assign/targets');
+await assignButton().click();
+await dialog().getByTestId('platzhalter').waitFor();
+await images('loading-customers');
+await release();
+release = await hold('/api/assign/preview');
+await dialog().getByLabel('Neuer Kunde').selectOption({ label: NORTH });
+await dialog().getByTestId('platzhalter').waitFor();
+await images('loading-preview');
+await release();
+await preview().waitFor();
+await close();
+
 // ---------------------------------------------------------------- Every other kind of object has its button
 await post('ways', { name: 'Website', tag_id: tag, integration: 'php', confirmation_mail: false });
 const draft = (await post('versaende', { betreff: 'Sommerprogramm', text: 'Hallo' })).id;
@@ -179,6 +221,44 @@ await openFor(button('Newsletter zuweisen'), NORTH);
 await preview().waitFor();
 await images('newsletter-preview');
 await close();
+
+// ---------------------------------------------------------------- Website connection, address and send, really assigned
+/** Preview, image, assign, image of the success. */
+async function assignNow(trigger, name) {
+  await openFor(trigger, NORTH);
+  await preview().getByText('Das geht mit').waitFor();
+  await images(`${name}-preview`);
+  await button('Zuweisen', dialog()).click();
+  await dialog().getByText('Zugewiesen', { exact: true }).waitFor();
+  await images(`${name}-assigned`);
+  await button('Schließen', dialog()).click();
+  await dialog().waitFor({ state: 'detached' });
+}
+
+await p.goto(`${BASE}/verwaltung/einstellungen`);
+await h1('Einstellungen');
+await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
+await Promise.all([p.waitForEvent('download'), button('Schlüsseldatei erzeugen').click()]);
+await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
+await assignNow(button('Website-Anbindung einem anderen Kunden zuweisen'), 'website-connection');
+await p.getByText('Noch kein Schlüssel eingerichtet.').waitFor();
+
+const HOST = 'post.beispielpraxis.example.test';
+sql(`UPDATE mandanten SET link_mode = 'subdomain', link_url = 'https://${HOST}', link_checked_at = NOW(3) WHERE id = 1;
+     INSERT INTO customer_hosts (host, mandant_id) VALUES ('${HOST}', 1)`);
+await p.reload();
+await h1('Einstellungen');
+await assignNow(button('Adresse in E-Mails zuweisen'), 'address');
+await button('Adresse in E-Mails zuweisen').waitFor({ state: 'detached' });
+assert.equal((await get('einstellungen')).link_address.mode, 'system', 'address still at the old customer');
+
+const sent = (await post('versaende', { betreff: 'Frühlingsfest', text: 'Hallo' })).id;
+sql(`UPDATE campaigns SET status = 'done', approved_at = NOW(3), finished_at = NOW(3) WHERE id = ${Number(sent)}`);
+await p.goto(`${BASE}/verwaltung/campaigns/${sent}`);
+await h1('Frühlingsfest');
+await assignNow(assignButton(), 'campaign');
+await h1('Versände');
+assert.equal((await ctx.request.get(`${BASE}/verwaltung/api/versaende/${sent}`)).status(), 404, 'send still at the old customer');
 
 // ---------------------------------------------------------------- Loading error of the dialog, and without the right
 await p.goto(`${BASE}/verwaltung/tags`);
@@ -208,7 +288,14 @@ await p.unroute(session);
 
 // The audit log says it in words, at the old and at the new customer.
 await p.goto(`${BASE}/verwaltung/personen/protokoll`);
-await p.getByText('Einem anderen Kunden zugewiesen').first().waitFor();
+for (const entry of [
+  `Versand „Frühlingsfest“; neuer Kunde: ${NORTH}`,
+  `Adresse in E-Mails „post.beispielpraxis.example.test“; neuer Kunde: ${NORTH}`,
+  `Website-Anbindung; neuer Kunde: ${NORTH}`,
+  `Person „Mia Muster“; neuer Kunde: Beispielwerkstatt Süd`,
+]) {
+  await p.getByText(entry).first().waitFor();
+}
 await images('audit-log');
 void mail;
 void MIA;

@@ -49,6 +49,22 @@ impl ObjectType {
             Self::WebsiteConnection => "website_connection",
         }
     }
+
+    /// Singular and plural for people.
+    fn labels(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Person => ("Person", "Personen"),
+            Self::Group => ("Gruppe", "Gruppen"),
+            Self::Recipient => ("Empfänger", "Empfänger"),
+            Self::Newsletter => ("Newsletter", "Newsletter"),
+            Self::Tag => ("Tag", "Tags"),
+            Self::Form => ("Formular", "Formulare"),
+            Self::Campaign => ("Versand", "Versände"),
+            Self::MailServer => ("Mailserver", "Mailserver"),
+            Self::Domain => ("Adresse in E-Mails", "Adressen in E-Mails"),
+            Self::WebsiteConnection => ("Website-Anbindung", "Website-Anbindungen"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -424,16 +440,40 @@ pub async fn assign(
     Ok(Outcome::Done(p))
 }
 
+/// What was assigned, in words for the audit log: „Tag „Kurs““, „2 Empfänger“.
+fn audit_subject(q: &Request, r: &Run) -> String {
+    // Recipients appear by number only, never by address.
+    if q.object_type == ObjectType::Recipient {
+        return format!("{} Empfänger", q.ids.len());
+    }
+    let (one, many) = q.object_type.labels();
+    let label = if r.names.len() > 1 { many } else { one };
+    let names: Vec<String> = r.names.iter().map(|n| format!("„{n}“")).collect();
+    format!("{label} {}", names.join(", "))
+        .trim_end()
+        .to_string()
+}
+
 /// One entry at the old and one at the new customer.
 async fn audit(c: &mut MySqlConnection, r: &Run, q: &Request, by: Actor) -> Result<(), StoreError> {
+    let what = audit_subject(q, r);
     let ids: Vec<String> = q.ids.iter().map(u64::to_string).collect();
-    for (customer, action, other) in [
-        (r.source, "assigned_out", &r.preview.target),
-        (r.target, "assigned_in", &r.preview.source),
+    for (customer, action, label, other) in [
+        (r.source, "assigned_out", "neuer Kunde", &r.preview.target),
+        (
+            r.target,
+            "assigned_in",
+            "bisheriger Kunde",
+            &r.preview.source,
+        ),
     ] {
-        let mut details = format!("Anderer Kunde: {other}; IDs: {}", ids.join(", "));
-        if !r.names.is_empty() {
-            details = format!("{}; {details}", r.names.join(", "));
+        let mut details = format!("{what}; {label}: {other}");
+        // For these two the id is the customer itself.
+        if !matches!(
+            q.object_type,
+            ObjectType::Domain | ObjectType::WebsiteConnection
+        ) {
+            details.push_str(&format!("; Nr. {}", ids.join(", ")));
         }
         for note in &r.notes {
             details.push_str("; ");
