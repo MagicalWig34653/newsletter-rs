@@ -110,6 +110,7 @@ await h1('Personen & Rechte');
 await p.getByRole('link', { name: 'Kunden und Gruppen von Mia Muster' }).filter({ visible: true }).first().waitFor();
 // Groups are changed in one place only: on the page of the person.
 assert.equal(await p.getByRole('button', { name: /Gruppen von .* ändern/ }).count(), 0, 'second way to change groups');
+await images('people-list');
 await p.getByRole('link', { name: 'Kunden und Gruppen von Mia Muster' }).filter({ visible: true }).first().click();
 await h1('Mia Muster');
 const address = new URL(p.url()).pathname;
