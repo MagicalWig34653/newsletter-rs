@@ -1705,6 +1705,20 @@ Nachtrag nach der Abnahme (20.12.2026):
   nur Tests, die bewusst eine abweichende Umgebung prüfen, bauen ihren Start selbst.
 - **Grund:** Rest aus „Doppeltes zusammenführen“: dieselbe Umgebung stand viermal da und war schon auseinandergelaufen.
 
+## 2026-12-19 – Grenzen beim Vergeben und Entfernen von Rechten (Karte 4D51570F, Teil 1)
+
+- **Entscheidung:** Eine zentrale Prüfung (`rechte::Zugriff::covers`): Niemand vergibt, ändert oder entfernt mehr, als
+  er selbst darf; beim Ändern einer Gruppe zählt der Stand davor und danach. Superadmins ändert nur ein Superadmin,
+  auch bei nur einem Kunden (die automatische Beförderung beim Sperren entfällt). Jede Person braucht mindestens eine
+  Gruppe; „Entfernen“ nimmt die Mitgliedschaft beim Kunden, ohne weiteren Kunden wird der Zugang gesperrt (nicht
+  gelöscht). Jedes Chat-Werkzeug verlangt das Chat-Recht und dasselbe Recht wie in der Verwaltung; der Bereich ist die
+  Schnittmenge. MCP-Werkzeuge zur Personenverwaltung kommen in diesem Teil nicht dazu.
+- **Grund:** Konzept `docs/konzept/rights.md` (Karte 7425E3BB, angenommen). Vorher ließ sich die eigene Berechtigung
+  überschreiten, und der Chat durfte mehr als die Oberfläche.
+- **Folge:** Eigene Gruppen mit Chat-Recht ohne Verwaltungsrecht (etwa ohne „Versände freigeben“) verlieren das
+  jeweilige Werkzeug, bis das Häkchen gesetzt ist.
+Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperson deren Rechte erbt“ zur Anmeldung.
+
 ## 2026-12-19 – Tags zuordnen mit oder ohne Bestätigung, Gruppen (Karte BD23868F, Teil 1)
 
 - **Entscheidung:** Der Newsletter-Tag ist keine Zeile in `tags`, sondern das Abo selbst (`contacts.status`, in
@@ -1720,8 +1734,8 @@ Nachtrag nach der Abnahme (20.12.2026):
   die offene Anfrage wird zurückgenommen.
 - **Entscheidung:** Das stille „Tag von Hand setzen“ ist entfallen. Früher so gesetzte Tags bleiben sichtbar und
   lösen weiterhin keine Mail aus. **Grund:** genau ein Weg zum Zuordnen.
-- **Entscheidung:** Tags und Gruppen ändern braucht `kontakte.aendern` für alle Newsletter, der Newsletter-Tag
-  nur für seinen Newsletter. Gruppen ändern nie, wer eine Mail bekommt.
+- **Entscheidung:** Tags setzen und Gruppen ändern braucht `kontakte.aendern` für alle Newsletter, der Newsletter-Tag
+  nur für seinen Newsletter; die Gruppen-Werkzeuge verlangen wie alle (Karte 4D51570F) Chat- und Verwaltungsrecht. Gruppen ändern nie, wer eine Mail bekommt.
 - **Offen für spätere Teile:** Gruppen und „Tag entfernen“ für mehrere Adressen in der Oberfläche (heute
   Assistent bzw. einzeln an der Adresse), Filter, Umbenennung zu „Rollen“, Ersatz des Knopfs „Empfänger
   abmelden“ durch das Entfernen mit Grund.

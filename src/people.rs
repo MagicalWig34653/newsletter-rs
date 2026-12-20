@@ -4,7 +4,7 @@
 use crate::assign::superadmin_gate;
 use crate::benutzer::{
     self, Benutzer, LETZTER, SELBST, entsperren_als, gruppen_setzen_als, mit_verwalter,
-    mitgliedschaft, protokollieren, riegel, sperren_als, verwalter_zahl,
+    mitgliedschaft, protokollieren, require_person, riegel, sperren_als, verwalter_zahl,
 };
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, Utc};
@@ -253,7 +253,8 @@ pub async fn change(
     Ok(Outcome::Saved)
 }
 
-async fn remove(
+/// Takes one membership away; also the removal by the administration of that customer.
+pub(crate) async fn remove(
     st: &Store,
     customer: u64,
     name: &str,
@@ -264,6 +265,7 @@ async fn remove(
 ) -> Result<(), StoreError> {
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
+    require_person(&mut tx, customer, by, user_id).await?;
     let managers = verwalter_zahl(&mut tx, customer).await?;
     // Groups there first, then the membership.
     mitgliedschaft(&mut tx, customer, user_id, &[]).await?;

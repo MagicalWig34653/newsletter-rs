@@ -402,7 +402,8 @@ vorgelegter Code oder ein wiederverwendetes Refresh-Token sperrt die ganze Anmel
 widerruft sie (RFC 7009). Tokens stehen nur als SHA-256 in der Datenbank.
 
 Scopes sind die Rechte der Benutzergruppen: `assistent.lesen` (`bericht`, `newsletter_liste`, `check_draft`) und
-`assistent.versenden` (alle übrigen Werkzeuge). Ein Token trägt nur Rechte, die die Person selbst hat; jede
+`assistent.versenden` (alle übrigen Werkzeuge). Zusätzlich verlangt jedes Werkzeug dasselbe Recht wie die
+Verwaltung (zum Beispiel „Versände freigeben“ für `freigeben`), nur für die Newsletter, für die beide gelten. Ein Token trägt nur Rechte, die die Person selbst hat; jede
 Anfrage prüft Sperre und Rechte neu. `tools/list` zeigt nur erlaubte Werkzeuge, ein Aufruf ohne passenden
 Scope bekommt `403` mit `WWW-Authenticate: Bearer error="insufficient_scope"`. Ohne oder mit ungültigem Token
 antwortet `/mcp` mit `401` und verweist per `resource_metadata` auf die Metadaten. Ein fremder

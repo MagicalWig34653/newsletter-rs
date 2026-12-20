@@ -26,11 +26,15 @@
       eingerichtet: true,
       gruppen: ['Verwaltung'],
       sperrbar: i !== 0,
+      changeable: true,
+      removable: i !== 0,
       sperr_grund: i === 0 ? 'Sich selbst kann man nicht sperren.' : undefined,
     })),
   );
   let benutzer = $state<Benutzer[] | null>(null);
   let gruppen = $state<string[]>([]);
+  // Groups the signed-in person may hand out; the others stay visible but disabled.
+  let assignable = $state<string[]>([]);
   let ich = $state(app.sitzung?.benutzer.id ?? 0);
   let fehler = $state<string | null>(null);
   let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
@@ -45,13 +49,17 @@
   let bearbeiten = $state<Benutzer | null>(null);
   let wahl = $state<string[]>([]);
   let sperrFrage = $state<Benutzer | null>(null);
+  let removeFrage = $state<Benutzer | null>(null);
+  const customer = $derived(app.sitzung?.mandant.name ?? 'diesem Kunden');
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ benutzer: Benutzer[]; gruppen: string[]; ich: number }>('GET', 'benutzer');
+    const r = await anfrage<{ benutzer: Benutzer[]; gruppen: string[]; assignable_groups: string[]; ich: number }>('GET', 'benutzer');
     if (r.status === 200) {
       benutzer = r.daten.benutzer;
       gruppen = r.daten.gruppen;
+      assignable = r.daten.assignable_groups;
+      neuGruppen = neuGruppen.filter((g) => assignable.includes(g));
       ich = r.daten.ich;
     } else fehler = r.fehler;
   }
@@ -110,10 +118,33 @@
     await laden();
   }
 
+  async function remove(b: Benutzer) {
+    laeuft = true;
+    const r = await anfrage('POST', `benutzer/${b.id}/remove`);
+    laeuft = false;
+    removeFrage = null;
+    if (r.abgebrochen) return;
+    meldung = r.status === 200 ? { art: 'ok', text: `${b.name} hat keinen Zugang mehr zu ${customer}.` } : { art: 'fehler', text: r.fehler ?? '' };
+    await laden();
+  }
+
   function umschalten(liste: string[], g: string, an: boolean) {
     return an ? [...new Set([...liste, g])] : liste.filter((x) => x !== g);
   }
 </script>
+
+{#snippet choice(g: string, checked: boolean, set: (an: boolean) => void)}
+  <label class="flex items-center gap-2.5 py-1 text-sm {assignable.includes(g) ? '' : 'text-muted-foreground'}">
+    <input type="checkbox" class="size-4 accent-[var(--color-brand)]" {checked} disabled={!assignable.includes(g)} onchange={(e) => set(e.currentTarget.checked)} />{g}
+  </label>
+{/snippet}
+
+{#snippet hints(selected: string[])}
+  {#if gruppen.some((g) => !assignable.includes(g))}
+    <p class="m-0 mt-2 text-xs text-muted-foreground">Ausgegraute Gruppen dürfen mehr als Sie und lassen sich nicht vergeben.</p>
+  {/if}
+  {#if !selected.length}<p class="m-0 mt-2 text-xs text-muted-foreground">Bitte mindestens eine Gruppe wählen.</p>{/if}
+{/snippet}
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
   <h2 class="m-0 text-base">Benutzer</h2>
@@ -148,20 +179,26 @@
           {#if app.sitzung?.superadmin}
             <Button variant="outline" size="sm" href={href(`/personen/person/${b.id}`)} aria-label="Kunden und Gruppen von {b.name}">Kunden und Gruppen</Button>
           {:else}
-            <Button variant="outline" size="sm" onclick={() => { bearbeiten = b; wahl = [...b.gruppen]; }} aria-label="Gruppen von {b.name} ändern">Gruppen ändern</Button>
+            <Button variant="outline" size="sm" disabled={b.changeable === false} onclick={() => { bearbeiten = b; wahl = [...b.gruppen]; }} aria-label="Gruppen von {b.name} ändern">Gruppen ändern</Button>
           {/if}
           {#if !b.gesperrt && b.id !== ich}
-            <Button variant="outline" size="sm" disabled={laeuft} onclick={() => linkSchicken(b)} aria-label="{b.name} einen neuen Einrichtungslink schicken">{b.eingerichtet ? 'Neuen Einrichtungslink schicken' : 'Einladung erneut schicken'}</Button>
+            <Button variant="outline" size="sm" disabled={laeuft || b.changeable === false} onclick={() => linkSchicken(b)} aria-label="{b.name} einen neuen Einrichtungslink schicken">{b.eingerichtet ? 'Neuen Einrichtungslink schicken' : 'Einladung erneut schicken'}</Button>
           {/if}
           {#if b.gesperrt}
-            <Button variant="outline" size="sm" disabled={laeuft} onclick={() => sperren(b, false)} aria-label="{b.name} entsperren">Entsperren</Button>
+            <Button variant="outline" size="sm" disabled={laeuft || b.changeable === false} onclick={() => sperren(b, false)} aria-label="{b.name} entsperren">Entsperren</Button>
           {:else if b.sperrbar === false}
             <Button variant="destructive" size="sm" disabled aria-label="{b.name} sperren" aria-describedby="sperr-grund-{b.id}">Sperren</Button>
           {:else}
             <Button variant="destructive" size="sm" onclick={() => (sperrFrage = b)} aria-label="{b.name} sperren">Sperren</Button>
           {/if}
+          {#if b.id !== ich && !app.sitzung?.superadmin}
+            <Button variant="destructive" size="sm" disabled={laeuft || !b.removable} onclick={() => (removeFrage = b)} aria-label="{b.name} entfernen">Entfernen</Button>
+          {/if}
         </div>
-        {#if !b.gesperrt && b.sperrbar === false && b.sperr_grund}
+        {#if b.changeable === false}
+          <p class="m-0 rounded-md bg-muted px-3 py-2 text-xs">{b.name} darf mehr als Sie. Ändern, sperren oder entfernen kann das nur, wer mindestens so viel darf.</p>
+        {/if}
+        {#if !b.gesperrt && b.changeable !== false && b.sperrbar === false && b.sperr_grund}
           <p id="sperr-grund-{b.id}" class="m-0 text-xs text-muted-foreground">Sperren nicht möglich: {b.sperr_grund}</p>
         {/if}
       </li>
@@ -199,15 +236,14 @@
       <fieldset class="m-0 border-0 p-0">
         <legend class="mb-2 text-sm font-medium">Gruppen</legend>
         {#each gruppen as g (g)}
-          <label class="flex items-center gap-2.5 py-1 text-sm">
-            <input type="checkbox" class="size-4 accent-[var(--color-brand)]" checked={neuGruppen.includes(g)} onchange={(e) => (neuGruppen = umschalten(neuGruppen, g, e.currentTarget.checked))} />{g}
-          </label>
+          {@render choice(g, neuGruppen.includes(g), (an) => (neuGruppen = umschalten(neuGruppen, g, an)))}
         {/each}
+        {@render hints(neuGruppen)}
       </fieldset>
       {#if neuFehler.allgemein}<Meldung>{neuFehler.allgemein}</Meldung>{/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (neu = false)}>Abbrechen</Button>
-        <Button type="submit" disabled={laeuft || !neuName.trim() || !neuEmail.trim()}>Einladen</Button>
+        <Button type="submit" disabled={laeuft || !neuName.trim() || !neuEmail.trim() || !neuGruppen.length}>Einladen</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>
@@ -222,14 +258,13 @@
     <fieldset class="m-0 border-0 p-0">
       <legend class="sr-only">Gruppen</legend>
       {#each gruppen as g (g)}
-        <label class="flex items-center gap-2.5 py-1 text-sm">
-          <input type="checkbox" class="size-4 accent-[var(--color-brand)]" checked={wahl.includes(g)} onchange={(e) => (wahl = umschalten(wahl, g, e.currentTarget.checked))} />{g}
-        </label>
+        {@render choice(g, wahl.includes(g), (an) => (wahl = umschalten(wahl, g, an)))}
       {/each}
+      {@render hints(wahl)}
     </fieldset>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (bearbeiten = null)}>Abbrechen</Button>
-      <Button disabled={laeuft} onclick={gruppenSpeichern}>Speichern</Button>
+      <Button disabled={laeuft || !wahl.length} onclick={gruppenSpeichern}>Speichern</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
@@ -243,6 +278,19 @@
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (sperrFrage = null)}>Abbrechen</Button>
       <Button variant="destructive" disabled={laeuft} onclick={() => sperrFrage && sperren(sperrFrage, true)}>Sperren</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={removeFrage !== null} onOpenChange={(o) => { if (!o) removeFrage = null; }}>
+  <Dialog.Content class="sm:max-w-md">
+    <Dialog.Header>
+      <Dialog.Title>{removeFrage?.name} bei {customer} entfernen?</Dialog.Title>
+      <Dialog.Description>{removeFrage?.name} kann dann bei {customer} nichts mehr ansehen oder ändern. Hat die Person keinen anderen Kunden, wird der Zugang gesperrt. Entsperren geht jederzeit.</Dialog.Description>
+    </Dialog.Header>
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (removeFrage = null)}>Abbrechen</Button>
+      <Button variant="destructive" disabled={laeuft} onclick={() => removeFrage && remove(removeFrage)}>Entfernen</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

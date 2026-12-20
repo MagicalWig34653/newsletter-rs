@@ -225,6 +225,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(benutzer_liste).post(benutzer_anlegen),
         )
         .route("/verwaltung/api/benutzer/{id}/link", post(benutzer_link))
+        .route("/verwaltung/api/benutzer/{id}/remove", post(remove_person))
         .route(
             "/verwaltung/api/benutzer/{id}/sperren",
             post(benutzer_sperren),
@@ -583,6 +584,7 @@ fn store_fehler(was: &str, e: StoreError) -> Response {
         StoreError::NotFound => fehler(StatusCode::NOT_FOUND, "Nicht gefunden."),
         StoreError::Expired => fehler(StatusCode::GONE, "Der Link ist abgelaufen."),
         StoreError::State(t) => fehler(StatusCode::CONFLICT, &t),
+        StoreError::Forbidden(t) => fehler(StatusCode::FORBIDDEN, &t),
         e @ StoreError::Db(_) => {
             if let StoreError::Db(sqlx::Error::RowNotFound) = e {
                 return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
@@ -3339,10 +3341,22 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(l) => l,
         Err(e) => return failure("Benutzer lesen", e),
     };
-    let gruppen: Vec<String> = match benutzer::gruppen(&st).await {
-        Ok(g) => g.into_iter().map(|g| g.name).collect(),
+    let groups = match benutzer::gruppen(&st).await {
+        Ok(g) => g,
         Err(e) => return failure("Gruppen lesen", e),
     };
+    let people: Vec<u64> = liste.iter().map(|b| b.id).collect();
+    let group_ids: Vec<u64> = groups.iter().map(|g| g.id).collect();
+    let reach = match benutzer::reach(&st, s.benutzer.id, &people, &group_ids).await {
+        Ok(r) => r,
+        Err(e) => return failure("Rechte lesen", e),
+    };
+    let assignable: Vec<&str> = groups
+        .iter()
+        .filter(|g| reach.groups.contains(&g.id))
+        .map(|g| g.name.as_str())
+        .collect();
+    let gruppen: Vec<&str> = groups.iter().map(|g| g.name.as_str()).collect();
     let verwalter = match benutzer::verwalter_ids(&st).await {
         Ok(v) => v,
         Err(e) => return failure("Benutzer lesen", e),
@@ -3364,13 +3378,23 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
             } else {
                 None
             };
+            let changeable = reach.people.contains(&b.id);
+            // Removing the only customer means locking: nothing left to do for a locked person there.
+            let removable = changeable
+                && b.id != s.benutzer.id
+                && verwalter != [b.id]
+                && !(b.gesperrt && b.kunden <= 1);
             let mut v = json!(b);
-            v["sperrbar"] = json!(grund.is_none());
+            v["sperrbar"] = json!(changeable && grund.is_none());
             v["sperr_grund"] = json!(grund);
+            v["changeable"] = json!(changeable);
+            v["removable"] = json!(removable);
             v
         })
         .collect();
-    ok(json!({"benutzer": liste, "gruppen": gruppen, "ich": s.benutzer.id}))
+    ok(
+        json!({"benutzer": liste, "gruppen": gruppen, "assignable_groups": assignable, "ich": s.benutzer.id}),
+    )
 }
 
 #[derive(Deserialize, Default)]
@@ -3400,6 +3424,9 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
     let ms = standard_ms!(a, s.mandant);
     let st = a.o.store.fuer(s.mandant);
+    if let Err(e) = benutzer::check_grant(&st, s.benutzer.id, &g).await {
+        return store_fehler("Benutzer anlegen", e);
+    }
     // Gehört die Adresse schon zu diesem Kunden, ist sie gesperrt oder darf das fremde Konto nicht verbunden werden,
     // geht keine Mail raus: keine Rückfrage, `anlegen` meldet gleich den Grund (wie nach dem „Ja“ bisher).
     let fall = match benutzer::einladung_fall(&st, &adresse, s.benutzer.superadmin).await {
@@ -3530,6 +3557,11 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
         Ok(l) => l.into_iter().find(|b| b.id == id),
         Err(e) => return failure("Benutzer lesen", e),
     };
+    if person.is_some()
+        && let Err(e) = benutzer::check_person(&st, s.benutzer.id, id).await
+    {
+        return store_fehler("Link schicken", e);
+    }
     let Some(ms) = konto_mailserver(&a, id).await else {
         return kein_mailserver();
     };
@@ -3582,6 +3614,16 @@ async fn benutzer_sperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
     match benutzer::sperren(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gesperrt"})),
         Err(e) => store_fehler("Sperren", e),
+    }
+}
+
+async fn remove_person(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    bestaetigt!(a, s, "Sie entfernen eine Person bei diesem Kunden.");
+    let st = a.o.store.fuer(s.mandant);
+    match benutzer::remove_from_customer(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "entfernt"})),
+        Err(e) => store_fehler("Entfernen", e),
     }
 }
 
@@ -3647,7 +3689,34 @@ async fn gruppen_liste(State(a): St, h: HeaderMap) -> Response {
                 .iter()
                 .map(|(id, kennung, name)| json!({"id": id, "kennung": kennung, "name": name}))
                 .collect();
+            let ids: Vec<u64> = g.iter().map(|g| g.id).collect();
+            let reach =
+                match benutzer::reach(&a.o.store.fuer(s.mandant), s.benutzer.id, &[], &ids).await {
+                    Ok(r) => r,
+                    Err(e) => return failure("Rechte lesen", e),
+                };
+            let own: serde_json::Map<String, Value> = reach
+                .own
+                .entries()
+                .map(|(right, scope)| {
+                    let v = match scope {
+                        Umfang::Alle => json!({"alle": true, "ids": []}),
+                        Umfang::Auswahl(ids) => json!({"alle": false, "ids": ids}),
+                    };
+                    (right.clone(), v)
+                })
+                .collect();
+            let g: Vec<Value> = g
+                .into_iter()
+                .map(|g| {
+                    let changeable = reach.groups.contains(&g.id);
+                    let mut v = json!(g);
+                    v["changeable"] = json!(changeable);
+                    v
+                })
+                .collect();
             ok(json!({
+                "own_rights": own,
                 "gruppen": g,
                 "rechte": rechte_liste(),
                 "newsletter": newsletter,
