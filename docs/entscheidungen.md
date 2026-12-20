@@ -1961,3 +1961,20 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   zu X“ daneben. **Verworfen:** die Mitgliedschaft löschen, denn „Entsperren“ soll den Zugang wie vorher zurückgeben.
 - **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
 
+## 2026-12-20 – Ein Tag ist ein Empfängerfilter, gleich welcher Herkunft (Karte 5D74036B)
+
+Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfänger“. Ersetzt die Empfänger-Regel aus
+„Versand an einen Tag“ (18.12.) und die Folge in „Mailchimp-Import übernimmt Tags“ (20.12.).
+
+- **Empfänger je Tag:** Tag an der Person **und** (Newsletter des Versands abonniert **oder** eigene, nicht
+  zurückgenommene Eintragung); nie dauerhaft Ausgeschlossene. **Grund:** Abonnenten haben in den Newsletter
+  eingewilligt, der Tag grenzt nur ein. Ohne Abo gilt unverändert allein die Vormerk-Einwilligung.
+- **Fußzeile:** Nur über das Abo erreicht → Newsletter-Fußzeile mit „Abmelden“, Tag ungenannt. Mit eigener Eintragung →
+  „Austragen“ wie bisher. **Grund:** Importierte haben sich nicht „eingetragen“, und nach „Abmelden“ darf nichts mehr
+  kommen.
+- **Austragen** entfernt jetzt alle Tags der Mail, über die sie die Person erreichen würde (bei Abonnenten auch
+  importierte und von Hand gesetzte). **Grund:** Sonst käme dieselbe Mail über den zweiten Tag wieder.
+- **Vorschau und Test-Mail** zeigen die Newsletter-Fußzeile, sobald jemand nur über das Abo erreicht wird.
+- **Keine Migration:** nur die Auswahl ändert sich, Bestandsdaten zählen sofort; ein älteres Abbild liest dasselbe.
+- **Offen (Nachtrag 20.12. 19:12, eigener Schritt nach dem Release):** „ohne Tag“, Vormerk-Liste als eigener,
+  benannter Empfängerkreis.
