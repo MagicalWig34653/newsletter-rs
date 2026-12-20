@@ -76,9 +76,11 @@ Danach nicht mehr gebraucht: `DATABASE_URL_SECRET` leeren, `update.sh --redeploy
 
 ## Abbild und Updates
 
-**Release-Kanal** (`NEWSLETTER_RELEASE_KANAL` in `.env`, ändern mit `settings.sh --set`): `stable` nimmt das neueste
+**Release-Kanal** (`NEWSLETTER_RELEASE_CHANNEL` in `.env`, ändern mit `settings.sh --set`): `stable` nimmt das neueste
 GitHub-Release (Abbild `1.2.3`) und holt die dazu passenden Skripte (Tag `deploy-1.2.3`), `rolling` den letzten Stand
-von main (`sha-<kurz>`). Ohne die Zeile gilt `rolling`. Ein Wechsel auf `stable` geht nie auf einen älteren Stand
+von main (`sha-<kurz>`). Ohne die Zeile gilt bei der Erstinstallation `stable` (das erste Update
+trägt das in die `.env` ein), bei bestehenden Installationen `rolling`. Der frühere Name
+`NEWSLETTER_RELEASE_KANAL` wird weiter gelesen. Ein Wechsel auf `stable` geht nie auf einen älteren Stand
 zurück: ist das neueste Release älter als das laufende Abbild, bleibt alles, bis das nächste erscheint.
 `update.sh --tag` geht in beiden Kanälen. Vor `git pull`: `git checkout deploy` (unter `stable` steht der Ordner auf
 dem Release-Tag).

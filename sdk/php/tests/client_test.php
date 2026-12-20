@@ -106,6 +106,14 @@ check($data['consent'] === true && $data['email'] === 'leser@example.test', 'bod
 check(in_array('X-Newsletter-Time: 1796454000', $a['headers'], true), 'time header');
 check(in_array('X-Newsletter-Signature: ' . Signature::compute(KEY, 1796454000, $a['body']), $a['headers'], true), 'signature header');
 check(in_array('Content-Type: application/json', $a['headers'], true), 'JSON header');
+check(!array_key_exists('newsletter', $data), 'without a choice no newsletter field (existing callers unchanged)');
+
+// A given newsletter: its key is part of the signed body.
+$t = new FakeTransport(200, ACCEPTED);
+client($t)->subscribe('leser@example.test', true, 'token-1', readerIp: '198.51.100.10', newsletter: 'rezepte');
+$a = $t->requests[0];
+check((json_decode($a['body'], true)['newsletter'] ?? null) === 'rezepte', 'body with newsletter');
+check(in_array('X-Newsletter-Signature: ' . Signature::compute(KEY, 1796454000, $a['body']), $a['headers'], true), 'newsletter is signed');
 
 $_SERVER['REMOTE_ADDR'] = '198.51.100.11';
 $t = new FakeTransport(200, ACCEPTED);

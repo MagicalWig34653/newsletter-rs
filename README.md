@@ -14,6 +14,11 @@ direkt im Mail-Programm.
 - **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“,
   direkt über das PHP-SDK angestoßene Vormerkungen unter „Tags“ und eingebundene Formulare unter „Formulare“.
   Ist die Mail aus, gilt der Eintrag sofort und der Einwilligungsnachweis wird gespeichert.
+- **Mehrere Newsletter je Kunde:** Sind mehrere öffentlich, zeigt `/anmelden` eine Auswahl mit Haken je Newsletter;
+  `/anmelden/<kennung>` ist die Seite eines Newsletters (nicht öffentliche: `404`). Jeder gewählte Newsletter wird mit
+  einer eigenen Mail bestätigt, hat seinen eigenen Abmelde-Link und lässt sich einzeln abmelden; die Abmeldeseite
+  bietet danach „Auch von allen anderen Newslettern abmelden“. Mit nur einem Newsletter sieht alles aus wie unten
+  beschrieben. Ein zweiter Newsletter lässt sich noch nicht in der Verwaltung anlegen (Stufe D).
 - **Anmeldung** unter `/anmelden`: E-Mail-Adresse, Pflicht-Häkchen zur Einwilligung, verstecktes Feld gegen
   Spam-Programme, optionale Herkunft über `?quelle=…`. Gespeichert werden Status `pending`, Zeitpunkt der
   Anmeldung, IP-Adresse, Herkunft und Version des Einwilligungstexts (siehe [Einwilligungsnachweis](#einwilligungsnachweis)). Neue, wartende und bereits angemeldete Adressen
@@ -32,7 +37,7 @@ direkt im Mail-Programm.
   Programm selbst, ohne JavaScript. `newsletter::links::unsubscribe` liefert Link und Kopfzeilen für jede
   künftige Mail.
 - **Neuer Abmelde-Link**: Ist ein Abmelde-Link ungültig oder wird `/abmelden` ohne Link aufgerufen, kann man
-  seine E-Mail-Adresse eingeben und bekommt einen neuen Link per Mail („Newsletter abbestellen“, mit
+  seine E-Mail-Adresse eingeben und bekommt einen neuen Link per Mail („Vom Newsletter abmelden“, mit
   `List-Unsubscribe`). Mail nur an angemeldete Adressen; die Antwort ist für jede gültige Adresse gleich, damit
   niemand erfährt, ob eine Adresse bekannt ist. Verstecktes Feld gegen Spam-Programme, höchstens 5 Anfragen je
   IP und Minute (IPv6 je /64); je Empfänger dieselbe Grenze wie bei der Bestätigungs-Mail.
@@ -87,11 +92,11 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 
 | Methode | Pfad | Zweck |
 |---|---|---|
-| GET | `/anmelden`, `/bestaetigen`, `/abmelden` | Oberfläche |
+| GET | `/anmelden`, `/anmelden/{kennung}`, `/bestaetigen`, `/abmelden` | Oberfläche |
 | POST | `/abmelden?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
 | GET | `/thema.css` | Farben aus der Konfiguration |
 | GET | `/k/{kennung}/anmelden`, `…/bestaetigen`, `…/abmelden`, `…/thema.css` | dasselbe für weitere Kunden |
-| GET | `/api/einstellungen` | Absendername, Akzentfarbe, Texte der Anmeldeseite, Links zu Datenschutz und Impressum |
+| GET | `/api/einstellungen` | Absendername, Akzentfarbe, Texte der Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
 | POST | `/api/anmelden` | Anmeldung (JSON) |
 | GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
 | GET/POST | `/api/abmelden` | Link prüfen / abmelden |
@@ -344,6 +349,7 @@ Werkzeuge:
 | `freigeben` | Versand an alle Angemeldeten; nur mit dem Freigabe-Code, den die Person aus der Test-Mail nennt |
 | `anhalten` / `fortsetzen` | Versand anhalten und wieder aufnehmen; verschickte Mails bleiben verschickt |
 | `bericht` | Zustand, gesendet, wartend, übersprungen, nicht erreichbare Adressen mit Grund; bei einem Entwurf die Zahl der Empfänger bei Freigabe |
+| `check_draft` | Spam-Einschätzung zum gespeicherten Entwurf (eigene Regeln zu Links, Betreff, Bildern, Absender); `test_mail_senden` nennt die Hinweise mit. Dasselbe steht am Entwurf unter „Test und Freigabe“. Nur eine Warnung, nichts geht an fremde Dienste |
 | `newsletter_liste` | die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
 | `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
 | `foto_uebernehmen` | Foto aus dem Chat über den Download-Link des Anhangs übernehmen; liefert ein fertiges `<img>` für `entwurf_speichern` |
@@ -395,7 +401,7 @@ Zugriffs-Token (1 Stunde) und ein Refresh-Token (30 Tage, bei jeder Erneuerung e
 vorgelegter Code oder ein wiederverwendetes Refresh-Token sperrt die ganze Anmeldung; `/oauth/revoke`
 widerruft sie (RFC 7009). Tokens stehen nur als SHA-256 in der Datenbank.
 
-Scopes sind die Rechte der Benutzergruppen: `assistent.lesen` (`bericht`, `newsletter_liste`) und
+Scopes sind die Rechte der Benutzergruppen: `assistent.lesen` (`bericht`, `newsletter_liste`, `check_draft`) und
 `assistent.versenden` (alle übrigen Werkzeuge). Zusätzlich verlangt jedes Werkzeug dasselbe Recht wie die
 Verwaltung (zum Beispiel „Versände freigeben“ für `freigeben`), nur für die Newsletter, für die beide gelten. Ein Token trägt nur Rechte, die die Person selbst hat; jede
 Anfrage prüft Sperre und Rechte neu. `tools/list` zeigt nur erlaubte Werkzeuge, ein Aufruf ohne passenden
@@ -448,7 +454,7 @@ Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 | `SMTP_PASS_FILE` | – | `SMTP_PASS` aus einer Datei, nur für die einmalige Übernahme; der Swarm-Stack nutzt es nicht mehr |
 | `NEWSLETTER_WEBSITE_KEY_FILE`, `NEWSLETTER_TURNSTILE_SECRET_FILE` | – | Schlüssel der Website-Anbindung bzw. Turnstile-Geheimnis aus einer Datei (Swarm-Secret); leere Datei = Website-Anbindung aus |
 | `NEWSLETTER_SWARM_PORT` | `38090` | Host-Port der App (Routing Mesh, wie Todolino 38080); der TLS-Proxy des Servers leitet auf `127.0.0.1:38090`. Kein fremdes Docker-Netz nötig; Port von außen sperren |
-| `NEWSLETTER_RELEASE_KANAL` | `rolling` (Vorlage: `stable`) | Woher `update.sh` den Stand holt: `stable` = neuestes GitHub-Release, `rolling` = letzter Stand von main |
+| `NEWSLETTER_RELEASE_CHANNEL` | Erstinstallation `stable`, Bestand ohne Zeile `rolling` | Woher `update.sh` den Stand holt: `stable` = neuestes GitHub-Release, `rolling` = letzter Stand von main |
 | `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: keine Migration beim Start, `/ready` meldet 503 bis `newsletter migrate` lief (im Stack gesetzt) |
 
 ### Stack aus Programm, MariaDB und Mailpit (Compose, ein Host ohne Swarm)

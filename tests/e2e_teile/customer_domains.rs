@@ -396,9 +396,17 @@ async fn cd_two_customers_with_own_addresses() {
     assert_eq!(app.host_get(VEREIN_HOST, "/anmelden").await.status(), 200);
 
     // The assistant names the address and can check it.
-    let mut m = app.mcp(&[]);
+    let mut m = app.mcp(&[
+        ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ("NEWSLETTER_LISTEN", app.base.trim_start_matches("http://")),
+    ]);
     let (f, t, _) = m.werkzeug("kunden", json!({}));
     assert!(!f && t.contains(PRAXIS_HOST), "{t}");
+    let (failed, message, result) =
+        m.werkzeug("customer_link_check", json!({"customer": "Standard"}));
+    assert!(!failed, "{message}");
+    assert_eq!(result["mode"], "subdomain", "{message}");
+    assert_eq!(result["ok"], true, "{message}");
     let (failed, message, result) =
         m.werkzeug("customer_link_check", json!({"customer": "Beispielverein"}));
     assert!(!failed, "{message}");
@@ -452,12 +460,13 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
         .await;
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
+    app.store_website_key(verein, KEY_VEREIN).await;
     let (s, a) = app
         .k_post(
             &chef,
             verein,
             "einstellungen",
-            json!({"website_schluessel": KEY_VEREIN, "turnstile_secret": "turnstile-geheim"}),
+            json!({"turnstile_secret": "turnstile-geheim"}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
@@ -516,6 +525,75 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
         )
         .await;
     assert_eq!((s, a["result"].as_str()), (404, Some("invalid")), "{a}");
+}
+
+/// The website key has one source, the generated key file; saving the settings afterwards must work without Turnstile.
+#[tokio::test]
+async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable() {
+    let app = start_with(None, None, &[]).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app.k_post(&chef, 1, "link-address/key", json!({})).await;
+    assert_eq!(s, 200, "{a}");
+    let key = a["key"].as_str().unwrap().to_string();
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "einstellungen",
+            json!({"ueberschrift": "Neue Überschrift"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+
+    let taken: Option<chrono::NaiveDateTime> =
+        sqlx::query_scalar("SELECT website_uebernommen FROM mandanten WHERE id = 1")
+            .fetch_one(app.store.pool())
+            .await
+            .unwrap();
+    assert!(
+        taken.is_some(),
+        "the environment must never overwrite a generated key"
+    );
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'kunde.angaben' AND details LIKE '%Website-Schlüssel%'",
+    )
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(logged, 1);
+
+    // A typed key is not accepted any more; the generated one stays in place.
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "einstellungen",
+            json!({"website_schluessel": "typed-key-0123456789abcdef0123456789"}),
+        )
+        .await;
+    assert_eq!(s, 422, "{a}");
+    let (s, a) = app
+        .website_link(
+            &key,
+            json!({"action": "unsubscribe", "token": "gibtsnicht"}),
+        )
+        .await;
+    assert_eq!((s, a["result"].as_str()), (404, Some("invalid")), "{a}");
+
+    // Removing the connection stays possible.
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "einstellungen",
+            json!({"website_schluessel": "", "turnstile_secret": ""}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let (s, _) = app
+        .website_link(&key, json!({"action": "unsubscribe", "token": "x"}))
+        .await;
+    assert_eq!(s, 404);
 }
 
 /// The example page of the SDK served by PHP's built-in server, as on the customer's website.
@@ -729,6 +807,51 @@ async fn cd_way_a_links_from_the_mail_on_the_website_page() {
 }
 
 #[tokio::test]
+async fn cd_assistant_checks_the_website_page() {
+    const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", KEY),
+            ("NEWSLETTER_TURNSTILE_SECRET", "t"),
+            ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ],
+    )
+    .await;
+    let site = php_site(&app.base, KEY).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let body = json!({"mode": "website", "url": site.url});
+    let (s, a) = app.k_post(&chef, 1, "link-address", body.clone()).await;
+    assert_eq!(s, 200, "{a}");
+
+    // The test hook is needed by the assistant too (it runs as its own process).
+    let mut m = app.mcp(&[
+        ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
+        ("NEWSLETTER_LISTEN", app.base.trim_start_matches("http://")),
+    ]);
+    let check = json!({});
+    let (failed, message, result) = m.werkzeug("customer_link_check", check.clone());
+    assert!(!failed && message.contains("funktioniert."), "{message}");
+    assert_eq!(result["mode"], "website", "{message}");
+    assert_eq!(result["ok"], true, "{message}");
+
+    // A new key file that is not uploaded yet: the page still answers with the old key.
+    let (s, a) = app
+        .k_post(&chef, 1, "link-address/key", json!({"replace": true}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let (s, admin) = app.k_post(&chef, 1, "link-address", body).await;
+    assert_eq!(s, 422, "{admin}");
+    let (failed, message, result) = m.werkzeug("customer_link_check", check);
+    assert!(!failed, "{message}");
+    assert_eq!(result["ok"], false, "{message}");
+    assert!(message.contains("Schlüssel passt nicht"), "{message}");
+    // The same answer as in the administration.
+    assert_eq!(result["problem"], admin["error"], "{message}");
+}
+
+#[tokio::test]
 async fn cd_form_confirms_on_the_website_page() {
     const KEY: &str = "praxis-website-schluessel-0123456789abcdef";
     let app = start_with(
@@ -891,6 +1014,27 @@ async fn cd_website_files_can_be_downloaded_in_the_administration() {
     let mut page = String::new();
     std::io::Read::read_to_string(&mut zip.by_name("newsletter.php").unwrap(), &mut page).unwrap();
     assert!(page.contains("newsletter-sdk/src/autoload.php"), "{page}");
+    // The guide in the archive names only what the shipped library knows: English field names, existing classes.
+    let mut guide = String::new();
+    std::io::Read::read_to_string(
+        &mut zip.by_name("newsletter-sdk/README.md").unwrap(),
+        &mut guide,
+    )
+    .unwrap();
+    for stale in [
+        "'einwilligung'",
+        "email, einwilligung",
+        "PLATZHALTER",
+        "ausserhalb",
+    ] {
+        assert!(!guide.contains(stale), "{stale} in the guide");
+    }
+    for word in guide.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if word.ends_with("Exception") && word != "Exception" {
+            let file = format!("newsletter-sdk/src/Exception/{word}.php");
+            assert!(names.contains(&file), "{word} does not exist");
+        }
+    }
     // Only for people who may read the settings.
     let r = app
         .http
@@ -899,6 +1043,68 @@ async fn cd_website_files_can_be_downloaded_in_the_administration() {
         .await
         .unwrap();
     assert_eq!(r.status(), 401);
+}
+
+const TAKEN: &str = "Diese Adresse gehört schon zu einem anderen Kunden.";
+
+/// Program with a second customer who owns `VEREIN_HOST`.
+async fn start_with_taken_host() -> (App, Verwalter) {
+    let app = start_with(None, None, &[("NEWSLETTER_LINK_CHECK_LOCAL", "on")]).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .await;
+    assert_eq!(s, 200, "{a}");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            a["id"].as_u64().unwrap(),
+            "link-address",
+            json!({"mode": "subdomain", "host": VEREIN_HOST}),
+        )
+        .await;
+    assert_eq!(s, 200, "{a}");
+    (app, chef)
+}
+
+#[tokio::test]
+async fn cd_customer_address_of_another_customer_is_refused() {
+    let (app, chef) = start_with_taken_host().await;
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            "link-address",
+            json!({"mode": "subdomain", "host": VEREIN_HOST}),
+        )
+        .await;
+    assert_eq!((s, a["error"].as_str()), (422, Some(TAKEN)), "{a}");
+    let (_, e) = app.customer_get(&chef, 1, "einstellungen").await;
+    assert_eq!(e["link_address"]["mode"], "system", "{e}");
+}
+
+#[tokio::test]
+async fn cd_form_address_of_another_customer_is_refused() {
+    let (app, chef) = start_with_taken_host().await;
+    let mut mcp = app.mcp(&[]);
+    let (f, t, _) = mcp.werkzeug("tag_speichern", json!({"name": "Kurse"}));
+    assert!(!f, "{t}");
+    let (f, t, way) = mcp.werkzeug(
+        "optin_way_save",
+        json!({"name": "Kursseite", "tag": "Kurse", "integration": "domain"}),
+    );
+    assert!(!f, "{t}");
+    let (s, a) = app
+        .k_post(
+            &chef,
+            1,
+            &format!("ways/{}/link-address", way["id"]),
+            json!({"mode": "subdomain", "host": VEREIN_HOST}),
+        )
+        .await;
+    assert_eq!((s, a["error"].as_str()), (422, Some(TAKEN)), "{a}");
+    let (_, list) = app.customer_get(&chef, 1, "ways").await;
+    assert!(list[0]["link_host"].is_null(), "{list}");
 }
 
 /// The assistant reads and sets the address of one form, with the same checks as the administration.

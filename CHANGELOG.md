@@ -5,6 +5,17 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Behoben
+- Die Anleitung im Website-ZIP nennt die englischen Feldnamen und die Fehlerklassen, die die Bibliothek liefert.
+- „Einstellungen“ lässt sich nach „Schlüsseldatei erzeugen“ wieder speichern, auch ohne Turnstile. Den
+  Website-Schlüssel gibt es nur noch als Schlüsseldatei; das Feld zum Eintippen ist entfallen. Vorhandene Schlüssel
+  gelten weiter.
+- „Austragen“ vermerkt den Widerruf auch dann, wenn der Tag inzwischen gelöscht wurde.
+- Die Seite zum Austragen sagt, was der Klick bewirkt; im Bericht bleibt nach dem Versand keine Meldung „wird
+  verschickt“ stehen.
+- Gruppen: Ob gespeichert wurde, steht jetzt direkt über dem Knopf der Gruppe und nicht mehr außer Sicht am
+  Seitenanfang.
+
 ### Geändert
 - Rechte: Niemand kann beim Einladen, bei Gruppen oder bei Rechten mehr vergeben, ändern oder wegnehmen, als er
   selbst darf. Wer mehr darf, lässt sich nur von jemandem mit mindestens so vielen Rechten ändern. Jede Person braucht
@@ -12,6 +23,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Chat mit dem Assistenten: Jedes Werkzeug verlangt zusätzlich das gleiche Recht wie in der Verwaltung, zum Beispiel
   „Versände freigeben“ zum Senden. Eigene Gruppen mit Chat-Rechten ohne das passende Verwaltungsrecht bitte nach dem
   Update prüfen und das Häkchen ergänzen.
+- Der Release-Kanal heißt jetzt `NEWSLETTER_RELEASE_CHANNEL` und steht nicht mehr in `.env.example`:
+  Erstinstallationen nehmen `stable`. Der bisherige Name wird weiter gelesen, nichts ist zu ändern.
 - Ohne `NEWSLETTER_PUBLIC_URL` startet das Programm nicht mehr und sagt, was fehlt; bisher zeigten die Links in
   den Mails dann auf `localhost`. Compose und Swarm verlangen die Angabe schon.
 - Bei genau einem Empfänger heißt es „an 1 angemeldeten Empfänger“.
@@ -20,6 +33,18 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter-Auswahl einer Gruppe werden zusammen gespeichert oder gar nicht.
 
 ### Neu
+- „Anderem Kunden zuweisen“ für Personen, Gruppen, Empfänger, Newsletter, Tags, Formulare, Entwürfe und Versände,
+  Mailserver, Adresse in E-Mails und Website-Anbindung, mit Vorschau, was mitgeht; nur für Personen, die alle Kunden
+  verwalten. Abmelde- und Bestätigungs-Links aus bereits verschickten Mails bleiben gültig.
+- Seite je Person: alle Kunden mit Gruppen ansehen, hinzufügen, entfernen, verschieben. Beides auch beim Assistenten
+  und über MCP (`people`, `person_customers`, `customer_assign`).
+- Spam-Einschätzung vor der Freigabe: Am Entwurf steht unter „Test und Freigabe“, ob der Newsletter nach Werbemüll
+  aussieht, mit verständlichen Hinweisen (Links, Betreff, Bilder, Absender). Sie warnt nur, rechnet im eigenen
+  Programm und gibt nichts an fremde Dienste. Auch im Chat mit dem Assistenten.
+- Versand an mehrere Tags: Im Entwurf, beim Assistenten und über MCP lassen sich mehrere Tags wählen, verknüpft mit
+  „oder“ (mindestens einer) oder „und“ (alle). „Austragen“ in einer solchen Mail entfernt die Tags der Mail, für die sich die Person selbst eingetragen hat, und die
+  Seite nennt genau diese.
+  Das MCP-Feld `tag` von `entwurf_speichern` heißt jetzt `tags` (Liste) mit `tag_match`.
 - Die Adresse für Bestätigungen je Formular lässt sich auch im Chat mit dem Assistenten ansehen und ändern.
 - Weg über die eigene Website: Alle Namen in Bibliothek und Schnittstelle sind englisch. Eine schon eingebaute ältere
   Fassung funktioniert weiter; wer die Dateien neu herunterlädt, ersetzt `newsletter.php` und `newsletter-sdk` zusammen.
@@ -49,6 +74,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Text. Unter „Versände“ steht der Zustand neben dem Betreff, „gescheitert“ erst ab 1 und bei angehaltenem Versand,
   wie viele noch offen sind.
 - Anmeldeseite: Der Knopf ist auch am Rechner so breit wie das E-Mail-Feld.
+- Mehrere Newsletter, Stufe C (öffentliche Wege): Gibt es mehrere öffentliche Newsletter, zeigt `/anmelden` eine
+  Auswahl; `/anmelden/<kennung>` ist die Seite eines Newsletters. Jeder gewählte Newsletter wird einzeln bestätigt und
+  einzeln abgemeldet, danach auf Wunsch alle. Der Website-Weg (auch PHP, `newsletter:`) nimmt den Newsletter entgegen;
+  ohne Angabe bleibt alles wie bisher. Anlegen lässt sich ein zweiter Newsletter noch nicht (Stufe D).
+- Der Abmeldeweg heißt überall „abmelden“ (Mail-Fuß, Betreff „Vom Newsletter abmelden“, Abmeldeseite), nicht mehr
+  teils „abbestellen“.
 - Betrieb: Release-Kanal wählbar (`NEWSLETTER_RELEASE_KANAL`): `stable` holt das neueste GitHub-Release, `rolling`
   den letzten Stand von main. Neue Installationen stehen auf `stable`, bestehende bleiben auf `rolling`.
 - Betrieb: Schlüsselwechsel ohne Handarbeit (`settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY`), gespeicherte
@@ -60,6 +91,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   gilt sofort, es geht keine Mail raus, der Einwilligungsnachweis wird trotzdem gespeichert. Wer sich früher
   abgemeldet oder ausgetragen hat, bekommt weiterhin die Bestätigungs-Mail. Die PHP-Bibliothek meldet `sofort`.
   Neue Datenbank-Migration `0029`; vor dem Update wie gewohnt sichern.
+- Seite je Person für die Verwaltung aller Kunden (Benutzerliste → „Kunden“): bei weiteren Kunden Zugang geben,
+  Gruppen setzen, zu einem anderen Kunden verschieben, entfernen. Den letzten Kunden zu entfernen sperrt nach
+  Rückfrage den Zugang. Wer neu Zugang bekommt, erhält eine Hinweis-Mail. Dasselbe im Assistenten mit den
+  Werkzeugen `personen` und `person_kunde`. Alles steht im Protokoll.
 - Interessentenliste: Die eigene Website kann Personen über die PHP-Bibliothek (`vormerken`) für ein Angebot
   vormerken. Erst der Klick in der Mail setzt den Tag, zum Newsletter meldet das niemanden an. Verwaltung und
   Assistent können Tags pflegen, danach filtern und exportieren. Neuer Status „kein newsletter“. Neue

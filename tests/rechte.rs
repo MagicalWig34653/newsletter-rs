@@ -283,6 +283,15 @@ fn soll(darf: bool, sonst: StatusCode) -> StatusCode {
 }
 
 impl Env {
+    async fn abo_status(&self, contact: u64, newsletter: u64) -> String {
+        sqlx::query_scalar("SELECT status FROM abos WHERE contact_id = ? AND newsletter_id = ?")
+            .bind(contact)
+            .bind(newsletter)
+            .fetch_one(self.st.pool())
+            .await
+            .unwrap()
+    }
+
     async fn kontakt_status(&self, id: u64) -> String {
         sqlx::query_scalar("SELECT status FROM contacts WHERE id = ?")
             .bind(id)
@@ -362,13 +371,33 @@ async fn matrix_aktionen_an_empfaengern_nur_in_erlaubten_newslettern() {
                 "abmelden {m}: {}",
                 p.name
             );
-            let status = if darf { "unsubscribed" } else { "subscribed" };
+            // Stufe C: abgemeldet werden nur die Abos der erlaubten Newsletter; die Person erst, wenn keines bleibt.
+            for nl in n {
+                let soll = if p.darf("kontakte.abmelden", *nl) {
+                    "unsubscribed"
+                } else {
+                    "subscribed"
+                };
+                assert_eq!(
+                    w.e.abo_status(*id, *nl).await,
+                    soll,
+                    "Abo {m}/{nl}: {}",
+                    p.name
+                );
+            }
+            let alle = n.iter().all(|nl| p.darf("kontakte.abmelden", *nl));
+            let status = if alle { "unsubscribed" } else { "subscribed" };
             assert_eq!(w.e.kontakt_status(*id).await, status, "{m}: {}", p.name);
-            sqlx::query("UPDATE contacts SET status = 'subscribed' WHERE id = ?")
-                .bind(id)
-                .execute(w.e.st.pool())
-                .await
-                .unwrap();
+            for q in [
+                "UPDATE contacts SET status = 'subscribed' WHERE id = ?",
+                "UPDATE abos SET status = 'subscribed' WHERE contact_id = ?",
+            ] {
+                sqlx::query(q)
+                    .bind(id)
+                    .execute(w.e.st.pool())
+                    .await
+                    .unwrap();
+            }
             // Adresse ändern: fremde Personen gibt es nicht
             let darf = p.sieht("kontakte.aendern", n);
             let r =
@@ -1067,6 +1096,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
     let nur_eins = e.zur_wahl(n1).await;
     for (name, args) in [
         ("bericht", json!({"id": v2})),
+        ("check_draft", json!({"id": v2})),
         ("test_mail_senden", json!({"id": v2})),
         ("freigeben", json!({"id": v2, "freigabe_code": "000000"})),
         ("anhalten", json!({"id": v2})),
@@ -1190,6 +1220,8 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         if matches!(
             name,
             "kunden" | "foto_uebernehmen" | "interessenten" | "customer_link_check"
+                // Across customers, only for who manages all of them.
+                | "people" | "person_customers" | "customer_assign"
         ) || name.starts_with("tag")
             || name.starts_with("optin")
         {
@@ -1723,6 +1755,8 @@ const PRUEFUNGEN: &[&str] = &[
     "list_campaigns",
     "Umfang::kontakte",
     "Umfang::versaende",
+    // Assigning to another customer: only who manages all customers gets that far.
+    "superadmin_gate",
 ];
 
 /// `nl-frei:` gilt nur mit benannter Prüfung: eine aus [`PRUEFUNGEN`] oder ein Recht in Backticks. Wo gar keine
@@ -2310,6 +2344,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ("bericht", "assistent.lesen", Some("versand.lesen")),
     ("newsletter_liste", "assistent.lesen", Some("versand.lesen")),
     ("kunden", "assistent.lesen", None),
+    ("check_draft", "assistent.lesen", Some("versand.lesen")),
+    // Only who manages all customers; checked by the superadmin gate (`tests/assign.rs`).
+    ("people", "assistent.lesen", None),
+    ("person_customers", "assistent.versenden", None),
+    ("customer_assign", "assistent.versenden", None),
     ("tags", "assistent.lesen", Some("kontakte.lesen")),
     ("interessenten", "assistent.lesen", Some("kontakte.lesen")),
     ("optin_ways", "assistent.lesen", Some("kontakte.lesen")),

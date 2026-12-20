@@ -23,6 +23,7 @@
   import AlterVersandLink from './seiten/AlterVersandLink.svelte';
   import Import from './seiten/Import.svelte';
   import Personen from './seiten/Personen.svelte';
+  import Person from './seiten/Person.svelte';
   import Einstellungen from './seiten/Einstellungen.svelte';
   import Mailserver from './seiten/Mailserver.svelte';
   import Konto from './seiten/Konto.svelte';
@@ -89,7 +90,7 @@
       {:else if bereich.id === 'import'}
         <Import />
       {:else if bereich.id === 'personen'}
-        <Personen reiter={teile[1] ?? ''} />
+        {#if teile[1] === 'person' && teile[2]}<Person id={teile[2]} />{:else}<Personen reiter={teile[1] ?? ''} />{/if}
       {:else if bereich.id === 'mailserver'}
         <Mailserver />
       {:else if bereich.id === 'kunden'}

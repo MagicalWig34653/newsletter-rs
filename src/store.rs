@@ -263,169 +263,6 @@ impl Store {
         Ok(())
     }
 
-    /// Ob `signup` für diese Adresse jetzt keine Bestätigungs-Mail mehr schickt, weil der Empfänger sie eben erst
-    /// bekommen hat (Grenze je Empfänger). Ändert nichts; für die Rückfrage vor der Mail.
-    pub async fn bestaetigung_gesperrt(
-        &self,
-        contact_id: u64,
-        now: DateTime<Utc>,
-    ) -> Result<bool, StoreError> {
-        notify_gesperrt(&self.pool, contact_id, "bestaetigen", now).await
-    }
-
-    /// Meldet eine Adresse an. Liefert das neue Bestätigungs-Token oder `None`, wenn die Adresse
-    /// bereits angemeldet ist (dann ändert sich nichts). Bei einem bekannten Kontakt bleiben Status und
-    /// Einwilligungsnachweis bis zur Bestätigung unverändert; die neue Anmeldung wird nur als offene
-    /// Anfrage gespeichert (sonst könnte jeder, der die Adresse kennt, eine Abmeldung aufheben).
-    pub async fn signup(
-        &self,
-        input: &SignupInput,
-    ) -> Result<Option<(String, String)>, StoreError> {
-        let confirm = crate::links::new_token();
-        let unsub = crate::links::new_token();
-        let now = millis(input.now);
-        let exp = millis(input.now + confirm_ttl());
-        let mut tx = self.pool.begin().await?;
-        let key = norm_key(&input.email);
-        // nl-frei: Öffentlicher Weg: Anmeldung, Bestätigung, Abmeldung und Spiegel von Stufe B, keine Sicht der Verwaltung
-        let found: Option<(u64, String, String)> = sqlx::query_as(
-            "SELECT id, status, email FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
-        )
-        .bind(self.mandant)
-        .bind(&key)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let stored = found
-            .as_ref()
-            .map_or_else(|| input.email.clone(), |f| f.2.clone());
-        match found {
-            Some((_, status, _)) if status == STATUS_SUBSCRIBED => return Ok(None),
-            None => {
-                // nl-frei: Öffentlicher Weg: Anmeldung, Bestätigung, Abmeldung und Spiegel von Stufe B, keine Sicht der Verwaltung
-                sqlx::query(
-                    "INSERT INTO contacts (mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, \
-                     request_source, request_consent_version, request_at, request_ip, \
-                     confirm_token, confirm_expires_at, unsubscribe_token) \
-                     VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                )
-                .bind(self.mandant)
-                .bind(&input.email)
-                .bind(&input.source)
-                .bind(&input.consent_version)
-                .bind(now)
-                .bind(&input.ip)
-                .bind(&input.source)
-                .bind(&input.consent_version)
-                .bind(now)
-                .bind(&input.ip)
-                .bind(&confirm)
-                .bind(exp)
-                .bind(&unsub)
-                .execute(&mut *tx)
-                .await?;
-                let id: u64 = sqlx::query_scalar("SELECT LAST_INSERT_ID()")
-                    .fetch_one(&mut *tx)
-                    .await?;
-                notify(&mut tx, id, "bestaetigen", input.now).await?;
-                crate::newsletter::abo_abgleichen(&mut tx, id).await?;
-            }
-            Some((id, _, _)) => {
-                // Grenze je Empfänger: keine Mail und keine Änderung; der Link der letzten Mail gilt weiter.
-                if !notify(&mut tx, id, "bestaetigen", input.now).await? {
-                    return Ok(None);
-                }
-                // wartend, abgemeldet oder bereinigt: nur offene Anfrage mit neuem Bestätigungs-Token
-                // nl-frei: Öffentlicher Weg: Anmeldung, Bestätigung, Abmeldung und Spiegel von Stufe B, keine Sicht der Verwaltung
-                sqlx::query(
-                    "UPDATE contacts SET request_source = ?, request_consent_version = ?, request_at = ?, \
-                     request_ip = ?, confirm_token = ?, confirm_expires_at = ?, \
-                     unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
-                )
-                .bind(&input.source)
-                .bind(&input.consent_version)
-                .bind(now)
-                .bind(&input.ip)
-                .bind(&confirm)
-                .bind(exp)
-                .bind(&unsub)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-                crate::newsletter::abo_abgleichen(&mut tx, id).await?;
-            }
-        }
-        tx.commit().await?;
-        Ok(Some((confirm, stored)))
-    }
-
-    /// Anmeldung über ein Formular ohne Bestätigungs-Mail: sofort angemeldet, der Nachweis steht ohne
-    /// Bestätigungszeit und mit `ohne_bestaetigung`. Wer abgemeldet oder unzustellbar ist, kommt nur per Klick
-    /// zurück ([`Store::signup`]), sonst höbe jeder, der die Adresse kennt, eine Abmeldung auf.
-    pub async fn signup_sofort(
-        &self,
-        input: &SignupInput,
-    ) -> Result<Option<(String, String)>, StoreError> {
-        let unsub = crate::links::new_token();
-        let now = millis(input.now);
-        let mut tx = self.pool.begin().await?;
-        // nl-frei: Öffentlicher Weg: Anmeldung ohne Bestätigungs-Mail, keine Sicht der Verwaltung
-        let found: Option<(u64, String)> = sqlx::query_as(
-            "SELECT id, status FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
-        )
-        .bind(self.mandant)
-        .bind(norm_key(&input.email))
-        .fetch_optional(&mut *tx)
-        .await?;
-        let id = match found {
-            None => {
-                // nl-frei: Öffentlicher Weg: Anmeldung ohne Bestätigungs-Mail, keine Sicht der Verwaltung
-                sqlx::query(
-                    "INSERT INTO contacts (mandant_id, email, status, ohne_bestaetigung, source, consent_text_version, \
-                     signup_at, signup_ip, unsubscribe_token) VALUES (?, ?, 'subscribed', 1, ?, ?, ?, ?, ?)",
-                )
-                .bind(self.mandant)
-                .bind(&input.email)
-                .bind(&input.source)
-                .bind(&input.consent_version)
-                .bind(now)
-                .bind(&input.ip)
-                .bind(&unsub)
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query_scalar("SELECT LAST_INSERT_ID()")
-                    .fetch_one(&mut *tx)
-                    .await?
-            }
-            Some((_, status)) if status == STATUS_SUBSCRIBED => return Ok(None),
-            Some((id, status)) if status == STATUS_PENDING || status == STATUS_OHNE => {
-                // nl-frei: Öffentlicher Weg: Anmeldung ohne Bestätigungs-Mail, keine Sicht der Verwaltung
-                sqlx::query(
-                    "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = 1, source = ?, \
-                     consent_text_version = ?, signup_at = ?, signup_ip = ?, confirmed_at = NULL, confirm_ip = NULL, \
-                     confirm_token = NULL, confirm_expires_at = NULL, request_source = NULL, \
-                     request_consent_version = NULL, request_at = NULL, request_ip = NULL, \
-                     unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
-                )
-                .bind(&input.source)
-                .bind(&input.consent_version)
-                .bind(now)
-                .bind(&input.ip)
-                .bind(&unsub)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-                id
-            }
-            Some(_) => {
-                tx.rollback().await?;
-                return self.signup(input).await;
-            }
-        };
-        crate::newsletter::abo_abgleichen(&mut tx, id).await?;
-        tx.commit().await?;
-        Ok(None)
-    }
-
     /// Was `adresse_aendern` mit dieser Adresse täte, ohne etwas zu ändern (für die Rückfrage vor der Mail).
     pub async fn adresse_fall(&self, id: u64, email: &str) -> Result<AdressFall, StoreError> {
         // nl-frei: Aufrufer hat `kontakt_gate` bestanden (Rückfrage vor der Mail)
@@ -542,140 +379,28 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         crate::newsletter::abo_abgleichen(&mut tx, id).await?;
-        tx.commit().await?;
-        Ok(Some(token))
-    }
-
-    /// Prüft ein Bestätigungs-Token, ohne etwas zu ändern.
-    pub async fn check_confirm_token(
-        &self,
-        token: &str,
-        now: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
-        check_confirm(&self.pool, token, now, false)
-            .await
-            .map(|_| ())
-    }
-
-    /// Bestätigt die Anmeldung und hält die IP-Adresse des Aufrufers fest.
-    pub async fn confirm(
-        &self,
-        token: &str,
-        now: DateTime<Utc>,
-        ip: &str,
-    ) -> Result<Contact, StoreError> {
-        let mut tx = self.pool.begin().await?;
-        let id = check_confirm(&mut *tx, token, now, true).await?;
-        let (alt, neu): (String, Option<String>) =
-            // nl-frei: Öffentlicher Weg: Anmeldung, Bestätigung, Abmeldung und Spiegel von Stufe B, keine Sicht der Verwaltung
-            sqlx::query_as("SELECT email, request_email FROM contacts WHERE id = ?")
-                .bind(id)
-                .fetch_one(&mut *tx)
-                .await?;
-        if let Some(neu) = neu {
-            // Adresswechsel: nur die Adresse ändert sich, Anmeldung und Einwilligung bleiben stehen.
-            adresse_notieren(&mut tx, id, &alt, &neu, Some(ip), now).await?;
-            // nl-frei: Öffentlicher Weg: Anmeldung, Bestätigung, Abmeldung und Spiegel von Stufe B, keine Sicht der Verwaltung
+        if status == STATUS_PENDING {
+            // Der Link an die alte (falsche) Adresse gilt nicht mehr; der neue gehört zu einem wartenden Abo.
+            // nl-frei: Aufrufer hat `kontakt_gate` bestanden
             sqlx::query(
-                "UPDATE contacts SET email = ?, request_email = NULL, confirm_token = NULL, \
-                 confirm_expires_at = NULL WHERE id = ?",
+                "UPDATE abos SET confirm_token = NULL, confirm_expires_at = NULL WHERE contact_id = ?",
             )
-            .bind(&neu)
             .bind(id)
             .execute(&mut *tx)
-            .await
-            // Die neue Adresse hat inzwischen ein anderer Eintrag: Der Link gilt dann nicht mehr.
-            .map_err(|e| match e.as_database_error() {
-                Some(d) if d.is_unique_violation() => StoreError::NotFound,
-                _ => e.into(),
-            })?;
-        } else {
-            // Erst jetzt (Postfach nachgewiesen) wird die offene Anmeldung zum Nachweis.
-            // nl-frei: Öffentlicher Weg: Anmeldung, Bestätigung, Abmeldung und Spiegel von Stufe B, keine Sicht der Verwaltung
+            .await?;
+            // nl-frei: Aufrufer hat `kontakt_gate` bestanden
             sqlx::query(
-                "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = 0, source = COALESCE(request_source, source), \
-                 consent_text_version = COALESCE(request_consent_version, consent_text_version), \
-                 signup_at = COALESCE(request_at, signup_at), signup_ip = COALESCE(request_ip, signup_ip), \
-                 confirmed_at = ?, confirm_ip = ?, unsubscribed_at = NULL, confirm_token = NULL, \
-                 confirm_expires_at = NULL, request_source = NULL, request_consent_version = NULL, \
-                 request_at = NULL, request_ip = NULL WHERE id = ?",
+                "UPDATE abos SET confirm_token = ?, confirm_expires_at = ? WHERE contact_id = ? \
+                 AND status = 'pending' ORDER BY id LIMIT 1",
             )
-            .bind(millis(now))
-            .bind(ip)
+            .bind(&token)
+            .bind(millis(now + confirm_ttl()))
             .bind(id)
             .execute(&mut *tx)
             .await?;
         }
-        crate::newsletter::abo_abgleichen(&mut tx, id).await?;
-        let c = contact_by_id(&mut *tx, id).await?;
         tx.commit().await?;
-        Ok(c)
-    }
-
-    /// Prüft ein Abmelde-Token, ohne etwas zu ändern.
-    pub async fn check_unsubscribe_token(&self, token: &str) -> Result<(), StoreError> {
-        if token.is_empty() {
-            return Err(StoreError::NotFound);
-        }
-        // nl-frei: Öffentlicher Weg: Anmeldung, Bestätigung, Abmeldung und Spiegel von Stufe B, keine Sicht der Verwaltung
-        sqlx::query_scalar::<_, u64>("SELECT id FROM contacts WHERE unsubscribe_token = ?")
-            .bind(token)
-            .fetch_optional(&self.pool)
-            .await?
-            .map(|_| ())
-            .ok_or(StoreError::NotFound)
-    }
-
-    /// Meldet ab; mehrfacher Aufruf ändert den Zeitpunkt der Abmeldung nicht.
-    pub async fn unsubscribe(
-        &self,
-        token: &str,
-        now: DateTime<Utc>,
-    ) -> Result<Contact, StoreError> {
-        if token.is_empty() {
-            return Err(StoreError::NotFound);
-        }
-        let mut tx = self.pool.begin().await?;
-        let id: u64 =
-            // nl-frei: Öffentlicher Weg: Anmeldung, Bestätigung, Abmeldung und Spiegel von Stufe B, keine Sicht der Verwaltung
-            sqlx::query_scalar("SELECT id FROM contacts WHERE unsubscribe_token = ? FOR UPDATE")
-                .bind(token)
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or(StoreError::NotFound)?;
-        mark_unsubscribed(&mut tx, id, now).await?;
-        let c = contact_by_id(&mut *tx, id).await?;
-        tx.commit().await?;
-        Ok(c)
-    }
-
-    /// Unsubscribes a contact of this customer on behalf of the admin UI. Permanently excluded and
-    /// pre-registered-only addresses keep their state. The caller has checked the contact against its scope.
-    pub async fn unsubscribe_contact(&self, id: u64, now: DateTime<Utc>) -> Result<(), StoreError> {
-        let mut tx = self.pool.begin().await?;
-        // nl-frei: the caller checked the contact with `kontakt_gate`
-        let status: String = sqlx::query_scalar(
-            "SELECT status FROM contacts WHERE id = ? AND mandant_id = ? FOR UPDATE",
-        )
-        .bind(id)
-        .bind(self.mandant)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(StoreError::NotFound)?;
-        if status == STATUS_OHNE {
-            return Err(StoreError::State(
-                "Diese Adresse ist nur vorgemerkt und bekommt keinen Newsletter.".into(),
-            ));
-        }
-        if status == "cleaned" {
-            return Err(StoreError::State(
-                "Dieser Empfänger ist dauerhaft ausgeschlossen und bekommt ohnehin keine Mails."
-                    .into(),
-            ));
-        }
-        mark_unsubscribed(&mut tx, id, now).await?;
-        tx.commit().await?;
-        Ok(())
+        Ok(Some(token))
     }
 
     /// Kontakt einer angemeldeten Adresse für eine Mail mit neuem Abmelde-Link. `NotFound`, wenn die
@@ -721,28 +446,7 @@ pub enum AdressFall {
     Wechsel { alt: String },
 }
 
-/// The only place that unsubscribes: keeps the first time of unsubscribing and drops open requests.
-async fn mark_unsubscribed(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
-    id: u64,
-    now: DateTime<Utc>,
-) -> Result<(), StoreError> {
-    // nl-frei: callers resolve the contact by its own token or check it with `kontakt_gate`
-    sqlx::query(
-        "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
-         status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
-         request_email = NULL, request_ip = NULL, request_source = NULL, request_consent_version = NULL \
-         WHERE id = ?",
-    )
-    .bind(millis(now))
-    .bind(id)
-    .execute(&mut **tx)
-    .await?;
-    crate::newsletter::abo_abgleichen(tx, id).await?;
-    Ok(())
-}
-
-async fn adresse_notieren(
+pub(crate) async fn adresse_notieren(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     contact_id: u64,
     alt: &str,
@@ -779,7 +483,7 @@ pub(crate) fn millis(t: DateTime<Utc>) -> NaiveDateTime {
 /// 24 Stunden. Liefert `true` und vermerkt die Mail, wenn sie raus darf. Erwartet die Zeile des Kontakts
 /// gesperrt (`FOR UPDATE`), damit gleichzeitige Anfragen nacheinander zählen.
 /// Ob für diesen Empfänger gerade keine Mail dieser Art mehr rausgehen darf (Mindestabstand oder Tageshöchstzahl).
-async fn notify_gesperrt<'e, E: sqlx::MySqlExecutor<'e>>(
+pub(crate) async fn notify_gesperrt<'e, E: sqlx::MySqlExecutor<'e>>(
     ex: E,
     contact_id: u64,
     kind: &str,
@@ -796,7 +500,7 @@ async fn notify_gesperrt<'e, E: sqlx::MySqlExecutor<'e>>(
     Ok(n >= NOTIFY_PER_DAY || last.is_some_and(|l| millis(now) - l < notify_gap()))
 }
 
-async fn notify(
+pub(crate) async fn notify(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     contact_id: u64,
     kind: &str,
@@ -817,33 +521,6 @@ async fn notify(
         .execute(&mut **tx)
         .await?;
     Ok(true)
-}
-
-async fn check_confirm<'e, E: sqlx::MySqlExecutor<'e>>(
-    ex: E,
-    token: &str,
-    now: DateTime<Utc>,
-    lock: bool,
-) -> Result<u64, StoreError> {
-    if token.is_empty() {
-        return Err(StoreError::NotFound);
-    }
-    let q = if lock {
-        // nl-frei: Öffentlicher Weg: Bestätigungs-Link prüfen, keine Sicht der Verwaltung
-        "SELECT id, confirm_expires_at FROM contacts WHERE confirm_token = ? AND (status <> 'subscribed' OR request_email IS NOT NULL) FOR UPDATE"
-    } else {
-        // nl-frei: Öffentlicher Weg: Bestätigungs-Link prüfen, keine Sicht der Verwaltung
-        "SELECT id, confirm_expires_at FROM contacts WHERE confirm_token = ? AND (status <> 'subscribed' OR request_email IS NOT NULL)"
-    };
-    let (id, exp): (u64, Option<NaiveDateTime>) = sqlx::query_as(q)
-        .bind(token)
-        .fetch_optional(ex)
-        .await?
-        .ok_or(StoreError::NotFound)?;
-    match exp {
-        Some(e) if millis(now) <= e => Ok(id),
-        _ => Err(StoreError::Expired),
-    }
 }
 
 pub(crate) async fn contact_by_id<'e, E: sqlx::MySqlExecutor<'e>>(

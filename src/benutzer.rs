@@ -268,8 +268,8 @@ pub async fn aktiv(st: &Store, user_id: u64) -> Result<bool, StoreError> {
     Ok(n > 0)
 }
 
-async fn verwalter_zahl(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+pub(crate) async fn verwalter_zahl(
+    tx: &mut sqlx::MySqlConnection,
     mandant: u64,
 ) -> Result<i64, StoreError> {
     Ok(sqlx::query_scalar(
@@ -279,18 +279,21 @@ async fn verwalter_zahl(
          WHERE u.disabled_at IS NULL AND r.`right` = 'benutzer.verwalten'",
     )
     .bind(mandant)
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await?)
 }
 
-const LETZTER: &str = "Das geht nicht: Danach gäbe es niemanden mehr, der Benutzer verwalten darf.";
-const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
+pub(crate) const LETZTER: &str =
+    "Das geht nicht: Danach gäbe es niemanden mehr, der Benutzer verwalten darf.";
+pub(crate) const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
 const ANDERSWO: &str = "Diese Person hat auch Zugang bei anderen Kunden oder verwaltet alle. Hier lassen sich nur ihre Gruppen ändern.";
 const SELF_REMOVE: &str = "Das geht nicht: Sich selbst kann man nicht entfernen.";
 pub const PERSON_EXCEEDS: &str = "Diese Person darf mehr als Sie. Ändern, sperren oder entfernen kann sie nur, wer mindestens so viel darf.";
 const GROUP_EXCEEDS: &str = "Diese Gruppe darf mehr als Sie. Vergeben und ändern kann sie nur, wer mindestens so viel darf.";
 const NEEDS_GROUP: &str =
     "Bitte mindestens eine Gruppe wählen. Wer keinen Zugang mehr haben soll, wird entfernt.";
+/// Antwort für alle, die nicht alle Kunden verwalten.
+pub const NUR_SUPERADMIN: &str = "Das darf nur, wer alle Kunden verwaltet.";
 const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
 
 /// Aktive Benutzer des Kunden mit `benutzer.verwalten`, aufsteigend.
@@ -307,7 +310,7 @@ pub async fn verwalter_ids(st: &Store) -> Result<Vec<u64>, StoreError> {
 }
 
 /// Sperrt Änderungen an Benutzern und Gruppen gegeneinander (eine Zeile reicht als Riegel).
-async fn riegel(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Result<(), StoreError> {
+pub(crate) async fn riegel(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Result<(), StoreError> {
     sqlx::query("SELECT id FROM user_groups ORDER BY id LIMIT 1 FOR UPDATE")
         .execute(&mut **tx)
         .await?;
@@ -315,7 +318,7 @@ async fn riegel(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Result<(), Store
 }
 
 /// Schließt eine Änderung ab, wenn kein Kunde aus `vorher` dadurch seinen letzten Verwalter verliert.
-async fn mit_verwalter(
+pub(crate) async fn mit_verwalter(
     mut tx: sqlx::Transaction<'_, sqlx::MySql>,
     vorher: &[(u64, i64)],
 ) -> Result<(), StoreError> {
@@ -383,7 +386,7 @@ async fn person_within(
     Ok(actor_access(conn, customer, actor).await?.covers(&theirs))
 }
 
-async fn require_person(
+pub(crate) async fn require_person(
     conn: &mut sqlx::MySqlConnection,
     customer: u64,
     actor: Option<u64>,
@@ -411,11 +414,15 @@ async fn require_groups(
     Ok(())
 }
 
+async fn check_person_of(st: &Store, actor: Option<u64>, person: u64) -> Result<(), StoreError> {
+    let mut conn = st.pool().acquire().await?;
+    require_person(&mut conn, st.mandant(), actor, person).await
+}
+
 /// May `actor` change, lock, reset or remove this member of the customer? Also asked before a mail dialog
 /// opens; every change checks again in its own transaction.
 pub async fn check_person(st: &Store, actor: u64, person: u64) -> Result<(), StoreError> {
-    let mut conn = st.pool().acquire().await?;
-    require_person(&mut conn, st.mandant(), Some(actor), person).await
+    check_person_of(st, Some(actor), person).await
 }
 
 /// May `actor` hand out these groups? At least one is needed.
@@ -474,8 +481,6 @@ pub async fn remove_from_customer(
     if actor == Some(id) {
         return Err(StoreError::State(SELF_REMOVE.into()));
     }
-    let mut tx = st.pool().begin().await?;
-    riegel(&mut tx).await?;
     let (member, others): (i64, i64) = sqlx::query_as(
         "SELECT COUNT(CASE WHEN mandant_id = ? THEN 1 END), COUNT(CASE WHEN mandant_id <> ? THEN 1 END) \
          FROM mandant_mitglieder WHERE user_id = ?",
@@ -483,50 +488,22 @@ pub async fn remove_from_customer(
     .bind(st.mandant())
     .bind(st.mandant())
     .bind(id)
-    .fetch_one(&mut *tx)
+    .fetch_one(st.pool())
     .await?;
     if member == 0 {
         return Err(StoreError::NotFound);
     }
-    require_person(&mut tx, st.mandant(), actor, id).await?;
-    if others == 0 {
-        drop(tx);
-        match sperren(st, id, actor, now).await {
-            // Already locked.
-            Ok(()) | Err(StoreError::NotFound) => {}
-            Err(e) => return Err(e),
-        }
-        return log_removal(st.pool(), st.mandant(), actor, id, now).await;
+    let name = st.kunde().await?.name;
+    if others > 0 {
+        return crate::people::remove(st, st.mandant(), &name, id, actor, "web", now).await;
     }
-    let before = [(st.mandant(), verwalter_zahl(&mut tx, st.mandant()).await?)];
-    log_removal(&mut *tx, st.mandant(), actor, id, now).await?;
-    mitgliedschaft(&mut tx, st.mandant(), id, &[]).await?;
-    sqlx::query("DELETE FROM mandant_mitglieder WHERE user_id = ? AND mandant_id = ?")
-        .bind(id)
-        .bind(st.mandant())
-        .execute(&mut *tx)
-        .await?;
-    mit_verwalter(tx, &before).await
-}
-
-async fn log_removal<'e, E: sqlx::MySqlExecutor<'e>>(
-    ex: E,
-    customer: u64,
-    actor: Option<u64>,
-    id: u64,
-    now: DateTime<Utc>,
-) -> Result<(), StoreError> {
-    protokollieren(
-        ex,
-        customer,
-        actor,
-        "web",
-        "benutzer.entfernen",
-        ("user", Some(id)),
-        "",
-        now,
-    )
-    .await
+    check_person_of(st, actor, id).await?;
+    let reason = format!("Letzter Kunde entfernt: {name}");
+    match sperren_als(st, id, actor, ("web", &reason), now).await {
+        // Already locked.
+        Ok(()) | Err(StoreError::NotFound) => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Schreibt eine Zeile ins Protokoll. `details` darf keine Adressen enthalten.
@@ -622,8 +599,8 @@ pub async fn mitgliedschaften_nachziehen(st: &Store) -> Result<(), StoreError> {
 }
 
 /// Setzt die Gruppen beim Kunden und macht die Person dort zum Mitglied.
-async fn mitgliedschaft(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+pub(crate) async fn mitgliedschaft(
+    tx: &mut sqlx::MySqlConnection,
     mandant: u64,
     user_id: u64,
     namen: &[&str],
@@ -632,7 +609,7 @@ async fn mitgliedschaft(
     sqlx::query("INSERT IGNORE INTO mandant_mitglieder (mandant_id, user_id) VALUES (?, ?)")
         .bind(mandant)
         .bind(user_id)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     sqlx::query(
         "DELETE m FROM user_group_members m JOIN user_groups g ON g.id = m.group_id \
@@ -640,13 +617,13 @@ async fn mitgliedschaft(
     )
     .bind(user_id)
     .bind(mandant)
-    .execute(&mut **tx)
+    .execute(&mut *tx)
     .await?;
     for g in ids {
         sqlx::query("INSERT IGNORE INTO user_group_members (user_id, group_id) VALUES (?, ?)")
             .bind(user_id)
             .bind(g)
-            .execute(&mut **tx)
+            .execute(&mut *tx)
             .await?;
     }
     Ok(())
@@ -806,6 +783,17 @@ pub async fn sperren(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    sperren_als(st, id, von, ("web", ""), now).await
+}
+
+/// [`sperren`] mit Weg (`web`, `mcp`) und Grund fürs Protokoll.
+pub(crate) async fn sperren_als(
+    st: &Store,
+    id: u64,
+    von: Option<u64>,
+    (actor, details): (&str, &str),
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
     if von == Some(id) {
         return Err(StoreError::State(SELBST.into()));
     }
@@ -838,10 +826,10 @@ pub async fn sperren(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        actor,
         "benutzer.sperren",
         ("user", Some(id)),
-        "",
+        details,
         now,
     )
     .await?;
@@ -881,6 +869,16 @@ pub async fn entsperren(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    entsperren_als(st, id, von, "web", now).await
+}
+
+pub(crate) async fn entsperren_als(
+    st: &Store,
+    id: u64,
+    von: Option<u64>,
+    actor: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
     konto_pruefen(st, id, von).await?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
@@ -898,7 +896,7 @@ pub async fn entsperren(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        actor,
         "benutzer.entsperren",
         ("user", Some(id)),
         "",
@@ -915,6 +913,17 @@ pub async fn gruppen_setzen(
     id: u64,
     gruppen: &[&str],
     von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    gruppen_setzen_als(st, id, gruppen, von, "web", now).await
+}
+
+pub(crate) async fn gruppen_setzen_als(
+    st: &Store,
+    id: u64,
+    gruppen: &[&str],
+    von: Option<u64>,
+    actor: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
     let mut tx = st.pool().begin().await?;
@@ -944,7 +953,7 @@ pub async fn gruppen_setzen(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        actor,
         "benutzer.gruppen",
         ("user", Some(id)),
         &det,

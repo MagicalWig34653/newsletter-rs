@@ -38,7 +38,7 @@ const HINTS = {
   '05': 'Hier prüfen: Das Formular kann für den Bestätigungslink eine eigene Adresse haben.',
   '06': 'Hier prüfen: Die Formularliste zeigt je Formular Weg und Adresse der Bestätigung, mit denselben Namen wie im Dialog.',
   '07': 'Hier prüfen: Die Anmeldeseite läuft auf der Adresse des Kunden.',
-  '08': 'Hier prüfen: Seite auf der eigenen Website (SDK) mit Schlüsseldatei; „Prüfen und speichern“ gilt nur für diese Karte.',
+  '08': 'Hier prüfen: Der Weg „Über Ihre Website (SDK)“ mit den Schritten: Dateien herunterladen, Schlüsseldatei erzeugen, Seite eintragen.',
   '10': 'Hier prüfen: Beim neuen Formular steht die Adresse für Bestätigungen direkt nach dem Namen, vorgewählt ist der Standard des Kunden.',
   '09': 'Hier prüfen: Bei falscher Seite steht die Meldung direkt am Feld und sagt, was zu tun ist.',
   '11': 'Hier prüfen: Im Dialog ist „Über Ihre Website (SDK)“ gewählt, darunter das Feld für die Seite.',

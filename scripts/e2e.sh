@@ -11,9 +11,10 @@ MP_NAME=${E2E_MP_NAME:-${CONTAINER_PRAEFIX:-newsletter-rs-e2e}-mailpit}
 TMP=$(mktemp -d)
 APP_PID=""
 TEXTE_PID=""
+ABOS_PID=""
 
 aufraeumen() {
-  for p in "$APP_PID" "$TEXTE_PID"; do
+  for p in "$APP_PID" "$TEXTE_PID" "$ABOS_PID"; do
     if [[ -n "$p" ]]; then kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; fi
   done
   if [[ -z "${E2E_EXTERN:-}" ]]; then container_weg "$DB_NAME" "$MP_NAME"; fi
@@ -33,8 +34,10 @@ else
   SQL_CONTAINER=$(docker ps -q --filter ancestor=mariadb:11 | head -1)
 fi
 
-# E2E_NUR_ENTWUERFE=1 bzw. E2E_NUR_TAGS=1: nur das Browser-Skript zu Entwürfen und Versänden bzw. zu Tags.
-if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}" ]]; then
+# E2E_NUR_ENTWUERFE=1, E2E_NUR_TAGS=1 bzw. E2E_NUR_ASSIGN=1: nur das Browser-Skript zu Entwürfen und
+# Versänden, zu Tags bzw. zum Zuweisen samt Seite je Person.
+NUR="${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}"
+if [[ -z "$NUR" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
 cargo test --features e2e --test e2e -- --test-threads=2
@@ -44,7 +47,7 @@ fi
 
 echo "Browser-E2E-Tests …"
 playwright_bereit
-if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}" ]]; then
+if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}" ]]; then
 echo "Browser-E2E: erste Einrichtung ohne Mailserver …"
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETUP:-browser_setup}"
 APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/setup.log"
@@ -62,8 +65,22 @@ app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" \
 TEXTE_PID=$APP_PID BASE_TEXTE=$BASE
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB:-browser}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_MCP_HTTP=an NEWSLETTER_TRUSTED_PROXIES=127.0.0.1
-BASE=$BASE BASE_TEXTE=$BASE_TEXTE MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/browser.mjs" ||
-  { cat "$TMP/app.log" "$TMP/texte.log"; exit 1; }
+APP_BROWSER_PID=$APP_PID APP_BROWSER_BASE=$BASE APP_BROWSER_DB_URL=$APP_DB_URL
+# Dritte Instanz mit zwei Newslettern. Die Verwaltung dafür kommt mit Stufe D, bis dahin direkt in der Datenbank.
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ABOS:-browser_abos}"
+app_start "$ROOT/target/debug/newsletter" "$TMP/abos.log"
+ABOS_PID=$APP_PID BASE_ABOS=$BASE
+docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" "${E2E_BROWSER_DB_ABOS:-browser_abos}" -e \
+  "UPDATE newsletters SET name = 'Praxis-Neuigkeiten', beschreibung = 'Neues aus der Praxis, etwa einmal im Monat';
+   INSERT INTO newsletters (mandant_id, kennung, name, beschreibung, ueberschrift, einleitung) VALUES
+     (1, 'rezepte', 'Rezepte & Tipps', 'Monatliche Ernährungstipps', 'Rezepte aus der Küche', 'Jeden Monat ein Rezept.')"
+# Ab hier gilt wieder die zweite Instanz samt ihrer Datenbank (`app_befehl` für den ersten Verwalter).
+APP_PID=$APP_BROWSER_PID BASE=$APP_BROWSER_BASE APP_DB_URL=$APP_BROWSER_DB_URL
+BASE=$BASE BASE_TEXTE=$BASE_TEXTE BASE_ABOS=$BASE_ABOS MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/browser.mjs" ||
+  { cat "$TMP/app.log" "$TMP/texte.log" "$TMP/abos.log"; exit 1; }
+kill "$ABOS_PID" 2>/dev/null || true
+wait "$ABOS_PID" 2>/dev/null || true
+ABOS_PID=""
 
 echo "Browser-E2E der Verwalter-Oberfläche …"
 # Erster Verwalter wie auf dem Server: einmaliger Link aus `newsletter benutzer anlegen`.
@@ -84,7 +101,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API EINLADUNG=$EINLADUNG \
   { cat "$TMP/anmeldung.log"; exit 1; }
 fi
 
-if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
+if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_ASSIGN:-}" ]]; then
 echo "Browser-E2E zu Tags und Vormerkung …"
 # Eigene Instanz mit Website-Schlüssel und Turnstile-Attrappe (startet das Browser-Skript selbst).
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -99,6 +116,18 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TAGS_LINK WEBSITE_KEY=$W
   { cat "$TMP/tags.log"; exit 1; }
 fi
 if [[ -n "${E2E_NUR_TAGS:-}" ]]; then echo "E2E (nur Tags) grün."; exit 0; fi
+
+if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
+echo "Browser E2E: assign to another customer and page per person …"
+if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ASSIGN:-browser_assign}"
+app_start "$ROOT/target/debug/newsletter" "$TMP/assign.log"
+ASSIGN_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster" >/dev/null
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$ASSIGN_LINK node "$ROOT/e2e/assign.mjs" ||
+  { cat "$TMP/assign.log"; exit 1; }
+fi
+if [[ -n "${E2E_NUR_ASSIGN:-}" ]]; then echo "E2E (assign only) grün."; exit 0; fi
 
 echo "Browser-E2E zu Entwürfen und Versänden …"
 # Eigene Instanz mit leerer Datenbank: die Listen beginnen leer.
