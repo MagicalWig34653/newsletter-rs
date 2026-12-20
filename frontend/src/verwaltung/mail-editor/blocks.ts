@@ -10,13 +10,15 @@ export type Block =
   | { type: 'button'; label: string; url: string; align?: Align }
   | { type: 'note'; text: string }
   | { type: 'divider' }
-  | { type: 'spacer'; size?: SpacerSize };
+  | { type: 'spacer'; size?: SpacerSize }
+  | { type: 'image'; media: number; embed?: boolean; link?: string; align?: Align };
 
 export type BlockType = Block['type'];
 
 export const blockKinds: { type: BlockType; label: string; hint: string }[] = [
   { type: 'heading', label: 'Überschrift', hint: 'Große Zeile oben oder zwischen Abschnitten' },
   { type: 'text', label: 'Text', hint: 'Absätze mit fett, kursiv, Link und Liste' },
+  { type: 'image', label: 'Bild', hint: 'Bild aus „Medien“, über Link oder eingebettet' },
   { type: 'button', label: 'Knopf', hint: 'Auffälliger Link, z. B. „Termin buchen“' },
   { type: 'note', label: 'Hinweis-Kasten', hint: 'Hervorgehobener Absatz mit farbigem Rand' },
   { type: 'divider', label: 'Trennlinie', hint: 'Feine Linie zwischen Abschnitten' },
@@ -39,6 +41,8 @@ export function newBlock(type: BlockType): Block {
       return { type };
     case 'spacer':
       return { type, size: 'medium' };
+    case 'image':
+      return { type, media: 0, embed: false, link: '', align: 'center' };
   }
 }
 

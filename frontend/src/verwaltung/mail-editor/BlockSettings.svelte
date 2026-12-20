@@ -2,10 +2,11 @@
   import { AlignCenter, AlignLeft, Bold, Italic, Link, List } from '@lucide/svelte';
   import { Input } from '$lib/components/ui/input';
   import Feld from '../Feld.svelte';
+  import ImageSettings from './ImageSettings.svelte';
   import { applyMarkup, blockLabel, type Align, type Block } from './blocks';
 
   // Settings of the chosen block in the left column. Every change goes up as a whole new block.
-  let { block, error, onchange }: { block: Block; error: string | null; onchange: (b: Block) => void } = $props();
+  let { block, error, onchange, onrefresh = () => {} }: { block: Block; error: string | null; onchange: (b: Block) => void; onrefresh?: () => void } = $props();
 
   let area = $state<HTMLTextAreaElement | null>(null);
   const set = (patch: Partial<Block>) => onchange({ ...block, ...patch } as Block);
@@ -34,6 +35,9 @@
   </div>
 {/snippet}
 
+{#if block.type === 'image'}
+  <ImageSettings {block} {error} {onchange} ondescribed={onrefresh} />
+{:else}
 <section class="flex flex-col gap-3" aria-labelledby="block-settings-title" data-testid="block-settings">
   <h3 id="block-settings-title" class="m-0 text-sm font-semibold">{blockLabel(block.type)} einstellen</h3>
   {#if block.type === 'heading'}
@@ -76,3 +80,4 @@
     <p class="m-0 text-sm text-muted-foreground">Eine Trennlinie hat nichts einzustellen. Verschieben, kopieren oder löschen geht in der Mail.</p>
   {/if}
 </section>
+{/if}

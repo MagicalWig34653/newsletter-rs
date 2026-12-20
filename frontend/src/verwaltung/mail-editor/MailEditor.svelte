@@ -176,8 +176,11 @@
   let renderFailed = $state<string | null>(null);
   let counter = 0;
   const blocksJson = $derived(blocks ? JSON.stringify(blocks) : null);
+  // A changed image description changes the mail without changing the blocks.
+  let refreshed = $state(0);
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
+    void refreshed;
     const json = blocksJson;
     clearTimeout(timer);
     if (json === null) return;
@@ -275,7 +278,7 @@
         {#if blocks && selected !== null && blocks[selected]}
           <div class="border-t pt-4">
             {#key keys[selected]}
-              <BlockSettings block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} />
+              <BlockSettings block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
             {/key}
           </div>
         {:else if blocks?.length}
@@ -313,7 +316,7 @@
                   {#if parts[i]}
                     {@html parts[i]}
                   {:else}
-                    <p class="m-0 py-3 text-sm text-[#6b7280]">{blockLabel(b.type)}: noch unvollständig</p>
+                    <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: links „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
                   {/if}
                   {#if selected === i}
                     <div class="block-bar" role="toolbar" aria-label="{blockLabel(b.type)} bearbeiten">

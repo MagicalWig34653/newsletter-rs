@@ -222,6 +222,9 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 }
             }
             Block::Image { media, link, .. } => {
+                if *media == 0 {
+                    return fail("Bitte ein Bild wählen.");
+                }
                 if !ctx.images.contains_key(media) {
                     return fail(
                         "Dieses Bild gibt es unter „Medien“ nicht (mehr). Bitte ein Bild wählen.",
