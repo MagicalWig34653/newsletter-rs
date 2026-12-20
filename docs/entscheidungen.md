@@ -1811,3 +1811,10 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - **Entscheidung:** Alles auf der Seite „Mailserver“, keine zweite Seite.
 - **Offen gegenüber dem Konzept:** Freigegebene Versände frieren die geprüfte Server-Konfiguration nicht ein, und
   fertige Berichte behalten den Servernamen nicht; beides verhält sich wie bisher bei eigenen Servern.
+
+## 2026-12-20 – Mehrfachauswahl: ein Baustein, Vorschlag bis zu Linos Ja (Karte D90498F0)
+
+- **Vorschlag (noch nicht entschieden):** Neu nur bei den Entwürfen (Löschen, Anderem Kunden zuweisen); Versände, Tags,
+  Benutzer und kurze Listen ohne Auswahl (`docs/konzept/bulk-selection.md`).
+- **Grund:** Die Empfängerliste hat die Auswahl schon; sie wird zum gemeinsamen Baustein statt ein zweites Mal gebaut.
+  „Tag entfernen“ und Gruppen bleiben bei Karte BD23868F.
