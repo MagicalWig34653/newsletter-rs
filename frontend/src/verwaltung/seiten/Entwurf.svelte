@@ -94,6 +94,7 @@
     ...tagChoices.filter((t) => picked.includes(t.id)),
     ...picked.filter((id) => !tagChoices.some((t) => t.id === id)).map((id) => ({ id, name: null })),
   ]);
+  let audienceOpen = $state(false);
   const goneTags = $derived(mayChoose ? pickedTags.filter((t) => t.name === null) : []);
   const showChoice = $derived(!resume && !!mayChoose && (tagChoices.length > 0 || picked.length > 0));
   const savedGone = $derived(savedTags.some((t) => t.name === null));
@@ -353,6 +354,15 @@
           {#if showChoice}
             <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" disabled={laeuft} aria-describedby="audience-hinweis">
               <legend class="mb-1 p-0 text-sm font-medium">Empfänger</legend>
+              <!-- Side by side the choice stays closed until asked for, so that the text field gets the height. -->
+              <div class="audience-said flex flex-col gap-2">
+                <div class="flex items-start justify-between gap-3">
+                  <p id="audience-hinweis" class="m-0 min-w-0 text-sm" aria-live="polite">{audienceHint()}</p>
+                  {#if goneTags.length === 0}<Button type="button" variant="outline" size="sm" class="audience-toggle shrink-0" aria-expanded={audienceOpen} aria-controls="audience-choice" onclick={() => (audienceOpen = !audienceOpen)}>{audienceOpen ? 'Auswahl schließen' : 'Tags wählen'}</Button>{/if}
+                </div>
+                {#if countFailed}<Button type="button" variant="outline" size="sm" class="self-start" onclick={() => recount++}>Erneut zählen</Button>{/if}
+              </div>
+              <div id="audience-choice" class="audience-choice flex flex-col gap-2" class:open={audienceOpen || goneTags.length > 0}>
               <p class="m-0 text-sm text-muted-foreground">Ohne Haken geht der Newsletter an alle Abonnenten. Mit Haken nur an Personen mit diesen Tags.</p>
               <div class="draft-tags flex flex-col gap-2">
               {#each tagChoices as t (t.id)}
@@ -381,8 +391,7 @@
                   </label>
                 </div>
               {/if}
-              <p id="audience-hinweis" class="m-0 text-sm" aria-live="polite">{audienceHint()}</p>
-              {#if countFailed}<Button type="button" variant="outline" size="sm" class="self-start" onclick={() => recount++}>Erneut zählen</Button>{/if}
+              </div>
             </fieldset>
           {:else if tagsFailed && !resume}
             {#if savedLabel}<p class="m-0 text-sm">Empfänger: Personen {savedLabel}.</p>{/if}
@@ -426,7 +435,7 @@
     {#if locked}
       <div class="mb-4"><Meldung art="warnung">Dieser Entwurf geht nur an Personen {savedLabel}. Bearbeiten, testen und freigeben darf eine Person mit Rechten für alle Newsletter.</Meldung></div>
     {/if}
-    <div class="page-scroll">
+    <div class="page-scroll page-columns grid">
       <Vorschau id={d.versand.id} betreff={d.versand.betreff} text={d.versand.text} html={d.versand.html ?? ''} mailserverId={d.versand.mailserver?.id ?? null} />
     </div>
   {/if}
