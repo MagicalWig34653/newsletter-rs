@@ -49,6 +49,7 @@
   onMount(() => () => clearTimeout(timer));
 
   const zeigeHtml = $derived(ansicht === 'html' && !!v?.hat_html && !!v?.url);
+  const sender = $derived(v?.absender?.match(/^(.*?)\s*(<[^<>]*>)$/));
   const reiter = 'inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium aria-pressed:bg-muted aria-pressed:border-foreground/40';
 </script>
 
@@ -77,10 +78,14 @@
   {:else if !v}
     <Laden form="vorschau" text="Vorschau wird geladen …" />
   {:else}
-    <div class="preview-body inhalt-ein flex flex-col gap-4">
+    <div class="preview-body @container inhalt-ein flex flex-col gap-4">
     <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
       <dt class="text-muted-foreground">Von</dt>
-      <dd class="m-0 break-words">{v.absender ?? 'Noch kein Mailserver eingerichtet'}</dd>
+      <!-- In a narrow column the address stands on its own line, and two lines are kept: whether "Name <address>"
+           fits side by side would depend on the font, and the content would jump when it arrives. -->
+      <dd class="m-0 break-words @max-md:min-h-10">
+        {#if sender}{sender[1]} <span class="@max-md:block">{sender[2]}</span>{:else}{v.absender ?? 'Noch kein Mailserver eingerichtet'}{/if}
+      </dd>
       <dt class="text-muted-foreground">Betreff</dt>
       <dd class="m-0 font-medium break-words">{v.betreff}</dd>
     </dl>

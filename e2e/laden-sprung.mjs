@@ -147,26 +147,32 @@ export const ansichten = ({ versandNr }) => [
       ['Karte 3', `${P} ul.grid > li:nth-child(3)`, 'main ul.grid > li:nth-child(3)', true],
     ],
   })),
-  {
-    name: 'Mail-Vorschau',
-    pfad: `/drafts/${versandNr}`,
-    api: /\/verwaltung\/api\/versaende\/vorschau(\?|$)/,
-    platz: `${P}[data-form="vorschau"]`,
-    // Unter 1280 px liegt die Vorschau hinter dem Umschalter „Schreiben | Vorschau“: erst dorthin wechseln.
-    oeffnen: async (p) => {
-      if (p.viewportSize().width < 1280) await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau' }).click();
-    },
-    // Darunter liegt die Vorschau unter dem Formular (so scrollen, dass man sie sieht); ab 1280 px steht sie daneben und klebt.
-    scroll: (breite) => (breite < 1280 ? '#vorschau-titel' : null),
-    fertig: (p) => p.frameLocator('iframe[title^="Vorschau der Mail"]').locator('body').waitFor(),
-    anker: () => [
-      ['Kopfzeile der Vorschau (Titel, Reiter)', '#vorschau-titel >> xpath=..', '#vorschau-titel >> xpath=..'],
-      ['Von / Betreff', `${P} [data-platz="von"]`, 'section[aria-labelledby="vorschau-titel"] dl'],
-      ['Hinweiszeile', `${P} [data-platz="hinweis"]`, 'section[aria-labelledby="vorschau-titel"] p[role="status"]'],
-      ['Rahmen der Mail', `${P} .rounded-lg`, 'section[aria-labelledby="vorschau-titel"] div.overflow-x-auto'],
-      ['Schlusszeile', 'section[aria-labelledby="vorschau-titel"] > p:last-child', 'section[aria-labelledby="vorschau-titel"] > p:last-child'],
-    ],
-  },
+  // The sender as the server delivers it, and one whose name and address do not fit side by side in a narrow preview
+  // column: whether it wraps must not depend on the font (CI sets text wider than the Mac).
+  ...[
+    ['', null],
+    [', langer Absender', (d) => ({ ...d, absender: 'Beispielpraxis Neuigkeiten <newsletter@example.test>' })],
+  ].map(([titel, angepasst]) => ({
+    name: `Mail-Vorschau${titel}`,
+    ...(angepasst ? { angepasst } : {}),
+      pfad: `/drafts/${versandNr}`,
+      api: /\/verwaltung\/api\/versaende\/vorschau(\?|$)/,
+      platz: `${P}[data-form="vorschau"]`,
+      // Unter 1280 px liegt die Vorschau hinter dem Umschalter „Schreiben | Vorschau“: erst dorthin wechseln.
+      oeffnen: async (p) => {
+        if (p.viewportSize().width < 1280) await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau' }).click();
+      },
+      // Darunter liegt die Vorschau unter dem Formular (so scrollen, dass man sie sieht); ab 1280 px steht sie daneben und klebt.
+      scroll: (breite) => (breite < 1280 ? '#vorschau-titel' : null),
+      fertig: (p) => p.frameLocator('iframe[title^="Vorschau der Mail"]').locator('body').waitFor(),
+      anker: () => [
+        ['Kopfzeile der Vorschau (Titel, Reiter)', '#vorschau-titel >> xpath=..', '#vorschau-titel >> xpath=..'],
+        ['Von / Betreff', `${P} [data-platz="von"]`, 'section[aria-labelledby="vorschau-titel"] dl'],
+        ['Hinweiszeile', `${P} [data-platz="hinweis"]`, 'section[aria-labelledby="vorschau-titel"] p[role="status"]'],
+        ['Rahmen der Mail', `${P} .rounded-lg`, 'section[aria-labelledby="vorschau-titel"] div.overflow-x-auto'],
+        ['Schlusszeile', 'section[aria-labelledby="vorschau-titel"] > p:last-child', 'section[aria-labelledby="vorschau-titel"] > p:last-child'],
+      ],
+  })),
 ];
 
 /**
