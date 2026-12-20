@@ -2017,3 +2017,14 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
+
+## 2026-12-20 – Abrufe je Medium (Karte 18296090)
+
+- **Tabelle `media_fetches`** (Medium, Tag, Anzahl, Zeit des letzten Abrufs), nichts zur Person. Gezählt wird beim
+  Ausliefern über `/media/…`, `/fotos/…` und die Website-Anbindung; die Vorschau der Verwaltung (`?v=`) und
+  unbekannte Links zählen nicht. Der Tag ist der Berliner Tag. **Grund:** Der Link ist für alle gleich, es soll keine
+  Öffnungsmessung werden (Konzept Medien, Frage 6).
+- **Zählen bremst die Auslieferung nicht aus:** ein Fehler beim Zählen wird nur protokolliert.
+- **Speicheranzeige und Speichergrenze bleiben aus Medien 2 draußen,** bis der Umbau „Aus Kunden werden Newsletter“
+  gemergt ist (Lino 20.12. 20:36); sie werden dann je Newsletter gebaut, nicht je Kunde.
+

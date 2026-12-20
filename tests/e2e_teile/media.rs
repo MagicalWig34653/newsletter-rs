@@ -561,3 +561,95 @@ async fn md_without_the_edit_right_media_can_only_be_viewed() {
         200
     );
 }
+
+/// Card 18296090: fetches per medium and day, never per person.
+#[tokio::test(flavor = "multi_thread")]
+async fn md_fetches_are_counted_per_day_without_a_person() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, m) = app
+        .upload(
+            &chef,
+            "wartezimmer.jpg",
+            &encoded(&solid(640, 320), image::ImageFormat::Jpeg),
+            "",
+        )
+        .await;
+    assert_eq!(s, 200, "{m}");
+    let id = m["id"].as_u64().unwrap();
+    let link = format!("{}{}", app.base, path_of(m["link"].as_str().unwrap()));
+
+    // Never fetched: the page says so instead of drawing zeros.
+    let (s, d) = app.customer_get(&chef, 1, &format!("media/{id}")).await;
+    assert_eq!(s, 200, "{d}");
+    assert_eq!(d["fetches"]["total"], 0, "{d}");
+    assert!(d["fetches"]["last_at"].is_null(), "{d}");
+    assert_eq!(d["fetches"]["per_day"].as_array().unwrap().len(), 30, "{d}");
+
+    // Two readers fetch the link; the thumbnail of the administration (`?v=`) and a missing file do not count.
+    for _ in 0..2 {
+        assert_eq!(app.fetch(&link).await.0, 200);
+    }
+    assert_eq!(app.fetch(&format!("{link}?v=1")).await.0, 200);
+    let missing = format!("{}/media/{}/x.jpg", app.base, "Z".repeat(43));
+    assert_eq!(app.fetch(&missing).await.0, 404);
+
+    let (_, d) = app.customer_get(&chef, 1, &format!("media/{id}")).await;
+    assert_eq!(d["fetches"]["total"], 2, "{d}");
+    assert!(d["fetches"]["last_at"].is_string(), "{d}");
+    let today = d["fetches"]["per_day"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(today["count"], 2, "{d}");
+    let (_, list) = app.customer_get(&chef, 1, "media").await;
+    assert_eq!(list["media"][0]["fetches_total"], 2, "{list}");
+
+    // The old photo link counts for the same medium (a photo from before the library).
+    let token = m["link"]
+        .as_str()
+        .unwrap()
+        .split('/')
+        .nth_back(1)
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        app.fetch(&format!("{}/fotos/{token}.jpg", app.base))
+            .await
+            .0,
+        200
+    );
+    let (_, d) = app.customer_get(&chef, 1, &format!("media/{id}")).await;
+    assert_eq!(d["fetches"]["total"], 3, "{d}");
+
+    // The assistant gets the same numbers.
+    let mut mcp = app.mcp(&[]);
+    let (err, text, g) = mcp.werkzeug("media_get", json!({"id": id}));
+    assert!(!err, "{text}");
+    assert_eq!(g["fetches"]["total"], 3, "{g}");
+    let (_, _, l) = mcp.werkzeug("media_list", json!({}));
+    assert_eq!(l["media"][0]["fetches_total"], 3, "{l}");
+
+    // Nothing in the table points to a person: medium, day, number and the time of the last fetch.
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() \
+         AND TABLE_NAME = 'media_fetches' ORDER BY ORDINAL_POSITION",
+    )
+    .fetch_all(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(columns, ["media_id", "day", "fetches", "last_at"]);
+
+    // Deleting the medium takes its numbers along.
+    let (s, _) = app
+        .k_post(&chef, 1, &format!("media/{id}/delete"), json!({}))
+        .await;
+    assert_eq!(s, 200);
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media_fetches")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
