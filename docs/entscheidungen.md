@@ -1838,3 +1838,13 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   Begrenzt war schon, nur nicht einstellbar; `update.sh`, `healthcheck.sh` und `restore-db.sh` arbeiten dort.
 - **Keine großen PDFs/Bilder** mehr committen (ab 200 KB an die Karte); Historie wird nicht umgeschrieben. Gemergte
   Branches werden gelöscht. Grund: Jeder volle Klon lädt sie mit.
+
+## 2026-12-20 – Eigener Mailserver wird nachträglich gemeinsam (535C313E)
+
+- **Entscheidung:** Wer alle Kunden verwaltet, macht beim Bearbeiten aus dem eigenen Mailserver eines Kunden einen
+  gemeinsamen. Es bleibt dieselbe Zeile: Passwort, Grenzen und offene Versände hängen weiter daran; war er beim
+  Kunden Standard, bleibt er das. Der umgekehrte Weg ist nicht vorgesehen. **Grund:** Sonst müsste man den Server
+  neu anlegen und das Passwort neu eintragen; zurück wäre offen, welchem Kunden die Zugangsdaten gehören.
+- **Entscheidung:** Beim Freigeben bleiben Zugangsdaten und Absender unverändert, und schon freigegebene Versände des
+  bisherigen Kunden behalten den geprüften Stand. **Grund:** Änderungen an einem benutzten gemeinsamen Server brauchen
+  eine Test-Mail (E452AA2C); das Freigeben darf daran nicht vorbeiführen.
