@@ -220,13 +220,13 @@
       const name = f.bezeichnung.trim();
       const neuId = bearbeitet ? bearbeitet.id : (r.daten as { id?: number } | null)?.id;
       const altId = bearbeitet?.id;
-      const testAn = (r.daten as { test_an?: string | null } | null)?.test_an;
+      const testSentTo = (r.daten as { test_sent_to?: string | null } | null)?.test_sent_to;
       await laden();
       // Kein Erfolgssignal, wenn danach doch etwas fehlt (Passwort weg, weil das Ziel gewechselt hat).
       const jetzt = (liste ?? []).find((m) => m.id === (altId ?? neuId));
       meldung = jetzt?.passwort_fehlt
         ? { art: 'warnung', text: `„${name}“ ist gespeichert, aber das Passwort fehlt: Bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.` }
-        : { art: 'ok', text: bearbeitet ? `„${name}“ ist gespeichert.${testAn ? ` Die Test-Mail mit den neuen Angaben ist an ${testAn} unterwegs.` : ''}` : `„${name}“ ist angelegt. Schicken Sie am besten gleich eine Test-Mail.` };
+        : { art: 'ok', text: bearbeitet ? `„${name}“ ist gespeichert.${testSentTo ? ` Die Test-Mail mit den neuen Angaben ist an ${testSentTo} unterwegs.` : ''}` : `„${name}“ ist angelegt. Schicken Sie am besten gleich eine Test-Mail.` };
     } else formFehler = r.fehler;
   }
 
@@ -305,7 +305,7 @@
           : 'Wird verschlüsselt gespeichert und nie wieder angezeigt.',
   );
 
-  const benutztVon = $derived(names(bearbeitet?.customers ?? [], (r) => r.is_default || r.open_campaigns > 0));
+  const usedBy = $derived(names(bearbeitet?.customers ?? [], (r) => r.is_default || r.open_campaigns > 0));
 
   const grenze = (n: number) => (n > 0 ? zahl(n) : 'ohne Grenze');
 
@@ -429,10 +429,14 @@
         <Dialog.Description>Die Angaben stehen beim Mail-Anbieter, meist unter „SMTP“ oder „Postausgang“.</Dialog.Description>
       </Dialog.Header>
       {#if operator && !bearbeitet?.global}
-        <label class="flex items-start gap-2.5 text-sm">
-          <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={f.global} onchange={releaseOwner} />
-          <span>Für mehrere Kunden<span class="block text-xs text-muted-foreground">{bearbeitet ? 'Aus diesem Mailserver wird ein gemeinsamer. Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter. Zurückstellen lässt sich das nicht.' : 'Sie richten ihn einmal ein und geben ihn frei. Die Kunden sehen Absender und Grenzen, aber keine Zugangsdaten.'}</span></span>
-        </label>
+        <!-- The hint stays outside the label: otherwise its words (e.g. "Passwort") become part of the box's name. -->
+        <div class="text-sm">
+          <label class="flex items-start gap-2.5">
+            <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={f.global} onchange={releaseOwner} aria-describedby="ms-global-hint" />
+            <span>Für mehrere Kunden</span>
+          </label>
+          <p id="ms-global-hint" class="m-0 pl-[26px] text-xs text-muted-foreground">{bearbeitet ? 'Aus diesem Mailserver wird ein gemeinsamer. Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter. Zurückstellen lässt sich das nicht.' : 'Sie richten ihn einmal ein und geben ihn frei. Die Kunden sehen Absender und Grenzen, aber keine Zugangsdaten.'}</p>
+        </div>
       {/if}
       <Feld id="ms-bezeichnung" titel="Bezeichnung" hinweis={f.global ? 'Sehen auch die Kunden, z. B. „Versand-Postfach“.' : 'Nur für Sie, z. B. „Praxis-Postfach“.'}>
         <Input id="ms-bezeichnung" autocomplete="off" bind:value={f.bezeichnung} aria-describedby="ms-bezeichnung-hinweis" />
@@ -520,8 +524,8 @@
         </label>
       {/if}
       {/if}
-      {#if bearbeitet?.global && benutztVon}
-        <Meldung art="warnung">In Benutzung bei: {benutztVon}. Ändern Sie Postausgang, Passwort oder Absender, geht beim Speichern zuerst eine Test-Mail mit den neuen Angaben an Sie. Nur wenn sie rausgeht, wird umgestellt. Ändern sich Server, Port, Verschlüsselung oder Benutzer, werden freigegebene Versände angehalten, bis der Kunde sie fortsetzt.</Meldung>
+      {#if bearbeitet?.global && usedBy}
+        <Meldung art="warnung">In Benutzung bei: {usedBy}. Ändern Sie Postausgang, Passwort oder Absender, geht beim Speichern zuerst eine Test-Mail mit den neuen Angaben an Sie. Nur wenn sie rausgeht, wird umgestellt. Ändern sich Server, Port, Verschlüsselung oder Benutzer, werden freigegebene Versände angehalten, bis der Kunde sie fortsetzt.</Meldung>
       {/if}
       {#if formFehler}<div use:zeigen><Meldung>{formFehler}</Meldung></div>{/if}
       <!-- Bleibt beim Scrollen unten sichtbar, damit „Speichern“ auch auf kleinen Bildschirmen erreichbar ist. -->

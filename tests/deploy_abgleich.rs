@@ -365,6 +365,11 @@ fn env_vorlage_nennt_nichts_was_niemand_liest() {
             }
         }
     }
+    // The backup script lives outside those folders and reads its retention from .env.
+    gebraucht.extend(namen(
+        &ohne_kommentare(&lies("scripts/backup-db.sh")),
+        &[""],
+    ));
     abgleich(".env.example", &vorlage(), &gebraucht, &[]);
 }
 

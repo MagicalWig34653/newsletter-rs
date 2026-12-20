@@ -265,13 +265,36 @@ stable_ziel() { # -> TAG (liest CUR); nie still auf einen älteren Stand, denn d
   TAG="$CUR"
   hinweis "Kanal stable: Release $rel enthält den laufenden Stand $CUR noch nicht; nichts geändert, das nächste Release abwarten."
 }
+# The server folder holds the operating files only: branch deploy, fetched without history. A normal clone or pull
+# brings every branch with all its pictures and PDFs along (hundreds of MB). Untracked files (.env, backups/) stay;
+# local commits and conflicting edits of the operator stop it instead of being overwritten.
+pull_deploy_branch() {
+  local known
+  known="$(git -C "$ROOT" rev-parse -q --verify refs/remotes/origin/deploy)" || known=""
+  if [ -n "$known" ] && git -C "$ROOT" rev-parse -q --verify refs/heads/deploy >/dev/null &&
+    ! git -C "$ROOT" merge-base --is-ancestor refs/heads/deploy "$known"; then
+    # A shallow fetch by hand cuts that connection: load the history of deploy alone (small) and look again.
+    git -C "$ROOT" fetch -q --depth 2147483647 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy || return 1
+    if ! git -C "$ROOT" merge-base --is-ancestor refs/heads/deploy refs/remotes/origin/deploy; then
+      git -C "$ROOT" update-ref refs/remotes/origin/deploy "$known"
+      warn "Der Branch deploy hat eigene Commits auf diesem Server: erst als Pull Request zurückgeben (git log in $ROOT)."
+      return 1
+    fi
+  fi
+  git -C "$ROOT" config --replace-all remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy # plain git pull stays small too
+  git -C "$ROOT" fetch -q --depth 1 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy || return 1
+  { git -C "$ROOT" checkout -q deploy && git -C "$ROOT" reset -q --keep refs/remotes/origin/deploy; } && return 0
+  # Keep the last state that was applied as the known one, otherwise the next run would see local commits.
+  [ -z "$known" ] || git -C "$ROOT" update-ref refs/remotes/origin/deploy "$known"
+  return 1
+}
 # Skripte und Stack-Datei müssen zum Release passen, der Branch deploy folgt aber main: deploy-branch.yml legt je
 # Release das Tag deploy-<Version> an. Rückgabe 10 = Checkout gewechselt, der Aufrufer startet sich neu.
 skripte_zum_kanal() { # TAG
   git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0
   if [ "$(kanal)" = stable ]; then
     local ref="deploy-$1"
-    git -C "$ROOT" fetch -q origin "refs/tags/$ref:refs/tags/$ref" 2>/dev/null ||
+    git -C "$ROOT" fetch -q --depth 1 --no-tags origin "refs/tags/$ref:refs/tags/$ref" 2>/dev/null ||
       { hinweis "Kein Skriptstand $ref (Release von vor dem Kanal): die Skripte bleiben, wie sie sind."; return 0; }
     [ "$(git -C "$ROOT" rev-parse HEAD)" != "$(git -C "$ROOT" rev-parse "$ref^{commit}")" ] || return 0
     [ "${DRY:-0}" != 1 ] || { trocken "git checkout $ref (Skripte zum Release)"; return 0; }
@@ -282,8 +305,8 @@ skripte_zum_kanal() { # TAG
     return 10
   fi
   git -C "$ROOT" symbolic-ref -q HEAD >/dev/null && return 0 # rolling: auf einem Branch bleibt alles
-  [ "${DRY:-0}" != 1 ] || { trocken "git checkout deploy && git pull"; return 0; }
-  { git -C "$ROOT" checkout -q deploy && git -C "$ROOT" pull -q --ff-only; } ||
+  [ "${DRY:-0}" != 1 ] || { trocken "scripts/pull-deploy.sh (Skripte vom Branch deploy)"; return 0; }
+  pull_deploy_branch ||
     fail "Skripte nicht zurück auf den Branch deploy (git status in $ROOT)"
   ok "Skripte wieder auf dem Branch deploy"
   return 10

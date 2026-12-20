@@ -2361,7 +2361,7 @@ async fn a_used_global_server_is_switched_only_after_a_test_mail_over_the_new_se
         )
         .await
         .ok();
-    assert_eq!(saved["test_an"], "chef@example.test", "{saved}");
+    assert_eq!(saved["test_sent_to"], "chef@example.test", "{saved}");
     let list = e.get(Some(&chef), SERVERS).await.ok();
     assert_eq!(
         entry(&list, "global_servers", "Sammelpost")["host"],
@@ -2414,6 +2414,27 @@ async fn a_changed_outgoing_server_pauses_approved_sends_until_they_are_resumed(
     let got = e.get(Some(&who), &campaign).await.ok();
     assert_eq!(got["versand"]["status"], "paused", "{got}");
     assert_eq!(got["versand"]["pause_reason"], "mail_server_changed");
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: Installation::neu(false, vec![], TrustedProxies::default()),
+        key: newsletter::schluessel::test_schluessel(),
+    };
+    for (tool, args) in [
+        ("bericht", json!({"id": v, "kunde": "Beispielverein"})),
+        ("newsletter_liste", json!({"kunde": "Beispielverein"})),
+    ] {
+        let (failed, text) = werkzeug(&s, Some(chef.id), tool, args).await;
+        assert!(!failed, "{tool}: {text}");
+        assert!(
+            text.contains("Der Betreiber hat den Mailserver umgestellt"),
+            "{tool}: {text}"
+        );
+    }
     e.post(Some(&who), &format!("{campaign}/fortsetzen"), json!({}))
         .await
         .ok();
@@ -2433,7 +2454,10 @@ async fn an_outage_of_the_chosen_server_names_the_affected_send_and_the_reason()
         .await
         .ok();
     let reason = got["bericht"]["outage"].as_str().unwrap_or_default();
-    assert!(reason.contains("Postausgang"), "{got}");
+    assert!(
+        reason.starts_with("Der Mailserver für den Versand"),
+        "{got}"
+    );
     let overview = e.get(Some(&who), "/verwaltung/api/uebersicht").await.ok();
     let text = overview["warnungen"].to_string();
     assert!(

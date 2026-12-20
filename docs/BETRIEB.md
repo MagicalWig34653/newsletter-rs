@@ -82,8 +82,9 @@ von main (`sha-<kurz>`). Ohne die Zeile gilt bei der Erstinstallation `stable` (
 trägt das in die `.env` ein), bei bestehenden Installationen `rolling`. Der frühere Name
 `NEWSLETTER_RELEASE_KANAL` wird weiter gelesen. Ein Wechsel auf `stable` geht nie auf einen älteren Stand
 zurück: ist das neueste Release älter als das laufende Abbild, bleibt alles, bis das nächste erscheint.
-`update.sh --tag` geht in beiden Kanälen. Vor `git pull`: `git checkout deploy` (unter `stable` steht der Ordner auf
-dem Release-Tag).
+`update.sh --tag` geht in beiden Kanälen. Neue Betriebsdateien von Hand holen: `scripts/pull-deploy.sh` (statt `git pull`; nur
+der Branch `deploy`, ohne Geschichte, wechselt unter `stable` vom Release-Tag dorthin). Ordner, die ohne
+`--depth 1` geklont wurden, einmalig verkleinern: Deploy-Anleitung, „Bestehenden Ordner verkleinern“.
 
 - Abbild `ghcr.io/magicalwig34653/newsletter-rs`, Tags `sha-<kurz>` und `latest` (jeder Push auf `main`), Releases
   `1.2.3` und `1.2`. In `.env` steht immer ein fester Tag (`sha-<kurz>` oder `1.2.3`), gesetzt von `update.sh`.
@@ -117,6 +118,9 @@ docker config rm <STACK>_deployment-lock
   durch einen eigenen Befehl. Dazu jede Nacht: Frage in `setup.sh` bzw. `sudo scripts/daily-backup.sh` (Compose:
   `--compose`). Die Sicherung enthält Personendaten, also auch verschlüsselt außerhalb des Servers
   aufbewahren.
+- Platz: Es bleiben die letzten 14 eingebauten Sicherungen (`NEWSLETTER_BACKUP_KEEP`, per `settings.sh --set`);
+  Größe: `du -sh backups`. Sie liegen in `backups/` im Projektordner (nicht in Git, Modus 0700), weil `update.sh`,
+  `healthcheck.sh` und `restore-db.sh` dort arbeiten und ein Update sie nie anfasst.
 - Zurückspielen: `scripts/restore-db.sh <Ordner>` (Compose: `deploy/compose/restore.sh <Ordner>`), Einzelheiten in der
   Deploy-Anleitung, Abschnitt „Sicherung“.
 - Wiederherstellung einmal je Quartal in eine leere Datenbank proben und das Datum hier eintragen: noch keine Probe.
