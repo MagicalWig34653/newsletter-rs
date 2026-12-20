@@ -357,12 +357,7 @@ async fn customer_lifecycle_delete_removes_exactly_this_customer() {
 
     let delete = format!("customers/{id}/delete");
     let name = json!({"name": "Beispielverein Ost"});
-    // Only a deactivated customer can be deleted.
-    let (s, v) = app.v_post(&chef, &delete, name.clone()).await;
-    assert_eq!(s, 409, "{v}");
-    app.ok_post(&chef, &format!("customers/{id}/archive"), json!({}))
-        .await;
-
+    // Deleting works straight from an active newsletter: the preview names what goes, no deactivating first.
     let (s, preview) = app.v_get(&chef, &format!("customers/{id}/deletion")).await;
     assert_eq!(s, 200, "{preview}");
     assert_eq!(preview["name"], "Beispielverein Ost", "{preview}");
@@ -474,7 +469,7 @@ async fn customer_lifecycle_delete_removes_exactly_this_customer() {
     assert_eq!(r.status(), 200, "{path}");
     let page = r.text().await.unwrap();
     assert!(
-        page.contains("Diese Adresse bekommt keine Mails mehr"),
+        page.contains("Diese Liste gibt es nicht mehr, Sie bekommen keine Mails mehr"),
         "{page}"
     );
     let r = app
@@ -502,7 +497,7 @@ async fn customer_lifecycle_delete_removes_exactly_this_customer() {
         r.text()
             .await
             .unwrap()
-            .contains("Diese Adresse bekommt keine Mails mehr")
+            .contains("Diese Liste gibt es nicht mehr, Sie bekommen keine Mails mehr")
     );
     // The link of the moved recipient still unsubscribes.
     let r = app
@@ -516,7 +511,7 @@ async fn customer_lifecycle_delete_removes_exactly_this_customer() {
         !r.text()
             .await
             .unwrap()
-            .contains("Diese Adresse bekommt keine Mails mehr")
+            .contains("Diese Liste gibt es nicht mehr, Sie bekommen keine Mails mehr")
     );
 
     // A new customer of the same name does not take over the old address.
@@ -556,11 +551,7 @@ async fn customer_lifecycle_assistant_deletes_only_with_the_mailed_code() {
         json!({"customer": "Beispielverein Süd"}),
     );
     assert!(!err, "{text}");
-    // Not deactivated: nothing to delete.
-    let (err, text, _) = mcp.werkzeug("customer_delete", json!({"customer": "Beispielverein Süd"}));
-    assert!(err, "{text}");
-    let (err, text, d) = mcp.werkzeug("customer_archive", args);
-    assert!(!err && d["changed"] == true, "{text}");
+    // Active again: deleting works from here, no deactivating needed.
     let (err, text, d) = mcp.werkzeug(
         "customer_consent_proofs",
         json!({"customer": "Beispielverein Süd"}),
