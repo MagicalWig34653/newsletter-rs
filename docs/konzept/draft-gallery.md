@@ -46,7 +46,7 @@ nicht getestet), „Geändert von“.
 | ![](../../target/concept-images/5-2-liste-desktop-dunkel.png) | ![](../../target/concept-images/5-2-liste-phone-hell.png) | ![](../../target/concept-images/5-2-liste-phone-dunkel.png) |
 
 Auf dem Handy stehen die Kacheln untereinander (Bild 5.1 Handy, unten neben dem Rechner-Bild). Die Wahl Liste/Kacheln
-merkt sich die Verwaltung je Person.
+merkt sich der Browser (Frage 1).
 
 ## Verworfene Variante
 

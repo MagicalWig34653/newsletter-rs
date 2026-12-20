@@ -231,6 +231,9 @@ const viewsMenu = (phone) => recipients(phone, ['<b>Status:</b> angemeldet', RUL
   <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px"><b class="small">Aktuelle Filter speichern</b><div class="inp" style="min-height:34px;padding:6px 10px;margin:6px 0">Konzert-Freunde Patienteninfo</div>
   <div class="small" style="display:flex;gap:8px;align-items:center"><span style="width:16px;height:16px;border:1.5px solid #0054a3;border-radius:4px;background:#0054a3;color:#fff;display:inline-flex;align-items:center;justify-content:center">${I.check.replace('width="14" height="14"', 'width="12" height="12"')}</span>Für alle Personen dieses Kunden sichtbar</div>
   <div class="actions"><span class="btn p">Speichern</span></div></div></div>`, viewBar('Alle Empfänger', true), RULE_ROWS);
+// Step before 8.2: choose which kind of filter to add.
+const filterKinds = (phone) => recipients(phone, ['<b>Status:</b> angemeldet'], '2.310', `<div class="pop" style="${phone ? 'left:0;right:0;width:auto' : 'right:0;left:auto;width:320px'};top:96px"><b>Filter hinzufügen</b>
+  ${[['Tags', 'hat bestimmte Tags oder nicht'], ['Gruppen', 'gehört zu einer Gruppe'], ['Herkunft', 'Formular, Import, von Hand'], ['Eingetragen', 'Zeitraum der Anmeldung'], ['Zustellbar', 'ja oder nein']].map(([n, d], i) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:8px;border-radius:8px;${i === 0 ? 'background:var(--soft)' : ''}"><span><b>${n}</b><br><span class="m small">${d}</span></span>${I.down.replace('<svg', '<svg style="transform:rotate(-90deg)"')}</div>`).join('')}</div>`, viewBar('Alle Empfänger', false));
 // The same tag rule at the draft (03B32A13 extended): who gets this newsletter.
 const draftAudience = (phone) => shell('Entwürfe', studioBuild(phone, 'edit', draftHead(undefined, '<b style="color:var(--fg)">312 Personen</b> nach Tag-Regel')), phone);
 const rowBuilder = (phone) => {
@@ -533,6 +536,7 @@ const views = [
   ['6-4-html', 'Bild 6.4 · Entwurf: HTML für Fachleute', (p) => shell('Entwürfe', studioHtml(p), p), { ...wide, phone: false }],
   ['6-5-umwandeln', 'Bild 6.5 · Entwurf: fremde Mail in Bausteine umwandeln', (p) => shell('Entwürfe', studioConvert(p), p), wide],
   ['8-1-filter', 'Bild 8.1 · Empfänger: Filter als Chips, Tag-Regel als Satz', (p) => shell('Empfänger', filters1(p), p)],
+  ['8-7-filterart', 'Bild 8.7 · „Filter“: erst die Art wählen', (p) => shell('Empfänger', filterKinds(p), p)],
   ['8-2-tags', 'Bild 8.2 · Filter „Tags“: drei Fächer statt und/oder-Auswahl', (p) => shell('Empfänger', filters2(p), p)],
   ['8-4-ansichten', 'Bild 8.4 · Gespeicherte Ansichten', (p) => shell('Empfänger', viewsMenu(p), p)],
   ['8-5-entwurf', 'Bild 8.5 · Dieselbe Tag-Regel am Entwurf, im Versand-Bereich', (p) => draftAudience(p), wide],

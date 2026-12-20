@@ -67,6 +67,15 @@ Skizzen mit erfundenen Beispieldaten.
 Dieselben Zahlen gelten in allen Bildern: nur „angemeldet“ = 2.310, Tag „Patienteninfo“ allein = 1.234 (Konzepte 6 und
 7), die Regel mit drei Fächern = 312.
 
+![Bild 8.7](../../target/concept-images/8-7-filterart-desktop-hell.png)
+
+*Bild 8.7 · Erster Schritt: „Filter“ öffnet die Liste der Filterarten, jede mit kurzer Erklärung; „Tags“ führt zu Bild 8.2.
+Hier prüfen: Findet man so den Tag-Filter ohne Suchen?*
+
+| 8.7 Rechner dunkel | 8.7 Handy hell | 8.7 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/8-7-filterart-desktop-dunkel.png) | ![](../../target/concept-images/8-7-filterart-phone-hell.png) | ![](../../target/concept-images/8-7-filterart-phone-dunkel.png) |
+
 ![Bild 8.2](../../target/concept-images/8-2-tags-desktop-hell.png)
 
 *Bild 8.2 · Filter „Tags“ geöffnet, gerade wird „Ko…“ getippt. Die Liste dahinter zeigt noch 2.310 (nur „angemeldet“);
