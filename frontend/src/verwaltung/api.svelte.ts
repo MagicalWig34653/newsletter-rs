@@ -374,6 +374,7 @@ const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'A
 /** Fassung des Einwilligungstexts lesbar: „2026-12“ → „Stand Dezember 2026“. */
 export function fassung(f: string | null | undefined): string {
   if (!f?.trim()) return '–';
+  if (f.trim() === 'mailchimp-import') return 'aus Mailchimp übernommen';
   const m = f.trim().match(/^(\d{4})-(\d{2})$/);
   return m && +m[2] >= 1 && +m[2] <= 12 ? `Stand ${MONATE[+m[2] - 1]} ${m[1]}` : `Stand ${f.trim()}`;
 }
