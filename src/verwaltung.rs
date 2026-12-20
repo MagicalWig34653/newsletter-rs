@@ -277,6 +277,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(einstellungen).post(einstellungen_speichern),
         )
         .route(
+            "/verwaltung/api/signup-protection",
+            get(signup_protection).post(signup_protection_save),
+        )
+        .route(
             "/verwaltung/api/ways/{id}/link-address",
             english(post(link_address::save_form)),
         )
@@ -4061,6 +4065,40 @@ async fn einstellungen_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Res
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Angaben speichern", e),
+    }
+}
+
+// ---------------------------------------------------------------- Signup protection
+
+async fn signup_protection(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, Some("einstellungen.lesen"));
+    let module = match crate::signup_guard::Module::of(&a.o.store, &a.o.public_url).await {
+        Ok(m) => m,
+        Err(e) => return store_fehler("Anmeldeschutz lesen", e),
+    };
+    match module.overview(s.mandant, (a.o.clock)()).await {
+        Ok(v) => ok(v),
+        Err(e) => store_fehler("Anmeldeschutz lesen", e),
+    }
+}
+
+async fn signup_protection_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("kunde.verwalten"));
+    let b: crate::signup_guard::Switches = koerper!(body);
+    let module = match crate::signup_guard::Module::of(&a.o.store, &a.o.public_url).await {
+        Ok(m) => m,
+        Err(e) => return store_fehler("Anmeldeschutz lesen", e),
+    };
+    let now = (a.o.clock)();
+    match module.save(s.mandant, b, now).await {
+        Ok(_) => match module.overview(s.mandant, now).await {
+            Ok(v) => ok(v),
+            Err(e) => store_fehler("Anmeldeschutz lesen", e),
+        },
+        Err(crate::signup_guard::SaveError::Invalid(t)) => {
+            fehler(StatusCode::UNPROCESSABLE_ENTITY, &t)
+        }
+        Err(crate::signup_guard::SaveError::Store(e)) => store_fehler("Anmeldeschutz speichern", e),
     }
 }
 

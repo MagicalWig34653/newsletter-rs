@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images shared-mail-server-images editability-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images shared-mail-server-images editability-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -51,6 +51,11 @@ customer-domain-images: frontend
 # docs/bilder/assign/, also a browser test.
 assign-images: frontend
 	E2E_NUR_ASSIGN=1 ASSIGN_IMAGES=$(CURDIR)/docs/bilder/assign scripts/e2e.sh
+
+# Signup protection (card C613767C): settings, signup page and statistics, light/dark, desktop/phone, to
+# docs/bilder/signup-protection/, also a browser test.
+protection-images: frontend
+	E2E_ONLY_PROTECTION=1 PROTECTION_IMAGES=$(CURDIR)/docs/bilder/signup-protection scripts/e2e.sh
 
 # docs/bilder/editability/, also a browser test.
 editability-images: frontend

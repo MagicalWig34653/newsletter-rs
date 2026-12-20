@@ -6,6 +6,7 @@ use crate::links;
 use crate::mailer::{self, Mailer};
 use crate::mailserver::Mailserver;
 use crate::mandanten::{self, Mandant};
+use crate::signup_guard::{Module, Verdict, Way};
 use crate::store::{SignupInput, Store, StoreError};
 use axum::Extension;
 use axum::body::Bytes;
@@ -58,7 +59,7 @@ impl Options {
 
 /// Inhaltsrichtlinie: nur eigene Skripte, Stile und Abrufe; keine fremden Quellen.
 pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
-                       connect-src 'self'; frame-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+                       connect-src 'self'; worker-src blob:; frame-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 const MAX_BODY: usize = 16 * 1024;
 const MAX_SOURCE: usize = 64;
@@ -305,6 +306,16 @@ pub fn router(o: Options) -> Router {
         // Server zu Server mit Signatur, daher ohne die Ursprungsprüfung der Browser-API.
         // Opt-in ways: posted from any website by the embed code, open to every origin (no cookies involved).
         .route("/api/ways/{public_id}", post(way_signup))
+        // Signup protection: the widget and its two requests, also from a customer's website (CORS).
+        .route(crate::signup_guard::SCRIPT_PATH, get(protection_script))
+        .route(
+            "/protection/v1/challenge",
+            post(protection_challenge).options(protection_preflight),
+        )
+        .route(
+            "/protection/v1/solve",
+            post(protection_solve).options(protection_preflight),
+        )
         .merge(website_routes())
         .merge(api_routes)
         .merge(mcp_routes)
@@ -734,6 +745,24 @@ async fn settings(
         "impressum_url": m.impressum_url,
         "frist_tage": crate::store::confirm_ttl().num_days(),
     });
+    let way = if host.is_some() {
+        Way::Domain
+    } else {
+        Way::System
+    };
+    match a.protection().await {
+        Ok(module) => {
+            if let Some(sitekey) = module.sitekey(m.id, way) {
+                v["protection"] = json!({
+                    "sitekey": sitekey,
+                    "action": crate::signup_guard::ACTION,
+                    "script": crate::signup_guard::SCRIPT_PATH,
+                    "api": crate::signup_guard::API_PATH,
+                });
+            }
+        }
+        Err(r) => return r,
+    }
     // Bei nur einem Newsletter bleibt die Antwort wie vor der Trennung (sein Name ist ein interner Vorgabename);
     // die leere Liste heißt „zurzeit keine Anmeldung“.
     if liste.len() > 1 || offen.is_empty() {
@@ -757,6 +786,8 @@ struct SignupBody {
     kunde: String,
     /// Angekreuzte Newsletter (Kennungen); ohne das Feld der einzige öffentliche bzw. der Standard.
     newsletters: Option<Vec<String>>,
+    /// Answer of the signup protection's widget, if the page shows it.
+    protection: String,
 }
 
 fn clean_source(s: &str) -> String {
@@ -913,10 +944,136 @@ async fn signup(
         Ok(w) => w,
         Err(r) => return r,
     };
-    match check_einwilligung(&b) {
-        Ok(source) => store_signup(&a, &kunde, wahl, email, source, ip, now).await,
-        Err(r) => r,
+    let source = match check_einwilligung(&b) {
+        Ok(source) => source,
+        Err(r) => return r,
+    };
+    let way = if host.is_some() {
+        Way::Domain
+    } else {
+        Way::System
+    };
+    if let Err(r) = protection_check(&a, kunde.id, way, &b.protection, now).await {
+        return r;
     }
+    store_signup(&a, &kunde, wahl, email, source, ip, now).await
+}
+
+const PROTECTION_FAILED: &str = "Die Sicherheitsprüfung hat nicht geklappt. Bitte laden Sie die Seite neu und versuchen Sie es noch einmal.";
+
+impl App {
+    async fn protection(&self) -> Result<Arc<Module>, Response> {
+        Module::of(&self.o.store, &self.o.public_url)
+            .await
+            .map_err(|e| failure("Read signup protection", e))
+    }
+}
+
+/// The signup protection's verdict on one signup; the response if it does not pass.
+async fn protection_check(
+    a: &App,
+    customer: u64,
+    way: Way,
+    token: &str,
+    now: DateTime<Utc>,
+) -> Result<(), Response> {
+    match a.protection().await?.check(customer, way, token, now).await {
+        Verdict::NotProtected | Verdict::Passed => Ok(()),
+        Verdict::Rejected => Err(api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": PROTECTION_FAILED, "feld": "protection", "message": PROTECTION_FAILED, "field": "protection"}),
+        )),
+        Verdict::Unavailable => Err(failure("Signup protection", "database unavailable")),
+    }
+}
+
+async fn protection_script() -> Response {
+    let mut r = (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        verification::WIDGET,
+    )
+        .into_response();
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=3600"),
+    );
+    r
+}
+
+/// The answer of the core with CORS for pages the protection knows (forms on a customer's website).
+fn protection_answer(
+    module: &Module,
+    headers: &HeaderMap,
+    a: verification::BrowserAnswer,
+) -> Response {
+    let status = StatusCode::from_u16(a.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut r = (status, [(header::CONTENT_TYPE, "application/json")], a.body).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(header::VARY, HeaderValue::from_static("origin"));
+    if let Some(seconds) = a.retry_after_s {
+        h.insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+    }
+    if let Some(origin) = headers.get(header::ORIGIN)
+        && origin.to_str().is_ok_and(|o| module.allowed_origin(o))
+    {
+        h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
+        h.insert(
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static("retry-after"),
+        );
+    }
+    r
+}
+
+async fn protection_preflight() -> Response {
+    (
+        StatusCode::NO_CONTENT,
+        [
+            (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+            (header::ACCESS_CONTROL_ALLOW_METHODS, "POST"),
+            (header::ACCESS_CONTROL_ALLOW_HEADERS, "content-type"),
+            (header::ACCESS_CONTROL_MAX_AGE, "600"),
+        ],
+    )
+        .into_response()
+}
+
+fn visitor_ip(a: &App, headers: &HeaderMap, peer: SocketAddr) -> std::net::IpAddr {
+    client_ip(headers, peer, &a.o.installation.proxys())
+        .parse()
+        .unwrap_or(peer.ip())
+}
+
+async fn protection_challenge(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let module = match a.protection().await {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let origin = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok());
+    let ip = visitor_ip(&a, &headers, peer);
+    let answer = module.challenge(&body, origin, ip, (a.o.clock)());
+    protection_answer(&module, &headers, answer)
+}
+
+async fn protection_solve(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let module = match a.protection().await {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let ip = visitor_ip(&a, &headers, peer);
+    let answer = module.solve(&body, ip, (a.o.clock)());
+    protection_answer(&module, &headers, answer)
 }
 
 /// Die Newsletter, für die angemeldet wird.
@@ -1512,7 +1669,23 @@ async fn submit_way(
             "Bitte bestätigen Sie die Einwilligung mit dem Häkchen.",
         );
     }
-    if way.turnstile {
+    // The signup protection replaces Cloudflare Turnstile for forms once the customer switched it on for them.
+    let protected = way.integration == crate::ways::Integration::Domain
+        && match a.protection().await {
+            Ok(module) => {
+                module.sitekey(customer.id, Way::Forms).is_some() || {
+                    // switched off for forms: still counted, never rejected
+                    module.check(customer.id, Way::Forms, "", now).await;
+                    false
+                }
+            }
+            Err(r) => return r,
+        };
+    if protected {
+        if let Err(r) = protection_check(a, customer.id, Way::Forms, &entry.turnstile, now).await {
+            return r;
+        }
+    } else if way.turnstile {
         let access = crate::website::Zugang {
             schluessel: String::new(),
             turnstile_secret: customer
