@@ -42,7 +42,7 @@
   let html = $state('');
   // Blocks of the mail builder; null for pasted HTML or text only. The server builds HTML and text from them.
   let blocks = $state<Block[] | null>(null);
-  let textManual = $state(true);
+  let textManual = $state(false);
   let picked = $state<number[]>([]);
   let match = $state<TagMatch>('any');
   let mayChoose = $state<boolean | null>(null);
@@ -56,7 +56,7 @@
   // Said by the page before ("copied as a new draft").
   let note = $state<string | null>(null);
   // What the server holds, as far as this page knows; `revision` is the version the fields were loaded from.
-  let base = $state<Content>({ betreff: '', text: '', html: null, blocks: null, textManual: true, tags: [], match: 'any' });
+  let base = $state<Content>({ betreff: '', text: '', html: null, blocks: null, textManual: false, tags: [], match: 'any' });
   let revision = '';
   let saved = $state<Saved>(null);
   let failure = $state('');
@@ -109,7 +109,9 @@
   const content = (v: V): Content => ({ betreff: v.betreff, text: v.text, html: v.html?.trim() ? v.html : null, blocks: v.blocks ? JSON.stringify(v.blocks) : null, textManual: v.text_manual, tags: v.tags.map((t) => t.id), match: v.tag_match ?? 'any' });
 
   /** Loads the draft. `fresh` puts the server's content into the fields; otherwise only what surrounds it changes. */
-  async function laden(fresh = false) {
+  /** `afterTest`: the test mail builds a mail from blocks again with what „Medien“ holds now (a description added a
+   *  moment ago); that new HTML is taken over when nothing else differs, so it is no change by somebody else. */
+  async function laden(fresh = false, afterTest = false) {
     fehler = null;
     const r = await anfrage<Daten>('GET', `versaende/${encodeURIComponent(id)}`);
     if (destroyed) return;
@@ -136,6 +138,15 @@
       revision = v.revision;
       saved = v.saved;
       autosave.reset();
+    } else if (afterTest && v.revision !== revision) {
+      const c = content(v);
+      if (c.blocks && c.blocks === blocksJson() && c.betreff === betreff && c.textManual === textManual && (textManual ? c.text === text : true)) {
+        base = { ...base, html: c.html, text: c.text };
+        html = c.html ?? '';
+        text = c.text;
+        revision = v.revision;
+        saved = v.saved;
+      }
     }
   }
 
@@ -240,7 +251,7 @@
         ? { art: 'ok', text: `Die Test-Mail ist schon unterwegs. Darin steht der Code ${what}.` }
         : { art: 'ok', text: `Test-Mail an ${r.daten.an} verschickt. Darin steht der Code ${what}.` };
       code = '';
-      await laden();
+      await laden(false, true);
     } else message = { art: 'fehler', text: r.fehler ?? '' };
   }
 

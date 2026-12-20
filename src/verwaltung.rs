@@ -2946,6 +2946,19 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     if c.subject.trim().is_empty() {
         c.subject = "(ohne Betreff)".into();
     }
+    if let Some(h) = &c.body_html {
+        match crate::mail_blocks::embedded_as_links(
+            st.pool(),
+            c.mandant_id,
+            &a.o.versand.public_url,
+            h,
+        )
+        .await
+        {
+            Ok(h) => c.body_html = Some(h),
+            Err(e) => return store_fehler("Medien lesen", e.into()),
+        }
+    }
     let basis = match st.kunde().await {
         Ok(k) => k.basis(&a.o.versand.public_url),
         Err(e) => return store_fehler("Kunde lesen", e),

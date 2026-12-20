@@ -620,6 +620,33 @@ pub fn embedded_tokens(html: &str) -> Vec<String> {
     out
 }
 
+/// The mail for looking at it in the browser: embedded images (`cid:`) load by their link instead, as a page has
+/// no mail parts. Sending keeps them embedded.
+pub async fn embedded_as_links(
+    pool: &sqlx::MySqlPool,
+    customer: u64,
+    public_url: &str,
+    html: &str,
+) -> Result<String, sqlx::Error> {
+    let mut out = html.to_string();
+    for token in embedded_tokens(html) {
+        // nl-frei: preview of a campaign the caller checked against the scope; only its customer's media
+        let filename: Option<String> =
+            sqlx::query_scalar("SELECT filename FROM media WHERE customer_id = ? AND token = ?")
+                .bind(customer)
+                .bind(&token)
+                .fetch_optional(pool)
+                .await?;
+        if let Some(f) = filename {
+            out = out.replace(
+                &format!("cid:media-{token}@newsletter"),
+                &crate::media::link(public_url, &token, &f),
+            );
+        }
+    }
+    Ok(out)
+}
+
 /// The images a mail of `customer` embeds, read from "Medien" for sending. An image deleted since is left out.
 pub async fn inline_images(
     pool: &sqlx::MySqlPool,

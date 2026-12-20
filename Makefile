@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images media-images shared-mail-server-images editability-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images media-images mail-editor-images shared-mail-server-images editability-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -64,6 +64,13 @@ draft-editor-images: frontend
 # browser test.
 media-images: frontend
 	E2E_ONLY_MEDIA=1 MEDIA_IMAGES=$(CURDIR)/docs/bilder/media scripts/e2e.sh
+
+# Mail editor (blocks, image from „Medien“, HTML): all states, 390 px and desktop, light and dark
+# (docs/bilder/mail-editor/, WebP: several pictures are over 200 KB as PNG; needs cwebp), also a browser test.
+mail-editor-images: frontend
+	E2E_ONLY_MAIL_EDITOR=1 MAIL_EDITOR_IMAGES=$(CURDIR)/target/mail-editor-images scripts/e2e.sh
+	mkdir -p docs/bilder/mail-editor
+	for f in target/mail-editor-images/*.png; do cwebp -quiet -q 88 "$$f" -o "docs/bilder/mail-editor/$$(basename "$$f" .png).webp"; done
 
 shared-mail-server-images: frontend
 	E2E_NUR_MAILSERVERS=1 MAILSERVER_IMAGES=$(CURDIR)/docs/bilder/shared-mail-servers scripts/e2e.sh

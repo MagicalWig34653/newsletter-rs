@@ -39,7 +39,8 @@ fi
 # E2E_ONLY_LAYOUT=1: only the check that no page needs scrolling.
 # E2E_NUR_MAILCHECK=1: only the connection and DNS check. E2E_NUR_IMPORT=1: only the Mailchimp import.
 # E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_EDITOR=1: only the draft view. E2E_ONLY_MEDIA=1: only the page „Medien“.
-NUR="${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_ONLY_MEDIA:-}"
+# E2E_ONLY_MAIL_EDITOR=1: only the mail editor.
+NUR="${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_MAIL_EDITOR:-}"
 if [[ -z "$NUR" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
@@ -84,6 +85,17 @@ media_browser() {
     { tail -40 "$TMP/media.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_MEDIA:-}" ]]; then media_browser; echo "E2E (media only) green."; exit 0; fi
+mail_editor_browser() {
+  echo "Browser E2E: mail editor …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAIL_EDITOR:-browser_mail_editor}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/mail-editor.log"
+  MAIL_EDITOR_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$MAIL_EDITOR_LINK \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_MAIL_EDITOR:-browser_mail_editor} node "$ROOT/e2e/mail-editor.mjs" ||
+    { tail -40 "$TMP/mail-editor.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_MAIL_EDITOR:-}" ]]; then mail_editor_browser; echo "E2E (mail editor only) green."; exit 0; fi
 if [[ -z "$NUR" ]]; then
 neue_db "$DB_CONTAINER" browser_filters
 app_start "$ROOT/target/debug/newsletter" "$TMP/filters.log"
@@ -257,4 +269,5 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$ENTWUERFE_LINK \
   { cat "$TMP/entwuerfe.log"; exit 1; }
 editability_browser
 media_browser
+mail_editor_browser
 echo "E2E grün."

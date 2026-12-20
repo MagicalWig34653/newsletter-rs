@@ -102,6 +102,8 @@
   // Block operations.
   function setBlocks(next: Block[], nextKeys: number[], tag = '') {
     remember(tag);
+    // The first blocks of a mail without text: the text version follows the mail.
+    if (!blocks && !text.trim()) textManual = false;
     blocks = next;
     keys = nextKeys;
   }
@@ -171,6 +173,23 @@
     if (type) return insert(type, at);
     const from = Number(e.dataTransfer?.getData('application/x-mail-block-move'));
     if (Number.isInteger(from)) move(from, at > from ? at - 1 : at);
+  }
+
+  /** Puts the mail HTML of a block into the page. The page's security policy blocks `style` attributes, so the
+   *  HTML is parsed apart and its styles are set through the style object, which the policy allows. */
+  function mailPart(node: HTMLElement, part: string) {
+    const put = (h: string) => {
+      const doc = new DOMParser().parseFromString(h, 'text/html');
+      const styled = [...doc.body.querySelectorAll<HTMLElement>('[style]')].map((el) => {
+        const css = el.getAttribute('style') ?? '';
+        el.removeAttribute('style');
+        return [el, css] as const;
+      });
+      node.replaceChildren(...doc.body.childNodes);
+      for (const [el, css] of styled) el.style.cssText = css;
+    };
+    put(part);
+    return { update: put };
   }
 
   // The server's HTML for the blocks: whole mail (for saving and the preview) and one piece per block (canvas).
@@ -318,7 +337,7 @@
                 </div>
                 <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); selected = i; }} onkeydown={(e) => e.key === 'Enter' && (selected = i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
                   {#if parts[i]}
-                    {@html parts[i]}
+                    <div class="contents" use:mailPart={parts[i]}></div>
                   {:else}
                     <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: links „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
                   {/if}
@@ -454,8 +473,8 @@
     margin: 2px 0;
     border-radius: 4px;
   }
+  /* Same height when active: a growing line would push the mail away under the pointer. */
   .drop-line.active {
-    min-height: 2.5rem;
     background: #eef4fb;
     box-shadow: inset 0 0 0 2px #0054a3;
   }
