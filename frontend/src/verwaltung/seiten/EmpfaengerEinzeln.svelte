@@ -223,7 +223,7 @@
           <p class="mt-2 mb-0 text-xs text-muted-foreground">„{newsletterTag.name}“ wurde ohne Bestätigung zugeordnet.</p>
         {/if}
         {#each tags.filter((t) => t.herkunft !== 'formular') as t (t.id)}
-          <p class="mt-2 mb-0 text-xs text-muted-foreground">„{t.name}“ {t.herkunft === 'unconfirmed' ? 'wurde ohne Bestätigung zugeordnet.' : `wurde ${t.herkunft === 'assistent' ? 'vom Assistenten' : 'von Hand'} gesetzt, ohne eigene Bestätigung.`}</p>
+          <p class="mt-2 mb-0 text-xs text-muted-foreground">„{t.name}“ {t.herkunft === 'unconfirmed' ? 'wurde ohne Bestätigung zugeordnet.' : t.herkunft === 'import' ? 'wurde aus Mailchimp übernommen, ohne eigene Bestätigung.' : `wurde ${t.herkunft === 'assistent' ? 'vom Assistenten' : 'von Hand'} gesetzt, ohne eigene Bestätigung.`}</p>
         {/each}
       {:else}
         <p class="m-0 text-sm text-muted-foreground">Noch keine Tags an dieser Adresse.</p>

@@ -3396,6 +3396,7 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         ausfuehren: b.ausfuehren,
         umfang: s.zugriff.umfang("import.ausfuehren"),
         ziel: Some(ziel),
+        tags: import::TagRights::of(&s.zugriff),
     };
     let st = a.o.store.fuer(s.mandant);
     match import::importieren(&st, gelesen, &opt, (a.o.clock)()).await {
@@ -3409,7 +3410,10 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                     &s,
                     "import.ausfuehren",
                     ("import", None),
-                    &format!("{neu} neue Adressen, {ge} geändert"),
+                    &format!(
+                        "{neu} neue Adressen, {ge} geändert, {} ergänzt",
+                        bericht.supplemented
+                    ),
                 )
                 .await;
             }

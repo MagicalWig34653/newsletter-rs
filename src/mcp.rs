@@ -566,7 +566,7 @@ impl Server {
             "bericht" => s.bericht(args, &u).await,
             "check_draft" => s.check_draft(args, &u).await,
             "newsletter_liste" => s.liste(args, &u).await,
-            "import_mailchimp" => s.import(args, &u).await,
+            "import_mailchimp" => s.import(args, &u, &z).await,
             "foto_uebernehmen" => s.foto(args).await,
             "newsletter_aendern" => s.aendern(args, &z, user).await,
             "tags" => s.tags_liste(&z).await,
@@ -1047,7 +1047,7 @@ impl Server {
         ))
     }
 
-    async fn import(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn import(&self, a: &Value, umfang: &Umfang, z: &Zugriff) -> Ergebnis {
         // Wohin importiert wird, muss die Person dürfen; Adressen anderer Newsletter bleiben unberührt.
         let ziel = self.newsletter_waehlen(umfang, a).await?;
         // Der Ordner liegt auf dem Server und gehört dem ersten Kunden.
@@ -1118,6 +1118,7 @@ impl Server {
             ausfuehren,
             umfang: umfang.clone(),
             ziel: Some(ziel),
+            tags: import::TagRights::of(z),
         };
         let b = import::importieren(&self.store, gelesen, &opt, chrono::Utc::now())
             .await
@@ -1354,7 +1355,8 @@ fn werkzeuge() -> Value {
         {
             "name": "import_mailchimp",
             "title": "Kontakte aus Mailchimp importieren",
-            "description": "Gleicht Mailchimp-Exportdateien aus dem Import-Ordner mit den Kontakten ab. Ohne \
+            "description": "Gleicht Mailchimp-Exportdateien aus dem Import-Ordner mit den Kontakten ab, \
+                            samt Tags (Spalte TAGS; sie gelten nicht als eigene Eintragung). Ohne \
                             ausfuehren_code ein Probelauf (speichert nichts) mit Bericht und Code. Speichern nur \
                             nach Zustimmung der Person mit dem Code des Probelaufs. Verschickt nie Mails.",
             "inputSchema": {"type": "object", "properties": {
