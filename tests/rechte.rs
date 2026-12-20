@@ -2306,6 +2306,28 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
         .await;
     assert_eq!(r.json(), json!({"ergebnis": "entfernt"}), "{}", r.body);
     assert!(e.is_disabled(alone.id).await);
+    // The list tells "removed" from "locked"; only a removed person has nothing left to remove.
+    let state = async |id: u64| {
+        let v = e.get(lead, "/verwaltung/api/benutzer").await.json();
+        let all = v["benutzer"].as_array().unwrap();
+        let b = all.iter().find(|b| b["id"] == id).unwrap();
+        (b["removed"].clone(), b["removable"].clone())
+    };
+    assert_eq!(state(alone.id).await, (json!(true), json!(false)));
+    let paused = e.person("paused@example.test", &["ReadOne"]).await;
+    let base = format!("/verwaltung/api/benutzer/{}", paused.id);
+    let r = e.post(lead, &format!("{base}/sperren"), json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(state(paused.id).await, (json!(false), json!(true)));
+    let r = e.post(lead, &format!("{base}/remove"), json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(state(paused.id).await, (json!(true), json!(false)));
+    // Unlocking and locking again is a lock, not a removal.
+    for action in ["entsperren", "sperren"] {
+        let r = e.post(lead, &format!("{base}/{action}"), json!({})).await;
+        assert_eq!(r.status, StatusCode::OK, "{action}: {}", r.body);
+    }
+    assert_eq!(state(paused.id).await, (json!(false), json!(true)));
 }
 
 #[tokio::test]
@@ -2314,7 +2336,17 @@ async fn lists_say_what_the_person_may_change() {
     let e = &l.e;
     let (_, lead_one, _) = &l.actors[2];
     let v = e.get(lead_one, "/verwaltung/api/benutzer").await.json();
-    assert_eq!(v["assignable_groups"], json!(["LeadOne", "ReadOne"]), "{v}");
+    // Every group that cannot be handed out says why; the others are not listed.
+    let locked = v["locked_groups"].as_object().unwrap();
+    assert!(
+        !locked.contains_key("LeadOne") && !locked.contains_key("ReadOne"),
+        "{v}"
+    );
+    let admins = locked["Verwaltung"].as_str().unwrap();
+    assert!(
+        admins.starts_with("Gesperrt, weil ") && admins.contains("weitere"),
+        "{admins}"
+    );
     for b in v["benutzer"].as_array().unwrap() {
         let own = b["email"] == "actor-leadone@example.test";
         assert_eq!(b["changeable"], own, "{b}");
@@ -2324,6 +2356,7 @@ async fn lists_say_what_the_person_may_change() {
     for g in v["gruppen"].as_array().unwrap() {
         let may = g["name"] == "LeadOne" || g["name"] == "ReadOne";
         assert_eq!(g["changeable"], may, "{g}");
+        assert_eq!(g["locked_reason"].is_string(), !may, "{g}");
     }
     assert_eq!(
         v["own_rights"]["kontakte.lesen"],

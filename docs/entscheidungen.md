@@ -1773,6 +1773,16 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   Kunden zuweisen“ (Karte 8466046A) wirken auf dieselben Haken; der Knopf „Empfänger auswählen“ ist entfallen.
   Beim Umzug verlässt eine Adresse die Kontakt-Gruppen des alten Kunden, eine wartende Bestätigungs-Mail geht mit.
 
+## 2026-12-20 – Rechte je Kunde: Grund je gesperrter Gruppe, „entfernt“ neben „gesperrt“ (Karte 4D51570F)
+
+- **Entscheidung:** Der Server nennt je gesperrter Gruppe den Grund (`Zugriff::beyond`, dieselbe Prüfung wie
+  `covers`). Gesperrte Kästchen sind in der ganzen Verwaltung gestrichelt und gefüllt.
+- **Entscheidung:** Entfernen beim einzigen Kunden sperrt weiter nur den Zugang, merkt sich aber `users.removed_at`
+  (Migration 0038, nur Hinzufügen). Die Liste zeigt „entfernt“ statt „gesperrt“; Sperren und Entsperren löschen die
+  Marke. Eine nur gesperrte Person lässt sich noch entfernen.
+- **Grund:** Abnahme 20.12.: Nach dem Entfernen war der Zustand nicht von einer Sperre zu unterscheiden.
+- **Offen (Lino):** Ob „Sperren“ neben „Entfernen“ bleibt. Bis dahin bleiben beide, mit Erklärung über der Liste.
+
 ## 2026-12-20 – Tägliche Sicherung bei der Einrichtung (Karte 498B4CF0)
 
 - **Entscheidung:** `setup.sh` (Swarm und Compose) fragt einmal nach der täglichen Sicherung; `scripts/daily-backup.sh`

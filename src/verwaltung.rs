@@ -3349,10 +3349,9 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(r) => r,
         Err(e) => return failure("Rechte lesen", e),
     };
-    let assignable: Vec<&str> = groups
+    let locked: serde_json::Map<String, Value> = groups
         .iter()
-        .filter(|g| reach.groups.contains(&g.id))
-        .map(|g| g.name.as_str())
+        .filter_map(|g| Some((g.name.clone(), json!(reach.locked.get(&g.id)?))))
         .collect();
     let gruppen: Vec<&str> = groups.iter().map(|g| g.name.as_str()).collect();
     let verwalter = match benutzer::verwalter_ids(&st).await {
@@ -3377,11 +3376,9 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
                 None
             };
             let changeable = reach.people.contains(&b.id);
-            // Removing the only customer means locking: nothing left to do for a locked person there.
-            let removable = changeable
-                && b.id != s.benutzer.id
-                && verwalter != [b.id]
-                && !(b.gesperrt && b.kunden <= 1);
+            // Removing from the only customer locks the access: once removed, there is nothing left to do.
+            let removable =
+                changeable && b.id != s.benutzer.id && verwalter != [b.id] && !b.removed;
             let mut v = json!(b);
             v["sperrbar"] = json!(changeable && grund.is_none());
             v["sperr_grund"] = json!(grund);
@@ -3391,7 +3388,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
         })
         .collect();
     ok(
-        json!({"benutzer": liste, "gruppen": gruppen, "assignable_groups": assignable, "ich": s.benutzer.id}),
+        json!({"benutzer": liste, "gruppen": gruppen, "locked_groups": locked, "ich": s.benutzer.id}),
     )
 }
 
@@ -3707,9 +3704,10 @@ async fn gruppen_liste(State(a): St, h: HeaderMap) -> Response {
             let g: Vec<Value> = g
                 .into_iter()
                 .map(|g| {
-                    let changeable = reach.groups.contains(&g.id);
+                    let reason = reach.locked.get(&g.id);
                     let mut v = json!(g);
-                    v["changeable"] = json!(changeable);
+                    v["changeable"] = json!(reason.is_none());
+                    v["locked_reason"] = json!(reason);
                     v
                 })
                 .collect();
