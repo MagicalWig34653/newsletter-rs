@@ -5,7 +5,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten } from '../scripts/browser-hilfen.mjs';
+import { foto, link, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, ADMIN_LINK, MAILPIT_API, IMPORT_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && ADMIN_LINK && MAILPIT_API, 'environment incomplete');
@@ -15,11 +15,12 @@ const FILE = fileURLToPath(new URL('../tests/fixtures/mailchimp/tags.csv', impor
 const browser = await chromium.launch();
 mailJa(browser);
 const context = await browser.newContext({ locale: 'de-DE', viewport: { width: 1280, height: 800 } });
-const p = await context.newPage();
+const owner = await context.newPage();
+const p = owner;
 const errors = [];
 p.on('pageerror', (e) => errors.push(e.message));
 
-async function shoot(name, target) {
+async function shoot(name, target, p = owner) {
   for (const [device, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
     await p.setViewportSize({ width, height });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
@@ -35,7 +36,7 @@ async function shoot(name, target) {
   await p.setViewportSize({ width: 1280, height: 800 });
 }
 
-const openImport = async () => {
+const openImport = async (p = owner) => {
   await p.goto(`${BASE}/verwaltung/import`);
   await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
   await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(FILE);
@@ -47,6 +48,23 @@ const rows = async () => (await p.getByTestId('import-tags').locator('tbody tr')
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+
+// ---------------------------------------------------------------- dry run without the right to create tags
+const admin = await verwaltungsApi(context, BASE);
+await admin.post('gruppen', {
+  name: 'Adresspflege mit Import',
+  beschreibung: 'Adressen pflegen und importieren, keine Tags anlegen',
+  rechte: ['kontakte.lesen', 'kontakte.anlegen', 'kontakte.aendern', 'kontakte.abmelden', 'import.ausfuehren'],
+});
+await admin.post('benutzer', { email: 'paul@example.test', name: 'Paul Pflege', gruppen: ['Adresspflege mit Import'] });
+const limited = await (await browser.newContext({ locale: 'de-DE', viewport: { width: 1280, height: 800 } })).newPage();
+limited.on('pageerror', (e) => errors.push(e.message));
+await passkeyEinrichten(limited, link(await postfach(MAILPIT_API).mail('paul@example.test', 'Zugang'), '/verwaltung/einrichten'));
+await limited.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await limited.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+await openImport(limited);
+await limited.getByTestId('import-tags').getByText('Neue Tags anlegen darf nur', { exact: false }).first().waitFor();
+await shoot('import-without-tag-right', limited.getByRole('heading', { name: 'Tags', exact: true }), limited);
 
 // ---------------------------------------------------------------- dry run
 await openImport();
