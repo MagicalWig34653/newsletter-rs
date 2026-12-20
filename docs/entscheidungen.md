@@ -1677,3 +1677,15 @@ Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. B
 - **Alter Name:** wird gelesen, die `.env` wird nicht umgeschrieben. Checkt `stable` Skripte eines älteren Releases
   aus, die nur den alten Namen kennen, schreibt das Update ihn dazu. **Grund:** sonst fiele die Installation dort auf
   `rolling`.
+
+
+## 2026-12-19 – Website-Schlüssel nur noch aus der Schlüsseldatei (Karte FB752439)
+
+- **Entscheidung:** In der Verwaltung entsteht der Website-Schlüssel nur über „Schlüsseldatei erzeugen“ (Karte „Adresse
+  in E-Mails“). Das Tippfeld auf „Einstellungen“ entfällt, `POST /verwaltung/api/einstellungen` nimmt keinen Schlüssel
+  mehr an (leer heißt weiter „Anbindung entfernen“). Turnstile ist kein Pflichtpartner des Schlüssels; ohne Geheimnis
+  lehnt die Sicherheitsprüfung ab, ohne Cloudflare zu fragen. Schreibstelle ist auch für den erzeugten Schlüssel
+  `angaben_setzen` (setzt `website_uebernommen`, steht im Protokoll). Vorhandene Schlüssel und die einmalige Übernahme
+  aus der Server-Konfiguration bleiben.
+- **Grund:** Zwei Wege zum selben Wert; nach der erzeugten Datei ohne Turnstile scheiterte jedes Speichern der Seite
+  (422). Ein erzeugter Schlüssel ist lang genug und nie doppelt, die Prüfungen für getippte Werte entfallen.

@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Behoben
+- „Einstellungen“ lässt sich nach „Schlüsseldatei erzeugen“ wieder speichern, auch ohne Turnstile. Den
+  Website-Schlüssel gibt es nur noch als Schlüsseldatei; das Feld zum Eintippen ist entfallen. Vorhandene Schlüssel
+  gelten weiter.
 - „Austragen“ vermerkt den Widerruf auch dann, wenn der Tag inzwischen gelöscht wurde.
 - Die Seite zum Austragen sagt, was der Klick bewirkt; im Bericht bleibt nach dem Versand keine Meldung „wird
   verschickt“ stehen.

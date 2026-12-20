@@ -9,6 +9,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
+import { readFile } from 'node:fs/promises';
 import { mailJa } from '../scripts/browser-hilfen.mjs';
 import { ansichten as sprungAnsichten, messen as sprungMessen, tabelle as sprungTabelle } from './laden-sprung.mjs';
 import { fileURLToPath } from 'node:url';
@@ -1755,18 +1756,33 @@ const DATENSCHUTZ = 'https://verein.example.test/datenschutz';
 const IMPRESSUM = 'https://verein.example.test/impressum';
 await p.getByLabel('Link zur Datenschutzerklärung').fill(DATENSCHUTZ);
 await p.getByLabel('Link zum Impressum').fill(IMPRESSUM);
-await p.getByLabel('Website-Schlüssel').fill('verein-schluessel-0123456789abcdef01');
+// The key has one source, the generated key file; no field to type it into.
+assert.equal(await p.getByLabel('Website-Schlüssel').count(), 0, 'Tippfeld für den Website-Schlüssel');
+await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
+const [keyFile] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Schlüsseldatei erzeugen' }).click()]);
+assert.equal(keyFile.suggestedFilename(), 'newsletter-key.txt');
+const websiteKey = (await readFile(await keyFile.path(), 'utf8')).trim();
+await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
+// What is typed above and not yet saved survives the new key file.
+assert.equal(await p.getByLabel('Überschrift').inputValue(), 'Neues vom Verein', 'Eingabe nach der Schlüsseldatei verloren');
+// Without Turnstile the connection already counts as set up.
+await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
+// Back to the system address: the card below then has no second button named like the one above.
+await p.getByRole('radio', { name: /Adresse des Newsletter-Systems/ }).check();
+// Without Turnstile the page still saves (card FB752439).
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+await p.getByText('Gespeichert.').waitFor();
 await p.getByLabel('Turnstile-Geheimnis').fill('verein-turnstile');
-await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
 await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
-assert.equal(await p.getByLabel('Website-Schlüssel').inputValue(), '');
-assert.ok(!(await p.content()).includes('verein-schluessel'), 'Schlüssel sichtbar');
+assert.equal(await p.getByLabel('Turnstile-Geheimnis').inputValue(), '');
+assert.ok(!(await p.content()).includes(websiteKey), 'Schlüssel sichtbar');
 // Der Hinweis in den leeren Geheimnis-Feldern passt auch aufs Handy.
 const desktop = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });
-for (const feld of ['Website-Schlüssel', 'Turnstile-Geheimnis']) {
+for (const feld of ['Turnstile-Geheimnis']) {
   const [text, platz] = await p.getByLabel(feld).evaluate((e) => {
     const s = getComputedStyle(e);
     const c = document.createElement('canvas').getContext('2d');

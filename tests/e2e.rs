@@ -4783,6 +4783,22 @@ async fn ms_passwort_status_passt_zum_hinweis() {
 
 impl App {
     /// POST an die Verwaltung beim Kunden `kunde` (Kopfzeile wie die Oberfläche).
+    /// A key that existed before the key file was the only way (typed keys stay valid).
+    async fn store_website_key(&self, customer: u64, key: &str) {
+        newsletter::mandanten::angaben_setzen(
+            &self.store.fuer(customer),
+            &newsletter::mandanten::Angaben {
+                website_schluessel: Some(key.into()),
+                ..Default::default()
+            },
+            &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+            None,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    }
+
     async fn k_post(&self, w: &Verwalter, kunde: u64, pfad: &str, v: Value) -> (u16, Value) {
         let r = self
             .http
@@ -4913,13 +4929,14 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         .await;
     assert_eq!(s, 200, "{a}");
     let pruefer = unique("vorstand");
+    app.store_website_key(verein, SCHLUESSEL_VEREIN).await;
     let (s, a) = app
         .k_post(
             &chef,
             verein,
             "einstellungen",
             json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer,
-                   "website_schluessel": SCHLUESSEL_VEREIN, "turnstile_secret": "turnstile-geheim"}),
+                   "turnstile_secret": "turnstile-geheim"}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
