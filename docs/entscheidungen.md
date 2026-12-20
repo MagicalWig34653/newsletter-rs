@@ -1621,3 +1621,10 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
   nicht; „Bestätigungs-Mail aus“ gilt je Kunde (Einstellung des Standard-Newsletters).
 - **Namen:** Die vor der Regel „Code nur Englisch“ geschriebenen deutschen Namen aus Stufe C sind unverändert übernommen;
   Neues ist englisch. Umbenennen gehört zur laufenden Umstellung des Altcodes.
+
+## 2026-12-20 – Tests warten auf Zustand, nicht auf Zeit (Karte A1355D21)
+
+Entscheidung: Tests schlafen keine feste Zeit, um etwas abzuwarten. „Es passiert nichts“ wird geprüft, nachdem
+eine danach angestoßene Kontrollaktion durch denselben Weg angekommen ist (`wait_for_outbox`,
+`wait_for_delivery_pass` in `tests/e2e.rs`); sonst wird der Zustand abgefragt (mit Obergrenze).
+Grund: Feste Wartezeiten sind auf lahmen Läufern zu kurz und auf schnellen verschenkt.
