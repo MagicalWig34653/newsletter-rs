@@ -13,6 +13,8 @@ mod turnstile;
 use turnstile::turnstile_attrappe;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
+#[path = "e2e_teile/assign.rs"]
+mod assign;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
 

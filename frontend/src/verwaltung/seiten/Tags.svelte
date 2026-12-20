@@ -8,6 +8,7 @@
   import { anfrage, app, geheZu as navigate, href, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
   import Feld from '../Feld.svelte';
+  import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import MailSchalter from '../MailSchalter.svelte';
@@ -128,7 +129,7 @@
           <tr>
             <th scope="col" class="px-4 py-2.5 font-medium">Name</th>
             <th scope="col" class="w-40 px-4 py-2.5 font-medium">Adressen</th>
-            {#if darf}<th scope="col" class="w-36 px-4 py-2.5"><span class="sr-only">Aktion</span></th>{/if}
+            {#if darf}<th scope="col" class="w-40 px-4 py-2.5 lg:w-96"><span class="sr-only">Aktionen</span></th>{/if}
           </tr>
         </thead>
         <tbody>
@@ -137,8 +138,11 @@
               <td class="px-4 py-2.5 font-medium [overflow-wrap:anywhere]">{t.name}{#if !t.bestaetigungsmail}<span class="block text-xs font-normal text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}</td>
               <td class="px-4 py-2.5"><a class="underline underline-offset-2" href={href(`/empfaenger?tag=${t.id}`)}>{personen(t.anzahl)}</a></td>
               {#if darf}
-                <td class="px-4 py-2 text-right">
-                  <Button variant="outline" aria-label={`„${t.name}“ bearbeiten`} onclick={() => oeffnen(t)}>Bearbeiten</Button>
+                <td class="px-4 py-2">
+                  <div class="flex flex-wrap justify-end gap-2">
+                    <Assign type="tag" ids={[t.id]} what={`Tag „${t.name}“`} ariaLabel={`Tag „${t.name}“ einem anderen Kunden zuweisen`} ondone={laden} />
+                    <Button variant="outline" size="sm" class="min-h-9" aria-label={`„${t.name}“ bearbeiten`} onclick={() => oeffnen(t)}>Bearbeiten</Button>
+                  </div>
                 </td>
               {/if}
             </tr>
@@ -148,7 +152,7 @@
     </div>
     <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
       {#each tags as t (t.id)}
-        <li class="flex items-center justify-between gap-3 rounded-xl border p-3">
+        <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
           <div class="min-w-0">
             <span class="block font-medium [overflow-wrap:anywhere]">{t.name}</span>
             {#if !t.bestaetigungsmail}<span class="block text-xs text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}
@@ -156,6 +160,7 @@
           </div>
           {#if darf}
             <Button variant="outline" class="min-h-11 shrink-0" aria-label={`„${t.name}“ bearbeiten`} onclick={() => oeffnen(t)}>Bearbeiten</Button>
+            <div class="basis-full"><Assign type="tag" ids={[t.id]} what={`Tag „${t.name}“`} ariaLabel={`Tag „${t.name}“ einem anderen Kunden zuweisen`} ondone={laden} /></div>
           {/if}
         </li>
       {/each}

@@ -821,25 +821,50 @@ async fn load_tags(
     connection: &mut sqlx::MySqlConnection,
     c: &mut Campaign,
 ) -> Result<(), StoreError> {
+    // A tag that was merged into another one is found by its successor (`moved_tags`).
     c.tags = match c.tag_id {
         None => vec![],
         Some(0) => {
             sqlx::query_as(
-                "SELECT s.tag_id AS id, t.name FROM campaign_tags s LEFT JOIN tags t ON t.id = s.tag_id \
-                 WHERE s.campaign_id = ? ORDER BY t.name IS NULL, t.name, s.tag_id",
+                "SELECT s.tag_id AS id, COALESCE(t.name, (SELECT n.name FROM moved_tags m JOIN tags n \
+                 ON n.id = m.new_tag_id WHERE m.old_tag_id = s.tag_id LIMIT 1)) AS name \
+                 FROM campaign_tags s LEFT JOIN tags t ON t.id = s.tag_id \
+                 WHERE s.campaign_id = ? ORDER BY name IS NULL, name, s.tag_id",
             )
             .bind(c.id)
-            .fetch_all(connection)
+            .fetch_all(&mut *connection)
             .await?
         }
         Some(one) => vec![CampaignTag {
             id: one,
-            name: sqlx::query_scalar("SELECT name FROM tags WHERE id = ?")
-                .bind(one)
-                .fetch_optional(connection)
-                .await?,
+            name: sqlx::query_scalar(
+                "SELECT name FROM tags WHERE id = ? OR id IN (SELECT new_tag_id FROM moved_tags WHERE old_tag_id = ?) \
+                 LIMIT 1",
+            )
+            .bind(one)
+            .bind(one)
+            .fetch_optional(&mut *connection)
+            .await?,
         }],
     };
+    // A finished send that was assigned (or whose tags were) keeps the names it was sent with.
+    if !c.tags.is_empty() {
+        // nl-frei: Systemlauf: names of the tags of a send that is already loaded
+        let kept: Option<String> =
+            sqlx::query_scalar("SELECT tag_names FROM campaigns WHERE id = ? AND status = 'done'")
+                .bind(c.id)
+                .fetch_optional(&mut *connection)
+                .await?
+                .flatten();
+        if let Some(kept) = kept {
+            let names: Vec<&str> = kept.split(", ").collect();
+            if names.len() == c.tags.len() {
+                for (tag, name) in c.tags.iter_mut().zip(names) {
+                    tag.name = Some(name.to_string());
+                }
+            }
+        }
+    }
     Ok(())
 }
 

@@ -5,6 +5,7 @@
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, href, zahl, zeit } from '../api.svelte';
   import Laden from '../Laden.svelte';
+  import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
   import Spalten from '../Spalten.svelte';
@@ -85,6 +86,9 @@
     <h1 class="break-words">{d.versand.betreff}</h1>
     {#if d.versand.tags.length}<p class="m-0 text-sm">Empfänger: {tagsLabel(d.versand.tags, d.versand.tag_match)}</p>{/if}
     <p class="m-0 text-muted-foreground">{d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
+    {#if d.versand.status === 'done' && app.darf('superadmin')}
+      <div class="mt-3"><Assign type="campaign" ids={[d.versand.id]} what={`Versand „${d.versand.betreff}“`} ondone={() => geheZu('/campaigns')} /></div>
+    {/if}
   </div>
 
   <!-- "…are being sent" from the release page is outdated once the campaign is done. -->

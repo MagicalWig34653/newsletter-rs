@@ -686,17 +686,23 @@ async fn mail_tags(
     a: &Anfrage,
     campaign: u64,
 ) -> Result<Vec<(u64, String)>, StoreError> {
-    // nl-frei: Öffentlicher Weg (fixed marker of tests/rechte.rs): the person's own entries for the tags of the mail, same customer only
+    // nl-frei: Öffentlicher Weg (fixed marker of tests/rechte.rs): the person's own entries for the tags of the mail, same link group only
     Ok(sqlx::query_as(
         "SELECT DISTINCT e.tag_id, COALESCE(t.name, e.tag_name) AS name FROM tag_anmeldungen e \
          LEFT JOIN tags t ON t.id = e.tag_id \
          WHERE (e.contact_id = ? OR e.email_norm = ?) \
          AND (e.confirmed_at IS NOT NULL OR e.ohne_bestaetigung = 1) AND e.tag_id IN \
-         (SELECT s.tag_id FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
+         (SELECT COALESCE(m.new_tag_id, s.tag_id) FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
+          LEFT JOIN moved_tags m ON m.old_tag_id = s.tag_id \
+          JOIN mandanten km ON km.id = k.mandant_id JOIN mandanten am ON am.id = ? \
+          WHERE k.id = ? AND COALESCE(km.link_group, km.id) = COALESCE(am.link_group, am.id) \
+          UNION SELECT s.tag_id FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
           WHERE k.id = ? AND k.mandant_id = ?) ORDER BY name",
     )
     .bind(a.contact_id)
     .bind(norm_key(&a.email))
+    .bind(a.mandant_id)
+    .bind(campaign)
     .bind(campaign)
     .bind(a.mandant_id)
     .fetch_all(connection)

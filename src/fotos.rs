@@ -292,9 +292,13 @@ impl Store {
     /// JPEG eines Fotos oder `None`, wenn es den Token nicht (mehr) gibt.
     /// A photo of this customer by its token (the page on the customer's website serves it).
     pub async fn customer_photo(&self, token: &str) -> Result<Option<Vec<u8>>, sqlx::Error> {
-        sqlx::query_scalar("SELECT daten FROM fotos WHERE token = ? AND mandant_id = ?")
-            .bind(token)
+        // A photo that moved with its send stays visible on the former customer's website.
+        sqlx::query_scalar(
+            "SELECT f.daten FROM fotos f JOIN mandanten o ON o.id = f.mandant_id JOIN mandanten m ON m.id = ? \
+             WHERE f.token = ? AND COALESCE(o.link_group, o.id) = COALESCE(m.link_group, m.id)",
+        )
             .bind(self.mandant())
+            .bind(token)
             .fetch_optional(self.pool())
             .await
     }

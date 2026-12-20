@@ -1621,6 +1621,51 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
   nicht; „Bestätigungs-Mail aus“ gilt je Kunde (Einstellung des Standard-Newsletters).
 - **Namen:** Die vor der Regel „Code nur Englisch“ geschriebenen deutschen Namen aus Stufe C sind unverändert übernommen;
   Neues ist englisch. Umbenennen gehört zur laufenden Umstellung des Altcodes.
+## 2026-12-18 – Personen über alle Kunden zuordnen (Karte 8466046A)
+
+**Entscheidung:** Eine Seite je Person (nur Superadmins, unabhängig vom gewählten Kunden) zeigt alle Kunden mit
+Gruppen. Den letzten Kunden zu entfernen sperrt den Zugang; Zugehörigkeit und Gruppen bleiben stehen. Wer neu
+Zugang bekommt, erhält den Hinweis wie beim Verbinden eines Kontos (ADR vom 7.12.), ohne Mailserver dort oder bei
+Sperre keinen. Weitere Angaben je Person gehören auf dieselbe Seite.
+
+**Grund:** Jede Person braucht mindestens einen Kunden; ohne ihn würde sie beim nächsten Start wieder dem ersten
+zugeordnet. Mit der Sperre stellt „Entsperren“ den alten Stand her, ein eigener Zustand „ohne Kunde“ entfällt.
+
+## 2026-12-19 – Anderem Kunden zuweisen: Bau ohne Review (Karte 8466046A)
+
+Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. Bau-Konzept:
+`docs/konzept/assign.md`. Ersetzt die offenen Zuweisen-Fragen 1–7 aus dem Eintrag zum Lebenszyklus.
+
+- **Ein Weg:** „Anderem Kunden zuweisen“ am Objekt, ein Dialog mit Vorschau; per MCP `customer_assign`. **Grund:**
+  keine zweite Seite und kein zweiter Knopf für dasselbe.
+- **Recht:** nur wer alle Kunden verwaltet. **Grund:** die Aktion reicht über die Grenze zweier Kunden.
+- **Empfänger und Tags** nur mit Haken „Einwilligung gilt beim neuen Kunden“. **Grund:** das System kann es nicht prüfen.
+- **Gleiche Adresse** wird zusammengeführt, abgemeldet bleibt abgemeldet, beide Nachweise bleiben.
+- **Newsletter zuweisen** führt in den vorhandenen Newsletter des Ziels zusammen. **Grund:** heute je Kunde einer.
+- **Alte Versände:** beim alten Kunden bleiben Zahlen ohne Adresse.
+- **Formular zuweisen:** die Website wird mit dem alten Schlüssel noch 30 Tage angenommen. **Grund:** keine
+  Anmeldung geht verloren.
+
+## 2026-12-19 – Zuweisen: Nachträge nach der Abnahme f-4a9d15a3 (Karte 8466046A)
+
+- **Seite der Person** gehört zum Bau (nicht mehr offene Frage 8); nur dort steht der Knopf, je Kunde ein Block.
+- **Letzten Kunden entfernen** sperrt; die gesperrte Seite zeigt nur Grund, „Entsperren“ und die gespeicherte Zuordnung.
+- **Kein „Rückgängig“-Knopf;** was Zurückweisen nicht herstellt, steht fett im Dialog.
+- **Alte Links** über eine Link-Gruppe je Kunde (`mandanten.link_group`) und `former_link_tokens` für beim
+  Zusammenführen aufgelöste Einträge. **Grund:** Paare zweier Kunden brechen, sobald etwas über drei Kunden wandert.
+- **Wer alle Kunden verwaltet** wird beim Entfernen des letzten Kunden nicht gesperrt (braucht keine Zuordnung).
+- **Tag, den ein Entwurf wählt,** ist nicht zuweisbar; Entwurf mit beim Ziel fehlendem Tag ebenso. **Grund:** ohne
+  Auswahl ginge der Entwurf an alle.
+- **Wörter:** Person, „gehört zu“, Anmeldung (Passwort, Passkeys), Vorschau.
+
+## 2026-12-20 – Zuweisen: Entscheidungen beim Bau (Karte 8466046A)
+
+- **Bestätigung:** Jedes Zuweisen verlangt Passkey oder Passwort wie andere sensible Änderungen; die Vorschau nicht.
+  **Grund:** die Aktion lässt sich nicht einfach zurücknehmen.
+- **Hinweis-Mail** beim Zuweisen einer Person ohne eigene Mail-Rückfrage. **Grund:** die Vorschau sagt es schon.
+- **MCP:** `customer_assign` nimmt Gruppen als Namen (`groups` statt `group_ids`) und Objekte wahlweise als `names`
+  mit `source_customer`. **Grund:** ein Assistent kennt Namen, keine Nummern.
+
 
 ## 2026-12-19 – Release-Kanal aus der Vorlage, neuer Name (Karte 7DB10F41)
 
