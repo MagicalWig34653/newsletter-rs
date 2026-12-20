@@ -580,11 +580,17 @@ externe MariaDB mit dem Secret `<STACK>_db_password` und legt Dump, Zeilenzahlen
 wird nichts geändert.
 
 ```sh
-scripts/backup-db.sh                                        # jetzt sichern (auch täglich per cron)
+scripts/backup-db.sh                                        # jetzt sichern
+sudo scripts/daily-backup.sh                                # jede Nacht sichern (Compose: --compose)
 scripts/restore-db.sh backups/newsletter-<Zeit>             # ersetzt die Datenbank; hält die App an, startet sie wieder
 scripts/restore-db.sh backups/newsletter-<Zeit> restore_probe   # Probe in eine neue Datenbank, die App läuft weiter
 ```
 
+- Tägliche Sicherung: `setup.sh` fragt danach (ohne Dialog: `--daily-backup`), nachträglich `sudo
+  scripts/daily-backup.sh`. Das schreibt `/etc/cron.d/newsletter-daily-backup` (03:15 Uhr, als Besitzer der `.env`,
+  gleicher Weg wie vor einem Update, also auch `NEWSLETTER_BACKUP_COMMAND`); Meldungen in
+  `backups/daily-backup.log`. Abschalten: die Datei löschen. `healthcheck.sh --setup` zeigt, ob sie eingerichtet ist.
+  Nach einem Umzug des Projektordners die Datei löschen und neu einrichten.
 - Für `restore_probe` braucht der Datenbank-Benutzer das Recht `CREATE` darauf
   (`GRANT ALL PRIVILEGES ON \`restore\\_%\`.* TO newsletter@'%';`); zum Ersetzen der eigenen Datenbank genügen seine
   Rechte.

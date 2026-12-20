@@ -1734,3 +1734,13 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - **Grund:** K11 gehört zu dieser Karte (ersetzt „später“ im Eintrag „Eine Regel, eine Stelle“ vom 19.12.). Die Textsuche nach „src“ lehnte gültige
   Bilder ab (`srcset` vor `src`) und ließ `data:`-Bilder mit `data-src` durch. Ein HTML-Parser als neue Abhängigkeit lohnt
   für diese eine Prüfung nicht.
+
+## 2026-12-20 – Tägliche Sicherung bei der Einrichtung (Karte 498B4CF0)
+
+- **Entscheidung:** `setup.sh` (Swarm und Compose) fragt einmal nach der täglichen Sicherung; `scripts/daily-backup.sh`
+  schreibt `/etc/cron.d/newsletter-daily-backup` (03:15 Uhr, als Besitzer der `.env`) und führt nachts denselben Weg aus
+  wie `update.sh` (`NEWSLETTER_BACKUP_COMMAND`, sonst `backup-db.sh` bzw. `backup.sh`). `healthcheck.sh --setup` zählt nur
+  eine cron-Datei, die auf die eigene `.env` zeigt; eine fremde wird nie überschrieben. Ändern lässt sich daran nichts per
+  `settings.sh`: Abschalten heißt Datei löschen, die Werte liest jeder Lauf frisch aus `.env`.
+- **Grund:** `healthcheck.sh` meldete die Sicherung als offen, ohne dass ein Skript sie einrichten konnte. Kein zweiter
+  Sicherungsweg (Eintrag vom 16.12.).

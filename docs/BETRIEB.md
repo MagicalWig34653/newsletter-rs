@@ -114,7 +114,8 @@ docker config rm <STACK>_deployment-lock
 
 - Vor jedem Update sichert `update.sh` selbst: `scripts/backup-db.sh` (Swarm, externe MariaDB) bzw.
   `deploy/compose/backup.sh`, nach `backups/`. `NEWSLETTER_BACKUP_COMMAND` in `.env` ersetzt das im Swarm und in Compose
-  durch einen eigenen Befehl. Dazu täglich per cron; enthält Personendaten, also auch verschlüsselt außerhalb des Servers
+  durch einen eigenen Befehl. Dazu jede Nacht: Frage in `setup.sh` bzw. `sudo scripts/daily-backup.sh` (Compose:
+  `--compose`). Die Sicherung enthält Personendaten, also auch verschlüsselt außerhalb des Servers
   aufbewahren.
 - Zurückspielen: `scripts/restore-db.sh <Ordner>` (Compose: `deploy/compose/restore.sh <Ordner>`), Einzelheiten in der
   Deploy-Anleitung, Abschnitt „Sicherung“.

@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Neu
+- `setup.sh` bietet die tägliche Sicherung an (Frage im Dialog, sonst `--daily-backup`); bestehende Installationen:
+  `sudo scripts/daily-backup.sh` (Compose: `--compose`).
+
 ### Behoben
 - Die Anleitung im Website-ZIP nennt die englischen Feldnamen und die Fehlerklassen, die die Bibliothek liefert.
 - „Einstellungen“ lässt sich nach „Schlüsseldatei erzeugen“ wieder speichern, auch ohne Turnstile. Den
