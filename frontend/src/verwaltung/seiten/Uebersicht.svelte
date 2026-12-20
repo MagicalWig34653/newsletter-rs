@@ -163,7 +163,7 @@
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
 {:else if !d}
-  <Laden form="kacheln">{@render inhalt(BEISPIEL)}</Laden>
+  <div class="page-scroll"><Laden form="kacheln">{@render inhalt(BEISPIEL)}</Laden></div>
 {:else}
   {@const pendingTasks = d.setup_tasks?.filter((task) => Object.hasOwn(setupTasks, task)) ?? []}
   {@const needsMailServer = pendingTasks.includes('mail_server')}

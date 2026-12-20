@@ -177,8 +177,19 @@ export async function messen(p, BASE, a, breit) {
   const lage = async (sel) => {
     const l = p.locator(sel).first();
     if (!(await l.count())) return null;
-    const b = await l.boundingBox();
-    // Nur der sichtbare Teil zählt: Was unterhalb des Fensters liegt, kann nicht springen.
+    // Visible box only: what lies below the window or is cut off by a scrolling area cannot jump.
+    const b = await l.evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      if (!r.width && !r.height) return null;
+      let { top, bottom } = r;
+      for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) {
+        if (getComputedStyle(a).overflowY === 'visible') continue;
+        const c = a.getBoundingClientRect();
+        top = Math.min(Math.max(top, c.top), c.bottom);
+        bottom = Math.max(Math.min(bottom, c.bottom), c.top);
+      }
+      return { x: r.x, width: r.width, y: top, height: bottom - top };
+    });
     const sicht = (y) => Math.round(Math.min(Math.max(y, 0), hoehe) * 10) / 10;
     if (b && process.env.SPRUNG_DEBUG) console.log(`  LAGE ${sel}: x ${b.x} breite ${b.width} höhe ${b.height} Kinder ${JSON.stringify(await l.evaluate((e) => [...e.children].map((c) => Math.round(c.getBoundingClientRect().height))))} | ${(await l.innerText()).replace(/\s+/g, ' ').slice(0, 400)}`);
     return b && { oben: sicht(b.y), unten: sicht(b.y + b.height) };

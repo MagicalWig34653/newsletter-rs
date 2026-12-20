@@ -332,7 +332,7 @@
       <Button onclick={neu}><Plus size={16} aria-hidden="true" />Ersten Mailserver anlegen</Button>
     </section>
   {:else}
-    <ul class="m-0 grid list-none gap-3 p-0 xl:grid-cols-2">
+    <ul class="m-0 grid list-none gap-3 p-0 2xl:grid-cols-2">
       {#each liste as m (m.id)}
         {@const sperre = loeschSperre(m)}
         {@const testLabel = testLaeuft === m.id ? 'Wird geschickt …' : 'Test-Mail an mich'}

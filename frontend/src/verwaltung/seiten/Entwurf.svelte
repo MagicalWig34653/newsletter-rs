@@ -238,7 +238,7 @@
 {:else if !neu && (!d || (d.versand.tags.length && mayChoose === null && !tagsFailed && app.darf('versand.bearbeiten')))}
   {@render back()}
   <h1 class="mb-6">Entwurf</h1>
-  <Laden form="formular" />
+  <div class="page-scroll page-columns"><Laden form="formular" /></div>
 {:else}
   <div class="page-head mb-6">
     {@render back()}

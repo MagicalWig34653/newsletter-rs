@@ -281,6 +281,13 @@
   .page-columns .preview-body {
     gap: 0.75rem;
   }
+  /* The placeholder fills the column like the mail that replaces it. */
+  .page-columns .preview > [data-testid='platzhalter'] {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+  }
   .page-columns .preview-frame {
     display: flex;
     flex-direction: column;

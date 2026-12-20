@@ -81,7 +81,7 @@
 {:else if !d}
   {@render back()}
   <h1 class="mb-6">Versand</h1>
-  <Laden form="formular" />
+  <div class="page-scroll page-columns"><Laden form="formular" /></div>
 {:else}
   {@const b = d}
   <!-- Ein Ausfall beim Nachladen: der letzte Stand bleibt stehen; klappt das Nachladen wieder, verschwindet der Hinweis. -->

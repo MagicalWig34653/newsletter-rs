@@ -102,7 +102,7 @@
       {/if}
     {:else}
       <!-- Wie die Vorschau: Von/Betreff, Hinweiszeile, Rahmen der Mail (Abstände wie im echten Inhalt: 16 px). -->
-      <div class="flex flex-col gap-4">
+      <div class="preview-body flex flex-col gap-4">
         <div data-platz="von" class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
           <div class="w-10">{@render zeile('h-5', 'h-3 w-8')}</div>
           <div class="flex flex-col">
@@ -116,7 +116,7 @@
         <div data-platz="hinweis" class="laden-text">
           <p class="m-0 text-xs text-muted-foreground"><span class="laden-wert">So sieht die Mail auf einem Handy aus, 390 Pixel breit.</span></p>
         </div>
-        <div class="rounded-lg border bg-muted/40 p-2">
+        <div class="preview-frame rounded-lg border bg-muted/40 p-2">
           <div class="mx-auto flex h-[56rem] w-[390px] max-w-full flex-col gap-3 p-4">
             <Skeleton class="h-6 w-1/2" />
             <Skeleton class="h-32 w-full" />
