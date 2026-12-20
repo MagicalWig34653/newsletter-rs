@@ -1971,3 +1971,13 @@ Gruppen; jeder Newsletter hat seine eigene Adressliste, keine globale. Konzept: 
 - **Löst nach dem Ja ab:** die eigene Mail für Vorgemerkte und die Bestätigung je Liste samt „von allen abmelden“
   (Einträge vom 10.12. und 17.12.). Bis dahin gelten diese weiter.
 - **Bis zum Ja nicht gebaut:** neue Funktionen rund um „Kunde“; Tags als Empfänger-Filter laufen weiter.
+
+## 2026-12-20 – Formulare und Adressen: Nachtrag zum Newsletter-Konzept (Karte 0192E472)
+
+Vorgabe (Lino, 20:10): Formular auch ohne Tag; je Eintragung sichtbar, über welches Formular sie kam; je Newsletter nur
+eine Bestätigung, nie eine für einen Tag; Notizen je Adresse. Gebaut wird auf Karte 2C527233.
+
+- **Vorschlag:** Keine zweite Mail, solange der Bestätigungslink gilt (7 Tage); nach Ablauf schickt eine neue Anmeldung
+  wieder eine. **Verworfen:** nie wieder eine Mail, weil eine verlorene Mail die Adresse dauerhaft aussperren würde.
+- **Vorschlag:** Anmeldeverlauf behält den Formularnamen, auch wenn das Formular gelöscht wird; Notizen gehören zum
+  Eintrag im Newsletter, nicht zur Adresse über alle Newsletter.

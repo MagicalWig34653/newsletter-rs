@@ -1,8 +1,8 @@
 # Aus Kunden werden Newsletter
 
 <style>
-  body { font-size: 8.9pt; line-height: 1.3; }
-  h2 { margin: 3.6mm 0 1.4mm; }
+  body { font-size: 8.7pt; line-height: 1.28; }
+  h2 { margin: 2.8mm 0 1.2mm; }
   table { table-layout: auto; font-size: 8.2pt; margin: 1.5mm 0 3mm; }
   th, td { padding: 1.1mm 1.8mm; }
   p, ul { margin: 1.8mm 0; }
@@ -34,12 +34,24 @@ Antwort reicht so: „alles wie empfohlen“ oder „3 anders: …“.
 | 8 | Anmelde-Mails (offenes Review): nur eine Ebene je Newsletter, die Vormerk-Mail entfällt? | **Ja.** Weniger zu bauen. | Zusätzlich je Tag eigene Texte: widerspricht „Tags ohne Bestätigung“. |
 | 9 | Reihenfolge: erst der Umbau (Schritt 1 und 2), dann die neuen Seiten (Ansichten, Domains, Speichergrenze)? | **Ja.** Sonst werden die Seiten zweimal gebaut. | Parallel: schneller sichtbar, mehr Nacharbeit. |
 
+## Nachtrag: deine vier Wünsche (20.12., 20:10)
+
+An den 9 Fragen ändert sich nichts. Gebaut wird das schon auf dem heutigen Stand (Karte 2C527233), der Umbau nimmt es mit.
+
+| Wunsch | So steht es im Konzept |
+|---|---|
+| Formular ohne Tag | Der Tag je Formular ist freiwillig. Ohne Tag meldet das Formular nur zum Newsletter an. |
+| Durch welches Formular? | Jede Adresse hat einen **Anmeldeverlauf**: je Eintragung Datum, Weg (Formular mit Namen, Website-Anbindung, Import, von Hand), Tag und ob eine Mail ging. Ein zweites Formular ergibt eine zweite Zeile. Der Name bleibt lesbar, auch wenn das Formular gelöscht wird. Fehlt die Angabe bei alten Einträgen, steht „Weg nicht bekannt“. |
+| Eine Bestätigung je Newsletter | **Tags lösen nie eine Mail aus.** Wer sich erneut anmeldet, solange der Link gilt (7 Tage), auch über ein anderes Formular, bekommt keine zweite Mail; der eine Klick bestätigt alles. Ist der Link abgelaufen, geht bei neuer Anmeldung wieder eine Mail raus, sonst käme die Person nie mehr rein. |
+| Notizen | Je Adresse und Newsletter (dieselbe Adresse in zwei Newslettern hat getrennte Notizen), in der Oberfläche und per MCP. Sie gehen beim Verschieben mit, werden beim Löschen gelöscht und stehen nie in einer Mail. |
+
 ## Aufbau
+
 
 ```
 Newsletter-Gruppe          (freiwillig; regelt nur Ordnung und Zugriff)
 └─ Newsletter              (heute: Kunde)
-   ├─ Empfänger, Tags, Adressgruppen, Import, Export, Abmeldungen, Sperren
+   ├─ Empfänger (mit Anmeldeverlauf und Notizen), Tags, Adressgruppen, Import, Export, Abmeldungen, Sperren
    ├─ Entwürfe, Versände, Berichte
    ├─ Formulare, Website-Schlüssel, Anmeldeseite
    └─ Absender, Mailserver, Adresse in E-Mails, Bilder, Einstellungen
@@ -47,7 +59,8 @@ Newsletter-Gruppe          (freiwillig; regelt nur Ordnung und Zugriff)
 
 **Datenmodell.** Der heutige Kunden-Datensatz *wird* der Newsletter: gleicher Name, gleiche Kennungen, gleiche
 Schlüssel. Die zweite, innere Listen-Ebene (heute genau eine Liste je Kunde) bleibt unsichtbar und wird erst in einem
-späteren Schritt entfernt. Neu sind nur Gruppen und Rollen. Keine Gruppe entsteht von selbst.
+späteren Schritt entfernt. Neu sind Gruppen, Rollen, der Anmeldeverlauf
+(ein Eintrag je Eintragung) und die Notizen; beim Formular wird der Tag freiwillig. Keine Gruppe entsteht von selbst.
 
 | Gehört zum Newsletter | Anmerkung |
 |---|---|
@@ -85,10 +98,13 @@ Löschanfrage einer Person wird je Newsletter geprüft, und eine unzustellbare A
 | Wer bekommt den Tag (Formular, SDK) | Was passiert |
 |---|---|
 | Schon angemeldet | Tag sofort, keine Mail |
-| Neu oder noch nicht bestätigt | eine normale Bestätigungsmail; der Tag hängt danach dran, Nachweis wie heute |
+| Neu oder noch nicht bestätigt | höchstens eine Bestätigung für den Newsletter (Nachtrag); der Tag hängt danach dran, Nachweis wie heute |
 | Abgemeldet | wie heute: erst neu bestätigen |
 | Unzustellbar oder gesperrt | nichts |
 | Ein Mitarbeiter setzt den Tag | nur der Tag, keine Mail |
+
+Der heutige Haken „Bestätigungsmail“ an Tag, Formular und beim Zuordnen entfällt für Tags; „mit Bestätigung“ gibt es nur
+noch für die Anmeldung zum Newsletter. Solange das alte „Vormerken“ läuft (Frage 5), hat es seine eigene Bestätigung.
 
 Zu beachten: Wer eine fremde Adresse kennt, kann ihr über das öffentliche Formular ein Thema dazusetzen. Er kann
 niemanden neu anmelden.
@@ -147,23 +163,6 @@ lang nicht anmeldet, wird gelöscht (Frage 4). Ihre Einwilligung „benachrichti
 
 Es bleibt nur eine Ebene (je Newsletter) statt Kunde, Newsletter und Tag; die Vormerk-Mail je Tag entfällt. Deine
 Fragen 1, 3 und 4 dort kannst du wie geplant beantworten.
-
-## Laufende Karten
-
-**Bis zu deinem Ja nicht bauen:** Anmelde-Mails bearbeiten (DD603CB1), Interessentenliste: Texte und Einbau in
-die Website (C64936EE), gespeicherte Ansichten „für alle dieses Kunden“ (7E4452B8), Filterleiste Teil „Personen“
-(CCB3DE14), Domains & Website (5F17216F, 3E4351D2), Speichergrenze je Kunde (18296090), „Anderem Kunden zuweisen“
-bei den Entwürfen (706E4407), Verwaltung für Menschen optimieren (BB05585F), Pfade auf Englisch (E6D09A52).
-
-**Fällt durch den Umbau weg:** Newsletter anlegen innerhalb eines Kunden (326E3BDA, wird geschlossen), Kunden
-löschen (2599BBF6, wird „Newsletter löschen“; bis zum Ja nur die Grundlage, die beides braucht), Rechte je
-Newsletter (439689C7, vom neuen Rechtemodell abgelöst), „Tag ordnet einen Newsletter zu“ (Teil von BD23868F).
-
-**Läuft weiter:** Tags beim Versand und Empfänger-Filter (5D74036B, 57365F12, 120147AB, 870B3BA2), Entwurfs-Seite
-(75584588, 51A9F673, 7B5355B7, 06C0B994, CB582188), Übersicht und Seitenleiste (BB3B43B3, 09E7441E, 9C68877E),
-Personen und Bearbeiten (325F6B9C, D3F4F627, A47DE3A2, A5901377), Mailserver (535C313E, 9BF35111), Protokoll
-(D39D6B66, 5F5BE8B7, 2B753129), Import (BCFD0D25), Medien (C239C2E6, 9BBD31B3, 72C5B292), Torwache und eigene
-Signatur (C613767C, E91A311F). Wo dort „Kunde“ steht, wird daraus „Newsletter“.
 
 **Unabhängig von deiner Antwort nötig:** Tags als Filter (läuft schon); alle Daten eines Newsletters löschen, mit Test.
 
