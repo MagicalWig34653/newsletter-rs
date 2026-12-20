@@ -563,7 +563,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/benutzer/{id}/gruppen", ziel, "benutzer.verwalten", json!({"gruppen": ["Ziel"]}), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/link", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/remove", ziel, "benutzer.verwalten", leer.clone(), OK),
-        ("GET", "/verwaltung/api/protokoll", 0, "benutzer.verwalten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/audit-log", 0, "benutzer.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/people/{id}", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/people/{id}/name", ziel, "benutzer.verwalten", json!({"name": "Ziel neu"}), OK),
         ("POST", "/verwaltung/api/people/{id}/email", ziel, "benutzer.verwalten", json!({"email": "ziel-neu@example.test"}), OK),
@@ -994,9 +994,9 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
             .iter()
             .any(|g| g == "Adresspflege")
     );
-    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
+    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
     assert!(
-        log["zeilen"]
+        log["entries"]
             .as_array()
             .unwrap()
             .iter()
@@ -1155,10 +1155,10 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
         )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
-    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
+    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
     for a in ["passkey.anlegen", "passkey.umbenennen", "passkey.entfernen"] {
         assert!(
-            log["zeilen"]
+            log["entries"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -1196,9 +1196,9 @@ async fn empfaenger_anlegen_schickt_bestaetigung_und_bleibt_unbestaetigt() {
         )
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
+    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
     assert!(
-        log["zeilen"]
+        log["entries"]
             .as_array()
             .unwrap()
             .iter()
@@ -1380,7 +1380,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     let r = aendern("doch@example.test").await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
 
-    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
+    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
     assert!(log.to_string().contains("kontakt.aendern"));
     assert!(!log.to_string().contains("vertan@"));
 }
@@ -1556,8 +1556,8 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     assert!(l["versaende"][0]["gescheitert"].is_number(), "{l}");
     // Angehalten: die Liste sagt, wie viele noch offen sind.
     assert_eq!(l["versaende"][0]["offen"], 1, "{l}");
-    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
-    let z = log["zeilen"].as_array().unwrap();
+    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
+    let z = log["entries"].as_array().unwrap();
     assert!(z.iter().any(|z| z["action"] == "versand.freigeben"));
     assert!(z.iter().any(|z| z["action"] == "versand.anhalten"));
 }
