@@ -5,7 +5,7 @@
 use super::{Ergebnis, Server, text};
 use crate::rechte::Umfang;
 use crate::signup_mails::service::{self, Ctx};
-use crate::signup_mails::{Kind, Scope, Template};
+use crate::signup_mails::{Kind, Template};
 use serde_json::{Value, json};
 
 impl Server {
@@ -18,21 +18,17 @@ impl Server {
             .collect())
     }
 
-    /// Which mail: `tag` names a tag, otherwise `newsletter` (or the only/standard one); `kind` confirm or welcome.
-    async fn signup_target(&self, a: &Value, u: &Umfang) -> Result<(Scope, Kind), String> {
+    /// Which mail: `newsletter` (or the only/standard one) and `kind` confirm or welcome. Tags have none.
+    async fn signup_target(&self, a: &Value, u: &Umfang) -> Result<(u64, Kind), String> {
+        if !a["tag"].is_null() {
+            return Err(
+                "Tags haben keine eigenen Anmelde-Mails; es gibt sie nur je Newsletter (newsletter, kind)."
+                    .into(),
+            );
+        }
         let kind = Kind::parse(a["kind"].as_str().unwrap_or("confirm"))
             .ok_or("kind ist confirm oder welcome.")?;
-        if a["tag"].as_str().is_some_and(|t| !t.trim().is_empty()) {
-            if kind != Kind::Confirm {
-                return Err("Ein Tag hat nur eine Bestätigungs-Mail (kind confirm).".into());
-            }
-            let t = self.tag_wahl(a, &Umfang::Alle).await?;
-            return Ok((Scope::Tag(t.id), kind));
-        }
-        Ok((
-            Scope::Newsletter(self.newsletter_waehlen(u, a).await?),
-            kind,
-        ))
+        Ok((self.newsletter_waehlen(u, a).await?, kind))
     }
 
     pub(super) async fn signup_mails(&self, u: &Umfang) -> Ergebnis {
@@ -77,9 +73,9 @@ impl Server {
     }
 
     pub(super) async fn signup_mail_read(&self, a: &Value, u: &Umfang) -> Ergebnis {
-        let (scope, kind) = self.signup_target(a, u).await?;
+        let (newsletter, kind) = self.signup_target(a, u).await?;
         let n = self.signup_newsletters(u).await?;
-        let v = service::read(&self.signup_ctx(&n), scope, kind)
+        let v = service::read(&self.signup_ctx(&n), newsletter, kind)
             .await
             .map_err(|e| e.to_string())?;
         let current = &v["current"];
@@ -103,7 +99,7 @@ impl Server {
         u: &Umfang,
         user: Option<u64>,
     ) -> Ergebnis {
-        let (scope, kind) = self.signup_target(a, u).await?;
+        let (newsletter, kind) = self.signup_target(a, u).await?;
         let t = Template {
             subject: text(a, "subject")?.to_string(),
             text: text(a, "text")?.to_string(),
@@ -112,7 +108,7 @@ impl Server {
         let n = self.signup_newsletters(u).await?;
         let v = service::save(
             &self.signup_ctx(&n),
-            scope,
+            newsletter,
             kind,
             t,
             "Assistent",
@@ -123,8 +119,8 @@ impl Server {
         self.protokoll(
             user,
             "signup_mail.save",
-            object(scope),
-            &service::key(scope, kind),
+            object(newsletter),
+            &service::key(newsletter, kind),
         )
         .await;
         Ok((
@@ -141,7 +137,7 @@ impl Server {
         u: &Umfang,
         user: Option<u64>,
     ) -> Ergebnis {
-        let (scope, kind) = self.signup_target(a, u).await?;
+        let (newsletter, kind) = self.signup_target(a, u).await?;
         if self.pruefadressen.is_empty() {
             return Err(
                 "Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).".into(),
@@ -161,7 +157,7 @@ impl Server {
         let (v, subject) = service::test(
             &self.signup_ctx(&n),
             &*self.mailer,
-            scope,
+            newsletter,
             kind,
             to,
             chrono::Utc::now(),
@@ -171,8 +167,8 @@ impl Server {
         self.protokoll(
             user,
             "signup_mail.test",
-            object(scope),
-            &service::key(scope, kind),
+            object(newsletter),
+            &service::key(newsletter, kind),
         )
         .await;
         Ok((
@@ -190,11 +186,11 @@ impl Server {
         u: &Umfang,
         user: Option<u64>,
     ) -> Ergebnis {
-        let (scope, kind) = self.signup_target(a, u).await?;
+        let (newsletter, kind) = self.signup_target(a, u).await?;
         let n = self.signup_newsletters(u).await?;
         let v = service::publish(
             &self.signup_ctx(&n),
-            scope,
+            newsletter,
             kind,
             "Assistent",
             chrono::Utc::now(),
@@ -204,8 +200,8 @@ impl Server {
         self.protokoll(
             user,
             "signup_mail.publish",
-            object(scope),
-            &service::key(scope, kind),
+            object(newsletter),
+            &service::key(newsletter, kind),
         )
         .await;
         Ok((
@@ -220,7 +216,7 @@ impl Server {
         u: &Umfang,
         user: Option<u64>,
     ) -> Ergebnis {
-        let (scope, kind) = self.signup_target(a, u).await?;
+        let (newsletter, kind) = self.signup_target(a, u).await?;
         if a["confirm"] != true {
             return Err(
                 "Das entfernt den eigenen Text und eine offene Änderung. Erst nach Zustimmung der Person mit \
@@ -229,14 +225,14 @@ impl Server {
             );
         }
         let n = self.signup_newsletters(u).await?;
-        let v = service::reset(&self.signup_ctx(&n), scope, kind, chrono::Utc::now())
+        let v = service::reset(&self.signup_ctx(&n), newsletter, kind, chrono::Utc::now())
             .await
             .map_err(|e| e.to_string())?;
         self.protokoll(
             user,
             "signup_mail.reset",
-            object(scope),
-            &service::key(scope, kind),
+            object(newsletter),
+            &service::key(newsletter, kind),
         )
         .await;
         Ok(("Zurück auf den Standardtext.".into(), v))
@@ -256,13 +252,12 @@ impl Server {
         let v = service::enable(&self.signup_ctx(&n), id, on)
             .await
             .map_err(|e| e.to_string())?;
-        let scope = Scope::Newsletter(id);
         let what = if on { "an" } else { "aus" };
         self.protokoll(
             user,
             "signup_mail.enabled",
-            object(scope),
-            &format!("{}: {what}", service::key(scope, Kind::Welcome)),
+            object(id),
+            &format!("{}: {what}", service::key(id, Kind::Welcome)),
         )
         .await;
         Ok((
@@ -277,11 +272,8 @@ impl Server {
     }
 }
 
-fn object(scope: Scope) -> (&'static str, u64) {
-    match scope {
-        Scope::Newsletter(id) => ("newsletter", id),
-        Scope::Tag(id) => ("tag", id),
-    }
+fn object(newsletter: u64) -> (&'static str, u64) {
+    ("newsletter", newsletter)
 }
 
 fn state_text(v: &Value) -> &'static str {
@@ -297,10 +289,9 @@ fn state_text(v: &Value) -> &'static str {
 
 pub(super) fn tools() -> Vec<Value> {
     let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletter_liste); ohne Angabe der einzige oder der Standard-Newsletter"});
-    let tag = json!({"type": "string", "description": "Kennung oder Name des Tags (siehe tags): dann die Bestätigungs-Mail dieses Tags"});
     let kind = json!({"type": "string", "enum": ["confirm", "welcome"], "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail"});
     let customer = json!({"type": "string", "description": "Name des Kunden (siehe kunden)"});
-    let target = json!({"newsletter": newsletter, "tag": tag, "kind": kind, "kunde": customer});
+    let target = json!({"newsletter": newsletter, "kind": kind, "kunde": customer});
     let with = |extra: Value| {
         let mut p = target.clone();
         if let (Some(p), Some(e)) = (p.as_object_mut(), extra.as_object()) {
@@ -312,8 +303,8 @@ pub(super) fn tools() -> Vec<Value> {
     let change = |destructive: bool| json!({"readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": true, "openWorldHint": false});
     vec![
         json!({"name": "signup_mails", "title": "Anmelde-Mails auflisten",
-            "description": "Bestätigungs- und Willkommens-Mail je Newsletter und die Bestätigungs-Mail je Tag, mit Stand \
-                            (Standardtext, eigener Text, Änderung offen).",
+            "description": "Bestätigungs- und Willkommens-Mail je Newsletter, mit Stand (Standardtext, eigener Text, \
+                            Änderung offen). Tags haben keine eigenen Mails.",
             "inputSchema": {"type": "object", "properties": {"kunde": customer}},
             "annotations": read}),
         json!({"name": "signup_mail_read", "title": "Anmelde-Mail lesen",
@@ -323,8 +314,8 @@ pub(super) fn tools() -> Vec<Value> {
             "annotations": read}),
         json!({"name": "signup_mail_save", "title": "Anmelde-Mail ändern",
             "description": "Speichert eine Änderung; Leser bekommen sie erst nach signup_mail_test und signup_mail_publish. \
-                            Der Bestätigungslink {{confirm_link}} muss im Text (und im HTML) stehen; Abmelde- bzw. \
-                            Austragen-Link, Impressum und Datenschutz hängt das Programm selbst an.",
+                            Der Bestätigungslink {{confirm_link}} muss im Text (und im HTML) stehen; Abmeldelink, \
+                            Impressum und Datenschutz hängt das Programm selbst an.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "subject": {"type": "string", "description": "Betreff, eine Zeile"},
                 "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{customer}}, {{newsletter}}, {{tag}}, {{valid_days}}, {{topic}}, {{confirm_link}}"},

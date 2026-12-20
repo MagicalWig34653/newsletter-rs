@@ -40,7 +40,7 @@ pub(super) async fn tag_at_target(
             r.preview
                 .changes
                 .push(format!("Tag „{name}“ wird beim Ziel neu angelegt."));
-            let new = sqlx::query(
+            sqlx::query(
                 "INSERT INTO tags (mandant_id, kennung, name, mail_betreff, mail_text, bestaetigungsmail) \
                  SELECT ?, ?, name, mail_betreff, mail_text, bestaetigungsmail FROM tags WHERE id = ?",
             )
@@ -49,21 +49,7 @@ pub(super) async fn tag_at_target(
             .bind(tag)
             .execute(&mut *c)
             .await?
-            .last_insert_id();
-            // The tag's own confirmation mail goes along (published version only; a draft stays behind).
-            sqlx::query(
-                "INSERT INTO signup_mails (mandant_id, scope_key, tag_id, kind, enabled, subject, body_text, \
-                 body_html, published_at, published_by) SELECT ?, CONCAT('tag:', ?, ':', kind), ?, kind, enabled, \
-                 subject, body_text, body_html, published_at, published_by FROM signup_mails WHERE tag_id = ? \
-                 AND subject IS NOT NULL",
-            )
-            .bind(r.target)
-            .bind(new)
-            .bind(new)
-            .bind(tag)
-            .execute(&mut *c)
-            .await?;
-            new
+            .last_insert_id()
         }
     };
     successor(c, tag, new).await?;

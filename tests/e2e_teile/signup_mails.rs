@@ -1,4 +1,4 @@
-//! Signup mails editable (card DD603CB1), against the running program with MariaDB and Mailpit: change, test mail,
+//! Signup mails editable per newsletter (card DD603CB1), against the running program with MariaDB and Mailpit: change, test mail,
 //! publish, and the next signup gets exactly that version; the fixed parts cannot be removed.
 
 use super::*;
@@ -191,10 +191,10 @@ async fn signup_mails_welcome_mail_is_changed_and_can_be_switched_off() {
 }
 
 #[tokio::test]
-async fn signup_mails_tag_confirmation_mail_comes_from_the_editor_not_the_tag_window() {
+async fn signup_mails_tags_have_no_own_texts_and_keep_the_standard_mail() {
+    // Lino 20.12. (question 8): signup mails only per newsletter, no own texts per tag.
     let app = start().await;
     let chef = app.verwalter(&["Verwaltung"]).await;
-    // The tag window no longer takes a subject or text.
     let (status, v) = app
         .v_post(
             &chef,
@@ -204,7 +204,7 @@ async fn signup_mails_tag_confirmation_mail_comes_from_the_editor_not_the_tag_wi
         .await;
     assert_eq!(status, 422, "{v}");
     assert!(
-        v["fehler"].as_str().unwrap().contains("Anmelde-Mails"),
+        v["fehler"].as_str().unwrap().contains("keine eigenen"),
         "{v}"
     );
     let tag = app
@@ -212,24 +212,21 @@ async fn signup_mails_tag_confirmation_mail_comes_from_the_editor_not_the_tag_wi
         .await["id"]
         .as_u64()
         .unwrap();
-    let key = format!("tag-{tag}-confirm");
-    let (status, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
-    assert_eq!(status, 200, "{v}");
-    assert_eq!(v["current"]["subject"], "Bitte bestätigen: {{tag}}", "{v}");
-
-    let subject = format!("Kurs {{{{tag}}}} {}", &unique("t")[..8]);
-    app.ok_post(
-        &chef,
-        &format!("signup-mails/{key}"),
-        json!({"subject": subject, "text": "Bitte kurz bestätigen:\n{{confirm_link}}"}),
-    )
-    .await;
-    app.ok_post(&chef, &format!("signup-mails/{key}/test"), json!({}))
+    let (status, v) = app
+        .v_get(&chef, &format!("signup-mails/tag-{tag}-confirm"))
         .await;
-    app.ok_post(&chef, &format!("signup-mails/{key}/publish"), json!({}))
-        .await;
+    assert_eq!(status, 404, "{v}");
+    let (_, list) = app.v_get(&chef, "signup-mails").await;
+    assert!(
+        list["mails"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["scope"] == "newsletter"),
+        "{list}"
+    );
 
-    // An opt-in way of this tag sends the new mail; "Austragen" stays in the fixed footer.
+    // An opt-in way of this tag still sends the standard mail with the fixed footer.
     let way = app
         .ok_post(
             &chef,
@@ -241,12 +238,11 @@ async fn signup_mails_tag_confirmation_mail_comes_from_the_editor_not_the_tag_wi
     app.exec("UPDATE optin_ways SET published = TRUE WHERE id = ?", id)
         .await;
     let (_, list) = app.v_get(&chef, "ways").await;
-    let public_id = list.to_string();
     let public_id = list
         .as_array()
         .and_then(|w| w.iter().find(|w| w["id"] == id))
         .and_then(|w| w["public_id"].as_str())
-        .unwrap_or_else(|| panic!("{public_id}"))
+        .unwrap_or_else(|| panic!("{list}"))
         .to_string();
     let reader = unique("kurs");
     let r = app
@@ -257,12 +253,11 @@ async fn signup_mails_tag_confirmation_mail_comes_from_the_editor_not_the_tag_wi
         .await;
     assert_eq!(r.status(), 200);
     let mail = app
-        .mail_text(
-            &app.mail_id(&reader, &subject.replace("{{tag}}", "Herbstkurs"))
-                .await,
-        )
-        .await;
-    assert!(mail.starts_with("Bitte kurz bestätigen:"), "{mail}");
+        .mail_text(&app.mail_id(&reader, "Bitte bestätigen: Herbstkurs").await)
+        .await
+        .replace("\r\n", "\n");
+    assert!(mail.contains("„Herbstkurs“"), "{mail}");
+    assert!(mail.contains("\n-- \nSie erhalten diese E-Mail"), "{mail}");
     assert!(!link(&mail, "/vormerkung/abmelden").is_empty(), "{mail}");
 }
 
@@ -288,7 +283,14 @@ async fn signup_mails_assistant_changes_tests_publishes_and_resets() {
         "tag_speichern",
         json!({"name": "Laden", "mail_betreff": "Alt"}),
     );
-    assert!(err && text.contains("signup_mail_save"), "{text}");
+    assert!(err && text.contains("keine eigenen"), "{text}");
+    let (err, text, _) = mcp.werkzeug("tag_speichern", json!({"name": "Laden"}));
+    assert!(!err, "{text}");
+    let (err, text, _) = mcp.werkzeug("signup_mail_read", json!({"tag": "Laden"}));
+    assert!(
+        err && text.contains("je Newsletter"),
+        "tags have no signup mail: {text}"
+    );
 
     let subject = format!("Bitte bestätigen {}", &tester[..8]);
     let (err, text, _) = mcp.werkzeug(

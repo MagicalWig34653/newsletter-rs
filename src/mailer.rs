@@ -490,7 +490,6 @@ mod tests {
             let url = "https://n.example.test";
             let w = crate::signup_mails::render(
                 &crate::signup_mails::default_template(
-                    crate::signup_mails::Scope::Newsletter(1),
                     crate::signup_mails::Kind::Welcome,
                     liste.is_some(),
                     false,

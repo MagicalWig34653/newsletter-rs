@@ -1,11 +1,11 @@
-//! Page "Anmelde-Mails" (card DD603CB1): confirmation and welcome mail per newsletter, confirmation mail per tag.
+//! Page "Anmelde-Mails" (card DD603CB1): confirmation and welcome mail per newsletter.
 //! Right `newsletter.verwalten`, limited to the newsletters within it; the work is done in `signup_mails::service`,
 //! which the MCP tools use too.
 
 use super::{fehler, kein_mailserver, koerper, log, ok, store_fehler, tor};
 use crate::benutzer::Sitzung;
 use crate::signup_mails::service::{self, Ctx, Error};
-use crate::signup_mails::{Kind, Scope, Template};
+use crate::signup_mails::{Kind, Template};
 use crate::web::{App, St, api, failure};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -38,7 +38,7 @@ fn answer(what: &str, r: Result<Value, Error>) -> Response {
     }
 }
 
-fn parse(key: &str) -> Result<(Scope, Kind), Response> {
+fn parse(key: &str) -> Result<(u64, Kind), Response> {
     service::parse_key(key)
         .ok_or_else(|| fehler(StatusCode::NOT_FOUND, "Diese Mail gibt es nicht."))
 }
@@ -59,11 +59,8 @@ macro_rules! setup {
     }};
 }
 
-fn object(scope: Scope) -> (&'static str, Option<u64>) {
-    match scope {
-        Scope::Newsletter(id) => ("newsletter", Some(id)),
-        Scope::Tag(id) => ("tag", Some(id)),
-    }
+fn object(newsletter: u64) -> (&'static str, Option<u64>) {
+    ("newsletter", Some(newsletter))
 }
 
 pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
@@ -85,14 +82,17 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
 }
 
 pub(super) async fn read(State(a): St, h: HeaderMap, Path(key): Path<String>) -> Response {
-    let (s, n, (scope, kind)) = setup!(a, h, false, key);
+    let (s, n, (newsletter, kind)) = setup!(a, h, false, key);
     let store = a.o.store.fuer(s.mandant);
     let ctx = Ctx {
         store: &store,
         public_url: &a.o.public_url,
         newsletters: &n,
     };
-    answer("Anmelde-Mail lesen", service::read(&ctx, scope, kind).await)
+    answer(
+        "Anmelde-Mail lesen",
+        service::read(&ctx, newsletter, kind).await,
+    )
 }
 
 #[derive(Deserialize, Default)]
@@ -109,7 +109,7 @@ pub(super) async fn save(
     Path(key): Path<String>,
     body: Bytes,
 ) -> Response {
-    let (s, n, (scope, kind)) = setup!(a, h, true, key);
+    let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
     let b: SaveBody = koerper!(body);
     let store = a.o.store.fuer(s.mandant);
     let ctx = Ctx {
@@ -122,15 +122,15 @@ pub(super) async fn save(
         text: b.text,
         html: b.html,
     };
-    let r = service::save(&ctx, scope, kind, t, &s.benutzer.name, (a.o.clock)()).await;
+    let r = service::save(&ctx, newsletter, kind, t, &s.benutzer.name, (a.o.clock)()).await;
     if r.is_ok() {
-        log(&a, &s, "signup_mail.save", object(scope), &key).await;
+        log(&a, &s, "signup_mail.save", object(newsletter), &key).await;
     }
     answer("Anmelde-Mail speichern", r)
 }
 
 pub(super) async fn test(State(a): St, h: HeaderMap, Path(key): Path<String>) -> Response {
-    let (s, n, (scope, kind)) = setup!(a, h, true, key);
+    let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
     let store = a.o.store.fuer(s.mandant);
     let ctx = Ctx {
         store: &store,
@@ -140,14 +140,14 @@ pub(super) async fn test(State(a): St, h: HeaderMap, Path(key): Path<String>) ->
     let r = service::test(
         &ctx,
         &*a.o.mailer,
-        scope,
+        newsletter,
         kind,
         &s.benutzer.email,
         (a.o.clock)(),
     )
     .await;
     if r.is_ok() {
-        log(&a, &s, "signup_mail.test", object(scope), &key).await;
+        log(&a, &s, "signup_mail.test", object(newsletter), &key).await;
     }
     answer(
         "Test-Mail senden",
@@ -160,31 +160,31 @@ pub(super) async fn test(State(a): St, h: HeaderMap, Path(key): Path<String>) ->
 }
 
 pub(super) async fn publish(State(a): St, h: HeaderMap, Path(key): Path<String>) -> Response {
-    let (s, n, (scope, kind)) = setup!(a, h, true, key);
+    let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
     let store = a.o.store.fuer(s.mandant);
     let ctx = Ctx {
         store: &store,
         public_url: &a.o.public_url,
         newsletters: &n,
     };
-    let r = service::publish(&ctx, scope, kind, &s.benutzer.name, (a.o.clock)()).await;
+    let r = service::publish(&ctx, newsletter, kind, &s.benutzer.name, (a.o.clock)()).await;
     if r.is_ok() {
-        log(&a, &s, "signup_mail.publish", object(scope), &key).await;
+        log(&a, &s, "signup_mail.publish", object(newsletter), &key).await;
     }
     answer("Anmelde-Mail übernehmen", r)
 }
 
 pub(super) async fn reset(State(a): St, h: HeaderMap, Path(key): Path<String>) -> Response {
-    let (s, n, (scope, kind)) = setup!(a, h, true, key);
+    let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
     let store = a.o.store.fuer(s.mandant);
     let ctx = Ctx {
         store: &store,
         public_url: &a.o.public_url,
         newsletters: &n,
     };
-    let r = service::reset(&ctx, scope, kind, (a.o.clock)()).await;
+    let r = service::reset(&ctx, newsletter, kind, (a.o.clock)()).await;
     if r.is_ok() {
-        log(&a, &s, "signup_mail.reset", object(scope), &key).await;
+        log(&a, &s, "signup_mail.reset", object(newsletter), &key).await;
     }
     answer("Anmelde-Mail zurücksetzen", r)
 }
@@ -207,11 +207,8 @@ pub(super) async fn enabled(
     Path(key): Path<String>,
     body: Bytes,
 ) -> Response {
-    let (s, n, (scope, kind)) = setup!(a, h, true, key);
+    let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
     let b: EnabledBody = koerper!(body);
-    let Scope::Newsletter(id) = scope else {
-        return fehler(StatusCode::NOT_FOUND, "Diese Mail gibt es nicht.");
-    };
     if kind != Kind::Welcome {
         return fehler(StatusCode::NOT_FOUND, "Diese Mail gibt es nicht.");
     }
@@ -221,14 +218,14 @@ pub(super) async fn enabled(
         public_url: &a.o.public_url,
         newsletters: &n,
     };
-    let r = service::enable(&ctx, id, b.enabled).await;
+    let r = service::enable(&ctx, newsletter, b.enabled).await;
     if r.is_ok() {
         let what = if b.enabled { "an" } else { "aus" };
         log(
             &a,
             &s,
             "signup_mail.enabled",
-            object(scope),
+            object(newsletter),
             &format!("{key}: {what}"),
         )
         .await;

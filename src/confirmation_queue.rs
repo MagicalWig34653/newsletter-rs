@@ -292,7 +292,7 @@ async fn build(
         &base,
         &row.token,
     );
-    Ok(Some(
-        crate::signup_mails::tag_confirm(store, &customer, &tag, sender, &email, links).await,
-    ))
+    Ok(Some(crate::signup_mails::tag_confirm(
+        &customer, &tag, sender, &email, links,
+    )))
 }

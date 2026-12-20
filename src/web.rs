@@ -1339,9 +1339,7 @@ async fn store_interest(
             &kunde.basis(&a.o.public_url),
             &token,
         );
-        let mail =
-            crate::signup_mails::tag_confirm(&st, kunde, tag, &ms.absender_name, &email, links)
-                .await;
+        let mail = crate::signup_mails::tag_confirm(kunde, tag, &ms.absender_name, &email, links);
         a.outbox.send("Interest confirmation email", ms, mail);
     }
     Ok(!tag.bestaetigungsmail)

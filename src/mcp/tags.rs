@@ -261,8 +261,8 @@ impl Server {
         };
         if !a["mail_betreff"].is_null() || !a["mail_text"].is_null() {
             return Err(
-                "Die Bestätigungs-Mail eines Tags ändert jetzt signup_mail_save (mit tag), danach \
-                        signup_mail_test und signup_mail_publish."
+                "Tags haben keine eigenen Mail-Texte mehr; Einträge bekommen die Standard-Bestätigung. \
+                 Bestätigungs- und Willkommens-Mail je Newsletter ändert signup_mail_save."
                     .into(),
             );
         }
@@ -619,8 +619,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "annotations": lesend}),
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
             "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Wer sich darüber einträgt und \
-                            bestätigt, bekommt den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Betreff und Text \
-                            stehen bei den Anmelde-Mails des gewählten Tags (signup_mail_save). Neue Formulare starten im Test.",
+                            bestätigt, bekommt den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Ihr Text ist fest. Neue Formulare starten im Test.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name des Formulars, das geändert wird (siehe optin_ways)"},
                 "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
@@ -683,7 +682,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "annotations": aendernd(false)}),
         json!({"name": "tag_speichern", "title": "Tag anlegen oder ändern",
             "description": "Legt einen Tag an (ohne tag) oder ändert Name und ob eine Bestätigungs-Mail nötig ist; \
-                            ihren Text ändert signup_mail_save. \
+                            der Text ist fest (eigene Texte gibt es nur je Newsletter). \
                             Die Antwort nennt die Kennung, mit der die Website Personen einträgt; sie bleibt beim Umbenennen gleich.",
             "inputSchema": {"type": "object", "properties": {
                 "tag": tag, "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},

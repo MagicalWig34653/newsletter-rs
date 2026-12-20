@@ -1,5 +1,6 @@
-//! Signup mails (card DD603CB1, concept `docs/konzept/signup-mails.md`): the confirmation and welcome mail of a
-//! newsletter and the confirmation mail of a tag. One function builds preview, test mail and the real mail, so what
+//! Signup mails (card DD603CB1, concept `docs/konzept/signup-mails.md`): the confirmation and welcome mail of each
+//! newsletter. Tags have no own texts (Lino 20.12., question 8); their confirmation mail is the fixed standard
+//! text built by `tag_confirm`. One function builds preview, test mail and the real mail, so what
 //! the administration shows is what readers get. Texts are templates with placeholders; the confirmation link, the
 //! unsubscribe or "Austragen" link, imprint and privacy policy are fixed parts the program adds or demands.
 //!
@@ -45,23 +46,6 @@ impl Kind {
         match self {
             Kind::Confirm => "Bestätigungs-Mail",
             Kind::Welcome => "Willkommens-Mail",
-        }
-    }
-}
-
-/// For whom the mail is: a newsletter or a tag. There is no customer level (card 0FA3476B turns customers into
-/// newsletters) and no default for all tags.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
-    Newsletter(u64),
-    Tag(u64),
-}
-
-impl Scope {
-    fn key(self, kind: Kind) -> String {
-        match self {
-            Scope::Newsletter(id) => format!("newsletter:{id}:{}", kind.key()),
-            Scope::Tag(id) => format!("tag:{id}:{}", kind.key()),
         }
     }
 }
@@ -114,26 +98,18 @@ const CONFIRM_LINK: Placeholder = Placeholder {
 };
 
 /// The placeholders a mail knows.
-pub fn placeholders(scope: Scope, kind: Kind) -> Vec<Placeholder> {
-    match (scope, kind) {
-        (Scope::Newsletter(_), Kind::Confirm) => {
-            vec![CUSTOMER, NEWSLETTER, VALID_DAYS, CONFIRM_LINK]
-        }
-        (Scope::Newsletter(_), Kind::Welcome) => vec![CUSTOMER, NEWSLETTER, TOPIC],
-        (Scope::Tag(_), _) => vec![CUSTOMER, TAG, VALID_DAYS, CONFIRM_LINK],
+pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
+    match kind {
+        Kind::Confirm => vec![CUSTOMER, NEWSLETTER, VALID_DAYS, CONFIRM_LINK],
+        Kind::Welcome => vec![CUSTOMER, NEWSLETTER, TOPIC],
     }
 }
 
 /// The fixed parts in words, for the administration and the assistant.
-pub fn fixed_parts(scope: Scope, kind: Kind) -> &'static str {
-    match (scope, kind) {
-        (Scope::Newsletter(_), Kind::Confirm) => {
-            "Bestätigungslink (Platzhalter Pflicht), Impressum und Datenschutz im Fuß"
-        }
-        (Scope::Newsletter(_), Kind::Welcome) => "Abmeldelink, Impressum und Datenschutz im Fuß",
-        (Scope::Tag(_), _) => {
-            "Bestätigungslink (Platzhalter Pflicht), Austragen-Link, Impressum und Datenschutz im Fuß"
-        }
+pub fn fixed_parts(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Confirm => "Bestätigungslink (Platzhalter Pflicht), Impressum und Datenschutz im Fuß",
+        Kind::Welcome => "Abmeldelink, Impressum und Datenschutz im Fuß",
     }
 }
 
@@ -143,8 +119,8 @@ const MAX_HTML: usize = 500_000;
 
 /// Checks a template before it is saved: lengths, only known placeholders, required ones present, no line break in
 /// the subject. The message says what to do.
-pub fn validate(scope: Scope, kind: Kind, t: &Template) -> Result<(), (&'static str, String)> {
-    let known = placeholders(scope, kind);
+pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> {
+    let known = placeholders(kind);
     let allowed = known.iter().map(|p| p.code).collect::<Vec<_>>().join(", ");
     if t.subject.trim().is_empty() {
         return Err(("subject", "Der Betreff fehlt.".into()));
@@ -240,9 +216,9 @@ fn codes(s: &str) -> Vec<String> {
 }
 
 /// The program's default: the wording readers got before the mails were editable.
-pub fn default_template(scope: Scope, kind: Kind, several: bool, has_topic: bool) -> Template {
-    match (scope, kind) {
-        (Scope::Newsletter(_), Kind::Confirm) => {
+pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template {
+    match kind {
+        Kind::Confirm => {
             let (subject, interest) = if several {
                 (
                     "Bitte bestätigen Sie Ihre Anmeldung: {{newsletter}}",
@@ -269,11 +245,17 @@ pub fn default_template(scope: Scope, kind: Kind, several: bool, has_topic: bool
                 html: None,
             }
         }
-        (Scope::Newsletter(_), Kind::Welcome) => {
+        Kind::Welcome => {
             let (subject, what) = if several {
-                ("Willkommen: {{newsletter}}", "den Newsletter „{{newsletter}}“")
+                (
+                    "Willkommen: {{newsletter}}",
+                    "den Newsletter „{{newsletter}}“",
+                )
             } else {
-                ("Willkommen beim Newsletter von {{customer}}", "unseren Newsletter")
+                (
+                    "Willkommen beim Newsletter von {{customer}}",
+                    "unseren Newsletter",
+                )
             };
             let topic = if has_topic { " mit {{topic}}" } else { "" };
             Template {
@@ -287,13 +269,17 @@ pub fn default_template(scope: Scope, kind: Kind, several: bool, has_topic: bool
                 html: None,
             }
         }
-        (Scope::Tag(_), _) => Template {
-            subject: "Bitte bestätigen: {{tag}}".into(),
-            text: "Bitte bestätigen Sie Ihren Eintrag „{{tag}}“. Wenn Sie das nicht waren, müssen Sie nichts tun.\n\n\
-                   Bestätigen:\n{{confirm_link}}"
-                .into(),
-            html: None,
-        },
+    }
+}
+
+/// The confirmation mail of a tag entry: fixed, not editable.
+fn tag_template() -> Template {
+    Template {
+        subject: "Bitte bestätigen: {{tag}}".into(),
+        text: "Bitte bestätigen Sie Ihren Eintrag „{{tag}}“. Wenn Sie das nicht waren, müssen Sie nichts tun.\n\n\
+               Bestätigen:\n{{confirm_link}}"
+            .into(),
+        html: None,
     }
 }
 
@@ -474,30 +460,29 @@ fn ms(t: DateTime<Utc>) -> NaiveDateTime {
 
 impl Store {
     /// The stored row of a mail of this customer.
-    pub async fn signup_mail(&self, scope: Scope, kind: Kind) -> Result<Option<Row>, StoreError> {
-        let q =
-            format!("SELECT {COLUMNS} FROM signup_mails WHERE scope_key = ? AND mandant_id = ?");
+    pub async fn signup_mail(
+        &self,
+        newsletter: u64,
+        kind: Kind,
+    ) -> Result<Option<Row>, StoreError> {
+        let q = format!(
+            "SELECT {COLUMNS} FROM signup_mails WHERE newsletter_id = ? AND kind = ? AND mandant_id = ?"
+        );
         Ok(sqlx::query_as(sqlx::AssertSqlSafe(q))
-            .bind(scope.key(kind))
+            .bind(newsletter)
+            .bind(kind.key())
             .bind(self.mandant())
             .fetch_optional(self.pool())
             .await?)
     }
 
     /// Creates the row if it does not exist yet (without own texts: the default applies).
-    async fn signup_mail_row(&self, scope: Scope, kind: Kind) -> Result<(), StoreError> {
-        let (newsletter, tag) = match scope {
-            Scope::Newsletter(id) => (Some(id), None),
-            Scope::Tag(id) => (None, Some(id)),
-        };
+    async fn signup_mail_row(&self, newsletter: u64, kind: Kind) -> Result<(), StoreError> {
         sqlx::query(
-            "INSERT IGNORE INTO signup_mails (mandant_id, scope_key, newsletter_id, tag_id, kind) \
-             VALUES (?, ?, ?, ?, ?)",
+            "INSERT IGNORE INTO signup_mails (mandant_id, newsletter_id, kind) VALUES (?, ?, ?)",
         )
         .bind(self.mandant())
-        .bind(scope.key(kind))
         .bind(newsletter)
-        .bind(tag)
         .bind(kind.key())
         .execute(self.pool())
         .await?;
@@ -507,23 +492,24 @@ impl Store {
     /// Saves a change as draft; readers keep the published version until "publish".
     pub async fn signup_mail_save(
         &self,
-        scope: Scope,
+        newsletter: u64,
         kind: Kind,
         t: &Template,
         by: &str,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
-        self.signup_mail_row(scope, kind).await?;
+        self.signup_mail_row(newsletter, kind).await?;
         sqlx::query(
             "UPDATE signup_mails SET draft_subject = ?, draft_text = ?, draft_html = ?, draft_saved_at = ?, \
-             draft_saved_by = ?, draft_tested_at = NULL WHERE scope_key = ? AND mandant_id = ?",
+             draft_saved_by = ?, draft_tested_at = NULL WHERE newsletter_id = ? AND kind = ? AND mandant_id = ?",
         )
         .bind(&t.subject)
         .bind(&t.text)
         .bind(&t.html)
         .bind(ms(now))
         .bind(by)
-        .bind(scope.key(kind))
+        .bind(newsletter)
+        .bind(kind.key())
         .bind(self.mandant())
         .execute(self.pool())
         .await?;
@@ -533,16 +519,17 @@ impl Store {
     /// Notes that the current draft had its test mail.
     pub async fn signup_mail_tested(
         &self,
-        scope: Scope,
+        newsletter: u64,
         kind: Kind,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "UPDATE signup_mails SET draft_tested_at = ? WHERE scope_key = ? AND mandant_id = ? \
+            "UPDATE signup_mails SET draft_tested_at = ? WHERE newsletter_id = ? AND kind = ? AND mandant_id = ? \
              AND draft_saved_at IS NOT NULL",
         )
         .bind(ms(now))
-        .bind(scope.key(kind))
+        .bind(newsletter)
+        .bind(kind.key())
         .bind(self.mandant())
         .execute(self.pool())
         .await?;
@@ -552,12 +539,12 @@ impl Store {
     /// Makes the tested draft the mail readers get; the previous own version goes to the versions.
     pub async fn signup_mail_publish(
         &self,
-        scope: Scope,
+        newsletter: u64,
         kind: Kind,
         by: &str,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
-        let row = self.signup_mail(scope, kind).await?;
+        let row = self.signup_mail(newsletter, kind).await?;
         let Some(row) = row.filter(|r| r.draft().is_some()) else {
             return Err(StoreError::State(
                 "Es gibt keine Änderung zum Übernehmen.".into(),
@@ -587,11 +574,11 @@ impl Store {
     /// Back to the program's default: own version and draft go, the own version stays among the versions.
     pub async fn signup_mail_reset(
         &self,
-        scope: Scope,
+        newsletter: u64,
         kind: Kind,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
-        let Some(row) = self.signup_mail(scope, kind).await? else {
+        let Some(row) = self.signup_mail(newsletter, kind).await? else {
             return Ok(());
         };
         let mut tx = self.pool().begin().await?;
@@ -610,11 +597,11 @@ impl Store {
 
     /// Switches the welcome mail of a newsletter on or off; applies at once.
     pub async fn signup_mail_enable(&self, newsletter: u64, on: bool) -> Result<(), StoreError> {
-        let scope = Scope::Newsletter(newsletter);
-        self.signup_mail_row(scope, Kind::Welcome).await?;
-        sqlx::query("UPDATE signup_mails SET enabled = ? WHERE scope_key = ? AND mandant_id = ?")
+        self.signup_mail_row(newsletter, Kind::Welcome).await?;
+        sqlx::query("UPDATE signup_mails SET enabled = ? WHERE newsletter_id = ? AND kind = ? AND mandant_id = ?")
             .bind(on)
-            .bind(scope.key(Kind::Welcome))
+            .bind(newsletter)
+            .bind(Kind::Welcome.key())
             .bind(self.mandant())
             .execute(self.pool())
             .await?;
@@ -624,11 +611,11 @@ impl Store {
     /// The mail readers get now: the own published version, otherwise the default; `None` if switched off.
     pub async fn signup_mail_live(
         &self,
-        scope: Scope,
+        newsletter: u64,
         kind: Kind,
         default: impl FnOnce() -> Template,
     ) -> Option<Template> {
-        match self.signup_mail(scope, kind).await {
+        match self.signup_mail(newsletter, kind).await {
             Ok(Some(row)) if !row.enabled => None,
             Ok(Some(row)) => Some(row.live().unwrap_or_else(default)),
             Ok(None) => Some(default()),
@@ -685,14 +672,13 @@ pub async fn newsletter_confirm(
     to: &str,
     link: &str,
 ) -> Mail {
-    let scope = Scope::Newsletter(n.id);
     let several = n.liste().is_some();
     let t = store
-        .signup_mail_live(scope, Kind::Confirm, || {
-            default_template(scope, Kind::Confirm, several, false)
+        .signup_mail_live(n.id, Kind::Confirm, || {
+            default_template(Kind::Confirm, several, false)
         })
         .await
-        .unwrap_or_else(|| default_template(scope, Kind::Confirm, several, false));
+        .unwrap_or_else(|| default_template(Kind::Confirm, several, false));
     let values = Values {
         customer: sender.into(),
         newsletter: newsletter_name(n),
@@ -726,12 +712,11 @@ pub async fn newsletter_welcome(
     contact: &crate::store::Contact,
     public_url: &str,
 ) -> Option<Mail> {
-    let scope = Scope::Newsletter(n.id);
     let several = n.liste().is_some();
     let has_topic = !topic.trim().is_empty();
     let t = store
-        .signup_mail_live(scope, Kind::Welcome, || {
-            default_template(scope, Kind::Welcome, several, has_topic)
+        .signup_mail_live(n.id, Kind::Welcome, || {
+            default_template(Kind::Welcome, several, has_topic)
         })
         .await?;
     let (link, headers) = crate::links::unsubscribe(
@@ -776,22 +761,15 @@ fn welcome_footer(
     }
 }
 
-/// The confirmation mail of an entry for a tag; `links` are (confirm, "Austragen").
-pub async fn tag_confirm(
-    store: &Store,
+/// The confirmation mail of an entry for a tag, always the standard text; `links` are (confirm, "Austragen").
+pub fn tag_confirm(
     customer: &Mandant,
     tag: &crate::tags::Tag,
     sender: &str,
     to: &str,
     links: (String, String),
 ) -> Mail {
-    let scope = Scope::Tag(tag.id);
-    let t = store
-        .signup_mail_live(scope, Kind::Confirm, || {
-            default_template(scope, Kind::Confirm, false, false)
-        })
-        .await
-        .unwrap_or_else(|| default_template(scope, Kind::Confirm, false, false));
+    let t = tag_template();
     let (confirm, leave) = links;
     let values = Values {
         customer: sender.into(),
@@ -809,8 +787,8 @@ pub async fn tag_confirm(
 // ------------------------------------------------------------------------------------------------- administration
 
 /// Answer to an old client that still sends mail texts with a tag.
-pub const MOVED: &str = "Die Bestätigungs-Mail eines Tags ändern Sie jetzt unter „Anmelde-Mails“: dort mit Test-Mail \
-                         und Übernehmen.";
+pub const MOVED: &str = "Tags haben keine eigenen Mail-Texte mehr; Einträge bekommen die Standard-Bestätigung. \
+                         Bestätigungs- und Willkommens-Mail ändern Sie je Newsletter unter „Anmelde-Mails“.";
 
 /// Where all links of a test mail lead.
 pub const TEST_PAGE: &str = "/test-mail";
@@ -833,37 +811,25 @@ pub async fn test_page() -> axum::response::Html<&'static str> {
 }
 
 /// Values and footer for the preview and the test mail: real names, links to the page "Das war eine Test-Mail".
-/// With `tag` it is the tag's confirmation mail, otherwise the newsletter's mail of `kind`.
 pub fn sample(
     customer: &Mandant,
     kind: Kind,
     sender: &str,
-    newsletter: Option<&Newsletter>,
-    tag: Option<&str>,
+    newsletter: &Newsletter,
     topic: &str,
     public_url: &str,
 ) -> (Values, Footer) {
     let test = format!("{}{TEST_PAGE}?token=test", public_url.trim_end_matches('/'));
     let values = Values {
         customer: sender.into(),
-        newsletter: newsletter.map(newsletter_name).unwrap_or_default(),
-        tag: tag.unwrap_or_default().into(),
+        newsletter: newsletter_name(newsletter),
         topic: topic.into(),
         confirm_link: test.clone(),
+        ..Values::default()
     };
-    let footer = match (tag, kind) {
-        (None, Kind::Confirm) => confirm_footer(customer, sender, None),
-        (None, Kind::Welcome) => welcome_footer(
-            customer,
-            sender,
-            newsletter.and_then(Newsletter::liste),
-            test,
-            vec![],
-        ),
-        (Some(_), _) => Footer {
-            link: Some(("Austragen".into(), test)),
-            ..confirm_footer(customer, sender, tag)
-        },
+    let footer = match kind {
+        Kind::Confirm => confirm_footer(customer, sender, None),
+        Kind::Welcome => welcome_footer(customer, sender, newsletter.liste(), test, vec![]),
     };
     (values, footer)
 }
@@ -871,8 +837,6 @@ pub fn sample(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const N: Scope = Scope::Newsletter(1);
 
     fn values() -> Values {
         Values {
@@ -886,18 +850,14 @@ mod tests {
 
     #[test]
     fn defaults_are_valid_and_keep_the_old_wording() {
-        for (scope, kind) in [
-            (N, Kind::Confirm),
-            (N, Kind::Welcome),
-            (Scope::Tag(2), Kind::Confirm),
-        ] {
+        for kind in [Kind::Confirm, Kind::Welcome] {
             for several in [false, true] {
-                let t = default_template(scope, kind, several, true);
-                validate(scope, kind, &t).unwrap_or_else(|e| panic!("{scope:?} {kind:?}: {e:?}"));
+                let t = default_template(kind, several, true);
+                validate(kind, &t).unwrap_or_else(|e| panic!("{kind:?}: {e:?}"));
             }
         }
         let m = render(
-            &default_template(N, Kind::Confirm, false, false),
+            &default_template(Kind::Confirm, false, false),
             &values(),
             &Footer::default(),
             "a@example.test",
@@ -924,24 +884,22 @@ mod tests {
             text: text.into(),
             html: html.map(str::to_string),
         };
-        let (field, msg) = validate(N, Kind::Confirm, &t("Hallo", None)).unwrap_err();
+        let (field, msg) = validate(Kind::Confirm, &t("Hallo", None)).unwrap_err();
         assert_eq!(field, "text");
         assert!(msg.contains("{{confirm_link}}"), "{msg}");
         let (field, msg) = validate(
-            N,
             Kind::Confirm,
             &t("Link: {{confirm_link}}", Some("<p>ohne</p>")),
         )
         .unwrap_err();
         assert_eq!(field, "html");
         assert!(msg.contains("<a href=\"{{confirm_link}}\">"), "{msg}");
-        let (_, msg) =
-            validate(N, Kind::Confirm, &t("{{name}} {{confirm_link}}", None)).unwrap_err();
+        let (_, msg) = validate(Kind::Confirm, &t("{{name}} {{confirm_link}}", None)).unwrap_err();
         assert!(msg.contains("Unbekannter Platzhalter {{name}}"), "{msg}");
         // The welcome mail has no confirmation link, and the topic only exists there.
-        assert!(validate(N, Kind::Welcome, &t("Hallo {{topic}}", None)).is_ok());
-        assert!(validate(N, Kind::Welcome, &t("{{confirm_link}}", None)).is_err());
-        assert!(validate(N, Kind::Confirm, &t("{{topic}} {{confirm_link}}", None)).is_err());
+        assert!(validate(Kind::Welcome, &t("Hallo {{topic}}", None)).is_ok());
+        assert!(validate(Kind::Welcome, &t("{{confirm_link}}", None)).is_err());
+        assert!(validate(Kind::Confirm, &t("{{topic}} {{confirm_link}}", None)).is_err());
     }
 
     #[test]

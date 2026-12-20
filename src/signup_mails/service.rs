@@ -4,7 +4,6 @@
 use super::*;
 use crate::abos::Newsletter;
 use crate::mailer::Mailer;
-use crate::tags::Tag;
 use serde_json::{Value, json};
 
 /// Why an action did not happen.
@@ -51,33 +50,22 @@ pub struct Ctx<'a> {
     pub newsletters: &'a [u64],
 }
 
-/// Key of a mail in addresses and tools: `newsletter-<id>-<kind>` or `tag-<id>-confirm`.
-pub fn key(scope: Scope, kind: Kind) -> String {
-    match scope {
-        Scope::Newsletter(id) => format!("newsletter-{id}-{}", kind.key()),
-        Scope::Tag(id) => format!("tag-{id}-{}", kind.key()),
-    }
+/// Key of a mail in addresses and tools: `newsletter-<id>-<kind>`.
+pub fn key(newsletter: u64, kind: Kind) -> String {
+    format!("newsletter-{newsletter}-{}", kind.key())
 }
 
-pub fn parse_key(s: &str) -> Option<(Scope, Kind)> {
-    let mut parts = s.splitn(3, '-');
-    let (what, id, kind) = (parts.next()?, parts.next()?, parts.next()?);
-    let id: u64 = id.parse().ok()?;
-    let kind = Kind::parse(kind)?;
-    match what {
-        "newsletter" => Some((Scope::Newsletter(id), kind)),
-        "tag" if kind == Kind::Confirm => Some((Scope::Tag(id), kind)),
-        _ => None,
-    }
+pub fn parse_key(s: &str) -> Option<(u64, Kind)> {
+    let rest = s.strip_prefix("newsletter-")?;
+    let (id, kind) = rest.split_once('-')?;
+    Some((id.parse().ok()?, Kind::parse(kind)?))
 }
 
 /// A mail with everything needed to show and render it.
 struct Target {
-    scope: Scope,
     kind: Kind,
     customer: Mandant,
-    newsletter: Option<Newsletter>,
-    tag: Option<Tag>,
+    newsletter: Newsletter,
     sender: String,
     topic: String,
     row: Option<Row>,
@@ -85,14 +73,9 @@ struct Target {
 
 impl Target {
     fn default(&self) -> Template {
-        let several = self
-            .newsletter
-            .as_ref()
-            .is_some_and(|n| n.liste().is_some());
         default_template(
-            self.scope,
             self.kind,
-            several,
+            self.newsletter.liste().is_some(),
             !self.topic.trim().is_empty(),
         )
     }
@@ -120,22 +103,13 @@ impl Target {
         self.row.as_ref().is_none_or(|r| r.enabled)
     }
 
-    fn name(&self) -> String {
-        match (&self.newsletter, &self.tag) {
-            (Some(n), _) => newsletter_name(n),
-            (_, Some(t)) => t.name.clone(),
-            _ => String::new(),
-        }
-    }
-
     /// The draft (or the current mail) filled with sample values, as the test mail shows it.
     fn sample_mail(&self, public_url: &str, to: &str) -> Mail {
         let (values, footer) = sample(
             &self.customer,
             self.kind,
             &self.sender,
-            self.newsletter.as_ref(),
-            self.tag.as_ref().map(|t| t.name.as_str()),
+            &self.newsletter,
             &self.topic,
             &self.customer.basis(public_url),
         );
@@ -149,11 +123,12 @@ impl Target {
 
     fn summary(&self) -> Value {
         json!({
-            "key": key(self.scope, self.kind),
-            "scope": match self.scope { Scope::Newsletter(_) => "newsletter", Scope::Tag(_) => "tag" },
+            "key": key(self.newsletter.id, self.kind),
+            "scope": "newsletter",
+            "newsletter_id": self.newsletter.id,
             "kind": self.kind,
             "label": self.kind.label(),
-            "name": self.name(),
+            "name": newsletter_name(&self.newsletter),
             "state": self.state(),
             "enabled": self.enabled(),
             "subject": self.current().subject,
@@ -168,8 +143,8 @@ impl Target {
         v["draft"] = json!(self.draft());
         v["draft_tested"] = json!(row.is_some_and(Row::draft_tested));
         v["default"] = json!(self.default());
-        v["placeholders"] = json!(placeholders(self.scope, self.kind));
-        v["fixed_parts"] = json!(fixed_parts(self.scope, self.kind));
+        v["placeholders"] = json!(placeholders(self.kind));
+        v["fixed_parts"] = json!(fixed_parts(self.kind));
         v["published_at"] = json!(row.and_then(|r| r.published_at));
         v["published_by"] = json!(row.and_then(|r| r.published_by.clone()));
         v["preview"] =
@@ -178,49 +153,35 @@ impl Target {
     }
 }
 
-async fn target(ctx: &Ctx<'_>, scope: Scope, kind: Kind) -> Result<Target, Error> {
+async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Error> {
+    if !ctx.newsletters.contains(&newsletter) {
+        return Err(Error::NotFound);
+    }
+    let newsletter = ctx
+        .store
+        .newsletter_liste()
+        .await?
+        .into_iter()
+        .find(|n| n.id == newsletter)
+        .ok_or(Error::NotFound)?;
     let customer = ctx.store.kunde().await?;
-    let ms = ctx.store.mailserver_standard(ctx.store.mandant()).await?;
-    let (newsletter, tag) = match scope {
-        Scope::Newsletter(id) => {
-            if !ctx.newsletters.contains(&id) {
-                return Err(Error::NotFound);
-            }
-            let n = ctx
-                .store
-                .newsletter_liste()
-                .await?
-                .into_iter()
-                .find(|n| n.id == id);
-            (Some(n.ok_or(Error::NotFound)?), None)
-        }
-        Scope::Tag(id) if kind == Kind::Confirm => (None, Some(ctx.store.tag(id).await?)),
-        Scope::Tag(_) => return Err(Error::NotFound),
+    let sender = match ctx.store.mailserver_standard(ctx.store.mandant()).await? {
+        Some(ms) => newsletter.absender(&ms).absender_name,
+        None => customer.name.clone(),
     };
-    let sender = match (&ms, &newsletter) {
-        (Some(ms), Some(n)) => n.absender(ms).absender_name,
-        (Some(ms), None) => ms.absender_name.clone(),
-        (None, _) => customer.name.clone(),
-    };
-    let topic = newsletter
-        .as_ref()
-        .map(|n| n.texte(&customer).topic)
-        .unwrap_or_default();
-    let row = ctx.store.signup_mail(scope, kind).await?;
+    let topic = newsletter.texte(&customer).topic;
+    let row = ctx.store.signup_mail(newsletter.id, kind).await?;
     Ok(Target {
-        scope,
         kind,
         customer,
         newsletter,
-        tag,
         sender,
         topic,
         row,
     })
 }
 
-/// All signup mails of the customer the person may change: per newsletter confirmation and welcome, per tag the
-/// confirmation.
+/// Confirmation and welcome mail of each newsletter the person may change.
 pub async fn list(ctx: &Ctx<'_>) -> Result<Vec<Value>, Error> {
     let mut out = Vec::new();
     for n in ctx.store.newsletter_liste().await? {
@@ -228,41 +189,36 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<Vec<Value>, Error> {
             continue;
         }
         for kind in [Kind::Confirm, Kind::Welcome] {
-            out.push(target(ctx, Scope::Newsletter(n.id), kind).await?.summary());
+            out.push(target(ctx, n.id, kind).await?.summary());
         }
-    }
-    for t in ctx.store.tags(&crate::rechte::Umfang::Alle).await? {
-        out.push(
-            target(ctx, Scope::Tag(t.id), Kind::Confirm)
-                .await?
-                .summary(),
-        );
     }
     Ok(out)
 }
 
 /// One mail with current version, draft, default, placeholders, fixed parts and preview.
-pub async fn read(ctx: &Ctx<'_>, scope: Scope, kind: Kind) -> Result<Value, Error> {
-    Ok(target(ctx, scope, kind).await?.detail(ctx.public_url))
+pub async fn read(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Value, Error> {
+    Ok(target(ctx, newsletter, kind).await?.detail(ctx.public_url))
 }
 
 /// Saves a change as draft after checking the fixed parts.
 pub async fn save(
     ctx: &Ctx<'_>,
-    scope: Scope,
+    newsletter: u64,
     kind: Kind,
     t: Template,
     by: &str,
     now: DateTime<Utc>,
 ) -> Result<Value, Error> {
-    target(ctx, scope, kind).await?;
+    target(ctx, newsletter, kind).await?;
     let t = Template {
         html: t.html.filter(|h| !h.trim().is_empty()),
         ..t
     };
-    validate(scope, kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
-    ctx.store.signup_mail_save(scope, kind, &t, by, now).await?;
-    read(ctx, scope, kind).await
+    validate(kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
+    ctx.store
+        .signup_mail_save(newsletter, kind, &t, by, now)
+        .await?;
+    read(ctx, newsletter, kind).await
 }
 
 /// Sends the draft (or the current mail) with sample values to `to`, subject "[Test] …"; links lead to the page
@@ -270,19 +226,16 @@ pub async fn save(
 pub async fn test(
     ctx: &Ctx<'_>,
     mailer: &dyn Mailer,
-    scope: Scope,
+    newsletter: u64,
     kind: Kind,
     to: &str,
     now: DateTime<Utc>,
 ) -> Result<(Value, String), Error> {
-    let t = target(ctx, scope, kind).await?;
+    let t = target(ctx, newsletter, kind).await?;
     let Some(ms) = ctx.store.mailserver_standard(ctx.store.mandant()).await? else {
         return Err(Error::NoMailServer);
     };
-    let ms = match &t.newsletter {
-        Some(n) => n.absender(&ms),
-        None => ms,
-    };
+    let ms = t.newsletter.absender(&ms);
     let mut mail = t.sample_mail(ctx.public_url, to);
     mail.subject = format!("[Test] {}", mail.subject);
     // A test mail has no unsubscribe headers: there is nothing to unsubscribe from.
@@ -291,42 +244,43 @@ pub async fn test(
     mailer
         .send(&ms, mail)
         .await
-        .map_err(|e| Error::Send(format!("Test-Mail ging nicht raus: {e:?}")))?;
+        .map_err(|e| Error::Send(format!("Die Test-Mail ging nicht raus: {e:?}")))?;
     if t.draft().is_some() {
-        ctx.store.signup_mail_tested(scope, kind, now).await?;
+        ctx.store.signup_mail_tested(newsletter, kind, now).await?;
     }
-    Ok((read(ctx, scope, kind).await?, subject))
+    Ok((read(ctx, newsletter, kind).await?, subject))
 }
 
 pub async fn publish(
     ctx: &Ctx<'_>,
-    scope: Scope,
+    newsletter: u64,
     kind: Kind,
     by: &str,
     now: DateTime<Utc>,
 ) -> Result<Value, Error> {
-    target(ctx, scope, kind).await?;
-    ctx.store.signup_mail_publish(scope, kind, by, now).await?;
-    read(ctx, scope, kind).await
+    target(ctx, newsletter, kind).await?;
+    ctx.store
+        .signup_mail_publish(newsletter, kind, by, now)
+        .await?;
+    read(ctx, newsletter, kind).await
 }
 
 pub async fn reset(
     ctx: &Ctx<'_>,
-    scope: Scope,
+    newsletter: u64,
     kind: Kind,
     now: DateTime<Utc>,
 ) -> Result<Value, Error> {
-    target(ctx, scope, kind).await?;
-    ctx.store.signup_mail_reset(scope, kind, now).await?;
-    read(ctx, scope, kind).await
+    target(ctx, newsletter, kind).await?;
+    ctx.store.signup_mail_reset(newsletter, kind, now).await?;
+    read(ctx, newsletter, kind).await
 }
 
 /// Switches the welcome mail of a newsletter on or off.
 pub async fn enable(ctx: &Ctx<'_>, newsletter: u64, on: bool) -> Result<Value, Error> {
-    let scope = Scope::Newsletter(newsletter);
-    target(ctx, scope, Kind::Welcome).await?;
+    target(ctx, newsletter, Kind::Welcome).await?;
     ctx.store.signup_mail_enable(newsletter, on).await?;
-    read(ctx, scope, Kind::Welcome).await
+    read(ctx, newsletter, Kind::Welcome).await
 }
 
 #[cfg(test)]
@@ -334,16 +288,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keys_round_trip_and_tags_have_no_welcome_mail() {
-        for (scope, kind) in [
-            (Scope::Newsletter(3), Kind::Confirm),
-            (Scope::Newsletter(3), Kind::Welcome),
-            (Scope::Tag(7), Kind::Confirm),
-        ] {
-            assert_eq!(parse_key(&key(scope, kind)), Some((scope, kind)));
+    fn keys_round_trip_and_tags_have_none() {
+        for kind in [Kind::Confirm, Kind::Welcome] {
+            assert_eq!(parse_key(&key(3, kind)), Some((3, kind)));
         }
-        assert_eq!(parse_key("tag-7-welcome"), None);
+        assert_eq!(parse_key("tag-7-confirm"), None);
         assert_eq!(parse_key("kunde-1-confirm"), None);
         assert_eq!(parse_key("newsletter-x-confirm"), None);
+        assert_eq!(parse_key("newsletter-3-other"), None);
     }
 }
