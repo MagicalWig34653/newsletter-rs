@@ -10,6 +10,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `sudo scripts/daily-backup.sh` (Compose: `--compose`).
 
 ### Behoben
+- Karten gesperrter und entfernter Personen sind nicht mehr blass (gut lesbar). Wer eine solche Person neu einlädt,
+  liest, dass sie gesperrt oder entfernt ist und wie „Entsperren“ den Zugang zurückgibt.
 - Rechte je Kunde: Jede gesperrte Gruppe nennt ihren Grund, gesperrte Kästchen sind gestrichelt (auch dunkel
   erkennbar). Wer entfernt wurde, steht als „entfernt“ statt „gesperrt“ in der Liste, mit Erklärung zum grauen
   Knopf; über der Liste steht der Unterschied zwischen „Sperren“ und „Entfernen“. Gesperrte Personen lassen sich
