@@ -41,6 +41,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [0.16.0] – 2026-12-20
 
 ### Neu
+- „Protokoll“ ist ein eigener Punkt unter „Verwaltung“ (vorher ein Reiter in „Personen & Rechte“, die alte Adresse
+  leitet weiter): wer wann was getan hat, in Worten, mit Verweis zum Objekt, nach Tagen gruppiert. Filtern nach
+  Person, Bereich, Aktion, Zeitraum und Objekt, ältere Einträge über „Mehr laden“. Auch über den Assistenten
+  (`audit_log`). Empfänger-Adressen erscheinen dort nicht.
+
 - Die Seitenleiste lässt sich am Laptop auf Symbole einklappen (Knopf oben links oder ⌘B bzw. Strg+B). Die Namen
   erscheinen beim Zeigen und mit der Tastatur, der Zustand bleibt gemerkt. Am Handy bleibt das Menü wie bisher.
 

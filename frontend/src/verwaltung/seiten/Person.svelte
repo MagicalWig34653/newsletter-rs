@@ -7,7 +7,6 @@
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, datum, href, sitzungLaden, zeit } from '../api.svelte';
-  import { AUDIT_LABELS, auditActor } from '../audit';
   import Assign from '../Assign.svelte';
   import Hinweisseite from './Hinweisseite.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -37,7 +36,7 @@
     created_by: string | null;
     sign_in: { passkeys: { name: string; last_used_at: string | null }[]; password: boolean; second_step: boolean; invitation_until: string | null };
     devices: { sessions: { device: string; last_seen: string }[]; remembered: number; assistants: string[] };
-    activity: { at: string; by: string | null; way: string; action: string; details: string; customer: string | null }[];
+    activity: { at: string; who: string; action: string; text: string; details: string; customer: string | null }[];
     may: { account: string | null; lock: string | null; remove: boolean; manages_all: boolean };
   };
   type Confirm = { title: string; text: string; label: string; danger: boolean; run: () => Promise<void> };
@@ -72,10 +71,8 @@
   /** The customer, if the access was blocked because „Entfernen“ hit the last one. The membership stays then. */
   const lastRemoved = (reason: string) => /^Letzter Kunde entfernt: (.*)$/.exec(reason)?.[1];
   function entry(a: Page['activity'][number]) {
-    const last = a.action === 'benutzer.sperren' ? lastRemoved(a.details) : undefined;
-    if (last) return { label: 'Beim letzten Kunden entfernt, Zugang gesperrt', details: `Kunde: ${last}` };
     const where = OF_CUSTOMER.includes(a.action) && a.customer && !a.details.includes('Kunde:') ? `Kunde: ${a.customer}` : '';
-    return { label: AUDIT_LABELS[a.action] ?? 'Sonstige Änderung', details: [where, a.details].filter(Boolean).join('; ') };
+    return { label: a.text, details: [where, a.details].filter(Boolean).join('; ') };
   }
 
   async function load() {
@@ -490,7 +487,7 @@
               <li class="min-w-0 [overflow-wrap:anywhere]">
                 {e.label}
                 {#if e.details}<span class="block text-xs">{e.details}</span>{/if}
-                <span class="block text-xs text-muted-foreground">{zeit(a.at)} · {auditActor(a.by, a.way)}</span>
+                <span class="block text-xs text-muted-foreground">{zeit(a.at)} · {a.who}</span>
               </li>
             {/each}
           </ul>
