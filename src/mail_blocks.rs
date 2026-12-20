@@ -423,16 +423,16 @@ fn pieces(line: &str) -> Vec<Piece> {
     let mut plain = String::new();
     let mut rest = line;
     while let Some(c) = rest.chars().next() {
-        let found = if rest.starts_with("**") {
-            rest[2..]
+        let found = if let Some(after) = rest.strip_prefix("**") {
+            after
                 .find("**")
-                .filter(|&e| tight(&rest[2..2 + e]))
-                .map(|e| (Piece::Bold(rest[2..2 + e].to_string()), 4 + e))
-        } else if c == '*' {
-            rest[1..]
+                .filter(|&e| tight(&after[..e]))
+                .map(|e| (Piece::Bold(after[..e].to_string()), 4 + e))
+        } else if let Some(after) = rest.strip_prefix('*') {
+            after
                 .find('*')
-                .filter(|&e| tight(&rest[1..1 + e]))
-                .map(|e| (Piece::Italic(rest[1..1 + e].to_string()), 2 + e))
+                .filter(|&e| tight(&after[..e]))
+                .map(|e| (Piece::Italic(after[..e].to_string()), 2 + e))
         } else if c == '[' {
             rest.find("](").and_then(|m| {
                 rest[m + 2..].find(')').map(|e| {

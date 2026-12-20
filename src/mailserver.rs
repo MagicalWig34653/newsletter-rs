@@ -1453,6 +1453,7 @@ pub fn test_mail(m: &Mailserver, an: &str) -> crate::mailer::Mail {
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 

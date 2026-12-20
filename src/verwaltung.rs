@@ -810,6 +810,7 @@ async fn konto_sperre_melden(a: &App, user_id: u64) {
             ),
             headers: vec![],
             html: None,
+            inline: vec![],
         };
         a.outbox.send("Meldung Kontosperre", ms.clone(), mail);
     }
@@ -1028,6 +1029,7 @@ pub(crate) fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> cra
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 
@@ -1382,6 +1384,7 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 ),
                 headers: vec![],
                 html: None,
+                inline: vec![],
             };
             klick.fertig();
             a.outbox.send("Mail zur neuen Anmelde-Adresse", ms, mail);
@@ -1413,6 +1416,7 @@ pub(crate) fn address_changed_mail(sender: &str, to: &str, new: &str) -> crate::
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 
@@ -3644,6 +3648,7 @@ pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::ma
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 
