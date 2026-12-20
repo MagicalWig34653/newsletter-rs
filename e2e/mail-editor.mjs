@@ -269,6 +269,26 @@ assert.deepEqual(stored.map((b) => b.type), ['heading', 'text', 'button', 'image
 assert.equal(await p.getByText(/inzwischen geändert/).count(), 0, 'the test mail is no change by somebody else');
 await p.setViewportSize(DESKTOP);
 
+// ---------------------------------------------------------------- Earlier versions: the draft as it was created comes back
+await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
+const versions = p.getByTestId('draft-versions');
+await versions.getByRole('button', { name: 'Zurückholen …' }).first().waitFor();
+await image('fruehere-fassungen');
+const count = await versions.getByRole('button', { name: 'Zurückholen …' }).count();
+assert.ok(count >= 1, 'at least the draft as created');
+await versions.getByRole('button', { name: 'Zurückholen …' }).nth(count - 1).click();
+await image('fruehere-fassung-fragen');
+await versions.getByRole('button', { name: 'Zurückholen', exact: true }).click();
+await versions.waitFor({ state: 'detached' });
+await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 4);
+stored = JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`) || '[]');
+assert.deepEqual(stored.map((b) => b.type), ['heading', 'text', 'button', 'image'], 'the draft as created, without the divider');
+// What was there before the restore is an earlier version now.
+await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await versions.getByRole('button', { name: 'Zurückholen …' }).first().waitFor();
+assert.ok((await versions.getByRole('button', { name: 'Zurückholen …' }).count()) > count);
+await p.keyboard.press('Escape');
+
 assert.deepEqual(errors, [], 'no errors in the browser console');
 await browser.close();
 console.log('Browser E2E mail editor: green');
