@@ -45,6 +45,14 @@ const openImport = async (p = owner) => {
 };
 const rows = async () => (await p.getByTestId('import-tags').locator('tbody tr').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
 
+// The test mail server is shared with earlier tests: compare before and after instead of expecting none.
+const importedMails = async () => {
+  const found = await (await fetch(`${MAILPIT_API}/api/v1/search?query=${encodeURIComponent('to:"tags-"')}`)).json();
+  return found.messages_count;
+};
+const mailsBefore = await importedMails();
+assert.equal(typeof mailsBefore, 'number');
+
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
@@ -121,8 +129,7 @@ await openImport();
 assert.deepEqual(await rows(), ['Kurse 3 0', 'Rundbrief Herbst 1 0', 'Vortrag, abends 1 0']);
 assert.equal(await p.getByTestId('import-ergaenzt').count(), 0);
 
-const mails = await (await fetch(`${MAILPIT_API}/api/v1/search?query=${encodeURIComponent('to:"tags-"')}`)).json();
-assert.equal(mails.messages_count ?? mails.messages.length, 0, 'the import sends no mail');
+assert.equal(await importedMails(), mailsBefore, 'the import sends no mail');
 assert.deepEqual(errors, []);
 await browser.close();
 console.log('Browser E2E (Mailchimp import with tags) green.');
