@@ -238,6 +238,14 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(benutzer_gruppen),
         )
         .route("/verwaltung/api/protokoll", get(protokoll))
+        .route("/verwaltung/api/people/{id}", get(assign::person))
+        .route(
+            "/verwaltung/api/people/{id}/customers",
+            post(assign::person_change),
+        )
+        .route("/verwaltung/api/assign/targets", get(assign::targets))
+        .route("/verwaltung/api/assign/preview", post(assign::preview))
+        .route("/verwaltung/api/assign", post(assign::apply))
         .route(
             "/verwaltung/api/gruppen",
             get(gruppen_liste).post(gruppe_anlegen),
@@ -561,6 +569,7 @@ macro_rules! koerper {
     };
 }
 
+mod assign;
 mod assignments;
 mod contact_groups;
 mod link_address;
@@ -2148,6 +2157,20 @@ async fn empfaenger_daten(
         .unwrap_or_default()
         .into_iter()
         .find(|m| m["newsletter"] == true);
+    // Both proofs from before two entries were merged (assignment to another customer).
+    // nl-frei: the person was already read through the filter above
+    let merged: Vec<(NaiveDateTime, String, String)> = sqlx::query_as(
+        "SELECT merged_at, from_customer, record FROM merged_consents WHERE contact_id = ? ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(st.pool())
+    .await?;
+    let merged: Vec<Value> = merged
+        .into_iter()
+        .map(|(at, from, record)| {
+            json!({"at": at, "from": from, "proofs": serde_json::from_str::<Value>(&record).unwrap_or_default()})
+        })
+        .collect();
     verlauf.sort_by_key(|(t, _)| *t);
     let verlauf: Vec<Value> = verlauf
         .into_iter()
@@ -2178,6 +2201,7 @@ async fn empfaenger_daten(
         "tags": tags,
         "newsletter_tag": newsletter_tag,
         "vormerkungen": vormerkungen,
+        "merged": merged,
     }))
 }
 
@@ -3467,7 +3491,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     }
 }
 
-fn zugang_betreff(sender: &str) -> String {
+pub(crate) fn zugang_betreff(sender: &str) -> String {
     format!("Ihr Zugang zur Newsletter-Verwaltung von {sender}")
 }
 
@@ -3480,7 +3504,7 @@ fn stunden_text(d: chrono::Duration) -> String {
     }
 }
 
-fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::mailer::Mail {
+pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::mailer::Mail {
     crate::mailer::Mail {
         to: to.to_string(),
         subject: zugang_betreff(sender),
@@ -3820,6 +3844,16 @@ async fn einstellungen_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Res
         "Sie ändern Einstellungen und die Anbindung der Website."
     );
     let b: mandanten::Angaben = koerper!(body);
+    // The website key is only ever generated (key file); an empty value removes the connection.
+    if b.website_schluessel
+        .as_deref()
+        .is_some_and(|k| !k.trim().is_empty())
+    {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Der Website-Schlüssel lässt sich nicht eintippen. Bitte unter „Adresse in E-Mails“ die Schlüsseldatei erzeugen.",
+        );
+    }
     let b = match b.pruefen() {
         Ok(b) => b,
         Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),

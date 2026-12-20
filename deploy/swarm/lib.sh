@@ -234,11 +234,16 @@ rueckweg_ziel() { # -> PREV aus --tag oder dem gemerkten Vorgänger (liest TAG)
   [ -n "$PREV" ] || fail "kein NEWSLETTER_IMAGE_TAG_PREVIOUS in $ENV_FILE (noch kein Update mit festem Tag): Rückweg nur mit --rollback --tag sha-<alter SHA>"
   fest "$PREV" || fail "Rücksprungziel $PREV wandert (latest/edge/1.2): Rückweg nur mit --rollback --tag sha-<alter SHA> oder 1.2.3"
 }
-# ---------------------------------------------------------------- Release-Kanal (NEWSLETTER_RELEASE_KANAL)
-# rolling (auch ohne Angabe, wie bisher): der Build hinter latest, also der letzte Stand von main.
+# ---------------------------------------------------------------- Release-Kanal (NEWSLETTER_RELEASE_CHANNEL)
+# Without a line: stable on a first install, rolling on an existing one. NEWSLETTER_RELEASE_KANAL is the former name.
+# rolling: der Build hinter latest, also der letzte Stand von main.
 # stable: das neueste GitHub-Release (Entwürfe und Vorabversionen zählen nicht), Abbild-Tag 1.2.3.
 GITHUB_REPO_API="https://api.github.com/repos/MagicalWig34653/newsletter-rs"
-kanal() { printf '%s' "${NEWSLETTER_RELEASE_KANAL:-rolling}"; }
+kanal() {
+  local default=stable
+  [ -z "${CUR-${NEWSLETTER_IMAGE_TAG:-}}" ] || default=rolling # CUR wins even when empty
+  printf '%s' "${NEWSLETTER_RELEASE_CHANNEL:-${NEWSLETTER_RELEASE_KANAL:-$default}}"
+}
 github() { curl -fsSL --max-time 20 -H 'Accept: application/vnd.github+json' "$GITHUB_REPO_API/$1"; }
 nicht_aelter() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; } # Version $1 >= $2
 stable_ziel() { # -> TAG (liest CUR); nie still auf einen älteren Stand, denn die Datenbank ist evtl. schon weiter
@@ -272,6 +277,8 @@ skripte_zum_kanal() { # TAG
     [ "${DRY:-0}" != 1 ] || { trocken "git checkout $ref (Skripte zum Release)"; return 0; }
     git -C "$ROOT" checkout -q --detach "$ref" || fail "Skripte nicht auf $ref gewechselt (git status in $ROOT)"
     ok "Skripte auf dem Stand des Release ($ref)"
+    # Scripts of an older release only know the former name; without it they would treat this install as rolling.
+    grep -q NEWSLETTER_RELEASE_CHANNEL "$ROOT/deploy/swarm/lib.sh" 2>/dev/null || set_env NEWSLETTER_RELEASE_KANAL stable
     return 10
   fi
   git -C "$ROOT" symbolic-ref -q HEAD >/dev/null && return 0 # rolling: auf einem Branch bleibt alles
@@ -308,6 +315,9 @@ vorgaenger_bei_update() { # NEU (liest CUR) -> VORGAENGER, RUECKWEG
   fi
 }
 stand_merken() { # TAG VORGAENGER: erst aufrufen, wenn TAG wirklich ausgerollt ist
+  # Persist the first-install default, which is no longer derivable once a tag is stored.
+  [ "$(kanal)" != stable ] || [ -n "$(env_wert NEWSLETTER_RELEASE_CHANNEL)$(env_wert NEWSLETTER_RELEASE_KANAL)" ] ||
+    set_env NEWSLETTER_RELEASE_CHANNEL stable
   set_env NEWSLETTER_IMAGE_TAG_PREVIOUS "$2"
   set_env NEWSLETTER_IMAGE_TAG "$1"
 }

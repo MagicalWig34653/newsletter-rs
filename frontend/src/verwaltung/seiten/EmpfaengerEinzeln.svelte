@@ -4,8 +4,9 @@
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
-  import { anfrage, app, fassung, href, zeit } from '../api.svelte';
+  import { anfrage, app, fassung, geheZu, href, zeit } from '../api.svelte';
   import Feld from '../Feld.svelte';
+  import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
@@ -50,6 +51,8 @@
   let vormerkungen = $state<Vormerkung[]>([]);
   type NewsletterTag = { name: string; state: 'active' | 'waiting' | 'unsubscribed'; without_confirmation?: boolean };
   let newsletterTag = $state<NewsletterTag | null>(null);
+  type Proof = { status: string; consent_text_version: string | null; signup_at: string | null; confirmed_at: string | null };
+  let merged = $state<{ at: string; from: string; proofs: Proof[] }[]>([]);
   let tagFehler = $state<string | null>(null);
   let assigning = $state(false);
   let mistake = $state(false);
@@ -66,7 +69,7 @@
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; newsletter_tag?: NewsletterTag | null }>('GET', `empfaenger/${encodeURIComponent(id)}`);
+    const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; merged?: typeof merged; newsletter_tag?: NewsletterTag | null }>('GET', `empfaenger/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       k = r.daten.kontakt;
       app.detail = k.email;
@@ -74,6 +77,7 @@
       tags = r.daten.tags ?? [];
       vormerkungen = r.daten.vormerkungen ?? [];
       newsletterTag = r.daten.newsletter_tag ?? null;
+      merged = r.daten.merged ?? [];
     } else {
       nichtDa = r.status === 404;
       fehler = nichtDa ? 'Diesen Empfänger gibt es nicht.' : r.fehler;
@@ -172,6 +176,9 @@
       </div>
     {/if}
   </div>
+  {#if app.darf('superadmin')}
+    <div class="mb-4"><Assign type="recipient" ids={[k.id]} what={`Empfänger ${k.email}`} ondone={() => geheZu('/empfaenger')} /></div>
+  {/if}
   {#if ok}<div class="mb-4"><Meldung art="ok">{ok}</Meldung></div>{/if}
   {#if aktionsfehler}<div class="mb-4"><Meldung>{aktionsfehler}</Meldung></div>{/if}
   {#if k.neue_adresse}
@@ -256,6 +263,21 @@
       </dl>
       {/if}
     </section>
+    {#if merged.length}
+      <section class="rounded-xl border p-5" aria-labelledby="merged">
+        <h2 id="merged" class="text-base">Zusammengeführte Einwilligungen</h2>
+        <ul class="m-0 flex list-none flex-col gap-3 p-0 text-sm">
+          {#each merged as m, i (i)}
+            <li>
+              <p class="m-0 font-medium">Am {zeit(m.at)} mit dem Eintrag von „{m.from}“ zusammengeführt</p>
+              {#each m.proofs as p, j (j)}
+                <p class="m-0 mt-1 text-muted-foreground">{j === 0 ? `Eintrag von „${m.from}“` : 'Vorhandener Eintrag'}: eingetragen {zeit(p.signup_at)}{p.confirmed_at ? `, bestätigt ${zeit(p.confirmed_at)}` : ''} · Einwilligungstext {fassung(p.consent_text_version)}</p>
+              {/each}
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
     <section class="rounded-xl border p-5" aria-labelledby="verlauf">
       <h2 id="verlauf" class="text-base">Verlauf</h2>
       {#if verlauf.length === 0}

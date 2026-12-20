@@ -182,7 +182,6 @@ impl Angaben {
             (&mut self.knopf, "Beschriftung des Knopfs", MAX_BUTTON),
             (&mut self.thema, "Thema", MAX_TEXT),
             (&mut self.turnstile_secret, "Turnstile-Geheimnis", 200),
-            (&mut self.website_schluessel, "Website-Schlüssel", 200),
         ] {
             let Some(v) = feld else { continue };
             *v = v.trim().to_string();
@@ -227,15 +226,6 @@ impl Angaben {
                 return Err("Höchstens zehn Adressen.".into());
             }
             *v = gut.join(", ");
-        }
-        match &self.website_schluessel {
-            Some(k) if !k.is_empty() && k.len() < crate::website::MIN_SCHLUESSEL => {
-                return Err(format!(
-                    "Website-Schlüssel: mindestens {} Zeichen.",
-                    crate::website::MIN_SCHLUESSEL
-                ));
-            }
-            _ => {}
         }
         Ok(self)
     }
@@ -462,7 +452,6 @@ pub async fn angaben_setzen(
             geheim(&a.turnstile_secret),
         ),
     ];
-    website_pruefen(st, a, s).await?;
     let mut tx = st.pool().begin().await?;
     let mut geaendert = Vec::new();
     for (spalte, name, wert) in spalten {
@@ -507,37 +496,6 @@ pub async fn angaben_setzen(
     )
     .await?;
     tx.commit().await?;
-    Ok(())
-}
-
-/// Schlüssel und Turnstile-Geheimnis gehören zusammen, und jeder Kunde braucht einen eigenen Schlüssel: an
-/// ihm erkennt der Server, wessen Website anmeldet.
-async fn website_pruefen(st: &Store, a: &Angaben, s: &Schluessel) -> Result<(), StoreError> {
-    let k = st.kunde().await?;
-    let wird = |neu: &Option<String>, alt: &Option<String>| {
-        neu.as_ref().map_or(alt.is_some(), |n| !n.is_empty())
-    };
-    if wird(&a.website_schluessel, &k.website_schluessel)
-        && !wird(&a.turnstile_secret, &k.turnstile_secret)
-    {
-        return Err(StoreError::State(
-            "Zum Website-Schlüssel gehört das Turnstile-Geheimnis. Bitte beide eintragen.".into(),
-        ));
-    }
-    let Some(neu) = a.website_schluessel.as_ref().filter(|n| !n.is_empty()) else {
-        return Ok(());
-    };
-    let doppelt = liste(st).await?.into_iter().any(|m| {
-        m.id != st.mandant()
-            && m.website_schluessel
-                .is_some_and(|v| s.entschluesseln(&v).is_ok_and(|v| v == *neu))
-    });
-    if doppelt {
-        return Err(StoreError::State(
-            "Diesen Website-Schlüssel nutzt schon ein anderer Kunde. Bitte einen neuen erzeugen."
-                .into(),
-        ));
-    }
     Ok(())
 }
 

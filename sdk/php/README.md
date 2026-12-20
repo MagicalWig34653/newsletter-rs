@@ -13,9 +13,9 @@ PHP ab 8.2 mit `curl`, `json` und `mbstring`; keine weiteren Abhängigkeiten.
 
 ## Einrichten
 
-1. Im Newsletter-System `NEWSLETTER_WEBSITE_KEY` (z. B. `openssl rand -hex 32`) und
-   `NEWSLETTER_TURNSTILE_SECRET` (geheimer Schlüssel des Turnstile-Widgets) setzen, im Swarm als Secrets
-   `<STACK>_website_key` und `<STACK>_turnstile_secret`.
+1. In der Verwaltung unter „Einstellungen“ → „Adresse in E-Mails“ → Weg „Über Ihre Website (SDK)“ die
+   Schlüsseldatei erzeugen. Für `subscribe` und `preregister` zusätzlich unter „Einstellungen“ das
+   Turnstile-Geheimnis (geheimer Schlüssel des Turnstile-Widgets) eintragen.
 2. Denselben Schlüssel auf dem Server der Website in eine Datei **außerhalb** des Web-Verzeichnisses legen,
    nur für den Besitzer lesbar:
 

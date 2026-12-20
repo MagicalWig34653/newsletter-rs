@@ -103,7 +103,8 @@ fn client() -> &'static reqwest::Client {
 
 /// Fragt Turnstile, ob `antwort` für den Leser mit `leser_ip` gilt.
 pub async fn turnstile(z: &Zugang, antwort: &str, leser_ip: &str) -> Turnstile {
-    if antwort.is_empty() {
+    // Without a secret nothing can be verified: refuse without asking Cloudflare.
+    if antwort.is_empty() || z.turnstile_secret.is_empty() {
         return Turnstile::NichtBestanden;
     }
     let r = client()

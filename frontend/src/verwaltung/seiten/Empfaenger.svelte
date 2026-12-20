@@ -5,6 +5,7 @@
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, BASIS, datum, geheZu, href, zahl } from '../api.svelte';
+  import Assign from '../Assign.svelte';
   import Kopf from '../Kopf.svelte';
   import Feld from '../Feld.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -44,6 +45,9 @@
   let neuFehler = $state<string | null>(null);
   let neuLaeuft = $state(false);
   let ok = $state<string | null>(null);
+
+  // Only for who manages all customers: the ticked recipients can also go to another customer.
+  const assignable = $derived(app.darf('superadmin'));
 
   const parameter = $derived(
     new URLSearchParams({ ...(suche.trim() ? { suche: suche.trim() } : {}), ...(status !== 'alle' ? { status } : {}), ...(tag !== 'alle' ? { tag } : {}) }).toString(),
@@ -277,6 +281,9 @@
       {/if}
       <span class="ml-auto flex gap-2">
         <Button variant="ghost" onclick={clearSelection}>Auswahl aufheben</Button>
+        {#if assignable && !everyHit}
+          <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
+        {/if}
         <Button onclick={() => (assigning = true)}>Tag setzen</Button>
       </span>
     </div>

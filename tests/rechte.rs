@@ -1217,6 +1217,8 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         if matches!(
             name,
             "kunden" | "foto_uebernehmen" | "interessenten" | "customer_link_check"
+                // Across customers, only for who manages all of them.
+                | "people" | "person_customers" | "customer_assign"
         ) || name.starts_with("tag")
             || name.starts_with("group")
             || name.starts_with("optin")
@@ -1729,6 +1731,8 @@ const PRUEFUNGEN: &[&str] = &[
     "list_campaigns",
     "Umfang::kontakte",
     "Umfang::versaende",
+    // Assigning to another customer: only who manages all customers gets that far.
+    "superadmin_gate",
 ];
 
 /// `nl-frei:` gilt nur mit benannter Prüfung: eine aus [`PRUEFUNGEN`] oder ein Recht in Backticks. Wo gar keine

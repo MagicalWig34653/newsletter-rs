@@ -9,6 +9,7 @@
   import { adminRequest as request, hasPermission, href } from '../api.svelte';
   import PageHeader from '../Kopf.svelte';
   import Field from '../Feld.svelte';
+  import Assign from '../Assign.svelte';
   import LoadError from '../Ladefehler.svelte';
   import Loading from '../Laden.svelte';
   import MailSwitch from '../MailSchalter.svelte';
@@ -302,6 +303,7 @@
           {#if canEdit}
             <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`„${way.name}“ bearbeiten`} onclick={() => show(way, 'edit')}>Bearbeiten</Button>
           {/if}
+          <Assign type="form" ids={[way.id]} what={`Formular „${way.name}“`} ariaLabel={`Formular „${way.name}“ einem anderen Kunden zuweisen`} ondone={load} />
         </div>
       </li>
     {/each}
