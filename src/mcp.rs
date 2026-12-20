@@ -30,7 +30,7 @@ use std::sync::Arc;
 const VERSIONEN: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const ANLEITUNG: &str = "Newsletter verschicken: \
-1. entwurf_speichern (Betreff, Text, optional HTML). Fotos stehen im HTML als <img src=\"https://…\">. \
+1. entwurf_speichern (Betreff, Text, optional HTML oder Bausteine; draft_read liest einen Entwurf). Fotos stehen im HTML als <img src=\"https://…\">. \
 Schickt die Person ein Foto im Chat, gib foto_uebernehmen den Download-Link dieses Anhangs und eine kurze \
 Beschreibung dessen, was zu sehen ist; das zurückgegebene html setzt du an die passende Stelle des HTML-Teils. \
 Lässt sich das Foto nicht übernehmen, sag der Person den Grund aus der Antwort; sonst geht auch ein Link auf ein \
@@ -108,6 +108,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match werkzeug {
         "bericht"
         | "check_draft"
+        | "draft_read"
         | "newsletter_liste"
         | "kunden"
         | "tags"
@@ -163,7 +164,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 /// `person_customers` and `customer_assign` are for who manages all customers, who has every right).
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
-        "bericht" | "newsletter_liste" | "check_draft" => Some("versand.lesen"),
+        "bericht" | "newsletter_liste" | "check_draft" | "draft_read" => Some("versand.lesen"),
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
         "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
         "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" | "draft_copy" => {
@@ -566,6 +567,7 @@ impl Server {
             "fortsetzen" => s.steuern(args, false, &u).await,
             "bericht" => s.bericht(args, &u).await,
             "check_draft" => s.check_draft(args, &u).await,
+            "draft_read" => s.draft_read(args, &u).await,
             "newsletter_liste" => s.liste(args, &u).await,
             "import_mailchimp" => s.import(args, &u, &z).await,
             "foto_uebernehmen" => s.foto(args).await,
@@ -696,11 +698,40 @@ impl Server {
 
     async fn entwurf(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
         let betreff = text(a, "betreff")?;
-        let inhalt = text(a, "text")?;
-        let html = a["html"].as_str();
-        if let Some(h) = html {
+        let blocks = a.get("blocks").filter(|v| !v.is_null());
+        let text_manual = a["text_manual"].as_bool().unwrap_or(false);
+        let given = match blocks {
+            // With blocks the text version follows them unless the assistant writes its own.
+            Some(_) if !text_manual => a["text"].as_str().unwrap_or_default(),
+            _ => text(a, "text")?,
+        };
+        if let Some(h) = a["html"].as_str() {
+            if blocks.is_some() {
+                return Err("Bitte entweder blocks oder html angeben, nicht beides.".into());
+            }
             fotos_pruefen(h, &self.settings.public_url)?;
         }
+        let content = match blocks {
+            Some(value) => {
+                let list: Vec<crate::mail_blocks::Block> = serde_json::from_value(value.clone())
+                    .map_err(|e| format!("Die Bausteine sind nicht lesbar: {e}"))?;
+                let ctx = self
+                    .store
+                    .mail_context(&list)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                crate::mail_blocks::content(Some(value), given, None, text_manual, &ctx)?
+            }
+            None => crate::mail_blocks::content(
+                None,
+                given,
+                a["html"].as_str(),
+                true,
+                &Default::default(),
+            )?,
+        };
+        let inhalt = content.text.as_str();
+        let html = content.html.as_deref();
         // Audience: missing = unchanged, [] = all subscribers, otherwise names or identifiers of tags.
         if !a["tag"].is_null() {
             return Err(
@@ -758,6 +789,10 @@ impl Server {
                     .map_err(|e| e.to_string())?
             }
         };
+        self.store
+            .set_campaign_blocks(id, content.blocks.as_deref(), content.text_manual)
+            .await
+            .map_err(|e| meldung(e, id))?;
         if let Some((tags, all)) = &choice {
             self.store
                 .set_campaign_tags(id, tags, *all)
@@ -859,6 +894,40 @@ impl Server {
                 c.subject
             ),
             json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment}),
+        ))
+    }
+
+    /// One draft as the administration shows it: subject, blocks or HTML, text version.
+    async fn draft_read(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
+        let (blocks, text_manual) = self
+            .store
+            .campaign_blocks(id)
+            .await
+            .map_err(|e| meldung(e, id))?;
+        let blocks = blocks
+            .and_then(|b| serde_json::from_str::<Value>(&b).ok())
+            .unwrap_or(Value::Null);
+        let kind = if !blocks.is_null() {
+            format!("{} Bausteinen", blocks.as_array().map_or(0, Vec::len))
+        } else if c.body_html.is_some() {
+            "eingefügtem HTML".into()
+        } else {
+            "reinem Text".into()
+        };
+        Ok((
+            format!("Entwurf {id} „{}“ aus {kind}.", c.subject),
+            json!({
+                "id": id,
+                "betreff": c.subject,
+                "status": c.status,
+                "blocks": blocks,
+                "html": c.body_html,
+                "text": c.body_text,
+                "text_manual": text_manual,
+            }),
         ))
     }
 
@@ -1268,11 +1337,21 @@ fn werkzeuge() -> Value {
                 "id": id,
                 "betreff": {"type": "string", "description": "Betreff, eine Zeile"},
                 "text": {"type": "string", "description": "Inhalt als Text; die Abmelde-Fußzeile kommt automatisch dazu"},
-                "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen"},
+                "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen. Nicht zusammen mit blocks"},
+                "blocks": {"type": "array", "description": "Optional statt html: Bausteine wie im Baukasten der Verwaltung; das Programm baut daraus dasselbe HTML und die Textfassung. Je Baustein ein Objekt mit type: heading {text, align?}, text {text, align?} (Text mit **fett**, *kursiv*, [Link](https://…), Zeilen mit \"- \" als Liste, Leerzeile = Absatz), button {label, url, align?}, note {text}, divider, spacer {size?: small|medium|large}, image {media (Nummer aus „Medien“), embed? (true = in die Mail einbetten), link?, align?}. align: left|center", "items": {"type": "object"}},
+                "text_manual": {"type": "boolean", "description": "Nur mit blocks: true = text ist die eigene Textfassung; sonst entsteht sie aus den Bausteinen und text wird nicht gebraucht"},
                 "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional: Namen oder Kennungen von Tags (siehe tags). Dann geht der Newsletter nur an Personen, die sich selbst für diese Tags eingetragen haben. Leere Liste = wieder an alle Abonnenten; weglassen = unverändert"},
                 "tag_match": {"type": "string", "enum": ["any", "all"], "description": "Nötig bei mehreren Tags: any = oder (mindestens einer der Tags), all = und (alle Tags). Die Person fragen, nicht raten"}
-            }, "required": ["betreff", "text"]},
+            }, "required": ["betreff"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "draft_read",
+            "title": "Entwurf lesen",
+            "description": "Liest einen Entwurf: Betreff, Bausteine (blocks, wenn er im Baukasten gestaltet ist) oder HTML, \
+                            Textfassung und ob sie selbst geschrieben ist. Ändert nichts.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {
             "name": "test_mail_senden",

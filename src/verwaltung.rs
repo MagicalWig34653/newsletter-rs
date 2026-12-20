@@ -2730,6 +2730,14 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     let mut v = versand_json(&c);
     v["text"] = json!(c.body_text);
     v["html"] = json!(c.body_html);
+    let (blocks, text_manual) = match st.campaign_blocks(id).await {
+        Ok(b) => b,
+        Err(e) => return store_fehler("Bausteine lesen", e),
+    };
+    v["blocks"] = blocks
+        .and_then(|b| serde_json::from_str::<Value>(&b).ok())
+        .unwrap_or(Value::Null);
+    v["text_manual"] = json!(text_manual);
     let revision = versand::fingerprint(&c);
     v["getestet"] = json!(getestet.as_deref() == Some(revision.as_str()));
     v["revision"] = json!(revision);
@@ -3029,6 +3037,10 @@ struct Entwurf {
     tag_match: Option<String>,
     /// Revision the change was written on; a save on an older one is refused. Missing = write regardless.
     base: Option<String>,
+    /// Blocks of the mail builder; the program builds HTML (and text) from them. Missing or null = HTML as sent.
+    blocks: Option<Value>,
+    /// The text version is the person's own (with blocks); otherwise it follows the blocks.
+    text_manual: bool,
 }
 
 /// Checks the chosen tags of a draft: right, customer and the word "and"/"or". `None` = leave the audience.
@@ -3145,7 +3157,9 @@ fn entwurf_pruefen(b: &Entwurf, public_url: &str) -> Result<(), Response> {
             json!({"fehler": "Bitte einen Text eingeben.", "feld": "text"}),
         ));
     }
+    // HTML built from blocks follows its own rules (`mail_blocks`); the image rule is for pasted HTML.
     if let Some(h) = &b.html
+        && b.blocks.as_ref().is_none_or(Value::is_null)
         && !crate::fotos::images_allowed(h, public_url)
     {
         return Err(api(
@@ -3158,7 +3172,19 @@ fn entwurf_pruefen(b: &Entwurf, public_url: &str) -> Result<(), Response> {
 
 async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
-    let b: Entwurf = koerper!(body);
+    let mut b: Entwurf = koerper!(body);
+    let (blocks, text_manual) = match mail_editor::apply_blocks(
+        &a.o.store.fuer(s.mandant),
+        b.blocks.as_ref(),
+        &mut b.text,
+        &mut b.html,
+        b.text_manual,
+    )
+    .await
+    {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
     if let Err(r) = entwurf_pruefen(&b, &a.o.public_url) {
         return r;
     }
@@ -3182,6 +3208,13 @@ async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         },
         Err(e) => Err(e),
     };
+    let created = match created {
+        Ok(id) => st
+            .set_campaign_blocks(id, blocks.as_deref(), text_manual)
+            .await
+            .map(|()| id),
+        Err(e) => Err(e),
+    };
     match created {
         Ok(id) => {
             mark_edited(&a, &s, &st, id).await;
@@ -3198,12 +3231,24 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
     if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.bearbeiten")).await {
         return r;
     }
-    let b: Entwurf = koerper!(body);
+    let mut b: Entwurf = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let (blocks, text_manual) = match mail_editor::apply_blocks(
+        &st,
+        b.blocks.as_ref(),
+        &mut b.text,
+        &mut b.html,
+        b.text_manual,
+    )
+    .await
+    {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
     if let Err(r) = entwurf_pruefen(&b, &a.o.public_url) {
         return r;
     }
     let html = b.html.as_deref().filter(|h| !h.trim().is_empty());
-    let st = a.o.store.fuer(s.mandant);
     if let Err(r) = tag_draft_gate(&st, &s, id, "versand.bearbeiten").await {
         return r;
     }
@@ -3236,6 +3281,12 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
         && let Some((tags, all)) = &choice
     {
         saved = st.set_campaign_tags(id, tags, *all).await.map(|()| true);
+    }
+    if matches!(saved, Ok(true)) {
+        saved = st
+            .set_campaign_blocks(id, blocks.as_deref(), text_manual)
+            .await
+            .map(|()| true);
     }
     match saved {
         Ok(true) => {}

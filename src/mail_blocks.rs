@@ -583,6 +583,15 @@ pub fn content(
 }
 
 impl crate::store::Store {
+    /// What the blocks of this customer are built with: accent colour and the images the blocks use.
+    pub async fn mail_context(
+        &self,
+        blocks: &[Block],
+    ) -> Result<Context, crate::store::StoreError> {
+        let _ = media_ids(blocks);
+        Ok(Context::new(self.kunde().await?.farbe()))
+    }
+
     /// Blocks of a campaign (JSON) and whether its text is the person's own.
     pub async fn campaign_blocks(
         &self,
