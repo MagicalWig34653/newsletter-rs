@@ -5,10 +5,20 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Der Ordner auf dem Server bleibt klein: Die Anleitung klont nur den Branch `deploy` ohne Geschichte, neue
+  Betriebsdateien holt `scripts/pull-deploy.sh`. Bestehende Ordner einmalig verkleinern: Deploy-Anleitung,
+  „Bestehenden Ordner verkleinern“.
+- `NEWSLETTER_BACKUP_KEEP` legt fest, wie viele Sicherungen in `backups/` bleiben (Standard wie bisher 14).
+
 ### Neu
+- „Mailserver“: „Verbindung testen“ prüft je Server Anmeldung, Verschlüsselung und Absender Schritt für Schritt und
+  die DNS-Einträge der Absender-Domain (SPF, DKIM, DMARC, MX), mit dem, was einzutragen ist. Es wird keine Mail
+  gesendet. Auch über den Assistenten.
 - Gemeinsame Mailserver: Ein genutzter Server wird erst nach einer Test-Mail mit den neuen Angaben umgestellt;
   freigegebene Versände behalten Absender und Server (bei neuem Postausgang angehalten, bis sie fortgesetzt werden),
-  Berichte den Servernamen. Ein stockender Versand nennt den Grund.
+  Berichte den Servernamen. Ein stockender Versand nennt den Grund, ebenso der Assistent bei einem durch die
+  Serverumstellung angehaltenen Versand.
 - Gemeinsame Mailserver: Wer alle Kunden verwaltet, richtet einen Mailserver einmal ein und gibt ihn für alle oder
   einzelne Kunden frei, auf Wunsch mit eigenem Absender. Kunden wählen ihn als Standard, ohne Zugangsdaten zu sehen.
   Rückweg: Sobald ein gemeinsamer Mailserver angelegt ist, läuft die Vorversion nicht mehr mit dieser Datenbank.
@@ -16,6 +26,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `sudo scripts/daily-backup.sh` (Compose: `--compose`).
 
 ### Behoben
+- Ein vorhandener Mailserver lässt sich nachträglich für mehrere Kunden freigeben (Häkchen „Für mehrere Kunden“ beim
+  Bearbeiten, auch über den Assistenten). Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter.
+  Zurückstellen lässt sich das nicht.
 - Karten gesperrter und entfernter Personen sind nicht mehr blass (gut lesbar). Wer eine solche Person neu einlädt,
   liest, dass sie gesperrt oder entfernt ist und wie „Entsperren“ den Zugang zurückgibt.
 - Rechte je Kunde: Jede gesperrte Gruppe nennt ihren Grund, gesperrte Kästchen sind gestrichelt (auch dunkel

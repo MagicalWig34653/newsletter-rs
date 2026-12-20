@@ -321,6 +321,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(mailserver_zum_standard),
         )
         .route(
+            "/verwaltung/api/mailserver/{id}/check",
+            post(mail_server_check),
+        )
+        .route(
             "/verwaltung/api/mailserver/{id}/test",
             post(mailserver_test),
         )
@@ -1720,11 +1724,11 @@ async fn uebersicht_daten(
     .bind(st.mandant())
     .fetch_all(st.pool())
     .await?;
-    for (vid, betreff, label, raw) in retrying {
+    for (vid, subject, label, raw) in retrying {
         let reason = versand::grund_einfach(&raw);
-        if reason.contains("Postausgang") {
+        if versand::is_server_outage(reason) {
             let server = label.map_or_else(String::new, |l| format!(" über „{l}“"));
-            warnungen.push(json!({"art": "outage", "text": format!("Der Versand „{betreff}“{server} stockt. {reason} Neue Versuche laufen von selbst."), "versand": vid}));
+            warnungen.push(json!({"art": "outage", "text": format!("Der Versand „{subject}“{server} stockt. {reason} Neue Versuche laufen von selbst."), "versand": vid}));
         }
     }
     let zaehler = st.send_counts_je_mailserver((a.o.clock)()).await?;
@@ -4265,6 +4269,11 @@ async fn mailserver_aendern(
             Err(e) => return mailserver_fehler("Mailserver ändern", e),
         },
     };
+    // An own server becomes a shared one (never the other way round).
+    let adopt = !is_shared && b.global;
+    if adopt && !s.benutzer.superadmin {
+        return api(StatusCode::FORBIDDEN, json!({"fehler": "recht"}));
+    }
     let same_target = old.host.eq_ignore_ascii_case(b.host.trim()) && u32::from(old.port) == b.port;
     if !same_target && let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
         return mailserver_fehler("Mailserver ändern", e);
@@ -4290,6 +4299,10 @@ async fn mailserver_aendern(
         a.o.store
             .global_update(id, &b, &a.o.schluessel, (a.o.clock)())
             .await
+    } else if adopt {
+        a.o.store
+            .global_adopt(&old, &b, &a.o.schluessel, (a.o.clock)())
+            .await
     } else {
         a.o.store
             .fuer(s.mandant)
@@ -4300,7 +4313,7 @@ async fn mailserver_aendern(
         Ok(()) => {
             log(&a, &s, "mailserver.aendern", ("mailserver", Some(id)), "").await;
             // Ein neu eingetragenes Passwort bringt einen wartenden Versand sofort weiter.
-            let woken = if is_shared {
+            let woken = if is_shared || adopt {
                 a.o.store
                     .wartende_aller_wecken((a.o.clock)())
                     .await
@@ -4315,7 +4328,7 @@ async fn mailserver_aendern(
             if let Err(e) = woken {
                 tracing::warn!("Wartende Versände wecken: {e}");
             }
-            ok(json!({"ergebnis": "gespeichert", "test_an": test_to}))
+            ok(json!({"ergebnis": "gespeichert", "test_sent_to": test_to}))
         }
         Err(e) => mailserver_fehler("Mailserver ändern", e),
     }
@@ -4365,6 +4378,48 @@ async fn mailserver_zum_standard(State(a): St, h: HeaderMap, Path(id): Path<u64>
 }
 
 /// Test-Mail über genau diesen Mailserver, immer an die angemeldete Person.
+#[derive(Default, Deserialize)]
+struct CheckInput {
+    #[serde(default)]
+    dkim_selector: String,
+}
+
+/// Connection and DNS check of one server; nothing is sent. Same access as the test mail.
+async fn mail_server_check(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    let m = match a.o.store.fuer(s.mandant).mailserver(id).await {
+        Ok(m) => m,
+        // The operator checks a shared server before releasing it.
+        Err(StoreError::NotFound) if s.benutzer.superadmin => {
+            match a.o.store.global_server(id).await {
+                Ok(m) => m,
+                Err(e) => return store_fehler("Mailserver lesen", e),
+            }
+        }
+        Err(e) => return store_fehler("Mailserver lesen", e),
+    };
+    let b: CheckInput = koerper!(body);
+    let selector = match crate::mail_check::selector(&b.dkim_selector) {
+        Ok(s) => s,
+        Err(e) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, e),
+    };
+    let report = crate::mail_check::check(
+        &m,
+        &a.o.schluessel,
+        &a.o.installation,
+        !m.global || s.benutzer.superadmin,
+        selector.as_deref(),
+    )
+    .await;
+    log(&a, &s, "mailserver.check", ("mailserver", Some(id)), "").await;
+    ok(json!(report))
+}
+
 async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     let m = match a.o.store.fuer(s.mandant).mailserver(id).await {

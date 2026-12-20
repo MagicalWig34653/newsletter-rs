@@ -1,15 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Plus, Send, Server } from '@lucide/svelte';
+  import { PlugZap, Plus, Send, Server } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, zahl } from '../api.svelte';
+  import { anfrage, app, zahl } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import MailServerCheck from '../MailServerCheck.svelte';
   import Meldung from '../Meldung.svelte';
 
   type Mailserver = {
@@ -87,6 +88,7 @@
   let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string; bei?: number } | null>(null);
   let laeuft = $state(false);
   let testLaeuft = $state<number | null>(null);
+  let checking = $state<Mailserver | null>(null);
 
   let offen = $state(false);
   let bearbeitet = $state<Mailserver | null>(null);
@@ -159,6 +161,13 @@
     offen = true;
   }
 
+  /** An existing own server keeps serving its customer: preselect that release. */
+  function releaseOwner() {
+    if (!bearbeitet || !f.global) return;
+    const owner = f.customers.find((c) => c.customer_id === app.sitzung?.mandant.id);
+    if (owner) owner.released = true;
+  }
+
   const ganz = (t: string) => (/^\d+$/.test(t.trim()) ? Number(t.trim()) : -1);
 
   // Die Ablehnung steht ganz unten im Dialog, hinter dem festen Fußbereich: in die Mitte holen.
@@ -211,13 +220,13 @@
       const name = f.bezeichnung.trim();
       const neuId = bearbeitet ? bearbeitet.id : (r.daten as { id?: number } | null)?.id;
       const altId = bearbeitet?.id;
-      const testAn = (r.daten as { test_an?: string | null } | null)?.test_an;
+      const testSentTo = (r.daten as { test_sent_to?: string | null } | null)?.test_sent_to;
       await laden();
       // Kein Erfolgssignal, wenn danach doch etwas fehlt (Passwort weg, weil das Ziel gewechselt hat).
       const jetzt = (liste ?? []).find((m) => m.id === (altId ?? neuId));
       meldung = jetzt?.passwort_fehlt
         ? { art: 'warnung', text: `„${name}“ ist gespeichert, aber das Passwort fehlt: Bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.` }
-        : { art: 'ok', text: bearbeitet ? `„${name}“ ist gespeichert.${testAn ? ` Die Test-Mail mit den neuen Angaben ist an ${testAn} unterwegs.` : ''}` : `„${name}“ ist angelegt. Schicken Sie am besten gleich eine Test-Mail.` };
+        : { art: 'ok', text: bearbeitet ? `„${name}“ ist gespeichert.${testSentTo ? ` Die Test-Mail mit den neuen Angaben ist an ${testSentTo} unterwegs.` : ''}` : `„${name}“ ist angelegt. Schicken Sie am besten gleich eine Test-Mail.` };
     } else formFehler = r.fehler;
   }
 
@@ -296,7 +305,7 @@
           : 'Wird verschlüsselt gespeichert und nie wieder angezeigt.',
   );
 
-  const benutztVon = $derived(names(bearbeitet?.customers ?? [], (r) => r.is_default || r.open_campaigns > 0));
+  const usedBy = $derived(names(bearbeitet?.customers ?? [], (r) => r.is_default || r.open_campaigns > 0));
 
   const grenze = (n: number) => (n > 0 ? zahl(n) : 'ohne Grenze');
 
@@ -365,6 +374,11 @@
         </dl>
         {#if m.global && operator && !m.usable}<p class="m-0 text-xs text-muted-foreground">Für den gerade gewählten Kunden nicht freigegeben. Freigeben geht über „Bearbeiten“.</p>{/if}
         <div class="mt-auto flex flex-wrap gap-2">
+          {#if m.usable || (m.global && operator)}
+            <Button variant="outline" size="sm" onclick={() => (checking = m)} aria-label="Verbindung testen ({m.bezeichnung})">
+              <PlugZap size={14} aria-hidden="true" />Verbindung testen
+            </Button>
+          {/if}
           <Button variant="outline" size="sm" disabled={testLaeuft !== null} onclick={() => testen(m)} aria-label="{testLabel} ({m.bezeichnung})">
             <Send size={14} aria-hidden="true" />{testLabel}
           </Button>
@@ -394,20 +408,18 @@
   <aside class="mt-6 rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="sender-domain-heading">
     <h2 id="sender-domain-heading" class="m-0 text-base font-semibold">Absender-Domain vorbereiten</h2>
     <p class="mb-0 mt-2 text-sm text-muted-foreground">
-      Richten Sie bei Ihrer Absender-Domain (dem Teil der Adresse nach dem @) nach Anleitung Ihres Mail-Anbieters drei Schutzmaßnahmen ein:
+      Ob SPF, DKIM, DMARC und MX bei Ihrer Absender-Domain (dem Teil der Adresse nach dem @) eingetragen sind und was fehlt,
+      zeigt „Verbindung testen“ beim Mailserver.
     </p>
-    <ul class="mb-0 mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-      <li><strong>SPF</strong> legt fest, welche Server für die Domain senden dürfen.</li>
-      <li><strong>DKIM</strong> fügt eine digitale Unterschrift hinzu. So kann der empfangende Server prüfen, ob die Mail unterwegs verändert wurde.</li>
-      <li><strong>DMARC</strong> legt fest, wie Empfänger mit Mails umgehen sollen, deren Absender-Domain sie nicht bestätigen können.</li>
-    </ul>
     <p class="mb-0 mt-3 text-sm text-muted-foreground">
-      Schicken Sie sich danach eine Test-Mail. Wählen Sie in Ihrem Mailprogramm „Original anzeigen“ oder „Nachrichtenquelle“.
-      Suchen Sie dort in den Kopfzeilen (den technischen Angaben) nach <code>spf=pass</code>, <code>dkim=pass</code> und
-      <code>dmarc=pass</code>. Daran sehen Sie, welche Prüfungen der empfangende Server bestätigt hat.
+      Ob Ihre Mails wirklich unterschrieben ankommen, sehen Sie nach einer Test-Mail: Wählen Sie in Ihrem Mailprogramm
+      „Original anzeigen“ oder „Nachrichtenquelle“ und suchen Sie in den Kopfzeilen (den technischen Angaben) nach
+      <code>spf=pass</code>, <code>dkim=pass</code> und <code>dmarc=pass</code>.
     </p>
   </aside>
 {/if}
+
+<MailServerCheck bind:server={checking} />
 
 <Dialog.Root bind:open={offen}>
   <Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-lg">
@@ -416,11 +428,15 @@
         <Dialog.Title>{bearbeitet ? `„${bearbeitet.bezeichnung}“ bearbeiten` : 'Mailserver anlegen'}</Dialog.Title>
         <Dialog.Description>Die Angaben stehen beim Mail-Anbieter, meist unter „SMTP“ oder „Postausgang“.</Dialog.Description>
       </Dialog.Header>
-      {#if operator && !bearbeitet}
-        <label class="flex items-start gap-2.5 text-sm">
-          <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={f.global} />
-          <span>Für mehrere Kunden<span class="block text-xs text-muted-foreground">Sie richten ihn einmal ein und geben ihn frei. Die Kunden sehen Absender und Grenzen, aber keine Zugangsdaten.</span></span>
-        </label>
+      {#if operator && !bearbeitet?.global}
+        <!-- The hint stays outside the label: otherwise its words (e.g. "Passwort") become part of the box's name. -->
+        <div class="text-sm">
+          <label class="flex items-start gap-2.5">
+            <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={f.global} onchange={releaseOwner} aria-describedby="ms-global-hint" />
+            <span>Für mehrere Kunden</span>
+          </label>
+          <p id="ms-global-hint" class="m-0 pl-[26px] text-xs text-muted-foreground">{bearbeitet ? 'Aus diesem Mailserver wird ein gemeinsamer. Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter. Zurückstellen lässt sich das nicht.' : 'Sie richten ihn einmal ein und geben ihn frei. Die Kunden sehen Absender und Grenzen, aber keine Zugangsdaten.'}</p>
+        </div>
       {/if}
       <Feld id="ms-bezeichnung" titel="Bezeichnung" hinweis={f.global ? 'Sehen auch die Kunden, z. B. „Versand-Postfach“.' : 'Nur für Sie, z. B. „Praxis-Postfach“.'}>
         <Input id="ms-bezeichnung" autocomplete="off" bind:value={f.bezeichnung} aria-describedby="ms-bezeichnung-hinweis" />
@@ -508,8 +524,8 @@
         </label>
       {/if}
       {/if}
-      {#if bearbeitet?.global && benutztVon}
-        <Meldung art="warnung">In Benutzung bei: {benutztVon}. Ändern Sie Postausgang, Passwort oder Absender, geht beim Speichern zuerst eine Test-Mail mit den neuen Angaben an Sie. Nur wenn sie rausgeht, wird umgestellt. Ändern sich Server, Port, Verschlüsselung oder Benutzer, werden freigegebene Versände angehalten, bis der Kunde sie fortsetzt.</Meldung>
+      {#if bearbeitet?.global && usedBy}
+        <Meldung art="warnung">In Benutzung bei: {usedBy}. Ändern Sie Postausgang, Passwort oder Absender, geht beim Speichern zuerst eine Test-Mail mit den neuen Angaben an Sie. Nur wenn sie rausgeht, wird umgestellt. Ändern sich Server, Port, Verschlüsselung oder Benutzer, werden freigegebene Versände angehalten, bis der Kunde sie fortsetzt.</Meldung>
       {/if}
       {#if formFehler}<div use:zeigen><Meldung>{formFehler}</Meldung></div>{/if}
       <!-- Bleibt beim Scrollen unten sichtbar, damit „Speichern“ auch auf kleinen Bildschirmen erreichbar ist. -->

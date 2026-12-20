@@ -1842,3 +1842,38 @@ Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).
 - **Die eigene Seite ist am Zugang nur lesbar** (ändern unter „Mein Konto“).
 - **„Verwaltet alle Kunden“ vergibt nur, wer es selbst hat,** nicht für sich selbst, und nur an jemanden mit Passkey oder
   zweiter Stufe zum Passwort.
+
+## 2026-12-20 – Server-Ordner nur mit Branch `deploy`, ohne Geschichte (Karte 9CF3423A)
+
+- **Klonen und Holen:** `git clone --depth 1 --single-branch -b deploy`; neue Betriebsdateien mit
+  `scripts/pull-deploy.sh` (dieselbe Funktion nutzt `update.sh`), nicht mit `git pull`. Grund: Ohne das holt der
+  Server jeden Branch samt Bildern und PDFs (rund 800 MB statt unter 1 MB).
+- **Bestand:** einmalig nach der Anleitung „Bestehenden Ordner verkleinern“, an Ort und Stelle. Grund: `.env`,
+  `backups/` und eigene Branches müssen nicht umziehen.
+- **Prüfung auf eigene Commits:** vorher wird die ganze Geschichte nur von `deploy` geholt (klein). Grund: Nach einem
+  flachen Fetch von Hand sah ein unveränderter Ordner aus wie einer mit eigenen Commits. Die Versions-Tags `v*`
+  hielten dabei allein rund 370 MB fest.
+- **Sicherungen** bleiben in `backups/` im Projektordner; Anzahl über `NEWSLETTER_BACKUP_KEEP` (Standard 14). Grund:
+  Begrenzt war schon, nur nicht einstellbar; `update.sh`, `healthcheck.sh` und `restore-db.sh` arbeiten dort.
+- **Keine großen PDFs/Bilder** mehr committen (ab 200 KB an die Karte); Historie wird nicht umgeschrieben. Gemergte
+  Branches werden gelöscht. Grund: Jeder volle Klon lädt sie mit.
+
+## 2026-12-20 – Eigener Mailserver wird nachträglich gemeinsam (535C313E)
+
+- **Entscheidung:** Wer alle Kunden verwaltet, macht beim Bearbeiten aus dem eigenen Mailserver eines Kunden einen
+  gemeinsamen. Es bleibt dieselbe Zeile: Passwort, Grenzen und offene Versände hängen weiter daran; war er beim
+  Kunden Standard, bleibt er das. Der umgekehrte Weg ist nicht vorgesehen. **Grund:** Sonst müsste man den Server
+  neu anlegen und das Passwort neu eintragen; zurück wäre offen, welchem Kunden die Zugangsdaten gehören.
+- **Entscheidung:** Beim Freigeben bleiben Zugangsdaten und Absender unverändert, und schon freigegebene Versände des
+  bisherigen Kunden behalten den geprüften Stand. **Grund:** Änderungen an einem benutzten gemeinsamen Server brauchen
+  eine Test-Mail (E452AA2C); das Freigeben darf daran nicht vorbeiführen.
+
+## 2026-12-20 – Verbindung und DNS prüfen: auf „Mailserver“, ohne Mail (535C313E)
+
+- **Entscheidung (Auftrag Lino 20.12.):** „Verbindung testen“ je Mailserver prüft Verbindung, Anmeldung, Absender und
+  die Domain-Einträge SPF, DKIM, DMARC und MX. Ersetzt für diese vier Einträge „Die automatische Prüfung kommt auf die
+  Seite ‚Zustellung‘“ (18.12., Paket A aus `konzept/zustellbarkeit.md`). Prüf-Mail, Rückwärtsauflösung und Sperrlisten
+  bleiben bei Paket C; eine spätere Seite „Zustellung“ zeigt höchstens den Stand und verweist hierher.
+  **Grund:** Die Prüfung gehört zum Einrichten des Servers, und sie steht an genau einer Stelle.
+- **Entscheidung:** Beim Absender meldet das Programm nur `MAIL FROM` an und nimmt es zurück; geprüft wird der
+  gespeicherte Stand. **Grund:** Keine Mail, und das gespeicherte Passwort geht nie an ein ungespeichertes Ziel.

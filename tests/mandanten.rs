@@ -5,6 +5,7 @@
 #[path = "gemeinsam/aufbau.rs"]
 mod aufbau;
 use aufbau::{datenbank, options, rp, settings};
+mod fake_net;
 
 use axum::Router;
 use axum::body::Body;
@@ -67,6 +68,7 @@ struct Env {
     app: Router,
     st: Store,
     mail: Arc<MemMailer>,
+    installation: Arc<Installation>,
 }
 
 struct Resp {
@@ -112,9 +114,14 @@ async fn env() -> Env {
     let app = router(Options {
         passkey: Some(rp(PUBLIC)),
         turnstile_url: turnstile_immer_gut().await,
-        ..options(&st, mail.clone(), PUBLIC, installation)
+        ..options(&st, mail.clone(), PUBLIC, installation.clone())
     });
-    Env { app, st, mail }
+    Env {
+        app,
+        st,
+        mail,
+        installation,
+    }
 }
 
 impl Env {
@@ -2354,7 +2361,7 @@ async fn a_used_global_server_is_switched_only_after_a_test_mail_over_the_new_se
         )
         .await
         .ok();
-    assert_eq!(saved["test_an"], "chef@example.test", "{saved}");
+    assert_eq!(saved["test_sent_to"], "chef@example.test", "{saved}");
     let list = e.get(Some(&chef), SERVERS).await.ok();
     assert_eq!(
         entry(&list, "global_servers", "Sammelpost")["host"],
@@ -2407,6 +2414,27 @@ async fn a_changed_outgoing_server_pauses_approved_sends_until_they_are_resumed(
     let got = e.get(Some(&who), &campaign).await.ok();
     assert_eq!(got["versand"]["status"], "paused", "{got}");
     assert_eq!(got["versand"]["pause_reason"], "mail_server_changed");
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: Installation::neu(false, vec![], TrustedProxies::default()),
+        key: newsletter::schluessel::test_schluessel(),
+    };
+    for (tool, args) in [
+        ("bericht", json!({"id": v, "kunde": "Beispielverein"})),
+        ("newsletter_liste", json!({"kunde": "Beispielverein"})),
+    ] {
+        let (failed, text) = werkzeug(&s, Some(chef.id), tool, args).await;
+        assert!(!failed, "{tool}: {text}");
+        assert!(
+            text.contains("Der Betreiber hat den Mailserver umgestellt"),
+            "{tool}: {text}"
+        );
+    }
     e.post(Some(&who), &format!("{campaign}/fortsetzen"), json!({}))
         .await
         .ok();
@@ -2426,7 +2454,10 @@ async fn an_outage_of_the_chosen_server_names_the_affected_send_and_the_reason()
         .await
         .ok();
     let reason = got["bericht"]["outage"].as_str().unwrap_or_default();
-    assert!(reason.contains("Postausgang"), "{got}");
+    assert!(
+        reason.starts_with("Der Mailserver für den Versand"),
+        "{got}"
+    );
     let overview = e.get(Some(&who), "/verwaltung/api/uebersicht").await.ok();
     let text = overview["warnungen"].to_string();
     assert!(
@@ -2462,4 +2493,478 @@ async fn the_assistant_switches_a_used_server_only_after_a_test_mail() {
     let (failed, text) = werkzeug(&s, Some(chef.id), "mail_server_save", change).await;
     assert!(!failed, "{text}");
     assert_eq!(e.mail_an("chef@example.test").await.0, "neu@example.test");
+}
+
+// ---------------------------------------------------------------- Own server becomes a shared one, card 535C313E
+
+/// The body of the edit dialog with "Für mehrere Kunden" ticked; the password stays empty, i.e. unchanged.
+fn make_shared(owner_released: bool, two: u64) -> Value {
+    json!({"bezeichnung": "Post", "host": "127.0.0.1", "port": 1025, "tls": "required", "benutzer": "konto",
+        "passwort": "", "absender_name": "Beispielpraxis", "absender_adresse": "post@example.test",
+        "pro_minute": 0, "pro_stunde": 0, "pro_tag": 0, "global": true, "all_customers": false,
+        "customers": [{"customer_id": 1, "released": owner_released}, {"customer_id": two, "released": true}]})
+}
+
+/// A second own server of the first customer with an account and password, chosen as default.
+async fn own_default_server(e: &Env, chef: &Wer) -> u64 {
+    let mut body = make_shared(true, 1);
+    for (key, value) in [
+        ("global", json!(false)),
+        ("passwort", json!("geheim-4711")),
+        ("standard", json!(true)),
+    ] {
+        body[key] = value;
+    }
+    e.post(Some(&chef.bei(1)), SERVERS, body).await.ok()["id"]
+        .as_u64()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_existing_own_server_can_be_made_shared_and_keeps_its_owner() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    let id = own_default_server(&e, &chef).await;
+    let path = format!("{SERVERS}/{id}");
+
+    // Only the operator may do this.
+    let admin = customer_admin(&e, two).await;
+    let other = e
+        .mailserver(&admin, "verein@example.test", "Beispielverein")
+        .await;
+    let r = e
+        .post(
+            Some(&admin),
+            &format!("{SERVERS}/{other}"),
+            make_shared(true, two),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+
+    // The customer whose default it is cannot be left without it; nothing changes then.
+    let r = e
+        .post(Some(&chef.bei(1)), &path, make_shared(false, two))
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let list = e.get(Some(&chef.bei(1)), SERVERS).await.ok();
+    assert_eq!(
+        entry(&list, "mailserver", "Post")["global"],
+        false,
+        "{list}"
+    );
+    assert_eq!(list["global_servers"], json!([]), "{list}");
+
+    e.post(Some(&chef.bei(1)), &path, make_shared(true, two))
+        .await
+        .ok();
+    for customer in [1, two] {
+        let list = e.get(Some(&chef.bei(customer)), SERVERS).await.ok();
+        let m = entry(&list, "global_servers", "Post");
+        assert_eq!(
+            (m["id"].as_u64(), &m["global"]),
+            (Some(id), &json!(true)),
+            "{list}"
+        );
+        assert_eq!(m["passwort_status"], "gespeichert", "{list}");
+        assert!(
+            list["mailserver"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["id"] == id),
+            "customer {customer} sees it: {list}"
+        );
+    }
+    // The former owner keeps it as default.
+    let list = e.get(Some(&chef.bei(1)), SERVERS).await.ok();
+    let defaults: Vec<_> = list["mailserver"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["standard"] == true)
+        .map(|m| m["id"].as_u64())
+        .collect();
+    assert_eq!(defaults, vec![Some(id)], "{list}");
+}
+
+#[tokio::test]
+async fn the_assistant_makes_an_own_server_shared() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    let id = own_default_server(&e, &chef).await;
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: {
+            let i = Installation::neu(false, vec![], TrustedProxies::default());
+            i.interne_ziele_erlauben(true);
+            i
+        },
+        key: test_schluessel(),
+    };
+    let release =
+        json!({"name": "Post", "customers": [{"customer": "Beispielverein", "released": true}]});
+    let admin = customer_admin(&e, two).await;
+    let (failed, text) = werkzeug(&s, Some(admin.id), "mail_server_share", release.clone()).await;
+    assert!(failed, "{text}");
+    let (failed, text) = werkzeug(&s, Some(chef.id), "mail_server_share", release).await;
+    assert!(!failed, "{text}");
+    assert!(text.contains("gemeinsam"), "{text}");
+    let list = e.get(Some(&chef.bei(1)), SERVERS).await.ok();
+    let m = entry(&list, "global_servers", "Post");
+    assert_eq!(m["id"].as_u64(), Some(id), "{list}");
+    assert_eq!(m["passwort_status"], "gespeichert", "{list}");
+    assert_eq!(
+        entry(&list, "mailserver", "Post")["standard"],
+        true,
+        "{list}"
+    );
+    assert_eq!(
+        entry(
+            &e.get(Some(&chef.bei(two)), SERVERS).await.ok(),
+            "mailserver",
+            "Post"
+        )["global"],
+        true
+    );
+}
+
+#[tokio::test]
+async fn making_a_server_shared_keeps_access_and_the_tested_sender_of_approved_sends() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    let who = chef.bei(two);
+    let own = json!({"global": false, "standard": true});
+    let id = e.post(Some(&who), SERVERS, global_server(own)).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO contacts (mandant_id, email, status, source, unsubscribe_token) \
+         VALUES (?, 'leser@example.test', 'subscribed', 'test', 'tok-leser')",
+    )
+    .bind(two)
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    let v = e
+        .post(
+            Some(&who),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Vereinsnachricht", "text": "Hallo"}),
+        )
+        .await
+        .ok()["id"]
+        .clone();
+    let campaign = format!("/verwaltung/api/versaende/{v}");
+    e.post(Some(&who), &format!("{campaign}/test"), json!({}))
+        .await
+        .ok();
+    let (_, test) = e.mail_an("chef@example.test").await;
+    let code: String = test
+        .body
+        .split("Freigabe-Code: ")
+        .nth(1)
+        .unwrap()
+        .chars()
+        .take(6)
+        .collect();
+    e.post(
+        Some(&who),
+        &format!("{campaign}/freigeben"),
+        json!({"code": code}),
+    )
+    .await
+    .ok();
+    let path = format!("{SERVERS}/{id}");
+
+    // Access data and sender are not changed in the same step: nobody would have tested them.
+    for change in [
+        json!({"host": "127.0.0.2"}),
+        json!({"absender_adresse": "neu@example.test"}),
+        json!({"passwort": "anders-4711"}),
+    ] {
+        let mut body = global_server(json!({"passwort": ""}));
+        body.as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        let r = e.post(Some(&who), &path, body).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    }
+
+    e.post(Some(&who), &path, global_server(json!({"passwort": ""})))
+        .await
+        .ok();
+    // A later change of the now shared server does not reach the send that was approved before.
+    e.post(
+        Some(&chef),
+        &path,
+        global_server(json!({"passwort": "", "absender_adresse": "neu@example.test"})),
+    )
+    .await
+    .ok();
+    run_sending(&e).await;
+    assert_eq!(
+        e.mail_an("leser@example.test").await.0,
+        "versand@example.test"
+    );
+}
+
+// ---------------------------------------------------------------- Connection and DNS check of a mail server (535C313E)
+
+fn check_server(port: u16, global: bool, two: u64) -> Value {
+    let mut body = make_shared(true, two);
+    for (key, value) in [
+        ("tls", json!("none")),
+        ("benutzer", json!("")),
+        ("passwort", Value::Null),
+        ("port", json!(port)),
+        ("global", json!(global)),
+    ] {
+        body[key] = value;
+    }
+    body
+}
+
+fn part(report: &Value, list: &str, id: &str) -> Value {
+    let list = if list == "records" {
+        &report["dns"]["records"]
+    } else {
+        &report["steps"]
+    };
+    list.as_array()
+        .unwrap_or_else(|| panic!("no list: {report}"))
+        .iter()
+        .find(|x| x["id"] == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("{id} missing: {report}"))
+}
+
+#[tokio::test]
+async fn the_check_shows_every_step_and_dns_record_without_sending() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let dns = fake_net::dns(&[
+        (
+            "TXT example.test",
+            &["some-verification=1", "v=spf1 mx -all"],
+        ),
+        ("MX example.test", &["10 mx.example.test"]),
+        (
+            "TXT post._domainkey.example.test",
+            &["v=DKIM1; k=rsa; p=MIIBIjANBg"],
+        ),
+    ])
+    .await;
+    e.installation.dns_server(Some(dns));
+    let (port, commands) = fake_net::smtp(false).await;
+    let id = e
+        .post(Some(&chef.bei(1)), SERVERS, check_server(port, false, 1))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("{SERVERS}/{id}/check");
+
+    let r = e.post(Some(&chef.bei(1)), &path, json!({})).await.ok();
+    assert_eq!(r["ok"], true, "{r}");
+    let ids: Vec<&str> = r["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["resolve", "connect", "encryption", "login", "sender"]);
+    assert_eq!(part(&r, "steps", "encryption")["status"], "skipped");
+    assert_eq!(part(&r, "steps", "login")["status"], "skipped");
+    assert_eq!(part(&r, "steps", "sender")["status"], "ok");
+    let sent = commands.lock().unwrap().join("\n").to_uppercase();
+    assert!(sent.contains("MAIL FROM:<POST@EXAMPLE.TEST>"), "{sent}");
+    assert!(
+        !sent.contains("RCPT") && !sent.contains("DATA"),
+        "a check must not send: {sent}"
+    );
+
+    assert_eq!(r["dns"]["domain"], "example.test");
+    assert_eq!(part(&r, "records", "spf")["status"], "ok", "{r}");
+    assert_eq!(part(&r, "records", "mx")["status"], "ok", "{r}");
+    let dmarc = part(&r, "records", "dmarc");
+    assert_eq!(dmarc["status"], "missing", "{r}");
+    assert_eq!(dmarc["entry"]["type"], "TXT");
+    assert_eq!(dmarc["entry"]["name"], "_dmarc.example.test");
+    assert_eq!(dmarc["entry"]["value"], "v=DMARC1; p=none");
+    // Without the selector the DKIM key cannot be found: unknown, not reported as missing.
+    assert_eq!(part(&r, "records", "dkim")["status"], "unknown", "{r}");
+
+    let r = e
+        .post(Some(&chef.bei(1)), &path, json!({"dkim_selector": "post"}))
+        .await
+        .ok();
+    assert_eq!(part(&r, "records", "dkim")["status"], "ok", "{r}");
+    let r = e
+        .post(Some(&chef.bei(1)), &path, json!({"dkim_selector": "weg"}))
+        .await
+        .ok();
+    assert_eq!(part(&r, "records", "dkim")["status"], "missing", "{r}");
+    let r = e
+        .post(Some(&chef.bei(1)), &path, json!({"dkim_selector": "a b"}))
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+}
+
+#[tokio::test]
+async fn the_check_names_the_failing_step_and_the_wrong_records() {
+    let e = env().await;
+    let chef = e.chef().await;
+    e.installation.dns_server(Some(
+        fake_net::dns(&[(
+            "TXT example.test",
+            &["v=spf1 mx -all", "v=spf1 include:other.example.test ~all"],
+        )])
+        .await,
+    ));
+    let (port, _) = fake_net::smtp(true).await;
+    let id = e
+        .post(Some(&chef.bei(1)), SERVERS, check_server(port, false, 1))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("{SERVERS}/{id}/check");
+    let r = e.post(Some(&chef.bei(1)), &path, json!({})).await.ok();
+    assert_eq!(r["ok"], false, "{r}");
+    let sender = part(&r, "steps", "sender");
+    assert_eq!(sender["status"], "failed", "{r}");
+    assert!(sender["problem"]["advice"].as_str().unwrap().len() > 10);
+    assert_eq!(part(&r, "records", "spf")["status"], "warning", "{r}");
+    assert_eq!(part(&r, "records", "mx")["status"], "missing", "{r}");
+
+    // Nothing listens on the port any more: the connection fails, the rest is not tried.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let mut body = check_server(port, false, 1);
+    body["bezeichnung"] = json!("Zu");
+    let id = e.post(Some(&chef.bei(1)), SERVERS, body).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    let r = e
+        .post(
+            Some(&chef.bei(1)),
+            &format!("{SERVERS}/{id}/check"),
+            json!({}),
+        )
+        .await
+        .ok();
+    assert_eq!(part(&r, "steps", "connect")["status"], "failed", "{r}");
+    assert_eq!(part(&r, "steps", "sender")["status"], "skipped", "{r}");
+
+    // A DNS server that does not answer: unknown, not "missing".
+    let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    e.installation
+        .dns_server(Some(silent.local_addr().unwrap()));
+    let r = e.post(Some(&chef.bei(1)), &path, json!({})).await.ok();
+    for record in r["dns"]["records"].as_array().unwrap() {
+        assert_eq!(record["status"], "unknown", "{r}");
+    }
+}
+
+#[tokio::test]
+async fn customers_check_shared_servers_without_seeing_access_data() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    e.installation.dns_server(Some(fake_net::dns(&[]).await));
+    let (port, _) = fake_net::smtp(false).await;
+    let id = e
+        .post(Some(&chef.bei(1)), SERVERS, check_server(port, true, two))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("{SERVERS}/{id}/check");
+
+    let admin = customer_admin(&e, two).await;
+    let r = e.post(Some(&admin), &path, json!({})).await.ok();
+    assert_eq!(r["ok"], true, "{r}");
+    let text = r.to_string();
+    assert!(
+        !text.contains("127.0.0.1") && !text.contains(&port.to_string()),
+        "access data shown: {text}"
+    );
+    let r = e.post(Some(&chef.bei(1)), &path, json!({})).await.ok();
+    assert!(r.to_string().contains("127.0.0.1"), "{r}");
+
+    // A failure is the operator's to fix: the customer has no „Bearbeiten“ and learns no access data.
+    let mut body = check_server(1, true, two);
+    body["bezeichnung"] = json!("Unreachable");
+    let broken = e.post(Some(&chef.bei(1)), SERVERS, body).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    let broken = format!("{SERVERS}/{broken}/check");
+    let r = e.post(Some(&admin), &broken, json!({})).await.ok();
+    let step = part(&r, "steps", "connect");
+    assert_eq!(step["status"], "failed", "{r}");
+    assert!(
+        step["problem"]["advice"]
+            .as_str()
+            .unwrap()
+            .contains("Betreiber"),
+        "{r}"
+    );
+    let text = r.to_string();
+    assert!(
+        !text.contains("127.0.0.1") && !text.contains("Bearbeiten"),
+        "{text}"
+    );
+    let r = e.post(Some(&chef.bei(1)), &broken, json!({})).await.ok();
+    assert!(
+        part(&r, "steps", "connect")["problem"]["advice"]
+            .as_str()
+            .unwrap()
+            .contains("Server-Adresse"),
+        "{r}"
+    );
+
+    // A shared server that is not released to the customer: no check.
+    let mut body = check_server(port, true, two);
+    body["bezeichnung"] = json!("Nur Standard");
+    body["customers"] = json!([{"customer_id": 1, "released": true}]);
+    let other = e.post(Some(&chef.bei(1)), SERVERS, body).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    let r = e
+        .post(Some(&admin), &format!("{SERVERS}/{other}/check"), json!({}))
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+
+    // The assistant gets the same report as text.
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: e.installation.clone(),
+        key: test_schluessel(),
+    };
+    let (failed, text) = werkzeug(
+        &s,
+        Some(admin.id),
+        "mail_server_check",
+        json!({"name": "Post"}),
+    )
+    .await;
+    assert!(!failed, "{text}");
+    for part in ["Anmeldung", "SPF", "DKIM", "DMARC", "v=DMARC1; p=none"] {
+        assert!(text.contains(part), "{part} missing: {text}");
+    }
+    assert!(!text.contains("127.0.0.1"), "access data shown: {text}");
 }
