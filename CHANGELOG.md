@@ -6,6 +6,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- Ein Entwurf nutzt ab 1280 px die ganze Fensterbreite.
 - „Personen & Rechte“: Der Verlauf je Person nennt Kunde und Inhalt jeder Änderung und zeigt auf Wunsch alle
   Einträge. Bei gesperrten und entfernten Personen steht dabei, dass Zuordnung und Gruppen gespeichert bleiben.
   Überall heißt es jetzt „Person“ statt „Benutzer“.
@@ -13,6 +14,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Auswahl der Empfänger öffnen sich über „Tags wählen“; wer die Mail bekommt, steht immer da. Wer einen Entwurf nur ansehen darf, sieht die Vorschau jetzt ganz.
 
 ### Neu
+- Die Seitenleiste lässt sich am Laptop auf Symbole einklappen (Knopf oben links oder ⌘B bzw. Strg+B). Die Namen
+  erscheinen beim Zeigen und mit der Tastatur, der Zustand bleibt gemerkt. Am Handy bleibt das Menü wie bisher.
 - Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
   Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
   Der Assistent nutzt dieselben Filter über `contacts`.

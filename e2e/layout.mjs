@@ -295,6 +295,7 @@ if (!LAYOUT_REPORT_ONLY) {
   await settle();
   assert.equal(await p.getByRole('button', { name: /Seitenleiste (ein|aus)klappen/ }).count(), 0, 'collapse button on the phone');
   await p.getByRole('button', { name: 'Navigation öffnen' }).click();
+  await p.waitForFunction(() => document.querySelector('#leiste').getBoundingClientRect().left === 0, null, { timeout: 5000 }); // slid in
   await sidebarIs(256);
   await onScreen(sidebar.getByText('Empfänger', { exact: true }), 'entry name in the phone drawer');
   await onScreen(sidebar.getByLabel('Kunde'), 'customer choice in the phone drawer');
