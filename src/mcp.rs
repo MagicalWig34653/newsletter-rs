@@ -31,7 +31,8 @@ use std::sync::Arc;
 const VERSIONEN: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const ANLEITUNG: &str = "Newsletter verschicken: \
-1. entwurf_speichern (Betreff, Text, optional HTML oder Bausteine; draft_read liest einen Entwurf). Fotos stehen im HTML als <img src=\"https://…\">. \
+1. entwurf_speichern (Betreff, Text, optional HTML oder Bausteine; draft_read liest einen Entwurf); einzelne \
+Textstellen in einem vorhandenen Entwurf ändert draft_text_replace, ohne das übrige HTML anzufassen. Fotos stehen im HTML als <img src=\"https://…\">. \
 Schickt die Person ein Foto im Chat, gib media_upload den Download-Link dieses Anhangs und als alt_text einen \
 Satz, was zu sehen ist; das zurückgegebene html setzt du an die passende Stelle des HTML-Teils. Schon \
 hochgeladene Bilder zeigt media_list (html je Bild über media_get); media_replace, media_delete und die übrigen \
@@ -134,6 +135,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "signup_mails"
         | "signup_mail_read" => Some("assistent.lesen"),
         "entwurf_speichern"
+        | "draft_text_replace"
         | "test_mail_senden"
         | "freigeben"
         | "anhalten"
@@ -200,6 +202,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
             Some("einstellungen.lesen")
         }
         "entwurf_speichern"
+        | "draft_text_replace"
         | "test_mail_senden"
         | "foto_uebernehmen"
         | "media_upload"
@@ -613,6 +616,7 @@ impl Server {
             "draft_copy",
             "audit_log",
             "draft_delete",
+            "draft_text_replace",
         ];
         let customer = if english.contains(&name)
             || name.starts_with("mail_server")
@@ -639,6 +643,7 @@ impl Server {
             "draft_copy" => s.draft_copy(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
             "entwurf_speichern" => s.entwurf(args, &u, user).await,
+            "draft_text_replace" => s.draft_text_replace(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
             "anhalten" => s.steuern(args, true, &u).await,
@@ -922,6 +927,50 @@ impl Server {
             format!("Entwurf {id} gespeichert.{audience} Als Nächstes eine Test-Mail senden.")
         };
         Ok((message, json!({"id": id})))
+    }
+
+    /// "Text ändern" for the assistant: one passage, named by its words, in any HTML; the rest stays as it is.
+    async fn draft_text_replace(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        let old = text(a, "old")?;
+        let new = a["new"]
+            .as_str()
+            .ok_or("new fehlt (der neue Wortlaut, leer zum Löschen)")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        self.tag_draft_gate(id, umfang).await?;
+        let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
+        let html = c
+            .body_html
+            .as_deref()
+            .filter(|h| !h.trim().is_empty())
+            .ok_or_else(|| {
+                format!("Entwurf {id} hat keine HTML-Fassung; den Text ändert entwurf_speichern.")
+            })?;
+        let html = crate::text_edit::replace(html, old, new)?;
+        let plain = crate::text_edit::replace_in_text(&c.body_text, old, new);
+        let text_changed = plain.is_some();
+        let plain = plain.unwrap_or(c.body_text.clone());
+        self.store
+            .update_campaign(id, &c.subject, &plain, Some(&html))
+            .await
+            .map_err(|e| meldung(e, id))?;
+        if let Err(e) = self.store.mark_edited(id, user, chrono::Utc::now()).await {
+            tracing::error!("Record draft change: {e}");
+        }
+        let version = if text_changed {
+            "Die Textfassung ist mitgeändert."
+        } else {
+            "In der Textfassung steht die Stelle nicht wörtlich; sie ist unverändert (bei Bedarf mit entwurf_speichern anpassen)."
+        };
+        Ok((
+            format!(
+                "Entwurf {id}: „{}“ ersetzt durch „{}“. Sonst ist die Mail unverändert. {version} Als Nächstes eine \
+                 Test-Mail senden.",
+                old.trim(),
+                new.trim()
+            ),
+            json!({"id": id, "text_changed": text_changed}),
+        ))
     }
 
     async fn tag_draft_gate(&self, id: u64, umfang: &Umfang) -> Result<(), String> {
@@ -1508,6 +1557,22 @@ fn werkzeuge() -> Value {
                 "id": id,
                 "version": {"type": "integer", "description": "Nummer der Fassung aus draft_versions"}
             }, "required": ["id", "version"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "draft_text_replace",
+            "title": "Textstelle im Entwurf ändern",
+            "description": "Ändert eine Stelle im HTML des Entwurfs wie „Text ändern“ in der Verwaltung, auch in HTML aus \
+                            einem anderen Programm: nur Text oder ein Link-Ziel, Aufbau und Gestaltung bleiben Zeichen für \
+                            Zeichen. Leerzeichen und Zeilenumbrüche zählen als ein Leerzeichen. Die Stelle muss genau \
+                            einmal vorkommen und darf nicht über Hervorhebungen oder Links hinweggehen; sonst wird \
+                            abgelehnt. Die Textfassung ändert sich mit, wenn die Stelle dort wörtlich steht. \
+                            Danach ist eine neue Test-Mail nötig.",
+            "inputSchema": {"type": "object", "properties": {
+                "id": id,
+                "old": {"type": "string", "description": "Bisheriger Wortlaut, so lang wie nötig, damit er nur einmal vorkommt"},
+                "new": {"type": "string", "description": "Neuer Wortlaut als reiner Text (HTML-Zeichen erscheinen als Text); leer löscht die Stelle"}
+            }, "required": ["id", "old", "new"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         },
         {

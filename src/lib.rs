@@ -40,6 +40,7 @@ pub mod spam_check;
 pub mod sperre;
 pub mod store;
 pub mod tags;
+pub mod text_edit;
 pub mod theme;
 pub mod versand;
 pub mod verwaltung;
