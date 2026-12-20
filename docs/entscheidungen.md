@@ -1947,3 +1947,14 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   andere Adressen als den Postausgang; „falsch“ wäre dort geraten.
 - **Nicht ausgewertet:** Makros, `exists`, `ptr`. Steht so etwas vor dem Treffer und lehnt ab, bleibt es bei „offen“.
 - **DKIM ohne Selector:** kein Eintrag zum Kopieren, nur die Erklärung, wo Name und Wert herkommen.
+
+## 2026-12-20 – Seite je Person: ein Wort je Sache, ruhende Zuordnung sichtbar (Nachforderung Karte 325F6B9C)
+
+- **Die Oberfläche sagt „Person“,** nicht mehr „Benutzer“ (Reiter, Einladen, Protokoll, Meldungen). Das Feld heißt
+  wie in Meldungen und Verlauf „Anmelde-Adresse“; ausgegraute Gruppen sind „Nicht änderbar“, damit „gesperrt“ nur den
+  Zustand einer Person meint.
+- **„Entfernen“ beim letzten Kunden behält die Mitgliedschaft** (unverändert). Die Seite sagt das: Hinweis „Ruht: …“
+  einmal über den Kundenkarten, Sperrgrund in Worten statt „Letzter Kunde entfernt“, keine Erfolgsmeldung „kein Zugang mehr
+  zu X“ daneben. **Verworfen:** die Mitgliedschaft löschen, denn „Entsperren“ soll den Zugang wie vorher zurückgeben.
+- **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
+

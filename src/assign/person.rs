@@ -4,7 +4,7 @@ use super::*;
 use crate::benutzer::{mitgliedschaft, verwalter_zahl};
 
 /// Text for every case in which a customer would be left without anyone who manages users.
-const LAST_MANAGER: &str = "Danach gäbe es beim alten Kunden niemanden mehr, der Benutzer verwalten darf. Geben Sie \
+const LAST_MANAGER: &str = "Danach gäbe es beim alten Kunden niemanden mehr, der Personen verwalten darf. Geben Sie \
                             dort zuerst jemand anderem dieses Recht.";
 
 /// The customer the person leaves: as asked, otherwise the only one.

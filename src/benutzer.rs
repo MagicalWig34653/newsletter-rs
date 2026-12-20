@@ -285,7 +285,7 @@ pub(crate) async fn verwalter_zahl(
 }
 
 pub(crate) const LETZTER: &str =
-    "Das geht nicht: Danach gäbe es niemanden mehr, der Benutzer verwalten darf.";
+    "Das geht nicht: Danach gäbe es niemanden mehr, der Personen verwalten darf.";
 pub(crate) const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
 const ANDERSWO: &str = "Diese Person hat auch Zugang bei anderen Kunden oder verwaltet alle. Hier lassen sich nur ihre Gruppen ändern.";
 const SELF_REMOVE: &str = "Das geht nicht: Sich selbst kann man nicht entfernen.";
@@ -469,7 +469,7 @@ fn locked_reason(mine: &Zugriff, group: &Zugriff) -> Option<String> {
         0..=2 => String::new(),
         n => format!(" und {} weitere", n - 2),
     };
-    Some(format!("Gesperrt, weil {lead}: {shown}{more}."))
+    Some(format!("Nicht änderbar, weil {lead}: {shown}{more}."))
 }
 
 /// Which people and groups of the customer the actor may touch, for the lists of the administration.

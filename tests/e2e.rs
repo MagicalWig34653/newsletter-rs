@@ -7173,7 +7173,7 @@ async fn z_rights_limits_for_granting_and_removing() {
     let reason = list["locked_groups"]["Publisher"].as_str().unwrap();
     assert_eq!(
         reason,
-        "Gesperrt, weil Sie das selbst nicht dürfen: „Newsletter freigeben, anhalten und fortsetzen“."
+        "Nicht änderbar, weil Sie das selbst nicht dürfen: „Newsletter freigeben, anhalten und fortsetzen“."
     );
     assert!(list["locked_groups"].get("Reader").is_none(), "{list}");
 
