@@ -1831,3 +1831,33 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   die Regel gegen `data:`-Bilder bleibt.
   **Grund:** Ein Weg je Aufgabe; Punkt 6 (Bild-Baustein) und Punkt 12 (Domains & Website) greifen auf dieselbe Ablage und
   dieselbe Adresse zu.
+
+## 2026-12-20 – Lino nimmt die acht Konzepte und „Senden im Namen“ an
+
+- **Entscheidung (Lino, 20.12. 12:53–12:58, ohne Kommentar):** Angenommen sind die Reviews zu Entwurfs-Werkzeug
+  (124CE641), Filter (F89CDC0F), Protokoll (283D47EF), Empfänger-Vorschau (BAC7B20B), Liste/Kacheln (65CE00C4),
+  Diagramme (94A74FE8), Widgets (6333E12A), Domains & Website (E056A6B6) und Senden im Namen einer anderen Domain
+  (D0973A91). Damit gelten alle Empfehlungen der Konzepte; der Vorschlag „Gemeinsame Bausteine statt Doppelungen“ oben
+  ist nicht mehr offen.
+- **Was damit gilt (Kurzfassung der Empfehlungen):**
+  - Entwurf: ein Werkzeug mit drei Arten (Gestalten, Text ändern, HTML) und Vollbild; automatisch speichern, jede
+    Änderung braucht weiter eine neue Test-Mail; Textfassung automatisch mit Schalter „selbst schreiben“; fremde Mails
+    werden nur auf Knopfdruck mit Vorher/Nachher umgewandelt; Bau in Stufen A → D, Stufe E (Vorlagen, Formulare
+    BEFB64DC) später.
+  - Filter: drei Fächer statt UND/ODER-Auswahl, auch beim Versand (erweitert die Entscheidung zu 03B32A13 um
+    „A und (B oder C)“ und „ohne D“, immer mit Satz darunter); gespeicherte Ansichten „nur für mich“ oder „für alle
+    dieses Kunden“; dieselbe Filterleiste in allen Listen.
+  - Protokoll: eigener Menüpunkt; Anmeldungen (erfolgreich und gescheitert) werden mitgeschrieben, ohne IP im Klartext;
+    Aufbewahrung 2 Jahre, danach löscht der nächtliche Lauf; CSV mit demselben Recht wie das Ansehen.
+  - Empfänger-Vorschau: die Liste ist ein Filter der Empfängerseite, kein eigenes Fenster; „Nicht dabei“ mit Gründen.
+  - Entwürfe: Wahl Liste/Kacheln merkt sich der Browser; Kacheln erst für Entwürfe.
+  - Übersicht: drei Diagramme zum Start, Öffnungen und Klicks bleiben ungezählt; Anordnung je Person, Warnungen fest
+    oben, Katalog wie im Konzept.
+  - Domains & Website: neuer Menüpunkt; „Adresse in E-Mails“, „Anmeldung über die eigene Website“ und der Kasten
+    „Absender-Domain vorbereiten“ ziehen um, an der alten Stelle bleibt nur ein Satz mit Link; sichtbar mit
+    `kunde.verwalten` oder `mailserver.verwalten`, jede Karte nur mit ihrem Recht.
+  - Senden im Namen: eigene DKIM-Unterschrift je Absenderdomain und Kunde; die Rückadresse (Return-Path) bleibt das
+    eigene Postfach, die fremde Domain braucht keinen SPF-Eintrag; fehlt der Eintrag, warnt das Programm nur und sperrt
+    den Versand nicht. Bedient wird es auf „Domains & Website“.
+- **Nicht entschieden:** Medien-Ablage (E2271F17). Der Bild-Baustein im Entwurf wartet darauf.
+- **Bau:** in Baukarten geschnitten, Reihenfolge an Karte 124CE641. Vergabe macht das Brain.
