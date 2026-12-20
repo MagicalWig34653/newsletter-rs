@@ -631,7 +631,13 @@ async fn jede_route_genau_ein_recht() {
     for (m, p) in SUPERADMIN {
         let r = ruf(Some(alles.clone()), m, p.replace("{id}", "1"), json!({})).await;
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{m} {p}: {}", r.body);
-        assert_eq!(r.json(), json!({"fehler": "recht"}), "{m} {p}");
+        // The newsletter lifecycle routes answer with the English key.
+        let key = if p.contains("/customers/") && !p.ends_with(".csv") {
+            "error"
+        } else {
+            "fehler"
+        };
+        assert_eq!(r.json(), json!({key: "recht"}), "{m} {p}");
     }
 
     let mut falsch = vec![];
