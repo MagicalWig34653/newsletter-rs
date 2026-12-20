@@ -19,6 +19,8 @@ mod assign;
 mod audit_log;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
+#[path = "e2e_teile/draft_delete.rs"]
+mod draft_delete;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
 #[path = "e2e_teile/mail_servers.rs"]

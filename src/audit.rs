@@ -132,6 +132,7 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ("form.publish", Area::Forms, "Formular veröffentlicht"),
     ("form.delete", Area::Forms, "Formular gelöscht"),
     ("versand.anlegen", Area::Drafts, "Entwurf angelegt"),
+    ("campaign.delete", Area::Drafts, "Entwurf gelöscht"),
     ("versand.aendern", Area::Drafts, "Entwurf geändert"),
     (
         "campaign.copy",

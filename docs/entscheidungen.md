@@ -2006,6 +2006,21 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Entscheidung:** Die Anmeldung am Abruf-Postfach wird ein Schritt in „Verbindung testen“ (Karte 535C313E); nur die
   Probe, die eine Mail schickt, bekommt einen eigenen Knopf. **Grund:** kein zweiter Prüfknopf für dieselbe Anmeldung.
 
+## 2026-12-20 – Mehrfachauswahl bei den Entwürfen: Löschen und Zuweisen, ein Baustein (Karte 706E4407)
+
+- **Entschieden (Lino, 20.12. 12:59):** Neu nur bei den Entwürfen: abhaken, dann „Löschen“ und (für wer alle Kunden
+  verwaltet) „Anderem Kunden zuweisen“. Versände, Protokoll, Tags und Personen bekommen keine Auswahl. Auswahlleiste,
+  Haken und „Alle auswählen“ sind ein Baustein (`SelectionBar`, `SelectableCard`, `Selection`) für Empfänger und
+  Entwürfe; es gibt keinen Modus „Auswählen“.
+- **Ein Weg zum Löschen:** `Store::delete_drafts` für Oberfläche (`POST /verwaltung/api/drafts/delete`), einzelnen
+  Entwurf und Assistent (`draft_delete`). Ohne Bestätigung passiert nichts. Es löscht nur, was noch Entwurf ist;
+  Freigegebene und Verschickte bleiben und werden in der Meldung genannt. Recht: wer den Entwurf bearbeiten darf.
+- **Entwürfe an einen Tag** löscht nur, wer das Recht zum Bearbeiten für alle Newsletter hat (wie das Bearbeiten
+  selbst); sonst wird nichts gelöscht und die Meldung sagt warum. Solche Entwürfe haben für andere keinen Haken.
+- **Schon gelöschte oder nicht erreichbare Nummern** zählen als „nicht mehr da“ und stoppen die anderen nicht
+  (Oberfläche, zweiter Reiter); der Assistent bekommt wie bei allen Werkzeugen „gibt es nicht“ und es wird nichts gelöscht.
+- **Die Leiste klebt bei 68 px,** unter der 60 px hohen Kopfzeile (vorher 8 px: sie rutschte dahinter).
+- **Bilder** liegen an der Karte, nicht im Repo (`make draft-selection-images`).
 
 ## 2026-12-20 – Protokoll als eigene Seite (Karte D39D6B66)
 

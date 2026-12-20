@@ -5,6 +5,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+## [0.16.0] – 2026-12-20
+
 ### Neu
 - „Protokoll“ ist ein eigener Punkt unter „Verwaltung“ (vorher ein Reiter in „Personen & Rechte“, die alte Adresse
   leitet weiter): wer wann was getan hat, in Worten, mit Verweis zum Objekt, nach Tagen gruppiert. Filtern nach
@@ -38,6 +40,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [0.14.0] – 2026-12-20
 
 ### Neu
+- Entwürfe: Mehrere Entwürfe lassen sich abhaken und zusammen löschen oder (wer alle Kunden verwaltet) einem anderen
+  Kunden zuweisen. Das Löschen fragt mit den Betreffzeilen nach und ist endgültig; freigegebene und verschickte
+  Newsletter bleiben, die Meldung nennt sie. Löschen gibt es auch im geöffneten Entwurf und für den Assistenten
+  (`draft_delete`, erst nach dem Ja der Person). Die Auswahlleiste bleibt beim Scrollen unter der Kopfzeile
+  sichtbar, auch bei den Empfängern.
 - Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
   Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
   Der Assistent nutzt dieselben Filter über `contacts`.

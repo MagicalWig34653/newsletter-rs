@@ -451,6 +451,10 @@ async fn jede_route_genau_ein_recht() {
         e.st.create_campaign("Betreff", "Text", None, e.t())
             .await
             .unwrap();
+    let throwaway =
+        e.st.create_campaign("Delete me", "Text", None, e.t())
+            .await
+            .unwrap();
     // Ziel für Änderungen an Personen und Gruppen, und ein zweiter Mailserver zum Löschen.
     let (ziel, _) = e.mit_rechten("Ziel", &[]).await;
     let gid = benutzer::gruppen(&e.st)
@@ -552,6 +556,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/versaende/{id}/mailserver", c, "versand.bearbeiten", json!({"mailserver": ms}), OK),
         ("GET", "/verwaltung/api/mailserver/auswahl", 0, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/copy", c, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/drafts/delete", 0, "versand.bearbeiten", json!({"ids": [throwaway], "confirm": true}), OK),
         ("POST", "/verwaltung/api/versaende/{id}/freigeben", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/anhalten", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/fortsetzen", c, "versand.freigeben", leer.clone(), ZUSTAND),
