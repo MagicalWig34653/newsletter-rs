@@ -5,9 +5,11 @@
   import { ArrowRightLeft } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
+  import { Skeleton } from '$lib/components/ui/skeleton';
   import { Input } from '$lib/components/ui/input';
   import { anfrage, app } from './api.svelte';
   import Ladefehler from './Ladefehler.svelte';
+  import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
 
   type ObjectType = 'person' | 'group' | 'recipient' | 'newsletter' | 'tag' | 'form' | 'campaign' | 'mail_server' | 'domain' | 'website_connection';
@@ -175,7 +177,7 @@
           <Dialog.Title>Zugewiesen</Dialog.Title>
           <Dialog.Description class="[overflow-wrap:anywhere]">{what} gehört jetzt zu „{done.target}“.</Dialog.Description>
         </Dialog.Header>
-        {@render list('Das ging mit', done.moves)}
+        {@render list('Mitgenommen', done.moves.map((line) => line.replaceAll('gehört dann', 'gehört jetzt').replaceAll('gehören dann', 'gehören jetzt')))}
         {@render list('Das hat sich geändert', [...done.changes, ...done.existing])}
         <Dialog.Footer>
           <Button onclick={() => close(false)}>Schließen</Button>
@@ -190,7 +192,9 @@
           {#if loadError}
             <Ladefehler text={loadError} erneut={loadTargets} />
           {:else if !targets}
-            <p class="m-0 text-sm text-muted-foreground" role="status">Kunden werden geladen …</p>
+            <Laden text="Kunden werden geladen …">
+              <div class="grid gap-1.5 text-sm font-medium">Neuer Kunde<Skeleton class="h-10 w-full" /></div>
+            </Laden>
           {:else if !others.length}
             <Meldung art="info">Es gibt noch keinen anderen Kunden. Legen Sie ihn zuerst unter „Kunden“ an.</Meldung>
           {:else}
@@ -229,7 +233,19 @@
             {/if}
           {/if}
 
-          {#if checking}<p class="m-0 text-sm text-muted-foreground" role="status">Vorschau wird erstellt …</p>{/if}
+          {#if checking}
+            <Laden text="Vorschau wird erstellt …">
+              <div class="grid gap-3 rounded-xl border p-3">
+                {#each ['Das geht mit', 'Das ändert sich'] as title (title)}
+                  <div>
+                    <h3 class="m-0 text-sm font-semibold">{title}</h3>
+                    <Skeleton class="mt-2 h-4 w-5/6" />
+                    <Skeleton class="mt-2 h-4 w-2/3" />
+                  </div>
+                {/each}
+              </div>
+            </Laden>
+          {/if}
           {#if error}<Meldung art={changed ? 'warnung' : 'fehler'}>{error}</Meldung>{/if}
           {#if preview}
             <div class="grid gap-3 rounded-xl border p-3" data-testid="assign-preview">
@@ -259,7 +275,7 @@
             {/if}
           {/if}
 
-          <Dialog.Footer>
+          <Dialog.Footer class="sticky -bottom-4 bg-popover">
             <Button type="button" variant="outline" onclick={() => close(false)}>Abbrechen</Button>
             <Button type="submit" disabled={!ready || saving}>{saving ? 'Wird zugewiesen …' : 'Zuweisen'}</Button>
           </Dialog.Footer>

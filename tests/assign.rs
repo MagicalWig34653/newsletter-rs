@@ -980,3 +980,67 @@ async fn person_page_adds_removes_and_locks_on_the_last_customer() {
     let (failed, _, text) = e.mcp(None, "person_customers", args).await;
     assert!(!failed, "{text}");
 }
+
+#[tokio::test]
+async fn audit_log_says_in_words_what_was_assigned() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let tag = e.tag(FIRST, "Kurs", "kurs").await;
+    let first = e.contact(FIRST, "one@example.test", "subscribed").await;
+    let second = e.contact(FIRST, "two@example.test", "subscribed").await;
+    e.assign(
+        &chef,
+        json!({"object_type": "tag", "ids": [tag], "target_customer": e.north}),
+    )
+    .await;
+    e.assign(
+        &chef,
+        json!({"object_type": "recipient", "ids": [first, second], "target_customer": e.north,
+               "consent_confirmed": true}),
+    )
+    .await;
+    let old = e.st.fuer(FIRST).kunde().await.unwrap().name;
+    let entry = async |customer: u64, kind: &str| {
+        e.text(&format!(
+            "SELECT details FROM audit_log WHERE mandant_id = {customer} AND object_type = '{kind}' \
+             AND action LIKE 'assigned%'"
+        ))
+        .await
+    };
+    assert_eq!(
+        entry(FIRST, "tag").await,
+        format!("Tag „Kurs“; neuer Kunde: Beispielverein Nord; Nr. {tag}")
+    );
+    assert_eq!(
+        entry(e.north, "tag").await,
+        format!("Tag „Kurs“; bisheriger Kunde: {old}; Nr. {tag}")
+    );
+    assert_eq!(
+        entry(FIRST, "recipient").await,
+        format!("2 Empfänger; neuer Kunde: Beispielverein Nord; Nr. {first}, {second}")
+    );
+}
+
+#[tokio::test]
+async fn blocked_person_page_names_the_reason() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let mia = e.user(FIRST, "Mia", &["Verwaltung"]).await;
+    let old = e.st.fuer(FIRST).kunde().await.unwrap().name;
+    let uri = format!("/verwaltung/api/people/{mia}");
+    assert_eq!(
+        e.get(&chef, &uri).await.ok()["person"]["block"],
+        Value::Null
+    );
+    e.post(
+        &chef,
+        &format!("{uri}/customers"),
+        json!({"action": "remove", "customer": FIRST, "block": true}),
+    )
+    .await
+    .ok();
+    let block = e.get(&chef, &uri).await.ok()["person"]["block"].clone();
+    assert_eq!(block["reason"], format!("Letzter Kunde entfernt: {old}"));
+    assert_eq!(block["by"], "Chef");
+    assert!(block["at"].is_string(), "{block}");
+}

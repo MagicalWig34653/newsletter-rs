@@ -1665,7 +1665,16 @@ Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. B
 - **Hinweis-Mail** beim Zuweisen einer Person ohne eigene Mail-Rückfrage. **Grund:** die Vorschau sagt es schon.
 - **MCP:** `customer_assign` nimmt Gruppen als Namen (`groups` statt `group_ids`) und Objekte wahlweise als `names`
   mit `source_customer`. **Grund:** ein Assistent kennt Namen, keine Nummern.
+- **Empfänger:** Die Auswahlkästchen erscheinen erst nach „Empfänger auswählen“. **Grund:** eine feste zusätzliche
+  Spalte bricht bei mittlerer Breite die Zeilen um, und die Liste springt beim Laden.
 
+Nachtrag nach der Abnahme (20.12.2026):
+
+- Gruppen einer Person ändert die Verwaltung aller Kunden nur auf der Seite der Person („Kunden und Gruppen“).
+  „Gruppen ändern“ in der Liste bleibt für alle anderen.
+- Der Sperrgrund kommt aus dem letzten Protokoll-Eintrag der Sperre; ohne Grund: „In der Benutzerliste gesperrt“.
+- Protokoll zum Zuweisen: „Art „Name“; neuer bzw. bisheriger Kunde; Nr.“. Bei Adresse und Website-Anbindung
+  ohne Nummer (sie gehören zum Kunden selbst). Ältere Einträge bleiben, wie sie sind.
 
 ## 2026-12-19 – Release-Kanal aus der Vorlage, neuer Name (Karte 7DB10F41)
 
@@ -1690,6 +1699,11 @@ Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. B
 - **Grund:** Zwei Wege zum selben Wert; nach der erzeugten Datei ohne Turnstile scheiterte jedes Speichern der Seite
   (422). Ein erzeugter Schlüssel ist lang genug und nie doppelt, die Prüfungen für getippte Werte entfallen.
 
+## 2026-12-20 – E2E: eine Umgebung für jeden Programmstart (Karte 8634AD31)
+
+- **Entscheidung:** Server, Unterkommandos und MCP-Prozess der E2E-Tests starten über `program()` in `tests/e2e.rs`;
+  nur Tests, die bewusst eine abweichende Umgebung prüfen, bauen ihren Start selbst.
+- **Grund:** Rest aus „Doppeltes zusammenführen“: dieselbe Umgebung stand viermal da und war schon auseinandergelaufen.
 
 ## 2026-12-19 – Tags zuordnen mit oder ohne Bestätigung, Gruppen (Karte BD23868F, Teil 1)
 

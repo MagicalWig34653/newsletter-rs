@@ -853,7 +853,6 @@ pub(super) async fn website_connection(
             .warnings
             .push("Die ersetzte Anbindung des Ziels ist danach gelöscht.".into());
     }
-    r.names.push("Website-Anbindung".into());
     Ok(())
 }
 
@@ -928,6 +927,7 @@ pub(super) async fn newsletter(
     }
     r.preview.needs_consent = true;
     r.preview.confirm_name = Some(r.preview.source.clone());
+    r.names.push(name.clone());
     r.preview.moves.insert(
         0,
         format!(

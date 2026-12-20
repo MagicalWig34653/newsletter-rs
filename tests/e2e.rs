@@ -68,6 +68,28 @@ async fn start_lokal(extra: &[(&str, &str)]) -> App {
     start_auf(None, None, extra, "localhost").await
 }
 
+/// The program with the environment every end-to-end start shares; callers add only what differs.
+fn program(db: &str, base: &str, smtp: &str) -> Command {
+    let (smtp_host, smtp_port) = smtp.rsplit_once(':').expect("E2E_SMTP_ADDR host:port");
+    let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
+    c.env_clear()
+        .env("DATABASE_URL", db)
+        .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
+        .env("NEWSLETTER_PUBLIC_URL", base)
+        .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
+        .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
+        .env("SMTP_HOST", smtp_host)
+        .env("SMTP_PORT", smtp_port)
+        // Mailpit speaks no TLS; plaintext only on explicit request (audit F4).
+        .env("SMTP_TLS", "none")
+        .env("SMTP_FROM", "newsletter@example.test")
+        // Mailpit and the fakes run on 127.0.0.1; without this switch the admin UI rejects internal
+        // mail server targets (dedicated tests turn it off).
+        .env("NEWSLETTER_MAILSERVER_INTERN", "an")
+        .env("RUST_LOG", "warn");
+    c
+}
+
 async fn start_auf(
     db: Option<String>,
     smtp: Option<String>,
@@ -79,28 +101,12 @@ async fn start_auf(
         None => testdb::fresh_url().await,
     };
     let smtp = smtp.unwrap_or_else(|| env("E2E_SMTP_ADDR"));
-    let (smtp_host, smtp_port) = smtp.rsplit_once(':').expect("E2E_SMTP_ADDR host:port");
     let port = free_port();
     let base = format!("http://{host}:{port}");
     let mut child = Proc(
-        Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
+        program(&db, &base, &smtp)
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
-            .env("DATABASE_URL", &db)
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("NEWSLETTER_PUBLIC_URL", &base)
-            .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
-            .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
-            .env("SMTP_HOST", smtp_host)
-            .env("SMTP_PORT", smtp_port)
-            // Mailpit spricht kein TLS; Klartext nur ausdrücklich (Audit F4).
-            .env("SMTP_TLS", "none")
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env("RUST_LOG", "warn")
             .env("NEWSLETTER_SEND_POLL_MS", "100")
-            // Mailpit und die Attrappen laufen auf 127.0.0.1; ohne diesen Schalter lehnt die Verwaltung
-            // interne Mailserver-Ziele ab (eigene Tests schalten ihn aus).
-            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
             .envs(extra.iter().copied())
             .stdout(Stdio::null())
             .spawn()
@@ -468,20 +474,7 @@ impl App {
 
     /// Ruft ein Unterkommando des Programms mit derselben Konfiguration auf (`benutzer anlegen …`).
     fn befehl(&self, args: &[&str]) -> (bool, String, String) {
-        let (h, p) = self.smtp.rsplit_once(':').unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
-            .env("DATABASE_URL", &self.db)
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("NEWSLETTER_PUBLIC_URL", &self.base)
-            .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
-            .env("SMTP_HOST", h)
-            .env("SMTP_PORT", p)
-            .env("SMTP_TLS", "none")
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env("RUST_LOG", "warn")
-            // Wie der Server im E2E-Bau: Mailpit liegt auf 127.0.0.1.
-            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
+        let out = program(&self.db, &self.base, &self.smtp)
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1402,19 +1395,7 @@ impl Mcp {
 impl App {
     /// Startet `newsletter mcp` mit derselben Konfiguration und führt die Begrüßung durch.
     fn mcp(&self, extra: &[(&str, &str)]) -> Mcp {
-        let (h, p) = self.smtp.rsplit_once(':').unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
-            .env("DATABASE_URL", &self.db)
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("NEWSLETTER_PUBLIC_URL", &self.base)
-            .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
-            .env("SMTP_HOST", h)
-            .env("SMTP_PORT", p)
-            .env("SMTP_TLS", "none")
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env("RUST_LOG", "warn")
-            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
+        let mut child = program(&self.db, &self.base, &self.smtp)
             .envs(extra.iter().copied())
             .arg("mcp")
             .stdin(Stdio::piped())
