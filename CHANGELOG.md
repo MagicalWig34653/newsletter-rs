@@ -14,6 +14,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   der Liste entfallen.
 
 ### Neu
+- Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
+  Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
+  Der Assistent nutzt dieselben Filter über `contacts`.
 - Mailchimp-Import: übernimmt die Spalte `TAGS` (fehlende Tags werden angelegt) und ergänzt bei erneutem Import
   fehlende Nachweise. Der Probelauf zeigt Tags mit Personenzahl, übernommene Angaben und nicht übernommene Spalten.
   Importierte Tags gelten nicht als eigene Eintragung: Versände an Tags erreichen diese Personen deswegen nicht.
@@ -25,6 +28,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Auf der Seite je Person: Name und Anmelde-Adresse ändern, von allen Geräten abmelden, „Verwaltet alle Kunden“
   sowie Anmeldung, Geräte und Verlauf. Wer schon eine Anmeldung eingerichtet hat, erfährt an der bisherigen Adresse
   von einer neuen. Auch über den Assistenten.
+
+### Behoben
+- „Verbindung testen“: SPF gilt nur noch als „in Ordnung“, wenn der Eintrag die Adresse des Mailservers erlaubt.
+  Sperrt er jeden Versand, steht „falsch“; lässt es sich nicht feststellen, „offen“ samt Anleitung. Für DKIM wird
+  ohne Selector kein Platzhalter-Name mehr zum Kopieren angeboten.
 
 ## [0.12.0] – 2026-12-20
 
