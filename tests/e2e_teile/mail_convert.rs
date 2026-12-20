@@ -1,6 +1,7 @@
-//! Converting a pasted mail into blocks (card 06C0B994), against the running program: the administration shows
-//! before and after and saves only on "Übernehmen"; the assistant has the same with a dry run. The test mail in
-//! Mailpit shows the same words and links as the pasted mail.
+//! Converting a pasted mail into blocks (card 06C0B994), against the running program: the administration gets
+//! before and after without saving ("Übernehmen" puts the blocks into the editor, which saves them like any
+//! change); the assistant has a dry run and saves with `execute`. The test mail in Mailpit shows the same words
+//! and links as the pasted mail.
 
 use super::*;
 use newsletter::html_read::{link_targets, parse, visible_words};
@@ -47,24 +48,23 @@ async fn test_mail_html(app: &App, w: &Verwalter, id: u64, subject: &str) -> Str
 }
 
 #[tokio::test]
-async fn pasted_mail_becomes_blocks_only_when_taken() {
+async fn administration_shows_before_and_after_and_saves_nothing() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
-    app.kontakt(&unique("convertreader"), "subscribed").await;
-    let subject = "Neuigkeiten Umwandeln";
     let id = app
         .ok_post(
             &w,
             "versaende",
-            json!({"betreff": subject, "text": "Neuigkeiten aus der Beispielpraxis", "html": MAILCHIMP}),
+            json!({"betreff": "Neuigkeiten Vergleich", "text": "Neuigkeiten", "html": MAILCHIMP}),
         )
         .await["id"]
         .as_u64()
         .expect("id");
-    let uri = format!("versaende/{id}/convert-blocks");
 
-    // Before and after: recognised parts, the rest kept; nothing saved yet.
-    let preview = app.ok_post(&w, &uri, json!({})).await;
+    // The editor sends the HTML it has; the answer is the blocks and the mail built from them.
+    let preview = app
+        .ok_post(&w, "mail-blocks/convert", json!({"html": MAILCHIMP}))
+        .await;
     assert_eq!(preview["found"]["headings"], 1, "{preview}");
     assert_eq!(preview["found"]["buttons"], 1, "{preview}");
     assert_eq!(preview["found"]["pieces"], 2, "{preview}");
@@ -72,48 +72,25 @@ async fn pasted_mail_becomes_blocks_only_when_taken() {
         preview["summary"],
         "Erkannt: 1 Überschrift, 1 Text, 1 Knopf, 1 Trennlinie. 2 HTML-Stücke bleiben, wie sie waren."
     );
-    assert_eq!(preview["before"], MAILCHIMP);
-    let after = preview["after"].as_str().expect("after");
-    assert!(after.contains(">Termin online buchen</a>"), "{after}");
     assert_eq!(preview["blocks"].as_array().unwrap().len(), 6);
-    assert_eq!(
-        html_of(&app, &w, id).await,
-        MAILCHIMP,
-        "unchanged until taken"
-    );
+    let after = preview["html"].as_str().expect("html");
+    assert!(after.contains(">Termin online buchen</a>"), "{after}");
+    same_words_and_links(MAILCHIMP, after);
+    assert_eq!(html_of(&app, &w, id).await, MAILCHIMP, "nothing saved");
 
-    // Taking an older state is refused: someone changed the draft in between.
+    // Nothing recognisable: a message for people.
     let (s, v) = app
-        .v_post(&w, &uri, json!({"execute": true, "revision": "older"}))
-        .await;
-    assert_eq!(s, 409, "{v}");
-    assert_eq!(html_of(&app, &w, id).await, MAILCHIMP);
-
-    // Taking it saves exactly what was shown.
-    let taken = app
-        .ok_post(
+        .v_post(
             &w,
-            &uri,
-            json!({"execute": true, "revision": preview["revision"]}),
+            "mail-blocks/convert",
+            json!({"html": "<table><tr><td>a</td><td>b</td></tr></table>"}),
         )
         .await;
-    assert_eq!(taken["saved"], true, "{taken}");
-    assert_eq!(html_of(&app, &w, id).await, preview["after"]);
-
-    // The test mail shows the same words and links as the pasted mail.
-    let sent = test_mail_html(&app, &w, id, subject).await;
-    same_words_and_links(MAILCHIMP, &sent);
-    assert!(sent.contains("abmelden"), "own footer: {sent}");
-
-    // A second time there is nothing to convert.
-    let (s, v) = app.v_post(&w, &uri, json!({})).await;
     assert_eq!(s, 422, "{v}");
-    assert_eq!(v["fehler"], "Dieser Entwurf besteht schon aus Bausteinen.");
-
-    // Without the right to edit, no conversion.
-    let reader = app.verwalter(&["Adresspflege"]).await;
-    let (s, _) = app.v_post(&reader, &uri, json!({})).await;
-    assert!(s == 403 || s == 404, "{s}");
+    assert!(
+        v["fehler"].as_str().unwrap().contains("sicher zu erkennen"),
+        "{v}"
+    );
 }
 
 #[tokio::test]

@@ -210,7 +210,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(mail_editor::render),
         )
         .route(
-            "/verwaltung/api/versaende/{id}/convert-blocks",
+            "/verwaltung/api/mail-blocks/convert",
             post(mail_editor::convert),
         )
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
