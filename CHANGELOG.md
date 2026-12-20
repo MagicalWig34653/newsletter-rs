@@ -14,6 +14,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   der Liste entfallen.
 
 ### Neu
+- Mailchimp-Import: übernimmt die Spalte `TAGS` (fehlende Tags werden angelegt) und ergänzt bei erneutem Import
+  fehlende Nachweise. Der Probelauf zeigt Tags mit Personenzahl, übernommene Angaben und nicht übernommene Spalten.
+  Importierte Tags gelten nicht als eigene Eintragung: Versände an Tags erreichen diese Personen deswegen nicht.
+  Auch über den Assistenten.
 - Versendete Newsletter „als neuen Entwurf übernehmen“; der versendete und sein Bericht bleiben.
 - Rechtegruppen umbenennen und beschreiben; den Namen des Newsletters unter „Einstellungen“ ändern.
 - Über den Assistenten: Kunden umbenennen, Einstellungen eines Kunden ansehen und ändern, Rechtegruppen ansehen und
