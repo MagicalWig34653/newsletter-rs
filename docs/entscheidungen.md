@@ -1888,6 +1888,9 @@ Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).
 - **Grund:** Lino 20.12.: „entweder oben oder unten ein Stück verdeckt und man scrollt immer hin und her“.
 - **Einstellungen und Mein Konto** sind lange Formulare, keine Überblicksseiten; sie scrollen weiter. Ohne
   Scrollen ginge dort nur mit Reitern (Umbau, nicht Teil dieser Karte).
+- **Beim Entwurf gehört die Höhe dem Textfeld** (Abnahme 20.12.): Die Tag-Auswahl ist nebeneinander zugeklappt
+  („Tags wählen“), der Satz, wer die Mail bekommt, steht immer da. Das Textfeld ist bei 1280 × 800 mindestens
+  260 px hoch (rund 12 Zeilen, vorher 6) und lässt sich größer ziehen; dann scrollt die Spalte, nicht die Seite.
 - **Beleg:** `e2e/layout.mjs` misst jede Seite bei 1440 × 900 und 1280 × 800.
 
 ## 2026-12-20 – Tests warten auf Zustand, nicht auf Zeit (Karte A1355D21)
