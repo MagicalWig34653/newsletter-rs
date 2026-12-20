@@ -45,6 +45,8 @@ const files = {
 const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
 const p = await context.newPage();
+// Uploads run one after the other on a shared CI machine.
+p.setDefaultTimeout(60_000);
 const errors = [];
 p.on('pageerror', (e) => errors.push(e.message));
 

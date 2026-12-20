@@ -702,10 +702,11 @@ impl Store {
     ) -> Result<Medium, Refusal> {
         let m = self.medium(id).await?;
         let uses = self.changeable(&m.token, edit).await?;
+        // A file that cannot be used is refused before anyone is asked about sent mail.
+        let p = prepare(original).await.map_err(Refusal::Invalid)?;
         if uses.in_sent && !confirm {
             return Err(Refusal::Confirm(uses));
         }
-        let p = prepare(original).await.map_err(Refusal::Invalid)?;
         // MariaDB assigns from left to right: the previous columns take the current values first.
         sqlx::query(
             "UPDATE media SET previous_mime = mime, previous_width = width, previous_height = height, \

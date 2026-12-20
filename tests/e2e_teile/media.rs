@@ -365,6 +365,20 @@ async fn md_replace_and_delete_ask_before_they_change_sent_mail() {
     );
     assert_eq!(app.fetch(&url).await.2, shown, "unchanged");
 
+    // A file that cannot be used is refused at once, before anyone is asked about the sent mail.
+    let heic = [&[0u8, 0, 0, 24][..], b"ftypheic", &[0u8; 64]].concat();
+    let (s, e) = app
+        .k_post(
+            &chef,
+            1,
+            &format!("media/{id}/replace"),
+            json!({"filename": "IMG_1.HEIC", "data": b64(&heic)}),
+        )
+        .await;
+    assert_eq!(s, 400, "{e}");
+    assert!(e["fehler"].as_str().unwrap_or("").contains("HEIC"), "{e}");
+    assert!(e.get("confirm_needed").is_none(), "{e}");
+
     let mut confirmed = replace.clone();
     confirmed["confirm"] = json!(true);
     let (s, m) = app
