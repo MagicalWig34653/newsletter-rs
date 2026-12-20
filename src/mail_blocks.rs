@@ -167,6 +167,26 @@ pub fn images_without_description(blocks: &[Block], ctx: &Context) -> Vec<usize>
         .collect()
 }
 
+/// Why the test mail cannot go out yet: an image without a description, or `None`.
+pub fn missing_description_message(blocks: &[Block], ctx: &Context) -> Option<String> {
+    let missing = images_without_description(blocks, ctx);
+    let names = match missing.as_slice() {
+        [] => return None,
+        [one] => format!("Das Bild in Baustein {one} hat"),
+        many => format!(
+            "Die Bilder in den Bausteinen {} haben",
+            many.iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    };
+    Some(format!(
+        "{names} noch keine Beschreibung. Bitte beim Bild eine Beschreibung eingeben: Sie steht da, wo das Bild \
+         nicht angezeigt wird, und wird vorgelesen. Dann geht die Test-Mail raus."
+    ))
+}
+
 impl Block {
     /// Name of the block as the UI shows it.
     pub fn label(&self) -> &'static str {
@@ -653,6 +673,24 @@ impl crate::store::Store {
             );
         }
         Ok(ctx)
+    }
+
+    /// The blocks of a campaign with their context and whether its text is the person's own; `None` for a mail
+    /// without blocks.
+    pub async fn campaign_block_context(
+        &self,
+        id: u64,
+        public_url: &str,
+    ) -> Result<Option<(Vec<Block>, Context, bool)>, crate::store::StoreError> {
+        let (json, text_manual) = self.campaign_blocks(id).await?;
+        let Some(json) = json else {
+            return Ok(None);
+        };
+        let Ok(blocks) = parse(&json) else {
+            return Ok(None);
+        };
+        let ctx = self.mail_context(&blocks, public_url).await?;
+        Ok(Some((blocks, ctx, text_manual)))
     }
 
     /// Blocks of a campaign (JSON) and whether its text is the person's own.

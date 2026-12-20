@@ -162,3 +162,120 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
     assert!(err, "{text}");
     assert!(text.contains("Baustein 1 (Knopf)"), "{text}");
 }
+
+/// A medium of customer 1 written straight into "Medien"; returns its id and token.
+async fn medium(app: &App, filename: &str, data: &[u8], alt: &str) -> (u64, String) {
+    let token = newsletter::links::new_token();
+    let r = sqlx::query(
+        "INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, alt_text, data, \
+         created_at) VALUES (1, ?, ?, 'image/png', 800, 400, ?, ?, ?, UTC_TIMESTAMP(3))",
+    )
+    .bind(&token)
+    .bind(filename)
+    .bind(data.len() as u32)
+    .bind(alt)
+    .bind(data)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    (r.last_insert_id(), token)
+}
+
+#[tokio::test]
+async fn image_blocks_by_link_or_embedded() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    app.kontakt(&unique("imagereader"), "subscribed").await;
+    let small = b"\x89PNG\r\n\x1a\n small picture".to_vec();
+    let (linked, linked_token) = medium(&app, "praxis.png", &small, "Blick in die Praxis").await;
+    let (big, big_token) = medium(&app, "gross.png", &vec![7u8; 310_000], "").await;
+
+    let blocks = json!([
+        {"type": "heading", "text": "Bilder"},
+        {"type": "image", "media": linked, "embed": false, "link": "https://example.test/praxis"},
+        {"type": "image", "media": big, "embed": true}
+    ]);
+    let id = app
+        .ok_post(
+            &w,
+            "versaende",
+            json!({"betreff": "Bilder", "text": "", "blocks": blocks}),
+        )
+        .await["id"]
+        .as_u64()
+        .unwrap();
+
+    // Without a description the test mail is refused and names the block.
+    let (s, v) = app
+        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .await;
+    assert_eq!(s, 409, "{v}");
+    let msg = v["fehler"].as_str().unwrap_or_default();
+    assert!(
+        msg.contains("Baustein 3") && msg.contains("Beschreibung"),
+        "{v}"
+    );
+    let mut mcp = app.mcp(&[]);
+    let (err, text, _) = mcp.werkzeug("check_draft", json!({"id": id}));
+    assert!(!err, "{text}");
+    assert!(text.contains("Beschreibung"), "{text}");
+    // Large embedded images: a hint in the spam check, never a block.
+    assert!(text.contains("eingebettet"), "{text}");
+    let (s, spam) = app.v_get(&w, &format!("versaende/{id}/spam-check")).await;
+    assert_eq!(s, 200);
+    assert!(spam.to_string().contains("eingebettet"), "{spam}");
+
+    // With a description the mail goes out: the first image by its link, the second as a part of the mail.
+    sqlx::query("UPDATE media SET alt_text = 'Großes Bild' WHERE id = ?")
+        .bind(big)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    app.ok_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .await;
+    let mail = app.mail_id(&w.email, "[Test] Bilder").await;
+    let html = mail_html(&app, &mail).await;
+    assert!(
+        html.contains(&format!("/media/{linked_token}/praxis.png")),
+        "linked image: {html}"
+    );
+    assert!(html.contains("alt=\"Blick in die Praxis\""), "{html}");
+    assert!(
+        html.contains("alt=\"Großes Bild\""),
+        "description added under Medien after saving: {html}"
+    );
+    assert!(
+        html.contains("href=\"https://example.test/praxis\""),
+        "{html}"
+    );
+    assert!(
+        html.contains(&format!("cid:media-{big_token}@newsletter")),
+        "{html}"
+    );
+    let m: Value = app
+        .http
+        .get(format!("{}/api/v1/message/{mail}", app.mailpit))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let inline = m["Inline"].as_array().cloned().unwrap_or_default();
+    assert_eq!(inline.len(), 1, "one embedded part: {m}");
+    assert_eq!(
+        inline[0]["ContentID"],
+        format!("media-{big_token}@newsletter")
+    );
+    assert_eq!(inline[0]["Size"], 310_000);
+
+    // The assistant builds the same mail.
+    let (err, text, data) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": "Bilder", "blocks": blocks}),
+    );
+    assert!(!err, "{text}");
+    let a = draft(&app, &w, id).await;
+    let b = draft(&app, &w, data["id"].as_u64().unwrap()).await;
+    assert_eq!(a["html"], b["html"]);
+}

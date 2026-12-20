@@ -1286,7 +1286,7 @@ pub async fn send_test(
 ) -> Result<(Campaign, u64), String> {
     to.parse::<lettre::Address>()
         .map_err(|e| format!("Adresse ungültig: {e}"))?;
-    let c = store.campaign(id).await.map_err(|e| e.to_string())?;
+    let mut c = store.campaign(id).await.map_err(|e| e.to_string())?;
     // Die Test-Mail sagt „noch nicht verschickt“ und trägt einen Freigabe-Code: nur für Entwürfe.
     // A paused send can be changed and then needs a new test mail, too.
     let paused = c.status == "paused";
@@ -1296,6 +1296,31 @@ pub async fn send_test(
              Versände; für einen neuen Newsletter einen neuen Entwurf anlegen.",
             zustand(&c.status)
         ));
+    }
+    // A mail from blocks is built again with what "Medien" holds now: a description or image changed there since
+    // the draft was saved shows in the test mail, and the approval code then belongs to that mail.
+    if let Some((blocks, ctx, text_manual)) = store
+        .campaign_block_context(id, &s.public_url)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        crate::mail_blocks::validate(&blocks, &ctx)?;
+        if let Some(m) = crate::mail_blocks::missing_description_message(&blocks, &ctx) {
+            return Err(m);
+        }
+        let html = crate::mail_blocks::render_html(&blocks, &ctx);
+        let text = if text_manual {
+            c.body_text.clone()
+        } else {
+            crate::mail_blocks::render_text(&blocks)
+        };
+        if c.body_html.as_deref() != Some(html.as_str()) || c.body_text != text {
+            store
+                .update_campaign(id, &c.subject, &text, Some(&html))
+                .await
+                .map_err(|e| e.to_string())?;
+            c = store.campaign(id).await.map_err(|e| e.to_string())?;
+        }
     }
     // For a paused send: how many still wait for it.
     let empfaenger = if paused {
