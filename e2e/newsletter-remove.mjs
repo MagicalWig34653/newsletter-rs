@@ -86,7 +86,7 @@ await images('paused');
 // Wieder einschalten.
 await button(`${NORTH} wieder einschalten`).click();
 await message(`„${NORTH}“ ist wieder eingeschaltet.`);
-assert.equal(await p.getByText('Stillgelegt', { exact: true }).count(), 0);
+await p.getByText('Stillgelegt', { exact: true }).waitFor({ state: 'detached' });
 await reader.reload();
 await reader.getByRole('button', { name: /anmelden|eintragen/i }).first().waitFor();
 

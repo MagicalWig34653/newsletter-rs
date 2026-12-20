@@ -26,7 +26,7 @@
   const LABELS: Record<WayKey, { title: string; hint: string }> = {
     system: { title: 'Anmeldeseite unter der Systemadresse', hint: 'Die Anmeldeseite dieses Programms, zum Beispiel aus Links in Ihren Mails.' },
     domain: { title: 'Anmeldeseite unter Ihrer Domain', hint: 'Dieselbe Seite unter Ihrer eigenen Adresse.' },
-    forms: { title: 'Formulare auf Ihrer Website', hint: 'Die Formulare, deren Code Sie unter „Formulare“ kopieren und in Ihre Website einfügen.' },
+    forms: { title: 'Formulare auf Ihrer Website', hint: 'Die Formulare, deren Code Sie unter „Formulare“ kopieren, und Anmeldungen, die Ihre Website mit der PHP-Bibliothek weiterreicht.' },
   };
   const STATE: Record<WayState['state'], string> = { on: 'geschützt', off: 'aus', not_set_up: 'noch nicht eingerichtet' };
 
