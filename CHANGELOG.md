@@ -13,6 +13,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Seitenanfang.
 
 ### Geändert
+- Der Release-Kanal heißt jetzt `NEWSLETTER_RELEASE_CHANNEL` und steht nicht mehr in `.env.example`:
+  Erstinstallationen nehmen `stable`. Der bisherige Name wird weiter gelesen, nichts ist zu ändern.
 - Ohne `NEWSLETTER_PUBLIC_URL` startet das Programm nicht mehr und sagt, was fehlt; bisher zeigten die Links in
   den Mails dann auf `localhost`. Compose und Swarm verlangen die Angabe schon.
 - Bei genau einem Empfänger heißt es „an 1 angemeldeten Empfänger“.
