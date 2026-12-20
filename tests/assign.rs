@@ -1105,15 +1105,29 @@ async fn customer_admin_edits_members_only_within_the_customer() {
         e.get(&admin, &uri(other, "")).await,
         e.post(&admin, &uri(other, "/name"), json!({"name": "X"}))
             .await,
-        e.post(&admin, &uri(other, "/email"), json!({"email": "x@example.test"}))
-            .await,
+        e.post(
+            &admin,
+            &uri(other, "/email"),
+            json!({"email": "x@example.test"}),
+        )
+        .await,
         e.post(&admin, &uri(other, "/sign-out"), json!({})).await,
     ] {
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
     }
 
-    // Also with access elsewhere: visible, but the account stays untouched and closed.
+    // Also with access elsewhere: visible, but the account stays untouched and closed, and it does
+    // not say who created it (that can be someone of the other customer).
+    e.run(&format!(
+        "UPDATE users SET created_by = {other} WHERE id IN ({both}, {own})"
+    ))
+    .await;
+    assert_eq!(
+        e.get(&admin, &uri(own, "")).await.ok()["created_by"],
+        "Sven"
+    );
     let page = e.get(&admin, &uri(both, "")).await.ok();
+    assert_eq!(page["created_by"], Value::Null, "{page}");
     assert_eq!(page["customers"].as_array().unwrap().len(), 1, "{page}");
     assert!(page["may"]["account"].is_string(), "{page}");
     assert_eq!(page["devices"]["sessions"], json!([]), "{page}");
@@ -1125,12 +1139,7 @@ async fn customer_admin_edits_members_only_within_the_customer() {
         ("/manages-all", json!({"on": true})),
     ] {
         let r = e.post(&admin, &uri(both, tail), body).await;
-        assert!(
-            !r.status.is_success(),
-            "{tail}: {} {}",
-            r.status,
-            r.body
-        );
+        assert!(!r.status.is_success(), "{tail}: {} {}", r.status, r.body);
     }
     assert_eq!(
         e.text(&format!("SELECT name FROM users WHERE id = {both}"))
@@ -1142,10 +1151,7 @@ async fn customer_admin_edits_members_only_within_the_customer() {
     let page = e.get(&admin, &uri(admin_id, "")).await.ok();
     assert_eq!(page["own"], true, "{page}");
     assert!(page["may"]["account"].is_string(), "{page}");
-    for (tail, body) in [
-        ("/name", json!({"name": "X"})),
-        ("/sign-out", json!({})),
-    ] {
+    for (tail, body) in [("/name", json!({"name": "X"})), ("/sign-out", json!({}))] {
         let r = e.post(&admin, &uri(admin_id, tail), body).await;
         assert!(!r.status.is_success(), "{tail}: {}", r.body);
     }
@@ -1214,5 +1220,8 @@ async fn manages_all_reaches_every_customer_and_can_be_handed_on() {
     e.post(&chef, &format!("{uri}/manages-all"), json!({"on": false}))
         .await
         .ok();
-    assert_eq!(e.get(&chef, &uri).await.ok()["person"]["manages_all"], false);
+    assert_eq!(
+        e.get(&chef, &uri).await.ok()["person"]["manages_all"],
+        false
+    );
 }

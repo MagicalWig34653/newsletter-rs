@@ -87,12 +87,11 @@ impl App {
     /// Who manages all customers, as after setting up the server.
     async fn chef(&self) -> Verwalter {
         let chef = self.verwalter(&["Verwaltung"]).await;
-        let manages_all: bool =
-            sqlx::query_scalar("SELECT superadmin FROM users WHERE email = ?")
-                .bind(&chef.email)
-                .fetch_one(self.store.pool())
-                .await
-                .unwrap();
+        let manages_all: bool = sqlx::query_scalar("SELECT superadmin FROM users WHERE email = ?")
+            .bind(&chef.email)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap();
         assert!(manages_all);
         chef
     }
@@ -107,8 +106,12 @@ impl App {
 /// Change everything about the person and check that the page shows it.
 async fn edit_everything(app: &App, chef: &Verwalter, id: u64, state: &str) {
     let new_name = format!("Neuer Name {state}");
-    app.ok_post(chef, &format!("people/{id}/name"), json!({"name": new_name}))
-        .await;
+    app.ok_post(
+        chef,
+        &format!("people/{id}/name"),
+        json!({"name": new_name}),
+    )
+    .await;
     let new_email = unique("neu");
     app.ok_post(
         chef,
@@ -166,7 +169,9 @@ async fn people_active_person_can_be_edited() {
     assert_eq!(page["sign_in"]["password"], true, "{page}");
     edit_everything(&app, &chef, id, "aktiv").await;
     // Who had set up a sign-in hears about the new address at the old one.
-    let notice = app.mail_id(&old, "Ihre Anmelde-Adresse wurde geändert").await;
+    let notice = app
+        .mail_id(&old, "Ihre Anmelde-Adresse wurde geändert")
+        .await;
     assert!(app.mail_text(&notice).await.contains("neu"), "{old}");
 }
 
@@ -231,10 +236,7 @@ async fn people_assistant_edits_a_blocked_person() {
     let mut mcp = app.mcp(&[]);
 
     let (err, text, d) = mcp.werkzeug("person", json!({"email": email}));
-    assert!(
-        !err && d["person"]["blocked"] == true,
-        "{text}"
-    );
+    assert!(!err && d["person"]["blocked"] == true, "{text}");
 
     let new_email = unique("assistant");
     let mut args = json!({"email": email, "name": "Mia Neu", "new_email": new_email});

@@ -287,12 +287,16 @@ pub async fn page(
 
     // Who must not change the account does not get to look into it either.
     let open = own || may.account.is_none();
-    let created_by = sqlx::query_scalar(
-        "SELECT c.name FROM users u JOIN users c ON c.id = u.created_by WHERE u.id = ?",
-    )
-    .bind(id)
-    .fetch_optional(st.pool())
-    .await?;
+    let created_by = if open {
+        sqlx::query_scalar(
+            "SELECT c.name FROM users u JOIN users c ON c.id = u.created_by WHERE u.id = ?",
+        )
+        .bind(id)
+        .fetch_optional(st.pool())
+        .await?
+    } else {
+        None
+    };
     Ok(Page {
         customers,
         own,
