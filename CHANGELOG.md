@@ -32,6 +32,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   von einer neuen. Auch über den Assistenten.
 
 ### Behoben
+- Mailchimp-Import: Der Bericht spricht nach dem Speichern in der Vergangenheit, die Spaltenköpfe in „Je Status“
+  haben am Handy Abstand, und beim Kontakt steht als Einwilligungstext „aus Mailchimp übernommen“.
 - „Verbindung testen“: SPF gilt nur noch als „in Ordnung“, wenn der Eintrag die Adresse des Mailservers erlaubt.
   Sperrt er jeden Versand, steht „falsch“; lässt es sich nicht feststellen, „offen“ samt Anleitung. Für DKIM wird
   ohne Selector kein Platzhalter-Name mehr zum Kopieren angeboten.

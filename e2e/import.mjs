@@ -111,6 +111,14 @@ assert.ok(fields.includes('Zeitpunkt der Anmeldung: 3 Personen') && fields.inclu
 assert.ok((await p.getByTestId('import-ignoriert').innerText()).includes('First Name, Last Name, MEMBER_RATING'));
 assert.equal(await notices(), 2, 'notice in the dialog and in the dry run');
 await shoot('import-dialog-notice', p.locator('h1'));
+// On a phone the column heads of "Je Status" must not run into each other.
+await p.setViewportSize({ width: 390, height: 844 });
+const gaps = await p.getByRole('heading', { name: 'Je Status' }).locator('xpath=following-sibling::table[1]').locator('thead th').evaluateAll((cells) => {
+  const boxes = cells.map((cell) => { const r = document.createRange(); r.selectNodeContents(cell); return r.getBoundingClientRect(); });
+  return boxes.slice(1).map((box, i) => box.left - boxes[i].right);
+});
+assert.ok(gaps.length === 3 && gaps.every((gap) => gap >= 6), `column heads touch: ${gaps}`);
+await p.setViewportSize({ width: 1280, height: 800 });
 await shoot('import-dry-run', p.getByRole('heading', { name: '2. Bericht' }));
 await shoot('import-dry-run-tags', p.getByRole('heading', { name: 'Tags', exact: true }));
 
@@ -122,12 +130,17 @@ assert.deepEqual(await rows(), [
   'Rundbrief Herbst neu angelegt 1 1',
   'Vortrag, abends neu angelegt 1 1',
 ]);
+// Saved means past tense.
+const saved = await p.getByTestId('import-posten').innerText();
+assert.ok(saved.includes('sind hinzugekommen') && saved.includes('Stand angepasst') && !/kommen hinzu|wird angepasst/.test(saved), saved);
 await shoot('import-done', p.getByRole('heading', { name: '2. Bericht' }));
 
 await p.goto(`${BASE}/verwaltung/empfaenger`);
 await p.locator('table').getByRole('link', { name: 'tags-anna@example.test' }).click();
 await p.getByText('„Kurse“ wurde aus Mailchimp übernommen, ohne eigene Bestätigung.').waitFor();
 await p.getByText('„Vortrag, abends“ wurde aus Mailchimp übernommen, ohne eigene Bestätigung.').waitFor();
+// No system name on the contact page.
+assert.ok(!(await p.getByRole('main').innerText()).includes('mailchimp-import'), 'system name on the contact page');
 await shoot('contact-with-tags', p.getByText('„Kurse“ wurde aus Mailchimp übernommen, ohne eigene Bestätigung.'));
 
 // ---------------------------------------------------------------- second run changes nothing
