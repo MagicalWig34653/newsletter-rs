@@ -667,7 +667,21 @@ impl Store {
         .bind(millis(now - chrono::Duration::days(1)))
         .fetch_all(self.pool())
         .await?;
-        Ok(zeilen
+        let confirmations: Vec<(u64, i64, i64, i64)> = sqlx::query_as(
+            "SELECT s.id, \
+               CAST(COALESCE(SUM(q.sent_at > ? OR q.sent_at IS NULL), 0) AS SIGNED), \
+               CAST(COALESCE(SUM(q.sent_at > ? OR q.sent_at IS NULL), 0) AS SIGNED), \
+               CAST(COALESCE(SUM(q.sent_at > ? OR q.sent_at IS NULL), 0) AS SIGNED) \
+             FROM confirmation_queue q JOIN mailserver s ON s.mandant_id = q.mandant_id AND s.standard = 1 \
+             WHERE q.sent_at > ? OR q.locked_at IS NOT NULL GROUP BY s.id",
+        )
+        .bind(millis(now - chrono::Duration::minutes(1)))
+        .bind(millis(now - chrono::Duration::hours(1)))
+        .bind(millis(now - chrono::Duration::days(1)))
+        .bind(millis(now - chrono::Duration::days(1)))
+        .fetch_all(self.pool())
+        .await?;
+        let mut counts: std::collections::HashMap<u64, crate::versand::SendCounts> = zeilen
             .into_iter()
             .filter_map(|(ms, m, h, d)| {
                 ms.map(|ms| {
@@ -681,7 +695,14 @@ impl Store {
                     )
                 })
             })
-            .collect())
+            .collect();
+        for (server, minute, hour, day) in confirmations {
+            let c = counts.entry(server).or_default();
+            c.minute += minute as u64;
+            c.hour += hour as u64;
+            c.day += day as u64;
+        }
+        Ok(counts)
     }
 }
 

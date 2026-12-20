@@ -166,6 +166,19 @@ pub(super) async fn move_contacts(
         }
         let person = existing.as_ref().map_or(id, |e| e.0);
         move_tags(c, r, id, person, &email).await?;
+        // Contact groups belong to the old customer; a waiting confirmation mail follows the person.
+        sqlx::query("DELETE FROM contact_group_members WHERE contact_id = ?")
+            .bind(id)
+            .execute(&mut *c)
+            .await?;
+        sqlx::query(
+            "UPDATE IGNORE confirmation_queue SET contact_id = ?, mandant_id = ? WHERE contact_id = ?",
+        )
+        .bind(person)
+        .bind(r.target)
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
         if let Some((kept, kept_status)) = existing {
             r.preview.existing.push(format!(
                 "{email} gibt es beim Ziel schon: Beides wird zu einem Eintrag, {}.",
@@ -249,6 +262,16 @@ async fn move_tags(
             None => None,
         };
         move_signup(c, signup, r.target, new, Some(to)).await?;
+        if let (Some(old), Some(new)) = (tag, new) {
+            sqlx::query(
+                "UPDATE IGNORE confirmation_queue SET tag_id = ? WHERE contact_id = ? AND tag_id = ?",
+            )
+            .bind(new)
+            .bind(from)
+            .bind(old)
+            .execute(&mut *c)
+            .await?;
+        }
     }
     Ok(())
 }
