@@ -25,6 +25,8 @@ mod customer_lifecycle;
 mod draft_delete;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
+#[path = "e2e_teile/mail_blocks.rs"]
+mod mail_blocks;
 #[path = "e2e_teile/mail_servers.rs"]
 mod mail_servers;
 #[path = "e2e_teile/people.rs"]

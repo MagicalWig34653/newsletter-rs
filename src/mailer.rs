@@ -16,6 +16,17 @@ pub struct Mail {
     pub headers: Vec<(String, String)>,
     /// HTML-Fassung; gesetzt ergibt das eine multipart/alternative-Mail.
     pub html: Option<String>,
+    /// Images sent inside the mail, referenced in the HTML as `cid:` (multipart/related).
+    pub inline: Vec<InlineImage>,
+}
+
+/// An image inside the mail (image block "einbetten").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InlineImage {
+    /// Content-ID without angle brackets, as in `cid:` of the HTML.
+    pub cid: String,
+    pub mime: String,
+    pub data: Vec<u8>,
 }
 
 /// Fehler beim Versand: vorübergehend (erneut versuchen) oder endgültig.
@@ -84,6 +95,7 @@ pub fn confirm_mail(sender_name: &str, liste: Option<&str>, to: &str, link: &str
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 
@@ -111,6 +123,7 @@ pub fn vormerk_mail(
         body: format!("{text}\n\nBestätigen:\n{ja}\n\nAustragen:\n{nein}\n"),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 
@@ -157,6 +170,7 @@ pub fn welcome_mail(
         ),
         headers,
         html: None,
+        inline: vec![],
     }
 }
 
@@ -200,6 +214,7 @@ pub fn unsubscribe_link_mail(
         body: format!("Guten Tag,\n\n{text}\n\nFreundliche Grüße\nIhr Team von {sender_name}\n"),
         headers,
         html: None,
+        inline: vec![],
     }
 }
 
@@ -292,6 +307,7 @@ pub fn campaign_mail(
         body,
         headers,
         html,
+        inline: vec![],
     }
 }
 
@@ -364,8 +380,25 @@ pub fn build(
             HeaderName::new_from_ascii(k.clone()).map_err(|e| format!("Kopfzeile {k:?}: {e}"))?;
         b = b.raw_header(HeaderValue::new(name, v.clone()));
     }
+    use lettre::message::{Attachment, MultiPart, SinglePart};
     match &mail.html {
-        Some(html) => b.multipart(lettre::message::MultiPart::alternative_plain_html(
+        Some(html) if !mail.inline.is_empty() => {
+            // Embedded images: text | (HTML + images); the HTML refers to them by `cid:`.
+            let mut related = MultiPart::related().singlepart(SinglePart::html(html.clone()));
+            for img in &mail.inline {
+                let mime = ContentType::parse(&img.mime)
+                    .map_err(|e| format!("Bildtyp {:?}: {e}", img.mime))?;
+                related = related.singlepart(
+                    Attachment::new_inline(img.cid.clone()).body(img.data.clone(), mime),
+                );
+            }
+            b.multipart(
+                MultiPart::alternative()
+                    .singlepart(SinglePart::plain(mail.body.clone()))
+                    .multipart(related),
+            )
+        }
+        Some(html) => b.multipart(MultiPart::alternative_plain_html(
             mail.body.clone(),
             html.clone(),
         )),
@@ -678,6 +711,7 @@ mod tests {
             body: "Hallo Welt äöü\n".into(),
             headers,
             html: None,
+            inline: vec![],
         });
         assert!(
             r.contains("From: Beispielpraxis <newsletter@example.test>"),
@@ -781,6 +815,34 @@ mod tests {
     }
 
     #[test]
+    fn embedded_images_make_a_related_part() {
+        let m = Mail {
+            to: "a@example.test".into(),
+            subject: "Bild".into(),
+            body: "Text".into(),
+            headers: vec![],
+            html: Some("<p><img src=\"cid:media-tok@newsletter\" alt=\"Logo\"></p>".into()),
+            inline: vec![InlineImage {
+                cid: "media-tok@newsletter".into(),
+                mime: "image/png".into(),
+                data: vec![137, 80, 78, 71],
+            }],
+        };
+        let r = raw(&m);
+        assert!(r.contains("multipart/alternative"), "{r}");
+        assert!(r.contains("multipart/related"), "{r}");
+        assert!(r.contains("Content-ID: <media-tok@newsletter>"), "{r}");
+        assert!(r.contains("Content-Disposition: inline"), "{r}");
+        assert!(r.contains("Content-Type: image/png"), "{r}");
+        // Without embedded images nothing changes.
+        let plain = raw(&Mail {
+            inline: vec![],
+            ..m
+        });
+        assert!(!plain.contains("multipart/related"), "{plain}");
+    }
+
+    #[test]
     fn newsletter_mit_html_ist_multipart_alternative() {
         let k = kampagne(Some(
             "<html><body><p>Hallo &amp; willkommen</p></body></html>",
@@ -838,6 +900,7 @@ mod tests {
             body: "b".into(),
             headers: vec![],
             html: None,
+            inline: vec![],
         };
         let cases = [
             Mail {

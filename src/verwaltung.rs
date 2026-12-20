@@ -199,6 +199,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
         .route("/verwaltung/api/drafts/delete", post(drafts_delete))
+        .route(
+            "/verwaltung/api/mail-blocks/render",
+            post(mail_editor::render),
+        )
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
         .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
@@ -614,6 +618,7 @@ mod assignments;
 mod contact_groups;
 mod customers;
 mod link_address;
+mod mail_editor;
 mod people;
 mod tags;
 mod ways;
@@ -831,6 +836,7 @@ async fn konto_sperre_melden(a: &App, user_id: u64) {
             ),
             headers: vec![],
             html: None,
+            inline: vec![],
         };
         a.outbox.send("Meldung Kontosperre", ms.clone(), mail);
     }
@@ -1049,6 +1055,7 @@ pub(crate) fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> cra
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 
@@ -1404,6 +1411,7 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 ),
                 headers: vec![],
                 html: None,
+                inline: vec![],
             };
             klick.fertig();
             a.outbox.send("Mail zur neuen Anmelde-Adresse", ms, mail);
@@ -1435,6 +1443,7 @@ pub(crate) fn address_changed_mail(sender: &str, to: &str, new: &str) -> crate::
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 
@@ -3736,6 +3745,7 @@ pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::ma
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 
