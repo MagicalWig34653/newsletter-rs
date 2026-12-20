@@ -59,13 +59,17 @@ pub struct Mandant {
     pub link_mode: String,
     /// Checked base of all reader links (`https://news.…`); `None`: the address of the newsletter system.
     pub link_url: Option<String>,
+    /// Deactivated since then (see [`crate::customer_lifecycle`]).
+    pub archived_at: Option<chrono::NaiveDateTime>,
+    pub archived_by: Option<String>,
 }
 
 macro_rules! select_mandant {
     ($rest:literal) => {
         concat!(
             "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
-            "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url FROM mandanten ",
+            "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, ",
+            "archived_at, archived_by FROM mandanten ",
             $rest
         )
     };
@@ -249,6 +253,13 @@ pub async fn liste(st: &Store) -> Result<Vec<Mandant>, StoreError> {
         .await?)
 }
 
+/// The customers that are not deactivated: everything a person can choose.
+pub async fn active(st: &Store) -> Result<Vec<Mandant>, StoreError> {
+    let mut customers = liste(st).await?;
+    customers.retain(|m| m.archived_at.is_none());
+    Ok(customers)
+}
+
 pub async fn je_kennung(st: &Store, kennung: &str) -> Result<Mandant, StoreError> {
     sqlx::query_as(select_mandant!("WHERE kennung = ?"))
         .bind(kennung)
@@ -314,10 +325,15 @@ pub async fn anlegen(
     let mut kennung = basis.clone();
     let mut n = 1;
     loop {
-        let da: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mandanten WHERE kennung = ?")
-            .bind(&kennung)
-            .fetch_one(&mut *tx)
-            .await?;
+        // Never the address of a deleted customer: links in its old mails must not lead to the new one.
+        let da: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COUNT(*) FROM mandanten WHERE kennung = ?) \
+             + (SELECT COUNT(*) FROM deleted_customers WHERE customer_key = ?)",
+        )
+        .bind(&kennung)
+        .bind(&kennung)
+        .fetch_one(&mut *tx)
+        .await?;
         if da == 0 {
             break;
         }
