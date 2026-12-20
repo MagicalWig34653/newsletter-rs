@@ -311,3 +311,104 @@ async fn audit_log_shows_failed_logins_without_the_address_of_the_visitor() {
     assert!(text.contains("Anmeldung fehlgeschlagen"), "{text}");
     assert!(!text.contains("198.51.100.77"), "{text}");
 }
+
+impl App {
+    async fn audit_csv(&self, w: &Verwalter, query: &str) -> (u16, String, String) {
+        let r = self
+            .http
+            .get(format!(
+                "{}/verwaltung/api/audit-log/export?{query}",
+                self.base
+            ))
+            .header("cookie", format!("nl_verwaltung={}", w.token))
+            .send()
+            .await
+            .unwrap();
+        let s = r.status().as_u16();
+        let kind = r
+            .headers()
+            .get("content-type")
+            .map(|v| v.to_str().unwrap().to_string())
+            .unwrap_or_default();
+        (s, kind, r.text().await.unwrap())
+    }
+}
+
+/// The CSV holds exactly the entries of the filter, in words, without addresses; without the right there is none.
+/// The last change of an object is one short answer for the object pages.
+#[tokio::test]
+async fn audit_log_csv_has_exactly_the_filtered_entries_and_needs_the_right() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let email = unique("csv");
+    app.kontakt(&email, "subscribed").await;
+    let (_, c) = app
+        .v_post(
+            &w,
+            "versaende",
+            json!({"betreff": "Herbstfest", "text": "Hallo"}),
+        )
+        .await;
+    let draft = c["id"].as_u64().unwrap();
+    let (_, t) = app
+        .v_post(&w, "tags", json!({"name": "=Kurs", "kennung": "kurs"}))
+        .await;
+    let tag = t["id"].as_u64().unwrap();
+
+    let (s, kind, all) = app.audit_csv(&w, "").await;
+    assert_eq!(s, 200, "{all}");
+    assert!(kind.starts_with("text/csv"), "{kind}");
+    assert_eq!(all.lines().count(), 1 + 3, "{all}");
+    assert!(
+        all.lines()
+            .next()
+            .unwrap()
+            .starts_with("Zeit;Wer;Bereich;Was;Objekt;Einzelheiten")
+    );
+
+    let (s, _, drafts) = app.audit_csv(&w, "area=drafts").await;
+    assert_eq!(s, 200);
+    assert_eq!(drafts.lines().count(), 2, "{drafts}");
+    assert!(
+        drafts.contains("Entwurf angelegt") && drafts.contains("Herbstfest"),
+        "{drafts}"
+    );
+    assert!(!drafts.contains("Tag angelegt"), "{drafts}");
+
+    // Formulas from names stay text in a spreadsheet; no address of a recipient anywhere.
+    let (_, _, tags) = app
+        .audit_csv(&w, &format!("object_type=tag&object_id={tag}"))
+        .await;
+    assert_eq!(tags.lines().count(), 2, "{tags}");
+    assert!(tags.contains("'=Kurs"), "{tags}");
+    assert!(!all.contains(&email), "{all}");
+    let (s, ..) = app.audit_csv(&w, "from=gestern").await;
+    assert_eq!(s, 400);
+
+    // Last change of an object.
+    let (s, last) = app
+        .v_get(
+            &w,
+            &format!("audit-log/last?object_type=campaign&object_id={draft}"),
+        )
+        .await;
+    assert_eq!(s, 200, "{last}");
+    assert_eq!(last["who"], "Leitung", "{last}");
+    assert_eq!(last["text"], "Entwurf angelegt", "{last}");
+    let (s, last) = app
+        .v_get(&w, "audit-log/last?object_type=campaign&object_id=999999")
+        .await;
+    assert_eq!(s, 200, "{last}");
+    assert!(last.is_null(), "{last}");
+
+    let nobody = app.verwalter(&["Adresspflege"]).await;
+    let (s, ..) = app.audit_csv(&nobody, "").await;
+    assert_eq!(s, 403);
+    let (s, last) = app
+        .v_get(
+            &nobody,
+            &format!("audit-log/last?object_type=campaign&object_id={draft}"),
+        )
+        .await;
+    assert_eq!(s, 403, "{last}");
+}

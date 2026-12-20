@@ -716,6 +716,50 @@ pub async fn list(st: &Store, f: &Filter, may: impl Fn(&str) -> bool) -> Result<
     })
 }
 
+/// How long entries are kept (card 2B753129): two years.
+pub const RETENTION_DAYS: i64 = 730;
+
+/// Deletes the entries older than the retention of every customer; the run is system wide, so it names no customer.
+pub async fn purge(pool: &sqlx::MySqlPool, now: DateTime<Utc>) -> Result<u64, StoreError> {
+    let before = (now - chrono::Duration::days(RETENTION_DAYS)).naive_utc();
+    let mut deleted = 0;
+    loop {
+        // nl-frei: system run: audit log of all customers, older than the retention
+        let n = sqlx::query("DELETE FROM audit_log WHERE at < ? LIMIT 5000")
+            .bind(before)
+            .execute(pool)
+            .await?
+            .rows_affected();
+        deleted += n;
+        if n < 5000 {
+            return Ok(deleted);
+        }
+    }
+}
+
+/// Most rows a CSV holds; the page asks for a narrower filter beyond it.
+pub const MAX_EXPORT: usize = 50_000;
+
+/// Every entry of the filter, newest first, for the CSV. `limit` and `before` of the filter are ignored.
+pub async fn all(
+    st: &Store,
+    f: &Filter,
+    may: impl Fn(&str) -> bool,
+) -> Result<Vec<Entry>, StoreError> {
+    let mut f = f.clone();
+    f.limit = Some(MAX_PAGE);
+    f.before = None;
+    let mut out = Vec::new();
+    loop {
+        let page = list(st, &f, &may).await?;
+        f.before = page.entries.last().map(|e| e.id);
+        out.extend(page.entries);
+        if !page.more || out.len() >= MAX_EXPORT {
+            return Ok(out);
+        }
+    }
+}
+
 /// Who acted, also without a signed-in person; the flag says it went through the assistant.
 pub fn who(name: Option<String>, actor: &str) -> (String, bool) {
     let assistant = actor == "mcp";
