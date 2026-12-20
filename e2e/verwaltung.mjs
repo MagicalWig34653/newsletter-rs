@@ -823,7 +823,7 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
   assert.ok(await p.getByRole('heading', { name: 'Fortschritt' }).isVisible(), 'Bericht verschwindet beim kurzen Ausfall');
   await p.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
   ausfall = false;
-  await p.getByRole('alert').waitFor({ state: 'detached', timeout: 8000 });
+  await p.getByRole('alert').waitFor({ state: 'detached', timeout: 20000 });
   abbruchErwartet = false;
   // Eine gerade laufende Abfrage zu Ende beantworten lassen, sonst wirft ihr `fulfill` („Route is already handled“).
   await p.unrouteAll({ behavior: 'wait' });

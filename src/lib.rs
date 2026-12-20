@@ -2,6 +2,7 @@
 
 pub mod abos;
 pub mod anmeldung;
+pub mod assign;
 pub mod benutzer;
 pub mod config;
 pub mod fotos;
@@ -20,6 +21,7 @@ pub mod mcp;
 pub mod newsletter;
 pub mod oauth;
 pub mod passkey;
+pub mod people;
 pub mod proxy;
 pub mod rechte;
 pub mod schluessel;

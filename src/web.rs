@@ -1430,14 +1430,28 @@ async fn website_form_signup(
             "Zu viele Versuche. Bitte warten Sie kurz.",
         );
     }
-    let way = match a.o.store.way_public(&request.form_id).await {
-        Ok((customer_id, way))
-            if customer_id == customer.id && way.integration == crate::ways::Integration::Php =>
-        {
-            way
-        }
+    let (owner, way) = match a.o.store.way_public(&request.form_id).await {
+        Ok((owner, way)) if way.integration == crate::ways::Integration::Php => (owner, way),
         Ok(_) | Err(StoreError::NotFound) => return form_not_found(),
         Err(error) => return failure("Read opt-in form", error),
+    };
+    // A form assigned to another customer still takes submissions of its former website for a while.
+    let customer = if owner == customer.id {
+        customer
+    } else {
+        match a
+            .o
+            .store
+            .was_form_customer(&request.form_id, customer.id, now)
+            .await
+        {
+            Ok(true) => match a.o.store.fuer(owner).kunde().await {
+                Ok(current) => current,
+                Err(error) => return failure("Read opt-in form", error),
+            },
+            Ok(false) => return form_not_found(),
+            Err(error) => return failure("Read opt-in form", error),
+        }
     };
     submit_way(&a, &customer, way, request.entry, ip, now).await
 }
@@ -1843,10 +1857,17 @@ async fn website_link(
             json!({"fehler": "action"}),
         );
     }
-    match crate::link_address::token_customer(&a.o.store, &b.token).await {
-        Ok(Some(m)) if m == kunde.id => {}
-        Ok(_) => return invalid(StatusCode::NOT_FOUND),
+    // After an assignment the old customer's website may still carry the link: it acts for the current owner.
+    let ours = match crate::link_address::token_customer(&a.o.store, &b.token).await {
+        Ok(Some(m)) => match crate::link_address::same_link_group(&a.o.store, m, kunde.id).await {
+            Ok(v) => v,
+            Err(e) => return failure("Link zuordnen", e),
+        },
+        Ok(None) => false,
         Err(e) => return failure("Link zuordnen", e),
+    };
+    if !ours {
+        return invalid(StatusCode::NOT_FOUND);
     }
     let ip = b
         .reader_ip

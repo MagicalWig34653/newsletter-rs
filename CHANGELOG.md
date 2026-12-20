@@ -27,6 +27,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Newsletter-Auswahl einer Gruppe werden zusammen gespeichert oder gar nicht.
 
 ### Neu
+- „Anderem Kunden zuweisen“ für Personen, Gruppen, Empfänger, Newsletter, Tags, Formulare, Entwürfe und Versände,
+  Mailserver, Adresse in E-Mails und Website-Anbindung, mit Vorschau, was mitgeht; nur für Personen, die alle Kunden
+  verwalten. Abmelde- und Bestätigungs-Links aus bereits verschickten Mails bleiben gültig.
+- Seite je Person: alle Kunden mit Gruppen ansehen, hinzufügen, entfernen, verschieben. Beides auch beim Assistenten
+  und über MCP (`people`, `person_customers`, `customer_assign`).
 - Spam-Einschätzung vor der Freigabe: Am Entwurf steht unter „Test und Freigabe“, ob der Newsletter nach Werbemüll
   aussieht, mit verständlichen Hinweisen (Links, Betreff, Bilder, Absender). Sie warnt nur, rechnet im eigenen
   Programm und gibt nichts an fremde Dienste. Auch im Chat mit dem Assistenten.
@@ -80,6 +85,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   gilt sofort, es geht keine Mail raus, der Einwilligungsnachweis wird trotzdem gespeichert. Wer sich früher
   abgemeldet oder ausgetragen hat, bekommt weiterhin die Bestätigungs-Mail. Die PHP-Bibliothek meldet `sofort`.
   Neue Datenbank-Migration `0029`; vor dem Update wie gewohnt sichern.
+- Seite je Person für die Verwaltung aller Kunden (Benutzerliste → „Kunden“): bei weiteren Kunden Zugang geben,
+  Gruppen setzen, zu einem anderen Kunden verschieben, entfernen. Den letzten Kunden zu entfernen sperrt nach
+  Rückfrage den Zugang. Wer neu Zugang bekommt, erhält eine Hinweis-Mail. Dasselbe im Assistenten mit den
+  Werkzeugen `personen` und `person_kunde`. Alles steht im Protokoll.
 - Interessentenliste: Die eigene Website kann Personen über die PHP-Bibliothek (`vormerken`) für ein Angebot
   vormerken. Erst der Klick in der Mail setzt den Tag, zum Newsletter meldet das niemanden an. Verwaltung und
   Assistent können Tags pflegen, danach filtern und exportieren. Neuer Status „kein newsletter“. Neue

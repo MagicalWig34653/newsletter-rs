@@ -7,6 +7,7 @@
   import { Textarea } from '$lib/components/ui/textarea';
   import { anfrage, app, geheZu, href, zahl, zeit } from '../api.svelte';
   import Feld from '../Feld.svelte';
+  import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
@@ -238,6 +239,9 @@
   <div class="mb-6">
     <h1 class="break-words">{neu ? 'Neuer Entwurf' : d?.versand.betreff}</h1>
     {#if d}<p class="m-0 text-muted-foreground">Entwurf · angelegt {zeit(d.versand.angelegt)}</p>{/if}
+    {#if d && !neu && app.darf('superadmin')}
+      <div class="mt-3"><Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} /></div>
+    {/if}
   </div>
 
   <!-- Rückmeldungen zu Test und Freigabe stehen im Kasten „Test und Freigabe“ (auf dem Handy sonst außer Sicht). -->

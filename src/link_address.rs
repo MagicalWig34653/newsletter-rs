@@ -474,8 +474,11 @@ pub async fn token_customer(st: &Store, token: &str) -> Result<Option<u64>, Stor
         "SELECT mandant_id FROM contacts WHERE confirm_token = ? OR unsubscribe_token = ? \
          UNION ALL SELECT c.mandant_id FROM abos a JOIN contacts c ON c.id = a.contact_id \
            WHERE a.confirm_token = ? OR a.unsubscribe_token = ? \
-         UNION ALL SELECT mandant_id FROM tag_anmeldungen WHERE token = ? LIMIT 1",
+         UNION ALL SELECT mandant_id FROM tag_anmeldungen WHERE token = ? \
+         UNION ALL SELECT c.mandant_id FROM former_link_tokens f JOIN contacts c ON c.id = f.contact_id \
+           WHERE f.token = ? LIMIT 1",
     )
+    .bind(token)
     .bind(token)
     .bind(token)
     .bind(token)
@@ -483,6 +486,22 @@ pub async fn token_customer(st: &Store, token: &str) -> Result<Option<u64>, Stor
     .bind(token)
     .fetch_optional(st.pool())
     .await?)
+}
+
+/// Whether something was ever assigned between the two customers (directly or through others): then reader links of
+/// the one are valid on the addresses of the other.
+pub async fn same_link_group(st: &Store, a: u64, b: u64) -> Result<bool, StoreError> {
+    if a == b {
+        return Ok(true);
+    }
+    let groups: i64 = sqlx::query_scalar(
+        "SELECT COUNT(DISTINCT COALESCE(link_group, id)) FROM mandanten WHERE id IN (?, ?)",
+    )
+    .bind(a)
+    .bind(b)
+    .fetch_one(st.pool())
+    .await?;
+    Ok(groups == 1)
 }
 
 /// Answer of this installation to a check challenge (HMAC with the encryption key).
