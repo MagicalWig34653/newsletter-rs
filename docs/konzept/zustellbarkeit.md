@@ -51,7 +51,7 @@ Adresse und den Befund.
 Abgeholt wird sie aus dem Postfach, das beim Abruf eingetragen ist. Ist das ein anderes (Alias, eigenes
 Rückläufer-Postfach) und kommt die Mail dort binnen 10 Minuten nicht an, steht „Prüf-Mail nicht im abgerufenen
 Postfach angekommen“ mit dem Verweis zum Mailserver; alle Zeilen, die die Mail brauchen, bleiben „nicht geprüft“. Bis Paket C gebaut ist, prüft der Knopf ohne Rückfrage nur die Einträge. Das Programm holt sie über den Abruf
-aus der Zustell-Analyse (POP3) wieder ab und liest Unterschrift und Prüfvermerk. Es lädt nur diese eine Mail,
+aus der Zustell-Analyse (IMAP, als Rückfall POP3) wieder ab und liest Unterschrift und Prüfvermerk. Es lädt nur diese eine Mail,
 erkannt an ihrer Kennung. Grenze: Stellt ein Anbieter Post an sich selbst ohne Prüfung zu, fehlt der Vermerk zu
 SPF. Dann steht dort, dass der Eintrag da ist, aber nicht am Empfang bestätigt wurde.
 
@@ -185,7 +185,7 @@ SpamAssassin hätte dieselben Nachteile. Quellen: <https://docs.rspamd.com/modul
 - „Jetzt prüfen“ braucht `mailserver.verwalten`.
 - Der Erklärkasten „Absender-Domain vorbereiten“ auf der Seite „Mailserver“ **zieht um**. Dort bleiben nur der
   Stand in einem Wort und der Verweis. So steht die Prüfung an genau einer Stelle.
-- Der Abruf (POP3) wird nur einmal gebaut, von der Zustell-Analyse. Deren Regel „nur Zustellberichte laden“ wird um
+- Der Abruf (IMAP, als Rückfall POP3) wird nur einmal gebaut, von der Zustell-Analyse. Deren Regel „nur Zustellberichte laden“ wird um
   die eigene Prüf-Mail ergänzt.
 - Die Test-Mail-Knöpfe bleiben, wie sie sind.
 

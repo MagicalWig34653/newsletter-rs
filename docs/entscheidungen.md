@@ -1353,11 +1353,12 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
 
 ## 2026-12-18 – Zustell-Analyse: Rückläufer lesen, eine Seite „Zustellung“ (Karte FBE7AD78)
 
-- **Entscheidung:** Die Zustell-Analyse liest Rückläufer (Zustellberichte) per POP3 aus dem Absender-Postfach, nur lesend.
+- **Entscheidung:** Die Zustell-Analyse liest Rückläufer (Zustellberichte) aus dem Absender-Postfach, nur lesend
+  (Weg: siehe 20.12. „IMAP zuerst“).
   Ersetzt „Rückläufer nicht Teil“ aus `konzept/mandanten.md` und `konzept/mehrfach-newsletter.md`. Sie teilt sich die Seite
   „Zustellung“ mit dem Zustellbarkeits-Check (B4361309). Kein Öffnungs- oder Klick-Tracking. Konzept:
   `konzept/zustellung.md`.
-- **Grund:** `sent` heißt nur „vom Postausgang angenommen“; warum Mails nicht ankamen, steht fast immer erst im Rückläufer.
+- **Grund:** `sent` heißt nur „vom Postausgang angenommen“; warum Mails nicht ankamen, steht vermutlich meist erst im Rückläufer (Annahme, wird vor Paket 2a geklärt).
 
 ## 2026-12-18 – Einrichtungsübersicht und Absender-Hinweise (Karte 498B4CF0)
 
@@ -1540,7 +1541,7 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   Sperrlisten und MX auf der Seite „Zustellung“ (Versand-Adresse aus der Prüf-Mail; Sperrlisten mit Gegenprobe, Fehler-Antworten
   gelten als „nicht geprüft“; vorgeschlagen nur SpamCop, Spamhaus frei nur nicht-gewerblich); der
   Erklärkasten auf „Mailserver“ zieht dorthin um. DKIM über eine Prüf-Mail an die eigene Absenderadresse, abgeholt mit
-  dem POP3-Abruf der Zustell-Analyse. Spam-Einschätzung aus eigenen Regeln am Entwurf, warnt nur. Kein fremder
+  dem Abruf der Zustell-Analyse. Spam-Einschätzung aus eigenen Regeln am Entwurf, warnt nur. Kein fremder
   Prüfdienst, kein `rspamd` (fragt in der Grundeinstellung fremde Listen ab). Konzept: `konzept/zustellbarkeit.md`.
 - **Grund:** Inhalte bleiben im Haus, und jede Prüfung gibt es an genau einer Stelle.
 
@@ -1823,3 +1824,14 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - Gilt nur für gemeinsame Server; eigene Server eines Kunden verhalten sich wie bisher.
 - Damit erledigt: die beiden Punkte „Offen gegenüber dem Konzept“ oben. Weiter offen: der „Betriebsstatus“ auf der
   Kundenkarte; ein Ausfall erscheint am betroffenen Versand und in der Übersicht.
+
+## 2026-12-20 – Zustell-Analyse: IMAP zuerst, POP3 nur als Rückfall (Karte FBE7AD78)
+
+- **Entscheidung:** Der Abruf der Rückläufer läuft über IMAP (vorgewählt, Posteingang und Spam-Ordner). POP3 ist die
+  zweite Wahl für Anbieter ohne IMAP; das Programm wechselt nie von selbst. Ersetzt „POP3“ aus dem Eintrag vom 18.12.
+  Vorgabe Lino 3.12.: „bevorzugt IMAP, POP3 als Rückfall“.
+- **Grund:** IMAP sieht auch Rückläufer im Spam-Ordner. Mailpit kann kein IMAP; die Tests bekommen dafür eine
+  Server-Attrappe (kein weiterer Testserver, Leitplanke „nur Mocks und Mailpit“).
+- **Entscheidung:** „Spam“ nennt die Seite nur, wenn die Antwort des Mailservers es ausdrücklich sagt. Jede andere
+  unbekannte Ablehnung heißt „Abgelehnt, Grund nicht erkannt“. **Grund:** Ein geratener Grund beantwortet das „warum“
+  falsch.
