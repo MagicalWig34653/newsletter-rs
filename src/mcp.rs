@@ -157,6 +157,11 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_create"
         | "customer_assign"
         | "customer_rename"
+        | "customer_create"
+        | "customer_archive"
+        | "customer_restore"
+        | "customer_consent_proofs"
+        | "customer_delete"
         | "customer_settings_save"
         | "rights_group_edit"
         | "draft_copy"
@@ -279,7 +284,7 @@ impl Server {
     /// Die Kunden, für die `user` dieses Werkzeug benutzen darf; ohne Person (stdio) alle.
     async fn erlaubte(&self, user: Option<u64>, werkzeug: &str) -> Result<Vec<Mandant>, String> {
         let db = |e: crate::store::StoreError| e.to_string();
-        let alle = crate::mandanten::liste(&self.store).await.map_err(db)?;
+        let alle = crate::mandanten::active(&self.store).await.map_err(db)?;
         let Some(user) = user else {
             return Ok(alle);
         };
@@ -481,6 +486,21 @@ impl Server {
         if mehrere {
             text.push_str(" Bei mehreren Newslettern gib newsletter an.");
         }
+        // Who manages all customers also learns which ones are deactivated (restore, delete).
+        let mut archived = Vec::new();
+        if self.only_superadmin(user).await.is_ok() {
+            let all = crate::mandanten::liste(&self.store)
+                .await
+                .map_err(|e| e.to_string())?;
+            archived.extend(
+                all.into_iter()
+                    .filter(|m| m.archived_at.is_some())
+                    .map(|m| m.name),
+            );
+        }
+        if !archived.is_empty() {
+            text.push_str(&format!(" Stillgelegt: {}.", archived.join(", ")));
+        }
         let mut adressen = serde_json::Map::new();
         for m in &erlaubt {
             let url = m.basis(&self.settings.public_url);
@@ -489,7 +509,7 @@ impl Server {
         }
         Ok((
             text,
-            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen}),
+            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen, "archived": archived}),
         ))
     }
 
@@ -547,6 +567,11 @@ impl Server {
             "person_create" => return self.person_create(args, user).await,
             "customer_assign" => return self.customer_assign(args, user).await,
             "customer_rename" => return self.customer_rename(args, user).await,
+            "customer_create" => return self.customer_create(args, user).await,
+            "customer_archive" => return self.customer_archive(args, user).await,
+            "customer_restore" => return self.customer_restore(args, user).await,
+            "customer_consent_proofs" => return self.customer_consent_proofs(args, user).await,
+            "customer_delete" => return self.customer_delete(args, user).await,
             // Shared mail servers belong to the operator: no customer selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
             "mail_server_share" => return self.mail_server_share(args, user).await,
