@@ -2070,3 +2070,26 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
 - **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
   das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
+
+## 2026-12-21 – Mails an Leser: Systemmail und Bestätigungsseiten (Karte 336C5489, Bau 19)
+
+- **Eine Tabelle, ein Editor:** „Neuer Abmelde-Link“ und die vier Seiten („Bitte bestätigen“, „Anmeldung bestätigt“,
+  „Abgemeldet“, „Link abgelaufen“) sind weitere Arten (`kind`) in `signup_mails`, mit denselben Schritten
+  (Entwurf, Prüfen, Übernehmen, Zurück auf Standard, Versionen). Mails und Seiten entstehen im selben Mail-Editor
+  aus Bausteinen (`mail_blocks`). Die Seite „Anmelde-Mails“ heißt jetzt „Mails an Leser“ (`/mails-an-leser`) mit den
+  Abschnitten Anmeldung, Systemmails und Seiten.
+- **Seiten haben kein HTML:** Sie laufen im Rahmen der Leserseite (Absender, Farben, Impressum, Datenschutz) unter
+  einer CSP ohne Inline-Stile. `mail_blocks::render_page` erzeugt deshalb HTML nur mit Klassen; Bilder laden über
+  ihren Link. Die Überschrift einer Seite steht im Feld „Überschrift“ (Spalte `subject`).
+- **Prüfschritt bei Seiten ist die Vorschau** statt einer Test-Mail: Die Vorschau zeigt die echte Leserseite im
+  Rahmen (Handy und Rechner). „Übernehmen“ speichert, markiert geprüft und übernimmt in einem Schritt.
+- **Pflicht-Links sperren:** Fehlt der Bestätigungs- oder Abmeldelink, sind Test-Mail und Übernehmen gesperrt; die
+  Meldung sagt, was fehlt. Der Server lehnt solche Stände zusätzlich ab.
+- **„Bitte bestätigen“ ist die Seite direkt nach dem Eintragen.** Wählt jemand mehrere Newsletter auf einmal, gilt ein
+  fester Text, weil die Seite dann zu keinem einzelnen Newsletter gehört.
+- **Neuer Abmelde-Link:** Bei mehreren Newslettern eines Kunden nimmt die Mail den Text des ersten Newsletters.
+- **„Zur Anmeldung“ auf „Link abgelaufen“** zeigt mit `{{signup_link}}` auf die Anmeldeseite des Kunden (absolute
+  Adresse). „Sie sind jetzt auch von allen anderen Newslettern abgemeldet“ bleibt ein fester Satz.
+- **Weg A (Website-SDK)** bleibt unberührt: Dort zeigt die Website des Kunden ihre eigenen Seiten.
+- **Migrationen** 0046 (Anmelde-Mails) und 0047 (Bausteine je Mail und Seite) wegen gleicher Nummern auf parallelen
+  Zweigen neu nummeriert. `frist_tage` fällt aus `/api/einstellungen` weg, die Seiten bringen die Gültigkeit selbst.

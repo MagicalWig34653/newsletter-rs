@@ -77,7 +77,7 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
         newsletters: &n,
     };
     answer(
-        "Anmelde-Mails lesen",
+        "Mails an Leser lesen",
         service::list(&ctx).await.map(|l| json!({"mails": l})),
     )
 }

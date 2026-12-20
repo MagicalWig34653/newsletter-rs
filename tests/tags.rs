@@ -338,7 +338,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         1
     );
 
-    // The mail text moved to the page "Anmelde-Mails" (card DD603CB1).
+    // The mail text moved to the page "Mails an Leser" (cards DD603CB1, 336C5489).
     let r = e
         .post(
             Some(&w),
@@ -351,7 +351,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         r.json()["fehler"]
             .as_str()
             .unwrap()
-            .contains("Anmelde-Mails")
+            .contains("Mails an Leser")
     );
     e.post(
         Some(&w),

@@ -1196,7 +1196,7 @@ pub fn reader_page_several(p: &PageInput<'_>) -> Page {
 
 /// Answer to an old client that still sends mail texts with a tag.
 pub const MOVED: &str = "Tags haben keine eigenen Mail-Texte mehr; Einträge bekommen die Standard-Bestätigung. \
-                         Bestätigungs- und Willkommens-Mail ändern Sie je Newsletter unter „Anmelde-Mails“.";
+                         Bestätigungs- und Willkommens-Mail ändern Sie je Newsletter unter „Mails an Leser“.";
 
 /// Where all links of a test mail lead.
 pub const TEST_PAGE: &str = "/test-mail";

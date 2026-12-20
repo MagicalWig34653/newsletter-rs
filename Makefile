@@ -79,7 +79,7 @@ layout-images: frontend
 rights-images: frontend
 	scripts/rights-images.sh
 
-# Page "Anmelde-Mails": every state, light/dark, desktop/phone, to docs/bilder/signup-mails/ (also a browser test).
+# Page "Mails an Leser": every state, light/dark, desktop/phone, to docs/bilder/signup-mails/ (also a browser test).
 signup-mail-images: frontend
 	E2E_ONLY_SIGNUP_MAILS=1 SIGNUP_MAIL_IMAGES=$(CURDIR)/docs/bilder/signup-mails scripts/e2e.sh
 
