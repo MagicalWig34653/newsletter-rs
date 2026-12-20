@@ -18,6 +18,7 @@
     text = $bindable(),
     textManual = $bindable(),
     editable = true,
+    allowHtml = true,
     preview,
     textEdit,
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
@@ -28,6 +29,8 @@
     text: string;
     textManual: boolean;
     editable?: boolean;
+    /** False for pages readers see in the browser: free HTML could run scripts on the newsletter's address. */
+    allowHtml?: boolean;
     /** The mail as it goes out, with sender and footer (the page's preview). */
     preview: Snippet;
     /** "Text ändern": edit texts right in the mail, for any HTML. */
@@ -224,7 +227,7 @@
   const modes = $derived<{ id: Mode; label: string }[]>([
     ...(editable ? [{ id: 'design' as Mode, label: 'Gestalten' }] : []),
     ...(editable && textEdit ? [{ id: 'text' as Mode, label: 'Text ändern' }] : []),
-    ...(editable ? [{ id: 'html' as Mode, label: 'HTML' }] : []),
+    ...(editable && allowHtml ? [{ id: 'html' as Mode, label: 'HTML' }] : []),
     { id: 'preview', label: 'Vorschau' },
   ]);
   $effect(() => {
@@ -292,10 +295,10 @@
         <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label="Mail">
           {#if !blocks?.length}
             <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-10 text-center {dropAt === 0 ? 'border-[#0054a3] bg-[#eef4fb]' : 'border-[#d1d5db]'}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
-              <p class="m-0 text-base text-[#374151]">Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.</p>
+              <p class="m-0 text-base text-[#374151]">{allowHtml ? 'Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.' : 'Ziehen Sie einen Baustein hierher.'}</p>
               <div class="flex flex-wrap justify-center gap-2">
                 <Button type="button" onclick={startWith}>Überschrift und Text</Button>
-                <Button type="button" variant="outline" class="bg-white text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>
+                {#if allowHtml}<Button type="button" variant="outline" class="bg-white text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>{/if}
               </div>
             </div>
           {:else}
