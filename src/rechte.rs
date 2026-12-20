@@ -243,15 +243,26 @@ impl Zugriff {
     /// The one limit for granting, changing and removing: everything in `other` is also in `self`, each right
     /// for at least the same newsletters ("all" includes later ones and is only covered by "all").
     pub fn covers(&self, other: &Zugriff) -> bool {
-        other.rechte.iter().all(|(right, theirs)| {
-            self.rechte
-                .get(right)
-                .is_some_and(|mine| match (mine, theirs) {
-                    (Umfang::Alle, _) => true,
-                    (Umfang::Auswahl(_), Umfang::Alle) => false,
-                    (Umfang::Auswahl(a), Umfang::Auswahl(b)) => b.is_subset(a),
-                })
-        })
+        self.beyond(other).is_empty()
+    }
+
+    /// The rights of `other` that go beyond `self` (not held, or for fewer newsletters).
+    pub fn beyond<'a>(&self, other: &'a Zugriff) -> Vec<&'a str> {
+        other
+            .rechte
+            .iter()
+            .filter(|(right, theirs)| {
+                !self
+                    .rechte
+                    .get(*right)
+                    .is_some_and(|mine| match (mine, theirs) {
+                        (Umfang::Alle, _) => true,
+                        (Umfang::Auswahl(_), Umfang::Alle) => false,
+                        (Umfang::Auswahl(a), Umfang::Auswahl(b)) => b.is_subset(a),
+                    })
+            })
+            .map(|(right, _)| right.as_str())
+            .collect()
     }
 
     /// Each right with its newsletters, for the administration to show what can be handed out.

@@ -6926,6 +6926,15 @@ async fn z_rights_limits_for_granting_and_removing() {
     assert_eq!(status, 200, "{v}");
     app.mail_id(&guest, "").await;
 
+    // Every locked group says why.
+    let (_, list) = app.v_get(&lead, "benutzer").await;
+    let reason = list["locked_groups"]["Publisher"].as_str().unwrap();
+    assert_eq!(
+        reason,
+        "Gesperrt, weil Sie das selbst nicht dürfen: „Newsletter freigeben, anhalten und fortsetzen“."
+    );
+    assert!(list["locked_groups"].get("Reader").is_none(), "{list}");
+
     // Removing is its own action; for a person without another customer it ends the access.
     let (status, v) = app
         .v_post(&lead, &format!("benutzer/{reader_id}/remove"), json!({}))
@@ -6933,4 +6942,13 @@ async fn z_rights_limits_for_granting_and_removing() {
     assert_eq!(status, 200, "{v}");
     assert_eq!(v["ergebnis"], "entfernt");
     assert_eq!(app.v_get(&reader, "sitzung").await.0, 401);
+    let (_, list) = app.v_get(&lead, "benutzer").await;
+    let gone = list["benutzer"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["id"] == reader_id)
+        .unwrap();
+    assert_eq!(gone["removed"], true, "{gone}");
+    assert_eq!(gone["removable"], false, "{gone}");
 }

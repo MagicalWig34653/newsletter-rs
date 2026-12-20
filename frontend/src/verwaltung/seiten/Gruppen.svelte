@@ -21,6 +21,7 @@
     alle_newsletter: boolean;
     newsletter: number[];
     changeable: boolean;
+    locked_reason: string | null;
   };
   /** What the signed-in person holds: per right all newsletters or these ones. */
   type Own = Record<string, { alle: boolean; ids: number[] }>;
@@ -158,7 +159,7 @@
           <p class="m-0 text-sm text-muted-foreground">{g.beschreibung || 'Ohne Beschreibung'} · {g.mitglieder} {g.mitglieder === 1 ? 'Mitglied' : 'Mitglieder'}</p>
         </div>
         {#if !g.changeable}
-          <p class="m-0 rounded-md bg-muted px-3 py-2 text-sm">Diese Gruppe darf mehr als Sie. Ändern kann sie nur, wer mindestens so viel darf.</p>
+          <p class="m-0 rounded-md bg-muted px-3 py-2 text-sm">{g.locked_reason} Ändern kann die Gruppe nur, wer mindestens so viel darf.</p>
         {:else if rechte.some((r) => rightDisabled(g, r.recht))}
           <p class="m-0 text-xs text-muted-foreground">Ausgegraute Rechte können Sie nicht vergeben, weil Sie sie selbst nicht haben.</p>
         {/if}
@@ -250,7 +251,9 @@
         {/if}
         {#if meldung?.gruppe === g.id && (meldung.art === 'fehler' || !geaendert(g))}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
         <div class="flex flex-wrap items-start gap-2">
-          <Button size="sm" class="min-h-9" disabled={laeuft || !geaendert(g) || !nlGueltig(g)} onclick={() => speichern(g)}>Rechte speichern</Button>
+          {#if g.changeable}
+            <Button size="sm" class="min-h-9" disabled={laeuft || !geaendert(g) || !nlGueltig(g)} onclick={() => speichern(g)}>Rechte speichern</Button>
+          {/if}
           <Assign type="group" ids={[g.id]} what={`Gruppe „${g.name}“`} ariaLabel="Gruppe {g.name} einem anderen Kunden zuweisen" ondone={laden} />
         </div>
       </section>

@@ -13,6 +13,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `sudo scripts/daily-backup.sh` (Compose: `--compose`).
 
 ### Behoben
+- Rechte je Kunde: Jede gesperrte Gruppe nennt ihren Grund, gesperrte Kästchen sind gestrichelt (auch dunkel
+  erkennbar). Wer entfernt wurde, steht als „entfernt“ statt „gesperrt“ in der Liste, mit Erklärung zum grauen
+  Knopf; über der Liste steht der Unterschied zwischen „Sperren“ und „Entfernen“. Gesperrte Personen lassen sich
+  jetzt entfernen.
 - Die Anleitung im Website-ZIP nennt die englischen Feldnamen und die Fehlerklassen, die die Bibliothek liefert.
 - „Einstellungen“ lässt sich nach „Schlüsseldatei erzeugen“ wieder speichern, auch ohne Turnstile. Den
   Website-Schlüssel gibt es nur noch als Schlüsseldatei; das Feld zum Eintippen ist entfallen. Vorhandene Schlüssel
