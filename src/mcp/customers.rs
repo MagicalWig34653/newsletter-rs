@@ -431,6 +431,79 @@ impl Server {
         ))
     }
 
+    /// Deletes drafts for good, only after the person said yes (`confirm`).
+    pub(super) async fn draft_delete(
+        &self,
+        a: &Value,
+        umfang: &Umfang,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let ids: Vec<u64> = a["ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_u64)
+            .collect();
+        if ids.is_empty() || ids.len() > 200 {
+            return Err("ids: 1 bis 200 Nummern von Entwürfen (siehe newsletter_liste).".into());
+        }
+        let confirm = a["confirm"].as_bool() == Some(true);
+        // As with every other tool: a number out of reach, or of another newsletter than the named one, stops all of it.
+        for &id in &ids {
+            self.versand_pruefen(id, a, umfang).await?;
+        }
+        let d = self
+            .store
+            .delete_drafts(&ids, umfang, confirm, (user, "mcp"), chrono::Utc::now())
+            .await
+            .map_err(|e: StoreError| message(e))?;
+        if let Some(why) = d.refusal() {
+            return Err(why);
+        }
+        let names = |list: &[crate::versand::DraftRef]| {
+            list.iter()
+                .map(|r| format!("Nr. {} „{}“", r.id, r.subject))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let count = match d.drafts.len() {
+            1 => "1 Entwurf".to_string(),
+            n => format!("{n} Entwürfe"),
+        };
+        let mut text = if d.drafts.is_empty() {
+            "Nichts zu löschen.".to_string()
+        } else if confirm {
+            format!("{count} gelöscht: {}.", names(&d.drafts))
+        } else {
+            format!(
+                "Noch nichts gelöscht. Endgültig gelöscht würde {count}: {}. Frag die Person und rufe dann mit \
+                 confirm: true auf.",
+                names(&d.drafts)
+            )
+        };
+        if !d.skipped.is_empty() {
+            text.push_str(&format!(
+                " Bleibt, weil schon freigegeben oder verschickt: {}.",
+                names(&d.skipped)
+            ));
+        }
+        if d.missing > 0 {
+            text.push_str(&format!(
+                " Nicht gefunden (schon gelöscht oder nicht erreichbar): {}.",
+                d.missing
+            ));
+        }
+        let (deleted, would_delete) = if confirm {
+            (json!(d.drafts), json!([]))
+        } else {
+            (json!([]), json!(d.drafts))
+        };
+        Ok((
+            text,
+            json!({"deleted": deleted, "would_delete": would_delete, "skipped": d.skipped, "missing": d.missing}),
+        ))
+    }
+
     pub(super) async fn draft_copy(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
@@ -540,5 +613,16 @@ pub(super) fn tools() -> Vec<Value> {
                 "newsletter": string("Kennung oder Name des Newsletters; nur nötig, wenn es mehrere gibt")
             }, "required": ["id"]},
             "annotations": writes(false)}),
+        json!({"name": "draft_delete", "title": "Entwürfe löschen",
+            "description": "Löscht einen oder mehrere Entwürfe endgültig. Freigegebene und verschickte Newsletter \
+                            bleiben immer. Ohne confirm passiert nichts: die Antwort nennt die Betreffzeilen; erst \
+                            nach dem Ja der Person mit confirm=true aufrufen.",
+            "inputSchema": {"type": "object", "properties": {
+                "customer": customer,
+                "ids": {"type": "array", "items": {"type": "integer"}, "description": "Nummern der Entwürfe (newsletter_liste)"},
+                "newsletter": string("Kennung oder Name des Newsletters; nur nötig, wenn es mehrere gibt"),
+                "confirm": {"type": "boolean", "description": "Erst nach Zustimmung der Person: endgültig löschen"}
+            }, "required": ["ids"]},
+            "annotations": writes(true)}),
     ]
 }
