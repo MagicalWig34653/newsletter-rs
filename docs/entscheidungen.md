@@ -1792,3 +1792,22 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   `settings.sh`: Abschalten heißt Datei löschen, die Werte liest jeder Lauf frisch aus `.env`.
 - **Grund:** `healthcheck.sh` meldete die Sicherung als offen, ohne dass ein Skript sie einrichten konnte. Kein zweiter
   Sicherungsweg (Eintrag vom 16.12.).
+
+## 2026-12-20 – Gemeinsame Mailserver für mehrere Kunden (Karte E452AA2C)
+
+- **Entscheidung:** Gebaut nach den Empfehlungen des Konzepts „Globale Mailserver“ (Branch
+  `docs/global-mail-servers`). Die auf der Karte verlangte Abnahme dieses Konzepts durch Lino lag nicht vor; der
+  Auftrag verlangte Bauen und Zusammenführen. Kein Deploy. Der Code ist per Revert umkehrbar; in der Datenbank
+  nur, solange kein gemeinsamer Server angelegt ist (die Vorversion kommt mit einem Server ohne Kunde nicht zurecht).
+- **Entscheidung:** Ein gemeinsamer Mailserver ist eine Zeile in `mailserver` ohne Kunde. Freigabe und eigener Absender
+  stehen je Kunde daneben; „alle Kunden“ gilt auch für später angelegte. Die Sicht `customer_mailservers` ist die
+  einzige Quelle dafür, wer welchen Server mit welchem Absender und Standard sieht. **Grund:** Versand, Anmeldung und
+  Verwaltung können nicht auseinanderlaufen.
+- **Entscheidung:** Nur wer alle Kunden verwaltet, legt an, ändert, gibt frei und löscht. Kunden sehen Name, Absender
+  und Grenzen, keine Zugangsdaten. Standard wird nie von selbst gewählt.
+- **Entscheidung:** Entziehen und Löschen sind gesperrt, solange ein Kunde den Server als Standard nutzt oder ein
+  Versand offen ist; die Meldung nennt die Kunden. Die Grenzen je Server gelten für alle Kunden zusammen.
+- **Entscheidung:** Der Assistent setzt nie Passwörter und ändert das Ziel eines benutzten Servers nicht.
+- **Entscheidung:** Alles auf der Seite „Mailserver“, keine zweite Seite.
+- **Offen gegenüber dem Konzept:** Freigegebene Versände frieren die geprüfte Server-Konfiguration nicht ein, und
+  fertige Berichte behalten den Servernamen nicht; beides verhält sich wie bisher bei eigenen Servern.

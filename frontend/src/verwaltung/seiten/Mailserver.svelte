@@ -32,7 +32,26 @@
     pro_tag: number;
     standard: boolean;
     in_benutzung: number;
+    global: boolean;
+    /** Shared servers as the operator gets them. */
+    all_customers?: boolean;
+    customers?: Release[];
+    /** Whether the chosen customer can use it (a shared server may not be released to them). */
+    usable?: boolean;
   };
+
+  type Release = {
+    customer_id: number;
+    name: string;
+    released: boolean;
+    sender_name: string;
+    sender_address: string;
+    reply_to: string;
+    is_default: boolean;
+    open_campaigns: number;
+  };
+
+  type ReleaseForm = { customer_id: number; name: string; released: boolean; ownSender: boolean; sender_name: string; sender_address: string; reply_to: string };
 
   type Formular = {
     bezeichnung: string;
@@ -48,6 +67,9 @@
     pro_stunde: string;
     pro_tag: string;
     standard: boolean;
+    global: boolean;
+    all_customers: boolean;
+    customers: ReleaseForm[];
   };
 
   const VERSCHLUESSELUNG: Record<string, string> = {
@@ -57,6 +79,9 @@
   };
 
   let liste = $state<Mailserver[] | null>(null);
+  /** Operator only: the customers that can be released. `null` for everyone else. */
+  let customers = $state<{ id: number; name: string }[] | null>(null);
+  const operator = $derived(customers !== null);
   let fehler = $state<string | null>(null);
   /** Rückmeldung; mit `bei` steht sie an der Karte dieses Mailservers, sonst über der Liste. */
   let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string; bei?: number } | null>(null);
@@ -73,21 +98,50 @@
     return {
       bezeichnung: '', absender_name: '', absender_adresse: '', antwort_an: '', host: '', port: '587',
       tls: 'required', benutzer: '', passwort: '', pro_minute: '10', pro_stunde: '60', pro_tag: '500', standard: false,
+      global: false, all_customers: false, customers: releaseForm([]),
     };
   }
 
+  function releaseForm(releases: Release[]): ReleaseForm[] {
+    return (customers ?? []).map((c) => {
+      const r = releases.find((x) => x.customer_id === c.id);
+      return {
+        customer_id: c.id, name: c.name, released: r?.released ?? false,
+        ownSender: !!(r && (r.sender_name || r.sender_address || r.reply_to)),
+        sender_name: r?.sender_name ?? '', sender_address: r?.sender_address ?? '', reply_to: r?.reply_to ?? '',
+      };
+    });
+  }
+
+  const names = (releases: Release[], keep: (r: Release) => boolean) => releases.filter(keep).map((r) => r.name).join(', ');
+
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ mailserver: Mailserver[] }>('GET', 'mailserver');
-    if (r.status === 200) liste = r.daten.mailserver;
-    else fehler = r.fehler;
+    const r = await anfrage<{ mailserver: Mailserver[]; global_servers?: Mailserver[]; customers?: { id: number; name: string }[] }>('GET', 'mailserver');
+    if (r.status !== 200) {
+      fehler = r.fehler;
+      return;
+    }
+    customers = r.daten.customers ?? null;
+    const visible = r.daten.mailserver.map((m) => ({ ...m, usable: true }));
+    const shared = r.daten.global_servers;
+    // The operator sees every shared server with its settings, whether or not the chosen customer may use it.
+    liste = shared
+      ? [
+          ...visible.filter((m) => !m.global),
+          ...shared.map((g) => {
+            const own = visible.find((m) => m.id === g.id);
+            return { ...g, standard: own?.standard ?? false, usable: !!own };
+          }),
+        ].sort((a, b) => Number(b.standard) - Number(a.standard))
+      : visible;
   }
   onMount(laden);
 
   function neu() {
     bearbeitet = null;
     f = leer();
-    f.standard = (liste ?? []).length === 0;
+    f.standard = !(liste ?? []).some((m) => m.usable);
     formFehler = null;
     offen = true;
   }
@@ -98,6 +152,7 @@
       bezeichnung: m.bezeichnung, absender_name: m.absender_name, absender_adresse: m.absender_adresse,
       antwort_an: m.antwort_an, host: m.host, port: String(m.port), tls: m.tls, benutzer: m.benutzer, passwort: '',
       pro_minute: String(m.pro_minute), pro_stunde: String(m.pro_stunde), pro_tag: String(m.pro_tag), standard: m.standard,
+      global: m.global, all_customers: m.all_customers ?? false, customers: releaseForm(m.customers ?? []),
     };
     formFehler = null;
     offen = true;
@@ -121,6 +176,14 @@
       pro_stunde: ganz(f.pro_stunde),
       pro_tag: ganz(f.pro_tag),
       passwort: f.passwort === '' ? null : f.passwort,
+      standard: !f.global && f.standard,
+      all_customers: f.global ? f.all_customers : undefined,
+      customers: f.global
+        ? f.customers.map((c) => ({
+            customer_id: c.customer_id, released: c.released,
+            sender_name: c.ownSender ? c.sender_name : '', sender_address: c.ownSender ? c.sender_address : '', reply_to: c.ownSender ? c.reply_to : '',
+          }))
+        : undefined,
     };
     if ([daten.port, daten.pro_minute, daten.pro_stunde, daten.pro_tag].some((n) => n < 0)) {
       laeuft = false;
@@ -192,6 +255,10 @@
 
   /** Warum ein Mailserver nicht gelöscht werden kann, oder null. */
   function loeschSperre(m: Mailserver): string | null {
+    if (m.global) {
+      const used = names(m.customers ?? [], (r) => r.is_default || r.open_campaigns > 0);
+      return used ? `Er ist noch in Benutzung bei: ${used}.` : null;
+    }
     if ((liste ?? []).length <= 1) return 'Es ist der einzige Mailserver; ohne ihn gehen keine Mails hinaus.';
     if (m.standard) return 'Er ist der Standard. Machen Sie zuerst über „Zum Standard machen“ einen anderen zum Standard.';
     if (m.in_benutzung > 0) return `Er ist für ${m.in_benutzung === 1 ? 'einen Newsletter' : `${zahl(m.in_benutzung)} Newsletter`} eingeplant, der noch nicht fertig ist.`;
@@ -228,6 +295,11 @@
   );
 
   const grenze = (n: number) => (n > 0 ? zahl(n) : 'ohne Grenze');
+
+  function releasedFor(m: Mailserver): string {
+    if (m.all_customers) return 'alle Kunden';
+    return names(m.customers ?? [], (r) => r.released) || 'noch niemanden';
+  }
 </script>
 
 <Kopf titel="Mailserver" text="Über welches Postfach Newsletter, Bestätigungs-Mails und Willkommens-Mails hinausgehen, und mit welchem Absender.">
@@ -237,6 +309,9 @@
 </Kopf>
 
 {#if meldung && meldung.bei === undefined}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
+{#if liste && liste.some((m) => m.usable) && !liste.some((m) => m.standard)}
+  <div class="mb-4"><Meldung art="warnung">Noch kein Standard gewählt. Bitte bei einem Mailserver „Zum Standard machen“ wählen; bis dahin gehen keine Bestätigungs-Mails hinaus.</Meldung></div>
+{/if}
 
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
@@ -259,6 +334,7 @@
           <div class="flex flex-wrap items-center gap-2">
             <strong class="truncate">{m.bezeichnung}</strong>
             {#if m.standard}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Standard</span>{/if}
+            {#if m.global}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">{operator ? 'Für mehrere Kunden' : 'Vom Betreiber bereitgestellt'}</span>{/if}
           </div>
           <div class="truncate text-sm text-muted-foreground">{m.absender_name} &lt;{m.absender_adresse}&gt;</div>
         </div>
@@ -269,30 +345,43 @@
           <Meldung art="warnung">{m.passwort_problem}</Meldung>
         {/if}
         <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt class="text-muted-foreground">Server</dt><dd class="m-0 min-w-0 break-words">{m.host}, Port {m.port}</dd>
-          <dt class="text-muted-foreground">Verschlüsselung</dt><dd class="m-0">{VERSCHLUESSELUNG[m.tls]}</dd>
-          <dt class="text-muted-foreground">Anmeldung</dt><dd class="m-0 min-w-0 break-words">{m.benutzer ? `${m.benutzer}, Passwort ${m.passwort_status}` : 'ohne Anmeldung'}</dd>
+          {#if !m.global || operator}
+            <dt class="text-muted-foreground">Server</dt><dd class="m-0 min-w-0 break-words">{m.host}, Port {m.port}</dd>
+            <dt class="text-muted-foreground">Verschlüsselung</dt><dd class="m-0">{VERSCHLUESSELUNG[m.tls]}</dd>
+            <dt class="text-muted-foreground">Anmeldung</dt><dd class="m-0 min-w-0 break-words">{m.benutzer ? `${m.benutzer}, Passwort ${m.passwort_status}` : 'ohne Anmeldung'}</dd>
+          {/if}
           {#if m.antwort_an}<dt class="text-muted-foreground">Antworten an</dt><dd class="m-0 min-w-0 break-words">{m.antwort_an}</dd>{/if}
-          <dt class="text-muted-foreground">Höchstens</dt><dd class="m-0">{grenze(m.pro_minute)} pro Minute, {grenze(m.pro_stunde)} pro Stunde, {grenze(m.pro_tag)} pro Tag</dd>
+          <dt class="text-muted-foreground">Höchstens</dt><dd class="m-0">{grenze(m.pro_minute)} pro Minute, {grenze(m.pro_stunde)} pro Stunde, {grenze(m.pro_tag)} pro Tag{m.global ? ', für alle Kunden zusammen' : ''}</dd>
+          {#if m.global && operator}
+            <dt class="text-muted-foreground">Freigegeben für</dt><dd class="m-0 min-w-0 break-words">{releasedFor(m)}</dd>
+            <dt class="text-muted-foreground">Standard bei</dt><dd class="m-0 min-w-0 break-words">{names(m.customers ?? [], (r) => r.is_default) || 'niemandem'}</dd>
+          {/if}
         </dl>
+        {#if m.global && operator && !m.usable}<p class="m-0 text-xs text-muted-foreground">Für den gerade gewählten Kunden nicht freigegeben. Freigeben geht über „Bearbeiten“.</p>{/if}
         <div class="mt-auto flex flex-wrap gap-2">
           <Button variant="outline" size="sm" disabled={testLaeuft !== null} onclick={() => testen(m)} aria-label="{testLabel} ({m.bezeichnung})">
             <Send size={14} aria-hidden="true" />{testLabel}
           </Button>
-          <Button variant="outline" size="sm" onclick={() => bearbeiten(m)} aria-label="{m.bezeichnung} bearbeiten">Bearbeiten</Button>
-          {#if !m.standard}
+          {#if !m.global || operator}
+            <Button variant="outline" size="sm" onclick={() => bearbeiten(m)} aria-label="{m.bezeichnung} bearbeiten">Bearbeiten</Button>
+          {/if}
+          {#if !m.standard && m.usable}
             <Button variant="outline" size="sm" disabled={laeuft} onclick={() => zumStandard(m)} aria-label="{m.bezeichnung} zum Standard machen">Zum Standard machen</Button>
           {/if}
-          {#if sperre}
+          {#if m.global && !operator}
+            <!-- Only the operator changes, deletes or assigns a shared server. -->
+          {:else if sperre}
             <Button variant="outline" size="sm" disabled aria-label="{m.bezeichnung} löschen" aria-describedby="loesch-grund-{m.id}">Löschen</Button>
           {:else}
             <Button variant="destructive" size="sm" onclick={() => (loeschFrage = m)} aria-label="{m.bezeichnung} löschen">Löschen</Button>
           {/if}
-          <Assign type="mail_server" ids={[m.id]} what={`Mailserver „${m.bezeichnung}“`} ariaLabel="{m.bezeichnung} einem anderen Kunden zuweisen" ondone={laden} />
+          {#if !m.global}
+            <Assign type="mail_server" ids={[m.id]} what={`Mailserver „${m.bezeichnung}“`} ariaLabel="{m.bezeichnung} einem anderen Kunden zuweisen" ondone={laden} />
+          {/if}
         </div>
         <!-- Ergebnis von Test-Mail und Standard-Wechsel direkt unter den Knöpfen (Konzept §7). -->
         {#if meldung && meldung.bei === m.id}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-        {#if sperre}<p id="loesch-grund-{m.id}" class="m-0 text-xs text-muted-foreground">Löschen nicht möglich: {sperre}</p>{/if}
+        {#if sperre && (!m.global || operator)}<p id="loesch-grund-{m.id}" class="m-0 text-xs text-muted-foreground">Löschen nicht möglich: {sperre}</p>{/if}
       </li>
     {/each}
   </ul>
@@ -321,7 +410,13 @@
         <Dialog.Title>{bearbeitet ? `„${bearbeitet.bezeichnung}“ bearbeiten` : 'Mailserver anlegen'}</Dialog.Title>
         <Dialog.Description>Die Angaben stehen beim Mail-Anbieter, meist unter „SMTP“ oder „Postausgang“.</Dialog.Description>
       </Dialog.Header>
-      <Feld id="ms-bezeichnung" titel="Bezeichnung" hinweis="Nur für Sie, z. B. „Praxis-Postfach“.">
+      {#if operator && !bearbeitet}
+        <label class="flex items-start gap-2.5 text-sm">
+          <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={f.global} />
+          <span>Für mehrere Kunden<span class="block text-xs text-muted-foreground">Sie richten ihn einmal ein und geben ihn frei. Die Kunden sehen Absender und Grenzen, aber keine Zugangsdaten.</span></span>
+        </label>
+      {/if}
+      <Feld id="ms-bezeichnung" titel="Bezeichnung" hinweis={f.global ? 'Sehen auch die Kunden, z. B. „Versand-Postfach“.' : 'Nur für Sie, z. B. „Praxis-Postfach“.'}>
         <Input id="ms-bezeichnung" autocomplete="off" bind:value={f.bezeichnung} aria-describedby="ms-bezeichnung-hinweis" />
       </Feld>
       <fieldset class="m-0 grid gap-4 border-0 p-0">
@@ -367,13 +462,45 @@
           <Feld id="ms-tag" titel="pro Tag"><Input id="ms-tag" inputmode="numeric" bind:value={f.pro_tag} /></Feld>
         </div>
       </fieldset>
+      {#if f.global}
+        <fieldset class="m-0 grid min-w-0 gap-3 border-0 p-0">
+          <legend class="mb-1 text-sm font-semibold">Freigabe für Kunden</legend>
+          <p class="m-0 text-xs text-muted-foreground">Freigegebene Kunden können ihn als Standard wählen. Ein eigener Absender muss beim Mail-Anbieter bestätigt sein.</p>
+          <label class="flex items-center gap-2.5 text-sm">
+            <input type="checkbox" class="size-4 accent-[var(--color-brand)]" bind:checked={f.all_customers} />
+            Alle Kunden, auch später angelegte
+          </label>
+          {#each f.customers as c (c.customer_id)}
+            <div class="grid gap-2 rounded-lg border p-3" role="group" aria-label={c.name}>
+              <label class="flex min-w-0 items-center gap-2.5 text-sm font-medium">
+                <input type="checkbox" class="size-4 shrink-0 accent-[var(--color-brand)]" checked={f.all_customers || c.released} disabled={f.all_customers} onchange={(e) => (c.released = e.currentTarget.checked)} />
+                <span class="min-w-0 break-words">{c.name}</span>
+              </label>
+              {#if f.all_customers || c.released}
+                <label class="flex items-center gap-2.5 pl-6.5 text-sm text-muted-foreground">
+                  <input type="checkbox" class="size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={c.ownSender} />
+                  Eigener Absender
+                </label>
+                {#if c.ownSender}
+                  <div class="grid gap-3 pl-6.5">
+                    <Feld id="release-name-{c.customer_id}" titel="Name"><Input id="release-name-{c.customer_id}" autocomplete="off" bind:value={c.sender_name} /></Feld>
+                    <Feld id="release-address-{c.customer_id}" titel="E-Mail-Adresse"><Input id="release-address-{c.customer_id}" type="email" autocomplete="off" bind:value={c.sender_address} /></Feld>
+                    <Feld id="release-reply-{c.customer_id}" titel="Antworten gehen an (freiwillig)"><Input id="release-reply-{c.customer_id}" type="email" autocomplete="off" bind:value={c.reply_to} /></Feld>
+                  </div>
+                {/if}
+              {/if}
+            </div>
+          {/each}
+        </fieldset>
+      {:else}
       {#if bearbeitet?.standard}
         <p class="m-0 text-sm text-muted-foreground">Dies ist der Standard. Um das zu ändern, machen Sie in der Liste einen anderen Mailserver über „Zum Standard machen“ zum Standard.</p>
       {:else}
         <label class="flex items-center gap-2.5 text-sm">
-          <input type="checkbox" class="size-4 accent-[var(--color-brand)]" bind:checked={f.standard} disabled={!bearbeitet && (liste ?? []).length === 0} />
+          <input type="checkbox" class="size-4 accent-[var(--color-brand)]" bind:checked={f.standard} disabled={!bearbeitet && !(liste ?? []).some((m) => m.usable)} />
           Standard: neue Newsletter und alle Bestätigungs-Mails gehen hierüber
         </label>
+      {/if}
       {/if}
       {#if formFehler}<div use:zeigen><Meldung>{formFehler}</Meldung></div>{/if}
       <!-- Bleibt beim Scrollen unten sichtbar, damit „Speichern“ auch auf kleinen Bildschirmen erreichbar ist. -->

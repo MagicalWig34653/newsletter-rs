@@ -114,7 +114,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "people"
         | "interessenten"
         | "optin_ways"
-        | "customer_link_check" => Some("assistent.lesen"),
+        | "customer_link_check"
+        | "mail_servers" => Some("assistent.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "freigeben"
@@ -135,7 +136,12 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "optin_way_publish"
         | "optin_way_link_address"
         | "person_customers"
-        | "customer_assign" => Some("assistent.versenden"),
+        | "customer_assign"
+        | "mail_server_default"
+        | "mail_server_test"
+        | "mail_server_save"
+        | "mail_server_share"
+        | "mail_server_delete" => Some("assistent.versenden"),
         _ => None,
     }
 }
@@ -155,6 +161,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
+        "mail_servers" | "mail_server_default" | "mail_server_test" => Some("mailserver.verwalten"),
         _ => None,
     }
 }
@@ -185,6 +192,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 
 mod assign;
 mod groups;
+mod mail_servers;
 mod tags;
 
 /// Way of the address in mails as the assistant names it.
@@ -491,12 +499,16 @@ impl Server {
             "people" => return self.people(user).await,
             "person_customers" => return self.person_customers(args, user).await,
             "customer_assign" => return self.customer_assign(args, user).await,
+            // Shared mail servers belong to the operator: no customer selection, superadmins only.
+            "mail_server_save" => return self.mail_server_save(args, user).await,
+            "mail_server_share" => return self.mail_server_share(args, user).await,
+            "mail_server_delete" => return self.mail_server_delete(args, user).await,
             _ => {}
         }
         if scope(name).is_none() {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
-        let customer = if name == "customer_link_check" {
+        let customer = if name == "customer_link_check" || name.starts_with("mail_server") {
             args["customer"].as_str().or(args["kunde"].as_str())
         } else {
             args["kunde"].as_str()
@@ -530,6 +542,9 @@ impl Server {
             "interessenten" => s.interessenten(args, &z, user).await,
             "optin_ways" => s.optin_ways(&z).await,
             "customer_link_check" => s.customer_link_check().await,
+            "mail_servers" => s.mail_servers(user).await,
+            "mail_server_default" => s.mail_server_default(args, user).await,
+            "mail_server_test" => s.mail_server_test(args, user).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,
             "optin_way_delete" => s.optin_way_delete(args, &z, user).await,
             "optin_way_test" => s.optin_way_test(args, &z, user).await,
@@ -1306,6 +1321,7 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.extend(assign::tools());
+        l.extend(mail_servers::tools());
         l.push(json!({
             "name": "customer_link_check",
             "title": "Adresse in E-Mails prüfen",

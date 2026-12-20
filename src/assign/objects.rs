@@ -485,11 +485,12 @@ pub(super) async fn campaigns(
     remember_tag_names(c, r.source).await?;
     join_link_groups(c, r.source, r.target).await?;
     let (list, _) = newsletter_of(c, r.target, None).await?;
-    let server: Option<u64> =
-        sqlx::query_scalar("SELECT id FROM mailserver WHERE mandant_id = ? AND standard = 1")
-            .bind(r.target)
-            .fetch_optional(&mut *c)
-            .await?;
+    let server: Option<u64> = sqlx::query_scalar(
+        "SELECT id FROM customer_mailservers WHERE customer_id = ? AND is_default",
+    )
+    .bind(r.target)
+    .fetch_optional(&mut *c)
+    .await?;
     let (mut drafts, mut done) = (0, 0);
     for &id in ids {
         // nl-frei: `superadmin_gate`
@@ -641,7 +642,10 @@ pub(super) async fn mail_servers(
 ) -> Result<(), StoreError> {
     for &id in ids {
         let (name, standard): (String, bool) =
-            sqlx::query_as("SELECT bezeichnung, standard IS NOT NULL FROM mailserver WHERE id = ?")
+            sqlx::query_as(
+                // Shared servers belong to no customer and cannot be assigned.
+                "SELECT bezeichnung, standard IS NOT NULL FROM mailserver WHERE id = ? AND mandant_id IS NOT NULL",
+            )
                 .bind(id)
                 .fetch_one(&mut *c)
                 .await?;
@@ -696,7 +700,7 @@ pub(super) async fn mail_servers(
         // nl-frei: `superadmin_gate`
         let drafts = sqlx::query(
             "UPDATE campaigns SET mailserver_id = IF(status = 'done', NULL, \
-             (SELECT m.id FROM mailserver m WHERE m.mandant_id = ? AND m.standard = 1)), tested_hash = NULL, \
+             (SELECT m.id FROM customer_mailservers m WHERE m.customer_id = ? AND m.is_default)), tested_hash = NULL, \
              test_code = NULL WHERE mailserver_id = ? AND mandant_id <> ?",
         )
         .bind(r.source)

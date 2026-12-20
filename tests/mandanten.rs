@@ -1839,3 +1839,424 @@ async fn migrate_zieht_mitgliedschaft_fuer_benutzer_aus_dem_rueckweg_nach() {
     assert_eq!(kunden(alt).await.unwrap(), vec![1]);
     assert_eq!(kunden(nur_zweiter).await.unwrap(), vec![zweiter]);
 }
+
+// ---------------------------------------------------------------- Shared (global) mail servers, card E452AA2C
+
+const SERVERS: &str = "/verwaltung/api/mailserver";
+
+fn global_server(extra: Value) -> Value {
+    let mut v = json!({"bezeichnung": "Sammelpost", "host": "127.0.0.1", "port": 2525, "tls": "required",
+        "benutzer": "relay-konto", "passwort": "geheim-4711", "absender_name": "Beispiel Versand",
+        "absender_adresse": "versand@example.test", "pro_minute": 0, "pro_stunde": 0, "pro_tag": 0,
+        "global": true, "all_customers": true});
+    v.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    v
+}
+
+fn entry(list: &Value, key: &str, label: &str) -> Value {
+    list[key]
+        .as_array()
+        .unwrap_or_else(|| panic!("{key} missing: {list}"))
+        .iter()
+        .find(|m| m["bezeichnung"] == label)
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// Administrator of exactly one customer: all rights there, not the operator.
+async fn customer_admin(e: &Env, customer: u64) -> Wer {
+    let (id, _) = testgeraet::person(
+        &e.st,
+        &rp(PUBLIC),
+        "kunde@example.test",
+        "Kim Kunde",
+        &[],
+        Utc::now(),
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO user_group_members (group_id, user_id) \
+         SELECT id, ? FROM user_groups WHERE mandant_id = ? AND name = 'Verwaltung'",
+    )
+    .bind(id)
+    .bind(customer)
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    sqlx::query("INSERT IGNORE INTO mandant_mitglieder (mandant_id, user_id) VALUES (?, ?)")
+        .bind(customer)
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    e.sitzung(id).await.bei(customer)
+}
+
+#[tokio::test]
+async fn global_mail_server_is_created_once_and_selected_by_every_customer() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    let three = e.kunde(&chef, "Beispielladen").await;
+    let id = e
+        .post(
+            Some(&chef),
+            SERVERS,
+            global_server(
+                json!({"customers": [{"customer_id": three, "released": true,
+                "sender_name": "Beispielladen", "sender_address": "laden@example.test"}]}),
+            ),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    for (customer, sender) in [
+        (1u64, "versand@example.test"),
+        (two, "versand@example.test"),
+        (three, "laden@example.test"),
+    ] {
+        let who = chef.bei(customer);
+        let list = e.get(Some(&who), SERVERS).await.ok();
+        let m = entry(&list, "mailserver", "Sammelpost");
+        assert_eq!(m["global"], true, "{list}");
+        assert_eq!(m["absender_adresse"], sender);
+        e.post(Some(&who), &format!("{SERVERS}/{id}/standard"), json!({}))
+            .await
+            .ok();
+        let list = e.get(Some(&who), SERVERS).await.ok();
+        assert_eq!(entry(&list, "mailserver", "Sammelpost")["standard"], true);
+        // The former own default of the first customer is kept, but no longer the default.
+        let defaults = list["mailserver"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["standard"] == true)
+            .count();
+        assert_eq!(defaults, 1, "{list}");
+        e.post(Some(&who), &format!("{SERVERS}/{id}/test"), json!({}))
+            .await
+            .ok();
+        assert_eq!(e.mail_an("chef@example.test").await.0, sender);
+        // A new campaign starts on the chosen default.
+        let v = e
+            .post(
+                Some(&who),
+                "/verwaltung/api/versaende",
+                json!({"betreff": "Hallo", "text": "Hallo"}),
+            )
+            .await
+            .ok()["id"]
+            .clone();
+        let got = e
+            .get(Some(&who), &format!("/verwaltung/api/versaende/{v}"))
+            .await
+            .ok();
+        assert_eq!(got["versand"]["mailserver"]["id"], id, "{got}");
+    }
+    // Back to the own server.
+    let own = entry(
+        &e.get(Some(&chef.bei(1)), SERVERS).await.ok(),
+        "mailserver",
+        "Praxis",
+    )["id"]
+        .clone();
+    e.post(
+        Some(&chef.bei(1)),
+        &format!("{SERVERS}/{own}/standard"),
+        json!({}),
+    )
+    .await
+    .ok();
+    let list = e.get(Some(&chef.bei(1)), SERVERS).await.ok();
+    assert_eq!(entry(&list, "mailserver", "Praxis")["standard"], true);
+    assert_eq!(entry(&list, "mailserver", "Sammelpost")["standard"], false);
+}
+
+#[tokio::test]
+async fn only_the_operator_manages_global_servers_and_customers_never_see_access_data() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    let admin = customer_admin(&e, two).await;
+    let r = e
+        .post(Some(&admin), SERVERS, global_server(json!({})))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let id = e
+        .post(
+            Some(&chef),
+            SERVERS,
+            global_server(json!({"all_customers": false})),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    // Not released yet: invisible and not selectable.
+    let list = e.get(Some(&admin), SERVERS).await.ok();
+    assert_eq!(entry(&list, "mailserver", "Sammelpost"), Value::Null);
+    for action in ["standard", "test"] {
+        let r = e
+            .post(Some(&admin), &format!("{SERVERS}/{id}/{action}"), json!({}))
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{action}: {}", r.body);
+    }
+    e.post(
+        Some(&chef),
+        &format!("{SERVERS}/{id}"),
+        global_server(json!({"all_customers": false, "passwort": "",
+            "customers": [{"customer_id": two, "released": true}]})),
+    )
+    .await
+    .ok();
+    let r = e.get(Some(&admin), SERVERS).await;
+    let list = r.ok();
+    assert_eq!(entry(&list, "mailserver", "Sammelpost")["global"], true);
+    assert!(list.get("global_servers").is_none(), "{list}");
+    for secret in [
+        "relay-konto",
+        "geheim-4711",
+        "127.0.0.1",
+        "2525",
+        "Beispielpraxis",
+    ] {
+        assert!(!r.body.contains(secret), "{secret} visible: {}", r.body);
+    }
+    for path in [
+        format!("{SERVERS}/{id}"),
+        format!("{SERVERS}/{id}/loeschen"),
+    ] {
+        let r = e.post(Some(&admin), &path, global_server(json!({}))).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}: {}", r.body);
+    }
+    // The operator sees the details, but never the password.
+    let r = e.get(Some(&chef), SERVERS).await;
+    let m = entry(&r.ok(), "global_servers", "Sammelpost");
+    assert_eq!(m["host"], "127.0.0.1", "{m}");
+    assert_eq!(m["passwort_gespeichert"], true);
+    assert!(!r.body.contains("geheim-4711"));
+}
+
+#[tokio::test]
+async fn a_global_server_in_use_cannot_be_withdrawn_or_deleted() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    let own = e
+        .mailserver(&chef.bei(two), "verein@example.test", "Beispielverein")
+        .await;
+    let id = e
+        .post(Some(&chef), SERVERS, global_server(json!({})))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    e.post(
+        Some(&chef.bei(two)),
+        &format!("{SERVERS}/{id}/standard"),
+        json!({}),
+    )
+    .await
+    .ok();
+    let usage = e.get(Some(&chef), SERVERS).await.ok();
+    let m = entry(&usage, "global_servers", "Sammelpost");
+    assert!(
+        m["customers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["customer_id"] == two && c["is_default"] == true),
+        "{m}"
+    );
+    let withdraw = global_server(json!({"all_customers": false, "passwort": "", "customers": []}));
+    for (path, body) in [
+        (format!("{SERVERS}/{id}"), withdraw.clone()),
+        (format!("{SERVERS}/{id}/loeschen"), json!({})),
+    ] {
+        let r = e.post(Some(&chef), &path, body).await;
+        assert!(r.status.is_client_error(), "{path}: {}", r.body);
+        assert!(r.body.contains("Beispielverein"), "{}", r.body);
+    }
+    e.post(
+        Some(&chef.bei(two)),
+        &format!("{SERVERS}/{own}/standard"),
+        json!({}),
+    )
+    .await
+    .ok();
+    e.post(Some(&chef), &format!("{SERVERS}/{id}"), withdraw)
+        .await
+        .ok();
+    let list = e.get(Some(&chef.bei(two)), SERVERS).await.ok();
+    assert_eq!(entry(&list, "mailserver", "Sammelpost"), Value::Null);
+    e.post(Some(&chef), &format!("{SERVERS}/{id}/loeschen"), json!({}))
+        .await
+        .ok();
+    let list = e.get(Some(&chef), SERVERS).await.ok();
+    assert_eq!(list["global_servers"], json!([]));
+}
+
+#[tokio::test]
+async fn sending_over_a_global_default_uses_the_customers_sender() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    let who = chef.bei(two);
+    let id = e
+        .post(
+            Some(&chef),
+            SERVERS,
+            global_server(json!({"customers": [{"customer_id": two, "released": true,
+                "sender_name": "Beispielverein", "sender_address": "verein@example.test"}]})),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    e.post(Some(&who), &format!("{SERVERS}/{id}/standard"), json!({}))
+        .await
+        .ok();
+    sqlx::query(
+        "INSERT INTO contacts (mandant_id, email, status, source, unsubscribe_token) \
+         VALUES (?, 'leser@example.test', 'subscribed', 'test', 'tok-leser')",
+    )
+    .bind(two)
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    let v = e
+        .post(
+            Some(&who),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Vereinsnachricht", "text": "Hallo"}),
+        )
+        .await
+        .ok()["id"]
+        .clone();
+    e.post(
+        Some(&who),
+        &format!("/verwaltung/api/versaende/{v}/test"),
+        json!({}),
+    )
+    .await
+    .ok();
+    let (_, test) = e.mail_an("chef@example.test").await;
+    let code: String = test
+        .body
+        .split("Freigabe-Code: ")
+        .nth(1)
+        .unwrap()
+        .chars()
+        .take(6)
+        .collect();
+    e.post(
+        Some(&who),
+        &format!("/verwaltung/api/versaende/{v}/freigeben"),
+        json!({"code": code}),
+    )
+    .await
+    .ok();
+    versand::run_once(&e.st, e.mail.as_ref(), &settings(PUBLIC), Utc::now())
+        .await
+        .unwrap();
+    assert_eq!(
+        e.mail_an("leser@example.test").await.0,
+        "verein@example.test"
+    );
+}
+
+#[tokio::test]
+async fn the_assistant_manages_global_servers_with_the_same_rights() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    let admin = customer_admin(&e, two).await;
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: {
+            let i = Installation::neu(false, vec![], TrustedProxies::default());
+            i.interne_ziele_erlauben(true);
+            i
+        },
+        key: test_schluessel(),
+    };
+    let boss = Some(chef.id);
+    let fields = json!({"label": "Sammelpost", "host": "127.0.0.1", "port": 2525, "tls": "required",
+        "sender_name": "Beispiel Versand", "sender_address": "versand@example.test"});
+    let (failed, text) = werkzeug(&s, Some(admin.id), "mail_server_save", fields.clone()).await;
+    assert!(failed, "{text}");
+    let (failed, text) = werkzeug(&s, boss, "mail_server_save", fields).await;
+    assert!(!failed, "{text}");
+    let (failed, text) = werkzeug(
+        &s,
+        boss,
+        "mail_server_share",
+        json!({"name": "Sammelpost", "all_customers": false,
+               "customers": [{"customer": "Beispielverein", "released": true}]}),
+    )
+    .await;
+    assert!(!failed, "{text}");
+    let (failed, text) = werkzeug(
+        &s,
+        Some(admin.id),
+        "mail_server_default",
+        json!({"name": "Sammelpost"}),
+    )
+    .await;
+    assert!(!failed, "{text}");
+    let (failed, text) = werkzeug(&s, Some(admin.id), "mail_servers", json!({})).await;
+    assert!(!failed, "{text}");
+    assert!(text.contains("Sammelpost"), "{text}");
+    assert!(
+        !text.contains("127.0.0.1") && !text.contains("2525"),
+        "{text}"
+    );
+    let (failed, text) = werkzeug(
+        &s,
+        Some(admin.id),
+        "mail_server_test",
+        json!({"name": "Sammelpost"}),
+    )
+    .await;
+    assert!(!failed, "{text}");
+    assert_eq!(
+        e.mail_an("kunde@example.test").await.0,
+        "versand@example.test"
+    );
+    let (_, text) = werkzeug(
+        &s,
+        boss,
+        "mail_servers",
+        json!({"customer": "Beispielverein"}),
+    )
+    .await;
+    assert!(
+        text.contains("127.0.0.1"),
+        "operator sees the target: {text}"
+    );
+    // The target of a server in use is not redirected through the chat.
+    let (failed, text) = werkzeug(
+        &s,
+        boss,
+        "mail_server_save",
+        json!({"name": "Sammelpost", "host": "mail.example.test"}),
+    )
+    .await;
+    assert!(failed, "{text}");
+    let (failed, text) = werkzeug(
+        &s,
+        boss,
+        "mail_server_delete",
+        json!({"name": "Sammelpost"}),
+    )
+    .await;
+    assert!(failed && text.contains("Beispielverein"), "{text}");
+}

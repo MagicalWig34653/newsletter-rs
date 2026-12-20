@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Gemeinsame Mailserver: Wer alle Kunden verwaltet, richtet einen Mailserver einmal ein und gibt ihn für alle oder
+  einzelne Kunden frei, auf Wunsch mit eigenem Absender. Kunden wählen ihn als Standard, ohne Zugangsdaten zu sehen.
+  Rückweg: Sobald ein gemeinsamer Mailserver angelegt ist, läuft die Vorversion nicht mehr mit dieser Datenbank.
 - `setup.sh` bietet die tägliche Sicherung an (Frage im Dialog, sonst `--daily-backup`); bestehende Installationen:
   `sudo scripts/daily-backup.sh` (Compose: `--compose`).
 

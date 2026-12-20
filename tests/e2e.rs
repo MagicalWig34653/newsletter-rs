@@ -17,6 +17,8 @@ mod anmeldung;
 mod assign;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
+#[path = "e2e_teile/mail_servers.rs"]
+mod mail_servers;
 
 /// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
 struct Proc(Child);

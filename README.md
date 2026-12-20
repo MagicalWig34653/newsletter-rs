@@ -150,6 +150,12 @@ Abmelde-Mails gehen über den Standard. Das Passwort steht nur verschlüsselt in
 (`NEWSLETTER_ENCRYPTION_KEY`) und kommt nie zurück an die Oberfläche. „Test-Mail an mich“ prüft einen Mailserver
 mit einer Mail an die angemeldete Person. Konzept: [docs/konzept/mandanten.md](docs/konzept/mandanten.md).
 
+**Gemeinsame Mailserver:** Wer alle Kunden verwaltet, kann beim Anlegen „Für mehrere Kunden“ wählen und den Server
+für alle oder einzelne Kunden freigeben, je Kunde auf Wunsch mit eigenem Absender. Freigegebene Kunden sehen Name,
+Absender und Grenzen, aber keine Zugangsdaten, und wählen ihn selbst als Standard. Die Grenzen gelten für alle Kunden
+zusammen. Im Assistenten: `mail_servers`, `mail_server_default`, `mail_server_test`, `mail_server_save`,
+`mail_server_share`, `mail_server_delete` (Passwörter nur in der Verwaltung).
+
 **Einmalige Übernahme:** Beim ersten Start mit dieser Fassung legt das Programm aus den bisherigen Variablen den
 ersten Mailserver an (Standard) und merkt sich das; danach gelten sie nicht mehr (ein Hinweis im Protokoll erinnert
 daran, sie zu entfernen). Ohne `SMTP_FROM` entsteht nichts, dann den Mailserver in der Verwaltung anlegen.

@@ -125,7 +125,7 @@ fn summary(p: &Preview) -> String {
 }
 
 impl Server {
-    async fn only_superadmin(&self, user: Option<u64>) -> Result<(), String> {
+    pub(super) async fn only_superadmin(&self, user: Option<u64>) -> Result<(), String> {
         assign::superadmin_gate(&self.store, user)
             .await
             .map_err(message)

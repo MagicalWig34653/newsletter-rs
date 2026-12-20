@@ -508,6 +508,7 @@ fn env_mailserver(
         pro_stunde: limit("NEWSLETTER_SEND_PER_HOUR", 60)?,
         pro_tag: limit("NEWSLETTER_SEND_PER_DAY", 500)?,
         standard: true,
+        ..Default::default()
     }))
 }
 
