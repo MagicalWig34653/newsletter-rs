@@ -42,7 +42,7 @@ Vorschau, Baukasten und Editor – wäre geil, wenn das ein Tool wird.“
 | Vorschau | rechts ab 1280 px, Handy/Rechner, echte Mail im geschützten Rahmen | Ändern in der Vorschau, Vollbild |
 | Platz | Formular und Vorschau scrollen mit der Seite; oben oder unten ist immer etwas verdeckt | Spalten in Fensterhöhe |
 | Speichern | Knopf „Speichern“ | automatisch, Rückgängig |
-| Bilder | `foto_uebernehmen` (Assistent) legt Fotos in die eigene Ablage | Bild hochladen in der Verwaltung |
+| Bilder | `foto_uebernehmen` (Assistent) legt Fotos in die eigene Ablage | Bild aus „Medien“ wählen oder dort hochladen (Konzept Medien, `media.md`) |
 | Prüfen | Spam-Einschätzung, Test-Mail, Code, Freigabe (bleibt alles) | – |
 | Assistent | `entwurf_speichern` mit Text und HTML, `check_draft` | Bausteine, gezielte Textänderung |
 
@@ -71,8 +71,8 @@ einstellt und wo Test und Freigabe stehen?*
   Spam-Einschätzung (vorhanden) und Textfassung. „Ändern“ klappt die Tag-Regel in derselben Spalte auf; kein Fenster,
   keine zweite Seite.
 
-**Bausteine zum Start:** Überschrift, Text (fett, kursiv, Link, Liste), Bild (hochladen oder aus der Foto-Ablage, mit
-Beschreibung für Bildschirmleser), Knopf, Zwei Spalten (Bild und Text), Hinweis-Kasten, Trennlinie, Abstand. Mehr nur bei
+**Bausteine zum Start:** Überschrift, Text (fett, kursiv, Link, Liste), Bild (aus „Medien“ wählen oder dort hochladen, über
+Link oder eingebettet, mit Beschreibung für Bildschirmleser; siehe `media.md`), Knopf, Zwei Spalten (Bild und Text), Hinweis-Kasten, Trennlinie, Abstand. Mehr nur bei
 Bedarf. Der Server baut daraus das Mail-HTML (Tabellen, Stile im Element), damit es in Outlook, Gmail und Apple Mail gleich
 aussieht.
 
@@ -203,8 +203,9 @@ unverändert, auch die Regel „Freigabe nur mit dem Code aus der letzten Test-M
   diese Funktion. Textfassung entsteht im selben Modul.
 - **Fassungen:** Jede automatische Speicherung legt höchstens alle 2 Minuten eine Fassung ab (die letzten 30), damit
   „Frühere Fassung“ und Umwandeln umkehrbar sind.
-- **Bild hochladen:** nutzt die vorhandene Foto-Ablage (`fotos`, Verkleinern auf 1200 px, JPEG), nur der Weg aus der
-  Verwaltung kommt dazu.
+- **Bild:** kein eigener Speicher; der Baustein verweist auf ein Medium aus „Medien“ (`media` ersetzt `fotos`, Regeln zu
+  Verkleinern, PNG mit Transparenz, Einbetten und Beschreibung in `media.md`). Hochladen im Baustein ist derselbe Dialog
+  wie auf „Medien“.
 - **Tests:** E2E je Art (Gestalten, Text ändern an fremdem HTML, Vollbild, Umwandeln) im Browser und gegen Mailpit:
   die verschickte Mail enthält den geänderten Text, alles andere ist unverändert.
 

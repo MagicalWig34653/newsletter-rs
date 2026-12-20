@@ -1877,3 +1877,15 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   den Betreffzeilen; auch einzeln) und „Anderem Kunden zuweisen“. Versände, Protokoll, Tags und Benutzer bleiben ohne
   Mehrfachauswahl. Test-Mail und Freigabe gibt es nie als Sammelaktion. Keine neuen Rechte.
 - **Bau:** Baukarten und Reihenfolge an Karte 124CE641.
+
+## 2026-12-20 – Medien: Ersetzen und Beschreibung nach der Abnahme ergänzt (Karte E2271F17)
+
+- **Entscheidung (eigene, nach der Abnahme f-1a7d5f77; keine von Linos sieben Entscheidungen ändert sich):**
+  „Ersetzen“ fragt nach, sobald das Medium in einer verschickten Mail steckt, und nennt die Mails; die bisherige Fassung
+  bleibt 30 Tage zum Zurückholen (`media_restore_previous`), `media_replace` verlangt dann `confirm`.
+  **Grund:** Der Link bleibt gleich, also ändern sich verschickte Mails mit; beim Löschen gab es schon eine Rückfrage.
+- **Entscheidung (eigene):** Die Beschreibung (Alternativtext) ist beim Hochladen freiwillig und wird verlangt, bevor die
+  Test-Mail eines Newsletters mit dem Bild rausgeht; gilt gleich für Oberfläche, Chat-Fotos und MCP.
+  **Grund:** Hochladen bleibt schnell, und keine Mail geht ohne Beschreibung an Leser.
+- **Abgleich:** `draft-editor.md` (Bild-Baustein nutzt „Medien“ statt `fotos`) und `domains-and-website.md` („Medien“ als
+  Verwendung der Adresse in E-Mails) sind angepasst, damit es nur einen Weg gibt.

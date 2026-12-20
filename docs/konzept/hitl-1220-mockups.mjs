@@ -485,7 +485,7 @@ const mediaPage = (phone) => mediaCss + withMedia(shell('Medien', mediaHead() + 
 
 const mediaDetail = (phone) => mediaCss + chartCss + withMedia(shell('Medien', `<p class="m small" style="margin:0 0 4px">‹ Alle Medien</p>
   <div class="row" style="justify-content:space-between;align-items:flex-start;margin-bottom:14px"><h1 style="font-size:24px;margin:0">wartezimmer.jpg</h1><div class="row" style="gap:8px">${btn('Ersetzen')}${btn(`${buttonIcon('Download')}Herunterladen`)}${btn(`${I.trash}&nbsp; Löschen`)}</div></div>
-  <div style="display:grid;grid-template-columns:${phone ? '1fr' : '1fr 1.15fr'};gap:16px;align-items:start">
+  <div style="display:grid;grid-template-columns:${phone ? 'minmax(0,1fr)' : 'minmax(0,1fr) minmax(0,1.15fr)'};gap:16px;align-items:start">
     <div class="mt">${thumb('wartezimmer', 'unser Wartezimmer', phone ? 200 : 300)}</div>
     <div>
       <div class="panel" style="margin-bottom:12px"><h3>Link für Mails</h3>
@@ -495,18 +495,19 @@ const mediaDetail = (phone) => mediaCss + chartCss + withMedia(shell('Medien', `
       <div class="panel" style="margin-bottom:12px"><h3>Abrufe</h3><div class="row" style="justify-content:space-between"><span><b style="font-size:22px">1.912</b> <span class="m small">insgesamt · zuletzt heute 09:14</span></span><span class="m small">letzte 30 Tage</span></div>
         <div class="sbar" style="margin:8px 0 4px">${[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 41, 820, 412, 166, 98, 61, 40, 33, 52, 38, 21].map((v) => `<span style="height:${Math.max(2, (v / 820) * 46)}px"></span>`).join('')}</div>
         <div class="m small">Zahl der Abrufe, nicht der Personen: manche Mail-Programme laden Bilder vorab oder nur einmal für viele.</div></div>
-      <div class="panel"><h3>Datei</h3><dl class="kv" style="margin:0"><dt>Gespeichert</dt><dd>184 KB · JPEG · 1200 × 800</dd><dt>Hochgeladen</dt><dd>4,2 MB · von Mia Muster, 14.12.2026</dd><dt>Verwendet in</dt><dd><u>Unsere Sprechzeiten zwischen den Jahren</u> (Entwurf), <u>Neue Kollegin in der Praxis</u> (verschickt)</dd></dl></div>
+      <div class="panel"><h3>Datei</h3><dl class="kv" style="margin:0"><dt>Gespeichert</dt><dd>184 KB · JPEG · 1200 × 800</dd><dt>Hochgeladen</dt><dd>4,2 MB · von Mia Muster, 14.12.2026</dd><dt>Verwendet in</dt><dd><u>Unsere Sprechzeiten zwischen den Jahren</u> (Entwurf), <u>Neue Kollegin in der Praxis</u> (verschickt)</dd><dt>Frühere Fassung</dt><dd>keine (nach „Ersetzen“ 30 Tage zum Zurückholen)</dd></dl></div>
     </div>
   </div>`, phone), true);
 
-const uploadRow = (k, name, from, to, state) => `<div class="urow"><div class="mt" style="width:44px;height:44px">${thumb(k, '', 44)}</div><div style="min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${name}</b><div class="m small">${from}${to ? ` → ${to}` : ''}</div></div><div class="small" style="text-align:right">${state}</div></div>`;
+const uploadRow = (k, name, from, to, state, alt) => `<div class="urow"><div class="mt" style="width:44px;height:44px">${thumb(k, '', 44)}</div><div style="min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${name}</b><div class="m small">${from}${to ? ` → ${to}` : ''}</div>${alt !== undefined ? `<div class="inp small" style="margin-top:6px;padding:5px 8px;${alt ? '' : 'color:var(--mut)'}">${alt || 'Beschreibung, z. B. „Impfteam im Januar“'}</div>` : ''}</div><div class="small" style="text-align:right">${state}</div></div>`;
 const mediaUpload = (phone) => mediaCss + withMedia(shell('Medien', mediaHead() + storage(phone) + `<div style="height:300px"></div>`, phone), true) + `<div class="scrim"><div class="card" style="width:${phone ? '100%' : '600px'};background:var(--bg);padding:20px">
   <div class="row" style="justify-content:space-between"><h2 style="margin:0">Medien hochladen</h2>${I.x}</div>
   <div class="drop" style="margin:14px 0"><b>Dateien hierher ziehen</b> oder <u>auswählen</u><div class="m small" style="margin-top:4px">Bilder (JPEG, PNG, GIF, WebP) und PDF, höchstens 15 MB je Datei. Bilder werden für Mails verkleinert.</div></div>
-  ${uploadRow('impfung', 'impfung-januar.jpg', '5,8 MB', '201 KB · JPEG, 1200 px breit', state(true, 'fertig'))}
-  ${uploadRow('logo', 'logo-neu.png', '1,1 MB', '18 KB · PNG, Transparenz bleibt', state(true, 'fertig'))}
+  ${uploadRow('impfung', 'impfung-januar.jpg', '5,8 MB', '201 KB · JPEG, 1200 px breit', state(true, 'fertig'), '')}
+  ${uploadRow('logo', 'logo-neu.png', '1,1 MB', '18 KB · PNG, Transparenz bleibt', state(true, 'fertig'), 'Logo der Beispielpraxis')}
   ${uploadRow('team', 'praxisfest.webp', '2,3 MB', 'wird verkleinert …', '<span class="m">62 %</span>')}
   <div class="urow"><div class="mt" style="width:44px;height:44px;background:var(--soft)"></div><div style="min-width:0"><b>IMG_4021.heic</b><div class="small" style="color:var(--bad)">Dieses Format geht nicht. Am iPhone das Foto teilen und „Als JPEG sichern“ wählen, dann erneut hochladen.</div></div><div class="small" style="color:var(--bad);white-space:nowrap">${I.warn} nicht geladen</div></div>
+  <p class="m small" style="margin:12px 0 0">Die Beschreibung lesen Bildschirmleser vor, und sie steht da, wenn ein Mail-Programm Bilder sperrt. Sie können sie auch später eintragen; bevor die Test-Mail eines Newsletters mit dem Bild rausgeht, wird sie verlangt.</p>
   <div class="row" style="justify-content:flex-end;margin-top:12px">${btn('Fertig', 'p')}</div></div></div>`;
 
 // The image block in the draft (concept 6) picks from „Medien“ and decides link vs embedded.
@@ -526,7 +527,15 @@ const mediaDelete = (phone) => mediaCss + withMedia(shell('Medien', mediaHead() 
   <h2 style="margin:0 0 8px">„wartezimmer.jpg“ löschen?</h2>
   <p>Das Bild steckt in einem verschickten Newsletter (<u>Neue Kollegin in der Praxis</u>). Wer diese Mail später öffnet, sieht an der Stelle nur die Beschreibung.</p>
   <p class="m small">Im Entwurf „Unsere Sprechzeiten zwischen den Jahren“ fehlt es danach ebenfalls; die Test-Mail muss neu geschickt werden.</p>
-  <div class="row" style="justify-content:flex-end;margin-top:12px">${btn('Behalten')}<span class="btn" style="background:var(--bad);color:#fff;border-color:var(--bad)">Trotzdem löschen</span></div></div></div>`;
+  <div class="row" style="justify-content:flex-end;margin-top:12px">${btn('Behalten')}<span class="btn" style="background:#b3261e;color:#fff;border-color:#b3261e">Trotzdem löschen</span></div></div></div>`;
+
+// Replacing keeps the link, so already sent mails show the new file too: ask first, keep the old file 30 days.
+const mediaReplace = (phone) => mediaCss + withMedia(shell('Medien', mediaHead() + storage(phone) + `<div style="height:300px"></div>`, phone), true) + `<div class="scrim"><div class="card" style="width:${phone ? '100%' : '560px'};background:var(--bg);padding:20px">
+  <h2 style="margin:0 0 8px">„wartezimmer.jpg“ ersetzen?</h2>
+  <div class="row" style="gap:10px;flex-wrap:nowrap;margin:10px 0"><div class="mt" style="width:72px;flex:none">${thumb('wartezimmer', '', 48)}</div><span class="m">→</span><div class="mt" style="width:72px;flex:none">${thumb('team', '', 48)}</div><span class="small">wartezimmer-neu.jpg · 172 KB nach dem Verkleinern</span></div>
+  <p>Der Link bleibt gleich. Darum zeigt auch die schon verschickte Mail <u>Neue Kollegin in der Praxis</u> ab dem nächsten Öffnen das neue Bild (manche Mail-Programme erst am nächsten Tag). Wo das Bild in die Mail eingebettet war, bleibt das alte.</p>
+  <p class="m small">Die bisherige Fassung bleibt 30 Tage erhalten und lässt sich unter „Datei“ zurückholen. Soll die verschickte Mail unverändert bleiben, laden Sie das neue Bild stattdessen als eigenes Medium hoch.</p>
+  <div class="row" style="justify-content:flex-end;margin-top:12px">${btn('Abbrechen')}${btn('Ersetzen', 'p')}</div></div></div>`;
 
 const wide = { desktop: [1280, 800] };
 const views = [
@@ -570,6 +579,7 @@ const views = [
   ['m-4-baustein', 'Bild M.4 · Bild-Baustein im Entwurf: über Link oder eingebettet', (p) => withMedia(shell('Entwürfe', imageBlock(p), p), false), wide],
   ['m-5-leer', 'Bild M.5 · Zustand: noch keine Medien', (p) => mediaEmpty(p)],
   ['m-6-loeschen', 'Bild M.6 · Zustand: Löschen eines verwendeten Mediums', (p) => mediaDelete(p)],
+  ['m-7-ersetzen', 'Bild M.7 · Ersetzen eines Bildes, das in einer verschickten Mail steckt', (p) => mediaReplace(p)],
 ].filter(([file]) => file.startsWith(only));
 
 await render(target, views);

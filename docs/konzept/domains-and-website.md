@@ -24,7 +24,8 @@ Beispieldaten.
 
 | Heute | Wo | Künftig |
 |---|---|---|
-| Adresse in E-Mails (System, eigene Domain per CNAME, Seite auf Ihrer Website), frühere Adressen | Einstellungen | Domain-Karte (Verwendung „Adresse in E-Mails“) und Website-Karte |
+| Adresse in E-Mails (System, eigene Domain per CNAME, Seite auf Ihrer Website), frühere Adressen | Einstellungen | Domain-Karte (Verwendung „Adresse in E-Mails“, darunter „auch für Medien“) und Website-Karte |
+| Links zu Medien (Konzept Medien, `media.md`) | noch nicht gebaut (heute Foto-Links) | keine eigene Einstellung: laufen über „Adresse in E-Mails“; die Domain-Karte nennt „Medien“ bei dieser Verwendung |
 | Anmeldung über die eigene Website: Schlüssel, Turnstile | Einstellungen | Karte „Website-Anbindung“ |
 | Adresse je Formular (überschreibt den Standard) | Formulare | bleibt am Formular; die Domain-Karte zeigt „Formular …“ als Verwendung |
 | „Absender-Domain vorbereiten“ (SPF, DKIM, DMARC als Erklärung) | Mailserver | Domain-Karte mit echten Einträgen und Prüfung |
@@ -85,7 +86,7 @@ mit je einem Teil der DNS-Hinweise, und „Senden im Namen“ bräuchte einen vi
 ## Technik
 
 - Tabelle `domains` (Kunde, Name, zuletzt geprüft, Ergebnis je Eintrag); die Verwendungen werden nicht gespeichert,
-  sondern aus Mailservern (Absender), Adresse in E-Mails, Formularen und D0973A91 abgeleitet, damit nichts auseinanderläuft.
+  sondern aus Mailservern (Absender), Adresse in E-Mails (samt Medien), Formularen und D0973A91 abgeleitet, damit nichts auseinanderläuft.
   Eine Domain entsteht von selbst, sobald sie irgendwo genutzt wird; „Domain hinzufügen“ ist für die Vorbereitung.
 - **Eine DNS-Prüfung** für alles (die geplante aus „Zustellbarkeit“, Paket A), mit Gegenprobe; Fehler heißen „nicht
   geprüft“, nie „fehlt“.

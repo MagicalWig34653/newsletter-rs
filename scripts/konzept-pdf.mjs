@@ -33,7 +33,7 @@ const html = `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>
   tr { break-inside: avoid; }
   img { max-width: 100%; max-height: 190mm; width: auto; height: auto; border: .3mm solid #dfe6ea; border-radius: 1.5mm; break-inside: avoid; }
   td img { max-height: 150mm; display: block; margin: 0 auto 1.5mm; }
-  p:has(> img:only-child) { break-inside: avoid; margin: 2mm 0; }
+  p:has(> img:only-child) { break-inside: avoid; break-after: avoid; margin: 2mm 0; }
   td { break-inside: avoid; }
 </style></head><body>
 ${marked.parse(md)}
