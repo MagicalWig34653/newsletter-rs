@@ -30,7 +30,7 @@ php-test:
 
 # setup.sh, settings.sh und update.sh --redeploy ohne Docker (Stubs), dazu shellcheck.
 deploy-skripte:
-	shellcheck -x deploy/swarm/*.sh deploy/compose/*.sh deploy/branch/export.sh scripts/db-common.sh scripts/backup-db.sh scripts/restore-db.sh scripts/swarm-deploy.sh scripts/daily-backup.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh scripts/test-swarm-password-rollback.sh
+	shellcheck -x deploy/swarm/*.sh deploy/compose/*.sh deploy/branch/export.sh scripts/db-common.sh scripts/backup-db.sh scripts/restore-db.sh scripts/swarm-deploy.sh scripts/daily-backup.sh scripts/pull-deploy.sh scripts/test-deploy-skripte.sh scripts/swarm-smoke.sh scripts/test-swarm-password-rollback.sh
 	$(BASH5) scripts/test-deploy-skripte.sh
 
 e2e: frontend

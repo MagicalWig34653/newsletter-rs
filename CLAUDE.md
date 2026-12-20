@@ -12,6 +12,9 @@
 - **Images immer linux/amd64 + linux/arm64** (ein Multi-Arch-Manifest). Nur die CI (`image.yml`) pusht nach
   `ghcr.io/magicalwig34653/newsletter-rs`: bei Push auf `main` (`sha-<kurz>`, `latest`) und Release-Tags `v*.*.*`
   (Semver, `sha-<kurz>`), nach grünen Smokes. Kein Push vom Mac; Server-Deploys bleiben bei Lino.
+- **Repo klein halten.** Keine PDFs und Bilder über 200 KB committen: an die Karte hängen oder vorher verkleinern
+  (WebP). Konzept-PDFs gehören an die Karte. Die Git-Historie wird nicht umgeschrieben.
+- Branches nach dem Merge löschen (GitHub löscht PR-Branches selbst).
 - Commits gezielt mit `git add <pfade>`, nie `git add -A`.
 - Nur eigene Container (Präfix `newsletter-rs-`) starten und entfernen; keine fremden Prozesse beenden.
 
@@ -45,7 +48,8 @@
 - `make bilder-mandanten` – Bilder der Kunden-Oberfläche, hell und dunkel (`docs/bilder/mandanten/`)
 - `make bilder-node` – Masken zum bevorzugten Node (settings.sh-Auswahl, setup.sh-Übersicht, Trockenlauf) hell und dunkel
   nach `docs/bilder/deploy/swarm-node-*.png`
-- `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen
+- `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen und an
+  die Karte hängen, nicht committen
 - `make update-probe` – Update und Rückweg vom Stand vor der Mailserver-Verwaltung (veröffentlichtes altes Abbild,
   Compose und Wegwerf-Swarm, eigene Container `newsletter-rs-update*`)
 - `make image` – Multi-Arch-Build ohne Push

@@ -5,6 +5,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Der Ordner auf dem Server bleibt klein: Die Anleitung klont nur den Branch `deploy` ohne Geschichte, neue
+  Betriebsdateien holt `scripts/pull-deploy.sh`. Bestehende Ordner einmalig verkleinern: Deploy-Anleitung,
+  „Bestehenden Ordner verkleinern“.
+- `NEWSLETTER_BACKUP_KEEP` legt fest, wie viele Sicherungen in `backups/` bleiben (Standard wie bisher 14).
+
 ### Neu
 - Gemeinsame Mailserver: Ein genutzter Server wird erst nach einer Test-Mail mit den neuen Angaben umgestellt;
   freigegebene Versände behalten Absender und Server (bei neuem Postausgang angehalten, bis sie fortgesetzt werden),
