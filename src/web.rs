@@ -1063,12 +1063,11 @@ async fn signup_and_mail(
         return Ok(());
     }
     let abos: Vec<(u64, String)> = wahl.iter().map(|(n, v)| (n.id, v.clone())).collect();
-    let (stored, tokens) = a
-        .o
-        .store
-        .fuer(kunde.id)
-        .signup_abos(&input, &abos, immediate)
-        .await?;
+    let (stored, tokens) =
+        a.o.store
+            .fuer(kunde.id)
+            .signup_abos(&input, &abos, immediate)
+            .await?;
     // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mails gehen im Hintergrund raus,
     // immer an die gespeicherte Adresse des Kontakts.
     if !tokens.is_empty()

@@ -1765,9 +1765,15 @@ async fn form_without_tag_signs_up_for_the_newsletter() {
     e.tag(&w, "Kurs").await;
     for (args, expected) in [
         (json!({"name": "Sidebar"}), Value::Null),
-        (json!({"way": "Sidebar", "name": "Sidebar", "tag": "kurs"}), json!("Kurs")),
+        (
+            json!({"way": "Sidebar", "name": "Sidebar", "tag": "kurs"}),
+            json!("Kurs"),
+        ),
         (json!({"way": "Sidebar", "name": "Sidebar"}), json!("Kurs")),
-        (json!({"way": "Sidebar", "name": "Sidebar", "tag": ""}), Value::Null),
+        (
+            json!({"way": "Sidebar", "name": "Sidebar", "tag": ""}),
+            Value::Null,
+        ),
     ] {
         let (err, d, text) = e.mcp(Some(w.id), "optin_way_save", args.clone()).await;
         assert!(!err, "{args}: {text}");
