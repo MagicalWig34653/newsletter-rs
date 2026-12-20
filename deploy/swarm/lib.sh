@@ -497,6 +497,36 @@ einr_aendern() { # FELD
     *) db_aendern "$1" ;;
   esac
 }
+# Daily backup (scripts/daily-backup.sh): one place for the cron file, used by both setup.sh and healthcheck.sh.
+absolute_path() { printf '%s/%s' "$(cd "$(dirname "$1")" && pwd)" "$(basename "$1")"; }
+daily_backup_file() { printf '%s/newsletter-daily-backup' "${NEWSLETTER_CRON_DIR:-/etc/cron.d}"; }
+daily_backup_installed() { # ENV_FILE
+  grep -qF -- "--env-file '$(absolute_path "$1")'" "$(daily_backup_file)" 2>/dev/null
+}
+daily_backup_command() { # ROOT ENV_FILE COMPOSE(0|1): what an operator types in the project folder
+  local command="scripts/daily-backup.sh" env_file
+  [ "$3" = 0 ] || command+=" --compose"
+  env_file="$(absolute_path "$2")"
+  [ "$env_file" = "$(absolute_path "$1/.env")" ] || command+=" --env-file $env_file"
+  printf '%s' "$command"
+}
+offer_daily_backup() { # ROOT ENV_FILE COMPOSE(0|1); DAILY_BACKUP=1 (option) installs without asking
+  local root="$1" env_file="$2" args=(--env-file "$2") command
+  [ "$3" = 0 ] || args+=(--compose)
+  command="$(daily_backup_command "$root" "$env_file" "$3")"
+  if daily_backup_installed "$env_file"; then ok "tägliche Sicherung ist eingerichtet"; return 0; fi
+  if [ "${DAILY_BACKUP:-0}" = 1 ]; then
+    "$BASH" "$root/scripts/daily-backup.sh" "${args[@]}" || warn "tägliche Sicherung nicht eingerichtet; später: sudo $command"
+  elif [ "${YES:-0}" = 0 ] && [ -d "$(dirname "$(daily_backup_file)")" ] &&
+    ui_yesno "Tägliche Sicherung" "Die Datenbank jede Nacht um 03:15 sichern? Sie braucht dafür Administratorrechte (root)." --defaultyes; then
+    local run=("$BASH" "$root/scripts/daily-backup.sh" "${args[@]}")
+    [ -w "$(dirname "$(daily_backup_file)")" ] || run=(sudo "${run[@]}")
+    "${run[@]}" || warn "tägliche Sicherung nicht eingerichtet; später: sudo $command"
+  else
+    echo "    Tägliche Sicherung einrichten: sudo $command"
+  fi
+}
+
 abbruch() { printf '%s\n' "Abgebrochen, nichts angelegt." >&2; exit 1; } # gewollt, also kein „Fehler“
 # Trockenlauf wie im Menü des Formular-Backends: dasselbe Skript mit --dry-run und den Angaben aus der Übersicht.
 einr_trockenlauf() { # setup.sh füllt TL (trockenlauf_optionen): Skript und Optionen

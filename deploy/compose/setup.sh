@@ -14,6 +14,7 @@
 #   --tag TAG                  Stand (sha-<kurz> oder 1.2.3; Standard: der Build hinter latest)
 #   --admin-email ADRESSE --admin-name NAME   erste Person mit Zugang anlegen
 #   --env-file DATEI           Ziel (Standard: .env im Projektordner)
+#   --daily-backup            jede Nacht sichern (scripts/daily-backup.sh, braucht root; im Dialog Rückfrage)
 #   --no-deploy                nur .env anlegen
 #   --dry-run                  alles zeigen, nichts ändern
 #   --yes                      nicht nachfragen (für CI und Skripte; Pflichtangaben als Optionen)
@@ -30,7 +31,7 @@ ui_backtitle() { echo "Newsletter einrichten"; }
 ROOT="$SETTINGS_ROOT"
 TEMPLATE="$ROOT/.env.example"
 declare -A WERT=()
-ZIEL="$ROOT/.env" TAG="" DRY=0 YES=0 NO_DEPLOY=0 ADMIN_EMAIL="" ADMIN_NAME="" EINR_VON=2
+ZIEL="$ROOT/.env" TAG="" DRY=0 YES=0 NO_DEPLOY=0 ADMIN_EMAIL="" ADMIN_NAME="" EINR_VON=2 DAILY_BACKUP=0
 AUFRUF=("$@") # für den Trockenlauf aus der Übersicht
 while [ $# -gt 0 ]; do
   wert="${2-}"
@@ -43,10 +44,11 @@ while [ $# -gt 0 ]; do
     --admin-email) ADMIN_EMAIL="$wert" ;;
     --admin-name) ADMIN_NAME="$wert" ;;
     --env-file) ZIEL="$wert" ;;
-    --no-deploy|--dry-run|--yes|--no-tui|--no-color|-h|--help) ;;
+    --daily-backup|--no-deploy|--dry-run|--yes|--no-tui|--no-color|-h|--help) ;;
     *) fail "unbekannte Option $1 (--help)" ;;
   esac
   case "$1" in
+    --daily-backup) DAILY_BACKUP=1; shift ;;
     --no-deploy) NO_DEPLOY=1; shift ;;
     --dry-run) DRY=1; shift ;;
     --yes) YES=1; shift ;;
@@ -110,6 +112,7 @@ echo "    Schlüssel:   für die Mailserver-Passwörter, wird erzeugt (NEWSLETTE
 UPDATE=("$BASE/update.sh")
 if [ "$DRY" = 1 ]; then
   trocken "$ZIEL schreiben (Modus 0600)"
+  [ "$DAILY_BACKUP" = 0 ] || trocken "tägliche Sicherung einrichten (scripts/daily-backup.sh --compose)"
   [ "$NO_DEPLOY" = 1 ] && { step "fertig (Trockenlauf, ohne Ausrollen)"; exit 0; }
   "${UPDATE[@]}" --env-file "$ENV_FILE" --dry-run --skip-backup ${TAG:+--tag "$TAG"}
   step "fertig (Trockenlauf): nichts angelegt"; exit 0
@@ -131,6 +134,7 @@ proxy_ziel() { # der Port steht in der erzeugten .env (auch wenn er aus der Umge
 }
 if [ "$NO_DEPLOY" = 1 ]; then
   step "fertig ohne Starten. Weiter mit: deploy/compose/update.sh --dry-run${TAG:+ --tag $TAG}, danach ohne --dry-run"
+  offer_daily_backup "$ROOT" "$ZIEL" 1
   exit 0
 fi
 "${UPDATE[@]}" --env-file "$ZIEL" --skip-backup --yes ${TAG:+--tag "$TAG"}
@@ -140,5 +144,6 @@ if [ -n "$ADMIN_EMAIL" ]; then
 else
   echo "Nächster Schritt: erste Person mit Zugang anlegen: deploy/compose/admin.sh anlegen --email <adresse> --name \"<name>\""
 fi
+offer_daily_backup "$ROOT" "$ZIEL" 1
 proxy_ziel
 echo "Prüfen: deploy/compose/healthcheck.sh   Sichern: deploy/compose/backup.sh   Werte: deploy/compose/settings.sh"
