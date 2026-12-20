@@ -298,7 +298,7 @@ const NEEDS_GROUP: &str =
     "Bitte mindestens eine Gruppe wählen. Wer keinen Zugang mehr haben soll, wird entfernt.";
 /// Antwort für alle, die nicht alle Kunden verwalten.
 pub const NUR_SUPERADMIN: &str = "Das darf nur, wer alle Kunden verwaltet.";
-const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
+pub(crate) const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
 
 /// Aktive Benutzer des Kunden mit `benutzer.verwalten`, aufsteigend.
 pub async fn verwalter_ids(st: &Store) -> Result<Vec<u64>, StoreError> {
@@ -337,7 +337,7 @@ pub(crate) async fn mit_verwalter(
 }
 
 /// Darf `von` diese Person ansprechen (Mitglied beim Kunden) und am Konto selbst etwas ändern?
-async fn konto_pruefen(st: &Store, id: u64, von: Option<u64>) -> Result<(), StoreError> {
+pub(crate) async fn konto_pruefen(st: &Store, id: u64, von: Option<u64>) -> Result<(), StoreError> {
     // Ohne `von` handelt der Betreiber am Server (CLI).
     let Some(von) = von else { return Ok(()) };
     let (mitglied, superadmin, kunden, alle): (i64, i64, i64, i64) = sqlx::query_as(
@@ -350,7 +350,8 @@ async fn konto_pruefen(st: &Store, id: u64, von: Option<u64>) -> Result<(), Stor
     .fetch_optional(st.pool())
     .await?
     .ok_or(StoreError::NotFound)?;
-    if mitglied == 0 {
+    // Who manages all customers also reaches a person who is left without any customer.
+    if mitglied == 0 && (kunden > 0 || !ist_superadmin(st, von).await?) {
         return Err(StoreError::NotFound);
     }
     // Mit nur einem Kunden gibt es nichts Fremdes zu schützen: Verwalter bleiben untereinander gleich.
@@ -1543,7 +1544,7 @@ pub async fn andere_abmelden(st: &Store, user_id: u64, behalten: u64) -> Result<
     Ok(())
 }
 
-fn name_ok(name: &str) -> Result<&str, StoreError> {
+pub(crate) fn name_ok(name: &str) -> Result<&str, StoreError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 100 {
         return Err(StoreError::State(
@@ -1713,6 +1714,7 @@ pub async fn link_neu(
     st: &Store,
     user_id: u64,
     von: Option<u64>,
+    way: &str,
     now: DateTime<Utc>,
 ) -> Result<(Benutzer, String), StoreError> {
     konto_pruefen(st, user_id, von).await?;
@@ -1729,7 +1731,7 @@ pub async fn link_neu(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        way,
         "benutzer.link",
         ("user", Some(user_id)),
         "",

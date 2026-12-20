@@ -90,7 +90,7 @@ fn strings(a: &Value, field: &str) -> Vec<String> {
         .collect()
 }
 
-fn message(e: StoreError) -> String {
+pub(super) fn message(e: StoreError) -> String {
     match e {
         StoreError::NotFound => "Nicht gefunden.".into(),
         e => e.to_string(),
@@ -131,7 +131,7 @@ impl Server {
             .map_err(message)
     }
 
-    async fn user_by_email(&self, email: &str) -> Result<u64, String> {
+    pub(super) async fn user_by_email(&self, email: &str) -> Result<u64, String> {
         sqlx::query_scalar("SELECT id FROM users WHERE email_norm = ?")
             .bind(norm_key(email.trim()))
             .fetch_optional(self.store.pool())

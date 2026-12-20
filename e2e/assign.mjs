@@ -106,11 +106,11 @@ await post('mandanten', { name: 'Beispielwerkstatt Süd' });
 // ---------------------------------------------------------------- Page per person
 await p.goto(`${BASE}/verwaltung/personen`);
 await h1('Personen & Rechte');
-await p.getByRole('link', { name: 'Kunden und Gruppen von Mia Muster' }).filter({ visible: true }).first().waitFor();
-// Groups are changed in one place only: on the page of the person.
-assert.equal(await p.getByRole('button', { name: /Gruppen von .* ändern/ }).count(), 0, 'second way to change groups');
+await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: true }).first().waitFor();
+// A person is changed in one place only: on their page. The list has no other buttons.
+assert.deepEqual(await p.locator('main').getByRole('button', { name: /ändern|sperren|entfernen|Einrichtungslink|Einladung erneut/ }).allTextContents(), [], 'second way to change a person');
 await images('people-list');
-await p.getByRole('link', { name: 'Kunden und Gruppen von Mia Muster' }).filter({ visible: true }).first().click();
+await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: true }).first().click();
 await h1('Mia Muster');
 const address = new URL(p.url()).pathname;
 await card('Standard').waitFor();
@@ -154,8 +154,55 @@ await p.getByText('Der Zugang ist gesperrt: Mia Muster kann sich nicht anmelden.
 await p.getByText(`Grund: Letzter Kunde entfernt: ${NORTH} (Clara Chef`).waitFor();
 assert.equal(await p.getByText('Einladung offen').count(), 0, 'extra badge on the blocked page');
 await images('person-blocked');
+
+// ---------------------------------------------------------------- A blocked person stays editable: everything, then back
+const fits = async (what) => {
+  const over = await p.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+  assert.ok(over <= 0, `${what}: page scrolls vertically on desktop by ${over}px`);
+};
+await button('Name ändern').click();
+await p.getByRole('textbox', { name: 'Name', exact: true }).fill('Mia Sommer');
+await images('person-blocked-rename');
+await button('Speichern').click();
+await message('Der Name ist jetzt Mia Sommer.');
+await h1('Mia Sommer');
+await button('E-Mail-Adresse ändern').click();
+await p.getByRole('textbox', { name: 'E-Mail-Adresse', exact: true }).fill('mia.sommer@example.test');
+await button('Speichern').click();
+await message('Die Anmelde-Adresse ist geändert. Es ging keine E-Mail raus.');
+await button('Kunde hinzufügen').click();
+await dialog().getByLabel('Kunde').selectOption({ label: 'Beispielwerkstatt Süd' });
+await dialog().getByLabel('Adresspflege').check();
+await button('Hinzufügen', dialog()).click();
+await message('Mia Sommer gehört jetzt zu Beispielwerkstatt Süd. Es ging keine E-Mail raus.');
+await card('Beispielwerkstatt Süd').getByLabel('Verwaltung').check();
+await message('Gruppen bei Beispielwerkstatt Süd gespeichert.');
+await button('Von allen Geräten abmelden').click();
+await images('person-sign-out-question');
+await button('Von allen Geräten abmelden', dialog()).click();
+await message('Mia Sommer ist auf allen Geräten abgemeldet.');
+await p.getByRole('region', { name: 'Verlauf' }).getByText('Von allen Geräten abgemeldet').waitFor();
+await fits('blocked person after changes');
+await images('person-blocked-edited');
 await button('Entsperren').click();
-await message('Mia Muster ist entsperrt.');
+await message('Mia Sommer ist entsperrt.');
+await fits('person');
+
+// Who manages all customers is granted on the same page, after asking; without a second step it is refused.
+await p.getByRole('checkbox', { name: /Verwaltet alle Kunden/ }).click();
+await dialog().getByText('Mia Sommer alle Kunden verwalten lassen?').waitFor();
+await images('person-manages-all-question');
+await button('Abbrechen', dialog()).click();
+assert.equal(await p.getByRole('checkbox', { name: /Verwaltet alle Kunden/ }).isChecked(), false, 'right given without confirming');
+
+// One's own page shows everything, the account itself is changed under „Mein Konto“.
+await p.goto(`${BASE}/verwaltung/personen`);
+await p.getByRole('link', { name: 'Clara Chef bearbeiten' }).filter({ visible: true }).first().click();
+await h1('Clara Chef');
+await p.getByText('Das ist Ihr eigener Zugang.', { exact: false }).waitFor();
+assert.equal(await p.getByRole('button', { name: /^(Sperren|Name ändern|Von allen Geräten abmelden)$/ }).count(), 0, 'account actions on the own page');
+await fits('own page, set up and signed in');
+await images('person-own');
 
 // ---------------------------------------------------------------- Recipients, from the list
 await p.goto(`${BASE}/verwaltung/empfaenger`);
@@ -282,6 +329,13 @@ await h1('Tags');
 await button('„Kartenverkauf“ bearbeiten').waitFor();
 assert.equal(await p.getByRole('button', { name: /zuweisen/ }).count(), 0, 'button without the right');
 await images('without-right');
+await p.unroute(session);
+const withoutPeople = async (route) => {
+  const answer = await route.fetch();
+  const body = await answer.json();
+  await route.fulfill({ response: answer, json: { ...body, superadmin: false, rechte: body.rechte.filter((r) => r !== 'benutzer.verwalten') } });
+};
+await p.route(session, withoutPeople);
 await p.goto(BASE + address);
 await h1('Nicht freigegeben');
 await p.unroute(session);
