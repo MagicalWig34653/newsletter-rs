@@ -269,7 +269,7 @@ const HILFE: &str = "Aufruf:
   newsletter campaign test ID ADRESSE    Test-Mail an genau diese Adresse; oben darin steht der Freigabe-Code
   newsletter campaign approve ID CODE    Freigeben mit dem Code der letzten Test-Mail, gibt die Zahl der Sendungen aus
   newsletter campaign pause ID           Versand anhalten
-  newsletter campaign resume ID          Versand fortsetzen
+  newsletter campaign resume ID [CODE]   Versand fortsetzen (CODE nur nach einer Textänderung)
   newsletter campaign report ID          Bericht als JSON";
 
 /// Internes Unterkommando zum Anlegen, Prüfen, Freigeben und Steuern eines Newsletters.
@@ -336,7 +336,11 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
             );
         }
         Some("pause") => store.pause_campaign(id(1)?).await?,
-        Some("resume") => store.resume_campaign(id(1)?).await?,
+        Some("resume") => {
+            store
+                .resume_campaign(id(1)?, args.get(2).map(String::as_str))
+                .await?
+        }
         Some("report") => println!("{}", serde_json::to_string(&store.report(id(1)?).await?)?),
         _ => return Err(HILFE.into()),
     }

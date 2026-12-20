@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images shared-mail-server-images rights-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images shared-mail-server-images editability-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -52,6 +52,10 @@ customer-domain-images: frontend
 assign-images: frontend
 	E2E_NUR_ASSIGN=1 ASSIGN_IMAGES=$(CURDIR)/docs/bilder/assign scripts/e2e.sh
 
+# docs/bilder/editability/, also a browser test.
+editability-images: frontend
+	E2E_NUR_EDIT=1 EDIT_IMAGES=$(CURDIR)/docs/bilder/editability scripts/e2e.sh
+
 # Shared mail servers: all states (390 px and desktop, light and dark) to docs/bilder/shared-mail-servers/, also a
 # browser test.
 shared-mail-server-images: frontend
@@ -60,6 +64,11 @@ shared-mail-server-images: frontend
 # Tags und Vormerkung: alle Zustände (390 px und Rechner, hell und dunkel) nach docs/bilder/tags/, nebenbei Browser-Test.
 bilder-tags: frontend
 	E2E_NUR_TAGS=1 TAGS_BILDER=$(CURDIR)/docs/bilder/tags scripts/e2e.sh
+
+# No page needs scrolling: one image per page at 1440x900 and 1280x800, light and dark, to docs/bilder/layout/,
+# also a browser test.
+layout-images: frontend
+	E2E_ONLY_LAYOUT=1 LAYOUT_IMAGES=$(CURDIR)/docs/bilder/layout scripts/e2e.sh
 
 # Rights limits (who may change and remove whom): states light/dark, desktop/phone, to docs/bilder/rights/.
 rights-images: frontend

@@ -200,6 +200,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
         .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
+        .route("/verwaltung/api/versaende/{id}/copy", post(campaign_copy))
         .route(
             "/verwaltung/api/versaende/{id}/spam-check",
             get(campaign_spam_check),
@@ -261,6 +262,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/gruppen",
             get(gruppen_liste).post(gruppe_anlegen),
         )
+        .route("/verwaltung/api/gruppen/{id}", post(group_edit))
         .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
         .route(
             "/verwaltung/api/newsletter/{id}/name",
@@ -2698,7 +2700,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         .collect();
     ok(json!({
         "versand": v,
-        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl, "wartet": bericht.wartet, "outage": bericht.outage},
+        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
         "hinweis": versand::hinweis_adressen(&bericht.failed),
         "empfaenger_bei_freigabe": audience.recipients,
         "without_proof": audience.without_proof,
@@ -3130,6 +3132,12 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
         Ok(c) => c,
         Err(r) => return r,
     };
+    if choice.is_some() && matches!(st.campaign(id).await, Ok(c) if c.status == "paused") {
+        return fehler(
+            StatusCode::CONFLICT,
+            "Beim angehaltenen Versand bleiben die Empfänger; ändern lassen sich Betreff und Text.",
+        );
+    }
     let mut saved = st
         .update_campaign(id, b.betreff.trim(), &b.text, html)
         .await;
@@ -3142,6 +3150,25 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
             ok(json!({"ergebnis": "gespeichert"}))
         }
         Err(e) => store_fehler("Entwurf ändern", e),
+    }
+}
+
+/// A released send stays as it was; its content becomes a new draft.
+async fn campaign_copy(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("versand.bearbeiten"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.bearbeiten")).await {
+        return r;
+    }
+    let st = a.o.store.fuer(s.mandant);
+    if let Err(r) = tag_draft_gate(&st, &s, id, "versand.bearbeiten").await {
+        return r;
+    }
+    match st.copy_campaign(id, (a.o.clock)()).await {
+        Ok(copy) => {
+            log(&a, &s, "campaign.copy", ("campaign", Some(copy)), "").await;
+            ok(json!({"id": copy}))
+        }
+        Err(e) => store_fehler("Copy campaign", e),
     }
 }
 
@@ -3159,7 +3186,7 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
     // Rückfrage nur, wo wirklich eine Mail rausgeht; sonst nennt `send_test` den Grund (Freigabe, Mailserver).
     let mut klick = None;
     if let Ok(c) = st.campaign(id).await
-        && c.status == "draft"
+        && (c.status == "draft" || c.status == "paused")
         && let Ok(Some(ms)) = st.mailserver_fuer(c.mailserver_id).await
     {
         klick = Some(mail_frage!(
@@ -3176,9 +3203,13 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
                 absender: MailFrage::absender_von(&ms),
                 gueltig: None,
                 hinweis: Some(
-                    "Nichts geht an Empfänger. Erst die Freigabe mit dem Code aus dieser Mail schickt den \
-                     Newsletter."
-                        .into(),
+                    if c.status == "paused" {
+                        "Nichts geht an Empfänger. Erst „Fortsetzen“ mit dem Code aus dieser Mail schickt den Rest."
+                    } else {
+                        "Nichts geht an Empfänger. Erst die Freigabe mit dem Code aus dieser Mail schickt den \
+                         Newsletter."
+                    }
+                    .into(),
                 ),
                 knopf: "Test-Mail senden",
             }
@@ -3255,12 +3286,20 @@ async fn versand_anhalten(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
     }
 }
 
-async fn versand_fortsetzen(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+async fn versand_fortsetzen(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
     let s = tor!(a, h, true, Some("versand.freigeben"));
     if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.freigeben")).await {
         return r;
     }
-    match a.o.store.fuer(s.mandant).resume_campaign(id).await {
+    // Only needed if the text was changed while the send was paused.
+    let b: Code = koerper!(body);
+    let code = Some(b.code.trim());
+    match a.o.store.fuer(s.mandant).resume_campaign(id, code).await {
         Ok(()) => {
             log(&a, &s, "versand.fortsetzen", ("campaign", Some(id)), "").await;
             ok(json!({"ergebnis": "fortgesetzt"}))
@@ -3831,10 +3870,29 @@ async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: By
     let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);
     let nl = b.newsletter.as_ref().map(|n| (n.alle, n.ids.as_slice()));
-    match benutzer::gruppe_setzen(&st, id, &r, nl, Some(s.benutzer.id), (a.o.clock)()).await {
+    match benutzer::gruppe_setzen(&st, id, &r, nl, "web", Some(s.benutzer.id), (a.o.clock)()).await
+    {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Rechte setzen", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct GroupText {
+    name: String,
+    beschreibung: String,
+}
+
+async fn group_edit(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("gruppen.verwalten"));
+    let b: GroupText = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let by = Some(s.benutzer.id);
+    match benutzer::edit_group(&st, id, &b.name, &b.beschreibung, "web", by, (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(e) => store_fehler("Edit group", e),
     }
 }
 
@@ -3941,6 +3999,17 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         Ok(l) => v["link_address"] = l,
         Err(e) => return failure("Adresse in E-Mails lesen", e),
     }
+    // The newsletters this person may rename.
+    let own = s.zugriff.umfang("newsletter.bearbeiten");
+    match crate::rechte::newsletter_im_umfang(&o.store.fuer(s.mandant), &own).await {
+        Ok(n) => {
+            v["newsletters"] = n
+                .iter()
+                .map(|(id, _, name)| json!({"id": id, "name": name}))
+                .collect();
+        }
+        Err(e) => return failure("Newsletter lesen", e),
+    }
     if darf {
         // Zum Bearbeiten: die eigenen Eingaben (leer = Vorgabe). Geheimnisse nie.
         v["eigene"] = json!({
@@ -4035,7 +4104,7 @@ async fn mandant_umbenennen(
     bestaetigt!(a, s, "Sie benennen einen Kunden um.");
     let b: NurName = koerper!(body);
     let now = (a.o.clock)();
-    match mandanten::umbenennen(&a.o.store, id, &b.name, Some(s.benutzer.id), now).await {
+    match mandanten::umbenennen(&a.o.store, id, &b.name, "web", Some(s.benutzer.id), now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(e) => store_fehler("Kunde umbenennen", e),
     }

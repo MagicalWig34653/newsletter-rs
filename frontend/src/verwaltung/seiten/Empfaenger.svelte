@@ -275,12 +275,13 @@
 {#if deletedTag}
   <div class="mb-3"><Meldung art="warnung"><strong>Gelöschter Tag</strong> · Die Liste wird ohne diesen Tag angezeigt. <button class="underline" onclick={()=>deletedTag=false}>Hinweis schließen</button></Meldung></div>
 {/if}
+<div class="page-fill">
 {#if fehler}
   <Ladefehler text={fehler.startsWith('Das hat nicht geklappt')?'Die Empfänger konnten nicht geladen werden.':fehler} erneut={laden} />
 {:else if !d}
-  <Laden form="tabelle" zeilen={8} />
+  <div class="page-scroll"><Laden form="tabelle" zeilen={8} /></div>
 {:else}
-  <div class="inhalt-ein" aria-busy={refreshing} inert={refreshing}>
+  <div class="page-fill inhalt-ein" aria-busy={refreshing} inert={refreshing}>
   {#if d.sentence}<p class="mb-1 text-sm font-medium [overflow-wrap:anywhere]">{d.sentence}</p>{/if}
   <div class="mb-3 flex items-center justify-between gap-3">
     <p class="m-0 text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} Empfänger</p>
@@ -321,7 +322,7 @@
     </div>
   {:else}
     <!-- Breit: Tabelle -->
-    <div class="hidden overflow-hidden rounded-xl border md:block">
+    <div class="page-scroll hidden overflow-hidden rounded-xl border md:block">
       <!-- Unter 1280 px engerer Innenabstand: „Eingetragen am“ ist breiter als das Datum, der Platz darf den anderen Spalten
            nicht fehlen (sonst bricht die Zeile um). -->
       <table class="w-full text-sm">
@@ -392,6 +393,7 @@
   {/if}
   </div>
 {/if}
+</div>
 
 {#if mayAssign}
   <TagAssignDialog bind:open={assigning} contacts={everyHit ? [] : selected} filter={everyHit ? filterBody : undefined} count={selectedCount} email={!everyHit && selected.length === 1 ? d?.empfaenger.find((e) => e.id === selected[0])?.email : undefined} done={assigned} />

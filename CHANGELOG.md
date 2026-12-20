@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- Ein angehaltener Versand lässt sich korrigieren (Betreff, Text, HTML). Die neue Fassung geht nur an die noch
+  offenen Empfänger und erst nach einer Test-Mail mit ihrem Freigabe-Code.
+- Das Recht „Name eines Newsletters ändern“ gilt nicht mehr nur im Chat.
 - „Personen & Rechte“: Jede Person hat eine Seite, auf der sich alles ansehen und ändern lässt, auch wenn sie
   gesperrt, noch nicht angemeldet oder entfernt ist. Die Liste hat je Person nur noch „Bearbeiten“; die Dialoge in
   der Liste entfallen.
@@ -14,6 +17,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
   Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
   Der Assistent nutzt dieselben Filter über `contacts`.
+- Versendete Newsletter „als neuen Entwurf übernehmen“; der versendete und sein Bericht bleiben.
+- Rechtegruppen umbenennen und beschreiben; den Namen des Newsletters unter „Einstellungen“ ändern.
+- Über den Assistenten: Kunden umbenennen, Einstellungen eines Kunden ansehen und ändern, Rechtegruppen ansehen und
+  ändern, versendete Newsletter übernehmen.
 - Auf der Seite je Person: Name und Anmelde-Adresse ändern, von allen Geräten abmelden, „Verwaltet alle Kunden“
   sowie Anmeldung, Geräte und Verlauf. Wer schon eine Anmeldung eingerichtet hat, erfährt an der bisherigen Adresse
   von einer neuen. Auch über den Assistenten.
@@ -44,6 +51,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Ein vorhandener Mailserver lässt sich nachträglich für mehrere Kunden freigeben (Häkchen „Für mehrere Kunden“ beim
   Bearbeiten, auch über den Assistenten). Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter.
   Zurückstellen lässt sich das nicht.
+- Verwaltung am Laptop: Überblicksseiten passen ganz ins Fenster, nur lange Listen scrollen in sich. Beim Entwurf
+  stehen Schreiben, Vorschau und „Test und Freigabe“ nebeneinander.
 - Karten gesperrter und entfernter Personen sind nicht mehr blass (gut lesbar). Wer eine solche Person neu einlädt,
   liest, dass sie gesperrt oder entfernt ist und wie „Entsperren“ den Zugang zurückgibt.
 - Rechte je Kunde: Jede gesperrte Gruppe nennt ihren Grund, gesperrte Kästchen sind gestrichelt (auch dunkel
