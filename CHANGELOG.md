@@ -6,6 +6,18 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- „Personen & Rechte“: Jede Person hat eine Seite, auf der sich alles ansehen und ändern lässt, auch wenn sie
+  gesperrt, noch nicht angemeldet oder entfernt ist. Die Liste hat je Person nur noch „Bearbeiten“; die Dialoge in
+  der Liste entfallen.
+
+### Neu
+- Auf der Seite je Person: Name und Anmelde-Adresse ändern, von allen Geräten abmelden, „Verwaltet alle Kunden“
+  sowie Anmeldung, Geräte und Verlauf. Wer schon eine Anmeldung eingerichtet hat, erfährt an der bisherigen Adresse
+  von einer neuen. Auch über den Assistenten.
+
+## [0.12.0] – 2026-12-20
+
+### Geändert
 - Der Ordner auf dem Server bleibt klein: Die Anleitung klont nur den Branch `deploy` ohne Geschichte, neue
   Betriebsdateien holt `scripts/pull-deploy.sh`. Bestehende Ordner einmalig verkleinern: Deploy-Anleitung,
   „Bestehenden Ordner verkleinern“.
