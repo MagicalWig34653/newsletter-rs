@@ -273,6 +273,15 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ),
     ("newsletter.aendern", Area::Settings, "Newsletter geändert"),
     ("newsletter.delete", Area::Settings, "Newsletter gelöscht"),
+    ("media.upload", Area::Drafts, "Bild hochgeladen"),
+    ("media.replace", Area::Drafts, "Bild ersetzt"),
+    (
+        "media.restore",
+        Area::Drafts,
+        "Frühere Fassung zurückgeholt",
+    ),
+    ("media.delete", Area::Drafts, "Bild gelöscht"),
+    ("media.alt_text", Area::Drafts, "Bildbeschreibung geändert"),
     ("customer.archive", Area::Settings, "Kunde stillgelegt"),
     (
         "customer.restore",
@@ -450,6 +459,7 @@ pub fn object_kind(object_type: &str) -> &'static str {
         "form" => "Formular",
         "contact_group" => "Empfängergruppe",
         "mailserver" => "Mailserver",
+        "media" => "Bild",
         "mandant" => "Kunde",
         "newsletter" => "Newsletter",
         "passkey" => "Passkey",
@@ -484,6 +494,7 @@ fn target(kind: &str, id: u64, draft: bool) -> Option<(String, &'static str)> {
         "form" => ("/formulare".into(), "kontakte.lesen"),
         "contact_group" => (format!("/empfaenger?groups={id}"), "kontakte.lesen"),
         "mailserver" => ("/mailserver".into(), "mailserver.verwalten"),
+        "media" => (format!("/media/{id}"), "versand.lesen"),
         "newsletter" | "mandant" => ("/einstellungen".into(), "einstellungen.lesen"),
         _ => return None,
     })

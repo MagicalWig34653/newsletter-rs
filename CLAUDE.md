@@ -42,6 +42,8 @@
   browser test
 - `make shared-mail-server-images` – shared mail servers in administration, all states (`docs/bilder/shared-mail-servers/`),
   also a browser test
+- `make media-images` – page „Medien“, all states, 390 px and desktop, light and dark (`docs/bilder/media/`), also
+  a browser test
 - `make draft-selection-images` – ticking several drafts (delete, assign to another customer), all states
   (`docs/bilder/draft-selection/`, not committed), also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)

@@ -1050,6 +1050,48 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
     assert_eq!(r.status, StatusCode::FORBIDDEN);
 }
 
+/// Media belong to the customer, but what a newsletter shows is changed only by who may edit that newsletter.
+#[tokio::test]
+async fn media_in_a_newsletter_of_others_cannot_be_changed() {
+    let w = welt().await;
+    let e = &w.e;
+    let [_, nur1, nur2, ..] = &w.personen[..] else {
+        panic!("Personen")
+    };
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(4, 4)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let m =
+        e.st.add_medium("logo.png", png.into_inner(), "Logo", Utc::now())
+            .await
+            .unwrap();
+    let text = format!("https://news.example.test/media/{}/{}", m.token, m.filename);
+    e.st.create_campaign_fuer("Mit Bild", &text, None, e.n1, Utc::now())
+        .await
+        .unwrap();
+
+    let url = format!("/verwaltung/api/media/{}", m.id);
+    let r = e.get(&nur2.wer, &url).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let other = json!({"data": "", "confirm": true});
+    for action in ["replace", "restore", "delete"] {
+        let r = e
+            .post(&nur2.wer, &format!("{url}/{action}"), other.clone())
+            .await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{action}");
+    }
+    assert!(e.st.medium(m.id).await.is_ok());
+    let r = e
+        .post(
+            &nur1.wer,
+            &format!("{url}/delete"),
+            json!({"confirm": true}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+}
+
 // ------------------------------------------------------------------------------------------ Assistent (MCP)
 
 async fn werkzeug(e: &Env, user: &Wer, name: &str, args: Value) -> (bool, String) {
@@ -1231,6 +1273,8 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         if matches!(
             name,
             "kunden" | "foto_uebernehmen" | "contacts" | "interessenten" | "customer_link_check"
+                | "media_list" | "media_get" | "media_upload" | "media_update" | "media_replace"
+                | "media_restore_previous" | "media_delete"
                 // Across customers, only for who manages all of them.
                 | "people" | "person_customers" | "customer_assign"
                 | "person" | "person_edit" | "person_access" | "person_create"
@@ -2583,6 +2627,33 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "draft_copy",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    ("media_list", "assistent.lesen", Some("versand.lesen")),
+    ("media_get", "assistent.lesen", Some("versand.lesen")),
+    (
+        "media_upload",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "media_update",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "media_replace",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "media_restore_previous",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "media_delete",
         "assistent.versenden",
         Some("versand.bearbeiten"),
     ),
