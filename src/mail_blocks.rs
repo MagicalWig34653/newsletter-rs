@@ -160,6 +160,11 @@ pub fn render_html(blocks: &[Block], accent: &str) -> String {
     )
 }
 
+/// The HTML of one block with the colours of `accent`, as it stands in the mail.
+pub fn render_part(b: &Block, accent: &str) -> String {
+    block_html(b, &crate::theme::palette(accent).light[0])
+}
+
 fn align_css(a: Align) -> &'static str {
     match a {
         Align::Left => "left",

@@ -197,6 +197,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(versand_einzeln).post(versand_aendern),
         )
         .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
+        .route(
+            "/verwaltung/api/mail-blocks/render",
+            post(mail_editor::render),
+        )
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
         .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
@@ -590,6 +594,7 @@ mod assign;
 mod assignments;
 mod contact_groups;
 mod link_address;
+mod mail_editor;
 mod people;
 mod tags;
 mod ways;
