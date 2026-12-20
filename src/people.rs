@@ -172,6 +172,8 @@ pub struct Activity {
     pub way: String,
     pub action: String,
     pub details: String,
+    /// Where it happened.
+    pub customer: Option<String>,
 }
 
 /// What the acting person may do; a reason says why not.
@@ -196,14 +198,14 @@ pub struct Page {
     pub created_by: Option<String>,
     pub sign_in: SignIn,
     pub devices: Devices,
-    /// The latest entries of the audit log about this person, newest first.
+    /// Entries of the audit log about this person, newest first.
     pub activity: Vec<Activity>,
     pub may: May,
 }
 
 const OWN: &str =
     "Das ist Ihr eigener Zugang. Name, Adresse und Geräte ändern Sie unter „Mein Konto“.";
-const ONLY_MANAGER: &str = "Einzige Person, die Benutzer verwalten darf.";
+const ONLY_MANAGER: &str = "Einzige Person, die Personen verwalten darf.";
 
 /// The page as `actor` may see it; `None`: a local test or the operator, who sees everything. Without the
 /// right to manage all customers only members of the chosen customer exist, with that customer alone.
@@ -380,10 +382,20 @@ async fn devices(st: &Store, id: u64, now: DateTime<Utc>) -> Result<Devices, Sto
 
 async fn activity(st: &Store, id: u64, only: Option<u64>) -> Result<Vec<Activity>, StoreError> {
     // nl-frei: history of one account; a customer's administration only gets its own entries
-    let rows: Vec<(NaiveDateTime, Option<String>, String, String, String)> = sqlx::query_as(
-        "SELECT a.at, u.name, a.actor, a.action, a.details FROM audit_log a \
-         LEFT JOIN users u ON u.id = a.user_id WHERE a.object_type = 'user' AND a.object_id = ? \
-         AND (? IS NULL OR a.mandant_id = ?) ORDER BY a.id DESC LIMIT 5",
+    type Row = (
+        NaiveDateTime,
+        Option<String>,
+        String,
+        String,
+        String,
+        Option<String>,
+    );
+    // ponytail: the newest 200 entries of one person, paging once someone has more
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT a.at, u.name, a.actor, a.action, a.details, m.name FROM audit_log a \
+         LEFT JOIN users u ON u.id = a.user_id LEFT JOIN mandanten m ON m.id = a.mandant_id \
+         WHERE a.object_type = 'user' AND a.object_id = ? \
+         AND (? IS NULL OR a.mandant_id = ?) ORDER BY a.id DESC LIMIT 200",
     )
     .bind(id)
     .bind(only)
@@ -392,12 +404,13 @@ async fn activity(st: &Store, id: u64, only: Option<u64>) -> Result<Vec<Activity
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(at, by, way, action, details)| Activity {
+        .map(|(at, by, way, action, details, customer)| Activity {
             at,
             by,
             way,
             action,
             details,
+            customer,
         })
         .collect())
 }

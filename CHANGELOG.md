@@ -6,12 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
-- Ein angehaltener Versand lässt sich korrigieren (Betreff, Text, HTML). Die neue Fassung geht nur an die noch
-  offenen Empfänger und erst nach einer Test-Mail mit ihrem Freigabe-Code.
-- Das Recht „Name eines Newsletters ändern“ gilt nicht mehr nur im Chat.
-- „Personen & Rechte“: Jede Person hat eine Seite, auf der sich alles ansehen und ändern lässt, auch wenn sie
-  gesperrt, noch nicht angemeldet oder entfernt ist. Die Liste hat je Person nur noch „Bearbeiten“; die Dialoge in
-  der Liste entfallen.
+- „Personen & Rechte“: Der Verlauf je Person nennt Kunde und Inhalt jeder Änderung und zeigt auf Wunsch alle
+  Einträge. Bei gesperrten und entfernten Personen steht dabei, dass Zuordnung und Gruppen gespeichert bleiben.
+  Überall heißt es jetzt „Person“ statt „Benutzer“.
 
 ### Neu
 - Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
@@ -23,6 +20,23 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Auch über den Assistenten.
 - Import-Dialog, Probelauf und Assistent sagen jetzt dazu: „Beim Import werden keine Mails verschickt. Schon
   freigegebene Newsletter gehen nicht an die neuen Kontakte.“
+
+### Behoben
+- „Verbindung testen“: SPF gilt nur noch als „in Ordnung“, wenn der Eintrag die Adresse des Mailservers erlaubt.
+  Sperrt er jeden Versand, steht „falsch“; lässt es sich nicht feststellen, „offen“ samt Anleitung. Für DKIM wird
+  ohne Selector kein Platzhalter-Name mehr zum Kopieren angeboten.
+
+## [0.13.0] – 2026-12-20
+
+### Geändert
+- Ein angehaltener Versand lässt sich korrigieren (Betreff, Text, HTML). Die neue Fassung geht nur an die noch
+  offenen Empfänger und erst nach einer Test-Mail mit ihrem Freigabe-Code.
+- Das Recht „Name eines Newsletters ändern“ gilt nicht mehr nur im Chat.
+- „Personen & Rechte“: Jede Person hat eine Seite, auf der sich alles ansehen und ändern lässt, auch wenn sie
+  gesperrt, noch nicht angemeldet oder entfernt ist. Die Liste hat je Person nur noch „Bearbeiten“; die Dialoge in
+  der Liste entfallen.
+
+### Neu
 - Versendete Newsletter „als neuen Entwurf übernehmen“; der versendete und sein Bericht bleiben.
 - Rechtegruppen umbenennen und beschreiben; den Namen des Newsletters unter „Einstellungen“ ändern.
 - Über den Assistenten: Kunden umbenennen, Einstellungen eines Kunden ansehen und ändern, Rechtegruppen ansehen und
@@ -30,11 +44,6 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Auf der Seite je Person: Name und Anmelde-Adresse ändern, von allen Geräten abmelden, „Verwaltet alle Kunden“
   sowie Anmeldung, Geräte und Verlauf. Wer schon eine Anmeldung eingerichtet hat, erfährt an der bisherigen Adresse
   von einer neuen. Auch über den Assistenten.
-
-### Behoben
-- „Verbindung testen“: SPF gilt nur noch als „in Ordnung“, wenn der Eintrag die Adresse des Mailservers erlaubt.
-  Sperrt er jeden Versand, steht „falsch“; lässt es sich nicht feststellen, „offen“ samt Anleitung. Für DKIM wird
-  ohne Selector kein Platzhalter-Name mehr zum Kopieren angeboten.
 
 ## [0.12.0] – 2026-12-20
 

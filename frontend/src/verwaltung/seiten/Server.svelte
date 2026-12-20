@@ -78,7 +78,7 @@
     <section class="grid gap-3 rounded-xl border p-5" aria-labelledby="relay-titel">
       <div>
         <h2 id="relay-titel" class="text-base">Mailserver im eigenen Netz</h2>
-        <p class="m-0 text-sm text-muted-foreground">Normalerweise nimmt das Programm nur Mailserver mit öffentlicher Adresse an. So kann kein Benutzer das Programm dazu bringen, Dienste im Haus anzusprechen. Läuft Ihr Relay im eigenen Netz (z. B. ein Postfix im selben Docker-Netz), erlauben Sie das hier.</p>
+        <p class="m-0 text-sm text-muted-foreground">Normalerweise nimmt das Programm nur Mailserver mit öffentlicher Adresse an. So kann niemand das Programm dazu bringen, Dienste im Haus anzusprechen. Läuft Ihr Relay im eigenen Netz (z. B. ein Postfix im selben Docker-Netz), erlauben Sie das hier.</p>
       </div>
       <label class="flex items-start gap-3 text-sm">
         <input type="checkbox" class="mt-0.5 size-4 shrink-0" bind:checked={internRelay} />

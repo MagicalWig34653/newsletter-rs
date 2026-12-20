@@ -17,7 +17,7 @@
 </script>
 
 <Meldung>
-  <p class="m-0">{message ?? text}</p>
+  <p class="m-0">{endgueltig ? (message ?? text) : (message ?? text)?.replace(' Bitte später noch einmal versuchen.', '')}</p>
   {#if !endgueltig}
     <Button class="mt-2 min-h-10 text-foreground" variant="outline" onclick={klick}><RotateCw size={16} aria-hidden="true" />Erneut versuchen</Button>
   {/if}

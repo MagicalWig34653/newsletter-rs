@@ -36,7 +36,7 @@
     created_by: string | null;
     sign_in: { passkeys: { name: string; last_used_at: string | null }[]; password: boolean; second_step: boolean; invitation_until: string | null };
     devices: { sessions: { device: string; last_seen: string }[]; remembered: number; assistants: string[] };
-    activity: { at: string; by: string | null; way: string; action: string; details: string }[];
+    activity: { at: string; by: string | null; way: string; action: string; details: string; customer: string | null }[];
     may: { account: string | null; lock: string | null; remove: boolean; manages_all: boolean };
   };
   type Confirm = { title: string; text: string; label: string; danger: boolean; run: () => Promise<void> };
@@ -56,12 +56,25 @@
   let adding = $state(false);
   let addTo = $state(0);
   let addGroups = $state<string[]>([]);
+  let allEntries = $state(false);
+  const SHOWN = 4;
 
   const person = $derived(page?.person);
   const member = $derived(page?.customers.filter((k) => k.member) ?? []);
   const others = $derived(page?.customers.filter((k) => !k.member) ?? []);
   const addCustomer = $derived(others.find((k) => k.id === addTo));
   const signedIn = $derived((page?.devices.sessions.length ?? 0) + (page?.devices.remembered ?? 0) + (page?.devices.assistants.length ?? 0));
+
+  /** Entries about groups and membership name their customer. */
+  const OF_CUSTOMER = ['benutzer.anlegen', 'benutzer.kunde_hinzu', 'benutzer.kunde_entfernt', 'benutzer.gruppen'];
+  /** The customer, if the access was blocked because „Entfernen“ hit the last one. The membership stays then. */
+  const lastRemoved = (reason: string) => /^Letzter Kunde entfernt: (.*)$/.exec(reason)?.[1];
+  function entry(a: Page['activity'][number]) {
+    const last = a.action === 'benutzer.sperren' ? lastRemoved(a.details) : undefined;
+    if (last) return { label: 'Beim letzten Kunden entfernt, Zugang gesperrt', details: `Kunde: ${last}` };
+    const where = OF_CUSTOMER.includes(a.action) && a.customer && !a.details.includes('Kunde:') ? `Kunde: ${a.customer}` : '';
+    return { label: AUDIT_LABELS[a.action] ?? 'Sonstige Änderung', details: [where, a.details].filter(Boolean).join('; ') };
+  }
 
   async function load() {
     loadError = null;
@@ -133,7 +146,11 @@
         text: `${name} gehört dann nicht mehr zu ${k.name} und kann dort nichts mehr ansehen oder ändern. Hat die Person keinen anderen Kunden, steht sie als „entfernt“ in der Liste und kann sich nicht mehr anmelden; „Entsperren“ gibt den Zugang zurück.`,
         label: 'Entfernen',
         danger: true,
-        run: () => change(`benutzer/${person!.id}/remove`, {}, () => `${name} hat keinen Zugang mehr zu ${k.name}.`),
+        run: async () => {
+          await change(`benutzer/${person!.id}/remove`, {}, () => `${name} hat keinen Zugang mehr zu ${k.name}.`);
+          // Last customer: the membership stays, only the access is gone. The box above says that.
+          if (!missing && person?.removed && message?.art === 'ok') message = null;
+        },
       };
       return;
     }
@@ -239,8 +256,42 @@
   </div>
 {/snippet}
 
+<!-- The four areas of the page with sample values. -->
+{#snippet loading()}
+  <div class="grid items-start gap-3 lg:grid-cols-3 xl:grid-cols-[1fr_1fr_1fr_0.85fr]">
+    {#each [['Profil', ['Name', 'E-Mail-Adresse', 'Angelegt', 'Letzte Anmeldung']], ['Anmeldung und Geräte', ['Anmeldung', 'Angemeldet']]] as const as [title, labels] (title)}
+      <section class="min-w-0 rounded-xl border p-4">
+        <h2 class="m-0 mb-2 text-base">{title}</h2>
+        <dl class="m-0 grid gap-2 text-sm">
+          {#each labels as label (label)}
+            <div>
+              <dt class="text-xs text-muted-foreground">{label === 'E-Mail-Adresse' ? 'Anmelde-Adresse' : label}</dt>
+              <dd class="m-0"><span class="laden-wert">beispiel@example.test</span></dd>
+            </div>
+          {/each}
+        </dl>
+      </section>
+    {/each}
+    <section class="min-w-0">
+      <h2 class="m-0 mb-2 text-base">Kunden und Gruppen</h2>
+      <div class="grid gap-2 rounded-xl border p-3 text-sm">
+        <span class="laden-wert font-semibold">Beispielpraxis</span>
+        {#each ['Verwaltung', 'Redaktion', 'Adresspflege'] as group (group)}<span class="laden-wert min-h-8">{group}</span>{/each}
+      </div>
+    </section>
+    <section class="min-w-0 rounded-xl border p-4">
+      <h2 class="m-0 mb-2 text-base">Verlauf</h2>
+      <div class="grid gap-1.5 text-sm">
+        {#each [1, 2, 3, 4] as i (i)}
+          <div><span class="laden-wert">Name geändert</span><span class="block text-xs"><span class="laden-wert">20.12.2026, 12:00 · Leitung</span></span></div>
+        {/each}
+      </div>
+    </section>
+  </div>
+{/snippet}
+
 {#if !allowed}
-  <Hinweisseite titel="Nicht freigegeben" text="Dafür fehlt Ihnen die Berechtigung." />
+  <Hinweisseite titel="Nicht freigegeben" text="Diese Seite zeigt eine Person. Dafür fehlt Ihnen die Berechtigung. Fragen Sie jemanden, der die Personen dieses Kunden verwaltet." />
 {:else}
   <a class="mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/personen')}><ArrowLeft size={16} aria-hidden="true" />Alle Personen</a>
 
@@ -250,8 +301,10 @@
   {:else if loadError}
     <Ladefehler text={missing ? 'Diese Person gibt es nicht.' : loadError} erneut={load} endgueltig={missing} />
   {:else if !page || !person}
-    <h1 class="mb-6">Person</h1>
-    <Laden form="liste" />
+    <h1 class="mb-4">Person</h1>
+    <Laden>
+      {@render loading()}
+    </Laden>
   {:else}
     <div class="mb-4 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       <h1 class="m-0 break-words">{person.name}</h1>
@@ -274,7 +327,8 @@
             {/if}
           </p>
           {#if person.block}
-            <p class="m-0 [overflow-wrap:anywhere]">Grund: {person.block.reason} ({person.block.by ? `${person.block.by}, ` : ''}{zeit(person.block.at)})</p>
+            {@const last = lastRemoved(person.block.reason)}
+            <p class="m-0 [overflow-wrap:anywhere]">Grund: {last ? `„Entfernen“ beim letzten Kunden (${last}) sperrt den Zugang.` : person.block.reason} ({person.block.by ? `${person.block.by}, ` : ''}{zeit(person.block.at)})</p>
           {/if}
         </Meldung>
       </div>
@@ -285,13 +339,13 @@
       <p class="m-0 mb-3 text-sm text-muted-foreground">{page.may.account}</p>
     {/if}
 
-    <!-- Four columns on a desktop window, so that nothing needs vertical scrolling. -->
-    <div class="grid items-start gap-3 lg:grid-cols-3 xl:grid-cols-[1fr_1fr_1fr_0.85fr]">
+    <!-- Four columns on a desktop window; where that is not enough, this area scrolls, not the page. -->
+    <div class="page-scroll grid content-start items-start gap-3 lg:grid-cols-3 xl:grid-cols-[1fr_1fr_1fr_0.85fr]">
       <section class="min-w-0 rounded-xl border p-4" aria-label="Profil">
         <h2 class="m-0 mb-2 text-base">Profil</h2>
         <dl class="m-0 grid gap-2 text-sm">
           {@render value('Name', 'name', person.name)}
-          {@render value('E-Mail-Adresse', 'email', person.email)}
+          {@render value('Anmelde-Adresse', 'email', person.email)}
           <div>
             <dt class="text-xs text-muted-foreground">Angelegt</dt>
             <dd class="m-0">{datum(person.created_at)}{page.created_by ? ` von ${page.created_by}` : ''}</dd>
@@ -365,6 +419,9 @@
 
       <section class="min-w-0" aria-label="Kunden und Gruppen">
         <h2 class="m-0 mb-2 text-base">{superadmin ? 'Kunden und Gruppen' : 'Gruppen'}</h2>
+        {#if person.blocked && member.length}
+          <p class="m-0 mb-2 text-xs font-medium text-destructive [overflow-wrap:anywhere]">Ruht: {person.name} kann sich nicht anmelden. Zuordnung und Gruppen bleiben gespeichert; Änderungen gelten, sobald der Zugang wieder offen ist.</p>
+        {/if}
         {#if !member.length}
           <p class="text-sm text-muted-foreground">Diese Person gehört zu keinem Kunden.</p>
         {/if}
@@ -373,7 +430,7 @@
             <li class="min-w-0 rounded-xl border p-3" aria-label={k.name}>
               <fieldset class="m-0 border-0 p-0">
                 <legend class="mb-0.5 text-sm font-semibold break-words">{k.name}</legend>
-                <p class="sr-only">Gruppen bei {k.name} – Änderungen gelten sofort</p>
+                <p class="sr-only">Gruppen bei {k.name}{person.blocked ? '' : ' – Änderungen gelten sofort'}</p>
                 {@render boxes(k.groups, k.selected, k.locked, (g, on) => setGroup(k, g, on))}
                 {#if !k.selected.length && !person.manages_all}
                   <p class="m-0 text-xs text-muted-foreground">Keine Gruppe – darf hier nichts.</p>
@@ -397,7 +454,7 @@
           <Button class="mt-2" variant="outline" size="sm" disabled={busy} onclick={openAdd}><Plus size={16} aria-hidden="true" />Kunde hinzufügen</Button>
         {/if}
         <p class="m-0 mt-2 text-xs text-muted-foreground">
-          Gruppen gelten sofort. Sie bestimmen, was die Person darf.
+          {#if !person.blocked}Gruppen gelten sofort. Sie bestimmen, was die Person darf.{/if}
           {#if !superadmin && page.may.remove}„Entfernen“ heißt: Die Person gehört nicht mehr zu {app.sitzung?.mandant.name}.{/if}
         </p>
       </section>
@@ -406,13 +463,18 @@
         <h2 class="m-0 mb-2 text-base">Verlauf</h2>
         {#if page.activity.length}
           <ul class="m-0 grid list-none gap-1.5 p-0 text-sm">
-            {#each page.activity as a, i (i)}
-              <li>
-                {AUDIT_LABELS[a.action] ?? 'Sonstige Änderung'}
+            {#each allEntries ? page.activity : page.activity.slice(0, SHOWN) as a, i (i)}
+              {@const e = entry(a)}
+              <li class="min-w-0 [overflow-wrap:anywhere]">
+                {e.label}
+                {#if e.details}<span class="block text-xs">{e.details}</span>{/if}
                 <span class="block text-xs text-muted-foreground">{zeit(a.at)} · {auditActor(a.by, a.way)}</span>
               </li>
             {/each}
           </ul>
+          {#if page.activity.length > SHOWN}
+            <Button class="mt-2" variant="outline" size="sm" onclick={() => (allEntries = !allEntries)}>{allEntries ? 'Weniger anzeigen' : `Alle ${page.activity.length} Einträge anzeigen`}</Button>
+          {/if}
         {:else}
           <p class="m-0 text-sm text-muted-foreground">Noch keine Einträge.</p>
         {/if}

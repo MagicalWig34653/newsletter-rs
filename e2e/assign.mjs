@@ -6,7 +6,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { foto, setScreenshotColorScheme, useWideFont, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, ASSIGN_IMAGES: IMAGES } = process.env;
 const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
@@ -109,6 +109,10 @@ await h1('Personen & Rechte');
 await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: true }).first().waitFor();
 // A person is changed in one place only: on their page. The list has no other buttons.
 assert.deepEqual(await p.locator('main').getByRole('button', { name: /ändern|sperren|entfernen|Einrichtungslink|Einladung erneut/ }).allTextContents(), [], 'second way to change a person');
+// One word for one thing: the tab, the button and the text say „Person“.
+await button('Person einladen').waitFor();
+await p.getByRole('link', { name: 'Personen', exact: true }).waitFor();
+assert.equal(await p.locator('main').getByText(/Benutzer/).count(), 0, 'second word for a person');
 await images('people-list');
 await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: true }).first().click();
 await h1('Mia Muster');
@@ -151,8 +155,14 @@ await dialog().getByText('Zugang von Mia Muster sperren?').waitFor();
 await images('person-last-customer');
 await button('Zugang sperren', dialog()).click();
 await p.getByText('Der Zugang ist gesperrt: Mia Muster kann sich nicht anmelden.').waitFor();
-await p.getByText(`Grund: Letzter Kunde entfernt: ${NORTH} (Clara Chef`).waitFor();
+// The reason names what happened in plain words; „Kunde entfernt“ next to the listed customer would contradict it.
+await p.getByText(`Grund: „Entfernen“ beim letzten Kunden (${NORTH}) sperrt den Zugang. (Clara Chef`).waitFor();
+assert.equal(await p.getByText('Letzter Kunde entfernt').count(), 0, 'stored reason shown');
 assert.equal(await p.getByText('Einladung offen').count(), 0, 'extra badge on the blocked page');
+// The customer is still listed with its groups: the card says that it rests, so the reason does not contradict it.
+// Said once above the cards, so that two customers still fit into the window.
+const access = p.getByRole('region', { name: 'Kunden und Gruppen' });
+await access.getByText('Ruht: Mia Muster kann sich nicht anmelden. Zuordnung und Gruppen bleiben gespeichert; Änderungen gelten, sobald der Zugang wieder offen ist.').waitFor();
 await images('person-blocked');
 
 // ---------------------------------------------------------------- A blocked person stays editable: everything, then back
@@ -166,8 +176,8 @@ await images('person-blocked-rename');
 await button('Speichern').click();
 await message('Der Name ist jetzt Mia Sommer.');
 await h1('Mia Sommer');
-await button('E-Mail-Adresse ändern').click();
-await p.getByRole('textbox', { name: 'E-Mail-Adresse', exact: true }).fill('mia.sommer@example.test');
+await button('Anmelde-Adresse ändern').click();
+await p.getByRole('textbox', { name: 'Anmelde-Adresse', exact: true }).fill('mia.sommer@example.test');
 await button('Speichern').click();
 await message('Die Anmelde-Adresse ist geändert. Es ging keine E-Mail raus.');
 await button('Kunde hinzufügen').click();
@@ -181,9 +191,26 @@ await button('Von allen Geräten abmelden').click();
 await images('person-sign-out-question');
 await button('Von allen Geräten abmelden', dialog()).click();
 await message('Mia Sommer ist auf allen Geräten abgemeldet.');
-await p.getByRole('region', { name: 'Verlauf' }).getByText('Von allen Geräten abgemeldet').waitFor();
+const history = p.getByRole('region', { name: 'Verlauf' });
+await history.getByText('Von allen Geräten abgemeldet').waitFor();
+// Each entry says at which customer and what changed.
+await history.getByText('Kunde: Beispielwerkstatt Süd; Gruppen: Adresspflege, Verwaltung').waitFor();
+assert.equal(await history.getByRole('listitem').count(), 4, 'history not shortened');
 await fits('blocked person after changes');
+assert.equal(await p.getByText('Ruht: ').count(), 1, 'note per card');
+const noInnerScroll = async (what) => assert.ok(await p.locator('.page-scroll').evaluate((e) => e.scrollHeight <= e.clientHeight), `${what}: the areas scroll`);
+await noInnerScroll('blocked person with two customers');
+// The CI (Linux) sets text wider than a Mac; a long history must still fit.
+await useWideFont(p);
+await noInnerScroll('blocked person with two customers, wide font');
+await p.evaluate(() => { document.adoptedStyleSheets = []; });
 await images('person-blocked-edited');
+// Older entries are one click away.
+await history.getByRole('button', { name: /^Alle \d+ Einträge anzeigen$/ }).click();
+assert.ok((await history.getByRole('listitem').count()) > 8, 'older entries missing');
+await history.getByText('Beim letzten Kunden entfernt, Zugang gesperrt').waitFor();
+await fits('blocked person with the whole history');
+await images('person-history');
 await button('Entsperren').click();
 await message('Mia Sommer ist entsperrt.');
 await fits('person');
@@ -338,6 +365,7 @@ const withoutPeople = async (route) => {
 await p.route(session, withoutPeople);
 await p.goto(BASE + address);
 await h1('Nicht freigegeben');
+await p.getByText('Diese Seite zeigt eine Person. Dafür fehlt Ihnen die Berechtigung. Fragen Sie jemanden, der die Personen dieses Kunden verwaltet.').waitFor();
 await images('person-without-right');
 await p.unroute(session);
 
@@ -346,6 +374,8 @@ const personApi = `/api/people/${address.split('/').pop()}`;
 release = await hold(personApi);
 await p.goto(BASE + address);
 await p.getByTestId('platzhalter').waitFor();
+// The placeholder has the shape of the page: its four parts.
+assert.deepEqual(await p.getByTestId('platzhalter').locator('h2').allTextContents(), ['Profil', 'Anmeldung und Geräte', 'Kunden und Gruppen', 'Verlauf']);
 await images('person-loading');
 await release();
 await p.getByRole('heading', { name: 'Profil' }).waitFor();
@@ -353,6 +383,8 @@ const thisPerson = (url) => url.pathname.endsWith(personApi);
 await p.route(thisPerson, (route) => route.fulfill({ status: 500, json: {} }));
 await p.goto(BASE + address);
 await button('Erneut versuchen').waitFor();
+// The button says „try again“; the text does not repeat it.
+assert.equal(await p.getByText('noch einmal versuchen').count(), 0, 'try again twice');
 await images('person-load-error');
 await p.unroute(thisPerson);
 await button('Erneut versuchen').click();
@@ -360,6 +392,31 @@ await p.getByRole('heading', { name: 'Profil' }).waitFor();
 await p.goto(`${BASE}/verwaltung/personen/person/999999`);
 await p.getByText('Diese Person gibt es nicht.').waitFor();
 await images('person-missing');
+
+// Removed by the customer's administration (its only customer): the page says the same as its list and history.
+await post('benutzer', { name: 'Paul Pflege', email: 'paul.pflege@example.test', gruppen: ['Adresspflege'] });
+await p.route(session, async (route) => {
+  const answer = await route.fetch();
+  await route.fulfill({ response: answer, json: { ...(await answer.json()), superadmin: false } });
+});
+const paul = (await get('benutzer')).benutzer.find((b) => b.name === 'Paul Pflege').id;
+await p.route((url) => url.pathname.endsWith(`/api/people/${paul}`), async (route) => {
+  const answer = await route.fetch();
+  const body = await answer.json();
+  await route.fulfill({ response: answer, json: { ...body, may: { ...body.may, remove: !body.person.removed } } });
+});
+await p.goto(`${BASE}/verwaltung/personen/person/${paul}`);
+await button('Bei Standard entfernen').click();
+await button('Entfernen', dialog()).click();
+await p.getByText('Paul Pflege ist entfernt und kann sich nicht anmelden. „Entsperren“ gibt den Zugang zurück.').waitFor();
+await p.getByText('Grund: „Entfernen“ beim letzten Kunden (Standard) sperrt den Zugang.', { exact: false }).waitFor();
+assert.equal(await p.getByText('Letzter Kunde entfernt').count(), 0, 'stored reason shown');
+assert.equal(await p.getByText('hat keinen Zugang mehr zu').count(), 0, 'success message contradicts the card below');
+await p.getByRole('region', { name: 'Gruppen' }).or(p.getByRole('region', { name: 'Kunden und Gruppen' })).getByText('Ruht: Paul Pflege kann sich nicht anmelden.', { exact: false }).waitFor();
+await p.getByRole('region', { name: 'Verlauf' }).getByText('Beim letzten Kunden entfernt, Zugang gesperrt').waitFor();
+await fits('removed person');
+await images('person-removed');
+await p.unrouteAll({ behavior: 'wait' });
 
 // The audit log says it in words, at the old and at the new customer.
 await p.goto(`${BASE}/verwaltung/personen/protokoll`);

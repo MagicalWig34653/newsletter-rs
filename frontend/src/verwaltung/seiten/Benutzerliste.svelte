@@ -94,8 +94,8 @@
 {/snippet}
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-  <h2 class="m-0 text-base">Benutzer</h2>
-  <Button onclick={() => { neu = true; neuFehler = {}; }}><Plus size={16} aria-hidden="true" />Benutzer einladen</Button>
+  <h2 class="m-0 text-base">Personen</h2>
+  <Button onclick={() => { neu = true; neuFehler = {}; }}><Plus size={16} aria-hidden="true" />Person einladen</Button>
 </div>
 
 {#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
@@ -151,7 +151,7 @@
   <Dialog.Content class="sm:max-w-md">
     <form class="grid gap-4" onsubmit={anlegen} novalidate>
       <Dialog.Header>
-        <Dialog.Title>Benutzer {kunde ? `für ${kunde} ` : ''}einladen</Dialog.Title>
+        <Dialog.Title>Person {kunde ? `für ${kunde} ` : ''}einladen</Dialog.Title>
         <Dialog.Description>{kunde ? `Zugang für den Kunden ${kunde}. ` : ''}Die Person bekommt eine E-Mail mit einem Link, über den sie ein Passwort oder einen Passkey einrichtet (Passkey: Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
       </Dialog.Header>
       <Feld id="neu-name" titel="Name" fehler={neuFehler.name}>

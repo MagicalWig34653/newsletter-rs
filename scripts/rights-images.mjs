@@ -37,7 +37,7 @@ for (const modus of ['hell', 'dunkel']) {
     const shot = (name, caption, voll = true) => foto(p, `${OUT}/${name}-${modus}-${geraet}.png`, { voll, handy, caption });
 
     const dialog = p.getByRole('dialog');
-    const lockedReason = 'Gesperrt, weil Sie das selbst nicht dürfen';
+    const lockedReason = 'Nicht änderbar, weil Sie das selbst nicht dürfen';
     // Locked and free boxes must differ by shape, not only by the colour of the text.
     const checkLocked = async (scope) => {
       const boxStyle = (name) => scope.getByRole('checkbox', { name }).evaluate((el) => getComputedStyle(el).borderStyle);
@@ -60,7 +60,7 @@ for (const modus of ['hell', 'dunkel']) {
     await shot('exceeds', 'Hier prüfen: Oben steht, warum man an Vera nichts am Zugang ändern kann.');
     await p.getByRole('link', { name: 'Alle Personen' }).click();
 
-    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('button', { name: 'Person einladen' }).click();
     await checkLocked(dialog);
     await shot('invite', 'Hier prüfen: Jede gesperrte Gruppe nennt ihren Grund und hat ein gestricheltes Kästchen.', false);
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
@@ -120,7 +120,7 @@ for (const modus of ['hell', 'dunkel']) {
     }
     await shot('removed', 'Hier prüfen: Die Karte von „Paul Pflege“ ist gut lesbar und steht als „entfernt“ da.');
 
-    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('button', { name: 'Person einladen' }).click();
     await dialog.getByLabel('Name').fill('Paul Pflege');
     await dialog.getByLabel('E-Mail-Adresse').fill('paul@example.test');
     await dialog.getByRole('button', { name: 'Einladen' }).click();
@@ -131,7 +131,7 @@ for (const modus of ['hell', 'dunkel']) {
     await p.goto(`${BASE}/verwaltung/personen/gruppen`);
     await p.getByRole('heading', { name: 'Verwaltung', level: 3 }).waitFor();
     const admins = p.getByRole('region', { name: 'Verwaltung' });
-    await admins.getByText('Gesperrt, weil Sie das selbst nicht dürfen').waitFor();
+    await admins.getByText('Nicht änderbar, weil Sie das selbst nicht dürfen').waitFor();
     assert.equal(await admins.getByRole('button', { name: 'Rechte speichern' }).count(), 0, 'nothing to save here');
     await shot('groups', 'Hier prüfen: Gesperrte Kästchen sind gestrichelt; bei „Verwaltung“ steht der Grund.');
 

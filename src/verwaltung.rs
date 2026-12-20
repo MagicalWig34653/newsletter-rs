@@ -3466,7 +3466,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
             } else if mehrere && !s.benutzer.superadmin && (b.superadmin || b.kunden > 1) {
                 Some("Hat auch Zugang bei anderen Kunden oder verwaltet alle.")
             } else if verwalter == [b.id] {
-                Some("Einzige Person, die Benutzer verwalten darf.")
+                Some("Einzige Person, die Personen verwalten darf.")
             } else {
                 None
             };
