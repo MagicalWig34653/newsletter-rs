@@ -5,6 +5,18 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Neu
+- „Personen & Rechte“: Eine Person lässt sich ohne Einladungsmail anlegen. Der Einrichtungslink wird dann angezeigt
+  und von Hand weitergegeben (48 Stunden, einmal benutzbar); später auch auf der Seite der Person, solange sie noch
+  nicht eingerichtet ist. Der Assistent (`person_create`) legt Personen an, zeigt aber nie einen Link.
+- „Zugang zurücksetzen“ auf der Seite der Person: Die Person bekommt einen Link per E-Mail. Bis sie ihn benutzt, gilt
+  der alte Zugang; danach gelten das alte Passwort und die alten Passkeys nicht mehr. Der Assistent kennt
+  `reset_access`. Geht die E-Mail nicht raus, sagt die Seite das jetzt, statt Erfolg zu melden.
+
+### Geändert
+- Statt „Einladung offen“ steht bei Personen, die noch keinen Zugang eingerichtet haben, „noch nicht eingerichtet“.
+  Neue Datenbank-Spalte `setup_links.replaces_access`; ein älteres Abbild ignoriert sie.
+
 ## [0.15.0] – 2026-12-20
 
 ### Geändert
