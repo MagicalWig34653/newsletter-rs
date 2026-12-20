@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images shared-mail-server-images editability-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images shared-mail-server-images editability-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -55,6 +55,10 @@ assign-images: frontend
 # docs/bilder/editability/, also a browser test.
 editability-images: frontend
 	E2E_NUR_EDIT=1 EDIT_IMAGES=$(CURDIR)/docs/bilder/editability scripts/e2e.sh
+
+# Draft view: every state (390 px and desktop, light and dark) to docs/bilder/draft-editor/, also a browser test.
+draft-editor-images: frontend
+	E2E_NUR_EDITOR=1 DRAFT_EDITOR_IMAGES=$(CURDIR)/docs/bilder/draft-editor scripts/e2e.sh
 
 # Shared mail servers: all states (390 px and desktop, light and dark) to docs/bilder/shared-mail-servers/, also a
 # browser test.

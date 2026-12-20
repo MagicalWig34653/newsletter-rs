@@ -1958,3 +1958,28 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   zu X“ daneben. **Verworfen:** die Mitgliedschaft löschen, denn „Entsperren“ soll den Zugang wie vorher zurückgeben.
 - **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
 
+
+## 2026-12-20 – Entwurfs-Ansicht: ein Entwurf speichert von selbst (Karte 75584588)
+
+- **Ein Entwurf speichert von selbst,** eine Sekunde nach der letzten Eingabe, eine Anfrage nach der anderen. Der Kopf
+  sagt „Gespeichert vor 2 Minuten von Anna“ bzw. „Nicht gespeichert“; schlägt es fehl, wird alle zehn Sekunden erneut
+  versucht, und Test-Mail und Freigabe bleiben gesperrt, bis gespeichert ist. Grund: Wer eine Änderung nicht gespeichert
+  hat, gibt sonst eine andere Fassung frei, als er sieht.
+- **„Entwurf anlegen“ bleibt ein Klick** (sonst entstehen halbe Entwürfe aus jedem Antippen). **Ein angehaltener Versand**
+  behält „Speichern“: jede gespeicherte Fassung sperrt die Freigabe bis zur nächsten Test-Mail, das soll eine
+  Entscheidung bleiben.
+- **Veraltetes Speichern wird abgelehnt (409):** Jeder Speichervorgang nennt die Fassung, auf der er beruht (`base`,
+  der Fingerabdruck des Entwurfs). Hat inzwischen jemand anders oder der Assistent geändert, steht da, wer, und die Person
+  wählt „Neu laden“ oder „Meine Fassung speichern“. Es wird nie still überschrieben.
+- **Wer zuletzt gespeichert hat,** steht am Entwurf (`edited_at`, `edited_by`). Das Protokoll fasst die Änderungen
+  einer Person am selben Entwurf innerhalb von 30 Minuten zu einem Eintrag zusammen, sonst stünde dort jeder
+  Tastendruck.
+- **Die Empfänger gehen nur mit, wenn sie geändert wurden:** Ein gelöschter Tag im Entwurf darf das Speichern des Textes
+  nicht blockieren.
+- **Test-Mail-Schutz gegen Doppelklick** gilt je Fassung (Fingerabdruck), nicht je Entwurf: Dieselbe Fassung zweimal
+  innerhalb von drei Sekunden schickt eine Mail, eine geänderte Fassung sofort wieder.
+- **Aufbau:** Inhalt | Vorschau | Versand (Empfänger, Absender, Spam-Einschätzung, darunter immer sichtbar Test-Mail,
+  Code und Freigabe) bei mindestens 1280 px. Darunter steht „Versand“ oben, dann der Umschalter Inhalt/Vorschau; ein
+  Tipp darauf bringt die gewählte Ansicht nach oben. Vollbild gibt es nur ab 1280 px; auf dem Handy ersetzt es der
+  Reiter „Vorschau“. **Der Schrittbalken steht in der Spalte „Versand“,** wie auf der Karte beschrieben, nicht im Kopf
+  wie auf dem Konzeptbild: Der Kartentext gilt.

@@ -11,3 +11,6 @@ export function tagsLabel(tags: AudienceTag[], match: TagMatch | null): string {
 
 export const withTags = (tags: AudienceTag[], match: TagMatch | null) =>
   `mit ${tags.length > 1 && match === 'all' ? 'den' : 'dem'} ${tagsLabel(tags, match)}`;
+
+/** A tag to choose from, with how many subscribers carry it. */
+export type TagChoice = { id: number; name: string; recipients: number; without_proof: number };
