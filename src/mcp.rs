@@ -136,6 +136,40 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
     }
 }
 
+/// The right the same action needs in the administration. The chat right alone is never enough: every tool needs
+/// both (`newsletter_aendern` decides by field in `aendern`, `kunden` only lists the choices; `people`,
+/// `person_customers` and `customer_assign` are for who manages all customers, who has every right).
+fn admin_right(tool: &str) -> Option<&'static str> {
+    match tool {
+        "bericht" | "newsletter_liste" | "check_draft" => Some("versand.lesen"),
+        "tags" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
+        "customer_link_check" => Some("einstellungen.lesen"),
+        "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" => Some("versand.bearbeiten"),
+        "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
+        "import_mailchimp" => Some("import.ausfuehren"),
+        "tag_setzen" => Some("kontakte.aendern"),
+        "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
+        | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
+        "optin_way_link_address" => Some("kunde.verwalten"),
+        _ => None,
+    }
+}
+
+/// The newsletters for which the person may use the tool: chat right and administration right together.
+fn tool_scope(z: &Zugriff, tool: &str) -> Umfang {
+    let chat = z.umfang(scope(tool).unwrap_or("assistent.lesen"));
+    match admin_right(tool) {
+        Some(right) => chat.schnitt(&z.umfang(right)),
+        None => chat,
+    }
+}
+
+fn may_use(z: &Zugriff, tool: &str) -> bool {
+    z.hat(scope(tool).unwrap_or("assistent.lesen"))
+        && admin_right(tool).is_none_or(|r| z.hat(r))
+        && tool_scope(z, tool) != Umfang::Auswahl(Default::default())
+}
+
 /// Liest eine Liste von Adressen (durch Komma getrennt), klein geschrieben.
 pub fn adressliste(liste: &str) -> Vec<String> {
     liste
@@ -193,7 +227,6 @@ impl Server {
         let Some(user) = user else {
             return Ok(alle);
         };
-        let recht = scope(werkzeug).unwrap_or("assistent.lesen");
         let mut erlaubt = Vec::new();
         for (id, _) in crate::benutzer::mandanten_von(&self.store, user)
             .await
@@ -202,7 +235,7 @@ impl Server {
             let z = crate::rechte::zugriff(&self.store.fuer(id), user)
                 .await
                 .map_err(db)?;
-            if z.hat(recht) {
+            if may_use(&z, werkzeug) {
                 erlaubt.extend(alle.iter().find(|m| m.id == id).cloned());
             }
         }
@@ -464,8 +497,11 @@ impl Server {
             args["kunde"].as_str()
         };
         let (s, z) = self.fuer_kunden(user, name, customer).await?;
-        // Der Umfang des Rechts, das dieses Werkzeug braucht: für welche Newsletter es gilt.
-        let u = z.umfang(scope(name).unwrap_or("assistent.lesen"));
+        if !may_use(&z, name) {
+            return Err("Dafür fehlt dir das Recht.".into());
+        }
+        // Für welche Newsletter das Werkzeug für diese Person gilt.
+        let u = tool_scope(&z, name);
         match name {
             "entwurf_speichern" => s.entwurf(args, &u).await,
             "test_mail_senden" => s.test_mail(args, &u).await,

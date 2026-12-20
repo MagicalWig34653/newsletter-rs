@@ -481,7 +481,9 @@ fn invalid_link(kind: &str, err: StoreError) -> Response {
             StatusCode::GONE,
             json!({"fehler": "link-ungueltig", "art": kind}),
         ),
-        e @ (StoreError::Db(_) | StoreError::State(_)) => failure(kind, e),
+        e @ (StoreError::Db(_) | StoreError::State(_) | StoreError::Forbidden(_)) => {
+            failure(kind, e)
+        }
     }
 }
 
@@ -2023,7 +2025,7 @@ async fn one_click(
             "Dieser Link ist nicht mehr gültig",
             "Wir können diesen Abmelde-Link leider nicht zuordnen.",
         ),
-        Err(e @ (StoreError::Db(_) | StoreError::State(_))) => {
+        Err(e @ (StoreError::Db(_) | StoreError::State(_) | StoreError::Forbidden(_))) => {
             tracing::error!("Ein-Klick-Abmeldung: {e}");
             page(
                 StatusCode::SERVICE_UNAVAILABLE,

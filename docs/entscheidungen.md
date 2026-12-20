@@ -1704,3 +1704,17 @@ Nachtrag nach der Abnahme (20.12.2026):
 - **Entscheidung:** Server, Unterkommandos und MCP-Prozess der E2E-Tests starten über `program()` in `tests/e2e.rs`;
   nur Tests, die bewusst eine abweichende Umgebung prüfen, bauen ihren Start selbst.
 - **Grund:** Rest aus „Doppeltes zusammenführen“: dieselbe Umgebung stand viermal da und war schon auseinandergelaufen.
+
+## 2026-12-19 – Grenzen beim Vergeben und Entfernen von Rechten (Karte 4D51570F, Teil 1)
+
+- **Entscheidung:** Eine zentrale Prüfung (`rechte::Zugriff::covers`): Niemand vergibt, ändert oder entfernt mehr, als
+  er selbst darf; beim Ändern einer Gruppe zählt der Stand davor und danach. Superadmins ändert nur ein Superadmin,
+  auch bei nur einem Kunden (die automatische Beförderung beim Sperren entfällt). Jede Person braucht mindestens eine
+  Gruppe; „Entfernen“ nimmt die Mitgliedschaft beim Kunden, ohne weiteren Kunden wird der Zugang gesperrt (nicht
+  gelöscht). Jedes Chat-Werkzeug verlangt das Chat-Recht und dasselbe Recht wie in der Verwaltung; der Bereich ist die
+  Schnittmenge. MCP-Werkzeuge zur Personenverwaltung kommen in diesem Teil nicht dazu.
+- **Grund:** Konzept `docs/konzept/rights.md` (Karte 7425E3BB, angenommen). Vorher ließ sich die eigene Berechtigung
+  überschreiten, und der Chat durfte mehr als die Oberfläche.
+- **Folge:** Eigene Gruppen mit Chat-Recht ohne Verwaltungsrecht (etwa ohne „Versände freigeben“) verlieren das
+  jeweilige Werkzeug, bis das Häkchen gesetzt ist.
+Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperson deren Rechte erbt“ zur Anmeldung.

@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images rights-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -55,6 +55,10 @@ assign-images: frontend
 # Tags und Vormerkung: alle Zustände (390 px und Rechner, hell und dunkel) nach docs/bilder/tags/, nebenbei Browser-Test.
 bilder-tags: frontend
 	E2E_NUR_TAGS=1 TAGS_BILDER=$(CURDIR)/docs/bilder/tags scripts/e2e.sh
+
+# Rights limits (who may change and remove whom): states light/dark, desktop/phone, to docs/bilder/rights/.
+rights-images: frontend
+	scripts/rights-images.sh
 
 # Spam assessment on the draft page: every state, light/dark, desktop/phone, to docs/bilder/spam-check/ (also a browser test).
 spam-check-images: frontend
