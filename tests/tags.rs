@@ -2562,6 +2562,31 @@ async fn assigning_without_confirmation_reaches_only_permitted_addresses_and_is_
 }
 
 #[tokio::test]
+async fn a_queued_tag_mail_is_dropped_when_the_person_leaves_before_it_goes_out() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    let gone = e.subscriber("gone@example.test").await;
+    let dead = e.subscriber("bounced@example.test").await;
+    e.weiter(Duration::minutes(16));
+    let body =
+        json!({"target": {"tag_id": tag}, "confirmation": "email", "contacts": [gone, dead]});
+    let done = e.post(Some(&w), ASSIGN, body).await.ok();
+    assert_eq!(done["queued"], 2, "{done}");
+    let before = e.sent().await.len();
+    e.st.abmelden_im_umfang(gone, &newsletter::rechte::Umfang::Alle, e.t())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE contacts SET status = 'cleaned' WHERE id = ?")
+        .bind(dead)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(e.delivered().await.len(), before, "no mail after leaving");
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM confirmation_queue").await, 0);
+}
+
+#[tokio::test]
 async fn the_internal_default_newsletter_name_is_never_shown_as_a_tag() {
     let e = env().await;
     let w = e.verwalter().await;

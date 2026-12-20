@@ -227,15 +227,25 @@ async fn build(
     now: DateTime<Utc>,
 ) -> Result<Option<crate::mailer::Mail>, StoreError> {
     // nl-frei: Systemlauf (send loop, no person asks)
-    let found: Option<(String, Option<String>)> =
-        sqlx::query_as("SELECT email, confirm_token FROM contacts WHERE id = ? AND mandant_id = ?")
-            .bind(row.contact_id)
-            .bind(store.mandant())
-            .fetch_optional(store.pool())
-            .await?;
-    let Some((email, confirm_token)) = found else {
+    let found: Option<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT email, confirm_token, status FROM contacts WHERE id = ? AND mandant_id = ?",
+    )
+    .bind(row.contact_id)
+    .bind(store.mandant())
+    .fetch_optional(store.pool())
+    .await?;
+    let Some((email, confirm_token, status)) = found else {
         return Ok(None);
     };
+    // Unsubscribed or undeliverable since it was queued: no mail, and the open request goes with it.
+    if status == "unsubscribed" || status == "cleaned" {
+        // nl-frei: Systemlauf (send loop, no person asks)
+        sqlx::query("DELETE FROM tag_anmeldungen WHERE token = ? AND offen = 1")
+            .bind(&row.token)
+            .execute(store.pool())
+            .await?;
+        return Ok(None);
+    }
     let Some(customer) = crate::mandanten::liste(store)
         .await?
         .into_iter()
