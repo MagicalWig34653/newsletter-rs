@@ -1700,11 +1700,11 @@ async fn uebersicht_daten(
     .bind(st.mandant())
     .fetch_all(st.pool())
     .await?;
-    for (vid, betreff, label, raw) in retrying {
+    for (vid, subject, label, raw) in retrying {
         let reason = versand::grund_einfach(&raw);
-        if reason.contains("Postausgang") {
+        if versand::is_server_outage(reason) {
             let server = label.map_or_else(String::new, |l| format!(" über „{l}“"));
-            warnungen.push(json!({"art": "outage", "text": format!("Der Versand „{betreff}“{server} stockt. {reason} Neue Versuche laufen von selbst."), "versand": vid}));
+            warnungen.push(json!({"art": "outage", "text": format!("Der Versand „{subject}“{server} stockt. {reason} Neue Versuche laufen von selbst."), "versand": vid}));
         }
     }
     let zaehler = st.send_counts_je_mailserver((a.o.clock)()).await?;
@@ -4295,7 +4295,7 @@ async fn mailserver_aendern(
             if let Err(e) = woken {
                 tracing::warn!("Wartende Versände wecken: {e}");
             }
-            ok(json!({"ergebnis": "gespeichert", "test_an": test_to}))
+            ok(json!({"ergebnis": "gespeichert", "test_sent_to": test_to}))
         }
         Err(e) => mailserver_fehler("Mailserver ändern", e),
     }
