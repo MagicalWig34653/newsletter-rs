@@ -2792,7 +2792,8 @@ async fn the_check_shows_every_step_and_dns_record_without_sending() {
     );
 
     assert_eq!(r["dns"]["domain"], "example.test");
-    assert_eq!(part(&r, "records", "spf")["status"], "ok", "{r}");
+    // The record does not name the server: present, but not proven to allow it.
+    assert_eq!(part(&r, "records", "spf")["status"], "unknown", "{r}");
     assert_eq!(part(&r, "records", "mx")["status"], "ok", "{r}");
     let dmarc = part(&r, "records", "dmarc");
     assert_eq!(dmarc["status"], "missing", "{r}");
@@ -2801,6 +2802,9 @@ async fn the_check_shows_every_step_and_dns_record_without_sending() {
     assert_eq!(dmarc["entry"]["value"], "v=DMARC1; p=none");
     // Without the selector the DKIM key cannot be found: unknown, not reported as missing.
     assert_eq!(part(&r, "records", "dkim")["status"], "unknown", "{r}");
+    // No name that could not be entered anywhere.
+    assert!(part(&r, "records", "dkim")["entry"].is_null(), "{r}");
+    assert!(!r.to_string().contains("<selector>"), "{r}");
 
     let r = e
         .post(Some(&chef.bei(1)), &path, json!({"dkim_selector": "post"}))
@@ -2816,6 +2820,57 @@ async fn the_check_shows_every_step_and_dns_record_without_sending() {
         .post(Some(&chef.bei(1)), &path, json!({"dkim_selector": "a b"}))
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+}
+
+#[tokio::test]
+async fn spf_is_only_ok_when_the_record_names_the_mail_server() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let (port, _) = fake_net::smtp(false).await;
+    let id = e
+        .post(Some(&chef.bei(1)), SERVERS, check_server(port, false, 1))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("{SERVERS}/{id}/check");
+    let others: &[(&str, &[&str])] = &[
+        ("MX example.test", &["10 mx.example.test"]),
+        ("A mx.example.test", &["127.0.0.1"]),
+        ("A out.example.test", &["127.0.0.1"]),
+        ("TXT here.example.test", &["v=spf1 ip4:127.0.0.0/8 -all"]),
+        ("TXT there.example.test", &["v=spf1 ip4:192.0.2.0/24 -all"]),
+    ];
+    for (record, status) in [
+        ("v=spf1 ip4:127.0.0.1 ~all", "ok"),
+        ("v=spf1 ip4:127.0.0.0/8 -all", "ok"),
+        ("v=spf1 a:out.example.test -all", "ok"),
+        ("v=spf1 mx -all", "ok"),
+        ("v=spf1 include:here.example.test -all", "ok"),
+        ("v=spf1 redirect=here.example.test", "ok"),
+        ("v=spf1 -all", "failed"),
+        ("v=spf1 ~all", "failed"),
+        ("v=spf1 ip4:192.0.2.1 -all", "unknown"),
+        ("v=spf1 include:there.example.test -all", "unknown"),
+        ("v=spf1 -ip4:127.0.0.1 ip4:127.0.0.0/8 -all", "unknown"),
+        (
+            "v=spf1 -exists:%{i}.example.test ip4:127.0.0.1 -all",
+            "unknown",
+        ),
+        ("v=spf1 include:example.test -all", "unknown"),
+        ("v=spf1 ?all", "unknown"),
+        ("v=spf1 +all", "warning"),
+    ] {
+        let value: &[&str] = &[record];
+        let mut table = vec![("TXT example.test", value)];
+        table.extend_from_slice(others);
+        e.installation.dns_server(Some(fake_net::dns(&table).await));
+        let r = e.post(Some(&chef.bei(1)), &path, json!({})).await.ok();
+        let spf = part(&r, "records", "spf");
+        assert_eq!(spf["status"], status, "{record}: {spf}");
+        // Whatever is not in order says what to enter.
+        assert_eq!(spf["entry"].is_null(), status == "ok", "{record}: {spf}");
+    }
 }
 
 #[tokio::test]
@@ -2880,7 +2935,9 @@ async fn customers_check_shared_servers_without_seeing_access_data() {
     let e = env().await;
     let chef = e.chef().await;
     let two = e.kunde(&chef, "Beispielverein").await;
-    e.installation.dns_server(Some(fake_net::dns(&[]).await));
+    e.installation.dns_server(Some(
+        fake_net::dns(&[("TXT example.test", &["v=spf1 -all"])]).await,
+    ));
     let (port, _) = fake_net::smtp(false).await;
     let id = e
         .post(Some(&chef.bei(1)), SERVERS, check_server(port, true, two))
@@ -2963,7 +3020,14 @@ async fn customers_check_shared_servers_without_seeing_access_data() {
     )
     .await;
     assert!(!failed, "{text}");
-    for part in ["Anmeldung", "SPF", "DKIM", "DMARC", "v=DMARC1; p=none"] {
+    for part in [
+        "Anmeldung",
+        "SPF",
+        "erlaubt keinem Server",
+        "DKIM",
+        "DMARC",
+        "v=DMARC1; p=none",
+    ] {
         assert!(text.contains(part), "{part} missing: {text}");
     }
     assert!(!text.contains("127.0.0.1"), "access data shown: {text}");

@@ -5,6 +5,7 @@ use crate::config::SmtpTls;
 use crate::installation::Installation;
 use crate::mailserver::{Mailserver, ziel_aufloesen};
 use crate::schluessel::Schluessel;
+use futures_util::future::BoxFuture;
 use hickory_resolver::config::{ConnectionConfig, NameServerConfig, ResolverConfig};
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
 use hickory_resolver::proto::rr::{RData, RecordType};
@@ -138,10 +139,25 @@ pub async fn check(
         .unwrap_or_default()
         .trim_end_matches('.')
         .to_ascii_lowercase();
-    let (mut steps, records) = tokio::join!(
-        connection(server, key, installation, show_access),
-        records(installation.check_dns_server(), &domain, selector),
-    );
+    let (mut steps, records) =
+        tokio::join!(connection(server, key, installation, show_access), async {
+            // The addresses SPF is read against; same resolution and guard as for sending.
+            let outgoing = ziel_aufloesen(
+                &server.host,
+                server.port,
+                installation.interne_ziele(),
+                None,
+            )
+            .await
+            .unwrap_or_default();
+            records(
+                installation.check_dns_server(),
+                &domain,
+                &outgoing,
+                selector,
+            )
+            .await
+        },);
     if !show_access {
         leave_to_operator(&mut steps);
     }
@@ -375,7 +391,7 @@ async fn connection(
     run.steps
 }
 
-/// TXT and MX lookups; `Err` means "could not ask", an empty list "there is nothing".
+/// TXT, MX and address lookups; `Err` means "could not ask", an empty list "there is nothing".
 struct Lookup(Option<TokioResolver>);
 
 impl Lookup {
@@ -412,6 +428,8 @@ impl Lookup {
                     RData::TXT(txt) => {
                         Some(String::from_utf8_lossy(&txt.txt_data.concat()).into_owned())
                     }
+                    RData::A(a) => Some(a.0.to_string()),
+                    RData::AAAA(a) => Some(a.0.to_string()),
                     RData::MX(mx) => Some(format!(
                         "{} {}",
                         mx.preference,
@@ -453,10 +471,15 @@ fn record(
 const NOT_ASKED: &str =
     "Die Domain ließ sich gerade nicht abfragen. Bitte in ein paar Minuten noch einmal prüfen.";
 
-async fn records(server: Option<SocketAddr>, domain: &str, selector: Option<&str>) -> Vec<Record> {
+async fn records(
+    server: Option<SocketAddr>,
+    domain: &str,
+    outgoing: &[IpAddr],
+    selector: Option<&str>,
+) -> Vec<Record> {
     let dns = Lookup::new(server);
     let (spf, dkim, dmarc, mx) = tokio::join!(
-        spf(&dns, domain),
+        spf(&dns, domain, outgoing),
         dkim(&dns, domain, selector),
         dmarc(&dns, domain),
         mx(&dns, domain)
@@ -464,17 +487,153 @@ async fn records(server: Option<SocketAddr>, domain: &str, selector: Option<&str
     vec![spf, dkim, dmarc, mx]
 }
 
-async fn spf(dns: &Lookup, domain: &str) -> Record {
+/// Terms that need a lookup; receivers give up after ten (RFC 7208, 4.6.4).
+const SPF_LOOKUPS: u8 = 10;
+
+/// Whether `record` lets `ip` send for `domain`, read as a receiver would but without a message: macros, `exists` and
+/// `ptr` cannot be judged here. `true` only when the record provably names the address.
+fn spf_passes<'a>(
+    dns: &'a Lookup,
+    domain: &'a str,
+    record: &'a str,
+    ip: IpAddr,
+    left: &'a mut u8,
+) -> BoxFuture<'a, bool> {
+    Box::pin(async move {
+        let mut redirect = None;
+        for term in record.split_whitespace().skip(1) {
+            let term = term.to_ascii_lowercase();
+            if let Some(target) = term.strip_prefix("redirect=") {
+                redirect = Some(target.to_string());
+                continue;
+            }
+            if term.contains('=') {
+                continue;
+            }
+            let (pass, mechanism) = match term.as_bytes().first() {
+                Some(b'+') => (true, &term[1..]),
+                Some(b'-' | b'~' | b'?') => (false, &term[1..]),
+                _ => (true, term.as_str()),
+            };
+            match spf_matches(dns, domain, mechanism, ip, left).await {
+                Some(true) => return pass,
+                Some(false) => {}
+                // Unknown whether it applies: that only matters if it would reject.
+                None if pass => {}
+                None => return false,
+            }
+        }
+        match redirect {
+            Some(target) => spf_include(dns, &target, ip, left).await.unwrap_or(false),
+            None => false,
+        }
+    })
+}
+
+/// Reads the record of another domain (`include`, `redirect`); `None` if that is not possible.
+async fn spf_include(dns: &Lookup, domain: &str, ip: IpAddr, left: &mut u8) -> Option<bool> {
+    *left = left.checked_sub(1)?;
+    match dns.txt(domain, "v=spf1").await.ok()?.as_slice() {
+        [one] => Some(spf_passes(dns, domain, one, ip, left).await),
+        _ => None,
+    }
+}
+
+/// Whether one mechanism applies to `ip`; `None` if that cannot be told from here.
+async fn spf_matches(
+    dns: &Lookup,
+    domain: &str,
+    mechanism: &str,
+    ip: IpAddr,
+    left: &mut u8,
+) -> Option<bool> {
+    let split = mechanism.find([':', '/']).unwrap_or(mechanism.len());
+    let (name, argument) = mechanism.split_at(split);
+    let argument = argument.strip_prefix(':').unwrap_or(argument);
+    if argument.contains('%') {
+        return None;
+    }
+    match name {
+        "all" => Some(true),
+        "ip4" | "ip6" => {
+            let (network, length) = match argument.split_once('/') {
+                Some((network, length)) => (network, Some(length)),
+                None => (argument, None),
+            };
+            in_network(ip, network.parse().ok()?, length)
+        }
+        "include" => spf_include(dns, argument, ip, left).await,
+        "a" | "mx" => {
+            *left = left.checked_sub(1)?;
+            // `a:host/24//64`: the length for IPv4 after one slash, for IPv6 after two.
+            let (rest, six) = match argument.split_once("//") {
+                Some((rest, six)) => (rest, Some(six)),
+                None => (argument, None),
+            };
+            let (host, four) = match rest.split_once('/') {
+                Some((host, four)) => (host, Some(four)),
+                None => (rest, None),
+            };
+            let host = if host.is_empty() { domain } else { host };
+            let hosts = if name == "a" {
+                vec![host.to_string()]
+            } else {
+                let found = dns.ask(host, RecordType::MX).await.ok()?;
+                found
+                    .iter()
+                    .filter_map(|mx| mx.split_once(' ').map(|(_, host)| host.to_string()))
+                    .take(usize::from(SPF_LOOKUPS))
+                    .collect()
+            };
+            let (kind, length) = match ip {
+                IpAddr::V4(_) => (RecordType::A, four),
+                IpAddr::V6(_) => (RecordType::AAAA, six),
+            };
+            for host in hosts {
+                for address in dns.ask(&host, kind).await.ok()? {
+                    if in_network(ip, address.parse().ok()?, length)? {
+                        return Some(true);
+                    }
+                }
+            }
+            Some(false)
+        }
+        _ => None,
+    }
+}
+
+fn in_network(ip: IpAddr, network: IpAddr, length: Option<&str>) -> Option<bool> {
+    let (ip, network, bits) = match (ip, network) {
+        (IpAddr::V4(a), IpAddr::V4(b)) => (u128::from(u32::from(a)), u128::from(u32::from(b)), 32),
+        (IpAddr::V6(a), IpAddr::V6(b)) => (u128::from(a), u128::from(b), 128),
+        _ => return Some(false),
+    };
+    let length: u32 = match length {
+        Some(l) => l.parse().ok().filter(|l| *l <= bits)?,
+        None => bits,
+    };
+    Some(length == 0 || ip >> (bits - length) == network >> (bits - length))
+}
+
+/// No term could ever let anybody send: only rejections.
+fn allows_nobody(record: &str) -> bool {
+    let mut terms = record.split_whitespace().skip(1).peekable();
+    terms.peek().is_some()
+        && terms.all(|t| t.starts_with(['-', '~']) || t.to_ascii_lowercase().starts_with("exp="))
+}
+
+async fn spf(dns: &Lookup, domain: &str, outgoing: &[IpAddr]) -> Record {
     const TITLE: &str = "SPF: wer für die Domain senden darf";
-    let entry = || Entry {
+    let entry = |hint| Entry {
         kind: "TXT",
         name: domain.to_string(),
         value: None,
-        hint: Some(
-            "Den Wert nennt der Mail-Anbieter (Stichwort „SPF“). Er beginnt mit v=spf1. Je Domain nur ein solcher \
-             Eintrag.",
-        ),
+        hint: Some(hint),
     };
+    const NEW: &str = "Den Wert nennt der Mail-Anbieter (Stichwort „SPF“). Er beginnt mit v=spf1. Je Domain nur ein solcher Eintrag.";
+    const EXTEND: &str = "Die Angabe des Mail-Anbieters (Stichwort „SPF“, meist include:…) gehört in den vorhandenen \
+         Eintrag vor dessen Schluss (meist „~all“), nicht in einen zweiten. Betreiben Sie den Mailserver selbst, \
+         genügt „a:“ mit seinem Servernamen.";
     let found = match dns.txt(domain, "v=spf1").await {
         Ok(f) => f,
         Err(()) => return record("spf", TITLE, Status::Unknown, NOT_ASKED, vec![], None),
@@ -483,23 +642,49 @@ async fn spf(dns: &Lookup, domain: &str) -> Record {
         [] => (
             Status::Missing,
             "Kein SPF-Eintrag. Empfänger können nicht prüfen, ob der Mailserver für diese Domain senden darf.",
-            Some(entry()),
+            Some(entry(NEW)),
         ),
         [one] if one.split_whitespace().any(|w| w == "+all" || w == "all") => (
             Status::Warning,
             "Der Eintrag erlaubt jedem Server, für diese Domain zu senden. Am Ende „+all“ durch „~all“ ersetzen.",
-            Some(entry()),
+            Some(entry(EXTEND)),
         ),
-        [_] => (
-            Status::Ok,
-            "SPF-Eintrag vorhanden. Ob er den Mailserver erlaubt, mit der Vorgabe des Mail-Anbieters vergleichen.",
-            None,
+        [one] if allows_nobody(one) => (
+            Status::Failed,
+            "Der Eintrag erlaubt keinem Server, für diese Domain zu senden. Mails mit dieser Absenderadresse werden \
+             abgewiesen oder landen im Spam.",
+            Some(entry(EXTEND)),
         ),
+        [one] => {
+            let mut allowed = false;
+            for ip in outgoing {
+                let mut left = SPF_LOOKUPS;
+                if spf_passes(dns, domain, one, *ip, &mut left).await {
+                    allowed = true;
+                    break;
+                }
+            }
+            if allowed {
+                (
+                    Status::Ok,
+                    "Der Eintrag erlaubt die Adresse des Mailservers.",
+                    None,
+                )
+            } else {
+                (
+                    Status::Unknown,
+                    "Ein Eintrag ist da. Ob er den Mailserver erlaubt, lässt sich von hier nicht feststellen: Er \
+                     nennt dessen Adresse nicht, und viele Anbieter verschicken über andere Adressen. Gewissheit gibt \
+                     eine Test-Mail: In ihren Kopfzeilen steht dann „spf=pass“.",
+                    Some(entry(EXTEND)),
+                )
+            }
+        }
         _ => (
             Status::Warning,
             "Mehrere SPF-Einträge. Erlaubt ist nur einer, sonst werten Empfänger das als Fehler. Bitte zu einem \
              zusammenfassen.",
-            Some(entry()),
+            Some(entry(NEW)),
         ),
     };
     record("spf", TITLE, status, message, found, entry)
@@ -561,14 +746,16 @@ async fn dkim(dns: &Lookup, domain: &str, selector: Option<&str>) -> Record {
             vec![],
             Some(entry(s)),
         ),
+        // No entry without the selector: its name would be a placeholder nobody can enter.
         None => record(
             "dkim",
             TITLE,
             Status::Unknown,
-            "Unter den üblichen Namen wurde kein Schlüssel gefunden. Es kann trotzdem einen geben: den Selector des \
-             Mail-Anbieters eintragen und noch einmal prüfen.",
+            "Unter den üblichen Namen wurde kein Schlüssel gefunden. Es kann trotzdem einen geben: Der Mail-Anbieter \
+             nennt Namen und Wert des Eintrags (Stichwort „DKIM“). Der erste Teil des Namens ist der „Selector“: ihn \
+             unten eintragen und noch einmal prüfen.",
             vec![],
-            Some(entry("<selector>")),
+            None,
         ),
     }
 }

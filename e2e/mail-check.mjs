@@ -155,7 +155,11 @@ for (const id of ['resolve', 'connect', 'encryption', 'login', 'sender']) {
 const delays = await dialog.locator('[data-testid^="check-step-"]').evaluateAll((all) => all.map((e) => getComputedStyle(e).animationDelay));
 assert.deepEqual(delays, ['0s', '0.09s', '0.18s', '0.27s', '0.36s'], 'steps do not appear one after the other');
 await dialog.getByText('Verbindung in Ordnung', { exact: false }).waitFor();
-assert.equal(await record('spf').getAttribute('data-status'), 'ok');
+// The record does not name the server's address: present, but not shown as fine.
+assert.equal(await record('spf').getAttribute('data-status'), 'unknown');
+await record('spf').getByText('Bei der Domain eintragen').waitFor();
+assert.equal(await dialog.getByText('<selector>', { exact: false }).count(), 0, 'no placeholder to copy');
+assert.equal(await record('dkim').getByText('Bei der Domain eintragen').count(), 0);
 assert.equal(await record('mx').getAttribute('data-status'), 'ok');
 assert.equal(await record('dkim').getAttribute('data-status'), 'unknown');
 assert.equal(await record('dmarc').getAttribute('data-status'), 'missing');
@@ -170,13 +174,23 @@ await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new 
 await button(record('dmarc'), 'Wert kopieren: v=DMARC1; p=none').click();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'v=DMARC1; p=none');
 
+// A record that forbids every server is wrong, not fine.
+records['TXT example.test'] = ['v=spf1 -all'];
+await button(dialog, 'Erneut prüfen').click();
+await dialog.locator('[data-testid="check-record-spf"][data-status="failed"]').waitFor({ timeout: 20000 });
+await record('spf').getByText('erlaubt keinem Server', { exact: false }).waitFor();
+await settled();
+await images('02b-check-spf-forbids');
+records['TXT example.test'] = ['v=spf1 ip4:127.0.0.1 ~all'];
+
 // The selector of the mail provider finds the DKIM key; the missing DMARC entry appears after it was entered.
 records['TXT _dmarc.example.test'] = ['v=DMARC1; p=none'];
 await record('dkim').getByLabel('DKIM-Selector laut Mail-Anbieter').fill('post');
 await button(record('dkim'), 'Mit Selector prüfen').click();
 await dialog.locator('[data-testid="check-record-dkim"][data-status="ok"]').waitFor({ timeout: 20000 });
+assert.equal(await record('spf').getAttribute('data-status'), 'ok');
 assert.equal(await record('dmarc').getAttribute('data-status'), 'ok');
-await dialog.getByText('Alle vier sind vorhanden.').waitFor();
+await dialog.getByText('Alle vier sind in Ordnung.').waitFor();
 await settled();
 await images('03-check-all-good');
 await button(dialog, 'Schließen').click();

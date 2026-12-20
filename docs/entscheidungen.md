@@ -1928,3 +1928,12 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Rechte wie beim Zuordnen von Hand** (`kontakte.aendern`, zum Anlegen `newsletter.verwalten`, für alle Newsletter);
   ohne sie werden nur die Adressen importiert.
 - **Erneuter Import** füllt leere Nachweisfelder nur bei Personen mit Herkunft `mailchimp-import`.
+
+## 2026-12-20 – SPF ist nur grün, wenn der Eintrag den Mailserver nennt (Karte 535C313E)
+
+- **„In Ordnung“** heißt: Der Eintrag erlaubt eine Adresse, zu der der Name des Postausgangs auflöst (`ip4`, `ip6`,
+  `a`, `mx`, `include`, `redirect`, höchstens zehn Nachfragen).
+- **„Falsch“:** Der Eintrag sperrt jeden (z. B. nur `-all`). **„Offen“:** alles andere. Viele Anbieter verschicken über
+  andere Adressen als den Postausgang; „falsch“ wäre dort geraten.
+- **Nicht ausgewertet:** Makros, `exists`, `ptr`. Steht so etwas vor dem Treffer und lehnt ab, bleibt es bei „offen“.
+- **DKIM ohne Selector:** kein Eintrag zum Kopieren, nur die Erklärung, wo Name und Wert herkommen.

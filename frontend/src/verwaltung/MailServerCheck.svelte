@@ -155,7 +155,7 @@
         <div>
           <h3 id="dns-heading" class="m-0 text-base font-semibold break-words">DNS-Einträge von {report.dns.domain}</h3>
           <p class="m-0 mt-1 text-sm text-muted-foreground">
-            {open === 0 ? 'Alle vier sind vorhanden.' : 'Einträge ändern Sie beim Anbieter der Domain. Bis eine Änderung sichtbar ist, können einige Stunden vergehen.'}
+            {open === 0 ? 'Alle vier sind in Ordnung.' : 'Einträge ändern Sie beim Anbieter der Domain. Bis eine Änderung sichtbar ist, können einige Stunden vergehen.'}
           </p>
         </div>
         <ul class="m-0 grid list-none gap-3 p-0">
@@ -163,7 +163,7 @@
             <li class="flex gap-3 rounded-lg border p-3" data-testid="check-record-{record.id}" data-status={record.status}>
               {@render icon(record.status)}
               <div class="min-w-0 flex-1">
-                <p class="m-0 text-sm font-medium">{record.title}<span class="ml-2 text-xs font-normal text-muted-foreground">{WORD[record.status]}</span></p>
+                <p class="m-0 text-sm font-medium">{record.title}<span class="ml-2 text-xs font-normal whitespace-nowrap text-muted-foreground">{record.status === 'failed' ? 'falsch' : WORD[record.status]}</span></p>
                 <p class="m-0 mt-0.5 text-[13px] break-words">{record.message}</p>
                 {#each record.found as found (found)}<p class="m-0 mt-1 text-xs break-all text-muted-foreground">Vorhanden: <code>{found}</code></p>{/each}
                 {#if record.entry}

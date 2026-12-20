@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, UdpSocket};
 
+const A: u16 = 1;
 const TXT: u16 = 16;
 const MX: u16 = 15;
 
@@ -19,7 +20,7 @@ fn wire_name(name: &str) -> Vec<u8> {
     out
 }
 
-/// Answers `TXT <name>` and `MX <name>` from the table; names that are not listed do not exist.
+/// Answers `TXT <name>`, `MX <name>` and `A <name>` from the table; names that are not listed do not exist.
 pub async fn dns(table: &[(&str, &[&str])]) -> SocketAddr {
     let table: HashMap<String, Vec<String>> = table
         .iter()
@@ -44,6 +45,7 @@ pub async fn dns(table: &[(&str, &[&str])]) -> SocketAddr {
             let prefix = match kind {
                 TXT => "TXT",
                 MX => "MX",
+                A => "A",
                 _ => "",
             };
             let answers = table.get(&format!("{prefix} {name}"));
@@ -64,6 +66,12 @@ pub async fn dns(table: &[(&str, &[&str])]) -> SocketAddr {
                         .to_vec();
                     d.extend(wire_name(host));
                     d
+                } else if kind == A {
+                    value
+                        .parse::<std::net::Ipv4Addr>()
+                        .expect("A value")
+                        .octets()
+                        .to_vec()
                 } else {
                     value
                         .as_bytes()
