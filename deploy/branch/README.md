@@ -7,7 +7,7 @@ Alle Skripte haben eine Terminal-Oberfläche (`whiptail`, sonst Zeilenmodus) und
 ## Mit Docker Compose (alles in einem: App, Datenbank, Test-Mailserver)
 
 ```
-git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
+git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
 deploy/compose/setup.sh
 deploy/compose/healthcheck.sh
 ```
@@ -19,7 +19,7 @@ ersten Zugang an. Den TLS-Proxy davor zeigt `deploy/proxy/nginx.conf.example`.
 ## Mit Docker Swarm (externe MariaDB, Docker-Secrets)
 
 ```
-git clone --branch deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
+git clone --depth 1 --single-branch -b deploy https://github.com/MagicalWig34653/newsletter-rs.git /srv/newsletter && cd /srv/newsletter
 deploy/swarm/setup.sh
 deploy/swarm/healthcheck.sh
 ```
@@ -37,6 +37,7 @@ schicken. Bis dahin gehen keine Mails hinaus.
 ## Danach
 
 - Einstellungen: `deploy/<swarm|compose>/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, dann `update.sh --redeploy`.
+- Neue Skripte und Vorlage holen: `scripts/pull-deploy.sh` (nur der Branch `deploy`, ohne Geschichte; kein `git pull`).
 - Update: `update.sh` zeigt „Was ist neu“, fragt einmal nach, sichert und rollt aus (`--dry-run` zeigt nur). Rückweg: `update.sh --rollback`.
 - Zustand und Version: `healthcheck.sh`. Weitere Zugänge: `admin.sh anlegen --email … --name …`.
 - Sicherung: `scripts/backup-db.sh` (Compose: `deploy/compose/backup.sh`), nach `backups/`, `--keep N`; zurück mit
