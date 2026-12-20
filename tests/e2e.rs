@@ -17,6 +17,8 @@ mod anmeldung;
 mod assign;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
+#[path = "e2e_teile/draft_editor.rs"]
+mod draft_editor;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
 #[path = "e2e_teile/mail_servers.rs"]
