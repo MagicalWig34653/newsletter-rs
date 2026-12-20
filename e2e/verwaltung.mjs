@@ -881,7 +881,7 @@ await ohneKontaktLinks(p);
     [`/campaigns/${versandNr}`, `versaende/${versandNr}`, 'Versand', 'formular'],
     ['/personen', 'benutzer', 'Personen & Rechte', 'liste'],
     ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
-    ['/personen/protokoll', 'protokoll', 'Personen & Rechte', 'liste'],
+    ['/audit-log', 'audit-log', 'Protokoll', 'liste'],
     ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
     ['/kunden', 'mandanten', 'Kunden', 'liste'],
     ['/server', 'installation', 'Server', 'formular'],
@@ -1091,7 +1091,7 @@ await ohneKontaktLinks(p);
   await erneut(`/versaende/${fertigNr}`, `versaende/${fertigNr}`);
   await erneut('/personen', 'benutzer');
   await erneut('/personen/gruppen', 'gruppen');
-  await erneut('/personen/protokoll', 'protokoll');
+  await erneut('/audit-log', 'audit-log');
   await erneut('/einstellungen', 'einstellungen');
   await erneut('/mailserver', 'mailserver');
   await erneut('/kunden', 'mandanten');

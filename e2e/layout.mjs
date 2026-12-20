@@ -98,7 +98,7 @@ const ROUTES = [
   ['import', 'import'],
   ['people', 'personen'],
   ['groups', 'personen/gruppen'],
-  ['log', 'personen/protokoll'],
+  ['log', 'audit-log'],
   ['person', `personen/person/${person}`],
   ['mail-servers', 'mailserver'],
   ['customers', 'kunden'],

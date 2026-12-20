@@ -38,6 +38,8 @@
   browser test
 - `make editability-images` – edit later (rights group, newsletter name, paused and sent campaigns), all states
   (`docs/bilder/editability/`), also a browser test
+- `make audit-log-images` – audit log with filters, one opened entry and all states (`docs/bilder/audit-log/`), also a
+  browser test
 - `make shared-mail-server-images` – shared mail servers in administration, all states (`docs/bilder/shared-mail-servers/`),
   also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)

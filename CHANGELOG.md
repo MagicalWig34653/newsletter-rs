@@ -5,6 +5,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Neu
+- „Protokoll“ ist ein eigener Punkt unter „Verwaltung“ (vorher ein Reiter in „Personen & Rechte“, die alte Adresse
+  leitet weiter): wer wann was getan hat, in Worten, mit Verweis zum Objekt, nach Tagen gruppiert. Filtern nach
+  Person, Bereich, Aktion, Zeitraum und Objekt, ältere Einträge über „Mehr laden“. Auch über den Assistenten
+  (`audit_log`). Empfänger-Adressen erscheinen dort nicht.
+
 ### Geändert
 - „Personen & Rechte“: Der Verlauf je Person nennt Kunde und Inhalt jeder Änderung und zeigt auf Wunsch alle
   Einträge. Bei gesperrten und entfernten Personen steht dabei, dass Zuordnung und Gruppen gespeichert bleiben.

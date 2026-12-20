@@ -991,12 +991,15 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
     }
     // Rechte und Auswahl gehen in einer Anfrage und gelten ganz oder gar nicht.
     let newsletter_zeilen = || async {
-        benutzer::protokoll(&w.e.st, 200)
+        let filter = newsletter::audit::Filter {
+            object: Some(("group".into(), id)),
+            action: Some("gruppe.newsletter".into()),
+            ..Default::default()
+        };
+        newsletter::audit::list(&w.e.st, &filter, |_| true)
             .await
             .unwrap()
-            .into_iter()
-            .filter(|z| z.action == "gruppe.newsletter" && z.object_id == Some(id))
-            .count()
+            .total
     };
     let vorher = newsletter_zeilen().await;
     let r =
@@ -1225,7 +1228,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
                 | "person" | "person_edit" | "person_access"
                 // Belong to the customer, not to one newsletter.
                 | "customer_rename" | "customer_settings" | "customer_settings_save"
-                | "rights_groups" | "rights_group_edit"
+                | "rights_groups" | "rights_group_edit" | "audit_log"
         ) || name.starts_with("mail_server")
             || name.starts_with("tag")
             || name.starts_with("group")
@@ -2534,6 +2537,7 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.versenden",
         Some("mailserver.verwalten"),
     ),
+    ("audit_log", "assistent.lesen", Some("benutzer.verwalten")),
     // Shared servers belong to the operator: superadmin gate (`tests/mandanten.rs`).
     ("mail_server_save", "assistent.versenden", None),
     ("mail_server_share", "assistent.versenden", None),

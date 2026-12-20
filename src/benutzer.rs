@@ -146,20 +146,6 @@ pub struct Sitzung {
     pub mandanten: Vec<(u64, String)>,
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct Protokollzeile {
-    pub at: NaiveDateTime,
-    pub user_id: Option<u64>,
-    pub benutzer: Option<String>,
-    pub actor: String,
-    pub action: String,
-    pub object_type: String,
-    pub object_id: Option<u64>,
-    /// Erkennbarer Name des Objekts (Name, Gruppe, Betreff); bei Empfängern nie die Adresse.
-    pub objekt: Option<String>,
-    pub details: String,
-}
-
 const SELECT_BENUTZER: &str = "SELECT u.id, u.email, u.name, u.disabled_at IS NOT NULL AS gesperrt, \
     u.disabled_at IS NOT NULL AND u.removed_at IS NOT NULL AS removed, u.last_login_at, \
      u.created_at, (u.passwort_hash IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id)) AS gesetzt, \
@@ -560,6 +546,10 @@ pub async fn protokollieren<'e, E: sqlx::MySqlExecutor<'e>>(
     details: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    debug_assert!(
+        crate::audit::known(action),
+        "add {action} to the catalog in audit.rs"
+    );
     sqlx::query(
         "INSERT INTO audit_log (mandant_id, at, user_id, actor, action, object_type, object_id, details) \
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -575,38 +565,6 @@ pub async fn protokollieren<'e, E: sqlx::MySqlExecutor<'e>>(
     .execute(ex)
     .await?;
     Ok(())
-}
-
-/// Letzte Protokollzeilen, neueste zuerst.
-pub async fn protokoll(st: &Store, limit: u32) -> Result<Vec<Protokollzeile>, StoreError> {
-    // nl-frei: Protokoll: Kundenrecht `benutzer.verwalten`, von Versänden nur die Bezeichnung
-    let rows = sqlx::query(
-        "SELECT a.at, a.user_id, u.name, a.actor, a.action, a.object_type, a.object_id, a.details, \
-         CASE a.object_type WHEN 'user' THEN ou.name WHEN 'group' THEN og.name WHEN 'campaign' THEN oc.subject END \
-         FROM audit_log a LEFT JOIN users u ON u.id = a.user_id \
-         LEFT JOIN users ou ON a.object_type = 'user' AND ou.id = a.object_id \
-         LEFT JOIN user_groups og ON a.object_type = 'group' AND og.id = a.object_id \
-         LEFT JOIN campaigns oc ON a.object_type = 'campaign' AND oc.id = a.object_id \
-         WHERE a.mandant_id = ? ORDER BY a.id DESC LIMIT ?",
-    )
-    .bind(st.mandant())
-    .bind(limit)
-    .fetch_all(st.pool())
-    .await?;
-    Ok(rows
-        .iter()
-        .map(|r| Protokollzeile {
-            at: r.get(0),
-            user_id: r.get(1),
-            benutzer: r.get(2),
-            actor: r.get(3),
-            action: r.get(4),
-            object_type: r.get(5),
-            object_id: r.get(6),
-            objekt: r.get(8),
-            details: r.get(7),
-        })
-        .collect())
 }
 
 async fn gruppen_ids(

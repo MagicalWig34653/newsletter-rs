@@ -1958,3 +1958,17 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   zu X“ daneben. **Verworfen:** die Mitgliedschaft löschen, denn „Entsperren“ soll den Zugang wie vorher zurückgeben.
 - **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
 
+
+## 2026-12-20 – Protokoll als eigene Seite (Karte D39D6B66)
+
+- **Ein Ort:** eigener Menüpunkt „Protokoll“ unter „Verwaltung“ (Recht `benutzer.verwalten`). Der Reiter in „Personen &
+  Rechte“ ist weg, `/personen/protokoll` leitet weiter.
+- **Ein Katalog** (`src/audit.rs`): jede Aktion mit Bereich und deutschem Satz. Seite, Seite je Person und Assistent
+  nehmen die Texte von dort. Eine neue Aktion ohne Katalog-Zeile fällt im Test und im Debug-Lauf auf.
+- **Kein eigener Kunden-Filter:** Das Protokoll zeigt immer den in der Leiste gewählten Kunden, wie jede andere Seite.
+  **Verworfen:** ein zweiter Umschalter im Filter (Abweichung vom Konzept), er wäre derselbe Weg doppelt.
+- **Filterleiste** von „Empfänger“ und „Protokoll“ ist ein Baustein (`FilterBar.svelte`); die Auswahl steht in der
+  Adresse.
+- **Keine Empfänger-Adressen beim Lesen:** Gespeicherte Zeilen bleiben, wie sie sind; beim Anzeigen wird die Adresse
+  entfernt, der Verweis „Empfänger ansehen“ führt zur Person.
+- **Schnittstelle** `GET /verwaltung/api/audit-log` (ersetzt `…/protokoll`), Werkzeug `audit_log` mit denselben Filtern.

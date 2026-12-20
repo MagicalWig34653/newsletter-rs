@@ -167,12 +167,12 @@ pub struct Devices {
 #[derive(Debug, Clone, Serialize)]
 pub struct Activity {
     pub at: NaiveDateTime,
-    pub by: Option<String>,
-    /// `web`, `mcp` or `cli`.
-    pub way: String,
+    /// Who did it, also without a signed-in person.
+    pub who: String,
     pub action: String,
+    /// The sentence for people.
+    pub text: String,
     pub details: String,
-    /// Where it happened.
     pub customer: Option<String>,
 }
 
@@ -404,13 +404,16 @@ async fn activity(st: &Store, id: u64, only: Option<u64>) -> Result<Vec<Activity
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(at, by, way, action, details, customer)| Activity {
-            at,
-            by,
-            way,
-            action,
-            details,
-            customer,
+        .map(|(at, by, way, action, details, customer)| {
+            let (text, details) = crate::audit::words(&action, "user", &details);
+            Activity {
+                at,
+                who: crate::audit::who(by, &way).0,
+                action,
+                text,
+                details,
+                customer,
+            }
         })
         .collect())
 }
