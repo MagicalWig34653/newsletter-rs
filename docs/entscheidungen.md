@@ -2001,3 +2001,27 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   Tipp darauf bringt die gewählte Ansicht nach oben. Vollbild gibt es nur ab 1280 px; auf dem Handy ersetzt es der
   Reiter „Vorschau“. **Der Schrittbalken steht in der Spalte „Versand“,** wie auf der Karte beschrieben, nicht im Kopf
   wie auf dem Konzeptbild: Der Kartentext gilt.
+
+## 2026-12-20 – Mail-Baukasten und Bild-Baustein (Karten 7B5355B7, 9BBD31B3)
+
+- **Das Programm baut die Mail, nie die Oberfläche:** Bausteine gehen als JSON an den Server; HTML und Textfassung
+  entstehen in `mail_blocks` (Speichern über HTTP und MCP, Vorschau im Editor über `/mail-blocks/render`). So geben
+  dieselben Bausteine aus Verwaltung und Assistent dieselbe Mail, Byte für Byte. Die Oberfläche schickt mit Bausteinen
+  kein HTML mit.
+- **Textfassung folgt der Mail,** bis jemand „Selbst schreiben“ ankreuzt; ein neuer Entwurf und die ersten Bausteine
+  einer Mail ohne Text starten so. Ein reiner Text-Entwurf, der Bausteine bekommt, behält seinen Text als eigenen.
+- **Eingefügtes HTML ersetzt die Bausteine nur nach Rückfrage** („In HTML umwandeln?“); „Rückgängig“ holt sie zurück.
+  Mit Bausteinen ist das HTML nur lesbar.
+- **Bild-Baustein nur aus „Medien“:** über Link (empfohlen) oder eingebettet (`cid:media-<token>@newsletter`, Teil der
+  Mail). Der Token im cid lässt „Verwendet in“ der Medien weiter greifen. Die Beschreibung gehört zum Bild in „Medien“,
+  nicht zum Baustein: einmal geschrieben, gilt sie überall.
+- **Ohne Beschreibung keine Test-Mail** (also keine Freigabe), die Meldung nennt den Baustein; die Spam-Einschätzung
+  nennt es auch. **Ab 300 KB eingebetteter Bilder** warnt die Spam-Einschätzung, sperrt aber nichts.
+- **Vor der Test-Mail baut der Server die Mail aus den Bausteinen neu:** Eine unter „Medien“ geänderte Beschreibung oder
+  ein ersetztes Bild steht so in der Test-Mail, und der Freigabe-Code gehört zu genau dieser Mail. Die Entwurfsseite
+  übernimmt die neu gebaute Fassung, ohne „inzwischen geändert“ zu melden, wenn sonst nichts abweicht.
+- **Im Editor und in der Vorschau erscheinen eingebettete Bilder über ihren Link:** Eine Seite hat keine Mail-Teile.
+- **Stile der Mail gelten auch im Editor:** Die Sicherheitsrichtlinie der Verwaltung verbietet `style`-Attribute; der
+  Editor setzt die Stile der Bausteine deshalb über das Stil-Objekt des Browsers, statt die Richtlinie zu lockern.
+- **Ein Editor überall:** Orte geben nur an, welche Arten sie zulassen (`allowHtml`); Seiten für Leser bekommen kein
+  HTML (Nachtrag `docs/konzept/mail-editor-everywhere.md`).
