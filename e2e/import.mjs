@@ -111,6 +111,14 @@ assert.ok(fields.includes('Zeitpunkt der Anmeldung: 3 Personen') && fields.inclu
 assert.ok((await p.getByTestId('import-ignoriert').innerText()).includes('First Name, Last Name, MEMBER_RATING'));
 assert.equal(await notices(), 2, 'notice in the dialog and in the dry run');
 await shoot('import-dialog-notice', p.locator('h1'));
+// On a phone the column heads of "Je Status" must not run into each other.
+await p.setViewportSize({ width: 390, height: 844 });
+const gaps = await p.getByRole('heading', { name: 'Je Status' }).locator('xpath=following-sibling::table[1]').locator('thead th').evaluateAll((cells) => {
+  const boxes = cells.map((cell) => { const r = document.createRange(); r.selectNodeContents(cell); return r.getBoundingClientRect(); });
+  return boxes.slice(1).map((box, i) => box.left - boxes[i].right);
+});
+assert.ok(gaps.length === 3 && gaps.every((gap) => gap >= 6), `column heads touch: ${gaps}`);
+await p.setViewportSize({ width: 1280, height: 800 });
 await shoot('import-dry-run', p.getByRole('heading', { name: '2. Bericht' }));
 await shoot('import-dry-run-tags', p.getByRole('heading', { name: 'Tags', exact: true }));
 
@@ -122,13 +130,18 @@ assert.deepEqual(await rows(), [
   'Rundbrief Herbst neu angelegt 1 1',
   'Vortrag, abends neu angelegt 1 1',
 ]);
+// Saved means past tense.
+const saved = await p.getByTestId('import-posten').innerText();
+assert.ok(saved.includes('sind hinzugekommen') && saved.includes('Stand angepasst') && !/kommen hinzu|wird angepasst/.test(saved), saved);
 await shoot('import-done', p.getByRole('heading', { name: '2. Bericht' }));
 
 await p.goto(`${BASE}/verwaltung/empfaenger`);
 await p.locator('table').getByRole('link', { name: 'tags-anna@example.test' }).click();
-await p.getByText('„Kurse“ wurde aus Mailchimp übernommen, ohne eigene Bestätigung.').waitFor();
-await p.getByText('„Vortrag, abends“ wurde aus Mailchimp übernommen, ohne eigene Bestätigung.').waitFor();
-await shoot('contact-with-tags', p.getByText('„Kurse“ wurde aus Mailchimp übernommen, ohne eigene Bestätigung.'));
+await p.getByText('„Kurse“ wurde aus Mailchimp übernommen.').waitFor();
+await p.getByText('„Vortrag, abends“ wurde aus Mailchimp übernommen.').waitFor();
+// No system name on the contact page.
+assert.ok(!(await p.getByRole('main').innerText()).includes('mailchimp-import'), 'system name on the contact page');
+await shoot('contact-with-tags', p.getByText('„Kurse“ wurde aus Mailchimp übernommen.'));
 
 // ---------------------------------------------------------------- second run changes nothing
 await openImport();
@@ -136,6 +149,44 @@ assert.deepEqual(await rows(), ['Kurse 3 0', 'Rundbrief Herbst 1 0', 'Vortrag, a
 assert.equal(await p.getByTestId('import-ergaenzt').count(), 0);
 
 assert.equal(await importedMails(), mailsBefore, 'the import sends no mail');
+
+// ---------------------------------------------------------------- send to the imported tag (card 5D74036B)
+// The tag is a recipient filter: all three imported subscribers carry „Kurse“ and get the mail.
+const SUBJECT = 'Neue Kurse im Januar';
+await p.goto(`${BASE}/verwaltung/drafts`);
+await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await p.getByLabel('Betreff').fill(SUBJECT);
+await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nim Januar beginnen die neuen Kurse.\n\nViele Grüße\nBeispielpraxis');
+const audience = p.getByRole('group', { name: 'Empfänger' });
+// Side by side the tag choice stays closed until asked for.
+const openChoice = audience.getByRole('button', { name: 'Tags wählen' });
+await openChoice.click();
+await audience.getByRole('checkbox', { name: 'Tag „Kurse“ (3 Personen)' }).check();
+await p.getByText('Geht an 3 Personen mit dem Tag „Kurse“. Es zählt, wer den Newsletter abonniert', { exact: false }).waitFor();
+// The preview has loaded: the footer is the newsletter's.
+await p.getByText('weil Sie den Newsletter', { exact: false }).waitFor();
+await shoot('send-choose-tag', audience);
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Kurse“.').waitFor();
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
+const { mail } = postfach(MAILPIT_API);
+const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
+assert.match(testMail, /an 3 Personen mit dem Tag „Kurse“/);
+await p.getByLabel('Code aus der Test-Mail').fill(testMail.match(/Freigabe-Code: (\d{6})/)[1]);
+const releaseButton = p.getByRole('button', { name: 'An 3 Empfänger freigeben und versenden' });
+await shoot('send-release', releaseButton);
+await releaseButton.click();
+await p.getByText('Empfänger: Tag „Kurse“').waitFor();
+for (const who of ['anna', 'bert', 'clara']) {
+  const text = await mail(`tags-${who}@example.test`, SUBJECT);
+  // A subscriber reached through the filter gets the newsletter's footer, not one about an entry they never made.
+  assert.match(text, /abonniert haben/);
+  link(text, '/abmelden');
+  assert.doesNotMatch(text, /eingetragen|vormerkung/);
+}
+await p.getByText(/fertig verschickt/).first().waitFor({ timeout: 20000 });
+await shoot('send-done', p.getByRole('heading', { level: 1 }));
 assert.deepEqual(errors, []);
 await browser.close();
 console.log('Browser E2E (Mailchimp import with tags) green.');

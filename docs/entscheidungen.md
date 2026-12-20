@@ -1888,6 +1888,9 @@ Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).
 - **Grund:** Lino 20.12.: „entweder oben oder unten ein Stück verdeckt und man scrollt immer hin und her“.
 - **Einstellungen und Mein Konto** sind lange Formulare, keine Überblicksseiten; sie scrollen weiter. Ohne
   Scrollen ginge dort nur mit Reitern (Umbau, nicht Teil dieser Karte).
+- **Beim Entwurf gehört die Höhe dem Textfeld** (Abnahme 20.12.): Die Tag-Auswahl ist nebeneinander zugeklappt
+  („Tags wählen“), der Satz, wer die Mail bekommt, steht immer da. Das Textfeld ist bei 1280 × 800 mindestens
+  260 px hoch (rund 12 Zeilen, vorher 6) und lässt sich größer ziehen; dann scrollt die Spalte, nicht die Seite.
 - **Beleg:** `e2e/layout.mjs` misst jede Seite bei 1440 × 900 und 1280 × 800.
 
 ## 2026-12-20 – Tests warten auf Zustand, nicht auf Zeit (Karte A1355D21)
@@ -1974,3 +1977,21 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Rechtegrenze:** Ein Bild, das in einem Newsletter steckt, den die Person nicht bearbeiten darf, kann sie weder
   ersetzen noch zurückholen noch löschen (Verwaltung und Assistent; sonst änderte sie fremde Mails mit). Ansehen,
   Link kopieren und Beschreibung ändern bleiben möglich.
+
+## 2026-12-20 – Ein Tag ist ein Empfängerfilter, gleich welcher Herkunft (Karte 5D74036B)
+
+Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfänger“. Ersetzt die Empfänger-Regel aus
+„Versand an einen Tag“ (18.12.) und die Folge in „Mailchimp-Import übernimmt Tags“ (20.12.).
+
+- **Empfänger je Tag:** Tag an der Person **und** (Newsletter des Versands abonniert **oder** eigene, nicht
+  zurückgenommene Eintragung); nie dauerhaft Ausgeschlossene. **Grund:** Abonnenten haben in den Newsletter
+  eingewilligt, der Tag grenzt nur ein. Ohne Abo gilt unverändert allein die Vormerk-Einwilligung.
+- **Fußzeile:** Nur über das Abo erreicht → Newsletter-Fußzeile mit „Abmelden“, Tag ungenannt. Mit eigener Eintragung →
+  „Austragen“ wie bisher. **Grund:** Importierte haben sich nicht „eingetragen“, und nach „Abmelden“ darf nichts mehr
+  kommen.
+- **Austragen** entfernt jetzt alle Tags der Mail, über die sie die Person erreichen würde (bei Abonnenten auch
+  importierte und von Hand gesetzte). **Grund:** Sonst käme dieselbe Mail über den zweiten Tag wieder.
+- **Vorschau und Test-Mail** zeigen die Newsletter-Fußzeile, sobald jemand nur über das Abo erreicht wird.
+- **Keine Migration:** nur die Auswahl ändert sich, Bestandsdaten zählen sofort; ein älteres Abbild liest dasselbe.
+- **Offen (Nachtrag 20.12. 19:12, eigener Schritt nach dem Release):** „ohne Tag“, Vormerk-Liste als eigener,
+  benannter Empfängerkreis.

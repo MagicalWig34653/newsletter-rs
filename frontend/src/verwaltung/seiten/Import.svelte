@@ -93,8 +93,8 @@
   const posten = $derived<[string, number, string][]>(
     bericht
       ? [
-          ['Neu', summe(bericht.neu), 'kommen hinzu'],
-          ['Geändert', summe(bericht.geaendert), 'Stand wird angepasst'],
+          ['Neu', summe(bericht.neu), bericht.gespeichert ? 'sind hinzugekommen' : 'kommen hinzu'],
+          ['Geändert', summe(bericht.geaendert), bericht.gespeichert ? 'Stand angepasst' : 'Stand wird angepasst'],
           ['Unverändert', bericht.unveraendert, 'Status bleibt'],
           ['Doppelt', bericht.doppelte, 'dieselbe Adresse mehrmals, einmal gezählt'],
           ['Übersprungen', bericht.uebersprungen.length, 'unten mit Grund'],
@@ -244,7 +244,7 @@
             {/each}
           </tbody>
         </table>
-        <p class="mt-2 mb-0 text-xs text-muted-foreground">Importierte Tags gelten nicht als eigene Eintragung: Versände an Tags erreichen diese Personen deswegen nicht. Abgemeldete und nicht mehr Erreichbare bekommen keine Tags.</p>
+        <p class="mt-2 mb-0 text-xs text-muted-foreground">Importierte Tags zählen beim Versand: Ein Versand an einen Tag erreicht alle angemeldeten Personen mit diesem Tag. Abgemeldete und nicht mehr Erreichbare bekommen keine Tags.</p>
       {/if}
       {#if bericht.fields.length}
         <h3 class="mt-5 text-sm">Übernommene Angaben</h3>
@@ -262,18 +262,18 @@
         <thead>
           <tr class="border-b text-xs text-muted-foreground">
             <th class="py-1.5 text-left font-normal">Status</th>
-            <th class="py-1.5 text-right font-normal">In den Dateien</th>
-            <th class="py-1.5 text-right font-normal">Neu</th>
-            <th class="py-1.5 text-right font-normal">Geändert</th>
+            <th class="py-1.5 pl-2 text-right font-normal">In den Dateien</th>
+            <th class="py-1.5 pl-2 text-right font-normal">Neu</th>
+            <th class="py-1.5 pl-2 text-right font-normal">Geändert</th>
           </tr>
         </thead>
         <tbody>
           {#each jeStatus as z (z.status)}
             <tr class="border-b">
               <th class="py-1.5 text-left font-medium">{z.titel}</th>
-              <td class="py-1.5 text-right">{zahl(z.gelesen)}</td>
-              <td class="py-1.5 text-right">{zahl(z.neu)}</td>
-              <td class="py-1.5 text-right">{zahl(z.geaendert)}</td>
+              <td class="py-1.5 pl-2 text-right">{zahl(z.gelesen)}</td>
+              <td class="py-1.5 pl-2 text-right">{zahl(z.neu)}</td>
+              <td class="py-1.5 pl-2 text-right">{zahl(z.geaendert)}</td>
             </tr>
           {/each}
         </tbody>

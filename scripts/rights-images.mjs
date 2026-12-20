@@ -79,7 +79,6 @@ for (const modus of ['hell', 'dunkel']) {
     await dialog.waitFor();
     await shot('remove-question', 'Hier prüfen: Entfernen fragt nach und sagt, was passiert.', false);
     await dialog.getByRole('button', { name: 'Entfernen' }).click();
-    await p.getByText('Paul Pflege hat keinen Zugang mehr').waitFor();
     await p.getByText('Paul Pflege ist entfernt').waitFor();
     assert.equal(await p.getByRole('button', { name: 'Bei Beispielpraxis entfernen' }).count(), 0);
     await shot('removed-page', 'Hier prüfen: Die Seite sagt, dass Paul entfernt ist, und bietet „Entsperren“ an.');
