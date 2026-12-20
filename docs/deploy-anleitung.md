@@ -541,22 +541,32 @@ dem Server), hört er dort auf, ohne die SSH-Sitzung zu beenden.
 (
 set -e
 cd /srv/newsletter                      # der Ordner, in dem .env liegt
-git merge-base --is-ancestor deploy refs/remotes/origin/deploy ||
-  { echo "Abbruch: deploy hat eigene Commits, erst als Pull Request zurückgeben"; exit 1; }
 du -sh .git; du -sh backups 2>/dev/null || true      # vorher
 git config --replace-all remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy
-git for-each-ref --format='delete %(refname)' refs/remotes refs/tags | git update-ref --no-deref --stdin
-git fetch --depth 1 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy
+# Kurz die ganze Geschichte nur von deploy holen (klein), damit die Prüfung auf eigene Commits stimmt
+git fetch -q --depth 2147483647 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy
+git merge-base --is-ancestor deploy refs/remotes/origin/deploy ||
+  { echo "Abbruch: deploy hat eigene Commits, erst als Pull Request zurückgeben"; exit 1; }
 git checkout -q deploy
+# Lokale Zweige, die GitHub schon hat (z. B. main), halten sonst die ganze Geschichte fest
+git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do
+  [ "$b" = deploy ] || [ -z "$(git for-each-ref --contains "refs/heads/$b" refs/remotes refs/tags)" ] || git branch -qD "$b"
+done
+git for-each-ref --format='delete %(refname)' refs/remotes refs/tags | git update-ref --no-deref --stdin
+git fetch -q --depth 1 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy
 git reset -q --keep refs/remotes/origin/deploy
 git reflog expire --expire=now HEAD refs/heads/deploy
 git gc -q --prune=now
 du -sh .git; du -sh backups 2>/dev/null || true      # nachher
+git for-each-ref --format='bleibt: %(refname)' refs/heads refs/stash
 )
 ```
 
-Entfernt werden nur Verweise auf GitHub (andere Branches, Versions-Tags; Tags holt `update.sh` bei Bedarf neu). Eigene
-lokale Branches und `git stash` bleiben. Danach wie gewohnt: `deploy/swarm/update.sh`.
+Der Block geht auch dann durch, wenn schon einzelne Aufräumbefehle gelaufen sind. Entfernt wird nur, was GitHub
+ohnehin hat: andere Branches und die Versions-Tags (sie halten den größten Teil fest; `update.sh` holt sie bei Bedarf
+neu). Eigene Commits in anderen Branches und `git stash` bleiben. Steht am Ende bei `bleibt:` mehr als
+`refs/heads/deploy` und ist `.git` noch groß: Was du nicht brauchst, mit `git branch -D <Name>` bzw. `git stash drop`
+entfernen und den Block noch einmal ausführen. Danach wie gewohnt: `deploy/swarm/update.sh`.
 
 `backups/` wächst getrennt davon: Es bleiben die letzten 14 eingebauten Sicherungen. Weniger:
 `deploy/swarm/settings.sh --set NEWSLETTER_BACKUP_KEEP=7` (wirkt bei der nächsten Sicherung).

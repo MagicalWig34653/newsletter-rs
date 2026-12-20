@@ -273,8 +273,13 @@ pull_deploy_branch() {
   known="$(git -C "$ROOT" rev-parse -q --verify refs/remotes/origin/deploy)" || known=""
   if [ -n "$known" ] && git -C "$ROOT" rev-parse -q --verify refs/heads/deploy >/dev/null &&
     ! git -C "$ROOT" merge-base --is-ancestor refs/heads/deploy "$known"; then
-    warn "Der Branch deploy hat eigene Commits auf diesem Server: erst als Pull Request zurückgeben (git log in $ROOT)."
-    return 1
+    # A shallow fetch by hand cuts that connection: load the history of deploy alone (small) and look again.
+    git -C "$ROOT" fetch -q --depth 2147483647 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy || return 1
+    if ! git -C "$ROOT" merge-base --is-ancestor refs/heads/deploy refs/remotes/origin/deploy; then
+      git -C "$ROOT" update-ref refs/remotes/origin/deploy "$known"
+      warn "Der Branch deploy hat eigene Commits auf diesem Server: erst als Pull Request zurückgeben (git log in $ROOT)."
+      return 1
+    fi
   fi
   git -C "$ROOT" config --replace-all remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy # plain git pull stays small too
   git -C "$ROOT" fetch -q --depth 1 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy || return 1

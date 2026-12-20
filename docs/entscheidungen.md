@@ -1831,6 +1831,9 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   Server jeden Branch samt Bildern und PDFs (rund 800 MB statt unter 1 MB).
 - **Bestand:** einmalig nach der Anleitung „Bestehenden Ordner verkleinern“, an Ort und Stelle. Grund: `.env`,
   `backups/` und eigene Branches müssen nicht umziehen.
+- **Prüfung auf eigene Commits:** vorher wird die ganze Geschichte nur von `deploy` geholt (klein). Grund: Nach einem
+  flachen Fetch von Hand sah ein unveränderter Ordner aus wie einer mit eigenen Commits. Die Versions-Tags `v*`
+  hielten dabei allein rund 370 MB fest.
 - **Sicherungen** bleiben in `backups/` im Projektordner; Anzahl über `NEWSLETTER_BACKUP_KEEP` (Standard 14). Grund:
   Begrenzt war schon, nur nicht einstellbar; `update.sh`, `healthcheck.sh` und `restore-db.sh` arbeiten dort.
 - **Keine großen PDFs/Bilder** mehr committen (ab 200 KB an die Karte); Historie wird nicht umgeschrieben. Gemergte

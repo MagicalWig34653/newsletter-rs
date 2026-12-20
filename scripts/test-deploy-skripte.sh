@@ -2035,7 +2035,9 @@ pruefe "  back to branch deploy afterwards" pull_deploy
 OLD="$DS/old"
 g clone -q --branch deploy "$URL" "$OLD" 2>/dev/null
 printf 'SECRET=keep-me\n' > "$OLD/.env"; mkdir -p "$OLD/backups"; echo dump > "$OLD/backups/one"
-g -C "$OLD" branch server/host-local; echo "# parked" >> "$OLD/CHANGELOG.md"; g -C "$OLD" stash -q
+g -C "$OLD" branch main origin/main; g -C "$OLD" branch server/host-local
+g -C "$OLD" checkout -qb server/own; echo "# own" >> "$OLD/CHANGELOG.md"; g -C "$OLD" commit -qam own
+g -C "$OLD" checkout -q deploy; echo "# parked" >> "$OLD/CHANGELOG.md"; g -C "$OLD" stash -q
 pruefe "existing folder as cloned before is big" nicht smaller_than "$OLD/.git" 3000
 sed -n '/^### Bestehenden Ordner verkleinern/,$p' "$QUELLE/docs/deploy-anleitung.md" | sed -n '/^```sh/,/^```$/{/^```/!p;/^```$/q;}' \
   > "$DS/shrink.sh"
@@ -2043,14 +2045,34 @@ pruefe "guide: shrink the existing folder" bash -c \
   '[ -s "$1" ] && sed "s#^cd /srv/newsletter.*#cd $2#" "$1" | GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test bash -e' _ "$DS/shrink.sh" "$OLD"
 pruefe "  .git is under 1 MB afterwards" smaller_than "$OLD/.git" 1024
 pruefe "  .env and backups untouched" bash -c 'grep -qx SECRET=keep-me "$1/.env" && grep -qx dump "$1/backups/one"' _ "$OLD"
-pruefe "  local branch and stash of the operator stay" bash -c \
-  'git -C "$1" rev-parse -q --verify server/host-local >/dev/null && [ -n "$(git -C "$1" stash list)" ]' _ "$OLD"
+pruefe "  branch with own commits and stash of the operator stay" bash -c \
+  'git -C "$1" rev-parse -q --verify server/own >/dev/null && [ -n "$(git -C "$1" stash list)" ]' _ "$OLD"
+pruefe "  local branches that GitHub has are gone" gleich \
+  "$(git -C "$OLD" for-each-ref --format='%(refname:short)' refs/heads | tr '\n' ' ')" "deploy server/own "
 pruefe "  newest operating files" at_upstream "$OLD"
 new_deploy README.md; big_file video.bin
 g -C "$OLD" pull -q --ff-only >/dev/null 2>&1
 pruefe "  even a plain git pull fetches only deploy from now on" bash -c '[ "$(du -sk "$1/.git" | cut -f1)" -lt 1024 ]' _ "$OLD"
 
 run_guide() { sed "s#^cd /srv/newsletter.*#cd $1#" "$DS/shrink.sh" | GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test bash; }
+# The state found on a real server: full clone, only remote refs removed, shallow fetch after deploy had moved on.
+# Release tags keep the whole history of main, and the cut history looks like local commits.
+half_shrunk() { # DIR
+  g clone -q --branch deploy "$URL" "$1" 2>/dev/null; g -C "$1" branch main v0.1.0
+  new_deploy README.md
+  g -C "$1" config remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy
+  git -C "$1" for-each-ref --format='delete %(refname)' refs/remotes | git -C "$1" update-ref --no-deref --stdin
+  g -C "$1" fetch -q --depth 1 origin +refs/heads/deploy:refs/remotes/origin/deploy
+  g -C "$1" reflog expire --expire=now --all; g -C "$1" gc -q --prune=now
+}
+HALF="$DS/half"; half_shrunk "$HALF"
+pruefe "half shrunk folder is still big" nicht smaller_than "$HALF/.git" 3000
+pruefe "  guide finishes it, without a false stop" run_guide "$HALF"
+pruefe "  .git is under 1 MB" smaller_than "$HALF/.git" 1024
+pruefe "  newest operating files" at_upstream "$HALF"
+HALF2="$DS/half2"; half_shrunk "$HALF2"
+pruefe "pull-deploy.sh also works after a shallow fetch by hand" "$B" "$HALF2/scripts/pull-deploy.sh"
+pruefe "  newest operating files" at_upstream "$HALF2"
 OWN="$DS/own"; g clone -q --branch deploy "$URL" "$OWN" 2>/dev/null
 echo "# server" >> "$OWN/CHANGELOG.md"; g -C "$OWN" commit -qam "server change"; mine="$(git -C "$OWN" rev-parse deploy)"
 pruefe "guide, pasted without bash -e, stops at local commits" nicht run_guide "$OWN"
