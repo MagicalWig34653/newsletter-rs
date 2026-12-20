@@ -1096,12 +1096,10 @@ fn fotos_pruefen(html: &str, public_url: &str) -> Result<(), String> {
     if crate::fotos::images_allowed(html, public_url) {
         return Ok(());
     }
-    Err(
-        "Fotos gehen nur als Link auf ein öffentlich erreichbares Bild, das mit https:// \
-         beginnt (z. B. aus der Mediathek der Website). Ein Foto aus dem Chat übernimmt \
-         foto_uebernehmen; sonst bitte um einen Link oder lass das Foto weg."
-            .into(),
-    )
+    Err(format!(
+        "{} Ein Foto aus dem Chat übernimmt foto_uebernehmen; sonst bitte um einen Link oder lass das Foto weg.",
+        crate::fotos::IMAGE_RULE_MESSAGE
+    ))
 }
 
 fn fehler(id: Value, code: i64, text: &str) -> Value {

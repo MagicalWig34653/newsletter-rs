@@ -2947,9 +2947,7 @@ fn entwurf_pruefen(b: &Entwurf, public_url: &str) -> Result<(), Response> {
     {
         return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"fehler": "Ein Bild wird so nicht bei allen ankommen: Jedes Bild braucht eine Adresse, die mit \
-                   https:// beginnt, zum Beispiel aus der Mediathek Ihrer Website. Eingefügte Bilddaten und \
-                   http://-Adressen gehen nicht.", "feld": "html"}),
+            json!({"fehler": crate::fotos::IMAGE_RULE_MESSAGE, "feld": "html"}),
         ));
     }
     Ok(())
