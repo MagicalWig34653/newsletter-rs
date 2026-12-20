@@ -31,6 +31,8 @@ mod mail_blocks;
 mod mail_servers;
 #[path = "e2e_teile/people.rs"]
 mod people;
+#[path = "e2e_teile/reader_pages.rs"]
+mod reader_pages;
 #[path = "e2e_teile/signup_mails.rs"]
 mod signup_mails;
 

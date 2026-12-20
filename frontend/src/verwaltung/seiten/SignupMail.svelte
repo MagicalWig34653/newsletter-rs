@@ -1,12 +1,12 @@
 <script lang="ts">
-  // One signup mail (card DD603CB1): change, test mail to me, publish, back to default; the welcome mail can be
-  // switched off. Readers get a change only after a test mail of exactly that version and "Übernehmen".
+  // One mail or page to readers (cards DD603CB1, 336C5489) in the one mail editor of the program: change, then test
+  // mail (pages: the preview next to it) and "Übernehmen"; back to default; the welcome mail can be switched off.
+  // Readers get a change only after "Übernehmen". Pages have no HTML: they run on the newsletter's address.
   import { onMount } from 'svelte';
   import { Switch } from 'bits-ui';
-  import { ArrowLeft, Send } from '@lucide/svelte';
+  import { ArrowLeft, Copy, Send } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
-  import { Textarea } from '$lib/components/ui/textarea';
   import * as Dialog from '$lib/components/ui/dialog';
   import { adminRequest as request, href, zeit } from '../api.svelte';
   import PageHeader from '../Kopf.svelte';
@@ -16,6 +16,10 @@
   import Alert from '../Meldung.svelte';
   import Columns from '../Spalten.svelte';
   import Preview from '../Vorschau.svelte';
+  import PagePreview from '../PagePreview.svelte';
+  import MailEditor from '../mail-editor/MailEditor.svelte';
+  import TextVersion from '../mail-editor/TextVersion.svelte';
+  import type { Block } from '../mail-editor/blocks';
   import type { MailDetail, Template } from '../signupMails';
 
   let { mailKey }: { mailKey: string } = $props();
@@ -26,17 +30,34 @@
   let subject = $state('');
   let text = $state('');
   let html = $state('');
-  let htmlOpen = $state(false);
+  let blocks = $state<Block[] | null>(null);
+  let textManual = $state(true);
   let fieldErrors = $state<Record<string, string>>({});
   let notice = $state<{ kind: 'ok' | 'fehler'; text: string } | null>(null);
   let busy = $state(false);
   let resetOpen = $state(false);
-  let textArea = $state<HTMLTextAreaElement | null>(null);
+  // A new editor for each loaded version: the editor keeps its own undo history and mode.
+  let version = $state(0);
 
+  const isPage = $derived(!!mail?.is_page);
   /** The version the fields start from: the open change, otherwise what readers get now. */
   const base = $derived<Template | null>(mail ? (mail.draft ?? mail.current) : null);
-  const dirty = $derived(!!base && (subject !== base.subject || text !== base.text || html.trim() !== (base.html ?? '').trim()));
-  const canPublish = $derived(!!mail && mail.state === 'draft' && mail.draft_tested && !dirty);
+  const sameBlocks = (a: Block[] | null, b: Block[] | null) => JSON.stringify(a) === JSON.stringify(b);
+  const dirty = $derived(
+    !!base &&
+      (subject !== base.subject ||
+        !sameBlocks(blocks, base.blocks) ||
+        (!isPage && text !== base.text) ||
+        (!isPage && !blocks && html.trim() !== (base.html ?? '').trim())),
+  );
+  /** Required placeholders that are missing (the confirmation or unsubscribe link): they block test and publish. */
+  const missingRequired = $derived(
+    (mail?.placeholders ?? []).filter((p) => p.required && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)))),
+  );
+  const locked = $derived(missingRequired.length > 0);
+  const canPublish = $derived(
+    !!mail && !locked && (isPage ? mail.state === 'draft' || dirty : mail.state === 'draft' && mail.draft_tested && !dirty),
+  );
 
   function fill(m: MailDetail) {
     mail = m;
@@ -44,8 +65,10 @@
     subject = t.subject;
     text = t.text;
     html = t.html ?? '';
-    htmlOpen = htmlOpen || !!t.html;
+    blocks = t.blocks ? structuredClone(t.blocks) : null;
+    textManual = (m as MailDetail & { text_manual?: boolean }).text_manual ?? true;
     fieldErrors = {};
+    version++;
   }
 
   async function load() {
@@ -57,7 +80,7 @@
   }
   onMount(load);
 
-  /** Sends an action; on success the answer is the mail's new state. */
+  /** Sends an action; on success the answer is the new state. */
   async function act(path: string, payload?: unknown): Promise<MailDetail | null> {
     busy = true;
     fieldErrors = {};
@@ -72,7 +95,13 @@
 
   async function save(): Promise<boolean> {
     notice = null;
-    const m = await act(`signup-mails/${mailKey}`, { subject, text, html: html.trim() ? html : null });
+    const m = await act(`signup-mails/${mailKey}`, {
+      subject,
+      text: isPage ? '' : text,
+      html: isPage || blocks || !html.trim() ? null : html,
+      blocks,
+      text_manual: textManual,
+    });
     if (m) fill(m);
     return !!m;
   }
@@ -93,7 +122,10 @@
   }
 
   async function publish() {
+    if (dirty && !(await save())) return;
     notice = null;
+    // A page: the preview next to the editor is the step before "Übernehmen".
+    if (isPage && !(await act(`signup-mails/${mailKey}/test`))) return;
     const m = await act(`signup-mails/${mailKey}/publish`);
     if (m) fill(m);
   }
@@ -111,57 +143,73 @@
     if (m && mail) mail = { ...mail, enabled: m.enabled };
   }
 
-  /** Puts a placeholder where the cursor stands in the text (or at the end). */
-  function insert(code: string) {
-    const el = textArea;
-    const at = el && document.activeElement === el ? el.selectionStart : (el?.selectionStart ?? text.length);
-    text = text.slice(0, at) + code + text.slice(at);
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(at + code.length, at + code.length);
-    });
+  async function copy(code: string) {
+    await navigator.clipboard?.writeText(code).catch(() => {});
+    notice = { kind: 'ok', text: `${code} kopiert. Fügen Sie ihn in einen Text oder als Link eines Knopfs ein.` };
   }
 
-  const intro = $derived(
-    mail?.kind === 'welcome'
-      ? 'Geht raus, sobald jemand den Link in der Bestätigungs-Mail geklickt hat.'
-      : 'Geht gleich nach dem Eintragen raus; erst der Klick darin meldet an.',
-  );
-  const textHint = $derived(
-    mail?.kind === 'welcome'
-      ? 'Unten kommen immer dazu: warum die Mail kommt, der Abmeldelink, Impressum und Datenschutz.'
-      : 'Pflicht ist {{confirm_link}} an der Stelle, an der der Link stehen soll. Unten kommen immer dazu: warum die Mail kommt, Impressum und Datenschutz.',
-  );
+  const intro = $derived.by(() => {
+    switch (mail?.kind) {
+      case 'welcome':
+        return 'Geht raus, sobald jemand den Link in der Bestätigungs-Mail geklickt hat.';
+      case 'unsubscribe_link':
+        return 'Geht raus, wenn jemand auf der Abmeldeseite einen neuen Abmelde-Link anfordert.';
+      case 'page_pending':
+        return 'Sehen Leser direkt nach dem Eintragen: Sie sollen den Link in der Mail klicken.';
+      case 'page_confirmed':
+        return 'Sehen Leser nach dem Klick auf den Bestätigungslink.';
+      case 'page_unsubscribed':
+        return 'Sehen Leser, nachdem sie sich abgemeldet haben.';
+      case 'page_link_expired':
+        return 'Sehen Leser, wenn ihr Bestätigungslink abgelaufen oder schon benutzt ist.';
+      default:
+        return 'Geht gleich nach dem Eintragen raus; erst der Klick darin meldet an.';
+    }
+  });
+  const footerNote = $derived.by(() => {
+    if (isPage) return 'Rahmen mit Absender und Farben sowie die Links zu Impressum und Datenschutz setzt das Programm selbst.';
+    if (mail?.kind === 'welcome') return 'Unten kommen immer dazu: warum die Mail kommt, der Abmeldelink, Impressum und Datenschutz.';
+    return 'Unten kommen immer dazu: warum die Mail kommt, Impressum und Datenschutz.';
+  });
+  const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
-<a class="mb-3 inline-flex items-center gap-1 text-sm" href={href('/anmelde-mails')}><ArrowLeft size={16} aria-hidden="true" />Alle Anmelde-Mails</a>
+<a class="mb-3 inline-flex items-center gap-1 text-sm" href={href('/mails-an-leser')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>
 
 {#if missing}
-  <PageHeader title="Anmelde-Mails" description="" />
+  <PageHeader title="Mails an Leser" description="" />
   <LoadError text="Diese Mail gibt es nicht. Vielleicht wurde der Newsletter entfernt." endgueltig />
 {:else if loadError}
-  <PageHeader title="Anmelde-Mails" description="" />
+  <PageHeader title="Mails an Leser" description="" />
   <LoadError text={loadError} erneut={load} />
 {:else if !mail}
-  <PageHeader title="Anmelde-Mails" description="" />
-  <Loading form="formular" text="Mail wird geladen …" />
+  <PageHeader title="Mails an Leser" description="" />
+  <Loading form="formular" text="Wird geladen …" />
 {:else}
-  <PageHeader title={mail.label} description={mail.name !== 'Newsletter' ? `„${mail.name}“: ${intro}` : intro} />
+  <PageHeader title={isPage ? `Seite „${mail.label}“` : mail.label} description={mail.name !== 'Newsletter' ? `„${mail.name}“: ${intro}` : intro} />
 
   <div class="mb-4 flex flex-col gap-3" aria-live="polite">
-    {#if mail.state === 'draft' && !mail.draft_tested}
+    {#if mail.state === 'draft' && isPage}
+      <Alert art="warnung">Ihre Änderung ist gespeichert. Leser sehen noch die bisherige Fassung. Prüfen Sie die Vorschau; danach übernehmen Sie.</Alert>
+    {:else if mail.state === 'draft' && !mail.draft_tested}
       <Alert art="warnung">Ihre Änderung ist gespeichert. Leser bekommen noch die bisherige Fassung. Schicken Sie eine Test-Mail; danach können Sie übernehmen.</Alert>
     {:else if mail.state === 'draft'}
       <Alert art="info">Die Test-Mail mit diesem Stand ist raus. Passt alles, übernehmen Sie die Änderung. Leser bekommen noch die bisherige Fassung.</Alert>
     {:else if mail.state === 'own'}
-      <Alert art="info">Neue Anmeldungen bekommen Ihren eigenen Text{mail.published_at ? ` (übernommen ${zeit(mail.published_at)}${mail.published_by ? ` von ${mail.published_by}` : ''})` : ''}.</Alert>
+      <Alert art="info">{audience} Ihren eigenen Text{mail.published_at ? ` (übernommen ${zeit(mail.published_at)}${mail.published_by ? ` von ${mail.published_by}` : ''})` : ''}.</Alert>
     {:else}
-      <Alert art="info">Neue Anmeldungen bekommen den Standardtext. Ändern Sie ihn hier, wenn Sie möchten.</Alert>
+      <Alert art="info">{audience} den Standardtext. Ändern Sie ihn hier, wenn Sie möchten.</Alert>
+    {/if}
+    {#if locked}
+      <Alert art="warnung">
+        {#each missingRequired as p (p.code)}Der {p.label} fehlt ({p.code}). Ohne ihn {p.code === '{{unsubscribe_link}}' ? 'kann sich niemand abmelden' : 'kann niemand bestätigen'}.{/each}
+        Test-Mail und Übernehmen gehen erst, wenn er wieder drin ist, etwa als Link eines Knopfs.
+      </Alert>
     {/if}
     {#if notice}<Alert art={notice.kind}>{notice.text}</Alert>{/if}
   </div>
 
-  <Columns linksTitel="Schreiben">
+  <Columns linksTitel="Bearbeiten">
     {#snippet links()}
       {#if mail!.kind === 'welcome'}
         <section class="flex flex-col gap-1.5 rounded-xl border p-5">
@@ -192,35 +240,39 @@
 
       <form class="flex flex-col gap-4 rounded-xl border p-5" onsubmit={onSubmit} novalidate>
         <h2 class="m-0 text-base">Inhalt</h2>
-        <Field id="signup-subject" titel="Betreff" fehler={fieldErrors.subject}>
+        <Field id="signup-subject" titel={isPage ? 'Überschrift' : 'Betreff'} fehler={fieldErrors.subject}>
           <Input id="signup-subject" bind:value={subject} maxlength={200} aria-invalid={fieldErrors.subject ? 'true' : undefined} aria-describedby={fieldErrors.subject ? 'signup-subject-fehler' : undefined} />
         </Field>
-        <Field id="signup-text" titel="Text" hinweis={textHint} fehler={fieldErrors.text}>
-          <Textarea id="signup-text" rows={12} bind:ref={textArea} bind:value={text} aria-invalid={fieldErrors.text ? 'true' : undefined} aria-describedby="signup-text-hinweis{fieldErrors.text ? ' signup-text-fehler' : ''}" />
-        </Field>
+        {#key version}
+          {#snippet editorPreview()}
+            {#if isPage}
+              <PagePreview pfad="signup-mails/{mailKey}/preview" title={subject} {blocks} />
+            {:else}
+              <Preview pfad="signup-mails/{mailKey}/preview" betreff={subject} {text} {html} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand." />
+            {/if}
+          {/snippet}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual preview={editorPreview} {footerNote} allowHtml={!isPage} htmlError={fieldErrors.html ?? null} />
+        {/key}
+        {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}
+        {#if !isPage}
+          <TextVersion bind:text bind:textManual auto={!!blocks} error={fieldErrors.text ?? null} />
+        {/if}
         <div class="flex flex-col gap-2">
           <span id="placeholders-title" class="text-sm font-medium">Platzhalter</span>
-          <p class="m-0 text-xs text-muted-foreground">Ein Klick setzt ihn an die Stelle im Text, an der Sie gerade schreiben. In der Mail steht dann der echte Wert.</p>
+          <p class="m-0 text-xs text-muted-foreground">Ein Klick kopiert ihn; dann in einen Text oder als Link eines Knopfs einfügen. Leser sehen den echten Wert.</p>
           <ul class="m-0 flex list-none flex-wrap gap-2 p-0" aria-labelledby="placeholders-title">
             {#each mail!.placeholders as ph (ph.code)}
               <li>
-                <button type="button" class="inline-flex min-h-9 flex-wrap items-center gap-x-2 rounded-md border px-2.5 py-1 text-left text-sm hover:bg-muted" onclick={() => insert(ph.code)}>
+                <button type="button" class="inline-flex min-h-9 flex-wrap items-center gap-x-2 rounded-md border px-2.5 py-1 text-left text-sm hover:bg-muted" onclick={() => void copy(ph.code)}>
                   <span>{ph.label}</span>
                   <code class="text-xs text-muted-foreground">{ph.code}</code>
                   {#if ph.required}<span class="text-xs font-medium">Pflicht</span>{/if}
+                  <Copy size={14} aria-hidden="true" class="text-muted-foreground" />
                 </button>
               </li>
             {/each}
           </ul>
         </div>
-        <details class="rounded-lg border px-3 py-2" bind:open={htmlOpen}>
-          <summary class="cursor-pointer text-sm font-medium">HTML-Fassung (freiwillig)</summary>
-          <div class="mt-3">
-            <Field id="signup-html" titel="HTML" hinweis={mail!.kind === 'confirm' ? 'Leer lassen, dann geht nur der Text hinaus. Mit HTML muss der Link darin stehen, etwa <a href="{{confirm_link}}">Anmeldung bestätigen</a>.' : 'Leer lassen, dann geht nur der Text hinaus.'} fehler={fieldErrors.html}>
-              <Textarea id="signup-html" rows={8} class="font-mono text-xs" bind:value={html} aria-invalid={fieldErrors.html ? 'true' : undefined} aria-describedby="signup-html-hinweis{fieldErrors.html ? ' signup-html-fehler' : ''}" />
-            </Field>
-          </div>
-        </details>
         <div class="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="outline" disabled={busy || !dirty}>Speichern</Button>
           {#if dirty}<span class="text-sm text-muted-foreground">Nicht gespeicherte Änderungen</span>{/if}
@@ -229,15 +281,22 @@
 
       <section class="flex flex-col gap-3 rounded-xl border p-5" aria-labelledby="steps-title">
         <h2 id="steps-title" class="m-0 text-base">Prüfen und übernehmen</h2>
-        <p class="m-0 text-sm text-muted-foreground">Die Test-Mail geht an Ihre Adresse und zeigt genau diesen Stand. Erst danach lässt er sich übernehmen.</p>
+        {#if isPage}
+          <p class="m-0 text-sm text-muted-foreground">Die Vorschau zeigt die Seite so, wie Leser sie im Browser sehen. Passt alles, übernehmen Sie.</p>
+        {:else}
+          <p class="m-0 text-sm text-muted-foreground">Die Test-Mail geht an Ihre Adresse und zeigt genau diesen Stand. Erst danach lässt er sich übernehmen.</p>
+        {/if}
         <div class="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" disabled={busy || (mail!.state !== 'draft' && !dirty)} onclick={sendTest}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
+          {#if !isPage}
+            <Button type="button" variant="outline" disabled={busy || locked || (mail!.state !== 'draft' && !dirty)} onclick={sendTest}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
+          {/if}
           <Button type="button" disabled={busy || !canPublish} onclick={publish} aria-describedby="publish-hint">Übernehmen</Button>
         </div>
         <p id="publish-hint" class="m-0 text-xs text-muted-foreground">
-          {#if canPublish}Neue Anmeldungen bekommen ab dann diesen Text.
-          {:else if mail!.state === 'draft' || dirty}Übernehmen geht erst nach einer Test-Mail mit diesem Stand.
-          {:else}Ändern Sie zuerst Betreff oder Text.{/if}
+          {#if locked}Erst den Pflicht-Link einfügen.
+          {:else if canPublish}{isPage ? 'Leser sehen ab dann diese Seite.' : `${audience} ab dann diesen Text.`}
+          {:else if !isPage && (mail!.state === 'draft' || dirty)}Übernehmen geht erst nach einer Test-Mail mit diesem Stand.
+          {:else}Ändern Sie zuerst {isPage ? 'Überschrift oder Inhalt' : 'Betreff oder Text'}.{/if}
         </p>
         {#if mail!.state !== 'default'}
           <div><Button type="button" variant="ghost" class="px-0 underline underline-offset-2" disabled={busy} onclick={() => (resetOpen = true)}>Zurück auf Standard</Button></div>
@@ -245,14 +304,18 @@
       </section>
     {/snippet}
     {#snippet rechts()}
-      <Preview
-        pfad="signup-mails/{mailKey}/preview"
-        betreff={subject}
-        {text}
-        {html}
-        ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung."
-        fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand."
-      />
+      {#if isPage}
+        <PagePreview pfad="signup-mails/{mailKey}/preview" title={subject} {blocks} />
+      {:else}
+        <Preview
+          pfad="signup-mails/{mailKey}/preview"
+          betreff={subject}
+          {text}
+          {html}
+          ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung."
+          fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand."
+        />
+      {/if}
     {/snippet}
   </Columns>
 
@@ -260,7 +323,7 @@
     <Dialog.Content>
       <Dialog.Header>
         <Dialog.Title>Zurück auf Standard?</Dialog.Title>
-        <Dialog.Description>Ihr eigener Text fällt weg, eine nicht übernommene Änderung ebenso. Neue Anmeldungen bekommen ab sofort wieder den Standardtext.</Dialog.Description>
+        <Dialog.Description>Ihr eigener Text fällt weg, eine nicht übernommene Änderung ebenso. {audience} ab sofort wieder den Standardtext.</Dialog.Description>
       </Dialog.Header>
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (resetOpen = false)}>Abbrechen</Button>

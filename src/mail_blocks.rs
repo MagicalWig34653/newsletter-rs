@@ -589,10 +589,12 @@ fn page_paragraphs(text: &str, extra: &str) -> String {
 
 fn page_inline(line: &str) -> String {
     use crate::hilfe::html_escape as esc;
+    // "E-Mail" never breaks at its hyphen on a narrow screen.
+    let nobreak = |t: String| t.replace("E-Mail", "<span class=\"page-nobreak\">E-Mail</span>");
     pieces(line)
         .into_iter()
         .map(|p| match p {
-            Piece::Plain(t) => esc(&t),
+            Piece::Plain(t) => nobreak(esc(&t)),
             Piece::Bold(t) => format!("<strong>{}</strong>", esc(&t)),
             Piece::Italic(t) => format!("<em>{}</em>", esc(&t)),
             Piece::Link(l, u) => format!(

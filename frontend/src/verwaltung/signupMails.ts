@@ -1,20 +1,35 @@
-// Shapes of the admin API for signup mails (`/verwaltung/api/signup-mails`) and their words for people.
+// Shapes of the admin API for mails and pages to readers (`/verwaltung/api/signup-mails`, cards DD603CB1 and
+// 336C5489) and their words for people.
+import type { Block } from './mail-editor/blocks';
 
 export type MailState = 'default' | 'draft' | 'own';
+export type Kind =
+  | 'confirm'
+  | 'welcome'
+  | 'unsubscribe_link'
+  | 'page_pending'
+  | 'page_confirmed'
+  | 'page_unsubscribed'
+  | 'page_link_expired';
+export type Section = 'signup' | 'system' | 'pages';
 
 export type MailSummary = {
   key: string;
   newsletter_id: number;
-  kind: 'confirm' | 'welcome';
+  kind: Kind;
   label: string;
+  section: Section;
+  /** A page readers see in the browser: no HTML, "Vorschau" instead of a test mail. */
+  is_page: boolean;
   /** Name of the newsletter as readers see it. */
   name: string;
   state: MailState;
   enabled: boolean;
+  /** Subject of a mail, heading of a page. */
   subject: string;
 };
 
-export type Template = { subject: string; text: string; html: string | null };
+export type Template = { subject: string; text: string; html: string | null; blocks: Block[] | null };
 
 export type MailDetail = MailSummary & {
   current: Template;
@@ -26,6 +41,12 @@ export type MailDetail = MailSummary & {
   published_at: string | null;
   published_by: string | null;
 };
+
+export const sections: { id: Section; title: string; hint: string }[] = [
+  { id: 'signup', title: 'Anmeldung', hint: 'Die Mails nach dem Eintragen und nach dem Klick auf den Bestätigungslink.' },
+  { id: 'system', title: 'Systemmails', hint: 'Mails, die Leser selbst anfordern.' },
+  { id: 'pages', title: 'Seiten', hint: 'Was Leser im Browser sehen, nachdem sie sich eingetragen, bestätigt oder abgemeldet haben.' },
+];
 
 export function stateLabel(state: MailState): string {
   if (state === 'own') return 'Eigener Text';

@@ -221,6 +221,13 @@ impl Target {
         let preview = self.sample_mail(public_url, "");
         let row = self.row.as_ref();
         v["current"] = json!(self.current());
+        // Whether the text version of what the editor opens is the person's own or follows the blocks.
+        let base = self.draft().unwrap_or_else(|| self.current());
+        v["text_manual"] = json!(
+            base.blocks
+                .as_ref()
+                .is_none_or(|b| base.text != crate::mail_blocks::render_text(b))
+        );
         v["draft"] = json!(self.draft());
         v["draft_tested"] = json!(row.is_some_and(Row::draft_tested));
         v["default"] = json!(self.default());

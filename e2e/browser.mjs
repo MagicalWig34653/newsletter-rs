@@ -189,7 +189,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.click('#einwilligung');
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
-  // Die Frist kommt vom Server (`frist_tage`), wie die in der Mail.
+  // The page "Bitte bestätigen" comes from the server ("Mails an Leser"), with the same validity as the mail.
   await p.getByText('Der Link ist 7 Tage gültig.').waitFor();
 
   const l = link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen');

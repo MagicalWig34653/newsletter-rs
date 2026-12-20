@@ -788,7 +788,6 @@ async fn settings(
         "thema": texte.topic,
         "datenschutz_url": m.datenschutz_url,
         "impressum_url": m.impressum_url,
-        "frist_tage": crate::store::confirm_ttl().num_days(),
     });
     // The page shows "no sign-up at the moment" instead of the form.
     if m.archived_at.is_some() {

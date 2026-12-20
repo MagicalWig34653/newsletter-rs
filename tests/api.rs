@@ -307,8 +307,6 @@ async fn einstellungen_und_farben() {
             "thema": "",
             "datenschutz_url": null,
             "impressum_url": null,
-            // Die Frist der Seiten kommt aus demselben Wert wie die der Links und Mails.
-            "frist_tage": newsletter::store::confirm_ttl().num_days(),
         })
     );
     let r = e.get("/thema.css").await;
