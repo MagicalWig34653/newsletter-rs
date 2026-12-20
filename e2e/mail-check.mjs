@@ -8,7 +8,7 @@ import dgram from 'node:dgram';
 import net from 'node:net';
 import tls from 'node:tls';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten } from '../scripts/browser-hilfen.mjs';
+import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, ADMIN_LINK, DNS_PORT, SMTP_PORT, SMTP_KEY, SMTP_CERT, CHECK_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && ADMIN_LINK && DNS_PORT && SMTP_PORT && SMTP_KEY && SMTP_CERT, 'environment incomplete');
@@ -108,7 +108,7 @@ async function images(name, { tall = true } = {}) {
     assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
-      await p.emulateMedia({ colorScheme: mode });
+      await setScreenshotColorScheme(p, mode);
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
     }
   }

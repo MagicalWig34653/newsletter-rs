@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { connect, createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, MAILSERVER_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
@@ -49,7 +49,7 @@ async function images(p, name) {
     }
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
-      await p.emulateMedia({ colorScheme: mode });
+      await setScreenshotColorScheme(p, mode);
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !opened, handy: device === 'phone' });
     }
   }

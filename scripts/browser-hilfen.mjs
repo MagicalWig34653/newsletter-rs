@@ -115,6 +115,15 @@ async function captionBelow(p, file, text) {
   await ctx.close();
 }
 
+// The admin theme follows the media query asynchronously and animates its color changes.
+export async function setScreenshotColorScheme(page, colorScheme) {
+  await page.emulateMedia({ colorScheme });
+  await page.waitForFunction((dark) => (
+    document.documentElement.classList.contains('dark') === dark &&
+    !document.getAnimations().some((animation) => animation instanceof CSSTransition && animation.playState === 'running')
+  ), colorScheme === 'dark');
+}
+
 /** Bildschirmfoto ohne Fokus und Hover. `voll`: ganze Seite, sonst nur das Fenster; `caption`: Zeile darunter. */
 export async function foto(p, file, { voll, handy, caption }) {
   await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
