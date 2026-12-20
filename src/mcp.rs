@@ -938,7 +938,8 @@ impl Server {
             }
             v.push(json!({"tags": tag_names(&c), "tag_match": tag_match(&c),
                           "id": c.id, "betreff": c.subject, "status": c.status,
-                          "angelegt": c.created_at.to_string(), "gesendet": r.sent, "gesamt": r.total}));
+                          "angelegt": c.created_at.to_string(), "gesendet": r.sent, "gesamt": r.total,
+                          "pause_note": r.pause_note}));
         }
         if v.is_empty() {
             t = "Es gibt noch keinen Newsletter.".into();
@@ -1090,11 +1091,15 @@ fn zeit_de(utc: chrono::NaiveDateTime) -> String {
 
 /// Zahlen eines Berichts in einem Satz.
 fn zahlen(r: &versand::Report) -> String {
+    let pause = r
+        .pause_note
+        .map(|n| format!(" Angehalten: {n}"))
+        .unwrap_or_default();
     if r.total == 0 {
         return "Noch nichts verschickt.".into();
     }
     format!(
-        "Gesendet: {} von {}, wartend {}, übersprungen (inzwischen abgemeldet) {}, nicht erreichbar {}.",
+        "Gesendet: {} von {}, wartend {}, übersprungen (inzwischen abgemeldet) {}, nicht erreichbar {}.{pause}",
         r.sent,
         r.total,
         r.pending,
