@@ -435,7 +435,7 @@
     {#if locked}
       <div class="mb-4"><Meldung art="warnung">Dieser Entwurf geht nur an Personen {savedLabel}. Bearbeiten, testen und freigeben darf eine Person mit Rechten für alle Newsletter.</Meldung></div>
     {/if}
-    <div class="page-scroll">
+    <div class="page-scroll page-columns grid">
       <Vorschau id={d.versand.id} betreff={d.versand.betreff} text={d.versand.text} html={d.versand.html ?? ''} mailserverId={d.versand.mailserver?.id ?? null} />
     </div>
   {/if}

@@ -210,6 +210,22 @@ if (!LAYOUT_REPORT_ONLY) {
     assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), `page scrolls after pulling the text field ${at}`);
     await onScreen(p.getByRole('button', { name: 'Speichern', exact: true }), `save after pulling ${at}`);
   }
+  // Who may only look gets the preview, and all of it: down to the note below the mail.
+  await post('gruppen', { name: 'Nur lesen', beschreibung: 'Darf nur ansehen', rechte: ['versand.lesen'] });
+  await post('benutzer', { name: 'Nora Nur', email: 'nora.nur@example.test', gruppen: ['Nur lesen'] });
+  const viewer = await (await browser.newContext({ locale: 'de-DE', viewport: SIZES[1] })).newPage();
+  await passkeyEinrichten(viewer, (await mail('nora.nur@example.test', '')).match(/https?:\/\/\S+/)[0]);
+  await viewer.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+  for (const size of SIZES) {
+    await viewer.setViewportSize(size);
+    await viewer.goto(`${BASE}/verwaltung/drafts/${draft}`);
+    const preview = viewer.getByRole('region', { name: 'Vorschau' });
+    const at = `for a viewer at ${size.width}x${size.height}`;
+    await onScreen(preview.locator('iframe'), `mail view ${at}`);
+    await onScreen(preview.getByText('Mailprogramme stellen manches anders dar.'), `note below the mail ${at}`);
+    assert.ok(await viewer.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), `page scrolls ${at}`);
+  }
+  await viewer.context().close();
   // A long list scrolls in its own area: the last row is reachable and the page stays where it is.
   await p.setViewportSize(SIZES[1]);
   await p.goto(`${BASE}/verwaltung/empfaenger`);
