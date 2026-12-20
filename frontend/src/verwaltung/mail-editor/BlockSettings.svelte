@@ -1,0 +1,78 @@
+<script lang="ts">
+  import { AlignCenter, AlignLeft, Bold, Italic, Link, List } from '@lucide/svelte';
+  import { Input } from '$lib/components/ui/input';
+  import Feld from '../Feld.svelte';
+  import { applyMarkup, blockLabel, type Align, type Block } from './blocks';
+
+  // Settings of the chosen block in the left column. Every change goes up as a whole new block.
+  let { block, error, onchange }: { block: Block; error: string | null; onchange: (b: Block) => void } = $props();
+
+  let area = $state<HTMLTextAreaElement | null>(null);
+  const set = (patch: Partial<Block>) => onchange({ ...block, ...patch } as Block);
+
+  function mark(kind: 'bold' | 'italic' | 'link' | 'list') {
+    if (!area || !('text' in block)) return;
+    const r = applyMarkup(block.text, area.selectionStart, area.selectionEnd, kind);
+    set({ text: r.value });
+    const el = area;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(r.start, r.end);
+    });
+  }
+
+  const tool = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted aria-pressed:bg-muted';
+</script>
+
+{#snippet alignment(a: Align | undefined)}
+  <div class="flex items-center gap-2">
+    <span class="text-sm">Ausrichtung</span>
+    <div class="flex gap-1" role="group" aria-label="Ausrichtung">
+      <button type="button" class={tool} aria-pressed={(a ?? 'left') === 'left'} aria-label="Links" title="Links" onclick={() => set({ align: 'left' })}><AlignLeft size={16} aria-hidden="true" /></button>
+      <button type="button" class={tool} aria-pressed={a === 'center'} aria-label="Mittig" title="Mittig" onclick={() => set({ align: 'center' })}><AlignCenter size={16} aria-hidden="true" /></button>
+    </div>
+  </div>
+{/snippet}
+
+<section class="flex flex-col gap-3" aria-labelledby="block-settings-title" data-testid="block-settings">
+  <h3 id="block-settings-title" class="m-0 text-sm font-semibold">{blockLabel(block.type)} einstellen</h3>
+  {#if block.type === 'heading'}
+    <Feld id="block-heading" titel="Überschrift" fehler={error}>
+      <Input id="block-heading" value={block.text} oninput={(e) => set({ text: e.currentTarget.value })} aria-invalid={error ? 'true' : undefined} />
+    </Feld>
+    {@render alignment(block.align)}
+  {:else if block.type === 'text' || block.type === 'note'}
+    <div class="flex flex-col gap-1.5">
+      <label for="block-text" class="text-sm font-medium">Text</label>
+      <div class="flex gap-1" role="toolbar" aria-label="Text gestalten">
+        <button type="button" class={tool} aria-label="Fett" title="Fett" onclick={() => mark('bold')}><Bold size={16} aria-hidden="true" /></button>
+        <button type="button" class={tool} aria-label="Kursiv" title="Kursiv" onclick={() => mark('italic')}><Italic size={16} aria-hidden="true" /></button>
+        <button type="button" class={tool} aria-label="Link" title="Link" onclick={() => mark('link')}><Link size={16} aria-hidden="true" /></button>
+        <button type="button" class={tool} aria-label="Liste" title="Liste" onclick={() => mark('list')}><List size={16} aria-hidden="true" /></button>
+      </div>
+      <textarea id="block-text" bind:this={area} rows="8" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm" value={block.text} oninput={(e) => set({ text: e.currentTarget.value })} aria-invalid={error ? 'true' : undefined} aria-describedby="block-text-hinweis{error ? ' block-text-fehler' : ''}"></textarea>
+      <p id="block-text-hinweis" class="m-0 text-xs text-muted-foreground">Leerzeile = neuer Absatz. **fett**, *kursiv*, [Linktext](https://…), Zeilen mit „- “ werden eine Liste.</p>
+      {#if error}<p id="block-text-fehler" class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
+    </div>
+    {#if block.type === 'text'}{@render alignment(block.align)}{/if}
+  {:else if block.type === 'button'}
+    <Feld id="block-label" titel="Beschriftung">
+      <Input id="block-label" value={block.label} oninput={(e) => set({ label: e.currentTarget.value })} />
+    </Feld>
+    <Feld id="block-url" titel="Link" hinweis="Beginnt mit https://, http:// oder mailto:" fehler={error}>
+      <Input id="block-url" type="url" inputmode="url" value={block.url} oninput={(e) => set({ url: e.currentTarget.value })} aria-invalid={error ? 'true' : undefined} aria-describedby="block-url-hinweis{error ? ' block-url-fehler' : ''}" />
+    </Feld>
+    {@render alignment(block.align)}
+  {:else if block.type === 'spacer'}
+    <div class="flex flex-col gap-1.5">
+      <span class="text-sm font-medium" id="spacer-size">Höhe</span>
+      <div class="flex gap-1" role="group" aria-labelledby="spacer-size">
+        {#each [['small', 'Klein'], ['medium', 'Mittel'], ['large', 'Groß']] as [v, l] (v)}
+          <button type="button" class="h-8 cursor-pointer rounded-md border bg-background px-3 text-sm hover:bg-muted aria-pressed:bg-muted aria-pressed:font-semibold" aria-pressed={(block.size ?? 'medium') === v} onclick={() => set({ size: v as 'small' })}>{l}</button>
+        {/each}
+      </div>
+    </div>
+  {:else}
+    <p class="m-0 text-sm text-muted-foreground">Eine Trennlinie hat nichts einzustellen. Verschieben, kopieren oder löschen geht in der Mail.</p>
+  {/if}
+</section>
