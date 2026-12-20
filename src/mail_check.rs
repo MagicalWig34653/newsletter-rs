@@ -138,10 +138,13 @@ pub async fn check(
         .unwrap_or_default()
         .trim_end_matches('.')
         .to_ascii_lowercase();
-    let (steps, records) = tokio::join!(
+    let (mut steps, records) = tokio::join!(
         connection(server, key, installation, show_access),
         records(installation.check_dns_server(), &domain, selector),
     );
+    if !show_access {
+        leave_to_operator(&mut steps);
+    }
     Report {
         ok: steps.iter().all(|s| s.status != Status::Failed),
         duration_ms: millis(started),
@@ -216,6 +219,21 @@ const UNREACHABLE_ADVICE: &str = "Server-Adresse, Port und Verschlüsselung mit 
 const TLS_FAILED: &str = "Die verschlüsselte Verbindung kam nicht zustande.";
 const TLS_ADVICE: &str = "Prüfen, ob Verschlüsselung und Port zusammenpassen und ob die Server-Adresse genau so \
      lautet, wie der Mail-Anbieter sie nennt. Das Zertifikat des Servers gilt nur für diesen Namen.";
+
+/// A customer of a shared server has no „Bearbeiten“ and sees no access data: the operator has to fix it.
+fn leave_to_operator(steps: &mut [Step]) {
+    for step in steps {
+        // The sender is the customer's own matter and its text names no access data.
+        if step.id != "sender"
+            && let Some(problem) = step.problem.as_mut()
+        {
+            problem.advice = OPERATOR_ADVICE.to_string();
+        }
+    }
+}
+
+const OPERATOR_ADVICE: &str =
+    "Diesen Mailserver verwaltet der Betreiber. Bitte melden Sie ihm diese Meldung.";
 
 async fn connection(
     server: &Mailserver,

@@ -2877,6 +2877,37 @@ async fn customers_check_shared_servers_without_seeing_access_data() {
     let r = e.post(Some(&chef.bei(1)), &path, json!({})).await.ok();
     assert!(r.to_string().contains("127.0.0.1"), "{r}");
 
+    // A failure is the operator's to fix: the customer has no „Bearbeiten“ and learns no access data.
+    let mut body = check_server(1, true, two);
+    body["bezeichnung"] = json!("Unreachable");
+    let broken = e.post(Some(&chef.bei(1)), SERVERS, body).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    let broken = format!("{SERVERS}/{broken}/check");
+    let r = e.post(Some(&admin), &broken, json!({})).await.ok();
+    let step = part(&r, "steps", "connect");
+    assert_eq!(step["status"], "failed", "{r}");
+    assert!(
+        step["problem"]["advice"]
+            .as_str()
+            .unwrap()
+            .contains("Betreiber"),
+        "{r}"
+    );
+    let text = r.to_string();
+    assert!(
+        !text.contains("127.0.0.1") && !text.contains("Bearbeiten"),
+        "{text}"
+    );
+    let r = e.post(Some(&chef.bei(1)), &broken, json!({})).await.ok();
+    assert!(
+        part(&r, "steps", "connect")["problem"]["advice"]
+            .as_str()
+            .unwrap()
+            .contains("Server-Adresse"),
+        "{r}"
+    );
+
     // A shared server that is not released to the customer: no check.
     let mut body = check_server(port, true, two);
     body["bezeichnung"] = json!("Nur Standard");
