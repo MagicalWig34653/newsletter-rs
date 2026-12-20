@@ -1,66 +1,108 @@
 # Konzept: Erweiterte Filter in allen Listen
 
-Karte F89CDC0F (HITL 20.12., Punkt 8). Stand 20.12.2026. **Nur Konzept, gebaut wird nach deinem Ja.** Bilder sind
+Karte F89CDC0F (HITL 20.12., Punkt 8). Stand 20.12.2026, **überarbeitet nach deiner Vorgabe von 10:32** („kein einfaches
+Select für UND und ODER und dann mehr Selects für die Werte“). **Nur Konzept, gebaut wird nach deinem Ja.** Bilder sind
 Skizzen mit erfundenen Beispieldaten.
 
 ## Kurz
 
-- **Eine Filterleiste für alle Listen:** Suche plus Filter als Chips („Status: angemeldet ×“), „+ Filter“ fügt einen hinzu,
-  „Filter zurücksetzen“ leert alles. Die Filter stehen in der Adresse der Seite (Lesezeichen, Link weitergeben).
-- **Tags wie beim Versand:** mehrere Tags mit **oder** / **und**, neu dazu **ohne** („keiner dieser Tags“). Dieselben Wörter
-  wie im Entwurf (Karte 03B32A13), keine gemischten Ausdrücke.
-- **Eine Filterregel im Server** für Liste, Herunterladen, „alle Treffer auswählen“ (Tag setzen, Zuweisen), die
-  Empfänger-Vorschau des Entwurfs (Konzept 7) und den Assistenten. Nichts doppelt.
+- **Eine Filterleiste für alle Listen:** Suche, darunter jeder aktive Filter als Chip, der sich **wie ein Satz liest**
+  („Tags: Patienteninfo und (Konzerte oder Vorstand), ohne Ehemalige ×“), dazu die Trefferzahl. Klick auf einen Chip
+  öffnet genau diesen Filter (Bild 8.1).
+- **Tags ohne UND/ODER-Auswahl:** Der Tag-Filter hat **drei Fächer** – „Muss alle haben“, „Muss mindestens einen haben“,
+  „Darf keinen haben“. Man tippt Tags hinein (Vorschläge mit Anzahl). Darunter steht die Regel als Satz mit Klammern und
+  die Zahl der Treffer, live (Bild 8.2). So entsteht „A und (B oder C), ohne D“, ohne dass man je ein UND oder ODER wählt.
+- **Gespeicherte Ansichten:** „Ansicht: Alle Empfänger ▾“ über der Leiste; aktuelle Filter als Ansicht speichern, für
+  sich oder für alle dieses Kunden (Bild 8.4). Der Link mit Filtern bleibt teilbar.
+- **Dieselbe Tag-Regel beim Versand** (Entwurf, „An wen geht dieser Newsletter?“, Bild 8.5) – erweitert, was mit
+  03B32A13 gebaut ist, und gilt für die Gruppen aus BD23868F.
+- **Eine Filterregel im Server** für Liste, Herunterladen, „alle Treffer auswählen“, die Empfänger-Vorschau (Konzept 7),
+  das Protokoll (Konzept 11) und den Assistenten.
 
 ## Fragen an dich
 
-1. **Filterleiste mit Chips einheitlich in allen Listen** (Bild 8.1)? Empfehlung: ja.
-2. **„ohne“ dazunehmen** (Adressen, die keinen der Tags haben), auch beim Versand? Empfehlung: ja; beim Versand heißt das
-   „an alle mit Tag A, aber nicht an die mit Tag B“ und kann nur weniger Empfänger ergeben, nie mehr.
-3. **Gespeicherte Filter** („Ansicht speichern“)? Empfehlung: erst später; der Link mit Filtern reicht zum Start.
+1. **Drei Fächer statt UND/ODER-Auswahl** für Tags (Bild 8.2)? Empfehlung: ja.
+2. **Auch beim Versand** (Bild 8.5)? Das erweitert die Entscheidung zu 03B32A13 („keine gemischten Ausdrücke“): Mit den
+   Fächern sind „A und (B oder C)“ und „ohne D“ möglich, bleiben aber lesbar, weil der Satz darunter steht. Empfehlung: ja.
+   Für Abmeldungen gilt weiter: „Austragen“ entfernt die Tags aus den ersten beiden Fächern, für die sich die Person
+   selbst eingetragen hat.
+3. **Gespeicherte Ansichten** jetzt mit bauen (Bild 8.4), wählbar „nur für mich“ oder „für alle dieses Kunden“?
+   Empfehlung: ja; vorher war „später“ empfohlen, deine Vorgabe nennt sie ausdrücklich.
+4. **Filterleiste mit Chips einheitlich in allen Listen** (Empfänger, Entwürfe, Versände, Personen, Tags, Formulare,
+   Protokoll)? Empfehlung: ja.
+
+## Vorbilder (recherchiert)
+
+| Vorbild | Was wir übernehmen | Was nicht |
+|---|---|---|
+| Linear (Filter-Chips) | Chip je Filter, Klick öffnet ihn; bei Labels „einer von / alle / keiner“ als Wortwahl statt Logik-Auswahl | Tastenkürzel-Bedienung als Hauptweg |
+| Shopify-Verwaltung (Polaris „Filters“) | Leiste mit Suche und zusammenfassenden Chips, gespeicherte Ansichten über der Liste | Ansichten als Reiter (bei vielen Ansichten zu breit; wir nehmen eine Auswahl) |
+| GitHub-Suche | Filter stehen in der Adresse, Links lassen sich teilen; Klammern im Klartext | Abfragesprache tippen (`label:A OR …`) – für Fachleute ok, nicht als einziger Weg |
+| Gmail (Such-Chips) | Vorschläge beim Tippen mit Anzahl | – |
+| Mailchimp-Segmente, Notion, Airtable | – | **Zeilen aus Auswahlfeldern** „Feld / Bedingung / Wert“ mit UND/ODER-Feld dazwischen: genau das, was du nicht willst (Bild 8.6) |
 
 ## Was es heute gibt (geprüft im Code)
 
 | Liste | Heute | Neu |
 |---|---|---|
-| Empfänger | Suche, **ein** Status, **ein** Tag | mehrere Status, Tags oder/und/ohne, Kontakt-Gruppe (BD23868F), Herkunft (Formular, Import, Verwaltung), eingetragen von–bis, zustellbar ja/nein |
-| Entwurf (Empfängerkreis) | mehrere Tags oder/und (03B32A13) | „ohne“ (Frage 2), sonst gleich |
+| Empfänger | Suche, **ein** Status, **ein** Tag | mehrere Status, Tags in drei Fächern, Kontakt-Gruppe (BD23868F), Herkunft (Formular, Import, Verwaltung), eingetragen von–bis, zustellbar ja/nein, Ansichten |
+| Entwurf (Empfängerkreis) | mehrere Tags, Schalter oder/und (03B32A13) | drei Fächer (Frage 2) |
 | Entwürfe | keine | Suche im Betreff, Empfänger-Tag, geändert von (Konzept 5) |
 | Versände | keine | Zustand (läuft, angehalten, fertig), Zeitraum, Suche, Tag |
 | Tags, Formulare | keine | Suche, bei Formularen „mit/ohne Bestätigungs-Mail“ |
 | Personen & Rechte | keine | Rolle, Zustand (aktiv, gesperrt, entfernt), Suche |
 | Protokoll | keine | Person, Bereich, Zeitraum (Konzept 11) |
 
-Teile davon sind schon in Arbeit (BD23868F Gruppen, 03B32A13 Versand an Tags, f-188a8095). Dieses Konzept setzt dort an und
-ersetzt die einzelnen Auswahlfelder der Empfängerliste durch die gemeinsame Leiste.
-
 ## So sieht es aus
 
 ![Bild 8.1](../../target/concept-images/8-1-filter-desktop-hell.png)
 
-*Bild 8.1 · Empfänger mit drei Filtern. Hier prüfen: Liest sich die Chip-Zeile wie ein Satz, und ist „zurücksetzen“ zu
-finden?*
+*Bild 8.1 · Empfänger mit drei Filtern. Hier prüfen: Liest sich der Tag-Chip wie ein Satz? Ist „Als Ansicht speichern“
+zu finden?*
 
 ![Bild 8.2](../../target/concept-images/8-2-tags-desktop-hell.png)
 
-*Bild 8.2 · Filter „Tags“ geöffnet: Häkchen mit Anzahl, darunter oder / und / ohne. Hier prüfen: Wortwahl „Wer passt?“
-wie im Entwurf.*
+*Bild 8.2 · Filter „Tags“ geöffnet, gerade wird „Ko…“ getippt. Hier prüfen: Versteht man die drei Fächer ohne Erklärung,
+und hilft der Satz mit Klammern darunter?*
 
-Auf dem Handy brechen die Chips um; „+ Filter“ öffnet dasselbe Fenster über die volle Breite (Bild 8.2 „Handy“ im Anhang).
+Auf dem Handy öffnet sich der Filter als Blatt von unten über die volle Breite (Bild 8.2 „Handy“ im Anhang).
 
-## Verworfene Variante und Zustände
+![Bild 8.4](../../target/concept-images/8-4-ansichten-desktop-hell.png)
+
+*Bild 8.4 · Ansichten: gespeicherte Filter wählen und die aktuellen speichern. Hier prüfen: Reicht „nur für mich / für
+alle“?*
+
+![Bild 8.5](../../target/concept-images/8-5-entwurf-desktop-hell.png)
+
+*Bild 8.5 · Dieselben drei Fächer am Entwurf. Hier prüfen: Ist klar, dass die Zahl genau die Empfänger dieses Newsletters
+ist?*
+
+## Verworfene Varianten
+
+![Bild 8.6](../../target/concept-images/8-6-zeilen-desktop-hell.png)
+
+*Bild 8.6 · Verworfen: Bedingungs-Zeilen mit Auswahlfeldern und UND/ODER dazwischen (wie Mailchimp-Segmente). Viele
+Klicks, Klammern unsichtbar, schwer zu lesen.*
 
 ![Bild 8.0](../../target/concept-images/8-0-seitenleiste-desktop-hell.png)
 
-*Bild 8.0 · Verworfen: feste Filterspalte links. Nimmt auf dem Rechner der Liste Platz weg und passt auf dem Handy nicht;
-die aktiven Filter sieht man nicht auf einen Blick.*
+*Bild 8.0 · Verworfen: feste Filterspalte links. Nimmt der Liste Platz weg, passt nicht aufs Handy, aktive Filter sieht man
+nicht auf einen Blick.*
+
+- **Nur eine Abfragezeile zum Tippen** („tag:A und (tag:B oder tag:C)“): für Fachleute schnell, für alle anderen eine
+  Hürde. Kann später als zusätzliche Eingabe in die Suche kommen, die beim Tippen zu Chips wird.
+
+## Zustände
 
 | Zustand | Verhalten |
 |---|---|
 | Kein Treffer | sagt, welcher Filter es verhindert, und bietet den nächsten Schritt (Bild 8.3) |
-| Laden | Liste als Platzhalter, die Chips bleiben stehen (kein Springen) |
+| Tag in zwei Fächern | geht nicht: Ziehen in ein anderes Fach verschiebt ihn |
+| Leeres Fach | wird im Satz weggelassen; alle Fächer leer = kein Tag-Filter |
+| Laden | Liste als Platzhalter, Chips bleiben stehen (kein Springen); Zahl im Fenster zeigt „…“ |
 | Fehler | „Die Empfänger konnten nicht geladen werden“ mit „Erneut versuchen“; Filter bleiben erhalten |
-| Gelöschter Tag in einem alten Link | Chip „Gelöschter Tag“, Liste lädt ohne ihn (heute: Filter springt still auf „alle“) |
+| Gelöschter Tag in Link oder Ansicht | Chip „Gelöschter Tag“ mit Hinweis, Liste lädt ohne ihn; beim Versand wird nicht gespeichert, bis er entfernt ist |
+| Ansicht eines anderen geändert | nur wer sie angelegt hat (oder `kunde.verwalten`) speichert darüber; sonst „Als neue Ansicht speichern“ |
 | Ohne Recht | Filter nach Gruppen und Herkunft nur mit `kontakte.lesen` für alle Newsletter, sonst nicht angeboten |
 
 ![Bild 8.3](../../target/concept-images/8-3-keine-treffer-desktop-hell.png)
@@ -69,17 +111,21 @@ die aktiven Filter sieht man nicht auf einen Blick.*
 
 ## Server und Assistent
 
-- Ein `ContactFilter` (Rust) mit `statuses`, `tags`, `tag_match` (`any`, `all`, `none`), `groups`, `sources`,
+- Ein `ContactFilter` (Rust) mit `statuses`, `tags_all`, `tags_any`, `tags_none`, `groups`, `sources`,
   `signed_up_from/to`, `deliverable`, `search`; heute `filter_sql` in `verwaltung.rs`, das erweitert wird. Alle
   Empfänger-Wege nutzen nur diese Funktion; die Liste im Entwurf rechnet mit derselben Regel wie die Freigabe.
-- Neues MCP-Werkzeug `contacts` (zählen und seitenweise lesen mit denselben Filtern, Recht `kontakte.lesen`); bisher kann
-  der Assistent die Empfängerliste nicht lesen. Die Filter der anderen Listen kommen in die jeweiligen Werkzeuge
-  (`newsletter_liste`, `people`, `audit_log`).
-- Tests: Rust-Test der Filterregel mit Gegenprobe je Feld; E2E: Filter setzen, Liste und Herunterladen liefern dieselben
-  Adressen; Link mit Filtern lädt dieselbe Ansicht.
+- Versand: `campaign_tags` bekommt eine Spalte `bucket` (`all`, `any`, `none`); der bisherige Schalter `tag_match`
+  `any`/`all` wird beim Lesen in die Fächer übersetzt (nur hinzufügende Migration, alte Entwürfe bleiben gültig).
+- Ansichten: Tabelle `saved_views` (`customer_id`, `list`, `name`, `filter` als JSON, `owner_id`, `shared`).
+- Der Satz entsteht an einer Stelle (Server), damit Oberfläche, Protokoll und Assistent dasselbe sagen.
+- MCP: `contacts` (zählen und seitenweise lesen mit denselben Filtern, Recht `kontakte.lesen`), `saved_views` (lesen,
+  anlegen); die Versand-Werkzeuge nehmen `tags_all`/`tags_any`/`tags_none`. Antworten enthalten den Satz.
+- Tests: Rust-Test der Filterregel mit Gegenprobe je Fach und Kombination; E2E: Fächer füllen, Liste, Herunterladen und
+  Entwurfszahl liefern dieselben Adressen; Link und Ansicht laden dieselbe Liste.
 
 ## Baureihenfolge
 
-1. Empfänger: gemeinsame Leiste, Tags oder/und/ohne, Gruppen, Herkunft, Zeitraum; MCP `contacts`.
-2. Versände und Entwürfe (mit Konzept 5).
-3. Personen, Tags, Formulare; Protokoll kommt mit Konzept 11.
+1. Empfänger: Leiste, drei Fächer, Gruppen, Herkunft, Zeitraum; MCP `contacts`.
+2. Entwurf: drei Fächer beim Versand (nach deinem Ja zu Frage 2).
+3. Ansichten.
+4. Versände und Entwürfe (mit Konzept 5), dann Personen, Tags, Formulare; Protokoll mit Konzept 11.

@@ -1822,3 +1822,12 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   Empfänger-Wege (8) trägt auch die Empfängerliste des Entwurfs (7); das Protokoll (11) liefert „Geändert von“ für die
   Entwürfe (5); Diagramme (9) sind Kacheln der Übersicht (10); „Domains & Website“ (12) nimmt die DNS-Teile aus
   Einstellungen und Mailserver auf. Gebaut wird erst nach Linos Entscheidung je Konzept.
+
+## 2026-12-20 – Konzept Medien (Karte E2271F17)
+
+- **Entscheidung (Vorschlag, offen bis Linos Ja):** `docs/konzept/media.md` erweitert die vorhandene Foto-Ablage (`fotos`,
+  Eintrag 04.12.) zu „Medien“, statt eine zweite Ablage zu bauen. Links laufen über die vorhandene „Adresse in E-Mails“
+  (eigene Subdomain oder PHP-SDK); keine eigene Domain-Wahl je Medium. „Einbetten“ heißt mitgeschicktes Bild (`cid:`),
+  die Regel gegen `data:`-Bilder bleibt.
+  **Grund:** Ein Weg je Aufgabe; Punkt 6 (Bild-Baustein) und Punkt 12 (Domains & Website) greifen auf dieselbe Ablage und
+  dieselbe Adresse zu.
