@@ -103,7 +103,7 @@
   }
 </script>
 
-<Kopf titel="Kunden" text="Jeder Kunde hat eigene Empfänger, Newsletter, Mailserver, Personen und eine eigene Anmeldeseite.">
+<Kopf titel="Kunden" text="Jeder Kunde hat eigene Empfänger, Newsletter, Mailserver, Personen und eine eigene Anmeldeseite. „Stilllegen“ hält Anmeldung und Versand an, die Daten bleiben; „Endgültig löschen“ entfernt alles.">
   {#snippet aktionen()}
     <Button onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Kunde</Button>
   {/snippet}
