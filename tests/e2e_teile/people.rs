@@ -190,7 +190,8 @@ async fn people_invited_person_can_be_edited() {
     app.ok_post(&chef, &format!("benutzer/{id}/link"), json!({}))
         .await;
     let email = page["person"]["email"].as_str().unwrap();
-    app.mail_id(email, "Neuer Zugangslink").await;
+    app.mail_id(email, "Ihr Zugang zur Newsletter-Verwaltung")
+        .await;
 }
 
 #[tokio::test]
