@@ -3778,6 +3778,14 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
 #[tokio::test]
 async fn m_import_nimmt_das_zip_aus_mailchimp() {
     let app = start().await;
+    // A rejected archive says why in German and stores nothing.
+    let unknown = fixture("audience_export_unbekannt.zip");
+    let (ok, text, err) = app.import(&["--zip", unknown.as_str(), "--ausfuehren"]);
+    assert!(!ok, "{text}");
+    assert!(
+        err.contains("kontakte.csv ist keiner Art zuzuordnen"),
+        "{err}"
+    );
     let zip = fixture("audience_export.zip");
     let args = ["--zip", zip.as_str(), "--zeitzone", "Europe/Berlin"];
     let (ok, text, err) = app.import(&args);

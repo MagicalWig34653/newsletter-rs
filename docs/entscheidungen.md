@@ -130,6 +130,7 @@ Absendern); ein zweiter Weg wäre doppelte Pflege. Beleg: E2E-Test
   ist eine Fehlerquelle.
 - **Kleiner eigener ZIP-Leser mit `flate2`** (war schon im Abhängigkeitsbaum) statt des Crates `zip`. Grund:
   `zip` bringt mehrere neue Crates mit; gebraucht werden nur Inhaltsverzeichnis, Deflate und Prüfsumme.
+  **Ersetzt am 20.12.2026** (unten: „ZIP nur noch mit dem Crate `zip`“).
 - **Unbekanntes CSV im ZIP bricht ab**, `nonsubscribed_…` und SMS werden genannt, aber nicht übernommen.
   Grund: Nichts fehlt unbemerkt, und niemand wird ohne Anmeldung angeschrieben.
 - **`UNSUB_TIME`/`CLEAN_TIME` im Feld der Angemeldeten wird abgelehnt.** Grund: Sonst würden Abgemeldete wieder
@@ -1735,6 +1736,17 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   Bilder ab (`srcset` vor `src`) und ließ `data:`-Bilder mit `data-src` durch. Ein HTML-Parser als neue Abhängigkeit lohnt
   für diese eine Prüfung nicht.
 
+## 2026-12-20 – ZIP nur noch mit dem Crate `zip` (Karte FBC64D4F)
+
+- **`import::zip_lesen` liest mit `zip::ZipArchive`**; der eigene Leser und die direkte Abhängigkeit `flate2`
+  sind entfernt. Ersetzt den Punkt „Kleiner eigener ZIP-Leser“ vom 4.12.
+- **Grund:** `zip` ist seit `54e8120` ohnehin im Programm (`src/website_files.rs`); zwei Lösungen für ZIP
+  sind eine zu viel.
+- **Unverändert:** 50 MB je Datei, Prüfsumme, deutsche Meldungen, unbekanntes CSV bricht ab, ein
+  Kennwort irgendwo im Archiv lehnt alles ab.
+- **Bekannte Abweichung:** Stehen zwei Dateien mit exakt demselben Pfad im Archiv, liest `zip` nur die
+  letzte (vorher beide). Ein Export aus Mailchimp enthält das nicht.
+
 ## 2026-12-19 – Tags zuordnen mit oder ohne Bestätigung, Gruppen (Karte BD23868F, Teil 1)
 
 - **Entscheidung:** Der Newsletter-Tag ist keine Zeile in `tags`, sondern das Abo selbst (`contacts.status`, in
@@ -1760,6 +1772,16 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - **Entscheidung:** Die Empfängerliste hat genau eine Auswahl. „Tag setzen“ und (nur für Superadmins) „Anderem
   Kunden zuweisen“ (Karte 8466046A) wirken auf dieselben Haken; der Knopf „Empfänger auswählen“ ist entfallen.
   Beim Umzug verlässt eine Adresse die Kontakt-Gruppen des alten Kunden, eine wartende Bestätigungs-Mail geht mit.
+
+## 2026-12-20 – Tägliche Sicherung bei der Einrichtung (Karte 498B4CF0)
+
+- **Entscheidung:** `setup.sh` (Swarm und Compose) fragt einmal nach der täglichen Sicherung; `scripts/daily-backup.sh`
+  schreibt `/etc/cron.d/newsletter-daily-backup` (03:15 Uhr, als Besitzer der `.env`) und führt nachts denselben Weg aus
+  wie `update.sh` (`NEWSLETTER_BACKUP_COMMAND`, sonst `backup-db.sh` bzw. `backup.sh`). `healthcheck.sh --setup` zählt nur
+  eine cron-Datei, die auf die eigene `.env` zeigt; eine fremde wird nie überschrieben. Ändern lässt sich daran nichts per
+  `settings.sh`: Abschalten heißt Datei löschen, die Werte liest jeder Lauf frisch aus `.env`.
+- **Grund:** `healthcheck.sh` meldete die Sicherung als offen, ohne dass ein Skript sie einrichten konnte. Kein zweiter
+  Sicherungsweg (Eintrag vom 16.12.).
 
 ## 2026-12-20 – Gemeinsame Mailserver für mehrere Kunden (Karte E452AA2C)
 

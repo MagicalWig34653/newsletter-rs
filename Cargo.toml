@@ -23,7 +23,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 chrono-tz = "0.10.4"
 ciborium = "0.2.2"
 csv = "1.4.0"
-flate2 = "1"
 hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 lettre = { version = "0.11.25", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls", "hostname"] }
@@ -46,7 +45,6 @@ zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 newsletter = { path = ".", features = ["testhilfen"] }
-async-trait = "0.1"
 http-body-util = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tower = { version = "0.5", features = ["util"] }

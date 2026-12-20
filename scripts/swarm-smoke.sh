@@ -25,6 +25,7 @@
 #   6b. Zweiter Lauf, neue Erstinstallation mit Sonderwerten: --port, --replicas, --website-key-file,
 #      --turnstile-secret-file, --backup-command (läuft vor Installation und Update), --admin-email/--admin-name
 #   6c. Schlüsselwechsel: settings.sh --rotate, --redeploy (App verschlüsselt neu), Rückweg
+#   6a. daily-backup.sh on the manager, a real cron daemon creates a backup, healthcheck.sh --setup sees it
 #   7. Bestand: Einrichtung mit den Skripten und dem veröffentlichten Abbild von ALT_REF mit Standardwerten (ganze
 #      Adresse samt ssl-mode=required als Secret, Migration scheitert), dann update.sh von heute (stellt selbst um),
 #      Rückweg auf das alte Abbild, wieder vor, Datenbank per settings.sh ändern (falsches und richtiges Passwort)
@@ -294,6 +295,29 @@ tail -1 "$TMP/e2e.log"
   { cat "$TMP/admin.out"; fehler "admin.sh scheitert"; }
 grep -q "verwaltung/einrichten" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
 log "Von null: Einrichtungslink aus admin.sh, Passkey, Einladung per Mail, erste Anmeldung der eingeladenen Person, Test-Mail: grün"
+
+log "6a. Daily backup: installed on the manager, run by a real cron daemon"
+# The manager is the throwaway container itself: the script and cron run there, not on this host.
+auf_manager() { env -u DOCKER_HOST docker exec "$C" "$@"; }
+auf_manager apk add -q bash cronie coreutils curl
+auf_manager chown root "$P/.env" # cron needs a user name for the owner of .env; this host's uid has none there
+auf_manager bash "$P/scripts/daily-backup.sh" || fehler "daily-backup.sh does not install the cron file"
+auf_manager bash "$P/deploy/swarm/healthcheck.sh" --setup >"$TMP/daily.out" 2>&1 || { cat "$TMP/daily.out"; fehler "healthcheck.sh --setup fails"; }
+grep -q "tägliche Sicherung eingerichtet" "$TMP/daily.out" || { cat "$TMP/daily.out"; fehler "healthcheck.sh does not see the daily backup"; }
+auf_manager sh -c "ls -d '$P'/backups/newsletter-* 2>/dev/null || true" >"$TMP/daily.before"
+auf_manager sed -i 's/^15 3 \* \* \*/* * * * */' /etc/cron.d/newsletter-daily-backup # every minute instead of 03:15
+auf_manager crond
+daily_neu() { # a finished backup folder that was not there before
+  auf_manager sh -c "ls '$P'/backups/newsletter-*/SHA256SUMS" 2>/dev/null | sed 's,/SHA256SUMS$,,' | grep -vxFf "$TMP/daily.before" | head -1
+}
+NEU=""
+for _ in $(seq 1 90); do NEU=$(daily_neu || true); [[ -z "$NEU" ]] || break; sleep 2; done
+# shellcheck disable=SC2016 # expands on the manager
+auf_manager sh -c 'kill "$(cat /var/run/crond.pid)"; rm /etc/cron.d/newsletter-daily-backup'
+[[ -n "$NEU" ]] || { auf_manager cat "$P/backups/daily-backup.log" || true; fehler "cron did not create a backup"; }
+auf_manager sh -c "cd '$NEU' && sha256sum -c SHA256SUMS" >/dev/null || fehler "checksums of the daily backup do not match"
+auf_manager rm -rf "$NEU" "$P/backups/daily-backup.log" # written by root
+auf_manager chown "$(id -u)" "$P/.env"
 stack_weg() { # Stack und seine Secrets weg, für die nächste Erstinstallation
   docker stack rm "$STACK" >/dev/null
   for _ in $(seq 1 60); do [[ -z "$(docker network ls -q -f name="${STACK}_intern")" ]] && break; sleep 2; done

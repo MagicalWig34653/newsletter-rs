@@ -31,6 +31,7 @@
 #   --db-admin-user NAME       Datenbank und Benutzer selbst anlegen, mit diesem Verwalter-Zugang (z. B. root); das
 #   --db-admin-password-file DATEI  Passwort des Benutzers wird erzeugt, der Verwalter-Zugang nicht gespeichert
 #   --firewall                 den Port nach außen sperren (deploy/swarm/firewall.sh, braucht root; im Dialog Rückfrage)
+#   --daily-backup             jede Nacht sichern (scripts/daily-backup.sh, braucht root; im Dialog Rückfrage)
 #   --skip-checks              die Datenbank vor dem Anlegen nicht prüfen
 #   --encryption-key-file DATEI  Schlüssel für die Mailserver-Passwörter (Base64, 32 Byte); Standard: neu erzeugt mit
 #                              openssl rand -base64 32. Nur angeben, um einen vorhandenen Schlüssel zu übernehmen.
@@ -74,7 +75,7 @@ ZIEL="$ROOT/.env" STACK_NAME="" TAG="" DRY=0 YES=0 NO_DEPLOY=0 KEEP=0
 DB_HOST="" DB_PORT="" DB_NAME="" DB_USER="" DB_SECRET="" DB_PW_FILE="" SKIP_CHECKS=0 ENC_FILE=""
 WEB_KEY_FILE="" TS_FILE=""
 ADMIN_EMAIL="" ADMIN_NAME=""
-DB_ADMIN="" DB_ADMIN_FILE="" DB_ADMIN_PW="" DB_PASSWORD_GENERATED="" FIREWALL=0
+DB_ADMIN="" DB_ADMIN_FILE="" DB_ADMIN_PW="" DB_PASSWORD_GENERATED="" FIREWALL=0 DAILY_BACKUP=0
 ANTWORTEN="" RECONFIGURE=0 SWARM_INIT=0 ANTW_PW="" ANTW_ENC="" ANTW_WEB="" ANTW_TS=""
 
 AUFRUF=("$@") # für den Trockenlauf aus der Übersicht
@@ -106,12 +107,13 @@ while [ $# -gt 0 ]; do
     --admin-name) ADMIN_NAME="$wert" ;;
     --env-file) ZIEL="$wert" ;;
     --answers-file) ANTWORTEN="$wert" ;;
-    --keep-secrets|--firewall|--skip-checks|--no-deploy|--dry-run|--yes|--non-interactive|--reconfigure|--swarm-init|--no-tui|--no-color|-h|--help) ;;
+    --keep-secrets|--firewall|--daily-backup|--skip-checks|--no-deploy|--dry-run|--yes|--non-interactive|--reconfigure|--swarm-init|--no-tui|--no-color|-h|--help) ;;
     *) fail "unbekannte Option $1 (--help)" ;;
   esac
   case "$1" in
     --keep-secrets) KEEP=1; shift ;;
     --firewall) FIREWALL=1; shift ;;
+    --daily-backup) DAILY_BACKUP=1; shift ;;
     --skip-checks) SKIP_CHECKS=1; shift ;;
     --no-deploy) NO_DEPLOY=1; shift ;;
     --dry-run) DRY=1; shift ;;
@@ -508,6 +510,7 @@ if [ -n "$STAND" ] && { [ -z "$TAG" ] || [ "$TAG" = "$STAND" ]; }; then LAUF=(--
 if [ "$DRY" = 1 ]; then
   for s in "${!ANLEGEN[@]}"; do echo "    [trocken] docker secret create $s - (Wert über stdin)"; done
   echo "    [trocken] $ZIEL schreiben (Modus 0600):"
+  [ "$DAILY_BACKUP" = 0 ] || trocken "tägliche Sicherung einrichten (scripts/daily-backup.sh)"
   for line in "${NEW_LINES[@]}"; do [[ $line =~ ^[A-Z] ]] && echo "      $(redact_line "$line")"; done
   [ "$NO_DEPLOY" = 1 ] && { step "fertig (Trockenlauf, ohne Ausrollen)"; exit 0; }
   step "Trockenlauf von update.sh mit dieser .env"
@@ -567,6 +570,7 @@ proxy_ziel() {
   fi
   print_zoraxy_settings "$public_url" "${preferred_port:-$port}"
   offer_firewall "$port" ${preferred_port:+"$preferred_port"}
+  offer_daily_backup "$ROOT" "$ZIEL" 0
 }
 # Apply the firewall only when explicitly selected. Otherwise show the command.
 PROXY_GUIDANCE_SHOWN=""

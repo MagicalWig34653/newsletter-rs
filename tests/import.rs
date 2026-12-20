@@ -474,6 +474,63 @@ fn zip_unkomprimiert_mit_bom() {
     assert_eq!((e.dateien.len(), e.dateien[0].zeilen.len()), (1, 3));
 }
 
+const SUBSCRIBED: &str = "subscribed_email_audience_export_0a1b2c3d4e.csv";
+
+/// Patches one byte of a header field of the first entry, in its local and central header.
+fn patch_first_entry(local: usize, central: usize, change: impl Fn(&mut u8)) -> Vec<u8> {
+    let mut zip = EXPORT_ZIP.to_vec();
+    let directory = zip.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    change(&mut zip[local]);
+    change(&mut zip[directory + central]);
+    zip
+}
+
+#[test]
+fn zip_entry_over_50_mb_is_rejected() {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+    w.start_file(SUBSCRIBED, zip::write::SimpleFileOptions::default())
+        .unwrap();
+    w.write_all(&vec![b'a'; 50 * 1024 * 1024 + 1]).unwrap();
+    let zip = w.finish().unwrap().into_inner();
+    let f = import::zip_lesen("x.zip", &zip, BERLIN).unwrap_err();
+    assert_eq!(f, format!("x.zip: {SUBSCRIBED}: größer als 50 MB"));
+}
+
+#[test]
+fn zip_with_password_is_rejected() {
+    let zip = patch_first_entry(6, 8, |flags| *flags |= 1);
+    let f = import::zip_lesen("x.zip", &zip, BERLIN).unwrap_err();
+    assert_eq!(f, "x.zip: mit Kennwort geschützt");
+}
+
+#[test]
+fn zip_with_wrong_checksum_is_rejected() {
+    let zip = patch_first_entry(14, 16, |crc| *crc ^= 0xff);
+    let f = import::zip_lesen("x.zip", &zip, BERLIN).unwrap_err();
+    assert_eq!(
+        f,
+        format!("x.zip: {SUBSCRIBED}: beschädigt (Prüfsumme falsch)")
+    );
+}
+
+#[test]
+fn zip_with_unsupported_method_names_its_number() {
+    let zip = patch_first_entry(8, 10, |method| *method = 12);
+    let f = import::zip_lesen("x.zip", &zip, BERLIN).unwrap_err();
+    assert_eq!(
+        f,
+        format!("x.zip: {SUBSCRIBED}: Packverfahren 12 nicht unterstützt")
+    );
+}
+
+/// ADR 20.12.2026: ZIP is read and written by the `zip` crate only.
+#[test]
+fn cargo_toml_has_no_direct_flate2() {
+    let manifest = include_str!("../Cargo.toml");
+    assert!(!manifest.lines().any(|l| l.starts_with("flate2")));
+}
+
 #[test]
 fn zip_fehler_sind_verstaendlich() {
     let f = import::zip_lesen("x.zip", b"Email Address\n", BERLIN).unwrap_err();
