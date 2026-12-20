@@ -1859,5 +1859,21 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   - Senden im Namen: eigene DKIM-Unterschrift je Absenderdomain und Kunde; die Rückadresse (Return-Path) bleibt das
     eigene Postfach, die fremde Domain braucht keinen SPF-Eintrag; fehlt der Eintrag, warnt das Programm nur und sperrt
     den Versand nicht. Bedient wird es auf „Domains & Website“.
-- **Nicht entschieden:** Medien-Ablage (E2271F17). Der Bild-Baustein im Entwurf wartet darauf.
+- **Medien-Ablage (E2271F17):** Lino nimmt das Konzept um 12:59 an, siehe Eintrag unten.
 - **Bau:** in Baukarten geschnitten, Reihenfolge an Karte 124CE641. Vergabe macht das Brain.
+
+## 2026-12-20 – Lino nimmt „Medien“ (E2271F17) und die Mehrfachauswahl (D90498F0) an
+
+- **Entscheidung (Lino, 20.12. 12:59, ohne Kommentar):** Beide Konzepte gelten mit allen Empfehlungen. Der Vorschlag im
+  Eintrag „Konzept Medien“ oben ist damit nicht mehr offen.
+- **Medien** (`docs/konzept/media.md`): Menüpunkt „Medien“ (nicht „CDN“); Links laufen über die vorhandene „Adresse in
+  E-Mails“, keine eigene Domain je Medium; am Bild wählbar „über Link laden“ (Standard) oder „einbetten“, die
+  Spam-Einschätzung warnt ab 300 KB eingebetteter Bilder je Mail; PDFs nur als Link, nie als Anhang; Speichergrenze je
+  Kunde, Standard 500 MB, änderbar unter „Kunden“; Abrufe je Medium und Tag ohne Bezug zu einer Person (keine
+  Öffnungsmessung); Fotos aus dem Chat (`foto_uebernehmen`) landen in „Medien“ und werden nicht mehr nach 7 Tagen
+  gelöscht. `media` ersetzt `fotos`, der alte Pfad `/fotos/…` bleibt. S3 erst, wenn eine Installation es braucht.
+- **Mehrfachauswahl** (`docs/konzept/bulk-selection.md`, Branch `t3/newsletter-bulk-select`): ein gemeinsamer
+  Auswahl-Baustein wie heute bei den Empfängern; neu nur bei den Entwürfen mit „Löschen“ (endgültig, nach Rückfrage mit
+  den Betreffzeilen; auch einzeln) und „Anderem Kunden zuweisen“. Versände, Protokoll, Tags und Benutzer bleiben ohne
+  Mehrfachauswahl. Test-Mail und Freigabe gibt es nie als Sammelaktion. Keine neuen Rechte.
+- **Bau:** Baukarten und Reihenfolge an Karte 124CE641.
