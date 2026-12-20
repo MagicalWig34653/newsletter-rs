@@ -40,9 +40,16 @@ Jede Funktion gibt es genau einmal in der Oberfläche und einmal per MCP. Im Sta
 |---|---|---|---|
 | Anmeldeseite unter der Systemadresse | Aufruf über die Adresse des Programms | Aufgabe nötig | Anmeldung geht durch, wird als angenommen gezählt |
 | Anmeldeseite unter Ihrer Domain | Aufruf über die eigene Domain des Kunden | wie oben; ohne eingerichtete Domain „noch nicht eingerichtet“ | wie oben |
-| Formulare auf Ihrer Website | eingebettete Formulare; nur von den eingetragenen Adressen | Aufgabe nötig, Einbettcode neu kopieren | bisheriger Weg (Turnstile, wenn eingerichtet) |
+| Formulare auf Ihrer Website | eingebettete Formulare und Anmeldungen, die Ihre Website mit der PHP-Bibliothek (SDK) weiterreicht; Aufgabe nur von den eingetragenen Adressen | Aufgabe nötig, Einbettcode neu kopieren | bisheriger Weg (Turnstile, wenn eingerichtet) |
 
-Formulare brauchen mindestens eine Website-Adresse; ohne sie speichert die Karte nicht und sagt, was fehlt.
+Formulare brauchen mindestens eine Website-Adresse; ohne sie speichert die Karte nicht und sagt, was fehlt. Ohne eigene
+Domain ist der Domain-Schalter gesperrt und zeigt „Noch nicht eingerichtet“.
+
+**SDK (Linos Vorgabe „wenn möglich SDK“):** Anmeldungen über die PHP-Bibliothek (`subscribe`, `preregister`,
+`submitForm`) kommen von der Website des Kunden und gehören deshalb zum Schalter „Formulare auf Ihrer Website“. Die
+Aufgabe löst der Browser des Besuchers auf der Website, der Server der Website reicht die Antwort im bisherigen Feld
+weiter; an der Bibliothek ändert sich nichts. Der Weg „Über Ihre Website (SDK)“ unter „Adresse in E-Mails“ zeigt nur die
+Links aus den Mails (Bestätigen, Abmelden, Fotos) und nimmt keine Anmeldungen an; dort gibt es nichts zu schützen.
 
 ## Ansicht (Bilder aus dem Browser-Test)
 
