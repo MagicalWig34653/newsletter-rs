@@ -1,6 +1,6 @@
 //! Assigning tags to addresses from the recipient list and the detail page: preview, assign, failed mails.
 
-use super::{Filter, fehler, filter_sql, koerper, ok, store_fehler, tor};
+use super::{ContactFilter, fehler, filter_sql, koerper, ok, store_fehler, tor};
 use crate::assignments::{Actor, Confirmation, Target};
 use crate::benutzer::Sitzung;
 use crate::rechte::Umfang;
@@ -29,7 +29,7 @@ struct Body {
     confirmation: String,
     contacts: Vec<u64>,
     /// All hits of this filter of the list instead of single ids.
-    filter: Option<Filter>,
+    filter: Option<ContactFilter>,
 }
 
 /// The newsletter tag needs the right for that newsletter, every other tag (and groups) for all newsletters.

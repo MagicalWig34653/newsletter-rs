@@ -111,6 +111,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "kunden"
         | "tags"
         | "groups"
+        | "contacts"
         | "people"
         | "person"
         | "interessenten"
@@ -156,7 +157,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "newsletter_liste" | "check_draft" => Some("versand.lesen"),
-        "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
+        "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
         "customer_link_check" => Some("einstellungen.lesen"),
         "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" => Some("versand.bearbeiten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
@@ -197,6 +198,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 }
 
 mod assign;
+mod contacts;
 mod groups;
 mod mail_servers;
 mod people;
@@ -518,7 +520,9 @@ impl Server {
         if scope(name).is_none() {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
-        let customer = if name == "customer_link_check" || name.starts_with("mail_server") {
+        let customer = if matches!(name, "contacts" | "customer_link_check")
+            || name.starts_with("mail_server")
+        {
             args["customer"].as_str().or(args["kunde"].as_str())
         } else {
             args["kunde"].as_str()
@@ -543,6 +547,7 @@ impl Server {
             "newsletter_aendern" => s.aendern(args, &z, user).await,
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
+            "contacts" => s.contacts(args, &u).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
             "group_members" => s.group_members(args, &z, user).await,
@@ -1336,6 +1341,7 @@ fn werkzeuge() -> Value {
             w["inputSchema"]["properties"]["kunde"] = kunde.clone();
             l.push(w);
         }
+        l.push(contacts::tool());
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(mail_servers::tools());

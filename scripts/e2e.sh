@@ -49,6 +49,20 @@ fi
 echo "Browser-E2E-Tests …"
 playwright_bereit
 if [[ -z "$NUR" ]]; then
+neue_db "$DB_CONTAINER" browser_filters
+app_start "$ROOT/target/debug/newsletter" "$TMP/filters.log"
+docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" browser_filters -e "
+  INSERT INTO tags (mandant_id,kennung,name) VALUES (1,'info','Patienteninfo'),(1,'concert','Konzerte'),(1,'board','Vorstand'),(1,'alumni','Ehemalige');
+  INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES
+  ('anna@example.test','subscribed','website',NOW(),UUID()),('ben@example.test','subscribed','website',NOW(),UUID()),
+  ('clara@example.test','subscribed','website',NOW(),UUID()),('dora@example.test','subscribed','website',NOW(),UUID());
+  INSERT INTO contact_tags (contact_id,tag_id,seit,herkunft)
+  SELECT c.id,t.id,NOW(),'verwaltung' FROM contacts c CROSS JOIN tags t WHERE
+    (t.kennung='info' AND c.email NOT LIKE 'dora%') OR (t.kennung='concert' AND c.email NOT LIKE 'ben%')
+    OR (t.kennung='board' AND c.email LIKE 'ben%') OR (t.kennung='alumni' AND c.email LIKE 'clara%');"
+VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email admin@example.test --name Anne)
+BASE=$BASE VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/e2e/browser.mjs" --filters
+app_stopp
 echo "Browser-E2E: erste Einrichtung ohne Mailserver …"
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETUP:-browser_setup}"
 APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/setup.log"

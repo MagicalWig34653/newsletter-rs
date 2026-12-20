@@ -7,7 +7,7 @@ use crate::link_address::AddressError;
 use crate::rechte::{Umfang, Zugriff};
 use crate::store::StoreError;
 use crate::tags::Tag;
-use crate::verwaltung::{Filter, csv_text, filter_sql};
+use crate::verwaltung::{ContactFilter, csv_text, filter_sql};
 use serde_json::{Value, json};
 
 const SEITE: u32 = 100;
@@ -88,7 +88,7 @@ impl Server {
         let daten: Vec<Value> = l
             .iter()
             .map(|t| {
-                json!({"name": t.name, "kennung": t.kennung, "anzahl": t.anzahl,
+                json!({"id":t.id,"name": t.name, "kennung": t.kennung, "anzahl": t.anzahl,
                        "bestaetigungsmail": t.bestaetigungsmail})
             })
             .collect();
@@ -342,10 +342,7 @@ impl Server {
         if format == "anzahl" {
             return Ok((meldung, daten));
         }
-        let filter = Filter {
-            tag: Some(tag.id),
-            ..Default::default()
-        };
+        let filter = ContactFilter::with_tag(tag.id);
         let (wo, _) = filter_sql(&filter, self.store.mandant(), &u)
             .map_err(|_| "Filter ungültig".to_string())?;
         let mut daten = daten;

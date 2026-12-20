@@ -11,6 +11,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   der Liste entfallen.
 
 ### Neu
+- Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
+  Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
+  Der Assistent nutzt dieselben Filter über `contacts`.
 - Auf der Seite je Person: Name und Anmelde-Adresse ändern, von allen Geräten abmelden, „Verwaltet alle Kunden“
   sowie Anmeldung, Geräte und Verlauf. Wer schon eine Anmeldung eingerichtet hat, erfährt an der bisherigen Adresse
   von einer neuen. Auch über den Assistenten.

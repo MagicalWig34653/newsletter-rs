@@ -1,3 +1,4 @@
+import { setStatus } from './contact-filters.mjs';
 // Browser-E2E: Seite „Tags“, Filter und Empfänger-Ansichten, Vormerkung über die Mail-Links, leer/Fehler/ohne Recht.
 // Aufruf über scripts/e2e.sh (eigene Instanz mit Website-Schlüssel; setzt BASE, MAILPIT_API, VERWALTER_LINK,
 // WEBSITE_KEY, TURNSTILE_PORT). Mit TAGS_BILDER=<Ordner> entstehen dabei die Bilder (390 px und Rechner, hell und dunkel).
@@ -261,9 +262,9 @@ await nav(p, 'Übersicht');
 await nav(p, 'Tags');
 await zeile('Kartenverkauf').getByRole('link', { name: '1 Person' }).click();
 await h1(p, 'Empfänger');
-assert.match(new URL(p.url()).search, /tag=\d+/);
-const filter = p.getByLabel('Tag', { exact: true });
-assert.equal(await filter.locator('option:checked').innerText(), 'Kartenverkauf');
+await p.waitForURL(/tags_all=\d+/);
+const filter = p.getByRole('button', {name:'Tags entfernen'});
+await p.getByText('Tags: Kartenverkauf', {exact:true}).waitFor();
 const empfZeile = p.getByRole('row', { name: new RegExp(LESER) });
 await empfZeile.waitFor();
 assert.match(await empfZeile.innerText(), /kein newsletter/);
@@ -275,15 +276,20 @@ await p.getByRole('listitem').filter({ hasText: LESER }).getByText('Kartenverkau
 await p.setViewportSize(RECHNER);
 // Der Export folgt dem Filter; der Statusfilter kennt „kein newsletter“.
 const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Als Tabelle herunterladen' }).click()]);
-assert.match(download.url(), /tag=\d+/);
-await p.getByLabel('Status').selectOption({ label: 'Kein Newsletter' });
+assert.match(download.url(), /tags_all=\d+/);
+await setStatus(p, 'Kein Newsletter');
 await p.getByText('1 Empfänger').waitFor();
-await p.getByLabel('Status').selectOption({ label: 'Alle' });
-await filter.selectOption({ label: 'Adventsmarkt' });
+await p.getByRole('button', {name:'Status entfernen'}).click();
+await filter.click();
+await p.getByRole('button', {name:'Filter',exact:true}).click();
+await p.getByRole('button', {name:'Tags',exact:true}).click();
+await p.getByLabel('Muss alle haben',{exact:true}).fill('Advent');
+await p.getByRole('button', {name:'Adventsmarkt hinzufügen'}).click();
+await p.getByRole('button', {name:'0 Treffer anzeigen'}).click();
 await p.getByText('Niemand hat diesen Tag.').waitFor();
 await bilder(p, 'empfaenger-tag-leer');
 await p.getByRole('button', { name: 'Suche und Filter zurücksetzen' }).click();
-assert.equal(await filter.locator('option:checked').innerText(), 'Alle');
+await filter.waitFor({state:'hidden'});
 
 // ---------------------------------------------------------------- Empfänger einzeln
 await p.getByRole('link', { name: LESER }).first().click();
@@ -322,7 +328,7 @@ await p.unroute(liste);
 await p.goto(`${BASE}/verwaltung/empfaenger?tag=999999`);
 await h1(p, 'Empfänger');
 await p.getByRole('row', { name: new RegExp(LESER) }).waitFor();
-assert.equal(await p.getByLabel('Tag', { exact: true }).locator('option:checked').innerText(), 'Alle');
+await filter.waitFor({state:'hidden'});
 assert.equal(new URL(p.url()).search, '');
 await p.getByRole('link', { name: LESER }).first().click();
 await h1(p, LESER);

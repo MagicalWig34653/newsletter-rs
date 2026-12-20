@@ -32,6 +32,7 @@ export function nachBereich(liste: RechtName[]): [string, RechtName[]][] {
 export type KundeKurz = { id: number; name: string };
 
 export type Sitzung = {
+  all_contacts: boolean;
   benutzer: Benutzer;
   rechte: string[];
   rechte_namen: RechtName[];

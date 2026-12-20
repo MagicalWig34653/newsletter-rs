@@ -11,6 +11,118 @@ const BASE_ABOS = process.env.BASE_ABOS;
 const API = process.env.MAILPIT_API;
 const browser = await chromium.launch();
 const fehler = [];
+if (process.argv.includes('--filters')) {
+  const { passkeyEinrichten } = await import('../scripts/browser-hilfen.mjs');
+  const page = await browser.newPage({ locale: 'de-DE', viewport: { width: 1280, height: 850 } });
+  page.setDefaultTimeout(6000);
+  await passkeyEinrichten(page, process.env.VERWALTER_LINK);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await button('Weiter zur Verwaltung').click();
+  await page.getByRole('heading', { name: 'Übersicht' }).first().waitFor();
+  await page.goto(BASE + '/verwaltung/empfaenger');
+  const capture = async (state) => {
+    if (!process.env.FILTER_IMAGES) return;
+    for (const width of [1280, 390])
+      for (const colorScheme of ['light', 'dark']) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 850 });
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        await page.evaluate(() => document.fonts.ready);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.screenshot({
+          path: process.env.FILTER_IMAGES + '/' + state + '-' + width + '-' + colorScheme + '.png',
+          animations: 'disabled',
+        });
+      }
+    await page.setViewportSize({ width: 1280, height: 850 });
+  };
+  await button('Filter').click();
+  assert.equal(await button('Gruppe').count(), 0);
+  await button('Herkunft').waitFor();
+  await capture('kinds');
+  await button('Tags').click();
+  const pick = async (label, name) => {
+    await page.getByLabel(label, { exact: true }).fill(name.slice(0, 3));
+    await button(name + ' hinzufügen').click();
+  };
+  await pick('Muss alle haben', 'Patienteninfo');
+  await pick('Muss mindestens einen haben', 'Konzerte');
+  await pick('Muss mindestens einen haben', 'Vorstand');
+  await pick('Darf keinen haben', 'Ehemalige');
+  const sentence = 'Patienteninfo und (Konzerte oder Vorstand), ohne Ehemalige';
+  await page.getByRole('dialog').getByText(sentence, { exact: false }).waitFor();
+  await button('2 Treffer anzeigen').waitFor();
+  await capture('tags');
+  await button('2 Treffer anzeigen').click();
+  await page.waitForURL(/tags_none=/);
+  await page.reload();
+  await page.getByText(sentence, { exact: false }).first().waitFor();
+  const rows = page.locator('tbody tr');
+  await rows.first().waitFor();
+  assert.deepEqual(await rows.locator('a').allTextContents(), ['ben@example.test', 'anna@example.test']);
+  await capture('results');
+  await page.getByLabel('Suche', { exact: true }).fill('clara');
+  await page.getByText('Keine Empfänger für diese Auswahl.').waitFor();
+  await capture('empty');
+  await page.goBack();
+  await rows.nth(1).waitFor();
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  await page.route('**/api/empfaenger?*', async (route) => {
+    await gate;
+    await route.fulfill({ status: 500, json: {} });
+  });
+  await page.reload();
+  await button('Filter').waitFor();
+  await page.locator('[data-slot=skeleton]:visible').first().waitFor();
+  await capture('loading');
+  release();
+  await button('Erneut versuchen').waitFor();
+  await capture('error');
+  await page.unrouteAll();
+  await button('Erneut versuchen').click();
+  await rows.nth(1).waitFor();
+  await page.evaluate(async () => {
+    const api = '/verwaltung/api/';
+    const { csrf } = await (await fetch(api + 'sitzung')).json();
+    const post = async (path, body) => {
+      const result = await fetch(api + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify(body),
+      });
+      if (!result.ok) throw new Error('Failed to prepare group');
+      return result.json();
+    };
+    const { id } = await post('contact-groups', { name: 'Chor' });
+    const { empfaenger } = await (await fetch(api + 'empfaenger?search=anna')).json();
+    await post('contact-groups/' + id + '/members', { contacts: [empfaenger[0].id], active: true });
+  });
+  await page.reload();
+  await button('Filter').click();
+  await button('Gruppe').click();
+  await page.getByLabel('Chor (1)').check();
+  await button('1 Treffer anzeigen').click();
+  await page.waitForURL(/groups=/);
+  await page.getByText('1 Empfänger', { exact: true }).waitFor();
+  assert.deepEqual(await rows.locator('a').allTextContents(), ['anna@example.test']);
+  await button('Filter').click();
+  await button('Zeitraum').click();
+  await page.getByLabel('Von', { exact: true }).fill('2026-03-30');
+  await page.getByLabel('Bis', { exact: true }).fill('2026-03-29');
+  await page.getByRole('alert').filter({ hasText: 'Das Enddatum liegt vor dem Anfangsdatum.' }).waitFor();
+  await button('Abbrechen').click();
+  await page.route('**/api/sitzung', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), all_contacts: false } });
+  });
+  await page.goto(BASE + '/verwaltung/empfaenger');
+  await button('Filter').click();
+  await button('Tags').waitFor();
+  assert.equal(await button('Gruppe').count(), 0);
+  assert.equal(await button('Herkunft').count(), 0);
+  await browser.close();
+  process.exit(0);
+}
 
 async function neueSeite() {
   const ctx = await browser.newContext({ locale: 'de-DE' });

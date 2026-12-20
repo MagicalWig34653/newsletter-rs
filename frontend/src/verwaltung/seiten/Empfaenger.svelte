@@ -5,6 +5,7 @@
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, BASIS, datum, geheZu, href, zahl } from '../api.svelte';
+  import ContactFilters from '../ContactFilters.svelte';
   import Assign from '../Assign.svelte';
   import Kopf from '../Kopf.svelte';
   import Feld from '../Feld.svelte';
@@ -18,27 +19,56 @@
 
   type Mark = { id: number | null; name: string; newsletter: boolean; state: 'active' | 'waiting' | 'unsubscribed' };
   type Zeile = { id: number; email: string; status: string; herkunft: string; herkunft_text: string; angemeldet_am: string | null; bestaetigt_am: string | null; abgemeldet_am: string | null; unzustellbar: boolean; tags?: Mark[] };
-  type Daten = { empfaenger: Zeile[]; gesamt: number; seite: number; pro_seite: number };
+  type Daten = { sentence:string; empfaenger: Zeile[]; gesamt: number; seite: number; pro_seite: number };
 
-  const FILTER = [
-    { id: 'alle', titel: 'Alle' },
-    { id: 'angemeldet', titel: 'Angemeldet' },
-    { id: 'unbestaetigt', titel: 'Unbestätigt' },
-    { id: 'abgemeldet', titel: 'Abgemeldet' },
-    { id: 'bereinigt', titel: 'Dauerhaft ausgeschlossen' },
-    { id: 'ohne', titel: 'Kein Newsletter' },
-    { id: 'unzustellbar', titel: 'Unzustellbar' },
-  ];
-
-  const q = new URLSearchParams(app.suche);
-  let suche = $state(q.get('suche') ?? '');
-  let status = $state(q.get('status') ?? 'alle');
-  let tag = $state(q.get('tag') ?? 'alle');
-  let tags = $state<{ id: number; name: string }[]>([]);
-  let tagFehler = $state<string | null>(null);
-  let seite = $state(Number(q.get('seite') ?? '1') || 1);
+  type Values = Record<string, string>;
+  let suche = $state('');
+  let values = $state<Values>({});
+  let seite = $state(1);
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
+  let deletedTag = $state(false);
+  let previous = '';
+  let revision = 0;
+  let refreshing = $state(false);
+  function restore() {
+    const q = new URLSearchParams(location.search);
+    suche = q.get('search') ?? q.get('suche') ?? '';
+    seite = Math.max(1, Number(q.get('page') ?? q.get('seite')) || 1);
+    const next: Values = {};
+    for (const key of [
+      'statuses',
+      'tags_all',
+      'tags_any',
+      'tags_none',
+      'groups',
+      'sources',
+      'signed_up_from',
+      'signed_up_to',
+      'deliverable',
+    ]) {
+      const value = q.get(key);
+      if (value) next[key] = value;
+    }
+    const legacy: Values = {
+      angemeldet: 'subscribed',
+      abgemeldet: 'unsubscribed',
+      unbestaetigt: 'pending',
+      bereinigt: 'cleaned',
+      ohne: 'none',
+      unzustellbar: 'undeliverable',
+    };
+    const status = q.get('status');
+    if (status && legacy[status]) next.statuses = legacy[status];
+    if (q.has('tag')) next.tags_all = q.get('tag')!;
+    values = next;
+    previous = '';
+  }
+  restore();
+  onMount(() => {
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  });
 
   let neu = $state(false);
   let neuEmail = $state('');
@@ -49,47 +79,40 @@
   // Only for who manages all customers: the ticked recipients can also go to another customer.
   const assignable = $derived(app.darf('superadmin'));
 
-  const parameter = $derived(
-    new URLSearchParams({ ...(suche.trim() ? { suche: suche.trim() } : {}), ...(status !== 'alle' ? { status } : {}), ...(tag !== 'alle' ? { tag } : {}) }).toString(),
-  );
+  const filters = $derived({ ...values, ...(suche.trim() ? { search: suche.trim() } : {}) });
+  const filterBody = $derived({ ...filters, ...(values.deliverable ? { deliverable: values.deliverable === 'true' } : {}) });
+  const parameter = $derived(new URLSearchParams(filters).toString());
+  const query = $derived(new URLSearchParams({ ...filters, ...(seite > 1 ? { page: String(seite) } : {}) }).toString());
 
   async function laden() {
+    const request = ++revision;
     fehler = null;
-    const p = new URLSearchParams(parameter);
-    if (seite > 1) p.set('seite', String(seite));
-    history.replaceState(null, '', `${BASIS}/empfaenger${p.size ? `?${p}` : ''}`);
-    const r = await anfrage<Daten>('GET', `empfaenger?${p}`);
+    refreshing = true;
+    const url = BASIS + '/empfaenger' + (query ? '?' + query : '');
+    if (url !== location.pathname + location.search) {
+      if (previous) history.pushState(null, '', url);
+      else history.replaceState(null, '', url);
+    }
+    previous = url;
+    const r = await anfrage<Daten>('GET', 'empfaenger?' + query);
+    if (request !== revision) return;
+    refreshing = false;
     if (r.status === 200) d = r.daten;
     else fehler = r.fehler;
   }
 
-  async function tagsLaden() {
-    tagFehler = null;
-    const r = await anfrage<{ id: number; name: string }[]>('GET', 'tags');
-    if (r.status !== 200) {
-      tagFehler = r.fehler;
-      return;
-    }
-    tags = r.daten;
-    // Ein alter Link auf einen gelöschten Tag: wieder alle zeigen.
-    if (tag !== 'alle' && !tags.some((t) => String(t.id) === tag)) tag = 'alle';
-  }
-  onMount(tagsLaden);
-
   function zuruecksetzen() {
     suche = '';
-    status = 'alle';
-    tag = 'alle';
+    values = {};
     seite = 1;
   }
 
-  let zeitgeber: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
-    void parameter;
-    void seite;
-    clearTimeout(zeitgeber);
-    zeitgeber = setTimeout(laden, d ? 250 : 0);
-    return () => clearTimeout(zeitgeber);
+    void query;
+    revision++;
+    refreshing = true;
+    const timer = setTimeout(laden, previous ? 250 : 0);
+    return () => clearTimeout(timer);
   });
 
   async function anlegen(e: SubmitEvent) {
@@ -145,8 +168,6 @@
     selected = [];
     everyHit = false;
   }
-  const filterBody = $derived({ ...(suche.trim() ? { suche: suche.trim() } : {}), ...(status !== 'alle' ? { status } : {}), ...(tag !== 'alle' ? { tag: Number(tag) } : {}) });
-
   async function assigned(outcome: Outcome, confirmation: Confirmation) {
     result = { outcome, confirmation };
     clearSelection();
@@ -231,40 +252,38 @@
   </div>
 {/if}
 
-<div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+<div class="mb-4 flex flex-col flex-wrap gap-3 sm:flex-row sm:items-end">
   <div class="relative flex-1">
     <label for="suche" class="mb-1.5 block text-sm font-medium">Suche</label>
     <Search size={16} class="pointer-events-none absolute bottom-3 left-3 text-muted-foreground" aria-hidden="true" />
     <Input id="suche" type="search" class="h-10 pl-9" placeholder="Teil der Adresse" autocomplete="off" bind:value={suche} oninput={() => (seite = 1)} />
   </div>
-  <div class="sm:w-56">
-    <label for="status" class="mb-1.5 block text-sm font-medium">Status</label>
-    <select id="status" class="feld-auswahl h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={status} onchange={() => (seite = 1)}>
-      {#each FILTER as f (f.id)}<option value={f.id}>{f.titel}</option>{/each}
-    </select>
-  </div>
-  {#if tags.length}
-    <div class="sm:w-56">
-      <label for="tag" class="mb-1.5 block text-sm font-medium">Tag</label>
-      <!-- Werte als Text wie in der Adresse (`?tag=3`). -->
-      <select id="tag" class="feld-auswahl h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={tag} onchange={() => (seite = 1)}>
-        <option value="alle">Alle</option>
-        {#each tags as t (t.id)}<option value={String(t.id)}>{t.name}</option>{/each}
-      </select>
-    </div>
-  {/if}
+  <ContactFilters {values} onTags={ids=>{
+    for (const key of ['tags_all','tags_any','tags_none']) {
+      if (!values[key]) continue;
+      const valid=values[key].split(',').filter(id=>ids.includes(id)).join(',');
+      if (valid!==values[key]) {
+        if (valid) values[key]=valid;
+        else delete values[key];
+        deletedTag=true;
+        previous='';
+      }
+    }
+  }} search={suche.trim()} apply={next=>{values=next;seite=1;}}/>
 </div>
 
-{#if tagFehler}<div class="mb-4"><Ladefehler text="Die Tags konnten nicht geladen werden." erneut={tagsLaden} /></div>{/if}
-
+{#if deletedTag}
+  <div class="mb-3"><Meldung art="warnung"><strong>Gelöschter Tag</strong> · Die Liste wird ohne diesen Tag angezeigt. <button class="underline" onclick={()=>deletedTag=false}>Hinweis schließen</button></Meldung></div>
+{/if}
 {#if fehler}
-  <Ladefehler text={fehler} erneut={laden} />
+  <Ladefehler text={fehler.startsWith('Das hat nicht geklappt')?'Die Empfänger konnten nicht geladen werden.':fehler} erneut={laden} />
 {:else if !d}
   <Laden form="tabelle" zeilen={8} />
 {:else}
-  <div class="inhalt-ein">
+  <div class="inhalt-ein" aria-busy={refreshing} inert={refreshing}>
+  {#if d.sentence}<p class="mb-1 text-sm font-medium [overflow-wrap:anywhere]">{d.sentence}</p>{/if}
   <div class="mb-3 flex items-center justify-between gap-3">
-    <p class="m-0 text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} {d.gesamt === 1 ? 'Empfänger' : 'Empfänger'}</p>
+    <p class="m-0 text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} Empfänger</p>
     {#if mayAssign && d.empfaenger.length}
       <label class="-my-2.5 flex min-h-10 cursor-pointer items-center gap-2 text-sm md:hidden">
         Alle auf dieser Seite auswählen<Checkbox checked={everyHit || pageSelected} onCheckedChange={togglePage} />
@@ -291,7 +310,11 @@
   {#if d.empfaenger.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <!-- Liegt es nur am Tag, sagt der Satz das. -->
-      <p class="m-0">{tag !== 'alle' && status === 'alle' && !suche.trim() ? 'Niemand hat diesen Tag.' : 'Keine Empfänger für diese Auswahl.'}</p>
+      <p class="m-0">{values.tags_all && !values.tags_all.includes(',') && Object.keys(values).length===1 && !suche.trim() ? 'Niemand hat diesen Tag.' : 'Keine Empfänger für diese Auswahl.'}</p>
+      {#if values.tags_all?.includes(',')}
+        <p>Kein Empfänger hat alle gewählten Tags zusammen mit den übrigen Filtern.</p>
+        <Button variant="link" onclick={()=>{values.tags_any=[values.tags_any,values.tags_all].filter(Boolean).join(',');delete values.tags_all;seite=1;}}>Ein passender Tag reicht</Button>
+      {/if}
       {#if parameter}
         <Button variant="outline" class="mt-3" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
       {/if}
