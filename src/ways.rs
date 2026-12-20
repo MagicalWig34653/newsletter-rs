@@ -1,5 +1,6 @@
 //! Website opt-in forms. Both integrations share the existing interest list and confirmation template.
 
+use crate::hilfe::html_escape;
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -338,13 +339,6 @@ fn site_key(e: &WayInput) -> Option<String> {
         .map(str::trim)
         .filter(|k| !k.is_empty())
         .map(String::from)
-}
-
-fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 pub fn install_instructions(integration: Integration) -> &'static str {
