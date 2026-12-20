@@ -42,6 +42,63 @@ impl std::fmt::Display for Error {
     }
 }
 
+/// What a person or the assistant sends for a mail or page: blocks (from "Gestalten" or "Text ändern") or, for
+/// mails only, pasted HTML or plain text.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct Input {
+    pub subject: String,
+    pub text: String,
+    pub html: Option<String>,
+    pub blocks: Option<Value>,
+    /// The text version is the person's own; otherwise the program writes it from the blocks.
+    pub text_manual: bool,
+}
+
+/// The one way from `Input` to what is saved, through `mail_blocks::content`. A page has blocks only.
+fn build(kind: Kind, input: Input, accent: &str) -> Result<Template, Error> {
+    let html = input.html.filter(|h| !h.trim().is_empty());
+    let blocks = input.blocks.filter(|b| !b.is_null());
+    if kind.is_page() {
+        if html.is_some() {
+            return Err(Error::Field(
+                "html",
+                "Eine Seite hat kein eigenes HTML: Sie läuft auf der Adresse des Newsletters. Bitte mit \
+                 „Gestalten“ oder „Text ändern“ bearbeiten."
+                    .into(),
+            ));
+        }
+        if blocks.is_none() {
+            return Err(Error::Field(
+                "blocks",
+                "Bitte mindestens einen Baustein einfügen.".into(),
+            ));
+        }
+    }
+    let ctx = crate::mail_blocks::Context::new(accent);
+    let c = crate::mail_blocks::content(
+        blocks.as_ref(),
+        &input.text,
+        html.as_deref(),
+        input.text_manual && !kind.is_page(),
+        &ctx,
+    )
+    .map_err(|e| Error::Field("blocks", e))?;
+    let blocks = c
+        .blocks
+        .as_deref()
+        .map(crate::mail_blocks::parse)
+        .transpose()
+        .map_err(|e| Error::Field("blocks", e))?;
+    Ok(Template {
+        subject: input.subject,
+        text: c.text,
+        // A page's HTML is built for the reader frame when it is shown.
+        html: if kind.is_page() { None } else { c.html },
+        blocks,
+    })
+}
+
 /// Who acts, for whom, and which newsletters the person may change.
 pub struct Ctx<'a> {
     pub store: &'a Store,
@@ -103,6 +160,19 @@ impl Target {
         self.row.as_ref().is_none_or(|r| r.enabled)
     }
 
+    /// The draft (or the current page) as readers would see it, with sample values.
+    fn sample_page(&self, t: &Template, public_url: &str) -> Page {
+        let (values, _) = sample(
+            &self.customer,
+            self.kind,
+            &self.sender,
+            &self.newsletter,
+            &self.topic,
+            public_url,
+        );
+        render_page(t, &values, &crate::mail_blocks::Context::new(self.customer.farbe()))
+    }
+
     /// The draft (or the current mail) filled with sample values, as the test mail shows it.
     fn sample_mail(&self, public_url: &str, to: &str) -> Mail {
         self.sample_of(
@@ -133,6 +203,8 @@ impl Target {
             "newsletter_id": self.newsletter.id,
             "kind": self.kind,
             "label": self.kind.label(),
+            "section": self.kind.section(),
+            "is_page": self.kind.is_page(),
             "name": newsletter_name(&self.newsletter),
             "state": self.state(),
             "enabled": self.enabled(),
@@ -154,6 +226,13 @@ impl Target {
         v["published_by"] = json!(row.and_then(|r| r.published_by.clone()));
         v["preview"] =
             json!({"subject": preview.subject, "text": preview.body, "html": preview.html});
+        if self.kind.is_page() {
+            let page = self.sample_page(
+                &self.draft().unwrap_or_else(|| self.current()),
+                public_url,
+            );
+            v["preview"] = json!({"subject": page.title, "text": preview.body, "html": null});
+        }
         v
     }
 }
@@ -193,7 +272,7 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<Vec<Value>, Error> {
         if !ctx.newsletters.contains(&n.id) {
             continue;
         }
-        for kind in [Kind::Confirm, Kind::Welcome] {
+        for kind in Kind::ALL {
             out.push(target(ctx, n.id, kind).await?.summary(ctx.public_url));
         }
     }
@@ -211,9 +290,10 @@ pub async fn preview(
     ctx: &Ctx<'_>,
     newsletter: u64,
     kind: Kind,
-    t: Template,
+    input: Input,
 ) -> Result<(Mail, Option<String>), Error> {
     let target = target(ctx, newsletter, kind).await?;
+    let t = build(kind, input, target.customer.farbe())?;
     let sender = ctx
         .store
         .mailserver_standard(ctx.store.mandant())
@@ -222,11 +302,41 @@ pub async fn preview(
             let ms = target.newsletter.absender(&ms);
             format!("{} <{}>", ms.absender_name, ms.absender_adresse)
         });
-    let t = Template {
-        html: t.html.filter(|h| !h.trim().is_empty()),
-        ..t
-    };
     Ok((target.sample_of(&t, ctx.public_url, ""), sender))
+}
+
+/// Unsaved page with sample values, for the preview in the reader frame; saves nothing.
+pub async fn page_preview(
+    ctx: &Ctx<'_>,
+    newsletter: u64,
+    kind: Kind,
+    input: Input,
+) -> Result<(Page, PageFrame), Error> {
+    let target = target(ctx, newsletter, kind).await?;
+    if !kind.is_page() {
+        return Err(Error::NotFound);
+    }
+    let t = build(kind, input, target.customer.farbe())?;
+    validate(kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
+    let frame = PageFrame {
+        sender: target.sender.clone(),
+        legal: crate::mailer::Legal::of(&target.customer)
+            .links()
+            .into_iter()
+            .map(|(l, u)| (l.to_string(), u.to_string()))
+            .collect(),
+        customer: target.customer.kennung.clone(),
+    };
+    Ok((target.sample_page(&t, ctx.public_url), frame))
+}
+
+/// What the reader frame shows around a page in the preview.
+pub struct PageFrame {
+    pub sender: String,
+    /// (label, address) of imprint and privacy policy.
+    pub legal: Vec<(String, String)>,
+    /// The customer's identifier, for its colours.
+    pub customer: Option<String>,
 }
 
 /// Saves a change as draft after checking the fixed parts.
@@ -234,15 +344,12 @@ pub async fn save(
     ctx: &Ctx<'_>,
     newsletter: u64,
     kind: Kind,
-    t: Template,
+    input: Input,
     by: &str,
     now: DateTime<Utc>,
 ) -> Result<Value, Error> {
-    target(ctx, newsletter, kind).await?;
-    let t = Template {
-        html: t.html.filter(|h| !h.trim().is_empty()),
-        ..t
-    };
+    let target = target(ctx, newsletter, kind).await?;
+    let t = build(kind, input, target.customer.farbe())?;
     validate(kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
     ctx.store
         .signup_mail_save(newsletter, kind, &t, by, now)
@@ -261,6 +368,14 @@ pub async fn test(
     now: DateTime<Utc>,
 ) -> Result<(Value, String), Error> {
     let t = target(ctx, newsletter, kind).await?;
+    // A page has no test mail: looking at its preview is the step before "publish".
+    if kind.is_page() {
+        if t.draft().is_some() {
+            ctx.store.signup_mail_tested(newsletter, kind, now).await?;
+        }
+        let title = t.sample_page(&t.draft().unwrap_or_else(|| t.current()), ctx.public_url).title;
+        return Ok((read(ctx, newsletter, kind).await?, title));
+    }
     let Some(ms) = ctx.store.mailserver_standard(ctx.store.mandant()).await? else {
         return Err(Error::NoMailServer);
     };
@@ -318,7 +433,7 @@ mod tests {
 
     #[test]
     fn keys_round_trip_and_tags_have_none() {
-        for kind in [Kind::Confirm, Kind::Welcome] {
+        for kind in Kind::ALL {
             assert_eq!(parse_key(&key(3, kind)), Some((3, kind)));
         }
         assert_eq!(parse_key("tag-7-confirm"), None);

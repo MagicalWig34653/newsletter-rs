@@ -1,11 +1,12 @@
-//! Page "Anmelde-Mails" (card DD603CB1): confirmation and welcome mail per newsletter.
+//! Page "Mails an Leser" (cards DD603CB1, 336C5489): signup mails, the system mail "Neuer Abmelde-Link" and the
+//! confirmation pages per newsletter.
 //! Right `newsletter.verwalten`, limited to the newsletters within it; the work is done in `signup_mails::service`,
 //! which the MCP tools use too.
 
 use super::{fehler, kein_mailserver, koerper, log, ok, store_fehler, tor};
 use crate::benutzer::Sitzung;
-use crate::signup_mails::service::{self, Ctx, Error};
-use crate::signup_mails::{Kind, Template};
+use crate::signup_mails::Kind;
+use crate::signup_mails::service::{self, Ctx, Error, Input};
 use crate::web::{App, St, api, failure};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -95,14 +96,6 @@ pub(super) async fn read(State(a): St, h: HeaderMap, Path(key): Path<String>) ->
     )
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct SaveBody {
-    subject: String,
-    text: String,
-    html: Option<String>,
-}
-
 pub(super) async fn save(
     State(a): St,
     h: HeaderMap,
@@ -110,19 +103,14 @@ pub(super) async fn save(
     body: Bytes,
 ) -> Response {
     let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
-    let b: SaveBody = koerper!(body);
+    let b: Input = koerper!(body);
     let store = a.o.store.fuer(s.mandant);
     let ctx = Ctx {
         store: &store,
         public_url: &a.o.public_url,
         newsletters: &n,
     };
-    let t = Template {
-        subject: b.subject,
-        text: b.text,
-        html: b.html,
-    };
-    let r = service::save(&ctx, newsletter, kind, t, &s.benutzer.name, (a.o.clock)()).await;
+    let r = service::save(&ctx, newsletter, kind, b, &s.benutzer.name, (a.o.clock)()).await;
     if r.is_ok() {
         log(&a, &s, "signup_mail.save", object(newsletter), &key).await;
     }
@@ -137,19 +125,17 @@ pub(super) async fn preview(
     body: Bytes,
 ) -> Response {
     let (s, n, (newsletter, kind)) = setup!(a, h, false, key);
-    let b: SaveBody = koerper!(body);
+    let b: Input = koerper!(body);
     let store = a.o.store.fuer(s.mandant);
     let ctx = Ctx {
         store: &store,
         public_url: &a.o.public_url,
         newsletters: &n,
     };
-    let t = Template {
-        subject: b.subject,
-        text: b.text,
-        html: b.html,
-    };
-    let (mail, sender) = match service::preview(&ctx, newsletter, kind, t).await {
+    if kind.is_page() {
+        return page_preview(&a, &s, &ctx, newsletter, kind, b).await;
+    }
+    let (mail, sender) = match service::preview(&ctx, newsletter, kind, b).await {
         Ok(r) => r,
         Err(e) => return answer("Vorschau", Err(e)),
     };
@@ -274,4 +260,61 @@ pub(super) async fn enabled(
         .await;
     }
     answer("Willkommens-Mail schalten", r)
+}
+
+/// Which view of the reader app shows a page.
+fn reader_view(kind: Kind) -> &'static str {
+    match kind {
+        Kind::PagePending => "danke",
+        Kind::PageConfirmed => "bestaetigt",
+        Kind::PageUnsubscribed => "abgemeldet",
+        _ => "link-ungueltig",
+    }
+}
+
+/// Preview of a page in the real reader app: the app's page with the page and its frame in a meta tag, kept like
+/// the mail previews and shown at `/verwaltung/page-preview/<token>`.
+async fn page_preview(
+    a: &App,
+    s: &Sitzung,
+    ctx: &Ctx<'_>,
+    newsletter: u64,
+    kind: Kind,
+    input: Input,
+) -> Response {
+    let (page, frame) = match service::page_preview(ctx, newsletter, kind, input).await {
+        Ok(r) => r,
+        Err(e) => return answer("Vorschau", Err(e)),
+    };
+    let Some(index) = crate::web::Assets::get("index.html") else {
+        return fehler(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Oberfläche fehlt (frontend/dist nicht gebaut)",
+        );
+    };
+    let data = json!({
+        "view": reader_view(kind),
+        "title": page.title,
+        "html": page.html,
+        "sender": frame.sender,
+        "legal": frame.legal.iter().map(|(l, u)| json!({"name": l, "adresse": u})).collect::<Vec<_>>(),
+    });
+    let mut html = String::from_utf8_lossy(&index.data).replace(
+        "<head>",
+        &format!(
+            "<head><meta name=\"newsletter-page-preview\" content=\"{}\">",
+            crate::hilfe::html_escape(&data.to_string())
+        ),
+    );
+    if let Some(k) = frame.customer.filter(|k| !k.is_empty()) {
+        html = html.replace("href=\"/thema.css\"", &format!("href=\"/k/{k}/thema.css\""));
+    }
+    match super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)()).await {
+        Ok(token) => ok(json!({
+            "betreff": page.title,
+            "hat_html": true,
+            "url": format!("/verwaltung/page-preview/{token}"),
+        })),
+        Err(e) => failure("Vorschau speichern", e),
+    }
 }
