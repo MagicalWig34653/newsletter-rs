@@ -63,7 +63,7 @@
 {:else if !d}
   <Laden form="formular" />
 {:else}
-  <form class="grid max-w-3xl gap-4" onsubmit={speichern} novalidate>
+  <form class="grid max-w-3xl items-start gap-4 lg:max-w-none lg:grid-cols-2" onsubmit={speichern} novalidate>
     <section class="grid gap-3 rounded-xl border p-5" aria-labelledby="assistent-titel">
       <div>
         <h2 id="assistent-titel" class="text-base">Zugang für den Assistenten</h2>
@@ -100,7 +100,7 @@
       </Feld>
     </section>
 
-    {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-    <div><Button type="submit" disabled={laeuft || !geaendert}>Speichern</Button></div>
+    {#if meldung}<div class="lg:col-span-2"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
+    <div class="lg:col-span-2"><Button type="submit" disabled={laeuft || !geaendert}>Speichern</Button></div>
   </form>
 {/if}

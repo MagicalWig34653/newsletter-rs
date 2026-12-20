@@ -130,136 +130,138 @@
 
 {#if meldung && meldung.gruppe === undefined}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
-{#if fehler}
-  <Ladefehler text={fehler} erneut={laden} />
-{:else if !gruppen}
-  <Laden form="liste">
-    <!-- Zwei Spalten wie die Karten; die Höhe hängt von den Rechten und Newslettern ab und ist nur geschätzt. -->
-    <div class="grid gap-4 lg:grid-cols-2">
-      {#each { length: 2 }, i (i)}
-        <div class="flex flex-col gap-3 rounded-xl border p-4">
-          <div>
-            <Skeleton class="h-5 w-1/3" />
-            <Skeleton class="mt-2 h-4 w-2/3" />
+<div class="page-scroll">
+  {#if fehler}
+    <Ladefehler text={fehler} erneut={laden} />
+  {:else if !gruppen}
+    <Laden form="liste">
+      <!-- Zwei Spalten wie die Karten; die Höhe hängt von den Rechten und Newslettern ab und ist nur geschätzt. -->
+      <div class="grid gap-4 lg:grid-cols-2">
+        {#each { length: 2 }, i (i)}
+          <div class="flex flex-col gap-3 rounded-xl border p-4">
+            <div>
+              <Skeleton class="h-5 w-1/3" />
+              <Skeleton class="mt-2 h-4 w-2/3" />
+            </div>
+            {#each { length: 8 }, j (j)}
+              <div class="flex items-start gap-2.5"><Skeleton class="mt-1 size-4 shrink-0" /><Skeleton class="h-4 w-4/5" /></div>
+            {/each}
+            <Skeleton class="h-9 w-32" />
           </div>
-          {#each { length: 8 }, j (j)}
-            <div class="flex items-start gap-2.5"><Skeleton class="mt-1 size-4 shrink-0" /><Skeleton class="h-4 w-4/5" /></div>
-          {/each}
-          <Skeleton class="h-9 w-32" />
-        </div>
-      {/each}
-    </div>
-  </Laden>
-{:else}
-  <div class="grid gap-4 lg:grid-cols-2">
-    {#each gruppen as g (g.id)}
-      <section class="flex flex-col gap-3 rounded-xl border p-4" aria-labelledby="gruppe-{g.id}">
-        <div>
-          <h3 id="gruppe-{g.id}">{g.name}</h3>
-          <p class="m-0 text-sm text-muted-foreground">{g.beschreibung || 'Ohne Beschreibung'} · {g.mitglieder} {g.mitglieder === 1 ? 'Mitglied' : 'Mitglieder'}</p>
-        </div>
-        {#if !g.changeable}
-          <p class="m-0 rounded-md bg-muted px-3 py-2 text-sm">{g.locked_reason} Ändern kann die Gruppe nur, wer mindestens so viel darf.</p>
-        {:else if rechte.some((r) => rightDisabled(g, r.recht))}
-          <p class="m-0 text-xs text-muted-foreground">Ausgegraute Rechte können Sie nicht vergeben, weil Sie sie selbst nicht haben.</p>
-        {/if}
-        {#snippet rechteListe(bereiche: [string, RechtName[]][])}
-          {#each bereiche as [bereich, liste] (bereich)}
-            <fieldset class="m-0 border-0 p-0">
-              <legend class="mb-1 text-xs font-medium text-muted-foreground">{bereich}</legend>
-              <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-                {#each liste as r (r.recht)}
+        {/each}
+      </div>
+    </Laden>
+  {:else}
+    <div class="grid gap-4 lg:grid-cols-2">
+      {#each gruppen as g (g.id)}
+        <section class="flex flex-col gap-3 rounded-xl border p-4" aria-labelledby="gruppe-{g.id}">
+          <div>
+            <h3 id="gruppe-{g.id}">{g.name}</h3>
+            <p class="m-0 text-sm text-muted-foreground">{g.beschreibung || 'Ohne Beschreibung'} · {g.mitglieder} {g.mitglieder === 1 ? 'Mitglied' : 'Mitglieder'}</p>
+          </div>
+          {#if !g.changeable}
+            <p class="m-0 rounded-md bg-muted px-3 py-2 text-sm">{g.locked_reason} Ändern kann die Gruppe nur, wer mindestens so viel darf.</p>
+          {:else if rechte.some((r) => rightDisabled(g, r.recht))}
+            <p class="m-0 text-xs text-muted-foreground">Ausgegraute Rechte können Sie nicht vergeben, weil Sie sie selbst nicht haben.</p>
+          {/if}
+          {#snippet rechteListe(bereiche: [string, RechtName[]][])}
+            {#each bereiche as [bereich, liste] (bereich)}
+              <fieldset class="m-0 border-0 p-0">
+                <legend class="mb-1 text-xs font-medium text-muted-foreground">{bereich}</legend>
+                <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+                  {#each liste as r (r.recht)}
+                    <li>
+                      <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
+                        <input
+                          type="checkbox"
+                          class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
+                          checked={entwurf[g.id]?.includes(r.recht)}
+                          disabled={rightDisabled(g, r.recht)}
+                          onchange={(e) => {
+                            const an = e.currentTarget.checked;
+                            const l = entwurf[g.id] ?? [];
+                            entwurf[g.id] = an ? [...l, r.recht] : l.filter((x) => x !== r.recht);
+                          }}
+                        />
+                        <span class={rightDisabled(g, r.recht) ? 'text-muted-foreground' : ''}>{r.beschreibung}</span>
+                      </label>
+                    </li>
+                  {/each}
+                </ul>
+              </fieldset>
+            {/each}
+          {/snippet}
+          {#if mehrere && nlEntwurf[g.id]}
+            <fieldset class="m-0 rounded-lg border p-3" data-testid="gruppe-newsletter-{g.id}">
+              <legend class="px-1 text-sm font-medium">Für welche Newsletter</legend>
+              <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
+                <input
+                  type="radio"
+                  name="nl-{g.id}"
+                  class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
+                  checked={nlEntwurf[g.id].alle}
+                  disabled={!g.changeable || (!nlEntwurf[g.id].alle && !mayGiveAll(g))}
+                  onchange={() => (nlEntwurf[g.id].alle = true)}
+                />
+                <span><span class="font-medium">Alle Newsletter</span><br /><span class="text-muted-foreground">auch später angelegte</span></span>
+              </label>
+              <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
+                <input
+                  type="radio"
+                  name="nl-{g.id}"
+                  class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
+                  checked={!nlEntwurf[g.id].alle}
+                  disabled={!g.changeable}
+                  onchange={() => (nlEntwurf[g.id].alle = false)}
+                />
+                <span class="font-medium">Nur diese:</span>
+              </label>
+              <ul class="m-0 ml-7 flex list-none flex-col gap-0.5 p-0">
+                {#each newsletter as n (n.id)}
                   <li>
                     <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
                       <input
                         type="checkbox"
                         class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
-                        checked={entwurf[g.id]?.includes(r.recht)}
-                        disabled={rightDisabled(g, r.recht)}
+                        disabled={!g.changeable || nlEntwurf[g.id].alle || (!nlEntwurf[g.id].ids.includes(n.id) && !mayGiveNewsletter(g, n.id))}
+                        checked={nlEntwurf[g.id].alle || nlEntwurf[g.id].ids.includes(n.id)}
                         onchange={(e) => {
                           const an = e.currentTarget.checked;
-                          const l = entwurf[g.id] ?? [];
-                          entwurf[g.id] = an ? [...l, r.recht] : l.filter((x) => x !== r.recht);
+                          const l = nlEntwurf[g.id].ids;
+                          nlEntwurf[g.id].ids = an ? [...l, n.id] : l.filter((x) => x !== n.id);
                         }}
                       />
-                      <span class={rightDisabled(g, r.recht) ? 'text-muted-foreground' : ''}>{r.beschreibung}</span>
+                      <span>{n.name}</span>
                     </label>
                   </li>
                 {/each}
               </ul>
+              {#if !nlGueltig(g)}<p class="m-0 mt-1 text-sm text-destructive" role="alert">Bitte mindestens einen Newsletter wählen.</p>{/if}
             </fieldset>
-          {/each}
-        {/snippet}
-        {#if mehrere && nlEntwurf[g.id]}
-          <fieldset class="m-0 rounded-lg border p-3" data-testid="gruppe-newsletter-{g.id}">
-            <legend class="px-1 text-sm font-medium">Für welche Newsletter</legend>
-            <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
-              <input
-                type="radio"
-                name="nl-{g.id}"
-                class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
-                checked={nlEntwurf[g.id].alle}
-                disabled={!g.changeable || (!nlEntwurf[g.id].alle && !mayGiveAll(g))}
-                onchange={() => (nlEntwurf[g.id].alle = true)}
-              />
-              <span><span class="font-medium">Alle Newsletter</span><br /><span class="text-muted-foreground">auch später angelegte</span></span>
-            </label>
-            <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
-              <input
-                type="radio"
-                name="nl-{g.id}"
-                class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
-                checked={!nlEntwurf[g.id].alle}
-                disabled={!g.changeable}
-                onchange={() => (nlEntwurf[g.id].alle = false)}
-              />
-              <span class="font-medium">Nur diese:</span>
-            </label>
-            <ul class="m-0 ml-7 flex list-none flex-col gap-0.5 p-0">
-              {#each newsletter as n (n.id)}
-                <li>
-                  <label class="flex items-start gap-2.5 rounded-md px-1 py-1 text-sm hover:bg-muted">
-                    <input
-                      type="checkbox"
-                      class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]"
-                      disabled={!g.changeable || nlEntwurf[g.id].alle || (!nlEntwurf[g.id].ids.includes(n.id) && !mayGiveNewsletter(g, n.id))}
-                      checked={nlEntwurf[g.id].alle || nlEntwurf[g.id].ids.includes(n.id)}
-                      onchange={(e) => {
-                        const an = e.currentTarget.checked;
-                        const l = nlEntwurf[g.id].ids;
-                        nlEntwurf[g.id].ids = an ? [...l, n.id] : l.filter((x) => x !== n.id);
-                      }}
-                    />
-                    <span>{n.name}</span>
-                  </label>
-                </li>
-              {/each}
-            </ul>
-            {#if !nlGueltig(g)}<p class="m-0 mt-1 text-sm text-destructive" role="alert">Bitte mindestens einen Newsletter wählen.</p>{/if}
-          </fieldset>
-          <div class="flex flex-col gap-3">
-            <p class="m-0 text-sm font-medium">Rechte, die nur für die gewählten Newsletter gelten</p>
-            {@render rechteListe(nachBereich(rechte.filter(nlRecht)))}
-            <p class="m-0 mt-1 text-sm font-medium">Rechte für den ganzen Kunden (nicht je Newsletter)</p>
-            {@render rechteListe(nachBereich(rechte.filter((r) => !nlRecht(r))))}
+            <div class="flex flex-col gap-3">
+              <p class="m-0 text-sm font-medium">Rechte, die nur für die gewählten Newsletter gelten</p>
+              {@render rechteListe(nachBereich(rechte.filter(nlRecht)))}
+              <p class="m-0 mt-1 text-sm font-medium">Rechte für den ganzen Kunden (nicht je Newsletter)</p>
+              {@render rechteListe(nachBereich(rechte.filter((r) => !nlRecht(r))))}
+            </div>
+            {#if sichtbar(g)}
+              <p class="m-0 rounded-md bg-muted px-3 py-2 text-sm" data-testid="gruppe-sichtbar-{g.id}">{sichtbar(g)}</p>
+            {/if}
+          {:else}
+            {@render rechteListe(nachBereich(rechte))}
+          {/if}
+          {#if meldung?.gruppe === g.id && (meldung.art === 'fehler' || !geaendert(g))}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
+          <div class="flex flex-wrap items-start gap-2">
+            {#if g.changeable}
+              <Button size="sm" class="min-h-9" disabled={laeuft || !geaendert(g) || !nlGueltig(g)} onclick={() => speichern(g)}>Rechte speichern</Button>
+            {/if}
+            <Assign type="group" ids={[g.id]} what={`Gruppe „${g.name}“`} ariaLabel="Gruppe {g.name} einem anderen Kunden zuweisen" ondone={laden} />
           </div>
-          {#if sichtbar(g)}
-            <p class="m-0 rounded-md bg-muted px-3 py-2 text-sm" data-testid="gruppe-sichtbar-{g.id}">{sichtbar(g)}</p>
-          {/if}
-        {:else}
-          {@render rechteListe(nachBereich(rechte))}
-        {/if}
-        {#if meldung?.gruppe === g.id && (meldung.art === 'fehler' || !geaendert(g))}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-        <div class="flex flex-wrap items-start gap-2">
-          {#if g.changeable}
-            <Button size="sm" class="min-h-9" disabled={laeuft || !geaendert(g) || !nlGueltig(g)} onclick={() => speichern(g)}>Rechte speichern</Button>
-          {/if}
-          <Assign type="group" ids={[g.id]} what={`Gruppe „${g.name}“`} ariaLabel="Gruppe {g.name} einem anderen Kunden zuweisen" ondone={laden} />
-        </div>
-      </section>
-    {/each}
-  </div>
-{/if}
+        </section>
+      {/each}
+    </div>
+  {/if}
+</div>
 
 <Dialog.Root bind:open={neu}>
   <Dialog.Content class="sm:max-w-md">

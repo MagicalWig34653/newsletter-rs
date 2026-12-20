@@ -45,6 +45,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Ein vorhandener Mailserver lässt sich nachträglich für mehrere Kunden freigeben (Häkchen „Für mehrere Kunden“ beim
   Bearbeiten, auch über den Assistenten). Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter.
   Zurückstellen lässt sich das nicht.
+- Verwaltung am Laptop: Überblicksseiten passen ganz ins Fenster, nur lange Listen scrollen in sich. Beim Entwurf
+  stehen Schreiben, Vorschau und „Test und Freigabe“ nebeneinander.
 - Karten gesperrter und entfernter Personen sind nicht mehr blass (gut lesbar). Wer eine solche Person neu einlädt,
   liest, dass sie gesperrt oder entfernt ist und wie „Entsperren“ den Zugang zurückgibt.
 - Rechte je Kunde: Jede gesperrte Gruppe nennt ihren Grund, gesperrte Kästchen sind gestrichelt (auch dunkel

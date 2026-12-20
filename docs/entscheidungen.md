@@ -1878,6 +1878,18 @@ Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).
 - **Entscheidung:** Beim Absender meldet das Programm nur `MAIL FROM` an und nimmt es zurück; geprüft wird der
   gespeicherte Stand. **Grund:** Keine Mail, und das gespeicherte Passwort geht nie an ein ungespeichertes Ziel.
 
+## 2026-12-20 – Überblicksseiten ohne senkrechtes Scrollen (Karte CF59EC27)
+
+- **Entscheidung:** Ab 1024 × 640 ist eine Seite mit langem Teil (`.page-scroll`) genau so hoch wie das Fenster;
+  nur dieser Teil (Liste, Karten) scrollt, Kopf, Filter und Knöpfe bleiben stehen. Ein gemeinsamer Weg in
+  `verwaltung.css`, keine Höhenrechnung je Seite. Entwurf und Versand stehen ab 1280 px nebeneinander
+  (`.page-columns`); beim Entwurf: Schreiben, Vorschau, „Test und Freigabe“. Kleinere Fenster und Handys
+  scrollen wie bisher.
+- **Grund:** Lino 20.12.: „entweder oben oder unten ein Stück verdeckt und man scrollt immer hin und her“.
+- **Einstellungen und Mein Konto** sind lange Formulare, keine Überblicksseiten; sie scrollen weiter. Ohne
+  Scrollen ginge dort nur mit Reitern (Umbau, nicht Teil dieser Karte).
+- **Beleg:** `e2e/layout.mjs` misst jede Seite bei 1440 × 900 und 1280 × 800.
+
 ## 2026-12-20 – Tests warten auf Zustand, nicht auf Zeit (Karte A1355D21)
 
 Entscheidung: Tests schlafen keine feste Zeit, um etwas abzuwarten. „Es passiert nichts“ wird geprüft, nachdem
