@@ -189,16 +189,17 @@ const filterCss = `<style>
 .sentence{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-top:10px;padding:9px 11px;border-radius:10px;background:var(--soft);font-size:14px}.sentence .cnt{font-weight:700;white-space:nowrap}
 .sugg{position:absolute;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0003;padding:6px;width:220px;z-index:6;font-size:14px}.sugg div{display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px}.sugg .on{background:var(--soft)}
 .viewsel{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:7px 12px;background:var(--card);font-weight:600;white-space:nowrap}
+.phone .sugg{left:auto!important;right:8px}
 .rowb{display:flex;gap:8px;align-items:center;margin:6px 0}.rowb .inp{min-height:34px;padding:6px 10px;display:inline-flex;align-items:center;gap:6px}
 </style>`;
 const tagEditor = (typing = false) => `<b>Tags</b>
   ${bucket('Muss alle haben', 'und', ['Patienteninfo'], '')}
-  <div style="position:relative">${bucket('Muss mindestens einen haben', 'oder', ['Konzerte', 'Vorstand'], '', typing ? 'Ko' : '')}${typing ? `<div class="sugg" style="left:150px;top:78px"><div class="on"><span><b>Ko</b>chkurs</span><span class="m">21</span></div><div><span><b>Ko</b>nzerte 2027</span><span class="m">58</span></div></div>` : ''}</div>
+  <div style="position:relative">${bucket('Muss mindestens einen haben', 'oder', ['Konzerte', 'Vorstand'], '', typing ? 'Ko' : '')}${typing ? `<div class="sugg" style="left:250px;top:84px;width:190px"><div class="on"><span><b>Ko</b>chkurs</span><span class="m">21</span></div><div><span><b>Ko</b>nzerte 2027</span><span class="m">58</span></div></div>` : ''}</div>
   ${bucket('Darf keinen haben', 'ohne', ['Ehemalige'], 'none')}
   ${sentence('312 Personen')}`;
 const tagPop = (phone, typing = false) => phone
   ? `<div style="position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px #0003;padding:16px;z-index:5">${tagEditor(typing)}<div class="actions"><span class="btn">Leeren</span><span class="btn p">312 anzeigen</span></div></div>`
-  : `<div class="pop" style="left:330px;top:96px;width:440px">${tagEditor(typing)}<div class="actions"><span class="btn">Leeren</span><span class="btn p">312 anzeigen</span></div></div>`;
+  : `<div class="pop" style="left:250px;top:96px;width:470px">${tagEditor(typing)}<div class="actions"><span class="btn">Leeren</span><span class="btn p">312 anzeigen</span></div></div>`;
 const viewBar = (name, changed) => `<div class="row" style="gap:10px;margin-bottom:10px"><span class="viewsel">Ansicht: ${name} ${I.down}</span>${changed ? '<span class="small"><u>Als Ansicht speichern</u></span>' : ''}</div>`;
 const filters1 = (phone) => recipients(phone, ['<b>Status:</b> angemeldet', '<b>Tags:</b> Patienteninfo und (Konzerte oder Vorstand), ohne Ehemalige', '<b>Eingetragen:</b> 2026'], '312', '', viewBar('Alle Empfänger', true));
 const filters2 = (phone) => recipients(phone, ['<b>Status:</b> angemeldet'], '1.234', tagPop(phone, true), viewBar('Alle Empfänger', false));
@@ -210,10 +211,16 @@ const viewsMenu = (phone) => recipients(phone, ['<b>Status:</b> angemeldet', '<b
 // The same tag rule at the draft (03B32A13 extended): who gets this newsletter.
 const draftAudience = (phone) => shell('Entwürfe', `${draftHead().replace(' mit Tag „Patienteninfo“', '')}<div style="display:grid;grid-template-columns:${phone ? '1fr' : '1fr 460px'};gap:16px;margin-top:14px;align-items:start">${phone ? '' : '<div class="canvas" style="height:440px;padding:12px 12px 0">' + mail() + '</div>'}
   <div class="panel"><h3>An wen geht dieser Newsletter?</h3><div class="seg" style="font-size:13px;margin-bottom:6px"><span>An alle Abonnenten</span><span class="on">Nach Tags</span></div>${tagEditor(false).replace('<b>Tags</b>', '').replace('312 Personen', '1.234 Personen')}<div class="m small" style="margin-top:8px">Abgemeldete, Unzustellbare und Unbestätigte bekommen ihn nie. <u>Liste ansehen</u></div></div></div>`, phone);
-const rowBuilder = (phone) => recipients(phone, [], '312', `<div class="pop" style="${phone ? 'left:0;right:0;width:auto' : 'left:300px;width:560px'};top:46px"><b>Filter</b>
-  ${[['Tag', 'ist', 'Patienteninfo'], ['Tag', 'ist', 'Konzerte'], ['Tag', 'ist nicht', 'Ehemalige']].map((r, i) => `${i ? `<div class="rowb"><span class="inp">${i === 1 ? 'UND' : 'UND'} ${I.down}</span></div>` : ''}<div class="rowb">${r.map((v) => `<span class="inp">${v} ${I.down}</span>`).join('')}<span>${I.x}</span></div>`).join('')}
-  <div class="rowb" style="margin-left:24px"><span class="inp">ODER ${I.down}</span></div><div class="rowb" style="margin-left:24px">${['Tag', 'ist', 'Vorstand'].map((v) => `<span class="inp">${v} ${I.down}</span>`).join('')}</div>
+const rowBuilder = (phone) => {
+  const sel = (v) => `<span class="inp">${v} ${I.down}</span>`;
+  const cond = (a, b, c) => `<div class="rowb">${sel(a)}${sel(b)}${sel(c)}<span>${I.x}</span></div>`;
+  const op = (v) => `<div class="rowb">${sel(v)}</div>`;
+  return recipients(phone, [], '312', `<div class="pop" style="${phone ? 'left:0;right:0;width:auto' : 'left:200px;width:540px'};top:46px"><b>Filter</b>
+  ${cond('Tag', 'ist', 'Patienteninfo')}${op('UND')}
+  <div style="border:1px dashed var(--line);border-radius:10px;padding:4px 10px;margin:4px 0"><span class="m small">Gruppe</span>${cond('Tag', 'ist', 'Konzerte')}${op('ODER')}${cond('Tag', 'ist', 'Vorstand')}</div>
+  ${op('UND')}${cond('Tag', 'ist nicht', 'Ehemalige')}
   <div class="row small" style="margin-top:8px"><u>+ Bedingung</u><u>+ Gruppe</u></div></div>`, '');
+};
 
 // ------------------------------------------------------------------ 11: protocol for every action
 const logRow = (time, who, what, obj, via = '') => `<div class="tr" style="grid-template-columns:70px 1fr"><div class="m small">${time}</div><div style="display:flex;align-items:flex-start;gap:6px;min-width:0"><span class="av">${who.split(' ').map((w) => w[0]).join('').slice(0, 2)}</span><div style="min-width:0"><b>${who}</b>${via ? ` <span class="m small">${via}</span>` : ''}: ${what}${obj ? ` · <u>${obj}</u>` : ''}</div></div></div>`;
