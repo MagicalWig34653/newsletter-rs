@@ -142,7 +142,7 @@ sich die verschickte Mail mit ändert, und wie man zurückkommt?*
 |---|---|
 | Noch keine Medien | Satz mit nächstem Schritt und „Hochladen“ (Bild M.5) |
 | Laden | Kacheln als Platzhalter in Form des Inhalts |
-| Hochladen läuft | Fortschritt je Datei; die Seite bleibt bedienbar |
+| Hochladen läuft | Fortschritt je Datei; die Seite bleibt bedienbar. Dateien mit Fehler stehen oben; bei vielen Dateien scrollt die Liste im Dialog, Hinweis und „Fertig“ bleiben unten sichtbar (Bild M.3) |
 | Datei geht nicht (Format, zu groß) | Meldung an der Datei mit dem Weg, wie es geht (Bild M.3); andere Dateien laden weiter |
 | Speicher fast voll (über 90 %) | gelber Hinweis am Speicherbalken; voll: Hochladen gesperrt mit Satz, was man löschen kann |
 | Löschen eines verwendeten Mediums | Rückfrage mit den betroffenen Newslettern (Bild M.6) |

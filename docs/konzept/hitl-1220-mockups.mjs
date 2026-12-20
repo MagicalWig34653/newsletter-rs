@@ -491,7 +491,7 @@ const mediaDetail = (phone) => mediaCss + chartCss + withMedia(shell('Medien', `
       <div class="panel" style="margin-bottom:12px"><h3>Link für Mails</h3>
         <div style="display:flex;gap:8px;${phone ? 'flex-direction:column;align-items:flex-start' : ''}"><span class="inp dns" style="display:block;${phone ? 'width:100%;box-sizing:border-box;word-break:break-all' : 'flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis'};padding:8px 10px">https://news.beispielpraxis.example.test/media/q7Kd2xLm/wartezimmer.jpg</span>${btn(`${I.copy}&nbsp; Kopieren`)}</div>
         <div class="m small" style="margin-top:6px">Läuft über Ihre Adresse in E-Mails (<u>Domains &amp; Website</u>). Ändert sich die Adresse, passen sich neue Mails an; alte Links bleiben gültig.</div></div>
-      <div class="panel" style="margin-bottom:12px"><h3>Beschreibung</h3><div class="inp" style="min-height:34px;padding:6px 10px">Unser Wartezimmer mit neuen Stühlen und Pflanzen</div><div class="m small" style="margin-top:4px">Pflicht. Lesen Bildschirmleser vor; steht da, wenn ein Mail-Programm Bilder sperrt.</div></div>
+      <div class="panel" style="margin-bottom:12px"><h3>Beschreibung</h3><div class="inp" style="min-height:34px;padding:6px 10px">Unser Wartezimmer mit neuen Stühlen und Pflanzen</div><div class="m small" style="margin-top:4px">Lesen Bildschirmleser vor; steht da, wenn ein Mail-Programm Bilder sperrt. Wird verlangt, bevor eine Test-Mail mit diesem Bild rausgeht.</div></div>
       <div class="panel" style="margin-bottom:12px"><h3>Abrufe</h3><div class="row" style="justify-content:space-between"><span><b style="font-size:22px">1.912</b> <span class="m small">insgesamt · zuletzt heute 09:14</span></span><span class="m small">letzte 30 Tage</span></div>
         <div class="sbar" style="margin:8px 0 4px">${[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 41, 820, 412, 166, 98, 61, 40, 33, 52, 38, 21].map((v) => `<span style="height:${Math.max(2, (v / 820) * 46)}px"></span>`).join('')}</div>
         <div class="m small">Zahl der Abrufe, nicht der Personen: manche Mail-Programme laden Bilder vorab oder nur einmal für viele.</div></div>
@@ -500,14 +500,16 @@ const mediaDetail = (phone) => mediaCss + chartCss + withMedia(shell('Medien', `
   </div>`, phone), true);
 
 const uploadRow = (k, name, from, to, state, alt) => `<div class="urow"><div class="mt" style="width:44px;height:44px">${thumb(k, '', 44)}</div><div style="min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${name}</b><div class="m small">${from}${to ? ` → ${to}` : ''}</div>${alt !== undefined ? `<div class="inp small" style="margin-top:6px;padding:5px 8px;${alt ? '' : 'color:var(--mut)'}">${alt || 'Beschreibung, z. B. „Impfteam im Januar“'}</div>` : ''}</div><div class="small" style="text-align:right">${state}</div></div>`;
-const mediaUpload = (phone) => mediaCss + withMedia(shell('Medien', mediaHead() + storage(phone) + `<div style="height:300px"></div>`, phone), true) + `<div class="scrim"><div class="card" style="width:${phone ? '100%' : '600px'};background:var(--bg);padding:20px">
+const mediaUpload = (phone) => mediaCss + withMedia(shell('Medien', mediaHead() + storage(phone) + `<div style="height:300px"></div>`, phone), true) + `<div class="scrim"><div class="card" style="width:${phone ? '100%' : '600px'};background:var(--bg);padding:20px;max-height:100%;box-sizing:border-box;display:flex;flex-direction:column">
   <div class="row" style="justify-content:space-between"><h2 style="margin:0">Medien hochladen</h2>${I.x}</div>
+  <div style="flex:1;min-height:0;overflow:auto;border-bottom:1px solid var(--line)">
   <div class="drop" style="margin:14px 0"><b>Dateien hierher ziehen</b> oder <u>auswählen</u><div class="m small" style="margin-top:4px">Bilder (JPEG, PNG, GIF, WebP) und PDF, höchstens 15 MB je Datei. Bilder werden für Mails verkleinert.</div></div>
+  <div class="urow"><div class="mt" style="width:44px;height:44px;background:var(--soft)"></div><div style="min-width:0"><b>IMG_4021.heic</b><div class="small" style="color:var(--bad)">Dieses Format geht nicht. Am iPhone das Foto teilen und „Als JPEG sichern“ wählen, dann erneut hochladen.</div></div><div class="small" style="color:var(--bad);white-space:nowrap">${I.warn} nicht geladen</div></div>
   ${uploadRow('impfung', 'impfung-januar.jpg', '5,8 MB', '201 KB · JPEG, 1200 px breit', state(true, 'fertig'), '')}
   ${uploadRow('logo', 'logo-neu.png', '1,1 MB', '18 KB · PNG, Transparenz bleibt', state(true, 'fertig'), 'Logo der Beispielpraxis')}
   ${uploadRow('team', 'praxisfest.webp', '2,3 MB', 'wird verkleinert …', '<span class="m">62 %</span>')}
-  <div class="urow"><div class="mt" style="width:44px;height:44px;background:var(--soft)"></div><div style="min-width:0"><b>IMG_4021.heic</b><div class="small" style="color:var(--bad)">Dieses Format geht nicht. Am iPhone das Foto teilen und „Als JPEG sichern“ wählen, dann erneut hochladen.</div></div><div class="small" style="color:var(--bad);white-space:nowrap">${I.warn} nicht geladen</div></div>
-  <p class="m small" style="margin:12px 0 0">Die Beschreibung lesen Bildschirmleser vor, und sie steht da, wenn ein Mail-Programm Bilder sperrt. Sie können sie auch später eintragen; bevor die Test-Mail eines Newsletters mit dem Bild rausgeht, wird sie verlangt.</p>
+  </div>
+  <p class="m small" style="margin:12px 0 0">Beschreibung jetzt oder später: Verlangt wird sie erst vor einer Test-Mail mit dem Bild.</p>
   <div class="row" style="justify-content:flex-end;margin-top:12px">${btn('Fertig', 'p')}</div></div></div>`;
 
 // The image block in the draft (concept 6) picks from „Medien“ and decides link vs embedded.
