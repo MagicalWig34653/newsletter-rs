@@ -213,6 +213,19 @@ await images(p, '13-outage-send');
 await p.goto(`${BASE}/verwaltung/`);
 await p.getByText('stockt.', { exact: false }).first().waitFor();
 await images(p, '14-outage-overview');
+// The operator moves the server back: the released send waits until the customer resumes it.
+await chooseCustomer(p, 'Standard');
+await button(card(p, SHARED), `${SHARED} bearbeiten`).click();
+await dialog.locator('#ms-port').fill(port);
+await button(dialog, 'Speichern').click();
+await dialog.waitFor({ state: 'detached' });
+await chooseCustomer(p, NORTH);
+await p.goto(`${BASE}/verwaltung/versaende/${campaign}`);
+await p.getByText('Angehalten: Der Betreiber hat den Mailserver umgestellt', { exact: false }).waitFor();
+await images(p, '15-send-paused-after-change');
+await button(p, 'Fortsetzen').click();
+// The delivery itself waits for its next attempt after the outage; resuming and sending is covered by the Rust test.
+await p.getByText('Versand läuft weiter.').waitFor();
 
 assert.deepEqual(errors, []);
 await browser.close();
