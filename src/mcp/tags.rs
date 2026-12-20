@@ -413,9 +413,13 @@ impl Server {
                     (None, Some(page)) => format!("Über Ihre Website (SDK): {page}"),
                     (None, None) => "Standard des Kunden".into(),
                 };
+                let effect = match &w.tag_name {
+                    Some(tag) => format!("setzt Tag „{tag}“"),
+                    None => "Newsletter-Anmeldung ohne Tag".into(),
+                };
                 format!(
-                    "{}: {status}, setzt Tag „{}“{ts}, Adresse für Bestätigungen: {address}",
-                    w.name, w.tag_name
+                    "{}: {status}, {effect}{ts}, Adresse für Bestätigungen: {address}",
+                    w.name
                 )
             })
             .collect();
@@ -446,10 +450,15 @@ impl Server {
             Some(w) => Some(self.store.way_find(w).await.map_err(not_found)?),
             None => None,
         };
-        let tag = self.tag_wahl(a, &Umfang::Alle).await?;
+        // Without `tag` a change keeps the form's tag; an empty one removes it.
+        let tag_id = match a.get("tag") {
+            None => old.as_ref().and_then(|w| w.tag_id),
+            Some(t) if t.as_str().is_none_or(|t| t.trim().is_empty()) => None,
+            Some(_) => Some(self.tag_wahl(a, &Umfang::Alle).await?.id),
+        };
         let e = crate::ways::WayInput {
             name: text(a, "name")?.to_string(),
-            tag_id: tag.id,
+            tag_id,
             integration: serde_json::from_value(a["integration"].clone())
                 .map_err(|_| "Bitte wählen Sie `php` oder `domain`.".to_string())?,
             confirmation_mail: super::wahrheit(a, "confirmation_mail")?,
@@ -483,9 +492,12 @@ impl Server {
         let data = crate::verwaltung::way_with_snippet(&self.settings.public_url, &w);
         Ok((
             format!(
-                "Formular „{}“ gespeichert. Es setzt den Tag „{}“. {}\n\n{}",
+                "Formular „{}“ gespeichert. {} {}\n\n{}",
                 w.name,
-                w.tag_name,
+                match &w.tag_name {
+                    Some(tag) => format!("Es setzt den Tag „{tag}“."),
+                    None => "Es meldet zum Newsletter an, ohne Tag.".into(),
+                },
                 crate::ways::install_instructions(w.integration),
                 data["snippet"].as_str().unwrap_or_default()
             ),
@@ -621,8 +633,8 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": lesend}),
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
-            "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Wer sich darüber einträgt und \
-                            bestätigt, bekommt den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Betreff und Text \
+            "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Ohne tag meldet es zum Newsletter an; \
+                            mit tag bekommt, wer sich darüber einträgt und bestätigt, den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Betreff und Text \
                             werden je Kunde beim gewählten Tag gepflegt (tag_speichern). Neue Formulare starten im Test.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name des Formulars, das geändert wird (siehe optin_ways)"},
@@ -632,7 +644,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
                 "confirmation_mail": {"type": "boolean", "description": "Bestätigungs-Mail für dieses Formular verwenden (Vorgabe an)"},
                 "turnstile": {"type": "boolean", "description": "Sicherheitsprüfung Cloudflare Turnstile verlangen (Vorgabe aus)"},
                 "turnstile_site_key": {"type": "string", "description": "Websiteschlüssel von Turnstile; nötig, wenn turnstile an ist"}
-            }, "required": ["name", "tag"]},
+            }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "optin_way_test", "title": "Testadresse fürs Formular zulassen",
             "description": "Vor der Freischaltung nimmt das Formular nur diese Adresse an. Der Test läuft auf der Website und setzt den Tag wie im späteren Betrieb.",

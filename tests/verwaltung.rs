@@ -492,7 +492,7 @@ async fn jede_route_genau_ein_recht() {
     // Two opt-in ways on the first tag: one to change, one to delete.
     let neuer_weg = |name: &str| newsletter::ways::WayInput {
         name: name.into(),
-        tag_id: tag,
+        tag_id: Some(tag),
         ..Default::default()
     };
     let weg = e.st.way_create(&neuer_weg("Formular")).await.unwrap();

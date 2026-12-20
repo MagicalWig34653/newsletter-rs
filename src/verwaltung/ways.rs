@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 #[serde(default)]
 struct Body {
     name: String,
-    tag_id: u64,
+    tag_id: Option<u64>,
     turnstile: bool,
     turnstile_site_key: Option<String>,
     integration: Option<Integration>,

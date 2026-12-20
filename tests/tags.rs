@@ -1652,6 +1652,128 @@ async fn optin_ways_in_mcp() {
     assert_eq!(d["ways"], json!([]));
 }
 
+/// Token of the newsletter confirmation link (not the preregistration link).
+fn newsletter_token(mail: &Mail) -> String {
+    assert!(!mail.body.contains("/vormerkung/"), "{}", mail.body);
+    let rest = mail
+        .body
+        .split_once("/bestaetigen?token=")
+        .unwrap_or_else(|| panic!("no confirmation link: {}", mail.body))
+        .1;
+    rest.chars().take(43).collect()
+}
+
+async fn new_way(e: &Env, w: &Wer, body: Value) -> (u64, String) {
+    let id = e.post(Some(w), "/verwaltung/api/ways", body).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    let l = e.get(Some(w), "/verwaltung/api/ways").await.ok();
+    let public_id = l
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|way| way["id"] == json!(id))
+        .unwrap()["public_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    (id, public_id)
+}
+
+/// Card 2C527233: a form without tag is the newsletter signup itself.
+#[tokio::test]
+async fn form_without_tag_signs_up_for_the_newsletter() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let (id, public_id) = new_way(&e, &w, json!({"name": "Footer"})).await;
+    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    assert_eq!(l[0]["tag_id"], Value::Null, "{l}");
+    assert_eq!(l[0]["tag_name"], Value::Null, "{l}");
+    assert_eq!(l[0]["confirmation_mail"], json!(true), "{l}");
+    let snippet = l[0]["snippet"].as_str().unwrap();
+    assert!(
+        snippet.contains("Ja, ich möchte den Newsletter erhalten."),
+        "{snippet}"
+    );
+
+    // Test mode: published only after the test address has confirmed.
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/ways/{id}/test"),
+        json!({"email": "reader@example.test"}),
+    )
+    .await
+    .ok();
+    let publish = format!("/verwaltung/api/ways/{id}/publish");
+    let r = e.post(Some(&w), &publish, json!({})).await;
+    assert_ne!(r.status, StatusCode::OK, "{}", r.body);
+    let (r, _) = way_post(
+        &e,
+        &public_id,
+        json!({"email": "reader@example.test", "consent": true}),
+    )
+    .await;
+    assert_eq!(r.ok()["immediate"], false);
+    let mails = e.sent().await;
+    assert_eq!(mails.len(), 1);
+    let t = newsletter_token(&mails[0]);
+    assert_eq!(
+        e.st.contact_by_email("reader@example.test")
+            .await
+            .unwrap()
+            .status,
+        "pending"
+    );
+    e.post(None, "/api/bestaetigen", json!({"token": t}))
+        .await
+        .ok();
+    let c = e.st.contact_by_email("reader@example.test").await.unwrap();
+    assert_eq!(c.status, "subscribed");
+    assert_eq!(c.source, "Footer");
+    assert_eq!(c.consent_text_version, Some(format!("weg-{public_id}")));
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM tag_anmeldungen").await, 0);
+    e.post(Some(&w), &publish, json!({})).await.ok();
+
+    // The form's own switch: without a mail the entry counts at once.
+    let before = e.sent().await.len();
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/ways/{id}"),
+        json!({"name": "Footer", "confirmation_mail": false}),
+    )
+    .await
+    .ok();
+    let (r, _) = way_post(
+        &e,
+        &public_id,
+        json!({"email": "other@example.test", "consent": true}),
+    )
+    .await;
+    assert_eq!(r.ok()["immediate"], true);
+    assert_eq!(e.sent().await.len(), before);
+    assert_eq!(
+        e.st.contact_by_email("other@example.test")
+            .await
+            .unwrap()
+            .status,
+        "subscribed"
+    );
+
+    // MCP: without a tag, with one, and without it again.
+    e.tag(&w, "Kurs").await;
+    for (args, expected) in [
+        (json!({"name": "Sidebar"}), Value::Null),
+        (json!({"way": "Sidebar", "name": "Sidebar", "tag": "kurs"}), json!("Kurs")),
+        (json!({"way": "Sidebar", "name": "Sidebar"}), json!("Kurs")),
+        (json!({"way": "Sidebar", "name": "Sidebar", "tag": ""}), Value::Null),
+    ] {
+        let (err, d, text) = e.mcp(Some(w.id), "optin_way_save", args.clone()).await;
+        assert!(!err, "{args}: {text}");
+        assert_eq!(d["tag_name"], expected, "{args}: {text}");
+    }
+}
+
 // ---------------------------------------------------------------- Sending to a tag (card 03B32A13)
 
 /// Runs the delivery loop once and returns the mails it sent.

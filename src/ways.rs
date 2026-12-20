@@ -39,8 +39,9 @@ pub struct Way {
     pub id: u64,
     pub public_id: String,
     pub name: String,
-    pub tag_id: u64,
-    pub tag_name: String,
+    /// `None`: the form signs up for the newsletter and sets no tag.
+    pub tag_id: Option<u64>,
+    pub tag_name: Option<String>,
     pub turnstile: bool,
     pub turnstile_site_key: Option<String>,
     pub confirmation_mail: bool,
@@ -72,7 +73,7 @@ impl Way {
 #[derive(Debug, Clone, Default)]
 pub struct WayInput {
     pub name: String,
-    pub tag_id: u64,
+    pub tag_id: Option<u64>,
     pub turnstile: bool,
     pub turnstile_site_key: Option<String>,
     pub integration: Option<Integration>,
@@ -89,9 +90,6 @@ pub fn check(e: &WayInput) -> Result<(), FieldError> {
     }
     if n.chars().count() > 100 {
         return Err(("name", "Der Name darf höchstens 100 Zeichen lang sein."));
-    }
-    if e.tag_id == 0 {
-        return Err(("tag_id", "Bitte wählen Sie einen Tag."));
     }
     let key = e.turnstile_site_key.as_deref().unwrap_or_default().trim();
     if e.turnstile && key.is_empty() {
@@ -113,17 +111,22 @@ pub fn check(e: &WayInput) -> Result<(), FieldError> {
     Ok(())
 }
 
-const TEST_PROOF: &str = "EXISTS (
+const TEST_PROOF: &str = "(EXISTS (
     SELECT 1 FROM tag_anmeldungen entry
     WHERE entry.mandant_id = w.mandant_id AND entry.tag_id = w.tag_id
       AND entry.email_norm = w.test_email AND entry.signup_at >= w.test_since
       AND entry.einwilligung_version = CONCAT('weg-', w.public_id)
       AND entry.widerrufen_at IS NULL
       AND (entry.confirmed_at IS NOT NULL OR entry.ohne_bestaetigung = 1)
-)";
+) OR (w.tag_id IS NULL AND EXISTS (
+    SELECT 1 FROM contacts person JOIN abos subscription ON subscription.contact_id = person.id
+    WHERE person.mandant_id = w.mandant_id AND person.email_norm = w.test_email
+      AND subscription.status = 'subscribed' AND subscription.signup_at >= w.test_since
+      AND subscription.consent_text_version = CONCAT('weg-', w.public_id)
+)))";
 
 const COLUMNS: &str = "w.id, w.public_id, w.name, w.tag_id, t.name AS tag_name, w.turnstile, \
-                       w.turnstile_site_key, COALESCE(w.confirmation_mail, t.bestaetigungsmail) AS confirmation_mail, \
+                       w.turnstile_site_key, COALESCE(w.confirmation_mail, t.bestaetigungsmail, TRUE) AS confirmation_mail, \
                        w.integration, w.published, w.test_email, w.link_host, w.link_page";
 
 fn conflict(e: sqlx::Error) -> StoreError {
@@ -143,7 +146,7 @@ fn new_public_id() -> String {
 impl Store {
     pub async fn ways(&self) -> Result<Vec<Way>, StoreError> {
         let q = format!(
-            "SELECT {COLUMNS}, {TEST_PROOF} AS tested FROM optin_ways w JOIN tags t ON t.id = w.tag_id \
+            "SELECT {COLUMNS}, {TEST_PROOF} AS tested FROM optin_ways w LEFT JOIN tags t ON t.id = w.tag_id \
              WHERE w.mandant_id = ? ORDER BY w.name"
         );
         Ok(sqlx::query_as(sqlx::AssertSqlSafe(q))
@@ -192,7 +195,7 @@ impl Store {
     pub async fn way_public(&self, public_id: &str) -> Result<(u64, Way), StoreError> {
         let q = format!(
             "SELECT w.mandant_id, {COLUMNS}, FALSE AS tested
-             FROM optin_ways w JOIN tags t ON t.id = w.tag_id AND t.mandant_id = w.mandant_id
+             FROM optin_ways w LEFT JOIN tags t ON t.id = w.tag_id AND t.mandant_id = w.mandant_id
              WHERE w.public_id = ?"
         );
         let row = sqlx::query(sqlx::AssertSqlSafe(q))
@@ -204,7 +207,8 @@ impl Store {
         Ok((customer, sqlx::FromRow::from_row(&row)?))
     }
 
-    async fn own_tag(&self, tag_id: u64) -> Result<(), StoreError> {
+    async fn own_tag(&self, tag_id: Option<u64>) -> Result<(), StoreError> {
+        let Some(tag_id) = tag_id else { return Ok(()) };
         match self.tag(tag_id).await {
             Err(StoreError::NotFound) => Err(StoreError::State("Diesen Tag gibt es nicht.".into())),
             r => r.map(|_| ()),
@@ -245,7 +249,7 @@ impl Store {
         }
         let r = sqlx::query(
             "UPDATE optin_ways
-             SET test_since = CASE WHEN tag_id <> ? OR turnstile <> ? OR NOT (turnstile_site_key <=> ?)
+             SET test_since = CASE WHEN NOT (tag_id <=> ?) OR turnstile <> ? OR NOT (turnstile_site_key <=> ?)
                    OR NOT (confirmation_mail <=> COALESCE(?, confirmation_mail))
                    THEN UTC_TIMESTAMP(3) ELSE test_since END,
                  name = ?, tag_id = ?, turnstile = ?, turnstile_site_key = ?,
@@ -353,6 +357,16 @@ pub fn install_instructions(integration: Integration) -> &'static str {
 }
 
 const CONSENT_TEXT: &str = "Ja, ich möchte informiert werden. Ich kann mich jederzeit austragen.";
+const NEWSLETTER_CONSENT_TEXT: &str =
+    "Ja, ich möchte den Newsletter erhalten. Ich kann mich jederzeit abmelden.";
+
+/// Wording next to the checkbox: a form without tag asks for the newsletter itself.
+fn consent_text(way: &Way) -> &'static str {
+    match way.tag_id {
+        Some(_) => CONSENT_TEXT,
+        None => NEWSLETTER_CONSENT_TEXT,
+    }
+}
 const IMMEDIATE_TEXT: &str = "Danke, Sie sind eingetragen.";
 const PENDING_TEXT: &str =
     "Fast geschafft: Bitte bestätigen Sie Ihre Adresse über den Link in der E-Mail.";
@@ -392,7 +406,7 @@ fn domain_snippet(public_url: &str, way: &Way, widget: &str, script: &str) -> St
     );
     let action = html_escape(&action);
     let id = format!("nl-{}", way.public_id);
-    let fields = form_fields(widget, CONSENT_TEXT);
+    let fields = form_fields(widget, consent_text(way));
     format!(
         r#"<form id="{id}" action="{action}" method="post">
 {fields}
@@ -447,13 +461,19 @@ fn php_snippet(public_url: &str, way: &Way, widget: &str, script: &str) -> Strin
         widget,
         "<?= htmlspecialchars(CONSENT_TEXT, ENT_QUOTES, 'UTF-8') ?>",
     );
+    let consent = consent_text(way);
+    let title = if way.tag_id.is_some() {
+        "Vormerken"
+    } else {
+        "Newsletter"
+    };
     format!(
         r#"<?php
 declare(strict_types=1);
 
 require __DIR__ . '/../newsletter-sdk/src/autoload.php';
 
-const CONSENT_TEXT = '{CONSENT_TEXT}';
+const CONSENT_TEXT = '{consent}';
 $message = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
@@ -481,10 +501,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vormerken</title>
+  <title>{title}</title>
 </head>
 <body>
-<h1>Vormerken</h1>
+<h1>{title}</h1>
 <form method="post">
 {fields}
   <p role="status" aria-live="polite"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></p>

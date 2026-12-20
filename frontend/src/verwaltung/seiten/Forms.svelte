@@ -29,8 +29,8 @@
   type Way = {
     id: number;
     name: string;
-    tag_id: number;
-    tag_name: string;
+    tag_id: number | null;
+    tag_name: string | null;
     integration: Integration;
     turnstile: boolean;
     turnstile_site_key: string | null;
@@ -105,7 +105,7 @@
     selected = way;
     step = next;
     name = way?.name ?? '';
-    tagId = way?.tag_id ?? tags[0]?.id ?? 0;
+    tagId = way ? (way.tag_id ?? 0) : 0;
     integration = way?.integration ?? 'domain';
     confirmationMail = way?.confirmation_mail ?? true;
     turnstile = way?.turnstile ?? false;
@@ -188,7 +188,7 @@
   async function save(event: SubmitEvent) {
     event.preventDefault();
     const payload = {
-      name: name.trim(), tag_id: tagId, integration, confirmation_mail: confirmationMail,
+      name: name.trim(), tag_id: tagId || null, integration, confirmation_mail: confirmationMail,
       turnstile, turnstile_site_key: siteKey.trim() || null,
     };
     const withAddress = canSetAddress && confirmationMail;
@@ -252,7 +252,7 @@
   };
 
   function mailLink(way: Way) {
-    return href(`/tags?mail=${way.tag_id}`);
+    return way.tag_id ? href(`/tags?mail=${way.tag_id}`) : href('/einstellungen');
   }
 </script>
 
@@ -274,11 +274,9 @@
   {:else if ways.length === 0}
     <div class="content-enter rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Formulare.</p>
-      {#if canEdit && tags.length}
+      {#if canEdit}
         <p class="mt-1 mb-0">Legen Sie eines an, zum Beispiel „Shop-Eröffnung“. Danach bekommen Sie den Code für Ihre Website.</p>
         <Button class="mt-3" onclick={() => show(null, 'create')}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
-      {:else if canEdit}
-        <p class="mt-1 mb-0">Jedes Formular setzt einen Tag. Legen Sie zuerst unter <a class="underline underline-offset-2" href={href('/tags')}>Tags</a> einen an.</p>
       {/if}
     </div>
   {:else}
@@ -291,7 +289,7 @@
               <span class="rounded-full border bg-muted px-2 py-0.5 text-xs font-medium">{way.status === 'test' ? 'Test' : 'Für alle frei'}</span>
             </div>
             <span class="mt-1 block text-sm text-muted-foreground">
-              {integrationLabel(way.integration)} · Setzt den Tag <a class="underline underline-offset-2" href={href(`/empfaenger?tag=${way.tag_id}`)}>„{way.tag_name}“</a>
+              {integrationLabel(way.integration)} · {#if way.tag_id}Setzt den Tag <a class="underline underline-offset-2" href={href(`/empfaenger?tag=${way.tag_id}`)}>„{way.tag_name}“</a>{:else}Meldet zum Newsletter an, ohne Tag{/if}
               · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : ''}{way.link_page ? ` · Bestätigung: Über Ihre Website (SDK), ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}
             </span>
           </div>
@@ -331,7 +329,7 @@
     {:else if step === 'test' && selected}
       <Dialog.Header>
         <Dialog.Title>Test für „{selected.name}“</Dialog.Title>
-        <Dialog.Description>Bis zur Freischaltung nimmt das Formular nur die Testadresse an. Beim Test wird der Tag wie im späteren Betrieb gesetzt.</Dialog.Description>
+        <Dialog.Description>Bis zur Freischaltung nimmt das Formular nur die Testadresse an. Der Test läuft wie im späteren Betrieb.</Dialog.Description>
       </Dialog.Header>
       {#if selected.tested}
         <p class="text-sm" role="status">Der Testeintrag war erfolgreich. Nach dem Freischalten können sich alle auf Ihrer Website eintragen.</p>
@@ -340,7 +338,7 @@
           event.preventDefault();
           void submit(`ways/${selected!.id}/test`, { email: email.trim() });
         }}>
-          <Field id="form-test-email" label="Testadresse" hint="Nutzen Sie eine eigene Adresse, mit der Sie sich für diesen Tag noch nicht eingetragen haben." error={fieldErrors.email}>
+          <Field id="form-test-email" label="Testadresse" hint="Nutzen Sie eine eigene Adresse, mit der Sie sich {selected.tag_id ? 'für diesen Tag' : 'für den Newsletter'} noch nicht eingetragen haben." error={fieldErrors.email}>
             <Input id="form-test-email" type="email" required maxlength={254} bind:value={email} aria-invalid={fieldErrors.email ? 'true' : undefined} aria-describedby={fieldErrors.email ? 'form-test-email-hinweis form-test-email-fehler' : 'form-test-email-hinweis'} />
           </Field>
           {#if !selected.test_email || email.trim().toLowerCase() !== selected.test_email}
@@ -363,7 +361,7 @@
     {:else if step === 'delete' && selected}
       <Dialog.Header>
         <Dialog.Title>Formular „{selected.name}“ löschen?</Dialog.Title>
-        <Dialog.Description>Wo der Code eingebaut ist, kann sich danach niemand mehr eintragen. Der Tag „{selected.tag_name}“ und alle Einträge bleiben.</Dialog.Description>
+        <Dialog.Description>Wo der Code eingebaut ist, kann sich danach niemand mehr eintragen. {selected.tag_id ? `Der Tag „${selected.tag_name}“ und alle Einträge bleiben.` : 'Alle Einträge bleiben.'}</Dialog.Description>
       </Dialog.Header>
       {#if dialogError}<Alert>{dialogError}</Alert>{/if}
       <Dialog.Footer>
@@ -404,8 +402,9 @@
             </select>
           </Field>
         {/if}
-        <Field id="form-tag" label="Tag" hint="Diesen Tag bekommt, wer sich einträgt." error={fieldErrors.tag_id}>
+        <Field id="form-tag" label="Tag" hint={tagId ? 'Diesen Tag bekommt, wer sich einträgt.' : 'Wer sich einträgt, wird zum Newsletter angemeldet und bekommt keinen Tag.'} error={fieldErrors.tag_id}>
           <select id="form-tag" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={tagId} aria-describedby={fieldErrors.tag_id ? 'form-tag-hinweis form-tag-fehler' : 'form-tag-hinweis'}>
+            <option value={0}>Kein Tag – nur zum Newsletter anmelden</option>
             {#each tags as tag (tag.id)}<option value={tag.id}>{tag.name}</option>{/each}
           </select>
         </Field>
@@ -413,9 +412,9 @@
           id="form-mail"
           bind:enabled={confirmationMail}
           enabledHint="Die Person bestätigt den Eintrag über einen Link in der Mail."
-          disabledHint="Die Person wird sofort eingetragen. Wer sich früher für diesen Tag ausgetragen hat, bestätigt den neuen Eintrag weiterhin per Mail."
+          disabledHint={tagId ? 'Die Person wird sofort eingetragen. Wer sich früher für diesen Tag ausgetragen hat, bestätigt den neuen Eintrag weiterhin per Mail.' : 'Die Person wird sofort angemeldet. Wer sich früher abgemeldet hat, bestätigt die Anmeldung weiterhin per Mail.'}
         />
-        {#if selected && tagId === selected.tag_id}
+        {#if selected && tagId === (selected.tag_id ?? 0)}
           <a class="w-fit text-sm underline underline-offset-2" href={mailLink(selected)}>Bestätigungs-Mail bearbeiten</a>
         {/if}
         <div class="flex flex-col gap-1.5">
@@ -450,7 +449,7 @@
           {/if}
           <div class="flex flex-col-reverse gap-2 sm:flex-row">
             <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
-            <Button type="submit" disabled={busy || !name.trim() || !tagId}>{busy ? 'Wird gespeichert …' : step === 'create' ? 'Anlegen' : 'Speichern'}</Button>
+            <Button type="submit" disabled={busy || !name.trim()}>{busy ? 'Wird gespeichert …' : step === 'create' ? 'Anlegen' : 'Speichern'}</Button>
           </div>
         </Dialog.Footer>
       </form>

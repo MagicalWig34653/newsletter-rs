@@ -48,6 +48,8 @@ async function nav(p, name) {
 
 // "Hier prüfen" line per image of the forms flow: what the person deciding should look at.
 const FORM_HINTS = {
+  'forms-no-tag-setup': 'Hier prüfen: Ohne Tag bleibt „Kein Tag“ gewählt; der Hinweis sagt, dass die Person zum Newsletter angemeldet wird.',
+  'forms-no-tag-list': 'Hier prüfen: In der Liste steht „Meldet zum Newsletter an, ohne Tag“.',
   'link-austragen': 'Hier prüfen: Seite hinter „Austragen“ in einer Mail an einen Tag; neu ist der Satz, was der Klick bewirkt.',
   'link-austragen-ungueltig': 'Hier prüfen: So sieht die Seite aus, wenn der Link zum Austragen nicht mehr gilt.',
   'send-draft': 'Hier prüfen: Oben ist der Tag als Empfänger angehakt, darunter steht, wer die Mail bekommt.',
@@ -649,6 +651,54 @@ try {
 } finally {
   website.closeAllConnections();
   await new Promise((resolve) => website.close(resolve));
+}
+
+// A form without tag (card 2C527233): signs up for the newsletter itself, confirmation and release work as with a tag.
+{
+  const plainName = 'Newsletter in der Fußzeile';
+  await p.getByRole('button', { name: 'Neues Formular' }).click();
+  await editor.getByLabel('Name', { exact: true }).fill(plainName);
+  assert.equal(await editor.getByLabel('Tag', { exact: true }).inputValue(), '0', 'a new form starts without tag');
+  await editor.getByText('Wer sich einträgt, wird zum Newsletter angemeldet und bekommt keinen Tag.').waitFor();
+  await bilder(p, 'forms-no-tag-setup');
+  await editor.getByRole('button', { name: 'Anlegen' }).click();
+  await editor.getByText(`Code für „${plainName}“`).waitFor();
+  const plainCode = await editor.getByLabel('Code für die Website').inputValue();
+  assert.match(plainCode, /Newsletter erhalten/);
+  await p.keyboard.press('Escape');
+  await editor.waitFor({ state: 'hidden' });
+  await formRow(plainName).getByText(/Meldet zum Newsletter an, ohne Tag/).waitFor();
+  await bilder(p, 'forms-no-tag-list');
+
+  const plainTest = 'fusszeile-test@example.test';
+  await openForm(plainName);
+  await editor.getByRole('button', { name: 'Test vorbereiten' }).click();
+  await editor.getByLabel('Testadresse').fill(plainTest);
+  await editor.getByRole('button', { name: 'Testadresse festlegen' }).click();
+  await editor.getByText(plainTest, { exact: true }).waitFor();
+  const plainSite = createServer((_, response) => {
+    response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    response.end(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Beispielpraxis</title></head><body><h1>Startseite</h1>${plainCode}</body></html>`);
+  });
+  await new Promise((resolve) => plainSite.listen(0, '127.0.0.1', resolve));
+  try {
+    const guest = await neueSeite();
+    await guest.goto(`http://127.0.0.1:${plainSite.address().port}/`);
+    await guest.getByLabel('E-Mail-Adresse').fill(plainTest);
+    await guest.getByRole('checkbox').check();
+    await guest.getByRole('button', { name: 'Eintragen' }).click();
+    await guest.getByRole('status').filter({ hasText: /Fast geschafft/ }).waitFor();
+    const confirmLink = link(await mail(plainTest, 'Bitte bestätigen Sie'), '/bestaetigen');
+    assert.equal((await fetch(`${BASE}/api/bestaetigen?token=${new URL(confirmLink).searchParams.get('token')}`)).status, 200);
+    await guest.context().close();
+    await editor.getByRole('button', { name: 'Test prüfen' }).click();
+    await editor.getByText(/Der Testeintrag war erfolgreich/).waitFor();
+    await editor.getByRole('button', { name: 'Für alle freischalten' }).click();
+    await formRow(plainName).getByText('Für alle frei', { exact: true }).waitFor();
+  } finally {
+    plainSite.closeAllConnections();
+    await new Promise((resolve) => plainSite.close(resolve));
+  }
 }
 
 // Address per form (card 77339CAF): right after the name, both ways named the same everywhere, problems at their input.

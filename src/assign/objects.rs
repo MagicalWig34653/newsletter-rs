@@ -150,7 +150,7 @@ async fn move_way(
     c: &mut MySqlConnection,
     r: &mut Run,
     way: u64,
-    tag: u64,
+    tag: Option<u64>,
 ) -> Result<(), StoreError> {
     let (name, public_id, turnstile, own_address): (String, String, bool, bool) = sqlx::query_as(
         "SELECT name, public_id, turnstile <> 0, link_host IS NOT NULL OR link_page IS NOT NULL \
@@ -270,7 +270,7 @@ async fn transfer_tag(
             .await?;
     let dest = move_tag_row(c, r, tag).await?;
     for way in ways {
-        move_way(c, r, way, dest).await?;
+        move_way(c, r, way, Some(dest)).await?;
     }
     let only: Vec<u64> = people.iter().filter(|p| p.1).map(|p| p.0).collect();
     let others: Vec<u64> = people.iter().filter(|p| !p.1).map(|p| p.0).collect();
@@ -375,12 +375,17 @@ pub(super) async fn forms(
         if done.contains(&way) {
             continue;
         }
-        let (tag, name): (u64, String) = sqlx::query_as(
+        let tagged: Option<(u64, String)> = sqlx::query_as(
             "SELECT w.tag_id, t.name FROM optin_ways w JOIN tags t ON t.id = w.tag_id WHERE w.id = ?",
         )
         .bind(way)
-        .fetch_one(&mut *c)
+        .fetch_optional(&mut *c)
         .await?;
+        let Some((tag, name)) = tagged else {
+            move_way(c, r, way, None).await?;
+            done.insert(way);
+            continue;
+        };
         let users: Vec<u64> = sqlx::query_scalar("SELECT id FROM optin_ways WHERE tag_id = ?")
             .bind(tag)
             .fetch_all(&mut *c)
@@ -399,7 +404,7 @@ pub(super) async fn forms(
                 "Der Tag „{name}“ bleibt mit seinen Einträgen bei „{}“, weil ihn auch andere Formulare nutzen.",
                 r.preview.source
             ));
-            move_way(c, r, way, dest).await?;
+            move_way(c, r, way, Some(dest)).await?;
             done.insert(way);
         }
     }
@@ -910,8 +915,17 @@ pub(super) async fn newsletter(
             .await?;
         let dest = move_tag_row(c, r, *tag).await?;
         for way in ways {
-            move_way(c, r, way, dest).await?;
+            move_way(c, r, way, Some(dest)).await?;
         }
+    }
+    let untagged: Vec<u64> = sqlx::query_scalar(
+        "SELECT id FROM optin_ways WHERE mandant_id = ? AND tag_id IS NULL ORDER BY id",
+    )
+    .bind(r.source)
+    .fetch_all(&mut *c)
+    .await?;
+    for way in untagged {
+        move_way(c, r, way, None).await?;
     }
     // nl-frei: `superadmin_gate`
     let people: Vec<u64> =

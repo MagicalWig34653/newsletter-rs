@@ -1015,7 +1015,7 @@ fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
 async fn store_signup(
     a: &App,
     kunde: &Mandant,
-    mut wahl: Vec<Newsletter>,
+    wahl: Vec<Newsletter>,
     email: String,
     source: String,
     ip: String,
@@ -1026,11 +1026,13 @@ async fn store_signup(
         Ok(mail) => !mail,
         Err(e) => return failure("Einstellung der Bestätigungs-Mail lesen", e),
     };
-    // The global limit counts per mail; what exceeds it is dropped silently (same answer).
-    wahl.retain(|_| a.allow_mail(now));
-    if wahl.is_empty() {
-        return danke(sofort);
-    }
+    let wahl = wahl
+        .into_iter()
+        .map(|n| {
+            let consent = n.einwilligung();
+            (n, consent)
+        })
+        .collect();
     let input = SignupInput {
         email,
         source,
@@ -1039,18 +1041,41 @@ async fn store_signup(
         ip,
         now,
     };
-    let abos: Vec<(u64, String)> = wahl.iter().map(|n| (n.id, n.einwilligung())).collect();
-    let (stored, tokens) = match st.signup_abos(&input, &abos, sofort).await {
-        Ok(t) => t,
-        Err(e) => return failure("Anmeldung speichern", e),
-    };
+    match signup_and_mail(a, kunde, wahl, input, sofort, None).await {
+        Ok(()) => danke(sofort),
+        Err(e) => failure("Anmeldung speichern", e),
+    }
+}
+
+/// Stores the signup for the chosen newsletters (each with its consent version) and sends the confirmation mails;
+/// shared by the signup page, the PHP library and forms without tag.
+async fn signup_and_mail(
+    a: &App,
+    kunde: &Mandant,
+    mut wahl: Vec<(Newsletter, String)>,
+    input: SignupInput,
+    immediate: bool,
+    form_base: Option<&str>,
+) -> Result<(), StoreError> {
+    // The global limit counts per mail; what exceeds it is dropped silently (same answer).
+    wahl.retain(|_| a.allow_mail(input.now));
+    if wahl.is_empty() {
+        return Ok(());
+    }
+    let abos: Vec<(u64, String)> = wahl.iter().map(|(n, v)| (n.id, v.clone())).collect();
+    let (stored, tokens) = a
+        .o
+        .store
+        .fuer(kunde.id)
+        .signup_abos(&input, &abos, immediate)
+        .await?;
     // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mails gehen im Hintergrund raus,
     // immer an die gespeicherte Adresse des Kontakts.
     if !tokens.is_empty()
         && let Some(ms) = a.standard_mailserver("Bestätigungs-Mail", kunde.id).await
     {
         for (id, token) in tokens {
-            let Some(n) = wahl.iter().find(|n| n.id == id) else {
+            let Some((n, _)) = wahl.iter().find(|(n, _)| n.id == id) else {
                 continue;
             };
             let ms = n.absender(&ms);
@@ -1058,12 +1083,12 @@ async fn store_signup(
                 &ms.absender_name,
                 n.liste(),
                 &stored,
-                &links::confirm_link(&kunde.basis(&a.o.public_url), &token),
+                &links::confirm_link(&kunde.confirm_basis(&a.o.public_url, form_base), &token),
             );
             a.outbox.send("Bestätigungs-Mail", ms, mail);
         }
     }
-    danke(sofort)
+    Ok(())
 }
 
 #[derive(Deserialize, Default)]
@@ -1536,7 +1561,31 @@ async fn submit_way(
         }
     }
     let store = a.o.store.fuer(customer.id);
-    let mut tag = match store.tag(way.tag_id).await {
+    let Some(tag_id) = way.tag_id else {
+        let newsletters = match store.newsletter_liste().await {
+            Ok(list) => list,
+            Err(error) => return failure("Read newsletters", error),
+        };
+        let wahl = newsletters
+            .into_iter()
+            .filter(|n| n.standard == 1)
+            .map(|n| (n, format!("weg-{}", way.public_id)))
+            .collect();
+        let input = SignupInput {
+            email,
+            source: clean_source(&way.name),
+            consent_version: String::new(),
+            ip,
+            now,
+        };
+        let immediate = !way.confirmation_mail;
+        let base = way.confirm_base();
+        return match signup_and_mail(a, customer, wahl, input, immediate, base.as_deref()).await {
+            Ok(()) => form_thanks(immediate),
+            Err(error) => failure("Save opt-in form entry", error),
+        };
+    };
+    let mut tag = match store.tag(tag_id).await {
         Ok(tag) => tag,
         Err(error) => return failure("Read opt-in form tag", error),
     };
