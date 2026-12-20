@@ -10,7 +10,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Einträge. Bei gesperrten und entfernten Personen steht dabei, dass Zuordnung und Gruppen gespeichert bleiben.
   Überall heißt es jetzt „Person“ statt „Benutzer“.
 - Entwurf am Laptop (ab 1280 px): Das Textfeld ist wieder höher und lässt sich größer ziehen. Die Tags zur
-  Auswahl der Empfänger öffnen sich über „Tags wählen“; wer die Mail bekommt, steht immer da.
+  Auswahl der Empfänger öffnen sich über „Tags wählen“; wer die Mail bekommt, steht immer da. Wer einen Entwurf nur ansehen darf, sieht die Vorschau jetzt ganz.
 
 ### Neu
 - Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
