@@ -176,7 +176,7 @@ async fn persons_only_here(
 }
 
 async fn in_flight(c: &mut MySqlConnection, id: u64) -> Result<i64, StoreError> {
-    // nl-frei: nur wer alle Kunden verwaltet; zählt Sendungen, die gerade an den Mailserver gehen
+    // nl-frei: only who manages all customers (`superadmin_gate`); counts mails that are just going to the mail server
     Ok(sqlx::query_scalar(
         "SELECT CAST((SELECT COUNT(*) FROM deliveries d JOIN campaigns s ON s.id = d.campaign_id \
              WHERE s.mandant_id = ? AND d.status = 'sending') \
@@ -190,7 +190,7 @@ async fn in_flight(c: &mut MySqlConnection, id: u64) -> Result<i64, StoreError> 
 }
 
 async fn summary(c: &mut MySqlConnection, id: u64, name: String) -> Result<Deletion, StoreError> {
-    // nl-frei: nur wer alle Kunden verwaltet; Zahlen für die Rückfrage vor dem Löschen
+    // nl-frei: only who manages all customers (`superadmin_gate`); numbers for the question before deleting
     let (recipients, campaigns): (i64, i64) = sqlx::query_as(
         "SELECT (SELECT COUNT(*) FROM contacts WHERE mandant_id = ?), \
                 (SELECT COUNT(*) FROM campaigns WHERE mandant_id = ?)",
@@ -303,7 +303,7 @@ struct Proof {
 /// The consent proofs of all recipients of the customer as a table (CSV, semicolons, times in UTC), to keep before
 /// deleting: who agreed to what, when, from which address.
 pub async fn consent_proofs_csv(st: &Store, id: u64) -> Result<String, StoreError> {
-    // nl-frei: nur wer alle Kunden verwaltet; Einwilligungs-Nachweise dieses Kunden
+    // nl-frei: only who manages all customers (`superadmin_gate`); consent proofs of exactly this customer
     let rows: Vec<Proof> = sqlx::query_as(
         "SELECT c.email, n.name AS list, a.status, a.source, a.signup_at, a.signup_ip, a.confirmed_at, \
                 a.confirm_ip, a.consent_text_version AS version, CAST(NULL AS CHAR) AS wording, \
