@@ -189,6 +189,8 @@ async fn run() -> Result<(), Fehler> {
     );
     installation.interne_ziele_erlauben(cfg.mailserver_intern);
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
+    installation.dns_server(cfg.dns_server);
+    installation.smtp_test_root(cfg.smtp_test_root.clone());
     if store.schema_aktuell().await? {
         env_uebernehmen(&cfg, &store, &installation).await?;
     } else {
@@ -267,7 +269,7 @@ const HILFE: &str = "Aufruf:
   newsletter campaign test ID ADRESSE    Test-Mail an genau diese Adresse; oben darin steht der Freigabe-Code
   newsletter campaign approve ID CODE    Freigeben mit dem Code der letzten Test-Mail, gibt die Zahl der Sendungen aus
   newsletter campaign pause ID           Versand anhalten
-  newsletter campaign resume ID          Versand fortsetzen
+  newsletter campaign resume ID [CODE]   Versand fortsetzen (CODE nur nach einer Textänderung)
   newsletter campaign report ID          Bericht als JSON";
 
 /// Internes Unterkommando zum Anlegen, Prüfen, Freigeben und Steuern eines Newsletters.
@@ -334,7 +336,11 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
             );
         }
         Some("pause") => store.pause_campaign(id(1)?).await?,
-        Some("resume") => store.resume_campaign(id(1)?).await?,
+        Some("resume") => {
+            store
+                .resume_campaign(id(1)?, args.get(2).map(String::as_str))
+                .await?
+        }
         Some("report") => println!("{}", serde_json::to_string(&store.report(id(1)?).await?)?),
         _ => return Err(HILFE.into()),
     }
@@ -463,6 +469,8 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
     );
     installation.interne_ziele_erlauben(cfg.mailserver_intern);
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
+    installation.dns_server(cfg.dns_server);
+    installation.smtp_test_root(cfg.smtp_test_root.clone());
     env_uebernehmen(cfg, &store, &installation).await?;
     let server = mcp_server(
         cfg,
@@ -504,6 +512,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
         // Die Kommandozeile gehört dem Betreiber des Servers: alle Newsletter.
         umfang: newsletter::rechte::Umfang::Alle,
         ziel: None,
+        tags: import::TagRights::ALL,
     };
     let mut zips: Vec<String> = vec![];
     let mut json = false;

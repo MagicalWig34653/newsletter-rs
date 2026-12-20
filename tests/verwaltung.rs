@@ -431,8 +431,8 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("POST", "/verwaltung/api/mandanten/{id}"),
     ("GET", "/verwaltung/api/installation"),
     ("POST", "/verwaltung/api/installation"),
-    ("GET", "/verwaltung/api/people/{id}"),
     ("POST", "/verwaltung/api/people/{id}/customers"),
+    ("POST", "/verwaltung/api/people/{id}/manages-all"),
     ("GET", "/verwaltung/api/assign/targets"),
     ("POST", "/verwaltung/api/assign/preview"),
     ("POST", "/verwaltung/api/assign"),
@@ -551,6 +551,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/versaende/{id}/test", c, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/mailserver", c, "versand.bearbeiten", json!({"mailserver": ms}), OK),
         ("GET", "/verwaltung/api/mailserver/auswahl", 0, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/versaende/{id}/copy", c, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/freigeben", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/anhalten", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/fortsetzen", c, "versand.freigeben", leer.clone(), ZUSTAND),
@@ -563,9 +564,14 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/benutzer/{id}/link", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/remove", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/protokoll", 0, "benutzer.verwalten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/people/{id}", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/people/{id}/name", ziel, "benutzer.verwalten", json!({"name": "Ziel neu"}), OK),
+        ("POST", "/verwaltung/api/people/{id}/email", ziel, "benutzer.verwalten", json!({"email": "ziel-neu@example.test"}), OK),
+        ("POST", "/verwaltung/api/people/{id}/sign-out", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rechte": []}), OK),
         ("POST", "/verwaltung/api/gruppen/{id}/rechte", gid, "gruppen.verwalten", json!({"rechte": []}), OK),
+        ("POST", "/verwaltung/api/gruppen/{id}", gid, "gruppen.verwalten", json!({"name": "Ziel", "beschreibung": "Neu"}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/name", nl, "newsletter.bearbeiten", json!({"name": "Neuer Name"}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
@@ -578,6 +584,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", server("Dritter"), OK),
         ("POST", "/verwaltung/api/mailserver/{id}", ms2, "mailserver.verwalten", server("Umbenannt"), OK),
+        ("POST", "/verwaltung/api/mailserver/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/standard", ms, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/loeschen", ms2, "mailserver.verwalten", leer.clone(), OK),
@@ -1334,8 +1341,14 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     let k = e.get(Some(&w), &einzeln).await.json();
     assert_eq!(k["kontakt"]["neue_adresse_abgelaufen"], true, "{k}");
     // Dieselbe Aktion kurz nach dem Senden gilt als Doppelklick (3 s); das hier ist ein neuer Entschluss.
-    tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
-    let r = aendern("Neu@example.test").await;
+    let mut r = aendern("Neu@example.test").await;
+    for _ in 0..100 {
+        if r.json()["ergebnis"] != "schon_gesendet" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        r = aendern("Neu@example.test").await;
+    }
     assert_eq!(r.json()["ergebnis"], "verworfen", "{}", r.body);
     assert!(e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.is_err());
 

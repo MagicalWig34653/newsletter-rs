@@ -115,6 +115,28 @@ async function captionBelow(p, file, text) {
   await ctx.close();
 }
 
+// The admin theme follows the media query asynchronously and animates its color changes.
+export async function setScreenshotColorScheme(page, colorScheme) {
+  await page.emulateMedia({ colorScheme });
+  await page.waitForFunction((dark) => (
+    document.documentElement.classList.contains('dark') === dark &&
+    !document.getAnimations().some((animation) => animation instanceof CSSTransition && animation.playState === 'running')
+  ), colorScheme === 'dark');
+}
+
+// A Linux browser sets text wider and higher than a Mac does, so layouts are checked a second time in a wide font.
+const WIDE_FONT = '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }';
+export async function useWideFont(page) {
+  await page.evaluate(async (css) => {
+    const sheet = new CSSStyleSheet(); // an inserted <style> would be blocked by the content security policy
+    sheet.replaceSync(css);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    await document.fonts.ready;
+    // Two frames: size observers (the mail view) react after the new layout.
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  }, WIDE_FONT);
+}
+
 /** Bildschirmfoto ohne Fokus und Hover. `voll`: ganze Seite, sonst nur das Fenster; `caption`: Zeile darunter. */
 export async function foto(p, file, { voll, handy, caption }) {
   await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());

@@ -63,7 +63,7 @@
 {:else if !d}
   <Laden form="formular" />
 {:else}
-  <form class="grid max-w-3xl gap-4" onsubmit={speichern} novalidate>
+  <form class="grid max-w-3xl items-start gap-4 lg:max-w-none lg:grid-cols-2" onsubmit={speichern} novalidate>
     <section class="grid gap-3 rounded-xl border p-5" aria-labelledby="assistent-titel">
       <div>
         <h2 id="assistent-titel" class="text-base">Zugang für den Assistenten</h2>
@@ -78,7 +78,7 @@
     <section class="grid gap-3 rounded-xl border p-5" aria-labelledby="relay-titel">
       <div>
         <h2 id="relay-titel" class="text-base">Mailserver im eigenen Netz</h2>
-        <p class="m-0 text-sm text-muted-foreground">Normalerweise nimmt das Programm nur Mailserver mit öffentlicher Adresse an. So kann kein Benutzer das Programm dazu bringen, Dienste im Haus anzusprechen. Läuft Ihr Relay im eigenen Netz (z. B. ein Postfix im selben Docker-Netz), erlauben Sie das hier.</p>
+        <p class="m-0 text-sm text-muted-foreground">Normalerweise nimmt das Programm nur Mailserver mit öffentlicher Adresse an. So kann niemand das Programm dazu bringen, Dienste im Haus anzusprechen. Läuft Ihr Relay im eigenen Netz (z. B. ein Postfix im selben Docker-Netz), erlauben Sie das hier.</p>
       </div>
       <label class="flex items-start gap-3 text-sm">
         <input type="checkbox" class="mt-0.5 size-4 shrink-0" bind:checked={internRelay} />
@@ -100,7 +100,7 @@
       </Feld>
     </section>
 
-    {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-    <div><Button type="submit" disabled={laeuft || !geaendert}>Speichern</Button></div>
+    {#if meldung}<div class="lg:col-span-2"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
+    <div class="lg:col-span-2"><Button type="submit" disabled={laeuft || !geaendert}>Speichern</Button></div>
   </form>
 {/if}

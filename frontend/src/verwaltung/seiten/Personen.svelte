@@ -9,7 +9,7 @@
   let { reiter }: { reiter: string } = $props();
 
   const alle = [
-    { id: '', titel: 'Benutzer', recht: 'benutzer.verwalten' },
+    { id: '', titel: 'Personen', recht: 'benutzer.verwalten' },
     { id: 'gruppen', titel: 'Gruppen und Rechte', recht: 'gruppen.verwalten' },
     { id: 'protokoll', titel: 'Protokoll', recht: 'benutzer.verwalten' },
   ];
@@ -18,7 +18,7 @@
   const aktiv = $derived(liste.find((r) => r.id === reiter) ? reiter : reiter === '' ? (liste[0]?.id ?? '') : null);
 </script>
 
-<Kopf titel="Personen & Rechte" text="Wer die Verwaltung nutzen darf und was. Ohne Gruppe darf ein Benutzer nichts." />
+<Kopf titel="Personen & Rechte" text="Wer die Verwaltung nutzen darf und was. Ohne Gruppe darf eine Person nichts." />
 
 <nav class="mb-6 inline-flex flex-wrap rounded-lg bg-muted p-[3px] text-sm" aria-label="Bereiche von Personen & Rechte">
   {#each liste as r (r.id)}

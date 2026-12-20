@@ -7,7 +7,7 @@
 # Aufruf: scripts/backup-db.sh [NEUER_ORDNER] [Optionen]
 #   ohne Ordner       backups/newsletter-JJJJMMTT-HHMMSS im Projektordner
 #   --dir ORDNER      wohin Sicherungen ohne eigenen Namen gehen (Standard: backups im Projektordner)
-#   --keep N          davon die letzten N behalten (Standard 14)
+#   --keep N          davon die letzten N behalten (Standard: NEWSLETTER_BACKUP_KEEP aus .env, sonst 14)
 #   --env-file DATEI  .env (Standard: im Projektordner)
 #   --stack NAME      Stackname (Standard: STACK aus .env)
 #   --compose         MariaDB des Compose-Projekts
@@ -18,7 +18,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/deploy/swarm/lib.sh"
 # shellcheck source=scripts/db-common.sh
 source "$ROOT/scripts/db-common.sh"
-ORDNER="" DIR="" KEEP=14 ENV_FILE="" STACK_ARG="" COMPOSE=0
+ORDNER="" DIR="" KEEP="" ENV_FILE="" STACK_ARG="" COMPOSE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) DIR="${2:?Wert fehlt für --dir}"; shift 2 ;;
@@ -32,9 +32,11 @@ while [ $# -gt 0 ]; do
     *) [ -z "$ORDNER" ] || fail "nur ein Ordner"; ORDNER="$1"; shift ;;
   esac
 done
-[[ $KEEP =~ ^[1-9][0-9]*$ ]] || fail "--keep: Zahl ab 1"
 [[ $COMPOSE == 1 || -n "$ENV_FILE" ]] || ENV_FILE="$ROOT/.env"
 db_zugang
+[[ -n "$KEEP" ]] || KEEP="$(env_wert NEWSLETTER_BACKUP_KEEP "$ENV_FILE")"
+KEEP="${KEEP:-14}"
+[[ $KEEP =~ ^[1-9][0-9]*$ ]] || fail "--keep bzw. NEWSLETTER_BACKUP_KEEP: Zahl ab 1"
 [[ $COMPOSE == 1 ]] || ! dienst_aktiv "${STACK}_zurueckspielen" ||
   fail "Es wird gerade zurückgespielt (${STACK}_zurueckspielen): danach erneut sichern"
 

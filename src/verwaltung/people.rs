@@ -1,0 +1,269 @@
+//! The page per person and every change made there. The limits and what happens are decided by
+//! [`crate::people`].
+
+use super::*;
+use crate::people::{self, Action};
+
+/// Hint mail to a person who now belongs to `customer`; without a mail server there, none goes out.
+pub(super) async fn hint(a: &App, customer: u64, id: u64) {
+    let Ok(person) = benutzer::benutzer(&a.o.store, id).await else {
+        return;
+    };
+    match a.o.store.mailserver_standard(customer).await {
+        Ok(Some(ms)) if !person.gesperrt => {
+            let mail = zugang_mail(&ms.absender_name, &person.email, &a.o.public_url);
+            a.outbox.send("Einladung", ms, mail);
+        }
+        Ok(_) => {}
+        Err(e) => tracing::error!("Mailserver lesen: {e}"),
+    }
+}
+
+pub(super) async fn person(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, false, Some("benutzer.verwalten"));
+    let st = a.o.store.fuer(s.mandant);
+    match people::page(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
+        Ok(p) => ok(json!(p)),
+        Err(e) => store_fehler("Person lesen", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Name {
+    name: String,
+}
+
+pub(super) async fn name(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    bestaetigt!(a, s, "Sie ändern den Namen einer Person.");
+    let w: Name = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let by = Some(s.benutzer.id);
+    match people::rename(&st, id, &w.name, by, "web", (a.o.clock)()).await {
+        Ok(()) => ok(json!({"result": "saved"})),
+        Err(e) => store_fehler("Name der Person ändern", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Address {
+    email: String,
+}
+
+/// Who already signs in hears about the new address at the old one, after asking.
+pub(super) async fn email(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    bestaetigt!(a, s, "Sie ändern die Anmelde-Adresse einer Person.");
+    let w: Address = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let by = Some(s.benutzer.id);
+    let target = format!("{id}:{}", w.email.trim());
+    let (person, new) = match people::check_email(&st, id, &w.email, by).await {
+        Ok(x) => x,
+        Err(e) => {
+            // Second click after the first one already saved the address.
+            if let Some(r) = a
+                .mail_klicks
+                .doppelt(&h, s.benutzer.id, s.mandant, "adresse", &target)
+            {
+                return r;
+            }
+            return store_fehler("Anmelde-Adresse ändern", e);
+        }
+    };
+    let mut mail = None;
+    if person.set_up
+        && !person.blocked
+        && let Some(ms) = konto_mailserver(&a, id).await
+    {
+        let click = mail_frage!(
+            a,
+            s,
+            h,
+            "adresse",
+            target,
+            MailFrage {
+                was: "Hinweis",
+                inhalt: format!("Ein Hinweis an die bisherige Adresse, dass ab jetzt {new} gilt."),
+                an: person.email.clone(),
+                betreff: address_changed_subject(&ms.absender_name),
+                absender: MailFrage::absender_von(&ms),
+                gueltig: None,
+                hinweis: None,
+                knopf: "Speichern und E-Mail senden",
+            }
+        );
+        mail = Some((click, ms));
+    }
+    match people::set_email(&st, id, &new, by, "web", (a.o.clock)()).await {
+        Ok(before) => {
+            let sent = mail.is_some();
+            if let Some((click, ms)) = mail {
+                click.fertig();
+                let m = address_changed_mail(&ms.absender_name, &before.email, &new);
+                a.outbox.send("Hinweis an die alte Anmelde-Adresse", ms, m);
+            }
+            ok(json!({"result": "saved", "mail": sent}))
+        }
+        Err(e) => store_fehler("Anmelde-Adresse ändern", e),
+    }
+}
+
+pub(super) async fn sign_out(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("benutzer.verwalten"));
+    bestaetigt!(a, s, "Sie melden eine Person von allen Geräten ab.");
+    let st = a.o.store.fuer(s.mandant);
+    match people::sign_out(&st, id, Some(s.benutzer.id), "web", (a.o.clock)()).await {
+        Ok(()) => ok(json!({"result": "signed_out"})),
+        Err(e) => store_fehler("Person abmelden", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Switch {
+    on: bool,
+}
+
+pub(super) async fn manages_all(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    bestaetigt!(a, s, "Sie ändern, wer alle Kunden verwaltet.");
+    let w: Switch = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let by = Some(s.benutzer.id);
+    match people::set_manages_all(&st, id, w.on, by, "web", (a.o.clock)()).await {
+        Ok(()) => ok(json!({"result": "saved"})),
+        Err(e) => store_fehler("Recht für alle Kunden ändern", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Wish {
+    action: String,
+    customer: u64,
+    groups: Vec<String>,
+    block: bool,
+}
+
+pub(super) async fn person_change(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    bestaetigt!(
+        a,
+        s,
+        "Sie ändern, bei welchen Kunden eine Person Zugang hat."
+    );
+    let w: Wish = koerper!(body);
+    let (customer, groups) = (w.customer, w.groups);
+    let action = match w.action.as_str() {
+        "add" => Action::Add { customer, groups },
+        "groups" => Action::Groups { customer, groups },
+        "remove" => Action::Remove {
+            customer,
+            block: w.block,
+        },
+        "unlock" => Action::Unlock,
+        _ => return fehler(StatusCode::BAD_REQUEST, "Die Anfrage ist ungültig."),
+    };
+    // As when connecting an account: who newly gets access is told by mail, after asking.
+    let mut mail = None;
+    if let Action::Add { customer, .. } = &action {
+        let p = match people::overview(&a.o.store, id).await {
+            Ok(p) => p,
+            Err(e) => return store_fehler("Person lesen", e),
+        };
+        let target = format!("{id}:{customer}");
+        let new = p
+            .customers
+            .iter()
+            .find(|k| k.id == *customer && !k.member && !p.blocked);
+        match new {
+            Some(k) => {
+                let ms = match a.o.store.mailserver_standard(k.id).await {
+                    Ok(ms) => ms,
+                    Err(e) => return failure("Mailserver lesen", e),
+                };
+                if let Some(ms) = ms {
+                    let click = mail_frage!(
+                        a,
+                        s,
+                        h,
+                        "kunde",
+                        target,
+                        MailFrage {
+                            was: "Hinweis",
+                            inhalt: format!(
+                                "Ein Hinweis, dass die Person jetzt auch bei {} Zugang hat.",
+                                k.name
+                            ),
+                            an: p.email.clone(),
+                            betreff: zugang_betreff(&ms.absender_name),
+                            absender: MailFrage::absender_von(&ms),
+                            gueltig: None,
+                            hinweis: Some("Kein neuer Link; angemeldet wird wie bisher.".into()),
+                            knopf: "Speichern und E-Mail senden",
+                        }
+                    );
+                    let m = zugang_mail(&ms.absender_name, &p.email, &a.o.public_url);
+                    mail = Some((click, ms, m));
+                }
+            }
+            None => {
+                if let Some(r) =
+                    a.mail_klicks
+                        .doppelt(&h, s.benutzer.id, s.mandant, "kunde", &target)
+                {
+                    return r;
+                }
+            }
+        }
+    }
+    match people::change(
+        &a.o.store,
+        id,
+        &action,
+        Some(s.benutzer.id),
+        "web",
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(people::Outcome::Saved) => {
+            let sent = mail.is_some();
+            if let Some((click, ms, m)) = mail {
+                click.fertig();
+                a.outbox.send("Einladung", ms, m);
+            }
+            ok(json!({"result": "saved", "mail": sent}))
+        }
+        Ok(people::Outcome::Blocked) => ok(json!({"result": "blocked", "mail": false})),
+        Ok(people::Outcome::LastCustomer(t)) => api(
+            StatusCode::CONFLICT,
+            json!({"fehler": t, "last_customer": true}),
+        ),
+        Err(e) => store_fehler("Kunden der Person ändern", e),
+    }
+}

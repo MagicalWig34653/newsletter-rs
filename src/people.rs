@@ -1,14 +1,17 @@
-//! The page per person: all customers with their groups; add, remove, change groups, unlock. Moving a person to
-//! another customer is [`crate::assign`]. Only for who manages all customers.
+//! The page per person: what is known about them and every change to them, in every state (active, invited,
+//! locked, removed). Who manages all customers sees all of them there and may add and remove customers; a
+//! customer's administration sees its own. Moving a person to another customer is [`crate::assign`].
 
 use crate::assign::superadmin_gate;
 use crate::benutzer::{
-    self, Benutzer, LETZTER, SELBST, entsperren_als, gruppen_setzen_als, mit_verwalter,
-    mitgliedschaft, protokollieren, require_person, riegel, sperren_als, verwalter_zahl,
+    self, Benutzer, LETZTER, SCHON_DA, SELBST, Sitzungen, entsperren_als, gruppen_setzen_als,
+    konto_pruefen, mit_verwalter, mitgliedschaft, name_ok, protokollieren, require_person, riegel,
+    sitzungen_loeschen, sperren_als, verwalter_ids, verwalter_zahl,
 };
 use crate::store::{Store, StoreError};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 /// One customer as seen by a person.
 #[derive(Debug, Clone, Serialize)]
@@ -20,6 +23,8 @@ pub struct CustomerAccess {
     pub groups: Vec<String>,
     /// The person's groups there.
     pub selected: Vec<String>,
+    /// Groups the acting person cannot give or take, each with the reason; only in [`page`].
+    pub locked: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -28,10 +33,14 @@ pub struct Person {
     pub email: String,
     pub name: String,
     pub blocked: bool,
+    /// Locked because the person was removed from their only customer.
+    pub removed: bool,
     /// Has set up a sign-in (otherwise the invitation is still open).
     pub set_up: bool,
     pub manages_all: bool,
-    /// Why the access is blocked; only in [`overview`].
+    pub created_at: NaiveDateTime,
+    pub last_login_at: Option<NaiveDateTime>,
+    /// Why the access is blocked; only in [`overview`] and [`page`].
     pub block: Option<Block>,
     pub customers: Vec<CustomerAccess>,
 }
@@ -50,11 +59,36 @@ fn person_of(p: Benutzer, customers: Vec<CustomerAccess>) -> Person {
         email: p.email,
         name: p.name,
         blocked: p.gesperrt,
+        removed: p.removed,
+        created_at: p.angelegt,
+        last_login_at: p.letzte_anmeldung,
         set_up: p.eingerichtet,
         manages_all: p.superadmin,
         block: None,
         customers,
     }
+}
+
+/// One customer as the person has it.
+async fn customer_access(
+    st: &Store,
+    id: u64,
+    customer: crate::mandanten::Mandant,
+    member: bool,
+) -> Result<CustomerAccess, StoreError> {
+    let s = st.fuer(customer.id);
+    Ok(CustomerAccess {
+        id: customer.id,
+        member,
+        groups: benutzer::gruppen(&s)
+            .await?
+            .into_iter()
+            .map(|g| g.name)
+            .collect(),
+        selected: benutzer::benutzer(&s, id).await?.gruppen,
+        name: customer.name,
+        locked: BTreeMap::new(),
+    })
 }
 
 /// The person with all customers (also those without access), the first customer first.
@@ -63,46 +97,536 @@ pub async fn overview(st: &Store, id: u64) -> Result<Person, StoreError> {
     let member_of = memberships(st, id).await?;
     let mut customers = Vec::new();
     for m in crate::mandanten::liste(st).await? {
-        let s = st.fuer(m.id);
-        customers.push(CustomerAccess {
-            id: m.id,
-            member: member_of.contains(&m.id),
-            groups: benutzer::gruppen(&s)
-                .await?
-                .into_iter()
-                .map(|g| g.name)
-                .collect(),
-            selected: benutzer::benutzer(&s, id).await?.gruppen,
-            name: m.name,
-        });
+        let member = member_of.contains(&m.id);
+        customers.push(customer_access(st, id, m, member).await?);
     }
     let mut person = person_of(person, customers);
     if person.blocked {
-        person.block = block_of(st, id).await?;
+        person.block = block_of(st, id, None).await?;
     }
     Ok(person)
 }
 
-/// The latest block in the audit log, whichever customer it was written at.
-async fn block_of(st: &Store, id: u64) -> Result<Option<Block>, StoreError> {
-    // nl-frei: the account is blocked as a whole; only for `superadmin_gate`
-    let row: Option<(String, Option<String>, chrono::NaiveDateTime)> = sqlx::query_as(
+/// The latest block in the audit log, at one customer or at any.
+async fn block_of(st: &Store, id: u64, only: Option<u64>) -> Result<Option<Block>, StoreError> {
+    // nl-frei: the account is blocked as a whole; a customer's administration only gets its own entries
+    let row: Option<(String, Option<String>, NaiveDateTime)> = sqlx::query_as(
         "SELECT a.details, u.name, a.at FROM audit_log a LEFT JOIN users u ON u.id = a.user_id \
          WHERE a.action = 'benutzer.sperren' AND a.object_type = 'user' AND a.object_id = ? \
-         ORDER BY a.id DESC LIMIT 1",
+         AND (? IS NULL OR a.mandant_id = ?) ORDER BY a.id DESC LIMIT 1",
     )
     .bind(id)
+    .bind(only)
+    .bind(only)
     .fetch_optional(st.pool())
     .await?;
     Ok(row.map(|(reason, by, at)| Block {
         reason: if reason.is_empty() {
-            "In der Benutzerliste gesperrt".into()
+            "In der Verwaltung gesperrt".into()
         } else {
             reason
         },
         by,
         at: at.and_utc(),
     }))
+}
+
+// ---------------------------------------------------------------- What the page shows
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Passkey {
+    pub name: String,
+    pub created_at: NaiveDateTime,
+    pub last_used_at: Option<NaiveDateTime>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SignIn {
+    pub passkeys: Vec<Passkey>,
+    pub password: bool,
+    pub second_step: bool,
+    /// An unused setup link and until when it works.
+    pub invitation_until: Option<NaiveDateTime>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Session {
+    pub device: String,
+    pub last_seen: NaiveDateTime,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Devices {
+    pub sessions: Vec<Session>,
+    /// Devices that skip the sign-in steps for a while.
+    pub remembered: i64,
+    /// Names of connected assistants.
+    pub assistants: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Activity {
+    pub at: NaiveDateTime,
+    pub by: Option<String>,
+    /// `web`, `mcp` or `cli`.
+    pub way: String,
+    pub action: String,
+    pub details: String,
+    /// Where it happened.
+    pub customer: Option<String>,
+}
+
+/// What the acting person may do; a reason says why not.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct May {
+    /// Change name and address, send a setup link, sign out everywhere.
+    pub account: Option<String>,
+    /// Lock and unlock.
+    pub lock: Option<String>,
+    /// Take the access to the chosen customer away (only for a customer's administration).
+    pub remove: bool,
+    pub manages_all: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Page {
+    pub person: Person,
+    pub customers: Vec<CustomerAccess>,
+    pub own: bool,
+    /// The customer to send lock, unlock and setup link for (`X-Mandant`).
+    pub account_customer: u64,
+    pub created_by: Option<String>,
+    pub sign_in: SignIn,
+    pub devices: Devices,
+    /// Entries of the audit log about this person, newest first.
+    pub activity: Vec<Activity>,
+    pub may: May,
+}
+
+const OWN: &str =
+    "Das ist Ihr eigener Zugang. Name, Adresse und Geräte ändern Sie unter „Mein Konto“.";
+const ONLY_MANAGER: &str = "Einzige Person, die Personen verwalten darf.";
+
+/// The page as `actor` may see it; `None`: a local test or the operator, who sees everything. Without the
+/// right to manage all customers only members of the chosen customer exist, with that customer alone.
+pub async fn page(
+    st: &Store,
+    id: u64,
+    actor: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<Page, StoreError> {
+    let everything = match actor {
+        Some(a) => benutzer::ist_superadmin(st, a).await?,
+        None => true,
+    };
+    let member_of = memberships(st, id).await?;
+    if !everything && !member_of.contains(&st.mandant()) {
+        return Err(StoreError::NotFound);
+    }
+    let only = (!everything).then(|| st.mandant());
+    let mut person = person_of(benutzer::benutzer(st, id).await?, Vec::new());
+    let own = actor == Some(id);
+    let account_store = account_store(st, actor, id).await?;
+
+    let mut customers = Vec::new();
+    for m in crate::mandanten::liste(st).await? {
+        if only.is_some_and(|c| c != m.id) {
+            continue;
+        }
+        let s = st.fuer(m.id);
+        let member = member_of.contains(&m.id);
+        let mut access = customer_access(st, id, m, member).await?;
+        if let Some(a) = actor {
+            let groups = benutzer::gruppen(&s).await?;
+            let ids: Vec<u64> = groups.iter().map(|g| g.id).collect();
+            let reach = benutzer::reach(&s, a, &[], &ids).await?;
+            access.locked = groups
+                .into_iter()
+                .filter_map(|g| Some((g.name, reach.locked.get(&g.id)?.clone())))
+                .collect();
+        }
+        customers.push(access);
+    }
+    person.customers = customers.clone();
+    if person.blocked {
+        person.block = block_of(st, id, only).await?;
+    }
+
+    let account = if own {
+        Some(OWN.to_string())
+    } else {
+        match may_edit_account(&account_store, id, actor).await {
+            Ok(()) => None,
+            Err(StoreError::State(t) | StoreError::Forbidden(t)) => Some(t),
+            Err(e) => return Err(e),
+        }
+    };
+    let mut may = May {
+        lock: if own {
+            Some("Sich selbst kann man nicht sperren.".into())
+        } else {
+            account.clone()
+        },
+        manages_all: everything && !own,
+        ..May::default()
+    };
+    if may.lock.is_none() && !person.blocked {
+        for m in &member_of {
+            if verwalter_ids(&st.fuer(*m)).await? == [id] {
+                may.lock = Some(ONLY_MANAGER.into());
+            }
+        }
+    }
+    if !everything
+        && !own
+        && !person.removed
+        && let Some(a) = actor
+    {
+        may.remove =
+            benutzer::check_person(st, a, id).await.is_ok() && verwalter_ids(st).await? != [id];
+    }
+    may.account = account;
+
+    // Who must not change the account does not get to look into it either.
+    let open = own || may.account.is_none();
+    let created_by = if open {
+        sqlx::query_scalar(
+            "SELECT c.name FROM users u JOIN users c ON c.id = u.created_by WHERE u.id = ?",
+        )
+        .bind(id)
+        .fetch_optional(st.pool())
+        .await?
+    } else {
+        None
+    };
+    Ok(Page {
+        customers,
+        own,
+        account_customer: account_store.mandant(),
+        created_by,
+        sign_in: if open {
+            sign_in(st, id, now).await?
+        } else {
+            SignIn::default()
+        },
+        devices: if open {
+            devices(st, id, now).await?
+        } else {
+            Devices::default()
+        },
+        activity: activity(st, id, only).await?,
+        may,
+        person,
+    })
+}
+
+async fn sign_in(st: &Store, id: u64, now: DateTime<Utc>) -> Result<SignIn, StoreError> {
+    let (password, second_step): (bool, bool) = sqlx::query_as(
+        "SELECT passwort_hash IS NOT NULL, totp_seit IS NOT NULL FROM users WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(st.pool())
+    .await?;
+    let invitation_until = sqlx::query_scalar(
+        "SELECT MAX(expires_at) FROM setup_links WHERE user_id = ? AND used_at IS NULL AND expires_at >= ?",
+    )
+    .bind(id)
+    .bind(crate::store::millis(now))
+    .fetch_one(st.pool())
+    .await?;
+    Ok(SignIn {
+        passkeys: crate::passkey::liste(st, id)
+            .await?
+            .into_iter()
+            .map(|p| Passkey {
+                name: p.name,
+                created_at: p.angelegt,
+                last_used_at: p.zuletzt,
+            })
+            .collect(),
+        password,
+        second_step,
+        invitation_until,
+    })
+}
+
+async fn devices(st: &Store, id: u64, now: DateTime<Utc>) -> Result<Devices, StoreError> {
+    let sessions = benutzer::angemeldete_geraete(st, id, 0, now)
+        .await?
+        .into_iter()
+        .map(|s| Session {
+            device: s.geraet,
+            last_seen: s.zuletzt,
+        })
+        .collect();
+    let remembered =
+        sqlx::query_scalar("SELECT COUNT(*) FROM geraete WHERE user_id = ? AND expires_at >= ?")
+            .bind(id)
+            .bind(crate::store::millis(now))
+            .fetch_one(st.pool())
+            .await?;
+    let assistants = sqlx::query_scalar(
+        "SELECT DISTINCT c.name FROM oauth_tokens t JOIN oauth_clients c ON c.id = t.client_id \
+         WHERE t.user_id = ? AND t.revoked_at IS NULL AND t.expires_at >= ? ORDER BY c.name",
+    )
+    .bind(id)
+    .bind(crate::store::millis(now))
+    .fetch_all(st.pool())
+    .await?;
+    Ok(Devices {
+        sessions,
+        remembered,
+        assistants,
+    })
+}
+
+async fn activity(st: &Store, id: u64, only: Option<u64>) -> Result<Vec<Activity>, StoreError> {
+    // nl-frei: history of one account; a customer's administration only gets its own entries
+    type Row = (
+        NaiveDateTime,
+        Option<String>,
+        String,
+        String,
+        String,
+        Option<String>,
+    );
+    // ponytail: the newest 200 entries of one person, paging once someone has more
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT a.at, u.name, a.actor, a.action, a.details, m.name FROM audit_log a \
+         LEFT JOIN users u ON u.id = a.user_id LEFT JOIN mandanten m ON m.id = a.mandant_id \
+         WHERE a.object_type = 'user' AND a.object_id = ? \
+         AND (? IS NULL OR a.mandant_id = ?) ORDER BY a.id DESC LIMIT 200",
+    )
+    .bind(id)
+    .bind(only)
+    .bind(only)
+    .fetch_all(st.pool())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(at, by, way, action, details, customer)| Activity {
+            at,
+            by,
+            way,
+            action,
+            details,
+            customer,
+        })
+        .collect())
+}
+
+// ---------------------------------------------------------------- Changes to the account
+
+/// The customer whose rules and audit log apply to the account: the chosen one, or for who manages all
+/// customers the person's first one if they are not with the chosen one.
+pub async fn account_store(st: &Store, actor: Option<u64>, id: u64) -> Result<Store, StoreError> {
+    let member_of = memberships(st, id).await?;
+    let everything = match actor {
+        Some(a) => benutzer::ist_superadmin(st, a).await?,
+        None => true,
+    };
+    Ok(match member_of.first() {
+        Some(first) if everything && !member_of.contains(&st.mandant()) => st.fuer(*first),
+        _ => st.clone(),
+    })
+}
+
+/// The same limits as for locking: members of the customer, nobody who may do more than the actor, and
+/// people of several customers only for who manages all of them.
+async fn may_edit_account(st: &Store, id: u64, actor: Option<u64>) -> Result<(), StoreError> {
+    konto_pruefen(st, id, actor).await?;
+    let mut conn = st.pool().acquire().await?;
+    require_person(&mut conn, st.mandant(), actor, id).await
+}
+
+/// Opens a change to someone else's account; the own one is changed under "Mein Konto".
+async fn account_change<'a>(
+    st: &'a Store,
+    id: u64,
+    actor: Option<u64>,
+) -> Result<(Store, Benutzer, sqlx::Transaction<'a, sqlx::MySql>), StoreError> {
+    if actor == Some(id) {
+        return Err(StoreError::State(OWN.into()));
+    }
+    let st_account = account_store(st, actor, id).await?;
+    konto_pruefen(&st_account, id, actor).await?;
+    let person = benutzer::benutzer(&st_account, id).await?;
+    let mut tx = st.pool().begin().await?;
+    riegel(&mut tx).await?;
+    require_person(&mut tx, st_account.mandant(), actor, id).await?;
+    Ok((st_account, person, tx))
+}
+
+/// The audit entry of an account change and the commit.
+async fn finish(
+    mut tx: sqlx::Transaction<'_, sqlx::MySql>,
+    st: &Store,
+    id: u64,
+    (by, way): (Option<u64>, &str),
+    (action, details): (&str, &str),
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    protokollieren(
+        &mut *tx,
+        st.mandant(),
+        by,
+        way,
+        action,
+        ("user", Some(id)),
+        details,
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn rename(
+    st: &Store,
+    id: u64,
+    name: &str,
+    by: Option<u64>,
+    way: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let name = name_ok(name)?;
+    let (account, _, mut tx) = account_change(st, id, by).await?;
+    sqlx::query("UPDATE users SET name = ? WHERE id = ?")
+        .bind(name)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    finish(tx, &account, id, (by, way), ("user.rename", ""), now).await
+}
+
+/// The new sign-in address, checked: for the dialog before the mail and for the change itself.
+pub async fn check_email(
+    st: &Store,
+    id: u64,
+    email: &str,
+    by: Option<u64>,
+) -> Result<(Person, String), StoreError> {
+    let email = crate::web::normalize_email(email.trim())
+        .ok_or_else(|| StoreError::State("Bitte eine gültige E-Mail-Adresse eingeben.".into()))?;
+    if by == Some(id) {
+        return Err(StoreError::State(OWN.into()));
+    }
+    let account = account_store(st, by, id).await?;
+    may_edit_account(&account, id, by).await?;
+    let person = benutzer::benutzer(&account, id).await?;
+    if person.email == email {
+        return Err(StoreError::State(
+            "Das ist schon die Adresse dieser Person.".into(),
+        ));
+    }
+    let taken: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email_norm = ? AND id <> ?")
+            .bind(crate::store::norm_key(&email))
+            .bind(id)
+            .fetch_one(st.pool())
+            .await?;
+    if taken > 0 {
+        return Err(StoreError::State(SCHON_DA.into()));
+    }
+    Ok((person_of(person, Vec::new()), email))
+}
+
+/// Sets the sign-in address at once. Setup links, pending changes and remembered devices of the old address
+/// no longer count; running sessions stay. Returns the person as before.
+pub async fn set_email(
+    st: &Store,
+    id: u64,
+    email: &str,
+    by: Option<u64>,
+    way: &str,
+    now: DateTime<Utc>,
+) -> Result<Person, StoreError> {
+    let (before, email) = check_email(st, id, email, by).await?;
+    let (account, _, mut tx) = account_change(st, id, by).await?;
+    sqlx::query("UPDATE users SET email = ? WHERE id = ?")
+        .bind(&email)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| match e.as_database_error() {
+            Some(d) if d.is_unique_violation() => StoreError::State(SCHON_DA.into()),
+            _ => e.into(),
+        })?;
+    crate::anmeldung::offene_wege_schliessen(&mut tx, id).await?;
+    crate::anmeldung::alles_vergessen(&mut tx, id).await?;
+    finish(tx, &account, id, (by, way), ("user.email", ""), now).await?;
+    Ok(before)
+}
+
+/// Ends every session, remembered device, pending sign-in and assistant connection.
+pub async fn sign_out(
+    st: &Store,
+    id: u64,
+    by: Option<u64>,
+    way: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let (account, _, mut tx) = account_change(st, id, by).await?;
+    sitzungen_loeschen(&mut *tx, Sitzungen::alle(id)).await?;
+    crate::anmeldung::alles_vergessen(&mut tx, id).await?;
+    crate::anmeldung::assistenten_trennen(&mut tx, id, now).await?;
+    finish(tx, &account, id, (by, way), ("user.sign_out", ""), now).await
+}
+
+/// Gives or takes the right to manage all customers; only who has it, and never for oneself, so one remains.
+pub async fn set_manages_all(
+    st: &Store,
+    id: u64,
+    on: bool,
+    by: Option<u64>,
+    way: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    superadmin_gate(st, by).await?;
+    if by == Some(id) {
+        return Err(StoreError::State(
+            "Das Recht, alle Kunden zu verwalten, ändert jemand anderes für Sie.".into(),
+        ));
+    }
+    let (account, person, mut tx) = account_change(st, id, by).await?;
+    let (password, second_step, passkeys): (bool, bool, i64) = sqlx::query_as(
+        "SELECT passwort_hash IS NOT NULL, totp_seit IS NOT NULL, \
+         (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = u.id) FROM users u WHERE u.id = ? FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if on && password && !second_step && passkeys == 0 {
+        return Err(StoreError::State(format!(
+            "Wer alle Kunden verwaltet, braucht zum Passwort eine zweite Stufe. {} richtet sie zuerst unter „Mein Konto“ ein oder legt einen Passkey an.",
+            person.name
+        )));
+    }
+    if !on && person.kunden == 0 {
+        return Err(StoreError::State(format!(
+            "Bitte {} zuerst einem Kunden zuordnen, sonst bliebe kein Zugang.",
+            person.name
+        )));
+    }
+    sqlx::query("UPDATE users SET superadmin = ? WHERE id = ?")
+        .bind(on)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    // A password session without a second step must not become one that manages everything.
+    if on && !second_step {
+        sitzungen_loeschen(&mut *tx, Sitzungen::alle(id)).await?;
+    }
+    let details = if on { "erteilt" } else { "entzogen" };
+    finish(
+        tx,
+        &account,
+        id,
+        (by, way),
+        ("user.manages_all", details),
+        now,
+    )
+    .await
 }
 
 #[derive(Debug, Clone)]
@@ -132,7 +656,7 @@ pub enum Outcome {
 }
 
 /// Customer ids of the person, ascending.
-async fn memberships(st: &Store, user_id: u64) -> Result<Vec<u64>, StoreError> {
+pub(crate) async fn memberships(st: &Store, user_id: u64) -> Result<Vec<u64>, StoreError> {
     Ok(sqlx::query_scalar(
         "SELECT mandant_id FROM mandant_mitglieder WHERE user_id = ? ORDER BY mandant_id",
     )

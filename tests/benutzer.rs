@@ -389,7 +389,7 @@ async fn letzter_verwalter_nicht_sperrbar() {
         .find(|g| g.name == "Verwaltung")
         .unwrap()
         .id;
-    let e = benutzer::gruppe_setzen(&st, gid, &["kontakte.lesen"], None, Some(a), t0())
+    let e = benutzer::gruppe_setzen(&st, gid, &["kontakte.lesen"], None, "web", Some(a), t0())
         .await
         .unwrap_err();
     assert!(matches!(e, StoreError::State(_)), "{e}");

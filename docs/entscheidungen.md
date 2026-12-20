@@ -1825,6 +1825,161 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - Damit erledigt: die beiden Punkte „Offen gegenüber dem Konzept“ oben. Weiter offen: der „Betriebsstatus“ auf der
   Kundenkarte; ein Ausfall erscheint am betroffenen Versand und in der Übersicht.
 
+## 2026-12-20 – Jede Person in jedem Zustand bearbeitbar (Karte 325F6B9C)
+
+Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).
+
+- **Eine Seite je Person für alle mit „Benutzer verwalten“:** `#/personen/person/{id}`. Wer alle Kunden verwaltet, sieht
+  alle Kunden der Person, die Verwaltung eines Kunden nur ihren eigenen und nur dessen Mitglieder. **Grund:** ein Weg für
+  alle statt Liste mit Knöpfen für die einen und Seite für die anderen.
+- **Die Liste hat je Person nur „Bearbeiten“.** Gruppen, Sperren, Entsperren, Einrichtungslink und Entfernen stehen auf
+  der Seite; das Fenster „Gruppen ändern“ entfällt. Das Einladen bleibt an der Liste.
+- **Die Anmelde-Adresse ändert die Verwaltung direkt**, ohne Bestätigungs-Klick der Person. Wer schon eingerichtet und
+  nicht gesperrt ist, bekommt nach Rückfrage einen Hinweis an die alte Adresse; offene Links dorthin verfallen.
+  **Grund:** Der häufigste Anlass ist ein Tippfehler oder ein verlorenes Postfach; ein Klick an der alten oder neuen
+  Adresse wäre dann nicht möglich.
+- **Gesperrte Personen lassen sich wie alle anderen ändern.** Nur „einem anderen Kunden zuweisen“ verlangt weiter erst
+  das Entsperren; hinzufügen und entfernen geht.
+- **Die eigene Seite ist am Zugang nur lesbar** (ändern unter „Mein Konto“).
+- **„Verwaltet alle Kunden“ vergibt nur, wer es selbst hat,** nicht für sich selbst, und nur an jemanden mit Passkey oder
+  zweiter Stufe zum Passwort.
+
+## 2026-12-20 – Server-Ordner nur mit Branch `deploy`, ohne Geschichte (Karte 9CF3423A)
+
+- **Klonen und Holen:** `git clone --depth 1 --single-branch -b deploy`; neue Betriebsdateien mit
+  `scripts/pull-deploy.sh` (dieselbe Funktion nutzt `update.sh`), nicht mit `git pull`. Grund: Ohne das holt der
+  Server jeden Branch samt Bildern und PDFs (rund 800 MB statt unter 1 MB).
+- **Bestand:** einmalig nach der Anleitung „Bestehenden Ordner verkleinern“, an Ort und Stelle. Grund: `.env`,
+  `backups/` und eigene Branches müssen nicht umziehen.
+- **Prüfung auf eigene Commits:** vorher wird die ganze Geschichte nur von `deploy` geholt (klein). Grund: Nach einem
+  flachen Fetch von Hand sah ein unveränderter Ordner aus wie einer mit eigenen Commits. Die Versions-Tags `v*`
+  hielten dabei allein rund 370 MB fest.
+- **Sicherungen** bleiben in `backups/` im Projektordner; Anzahl über `NEWSLETTER_BACKUP_KEEP` (Standard 14). Grund:
+  Begrenzt war schon, nur nicht einstellbar; `update.sh`, `healthcheck.sh` und `restore-db.sh` arbeiten dort.
+- **Keine großen PDFs/Bilder** mehr committen (ab 200 KB an die Karte); Historie wird nicht umgeschrieben. Gemergte
+  Branches werden gelöscht. Grund: Jeder volle Klon lädt sie mit.
+
+## 2026-12-20 – Eigener Mailserver wird nachträglich gemeinsam (535C313E)
+
+- **Entscheidung:** Wer alle Kunden verwaltet, macht beim Bearbeiten aus dem eigenen Mailserver eines Kunden einen
+  gemeinsamen. Es bleibt dieselbe Zeile: Passwort, Grenzen und offene Versände hängen weiter daran; war er beim
+  Kunden Standard, bleibt er das. Der umgekehrte Weg ist nicht vorgesehen. **Grund:** Sonst müsste man den Server
+  neu anlegen und das Passwort neu eintragen; zurück wäre offen, welchem Kunden die Zugangsdaten gehören.
+- **Entscheidung:** Beim Freigeben bleiben Zugangsdaten und Absender unverändert, und schon freigegebene Versände des
+  bisherigen Kunden behalten den geprüften Stand. **Grund:** Änderungen an einem benutzten gemeinsamen Server brauchen
+  eine Test-Mail (E452AA2C); das Freigeben darf daran nicht vorbeiführen.
+
+## 2026-12-20 – Verbindung und DNS prüfen: auf „Mailserver“, ohne Mail (535C313E)
+
+- **Entscheidung (Auftrag Lino 20.12.):** „Verbindung testen“ je Mailserver prüft Verbindung, Anmeldung, Absender und
+  die Domain-Einträge SPF, DKIM, DMARC und MX. Ersetzt für diese vier Einträge „Die automatische Prüfung kommt auf die
+  Seite ‚Zustellung‘“ (18.12., Paket A aus `konzept/zustellbarkeit.md`). Prüf-Mail, Rückwärtsauflösung und Sperrlisten
+  bleiben bei Paket C; eine spätere Seite „Zustellung“ zeigt höchstens den Stand und verweist hierher.
+  **Grund:** Die Prüfung gehört zum Einrichten des Servers, und sie steht an genau einer Stelle.
+- **Entscheidung:** Beim Absender meldet das Programm nur `MAIL FROM` an und nimmt es zurück; geprüft wird der
+  gespeicherte Stand. **Grund:** Keine Mail, und das gespeicherte Passwort geht nie an ein ungespeichertes Ziel.
+
+## 2026-12-20 – Überblicksseiten ohne senkrechtes Scrollen (Karte CF59EC27)
+
+- **Entscheidung:** Ab 1024 × 640 ist eine Seite mit langem Teil (`.page-scroll`) genau so hoch wie das Fenster;
+  nur dieser Teil (Liste, Karten) scrollt, Kopf, Filter und Knöpfe bleiben stehen. Ein gemeinsamer Weg in
+  `verwaltung.css`, keine Höhenrechnung je Seite. Entwurf und Versand stehen ab 1280 px nebeneinander
+  (`.page-columns`); beim Entwurf: Schreiben, Vorschau, „Test und Freigabe“. Kleinere Fenster und Handys
+  scrollen wie bisher.
+- **Grund:** Lino 20.12.: „entweder oben oder unten ein Stück verdeckt und man scrollt immer hin und her“.
+- **Einstellungen und Mein Konto** sind lange Formulare, keine Überblicksseiten; sie scrollen weiter. Ohne
+  Scrollen ginge dort nur mit Reitern (Umbau, nicht Teil dieser Karte).
+- **Beim Entwurf gehört die Höhe dem Textfeld** (Abnahme 20.12.): Die Tag-Auswahl ist nebeneinander zugeklappt
+  („Tags wählen“), der Satz, wer die Mail bekommt, steht immer da. Das Textfeld ist bei 1280 × 800 mindestens
+  260 px hoch (rund 12 Zeilen, vorher 6) und lässt sich größer ziehen; dann scrollt die Spalte, nicht die Seite.
+- **Beleg:** `e2e/layout.mjs` misst jede Seite bei 1440 × 900 und 1280 × 800.
+
+## 2026-12-20 – Tests warten auf Zustand, nicht auf Zeit (Karte A1355D21)
+
+Entscheidung: Tests schlafen keine feste Zeit, um etwas abzuwarten. „Es passiert nichts“ wird geprüft, nachdem
+eine danach angestoßene Kontrollaktion durch denselben Weg angekommen ist (`wait_for_outbox`,
+`wait_for_delivery_pass` in `tests/e2e.rs`); sonst wird der Zustand abgefragt (mit Obergrenze).
+Grund: Feste Wartezeiten sind auf lahmen Läufern zu kurz und auf schnellen verschenkt.
+
+## 2026-12-20 – Empfänger filtern (57365F12, Konzept 8)
+
+- Die Liste und MCP `contacts` nutzen dieselbe Seitenabfrage und denselben Satz. Export und Auswahl aller Treffer
+  verwenden ebenfalls `ContactFilter`, damit kein Weg die drei Tag-Fächer anders auswertet. Alte Links mit einem Tag
+  oder einem Status bleiben lesbar. In der Adresse stehen Listen als kommagetrennte Werte, im MCP als Felder von Werten.
+- Ein Tag gehört jeweils in ein Fach. Erst „Treffer anzeigen“ übernimmt die Vorschau, damit ein Abbruch die Liste
+  und den Zurück-Verlauf unverändert lässt. Gruppen und Herkunft sind auf Leserechte für alle Newsletter beschränkt.
+- Der Zeitraum umfasst beide Kalendertage in Europe/Berlin. Die Obergrenze ist der nächste Tagesbeginn, damit
+  am Tag der Zeitumstellung auch bei 23 oder 25 Stunden die richtigen Eintragungen zählen.
+
+## 2026-12-20 – Alles später bearbeitbar (Karte D3F4F627)
+
+- **Entscheidung (Auftrag Lino 20.12.):** Ein angehaltener Versand lässt sich in Betreff, Text und HTML ändern, nicht
+  in Empfängern und Mailserver. Nach einer Änderung läuft er erst weiter, wenn eine Test-Mail dieser Fassung raus ist
+  und ihr Freigabe-Code eingegeben wurde. Der Bericht nennt, wann geändert wurde und wie viele die frühere Fassung
+  haben. **Grund:** Die Freigabe gilt weiter nur für genau die geprüfte Fassung; bereits Zugestelltes ändert niemand.
+- **Entscheidung:** Ein fertig verschickter Newsletter bleibt unverändert; „Als neuen Entwurf übernehmen“ kopiert
+  Inhalt und Empfängerauswahl. **Grund:** Er und sein Bericht sind der Nachweis, was wer bekommen hat.
+- **Entscheidung:** Über den Assistenten brauchen Änderungen an Gruppenrechten, an Rückmelde- und Prüfadressen und an
+  der Adresse in E-Mails das Ja der Person (`confirmation_code`). Turnstile-Geheimnis und Website-Schlüssel gibt es
+  dort nicht. **Grund:** Diese Werte bestimmen, wer was darf und wohin Mails und Links gehen.
+- **Entscheidung:** Feste Kennungen (Kunde, Tag) und die Adresse abgemeldeter, bereinigter oder vorgemerkter
+  Empfänger bleiben unveränderlich. **Grund:** Kennungen stehen in Links; die Einwilligung gehört zur Adresse.
+- **Ausgenommen:** Adressgruppen haben noch keine Seite in der Verwaltung (zurückgestellter zweiter Teil von
+  BD23868F); die Kennung eines Newsletters bleibt dem Assistenten.
+- **Folge beim Zurückrollen:** Eine ältere Fassung des Programms kennt die Sperre nach einer Textänderung nicht und
+  würde einen so geänderten, angehaltenen Versand ohne neue Test-Mail fortsetzen.
+
+## 2026-12-20 – Mailchimp-Import übernimmt Tags, sonst nur Spalten mit Ziel (Karte BCFD0D25)
+
+Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angenommen.
+
+- **Spalten:** `TAGS` und wie bisher der Einwilligungsnachweis. Namen, Notizen, Bewertung, Sprache, Interessengruppen
+  und Zusatzfelder nicht: Das Datenmodell hat kein Ziel dafür. Der Probelauf nennt sie.
+- **Herkunft `import`, keine Zeile in `tag_anmeldungen`:** Die Person hat sich den Tag nicht selbst eingetragen; Versand
+  an Tags und Austragen-Regel bleiben unverändert.
+- **Kein Tag**, wenn es zu Person und Tag schon eine Eintragung gibt (auch zurückgenommen) oder die Person abgemeldet
+  bzw. dauerhaft ausgeschlossen ist. Grund: Der Import schaltet nichts wieder ein.
+- **Rechte wie beim Zuordnen von Hand** (`kontakte.aendern`, zum Anlegen `newsletter.verwalten`, für alle Newsletter);
+  ohne sie werden nur die Adressen importiert.
+- **Erneuter Import** füllt leere Nachweisfelder nur bei Personen mit Herkunft `mailchimp-import`.
+
+## 2026-12-20 – SPF ist nur grün, wenn der Eintrag den Mailserver nennt (Karte 535C313E)
+
+- **„In Ordnung“** heißt: Der Eintrag erlaubt eine Adresse, zu der der Name des Postausgangs auflöst (`ip4`, `ip6`,
+  `a`, `mx`, `include`, `redirect`, höchstens zehn Nachfragen).
+- **„Falsch“:** Der Eintrag sperrt jeden (z. B. nur `-all`). **„Offen“:** alles andere. Viele Anbieter verschicken über
+  andere Adressen als den Postausgang; „falsch“ wäre dort geraten.
+- **Nicht ausgewertet:** Makros, `exists`, `ptr`. Steht so etwas vor dem Treffer und lehnt ab, bleibt es bei „offen“.
+- **DKIM ohne Selector:** kein Eintrag zum Kopieren, nur die Erklärung, wo Name und Wert herkommen.
+
+## 2026-12-20 – Seite je Person: ein Wort je Sache, ruhende Zuordnung sichtbar (Nachforderung Karte 325F6B9C)
+
+- **Die Oberfläche sagt „Person“,** nicht mehr „Benutzer“ (Reiter, Einladen, Protokoll, Meldungen). Das Feld heißt
+  wie in Meldungen und Verlauf „Anmelde-Adresse“; ausgegraute Gruppen sind „Nicht änderbar“, damit „gesperrt“ nur den
+  Zustand einer Person meint.
+- **„Entfernen“ beim letzten Kunden behält die Mitgliedschaft** (unverändert). Die Seite sagt das: Hinweis „Ruht: …“
+  einmal über den Kundenkarten, Sperrgrund in Worten statt „Letzter Kunde entfernt“, keine Erfolgsmeldung „kein Zugang mehr
+  zu X“ daneben. **Verworfen:** die Mitgliedschaft löschen, denn „Entsperren“ soll den Zugang wie vorher zurückgeben.
+- **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
+
+## 2026-12-20 – Ein Tag ist ein Empfängerfilter, gleich welcher Herkunft (Karte 5D74036B)
+
+Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfänger“. Ersetzt die Empfänger-Regel aus
+„Versand an einen Tag“ (18.12.) und die Folge in „Mailchimp-Import übernimmt Tags“ (20.12.).
+
+- **Empfänger je Tag:** Tag an der Person **und** (Newsletter des Versands abonniert **oder** eigene, nicht
+  zurückgenommene Eintragung); nie dauerhaft Ausgeschlossene. **Grund:** Abonnenten haben in den Newsletter
+  eingewilligt, der Tag grenzt nur ein. Ohne Abo gilt unverändert allein die Vormerk-Einwilligung.
+- **Fußzeile:** Nur über das Abo erreicht → Newsletter-Fußzeile mit „Abmelden“, Tag ungenannt. Mit eigener Eintragung →
+  „Austragen“ wie bisher. **Grund:** Importierte haben sich nicht „eingetragen“, und nach „Abmelden“ darf nichts mehr
+  kommen.
+- **Austragen** entfernt jetzt alle Tags der Mail, über die sie die Person erreichen würde (bei Abonnenten auch
+  importierte und von Hand gesetzte). **Grund:** Sonst käme dieselbe Mail über den zweiten Tag wieder.
+- **Vorschau und Test-Mail** zeigen die Newsletter-Fußzeile, sobald jemand nur über das Abo erreicht wird.
+- **Keine Migration:** nur die Auswahl ändert sich, Bestandsdaten zählen sofort; ein älteres Abbild liest dasselbe.
+- **Offen (Nachtrag 20.12. 19:12, eigener Schritt nach dem Release):** „ohne Tag“, Vormerk-Liste als eigener,
+  benannter Empfängerkreis.
+
 ## 2026-12-20 – Zustell-Analyse: IMAP zuerst, POP3 nur als Rückfall (Karte FBE7AD78)
 
 - **Entscheidung:** Der Abruf der Rückläufer läuft über IMAP (vorgewählt, Posteingang und Spam-Ordner). POP3 ist die

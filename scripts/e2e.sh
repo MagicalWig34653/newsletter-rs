@@ -36,7 +36,10 @@ fi
 
 # E2E_NUR_ENTWUERFE=1, E2E_NUR_TAGS=1 bzw. E2E_NUR_ASSIGN=1: nur das Browser-Skript zu Entwürfen und
 # Versänden, zu Tags bzw. zum Zuweisen samt Seite je Person. E2E_NUR_MAILSERVERS=1: only the shared mail servers.
-NUR="${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}"
+# E2E_ONLY_LAYOUT=1: only the check that no page needs scrolling.
+# E2E_NUR_MAILCHECK=1: only the connection and DNS check. E2E_NUR_IMPORT=1: only the Mailchimp import.
+# E2E_NUR_EDIT=1: only "everything stays editable".
+NUR="${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}"
 if [[ -z "$NUR" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
@@ -47,7 +50,33 @@ fi
 
 echo "Browser-E2E-Tests …"
 playwright_bereit
+editability_browser() {
+  echo "Browser E2E: everything stays editable later …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_EDIT:-browser_edit}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/edit.log"
+  EDIT_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  EDIT_MEMBER=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$EDIT_ADMIN MEMBER_LINK=$EDIT_MEMBER \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_EDIT:-browser_edit} node "$ROOT/e2e/editability.mjs" ||
+    { tail -40 "$TMP/edit.log"; exit 1; }
+}
+if [[ -n "${E2E_NUR_EDIT:-}" ]]; then editability_browser; echo "E2E (editability only) green."; exit 0; fi
 if [[ -z "$NUR" ]]; then
+neue_db "$DB_CONTAINER" browser_filters
+app_start "$ROOT/target/debug/newsletter" "$TMP/filters.log"
+docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" browser_filters -e "
+  INSERT INTO tags (mandant_id,kennung,name) VALUES (1,'info','Patienteninfo'),(1,'concert','Konzerte'),(1,'board','Vorstand'),(1,'alumni','Ehemalige');
+  INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES
+  ('anna@example.test','subscribed','website',NOW(),UUID()),('ben@example.test','subscribed','website',NOW(),UUID()),
+  ('clara@example.test','subscribed','website',NOW(),UUID()),('dora@example.test','subscribed','website',NOW(),UUID());
+  INSERT INTO contact_tags (contact_id,tag_id,seit,herkunft)
+  SELECT c.id,t.id,NOW(),'verwaltung' FROM contacts c CROSS JOIN tags t WHERE
+    (t.kennung='info' AND c.email NOT LIKE 'dora%') OR (t.kennung='concert' AND c.email NOT LIKE 'ben%')
+    OR (t.kennung='board' AND c.email LIKE 'ben%') OR (t.kennung='alumni' AND c.email LIKE 'clara%');"
+VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email admin@example.test --name Anne)
+BASE=$BASE VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/e2e/browser.mjs" --filters
+app_stopp
 echo "Browser-E2E: erste Einrichtung ohne Mailserver …"
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETUP:-browser_setup}"
 APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/setup.log"
@@ -101,7 +130,37 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API EINLADUNG=$EINLADUNG \
   { cat "$TMP/anmeldung.log"; exit 1; }
 fi
 
-if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}" ]]; then
+if [[ -z "${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_ONLY_LAYOUT:-}" ]]; then
+echo "Browser E2E: connection and DNS check of a mail server …"
+if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAIL_CHECK:-browser_mail_check}"
+# The script plays the mail server and the DNS; the program trusts its certificate (E2E build only).
+DNS_PORT=$(node -e 'const s=require("dgram").createSocket("udp4");s.bind(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+SMTP_PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+SMTP_DIR=$(mktemp -d)
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$SMTP_DIR/key.pem" -out "$SMTP_DIR/cert.pem" -days 1 -subj /CN=localhost \
+  -addext "subjectAltName=DNS:localhost" -addext "basicConstraints=critical,CA:FALSE" 2>/dev/null
+APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/mail-check.log" \
+  NEWSLETTER_DNS_SERVER="127.0.0.1:$DNS_PORT" NEWSLETTER_SMTP_TEST_ROOT="$SMTP_DIR/cert.pem"
+CHECK_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+BASE=$BASE ADMIN_LINK=$CHECK_LINK DNS_PORT=$DNS_PORT SMTP_PORT=$SMTP_PORT SMTP_KEY=$SMTP_DIR/key.pem \
+  SMTP_CERT=$SMTP_DIR/cert.pem node "$ROOT/e2e/mail-check.mjs" || { cat "$TMP/mail-check.log"; rm -rf "$SMTP_DIR"; exit 1; }
+rm -rf "$SMTP_DIR"
+fi
+if [[ -n "${E2E_NUR_MAILCHECK:-}" ]]; then echo "E2E (mail check only) green."; exit 0; fi
+
+if [[ -z "${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}" ]]; then
+echo "Browser E2E: every page fits the screen …"
+if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_LAYOUT:-browser_layout}"
+APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/layout.log"
+LAYOUT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$LAYOUT_LINK node "$ROOT/e2e/layout.mjs" ||
+  { tail -40 "$TMP/layout.log"; exit 1; }
+fi
+if [[ -n "${E2E_ONLY_LAYOUT:-}" ]]; then echo "E2E (layout only) green."; exit 0; fi
+
+if [[ -z "${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}" ]]; then
 echo "Browser E2E: shared mail servers …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAILSERVERS:-browser_mailservers}"
@@ -113,7 +172,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$MS_
 fi
 if [[ -n "${E2E_NUR_MAILSERVERS:-}" ]]; then echo "E2E (mail servers only) green."; exit 0; fi
 
-if [[ -z "${E2E_NUR_ENTWUERFE:-}${E2E_NUR_ASSIGN:-}" ]]; then
+if [[ -z "${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_ASSIGN:-}" ]]; then
 echo "Browser-E2E zu Tags und Vormerkung …"
 # Eigene Instanz mit Website-Schlüssel und Turnstile-Attrappe (startet das Browser-Skript selbst).
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -129,7 +188,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TAGS_LINK WEBSITE_KEY=$W
 fi
 if [[ -n "${E2E_NUR_TAGS:-}" ]]; then echo "E2E (nur Tags) grün."; exit 0; fi
 
-if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
+if [[ -z "${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}" ]]; then
 echo "Browser E2E: assign to another customer and page per person …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ASSIGN:-browser_assign}"
@@ -142,7 +201,7 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$ASS
 fi
 if [[ -n "${E2E_NUR_ASSIGN:-}" ]]; then echo "E2E (assign only) grün."; exit 0; fi
 
-if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
+if [[ -z "${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}" ]]; then
 echo "Browser E2E: limits of granting and removing rights …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_RIGHTS:-browser_rights}"
@@ -153,6 +212,17 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$TMP/rights-images CHEF_LINK=$RIGHTS
   { tail -40 "$TMP/rights.log"; exit 1; }
 fi
 
+if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then
+echo "Browser E2E: Mailchimp import with tags …"
+if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_IMPORT:-browser_import}"
+app_start "$ROOT/target/debug/newsletter" "$TMP/import.log"
+IMPORT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$IMPORT_LINK node "$ROOT/e2e/import.mjs" ||
+  { cat "$TMP/import.log"; exit 1; }
+fi
+if [[ -n "${E2E_NUR_IMPORT:-}" ]]; then echo "E2E (import only) green."; exit 0; fi
+
 echo "Browser-E2E zu Entwürfen und Versänden …"
 # Eigene Instanz mit leerer Datenbank: die Listen beginnen leer.
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -162,4 +232,5 @@ ENTWUERFE_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --e
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$ENTWUERFE_LINK \
   DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_ENTWUERFE:-browser_entwuerfe} node "$ROOT/e2e/entwuerfe.mjs" ||
   { cat "$TMP/entwuerfe.log"; exit 1; }
+editability_browser
 echo "E2E grün."

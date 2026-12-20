@@ -219,10 +219,10 @@ internes Unterkommando mit derselben Konfiguration wie das Programm:
 
 ```sh
 newsletter campaign create --subject "Betreff" --text text.txt [--html text.html]   # gibt die ID aus
-newsletter campaign update ID --subject "Betreff" --text text.txt [--html text.html] # nur Entwürfe
+newsletter campaign update ID --subject "Betreff" --text text.txt [--html text.html] # Entwürfe und angehaltene
 newsletter campaign test ID pruefer@example.test   # Test-Mail an genau eine Adresse; oben darin der Freigabe-Code
 newsletter campaign approve ID CODE                # freigeben mit dem Code der letzten Test-Mail, gibt die Zahl der Sendungen aus
-newsletter campaign pause ID | resume ID           # anhalten, fortsetzen
+newsletter campaign pause ID | resume ID [CODE]    # anhalten, fortsetzen (CODE nur nach Textänderung)
 newsletter campaign report ID                      # Bericht als JSON
 ```
 
@@ -318,6 +318,11 @@ aus `--zeitzone` (Standard Europe/Berlin, wie in der Verwaltung und beim Assiste
   neu bestätigt (`confirmed_at` jünger als `UNSUB_TIME`/`CLEAN_TIME`); dann bleibt er aktiv und wird eigens
   gezählt. Ein wartender Kontakt wird durch eine Angemeldet-Zeile angemeldet und übernimmt den Nachweis aus
   Mailchimp. Der Nachweis eines bereits angemeldeten Kontakts wird nie überschrieben.
+  Leere Nachweisfelder werden ergänzt, aber nur bei Kontakten, die aus Mailchimp stammen.
+- **Tags:** Die Spalte `TAGS` wird übernommen, fehlende Tags werden angelegt. Sie zählen beim Versand: Ein Versand an
+  einen Tag erreicht alle angemeldeten Personen mit diesem Tag, gleich woher der Tag kommt. Abgemeldete und wer zu dem Tag schon eine Eintragung hat,
+  bekommen ihn nicht; ohne das Recht, Tags zu setzen bzw. anzulegen, werden nur die Adressen importiert. Andere
+  Spalten (Name, Notizen, Geodaten usw.) werden nicht übernommen und im Bericht genannt.
 - Jeder neue Kontakt bekommt einen Abmelde-Token. Ein zweiter Lauf mit denselben Dateien ändert nichts.
 - Ungültige oder leere Adressen werden übersprungen, nicht lesbare Zeitangaben oder IP-Adressen bleiben leer;
   beides nennt der Bericht mit Datei, Zeilennummer und gekürzter Adresse (`a…@example.test`).
@@ -531,7 +536,9 @@ C exec -T db sh -c 'exec mariadb-dump --single-transaction -u"$MARIADB_USER" -p"
 ```
 
 Die Sicherung enthält personenbezogene Daten (Adressen, IP-Adressen, Einwilligungen): verschlüsselt und
-außerhalb des Servers aufbewahren, alte Stände nach festem Plan löschen. Wiederherstellen (überschreibt
+außerhalb des Servers aufbewahren, alte Stände nach festem Plan löschen. Die eingebaute Sicherung
+(`scripts/backup-db.sh`, auch die tägliche) behält in `backups/` die letzten `NEWSLETTER_BACKUP_KEEP` Stände
+(Standard 14). Wiederherstellen (überschreibt
 die Tabellen der Datenbank):
 
 ```sh

@@ -14,6 +14,11 @@ use zip::{CompressionMethod, ZipArchive};
 
 /// Herkunft importierter Kontakte.
 pub const SOURCE: &str = "mailchimp-import";
+/// Origin of a tag assignment made by the import.
+pub const ORIGIN: &str = "import";
+/// Shown with every report (CLI and assistant) and, with the same words, in the import page.
+const NO_MAIL_NOTICE: &str = "Beim Import werden keine Mails verschickt. Schon freigegebene Newsletter gehen \
+                              nicht an die neuen Kontakte.";
 
 /// Welche der drei Export-Dateien.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -56,6 +61,8 @@ pub struct Zeile {
     pub confirm_ip: Option<String>,
     /// UNSUB_TIME bzw. CLEAN_TIME.
     pub inaktiv_at: Option<NaiveDateTime>,
+    /// Names from the TAGS cell.
+    pub tags: Vec<String>,
 }
 
 /// Eine Zeile, die übersprungen wurde oder bei der eine Angabe leer bleibt.
@@ -78,6 +85,8 @@ pub struct Gelesen {
     pub zeilen: Vec<Zeile>,
     pub uebersprungen: Vec<Hinweis>,
     pub leer_gelassen: Vec<Hinweis>,
+    /// Header names of the columns that are not taken over.
+    pub ignored_columns: Vec<String>,
 }
 
 /// Der Inhalt eines Export-ZIPs.
@@ -241,7 +250,22 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
         ("OPTIN_IP", spalte("OPTIN_IP")),
         ("CONFIRM_IP", spalte("CONFIRM_IP")),
     ];
+    let tags_i = spalte("TAGS");
+    let used: Vec<usize> = [Some(email_i), tags_i]
+        .into_iter()
+        .chain(zeiten.iter().map(|(_, i)| *i))
+        .chain(ips.iter().map(|(_, i)| *i))
+        .flatten()
+        .collect();
     let mut g = Gelesen {
+        ignored_columns: kopf
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !used.contains(i))
+            .map(|(_, h)| h.trim_start_matches('\u{feff}').trim())
+            .filter(|h| !h.is_empty())
+            .map(|h| h.chars().filter(|c| !c.is_control()).take(40).collect())
+            .collect(),
         art,
         datei: datei.to_string(),
         gelesen: 0,
@@ -308,6 +332,14 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
                     .push(hinweis(format!("{name} nicht lesbar"))),
             }
         }
+        let (tags, bad): (Vec<String>, Vec<String>) = split_tags(feld(tags_i))
+            .into_iter()
+            .partition(|t| crate::tags::eingabe(t, "", "").is_ok());
+        if !bad.is_empty() {
+            g.leer_gelassen.push(hinweis(
+                "Tag nicht übernommen (über 100 Zeichen oder mit Steuerzeichen)".into(),
+            ));
+        }
         let [optin_ip, confirm_ip] = ip;
         g.zeilen.push(Zeile {
             art,
@@ -319,9 +351,24 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
             confirm_at: t[1],
             confirm_ip,
             inaktiv_at: t[2],
+            tags,
         });
     }
     Ok(g)
+}
+
+/// The TAGS cell is itself a CSV line: `"A","B, with comma"`; plain `A,B` works too.
+fn split_tags(cell: &str) -> Vec<String> {
+    let mut r = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .trim(csv::Trim::All)
+        .from_reader(cell.as_bytes());
+    r.records()
+        .filter_map(Result::ok)
+        .flat_map(|rec| rec.iter().map(str::to_string).collect::<Vec<_>>())
+        .filter(|t| !t.is_empty())
+        .collect()
 }
 
 /// Liest „YYYY-MM-DD HH:MM:SS“ in der Zeitzone `tz` und liefert UTC.
@@ -357,9 +404,12 @@ pub fn zusammenfuehren(zeilen: Vec<Zeile>) -> (Vec<Zeile>, u64) {
                 reihe.push(z);
             }
             Some(&i) => {
+                // The winning row's proof, the tags of all rows.
+                let mut z = z;
                 if vorrang(&z) > vorrang(&reihe[i]) {
-                    reihe[i] = z;
+                    std::mem::swap(&mut z, &mut reihe[i]);
                 }
+                reihe[i].tags.append(&mut z.tags);
             }
         }
     }
@@ -389,6 +439,54 @@ pub struct Optionen {
     /// Der gewählte Newsletter: nur Personen mit Abo darin werden angefasst, neue Adressen bekommen ihr Abo dort.
     /// `None` (Kommandozeile): der ganze Kunde.
     pub ziel: Option<u64>,
+    /// What the person may do with tags (they belong to the whole customer).
+    pub tags: TagRights,
+}
+
+/// Setting a tag and creating one, each for all newsletters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TagRights {
+    pub set: bool,
+    pub create: bool,
+}
+
+impl TagRights {
+    /// Command line: whoever runs it on the server may do everything.
+    pub const ALL: TagRights = TagRights {
+        set: true,
+        create: true,
+    };
+
+    /// As for tags set by hand: `kontakte.aendern` to set, `newsletter.verwalten` on top to create.
+    pub fn of(z: &crate::rechte::Zugriff) -> TagRights {
+        let all = |r: &str| z.hat(r) && z.umfang(r) == crate::rechte::Umfang::Alle;
+        let set = all("kontakte.aendern");
+        TagRights {
+            set,
+            create: set && all("newsletter.verwalten"),
+        }
+    }
+}
+
+/// One tag of the export.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TagCount {
+    pub name: String,
+    /// People in the export carrying it.
+    pub people: u64,
+    /// Of those, newly set by this run.
+    pub added: u64,
+    /// The tag does not exist yet.
+    pub created: bool,
+    /// Why nobody gets it (missing rights), in German for the person.
+    pub blocked: Option<String>,
+}
+
+/// One column that is taken over, with the number of people who have a value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FieldCount {
+    pub column: String,
+    pub people: u64,
 }
 
 /// Gelesene Zeilen einer Datei.
@@ -419,6 +517,11 @@ pub struct Bericht {
     pub ausgelassen: Vec<String>,
     /// Adressen, die schon zu einem Newsletter außerhalb der Rechte der Person gehören: nicht angefasst.
     pub fremd: u64,
+    pub tags: Vec<TagCount>,
+    pub fields: Vec<FieldCount>,
+    pub ignored_columns: Vec<String>,
+    /// Known people whose status stays but who get tags or missing proof.
+    pub supplemented: u64,
 }
 
 impl Bericht {
@@ -442,7 +545,7 @@ impl Bericht {
         } else {
             "Trockenlauf – nichts gespeichert"
         };
-        let _ = writeln!(t, "Import aus Mailchimp ({lauf})\n");
+        let _ = writeln!(t, "Import aus Mailchimp ({lauf})\n\n{NO_MAIL_NOTICE}\n");
         let _ = writeln!(t, "Gelesene Zeilen:");
         for d in &self.dateien {
             let _ = writeln!(t, "  {} ({}): {}", d.art, d.datei, d.zeilen);
@@ -467,6 +570,11 @@ impl Bericht {
                 self.fremd
             );
         }
+        let _ = writeln!(
+            t,
+            "  davon ergänzt (Tags oder Nachweis): {}",
+            self.supplemented
+        );
         let _ = writeln!(t, "Zusammengeführte Doppelte: {}", self.doppelte);
         let _ = writeln!(
             t,
@@ -488,6 +596,32 @@ impl Bericht {
                 );
             }
         };
+        if !self.tags.is_empty() {
+            let _ = writeln!(t, "Tags (Personen im Export, davon neu gesetzt):");
+            for c in &self.tags {
+                let new = if c.created { " (neu)" } else { "" };
+                let blocked = c
+                    .blocked
+                    .as_ref()
+                    .map(|b| format!(" – {b}"))
+                    .unwrap_or_default();
+                let _ = writeln!(t, "  {}{new}: {}, {}{blocked}", c.name, c.people, c.added);
+            }
+            let _ = writeln!(t, "  {TAG_NOTE}");
+        }
+        if !self.fields.is_empty() {
+            let _ = writeln!(t, "Übernommene Angaben (Personen):");
+            for f in &self.fields {
+                let _ = writeln!(t, "  {}: {}", f.column, f.people);
+            }
+        }
+        if !self.ignored_columns.is_empty() {
+            let _ = writeln!(
+                t,
+                "Nicht übernommene Spalten: {}",
+                self.ignored_columns.join(", ")
+            );
+        }
         if !self.ausgelassen.is_empty() {
             let _ = writeln!(
                 t,
@@ -509,12 +643,22 @@ impl Bericht {
     }
 }
 
+const TAG_NOTE: &str = "Importierte Tags zählen beim Versand: Ein Versand an einen Tag erreicht alle angemeldeten \
+                        Personen mit diesem Tag.";
+const NO_SET: &str = "nicht übernommen: Dafür fehlt das Recht, Adressen aller Newsletter zu ändern";
+const NO_CREATE: &str = "nicht übernommen: Neue Tags anlegen darf nur, wer Newsletter verwaltet";
+
 /// Stand eines Kontakts in der Datenbank, soweit für den Abgleich nötig.
 #[derive(sqlx::FromRow)]
 struct Bestand {
     id: u64,
     status: String,
+    source: String,
+    signup_at: Option<NaiveDateTime>,
+    signup_ip: Option<String>,
     confirmed_at: Option<NaiveDateTime>,
+    confirm_ip: Option<String>,
+    unsubscribed_at: Option<NaiveDateTime>,
 }
 
 /// Gleicht die gelesenen Dateien in EINER Transaktion mit der Datenbank ab. Ohne
@@ -541,6 +685,11 @@ pub async fn importieren(
         });
         b.uebersprungen.extend(d.uebersprungen);
         b.leer_gelassen.extend(d.leer_gelassen);
+        for c in d.ignored_columns {
+            if !b.ignored_columns.contains(&c) {
+                b.ignored_columns.push(c);
+            }
+        }
         alle.extend(d.zeilen);
     }
     let (zeilen, doppelte) = zusammenfuehren(alle);
@@ -553,6 +702,8 @@ pub async fn importieren(
             .schnitt(&crate::rechte::Umfang::Auswahl([n].into())),
         _ => opt.umfang.clone(),
     };
+    let mut tags = Tags::default();
+    let mut fields = [0u64; 6];
     for z in zeilen {
         if z.art == Art::Angemeldet && z.confirm_at.is_none() {
             b.ohne_bestaetigungszeit += 1;
@@ -568,7 +719,8 @@ pub async fn importieren(
         }
         // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
         let bestand: Option<Bestand> = sqlx::query_as(
-            "SELECT id, status, confirmed_at FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
+            "SELECT id, status, source, signup_at, signup_ip, confirmed_at, confirm_ip, unsubscribed_at \
+             FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",
         )
         .bind(store.mandant())
         .bind(crate::store::norm_key(&z.email))
@@ -591,8 +743,20 @@ pub async fn importieren(
                 continue;
             }
         }
+        let present = [
+            z.optin_at.is_some(),
+            z.optin_ip.is_some(),
+            z.confirm_at.is_some(),
+            z.confirm_ip.is_some(),
+            z.art == Art::Abgemeldet && z.inaktiv_at.is_some(),
+            z.art == Art::Bereinigt && z.inaktiv_at.is_some(),
+        ];
+        for (n, p) in fields.iter_mut().zip(present) {
+            *n += u64::from(p);
+        }
         let Some(c) = bestand else {
             *b.neu.entry(ziel.into()).or_default() += 1;
+            let mut new_id = None;
             if opt.ausfuehren {
                 // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
                 sqlx::query(
@@ -614,13 +778,16 @@ pub async fn importieren(
                 .bind(now)
                 .execute(&mut *tx)
                 .await?;
+                let id: u64 = sqlx::query_scalar("SELECT LAST_INSERT_ID()")
+                    .fetch_one(&mut *tx)
+                    .await?;
+                new_id = Some(id);
                 if let Some(n) = opt.ziel {
-                    let id: u64 = sqlx::query_scalar("SELECT LAST_INSERT_ID()")
-                        .fetch_one(&mut *tx)
-                        .await?;
                     crate::newsletter::abo_anlegen(&mut tx, id, n).await?;
                 }
             }
+            tags.apply(&mut tx, store.mandant(), opt, &z, new_id, ziel, now)
+                .await?;
             continue;
         };
         let inaktiv = |s: &str| s == STATUS_UNSUBSCRIBED || s == STATUS_CLEANED;
@@ -641,8 +808,37 @@ pub async fn importieren(
         } else {
             None
         };
+        let after = aenderung.unwrap_or(&c.status).to_string();
+        let added = tags
+            .apply(&mut tx, store.mandant(), opt, &z, Some(c.id), &after, now)
+            .await?;
         let Some(nach) = aenderung else {
             b.unveraendert += 1;
+            // Only proof of the same origin is filled in, and only where it is empty.
+            let left = z.inaktiv_at.filter(|_| inaktiv(&c.status));
+            let fills = c.source == SOURCE
+                && ((c.signup_at.is_none() && z.optin_at.is_some())
+                    || (c.signup_ip.is_none() && z.optin_ip.is_some())
+                    || (c.confirmed_at.is_none() && z.confirm_at.is_some())
+                    || (c.confirm_ip.is_none() && z.confirm_ip.is_some())
+                    || (c.unsubscribed_at.is_none() && left.is_some()));
+            b.supplemented += u64::from(added || fills);
+            if fills && opt.ausfuehren {
+                // nl-frei: Aufrufer hat den Ziel-Newsletter geprüft (`ziel_pruefen`, `newsletter_waehlen`), Fremde zählen als „fremd“
+                sqlx::query(
+                    "UPDATE contacts SET signup_at = COALESCE(signup_at, ?), signup_ip = COALESCE(signup_ip, ?), \
+                     confirmed_at = COALESCE(confirmed_at, ?), confirm_ip = COALESCE(confirm_ip, ?), \
+                     unsubscribed_at = COALESCE(unsubscribed_at, ?) WHERE id = ?",
+                )
+                .bind(z.optin_at)
+                .bind(&z.optin_ip)
+                .bind(z.confirm_at)
+                .bind(&z.confirm_ip)
+                .bind(left)
+                .bind(c.id)
+                .execute(&mut *tx)
+                .await?;
+            }
             continue;
         };
         *b.geaendert
@@ -686,6 +882,23 @@ pub async fn importieren(
             .await?;
         }
     }
+    b.tags = tags.list.into_values().collect();
+    b.fields = [
+        "OPTIN_TIME",
+        "OPTIN_IP",
+        "CONFIRM_TIME",
+        "CONFIRM_IP",
+        "UNSUB_TIME",
+        "CLEAN_TIME",
+    ]
+    .into_iter()
+    .zip(fields)
+    .filter(|(_, n)| *n > 0)
+    .map(|(column, people)| FieldCount {
+        column: column.into(),
+        people,
+    })
+    .collect();
     if opt.ausfuehren {
         crate::newsletter::kunde_abgleichen(&mut tx, store.mandant()).await?;
         tx.commit().await?;
@@ -693,6 +906,140 @@ pub async fn importieren(
         tx.rollback().await?;
     }
     Ok(b)
+}
+
+/// Tags seen in this run, keyed by the lower-cased name.
+#[derive(Default)]
+struct Tags {
+    list: BTreeMap<String, TagCount>,
+    ids: std::collections::HashMap<String, Option<u64>>,
+}
+
+impl Tags {
+    /// Counts the tags of one row and sets those the person may get. Returns whether one was added. Never creates
+    /// a `tag_anmeldungen` entry: the person did not enter the tag themselves. The dry run does the same inside
+    /// the transaction that is rolled back.
+    #[allow(clippy::too_many_arguments)]
+    async fn apply(
+        &mut self,
+        tx: &mut sqlx::MySqlConnection,
+        customer: u64,
+        opt: &Optionen,
+        z: &Zeile,
+        contact: Option<u64>,
+        status: &str,
+        now: NaiveDateTime,
+    ) -> Result<bool, StoreError> {
+        let inactive = status == STATUS_UNSUBSCRIBED || status == STATUS_CLEANED;
+        let mut seen = std::collections::HashSet::new();
+        let mut any = false;
+        for name in &z.tags {
+            // The database decides which spellings are one tag (collation of `tags_name`).
+            let found: Option<(u64, String)> =
+                sqlx::query_as("SELECT id, name FROM tags WHERE mandant_id = ? AND name = ?")
+                    .bind(customer)
+                    .bind(name)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            let stored = found.as_ref().map_or(name.as_str(), |f| f.1.as_str());
+            let key = stored.to_lowercase();
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            if !self.list.contains_key(&key) {
+                let blocked = if !opt.tags.set {
+                    Some(NO_SET)
+                } else if found.is_none() && !opt.tags.create {
+                    Some(NO_CREATE)
+                } else {
+                    None
+                };
+                let id = match (&found, blocked) {
+                    (Some((id, _)), _) => Some(*id),
+                    (None, None) => Some(create_tag(tx, customer, name).await?),
+                    (None, Some(_)) => None,
+                };
+                self.ids
+                    .insert(key.clone(), id.filter(|_| blocked.is_none()));
+                self.list.insert(
+                    key.clone(),
+                    TagCount {
+                        name: stored.to_string(),
+                        people: 0,
+                        added: 0,
+                        created: found.is_none(),
+                        blocked: blocked.map(str::to_string),
+                    },
+                );
+            }
+            let id = self.ids[&key];
+            let count = self.list.get_mut(&key).expect("inserted above");
+            count.people += 1;
+            let Some(tag) = id.filter(|_| !inactive) else {
+                continue;
+            };
+            // Any entry of the person for this tag (valid, open or withdrawn) keeps the import away: setting the
+            // tag again could switch mails back on or undo an unsubscribe.
+            let known: i64 = sqlx::query_scalar(
+                "SELECT (SELECT COUNT(*) FROM contact_tags WHERE contact_id = ? AND tag_id = ?) + \
+                 (SELECT COUNT(*) FROM tag_anmeldungen WHERE tag_id = ? AND (contact_id = ? OR email_norm = ?))",
+            )
+            .bind(contact)
+            .bind(tag)
+            .bind(tag)
+            .bind(contact)
+            .bind(crate::store::norm_key(&z.email))
+            .fetch_one(&mut *tx)
+            .await?;
+            if known > 0 {
+                continue;
+            }
+            count.added += 1;
+            any = true;
+            if let Some(contact) = contact.filter(|_| opt.ausfuehren) {
+                sqlx::query(
+                    "INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) VALUES (?, ?, ?, ?)",
+                )
+                .bind(contact)
+                .bind(tag)
+                .bind(now)
+                .bind(ORIGIN)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        Ok(any)
+    }
+}
+
+/// A new tag as `tag_anlegen` makes it (identifier from the name, confirmation mail on), inside the import.
+async fn create_tag(
+    tx: &mut sqlx::MySqlConnection,
+    customer: u64,
+    name: &str,
+) -> Result<u64, StoreError> {
+    let base = crate::mandanten::kennung_aus(name, "tag");
+    let mut slug = base.clone();
+    let mut n = 1;
+    while sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM tags WHERE mandant_id = ? AND kennung = ?",
+    )
+    .bind(customer)
+    .bind(&slug)
+    .fetch_one(&mut *tx)
+    .await?
+        > 0
+    {
+        n += 1;
+        slug = format!("{base}-{n}");
+    }
+    let r = sqlx::query("INSERT INTO tags (mandant_id, kennung, name) VALUES (?, ?, ?)")
+        .bind(customer)
+        .bind(slug)
+        .bind(name)
+        .execute(tx)
+        .await?;
+    Ok(r.last_insert_id())
 }
 
 #[cfg(test)]
@@ -845,6 +1192,7 @@ LATITUDE,LONGITUDE,GMTOFF,DSTOFF,TIMEZONE,CC,REGION,LAST_CHANGED,LEID,EUID,NOTES
             confirm_at: None,
             confirm_ip: None,
             inaktiv_at: None,
+            tags: vec![],
         }
     }
 

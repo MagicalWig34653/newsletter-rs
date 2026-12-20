@@ -37,8 +37,9 @@ Lässt sich das Foto nicht übernehmen, sag der Person den Grund aus der Antwort
 öffentlich erreichbares Bild (z. B. aus der Mediathek der Website), oder du lässt das Foto weg und sagst es ihr. \
 Soll er nur an die Personen eines Tags gehen (z. B. alle, die sich für die Shop-Eröffnung eingetragen haben), \
 gib bei entwurf_speichern tags an (Namen zeigt tags), bei mehreren dazu tag_match: \"any\" (oder: mindestens \
- einer) oder \"all\" (und: alle). Er erreicht nur, wer sich selbst eingetragen hat; die \
-Antwort nennt die Zahl und wie viele den Tag nur von Hand haben. \
+ einer) oder \"all\" (und: alle). Ein Tag ist ein Empfängerfilter: Die Mail bekommt, wer den Newsletter abonniert hat \
+und den Tag trägt (gleich ob importiert, von Hand gesetzt oder selbst eingetragen), dazu wer sich ohne Abo selbst dafür \
+eingetragen hat. Die Antwort nennt die Zahl und wie viele den Tag haben, ohne die Mail zu bekommen. \
 2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
 Person. Nennt die Antwort eine Spam-Einschätzung mit Hinweisen, gib sie in einfachen Worten weiter; sie sperrt \
 nichts. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
@@ -111,11 +112,16 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "kunden"
         | "tags"
         | "groups"
+        | "contacts"
         | "people"
+        | "person"
+        | "customer_settings"
+        | "rights_groups"
         | "interessenten"
         | "optin_ways"
         | "customer_link_check"
-        | "mail_servers" => Some("assistent.lesen"),
+        | "mail_servers"
+        | "mail_server_check" => Some("assistent.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "freigeben"
@@ -136,7 +142,13 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "optin_way_publish"
         | "optin_way_link_address"
         | "person_customers"
+        | "person_edit"
+        | "person_access"
         | "customer_assign"
+        | "customer_rename"
+        | "customer_settings_save"
+        | "rights_group_edit"
+        | "draft_copy"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_save"
@@ -152,16 +164,22 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "newsletter_liste" | "check_draft" => Some("versand.lesen"),
-        "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
-        "customer_link_check" => Some("einstellungen.lesen"),
-        "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" => Some("versand.bearbeiten"),
+        "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
+        "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
+        "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" | "draft_copy" => {
+            Some("versand.bearbeiten")
+        }
+        "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
+        "customer_settings_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
         "tag_setzen" | "group_save" | "group_members" | "group_delete" => Some("kontakte.aendern"),
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
-        "mail_servers" | "mail_server_default" | "mail_server_test" => Some("mailserver.verwalten"),
+        "mail_servers" | "mail_server_check" | "mail_server_default" | "mail_server_test" => {
+            Some("mailserver.verwalten")
+        }
         _ => None,
     }
 }
@@ -191,8 +209,11 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 }
 
 mod assign;
+mod contacts;
+mod customers;
 mod groups;
 mod mail_servers;
+mod people;
 mod tags;
 
 /// Way of the address in mails as the assistant names it.
@@ -498,7 +519,11 @@ impl Server {
             // People and assignments reach across all customers: no customer selection, superadmins only.
             "people" => return self.people(user).await,
             "person_customers" => return self.person_customers(args, user).await,
+            "person" => return self.person(args, user).await,
+            "person_edit" => return self.person_edit(args, user).await,
+            "person_access" => return self.person_access(args, user).await,
             "customer_assign" => return self.customer_assign(args, user).await,
+            "customer_rename" => return self.customer_rename(args, user).await,
             // Shared mail servers belong to the operator: no customer selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
             "mail_server_share" => return self.mail_server_share(args, user).await,
@@ -508,7 +533,16 @@ impl Server {
         if scope(name).is_none() {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
-        let customer = if name == "customer_link_check" || name.starts_with("mail_server") {
+        let english = [
+            "contacts",
+            "customer_link_check",
+            "customer_settings",
+            "customer_settings_save",
+            "rights_groups",
+            "rights_group_edit",
+            "draft_copy",
+        ];
+        let customer = if english.contains(&name) || name.starts_with("mail_server") {
             args["customer"].as_str().or(args["kunde"].as_str())
         } else {
             args["kunde"].as_str()
@@ -520,6 +554,11 @@ impl Server {
         // Für welche Newsletter das Werkzeug für diese Person gilt.
         let u = tool_scope(&z, name);
         match name {
+            "customer_settings" => s.customer_settings().await,
+            "customer_settings_save" => s.customer_settings_save(args, user).await,
+            "rights_groups" => s.rights_groups().await,
+            "rights_group_edit" => s.rights_group_edit(args, user).await,
+            "draft_copy" => s.draft_copy(args, &u).await,
             "entwurf_speichern" => s.entwurf(args, &u).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
@@ -528,11 +567,12 @@ impl Server {
             "bericht" => s.bericht(args, &u).await,
             "check_draft" => s.check_draft(args, &u).await,
             "newsletter_liste" => s.liste(args, &u).await,
-            "import_mailchimp" => s.import(args, &u).await,
+            "import_mailchimp" => s.import(args, &u, &z).await,
             "foto_uebernehmen" => s.foto(args).await,
             "newsletter_aendern" => s.aendern(args, &z, user).await,
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
+            "contacts" => s.contacts(args, &u).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
             "group_members" => s.group_members(args, &z, user).await,
@@ -543,6 +583,7 @@ impl Server {
             "optin_ways" => s.optin_ways(&z).await,
             "customer_link_check" => s.customer_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
+            "mail_server_check" => s.mail_server_check(args, user).await,
             "mail_server_default" => s.mail_server_default(args, user).await,
             "mail_server_test" => s.mail_server_test(args, user).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,
@@ -687,11 +728,22 @@ impl Server {
                 Some((ids, all))
             }
         };
+        let mut paused = false;
         let id = match a.get("id").filter(|v| !v.is_null()) {
             Some(v) => {
                 let id = v.as_u64().ok_or("id muss eine Zahl sein")?;
                 self.versand_pruefen(id, a, umfang).await?;
                 self.tag_draft_gate(id, umfang).await?;
+                paused = self
+                    .store
+                    .campaign(id)
+                    .await
+                    .map_err(|e| meldung(e, id))?
+                    .status
+                    == "paused";
+                if paused && choice.is_some() {
+                    return Err("Beim angehaltenen Versand bleiben die Empfänger; nur betreff, text und html ändern.".into());
+                }
                 self.store
                     .update_campaign(id, betreff, inhalt, html)
                     .await
@@ -717,10 +769,15 @@ impl Server {
             Some(_) => format!(" Er geht nur an {}.", self.audience_text(&c).await?),
             None => String::new(),
         };
-        Ok((
-            format!("Entwurf {id} gespeichert.{audience} Als Nächstes eine Test-Mail senden."),
-            json!({"id": id}),
-        ))
+        let message = if paused {
+            format!(
+                "Angehaltener Newsletter {id} geändert. Vor dem Fortsetzen eine Test-Mail senden; fortsetzen braucht \
+                 ihren Freigabe-Code."
+            )
+        } else {
+            format!("Entwurf {id} gespeichert.{audience} Als Nächstes eine Test-Mail senden.")
+        };
+        Ok((message, json!({"id": id})))
     }
 
     async fn tag_draft_gate(&self, id: u64, umfang: &Umfang) -> Result<(), String> {
@@ -854,7 +911,9 @@ impl Server {
         let r = if anhalten {
             self.store.pause_campaign(id).await
         } else {
-            self.store.resume_campaign(id).await
+            self.store
+                .resume_campaign(id, a["release_code"].as_str())
+                .await
         };
         r.map_err(|e| meldung(e, id))?;
         let text = if anhalten {
@@ -885,6 +944,16 @@ impl Server {
             ));
         } else if c.tag_id.is_some() {
             t.push_str(&format!(" Empfänger: {}.", c.tags_label()));
+        }
+        if let Some(at) = r.changed_at {
+            t.push_str(&format!(
+                " Text am {} geändert; {} hatten die Mail schon davor.",
+                zeit_de(at),
+                r.sent_before_change
+            ));
+            if r.release_pending {
+                t.push_str(" Zum Fortsetzen erst eine neue Test-Mail senden; fortsetzen braucht ihren Freigabe-Code (release_code).");
+            }
         }
         for f in &r.failed {
             t.push_str(&format!(
@@ -938,7 +1007,8 @@ impl Server {
             }
             v.push(json!({"tags": tag_names(&c), "tag_match": tag_match(&c),
                           "id": c.id, "betreff": c.subject, "status": c.status,
-                          "angelegt": c.created_at.to_string(), "gesendet": r.sent, "gesamt": r.total}));
+                          "angelegt": c.created_at.to_string(), "gesendet": r.sent, "gesamt": r.total,
+                          "pause_note": r.pause_note}));
         }
         if v.is_empty() {
             t = "Es gibt noch keinen Newsletter.".into();
@@ -978,7 +1048,7 @@ impl Server {
         ))
     }
 
-    async fn import(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn import(&self, a: &Value, umfang: &Umfang, z: &Zugriff) -> Ergebnis {
         // Wohin importiert wird, muss die Person dürfen; Adressen anderer Newsletter bleiben unberührt.
         let ziel = self.newsletter_waehlen(umfang, a).await?;
         // Der Ordner liegt auf dem Server und gehört dem ersten Kunden.
@@ -1049,6 +1119,7 @@ impl Server {
             ausfuehren,
             umfang: umfang.clone(),
             ziel: Some(ziel),
+            tags: import::TagRights::of(z),
         };
         let b = import::importieren(&self.store, gelesen, &opt, chrono::Utc::now())
             .await
@@ -1090,11 +1161,15 @@ fn zeit_de(utc: chrono::NaiveDateTime) -> String {
 
 /// Zahlen eines Berichts in einem Satz.
 fn zahlen(r: &versand::Report) -> String {
+    let pause = r
+        .pause_note
+        .map(|n| format!(" Angehalten: {n}"))
+        .unwrap_or_default();
     if r.total == 0 {
         return "Noch nichts verschickt.".into();
     }
     format!(
-        "Gesendet: {} von {}, wartend {}, übersprungen (inzwischen abgemeldet) {}, nicht erreichbar {}.",
+        "Gesendet: {} von {}, wartend {}, übersprungen (inzwischen abgemeldet) {}, nicht erreichbar {}.{pause}",
         r.sent,
         r.total,
         r.pending,
@@ -1182,7 +1257,8 @@ fn werkzeuge() -> Value {
         {
             "name": "entwurf_speichern",
             "title": "Newsletter-Entwurf speichern",
-            "description": "Legt einen Newsletter-Entwurf an (ohne id) oder ändert ihn (mit id). Verschickt nichts. \
+            "description": "Legt einen Newsletter-Entwurf an (ohne id) oder ändert ihn (mit id), auch Betreff und Text \
+                            eines angehaltenen Versands. Verschickt nichts. \
                             Nach jeder Änderung ist eine neue Test-Mail nötig.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
@@ -1197,7 +1273,7 @@ fn werkzeuge() -> Value {
         {
             "name": "test_mail_senden",
             "title": "Test-Mail senden",
-            "description": "Schickt den Entwurf als Test-Mail an eine eingetragene Prüfadresse und nennt die Zahl \
+            "description": "Schickt den Entwurf oder den angehaltenen Versand als Test-Mail an eine eingetragene Prüfadresse und nennt die Zahl \
                             der Empfänger bei Freigabe. Oben in der Test-Mail steht der Freigabe-Code dieser Fassung \
                             (nur dort). Geht nie an Abonnenten.",
             "inputSchema": {"type": "object", "properties": {
@@ -1231,8 +1307,12 @@ fn werkzeuge() -> Value {
         {
             "name": "fortsetzen",
             "title": "Versand fortsetzen",
-            "description": "Setzt einen angehaltenen Versand fort; es gehen dann wieder Mails an die übrigen Empfänger.",
-            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+            "description": "Setzt einen angehaltenen Versand fort; es gehen dann wieder Mails an die übrigen Empfänger. Wurde \
+                            der Text während der Pause geändert, ist vorher eine neue Test-Mail nötig und hier der \
+                            Freigabe-Code aus dieser Mail; nur die Person nennt ihn.",
+            "inputSchema": {"type": "object", "properties": {"id": id,
+                "release_code": {"type": "string", "description": "Code aus der Test-Mail, nur nach einer Textänderung während der Pause"}
+            }, "required": ["id"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true}
         },
         {
@@ -1276,7 +1356,8 @@ fn werkzeuge() -> Value {
         {
             "name": "import_mailchimp",
             "title": "Kontakte aus Mailchimp importieren",
-            "description": "Gleicht Mailchimp-Exportdateien aus dem Import-Ordner mit den Kontakten ab. Ohne \
+            "description": "Gleicht Mailchimp-Exportdateien aus dem Import-Ordner mit den Kontakten ab, \
+                            samt Tags (Spalte TAGS; sie zählen beim Versand an Tags). Ohne \
                             ausfuehren_code ein Probelauf (speichert nichts) mit Bericht und Code. Speichern nur \
                             nach Zustimmung der Person mit dem Code des Probelaufs. Verschickt nie Mails.",
             "inputSchema": {"type": "object", "properties": {
@@ -1320,12 +1401,15 @@ fn werkzeuge() -> Value {
             w["inputSchema"]["properties"]["kunde"] = kunde.clone();
             l.push(w);
         }
+        l.push(contacts::tool());
         l.extend(assign::tools());
+        l.extend(people::tools());
+        l.extend(customers::tools());
         l.extend(mail_servers::tools());
         l.push(json!({
             "name": "customer_link_check",
             "title": "Adresse in E-Mails prüfen",
-            "description": "Prüft, ob die Adresse, über die die Links in den Mails eines Kunden laufen, gerade funktioniert. Die Adresse eines Formulars ändert optin_way_link_address, die des Kunden nur die Verwaltung.",
+            "description": "Prüft, ob die Adresse, über die die Links in den Mails eines Kunden laufen, gerade funktioniert. Die Adresse eines Formulars ändert optin_way_link_address, die des Kunden customer_settings_save.",
             "inputSchema": {"type": "object", "properties": {
                 "customer": {"type": "string", "description": "Name des Kunden (siehe kunden)"}
             }},

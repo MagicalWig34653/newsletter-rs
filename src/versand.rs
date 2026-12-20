@@ -25,7 +25,7 @@ pub struct Campaign {
     /// Several tags: a person needs all of them ("and"), otherwise at least one ("or").
     #[sqlx(rename = "tag_match_all")]
     pub match_all: bool,
-    /// The chosen tags, by name; only people who entered them themselves get mail.
+    /// The chosen tags, by name; they filter who gets the mail.
     #[sqlx(skip)]
     pub tags: Vec<CampaignTag>,
 }
@@ -49,7 +49,8 @@ pub fn match_all(tags: usize, word: Option<&str>) -> Result<bool, &'static str> 
     }
 }
 
-/// How many get the campaign, and (tag campaigns only) how many carry the tag without an entry of their own.
+/// How many get the campaign, and (tag campaigns only) how many carry the tag but have neither subscribed nor entered
+/// themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Audience {
     pub recipients: u64,
@@ -76,24 +77,16 @@ pub fn audience_phrase(c: &Campaign, recipients: u64) -> String {
 
 /// Second sentence for tag campaigns: who carries the tags and still gets nothing.
 pub fn without_proof_phrase(c: &Campaign, n: u64) -> Option<String> {
-    let (one, more) = if c.tags.len() < 2 {
-        (
-            "hat den Tag ohne eigene Eintragung (von Hand gesetzt)",
-            "haben den Tag ohne eigene Eintragung (von Hand gesetzt)",
-        )
-    } else {
-        (
-            "passt nur wegen von Hand gesetzter Tags",
-            "passen nur wegen von Hand gesetzter Tags",
-        )
-    };
+    let several = c.tags.len() > 1;
+    let tags = if several { "passende Tags" } else { "den Tag" };
+    let how = "weder den Newsletter abonniert noch sich selbst dafür eingetragen";
     match n {
         0 => None,
         1 => Some(format!(
-            "1 weitere Person {one} und bekommt die Mail nicht."
+            "1 weitere Person hat {tags}, aber {how}, und bekommt die Mail nicht."
         )),
         n => Some(format!(
-            "{n} weitere Personen {more} und bekommen die Mail nicht."
+            "{n} weitere Personen haben {tags}, aber {how}, und bekommen die Mail nicht."
         )),
     }
 }
@@ -173,12 +166,45 @@ fn join_tags(tags: &[u64], all: bool, one: impl Fn(u64) -> String) -> String {
     format!("({})", parts.join(if all { " AND " } else { " OR " }))
 }
 
-/// Tag set and entered by the person themselves.
-fn proven(tag: u64) -> String {
+/// The person (`c`) subscribed to `newsletter` (an SQL expression). With only one newsletter, `contacts` alone counts.
+fn subscriber(newsletter: &str) -> String {
+    // nl-frei: building block for count and release, names people only after `versand_gate` or `versand_pruefen`
+    format!(
+        "(c.status = 'subscribed' AND (EXISTS (SELECT 1 FROM abos ea \
+         WHERE ea.contact_id = c.id AND ea.newsletter_id = {newsletter} AND ea.status = 'subscribed') \
+         OR (SELECT COUNT(*) FROM newsletters en WHERE en.mandant_id = c.mandant_id) = 1))"
+    )
+}
+
+/// The person has the tag and entered it themselves.
+fn entered(tag: u64) -> String {
     format!(
         "{} AND EXISTS (SELECT 1 FROM tag_anmeldungen ta WHERE {})",
         has_tag(tag),
         own_entry(tag)
+    )
+}
+
+/// A tag is a filter: whoever has it (from import, staff or the person) gets the mail as a subscriber of the
+/// newsletter. Without a subscription only an entry of their own for that tag counts.
+fn reached(tags: &[u64], all: bool, newsletter: &str) -> String {
+    let subscribed = subscriber(newsletter);
+    let by_tag = join_tags(tags, all, |t| {
+        format!(
+            "{} AND ({subscribed} OR EXISTS (SELECT 1 FROM tag_anmeldungen ta WHERE {}))",
+            has_tag(t),
+            own_entry(t)
+        )
+    });
+    format!("(c.status <> 'cleaned' AND {by_tag})")
+}
+
+/// The newsletter of campaign `id` of this customer; a not yet saved draft belongs to the standard newsletter.
+fn newsletter_of(id: u64) -> String {
+    // nl-frei: building block for counts, callers hold `versand_gate` or `versand.bearbeiten` for all newsletters
+    format!(
+        "COALESCE((SELECT k.newsletter_id FROM campaigns k WHERE k.id = {id} AND k.mandant_id = c.mandant_id), \
+         (SELECT s.id FROM newsletters s WHERE s.mandant_id = c.mandant_id AND s.standard = 1))"
     )
 }
 
@@ -265,26 +291,25 @@ pub struct Report {
     pub wartet: Option<String>,
     /// The outgoing server cannot be reached and the send keeps retrying: the reason.
     pub outage: Option<&'static str>,
+    /// Why the system paused the send; empty if a person paused it.
+    pub pause_note: Option<&'static str>,
+    /// When the text was last changed after the release, and how many already had the mail by then.
+    pub changed_at: Option<NaiveDateTime>,
+    pub sent_before_change: u64,
+    /// The changed text has not been released yet: resuming needs a new test mail and its code.
+    pub release_pending: bool,
 }
 
 /// Who gets mail when campaign `k` is released. Without a tag: subscribed people with an active subscription to the
-/// campaign's newsletter (if the customer has only one newsletter, `contacts` alone counts, stage B). With tags:
-/// whoever has them (all or at least one) and entered them themselves, regardless of the subscription (separate
-/// consent), except permanently excluded addresses.
+/// campaign's newsletter. With tags: those of them who have the tags (all or at least one), plus whoever entered the
+/// tags themselves without subscribing (separate consent); never permanently excluded addresses.
 // nl-frei: Baustein für Zählung und Freigabe, mit Person nur nach `versand_gate` oder `versand_pruefen`
 fn recipient_condition(c: &Campaign) -> String {
     if c.tag_id.is_none() {
-        // nl-frei: building block for count and release, names people only after `versand_gate` or `versand_pruefen`
-        return "(c.status = 'subscribed' AND (EXISTS (SELECT 1 FROM abos ea \
-                WHERE ea.contact_id = c.id AND ea.newsletter_id = k.newsletter_id AND ea.status = 'subscribed') \
-                OR (SELECT COUNT(*) FROM newsletters en WHERE en.mandant_id = k.mandant_id) = 1))"
-            .into();
+        return subscriber("k.newsletter_id");
     }
     let tags: Vec<u64> = c.tags.iter().map(|t| t.id).collect();
-    format!(
-        "(c.status <> 'cleaned' AND {})",
-        join_tags(&tags, c.match_all, proven)
-    )
+    reached(&tags, c.match_all, "k.newsletter_id")
 }
 
 // nl-frei: Baustein für `list_campaigns` (setzt den Umfang ein) und `campaign` nach `versand_gate`/`versand_pruefen`
@@ -437,7 +462,41 @@ impl Store {
         Ok(())
     }
 
-    /// Ändert einen Entwurf; nach der Freigabe nicht mehr möglich.
+    /// A new draft with the content and audience of `id`, for example to send something again that already went
+    /// out. The mail server stays if the customer may still use it, otherwise the default.
+    pub async fn copy_campaign(&self, id: u64, now: DateTime<Utc>) -> Result<u64, StoreError> {
+        let mut tx = self.pool().begin().await?;
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
+        let r = sqlx::query(
+            "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, newsletter_id, tag_id, \
+             tag_match_all, mailserver_id) \
+             SELECT k.mandant_id, k.subject, k.body_text, k.body_html, 'draft', ?, k.newsletter_id, k.tag_id, \
+             k.tag_match_all, COALESCE( \
+               (SELECT m.id FROM customer_mailservers m WHERE m.customer_id = k.mandant_id AND m.id = k.mailserver_id), \
+               (SELECT m.id FROM customer_mailservers m WHERE m.customer_id = k.mandant_id AND m.is_default)) \
+             FROM campaigns k WHERE k.id = ? AND k.mandant_id = ?",
+        )
+        .bind(millis(now))
+        .bind(id)
+        .bind(self.mandant())
+        .execute(&mut *tx)
+        .await?;
+        if r.rows_affected() == 0 {
+            return Err(StoreError::NotFound);
+        }
+        let copy = r.last_insert_id();
+        // nl-frei: same campaign as above, checked by the caller
+        sqlx::query("INSERT INTO campaign_tags (campaign_id, tag_id) SELECT ?, tag_id FROM campaign_tags WHERE campaign_id = ?")
+            .bind(copy)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(copy)
+    }
+
+    /// Changes a draft or a paused send. A changed text of a paused send needs a new test mail and its code before
+    /// it goes on ([`Store::resume_campaign`]).
     pub async fn update_campaign(
         &self,
         id: u64,
@@ -446,10 +505,22 @@ impl Store {
         html: Option<&str>,
     ) -> Result<(), StoreError> {
         check_subject(subject)?;
+        // The flags first: MariaDB assigns from left to right. `BINARY`: a changed capital letter counts too.
+        let changed = "status = 'paused' AND NOT (BINARY subject <=> BINARY ? AND BINARY body_text <=> BINARY ? \
+                       AND BINARY body_html <=> BINARY ?)";
         // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
-        let r = sqlx::query(
-            "UPDATE campaigns SET subject = ?, body_text = ?, body_html = ? WHERE id = ? AND mandant_id = ? AND status = 'draft'",
-        )
+        let r = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE campaigns SET release_pending = IF({changed}, TRUE, release_pending), \
+             text_changed_at = IF({changed}, UTC_TIMESTAMP(3), text_changed_at), \
+             subject = ?, body_text = ?, body_html = ? \
+             WHERE id = ? AND mandant_id = ? AND status IN ('draft', 'paused')"
+        )))
+        .bind(subject)
+        .bind(text)
+        .bind(html)
+        .bind(subject)
+        .bind(text)
+        .bind(html)
         .bind(subject)
         .bind(text)
         .bind(html)
@@ -459,7 +530,9 @@ impl Store {
         .await?;
         if r.rows_affected() == 0 {
             self.campaign(id).await?;
-            return Err(StoreError::State("nur Entwürfe lassen sich ändern".into()));
+            return Err(StoreError::State(
+                "Nur Entwürfe und angehaltene Versände lassen sich ändern.".into(),
+            ));
         }
         Ok(())
     }
@@ -525,49 +598,7 @@ impl Store {
                 zustand(&c.status)
             )));
         }
-        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
-        let (tested, test_code, fails): (Option<String>, Option<String>, u32) = sqlx::query_as(
-            "SELECT tested_hash, test_code, test_code_fails FROM campaigns WHERE id = ?",
-        )
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if tested.as_deref() != Some(fingerprint(&c).as_str()) {
-            return Err(StoreError::State(
-                "Die aktuelle Fassung wurde noch nicht als Test-Mail verschickt. Erst eine Test-Mail senden; \
-                 der Freigabe-Code steht in der Test-Mail."
-                    .into(),
-            ));
-        }
-        let eingabe: String = freigabe_code
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        let Some(test_code) = test_code.filter(|_| fails < MAX_CODE_FEHLVERSUCHE) else {
-            return Err(StoreError::State(CODE_VERBRAUCHT.into()));
-        };
-        if test_code != eingabe {
-            // Fehlversuch festschreiben, auch wenn die Freigabe scheitert: sonst ließe sich der
-            // sechsstellige Code ohne Bremse durchprobieren.
-            let fails = fails + 1;
-            // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
-            sqlx::query("UPDATE campaigns SET test_code_fails = ? WHERE id = ?")
-                .bind(fails)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            tx.commit().await?;
-            let noch = MAX_CODE_FEHLVERSUCHE - fails;
-            return Err(StoreError::State(if noch == 0 {
-                CODE_VERBRAUCHT.into()
-            } else {
-                format!(
-                    "Der Freigabe-Code passt nicht. Er steht oben in der letzten Test-Mail. \
-                     Noch {noch} {} möglich.",
-                    if noch == 1 { "Versuch" } else { "Versuche" }
-                )
-            }));
-        }
+        let mut tx = check_release_code(tx, &c, freigabe_code).await?;
         let n = approve_locked(&mut tx, &c, now).await?;
         tx.commit().await?;
         Ok(n)
@@ -593,7 +624,9 @@ impl Store {
     pub async fn audience(&self, c: &Campaign) -> Result<Audience, StoreError> {
         let without_proof = if c.tag_id.is_some() {
             let tags: Vec<u64> = c.tags.iter().map(|t| t.id).collect();
-            self.tag_counts(&tags, c.match_all).await?.without_proof
+            self.tag_counts(&tags, c.match_all, Some(c.id))
+                .await?
+                .without_proof
         } else {
             0
         };
@@ -603,14 +636,19 @@ impl Store {
         })
     }
 
-    /// Both numbers for a selection of tags of this customer, independent of a campaign (the choice in the draft).
-    pub async fn tag_counts(&self, tags: &[u64], all: bool) -> Result<Audience, StoreError> {
+    /// Both numbers for a selection of tags of this customer: of the saved campaign `id`, or of a not yet saved draft.
+    pub async fn tag_counts(
+        &self,
+        tags: &[u64],
+        all: bool,
+        id: Option<u64>,
+    ) -> Result<Audience, StoreError> {
         // nl-frei: counts only, after `versand_gate` or with `versand.bearbeiten` for all newsletters (tags are per customer)
         let (recipients, without_proof): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT CAST(COALESCE(SUM(has_entry), 0) AS SIGNED), CAST(COALESCE(SUM(1 - has_entry), 0) AS SIGNED) FROM \
-             (SELECT {} AS has_entry FROM contacts c \
+            "SELECT CAST(COALESCE(SUM(is_reached), 0) AS SIGNED), CAST(COALESCE(SUM(1 - is_reached), 0) AS SIGNED) FROM \
+             (SELECT {} AS is_reached FROM contacts c \
               WHERE c.mandant_id = ? AND c.status <> 'cleaned' AND {}) x",
-            join_tags(tags, all, proven),
+            reached(tags, all, &newsletter_of(id.unwrap_or(0))),
             join_tags(tags, all, has_tag)
         )))
         .bind(self.mandant())
@@ -620,6 +658,29 @@ impl Store {
             recipients: recipients as u64,
             without_proof: without_proof as u64,
         })
+    }
+
+    /// The campaign as most readers of a test mail or preview get it. If anyone is reached only as a subscriber, the
+    /// tags are just a filter and the footer is the newsletter's; a list of own entries only keeps the tag footer.
+    pub async fn footer_view(&self, c: &Campaign) -> Result<Campaign, StoreError> {
+        let mut view = c.clone();
+        if c.tag_id.is_none() {
+            return Ok(view);
+        }
+        let tags: Vec<u64> = c.tags.iter().map(|t| t.id).collect();
+        // nl-frei: a yes/no only, after `versand_gate` or with `versand.bearbeiten` for all newsletters
+        let filtered: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT EXISTS (SELECT 1 FROM contacts c WHERE c.mandant_id = ? AND {} AND NOT {})",
+            reached(&tags, c.match_all, &newsletter_of(c.id)),
+            join_tags(&tags, false, entered)
+        )))
+        .bind(self.mandant())
+        .fetch_one(self.pool())
+        .await?;
+        if filtered != 0 {
+            view.set_tags(vec![], false);
+        }
+        Ok(view)
     }
 
     /// Die letzten `limit` Newsletter im Umfang der Person, neueste zuerst.
@@ -683,14 +744,38 @@ impl Store {
             .await
     }
 
-    /// Setzt einen angehaltenen Versand fort.
-    pub async fn resume_campaign(&self, id: u64) -> Result<(), StoreError> {
-        let c = self.campaign(id).await?;
-        if c.status == "paused" {
-            // Resuming is deliberate: the send goes on with the configuration as it is tested now.
-            freeze_server(&mut *self.pool().acquire().await?, &c).await?;
+    /// Resumes a paused send. A text changed during the pause goes out only with the code from a test mail of
+    /// exactly that version.
+    pub async fn resume_campaign(&self, id: u64, code: Option<&str>) -> Result<(), StoreError> {
+        let mut tx = self.pool().begin().await?;
+        // Locked until the status changes: the text cannot change between the check and the resume.
+        let c = lock_campaign(&mut tx, self.mandant(), id).await?;
+        if c.status != "paused" {
+            return Err(StoreError::State(format!(
+                "Nicht möglich: Newsletter {id} ist {}.",
+                zustand(&c.status)
+            )));
         }
-        self.set_status(id, "sending", &["paused"]).await
+        // nl-frei: Anhalten und Fortsetzen nach `versand_gate`/`versand_pruefen`
+        let pending: bool =
+            sqlx::query_scalar("SELECT release_pending FROM campaigns WHERE id = ?")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if pending {
+            tx = check_release_code(tx, &c, code.unwrap_or_default()).await?;
+        }
+        // Resuming is deliberate: the send goes on with the configuration as it is tested now.
+        freeze_server(&mut tx, &c).await?;
+        // nl-frei: Anhalten und Fortsetzen nach `versand_gate`/`versand_pruefen`
+        sqlx::query(
+            "UPDATE campaigns SET status = 'sending', release_pending = FALSE WHERE id = ?",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn set_status(&self, id: u64, to: &str, from: &[&str]) -> Result<(), StoreError> {
@@ -808,7 +893,30 @@ impl Store {
         .await?;
         r.outage = retrying
             .map(|t| grund_einfach(&t))
-            .filter(|g| g.contains("Postausgang"));
+            .filter(|g| is_server_outage(g));
+        if r.status == "paused" {
+            // nl-frei: send checked by the caller (`versand_gate`, `versand_pruefen`)
+            let pause: Option<String> =
+                sqlx::query_scalar("SELECT pause_reason FROM campaigns WHERE id = ?")
+                    .bind(id)
+                    .fetch_one(self.pool())
+                    .await?;
+            r.pause_note = (pause.as_deref() == Some("mail_server_changed")).then_some(
+                "Der Betreiber hat den Mailserver umgestellt und die neuen Angaben mit einer Test-Mail \
+                 geprüft. Mit „Fortsetzen“ geht der Rest darüber hinaus.",
+            );
+        }
+        // nl-frei: send checked by the caller (`versand_gate`, `versand_pruefen`)
+        let (changed_at, release_pending, before): (Option<NaiveDateTime>, bool, i64) = sqlx::query_as(
+            "SELECT k.text_changed_at, k.release_pending, (SELECT COUNT(*) FROM deliveries d \
+             WHERE d.campaign_id = k.id AND d.sent_at < k.text_changed_at) FROM campaigns k WHERE k.id = ?",
+        )
+        .bind(id)
+        .fetch_one(self.pool())
+        .await?;
+        r.changed_at = changed_at;
+        r.release_pending = release_pending;
+        r.sent_before_change = before as u64;
         r.failed = failed
             .into_iter()
             .map(|(email, error)| FailedDelivery {
@@ -818,6 +926,59 @@ impl Store {
             .collect();
         Ok(r)
     }
+}
+
+/// Lets a release through only with the code from the last test mail of exactly this version of `c`. A wrong code
+/// is counted and committed even though the release fails: otherwise the six digits could be tried out freely.
+async fn check_release_code(
+    mut tx: sqlx::Transaction<'static, sqlx::MySql>,
+    c: &Campaign,
+    code: &str,
+) -> Result<sqlx::Transaction<'static, sqlx::MySql>, StoreError> {
+    // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
+    let (tested, test_code, fails): (Option<String>, Option<String>, u32) = sqlx::query_as(
+        "SELECT tested_hash, test_code, test_code_fails FROM campaigns WHERE id = ?",
+    )
+    .bind(c.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if tested.as_deref() != Some(fingerprint(c).as_str()) {
+        return Err(StoreError::State(
+            "Die aktuelle Fassung wurde noch nicht als Test-Mail verschickt. Erst eine Test-Mail senden; \
+             der Freigabe-Code steht in der Test-Mail."
+                .into(),
+        ));
+    }
+    let eingabe: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    let Some(test_code) = test_code.filter(|_| fails < MAX_CODE_FEHLVERSUCHE) else {
+        return Err(StoreError::State(CODE_VERBRAUCHT.into()));
+    };
+    if eingabe.is_empty() {
+        return Err(StoreError::State(
+            "Bitte den Freigabe-Code aus der letzten Test-Mail angeben.".into(),
+        ));
+    }
+    if test_code != eingabe {
+        let fails = fails + 1;
+        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
+        sqlx::query("UPDATE campaigns SET test_code_fails = ? WHERE id = ?")
+            .bind(fails)
+            .bind(c.id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        let noch = MAX_CODE_FEHLVERSUCHE - fails;
+        return Err(StoreError::State(if noch == 0 {
+            CODE_VERBRAUCHT.into()
+        } else {
+            format!(
+                "Der Freigabe-Code passt nicht. Er steht oben in der letzten Test-Mail. \
+                 Noch {noch} {} möglich.",
+                if noch == 1 { "Versuch" } else { "Versuche" }
+            )
+        }));
+    }
+    Ok(tx)
 }
 
 async fn lock_campaign(
@@ -909,7 +1070,8 @@ async fn approve_locked(
                 "Ein gewählter Tag ist gelöscht. Bitte die Empfänger neu wählen; der Newsletter bleibt Entwurf.".into()
             } else {
                 format!(
-                    "Niemand {} hat sich selbst dafür eingetragen. Der Newsletter bleibt Entwurf.",
+                    "Niemand {} hat den Newsletter abonniert oder sich selbst dafür eingetragen. Der Newsletter \
+                     bleibt Entwurf.",
                     c.with_tags()
                 )
             },
@@ -1066,17 +1228,24 @@ pub async fn send_test(
         .map_err(|e| format!("Adresse ungültig: {e}"))?;
     let c = store.campaign(id).await.map_err(|e| e.to_string())?;
     // Die Test-Mail sagt „noch nicht verschickt“ und trägt einen Freigabe-Code: nur für Entwürfe.
-    if c.status != "draft" {
+    // A paused send can be changed and then needs a new test mail, too.
+    let paused = c.status == "paused";
+    if c.status != "draft" && !paused {
         return Err(format!(
-            "Newsletter {id} ist schon freigegeben ({}). Eine Test-Mail gibt es nur für Entwürfe; \
-             für einen neuen Newsletter einen neuen Entwurf anlegen.",
+            "Newsletter {id} ist schon freigegeben ({}). Eine Test-Mail gibt es nur für Entwürfe und angehaltene \
+             Versände; für einen neuen Newsletter einen neuen Entwurf anlegen.",
             zustand(&c.status)
         ));
     }
-    let empfaenger = store
-        .count_empfaenger(id)
-        .await
-        .map_err(|e| e.to_string())?;
+    // For a paused send: how many still wait for it.
+    let empfaenger = if paused {
+        store.report(id).await.map_err(|e| e.to_string())?.pending
+    } else {
+        store
+            .count_empfaenger(id)
+            .await
+            .map_err(|e| e.to_string())?
+    };
     let basis = store
         .kunde()
         .await
@@ -1107,24 +1276,28 @@ pub async fn send_test(
         .await
         .map_err(|e| e.to_string())?;
     let ms = newsletter.absender(&ms);
+    let view = store.footer_view(&c).await.map_err(|e| e.to_string())?;
     let mut m = crate::mailer::campaign_mail(
         &ms.absender_name,
         newsletter.liste(),
-        &crate::fotos::to_customer_address(&c, &s.public_url, &basis),
+        &crate::fotos::to_customer_address(&view, &s.public_url, &basis),
         &probe,
         &basis,
     );
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
     let folge = match (empfaenger, c.tag_id) {
+        (n, _) if paused => {
+            format!("Beim Fortsetzen geht diese Fassung an die noch offenen Empfänger ({n}).")
+        }
         (0, None) => {
             "Zurzeit gibt es keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
                 .to_string()
         }
         (0, Some(_)) => format!(
-            "Zurzeit hat sich niemand selbst für {} {} eingetragen; freigeben geht erst, wenn das jemand tut.",
-            if c.match_all { "die Tags" } else { "den Tag" },
-            c.tag_names()
+            "Zurzeit hat niemand {} den Newsletter abonniert oder sich selbst dafür eingetragen; freigeben geht \
+             erst, wenn es jemanden gibt.",
+            c.with_tags()
         ),
         (n, _) => format!(
             "Bei Freigabe geht dieser Newsletter an {}.",
@@ -1133,10 +1306,15 @@ pub async fn send_test(
     };
     let hinweis = format!(
         "TEST-MAIL – nur zur Prüfung, noch nicht verschickt.\n{folge}\n\
-         Freigabe-Code: {code} – zum Versand an alle diesen Code im Chat nennen. Er gilt nur für \
+         Freigabe-Code: {code} – zum {} diesen Code im Chat nennen. Er gilt nur für \
          genau diese Fassung.\n\
          Der {} unten steht nur im echten Newsletter.",
-        if c.tag_id.is_some() {
+        if paused {
+            "Fortsetzen"
+        } else {
+            "Versand an alle"
+        },
+        if view.tag_id.is_some() {
             "Link zum Austragen"
         } else {
             "Abmelde-Link"
@@ -1144,7 +1322,7 @@ pub async fn send_test(
     );
     // Statt eines Links, der ins Leere führt, ein Hinweis; keine List-Unsubscribe-Kopfzeilen.
     let footer =
-        crate::mailer::reader_footer(&ms.absender_name, newsletter.liste(), &c, &basis, "test");
+        crate::mailer::reader_footer(&ms.absender_name, newsletter.liste(), &view, &basis, "test");
     let (link, label) = (footer.link, footer.label);
     let ersatz = "(persönlicher Link – steht nur im echten Newsletter)";
     m.body = format!(
@@ -1245,6 +1423,11 @@ fn hinweis_kasten(hinweis: &str) -> String {
     )
 }
 
+/// Whether a plain reason of `grund_einfach` blames the outgoing server rather than the recipient.
+pub fn is_server_outage(reason: &str) -> bool {
+    reason.starts_with("Der Mailserver für den Versand")
+}
+
 /// Übersetzt den gespeicherten Fehler einer Sendung (oft der rohe, englische Text des
 /// Mailservers) in einen kurzen Grund in einfacher Sprache, ohne Servercodes.
 pub fn grund_einfach(roh: &str) -> &'static str {
@@ -1262,8 +1445,8 @@ pub fn grund_einfach(roh: &str) -> &'static str {
         "Die Mail ließ sich nicht erstellen. Das liegt nicht an der Adresse, sondern am Newsletter-System; \
          bitte die technische Betreuung informieren."
     } else if r.contains("response error") {
-        // Der Postausgang hat geantwortet, aber unverständlich (lettre: Kind::Response).
-        "Der eigene Postausgang hat unverständlich geantwortet; ob die Mail rausgegangen ist, ist unklar. \
+        // The outgoing server answered, but unintelligibly (lettre: Kind::Response).
+        "Der Mailserver für den Versand hat unverständlich geantwortet; ob die Mail rausgegangen ist, ist unklar. \
          Sie wird nicht noch einmal geschickt. Das liegt nicht an der Adresse; bitte die technische Betreuung \
          informieren."
     } else if !antwort_endgueltig
@@ -1276,8 +1459,8 @@ pub fn grund_einfach(roh: &str) -> &'static str {
             "timeout",
         ])
     {
-        // Keine Verbindung zum eigenen Postausgang (Verbindung, Netz, Zeitüberschreitung, Verschlüsselung).
-        "Der eigene Postausgang war nicht erreichbar, die Mail ist nicht rausgegangen. Das liegt nicht an der \
+        // No connection to the outgoing server (connection, network, timeout, encryption).
+        "Der Mailserver für den Versand war nicht erreichbar, die Mail ist nicht rausgegangen. Das liegt nicht an der \
          Adresse; bitte die technische Betreuung informieren."
     } else if !antwort_endgueltig && !antwort_voruebergehend {
         // Sonstiger Fehler ohne Antwort eines Mailservers (z. B. lettre „internal client error“).
@@ -1420,7 +1603,9 @@ async fn pass(
     .execute(pool)
     .await?;
 
-    let mut campaigns: std::collections::HashMap<u64, Campaign> = Default::default();
+    // Keyed by the last text change too: a send corrected while paused must not come from the cache.
+    let mut campaigns: std::collections::HashMap<(u64, Option<NaiveDateTime>), Campaign> =
+        Default::default();
     // What each customer may send through (own and released shared servers); limits count per server.
     let mut server: std::collections::HashMap<(u64, u64), crate::mailserver::Mailserver> =
         Default::default();
@@ -1466,8 +1651,9 @@ async fn pass(
         let mut tx = pool.begin().await?;
         // Nur Sendungen über Mailserver unter ihrer Grenze; ohne gewählten Mailserver gilt der Standard.
         // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
-        let row: Option<(u64, u64, u64, u32, u64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT d.id, d.campaign_id, d.contact_id, d.attempts, CAST(COALESCE(c.mailserver_id, {standard}) AS UNSIGNED) AS ms \
+        let row: Option<(u64, u64, u64, u32, u64, Option<NaiveDateTime>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT d.id, d.campaign_id, d.contact_id, d.attempts, CAST(COALESCE(c.mailserver_id, {standard}) AS UNSIGNED) AS ms, \
+             c.text_changed_at \
              FROM deliveries d JOIN campaigns c ON c.id = d.campaign_id \
              WHERE d.status = 'pending' AND d.next_attempt_at <= ? AND c.status IN ('approved', 'sending') \
              AND (c.mandant_id, COALESCE(c.mailserver_id, {standard})) IN ({pairs}) \
@@ -1476,46 +1662,47 @@ async fn pass(
         .bind(millis(now))
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((did, cid, kid, attempts, ms_id)) = row else {
+        let Some((did, cid, kid, attempts, ms_id, changed_at)) = row else {
             tx.commit().await?;
             break;
         };
         let mut contact = contact_by_id(&mut *tx, kid).await?;
-        let campaign = match campaigns.get(&cid) {
+        let campaign = match campaigns.get(&(cid, changed_at)) {
             Some(c) => c.clone(),
             None => {
                 let c = store.fuer(contact.mandant_id).campaign(cid).await?;
-                campaigns.insert(cid, c.clone());
+                campaigns.insert((cid, changed_at), c.clone());
                 c
             }
         };
         // Still wanted? Checked right before sending, the person may have left since the release.
         // With several newsletters the subscription of this campaign's newsletter counts, and its link goes along.
         let newsletter = store.newsletter_von_versand(cid).await?;
+        let mut subscribed = contact.status == crate::store::STATUS_SUBSCRIBED;
+        if subscribed && newsletter.liste().is_some() {
+            // nl-frei: Systemlauf: Versandschleife, Abo genau dieses Versands
+            let entry: Option<(String, Option<String>)> = sqlx::query_as(
+                "SELECT status, unsubscribe_token FROM abos WHERE contact_id = ? AND newsletter_id = ?",
+            )
+            .bind(kid)
+            .bind(newsletter.id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            match entry {
+                Some((status, token)) if status == crate::store::STATUS_SUBSCRIBED => {
+                    contact.unsubscribe_token = token
+                }
+                _ => subscribed = false,
+            }
+        }
         // The campaign as this person sees it: a tag mail names only the tags they entered themselves.
         let mut view = campaign.clone();
         let skip = if campaign.tag_id.is_none() {
-            let mut subscribed = contact.status == crate::store::STATUS_SUBSCRIBED;
-            if subscribed && newsletter.liste().is_some() {
-                // nl-frei: Systemlauf: Versandschleife, Abo genau dieses Versands
-                let entry: Option<(String, Option<String>)> = sqlx::query_as(
-                    "SELECT status, unsubscribe_token FROM abos WHERE contact_id = ? AND newsletter_id = ?",
-                )
-                .bind(kid)
-                .bind(newsletter.id)
-                .fetch_optional(&mut *tx)
-                .await?;
-                match entry {
-                    Some((status, token)) if status == crate::store::STATUS_SUBSCRIBED => {
-                        contact.unsubscribe_token = token
-                    }
-                    _ => subscribed = false,
-                }
-            }
             (!subscribed).then_some("abgemeldet")
         } else {
             let mut mine = vec![];
             let mut token: Option<String> = None;
+            let mut matching = 0;
             for tag in &campaign.tags {
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
                 let entry: Option<Option<String>> =
@@ -1531,21 +1718,37 @@ async fn pass(
                 if let Some(Some(t)) = entry {
                     token.get_or_insert(t);
                     mine.push(tag.clone());
+                    matching += 1;
+                } else if subscribed {
+                    // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
+                    let has: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                        "SELECT EXISTS (SELECT 1 FROM contacts c WHERE c.id = ? AND {})",
+                        has_tag(tag.id)
+                    )))
+                    .bind(kid)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    matching += usize::from(has != 0);
                 }
             }
             let wanted = if campaign.match_all {
-                mine.len() == campaign.tags.len()
+                matching == campaign.tags.len()
             } else {
-                !mine.is_empty()
+                matching > 0
             };
-            view.tags = mine;
-            view.match_all = true;
-            // The link in this mail removes the person from its tags, not from the newsletter. With several tags
-            // it names the campaign, so that one click leaves all of them (base64url has no dot).
-            contact.unsubscribe_token = match token {
-                Some(t) if campaign.tags.len() > 1 => Some(format!("{t}.{cid}")),
-                other => other,
-            };
+            if mine.is_empty() {
+                // The tags only filtered the subscribers: footer and link of the newsletter.
+                view.set_tags(vec![], false);
+            } else {
+                view.tags = mine;
+                view.match_all = true;
+                // The link in this mail removes the person from its tags, not from the newsletter. With several tags
+                // it names the campaign, so that one click leaves all of them (base64url has no dot).
+                contact.unsubscribe_token = match token {
+                    Some(t) if campaign.tags.len() > 1 => Some(format!("{t}.{cid}")),
+                    other => other,
+                };
+            }
             (!wanted || contact.status == crate::store::STATUS_CLEANED).then_some("ausgetragen")
         };
         if let Some(reason) = skip {

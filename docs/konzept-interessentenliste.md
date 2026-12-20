@@ -233,8 +233,10 @@ den Tag dazu, ihr Abo bleibt unverändert. Die Shop-Mail ist ein **eigener Versa
 - **Kein zweiter Newsletter mit eigenen Abos**, sondern ein Versand wie bisher mit Empfängerkreis „Tag“: später
   `campaigns.tag_id` (NULL = wie heute). Editor, Test-Mail, Freigabe, Drosselung und Bericht bleiben dieselben.
 - **Empfänger:** Tag gesetzt **und** bestätigte, nicht zurückgenommene Zeile in `tag_anmeldungen`, Status nicht
-  `cleaned`. Ob Version/Wortlaut des Aufrufers diese Mail decken, verantwortet die Website. Ein `unsubscribed` beim Haupt-Newsletter schließt nicht aus (eigene Einwilligung). Von Hand gesetzte
-  Tags haben keinen Nachweis und bekommen die Mail nicht; die Versandseite nennt beide Zahlen.
+  `cleaned`. Ob Version/Wortlaut des Aufrufers diese Mail decken, verantwortet die Website. Ein `unsubscribed` beim Haupt-Newsletter schließt nicht aus (eigene Einwilligung).
+  Seit 20.12. (Karte 5D74036B) ist ein Tag zudem Empfängerfilter: Wer den Newsletter abonniert hat und den Tag trägt
+  (Import, von Hand, selbst eingetragen), bekommt die Mail. Ohne Abo zählt nur die eigene Eintragung; die
+  Versandseite nennt, wie viele den Tag haben und nichts bekommen.
 - **Austragen:** Link und One-Click-Kopfzeile führen auf `/vormerkung/abmelden` (Token der Anmeldung), nicht auf die
   Newsletter-Abmeldung. Fußzeilen-Text als anpassbarer Platzhalter.
 - **Heute schon nötig und in Abschnitt 2 enthalten:** `contact_id`, Version und Wortlaut, Bestätigung, Widerruf und dauerhaft

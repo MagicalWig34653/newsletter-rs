@@ -200,6 +200,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
         .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
+        .route("/verwaltung/api/versaende/{id}/copy", post(campaign_copy))
         .route(
             "/verwaltung/api/versaende/{id}/spam-check",
             get(campaign_spam_check),
@@ -239,10 +240,20 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(benutzer_gruppen),
         )
         .route("/verwaltung/api/protokoll", get(protokoll))
-        .route("/verwaltung/api/people/{id}", get(assign::person))
+        .route("/verwaltung/api/people/{id}", get(people::person))
         .route(
             "/verwaltung/api/people/{id}/customers",
-            post(assign::person_change),
+            post(people::person_change),
+        )
+        .route("/verwaltung/api/people/{id}/name", post(people::name))
+        .route("/verwaltung/api/people/{id}/email", post(people::email))
+        .route(
+            "/verwaltung/api/people/{id}/sign-out",
+            post(people::sign_out),
+        )
+        .route(
+            "/verwaltung/api/people/{id}/manages-all",
+            post(people::manages_all),
         )
         .route("/verwaltung/api/assign/targets", get(assign::targets))
         .route("/verwaltung/api/assign/preview", post(assign::preview))
@@ -251,6 +262,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/gruppen",
             get(gruppen_liste).post(gruppe_anlegen),
         )
+        .route("/verwaltung/api/gruppen/{id}", post(group_edit))
         .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
         .route(
             "/verwaltung/api/newsletter/{id}/name",
@@ -309,6 +321,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route(
             "/verwaltung/api/mailserver/{id}/standard",
             post(mailserver_zum_standard),
+        )
+        .route(
+            "/verwaltung/api/mailserver/{id}/check",
+            post(mail_server_check),
         )
         .route(
             "/verwaltung/api/mailserver/{id}/test",
@@ -574,6 +590,7 @@ mod assign;
 mod assignments;
 mod contact_groups;
 mod link_address;
+mod people;
 mod tags;
 mod ways;
 pub(crate) use ways::way_with_snippet;
@@ -619,6 +636,7 @@ fn sitzung_json(s: &Sitzung) -> Value {
     json!({
         "benutzer": s.benutzer,
         "rechte": s.rechte,
+        "all_contacts": s.zugriff.umfang("kontakte.lesen") == Umfang::Alle,
         "rechte_namen": benutzer::rechte_namen(Some(&s.rechte)),
         "csrf": s.csrf,
         "superadmin": s.benutzer.superadmin,
@@ -954,7 +972,7 @@ async fn abmelden(State(a): St, h: HeaderMap) -> Response {
 
 /// Wofür ein Einrichtungslink verschickt wird.
 #[derive(Clone, Copy)]
-enum LinkArt {
+pub(crate) enum LinkArt {
     /// Neuer Zugang aus der Oberfläche.
     Einladung,
     /// Ein Verwalter schickt einen neuen Link (z. B. nach Geräteverlust).
@@ -974,7 +992,7 @@ fn link_betreff(sender: &str, art: LinkArt) -> String {
     }
 }
 
-fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> crate::mailer::Mail {
+pub(crate) fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> crate::mailer::Mail {
     let betreff = link_betreff(sender, art);
     let (einleitung, dauer) = match art {
         LinkArt::Einladung => (
@@ -1374,6 +1392,25 @@ fn anmeldeadresse_betreff(sender: &str) -> String {
     format!("Bitte bestätigen: Ihre neue Anmelde-Adresse ({sender})")
 }
 
+fn address_changed_subject(sender: &str) -> String {
+    format!("Ihre Anmelde-Adresse wurde geändert ({sender})")
+}
+
+/// The notice to the old address after a change, by the person or by the administration.
+pub(crate) fn address_changed_mail(sender: &str, to: &str, new: &str) -> crate::mailer::Mail {
+    crate::mailer::Mail {
+        to: to.to_string(),
+        subject: address_changed_subject(sender),
+        body: format!(
+            "Guten Tag,\n\nfür Ihren Zugang zur Newsletter-Verwaltung gilt ab jetzt die Adresse \
+             {new}.\n\nWenn Sie das nicht waren, melden Sie sich bitte sofort bei Ihrer \
+             Verwaltung.\n\nFreundliche Grüße\n{sender}\n"
+        ),
+        headers: vec![],
+        html: None,
+    }
+}
+
 /// Zeigt, welche Adresse der Link bestätigt (ändert nichts: Mail-Scanner öffnen Links).
 async fn adresse_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
     match benutzer::adresswechsel_pruefen(&a.o.store, &q.token, (a.o.clock)()).await {
@@ -1398,17 +1435,7 @@ async fn adresse_bestaetigen(
         };
     if let Some(ms) = konto_mailserver(&a, uid).await {
         let sender = ms.absender_name.clone();
-        let mail = crate::mailer::Mail {
-            to: alt,
-            subject: format!("Ihre Anmelde-Adresse wurde geändert ({sender})"),
-            body: format!(
-                "Guten Tag,\n\nfür Ihren Zugang zur Newsletter-Verwaltung gilt ab jetzt die Adresse \
-                 {neu}.\n\nWenn Sie das nicht waren, melden Sie sich bitte sofort bei Ihrer \
-                 Verwaltung.\n\nFreundliche Grüße\n{sender}\n"
-            ),
-            headers: vec![],
-            html: None,
-        };
+        let mail = address_changed_mail(&sender, &alt, &neu);
         a.outbox
             .send("Hinweis an die alte Anmelde-Adresse", ms, mail);
     }
@@ -1700,11 +1727,11 @@ async fn uebersicht_daten(
     .bind(st.mandant())
     .fetch_all(st.pool())
     .await?;
-    for (vid, betreff, label, raw) in retrying {
+    for (vid, subject, label, raw) in retrying {
         let reason = versand::grund_einfach(&raw);
-        if reason.contains("Postausgang") {
+        if versand::is_server_outage(reason) {
             let server = label.map_or_else(String::new, |l| format!(" über „{l}“"));
-            warnungen.push(json!({"art": "outage", "text": format!("Der Versand „{betreff}“{server} stockt. {reason} Neue Versuche laufen von selbst."), "versand": vid}));
+            warnungen.push(json!({"art": "outage", "text": format!("Der Versand „{subject}“{server} stockt. {reason} Neue Versuche laufen von selbst."), "versand": vid}));
         }
     }
     let zaehler = st.send_counts_je_mailserver((a.o.clock)()).await?;
@@ -1773,53 +1800,8 @@ async fn uebersicht_daten(
 
 // ---------------------------------------------------------------- Empfänger
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-pub(crate) struct Filter {
-    pub(crate) suche: String,
-    pub(crate) status: String,
-    /// Nur Personen mit diesem Tag.
-    pub(crate) tag: Option<u64>,
-    pub(crate) seite: u32,
-    /// Nur für den Download-Link, der keinen Kopf `X-Mandant` mitschicken kann.
-    pub(crate) kunde: Option<u64>,
-}
-
-pub(crate) fn filter_sql(
-    f: &Filter,
-    mandant: u64,
-    umfang: &Umfang,
-) -> Result<(String, Option<String>), Response> {
-    let mut wo = vec![format!("c.mandant_id = {mandant}"), umfang.kontakte("c")];
-    match f.status.as_str() {
-        "" | "alle" => {}
-        "angemeldet" => wo.push(format!("c.status = 'subscribed' AND NOT ({UNZUSTELLBAR})")),
-        "unbestaetigt" => wo.push("c.status = 'pending'".into()),
-        "abgemeldet" => wo.push("c.status = 'unsubscribed'".into()),
-        "bereinigt" => wo.push("c.status = 'cleaned'".into()),
-        "unzustellbar" => wo.push(UNZUSTELLBAR.into()),
-        "ohne" => wo.push("c.status = 'ohne'".into()),
-        _ => return Err(fehler(StatusCode::BAD_REQUEST, "Unbekannter Status.")),
-    }
-    if let Some(tag) = f.tag {
-        wo.push(format!(
-            "EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id \
-             WHERE ct.contact_id = c.id AND t.id = {tag} AND t.mandant_id = {mandant})"
-        ));
-    }
-    let suche = f.suche.trim().to_ascii_lowercase();
-    let muster = if suche.is_empty() {
-        None
-    } else {
-        wo.push("c.email_norm LIKE ? ESCAPE '!'".into());
-        let e = suche
-            .replace('!', "!!")
-            .replace('%', "!%")
-            .replace('_', "!_");
-        Some(format!("%{}%", e.chars().take(254).collect::<String>()))
-    };
-    Ok((wo.join(" AND "), muster))
-}
+mod contact_filter;
+pub(crate) use contact_filter::{ContactFilter, filter_sql};
 
 const EMPF_SPALTEN: &str =
     "c.id, c.email, c.status, c.source, c.signup_at, c.confirmed_at, c.unsubscribed_at";
@@ -1838,48 +1820,70 @@ fn empf_json(r: &sqlx::mysql::MySqlRow, unzustellbar: bool) -> Value {
     })
 }
 
-async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -> Response {
+async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<ContactFilter>) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
-    let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.lesen")) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let seite = f.seite.max(1);
-    let q = format!(
-        "SELECT {EMPF_SPALTEN}, ({UNZUSTELLBAR}) AS u FROM contacts c WHERE {wo} ORDER BY c.id DESC LIMIT ? OFFSET ?"
-    );
-    let mut sel = sqlx::query(sqlx::AssertSqlSafe(q));
-    let zq = format!("SELECT COUNT(*) FROM contacts c WHERE {wo}");
-    let mut zaehl = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(zq));
-    if let Some(m) = &muster {
-        sel = sel.bind(m.clone());
-        zaehl = zaehl.bind(m.clone());
+    match contact_page(
+        &a.o.store.fuer(s.mandant),
+        &s.zugriff.umfang("kontakte.lesen"),
+        &f,
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(page) => ok(
+            json!({"empfaenger":page.contacts,"gesamt":page.total,"seite":page.page,"pro_seite":SEITE,"sentence":page.sentence}),
+        ),
+        Err(error) => error,
     }
-    let rows = match sel
+}
+
+pub(crate) struct ContactPage {
+    pub contacts: Vec<Value>,
+    pub total: i64,
+    pub page: u32,
+    pub per_page: u32,
+    pub sentence: String,
+}
+
+pub(crate) async fn contact_page(
+    store: &Store,
+    scope: &Umfang,
+    f: &ContactFilter,
+    now: DateTime<Utc>,
+) -> Result<ContactPage, Response> {
+    let (condition, pattern) = filter_sql(f, store.mandant(), scope)?;
+    let page = f.page.max(1);
+    // nl-frei: filter_sql applies `Umfang::kontakte` to the selection and count.
+    let q = format!(
+        "SELECT {EMPF_SPALTEN}, ({UNZUSTELLBAR}) AS u FROM contacts c WHERE {condition} ORDER BY c.id DESC LIMIT ? OFFSET ?"
+    );
+    let mut selection = sqlx::query(sqlx::AssertSqlSafe(q));
+    // nl-frei: same `Umfang::kontakte` as the page above.
+    let count_query = format!("SELECT COUNT(*) FROM contacts c WHERE {condition}");
+    let mut count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(count_query));
+    if let Some(m) = &pattern {
+        selection = selection.bind(m.clone());
+        count = count.bind(m.clone());
+    }
+    let rows = match selection
         .bind(SEITE)
-        .bind((seite - 1) * SEITE)
-        .fetch_all(a.o.store.pool())
+        .bind(u64::from(page - 1) * u64::from(SEITE))
+        .fetch_all(store.pool())
         .await
     {
         Ok(r) => r,
-        Err(e) => return failure("Empfänger lesen", e),
+        Err(e) => return Err(failure("read contacts", e)),
     };
-    let gesamt = match zaehl.fetch_one(a.o.store.pool()).await {
+    let total = match count.fetch_one(store.pool()).await {
         Ok(n) => n,
-        Err(e) => return failure("Empfänger zählen", e),
+        Err(e) => return Err(failure("count contacts", e)),
     };
     let ids: Vec<u64> = rows.iter().map(|r| r.get(0)).collect();
-    let tags = match a
-        .o
-        .store
-        .fuer(s.mandant)
-        .tag_marks(&ids, (a.o.clock)())
-        .await
-    {
+    let tags = match store.tag_marks(&ids, now).await {
         Ok(t) => t,
-        Err(e) => return store_fehler("Tags lesen", e),
+        Err(e) => return Err(store_fehler("read tags", e)),
     };
-    let liste: Vec<Value> = rows
+    let contacts: Vec<Value> = rows
         .iter()
         .map(|r| {
             let mut v = empf_json(r, r.get::<i64, _>(7) != 0);
@@ -1887,7 +1891,13 @@ async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<Filter>) -
             v
         })
         .collect();
-    ok(json!({"empfaenger": liste, "gesamt": gesamt, "seite": seite, "pro_seite": SEITE}))
+    Ok(ContactPage {
+        contacts,
+        total,
+        page,
+        per_page: SEITE,
+        sentence: f.sentence(store).await?,
+    })
 }
 
 /// Schutz vor Formeln beim Öffnen der CSV in einer Tabellenkalkulation.
@@ -1974,7 +1984,11 @@ pub(crate) async fn csv_text(
     Ok((out, rows.len()))
 }
 
-async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>) -> Response {
+async fn empfaenger_csv(
+    State(a): St,
+    mut h: HeaderMap,
+    Query(f): Query<ContactFilter>,
+) -> Response {
     if let Some(m) = f.kunde {
         h.insert("x-mandant", HeaderValue::from(m));
     }
@@ -1986,10 +2000,11 @@ async fn empfaenger_csv(State(a): St, mut h: HeaderMap, Query(f): Query<Filter>)
         Ok(v) => v,
         Err(r) => return r,
     };
-    let (out, zeilen) = match csv_text(&a.o.store.fuer(s.mandant), &wo, muster, f.tag).await {
-        Ok(v) => v,
-        Err(e) => return store_fehler("Export", e),
-    };
+    let (out, zeilen) =
+        match csv_text(&a.o.store.fuer(s.mandant), &wo, muster, f.export_tag()).await {
+            Ok(v) => v,
+            Err(e) => return store_fehler("Export", e),
+        };
     log(
         &a,
         &s,
@@ -2685,7 +2700,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         .collect();
     ok(json!({
         "versand": v,
-        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl, "wartet": bericht.wartet, "outage": bericht.outage},
+        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
         "hinweis": versand::hinweis_adressen(&bericht.failed),
         "empfaenger_bei_freigabe": audience.recipients,
         "without_proof": audience.without_proof,
@@ -2872,7 +2887,11 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             Err(e) => return store_fehler("Kunde lesen", e),
         },
     };
-    let mail = versand::vorschau_mail(&name, newsletter.liste(), &c, &basis);
+    let view = match st.footer_view(&c).await {
+        Ok(v) => v,
+        Err(e) => return store_fehler("Empfänger lesen", e),
+    };
+    let mail = versand::vorschau_mail(&name, newsletter.liste(), &view, &basis);
     let url = match mail.html.as_deref() {
         Some(html) => {
             let html = versand::vorschau_html(html);
@@ -2993,12 +3012,14 @@ async fn tag_draft_gate(
     }
 }
 
-/// Not yet saved choice whose recipients the draft wants to know: `?ids=1,2&match=all`.
+/// Not yet saved choice whose recipients the draft wants to know: `?ids=1,2&match=all&versand=7`. The draft says which
+/// newsletter's subscribers count.
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct TagSelection {
     ids: String,
     r#match: Option<String>,
+    versand: Option<u64>,
 }
 
 /// The tags a draft can go to, each with the number of recipients, plus the number for a selection.
@@ -3014,7 +3035,7 @@ async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>
     };
     let mut rows = vec![];
     for t in &tags {
-        match st.tag_counts(&[t.id], false).await {
+        match st.tag_counts(&[t.id], false, q.versand).await {
             Ok(n) => rows.push(
                 json!({"id": t.id, "name": t.name, "recipients": n.recipients,
                                       "without_proof": n.without_proof}),
@@ -3030,7 +3051,7 @@ async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>
         .filter(|id| tags.iter().any(|t| t.id == *id))
         .collect();
     let selection = match st
-        .tag_counts(&chosen, q.r#match.as_deref() == Some("all"))
+        .tag_counts(&chosen, q.r#match.as_deref() == Some("all"), q.versand)
         .await
     {
         Ok(n) => json!({"recipients": n.recipients, "without_proof": n.without_proof}),
@@ -3117,6 +3138,12 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
         Ok(c) => c,
         Err(r) => return r,
     };
+    if choice.is_some() && matches!(st.campaign(id).await, Ok(c) if c.status == "paused") {
+        return fehler(
+            StatusCode::CONFLICT,
+            "Beim angehaltenen Versand bleiben die Empfänger; ändern lassen sich Betreff und Text.",
+        );
+    }
     let mut saved = st
         .update_campaign(id, b.betreff.trim(), &b.text, html)
         .await;
@@ -3129,6 +3156,25 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
             ok(json!({"ergebnis": "gespeichert"}))
         }
         Err(e) => store_fehler("Entwurf ändern", e),
+    }
+}
+
+/// A released send stays as it was; its content becomes a new draft.
+async fn campaign_copy(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("versand.bearbeiten"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.bearbeiten")).await {
+        return r;
+    }
+    let st = a.o.store.fuer(s.mandant);
+    if let Err(r) = tag_draft_gate(&st, &s, id, "versand.bearbeiten").await {
+        return r;
+    }
+    match st.copy_campaign(id, (a.o.clock)()).await {
+        Ok(copy) => {
+            log(&a, &s, "campaign.copy", ("campaign", Some(copy)), "").await;
+            ok(json!({"id": copy}))
+        }
+        Err(e) => store_fehler("Copy campaign", e),
     }
 }
 
@@ -3146,7 +3192,7 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
     // Rückfrage nur, wo wirklich eine Mail rausgeht; sonst nennt `send_test` den Grund (Freigabe, Mailserver).
     let mut klick = None;
     if let Ok(c) = st.campaign(id).await
-        && c.status == "draft"
+        && (c.status == "draft" || c.status == "paused")
         && let Ok(Some(ms)) = st.mailserver_fuer(c.mailserver_id).await
     {
         klick = Some(mail_frage!(
@@ -3163,9 +3209,13 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
                 absender: MailFrage::absender_von(&ms),
                 gueltig: None,
                 hinweis: Some(
-                    "Nichts geht an Empfänger. Erst die Freigabe mit dem Code aus dieser Mail schickt den \
-                     Newsletter."
-                        .into(),
+                    if c.status == "paused" {
+                        "Nichts geht an Empfänger. Erst „Fortsetzen“ mit dem Code aus dieser Mail schickt den Rest."
+                    } else {
+                        "Nichts geht an Empfänger. Erst die Freigabe mit dem Code aus dieser Mail schickt den \
+                         Newsletter."
+                    }
+                    .into(),
                 ),
                 knopf: "Test-Mail senden",
             }
@@ -3242,12 +3292,20 @@ async fn versand_anhalten(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
     }
 }
 
-async fn versand_fortsetzen(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+async fn versand_fortsetzen(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
     let s = tor!(a, h, true, Some("versand.freigeben"));
     if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.freigeben")).await {
         return r;
     }
-    match a.o.store.fuer(s.mandant).resume_campaign(id).await {
+    // Only needed if the text was changed while the send was paused.
+    let b: Code = koerper!(body);
+    let code = Some(b.code.trim());
+    match a.o.store.fuer(s.mandant).resume_campaign(id, code).await {
         Ok(()) => {
             log(&a, &s, "versand.fortsetzen", ("campaign", Some(id)), "").await;
             ok(json!({"ergebnis": "fortgesetzt"}))
@@ -3344,6 +3402,7 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         ausfuehren: b.ausfuehren,
         umfang: s.zugriff.umfang("import.ausfuehren"),
         ziel: Some(ziel),
+        tags: import::TagRights::of(&s.zugriff),
     };
     let st = a.o.store.fuer(s.mandant);
     match import::importieren(&st, gelesen, &opt, (a.o.clock)()).await {
@@ -3357,7 +3416,10 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                     &s,
                     "import.ausfuehren",
                     ("import", None),
-                    &format!("{neu} neue Adressen, {ge} geändert"),
+                    &format!(
+                        "{neu} neue Adressen, {ge} geändert, {} ergänzt",
+                        bericht.supplemented
+                    ),
                 )
                 .await;
             }
@@ -3410,7 +3472,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
             } else if mehrere && !s.benutzer.superadmin && (b.superadmin || b.kunden > 1) {
                 Some("Hat auch Zugang bei anderen Kunden oder verwaltet alle.")
             } else if verwalter == [b.id] {
-                Some("Einzige Person, die Benutzer verwalten darf.")
+                Some("Einzige Person, die Personen verwalten darf.")
             } else {
                 None
             };
@@ -3627,7 +3689,7 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
             "Gerade gehen zu viele Mails hinaus. Bitte später noch einmal versuchen.",
         );
     }
-    match benutzer::link_neu(&st, id, Some(s.benutzer.id), now).await {
+    match benutzer::link_neu(&st, id, Some(s.benutzer.id), "web", now).await {
         Ok((u, token)) => {
             let link = links::einrichten_link(&a.o.public_url, &token);
             let mail = link_mail(&ms.absender_name, &u.email, &link, LinkArt::Erneut);
@@ -3818,10 +3880,29 @@ async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: By
     let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);
     let nl = b.newsletter.as_ref().map(|n| (n.alle, n.ids.as_slice()));
-    match benutzer::gruppe_setzen(&st, id, &r, nl, Some(s.benutzer.id), (a.o.clock)()).await {
+    match benutzer::gruppe_setzen(&st, id, &r, nl, "web", Some(s.benutzer.id), (a.o.clock)()).await
+    {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Rechte setzen", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct GroupText {
+    name: String,
+    beschreibung: String,
+}
+
+async fn group_edit(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("gruppen.verwalten"));
+    let b: GroupText = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let by = Some(s.benutzer.id);
+    match benutzer::edit_group(&st, id, &b.name, &b.beschreibung, "web", by, (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(e) => store_fehler("Edit group", e),
     }
 }
 
@@ -3928,6 +4009,17 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         Ok(l) => v["link_address"] = l,
         Err(e) => return failure("Adresse in E-Mails lesen", e),
     }
+    // The newsletters this person may rename.
+    let own = s.zugriff.umfang("newsletter.bearbeiten");
+    match crate::rechte::newsletter_im_umfang(&o.store.fuer(s.mandant), &own).await {
+        Ok(n) => {
+            v["newsletters"] = n
+                .iter()
+                .map(|(id, _, name)| json!({"id": id, "name": name}))
+                .collect();
+        }
+        Err(e) => return failure("Newsletter lesen", e),
+    }
     if darf {
         // Zum Bearbeiten: die eigenen Eingaben (leer = Vorgabe). Geheimnisse nie.
         v["eigene"] = json!({
@@ -4022,7 +4114,7 @@ async fn mandant_umbenennen(
     bestaetigt!(a, s, "Sie benennen einen Kunden um.");
     let b: NurName = koerper!(body);
     let now = (a.o.clock)();
-    match mandanten::umbenennen(&a.o.store, id, &b.name, Some(s.benutzer.id), now).await {
+    match mandanten::umbenennen(&a.o.store, id, &b.name, "web", Some(s.benutzer.id), now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(e) => store_fehler("Kunde umbenennen", e),
     }
@@ -4245,6 +4337,11 @@ async fn mailserver_aendern(
             Err(e) => return mailserver_fehler("Mailserver ändern", e),
         },
     };
+    // An own server becomes a shared one (never the other way round).
+    let adopt = !is_shared && b.global;
+    if adopt && !s.benutzer.superadmin {
+        return api(StatusCode::FORBIDDEN, json!({"fehler": "recht"}));
+    }
     let same_target = old.host.eq_ignore_ascii_case(b.host.trim()) && u32::from(old.port) == b.port;
     if !same_target && let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
         return mailserver_fehler("Mailserver ändern", e);
@@ -4270,6 +4367,10 @@ async fn mailserver_aendern(
         a.o.store
             .global_update(id, &b, &a.o.schluessel, (a.o.clock)())
             .await
+    } else if adopt {
+        a.o.store
+            .global_adopt(&old, &b, &a.o.schluessel, (a.o.clock)())
+            .await
     } else {
         a.o.store
             .fuer(s.mandant)
@@ -4280,7 +4381,7 @@ async fn mailserver_aendern(
         Ok(()) => {
             log(&a, &s, "mailserver.aendern", ("mailserver", Some(id)), "").await;
             // Ein neu eingetragenes Passwort bringt einen wartenden Versand sofort weiter.
-            let woken = if is_shared {
+            let woken = if is_shared || adopt {
                 a.o.store
                     .wartende_aller_wecken((a.o.clock)())
                     .await
@@ -4295,7 +4396,7 @@ async fn mailserver_aendern(
             if let Err(e) = woken {
                 tracing::warn!("Wartende Versände wecken: {e}");
             }
-            ok(json!({"ergebnis": "gespeichert", "test_an": test_to}))
+            ok(json!({"ergebnis": "gespeichert", "test_sent_to": test_to}))
         }
         Err(e) => mailserver_fehler("Mailserver ändern", e),
     }
@@ -4345,6 +4446,48 @@ async fn mailserver_zum_standard(State(a): St, h: HeaderMap, Path(id): Path<u64>
 }
 
 /// Test-Mail über genau diesen Mailserver, immer an die angemeldete Person.
+#[derive(Default, Deserialize)]
+struct CheckInput {
+    #[serde(default)]
+    dkim_selector: String,
+}
+
+/// Connection and DNS check of one server; nothing is sent. Same access as the test mail.
+async fn mail_server_check(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    let m = match a.o.store.fuer(s.mandant).mailserver(id).await {
+        Ok(m) => m,
+        // The operator checks a shared server before releasing it.
+        Err(StoreError::NotFound) if s.benutzer.superadmin => {
+            match a.o.store.global_server(id).await {
+                Ok(m) => m,
+                Err(e) => return store_fehler("Mailserver lesen", e),
+            }
+        }
+        Err(e) => return store_fehler("Mailserver lesen", e),
+    };
+    let b: CheckInput = koerper!(body);
+    let selector = match crate::mail_check::selector(&b.dkim_selector) {
+        Ok(s) => s,
+        Err(e) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, e),
+    };
+    let report = crate::mail_check::check(
+        &m,
+        &a.o.schluessel,
+        &a.o.installation,
+        !m.global || s.benutzer.superadmin,
+        selector.as_deref(),
+    )
+    .await;
+    log(&a, &s, "mailserver.check", ("mailserver", Some(id)), "").await;
+    ok(json!(report))
+}
+
 async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     let m = match a.o.store.fuer(s.mandant).mailserver(id).await {

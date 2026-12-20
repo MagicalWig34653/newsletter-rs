@@ -1,3 +1,4 @@
+import { setStatus } from './contact-filters.mjs';
 // Browser-E2E: Entwürfe und Versände getrennt, Vorschau neben dem Text (Rechner) bzw. mit einem Tipp (Handy).
 // Aufruf über scripts/e2e.sh (frische Datenbank, eigene Instanz; setzt BASE, MAILPIT_API, VERWALTER_LINK).
 // Nur Adressen unter example.test.
@@ -194,22 +195,18 @@ await p.getByRole('link', { name: 'Alle Entwürfe' }).waitFor();
   await p.getByText('HTML-Fassung (freiwillig)').click();
 }
 
-// Beim Scrollen bleibt die Vorschau im Bild („Test und Freigabe“ steht darunter im linken Teil).
+// The page does not scroll: preview, form and "Test und Freigabe" stand side by side at 1280×800.
 {
-  await vorschau.locator('iframe, pre').first().waitFor(); // erst messen, wenn die Vorschau geladen ist
+  await vorschau.locator('iframe, pre').first().waitFor(); // measure only once the preview is there
   const hoehe = await p.evaluate(() => document.documentElement.scrollHeight);
-  assert.ok(hoehe > RECHNER.height + 200, `Seite zu kurz zum Scrollen (${hoehe})`);
-  await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await p.waitForTimeout(200);
+  assert.ok(hoehe <= RECHNER.height, `draft page needs scrolling (${hoehe})`);
   const v = await vorschau.boundingBox();
-  // Die Kopfleiste ist 60 px hoch und klebt oben: die Vorschau darf nicht darunter verschwinden.
-  assert.ok(v.y >= 60 && v.y < RECHNER.height - 100, `Vorschau beim Scrollen nicht sichtbar oder unter der Kopfleiste (y=${v.y})`);
-  // Bei 1280×800 steht die ganze Vorschau im Bild, unten nichts abgeschnitten und kein eigenes Scrollen darin.
-  assert.ok(v.y + v.height <= RECHNER.height, `Vorschau unten abgeschnitten (unten=${v.y + v.height}, y=${v.y}, h=${v.height}, iframe=${await vorschau.locator('iframe').count()}, pre=${await vorschau.locator('pre').count()})`);
+  assert.ok(v.y >= 60 && v.y + v.height <= RECHNER.height, `preview not fully on screen (y=${v.y}, h=${v.height})`);
   const eigenesScrollen = await vorschau.evaluate((el) => el.parentElement.scrollHeight - el.parentElement.clientHeight);
-  assert.ok(eigenesScrollen <= 1, `Vorschau scrollt in sich (${eigenesScrollen} px zu hoch)`);
+  assert.ok(eigenesScrollen <= 1, `preview column scrolls (${eigenesScrollen} px too high)`);
+  const release = await p.getByRole('region', { name: 'Test und Freigabe' }).boundingBox();
+  assert.ok(release.x >= v.x + v.width, 'test and release is not right of the preview');
   await p.getByRole('button', { name: 'Test-Mail an mich' }).waitFor();
-  await p.evaluate(() => window.scrollTo(0, 0));
 }
 
 // ---------------------------------------------------------------- Handy 390×844: oben umschalten
@@ -529,11 +526,12 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
         width = await picture.evaluate((img) => (img.complete ? img.naturalWidth : 0));
         if (!width) await p.waitForTimeout(100);
       }
-      assert.equal(width, 600, `${device}/${scheme}: the image of the accepted draft is not shown`);
+      // The same URL stands at 1x and 2x, so Chromium may report either density; 0 means not shown.
+      assert.ok(width === 600 || width === 300, `${device}/${scheme}: the image of the accepted draft is not shown (${width})`);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `page scrolls sideways (${device})`);
       if (!dir) continue;
       // The preview sits below the header on the phone: bring its picture into view.
-      if (device === 'handy') await p.getByRole('group', { name: 'Ansicht' }).evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 68));
+      if (device === 'handy') await p.getByRole('group', { name: 'Ansicht' }).evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 68, behavior: 'instant' }));
       await p.evaluate((text) => {
         const note = document.createElement('div');
         note.id = 'shot-caption';
@@ -542,9 +540,8 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
           background: '#ffe27a', color: '#111', font: '600 15px/1.35 system-ui, sans-serif', borderTop: '2px solid #111' });
         document.body.append(note);
       }, `Hier prüfen: Der Entwurf wurde angenommen, die Vorschau zeigt das Bild (${device === 'handy' ? 'Handy' : 'Rechner'}, ${scheme === 'light' ? 'hell' : 'dunkel'}).`);
-      await p.waitForTimeout(500);
       await p.mouse.move(0, 0);
-      await p.screenshot({ path: `${dir}/accepted-${device === 'handy' ? 'phone' : 'desktop'}-${scheme}.png` });
+      await p.screenshot({ path: `${dir}/accepted-${device === 'handy' ? 'phone' : 'desktop'}-${scheme}.png`, animations: 'disabled' });
       await p.evaluate(() => document.getElementById('shot-caption').remove());
     }
   }
@@ -563,7 +560,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
 // ---------------------------------------------------------------- Ein Wort für „cleaned“: dauerhaft ausgeschlossen
 sql(`UPDATE contacts SET status = 'cleaned' WHERE email = '${leserAdresse}'`);
 await nav(p, 'Empfänger');
-await p.getByLabel('Status').selectOption({ label: 'Dauerhaft ausgeschlossen' });
+await setStatus(p, 'Dauerhaft ausgeschlossen');
 await p.getByRole('row', { name: new RegExp(leserAdresse) }).getByText('dauerhaft ausgeschlossen', { exact: true }).waitFor();
 await nav(p, 'Übersicht');
 await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();

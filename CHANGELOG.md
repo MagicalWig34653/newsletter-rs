@@ -5,10 +5,74 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+## [0.15.0] – 2026-12-20
+
+### Geändert
+- Ein Tag ist ein Empfängerfilter: Ein Versand an einen Tag erreicht alle angemeldeten Personen mit diesem Tag, gleich
+  ob er importiert, von Hand gesetzt oder selbst eingetragen wurde. Schon importierte Tags zählen ohne neuen Import.
+  Wer nur vorgemerkt ist, bekommt wie bisher nur, wofür er sich selbst eingetragen hat.
+- „Personen & Rechte“: Der Verlauf je Person nennt Kunde und Inhalt jeder Änderung und zeigt auf Wunsch alle
+  Einträge. Bei gesperrten und entfernten Personen steht dabei, dass Zuordnung und Gruppen gespeichert bleiben.
+  Überall heißt es jetzt „Person“ statt „Benutzer“.
+- Entwurf am Laptop (ab 1280 px): Das Textfeld ist wieder höher und lässt sich größer ziehen. Die Tags zur
+  Auswahl der Empfänger öffnen sich über „Tags wählen“; wer die Mail bekommt, steht immer da. Wer einen Entwurf nur ansehen darf, sieht die Vorschau jetzt ganz.
+
+### Behoben
+- Mailchimp-Import: Der Bericht spricht nach dem Speichern in der Vergangenheit, die Spaltenköpfe in „Je Status“
+  haben am Handy Abstand, und beim Kontakt steht als Einwilligungstext „aus Mailchimp übernommen“.
+
+## [0.14.0] – 2026-12-20
+
 ### Neu
+- Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
+  Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
+  Der Assistent nutzt dieselben Filter über `contacts`.
+- Mailchimp-Import: übernimmt die Spalte `TAGS` (fehlende Tags werden angelegt) und ergänzt bei erneutem Import
+  fehlende Nachweise. Der Probelauf zeigt Tags mit Personenzahl, übernommene Angaben und nicht übernommene Spalten.
+  Auch über den Assistenten.
+- Import-Dialog, Probelauf und Assistent sagen jetzt dazu: „Beim Import werden keine Mails verschickt. Schon
+  freigegebene Newsletter gehen nicht an die neuen Kontakte.“
+
+### Behoben
+- „Verbindung testen“: SPF gilt nur noch als „in Ordnung“, wenn der Eintrag die Adresse des Mailservers erlaubt.
+  Sperrt er jeden Versand, steht „falsch“; lässt es sich nicht feststellen, „offen“ samt Anleitung. Für DKIM wird
+  ohne Selector kein Platzhalter-Name mehr zum Kopieren angeboten.
+
+## [0.13.0] – 2026-12-20
+
+### Geändert
+- Ein angehaltener Versand lässt sich korrigieren (Betreff, Text, HTML). Die neue Fassung geht nur an die noch
+  offenen Empfänger und erst nach einer Test-Mail mit ihrem Freigabe-Code.
+- Das Recht „Name eines Newsletters ändern“ gilt nicht mehr nur im Chat.
+- „Personen & Rechte“: Jede Person hat eine Seite, auf der sich alles ansehen und ändern lässt, auch wenn sie
+  gesperrt, noch nicht angemeldet oder entfernt ist. Die Liste hat je Person nur noch „Bearbeiten“; die Dialoge in
+  der Liste entfallen.
+
+### Neu
+- Versendete Newsletter „als neuen Entwurf übernehmen“; der versendete und sein Bericht bleiben.
+- Rechtegruppen umbenennen und beschreiben; den Namen des Newsletters unter „Einstellungen“ ändern.
+- Über den Assistenten: Kunden umbenennen, Einstellungen eines Kunden ansehen und ändern, Rechtegruppen ansehen und
+  ändern, versendete Newsletter übernehmen.
+- Auf der Seite je Person: Name und Anmelde-Adresse ändern, von allen Geräten abmelden, „Verwaltet alle Kunden“
+  sowie Anmeldung, Geräte und Verlauf. Wer schon eine Anmeldung eingerichtet hat, erfährt an der bisherigen Adresse
+  von einer neuen. Auch über den Assistenten.
+
+## [0.12.0] – 2026-12-20
+
+### Geändert
+- Der Ordner auf dem Server bleibt klein: Die Anleitung klont nur den Branch `deploy` ohne Geschichte, neue
+  Betriebsdateien holt `scripts/pull-deploy.sh`. Bestehende Ordner einmalig verkleinern: Deploy-Anleitung,
+  „Bestehenden Ordner verkleinern“.
+- `NEWSLETTER_BACKUP_KEEP` legt fest, wie viele Sicherungen in `backups/` bleiben (Standard wie bisher 14).
+
+### Neu
+- „Mailserver“: „Verbindung testen“ prüft je Server Anmeldung, Verschlüsselung und Absender Schritt für Schritt und
+  die DNS-Einträge der Absender-Domain (SPF, DKIM, DMARC, MX), mit dem, was einzutragen ist. Es wird keine Mail
+  gesendet. Auch über den Assistenten.
 - Gemeinsame Mailserver: Ein genutzter Server wird erst nach einer Test-Mail mit den neuen Angaben umgestellt;
   freigegebene Versände behalten Absender und Server (bei neuem Postausgang angehalten, bis sie fortgesetzt werden),
-  Berichte den Servernamen. Ein stockender Versand nennt den Grund.
+  Berichte den Servernamen. Ein stockender Versand nennt den Grund, ebenso der Assistent bei einem durch die
+  Serverumstellung angehaltenen Versand.
 - Gemeinsame Mailserver: Wer alle Kunden verwaltet, richtet einen Mailserver einmal ein und gibt ihn für alle oder
   einzelne Kunden frei, auf Wunsch mit eigenem Absender. Kunden wählen ihn als Standard, ohne Zugangsdaten zu sehen.
   Rückweg: Sobald ein gemeinsamer Mailserver angelegt ist, läuft die Vorversion nicht mehr mit dieser Datenbank.
@@ -16,6 +80,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `sudo scripts/daily-backup.sh` (Compose: `--compose`).
 
 ### Behoben
+- Ein vorhandener Mailserver lässt sich nachträglich für mehrere Kunden freigeben (Häkchen „Für mehrere Kunden“ beim
+  Bearbeiten, auch über den Assistenten). Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter.
+  Zurückstellen lässt sich das nicht.
+- Verwaltung am Laptop: Überblicksseiten passen ganz ins Fenster, nur lange Listen scrollen in sich. Beim Entwurf
+  stehen Schreiben, Vorschau und „Test und Freigabe“ nebeneinander.
 - Karten gesperrter und entfernter Personen sind nicht mehr blass (gut lesbar). Wer eine solche Person neu einlädt,
   liest, dass sie gesperrt oder entfernt ist und wie „Entsperren“ den Zugang zurückgibt.
 - Rechte je Kunde: Jede gesperrte Gruppe nennt ihren Grund, gesperrte Kästchen sind gestrichelt (auch dunkel
