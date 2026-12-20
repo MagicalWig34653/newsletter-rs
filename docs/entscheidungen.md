@@ -1644,3 +1644,9 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
   aus der Server-Konfiguration bleiben.
 - **Grund:** Zwei Wege zum selben Wert; nach der erzeugten Datei ohne Turnstile scheiterte jedes Speichern der Seite
   (422). Ein erzeugter Schlüssel ist lang genug und nie doppelt, die Prüfungen für getippte Werte entfallen.
+
+## 2026-12-20 – E2E: eine Umgebung für jeden Programmstart (Karte 8634AD31)
+
+- **Entscheidung:** Server, Unterkommandos und MCP-Prozess der E2E-Tests starten über `program()` in `tests/e2e.rs`;
+  nur Tests, die bewusst eine abweichende Umgebung prüfen, bauen ihren Start selbst.
+- **Grund:** Rest aus „Doppeltes zusammenführen“: dieselbe Umgebung stand viermal da und war schon auseinandergelaufen.

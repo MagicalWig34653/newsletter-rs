@@ -113,27 +113,10 @@ async fn start_anmeldung(extra: &[(&str, &str)]) -> App {
 
 /// `newsletter benutzer …` mit derselben Datenbank wie der laufende Server.
 fn cli(app: &App, args: &[&str]) -> (bool, String) {
-    let (host, port) = app.smtp.rsplit_once(':').unwrap();
-    let o = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-        .env_clear()
-        .env("DATABASE_URL", &app.db)
-        .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-        .env("NEWSLETTER_PUBLIC_URL", &app.base)
-        .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
-        .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
-        .env("SMTP_HOST", host)
-        .env("SMTP_PORT", port)
-        .env("SMTP_TLS", "none")
-        .env("SMTP_FROM", "newsletter@example.test")
-        .env("RUST_LOG", "warn")
-        .arg("benutzer")
-        .args(args)
-        .output()
-        .unwrap();
-    (
-        o.status.success(),
-        String::from_utf8_lossy(&o.stdout).trim().to_string(),
-    )
+    let mut all = vec!["benutzer"];
+    all.extend_from_slice(args);
+    let (ok, stdout, _) = app.befehl(&all);
+    (ok, stdout.trim().to_string())
 }
 
 /// Legt eine Person an und liefert das Token ihres Einrichtungslinks.
