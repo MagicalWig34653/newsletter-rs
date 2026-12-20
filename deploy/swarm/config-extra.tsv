@@ -10,7 +10,7 @@ NEWSLETTER_BEVORZUGTER_NODE	Abbild und Stack	text:host?				253		rollout	0	Swarm-
 NEWSLETTER_BEVORZUGT_REPLICAS	Abbild und Stack	int	1		1	10		rollout	0	Zahl der Replikas des bevorzugten Dienstes (app-bevorzugt) auf dem bevorzugten Node.
 NEWSLETTER_BEVORZUGT_PORT	Abbild und Stack	int	38091		1	65535		rollout	0	Host-Port des bevorzugten Dienstes; der TLS-Proxy ruft ihn zuerst (127.0.0.1:<Port>), den allgemeinen Port nur als Ersatz (backup).
 NEWSLETTER_BACKUP_COMMAND	Abbild und Stack	text:command?				1000		skript	0	Befehl, der vor jedem Update einen frischen Dump erzeugt (leer = eingebaute Sicherung scripts/backup-db.sh).
-NEWSLETTER_RELEASE_KANAL	Abbild und Stack	choice	rolling				stable|rolling	skript	0	Kanal der Updates: stable = neuestes GitHub-Release, rolling = letzter Stand von main.
+NEWSLETTER_RELEASE_CHANNEL	Abbild und Stack	choice	rolling				stable|rolling	skript	0	Kanal der Updates: stable = neuestes GitHub-Release, rolling = letzter Stand von main.
 DB_HOST	Datenbank	text:host?				253		rollout	0	Host der MariaDB (von allen Swarm-Knoten erreichbar).
 DB_PORT	Datenbank	int	3306		1	65535		rollout	0	Port der MariaDB.
 DB_NAME	Datenbank	text:dbident?	newsletter			64		rollout	0	Name der Datenbank.

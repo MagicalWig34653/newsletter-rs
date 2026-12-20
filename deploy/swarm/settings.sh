@@ -132,6 +132,10 @@ env_load() {
     fi
     ENV_VAL[$key]="$value"
   done < "$ENV_FILE"
+  # Former name of the release channel: counts as the current one until that is set.
+  if [ -n "${ENV_COUNT[NEWSLETTER_RELEASE_KANAL]+x}" ] && [ -z "${ENV_COUNT[NEWSLETTER_RELEASE_CHANNEL]+x}" ]; then
+    ENV_VAL[NEWSLETTER_RELEASE_CHANNEL]="${ENV_VAL[NEWSLETTER_RELEASE_KANAL]}" ENV_COUNT[NEWSLETTER_RELEASE_CHANNEL]=1
+  fi
 }
 
 # Wert so schreiben, dass Bash ihn unverändert liest. validate() lehnt ab, was hier nicht sicher ginge.
@@ -297,6 +301,7 @@ check_all() {
       [ -z "$v" ] || [ "${SETTINGS_MODE:-swarm}" = compose ] || CHK_ERR+=("$k: Geheimnis in der Datei. Entfernen mit --unset $k; im Swarm ist es ein Docker-Secret.")
       continue
     fi
+    [ "$k" != NEWSLETTER_RELEASE_KANAL ] || continue # checked under its current name
     if ist_fest "$k"; then CHK_WARN+=("$(fest_hint "$k")"); continue; fi
     if ! is_known "$k"; then CHK_ERR+=("$k: unbekannte Variable (nicht in config-registry.tsv); Tippfehler?"); continue; fi
     [ "${ENV_COUNT[$k]}" = 1 ] || CHK_WARN+=("$k steht ${ENV_COUNT[$k]}-mal in der Datei; der letzte Wert gilt.")
@@ -368,7 +373,8 @@ build_new_lines() {
   done
   for k in $(printf '%s\n' ${PEND_UNSET[@]+"${!PEND_UNSET[@]}"} | sort); do
     for i in "${!NEW_LINES[@]}"; do
-      [[ ${NEW_LINES[$i]} == "$k="* ]] || continue
+      [[ ${NEW_LINES[$i]} == "$k="* ||
+        ($k == NEWSLETTER_RELEASE_CHANNEL && ${NEW_LINES[$i]} == NEWSLETTER_RELEASE_KANAL=*) ]] || continue
       # Ein Geheimnis wird gelöscht, nicht auskommentiert: es soll nicht als Kommentar lesbar bleiben.
       if is_secret "$k"; then NEW_LINES[i]=$'\x01'; else NEW_LINES[i]="# ${NEW_LINES[$i]}"; fi
     done
