@@ -1777,6 +1777,8 @@ await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
 await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
+// "Gespeichert." may still be the message of the previous save: wait for the field itself to be emptied.
+for (let i = 0; i < 100 && (await p.getByLabel('Turnstile-Geheimnis').inputValue()); i++) await p.waitForTimeout(100);
 assert.equal(await p.getByLabel('Turnstile-Geheimnis').inputValue(), '');
 assert.ok(!(await p.content()).includes(websiteKey), 'Schlüssel sichtbar');
 // Der Hinweis in den leeren Geheimnis-Feldern passt auch aufs Handy.
