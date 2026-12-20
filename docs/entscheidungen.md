@@ -1981,3 +1981,8 @@ eine Bestätigung, nie eine für einen Tag; Notizen je Adresse. Gebaut wird auf 
   wieder eine. **Verworfen:** nie wieder eine Mail, weil eine verlorene Mail die Adresse dauerhaft aussperren würde.
 - **Vorschlag:** Anmeldeverlauf behält den Formularnamen, auch wenn das Formular gelöscht wird; Notizen gehören zum
   Eintrag im Newsletter, nicht zur Adresse über alle Newsletter.
+- **Lino (Review 0FA3476B, 20.12. 20:23):** Das „Vormerken“ war nie in Verwendung. Es entfällt mit dem Umbau, ohne
+  Übergang; `preregister` entfällt. Die Umstellung bricht ab, falls doch jemand nur vorgemerkt ist. Fragen 1–4 und 6–9
+  sind offen.
+- **Lino (Review 6193FF62, 20.12. 20:28):** Mail-Vorlagen angenommen; Bau getrennt, je Newsletter und Tag, ohne
+  Kunden-Ebene und ohne Vormerk-Mail. Frage 8 des Newsletter-Konzepts gilt damit nicht als beantwortet.

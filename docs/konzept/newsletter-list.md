@@ -18,25 +18,25 @@ Newsletter lassen sich in **Gruppen** legen. Rechte gibt es je Newsletter oder j
 seine eigene Adressliste, eine gemeinsame Liste gibt es nicht. Links, Website-Anbindung und Daten bleiben, wie sie
 sind; es wird keine Adresse kopiert und keine Mail verschickt.
 
-## Deine 9 Fragen
+## Deine Fragen
 
-Antwort reicht so: „alles wie empfohlen“ oder „3 anders: …“.
+Frage 5 ist beantwortet, die anderen sind offen. Antwort reicht so: „alles wie empfohlen“ oder „3 anders: …“.
 
 | # | Frage | Empfehlung | Sonst |
 |---|---|---|---|
 | 1 | Newsletter-Gruppen nur in einer Ebene, ein Newsletter in höchstens einer Gruppe? (Bild 1, 2, 4) | **Ja.** Jeder sieht auf einen Blick, wer Zugriff hat. | Verschachtelt oder mehrfach: flexibler, aber kaum durchschaubar. |
 | 2 | Rechte als **Rollen**, einmal festgelegt, je Person für einen Newsletter oder eine Gruppe vergeben? (Bild 3) | **Ja.** Ersetzt die heutigen Rechte-Gruppen, die je Kunde einzeln gepflegt werden. | Rechte-Gruppen je Newsletter behalten: weniger Umbau, aber jede Änderung mehrfach. |
 | 3 | Dieselbe Adresse in zwei Newslettern sind zwei getrennte Einträge, Abmelden gilt nur dort? (Bild 5) | **Ja.** So ist die Datenbank heute schon gebaut. | Ein Knopf „von allen abmelden“: bräuchte doch eine übergreifende Liste. |
-| 4 | Wer nur vorgemerkt ist: eine angekündigte Mail mit Einladung zum Anmelden, nach 30 Tagen ohne Anmeldung löschen? | **Ja.** Sie hören wie angekündigt einmal, danach bleibt nichts liegen. | Sofort löschen: die Angekündigten hören nie etwas. |
-| 5 | Das alte „Vormerken“ läuft weiter, bis die Website umgestellt ist; danach normale Anmeldung mit Tag und neuem Einwilligungstext? | **Ja.** Aus einem „Benachrichtigt mich“ wird nie still ein Abo. | Sofort umstellen: neuer Text muss vorher auf der Website stehen. |
+| 4 | Wegen deiner Antwort zu 5 sollte niemand nur vorgemerkt sein: angekündigte Mail und 30-Tage-Frist streichen? | **Ja.** Findet die Umstellung doch jemanden, bricht sie ab, ohne etwas zu ändern. | Wie zuerst gedacht: eine Mail mit Einladung, nach 30 Tagen ohne Anmeldung löschen. |
+| 5 | Altes „Vormerken“ übergangsweise weiterlaufen lassen? | **Beantwortet: Nein, das war nie in Verwendung.** Es entfällt mit dem Umbau, ohne Übergang. | – |
 | 6 | Empfänger zwischen Newslettern verschieben bleibt, nur für den Betreiber, mit Hinweis zur Einwilligung? (Bild 6) | **Ja.** Wird für falsch einsortierte Importe gebraucht. | Streichen: dann nur Export und Import, der Nachweis geht verloren. |
 | 7 | Löschen in zwei Stufen: „Stilllegen“ (rückgängig) und „Endgültig löschen“ mit Download vorher, ohne Wartefrist? (Bild 7) | **Ja.** „Stilllegen“ ist schon das Sicherheitsnetz. | Mit 30 Tagen Frist: Sicherheitsnetz, aber Daten bleiben länger als gewollt. |
-| 8 | Anmelde-Mails (offenes Review): nur eine Ebene je Newsletter, die Vormerk-Mail entfällt? | **Ja.** Weniger zu bauen. | Zusätzlich je Tag eigene Texte: widerspricht „Tags ohne Bestätigung“. |
+| 8 | Anmelde-Mails: auf Dauer nur eine Ebene je Newsletter, ohne eigene Texte je Tag (und ohne Vormerk-Mail)? | **Ja.** Tags lösen nie eine Mail aus. | Je Tag eigene Texte behalten, wie im angenommenen Mail-Konzept. |
 | 9 | Reihenfolge: erst der Umbau (Schritt 1 und 2), dann die neuen Seiten (Ansichten, Domains, Speichergrenze)? | **Ja.** Sonst werden die Seiten zweimal gebaut. | Parallel: schneller sichtbar, mehr Nacharbeit. |
 
 ## Nachtrag: deine vier Wünsche (20.12., 20:10)
 
-An den 9 Fragen ändert sich nichts. Gebaut wird das schon auf dem heutigen Stand (Karte 2C527233), der Umbau nimmt es mit.
+An den offenen Fragen ändert das nichts. Gebaut wird es schon auf dem heutigen Stand (Karte 2C527233), der Umbau nimmt es mit.
 
 | Wunsch | So steht es im Konzept |
 |---|---|
@@ -104,7 +104,7 @@ Löschanfrage einer Person wird je Newsletter geprüft, und eine unzustellbare A
 | Ein Mitarbeiter setzt den Tag | nur der Tag, keine Mail |
 
 Der heutige Haken „Bestätigungsmail“ an Tag, Formular und beim Zuordnen entfällt für Tags; „mit Bestätigung“ gibt es nur
-noch für die Anmeldung zum Newsletter. Solange das alte „Vormerken“ läuft (Frage 5), hat es seine eigene Bestätigung.
+noch für die Anmeldung zum Newsletter.
 
 Zu beachten: Wer eine fremde Adresse kennt, kann ihr über das öffentliche Formular ein Thema dazusetzen. Er kann
 niemanden neu anmelden.
@@ -146,23 +146,22 @@ Tabellen und Felder dazu, Altes erst ganz am Ende entfernen.
 | 4 | Tags ohne eigene Bestätigung (mittel) | möglich |
 | 5 | Aufräumen: innere Liste und Vormerkung entfernen, Datenbanknamen auf Englisch (mittel) | nur aus der Datensicherung; erst nach längerem Betrieb |
 
-**Nur Vorgemerkte** (den Live-Bestand habe ich nicht angesehen): Sie stehen als „nur vorgemerkt“ in der Liste ihres
-Newsletters und bekommen keine Newsletter-Mail. Die eine angekündigte Mail lädt zum Anmelden ein; wer sich 30 Tage
-lang nicht anmeldet, wird gelöscht (Frage 4). Ihre Einwilligung „benachrichtigt mich“ wird nie als Abo gewertet.
+**Vormerken** war nie in Verwendung und entfällt mit dem Umbau, samt eigener Mail. Die Umstellung prüft vorher, dass
+niemand nur vorgemerkt ist; sonst bricht sie ab, ohne etwas zu ändern (Frage 4).
 
 ## Website-Anbindung (SDK) und MCP
 
 - Website-Schlüssel, Formular-Nummern und alle öffentlichen Links bleiben. Keine Website muss sich sofort ändern.
-- Die Angabe `newsletter:` im SDK wird weiter angenommen. `preregister` verhält sich wie bisher (Frage 5).
+- Die Angabe `newsletter:` im SDK wird weiter angenommen. `preregister` entfällt (deine Antwort zu Frage 5).
 - MCP: `newsletter` meint künftig die ganze Einheit. `kunde`/`customer` und die alten Werkzeugnamen
   (`kunden`, `customer_*`) gelten eine Version lang als Zweitname. `newsletter_liste`, das heute Versände
   auflistet, heißt dann `campaign_list`.
 - Die Verwaltungs-Adressen `/verwaltung/kunden…` werden zusammen mit der Umstellung der Pfade auf Englisch neu.
 
-## Folgen für das Review „Anmelde-Mails“
+## Stand „Anmelde-Mails“
 
-Es bleibt nur eine Ebene (je Newsletter) statt Kunde, Newsletter und Tag; die Vormerk-Mail je Tag entfällt. Deine
-Fragen 1, 3 und 4 dort kannst du wie geplant beantworten.
+Das Konzept für die Mail-Vorlagen hast du um 20:28 angenommen. Gebaut wird es getrennt: je Newsletter und Tag, ohne
+Kunden-Ebene, ohne Vormerk-Mail. Ob die Texte je Tag auf Dauer bleiben, ist weiter offen (Frage 8).
 
 **Unabhängig von deiner Antwort nötig:** Tags als Filter (läuft schon); alle Daten eines Newsletters löschen, mit Test.
 
