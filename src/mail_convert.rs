@@ -4,7 +4,10 @@
 //! is saved here; the caller shows the result next to the mail and saves it only when the person takes it.
 
 use crate::html_read::{Node, collapse, link_targets, parse, visible_words};
-use crate::mail_blocks::{Align, Block, Context, MAX_BLOCKS, MAX_TEXT, render_part, validate};
+use crate::mail_blocks::{
+    Align, Block, Context, MAX_BLOCKS, MAX_TEXT, render_html, render_part, validate,
+};
+use crate::store::{Store, StoreError};
 use serde::Serialize;
 
 /// What was recognised, for "3 Überschriften, 5 Texte …".
@@ -557,10 +560,130 @@ fn count(blocks: &[Block]) -> Found {
     f
 }
 
+/// "Erkannt: 1 Überschrift, 2 Texte, 1 Knopf. 2 HTML-Stücke bleiben, wie sie waren."
+pub fn summary(f: &Found) -> String {
+    let part = |n: usize, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let found: Vec<String> = [
+        part(f.headings, "Überschrift", "Überschriften"),
+        part(f.texts, "Text", "Texte"),
+        part(f.images, "Bild", "Bilder"),
+        part(f.buttons, "Knopf", "Knöpfe"),
+        part(f.dividers, "Trennlinie", "Trennlinien"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let kept = match f.pieces {
+        0 => "Nichts bleibt als HTML-Stück.".to_string(),
+        1 => "1 HTML-Stück bleibt, wie es war.".to_string(),
+        n => format!("{n} HTML-Stücke bleiben, wie sie waren."),
+    };
+    format!("Erkannt: {}. {kept}", found.join(", "))
+}
+
+/// Preview, or save when the draft is still at `revision` (the assistant passes none: the current state).
+pub enum Mode<'a> {
+    Preview,
+    Save(Option<&'a str>),
+}
+
+/// A draft's conversion: the blocks, the mail before and after, and the state it was made from.
+pub struct Converted {
+    pub conversion: Conversion,
+    pub before: String,
+    pub after: String,
+    pub revision: String,
+    pub saved: bool,
+}
+
+impl Converted {
+    /// The answer for the administration and the assistant.
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "blocks": self.conversion.blocks,
+            "found": self.conversion.found,
+            "summary": summary(&self.conversion.found),
+            "before": self.before,
+            "after": self.after,
+            "revision": self.revision,
+            "saved": self.saved,
+        })
+    }
+}
+
+pub enum ConvertError {
+    Store(StoreError),
+    /// Nothing to convert; the message is for people.
+    Refused(String),
+    /// The draft changed since the preview.
+    Changed,
+}
+
+impl From<StoreError> for ConvertError {
+    fn from(e: StoreError) -> Self {
+        ConvertError::Store(e)
+    }
+}
+
+impl Store {
+    /// Converts the HTML of a draft. Saving keeps subject and text version and replaces the HTML with the one built
+    /// from the blocks, so the mail goes out as the preview showed it.
+    pub async fn convert_campaign(
+        &self,
+        id: u64,
+        mode: Mode<'_>,
+    ) -> Result<Converted, ConvertError> {
+        let c = self.campaign(id).await?;
+        if c.status != "draft" && c.status != "paused" {
+            return Err(ConvertError::Refused(
+                "Umwandeln geht nur bei Entwürfen und angehaltenen Newslettern.".into(),
+            ));
+        }
+        if self.campaign_blocks(id).await?.0.is_some() {
+            return Err(ConvertError::Refused(
+                "Dieser Entwurf besteht schon aus Bausteinen.".into(),
+            ));
+        }
+        let Some(before) = c.body_html.clone().filter(|h| !h.trim().is_empty()) else {
+            return Err(ConvertError::Refused(
+                "Dieser Entwurf hat kein HTML, nur Text; es gibt nichts umzuwandeln.".into(),
+            ));
+        };
+        let ctx = Context::new(self.kunde().await?.farbe());
+        let conversion = convert(&before, &ctx).map_err(ConvertError::Refused)?;
+        let after = render_html(&conversion.blocks, &ctx);
+        let revision = crate::versand::fingerprint(&c);
+        let saved = match mode {
+            Mode::Preview => false,
+            Mode::Save(wanted) => {
+                if wanted.is_some_and(|w| w != revision) {
+                    return Err(ConvertError::Changed);
+                }
+                let blocks = serde_json::to_string(&conversion.blocks).expect("blocks serialize");
+                self.update_campaign(id, &c.subject, &c.body_text, Some(&after))
+                    .await?;
+                self.set_campaign_blocks(id, Some(&blocks), true).await?;
+                true
+            }
+        };
+        Ok(Converted {
+            conversion,
+            before,
+            after,
+            revision,
+            saved,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mail_blocks::{ImageRef, render_html};
+    use crate::mail_blocks::ImageRef;
 
     const MAILCHIMP: &str = include_str!("../tests/fixtures/mail_convert/mailchimp-practice.html");
 
@@ -755,6 +878,21 @@ mod tests {
         };
         assert_eq!(*align, Align::Center);
         same_words_and_links(html, &conv.blocks, &c);
+    }
+
+    #[test]
+    fn summary_names_what_was_found() {
+        let f = Found {
+            headings: 1,
+            texts: 2,
+            buttons: 1,
+            pieces: 1,
+            ..Found::default()
+        };
+        assert_eq!(
+            summary(&f),
+            "Erkannt: 1 Überschrift, 2 Texte, 1 Knopf. 1 HTML-Stück bleibt, wie es war."
+        );
     }
 
     #[test]

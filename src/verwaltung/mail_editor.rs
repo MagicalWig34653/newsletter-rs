@@ -59,3 +59,61 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
                             "error": {"index": broken, "text": text}}),
     }
 }
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ConvertBody {
+    /// Save the conversion ("Übernehmen"); otherwise only before and after.
+    execute: bool,
+    /// State of the draft the preview was made from; a changed draft is not saved.
+    revision: String,
+}
+
+/// Converting a pasted mail into blocks: before and after, saved only with `execute` on the state shown.
+pub(super) async fn convert(
+    State(a): St,
+    h: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<u64>,
+    body: Bytes,
+) -> Response {
+    use crate::mail_convert::{ConvertError, Mode};
+    let s = tor!(a, h, true, Some("versand.bearbeiten"));
+    if let Err(r) = super::versand_gate(&a, &s, id, &s.zugriff.umfang("versand.bearbeiten")).await {
+        return r;
+    }
+    let b: ConvertBody = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    if b.execute
+        && let Err(r) = super::tag_draft_gate(&st, &s, id, "versand.bearbeiten").await
+    {
+        return r;
+    }
+    let mode = if b.execute {
+        Mode::Save(Some(&b.revision))
+    } else {
+        Mode::Preview
+    };
+    match st.convert_campaign(id, mode).await {
+        Ok(c) => {
+            if c.saved {
+                super::log(
+                    &a,
+                    &s,
+                    "campaign.convert_blocks",
+                    ("campaign", Some(id)),
+                    "",
+                )
+                .await;
+            }
+            ok(c.json())
+        }
+        Err(ConvertError::Refused(text)) => {
+            api(StatusCode::UNPROCESSABLE_ENTITY, json!({"fehler": text}))
+        }
+        Err(ConvertError::Changed) => super::fehler(
+            StatusCode::CONFLICT,
+            "Der Entwurf wurde inzwischen geändert. Bitte den Vergleich neu öffnen.",
+        ),
+        Err(ConvertError::Store(e)) => store_fehler("Entwurf umwandeln", e),
+    }
+}

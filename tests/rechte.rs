@@ -2565,6 +2565,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.versenden",
         Some("versand.bearbeiten"),
     ),
+    (
+        "draft_convert_blocks",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
 ];
 
 #[tokio::test]

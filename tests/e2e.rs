@@ -21,6 +21,8 @@ mod customer_domains;
 mod editability;
 #[path = "e2e_teile/mail_blocks.rs"]
 mod mail_blocks;
+#[path = "e2e_teile/mail_convert.rs"]
+mod mail_convert;
 #[path = "e2e_teile/mail_servers.rs"]
 mod mail_servers;
 #[path = "e2e_teile/people.rs"]
@@ -1593,6 +1595,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         "import_mailchimp",
         "newsletter_aendern",
         "check_draft",
+        "draft_convert_blocks",
     ] {
         assert!(namen.contains(&n), "{n} fehlt: {namen:?}");
     }
