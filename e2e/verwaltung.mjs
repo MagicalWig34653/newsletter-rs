@@ -1205,22 +1205,26 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await warteRuhig();
   assert.equal(await anzahl(rita), 1, 'genau eine Einladung nach dem Doppelklick');
   assert.equal(await p.getByRole('listitem').filter({ hasText: 'Rita Rückfrage' }).count(), 1, 'eine Person');
-  // Link schicken: dieselbe Rückfrage mit dem Betreff der Link-Mail.
-  await p.getByRole('button', { name: 'Rita Rückfrage einen neuen Einrichtungslink schicken' }).click();
+  // Link schicken: dieselbe Rückfrage mit dem Betreff der Link-Mail, auf der Seite der Person.
+  await p.getByRole('link', { name: 'Rita Rückfrage bearbeiten' }).click();
+  await h1(p, 'Rita Rückfrage');
+  // Noch nie eingerichtet: Der Knopf heißt nach dem, was er tut.
+  const linkKnopf = p.getByRole('button', { name: 'Einladung erneut schicken' });
+  await linkKnopf.click();
   await rueckfrage.waitFor();
   const linkText = await rueckfrage.innerText();
   assert.ok(linkText.includes(`Jetzt geht eine E-Mail an ${rita} raus`) && linkText.includes('Neuer Zugangslink'), linkText);
   await rueckfrage.getByRole('button', { name: 'Zurück' }).click();
   await warteRuhig();
   assert.equal(await anzahl(rita), 1, 'nach „Zurück“ keine zweite Mail');
-  await p.getByRole('button', { name: 'Rita Rückfrage einen neuen Einrichtungslink schicken' }).click();
+  await linkKnopf.click();
   await rueckfrage.getByRole('button', { name: 'Link schicken' }).dblclick();
   await p.getByText('Rita Rückfrage bekommt eine E-Mail').waitFor();
   assert.match(await p.getByText('Rita Rückfrage bekommt eine E-Mail').innerText(), /Passwort oder Passkey/);
   await warteRuhig();
   assert.equal(await anzahl(rita), 2, 'Einladung und genau ein neuer Link');
-  // Der Knopf verspricht nicht nur einen Passkey: die Mail danach erlaubt Passwort oder Passkey.
-  assert.ok(await p.getByRole('button', { name: /einen neuen Einrichtungslink schicken/ }).filter({ hasText: 'Neuen Einrichtungslink schicken' }).count() > 0, 'Knopf „Neuen Einrichtungslink schicken“');
+  await p.getByRole('link', { name: 'Alle Personen' }).click();
+  await h1(p, 'Personen & Rechte');
   // Wer schon zu diesem Kunden gehört, bekommt keine Mail: keine Rückfrage, gleich die Meldung des Servers.
   await p.getByRole('button', { name: 'Benutzer einladen' }).click();
   await formular.getByLabel('Name').fill('Doppelt Eingeladen');
@@ -1287,13 +1291,20 @@ chefPasskey = await pGeraet.schluessel();
 await nav(p, 'Personen & Rechte');
 await h1(p, 'Personen & Rechte');
 
-// Am eigenen Eintrag wird „Sperren“ nicht angeboten; der Grund steht daneben.
-assert.ok(await p.getByRole('button', { name: 'Chef sperren' }).isDisabled(), 'Sperren am eigenen Eintrag');
-await p.getByText('Sperren nicht möglich: Sich selbst kann man nicht sperren.').waitFor();
+// Auf der eigenen Seite wird nichts am Zugang angeboten; der Satz oben sagt, wo man das ändert.
+await p.getByRole('link', { name: 'Chef bearbeiten' }).click();
+await p.getByText('Das ist Ihr eigener Zugang.', { exact: false }).waitFor();
+assert.equal(await p.getByRole('button', { name: 'Sperren', exact: true }).count(), 0, 'Sperren auf der eigenen Seite');
+await p.getByRole('link', { name: 'Alle Personen' }).click();
 // Paula sperren: Sie ist sofort abgemeldet.
-await p.getByRole('button', { name: 'Paula Pflege sperren' }).click();
+await p.getByRole('link', { name: 'Paula Pflege bearbeiten' }).click();
+await h1(p, 'Paula Pflege');
+await p.getByRole('button', { name: 'Neuen Einrichtungslink schicken' }).waitFor();
+await p.getByRole('button', { name: 'Sperren', exact: true }).click();
 await p.getByRole('dialog').getByRole('button', { name: 'Sperren' }).click();
 await p.getByText('Paula Pflege ist gesperrt und sofort abgemeldet.').waitFor();
+await p.getByRole('link', { name: 'Alle Personen' }).click();
+await h1(p, 'Personen & Rechte');
 await pp.goto(`${BASE}/verwaltung/empfaenger`);
 await pp.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
 await pp.context().close();

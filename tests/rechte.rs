@@ -1222,6 +1222,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
             "kunden" | "foto_uebernehmen" | "interessenten" | "customer_link_check"
                 // Across customers, only for who manages all of them.
                 | "people" | "person_customers" | "customer_assign"
+                | "person" | "person_edit" | "person_access"
         ) || name.starts_with("mail_server")
             || name.starts_with("tag")
             || name.starts_with("group")
@@ -2405,6 +2406,9 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     // Only who manages all customers; checked by the superadmin gate (`tests/assign.rs`).
     ("people", "assistent.lesen", None),
     ("person_customers", "assistent.versenden", None),
+    ("person", "assistent.lesen", None),
+    ("person_edit", "assistent.versenden", None),
+    ("person_access", "assistent.versenden", None),
     ("customer_assign", "assistent.versenden", None),
     ("tags", "assistent.lesen", Some("kontakte.lesen")),
     ("interessenten", "assistent.lesen", Some("kontakte.lesen")),
