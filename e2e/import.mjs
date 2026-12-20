@@ -66,6 +66,27 @@ await openImport(limited);
 await limited.getByTestId('import-tags').getByText('Neue Tags anlegen darf nur', { exact: false }).first().waitFor();
 await shoot('import-without-tag-right', limited.getByRole('heading', { name: 'Tags', exact: true }), limited);
 
+// ---------------------------------------------------------------- empty, loading, broken file
+const reportHeading = () => p.getByRole('heading', { name: '2. Bericht' });
+await p.goto(`${BASE}/verwaltung/import`);
+await p.getByText('Zuerst eine Datei wählen.').waitFor();
+await shoot('import-empty', reportHeading());
+await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
+await p.getByLabel('Angemeldete', { exact: true }).setInputFiles({ name: 'falsch.csv', mimeType: 'text/csv', buffer: Buffer.from('Name\nBeispiel\n') });
+await p.getByRole('button', { name: 'Probelauf' }).click();
+await p.getByRole('alert').waitFor();
+await shoot('import-error', reportHeading());
+await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(FILE);
+let release;
+const held = new Promise((done) => (release = done));
+await p.route('**/verwaltung/api/import', async (r) => { await held; await r.continue(); });
+await p.getByRole('button', { name: 'Probelauf' }).click();
+await p.getByRole('button', { name: 'Probelauf läuft …' }).waitFor();
+await shoot('import-loading', reportHeading());
+release();
+await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
+await p.unroute('**/verwaltung/api/import');
+
 // ---------------------------------------------------------------- dry run
 await openImport();
 assert.deepEqual(await rows(), [
