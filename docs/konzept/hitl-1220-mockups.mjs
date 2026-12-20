@@ -539,6 +539,121 @@ const mediaReplace = (phone) => mediaCss + withMedia(shell('Medien', mediaHead()
   <p class="m small">Die bisherige Fassung bleibt 30 Tage erhalten und lässt sich unter „Datei“ zurückholen. Soll die verschickte Mail unverändert bleiben, laden Sie das neue Bild stattdessen als eigenes Medium hoch.</p>
   <div class="row" style="justify-content:flex-end;margin-top:12px">${btn('Abbrechen')}${btn('Ersetzen', 'p')}</div></div></div>`;
 
+// ------------------------------------------------------------------ signup mails (card DD603CB1)
+const mailIcon = svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/><path d="m15 17 2 2 4-4"/>', 18);
+const lock = svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 13);
+// New sidebar entry „Anmelde-Mails“ right below „Formulare“.
+const withSignup = (html, active) => html.replace(/(<span class="item [^"]*">(?:(?!<\/span>).)*Formulare<\/span>)/s, `$1<span class="item ${active ? 'active' : ''}">${mailIcon}Anmelde-Mails</span>`);
+const signupCss = `<style>
+.ph-chip{display:inline-block;background:#e6effa;color:#0b4a8b;border:1px solid #b8d0ec;border-radius:6px;padding:0 6px;font-size:.92em;font-weight:600;white-space:nowrap}
+.dark .panel .ph-chip{background:#16324f;color:#cfe3fb;border-color:#2c5580}
+.fixed{position:relative;outline:1.5px dashed #94a3b8;outline-offset:3px;border-radius:4px}.fixed .lk{position:absolute;right:16px;top:-12px;background:#475569;color:#fff;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:700;display:flex;gap:4px;align-items:center}
+.switch{display:inline-block;width:38px;height:22px;border-radius:99px;background:#0054a3;position:relative;vertical-align:middle;flex:none}.switch:after{content:"";position:absolute;top:3px;left:19px;width:16px;height:16px;border-radius:99px;background:#fff}.switch.off{background:var(--line)}.switch.off:after{left:3px}
+.srow{display:grid;grid-template-columns:1.3fr 2fr 1.3fr 150px;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}.srow:first-child{border-top:0}
+.phone .srow{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.sec{font-size:13px;font-weight:700;color:var(--mut);margin:18px 0 8px;text-transform:uppercase;letter-spacing:.04em}
+.errl{border:1px solid var(--bad);border-left-width:4px;border-radius:10px;padding:10px 12px;background:var(--card)}
+</style>`;
+const ph = (t) => `<span class="ph-chip">${t}</span>`;
+// The signup mails in the look of the customer. kind: confirm | welcome | tag; mode: build | text | plain
+const signupMail = ({ kind = 'confirm', mode = 'plain', missing = false } = {}) => {
+  const sel = (i, inner, pick) => (mode === 'build' && pick === i ? `<div class="b picked"><div class="tools"><span>${I.up}</span><span>${I.down}</span><span>${I.copy}</span><span>${I.trash}</span></div>${inner}</div>` : `<div class="b">${inner}</div>`);
+  const p = (s) => (mode === 'plain' ? s.replace(/<span class="ph-chip">([^<]*)<\/span>/g, (_, t) => ({ Absender: 'Beispielpraxis', Newsletter: 'Patienteninfo', Gültigkeit: '7 Tage', Thema: 'Neuigkeiten aus der Praxis', 'Tag': 'Shop-Eröffnung' })[t] ?? t) : s);
+  const fixedBtn = (label) => (mode === 'plain' ? `<div class="b"><span class="cta">${label}</span></div>` : mode === 'build' ? `<div class="b picked"><div class="tools"><span>${I.up}</span><span>${I.down}</span><span style="opacity:.55" title="Pflicht, nicht löschbar">${lock}</span></div><span class="cta">${label}</span></div>` : `<div class="b fixed"><span class="lk">${lock} Pflicht</span><span class="cta">${label}</span></div>`);
+  const foot = (extra) => `<div class="foot ${mode === 'plain' ? '' : 'fixed'}" style="position:relative">${mode === 'plain' ? '' : `<span class="lk" style="position:absolute;right:16px;top:-12px;background:#475569;color:#fff;border-radius:6px;padding:1px 7px;font-size:11px;font-weight:700">${lock} fest</span>`}${extra} <u>Impressum</u> · <u>Datenschutz</u></div>`;
+  if (kind === 'welcome') {
+    return `<div class="mail"><div class="bar">Beispielpraxis</div>
+      ${sel(1, p(`<h4>Willkommen bei ${ph('Newsletter')}</h4>`), 1)}
+      ${sel(2, p(`<p style="margin:6px 0">Schön, dass Sie dabei sind! Ab jetzt erhalten Sie etwa einmal im Monat ${ph('Thema')} – Sprechzeiten, Impftermine und was sich bei uns ändert.</p>`), 1)}
+      ${sel(3, '<p style="margin:6px 0;color:#41505b">Herzliche Grüße<br>Ihr Praxisteam</p>', 1)}
+      ${foot(p(`Sie erhalten diese Mail, weil Sie ${ph('Newsletter')} von ${ph('Absender')} bestätigt haben. <u>Abmelden</u> ·`))}</div>`;
+  }
+  const tag = kind === 'tag';
+  return `<div class="mail"><div class="bar">Beispielpraxis</div>
+    ${sel(1, p(`<h4>${tag ? `Bitte bestätigen: ${ph('Tag')}` : 'Fast geschafft!'}</h4>`), 0)}
+    ${sel(2, p(`<p style="margin:6px 0">${tag ? `Sie möchten erfahren, wann unser Online-Shop öffnet. Bitte bestätigen Sie das mit einem Klick.` : `Bitte bestätigen Sie mit einem Klick, dass Sie ${ph('Newsletter')} von ${ph('Absender')} erhalten möchten.`}</p>`), 0)}
+    ${missing ? '' : fixedBtn(tag ? 'Ja, bitte benachrichtigen' : 'Anmeldung bestätigen')}
+    ${sel(4, p(`<p style="margin:6px 0;color:#41505b;font-size:13px">Der Link ist ${ph('Gültigkeit')} gültig. Wenn Sie sich nicht eingetragen haben, ignorieren Sie diese Mail einfach.</p>`), 0)}
+    ${foot(p(`Diese Adresse wurde ${tag ? 'auf der Website' : 'auf der Anmeldeseite'} von ${ph('Absender')} eingetragen.${tag ? ' <u>Austragen</u> ·' : ''}`))}</div>`;
+};
+const signupHead = (title, scope, saved, step = 1) => `<p class="m small" style="margin:0 0 4px">‹ Alle Anmelde-Mails</p>
+  <div class="row" style="justify-content:space-between;align-items:flex-start"><div style="min-width:0"><h1 style="font-size:24px">${title}</h1>
+  <div class="m small">${saved} · Gilt für ${scope}</div></div>
+  <div class="row" style="gap:14px"><div class="steps"><span class="s ${step === 1 ? 'cur' : ''}"><span class="n">${step > 1 ? '✓' : '1'}</span>Test-Mail</span><span class="s ${step === 2 ? 'cur' : ''}"><span class="n">2</span>Übernehmen</span></div>${step === 1 ? btn('Test-Mail an mich', 'p') : btn('Übernehmen', 'p')}</div></div>`;
+const placeholders = (kind) => `<b>Platzhalter</b><div class="m" style="margin:2px 0 6px">Antippen fügt ihn an der Schreibmarke ein.</div><div style="display:flex;flex-wrap:wrap;gap:6px">${(kind === 'welcome' ? ['Absender', 'Newsletter', 'Thema'] : kind === 'tag' ? ['Absender', 'Tag', 'Gültigkeit'] : ['Absender', 'Newsletter', 'Gültigkeit']).map(ph).join('')}</div>`;
+const required = (kind) => `<b>Immer dabei</b><div class="m" style="margin:2px 0">${lock} ${kind === 'welcome' ? 'Abmeldelink' : kind === 'tag' ? 'Bestätigen-Knopf, Austragen-Link' : 'Bestätigen-Knopf'}, Impressum und Datenschutz im Fuß. Lassen sich verschieben und beschriften, nicht löschen (Schloss am Baustein).</div>`;
+const signupPanel = (kind, scope, extra = '') => `<div class="panel"><h3>Diese Mail</h3><div class="small">
+  ${kind === 'welcome' ? `<div class="row" style="gap:10px;flex-wrap:nowrap;margin-bottom:10px"><span class="switch"></span><span><b>Willkommens-Mail verschicken</b><br><span class="m">Aus: Nach der Bestätigung geht keine Mail raus.</span></span></div>` : ''}
+  <b>Gilt für</b><div class="m" style="margin-bottom:10px">${scope} <u>ändern</u></div>
+  <div style="border-top:1px solid var(--line);padding-top:10px;margin-bottom:10px">${placeholders(kind)}</div>
+  <div style="border-top:1px solid var(--line);padding-top:10px;margin-bottom:10px">${required(kind)}</div>
+  <div style="border-top:1px solid var(--line);padding-top:10px"><b>Absender</b><div class="m">Beispielpraxis &lt;news@beispielpraxis.example.test&gt;</div>
+  <b style="display:block;margin-top:8px">Spam-Einschätzung</b><div class="okc" style="margin:2px 0 8px">${I.check} Keine Auffälligkeiten</div>
+  <b>Textfassung</b><div class="m">Wird automatisch erzeugt. <u>Ansehen</u></div>${extra}
+  <div style="margin-top:12px"><span class="btn" style="width:100%">Zurück auf Standard</span></div></div></div></div>`;
+const signupToolbar = (mode) => toolbar(mode).replace(`<span class="btn">${I.max}&nbsp; Vollbild</span>`, `<span class="btn">${I.max}&nbsp; Vollbild</span>`);
+const signupEditor = (phone, { kind = 'confirm', mode = 'Gestalten', title, scope, saved, step = 1, banner = '', missing = false } = {}) => {
+  const mailMode = mode === 'Gestalten' ? 'build' : mode === 'Text ändern' ? 'text' : 'plain';
+  const head = signupHead(title, scope, saved, step);
+  if (phone) {
+    return `${head}${banner}<div class="seg" style="margin:12px 0;display:flex"><span class="${mode === 'Gestalten' ? 'on' : ''}">Gestalten</span><span class="${mode === 'Text ändern' ? 'on' : ''}">Text</span><span>HTML</span><span>Vorschau</span></div>
+      <div class="canvas" style="padding:10px;margin-bottom:12px">${signupMail({ kind, mode: mailMode, missing })}</div>${signupPanel(kind, scope)}`;
+  }
+  const left = mode === 'Gestalten'
+    ? `<div class="panel"><h3>Bausteine</h3>${['Überschrift', 'Text', 'Bild', 'Knopf', 'Hinweis-Kasten', 'Trennlinie'].map((b) => `<div class="brick">${I.grip}${b}</div>`).join('')}
+      <h3 style="margin-top:14px">Bestätigen-Knopf</h3><div class="lbl" style="margin-top:0">Beschriftung</div><div class="inp" style="min-height:34px;padding:6px 10px">Anmeldung bestätigen</div>
+      <div class="lbl">Link</div><div class="m small">${lock} setzt das Programm für jede Person selbst</div></div>`
+    : '';
+  return `${head}${banner}${signupToolbar(mode)}
+    <div style="display:grid;grid-template-columns:${left ? '230px 1fr 270px' : '1fr 270px'};gap:14px;align-items:start">${left}
+    <div class="canvas" style="position:relative">${signupMail({ kind, mode: mailMode, missing })}</div>${signupPanel(kind, scope)}</div>`;
+};
+const SROWS = (phone) => [
+  ['Bestätigungs-Mail', '„Fast geschafft!“', 'angepasst · Clara Chef, 18.12.2026', 'Bearbeiten'],
+  ['Willkommens-Mail', '„Willkommen bei Patienteninfo“', 'Änderung von heute 17:20 noch nicht übernommen', 'Bearbeiten'],
+];
+const srows = (rows) => `<div class="tab">${rows.map(([a, b, c, d]) => `<div class="srow"><b>${a}</b><span>${b}</span><span class="m small">${c}</span><span>${btn(d)}</span></div>`).join('')}</div>`;
+const signupList = (phone) => signupCss + withSignup(shell('Anmelde-Mails', pageHead('Anmelde-Mails', 'Die Mails, die Leser beim Anmelden und Vormerken bekommen. Jede lässt sich anpassen und mit einer Test-Mail prüfen.', '') +
+  `<div class="sec">Newsletter · gilt für alle Newsletter von Beispielpraxis</div>${srows(SROWS(phone))}
+  <div class="sec">Newsletter „Konzerte“ · eigene Fassung</div>${srows([['Bestätigungs-Mail', '„Bitte bestätigen: Konzerte“', 'eigene Fassung · Clara Chef, 19.12.2026', 'Bearbeiten'], ['Willkommens-Mail', 'wird nicht verschickt', '<span class="warnc">aus</span> · Clara Chef, 19.12.2026', 'Bearbeiten']])}
+  <div class="sec">Vormerkungen (je Tag)</div>${srows([['Standard für alle Tags', '„Bitte bestätigen: (Name des Tags)“', 'Vorgabe des Programms', 'Bearbeiten'], ['Tag „Shop-Eröffnung“', '„Bitte bestätigen: Shop-Eröffnung“', 'angepasst · Mia Muster, 17.12.2026', 'Bearbeiten'], ['Tag „Kursangebote“', 'wie „Standard für alle Tags“', '', 'Eigene Fassung']])}
+  <p class="m small" style="margin-top:10px">Ob überhaupt eine Bestätigungs-Mail rausgeht, stellen Sie wie bisher je Formular ein (Einstellungen, Formulare).</p>`, phone), true);
+const signupConfirm = (phone) => signupCss + withSignup(shell('Anmelde-Mails', signupEditor(phone, { title: 'Bestätigungs-Mail', scope: 'alle Newsletter', saved: 'Änderung gespeichert um 17:12, noch nicht übernommen' }), phone), true);
+const signupWelcome = (phone) => signupCss + withSignup(shell('Anmelde-Mails', signupEditor(phone, {
+  kind: 'welcome', mode: 'Text ändern', title: 'Willkommens-Mail', scope: 'alle Newsletter', saved: 'Gespeichert um 17:20', step: 2,
+  banner: `<div class="hint small" style="border-left-color:#15803d;margin:10px 0 0"><span class="okc">${I.check}</span> <b>Test-Mail an clara.chef@example.test geschickt.</b> Die Links darin melden niemanden an oder ab. Passt alles, machen Sie die Mail mit „Übernehmen“ für alle Leser gültig.</div>`,
+}), phone), true);
+const signupHtmlMissing = (phone) => signupCss + withSignup(shell('Anmelde-Mails', `${signupHead('Bestätigungs-Mail', 'alle Newsletter', '<span style="color:var(--bad)">Nicht übernehmbar</span>').replace('<span class="btn p">Test-Mail an mich</span>', '<span class="btn m" style="border-style:dashed">Test-Mail an mich</span>')}
+  <div class="errl small" style="margin:10px 0 0"><b>Der Bestätigungslink fehlt.</b> Ohne ihn kann sich niemand anmelden. Fügen Sie <code>{{confirm_link}}</code> in einen Link ein, zum Beispiel <code>&lt;a href="{{confirm_link}}"&gt;Anmeldung bestätigen&lt;/a&gt;</code>. Bis dahin gilt weiter die bisherige Fassung; Test-Mail und Übernehmen sind gesperrt.</div>
+  ${toolbar('HTML')}
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start"><div class="code"><span class="t">&lt;h1&gt;</span>Fast geschafft!<span class="t">&lt;/h1&gt;</span>
+<span class="t">&lt;p&gt;</span>Bitte bestätigen Sie mit einem Klick,
+dass Sie <span class="a">{{newsletter}}</span> von <span class="a">{{customer}}</span>
+erhalten möchten.<span class="t">&lt;/p&gt;</span>
+<span class="t">&lt;p</span> <span class="a">style</span>=<span class="a">"font-size:13px"</span><span class="t">&gt;</span>Der Link ist
+<span class="a">{{valid_days}}</span> gültig.<span class="t">&lt;/p&gt;</span>
+<span class="n">&lt;!-- Fuß mit Impressum und Datenschutz
+     setzt das Programm selbst dazu --&gt;</span></div>
+  <div class="canvas">${signupMail({ kind: 'confirm', mode: 'plain', missing: true })}</div></div>`, phone), true);
+const signupReset = (phone) => signupCss + withSignup(shell('Anmelde-Mails', `${signupHead('Bestätigungs-Mail', 'alle Newsletter', 'Übernommen am 18.12.2026')}<div style="height:360px"></div>`, phone), true) + `<div class="scrim"><div class="card" style="width:${phone ? '100%' : '540px'};background:var(--bg);padding:20px">
+  <h2 style="margin:0 0 8px">Zurück auf den Standard?</h2>
+  <p>Ab sofort bekommen alle, die sich bei Beispielpraxis anmelden, wieder die Bestätigungs-Mail in der Vorgabe des Programms. Ihre Fassung vom 18.12.2026 verschwindet nicht, sie steht unter „Frühere Fassungen“ und lässt sich zurückholen.</p>
+  <p class="m small">Betrifft nur die Bestätigungs-Mail für alle Newsletter. Die eigene Fassung von „Konzerte“ bleibt.</p>
+  <div class="row" style="justify-content:flex-end;margin-top:12px">${btn('Abbrechen')}${btn('Zurück auf Standard', 'p')}</div></div></div>`;
+const settingsSignup = (phone) => signupCss + withSignup(shell('Einstellungen', pageHead('Einstellungen', 'Anmeldeseite und Versand. Zugangsdaten erscheinen hier nie.', '') + `<div class="card" style="padding:20px">
+  <h2 style="font-size:16px;margin:0 0 2px">Anmeldeseite ändern</h2><p class="m small">Ein leeres Feld nimmt die Vorgabe.</p>
+  <div class="row" style="gap:10px;flex-wrap:nowrap;margin:6px 0 14px"><span class="switch"></span><span class="small"><b>Bestätigungs-Mail</b> an: Wer sich anmeldet, ist erst nach dem Klick in der Mail angemeldet. <u>Texte der Mails bearbeiten (Anmelde-Mails)</u></span></div>
+  <div class="field"><label>Überschrift</label><div class="inp">Neues aus der Beispielpraxis</div></div>
+  <div class="field"><label>Einleitung <span class="m small" style="font-weight:400">· bis 1.000 Zeichen, Leerzeile beginnt einen Absatz</span></label><div class="inp" style="min-height:96px">Einmal im Monat schreiben wir Ihnen, was sich in der Praxis tut: Sprechzeiten an Feiertagen, Impftermine und neue Angebote.<br><br>Ihre Adresse nutzen wir nur dafür. Sie können sich jederzeit abmelden.</div><div class="m small" style="text-align:right;margin-top:4px">212 von 1.000</div></div>
+  <div class="field"><label>Satz neben dem Häkchen <span class="m small" style="font-weight:400">· fest, Fassung vom 03.12.2026</span></label><div class="inp" style="background:var(--soft)">Ich möchte den Newsletter von Beispielpraxis per E-Mail erhalten. Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.</div><div class="m small" style="margin-top:4px">Dieser Satz ist Ihr Nachweis der Einwilligung und wird mit jeder Anmeldung gespeichert. Eigene Sätze und weitere Felder kommen mit dem Formular-Gestalter.</div></div>
+  </div>`, phone), false);
+const tagDialog = (phone) => signupCss + withSignup(shell('Tags', pageHead('Tags', 'Merkmale an Adressen, zum Beispiel wer sich für den Kartenverkauf vorgemerkt hat.', '') + '<div style="height:380px"></div>', phone), false) + `<div class="scrim"><div class="dlg" style="width:${phone ? 'auto' : '540px'}"><h2>Tag „Shop-Eröffnung“</h2>
+  <div class="field"><label>Name</label><div class="inp">Shop-Eröffnung</div></div>
+  <div class="field"><label>Für die Website</label><div class="inp dns">shop-eroeffnung</div><div class="m small" style="margin-top:4px">Damit trägt Ihre Website Personen ein. Bleibt beim Umbenennen gleich.</div></div>
+  <div class="row" style="gap:10px;flex-wrap:nowrap;margin:0 0 12px"><span class="switch"></span><span class="small"><b>Bestätigungs-Mail</b> an: Eingetragen ist erst, wer in der Mail klickt.</span></div>
+  <div class="card" style="padding:12px 14px;margin:0;border-color:#2f80ed"><b class="small">Betreff und Text der Bestätigungs-Mail</b><div class="small" style="margin:2px 0 8px">„Bitte bestätigen: Shop-Eröffnung“ · angepasst am 17.12.2026</div>${btn('Mail bearbeiten')}<div class="m small" style="margin-top:6px">Öffnet diese Mail unter „Anmelde-Mails“ mit Vorschau und Test-Mail. Die beiden Felder für Betreff und Text entfallen hier.</div></div>
+  <div class="actions" style="margin-top:14px">${btn('Abbrechen')}${btn('Speichern', 'p')}</div></div></div>`;
+
 const wide = { desktop: [1280, 800] };
 const views = [
   ['6-1-gestalten', 'Bild 6.1 · Entwurf: Gestalten im Baukasten', (p) => shell('Entwürfe', studioBuild(p), p), wide],
@@ -582,6 +697,13 @@ const views = [
   ['m-5-leer', 'Bild M.5 · Zustand: noch keine Medien', (p) => mediaEmpty(p)],
   ['m-6-loeschen', 'Bild M.6 · Zustand: Löschen eines verwendeten Mediums', (p) => mediaDelete(p)],
   ['m-7-ersetzen', 'Bild M.7 · Ersetzen eines Bildes, das in einer verschickten Mail steckt', (p) => mediaReplace(p)],
+  ['a-1-uebersicht', 'Bild A.1 · Neuer Menüpunkt „Anmelde-Mails“: je Kunde, je Newsletter, je Tag', (p) => signupList(p)],
+  ['a-2-bestaetigung', 'Bild A.2 · Bestätigungs-Mail im Baukasten, Pflichtteile fest', (p) => signupConfirm(p), wide],
+  ['a-3-willkommen', 'Bild A.3 · Willkommens-Mail: Text ändern, abschalten, nach der Test-Mail übernehmen', (p) => signupWelcome(p), wide],
+  ['a-4-html-ohne-link', 'Bild A.4 · Zustand: HTML ohne Bestätigungslink', (p) => signupHtmlMissing(p), { ...wide, phone: false }],
+  ['a-5-standard', 'Bild A.5 · Zurück auf Standard', (p) => signupReset(p)],
+  ['a-6-einstellungen', 'Bild A.6 · Anmeldeseite bis zum Gestalter: längere Einleitung, Einwilligungssatz sichtbar', (p) => settingsSignup(p)],
+  ['a-7-tag', 'Bild A.7 · Tag-Fenster: Mail-Text zieht nach „Anmelde-Mails“ um', (p) => tagDialog(p)],
 ].filter(([file]) => file.startsWith(only));
 
 await render(target, views);

@@ -1889,3 +1889,18 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   **Grund:** Hochladen bleibt schnell, und keine Mail geht ohne Beschreibung an Leser.
 - **Abgleich:** `draft-editor.md` (Bild-Baustein nutzt „Medien“ statt `fotos`) und `domains-and-website.md` („Medien“ als
   Verwendung der Adresse in E-Mails) sind angepasst, damit es nur einen Weg gibt.
+
+## 2026-12-20 – Konzept Anmelde-Mails (Karte DD603CB1)
+
+- **Entscheidung (Vorschlag, offen bis Linos Ja):** `docs/konzept/signup-mails.md`. Bestätigungs-, Willkommens- und
+  Vormerk-Mail werden im Entwurfs-Werkzeug aus Konzept 6 bearbeitet, nicht in einem zweiten Editor. Es gibt drei
+  Ebenen (Kunde, Newsletter, Tag) mit der Vorgabe des Programms darüber. Der neue Menüpunkt heißt „Anmelde-Mails“.
+  Betreff und Text im Tag-Fenster entfallen. `confirm_mail`, `welcome_mail` und `vormerk_mail` gehen in einer
+  Funktion auf. Bestätigungslink, Abmelden bzw. Austragen, Impressum und Datenschutz sind fest.
+  **Grund:** Ein Weg je Aufgabe. Der Eintrag vom 17.12. („je Tag anpassbare Platzhalter“) und der Eintrag vom 18.12.
+  („Betreff und Text beim Tag“) bleiben inhaltlich gültig; nur der Ort zum Bearbeiten wechselt.
+- **Entscheidung (Vorschlag):** Änderungen gelten erst nach einer Test-Mail und „Übernehmen“. Die Links der Test-Mail
+  melden niemanden an. **Grund:** Sonst bekäme eine Person, die sich gerade anmeldet, einen halb geänderten Text.
+- **Entscheidung (Vorschlag):** Die Anmeldeseite bekommt bis zum Gestalter (BEFB64DC) nur eine längere Einleitung und
+  die Anzeige des festen Einwilligungssatzes. Ein Feld für den Namen der Person kommt nicht dazu. **Grund:** Die
+  Bestätigungs-Mail geht an ungeprüfte Adressen; ein Namensfeld würde fremden Text in solche Mails bringen.
