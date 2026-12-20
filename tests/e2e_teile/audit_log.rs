@@ -269,3 +269,45 @@ async fn audit_log_never_shows_recipient_addresses() {
     );
     assert_eq!(entry["object"]["label"], "Empfänger ansehen", "{d}");
 }
+
+/// A failed login of a known person shows up for the customer: with the way and as "not signed in", never with the
+/// address of the visitor. An unknown address leaves no trace.
+#[tokio::test]
+async fn audit_log_shows_failed_logins_without_the_address_of_the_visitor() {
+    let app = start_with(None, None, &[("NEWSLETTER_MCP_HTTP", "an")]).await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    for (email, expected) in [("nobody@example.test", 401), (w.email.as_str(), 401)] {
+        let r = app
+            .http
+            .post(format!("{}/verwaltung/api/anmelden/passwort", app.base))
+            .header("origin", app.base.clone())
+            .header("x-forwarded-for", "198.51.100.77")
+            .json(&json!({"email": email, "passwort": "falsch"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), expected, "{email}");
+    }
+    let (s, d) = app.v_get(&w, "audit-log?area=logins").await;
+    assert_eq!(s, 200, "{d}");
+    assert_eq!(texts(&d), ["Anmeldung fehlgeschlagen"], "{d}");
+    let e = &entries(&d)[0];
+    assert_eq!(e["who"], "Nicht angemeldet", "{e}");
+    assert_eq!(e["details"], "Passwort", "{e}");
+    assert_eq!(e["object"]["label"], "Leitung", "{e}");
+    let all = d.to_string();
+    for address in ["198.51.100.77", "127.0.0.1", "::1"] {
+        assert!(
+            !all.contains(address),
+            "address {address} in the log: {all}"
+        );
+    }
+    // The assistant reads the same row.
+    let token = app.assistant_token(&w.email).await;
+    let (error, text, _) = app
+        .tool(&token, "audit_log", json!({"area": "logins"}))
+        .await;
+    assert!(!error, "{text}");
+    assert!(text.contains("Anmeldung fehlgeschlagen"), "{text}");
+    assert!(!text.contains("198.51.100.77"), "{text}");
+}

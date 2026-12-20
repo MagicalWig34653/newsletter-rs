@@ -567,6 +567,32 @@ pub async fn protokollieren<'e, E: sqlx::MySqlExecutor<'e>>(
     Ok(())
 }
 
+/// Writes a login event once for every customer of the person (the log of each customer shows it). Never takes an
+/// address of the network: `details` is the way or the device. `actor`: who did it; `None` for a failed attempt.
+pub async fn log_login(
+    st: &Store,
+    user_id: u64,
+    actor: Option<u64>,
+    action: &str,
+    details: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    for (mandant, _) in mandanten_von(st, user_id).await? {
+        protokollieren(
+            st.pool(),
+            mandant,
+            actor,
+            if actor.is_some() { "web" } else { "visitor" },
+            action,
+            ("user", Some(user_id)),
+            details,
+            now,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 async fn gruppen_ids(
     tx: &mut sqlx::MySqlConnection,
     mandant: u64,

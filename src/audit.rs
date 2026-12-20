@@ -22,10 +22,11 @@ pub enum Area {
     People,
     Settings,
     Customers,
+    Logins,
 }
 
 impl Area {
-    pub const ALL: [Area; 9] = [
+    pub const ALL: [Area; 10] = [
         Area::Recipients,
         Area::Tags,
         Area::Forms,
@@ -35,6 +36,7 @@ impl Area {
         Area::People,
         Area::Settings,
         Area::Customers,
+        Area::Logins,
     ];
 
     pub fn key(self) -> &'static str {
@@ -48,6 +50,7 @@ impl Area {
             Area::People => "people",
             Area::Settings => "settings",
             Area::Customers => "customers",
+            Area::Logins => "logins",
         }
     }
 
@@ -62,6 +65,7 @@ impl Area {
             Area::People => "Personen und Rechte",
             Area::Settings => "Einstellungen",
             Area::Customers => "Kunden",
+            Area::Logins => "Anmeldungen",
         }
     }
 }
@@ -270,6 +274,23 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "installation.einstellungen",
         Area::Settings,
         "Server-Einstellungen geändert",
+    ),
+    ("anmeldung.erfolg", Area::Logins, "Angemeldet"),
+    (
+        "anmeldung.fehlgeschlagen",
+        Area::Logins,
+        "Anmeldung fehlgeschlagen",
+    ),
+    ("anmeldung.abgemeldet", Area::Logins, "Abgemeldet"),
+    (
+        "anmeldung.sitzung_beendet",
+        Area::Logins,
+        "Ein Gerät abgemeldet",
+    ),
+    (
+        "anmeldung.andere_beendet",
+        Area::Logins,
+        "Alle anderen Geräte abgemeldet",
     ),
     ("kunde.anlegen", Area::Customers, "Kunde angelegt"),
     ("kunde.umbenennen", Area::Customers, "Kunde umbenannt"),
@@ -672,6 +693,8 @@ pub fn who(name: Option<String>, actor: &str) -> (String, bool) {
         match actor {
             "cli" => "Server (Befehlszeile)",
             "mcp" => "Assistent",
+            // A failed attempt: nobody is signed in, the row belongs to the person whose account it was.
+            "visitor" => "Nicht angemeldet",
             _ => "System",
         }
         .into()

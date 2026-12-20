@@ -743,7 +743,7 @@ pub(crate) async fn passkey_anmelden(
         Err(crate::passkey::Fehler::Abgelehnt(grund)) => {
             tracing::info!(event = "anmelden.abgelehnt", %grund);
             let konto = konto.as_ref().map(|(_, k)| k.as_str());
-            Err(fehlschlag(a, &adresse, konto, besitzer).await)
+            Err(fehlschlag(a, &adresse, konto, besitzer, "Passkey").await)
         }
     }
 }
@@ -754,8 +754,16 @@ async fn fehlschlag(
     adresse: &str,
     konto: Option<&str>,
     user_id: Option<u64>,
+    weg: &str,
 ) -> Anmeldefehler {
     let now = (a.o.clock)();
+    // A known person: the customers see the attempt (the way, never the address). Unknown ones belong to nobody.
+    if let Some(id) = user_id
+        && let Err(e) =
+            benutzer::log_login(&a.o.store, id, None, "anmeldung.fehlgeschlagen", weg, now).await
+    {
+        tracing::error!("Fehlversuch protokollieren: {e}");
+    }
     let adresse_zu = a.sperren.fehlversuch(adresse, crate::sperre::ADRESSE, now);
     if let Some(k) = konto
         && let Some(bis) = a.sperren.fehlversuch(k, crate::sperre::KONTO, now)
@@ -890,10 +898,15 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
-    if let Err(e) =
-        benutzer::sitzung_geraet(&a.o.store, &token, benutzer::geraet_aus(kennung)).await
-    {
+    let geraet = benutzer::geraet_aus(kennung);
+    if let Err(e) = benutzer::sitzung_geraet(&a.o.store, &token, geraet).await {
         return failure("Gerät der Sitzung merken", e);
+    }
+    let was = format!("Gerät: {geraet}");
+    if let Err(e) =
+        benutzer::log_login(&a.o.store, uid, Some(uid), "anmeldung.erfolg", &was, now).await
+    {
+        return failure("Anmeldung protokollieren", e);
     }
     let s = match benutzer::sitzung(&a.o.store, &token, now).await {
         Ok(Some(s)) => s,
@@ -959,10 +972,11 @@ async fn anmelden(
 }
 
 async fn abmelden(State(a): St, h: HeaderMap) -> Response {
-    let _s = tor!(a, h, true, None);
+    let s = tor!(a, h, true, None);
     if let Err(e) = benutzer::sitzung_beenden(&a.o.store, &cookie_token(&h)).await {
         return failure("Abmelden", e);
     }
+    log_login_event(&a, &s, "anmeldung.abgemeldet").await;
     let mut r = ok(json!({"ergebnis": "abgemeldet"}));
     if let Some(v) = sitzungs_cookie(&a, "", 0) {
         r.headers_mut().insert(header::SET_COOKIE, v);
@@ -1450,10 +1464,22 @@ async fn konto_sitzungen(State(a): St, h: HeaderMap) -> Response {
     }
 }
 
+/// Writes the event of the own login (sign-out) for the customers of the person; a failure is only logged.
+async fn log_login_event(a: &App, s: &Sitzung, action: &str) {
+    let now = (a.o.clock)();
+    let uid = s.benutzer.id;
+    if let Err(e) = benutzer::log_login(&a.o.store, uid, Some(uid), action, "", now).await {
+        tracing::error!("Anmeldung protokollieren: {e}");
+    }
+}
+
 async fn konto_sitzung_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, None);
     match benutzer::geraet_abmelden(&a.o.store, s.benutzer.id, id).await {
-        Ok(()) => ok(json!({"ergebnis": "abgemeldet"})),
+        Ok(()) => {
+            log_login_event(&a, &s, "anmeldung.sitzung_beendet").await;
+            ok(json!({"ergebnis": "abgemeldet"}))
+        }
         Err(e) => store_fehler("Gerät abmelden", e),
     }
 }
@@ -1461,7 +1487,10 @@ async fn konto_sitzung_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>)
 async fn konto_andere_abmelden(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, true, None);
     match benutzer::andere_abmelden(&a.o.store, s.benutzer.id, s.id).await {
-        Ok(()) => ok(json!({"ergebnis": "abgemeldet"})),
+        Ok(()) => {
+            log_login_event(&a, &s, "anmeldung.andere_beendet").await;
+            ok(json!({"ergebnis": "abgemeldet"}))
+        }
         Err(e) => failure("Geräte abmelden", e),
     }
 }

@@ -10,6 +10,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   leitet weiter): wer wann was getan hat, in Worten, mit Verweis zum Objekt, nach Tagen gruppiert. Filtern nach
   Person, Bereich, Aktion, Zeitraum und Objekt, ältere Einträge über „Mehr laden“. Auch über den Assistenten
   (`audit_log`). Empfänger-Adressen erscheinen dort nicht.
+- Das Protokoll zeigt auch Anmeldungen: wer sich wann von welchem Gerät angemeldet oder abgemeldet hat, abgemeldete
+  Geräte und fehlgeschlagene Versuche (mit Weg, nie mit der Adresse des Besuchers). Unbekannte Adressen hinterlassen
+  keine Spur. Filter „Anmeldungen“ unter „Bereich“.
 
 ## [0.15.0] – 2026-12-20
 
