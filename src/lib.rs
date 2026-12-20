@@ -28,6 +28,7 @@ pub mod passkey;
 pub mod people;
 pub mod proxy;
 pub mod rechte;
+pub mod removal;
 pub mod schluessel;
 pub mod spam_check;
 pub mod sperre;
