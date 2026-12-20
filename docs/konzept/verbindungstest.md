@@ -17,7 +17,7 @@ erscheinen sie nacheinander mit gemessener Dauer. Wer reduzierte Bewegung einges
 
 | Eintrag | In Ordnung | Sonst |
 |---|---|---|
-| SPF | genau ein `v=spf1` ohne `+all` | fehlt / prüfen; Wert nennt der Mail-Anbieter |
+| SPF | genau ein `v=spf1`, der die Adresse des Postausgangs erlaubt | fehlt / prüfen; Wert nennt der Mail-Anbieter |
 | DKIM | Schlüssel unter dem Selector (ohne Angabe: übliche Namen) | ohne Selector „offen“, mit Selector „fehlt“ |
 | DMARC | `v=DMARC1` an der Domain oder darüber | fehlt: `_dmarc` TXT `v=DMARC1; p=none` |
 | MX | Domain nimmt Mails an | fehlt: Antworten kämen nicht an |
