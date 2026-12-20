@@ -112,6 +112,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         "bericht"
         | "check_draft"
         | "draft_read"
+        | "draft_versions"
         | "newsletter_liste"
         | "kunden"
         | "tags"
@@ -160,6 +161,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "customer_settings_save"
         | "rights_group_edit"
         | "draft_copy"
+        | "draft_version_restore"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_save"
@@ -174,8 +176,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 /// `person_customers` and `customer_assign` are for who manages all customers, who has every right).
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
-        "bericht" | "newsletter_liste" | "check_draft" | "draft_read" | "media_list"
-        | "media_get" => Some("versand.lesen"),
+        "bericht" | "newsletter_liste" | "check_draft" | "draft_read" | "draft_versions"
+        | "media_list" | "media_get" => Some("versand.lesen"),
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
         "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
         "entwurf_speichern"
@@ -186,7 +188,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "media_replace"
         | "media_restore_previous"
         | "media_delete"
-        | "draft_copy" => Some("versand.bearbeiten"),
+        | "draft_copy"
+        | "draft_version_restore" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
         "customer_settings_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
@@ -589,6 +592,8 @@ impl Server {
             "bericht" => s.bericht(args, &u).await,
             "check_draft" => s.check_draft(args, &u).await,
             "draft_read" => s.draft_read(args, &u).await,
+            "draft_versions" => s.draft_versions(args, &u).await,
+            "draft_version_restore" => s.draft_version_restore(args, &u, user).await,
             "newsletter_liste" => s.liste(args, &u).await,
             "import_mailchimp" => s.import(args, &u, &z).await,
             "foto_uebernehmen" => s.foto(args, user).await,
@@ -804,6 +809,17 @@ impl Server {
                     return Err("Beim angehaltenen Versand bleiben die Empfänger; nur betreff, text und html ändern.".into());
                 }
                 self.store
+                    .keep_version(
+                        id,
+                        crate::draft_versions::Reason::Save {
+                            by: user,
+                            drops_blocks: content.blocks.is_none(),
+                        },
+                        chrono::Utc::now(),
+                    )
+                    .await
+                    .map_err(|e| meldung(e, id))?;
+                self.store
                     .update_campaign(id, betreff, inhalt, html)
                     .await
                     .map_err(|e| meldung(e, id))?;
@@ -956,6 +972,70 @@ impl Server {
                 "text": c.body_text,
                 "text_manual": text_manual,
             }),
+        ))
+    }
+
+    async fn draft_versions(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        let v = self
+            .store
+            .draft_versions(id)
+            .await
+            .map_err(|e| meldung(e, id))?;
+        let lines: Vec<String> = v
+            .iter()
+            .map(|v| {
+                let when = v
+                    .edited_at
+                    .map(|t| t.format("%d.%m. %H:%M").to_string())
+                    .unwrap_or_else(|| "ohne Zeit".into());
+                let by = v.edited_by.as_deref().unwrap_or("Assistent oder Programm");
+                format!(
+                    "- Fassung {}: {when}, {by}, „{}“: {}",
+                    v.id, v.subject, v.excerpt
+                )
+            })
+            .collect();
+        let text = if lines.is_empty() {
+            format!("Entwurf {id} hat noch keine früheren Fassungen.")
+        } else {
+            format!(
+                "Frühere Fassungen von Entwurf {id} (neueste zuerst, Zeiten UTC):\n{}",
+                lines.join("\n")
+            )
+        };
+        Ok((text, json!({"id": id, "versions": v})))
+    }
+
+    async fn draft_version_restore(
+        &self,
+        a: &Value,
+        umfang: &Umfang,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        let version = nummer(a, "version")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        self.tag_draft_gate(id, umfang).await?;
+        self.store
+            .restore_version(id, version, chrono::Utc::now())
+            .await
+            .map_err(|e| match e {
+                crate::store::StoreError::NotFound => format!(
+                    "Fassung {version} gehört nicht zu Entwurf {id} oder ist nicht mehr da (draft_versions nennt die vorhandenen)."
+                ),
+                e => meldung(e, id),
+            })?;
+        if let Err(e) = self.store.mark_edited(id, user, chrono::Utc::now()).await {
+            tracing::error!("Record draft change: {e}");
+        }
+        Ok((
+            format!(
+                "Fassung {version} ist wieder der Inhalt von Entwurf {id}. Der Stand davor liegt als frühere Fassung \
+                 bereit. Vor der Freigabe braucht es eine neue Test-Mail."
+            ),
+            json!({"id": id, "version": version}),
         ))
     }
 
@@ -1348,6 +1428,26 @@ fn werkzeuge() -> Value {
                             Textfassung und ob sie selbst geschrieben ist. Ändert nichts.",
             "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "draft_versions",
+            "title": "Frühere Fassungen",
+            "description": "Listet frühere Fassungen eines Entwurfs (neueste zuerst): Nummer, Zeit, wer gespeichert hat, \
+                            Betreff und Textanfang. Ändert nichts. Zurückholen mit draft_version_restore.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "draft_version_restore",
+            "title": "Frühere Fassung zurückholen",
+            "description": "Macht eine frühere Fassung (Nummer aus draft_versions) wieder zum Inhalt des Entwurfs: Betreff, \
+                            Text, HTML oder Bausteine. Der Stand davor bleibt als frühere Fassung erhalten. Danach ist \
+                            eine neue Test-Mail nötig.",
+            "inputSchema": {"type": "object", "properties": {
+                "id": id,
+                "version": {"type": "integer", "description": "Nummer der Fassung aus draft_versions"}
+            }, "required": ["id", "version"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         },
         {
             "name": "test_mail_senden",

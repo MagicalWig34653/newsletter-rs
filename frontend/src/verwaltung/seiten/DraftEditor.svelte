@@ -19,6 +19,7 @@
   import Vorschau from '../Vorschau.svelte';
   import MailEditor from '../mail-editor/MailEditor.svelte';
   import TextVersion from '../mail-editor/TextVersion.svelte';
+  import DraftVersions from '../mail-editor/DraftVersions.svelte';
   import type { Block } from '../mail-editor/blocks';
 
   let { id, resume = false }: { id: string; resume?: boolean } = $props();
@@ -43,6 +44,7 @@
   // Blocks of the mail builder; null for pasted HTML or text only. The server builds HTML and text from them.
   let blocks = $state<Block[] | null>(null);
   let textManual = $state(false);
+  let versionsOpen = $state(false);
   let picked = $state<number[]>([]);
   let match = $state<TagMatch>('any');
   let mayChoose = $state<boolean | null>(null);
@@ -379,6 +381,9 @@
         {:else if d}
           <span class="text-muted-foreground">Entwurf · angelegt {zeit(d.versand.angelegt)}</span>
         {/if}
+        {#if !neu && d}
+          <button type="button" class="cursor-pointer border-0 bg-transparent p-0 text-muted-foreground underline underline-offset-4 hover:text-foreground" onclick={() => (versionsOpen = true)}>Frühere Fassungen</button>
+        {/if}
       </div>
       <h1 class="sr-only">{neu ? 'Neuer Entwurf' : betreff}</h1>
       <div class="flex flex-wrap items-end gap-3">
@@ -500,4 +505,8 @@
       {/if}
     </div>
   </div>
+{/if}
+
+{#if !neu && d}
+  <DraftVersions bind:open={versionsOpen} draft={Number(id)} {editable} before={async () => (resume ? !dirty() || (await save()) === 'saved' : await autosave.flush())} onrestored={() => laden(true)} />
 {/if}

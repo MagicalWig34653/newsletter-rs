@@ -33,6 +33,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'kontakt.export': 'Empfänger exportiert',
   'versand.anlegen': 'Entwurf angelegt',
   'versand.aendern': 'Entwurf geändert',
+  'versand.version_restore': 'Frühere Fassung zurückgeholt',
   'campaign.copy': 'Versand als Entwurf übernommen',
   'versand.test': 'Test-Mail verschickt',
   'versand.freigeben': 'Versand freigegeben',

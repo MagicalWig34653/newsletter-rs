@@ -2453,6 +2453,13 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ("newsletter_liste", "assistent.lesen", Some("versand.lesen")),
     ("kunden", "assistent.lesen", None),
     ("check_draft", "assistent.lesen", Some("versand.lesen")),
+    ("draft_read", "assistent.lesen", Some("versand.lesen")),
+    ("draft_versions", "assistent.lesen", Some("versand.lesen")),
+    (
+        "draft_version_restore",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
     // Only who manages all customers; checked by the superadmin gate (`tests/assign.rs`).
     ("people", "assistent.lesen", None),
     ("person_customers", "assistent.versenden", None),

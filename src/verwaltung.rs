@@ -196,6 +196,14 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/versaende/{id}",
             get(versand_einzeln).post(versand_aendern),
         )
+        .route(
+            "/verwaltung/api/versaende/{id}/versions",
+            get(draft_versions_list),
+        )
+        .route(
+            "/verwaltung/api/versaende/{id}/versions/restore",
+            post(draft_version_restore),
+        )
         .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
         .route(
             "/verwaltung/api/mail-blocks/render",
@@ -3303,6 +3311,20 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
             "Beim angehaltenen Versand bleiben die Empfänger; ändern lassen sich Betreff und Text.",
         );
     }
+    // What was there before stays as an earlier version (`draft_versions`).
+    if let Err(e) = st
+        .keep_version(
+            id,
+            crate::draft_versions::Reason::Save {
+                by: Some(s.benutzer.id),
+                drops_blocks: blocks.is_none(),
+            },
+            (a.o.clock)(),
+        )
+        .await
+    {
+        return store_fehler("Entwurf ändern", e);
+    }
     let seen = b.base.is_some().then_some(&current);
     let mut saved = st
         .update_campaign_if_unchanged(id, b.betreff.trim(), &b.text, html, seen)
@@ -3329,6 +3351,65 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
         mark_edited(&a, &s, &st, id).await;
         log_draft_change(&a, &s, id).await;
     }
+    match draft_state(&st, id).await {
+        Ok(state) => ok(state),
+        Err(e) => store_fehler("Entwurf lesen", e),
+    }
+}
+
+/// Earlier versions of a draft (`draft_versions`), newest first.
+async fn draft_versions_list(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+        return r;
+    }
+    match a.o.store.fuer(s.mandant).draft_versions(id).await {
+        Ok(v) => ok(json!({"versions": v})),
+        Err(e) => store_fehler("Frühere Fassungen lesen", e),
+    }
+}
+
+/// Brings an earlier version back; the content until now becomes an earlier version itself.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct VersionChoice {
+    version: u64,
+}
+
+async fn draft_version_restore(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("versand.bearbeiten"));
+    let VersionChoice { version } = koerper!(body);
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.bearbeiten")).await {
+        return r;
+    }
+    let st = a.o.store.fuer(s.mandant);
+    if let Err(r) = tag_draft_gate(&st, &s, id, "versand.bearbeiten").await {
+        return r;
+    }
+    match st.restore_version(id, version, (a.o.clock)()).await {
+        Ok(()) => {}
+        Err(StoreError::NotFound) => {
+            return fehler(
+                StatusCode::NOT_FOUND,
+                "Diese frühere Fassung gibt es nicht (mehr).",
+            );
+        }
+        Err(e) => return store_fehler("Frühere Fassung zurückholen", e),
+    }
+    mark_edited(&a, &s, &st, id).await;
+    log(
+        &a,
+        &s,
+        "versand.version_restore",
+        ("campaign", Some(id)),
+        "",
+    )
+    .await;
     match draft_state(&st, id).await {
         Ok(state) => ok(state),
         Err(e) => store_fehler("Entwurf lesen", e),

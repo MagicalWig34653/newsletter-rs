@@ -279,3 +279,97 @@ async fn image_blocks_by_link_or_embedded() {
     let b = draft(&app, &w, data["id"].as_u64().unwrap()).await;
     assert_eq!(a["html"], b["html"]);
 }
+
+#[tokio::test]
+async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let id = app
+        .ok_post(
+            &w,
+            "versaende",
+            json!({"betreff": "Fassungen", "text": "", "blocks": sample_blocks()}),
+        )
+        .await["id"]
+        .as_u64()
+        .unwrap();
+    let created = draft(&app, &w, id).await["blocks"].clone();
+    // The first change keeps the draft as it was created.
+    let mut changed = sample_blocks();
+    changed[0]["text"] = json!("Zweite Überschrift");
+    app.ok_post(
+        &w,
+        &format!("versaende/{id}"),
+        json!({"betreff": "Fassungen", "text": "", "blocks": changed}),
+    )
+    .await;
+    let second = draft(&app, &w, id).await["blocks"].clone();
+    // Blocks turned into HTML within the 2 minutes: the blocks are kept anyway.
+    app.ok_post(
+        &w,
+        &format!("versaende/{id}"),
+        json!({"betreff": "Fassungen", "text": "Text", "html": "<p>Eingefügt</p>", "blocks": null}),
+    )
+    .await;
+    let (s, v) = app.v_get(&w, &format!("versaende/{id}/versions")).await;
+    assert_eq!(s, 200, "{v}");
+    let versions = v["versions"].as_array().unwrap();
+    assert_eq!(versions.len(), 2, "{v}");
+    assert_eq!(versions[0]["kind"], "blocks");
+    assert_eq!(versions[0]["edited_by"], "Leitung");
+
+    // Back from the administration: the blocks with the second heading.
+    let newest = versions[0]["id"].as_u64().unwrap();
+    app.ok_post(
+        &w,
+        &format!("versaende/{id}/versions/restore"),
+        json!({"version": newest}),
+    )
+    .await;
+    let now = draft(&app, &w, id).await;
+    assert_eq!(now["blocks"], second, "{now}");
+    assert!(
+        now["html"]
+            .as_str()
+            .unwrap()
+            .contains(">Zweite Überschrift</h1>")
+    );
+    // The pasted HTML is an earlier version now.
+    let (_, v) = app.v_get(&w, &format!("versaende/{id}/versions")).await;
+    assert_eq!(v["versions"][0]["kind"], "html", "{v}");
+
+    // The assistant sees the same list and brings back the first version.
+    let mut mcp = app.mcp(&[]);
+    let (err, text, data) = mcp.werkzeug("draft_versions", json!({"id": id}));
+    assert!(!err, "{text}");
+    assert_eq!(data["versions"], v["versions"]);
+    let oldest = v["versions"].as_array().unwrap().last().unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    let (err, text, _) = mcp.werkzeug(
+        "draft_version_restore",
+        json!({"id": id, "version": oldest}),
+    );
+    assert!(!err, "{text}");
+    let (_, _, read) = mcp.werkzeug("draft_read", json!({"id": id}));
+    assert_eq!(read["blocks"], created, "{read}");
+    // A version of another draft is refused in both ways.
+    let other = app
+        .ok_post(&w, "versaende", json!({"betreff": "Andere", "text": "x"}))
+        .await["id"]
+        .as_u64()
+        .unwrap();
+    let (s, _) = app
+        .v_post(
+            &w,
+            &format!("versaende/{other}/versions/restore"),
+            json!({"version": oldest}),
+        )
+        .await;
+    assert_eq!(s, 404);
+    let (err, text, _) = mcp.werkzeug(
+        "draft_version_restore",
+        json!({"id": other, "version": oldest}),
+    );
+    assert!(err && text.contains("gehört nicht zu Entwurf"), "{text}");
+}
